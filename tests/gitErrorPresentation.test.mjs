@@ -11,6 +11,10 @@ const { zhCN } = loadTsCommonJs("src/renderer/src/i18n/rendererCopy.zh-CN.ts");
 test("local Git errors remove only Electron/execFile wrappers and preserve stderr", () => {
 	const wrapped = new Error("Error invoking remote method 'git:push': Error: Command failed: git push\nfatal: no upstream branch");
 	assert.equal(localGitOperationErrorText(wrapped), "fatal: no upstream branch");
+	const scopeError = localGitOperationErrorText(new Error("Error invoking remote method 'git:commit': Error: GIT_STAGED_OUTSIDE_PROJECT"));
+	assert.ok(scopeError.includes(zhCN["git.stagedChanges"]));
+	assert.ok(scopeError.includes(zhCN["mainProjectResource.pathOutsideProject"]));
+	assert.ok(scopeError.includes("git diff --cached --no-relative --name-status -- :/"));
 	assert.equal(localGitOperationErrorText(new Error("fatal: local detail")), "fatal: local detail");
 	assert.equal(localGitOperationErrorText("plain failure"), "plain failure");
 	assert.equal(localGitOperationErrorText(""), "");

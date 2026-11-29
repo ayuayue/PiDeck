@@ -797,7 +797,11 @@ export class GitService {
 
 	/** 创建提交 */
 	async commit(cwd: string, message: string): Promise<void> {
-		await this.git(["commit", "-m", message], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+		// 状态面板只展示 cwd 内的改动。让 Git 检查其补集，拆开 rename 以涵盖跨目录移动的两端。
+		const options = { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS };
+		const { stdout } = await this.git(["--no-literal-pathspecs", "diff", "--cached", "--no-relative", "--no-renames", "--ignore-submodules=none", "--name-only", "-z", "--", ":(top)", ":(exclude,literal)."], options);
+		if (stdout) throw new Error("GIT_STAGED_OUTSIDE_PROJECT");
+		await this.git(["commit", "-m", message], options);
 	}
 
 	/** Cherry-pick：将指定提交应用到当前分支 */
