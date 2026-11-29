@@ -66,6 +66,27 @@ async function saveAppearance(window: Page, mutate: (settings: Locator) => Promi
 	await expect(settings).toBeHidden({ timeout: 15_000 });
 }
 
+test("「查看更多」按设置的步长展开，步长 0 时一次显示全部", async ({ window }) => {
+	await expandProject(window);
+	const rows = window.locator(".history-session-row");
+	// 默认步长 5：首屏 5 条 + 「查看更多 (7)」
+	await expect(rows).toHaveCount(5, { timeout: 15_000 });
+	const more = window.getByRole("button", { name: /查看更多/ }).first();
+	await expect(more).toBeVisible();
+	await more.click();
+	await expect(rows).toHaveCount(10);
+
+	// 把步长改成 0（= 一次展开全部）并保存
+	await saveAppearance(window, async (settings) => {
+		const input = settings.locator("#settings-section-appearance-sidebar-session-page-size input[type=number]");
+		await expect(input).toBeVisible({ timeout: 15_000 });
+		await input.fill("0");
+		await input.blur();
+	});
+	await expect(rows).toHaveCount(SESSION_COUNT, { timeout: 15_000 });
+	await expect(window.getByRole("button", { name: /查看更多/ })).toHaveCount(0);
+});
+
 test("侧栏滚动条默认显示，设置关闭后才隐藏", async ({ window }) => {
 	await expandProject(window);
 	const list = window.locator(".conversation-list").first();

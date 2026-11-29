@@ -1,4 +1,5 @@
 import type { AppSettings } from "../../../../../shared/types";
+import { DEFAULT_SESSION_PAGE_SIZE, MAX_SIDEBAR_PAGE_SIZE } from "../../../../../shared/sidebarPaging";
 import { t } from "../../../i18n";
 import { Input } from "../../ui-shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
@@ -35,6 +36,34 @@ export function SidebarListSettings(props: { draft: AppSettings; updateDraft: (p
 				dirtyLabel={t("settings.sidebarShowScrollbar")}
 				onChange={(checked) => updateDraft({ sidebarShowScrollbar: checked })}
 			/>
+			{/* 会话列表「查看更多」步长：0 = 一次展开全部（侧栏无虚拟列表，步长过大时会长列表变慢） */}
+			<SettingRow
+				anchor="appearance-sidebar-session-page-size"
+				title={
+					<span className="inline-flex items-center gap-1.5">
+						<DirtyMarker dirty={isDirty("sidebarSessionPageSize")} label={t("settings.sidebarSessionPageSize")} />
+						{t("settings.sidebarSessionPageSize")}
+					</span>
+				}
+				description={t("settings.sidebarSessionPageSizeDesc")}
+			>
+				<div className="flex items-center gap-2">
+					<Input
+						type="number"
+						min={0}
+						max={MAX_SIDEBAR_PAGE_SIZE}
+						step={1}
+						className="w-24"
+						value={String(draft.sidebarSessionPageSize ?? DEFAULT_SESSION_PAGE_SIZE)}
+						onChange={(event) => {
+							const n = parseInt(event.target.value, 10);
+							updateDraft({ sidebarSessionPageSize: Number.isFinite(n) ? Math.min(MAX_SIDEBAR_PAGE_SIZE, Math.max(0, n)) : DEFAULT_SESSION_PAGE_SIZE });
+						}}
+						aria-label={t("settings.sidebarSessionPageSize")}
+					/>
+					<span className="shrink-0 text-sm text-muted-foreground">{t("settings.sidebarPageSizeUnit")}</span>
+				</div>
+			</SettingRow>
 		</>
 	);
 }

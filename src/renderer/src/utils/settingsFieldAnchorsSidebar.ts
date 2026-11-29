@@ -19,4 +19,10 @@ export const SIDEBAR_FIELD_ANCHORS = [
 		labelKey: "settings.sidebarShowScrollbar",
 		keywords: ["侧栏", "滚动条", "拖动", "滚轮", "scrollbar", "scroll", "sidebar", "drag"],
 	},
+	{
+		tab: "appearance",
+		slug: "appearance-sidebar-session-page-size",
+		labelKey: "settings.sidebarSessionPageSize",
+		keywords: ["侧栏", "查看更多", "展开", "步长", "会话列表", "分页", "加载更多", "page size", "show more", "load more", "sidebar"],
+	},
 ] as const satisfies readonly SettingsFieldAnchor[];

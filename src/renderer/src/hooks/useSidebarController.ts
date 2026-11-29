@@ -8,6 +8,7 @@ import { SESSION_FILTER_PILLS, parseSessionFilterState, serializeSessionFilterSt
 import { resolveSessionSortMode } from "../sessionSortModes";
 import { childGroupOverrideKey, resolveChildGroupExpanded, type ChildGroupKind } from "../utils/childGroupState";
 import { useProjectSortMode, type ProjectSortModeOptions } from "./sidebar/useProjectSortMode";
+import { growVisibleCount, initialVisibleCount, normalizeSidebarPageSize, resolveVisibleCount } from "../../../shared/sidebarPaging";
 
 export const SIDEBAR_PROJECT_CHILD_PAGE_SIZE = 5;
 
@@ -176,6 +177,7 @@ export function useSidebarController(
 		getRpcLogging?: (agentId: string) => Promise<boolean>;
 		/** 打开实时日志面板的宿主回调：侧栏只发命令，承载形态（右侧抽屉）由 App 决定 */
 		openRpcLogViewer?: (agentId: string) => void;
+		/** 列表分页步长（settings.sidebarSessionPageSize / sidebarRecentPageSize）；0 = 一次展开全部 */
 		pageSize?: number;
 		/** 展开集合变更时写入 settings.json；dev 强杀丢 localStorage 时靠它恢复 */
 		persistExpandedProjectIds?: (projectIds: string[]) => void;
@@ -206,7 +208,7 @@ export function useSidebarController(
 	const sessionIdsByProject = useAtomValue(sessionIdsByProjectAtom);
 	const sessionRuntimeById = useAtomValue(sidebarRuntimeAtom);
 	const sessionCatalogLoadStateByProject = useAtomValue(sessionCatalogLoadStateAtom);
-	const pageSize = options.pageSize ?? SIDEBAR_PROJECT_CHILD_PAGE_SIZE;
+	const pageSize = normalizeSidebarPageSize(options.pageSize, SIDEBAR_PROJECT_CHILD_PAGE_SIZE);
 	const [search, setSearch] = useState("");
 	const [expandedProjectIds, setExpandedProjectIds] = useAtom(sidebarExpandedProjectIdsAtom);
 	const [navTab, setNavTabState] = useAtom(sidebarNavTabAtom);
@@ -485,7 +487,7 @@ export function useSidebarController(
 		(projectId: string) => {
 			setVisibleChildCountByProject((current) => ({
 				...current,
-				[projectId]: (current[projectId] ?? pageSize) + pageSize,
+				[projectId]: growVisibleCount(current[projectId] ?? initialVisibleCount(pageSize), pageSize),
 			}));
 		},
 		[pageSize],
@@ -497,7 +499,8 @@ export function useSidebarController(
 			return next;
 		});
 	}, []);
-	const hasExpandedChildren = useCallback((projectId: string) => visibleChildCountByProject[projectId] !== undefined, [visibleChildCountByProject]);
+	// 展开集合的「收起」入口只在分页模式里有意义：步长 0 时首屏已是全部，收起等于空操作。
+	const hasExpandedChildren = useCallback((projectId: string) => pageSize > 0 && visibleChildCountByProject[projectId] !== undefined, [pageSize, visibleChildCountByProject]);
 	const childGroupExpanded = useCallback((groupKey: string, kind: ChildGroupKind, count: number) => resolveChildGroupExpanded(childGroupOverrides, groupKey, kind, count), [childGroupOverrides]);
 	const toggleChildGroup = useCallback((groupKey: string, kind: ChildGroupKind, count: number) => {
 		setChildGroupOverrides((current) => {
@@ -562,7 +565,7 @@ export function useSidebarController(
 		sourceFilterMenu,
 		openSourceFilter: (projectId, x, y) => setSourceFilterMenu({ projectId, x, y }),
 		closeSourceFilter: () => setSourceFilterMenu(undefined),
-		visibleChildCountFor: (projectId) => visibleChildCountByProject[projectId] ?? pageSize,
+		visibleChildCountFor: (projectId) => resolveVisibleCount(visibleChildCountByProject[projectId], pageSize),
 		showMoreChildren,
 		collapseChildren,
 		hasExpandedChildren,

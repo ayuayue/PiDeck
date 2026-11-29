@@ -768,6 +768,11 @@ export type AppSettings = WebRemoteSettings & {
 	 * 可选以兼容旧 settings.json；缺省/脏值回落 true（显示）。关闭后恢复旧观感：只有滚轮能滚。
 	 */
 	sidebarShowScrollbar?: boolean;
+	/**
+	 * 侧栏会话列表（聊天 / 项目）「查看更多」每次追加的条数。
+	 * 0 = 一次展开全部；缺省/脏值回落 5。可选以兼容旧 settings.json。
+	 */
+	sidebarSessionPageSize?: number;
 
 	/**
 	 * 会话内 Markdown 代码块自动换行（Discussions #423）。

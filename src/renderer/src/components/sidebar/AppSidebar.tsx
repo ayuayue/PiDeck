@@ -26,6 +26,8 @@ interface AppSidebarProps {
 	removingWorktreeProjectIds: ReadonlySet<string>;
 	/** 「聊天」「项目」分组标题栏在列表滚动时冻结在顶部（settings.sidebarStickyGroupHeaders）。 */
 	stickyGroupHeaders?: boolean;
+	/** 会话列表每页条数（settings.sidebarSessionPageSize）；0 = 一次展开全部，缺省 5。 */
+	sessionPageSize?: number;
 	isLanWeb: boolean;
 	/** 「新建会话」：打开初始引导页（居中输入框 + 项目下拉切换），由 App 提供。 */
 	onOpenNewSession: () => void;
@@ -63,6 +65,7 @@ export function AppSidebar(props: AppSidebarProps) {
 	const controller = useSidebarController({
 		getRpcLogging: props.actions.rpc.getLogging,
 		openRpcLogViewer: props.actions.rpc.openViewer,
+		pageSize: props.sessionPageSize,
 		settingsExpandedProjectIds: props.settingsExpandedProjectIds,
 		settingsNavTab: props.settingsNavTab,
 		settingsPinnedSessionIds: props.settingsPinnedSessionIds,
