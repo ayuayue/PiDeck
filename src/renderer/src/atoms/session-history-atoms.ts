@@ -21,7 +21,7 @@ import { boundHistoryWindow, entryIdOf, HISTORY_WINDOW_MESSAGE_LIMIT, HISTORY_WI
 export const RUNTIME_HISTORY_MESSAGE_LIMIT = HISTORY_WINDOW_MESSAGE_LIMIT;
 export const RUNTIME_HISTORY_BYTE_BUDGET = HISTORY_WINDOW_BYTE_BUDGET;
 
-/** Live slideOut keeps the newest prefix; user paging separately keeps the requested edge. */
+/** 实时 slideOut 保留最新前缀；用户翻页另行保留请求方向的一端。 */
 export function boundHistoryPrefix(input: NonNullable<SessionMessageCacheEntry["history"]>): NonNullable<SessionMessageCacheEntry["history"]> {
 	const result = boundHistoryWindow(input.messages, { total: input.messages.length, nextBefore: input.nextBefore, nextBeforeEntryId: input.nextBeforeEntryId ?? undefined, indexVersion: input.version }, "newer");
 	return { ...input, messages: result.messages, ...(result.messages !== input.messages ? { nextBefore: null, nextBeforeEntryId: undefined, recoveryBeforeEntryId: entryIdOf(result.messages[0]) } : {}) };
@@ -58,8 +58,7 @@ export const prependSessionMessagePageAtom = atom(
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;
 		releaseSessionOutlineProjection(input.sessionId);
-		// Keep the file-provided continuation cursor unchanged. Renderer virtualization bounds DOM;
-		// clipping this cumulative cache would make older history unreachable.
+		// 沿用预算裁剪后的稳定边界游标，避免将渲染层条数误当作文件下标。
 		const nextBeforeEntryId = bounded.page.nextBeforeEntryId;
 		const indexVersion = input.page.indexVersion ?? current.page?.indexVersion;
 		set(sessionMessagesCacheAtom, {
@@ -181,7 +180,7 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 	if (fileVersion && !isSameSessionFileGeneration(history?.version, fileVersion)) {
 		history = undefined;
 	}
-	// A detached reader window must not absorb live slideOut across an unloaded gap.
+	// 独立历史窗口不能跨越未加载区间合入实时 slideOut。
 	if (history?.nextAfterEntryId) return history;
 	const segmentKeys = new Set(segment.map(messageEntryKey));
 	// 滑出轮与窗口段去重（防御：理论上不重叠），再与既有前缀去重，避免接缝重复
@@ -212,7 +211,7 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 		const slideAnchorEntryId = slideAnchor?.meta?.entryId;
 		if (typeof slideAnchorEntryId === "string") nextBeforeEntryId = slideAnchorEntryId;
 	}
-	// The visible runtime window stays intact; only the prepend-only prefix is bounded.
+	// 保留可见 runtime 窗口，仅限制向前追加的历史前缀。
 	const bounded = boundHistoryPrefix({
 		messages: retainedMessages,
 		nextBefore: history?.nextBefore ?? null,

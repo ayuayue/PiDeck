@@ -178,7 +178,7 @@ test("prepend scroll compensation is skipped while following bottom and pins the
 	// 跟底中/浏览代数过期（autoScrollRef=true 或 generation 不匹配）不恢复旧锚点：
 	// 贴底引擎负责生长补偿，迟到分页也不得把刚回底的视口重新插页；
 	// 滚动翻页钉正在看的那一轮（pinBrowseRow），禁止按整页 scrollHeight 差写原生 scrollTop。
-	// Stale pages may cache data, but must not restore a previous session's viewport.
+	// 过期页可以写入缓存，但不得恢复上一会话的视口。
 	assert.match(source, /if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) \{\n\s*loadMoreAnchorRef\.current = undefined;\n\s*return;\n\s*\}/);
 	assert.doesNotMatch(source, /endPrependSolid/);
 	assert.match(source, /if \(anchor\.value\.preserveAtTop\) \{\n\s*pinBrowseRow\(\);/);

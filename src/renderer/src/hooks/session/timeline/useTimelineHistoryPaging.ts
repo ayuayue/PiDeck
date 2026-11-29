@@ -229,8 +229,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				const sequence = allocateLoadSequence();
 				trackLatestLoad(sessionId, sequence);
 				const expectedRevision = cachedEntry?.revision ?? 0;
-				// Keep the virtual list active during history reads; the pinned visible row and
-				// virtual spacer provide stable scroll compensation without mounting old rows.
+				// 读取历史时保持虚拟列表，通过钉住的可见行和虚拟占位稳定补偿滚动，无需挂载旧行。
 				setIsLoadingMessagePage(true);
 				// 重试时先清掉上一次的错误行
 				setLoadMoreError(null);
@@ -304,8 +303,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				const sequence = allocateLoadSequence();
 				trackLatestLoad(sessionId, sequence);
 				const expectedRevision = cachedEntry?.revision ?? 0;
-				// Keep the virtual list active while reading history. The virtual spacer and pinned row
-				// preserve scroll position without mounting the full history.
+				// 读取历史时保持虚拟列表，通过虚拟占位和钉住行维持滚动位置，无需挂载完整历史。
 				setIsLoadingMessagePage(true);
 				// 重试时先清掉上一次的错误行
 				setLoadMoreError(null);

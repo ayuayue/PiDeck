@@ -164,7 +164,7 @@ test("session switch restores a historical viewport after turn-window expansion"
 	const anchorRow = timeline.locator("article.user-turn", { hasText: ANCHOR_TEXT }).first();
 	await expect(anchorRow).toBeVisible({ timeout: 10_000 });
 
-	// The row is mounted even while a send animation owns scrolling; enter reader mode first.
+	// 发送动画占用滚动时行也可能已挂载；先进入阅读模式。
 	await timeline.hover();
 	await window.mouse.wheel(0, -120);
 	await window.waitForTimeout(100);
@@ -210,8 +210,7 @@ test("a streaming agent does not pull restored historical reading position to th
 	// later session restoration.
 	await startSlowStreamingTurn(window, "SLOW active-scroll-anchor");
 	await expect(anchorRow).toBeVisible({ timeout: 10_000 });
-	// A raw scrollTop assignment is programmatic, not a reader escaping an active send.
-	// Establish the real wheel input before placing the row at an exact test offset.
+	// 先输入真实滚轮以退出发送跟随，再精确放置测试行；直接赋值 scrollTop 只算程序化滚动。
 	await window.locator(".message-timeline").hover();
 	await window.mouse.wheel(0, -120);
 	await window.waitForTimeout(100);

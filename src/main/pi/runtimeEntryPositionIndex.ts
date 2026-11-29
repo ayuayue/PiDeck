@@ -7,7 +7,7 @@ type EntryPositionCache = {
 
 const cache = new WeakMap<ReadonlyArray<EntryWithMeta>, EntryPositionCache>();
 
-/** Build once, index appended messages incrementally, and rebuild after the array shrinks. */
+/** 首次建表，追加消息时增量索引，数组缩短后重建。 */
 export function runtimeEntryPositions(list: ReadonlyArray<EntryWithMeta>): Map<string, number> {
 	let state = cache.get(list);
 	if (!state || state.indexedLength > list.length) {

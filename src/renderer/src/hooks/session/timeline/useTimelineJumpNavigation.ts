@@ -20,7 +20,7 @@ export type TimelineJumpRequest = {
 	domWaitFrames?: number;
 	/** 已经按 entryId 取过一次页：失败也不再取，交给扩窗与放弃（否则每次 effect 重跑都发一次 IPC）。 */
 	pageFetched?: boolean;
-	/** Exact-entry IPC owns the request until its response commits or fails. */
+	/** 精确条目 IPC 持有请求，直至响应提交或失败。 */
 	pageFetching?: boolean;
 };
 export type TaggedTimelineJumpRequest = { ownerKey: string; value: TimelineJumpRequest };

@@ -191,9 +191,9 @@ function pickHeightForWidth(buckets: ReadonlyMap<number, number>, width: number)
 }
 
 export interface VirtualRunListProps<T> {
-	/** Complete render list, with only the mounted DOM virtualized. */
+	/** 完整渲染列表，仅对 DOM 挂载做虚拟化。 */
 	runs: readonly T[];
-	/** Session identity; measured row heights and virtualizer keys are session-scoped. */
+	/** 会话身份，用于隔离实测行高和虚拟化键。 */
 	cacheKey?: string;
 	/** 时间线的滚动容器（.message-timeline），虚拟化以它为 viewport。 */
 	scrollRef: RefObject<HTMLElement | null>;
@@ -357,8 +357,8 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		const entry = entriesRef.current[index];
 		return resolveRunHeight(resolvedHeightsRef.current, entry ? getRunIdRef.current(entry.run) : "", VIRTUAL_ESTIMATED_RUN_HEIGHT);
 	}, []);
-	// TanStack memoizes measurements by callback identity, not the mutable ref contents.
-	// Replace that callback only when keyed order changes, including same-count page swaps.
+	// TanStack 按回调身份缓存测量结果，不读取可变 ref 内容。
+	// 键顺序变化时才更新回调，包含条数相同的换页。
 	const itemOrderKey = JSON.stringify(virtualEntries.map((entry) => getRunId(entry.run)));
 	const getItemKey = useCallback(
 		(index: number) => {

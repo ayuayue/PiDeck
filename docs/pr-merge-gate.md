@@ -69,6 +69,8 @@ node scripts/prGate.mjs --pr <编号> --allow-protected   # 维护者本人改�
 
 ## 5. 回归复盘（只增不改，日期倒序）
 
+- **2026-11-29 · #625 的轮次前缀缓存未校验数组长度**：`userCountPrefixCache` 只按数组引用复用；同一消息数组裁掉头部后，后续轮次会被误判为首轮（回归用例中期望起点 4、实际 0）。现仅在缓存长度等于消息数加一时复用。`node --test tests/turnPageStartBackwardScan.test.mjs` 修复前 1 项失败、修复后 6 项通过，覆盖原地追加、头部裁剪、分页语义差分与局部读取成本。**教训**：可变数组的派生缓存要验证失效条件；评审时将“缓存过期”与“已复现行为错误”区分，原地追加本身未复现错页。
+
 - **2026-11-22 · `prGate.mjs` 读的是 format-patch，不是净 diff**：`fetchPull` 调 `gh pr diff <n> --patch`，gh 2.87.3 的 `--patch` 吐 git format-patch（按 commit 分段，含后来被 revert 扫回的文件）。#594 净 diff 里没有 `src/`，首筛却因某笔早先提交的 `src/shared/types/session.ts` 报 `SELF_PROTECTED_PATH` 阻塞（30 个 diff 段 vs 真实 20 文件）。**教训**：门禁的输入形态本身就是判据——现在 `fetchPull` 不带 `--patch`，拿到 format-patch 由 `assertNetDiff` 当场失败，`tests/prGate.test.mjs` 覆盖这两件事。
 
 - **2026-11-17 · 窗口内 5 个超尺寸 PR 仍被合并**：#509（+3309/−49，46 文件）、#515（+1836/−109，40 文件）、#526（+2568/−92，9 文件）、#552（+1810/−94，27 文件）、#528（+1931，15 文件）。§2 的「>1500 行禁止自动合并」对它们全部失效——其中 #509/#515 合并后都出了同模块修复（见下两条）。**教训**：阈值没有执行点就等于没有阈值；审查回复里必须写清「本 PR 命中 SIZE_LARGE，需分片」，不能因为有测试就放行。

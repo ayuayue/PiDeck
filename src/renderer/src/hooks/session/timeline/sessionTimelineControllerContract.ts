@@ -23,7 +23,7 @@ export type SessionTimelineController = {
 	loadMoreError: string | null;
 	/** 补页后保持当前视口（新历史只出现在上方）。所有入口统一，不再有「新页直接出现」的跳动。 */
 	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
-	/** Newer-side history continuation for a bounded window; only present while the file has newer rows. */
+	/** 有界窗口的更新方向续页状态；仅在文件仍有更新行时为真。 */
 	hasNewerMessages: boolean;
 	loadNewerMessages: () => void;
 	/** 标记一次程序化滚动（turn 窗口展开补偿等组件内补偿用），抑制历史意图消费。
@@ -81,10 +81,7 @@ export type SessionTimelineController = {
 	 * SessionView 用它在历史会话加载期仍挂底部 composer，避免 1 面板 Group 吃到 2 值布局缓存。
 	 */
 	isSurfaceLoading: boolean;
-	/**
-	 * Virtualization stays enabled. This blocks it only during initial viewport restoration.
-	 * Multi-select export owns its own rendering strategy.
-	 */
+	/** 仅初次恢复视口时阻止虚拟化；多选导出自行管理渲染策略。 */
 	navBlockingVirtualization: boolean;
 	/** 当前钉住行的 messageId（浏览态）；无钉行时为 null。读 ref，不触发渲染。 */
 	readPinnedMessageId: () => string | null;

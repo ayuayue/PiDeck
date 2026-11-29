@@ -449,7 +449,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return groupToolMessagesCached(echoedPaginatedMessages, { agentBusy: isTurnRunning });
 	}, [groupedHistoryRuns, groupedWindowRuns, echoedPaginatedMessages, isTurnRunning]);
 	// 阶段0补强：对未变化的 run 复用旧对象引用，历史 run 的 memo 比较退化为 O(1)
-	// Reconcile within a session only; a session switch must not index the previous history.
+	// 仅在同一会话内协调复用，避免切换时索引上一会话的历史。
 	const prevRenderedRunsRef = useRef<{ sessionId: string; runs: RenderMessage[] } | undefined>(undefined);
 	const reconciledRuns = useMemo(() => {
 		const previous = prevRenderedRunsRef.current;
@@ -469,15 +469,12 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			frozenAt: last.askPending ? last.askPendingAt : undefined,
 		};
 	}, [isTurnRunning, reconciledRuns]);
-	// The complete loaded history feeds VirtualRunList; only its visible rows become DOM nodes.
-	// This keeps scroll geometry stable while retaining bounded message-page reads.
-	//
-	// Payloads are already bounded. Keep TanStack's coordinate space intact and
-	// reveal an offscreen target with pinnedRunKeys instead of slicing/re-expanding the list.
+	// 将完整已加载历史交给 VirtualRunList，仅挂载可见行，保持滚动几何稳定。
+	// 载荷已有预算限制；保留 TanStack 坐标空间，通过 pinnedRunKeys 挂载屏外目标。
 	const followingForTurnWindow = controller.autoScroll && !controller.jumpPending;
 	const displayRuns = reconciledRuns;
 	useEffect(() => {
-		// Returning to follow mode releases the temporary multi-select full-run retention.
+		// 恢复跟随时释放多选临时保留的完整轮次。
 		if (!multiSelectOpen && followingForTurnWindow) setRetainFullRuns(false);
 	}, [followingForTurnWindow, multiSelectOpen]);
 	// 身份判定（2026-08 perf）：位置判定（index / displayRuns.length）随滚动窗口切片
@@ -619,7 +616,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return clearIdle;
 	}, [hasLiveRuntime, isRuntimeBusy, runtime?.agentId, runtime?.runtimeGeneration, sessionId]);
 
-	// Render virtualization now owns the full loaded range; scrolling never grows a turn window.
+	// 虚拟化负责完整已加载区间，滚动不再扩大轮次窗口。
 	controller.windowExpandableRef.current = false;
 	// 文件修改由 SessionView 提取最近一轮并放在 composer 上方；时间线只负责渲染消息。
 	// 时间线里已有用户图片才解析模型目录：原生看图时气泡不能显示视觉桥「转换中」。

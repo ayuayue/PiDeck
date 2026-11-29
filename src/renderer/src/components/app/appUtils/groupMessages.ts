@@ -376,7 +376,7 @@ export function groupToolMessages(messages: readonly ChatMessage[], options: { a
 }
 const groupedMessageCache = new WeakMap<readonly ChatMessage[], Map<boolean, RenderMessage[]>>();
 
-/** Reuse derived rows for an immutable message-array snapshot, including after switching sessions. */
+/** 按不可变消息数组快照复用派生行，避免切回会话后重复分组。 */
 export function groupToolMessagesCached(messages: readonly ChatMessage[], options: { agentBusy?: boolean } = {}): RenderMessage[] {
 	const agentBusy = options.agentBusy ?? false;
 	const cached = groupedMessageCache.get(messages)?.get(agentBusy);

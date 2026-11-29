@@ -52,8 +52,7 @@ export class SessionDisplayPaging {
 	 */
 	private readonly prefetchCache = new Map<string, SessionMessagePage>();
 
-	/** Stable card ids occupy boundaries between raw message slots, not message slots. */
-	/** Card IDs denote message-slot boundaries rather than entries in the message index. */
+	/** 稳定的卡片 id 表示原始消息之间的边界，不占消息索引位置。 */
 	private resolveMessageBoundary(index: SessionDisplayIndex, id: string, after: boolean): number | undefined {
 		const position = index.activeMessagePositionById.get(id);
 		if (position !== undefined) return position + Number(after);
@@ -247,7 +246,7 @@ export class SessionDisplayPaging {
 			const end = turnStarts[Math.min(turnStarts.length, boundedTurnCount - 1)] ?? total;
 			return this.readTurnPageAfterCore(index, agentId, start, Math.max(start + 1, end), options.entryRendererTypes ?? []);
 		}
-		// An inclusive jump keeps the whole requested turn, not a user bubble without its answer.
+		// 包含锚点的跳转保留完整目标轮次，使提问和回答一起返回。
 		const jumpTurnEnd = options?.includeBeforeEntry && targetPosition !== undefined ? (collectTurnStartIndices(index.activeMessageEntries, total).find((position) => position > targetPosition) ?? total) : undefined;
 		const boundedBefore = jumpTurnEnd ?? (beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById));
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。

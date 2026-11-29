@@ -89,6 +89,25 @@ test("差分：连发 user / 头部碎片 / 单轮无回复三类边界与旧实
 	}
 });
 
+test("同一消息数组原地追加后，分页结果与最新快照一致", () => {
+	const entries = [{ role: "assistant" }, { role: "user" }, { role: "assistant" }];
+	assert.equal(findTurnPageStart(entries, entries.length, 1), 0, "首轮应并入头部碎片");
+	for (let turn = 0; turn < 8; turn += 1) {
+		entries.push({ role: "user" }, { role: "assistant" });
+		for (let turnCount = 1; turnCount <= 4; turnCount += 1) {
+			assert.equal(findTurnPageStart(entries, entries.length, turnCount), referenceTurnPageStart(entries, entries.length, turnCount));
+		}
+	}
+});
+
+test("同一消息数组裁掉头部后，不沿用旧的 user 前缀计数", () => {
+	const entries = [...Array.from({ length: 10 }, () => ({ role: "system" })), { role: "user" }, { role: "assistant" }, { role: "user" }, { role: "assistant" }, { role: "user" }, { role: "assistant" }];
+	assert.equal(findTurnPageStart(entries, entries.length, 1), 14);
+	entries.splice(0, 10);
+	assert.equal(findTurnPageStart(entries, entries.length, 1), 4, "头部已变，末轮前仍有两轮历史");
+	assert.equal(findTurnPageStart(entries, entries.length, 2), 2);
+});
+
 test("远跳只读目标附近的条目：读数不随会话长度线性上涨", () => {
 	// 700 轮 = 700 个 (user, assistant) 对 + 每轮夹 6 条工具条目，总计约 5600 条。
 	const entries = [];

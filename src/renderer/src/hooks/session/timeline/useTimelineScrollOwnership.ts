@@ -311,8 +311,8 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 无历史锚点的面板挂载时乐观气泡已在缓存（如引导页首发）：此前的 id 变化没人观察到，
 		// 但发送态仍 in-flight 且 requestId 就是这条 user 消息，恢复完成后补一次定位。
 		const submissionMatches = !restoreAnchor && sendingRequestId === sendMessageId && !changed;
-		// A replaced file page changes the last user id too; only a matching submission
-		// may start the send animation and reclaim follow ownership.
+		// 替换文件页也会改变最后一条 user id；
+		// 仅匹配的提交可启动发送动画并重新取得跟随所有权。
 		const submittedChange = changed && sendingRequestId === sendMessageId;
 		if (!submittedChange && !pendingMatches && !submissionMatches) {
 			if (pending?.ownerKey === ownerKey) pendingSendScrollRef.current = undefined;

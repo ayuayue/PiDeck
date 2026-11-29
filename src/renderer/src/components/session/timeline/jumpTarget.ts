@@ -134,13 +134,13 @@ type JumpMessage = { id: string; meta?: unknown };
 type JumpMessageIndex = { entry: Map<string, number>; message: Map<string, number>; indexedLength: number };
 
 /**
- * Identity lookup is cached by array identity, with append-only mutation handled incrementally.
- * A truncated array is rebuilt; immutable replacement naturally gets a fresh WeakMap entry.
+ * 按数组身份缓存查找索引，追加时增量更新，截短后重建；
+ * 不可变替换会自然创建新的 WeakMap 条目。
  */
 const jumpMessageIndexCache = new WeakMap<ReadonlyArray<JumpMessage>, JumpMessageIndex>();
 
 function indexJumpMessage(index: JumpMessageIndex, message: JumpMessage, position: number): void {
-	// findIndex's contract is first match; later projections must not replace it.
+	// 保持 findIndex 的首次匹配语义，后续投影不得覆盖。
 	if (!index.message.has(message.id)) index.message.set(message.id, position);
 	const entryId = readEntryId(message.meta);
 	if (entryId && !index.entry.has(entryId)) index.entry.set(entryId, position);

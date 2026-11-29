@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
 
-/** Exact user identities and viewport geometry, not just a mounted row, prove a jump. */
+/** 用精确消息身份和视口几何验证跳转，避免仅因行已挂载而假绿。 */
 async function geometry(window: Page, turn: number) {
 	return window.locator(".message-timeline").evaluate((timeline, index) => {
 		const view = timeline.getBoundingClientRect();
@@ -60,7 +60,7 @@ for (const turns of [150, 700])
 				.click();
 			await expect(window.locator(".message-timeline")).toContainText("answer-" + turns, { timeout: 20_000 });
 			for (const turn of [100, 20, turns, 100]) {
-				// The head tick opens the full outline; the numeric query highlights the exact ordinal.
+				// 点击首个刻度打开完整大纲，数字查询定位精确序号。
 				await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
 				const panel = window.locator(".session-outline-panel");
 				await expect(panel).toBeVisible();
@@ -72,7 +72,7 @@ for (const turns of [150, 700])
 				const stats = await geometry(window, turn);
 				console.log("jump geometry", turns, turn, stats);
 				expect(stats.offset, JSON.stringify(stats)).not.toBeNull();
-				// A short final answer cannot put its user row at y=0 without inventing blank space.
+				// 末尾回答较短时，若不添加空白，其用户行无法顶到 y=0。
 				const clampedAtEnd = turn === turns && stats.scrollHeight - stats.scrollTop - stats.viewport <= 2;
 				expect(stats.offset ?? -Infinity, JSON.stringify(stats)).toBeGreaterThanOrEqual(-1);
 				expect(stats.offset ?? Infinity, JSON.stringify(stats)).toBeLessThanOrEqual(clampedAtEnd ? stats.viewport - stats.height : 28);
@@ -81,7 +81,7 @@ for (const turns of [150, 700])
 				const settled = await geometry(window, turn);
 				expect(Math.abs((settled.offset ?? Infinity) - (stats.offset ?? 0)), JSON.stringify(settled)).toBeLessThanOrEqual(2);
 			}
-			// Saved anchors must refer to the requested identity after leaving and returning.
+			// 离开再返回后，保存的锚点仍须指向请求的目标身份。
 			const beforeSwitch = await geometry(window, 100);
 			await window.getByRole("button", { name: "新建会话", exact: true }).first().click();
 			await window.locator('.session-tab[aria-selected="false"]').first().click();
@@ -93,13 +93,13 @@ for (const turns of [150, 700])
 			const afterSwitch = await geometry(window, 100);
 			expect(Math.abs((afterSwitch.offset ?? Infinity) - (beforeSwitch.offset ?? 0))).toBeLessThanOrEqual(28);
 
-			// Drag the browser's actual scrollbar, not a synthetic scroll event.
+			// 拖动浏览器原生滚动条，验证实际输入路径。
 			let previousVisibleTurn = 100;
 			for (const ratio of [0.5, 0, 1]) {
 				const track = await window.locator(".message-timeline").evaluate((timeline) => {
 					const rect = timeline.getBoundingClientRect();
 					const scale = rect.height / timeline.clientHeight;
-					// Windows classic thin scrollbars reserve one gutter-width arrow at each end.
+					// Windows 经典细滚动条两端各预留一个 gutter 宽度的箭头区域。
 					const gutter = timeline.offsetWidth - timeline.clientWidth;
 					const trackHeight = timeline.clientHeight - 2 * gutter;
 					const thumb = Math.max(gutter, (trackHeight * timeline.clientHeight) / timeline.scrollHeight);

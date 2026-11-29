@@ -175,7 +175,7 @@ test("prepend 一次成功时不清前缀：别把用户翻出来的历史白白
 	assert.equal(calls.clear.length, 0, "第一次就成功时不该清");
 });
 
-/** A completed marker is not evidence that the file response has arrived. */
+/** 完成标记不能证明文件响应已经到达。 */
 test("pending entry page owns retries until the delayed response commits", async () => {
 	let finish;
 	const { ports, calls } = makePorts({
@@ -197,7 +197,7 @@ test("pending entry page owns retries until the delayed response commits", async
 	assert.equal(fetch(state, "owner-A", false), false, "resolved response releases the pending effect");
 });
 
-/** Late completion of an old click must neither install its page nor release the new click. */
+/** 旧点击延迟完成时，既不能写入其页面，也不能释放新点击的请求。 */
 test("a superseded jump cannot commit or release its replacement request", async () => {
 	let finish, state;
 	const calls = [];

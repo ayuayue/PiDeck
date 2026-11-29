@@ -278,7 +278,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	/** Anchor snapshot is frozen for one session-switch restoration attempt. */
 	const [restoreAnchor, setRestoreAnchor] = useState<SessionScrollAnchor | undefined>(() => sessionAnchorSnapshot);
 	const [restorePhase, setRestorePhase] = useState<"pending" | "complete">("pending");
-	// Match the initial auto-follow value to the ref before the first effect runs.
+	// 首次 effect 前让 ref 与初始跟随状态一致，避免按旧值处理滚动。
 	const autoScrollRef = useRef(autoScroll);
 	const programmaticScrollGuardRef = useRef(createProgrammaticScrollGuard());
 	/**

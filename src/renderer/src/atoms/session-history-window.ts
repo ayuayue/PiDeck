@@ -1,8 +1,8 @@
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 
-/** Historical payload budget, separate from the main-owned 1,200-entry live window.
- * Bytes are conservative UTF-16 JSON estimates, not a JS heap measurement.
- * A single oversized message is retained so it remains readable.
+/**
+ * 历史载荷预算，独立于 main 维护的 1,200 条实时窗口。
+ * 字节数按 UTF-16 JSON 保守估算，并非 JS 堆实测值；单条超大消息仍保留供阅读。
  */
 export const HISTORY_WINDOW_MESSAGE_LIMIT = 512;
 export const HISTORY_WINDOW_BYTE_BUDGET = 8 * 1024 * 1024;
@@ -20,9 +20,7 @@ export function messagePayloadBytes(message: ChatMessage): number {
 	}
 	return value;
 }
-/** Keep the edge the reader just requested, never discard the requested page.
- * Eviction is legal only with stable identities at both retained edges.
- */
+/** 保留读者刚请求的一端；仅在保留区间两端都有稳定身份、可重新取页时允许淘汰。 */
 export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer"): { messages: ChatMessage[]; page: Cursor } {
 	let start = 0,
 		end = messages.length;

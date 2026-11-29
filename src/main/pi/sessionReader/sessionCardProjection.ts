@@ -165,8 +165,8 @@ export class SessionCardProjector {
 	applyCustomMessageCards(messages: ChatMessage[], cards: Array<{ offset: number; card: ChatMessage }>, windowEntries: ReadonlyArray<{ role?: string; id?: string }>, windowStart: number, compactionInsertOffset?: number): ChatMessage[] {
 		if (cards.length === 0) return messages;
 		const hasCompactionCard = messages.some((message) => message.meta?.type === "compaction");
-		// Empty assistant/tool-call-only records consume file slots but project no row.
-		// Locate insertions through surviving entry identities rather than counting raw roles.
+		// 空 assistant 或仅含工具调用的记录占用文件位置，但不生成显示行。
+		// 按投影后保留的条目身份定位插入点，避免按原始角色数错位。
 		const positions = new Map(windowEntries.flatMap((entry, i) => (entry.id ? [[entry.id, windowStart + i] as const] : [])));
 		const hasProjectedIds = messages.some((message) => typeof message.meta?.entryId === "string" && positions.has(message.meta.entryId));
 		return spliceCardsByOffset(messages, cards, (offset) => {

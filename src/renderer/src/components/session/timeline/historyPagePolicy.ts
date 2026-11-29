@@ -138,11 +138,10 @@ export function resolveEarlierHistoryCursor(input: EarlierHistoryCursorInput): E
 			return typeof entryId === "string" && entryId ? { before: nextBefore, beforeEntryId: entryId } : { before: nextBefore };
 		}
 		// nextBefore 为 null 但 entryId 锚点仍在：sliding 后的前缀只靠 entryId 续页。
-		// A recovery cursor was created by prefix eviction. It is already a stable entry-space
-		// boundary; a stale/zero windowStartFilePos must not hide it.
+		// 前缀淘汰生成的恢复游标已是稳定条目边界，不能被过期或为零的 windowStartFilePos 隐藏。
 		const recoveryEntryId = runtime.recoveryBeforeEntryId;
 		if (typeof recoveryEntryId === "string" && recoveryEntryId) return { before: null, beforeEntryId: recoveryEntryId };
-		// Without a recovery cursor, a null numeric cursor means the file head.
+		// 无恢复游标时，数值游标为 null 表示文件头。
 		if (input.windowStartFilePos === 0) return null;
 		const entryId = runtime.nextBeforeEntryId;
 		return typeof entryId === "string" && entryId ? { before: null, beforeEntryId: entryId } : null;

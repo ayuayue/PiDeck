@@ -65,7 +65,7 @@ export function SessionSurfaceStage(props: {
 		[directory, getI18nLocale()],
 	);
 	const railItems = useMemo(() => mergeOutlineRailItems(outlineItems, directoryRailItems), [outlineItems, directoryRailItems]);
-	// One owner handles exact-entry reads in both directions; the rail only decodes identity.
+	// 由同一控制器处理双向精确条目读取，导轨仅解析目标身份。
 	const pendingRailJump = useCallback(
 		(id: string) => {
 			const target = isPendingRailItemId(id) ? pendingEntryIdOf(id) : id;

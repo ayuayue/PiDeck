@@ -80,7 +80,7 @@ function loadMoreButton(window: Page) {
 	return window.getByRole("button", { name: /^(加载更多对话|显示更早)$/ }).first();
 }
 
-/** Real input leaves follow mode; programmatic scroll alone cannot acquire browse ownership. */
+/** 通过真实输入退出跟随模式；仅程序化滚动无法取得浏览所有权。 */
 async function expandIntoVirtualRegion(window: Page) {
 	const timeline = window.locator(".message-timeline");
 	await timeline.hover();
@@ -206,8 +206,7 @@ test("resizing a virtualized history keeps the pinned row at the same viewport o
 	expect(pinned).not.toBeNull();
 	if (!pinned) return;
 
-	// All loaded turns are already in the virtual range: there is no "show earlier" button.
-	// A viewport resize must still preserve the same pinned content, not merely scrollTop.
+	// 已加载轮次均已纳入虚拟区间；调整视口大小后须保留同一钉住内容，不能只保持 scrollTop。
 	await app.evaluate(({ BrowserWindow }) => {
 		const target = BrowserWindow.getAllWindows().find((win) => !win.webContents.getURL().includes("selection-tool"));
 		const bounds = target?.getBounds();

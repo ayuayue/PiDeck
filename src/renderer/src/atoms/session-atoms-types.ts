@@ -100,9 +100,9 @@ export type SessionMessageCacheEntry = {
 		nextBefore: number | null;
 		/** 下一页续页锚点（页最旧条目的 entryId，2026-11 缓存优先路径用） */
 		nextBeforeEntryId?: string | null;
-		/** Sliding-window recovery anchor: when the oldest cached prefix is evicted, refetch before this retained entry. */
+		/** 滑窗恢复锚点：淘汰最旧缓存前缀后，从此保留条目之前重新取页。 */
 		recoveryBeforeEntryId?: string | null;
-		/** Detached historical window: newer payload was evicted and must be read after this edge. */
+		/** 独立历史窗口的更新端边界；被淘汰的更新内容需从此处之后重读。 */
 		nextAfterEntryId?: string;
 		version?: string;
 	};

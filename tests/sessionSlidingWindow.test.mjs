@@ -13,7 +13,7 @@ const { AgentMessageProjector } = loadTsCommonJs("src/main/pi/AgentMessageProjec
 const projector = new AgentMessageProjector({ translate: (key) => key, isAskAborted: () => false });
 const reader = () => new SessionHistoryReader({ toHostPath: (path) => path, convertMessages: (agent, raw, ids) => projector.convert(agent, raw, ids), trimMessages: (m) => m, translate: () => "Summary" });
 const ids = (messages) => Array.from(messages, (m) => m.meta?.entryId ?? m.id);
-/** Only the current payload window and light identity lists survive each read. */
+/** 每次读取后仅保留当前载荷窗口与轻量身份列表，验证驻留预算。 */
 async function traverse(path, t) {
 	const host = reader();
 	let page = await host.readSessionDisplayTurnPage(path, "test", undefined, 32);
@@ -114,7 +114,7 @@ test("window budget rejects three broken implementations", () => {
 		/IDENTITY_MISSING/,
 	);
 });
-/** Opt-in read-only scan: no private session body is printed or committed. */
+/** 显式开启的只读扫描：不输出或提交私人会话正文。 */
 test("largest real session passes the same bidirectional residency contract", { skip: !process.env.PIDECK_REAL_SESSION_ROOT }, async (t) => {
 	const root = process.env.PIDECK_REAL_SESSION_ROOT;
 	let largest;

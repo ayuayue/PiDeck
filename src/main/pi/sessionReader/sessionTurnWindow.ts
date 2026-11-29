@@ -26,13 +26,13 @@ type RoleEntry = { role?: string };
 
 /**
  * user 前缀计数：只回答一个问题「start 之前还有 user 吗」（见下面的头部碎片合并）。
- * 按数组引用缓存：同一份条目表反复翻页只建一次；数组换引用（增量追加）时自然重建。
+ * 按数组引用和长度复用；同一数组追加或裁剪后重建，避免把后续轮次误判为首轮。
  */
 const userCountPrefixCache = new WeakMap<ReadonlyArray<RoleEntry>, Int32Array>();
 
 function userCountPrefix(entries: ReadonlyArray<RoleEntry>): Int32Array {
 	const cached = userCountPrefixCache.get(entries);
-	if (cached) return cached;
+	if (cached?.length === entries.length + 1) return cached;
 	const prefix = new Int32Array(entries.length + 1);
 	for (let i = 0; i < entries.length; i += 1) prefix[i + 1] = prefix[i] + (entries[i]?.role === "user" ? 1 : 0);
 	userCountPrefixCache.set(entries, prefix);
