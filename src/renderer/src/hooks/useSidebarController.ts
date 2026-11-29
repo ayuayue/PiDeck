@@ -8,7 +8,7 @@ import { SESSION_FILTER_PILLS, parseSessionFilterState, serializeSessionFilterSt
 import { resolveSessionSortMode } from "../sessionSortModes";
 import { childGroupOverrideKey, resolveChildGroupExpanded, type ChildGroupKind } from "../utils/childGroupState";
 import { useProjectSortMode, type ProjectSortModeOptions } from "./sidebar/useProjectSortMode";
-import { growVisibleCount, initialVisibleCount, normalizeSidebarPageSize, resolveVisibleCount } from "../../../shared/sidebarPaging";
+import { DEFAULT_RECENT_PAGE_SIZE, growVisibleCount, initialVisibleCount, normalizeSidebarPageSize, resolveVisibleCount } from "../../../shared/sidebarPaging";
 
 export const SIDEBAR_PROJECT_CHILD_PAGE_SIZE = 5;
 
@@ -78,6 +78,7 @@ export type SidebarController = {
 	openSourceFilter: (projectId: string, x: number, y: number) => void;
 	closeSourceFilter: () => void;
 	visibleChildCountFor: (projectId: string) => number;
+	recentPageSize: number;
 	showMoreChildren: (projectId: string) => void;
 	/** 把项目子项列表收回到默认页大小（与 showMoreChildren 配对）。 */
 	collapseChildren: (projectId: string) => void;
@@ -179,6 +180,7 @@ export function useSidebarController(
 		openRpcLogViewer?: (agentId: string) => void;
 		/** 列表分页步长（settings.sidebarSessionPageSize / sidebarRecentPageSize）；0 = 一次展开全部 */
 		pageSize?: number;
+		recentPageSize?: number;
 		/** 展开集合变更时写入 settings.json；dev 强杀丢 localStorage 时靠它恢复 */
 		persistExpandedProjectIds?: (projectIds: string[]) => void;
 		/** settings.json 中的权威展开集合，首次拿到时覆盖本地缓存 */
@@ -209,6 +211,7 @@ export function useSidebarController(
 	const sessionRuntimeById = useAtomValue(sidebarRuntimeAtom);
 	const sessionCatalogLoadStateByProject = useAtomValue(sessionCatalogLoadStateAtom);
 	const pageSize = normalizeSidebarPageSize(options.pageSize, SIDEBAR_PROJECT_CHILD_PAGE_SIZE);
+	const recentPageSize = normalizeSidebarPageSize(options.recentPageSize, DEFAULT_RECENT_PAGE_SIZE);
 	const [search, setSearch] = useState("");
 	const [expandedProjectIds, setExpandedProjectIds] = useAtom(sidebarExpandedProjectIdsAtom);
 	const [navTab, setNavTabState] = useAtom(sidebarNavTabAtom);
@@ -566,6 +569,7 @@ export function useSidebarController(
 		openSourceFilter: (projectId, x, y) => setSourceFilterMenu({ projectId, x, y }),
 		closeSourceFilter: () => setSourceFilterMenu(undefined),
 		visibleChildCountFor: (projectId) => resolveVisibleCount(visibleChildCountByProject[projectId], pageSize),
+		recentPageSize,
 		showMoreChildren,
 		collapseChildren,
 		hasExpandedChildren,

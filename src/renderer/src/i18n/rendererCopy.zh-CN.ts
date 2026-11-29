@@ -5364,6 +5364,7 @@ export const zhCN = {
 	"settings.sidebarSessionPageSize": "会话列表展开步长",
 	"settings.sidebarSessionPageSizeDesc": "点「查看更多」时每次多显示多少条会话，0 = 一次展开全部。侧栏不会虚拟滚动，步长越大一次渲染的行越多，会话很多时可能变卡。",
 	"settings.sidebarPageSizeUnit": "条",
+	"settings.sidebarRecentPageSize": "活动页展开步长",
 	"settings.sidebarRecentPageSizeDesc": "活动页「最近会话」每次点「加载更多」多显示多少条，0 = 一次展开全部。",
 	"settings.newProjectPositionDesc": "新添加 / 新建的项目排在列表顶部还是底部。默认底部（历史行为）；选顶部后刚加入的项目直接出现在最前面，不用滚到底。仅影响排序值，不改变已有项目的当前顺序。",
 	"settings.newProjectPositionTop": "顶部",

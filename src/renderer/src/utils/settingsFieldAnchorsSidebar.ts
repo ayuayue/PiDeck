@@ -25,4 +25,10 @@ export const SIDEBAR_FIELD_ANCHORS = [
 		labelKey: "settings.sidebarSessionPageSize",
 		keywords: ["侧栏", "查看更多", "展开", "步长", "会话列表", "分页", "加载更多", "page size", "show more", "load more", "sidebar"],
 	},
+	{
+		tab: "appearance",
+		slug: "appearance-sidebar-recent-page-size",
+		labelKey: "settings.sidebarRecentPageSize",
+		keywords: ["侧栏", "活动页", "最近会话", "加载更多", "展开", "步长", "分页", "page size", "load more", "recent"],
+	},
 ] as const satisfies readonly SettingsFieldAnchor[];

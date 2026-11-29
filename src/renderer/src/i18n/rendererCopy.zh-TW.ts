@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: a816c020fb84dc199c0ed8cc7788b0447f68b1212ac8371a7b50481306f424c3（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: bd3af7a91857f3fc50c63fff554379ba784f4ceed027b33dc33574e19587c998（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5371,6 +5371,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.sidebarSessionPageSize": "會話列表展開步長",
 	"settings.sidebarSessionPageSizeDesc": "點「檢視更多」時每次多顯示多少條會話，0 = 一次展開全部。側欄不會虛擬滾動，步長越大一次渲染的行越多，會話很多時可能變卡。",
 	"settings.sidebarPageSizeUnit": "條",
+	"settings.sidebarRecentPageSize": "活動頁展開步長",
 	"settings.sidebarRecentPageSizeDesc": "活動頁「最近會話」每次點「載入更多」多顯示多少條，0 = 一次展開全部。",
 	"settings.newProjectPositionDesc": "新新增 / 新建的專案排在列表頂部還是底部。預設底部（歷史行為）；選頂部後剛加入的專案直接出現在最前面，不用滾到底。僅影響排序值，不改變已有專案的當前順序。",
 	"settings.newProjectPositionTop": "頂部",

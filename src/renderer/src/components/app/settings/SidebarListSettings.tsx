@@ -1,5 +1,5 @@
 import type { AppSettings } from "../../../../../shared/types";
-import { DEFAULT_SESSION_PAGE_SIZE, MAX_SIDEBAR_PAGE_SIZE } from "../../../../../shared/sidebarPaging";
+import { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, MAX_SIDEBAR_PAGE_SIZE } from "../../../../../shared/sidebarPaging";
 import { t } from "../../../i18n";
 import { Input } from "../../ui-shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
@@ -60,6 +60,34 @@ export function SidebarListSettings(props: { draft: AppSettings; updateDraft: (p
 							updateDraft({ sidebarSessionPageSize: Number.isFinite(n) ? Math.min(MAX_SIDEBAR_PAGE_SIZE, Math.max(0, n)) : DEFAULT_SESSION_PAGE_SIZE });
 						}}
 						aria-label={t("settings.sidebarSessionPageSize")}
+					/>
+					<span className="shrink-0 text-sm text-muted-foreground">{t("settings.sidebarPageSizeUnit")}</span>
+				</div>
+			</SettingRow>
+			{/* 活动页「最近会话」「加载更多」步长：0 = 一次展开全部 */}
+			<SettingRow
+				anchor="appearance-sidebar-recent-page-size"
+				title={
+					<span className="inline-flex items-center gap-1.5">
+						<DirtyMarker dirty={isDirty("sidebarRecentPageSize")} label={t("settings.sidebarRecentPageSize")} />
+						{t("settings.sidebarRecentPageSize")}
+					</span>
+				}
+				description={t("settings.sidebarRecentPageSizeDesc")}
+			>
+				<div className="flex items-center gap-2">
+					<Input
+						type="number"
+						min={0}
+						max={MAX_SIDEBAR_PAGE_SIZE}
+						step={1}
+						className="w-24"
+						value={String(draft.sidebarRecentPageSize ?? DEFAULT_RECENT_PAGE_SIZE)}
+						onChange={(event) => {
+							const n = parseInt(event.target.value, 10);
+							updateDraft({ sidebarRecentPageSize: Number.isFinite(n) ? Math.min(MAX_SIDEBAR_PAGE_SIZE, Math.max(0, n)) : DEFAULT_RECENT_PAGE_SIZE });
+						}}
+						aria-label={t("settings.sidebarRecentPageSize")}
 					/>
 					<span className="shrink-0 text-sm text-muted-foreground">{t("settings.sidebarPageSizeUnit")}</span>
 				</div>

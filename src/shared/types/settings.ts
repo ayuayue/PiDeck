@@ -773,6 +773,11 @@ export type AppSettings = WebRemoteSettings & {
 	 * 0 = 一次展开全部；缺省/脏值回落 5。可选以兼容旧 settings.json。
 	 */
 	sidebarSessionPageSize?: number;
+	/**
+	 * 活动页「最近会话」「加载更多」每次追加的条数。
+	 * 0 = 一次展开全部；缺省/脏值回落 10。可选以兼容旧 settings.json。
+	 */
+	sidebarRecentPageSize?: number;
 
 	/**
 	 * 会话内 Markdown 代码块自动换行（Discussions #423）。

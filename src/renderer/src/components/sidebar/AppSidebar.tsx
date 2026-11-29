@@ -28,6 +28,8 @@ interface AppSidebarProps {
 	stickyGroupHeaders?: boolean;
 	/** 会话列表每页条数（settings.sidebarSessionPageSize）；0 = 一次展开全部，缺省 5。 */
 	sessionPageSize?: number;
+	/** 活动页「最近会话」展开步长（settings.sidebarRecentPageSize）；0 = 一次展开全部。 */
+	recentPageSize?: number;
 	isLanWeb: boolean;
 	/** 「新建会话」：打开初始引导页（居中输入框 + 项目下拉切换），由 App 提供。 */
 	onOpenNewSession: () => void;
@@ -66,6 +68,7 @@ export function AppSidebar(props: AppSidebarProps) {
 		getRpcLogging: props.actions.rpc.getLogging,
 		openRpcLogViewer: props.actions.rpc.openViewer,
 		pageSize: props.sessionPageSize,
+		recentPageSize: props.recentPageSize,
 		settingsExpandedProjectIds: props.settingsExpandedProjectIds,
 		settingsNavTab: props.settingsNavTab,
 		settingsPinnedSessionIds: props.settingsPinnedSessionIds,

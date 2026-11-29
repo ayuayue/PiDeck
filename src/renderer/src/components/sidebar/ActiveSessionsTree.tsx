@@ -18,7 +18,8 @@ import { TitleScrollText } from "./TitleScrollText";
 import { SESSION_TAB_DRAG_MIME } from "../../utils/sessionSplitEdge";
 import { formatRelativeTime } from "../../utils/relativeTime";
 import { useSessionActivityAt } from "../../hooks/sidebar/useSessionActivityClock";
-import { LINKED_NEST_MAX_DEPTH, RECENT_SESSIONS_INITIAL_VISIBLE, collectActiveSessionRows, collectRecentActivityRows, growRecentVisible, nestLinkedSessionRows } from "./activitySessionsModel";
+import { LINKED_NEST_MAX_DEPTH, collectActiveSessionRows, collectRecentActivityRows, nestLinkedSessionRows } from "./activitySessionsModel";
+import { canCollapseVisible, growVisibleCount, resolveVisibleCount } from "../../../../shared/sidebarPaging";
 import { RecentSessionsSection } from "./RecentSessionsSection";
 import { SidebarStatusDot } from "./SidebarStatusDot";
 import { SESSION_ROW_CLASS, ROW_MORE_ACTIONS_CLASS } from "./sidebarRowStyles";
@@ -68,9 +69,14 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 			),
 		[liveRows, linkedParentByChildId],
 	);
-	// 「最近会话」可见条数：默认 10 条，手动「加载更多」每次 +10；「收起」回到首页大小。
-	// 行数受控是性能要求——侧栏一次性渲染几百行历史会明显卡顿（用户反馈）。
-	const [recentVisibleCount, setRecentVisibleCount] = useState(RECENT_SESSIONS_INITIAL_VISIBLE);
+	// 「最近会话」可见条数：首屏 = 步长（settings.sidebarRecentPageSize），默认 10 条；
+	// 「加载更多」每次 +步长，「收起」回到首屏大小。step = 0 时首屏就是全部，分页条整体不出现。
+	// 行数受控是性能要求——侧栏一次性渲染几百行历史会明显卡顿（用户反馈），所以只是可调而非直接全开。
+	const recentPageSize = props.controller.recentPageSize;
+	// 覆盖值只记「用户点过加载更多之后」的条数；步长被改小或改成 0（全部）时跟着设置走，不会被旧值钉住。
+	const [recentVisibleOverride, setRecentVisibleOverride] = useState<number | undefined>(undefined);
+	const recentVisibleCount = resolveVisibleCount(recentVisibleOverride, recentPageSize);
+	const recentCanCollapse = canCollapseVisible(recentPageSize, recentVisibleCount);
 	/** GTD 分诊视图开关（#546）：localStorage 偏好，默认传统视图，只影响侧栏排序方式。 */
 	const [gtdMode, setGtdMode] = useState(readGtdMode);
 	const recentActivity = useAtomValue(recentSessionActivityAtom);
@@ -116,8 +122,10 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 					rows={recent.rows}
 					totalCount={recent.totalCount}
 					visibleCount={recentVisibleCount}
-					onLoadMore={() => setRecentVisibleCount((current) => growRecentVisible(current, recent.totalCount))}
-					onCollapse={() => setRecentVisibleCount(RECENT_SESSIONS_INITIAL_VISIBLE)}
+					recentPageSize={recentPageSize}
+					canCollapse={recentCanCollapse}
+					onLoadMore={() => setRecentVisibleOverride(growVisibleCount(recentVisibleCount, recentPageSize, recent.totalCount))}
+					onCollapse={() => setRecentVisibleOverride(undefined)}
 				/>
 			</div>
 		);
@@ -265,8 +273,10 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 						rows={recent.rows}
 						totalCount={recent.totalCount}
 						visibleCount={recentVisibleCount}
-						onLoadMore={() => setRecentVisibleCount((current) => growRecentVisible(current, recent.totalCount))}
-						onCollapse={() => setRecentVisibleCount(RECENT_SESSIONS_INITIAL_VISIBLE)}
+						recentPageSize={recentPageSize}
+						canCollapse={recentCanCollapse}
+						onLoadMore={() => setRecentVisibleOverride(growVisibleCount(recentVisibleCount, recentPageSize, recent.totalCount))}
+						onCollapse={() => setRecentVisibleOverride(undefined)}
 					/>
 				</div>
 			)}

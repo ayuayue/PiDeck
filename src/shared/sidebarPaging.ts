@@ -14,6 +14,8 @@
 
 /** 默认步长：会话列表（聊天 / 项目）5 条一页。 */
 export const DEFAULT_SESSION_PAGE_SIZE = 5;
+/** 默认步长：活动页「最近会话」10 条一页（与历史行为一致）。 */
+export const DEFAULT_RECENT_PAGE_SIZE = 10;
 /** 设置里允许的上限：再大等于全展开，没有单独保留的理由，同时避免脏配置写成 1e9。 */
 export const MAX_SIDEBAR_PAGE_SIZE = 500;
 
