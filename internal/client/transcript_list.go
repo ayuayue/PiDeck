@@ -110,6 +110,8 @@ func transcriptMatches(rows []transcriptRow, query string) []int {
 
 func (a *mobileApp) transcriptList() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		// Navigation and its open sheet belong to this session visit.
+		a.active.Get()
 		query := core.NewMemo(cx, func() string { return strings.ToLower(strings.TrimSpace(a.findText.Get())) })
 		liveTurn := core.NewMemo(cx, func() int {
 			messages := a.messages.Get()
@@ -156,14 +158,17 @@ func (a *mobileApp) transcriptList() core.Node {
 			}
 		})
 		colors := ui.ColorsOf(cx)
+		navigation, observePosition := a.transcriptNavigation(cx, rows.GetUntracked)
 		return core.View{Style: ui.FillRest, Children: []core.Node{
 			core.Show{When: a.findOpen.Get, Then: func(cx *core.Scope) core.Node { return a.findBar(cx, matches.Get, selected, move) }},
+			navigation,
 			core.List{Ref: a.scroll, TestID: "mobile-transcript-list", Alignment: core.ListAlignEnd,
 				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Padding: core.Edges{Top: 14, Bottom: 20, Left: 14, Right: 14}},
 				Gap:   12, EstimatedSize: 56, ScrollEventThrottle: 120 * time.Millisecond,
 				OnScroll: func(e core.ScrollEvent) {
 					a.atBottom.Set(e.Offset.Y+e.Size.Height >= e.ContentSize.Height-90)
-				}, Count: func() int { return len(rows.Get()) }, Key: func(i int) any { return rows.Get()[i].key },
+					observePosition(core.ViewableItems{})
+				}, OnViewableItemsChange: observePosition, Count: func() int { return len(rows.Get()) }, Key: func(i int) any { return rows.Get()[i].key },
 				Header: core.Group{
 					core.Show{When: func() bool { return a.messagesBefore.Get() > 0 }, Then: func(*core.Scope) core.Node { return a.olderMessagesRow(colors) }},
 					core.Show{When: a.transcriptTruncated.Get, Then: func(*core.Scope) core.Node { return truncatedTranscriptRow(colors) }},
