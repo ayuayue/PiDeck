@@ -10,6 +10,7 @@ import { continueListOnNewline, normalizeOrderedLists, prepareTaskListPreview } 
 import type { Plugin } from "unified";
 import type { Root, Element, Text } from "hast";
 import type { DraftMeta } from "../../../../shared/types";
+import type { ScratchPadLoadStatus } from "../../hooks/useScratchPad";
 import { t } from "../../i18n";
 import { Button } from "../ui-shadcn/button";
 import { Input } from "../ui-shadcn/input";
@@ -27,6 +28,8 @@ type ScratchPadPanelProps = {
 	mode: Mode;
 	isSaving: boolean;
 	hasError: boolean;
+	loadStatus: ScratchPadLoadStatus;
+	onRetryLoad: () => void;
 	onChangeContent: (value: string) => void;
 	onSetMode: (mode: Mode) => void;
 	onToggleCheckbox: (lineIndex: number) => void;
@@ -179,7 +182,7 @@ export const ScratchPadPanel = memo(function ScratchPadPanel(props: ScratchPadPa
 							<FilePlus size={14} aria-hidden="true" />
 							{t("scratchPad.newDraft")}
 						</DropdownMenuItem>
-						<DropdownMenuItem onClick={onExport}>
+						<DropdownMenuItem disabled={props.loadStatus !== "ready"} onClick={onExport}>
 							<Download size={14} aria-hidden="true" />
 							{t("scratchPad.export")}
 						</DropdownMenuItem>
@@ -211,12 +214,21 @@ export const ScratchPadPanel = memo(function ScratchPadPanel(props: ScratchPadPa
 				</div>
 			)}
 
+			{typeof props.loadStatus === "object" && (
+				<div role="alert" className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+					<span className="min-w-0 break-all">{t("app.openFileFailed", { error: props.loadStatus.error })}</span>
+					<Button variant="ghost" size="sm" onClick={props.onRetryLoad}>
+						{t("common.retry")}
+					</Button>
+				</div>
+			)}
 			<TabsContent value="edit" className="mt-0 flex min-h-0 min-w-0 flex-1 overflow-hidden">
 				<Textarea
 					ref={editorRef}
 					className="min-h-0 flex-1 resize-none rounded-none border-0 bg-transparent p-3 font-mono text-sm leading-relaxed shadow-none [field-sizing:fixed] focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
 					aria-label={t("scratchPad.edit")}
 					value={content}
+					disabled={props.loadStatus !== "ready"}
 					placeholder={t("scratchPad.placeholder")}
 					onChange={handleContentChange}
 					onKeyDown={handleKeyDown}

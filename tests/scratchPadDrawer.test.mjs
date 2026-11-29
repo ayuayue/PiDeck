@@ -6,7 +6,7 @@ import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 
 /** 只模拟草稿存储和抽屉命令，不启动 Electron、不写真实用户草稿。 */
-function createHarness(initialPanel = null, initialDrafts) {
+function createHarness(initialPanel = null, initialDrafts, readDraft = async () => ({ content: "existing note" })) {
 	const host = quickMessageHookHost();
 	const listeners = new Map();
 	const timers = new Map();
@@ -28,7 +28,7 @@ function createHarness(initialPanel = null, initialDrafts) {
 							listScopes.push(scope);
 							return drafts;
 						},
-						load: async () => ({ content: "existing note" }),
+						load: readDraft,
 						save: async (path, content) => saves.push({ path, content }),
 						create: async (scope) => ({ path: `/notes/${scope?.kind ?? "global"}-new.md`, name: "New", createdAt: 2, updatedAt: 2, scope: scope?.kind ?? "global" }),
 					},
@@ -75,6 +75,57 @@ function createHarness(initialPanel = null, initialDrafts) {
 async function settle() {
 	for (let index = 0; index < 8; index += 1) await Promise.resolve();
 }
+
+test("an unread draft survives close, unload and scope changes; retry permits an intentional empty edit", async () => {
+	let readable = false;
+	const h = createHarness("scratchPad", undefined, async () => {
+		if (!readable) throw new Error("read failed");
+		return { content: "existing note" };
+	});
+	h.render();
+	await settle();
+	assert.match(h.render().loadStatus.error, /read failed/);
+	h.setPanel(null);
+	h.render();
+	h.listeners.get("beforeunload")();
+	h.render({ kind: "project", projectId: "p" });
+	await settle();
+	h.setPanel("scratchPad");
+	const project = { kind: "project", projectId: "p" };
+	assert.deepEqual(h.saves, []);
+	readable = true;
+	await h.render(project).retryLoad();
+	assert.equal(h.render(project).content, "existing note");
+	await h.render(project).saveNow();
+	assert.deepEqual(h.saves, []);
+	h.render(project).setContent("");
+	await h.render(project).saveNow();
+	assert.deepEqual(h.saves, [{ path: "/notes/first.md", content: "" }]);
+	h.unmount();
+});
+
+test("closing the drawer during a pending read never flushes the empty placeholder", async () => {
+	const { promise, resolve } = Promise.withResolvers();
+	const h = createHarness("scratchPad", undefined, () => promise);
+	h.render();
+	await settle();
+	const reading = h.render();
+	assert.equal(reading.currentDraftPath, "/notes/first.md");
+	assert.equal(reading.loadStatus, "loading");
+	reading.setContent("input during load");
+	h.setPanel(null);
+	h.render();
+	h.listeners.get("beforeunload")();
+	await settle();
+	assert.deepEqual(h.saves, []);
+	resolve({ content: "on disk" });
+	await settle();
+	assert.equal(h.render().content, "on disk");
+	assert.equal(h.render().loadStatus, "ready");
+	await h.render().saveNow();
+	assert.deepEqual(h.saves, []);
+	h.unmount();
+});
 
 test("scratch pad open and toggle use the shared right drawer instead of independent visibility", () => {
 	const harness = createHarness("files");
