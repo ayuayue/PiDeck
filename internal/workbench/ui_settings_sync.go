@@ -18,8 +18,25 @@ type settingsSyncForm struct {
 	kind, path, id, token, password, status *core.Signal[string]
 	busy                                    *core.Signal[bool]
 	archive                                 *zip.Reader
+	archiveSource                           settingsSyncSource
 	fileCount                               *core.Signal[int]
 	cancel                                  context.CancelFunc
+}
+
+type settingsSyncSource struct {
+	kind, path, id, token, password string
+}
+
+func (f *settingsSyncForm) source() settingsSyncSource {
+	return settingsSyncSource{kind: f.kind.GetUntracked(), path: f.path.GetUntracked(),
+		id: f.id.GetUntracked(), token: f.token.GetUntracked(), password: f.password.GetUntracked()}
+}
+
+func (f *settingsSyncForm) invalidateArchive() {
+	f.archive = nil
+	f.archiveSource = settingsSyncSource{}
+	f.fileCount.Set(0)
+	f.status.Set("")
 }
 
 func (a *app) openSettingsSync() {
@@ -39,25 +56,25 @@ func (a *app) closeSettingsSync() {
 }
 
 func (a *app) runSettingsSync(form *settingsSyncForm, upload bool) {
-	if form.busy.GetUntracked() {
+	if a.settingsSync.GetUntracked() != form || form.busy.GetUntracked() {
 		return
 	}
-	target := settingsSyncTarget{kind: form.kind.GetUntracked(), path: form.path.GetUntracked(),
-		id: strings.TrimSpace(form.id.GetUntracked()), token: strings.TrimSpace(form.token.GetUntracked())}
+	source := form.source()
+	target := settingsSyncTarget{kind: source.kind, path: source.path,
+		id: strings.TrimSpace(source.id), token: strings.TrimSpace(source.token)}
 	if err := target.validate(upload); err != nil {
 		form.status.Set(err.Error())
 		return
 	}
-	password := form.password.GetUntracked()
+	password := source.password
 	if (upload && !validSyncPassword(password)) || (!upload && (password == "" || len(password) > 512)) {
 		form.status.Set(apptext.T("请输入至少 12 个字符的加密密码。"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	form.busy.Set(true)
-	form.status.Set("")
-	form.fileCount.Set(0)
-	form.archive, form.cancel = nil, cancel
+	form.invalidateArchive()
+	form.cancel = cancel
 	go func() {
 		defer cancel()
 		var result string
@@ -92,6 +109,10 @@ func (a *app) runSettingsSync(form *settingsSyncForm, upload bool) {
 			}
 			form.busy.Set(false)
 			form.cancel = nil
+			if form.source() != source {
+				form.invalidateArchive()
+				return
+			}
 			if err != nil {
 				form.status.Set(err.Error())
 				return
@@ -103,6 +124,7 @@ func (a *app) runSettingsSync(form *settingsSyncForm, upload bool) {
 				form.status.Set(apptext.T("已保存加密设置包。"))
 			} else {
 				form.archive = archive
+				form.archiveSource = source
 				form.fileCount.Set(len(names))
 				form.status.Set(apptext.T("将恢复 %d 个文件并覆盖同名设置。", len(names)))
 			}
@@ -111,8 +133,17 @@ func (a *app) runSettingsSync(form *settingsSyncForm, upload bool) {
 }
 
 func (a *app) restoreSyncedSettings(form *settingsSyncForm) {
+	if a.settingsSync.GetUntracked() != form {
+		return
+	}
 	archive := form.archive
 	if archive == nil || form.busy.GetUntracked() {
+		return
+	}
+	// Enforce the binding here too: a signal or delayed picker can change the
+	// source without going through an input's change handler.
+	if form.archiveSource != form.source() {
+		form.invalidateArchive()
 		return
 	}
 	form.busy.Set(true)
@@ -126,6 +157,9 @@ func (a *app) restoreSyncedSettings(form *settingsSyncForm) {
 		}
 		a.st.writeMu.Unlock()
 		a.cx.Post(func() {
+			if a.settingsSync.GetUntracked() != form {
+				return
+			}
 			form.busy.Set(false)
 			if err != nil {
 				form.status.Set(err.Error())
@@ -146,8 +180,12 @@ func (a *app) settingsSyncDialog() core.Node {
 		}
 		colors := ui.ColorsOf(cx)
 		field := func(s *core.Signal[string], label, id string, masked bool) core.Node {
-			return core.Input{Label: apptext.T(label), TestID: id, Value: s.Get, OnChange: s.Set, Masked: masked,
-				Disabled: form.busy.Get, Style: panelFieldStyle(colors)}
+			return core.Input{Label: apptext.T(label), TestID: id, Value: s.Get, OnChange: func(value string) {
+				if !form.busy.GetUntracked() && value != s.GetUntracked() {
+					s.Set(value)
+					form.invalidateArchive()
+				}
+			}, Masked: masked, Disabled: form.busy.Get, Style: panelFieldStyle(colors)}
 		}
 		return ui.Dialog{Title: apptext.T("加密同步"), TestID: "settings-sync-dialog", Style: core.Style{Width: a.dialogWidth()},
 			Open: func() bool { return a.settingsSync.Get() != nil }, OnOpenChange: func(open bool, _ base.Reason) {
@@ -155,16 +193,14 @@ func (a *app) settingsSyncDialog() core.Node {
 					a.closeSettingsSync()
 				}
 			}, Children: []core.Node{
-				ui.Select[string]{Value: form.kind.Get, Label: apptext.T("同步位置"), TestID: "sync-target", Options: []ui.Option[string]{
+				ui.Select[string]{Value: form.kind.Get, Label: apptext.T("同步位置"), TestID: "sync-target", Disabled: form.busy.Get, Options: []ui.Option[string]{
 					{Value: "folder", Label: apptext.T("本地目录")}, {Value: "gist", Label: "GitHub Gist"}, {Value: "drive", Label: "Google Drive"},
 				}, OnChange: func(kind string) {
 					if !form.busy.GetUntracked() {
 						form.kind.Set(kind)
 						form.id.Set("")
 						form.token.Set("")
-						form.status.Set("")
-						form.archive = nil
-						form.fileCount.Set(0)
+						form.invalidateArchive()
 					}
 				}},
 				core.Show{When: func() bool { return form.kind.Get() == "folder" }, Then: func(*core.Scope) core.Node {
@@ -173,8 +209,9 @@ func (a *app) settingsSyncDialog() core.Node {
 							TestID: "sync-folder", Disabled: form.busy.Get,
 							OnPress: func() {
 								cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
-									if err == nil && len(dirs) > 0 {
+									if err == nil && len(dirs) > 0 && a.settingsSync.GetUntracked() == form && !form.busy.GetUntracked() {
 										form.path.Set(dirs[0].Path)
+										form.invalidateArchive()
 									}
 								})
 							}})
