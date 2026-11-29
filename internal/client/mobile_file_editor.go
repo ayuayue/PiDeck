@@ -88,7 +88,8 @@ func (a *mobileApp) submitFileEdit() {
 	if client == nil || e.saving.GetUntracked() || !e.writable.GetUntracked() {
 		return
 	}
-	text := e.text.GetUntracked()
+	draft := e.text.GetUntracked()
+	text := draft
 	old := a.fileText.GetUntracked()
 	if strings.Count(old, "\r\n") > 0 && strings.Count(old, "\r\n") == strings.Count(old, "\n") {
 		text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\n", "\r\n")
@@ -114,7 +115,9 @@ func (a *mobileApp) submitFileEdit() {
 			}
 			e.revision.Set(file.Revision)
 			a.fileText.Set(text)
-			e.open.Set(false)
+			if e.text.GetUntracked() == draft {
+				e.open.Set(false)
+			}
 		})
 	}()
 }

@@ -29,17 +29,39 @@ func (a *mobileApp) retryBar(cx *core.Scope) core.Node {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(2, 12)},
 			Children: []core.Node{
 				ui.Button{Text: apptext.T("重试上一条"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mobile-retry",
-					OnPress: func() {
-						text := a.lastPrompt()
-						if text == "" {
-							return
-						}
-						a.draft.Set(text)
-						a.sendMessage()
-					}},
+					Disabled: a.sending.Get, OnPress: a.retryLastPrompt},
 				ui.Text(apptext.T("这一轮失败了"), 10.5, ui.Regular, colors.Faint),
 			}}
 	}}
+}
+
+// retryLastPrompt resends the failed prompt without borrowing the current composer.
+func (a *mobileApp) retryLastPrompt() {
+	client := a.client
+	id, text := a.active.GetUntracked(), a.lastPrompt()
+	if client == nil || id == "" || text == "" || a.sending.GetUntracked() {
+		return
+	}
+	visit := a.sessionSeq
+	a.sending.Set(true)
+	a.sendErr.Set("")
+	go func() {
+		err := client.promptWithImages(id, text, nil)
+		a.cx.Post(func() {
+			if a.client != client || visit != a.sessionSeq || a.active.GetUntracked() != id {
+				return
+			}
+			a.sending.Set(false)
+			if err != nil {
+				a.sendErr.Set(remoteErrorText(err))
+				return
+			}
+			if strings.HasPrefix(text, "/") {
+				a.features.commandSession = ""
+			}
+			a.refreshTranscript()
+		})
+	}()
 }
 
 // lastPrompt is the newest user message, the one a retry re-sends.

@@ -289,26 +289,26 @@ func (a *mobileApp) simpleAskCard(cx *core.Scope, ask *remotewire.Ask) core.Node
 		title = "电脑在等你确认"
 	}
 	sending := a.askSending.Get()
-	button := func(text string, primary bool, testID string, body map[string]any) core.Node {
+	button := func(text string, primary bool, testID string, body func() map[string]any) core.Node {
 		variant := ui.ButtonSecondary
 		if primary {
 			variant = ui.ButtonPrimary
 		}
 		return ui.Button{Text: text, Variant: variant, Size: ui.SizeSmall, TestID: testID,
 			Disabled: func() bool { return sending },
-			OnPress:  func() { a.answer(body) }}
+			OnPress:  func() { a.answer(body()) }}
 	}
 	var actions []core.Node
 	switch ask.Method {
 	case "confirm":
 		actions = append(actions,
-			button("拒绝", false, "mobile-ask-deny", map[string]any{"confirmed": false}),
-			button("允许", true, "mobile-ask-allow", map[string]any{"confirmed": true}))
+			button("拒绝", false, "mobile-ask-deny", func() map[string]any { return map[string]any{"confirmed": false} }),
+			button("允许", true, "mobile-ask-allow", func() map[string]any { return map[string]any{"confirmed": true} }))
 	case "select":
 		for i, opt := range ask.Options {
-			actions = append(actions, button(opt, false, fmt.Sprintf("mobile-ask-option-%d", i), map[string]any{"value": opt}))
+			actions = append(actions, button(opt, false, fmt.Sprintf("mobile-ask-option-%d", i), func() map[string]any { return map[string]any{"value": opt} }))
 		}
-		actions = append(actions, button(apptext.T("取消"), false, "mobile-ask-cancel", map[string]any{"cancelled": true}))
+		actions = append(actions, button(apptext.T("取消"), false, "mobile-ask-cancel", func() map[string]any { return map[string]any{"cancelled": true} }))
 	default:
 		actions = append(actions, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Input{Value: a.askText.Get, OnChange: a.askText.Set, Placeholder: apptext.T("输入回答"), Label: apptext.T("回答"), TestID: "mobile-ask-input",
@@ -317,8 +317,8 @@ func (a *mobileApp) simpleAskCard(cx *core.Scope, ask *remotewire.Ask) core.Node
 					PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}},
 		}})
 		actions = append(actions,
-			button(apptext.T("取消"), false, "mobile-ask-cancel", map[string]any{"cancelled": true}),
-			button("确定", true, "mobile-ask-send", map[string]any{"value": a.askText.GetUntracked()}))
+			button(apptext.T("取消"), false, "mobile-ask-cancel", func() map[string]any { return map[string]any{"cancelled": true} }),
+			button("确定", true, "mobile-ask-send", func() map[string]any { return map[string]any{"value": a.askText.GetUntracked()} }))
 	}
 	head := []core.Node{
 		ui.Icon(lucide.ShieldAlert, 14, colors.Warn),
