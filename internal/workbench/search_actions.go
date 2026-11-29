@@ -8,11 +8,27 @@ import (
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/desktop"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
 const searchDebounce = 250 * time.Millisecond
 const searchVisibleLimit = 60
+
+// searchWarmDelay lets the window and its workspaces settle before the first
+// build, so the index reads the roots the config load produced.
+const searchWarmDelay = 5 * time.Second
+
+// searchRefreshEvery looks for sessions written since the last build. A round
+// costs metadata alone unless something changed, so it buys freshness cheaply;
+// half an hour is enough because a changed library is rebuilt on the next round
+// and a search never waits for it.
+const searchRefreshEvery = 30 * time.Minute
+
+// searchHiddenRetry is how soon a round skipped for a minimized or hidden
+// window looks again: metadata only, and the index catches up the moment the
+// window is back instead of half an hour later.
+const searchHiddenRetry = time.Minute
 
 // A result belongs to one run. Rows keep its identity so a late press
 // cannot open a session from a query that has already been replaced.
@@ -21,25 +37,100 @@ type searchResult struct {
 	hits  []searchHit
 }
 
+// startSearchIndexWarm builds the index after startup on its own and keeps
+// it fresh, so opening the palette no longer waits for the whole history.
+// A round while the window is away is skipped and looked at again soon after:
+// reading the sessions of a window nobody sees costs disk for nothing.
+func (a *app) startSearchIndexWarm() {
+	var tick func()
+	tick = func() {
+		wait := searchRefreshEvery
+		if a.searchShowing() {
+			a.warmSearchIndex()
+		} else {
+			wait = searchHiddenRetry
+		}
+		a.cx.AfterFunc(wait, tick)
+	}
+	a.cx.AfterFunc(searchWarmDelay, tick)
+}
+
+// searchShowing is whether the disk is worth reading now: the window is up and
+// neither minimized nor hidden to the tray. A target with no window of its own,
+// as in tests, counts as showing.
+func (a *app) searchShowing() bool {
+	if w := a.window(); w != nil && !w.Visible() {
+		return false
+	}
+	return !desktop.Minimized(a.cx)
+}
+
+// warmSearchIndex rebuilds without a palette waiting on it: one already
+// scanning the published slice finishes on it, and the next query reads the
+// new one. Nothing here raises the palette's spinner.
+func (a *app) warmSearchIndex() {
+	if a.searchWarming {
+		return
+	}
+	a.buildIndexAsync()
+}
+
+// loadSearchIndex builds for a palette that is opening without an index: the
+// palette keeps its spinner up until the first one lands, including when a
+// background build is already on its way.
 func (a *app) loadSearchIndex() {
-	if a.searchIndexed || a.searchBusy.GetUntracked() {
+	if a.searchIndexed {
 		return
 	}
 	a.searchBusy.Set(true)
+	if !a.searchWarming {
+		a.buildIndexAsync()
+	}
+}
+
+// searchRoots is where the index reads from, gathered on the UI thread.
+func (a *app) searchRoots() ([]string, string) {
 	var roots []string
 	if a.st != nil {
 		roots = append(roots, a.st.sessions)
 	}
 	projects, archiveDir := a.localProjectPaths(), a.acpArchiveDir()
+	return uniqueSessionRoots(append(roots, piSessionRoots(projects)...)...), archiveDir
+}
+
+// buildIndexAsync reads the sessions off the UI thread and publishes them. It
+// lists first and compares the listing's stamp with the published one: an
+// unchanged library keeps the index it already has, so a periodic round costs
+// metadata instead of reading every session again.
+func (a *app) buildIndexAsync() {
+	a.searchWarming = true
+	roots, archiveDir := a.searchRoots()
+	stamp, indexed := a.searchStamp, a.searchIndexed
 	go func() {
-		roots = uniqueSessionRoots(append(roots, piSessionRoots(projects)...)...)
-		docs := buildSearchIndex(roots, archiveDir)
+		src := collectSearchSources(roots, archiveDir)
+		next := src.stamp()
+		if indexed && next == stamp {
+			a.cx.Post(func() {
+				a.searchWarming = false
+				// A rebuild was asked for while this round ran, after the
+				// index had been marked stale: it builds now instead.
+				if !a.searchIndexed {
+					a.loadSearchIndex()
+				}
+			})
+			return
+		}
+		docs := src.docs()
 		a.cx.Post(func() {
 			// Once published, the slice is read-only. An active query can
-			// finish scanning it while a later rebuild prepares its own slice.
+			// finish scanning it while a later build prepares its own slice.
 			a.searchDocs = docs
 			a.searchIndexed = true
+			a.searchStamp = next
+			a.searchWarming = false
 			a.searchBusy.Set(false)
+			// A palette still waiting on its first index runs its query now;
+			// one already showing results keeps them.
 			a.runSearch()
 		})
 	}()

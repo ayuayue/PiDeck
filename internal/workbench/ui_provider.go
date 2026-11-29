@@ -194,6 +194,9 @@ func (a *app) saveProvider() {
 		}
 		a.cx.Post(func() {
 			h.busy.Set(false)
+			if err == nil {
+				a.invalidateProviderQuota(cfg.ID)
+			}
 			if a.providerID.GetUntracked() != cfg.ID {
 				return
 			}

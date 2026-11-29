@@ -37,6 +37,7 @@ func newApp(cx *core.Scope) *app {
 		activeID:          core.NewSignal(cx, ""),
 		railTab:           core.NewSignal(cx, railTabProjects),
 		projectMoreOpen:   core.NewSignal(cx, ""),
+		projectDragOnto:   core.NewSignal(cx, ""),
 		sessionMoreOpen:   core.NewSignal(cx, ""),
 		sessionHover:      core.NewSignal(cx, sessionHoverState{}),
 		railMenuOpen:      core.NewSignal(cx, ""),
@@ -63,6 +64,7 @@ func newApp(cx *core.Scope) *app {
 		reduceEffects:     core.NewSignal(cx, false),
 		codeWrap:          core.NewSignal(cx, false),
 		footerMetrics:     core.NewSignal(cx, ""),
+		replySpeedMode:    core.NewSignal(cx, "stream"),
 		aiBusy:            core.NewSignal(cx, ""),
 		bgImage:           core.NewSignal(cx, ""),
 		bgOpacity:         core.NewSignal(cx, 0.8),
@@ -398,9 +400,6 @@ func newApp(cx *core.Scope) *app {
 		supportPaid:            core.NewSignal(cx, false),
 		supportPolling:         core.NewSignal(cx, false),
 		piSetRev:               core.NewSignal(cx, 0),
-		piRetryText:            core.NewSignal(cx, ""),
-		piReserveText:          core.NewSignal(cx, ""),
-		piKeepText:             core.NewSignal(cx, ""),
 	}
 	a.authMethodsOpen = core.NewSignal(cx, false)
 	a.authMethodsBusy = core.NewSignal(cx, false)
@@ -471,6 +470,7 @@ func newApp(cx *core.Scope) *app {
 	a.reduceEffects.Set(a.cfg.ReduceEffects)
 	a.codeWrap.Set(a.cfg.CodeWrap)
 	a.footerMetrics.Set(a.cfg.FooterMetrics)
+	a.replySpeedMode.Set(replySpeedMode(a.cfg.ReplySpeedMode))
 	securityPolicyPath = a.writeSecurityPolicy()
 	a.sounds = alerts.New(cx)
 	a.speech = &volcvoice.Client{}
@@ -663,6 +663,9 @@ func newApp(cx *core.Scope) *app {
 	a.startTaskScheduler()
 	a.startAnnouncements()
 	a.startModelCatalogRefresh()
+	a.startPiVersionChecks()
+	a.startSoftwareUpdateRetry()
+	a.startSearchIndexWarm()
 	a.startTelemetry()
 	// Nothing in a release build: automation tools exist in nsgo dev
 	// -automation and in tests, where an agent drives the real app.

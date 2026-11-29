@@ -433,5 +433,43 @@ func TestProcessRowsShareOneColumn(t *testing.T) {
 	}
 }
 
-// right is where a bounds ends: the edge right-aligned figures share.
+// A running turn says whether it is waiting for the model or doing a
+// concrete tool call; the generic "working" label is not enough to debug a
+// long pause.
+func TestTurnWorkingRowNamesCurrentActivity(t *testing.T) {
+	built, screen, sess := startNativeSurfaceApp(t)
+	now := time.Now()
+	onNativeUI(t, screen, built, func() {
+		sess.loaded.Set(true)
+		sess.readySig.Set(true)
+		sess.turns.Set([]turn{{ID: "activity-row", Prompt: "继续", Status: chat.Running, Start: now}})
+		sess.runningSig.Set(true)
+	})
+	screen.WaitFor("text:等待中", 5*time.Second)
+	if screen.Exists("text:正在工作") {
+		t.Fatal("the live row still uses the generic working label")
+	}
+
+	onNativeUI(t, screen, built, func() {
+		sess.turns.Set([]turn{{ID: "activity-row", Prompt: "继续", Status: chat.Running, Start: now,
+			Steps: []turnStep{{ID: "activity-step", Tools: []toolRun{{CallID: "activity-tool", Name: "read",
+				Action: "读取", Detail: "readme.md", Status: chat.Running, Start: now}}}}}})
+		got := built.turnActivity(sess, func() turn { return sess.turns.GetUntracked()[0] })
+		if got != "正在读取文件 readme.md" {
+			t.Fatalf("activity = %q, want tool label", got)
+		}
+	})
+	screen.Settle()
+	t.Logf("activity row after tool start:\n%s", screen.Dump())
+	screen.WaitFor("text:正在读取文件 readme.md", 5*time.Second)
+
+	onNativeUI(t, screen, built, func() {
+		sess.turns.Update(func(turns []turn) []turn {
+			turns[0].Steps[0].Tools[0].Status = chat.Completed
+			return turns
+		})
+	})
+	screen.WaitFor("text:等待中", 5*time.Second)
+}
+
 func right(b core.Bounds) core.Points { return b.Origin.X + b.Size.Width }

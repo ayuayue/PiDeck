@@ -206,9 +206,11 @@ func (a *app) sessionHoverBody(cx *core.Scope, s *session, where string) core.No
 // last activity: the same words and colors the overview uses.
 func (a *app) sessionHoverStateRow(cx *core.Scope, s *session, colors ui.Colors) core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: 0},
-			StyleFunc: func() core.Style { return core.Style{Background: statusDot(colors, s)} }},
-		ui.Textf(func() string { return sessionStateText(s) }, 11, ui.Medium, func() core.Color { return statusDot(colors, s) }),
+		core.View{TestID: "session-hover-status", StyleFunc: func() core.Style { return statusDotStyle(colors, s) }},
+		ui.Textf(func() string { return sessionStateText(s) }, 11, ui.Medium, func() core.Color {
+			color, _ := statusDot(colors, s)
+			return color
+		}),
 		ui.Text("·", 10.5, ui.Regular, colors.Faint),
 		core.Text{ContentFunc: func() string { return viewkit.WhenText(s.updated.Get(), cx.Now()) }, MaxLines: 1,
 			Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Faint)},

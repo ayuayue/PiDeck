@@ -115,6 +115,15 @@ func (a *app) chatSurface(cx *core.Scope, s *session, selection *chatSelection) 
 				selection.clear()
 			}
 			s.conversation.scrolled(e)
+			if !e.Stale && a.findQuery() == "" {
+				if at, ok := s.transcript.ListPosition(); ok {
+					turns := s.turns.GetUntracked()
+					i := max(0, len(turns)-s.window.GetUntracked()) + at.Index
+					if i < len(turns) {
+						s.readTurn, s.readOffset = turns[i].ID, at.Offset
+					}
+				}
+			}
 		}, TestID: "chat-transcript",
 			EdgeEffects: core.EdgeEffects{Bottom: core.EdgeEffectSoft},
 			Behavior:    core.ScrollBehavior{KeyboardDismissMode: core.KeyboardDismissInteractive},

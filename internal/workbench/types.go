@@ -87,7 +87,10 @@ type toolRun struct {
 	Added   int
 	Removed int
 	// Nested are the tool calls a tool made itself, one line each.
-	Nested     []string
+	Nested []string
+	// NestedRuns keeps the live structured calls attached to their parent;
+	// this is what preserves a nested Ask after the live buffer is cleared.
+	NestedRuns []toolRun `json:"-"`
 	Status     chat.Status
 	IsError    bool
 	Start      time.Time
@@ -238,7 +241,8 @@ type turn struct {
 	// Model is the model that answered this turn, as pi names it.
 	Model   string
 	Msgs    int    // messages committed, for the next step's ID
-	Noticed string // a live status note, such as a retry
+	Noticed string // a live status note, such as compaction
+	Retry   turnRetry
 	// Plan marks a turn that asked for a plan first; its answer is a
 	// plan the user can execute or edit. Goal marks a turn of a goal that
 	// carries itself on.
@@ -262,41 +266,6 @@ func (t turn) elapsed(now time.Time) time.Duration {
 		return 0
 	}
 	return end.Sub(t.Start)
-}
-
-// replyPerf is the last reply's pace and the session's cache-hit record:
-// the ring and its panel show both, and pi reports neither.
-type replyPerf struct {
-	TTFT   time.Duration // the first token, from the request
-	Total  time.Duration // the whole reply
-	Output int           // the tokens it wrote
-	// LastPrompt is the last message's tokens: what the context held when it
-	// answered, the fallback when pi has no context count yet.
-	LastPrompt int
-	// HitLast is the last reply's cached share of its prompt, and HitSum
-	// with HitCount average it over the session, as pi's footer does.
-	HitLast       float64
-	HitSum        float64
-	HitCount      int
-	HasHit        bool
-	HasTTFT       bool
-	HasReplySpeed bool
-}
-
-// rate is the reply's tokens a second, 0 when it is unknown.
-func (p replyPerf) rate() float64 {
-	if !p.HasReplySpeed || p.Total <= 0 || p.Output <= 0 {
-		return 0
-	}
-	return float64(p.Output) / p.Total.Seconds()
-}
-
-// averageHit is the session's mean cache-hit share, -1 when it has none.
-func (p replyPerf) averageHit() float64 {
-	if p.HitCount <= 0 {
-		return -1
-	}
-	return p.HitSum / float64(p.HitCount)
 }
 
 // sessionStats is what pi reports for the session's totals.
@@ -709,6 +678,9 @@ func toolSummary(name string, raw json.RawMessage) (string, string) {
 		}
 		action = "子代理"
 		return action, shorten(strings.Trim(strings.Join([]string{str("agent", "subagent_type"), str("task", "description", "prompt")}, " · "), " ·"), 120)
+	case "ask_question":
+		action = "提问"
+		return action, ""
 	case "todo", "todowrite":
 		action = "任务清单"
 		return action, ""

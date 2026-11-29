@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"example.com/pideck/internal/apptext"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -93,9 +94,15 @@ printf '1.7.0\n' > "$root/version.txt"
 	return path
 }
 
-type piUpdateTestTransport struct{ unavailable *atomic.Bool }
+type piUpdateTestTransport struct {
+	unavailable *atomic.Bool
+	requests    *atomic.Int32
+}
 
 func (tr piUpdateTestTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if tr.requests != nil {
+		tr.requests.Add(1)
+	}
 	status := http.StatusOK
 	if tr.unavailable.Load() {
 		status = http.StatusServiceUnavailable
@@ -108,7 +115,7 @@ func TestSettingsRuntimePiUpdate(t *testing.T) {
 	var unavailable atomic.Bool
 	unavailable.Store(true)
 	previous := appHTTPClient
-	appHTTPClient = &http.Client{Transport: piUpdateTestTransport{&unavailable}}
+	appHTTPClient = &http.Client{Transport: piUpdateTestTransport{unavailable: &unavailable}}
 	t.Cleanup(func() { appHTTPClient = previous })
 	screen, built := settingsEnvironmentFixture(t, false, apptext.LangZhCN)
 	screen.Post(func() {
@@ -161,6 +168,39 @@ func TestSettingsRuntimePiUpdate(t *testing.T) {
 	}
 	if nsgotest.Target() != "" {
 		screen.Screenshot("settings-runtime-pi-update-complete")
+	}
+}
+
+func TestPiBackgroundVersionCheckRetriesAndNotifies(t *testing.T) {
+	program := piSelfUpdateFixture(t)
+	var unavailable atomic.Bool
+	var requests atomic.Int32
+	unavailable.Store(true)
+	previous := appHTTPClient
+	appHTTPClient = &http.Client{Transport: piUpdateTestTransport{unavailable: &unavailable, requests: &requests}}
+	t.Cleanup(func() { appHTTPClient = previous })
+	screen, built := settingsEnvironmentFixture(t, false, apptext.LangZhCN)
+	screen.NotificationPermission = core.NotificationsGranted
+	screen.Post(func() {
+		built.cfg.PiExecutable = program
+		info := built.env.GetUntracked()
+		info.PiPath, info.PiVersion = program, "1.6.1"
+		built.env.Set(info)
+	})
+	built.startPiVersionChecks()
+	screen.Advance(piVersionCheckStartDelay)
+	screen.WaitUntil(5*time.Second, func() bool { return requests.Load() == 1 && built.piUpdate.GetUntracked().Error != "" })
+	unavailable.Store(false)
+	screen.Advance(piVersionCheckRetryDelay)
+	screen.WaitUntil(5*time.Second, func() bool {
+		state := built.piUpdate.GetUntracked()
+		return requests.Load() == 2 && !state.Checking && state.Latest == "1.7.0"
+	})
+	if got := built.piUpdate.GetUntracked().NotifiedLatest; got != "1.7.0" {
+		t.Fatalf("background update notice version = %q, want 1.7.0", got)
+	}
+	if len(screen.Notifications) != 1 || screen.Notifications[0].ID != piUpdateNotificationID {
+		t.Fatalf("notifications = %+v, want one pi update notice", screen.Notifications)
 	}
 }
 

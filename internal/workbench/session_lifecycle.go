@@ -137,6 +137,7 @@ func (a *app) stopSessionAgent(s *session, restart bool) {
 // Preserve the partial answer before clearing the streaming overlay.
 func (a *app) cancelPiTurn(s *session) {
 	a.flushStream(s)
+	a.clearLiveReply(s)
 	text, thinking, tools := s.streamText.GetUntracked(), s.streamThinking.GetUntracked(), append([]toolRun(nil), s.liveTools.GetUntracked()...)
 	s.turns.Update(func(ts []turn) []turn {
 		for i := len(ts) - 1; i >= 0; i-- {

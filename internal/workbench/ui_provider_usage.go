@@ -142,6 +142,9 @@ func (a *app) saveProviderUsage() {
 	go func() {
 		err := saveUsageProbeConfig(id, cfg)
 		a.cx.Post(func() {
+			if err == nil {
+				a.invalidateProviderQuota(id)
+			}
 			if h.loadSeq != seq || h.usage != f {
 				return
 			}

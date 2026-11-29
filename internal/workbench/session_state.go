@@ -100,6 +100,12 @@ type session struct {
 	// a keystroke redraws the field and not the card around it.
 	askTexts *core.Signal[map[string]string]
 	window   *core.Signal[int]
+	// transcript is the virtual turn list inside the conversation's scroll view.
+	transcript core.Ref
+	readTurn   string
+	readOffset core.Points
+	findTurn   string // the matching turn currently shown by conversation find
+	findBack   bool   // enter that turn at its last highlighted occurrence
 	// todos is the agent's task list, and todoOpen whether the bar above
 	// the composer shows all of it.
 	todos    *core.Signal[[]todoItem]
@@ -221,8 +227,7 @@ type session struct {
 	// view itself and whether it follows its newest row.
 	procScroll map[string]*processFollow
 	uiSeq      *core.Signal[int]
-	// replyStart is when the current assistant message began, and replyTTFT
-	// when its first token showed: the reply pace is counted from both.
-	replyStart time.Time
-	replyTTFT  time.Duration
+	// reply is the current model request; only ordered UI event handlers
+	// mutate it. perf publishes a throttled copy for reactive views.
+	reply replyMeasurement
 }

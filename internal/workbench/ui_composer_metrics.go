@@ -10,9 +10,7 @@ package workbench
 // one config value, the source of truth for the row.
 
 import (
-	"fmt"
 	"strings"
-	"time"
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
@@ -33,8 +31,10 @@ type composerMetric struct {
 // composerMetrics is the order the row draws its groups in, and the order
 // the customization menu and the settings offer them.
 var composerMetrics = []composerMetric{
-	{ID: "turns", Label: "轮次", Note: "这个会话已经完成的轮数", Icon: lucide.ListOrdered},
-	{ID: "reply", Label: "回复速度", Note: "回复用了多久，流式与平均速度", Icon: lucide.Timer},
+	{ID: "turns", Label: "轮次", Note: "这个会话的用户轮次，不含系统提示", Icon: lucide.ListOrdered},
+	{ID: "reply", Label: "回复速度", Note: "当前或最近回复速度，与同口径已测量回复均速", Icon: lucide.Timer},
+	{ID: "ttft", Label: "首字延迟", Note: "请求到正文首字；纯思考回复取首输出", Icon: lucide.Zap},
+	{ID: "elapsed", Label: "轮次耗时", Note: "整轮实际耗时，包含工具、重试与等待", Icon: lucide.Clock},
 	{ID: "cache", Label: "缓存命中", Note: "提问里由缓存提供的部分", Icon: lucide.Database},
 	{ID: "tokens", Label: "输入与输出", Note: "会话累计读入与写出的 token", Icon: lucide.Hash},
 	{ID: "context", Label: "上下文占用", Note: "上下文窗口用掉多少", Icon: lucide.CircleGauge},
@@ -168,6 +168,7 @@ func (a *app) composerMetricsNode(s *session) core.Node {
 				row.TestID = "composer-metric-" + metric.ID
 				rows = append(rows, row)
 			}
+			rows = append(rows, composerDivider(cx), a.replySpeedPicker())
 			return core.View{Style: core.Style{Gap: 1}, Children: rows}
 		}, "composer-metrics-menu")
 }
@@ -190,6 +191,24 @@ func (a *app) composerMetricGroups(s *session) []string {
 			groups = append(groups, text)
 		}
 	}
+	if on["ttft"] {
+		current := perf.current(a.cx.Now())
+		if !perf.Live.Start.IsZero() && a.clock != nil {
+			a.clock.Get()
+		}
+		if current.HasTTFT {
+			groups = append(groups, apptext.T("首字 %s", paceDuration(current.TTFT)))
+		}
+	}
+	if on["elapsed"] {
+		now := a.cx.Now()
+		if s.busy() && a.clock != nil {
+			a.clock.Get()
+		}
+		if d := latestTurnTime(s, now); d > 0 {
+			groups = append(groups, apptext.T("轮次 %s", paceDuration(d)))
+		}
+	}
 	if on["cache"] && perf.HasHit {
 		groups = append(groups, apptext.T("缓存命中 %.0f%%", perf.HitLast))
 	}
@@ -205,49 +224,6 @@ func (a *app) composerMetricGroups(s *session) []string {
 		groups = append(groups, apptext.T("费用 %s", viewkit.Credits(spend.Cost)))
 	}
 	return groups
-}
-
-// composerReplyGroup is the reply's clock and speeds: the one in flight
-// while a turn runs, else the last one that finished. It stays away from a
-// session that has not answered yet, where every field would be a dash.
-func (a *app) composerReplyGroup(s *session, perf replyPerf) (string, bool) {
-	now := a.cx.Now()
-	var took time.Duration
-	switch {
-	case s.busy() && !s.replyStart.IsZero():
-		took = now.Sub(s.replyStart)
-	case perf.HasReplySpeed:
-		took = perf.Total
-	}
-	if took <= 0 {
-		return "", false
-	}
-	live := "—"
-	if s.busy() {
-		if rate := liveReplyRate(s, now); rate > 0 {
-			live = fmt.Sprintf("%.0f tok/s", rate)
-		}
-	}
-	mean := "—"
-	if rate := perf.rate(); rate > 0 {
-		mean = fmt.Sprintf("%.0f tok/s", rate)
-	}
-	return apptext.T("回复 %s · 流式 %s · 均速 %s", paceDuration(took), live, mean), true
-}
-
-// liveReplyRate is how fast the reply in flight is writing, from the text it
-// has shown: a token per four bytes, which is close for both Latin text and
-// CJK, where three bytes carry about a token.
-func liveReplyRate(s *session, now time.Time) float64 {
-	if s.replyStart.IsZero() {
-		return 0
-	}
-	tokens := float64(len(s.streamText.Get())) / 4
-	seconds := now.Sub(s.replyStart).Seconds()
-	if tokens < 1 || seconds <= 0 {
-		return 0
-	}
-	return tokens / seconds
 }
 
 // composerMetricChips exposes the footer choices as native checkboxes.

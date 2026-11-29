@@ -572,6 +572,39 @@ func TestRemoteRailLists(t *testing.T) {
 	if got := <-persona; got != "review" {
 		t.Fatalf("session persona = %q, want review", got)
 	}
+	// A session nothing has started carries no state, so the phone paints no
+	// dot for it; once its agent is up it says idle.
+	status := func() string {
+		rec := call(http.MethodGet, "/api/state", "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("state = %d: %s", rec.Code, rec.Body.String())
+		}
+		var snap remotewire.Snapshot
+		if err := json.Unmarshal(rec.Body.Bytes(), &snap); err != nil {
+			t.Fatalf("state body = %s", rec.Body.String())
+		}
+		for _, p := range snap.Projects {
+			for _, s := range p.Sessions {
+				if s.ID == created.ID {
+					return s.Status
+				}
+			}
+		}
+		t.Fatalf("session %s is not in the phone's state", created.ID)
+		return ""
+	}
+	if got := status(); got != "" {
+		t.Fatalf("cold session status = %q, want none", got)
+	}
+	built.cx.Post(func() {
+		if s := built.byID[created.ID]; s != nil {
+			s.readySig.Set(true)
+		}
+	})
+	screen.Settle()
+	if got := status(); got != "idle" {
+		t.Fatalf("ready session status = %q, want idle", got)
+	}
 	rec = call(http.MethodGet, "/api/tasks", "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("tasks = %d: %s", rec.Code, rec.Body.String())

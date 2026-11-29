@@ -47,7 +47,7 @@ func TestSearchIndexAndMatch(t *testing.T) {
 	write("a.jsonl", searchSession("a", "C:/work/shop", "部署手册", "怎么发布到生产环境"))
 	write("b.jsonl", searchSession("b", "C:/work/blog", "", "写一篇关于并发编程的文章"))
 	write("c.jsonl", searchSession("c", "C:/work/other", "无关会话", "今天天气不错"))
-	docs := buildSearchIndex([]string{dir}, "")
+	docs := collectSearchSources([]string{dir}, "").docs()
 	if len(docs) != 3 {
 		t.Fatalf("docs = %d", len(docs))
 	}
@@ -128,7 +128,7 @@ func TestSearchIndexNested(t *testing.T) {
 		[]byte(searchSession("s-1", `C:\work\shop`, "部署手册", "怎么发布到生产环境")), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	docs := buildSearchIndex([]string{filepath.Join(home, "sessions")}, "")
+	docs := collectSearchSources([]string{filepath.Join(home, "sessions")}, "").docs()
 	t.Logf("docs = %+v", docs)
 	hits := matchSearch(t.Context(), docs, "部署", 10)
 	if len(hits) != 1 {
@@ -148,7 +148,7 @@ func TestSearchACPDocs(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "acp-1.json"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	docs := buildACPSearchDocs(dir)
+	docs := collectSearchSources(nil, dir).docs()
 	if len(docs) != 1 || docs[0].ID != "acp-1" || !strings.Contains(docs[0].Text, "ACP 回答") {
 		t.Fatalf("docs = %+v", docs)
 	}
@@ -343,4 +343,145 @@ func startSearchDialog(t *testing.T) (*app, *nsgotest.App) {
 	}, nsgotest.Size(1200, 800))
 	screen.WaitFor("id:session-search", 5*time.Second)
 	return a, screen
+}
+
+// TestSearchIndexWarmsItselfAfterStartup guards the first search of a run:
+// startup builds the index on its own and keeps rebuilding it, so opening the
+// palette reads a ready index instead of walking the whole history on the
+// spot. Nothing here opens the palette before the first build lands.
+func TestSearchIndexWarmsItselfAfterStartup(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("driven headless; a platform run is for pixels")
+	}
+	home := t.TempDir()
+	t.Setenv("PIDECK_V2_HOME", home)
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", t.TempDir())
+	dir := filepath.Join(home, "sessions", "--x--")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("s.jsonl", searchSession("s-1", "/tmp/project", "部署手册", "怎么发布到生产环境"))
+
+	var a *app
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newApp(cx)
+		return a.searchDialog()
+	}, nsgotest.Size(1200, 800))
+
+	// Wait for the published index, asked on the UI thread that owns it.
+	waitDocs := func(want int) {
+		t.Helper()
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			docs := make(chan []searchDoc, 1)
+			screen.Post(func() { docs <- a.searchDocs })
+			screen.Settle()
+			select {
+			case got := <-docs:
+				if len(got) >= want && a.searchIndexed {
+					return
+				}
+			case <-time.After(time.Second):
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("the index holds fewer than %d sessions after 15s", want)
+	}
+
+	// The startup timer alone builds it, with no palette open.
+	screen.Advance(searchWarmDelay)
+	waitDocs(1)
+
+	// A round that finds the library as it left it keeps the published index:
+	// the listing's stamp matches, so nothing is read and nothing republished.
+	// A rebuild would publish a slice of its own, so the first row's address
+	// moving is what a rebuild looks like from here.
+	var tag *searchDoc
+	screen.Post(func() { tag = &a.searchDocs[0] })
+	screen.Settle()
+	screen.Advance(searchRefreshEvery)
+	waitRound := func() {
+		t.Helper()
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			warming := make(chan bool, 1)
+			screen.Post(func() { warming <- a.searchWarming })
+			screen.Settle()
+			if !<-warming {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("the index round never finished")
+	}
+	waitRound()
+	same := make(chan bool, 1)
+	screen.Post(func() { same <- tag == &a.searchDocs[0] })
+	screen.Settle()
+	if !<-same {
+		t.Fatal("an unchanged library rebuilt the index, want the published one kept")
+	}
+
+	// The next build picks up a session written after the first one.
+	write("t.jsonl", searchSession("s-2", "/tmp/project", "第二本", "再写一篇短文"))
+	screen.Advance(searchRefreshEvery + time.Second)
+	waitDocs(2)
+
+	// The palette opens on that ready index and shows no building spinner.
+	screen.Post(a.openSearch)
+	screen.WaitFor("id:session-search", 10*time.Second)
+	if screen.Exists("text:正在建立会话索引…") {
+		t.Fatal("the palette builds the index while opening, want the warm one")
+	}
+}
+
+// TestSearchStampFollowsTheLibrary guards what a periodic round compares: the
+// same files stamp the same, and a rewritten, added or removed session stamps
+// differently, so the index is rebuilt only when a read could change it.
+func TestSearchStampFollowsTheLibrary(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.jsonl")
+	write := func(body string, at time.Time) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// The timestamp is part of the stamp; set it so a rewrite is seen even
+		// where the filesystem would report the same second twice.
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stamp := func() uint64 { return collectSearchSources([]string{dir}, "").stamp() }
+
+	write(searchSession("s-1", "/tmp/p", "标题", "正文"), time.Now().Add(-2*time.Hour))
+	first := stamp()
+	if again := stamp(); again != first {
+		t.Fatal("the same listing stamped differently, want one stamp")
+	}
+	write(searchSession("s-1", "/tmp/p", "标题", "改过的正文"), time.Now().Add(-1*time.Hour))
+	if got := stamp(); got == first {
+		t.Fatal("a rewritten session left the stamp alone, want a new one")
+	}
+	rewritten := stamp()
+	other := searchSession("s-2", "/tmp/p", "", "新会话")
+	if err := os.WriteFile(filepath.Join(dir, "other.jsonl"), []byte(other), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := stamp(); got == rewritten {
+		t.Fatal("an added session left the stamp alone, want a new one")
+	}
+	added := stamp()
+	if err := os.Remove(filepath.Join(dir, "other.jsonl")); err != nil {
+		t.Fatal(err)
+	}
+	if got := stamp(); got == added {
+		t.Fatal("a removed session left the stamp alone, want a new one")
+	}
 }

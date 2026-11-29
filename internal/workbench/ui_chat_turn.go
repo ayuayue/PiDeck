@@ -45,7 +45,10 @@ func (a *app) turnView(s *session, t func() turn, index func() int, selection *c
 		// A turn folds only once its answer arrived: a running one, or one
 		// whose answer is the last successful message, keeps its process in
 		// sight.
-		foldable := func() bool { tt := t(); return len(tt.Steps) > 0 && !tt.running() && tt.Final != "" }
+		foldable := func() bool {
+			tt := t()
+			return len(tt.Steps) > 0 && !tt.running() && tt.Final != "" && !turnHasNestedAsk(tt)
+		}
 		showProcess := func() bool { return open() || (process() && !foldable()) }
 		return core.View{Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 0, Gap: 24}, Children: []core.Node{
 			a.turnPrompt(s, t),
@@ -56,8 +59,8 @@ func (a *app) turnView(s *session, t func() turn, index func() int, selection *c
 				}, Then: func(*core.Scope) core.Node { return a.turnReplyHeader(s, t) }},
 				core.Show{When: foldable, Then: func(cx *core.Scope) core.Node { return a.turnFoldRow(cx, t, open, toggle) }},
 				a.turnProcess(s, t, showProcess, selection),
-				core.Show{When: func() bool { return t().running() }, Then: func(cx *core.Scope) core.Node {
-					return a.turnWorkingRow(cx, t, now)
+				core.Show{When: func() bool { tt := t(); return tt.running() && !tt.Retry.Active }, Then: func(cx *core.Scope) core.Node {
+					return a.turnWorkingRow(s, cx, t, now)
 				}},
 				core.Show{When: func() bool { tt := t(); return !tt.running() && exportFinal(tt) != "" }, Then: func(cx *core.Scope) core.Node {
 					return a.replyContent(s, t, &reply, selection, a.chatMarkdownLive(s, func() string { return exportFinal(t()) }, func() bool { return false }, core.Style{}))
@@ -130,11 +133,11 @@ func disclosure(open func() bool) func() *core.SVG {
 
 // turnWorkingRow is the live line under a running turn: three dots a wave
 // crosses, the note pi is carrying, and how long it has been.
-func (a *app) turnWorkingRow(cx *core.Scope, t func() turn, now func() time.Time) core.Node {
+func (a *app) turnWorkingRow(s *session, cx *core.Scope, t func() turn, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := func() string {
 		tt := t()
-		name := apptext.T("正在工作")
+		name := a.turnActivity(s, t)
 		if tt.Noticed != "" {
 			name = tt.Noticed
 		}
@@ -152,15 +155,18 @@ func (a *app) turnWorkingRow(cx *core.Scope, t func() turn, now func() time.Time
 func (a *app) turnFooter(s *session, t func() turn, now func() time.Time) core.Node {
 	return core.Group{
 		a.changeSummary(s, t),
-		core.Show{When: func() bool { tt := t(); return tt.Err != "" || tt.Status == chat.Failed }, Then: func(*core.Scope) core.Node {
+		core.Show{When: func() bool { tt := t(); return tt.Err != "" || tt.Status == chat.Failed || tt.Retry.Attempt > 0 }, Then: func(*core.Scope) core.Node {
 			// The row's text and its button follow the turn and the turns
 			// after it, so a retry leaves with the failure it belonged to.
 			return core.Dynamic(func(*core.Scope) core.Node {
 				tt := t()
+				if tt.Retry.Attempt > 0 {
+					return a.turnRetryCard(s, t, now)
+				}
 				return a.errorRow(failureText(tt), a.retryAction(s, tt))
 			})
 		}},
-		core.Show{When: func() bool { return t().Status == chat.Cancelled }, Then: func(cx *core.Scope) core.Node {
+		core.Show{When: func() bool { tt := t(); return tt.Status == chat.Cancelled && tt.Retry.Attempt == 0 }, Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{
 				ui.Icon(lucide.Square, 11, colors.Faint),
@@ -206,7 +212,7 @@ func failureText(t turn) string {
 // later one answered: the session works again then, and the row keeps only
 // pi's error text.
 func (a *app) retryAction(s *session, t turn) func() {
-	if s == nil || t.Final != "" || recoveredAfter(s.turns.Get(), t.ID) {
+	if s == nil || t.running() || t.Final != "" || recoveredAfter(s.turns.Get(), t.ID) {
 		return nil
 	}
 	return func() { a.retry(s, t) }

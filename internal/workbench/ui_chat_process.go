@@ -161,6 +161,71 @@ func groupThinking(s *session, t func() turn, node processNode) int {
 	return n
 }
 
+// toolRunHasAsk reports whether a tool or any child tool contains a
+// completed Ask. Such a row stays open after the parent finishes so the
+// question does not vanish behind a second click.
+func toolRunHasAsk(run toolRun) bool {
+	if run.Ask != nil {
+		return true
+	}
+	for _, nested := range run.NestedRuns {
+		if toolRunHasAsk(nested) {
+			return true
+		}
+	}
+	return false
+}
+
+// toolRunHasNestedAsk reports whether one of the child tools contains an Ask.
+func toolRunHasNestedAsk(run toolRun) bool {
+	for _, nested := range run.NestedRuns {
+		if toolRunHasAsk(nested) {
+			return true
+		}
+	}
+	return false
+}
+
+// turnHasNestedAsk reports whether a completed turn contains a question that
+// came from a child tool. Keep that process open by default: the question and
+// its answer are part of the conversation, not disposable tool output.
+func turnHasNestedAsk(t turn) bool {
+	var visit func([]toolRun) bool
+	visit = func(runs []toolRun) bool {
+		for _, run := range runs {
+			if toolRunHasNestedAsk(run) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, step := range t.Steps {
+		if visit(step.Tools) {
+			return true
+		}
+	}
+	return false
+}
+
+// turnActivity names the live part of a turn. A turn can be running while
+// pi waits for the model, before it has emitted a thinking delta or a tool;
+// that state needs a different label from an actually executing call.
+func (a *app) turnActivity(s *session, t func() turn) string {
+	if s != nil && s.showingAsk() != nil {
+		return apptext.T("等待中")
+	}
+	items := processNodes(a.processItems(s, t))
+	for i := len(items) - 1; i >= 0; i-- {
+		if items[i].kind != processGroup || !groupPresent(s, t, items[i]) {
+			continue
+		}
+		if label := activeTextOf(s, t, items[i]); label != "" {
+			return label
+		}
+	}
+	return apptext.T("等待中")
+}
+
 // groupActive is what a group is doing now: the row it holds that is still
 // running, or the thought pi is still writing. Everything else in the group
 // is done, so a group with nothing live reports nothing: the header then
@@ -319,7 +384,7 @@ func (a *app) processGroup(s *session, t func() turn, node processNode, latest f
 		// The group stays open while the turn works in it and closes once the
 		// turn is done, or once a later group took over: only a turn that
 		// ended, or one that said something in between, folds its own work.
-		auto := func() bool { return latest() && t().running() }
+		auto := func() bool { return latest() && (t().running() || turnHasNestedAsk(t())) }
 		open := func() bool {
 			s.uiSeq.Get() // redraw when the user opens or closes the group
 			return s.procOpen(key, auto())
@@ -438,8 +503,8 @@ func (a *app) memberRows(s *session, t func() turn, m func() processItem) core.N
 // moment it began to the moment it was committed, which is the window its
 // reasoning filled. A message still streaming counts from that same start.
 func thinkTime(s *session, src stepSource, now time.Time) string {
-	if src.live() && !s.replyStart.IsZero() {
-		return viewkit.Duration(max(0, now.Sub(s.replyStart)))
+	if src.live() && !s.reply.Start.IsZero() {
+		return viewkit.Duration(max(0, now.Sub(s.reply.Start)))
 	}
 	return viewkit.Duration(max(0, src.committed().Think))
 }

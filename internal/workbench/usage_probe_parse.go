@@ -19,12 +19,14 @@ type usageProbeResult struct {
 	Summary string
 	Details []string
 	At      time.Time
+	values  usageProbeValues
 }
 
 type usageProbeWindow struct {
 	key                             string
 	total, used, remaining, percent *float64
 	resetsAt                        time.Time
+	windowSeconds                   int
 }
 
 type usageProbeBooster struct {
@@ -238,11 +240,15 @@ func usageProbeCurrency(value any) string {
 
 func usageProbeWindowLabel(key string) string {
 	switch key {
-	case "rolling", "fiveHour", "primary":
+	case "rolling", "fiveHour":
 		return apptext.T("5 小时")
+	case "primary":
+		return apptext.T("主额度窗口")
+	case "secondary":
+		return apptext.T("次额度窗口")
 	case "daily":
 		return apptext.T("每日")
-	case "weekly", "secondary":
+	case "weekly":
 		return apptext.T("每周")
 	case "monthly":
 		return apptext.T("每月")
@@ -259,8 +265,46 @@ func usageProbeWindowLabel(key string) string {
 	return key
 }
 
+func usageProbeWindowName(w usageProbeWindow) string {
+	if w.windowSeconds > 0 {
+		if w.windowSeconds%3600 == 0 {
+			return apptext.T("%d 小时", w.windowSeconds/3600)
+		}
+		if w.windowSeconds%60 == 0 {
+			return apptext.T("%d 分钟", w.windowSeconds/60)
+		}
+	}
+	return usageProbeWindowLabel(w.key)
+}
+
+func usageProbeWindowFormat(w usageProbeWindow) (short, detail string) {
+	number := func(n float64) string { return strconv.FormatFloat(n, 'f', 2, 64) }
+	var parts []string
+	if w.percent != nil {
+		parts = append(parts, apptext.T("已用 %s%%", number(*w.percent)), apptext.T("剩余 %s%%", number(100-*w.percent)))
+	} else {
+		if w.used != nil && w.total != nil && *w.total > 0 {
+			parts = append(parts, apptext.T("已用 %s / %s", number(*w.used), number(*w.total)))
+		} else if w.used != nil {
+			parts = append(parts, apptext.T("已使用 %s", number(*w.used)))
+		}
+		if w.remaining == nil && w.total != nil && w.used != nil {
+			w.remaining = usageProbeFloat(math.Max(0, *w.total-*w.used))
+		}
+		if w.remaining != nil {
+			parts = append(parts, apptext.T("剩余 %s", number(*w.remaining)))
+		}
+	}
+	short = strings.TrimSpace(usageProbeWindowName(w) + " " + strings.Join(parts, " · "))
+	detail = short
+	if !w.resetsAt.IsZero() {
+		detail += " · " + apptext.T("重置于 %s", w.resetsAt.Local().Format("01-02 15:04"))
+	}
+	return
+}
+
 func usageProbeFormat(values usageProbeValues) usageProbeResult {
-	result := usageProbeResult{At: time.Now()}
+	result := usageProbeResult{At: time.Now(), values: values}
 	number := func(n float64) string { return strconv.FormatFloat(n, 'f', 2, 64) }
 	var summary []string
 	if values.balance != nil {
@@ -286,23 +330,9 @@ func usageProbeFormat(values usageProbeValues) usageProbeResult {
 		}
 	}
 	for _, w := range values.windows {
-		var parts []string
-		if w.used != nil && w.total != nil && *w.total > 0 {
-			parts = append(parts, fmt.Sprintf(apptext.T("已用 %s / %s"), number(*w.used), number(*w.total)))
-		} else if w.percent != nil {
-			parts = append(parts, fmt.Sprintf(apptext.T("已用 %s%%"), number(*w.percent)))
-		} else if w.used != nil {
-			parts = append(parts, fmt.Sprintf(apptext.T("已使用 %s"), number(*w.used)))
-		}
-		if w.remaining != nil {
-			parts = append(parts, fmt.Sprintf(apptext.T("剩余 %s"), number(*w.remaining)))
-		}
-		text := usageProbeWindowLabel(w.key) + " " + strings.Join(parts, " · ")
-		summary = append(summary, strings.TrimSpace(text))
-		if !w.resetsAt.IsZero() {
-			text += " · " + fmt.Sprintf(apptext.T("重置于 %s"), w.resetsAt.Local().Format("01-02 15:04"))
-		}
-		result.Details = append(result.Details, text)
+		short, detail := usageProbeWindowFormat(w)
+		summary = append(summary, short)
+		result.Details = append(result.Details, detail)
 	}
 	if b := values.booster; b != nil && b.balance != nil {
 		text := strings.TrimSpace(fmt.Sprintf(apptext.T("Boost 余额 %s %s"), number(*b.balance), b.currency))

@@ -181,6 +181,10 @@ func normalizeConfig(c *config) bool {
 		c.FooterMetrics = spec
 		changed = true
 	}
+	if c.ReplySpeedMode != "" && c.ReplySpeedMode != replySpeedMode(c.ReplySpeedMode) {
+		c.ReplySpeedMode = replySpeedMode(c.ReplySpeedMode)
+		changed = true
+	}
 	if c.BackgroundVideo != "" && !wallpaperVideo(c.BackgroundVideo) {
 		c.BackgroundVideo = ""
 		changed = true

@@ -196,33 +196,95 @@ func (a *app) transcript(s *session, selection *chatSelection, width func() core
 			OnMouseMove: selection.moved, OnMouseUp: selection.released,
 			Style:     core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), Gap: 48},
 			StyleFunc: func() core.Style { return core.Style{MaxWidth: width()} }, Children: []core.Node{
-				core.Show{When: func() bool { return len(s.turns.Get()) > s.window.Get() }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return a.findQuery() == "" && len(s.turns.Get()) > s.window.Get() }, Then: func(cx *core.Scope) core.Node {
 					return a.loadEarlier(s)
 				}},
-				core.Each(func() []turn {
-					turns := s.turns.Get()
-					window := s.window.Get()
-					start := max(0, len(turns)-window)
-					list := turns[start:]
-					if q := a.findQuery(); q != "" {
-						kept := make([]turn, 0, len(list))
-						for _, t := range list {
-							if turnMatches(t, q) {
-								kept = append(kept, t)
+				core.Func(func(cx *core.Scope) core.Node {
+					if y := s.conversation.lastY; y > 0 && !s.conversation.following.GetUntracked() {
+						id, offset := s.readTurn, s.readOffset
+						// Restore a logical row after its first layout, since offscreen
+						// height estimates may differ from the previous list's sizes.
+						cx.AfterFunc(0, func() {
+							turns := s.turns.GetUntracked()
+							start := max(0, len(turns)-s.window.GetUntracked())
+							for i := start; i < len(turns); i++ {
+								if turns[i].ID == id {
+									s.transcript.ScrollToIndexAt(i-start, 0, -offset, true)
+									return
+								}
 							}
-						}
-						list = kept
+						})
 					}
-					return list
-				}, func(t turn) string { return t.ID }, func(cx *core.Scope, t func() turn, ix func() int) core.Node {
-					// Each turn reports where it sits, so a mark on the ruler can
-					// scroll to the turn it stands for.
-					return core.View{OnLayout: func(b core.Bounds) {
-						if s.tops == nil {
-							s.tops = map[string]float64{}
+					visible := core.NewMemoFunc(cx, func() []turn {
+						turns := s.turns.Get()
+						if q := a.findQuery(); q != "" {
+							s.uiSeq.Get()
+							var first []turn
+							for i := range turns {
+								if !turnMatches(turns[i], q) {
+									continue
+								}
+								if turns[i].ID == s.findTurn {
+									return turns[i : i+1]
+								}
+								if first == nil {
+									first = turns[i : i+1]
+								}
+							}
+							return first
 						}
-						s.tops[t().ID] = float64(b.Origin.Y)
-					}, Children: []core.Node{a.turnView(s, t, ix, selection)}}
+						return turns[max(0, len(turns)-s.window.Get()):]
+					}, nil)
+					render := func(cx *core.Scope, t func() turn, index func() int) core.Node {
+						if a.findQuery() != "" {
+							last := s.findBack && s.findTurn == t().ID
+							// A shared finder preserves its old ordinal when a view
+							// disappears. Enter this turn at the requested edge instead.
+							// The Each builder's effect can rerun before the timer.
+							// Own it on the keyed turn scope until that turn leaves.
+							cx.Run(func() {
+								cx.AfterFunc(0, func() {
+									for n := a.chatSearch.Selected() - 1; n > 0; n-- {
+										a.chatSearch.Previous()
+									}
+									if last {
+										a.chatSearch.Previous()
+									}
+								})
+							})
+						}
+						return core.View{TestID: "transcript-turn-" + t().ID, OnLayout: func(b core.Bounds) {
+							if s.tops == nil {
+								s.tops = map[string]float64{}
+							}
+							s.tops[t().ID] = float64(b.Origin.Y)
+						}, Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{a.turnView(s, t, index, selection)}}
+					}
+					// Search owns one matching turn at a time. Disposing it when
+					// advancing also removes its highlights from the shared finder.
+					return core.Show{When: func() bool { return a.findQuery() != "" || len(visible.Get()) <= 24 },
+						Then: func(*core.Scope) core.Node {
+							return core.Each(visible.Get, func(t turn) string { return t.ID }, render)
+						},
+						Else: func(*core.Scope) core.Node {
+							return core.List{Ref: &s.transcript, TestID: "transcript-turns", Viewport: core.ListViewportParent,
+								Count: func() int { return len(visible.Get()) },
+								Key:   func(i int) any { return visible.Get()[i].ID },
+								Gap:   48, EstimatedSize: a.readingLine() * 12,
+								Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0), FlexShrink: 0},
+								Row: func(cx *core.Scope, row core.ListRow) core.Node {
+									// A recycled cell must replace its turn's scope; disclosure
+									// state stays on the session under the turn's stable ID.
+									return core.Each(func() []turn {
+										list, i := visible.Get(), row.Index()
+										if i >= len(list) {
+											return nil
+										}
+										return list[i : i+1]
+									}, func(t turn) string { return t.ID }, render)
+								}}
+						},
+					}
 				}),
 			}},
 	}}

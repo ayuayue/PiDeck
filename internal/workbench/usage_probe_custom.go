@@ -63,7 +63,14 @@ func usageProbeParseCodex(body any) (usageProbeValues, bool) {
 	values := usageProbeValues{}
 	for _, position := range []string{"primary", "secondary"} {
 		if used := usageProbeN(body, "rate_limit."+position+"_window.used_percent"); used != nil {
-			values.windows = append(values.windows, usageProbeWindow{key: position, used: usageProbeFloat(usageProbeClamp(*used)), total: usageProbeFloat(100)})
+			path := "rate_limit." + position + "_window"
+			window := usageProbeWindow{key: position,
+				used: usageProbeFloat(usageProbeClamp(*used)), total: usageProbeFloat(100), percent: usageProbeFloat(usageProbeClamp(*used)),
+				resetsAt: usageProbeEpoch(usageProbeGet(body, path+".reset_at"), false)}
+			if seconds := usageProbeN(body, path+".limit_window_seconds"); seconds != nil && *seconds >= 1 && *seconds <= 31*24*3600 {
+				window.windowSeconds = int(*seconds)
+			}
+			values.windows = append(values.windows, window)
 		}
 	}
 	balance := usageProbeN(body, "credits.balance")

@@ -8,11 +8,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 type piUpdateState struct {
 	Path, Installed, Latest string
 	Error                   string
+	NotifiedLatest          string
 	Checking, Updating      bool
 }
 
@@ -72,14 +75,19 @@ func (a *app) updatePiRuntime() {
 				state.Error = probeErr.Error()
 			}
 			current := a.env.GetUntracked()
-			if err == nil && executable == a.cfg.PiExecutable && current.PiPath == state.Path {
+			if err == nil && probeErr == nil && executable == a.cfg.PiExecutable && current.PiPath == state.Path {
 				current.PiPath, current.PiVersion, current.PiError = path, version, ""
-				if probeErr != nil {
-					current.PiError = probeErr.Error()
-				}
 				current.Probed, current.Probing = true, false
 				a.env.Set(current)
 				state.Path, state.Installed = path, version
+				// The new runtime owns the catalog. Existing agents are
+				// refreshed without killing their current processes.
+				if a.modelCatalogBusy != nil {
+					a.refreshModelCatalog(false)
+				}
+				a.toast(ui.ToastSuccess, "已更新 pi", "重启 Agent 后生效。")
+			} else if err == nil && probeErr != nil {
+				a.toast(ui.ToastWarning, "检查 pi 版本失败", probeErr.Error())
 			}
 			a.piUpdate.Set(state)
 		})

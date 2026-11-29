@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestSessionRowsNameACPAgentsAndHidePi(t *testing.T) {
+func TestSessionRowsMarkACPAgentsAndHidePi(t *testing.T) {
 	project := t.TempDir()
 	built, screen := railFixture(t, project)
 	waitProjects(t, screen, 1)
@@ -42,12 +42,20 @@ func TestSessionRowsNameACPAgentsAndHidePi(t *testing.T) {
 		ws.Sessions.Set(sessions)
 	})
 	screen.WaitUntil(5*time.Second, func() bool {
-		return screen.Exists("id:session-row >> text:Claude Agent") &&
+		return len(screen.Query("id:session-agent-mark")) == 1 &&
 			screen.Exists("id:session-row >> text:Custom Agent") &&
 			screen.Exists("id:session-row >> text:removed-agent")
 	})
-	if got := len(screen.Query("id:session-agent")); got != 3 {
-		t.Fatalf("five sessions show %d agent labels, want only the three ACP labels", got)
+	// A known brand is its mark, not a badge with its name; a preset the
+	// collection does not know keeps the name so the row stays identifiable.
+	if got := len(screen.Query("id:session-agent-mark")); got != 1 {
+		t.Fatalf("five sessions show %d agent marks, want only Claude's", got)
+	}
+	if got := len(screen.Query("id:session-agent")); got != 2 {
+		t.Fatalf("five sessions show %d agent names, want only the two unknown presets", got)
+	}
+	if screen.Exists("id:session-row >> text:Claude Agent") {
+		t.Fatal("a known agent still spends the row's width on its name")
 	}
 
 	// Backend choices invalidate the session's existing UI revision; the
@@ -63,5 +71,7 @@ func TestSessionRowsNameACPAgentsAndHidePi(t *testing.T) {
 		changing.backend, changing.acpPreset = "", ""
 		changing.uiSeq.Update(func(v int) int { return v + 1 })
 	})
-	screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:session-agent")) == 3 })
+	screen.WaitUntil(5*time.Second, func() bool {
+		return len(screen.Query("id:session-agent-mark")) == 1 && len(screen.Query("id:session-agent")) == 2
+	})
 }

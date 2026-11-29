@@ -171,9 +171,11 @@ func (a *app) overviewPathLine(colors ui.Colors, key string, lead func() *core.S
 func (a *app) overviewHead(cx *core.Scope, s *session) core.Node {
 	colors := ui.ColorsOf(cx)
 	state := []core.Node{
-		core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: 0},
-			StyleFunc: ui.Filled(func() core.Color { return statusDot(colors, s) })},
-		ui.Textf(func() string { return sessionStateText(s) }, 11.5, ui.Medium, func() core.Color { return statusDot(colors, s) }),
+		core.View{TestID: "overview-status", StyleFunc: func() core.Style { return statusDotStyle(colors, s) }},
+		ui.Textf(func() string { return sessionStateText(s) }, 11.5, ui.Medium, func() core.Color {
+			color, _ := statusDot(colors, s)
+			return color
+		}),
 	}
 	if !s.updated.Get().IsZero() {
 		state = append(state,

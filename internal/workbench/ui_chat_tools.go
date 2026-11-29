@@ -32,11 +32,11 @@ func (a *app) toolRow(s *session, run func() toolRun) core.Node {
 		running := func() bool { return run().Status == chat.Running }
 		open := func() bool {
 			s.uiSeq.Get() // redraw when a row opens or closes
-			return s.toolOpen(key, running())
+			return s.toolOpen(key, running() || toolRunHasAsk(run()))
 		}
 		hasBody := func() bool {
 			r := run()
-			return r.Ask != nil || toolBodyText(r) != ""
+			return r.Ask != nil || toolBodyText(r) != "" || len(r.NestedRuns) > 0
 		}
 		sizes := a.processSizes()
 		header := viewkit.ToolRow(cx, viewkit.ToolLine{
@@ -45,7 +45,7 @@ func (a *app) toolRow(s *session, run func() toolRun) core.Node {
 			Detail:  shorten(run().Detail, 140),
 			Added:   run().Added,
 			Removed: run().Removed,
-			Nested:  len(run().Nested),
+			Nested:  len(run().Nested) + len(run().NestedRuns),
 			Time:    func() string { return toolTime(run(), a.clock.Get()) },
 			Running: running(),
 			Pending: running() && run().Start.IsZero(),
@@ -151,6 +151,21 @@ func toolBodyText(run toolRun) string {
 	if run.Output != "" {
 		return run.Output
 	}
+	if len(run.NestedRuns) > 0 {
+		var parts []string
+		for _, nested := range run.NestedRuns {
+			line := strings.TrimSpace(nested.Action + " " + nested.Detail)
+			if line == "" {
+				line = nested.Name
+			}
+			if line != "" {
+				parts = append(parts, line)
+			}
+		}
+		if len(parts) > 0 {
+			return strings.Join(parts, "\n")
+		}
+	}
 	if len(run.Nested) > 0 {
 		return strings.Join(run.Nested, "\n")
 	}
@@ -186,16 +201,34 @@ func (a *app) toolBodyNodes(cx *core.Scope, run toolRun) []core.Node {
 		return lines
 	}
 	var nodes []core.Node
+	for _, nested := range run.NestedRuns {
+		label := strings.TrimSpace(nested.Action + " " + nested.Detail)
+		if label == "" {
+			label = nested.Name
+		}
+		if label != "" {
+			nodes = append(nodes, core.Text{Content: "· " + label, Selectable: core.SelectableOn,
+				Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine}, StyleFunc: ui.Colored(colors.Faint)})
+		}
+		if nested.Ask != nil {
+			nodes = append(nodes, a.askResultBody(cx, *nested.Ask))
+		} else if nested.Output != "" {
+			nodes = append(nodes, core.Text{Content: nested.Output, Selectable: core.SelectableOn,
+				Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine}, StyleFunc: ui.Colored(colors.Code)})
+		}
+	}
 	for _, line := range run.Nested {
 		nodes = append(nodes, core.Text{Content: "· " + line, Selectable: core.SelectableOn,
 			Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine}, StyleFunc: ui.Colored(colors.Faint)})
 	}
 	out := run.Output
-	if out == "" {
+	if out == "" && len(run.NestedRuns) == 0 {
 		out = "（没有输出）"
 	}
-	nodes = append(nodes, core.Text{Content: out, Selectable: core.SelectableOn,
-		Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine}, StyleFunc: ui.Colored(colors.Code)})
+	if out != "" {
+		nodes = append(nodes, core.Text{Content: out, Selectable: core.SelectableOn,
+			Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine}, StyleFunc: ui.Colored(colors.Code)})
+	}
 	return nodes
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
+	"example.com/pideck/internal/viewkit/brands"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -22,25 +23,38 @@ func (s *session) started() bool {
 	return s.hasAgent()
 }
 
-// statusDot is a session's dot, the same everywhere it is listed: grey
-// during startup, blue once its agent is up with no turn in flight,
-// amber while a turn or an approval is, and red when it failed.
-func statusDot(colors ui.Colors, s *session) core.Color {
+// statusDot is a session's dot, the same everywhere it is listed: blue while
+// its agent starts and once it is up with no turn in flight, amber while a
+// turn or an approval is, and red when it failed. The bool says whether a
+// process stands behind the session: a session nothing has started paints no
+// dot at all, and its color is only what its state words are written in.
+func statusDot(colors ui.Colors, s *session) (core.Color, bool) {
 	if s == nil {
-		return colors.Faint()
+		return colors.Faint(), false
 	}
 	switch s.status.Get() {
 	case statusFailed:
-		return colors.Danger()
+		return colors.Danger(), true
 	case statusStarting:
-		return colors.Faint()
+		return viewkit.Idle, true
 	case statusRunning, statusWaiting:
-		return viewkit.Working
+		return viewkit.Working, true
 	}
 	if s.started() {
-		return viewkit.Idle
+		return viewkit.Idle, true
 	}
-	return colors.Faint()
+	return colors.Faint(), false
+}
+
+// statusDotStyle is statusDot as the square that draws it: nothing is painted
+// for a session with no process, so a cold row shows no grey dot.
+func statusDotStyle(colors ui.Colors, s *session) core.Style {
+	color, on := statusDot(colors, s)
+	st := core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: 0}
+	if on {
+		st.Background = color
+	}
+	return st
 }
 
 // sessionRowOpts is how the rail draws one session row when the list nests:
@@ -78,9 +92,10 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 				return st
 			},
 			Children: append(lead(), []core.Node{
+				// The dot's room is kept whether or not it is painted, so every
+				// title in the rail starts on one line.
 				core.View{TestID: "session-status-" + s().ID, StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3,
-						Background: statusDot(colors, s()), FlexShrink: 0}
+					return statusDotStyle(colors, s())
 				}},
 				core.Text{ContentFunc: func() string { return s().title.Get() }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight},
@@ -91,7 +106,7 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 						}
 						return core.Style{Color: colors.Text(), FontWeight: w}
 					}},
-				a.sessionAgentLabel(s),
+				a.sessionAgentMark(s),
 				core.Show{When: func() bool { return a.cfg.ForkParents[s().ID] != "" }, Then: func(*core.Scope) core.Node {
 					return ui.Icon(lucide.GitBranch, 10.5, colors.Faint)
 				}},
@@ -138,10 +153,12 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 	return a.sessionHoverCard(func() *session { return s() }, sessionHoverRail, core.PlaceRight, row)
 }
 
-// sessionAgentLabel names an ACP session even before its agent starts.
-// Custom preset names are read off the UI thread; a removed preset keeps
-// its ID so the session can still be identified.
-func (a *app) sessionAgentLabel(s func() *session) core.Node {
+// sessionAgentMark says which agent runs an ACP session, even before it starts:
+// the agent's own mark when the app knows the brand, so the row spends no width
+// on a badge; a preset the set does not know keeps its name. Custom preset names
+// are read off the UI thread; a removed preset keeps its ID so the session can
+// still be identified.
+func (a *app) sessionAgentMark(s func() *session) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		s().uiSeq.Get()
 		if backendOf(s()) != "acp" {
@@ -161,10 +178,13 @@ func (a *app) sessionAgentLabel(s func() *session) core.Node {
 			return firstNonEmpty(id, "ACP")
 		}
 		colors := ui.ColorsOf(cx)
+		if mark := brands.Mark(id, 12, colors.Muted); mark != nil {
+			return hintOf(label, core.View{TestID: "session-agent-mark", Style: core.Style{FlexShrink: 0},
+				Children: []core.Node{mark}})
+		}
 		return hintOf(label, core.Text{ContentFunc: label, TestID: "session-agent", MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-			Style: core.Style{FontSize: 10, MaxWidth: core.Pt(100), FlexShrink: 0,
-				Padding: core.Symmetric(1, 5), CornerRadius: 4},
-			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted(), Background: colors.Inset()} }})
+			Style:     core.Style{FontSize: 10, MaxWidth: core.Pt(100), FlexShrink: 0},
+			StyleFunc: func() core.Style { return core.Style{Color: colors.Muted()} }})
 	})
 }
 

@@ -70,10 +70,11 @@ type piMessage struct {
 	ErrorMsg   string   `json:"errorMessage"`
 
 	// toolResult
-	ToolCallID string          `json:"toolCallId"`
-	ToolName   string          `json:"toolName"`
-	IsError    bool            `json:"isError"`
-	Details    json.RawMessage `json:"details,omitempty"`
+	ToolCallID  string          `json:"toolCallId"`
+	ToolName    string          `json:"toolName"`
+	IsError     bool            `json:"isError"`
+	Details     json.RawMessage `json:"details,omitempty"`
+	NestedCalls *piNestedCalls  `json:"nestedCalls,omitempty"`
 
 	// bashExecution
 	Command          string `json:"command"`
@@ -135,6 +136,24 @@ func (m *piMessage) toolCalls() []piContent {
 	return calls
 }
 
+// piNestedCalls is pi's replayable summary of calls made by a tool through
+// ctx.executeTool. It has arguments and status, but not the nested result
+// body; live events fill that richer projection when available.
+type piNestedCalls struct {
+	Calls    []piNestedCall `json:"calls"`
+	Complete bool           `json:"complete"`
+}
+
+type piNestedCall struct {
+	ID             string          `json:"id"`
+	Name           string          `json:"name"`
+	Arguments      json.RawMessage `json:"arguments"`
+	ArgumentsBytes int             `json:"argumentsBytes"`
+	Status         string          `json:"status"`
+	Error          string          `json:"error"`
+	DurationMs     int64           `json:"durationMs"`
+}
+
 // piToolResult is what a tool returned.
 type piToolResult struct {
 	Content []piContent `json:"content"`
@@ -165,6 +184,7 @@ type piCompaction struct {
 // piEvent is one stdout record that is not a response or a UI request.
 type piEvent struct {
 	Type         string `json:"type"`
+	arrived      time.Time
 	finishedTool *toolRun
 
 	AssistantMessageEvent *struct {
@@ -179,15 +199,16 @@ type piEvent struct {
 		Error        json.RawMessage `json:"error"`
 	} `json:"assistantMessageEvent"`
 
-	Message       json.RawMessage `json:"message"`
-	Usage         *piUsage        `json:"usage"`
-	ToolCallID    string          `json:"toolCallId"`
-	ToolName      string          `json:"toolName"`
-	Args          json.RawMessage `json:"args"`
-	PartialResult *piToolResult   `json:"partialResult"`
-	Result        json.RawMessage `json:"result"`
-	IsError       bool            `json:"isError"`
-	DurationMs    int64           `json:"durationMs"`
+	Message          json.RawMessage `json:"message"`
+	Usage            *piUsage        `json:"usage"`
+	ToolCallID       string          `json:"toolCallId"`
+	ParentToolCallID string          `json:"parentToolCallId"`
+	ToolName         string          `json:"toolName"`
+	Args             json.RawMessage `json:"args"`
+	PartialResult    *piToolResult   `json:"partialResult"`
+	Result           json.RawMessage `json:"result"`
+	IsError          bool            `json:"isError"`
+	DurationMs       int64           `json:"durationMs"`
 
 	Aborted   bool `json:"aborted"`
 	WillRetry bool `json:"willRetry"`
@@ -197,9 +218,11 @@ type piEvent struct {
 	ErrorMessage string `json:"errorMessage"`
 
 	// retry
-	Attempt     int   `json:"attempt"`
-	MaxAttempts int   `json:"maxAttempts"`
-	DelayMs     int64 `json:"delayMs"`
+	Attempt     int    `json:"attempt"`
+	MaxAttempts int    `json:"maxAttempts"`
+	DelayMs     int64  `json:"delayMs"`
+	Success     bool   `json:"success"`
+	FinalError  string `json:"finalError"`
 
 	// queue and session info
 	Steering []string `json:"steering"`

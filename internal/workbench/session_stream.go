@@ -19,6 +19,9 @@ func (a *app) onPiEventGeneration(s *session, generation uint64, ev piEvent) {
 	if s.piGeneration.Load() != generation {
 		return
 	}
+	if ev.arrived.IsZero() {
+		ev.arrived = a.cx.Now()
+	}
 	if ev.Type == "message_update" {
 		a.onDeltaGeneration(s, generation, ev)
 		return
@@ -47,12 +50,24 @@ func (a *app) onDelta(s *session, ev piEvent) {
 
 func (a *app) onDeltaGeneration(s *session, generation uint64, ev piEvent) {
 	e := ev.AssistantMessageEvent
-	if e == nil {
+	if e == nil && ev.Usage == nil {
 		return
 	}
-	switch e.Type {
+	arrived := eventArrival(ev, a.cx.Now())
+	// Post timing in the same FIFO as message_start/message_end. No signal
+	// changes here: flushStream publishes it at the existing flush cadence.
+	a.cx.Post(func() {
+		if s.piGeneration.Load() == generation && !s.deleting && a.byID[s.ID] == s {
+			a.observeReplyDelta(s, ev, arrived)
+		}
+	})
+	kind, delta := "", ""
+	if e != nil {
+		kind, delta = e.Type, e.Delta
+	}
+	switch kind {
 	case "text_delta", "thinking_delta":
-		if e.Delta == "" {
+		if delta == "" && ev.Usage == nil {
 			return
 		}
 		s.mu.Lock()
@@ -96,6 +111,25 @@ func (a *app) onDeltaGeneration(s *session, generation uint64, ev piEvent) {
 				a.flushStream(s)
 			}
 		})
+	default:
+		// Tool arguments can be the entire output of a model request.
+		if kind == "toolcall_delta" || ev.Usage != nil {
+			s.mu.Lock()
+			if s.piGeneration.Load() != generation {
+				s.mu.Unlock()
+				return
+			}
+			due := !s.flushDue
+			s.flushDue = true
+			s.mu.Unlock()
+			if due {
+				a.cx.Post(func() {
+					if s.piGeneration.Load() == generation {
+						a.scheduleFlush(s)
+					}
+				})
+			}
+		}
 	}
 }
 
@@ -129,9 +163,7 @@ func (a *app) flushStream(s *session) {
 	if text != "" || s.streamText.GetUntracked() != "" {
 		s.streamText.Set(text)
 	}
-	if text != "" || think != "" {
-		a.noteFirstToken(s)
-	}
+	a.publishReplyPerf(s)
 	if think != "" || s.streamThinking.GetUntracked() != "" {
 		s.streamThinking.Set(think)
 	}

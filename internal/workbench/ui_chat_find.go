@@ -47,8 +47,55 @@ func (a *app) closeChatFind() {
 
 // setChatFind filters the transcript and highlights the matches in it.
 func (a *app) setChatFind(q string) {
+	if s := a.active(); s != nil {
+		s.findTurn = ""
+	}
 	a.chatFindText.Set(q)
 	a.chatSearch.SetQuery(strings.TrimSpace(q))
+}
+
+// stepChatFind visits every matching turn without mounting the whole history.
+// Within a turn the text finder still owns the individual highlighted matches.
+func (a *app) stepChatFind(s *session, by int) {
+	query := a.findQuery()
+	if query == "" || s == nil {
+		return
+	}
+	count, at := a.chatSearch.Count(), a.chatSearch.Selected()
+	if count > 0 && ((by > 0 && at < count) || (by < 0 && at > 1)) {
+		if by > 0 {
+			a.chatSearch.Next()
+		} else {
+			a.chatSearch.Previous()
+		}
+		return
+	}
+	var ids []string
+	selected := 0
+	for _, t := range s.turns.GetUntracked() {
+		if turnMatches(t, query) {
+			if t.ID == s.findTurn {
+				selected = len(ids)
+			}
+			ids = append(ids, t.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	if len(ids) == 1 {
+		if by > 0 {
+			a.chatSearch.Next()
+		} else {
+			a.chatSearch.Previous()
+		}
+		return
+	}
+	s.findTurn = ids[(selected+by+len(ids))%len(ids)]
+	s.findBack = by < 0
+	s.uiSeq.Update(func(n int) int { return n + 1 })
+	s.conversation.following.Set(false)
+	s.conversation.Scroll().ScrollTo(core.Point{}, false)
 }
 
 // turnMatches reports whether a turn's text holds the query.
@@ -96,19 +143,19 @@ func (a *app) chatFindBar(s *session) core.Node {
 			Background: colors.Surface(), BorderWidth: 1, BorderColor: colors.Border()},
 			Children: []core.Node{
 				ui.Icon(lucide.Search, 12, colors.Faint),
-				core.Input{Value: a.chatFindText.Get, OnChange: a.setChatFind, OnSubmit: func(string) { a.chatSearch.Next() },
+				core.Input{Value: a.chatFindText.Get, OnChange: a.setChatFind, OnSubmit: func(string) { a.stepChatFind(s, 1) },
 					Placeholder: apptext.T("在会话里查找…"), Label: apptext.T("在会话里查找"), TestID: "chat-find-input", AutoFocus: true,
 					Style: core.Style{Width: core.Pt(170), Height: core.Pt(26), Padding: core.Symmetric(0, 6), CornerRadius: 6,
 						FontSize: 11.5, Color: colors.Text(), Background: colors.Field()}},
 				core.Text{Content: count, MaxLines: 1, TestID: "chat-find-count",
 					Style: core.Style{MinWidth: core.Pt(56), FontSize: 10}, StyleFunc: ui.Colored(colors.Muted)},
-				core.Show{When: func() bool { return q != "" && hits > 0 }, Then: func(cx *core.Scope) core.Node {
+				core.Show{When: func() bool { return q != "" && matched > 0 }, Then: func(cx *core.Scope) core.Node {
 					return core.Group{
 						ui.Text(apptext.T("%d 处", hits), 10, ui.Regular, colors.Faint),
 						hintOf(func() string { return apptext.T("上一处") }, ui.IconButton{Icon: lucide.ChevronUp, Label: apptext.T("上一处"), Size: 20, IconSize: 10, TestID: "chat-find-prev",
-							OnPress: a.chatSearch.Previous}),
+							OnPress: func() { a.stepChatFind(s, -1) }}),
 						hintOf(func() string { return apptext.T("下一处") }, ui.IconButton{Icon: lucide.ChevronDown, Label: apptext.T("下一处"), Size: 20, IconSize: 10, TestID: "chat-find-next",
-							OnPress: a.chatSearch.Next}),
+							OnPress: func() { a.stepChatFind(s, 1) }}),
 					}
 				}},
 				hintOf(func() string { return apptext.T("关闭查找") }, ui.IconButton{Icon: lucide.X, Label: apptext.T("关闭查找"), Size: 22, IconSize: 11, TestID: "chat-find-close",

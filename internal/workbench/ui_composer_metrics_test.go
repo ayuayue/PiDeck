@@ -65,11 +65,12 @@ func TestComposerFooterMetrics(t *testing.T) {
 			ContextTokens: 122000, ContextWindow: 272000, ContextPercent: 44.8,
 			Tokens: usageInfo{Input: 128000, Output: 9000, CacheRead: 420000, CacheWrite: 33000, Total: 590000}})
 		sess.usage.Set(usageInfo{Input: 128000, Output: 9000, CacheRead: 420000, CacheWrite: 33000, Total: 590000, Cost: 0.42})
-		sess.perf.Set(replyPerf{TTFT: 480 * time.Millisecond, Total: 7 * time.Second, Output: 620, LastPrompt: 122000,
+		sess.perf.Set(replyPerf{TTFT: 480 * time.Millisecond, Total: 7 * time.Second, Stream: 6200 * time.Millisecond, Output: 620, Deltas: 20,
+			SumOutput: 1240, SumTime: 14 * time.Second, StreamOutput: 620, StreamTime: 6200 * time.Millisecond, LastPrompt: 122000,
 			HitLast: 82.4, HitSum: 312.8, HitCount: 4, HasHit: true, HasTTFT: true, HasReplySpeed: true})
 	})
 	screen.WaitFor("id:composer-metrics", 5*time.Second)
-	for _, text := range []string{"text:3 轮", "text:回复 7.0s · 流式 — · 均速 89 tok/s", "text:缓存命中 82%",
+	for _, text := range []string{"text:3 轮", "text:回复 7.0s · 流式 100 tok/s · 均速 100 tok/s", "text:缓存命中 82%",
 		"text:输入 128k tok · 输出 9k tok"} {
 		screen.WaitFor(text, 5*time.Second)
 	}
@@ -89,7 +90,7 @@ func TestComposerFooterMetrics(t *testing.T) {
 		t.Fatalf("metrics end %v points inside the card's right edge, want within 20", gap)
 	}
 	var lastX, lastY core.Points
-	for _, text := range []string{"text:3 轮", "text:回复 7.0s · 流式 — · 均速 89 tok/s", "text:缓存命中 82%",
+	for _, text := range []string{"text:3 轮", "text:回复 7.0s · 流式 100 tok/s · 均速 100 tok/s", "text:缓存命中 82%",
 		"text:输入 128k tok · 输出 9k tok"} {
 		b := screen.Find(text).Bounds()
 		if lastX > 0 && b.Origin.X <= lastX {

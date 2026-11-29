@@ -15,6 +15,7 @@ import (
 
 // settled ends the run and tidies the session.
 func (a *app) settled(s *session, ev piEvent) {
+	a.clearLiveReply(s)
 	now := a.cx.Now()
 	s.mu.Lock()
 	s.liveText.Reset()
@@ -45,6 +46,9 @@ func (a *app) settled(s *session, ev piEvent) {
 					ts[i].Status = chat.Completed
 				}
 				ts[i].End = now
+				if ts[i].Retry.Active {
+					ts[i].Retry.Active, ts[i].Retry.End = false, now
+				}
 				finishPendingTools(&ts[i], ts[i].Status)
 				break
 			}

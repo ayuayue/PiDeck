@@ -2,9 +2,10 @@
 
 package workbench
 
-// Searching every session's title and text. The index is built once from
-// the session files, capped per session, and kept in memory; a query then
-// scans it without touching the disk.
+// Searching every session's title and text. The index is read from the
+// session files, capped per session, and kept in memory; a query then scans
+// it without touching the disk. A rebuild lists the files first and reads
+// them only when their metadata changed, so an idle window pays metadata.
 
 import (
 	"bufio"
@@ -50,13 +51,24 @@ const searchTextLimit = 16 << 10
 // searchFileLimit caps how many session files are indexed.
 const searchFileLimit = 3000
 
-// buildSearchIndex reads the newest session files under roots.
-func buildSearchIndex(roots []string, acpDir string) []searchDoc {
-	type fileInfo struct {
-		path string
-		mod  time.Time
-	}
-	var files []fileInfo
+// searchFile is one file a build reads, with the metadata its stamp needs.
+type searchFile struct {
+	path string
+	mod  time.Time
+	size int64
+}
+
+// searchSource is what one build reads: the session files under the roots,
+// newest first and capped, and the ACP archives. Listing them costs metadata
+// alone, so a build can ask its stamp whether reading is worth it at all.
+type searchSource struct {
+	files    []searchFile
+	archives []searchFile
+}
+
+// collectSearchSources lists what a build would read.
+func collectSearchSources(roots []string, acpDir string) searchSource {
+	var src searchSource
 	seen := map[string]bool{}
 	for _, root := range roots {
 		if root == "" {
@@ -70,29 +82,82 @@ func buildSearchIndex(roots []string, acpDir string) []searchDoc {
 			if seen[clean] {
 				return nil
 			}
-			seen[clean] = true
 			info, err := d.Info()
 			if err != nil {
 				return nil
 			}
-			files = append(files, fileInfo{path: clean, mod: info.ModTime()})
+			seen[clean] = true
+			src.files = append(src.files, searchFile{path: clean, mod: info.ModTime(), size: info.Size()})
 			return nil
 		})
 	}
-	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
-	if len(files) > searchFileLimit {
-		files = files[:searchFileLimit]
+	sort.Slice(src.files, func(i, j int) bool { return src.files[i].mod.After(src.files[j].mod) })
+	if len(src.files) > searchFileLimit {
+		src.files = src.files[:searchFileLimit]
 	}
-	var docs []searchDoc
-	seenID := map[string]bool{}
-	for _, d := range buildACPSearchDocs(acpDir) {
-		if seenID[d.ID] {
+	src.archives = listACPArchives(acpDir)
+	return src
+}
+
+// listACPArchives lists the ACP archive files a build would read.
+func listACPArchives(dir string) []searchFile {
+	if dir == "" {
+		return nil
+	}
+	entries, _ := os.ReadDir(dir)
+	var files []searchFile
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".json") {
 			continue
 		}
-		seenID[d.ID] = true
-		docs = append(docs, d)
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, searchFile{path: filepath.Join(dir, e.Name()), mod: info.ModTime(), size: info.Size()})
 	}
-	for _, f := range files {
+	return files
+}
+
+// stamp fingerprints the metadata a build's result depends on: which files it
+// would read, how big they are and when they changed. Two equal stamps mean the
+// published index already holds what a rebuild would produce.
+func (src searchSource) stamp() uint64 {
+	const offset, prime = 14695981039346656037, 1099511628211
+	h := uint64(offset)
+	mix := func(f searchFile) {
+		for i := 0; i < len(f.path); i++ {
+			h ^= uint64(f.path[i])
+			h *= prime
+		}
+		h ^= uint64(f.size)
+		h *= prime
+		h ^= uint64(f.mod.UnixNano())
+		h *= prime
+	}
+	for _, f := range src.archives {
+		mix(f)
+	}
+	for _, f := range src.files {
+		mix(f)
+	}
+	return h
+}
+
+// docs reads the listed files into the index, archives first: an ID seen there
+// wins over the same session's JSONL.
+func (src searchSource) docs() []searchDoc {
+	var docs []searchDoc
+	seenID := map[string]bool{}
+	for _, f := range src.archives {
+		doc, ok := readACPArchive(f.path)
+		if !ok || seenID[doc.ID] {
+			continue
+		}
+		seenID[doc.ID] = true
+		docs = append(docs, doc)
+	}
+	for _, f := range src.files {
 		doc, ok := readSearchDoc(f.path)
 		if !ok || seenID[doc.ID] {
 			continue
@@ -103,61 +168,49 @@ func buildSearchIndex(roots []string, acpDir string) []searchDoc {
 	return docs
 }
 
-// buildACPSearchDocs indexes the ACP archives.
-func buildACPSearchDocs(dir string) []searchDoc {
-	if dir == "" {
-		return nil
+// readACPArchive reads one ACP archive into the index.
+func readACPArchive(path string) (searchDoc, bool) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return searchDoc{}, false
 	}
-	entries, _ := os.ReadDir(dir)
-	var out []searchDoc
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".json") {
-			continue
-		}
-		path := filepath.Join(dir, e.Name())
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			continue
-		}
-		var arch acpArchive
-		if json.Unmarshal(raw, &arch) != nil || arch.ID == "" || arch.Cwd == "" {
-			continue
-		}
-		var text strings.Builder
-		for _, t := range arch.Turns {
-			if t.Prompt != "" {
-				text.WriteString("用户：" + t.Prompt + "\n")
-			}
-			for _, st := range t.Steps {
-				if st.Thinking != "" {
-					text.WriteString(st.Thinking + "\n")
-				}
-				if st.Text != "" {
-					text.WriteString(st.Text + "\n")
-				}
-				for _, tool := range st.Tools {
-					text.WriteString(tool.Name + " " + tool.Detail + " " + tool.Output + "\n")
-				}
-			}
-			if t.Final != "" {
-				text.WriteString(t.Final + "\n")
-			}
-			if text.Len() > searchTextLimit {
-				break
-			}
-		}
-		title := arch.Title
-		if title == "" {
-			title = "ACP 会话"
-		}
-		body := text.String()
-		if len(body) > searchTextLimit {
-			body = body[:searchTextLimit]
-		}
-		out = append(out, searchDoc{ID: arch.ID, Title: title, Cwd: arch.Cwd, File: path,
-			Updated: arch.Updated, Text: body})
+	var arch acpArchive
+	if json.Unmarshal(raw, &arch) != nil || arch.ID == "" || arch.Cwd == "" {
+		return searchDoc{}, false
 	}
-	return out
+	var text strings.Builder
+	for _, t := range arch.Turns {
+		if t.Prompt != "" {
+			text.WriteString("用户：" + t.Prompt + "\n")
+		}
+		for _, st := range t.Steps {
+			if st.Thinking != "" {
+				text.WriteString(st.Thinking + "\n")
+			}
+			if st.Text != "" {
+				text.WriteString(st.Text + "\n")
+			}
+			for _, tool := range st.Tools {
+				text.WriteString(tool.Name + " " + tool.Detail + " " + tool.Output + "\n")
+			}
+		}
+		if t.Final != "" {
+			text.WriteString(t.Final + "\n")
+		}
+		if text.Len() > searchTextLimit {
+			break
+		}
+	}
+	title := arch.Title
+	if title == "" {
+		title = "ACP 会话"
+	}
+	body := text.String()
+	if len(body) > searchTextLimit {
+		body = body[:searchTextLimit]
+	}
+	return searchDoc{ID: arch.ID, Title: title, Cwd: arch.Cwd, File: path,
+		Updated: arch.Updated, Text: body}, true
 }
 
 // readSearchDoc reads one session's title and a bounded text.

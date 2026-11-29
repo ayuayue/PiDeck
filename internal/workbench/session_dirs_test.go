@@ -134,9 +134,10 @@ func TestPiScanIncludesProjectSessionDir(t *testing.T) {
 	app.WaitFor("id:session-row", 5*time.Second)
 }
 
-// TestProjectDefaultSortIsRecent leaves ProjectSort unset, as an existing
-// config can, and expects the project with the newest session first.
-func TestProjectDefaultSortIsRecent(t *testing.T) {
+// TestProjectDefaultSortIsCreated leaves ProjectSort unset, as an existing
+// config can, and expects the newest project first whatever its sessions did:
+// recent activity would put the older project first here.
+func TestProjectDefaultSortIsCreated(t *testing.T) {
 	home := t.TempDir()
 	older := t.TempDir()
 	newer := t.TempDir()
@@ -164,13 +165,15 @@ func TestProjectDefaultSortIsRecent(t *testing.T) {
 		t.Fatal("the app was not built")
 	}
 	oldWS, newWS := built.workspaceOf(older), built.workspaceOf(newer)
-	oldWS.Pi.Set([]*session{built.makeSession(sessionMeta{ID: "old", Cwd: older, Updated: time.Now().Add(-time.Hour)}, localTarget)})
-	newWS.Pi.Set([]*session{built.makeSession(sessionMeta{ID: "new", Cwd: newer, Updated: time.Now()}, localTarget)})
+	// The older project has the freshest session, so a recent-first default
+	// would put it on top and fail this test.
+	oldWS.Pi.Set([]*session{built.makeSession(sessionMeta{ID: "old", Cwd: older, Updated: time.Now()}, localTarget)})
+	newWS.Pi.Set([]*session{built.makeSession(sessionMeta{ID: "new", Cwd: newer, Updated: time.Now().Add(-time.Hour)}, localTarget)})
 
 	list := []*workspace{oldWS, newWS}
 	built.sortProjects(list)
 	if list[0] != newWS {
-		t.Fatalf("default project order starts with %q, want the recent project", list[0].Path)
+		t.Fatalf("default project order starts with %q, want the newer project", list[0].Path)
 	}
 }
 

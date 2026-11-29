@@ -80,6 +80,8 @@ type app struct {
 	// footerMetrics is which groups the composer footer's line shows, as
 	// the config stores them; "" is the default set, "none" shows none.
 	footerMetrics  *core.Signal[string]
+	replySpeedMode *core.Signal[string]
+	providerQuotas map[string]*providerQuota
 	preview        *core.Signal[*filePreview]
 	previewAudio   *previewPlayer
 	notifications  *notificationHistory
@@ -129,6 +131,7 @@ type app struct {
 	resources        *core.Signal[resourceReport]
 	resourcesLoading *core.Signal[bool]
 	resourcesLoaded  bool
+	resourceView     *resourceViewState
 	// Parallel inquiry: the question, its answer and the session it ran in.
 	askBox  *core.Signal[askBox]
 	askText *core.Signal[string]
@@ -224,9 +227,14 @@ type app struct {
 	searchInput   *core.Ref
 	searchDocs    []searchDoc
 	searchIndexed bool
-	searchTimer   func() bool
-	searchCancel  context.CancelFunc
-	searchEnter   bool
+	// searchWarming is a build in flight: one at a time, whoever asked.
+	searchWarming bool
+	// searchStamp is the listing the published index was built from, so a
+	// round that finds the same listing reads nothing.
+	searchStamp  uint64
+	searchTimer  func() bool
+	searchCancel context.CancelFunc
+	searchEnter  bool
 
 	// The prompt library: its packs, the dialog's query and category.
 	prompts          *core.Signal[[]promptItem]
@@ -316,13 +324,9 @@ type app struct {
 	supportPayStop  chan struct{}
 	supportStopMu   sync.Mutex
 	// pi settings.json, as the settings page shows it.
-	piSet    piSettings
-	piSetErr string
-	piSetRev *core.Signal[int]
-	// The number fields text, so typing survives a redraw.
-	piRetryText    *core.Signal[string]
-	piReserveText  *core.Signal[string]
-	piKeepText     *core.Signal[string]
+	piSet          piSettings
+	piSetErr       string
+	piSetRev       *core.Signal[int]
 	providerModels []modelConfig
 	// langRev changes when the interface language does, so pages that
 	// hold static text rebuild.
@@ -359,6 +363,9 @@ type app struct {
 	// projectMoreOpen is the project whose row menu is open, by key: one
 	// row's menu at a time, so a second closes the first.
 	projectMoreOpen *core.Signal[string]
+	// projectDragOnto is the project whose row a dragged project is over, by
+	// key: that row shows where the drop lands, one row at a time.
+	projectDragOnto *core.Signal[string]
 	// sessionMoreOpen is the session whose row menu is open, by id, for the
 	// same reason.
 	sessionMoreOpen *core.Signal[string]

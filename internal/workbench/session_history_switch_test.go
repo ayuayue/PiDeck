@@ -33,7 +33,7 @@ func TestReopeningExpandedHistoryWithoutSearchSettles(t *testing.T) {
 	open := func() {
 		t.Helper()
 		screen.Press("id:session-row >> nth=0")
-		screen.FindMounted("text:历史回复结尾 143。")
+		screen.Find("text:历史回复结尾 143。")
 		if got := a.activeID.GetUntracked(); got != history.ID {
 			t.Fatalf("active session = %q, want %q", got, history.ID)
 		}

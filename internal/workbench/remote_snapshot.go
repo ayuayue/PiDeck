@@ -68,7 +68,7 @@ func (a *app) remoteSnapshot() (remotewire.Snapshot, error) {
 				stats := s.stats.Get()
 				usage := s.usage.Get()
 				project.Sessions = append(project.Sessions, remotewire.Session{
-					ID: s.ID, Title: s.title.Get(), Status: remoteStatus(s.status.Get()),
+					ID: s.ID, Title: s.title.Get(), Status: remoteStatus(s),
 					Updated: s.updated.Get().UnixMilli(), External: s.External,
 					Pinned: a.isPinned(s.ID), Running: s.busyNow(), Ask: remoteAskOf(s),
 					Mode:   remoteModeOf(s),
@@ -108,8 +108,12 @@ func remoteModeOf(s *session) string {
 	return ""
 }
 
-func remoteStatus(s sessionStatus) string {
-	switch s {
+// remoteStatus is the state the phone draws beside a session's title. It is
+// empty for a session nothing has started: the other hosts then paint no dot,
+// as the desktop rail does, and the words the phone adds under the title carry
+// what is known.
+func remoteStatus(s *session) string {
+	switch s.status.Get() {
 	case statusStarting:
 		return "starting"
 	case statusRunning:
@@ -118,6 +122,9 @@ func remoteStatus(s sessionStatus) string {
 		return "waiting"
 	case statusFailed:
 		return "failed"
+	}
+	if !s.hasAgent() {
+		return ""
 	}
 	return "idle"
 }

@@ -133,6 +133,9 @@ func (a *app) prompt(s *session, turnID, text string, images []remotewire.Image)
 	if imgs := encodeImages(images); imgs != nil {
 		cmd["images"] = imgs
 	}
+	// Count pi's acceptance/hooks and provider waiting, but not process startup.
+	s.reply = replyMeasurement{Start: a.cx.Now()}
+	a.publishReplyPerf(s)
 	var resp struct {
 		Disposition string `json:"disposition"`
 	}
@@ -172,6 +175,7 @@ func encodeImages(images []remotewire.Image) []map[string]any {
 
 // failTurn ends a turn with an error.
 func (a *app) failTurn(s *session, turnID, why string) {
+	a.clearLiveReply(s)
 	a.cx.Batch(func() {
 		s.status.Set(statusFailed)
 		s.runningSig.Set(false)
@@ -190,6 +194,7 @@ func (a *app) failTurn(s *session, turnID, why string) {
 
 // finishTurn marks one turn done if it is still open.
 func (a *app) finishTurn(s *session, turnID string, status chat.Status, errText string) {
+	a.clearLiveReply(s)
 	s.runningSig.Set(false)
 	s.turns.Update(func(ts []turn) []turn {
 		for i := range ts {

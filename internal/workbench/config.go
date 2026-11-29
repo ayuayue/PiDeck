@@ -78,9 +78,9 @@ type config struct {
 	// SessionSort orders a project's sessions: "updated" (default) or
 	// "name".
 	SessionSort string `json:"sessionSort,omitempty"`
-	// ProjectSort orders the rail's projects: "recent" (default),
-	// "created", "title", or "manual" for the stored order. An empty value
-	// is the older spelling of the default.
+	// ProjectSort orders the rail's projects: "created" (default),
+	// "recent", "title", or "manual" for the stored order. An empty value is
+	// the older spelling of the default.
 	ProjectSort string `json:"projectSort,omitempty"`
 	// Window is the window's last frame: where it was, how big, maximized.
 	Window windowCfg `json:"window"`
@@ -157,9 +157,11 @@ type config struct {
 	ReduceEffects    bool                     `json:"reduceEffects,omitempty"`
 	CodeWrap         bool                     `json:"codeWrap,omitempty"`
 	// FooterMetrics names the groups the composer footer's line shows, in
-	// a comma-separated spec: turns, reply, cache, tokens, context and
-	// cost. Empty keeps the default set; "none" shows none of them.
+	// a comma-separated spec: turns, reply, ttft, elapsed, cache, tokens,
+	// context and cost. Empty keeps the default set; "none" shows none of them.
 	FooterMetrics string `json:"footerMetrics,omitempty"`
+	// ReplySpeedMode is "stream" (default) or "end-to-end".
+	ReplySpeedMode string `json:"replySpeedMode,omitempty"`
 	// PluginIndexURL and PromptIndexURL are the markets' last links.
 	PluginIndexURL string `json:"pluginIndexUrl,omitempty"`
 	PromptIndexURL string `json:"promptIndexUrl,omitempty"`
@@ -194,8 +196,8 @@ type config struct {
 	Keybindings map[string]string `json:"keybindings,omitempty"`
 	// CloseToTray keeps the app running in the tray when its window is
 	// closed. NotifyOnDone posts a desktop notification when a turn
-	// finishes; NotifyOnWaiting also alerts for questions and permissions.
-	// NotifyOnlyHidden limits system notifications to a hidden window.
+	// finishes; NotifyOnWaiting also alerts for questions, permissions and
+	// automatic retries. NotifyOnlyHidden limits system notifications to a hidden window.
 	CloseToTray      bool `json:"closeToTray"`
 	NotifyOnDone     bool `json:"notifyOnDone"`
 	NotifyOnWaiting  bool `json:"notifyOnWaiting"`

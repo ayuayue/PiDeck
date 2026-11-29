@@ -8,6 +8,7 @@ package workbench
 
 import (
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,9 +32,11 @@ func (a *app) setupDesktop() {
 	}
 	a.setupQuitGuard()
 	a.attachMainWindow()
-	// A menu bar draws its icons as shapes in its own colors, so it takes
-	// the glyph alone; Windows and Linux show the app's mark in color.
-	icon, template := assets.LogoPNG, false
+	// A menu bar draws its icons as shapes in its own colors, so macOS takes
+	// the glyph alone; Windows and Linux show the app's mark in color, with
+	// the tile dropped so the notification area's 16–32 pixels go to the
+	// mark rather than to a white square.
+	icon, template := assets.TrayLogoPNG, false
 	if runtime.GOOS == "darwin" {
 		icon, template = assets.TrayGlyphPNG, true
 	}
@@ -55,11 +58,20 @@ func (a *app) setupDesktop() {
 // setupNotifications opens the session a pressed notification names.
 func (a *app) setupNotifications() {
 	a.cx.OnNotificationPress(func(id string) {
-		if strings.HasPrefix(id, sessionNotificationPrefix) {
-			a.openSessionByID(strings.TrimPrefix(id, sessionNotificationPrefix))
+		if id == piUpdateNotificationID {
+			a.showMainWindow()
+			a.openSettingsSection("env")
 			return
 		}
-		a.showMainWindow()
+		if !strings.HasPrefix(id, sessionNotificationPrefix) {
+			a.showMainWindow()
+			return
+		}
+		sessionID := strings.TrimPrefix(id, sessionNotificationPrefix)
+		if marker := strings.Index(sessionID, ":retry:"); marker >= 0 {
+			sessionID = sessionID[:marker]
+		}
+		a.openSessionByID(sessionID)
 	})
 }
 
@@ -265,6 +277,35 @@ func (a *app) notifyAsk(s *session) {
 		title = apptext.T("会话")
 	}
 	a.notifyDesktop(sessionNotificationPrefix+s.ID, title, apptext.T("Agent 正在等待你的回答或确认。"), func(bool) { showInApp() })
+}
+
+func (a *app) notifyRetry(s *session, ev piEvent) {
+	if s == nil || !a.cfg.NotifyOnWaiting {
+		return
+	}
+	now := a.cx.Now()
+	a.notifications.add(s, now)
+	title := strings.TrimSpace(s.title.GetUntracked())
+	if title == "" {
+		title = apptext.T("会话")
+	}
+	delaySeconds := max(int64(0), ev.DelayMs) / 1000
+	if ev.DelayMs > 0 && ev.DelayMs%1000 != 0 {
+		delaySeconds++
+	}
+	body := apptext.T("会话“%s”出错，正在自动重试（第 %d / %d 次），%d 秒后再试。",
+		title, ev.Attempt, ev.MaxAttempts, delaySeconds)
+	a.toastAction(ui.ToastWarning, "正在自动重试", body, "打开会话", func() { a.openSessionByID(s.ID) })
+
+	visible := false
+	if w := a.window(); w != nil {
+		visible = w.Visible()
+	}
+	if a.cfg.NotifyOnlyHidden && visible {
+		return
+	}
+	id := sessionNotificationPrefix + s.ID + ":retry:" + strconv.Itoa(ev.Attempt) + ":" + strconv.FormatInt(now.UnixNano(), 10)
+	a.notifyDesktop(id, title, body, func(bool) {})
 }
 
 // notifyDesktop posts a system notification. The ID is what a press reports

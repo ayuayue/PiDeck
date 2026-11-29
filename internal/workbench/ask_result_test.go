@@ -65,6 +65,53 @@ func TestAskToolResultShowsQuestionsAndChoices(t *testing.T) {
 	shot(screen, "76-completed-question-choices")
 }
 
+func TestNestedAskSurvivesFollowingAssistantMessage(t *testing.T) {
+	built, screen, sess := startNativeSurfaceApp(t)
+	emit := func(record string) {
+		t.Helper()
+		var ev piEvent
+		if err := json.Unmarshal([]byte(record), &ev); err != nil {
+			t.Fatal(err)
+		}
+		built.onPiEvent(sess, ev)
+		screen.Settle()
+	}
+	onNativeUI(t, screen, built, func() {
+		sess.turns.Set(nil)
+		sess.loaded.Set(true)
+		sess.readySig.Set(true)
+		sess.draft.Set("")
+	})
+
+	// codemode is a model-issued call. Ask is emitted by codemode through
+	// ctx.executeTool, so its events carry codemode's parent call id.
+	emit(`{"type":"agent_start"}`)
+	emit(`{"type":"message_end","message":{"role":"assistant","content":[{"type":"toolCall","id":"code-1","name":"codemode","arguments":{"script":"ask"}}]}}`)
+	emit(`{"type":"tool_execution_start","toolName":"codemode","toolCallId":"code-1","args":{"script":"ask"}}`)
+	emit(`{"type":"tool_execution_start","toolName":"ask_question","toolCallId":"code-1/1","parentToolCallId":"code-1","args":{"questions":[{"question":"继续吗？"}]}}`)
+	emit(`{"type":"tool_execution_end","toolName":"ask_question","toolCallId":"code-1/1","parentToolCallId":"code-1","result":{"content":[{"type":"text","text":"继续吗？：是"}],"details":{"questions":[{"id":"q1","type":"confirm","question":"继续吗？"}],"answers":[{"id":"q1","type":"confirm","value":true}]}}}`)
+
+	onNativeUI(t, screen, built, func() {
+		turns := sess.turns.GetUntracked()
+		if len(turns) != 1 || len(turns[0].Steps) != 1 || len(turns[0].Steps[0].Tools) != 1 {
+			t.Fatalf("parent tool was not committed: %+v", turns)
+		}
+		nested := turns[0].Steps[0].Tools[0].NestedRuns
+		if len(nested) != 1 || nested[0].Ask == nil {
+			t.Fatalf("nested ask was not attached to codemode: %+v", nested)
+		}
+	})
+
+	// The next assistant message clears liveTools. The nested Ask must remain
+	// in the committed parent and stay visible after the turn settles.
+	emit(`{"type":"tool_execution_end","toolName":"codemode","toolCallId":"code-1","result":{"content":[{"type":"text","text":"script done"}]}}`)
+	emit(`{"type":"message_start","message":{"role":"assistant"}}`)
+	emit(`{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"已继续处理。"}]}}`)
+	emit(`{"type":"agent_settled"}`)
+	screen.WaitFor("id:ask-result", 5*time.Second)
+	screen.WaitFor("text:继续吗？", 5*time.Second)
+}
+
 func TestAskToolResultDetailsLiveAndHistory(t *testing.T) {
 	var message piMessage
 	if err := json.Unmarshal([]byte(askResultFixture), &message); err != nil {

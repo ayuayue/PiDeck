@@ -23,7 +23,13 @@ func (a *app) applyEvent(s *session, ev piEvent) {
 	case "agent_start":
 		s.status.Set(statusRunning)
 		s.live = true
+		a.retryAttemptStarted(s)
 		a.ensureTurn(s)
+	case "turn_start":
+		if s.reply.Start.IsZero() {
+			s.reply = replyMeasurement{Start: eventArrival(ev, a.cx.Now())}
+			a.publishReplyPerf(s)
+		}
 	case "message_start":
 		var msg piMessage
 		if len(ev.Message) > 0 && json.Unmarshal(ev.Message, &msg) == nil && msg.Role == "assistant" {
@@ -39,9 +45,13 @@ func (a *app) applyEvent(s *session, ev piEvent) {
 				s.streamThinking.Set("")
 				s.liveTools.Set(nil)
 			})
-			// The reply's clock starts here: its first token and its total
-			// are both counted from the message it answers.
-			s.replyStart, s.replyTTFT = a.cx.Now(), 0
+			a.retryAttemptStarted(s)
+			// turn_start or prompt dispatch already includes provider waiting.
+			// Older pi versions can start the clock at message_start.
+			if s.reply.Start.IsZero() {
+				s.reply = replyMeasurement{Start: eventArrival(ev, a.cx.Now())}
+			}
+			a.publishReplyPerf(s)
 			a.ensureTurn(s)
 		}
 	case "message_end":
@@ -59,17 +69,10 @@ func (a *app) applyEvent(s *session, ev piEvent) {
 	case "agent_settled":
 		a.settled(s, ev)
 	case "auto_retry_start":
-		s.status.Set(statusWaiting)
-		s.notice.Set(fmt.Sprintf("连接中断，%d 秒后重试（%d/%d）", max(1, ev.DelayMs/1000), ev.Attempt, ev.MaxAttempts))
-		a.setTurnNotice(s, s.notice.GetUntracked())
+		a.clearLiveReply(s)
+		a.retryScheduled(s, ev)
 	case "auto_retry_end":
-		if ev.ErrorMessage != "" {
-			s.notice.Set("")
-			a.setTurnError(s, ev.ErrorMessage)
-		} else {
-			s.notice.Set("")
-			a.setTurnNotice(s, "")
-		}
+		a.retryEnded(s, ev)
 	case "compaction_start":
 		s.status.Set(statusWaiting)
 		s.notice.Set(apptext.T("正在压缩上下文…"))
@@ -168,6 +171,7 @@ func (a *app) messageEnded(s *session, ev piEvent) {
 			a.recordPiInput(s, msg)
 		}
 	case "assistant":
+		s.reply.End = eventArrival(ev, a.cx.Now())
 		a.commitAssistant(s, msg)
 	}
 }
@@ -286,8 +290,8 @@ func (a *app) commitAssistant(s *session, msg piMessage) {
 		// own start is the clock.
 		if d := time.Duration(msg.DurationMs) * time.Millisecond; d > 0 {
 			step.Think = d
-		} else if !s.replyStart.IsZero() {
-			step.Think = step.Start.Sub(s.replyStart)
+		} else if !s.reply.Start.IsZero() {
+			step.Think = step.Start.Sub(s.reply.Start)
 		}
 		t.Msgs++
 		if strings.TrimSpace(thinking.String()) != "" {
@@ -317,7 +321,7 @@ func (a *app) commitAssistant(s *session, msg piMessage) {
 	}
 	// The reply's pace and its cached share are what the usage panel shows;
 	// a provider that reports no usage still has a duration.
-	a.noteReplyPerf(s, usage)
+	a.noteReplyPerf(s, usage, msg.Usage != nil)
 	// The context window grew with this message: ask pi again so the ring
 	// follows a multi-step turn instead of the turn's start.
 	a.startStats(s)

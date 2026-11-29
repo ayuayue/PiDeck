@@ -7,6 +7,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
@@ -23,15 +24,104 @@ func (a *app) updateTodos(s *session, toolName string, args json.RawMessage) {
 	}
 }
 
+// updateNestedTool merges a call emitted by a tool into that tool's
+// structured child list. Nested calls must not live in liveTools alone:
+// message_start for the next assistant reply clears that signal.
+func (a *app) updateNestedTool(s *session, parentID string, run toolRun) bool {
+	if s == nil || parentID == "" {
+		return false
+	}
+	live := s.liveTools.GetUntracked()
+	for i := range live {
+		if updateNestedRun(&live[i], parentID, run) {
+			s.liveTools.Set(live)
+			return true
+		}
+	}
+	found := false
+	s.turns.Update(func(ts []turn) []turn {
+		for i := len(ts) - 1; i >= 0 && !found; i-- {
+			for j := len(ts[i].Steps) - 1; j >= 0 && !found; j-- {
+				for k := range ts[i].Steps[j].Tools {
+					if updateNestedRun(&ts[i].Steps[j].Tools[k], parentID, run) {
+						found = true
+						return ts
+					}
+				}
+			}
+		}
+		return ts
+	})
+	return found
+}
+
+// updateNestedRun finds parentID at any depth, so codemode can call another
+// tool that calls a third one without promoting either child to a top-level
+// process row.
+func updateNestedRun(parent *toolRun, parentID string, run toolRun) bool {
+	if parent.CallID == parentID {
+		for i := range parent.NestedRuns {
+			if parent.NestedRuns[i].CallID == run.CallID {
+				parent.NestedRuns[i] = mergeRun(parent.NestedRuns[i], run)
+				return true
+			}
+		}
+		parent.NestedRuns = append(parent.NestedRuns, run)
+		return true
+	}
+	for i := range parent.NestedRuns {
+		if updateNestedRun(&parent.NestedRuns[i], parentID, run) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *app) attachOrphanNested(s *session, parentID string) {
+	if s == nil || parentID == "" {
+		return
+	}
+	live := s.liveTools.GetUntracked()
+	prefix := parentID + "/"
+	var orphans []toolRun
+	kept := live[:0]
+	for _, run := range live {
+		if strings.HasPrefix(run.CallID, prefix) {
+			orphans = append(orphans, run)
+		} else {
+			kept = append(kept, run)
+		}
+	}
+	if len(orphans) == 0 {
+		return
+	}
+	if a.updateTool(s, toolRun{CallID: parentID, NestedRuns: orphans}) {
+		s.liveTools.Set(kept)
+		return
+	}
+	// The parent may itself still be waiting for its assistant message. Keep
+	// the calls in the live list rather than silently dropping them.
+	s.liveTools.Set(append(kept, orphans...))
+}
+
 // toolStarted records a tool the moment it runs.
 func (a *app) toolStarted(s *session, ev piEvent) {
-	a.updateTodos(s, ev.ToolName, ev.Args)
 	action, detail := toolSummary(ev.ToolName, ev.Args)
 	run := toolRun{CallID: ev.ToolCallID, Name: ev.ToolName, Action: action, Detail: detail,
 		filePaths: toolFileArgs(ev.Args), Status: chat.Running, Start: a.cx.Now()}
+	if ev.ParentToolCallID != "" {
+		if !a.updateNestedTool(s, ev.ParentToolCallID, run) {
+			// The parent normally precedes its child. Keep an out-of-order child
+			// alive until the parent arrives rather than dropping its result.
+			s.liveTools.Update(func(list []toolRun) []toolRun { return append(list, run) })
+		}
+		return
+	}
+	a.updateTodos(s, ev.ToolName, ev.Args)
 	if !a.updateTool(s, run) {
 		s.liveTools.Update(func(list []toolRun) []toolRun { return append(list, run) })
 	}
+	a.attachOrphanNested(s, ev.ToolCallID)
 }
 
 // toolUpdated publishes a tool's partial output.
@@ -39,6 +129,10 @@ func (a *app) toolUpdated(s *session, ev piEvent) {
 	run := toolRun{CallID: ev.ToolCallID, Name: ev.ToolName, Output: resultText(ev.PartialResult), Status: chat.Running}
 	if ev.finishedTool != nil {
 		run.Images, run.filePaths = ev.finishedTool.Images, ev.finishedTool.filePaths
+	}
+	if ev.ParentToolCallID != "" {
+		a.updateNestedTool(s, ev.ParentToolCallID, run)
+		return
 	}
 	a.updateTool(s, run)
 }
@@ -56,6 +150,10 @@ func (a *app) toolEnded(s *session, ev piEvent) {
 	}
 	if ev.IsError {
 		run.Status = chat.Failed
+	}
+	if ev.ParentToolCallID != "" {
+		a.updateNestedTool(s, ev.ParentToolCallID, run)
+		return
 	}
 	a.updateTool(s, run)
 	// A tool that answers with the whole plan leaves the list there, which
@@ -105,8 +203,25 @@ func finishPendingTools(t *turn, status chat.Status) {
 			if run.Status == chat.Running || run.Status == chat.Waiting {
 				run.Status = status
 			}
+			for k := range run.NestedRuns {
+				if run.NestedRuns[k].Status == chat.Running || run.NestedRuns[k].Status == chat.Waiting {
+					run.NestedRuns[k].Status = status
+				}
+			}
 		}
 	}
+}
+
+// mergeNestedRun keeps a nested call keyed by its protocol id, allowing a
+// live result with Ask details to survive the parent's final update.
+func mergeNestedRun(parent *toolRun, next toolRun) {
+	for i := range parent.NestedRuns {
+		if parent.NestedRuns[i].CallID == next.CallID {
+			parent.NestedRuns[i] = mergeRun(parent.NestedRuns[i], next)
+			return
+		}
+	}
+	parent.NestedRuns = append(parent.NestedRuns, next)
 }
 
 // mergeRun keeps what is known and takes what the update brings.
@@ -137,6 +252,9 @@ func mergeRun(old, next toolRun) toolRun {
 	}
 	if len(next.Nested) > 0 {
 		old.Nested = next.Nested
+	}
+	for _, nested := range next.NestedRuns {
+		mergeNestedRun(&old, nested)
 	}
 	if !next.Start.IsZero() {
 		old.Start = next.Start

@@ -76,6 +76,7 @@ func latestPiVersion(ctx context.Context, endpoint string, client *http.Client) 
 	if err != nil {
 		return "", err
 	}
+	req.Header.Set("Cache-Control", "no-cache")
 	res, err := client.Do(req)
 	if err != nil {
 		return "", err
@@ -96,15 +97,19 @@ func latestPiVersion(ctx context.Context, endpoint string, client *http.Client) 
 	return result.Version, nil
 }
 
-func (a *app) checkPiVersion() {
+func (a *app) checkPiVersion(background bool) bool {
 	if a.piUpdate.GetUntracked().busy() {
-		return
+		return false
 	}
 	info := a.env.GetUntracked()
 	if info.PiPath == "" || info.PiError != "" || info.Probing {
-		return
+		return false
 	}
+	previous := a.piUpdate.GetUntracked()
 	state := piUpdateState{Path: info.PiPath, Installed: info.PiVersion, Checking: true}
+	if previous.Path == state.Path && previous.Installed == state.Installed {
+		state.NotifiedLatest = previous.NotifiedLatest
+	}
 	a.piUpdate.Set(state)
 	go func() {
 		base := a.lifetime
@@ -118,12 +123,23 @@ func (a *app) checkPiVersion() {
 			state.Checking = false
 			if err != nil {
 				state.Error = err.Error()
+				if background {
+					a.cx.AfterFunc(piVersionCheckRetryDelay, func() { a.checkPiVersion(true) })
+				}
 			} else {
 				state.Latest = latest
+				current := a.env.GetUntracked()
+				if background && state.matches(current) && state.available(current) && state.NotifiedLatest != latest {
+					state.NotifiedLatest = latest
+					title := apptext.T("发现 pi 新版本 %s", latest)
+					detail := apptext.T("已安装 %s，npm 最新版 %s。", current.PiVersion, latest)
+					a.notifyDesktop(piUpdateNotificationID, title, detail, nil)
+				}
 			}
 			a.piUpdate.Set(state)
 		})
 	}()
+	return true
 }
 
 func (a *app) modelCatalogSettings() core.Node {
@@ -159,7 +175,7 @@ func (a *app) piUpdateSetting(piOK bool) core.Node {
 		}
 		actions := []core.Node{ui.Button{
 			Text: apptext.T("检查 pi 版本"), TestID: "pi-version-check", Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-			Disabled: func() bool { return !piOK || state.busy() }, OnPress: a.checkPiVersion,
+			Disabled: func() bool { return !piOK || state.busy() }, OnPress: func() { a.checkPiVersion(false) },
 		}}
 		if state.available(info) {
 			label := apptext.T("更新到 %s", state.Latest)

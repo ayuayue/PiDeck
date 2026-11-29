@@ -28,10 +28,11 @@ const contextPanelWidth = 300
 // the model's own window stand in, so the ring is never a guess about
 // totals the session has spent.
 type contextUse struct {
-	Tokens  int
-	Window  int
-	Percent float64
-	Known   bool
+	Tokens    int
+	Window    int
+	Percent   float64
+	Known     bool
+	Estimated bool
 }
 
 // fraction is the share the ring fills, 0 when nothing is known.
@@ -46,6 +47,9 @@ func (c contextUse) fraction() float64 {
 func (c contextUse) reading() string {
 	if !c.Known {
 		return apptext.T("上下文未测量")
+	}
+	if c.Estimated {
+		return apptext.T("上下文约用 %.0f%%", c.Percent)
 	}
 	return apptext.T("上下文已用 %.0f%%", c.Percent)
 }
@@ -73,7 +77,7 @@ func (a *app) contextUseOf(s *session) contextUse {
 	if m.ContextWindow > 0 && perf.LastPrompt > 0 {
 		tokens := perf.LastPrompt
 		return contextUse{Tokens: tokens, Window: m.ContextWindow,
-			Percent: float64(tokens) * 100 / float64(m.ContextWindow), Known: true}
+			Percent: float64(tokens) * 100 / float64(m.ContextWindow), Known: true, Estimated: true}
 	}
 	return contextUse{}
 }
@@ -126,15 +130,40 @@ func (a *app) contextRing(s *session, open *core.Signal[bool]) core.Node {
 	}
 }
 
-// contextPanel is the ring's panel: the window, what the session spent, the
-// last reply's pace, and the actions that follow.
+// contextPanel keeps account data and session measurements in their own
+// reactive scopes so clock ticks cannot restart a provider request.
 func (a *app) contextPanel(s *session, close func()) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
+		return core.Scroll{TestID: "usage-panel-scroll", Style: core.Style{Width: core.Pt(contextPanelWidth)},
+			StyleFunc: func() core.Style {
+				return core.Style{MaxHeight: core.Pt(core.Points(min(520, cx.Env().Window().Height*0.6)))}
+			},
+			Children: []core.Node{core.View{TestID: "usage-panel", Style: core.Style{Gap: 2, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}},
+				Children: []core.Node{
+					a.contextPanelStats(s),
+					a.providerQuotaNode(s),
+					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, Padding: core.Edges{Top: 10}}, Children: []core.Node{
+						ui.Button{Text: apptext.T("压缩上下文"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "usage-compact",
+							Disabled: func() bool { return s.busyNow() }, OnPress: func() { close(); a.compact(s) }},
+						ui.Button{Text: apptext.T("会话面板"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "usage-drawer",
+							OnPress: func() { close(); a.drawer.Set(true); a.setDrawerTab("overview") }},
+					}},
+				},
+			}}}
+	})
+}
+
+func (a *app) contextPanelStats(s *session) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		u := a.contextUseOf(s)
 		st := s.stats.Get()
 		spend := a.spendOf(s)
 		perf := s.perf.Get()
+		if (!perf.Live.Start.IsZero() || s.busy()) && a.clock != nil {
+			a.clock.Get()
+		}
+		current := perf.current(a.cx.Now())
 		row := func(label, value string) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Height: core.Pt(24)},
 				Children: []core.Node{
@@ -142,7 +171,7 @@ func (a *app) contextPanel(s *session, close func()) core.Node {
 						StyleFunc: ui.Colored(colors.Muted)},
 					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}},
 					core.Text{Content: value, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-						Style:     core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11.5, FlexShrink: 0},
+						Style:     core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11.5, FlexShrink: 1, MinWidth: core.Pt(0)},
 						StyleFunc: ui.Colored(colors.Text)},
 				}}
 		}
@@ -173,45 +202,42 @@ func (a *app) contextPanel(s *session, close func()) core.Node {
 		// reports no usage at all keeps the section away instead of zeroes.
 		if spend.Total > 0 || spend.Cost > 0 || spend.Input > 0 {
 			children = append(children, section(apptext.T("用量"),
-				row(apptext.T("输入 / 输出"), fmt.Sprintf("%s / %s", viewkit.Tokens(spend.Input), viewkit.Tokens(spend.Output))),
+				row(apptext.T("输入（不含缓存） / 输出"), fmt.Sprintf("%s / %s", viewkit.Tokens(spend.Input), viewkit.Tokens(spend.Output))),
 				row(apptext.T("缓存读 / 写"), fmt.Sprintf("%s / %s", viewkit.Tokens(spend.CacheRead), viewkit.Tokens(spend.CacheWrite))),
 				row(apptext.T("缓存命中"), cacheShareText(perf)),
 				row(apptext.T("费用"), viewkit.Credits(spend.Cost)),
 			))
 		}
 		pace := []core.Node{}
-		if perf.HasTTFT {
-			pace = append(pace, row(apptext.T("首字"), paceDuration(perf.TTFT)))
+		if current.HasTTFT {
+			pace = append(pace, row(apptext.T("首字"), paceDuration(current.TTFT)))
 		}
-		if perf.HasReplySpeed && perf.Total > 0 {
-			pace = append(pace, row(apptext.T("这次回复"), paceDuration(perf.Total)))
-		}
-		if rate := perf.rate(); rate > 0 {
-			pace = append(pace, row(apptext.T("速度"), fmt.Sprintf("%.1f tok/s", rate)))
+		if current.HasReplySpeed {
+			pace = append(pace, row(apptext.T("这次回复"), paceDuration(current.Total)),
+				row(apptext.T("流式速度"), paceRate(current.speed(true), current.Estimated)),
+				row(apptext.T("端到端速度"), paceRate(current.speed(false), current.Estimated)))
+			mean, estimated := perf.averageSpeed(a.streamSpeed())
+			pace = append(pace, row(apptext.T("会话均速（所选口径）"), paceRate(mean, estimated)), a.replySpeedPicker(),
+				core.Text{Content: apptext.T("≈ 为估算；均速只计已测量回复。流式窗口不足 200ms 或整段送达时不计速。"),
+					Style: core.Style{FontSize: 10, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)})
 		}
 		if len(pace) > 0 {
-			children = append(children, section(apptext.T("最近一次回复"), pace...))
+			title := apptext.T("最近一次回复")
+			if !perf.Live.Start.IsZero() {
+				title = apptext.T("当前回复")
+			}
+			children = append(children, section(title, pace...))
 		}
 		turns, tools := sessionCounts(s, st)
 		counts := []core.Node{row(apptext.T("轮次 / 工具"), fmt.Sprintf("%d / %d", turns, tools))}
+		if d := latestTurnTime(s, a.cx.Now()); d > 0 {
+			counts = append(counts, row(apptext.T("轮次耗时"), paceDuration(d)))
+		}
 		if st.Known {
 			counts = append(counts, row(apptext.T("消息"), fmt.Sprintf("%d / %d", st.UserMessages, st.AssistantMessages)))
 		}
 		children = append(children, section(apptext.T("这个会话"), counts...))
-		children = append(children, core.View{Style: core.Style{Direction: core.Row, Gap: 6, Padding: core.Edges{Top: 10}}, Children: []core.Node{
-			ui.Button{Text: apptext.T("压缩上下文"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "usage-compact",
-				Disabled: func() bool { return s.busyNow() }, OnPress: func() {
-					close()
-					a.compact(s)
-				}},
-			ui.Button{Text: apptext.T("会话面板"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "usage-drawer",
-				OnPress: func() {
-					close()
-					a.drawer.Set(true)
-					a.setDrawerTab("overview")
-				}},
-		}})
-		return core.View{TestID: "usage-panel", Style: core.Style{Width: core.Pt(contextPanelWidth), Gap: 2}, Children: children}
+		return core.View{TestID: "usage-session-stats", Style: core.Style{Gap: 2, MinWidth: core.Pt(0)}, Children: children}
 	})
 }
 
@@ -238,6 +264,9 @@ func sessionCounts(s *session, st sessionStats) (turns, tools int) {
 		return st.UserMessages, st.ToolCalls
 	}
 	for _, t := range s.turns.Get() {
+		if t.System {
+			continue
+		}
 		turns++
 		tools += t.Tools
 	}
