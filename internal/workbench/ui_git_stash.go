@@ -16,16 +16,33 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+type gitStashRequest struct {
+	project int
+	runner  gitRunner
+}
+
+func (a *app) currentGitStash(req *gitStashRequest) bool {
+	return req != nil && req == a.git.stash.GetUntracked() && req.project == a.git.seq && a.gitStashOpen.GetUntracked()
+}
+
 // openGitStashList shows the stash list.
 func (a *app) openGitStashList() {
+	g := a.git.runner()
+	if g.path == "" {
+		return
+	}
+	req := &gitStashRequest{project: a.git.seq, runner: g}
+	a.git.stash.Set(req)
 	a.gitStashOpen.Set(true)
 	a.gitStashErr.Set("")
 	a.gitStashList.Set(nil)
 	a.gitStashBusy.Set(true)
-	g := a.git.runner()
 	go func() {
 		list, err := listGitStashes(g)
 		a.cx.Post(func() {
+			if !a.currentGitStash(req) {
+				return
+			}
 			a.gitStashBusy.Set(false)
 			if err != nil {
 				a.gitStashErr.Set(err.Error())
@@ -37,8 +54,8 @@ func (a *app) openGitStashList() {
 }
 
 // gitStashAction pops, applies or drops one stash entry.
-func (a *app) gitStashAction(action, ref string) {
-	if ref == "" {
+func (a *app) gitStashAction(req *gitStashRequest, action, ref string) {
+	if ref == "" || !a.currentGitStash(req) || a.gitStashBusy.GetUntracked() {
 		return
 	}
 	label := map[string]string{"pop": "恢复贮藏", "apply": "应用贮藏", "drop": "删除贮藏"}[action]
@@ -46,10 +63,10 @@ func (a *app) gitStashAction(action, ref string) {
 		label = "贮藏操作"
 	}
 	a.git.run(label, func(g gitRunner) error {
-		_, err := g.exec(120*time.Second, "stash", action, ref)
+		_, err := req.runner.exec(120*time.Second, "stash", action, ref)
 		return err
 	}, func(err error) {
-		if err == nil {
+		if err == nil && a.currentGitStash(req) {
 			a.openGitStashList()
 		}
 	})
@@ -58,6 +75,10 @@ func (a *app) gitStashAction(action, ref string) {
 // gitStashDialog lists the stash and acts on one entry.
 func (a *app) gitStashDialog() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		req := a.git.stash.Get()
+		if req == nil {
+			return nil
+		}
 		colors := ui.ColorsOf(cx)
 		busy := a.gitStashBusy.Get()
 		list := a.gitStashList.Get()
@@ -76,13 +97,13 @@ func (a *app) gitStashDialog() core.Node {
 					}},
 					ui.Button{Text: apptext.T("弹出"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 						TestID: fmt.Sprintf("git-stash-pop-%d", idx), Disabled: func() bool { return a.git.busy.Get() != "" },
-						OnPress: func() { a.gitStashAction("pop", item.Ref) }},
+						OnPress: func() { a.gitStashAction(req, "pop", item.Ref) }},
 					ui.Button{Text: apptext.T("应用"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 						TestID: fmt.Sprintf("git-stash-apply-%d", idx), Disabled: func() bool { return a.git.busy.Get() != "" },
-						OnPress: func() { a.gitStashAction("apply", item.Ref) }},
+						OnPress: func() { a.gitStashAction(req, "apply", item.Ref) }},
 					ui.Button{Text: apptext.T("删除"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 						TestID: fmt.Sprintf("git-stash-drop-%d", idx), Disabled: func() bool { return a.git.busy.Get() != "" },
-						OnPress: func() { a.gitStashAction("drop", item.Ref) }},
+						OnPress: func() { a.gitStashAction(req, "drop", item.Ref) }},
 				}})
 		}
 		var status core.Node

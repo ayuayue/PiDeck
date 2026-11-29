@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/base/commitgraph"
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -50,6 +51,9 @@ type gitRepo struct {
 	// recentOpen is the commit box's recent-message menu: the status poll
 	// rebuilds the box, and an open menu must not close under the pointer.
 	recentOpen *core.Signal[bool]
+	msgChange  *core.Signal[*viewkit.DraftChange]
+	stash      *core.Signal[*gitStashRequest]
+	diffSeq    int
 
 	// onResult lets the app toast an action's outcome: what it did, and the
 	// line the action reports under it.
@@ -84,6 +88,8 @@ func newGitRepo(cx *core.Scope) *gitRepo {
 		filesShown:   core.NewSignal(cx, gitFilesShown),
 		historyShown: core.NewSignal(cx, gitHistoryShown),
 		recentOpen:   core.NewSignal(cx, false),
+		msgChange:    core.NewSignal(cx, (*viewkit.DraftChange)(nil)),
+		stash:        core.NewSignal(cx, (*gitStashRequest)(nil)),
 	}
 	g.history = commitgraph.NewHistory(cx, func() []commitgraph.Commit {
 		st := g.state.Get()
@@ -152,6 +158,8 @@ func (r *gitRepo) attach(ws *workspace) bool {
 	r.err.Set("")
 	r.busy.Set("")
 	r.msg.Set("")
+	r.msgChange.Set(nil)
+	r.stash.Set(nil)
 	r.panel.Set("changes")
 	r.amend.Set(false)
 	r.collapsed.Set(nil)

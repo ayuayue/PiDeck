@@ -68,19 +68,34 @@ func (a *app) openChangedFile(s *session, raw string) {
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(s.WS, path)
 	}
+	a.git.diffSeq++
+	project, visit := a.git.seq, a.git.diffSeq
+	active := a.activeID.GetUntracked()
+	current := func() bool {
+		return project == a.git.seq && visit == a.git.diffSeq && active == a.activeID.GetUntracked()
+	}
 	rel, err := filepath.Rel(s.WS, path)
 	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		a.openEditorFile(s.WS, path)
+		if current() {
+			a.openEditorFile(s.WS, path)
+		}
 		return
 	}
 	rel = filepath.ToSlash(rel)
 	runner := gitRunner{t: s.Target, path: s.WS}
 	go func() {
 		if _, err := runner.exec(10*time.Second, "rev-parse", "--show-toplevel"); err != nil {
-			a.cx.Post(func() { a.openEditorFile(s.WS, path) })
+			a.cx.Post(func() {
+				if current() {
+					a.openEditorFile(s.WS, path)
+				}
+			})
 			return
 		}
 		a.cx.Post(func() {
+			if !current() {
+				return
+			}
 			a.showPatch(patchRequest{
 				runner: runner, args: []string{"diff", "--no-color", "--", rel}, diffExit: true,
 				// A file the turn created has nothing behind it to diff
@@ -121,6 +136,8 @@ func (a *app) showPatch(req patchRequest) {
 		}
 		return req.runner.exec(timeout, args...)
 	}
+	a.git.diffSeq++
+	project, visit := a.git.seq, a.git.diffSeq
 	a.gitDiffHash = req.hash
 	a.gitDiffTitle.Set(req.title)
 	a.gitDiffSub.Set(req.sub)
@@ -135,6 +152,9 @@ func (a *app) showPatch(req patchRequest) {
 			}
 		}
 		a.cx.Post(func() {
+			if project != a.git.seq || visit != a.git.diffSeq || !a.gitDiffOpen.GetUntracked() {
+				return
+			}
 			a.gitDiffLoading.Set(false)
 			switch {
 			case err != nil:

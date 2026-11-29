@@ -54,6 +54,7 @@ func (a *app) gitCommitBox(cx *core.Scope) core.Node {
 					FocusVisible: ui.FocusRing(cx, 2)}
 			},
 		},
+		a.commitDraftChangeBar(),
 		core.Dynamic(func(*core.Scope) core.Node { return a.recentMessageMenu(a.cx) }),
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 			ui.Checkbox{Checked: amend, OnChange: a.git.amend.Set, Text: apptext.T("修订上次提交"), Label: apptext.T("修订上次提交"),
@@ -163,6 +164,8 @@ func (a *app) generateCommitMessage() {
 		return
 	}
 	runner := a.git.runner()
+	project, draft := a.git.seq, a.git.msg.GetUntracked()
+	a.git.msgChange.Set(nil)
 	a.aiBusy.Set("commit")
 	go func() {
 		diff, err := runner.exec(60*time.Second, "diff", "--cached", "--no-color")
@@ -188,12 +191,15 @@ func (a *app) generateCommitMessage() {
 		}
 		a.cx.Post(func() {
 			a.aiBusy.Set("")
+			if project != a.git.seq {
+				return
+			}
 			if err != nil {
 				a.toast(ui.ToastError, apptext.T("生成提交摘要失败"), viewkit.FirstLine(err.Error(), 160))
 				return
 			}
 			text := cleanLLMText(msg)
-			a.git.msg.Set(text)
+			a.offerCommitMessage(draft, text)
 			a.toast(ui.ToastSuccess, apptext.T("提交摘要已生成"), viewkit.FirstLine(text, 90))
 		})
 	}()
