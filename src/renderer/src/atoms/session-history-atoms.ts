@@ -17,33 +17,14 @@ import type { SessionMessageCacheEntry } from "./session-atoms-types";
 import { allocateSessionMessageOutlineRevision } from "./session-message-cache-atoms";
 import { sessionMessagesCacheAtom } from "./session-state-atoms";
 
-/**
- * disk 来源历史消息数组的驻留上限（2026 内存排查：浏览历史时 atom 数组无界增长）。
- * 预算口径是**消息条数**，不是轮数：一轮（提问 + 回答 + 工具调用）在本机长会话实测约 33 条
- * 消息（5156 条 / 156 轮），所以 2400 条只够 72 轮 —— 2026-11 真机一份 156 轮会话从底跳顶
- * 时必然撞墙。取 8000 条 ≈ 240 轮 ≈ 16-64MB 封顶（单条均值 2-8KB）；
- * 超限时丢弃最旧溢出部分并把数值游标前移（页内下标连续：nextBefore = 页最旧下标），
- * 被丢弃段仍可通过「显示更早」从主进程缓存/文件重新拉取。
- * DOM 窗口由 turnRenderWindow 独立控制（TIMELINE_MOUNTED_TURN_LIMIT），此处只管数据层封顶。
- */
-export const DISK_HISTORY_MESSAGE_LIMIT = 8000;
+import { boundHistoryWindow, entryIdOf, HISTORY_WINDOW_MESSAGE_LIMIT, HISTORY_WINDOW_BYTE_BUDGET } from "./session-history-window";
+export const RUNTIME_HISTORY_MESSAGE_LIMIT = HISTORY_WINDOW_MESSAGE_LIMIT;
+export const RUNTIME_HISTORY_BYTE_BUDGET = HISTORY_WINDOW_BYTE_BUDGET;
 
-/**
- * runtime 会话历史前缀（history.messages）的条数驻留上限，与 disk 路径同预算（2026-12
- * 内存排查根因 E：上翻页合并 merged=[...fresh,...base] 与 slideOut 长期累积均无上界，
- * 用户停在中途不回底时 clearSessionHistory 不会触发，前缀在 atom 缓存里无限增长）。
- * 超限同样从最旧端丢弃并校正续页游标：被丢段可经「显示更早」按新游标重新拉回，
- * 不产生永久丢失；两条翻页路径（disk / runtime）从此对称。
- */
-export const RUNTIME_HISTORY_PREFIX_MESSAGE_LIMIT = DISK_HISTORY_MESSAGE_LIMIT;
-
-/** 前缀最旧条目的 entryId（主进程缓存优先续页锚点）；整段无 entryId 时返回 undefined。 */
-function firstHistoryEntryId(messages: ChatMessage[]): string | undefined {
-	for (const message of messages) {
-		const entryId = message.meta?.entryId;
-		if (typeof entryId === "string" && entryId) return entryId;
-	}
-	return undefined;
+/** Live slideOut keeps the newest prefix; user paging separately keeps the requested edge. */
+export function boundHistoryPrefix(input: NonNullable<SessionMessageCacheEntry["history"]>): NonNullable<SessionMessageCacheEntry["history"]> {
+	const result = boundHistoryWindow(input.messages, { total: input.messages.length, nextBefore: input.nextBefore, nextBeforeEntryId: input.nextBeforeEntryId ?? undefined, indexVersion: input.version }, "newer");
+	return { ...input, messages: result.messages, ...(result.messages !== input.messages ? { nextBefore: null, nextBeforeEntryId: undefined, recoveryBeforeEntryId: entryIdOf(result.messages[0]) } : {}) };
 }
 
 export const prependSessionMessagePageAtom = atom(
@@ -71,44 +52,28 @@ export const prependSessionMessagePageAtom = atom(
 		// （正常路径无重叠，过滤是幂等保险）。
 		const existingKeys = new Set(current.messages.map(messageEntryKey));
 		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
-		const messages = [...freshMessages, ...current.messages];
-		// 条数封顶：只允许丢弃新页头部（current 是用户当前视窗，不能截断）；
-		// 游标换算：页内下标连续，部分丢弃 → 旧游标 + 丢弃数；整页丢弃 → 回到请求游标。
-		let nextBefore = input.page.nextBefore;
-		const overflow = messages.length - DISK_HISTORY_MESSAGE_LIMIT;
-		if (overflow > 0 && freshMessages.length > 0) {
-			const dropCount = Math.min(overflow, freshMessages.length);
-			messages.splice(0, dropCount);
-			if (remotePage) {
-				// 远端 nextBefore 是字节偏移，不能像本地消息下标那样按 dropCount 做加法。
-				// 驻留预算触顶时停止继续翻页，避免重读同一页或跳过未知字节边界。
-				nextBefore = null;
-			} else if (overflow >= freshMessages.length) {
-				// 整页都被预算丢掉：**不能**把游标退回请求游标 —— 退回去下次只会取到同一页，
-				// 而同一页每次都会被同样丢掉，形成「一直在加载、永远加载不出来」的死循环
-				// （2026-11 真机）。预算耗尽即更早的历史不可取，明确置空让「加载更多」消失。
-				nextBefore = null;
-			} else if (input.page.nextBefore !== null) {
-				// 部分丢弃：保留段最旧一条 = 页最旧下标 + 丢弃条数
-				nextBefore = input.page.nextBefore + dropCount;
-			}
-		}
+		const merged = [...freshMessages, ...current.messages];
+		const bounded = boundHistoryWindow(merged, { ...input.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older");
+		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
+		const messages = bounded.messages;
+		const nextBefore = bounded.page.nextBefore;
 		releaseSessionOutlineProjection(input.sessionId);
-		// 续页游标必须四个字段一起留住：只写回 total/nextBefore 会静默丢掉
-		// `nextBeforeEntryId`（主进程缓存锚点 + 远端跨页活动链叶子种子）与 `indexVersion`
-		// （同代证明，体积串被后续比对）——翻过一页之后就必须还能续页、还能证明同代。
-		// 这是 2026-12 远端上翻“第二页之后又乱又缺”的直接成因：卡在 atom 的字段重建里。
-		const nextBeforeEntryId = overflow > 0 ? (firstHistoryEntryId(messages) ?? input.page.nextBeforeEntryId) : input.page.nextBeforeEntryId;
+		// Keep the file-provided continuation cursor unchanged. Renderer virtualization bounds DOM;
+		// clipping this cumulative cache would make older history unreachable.
+		const nextBeforeEntryId = bounded.page.nextBeforeEntryId;
 		const indexVersion = input.page.indexVersion ?? current.page?.indexVersion;
 		set(sessionMessagesCacheAtom, {
 			...get(sessionMessagesCacheAtom),
 			[input.sessionId]: {
 				...current,
+				revision: current.revision + 1,
+				bytes: undefined,
 				messages,
 				page: {
 					total: input.page.total,
 					nextBefore,
 					...(nextBefore !== null && nextBeforeEntryId !== undefined ? { nextBeforeEntryId } : {}),
+					...(bounded.page.nextAfterEntryId ? { nextAfterEntryId: bounded.page.nextAfterEntryId } : {}),
 					...(indexVersion !== undefined ? { indexVersion } : {}),
 				},
 				updatedAt: Date.now(),
@@ -119,6 +84,44 @@ export const prependSessionMessagePageAtom = atom(
 		return true;
 	},
 );
+export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => {
+	const current = get(sessionMessagesCacheAtom)[input.sessionId];
+	const history = current?.source === "runtime" ? current.history : undefined;
+	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
+	if (!current || current.revision !== input.expectedRevision || cursor !== input.afterEntryId) return false;
+	const version = history?.version ?? current.page?.indexVersion;
+	if (version && input.page.indexVersion && !isSameSessionFileGeneration(version, input.page.indexVersion)) return false;
+	if (input.page.nextAfterEntryId === input.afterEntryId) return false;
+	const base = history?.messages ?? current.messages;
+	const seen = new Set(base.map(messageEntryKey));
+	const merged = [
+		...base,
+		...input.page.messages.filter((message) => {
+			const key = messageEntryKey(message);
+			if (seen.has(key)) return false;
+			seen.add(key);
+			return true;
+		}),
+	];
+	const bounded = boundHistoryWindow(
+		merged,
+		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: input.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
+		"newer",
+	);
+	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
+	const joined = Boolean(history && input.page.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
+	const updatedHistory = history
+		? { messages: bounded.messages.filter((message) => !joined || !runtimeKeys.has(messageEntryKey(message))), nextBefore: bounded.page.nextBefore, nextBeforeEntryId: bounded.page.nextBeforeEntryId, nextAfterEntryId: joined ? undefined : bounded.page.nextAfterEntryId, version: bounded.page.indexVersion }
+		: undefined;
+	releaseSessionOutlineProjection(input.sessionId);
+	const messages = history ? current.messages : bounded.messages;
+	set(sessionMessagesCacheAtom, {
+		...get(sessionMessagesCacheAtom),
+		[input.sessionId]: { ...current, revision: current.revision + 1, bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
+	});
+	return true;
+});
+
 /** 历史前缀/窗口段的去重键：优先 pi entryId（跨下标空间稳定），缺省回退消息 id。 */
 function messageEntryKey(message: ChatMessage): string {
 	const entryId = message.meta?.entryId;
@@ -159,7 +162,8 @@ export function isSameSessionFileGeneration(prefixVersion: string | undefined, f
 		if (prefix.identity !== undefined && flush.identity !== undefined && prefix.identity !== flush.identity) return false;
 		if (prefix.size === flush.size && prefix.modifiedAt !== undefined && flush.modifiedAt !== undefined && prefix.modifiedAt !== flush.modifiedAt) return false;
 	}
-	// 追加：本机文件只需体积不缩小；远端还需 inode 不变，且同体积 mtime 相同。
+	if (!prefixRemote && !flushRemote && prefixSize === flushSize && prefixVersion !== flushVersion) return false;
+	// 普通追加允许继续；同体积重写拒绝。
 	return flushSize >= prefixSize;
 }
 
@@ -177,6 +181,8 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 	if (fileVersion && !isSameSessionFileGeneration(history?.version, fileVersion)) {
 		history = undefined;
 	}
+	// A detached reader window must not absorb live slideOut across an unloaded gap.
+	if (history?.nextAfterEntryId) return history;
 	const segmentKeys = new Set(segment.map(messageEntryKey));
 	// 滑出轮与窗口段去重（防御：理论上不重叠），再与既有前缀去重，避免接缝重复
 	const slideMessages = (slideOut ?? []).filter((message) => !segmentKeys.has(messageEntryKey(message)));
@@ -194,35 +200,28 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 		}
 		return undefined;
 	}
-	// 条数封顶（RUNTIME_HISTORY_PREFIX_MESSAGE_LIMIT）：slideOut 随窗口右移长期累积会把
-	// 前缀推过上限——用户停在中途不上滑时 clearSessionHistory 不会触发，这里是唯一维护点。
-	// 从最旧端丢弃：数值游标按丢弃量推进（前缀下标连续），entryId 锚点重算到保留段
-	// 最旧条目，保证被丢段仍可经「显示更早」重新翻页拉回。
-	const overflow = messages.length - RUNTIME_HISTORY_PREFIX_MESSAGE_LIMIT;
-	const cappedMessages = overflow > 0 ? messages.slice(overflow) : messages;
 	// 无滑出轮且前缀未被触碰：保留原对象引用，避免无谓的 atom 更新
-	if (slideMessages.length === 0 && cappedMessages.length === (history?.messages.length ?? 0)) {
+	const retainedMessages = messages;
+	if (slideMessages.length === 0 && retainedMessages.length === (history?.messages.length ?? 0)) {
 		return history;
 	}
-	// 仅 slideOut 重建前缀时，游标不是 null：下一页应从 slideOut 最旧消息继续向上翻。
-	// 保留 nextBeforeEntryId（文件/主进程缓存路径都能消费），否则 historyHasMore 会把
-	// 刚滑出的前缀误判为「已经到最早」，窗口右移后更早历史无法继续翻页。
+	// 仅 slideOut 重建前缀时，用滑出轮最旧条目作为可恢复边界。
 	let nextBeforeEntryId = history?.nextBeforeEntryId;
 	if (!history) {
 		const slideAnchor = slideMessages.find((message) => typeof message.meta?.entryId === "string" && Boolean(message.meta.entryId));
 		const slideAnchorEntryId = slideAnchor?.meta?.entryId;
 		if (typeof slideAnchorEntryId === "string") nextBeforeEntryId = slideAnchorEntryId;
 	}
-	if (overflow > 0) {
-		// 封顶丢弃后锚点必须重算：旧锚点指向被丢段时，缓存优先路径会从过期锚点继续翻页；
-		// 保留段无 entryId 时退回旧锚点，维持 historyHasMore 的可见性。
-		nextBeforeEntryId = firstHistoryEntryId(cappedMessages) ?? history?.nextBeforeEntryId;
-	}
-	return {
-		nextBefore: overflow > 0 && typeof history?.nextBefore === "number" ? history.nextBefore + overflow : (history?.nextBefore ?? null),
-		...(nextBeforeEntryId !== undefined ? { nextBeforeEntryId } : {}),
+	// The visible runtime window stays intact; only the prepend-only prefix is bounded.
+	const bounded = boundHistoryPrefix({
+		messages: retainedMessages,
+		nextBefore: history?.nextBefore ?? null,
+		nextBeforeEntryId,
 		version: history?.version ?? fileVersion,
-		messages: cappedMessages,
+		recoveryBeforeEntryId: history?.recoveryBeforeEntryId,
+	});
+	return {
+		...bounded,
 	};
 }
 
@@ -288,6 +287,7 @@ export function historyPrefixFromDiskPage(current: SessionMessageCacheEntry | un
 		// 磁盘页到顶（null）就是到顶；否则沿用它的续页游标，上滑还能继续往更早翻。
 		nextBefore: current.page?.nextBefore ?? null,
 		...(current.page?.nextBeforeEntryId ? { nextBeforeEntryId: current.page.nextBeforeEntryId } : {}),
+		...(current.page?.nextAfterEntryId ? { nextAfterEntryId: current.page.nextAfterEntryId } : {}),
 		version,
 	};
 }
@@ -304,16 +304,22 @@ export const prependSessionHistoryPageAtom = atom(
 		input: {
 			sessionId: string;
 			expectedRevision: number;
+			replace?: boolean;
 			/** Continuation cursor; undefined denotes the first history page. */
 			before?: number | null;
 			page: SessionMessagePage;
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
+		if (input.replace && current && current.source === "disk" && current.revision === input.expectedRevision) {
+			const bounded = boundHistoryWindow(input.page.messages, input.page, "newer");
+			set(sessionMessagesCacheAtom, { ...get(sessionMessagesCacheAtom), [input.sessionId]: { ...current, ...bounded, revision: current.revision + 1, updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(bounded.messages) } });
+			return true;
+		}
 		if (!current || current.source !== "runtime" || current.revision !== input.expectedRevision) {
 			return false;
 		}
-		if (current.history && current.history.nextBefore !== input.before) return false;
+		if (!input.replace && current.history && current.history.nextBefore !== input.before) return false;
 		// 首屏历史页的游标：pi 是「文件头/entryId 锚点」（before 缺省），ACP 没有会话文件，
 		// 首屏游标就是投递窗口起点（数组下标）。两种都接受，其余数值一律拒绝，
 		// 否则一次错游标会把「窗口前那段」以外的消息拼进来。
@@ -321,44 +327,28 @@ export const prependSessionHistoryPageAtom = atom(
 
 		const segmentKeys = new Set(current.messages.map(messageEntryKey));
 		const pageMessages = input.page.messages.filter((message) => !segmentKeys.has(messageEntryKey(message)));
-		const stalePrefix = Boolean(current.history?.version && input.page.indexVersion && current.history.version !== input.page.indexVersion);
-		const baseMessages = stalePrefix ? [] : (current.history?.messages ?? []);
+		const stalePrefix = Boolean(current.history?.version && input.page.indexVersion && !isSameSessionFileGeneration(current.history.version, input.page.indexVersion));
+		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
 		const baseKeys = new Set(baseMessages.map(messageEntryKey));
 		const freshMessages = pageMessages.filter((message) => !baseKeys.has(messageEntryKey(message)));
 		const merged = [...freshMessages, ...baseMessages];
-		// 条数封顶（RUNTIME_HISTORY_PREFIX_MESSAGE_LIMIT）：语义与 disk 路径的
-		// prependSessionMessagePageAtom 一致——只允许丢新页头部（base 是用户已翻到的
-		// 历史段不能截断）；整页丢弃时数值游标回退到请求游标（下次重取同页），部分丢弃时
-		// 按页内连续下标推进 dropCount；entryId 锚点一律重算到保留段最旧条目。
-		const overflow = merged.length - RUNTIME_HISTORY_PREFIX_MESSAGE_LIMIT;
-		let cappedMessages = merged;
-		let nextBefore: number | null = input.page.nextBefore;
-		let nextBeforeEntryId: string | undefined = input.page.nextBeforeEntryId || undefined;
-		if (overflow > 0 && freshMessages.length > 0) {
-			const dropCount = Math.min(overflow, freshMessages.length);
-			cappedMessages = merged.slice(dropCount);
-			if (dropCount >= freshMessages.length) {
-				// 同 disk 路径：整页丢弃时把游标退回请求值 = 重取同一页 = 死循环。置空为「没有更早」。
-				nextBefore = null;
-			} else if (input.page.nextBefore !== null) {
-				nextBefore = input.page.nextBefore + dropCount;
-			}
-			nextBeforeEntryId = firstHistoryEntryId(cappedMessages);
-		}
+		const window = boundHistoryWindow(
+			merged,
+			{ total: input.page.total, nextBefore: input.page.nextBefore, nextBeforeEntryId: input.page.nextBeforeEntryId, nextAfterEntryId: input.replace ? input.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
+			input.replace ? "newer" : "older",
+		);
+		const bounded = { messages: window.messages, nextBefore: window.page.nextBefore, nextBeforeEntryId: window.page.nextBeforeEntryId, nextAfterEntryId: window.page.nextAfterEntryId, version: window.page.indexVersion };
 		releaseSessionOutlineProjection(input.sessionId);
 
 		set(sessionMessagesCacheAtom, {
 			...get(sessionMessagesCacheAtom),
 			[input.sessionId]: {
 				...current,
+				revision: current.revision + 1,
+				bytes: undefined,
 				// 即使第一页只有隐藏的 system 条目（投影后为空），也要保存 nextBefore:null，
 				// 否则窗口首条 entryId 在下一次渲染时仍会误报「还有更早历史」。
-				history: {
-					messages: cappedMessages,
-					nextBefore,
-					...(nextBeforeEntryId !== undefined ? { nextBeforeEntryId } : {}),
-					version: input.page.indexVersion ?? current.history?.version,
-				},
+				history: bounded,
 				updatedAt: Date.now(),
 				outlineRevision: allocateSessionMessageOutlineRevision(),
 				outlineLastUserIndex: current.outlineLastUserIndex ?? findLastUserMessageIndex(current.messages),
@@ -383,6 +373,8 @@ export const clearSessionHistoryAtom = atom(null, (get, set, sessionId: string) 
 		...get(sessionMessagesCacheAtom),
 		[sessionId]: {
 			...current,
+			revision: current.revision + 1,
+			bytes: undefined,
 			history: undefined,
 			updatedAt: Date.now(),
 			outlineRevision: allocateSessionMessageOutlineRevision(),

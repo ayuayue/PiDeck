@@ -1427,135 +1427,101 @@ test("slideOut-only history keeps an entryId cursor so older pages stay reachabl
 	assert.equal(entry().history.nextBeforeEntryId, "e1");
 });
 
-test("prependSessionHistoryPageAtom caps runtime history prefix and advances cursor", () => {
-	const atoms = loadAtoms();
-	const store = createStore();
+test("runtime reader crosses the budget in both directions without dropping requested rows", () => {
+	const atoms = loadAtoms(),
+		store = createStore();
+	const all = Array.from({ length: 2048 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", text: "body" + i, meta: { entryId: "e" + i } }));
 	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
-	const LIMIT = atoms.RUNTIME_HISTORY_PREFIX_MESSAGE_LIMIT;
-	const makeMessages = (count, tag, start) =>
-		Array.from({ length: count }, (_, i) => ({
-			id: `${tag}-${start + i}`,
-			role: "user",
-			text: `${tag}${start + i}`,
-			meta: { entryId: `${tag}${start + i}` },
-		}));
-
-	// runtime 条目：历史前缀差 1 条到上限（游标 = 保留段最旧文件下标）
-	store.set(atoms.cacheSessionMessagesAtom, {
-		sessionId: "session-a",
-		messages: [{ id: "w1", role: "user", text: "win", meta: { entryId: "we1" } }],
-		source: "runtime",
-		windowStart: LIMIT,
-		history: { messages: makeMessages(LIMIT - 1, "e", 0), nextBefore: 1, nextBeforeEntryId: "e0", version: "100:2000" },
-	});
-	assert.equal(entry().history.messages.length, LIMIT - 1);
-
-	// prepend 3 条更早页 → 溢出 2 → 只丢新页头部 2 条；游标 = 页最旧下标(-2) + 丢弃数(2) = 0，
-	// 锚点重算到保留段最旧条目 h-1
-	assert.equal(
-		store.set(atoms.prependSessionHistoryPageAtom, {
-			sessionId: "session-a",
-			expectedRevision: entry().revision,
-			before: 1,
-			page: {
-				messages: makeMessages(3, "h", -3),
-				total: LIMIT + 5,
-				nextBefore: -2,
-				nextBeforeEntryId: "h-3",
-				indexVersion: "100:2000",
-			},
-		}),
-		true,
-	);
-	assert.equal(entry().history.messages.length, LIMIT, "裁剪后不超过上限");
-	assert.equal(entry().history.messages[0].meta.entryId, "h-1", "新页头部两条被丢弃，第三条保留");
-	assert.equal(entry().history.nextBefore, -2 + 2, "部分丢弃：游标 = 页最旧下标 + 丢弃数");
-	assert.equal(entry().history.nextBeforeEntryId, "h-1", "锚点重算到保留段最旧条目");
-	assert.equal(entry().messages[0].id, "w1", "运行时窗口段不受影响");
-
-	// 整页丢弃：再 prepend 2 条更早页 → 溢出恰好等于整页。
-	// 这里**不许**把游标退回请求值：退回去下次只会取到同一页、再次被同样丢掉，
-	// 就成「一直在加载、永远加载不出来」（2026-11 真机）。置 null = 没有更早了。
-	assert.equal(
-		store.set(atoms.prependSessionHistoryPageAtom, {
-			sessionId: "session-a",
-			expectedRevision: entry().revision,
-			before: 0,
-			page: {
-				messages: makeMessages(2, "g", -2),
-				total: LIMIT + 5,
-				nextBefore: -2,
-				nextBeforeEntryId: "g-2",
-				indexVersion: "100:2000",
-			},
-		}),
-		true,
-	);
-	assert.equal(entry().history.messages.length, LIMIT);
-	assert.equal(entry().history.nextBefore, null, "整页丢弃：游标置空，不再重取同一页");
-	assert.equal(entry().history.messages[0].meta.entryId, "h-1", "新页整体丢弃，原前缀原样保留");
-	assert.equal(entry().history.nextBeforeEntryId, "h-1");
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", messages: all.slice(2000), source: "runtime", windowStart: 2000, windowStartFilePos: 2000 });
+	const visited = new Set();
+	for (let end = 2000; end > 0; ) {
+		const start = Math.max(0, end - 64),
+			current = entry();
+		assert.equal(
+			store.set(atoms.prependSessionHistoryPageAtom, { sessionId: "session-a", expectedRevision: current.revision, before: current.history?.nextBefore, page: { messages: all.slice(start, end), total: all.length, nextBefore: start || null, nextBeforeEntryId: start ? "e" + start : undefined, indexVersion: "1:10000" } }),
+			true,
+		);
+		const h = entry().history;
+		assert.ok(h.messages.length <= 512);
+		assert.equal(h.messages[0].meta.entryId, "e" + start, "requested oldest row must survive");
+		for (const m of h.messages) visited.add(m.meta.entryId);
+		end = start;
+	}
+	assert.equal(visited.size, 2000, "every older row was actually retained at least once");
+	let last = -1;
+	for (let attempts = 0; entry().history.nextAfterEntryId && attempts < 40; attempts++) {
+		const current = entry(),
+			afterEntryId = current.history.nextAfterEntryId,
+			after = Number(afterEntryId.slice(1));
+		assert.ok(after > last, "newer continuation strictly advances");
+		last = after;
+		const end = Math.min(all.length, after + 65);
+		assert.equal(
+			store.set(atoms.appendSessionMessagePageAtom, { sessionId: "session-a", expectedRevision: current.revision, afterEntryId, page: { messages: all.slice(after + 1, end), total: all.length, nextBefore: after + 1, nextAfterEntryId: end < all.length ? "e" + (end - 1) : undefined, indexVersion: "1:10000" } }),
+			true,
+		);
+		assert.ok(entry().history.messages.length <= 512);
+		const ids = entry().history.messages.map((m) => Number(m.meta.entryId.slice(1)));
+		assert.equal(new Set(ids).size, ids.length);
+		ids.forEach((id, i) => {
+			if (i) assert.equal(id, ids[i - 1] + 1);
+		});
+	}
+	assert.equal(entry().history.nextAfterEntryId, undefined, "reader rejoins live window");
+	assert.equal(entry().messages[0].meta.entryId, "e2000");
 });
 
-test("slideOut reconcile caps history prefix growth and advances cursor", () => {
+test("disk jump atom replaces payload and both cursors together", () => {
+	const atoms = loadAtoms(),
+		store = createStore();
+	const make = (n) => ({ ...chatMessage("m" + n, "user", "turn" + n), meta: { entryId: "e" + n } });
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", source: "disk", messages: [make(700)], page: { total: 1400, nextBefore: 1380, nextBeforeEntryId: "e691" } });
+	const current = store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId: "session-a", expectedRevision: current.revision, replace: true, page: { total: 1400, messages: [make(99), make(100)], nextBefore: 196, nextBeforeEntryId: "e99", nextAfterEntryId: "e100", indexVersion: "1:10000" } }), true);
+	const replaced = store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	assert.equal(replaced.page.nextBefore, 196);
+	assert.equal(replaced.page.nextAfterEntryId, "e100");
+	assert.equal(replaced.messages[1].meta.entryId, "e100");
+});
+
+test("runtime slideOut keeps growing history without rewriting the source cursor", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
 	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
-	const emit = (payload) =>
-		store.set(atoms.applySessionRuntimeEventAtom, {
-			sessionId: "session-a",
-			agentId: "agent-a",
-			runtimeGeneration: 1,
-			sourceChannel: "agents:message",
-			payload,
-		});
-	const LIMIT = atoms.RUNTIME_HISTORY_PREFIX_MESSAGE_LIMIT;
-	const makeMessages = (count, tag, start) =>
-		Array.from({ length: count }, (_, i) => ({
-			id: `${tag}-${start + i}`,
-			role: "user",
-			text: `${tag}${start + i}`,
-			meta: { entryId: `${tag}${start + i}` },
-		}));
-
-	// runtime 条目：前缀已到上限，游标 = 0（保留段最旧文件下标）
 	store.set(atoms.cacheSessionMessagesAtom, {
 		sessionId: "session-a",
 		messages: [{ id: "w1", role: "user", text: "win", meta: { entryId: "we1" } }],
 		source: "runtime",
-		windowStart: LIMIT,
-		history: { messages: makeMessages(LIMIT, "e", 0), nextBefore: 0, nextBeforeEntryId: "e0", version: "100:2000" },
+		windowStart: 16_384,
+		history: { messages: Array.from({ length: 16_384 }, (_, i) => ({ id: `e-${i}`, role: "user", text: "e", meta: { entryId: `e${i}` } })), nextBefore: 100, nextBeforeEntryId: "e0", version: "100:2000" },
 	});
-
-	// 窗口右移：slideOut 2 条滑入前缀尾部 → 前缀 LIMIT+2 → 超限 2 条从最旧端丢弃，
-	// 数值游标推进 0→2，锚点重算到新头部 e2
-	emit({
+	store.set(atoms.applySessionRuntimeEventAtom, {
+		sessionId: "session-a",
 		agentId: "agent-a",
-		windowStart: LIMIT + 3,
-		totalLength: LIMIT + 4,
-		fileVersion: "100:2000",
-		slideOut: [
-			{ id: "s1", role: "user", text: "sl1", meta: { entryId: "sl1" } },
-			{ id: "s2", role: "user", text: "sl2", meta: { entryId: "sl2" } },
-		],
-		messages: [
-			{ id: "w2", role: "user", text: "win2", meta: { entryId: "we2" } },
-			{ id: "w3", role: "user", text: "win3", meta: { entryId: "we3" } },
-		],
+		runtimeGeneration: 1,
+		sourceChannel: "agents:message",
+		payload: {
+			agentId: "agent-a",
+			windowStart: 16_387,
+			totalLength: 16_388,
+			fileVersion: "100:2000",
+			slideOut: [
+				{ id: "s1", role: "user", text: "sl1", meta: { entryId: "sl1" } },
+				{ id: "s2", role: "user", text: "sl2", meta: { entryId: "sl2" } },
+			],
+			messages: [
+				{ id: "w2", role: "user", text: "win2", meta: { entryId: "we2" } },
+				{ id: "w3", role: "user", text: "win3", meta: { entryId: "we3" } },
+			],
+		},
 	});
-	assert.equal(entry().history.messages.length, LIMIT, "slideOut 合入后仍不超过上限");
-	assert.equal(entry().history.messages[0].meta.entryId, "e2", "最旧两条溢出被丢弃");
-	assert.deepEqual(
-		[
-			...entry()
-				.history.messages.slice(-2)
-				.map((m) => m.meta.entryId),
-		],
-		["sl1", "sl2"],
-		"滑出轮接在保留段尾部",
-	);
-	assert.equal(entry().history.nextBefore, 2, "数值游标按丢弃量推进");
-	assert.equal(entry().history.nextBeforeEntryId, "e2", "锚点重算到保留段新头部");
+	assert.equal(entry().history.messages.length, 512);
+	assert.equal(entry().history.messages[0].meta.entryId, "e15874");
+	assert.equal(entry().history.messages.at(-2).meta.entryId, "sl1");
+	assert.equal(entry().history.messages.at(-1).meta.entryId, "sl2");
+	assert.equal(entry().history.nextBefore, null);
+	assert.equal(entry().history.nextBeforeEntryId, undefined);
+	assert.equal(entry().history.recoveryBeforeEntryId, "e15874");
 });
 
 test("prependSessionHistoryPageAtom guards revision and cursor continuity, dedupes against segment", () => {
@@ -2146,74 +2112,75 @@ test("same-generation snapshots keep flowing while the binding is alive", () => 
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].messages[1].text, "final");
 });
 
-test("prependSessionMessagePageAtom trims overflowing oldest messages and advances cursor", () => {
+test("disk history sliding window preserves requested pages and both recovery edges", () => {
+	const atoms = loadAtoms(),
+		store = createStore();
+	const all = Array.from({ length: 4096 }, (_, i) => ({ id: "m" + i, role: "user", text: "body", meta: { entryId: "e" + i } }));
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", messages: all.slice(-64), source: "disk", page: { total: all.length, nextBefore: 4032, nextBeforeEntryId: "e4032" } });
+	const visited = new Set(entry().messages.map((m) => m.meta.entryId));
+	while (entry().page.nextBefore) {
+		const current = entry(),
+			end = Number(current.page.nextBeforeEntryId?.slice(1) ?? current.page.nextBefore),
+			start = Math.max(0, end - 64);
+		assert.equal(store.set(atoms.prependSessionMessagePageAtom, { sessionId: "session-a", expectedRevision: current.revision, before: current.page.nextBefore, page: { messages: all.slice(start, end), total: all.length, nextBefore: start || null, nextBeforeEntryId: start ? "e" + start : undefined } }), true);
+		assert.equal(entry().messages[0].meta.entryId, "e" + start);
+		assert.ok(entry().messages.length <= 512);
+		entry().messages.forEach((m) => visited.add(m.meta.entryId));
+	}
+	assert.equal(visited.size, all.length);
+	let previous = -1;
+	for (let n = 0; entry().page.nextAfterEntryId && n < 100; n++) {
+		const current = entry(),
+			afterEntryId = current.page.nextAfterEntryId,
+			after = Number(afterEntryId.slice(1)),
+			end = Math.min(all.length, after + 65);
+		assert.ok(after > previous);
+		previous = after;
+		assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId: "session-a", expectedRevision: current.revision, afterEntryId, page: { messages: all.slice(after + 1, end), total: all.length, nextBefore: after + 1, nextAfterEntryId: end < all.length ? "e" + (end - 1) : undefined } }), true);
+		assert.ok(entry().messages.length <= 512);
+		const ids = entry().messages.map((m) => Number(m.meta.entryId.slice(1)));
+		ids.forEach((id, i) => {
+			if (i) assert.equal(id, ids[i - 1] + 1);
+		});
+	}
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+	assert.equal(entry().messages.at(-1).meta.entryId, "e4095");
+	assert.ok(entry().page.nextBeforeEntryId);
+});
+
+test("bidirectional disk page merge advances only the entry anchor and preserves the older cursor", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
 	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
-	const LIMIT = atoms.DISK_HISTORY_MESSAGE_LIMIT;
-	const makeMessages = (count, prefix, start) =>
-		Array.from({ length: count }, (_, i) => ({
-			id: `${prefix}${start + i}`,
-			role: "user",
-			text: `${prefix}${start + i}`,
-			meta: { entryId: `e${start + i}` },
-		}));
-
-	// 初始 disk 缓存恰好差 1 条到上限（游标 = 文件下标空间，nextBefore = 最旧下标）
-	store.set(atoms.cacheSessionMessagesAtom, {
-		sessionId: "session-a",
-		messages: makeMessages(LIMIT - 1, "m", 0),
-		source: "disk",
-		page: { total: LIMIT + 5, nextBefore: LIMIT - 1 },
-	});
-	assert.equal(entry().messages.length, LIMIT - 1);
-
-	// prepend 3 条更早页 → 溢出 2 条，只丢新页头部 2 条：
-	// 保留段最旧一条的下标 = 页最旧下标(2396) + 丢弃数(2) = 2398
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", messages: [{ id: "m2", role: "assistant", text: "a1", meta: { entryId: "e2" } }], source: "disk", page: { total: 6, nextBefore: 2, nextAfterEntryId: "e2" } });
 	assert.equal(
-		store.set(atoms.prependSessionMessagePageAtom, {
+		store.set(atoms.appendSessionMessagePageAtom, {
 			sessionId: "session-a",
+			afterEntryId: "e2",
 			expectedRevision: entry().revision,
-			before: LIMIT - 1,
 			page: {
-				messages: makeMessages(3, "h", -3),
-				total: LIMIT + 5,
-				nextBefore: LIMIT - 4,
+				total: 6,
+				nextBefore: 2,
+				nextAfterEntryId: "e4",
+				messages: [
+					{ id: "m3", role: "user", text: "q2", meta: { entryId: "e3" } },
+					{ id: "m4", role: "assistant", text: "a2", meta: { entryId: "e4" } },
+				],
 			},
 		}),
 		true,
 	);
-	assert.equal(entry().messages.length, LIMIT, "裁剪后不超过上限");
-	assert.equal(entry().messages[0].id, "h-1", "最旧的溢出条被丢弃，第三条保留");
-	assert.equal(entry().page.nextBefore, LIMIT - 4 + 2, "部分丢弃：游标 = 页最旧下标 + 丢弃数");
-	assert.equal(entry().messages[LIMIT - 1].id, `m${LIMIT - 2}`, "当前视窗尾部不受影响");
-
-	// 整页丢弃：再 prepend 2 条更早页（无重叠）→ 溢出 2 条恰好等于整页。
-	// 游标置空而不是退回请求值，否则重取同一页 = 死循环（见 runtime 路径同款判据）。
-	const beforeCursor = entry().page.nextBefore;
-	assert.equal(
-		store.set(atoms.prependSessionMessagePageAtom, {
-			sessionId: "session-a",
-			expectedRevision: entry().revision,
-			before: beforeCursor,
-			page: {
-				messages: makeMessages(2, "g", -5),
-				total: LIMIT + 5,
-				nextBefore: beforeCursor - 2,
-			},
-		}),
-		true,
-	);
-	assert.equal(entry().messages.length, LIMIT);
-	assert.equal(entry().page.nextBefore, null, "整页丢弃：游标置空，不再重取同一页");
-	assert.equal(entry().messages[0].id, "h-1", "新页整体丢弃，原视窗原样保留");
+	assert.deepEqual([...entry().messages.map((message) => message.meta.entryId)], ["e2", "e3", "e4"]);
+	assert.equal(entry().page.nextBefore, 2);
+	assert.equal(entry().page.nextAfterEntryId, "e4");
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId: "session-a", afterEntryId: "e2", expectedRevision: entry().revision, page: { total: 6, nextBefore: 2, messages: [{ id: "duplicate", role: "user", text: "q2", meta: { entryId: "e3" } }] } }), false);
 });
 
 test("prependSessionMessagePageAtom dedupes overlapping pages by entryId", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
 	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
-	const LIMIT = atoms.DISK_HISTORY_MESSAGE_LIMIT;
 
 	store.set(atoms.cacheSessionMessagesAtom, {
 		sessionId: "session-a",
@@ -2433,25 +2400,39 @@ test("prependSessionMessagePageAtom rejects a remote page from another file gene
 	assert.equal(entry().page.indexVersion, "remote:42:1700000000:900");
 });
 
-test("remote message-budget trimming never adds message counts to a byte cursor", () => {
+test("remote pages preserve byte cursors when older history is prepended", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
-	const limit = atoms.DISK_HISTORY_MESSAGE_LIMIT;
-	const makeMessages = (start, count) => Array.from({ length: count }, (_, i) => ({ id: `m${start + i}`, role: "user", text: `m${start + i}`, meta: { entryId: `e${start + i}` } }));
-	store.set(atoms.cacheSessionMessagesAtom, {
-		sessionId: "session-a",
-		messages: makeMessages(0, limit),
-		source: "remote",
-		page: { total: limit + 2, nextBefore: 9000, nextBeforeEntryId: "e0", indexVersion: "remote:42:1700000000:10000" },
-	});
+	const messages = (start, count) => Array.from({ length: count }, (_, i) => ({ id: `m${start + i}`, role: "user", text: "m", meta: { entryId: `e${start + i}` } }));
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", messages: messages(0, 128), source: "remote", page: { total: 130, nextBefore: 9000, nextBeforeEntryId: "e0", indexVersion: "remote:42:1700000000:10000" } });
 	assert.equal(
-		store.set(atoms.prependSessionMessagePageAtom, {
-			sessionId: "session-a",
-			expectedRevision: store.get(atoms.sessionMessagesCacheAtom)["session-a"].revision,
-			before: 9000,
-			page: { messages: makeMessages(-2, 2), total: limit + 2, nextBefore: 8000, nextBeforeEntryId: "root", indexVersion: "remote:42:1700000001:11000" },
-		}),
+		store.set(atoms.prependSessionMessagePageAtom, { sessionId: "session-a", expectedRevision: store.get(atoms.sessionMessagesCacheAtom)["session-a"].revision, before: 9000, page: { messages: messages(-2, 2), total: 130, nextBefore: 8000, nextBeforeEntryId: "root", indexVersion: "remote:42:1700000001:11000" } }),
 		true,
 	);
-	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].page.nextBefore, null, "字节游标不可按消息溢出量做算术");
+	const entry = store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	assert.equal(entry.messages.length, 130);
+	assert.equal(entry.page.nextBefore, 8000, "byte cursor is copied, never adjusted by message counts");
+	assert.equal(entry.page.nextBeforeEntryId, "root");
+});
+
+test("jump replacement is atomic and a page issued before clear cannot revive history", () => {
+	const atoms = loadAtoms(),
+		store = createStore(),
+		sessionId = "session-jump";
+	const msg = (id) => ({ id, role: "user", text: id, meta: { entryId: id } });
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, messages: [msg("w1")], source: "runtime", windowStart: 900 });
+	const page = { messages: [msg("h1")], total: 902, nextBefore: 500, nextBeforeEntryId: "h1", nextAfterEntryId: "h1", indexVersion: "1:1000" };
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, page }), true);
+	const oldRevision = entry().revision;
+	const jumpPage = { ...page, messages: [msg("target")], nextBefore: 120, nextBeforeEntryId: "target", nextAfterEntryId: "target" };
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: oldRevision, page: jumpPage, replace: true }), true);
+	assert.deepEqual(
+		Array.from(entry().history.messages, (m) => m.id),
+		["target"],
+	);
+	assert.equal(entry().history.nextAfterEntryId, "target");
+	assert.equal(store.set(atoms.clearSessionHistoryAtom, sessionId), true);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: oldRevision, page }), false);
+	assert.equal(entry().history, undefined);
 });

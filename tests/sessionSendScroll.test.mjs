@@ -180,7 +180,8 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 			viewport.scrollTop = value;
 			render();
 		},
-		send(id = "d04a3300-3147-42fb-b8bc-9f0a587ece3b", { reply = false } = {}) {
+		send(id = "d04a3300-3147-42fb-b8bc-9f0a587ece3b", { reply = false, submission = true } = {}) {
+			sendStatus = submission ? { status: "sending", requestId: id } : { status: "idle" };
 			rowTops.set(id, naturalHeight - 20);
 			naturalHeight += 100;
 			messages = [...messages, { id, role: "user", text: "new question", timestamp: now, agentId: "agent" }];
@@ -561,6 +562,21 @@ test("pi 预热重投影同一 entryId 不触发发送定位，也不打断历�
 		h.advance();
 		h.finish();
 		assert.ok(Math.abs(h.rowGap(id) - 24) <= 1, `重投影后的真实发送仍应置顶，实际 ${h.rowGap(id)}px`);
+	} finally {
+		h.unmount();
+	}
+});
+
+test("replacing a historical page never impersonates a newly submitted user turn", () => {
+	const h = sendScrollHarness();
+	try {
+		h.browse(160);
+		const before = h.viewport.scrollTop;
+		h.send("history-page-user-100", { submission: false });
+		h.finish();
+		assert.equal(h.viewport.scrollTop, before, "file paging must not run the send animation");
+		assert.equal(h.spacer.offsetHeight, 0);
+		assert.ok(!h.calls.includes("bottom"), "history is not permission to relock live following");
 	} finally {
 		h.unmount();
 	}
