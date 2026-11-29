@@ -11,9 +11,13 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/remotewire"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
@@ -59,6 +63,45 @@ func TestPlanAxisTicks(t *testing.T) {
 	}
 	if got := planAxisTicks(200, 16); len(got) != 2 || got[0] != 0 || got[1] != 199 {
 		t.Fatalf("two hit slots planned %v, want [0 199]", got)
+	}
+}
+
+func TestAxisHintSummary(t *testing.T) {
+	cases := []struct {
+		name string
+		turn turn
+		want string
+	}{
+		{name: "prompt", turn: turn{Prompt: "原始提问\n第二行", Final: "回复"}, want: "原始提问"},
+		{name: "leading blank lines", turn: turn{Prompt: "\n \t\r\n## 实际提问\n后续内容", Final: "回复"}, want: "实际提问"},
+		{name: "markdown only first line", turn: turn{Prompt: ">\n\n> 引用的提问"}, want: "引用的提问"},
+		{name: "final fallback", turn: turn{Prompt: " \n", Final: "\n\n最终回复"}, want: "最终回复"},
+		{name: "step fallback", turn: turn{Steps: []turnStep{{Thinking: "内部思考"}, {Text: "\n正在处理消息"}}}, want: "正在处理消息"},
+		{name: "system note", turn: turn{Steps: []turnStep{{Note: "\n上下文已压缩"}}}, want: "上下文已压缩"},
+		{name: "image only", turn: turn{Images: []remotewire.Image{{}}}, want: apptext.T("图片")},
+		{name: "no text", turn: turn{}, want: apptext.T("（没有文字）")},
+		{name: "long prompt", turn: turn{Prompt: "\n" + strings.Repeat("问", 61)}, want: strings.Repeat("问", 60) + "…"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				a := &app{cx: cx, axisHover: core.NewSignal(cx, -1), axisHintIn: core.NewSignal(cx, false),
+					reduceEffects: core.NewSignal(cx, true)}
+				s := &session{turns: core.NewSignalFunc(cx, []turn{tc.turn, {Prompt: "第二轮"}, {Prompt: "第三轮"}}, nil)}
+				return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100)}, Children: []core.Node{a.turnAxis(s)}}
+			}, nsgotest.Size(1280, 860), nsgotest.Idiom(core.IdiomDesktop))
+			screen.Hover("id:axis-tick-0")
+			screen.Advance(32 * time.Millisecond)
+			want := apptext.T("第 %d 轮 · %s", 1, tc.want)
+			texts := screen.Texts()
+			if !slices.Contains(texts, want) {
+				t.Fatalf("hover summary = %q, want %q", texts, want)
+			}
+			if got := screen.Find("id:axis-tick-0").Parent.Props.Label; got != want {
+				t.Fatalf("tick label = %q, want %q", got, want)
+			}
+			shot(screen, "59-axis-hint-"+strings.ReplaceAll(tc.name, " ", "-"))
+		})
 	}
 }
 

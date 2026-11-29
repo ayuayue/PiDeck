@@ -7,6 +7,7 @@ package workbench
 import (
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"example.com/pideck/internal/apptext"
@@ -232,12 +233,36 @@ func (a *app) axisTip(s *session, i int) string {
 	if i < 0 || i >= len(turns) {
 		return ""
 	}
-	summary := viewkit.FirstLine(turns[i].Prompt, 60)
+	firstLine := func(text string) string {
+		// A blank or Markdown-only opening line must not hide later prose.
+		for line := range strings.Lines(text) {
+			if summary := viewkit.FirstLine(line, 60); summary != "" {
+				return summary
+			}
+		}
+		return ""
+	}
+	t := turns[i]
+	summary := firstLine(t.Prompt)
 	if summary == "" {
-		summary = viewkit.FirstLine(turns[i].Final, 60)
+		summary = firstLine(t.Final)
 	}
 	if summary == "" {
-		return apptext.T("第 %d 轮", i+1)
+		for _, step := range t.Steps {
+			summary = firstLine(step.Text)
+			if summary == "" {
+				summary = firstLine(step.Note)
+			}
+			if summary != "" {
+				break
+			}
+		}
+	}
+	if summary == "" && len(t.Images) > 0 {
+		summary = apptext.T("图片")
+	}
+	if summary == "" {
+		summary = apptext.T("（没有文字）")
 	}
 	return apptext.T("第 %d 轮 · %s", i+1, summary)
 }
