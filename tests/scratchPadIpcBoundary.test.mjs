@@ -37,6 +37,18 @@ function setup() {
 	return { userDataRoot, handlers, trashed };
 }
 
+test("scratchPad:load distinguishes unreadable paths from a valid empty draft", async () => {
+	const { userDataRoot, handlers } = setup();
+	try {
+		const draft = await handlers.get("scratch-pad:create")(null);
+		const read = handlers.get("scratch-pad:load");
+		assert.equal((await read(null, draft.path)).content, "");
+		await assert.rejects(read(null, join(userDataRoot, "drafts", "missing.md")), { code: "ENOENT" });
+	} finally {
+		rmSync(userDataRoot, { recursive: true, force: true });
+	}
+});
+
 test("scratchPad:save rejects paths outside the drafts directory", async () => {
 	const { userDataRoot, handlers } = setup();
 	const outside = join(userDataRoot, "escape.txt");
