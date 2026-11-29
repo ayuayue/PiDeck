@@ -25,8 +25,8 @@
  * - 恢复期间（切模型→压缩→切回）recoveryActive 置位，后续错误不再触发
  * - 用户在恢复期间手动切模型（model_select）：收尾时若当前模型已不是
  *   临时模型则不切回，尊重用户操作
- * - 明确的 `session_turn_limit_exceeded` 错误：等待当前 run 完全结束后先压缩，
- *   再发送一次不重放原请求的继续指令；若压缩或继续仍失败，不循环重试
+ * - 明确的 `session_turn_limit_exceeded` 错误：立即调用 Pi 的 abort 停掉当前自动重试，
+ *   等 run 结束后压缩，再发送一次不重放原请求的继续指令；若恢复仍失败，不循环重试
  *
  * 与 pi-deck-retry-no-body 的分工：`413 status code (no body)` 仍由现有扩展
  * 按瞬态故障处理；本扩展只处理状态码或文案明确表明请求体过大的错误，避免
@@ -186,6 +186,7 @@ export default function (pi: ExtensionAPI): void {
 	let recoveryActive = false; // 恢复进行中（切模型→压缩→切回）
 	let offerCooldownUntil = 0; // 早于该时间戳不再弹框
 	let turnLimitRecovery: TurnLimitRecoveryState = "idle";
+	let turnLimitAbortRequested = false; // 用于区分扩展主动停止重试与用户中止
 	let tempModelKey: string | undefined; // 临时压缩模型唯一键
 	let originalModelKey: string | undefined; // 原模型唯一键
 
@@ -338,7 +339,7 @@ export default function (pi: ExtensionAPI): void {
 		}
 	});
 
-	pi.on("message_end", ({ message }) => {
+	pi.on("message_end", ({ message }, ctx) => {
 		if (message.role !== "assistant") return;
 		if (message.stopReason !== "error" || !message.errorMessage) {
 			// Pi 自身的重试可能已成功；成功的模型响应优先，撤销待恢复标记。
@@ -349,19 +350,37 @@ export default function (pi: ExtensionAPI): void {
 
 		if (turnLimitRecovery === "continuing" || turnLimitRecovery === "continuationQueued") {
 			turnLimitRecovery = "blocked";
+			try {
+				ctx.abort();
+			} catch {
+				// The failed run will settle normally; do not attempt another recovery.
+			}
 			notice("会话轮数限制恢复后仍被供应商拒绝。为避免无限重试，已停止自动恢复；请检查供应商限制，或新建会话。");
 			return;
 		}
-		if (turnLimitRecovery === "idle") turnLimitRecovery = "pending";
+		if (turnLimitRecovery === "idle") {
+			turnLimitRecovery = "pending";
+			turnLimitAbortRequested = true;
+			try {
+				ctx.abort();
+				notice("检测到供应商会话轮数限制，已立即停止自动重试；即将压缩并自动继续一次。");
+			} catch {
+				turnLimitAbortRequested = false;
+				turnLimitRecovery = "blocked";
+				notice("检测到供应商会话轮数限制，但未能停止自动重试。请手动停止当前回合后压缩。");
+			}
+		}
 	});
 
-	pi.on("agent_settled", (event, ctx) => {
+	pi.on("agent_settled", (_event, ctx) => {
 		if (turnLimitRecovery === "continuing") {
 			turnLimitRecovery = "idle";
 			return;
 		}
 		if (turnLimitRecovery !== "pending") return;
-		if (event.aborted) {
+		const stoppedRetries = turnLimitAbortRequested;
+		turnLimitAbortRequested = false;
+		if (!stoppedRetries) {
 			turnLimitRecovery = "blocked";
 			return;
 		}
