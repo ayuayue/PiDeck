@@ -25,6 +25,8 @@
  * - 恢复期间（切模型→压缩→切回）recoveryActive 置位，后续错误不再触发
  * - 用户在恢复期间手动切模型（model_select）：收尾时若当前模型已不是
  *   临时模型则不切回，尊重用户操作
+ * - 明确的 `session_turn_limit_exceeded` 错误：等待当前 run 完全结束后先压缩，
+ *   再发送一次不重放原请求的继续指令；若压缩或继续仍失败，不循环重试
  *
  * 与 pi-deck-retry-no-body 的分工：`413 status code (no body)` 仍由现有扩展
  * 按瞬态故障处理；本扩展只处理状态码或文案明确表明请求体过大的错误，避免
@@ -33,7 +35,7 @@
  * @packageDocumentation
  */
 
-import { type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 // ---------------------------------------------------------------------------
 // 纯函数：请求体大小超限识别与候选模型构建（不依赖 pi API，便于独立测试）
@@ -65,10 +67,17 @@ const REQUEST_SIZE_LIMIT_PATTERNS: RegExp[] = [
 
 const NO_BODY_RESPONSE_PATTERN =
 	/(?:\(no body\)|no body\s*$|empty\s+response\s+body|no\s+response\s+body)/i;
+const SESSION_TURN_LIMIT_PATTERN = /\bsession_turn_limit_exceeded\b/i;
+const TURN_LIMIT_CONTINUATION_PROMPT =
+	"继续完成刚才因会话回复轮数限制而中断的请求。保留已完成的工作与工具结果，不要重复执行已经成功完成的操作。";
 const TOKEN_LIMIT_PATTERN =
 	/\b(?:tokens?|context\s+(?:window|length)|maximum\s+context|prompt\s+(?:is\s+)?too\s+long)\b/i;
 const HTTP_413_PATTERN =
 	/(?:^\s*413(?:\s*$|\s*[:(-]|\s+(?:payload|request|content|status|error|response|entity)\b)|\b(?:http(?:\/\d(?:\.\d)?)?|status(?:\s+code)?|response(?:\s+status)?|error\s+code)\s*[:=]?\s*413\b|\(\s*413\s*\)\s*:)/i;
+
+export function isSessionTurnLimitError(errorMessage: string): boolean {
+	return SESSION_TURN_LIMIT_PATTERN.test(errorMessage);
+}
 
 export function isRequestSizeLimitError(errorMessage: string): boolean {
 	if (!errorMessage) return false;
@@ -156,6 +165,8 @@ export function buildRecoveryModelOptions(
 	return options;
 }
 
+type TurnLimitRecoveryState = "idle" | "pending" | "compacting" | "continuationQueued" | "continuing" | "blocked";
+
 // ---------------------------------------------------------------------------
 // 扩展入口
 // ---------------------------------------------------------------------------
@@ -174,6 +185,7 @@ export default function (pi: ExtensionAPI): void {
 	let dialogPending = false; // 确认框已弹出未关闭
 	let recoveryActive = false; // 恢复进行中（切模型→压缩→切回）
 	let offerCooldownUntil = 0; // 早于该时间戳不再弹框
+	let turnLimitRecovery: TurnLimitRecoveryState = "idle";
 	let tempModelKey: string | undefined; // 临时压缩模型唯一键
 	let originalModelKey: string | undefined; // 原模型唯一键
 
@@ -310,6 +322,72 @@ export default function (pi: ExtensionAPI): void {
 		// 注意：runRecovery 在此返回时恢复仍在进行（recoveryActive 由 finish 清除）。
 		// 外层 finally 只清 dialogPending，两者独立。
 	}
+
+	pi.on("before_agent_start", (event) => {
+		if (event.messageType !== "user") return;
+		if (turnLimitRecovery === "continuationQueued" && event.prompt === TURN_LIMIT_CONTINUATION_PROMPT) {
+			turnLimitRecovery = "continuing";
+			return;
+		}
+		if (
+			turnLimitRecovery === "blocked"
+			|| turnLimitRecovery === "continuationQueued"
+			|| turnLimitRecovery === "continuing"
+		) {
+			turnLimitRecovery = "idle";
+		}
+	});
+
+	pi.on("message_end", ({ message }) => {
+		if (message.role !== "assistant") return;
+		if (message.stopReason !== "error" || !message.errorMessage) {
+			// Pi 自身的重试可能已成功；成功的模型响应优先，撤销待恢复标记。
+			if (turnLimitRecovery === "pending") turnLimitRecovery = "idle";
+			return;
+		}
+		if (!isSessionTurnLimitError(message.errorMessage)) return;
+
+		if (turnLimitRecovery === "continuing" || turnLimitRecovery === "continuationQueued") {
+			turnLimitRecovery = "blocked";
+			notice("会话轮数限制恢复后仍被供应商拒绝。为避免无限重试，已停止自动恢复；请检查供应商限制，或新建会话。");
+			return;
+		}
+		if (turnLimitRecovery === "idle") turnLimitRecovery = "pending";
+	});
+
+	pi.on("agent_settled", (event, ctx) => {
+		if (turnLimitRecovery === "continuing") {
+			turnLimitRecovery = "idle";
+			return;
+		}
+		if (turnLimitRecovery !== "pending") return;
+		if (event.aborted) {
+			turnLimitRecovery = "blocked";
+			return;
+		}
+
+		turnLimitRecovery = "compacting";
+		notice("检测到供应商会话轮数限制，正在压缩上下文；完成后会自动继续刚才的任务。");
+		ctx.compact({
+			customInstructions: "为恢复会话而压缩：保留任务目标、关键决策、已完成操作、重要结果和明确的下一步；标明哪些工具操作已经完成，避免继续时重复执行。",
+			onComplete: () => {
+				if (turnLimitRecovery !== "compacting") return;
+				turnLimitRecovery = "continuationQueued";
+				notice("上下文压缩完成，正在自动继续刚才的任务。");
+				try {
+					pi.sendUserMessage(TURN_LIMIT_CONTINUATION_PROMPT);
+				} catch {
+					turnLimitRecovery = "blocked";
+					notice("上下文已压缩，但自动继续失败。请手动发送“继续”恢复任务。");
+				}
+			},
+			onError: () => {
+				if (turnLimitRecovery !== "compacting") return;
+				turnLimitRecovery = "blocked";
+				notice("会话轮数限制恢复失败：压缩未完成。请手动压缩或新建会话。");
+			},
+		});
+	});
 
 	pi.on("message_end", (event, ctx) => {
 		// 只处理 assistant 的错误消息（user/toolResult/custom 消息直接透传）
