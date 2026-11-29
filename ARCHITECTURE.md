@@ -13,6 +13,7 @@ Dependencies point down this list. A package may import a package below it when 
 | `locales` | NSGo catalogs for native permission prompts | none |
 | `internal/client` | Android, iOS, Web and desktop mobile preview | `alerts`, `assets`, `appinfo`, `apptext`, `remotewire`, `viewkit`, `viewkit/brands` |
 | `internal/workbench` | Desktop application and loopback server | shared packages, `sessionimport`, `schedule` |
+| `internal/mobilehost` | Headless pi host inside the optional Android Linux runtime; no UI or desktop services | `appinfo`, `apptext`, `remotewire` |
 | `internal/sessionimport` | External transcript readers and pi JSONL writer | `apptext` |
 | `internal/alerts` | Notification sounds: embedded sounds, default per moment, one decoded player | `assets`, NSGo |
 | `internal/volcvoice` | Speech to text at Volcano Engine's flash endpoint, one WAV in and one transcript out | standard library |
@@ -27,6 +28,8 @@ Dependencies point down this list. A package may import a package below it when 
 | `internal/apptext` | language selection and embedded catalogs | standard library |
 | `internal/appinfo` | application version | standard library |
 | `assets`, `extensions`, `webassets` | embedded resources and Web asset adapter | acyclic |
+
+`cmd/pideck-mobile-host` builds the headless Linux service used by the optional Android runtime APK in `android/runtime`. The runtime APK owns Linux, child processes and Android accessibility; the main APK remains an HTTP client. Both runtime APIs bind loopback, require separate per-start credentials and reject browser origins. Runtime installation replaces only its own environment, keeping workspaces, pi configuration and sessions separate. iOS and Web do not contain the runtime.
 
 `cmd/pideck-relay` builds a self-hosted relay, and `infra/relay-worker` is the same protocol
 as a Cloudflare Worker (the recommended deployment: no server, no fixed IP). Neither is part

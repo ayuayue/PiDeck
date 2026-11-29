@@ -129,13 +129,19 @@ func (a *mobileApp) findBar(cx *core.Scope, matches func() []int, selected func(
 func (a *mobileApp) answer(body map[string]any) {
 	client := a.client
 	id := a.active.GetUntracked()
-	if client == nil || id == "" || a.askSending.GetUntracked() {
+	ask := a.ask.GetUntracked()
+	if client == nil || id == "" || ask == nil || a.askSending.GetUntracked() {
 		return
 	}
+	visit := a.sessionSeq
+	requestKey := askKey(ask)
 	a.askSending.Set(true)
 	go func() {
 		err := client.answer(id, body)
 		a.cx.Post(func() {
+			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id || askKey(a.ask.GetUntracked()) != requestKey {
+				return
+			}
 			a.askSending.Set(false)
 			if err != nil {
 				a.transcriptErr.Set(remoteErrorText(err))

@@ -46,8 +46,8 @@ func (a *mobileApp) mobileSessionRow(cx *core.Scope, s remotewire.Session) core.
 
 func (a *mobileApp) mobileSessionRowDepth(cx *core.Scope, s remotewire.Session, depth int) core.Node {
 	colors := ui.ColorsOf(cx)
-	tone := remoteStatusColor(s.Status, colors)
-	if s.Ask != nil {
+	tone, live := remoteStatusColor(s.Status, colors)
+	if live && s.Ask != nil {
 		tone = colors.Warn()
 	}
 	return core.View{OnPress: func(core.PressEvent) {
@@ -64,7 +64,15 @@ func (a *mobileApp) mobileSessionRowDepth(cx *core.Scope, s remotewire.Session, 
 			return st
 		},
 		Children: []core.Node{
-			core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: tone, FlexShrink: 0}},
+			// The dot's room is kept whether or not it is painted, so every
+			// title in the rail starts on one line.
+			core.View{TestID: "mobile-session-status:" + s.ID, StyleFunc: func() core.Style {
+				st := core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: 0}
+				if live {
+					st.Background = tone
+				}
+				return st
+			}},
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 0}, Children: []core.Node{
 				core.Text{Content: s.Title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					Style: core.Style{FontSize: 13, LineHeight: 18}, StyleFunc: ui.Colored(colors.Text)},
@@ -90,18 +98,21 @@ func (a *mobileApp) mobileSessionRowDepth(cx *core.Scope, s remotewire.Session, 
 		}}
 }
 
-func remoteStatusColor(status string, colors ui.Colors) core.Color {
+// remoteStatusColor is the dot the phone paints for a session, reading the
+// desktop's status: blue while its agent starts and once it is up, amber while
+// a turn or an approval is, red when it failed. The bool is whether any process
+// stands behind the session; the desktop leaves the status empty for a session
+// nothing has started, and then no dot is painted at all.
+func remoteStatusColor(status string, colors ui.Colors) (core.Color, bool) {
 	switch status {
-	case "running":
-		return viewkit.Thinking
-	case "waiting":
-		return viewkit.Warning
+	case "starting", "idle":
+		return viewkit.Idle, true
+	case "running", "waiting":
+		return viewkit.Working, true
 	case "failed":
-		return colors.Danger()
-	case "starting":
-		return colors.Accent()
+		return colors.Danger(), true
 	}
-	return colors.Faint()
+	return 0, false
 }
 
 func mobileWhen(ms int64) string {
@@ -221,6 +232,7 @@ func (a *mobileApp) openSession(id, title string) {
 	// from; landing on the one already open is not.
 	changed := a.active.GetUntracked() != id
 	a.sessionSeq++
+	a.sending.Set(false)
 	a.resetSessionFeatures()
 	a.active.Set(id)
 	a.activeTitle.Set(title)
@@ -236,7 +248,7 @@ func (a *mobileApp) openSession(id, title string) {
 	a.olderBusy.Set(false)
 	a.sendErr.Set("")
 	a.ask.Set(nil)
-	a.askText.Set("")
+	a.clearAskDraft()
 	a.options.Set(remotewire.Options{})
 	a.mode.Set("")
 	a.syncMode(a.state.GetUntracked())
@@ -247,6 +259,7 @@ func (a *mobileApp) openSession(id, title string) {
 
 func (a *mobileApp) closeSession() {
 	a.sessionSeq++
+	a.sending.Set(false)
 	a.resetSessionFeatures()
 	a.active.Set("")
 	a.messages.Set(nil)
@@ -263,7 +276,7 @@ func (a *mobileApp) closeSession() {
 	a.olderBusy.Set(false)
 	a.sendErr.Set("")
 	a.ask.Set(nil)
-	a.askText.Set("")
+	a.clearAskDraft()
 	a.syncWebAddress(false)
 }
 

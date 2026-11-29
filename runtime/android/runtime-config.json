@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "platform": "linux-arm64",
+  "piVersion": "1.6.1",
+  "install": "/opt/pideck/install.sh",
+  "host": "/opt/pideck/pideck-mobile-host",
+  "phoneExtension": "/opt/pideck/phone.mjs",
+  "environment": {
+    "HOME": "/home/pideck",
+    "PATH": "/opt/pideck/node/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "PI_CODING_AGENT_DIR": "/home/pideck/.local/share/pideck/agent",
+    "npm_config_cache": "/home/pideck/.cache/npm",
+    "LANG": "C.UTF-8"
+  },
+  "persistentMounts": [
+    { "name": "data", "guest": "/home/pideck/.local/share/pideck" },
+    { "name": "workspace", "guest": "/home/pideck/workspace" }
+  ],
+  "workspace": "/home/pideck/workspace",
+  "requiredDirectories": [
+    "/dev", "/proc", "/sys", "/run", "/tmp", "/root", "/home/pideck"
+  ],
+  "proot": {
+    "executable": "bin/proot",
+    "libraryPath": "lib",
+    "loader": "libexec/proot/loader",
+    "loader32": "libexec/proot/loader32",
+    "temporaryDirectory": "proot-tmp"
+  }
+}

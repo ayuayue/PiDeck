@@ -176,6 +176,7 @@ jobs:
       - name: Build APK
         shell: bash
         env:
+          NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           NSGO_KEYSTORE_PASSWORD: ${{ secrets.NSGO_KEYSTORE_PASSWORD }}
           NSGO_KEY_PASSWORD: ${{ secrets.NSGO_KEY_PASSWORD }}
@@ -188,6 +189,7 @@ jobs:
             echo "::warning::ANDROID_KEYSTORE_B64 is not set: this APK is debug-signed and cannot update an installed one"
           fi
           go tool nsgo build "${args[@]}"
+          python3 scripts/android_release.py
 
       - uses: actions/upload-artifact@v7
         with:
@@ -303,8 +305,8 @@ jobs:
           NSGO_UPDATES_KEY: ${{ secrets.NSGO_UPDATES_KEY }}
         run: |
           if [ -z "$NSGO_UPDATES_KEY" ]; then
-            echo "::warning::NSGO_UPDATES_KEY is not set, so no release carries appcasts and no app can update itself"
-            exit 0
+            echo "::error::NSGO_UPDATES_KEY is required to publish automatic-update appcasts"
+            exit 1
           fi
           missing=""
           for target in windows_x64 windows_arm64 macos_arm64 macos_x64 linux_x64 linux_arm64 android_arm64; do

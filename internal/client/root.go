@@ -21,6 +21,7 @@ func webMode() bool { return runtime.GOOS == "js" }
 // Root builds the remote client under its error boundary.
 func Root(cx *core.Scope) core.Node {
 	a := newMobileApp(cx)
+	bindRuntimeLinks(a)
 	return core.Catch{Try: func(*core.Scope) core.Node { return a.view() },
 		Fallback: func(cx *core.Scope, err error, reset func()) core.Node {
 			return viewkit.CrashScreen(cx, err, reset, "", nil, nil)

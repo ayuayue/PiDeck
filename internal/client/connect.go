@@ -74,16 +74,12 @@ func (a *mobileApp) connectView(cx *core.Scope) core.Node {
 					StyleFunc: ui.Colored(colors.Danger)},
 			}}
 		}},
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			core.Dynamic(func(*core.Scope) core.Node {
-				if a.busy.Get() {
-					return ui.Spinner{Size: 14, Label: apptext.T("连接中")}
-				}
-				return nil
-			}),
-			ui.Button{Text: apptext.T("连接"), Variant: ui.ButtonPrimary, Size: ui.SizeLarge, Flex: 1, TestID: "mobile-connect",
-				Disabled: func() bool { return a.busy.Get() }, OnPress: a.onConnectPress},
-		}},
+		// The busy spinner lives inside the button, which keeps its room: a
+		// spinner beside it would push the button right and shrink it while
+		// the phone reconnects to the server it used last time.
+		ui.Button{Text: apptext.T("连接"), Variant: ui.ButtonPrimary, Size: ui.SizeLarge, TestID: "mobile-connect",
+			Busy: func() bool { return a.busy.Get() }, BusyLabel: apptext.T("连接中"),
+			Disabled: func() bool { return a.busy.Get() }, OnPress: a.onConnectPress},
 		core.Show{When: func() bool { return a.busy.Get() }, Then: func(cx *core.Scope) core.Node {
 			return core.Text{Content: apptext.T("正在连接，首次可能要多等几秒…"), MaxLines: 2,
 				Style:     core.Style{FontSize: 10.5, LineHeight: 15, TextAlign: core.TextAlignCenter},
@@ -104,6 +100,7 @@ func (a *mobileApp) connectView(cx *core.Scope) core.Node {
 			ui.Text(apptext.T("连接电脑上的会话"), 13, ui.Regular, colors.Muted),
 		}},
 		card,
+		a.appAccessSection(cx, webMode()),
 		a.recentList(),
 		core.Text{Content: apptext.T("在电脑端打开 设置 → 远程，启用后扫码或复制连接链接；局域网、Tailscale、EasyTier 或中继任选其一。"),
 			Style: core.Style{FontSize: 11, LineHeight: 17, TextAlign: core.TextAlignCenter}, StyleFunc: ui.Colored(colors.Faint)},
@@ -486,7 +483,13 @@ func (a *mobileApp) disconnectWith(message string) {
 	a.disconnectFileViews()
 	a.client.close()
 	a.client = nil
+	a.disconnectLists()
+	a.closeGit()
+	a.gitMsg.Set("")
+	a.closeReview()
 	a.busy.Set(false)
+	a.sending.Set(false)
+	a.creating.Set(false)
 	a.stateLoading = false
 	a.refreshing.Set(false)
 	a.connected.Set(false)
@@ -496,6 +499,7 @@ func (a *mobileApp) disconnectWith(message string) {
 	a.transcriptBusy.Set(false)
 	a.olderBusy.Set(false)
 	a.ask.Set(nil)
+	a.clearAskDraft()
 	a.state.Set(remotewire.Snapshot{})
 	a.syncWebAddress(false)
 	a.err.Set(message)

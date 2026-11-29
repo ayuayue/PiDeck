@@ -148,9 +148,35 @@ func (a *mobileApp) resetAskDraft(ask *remotewire.Ask) {
 		return
 	}
 	a.askKey = key
-	a.askPicks.Set(nil)
-	a.askTexts.Set(nil)
-	a.askText.Set("")
+	if a.askSending != nil {
+		a.askSending.Set(false)
+	}
+	if a.askPicks != nil {
+		a.askPicks.Set(nil)
+	}
+	if a.askTexts != nil {
+		a.askTexts.Set(nil)
+	}
+	if a.askText != nil {
+		a.askText.Set("")
+	}
+}
+
+// clearAskDraft drops the previous session's question and its in-flight state.
+func (a *mobileApp) clearAskDraft() {
+	a.askKey = ""
+	if a.askSending != nil {
+		a.askSending.Set(false)
+	}
+	if a.askPicks != nil {
+		a.askPicks.Set(nil)
+	}
+	if a.askTexts != nil {
+		a.askTexts.Set(nil)
+	}
+	if a.askText != nil {
+		a.askText.Set("")
+	}
 }
 
 // askKey names a request, so a poll of the same one keeps what was answered.

@@ -49,12 +49,16 @@ func (a *mobileApp) chooseMode(mode string) {
 	if id == "" || client == nil {
 		return
 	}
+	visit := a.sessionSeq
 	if a.mode.GetUntracked() == mode {
 		mode = modeNormal
 	}
 	go func() {
 		echo, err := client.setMode(id, mode)
 		a.cx.Post(func() {
+			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
+				return
+			}
 			if err != nil {
 				a.sendErr.Set(remoteErrorText(err))
 				return

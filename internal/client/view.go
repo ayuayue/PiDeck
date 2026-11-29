@@ -21,7 +21,7 @@ func (a *mobileApp) view() core.Node {
 						if a.connected.Get() {
 							return a.shell(cx)
 						}
-						return a.connectView(cx)
+						return a.runtimeConnectView(cx)
 					}),
 					a.drawer(),
 				}},

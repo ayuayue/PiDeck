@@ -567,3 +567,36 @@ func TestMobileAsk(t *testing.T) {
 	}
 	app.WaitForGone("id:mobile-ask", 10*time.Second)
 }
+
+// TestMobileConnectButtonKeepsItsPlaceWhileConnecting guards the shape of the
+// connect form: the busy spinner belongs to the button itself, so a press must
+// not push the button right or shrink it while the phone waits on the desktop.
+func TestMobileConnectButtonKeepsItsPlaceWhileConnecting(t *testing.T) {
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(func() {
+		close(release)
+		server.Close()
+	})
+
+	t.Setenv("PIDECK_V2_MOBILE", "1")
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	app := nsgotest.Start(t, Root, nsgotest.Size(420, 860))
+	app.WaitFor("id:mobile-server", 10*time.Second)
+	app.Type("id:mobile-server", server.URL)
+	app.Type("id:mobile-token", "phone-token")
+
+	rest := app.Find("id:mobile-connect").Bounds()
+	app.Press("id:mobile-connect")
+	waitApp(app, "text:正在连接，首次可能要多等几秒…", 10*time.Second)
+	busy := app.Find("id:mobile-connect").Bounds()
+	if busy != rest {
+		t.Fatalf("connect button moved while connecting: %+v, want %+v", busy, rest)
+	}
+}

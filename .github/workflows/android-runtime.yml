@@ -1,0 +1,87 @@
+name: Android local runtime preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Planned release tag (artifacts are uploaded, never published)
+        required: true
+        type: string
+      node_version:
+        description: Exact official Node version
+        required: true
+        default: '24.22.3'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Prepare existing Java and Android SDK
+        shell: bash
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/java"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Focused host and extension tests
+        run: |
+          go test ./internal/mobilehost -count=1 -timeout=120s
+          node --test extensions/mobile_phone.test.mjs
+          python3 -B -m unittest discover -s scripts -p 'test_package_android_runtime.py'
+          python3 -B -m unittest discover -s scripts -p 'test_build_android_runtime.py'
+          python3 -B -m unittest discover -s scripts -p 'test_android_runtime_device_runner.py'
+          python3 -B -m unittest discover -s scripts -p 'test_verify_android_runtime.py'
+      - name: Build only the Linux ARM64 host
+        env:
+          GOOS: linux
+          GOARCH: arm64
+          CGO_ENABLED: '0'
+        run: go build -o dist/android-runtime/pideck-mobile-host ./cmd/pideck-mobile-host
+      - name: Package verified runtime and corresponding source
+        env:
+          RUNTIME_RELEASE: ${{ inputs.release }}
+          NODE_VERSION: ${{ inputs.node_version }}
+        run: |
+          python3 scripts/package_android_runtime.py \
+            --fetch --node-version "$NODE_VERSION" \
+            --host dist/android-runtime/pideck-mobile-host \
+            --phone-extension extensions/mobile_phone.mjs \
+            --release "$RUNTIME_RELEASE" \
+            --url "https://github.com/$GITHUB_REPOSITORY/releases/download/$RUNTIME_RELEASE/PiDeck-Runtime-linux-arm64.zip" \
+            --output dist/android-runtime/artifacts \
+            --cache-dir dist/android-runtime/cache
+      - name: Build and verify the companion APK (debug signature)
+        run: |
+          python3 scripts/build_android_runtime.py \
+            --runtime-manifest dist/android-runtime/artifacts/runtime.json \
+            --sdk "$ANDROID_SDK_ROOT" --java-home "$JAVA_HOME" \
+            --output dist/android-runtime/artifacts/PiDeck-Runtime-android-arm64.apk
+      - name: Verify artifact consistency and record unrun device acceptance
+        run: |
+          python3 -B scripts/verify_android_runtime.py \
+            --artifacts dist/android-runtime/artifacts \
+            --host dist/android-runtime/pideck-mobile-host \
+            --phone-extension extensions/mobile_phone.mjs \
+            --output dist/android-runtime/artifacts/verification.json
+      - name: Upload preview artifacts and exact corresponding source
+        uses: actions/upload-artifact@v4
+        with:
+          name: PiDeck-Android-Runtime-preview
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            dist/android-runtime/artifacts/*.apk
+            dist/android-runtime/artifacts/*.zip
+            dist/android-runtime/artifacts/*.json
+            dist/android-runtime/artifacts/*.md
+            dist/android-runtime/artifacts/*.sha256
+            dist/android-runtime/artifacts/SHA256SUMS
+            dist/android-runtime/artifacts/sources/
