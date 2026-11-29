@@ -7,7 +7,7 @@ import type { PiPromptTemplateListResult } from "../../shared/types";
  * 本类里已有两处同口径：`ProjectResourceManager.list()` 返回空列表、
  * `collectProjectRules()` 返回 [] —— 抛错会让前端整个资源面板失败。
  *
- * 为什么不用 `projectAllowsResources` 提前判：那需要 project 对象，而 IPC 层只拿得到
+ * 为什么不在这里直接判项目类型：那需要 project 对象，而 IPC 层只拿得到
  * `ProjectResourceManager` 的公开方法（`getProject` 是 private）。因此这里按「写路径守卫
  * 拒绝时抛什么」来识别：只把 chat 那一条错误转成空集，其余错误照原样抛。
  *
