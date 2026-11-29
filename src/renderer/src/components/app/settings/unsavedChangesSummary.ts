@@ -121,6 +121,7 @@ const FIELD_CATALOG: readonly FieldCatalogEntry[] = [
 	{ field: "sessionStatusPlacement", tab: "appearance", itemKey: "settings.sessionStatusPlacement" },
 	{ field: "scrollToLatestOnSend", tab: "appearance", itemKey: "settings.scrollToLatestOnSend" },
 	{ field: "sidebarStickyGroupHeaders", tab: "appearance", itemKey: "settings.sidebarStickyGroupHeaders" },
+	{ field: "sidebarShowScrollbar", tab: "appearance", itemKey: "settings.sidebarShowScrollbar" },
 	{ field: "codeBlockWordWrap", tab: "appearance", itemKey: "settings.codeBlockWordWrap" },
 	{ field: "reduceMotion", tab: "appearance", itemKey: "settings.reduceMotion" },
 	{ field: "contentMaxWidth", tab: "appearance", itemKey: "settings.contentWidthPct" },

@@ -165,6 +165,8 @@ const defaultSettings: AppSettings = {
 	scratchPadScope: "project",
 	// 侧栏分组标题栏冻结默认关闭：保持历史行为（标题随列表滚走），用户可在设置里开启
 	sidebarStickyGroupHeaders: false,
+	// 侧栏滚动条默认显示：长列表需要能拖动；关掉等于恢复旧观感（只有滚轮）
+	sidebarShowScrollbar: true,
 	// 默认开启：标题由当前 pi 模型异步生成，侧栏不再全是「新会话」；
 	// 会额外消耗一次模型调用和少量 token，设置说明已写明，用户可随时关闭。
 	autoSessionTitle: true,
@@ -552,6 +554,10 @@ export class SettingsStore {
 			if (typeof this.settings.sidebarStickyGroupHeaders !== "boolean") {
 				this.settings.sidebarStickyGroupHeaders = defaultSettings.sidebarStickyGroupHeaders;
 			}
+			// 侧栏滚动条开关同理：旧配置缺字段/脏值回落 true（显示 = 可拖动，避免长列表只能滚轮）。
+			if (typeof this.settings.sidebarShowScrollbar !== "boolean") {
+				this.settings.sidebarShowScrollbar = defaultSettings.sidebarShowScrollbar;
+			}
 			// 代码块换行开关同理：旧配置缺字段/脏值回落 false（默认横滚 = 历史行为）。
 			if (typeof this.settings.codeBlockWordWrap !== "boolean") {
 				this.settings.codeBlockWordWrap = defaultSettings.codeBlockWordWrap;
@@ -856,6 +862,10 @@ export class SettingsStore {
 		// 侧栏分组标题栏冻结开关同理：只接受布尔值，脏值不落盘。
 		if ("sidebarStickyGroupHeaders" in safePatch && typeof safePatch.sidebarStickyGroupHeaders !== "boolean") {
 			delete safePatch.sidebarStickyGroupHeaders;
+		}
+		// 侧栏滚动条开关同理：只接受布尔值，脏值不落盘（“false”字符串会被误判为开）。
+		if ("sidebarShowScrollbar" in safePatch && typeof safePatch.sidebarShowScrollbar !== "boolean") {
+			delete safePatch.sidebarShowScrollbar;
 		}
 		// 「用户是否手动选过后端」是安全阀：非布尔值不能写进去，否则自动选择可能被意外锁死或反复改写。
 		// （后端枚举本身沿用既有写法不做白名单，避免与 AgentBackend 未来扩展不一致。）

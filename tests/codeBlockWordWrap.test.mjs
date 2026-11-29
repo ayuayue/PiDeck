@@ -38,7 +38,8 @@ test("渲染层写 data 属性，CSS 只认 on", () => {
 });
 
 test("外观设置行与未保存汇总都接上", () => {
-	const tab = read("src/renderer/src/components/app/settings/AppearanceTab.tsx");
+	// 设置行随「聊天排版」段搬到了 ChatLayoutSettings（AppearanceTab 只留 section 入口）
+	const tab = read("src/renderer/src/components/app/settings/ChatLayoutSettings.tsx");
 	assert.ok(tab.includes('anchor="appearance-code-block-wrap"'), "设置行缺 anchor");
 	assert.ok(tab.includes("checked={draft.codeBlockWordWrap === true}"), "设置行没读草稿值");
 	assert.ok(tab.includes("updateDraft({ codeBlockWordWrap: checked })"), "设置行没写草稿值");

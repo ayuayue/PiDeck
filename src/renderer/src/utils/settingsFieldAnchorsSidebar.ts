@@ -1,0 +1,22 @@
+import type { SettingsFieldAnchor } from "./settingsFieldAnchors";
+
+/**
+ * 侧栏相关设置项的锚点（滚动条 / 展开步长 / 新建项目位置 / 分组标题栏冻结）。
+ *
+ * 单独成文件是因为 `settingsFieldAnchors.ts` 已到 600 行的硬线：这些项都是「外观 → 聊天排版」
+ * 里同一组的侧栏行为，搬出来不改变检索语义（`SETTINGS_FIELD_ANCHORS` 仍是同一条清单）。
+ */
+export const SIDEBAR_FIELD_ANCHORS = [
+	{
+		tab: "appearance",
+		slug: "appearance-sidebar-sticky-group-headers",
+		labelKey: "settings.sidebarStickyGroupHeaders",
+		keywords: ["侧栏", "分组标题", "冻结", "置顶", "吸附", "标题栏", "sticky", "freeze", "pin"],
+	},
+	{
+		tab: "appearance",
+		slug: "appearance-sidebar-scrollbar",
+		labelKey: "settings.sidebarShowScrollbar",
+		keywords: ["侧栏", "滚动条", "拖动", "滚轮", "scrollbar", "scroll", "sidebar", "drag"],
+	},
+] as const satisfies readonly SettingsFieldAnchor[];

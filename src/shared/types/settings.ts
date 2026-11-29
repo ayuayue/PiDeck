@@ -763,6 +763,11 @@ export type AppSettings = WebRemoteSettings & {
 	 * 可选以兼容旧 settings.json；缺省视为关闭（历史行为：标题随列表滚走）。
 	 */
 	sidebarStickyGroupHeaders?: boolean;
+	/**
+	 * 侧栏（聊天 / 项目）列表是否显示可拖动的滚动条。
+	 * 可选以兼容旧 settings.json；缺省/脏值回落 true（显示）。关闭后恢复旧观感：只有滚轮能滚。
+	 */
+	sidebarShowScrollbar?: boolean;
 
 	/**
 	 * 会话内 Markdown 代码块自动换行（Discussions #423）。
