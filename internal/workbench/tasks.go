@@ -164,20 +164,6 @@ func trimTaskRuns(runs []taskRun) []taskRun {
 	return runs
 }
 
-// saveTasksLocked writes the list. The caller holds taskMu.
-func (a *app) saveTasksLocked() {
-	path := a.tasksPath()
-	if path == "" {
-		return
-	}
-	data, err := json.MarshalIndent(tasksFile{Version: 1, Tasks: a.tasks, Runs: trimTaskRuns(a.taskRuns)}, "", "  ")
-	if err != nil {
-		return
-	}
-	_ = os.MkdirAll(filepath.Dir(path), 0o755)
-	_ = writeFileAtomic(path, data, 0o644)
-}
-
 // taskList is a copy for the UI.
 func (a *app) taskList() []*scheduledTask {
 	a.taskMu.Lock()
@@ -300,10 +286,14 @@ func (a *app) taskTick(now time.Time) {
 		}
 		runnable = append(runnable, due{task: *t, at: at, trigger: trigger})
 	}
+	var saveErr error
 	if changed {
-		a.saveTasksLocked()
+		saveErr = a.saveTasksLocked()
 	}
 	a.taskMu.Unlock()
+	if saveErr != nil {
+		a.toast(ui.ToastError, "保存失败", saveErr.Error())
+	}
 	if changed {
 		a.bumpTaskRev()
 	}
@@ -323,8 +313,11 @@ func (a *app) enqueueTaskRun(t scheduledTask, at time.Time, trigger string) {
 		run := taskRun{ID: newSessionID(), TaskID: t.ID, TaskName: t.Name, Trigger: trigger,
 			Status: taskSkipped, StartedAt: time.Now(), EndedAt: time.Now(), Error: apptext.T("上一次运行还没结束")}
 		a.taskRuns = trimTaskRuns(append(a.taskRuns, run))
-		a.saveTasksLocked()
+		err := a.saveTasksLocked()
 		a.taskMu.Unlock()
+		if err != nil {
+			a.toast(ui.ToastError, "保存失败", err.Error())
+		}
 		a.bumpTaskRev()
 		a.toast(ui.ToastWarning, "定时任务跳过了一次", apptext.T("%s 上一次运行还没结束。", t.Name))
 		return
@@ -333,8 +326,11 @@ func (a *app) enqueueTaskRun(t scheduledTask, at time.Time, trigger string) {
 	run := taskRun{ID: newSessionID(), TaskID: t.ID, TaskName: t.Name, Trigger: trigger,
 		Status: taskRunning, StartedAt: time.Now()}
 	a.taskRuns = trimTaskRuns(append(a.taskRuns, run))
-	a.saveTasksLocked()
+	err := a.saveTasksLocked()
 	a.taskMu.Unlock()
+	if err != nil {
+		a.toast(ui.ToastError, "保存失败", err.Error())
+	}
 	a.bumpTaskRev()
 	go a.runTask(t, run.ID)
 }
@@ -485,7 +481,7 @@ func (a *app) finishTaskRun(t scheduledTask, runID, sessionID, status, why strin
 		}
 	}
 	delete(a.taskRunning, t.ID)
-	a.saveTasksLocked()
+	saveErr := a.saveTasksLocked()
 	a.taskMu.Unlock()
 	title := taskStatusLabel(status)
 	if why != "" {
@@ -493,6 +489,9 @@ func (a *app) finishTaskRun(t scheduledTask, runID, sessionID, status, why strin
 	}
 	a.cx.Post(func() {
 		a.bumpTaskRev()
+		if saveErr != nil {
+			a.toast(ui.ToastError, "保存失败", saveErr.Error())
+		}
 		switch status {
 		case taskOK:
 			a.toast(ui.ToastSuccess, "定时任务完成", t.Name)
@@ -653,6 +652,8 @@ func (a *app) saveTaskForm() {
 	now := time.Now()
 	edited := a.taskEditID.GetUntracked()
 	a.taskMu.Lock()
+	before := a.tasks
+	a.tasks = append([]*scheduledTask(nil), before...)
 	if edited == "" {
 		created := &scheduledTask{ID: newSessionID(), Name: name, Prompt: prompt, Project: project,
 			Cron: cron, Backend: backend, ACPPreset: preset, Persona: persona, Enabled: a.taskEnabled.GetUntracked(),
@@ -661,10 +662,13 @@ func (a *app) saveTaskForm() {
 		edited = created.ID
 	} else {
 		found := false
-		for _, t := range a.tasks {
+		for i, t := range a.tasks {
 			if t.ID != edited {
 				continue
 			}
+			next := *t
+			t = &next
+			a.tasks[i] = t
 			oldCron, oldEnabled := t.Cron, t.Enabled
 			t.Name, t.Prompt, t.Project, t.Cron = name, prompt, project, cron
 			t.Backend, t.ACPPreset, t.Persona = backend, preset, persona
@@ -682,8 +686,15 @@ func (a *app) saveTaskForm() {
 			return
 		}
 	}
-	a.saveTasksLocked()
+	err := a.saveTasksLocked()
+	if err != nil {
+		a.tasks = before
+	}
 	a.taskMu.Unlock()
+	if err != nil {
+		a.taskErr.Set(err.Error())
+		return
+	}
 	a.bumpTaskRev()
 	// The form stays open on the task it just wrote, so saving again edits
 	// it instead of creating a duplicate.
@@ -695,33 +706,53 @@ func (a *app) saveTaskForm() {
 // toggleTask switches one on or off.
 func (a *app) toggleTask(id string, enabled bool) {
 	a.taskMu.Lock()
-	for _, t := range a.tasks {
+	before := a.tasks
+	a.tasks = append([]*scheduledTask(nil), before...)
+	for i, t := range a.tasks {
 		if t.ID != id {
 			continue
 		}
-		t.Enabled = enabled
-		t.UpdatedAt = time.Now()
-		t.LastScheduledAt = time.Now()
+		next := *t
+		next.Enabled = enabled
+		next.UpdatedAt = time.Now()
+		next.LastScheduledAt = time.Now()
+		a.tasks[i] = &next
 		break
 	}
-	a.saveTasksLocked()
+	err := a.saveTasksLocked()
+	if err != nil {
+		a.tasks = before
+	}
 	a.taskMu.Unlock()
 	a.bumpTaskRev()
+	if err != nil {
+		a.taskErr.Set(err.Error())
+		a.toast(ui.ToastError, "保存失败", err.Error())
+	}
 }
 
 // removeTask deletes one and keeps its history.
 func (a *app) removeTask(id string) {
 	a.taskMu.Lock()
-	out := a.tasks[:0]
-	for _, t := range a.tasks {
+	before := a.tasks
+	out := make([]*scheduledTask, 0, len(before))
+	for _, t := range before {
 		if t.ID != id {
 			out = append(out, t)
 		}
 	}
 	a.tasks = out
-	a.saveTasksLocked()
+	err := a.saveTasksLocked()
+	if err != nil {
+		a.tasks = before
+	}
 	a.taskMu.Unlock()
 	a.bumpTaskRev()
+	if err != nil {
+		a.taskErr.Set(err.Error())
+		a.toast(ui.ToastError, "保存失败", err.Error())
+		return
+	}
 	a.toast(ui.ToastInfo, "已删除定时任务", "")
 }
 
