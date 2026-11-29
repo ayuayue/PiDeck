@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: bd3af7a91857f3fc50c63fff554379ba784f4ceed027b33dc33574e19587c998（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 491f3cd3a3a253ffa56194e46a2063e9b34cb56242ca93d76d0fac1a9629da96（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5373,6 +5373,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.sidebarPageSizeUnit": "條",
 	"settings.sidebarRecentPageSize": "活動頁展開步長",
 	"settings.sidebarRecentPageSizeDesc": "活動頁「最近會話」每次點「載入更多」多顯示多少條，0 = 一次展開全部。",
+	"settings.newProjectPosition": "新建專案位置",
 	"settings.newProjectPositionDesc": "新新增 / 新建的專案排在列表頂部還是底部。預設底部（歷史行為）；選頂部後剛加入的專案直接出現在最前面，不用滾到底。僅影響排序值，不改變已有專案的當前順序。",
 	"settings.newProjectPositionTop": "頂部",
 	"settings.newProjectPositionBottom": "底部",

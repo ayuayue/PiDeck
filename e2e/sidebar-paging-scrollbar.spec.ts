@@ -104,3 +104,23 @@ test("侧栏滚动条默认显示，设置关闭后才隐藏", async ({ window }
 	await expect.poll(rootAttr, { timeout: 15_000 }).toBe("off");
 	expect(await scrollbarWidth()).toBe("none");
 });
+
+test("设置「新建项目位置：顶部」后，新添加的项目排在列表最前", async ({ window }) => {
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
+	await window.getByRole("tab", { name: "项目" }).click();
+	await window.getByRole("button", { name: "pagingproj" }).first().waitFor({ timeout: 20_000 });
+
+	await saveAppearance(window, async (settings) => {
+		const row = settings.locator("#settings-section-appearance-new-project-position");
+		await expect(row).toBeVisible({ timeout: 15_000 });
+		await row.getByRole("combobox").click();
+		await window.getByRole("option", { name: "顶部", exact: true }).click();
+	});
+
+	const addedDir = mkdtempSync(join(tmpdir(), "pideck-new-project-top-"));
+	const added = await window.evaluate((path) => (window as unknown as { piDesktop: { projects: { addByPath: (path: string) => Promise<{ id: string }> } } }).piDesktop.projects.addByPath(path), addedDir);
+	const orderOf = () => window.evaluate(() => Array.from(document.querySelectorAll("[data-project-row-id]")).map((element) => element.getAttribute("data-project-row-id")));
+	// 列表由 projectsChanged 广播刷新，轮询到新项目出现再判断位置
+	await expect.poll(async () => (await orderOf())[0], { timeout: 15_000 }).toBe(added.id);
+	expect(await orderOf()).toContain("p-paging");
+});

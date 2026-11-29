@@ -31,4 +31,10 @@ export const SIDEBAR_FIELD_ANCHORS = [
 		labelKey: "settings.sidebarRecentPageSize",
 		keywords: ["侧栏", "活动页", "最近会话", "加载更多", "展开", "步长", "分页", "page size", "load more", "recent"],
 	},
+	{
+		tab: "appearance",
+		slug: "appearance-new-project-position",
+		labelKey: "settings.newProjectPosition",
+		keywords: ["侧栏", "项目列表", "新建项目", "添加项目", "置顶", "顶部", "底部", "顺序", "project order", "new project", "top", "bottom"],
+	},
 ] as const satisfies readonly SettingsFieldAnchor[];

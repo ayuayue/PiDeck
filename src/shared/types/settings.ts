@@ -18,6 +18,9 @@ export type SendShortcutMode = "enter-send" | "ctrl-enter-send" | "shift-enter-s
 /** TPS 展示口径：流式生成速度 / 含首 token 等待的单次模型调用速度。 */
 export type TpsDisplayMode = "streaming" | "endToEnd";
 
+/** 新项目插入位置：队首（top）/ 末尾（bottom，历史行为）。 */
+export type ProjectInsertPosition = "top" | "bottom";
+
 export type AppThemeMode = "system" | "light" | "dark" | "schedule";
 /** 主题色预设：data-accent 属性驱动 foundation.css 的 accent/logo 变量 */
 export type AppAccentMode = "default" | "green" | "blue" | "purple" | "amber" | "rose";
@@ -733,6 +736,11 @@ export type AppSettings = WebRemoteSettings & {
 	piRpcNoSkills: boolean;
 
 	// ── 侧栏 UI 状态 ──
+	/**
+	 * 新添加/新建的项目排在列表顶部还是底部。
+	 * 缺省/脏值回落 "bottom"（历史行为：追加到末尾）；可选以兼容旧 settings.json。
+	 */
+	newProjectPosition?: ProjectInsertPosition;
 	/**
 	 * 左侧边栏的展开宽度（px）。可选以兼容旧 settings.json；渲染层仍以 localStorage
 	 * 作首屏缓存，应用设置作为跨 renderer origin 的可靠恢复来源。

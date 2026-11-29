@@ -5366,6 +5366,7 @@ export const zhCN = {
 	"settings.sidebarPageSizeUnit": "条",
 	"settings.sidebarRecentPageSize": "活动页展开步长",
 	"settings.sidebarRecentPageSizeDesc": "活动页「最近会话」每次点「加载更多」多显示多少条，0 = 一次展开全部。",
+	"settings.newProjectPosition": "新建项目位置",
 	"settings.newProjectPositionDesc": "新添加 / 新建的项目排在列表顶部还是底部。默认底部（历史行为）；选顶部后刚加入的项目直接出现在最前面，不用滚到底。仅影响排序值，不改变已有项目的当前顺序。",
 	"settings.newProjectPositionTop": "顶部",
 	"settings.newProjectPositionBottom": "底部",

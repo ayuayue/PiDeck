@@ -7,6 +7,7 @@ import { acpMessagePage } from "../acp/acpMessagePage";
 import { runForScatteredSubtreeFiles } from "../sessions/sessionSubtreeFiles";
 import { findSessionMatches } from "../sessions/sessionFindMatches";
 import { refreshModelList, fetchModelList } from "../pi/modelListCache";
+import { placeNewProject } from "../projects/newProjectPlacement";
 import { removeProjectWithSessions } from "../projects/projectRemoval";
 import { resolveProjectWslIdentity } from "../wsl/WslProjectEnvironment";
 import type { WebServiceDependencies } from "../web/WebServiceManager";
@@ -94,7 +95,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 		// 宿主版本号：/api/state 的 version 投影，Web 端侧栏底栏展示。
 		getAppVersion: () => app.getVersion(),
 		listProjects: () => projectStore.list().filter(isLocalProject),
-		createProject: (path) => projectStore.add(path, undefined, settingsStore.get().wslEnabled ? "wsl" : "windows"),
+		createProject: async (path) => placeNewProject(projectStore, await projectStore.add(path, undefined, settingsStore.get().wslEnabled ? "wsl" : "windows"), settingsStore.get()),
 		deleteProject: async (projectId) => {
 			if (!projectStore.get(projectId) || projectStore.get(projectId)?.kind === "chat") return false;
 			const childIds = projectStore.listWorktreeChildren(projectId).map((child) => child.id);

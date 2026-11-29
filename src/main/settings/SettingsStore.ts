@@ -172,6 +172,8 @@ const defaultSettings: AppSettings = {
 	sidebarSessionPageSize: DEFAULT_SESSION_PAGE_SIZE,
 	// 活动页「最近会话」步长默认 10（与旧行为一致）；0 = 全部
 	sidebarRecentPageSize: DEFAULT_RECENT_PAGE_SIZE,
+	// 新项目默认追加到末尾：历史行为，改成 top 时新添加的项目插到列表最前
+	newProjectPosition: "bottom",
 	// 默认开启：标题由当前 pi 模型异步生成，侧栏不再全是「新会话」；
 	// 会额外消耗一次模型调用和少量 token，设置说明已写明，用户可随时关闭。
 	autoSessionTitle: true,
@@ -567,6 +569,10 @@ export class SettingsStore {
 			this.settings.sidebarSessionPageSize = normalizeSidebarPageSize(this.settings.sidebarSessionPageSize, DEFAULT_SESSION_PAGE_SIZE);
 			// 活动页「最近会话」步长同理。
 			this.settings.sidebarRecentPageSize = normalizeSidebarPageSize(this.settings.sidebarRecentPageSize, DEFAULT_RECENT_PAGE_SIZE);
+			// 新项目插入位置只认两个枚举；缺字段/脏值回落 bottom（历史行为）。
+			if (this.settings.newProjectPosition !== "top" && this.settings.newProjectPosition !== "bottom") {
+				this.settings.newProjectPosition = defaultSettings.newProjectPosition;
+			}
 			// 代码块换行开关同理：旧配置缺字段/脏值回落 false（默认横滚 = 历史行为）。
 			if (typeof this.settings.codeBlockWordWrap !== "boolean") {
 				this.settings.codeBlockWordWrap = defaultSettings.codeBlockWordWrap;
@@ -887,6 +893,10 @@ export class SettingsStore {
 			const size = safePatch.sidebarRecentPageSize;
 			if (typeof size !== "number" || !Number.isFinite(size)) delete safePatch.sidebarRecentPageSize;
 			else safePatch.sidebarRecentPageSize = normalizeSidebarPageSize(size, DEFAULT_RECENT_PAGE_SIZE);
+		}
+		// 新项目插入位置：只接受两个已知枚举，非法 IPC 入参保留原设置。
+		if ("newProjectPosition" in safePatch && safePatch.newProjectPosition !== "top" && safePatch.newProjectPosition !== "bottom") {
+			delete safePatch.newProjectPosition;
 		}
 		// 「用户是否手动选过后端」是安全阀：非布尔值不能写进去，否则自动选择可能被意外锁死或反复改写。
 		// （后端枚举本身沿用既有写法不做白名单，避免与 AgentBackend 未来扩展不一致。）

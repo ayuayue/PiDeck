@@ -92,6 +92,27 @@ export function SidebarListSettings(props: { draft: AppSettings; updateDraft: (p
 					<span className="shrink-0 text-sm text-muted-foreground">{t("settings.sidebarPageSizeUnit")}</span>
 				</div>
 			</SettingRow>
+			{/* 新建项目位置：默认底部（历史行为）；改成顶部后新添加的项目直接出现在列表最前 */}
+			<SettingRow
+				anchor="appearance-new-project-position"
+				title={
+					<>
+						<span>{t("settings.newProjectPosition")}</span>
+						<DirtyMarker dirty={isDirty("newProjectPosition")} label={t("settings.newProjectPosition")} />
+					</>
+				}
+				description={t("settings.newProjectPositionDesc")}
+			>
+				<Select value={draft.newProjectPosition ?? "bottom"} onValueChange={(value) => updateDraft({ newProjectPosition: value as AppSettings["newProjectPosition"] })}>
+					<SelectTrigger className="w-40">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="bottom">{t("settings.newProjectPositionBottom")}</SelectItem>
+						<SelectItem value="top">{t("settings.newProjectPositionTop")}</SelectItem>
+					</SelectContent>
+				</Select>
+			</SettingRow>
 		</>
 	);
 }

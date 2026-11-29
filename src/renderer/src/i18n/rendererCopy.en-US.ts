@@ -5388,6 +5388,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.sidebarPageSizeUnit": "rows",
 	"settings.sidebarRecentPageSize": "Activity page expansion step",
 	"settings.sidebarRecentPageSizeDesc": "How many extra recent sessions each “Load more” click reveals on the Activity page; 0 expands everything at once.",
+	"settings.newProjectPosition": "New project position",
 	"settings.newProjectPositionDesc": "Whether newly added projects land at the top or the bottom of the list. Bottom is the previous behavior; with Top, a project you just added appears first instead of at the very end. Only the sort value changes — existing order is untouched.",
 	"settings.newProjectPositionTop": "Top",
 	"settings.newProjectPositionBottom": "Bottom",
