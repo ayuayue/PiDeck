@@ -247,7 +247,9 @@ export class SessionDisplayPaging {
 			const end = turnStarts[Math.min(turnStarts.length, boundedTurnCount - 1)] ?? total;
 			return this.readTurnPageAfterCore(index, agentId, start, Math.max(start + 1, end), options.entryRendererTypes ?? []);
 		}
-		const boundedBefore = beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition + Number(Boolean(options?.includeBeforeEntry))) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById);
+		// An inclusive jump keeps the whole requested turn, not a user bubble without its answer.
+		const jumpTurnEnd = options?.includeBeforeEntry && targetPosition !== undefined ? (collectTurnStartIndices(index.activeMessageEntries, total).find((position) => position > targetPosition) ?? total) : undefined;
+		const boundedBefore = jumpTurnEnd ?? (beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById));
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。
 		if (boundedBefore === null) {
 			return { messages: [], total, nextBefore: null, nextBeforeEntryId: undefined, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };

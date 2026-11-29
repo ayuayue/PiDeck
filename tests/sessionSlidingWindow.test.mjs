@@ -74,6 +74,10 @@ test("file reader and renderer budget traverse 1500 turns in both directions", a
 		const entries = [{ type: "session", id: "header", version: 3 }];
 		for (let i = 0; i < 3000; i++) entries.push({ type: "message", id: "e" + i, parentId: i ? "e" + (i - 1) : "header", message: { role: i % 2 ? "assistant" : "user", content: [{ type: "text", text: "body " + i + "x".repeat(2000) }] } });
 		await writeFile(path, entries.map((e) => JSON.stringify(e)).join("\n"));
+		const targetPage = await reader().readSessionDisplayTurnPage(path, "test", undefined, 32, "e198", { includeBeforeEntry: true });
+		assert.ok(ids(targetPage.messages).includes("e198"), "jump page contains user turn 100");
+		assert.ok(ids(targetPage.messages).includes("e199"), "jump page must not cut off the requested answer");
+		assert.ok(!ids(targetPage.messages).includes("e200"), "next turn remains behind the newer cursor");
 		await traverse(path, t);
 	} finally {
 		await rm(dir, { recursive: true, force: true });

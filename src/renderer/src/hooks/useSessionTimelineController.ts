@@ -683,6 +683,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		jumpSettleInterruptedRef,
 		jumpNonceRef,
 		hasEarlierPages,
+		hasNewerPages: Boolean(diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId),
 		isSurfaceLoading,
 		escapeAutoScroll,
 		markProgrammaticScroll,
@@ -893,7 +894,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const fetchJumpPageOnce = useJumpPageFetch({
 		sessionId: options.sessionId,
 		revision: cachedEntry?.revision,
-		isRequestCurrent: () => ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === jumpRequestGeneration,
+		isRequestCurrent: (request) => ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === jumpRequestGeneration && pendingJumpRef.current === request,
 		readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
 		prependHistoryPage,
 		setPendingJump,
@@ -987,6 +988,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		setPendingJump({
 			ownerKey: pendingJump.ownerKey,
 			value: {
+				...pendingJump.value,
 				messageId: pendingJump.value.messageId,
 				expandAttempts: action.kind === "expand" ? pendingJump.value.expandAttempts + 1 : pendingJump.value.expandAttempts,
 				loadAttempts: action.kind === "load-page" ? pendingJump.value.loadAttempts + 1 : pendingJump.value.loadAttempts,

@@ -45,7 +45,7 @@ import { resolveFreshTailIds } from "../../lib/pinTurnScroll";
 import { chatContentWidthStyle } from "./chatContentWidth";
 import { useSessionVisionBridgeExpected } from "../../hooks/useSessionVisionBridgeExpected";
 import { useAcpHistoryRestorePending } from "../../hooks/useAcpRestoreHint";
-import { findAgentRunIndexByItemId, resolveAnchoredTurnWindow } from "./timeline/turnRenderWindow";
+import { findAgentRunIndexByItemId } from "./timeline/turnRenderWindow";
 import { VirtualRunList } from "./timeline/VirtualRunList";
 import { isRenderableRunItem } from "./timeline/virtualTimelinePolicy";
 import { REVEAL_TIMELINE_ENTRY_EVENT, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS } from "../../hooks/timeline/timelineRevealChannel";
@@ -472,13 +472,10 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// The complete loaded history feeds VirtualRunList; only its visible rows become DOM nodes.
 	// This keeps scroll geometry stable while retaining bounded message-page reads.
 	//
-	// 只在尚未落位的刻度跳转期间裁成锚点窗口；普通阅读始终保留完整数据范围，
-	// 由 VirtualRunList 虚拟化 DOM。这样滚动时总高度稳定，不再随窗口扩展而改变。
+	// Payloads are already bounded. Keep TanStack's coordinate space intact and
+	// reveal an offscreen target with pinnedRunKeys instead of slicing/re-expanding the list.
 	const followingForTurnWindow = controller.autoScroll && !controller.jumpPending;
-	// Keep the virtualizer's item count stable while scrolling; it already mounts only visible rows.
-	const turnWindowTurns = 0;
-	const windowAnchorId = controller.jumpPending ? controller.jumpAnchorMessageId : null;
-	const displayRuns = useMemo(() => resolveAnchoredTurnWindow(reconciledRuns, turnWindowTurns, windowAnchorId), [reconciledRuns, turnWindowTurns, windowAnchorId]);
+	const displayRuns = reconciledRuns;
 	useEffect(() => {
 		// Returning to follow mode releases the temporary multi-select full-run retention.
 		if (!multiSelectOpen && followingForTurnWindow) setRetainFullRuns(false);

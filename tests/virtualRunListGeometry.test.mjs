@@ -115,6 +115,9 @@ function listHarness() {
 		get options() {
 			return options;
 		},
+		get keys() {
+			return instance.getVirtualItems().map((item) => item.key);
+		},
 		get indexes() {
 			return instance.getVirtualIndexes();
 		},
@@ -197,6 +200,35 @@ test("layout switching restores the pre-mutation anchor, not the replacement geo
 		assert.equal(h.viewport.scrollTop, 740);
 	} finally {
 		boundary?.componentWillUnmount?.();
+		h.unmount();
+	}
+});
+
+test("same-count page replacement invalidates TanStack's keyed measurements", () => {
+	const h = listHarness();
+	try {
+		h.render();
+		assert.ok(h.keys.includes(":run-0"));
+		const previousKey = h.options.getItemKey;
+		h.render({ runs: Array.from({ length: 14 }, (_, index) => ({ id: "other-" + index })) });
+		assert.ok(h.keys.includes(":other-0"), "new data must not retain old measurements by index");
+		assert.notEqual(h.options.getItemKey, previousKey);
+		const nextKey = h.options.getItemKey;
+		h.render({ runs: Array.from({ length: 14 }, (_, index) => ({ id: "other-" + index })) });
+		assert.equal(h.options.getItemKey, nextKey, "unchanged identities during streaming preserve memoization");
+	} finally {
+		h.unmount();
+	}
+});
+
+test("TanStack resize reports feed the same identity cache as estimateSize", () => {
+	const h = listHarness();
+	try {
+		h.render({ cacheKey: "session" });
+		const key = h.options.getItemKey(0);
+		h.options.onChange({ getVirtualItems: () => [{ key, index: 0, size: 1234 }], itemSizeCache: new Map([[key, 1234]]) });
+		assert.equal(h.options.estimateSize(0), 1234);
+	} finally {
 		h.unmount();
 	}
 });

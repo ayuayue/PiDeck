@@ -20,6 +20,8 @@ export type TimelineJumpRequest = {
 	domWaitFrames?: number;
 	/** 已经按 entryId 取过一次页：失败也不再取，交给扩窗与放弃（否则每次 effect 重跑都发一次 IPC）。 */
 	pageFetched?: boolean;
+	/** Exact-entry IPC owns the request until its response commits or fails. */
+	pageFetching?: boolean;
 };
 export type TaggedTimelineJumpRequest = { ownerKey: string; value: TimelineJumpRequest };
 
@@ -37,6 +39,7 @@ export interface TimelineJumpNavigationOptions {
 	jumpSettleInterruptedRef: RefObject<boolean>;
 	jumpNonceRef: RefObject<number>;
 	hasEarlierPages: boolean;
+	hasNewerPages?: boolean;
 	isSurfaceLoading: boolean;
 	escapeAutoScroll: () => void;
 	markProgrammaticScroll: (durationMs?: number) => void;
@@ -78,6 +81,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		jumpSettleInterruptedRef,
 		jumpNonceRef,
 		hasEarlierPages,
+		hasNewerPages,
 		isSurfaceLoading,
 		escapeAutoScroll,
 		markProgrammaticScroll,
@@ -248,7 +252,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			// 扩窗（只多挂轮次）永远挂不出这些节点。先请求包含它的 TurnRow 展开折叠，
 			// 再由下面的 pendingJump 重试循环完成落位。
 			if (index >= 0) requestTimelineReveal(targetNodeId);
-			const hasMorePages = hasEarlierPages;
+			const hasMorePages = hasEarlierPages || Boolean(hasNewerPages);
 			// 冷会话（消息还没上屏 / 首屏仍在加载）里 index<0 不等于「目标不存在」：挂起跳转，
 			// 等数据到达后由 pendingJump effect 落位。旧实现这里直接 return，宿主插件按 entryId
 			// 导航到尚未加载完消息的会话时静默失效（#401 复审 P0）。
@@ -263,7 +267,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				value: { messageId, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
 			});
 		},
-		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],
+		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, hasNewerPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],
 	);
 
 	/**

@@ -1529,6 +1529,19 @@ test("runtime reader crosses the budget in both directions without dropping requ
 	assert.equal(entry().messages[0].meta.entryId, "e2000");
 });
 
+test("disk jump atom replaces payload and both cursors together", () => {
+	const atoms = loadAtoms(),
+		store = createStore();
+	const make = (n) => ({ ...chatMessage("m" + n, "user", "turn" + n), meta: { entryId: "e" + n } });
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", source: "disk", messages: [make(700)], page: { total: 1400, nextBefore: 1380, nextBeforeEntryId: "e691" } });
+	const current = store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId: "session-a", expectedRevision: current.revision, replace: true, page: { total: 1400, messages: [make(99), make(100)], nextBefore: 196, nextBeforeEntryId: "e99", nextAfterEntryId: "e100", indexVersion: "1:10000" } }), true);
+	const replaced = store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	assert.equal(replaced.page.nextBefore, 196);
+	assert.equal(replaced.page.nextAfterEntryId, "e100");
+	assert.equal(replaced.messages[1].meta.entryId, "e100");
+});
+
 test("runtime slideOut keeps growing history without rewriting the source cursor", () => {
 	const atoms = loadAtoms();
 	const store = createStore();

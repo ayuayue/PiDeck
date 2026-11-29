@@ -49,7 +49,7 @@ const pending = (messageId, overrides = {}) => ({
 	value: { messageId, expandAttempts: 0, loadAttempts: 0, nonce: 1, ...overrides },
 });
 
-test("入口给 entryId：一次取页，before=undefined、pageSize=200、beforeEntryId 原样", async () => {
+test("入口给 entryId：一次取页，before=undefined、有界 pageSize、beforeEntryId 原样", async () => {
 	const { ports, calls } = makePorts();
 	const fetchOnce = useJumpPageFetch(ports);
 	const started = fetchOnce(pending("e-target"), "owner-A");
@@ -170,6 +170,57 @@ test("prepend 一次成功时不清前缀：别把用户翻出来的历史白白
 	const { ports, calls } = makePorts();
 	useJumpPageFetch(ports)(pending("e-target"), "owner-A", false);
 	await new Promise((resolve) => setTimeout(resolve, 10));
+
 	assert.equal(calls.prepend.length, 1);
 	assert.equal(calls.clear.length, 0, "第一次就成功时不该清");
+});
+
+/** A completed marker is not evidence that the file response has arrived. */
+test("pending entry page owns retries until the delayed response commits", async () => {
+	let finish;
+	const { ports, calls } = makePorts({
+		readRecordMessagePage: () =>
+			new Promise((resolve) => {
+				finish = resolve;
+			}),
+	});
+	const fetch = useJumpPageFetch(ports);
+	assert.equal(fetch(pending("e-target"), "owner-A", false), true);
+	const inFlight = calls.setPending[0];
+	assert.equal(fetch(inFlight, "owner-A", false), true, "must wait, not start a competing backfill");
+	finish({ messages: [], nextBefore: null });
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	let state = inFlight;
+	for (const update of calls.setPending.slice(1)) state = typeof update === "function" ? update(state) : update;
+	assert.equal(state.value.pageFetching, false);
+	assert.equal(state.value.pageFetched, true);
+	assert.equal(fetch(state, "owner-A", false), false, "resolved response releases the pending effect");
+});
+
+/** Late completion of an old click must neither install its page nor release the new click. */
+test("a superseded jump cannot commit or release its replacement request", async () => {
+	let finish, state;
+	const calls = [];
+	const ports = makePorts({
+		isRequestCurrent: (request) => state === request,
+		setPendingJump: (next) => {
+			state = typeof next === "function" ? next(state) : next;
+		},
+		readRecordMessagePage: () =>
+			new Promise((resolve) => {
+				finish = resolve;
+			}),
+		prependHistoryPage: (page) => {
+			calls.push(page);
+			return true;
+		},
+	}).ports;
+	useJumpPageFetch(ports)(pending("old-entry"), "owner-A", false);
+	const replacement = pending("new-entry", { nonce: 10, pageFetching: true });
+	state = replacement;
+	finish({ messages: [], nextBefore: null });
+	await new Promise((resolve) => setTimeout(resolve, 10));
+	assert.equal(calls.length, 0);
+	assert.equal(state, replacement);
+	assert.equal(state.value.pageFetching, true);
 });

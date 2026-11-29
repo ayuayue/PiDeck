@@ -357,12 +357,15 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		const entry = entriesRef.current[index];
 		return resolveRunHeight(resolvedHeightsRef.current, entry ? getRunIdRef.current(entry.run) : "", VIRTUAL_ESTIMATED_RUN_HEIGHT);
 	}, []);
+	// TanStack memoizes measurements by callback identity, not the mutable ref contents.
+	// Replace that callback only when keyed order changes, including same-count page swaps.
+	const itemOrderKey = JSON.stringify(virtualEntries.map((entry) => getRunId(entry.run)));
 	const getItemKey = useCallback(
 		(index: number) => {
 			const entry = entriesRef.current[index];
 			return entry ? `${cacheKey ?? ""}:${getRunIdRef.current(entry.run) || index}` : index;
 		},
-		[cacheKey],
+		[cacheKey, itemOrderKey],
 	);
 
 	/**
@@ -409,9 +412,9 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			// 结果，把它当“实测”写进分桶会把估值固化成「该宽度的精确实测」，之后宽度来回切
 			// 时这份桶值会压过最近邻外推，直到该行再次挂载才被真实测量覆盖。
 			for (const item of instance.getVirtualItems()) {
-				if (typeof item.key !== "string" || !item.key) continue;
 				if (!instance.itemSizeCache.has(item.key)) continue;
-				recordHeight(item.key, width, item.size);
+				const entry = entriesRef.current[item.index];
+				if (entry && getItemKey(item.index) === item.key) recordHeight(getRunIdRef.current(entry.run), width, item.size);
 			}
 		},
 	});
