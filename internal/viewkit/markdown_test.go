@@ -6,9 +6,46 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func TestMarkdownHostInteraction(t *testing.T) {
+	const target = "https://example.com/guide"
+	var links, images []string
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return MarkdownLive(nil, func() string {
+			return "[Open guide](" + target + ")\n\n<img src=\"asset:picture.png\" alt=\"Illustration\" width=\"40\" height=\"40\">"
+		}, nil, 0, 0, core.Style{}, nil, MarkdownBehavior{
+			OnLinkPress:  func(e textview.LinkPressEvent) { links = append(links, e.URL) },
+			OnImagePress: func(image textview.Image) { images = append(images, image.Src) },
+		})
+	}, nsgotest.Size(800, 600))
+	link := screen.Find("text:Open guide")
+	screen.PressAt("text:Open guide", core.Point{X: 5, Y: link.Frame.Size.Height / 2})
+	screen.Press("label:Illustration")
+	if strings.Join(links, "|") != target || strings.Join(images, "|") != "asset:picture.png" {
+		t.Fatalf("host callbacks received links=%q images=%q", links, images)
+	}
+	if len(screen.OpenedURLs) != 0 {
+		t.Fatalf("host-handled links also opened automatically: %q", screen.OpenedURLs)
+	}
+}
+
+func TestMarkdownDefaultLinkOpening(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("external URL assertions use the headless platform")
+	}
+	const target = "https://example.com/guide"
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		return Markdown("[Open guide]("+target+")", nil, false)
+	})
+	screen.Press("text:Open guide")
+	if strings.Join(screen.OpenedURLs, "|") != target {
+		t.Fatalf("default opened URLs = %q, want %q", screen.OpenedURLs, target)
+	}
+}
 
 func TestMarkdownReadingScale(t *testing.T) {
 	for _, size := range []core.Points{0, 16, 20} {

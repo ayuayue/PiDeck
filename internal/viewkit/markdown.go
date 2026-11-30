@@ -40,8 +40,10 @@ func MarkdownWithCodeWrap(search *textview.Search, text string, streaming func()
 
 // MarkdownBehavior lets a host decorate document references and handle their clicks.
 type MarkdownBehavior struct {
-	Document func(string) textview.Document
-	Span     func(textview.Custom) core.Span
+	Document     func(string) textview.Document
+	Span         func(textview.Custom) core.Span
+	OnLinkPress  func(textview.LinkPressEvent)
+	OnImagePress func(textview.Image)
 }
 
 // MarkdownLive reparses changing text without remounting the surrounding view.
@@ -130,11 +132,18 @@ func MarkdownLive(search *textview.Search, text func() string, streaming func() 
 			NoCodeBlockScrollbar: true,
 			CodeBlockActions:     []textview.CodeAction{{ID: textview.CopyAction, Label: apptext.T("复制")}},
 		}
-		if len(behavior) > 0 && behavior[0].Document != nil {
-			view.MarkdownFunc = nil
-			view.DocumentFunc = func() textview.Document { return behavior[0].Document(markdown()) }
-			view.CustomSpan = behavior[0].Span
-			view.OpenLinks = false
+		if len(behavior) > 0 {
+			b := behavior[0]
+			view.OnLinkPress, view.OnImagePress = b.OnLinkPress, b.OnImagePress
+			if b.OnLinkPress != nil {
+				view.OpenLinks = false
+			}
+			if b.Document != nil {
+				view.MarkdownFunc = nil
+				view.DocumentFunc = func() textview.Document { return b.Document(markdown()) }
+				view.CustomSpan = b.Span
+				view.OpenLinks = false
+			}
 		}
 		if wrapCode != nil && wrapCode() {
 			view.RenderCodeBlock = func(cx *core.Scope, code textview.CodeBlock) core.Node {

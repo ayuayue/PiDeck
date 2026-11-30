@@ -46,17 +46,6 @@ func previewHeight(cx *core.Scope) core.Points {
 	return core.Points(max(220, cx.Env().Window().Height-200))
 }
 
-// markdownPreview renders a Markdown file, its pictures resolved against the
-// file's own directory.
-func (a *app) markdownPreview(cx *core.Scope, p *filePreview) core.Node {
-	body := resolvePreviewImages(p.text, filepath.Dir(p.path))
-	return core.Scroll{Style: ui.FillRest, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.Symmetric(14, 18), Width: core.Pct(100)}, Children: []core.Node{
-			viewkit.MarkdownSized(body, func() bool { return false }, false, 14, 21, core.Style{}),
-		}},
-	}}
-}
-
 // prosePreview shows words a document holds, as selectable text.
 func (a *app) prosePreview(cx *core.Scope, p *filePreview) core.Node {
 	colors := ui.ColorsOf(cx)

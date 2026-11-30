@@ -84,6 +84,7 @@ func filePreviewKind(path string) string {
 // filePreview is what a preview shows, and everything it read to show it.
 type filePreview struct {
 	path, kind, err string
+	anchor          string
 	loading         bool
 
 	// text is a prose preview's body: Markdown as its file wrote it, or the
@@ -137,9 +138,13 @@ func (p *filePreview) kindLabel() string {
 // openFilePreview shows a file in the preview pane, reading what the kind
 // needs off the UI thread.
 func (a *app) openFilePreview(path, kind string) {
+	a.openFilePreviewAt(path, kind, "")
+}
+
+func (a *app) openFilePreviewAt(path, kind, anchor string) {
 	a.editor.navigation++
 	a.closePreviewAudio()
-	state := &filePreview{path: path, kind: kind, loading: true}
+	state := &filePreview{path: path, kind: kind, anchor: anchor, loading: true}
 	a.preview.Set(state)
 	if kind == previewAudio {
 		a.openPreviewAudio(path)
@@ -147,6 +152,7 @@ func (a *app) openFilePreview(path, kind string) {
 	a.openPane(panePreview)
 	go func() {
 		next, err := readFilePreview(path, kind)
+		next.anchor = anchor
 		next.loading = false
 		if err != nil {
 			next.err = err.Error()
