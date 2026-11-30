@@ -19,16 +19,138 @@ import (
 
 // piSettingLinesControl edits a list of strings as removable tags.
 func (a *app) piSettingLinesControl(spec piSettingSpec) core.Node {
+	if spec.Path == "defaultTools" {
+		return a.piDefaultToolsControl(spec)
+	}
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		return ui.TagInput{
 			Tags:        func() []string { return piStringSlice(a.piSettingValue(spec.Path)) },
 			OnChange:    func(tags []string) { a.setPiSetting(spec.Path, tags) },
-			Placeholder: apptext.T(piSettingDefaultText(spec)),
+			Placeholder: apptext.T("输入"),
 			Label:       apptext.T(spec.Label),
 			TestID:      piSettingID(spec.Path),
 			RemoveLabel: func(tag string) string { return apptext.T("移除 %s", tag) },
 			Style:       core.Style{Width: core.Pt(246), MaxWidth: core.Pct(100)},
 		}
+	})
+}
+
+// piDefaultToolNames is the built-in tool set pi documents. The separate tag
+// field below keeps extension names and +name/-name rules editable too.
+var piDefaultToolNames = []string{
+	"read", "bash", "edit", "write", "powershell", "grep", "find", "ls", "codemode", "tool_search",
+}
+
+func piDefaultToolName(value string) bool {
+	for _, name := range piDefaultToolNames {
+		if value == name {
+			return true
+		}
+	}
+	return false
+}
+
+func piDefaultToolOptions() []ui.Option[string] {
+	options := make([]ui.Option[string], 0, len(piDefaultToolNames))
+	for _, name := range piDefaultToolNames {
+		options = append(options, ui.Option[string]{Value: name, Label: name})
+	}
+	return options
+}
+
+func piDefaultToolCustomValues(value any) []string {
+	values := piStringSlice(value)
+	custom := make([]string, 0, len(values))
+	for _, value := range values {
+		if !piDefaultToolName(value) {
+			custom = append(custom, value)
+		}
+	}
+	return custom
+}
+
+func piDefaultToolKnownValues(value any) []string {
+	values := piStringSlice(value)
+	known := make([]string, 0, len(values))
+	for _, value := range values {
+		if piDefaultToolName(value) {
+			known = append(known, value)
+		}
+	}
+	return known
+}
+
+// piMergeDefaultToolValues changes one side of the editor without reordering
+// the other side. This matters because +name/-name entries are applied in
+// order by pi.
+func piMergeDefaultToolValues(current, known, custom []string) []string {
+	knownSet := make(map[string]bool, len(known))
+	for _, value := range known {
+		knownSet[value] = true
+	}
+	customSet := make(map[string]bool, len(custom))
+	for _, value := range custom {
+		customSet[value] = true
+	}
+	out := make([]string, 0, len(known)+len(custom))
+	for _, value := range current {
+		switch {
+		case piDefaultToolName(value):
+			if knownSet[value] {
+				out = append(out, value)
+				delete(knownSet, value)
+			}
+		case customSet[value]:
+			out = append(out, value)
+			delete(customSet, value)
+		}
+	}
+	for _, value := range known {
+		if knownSet[value] {
+			out = append(out, value)
+			delete(knownSet, value)
+		}
+	}
+	for _, value := range custom {
+		if customSet[value] {
+			out = append(out, value)
+			delete(customSet, value)
+		}
+	}
+	return out
+}
+
+func (a *app) piDefaultToolsControl(spec piSettingSpec) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		_ = a.piSetRev.Get()
+		current := piStringSlice(a.piSettingValue(spec.Path))
+		return core.View{Style: core.Style{Width: core.Pt(246), MaxWidth: core.Pct(100), Gap: 5}, Children: []core.Node{
+			ui.Combobox[string]{
+				Options:  piDefaultToolOptions(),
+				Multiple: true,
+				Value:    func() []string { return piDefaultToolKnownValues(a.piSettingValue(spec.Path)) },
+				OnChange: func(known []string) {
+					a.setPiSetting(spec.Path, piMergeDefaultToolValues(current, known, piDefaultToolCustomValues(a.piSettingValue(spec.Path))))
+				},
+				Placeholder: apptext.T("搜索"),
+				Empty:       apptext.T("没有匹配的内容"),
+				Label:       apptext.T(spec.Label),
+				TestID:      piSettingID(spec.Path),
+				Style:       settingsSelectStyle(),
+			},
+			ui.TagInput{
+				Tags: func() []string { return piDefaultToolCustomValues(a.piSettingValue(spec.Path)) },
+				OnChange: func(custom []string) {
+					a.setPiSetting(spec.Path, piMergeDefaultToolValues(current, piDefaultToolKnownValues(a.piSettingValue(spec.Path)), custom))
+				},
+				Accept:      func(value string) bool { return !piDefaultToolName(strings.TrimSpace(value)) },
+				Placeholder: apptext.T("自定义"),
+				Label:       apptext.T("自定义"),
+				TestID:      piSettingID(spec.Path) + "-custom",
+				RemoveLabel: func(tag string) string { return apptext.T("移除 %s", tag) },
+				Style:       core.Style{Width: core.Pct(100), MaxWidth: core.Pct(100)},
+			},
+		}}
 	})
 }
 
@@ -69,7 +191,7 @@ func (a *app) piStringListControl(spec piSettingSpec) core.Node {
 					next = append(next, tag)
 				}
 				a.setPiSetting(spec.Path, next)
-			}, Placeholder: apptext.T(piSettingDefaultText(spec)), Label: apptext.T(spec.Label), TestID: piSettingID(spec.Path),
+			}, Placeholder: apptext.T("输入"), Label: apptext.T(spec.Label), TestID: piSettingID(spec.Path),
 			RemoveLabel: func(tag string) string { return apptext.T("移除 %s", tag) },
 			Style:       core.Style{Width: core.Pt(246), MaxWidth: core.Pct(100)},
 		}

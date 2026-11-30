@@ -121,6 +121,57 @@ func testPiSettingsNumberInput(t *testing.T, dark bool) {
 	}
 }
 
+func TestPiDefaultToolsOffersChoicesAndKeepsCustomRules(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIDECK_V2_PI_CONFIG", dir)
+	t.Cleanup(configWrites.Wait)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"defaultTools":["read","bash","+codemode","-grep"]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := readPiSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var built *app
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(viewkit.Theme())
+		built = &app{cx: cx, piSet: settings, piSetRev: core.NewSignal(cx, 0)}
+		return core.View{Style: ui.FillRest.Merge(core.Style{FontFamily: cx.Theme().Sans, Padding: core.All(16)}),
+			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(420), Height: core.Pct(100)}, Children: []core.Node{built.settingsPi()}}}}
+	}, nsgotest.Size(960, 640), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
+	piExpandGroups(t, screen)
+	// Keep the target group in the viewport instead of depending on a fixed
+	// scroll offset while all settings groups are expanded.
+	screen.Press("text:模型与推理")
+	screen.Press("text:交互与队列")
+	screen.WaitFor("id:pi-setting-defaultTools", 5*time.Second)
+
+	if len(screen.Query(`id:pi-setting-defaultTools >> text:"read"`)) != 0 {
+		t.Fatal("the closed multi-select repeats a selected tool as field text")
+	}
+	if len(screen.Query(`id:pi-setting-defaultTools-custom >> text:"+codemode"`)) != 1 || len(screen.Query(`id:pi-setting-defaultTools-custom >> text:"-grep"`)) != 1 {
+		t.Fatal("custom tool rules are not shown in their separate editor")
+	}
+	screen.Press("id:pi-setting-defaultTools >> role:button")
+	screen.WaitFor("role:option read", 5*time.Second)
+	screen.Find("role:option bash")
+	screen.Find("role:option powershell")
+	if !screen.Find("role:option read").Props.Selected || !screen.Find("role:option bash").Props.Selected {
+		t.Fatal("saved built-in tools are not marked selected in the options")
+	}
+
+	screen.Press("role:option write")
+	configWrites.Wait()
+	got := piStringSlice(built.piSet.Values["defaultTools"])
+	want := []string{"read", "bash", "+codemode", "-grep", "write"}
+	if !piValueEqual(got, want) {
+		t.Fatalf("selecting a built-in tool changed the saved order or custom rules: got %v want %v", got, want)
+	}
+	if nsgotest.Target() != "" {
+		screen.Screenshot("settings-pi-default-tools-multiselect")
+	}
+}
+
 func TestPiSettingsSavesQueuedEditsInOrder(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PIDECK_V2_PI_CONFIG", dir)
