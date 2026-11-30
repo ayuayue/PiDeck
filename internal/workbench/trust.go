@@ -7,6 +7,8 @@ package workbench
 // built-in chat folder, are trusted; a folder added at runtime asks once.
 
 import (
+	"strings"
+
 	"example.com/pideck/internal/apptext"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
@@ -22,6 +24,20 @@ func trustKey(ws *workspace) string {
 	return ws.Target.key() + "|" + ws.Path
 }
 
+// trustKeysMatch keeps local trust compatible with Windows' case-insensitive
+// paths without changing the spelling already stored in config.
+func trustKeysMatch(a, b string) bool {
+	if a == b {
+		return true
+	}
+	targetA, pathA, okA := strings.Cut(a, "|")
+	targetB, pathB, okB := strings.Cut(b, "|")
+	if !okA || !okB || targetA != targetB || targetA != "" {
+		return false
+	}
+	return pathKey(pathA) == pathKey(pathB)
+}
+
 // projectTrusted reports whether the user allowed agents in a project.
 func (a *app) projectTrusted(ws *workspace) bool {
 	if ws == nil {
@@ -32,7 +48,7 @@ func (a *app) projectTrusted(ws *workspace) bool {
 	}
 	key := trustKey(ws)
 	for _, v := range a.cfg.TrustedProjects {
-		if v == key {
+		if trustKeysMatch(v, key) {
 			return true
 		}
 	}
@@ -49,7 +65,7 @@ func (a *app) trustProject(ws *workspace) {
 	if a.st != nil {
 		a.st.edit(func(c *config) {
 			for _, v := range c.TrustedProjects {
-				if v == key {
+				if trustKeysMatch(v, key) {
 					return
 				}
 			}
@@ -69,7 +85,7 @@ func (a *app) untrustProject(ws *workspace) {
 	key := trustKey(ws)
 	kept := a.cfg.TrustedProjects[:0]
 	for _, v := range a.cfg.TrustedProjects {
-		if v != key {
+		if !trustKeysMatch(v, key) {
 			kept = append(kept, v)
 		}
 	}
@@ -78,7 +94,7 @@ func (a *app) untrustProject(ws *workspace) {
 		a.st.edit(func(c *config) {
 			var out []string
 			for _, v := range c.TrustedProjects {
-				if v != key {
+				if !trustKeysMatch(v, key) {
 					out = append(out, v)
 				}
 			}

@@ -7,12 +7,29 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func TestProjectTrustMatchesWindowsPathCase(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows paths are case-insensitive")
+	}
+	path := t.TempDir()
+	ws := &workspace{Path: path, Target: localTarget}
+	a := &app{cfg: config{TrustedProjects: []string{"|" + strings.ToLower(path)}}}
+	if !a.projectTrusted(ws) {
+		t.Fatalf("saved trust for %q did not match %q", strings.ToLower(path), path)
+	}
+	a.untrustProject(ws)
+	if a.projectTrusted(ws) {
+		t.Fatal("revoking trust with different path casing did not stick")
+	}
+}
 
 func TestTrustGate(t *testing.T) {
 	if testing.Short() || nsgotest.Target() != "" {
