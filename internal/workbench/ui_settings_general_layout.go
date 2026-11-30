@@ -93,7 +93,7 @@ func (a *app) generalSessionSettings() core.Node {
 
 func (a *app) generalSidebarSettings() core.Node {
 	return setGroup("侧栏与会话列表",
-		setRow("项目排序", "置顶项目始终在最前；手动顺序可在项目菜单中用“上移项目”“下移项目”调整。",
+		setRow("项目排序", "置顶项目始终在最前；手动顺序可拖动项目行，或用“上移项目”“下移项目”调整。",
 			ui.Select[string]{Options: []ui.Option[string]{
 				{Value: "recent", Label: apptext.T("最近活动")}, {Value: "created", Label: apptext.T("创建时间")},
 				{Value: "title", Label: apptext.T("名称")}, {Value: "manual", Label: apptext.T("手动")},

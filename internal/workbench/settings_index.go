@@ -48,7 +48,7 @@ var settingsIndex = []settingEntry{
 	{"general", "扫描所有项目", "scan all folders sessions"},
 	{"general", "关闭窗口时留在托盘", "tray close window quit"},
 	{"general", "一轮完成时通知", "notification done turn"},
-	{"general", "提问或等待确认时通知", "notification waiting ask question permission 提问 确认"},
+	{"general", "提问、等待确认或自动重试时通知", "notification waiting retry ask question permission 提问 确认 重试"},
 	{"general", "只在窗口隐藏时通知", "notify hidden focus"},
 	{"general", "匿名使用统计", "telemetry analytics posthog usage privacy 遥测 统计"},
 	{"general", "工具安全门", "security gate tool policy bash confirm deny workspace 安全 拦截 确认"},
@@ -83,6 +83,7 @@ var settingsIndex = []settingEntry{
 	{"look", "明暗模式", "appearance system light dark 明暗 跟随系统 浅色 深色"},
 	{"look", "配色", "theme appearance color light dark side toggle 明暗 深浅 切换"},
 	{"look", "输入框底部指标", "composer footer metrics turns reply speed cache tokens context cost status 底部 指标 轮次 回复 缓存 上下文 费用"},
+	{"look", "速度计时方式", "reply timing streaming end-to-end ttft 流式 端到端 首输出 速度 计时"},
 	{"look", "减弱动效", "accessibility reduce effects motion animation 减少动画"},
 	{"look", "代码块自动换行", "code wrap markdown 自动换行"},
 	{"look", "壁纸可见度", "background opacity visibility transparency 透明度 壁纸 背景 可见度"},
@@ -153,6 +154,10 @@ var settingsIndex = []settingEntry{
 	{"data", "诊断日志", "diagnostics logs manage 日志 管理 清理"},
 	{"about", "检查更新", "update check version"},
 	{"about", "版本", "version about"},
+}
+
+func init() {
+	settingsIndex = append(settingsIndex, piSettingSearchEntries()...)
 }
 
 // searchSettings finds the settings a query names, and the sections a

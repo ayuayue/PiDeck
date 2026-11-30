@@ -94,6 +94,9 @@ func TestParsePiCatalogHTMLReadsCardsAndTotal(t *testing.T) {
 	if first.InstallSource != "npm:alpha-tool" || first.PageURL != "https://pi.dev/packages/alpha-tool" {
 		t.Fatalf("first item metadata = %+v", first)
 	}
+	if first.Downloads != 12345 || first.Updated != 1700000000000 {
+		t.Fatalf("catalog usage metadata = %+v", first)
+	}
 	if len(first.Types) != 2 || first.Types[0] != "extension" || first.Types[1] != "theme" {
 		t.Fatalf("first types = %v", first.Types)
 	}
@@ -160,14 +163,16 @@ func TestPiStoreDialogShowsInstallAndRemoveStates(t *testing.T) {
 	screen.WaitFor("id:pi-store-row-new-tool", 5*time.Second)
 	screen.WaitFor("id:pi-store-install-new-tool", 5*time.Second)
 	screen.WaitFor("id:pi-store-row-old-tool", 5*time.Second)
+	if screen.Exists("id:pi-store-install-old-tool") {
+		t.Fatal("an installed package still offers install")
+	}
+	screen.Press("id:pi-store-installed-tab")
 	screen.WaitFor("id:pi-store-installed-npm-old-tool", 5*time.Second)
 	screen.WaitFor("id:pi-store-remove-npm-old-tool", 5*time.Second)
 	screen.WaitFor("id:pi-store-update-npm-old-tool", 5*time.Second)
 	screen.WaitFor("id:pi-store-local", 5*time.Second)
 	screen.WaitFor("id:pi-store-update-all", 5*time.Second)
-	if len(screen.Query("id:pi-store-install-old-tool")) != 0 {
-		t.Fatal("an installed package still offers install")
-	}
+	screen.WaitFor("id:pi-store-home-npm-old-tool", 5*time.Second)
 	if len(screen.Query("text:已安装")) == 0 {
 		t.Fatal("no installed badge")
 	}

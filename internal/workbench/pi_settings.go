@@ -2,8 +2,9 @@
 
 package workbench
 
-// pi's own settings.json, for the fields the app can show as controls.
-// Everything else in the file is kept as it was.
+// pi owns settings.json. PiDeck reads the documented user-facing fields,
+// shows pi's effective defaults for absent fields, and merges edits back into
+// the latest file so unknown settings and external edits remain intact.
 
 import (
 	"encoding/json"
@@ -11,11 +12,15 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// piSettings is the part of pi's settings the app edits.
 type piSettings struct {
+	Values  map[string]any
+	Present map[string]bool
+	Drafts  map[string]*core.Signal[string]
+	// These fields are a read-compatible projection retained for older callers.
 	HideThinking      bool
 	QuietStartup      bool
 	CollapseChangelog bool
@@ -40,49 +45,95 @@ func piSettingsPath() string {
 	return filepath.Join(dir, "settings.json")
 }
 
-// readPiSettings reads the editable fields, defaulting what is missing.
+func piSettingsFromRoot(root map[string]any, loaded bool) piSettings {
+	settings := piSettings{Values: map[string]any{}, Present: map[string]bool{}, Loaded: loaded}
+	for _, spec := range piSettingSpecs() {
+		if value, ok := piLookup(root, spec.Path); ok {
+			settings.Values[spec.Path] = value
+			settings.Present[spec.Path] = true
+		} else {
+			settings.Values[spec.Path] = piDefaultValue(spec)
+		}
+	}
+	return syncLegacyPiSettings(settings)
+}
+
+func syncLegacyPiSettings(settings piSettings) piSettings {
+	get := func(path string) any { return settings.Values[path] }
+	settings.HideThinking, _ = get("hideThinkingBlock").(bool)
+	settings.QuietStartup, _ = get("quietStartup").(bool)
+	settings.CollapseChangelog, _ = get("collapseChangelog").(bool)
+	settings.DefaultThinking, _ = get("defaultThinkingLevel").(string)
+	settings.RetryEnabled, _ = get("retry.enabled").(bool)
+	settings.RetryMax = intField(get("retry.maxRetries"))
+	settings.CompactionEnabled, _ = get("compaction.enabled").(bool)
+	settings.ReserveTokens = intField(get("compaction.reserveTokens"))
+	settings.KeepRecentTokens = intField(get("compaction.keepRecentTokens"))
+	return settings
+}
+
+// readPiSettings reads every stable, user-facing field in pi's schema. A
+// missing field is represented by its built-in default in Values.
 func readPiSettings() (piSettings, error) {
-	out := piSettings{RetryEnabled: true, CompactionEnabled: true}
 	path := piSettingsPath()
 	if path == "" {
-		return out, fmt.Errorf("找不到 pi 的配置目录")
+		return piSettingsFromRoot(nil, false), fmt.Errorf("找不到 pi 的配置目录")
 	}
 	raw, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		return out, nil
+		return piSettingsFromRoot(nil, false), nil
 	}
 	if err != nil {
-		return out, err
+		return piSettingsFromRoot(nil, false), err
 	}
 	var root map[string]any
 	if err := json.Unmarshal(raw, &root); err != nil {
-		return out, fmt.Errorf("settings.json 不是有效的 JSON：%w", err)
+		return piSettingsFromRoot(nil, false), fmt.Errorf("settings.json 不是有效的 JSON：%w", err)
 	}
-	out.Loaded = true
-	out.HideThinking, _ = root["hideThinkingBlock"].(bool)
-	out.QuietStartup, _ = root["quietStartup"].(bool)
-	out.CollapseChangelog, _ = root["collapseChangelog"].(bool)
-	out.DefaultThinking, _ = root["defaultThinkingLevel"].(string)
-	if retry, _ := root["retry"].(map[string]any); retry != nil {
-		if enabled, ok := retry["enabled"].(bool); ok {
-			out.RetryEnabled = enabled
-		}
-		out.RetryMax = intField(retry["maxRetries"])
+	if root == nil {
+		root = map[string]any{}
 	}
-	if compaction, _ := root["compaction"].(map[string]any); compaction != nil {
-		if enabled, ok := compaction["enabled"].(bool); ok {
-			out.CompactionEnabled = enabled
-		}
-		out.ReserveTokens = intField(compaction["reserveTokens"])
-		out.KeepRecentTokens = intField(compaction["keepRecentTokens"])
-	}
-	return out, nil
+	return piSettingsFromRoot(root, true), nil
 }
 
-// savePiSettings merges only fields changed by this edit into the latest file.
-func savePiSettings(before, s piSettings) error {
+func piSettingsValuesEqual(a, b piSettings) bool {
+	if len(a.Values) != len(b.Values) {
+		return false
+	}
+	for key, value := range a.Values {
+		if !piValueEqual(value, b.Values[key]) {
+			return false
+		}
+	}
+	return true
+}
+
+func clonePiSettings(in piSettings) piSettings {
+	out := in
+	out.Values = piCloneSettingsValues(in.Values)
+	out.Present = mapsClone(in.Present)
+	return out
+}
+
+func mapsClone(in map[string]bool) map[string]bool {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]bool, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
+}
+
+// savePiSettings merges the changed values into the latest file. Missing
+// concrete-default fields are materialized on any save; fields that have no
+// literal default stay absent. Existing values written by another process win
+// unless this edit changed that same field.
+func savePiSettings(before, settings piSettings) error {
 	piSettingsFileMu.Lock()
 	defer piSettingsFileMu.Unlock()
+	settings = legacyPiEdits(before, settings)
 	path := piSettingsPath()
 	if path == "" {
 		return fmt.Errorf("找不到 pi 的配置目录")
@@ -98,50 +149,26 @@ func savePiSettings(before, s piSettings) error {
 	if root == nil {
 		root = map[string]any{}
 	}
-	if s.HideThinking != before.HideThinking {
-		root["hideThinkingBlock"] = s.HideThinking
-	}
-	if s.QuietStartup != before.QuietStartup {
-		root["quietStartup"] = s.QuietStartup
-	}
-	if s.CollapseChangelog != before.CollapseChangelog {
-		root["collapseChangelog"] = s.CollapseChangelog
-	}
-	if s.DefaultThinking != before.DefaultThinking {
-		if s.DefaultThinking == "" {
-			delete(root, "defaultThinkingLevel")
-		} else {
-			root["defaultThinkingLevel"] = s.DefaultThinking
+	for _, spec := range piSettingSpecs() {
+		current, hasCurrent := settings.Values[spec.Path]
+		previous, hadPrevious := before.Values[spec.Path]
+		_, exists := piLookup(root, spec.Path)
+		if !hasCurrent {
+			if hadPrevious {
+				piDelete(root, spec.Path)
+			}
+			continue
 		}
-	}
-	if s.RetryEnabled != before.RetryEnabled || s.RetryMax != before.RetryMax {
-		retry, _ := root["retry"].(map[string]any)
-		if retry == nil {
-			retry = map[string]any{}
+		if !hadPrevious {
+			previous = piDefaultValue(spec)
 		}
-		if s.RetryEnabled != before.RetryEnabled {
-			retry["enabled"] = s.RetryEnabled
+		if !piValueEqual(current, previous) {
+			piStore(root, spec.Path, piClone(current))
+			continue
 		}
-		if s.RetryMax != before.RetryMax {
-			setInt(retry, "maxRetries", s.RetryMax)
+		if spec.Materialize && !exists {
+			piStore(root, spec.Path, piClone(current))
 		}
-		root["retry"] = retry
-	}
-	if s.CompactionEnabled != before.CompactionEnabled || s.ReserveTokens != before.ReserveTokens || s.KeepRecentTokens != before.KeepRecentTokens {
-		compaction, _ := root["compaction"].(map[string]any)
-		if compaction == nil {
-			compaction = map[string]any{}
-		}
-		if s.CompactionEnabled != before.CompactionEnabled {
-			compaction["enabled"] = s.CompactionEnabled
-		}
-		if s.ReserveTokens != before.ReserveTokens {
-			setInt(compaction, "reserveTokens", s.ReserveTokens)
-		}
-		if s.KeepRecentTokens != before.KeepRecentTokens {
-			setInt(compaction, "keepRecentTokens", s.KeepRecentTokens)
-		}
-		root["compaction"] = compaction
 	}
 	data, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
@@ -150,41 +177,95 @@ func savePiSettings(before, s piSettings) error {
 	return writeFileAtomic(path, append(data, '\n'), 0o600)
 }
 
-// setInt sets a positive number, or removes it.
-func setInt(m map[string]any, key string, n int) {
-	if n > 0 {
-		m[key] = n
-		return
+func legacyPiEdits(before, settings piSettings) piSettings {
+	settings = clonePiSettings(settings)
+	if settings.Values == nil {
+		settings.Values = map[string]any{}
 	}
-	delete(m, key)
+	fields := []struct {
+		path string
+		old  any
+		new  any
+	}{
+		{"hideThinkingBlock", before.HideThinking, settings.HideThinking},
+		{"quietStartup", before.QuietStartup, settings.QuietStartup},
+		{"collapseChangelog", before.CollapseChangelog, settings.CollapseChangelog},
+		{"defaultThinkingLevel", before.DefaultThinking, settings.DefaultThinking},
+		{"retry.enabled", before.RetryEnabled, settings.RetryEnabled},
+		{"retry.maxRetries", before.RetryMax, settings.RetryMax},
+		{"compaction.enabled", before.CompactionEnabled, settings.CompactionEnabled},
+		{"compaction.reserveTokens", before.ReserveTokens, settings.ReserveTokens},
+		{"compaction.keepRecentTokens", before.KeepRecentTokens, settings.KeepRecentTokens},
+	}
+	for _, field := range fields {
+		if !piValueEqual(field.old, field.new) {
+			if _, exists := settings.Values[field.path]; exists || before.Values == nil {
+				settings.Values[field.path] = field.new
+			}
+		}
+	}
+	return syncLegacyPiSettings(settings)
 }
 
-// loadPiSettings reads the file into the app, for the settings page.
 func (a *app) loadPiSettings() {
 	s, err := readPiSettings()
 	if err != nil {
 		a.piSetErr = err.Error()
+		a.piSetRev.Update(func(n int) int { return n + 1 })
 		return
 	}
-	a.piSet = s
+	a.piSet = syncLegacyPiSettings(s)
 	a.piSetErr = ""
-	a.piRetryText.Set(modelNumber(s.RetryMax))
-	a.piReserveText.Set(modelNumber(s.ReserveTokens))
-	a.piKeepText.Set(modelNumber(s.KeepRecentTokens))
 	a.piSetRev.Update(func(n int) int { return n + 1 })
 }
 
-// updatePiSettings changes one field and saves edits in order off the UI thread.
+func (a *app) piSettingValue(path string) any {
+	if value, ok := a.piSet.Values[path]; ok {
+		return value
+	}
+	if spec, ok := piSettingSpecByPath(path); ok {
+		return piDefaultValue(spec)
+	}
+	return nil
+}
+
+func (a *app) setPiSetting(path string, value any) {
+	a.updatePiSettings(func(settings *piSettings) {
+		if settings.Values == nil {
+			settings.Values = map[string]any{}
+		}
+		settings.Values[path] = piClone(value)
+		if settings.Present == nil {
+			settings.Present = map[string]bool{}
+		}
+		settings.Present[path] = true
+	})
+}
+
+func (a *app) resetPiSetting(path string) {
+	a.updatePiSettings(func(settings *piSettings) {
+		delete(settings.Values, path)
+		delete(settings.Present, path)
+	})
+}
+
+// updatePiSettings changes one field and saves edits in order off the UI
+// thread. The optimistic value is safe because settings.json is re-read by
+// every worker before it writes.
 func (a *app) updatePiSettings(fn func(*piSettings)) {
 	before := a.piSet
-	s := before
-	fn(&s)
-	if s == before {
+	settings := clonePiSettings(before)
+	if settings.Values == nil {
+		settings.Values = map[string]any{}
+	}
+	fn(&settings)
+	settings = legacyPiEdits(before, settings)
+	if piSettingsValuesEqual(before, settings) {
 		return
 	}
 	done := make(chan struct{})
-	s.saveDone = done
-	a.piSet, a.piSetErr = s, ""
+	settings.saveDone = done
+	a.piSet, a.piSetErr = syncLegacyPiSettings(settings), ""
 	a.piSetRev.Update(func(n int) int { return n + 1 })
 	configWrites.Add(1)
 	go func() {
@@ -193,7 +274,7 @@ func (a *app) updatePiSettings(fn func(*piSettings)) {
 		if before.saveDone != nil {
 			<-before.saveDone
 		}
-		err := savePiSettings(before, s)
+		err := savePiSettings(before, settings)
 		a.cx.Post(func() {
 			if a.piSet.saveDone == done {
 				if err != nil {

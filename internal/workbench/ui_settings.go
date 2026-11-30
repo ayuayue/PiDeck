@@ -183,6 +183,8 @@ func (a *app) loadSettingsSection(id string) {
 		// The built-in account's balance is a network read, so it refreshes
 		// when the section opens rather than on every redraw.
 		a.tdRefresh()
+	case "pi":
+		a.loadPiSettings()
 	case "credentials":
 		a.loadAuth()
 		a.loadAuthMethods()

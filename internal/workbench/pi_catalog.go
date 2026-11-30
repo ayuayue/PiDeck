@@ -27,6 +27,8 @@ type piCatalogItem struct {
 	Types         []string
 	InstallSource string // npm:<name> or git:github.com/<owner>/<repo>
 	PageURL       string
+	Downloads     int64
+	Updated       int64
 }
 
 // piCatalogPage is one page of results.
@@ -120,6 +122,9 @@ func parsePiCatalogHTML(raw string) ([]piCatalogItem, int, int) {
 			PageURL: resolveCatalogURL(submatch(piCatalogPageRe, body)),
 		}
 		item.Description = decodeCatalogText(stripCatalogTags(submatch(piCatalogDescRe, body)))
+		item.Downloads, _ = strconv.ParseInt(packageAttr(tag, "data-package-downloads"), 10, 64)
+		item.Updated, _ = strconv.ParseInt(packageAttr(tag, "data-package-date"), 10, 64)
+		item.Downloads = max(0, item.Downloads)
 		if strings.TrimSpace(submatch(piCatalogNPMRe, body)) != "" {
 			item.InstallSource = "npm:" + item.Name
 		} else if repo := submatch(piCatalogGitRe, body); repo != "" {

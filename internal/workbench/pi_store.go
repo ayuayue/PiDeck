@@ -17,15 +17,9 @@ import (
 // openPiExtensionStore shows the store and starts both reads.
 func (a *app) openPiExtensionStore() {
 	a.piStoreOpen.Set(true)
-	a.piStoreQuery.Set("")
-	a.piStoreList.Set(nil)
 	a.piStoreErr.Set("")
-	a.piStorePage.Set(1)
-	a.piStoreLast.Set(1)
-	a.piStoreActing.Set("")
-	a.piStoreLocal.Set(false)
 	a.loadPiInstalled()
-	a.loadPiCatalog(1)
+	a.loadPiCatalog(max(1, a.piStorePage.GetUntracked()))
 }
 
 func (a *app) closePiExtensionStore() {
@@ -84,6 +78,9 @@ func (a *app) piStoreDir() string {
 // loadPiInstalled refreshes the installed list through `pi list`.
 func (a *app) loadPiInstalled() {
 	piPath, dir := a.piPath(), a.piStoreDir()
+	v := &a.resourceBrowser().ext
+	v.gen++
+	gen := v.gen
 	var args []string
 	if a.piStoreLocal.GetUntracked() {
 		args = append(args, "--approve")
@@ -91,7 +88,7 @@ func (a *app) loadPiInstalled() {
 	go func() {
 		list, err := readPiPackages(piPath, dir, args...)
 		a.cx.Post(func() {
-			if !a.piStoreOpen.GetUntracked() {
+			if gen != v.gen || !a.piStoreOpen.GetUntracked() {
 				return
 			}
 			if err != nil {
@@ -122,6 +119,8 @@ func (a *app) loadPiCatalog(page int) {
 				a.piStoreErr.Set(err.Error())
 				return
 			}
+			a.resourceBrowser().ext.total.Set(result.Total)
+			a.resourceBrowser().ext.selected.Set("")
 			a.piStoreList.Set(result.Items)
 			a.piStorePage.Set(result.Page)
 			a.piStoreLast.Set(result.Last)
@@ -204,6 +203,10 @@ func (a *app) confirmRemovePiPackage(pkg piPackage) {
 }
 
 func (a *app) removePiPackage(pkg piPackage) {
+	if !validPiPackageSource(pkg.Source) {
+		a.toast(ui.ToastError, apptext.T("卸载扩展失败"), apptext.T("来源包含不支持的字符，已取消。"))
+		return
+	}
 	if a.piStoreActing.GetUntracked() != "" {
 		return
 	}
@@ -214,6 +217,10 @@ func (a *app) removePiPackage(pkg piPackage) {
 		dir = a.piStoreProjectDir()
 		if dir == "" {
 			a.toast(ui.ToastError, apptext.T("卸载扩展失败"), apptext.T("没有打开项目，无法卸载项目级扩展。"))
+			return
+		}
+		if pkg.ProjectDir != "" && pkg.ProjectDir != dir {
+			a.toast(ui.ToastError, apptext.T("卸载扩展失败"), apptext.T("项目已切换，请重新读取扩展后重试。"))
 			return
 		}
 		args = append(args, "-l", "--approve")
@@ -270,6 +277,10 @@ func (a *app) updatePiPackages() {
 
 // updatePiPackage updates one installed package.
 func (a *app) updatePiPackage(pkg piPackage) {
+	if !validPiPackageSource(pkg.Source) {
+		a.toast(ui.ToastError, apptext.T("更新扩展失败"), apptext.T("来源包含不支持的字符，已取消。"))
+		return
+	}
 	if a.piStoreActing.GetUntracked() != "" {
 		return
 	}
@@ -279,6 +290,10 @@ func (a *app) updatePiPackage(pkg piPackage) {
 		dir = a.piStoreProjectDir()
 		if dir == "" {
 			a.toast(ui.ToastError, apptext.T("更新扩展失败"), apptext.T("没有打开项目，无法更新项目级扩展。"))
+			return
+		}
+		if pkg.ProjectDir != "" && pkg.ProjectDir != dir {
+			a.toast(ui.ToastError, apptext.T("更新扩展失败"), apptext.T("项目已切换，请重新读取扩展后重试。"))
 			return
 		}
 		args = append(args, "--approve")
@@ -304,7 +319,9 @@ func (a *app) updatePiPackage(pkg piPackage) {
 
 // afterPiPackagesChanged refreshes both views that show extensions.
 func (a *app) afterPiPackagesChanged() {
-	a.loadPiInstalled()
+	if a.piStoreOpen.GetUntracked() {
+		a.loadPiInstalled()
+	}
 	a.resourcesLoaded = false
 	a.loadResources(true)
 }

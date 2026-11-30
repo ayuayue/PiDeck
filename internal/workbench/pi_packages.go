@@ -20,9 +20,14 @@ import (
 
 // piPackage is one installed package as `pi list` reports it.
 type piPackage struct {
-	Source string
-	Path   string
-	Scope  string // "user" or "project"
+	Source      string
+	Path        string
+	Scope       string // "user" or "project"
+	Name        string
+	Description string
+	Version     string
+	Homepage    string
+	ProjectDir  string
 }
 
 // piPackageSourcePattern is what may reach `pi install|remove`. Every form pi
@@ -35,7 +40,7 @@ var piGitSourcePattern = regexp.MustCompile(`^git:github\.com/[A-Za-z0-9_.-]+/[A
 
 // validPiPackageSource reports whether source is safe to pass to pi.
 func validPiPackageSource(source string) bool {
-	return source != "" && len(source) <= 512 && piPackageSourcePattern.MatchString(source)
+	return source != "" && !strings.HasPrefix(source, "-") && len(source) <= 512 && piPackageSourcePattern.MatchString(source)
 }
 
 // validPiInstallSource narrows installs to npm names or GitHub repos from
@@ -110,7 +115,14 @@ func readPiPackages(piPath, dir string, args ...string) ([]piPackage, error) {
 	if err != nil && len(out) == 0 {
 		return nil, err
 	}
-	return parsePiList(string(out)), nil
+	list := parsePiList(string(out))
+	for i, pkg := range list {
+		if pkg.Scope == "project" {
+			pkg.ProjectDir = dir
+		}
+		list[i] = readPiPackageMetadata(pkg)
+	}
+	return list, nil
 }
 
 // runPiPackageCommand runs one install/remove/update and returns pi's own

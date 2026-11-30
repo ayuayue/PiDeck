@@ -184,14 +184,23 @@ func TestPiBackgroundVersionCheckRetriesAndNotifies(t *testing.T) {
 	screen.Post(func() {
 		built.cfg.PiExecutable = program
 		info := built.env.GetUntracked()
-		info.PiPath, info.PiVersion = program, "1.6.1"
+		info.PiPath, info.PiVersion, info.Probing = program, "1.6.1", true
 		built.env.Set(info)
 	})
 	built.startPiVersionChecks()
-	screen.Advance(piVersionCheckStartDelay)
+	screen.FastForward(piVersionCheckStartDelay)
+	if requests.Load() != 0 {
+		t.Fatal("the startup check ran while the pi runtime was still probing")
+	}
+	screen.Post(func() {
+		info := built.env.GetUntracked()
+		info.Probing = false
+		built.env.Set(info)
+	})
+	screen.FastForward(piVersionCheckRetryDelay)
 	screen.WaitUntil(5*time.Second, func() bool { return requests.Load() == 1 && built.piUpdate.GetUntracked().Error != "" })
 	unavailable.Store(false)
-	screen.Advance(piVersionCheckRetryDelay)
+	screen.FastForward(piVersionCheckRetryDelay)
 	screen.WaitUntil(5*time.Second, func() bool {
 		state := built.piUpdate.GetUntracked()
 		return requests.Load() == 2 && !state.Checking && state.Latest == "1.7.0"

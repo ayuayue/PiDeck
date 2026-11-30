@@ -24,7 +24,7 @@ func settingsToolsFixture(t *testing.T, page string, dark bool) (*nsgotest.App, 
 			cx.SetAppearance(core.AppearanceLight)
 		}
 		built = &app{
-			cx: cx, settingsRev: core.NewSignal(cx, 0),
+			cx: cx, settingsRev: core.NewSignal(cx, 0), toaster: ui.NewToaster(cx),
 			chatWidthPctSig: core.NewSignal(cx, chatWidthPctDefault),
 			plugins:         core.NewSignalFunc(cx, []plugin{}, nil),
 			pluginArchive:   core.NewSignalFunc(cx, pluginArchiveSnapshot{}, nil), pluginFileBusy: core.NewSignal(cx, false),
@@ -97,7 +97,9 @@ func TestMCPAddBusyKeepsForm(t *testing.T) {
 
 func TestSettingsExtensionPackageState(t *testing.T) {
 	screen, built := settingsToolsFixture(t, "resources", true)
-	screen.WaitFor("id:settings-page", 5*time.Second)
+	screen.WaitFor("id:resource-tab-extensions", 5*time.Second)
+	screen.Press("id:resource-tab-extensions")
+	screen.WaitFor("id:extension-status-npm-paused", 5*time.Second)
 	if len(screen.Query("id:extension-toggle-npm-paused")) != 0 {
 		t.Fatal("a pi-managed package must not offer an unsupported local toggle")
 	}
