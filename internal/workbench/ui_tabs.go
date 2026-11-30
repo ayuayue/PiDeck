@@ -8,6 +8,7 @@ package workbench
 import (
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
+	"example.com/pideck/internal/viewkit/brands"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -92,6 +93,7 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 				return st
 			},
 			Children: []core.Node{
+				a.tabLogo(sess, id),
 				core.Show{When: func() bool { return sess().hasAgent() }, Then: func(*core.Scope) core.Node {
 					return core.View{TestID: "tab-status-" + id(), StyleFunc: func() core.Style {
 						return statusDotStyle(colors, sess())
@@ -119,6 +121,26 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 		},
 	}
 	return a.sessionHoverCard(func() *session { return a.byID[id()] }, sessionHoverTab, core.PlaceBottom, row)
+}
+
+// tabLogo opens an ACP tab before its title with the agent's own brand, as
+// the rail's session rows name it. pi is the default agent and reads without
+// a mark, so a session on it gets none; a preset the brand set does not know
+// keeps a neutral agent glyph.
+func (a *app) tabLogo(s func() *session, id func() string) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		s().uiSeq.Get()
+		if s().backend != "acp" {
+			return nil
+		}
+		colors := ui.ColorsOf(cx)
+		node := ui.Icon(lucide.Bot, 12, colors.Faint)
+		if mark := brands.Mark(s().acpPreset, 12, colors.Muted); mark != nil {
+			node = mark
+		}
+		return core.View{TestID: "tab-logo-" + id(), Style: core.Style{FlexShrink: 0},
+			Children: []core.Node{node}}
+	})
 }
 
 // tabMenuItems is a tab's right-click menu.

@@ -61,6 +61,43 @@ func TestTabBarRevealsTheFocusedTab(t *testing.T) {
 	screen.WaitUntil(5*time.Second, func() bool { screen.Settle(); return inTabBar(screen, "id:pane-tab-settings") })
 }
 
+// TestTabLogosNameTheAgent checks an ACP tab opens with a mark before its
+// title, the agent's own brand when the set knows it and a neutral glyph
+// otherwise. pi is the default agent, so its tabs keep the title alone.
+func TestTabLogosNameTheAgent(t *testing.T) {
+	project := t.TempDir()
+	built, screen := railFixture(t, project)
+	screen.WaitFor("id:project-row", 5*time.Second)
+	screen.Post(func() {
+		ws := built.workspaceOf(project)
+		pi := built.blankSession("logo-pi", ws, "pi 会话")
+		known := built.blankSession("logo-known", ws, "已知 agent 会话")
+		known.backend, known.acpPreset = "acp", "claude"
+		unknown := built.blankSession("logo-unknown", ws, "未知 agent 会话")
+		unknown.backend, unknown.acpPreset = "acp", "a-preset-the-set-lacks"
+		ws.Sessions.Update(func(list []*session) []*session { return append(list, pi, known, unknown) })
+		for _, s := range []*session{pi, known, unknown} {
+			built.addTab(s.ID)
+		}
+	})
+	screen.WaitUntil(5*time.Second, func() bool {
+		screen.Settle()
+		return len(tabTabs(t, screen)) == 3
+	})
+	if screen.Exists("id:tab-logo-logo-pi") {
+		t.Error("a pi tab has a logo; pi is the default agent and reads without one")
+	}
+	for _, id := range []string{"logo-known", "logo-unknown"} {
+		if !screen.Exists("id:tab-logo-" + id) {
+			t.Errorf("ACP tab %s has no logo; want a mark before its title", id)
+			continue
+		}
+		if got := screen.Find("id:tab-logo-" + id).Bounds().Size; got.Width < 10 || got.Height < 10 {
+			t.Errorf("tab %s logo = %v, want a 12-point mark", id, got)
+		}
+	}
+}
+
 func TestTabDotsSayWhatTheSessionIsDoing(t *testing.T) {
 	project := t.TempDir()
 	built, screen := railFixture(t, project)
