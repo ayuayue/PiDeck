@@ -36,12 +36,12 @@ func statusDot(colors ui.Colors, s *session) (core.Color, bool) {
 	case statusFailed:
 		return colors.Danger(), true
 	case statusStarting:
-		return viewkit.Idle, true
+		return colors.Info(), true
 	case statusRunning, statusWaiting:
-		return viewkit.Working, true
+		return colors.Warn(), true
 	}
 	if s.started() {
-		return viewkit.Idle, true
+		return colors.Info(), true
 	}
 	return colors.Faint(), false
 }

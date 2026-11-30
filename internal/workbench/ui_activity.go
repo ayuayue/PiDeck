@@ -34,12 +34,7 @@ func (a *app) activityRow(item activityItem, colors ui.Colors) core.Node {
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{
-			ui.IconOf(icon, 14, func() core.Color {
-				if item.waiting > 0 {
-					return colors.Warn()
-				}
-				return viewkit.Working
-			}),
+			ui.IconOf(icon, 14, colors.Warn),
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
 				core.Text{Content: s.title.Get(), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					Style: core.Style{FontSize: 13.5, LineHeight: 19, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Text)},

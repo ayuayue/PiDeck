@@ -29,16 +29,20 @@ func TestMobileSessionDotsFollowTheAgent(t *testing.T) {
 	waitApp(app, "id:mobile-session", 15*time.Second)
 
 	theme := viewkit.Theme()
-	// A failure is the theme's own red: the two appearances carry one each.
+	// Status colors follow the theme: the two appearances carry one each.
+	lightInfo, _ := theme.Light.Color("info")
+	darkInfo, _ := theme.Dark.Color("info")
+	info := func(c core.Color) bool { return c == lightInfo || c == darkInfo }
+	warning := func(c core.Color) bool { return c == theme.Light.Warning || c == theme.Dark.Warning }
 	red := func(c core.Color) bool { return c == theme.Light.Danger || c == theme.Dark.Danger }
 	states := []struct {
 		id, title string
 		want      func(core.Color) bool
 	}{
 		{"cold", "没开过的会话", func(c core.Color) bool { return c == 0 }},
-		{"starting", "启动中", func(c core.Color) bool { return c == viewkit.Idle }},
-		{"ready", "启动后空闲", func(c core.Color) bool { return c == viewkit.Idle }},
-		{"work", "正在运行", func(c core.Color) bool { return c == viewkit.Working }},
+		{"starting", "启动中", info},
+		{"ready", "启动后空闲", info},
+		{"work", "正在运行", warning},
 		{"failed", "启动失败", red},
 	}
 	for _, st := range states {

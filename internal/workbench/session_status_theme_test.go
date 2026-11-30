@@ -19,7 +19,7 @@ func TestSessionStatusThemeRoles(t *testing.T) {
 	screen := nsgotest.Start(t, func(scope *core.Scope) core.Node {
 		cx = scope
 		cx.SetTheme(viewkit.Theme())
-		a := &app{cx: cx}
+		a := &app{cx: cx, overviewMore: core.NewSignal(cx, "")}
 		s = &session{
 			ID: "status", WS: "project",
 			title:    core.NewSignal(cx, "status test"),
@@ -85,7 +85,7 @@ func TestSessionStatusThemeRoles(t *testing.T) {
 								{"status-hover", "session-hover-status"},
 							} {
 								text := screen.Find("id:" + area.root + " >> text:" + label)
-								assertSessionStatusColor(t, area.root+" text", text.Style.Color, want, mode.palette, 4.5)
+								assertSessionStatusColor(t, area.root+" text", text.TextStyle.Color, want, mode.palette, 4.5)
 								dot := screen.Find("id:" + area.dot)
 								if state.live {
 									assertSessionStatusColor(t, area.root+" dot", dot.Style.Background, want, mode.palette, 3)
@@ -106,9 +106,19 @@ func TestSessionStatusThemeRoles(t *testing.T) {
 						if len(row.Children) == 0 {
 							t.Fatalf("%s has no status icon", activity.id)
 						}
-						assertSessionStatusColor(t, activity.id+" icon", row.Children[0].Style.Color, mode.palette.Warning, mode.palette, 3)
+						painted := false
+						for _, op := range row.Children[0].Ops {
+							if op.Color == 0 {
+								continue
+							}
+							painted = true
+							assertSessionStatusColor(t, activity.id+" icon", op.Color, mode.palette.Warning, mode.palette, 3)
+						}
+						if !painted {
+							t.Fatalf("%s has no painted status icon", activity.id)
+						}
 						badge := screen.Find("id:" + activity.id + " >> text:" + activity.label)
-						assertSessionStatusColor(t, activity.id+" text", badge.Style.Color, mode.palette.TextMuted, mode.palette, 4.5)
+						assertSessionStatusColor(t, activity.id+" text", badge.TextStyle.Color, mode.palette.TextMuted, mode.palette, 4.5)
 					}
 				})
 			}

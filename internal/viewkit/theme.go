@@ -30,11 +30,6 @@ var (
 	// Thinking and Warning are read by both application hosts.
 	Thinking = core.RGB(0x65518a)
 	Warning  = warning
-
-	// Idle and Working are the session status dots: teal when ready,
-	// amber while a turn or an approval is in flight.
-	Idle    = core.RGB(0x2d607b)
-	Working = core.RGB(0xb88732)
 )
 
 // pideckTheme is the app's look in both appearances.
