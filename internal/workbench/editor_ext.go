@@ -185,7 +185,7 @@ func (a *app) openInEditorWith(command, path string) error {
 	if info, err := filepath.Abs(path); err == nil {
 		cmd.Dir = filepath.Dir(info)
 	}
-	hideWindow(cmd)
+	hideConsole(cmd)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

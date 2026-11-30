@@ -78,13 +78,28 @@ func scanExternalEditors() []extEditor {
 			}
 		}
 	}
+	return preferPrograms(found, installed)
+}
+
+// programEditors are the editors whose own program opens what their .cmd shim
+// on PATH opens: a batch shim starts cmd.exe and the editor's node CLI first,
+// and the window that CLI starts carries the hidden console the shim was given,
+// so VS Code takes seconds to show up where its program opens at once.
+var programEditors = map[string]bool{"VS Code": true, "Cursor": true, "Windsurf": true}
+
+// preferPrograms is found plus the installed programs PATH does not reach, and
+// a known editor PATH only found as a .cmd shim is taken by its own program.
+func preferPrograms(found, installed []extEditor) []extEditor {
 	for _, candidate := range installed {
-		if info, err := os.Stat(candidate.Command); err == nil && !info.IsDir() {
-			// PATH shims and the native program are the same installation for
-			// these known apps. Prefer its command-line entry when available.
-			if !slices.ContainsFunc(found, func(e extEditor) bool { return e.Name == candidate.Name }) {
-				found = append(found, candidate)
-			}
+		if info, err := os.Stat(candidate.Command); err != nil || info.IsDir() {
+			continue
+		}
+		i := slices.IndexFunc(found, func(e extEditor) bool { return e.Name == candidate.Name })
+		switch {
+		case i < 0:
+			found = append(found, candidate)
+		case isBatch(found[i].Command) && programEditors[candidate.Name]:
+			found[i] = candidate
 		}
 	}
 	return found

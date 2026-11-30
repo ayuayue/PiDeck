@@ -9,6 +9,10 @@ import (
 
 func hideWindow(cmd *exec.Cmd) {}
 
+// hideConsole is hideWindow for a child that starts a GUI program; only
+// Windows separates the two.
+func hideConsole(cmd *exec.Cmd) {}
+
 // batchCommand runs a batch file; only Windows has them, so elsewhere it
 // is the command itself.
 func batchCommand(path string, args []string) *exec.Cmd { return exec.Command(path, args...) }

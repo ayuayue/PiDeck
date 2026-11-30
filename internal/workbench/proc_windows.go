@@ -7,6 +7,8 @@ import (
 	"os/exec"
 	"strconv"
 	"syscall"
+
+	"golang.org/x/sys/windows"
 )
 
 // hideWindow keeps the child's console window from flashing.
@@ -15,6 +17,17 @@ func hideWindow(cmd *exec.Cmd) {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.HideWindow = true
+}
+
+// hideConsole keeps a child's console from showing while the program it starts
+// keeps its own window: a batch shim that launches an editor would otherwise
+// pass SW_HIDE down, and the editor's window opens hidden until something
+// shows it, which looks like a launch that takes seconds or never comes.
+func hideConsole(cmd *exec.Cmd) {
+	if cmd.SysProcAttr == nil {
+		cmd.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 }
 
 // batchCommand runs a .bat or .cmd through cmd.exe. The line is set as

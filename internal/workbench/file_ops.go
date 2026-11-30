@@ -208,7 +208,7 @@ func (a *app) trashFile(path string) {
 		a.invalidateFileIndex()
 		a.files.reload()
 		a.toastAction(ui.ToastInfo, "已移到回收站", dest, "打开", func() {
-			a.cx.OpenURL(fileURL(filepath.Dir(dest)), nil)
+			a.openFolder(localTarget, filepath.Dir(dest))
 		})
 	})
 }

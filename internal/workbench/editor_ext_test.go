@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -165,6 +166,30 @@ func TestEditorDiscoveryPublishesMenu(t *testing.T) {
 				t.Fatalf("menu rebuild repeated PATH discovery: %d calls", got)
 			}
 		})
+	}
+}
+
+// TestPreferPrograms checks a known editor found on PATH only as a .cmd shim is
+// taken by its own program, which opens the same path without a console in
+// between, and that other editors keep what PATH found.
+func TestPreferPrograms(t *testing.T) {
+	dir := t.TempDir()
+	touch := func(name string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	shim, program := touch("code.cmd"), touch("Code.exe")
+	zedShim, zedProgram := touch("zed.cmd"), touch("zed.exe")
+	missing := filepath.Join(dir, "absent", "Cursor.exe")
+
+	got := preferPrograms([]extEditor{{"VS Code", shim}, {"Zed", zedShim}},
+		[]extEditor{{"VS Code", program}, {"Zed", zedProgram}, {"Cursor", missing}})
+	want := []extEditor{{"VS Code", program}, {"Zed", zedShim}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("editors = %+v, want %+v", got, want)
 	}
 }
 

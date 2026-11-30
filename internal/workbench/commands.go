@@ -335,7 +335,7 @@ func builtinCommands() []appCommand {
 		{ID: "data-dir", Label: "打开数据目录", Group: "应用", Icon: lucide.HardDrive,
 			Run: func(a *app) {
 				if a.st != nil {
-					a.cx.OpenURL(fileURL(a.st.dir), nil)
+					a.openFolder(localTarget, a.st.dir)
 				}
 			}},
 		{ID: "themes-dir", Label: "打开主题目录", Group: "应用", Icon: lucide.Palette,
@@ -729,7 +729,7 @@ func (a *app) copySessionID() {
 func (a *app) openThemesDir() {
 	a.ensureAddonDirs()
 	if dir := a.themesDir(); dir != "" {
-		a.cx.OpenURL(fileURL(dir), nil)
+		a.openFolder(localTarget, dir)
 	}
 }
 
@@ -737,7 +737,7 @@ func (a *app) openThemesDir() {
 func (a *app) openPluginsDir() {
 	a.ensureAddonDirs()
 	if dir := a.pluginsDir(); dir != "" {
-		a.cx.OpenURL(fileURL(dir), nil)
+		a.openFolder(localTarget, dir)
 	}
 }
 
