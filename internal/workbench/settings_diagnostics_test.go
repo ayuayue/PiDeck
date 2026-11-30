@@ -47,13 +47,14 @@ func TestDiagnosticsKeepScroll(t *testing.T) {
 	app.Press("label:设置")
 	app.WaitFor("id:settings-tab-diagnostics", 5*time.Second)
 	app.Press("id:settings-tab-diagnostics")
+	app.Press("id:diag-tab-runtime")
 	app.WaitFor("id:settings-page", 5*time.Second)
 	app.Settle()
 	app.Scroll("id:settings-page", 240)
 	app.Advance(200 * time.Millisecond)
 	before := app.Find("id:settings-page").Offset.Y
 	if before <= 0 {
-		t.Skip("the diagnostics page does not scroll in this window")
+		t.Fatal("the runtime panel should scroll in this short window")
 	}
 	// The figures refresh every three seconds; four beats must not move the
 	// page.

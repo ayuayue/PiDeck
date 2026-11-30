@@ -15,27 +15,32 @@ import (
 	"example.com/pideck/internal/appinfo"
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/crashlog"
-	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// settingsDiagnostics shows what is running and what went wrong. The scroll
-// view is built once: its groups read signals that a slow tick fills, so the
-// figures move without the page rebuilding - a page rebuilt every second used
-// to throw the reader back to its top.
+// settingsDiagnostics keeps navigation and browser state outside the live
+// snapshots, so polling cannot reset an input, selection, page or scroll.
 func (a *app) settingsDiagnostics(cx *core.Scope) core.Node {
-	return a.scrollStashFor("settingsDiagnostics:1").Bind(cx, core.Scroll{TestID: "settings-page",
-		Style: ui.FillRest, Children: []core.Node{
-			core.View{Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 20, Right: scrollbarGutter}, Gap: 4}, Children: []core.Node{
-				a.diagRuntimeGroup(),
-				a.diagProcessGroup(),
-				a.diagLogGroup(),
-				a.diagCrashGroup(),
-				a.trajectorySetting(),
-				a.diagActions(),
+	panel := core.NewSignal(cx, "logs")
+	logs := a.newDiagBrowser(cx)
+	processes := a.newDiagProcessBrowser(cx)
+	return core.View{Style: ui.FillRest.Merge(core.Style{Gap: 8, Padding: core.Edges{Top: 4, Bottom: 12}}), Children: []core.Node{
+		ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: apptext.T("诊断"), TestID: "diag-tabs",
+			Value: panel.Get, OnChange: panel.Set, Options: []ui.Option[string]{
+				{Value: "logs", Label: apptext.T("日志"), TestID: "diag-tab-logs"},
+				{Value: "processes", Label: apptext.T("进程"), TestID: "diag-tab-processes"},
+				{Value: "runtime", Label: apptext.T("运行与报告"), TestID: "diag-tab-runtime"},
 			}},
-		}})
+		core.Show{When: func() bool { return panel.Get() == "logs" }, Then: func(cx *core.Scope) core.Node { return logs.view(cx) }},
+		core.Show{When: func() bool { return panel.Get() == "processes" }, Then: func(cx *core.Scope) core.Node { return processes.view(cx) }},
+		core.Show{When: func() bool { return panel.Get() == "runtime" }, Then: func(cx *core.Scope) core.Node {
+			return a.scrollStashFor("settingsDiagnostics:runtime").Bind(cx, core.Scroll{TestID: "settings-page", Style: ui.FillRest,
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Right: scrollbarGutter, Bottom: 12}}, Children: []core.Node{
+					a.diagActions(), a.diagRuntimeGroup(), a.diagCrashGroup(), a.trajectorySetting(),
+				}}}})
+		}},
+	}}
 }
 
 // diagRuntimeGroup is the version, then what this process holds right now.
@@ -88,66 +93,6 @@ func memText(bytes uint64) string {
 	return fmt.Sprintf("%.0f MB", float64(bytes)/(1<<20))
 }
 
-// diagProcessGroup lists what the app runs, each with a way to stop it.
-func (a *app) diagProcessGroup() core.Node {
-	return setGroup("进程", core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		procs := a.diagProcs.Get()
-		if procs == nil || len(*procs) == 0 {
-			return core.View{Style: core.Style{Gap: 2, Padding: core.Symmetric(9, 2)}, Children: []core.Node{
-				ui.Text(apptext.T("没有运行中的进程"), 12.5, ui.Regular, colors.Text),
-				ui.Text(apptext.T("打开会话或终端后会出现在这里。"), 11, ui.Regular, colors.Muted),
-			}}
-		}
-		var rows []core.Node
-		for i, p := range *procs {
-			rows = append(rows, a.diagProcRow(p, colors))
-			if i < len(*procs)-1 {
-				rows = append(rows, setDivider())
-			}
-		}
-		return core.View{Style: core.Style{Gap: 2}, Children: rows}
-	}))
-}
-
-// diagProcRow is one process: what kind it is, what it runs, its state and
-// the button that ends it.
-func (a *app) diagProcRow(p procInfo, colors ui.Colors) core.Node {
-	kind, variant := "pi", ui.BadgeAccent
-	switch p.Kind {
-	case "shell":
-		kind, variant = "shell", ui.BadgeNeutral
-	case "warm", "warm-acp":
-		kind, variant = apptext.T("预热"), ui.BadgeNeutral
-	}
-	detail := p.Detail
-	if p.PID > 0 {
-		detail += fmt.Sprintf(" · pid %d", p.PID)
-	}
-	if p.Stderr != "" {
-		detail += " · " + p.Stderr
-	}
-	children := []core.Node{
-		ui.Badge{Text: kind, Variant: variant},
-		// A name and its path stay on one line each: a long path ellipsizes
-		// in the middle, where the interesting end is.
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
-			core.Text{Content: p.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style: core.Style{FontSize: 12.5, LineHeight: 17}, StyleFunc: ui.Colored(colors.Text)},
-			core.Text{Content: detail, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-				Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, LineHeight: 14}, StyleFunc: ui.Colored(colors.Muted)},
-		}},
-		diagStateBadge(p.State),
-	}
-	if p.CanStop {
-		proc := p
-		children = append(children, ui.Button{Text: apptext.T("停止"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-			TestID: "diag-stop-" + p.Kind + "-" + p.ID, OnPress: func() { a.askStopProcess(proc) }})
-	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(40),
-		Padding: core.Symmetric(4, 2)}, Children: children}
-}
-
 // diagStateBadge is a process state as one capsule.
 func diagStateBadge(state string) core.Node {
 	variant := ui.BadgeNeutral
@@ -164,20 +109,18 @@ func diagStateBadge(state string) core.Node {
 
 // askStopProcess confirms ending a process before it is ended.
 func (a *app) askStopProcess(p procInfo) {
+	stop := func() { a.stopDiagProcesses([]procInfo{p}) }
 	if p.Kind == "warm" || p.Kind == "warm-acp" {
 		a.askConfirm(apptext.T("结束预热进程"), fmt.Sprintf(apptext.T(
-			"%s 的预热进程会被结束，下次需要时重新启动。"), p.Name), apptext.T("停止"),
-			func() { a.stopProcess(p) })
+			"%s 的预热进程会被结束，下次需要时重新启动。"), p.Name), apptext.T("停止"), stop)
 		return
 	}
 	if p.Kind == "pi" {
 		a.askConfirm(apptext.T("停止会话进程"), fmt.Sprintf(apptext.T(
-			"%s 的 pi 进程会被结束，正在执行的回合会中断；会话与转录保留，下次发消息会重新启动。"), p.Name), apptext.T("停止"),
-			func() { a.stopProcess(p) })
+			"%s 的 pi 进程会被结束，正在执行的回合会中断；会话与转录保留，下次发消息会重新启动。"), p.Name), apptext.T("停止"), stop)
 		return
 	}
-	a.askConfirm(apptext.T("关闭终端"), fmt.Sprintf(apptext.T("%s 的终端会被关闭，正在运行的命令会中断。"), p.Name), apptext.T("停止"),
-		func() { a.stopProcess(p) })
+	a.askConfirm(apptext.T("关闭终端"), fmt.Sprintf(apptext.T("%s 的终端会被关闭，正在运行的命令会中断。"), p.Name), apptext.T("停止"), stop)
 }
 
 // diagCrashGroup is the last crash, if there is one.

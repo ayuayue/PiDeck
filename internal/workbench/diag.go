@@ -43,6 +43,9 @@ type procInfo struct {
 	Detail string
 	State  string
 	PID    int
+	acp    *acpClient
+	// Run distinguishes programs restarted inside the same terminal tab.
+	Run int
 	// CanStop says why the row has no stop button: a process the app did
 	// not start, or one already gone.
 	CanStop bool
@@ -101,7 +104,9 @@ func (a *app) stopProcess(p procInfo) {
 	case "warm":
 		a.retireWarmPi(p.ID)
 	case "warm-acp":
-		a.retireWarmACP(p.ID)
+		if p.acp != nil {
+			a.retireWarmACP(p.ID, p.acp)
+		}
 	}
 	a.diagRefresh()
 }
@@ -117,7 +122,7 @@ func (a *app) initDiag() {
 	if a.cx != nil {
 		a.cx.Cleanup(a.closeDiag)
 	}
-	a.logEvent("info", "startup", "", "应用启动 %s · %s/%s", appinfo.Version, runtime.GOOS, runtime.GOARCH)
+	a.logEvent("info", "startup", "", "应用启动 %s · %s/%s · Go %s · PID %d", appinfo.Version, runtime.GOOS, runtime.GOARCH, runtime.Version(), os.Getpid())
 	if len(os.Args) > 0 {
 		a.logEvent("info", "startup", "", "启动参数：%s", diagCommand(os.Args[0], os.Args[1:]))
 	}
@@ -186,7 +191,7 @@ func (a *app) processList() []procInfo {
 	}
 	if w := a.warmACPInfo(); w != nil {
 		out = append(out, procInfo{Kind: "warm-acp", ID: w.Preset.ID,
-			Name:   apptext.T("ACP 预热进程") + " · " + w.Preset.Name,
+			Name: apptext.T("ACP 预热进程") + " · " + w.Preset.Name, acp: w.C,
 			Detail: shortPath(w.Cwd, 48), State: "预热", PID: w.C.pid(), CanStop: true,
 			Started: w.Started, Stderr: w.C.stderrText()})
 	}
@@ -229,7 +234,7 @@ func (a *app) processList() []procInfo {
 				}
 			}
 			out = append(out, procInfo{Kind: "shell", ID: tab.ID, Name: tab.Title.GetUntracked(),
-				Detail: shortPath(tab.Cwd, 48), State: state, CanStop: tab.state == nil || tab.state.GetUntracked() != termExited})
+				Detail: shortPath(tab.Cwd, 48), State: state, Run: tab.run, CanStop: tab.state == nil || tab.state.GetUntracked() != termExited})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Kind < out[j].Kind })

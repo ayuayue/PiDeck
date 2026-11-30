@@ -91,6 +91,7 @@ func TestDiagnosticsBundleUI(t *testing.T) {
 	app := nsgotest.Start(t, Root, nsgotest.Size(1200, 800))
 	app.Press("label:设置")
 	app.Press("id:settings-tab-diagnostics")
+	app.Press("id:diag-tab-runtime")
 	app.WaitFor("id:diag-bundle", 5*time.Second)
 	app.Press("id:diag-bundle")
 	deadline := time.Now().Add(5 * time.Second)
