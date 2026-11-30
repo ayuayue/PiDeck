@@ -209,6 +209,40 @@ describe("GitService committed-file diff integration", () => {
 		rmSync(targetPath, { force: true });
 	});
 
+	test("subdirectory commit rejects hidden staged changes and preserves partial staging", async () => {
+		const service = new GitService();
+		const dir = mkdtempSync(join(tmpdir(), "pideck-scoped-commit-"));
+		const nested = join(dir, "module[1]");
+		const run = (...args) => execFileSync("git", ["-C", dir, ...args], { encoding: "utf8" }).trim();
+		try {
+			run("init", "-q");
+			run("config", "user.name", "PiDeck Test");
+			run("config", "user.email", "test@example.com");
+			run("config", "diff.relative", "true");
+			mkdirSync(nested);
+			writeFileSync(join(nested, "inside"), "staged");
+			writeFileSync(join(dir, "sibling"), "outside");
+			run("add", "-A");
+			writeFileSync(join(nested, "inside"), "unstaged edit");
+			await assert.rejects(service.commit(nested, "hidden changes"), /GIT_STAGED_OUTSIDE_PROJECT/);
+			assert.equal(run("diff", "--cached", "--name-only"), "module[1]/inside\nsibling");
+			run("rm", "--cached", "--", "sibling");
+			await service.commit(nested, "inside only");
+			assert.equal(run("show", "HEAD:module[1]/inside"), "staged");
+			assert.equal(readFileSync(join(nested, "inside"), "utf8"), "unstaged edit");
+			run("add", "sibling");
+			await service.commit(dir, "root commit with sibling");
+			assert.equal(run("show", "HEAD:sibling"), "outside");
+			const parent = run("rev-parse", "HEAD");
+			run("mv", "sibling", "module[1]/moved");
+			await assert.rejects(service.commit(nested, "cross-directory rename"), /GIT_STAGED_OUTSIDE_PROJECT/);
+			assert.equal(run("rev-parse", "HEAD"), parent);
+			assert.equal(run("show", ":module[1]/moved"), "outside");
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
 	test("scopes nested projects and rejects oversized or binary workspace files", async () => {
 		const service = new GitService();
 		mkdirSync(join(repositoryDir, "nested"), { recursive: true });

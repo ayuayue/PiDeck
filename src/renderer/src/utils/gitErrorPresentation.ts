@@ -6,10 +6,11 @@ import { t } from "../i18n";
  */
 export function localGitOperationErrorText(caught: unknown): string {
 	const raw = caught instanceof Error ? caught.message : String(caught);
-	return raw
-		.replace(/^Error invoking remote method '[^']+':\s*/i, "")
-		.replace(/^Error:\s+Command failed:\s+[^\n]*\n?/i, "")
-		.trim();
+	const message = raw.replace(/^Error invoking remote method '[^']+':\s*/i, "");
+	if (message === "GIT_STAGED_OUTSIDE_PROJECT" || message === "Error: GIT_STAGED_OUTSIDE_PROJECT") {
+		return `${t("git.stagedChanges")} · ${t("mainProjectResource.pathOutsideProject")}\ngit diff --cached --no-relative --name-status -- :/`;
+	}
+	return message.replace(/^Error:\s+Command failed:\s+[^\n]*\n?/i, "").trim();
 }
 
 /**
