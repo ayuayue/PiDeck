@@ -45,11 +45,12 @@ public final class MainActivity extends Activity {
     private final Runnable refresh = new Runnable() {
         @Override public void run() {
             if (!visible) return;
-            if (runtime != null && runtime.getStatusText() != null) status.setText(runtime.getStatusText());
+            if (runtime != null && runtime.getStatusText() != null) serviceStatus.setText(runtime.getStatusText());
             refreshControlLabel();
             main.postDelayed(this, 500);
         }
     };
+    private TextView serviceStatus;
     private TextView status;
     private Button controlButton;
 
@@ -116,8 +117,11 @@ public final class MainActivity extends Activity {
         title.setText(R.string.app_name);
         title.setTextSize(24);
         content.addView(title);
+        serviceStatus = new TextView(this);
+        serviceStatus.setText(R.string.runtime_stopped);
+        content.addView(serviceStatus);
         status = new TextView(this);
-        status.setText(R.string.runtime_stopped);
+        status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         content.addView(status);
 
         addButton(content, R.string.install, v -> sendService(RuntimeService.ACTION_INSTALL));
@@ -145,6 +149,8 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    // Operation feedback remains readable until the next action; the polling
+    // service status has its own view and never replaces this announcement.
     private void sendService(String action) {
         Intent intent = new Intent(this, RuntimeService.class).setAction(action);
         try {
@@ -250,7 +256,11 @@ public final class MainActivity extends Activity {
                 org.json.JSONTokener json = new org.json.JSONTokener(new String(bytes, java.nio.charset.StandardCharsets.UTF_8));
                 if (!(json.nextValue() instanceof JSONObject) || json.nextClean() != 0) throw new JSONException("Invalid object");
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, R.string.import_invalid, Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !visible) return;
+                    status.setText(R.string.import_invalid);
+                    Toast.makeText(this, R.string.import_invalid, Toast.LENGTH_LONG).show();
+                });
                 return;
             }
             File target = new File(new File(getFilesDir(), "data/agent"), fixedName);
@@ -286,11 +296,19 @@ public final class MainActivity extends Activity {
                 }
                 android.system.Os.chmod(temp.getAbsolutePath(), 0600);
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                runOnUiThread(() -> Toast.makeText(this, R.string.import_done, Toast.LENGTH_SHORT).show());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !visible) return;
+                    status.setText(R.string.import_done);
+                    Toast.makeText(this, R.string.import_done, Toast.LENGTH_SHORT).show();
+                });
             } catch (Exception e) {
                 temp.delete();
-                runOnUiThread(() -> new AlertDialog.Builder(this).setTitle(R.string.import_error_title)
-                        .setMessage(R.string.import_failed).setPositiveButton(android.R.string.ok, null).show());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || !visible) return;
+                    status.setText(R.string.import_failed);
+                    new AlertDialog.Builder(this).setTitle(R.string.import_error_title)
+                            .setMessage(R.string.import_failed).setPositiveButton(android.R.string.ok, null).show();
+                });
             }
         });
     }

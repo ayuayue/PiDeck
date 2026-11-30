@@ -3,6 +3,7 @@ package dev.nsgo.pideckv2.runtime.tests;
 import android.app.*;
 import android.content.*;
 import android.os.*;
+import android.view.View;
 import org.json.*;
 import java.io.*;
 import java.lang.reflect.*;
@@ -42,7 +43,7 @@ public final class RuntimeInstrumentation extends Instrumentation {
             app=getTargetContext();scratch=new File(app.getCacheDir(),"runtime-tests-"+UUID.randomUUID());
             Files.createDirectories(scratch.toPath());
             check(app.getApplicationInfo().targetSdkVersion==28,"companion target SDK changed");pass("target-sdk-28");
-            processTests();archiveTests();bridgeTests();requestCancellationTest();serviceTest();
+            processTests();archiveTests();bridgeTests();requestCancellationTest();serviceTest();feedbackTest();
             result.putString("stream","PIDECK_RUNTIME_TESTS_PASSED="+passed+"\n");
         } catch(Throwable error) {
             StringWriter text=new StringWriter();error.printStackTrace(new PrintWriter(text));
@@ -147,6 +148,41 @@ public final class RuntimeInstrumentation extends Instrumentation {
         check(((java.util.concurrent.atomic.AtomicBoolean)canceled.get(pending)).get(),"request cancellation was not retained for the main-thread guard");
         pass("phone-request-cancel-ownership");
     }
+    private void feedbackTest() throws Exception {
+        Class<?> owner = type("MainActivity");
+        Activity activity = startActivitySync(new Intent().setClassName(app, owner.getName()).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        try {
+            until(() -> {
+                try {
+                    Field field = owner.getDeclaredField("runtime");
+                    field.setAccessible(true);
+                    return field.get(activity) != null;
+                } catch (Exception error) { return false; }
+            });
+            runOnMainSync(() -> {
+                try {
+                    Field feedbackField = owner.getDeclaredField("status");
+                    Field serviceField = owner.getDeclaredField("serviceStatus");
+                    Field refreshField = owner.getDeclaredField("refresh");
+                    feedbackField.setAccessible(true); serviceField.setAccessible(true); refreshField.setAccessible(true);
+                    android.widget.TextView feedback = (android.widget.TextView) feedbackField.get(activity);
+                    android.widget.TextView service = (android.widget.TextView) serviceField.get(activity);
+                    check(feedback != service, "service and operation feedback share a view");
+                    call(owner, activity, "copyConnection", new Class<?>[0]);
+                    String message = feedback.getText().toString();
+                    check(!message.isEmpty(), "copy operation has no feedback");
+                    ((Runnable) refreshField.get(activity)).run();
+                    ((Runnable) refreshField.get(activity)).run();
+                    check(message.equals(feedback.getText().toString()), "service refresh replaced operation feedback");
+                    check(!service.getText().toString().isEmpty(), "service status stopped updating");
+                    check(feedback.getAccessibilityLiveRegion() == View.ACCESSIBILITY_LIVE_REGION_POLITE,
+                            "operation feedback is not announced");
+                } catch (Exception error) { throw new RuntimeException(error); }
+            });
+            pass("runtime-service-and-operation-feedback");
+        } finally { runOnMainSync(activity::finish); }
+    }
+
     private void serviceTest()throws Exception {
         CountDownLatch latch=new CountDownLatch(1);final IBinder[] binder=new IBinder[1];
         ServiceConnection connection=new ServiceConnection(){public void onServiceConnected(ComponentName n,IBinder b){binder[0]=b;latch.countDown();}public void onServiceDisconnected(ComponentName n){}};
