@@ -201,10 +201,14 @@ func (a *app) previewPane() core.Node {
 			body = a.previewBody(cx, p)
 		}
 		var actions []core.Node
-		if !p.loading && p.err == "" {
+		if !p.loading {
 			if p.editable() {
 				actions = append(actions, ui.Button{Text: apptext.T("编辑文本"), Variant: ui.ButtonSecondary,
 					TestID: "preview-edit-text", OnPress: func() { a.editPreviewFile(p) }})
+			}
+			if p.err != "" {
+				actions = append(actions, ui.Button{Text: apptext.T("重试"), Variant: ui.ButtonSecondary,
+					TestID: "preview-retry", OnPress: func() { a.openFilePreviewAt(p.path, p.kind, p.anchor) }})
 			}
 			actions = append(actions, ui.Button{Text: apptext.T("在系统应用中打开"), Variant: ui.ButtonSecondary,
 				TestID: "preview-open-native", OnPress: func() { a.cx.OpenURL(fileURL(p.path), nil) }})

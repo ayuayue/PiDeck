@@ -34,6 +34,7 @@ type fileNode struct {
 	Depth    int
 	Expanded bool
 	Trunc    bool
+	Err      string
 }
 
 // fileTree is the drawer's tree.
@@ -45,7 +46,10 @@ type fileTree struct {
 	scope  *core.Signal[string]
 	order  *core.Signal[fileSort]
 	busy   *core.Signal[bool]
+	err    *core.Signal[string]
 
+	loading    map[string]bool
+	errors     map[string]string
 	dirs       map[string][]fileEntry
 	expanded   map[string]bool
 	generation int
@@ -60,6 +64,9 @@ func newFileTree(cx *core.Scope) *fileTree {
 		scope:    core.NewSignal(cx, "all"),
 		order:    core.NewSignal(cx, fileSortName),
 		busy:     core.NewSignal(cx, false),
+		err:      core.NewSignal(cx, ""),
+		loading:  map[string]bool{},
+		errors:   map[string]string{},
 		dirs:     map[string][]fileEntry{},
 		expanded: map[string]bool{},
 	}
@@ -74,6 +81,9 @@ func (t *fileTree) watch(path string) {
 	t.nodes.Set(nil)
 	t.expanded = map[string]bool{}
 	t.dirs = map[string][]fileEntry{}
+	t.loading = map[string]bool{}
+	t.errors = map[string]string{}
+	t.err.Set("")
 	t.generation++
 	gen := t.generation
 	t.load(path, gen, func() { t.rebuild() })
@@ -112,6 +122,9 @@ func (t *fileTree) reload() {
 	t.generation++
 	gen := t.generation
 	t.dirs = map[string][]fileEntry{}
+	t.loading = map[string]bool{}
+	t.errors = map[string]string{}
+	t.err.Set("")
 	dirs := []string{root}
 	for path := range t.expanded {
 		dirs = append(dirs, path)
@@ -134,6 +147,11 @@ func (t *fileTree) reload() {
 
 // load lists one directory off the UI thread.
 func (t *fileTree) load(path string, gen int, done func()) {
+	if t.loading[path] {
+		return
+	}
+	t.loading[path] = true
+	t.busy.Set(true)
 	go func() {
 		entries, err := os.ReadDir(path)
 		var out []fileEntry
@@ -154,7 +172,18 @@ func (t *fileTree) load(path string, gen int, done func()) {
 			if gen != t.generation {
 				return
 			}
-			t.dirs[path] = out
+			delete(t.loading, path)
+			delete(t.errors, path)
+			if err != nil {
+				delete(t.dirs, path)
+				t.errors[path] = err.Error()
+			} else {
+				t.dirs[path] = out
+			}
+			if path == t.root.GetUntracked() {
+				t.err.Set(t.errors[path])
+			}
+			t.busy.Set(len(t.loading) != 0)
 			if done != nil {
 				done()
 			}
@@ -177,7 +206,7 @@ func (t *fileTree) rebuild() {
 			if !hidden && strings.HasPrefix(e.Name, ".") {
 				continue
 			}
-			node := fileNode{Path: e.Path, Name: e.Name, Dir: e.Dir, Depth: depth, Expanded: t.expanded[e.Path]}
+			node := fileNode{Path: e.Path, Name: e.Name, Dir: e.Dir, Depth: depth, Expanded: t.expanded[e.Path], Err: t.errors[e.Path]}
 			out = append(out, node)
 			if e.Dir && t.expanded[e.Path] {
 				walk(e.Path, depth+1)
