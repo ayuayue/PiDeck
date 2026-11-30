@@ -118,6 +118,11 @@ func TestSkillStoreDialog(t *testing.T) {
 	cfgDir := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
 	t.Setenv("PIDECK_V2_PI_CONFIG", cfgDir)
+	st, err := newStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.edit(func(c *config) { c.SkillIndexURL = srv.URL + "/skills.json" })
 	app := nsgotest.Start(t, Root, nsgotest.Size(1280, 860))
 	app.Press("label:设置")
 	app.WaitFor("id:settings-tab-resources", 5*time.Second)
@@ -125,28 +130,17 @@ func TestSkillStoreDialog(t *testing.T) {
 	app.WaitFor("id:skill-store-open", 5*time.Second)
 	app.Press("id:skill-store-open")
 	app.WaitFor("id:skill-store", 5*time.Second)
-	typeAll(t, app, "id:skill-store-url", srv.URL+"/skills.json")
-	for i := 0; i < 4; i++ {
-		app.Press("id:skill-store-load")
-		if waitQuiet(app, "id:skill-store-entry-release", 3*time.Second) {
-			break
-		}
-	}
+	app.WaitFor("id:skill-store-entry-release", 10*time.Second)
+	app.Type("id:skill-store-query", "unknown")
+	app.WaitForGone("id:skill-store-entry-release", 5*time.Second)
+	app.Clear("id:skill-store-query")
+	app.WaitFor("id:skill-store-entry-release", 5*time.Second)
+	app.Press("id:skill-store-install-release")
 	installed := filepath.Join(cfgDir, "skills", "release", "SKILL.md")
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		if _, err := os.Stat(installed); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the skill was not installed")
-		}
-		if len(app.Query("id:skill-store-install-release")) > 0 {
-			app.Press("id:skill-store-install-release")
-		}
-		app.Settle()
-		time.Sleep(100 * time.Millisecond)
-	}
+	app.WaitUntil(10*time.Second, func() bool {
+		_, err := os.Stat(installed)
+		return err == nil
+	})
 	app.WaitUntil(20*time.Second, func() bool { return len(app.Query("text:已安装")) > 0 })
 	app.Press("id:skill-store-close")
 	app.WaitForGone("id:skill-store", 15*time.Second)

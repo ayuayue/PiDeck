@@ -19,7 +19,10 @@ import (
 
 func parseSkillsSearch(raw []byte) ([]skillIndexEntry, error) {
 	var result struct {
-		Skills []struct{ ID, Name, Source string }
+		Skills []struct {
+			ID, SkillID, Name, Source, Description string
+			Installs                               int64
+		}
 	}
 	if err := json.Unmarshal(raw, &result); err != nil {
 		return nil, err
@@ -31,7 +34,7 @@ func parseSkillsSearch(raw []byte) ([]skillIndexEntry, error) {
 		if len(parts) != 2 || !validCatalogSegment(parts[0]) || !validCatalogSegment(parts[1]) {
 			continue
 		}
-		slug := path.Base(s.ID)
+		slug := path.Base(firstNonEmpty(s.SkillID, s.ID))
 		if !validCatalogSegment(slug) || s.Name == "" {
 			continue
 		}
@@ -41,7 +44,9 @@ func parseSkillsSearch(raw []byte) ([]skillIndexEntry, error) {
 			continue
 		}
 		seen[id] = true
-		list = append(list, skillIndexEntry{ID: id, Name: s.Name, Author: s.Source, URL: "https://skills.sh/api/download/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/" + url.PathEscape(slug), Snapshot: true})
+		list = append(list, skillIndexEntry{ID: id, Name: s.Name, Description: s.Description, Author: s.Source,
+			URL: "https://skills.sh/api/download/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/" + url.PathEscape(slug), Snapshot: true,
+			PageURL: "https://skills.sh/" + url.PathEscape(parts[0]) + "/" + url.PathEscape(parts[1]) + "/" + url.PathEscape(slug), Installs: max(0, s.Installs)})
 		if len(list) >= 50 {
 			break
 		}
@@ -53,12 +58,7 @@ func parseSkillsSearch(raw []byte) ([]skillIndexEntry, error) {
 }
 
 func (a *app) searchOnlineSkills() {
-	query := strings.TrimSpace(a.skillStoreURL.GetUntracked())
-	if query == "" || isHTTPURL(query) {
-		query = "coding"
-	}
-	a.skillStoreURL.Set("https://skills.sh/api/search?q=" + url.QueryEscape(query) + "&limit=30")
-	a.loadSkillIndex()
+	a.searchSkillsCatalog(a.resourceBrowser().skills.query.GetUntracked())
 }
 
 func installSkillSnapshot(e skillIndexEntry) (string, error) {

@@ -83,7 +83,7 @@ func fetchPluginIndex(ctx context.Context, rawURL string) ([]marketEntry, error)
 		if e.ID == "" || e.Name == "" || !isHTTPURL(e.URL) || seen[e.ID] {
 			continue
 		}
-		// The legacy custom index is a V2 index. A mixed index must name
+		// The legacy custom index is a PiDeck index. A mixed index must name
 		// foreign runtimes explicitly; unknown runtimes stay discovery-only.
 		if e.Runtime == "" {
 			e.Runtime = v2PluginRuntime

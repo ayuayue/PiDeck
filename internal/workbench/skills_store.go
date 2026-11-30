@@ -6,6 +6,7 @@ package workbench
 // downloads it into pi's skills folder, where pi picks it up.
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	yaml "go.yaml.in/yaml/v3"
 )
@@ -25,24 +27,24 @@ type skillIndexEntry struct {
 	Description string `json:"description" yaml:"description"`
 	Author      string `json:"author" yaml:"author"`
 	URL         string `json:"url" yaml:"url"`
+	PageURL     string `json:"pageURL,omitempty" yaml:"pageURL,omitempty"`
+	Installs    int64  `json:"installs,omitempty" yaml:"installs,omitempty"`
 }
 
 // fetchSkillIndex reads an index of skills, in {skills:[...]} or a bare
 // list.
 func fetchSkillIndex(rawURL string) ([]skillIndexEntry, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return fetchSkillIndexContext(ctx, rawURL)
+}
+
+func fetchSkillIndexContext(ctx context.Context, rawURL string) ([]skillIndexEntry, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if !isHTTPURL(rawURL) {
 		return nil, errors.New("索引链接只支持 http(s)")
 	}
-	resp, err := appHTTPClient.Get(rawURL)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := downloadCatalogData(ctx, rawURL, 1<<20)
 	if err != nil {
 		return nil, err
 	}

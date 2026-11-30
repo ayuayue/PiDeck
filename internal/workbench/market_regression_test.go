@@ -98,7 +98,7 @@ func TestMarketRefusesCrossRuntimeInstallAndUpdate(t *testing.T) {
 	}
 	entry.Runtime = v2PluginRuntime
 	if _, err := a.installMarketPlugin(entry); err == nil {
-		t.Fatal("replaced an installed foreign-runtime manifest with a V2 manifest")
+		t.Fatal("replaced an installed foreign-runtime manifest with a PiDeck manifest")
 	}
 	got, err := os.ReadFile(path)
 	if err != nil || string(got) != previous {
@@ -126,7 +126,7 @@ func TestMixedRegistryV2RequiresRuntime(t *testing.T) {
 		_, _ = w.Write([]byte(`{"schemaVersion":2,"plugins":[
 			{"id":"legacy","name":"Missing runtime","repo":"owner/plugins"},
 			{"id":"notes","name":"Notes","repo":"owner/plugins","runtime":"pideck-electron"},
-			{"id":"ext","name":"V2","repo":"owner/plugins","runtime":"pideck-v2","url":"https://example.com/ext.json"}
+			{"id":"ext","name":"PiDeck","repo":"owner/plugins","runtime":"pideck-v2","url":"https://example.com/ext.json"}
 		]}`))
 	}))
 	defer srv.Close()
