@@ -47,6 +47,7 @@ func (a *mobileApp) composer(cx *core.Scope) core.Node {
 		a.sessionActivityBar(cx),
 		a.sessionActivitySheet(cx),
 		a.draftChangeBar(),
+		a.failedSendBar(cx),
 		a.commandSuggestions(cx),
 		a.composerCard(cx, composerSource{
 			draft: a.draft.Get, setDraft: a.commandDraftChanged,
@@ -366,6 +367,12 @@ func (a *mobileApp) sendMessage() {
 				if a.draft.GetUntracked() == "" && len(a.pending.GetUntracked()) == 0 {
 					a.draft.Set(draft)
 					a.pending.Set(images)
+				} else {
+					a.failedSends.Update(func(list []*failedSendDraft) []*failedSendDraft {
+						return append(append([]*failedSendDraft(nil), list...), &failedSendDraft{
+							client: client, session: id, text: draft, images: images,
+						})
+					})
 				}
 				a.sendErr.Set(remoteErrorText(err))
 				return

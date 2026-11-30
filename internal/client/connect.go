@@ -494,6 +494,7 @@ func (a *mobileApp) disconnectWith(message string) {
 	a.refreshing.Set(false)
 	a.connected.Set(false)
 	a.active.Set("")
+	a.failedSends.Set(nil)
 	a.messages.Set(nil)
 	a.transcriptErr.Set("")
 	a.transcriptBusy.Set(false)

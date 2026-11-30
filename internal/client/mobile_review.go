@@ -153,10 +153,13 @@ func (a *mobileApp) openReviewDetail(item remotewire.ReviewItem) {
 	}
 	a.closeReviewDetail()
 	a.reviewDetail.Set(remotewire.ReviewDetail{Item: item})
-	a.reviewDetailErr.Set("")
-	a.reviewComment.Set("")
-	a.reviewPending.Set("")
 	a.reviewDetailOpen.Set(true)
+	a.readReviewDetail(client, project, item)
+}
+
+func (a *mobileApp) readReviewDetail(client *remoteClient, project string, item remotewire.ReviewItem) {
+	a.reviewDetailSeq++
+	a.reviewDetailErr.Set("")
 	a.reviewDetailBusy.Set(true)
 	kind, number := item.Kind, item.Number
 	visit := a.reviewDetailSeq
@@ -179,10 +182,10 @@ func (a *mobileApp) openReviewDetail(item remotewire.ReviewItem) {
 // refreshReviewDetail rereads the open item.
 func (a *mobileApp) refreshReviewDetail() {
 	detail := a.reviewDetail.GetUntracked()
-	if detail.Item.Number == 0 {
+	if detail.Item.Number == 0 || a.client == nil || !a.reviewDetailOpen.GetUntracked() {
 		return
 	}
-	a.openReviewDetail(detail.Item)
+	a.readReviewDetail(a.client, a.reviewProject.GetUntracked(), detail.Item)
 }
 
 // sendReviewComment posts the comment box on the open item.
@@ -190,8 +193,9 @@ func (a *mobileApp) sendReviewComment() {
 	client := a.client
 	project := a.reviewProject.GetUntracked()
 	detail := a.reviewDetail.GetUntracked()
-	body := strings.TrimSpace(a.reviewComment.GetUntracked())
-	if client == nil || project == "" || detail.Item.Number == 0 || body == "" {
+	draft := a.reviewComment.GetUntracked()
+	body := strings.TrimSpace(draft)
+	if client == nil || project == "" || detail.Item.Number == 0 || body == "" || a.reviewSending.GetUntracked() {
 		return
 	}
 	a.reviewSending.Set(true)
@@ -208,7 +212,9 @@ func (a *mobileApp) sendReviewComment() {
 				a.flash(remoteErrorText(err))
 				return
 			}
-			a.reviewComment.Set("")
+			if a.reviewComment.GetUntracked() == draft {
+				a.reviewComment.Set("")
+			}
 			a.flash(apptext.T("评论已发出"))
 			a.refreshReviewDetail()
 			a.loadReview()
@@ -230,12 +236,13 @@ func (a *mobileApp) runReviewPending() {
 	if client == nil || project == "" || detail.Item.Number == 0 || pending == "" || a.reviewSending.GetUntracked() {
 		return
 	}
+	draft := a.reviewComment.GetUntracked()
 	action, method, body := pending, "", ""
 	switch {
 	case strings.HasPrefix(pending, "merge:"):
 		action, method = "merge", strings.TrimPrefix(pending, "merge:")
 	case strings.HasPrefix(pending, "review:"):
-		action, method, body = "review", strings.TrimPrefix(pending, "review:"), strings.TrimSpace(a.reviewComment.GetUntracked())
+		action, method, body = "review", strings.TrimPrefix(pending, "review:"), strings.TrimSpace(draft)
 	}
 	a.reviewPending.Set("")
 	a.reviewSending.Set(true)
@@ -259,7 +266,9 @@ func (a *mobileApp) runReviewPending() {
 				a.flash(apptext.T("已关闭"))
 			case "review":
 				a.flash(apptext.T("评审已提交"))
-				a.reviewComment.Set("")
+				if a.reviewComment.GetUntracked() == draft {
+					a.reviewComment.Set("")
+				}
 			default:
 				a.flash(apptext.T("已重新打开"))
 			}
