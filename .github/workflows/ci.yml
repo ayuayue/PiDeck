@@ -13,6 +13,7 @@ concurrency:
 jobs:
   test:
     name: test (${{ matrix.os }})
+    needs: web
     strategy:
       fail-fast: false
       matrix:
@@ -38,8 +39,16 @@ jobs:
             exit 1
           fi
 
+      # Use the same browser client artifact and embedding tag as releases.
+      - uses: actions/download-artifact@v8
+        with:
+          name: webassets
+          path: webassets/site
+
       - name: Build
         shell: bash
+        env:
+          GOFLAGS: -tags=webassets
         run: |
           case "${{ runner.os }}" in
             Windows) target=windows_x64 ;;
@@ -96,6 +105,9 @@ jobs:
             echo "::error::app.wasm.br is $size bytes, over the 12 MB budget"
             exit 1
           fi
+
+      - name: Verify embedded site
+        run: go test ./webassets -tags webassets -count=1
 
       - name: Serve tests
         run: go tool nsgo test -run 'WebAsset|WebClient' -- -tags webassets -count=1
@@ -179,6 +191,7 @@ jobs:
 
   cross:
     name: cross (${{ matrix.target }})
+    needs: web
     strategy:
       fail-fast: false
       matrix:
@@ -210,14 +223,21 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # Every release target must compile from one machine, so a platform
-      # break shows up in CI rather than in a tag's release run.
+      - uses: actions/download-artifact@v8
+        with:
+          name: webassets
+          path: webassets/site
+
+      # Every release target must compile with the embedded browser client
+      # so a platform break shows up in CI rather than in a tag's release run.
       #
       # macOS is the exception: the .app only gets built by Apple's own tools
       # (ditto, codesign) when Sparkle is bundled, so on a Linux runner the
       # darwin targets are compile-only. release.yml builds them on macOS.
       - name: Build
         if: matrix.goos != 'darwin'
+        env:
+          GOFLAGS: -tags=webassets
         run: go tool nsgo build -target "${{ matrix.target }}" -installers=false
 
       - name: Compile (darwin packaging needs Apple tools)
@@ -225,4 +245,5 @@ jobs:
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          GOFLAGS: -tags=webassets
         run: go build -o "$RUNNER_TEMP/pideck" .

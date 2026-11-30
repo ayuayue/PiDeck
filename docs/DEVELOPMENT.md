@@ -71,11 +71,11 @@ WebAssembly 使用与手机相同的客户端界面。pi、文件、Git 和进�
 ```sh
 go run ./scripts dev web                 # Web 热重载预览
 go run ./scripts web                     # 构建并压缩 Web，再构建带页面的桌面程序
-go run ./scripts build windows_x64       # 已有 site 时自动带嵌入标签
+go run ./scripts build windows_x64       # 自动生成最新 Web 资源并嵌入桌面程序
 ```
 
-- `webassets/site/` 是生成目录，不手改、不提交；`scripts build`、`scripts pack` 在目录存在时自动加 `webassets` 标签。
-- 首次没有站点资源时先运行 `go run ./scripts web`。直接构建只生成桌面程序，不保证包含可访问的 Web 页面。
+- `webassets/site/` 是生成目录，不手改、不提交；`scripts build` 的六个桌面目标和 `scripts pack` 都先构建、压缩最新 Web 资源，再带 `webassets` 标签构建桌面程序。Web 构建失败会停止打包，已有资源也会重新生成。
+- 菜单选项 5（构建当前平台）和 8（打包当前平台）均自动包含 Web，无需先选 9；`scripts build all` 只生成一次 Web 资源，供六个桌面目标共用。Android、iOS 和单独的 Web 构建不嵌入站点。直接调用 `go tool nsgo build` 时仍需自行生成资源并设置 `GOFLAGS=-tags=webassets`。
 - 页面从桌面远程端口提供，常见形式为 `http://<电脑地址>:<端口>/?token=<访问令牌>`；连接成功后从地址栏移除令牌查询参数。
 - 自行托管可使用发布中的 Web 压缩包。浏览器仍需能访问桌面服务；跨网络连接和反向代理见[自托管说明](remote-self-host.md)。
 - CI 对 brotli 压缩后的 Web 产物执行 **12 MB** 预算门禁。桌面依赖与客户端的边界见[架构说明](../ARCHITECTURE.md)。
@@ -109,7 +109,7 @@ go run ./scripts pack
 
 产物位于 `dist/`。`pack` 构建当前平台并生成 `<slug>-<版本>-<目标>-portable.zip` 及 `.sha256`；Windows 安装程序位于 `dist/releases/*-setup.exe`，需要 NSIS。未装 NSIS 时会保留 `.nsi` 并给出后续编译命令。
 
-本地构建是否嵌入 Web 取决于 `webassets/site/` 是否存在；完整桌面安装包需要先生成这些资源。正式分发由 CI 统一构建。
+`go run ./scripts build` 和 `go run ./scripts pack` 会自动生成并嵌入 Web 资源，桌面包可在「设置 → 远程」启用服务后向浏览器提供页面。正式分发由 CI 统一构建，六个桌面目标均嵌入同次构建的 Web 资源。
 
 本地生成自动更新清单还需现有更新公钥对应的私钥。NSGo 从当前进程的 `NSGO_UPDATES_KEY` 读取私钥内容，不会自动读取仓库旁的 `updates.key` 文件，也不能从 GitHub Actions Secret 下载私钥。维护者已有原私钥文件时，可将它放在被 Git 忽略的 `updates.key`，在当前 PowerShell 会话中加载后构建：
 
@@ -132,6 +132,8 @@ go tool nsgo build -target windows_x64
 | Android arm64 | APK 与 Android appcast |
 | iOS | 真机 IPA、模拟器 `.app` 压缩包 |
 | Web | 可单独部署的 Web 压缩包；桌面安装包同时嵌入页面 |
+
+CI 的三平台桌面构建、六目标交叉编译和 Release 的六个桌面目标均下载同次工作流生成的 Web 资源并启用 `webassets` 标签。CI 与 Release 通过 `go test ./webassets -tags webassets -count=1` 校验实际嵌入的 HTML、Brotli WASM、JavaScript 和 CSS；Android、iOS 不依赖 Web 资源作业。
 
 Release 的 `SHA256SUMS` 覆盖发布产物。更新签名使用仓库 Secret `NSGO_UPDATES_KEY`。
 

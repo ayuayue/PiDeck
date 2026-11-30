@@ -26,9 +26,13 @@ func (h *helper) devPreview() {
 }
 
 func (h *helper) buildTarget(target string) {
-	env, note := h.webAssetEnv()
-	if note != "" {
-		fmt.Println(note)
+	var env []string
+	if isReleaseTarget(target) {
+		if err := h.buildWebAssets(); err != nil {
+			h.report(err)
+			return
+		}
+		env = h.webAssetEnv()
 	}
 	if err := h.runEnv(env, "go", "tool", "nsgo", "build", "-target", target); err != nil {
 		if runtime.GOOS == "windows" && strings.HasPrefix(target, "windows") {
@@ -40,25 +44,20 @@ func (h *helper) buildTarget(target string) {
 	fmt.Printf("\n完成，产物在 %s\n", filepath.Join(h.root, "dist"))
 }
 
-// webAssetEnv adds -tags=webassets when webassets/site/ exists, so a local
-// build serves the browser client on the remote port like a release does.
-// Without the site the tag must stay off: its embed has no files to match
-// and the build would not compile.
-func (h *helper) webAssetEnv() ([]string, string) {
-	site := filepath.Join(h.root, "webassets", "site")
-	if info, err := os.Stat(filepath.Join(site, "index.html")); err == nil && !info.IsDir() {
-		flags := strings.TrimSpace(os.Getenv("GOFLAGS") + " -tags=webassets")
-		return []string{"GOFLAGS=" + flags}, ""
-	}
-	return nil, "提示：webassets/site 不存在，本次构建不带浏览器页面（设置 → 远程 里打开链接会 404）。\n      要带上页面：先跑 go run ./scripts web"
+// webAssetEnv enables embedding after buildWebAssets has generated the site.
+// Keep the tag scoped to desktop builds so clients never embed the site.
+func (h *helper) webAssetEnv() []string {
+	flags := strings.TrimSpace(os.Getenv("GOFLAGS") + " -tags=webassets")
+	return []string{"GOFLAGS=" + flags}
 }
 
 func (h *helper) buildAll() {
 	fmt.Println("六个发布目标逐个构建（不含安装器）；正式发布包由 CI 在各系统上生成。")
-	env, note := h.webAssetEnv()
-	if note != "" {
-		fmt.Println(note)
+	if err := h.buildWebAssets(); err != nil {
+		h.report(err)
+		return
 	}
+	env := h.webAssetEnv()
 	var failed []string
 	for _, target := range releaseTargets {
 		fmt.Printf("\n== %s ==\n", target)
@@ -79,10 +78,10 @@ func (h *helper) test() {
 	h.report(h.nsgo("test"))
 }
 
-// web 把浏览器端页面编进 webassets/site/，再编一个同时发窗口、页面和 API 的二进制：
-// 浏览器的 WebAssembly 里没有进程和磁盘，pi、文件与 Git 仍由桌面端提供。wasm 先
-// brotli 压缩，页面抓下来只有原体积的两成。
-func (h *helper) web() error {
+// buildWebAssets refreshes the site for every desktop build, including when
+// a previous build left resources behind. Failure stops desktop packaging.
+func (h *helper) buildWebAssets() error {
+	fmt.Println("\n生成桌面端内嵌的 Web 客户端：")
 	if err := h.nsgo("build", "-target", "web"); err != nil {
 		return err
 	}
@@ -94,15 +93,20 @@ func (h *helper) web() error {
 	if err := copyTree(site, dst); err != nil {
 		return err
 	}
-	if err := compressWebAssets(dst); err != nil {
+	return compressWebAssets(dst)
+}
+
+// web builds the browser client and a desktop host serving both the page
+// and API. Processes, files and Git stay in the desktop host.
+func (h *helper) web() error {
+	if err := h.buildWebAssets(); err != nil {
 		return err
 	}
 	out := filepath.Join(h.root, "dist", h.name+"-web-host")
 	if runtime.GOOS == "windows" {
 		out += ".exe"
 	}
-	// The site is in place by now, so webAssetEnv adds the tag that embeds it.
-	env, _ := h.webAssetEnv()
+	env := h.webAssetEnv()
 	if err := h.runEnv(env, "go", "tool", "nsgo", "build", "-target", hostTarget(), "-installers=false"); err != nil {
 		return err
 	}

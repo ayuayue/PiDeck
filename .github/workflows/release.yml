@@ -88,6 +88,9 @@ jobs:
           name: webassets
           path: webassets/site
 
+      - name: Verify embedded site
+        run: go test ./webassets -tags webassets -count=1
+
       - name: Install NSIS (Windows installer)
         if: runner.os == 'Windows'
         run: choco install nsis -y --no-progress

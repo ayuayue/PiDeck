@@ -15,10 +15,10 @@ func (h *helper) menu() {
 			{"2", "开发 Android 真机/模拟器", "go tool nsgo dev -target android"},
 			{"3", "手机页桌面预览", "PIDECK_V2_MOBILE=1 go tool nsgo dev"},
 			{"4", "浏览器端预览", "go tool nsgo dev -target web"},
-			{"5", "构建当前平台", "go tool nsgo build -target " + hostTarget()},
+			{"5", "构建当前平台（含 Web）", "先生成 Web 客户端，再构建 " + hostTarget()},
 			{"6", "构建指定平台…", "macos / linux / android / ios / web"},
-			{"7", "构建全部发布目标", "六个桌面目标，不含安装器"},
-			{"8", "打包当前平台", "便携 zip + 安装器，给用户下载的那两个"},
+			{"7", "构建全部发布目标", "六个桌面目标均含 Web，不含安装器"},
+			{"8", "打包当前平台（含 Web）", "便携 zip + 安装器，给用户下载的那两个"},
 			{"9", "生成浏览器页面并打包桌面端", "web 资源进 webassets/site，浏览器打开链接才有页面"},
 			{"10", "Android 模拟器与 APK…", "启动、装包、状态、连接链接"},
 			{"11", "测试", "go tool nsgo test"},
@@ -201,9 +201,9 @@ func (h *helper) help() {
   go run ./scripts dev android        Android 真机或模拟器
   go run ./scripts dev web            浏览器端预览（在浏览器里热重载）
   go run ./scripts preview            手机页桌面预览
-  go run ./scripts build [目标]       构建；省略目标时用当前平台
-  go run ./scripts build all          六个发布目标各构建一次
-  go run ./scripts pack [目标]        构建并打包：便携 zip，以及装了 NSIS 时的安装器
+  go run ./scripts build [目标]       构建；桌面自动生成并嵌入 Web，省略目标时用当前平台
+  go run ./scripts build all          生成 Web 后构建六个桌面发布目标
+  go run ./scripts pack [目标]        生成并嵌入 Web，再打包便携 zip 与安装器
   go run ./scripts android up         启动模拟器（已在跑则跳过）
   go run ./scripts android app        构建 x86_64 包、安装、打开
   go run ./scripts android arm64      构建真机用的 arm64 包
