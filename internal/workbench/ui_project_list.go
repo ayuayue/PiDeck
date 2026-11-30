@@ -58,12 +58,13 @@ func (a *app) projectList() core.Node {
 
 // projectDivider is the hairline between two projects. An open project's
 // sessions end above it, so where one project stops and the next starts
-// reads at a glance instead of only from the folder glyphs.
+// reads at a glance instead of only from the folder glyphs. It takes the
+// rail's inside hairline, not a control rim, so it stays a whisper.
 func (a *app) projectDivider() core.Node {
 	colors := ui.ColorsOf(a.cx)
 	return core.View{TestID: "project-divider",
 		Style:     core.Style{Height: core.Pt(1), Margin: core.Edges{Top: 5, Right: 8, Bottom: 5, Left: 8}},
-		StyleFunc: ui.Filled(colors.Border)}
+		StyleFunc: ui.Filled(colors.Line)}
 }
 
 // projectHeader is the column's heading: how many projects there are, and
