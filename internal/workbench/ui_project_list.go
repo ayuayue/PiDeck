@@ -307,8 +307,10 @@ func (a *app) setProjectMoreOpen(key string, open bool) {
 
 // projectVisibleCount is how many of a project's sessions the rail shows:
 // the first page until the user asks for more.
-func projectVisibleCount(ws *workspace) int {
-	n := ws.Visible.Get()
+func projectVisibleCount(ws *workspace) int { return visiblePage(ws.Visible.Get()) }
+
+// visiblePage reads a rail list's count: 0 is the first page.
+func visiblePage(n int) int {
 	if n <= 0 {
 		return projectSessionPage
 	}
@@ -365,6 +367,14 @@ func (a *app) projectLoadingRows() []core.Node {
 // projectMoreRow shows the next page of a project's sessions and the way
 // back to the first one.
 func (a *app) projectMoreRow(ws *workspace, hidden int) core.Node {
+	return a.pagedMoreRow(func() int { return ws.Visible.Get() }, ws.Visible.Set, hidden, "project")
+}
+
+// pagedMoreRow is the pair that pages a rail list: "更多" adds the next
+// step to the count set holds, and "收起" puts it back to the first page.
+// Every column that pages its sessions uses it, so "一次不加载全部" reads
+// the same wherever the rows live.
+func (a *app) pagedMoreRow(visible func() int, set func(int), hidden int, id string) core.Node {
 	colors := ui.ColorsOf(a.cx)
 	action := func(label string, icon func() *core.SVG, testID string, press func()) core.View {
 		return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: label, TestID: testID,
@@ -377,21 +387,17 @@ func (a *app) projectMoreRow(ws *workspace, hidden int) core.Node {
 	}
 	var children []core.Node
 	if hidden > 0 {
-		more := action(apptext.T("更多"), lucide.ChevronDown, "project-more", func() {
+		more := action(apptext.T("更多"), lucide.ChevronDown, id+"-more", func() {
 			a.animateNextLayout()
-			n := ws.Visible.GetUntracked()
-			if n <= 0 {
-				n = projectSessionPage
-			}
-			ws.Visible.Set(n + projectSessionStep)
+			set(visiblePage(visible()) + projectSessionStep)
 		})
 		more.Children = append(more.Children, ui.Text(fmt.Sprintf("(%d)", hidden), viewkit.PanelMicroSize, ui.Regular, colors.Faint))
 		children = append(children, more)
 	}
-	if ws.Visible.GetUntracked() > 0 {
-		children = append(children, action(apptext.T("收起"), lucide.ChevronUp, "project-collapse", func() {
+	if visible() > 0 {
+		children = append(children, action(apptext.T("收起"), lucide.ChevronUp, id+"-collapse", func() {
 			a.animateNextLayout()
-			ws.Visible.Set(0)
+			set(0)
 		}))
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: 4}}, Children: children}

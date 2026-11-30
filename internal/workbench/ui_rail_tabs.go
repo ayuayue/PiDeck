@@ -194,8 +194,17 @@ func (a *app) railActivity() core.Node {
 		}
 		rows := make([]core.Node, 0, len(items)+1)
 		rows = append(rows, header)
-		for _, item := range items {
+		// Like the other columns, the list shows a page at a time: a busy
+		// app can have more sessions running than fit, and drawing them all
+		// on every event is what the rail is meant to keep out of the way.
+		shown := min(len(items), visiblePage(a.activityVisible.Get()))
+		for _, item := range items[:shown] {
 			rows = append(rows, a.activityRow(item, colors))
+		}
+		hidden := len(items) - shown
+		if hidden > 0 || a.activityVisible.Get() > 0 {
+			rows = append(rows, a.pagedMoreRow(func() int { return a.activityVisible.Get() },
+				a.activityVisible.Set, hidden, "activity"))
 		}
 		return core.View{TestID: "activity-list", Style: core.Style{Gap: 2}, Children: rows}
 	})
@@ -222,12 +231,30 @@ func (a *app) railChats() core.Node {
 			if len(tree.visible) > 0 {
 				rows = a.sessionRows(append(append([]*session{}, pinned...), rest...), tree)
 			}
-		} else {
+		} else if ws != nil {
+			// The chats page like a project's sessions: the pinned ones,
+			// then a page of the rest under its time headings, and "更多"
+			// for the ones after it.
 			if len(pinned) > 0 {
-				rows = append(rows, a.sessionRows(pinned, tree)...)
+				rows = append(rows, a.groupLabel(apptext.T("置顶")))
+				rows = append(rows, core.View{Style: core.Style{Gap: 1}, Children: a.sessionRows(pinned, tree)})
 			}
-			if len(rest) > 0 {
-				rows = append(rows, a.sessionRows(rest, tree)...)
+			f := buildSessionForest(rest, tree.parents)
+			if tree.recent {
+				f.sortByRecent(sessionUpdated)
+			}
+			page := min(len(f.roots), projectVisibleCount(ws))
+			paged := sessionOrder(f, f.roots[:page])
+			if len(paged) > 0 {
+				rows = append(rows, a.groupedSessionRows(ws, paged, tree)...)
+			}
+			loading := ws.PiLoading.Get()
+			if loading {
+				rows = append(rows, a.projectLoadingRows()...)
+			}
+			hidden := len(rest) - forestCount(f, f.roots[:page])
+			if !loading && (hidden > 0 || ws.Visible.Get() > 0) {
+				rows = append(rows, a.pagedMoreRow(func() int { return ws.Visible.Get() }, ws.Visible.Set, hidden, "chat"))
 			}
 		}
 		children := []core.Node{a.chatHeader(ws)}

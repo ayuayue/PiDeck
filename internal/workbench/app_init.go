@@ -45,6 +45,7 @@ func newApp(cx *core.Scope) *app {
 		railMoreOpen:      core.NewSignal(cx, false),
 		overviewMore:      core.NewSignal(cx, ""),
 		activePane:        core.NewSignal(cx, ""),
+		activityVisible:   core.NewSignal(cx, 0),
 		filter:            core.NewSignal(cx, ""),
 		sidebar:           core.NewSignal(cx, true),
 		drawer:            core.NewSignal(cx, false),

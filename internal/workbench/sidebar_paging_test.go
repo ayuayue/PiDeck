@@ -132,3 +132,76 @@ func TestProjectLoadingSkeleton(t *testing.T) {
 		t.Fatalf("project total = %d, want 2", got)
 	}
 }
+
+// TestChatColumnPagesSessions checks the chat column keeps the project
+// column's paging: a first page, "更多" for the next step, "收起" back.
+func TestChatColumnPagesSessions(t *testing.T) {
+	built, screen := railFixture(t, t.TempDir())
+	screen.WaitFor("id:project-row", 5*time.Second)
+	const chats = 15
+	screen.Post(func() {
+		ws := built.ensureChatWorkspace()
+		for i := 0; i < chats; i++ {
+			s := built.blankSession(fmt.Sprintf("chat-%02d", i), ws, fmt.Sprintf("对话 %02d", i))
+			ws.Sessions.Update(func(list []*session) []*session { return append(list, s) })
+		}
+		built.openRailTab(railTabChat)
+	})
+	waitRows := func(want int) {
+		t.Helper()
+		screen.WaitUntil(10*time.Second, func() bool {
+			screen.Settle()
+			return len(screen.Query("id:session-row")) == want
+		})
+	}
+	waitRows(projectSessionPage)
+	screen.WaitFor("id:chat-more", 5*time.Second)
+	screen.Press("id:chat-more")
+	waitRows(chats)
+	screen.WaitFor("id:chat-collapse", 5*time.Second)
+	screen.ScrollIntoView("id:chat-collapse")
+	screen.Press("id:chat-collapse")
+	waitRows(projectSessionPage)
+}
+
+// TestActivityColumnPagesSessions checks the activity column pages too, so a
+// busy app draws a page of running sessions instead of all of them.
+func TestActivityColumnPagesSessions(t *testing.T) {
+	home := t.TempDir()
+	project := t.TempDir()
+	t.Setenv("PIDECK_V2_HOME", home)
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	var a *app
+	var first, last string
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newApp(cx)
+		ws := &workspace{Path: project, Expanded: core.NewSignal(cx, true), Sessions: core.NewSignalFunc(cx, []*session(nil), nil),
+			Pi: core.NewSignalFunc(cx, []*session(nil), nil), PiOpen: core.NewSignal(cx, true),
+			PiLoading: core.NewSignal(cx, false), Visible: core.NewSignal(cx, 0)}
+		a.workspaces.Set([]*workspace{ws})
+		var list []*session
+		for i := 0; i < 15; i++ {
+			s := a.blankSession(fmt.Sprintf("act-%02d", i), ws, fmt.Sprintf("运行中的会话 %02d", i))
+			s.runningSig.Set(true)
+			list = append(list, s)
+		}
+		ws.Sessions.Set(list)
+		items := a.activityItems()
+		first, last = items[0].session.ID, items[len(items)-1].session.ID
+		a.openRailTab(railTabActivity)
+		return a.railActivity()
+	}, nsgotest.Size(900, 1000))
+	t.Cleanup(a.closeDiag)
+	screen.WaitFor("id:activity-running-"+first, 10*time.Second)
+	if screen.Exists("id:activity-running-" + last) {
+		t.Fatalf("the last of 15 running sessions is drawn on the first page")
+	}
+	screen.Press("id:activity-more")
+	screen.WaitFor("id:activity-running-"+last, 5*time.Second)
+	screen.WaitFor("id:activity-collapse", 5*time.Second)
+	screen.Press("id:activity-collapse")
+	screen.WaitUntil(5*time.Second, func() bool {
+		screen.Settle()
+		return !screen.Exists("id:activity-running-" + last)
+	})
+}

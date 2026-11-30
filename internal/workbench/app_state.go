@@ -386,13 +386,16 @@ type app struct {
 	// activePane is the split pane filling the work area, "" for the
 	// session's own view.
 	activePane *core.Signal[string]
-	filter     *core.Signal[string]
-	sidebar    *core.Signal[bool]
-	drawer     *core.Signal[bool]
-	drawerTab  *core.Signal[string]
-	theme      *core.Signal[string]
-	uiFont     *core.Signal[string]
-	monoFont   *core.Signal[string]
+	// activityVisible is how many of the activity column's sessions the
+	// rail shows, 0 for the first page.
+	activityVisible *core.Signal[int]
+	filter          *core.Signal[string]
+	sidebar         *core.Signal[bool]
+	drawer          *core.Signal[bool]
+	drawerTab       *core.Signal[string]
+	theme           *core.Signal[string]
+	uiFont          *core.Signal[string]
+	monoFont        *core.Signal[string]
 	// chatFont, chatLine and inputFont are the reading and writing sizes;
 	// 0 follows the built-in defaults.
 	chatFont  *core.Signal[float64]
