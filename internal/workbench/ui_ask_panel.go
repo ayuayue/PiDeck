@@ -162,8 +162,10 @@ func (a *app) askBody(s *session, ask *extensionAsk, state askUIState, batch boo
 	body = append(body, core.Text{Content: title, Style: core.Style{FontSize: 13, LineHeight: 19},
 		StyleFunc: ui.Colored(colors.Text)})
 	if msg := strings.TrimSpace(ask.Message); msg != "" && msg != title {
-		body = append(body, core.Text{Content: msg, MaxLines: 4, EllipsizeMode: core.EllipsizeTail,
-			Style: core.Style{FontSize: 11.5, LineHeight: 17}, StyleFunc: ui.Colored(colors.Muted)})
+		body = append(body, core.Scroll{TestID: "ask-message-scroll", Style: core.Style{MaxHeight: core.Pt(160), FlexShrink: 1}, Children: []core.Node{
+			core.Text{Content: msg, Selectable: core.SelectableOn, EllipsizeMode: core.EllipsizeClip,
+				Style: core.Style{FontSize: 11.5, LineHeight: 17, Padding: core.Edges{Right: viewkit.PanelInset}}, StyleFunc: ui.Colored(colors.Muted)},
+		}})
 	}
 	q := askQuestion{ID: ask.ID, Type: ask.Method, Question: title, Options: ask.Choices,
 		AllowOther: ask.AllowOther, Placeholder: ask.Placeholder, Prefill: ask.Default}
