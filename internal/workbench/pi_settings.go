@@ -34,7 +34,14 @@ type piSettings struct {
 	// Loaded says settings.json was read, not just defaulted.
 	Loaded bool
 	// Save requests wait for the previous one without blocking the UI.
-	saveDone <-chan struct{}
+	saveDone   <-chan struct{}
+	saveResult *piSettingsSaveResult
+}
+
+// The worker publishes its last successful baseline before closing saveDone.
+// Later requests can include failed edits without waiting for a UI callback.
+type piSettingsSaveResult struct {
+	persisted piSettings
 }
 
 // piSettingsPath is pi's settings file.
@@ -250,9 +257,8 @@ func (a *app) resetPiSetting(path string) {
 	})
 }
 
-// updatePiSettings changes one field and saves edits in order off the UI
-// thread. The optimistic value is safe because settings.json is re-read by
-// every worker before it writes.
+// updatePiSettings saves optimistic edits in order, retrying failed changes
+// against the last successful baseline while preserving later file edits.
 func (a *app) updatePiSettings(fn func(*piSettings)) {
 	before := a.piSet
 	settings := clonePiSettings(before)
@@ -261,11 +267,12 @@ func (a *app) updatePiSettings(fn func(*piSettings)) {
 	}
 	fn(&settings)
 	settings = legacyPiEdits(before, settings)
-	if piSettingsValuesEqual(before, settings) {
+	if piSettingsValuesEqual(before, settings) && a.piSetErr == "" {
 		return
 	}
 	done := make(chan struct{})
-	settings.saveDone = done
+	result := &piSettingsSaveResult{}
+	settings.saveDone, settings.saveResult = done, result
 	a.piSet, a.piSetErr = syncLegacyPiSettings(settings), ""
 	a.piSetRev.Update(func(n int) int { return n + 1 })
 	configWrites.Add(1)
@@ -275,7 +282,16 @@ func (a *app) updatePiSettings(fn func(*piSettings)) {
 		if before.saveDone != nil {
 			<-before.saveDone
 		}
-		err := savePiSettings(before, settings)
+		baseline := before
+		if before.saveResult != nil {
+			baseline = before.saveResult.persisted
+		}
+		err := savePiSettings(baseline, settings)
+		result.persisted = baseline
+		if err == nil {
+			result.persisted = settings
+		}
+		result.persisted.saveDone, result.persisted.saveResult = nil, nil
 		a.cx.Post(func() {
 			if a.piSet.saveDone == done {
 				if err != nil {
