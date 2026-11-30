@@ -44,6 +44,14 @@ func (a *app) piSettingsGroup() core.Node {
 		core.Text{Content: apptext.T("这里管理 pi 的 settings.json。没有写入的项会显示 pi 当前版本的默认值；第一次保存时会补齐有固定默认值的基础项。"), TestID: "pi-settings-scope",
 			Style: core.Style{FontSize: 11, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
 	}
+	if a.piSetErr != "" {
+		actions := []core.Node{core.Text{Content: a.piSetErr, Style: core.Style{FontSize: 10.5, LineHeight: 16, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Danger)}}
+		if a.piSet.saveResult != nil {
+			actions = append(actions, ui.Button{Text: apptext.T("重试"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "pi-settings-retry",
+				OnPress: func() { a.updatePiSettings(func(*piSettings) {}) }})
+		}
+		children = append(children, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter}, Children: actions})
+	}
 	items := make([]ui.AccordionItem, len(groups))
 	open := make([]*core.Signal[bool], len(groups))
 	for i, group := range groups {
@@ -55,9 +63,6 @@ func (a *app) piSettingsGroup() core.Node {
 		children = append(children, ui.Accordion{Items: items, TestID: "pi-settings-groups",
 			Open:         func(index int) bool { return open[index].Get() },
 			OnOpenChange: func(index int, expanded bool) { open[index].Set(expanded) }})
-	}
-	if a.piSetErr != "" {
-		children = append(children, core.Text{Content: a.piSetErr, Style: core.Style{FontSize: 10.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Danger)})
 	}
 	if !a.piSet.Loaded {
 		children = append(children, core.Text{Content: apptext.T("当前还没有 settings.json；修改任意设置后会自动创建，并保留其他未知字段。"),
