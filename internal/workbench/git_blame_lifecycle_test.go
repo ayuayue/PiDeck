@@ -17,15 +17,7 @@ func newGitBlameTestApp(t *testing.T, dir string) (*app, <-chan func()) {
 	posts := make(chan func(), 16)
 	cx := core.NewRoot(core.RootOptions{CheckCommits: true, Post: func(fn func()) { posts <- fn }})
 	t.Cleanup(cx.Dispose)
-	a := &app{
-		cx: cx, git: newGitRepo(cx),
-		activeID: core.NewSignal(cx, ""), activePane: core.NewSignal(cx, ""),
-		gitBlameOpen: core.NewSignal(cx, false), gitBlamePath: core.NewSignal(cx, ""),
-		gitBlameRev: core.NewSignal(cx, 0), gitBlameErr: core.NewSignal(cx, ""),
-		review: &review{}, notifications: &notificationHistory{}, video: &videoHost{},
-	}
-	a.git.path, a.git.target = dir, localTarget
-	return a, posts
+	return newGitReadTestState(cx, dir), posts
 }
 
 func nextGitBlamePost(t *testing.T, posts <-chan func()) func() {

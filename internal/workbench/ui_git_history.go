@@ -49,6 +49,12 @@ func (a *app) fileHistoryPane() core.Node {
 		}
 		var body core.Node
 		switch {
+		case a.gitFileHistoryBusy.Get():
+			body = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(8)},
+				Children: []core.Node{
+					ui.Spinner{Size: viewkit.PanelDetailIconSize, Label: apptext.T("正在读取"), TestID: "git-file-history-loading"},
+					ui.Text(apptext.T("正在读取"), viewkit.PanelCaptionSize, ui.Regular, colors.Muted),
+				}}
 		case errText != "":
 			body = core.Text{Content: errText, Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: viewkit.PanelLineHeight, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Danger)}
 		case len(rows) == 0:

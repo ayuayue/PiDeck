@@ -162,8 +162,8 @@ func (a *app) gitListTail(label, testID string, press func()) core.Node {
 
 // gitFileRows draws a group within the row budget: the flat list of paths,
 // or the tree of their folders with the folded ones left closed. Folders
-// use the budget too, and a folder left without a visible file is dropped
-// rather than shown empty. The second result is how many files it drew,
+// use the budget too; an open folder without a visible descendant is
+// dropped. The second result is how many files it drew,
 // so the caller can count what is left over.
 func (a *app) gitFileRows(cx *core.Scope, files []gitFile, tree bool, collapsed map[string]bool, staged bool, budget int) ([]core.Node, int) {
 	if budget <= 0 {
@@ -202,11 +202,17 @@ func (a *app) gitFileRows(cx *core.Scope, files []gitFile, tree bool, collapsed 
 		paths = append(paths, e.Path)
 		kept = append(kept, e)
 	}
+	// Folded rows inside the row budget also keep their ancestors visible.
+	for _, e := range kept {
+		if e.Dir && collapsed[e.Path] {
+			paths = append(paths, e.Path)
+		}
+	}
 	rows := make([]core.Node, 0, len(kept))
 	drawn := 0
 	for _, e := range kept {
 		if e.Dir {
-			if !gitFolderReaches(e.Path, paths) {
+			if !collapsed[e.Path] && !gitFolderReaches(e.Path, paths) {
 				continue
 			}
 			rows = append(rows, a.gitDirRow(cx, e))
@@ -218,7 +224,7 @@ func (a *app) gitFileRows(cx *core.Scope, files []gitFile, tree bool, collapsed 
 	return rows, drawn
 }
 
-// gitFolderReaches reports whether a folder holds one of the files drawn.
+// gitFolderReaches reports whether a folder holds a retained file or folded row.
 func gitFolderReaches(folder string, paths []string) bool {
 	prefix := folder + "/"
 	for _, p := range paths {
