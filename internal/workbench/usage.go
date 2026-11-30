@@ -121,15 +121,16 @@ func collectUsage(roots []string, acpDir string, now time.Time) usageReport {
 		}
 		samples = append(samples, ss...)
 	}
+	seenACP := map[string]bool{}
 	for _, sample := range readACPUsage(acpDir) {
 		if seenSession[sample.SessionID] {
 			continue
 		}
-		seenSession[sample.SessionID] = true
+		seenACP[sample.SessionID] = true
 		samples = append(samples, sample)
 		report.Estimated++
 	}
-	report.Sessions = len(seenSession)
+	report.Sessions = len(seenSession) + len(seenACP)
 	report.Replies = len(samples)
 	if len(samples) == 0 {
 		return report
@@ -189,6 +190,7 @@ func readACPUsage(dir string) []usageSample {
 		return nil
 	}
 	entries, _ := os.ReadDir(dir)
+	seenArchive := map[string]bool{}
 	var out []usageSample
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".json") {
@@ -199,9 +201,10 @@ func readACPUsage(dir string) []usageSample {
 			continue
 		}
 		var arch acpArchive
-		if json.Unmarshal(raw, &arch) != nil || arch.ID == "" {
+		if json.Unmarshal(raw, &arch) != nil || arch.ID == "" || seenArchive[arch.ID] {
 			continue
 		}
+		seenArchive[arch.ID] = true
 		for _, t := range arch.Turns {
 			var output strings.Builder
 			output.WriteString(t.Final)
