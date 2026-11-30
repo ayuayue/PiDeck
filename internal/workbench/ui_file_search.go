@@ -97,7 +97,9 @@ func (a *app) fileSearchDialog() core.Node {
 				summary = apptext.T("找到 %d 处，共 %d 个文件", len(hits), len(counts))
 			}
 			body := []core.Node{core.Text{Content: summary, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted), TestID: "file-search-summary"}}
+				Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted), TestID: "file-search-summary"},
+				core.Text{Content: apptext.T("范围：最多 %d 个索引文件，每文件前 %d 处、总计前 %d 处匹配。跳过大于 %d MB、二进制或无法读取的文件；请缩小关键词或改用文件内查找。", fileIndexMax, fileSearchPerFile, fileSearchMaxHits, fileSearchMaxBytes>>20),
+					TestID: "file-search-scope", Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)}}
 			if len(rows) > 0 {
 				body = append(body, a.scrollStashFor("fileSearchDialog:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(400)}, Children: []core.Node{
 					core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}))

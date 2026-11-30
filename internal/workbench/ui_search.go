@@ -34,6 +34,8 @@ func (a *app) searchDialog() core.Node {
 			},
 			Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0), Gap: 8}, Children: []core.Node{
 				a.searchBar(colors),
+				core.Text{Content: apptext.T("范围：最近 %d 个 JSONL 会话及 ACP 归档，每会话最多 %d KB 正文；较早会话或后续正文可能未包含，请在会话内查找。", searchFileLimit, searchTextLimit>>10),
+					TestID: "search-index-scope", Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)},
 				choiceChips([]choice[string]{{"", "全部"}, {"title", "标题"}, {"body", "正文"}},
 					func() string { return a.searchScope.Get() },
 					func(v string) {

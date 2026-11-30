@@ -1,4 +1,7 @@
 {
+  "文件索引最多 %d 项，跳过隐藏及依赖、构建目录；可输入更具体的路径。": "L’index contient au plus %d fichiers et ignore les dossiers cachés, de dépendances et de compilation. Saisissez un chemin plus précis pour affiner les résultats.",
+  "范围：最多 %d 个索引文件，每文件前 %d 处、总计前 %d 处匹配。跳过大于 %d MB、二进制或无法读取的文件；请缩小关键词或改用文件内查找。": "Portée : au plus %d fichiers indexés, les %d premières occurrences par fichier et %d au total. Les fichiers de plus de %d Mo, binaires ou illisibles sont ignorés. Précisez la recherche ou cherchez dans un fichier.",
+  "范围：最近 %d 个 JSONL 会话及 ACP 归档，每会话最多 %d KB 正文；较早会话或后续正文可能未包含，请在会话内查找。": "Portée : les %d sessions JSONL les plus récentes et les archives ACP, avec au plus %d Ko de texte par session. Les sessions plus anciennes et la suite du texte peuvent être absentes. Cherchez dans la session.",
   "发送失败，内容可取回": "Échec de l’envoi, le contenu peut être récupéré",
   "取回内容会追加到当前草稿，已有输入和附件会保留。": "Le contenu récupéré sera ajouté au brouillon actuel. Le texte et les pièces jointes seront conservés.",
   "取回草稿": "Récupérer le brouillon",

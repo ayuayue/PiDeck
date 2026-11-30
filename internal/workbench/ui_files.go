@@ -56,6 +56,12 @@ func (a *app) drawerFiles() core.Node {
 				Disabled: func() bool { return a.files.scope.Get() == "session" || strings.TrimSpace(a.filesQuery.Get()) != "" }},
 		}}
 		empty := func() core.Node {
+			if a.files.busy.Get() {
+				return ui.Spinner{Size: viewkit.PanelIconSize, Label: apptext.T("正在读取…")}
+			}
+			if err := a.files.err.Get(); err != "" {
+				return a.fileReadFailure(cx, err, a.files.reload)
+			}
 			return core.View{Style: core.Style{Padding: core.Symmetric(10, 4)}, Children: []core.Node{
 				ui.Text(apptext.T("目录为空"), viewkit.PanelCaptionSize, ui.Regular, colors.Muted),
 			}}
@@ -139,12 +145,22 @@ func (a *app) drawerFiles() core.Node {
 					}),
 				},
 			}
-			return base.ContextMenu{
-				Trigger:        row,
-				Children:       a.fileMenuItems(root, node),
-				PopupStyle:     core.Style{MinWidth: core.Pt(200)},
-				PopupStyleFunc: func() core.Style { return a.menuCard(a.cx) },
-			}
+			return core.View{Children: []core.Node{
+				base.ContextMenu{
+					Trigger:        row,
+					Children:       a.fileMenuItems(root, node),
+					PopupStyle:     core.Style{MinWidth: core.Pt(200)},
+					PopupStyleFunc: func() core.Style { return a.menuCard(a.cx) },
+				},
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					if current := n(); current.Expanded && current.Err != "" {
+						return a.fileReadFailure(cx, current.Err, func() {
+							a.files.load(node.Path, a.files.generation, a.files.rebuild)
+						})
+					}
+					return nil
+				}),
+			}}
 		})
 		search := core.Input{Value: a.filesQuery.Get, OnChange: a.filesQuery.Set, Placeholder: apptext.T("筛选文件…"),
 			Label: apptext.T("筛选文件"), TestID: "files-search",
@@ -155,13 +171,23 @@ func (a *app) drawerFiles() core.Node {
 					CaretColor: colors.Text(), SelectionColor: colors.Now().Selection, BorderWidth: 1,
 					BorderColor: colors.FieldBorder(), FocusVisible: ui.FocusRing(cx, 2)}
 			}}
+		visibleHits := core.NewSignal(cx, 60)
+		cx.Effect(func() {
+			a.filesQuery.Get()
+			visibleHits.Set(60)
+		})
 		hits := func() core.Node {
 			filter := strings.ToLower(strings.TrimSpace(a.filesQuery.Get()))
 			_ = a.filesRev.Get()
 			var rows []core.Node
+			more := false
 			for _, rel := range a.sortedWorkspacePaths(root, a.workspaceFiles(root)) {
 				if !containsQuery(rel, filter) {
 					continue
+				}
+				if len(rows) >= visibleHits.Get() {
+					more = true
+					break
 				}
 				rel := rel
 				rows = append(rows, core.View{
@@ -180,11 +206,14 @@ func (a *app) drawerFiles() core.Node {
 							StyleFunc: ui.Colored(colors.Text)},
 					},
 				})
-				if len(rows) >= 60 {
-					break
-				}
 			}
-			if len(rows) == 0 {
+			if more {
+				rows = append(rows, ui.Button{Text: apptext.T("加载更多"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+					TestID: "files-search-more", OnPress: func() { visibleHits.Update(func(n int) int { return n + 60 }) }})
+			}
+			rows = append(rows, core.Text{Content: apptext.T("文件索引最多 %d 项，跳过隐藏及依赖、构建目录；可输入更具体的路径。", fileIndexMax),
+				TestID: "files-search-scope", Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Muted)})
+			if len(rows) == 1 {
 				rows = append(rows, core.Text{Content: apptext.T("没有匹配的文件"), Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: viewkit.PanelLineHeight, Padding: core.Symmetric(8, 4)},
 					StyleFunc: ui.Colored(colors.Muted)})
 			}
@@ -201,7 +230,7 @@ func (a *app) drawerFiles() core.Node {
 						core.Show{When: func() bool { return strings.TrimSpace(a.filesQuery.Get()) != "" }, Then: func(*core.Scope) core.Node { return core.Dynamic(func(*core.Scope) core.Node { return hits() }) }},
 						core.Show{When: func() bool { return strings.TrimSpace(a.filesQuery.Get()) == "" }, Then: func(*core.Scope) core.Node {
 							return core.Group{
-								core.Show{When: func() bool { return len(a.files.nodes.Get()) == 0 }, Then: func(*core.Scope) core.Node { return empty() }},
+								core.Show{When: func() bool { return len(a.files.nodes.Get()) == 0 }, Then: func(*core.Scope) core.Node { return core.Dynamic(func(*core.Scope) core.Node { return empty() }) }},
 								list,
 							}
 						}},
@@ -210,4 +239,14 @@ func (a *app) drawerFiles() core.Node {
 			}},
 		}}
 	})
+}
+
+func (a *app) fileReadFailure(cx *core.Scope, err string, retry func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{TestID: "files-read-error", Style: core.Style{Gap: viewkit.PanelGap, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+		ui.Text(apptext.T("读取失败"), viewkit.PanelCaptionSize, ui.Medium, colors.Danger),
+		core.Text{Content: err, Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Muted)},
+		ui.Button{Text: apptext.T("重试"), TestID: "files-read-retry", Size: ui.SizeSmall, Variant: ui.ButtonSecondary,
+			Disabled: a.files.busy.Get, OnPress: retry},
+	}}
 }

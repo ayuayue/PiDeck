@@ -1,4 +1,7 @@
 {
+  "文件索引最多 %d 项，跳过隐藏及依赖、构建目录；可输入更具体的路径。": "The file index contains up to %d entries and skips hidden, dependency and build folders. Enter a more specific path to narrow the results.",
+  "范围：最多 %d 个索引文件，每文件前 %d 处、总计前 %d 处匹配。跳过大于 %d MB、二进制或无法读取的文件；请缩小关键词或改用文件内查找。": "Scope: up to %d indexed files, the first %d matches per file and %d matches overall. Files larger than %d MB, binary files and unreadable files are skipped. Narrow your query or search within a file.",
+  "范围：最近 %d 个 JSONL 会话及 ACP 归档，每会话最多 %d KB 正文；较早会话或后续正文可能未包含，请在会话内查找。": "Scope: the latest %d JSONL sessions and ACP archives, with up to %d KB of body text per session. Older sessions or later text may be absent. Search within the session to find more.",
   "发送失败，内容可取回": "Send failed; your content can be recovered",
   "取回内容会追加到当前草稿，已有输入和附件会保留。": "Recovered content is appended to the current draft. Existing text and attachments are kept.",
   "取回草稿": "Recover draft",
