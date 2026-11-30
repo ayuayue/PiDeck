@@ -60,7 +60,7 @@ func (a *app) jumpToTurnIndex(s *session, i int) {
 		window := max(s.window.GetUntracked(), n-i)
 		s.window.Set(window)
 		s.conversation.following.Set(false)
-		s.transcript.ScrollToIndex(i-max(0, n-window), true)
+		s.transcript.ScrollToIndex(i-max(0, n-window), !a.navigationReduced(a.cx))
 		return
 	}
 	// Non-list surfaces, such as the standalone ruler, use their measured
