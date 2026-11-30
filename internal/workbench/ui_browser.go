@@ -14,16 +14,17 @@ import (
 )
 
 type browserState struct {
-	open    *core.Signal[bool]
-	address *core.Signal[string]
-	source  *core.Signal[core.WebSource]
-	nav     *core.Signal[core.WebNavigation]
-	err     *core.Signal[string]
-	view    *core.Ref
-	owner   *core.Signal[string]
-	origin  string
-	last    *browserSnapshot
-	pending *core.Signal[*browserApproval]
+	open       *core.Signal[bool]
+	address    *core.Signal[string]
+	source     *core.Signal[core.WebSource]
+	nav        *core.Signal[core.WebNavigation]
+	err        *core.Signal[string]
+	view       *core.Ref
+	owner      *core.Signal[string]
+	origin     string
+	generation uint64
+	last       *browserSnapshot
+	pending    *core.Signal[*browserApproval]
 }
 
 func newBrowserState(cx *core.Scope) browserState {
@@ -99,6 +100,7 @@ func (a *app) navigateBrowser(raw string) {
 		a.browser.err.Set(err.Error())
 		return
 	}
+	a.invalidateBrowserSnapshot()
 	a.browser.err.Set("")
 	a.browser.address.Set(u)
 	old := a.browser.source.GetUntracked()
@@ -150,7 +152,11 @@ func (a *app) browserPane() core.Node {
 		b := a.browser
 		colors := ui.ColorsOf(cx)
 		syncNav := func(n core.WebNavigation) {
-			if b.owner.GetUntracked() != "" && browserOrigin(n.URL) != b.origin {
+			previous := b.nav.GetUntracked()
+			if n.URL != previous.URL || (n.Loading && !previous.Loading) {
+				a.invalidateBrowserSnapshot()
+			}
+			if b.owner.GetUntracked() != "" && browserOrigin(n.URL) != a.browser.origin {
 				a.revokeBrowser()
 			}
 			// Progress events for the same page cannot overwrite an address
@@ -207,7 +213,19 @@ func (a *app) browserPane() core.Node {
 			core.Show{When: func() bool { return b.source.Get().Src != "" }, Then: func(cx *core.Scope) core.Node {
 				return core.WebView{SourceFunc: b.source.Get, Ref: b.view, Incognito: true, PinchZoom: true, BackForwardGestures: true,
 					OnLoadStart: func(n core.WebNavigation) { b.err.Set(""); syncNav(n) }, OnNavigationStateChange: syncNav, OnLoad: syncNav,
-					OnError: func(err error) { b.err.Set(err.Error()) }, Style: ui.FillRest, Label: apptext.T("网页"), TestID: "browser-webview"}
+					OnError: func(err error) { b.err.Set(err.Error()) },
+					// This pane holds one page, not tabs: a link that asks for a
+					// window the user opened opens here. The lease follows its
+					// origin and is revoked when the page leaves it.
+					OnOpenWindow: func(r core.WebWindowRequest) {
+						if !r.UserInitiated {
+							return
+						}
+						if u, err := browserURL(r.URL); err == nil {
+							a.navigateBrowser(u)
+						}
+					},
+					Style: ui.FillRest, Label: apptext.T("网页"), TestID: "browser-webview"}
 			}, Else: func(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 					Children: []core.Node{ui.Icon(lucide.Globe, 30, colors.Faint), ui.Text(apptext.T("输入网址打开网页"), 13, ui.Regular, colors.Muted)}}

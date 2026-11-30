@@ -106,8 +106,13 @@ func (a *app) browserApprovalDialog() core.Node {
 			target = p.target.Role
 		}
 		action := apptext.T("点击 %s", target)
-		if p.kind == "type" {
+		switch p.kind {
+		case "type":
 			action = apptext.T("在 %s 中输入", target)
+		case "select":
+			action = apptext.T("在 %s 中选择 %s", target, p.action.Value)
+		case "key":
+			action = apptext.T("在网页中按 %s 键", p.action.Key)
 		}
 		var details []core.Node
 		details = append(details, setRow(action, p.snapshot.URL, nil))

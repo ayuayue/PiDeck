@@ -203,7 +203,8 @@ func (a *app) settingsRemote() core.Node {
 							setRow("访问令牌", "手机端连接时需要；重新生成会让旧手机失效。", nil),
 							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 								core.Text{Content: token, MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle,
-									Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, FlexGrow: 1}, StyleFunc: ui.Colored(colors.Muted)},
+									Style:     core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+									StyleFunc: ui.Colored(colors.Muted)},
 								ui.Button{Text: apptext.T("复制"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: func() bool { return emptyToken },
 									OnPress: func() { a.copyText(a.remote.state.GetUntracked().Token, "访问令牌") }},
 								ui.Button{Text: apptext.T("重新生成"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() {
@@ -278,7 +279,8 @@ func (a *app) settingsRemote() core.Node {
 							return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(3, 2)},
 								Children: []core.Node{
 									core.Text{Content: publicLink, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-										Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, FlexGrow: 1}, StyleFunc: ui.Colored(colors.Muted)},
+										Style:     core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+										StyleFunc: ui.Colored(colors.Muted)},
 									ui.Button{Text: apptext.T("复制链接"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "remote-public-copy",
 										OnPress: func() { a.copyText(a.remote.publicLink(), "连接链接") }},
 									hintOf(func() string { return apptext.T("显示二维码") }, ui.IconButton{Icon: lucide.QrCode, Label: apptext.T("显示二维码"),
@@ -318,16 +320,31 @@ func (a *app) settingsRemote() core.Node {
 							}},
 						}},
 						core.Show{When: func() bool { return relayLink != "" }, Then: func(cx *core.Scope) core.Node {
-							return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 2)},
-								Children: []core.Node{
-									core.Text{Content: relayLink, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-										Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5, FlexGrow: 1}, StyleFunc: ui.Colored(colors.Faint)},
-									ui.Button{Text: apptext.T("复制配对链接"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "remote-relay-copy",
-										OnPress: func() { a.copyText(a.remote.relayLink(), "配对链接") }},
-									hintOf(func() string { return apptext.T("显示二维码") }, ui.IconButton{Icon: lucide.QrCode, Label: apptext.T("显示二维码"),
-										Size: 24, IconSize: 13, TestID: "remote-relay-qr",
-										OnPress: func() { a.showQR(a.remote.relayLink()) }}),
-								}}
+							colors := ui.ColorsOf(cx)
+							return core.View{Style: core.Style{Gap: 4, Padding: core.Symmetric(4, 2)}, Children: []core.Node{
+								// The pairing link runs to a few hundred characters, more
+								// than a pane holds. The box takes the width it is given
+								// and cuts the middle; the actions sit below it, so they
+								// stay on screen instead of being pushed past the edge.
+								core.View{TestID: "remote-relay-link", StyleFunc: func() core.Style {
+									return core.Style{Padding: core.Symmetric(6, 8), CornerRadius: 6, BorderWidth: 1,
+										BorderColor: colors.Now().Line, Background: colors.Field()}
+								}, Children: []core.Node{
+									// The visible line is cut, so it is not selectable: a
+									// selection would copy a broken link. The button
+									// copies the whole one.
+									core.Text{Content: relayLink, MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle,
+										Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5, LineHeight: 14,
+											FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
+								}},
+								core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap},
+									Children: []core.Node{
+										ui.Button{Text: apptext.T("复制配对链接"), Icon: lucide.Copy, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+											TestID: "remote-relay-copy", OnPress: func() { a.copyText(a.remote.relayLink(), "配对链接") }},
+										ui.Button{Text: apptext.T("显示二维码"), Icon: lucide.QrCode, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+											TestID: "remote-relay-qr", OnPress: func() { a.showQR(a.remote.relayLink()) }},
+									}},
+							}}
 						}},
 						core.View{Style: core.Style{Padding: core.Symmetric(2, 2)}, Children: []core.Node{
 							core.Text{Content: apptext.T("可以换成自己的 Cloudflare Worker：部署 infra/relay-worker 后，把 wss://…/v1/tunnel 填在上面。配对链接里含访问令牌，只发给可信设备。"),
@@ -383,18 +400,30 @@ func (a *app) remoteQRDialog() core.Node {
 		Title:        apptext.T("扫码连接"),
 		Description:  apptext.T("手机端打开 PiDeck，点「扫码连接」对着这里扫。"),
 		TestID:       "remote-qr",
-		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-			png := a.qrPNG
-			if len(png) == 0 {
-				return ui.Text(apptext.T("这个链接太长，二维码装不下；用「复制链接」吧。"), 11.5, ui.Regular, colors.Faint)
-			}
-			return core.View{Style: core.Style{Gap: 10, AlignItems: core.AlignCenter}, Children: []core.Node{
-				core.View{Style: core.Style{Padding: core.All(10), CornerRadius: 10, Background: core.RGBA(0xFFFFFF, 1)},
-					Children: []core.Node{core.Image{Source: core.ImageSource{Data: png}, ResizeMode: core.Contain,
-						Label: apptext.T("连接二维码"), Style: core.Style{Width: core.Pt(240), Height: core.Pt(240)}}}},
-				core.Text{Content: a.qrLink.Get(), MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle,
-					Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, TextAlign: core.TextAlignCenter}, StyleFunc: ui.Colored(colors.Faint)},
-			}}
-		})},
+		Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				png := a.qrPNG
+				if len(png) == 0 {
+					return ui.Text(apptext.T("这个链接太长，二维码装不下；用「复制链接」吧。"), 11.5, ui.Regular, colors.Faint)
+				}
+				return core.View{Style: core.Style{Gap: 10, AlignItems: core.AlignCenter}, Children: []core.Node{
+					core.View{Style: core.Style{Padding: core.All(10), CornerRadius: 10, Background: core.RGBA(0xFFFFFF, 1)},
+						Children: []core.Node{core.Image{Source: core.ImageSource{Data: png}, ResizeMode: core.Contain,
+							Label: apptext.T("连接二维码"), Style: core.Style{Width: core.Pt(300), Height: core.Pt(300), MaxWidth: core.Pct(100)}}}},
+					core.Text{Content: a.qrLink.Get(), MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle,
+						Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, TextAlign: core.TextAlignCenter,
+							FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Faint)},
+				}}
+			}),
+			// The link itself never fits the dialog, so the code is not the only
+			// way to carry it: a phone that cannot scan can take it from here.
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd, Gap: 8},
+				Children: []core.Node{
+					ui.Button{Text: apptext.T("复制链接"), Icon: lucide.Copy, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+						TestID: "remote-qr-copy", OnPress: func() { a.copyText(a.qrLink.GetUntracked(), "连接链接") }},
+					ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+						OnPress: func() { a.qrOpen.Set(false) }},
+				}},
+		},
 	}
 }
