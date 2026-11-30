@@ -541,9 +541,8 @@ type app struct {
 	imageProvider *core.Signal[string]
 	imageBusy     *core.Signal[bool]
 	imageErr      *core.Signal[string]
-	imageResults  *core.Signal[[][]byte]
+	imageResults  *core.Signal[[]generatedImage]
 	imageSelected *core.Signal[int]
-	imageType     *core.Signal[string]
 	imageCount    *core.Signal[int]
 	imageRef      *core.Signal[string]
 	// The vision bridge.
@@ -555,6 +554,10 @@ type app struct {
 	visionBusy     *core.Signal[bool]
 	visionErr      *core.Signal[string]
 	visionText     *core.Signal[string]
+
+	visionSource     visionInput
+	visionGeneration uint64
+
 	confirmOpen    *core.Signal[bool]
 	confirmHead    *core.Signal[string]
 	confirmBody    *core.Signal[string]

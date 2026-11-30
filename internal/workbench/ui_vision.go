@@ -16,8 +16,27 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
+// visionInput records the inputs that own a request and its result.
+type visionInput struct {
+	provider, path, model, question string
+}
+
+func (a *app) visionInputs() visionInput {
+	return visionInput{a.visionProvider.Get(), a.visionPath.Get(), a.visionModel.Get(), a.visionQuestion.Get()}
+}
+
+// visionResultText also guards action handlers, including direct insertion and
+// native picker writes that bypass the dialog's input handlers.
+func (a *app) visionResultText() string {
+	if !a.visionOpen.Get() || a.visionBusy.Get() || a.visionInputs() != a.visionSource {
+		return ""
+	}
+	return a.visionText.Get()
+}
+
 // openVisionDialog shows the bridge with the last choices.
 func (a *app) openVisionDialog() {
+	a.visionGeneration++
 	providers := readProviderConfigs()
 	id := a.cfg.VisionProvider
 	known := false
@@ -56,6 +75,10 @@ func (a *app) runVision() {
 	if a.visionBusy.GetUntracked() {
 		return
 	}
+	if !a.visionOpen.GetUntracked() {
+		return
+	}
+	input, generation := a.visionInputs(), a.visionGeneration
 	cfg := a.visionProviderConfig()
 	if cfg == nil {
 		a.visionErr.Set("先选一个供应商；在设置 → 模型与认证里配置。")
@@ -77,13 +100,20 @@ func (a *app) runVision() {
 	}
 	model := strings.TrimSpace(a.visionModel.GetUntracked())
 	question := strings.TrimSpace(a.visionQuestion.GetUntracked())
+	a.visionSource = input
 	a.visionBusy.Set(true)
 	a.visionErr.Set("")
 	a.visionText.Set("")
 	go func() {
 		text, err := describeImage(*cfg, model, question, raw, imageMimeOf(raw))
 		a.cx.Post(func() {
+			if generation != a.visionGeneration || !a.visionOpen.GetUntracked() {
+				return
+			}
 			a.visionBusy.Set(false)
+			if input != a.visionInputs() {
+				return
+			}
 			if err != nil {
 				a.visionErr.Set(err.Error())
 				return
@@ -101,7 +131,7 @@ func (a *app) runVision() {
 // already drafted.
 func (a *app) insertVisionText() {
 	s := a.active()
-	text := strings.TrimSpace(a.visionText.GetUntracked())
+	text := strings.TrimSpace(a.visionResultText())
 	if text == "" {
 		return
 	}
@@ -120,95 +150,118 @@ func (a *app) insertVisionText() {
 
 // visionDialog turns an image into a description.
 func (a *app) visionDialog() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		providers := readProviderConfigs()
-		var providerChoices []choice[string]
-		for _, cfg := range providers {
-			providerChoices = append(providerChoices, choice[string]{Value: cfg.ID, Label: cfg.ID})
-		}
-		busy := a.visionBusy.Get()
-		var body []core.Node
-		if len(providerChoices) > 0 {
-			body = append(body, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-				ui.Text(apptext.T("供应商"), 10.5, ui.Medium, colors.Muted),
-				choiceChips(providerChoices, func() string { return a.visionProvider.Get() }, func(v string) { a.visionProvider.Set(v) }),
-			}})
-		} else {
-			body = append(body, core.Text{Content: apptext.T("还没有供应商。先在 设置 → 模型与认证 里配置一个支持图片输入的供应商。"),
-				Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Warn)})
-		}
-		body = append(body,
-			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-				ui.Text(apptext.T("图片"), 10.5, ui.Medium, colors.Muted),
-				core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
-					core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
-						core.Input{Value: a.visionPath.Get, OnChange: a.visionPath.Set, Placeholder: apptext.T("图片路径，或从项目里选"),
-							Label: apptext.T("图片路径"), TestID: "vision-path",
-							Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), FontSize: 11.5, FontFamily: viewkit.MonoFont(), Color: colors.Text(),
-								Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 7}},
+		pathInput := core.NewHolder(cx, func(*core.Scope) core.Node {
+			return core.Input{Value: a.visionPath.Get, OnChange: a.visionPath.Set, Placeholder: apptext.T("图片路径，或从项目里选"),
+				Label: apptext.T("图片路径"), TestID: "vision-path",
+				Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), FontSize: 11.5, FontFamily: viewkit.MonoFont(), BorderWidth: 1, CornerRadius: 7},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+				}}
+		})
+		questionInput := core.NewHolder(cx, func(*core.Scope) core.Node {
+			return core.Input{Value: a.visionQuestion.Get, OnChange: a.visionQuestion.Set, Multiline: true, AutoFocus: true,
+				Placeholder: defaultVisionQuestion, Label: apptext.T("问题"), TestID: "vision-question",
+				Style: core.Style{MinHeight: core.Pt(58), MaxHeight: core.Pt(120), Padding: core.Symmetric(8, 10), FontSize: 12.5},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Text(), Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 8,
+						PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}
+				}}
+		})
+		modelInput := core.NewHolder(cx, func(*core.Scope) core.Node {
+			return core.Input{Value: a.visionModel.Get, OnChange: a.visionModel.Set, Placeholder: apptext.T("支持图片输入的模型名，如 gpt-4o-mini"),
+				Label: apptext.T("视觉模型"), TestID: "vision-model",
+				Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), FontSize: 12, FontFamily: viewkit.MonoFont(), BorderWidth: 1, CornerRadius: 7},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+				}}
+		})
+		// Result availability can rebuild the surrounding content; holders keep
+		// the native input nodes alive through that first edit and later replies.
+		result := core.NewMemo(cx, a.visionResultText)
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			providers := readProviderConfigs()
+			var providerChoices []choice[string]
+			for _, cfg := range providers {
+				providerChoices = append(providerChoices, choice[string]{Value: cfg.ID, Label: cfg.ID})
+			}
+			busy := a.visionBusy.Get()
+			text := result.Get()
+			var body []core.Node
+			if len(providerChoices) > 0 {
+				body = append(body, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+					ui.Text(apptext.T("供应商"), 10.5, ui.Medium, colors.Muted),
+					choiceChips(providerChoices, func() string { return a.visionProvider.Get() }, func(v string) { a.visionProvider.Set(v) }),
+				}})
+			} else {
+				body = append(body, core.Text{Content: apptext.T("还没有供应商。先在 设置 → 模型与认证 里配置一个支持图片输入的供应商。"),
+					Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Warn)})
+			}
+			body = append(body,
+				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+					ui.Text(apptext.T("图片"), 10.5, ui.Medium, colors.Muted),
+					core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+						core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+							pathInput.Place(),
+						}},
+						ui.Button{Text: apptext.T("选择…"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "vision-pick",
+							OnPress: func() { a.pickNative("image") }},
 					}},
-					ui.Button{Text: apptext.T("选择…"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "vision-pick",
-						OnPress: func() { a.pickNative("image") }},
 				}},
-			}},
-			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-				ui.Text(apptext.T("问题"), 10.5, ui.Medium, colors.Muted),
-				core.Input{Value: a.visionQuestion.Get, OnChange: a.visionQuestion.Set, Multiline: true, AutoFocus: true,
-					Placeholder: defaultVisionQuestion, Label: apptext.T("问题"), TestID: "vision-question",
-					Style: core.Style{MinHeight: core.Pt(58), MaxHeight: core.Pt(120), Padding: core.Symmetric(8, 10), FontSize: 12.5, Color: colors.Text()},
-					StyleFunc: func() core.Style {
-						return core.Style{Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 8,
-							PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}
-					}},
-			}},
-			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-				ui.Text(apptext.T("视觉模型"), 10.5, ui.Medium, colors.Muted),
-				core.Input{Value: a.visionModel.Get, OnChange: a.visionModel.Set, Placeholder: apptext.T("支持图片输入的模型名，如 gpt-4o-mini"),
-					Label: apptext.T("视觉模型"), TestID: "vision-model",
-					Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), FontSize: 12, FontFamily: viewkit.MonoFont(), Color: colors.Text(),
-						Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 7}},
-			}},
-		)
-		switch {
-		case busy:
-			body = append(body, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
-				ui.Spinner{Size: 14}, ui.Text(apptext.T("正在读图…"), 11.5, ui.Regular, colors.Muted)}})
-		case a.visionErr.Get() != "":
-			body = append(body, core.Text{Content: a.visionErr.Get(), MaxLines: 4, Style: core.Style{FontSize: 11, LineHeight: 16},
-				StyleFunc: ui.Colored(colors.Danger)})
-		case a.visionText.Get() != "":
-			body = append(body, core.View{TestID: "vision-result", Style: core.Style{Gap: 4}, Children: []core.Node{
-				ui.Text(apptext.T("描述"), 10.5, ui.Medium, colors.Muted),
-				a.scrollStashFor("visionDialog:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(220)}, Children: []core.Node{
-					core.Text{Content: a.visionText.Get(), Selectable: core.SelectableOn,
-						Style: core.Style{FontSize: 12, LineHeight: 18, Color: colors.Text(), Padding: core.Edges{Right: viewkit.PanelInset}}},
-				}}),
-			}})
-		}
-		footer := []core.Node{
-			ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.visionOpen.Set(false) }},
-		}
-		if a.visionText.Get() != "" && !busy {
-			footer = append(footer,
-				ui.Button{Text: apptext.T("复制"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "vision-copy",
-					OnPress: func() { a.copyText(a.visionText.GetUntracked(), "描述") }},
-				ui.Button{Text: apptext.T("插入输入框"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "vision-insert", OnPress: a.insertVisionText})
-		} else {
+				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+					ui.Text(apptext.T("问题"), 10.5, ui.Medium, colors.Muted),
+					questionInput.Place(),
+				}},
+				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+					ui.Text(apptext.T("视觉模型"), 10.5, ui.Medium, colors.Muted),
+					modelInput.Place(),
+				}},
+			)
+			switch {
+			case busy:
+				body = append(body, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
+					ui.Spinner{Size: 14}, ui.Text(apptext.T("正在读图…"), 11.5, ui.Regular, colors.Muted)}})
+			case a.visionErr.Get() != "":
+				body = append(body, core.Text{Content: a.visionErr.Get(), MaxLines: 4, Style: core.Style{FontSize: 11, LineHeight: 16},
+					StyleFunc: ui.Colored(colors.Danger)})
+			case text != "":
+				body = append(body, core.View{TestID: "vision-result", Style: core.Style{Gap: 4}, Children: []core.Node{
+					ui.Text(apptext.T("描述"), 10.5, ui.Medium, colors.Muted),
+					a.scrollStashFor("visionDialog:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(220)}, Children: []core.Node{
+						core.Text{Content: text, Selectable: core.SelectableOn,
+							Style: core.Style{FontSize: 12, LineHeight: 18, Color: colors.Text(), Padding: core.Edges{Right: viewkit.PanelInset}}},
+					}}),
+				}})
+			}
+			footer := []core.Node{
+				ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.visionOpen.Set(false) }},
+			}
+			if text != "" {
+				footer = append(footer,
+					ui.Button{Text: apptext.T("复制"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "vision-copy",
+						OnPress: func() {
+							if text := a.visionResultText(); text != "" {
+								a.copyText(text, "描述")
+							}
+						}},
+					ui.Button{Text: apptext.T("插入输入框"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "vision-insert", OnPress: a.insertVisionText})
+			}
 			footer = append(footer, ui.Button{Text: apptext.T("描述"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "vision-run",
 				Disabled: func() bool { return a.visionBusy.Get() || len(providerChoices) == 0 }, OnPress: a.runVision})
-		}
-		return ui.Dialog{
-			Open:         a.visionOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { a.visionOpen.Set(open) },
-			Title:        apptext.T("描述图片"),
-			TestID:       "vision-dialog",
-			Style:        core.Style{Width: a.dialogWidth(viewkit.DialogEditorWidth)},
-			Children: []core.Node{a.scrollStashFor("visionDialog:2").Bind(cx, core.Scroll{Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1},
-				StyleFunc: func() core.Style { return core.Style{MaxHeight: dialogBodyHeight(cx, viewkit.DialogManagerBodyHeight)} },
-				Children: []core.Node{
-					core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: body}}})},
-			Footer: footer,
-		}
+			return ui.Dialog{
+				Open:         a.visionOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { a.visionOpen.Set(open) },
+				Title:        apptext.T("描述图片"),
+				TestID:       "vision-dialog",
+				Style:        core.Style{Width: a.dialogWidth(viewkit.DialogEditorWidth)},
+				Children: []core.Node{a.scrollStashFor("visionDialog:2").Bind(cx, core.Scroll{Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1},
+					StyleFunc: func() core.Style { return core.Style{MaxHeight: dialogBodyHeight(cx, viewkit.DialogManagerBodyHeight)} },
+					Children: []core.Node{
+						core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: body}}})},
+				Footer: footer,
+			}
+		})
 	})
 }

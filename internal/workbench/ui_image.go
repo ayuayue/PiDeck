@@ -34,7 +34,6 @@ func (a *app) openImageDialog() {
 	a.imageErr.Set("")
 	a.imageResults.Set(nil)
 	a.imageSelected.Set(0)
-	a.imageType.Set("")
 	a.imageBusy.Set(false)
 	count := a.cfg.ImageCount
 	if count < 1 {
@@ -105,16 +104,10 @@ func (a *app) generateImageNow() {
 				a.imageErr.Set(err.Error())
 				return
 			}
-			if len(images) > 0 {
-				a.imageType.Set(images[0].Mime)
-			}
 			n := 0
-			a.imageResults.Update(func(list [][]byte) [][]byte {
+			a.imageResults.Update(func(list []generatedImage) []generatedImage {
 				n = len(list)
-				for _, img := range images {
-					list = append(list, img.Data)
-				}
-				return list
+				return append(list, images...)
 			})
 			a.imageSelected.Set(n + len(images) - 1)
 			a.cfg.ImageProvider, a.cfg.ImageModel, a.cfg.ImageSize = cfg.ID, model, size
@@ -133,11 +126,11 @@ func (a *app) generateImageNow() {
 }
 
 // selectedImage is the result the user picked.
-func (a *app) selectedImage() []byte {
+func (a *app) selectedImage() generatedImage {
 	results := a.imageResults.GetUntracked()
 	idx := a.imageSelected.GetUntracked()
 	if idx < 0 || idx >= len(results) {
-		return nil
+		return generatedImage{}
 	}
 	return results[idx]
 }
@@ -145,15 +138,15 @@ func (a *app) selectedImage() []byte {
 // insertGeneratedImage puts the result in the active session's composer.
 func (a *app) insertGeneratedImage() {
 	s := a.active()
-	raw := a.selectedImage()
-	if len(raw) == 0 {
+	img := a.selectedImage()
+	if len(img.Data) == 0 {
 		return
 	}
 	if s == nil {
 		a.toast(ui.ToastInfo, "先开一个会话", "图片会插到输入框里。")
 		return
 	}
-	a.addImage(s, remotewire.Image{Data: raw, MimeType: a.imageType.GetUntracked(), Name: "generated.png"})
+	a.addImage(s, remotewire.Image{Data: img.Data, MimeType: img.Mime, Name: "generated" + imageExt(img.Mime)})
 	a.imageOpen.Set(false)
 	a.toast(ui.ToastSuccess, "已插入输入框", "可以随下一条消息发给 pi。")
 }
@@ -161,16 +154,16 @@ func (a *app) insertGeneratedImage() {
 // saveGeneratedImage writes the result into the active project.
 func (a *app) saveGeneratedImage() {
 	s := a.active()
-	raw := a.selectedImage()
-	if len(raw) == 0 {
+	img := a.selectedImage()
+	if len(img.Data) == 0 {
 		return
 	}
 	if s == nil || s.WS == "" {
 		a.toast(ui.ToastInfo, "先打开一个项目", "图片会保存到项目目录。")
 		return
 	}
-	path := filepath.Join(s.WS, "generated-"+time.Now().Format("20060102-150405")+imageExt(a.imageType.GetUntracked()))
-	if err := os.WriteFile(path, raw, 0o644); err != nil {
+	path := filepath.Join(s.WS, "generated-"+time.Now().Format("20060102-150405")+imageExt(img.Mime))
+	if err := writeFileAtomic(path, img.Data, 0o644); err != nil {
 		a.toast(ui.ToastError, "保存图片失败", err.Error())
 		return
 	}
@@ -217,7 +210,7 @@ func (a *app) imageDialog() core.Node {
 		busy := a.imageBusy.Get()
 		results := a.imageResults.Get()
 		sel := a.imageSelected.Get()
-		if sel >= len(results) {
+		if sel < 0 || sel >= len(results) {
 			sel = len(results) - 1
 		}
 		var body []core.Node
@@ -293,12 +286,12 @@ func (a *app) imageDialog() core.Node {
 						return core.Style{Width: core.Pt(58), Height: core.Pt(58), CornerRadius: 8, Overflow: core.Hidden,
 							BorderWidth: 2, BorderColor: border}
 					},
-					Children: []core.Node{core.Image{Source: core.ImageSource{Data: results[i]}, ResizeMode: core.Cover,
+					Children: []core.Node{core.Image{Source: core.ImageSource{Data: results[i].Data}, ResizeMode: core.Cover,
 						Style: core.Style{Width: core.Pt(58), Height: core.Pt(58)}}},
 				})
 			}
 			body = append(body, core.View{Style: core.Style{AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				core.Image{Source: core.ImageSource{Data: results[sel]}, ResizeMode: core.Contain, Label: apptext.T("生成的图片"),
+				core.Image{Source: core.ImageSource{Data: results[sel].Data}, ResizeMode: core.Contain, Label: apptext.T("生成的图片"),
 					Style: core.Style{Width: core.Pt(280), Height: core.Pt(280), CornerRadius: 10, BorderWidth: 1, BorderColor: colors.Border()}},
 				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, JustifyContent: core.JustifyCenter}, Children: thumbs},
 			}})
