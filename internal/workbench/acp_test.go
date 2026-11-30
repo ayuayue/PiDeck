@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
 // TestFakeACPAgent is the fake agent when the environment names it; the
@@ -450,5 +452,28 @@ func TestACPHandshakeFailsFastWhenAgentExits(t *testing.T) {
 	}
 	if got := acpStartDetail(err, c); !strings.Contains(got, "boom") {
 		t.Fatalf("failure text %q lacks what the agent printed", got)
+	}
+}
+
+// TestACPToolRowReadsTheCallArguments checks a call whose title is only the
+// tool's name reads its command, pattern or path from rawInput, so the rail
+// does not show a bare "bash" or "grep" for every call.
+func TestACPToolRowReadsTheCallArguments(t *testing.T) {
+	cases := []struct {
+		toolName, kind, title, rawInput string
+		locations                       []string
+		action, detail                  string
+	}{
+		{"Bash", "execute", "bash", `{"command":["bash","-lc","grep -rn TODO ."]}`, nil, "运行", "bash -lc grep -rn TODO ."},
+		{"", "search", "grep", `{"pattern":"TODO","path":"src"}`, nil, "搜索", "TODO src"},
+		{"edit_file", "edit", "Editing changed.txt", "", []string{"changed.txt"}, "编辑", "changed.txt"},
+		{"", "other", "只给标题", "", nil, "", "只给标题"},
+	}
+	for _, c := range cases {
+		run := acpToolRun(acpUpdate{ToolID: "t", ToolName: c.toolName, ToolKind: c.kind, Title: c.title,
+			RawInput: json.RawMessage(c.rawInput), Locations: c.locations}, chat.Running)
+		if run.Action != c.action || run.Detail != c.detail {
+			t.Errorf("%s with title %q = (%q, %q), want (%q, %q)", c.kind, c.title, run.Action, run.Detail, c.action, c.detail)
+		}
 	}
 }

@@ -33,20 +33,24 @@ type acpCommand struct {
 
 // acpUpdate is one session/update notification's payload.
 type acpUpdate struct {
-	SessionID       string
-	Kind            string // agent_message_chunk, agent_thought_chunk, tool_call, tool_call_update, plan…
-	Text            string
-	ToolID          string
-	Title           string
-	ToolName        string   // the programmatic tool name
-	ToolKind        string   // read, edit, execute…
-	Locations       []string // paths the tool touched
-	Status          string
-	Mode            string
-	Commands        []acpCommand
-	Options         []acpConfigOption
-	UsageUsed       int
-	UsageSize       int
+	SessionID string
+	Kind      string // agent_message_chunk, agent_thought_chunk, tool_call, tool_call_update, plan…
+	Text      string
+	ToolID    string
+	Title     string
+	ToolName  string   // the programmatic tool name
+	ToolKind  string   // read, edit, execute…
+	Locations []string // paths the tool touched
+	Status    string
+	Mode      string
+	Commands  []acpCommand
+	Options   []acpConfigOption
+	UsageUsed int
+	UsageSize int
+	// RawInput is the call's arguments as the agent sent them: the command,
+	// pattern or path that tells one call from the next when its title is
+	// only the tool's name.
+	RawInput        json.RawMessage
 	SuppressContent bool
 	Raw             json.RawMessage
 }
@@ -385,6 +389,7 @@ func (c *acpClient) dispatchUpdate(raw json.RawMessage) {
 			Status        string           `json:"status"`
 			CurrentModeID string           `json:"currentModeId"`
 			Options       acpConfigOptions `json:"configOptions"`
+			RawInput      json.RawMessage  `json:"rawInput"`
 			Locations     []struct {
 				Path string `json:"path"`
 			} `json:"locations"`
@@ -406,6 +411,7 @@ func (c *acpClient) dispatchUpdate(raw json.RawMessage) {
 		Text: acpContentText(params.Update.Content), ToolID: params.Update.ToolCallID,
 		Title: params.Update.Title, ToolName: params.Update.Name, ToolKind: params.Update.ToolKind,
 		Status: params.Update.Status, Mode: params.Update.CurrentModeID, Options: params.Update.Options,
+		RawInput:  params.Update.RawInput,
 		UsageUsed: params.Update.Used, UsageSize: params.Update.Size, SuppressContent: c.compacting.Load(), Raw: raw}
 	for _, l := range params.Update.Locations {
 		if l.Path != "" {

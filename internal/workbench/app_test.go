@@ -162,6 +162,7 @@ func TestRebuild(t *testing.T) {
 func TestToolSummary(t *testing.T) {
 	cases := []struct{ name, args, action, detail string }{
 		{"bash", `{"command":"npm test"}`, "运行", "npm test"},
+		{"bash", `{"command":["bash","-lc","grep -rn TODO ."]}`, "运行", "bash -lc grep -rn TODO ."},
 		{"read", `{"path":"src/app.ts"}`, "读取", "src/app.ts"},
 		{"edit", `{"path":"a.go","old":"x"}`, "编辑", "a.go"},
 		{"grep", `{"pattern":"TODO","path":"src"}`, "搜索", "TODO src"},

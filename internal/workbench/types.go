@@ -632,6 +632,19 @@ func toolSummary(name string, raw json.RawMessage) (string, string) {
 				if s, ok := v.(string); ok && strings.TrimSpace(s) != "" {
 					return s
 				}
+				// ACP agents send an argv list where pi sends one shell
+				// line; read it the way a shell would, joined by spaces.
+				if parts, ok := v.([]any); ok {
+					var words []string
+					for _, part := range parts {
+						if s, ok := part.(string); ok && s != "" {
+							words = append(words, s)
+						}
+					}
+					if len(words) > 0 {
+						return strings.Join(words, " ")
+					}
+				}
 			}
 		}
 		return ""

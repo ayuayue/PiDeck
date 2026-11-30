@@ -492,20 +492,60 @@ func acpToolAction(kind string) string {
 }
 
 // acpToolRun projects a tool call into a tool run: its kind is the verb,
-// its first location the target. Fields the update leaves out stay empty,
-// so merging keeps what the initial call said.
+// its arguments the target. Fields the update leaves out stay empty, so
+// merging keeps what the initial call said.
 func acpToolRun(u acpUpdate, status chat.Status) toolRun {
-	run := toolRun{CallID: u.ToolID, Name: u.ToolName, Action: acpToolAction(u.ToolKind),
-		Output: u.Text, filePaths: appendToolFilePaths(nil, u.Locations...), Status: status}
+	return toolRun{CallID: u.ToolID, Name: u.ToolName, Action: acpToolAction(u.ToolKind),
+		Output: u.Text, Detail: acpToolDetail(u), filePaths: appendToolFilePaths(nil, u.Locations...), Status: status}
+}
+
+// acpToolDetail says what a call touched: the command, pattern or path in
+// its arguments, else where it worked, else the agent's own title. Agents
+// often title a call with nothing but the tool's name ("bash", "grep"), so
+// the arguments come first; a call that sent none keeps its title.
+func acpToolDetail(u acpUpdate) string {
+	if len(u.RawInput) > 0 {
+		if _, detail := toolSummary(acpToolName(u), u.RawInput); detail != "" {
+			return detail
+		}
+		// A tool whose name the app does not know still says something in
+		// its arguments: read the usual keys before giving up on them.
+		if _, detail := toolSummary("", u.RawInput); detail != "" {
+			return detail
+		}
+	}
 	switch {
 	case len(u.Locations) > 1:
-		run.Detail = fmt.Sprintf("%s 等 %d 个文件", u.Locations[0], len(u.Locations))
+		return fmt.Sprintf("%s 等 %d 个文件", u.Locations[0], len(u.Locations))
 	case len(u.Locations) == 1:
-		run.Detail = u.Locations[0]
+		return u.Locations[0]
 	default:
-		run.Detail = u.Title
+		return u.Title
 	}
-	return run
+}
+
+// acpToolName is the tool's programmatic name, else the name its kind
+// stands for, so an update that only carries a kind still reads its
+// arguments with the right fields.
+func acpToolName(u acpUpdate) string {
+	if name := strings.ToLower(strings.TrimSpace(u.ToolName)); name != "" {
+		return name
+	}
+	switch u.ToolKind {
+	case "execute":
+		return "bash"
+	case "read":
+		return "read"
+	case "edit":
+		return "edit"
+	case "delete":
+		return "write"
+	case "search":
+		return "grep"
+	case "fetch":
+		return "fetch_content"
+	}
+	return ""
 }
 
 // updateACPTool adds or merges a tool in the running turn's last step.
