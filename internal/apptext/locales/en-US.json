@@ -3018,6 +3018,7 @@
   "供应商 ID 不能包含空白或斜杠。": "The provider ID cannot contain spaces or slashes.",
   "供应商 ID 已存在。请打开现有供应商进行配置。": "This provider ID already exists. Open the existing provider to configure it.",
   "保存账户": "Save account",
+  "正在编辑账户：%s": "Editing account: %s",
   "停止跟踪": "Stop tracking",
   "停止跟踪不会取消供应商端任务；继续跟踪不会重复提交。": "Stopping tracking does not cancel the provider task. Resuming will not submit it again.",
   "先登录微信并绑定会话。": "Sign in to WeChat and link a session first.",
