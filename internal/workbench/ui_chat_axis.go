@@ -223,7 +223,7 @@ func (a *app) scrollToOffset(s *session, y float64) {
 	if room <= 0 {
 		return
 	}
-	s.conversation.Scroll().ScrollTo(core.Point{Y: core.Points(math.Min(math.Max(0, y), room))}, true)
+	s.conversation.Scroll().ScrollTo(core.Point{Y: core.Points(math.Min(math.Max(0, y), room))}, !a.navigationReduced(a.cx))
 }
 
 // axisTip is what the ruler says over a mark: the turn it stands for, and
