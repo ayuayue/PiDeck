@@ -72,7 +72,7 @@ App 扫码优先使用系统相机实时识别；不支持时可拍照或从相�
 | 方法 | 路径 | 作用 |
 | --- | --- | --- |
 | GET | `/api/ping` | 主机名与版本，连接时探活 |
-| GET | `/api/state` | 项目、会话、置顶、运行状态与等待回答的问题 |
+| GET | `/api/state` | 项目、会话、置顶、运行状态与等待回答的问题。会话的 `status` 为 `starting`/`idle`/`running`/`waiting`/`failed`；没有进程的会话留空，各端因此不画状态点 |
 | GET | `/api/session/{id}` | 一个会话的消息；运行中带 live 文本，等待回答时带 `ask` |
 | GET | `/api/session/{id}/options` | 模型列表、当前模型、思考等级、后端与可用草稿工具；pi 没起会顺手拉起 |
 | GET | `/api/search?q=&project=` | 跨会话搜消息正文，返回会话、标题与片段（按文件缓存） |
