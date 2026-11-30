@@ -12,7 +12,6 @@ import type { RemoteProjectSearchResult } from "../../shared/types/remoteHost";
 import { projectFileSearchPageFromLocal, projectFileSearchPageFromRemote } from "../files/ProjectFileSearchPage";
 import type { FileContentSearchResult, FileSearchResult } from "../../shared/types";
 import { detectFileManager, openFileManagerAt } from "../files/FileManager";
-import { localTextRevision } from "../files/LocalProjectFileBackend";
 import { expandHomeForFileAccess } from "../fs/homePathExpansion";
 import { openSystemPath } from "../fs/openPath";
 import type { FileIndexService } from "../files/FileIndexService";
@@ -618,10 +617,7 @@ export function registerFilesIpc({ fileSystemService, projectStore, settingsStor
 		}
 		const boundary = await resolveProjectReadBoundary(scope);
 		const writablePath = await resolveReadablePath(input, boundary);
-		// 显式路径分支同样做乐观锁：调用方带了修订指纹就要求盘上仍是那一份。
-		if (revision !== undefined && (await localTextRevision(writablePath)) !== revision) throw new Error("PROJECT_FILE_CHANGED");
-		// 走共享写守卫：盘上当前字节不是文本（加密容器/二进制）时拒绝写，且原子替换不留半截文件。
-		await writeTextFileGuarded(writablePath, content);
+		await writeTextFileGuarded(writablePath, content, revision);
 		void appLogger.info("file", "File written", {
 			path: writablePath,
 			bytes: Buffer.byteLength(content, "utf8"),
