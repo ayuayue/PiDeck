@@ -49,6 +49,7 @@ func (a *mobileApp) composer(cx *core.Scope) core.Node {
 		a.draftChangeBar(),
 		a.failedSendBar(cx),
 		a.commandSuggestions(cx),
+		a.composerBusy(),
 		a.composerCard(cx, composerSource{
 			draft: a.draft.Get, setDraft: a.commandDraftChanged,
 			pending: a.pending.Get,
@@ -110,8 +111,10 @@ func (a *mobileApp) composerModeRow(cx *core.Scope, src composerSource) core.Nod
 // whatever the phone's width.
 func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		empty := strings.TrimSpace(src.draft()) == "" && len(src.pending()) == 0
+		text := strings.TrimSpace(src.draft())
+		empty := text == "" && len(src.pending()) == 0
 		sending := src.sending()
+		imageBusy := a.active.Get() != "" && a.aiBusy.Get() != "" && a.mode.Get() == modeImage && text != "" && !strings.HasPrefix(text, "/")
 		var left []core.Node
 		if src.openOptions != nil {
 			left = append(left,
@@ -125,7 +128,7 @@ func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Nod
 		if src.stop != nil && src.running() {
 			right = append(right, a.composerIcon(lucide.Square, apptext.T("停止这一轮"), "mobile-stop", src.stop))
 		}
-		right = append(right, a.sendButton(cx, sending, empty, src.send))
+		right = append(right, a.sendButton(cx, sending, empty || imageBusy, src.send))
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0),
 			MinHeight: core.Pt(34)}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexGrow: 1, FlexShrink: 1,
@@ -140,10 +143,11 @@ func (a *mobileApp) modeChip(mode string) core.Node {
 	colors := ui.ColorsOf(a.cx)
 	return core.View{OnPress: func(core.PressEvent) { a.chooseMode(mode) }, Role: core.RoleButton,
 		Label: apptext.T("模式") + "：" + modeName(mode), TestID: "mobile-mode",
+		Disabled: func() bool { return a.aiBusy.Get() != "" },
 		StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, Height: core.Pt(28), FlexShrink: 0,
 				Padding: core.Symmetric(0, 6), CornerRadius: 8, Background: ui.Alpha(colors.Accent(), 0.13),
-				BorderWidth: 1, BorderColor: ui.Alpha(colors.Accent(), 0.34), Transition: viewkit.PressMotion}
+				BorderWidth: 1, BorderColor: ui.Alpha(colors.Accent(), 0.34), Transition: viewkit.PressMotion, Disabled: ui.Dimmed()}
 		},
 		Children: []core.Node{
 			ui.Icon(lucide.Target, 12, colors.Accent),

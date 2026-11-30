@@ -46,7 +46,7 @@ func (a *mobileApp) chooseMode(mode string) {
 	a.composerPlusOpen.Set(false)
 	id := a.active.GetUntracked()
 	client := a.client
-	if id == "" || client == nil {
+	if id == "" || client == nil || a.aiBusy.GetUntracked() != "" {
 		return
 	}
 	visit := a.sessionSeq
@@ -234,11 +234,37 @@ func (a *mobileApp) hasDraftTool(tool string) bool {
 	return false
 }
 
+// composerBusy keeps the current task visible after its menu has closed.
+func (a *mobileApp) composerBusy() core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		var label string
+		switch a.aiBusy.Get() {
+		case "prompt":
+			label = apptext.T("正在增强草稿…")
+		case "predict":
+			label = apptext.T("正在续写草稿…")
+		case "image":
+			label = apptext.T("正在生成图片…")
+		default:
+			return nil
+		}
+		colors := ui.ColorsOf(cx)
+		return core.View{TestID: "mobile-composer-busy", Role: core.RoleStatus, Label: label,
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), MinWidth: core.Pt(0)},
+			Children: []core.Node{
+				ui.Spinner{Size: 13, Label: label},
+				core.Text{Content: label, Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)},
+			}}
+	})
+}
+
 // plusRow is one line of the composer's add menu.
-func (a *mobileApp) plusRow(icon func() *core.SVG, title, detail, testID string, checked, disabled bool, press func()) core.Node {
+func (a *mobileApp) plusRow(icon func() *core.SVG, title, detail, testID string, checked, disabled, busy bool, press func()) core.Node {
 	colors := ui.ColorsOf(a.cx)
 	var children []core.Node
-	if icon != nil {
+	if busy {
+		children = append(children, ui.Spinner{Size: 15, Label: title})
+	} else if icon != nil {
 		children = append(children, ui.Icon(icon, 15, colors.Muted))
 	}
 	body := []core.Node{core.Text{Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
@@ -260,6 +286,7 @@ func (a *mobileApp) plusRow(icon func() *core.SVG, title, detail, testID string,
 			press()
 		}
 	}, Role: core.RoleButton, Label: title, TestID: testID,
+		Disabled: func() bool { return disabled }, Busy: func() bool { return busy },
 		StyleFunc: func() core.Style {
 			st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(44),
 				Padding: core.Symmetric(3, 8), CornerRadius: 8, Transition: viewkit.PressMotion, Disabled: disabledStyle,
@@ -292,23 +319,23 @@ func (a *mobileApp) composerPlusSheet() core.Node {
 				mode := a.mode.Get()
 				rows = append(rows,
 					a.plusRow(lucide.ClipboardList, apptext.T("计划模式"), apptext.T("先给计划，确认后再动手"),
-						"mobile-mode-plan", mode == modePlan, busy != "", func() { a.chooseMode(modePlan) }),
+						"mobile-mode-plan", mode == modePlan, busy != "", false, func() { a.chooseMode(modePlan) }),
 					a.plusRow(lucide.Target, apptext.T("目标模式"), apptext.T("没完成就自己继续，直到完成或停下"),
-						"mobile-mode-goal", mode == modeGoal, busy != "", func() { a.chooseMode(modeGoal) }),
+						"mobile-mode-goal", mode == modeGoal, busy != "", false, func() { a.chooseMode(modeGoal) }),
 					a.plusRow(lucide.Image, apptext.T("把这句话画成图"), apptext.T("用电脑上的生图供应商画一张，放进输入框"),
-						"mobile-imagegen", false, empty, a.drawImage),
+						"mobile-imagegen", false, empty, busy == "image", a.drawImage),
 				)
 			}
 			rows = append(rows, a.plusRow(lucide.AtSign, apptext.T("插入文件…"), apptext.T("把 @路径 写进消息，让 pi 读这个文件"),
-				"mobile-mention", false, false, a.openSessionMentions))
+				"mobile-mention", false, false, false, a.openSessionMentions))
 			if session && (a.hasDraftTool("prompt") || a.hasDraftTool("predict")) {
 				if a.hasDraftTool("prompt") {
 					rows = append(rows, a.plusRow(lucide.WandSparkles, apptext.T("增强这句话"), apptext.T("让电脑上的模型改写得更清楚"),
-						"mobile-enhance", false, empty, func() { a.runDraftTool("prompt") }))
+						"mobile-enhance", false, empty, busy == "prompt", func() { a.runDraftTool("prompt") }))
 				}
 				if a.hasDraftTool("predict") {
 					rows = append(rows, a.plusRow(lucide.Sparkles, apptext.T("帮我续写"), apptext.T("接着草稿写半句"),
-						"mobile-predict", false, empty, func() { a.runDraftTool("predict") }))
+						"mobile-predict", false, empty, busy == "predict", func() { a.runDraftTool("predict") }))
 				}
 			}
 			if busy != "" {
