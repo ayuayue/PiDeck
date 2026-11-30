@@ -6,6 +6,7 @@ package viewkit
 // markdown_desktop.go and markdown_client.go.
 
 import (
+	"time"
 	"unicode/utf8"
 
 	"example.com/pideck/internal/apptext"
@@ -38,12 +39,14 @@ func MarkdownWithCodeWrap(search *textview.Search, text string, streaming func()
 	return MarkdownLive(search, func() string { return text }, streaming, size, line, tone, wrapCode)
 }
 
-// MarkdownBehavior lets a host decorate document references and handle their clicks.
+// MarkdownBehavior lets a host decorate references and handle links, images and copy feedback.
 type MarkdownBehavior struct {
 	Document     func(string) textview.Document
 	Span         func(textview.Custom) core.Span
 	OnLinkPress  func(textview.LinkPressEvent)
 	OnImagePress func(textview.Image)
+	// OnCodeCopy lets the host acknowledge a code copy; the renderer writes the clipboard.
+	OnCodeCopy func()
 }
 
 // MarkdownLive reparses changing text without remounting the surrounding view.
@@ -106,6 +109,10 @@ func MarkdownLive(search *textview.Search, text func() string, streaming func() 
 		card := styles[textview.PartCodeBlock]
 		card.Background = colors.Surface()
 		styles[textview.PartCodeBlock] = card
+		action := styles[textview.PartCodeBlockAction]
+		action.Transition = PressMotion
+		action.Active = &core.Style{Transform: core.Transform{Scale: 0.96}}
+		styles[textview.PartCodeBlockAction] = action
 		styles[textview.PartSearch] = core.Style{Background: ui.Alpha(colors.Accent(), 0.18)}
 		styles[textview.PartSearchSelected] = core.Style{Background: ui.Alpha(colors.Accent(), 0.45)}
 		hl := newHighlighter(cx)
@@ -131,9 +138,26 @@ func MarkdownLive(search *textview.Search, text func() string, streaming func() 
 			RenderDiagram:        renderDiagram,
 			NoCodeBlockScrollbar: true,
 			CodeBlockActions:     []textview.CodeAction{{ID: textview.CopyAction, Label: apptext.T("复制")}},
+			RenderCodeBlockAction: func(cx *core.Scope, action textview.CodeBlockAction) core.Node {
+				// A selectable label consumes native Windows clicks before the
+				// surrounding action can copy the code.
+				return core.Text{Selectable: core.SelectableOff, LiveRegion: core.LiveRegionPolite, ContentFunc: func() string {
+					if action.Done() {
+						return apptext.T("已复制")
+					}
+					return apptext.T("复制")
+				}}
+			},
 		}
+		var onCodeCopy func()
 		if len(behavior) > 0 {
 			b := behavior[0]
+			onCodeCopy = b.OnCodeCopy
+			view.OnCodeBlockAction = func(action textview.CodeActionEvent) {
+				if action.ID == textview.CopyAction && onCodeCopy != nil {
+					onCodeCopy()
+				}
+			}
 			view.OnLinkPress, view.OnImagePress = b.OnLinkPress, b.OnImagePress
 			if b.OnLinkPress != nil {
 				view.OpenLinks = false
@@ -147,17 +171,36 @@ func MarkdownLive(search *textview.Search, text func() string, streaming func() 
 		}
 		if wrapCode != nil && wrapCode() {
 			view.RenderCodeBlock = func(cx *core.Scope, code textview.CodeBlock) core.Node {
-				return wrappedCode(cx, code, hl, styles[textview.PartCodeBlock], styles[textview.PartCodeBlockCode])
+				return wrappedCode(cx, code, hl, styles[textview.PartCodeBlock], styles[textview.PartCodeBlockCode], onCodeCopy)
 			}
 		}
 		return view
 	})
 }
 
-func wrappedCode(cx *core.Scope, code textview.CodeBlock, highlight textview.Highlighter, surface, text core.Style) core.Node {
+func wrappedCode(cx *core.Scope, code textview.CodeBlock, highlight textview.Highlighter, surface, text core.Style, onCodeCopy func()) core.Node {
+	copied := core.NewSignal(cx, false)
+	var stop func() bool
 	return core.View{Style: surface.Merge(core.Style{Padding: core.Symmetric(8, 12), Gap: 4, MinWidth: core.Pt(0)}), Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd}, Children: []core.Node{
-			ui.Button{Text: apptext.T("复制"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { cx.SetClipboard(code.Code) }},
+			ui.Button{TextFunc: func() string {
+				if copied.Get() {
+					return apptext.T("已复制")
+				}
+				return apptext.T("复制")
+			}, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+				Style: core.Style{Transition: PressMotion, Active: &core.Style{Transform: core.Transform{Scale: 0.96}}},
+				OnPress: func() {
+					cx.SetClipboard(code.Code)
+					if stop != nil {
+						stop()
+					}
+					copied.Set(true)
+					stop = cx.AfterFunc(1600*time.Millisecond, func() { copied.Set(false) })
+					if onCodeCopy != nil {
+						onCodeCopy()
+					}
+				}},
 		}},
 		core.Text{SpansFunc: func() []core.Span {
 			var spans []core.Span

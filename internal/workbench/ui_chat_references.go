@@ -15,6 +15,7 @@ import (
 
 func (a *app) chatReferences(s *session) viewkit.MarkdownBehavior {
 	return viewkit.MarkdownBehavior{
+		OnCodeCopy: func() { a.toast(ui.ToastSuccess, "已复制", "") },
 		Document: func(markdown string) textview.Document {
 			a.filesRev.Get()
 			return chatReferenceDocument(markdown, a.workspaceFiles(s.WS))
