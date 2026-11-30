@@ -44,8 +44,17 @@ func (a *app) piSettingsGroup() core.Node {
 		core.Text{Content: apptext.T("这里管理 pi 的 settings.json。没有写入的项会显示 pi 当前版本的默认值；第一次保存时会补齐有固定默认值的基础项。"), TestID: "pi-settings-scope",
 			Style: core.Style{FontSize: 11, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
 	}
-	for _, group := range groups {
-		children = append(children, setGroup(group, rowsByGroup[group]...))
+	items := make([]ui.AccordionItem, len(groups))
+	open := make([]*core.Signal[bool], len(groups))
+	for i, group := range groups {
+		open[i] = a.piSettingExpanded(a.cx, "group:"+group, i == 0)
+		items[i] = ui.AccordionItem{Text: apptext.T(group), TestID: "pi-settings-group-" + strconv.Itoa(i),
+			Content: core.View{Style: core.Style{Gap: 1}, Children: rowsByGroup[group]}}
+	}
+	if len(items) > 0 {
+		children = append(children, ui.Accordion{Items: items, TestID: "pi-settings-groups",
+			Open:         func(index int) bool { return open[index].Get() },
+			OnOpenChange: func(index int, expanded bool) { open[index].Set(expanded) }})
 	}
 	if a.piSetErr != "" {
 		children = append(children, core.Text{Content: a.piSetErr, Style: core.Style{FontSize: 10.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Danger)})
@@ -57,21 +66,31 @@ func (a *app) piSettingsGroup() core.Node {
 	return core.View{Style: core.Style{Gap: 10}, Children: children}
 }
 
+func (a *app) piSettingExpanded(cx *core.Scope, key string, initial bool) *core.Signal[bool] {
+	if a.piSet.Expanded == nil {
+		a.piSet.Expanded = map[string]*core.Signal[bool]{}
+	}
+	if expanded := a.piSet.Expanded[key]; expanded != nil {
+		return expanded
+	}
+	expanded := core.NewSignal(cx, initial)
+	a.piSet.Expanded[key] = expanded
+	return expanded
+}
+
 func (a *app) piSettingRow(spec piSettingSpec) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		detail := []core.Node{
-			core.Text{Content: apptext.T("修改后由之后启动的 pi 进程使用。"), Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 17}, StyleFunc: ui.Colored(colors.Muted)},
-			core.Text{Content: apptext.T("默认值：%s", apptext.T(piSettingDefaultText(spec))), Style: core.Style{FontSize: viewkit.PanelMicroSize, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
-		}
+		description := apptext.T("修改后由之后启动的 pi 进程使用。") + "\n" + apptext.T("默认值：%s", apptext.T(piSettingDefaultText(spec)))
 		if !a.piSet.Present[spec.Path] {
-			detail = append(detail, core.Text{Content: apptext.T("当前使用默认值"), Style: core.Style{FontSize: viewkit.PanelMicroSize, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)})
+			description += "\n" + apptext.T("当前使用默认值")
 		}
-		text := core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pt(300), MinWidth: core.Pt(0), Gap: 1}, Children: append([]core.Node{
-			core.Text{Content: apptext.T(spec.Label), Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Text)},
-		}, detail...)}
-		return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(46), Padding: core.Symmetric(4, 2)}, Children: []core.Node{
-			text,
+		label := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
+			ui.Tooltip{Text: description, Trigger: core.Text{Content: apptext.T(spec.Label), TestID: piSettingID(spec.Path) + "-label",
+				Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Text)}},
+		}}
+		return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(42), Padding: core.Symmetric(4, 2)}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pt(300), MinWidth: core.Pt(0)}, Children: []core.Node{label}},
 			core.View{Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{a.piSettingControl(cx, spec)}},
 		}}
 	})
@@ -86,6 +105,10 @@ func (a *app) piSettingControl(cx *core.Scope, spec piSettingSpec) core.Node {
 		}, Label: apptext.T(spec.Label), TestID: piSettingID(spec.Path), OnChange: func(on bool) {
 			a.setPiSetting(spec.Path, on)
 		}}
+	case piSettingLines:
+		return a.piSettingLinesControl(spec)
+	case piSettingJSON:
+		return a.piSettingJSONControl(cx, spec)
 	case piSettingNumber:
 		if spec.Path == "compaction.reserveTokens" || spec.Path == "compaction.keepRecentTokens" {
 			return a.piCompactionSettingControl(spec)

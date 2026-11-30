@@ -3977,5 +3977,11 @@
   "保留最近 Token 指压缩时不被总结的近期历史，不是摘要长度。": "Keep recent Tokens specifies recent history retained without summarizing; it is not the summary length.",
   "滑块按默认模型 %s 的上下文窗口（%s Token）换算；设置仍保存为绝对 Token 数。": "The slider uses the default model %s's context window (%s Tokens) as its basis; settings are still saved as an absolute Token count.",
   "默认模型上下文窗口未知，滑块按 %s Token 参考窗口换算；设置仍保存为绝对 Token 数。": "The default model's context window is unknown; the slider uses a %s-Token reference window. Settings are still saved as an absolute Token count.",
-  "这里编辑全局值；按模型覆盖项可能另行生效。": "This edits the global value; model-specific overrides may take precedence."
+  "这里编辑全局值；按模型覆盖项可能另行生效。": "This edits the global value; model-specific overrides may take precedence.",
+  "移除 %s": "Remove %s",
+  "供应商/模型": "Provider/model",
+  "等级": "Level",
+  "Token": "Tokens",
+  "保留 Token": "Kept tokens",
+  "还没有添加条目。": "No entries yet."
 }

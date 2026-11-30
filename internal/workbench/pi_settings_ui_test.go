@@ -53,6 +53,7 @@ func testPiSettingsNumberInput(t *testing.T, dark bool) {
 			Children:  []core.Node{core.View{Style: core.Style{Width: core.Pt(420), Height: core.Pct(100)}, Children: []core.Node{built.settingsPi()}}}}
 	}, nsgotest.Size(960, 640), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
 	screen.WaitFor("id:settings-page", 5*time.Second)
+	piExpandGroups(t, screen)
 	if piSettingValueText(piSettingSpec{Kind: piSettingNumber}, built.piSet.Values["retry.maxRetries"]) != "7" ||
 		piSettingValueText(piSettingSpec{Kind: piSettingNumber}, built.piSet.Values["compaction.reserveTokens"]) != "4096" ||
 		piSettingValueText(piSettingSpec{Kind: piSettingNumber}, built.piSet.Values["compaction.keepRecentTokens"]) != "2048" {
@@ -209,6 +210,7 @@ func TestPiCompactionSliderUsesModelWindowAndSavesAbsoluteTokens(t *testing.T) {
 			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(420), Height: core.Pct(100)}, Children: []core.Node{built.settingsPi()}}}}
 	}, nsgotest.Size(960, 640), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
 
+	piExpandGroups(t, screen)
 	screen.ScrollIntoView("id:pi-reserve-tokens-percent")
 	slider := screen.Find("id:pi-reserve-tokens-percent")
 	if got := screen.Find("id:pi-reserve-tokens-percent-thumb").Props.Value.Now; got != 10 {
@@ -249,5 +251,44 @@ func TestPiCompactionSliderUsesModelWindowAndSavesAbsoluteTokens(t *testing.T) {
 	compaction, _ := saved["compaction"].(map[string]any)
 	if compaction["reserveTokens"] != want {
 		t.Fatalf("settings.json reserveTokens = %v, want absolute token count %v", compaction["reserveTokens"], want)
+	}
+}
+
+func TestPiSettingMapEditorsAddAndRemoveEntries(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIDECK_V2_PI_CONFIG", dir)
+	t.Cleanup(configWrites.Wait)
+	if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	settings, err := readPiSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var built *app
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(viewkit.Theme())
+		built = &app{cx: cx, piSet: settings, piSetRev: core.NewSignal(cx, 0)}
+		return core.View{Style: ui.FillRest.Merge(core.Style{FontFamily: cx.Theme().Sans, Padding: core.All(16)}),
+			Children: []core.Node{core.View{Style: core.Style{Width: core.Pt(420), Height: core.Pct(100)}, Children: []core.Node{built.settingsPi()}}}}
+	}, nsgotest.Size(960, 640), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
+	screen.WaitFor("id:pi-settings-groups", 5*time.Second)
+	piExpandGroups(t, screen)
+
+	// The thinking-level table is edited as a row per model reference instead
+	// of a raw JSON object.
+	screen.WaitFor("id:pi-setting-modelThinkingLevels-empty", 5*time.Second)
+	screen.Type("id:pi-setting-modelThinkingLevels-new-key", "magpie/juzi")
+	screen.Press("id:pi-setting-modelThinkingLevels-add")
+	configWrites.Wait()
+	table, _ := built.piSet.Values["modelThinkingLevels"].(map[string]any)
+	if table["magpie/juzi"] != "medium" {
+		t.Fatalf("added thinking level entry = %v, want medium", built.piSet.Values["modelThinkingLevels"])
+	}
+	screen.WaitFor("id:pi-setting-modelThinkingLevels-remove-magpie-juzi", 5*time.Second)
+	screen.Press("id:pi-setting-modelThinkingLevels-remove-magpie-juzi")
+	configWrites.Wait()
+	if table, _ := built.piSet.Values["modelThinkingLevels"].(map[string]any); len(table) != 0 {
+		t.Fatalf("removed entry is still stored: %v", table)
 	}
 }

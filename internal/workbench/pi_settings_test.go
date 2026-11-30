@@ -16,6 +16,26 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+// piExpandGroups opens every group so its rows are mounted for interaction.
+// A group whose first row is already mounted is open.
+func piExpandGroups(t *testing.T, screen *nsgotest.App) {
+	t.Helper()
+	first := map[string]string{}
+	var groups []string
+	for _, spec := range piSettingSpecs() {
+		if _, ok := first[spec.Group]; !ok {
+			groups = append(groups, spec.Group)
+		}
+		first[spec.Group] = spec.Path
+	}
+	for _, group := range groups {
+		if len(screen.QueryMounted("id:"+piSettingID(first[group]))) > 0 {
+			continue
+		}
+		screen.Press("text:" + apptext.T(group))
+	}
+}
+
 func TestPiSettingsRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PIDECK_V2_PI_CONFIG", dir)
@@ -218,6 +238,8 @@ func TestPiSettingsControls(t *testing.T) {
 	app := nsgotest.Start(t, Root, nsgotest.Size(1200, 800))
 	app.Press("label:设置")
 	app.Press("id:settings-tab-pi")
+	app.WaitFor("id:pi-settings-groups", 5*time.Second)
+	piExpandGroups(t, app)
 	app.WaitFor("id:pi-hide-thinking", 5*time.Second)
 	app.WaitFor("id:pi-setting-defaultTools", 5*time.Second)
 	app.WaitFor("id:pi-setting-terminal-showImages", 5*time.Second)

@@ -3977,5 +3977,11 @@
   "保留最近 Token 指压缩时不被总结的近期历史，不是摘要长度。": "Les tokens récents conservés désignent l'historique récent non résumé pendant la compression ; ils ne déterminent pas la longueur du résumé.",
   "滑块按默认模型 %s 的上下文窗口（%s Token）换算；设置仍保存为绝对 Token 数。": "Le curseur se base sur la fenêtre de contexte du modèle par défaut %s (%s tokens) ; le réglage reste enregistré en nombre absolu de tokens.",
   "默认模型上下文窗口未知，滑块按 %s Token 参考窗口换算；设置仍保存为绝对 Token 数。": "La fenêtre de contexte du modèle par défaut est inconnue ; le curseur utilise une fenêtre de référence de %s tokens. Le réglage reste enregistré en nombre absolu de tokens.",
-  "这里编辑全局值；按模型覆盖项可能另行生效。": "Cette valeur globale est modifiée ici ; des remplacements propres à un modèle peuvent s'appliquer séparément."
+  "这里编辑全局值；按模型覆盖项可能另行生效。": "Cette valeur globale est modifiée ici ; des remplacements propres à un modèle peuvent s'appliquer séparément.",
+  "移除 %s": "Retirer %s",
+  "供应商/模型": "Fournisseur/modèle",
+  "等级": "Niveau",
+  "Token": "Jetons",
+  "保留 Token": "Jetons conservés",
+  "还没有添加条目。": "Aucune entrée pour l'instant."
 }

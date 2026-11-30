@@ -17,9 +17,10 @@ import (
 )
 
 type piSettings struct {
-	Values  map[string]any
-	Present map[string]bool
-	Drafts  map[string]*core.Signal[string]
+	Values   map[string]any
+	Present  map[string]bool
+	Drafts   map[string]*core.Signal[string]
+	Expanded map[string]*core.Signal[bool]
 	// These fields are a read-compatible projection retained for older callers.
 	HideThinking      bool
 	QuietStartup      bool
