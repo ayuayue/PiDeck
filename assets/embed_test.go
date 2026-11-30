@@ -71,4 +71,34 @@ func TestArtwork(t *testing.T) {
 	if drawn < 100 {
 		t.Fatalf("the glyph covers %d pixels, too few to read", drawn)
 	}
+
+	// The notification area's colored icon: the mark itself, filling the
+	// canvas. Windows and Linux draw it at 16 to 32 pixels, where the tile's
+	// margins would leave the mark about half the width and looking like a
+	// dot, which is why the four files differ.
+	trayLogo, err2 := png.Decode(bytes.NewReader(TrayLogoPNG))
+	if err2 != nil {
+		t.Fatalf("tray logo: %v", err2)
+	}
+	lb := trayLogo.Bounds()
+	if lb.Dx() != 128 || lb.Dy() != 128 {
+		t.Fatalf("tray logo = %dx%d, want 128x128", lb.Dx(), lb.Dy())
+	}
+	minX, minY, maxX, maxY := lb.Dx(), lb.Dy(), -1, -1
+	for y := lb.Min.Y; y < lb.Max.Y; y++ {
+		for x := lb.Min.X; x < lb.Max.X; x++ {
+			r, g, b, a := trayLogo.At(x, y).RGBA()
+			if a == 0 || max(r, g, b)-min(r, g, b) <= 40*0x101 {
+				continue // empty, or the gray shadow a colored mark never has
+			}
+			minX, minY = min(minX, x), min(minY, y)
+			maxX, maxY = max(maxX, x), max(maxY, y)
+		}
+	}
+	if maxX < 0 {
+		t.Fatal("the tray logo has no colored mark")
+	}
+	if got := float64(maxX-minX+1) / float64(lb.Dx()); got < 0.85 {
+		t.Errorf("the mark spans %.0f%% of the tray logo's width, want at least 85%%", got*100)
+	}
 }

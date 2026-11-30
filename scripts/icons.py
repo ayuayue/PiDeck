@@ -12,6 +12,10 @@ show. Three files follow it:
                            pixels, two for each of the menu bar's 22, because a
                            template image is a shape macOS paints in its own
                            colors.
+  assets/tray-logo.png     the mark in its own colors, the tile dropped, nearly
+                           filling 128 pixels: Windows and Linux draw the
+                           notification area's icon at 16 to 32 pixels, where a
+                           white tile around a half-width mark reads as a dot.
 
 Run after changing Icon.png:   python scripts/icons.py
 Needs Pillow.
@@ -37,6 +41,10 @@ WINDOW_ICON_SIDE = 1024
 # from the tray image's corners.
 TRAY_PADDING = 44
 TRAY_SIDE = 44
+# The notification area's colored icon: 128 pixels covers a 32-pixel tray
+# icon at 4x, and a small margin keeps the mark off the canvas rim.
+TRAY_LOGO_SIDE = 128
+TRAY_LOGO_MARGIN = 0.04
 
 
 def is_mark_pixel(pixel):
@@ -86,6 +94,25 @@ def main():
     tray = mask.resize((TRAY_SIDE, TRAY_SIDE), Image.LANCZOS)
     tray.save(os.path.join(ASSETS, "tray.png"), optimize=True)
     print("assets/tray.png", tray.size)
+
+    # The colored tray icon keeps the mark to its own pixels: the tile's
+    # white and its shadow fail the saturation test and are painted out,
+    # so the rectangle is the mark, not a smaller tile.
+    mark = Image.new("RGBA", (right + 1 - left, bottom + 1 - top), (0, 0, 0, 0))
+    cut = src.crop((left, top, right + 1, bottom + 1))
+    source, target = cut.load(), mark.load()
+    for y in range(mark.size[1]):
+        for x in range(mark.size[0]):
+            pixel = source[x, y]
+            if is_mark_pixel(pixel):
+                target[x, y] = pixel[:3] + (255,)
+    margin = round(max(mark.size) * TRAY_LOGO_MARGIN)
+    side = max(mark.size) + margin * 2
+    plate = Image.new("RGBA", (side, side), (0, 0, 0, 0))
+    plate.paste(mark, ((side - mark.size[0]) // 2, (side - mark.size[1]) // 2))
+    tray_logo = plate.resize((TRAY_LOGO_SIDE, TRAY_LOGO_SIDE), Image.LANCZOS)
+    tray_logo.save(os.path.join(ASSETS, "tray-logo.png"), optimize=True)
+    print("assets/tray-logo.png", tray_logo.size)
 
 
 main()
