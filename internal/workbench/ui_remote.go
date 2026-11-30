@@ -27,6 +27,12 @@ const selfHostDocsURL = "https://github.com/ayuayue/PiDeck/blob/nsgo/docs/remote
 func (a *app) settingsRemote() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
+		probe := newRelayProbe(cx)
+		applyRelay := func(v string) {
+			probe.invalidate()
+			a.remote.setRelayURL(v)
+			a.bumpSettings()
+		}
 		portInput := core.NewHolder(cx, func(*core.Scope) core.Node {
 			return ui.NumberInput{Value: func() float64 { return float64(a.remote.state.Get().Port) }, Min: 1024, Max: 65535, Step: 1,
 				Label: apptext.T("远程端口"), TestID: "remote-port",
@@ -57,8 +63,14 @@ func (a *app) settingsRemote() core.Node {
 		})
 		relayInput := core.NewHolder(cx, func(*core.Scope) core.Node {
 			return core.Input{
-				Value: func() string { return a.cfg.RemoteRelayURL }, OnChange: func(v string) { a.cfg.RemoteRelayURL = v },
-				OnSubmit:    func(v string) { a.remote.setRelayURL(v) },
+				Value: func() string { a.settingsTick(); return a.cfg.RemoteRelayURL }, OnChange: func(v string) {
+					if v != a.cfg.RemoteRelayURL {
+						probe.invalidate()
+						a.cfg.RemoteRelayURL = v
+						a.bumpSettings()
+					}
+				},
+				OnSubmit:    applyRelay,
 				Placeholder: "wss://relay.example.com/v1/tunnel", Label: apptext.T("中继地址"), TestID: "remote-relay-url",
 				Style: core.Style{Height: core.Pt(30), Padding: core.Symmetric(0, 8), FontSize: 11, BorderWidth: 1, CornerRadius: 6},
 				StyleFunc: func() core.Style {
@@ -300,7 +312,7 @@ func (a *app) settingsRemote() core.Node {
 						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 2)}, Children: []core.Node{
 							core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{relayInput.Place()}},
 							ui.Button{Text: apptext.T("应用地址"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "remote-relay-apply",
-								OnPress: func() { a.remote.setRelayURL(a.cfg.RemoteRelayURL) }},
+								OnPress: func() { applyRelay(a.cfg.RemoteRelayURL) }},
 						}},
 						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(3, 2)}, Children: []core.Node{
 							core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: relayTone()}},
@@ -308,14 +320,14 @@ func (a *app) settingsRemote() core.Node {
 								Style:     core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 10.5, LineHeight: 15},
 								StyleFunc: ui.Colored(relayTone)},
 							ui.Button{Text: apptext.T("测试连接"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "remote-relay-test",
-								OnPress: a.testRelay},
+								Busy: probe.busy.Get, Disabled: probe.busy.Get,
+								OnPress: func() { a.testRelay(probe) }},
 							core.Show{When: func() bool {
 								return defaultRelayURL != "" && normalizeRelayURL(a.cfg.RemoteRelayURL) != normalizeRelayURL(defaultRelayURL)
 							}, Then: func(*core.Scope) core.Node {
 								return ui.Button{Text: apptext.T("恢复默认"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "remote-relay-default",
 									OnPress: func() {
-										a.cfg.RemoteRelayURL = defaultRelayURL
-										a.remote.setRelayURL(defaultRelayURL)
+										applyRelay(defaultRelayURL)
 									}}
 							}},
 						}},
@@ -362,26 +374,6 @@ func (a *app) settingsRemote() core.Node {
 			}})
 		})
 	})
-}
-
-// testRelay dials the address in the field as a throwaway desktop, so a
-// self-hosted relay can be checked before the switch is turned on.
-func (a *app) testRelay() {
-	raw := strings.TrimSpace(a.cfg.RemoteRelayURL)
-	if raw == "" {
-		a.toast(ui.ToastError, "中继不可用", "先填写中继地址")
-		return
-	}
-	go func() {
-		err := a.remote.probeRelay(raw)
-		a.cx.Post(func() {
-			if err != nil {
-				a.toast(ui.ToastError, "中继不可用", err.Error())
-				return
-			}
-			a.toast(ui.ToastSuccess, "中继可用", "已连上中继，可以打开开关了")
-		})
-	}()
 }
 
 // showQR opens the dialog with a link's QR code.

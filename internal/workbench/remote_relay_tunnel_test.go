@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"bufio"
+	"context"
 	"crypto/tls"
 	"encoding/json"
 	"io"
@@ -148,13 +149,13 @@ func TestProbeRelay(t *testing.T) {
 
 	h := &remoteHost{}
 	relay := "ws" + strings.TrimPrefix(ts.URL, "http") + relaywire.Path
-	if err := h.probeRelay(relay); err != nil {
+	if err := h.probeRelay(context.Background(), relay); err != nil {
 		t.Fatalf("probe: %v", err)
 	}
-	if err := h.probeRelay("http://relay.example.com"); err == nil {
+	if err := h.probeRelay(context.Background(), "http://relay.example.com"); err == nil {
 		t.Fatal("accepted an http address")
 	}
-	if err := h.probeRelay("ws://127.0.0.1:1/v1/tunnel"); err == nil {
+	if err := h.probeRelay(context.Background(), "ws://127.0.0.1:1/v1/tunnel"); err == nil {
 		t.Fatal("accepted a dead address")
 	}
 }
