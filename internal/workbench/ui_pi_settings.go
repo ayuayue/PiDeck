@@ -28,47 +28,56 @@ func (a *app) settingsPi() core.Node {
 }
 
 func (a *app) piSettingsGroup() core.Node {
-	_ = a.piSetRev.Get()
-	colors := ui.ColorsOf(a.cx)
-	groups := make([]string, 0, 10)
-	rowsByGroup := map[string][]core.Node{}
-	for _, spec := range piSettingSpecs() {
-		if _, ok := rowsByGroup[spec.Group]; !ok {
-			groups = append(groups, spec.Group)
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		groups := make([]string, 0, 10)
+		rowsByGroup := map[string][]core.Node{}
+		for _, spec := range piSettingSpecs() {
+			if _, ok := rowsByGroup[spec.Group]; !ok {
+				groups = append(groups, spec.Group)
+			}
+			rows := rowsByGroup[spec.Group]
+			rows = append(rows, a.piSettingRow(spec))
+			rowsByGroup[spec.Group] = rows
 		}
-		rows := rowsByGroup[spec.Group]
-		rows = append(rows, a.piSettingRow(spec))
-		rowsByGroup[spec.Group] = rows
-	}
-	children := []core.Node{
-		core.Text{Content: apptext.T("这里管理 pi 的 settings.json。没有写入的项会显示 pi 当前版本的默认值；第一次保存时会补齐有固定默认值的基础项。"), TestID: "pi-settings-scope",
-			Style: core.Style{FontSize: 11, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
-	}
-	if a.piSetErr != "" {
-		actions := []core.Node{core.Text{Content: a.piSetErr, Style: core.Style{FontSize: 10.5, LineHeight: 16, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Danger)}}
-		if a.piSet.saveResult != nil {
-			actions = append(actions, ui.Button{Text: apptext.T("重试"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "pi-settings-retry",
-				OnPress: func() { a.updatePiSettings(func(*piSettings) {}) }})
+		children := []core.Node{
+			core.Text{Content: apptext.T("这里管理 pi 的 settings.json。没有写入的项会显示 pi 当前版本的默认值；第一次保存时会补齐有固定默认值的基础项。"), TestID: "pi-settings-scope",
+				Style: core.Style{FontSize: 11, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
 		}
-		children = append(children, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter}, Children: actions})
-	}
-	items := make([]ui.AccordionItem, len(groups))
-	open := make([]*core.Signal[bool], len(groups))
-	for i, group := range groups {
-		open[i] = a.piSettingExpanded(a.cx, "group:"+group, i == 0)
-		items[i] = ui.AccordionItem{Text: apptext.T(group), TestID: "pi-settings-group-" + strconv.Itoa(i),
-			Content: core.View{Style: core.Style{Gap: 1}, Children: rowsByGroup[group]}}
-	}
-	if len(items) > 0 {
-		children = append(children, ui.Accordion{Items: items, TestID: "pi-settings-groups",
-			Open:         func(index int) bool { return open[index].Get() },
-			OnOpenChange: func(index int, expanded bool) { open[index].Set(expanded) }})
-	}
-	if !a.piSet.Loaded {
-		children = append(children, core.Text{Content: apptext.T("当前还没有 settings.json；修改任意设置后会自动创建，并保留其他未知字段。"),
-			Style: core.Style{FontSize: 10.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)})
-	}
-	return core.View{Style: core.Style{Gap: 10}, Children: children}
+		children = append(children, core.Dynamic(func(*core.Scope) core.Node {
+			a.piSetRev.Get()
+			if a.piSetErr == "" {
+				return nil
+			}
+			actions := []core.Node{core.Text{Content: a.piSetErr, Style: core.Style{FontSize: 10.5, LineHeight: 16, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Danger)}}
+			if a.piSet.saveResult != nil {
+				actions = append(actions, ui.Button{Text: apptext.T("重试"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "pi-settings-retry",
+					OnPress: func() { a.updatePiSettings(func(*piSettings) {}) }})
+			}
+			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter}, Children: actions}
+		}))
+		items := make([]ui.AccordionItem, len(groups))
+		open := make([]*core.Signal[bool], len(groups))
+		for i, group := range groups {
+			open[i] = a.piSettingExpanded(a.cx, "group:"+group, i == 0)
+			items[i] = ui.AccordionItem{Text: apptext.T(group), TestID: "pi-settings-group-" + strconv.Itoa(i),
+				Content: core.View{Style: core.Style{Gap: 1}, Children: rowsByGroup[group]}}
+		}
+		if len(items) > 0 {
+			children = append(children, ui.Accordion{Items: items, TestID: "pi-settings-groups",
+				Open:         func(index int) bool { return open[index].Get() },
+				OnOpenChange: func(index int, expanded bool) { open[index].Set(expanded) }})
+		}
+		children = append(children, core.Dynamic(func(*core.Scope) core.Node {
+			a.piSetRev.Get()
+			if a.piSet.Loaded {
+				return nil
+			}
+			return core.Text{Content: apptext.T("当前还没有 settings.json；修改任意设置后会自动创建，并保留其他未知字段。"),
+				Style: core.Style{FontSize: 10.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)}
+		}))
+		return core.View{Style: core.Style{Gap: 10}, Children: children}
+	})
 }
 
 func (a *app) piSettingExpanded(cx *core.Scope, key string, initial bool) *core.Signal[bool] {
@@ -84,20 +93,28 @@ func (a *app) piSettingExpanded(cx *core.Scope, key string, initial bool) *core.
 }
 
 func (a *app) piSettingRow(spec piSettingSpec) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		description := apptext.T("修改后由之后启动的 pi 进程使用。") + "\n" + apptext.T("默认值：%s", apptext.T(piSettingDefaultText(spec)))
-		if !a.piSet.Present[spec.Path] {
-			description += "\n" + apptext.T("当前使用默认值")
-		}
-		label := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
-			ui.Tooltip{Text: description, Trigger: core.Text{Content: apptext.T(spec.Label), TestID: piSettingID(spec.Path) + "-label",
-				Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Text)}},
-		}}
-		return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(42), Padding: core.Symmetric(4, 2)}, Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pt(300), MinWidth: core.Pt(0)}, Children: []core.Node{label}},
-			core.View{Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{a.piSettingControl(cx, spec)}},
-		}}
+	return core.Func(func(cx *core.Scope) core.Node {
+		control := core.NewHolder(cx, func(cx *core.Scope) core.Node { return a.piSettingControl(cx, spec) })
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			_ = a.piSetRev.Get()
+			colors := ui.ColorsOf(cx)
+			description := apptext.T("修改后由之后启动的 pi 进程使用。") + "\n" + apptext.T("默认值：%s", apptext.T(piSettingDefaultText(spec)))
+			if !a.piSet.Present[spec.Path] {
+				description += "\n" + apptext.T("当前使用默认值")
+			}
+			label := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+				ui.Tooltip{Text: description, Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)}, Trigger: core.Text{Content: apptext.T(spec.Label), TestID: piSettingID(spec.Path) + "-label",
+					Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}},
+			}}
+			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(42), Padding: core.Symmetric(4, 2)}, Children: []core.Node{
+				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pt(300), MinWidth: core.Pt(0), Gap: 3}, Children: []core.Node{
+					label,
+					core.Text{Content: apptext.T(spec.Help), TestID: piSettingID(spec.Path) + "-help", EllipsizeMode: core.EllipsizeClip,
+						Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
+				}},
+				core.View{Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: []core.Node{control.Place()}},
+			}}
+		})
 	})
 }
 
@@ -118,15 +135,7 @@ func (a *app) piSettingControl(cx *core.Scope, spec piSettingSpec) core.Node {
 		if spec.Path == "compaction.reserveTokens" || spec.Path == "compaction.keepRecentTokens" {
 			return a.piCompactionSettingControl(spec)
 		}
-		return ui.NumberInput{Value: func() float64 {
-			value, _ := piFloat64(a.piSettingValue(spec.Path))
-			return value
-		}, OnChange: func(value float64) {
-			if piValidateSetting(spec, value) == nil {
-				a.setPiSetting(spec.Path, value)
-			}
-		}, Parse: piSettingNumberParser(spec), Step: 1, NoSnap: true,
-			Label: apptext.T(spec.Label), TestID: piSettingID(spec.Path), Style: core.Style{Width: core.Pt(246), MaxWidth: core.Pct(100)}}
+		return a.piNumberControl(spec, core.Style{Width: core.Pt(246), MaxWidth: core.Pct(100)})
 	case piSettingSelect:
 		options := make([]ui.Option[string], 0, len(spec.Choices))
 		for _, choice := range spec.Choices {
@@ -152,17 +161,6 @@ func (a *app) piSettingControl(cx *core.Scope, spec piSettingSpec) core.Node {
 		}, Label: apptext.T(spec.Label), TestID: piSettingID(spec.Path), Style: settingsSelectStyle()}
 	default:
 		return a.piSettingEditor(cx, spec)
-	}
-}
-
-func piSettingNumberParser(spec piSettingSpec) func(string) (float64, bool) {
-	return func(text string) (float64, bool) {
-		value, err := piParseSetting(spec, text)
-		if err != nil || piValidateSetting(spec, value) != nil {
-			return 0, false
-		}
-		number, ok := piFloat64(value)
-		return number, ok
 	}
 }
 
@@ -216,13 +214,16 @@ func (a *app) piCompactionReferenceWindow() (int, string, bool) {
 }
 
 func (a *app) piCompactionSettingControl(spec piSettingSpec) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		contextWindow, model, known := a.piCompactionReferenceWindow()
+	return core.Func(func(cx *core.Scope) core.Node {
+		contextWindow := func() int {
+			window, _, _ := a.piCompactionReferenceWindow()
+			return window
+		}
 		currentTokens := func() float64 {
 			value, _ := piFloat64(a.piSettingValue(spec.Path))
 			return value
 		}
-		currentPercent := func() float64 { return piCompactionSliderPercent(currentTokens(), contextWindow) }
+		currentPercent := func() float64 { return piCompactionSliderPercent(currentTokens(), contextWindow()) }
 		draftPath := "compaction.percent." + spec.Path
 		draft := a.piDraft(cx, draftPath, piCompactionPercentText(currentPercent()))
 		// Keep the preview aligned if the token field or the default model changes.
@@ -247,25 +248,24 @@ func (a *app) piCompactionSettingControl(spec piSettingSpec) core.Node {
 				draft.Set(piCompactionPercentText(percent))
 			}, Min: piCompactionSliderMinPercent, Max: piCompactionSliderMaxPercent, Step: 1,
 				Label: apptext.T(spec.Label), TestID: id + "-percent", ValueText: func(percent float64) string {
-					return apptext.T("≈%s Token · %s%%", piCompactionTokenText(piCompactionTokensFromPercent(percent, contextWindow)), piCompactionPercentText(percent))
+					return apptext.T("≈%s Token · %s%%", piCompactionTokenText(piCompactionTokensFromPercent(percent, contextWindow())), piCompactionPercentText(percent))
 				}, Style: core.Style{Width: core.Pct(100)}},
 			core.Text{ContentFunc: func() string {
 				percent := draftPercent()
+				window := contextWindow()
 				tokens := currentTokens()
 				if math.Abs(percent-currentPercent()) > 0.01 {
-					tokens = piCompactionTokensFromPercent(percent, contextWindow)
-				} else if contextWindow > 0 {
-					percent = tokens / float64(contextWindow) * 100
+					tokens = piCompactionTokensFromPercent(percent, window)
+				} else if window > 0 {
+					percent = tokens / float64(window) * 100
 				}
 				return apptext.T("≈%s Token · %s%%", piCompactionTokenText(tokens), piCompactionPercentText(percent))
 			}, Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 17}, StyleFunc: ui.Colored(colors.Muted)},
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-				ui.NumberInput{Value: currentTokens, OnChange: func(value float64) { a.setPiSetting(spec.Path, value) },
-					Min: 0, Max: 9007199254740991, Step: 1, NoSnap: true, Parse: piSettingNumberParser(spec), Label: apptext.T(spec.Label), TestID: id,
-					Style: core.Style{Width: core.Pt(160), MaxWidth: core.Pct(100)}},
+				a.piNumberControl(spec, core.Style{Width: core.Pt(160), MaxWidth: core.Pct(100)}),
 				ui.Button{Text: apptext.T("保存"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: id + "-percent-save",
 					Disabled: func() bool { return math.Abs(draftPercent()-currentPercent()) <= 0.01 },
-					OnPress:  func() { a.setPiSetting(spec.Path, piCompactionTokensFromPercent(draftPercent(), contextWindow)) }},
+					OnPress:  func() { a.setPiSetting(spec.Path, piCompactionTokensFromPercent(draftPercent(), contextWindow())) }},
 			}},
 			core.Show{When: func() bool { return spec.Path == "compaction.reserveTokens" }, Then: func(*core.Scope) core.Node {
 				return core.Text{Content: apptext.T("预留 Token 是剩余上下文达到阈值时的压缩触发点，不是摘要长度。"),
@@ -278,8 +278,9 @@ func (a *app) piCompactionSettingControl(spec piSettingSpec) core.Node {
 			core.Text{Content: apptext.T("这里编辑全局值；按模型覆盖项可能另行生效。"),
 				Style: core.Style{FontSize: viewkit.PanelMicroSize, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
 			core.Text{TestID: id + "-reference-model", ContentFunc: func() string {
+				window, model, known := a.piCompactionReferenceWindow()
 				if known {
-					return apptext.T("滑块按默认模型 %s 的上下文窗口（%s Token）换算；设置仍保存为绝对 Token 数。", model, piCompactionTokenText(float64(contextWindow)))
+					return apptext.T("滑块按默认模型 %s 的上下文窗口（%s Token）换算；设置仍保存为绝对 Token 数。", model, piCompactionTokenText(float64(window)))
 				}
 				return apptext.T("默认模型上下文窗口未知，滑块按 %s Token 参考窗口换算；设置仍保存为绝对 Token 数。", piCompactionTokenText(float64(piCompactionReferenceWindow)))
 			}, Style: core.Style{FontSize: viewkit.PanelMicroSize, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
@@ -301,8 +302,17 @@ func (a *app) piDraft(cx *core.Scope, path, initial string) *core.Signal[string]
 
 func (a *app) piSettingEditor(cx *core.Scope, spec piSettingSpec) core.Node {
 	colors := ui.ColorsOf(cx)
-	draft := a.piDraft(cx, spec.Path, piSettingValueText(spec, a.piSettingValue(spec.Path)))
+	saved := piSettingValueText(spec, a.piSettingValue(spec.Path))
+	draft := a.piDraft(cx, spec.Path, saved)
 	invalid := core.NewSignal(cx, "")
+	cx.Effect(func() {
+		value := piSettingValueText(spec, a.piSettingValue(spec.Path))
+		if value != saved {
+			saved = value
+			draft.Set(value)
+			invalid.Set("")
+		}
+	})
 	commit := func() {
 		raw := draft.GetUntracked()
 		if strings.TrimSpace(raw) == "" && !spec.Materialize &&

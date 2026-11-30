@@ -228,6 +228,9 @@ func (a *app) loadPiSettings() {
 }
 
 func (a *app) piSettingValue(path string) any {
+	if a.piSetRev != nil {
+		a.piSetRev.Get()
+	}
 	if value, ok := a.piSet.Values[path]; ok {
 		return value
 	}
