@@ -39,7 +39,6 @@ var appSettingFields = []settingField{
 	{Key: "thinking", Type: "enum", Default: "", Values: []string{"", "off", "low", "medium", "high", "max"}},
 	{Key: "terminalHeight", Type: "number", Default: 0, Min: intPtr(120), Max: intPtr(1200)},
 	{Key: "acpSilenceSec", Type: "number", Default: acpSilenceDefault, Min: intPtr(acpSilenceMin), Max: intPtr(acpSilenceMax)},
-	{Key: "memoryTools", Type: "bool", Default: false},
 	{Key: "recordTrajectory", Type: "bool", Default: false},
 	{Key: "autoModelCatalog", Type: "bool", Default: false},
 	{Key: "reduceEffects", Type: "bool", Default: false},

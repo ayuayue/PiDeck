@@ -63,13 +63,12 @@ func (a *app) ensureEngine(s *session, then func()) {
 	started := make(chan *piClient, 1)
 	s.piStarting = started
 	s.status.Set(statusStarting)
-	withMemory := a.cfg.MemoryTools && !s.Target.remote() && a.localToolsExtension != ""
 	withTrajectory := a.cfg.RecordTrajectory && !s.Target.remote() && !s.External && a.localToolsExtension != ""
 	withBrowser := !s.Target.remote() && a.localToolsExtension != "" && a.browser.owner.GetUntracked() == s.ID
 	if w := s.warmPi; w != nil {
 		// A prewarmed process carries no per-session tool server; when this
 		// session needs one, boot a process that has it.
-		if !withMemory && !withTrajectory && !withBrowser && !w.C.isClosed() {
+		if !withTrajectory && !withBrowser && !w.C.isClosed() {
 			s.warmPi = nil
 			go a.startEngineWarm(s, w.C, generation, started)
 			return
@@ -77,7 +76,7 @@ func (a *app) ensureEngine(s *session, then func()) {
 		s.warmPi = nil
 		go w.C.stop()
 	}
-	go a.startEngine(s, generation, started, withMemory, withTrajectory, withBrowser)
+	go a.startEngine(s, generation, started, withTrajectory, withBrowser)
 }
 
 // startEngineWarm takes over a prewarmed process: pi is already booted, so
@@ -94,7 +93,7 @@ func (a *app) startEngineWarm(s *session, c *piClient, generation uint64, starte
 }
 
 // startEngine spawns pi and reads its state, off the UI thread.
-func (a *app) startEngine(s *session, generation uint64, started chan<- *piClient, withMemory, withTrajectory, withBrowser bool) {
+func (a *app) startEngine(s *session, generation uint64, started chan<- *piClient, withTrajectory, withBrowser bool) {
 	sessionFile := ""
 	if s.External || s.Target.remote() {
 		sessionFile = s.File
@@ -104,13 +103,6 @@ func (a *app) startEngine(s *session, generation uint64, started chan<- *piClien
 	closeTools := func() {
 		for _, close := range listeners {
 			close()
-		}
-	}
-	if withMemory {
-		url, token, closeListener, err := a.startMemoryTools(s)
-		if err == nil {
-			local = piLocalTools{extension: a.localToolsExtension, env: []string{"PIDECK_V2_MEMORY_URL=" + url, "PIDECK_V2_MEMORY_TOKEN=" + token}}
-			listeners = append(listeners, closeListener)
 		}
 	}
 	if withBrowser {

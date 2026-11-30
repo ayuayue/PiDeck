@@ -119,7 +119,6 @@ var settingsIndex = []settingEntry{
 	{"resources", "扩展商店", "extension store pi.dev install remove update pi list"},
 	{"mcp", "MCP 服务器", "mcp server tools"},
 	{"mcp", "添加服务器", "mcp add server url command"},
-	{"mcp", "智能体记忆", "memory timeline markdown MCP session_search 导入 导出 项目 笔记"},
 	{"diagnostics", "记录系统提示词", "trajectory system prompt 轨迹 检查器"},
 	{"integrations", "飞书机器人", "feishu bot webhook"},
 	{"integrations", "接收微信消息", "wechat ilink clawbot 微信 扫码 私聊 会话"},

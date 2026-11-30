@@ -132,9 +132,9 @@ func TestPiWarmPoolMatchesOneProject(t *testing.T) {
 	}
 }
 
-// TestPiWarmSkipsPrivateTools keeps the spare from standing in for a
-// session whose memory server token it cannot carry.
-func TestPiWarmSkipsPrivateTools(t *testing.T) {
+// TestPiWarmSkipsTrajectory keeps the spare from standing in for a session
+// whose pi process must start with trajectory recording on.
+func TestPiWarmSkipsTrajectory(t *testing.T) {
 	st, err := newStore(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -144,11 +144,11 @@ func TestPiWarmSkipsPrivateTools(t *testing.T) {
 	if !built.warmEligible(ws) {
 		t.Fatal("a local project is not eligible")
 	}
-	built.cfg.MemoryTools = true
+	built.cfg.RecordTrajectory = true
 	if built.warmEligible(ws) {
-		t.Fatal("a project with session memory tools keeps a spare that cannot serve them")
+		t.Fatal("a project that records trajectories keeps a spare started without it")
 	}
-	built.cfg.MemoryTools = false
+	built.cfg.RecordTrajectory = false
 	remote := &workspace{Path: "/proj", Target: target{Kind: targetSSH, Host: "box"}}
 	if built.warmEligible(remote) {
 		t.Fatal("a remote project keeps a local spare")

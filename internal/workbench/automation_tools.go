@@ -49,8 +49,8 @@ func (a *app) registerAutomationTools() {
 		},
 		{
 			Name:        "pideck_open_page",
-			Description: "Open one of the workbench's pages in the work area, as its tab does: settings, tasks, agents, favorites, review, browser, memory or notifications. Open the page before snapshotting it.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"page":{"type":"string","enum":["settings","tasks","agents","favorites","review","browser","memory","notifications"]}},"required":["page"],"additionalProperties":false}`),
+			Description: "Open one of the workbench's pages in the work area, as its tab does: settings, tasks, agents, favorites, review, browser or notifications. Open the page before snapshotting it.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"page":{"type":"string","enum":["settings","tasks","agents","favorites","review","browser","notifications"]}},"required":["page"],"additionalProperties":false}`),
 			Handler:     a.automationOpenPage,
 		},
 		{

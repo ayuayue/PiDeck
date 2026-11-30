@@ -2,6 +2,9 @@
 
 package workbench
 
+// Checks the trajectory extension pi loads from the app: it records the
+// system prompt in a session entry both hosts can read back.
+
 import (
 	"encoding/json"
 	"fmt"
@@ -13,68 +16,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-func TestMemoryProjectBoundaryAndConflicts(t *testing.T) {
-	scope := &session{Target: localTarget, WS: t.TempDir()}
-	project := scope.Target.key() + "|" + scope.WS
-	a := &app{}
-	a.memory.store = newMemoryStore(t.TempDir())
-	store := a.memory.store
-	global, err := store.put(memoryEntry{Title: "Global", Body: "known needle"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	other, err := store.put(memoryEntry{Title: "Other", Body: "confidential needle", Project: "other"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	note, err := store.put(memoryEntry{Title: "This project", Body: "project needle", Project: project})
-	if err != nil {
-		t.Fatal(err)
-	}
-	next := note
-	next.Body = "new needle"
-	if _, err := store.put(next); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.put(note); err == nil {
-		t.Fatal("saved over a newer edit")
-	}
-	if added, err := store.merge([]memoryEntry{note}); err != nil || added != 0 {
-		t.Fatalf("duplicate import = %d, %v", added, err)
-	}
-	server, client := mcp.NewInMemoryTransports()
-	ss, err := a.memoryServer(scope).Connect(t.Context(), server, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ss.Close()
-	cs, err := mcp.NewClient(&mcp.Implementation{Name: "scope-test", Version: "1"}, nil).Connect(t.Context(), client, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer cs.Close()
-	result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "memory_search", Arguments: memoryLookup{Query: "needle"}})
-	if err != nil || result.IsError {
-		t.Fatalf("memory_search = %+v, %v", result, err)
-	}
-	raw, _ := json.Marshal(result.StructuredContent)
-	if !strings.Contains(string(raw), global.ID) || !strings.Contains(string(raw), note.ID) || strings.Contains(string(raw), other.ID) {
-		t.Fatalf("incorrectly scoped search: %s", raw)
-	}
-	for _, e := range []memoryEntry{global, other} {
-		res, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "memory_write", Arguments: memorySave{ID: e.ID, Title: "Overwrite", Body: "overwrite"}})
-		if err != nil || !res.IsError {
-			t.Fatalf("modified out of scope note %s: %+v, %v", e.Title, res, err)
-		}
-	}
-}
-
-func TestPiMemoryToolsAndSystemTrajectory(t *testing.T) {
+func TestPiSystemTrajectoryExtension(t *testing.T) {
 	if os.Getenv("PIDECK_V2_TEST_PI_TOOLS") == "" {
 		t.Skip("set PIDECK_V2_TEST_PI_TOOLS to run pi 1.5 against the loopback model fixture")
 	}
@@ -112,21 +58,15 @@ func TestPiMemoryToolsAndSystemTrajectory(t *testing.T) {
 	var s *session
 	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a = newApp(cx)
-		a.cfg.MemoryTools = true
 		a.addWorkspace(project)
 		ws := a.workspaceOf(project)
 		a.trustProject(ws)
 		s = a.blankSession(newSessionID(), ws, "Fixture")
 		return core.View{}
 	})
-	url, token, stop, err := a.startMemoryTools(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer stop()
 	c, err := startPi(localTarget, "", project, a.st.sessions, s.ID, "", nil, nil, nil, piLocalTools{
 		extension: a.localToolsExtension,
-		env:       []string{"PIDECK_V2_MEMORY_URL=" + url, "PIDECK_V2_MEMORY_TOKEN=" + token, "PIDECK_V2_TRACE=1"},
+		env:       []string{"PIDECK_V2_TRACE=1"},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -154,11 +94,11 @@ func TestPiMemoryToolsAndSystemTrajectory(t *testing.T) {
 	}
 	app.WaitUntil(10*time.Second, func() bool { return len(requests) > 0 })
 	request := <-requests
-	if !strings.Contains(request, "memory_search") || !strings.Contains(request, "session_search") {
-		t.Fatal("pi did not offer PiDeck's project memory tools to the model")
-	}
 	if !strings.Contains(request, "trajectory-fixture-marker") {
 		t.Fatal("pi did not include project instructions in the model request")
+	}
+	if strings.Contains(request, "memory_search") || strings.Contains(request, "session_search") {
+		t.Fatal("the removed memory tools are still offered to the model")
 	}
 	var recorded []string
 	app.WaitUntil(10*time.Second, func() bool {
@@ -167,10 +107,5 @@ func TestPiMemoryToolsAndSystemTrajectory(t *testing.T) {
 	})
 	if !strings.Contains(recorded[0], "trajectory-fixture-marker") {
 		t.Fatal("stored prompt omitted the project instructions transmitted by pi")
-	}
-	stop()
-	if response, err := (&http.Client{Timeout: time.Second}).Get(url); err == nil {
-		response.Body.Close()
-		t.Fatalf("memory endpoint survived close: HTTP %d", response.StatusCode)
 	}
 }

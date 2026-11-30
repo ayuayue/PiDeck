@@ -198,13 +198,6 @@ func (a *app) settingsMCP() core.Node {
 		}
 		return a.scrollStashFor("settingsMCP:1").Bind(cx, core.Scroll{TestID: "settings-page", Style: ui.FillRest, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 20, Right: viewkit.PanelInset}, Gap: 4}, Children: []core.Node{
-				setGroup("智能体记忆", setRow("会话记忆工具", "让已信任的本机 pi 会话搜索历史和读写项目记忆。开启后重启 Agent 生效。",
-					ui.Switch{Label: apptext.T("会话记忆工具"), TestID: "memory-tools-toggle", Checked: func() bool { return a.cfg.MemoryTools }, OnChange: func(on bool) {
-						a.cfg.MemoryTools = on
-						a.st.edit(func(c *config) { c.MemoryTools = on })
-						a.bumpSettings()
-					}}),
-					ui.Button{Text: apptext.T("管理记忆"), TestID: "memory-manage", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() { a.openPane(paneMemory) }}),
 				setGroup("服务器", rows...),
 				core.Text{Content: apptext.T("列表来自 pi mcp list；服务器配置由 pi 保存在 mcp.json 里。"),
 					Style: core.Style{FontSize: 11, LineHeight: 17}, StyleFunc: ui.Colored(colors.Faint)},

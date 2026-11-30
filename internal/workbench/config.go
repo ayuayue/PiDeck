@@ -151,7 +151,6 @@ type config struct {
 	// ACP silence protection and the last choices the user made for each preset.
 	ACPSilenceSec    int                      `json:"acpSilenceSec,omitempty"`
 	ACPChoices       map[string]acpPreference `json:"acpChoices,omitempty"`
-	MemoryTools      bool                     `json:"memoryTools,omitempty"`
 	RecordTrajectory bool                     `json:"recordTrajectory,omitempty"`
 	AutoModelCatalog bool                     `json:"autoModelCatalog,omitempty"`
 	ReduceEffects    bool                     `json:"reduceEffects,omitempty"`

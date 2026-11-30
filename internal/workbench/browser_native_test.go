@@ -234,10 +234,8 @@ func TestNativeSupplementScreens(t *testing.T) {
 	var a *app
 	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node { a = newApp(cx); return a.view() }, nsgotest.Size(1280, 860))
 	t.Cleanup(a.closeDiag)
-	for _, pane := range []string{paneMemory, paneVideo} {
-		onNativeUI(t, screen, a, func() { a.openPane(pane) })
-		shot(screen, "supplement/"+pane)
-	}
+	onNativeUI(t, screen, a, func() { a.openPane(paneVideo) })
+	shot(screen, "supplement/"+paneVideo)
 	onNativeUI(t, screen, a, a.openPromptLibrary)
 	screen.WaitFor("text:梳理项目结构", 10*time.Second)
 	shot(screen, "supplement/prompts")

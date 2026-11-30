@@ -26,7 +26,6 @@ const (
 	paneFavorites     = "favorites"
 	paneReview        = "review"
 	paneBrowser       = "browser"
-	paneMemory        = "memory"
 	paneNotifications = "notifications"
 	paneVideo         = "video"
 	// File content opens to the right of the conversation: previews,
@@ -69,8 +68,6 @@ func (a *app) panes() []paneDef {
 		{ID: paneReview, Label: "评审", Icon: lucide.GitPullRequest, Open: a.reviewOpen.Get, Set: a.reviewOpen.Set,
 			TestID: "review-pane", Body: a.reviewPane},
 		{ID: paneBrowser, Label: "浏览器", Icon: lucide.Globe, Open: a.browser.open.Get, Set: a.browser.open.Set},
-		{ID: paneMemory, Label: "智能体记忆", Icon: lucide.BookOpen, Open: a.memory.open.Get, Set: a.memory.open.Set,
-			TestID: "memory-pane", Body: a.memoryPane},
 		{ID: paneNotifications, Label: "通知历史", Icon: lucide.Bell, Open: a.notifications.open.Get, Set: a.notifications.open.Set,
 			TestID: "notifications-pane", Body: a.notificationHistoryPane},
 		{ID: paneVideo, Label: "视频生成", Icon: lucide.Video, Open: a.video.open.Get, Set: a.video.open.Set, TestID: "video-pane", Body: a.videoPane},

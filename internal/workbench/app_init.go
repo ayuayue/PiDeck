@@ -453,7 +453,6 @@ func newApp(cx *core.Scope) *app {
 	a.st = st
 	exitStore.Store(st)
 	a.notifications.load(st.dir)
-	a.memory = newMemoryView(cx, newMemoryStore(st.dir))
 	a.localToolsExtension = installLocalToolsExtension(st.dir)
 	a.organization.Set(st.organization)
 	a.draftsAtStart = readSessionDrafts(st.dir)

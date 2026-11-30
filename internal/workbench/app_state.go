@@ -67,7 +67,6 @@ type app struct {
 	pendingActive       string
 	draftSeq            uint64
 	browser             browserState
-	memory              memoryViewState
 	localToolsExtension string
 	trajectory          *core.Signal[*trajectoryView]
 	delegationSession   *core.Signal[*session]

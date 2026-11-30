@@ -57,8 +57,6 @@ func builtinCommands() []appCommand {
 			Run: func(a *app) { a.acpOpenDialog() }},
 		{ID: "acp-presets", Label: "管理 ACP 预设…", Group: "会话", Icon: lucide.Settings,
 			Run: func(a *app) { a.openACPPresetManager() }},
-		{ID: "memory", Label: "智能体记忆", Group: "会话", Icon: lucide.BookOpen,
-			Run: func(a *app) { a.openPane(paneMemory) }},
 		{ID: "activity", Label: "活动", Group: "会话", Icon: lucide.Activity,
 			Run: func(a *app) { a.openRailTab(railTabActivity) }},
 		{ID: "new-session", Label: "新建会话", Group: "会话", Shortcut: "mod+n", Icon: lucide.SquarePen,

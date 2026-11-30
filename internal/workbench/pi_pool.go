@@ -39,9 +39,9 @@ func (a *app) warmEligible(ws *workspace) bool {
 	if !a.warmOK || ws == nil || ws.Target.remote() || a.st == nil {
 		return false
 	}
-	// The memory server's token is bound to a session object that does not
-	// exist yet, so a process started ahead of one cannot carry it.
-	return !a.cfg.MemoryTools && !a.cfg.RecordTrajectory
+	// Trajectory recording must be set when pi starts, so a process
+	// started ahead of a session cannot serve one that wants it.
+	return !a.cfg.RecordTrajectory
 }
 
 // ensureWarmPi keeps one booted process for the project, replacing a spare
