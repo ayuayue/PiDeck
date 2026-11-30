@@ -173,7 +173,7 @@ func (a *app) settingsAddons() core.Node {
 // pluginSettingControl is the control for one plugin setting: a switch,
 // a row of choices, or a field that saves as it changes.
 func (a *app) pluginSettingControl(p plugin, s pluginSetting) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		testID := "plugin-setting-" + p.ID + "-" + s.Key
 		switch s.Type {
@@ -219,8 +219,10 @@ func (a *app) pluginSettingControl(p plugin, s pluginSetting) core.Node {
 					OnChange: func(v string) { value.Set(v); invalid.Set(false) },
 					OnSubmit: func(string) { commit() }, OnBlur: commit,
 					Style: core.Style{Height: core.Pt(26), Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11,
-						FontFamily: viewkit.MonoFont(), Color: colors.Text(), Background: colors.Field(),
-						BorderWidth: 1, BorderColor: colors.FieldBorder(), MinWidth: core.Pt(150)}},
+						FontFamily: viewkit.MonoFont(), BorderWidth: 1, MinWidth: core.Pt(150)},
+					StyleFunc: func() core.Style {
+						return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+					}},
 				core.Show{When: invalid.Get, Then: func(*core.Scope) core.Node {
 					return core.Text{Content: apptext.T("请输入有效的有限数字。"), TestID: testID + "-error",
 						Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Danger)}
@@ -231,12 +233,15 @@ func (a *app) pluginSettingControl(p plugin, s pluginSetting) core.Node {
 				Value: func() string { return a.pluginSetting(p.ID, s.Key) }, Label: s.Label, TestID: testID,
 				Placeholder: settingText(s.Default),
 				OnChange: func(v string) {
+					// Do not bump the whole plugin settings page for each key: the
+					// input owns the live edit while persistence happens in the store.
 					a.setPluginSetting(p.ID, s.Key, v)
-					a.bumpSettings()
 				},
 				Style: core.Style{Height: core.Pt(26), Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11,
-					FontFamily: viewkit.MonoFont(), Color: colors.Text(), Background: colors.Field(),
-					BorderWidth: 1, BorderColor: colors.FieldBorder(), MinWidth: core.Pt(150)},
+					FontFamily: viewkit.MonoFont(), BorderWidth: 1, MinWidth: core.Pt(150)},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+				},
 			}
 		}
 	})

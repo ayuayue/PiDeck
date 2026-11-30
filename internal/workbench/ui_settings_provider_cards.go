@@ -95,76 +95,81 @@ func (a *app) toggleProviderCard(id string) {
 
 func (a *app) fetchedModelPicker(provider providerInfo, fetched []modelConfig) core.Node {
 	h := a.providerManagerState()
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		query := strings.ToLower(strings.TrimSpace(a.providerModelQuery.Get()))
-		existing := map[string]bool{}
-		for _, m := range provider.Models {
-			existing[m.ID] = true
-		}
-		selected := a.providerFetchedSelected.Get()
-		selectedCount := 0
-		for id, on := range selected {
-			if on && !existing[id] {
-				selectedCount++
+	return core.Func(func(cx *core.Scope) core.Node {
+		search := core.NewHolder(cx, func(*core.Scope) core.Node {
+			return ui.Input{Value: a.providerModelQuery.Get, OnChange: func(v string) { a.providerModelQuery.Set(v); h.fetchedLimit.Set(30) }, Label: apptext.T("筛选模型"), Placeholder: apptext.T("搜索远程模型名称或 ID"), TestID: "provider-fetched-filter-" + provider.ID}
+		})
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			query := strings.ToLower(strings.TrimSpace(a.providerModelQuery.Get()))
+			existing := map[string]bool{}
+			for _, m := range provider.Models {
+				existing[m.ID] = true
 			}
-		}
-		var rows []core.Node
-		available := 0
-		limit := h.fetchedLimit.Get()
-		for _, entry := range fetched {
-			m := entry
-			if existing[m.ID] || (query != "" && !strings.Contains(strings.ToLower(m.ID+" "+m.Name), query)) {
-				continue
+			selected := a.providerFetchedSelected.Get()
+			selectedCount := 0
+			for id, on := range selected {
+				if on && !existing[id] {
+					selectedCount++
+				}
 			}
-			available++
-			if available > limit {
-				continue
-			}
-			label := m.ID
-			if m.Name != "" && m.Name != m.ID {
-				label = m.Name + " · " + m.ID
-			}
-			rows = append(rows, ui.Checkbox{Text: label, TestID: "provider-fetched-model-" + modelTestToken(provider.ID) + "-" + modelTestToken(m.ID), Checked: func() bool { return a.providerFetchedSelected.Get()[m.ID] }, OnChange: func(on bool) {
-				a.providerFetchedSelected.Update(func(current map[string]bool) map[string]bool {
-					next := map[string]bool{}
-					for id, v := range current {
-						next[id] = v
-					}
-					next[m.ID] = on
-					return next
-				})
-			}})
-		}
-		content := []core.Node{
-			ui.Text(apptext.T("选择要添加的模型"), 13, ui.Semibold, colors.Text),
-			ui.Text(apptext.T("已选 %d 个；搜索不会清除已选项。仅添加勾选的模型。", selectedCount), 11, ui.Regular, colors.Muted),
-			ui.Input{Value: a.providerModelQuery.Get, OnChange: func(v string) { a.providerModelQuery.Set(v); h.fetchedLimit.Set(30) }, Label: apptext.T("筛选模型"), Placeholder: apptext.T("搜索远程模型名称或 ID"), TestID: "provider-fetched-filter-" + provider.ID},
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-				ui.Button{Text: apptext.T("选择搜索结果"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-fetched-select-visible", OnPress: func() {
-					next := map[string]bool{}
-					for id, v := range a.providerFetchedSelected.GetUntracked() {
-						next[id] = v
-					}
-					for _, m := range fetched {
-						if !existing[m.ID] && (query == "" || strings.Contains(strings.ToLower(m.ID+" "+m.Name), query)) {
-							next[m.ID] = true
+			var rows []core.Node
+			available := 0
+			limit := h.fetchedLimit.Get()
+			for _, entry := range fetched {
+				m := entry
+				if existing[m.ID] || (query != "" && !strings.Contains(strings.ToLower(m.ID+" "+m.Name), query)) {
+					continue
+				}
+				available++
+				if available > limit {
+					continue
+				}
+				label := m.ID
+				if m.Name != "" && m.Name != m.ID {
+					label = m.Name + " · " + m.ID
+				}
+				rows = append(rows, ui.Checkbox{Text: label, TestID: "provider-fetched-model-" + modelTestToken(provider.ID) + "-" + modelTestToken(m.ID), Checked: func() bool { return a.providerFetchedSelected.Get()[m.ID] }, OnChange: func(on bool) {
+					a.providerFetchedSelected.Update(func(current map[string]bool) map[string]bool {
+						next := map[string]bool{}
+						for id, v := range current {
+							next[id] = v
 						}
-					}
-					a.providerFetchedSelected.Set(next)
+						next[m.ID] = on
+						return next
+					})
+				}})
+			}
+			content := []core.Node{
+				ui.Text(apptext.T("选择要添加的模型"), 13, ui.Semibold, colors.Text),
+				ui.Text(apptext.T("已选 %d 个；搜索不会清除已选项。仅添加勾选的模型。", selectedCount), 11, ui.Regular, colors.Muted),
+				search.Place(),
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+					ui.Button{Text: apptext.T("选择搜索结果"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-fetched-select-visible", OnPress: func() {
+						next := map[string]bool{}
+						for id, v := range a.providerFetchedSelected.GetUntracked() {
+							next[id] = v
+						}
+						for _, m := range fetched {
+							if !existing[m.ID] && (query == "" || strings.Contains(strings.ToLower(m.ID+" "+m.Name), query)) {
+								next[m.ID] = true
+							}
+						}
+						a.providerFetchedSelected.Set(next)
+					}},
+					ui.Button{Text: apptext.T("清空选择"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-fetched-clear", OnPress: func() { a.providerFetchedSelected.Set(map[string]bool{}) }},
 				}},
-				ui.Button{Text: apptext.T("清空选择"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-fetched-clear", OnPress: func() { a.providerFetchedSelected.Set(map[string]bool{}) }},
-			}},
-		}
-		content = append(content, rows...)
-		if available == 0 {
-			content = append(content, ui.Text(apptext.T("没有可添加的新模型；已有模型不会重复添加。"), 11, ui.Regular, colors.Muted))
-		}
-		if available > limit {
-			content = append(content, ui.Button{Text: apptext.T("加载更多（剩余 %d 个）", available-limit), Variant: ui.ButtonGhost, TestID: "provider-fetched-load-more", OnPress: func() { h.fetchedLimit.Update(func(n int) int { return n + 30 }) }})
-		}
-		content = append(content, ui.Button{Text: apptext.T("添加所选（%d）", selectedCount), Size: ui.SizeSmall, Variant: ui.ButtonPrimary, TestID: "provider-fetched-add-" + provider.ID, Disabled: func() bool { return selectedCount == 0 || a.providerModelWriteBusy.Get() }, OnPress: func() { a.addSelectedProviderModels(provider) }})
-		return core.View{Style: core.Style{Gap: 9, Padding: core.Symmetric(12, 0)}, Children: content}
+			}
+			content = append(content, rows...)
+			if available == 0 {
+				content = append(content, ui.Text(apptext.T("没有可添加的新模型；已有模型不会重复添加。"), 11, ui.Regular, colors.Muted))
+			}
+			if available > limit {
+				content = append(content, ui.Button{Text: apptext.T("加载更多（剩余 %d 个）", available-limit), Variant: ui.ButtonGhost, TestID: "provider-fetched-load-more", OnPress: func() { h.fetchedLimit.Update(func(n int) int { return n + 30 }) }})
+			}
+			content = append(content, ui.Button{Text: apptext.T("添加所选（%d）", selectedCount), Size: ui.SizeSmall, Variant: ui.ButtonPrimary, TestID: "provider-fetched-add-" + provider.ID, Disabled: func() bool { return selectedCount == 0 || a.providerModelWriteBusy.Get() }, OnPress: func() { a.addSelectedProviderModels(provider) }})
+			return core.View{Style: core.Style{Gap: 9, Padding: core.Symmetric(12, 0)}, Children: content}
+		})
 	})
 }
 
