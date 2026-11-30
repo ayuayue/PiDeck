@@ -25,8 +25,7 @@ const sheetWidth core.Points = 520
 func (a *mobileApp) openSearch() {
 	a.openDrawer(false)
 	a.query.Set("")
-	a.hits.Set(nil)
-	a.hitsQuery = ""
+	a.resetSearch()
 	a.searchOpen.Set(true)
 }
 
@@ -155,8 +154,8 @@ func (a *mobileApp) startAgent(agent remotewire.Agent) {
 		return
 	}
 	visit := a.sessionSeq
+	a.agentsErr.Set("")
 	a.creating.Set(true)
-	a.agentsOpen.Set(false)
 	go func() {
 		id, title, err := client.createAgentSession(project, agent.ID)
 		a.cx.Post(func() {
@@ -171,6 +170,7 @@ func (a *mobileApp) startAgent(agent remotewire.Agent) {
 				a.agentsErr.Set(remoteErrorText(err))
 				return
 			}
+			a.agentsOpen.Set(false)
 			a.openSession(id, title)
 			a.flash(apptext.T("已启用") + " " + agent.Name)
 			a.refreshState()
@@ -236,52 +236,7 @@ func (a *mobileApp) searchSheet() core.Node {
 		Title:        apptext.T("搜索会话"),
 		TestID:       "mobile-search-sheet",
 		Style:        core.Style{Width: core.Pct(100), MaxWidth: core.Pt(sheetWidth)},
-		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
-			query := strings.ToLower(strings.TrimSpace(a.query.Get()))
-			var rows []core.Node
-			if query != "" {
-				for _, p := range a.state.Get().Projects {
-					for _, s := range p.Sessions {
-						if !strings.Contains(strings.ToLower(s.Title), query) {
-							continue
-						}
-						rows = append(rows, a.searchSessionRow(cx, p.Name, s))
-					}
-				}
-				rows = append(rows, a.hitRows(cx, query)...)
-			}
-			var body []core.Node
-			body = append(body, core.Input{
-				Value: a.query.Get, OnChange: func(v string) {
-					a.query.Set(v)
-					a.scheduleSearch()
-				}, Placeholder: apptext.T("搜索会话标题和消息"), Label: apptext.T("搜索会话"), TestID: "mobile-search-input",
-				Style: core.Style{Height: core.Pt(40), Padding: core.Symmetric(0, 11), FontSize: 14, Color: colors.Text(),
-					Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 9,
-					PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection},
-			})
-			switch {
-			case len(rows) > 0:
-				body = append(body, a.scrollStashFor("searchSheet:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(420)}, Children: []core.Node{
-					core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows},
-				}}))
-			case query != "":
-				body = append(body, core.View{Style: core.Style{Padding: core.All(28), AlignItems: core.AlignCenter, Gap: 8},
-					Children: []core.Node{
-						ui.Icon(lucide.SearchX, 26, colors.Faint),
-						ui.Text(apptext.T("没有匹配的会话"), 13, ui.Medium, colors.Muted),
-						ui.Text(apptext.T("换个词试试，或者新建一个会话。"), 11.5, ui.Regular, colors.Faint),
-					}})
-			default:
-				body = append(body, core.View{Style: core.Style{Padding: core.All(24), AlignItems: core.AlignCenter, Gap: 6},
-					Children: []core.Node{
-						ui.Icon(lucide.Search, 24, colors.Faint),
-						ui.Text(apptext.T("搜会话标题，也搜消息正文"), 12, ui.Regular, colors.Faint),
-					}})
-			}
-			return core.View{Style: core.Style{Gap: 10}, Children: body}
-		})},
+		Children:     []core.Node{core.Func(a.searchSheetContents)},
 		Footer: []core.Node{
 			ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "mobile-search-close",
 				OnPress: func() { a.searchOpen.Set(false) }},
@@ -316,17 +271,21 @@ func (a *mobileApp) searchSessionRow(cx *core.Scope, project string, s remotewir
 // agentsSheet lists the ways of working a session can start with.
 func (a *mobileApp) agentsSheet() core.Node {
 	return ui.Dialog{
-		Open:         func() bool { return a.agentsOpen.Get() },
-		OnOpenChange: func(open bool, _ base.Reason) { a.agentsOpen.Set(open) },
-		Title:        apptext.T("智能体"),
-		Description:  apptext.T("选一个工作方式，在项目里开一个新会话。"),
-		TestID:       "mobile-agents-sheet",
-		Style:        core.Style{Width: core.Pct(100), MaxWidth: core.Pt(sheetWidth)},
+		Open: func() bool { return a.agentsOpen.Get() },
+		OnOpenChange: func(open bool, _ base.Reason) {
+			if !a.creating.GetUntracked() {
+				a.agentsOpen.Set(open)
+			}
+		},
+		Title:       apptext.T("智能体"),
+		Description: apptext.T("选一个工作方式，在项目里开一个新会话。"),
+		TestID:      "mobile-agents-sheet",
+		Style:       core.Style{Width: core.Pct(100), MaxWidth: core.Pt(sheetWidth)},
 		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			list := a.agents.Get()
 			switch {
-			case a.agentsErr.Get() != "":
+			case len(list) == 0 && a.agentsErr.Get() != "":
 				return core.View{Style: core.Style{Padding: core.All(20), AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 					ui.Icon(lucide.TriangleAlert, 22, colors.Danger),
 					ui.Text(a.agentsErr.Get(), 12, ui.Regular, colors.Muted),
@@ -345,11 +304,25 @@ func (a *mobileApp) agentsSheet() core.Node {
 					ui.Text(apptext.T("电脑上还没有智能体"), 12, ui.Regular, colors.Muted),
 				}}
 			}
-			rows := make([]core.Node, 0, len(list))
+			rows := make([]core.Node, 0, len(list)+1)
+			if message := a.agentsErr.Get(); message != "" {
+				rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(8)},
+					Children: []core.Node{
+						ui.Icon(lucide.TriangleAlert, 15, colors.Danger),
+						core.Text{Content: message, Style: core.Style{FontSize: 12, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Danger)},
+					}})
+			} else if a.creating.Get() {
+				rows = append(rows, core.View{TestID: "mobile-agents-creating", Busy: a.creating.Get,
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(8)},
+					Children: []core.Node{
+						ui.Spinner{Size: 13, Label: apptext.T("新建会话")},
+						ui.Text(apptext.T("新建会话"), 12, ui.Regular, colors.Muted),
+					}})
+			}
 			for _, agent := range list {
 				item := agent
 				rows = append(rows, core.View{OnPress: func(core.PressEvent) { a.startAgent(item) },
-					Role: core.RoleButton, Label: item.Name, TestID: "mobile-agent",
+					Role: core.RoleButton, Label: item.Name, TestID: "mobile-agent", Disabled: a.creating.Get,
 					StyleFunc: func() core.Style {
 						return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, Padding: core.Symmetric(8, 8),
 							CornerRadius: 9, Transition: viewkit.PressMotion, Hover: &core.Style{Background: colors.Hover()},

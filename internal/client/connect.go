@@ -377,6 +377,9 @@ func (a *mobileApp) connect() {
 			// flight, and the reply already carried the new one.
 			token = client.currentToken()
 			client.onToken = func(token string) { a.rememberRotatedToken(client, token) }
+			a.closeSearch()
+			a.closeOptions()
+			a.options.Set(remotewire.Options{})
 			a.client = client
 			a.server.Set(client.source)
 			a.token.Set(token)
@@ -480,6 +483,9 @@ func (a *mobileApp) disconnect() { a.disconnectWith("") }
 func (a *mobileApp) disconnectWith(message string) {
 	a.gen++
 	a.sessionSeq++
+	a.closeSearch()
+	a.closeOptions()
+	a.options.Set(remotewire.Options{})
 	a.disconnectFileViews()
 	a.client.close()
 	a.client = nil
@@ -523,7 +529,7 @@ func (a *mobileApp) startPolling() {
 			// is nothing left to wait for: every user action that changes a
 			// choice reads the options itself, so a sheet left open is not
 			// rebuilt under the reader twice a second.
-			if a.options.GetUntracked().Model == "" {
+			if a.options.GetUntracked().Model == "" && !a.optionsOpen.GetUntracked() {
 				a.loadOptions(a.active.GetUntracked())
 			}
 		}

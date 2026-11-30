@@ -199,21 +199,40 @@ func (a *mobileApp) openInitOptions() {
 	}()
 }
 
-// loadOptions reads a session's models and thinking levels.
+func (a *mobileApp) resetOptionsRead() {
+	a.optionsSeq++
+	a.optionsBusy.Set(false)
+	a.optionsErr.Set("")
+}
+
+func (a *mobileApp) closeOptions() {
+	a.optionsOpen.Set(false)
+	a.resetOptionsRead()
+}
+
+// loadOptions reads a session's models and thinking levels. Background reads
+// and sheet reads share a request identity, so the newest request owns both.
 func (a *mobileApp) loadOptions(id string) {
 	client := a.client
-	if client == nil || id == "" {
+	if client == nil || id == "" || a.active.GetUntracked() != id {
 		return
 	}
-	visit := a.sessionSeq
+	a.resetOptionsRead()
+	seq, visit, open := a.optionsSeq, a.sessionSeq, a.optionsOpen.GetUntracked()
+	a.optionsBusy.Set(true)
 	go func() {
 		opts, err := client.options(id)
 		a.cx.Post(func() {
-			if a.client != client || visit != a.sessionSeq || a.active.GetUntracked() != id || err != nil {
+			if seq != a.optionsSeq || a.client != client || visit != a.sessionSeq || a.active.GetUntracked() != id || a.optionsOpen.GetUntracked() != open {
 				return
 			}
-			a.options.Set(opts)
-			a.mode.Set(opts.Mode)
+			if err != nil {
+				a.optionsErr.Set(remoteErrorText(err))
+			} else {
+				a.options.Set(opts)
+				a.mode.Set(opts.Mode)
+			}
+			a.optionsBusy.Set(false)
 		})
 	}()
 }
@@ -274,55 +293,75 @@ func (a *mobileApp) optionsSheet() core.Node {
 		Title:        apptext.T("会话设置"),
 		TestID:       "mobile-options-sheet",
 		Style:        core.Style{Width: core.Pct(100), MaxWidth: core.Pt(420)},
-		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
-			opts := a.options.Get()
-			var sections []core.Node
-			if len(opts.Backends) > 0 {
-				sections = append(sections, a.backendSection(cx, opts))
-			}
-			if len(opts.Levels) > 0 {
-				chips := make([]core.Node, 0, len(opts.Levels))
-				for _, level := range opts.Levels {
-					l := level
-					on := l == opts.Thinking
-					chips = append(chips, core.View{OnPress: func(core.PressEvent) { a.chooseThinking(l) },
-						Role: core.RoleButton, Label: l, TestID: "mobile-level",
-						StyleFunc: func() core.Style {
-							st := core.Style{Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
-								BorderColor: colors.FieldBorder(), Transition: viewkit.PressMotion,
-								Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-							if on {
-								st.Background = colors.Light()
-								st.BorderColor = colors.Light()
-							}
-							return st
-						},
-						Children: []core.Node{ui.Text(l, 12, ui.Medium, func() core.Color {
-							if on {
-								return colors.OnLight()
-							}
-							return colors.Muted()
-						})}})
+		Children: []core.Node{core.View{Style: core.Style{Gap: 14}, Children: []core.Node{
+			core.Dynamic(a.optionsReadStatus), core.Dynamic(func(cx *core.Scope) core.Node {
+				colors := ui.ColorsOf(cx)
+				opts := a.options.Get()
+				var sections []core.Node
+				if len(opts.Backends) > 0 {
+					sections = append(sections, a.backendSection(cx, opts))
 				}
-				sections = append(sections, core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-					ui.Text(apptext.T("思考等级"), 11, ui.Medium, colors.Faint),
-					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: chips},
-				}})
-			}
-			if len(opts.Models) > 0 {
-				sections = append(sections, a.modelSection(cx, opts))
-			}
-			if len(sections) == 0 {
-				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 4)},
-					Children: []core.Node{
-						ui.Spinner{Size: 13, Label: apptext.T("正在读取")},
-						ui.Text(apptext.T("正在读取模型列表…"), 12, ui.Regular, colors.Faint),
-					}}
-			}
-			return core.View{Style: core.Style{Gap: 14}, Children: sections}
-		})},
+				if len(opts.Levels) > 0 {
+					chips := make([]core.Node, 0, len(opts.Levels))
+					for _, level := range opts.Levels {
+						l := level
+						on := l == opts.Thinking
+						chips = append(chips, core.View{OnPress: func(core.PressEvent) { a.chooseThinking(l) },
+							Role: core.RoleButton, Label: l, TestID: "mobile-level",
+							StyleFunc: func() core.Style {
+								st := core.Style{Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
+									BorderColor: colors.FieldBorder(), Transition: viewkit.PressMotion,
+									Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+								if on {
+									st.Background = colors.Light()
+									st.BorderColor = colors.Light()
+								}
+								return st
+							},
+							Children: []core.Node{ui.Text(l, 12, ui.Medium, func() core.Color {
+								if on {
+									return colors.OnLight()
+								}
+								return colors.Muted()
+							})}})
+					}
+					sections = append(sections, core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+						ui.Text(apptext.T("思考等级"), 11, ui.Medium, colors.Faint),
+						core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: chips},
+					}})
+				}
+				if len(sections) == 0 {
+					return nil
+				}
+				return core.View{Style: core.Style{Gap: 14}, Children: sections}
+			}), core.Show{When: func() bool { return len(a.options.Get().Models) > 0 }, Then: a.modelSection},
+		}}},
 	}
+}
+
+// Status changes do not rebuild a cached model list or its search editor.
+func (a *mobileApp) optionsReadStatus(cx *core.Scope) core.Node {
+	colors := ui.ColorsOf(cx)
+	if a.optionsBusy.Get() {
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 4)}, Children: []core.Node{
+			ui.Spinner{Size: 13, Label: apptext.T("正在读取")},
+			ui.Text(apptext.T("正在读取模型列表…"), 12, ui.Regular, colors.Faint),
+		}}
+	}
+	if message := a.optionsErr.Get(); message != "" {
+		return core.View{Style: core.Style{Gap: 8, Padding: core.Symmetric(10, 4)}, Children: []core.Node{
+			core.Text{Content: message, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Danger)},
+			ui.Button{Text: apptext.T("重试"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mobile-options-retry",
+				OnPress: func() { a.loadOptions(a.active.GetUntracked()) }},
+		}}
+	}
+	opts := a.options.Get()
+	if len(opts.Backends) == 0 && len(opts.Levels) == 0 && len(opts.Models) == 0 {
+		return core.View{Style: core.Style{Padding: core.Symmetric(10, 4)}, Children: []core.Node{
+			ui.Text(apptext.T("没有可用的会话选项"), 12, ui.Regular, colors.Faint),
+		}}
+	}
+	return nil
 }
 
 // modelSection lists the session's models, searchable and grouped by
@@ -330,7 +369,7 @@ func (a *mobileApp) optionsSheet() core.Node {
 // list of that length cannot be found by eye. The search field and the
 // list are separate computations so typing filters the rows without
 // rebuilding (and unfocusing) the field.
-func (a *mobileApp) modelSection(cx *core.Scope, opts remotewire.Options) core.Node {
+func (a *mobileApp) modelSection(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	sections := []core.Node{
 		ui.Text(apptext.T("模型"), 11, ui.Medium, colors.Faint),
@@ -352,6 +391,7 @@ func (a *mobileApp) modelSection(cx *core.Scope, opts remotewire.Options) core.N
 		}},
 	}
 	rows := core.Dynamic(func(cx *core.Scope) core.Node {
+		opts := a.options.Get()
 		query := strings.ToLower(strings.TrimSpace(a.optionsQuery.Get()))
 		colors := ui.ColorsOf(cx)
 		match := func(m remotewire.Model) bool {

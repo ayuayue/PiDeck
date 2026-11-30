@@ -248,6 +248,9 @@ type mobileApp struct {
 	options      *core.Signal[remotewire.Options]
 	optionsOpen  *core.Signal[bool]
 	optionsQuery *core.Signal[string]
+	optionsBusy  *core.Signal[bool]
+	optionsErr   *core.Signal[string]
+	optionsSeq   int
 
 	// toolOpen is the key of the tool block the user unfolded, longOpen the
 	// long user message that is fully shown.
@@ -265,6 +268,7 @@ type mobileApp struct {
 	// answers for a query the user already changed.
 	hits      *core.Signal[[]remotewire.Hit]
 	hitsBusy  *core.Signal[bool]
+	hitsErr   *core.Signal[string]
 	searchSeq int
 	hitsQuery string
 
@@ -405,6 +409,8 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		options:             core.NewSignalFunc(cx, remotewire.Options{}, sameOptions),
 		optionsOpen:         core.NewSignal(cx, false),
 		optionsQuery:        core.NewSignal(cx, ""),
+		optionsBusy:         core.NewSignal(cx, false),
+		optionsErr:          core.NewSignal(cx, ""),
 		toolOpen:            core.NewSignal(cx, ""),
 		longOpen:            core.NewSignal(cx, ""),
 		thoughtOpen:         core.NewSignalFunc(cx, []string(nil), nil),
@@ -412,6 +418,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		procOpen:            core.NewSignalFunc(cx, []string(nil), nil),
 		hits:                core.NewSignalFunc(cx, []remotewire.Hit(nil), nil),
 		hitsBusy:            core.NewSignal(cx, false),
+		hitsErr:             core.NewSignal(cx, ""),
 		scroll:              &core.Ref{},
 		atBottom:            core.NewSignal(cx, true),
 		notice:              core.NewSignal(cx, ""),
@@ -447,6 +454,16 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		favOpen:             core.NewSignal(cx, ""),
 	}
 	a.watchSessionActivity(cx)
+	cx.Effect(func() {
+		if !a.searchOpen.Get() {
+			a.resetSearch()
+		}
+	})
+	cx.Effect(func() {
+		if !a.optionsOpen.Get() {
+			a.resetOptionsRead()
+		}
+	})
 	saved := loadMobileSaved(cx)
 	// The saved look, language and last project win over the system's:
 	// the user chose them here, not on this boot.
