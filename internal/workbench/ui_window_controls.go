@@ -37,6 +37,11 @@ func hideSystemWindowControls(cx *core.Scope) {
 		return
 	}
 	desktop.SetWindowControls(cx, desktop.WindowControls{Hidden: true})
+	if cx.Env().OS() == core.OSWindows {
+		// Windows keeps a colored resize frame with the native shadow.
+		// Shadowless custom chrome fills that frame and keeps resize hit tests.
+		desktop.SetWindowShadow(cx, false)
+	}
 }
 
 // windowControls are minimize, maximize or restore, and close, at the

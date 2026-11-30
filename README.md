@@ -50,7 +50,7 @@ PiDeck 将 [pi](https://pi.dev/) 与支持 [ACP](https://agentclientprotocol.com
 
 支持从 Claude Code、Qoder、Codex CLI、Cursor、Kimi Code / Kimi Work、MiniMax、ZCode、OpenCode、WorkBuddy 与 CodeBuddy 导入历史会话。导入会创建应用自己的副本，保留来源文件。
 
-界面提供 **简体中文、English、繁體中文、日本語、한국어、Русский、Français** 七种语言，支持浅色、深色、自定义配色、字体和阅读布局。
+界面提供 **简体中文、English、繁體中文、日本語、한국어、Русский、Français** 七种语言，支持浅色、深色、自定义配色、字体和阅读布局。Windows 桌面窗口移除系统色边及其绑定的原生阴影，保留边缘缩放、标题栏拖动和最大化/还原。
 
 完整操作见[使用指南](docs/USER-GUIDE.md)；当前边界与待验收项见[已知限制](docs/USER-GUIDE.md#已知限制)和[路线图](docs/ROADMAP.md)。
 
