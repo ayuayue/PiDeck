@@ -332,8 +332,10 @@ func (a *mobileApp) simpleAskCard(cx *core.Scope, ask *remotewire.Ask) core.Node
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: head},
 	}
 	if ask.Message != "" {
-		children = append(children, core.Text{Content: ask.Message, MaxLines: 4, EllipsizeMode: core.EllipsizeTail,
-			Style: core.Style{FontSize: 11.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)})
+		children = append(children, core.Scroll{TestID: "mobile-ask-message-scroll", Style: core.Style{MaxHeight: core.Pt(160), FlexShrink: 1}, Children: []core.Node{
+			core.Text{Content: ask.Message, Selectable: core.SelectableOn, EllipsizeMode: core.EllipsizeClip,
+				Style: core.Style{FontSize: 11.5, LineHeight: 16, Padding: core.Edges{Right: viewkit.PanelInset}}, StyleFunc: ui.Colored(colors.Muted)},
+		}})
 	}
 	children = append(children, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6},
 		Children: actions})
