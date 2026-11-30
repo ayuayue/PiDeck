@@ -31,8 +31,8 @@ func (a *app) projectRemoveDialog() core.Node {
 				ui.Text(apptext.T("选中的项目会从侧栏移除，项目文件和会话仍保留。"), 12, ui.Regular, colors.Muted),
 				core.List{TestID: "project-remove-list", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}},
 					StyleFunc: func() core.Style {
-						return core.Style{Height: dialogBodyHeight(cx, min(core.Points(max(1, len(projects.Get())))*40, viewkit.DialogListMaxHeight))}
-					}, Count: func() int { return len(projects.Get()) }, EstimatedSize: 40,
+						return core.Style{Height: dialogBodyHeight(cx, min(core.Points(max(1, len(projects.Get())))*44, viewkit.DialogListMaxHeight))}
+					}, Count: func() int { return len(projects.Get()) }, EstimatedSize: 44,
 					Key: func(i int) any { return trustKey(projects.Get()[i]) },
 					Row: func(cx *core.Scope, row core.ListRow) core.Node {
 						return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -42,20 +42,30 @@ func (a *app) projectRemoveDialog() core.Node {
 							}
 							ws := list[i]
 							key := trustKey(ws)
-							return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(4, 6)}, Children: []core.Node{
-								ui.Checkbox{Checked: func() bool { return selected.Get()[key] }, Label: ws.label(), TestID: "project-remove-choice",
-									OnChange: func(on bool) {
-										next := maps.Clone(selected.GetUntracked())
-										if on {
-											next[key] = true
-										} else {
-											delete(next, key)
-										}
-										selected.Set(next)
-									}},
-								core.Text{Content: ws.Path, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-									Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
-							}}
+							targetLabel := apptext.T("本机")
+							if ws.Target.remote() {
+								targetLabel = ws.Target.label()
+							}
+							detail := targetLabel + " · " + ws.Path
+							return core.View{TestID: "project-remove-row-" + key,
+								Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(44), Padding: core.Symmetric(4, 6)}, Children: []core.Node{
+									ui.Checkbox{Checked: func() bool { return selected.Get()[key] }, Label: ws.label() + " · " + detail, TestID: "project-remove-choice",
+										OnChange: func(on bool) {
+											next := maps.Clone(selected.GetUntracked())
+											if on {
+												next[key] = true
+											} else {
+												delete(next, key)
+											}
+											selected.Set(next)
+										}, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
+										Children: []core.Node{core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
+											core.Text{Content: ws.label(), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+												Style: core.Style{FontSize: 12.5, LineHeight: 18, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Text)},
+											core.Text{Content: detail, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
+												Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)},
+										}}}},
+								}}
 						})
 					}},
 			}, Footer: []core.Node{
