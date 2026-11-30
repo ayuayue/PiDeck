@@ -78,6 +78,7 @@ func TestPromptStoreUI(t *testing.T) {
 	srvURL = srv.URL
 	home := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 	app := nsgotest.Start(t, Root, nsgotest.Size(1200, 800))
 	app.Press("id:rail-palette")
 	app.Type("label:命令", "提示词库")
@@ -86,6 +87,9 @@ func TestPromptStoreUI(t *testing.T) {
 	app.WaitFor("id:prompt-store-open", 5*time.Second)
 	app.Press("id:prompt-store-open")
 	app.WaitFor("id:prompt-store", 5*time.Second)
+	app.WaitFor("id:prompt-catalog-entry-review", 5*time.Second)
+	app.Press("id:prompt-source-custom")
+	app.WaitFor("id:prompt-store-url", 5*time.Second)
 	app.Type("id:prompt-store-url", srv.URL+"/index.json")
 	app.Press("id:prompt-store-load")
 	app.WaitUntil(10*time.Second, func() bool { return len(app.Query("id:prompt-store-entry-team")) > 0 })

@@ -7,10 +7,10 @@ package workbench
 // titles the library already has.
 
 import (
+	"context"
 	"errors"
-	"fmt"
-	"io"
 	"strings"
+	"time"
 
 	yaml "go.yaml.in/yaml/v3"
 )
@@ -26,6 +26,12 @@ type promptIndexEntry struct {
 
 // fetchPromptIndex reads an index of prompt packs.
 func fetchPromptIndex(rawURL string) ([]promptIndexEntry, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	return fetchPromptIndexContext(ctx, rawURL)
+}
+
+func fetchPromptIndexContext(ctx context.Context, rawURL string) ([]promptIndexEntry, error) {
 	rawURL = strings.TrimSpace(rawURL)
 	if rawURL == "https://prompts.chat" || rawURL == communityPromptsURL {
 		return []promptIndexEntry{{ID: "prompts-chat", Name: "prompts.chat", Author: "f/prompts.chat", URL: communityPromptsURL}}, nil
@@ -33,15 +39,7 @@ func fetchPromptIndex(rawURL string) ([]promptIndexEntry, error) {
 	if !isHTTPURL(rawURL) {
 		return nil, errors.New("索引链接只支持 http(s)")
 	}
-	resp, err := appHTTPClient.Get(rawURL)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	raw, err := downloadCatalogData(ctx, rawURL, 1<<20)
 	if err != nil {
 		return nil, err
 	}

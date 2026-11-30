@@ -8,6 +8,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,19 +30,29 @@ type skillInfo struct {
 
 // extensionInfo is one extension source or local file.
 type extensionInfo struct {
-	Source     string // as settings.json names it, without a leading +
-	Bare       string
-	Path       string
-	Builtin    bool
-	Local      bool
-	Enabled    bool
-	Toggleable bool
+	Source      string // as settings.json names it, without a leading +
+	Bare        string
+	Path        string
+	Builtin     bool
+	Local       bool
+	Enabled     bool
+	Toggleable  bool
+	Package     bool
+	Scope       string
+	Name        string
+	Description string
+	Version     string
+	Homepage    string
+	ProjectDir  string
 }
 
 // resourceReport is what the resources page shows.
 type resourceReport struct {
 	Skills     []skillInfo
 	Extensions []extensionInfo
+	Templates  []piPromptTemplate
+	Packages   []piPackage
+	PackageErr string
 	Err        string
 }
 
@@ -154,13 +165,16 @@ func readExtensions() ([]extensionInfo, error) {
 	}
 	path := filepath.Join(dir, "settings.json")
 	raw, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		raw, err = []byte(`{}`), nil
+	}
 	if err != nil {
 		return nil, err
 	}
 	var root struct {
-		Extensions []string `json:"extensions"`
-		Disabled   []string `json:"disabledExtensions"`
-		Packages   []string `json:"packages"`
+		Extensions []string          `json:"extensions"`
+		Disabled   []string          `json:"disabledExtensions"`
+		Packages   []json.RawMessage `json:"packages"`
 	}
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return nil, fmt.Errorf("settings.json 不是有效的 JSON：%w", err)
@@ -182,13 +196,21 @@ func readExtensions() ([]extensionInfo, error) {
 	}
 	// Installed packages are listed under packages, not extensions. pi
 	// loads a package as a whole; its switch lives in pi's own config UI.
-	for _, source := range root.Packages {
+	for _, entry := range root.Packages {
+		var source string
+		if json.Unmarshal(entry, &source) != nil {
+			var object struct{ Source string }
+			if json.Unmarshal(entry, &object) != nil {
+				continue
+			}
+			source = object.Source
+		}
 		bare := strings.TrimPrefix(source, "+")
 		if bare == "" || seen[bare] {
 			continue
 		}
 		seen[bare] = true
-		out = append(out, extensionInfo{Source: bare, Bare: bare, Enabled: !disabled[bare]})
+		out = append(out, extensionInfo{Source: bare, Bare: bare, Enabled: !disabled[bare], Package: true, Scope: "user"})
 	}
 	for _, source := range root.Extensions {
 		enabled := strings.HasPrefix(source, "+")
@@ -203,7 +225,8 @@ func readExtensions() ([]extensionInfo, error) {
 		entries, _ := os.ReadDir(ed)
 		for _, e := range entries {
 			name := e.Name()
-			if e.IsDir() || !strings.HasSuffix(strings.ToLower(name), ".ts") || strings.HasSuffix(strings.ToLower(name), ".d.ts") {
+			ext := strings.ToLower(filepath.Ext(name))
+			if e.IsDir() || (ext != ".ts" && ext != ".js" && ext != ".mjs" && ext != ".cjs") || strings.HasSuffix(strings.ToLower(name), ".d.ts") {
 				continue
 			}
 			out = append(out, extensionInfo{Source: name, Bare: name, Path: filepath.Join(ed, name), Local: true, Enabled: true})
@@ -221,6 +244,8 @@ func readExtensions() ([]extensionInfo, error) {
 // setExtensionEnabled turns one extension on or off in pi's settings,
 // keeping every other field as it was.
 func setExtensionEnabled(source string, enabled bool) error {
+	piSettingsFileMu.Lock()
+	defer piSettingsFileMu.Unlock()
 	bare := strings.TrimPrefix(strings.TrimSpace(source), "+")
 	if bare == "" {
 		return fmt.Errorf("扩展名为空")
@@ -304,7 +329,9 @@ func (a *app) loadResources(force bool) {
 	}
 	a.resourcesLoading.Set(true)
 	go func() {
-		report := resourceReport{Skills: readSkills()}
+		report := resourceReport{Skills: readSkills(), Templates: readPiPromptTemplates()}
+		a.ensurePromptLibrary()
+		prompts := a.loadPrompts()
 		exts, err := readExtensions()
 		if err != nil {
 			report.Err = err.Error()
@@ -314,18 +341,27 @@ func (a *app) loadResources(force bool) {
 			a.resources.Set(report)
 			a.resourcesLoading.Set(false)
 			a.resourcesLoaded = true
+			if a.prompts != nil {
+				a.prompts.Set(prompts)
+			}
+			a.loadResourcePackages()
 		})
 	}()
 }
 
 // toggleExtension flips one extension and reloads the list.
 func (a *app) toggleExtension(source string, enabled bool) {
-	if err := setExtensionEnabled(source, enabled); err != nil {
-		a.toast(ui.ToastError, "扩展设置失败", err.Error())
-		return
-	}
-	a.resourcesLoaded = false
-	a.loadResources(true)
+	go func() {
+		err := setExtensionEnabled(source, enabled)
+		a.cx.Post(func() {
+			if err != nil {
+				a.toast(ui.ToastError, "扩展设置失败", err.Error())
+				return
+			}
+			a.resourcesLoaded = false
+			a.loadResources(true)
+		})
+	}()
 }
 
 // openSkill shows a skill's SKILL.md in the editor.
@@ -343,6 +379,11 @@ func (a *app) openResourcesDir(path string) {
 	if path == "" {
 		return
 	}
-	_ = os.MkdirAll(path, 0o755)
-	a.cx.OpenURL(fileURL(path), nil)
+	go func() {
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			a.cx.Post(func() { a.toast(ui.ToastError, "打开目录失败", err.Error()) })
+			return
+		}
+		a.cx.Post(func() { a.cx.OpenURL(fileURL(path), nil) })
+	}()
 }

@@ -7,9 +7,11 @@ package workbench
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -128,6 +130,67 @@ func TestSetExtensionEnabled(t *testing.T) {
 	}
 }
 
+func TestExtensionTogglesPreserveConcurrentSettings(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIDECK_V2_PI_CONFIG", dir)
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"extensions":[],"custom":"keep"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before, err := readPiSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const count = 16
+	start := make(chan struct{})
+	errors := make(chan error, count+1)
+	var workers sync.WaitGroup
+	for i := range count {
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			<-start
+			errors <- setExtensionEnabled(fmt.Sprintf("builtin:fixture-%d", i), false)
+		}()
+	}
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
+		<-start
+		next := before
+		next.QuietStartup = true
+		errors <- savePiSettings(before, next)
+	}()
+	close(start)
+	workers.Wait()
+	close(errors)
+	for err := range errors {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	disabled := map[string]bool{}
+	for _, source := range stringList(got["disabledExtensions"]) {
+		disabled[source] = true
+	}
+	for i := range count {
+		if !disabled[fmt.Sprintf("builtin:fixture-%d", i)] {
+			t.Errorf("concurrent extension toggle %d was lost", i)
+		}
+	}
+	if got["quietStartup"] != true || got["custom"] != "keep" {
+		t.Fatalf("concurrent settings edit was lost: %s", raw)
+	}
+}
+
 // TestResourcesPage checks the page lists a skill and toggles an
 // extension.
 func TestResourcesPage(t *testing.T) {
@@ -155,18 +218,12 @@ func TestResourcesPage(t *testing.T) {
 	app.Press("label:设置")
 	app.Press("id:settings-tab-resources")
 	app.WaitUntil(10*time.Second, func() bool { return len(app.Query("text:doctor")) > 0 })
+	app.Press("id:resource-tab-extensions")
 	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("text:builtin:codemode")) > 0 })
 	app.Press("id:extension-toggle-builtin-codemode")
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	app.WaitUntil(5*time.Second, func() bool {
 		raw, err := os.ReadFile(path)
-		if err == nil && strings.Contains(string(raw), `"disabledExtensions"`) &&
-			strings.Contains(string(raw), "builtin:codemode") && !strings.Contains(string(raw), `"+builtin:codemode"`) {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("settings after toggle = %s", raw)
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return err == nil && strings.Contains(string(raw), `"disabledExtensions"`) &&
+			strings.Contains(string(raw), "builtin:codemode") && !strings.Contains(string(raw), `"+builtin:codemode"`)
+	})
 }
