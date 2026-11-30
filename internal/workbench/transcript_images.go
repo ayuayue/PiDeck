@@ -51,6 +51,31 @@ func piBlockImages(blocks []piContent) []remotewire.Image {
 	return out
 }
 
+func nestedToolRuns(summary *piNestedCalls) []toolRun {
+	if summary == nil {
+		return nil
+	}
+	out := make([]toolRun, 0, len(summary.Calls))
+	for _, call := range summary.Calls {
+		action, detail := toolSummary(call.Name, call.Arguments)
+		status := chat.Running
+		isError := false
+		switch call.Status {
+		case "ok":
+			status = chat.Completed
+		case "error":
+			status, isError = chat.Failed, true
+		}
+		run := toolRun{CallID: call.ID, Name: call.Name, Action: action, Detail: detail,
+			Status: status, IsError: isError, DurationMs: call.DurationMs}
+		if call.Error != "" {
+			run.Output = call.Error
+		}
+		out = append(out, run)
+	}
+	return out
+}
+
 func toolRunFromResult(m piMessage) toolRun {
 	blocks := m.blocks()
 	status := chat.Completed
@@ -58,6 +83,6 @@ func toolRunFromResult(m piMessage) toolRun {
 		status = chat.Failed
 	}
 	return toolRun{CallID: m.ToolCallID, Name: m.ToolName, Output: strings.TrimSpace(piBlockText(blocks)),
-		Images: piBlockImages(blocks), Ask: askResultFromDetails(m.ToolName, m.Details), filePaths: toolFileArgs(m.Details),
+		Images: piBlockImages(blocks), Ask: askResultFromDetails(m.ToolName, m.Details), NestedRuns: nestedToolRuns(m.NestedCalls), filePaths: toolFileArgs(m.Details),
 		IsError: m.IsError, DurationMs: m.DurationMs, Status: status}
 }

@@ -155,7 +155,7 @@ func TestPiMemoryToolsAndSystemTrajectory(t *testing.T) {
 	app.WaitUntil(10*time.Second, func() bool { return len(requests) > 0 })
 	request := <-requests
 	if !strings.Contains(request, "memory_search") || !strings.Contains(request, "session_search") {
-		t.Fatal("pi did not offer V2's project memory tools to the model")
+		t.Fatal("pi did not offer PiDeck's project memory tools to the model")
 	}
 	if !strings.Contains(request, "trajectory-fixture-marker") {
 		t.Fatal("pi did not include project instructions in the model request")

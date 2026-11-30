@@ -241,6 +241,46 @@ func (a *app) closeTabsRight(id string) {
 	}
 }
 
+// closeTabsLeft closes the tabs before one.
+func (a *app) closeTabsLeft(id string) {
+	tabs := append([]string(nil), a.tabs.GetUntracked()...)
+	ix := -1
+	for i, t := range tabs {
+		if t == id {
+			ix = i
+			break
+		}
+	}
+	if ix < 0 {
+		return
+	}
+	for _, t := range tabs[:ix] {
+		a.closeTab(t)
+	}
+}
+
+// closeInactiveTabs closes every tab but the active one, which is the tab the
+// window shows. When the active tab is not among them, the tab whose menu asked
+// stays, so the action never closes the only tab it was given.
+func (a *app) closeInactiveTabs(asked string) {
+	tabs := append([]string(nil), a.tabs.GetUntracked()...)
+	if len(tabs) < 2 {
+		return
+	}
+	keep := a.activeID.GetUntracked()
+	if !slices.Contains(tabs, keep) {
+		keep = asked
+	}
+	if !slices.Contains(tabs, keep) {
+		return
+	}
+	for _, t := range tabs {
+		if t != keep {
+			a.closeTab(t)
+		}
+	}
+}
+
 // closeAllTabs closes every open tab.
 func (a *app) closeAllTabs() {
 	for _, t := range append([]string(nil), a.tabs.GetUntracked()...) {

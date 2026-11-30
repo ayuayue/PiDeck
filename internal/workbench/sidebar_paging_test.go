@@ -54,7 +54,7 @@ func TestProjectSessionPaging(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, Root, nsgotest.Size(1320, 860))
-	app.Press("text:PagingProject")
+	app.Press("id:project-row")
 	waitCount := func(want int) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
@@ -104,7 +104,7 @@ func TestProjectLoadingSkeleton(t *testing.T) {
 		return built.view()
 	}
 	screen := nsgotest.Start(t, root, nsgotest.Size(1320, 860))
-	screen.Press("text:LoadingProject")
+	screen.Press("id:project-row")
 	screen.Advance(350 * time.Millisecond)
 	if built == nil {
 		t.Fatal("the app was not built")

@@ -21,7 +21,7 @@ func TestTrayLabels(t *testing.T) {
 	t.Cleanup(func() { apptext.SetLanguage(apptext.LangZhCN) })
 
 	cases := []struct{ name, path, want string }{
-		{"PiDeck", "/Users/me/PiDeck-V2", "PiDeck · PiDeck-V2"},
+		{"PiDeck", "/Users/me/PiDeck", "PiDeck"},
 		{"same", "/work/same", "same"},
 		{"", "/work/folder", "folder"},
 		{"nested", `C:\Users\me\Projects\app`, `nested · app`},
@@ -75,7 +75,10 @@ func TestTrayMenuShape(t *testing.T) {
 	}
 	labels := map[string]desktopItem{}
 	for _, it := range items {
-		labels[it.Label] = desktopItem{disabled: it.Disabled, sub: len(it.Items)}
+		labels[it.Label] = desktopItem{disabled: it.Disabled, sub: len(it.Items), actionable: it.OnSelect != nil}
+	}
+	if item := labels["检查更新…"]; !item.actionable {
+		t.Fatal("tray menu has no actionable update check")
 	}
 	for _, want := range []string{"显示 PiDeck", "新建会话", "最近会话", "打开项目", "定时任务",
 		"打开数据目录", "打开日志目录", "设置…", "重启"} {
@@ -91,6 +94,6 @@ func TestTrayMenuShape(t *testing.T) {
 
 // desktopItem is what the shape test reads off a menu row.
 type desktopItem struct {
-	disabled bool
-	sub      int
+	disabled, actionable bool
+	sub                  int
 }

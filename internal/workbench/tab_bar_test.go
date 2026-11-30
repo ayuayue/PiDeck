@@ -14,7 +14,6 @@ import (
 	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // tabTabs returns the tab bar's tabs, left to right.
@@ -92,11 +91,13 @@ func TestTabDotsSayWhatTheSessionIsDoing(t *testing.T) {
 		return len(tabTabs(t, screen)) == len(states)
 	})
 
-	// Cold tabs have no dot. Startup is grey, ready is blue, work is amber;
-	// a failure without a process stays visible in the rail but has no tab dot.
+	// A dot follows a process: none for a session nothing has started, blue
+	// while the agent comes up and once it is up, amber while it works, red
+	// when it failed. A failure without a process stays visible in the rail
+	// but has no tab dot.
 	want := map[string]core.Color{
-		"dot-fresh":    ui.ColorsOf(built.cx).Faint(),
-		"dot-starting": ui.ColorsOf(built.cx).Faint(),
+		"dot-fresh":    0,
+		"dot-starting": viewkit.Idle,
 		"dot-idle":     viewkit.Idle,
 		"dot-running":  viewkit.Working,
 		"dot-failed":   built.cx.Palette().Danger,

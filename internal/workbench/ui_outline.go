@@ -25,8 +25,46 @@ func (a *app) jumpToTurnIndex(s *session, i int) {
 	if i < 0 || i >= n {
 		return
 	}
-	// Where the turn was last laid out is where the jump should land; until
-	// it has been, its share of the length is the best guess there is.
+	if query := a.findQuery(); query != "" {
+		if turnMatches(turns[i], query) {
+			s.findTurn = turns[i].ID
+			s.findBack = false
+			s.uiSeq.Update(func(n int) int { return n + 1 })
+			s.conversation.following.Set(false)
+			s.conversation.Scroll().ScrollTo(core.Point{}, false)
+		} else {
+			a.closeChatFind()
+			a.cx.Run(func() {
+				a.cx.AfterFunc(0, func() {
+					if a.active() == s {
+						a.jumpToTurnIndex(s, i)
+					}
+				})
+			})
+		}
+		return
+	}
+	if n-i > s.window.GetUntracked() {
+		s.window.Set(n - i)
+		s.conversation.following.Set(false)
+		a.cx.Run(func() {
+			a.cx.AfterFunc(0, func() {
+				if a.active() == s {
+					a.jumpToTurnIndex(s, i)
+				}
+			})
+		})
+		return
+	}
+	if _, mounted := s.transcript.Frame(); mounted {
+		window := max(s.window.GetUntracked(), n-i)
+		s.window.Set(window)
+		s.conversation.following.Set(false)
+		s.transcript.ScrollToIndex(i-max(0, n-window), true)
+		return
+	}
+	// Non-list surfaces, such as the standalone ruler, use their measured
+	// positions or the turn's share of the transcript.
 	if y, ok := s.tops[turns[i].ID]; ok {
 		a.scrollToOffset(s, y)
 		return

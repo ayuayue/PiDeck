@@ -94,8 +94,7 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 			Children: []core.Node{
 				core.Show{When: func() bool { return sess().hasAgent() }, Then: func(*core.Scope) core.Node {
 					return core.View{TestID: "tab-status-" + id(), StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3,
-							Background: statusDot(colors, sess()), FlexShrink: 0}
+						return statusDotStyle(colors, sess())
 					}}
 				}},
 				core.Text{ContentFunc: func() string { return sess().title.Get() }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
@@ -133,7 +132,9 @@ func (a *app) tabMenuItems(id func() string) []core.Node {
 		ui.Submenu{Text: apptext.T("关闭多个标签"), Icon: lucide.PanelsTopLeft, Back: apptext.T("关闭多个标签"), TestID: "session-close-tabs-menu",
 			Children: []core.Node{
 				a.menuRow(a.cx, lucide.X, "关闭其他标签", "", false, func() { a.closeOtherTabs(id()) }),
+				a.menuRow(a.cx, lucide.X, "关闭左侧标签", "", false, func() { a.closeTabsLeft(id()) }),
 				a.menuRow(a.cx, lucide.X, "关闭右侧标签", "", false, func() { a.closeTabsRight(id()) }),
+				a.menuRow(a.cx, lucide.X, "关闭非活动标签", "", false, func() { a.closeInactiveTabs(id()) }),
 				a.menuRow(a.cx, lucide.X, "关闭全部标签", "", false, func() { a.closeAllTabs() }),
 			}},
 		a.menuSeparator(a.cx),

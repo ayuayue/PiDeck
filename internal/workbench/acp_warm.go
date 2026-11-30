@@ -147,11 +147,12 @@ func (a *app) warmACPInfo() *warmACP {
 	return a.acpWarm
 }
 
-// retireWarmACP ends the spare by preset id, from the diagnostics page.
-func (a *app) retireWarmACP(presetID string) {
+// retireWarmACP ends the spare only if the expected client still owns its slot.
+// Preset changes pass nil to retire whichever spare is current.
+func (a *app) retireWarmACP(presetID string, expected *acpClient) {
 	a.acpWarmMu.Lock()
 	w := a.acpWarm
-	if w == nil || (presetID != "" && w.Preset.ID != presetID) {
+	if w == nil || (presetID != "" && w.Preset.ID != presetID) || (expected != nil && w.C != expected) {
 		a.acpWarmMu.Unlock()
 		return
 	}

@@ -83,7 +83,12 @@ func (a *app) panes() []paneDef {
 				}
 			},
 			TestID: "file-preview", Body: a.previewPane},
-		{ID: paneDiff, Label: "改动", Icon: lucide.FileDiff, Open: a.gitDiffOpen.Get, Set: a.gitDiffOpen.Set,
+		{ID: paneDiff, Label: "改动", Icon: lucide.FileDiff, Open: a.gitDiffOpen.Get, Set: func(open bool) {
+			if !open {
+				a.git.diffSeq++
+			}
+			a.gitDiffOpen.Set(open)
+		},
 			TestID: "git-diff", Body: a.diffPane},
 		{ID: paneFileHistory, Label: "文件历史", Icon: lucide.Clock, Open: a.gitFileHistoryOpen.Get,
 			Set: a.gitFileHistoryOpen.Set, TestID: "git-file-history-dialog", Body: a.fileHistoryPane},

@@ -5,6 +5,7 @@ package workbench
 // Checks the tab bar's right-click menu: closing the others and all.
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 )
 
 func TestTabMenuTranslations(t *testing.T) {
-	for _, key := range []string{"关闭标签页", "关闭多个标签", "关闭其他标签", "关闭右侧标签", "关闭全部标签"} {
+	for _, key := range []string{"关闭标签页", "关闭多个标签", "关闭其他标签", "关闭左侧标签", "关闭右侧标签", "关闭非活动标签", "关闭全部标签"} {
 		if apptext.Catalogs[apptext.LangEnUS][key] == "" || apptext.Catalogs[apptext.LangZhTW][key] == "" {
 			t.Fatalf("%q has no en-US or zh-TW translation", key)
 		}
@@ -39,6 +40,39 @@ func TestTabMenu(t *testing.T) {
 	app.WaitFor("text:关闭全部标签", 5*time.Second)
 	app.Press("text:关闭全部标签")
 	app.WaitUntil(10*time.Second, func() bool { return len(app.Query("id:tab")) == 0 })
+}
+
+// TestCloseTabsLeftAndInactive covers the two extra bulk closes: everything
+// left of the tab whose menu asked, and everything but the active tab.
+func TestCloseTabsLeftAndInactive(t *testing.T) {
+	project := t.TempDir()
+	built, screen := railFixture(t, project)
+	waitProjects(t, screen, 1)
+	ids := []string{"tab-a", "tab-b", "tab-c", "tab-d"}
+	screen.Post(func() {
+		ws := built.workspaceOf(project)
+		var list []*session
+		for _, id := range ids {
+			list = append(list, built.blankSession(id, ws, id))
+			built.addTab(id)
+		}
+		ws.Sessions.Set(list)
+		built.selectSession(built.byID["tab-c"])
+	})
+	screen.Settle()
+	if got := strings.Join(built.tabs.GetUntracked(), ","); got != "tab-a,tab-b,tab-c,tab-d" {
+		t.Fatalf("tabs before closing = %q, want the four in order", got)
+	}
+	screen.Post(func() { built.closeTabsLeft("tab-c") })
+	screen.Settle()
+	if got := strings.Join(built.tabs.GetUntracked(), ","); got != "tab-c,tab-d" {
+		t.Fatalf("after closeTabsLeft(tab-c) = %q, want tab-c,tab-d", got)
+	}
+	screen.Post(func() { built.closeInactiveTabs("tab-d") })
+	screen.Settle()
+	if got := strings.Join(built.tabs.GetUntracked(), ","); got != "tab-c" {
+		t.Fatalf("after closeInactiveTabs = %q, want only the active tab-c", got)
+	}
 }
 
 // TestReopenTab brings back the last closed session tab.

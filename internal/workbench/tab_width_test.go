@@ -25,7 +25,9 @@ func TestTabWidthPctNormalized(t *testing.T) {
 			t.Fatalf("%d normalized to %d, want unset", pct, c.TabWidthPct)
 		}
 	}
-	c := &config{TabWidthPct: 16}
+	c := &config{}
+	normalizeConfig(c)
+	c.TabWidthPct = 16
 	if normalizeConfig(c) {
 		t.Fatal("a percentage in range should be left alone")
 	}
