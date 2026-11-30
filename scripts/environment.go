@@ -15,7 +15,31 @@ import (
 )
 
 func (h *helper) nsgo(args ...string) error {
-	return h.runEnv(nil, "go", append([]string{"tool", "nsgo"}, args...)...)
+	return h.nsgoEnv(nil, args...)
+}
+
+func (h *helper) nsgoEnv(env []string, args ...string) error {
+	target := ""
+	if len(args) > 0 && args[0] == "build" {
+		for i := 1; i < len(args); i++ {
+			if args[i] == "-target" && i+1 < len(args) {
+				target = args[i+1]
+			} else if value, ok := strings.CutPrefix(args[i], "-target="); ok {
+				target = value
+			}
+		}
+	}
+	if target == "android" || strings.HasPrefix(target, "android_") {
+		python := "python3"
+		command := []string{"scripts/nsgo_android.py"}
+		if runtime.GOOS == "windows" {
+			python = "py"
+			command = append([]string{"-3"}, command...)
+		}
+		env = append(append([]string(nil), env...), "ANDROID_HOME="+h.sdkDir())
+		return h.runEnv(env, python, append(command, args...)...)
+	}
+	return h.runEnv(env, "go", append([]string{"tool", "nsgo"}, args...)...)
 }
 
 func (h *helper) runEnv(env []string, name string, args ...string) error {

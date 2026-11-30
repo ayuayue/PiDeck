@@ -134,11 +134,19 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # The APK is written by NSGo itself (no SDK, no NDK for arm64), so this
-      # catches an Android build breaking before a tag does. It stays out of
-      # the release until a stable signing key is configured.
+      - name: Prepare Java and Android SDK
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/javac"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+
+      - name: Test matching Android runtime builder
+        run: python3 -B -m unittest discover -s scripts -p test_nsgo_android.py
+
+      # Compile the Java runtime from the selected NSGo sources before
+      # packaging, including when the Go dependency is a development commit.
       - name: Build APK
-        run: go tool nsgo build -target android_arm64
+        run: python3 scripts/nsgo_android.py build -target android_arm64
 
       - uses: actions/upload-artifact@v7
         with:

@@ -4,7 +4,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -13,16 +12,16 @@ import (
 	"time"
 )
 
-func (h *helper) android(sub string) {
+func (h *helper) android(sub string) error {
 	switch sub {
 	case "menu":
 		h.androidMenu()
 	case "up", "start":
-		h.report(h.startEmulator())
+		return h.startEmulator()
 	case "app", "run":
-		h.buildAndRun()
+		return h.buildAndRun()
 	case "arm64":
-		h.buildAPK("android_arm64")
+		return h.buildAPK("android_arm64")
 	case "install":
 		h.installMenu()
 	case "status":
@@ -30,36 +29,35 @@ func (h *helper) android(sub string) {
 	case "link":
 		h.link()
 	default:
-		fmt.Fprintf(os.Stderr, "未知的 android 操作 %q（可用：up、app、arm64、install、status、link）\n", sub)
-		os.Exit(1)
+		return fmt.Errorf("未知的 android 操作 %q（可用：up、app、arm64、install、status、link）", sub)
 	}
+	return nil
 }
 
-func (h *helper) buildAndRun() {
+func (h *helper) buildAndRun() error {
 	apk, err := h.buildAndroid("android_x64")
 	if err != nil {
-		h.report(err)
-		return
+		return err
 	}
 	if err := h.installAPK(apk); err != nil {
-		h.report(err)
-		return
+		return err
 	}
 	fmt.Printf("\n已在设备上打开 %s（%s）\n", h.name, filepath.Base(apk))
+	return nil
 }
 
-func (h *helper) buildAPK(target string) {
+func (h *helper) buildAPK(target string) error {
 	apk, err := h.buildAndroid(target)
 	if err != nil {
-		h.report(err)
-		return
+		return err
 	}
 	fmt.Printf("\n完成：%s\n", apk)
+	return nil
 }
 
 func (h *helper) buildAndroid(target string) (string, error) {
 	if err := h.nsgo("build", "-target", target, "-installers=false"); err != nil {
-		return "", fmt.Errorf("构建 %s 失败", target)
+		return "", fmt.Errorf("构建 %s 失败：%w", target, err)
 	}
 	suffix := "-android-" + strings.TrimPrefix(target, "android_") + ".apk"
 	apk := h.newest(filepath.Join(h.root, "dist", "releases", "*"+suffix))

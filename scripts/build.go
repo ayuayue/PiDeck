@@ -25,23 +25,22 @@ func (h *helper) devPreview() {
 	h.report(h.runEnv([]string{"PIDECK_V2_MOBILE=1"}, "go", "tool", "nsgo", "dev"))
 }
 
-func (h *helper) buildTarget(target string) {
+func (h *helper) buildTarget(target string) error {
 	var env []string
 	if isReleaseTarget(target) {
 		if err := h.buildWebAssets(); err != nil {
-			h.report(err)
-			return
+			return err
 		}
 		env = h.webAssetEnv()
 	}
-	if err := h.runEnv(env, "go", "tool", "nsgo", "build", "-target", target); err != nil {
+	if err := h.nsgoEnv(env, "build", "-target", target); err != nil {
 		if runtime.GOOS == "windows" && strings.HasPrefix(target, "windows") {
 			fmt.Println("\n提示：目标程序正在运行时 Windows 会锁住 exe；先关掉 PiDeck 再构建。")
 		}
-		h.report(err)
-		return
+		return err
 	}
 	fmt.Printf("\n完成，产物在 %s\n", filepath.Join(h.root, "dist"))
+	return nil
 }
 
 // webAssetEnv enables embedding after buildWebAssets has generated the site.

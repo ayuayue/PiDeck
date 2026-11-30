@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -14,8 +15,9 @@ import (
 )
 
 type buildInvocation struct {
-	Args    []string
-	GOFLAGS string
+	Args           []string
+	GOFLAGS        string
+	AndroidRuntime bool
 }
 
 // Run a stand-in Go executable so tests exercise the real subprocess boundary
@@ -33,10 +35,20 @@ func TestMain(m *testing.M) {
 
 func recordBuildInvocation(log string) error {
 	args := os.Args[1:]
+	androidRuntime := strings.TrimSuffix(strings.ToLower(filepath.Base(os.Args[0])), ".exe") != "go"
+	if androidRuntime {
+		if args[0] == "-3" {
+			args = args[1:]
+		}
+		if len(args) < 2 || filepath.ToSlash(args[0]) != "scripts/nsgo_android.py" {
+			return fmt.Errorf("unexpected Android wrapper command: %q", args)
+		}
+		args = append([]string{"tool", "nsgo"}, args[1:]...)
+	}
 	if len(args) < 5 || strings.Join(args[:4], " ") != "tool nsgo build -target" {
 		return fmt.Errorf("unexpected build command: %q", args)
 	}
-	call := buildInvocation{Args: args, GOFLAGS: os.Getenv("GOFLAGS")}
+	call := buildInvocation{Args: args, GOFLAGS: os.Getenv("GOFLAGS"), AndroidRuntime: androidRuntime}
 	f, err := os.OpenFile(log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
@@ -66,6 +78,13 @@ func recordBuildInvocation(log string) error {
 			return err
 		}
 	}
+	if strings.HasPrefix(target, "android_") {
+		if err := os.MkdirAll(filepath.Join("dist", "releases"), 0o755); err != nil {
+			return err
+		}
+		name := "pideck-2.0.0-" + strings.ReplaceAll(target, "_", "-") + ".apk"
+		return os.WriteFile(filepath.Join("dist", "releases", name), []byte("APK fixture"), 0o644)
+	}
 	return nil
 }
 
@@ -81,8 +100,14 @@ func buildFixture(t *testing.T) (*helper, func() []buildInvocation) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, exeName("go")), data, 0o755); err != nil {
-		t.Fatal(err)
+	python := "python3"
+	if runtime.GOOS == "windows" {
+		python = "py"
+	}
+	for _, name := range []string{"go", python} {
+		if err := os.WriteFile(filepath.Join(bin, exeName(name)), data, 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	log := filepath.Join(root, "build.jsonl")
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -160,7 +185,9 @@ func TestDesktopBuildStopsOnWebFailure(t *testing.T) {
 			t.Setenv("PIDECK_TEST_FAIL_TARGET", "web")
 			switch action {
 			case "build":
-				h.buildTarget("windows_x64")
+				if err := h.buildTarget("windows_x64"); err == nil {
+					t.Fatal("build succeeded after Web build failure")
+				}
 			case "pack":
 				if err := h.pack("windows_x64"); err == nil {
 					t.Fatal("pack succeeded after Web build failure")
@@ -171,6 +198,42 @@ func TestDesktopBuildStopsOnWebFailure(t *testing.T) {
 			got := calls()
 			if len(got) != 1 || got[0].Args[4] != "web" {
 				t.Fatalf("commands after Web failure = %+v, want Web build only", got)
+			}
+		})
+	}
+}
+
+func TestAndroidArm64CommandUsesMatchingRuntime(t *testing.T) {
+	h, calls := buildFixture(t)
+	if err := h.android("arm64"); err != nil {
+		t.Fatal(err)
+	}
+	got := calls()
+	if len(got) != 1 || !got[0].AndroidRuntime || got[0].Args[4] != "android_arm64" {
+		t.Fatalf("ARM64 command = %+v, want only the matching Java runtime build", got)
+	}
+}
+
+func TestAndroidRuntimeFailureIsReturned(t *testing.T) {
+	h, calls := buildFixture(t)
+	t.Setenv("PIDECK_TEST_FAIL_TARGET", "android_arm64")
+	if err := h.android("arm64"); err == nil {
+		t.Fatal("Android command hid a runtime build failure")
+	}
+	got := calls()
+	if len(got) != 1 || !got[0].AndroidRuntime {
+		t.Fatalf("commands after failure = %+v, want failed matching runtime build only", got)
+	}
+}
+
+func TestAndroidBuildUsesMatchingRuntime(t *testing.T) {
+	for _, target := range []string{"android_arm64", "android_x64"} {
+		t.Run(target, func(t *testing.T) {
+			h, calls := buildFixture(t)
+			h.buildTarget(target)
+			got := calls()
+			if len(got) != 1 || !got[0].AndroidRuntime {
+				t.Fatalf("Android build commands = %+v, want the matching Java runtime wrapper", got)
 			}
 		})
 	}

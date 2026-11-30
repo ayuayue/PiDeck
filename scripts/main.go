@@ -104,8 +104,9 @@ func main() {
 		}
 		if target == "all" {
 			h.buildAll()
-		} else {
-			h.buildTarget(target)
+		} else if err := h.buildTarget(target); err != nil {
+			h.report(err)
+			os.Exit(1)
 		}
 	case "pack", "package":
 		target := hostTarget()
@@ -121,7 +122,10 @@ func main() {
 		if len(args) > 1 {
 			sub = args[1]
 		}
-		h.android(sub)
+		if err := h.android(sub); err != nil {
+			h.report(err)
+			os.Exit(1)
+		}
 	case "test":
 		h.test()
 	case "web":

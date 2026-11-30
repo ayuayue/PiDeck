@@ -6,7 +6,7 @@
 
 ## 环境准备
 
-- 使用 [go.mod](../go.mod) 声明的 Go 工具链；当前为 Go 1.27.3，NSGo 固定为 `v0.3.4`。
+- 使用 [go.mod](../go.mod) 声明的 Go 工具链和 NSGo 版本。
 - 使用 pi 后端时，运行目标上的 `PATH` 需要能找到 `pi`。应用以 `pi --mode rpc` 启动后端，会话放在应用自己的目录。
 - ACP 使用对应外部 CLI；基于 `npx` 的预设需要 Node.js 和首次下载依赖的网络。DSH 使用外部 `dsh --profile acp`（npm 包 `@deepseek-ai/dsh`），不内嵌 host。
 - Android、iOS 与桌面原生依赖可先用 `go tool nsgo doctor` 检查。iOS 开发需要 macOS 与 Xcode。
@@ -37,11 +37,23 @@ Android / iOS 目标显示远程客户端连接页，后端仍运行在电脑上
 go tool nsgo doctor
 go tool nsgo dev -target android
 go tool nsgo dev -target ios_simulator
-go tool nsgo build -target android_arm64
-go tool nsgo build -target android_x64
+go run ./scripts android arm64
+go run ./scripts build android_x64
 ```
 
-`android_arm64` 用于真机，`android_x64` 用于 x86_64 模拟器，后者需要 NDK。可用 `PIDECK_V2_MOBILE=1 go tool nsgo dev` 在桌面窗口预览手机界面；PowerShell 先设置同名环境变量再运行命令。
+`android_arm64` 用于真机，`android_x64` 用于 x86_64 模拟器，后者额外需要 NDK。Android 打包需要 Python 3.10+、JDK 17+，以及 Android SDK 的 `platforms;android-36`、`build-tools;36.0.0`。SDK 可通过 `ANDROID_HOME` / `ANDROID_SDK_ROOT` 指定；JDK 优先使用有效的 `JAVA_HOME` 或 PATH 中的 `javac`，Windows 也会识别已安装的 Android Studio / IntelliJ IDEA 自带 JBR。
+
+菜单里的 Android 构建、`scripts android arm64` 和 `scripts build android_arm64/android_x64` 都通过 `scripts/nsgo_android.py`，按当前 `go.mod` 选择的 NSGo 源码重编 Java 运行时，再生成 APK。这样开发提交新增 Go 协议字段时，不会继续打入旧的预编译 `classes.dex`。首次需要下载 NSGo 锁定并校验 SHA-256 的 Google SDK 输入；后续复用 `.nsgo/android-runtime/` 中按源码、依赖和工具链生成的缓存，失败会停止构建并返回非零状态。
+
+构建使用临时源码副本，保留仓库依赖和模块缓存原样；无需诊断用的 `-modfile`。CI 与 Release 的 Android 作业也使用同一脚本。需要额外的版本、签名或输出参数时，例如：
+
+```sh
+python3 scripts/nsgo_android.py build -target android_arm64 -version 2.0.0 -output dist/android-release
+```
+
+Windows 将 `python3` 换成 `py -3`。直接执行 `go tool nsgo build -target android_arm64` 会绕过这一步；当前开发提交仍可能因 Java / Go 协议不匹配而无法加载界面。
+
+可用 `PIDECK_V2_MOBILE=1 go tool nsgo dev` 在桌面窗口预览手机界面；PowerShell 先设置同名环境变量再运行命令。
 
 ### Windows Android 模拟器
 

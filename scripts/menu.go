@@ -42,7 +42,7 @@ func (h *helper) menu() {
 		case "4":
 			h.devTarget("web")
 		case "5":
-			h.buildTarget(hostTarget())
+			h.report(h.buildTarget(hostTarget()))
 		case "6":
 			h.buildMenu()
 		case "7":
@@ -113,7 +113,7 @@ func (h *helper) buildMenu() {
 			fmt.Printf("没有 %q 这个选项\n", choice)
 			continue
 		}
-		h.buildTarget(buildTargets[n-1])
+		h.report(h.buildTarget(buildTargets[n-1]))
 		if !h.wait() {
 			return
 		}
@@ -142,9 +142,9 @@ func (h *helper) androidMenu() {
 		case "1":
 			h.report(h.startEmulator())
 		case "2":
-			h.buildAndRun()
+			h.report(h.buildAndRun())
 		case "3":
-			h.buildAPK("android_arm64")
+			h.report(h.buildAPK("android_arm64"))
 		case "4":
 			h.installMenu()
 		case "5":

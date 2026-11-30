@@ -173,7 +173,13 @@ jobs:
           RELEASE_VERSION: ${{ steps.version.outputs.value }}
         run: python3 scripts/release_profile.py "$RELEASE_VERSION"
 
-      # NSGo writes the APK itself: arm64 needs no Android SDK and no NDK.
+      - name: Prepare Java and Android SDK
+        run: |
+          test -x "$JAVA_HOME_17_X64/bin/javac"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+
+      # Rebuild the selected NSGo version's Java runtime before packaging.
       # Without a keystore it signs with a debug key, which cannot update an
       # installed build, so a release should set ANDROID_KEYSTORE_B64.
       - name: Build APK
@@ -191,7 +197,7 @@ jobs:
           else
             echo "::warning::ANDROID_KEYSTORE_B64 is not set: this APK is debug-signed and cannot update an installed one"
           fi
-          go tool nsgo build "${args[@]}"
+          python3 scripts/nsgo_android.py build "${args[@]}"
           python3 scripts/android_release.py
 
       - uses: actions/upload-artifact@v7

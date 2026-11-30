@@ -69,7 +69,7 @@ python3 scripts/build_android_runtime.py \
   --sdk "$ANDROID_SDK_ROOT" --java-home "$JAVA_HOME" \
   --output dist/android-runtime/artifacts/PiDeck-Runtime-android-arm64.apk
 
-go tool nsgo build -target android_arm64 -output dist/android-runtime/main-app
+python3 scripts/nsgo_android.py build -target android_arm64 -output dist/android-runtime/main-app
 ```
 
 只修改宿主或手机扩展时，可用自己上次构建的 `--input-lock dist/android-runtime/artifacts/runtime-build-info.json --cache-dir dist/android-runtime/cache` 代替 `--fetch`，离线复用并重新校验所有实际使用的归档及对应源码；不要导入不可信的锁定记录。
