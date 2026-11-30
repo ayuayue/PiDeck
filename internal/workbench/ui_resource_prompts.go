@@ -101,21 +101,22 @@ func (a *app) resourcePromptDialog() core.Node {
 			problem = core.Text{Content: v.promptErr.Get(), Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Danger)}
 		}
 		return ui.Dialog{Open: v.promptNew.Get, OnOpenChange: func(open bool, _ base.Reason) {
-			if !busy {
+			if !v.promptBusy.GetUntracked() {
 				v.promptNew.Set(open)
 			}
 		},
 			Title: apptext.T("新建提示词模板"), TestID: "resource-prompt-dialog", Style: core.Style{Width: a.dialogWidth()},
+			NoCloseOnEscape: busy, NoCloseOnBackdropPress: busy,
 			Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 				resourceParagraph(cx, apptext.T("保存后可在会话中输入 /名称 调用，正文支持 $ARGUMENTS 和 $1 等参数。")),
-				field(apptext.T("命令名称"), core.Input{Value: v.promptName.Get, OnChange: v.promptName.Set, Placeholder: "review", Label: apptext.T("命令名称"), TestID: "resource-prompt-name", AutoFocus: true, Style: inputStyle}),
-				field(apptext.T("用途说明"), core.Input{Value: v.promptDesc.Get, OnChange: v.promptDesc.Set, Label: apptext.T("用途说明"), TestID: "resource-prompt-description", Style: inputStyle}),
-				field(apptext.T("模板正文"), core.Input{Value: v.promptBody.Get, OnChange: v.promptBody.Set, Multiline: true, Label: apptext.T("模板正文"), TestID: "resource-prompt-body",
+				field(apptext.T("命令名称"), core.Input{Value: v.promptName.Get, OnChange: v.promptName.Set, ReadonlyFunc: v.promptBusy.Get, Placeholder: "review", Label: apptext.T("命令名称"), TestID: "resource-prompt-name", AutoFocus: true, Style: inputStyle}),
+				field(apptext.T("用途说明"), core.Input{Value: v.promptDesc.Get, OnChange: v.promptDesc.Set, ReadonlyFunc: v.promptBusy.Get, Label: apptext.T("用途说明"), TestID: "resource-prompt-description", Style: inputStyle}),
+				field(apptext.T("模板正文"), core.Input{Value: v.promptBody.Get, OnChange: v.promptBody.Set, ReadonlyFunc: v.promptBusy.Get, Multiline: true, Label: apptext.T("模板正文"), TestID: "resource-prompt-body",
 					Style: inputStyle.Merge(core.Style{Height: core.Pt(180), Padding: core.All(10), LineHeight: viewkit.PanelLineHeight})}),
 				problem,
 			}}}, Footer: []core.Node{
 				ui.Button{Text: apptext.T("取消"), TestID: "resource-prompt-cancel", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: func() bool { return busy }, OnPress: func() { v.promptNew.Set(false) }},
-				ui.Button{Text: apptext.T("创建模板"), TestID: "resource-prompt-save", Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Busy: v.promptBusy.Get, OnPress: a.saveNewResourcePrompt},
+				ui.Button{Text: apptext.T("创建模板"), TestID: "resource-prompt-save", Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Disabled: v.promptBusy.Get, Busy: v.promptBusy.Get, OnPress: a.saveNewResourcePrompt},
 			}}
 	})
 }

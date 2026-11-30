@@ -168,9 +168,11 @@ func (a *app) promptDialog() core.Node {
 
 // openPromptImport asks for a shared pack's URL.
 func (a *app) openPromptImport() {
+	if a.promptImportBusy.GetUntracked() {
+		return
+	}
 	a.promptImportURL.Set("")
 	a.promptImportErr.Set("")
-	a.promptImportBusy.Set(false)
 	a.promptImportOpen.Set(true)
 }
 
@@ -216,6 +218,15 @@ func (a *app) importPromptURL() {
 func (a *app) promptImportDialog() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
+		field := core.NewHolder(cx, func(*core.Scope) core.Node {
+			return core.Input{Value: a.promptImportURL.Get, OnChange: a.promptImportURL.Set, ReadonlyFunc: a.promptImportBusy.Get, Placeholder: "https://…/prompts.json",
+				Label: apptext.T("提示词包链接"), TestID: "prompt-import-url", AutoFocus: true,
+				OnSubmit: func(string) { a.importPromptURL() },
+				Style:    core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 10), FontSize: 12, FontFamily: viewkit.MonoFont(), BorderWidth: 1, CornerRadius: 7},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+				}}
+		})
 		status := core.Dynamic(func(*core.Scope) core.Node {
 			if a.promptImportBusy.Get() {
 				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
@@ -227,30 +238,31 @@ func (a *app) promptImportDialog() core.Node {
 			}
 			return nil
 		})
-		return ui.Dialog{
-			Open:         a.promptImportOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { a.promptImportOpen.Set(open) },
-			Title:        apptext.T("导入提示词包"),
-			TestID:       "prompt-import-dialog",
-			Style:        core.Style{Width: a.dialogWidth()},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-				core.Text{Content: apptext.T("填一个 http(s) 链接：JSON 或 YAML，可以是 {prompts:[…]} 或直接一个数组；每条要有 title 和 body（或 prompt）。"),
-					Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)},
-				core.Input{Value: a.promptImportURL.Get, OnChange: a.promptImportURL.Set, Placeholder: "https://…/prompts.json",
-					Label: apptext.T("提示词包链接"), TestID: "prompt-import-url", AutoFocus: true,
-					OnSubmit: func(string) { a.importPromptURL() },
-					Style:    core.Style{Height: core.Pt(34), Padding: core.Symmetric(0, 10), FontSize: 12, FontFamily: viewkit.MonoFont(), BorderWidth: 1, CornerRadius: 7},
-					StyleFunc: func() core.Style {
-						return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
-					}},
-				status,
-			}}},
-			Footer: []core.Node{
-				ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-					OnPress: func() { a.promptImportOpen.Set(false) }},
-				ui.Button{Text: apptext.T("导入"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "prompt-import-go",
-					Disabled: a.promptImportBusy.Get, OnPress: a.importPromptURL},
-			},
-		}
+		return core.Dynamic(func(*core.Scope) core.Node {
+			busy := a.promptImportBusy.Get()
+			return ui.Dialog{
+				Open: a.promptImportOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !a.promptImportBusy.GetUntracked() {
+						a.promptImportOpen.Set(open)
+					}
+				},
+				Title: apptext.T("导入提示词包"), TestID: "prompt-import-dialog",
+				NoCloseOnEscape: busy, NoCloseOnBackdropPress: busy,
+				Style: core.Style{Width: a.dialogWidth()},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+					core.Text{Content: apptext.T("填一个 http(s) 链接：JSON 或 YAML，可以是 {prompts:[…]} 或直接一个数组；每条要有 title 和 body（或 prompt）。"),
+						Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)},
+					field.Place(),
+					status,
+				}}},
+				Footer: []core.Node{
+					ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+						Disabled: a.promptImportBusy.Get, OnPress: func() { a.promptImportOpen.Set(false) }},
+					ui.Button{Text: apptext.T("导入"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "prompt-import-go",
+						Disabled: a.promptImportBusy.Get, OnPress: a.importPromptURL},
+				},
+			}
+		})
 	})
 }

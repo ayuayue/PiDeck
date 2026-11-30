@@ -175,14 +175,20 @@ func TestInputNodeStabilityPromptImport(t *testing.T) {
 	}, nsgotest.Size(1000, 750))
 	const selector = "id:prompt-import-url"
 	checkInputNodeStability(t, screen, selector, "alpha", func() {
-		a.promptImportBusy.Set(true)
+		a.promptImportErr.Set("fixture validation error")
 	})
-	if screen.Enabled("id:prompt-import-go") {
-		t.Fatal("import remained enabled while busy")
-	}
 	screen.Select(selector, 1, 3)
 	before := screen.Find(selector)
 	id, selection := before.ID, before.Selection
+	screen.Post(func() { a.promptImportBusy.Set(true) })
+	screen.Settle()
+	if screen.Enabled("id:prompt-import-go") || !screen.Find(selector).Input.Readonly {
+		t.Fatal("import action or field remained editable while busy")
+	}
+	screen.Key("x")
+	if field := screen.Find(selector); field.ID != id || field.Selection != selection || field.Text != before.Text {
+		t.Fatalf("busy import changed the field: id=%v/%v, selection=%+v/%+v, text=%q/%q", field.ID, id, field.Selection, selection, field.Text, before.Text)
+	}
 	screen.Post(func() {
 		a.promptImportBusy.Set(false)
 		a.promptImportErr.Set("fixture import failed")
