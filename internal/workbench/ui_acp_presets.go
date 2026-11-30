@@ -9,6 +9,7 @@ package workbench
 
 import (
 	"slices"
+	"strings"
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
@@ -222,24 +223,28 @@ func (a *app) acpPresetEditor(cx *core.Scope) core.Node {
 			field(a.acpEditEnv.Get, editable(a.acpEditEnv), "KEY=VALUE；多个用 ; 分隔", "环境变量", "acp-preset-env"),
 			core.Text{Content: apptext.T("环境变量只交给这个 CLI 的进程，用来放它要的密钥；它不会出现在日志里。"),
 				MaxLines: 2, Style: core.Style{FontSize: 10.5, LineHeight: 15}, StyleFunc: ui.Colored(colors.Faint)},
-			core.Show{When: func() bool { return a.acpManageErr.Get() != "" }, Then: func(*core.Scope) core.Node {
-				return core.Text{Content: a.acpManageErr.Get(), MaxLines: 3, Style: core.Style{FontSize: 11, LineHeight: 16},
-					StyleFunc: ui.Colored(colors.Danger)}
-			}},
 		}},
 	}}
 	access := a.acpPresetAccessPane(cx, preset)
-	var pane core.Node
-	var footer core.Node = core.Group{}
+	var pane core.Node = launch
 	if a.acpPresetTab.Get() == "access" {
 		pane = access
-	} else {
-		pane = launch
-		footer = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: 0}, Children: append([]core.Node{
-			ui.Button{Text: apptext.T("保存"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "acp-preset-save",
-				Disabled: a.acpManageBusy.Get, OnPress: a.saveACPPresetEdit},
-		}, actions...)}
 	}
+	footer := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap, FlexShrink: 0}, Children: append([]core.Node{
+		ui.Button{Text: apptext.T("保存"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "acp-preset-save",
+			Disabled: a.acpManageBusy.Get, OnPress: a.saveACPPresetEdit},
+		core.Show{When: func() bool {
+			var saved acpPreset
+			if preset != nil {
+				saved = *preset
+			}
+			return a.acpEditID.Get() != saved.ID || a.acpEditName.Get() != saved.Name ||
+				a.acpEditCommand.Get() != saved.Command || a.acpEditArgs.Get() != strings.Join(saved.Args, " ") ||
+				a.acpEditEnv.Get() != acpEnvText(saved.Env) || a.acpEditBypass.Get() != saved.BypassPermissions
+		}, Then: func(*core.Scope) core.Node {
+			return core.Text{Content: apptext.T("尚未保存"), TestID: "acp-preset-unsaved", Style: core.Style{FontSize: viewkit.PanelMicroSize}, StyleFunc: ui.Colored(colors.Muted)}
+		}},
+	}, actions...)}
 	return core.View{Style: ui.FillRest.Merge(core.Style{Gap: 8}), Children: []core.Node{
 		core.View{Style: core.Style{Gap: 1}, Children: []core.Node{
 			core.Text{Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
@@ -250,6 +255,10 @@ func (a *app) acpPresetEditor(cx *core.Scope) core.Node {
 		a.acpPresetTabs(cx),
 		core.Scroll{TestID: "acp-preset-editor", Style: ui.FillRest, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{pane}},
+		}},
+		core.Show{When: func() bool { return a.acpManageErr.Get() != "" }, Then: func(*core.Scope) core.Node {
+			return core.Text{Content: a.acpManageErr.Get(), TestID: "acp-preset-error", MaxLines: 3, Style: core.Style{FontSize: 11, LineHeight: 16},
+				StyleFunc: ui.Colored(colors.Danger)}
 		}},
 		footer,
 	}}
