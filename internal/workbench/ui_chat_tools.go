@@ -39,20 +39,23 @@ func (a *app) toolRow(s *session, run func() toolRun) core.Node {
 			return r.Ask != nil || toolBodyText(r) != "" || len(r.NestedRuns) > 0
 		}
 		sizes := a.processSizes()
-		header := viewkit.ToolRow(cx, viewkit.ToolLine{
-			Glyph:   func() *core.SVG { return toolIcon(run()) },
-			Verb:    apptext.T(run().Action),
-			Detail:  shorten(run().Detail, 140),
-			Added:   run().Added,
-			Removed: run().Removed,
-			Nested:  len(run().Nested) + len(run().NestedRuns),
-			Time:    func() string { return toolTime(run(), a.clock.Get()) },
-			Running: running(),
-			Pending: running() && run().Start.IsZero(),
-			Failed:  run().IsError,
-			Open:    open(),
-			HasBody: hasBody(),
-		}, sizes)
+		header := core.Dynamic(func(cx *core.Scope) core.Node {
+			current := run()
+			return viewkit.ToolRow(cx, viewkit.ToolLine{
+				Glyph:   func() *core.SVG { return toolIcon(current) },
+				Verb:    apptext.T(current.Action),
+				Detail:  shorten(current.Detail, 140),
+				Added:   current.Added,
+				Removed: current.Removed,
+				Nested:  len(current.Nested) + len(current.NestedRuns),
+				Time:    func() string { return toolTime(run(), a.clock.Get()) },
+				Running: current.Status == chat.Running,
+				Pending: current.Status == chat.Running && current.Start.IsZero(),
+				Failed:  current.IsError,
+				Open:    open(),
+				HasBody: hasBody(),
+			}, sizes)
+		})
 		body := core.Show{When: func() bool { return open() && hasBody() }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{MinWidth: core.Pt(0), MaxHeight: core.Pt(320), Borders: core.Edges{Top: 1},
 				BorderColors: core.EdgeColors{Top: colors.Now().Line}}, Children: []core.Node{
