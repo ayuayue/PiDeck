@@ -30,7 +30,8 @@ func (a *app) settingsIntegrations() core.Node {
 		}
 		setCfg := func(fn func(*config)) {
 			fn(&a.cfg)
-			a.st.edit(fn)
+			a.st.change(fn)
+			a.saveConfigAsync()
 		}
 		return a.scrollStashFor("settingsIntegrations:1").Bind(cx, core.Scroll{TestID: "settings-page", Style: ui.FillRest, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 20, Right: scrollbarGutter}, Gap: 4}, Children: []core.Node{
