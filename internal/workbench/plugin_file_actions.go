@@ -43,6 +43,9 @@ func (a *app) changePluginFiles(work func() error, done func(error)) {
 }
 
 func (a *app) createPluginFromDialog() {
+	if a.pluginFileBusy.GetUntracked() {
+		return
+	}
 	id, name, desc := a.pluginNewID.GetUntracked(), a.pluginNewName.GetUntracked(), a.pluginNewDesc.GetUntracked()
 	a.changePluginFiles(func() error {
 		_, err := a.createPlugin(id, name, desc)

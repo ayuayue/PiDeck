@@ -55,7 +55,6 @@ func (a *app) openMCPAdd() {
 	a.mcpDesc.Set("")
 	a.mcpLocal.Set(false)
 	a.mcpAddErr.Set("")
-	a.mcpAddBusy.Set(false)
 	a.mcpAddOpen.Set(true)
 }
 
@@ -237,7 +236,7 @@ func (a *app) mcpDialog() core.Node {
 		field := func(label, placeholder, testID string, value *core.Signal[string]) core.Node {
 			return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 				ui.Text(label, 10.5, ui.Medium, colors.Muted),
-				core.Input{Value: value.Get, OnChange: value.Set, Placeholder: placeholder, Label: label, TestID: testID,
+				core.Input{Value: value.Get, OnChange: value.Set, ReadonlyFunc: a.mcpAddBusy.Get, Placeholder: placeholder, Label: label, TestID: testID,
 					Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), FontSize: 12, FontFamily: viewkit.MonoFont(), Color: colors.Text(),
 						Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 7}},
 			}}
@@ -263,10 +262,14 @@ func (a *app) mcpDialog() core.Node {
 				field("URL（HTTP）", "https://…/mcp", "mcp-url", a.mcpURL),
 				field("命令与参数", "npx -y some-mcp-server", "mcp-command", a.mcpCommand),
 				field("说明", "这个服务器提供什么", "mcp-desc", a.mcpDesc),
-				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+				core.View{Disabled: a.mcpAddBusy.Get, Style: core.Style{Gap: 4}, Children: []core.Node{
 					ui.Text(apptext.T("范围"), 10.5, ui.Medium, colors.Muted),
 					choiceChips([]choice[bool]{{Value: false, Label: apptext.T("全局")}, {Value: true, Label: apptext.T("本项目")}},
-						func() bool { return a.mcpLocal.Get() }, func(v bool) { a.mcpLocal.Set(v) }),
+						func() bool { return a.mcpLocal.Get() }, func(v bool) {
+							if !a.mcpAddBusy.GetUntracked() {
+								a.mcpLocal.Set(v)
+							}
+						}),
 				}},
 				core.Text{Content: apptext.T("URL 与命令二选一；命令和参数用空格分隔。"), Style: core.Style{FontSize: 11},
 					StyleFunc: ui.Colored(colors.Faint)},

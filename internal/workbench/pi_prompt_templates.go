@@ -134,6 +134,9 @@ func createPiPromptTemplate(name, description, body string) (string, error) {
 
 func (a *app) openNewResourcePrompt() {
 	v := a.resourceBrowser()
+	if v.promptBusy.GetUntracked() {
+		return
+	}
 	v.promptName.Set("")
 	v.promptDesc.Set("")
 	v.promptBody.Set("")
