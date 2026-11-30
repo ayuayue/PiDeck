@@ -9,6 +9,7 @@ package workbench
 // it, and the phone pins the certificate the pairing link names.
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -415,7 +416,7 @@ func (h *remoteHost) publishAsync() {
 // probeRelay dials a relay as a throwaway desktop and closes it. It proves
 // the address speaks the protocol before the user turns the switch on, and
 // it never touches this desktop's environment.
-func (h *remoteHost) probeRelay(raw string) error {
+func (h *remoteHost) probeRelay(ctx context.Context, raw string) error {
 	target := normalizeRelayURL(raw)
 	if target == "" {
 		return errors.New("中继地址格式不对")
@@ -430,7 +431,7 @@ func (h *remoteHost) probeRelay(raw string) error {
 		return err
 	}
 	cfg.Dialer = &net.Dialer{Timeout: 10 * time.Second}
-	ws, err := websocket.DialConfig(cfg)
+	ws, err := cfg.DialContext(ctx)
 	if err != nil {
 		return errors.New("连不上中继：" + relaywire.DialError(err))
 	}
