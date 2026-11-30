@@ -3017,6 +3017,7 @@
   "使用 models.json 中的供应商 ID，Base URL 填 TokenDance 网关根地址。生成会产生供应商费用。": "Utilisez un ID de fournisseur de models.json et la racine de la passerelle TokenDance comme Base URL. La génération est facturée par le fournisseur.",
   "供应商 ID": "ID du fournisseur",
   "保存账户": "Enregistrer le compte",
+  "正在编辑账户：%s": "Modification du compte : %s",
   "停止跟踪": "Arrêter le suivi",
   "停止跟踪不会取消供应商端任务；继续跟踪不会重复提交。": "L’arrêt du suivi n’annule pas la tâche du fournisseur. La reprise ne la soumet pas à nouveau.",
   "先登录微信并绑定会话。": "Connectez-vous à WeChat et liez d’abord une session.",
