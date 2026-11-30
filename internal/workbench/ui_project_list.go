@@ -28,6 +28,9 @@ func (a *app) projectList() core.Node {
 		// removing one changes nothing the revision counts.
 		_ = a.workspaces.Get()
 		groups := a.projectGroups()
+		// Each render registers its rows for the drag: a row's frame says
+		// which row the pointer is over while one is dragged.
+		var rows []projectDragRowRef
 		out := []core.Node{a.projectHeader()}
 		showHeaders := len(groups) > 1 || (len(groups) == 1 && (groups[0].Named || groups[0].Name != "未分组"))
 		first := true
@@ -46,7 +49,7 @@ func (a *app) projectList() core.Node {
 				first = false
 				out = append(out, head...)
 				head = nil
-				out = append(out, a.workspaceBlock(func() *workspace { return ws }))
+				out = append(out, a.workspaceBlock(func() *workspace { return ws }, &rows))
 			}
 		}
 		return core.View{Style: core.Style{Gap: 2}, Children: out}
@@ -137,57 +140,66 @@ func (a *app) addProjectMenu(cx *core.Scope) core.Node {
 	return core.View{Children: []core.Node{menu, a.projectGroupCreateDialog(groupOpen)}}
 }
 
-// workspaceBlock is one project and, when open, its sessions.
-func (a *app) workspaceBlock(w func() *workspace) core.Node {
+// workspaceBlock is one project and, when open, its sessions. rows collects
+// this render's row frames for the drag.
+func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) core.Node {
 	colors := ui.ColorsOf(a.cx)
+	row := core.View{
+		OnPress: func(core.PressEvent) {
+			a.animateNextLayout()
+			// The project the rail points at is also where a new
+			// session starts, so a click selects as well as opens.
+			a.activeWS.Set(projectWireKey(w()))
+			w().Expanded.Update(func(v bool) bool { return !v })
+		},
+		Role: core.RoleButton, LabelFunc: func() string { return w().label() }, TestID: "project-row",
+		StyleFunc: func() core.Style {
+			style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
+				CornerRadius: ui.RadiusControl, Transition: viewkit.PressMotion,
+				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+			// The row a dragged project is over gets an outline: that
+			// row is where the drop lands.
+			if a.projectDragTarget(w()) {
+				style.OutlineWidth = 1
+				style.OutlineColor = colors.Accent()
+			}
+			return style
+		},
+		Children: []core.Node{
+			ui.IconOf(func() *core.SVG {
+				if w().Expanded.Get() {
+					return lucide.ChevronDown()
+				}
+				return lucide.ChevronRight()
+			}, 12, colors.Faint),
+			ui.IconOf(func() *core.SVG {
+				if w().Chat {
+					return lucide.MessageCircle()
+				}
+				if w().Expanded.Get() {
+					return lucide.FolderOpen()
+				}
+				return lucide.Folder()
+			}, 14, colors.Muted),
+			core.Text{ContentFunc: func() string { return w().label() }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
+				Style:     core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FontWeight: ui.Medium},
+				StyleFunc: ui.Colored(colors.Text)},
+			core.Show{When: func() bool { return w().Target.remote() }, Then: func(*core.Scope) core.Node {
+				return core.View{StyleFunc: func() core.Style {
+					return core.Style{Padding: core.Symmetric(0, 4), CornerRadius: 3, Background: colors.Inset()}
+				}, Children: []core.Node{
+					ui.Text(w().Target.shortLabel(), 8.5, ui.Medium, colors.Muted),
+				}}
+			}},
+			a.projectCount(w()),
+			a.projectNewSessionButton(w),
+			// Both actions stay on the row: a button that only appears
+			// on hover moves the one beside it as the pointer arrives.
+			a.projectMoreMenu(w),
+		}}
+	a.projectDragBind(w, &row, rows)
 	return core.View{Style: core.Style{Gap: 2}, Children: []core.Node{
-		base.ContextMenu{
-			Trigger: core.View{
-				OnPress: func(core.PressEvent) {
-					a.animateNextLayout()
-					// The project the rail points at is also where a new
-					// session starts, so a click selects as well as opens.
-					a.activeWS.Set(projectWireKey(w()))
-					w().Expanded.Update(func(v bool) bool { return !v })
-				},
-				Role: core.RoleButton, LabelFunc: func() string { return w().label() }, TestID: "project-row",
-				StyleFunc: func() core.Style {
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
-						CornerRadius: ui.RadiusControl, Transition: viewkit.PressMotion,
-						Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-				},
-				Children: []core.Node{
-					ui.IconOf(func() *core.SVG {
-						if w().Expanded.Get() {
-							return lucide.ChevronDown()
-						}
-						return lucide.ChevronRight()
-					}, 12, colors.Faint),
-					ui.IconOf(func() *core.SVG {
-						if w().Chat {
-							return lucide.MessageCircle()
-						}
-						if w().Expanded.Get() {
-							return lucide.FolderOpen()
-						}
-						return lucide.Folder()
-					}, 14, colors.Muted),
-					core.Text{ContentFunc: func() string { return w().label() }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-						Style:     core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FontWeight: ui.Medium},
-						StyleFunc: ui.Colored(colors.Text)},
-					core.Show{When: func() bool { return w().Target.remote() }, Then: func(*core.Scope) core.Node {
-						return core.View{StyleFunc: func() core.Style {
-							return core.Style{Padding: core.Symmetric(0, 4), CornerRadius: 3, Background: colors.Inset()}
-						}, Children: []core.Node{
-							ui.Text(w().Target.shortLabel(), 8.5, ui.Medium, colors.Muted),
-						}}
-					}},
-					a.projectCount(w()),
-					a.projectNewSessionButton(w),
-					// Both actions stay on the row: a button that only appears
-					// on hover moves the one beside it as the pointer arrives.
-					a.projectMoreMenu(w),
-				}},
+		base.ContextMenu{Trigger: row,
 			Children:   a.projectMenuItems(w),
 			PopupStyle: core.Style{MinWidth: core.Pt(196)},
 			PopupStyleFunc: func() core.Style {

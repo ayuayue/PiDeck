@@ -203,3 +203,41 @@ func TestCancelProjectGroupDoesNotAddDirectories(t *testing.T) {
 		t.Fatal("cancelling group creation left a project behind")
 	}
 }
+
+// TestProjectGroupChoicesShareTheCheckRow keeps each project's check, name and
+// path on one row: a column layout stacked the name under the check.
+func TestProjectGroupChoicesShareTheCheckRow(t *testing.T) {
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	t.Setenv("PIDECK_V2_LANG", "zh-CN")
+	root := t.TempDir()
+	var choices []projectGroupDirectory
+	for _, name := range []string{"alpha-project", "beta-project"} {
+		choices = append(choices, projectGroupDirectory{target: localTarget, path: filepath.Join(root, name), label: name})
+	}
+	var a *app
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newApp(cx)
+		var projects []*workspace
+		for _, d := range choices {
+			projects = append(projects, &workspace{Path: d.path, Target: d.target, Name: d.label})
+		}
+		a.workspaces.Set(projects)
+		return a.projectGroupCreateDialog(core.NewSignal(cx, true))
+	}, nsgotest.Size(1000, 700))
+	t.Cleanup(a.closeDiag)
+	screen.WaitFor("id:project-group-create-list", 5*time.Second)
+	for _, d := range choices {
+		check := screen.Find("id:project-group-choice-" + d.key()).Bounds()
+		row := screen.Find("id:project-group-choice-row-" + d.key()).Bounds()
+		// The check carries the name and the path beside its box: a column
+		// layout left it a box alone, with the name under it.
+		if check.Size.Width < row.Size.Width/2 {
+			t.Errorf("%q's check is %.1f wide in a %.1f row: the name is not on the check's row",
+				d.label, check.Size.Width, row.Size.Width)
+		}
+		if row.Size.Height > 48 {
+			t.Errorf("%q's row is %.1f points tall, want one row of content", d.label, row.Size.Height)
+		}
+	}
+}

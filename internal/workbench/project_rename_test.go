@@ -37,19 +37,23 @@ func TestProjectRename(t *testing.T) {
 	}
 	t.Setenv("PIDECK_V2_HOME", home)
 	app := nsgotest.Start(t, Root, nsgotest.Size(1280, 860))
-	app.WaitFor("role:button 旧项目名", 10*time.Second)
+	app.WaitFor("id:project-row", 10*time.Second)
+	if got := app.Find("id:project-row").Props.Label; got != "旧项目名" {
+		t.Fatalf("project label = %q, want 旧项目名", got)
+	}
 	for i := 0; i < 4; i++ {
-		app.RightClick("role:button 旧项目名")
-		if waitQuiet(app, "text:重命名项目…", 2*time.Second) {
+		app.RightClick("id:project-row")
+		if waitQuiet(app, "id:project-organize-menu", 2*time.Second) {
 			break
 		}
 	}
+	app.Press("id:project-organize-menu")
 	app.Press("text:重命名项目…")
 	app.WaitFor("id:ws-rename", 5*time.Second)
 	app.Clear("id:ws-rename-input")
 	app.Type("id:ws-rename-input", "新项目名")
 	app.Press("id:ws-rename-save")
-	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("role:button 新项目名")) > 0 })
+	app.WaitUntil(5*time.Second, func() bool { return app.Find("id:project-row").Props.Label == "新项目名" })
 	raw, err := os.ReadFile(filepath.Join(home, "config.json"))
 	if err != nil {
 		t.Fatal(err)
