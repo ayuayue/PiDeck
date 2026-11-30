@@ -1,4 +1,7 @@
 {
+  "发送失败，内容可取回": "Send failed; your content can be recovered",
+  "取回内容会追加到当前草稿，已有输入和附件会保留。": "Recovered content is appended to the current draft. Existing text and attachments are kept.",
+  "取回草稿": "Recover draft",
   "流式": "Streaming",
   "显示上次成功结果（已过期）": "Showing the last successful result (out of date)",
   "速度计时方式": "Speed timing",

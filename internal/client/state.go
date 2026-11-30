@@ -212,6 +212,7 @@ type mobileApp struct {
 	// draft is the composer's text, pending the pictures attached to it;
 	// sending covers one request in flight.
 	draft             *core.Signal[string]
+	failedSends       *core.Signal[[]*failedSendDraft]
 	draftChange       *core.Signal[*viewkit.DraftChange]
 	draftChangeOwner  string
 	draftChangeClient *remoteClient
@@ -383,6 +384,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		transcriptPicture:   core.NewSignalFunc(cx, transcriptPicture{}, nil),
 		transcriptImages:    transcriptImageCache{ctx: cx.Context()},
 		draft:               core.NewSignal(cx, ""),
+		failedSends:         core.NewSignalFunc(cx, []*failedSendDraft(nil), nil),
 		draftChange:         core.NewSignal(cx, (*viewkit.DraftChange)(nil)),
 		pending:             core.NewSignalFunc(cx, []remotewire.Image(nil), nil),
 		sending:             core.NewSignal(cx, false),

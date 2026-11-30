@@ -1,4 +1,7 @@
 {
+  "发送失败，内容可取回": "Échec de l’envoi, le contenu peut être récupéré",
+  "取回内容会追加到当前草稿，已有输入和附件会保留。": "Le contenu récupéré sera ajouté au brouillon actuel. Le texte et les pièces jointes seront conservés.",
+  "取回草稿": "Récupérer le brouillon",
   "流式": "Flux",
   "显示上次成功结果（已过期）": "Dernier résultat réussi affiché (données périmées)",
   "速度计时方式": "Mesure de la vitesse",

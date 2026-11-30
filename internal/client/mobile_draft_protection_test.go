@@ -47,13 +47,17 @@ func startMobileDraftProtection(t *testing.T, path string, status int, reply any
 		}
 	}))
 	t.Cleanup(server.Close)
+	options := []nsgotest.Option{nsgotest.Size(420, 860)}
+	if nsgotest.Target() == "" {
+		options = append(options, nsgotest.ManualFrames())
+	}
 	var a *mobileApp
 	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a = newMobileApp(cx)
 		a.client = &remoteClient{base: server.URL, http: server.Client()}
 		a.active.Set("s1")
 		return render(a)
-	}, nsgotest.Size(420, 860), nsgotest.ManualFrames())
+	}, options...)
 	t.Cleanup(release)
 	return screen, a, requests, release
 }
