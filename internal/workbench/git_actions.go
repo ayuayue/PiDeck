@@ -341,6 +341,7 @@ func (a *app) openUnpushedCommits() {
 	project, visit := a.git.seq, a.gitUnpushedSeq
 	a.gitUnpushed = nil
 	a.gitUnpushedErr.Set("")
+	a.gitUnpushedBusy.Set(true)
 	a.gitUnpushedOpen.Set(true)
 	a.gitUnpushedRev.Update(func(n int) int { return n + 1 })
 	go func() {
@@ -349,6 +350,7 @@ func (a *app) openUnpushedCommits() {
 			if project != a.git.seq || visit != a.gitUnpushedSeq || !a.gitUnpushedOpen.GetUntracked() {
 				return
 			}
+			a.gitUnpushedBusy.Set(false)
 			if err != nil {
 				a.gitUnpushedErr.Set(err.Error())
 			}
@@ -373,6 +375,7 @@ func (a *app) openBlame(path string) {
 	a.gitBlamePath.Set(path)
 	a.gitBlame = nil
 	a.gitBlameErr.Set("")
+	a.gitBlameBusy.Set(true)
 	a.openPane(paneBlame)
 	a.gitBlameRev.Update(func(n int) int { return n + 1 })
 	go func() {
@@ -381,6 +384,7 @@ func (a *app) openBlame(path string) {
 			if project != a.git.seq || visit != a.gitBlameSeq || !a.gitBlameOpen.GetUntracked() {
 				return
 			}
+			a.gitBlameBusy.Set(false)
 			if err != nil {
 				a.gitBlameErr.Set(err.Error())
 			}
@@ -405,6 +409,7 @@ func (a *app) openFileHistory(path string) {
 	a.gitFileHistoryPath.Set(path)
 	a.gitFileHistory = nil
 	a.gitFileHistoryErr.Set("")
+	a.gitFileHistoryBusy.Set(true)
 	a.openPane(paneFileHistory)
 	a.gitFileHistoryRev.Update(func(n int) int { return n + 1 })
 	go func() {
@@ -413,6 +418,7 @@ func (a *app) openFileHistory(path string) {
 			if project != a.git.seq || visit != a.gitFileHistorySeq || !a.gitFileHistoryOpen.GetUntracked() {
 				return
 			}
+			a.gitFileHistoryBusy.Set(false)
 			if err != nil {
 				a.gitFileHistoryErr.Set(err.Error())
 			}

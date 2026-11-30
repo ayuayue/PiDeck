@@ -603,6 +603,7 @@ type app struct {
 	gitBlamePath *core.Signal[string]
 	gitBlameRev  *core.Signal[int]
 	gitBlameErr  *core.Signal[string]
+	gitBlameBusy *core.Signal[bool]
 	gitBlameSeq  int
 	gitBlame     []blameRange
 	// gitFileHistoryOpen shows the commits that touched one path.
@@ -610,12 +611,14 @@ type app struct {
 	gitFileHistoryPath *core.Signal[string]
 	gitFileHistoryRev  *core.Signal[int]
 	gitFileHistoryErr  *core.Signal[string]
+	gitFileHistoryBusy *core.Signal[bool]
 	gitFileHistorySeq  int
 	gitFileHistory     []gitCommit
 	// gitUnpushedOpen shows the commits the upstream does not have.
 	gitUnpushedOpen *core.Signal[bool]
 	gitUnpushedRev  *core.Signal[int]
 	gitUnpushedErr  *core.Signal[string]
+	gitUnpushedBusy *core.Signal[bool]
 	gitUnpushedSeq  int
 	gitUnpushed     []gitCommit
 	gitRemoteName   *core.Signal[string]
