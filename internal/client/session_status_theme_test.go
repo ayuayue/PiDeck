@@ -72,7 +72,7 @@ func TestMobileSessionStatusThemeRoles(t *testing.T) {
 				}
 				if label != "" {
 					text := screen.Find("id:status-" + state.session.ID + " >> text:" + label)
-					if got := text.Style.Color; got != mode.palette.Warning {
+					if got := text.TextStyle.Color; got != mode.palette.Warning {
 						t.Errorf("%s text = %v, want warning %v", state.session.ID, got, mode.palette.Warning)
 					}
 				}

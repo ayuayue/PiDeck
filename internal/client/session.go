@@ -46,10 +46,6 @@ func (a *mobileApp) mobileSessionRow(cx *core.Scope, s remotewire.Session) core.
 
 func (a *mobileApp) mobileSessionRowDepth(cx *core.Scope, s remotewire.Session, depth int) core.Node {
 	colors := ui.ColorsOf(cx)
-	tone, live := remoteStatusColor(s.Status, colors)
-	if live && s.Ask != nil {
-		tone = colors.Warn()
-	}
 	return core.View{OnPress: func(core.PressEvent) {
 		a.openDrawer(false)
 		a.openSession(s.ID, s.Title)
@@ -68,7 +64,10 @@ func (a *mobileApp) mobileSessionRowDepth(cx *core.Scope, s remotewire.Session, 
 			// title in the rail starts on one line.
 			core.View{TestID: "mobile-session-status:" + s.ID, StyleFunc: func() core.Style {
 				st := core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, FlexShrink: 0}
-				if live {
+				if tone, live := remoteStatusColor(s.Status, colors); live {
+					if s.Ask != nil {
+						tone = colors.Warn()
+					}
 					st.Background = tone
 				}
 				return st
@@ -80,7 +79,7 @@ func (a *mobileApp) mobileSessionRowDepth(cx *core.Scope, s remotewire.Session, 
 					core.Text{Content: mobileWhen(s.Updated), MaxLines: 1, Style: core.Style{FontSize: 10},
 						StyleFunc: ui.Colored(colors.Faint)},
 					core.Show{When: func() bool { return s.Running }, Then: func(*core.Scope) core.Node {
-						return ui.Text(apptext.T("运行中"), 9.5, ui.Medium, colors.Accent)
+						return ui.Text(apptext.T("运行中"), 9.5, ui.Medium, colors.Warn)
 					}},
 					core.Show{When: func() bool { return s.Ask != nil }, Then: func(*core.Scope) core.Node {
 						return ui.Text(apptext.T("待确认"), 9.5, ui.Medium, colors.Warn)
@@ -106,9 +105,9 @@ func (a *mobileApp) mobileSessionRowDepth(cx *core.Scope, s remotewire.Session, 
 func remoteStatusColor(status string, colors ui.Colors) (core.Color, bool) {
 	switch status {
 	case "starting", "idle":
-		return viewkit.Idle, true
+		return colors.Info(), true
 	case "running", "waiting":
-		return viewkit.Working, true
+		return colors.Warn(), true
 	case "failed":
 		return colors.Danger(), true
 	}
