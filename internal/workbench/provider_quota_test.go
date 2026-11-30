@@ -83,10 +83,12 @@ func TestProviderQuotaCacheRefreshAndFailure(t *testing.T) {
 	fail.Store(true)
 	onNativeUI(t, screen, built, func() { sess.usageOpen.Set(true) })
 	screen.WaitFor("text:用量接口返回 HTTP 401", 5*time.Second)
+	screen.WaitFor("id:usage-account-stale", 5*time.Second)
+	screen.Find("text:余额 12.50 USD")
 	onNativeUI(t, screen, built, func() {
 		v := built.quotaFor(id).view.GetUntracked()
-		if v.Busy || !v.Loaded || v.Result.Summary != "" || strings.Contains(v.Problem, "private-response") {
-			t.Errorf("failed refresh left misleading/private data: %+v", v)
+		if v.Busy || !v.Loaded || !strings.Contains(v.Result.Summary, "12.50") || v.Updated.IsZero() || !v.Updated.Before(v.Checked) || strings.Contains(v.Problem, "private-response") {
+			t.Errorf("failed refresh lost last success or its timestamp, or exposed private data: %+v", v)
 		}
 		built.refreshProviderQuota(id, false)
 	})

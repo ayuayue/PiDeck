@@ -57,7 +57,10 @@ func (a *app) providerQuotaNode(s *session) core.Node {
 						return core.Style{Color: colors.Muted()}
 					}})
 			}
-			if v.Problem == "" && v.Enabled && v.Result.Summary != "" {
+			if v.Enabled && v.Result.Summary != "" {
+				if v.Problem != "" {
+					children = append(children, text(apptext.T("显示上次成功结果（已过期）"), "usage-account-stale"))
+				}
 				for _, detail := range v.Result.Details {
 					children = append(children, text(detail, ""))
 					// Details keep the API's units, remaining quota and reset time.
@@ -71,8 +74,10 @@ func (a *app) providerQuotaNode(s *session) core.Node {
 					}
 				}
 			}
-			if !v.Checked.IsZero() {
-				children = append(children, text(apptext.T("更新于 %s", v.Checked.Format("15:04:05")), "usage-account-updated"))
+			if !v.Updated.IsZero() {
+				children = append(children, text(apptext.T("更新于 %s", v.Updated.Format("15:04:05")), "usage-account-updated"))
+			} else if !v.Checked.IsZero() {
+				children = append(children, text(apptext.T("上次检查：%s", v.Checked.Format("15:04:05")), "usage-account-updated"))
 			}
 			children = append(children, ui.Button{Text: apptext.T("配置用量查询"), TestID: "usage-account-config", Size: ui.SizeSmall,
 				Variant: ui.ButtonSecondary, OnPress: func() { s.usageOpen.Set(false); a.openProviderSection(id, "usage", nil) }})

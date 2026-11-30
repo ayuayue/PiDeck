@@ -16,6 +16,7 @@ type providerQuotaView struct {
 	Result   usageProbeResult
 	Problem  string
 	Checked  time.Time
+	Updated  time.Time
 	Interval time.Duration
 	Busy     bool
 	Enabled  bool
@@ -69,7 +70,6 @@ func (a *app) refreshProviderQuota(id string, force bool) {
 	q.view.Set(v)
 	ctx, cancel := context.WithCancel(a.lifetime)
 	q.cancel = cancel
-	piPath := a.piPath()
 	fallback := providerConfig{ID: id}
 	for _, p := range a.providers.GetUntracked() {
 		if p.ID == id {
@@ -108,22 +108,27 @@ func (a *app) refreshProviderQuota(id string, force bool) {
 		next := providerQuotaView{Enabled: enabled, Loaded: true, Interval: time.Duration(interval) * time.Minute}
 		if err == nil && enabled {
 			requestCtx, stop := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
-			credential := providerModelCredential{}
-			// Panel-specific secrets must not start pi or resolve chat keys.
-			if cfg.APIKey == "" && cfg.Template != "cookie" && cfg.Template != "newapi" && cfg.Template != "volcengine" {
-				credential = resolveProviderModelCredential(requestCtx, piPath, provider)
+			credential, credentialErr := resolveUsageProbeCredential(provider, cfg, time.Now())
+			err = credentialErr
+			if err == nil {
+				next.Result, err = queryProviderUsage(requestCtx, appHTTPClient, provider, credential, cfg)
 			}
-			next.Result, err = queryProviderUsage(requestCtx, appHTTPClient, provider, credential, cfg)
 			stop()
 		}
 		if err != nil {
 			next.Problem = err.Error()
+			if enabled {
+				next.Result, next.Updated = v.Result, v.Updated
+			}
 		}
 		a.cx.Post(func() {
 			if q.seq != seq || a.lifetime.Err() != nil {
 				return
 			}
 			next.Checked = a.cx.Now()
+			if next.Problem == "" && next.Result.Summary != "" {
+				next.Updated = next.Checked
+			}
 			q.view.Set(next)
 			q.cancel = nil
 		})

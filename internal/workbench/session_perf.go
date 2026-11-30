@@ -163,25 +163,15 @@ func historyPerf(msgs []piMessage) replyPerf {
 }
 
 func (a *app) publishHistoryPerf(s *session, msgs []piMessage) {
-	if s == nil || len(msgs) == 0 {
+	if s == nil {
 		return
 	}
 	hist := historyPerf(msgs)
 	s.perf.Update(func(old replyPerf) replyPerf {
-		if hist.HasHit {
-			old.HitLast, old.HasHit, old.HitSum, old.HitCount = hist.HitLast, true, hist.HitSum, hist.HitCount
-			old.HitRead, old.HitPrompt = hist.HitRead, hist.HitPrompt
-		}
-		if old.LastPrompt == 0 {
-			old.LastPrompt = hist.LastPrompt
-		}
-		if old.SumTime == 0 {
-			old.SumTime, old.SumOutput = hist.SumTime, hist.SumOutput
-		}
-		if !old.HasReplySpeed && hist.HasReplySpeed {
-			old.Total, old.Output, old.HasReplySpeed = hist.Total, hist.Output, true
-		}
-		return old
+		// A second history snapshot replaces the provisional file view,
+		// including an empty branch. A live request is independent of history.
+		hist.Live = old.Live
+		return hist
 	})
 }
 

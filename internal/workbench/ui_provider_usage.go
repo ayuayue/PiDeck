@@ -178,7 +178,6 @@ func (a *app) testProviderUsage() {
 	}
 	provider := a.providerFromDialog()
 	seq := h.loadSeq
-	piPath := a.piPath()
 	legacy := a.dialogBalanceSpec()
 	useLegacy := !f.configured && !f.dirty.GetUntracked()
 	f.busy.Set(true)
@@ -187,7 +186,7 @@ func (a *app) testProviderUsage() {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.lifetime, time.Duration(cfg.TimeoutSecs)*time.Second)
 		defer cancel()
-		credential, credentialErr := resolveProviderDraftCredential(ctx, piPath, provider)
+		credential, credentialErr := resolveUsageProbeCredential(provider, cfg, time.Now())
 		var result usageProbeResult
 		err := credentialErr
 		if err == nil {
