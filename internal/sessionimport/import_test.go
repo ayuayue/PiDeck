@@ -187,6 +187,63 @@ func TestImportCodeBuddyFlushesPending(t *testing.T) {
 	}
 }
 
+// TestImportSourceRegistryIsComplete keeps every implemented importer
+// discoverable by the dialog and by imported-session indexing.
+func TestImportSourceRegistryIsComplete(t *testing.T) {
+	want := []string{"claude", "qoder", "codex", "cursor", "kimi", "kimiwork", "minimax", "zcode", "opencode", "workbuddy", "codebuddy"}
+	if len(Sources) != len(want) {
+		t.Fatalf("registered source count = %d, want %d", len(Sources), len(want))
+	}
+	for i, key := range want {
+		if Sources[i] == nil || Sources[i].Key != key {
+			t.Errorf("source %d = %+v, want key %q", i, Sources[i], key)
+		}
+		if got := SourceByKey(key); got == nil {
+			t.Errorf("source %q is not discoverable", key)
+		}
+	}
+}
+
+// TestScanFamilySourcesRecognizesT6ProjectSlug checks that WorkBuddy and
+// CodeBuddy are registered and that a project-folder slug keeps their rows
+// scoped to the original Windows project when the transcript has no cwd.
+func TestScanFamilySourcesRecognizesT6ProjectSlug(t *testing.T) {
+	for _, source := range []*Source{sourceWorkBuddy, CodeBuddy} {
+		t.Run(source.Key, func(t *testing.T) {
+			if got := SourceByKey(source.Key); got != source {
+				t.Fatalf("registered source = %p, want %p", got, source)
+			}
+			root := t.TempDir()
+			t.Setenv("PIDECK_V2_IMPORT_"+strings.ToUpper(source.Key)+"_DIR", root)
+			projectDir := filepath.Join(root, "d-project-java-T6")
+			if err := os.MkdirAll(projectDir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			body := strings.Join([]string{
+				`{"type":"message","role":"user","sessionId":"s1","content":"项目问题","timestamp":"2026-06-01T10:00:00Z"}`,
+				`{"type":"message","role":"assistant","sessionId":"s1","content":"项目回答","timestamp":"2026-06-01T10:00:01Z"}`,
+			}, "\n") + "\n"
+			if err := os.WriteFile(filepath.Join(projectDir, "s1.jsonl"), []byte(body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			rows, err := Scan(*source, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 1 {
+				t.Fatalf("rows = %d, want 1: %+v", len(rows), rows)
+			}
+			if rows[0].Source != source.Key || rows[0].ID != "s1" || rows[0].Count != 2 {
+				t.Fatalf("candidate = %+v", rows[0].Candidate)
+			}
+			if rows[0].Cwd != `D:\project\java\T6` {
+				t.Fatalf("cwd = %q, want T6 project path", rows[0].Cwd)
+			}
+		})
+	}
+}
+
 // TestScanSourceListsOnce checks a store scan: the sessions of one source,
 // with the state each has here.
 func TestScanSourceListsOnce(t *testing.T) {

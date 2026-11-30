@@ -133,6 +133,8 @@ var Sources = []*Source{
 	Minimax,
 	ZCode,
 	OpenCode,
+	sourceWorkBuddy,
+	CodeBuddy,
 }
 
 // importSourceByKey finds one source.
