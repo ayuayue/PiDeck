@@ -84,6 +84,133 @@ func TestCollectUsage(t *testing.T) {
 	}
 }
 
+// TestCollectUsageACPTurns keeps whole archives and gives JSONL sessions priority.
+func TestCollectUsageACPTurns(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		duplicate bool
+		jsonl     bool
+		sharedID  bool
+		empty     bool
+	}{
+		{name: "multiple_turns"},
+		{name: "duplicate_archive", duplicate: true},
+		{name: "jsonl_priority", jsonl: true, sharedID: true, duplicate: true},
+		{name: "mixed_sessions", jsonl: true},
+		{name: "invalid_archives", empty: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, acpDir := t.TempDir(), t.TempDir()
+			write := func(dir, name string, raw []byte) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), raw, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			writeArchive := func(name string, arch acpArchive) {
+				t.Helper()
+				raw, err := json.Marshal(arch)
+				if err != nil {
+					t.Fatal(err)
+				}
+				write(acpDir, name, raw)
+			}
+			now := time.Date(2026, 6, 2, 12, 0, 0, 0, time.Local)
+			first := now.AddDate(0, 0, -1)
+			id := "acp-1"
+			if tc.sharedID {
+				id = "s-1"
+			}
+			arch := acpArchive{ID: id, Preset: "claude", Cwd: "C:/work/acp-project", Updated: now,
+				Turns: []turn{
+					{Prompt: "你好", Final: "世界", Start: first},
+					{Prompt: "天地玄", Final: "宇宙洪", End: now},
+					{}, // Empty turns do not count as replies.
+				}}
+			if !tc.empty {
+				writeArchive("a.json", arch)
+			}
+			if tc.duplicate {
+				// Different text, dates and buckets expose mixing turns from copies.
+				arch.Preset, arch.Cwd = "duplicate", "C:/work/duplicate"
+				arch.Turns = []turn{
+					{Prompt: "不应计入", Final: "重复回合", Start: first.AddDate(0, 0, -1)},
+					{Prompt: "同样不计", Final: "另一回合", Start: now},
+				}
+				writeArchive("b.json", arch)
+			}
+			write(acpDir, "broken.json", []byte(`{"id":"`+id+`",`))
+			arch.ID = ""
+			writeArchive("empty-id.json", arch)
+			if tc.jsonl {
+				write(dir, "s.jsonl", []byte(usageSession))
+			}
+
+			wantTokens, wantReplies, wantSessions, wantEstimated := 0, 0, 0, 0
+			wantModels, wantProjects := map[string]int{}, map[string]int{}
+			wantDays := map[string]usageDay{}
+			addDay := func(date string, total, replies int) {
+				d := wantDays[date]
+				d.Total += total
+				d.Replies += replies
+				wantDays[date] = d
+			}
+			if !tc.empty && !tc.sharedID {
+				wantTokens, wantReplies, wantSessions, wantEstimated = 10, 2, 1, 2
+				wantModels["acp / claude"], wantProjects["acp-project"] = 10, 10
+				addDay("2026-06-01", 4, 1)
+				addDay("2026-06-02", 6, 1)
+			}
+			if tc.jsonl {
+				wantTokens += 375
+				wantReplies += 2
+				wantSessions++
+				wantModels["acme / acme-1"], wantModels["acme / acme-2"] = 135, 240
+				wantProjects["shop"] = 375
+				addDay("2026-06-01", 375, 2)
+			}
+			report := collectUsage([]string{dir}, acpDir, now)
+			if report.Total.Total != wantTokens || report.Replies != wantReplies ||
+				report.Sessions != wantSessions || report.Estimated != wantEstimated {
+				t.Errorf("tokens/replies/sessions/estimated = %d/%d/%d/%d, want %d/%d/%d/%d",
+					report.Total.Total, report.Replies, report.Sessions, report.Estimated,
+					wantTokens, wantReplies, wantSessions, wantEstimated)
+			}
+			for _, group := range []struct {
+				name    string
+				buckets []usageBucket
+				want    map[string]int
+			}{{"models", report.Models, wantModels}, {"projects", report.Projects, wantProjects}} {
+				if len(group.buckets) != len(group.want) {
+					t.Errorf("%s = %+v, want totals %v", group.name, group.buckets, group.want)
+				}
+				for _, b := range group.buckets {
+					wantCount := 1
+					if b.Name == "acp / claude" || b.Name == "acp-project" || b.Name == "shop" {
+						wantCount = 2
+					}
+					if total, ok := group.want[b.Name]; !ok || b.Total != total || b.Count != wantCount {
+						t.Errorf("%s bucket = %+v, want total %d, count %d", group.name, b, total, wantCount)
+					}
+				}
+			}
+			activeDays := 0
+			for _, d := range report.Days {
+				want := wantDays[d.Date]
+				if d.Total != want.Total || d.Replies != want.Replies {
+					t.Errorf("day %s = %d tokens/%d replies, want %d/%d", d.Date, d.Total, d.Replies, want.Total, want.Replies)
+				}
+				if d.Replies > 0 {
+					activeDays++
+				}
+			}
+			if activeDays != len(wantDays) {
+				t.Errorf("active days = %d, want %d", activeDays, len(wantDays))
+			}
+		})
+	}
+}
+
 // TestHeatLevel checks the four steps and the empty day.
 func TestHeatLevel(t *testing.T) {
 	cases := []struct{ total, max, want int }{
