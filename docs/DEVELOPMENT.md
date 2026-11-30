@@ -111,6 +111,15 @@ go run ./scripts pack
 
 本地构建是否嵌入 Web 取决于 `webassets/site/` 是否存在；完整桌面安装包需要先生成这些资源。正式分发由 CI 统一构建。
 
+本地生成自动更新清单还需现有更新公钥对应的私钥。NSGo 从当前进程的 `NSGO_UPDATES_KEY` 读取私钥内容，不会自动读取仓库旁的 `updates.key` 文件，也不能从 GitHub Actions Secret 下载私钥。维护者已有原私钥文件时，可将它放在被 Git 忽略的 `updates.key`，在当前 PowerShell 会话中加载后构建：
+
+```powershell
+$env:NSGO_UPDATES_KEY = (Get-Content -Raw -LiteralPath ./updates.key).Trim()
+go tool nsgo build -target windows_x64
+```
+
+未提供私钥时，桌面包仍可构建，但会提示未生成已签名的 appcast；这是本地未签名构建的预期结果。不要为消除提示重新生成密钥或替换发布公钥，现有安装包会拒绝其他密钥签名的更新。
+
 ### 发布工作流
 
 [`release.yml`](../.github/workflows/release.yml) 由 `nsgo-v*` 标签触发；稳定标签形式为 `nsgo-v<版本>`，Dev 标签形式为 `nsgo-v<版本>-dev.<序号>`。标签推送会创建 Release；手动工作流也支持只构建、不发布。
@@ -151,7 +160,7 @@ macOS 构建复用 Electron / `dev` 分支的同名仓库 Secrets，不需要另
 
 - 稳定版读取 `releases/download/nsgo-stable/appcast-<目标>.xml`，Dev 版读取 `nsgo-dev` 通道；两者使用独立的应用标识与数据目录。
 - 原生版的 Release 使用 `make_latest: false`，共享仓库的全局 Latest 留给 Electron。下载入口应明确指向原生版通道。
-- 更新公钥位于 `nsgo.yaml` 的 `updates.key`（另存 `updates.pub`）；私钥 `updates.key` 不入库。维护者可用 `go tool nsgo keygen updates` 生成密钥。
+- 更新公钥位于 `nsgo.yaml` 的 `updates.key`（另存 `updates.pub`）；私钥 `updates.key` 不入库。`go tool nsgo keygen updates` 仅用于首次建立更新通道；已有通道必须继续使用与现有公钥配对的私钥。
 - macOS / Windows 由 Sparkle / WinSparkle 安装更新，Linux / Android 由应用下载并验证签名后交给系统安装器。应用入口是「设置 → 关于 → 检查更新」或同名命令。
 - 本地没有更新私钥时，不生成 macOS / Windows appcast；开发构建不检查更新。发布工作流会核对各目标的 appcast，避免更新地址缺失。
 - Web 通过刷新页面更新；桌面版本与页面版本不一致时，会提示刷新。

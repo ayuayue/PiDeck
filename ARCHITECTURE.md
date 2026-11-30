@@ -10,7 +10,8 @@ Dependencies point down this list. A package may import a package below it when 
 | --- | --- | --- |
 | module root | NSGo bootstrap, platform-specific `Root`, window frame and shutdown | `client`, `crashlog`, `locales`, `workbench` |
 | `scripts` | Build and packaging commands, with the shared application version as fallback | `appinfo` |
-| `locales` | NSGo catalogs for native permission prompts | none |
+| `locales` | App languages, native permission prompts and dependency translation registration | `locales/fr`, `locales/ja`, `locales/ko`, `locales/ru`, `locales/zhhant` |
+| `locales/fr`, `locales/ja`, `locales/ko`, `locales/ru`, `locales/zhhant` | Language-specific translations supplied to NSGo dependency catalogs | none |
 | `internal/client` | Android, iOS, Web and desktop mobile preview | `alerts`, `assets`, `appinfo`, `apptext`, `remotewire`, `viewkit`, `viewkit/brands` |
 | `internal/workbench` | Desktop application and loopback server | shared packages, `sessionimport`, `schedule` |
 | `internal/mobilehost` | Headless pi host inside the optional Android Linux runtime; no UI or desktop services | `appinfo`, `apptext`, `remotewire` |
