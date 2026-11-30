@@ -165,7 +165,7 @@ def main():
         parser.error("build the companion APK with its debug keystore first")
     args.output.mkdir(parents=True, exist_ok=True)
     stem = "phone-ui" if args.phone_ui else "instrumentation"
-    checks = 7 if args.phone_ui else 8
+    checks = 7 if args.phone_ui else 9
     test_package = "dev.nsgo.pideckv2.runtime." + ("uitests" if args.phone_ui else "tests")
     test_class = "PhoneUiInstrumentation" if args.phone_ui else "RuntimeInstrumentation"
     marker = f"PIDECK_{'PHONE_UI' if args.phone_ui else 'RUNTIME'}_TESTS_PASSED={checks}"
