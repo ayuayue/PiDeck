@@ -301,18 +301,18 @@ func (a *app) effortPicker(s *session) core.Node {
 			}
 			// The file records the selection, not the model's supported levels.
 			colors := ui.ColorsOf(cx)
-			return core.View{TestID: "effort-picker", Label: apptext.T("思考等级 · %s", levelLabel(level)),
+			return core.View{TestID: "effort-picker", Label: apptext.T("思考等级 · %s", level),
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5,
 					Height: core.Pt(26), Padding: core.Symmetric(0, 7)},
 				Children: []core.Node{
 					ui.Icon(lucide.Brain, 12, colors.Muted),
-					core.Text{Content: levelLabel(level), MaxLines: 1,
+					core.Text{Content: level, MaxLines: 1,
 						Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Text)},
 				}}
 		}
 		options := make([]chat.Option, 0, len(levels))
 		for _, l := range levels {
-			options = append(options, chat.Option{ID: l, Label: levelLabel(l)})
+			options = append(options, chat.Option{ID: l, Label: l})
 		}
 		return chat.EffortPicker{
 			Label:  apptext.T("思考"),
@@ -325,9 +325,9 @@ func (a *app) effortPicker(s *session) core.Node {
 			Off:      true,
 			Tooltip: func() string {
 				if len(levels) == 1 {
-					return apptext.T("思考等级 · %s（该模型只有这一档）", levelLabel(s.thinking.Get()))
+					return apptext.T("思考等级 · %s（该模型只有这一档）", s.thinking.Get())
 				}
-				return apptext.T("思考等级 · %s", levelLabel(s.thinking.Get()))
+				return apptext.T("思考等级 · %s", s.thinking.Get())
 			},
 			TestID: "effort-picker",
 		}

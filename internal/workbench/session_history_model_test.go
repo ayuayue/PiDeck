@@ -57,7 +57,7 @@ func TestOpeningHistoryRestoresModelAndThinkingWithoutAgent(t *testing.T) {
 			if got := screen.Find("id:model-picker-name").Text; got != tt.model {
 				t.Errorf("model chip = %q, want %q", got, tt.model)
 			}
-			if !screen.Exists("id:effort-picker") || !strings.Contains(strings.Join(screen.Texts(), " "), levelLabel(tt.thinking)) {
+			if !screen.Exists("id:effort-picker") || !strings.Contains(strings.Join(screen.Texts(), " "), tt.thinking) {
 				t.Error("saved thinking level is not visible before the agent starts")
 			}
 			if s.hasAgent() || s.starting || s.readySig.GetUntracked() || s.piGeneration.Load() != 0 {

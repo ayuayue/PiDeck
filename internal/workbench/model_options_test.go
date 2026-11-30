@@ -65,6 +65,27 @@ func TestModelOptionsPickerBeforePi(t *testing.T) {
 	})
 }
 
+func TestComposerThinkingPickerShowsRawLevels(t *testing.T) {
+	a, screen, s := startModelOptionsApp(t)
+	onNativeUI(t, screen, a, func() {
+		s.levels.Set([]string{"off", "low", "high", "xhigh"})
+		s.thinking.Set("xhigh")
+	})
+
+	screen.Press("id:effort-picker")
+	screen.WaitFor("text:low", 5*time.Second)
+	for _, level := range []string{"off", "high", "xhigh"} {
+		if !screen.Exists("text:" + level) {
+			t.Errorf("thinking picker does not show raw level %q", level)
+		}
+	}
+	for _, translated := range []string{"高", "极高"} {
+		if screen.Exists("text:" + translated) {
+			t.Errorf("thinking picker unexpectedly translated raw level to %q", translated)
+		}
+	}
+}
+
 func TestModelOptionsRestoredSessionsOnlyUseCachedChoices(t *testing.T) {
 	a, screen, s := startModelOptionsApp(t)
 	onNativeUI(t, screen, a, func() {
