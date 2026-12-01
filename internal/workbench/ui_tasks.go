@@ -184,13 +184,7 @@ func (a *app) taskFormDialog() core.Node {
 func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Resource[agentFileSnapshot]) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		_ = a.taskRev.Get()
 		_ = a.langRev.Get()
-		editing := a.taskEditID.Get()
-		title := apptext.T("新建定时任务")
-		if editing != "" {
-			title = apptext.T("编辑定时任务")
-		}
 		fieldStyle := core.Style{Height: core.Pt(30), Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11.5, Overflow: core.Hidden,
 			Color: colors.Text(), PlaceholderColor: colors.Muted(), Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder()}
 		chip := func(on func() bool, label, testID string, press func()) core.Node {
@@ -252,15 +246,22 @@ func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Res
 			}
 			return out
 		}
-		presetsLoading := func() bool { return a.taskBackend.Get() == "acp" && presets.Loading() }
-		errText := a.taskErr.Get()
+		saveBusy := func() bool {
+			_ = a.taskRev.Get()
+			return a.taskSaving || (a.taskBackend.Get() == "acp" && presets.Loading())
+		}
 
 		return ui.Dialog{
 			Open:         a.taskFormOpen.Get,
 			OnOpenChange: func(open bool, _ base.Reason) { a.taskFormOpen.Set(open) },
-			Title:        title,
-			TestID:       "task-form",
-			Style:        core.Style{Width: a.dialogWidth(viewkit.DialogEditorWidth)},
+			TitleFunc: func() string {
+				if a.taskEditID.Get() != "" {
+					return apptext.T("编辑定时任务")
+				}
+				return apptext.T("新建定时任务")
+			},
+			TestID: "task-form",
+			Style:  core.Style{Width: a.dialogWidth(viewkit.DialogEditorWidth)},
 			Children: []core.Node{core.Scroll{TestID: "task-form-scroll", Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 				core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Right: scrollbarGutter, Bottom: 4}}, Children: []core.Node{
 					core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
@@ -314,8 +315,8 @@ func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Res
 					}},
 				}}}}},
 			Footer: []core.Node{core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 10}, Children: []core.Node{
-				core.Show{When: func() bool { return strings.TrimSpace(errText) != "" }, Then: func(*core.Scope) core.Node {
-					return core.Text{Content: a.taskErr.Get(), TestID: "task-form-error", Style: core.Style{FontSize: 10.5},
+				core.Show{When: func() bool { return strings.TrimSpace(a.taskErr.Get()) != "" }, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: a.taskErr.Get, TestID: "task-form-error", Style: core.Style{FontSize: 10.5},
 						StyleFunc: ui.Colored(colors.Danger)}
 				}},
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
@@ -327,7 +328,7 @@ func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Res
 					ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 						OnPress: func() { a.taskFormOpen.Set(false) }},
 					ui.Button{Text: apptext.T("保存任务"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "task-save",
-						Busy: presetsLoading, OnPress: func() { a.saveTaskForm(acpPresetOptions(presets)) }},
+						Busy: saveBusy, OnPress: func() { a.saveTaskForm(acpPresetOptions(presets)) }},
 				}},
 			}}},
 		}

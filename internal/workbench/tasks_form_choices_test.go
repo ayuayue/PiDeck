@@ -78,7 +78,7 @@ func TestTaskFormChoicesRejectUnreadPresets(t *testing.T) {
 		a.taskPreset.Set("")
 		a.saveTaskForm([]acpPreset{{ID: "first", Name: "First"}, {ID: "custom", Name: "Custom"}})
 	})
-	screen.Settle()
+	screen.WaitUntil(5*time.Second, func() bool { return len(a.taskList()) == 1 })
 	if list := a.taskList(); len(list) != 1 || list[0].ACPPreset != "first" {
 		t.Fatalf("empty preset saved as %+v, want the first published preset", list)
 	}

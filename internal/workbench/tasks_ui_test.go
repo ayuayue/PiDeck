@@ -63,7 +63,7 @@ func TestTaskFavoritesAgentWindows(t *testing.T) {
 	built.taskBackend.Set("pi")
 	built.taskEnabled.Set(true)
 	built.saveTaskForm(nil)
-	screen.Advance(100 * time.Millisecond)
+	screen.WaitUntil(5*time.Second, func() bool { return !built.taskSaving })
 	list := built.taskList()
 	if len(list) != 1 || list[0].Name != "每日整理" || list[0].Cron != "0 9 * * *" {
 		t.Fatalf("tasks = %+v", list)
@@ -81,6 +81,7 @@ func TestTaskFavoritesAgentWindows(t *testing.T) {
 	}
 	built.taskName.Set("每日整理（二）")
 	built.saveTaskForm(nil)
+	screen.WaitUntil(5*time.Second, func() bool { return !built.taskSaving })
 	if got := built.taskList(); len(got) != 1 || got[0].Name != "每日整理（二）" {
 		t.Fatalf("saving twice produced %+v", got)
 	}
@@ -95,6 +96,7 @@ func TestTaskFavoritesAgentWindows(t *testing.T) {
 	built.taskBackend.Set("acp")
 	built.taskPreset.Set("claude")
 	built.saveTaskForm(built.acpPresetList())
+	screen.WaitUntil(5*time.Second, func() bool { return !built.taskSaving })
 	list = built.taskList()
 	if len(list) != 1 || list[0].Backend != "acp" || list[0].ACPPreset != "claude" {
 		t.Fatalf("ACP task = %+v", list)

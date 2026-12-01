@@ -92,11 +92,15 @@ type app struct {
 	favWriteTail   chan []favoriteEntry // UI thread; pending durable snapshots
 
 	// Scheduled tasks: the list, run history and the editor's fields.
-	// taskMu guards the list the ticker and the UI both touch.
+	// taskMu guards snapshots, run reservations and the write chain, never disk
+	// work. Editor request identity belongs to the UI thread.
 	taskMu          sync.Mutex
 	tasks           []*scheduledTask
 	taskRuns        []taskRun
 	taskRunning     map[string]bool
+	taskWriteTail   chan tasksFile
+	taskFormSeq     uint64
+	taskSaving      bool
 	taskOpen        *core.Signal[bool]
 	taskFormOpen    *core.Signal[bool]
 	taskRev         *core.Signal[int]

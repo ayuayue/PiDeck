@@ -123,13 +123,27 @@ func (h *remoteHost) handleTaskAction(w http.ResponseWriter, r *http.Request) {
 		writeRemoteJSON(w, http.StatusNotFound, map[string]string{"error": "没有这个操作"})
 		return
 	}
+	var pending <-chan struct{}
 	ok := h.app.withUI(func() {
 		if action == "toggle" {
-			h.app.toggleTask(id, *body.Enabled)
+			pending = h.app.toggleTask(id, *body.Enabled)
 			return
 		}
-		h.app.runTaskNow(id)
+		pending = h.app.runTaskNow(id)
 	})
+	if ok && pending != nil {
+		// Keep the action/read ordering the phone already relies on, while
+		// waiting in this request goroutine instead of on the graph.
+		timer := time.NewTimer(3 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-pending:
+		case <-r.Context().Done():
+			return
+		case <-timer.C:
+			ok = false
+		}
+	}
 	if !ok {
 		writeRemoteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "界面正忙，请稍后再试"})
 		return

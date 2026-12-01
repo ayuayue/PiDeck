@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/ui"
 )
@@ -33,7 +34,7 @@ func TestTaskFormSaveFailurePreservesDraftAndSavedTasks(t *testing.T) {
 				a.taskPrompt.Set("original prompt")
 				a.saveTaskForm(nil)
 			})
-			screen.Settle()
+			screen.WaitUntil(5*time.Second, func() bool { return !a.taskSaving })
 			original := a.taskList()
 			path := filepath.Join(dir, "tasks.json")
 			raw, err := os.ReadFile(path)
@@ -53,7 +54,7 @@ func TestTaskFormSaveFailurePreservesDraftAndSavedTasks(t *testing.T) {
 				st.dir = blocked
 				a.saveTaskForm(nil)
 			})
-			screen.Settle()
+			screen.WaitUntil(5*time.Second, func() bool { return !a.taskSaving })
 			if a.taskErr.GetUntracked() == "" {
 				t.Fatal("failed persistence was reported as a successful save")
 			}
@@ -77,7 +78,7 @@ func TestTaskFormSaveFailurePreservesDraftAndSavedTasks(t *testing.T) {
 				st.dir = dir
 				a.saveTaskForm(nil)
 			})
-			screen.Settle()
+			screen.WaitUntil(5*time.Second, func() bool { return !a.taskSaving })
 			var saved tasksFile
 			raw, err = os.ReadFile(path)
 			if err != nil || json.Unmarshal(raw, &saved) != nil {
@@ -103,6 +104,29 @@ func TestTaskFormSaveFailurePreservesDraftAndSavedTasks(t *testing.T) {
 	}
 }
 
+func TestTaskFormSaveDefersPublicationUntilWriteResult(t *testing.T) {
+	screen, a := taskFormFixture(t, 960, 640, 1, false)
+	dir := t.TempDir()
+	var publishedInHandler bool
+	screen.Post(func() {
+		a.st = &store{dir: dir}
+		a.toaster = ui.NewToaster(a.cx)
+		a.taskBackend.Set("pi")
+		a.taskName.Set("background save")
+		a.taskPrompt.Set("saved prompt")
+		a.saveTaskForm(nil)
+		publishedInHandler = len(a.taskList()) != 0 || a.taskEditID.GetUntracked() != ""
+	})
+	screen.Settle()
+	if publishedInHandler {
+		t.Fatal("task save published in its input handler instead of returning before the worker result")
+	}
+	screen.WaitUntil(5*time.Second, func() bool { return !a.taskSaving })
+	if got := a.taskList(); len(got) != 1 || got[0].Name != "background save" {
+		t.Fatalf("background result was not published: %+v", got)
+	}
+}
+
 func TestTaskFileWriteErrors(t *testing.T) {
 	for _, mode := range []string{"missing-store", "parent-is-file", "destination-is-directory"} {
 		t.Run(mode, func(t *testing.T) {
@@ -120,9 +144,7 @@ func TestTaskFileWriteErrors(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			a.taskMu.Lock()
-			err := a.saveTasksLocked()
-			a.taskMu.Unlock()
+			err := writeTasks(a.tasksPath(), tasksFile{})
 			if err == nil {
 				t.Fatal("task persistence discarded a filesystem error")
 			}
@@ -156,7 +178,7 @@ func TestTaskMutationSaveFailurePreservesSavedTask(t *testing.T) {
 					a.toggleTask("original", false)
 				}
 			})
-			screen.Settle()
+			screen.WaitUntil(5*time.Second, func() bool { return taskQueueTail(a) == nil })
 			if got := a.taskList(); !reflect.DeepEqual(got, before) {
 				t.Fatalf("failed %s changed active tasks: %+v", name, got)
 			}
