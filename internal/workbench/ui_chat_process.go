@@ -416,16 +416,19 @@ func (a *app) processGroup(s *session, t func() turn, node processNode, latest f
 			LabelFunc: title,
 			TestID:    fmt.Sprintf("process-%s", node.id),
 			OnPress:   func(core.PressEvent) { s.toggleProc(key, auto()) },
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(26), Gap: 6,
-				Padding: core.Symmetric(0, 6), CornerRadius: 6, MinWidth: core.Pt(0)},
+			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
+				Padding: core.Symmetric(2, 6), CornerRadius: 6, MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style {
-				return core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, 2)}
+				return core.Style{MinHeight: core.Pt(max(a.processSizes().MinHeight, a.readingRowLine()+4)),
+					Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, 2)}
 			},
 			Children: []core.Node{
 				ui.IconOf(func() *core.SVG { return lucide.ListTree() }, 13, colors.Faint),
 				core.Text{ContentFunc: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style:     core.Style{FontSize: 12.5, FontWeight: ui.Medium, MinWidth: core.Pt(0), FlexShrink: 0},
-					StyleFunc: ui.Colored(colors.Muted)},
+					Style: core.Style{FontWeight: ui.Medium, MinWidth: core.Pt(0), FlexShrink: 1},
+					StyleFunc: func() core.Style {
+						return core.Style{FontSize: a.readingRowFont(), LineHeight: a.readingRowLine(), Color: colors.Muted()}
+					}},
 				// What the turn is doing now reads beside the counts, in its own
 				// tone: the counts say how much, this says what is happening.
 				core.Show{When: active, Then: func(cx *core.Scope) core.Node {
@@ -433,8 +436,10 @@ func (a *app) processGroup(s *session, t func() turn, node processNode, latest f
 						MinWidth: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 						ui.Spinner{Size: 10},
 						core.Text{ContentFunc: activeLabel, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style:     core.Style{FontSize: 12, MinWidth: core.Pt(0), FlexShrink: 1},
-							StyleFunc: ui.Colored(colors.Faint)},
+							Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 1},
+							StyleFunc: func() core.Style {
+								return core.Style{FontSize: a.readingDetailFont(), LineHeight: a.readingDetailLine(), Color: colors.Faint()}
+							}},
 					}}
 				}},
 				ui.IconOf(disclosure(open), 11, colors.Faint),
