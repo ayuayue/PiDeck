@@ -494,6 +494,7 @@ export const zhCN = {
 	"app.folderCreated": "文件夹已创建",
 	"app.fileCreateFailed": "创建失败：{error}",
 	"app.fileCopyDone": "已复制 {count} 个文件/文件夹",
+	"app.fileCopyDestinationExists": "复制失败：目标中已有同名文件或文件夹，请先改名或换一个目录",
 	"app.fileMoveDone": "已移动 {count} 个文件/文件夹",
 	"app.filePasteFailed": "粘贴失败：{error}",
 	"tabs.new": "新建会话",

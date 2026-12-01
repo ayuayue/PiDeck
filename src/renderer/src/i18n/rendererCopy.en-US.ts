@@ -497,6 +497,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"app.folderCreated": "Folder created",
 	"app.fileCreateFailed": "Failed to create: {error}",
 	"app.fileCopyDone": "Copied {count} files/folders",
+	"app.fileCopyDestinationExists": "Copy failed: A file or folder with the same name already exists. Rename it or choose a different folder.",
 	"app.fileMoveDone": "Moved {count} files/folders",
 	"app.filePasteFailed": "Paste failed: {error}",
 	"tabs.new": "New session",

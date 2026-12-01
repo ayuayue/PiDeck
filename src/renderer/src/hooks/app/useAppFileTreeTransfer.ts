@@ -2,6 +2,7 @@ import { t } from "../../i18n";
 import type { FileTreeNode } from "../../../../shared/types";
 import type { NoticeKind } from "../../utils/notice";
 import type { PiDesktopApi } from "../../../../preload";
+import { formatIpcError } from "../../utils/ipcError";
 
 /** 文件树右键菜单：坐标 + 命中的节点（null = 关闭菜单）。 */
 export type FileTreeMenuRequest = { x: number; y: number; node: FileTreeNode } | null;
@@ -42,7 +43,7 @@ export function useAppFileTreeTransfer(deps: AppFileTreeTransferDeps): AppFileTr
 		}
 	};
 
-	const copyInto = (paths: string[], targetDir: string, failureMessage: (error: unknown) => string) => {
+	const copyInto = (paths: string[], targetDir: string, failureMessage: (message: string) => string) => {
 		void api.files
 			.copy(paths, targetDir)
 			.then(() => {
@@ -50,7 +51,8 @@ export function useAppFileTreeTransfer(deps: AppFileTreeTransferDeps): AppFileTr
 				showToast(t("app.fileCopyDone", { count: paths.length }), 2000);
 			})
 			.catch((error) => {
-				showToast(failureMessage(error), 4000);
+				const message = formatIpcError(error);
+				showToast(message === "PROJECT_FILE_COPY_DESTINATION_EXISTS" ? t("app.fileCopyDestinationExists") : failureMessage(message), 4000);
 			});
 	};
 
@@ -67,13 +69,13 @@ export function useAppFileTreeTransfer(deps: AppFileTreeTransferDeps): AppFileTr
 				}
 			}
 			if (paths.length === 0) return;
-			copyInto(paths, targetDir, (error) => (error instanceof Error ? error.message : String(error)));
+			copyInto(paths, targetDir, (message) => message);
 		},
 		onPasteFiles: (targetDir) => {
 			// 粘贴：从系统剪贴板读取资源管理器复制的文件路径，复制到目标目录
 			try {
 				const paths = api.files.getClipboardPaths();
-				if (paths.length > 0) copyInto(paths, targetDir, (error) => t("app.filePasteFailed", { error: error instanceof Error ? error.message : String(error) }));
+				if (paths.length > 0) copyInto(paths, targetDir, (error) => t("app.filePasteFailed", { error }));
 			} catch {
 				/* 剪贴板不可用 */
 			}
