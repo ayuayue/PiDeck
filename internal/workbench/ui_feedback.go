@@ -90,57 +90,71 @@ func (a *app) openFeedbackIssue() {
 
 // feedbackDialog is the form, the report and the three ways to send it.
 func (a *app) feedbackDialog() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		_ = a.langRev.Get()
-		report := a.feedbackReport.Get()
-		field := core.Style{Padding: core.Symmetric(8, 10), CornerRadius: 8, FontSize: 12.5, LineHeight: 18,
-			Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), Color: colors.Text()}
-		return ui.Dialog{
-			Open:         a.feedbackOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { a.feedbackOpen.Set(open) },
-			Title:        apptext.T("问题反馈"),
-			Description:  apptext.T("写清现象和复现步骤。报告只有环境与日志，不含对话内容。"),
-			TestID:       "feedback-dialog",
-			Style:        core.Style{Width: a.dialogWidth(), MaxHeight: core.Pt(620)},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-					ui.Text(apptext.T("问题描述"), 10.5, ui.Medium, colors.Muted),
-					core.Input{Value: a.feedbackText.Get, OnChange: a.feedbackText.Set, Multiline: true,
-						Placeholder: apptext.T("例如：点了导出没反应，第二次就好了"), Label: apptext.T("问题描述"), TestID: "feedback-text",
-						Style: core.Style{Height: core.Pt(84), Padding: core.Symmetric(8, 10), CornerRadius: 8,
-							Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(),
-							Color: colors.Text(), FontSize: 12.5, LineHeight: 18},
-						StyleFunc: func() core.Style {
-							return core.Style{PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}
+	return core.Func(func(cx *core.Scope) core.Node {
+		input := core.NewHolder(cx, func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			return core.Input{Value: a.feedbackText.Get, OnChange: a.feedbackText.Set, Multiline: true,
+				PlaceholderFunc: func() string {
+					a.langRev.Get()
+					return apptext.T("例如：点了导出没反应，第二次就好了")
+				},
+				LabelFunc: func() string { a.langRev.Get(); return apptext.T("问题描述") }, TestID: "feedback-text",
+				Style: core.Style{Height: core.Pt(84), Padding: core.Symmetric(8, 10), CornerRadius: 8,
+					BorderWidth: 1, FontSize: 12.5, LineHeight: 18},
+				StyleFunc: func() core.Style {
+					return core.Style{Background: colors.Field(), BorderColor: colors.FieldBorder(), Color: colors.Text(),
+						PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}
+				}}
+		})
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			_ = a.langRev.Get()
+			report := a.feedbackReport.Get()
+			field := core.Style{Padding: core.Symmetric(8, 10), CornerRadius: 8, FontSize: 12.5, LineHeight: 18,
+				Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), Color: colors.Text()}
+			return ui.Dialog{
+				Open:         a.feedbackOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { a.feedbackOpen.Set(open) },
+				Title:        apptext.T("问题反馈"),
+				Description:  apptext.T("写清现象和复现步骤。报告只有环境与日志，不含对话内容。"),
+				TestID:       "feedback-dialog",
+				StyleFunc: func() core.Style {
+					return core.Style{Width: a.dialogWidth(), MaxHeight: dialogHeight(cx, 620)}
+				},
+				Children: []core.Node{a.scrollStashFor("feedbackDialog:body").Bind(cx, core.Scroll{
+					TestID: "feedback-body", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)},
+					Children: []core.Node{core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+						core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+							ui.Text(apptext.T("问题描述"), 10.5, ui.Medium, colors.Muted), input.Place(),
 						}},
-				}},
-				core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-						ui.Text(apptext.T("诊断报告"), 10.5, ui.Medium, colors.Muted),
-						core.View{Style: core.Style{FlexGrow: 1}},
-						ui.Button{Text: apptext.T("重新生成"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "feedback-refresh",
-							OnPress: func() { a.feedbackReport.Set(a.diagnosticText()) }},
-						ui.Button{Text: apptext.T("复制"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "feedback-copy",
-							OnPress: func() { a.copyFeedbackReport() }},
-						ui.Button{Text: apptext.T("导出诊断包"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "feedback-bundle",
-							Busy: a.diagnosticsExporting.Get, BusyLabel: apptext.T("正在导出…"), OnPress: a.exportDiagnostics},
-					}},
-					a.scrollStashFor("feedbackDialog:1").Bind(cx, core.Scroll{TestID: "feedback-report", Style: core.Style{MaxHeight: core.Pt(220)}, Children: []core.Node{
-						core.View{Style: field.Merge(core.Style{Padding: core.All(9)}), Children: []core.Node{
-							core.Text{Content: report, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10.5, LineHeight: 15},
-								StyleFunc: ui.Colored(colors.Muted)},
+						core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+							core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+								ui.Text(apptext.T("诊断报告"), 10.5, ui.Medium, colors.Muted),
+								core.View{Style: core.Style{FlexGrow: 1}},
+								ui.Button{Text: apptext.T("重新生成"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "feedback-refresh",
+									OnPress: func() { a.feedbackReport.Set(a.diagnosticText()) }},
+								ui.Button{Text: apptext.T("复制"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "feedback-copy",
+									OnPress: func() { a.copyFeedbackReport() }},
+								ui.Button{Text: apptext.T("导出诊断包"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "feedback-bundle",
+									Busy: a.diagnosticsExporting.Get, BusyLabel: apptext.T("正在导出…"), OnPress: a.exportDiagnostics},
+							}},
+							a.scrollStashFor("feedbackDialog:1").Bind(cx, core.Scroll{TestID: "feedback-report", Style: core.Style{MaxHeight: core.Pt(220)}, Children: []core.Node{
+								core.View{Style: field.Merge(core.Style{Padding: core.All(9)}), Children: []core.Node{
+									core.Text{Content: report, TestID: "feedback-report-text", Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10.5, LineHeight: 15},
+										StyleFunc: ui.Colored(colors.Muted)},
+								}},
+							}}),
 						}},
-					}}),
-				}},
-				ui.Text(apptext.T("打开 Issue 前会先把报告复制到剪贴板：GitHub 收不了太长的链接。"), 10.5, ui.Regular, colors.Faint),
-			}}},
-			Footer: []core.Node{
-				ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-					OnPress: func() { a.feedbackOpen.Set(false) }},
-				ui.Button{Text: apptext.T("打开 GitHub Issue"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall,
-					OnPress: func() { a.openFeedbackIssue() }},
-			},
-		}
+						ui.Text(apptext.T("打开 Issue 前会先把报告复制到剪贴板：GitHub 收不了太长的链接。"), 10.5, ui.Regular, colors.Faint),
+					}}},
+				})},
+				Footer: []core.Node{
+					ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "feedback-close",
+						OnPress: func() { a.feedbackOpen.Set(false) }},
+					ui.Button{Text: apptext.T("打开 GitHub Issue"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "feedback-issue",
+						OnPress: func() { a.openFeedbackIssue() }},
+				},
+			}
+		})
 	})
 }
