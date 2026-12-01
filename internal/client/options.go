@@ -82,7 +82,7 @@ func (a *mobileApp) modelLabel() string {
 	name := opts.Model
 	for _, m := range opts.Models {
 		if m.ID == opts.Model {
-			name = m.Name
+			name = modelName(m)
 			break
 		}
 	}
@@ -90,6 +90,23 @@ func (a *mobileApp) modelLabel() string {
 		return apptext.T("模型")
 	}
 	return name
+}
+
+// backendLabel uses the desktop's name, with pi as the new-session default.
+func (a *mobileApp) backendLabel() string {
+	opts := a.options.Get()
+	for _, b := range opts.Backends {
+		if b.ID == opts.Backend {
+			return b.Name
+		}
+	}
+	if opts.BackendName != "" {
+		return opts.BackendName
+	}
+	if strings.HasPrefix(opts.Backend, "acp:") {
+		return "ACP"
+	}
+	return "pi"
 }
 
 // thinkingLabel is the open session's reasoning level, or the word for the
@@ -151,11 +168,21 @@ func (a *mobileApp) openOptions() {
 }
 
 func (a *mobileApp) openComposerOptions(thinking bool) {
+	a.optionsBackend.Set(false)
+	a.optionsThinking.Set(thinking)
+	a.showSessionOptions()
+}
+
+func (a *mobileApp) openBackendOptions() {
+	a.optionsBackend.Set(true)
+	a.showSessionOptions()
+}
+
+func (a *mobileApp) showSessionOptions() {
 	id := a.active.GetUntracked()
 	if id == "" {
 		return
 	}
-	a.optionsThinking.Set(thinking)
 	a.scrollStashFor("optionsSheet:1").Reset()
 	a.optionsOpen.Set(true)
 	a.loadOptions(id)
@@ -169,6 +196,14 @@ func (a *mobileApp) openInitOptions() {
 }
 
 func (a *mobileApp) openInitComposerOptions(thinking bool) {
+	a.prepareInitOptions(func() { a.openComposerOptions(thinking) })
+}
+
+func (a *mobileApp) openInitBackendOptions() {
+	a.prepareInitOptions(a.openBackendOptions)
+}
+
+func (a *mobileApp) prepareInitOptions(open func()) {
 	client := a.client
 	project := a.initProjectPath()
 	switch {
@@ -204,7 +239,7 @@ func (a *mobileApp) openInitComposerOptions(thinking bool) {
 			a.draft.Set(draft)
 			a.pending.Set(pending)
 			a.refreshState()
-			a.openComposerOptions(thinking)
+			open()
 		})
 	}()
 }
@@ -301,6 +336,9 @@ func (a *mobileApp) optionsSheet() core.Node {
 		Open:         func() bool { return a.optionsOpen.Get() },
 		OnOpenChange: func(open bool, _ base.Reason) { a.optionsOpen.Set(open) },
 		TitleFunc: func() string {
+			if a.optionsBackend.Get() {
+				return apptext.T("后端")
+			}
 			if a.optionsThinking.Get() {
 				return apptext.T("思考等级")
 			}
@@ -321,6 +359,9 @@ func (a *mobileApp) optionsSheet() core.Node {
 			sections := []core.Node{models, levels}
 			if a.optionsThinking.Get() {
 				sections = []core.Node{levels, models}
+			}
+			if a.optionsBackend.Get() {
+				sections = nil
 			}
 			sections = append([]core.Node{core.Dynamic(a.optionsReadStatus)}, sections...)
 			sections = append(sections, core.Dynamic(func(cx *core.Scope) core.Node {
@@ -552,6 +593,7 @@ func (a *mobileApp) backendSection(cx *core.Scope, opts remotewire.Options) core
 			}
 			a.chooseBackend(backend)
 		}, Role: core.RoleButton, Label: backend.Name, TestID: "mobile-backend-row",
+			Disabled: func() bool { return disabled },
 			StyleFunc: func() core.Style {
 				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44),
 					Padding: core.Symmetric(0, 8), CornerRadius: 7, Transition: viewkit.PressMotion,

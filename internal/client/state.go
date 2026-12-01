@@ -244,11 +244,12 @@ type mobileApp struct {
 	removePath *core.Signal[string]
 
 	// options are the open session's models and thinking levels, shown in
-	// the sheet over optionsOpen; optionsThinking puts levels first and
-	// optionsQuery filters its model list.
+	// the sheet over optionsOpen; optionsBackend shows only backends,
+	// optionsThinking puts levels first, and optionsQuery filters models.
 	options         *core.Signal[remotewire.Options]
 	optionsOpen     *core.Signal[bool]
 	optionsThinking *core.Signal[bool]
+	optionsBackend  *core.Signal[bool]
 	optionsQuery    *core.Signal[string]
 	optionsBusy     *core.Signal[bool]
 	optionsErr      *core.Signal[string]
@@ -413,6 +414,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		options:             core.NewSignalFunc(cx, remotewire.Options{}, sameOptions),
 		optionsOpen:         core.NewSignal(cx, false),
 		optionsThinking:     core.NewSignal(cx, false),
+		optionsBackend:      core.NewSignal(cx, false),
 		optionsQuery:        core.NewSignal(cx, ""),
 		optionsBusy:         core.NewSignal(cx, false),
 		optionsErr:          core.NewSignal(cx, ""),
