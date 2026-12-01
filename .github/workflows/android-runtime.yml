@@ -36,7 +36,7 @@ jobs:
         run: |
           test -x "$JAVA_HOME_17_X64/bin/java"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
       - name: Focused host and extension tests
         run: |
           go test ./internal/mobilehost -count=1 -timeout=120s

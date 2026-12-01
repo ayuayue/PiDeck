@@ -20,7 +20,7 @@
 
 | 编号 | 约束 | 判定方式 |
 | --- | --- | --- |
-| H1 | `internal/sessionimport` 所有 Go 文件及 `internal/workbench` 生产文件以 `//go:build` 排除 `js`、`android`、`ios`。通用桌面文件用 `//go:build !js && !android && !ios`。 | `TestDesktopBuildConstraints` 验证平台排除 |
+| H1 | `internal/sessionimport` 与 `internal/workbench` 的所有 Go 文件（含测试）以 `//go:build` 排除 `js`、`android`、`ios`。通用桌面文件用 `//go:build !js && !android && !ios`。 | `TestDesktopBuildConstraints` 验证平台排除 |
 | H2 | 依赖遵循架构表。新增包先说明边界与影响，同步 `ARCHITECTURE.md` 与 `internal/architecture/structure_test.go` 的 `dependencies`。 | `TestDependencyLayers` |
 | H3 | 生产 Go 文件至多 800 行，测试文件至多 1000 行。超过 400 行且出现第二种职责时拆分。 | `TestSourceFileSize` 与职责审查 |
 | H4 | 客户端通过 HTTP 使用宿主服务。`internal/client` 禁止依赖 `workbench`、`sessionimport`、SQLite、`os/exec` 或其他桌面能力。 | `TestDependencyLayers` 与桌面依赖审查 |

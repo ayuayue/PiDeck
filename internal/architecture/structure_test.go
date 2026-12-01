@@ -148,13 +148,6 @@ func TestDesktopBuildConstraints(t *testing.T) {
 		if src.dir != "internal/workbench" && src.dir != "internal/sessionimport" {
 			continue
 		}
-		// Workbench tests belong to a package that has many production files;
-		// the Go tool ignores the directory when those files are excluded.
-		// Every sessionimport source is desktop-only, so an untagged test would
-		// make web and mobile vet see a package whose declarations are absent.
-		if src.dir == "internal/workbench" && strings.HasSuffix(src.path, "_test.go") {
-			continue
-		}
 		var expr constraint.Expr
 		for _, line := range strings.Split(string(src.raw), "\n") {
 			if strings.HasPrefix(line, "//go:build ") {
