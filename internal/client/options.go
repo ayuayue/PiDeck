@@ -306,6 +306,13 @@ func (a *mobileApp) optionsSheet() core.Node {
 			}
 			return apptext.T("选择模型")
 		},
+		// Dialog couples backdrop dismissal to its sheet pan. Android's
+		// ancestor pan claims vertical moves before the native list can scroll.
+		// Keep dismissal explicit so the scroll view owns both drag directions.
+		NoCloseOnBackdropPress: true,
+		NoGrabber:              true,
+		Trailing: []core.Node{a.pressIcon(lucide.X, apptext.T("关闭"), 44, 16, nil,
+			func() { a.optionsOpen.Set(false) }, "mobile-options-close")},
 		TestID: "mobile-options-sheet",
 		Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(420)},
 		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {

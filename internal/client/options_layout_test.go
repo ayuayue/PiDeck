@@ -29,7 +29,9 @@ func TestMobileOptionChipsPrioritizeSelection(t *testing.T) {
 				a.options.Set(mobileOptionsFixture())
 				return core.View{Children: []core.Node{a.composer(cx), a.optionsSheet()}}
 			}, nsgotest.Size(320, 568), nsgotest.Environment(core.Environment{ReduceMotion: true}))
+			shot(app, "mobile/composer-"+chip)
 			app.Press("id:" + chip)
+			shot(app, "mobile/picker-"+chip)
 			target, other := "mobile-model-row", "mobile-level"
 			if chip == "mobile-thinking" {
 				target, other = other, target
@@ -51,6 +53,49 @@ func TestMobileOptionChipsPrioritizeSelection(t *testing.T) {
 			app.Press("id:" + chip)
 			if offset := app.Find("id:mobile-options-scroll").Offset.Y; offset != 0 {
 				t.Fatalf("reopening %s retained offset %v instead of showing its choices", chip, offset)
+			}
+		})
+	}
+}
+
+// Android activates ancestor sheet pans before its native ScrollView sees a
+// move. Check the mounted gesture path as well as the headless drag behavior.
+func TestMobileOptionsFingerScroll(t *testing.T) {
+	for _, thinking := range []bool{false, true} {
+		t.Run(fmt.Sprintf("thinking=%v", thinking), func(t *testing.T) {
+			t.Setenv("PIDECK_V2_HOME", t.TempDir())
+			t.Setenv("PIDECK_V2_LANG", "zh-CN")
+			var a *mobileApp
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				a = newMobileApp(cx)
+				a.options.Set(mobileOptionsFixture())
+				a.optionsThinking.Set(thinking)
+				a.optionsOpen.Set(true)
+				return a.optionsSheet()
+			}, nsgotest.Size(320, 568), nsgotest.Environment(core.Environment{Idiom: core.IdiomPhone, ReduceMotion: true}))
+			for p := app.Find("id:mobile-model-row >> nth=2"); p != nil; p = p.Parent {
+				if p.Events.Has(nsgotest.EventPan) {
+					t.Fatalf("picker ancestor %d intercepts native list drags", p.ID)
+				}
+			}
+			app.Drag("id:mobile-model-row >> nth=2", core.Point{Y: -80})
+			if !a.optionsOpen.GetUntracked() {
+				t.Fatal("dragging a model dismissed the picker")
+			}
+			if offset := app.Find("id:mobile-options-scroll").Offset.Y; offset <= 0 {
+				t.Fatalf("dragging a model did not scroll the list: offset=%v", offset)
+			}
+			app.Drag("id:mobile-options-scroll", core.Point{Y: 60})
+			if !a.optionsOpen.GetUntracked() {
+				t.Fatal("scrolling back dismissed the picker")
+			}
+			close := app.Find("id:mobile-options-close").WindowFrame()
+			if close.Size.Width < 44 || close.Size.Height < 44 || close.Origin.Y < 0 || close.Origin.Y+close.Size.Height > 568 {
+				t.Fatalf("close action is not a reachable touch target: %v", close)
+			}
+			app.Press("id:mobile-options-close")
+			if a.optionsOpen.GetUntracked() {
+				t.Fatal("close action left the picker open")
 			}
 		})
 	}

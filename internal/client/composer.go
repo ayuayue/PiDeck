@@ -115,7 +115,7 @@ func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Nod
 		var left []core.Node
 		if src.openOptions != nil {
 			left = append(left,
-				a.composerChip(lucide.Cpu, a.modelLabel(), apptext.T("选择模型"), "mobile-model", func() { src.openOptions(false) }),
+				a.composerChip(nil, a.modelLabel(), apptext.T("选择模型"), "mobile-model", func() { src.openOptions(false) }),
 				a.composerChip(lucide.Brain, a.thinkingLabel(), apptext.T("思考等级"), "mobile-thinking", func() { src.openOptions(true) }),
 				a.usageChip())
 		}
@@ -155,23 +155,26 @@ func (a *mobileApp) modeChip(mode string) core.Node {
 		}}
 }
 
-// composerChip is one small control of the toolbar: a glyph and its words in
-// a soft pill. label is what it shows, name what assistive technology reads
-// for it.
+// composerChip keeps the choices visually light while retaining a full touch
+// target. The chevron distinguishes the current value from a passive label.
 func (a *mobileApp) composerChip(icon func() *core.SVG, label, name, testID string, press func()) core.Node {
 	colors := ui.ColorsOf(a.cx)
+	var children []core.Node
+	if icon != nil {
+		children = append(children, ui.Icon(icon, 13, colors.Muted))
+	}
+	children = append(children,
+		core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			Style:     core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(144), FontSize: 12, FontWeight: ui.Medium},
+			StyleFunc: ui.Colored(colors.Text)},
+		ui.Icon(lucide.ChevronDown, 11, colors.Faint))
 	return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: name, TestID: testID,
 		StyleFunc: func() core.Style {
-			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(44),
+			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinHeight: core.Pt(44),
 				MinWidth: core.Pt(44), FlexShrink: 1,
-				Padding: core.Symmetric(0, 8), CornerRadius: 13, Background: colors.Inset(), Transition: viewkit.PressMotion,
+				Padding: core.Symmetric(0, 6), CornerRadius: 8, Transition: viewkit.PressMotion,
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-		},
-		Children: []core.Node{
-			ui.Icon(icon, 11.5, colors.Muted),
-			core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(104), FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
-		}}
+		}, Children: children}
 }
 
 // composerIcon is a toolbar button of a glyph alone.
