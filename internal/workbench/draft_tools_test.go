@@ -39,7 +39,7 @@ func draftToolFixture(t *testing.T) (*nsgotest.App, *app, *session) {
 			core.View{Style: core.Style{FlexGrow: 1}},
 			ui.Input{Value: s.draft.Get, OnChange: s.draft.Set, Label: "Draft", TestID: "draft-tool-input"},
 			a.composerToolsMenu(s, s.toolsOpen),
-			a.draftChangeBar(s), a.promptTemplateDialog(), a.translationDialog(),
+			a.promptTemplateDialog(), a.translationDialog(),
 		}}
 	}, nsgotest.Size(1100, 760))
 	t.Cleanup(a.closeDiag)
@@ -156,10 +156,12 @@ func TestDraftToolsPreserveEditsWhileWaiting(t *testing.T) {
 				if change == nil || change.Applied || change.After == "" {
 					t.Fatalf("late result is not recoverable: %+v", change)
 				}
+				screen.Press("id:composer-tools")
 				screen.Press("id:draft-change-apply")
 				if got := s.draft.GetUntracked(); got != change.After {
 					t.Fatalf("explicit apply = %q, want %q", got, change.After)
 				}
+				screen.Press("id:composer-tools")
 				screen.Press("id:draft-change-undo")
 				if got := s.draft.GetUntracked(); got != next {
 					t.Fatalf("undo = %q, want latest draft %q", got, next)
@@ -173,6 +175,7 @@ func TestDraftChangeUndoDoesNotOverwriteNewEdits(t *testing.T) {
 	screen, a, s := draftToolFixture(t)
 	s.draft.Set("  original\n")
 	a.offerDraftChange(s, "  original\n", "enhanced")
+	screen.Press("id:composer-tools")
 	screen.WaitFor("id:draft-change-undo", time.Second)
 	s.draft.Set("kept editing")
 	a.undoDraftChange(s)

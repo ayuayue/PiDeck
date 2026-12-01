@@ -32,10 +32,12 @@ func TestChatMessageActions(t *testing.T) {
 	if s.draft.GetUntracked() != "unfinished draft" {
 		t.Fatal("restoring a prompt replaced the unsent draft")
 	}
+	screen.Press("id:composer-tools")
 	screen.Press("id:draft-change-apply")
 	if s.draft.GetUntracked() != s.turns.GetUntracked()[0].Prompt {
 		t.Fatalf("restored prompt = %q", s.draft.GetUntracked())
 	}
+	screen.Press("id:composer-tools")
 	screen.Press("id:draft-change-undo")
 	if s.draft.GetUntracked() != "unfinished draft" {
 		t.Fatal("restoring a prompt could not be undone")

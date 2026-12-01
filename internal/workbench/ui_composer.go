@@ -507,6 +507,7 @@ func (a *app) composerToolsMenu(s *session, open *core.Signal[bool]) core.Node {
 			toolRow("predict", "prompt-predict", lucide.TextCursorInput, apptext.T("续写"),
 				apptext.T("在输入框里续写草稿的下一句。"), func() { a.predictDraft(s) }),
 			composerDivider(cx), template,
+			a.draftChangeActions(cx, s, open),
 		}}
 	}, "composer-tools-menu")
 }
