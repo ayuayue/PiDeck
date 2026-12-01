@@ -26,17 +26,27 @@ class AndroidBuildTests(unittest.TestCase):
         with mock.patch.object(builder, "prepare_tool", side_effect=ValueError("javac failed")), \
              mock.patch.object(builder, "run") as run:
             with self.assertRaisesRegex(ValueError, "javac failed"):
-                builder.main(["build", "-target", "android_arm64"])
+                builder.main(["build", "-target", "android_x64"])
             run.assert_not_called()
 
     def test_forwards_release_flags_and_keeps_the_rebuilt_tool(self):
-        arguments = ["build", "-target", "android_arm64", "-version", "2.1.0", "-keystore", "release.p12"]
+        arguments = ["build", "-target", "android_x64", "-version", "2.1.0", "-keystore", "release.p12"]
         with mock.patch.object(builder, "prepare_tool", return_value=Path("rebuilt-nsgo")), \
              mock.patch.object(builder, "run") as run:
             self.assertEqual(builder.main(arguments), 0)
             call = run.call_args
             self.assertEqual(call.args[0], [Path("rebuilt-nsgo"), *arguments])
             self.assertEqual(call.kwargs["env"]["NSGO_NO_DELEGATE"], "1")
+
+    def test_phone_build_routes_through_the_local_remote_packager(self):
+        import build_android_local
+        for target in (["-target", "android_arm64"], ["-target=android_arm64"]):
+            arguments = ["build", *target, "-version", "2.1.0", "-keystore", "release.p12", "-installers=false"]
+            with mock.patch.object(build_android_local, "build", return_value=0) as build, \
+                 mock.patch.object(builder, "prepare_tool") as prepare:
+                self.assertEqual(builder.main(arguments), 0)
+                self.assertEqual(build.call_args.args[0], arguments)
+                prepare.assert_not_called()
 
     def test_runtime_jar_is_deterministic_and_carries_licenses(self):
         with tempfile.TemporaryDirectory() as temporary:

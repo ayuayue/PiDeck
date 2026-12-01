@@ -28,6 +28,7 @@ type mobileSaved struct {
 	Language   string         `json:"language,omitempty"`
 	Appearance string         `json:"appearance,omitempty"`
 	Project    string         `json:"project,omitempty"`
+	Local      bool           `json:"local,omitempty"`
 	// Sound is the phone's own alert: whether it plays when a turn ends or
 	// waits for an answer, and which built-in it plays. It is a device
 	// preference, like the ring volume, so it stays here rather than
@@ -46,6 +47,7 @@ type mobileRecent struct {
 
 type mobileApp struct {
 	cx             *core.Scope
+	local          mobileLocalRuntime
 	saveGeneration atomic.Uint64
 	saveWriteMu    sync.Mutex
 	// scrolls are the offsets of scroll views under a Dynamic, by key: a
@@ -309,6 +311,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 	apptext.SetLanguage(apptext.ResolveLanguage(setting, cx.Env().Locale()))
 	a := &mobileApp{
 		cx:                  cx,
+		local:               newMobileLocalRuntime(cx),
 		features:            newMobileSessionFeatures(cx),
 		server:              core.NewSignal(cx, ""),
 		recent:              core.NewSignalFunc(cx, []mobileRecent(nil), nil),
@@ -504,12 +507,22 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		// link still holds its token for a second try.
 		a.pendingRoute = entry.Route
 	}
+	a.local.remote = mobileRecent{Server: saved.Server, Token: saved.Token}
+	a.local.project = saved.Project
+	a.local.mode.Set(localRuntimeEnabled() && saved.Local)
+	if a.local.mode.GetUntracked() {
+		a.initProject.Set("")
+		a.local.connectNext = true
+		a.local.startNext = true
+	}
 	if saved.Server != "" || len(saved.Recent) > 0 {
 		a.recent.Set(saved.Recent)
 		if saved.Server != "" {
 			a.server.Set(saved.Server)
 			a.token.Set(saved.Token)
-			a.connect()
+			if !a.local.mode.GetUntracked() {
+				a.connect()
+			}
 		}
 	}
 	// A page keeps the open session in its address, so a reload, a bookmark

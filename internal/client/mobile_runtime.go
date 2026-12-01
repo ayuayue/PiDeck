@@ -9,10 +9,7 @@ import (
 	"example.com/pideck/internal/apptext"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/mobile"
-	"github.com/nsgo-dev/nsgo/ui"
 )
-
-const runtimeAPKName = "PiDeck-Runtime-android-arm64.apk"
 
 // parseRuntimeLink accepts only the companion's fixed loopback endpoint. The
 // outer URL is untrusted even when another installed app supplies it.
@@ -84,30 +81,9 @@ func bindRuntimeLinks(a *mobileApp) {
 	})
 }
 
-// runtimeConnectView adds the Android-only entry without changing the existing
-// remote connection form or introducing process execution into the client.
 func (a *mobileApp) runtimeConnectView(cx *core.Scope) core.Node {
-	if runtime.GOOS != "android" {
-		return a.connectView(cx)
+	if localRuntimeEnabled() && a.local.mode.Get() {
+		return a.localRuntimePage(cx)
 	}
-	colors := ui.ColorsOf(cx)
-	open := func(link string) {
-		cx.OpenURL(link, func(ok bool) {
-			if !ok {
-				cx.Post(func() { a.err.Set(apptext.T("请先安装并打开 PiDeck Runtime，再安装本机运行环境。")) })
-			}
-		})
-	}
-	return core.View{Style: ui.FillRest, Children: []core.Node{
-		core.View{TestID: "mobile-local-runtime", Style: core.Style{Padding: core.Symmetric(6, 16), PaddingEnv: core.EnvEdges{Top: core.EnvSafeArea}, Gap: 5}, Children: []core.Node{
-			ui.Text(apptext.T("本机运行（Android）"), 12, ui.Semibold, colors.Text),
-			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{
-				ui.Button{Text: apptext.T("打开运行器"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mobile-runtime-open", OnPress: func() { open("pideck-runtime://open") }},
-				ui.Button{Text: apptext.T("下载运行器 APK"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "mobile-runtime-download", OnPress: func() {
-					open("https://github.com/ayuayue/PiDeck/releases/download/" + mobileReleaseChannel(mobileAppVersion()) + "/" + runtimeAPKName)
-				}},
-			}},
-		}},
-		a.connectView(cx),
-	}}
+	return a.connectView(cx)
 }

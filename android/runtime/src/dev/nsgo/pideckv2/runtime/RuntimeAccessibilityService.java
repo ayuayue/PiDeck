@@ -274,9 +274,9 @@ public final class RuntimeAccessibilityService extends AccessibilityService {
         try {
             checkRequest(canceled);
             ActionContext context = callOnMain(() -> actionContextOnMain(action, nodeId));
-            String actionLabel = getString(actionLabel(action));
+            String actionLabel = RuntimeText.get(this, actionLabel(action));
             String packageLabel = context.window.packageName.isEmpty()
-                    ? getString(R.string.unknown_package) : context.window.packageName;
+                    ? RuntimeText.get(this, "unknown_package") : context.window.packageName;
             String preview = "input".equals(action) ? inputPreview(text) : null;
             CountDownLatch latch = new CountDownLatch(1);
             boolean[] decision = new boolean[1];
@@ -443,14 +443,14 @@ public final class RuntimeAccessibilityService extends AccessibilityService {
         return service != null && service.isPhoneControlEnabled();
     }
 
-    private int actionLabel(String action) {
+    private String actionLabel(String action) {
         switch (action) {
-            case "click": return R.string.phone_action_click;
-            case "input": return R.string.phone_action_input;
-            case "scroll": return R.string.phone_action_scroll;
-            case "back": return R.string.phone_action_back;
-            case "home": return R.string.phone_action_home;
-            default: return R.string.phone_action_screen;
+            case "click": return "phone_action_click";
+            case "input": return "phone_action_input";
+            case "scroll": return "phone_action_scroll";
+            case "back": return "phone_action_back";
+            case "home": return "phone_action_home";
+            default: return "phone_action_screen";
         }
     }
 
@@ -467,19 +467,19 @@ public final class RuntimeAccessibilityService extends AccessibilityService {
         panel.setPadding(pad, pad, pad, pad);
         panel.setBackgroundColor(0xfff5f1e9);
         TextView title = new TextView(this);
-        title.setText(R.string.action_approval_title);
+        title.setText(RuntimeText.get(this, "action_approval_title"));
         title.setTextSize(18);
         panel.addView(title);
         TextView message = new TextView(this);
-        String prompt = getString(R.string.phone_action_prompt, action, packageName);
+        String prompt = RuntimeText.get(this, "phone_action_prompt", action, packageName);
         if (preview != null && !preview.isEmpty()) prompt += "\n“" + preview + "”";
         message.setText(prompt);
         panel.addView(message);
         LinearLayout buttons = new LinearLayout(this);
         Button deny = new Button(this);
-        deny.setText(R.string.deny_action);
+        deny.setText(RuntimeText.get(this, "deny_action"));
         Button approve = new Button(this);
-        approve.setText(R.string.approve_action);
+        approve.setText(RuntimeText.get(this, "approve_action"));
         approve.setFilterTouchesWhenObscured(true);
         buttons.addView(deny, new LinearLayout.LayoutParams(0, -2, 1));
         buttons.addView(approve, new LinearLayout.LayoutParams(0, -2, 1));

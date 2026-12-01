@@ -96,36 +96,43 @@ class Downloader:
             print(f"Fetching {name}", file=sys.stderr, flush=True)
             temporary = None
             started = time.monotonic()
-            try:
-                request = urllib.request.Request(url, headers={"User-Agent": "PiDeck-runtime-builder/1"})
-                with self.opener.open(request, timeout=self.timeout) as response:
-                    https_url(response.geturl())
-                    if response.status != 200:
-                        raise ValueError(f"unexpected HTTP status {response.status}: {url}")
-                    length = response.headers.get("Content-Length")
-                    if length is not None and (int(length) < 0 or int(length) > cap):
-                        raise ValueError(f"download size limit exceeded: {url}")
-                    with tempfile.NamedTemporaryFile(dir=self.cache, prefix=".download-", delete=False) as stream:
-                        temporary = Path(stream.name)
-                        total, digest = 0, hashlib.sha256()
-                        while block := response.read(1024 * 1024):
-                            total += len(block)
-                            if total > cap or time.monotonic() - started > self.deadline:
-                                raise ValueError(f"download size/time limit exceeded: {url}")
-                            digest.update(block)
-                            stream.write(block)
-                        stream.flush()
-                        os.fsync(stream.fileno())
-                    if total == 0 or (length is not None and total != int(length)):
-                        raise ValueError(f"empty/truncated download: {url}")
-                    if size is not None and total != size:
-                        raise ValueError(f"download size mismatch: {url}")
-                    if expected is not None and digest.hexdigest() != expected:
-                        raise ValueError(f"SHA-256 mismatch downloading {url}")
-                temporary.replace(destination)
-            finally:
-                if temporary is not None:
-                    temporary.unlink(missing_ok=True)
+            for attempt in range(3):
+                try:
+                    request = urllib.request.Request(url, headers={"User-Agent": "PiDeck-runtime-builder/1"})
+                    with self.opener.open(request, timeout=self.timeout) as response:
+                        https_url(response.geturl())
+                        if response.status != 200:
+                            raise ValueError(f"unexpected HTTP status {response.status}: {url}")
+                        length = response.headers.get("Content-Length")
+                        if length is not None and (int(length) < 0 or int(length) > cap):
+                            raise ValueError(f"download size limit exceeded: {url}")
+                        with tempfile.NamedTemporaryFile(dir=self.cache, prefix=".download-", delete=False) as stream:
+                            temporary = Path(stream.name)
+                            total, digest = 0, hashlib.sha256()
+                            while block := response.read(1024 * 1024):
+                                total += len(block)
+                                if total > cap or time.monotonic() - started > self.deadline:
+                                    raise ValueError(f"download size/time limit exceeded: {url}")
+                                digest.update(block)
+                                stream.write(block)
+                            stream.flush()
+                            os.fsync(stream.fileno())
+                        if total == 0 or (length is not None and total != int(length)):
+                            raise ValueError(f"empty/truncated download: {url}")
+                        if size is not None and total != size:
+                            raise ValueError(f"download size mismatch: {url}")
+                        if expected is not None and digest.hexdigest() != expected:
+                            raise ValueError(f"SHA-256 mismatch downloading {url}")
+                    temporary.replace(destination)
+                    break
+                except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                    retryable = not isinstance(error, urllib.error.HTTPError) or error.code in (429, 502, 503, 504)
+                    if not retryable or attempt == 2 or time.monotonic() - started >= self.deadline:
+                        raise ValueError(f"Download failed for {name}: {error}") from error
+                    print(f"Retrying {name} after a transport failure", file=sys.stderr, flush=True)
+                finally:
+                    if temporary is not None:
+                        temporary.unlink(missing_ok=True)
         record = {"file": name, "url": url, "sha256": sha256(destination),
                   "size": destination.stat().st_size, "role": role}
         self.records.append(record)

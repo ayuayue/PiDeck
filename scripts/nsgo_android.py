@@ -180,6 +180,10 @@ def main(arguments=None):
     if not target or any(part != "android" and not part.startswith("android_") for part in target.split(",")):
         raise ValueError("必须显式指定 Android 构建目标")
     environment = os.environ.copy()
+    if target == "android_arm64":
+        # The normal phone build includes the service, but downloads Linux on first use.
+        import build_android_local
+        return build_android_local.build(arguments, environment)
     tool = prepare_tool(environment)
     # The selected module's tool would otherwise delegate back to the unpatched go tool.
     environment["NSGO_NO_DELEGATE"] = "1"
@@ -192,6 +196,6 @@ if __name__ == "__main__":
     sys.stderr.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
-    except (ValueError, OSError, subprocess.SubprocessError, KeyError) as error:
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError, KeyError) as error:
         print(f"Android 构建失败：{error}", file=sys.stderr)
         sys.exit(1)

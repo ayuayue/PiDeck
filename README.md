@@ -63,7 +63,7 @@ PiDeck 将 [pi](https://pi.dev/) 与支持 [ACP](https://agentclientprotocol.com
 | Windows | x64 / arm64 | 安装程序；可从源码打包便携版 |
 | macOS | Intel / Apple Silicon | DMG |
 | Linux | x64 / arm64 | DEB、Arch 包、AppImage |
-| Android | arm64 | 远程客户端 APK；另提供实验性的可选本机运行器源码 |
+| Android | arm64 | 远程客户端 APK；另有本机 / 远程双模式侧载预览构建 |
 | iOS | arm64 | IPA；未签名产物需要自行签名 |
 | Web | WebAssembly | 由带 Web 资源的桌面构建提供，或自行托管 |
 
@@ -129,7 +129,7 @@ go run ./scripts
 
 网页连接页与设置均可下载 Android APK、复制下载链接或显示下载二维码；下载链接不携带连接令牌。原生手机端的连接页与设置提供「检查更新」，展示版本、上次检查及下载安装状态。原生版通道首次发布前仍可使用网页版；iOS 尚未接通商店分发。
 
-Android 另有实验性的 **PiDeck Runtime** 伴随 APK，可按需下载安装 Linux、Node.js 和 pi，再通过同一客户端连接手机本机服务；手机控制需单独开启并逐次确认。该路径仍待 ARM64 真机完整验收，不代表现有发布通道已提供附件。安装、数据边界和构建方法见 [Android 本机运行环境](docs/ANDROID-RUNTIME.md)。
+Android ARM64 侧载包在同一应用中提供**本机运行 / 远程连接**：APK 不内置 Linux 环境，选择安装本机环境后才下载运行时、校验并初始化 pi；远程连接无需下载。日常 `go run ./scripts android arm64` 或菜单 `10 → 3` 即生成该小包。首次下载需要 `android-runtime-v1` Release 中真实可用的清单和 ZIP，云端模型仍需联网。该构建采用 target SDK 28，不用于商店发布，尚待 ARM64 真机完整验收。原有独立 Runtime 保留用于手机控制实验。安装、运行时发布和构建方法见 [Android 本机运行环境](docs/ANDROID-RUNTIME.md)。
 
 连接方式、令牌管理、排障及 HTTP 接口见[手机与 Web 指南](docs/REMOTE.md)；公网接入见[自托管说明](docs/remote-self-host.md)。
 

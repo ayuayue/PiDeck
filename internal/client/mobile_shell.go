@@ -643,6 +643,10 @@ func (a *mobileApp) saveLook() {
 		Recent: append([]mobileRecent(nil), a.recent.GetUntracked()...), Language: a.language.GetUntracked(),
 		Appearance: a.appearance.GetUntracked(), Project: a.initProject.GetUntracked(), Sound: a.soundOn.GetUntracked(),
 		SoundName: a.soundName.GetUntracked(), Notify: a.notifyOn.GetUntracked()}
+	if a.usingLocalHost() {
+		saved.Local = true
+		saved.Server, saved.Token, saved.Project = a.local.remote.Server, a.local.remote.Token, a.local.project
+	}
 	generation := a.saveGeneration.Add(1)
 	go func() {
 		err := func() error {

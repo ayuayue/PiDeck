@@ -388,10 +388,12 @@ func (a *mobileApp) connect() {
 			a.state.Set(snap)
 			a.connected.Set(true)
 			a.err.Set("")
-			saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
-				Server: client.source, Token: token, Name: a.serverName.Get(), At: time.Now().UnixMilli(),
-			})
-			a.recent.Set(saved.Recent)
+			if !a.usingLocalHost() {
+				saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
+					Server: client.source, Token: token, Name: a.serverName.Get(), At: time.Now().UnixMilli(),
+				})
+				a.recent.Set(saved.Recent)
+			}
 			// The look, the language and the last project are kept beside the
 			// connection, so saveLook writes all of them.
 			a.saveLook()
@@ -417,10 +419,12 @@ func (a *mobileApp) rememberRotatedToken(client *remoteClient, token string) {
 			return
 		}
 		a.token.Set(token)
-		saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
-			Server: a.server.GetUntracked(), Token: token, Name: a.serverName.GetUntracked(), At: time.Now().UnixMilli(),
-		})
-		a.recent.Set(saved.Recent)
+		if !a.usingLocalHost() {
+			saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
+				Server: a.server.GetUntracked(), Token: token, Name: a.serverName.GetUntracked(), At: time.Now().UnixMilli(),
+			})
+			a.recent.Set(saved.Recent)
+		}
 		a.saveLook()
 	})
 }

@@ -23,7 +23,7 @@ func main() {
 		}
 	}()
 	limitHeap()
-	var opts []nsgo.Option
+	opts := client.NativeOptions()
 	if !client.Mode() {
 		opts = append(opts, nsgo.WindowConstraints(core.WindowConstraints{MinWidth: 960, MinHeight: 640}))
 		// A window that was resized or moved opens there, at that size.
