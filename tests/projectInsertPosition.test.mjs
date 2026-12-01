@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -107,6 +108,26 @@ it("null 项目（用户取消选择框）原样返回，不触发 reorder", asy
 	await withStore(async ({ store }) => {
 		assert.equal(await placeNewProject(store, null, { newProjectPosition: "top" }), null);
 	});
+});
+
+it("落位被拒（另一个实例持锁 → PROJECT_STORE_BUSY）时，已提交的新增仍算成功", async () => {
+	await withStore(async ({ store, addFolder, userData }) => {
+		await addFolder("alpha");
+		const beta = await addFolder("beta");
+		// 另一个实例持有项目库锁（自 pid 视为 live）：reorder 会以 PROJECT_STORE_BUSY 拒绝。
+		// 此时 add() 已经落盘，落位失败只能降级成「排在末尾」，不能把新增报成失败。
+		await writeFile(join(userData, "projects.json.lock"), JSON.stringify({ pid: process.pid, bootId: "test", startedAt: new Date().toISOString() }));
+		const returned = await placeNewProject(store, beta, { newProjectPosition: "top" });
+		assert.equal(returned?.id, beta.id, "已提交的新增必须仍然向调用方返回项目");
+		// 项目确实在库里；失败的只是排序，所以顺序退回默认（追加到末尾）。
+		assert.equal(rootsOf(store.list()), "alpha,beta");
+	});
+});
+
+it("落位失败保持可观测：只记日志，不让异常冒到调用方", () => {
+	const source = readFileSync("src/main/projects/newProjectPlacement.ts", "utf8");
+	assert.match(source, /\} catch \(error\) \{/);
+	assert.match(source, /getAppLogger\(\)\?\.error\("project-placement"/);
 });
 
 it("工作树子项目仍按插入序，不会被提到根列表最前", async () => {
