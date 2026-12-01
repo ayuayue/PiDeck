@@ -18,12 +18,13 @@ import (
 )
 
 func (a *app) settingsPi() core.Node {
+	reading := func() bool { a.piSetRev.Get(); return a.piSetLoading }
 	return a.providerSettingsPage("settings-page", core.Dynamic(func(*core.Scope) core.Node { return a.piSettingsGroup() }),
 		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
 			ui.Button{Text: apptext.T("编辑 settings.json"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 				OnPress: func() { a.openPiConfigFile("settings.json") }},
-			ui.Button{Text: apptext.T("重新读取"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-				OnPress: a.loadPiSettings},
+			ui.Button{Text: apptext.T("重新读取"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "pi-settings-reload",
+				Busy: reading, Disabled: reading, OnPress: a.loadPiSettings},
 		}})
 }
 
@@ -70,7 +71,7 @@ func (a *app) piSettingsGroup() core.Node {
 		}
 		children = append(children, core.Dynamic(func(*core.Scope) core.Node {
 			a.piSetRev.Get()
-			if a.piSet.Loaded {
+			if a.piSet.Loaded || a.piSetLoading || a.piSetErr != "" {
 				return nil
 			}
 			return core.Text{Content: apptext.T("当前还没有 settings.json；修改任意设置后会自动创建，并保留其他未知字段。"),
@@ -308,9 +309,12 @@ func (a *app) piSettingEditor(cx *core.Scope, spec piSettingSpec) core.Node {
 	cx.Effect(func() {
 		value := piSettingValueText(spec, a.piSettingValue(spec.Path))
 		if value != saved {
+			untouched := draft.GetUntracked() == saved
 			saved = value
-			draft.Set(value)
-			invalid.Set("")
+			if untouched {
+				draft.Set(value)
+				invalid.Set("")
+			}
 		}
 	})
 	commit := func() {

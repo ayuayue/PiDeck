@@ -279,6 +279,10 @@ func (a *app) preflightSettingsZip(path string, seq uint64) {
 					started = true
 					go func() {
 						err := restore.applySettingsZip(path)
+						var files importedSettingsFiles
+						if err == nil {
+							files = restore.readImportedSettingsFiles()
+						}
 						cx.Post(func() {
 							if a.st != st {
 								return
@@ -287,7 +291,7 @@ func (a *app) preflightSettingsZip(path string, seq uint64) {
 								a.toast(ui.ToastError, "导入设置失败", err.Error())
 								return
 							}
-							a.reloadSettingsAfterImport()
+							a.reloadSettingsAfterImport(files)
 						})
 					}()
 				})
@@ -295,15 +299,24 @@ func (a *app) preflightSettingsZip(path string, seq uint64) {
 	}()
 }
 
-func (a *app) reloadSettingsAfterImport() {
+type importedSettingsFiles struct {
+	organization sessionOrganization
+	prompts      []promptItem
+}
+
+// Read the restored files on the import worker, before its UI completion.
+func (a *app) readImportedSettingsFiles() importedSettingsFiles {
+	return importedSettingsFiles{organization: readSessionOrganization(a.st.dir), prompts: a.loadPrompts()}
+}
+
+func (a *app) reloadSettingsAfterImport(files importedSettingsFiles) {
 	a.cfg = a.st.config()
 	a.pinned.Set(a.cfg.Pinned)
 	a.favModels.Set(a.cfg.FavModels)
-	org := readSessionOrganization(a.st.dir)
 	a.st.organizationMu.Lock()
-	a.st.organization = org
+	a.st.organization = files.organization
 	a.st.organizationMu.Unlock()
-	a.organization.Set(org)
+	a.organization.Set(files.organization)
 	a.reduceEffects.Set(a.cfg.ReduceEffects)
 	a.codeWrap.Set(a.cfg.CodeWrap)
 	a.bgImage.Set(a.cfg.wallpaper())
@@ -315,7 +328,7 @@ func (a *app) reloadSettingsAfterImport() {
 	a.git.view.Set(a.gitChangesView())
 	a.applyLanguage()
 	a.applyFonts()
-	a.prompts.Set(a.loadPrompts())
+	a.prompts.Set(files.prompts)
 	a.reloadAddons()
 	a.toast(ui.ToastSuccess, "已导入设置包", "插件、主题与提示词已重新读取。")
 }

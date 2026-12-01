@@ -83,7 +83,10 @@ func syncLegacyPiSettings(settings piSettings) piSettings {
 // readPiSettings reads every stable, user-facing field in pi's schema. A
 // missing field is represented by its built-in default in Values.
 func readPiSettings() (piSettings, error) {
-	path := piSettingsPath()
+	return readPiSettingsFile(piSettingsPath())
+}
+
+func readPiSettingsFile(path string) (piSettings, error) {
 	if path == "" {
 		return piSettingsFromRoot(nil, false), fmt.Errorf("找不到 pi 的配置目录")
 	}
@@ -216,15 +219,41 @@ func legacyPiEdits(before, settings piSettings) piSettings {
 }
 
 func (a *app) loadPiSettings() {
-	s, err := readPiSettings()
-	if err != nil {
-		a.piSetErr = err.Error()
-		a.piSetRev.Update(func(n int) int { return n + 1 })
-		return
-	}
-	a.piSet = syncLegacyPiSettings(s)
-	a.piSetErr = ""
+	a.piSetLoadSeq++
+	seq := a.piSetLoadSeq
+	pending := a.piSet.saveDone
+	path, cx := piSettingsPath(), a.cx
+	ctx := cx.Context()
+	a.piSetLoading = true
 	a.piSetRev.Update(func(n int) int { return n + 1 })
+	go func() {
+		// A read must not race the save the user just submitted.
+		if pending != nil {
+			select {
+			case <-pending:
+			case <-ctx.Done():
+				return
+			}
+		}
+		s, err := readPiSettingsFile(path)
+		cx.Post(func() {
+			if seq != a.piSetLoadSeq {
+				return
+			}
+			a.piSetLoading = false
+			// Edits made during this read own the optimistic settings now.
+			if a.piSet.saveDone == pending {
+				if err != nil {
+					a.piSetErr = err.Error()
+				} else {
+					s.Drafts, s.Expanded = a.piSet.Drafts, a.piSet.Expanded
+					a.piSet = s
+					a.piSetErr = ""
+				}
+			}
+			a.piSetRev.Update(func(n int) int { return n + 1 })
+		})
+	}()
 }
 
 func (a *app) piSettingValue(path string) any {

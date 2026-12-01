@@ -5,9 +5,7 @@ package workbench
 // Quick open: a workspace file by name, from the keyboard.
 
 import (
-	"os"
 	"path/filepath"
-	"strings"
 
 	"example.com/pideck/internal/apptext"
 	"github.com/nsgo-dev/nsgo/base"
@@ -43,29 +41,9 @@ func (a *app) openQuickOpen() {
 	a.quickOpen.Set(true)
 }
 
-// recentFilesFor lists the editor's recent files under a root, newest
-// first, as workspace-relative paths.
-func (a *app) recentFilesFor(root string) []string {
-	if root == "" {
-		return nil
-	}
-	var out []string
-	for _, p := range a.cfg.RecentFiles {
-		rel, err := filepath.Rel(root, p)
-		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-			continue
-		}
-		if info, err := os.Stat(p); err != nil || info.IsDir() {
-			continue
-		}
-		out = append(out, filepath.ToSlash(rel))
-	}
-	return out
-}
-
 // quickOpenItems lists every file of the root, with the editor's recent
 // files first, so the palette's filter can pick from them in this order.
-func (a *app) quickOpenItems() []base.CommandItem {
+func (a *app) quickOpenItems(recents *core.Resource[quickOpenRecentFiles]) []base.CommandItem {
 	_ = a.activeID.Get()
 	_ = a.filesRev.Get()
 	root := a.quickOpenRoot()
@@ -74,7 +52,11 @@ func (a *app) quickOpenItems() []base.CommandItem {
 	icon := lucide.FileSearch()
 	out := make([]base.CommandItem, 0, len(files))
 	seen := make(map[string]bool, len(files))
-	for _, rel := range a.recentFilesFor(root) {
+	var recent []string
+	if value, ok := recents.Get(); ok && !recents.Loading() && value.root == root {
+		recent = value.paths
+	}
+	for _, rel := range recent {
 		if seen[rel] {
 			continue
 		}
@@ -121,21 +103,24 @@ func (a *app) quickOpenPick(rel string) {
 
 // quickOpenDialog is the file palette.
 func (a *app) quickOpenDialog() core.Node {
-	return ui.CommandDialog{
-		Open:         a.quickOpen.Get,
-		OnOpenChange: func(open bool, _ base.Reason) { a.quickOpen.Set(open) },
-		TestID:       "quick-open",
-		Command: ui.Command{
-			Items:       a.quickOpenItems,
-			Filter:      quickOpenMatches,
-			Placeholder: apptext.T("输入文件名…"),
-			SearchLabel: apptext.T("文件名"),
-			Empty:       apptext.T("没有匹配的文件"),
-			LoadingText: apptext.T("正在读取文件…"),
-			Loading:     func() bool { return a.fileIndexBusy(a.quickOpenRoot()) },
-			OnSelect:    a.quickOpenPick,
-			Label:       apptext.T("快速打开文件"),
-			TestID:      "quick-open-list",
-		},
-	}
+	return core.Func(func(cx *core.Scope) core.Node {
+		recents := a.quickOpenRecents(cx)
+		return ui.CommandDialog{
+			Open:         a.quickOpen.Get,
+			OnOpenChange: func(open bool, _ base.Reason) { a.quickOpen.Set(open) },
+			TestID:       "quick-open",
+			Command: ui.Command{
+				Items:       func() []base.CommandItem { return a.quickOpenItems(recents) },
+				Filter:      quickOpenMatches,
+				Placeholder: apptext.T("输入文件名…"),
+				SearchLabel: apptext.T("文件名"),
+				Empty:       apptext.T("没有匹配的文件"),
+				LoadingText: apptext.T("正在读取文件…"),
+				Loading:     func() bool { return recents.Loading() || a.fileIndexBusy(a.quickOpenRoot()) },
+				OnSelect:    a.quickOpenPick,
+				Label:       apptext.T("快速打开文件"),
+				TestID:      "quick-open-list",
+			},
+		}
+	})
 }

@@ -326,6 +326,8 @@ type app struct {
 	piSet          piSettings
 	piSetErr       string
 	piSetRev       *core.Signal[int]
+	piSetLoadSeq   uint64
+	piSetLoading   bool
 	providerModels []modelConfig
 	// langRev changes when the interface language does, so pages that
 	// hold static text rebuild.
