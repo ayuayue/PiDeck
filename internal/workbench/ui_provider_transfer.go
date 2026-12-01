@@ -157,13 +157,9 @@ func (a *app) providerBatchActions() core.Node {
 				}
 				a.openProviderTransfer("export", all)
 			}},
-			core.Show{When: func() bool { return len(ids) > 0 }, Then: func(cx *core.Scope) core.Node {
-				return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-					ui.Button{Text: apptext.T("导出所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-export-selected", OnPress: func() { a.openProviderTransfer("export", ids) }},
-					ui.Button{Text: apptext.T("删除所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-delete-selected", Disabled: h.busy.Get, OnPress: func() { a.deleteSelectedProviders(ids) }},
-					ui.Button{Text: apptext.T("清空选择"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-clear-selection", OnPress: func() { h.selectedProviders.Set(map[string]bool{}) }},
-				}}
-			}},
+			ui.Button{Text: apptext.T("导出所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-export-selected", Disabled: func() bool { return len(ids) == 0 }, OnPress: func() { a.openProviderTransfer("export", ids) }},
+			ui.Button{Text: apptext.T("删除所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-delete-selected", Disabled: func() bool { return len(ids) == 0 || h.busy.Get() }, OnPress: func() { a.deleteSelectedProviders(ids) }},
+			ui.Button{Text: apptext.T("清空选择"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-clear-selection", Disabled: func() bool { return len(ids) == 0 }, OnPress: func() { h.selectedProviders.Set(map[string]bool{}) }},
 		}}
 	})
 }
