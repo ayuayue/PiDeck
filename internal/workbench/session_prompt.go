@@ -279,7 +279,7 @@ func (a *app) stop(s *session) {
 	}
 	// A goal the user stops waits for them: it is not the agent failing.
 	if modeOn(s, modeGoal) && s.goalPaused != nil {
-		s.goalPauseReason = goalPauseDetail("cancelled", "", s.goalRounds)
+		s.goalPauseReason = goalPauseDetail("cancelled")
 		s.goalPaused.Set(true)
 		a.bumpSessionUI(s)
 	}
