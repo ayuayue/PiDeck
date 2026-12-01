@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: bc95f09121e4f7e83b47f981dd251681932785ced117de5f5e4b21667b961f7c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 926f6cc9cc777dc697b91bccfdb65e02ee0bd106e476ce721e9a036c9465bf25（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -501,6 +501,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.folderCreated": "資料夾已建立",
 	"app.fileCreateFailed": "建立失敗：{error}",
 	"app.fileCopyDone": "已複製 {count} 個檔案/資料夾",
+	"app.fileCopyDestinationExists": "複製失敗：目標中已有同名檔案或資料夾，請先改名或換一個目錄",
 	"app.fileMoveDone": "已移動 {count} 個檔案/資料夾",
 	"app.filePasteFailed": "貼上失敗：{error}",
 	"tabs.new": "新建會話",
