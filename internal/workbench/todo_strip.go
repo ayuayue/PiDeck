@@ -11,10 +11,6 @@ import (
 	"strings"
 
 	"example.com/pideck/internal/apptext"
-	"example.com/pideck/internal/viewkit"
-	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // widgetTodoKeys are the widget keys whose lines are a to-do list.
@@ -202,56 +198,4 @@ func todoFingerprint(items []todoItem) string {
 		b.WriteString("\x01")
 	}
 	return b.String()
-}
-
-// goalStrip is the goal a session works toward: its phase, how many rounds
-// it has run, and the way to pause, resume or clear it.
-func (a *app) goalStrip(s *session) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		if s == nil {
-			return nil
-		}
-		_ = s.uiSeq.Get()
-		if modeOf(s) != modeGoal || (s.goalRounds == 0 && !s.goalPaused.Get()) {
-			return nil
-		}
-		colors := ui.ColorsOf(cx)
-		paused := s.goalPaused.Get()
-		phase := apptext.T("目标进行中")
-		tint := colors.Accent
-		if paused {
-			phase = apptext.T("目标已暂停")
-			tint = colors.Warn
-		}
-		objective := s.goalText
-		if q := strings.TrimSpace(objective); q == "" {
-			objective = s.draft.Get()
-		}
-		var controls []core.Node
-		if paused {
-			controls = append(controls, ui.Button{Text: apptext.T("继续"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-				TestID: "goal-resume", OnPress: func() { a.resumeGoal(s) }})
-		} else {
-			controls = append(controls, ui.Button{Text: apptext.T("暂停"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-				TestID: "goal-pause", OnPress: func() { a.pauseGoal(s) }})
-		}
-		controls = append(controls, ui.Button{Text: apptext.T("清除"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-			TestID: "goal-clear", OnPress: func() {
-				a.askConfirm("清除目标", "将停止自动推进并清除这个目标。", "清除", func() {
-					a.setAgentMode(s, modeNormal)
-					s.goalText = ""
-				})
-			}})
-		return core.View{TestID: "goal-strip", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
-			Margin: core.Edges{Bottom: 6}, Padding: core.Symmetric(5, 10), CornerRadius: 9,
-			BorderWidth: 1, BorderColor: colors.Border(), Background: colors.Surface()}, Children: []core.Node{
-			ui.Icon(lucide.Target, 12, tint),
-			ui.Text(phase, 10.5, ui.Medium, tint),
-			ui.Textf(func() string { return apptext.T("%d/%d 轮", s.goalRounds, goalMaxRounds) }, 9.5, ui.Regular, colors.Faint),
-			core.Text{Content: viewkit.FirstLine(objective, 72), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: 0},
-				Children: controls},
-		}}
-	})
 }

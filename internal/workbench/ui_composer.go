@@ -233,6 +233,7 @@ func (a *app) composerModeChip(s *session) core.Node {
 		var label, hint string
 		switch mode {
 		case modeGoal:
+			_ = s.uiSeq.Get()
 			icon = lucide.Target
 			switch {
 			case s.goalPaused.Get():

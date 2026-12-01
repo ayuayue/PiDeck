@@ -61,12 +61,14 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 	}
 	goal := modeOn(s, modeGoal)
 	if goal {
-		s.goalRounds = max(1, s.goalRounds)
+		s.goalRounds++
 		s.goalPaused.Set(false)
-		if strings.TrimSpace(original) != "" {
+		s.goalPauseReason = ""
+		if s.goalText == "" {
 			s.goalText = original
 		}
 		text = goalPrompt(text)
+		a.bumpSessionUI(s)
 	}
 	sourcePrompt := text
 	if plan {
@@ -179,6 +181,7 @@ func (a *app) failTurn(s *session, turnID, why string) {
 	a.cx.Batch(func() {
 		s.status.Set(statusFailed)
 		s.runningSig.Set(false)
+		a.pauseFailedGoal(s)
 		s.turns.Update(func(ts []turn) []turn {
 			for i := range ts {
 				if ts[i].ID == turnID {
@@ -218,7 +221,9 @@ func (a *app) stop(s *session) {
 	}
 	// A goal the user stops waits for them: it is not the agent failing.
 	if modeOn(s, modeGoal) && s.goalPaused != nil {
+		s.goalPauseReason = goalPauseDetail("cancelled", "", s.goalRounds)
 		s.goalPaused.Set(true)
+		a.bumpSessionUI(s)
 	}
 	s.sending.Set(nil)
 	// A question the run waits on is let go too: stopping means stopping.

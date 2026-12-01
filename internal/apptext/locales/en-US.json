@@ -1,4 +1,10 @@
 {
+  "本轮执行失败；可继续重试，或发送消息调整目标。": "This round failed. Continue to retry, or send a message to adjust the goal.",
+  "已停止本轮，目标保留。": "This round has stopped. Your goal is kept.",
+  "需要你的决定：请先回复消息补充信息，再继续推进。": "Your decision is needed. Reply with more information before continuing.",
+  "已达到 %d 轮上限；继续后重新计数。": "The limit of %d rounds has been reached. Continuing restarts the count.",
+  "已暂停自动推进；当前轮次仍会完成。": "Automatic continuation is paused. The current round will still finish.",
+  "未完成会自动继续；暂停只停止后续轮次。": "Unfinished work continues automatically. Pausing only stops future rounds.",
   "等待确认": "Awaiting approval",
   "先不执行会保持只读，可继续发送消息调整计划。": "Deferring execution keeps this read-only. Send another message to adjust the plan.",
   "请输入非负整数": "Enter a non-negative integer",

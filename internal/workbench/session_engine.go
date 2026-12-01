@@ -409,6 +409,7 @@ func (a *app) failSession(s *session, why string) {
 	s.readySig.Set(false)
 	s.runningSig.Set(false)
 	s.status.Set(statusFailed)
+	a.pauseFailedGoal(s)
 	s.notice.Set(why)
 	s.waiters = nil
 	s.turns.Update(func(ts []turn) []turn {
@@ -459,6 +460,7 @@ func (a *app) onPiExit(s *session, generation uint64, err error) {
 		}
 		why := err.Error()
 		s.status.Set(statusFailed)
+		a.pauseFailedGoal(s)
 		s.notice.Set("pi 进程退出了：" + why)
 		s.turns.Update(func(ts []turn) []turn {
 			for i := len(ts) - 1; i >= 0; i-- {
