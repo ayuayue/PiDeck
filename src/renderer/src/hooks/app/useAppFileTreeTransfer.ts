@@ -4,6 +4,13 @@ import type { NoticeKind } from "../../utils/notice";
 import type { PiDesktopApi } from "../../../../preload";
 import { formatIpcError } from "../../utils/ipcError";
 
+export function formatFileMoveError(error: unknown): string {
+	const message = formatIpcError(error);
+	if (message === "PROJECT_FILE_MOVE_DESTINATION_EXISTS") return t("app.fileMoveDestinationExists");
+	if (message === "PROJECT_FILE_MOVE_RECOVERY_REQUIRED") return t("app.fileMoveRecoveryRequired");
+	return message;
+}
+
 /** 文件树右键菜单：坐标 + 命中的节点（null = 关闭菜单）。 */
 export type FileTreeMenuRequest = { x: number; y: number; node: FileTreeNode } | null;
 
@@ -84,12 +91,13 @@ export function useAppFileTreeTransfer(deps: AppFileTreeTransferDeps): AppFileTr
 			// 文件树内部拖拽移动：同设备 rename，跨设备 cp+rm
 			void api.files
 				.move(sourcePaths, targetDir)
-				.then(() => {
+				.then((result) => {
+					if (!result.ok) throw new Error(result.code);
 					void refreshVisibleFiles();
 					showToast(t("app.fileMoveDone", { count: sourcePaths.length }), 2000);
 				})
 				.catch((error) => {
-					showToast(error instanceof Error ? error.message : String(error), 4000);
+					showToast(formatFileMoveError(error), 4000, "error");
 				});
 		},
 	};

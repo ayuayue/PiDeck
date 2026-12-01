@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
-import { cp, readFile, rename as fsRename, rm, stat } from "node:fs/promises";
-import { basename } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { codeOf } from "../../shared/op";
 import type { FileSearchResult, FileTreeNode, ProjectFileTarget } from "../../shared/types";
 import type { ProjectDirectoryEntry, ProjectFileStatResult } from "../../shared/types/projectFiles";
@@ -12,6 +12,7 @@ import type { ProjectFileBackend } from "./ProjectFileBackend";
 import { applyDirectoryIgnore } from "./DirectoryIgnore";
 import type { FileSystemService } from "../fs/FileSystemService";
 import { copyLocalEntries } from "./copyLocalEntries";
+import { moveLocalEntries } from "./moveLocalEntries";
 
 export type LocalProjectFileBackendDeps = {
 	fileSystemService: Pick<FileSystemService, "listTree" | "listTreePage" | "searchNames" | "create" | "delete" | "rename">;
@@ -270,27 +271,14 @@ export class LocalProjectFileBackend implements ProjectFileBackend {
 		const parsedSources = sources.map((source) => parseProjectFileTarget(source));
 		const destination = await this.resolveTarget(targetDir);
 		const sourcePaths = await Promise.all(parsedSources.map(async (source) => ({ source, resolved: await this.resolveTarget(source) })));
-		const results: ProjectFileTarget[] = [];
-		for (const { source, resolved } of sourcePaths) {
+		const entries = sourcePaths.map(({ source, resolved }) => {
 			const name = basename(source.relativePath);
 			if (!name) throw new Error("PROJECT_FILE_ROOT_CANNOT_BE_MOVED");
-			const target = childTarget(destination.target, name);
-			const destinationPath = resolveLocalProjectFileTarget(destination.root, target.relativePath);
-			const writableDestination = await resolveProjectFileWritePath(destination.boundary, destinationPath);
-			const sourcePath = await resolveProjectFileWritePath(resolved.boundary, resolveLocalProjectFileTarget(resolved.root, source.relativePath));
-			if (sourcePath === writableDestination) {
-				results.push(target);
-				continue;
-			}
-			try {
-				await fsRename(sourcePath, writableDestination);
-			} catch {
-				await cp(sourcePath, writableDestination, { recursive: true });
-				await rm(sourcePath, { recursive: true, force: true });
-			}
-			results.push(target);
-		}
-		return results;
+			// The directory is already canonical and authorized. Keep the leaf spelling, including existing symlinks.
+			return { source: resolved.path, destination: join(destination.path, name), target: childTarget(destination.target, name) };
+		});
+		await moveLocalEntries(entries);
+		return entries.map((entry) => entry.target);
 	}
 
 	/**
@@ -306,18 +294,9 @@ export class LocalProjectFileBackend implements ProjectFileBackend {
 		if (parsedDestination.relativePath === "" || parsedDestination.relativePath.endsWith("/")) throw new Error("INVALID_PROJECT_FILE_TARGET");
 		if (parsedDestination.projectId !== parsedSource.projectId) throw new Error("CROSS_BACKEND_FILE_OPERATION_UNSUPPORTED");
 		const resolvedSource = await this.resolveTarget(parsedSource);
-		// 目标文件通常还不存在：用写边界（只需在根内），不能用读面 resolveTarget（它要求存在）。
-		const destinationRoot = this.deps.resolveProjectRoot(parsedDestination.projectId);
-		const destinationBoundary = await createProjectFileReadBoundary(destinationRoot);
-		const destinationPath = await resolveProjectFileWritePath(destinationBoundary, resolveLocalProjectFileTarget(destinationRoot, parsedDestination.relativePath));
-		const sourcePath = await resolveProjectFileWritePath(resolvedSource.boundary, resolveLocalProjectFileTarget(resolvedSource.root, parsedSource.relativePath));
-		if (sourcePath === destinationPath) return parsedDestination;
-		try {
-			await fsRename(sourcePath, destinationPath);
-		} catch {
-			await cp(sourcePath, destinationPath, { recursive: true });
-			await rm(sourcePath, { recursive: true, force: true });
-		}
+		const destinationPath = resolveLocalProjectFileTarget(resolvedSource.root, parsedDestination.relativePath);
+		const parent = await resolveProjectFileReadPath(resolvedSource.boundary, dirname(destinationPath));
+		await moveLocalEntries([{ source: resolvedSource.path, destination: join(parent, basename(destinationPath)) }]);
 		return parsedDestination;
 	}
 

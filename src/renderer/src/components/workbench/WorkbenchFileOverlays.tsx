@@ -5,6 +5,7 @@ import type { useProjectFileTreeController } from "../../hooks/files/useProjectF
 import type { useOverlayActions } from "../../hooks/useOverlayActions";
 import type { useRename } from "../../hooks/useRename";
 import { t } from "../../i18n";
+import { formatFileMoveError } from "../../hooks/app/useAppFileTreeTransfer";
 import type { NoticeKind } from "../../utils/notice";
 import { fileNodeDragPayloadToRef } from "../app/AppUtils";
 import { FileContextMenu } from "../app/AppParts";
@@ -226,12 +227,13 @@ export function WorkbenchFileOverlays({ menu, editing, resources, events }: Work
 								onConfirm: (path, newName) => {
 									void api.files
 										.rename(renamingFile.target ?? path, newName)
-										.then(() => {
+										.then((result) => {
+											if (!result.ok) throw new Error(result.code);
 											void refreshVisibleFiles();
 											setRenamingFile(null);
 											showToast(t("app.fileRenamed"), 2000);
 										})
-										.catch((err) => console.error("[File] rename failed:", err));
+										.catch((error) => showToast(formatFileMoveError(error), 4000, "error"));
 								},
 							}
 						: undefined

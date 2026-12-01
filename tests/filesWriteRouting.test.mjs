@@ -298,3 +298,32 @@ test("files:move-to：ssh 项目一次写；跨项目/未装配都拒绝", async
 		unassembled.dispose();
 	}
 });
+
+for (const useTargets of [false, true]) {
+	test("files:move rejects a batch collision before moving either source (" + (useTargets ? "targets" : "paths") + ")", async (t) => {
+		const h = harness();
+		t.after(h.dispose);
+		const path = (name) => join(h.root, name);
+		const input = (relativePath) => (useTargets ? { projectId: "p1", relativePath } : path(relativePath));
+		mkdirSync(path("other"));
+		writeFileSync(path("new.txt"), "stay");
+		writeFileSync(path("other/a.txt"), "keep");
+		const result = await h.callRaw(ipcChannels.filesMove, [input("new.txt"), input("a.txt")], input("other"));
+		assert.equal(result.code, "PROJECT_FILE_MOVE_DESTINATION_EXISTS");
+		assert.equal(readFileSync(path("other/a.txt"), "utf8"), "keep");
+		assert.equal(readFileSync(path("a.txt"), "utf8"), "a\n");
+		assert.equal(readFileSync(path("new.txt"), "utf8"), "stay");
+		assert.deepEqual(readdirSync(path("other")), ["a.txt"]);
+	});
+}
+
+test("files:move-to preserves both files on a name collision", async (t) => {
+	const h = harness();
+	t.after(h.dispose);
+	writeFileSync(join(h.root, "b.txt"), "keep");
+	const target = (relativePath) => ({ projectId: "p1", relativePath });
+	const result = await h.callRaw(ipcChannels.filesMoveTo, target("a.txt"), target("b.txt"));
+	assert.equal(result.code, "PROJECT_FILE_MOVE_DESTINATION_EXISTS");
+	assert.equal(readFileSync(join(h.root, "a.txt"), "utf8"), "a\n");
+	assert.equal(readFileSync(join(h.root, "b.txt"), "utf8"), "keep");
+});
