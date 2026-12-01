@@ -43,6 +43,31 @@ test("single repository: wheel scrolls the change list in both directions", asyn
 	await expect(panel.getByText("file-000.ts", { exact: true })).toBeInViewport();
 });
 
+for (const mode of ["single", "multiple"]) {
+	test(`${mode} repository: long history subjects stay within the drawer and show an ellipsis`, async ({ page }) => {
+		await page.setViewportSize({ width: 480, height: 600 });
+		await page.goto(`${baseUrl}?mode=${mode}&width=300&history=long`);
+		const fixture = page.getByTestId("git-drawer-fixture");
+		await fixture.getByRole("button", { name: "源代码管理图", exact: true }).click();
+		const row = fixture.locator(".git-history-row");
+		await expect(row).toBeVisible();
+		const layout = await row.evaluate((element) => {
+			const bounds = element.getBoundingClientRect();
+			const list = element.closest('[role="list"]')!;
+			return { right: bounds.right, width: bounds.width, scrollWidth: list.scrollWidth, clientWidth: list.clientWidth };
+		});
+		const drawer = await fixture.boundingBox();
+		if (!drawer) throw new Error("Missing drawer bounds");
+		expect(layout.right).toBeLessThanOrEqual(drawer.x + drawer.width);
+		expect(layout.width).toBeLessThanOrEqual(drawer.width);
+		expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth + 1);
+		// 检查提交标题本身的省略呈现，外层裁剪会让文字突然截断而没有省略号。
+		const subject = row.getByText(/^fix:/, { exact: false });
+		await expect(subject).toHaveCSS("text-overflow", "ellipsis");
+		expect(await subject.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+	});
+}
+
 for (const count of [8, 120]) {
 	test(`multiple repositories with ${count} files: wheel passes through files and headers to the repository list`, async ({ page }) => {
 		await page.goto(`${baseUrl}?mode=multiple&count=${count}&height=360`);
