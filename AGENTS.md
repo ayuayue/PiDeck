@@ -24,7 +24,7 @@
 | H2 | 依赖遵循架构表。新增包先说明边界与影响，同步 `ARCHITECTURE.md` 与 `internal/architecture/structure_test.go` 的 `dependencies`。 | `TestDependencyLayers` |
 | H3 | 生产 Go 文件至多 800 行，测试文件至多 1000 行。超过 400 行且出现第二种职责时拆分。 | `TestSourceFileSize` 与职责审查 |
 | H4 | 客户端通过 HTTP 使用宿主服务。`internal/client` 禁止依赖 `workbench`、`sessionimport`、SQLite、`os/exec` 或其他桌面能力。 | `TestDependencyLayers` 与桌面依赖审查 |
-| H5 | 桌面代码不得进入 Web 产物。`webassets/site/` 由构建生成，禁止手改或提交。 | CI 的 12 MB Brotli 预算与差异检查 |
+| H5 | 桌面代码不得进入 Web 产物。`webassets/site/` 由构建生成，禁止手改或提交。 | 内嵌 Web 构建的 12 MiB Brotli 预算与差异检查 |
 | H6 | 磁盘、网络、子进程和长计算在 UI 线程外运行。结果通过 `cx.Post` 回到图，用户可感时长用 `cx.Now()`。 | 代码审查 |
 | H7 | 每个事实只有一个所有者。`turn.running()` 决定运行状态，会话文件、配置和 pi 响应各自拥有对应数据。 | 状态所有权审查 |
 | H8 | 保持外部格式与凭据语义兼容。变更前说明方案和影响并确认，改动带明确版本和迁移测试。 | [持久化与兼容](docs/CODING-STANDARDS.md#持久化与兼容) |

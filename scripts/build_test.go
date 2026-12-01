@@ -217,6 +217,49 @@ func TestDesktopBuildStopsOnWebFailure(t *testing.T) {
 	}
 }
 
+func TestWebWASMBudgetRequiresCompressedWASM(t *testing.T) {
+	if err := checkWebWASMBudget(t.TempDir()); err == nil {
+		t.Fatal("budget check passed with no compressed Wasm")
+	}
+}
+
+func TestDesktopBuildEnforcesEmbeddedWASMBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		size      int
+		wantError bool
+	}{
+		{name: "at budget", size: 12582912},
+		{name: "over budget", size: 12582913, wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, calls := buildFixture(t)
+			site := filepath.Join(h.root, "dist", h.name+"-"+h.version+"-web")
+			if err := os.MkdirAll(site, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// A precompressed asset accompanies the wasm produced by the build fixture.
+			if err := os.WriteFile(filepath.Join(site, "extra.wasm.br"), make([]byte, tc.size), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			err := h.buildTarget("linux_x64")
+			if !tc.wantError {
+				if err != nil {
+					t.Fatal(err)
+				}
+				assertDesktopWebBuild(t, h, calls(), "linux_x64")
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), "extra.wasm.br") || !strings.Contains(err.Error(), "12582913") {
+				t.Errorf("build error = %v, want oversized asset and byte count", err)
+			}
+			if got := calls(); len(got) != 1 || got[0].Args[4] != "web" {
+				t.Errorf("build commands = %+v, want Web build only", got)
+			}
+		})
+	}
+}
+
 func TestAndroidArm64CommandUsesMatchingRuntime(t *testing.T) {
 	h, calls := buildFixture(t)
 	if err := h.android("arm64"); err != nil {

@@ -94,18 +94,6 @@ jobs:
       - name: Build the site and embed it
         run: go run ./scripts web
 
-      - name: Budget the wasm
-        shell: bash
-        run: |
-          size=$(stat -c%s webassets/site/*.wasm.br)
-          echo "app.wasm.br: $size bytes"
-          # A page downloads this before it draws anything, so it has to stay
-          # small: 12 MB is a few seconds over a phone's connection.
-          if [ "$size" -gt 12582912 ]; then
-            echo "::error::app.wasm.br is $size bytes, over the 12 MB budget"
-            exit 1
-          fi
-
       - name: Verify embedded site
         run: go test ./webassets -tags webassets -count=1
 

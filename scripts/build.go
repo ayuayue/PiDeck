@@ -92,7 +92,10 @@ func (h *helper) buildWebAssets() error {
 	if err := copyTree(site, dst); err != nil {
 		return err
 	}
-	return compressWebAssets(dst)
+	if err := compressWebAssets(dst); err != nil {
+		return err
+	}
+	return checkWebWASMBudget(dst)
 }
 
 // web builds the browser client and a desktop host serving both the page
@@ -172,6 +175,29 @@ func compressWebAssets(dir string) error {
 			return err
 		}
 		fmt.Printf("  %s 已删（%.1f MB，服务器按需编码 gzip）\n", filepath.Base(path), float64(info.Size())/1e6)
+	}
+	return nil
+}
+
+// checkWebWASMBudget checks the bytes the browser has to download before it can render.
+func checkWebWASMBudget(dir string) error {
+	const budget = 12 << 20
+	files, err := filepath.Glob(filepath.Join(dir, "*.wasm.br"))
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return fmt.Errorf("Web 产物缺少 Brotli 压缩的 Wasm（*.wasm.br）")
+	}
+	for _, path := range files {
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if info.Size() > budget {
+			return fmt.Errorf("%s 为 %d 字节，超过 12 MiB（%d 字节）的 Web 预算", info.Name(), info.Size(), budget)
+		}
+		fmt.Printf("  %s：%d 字节（预算 %d 字节）\n", info.Name(), info.Size(), budget)
 	}
 	return nil
 }

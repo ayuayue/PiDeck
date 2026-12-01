@@ -90,7 +90,7 @@ go run ./scripts build windows_x64       # 自动生成最新 Web 资源并嵌�
 - 菜单选项 5（构建当前平台）和 8（打包当前平台）均自动包含 Web，无需先选 9；`scripts build all` 只生成一次 Web 资源，供六个桌面目标共用。Android、iOS 和单独的 Web 构建不嵌入站点。直接调用 `go tool nsgo build` 时仍需自行生成资源并设置 `GOFLAGS=-tags=webassets`。
 - 页面从桌面远程端口提供，常见形式为 `http://<电脑地址>:<端口>/?token=<访问令牌>`；连接成功后从地址栏移除令牌查询参数。
 - 自行托管可使用发布中的 Web 压缩包。浏览器仍需能访问桌面服务；跨网络连接和反向代理见[自托管说明](remote-self-host.md)。
-- CI 对 brotli 压缩后的 Web 产物执行 **12 MB** 预算门禁。桌面依赖与客户端的边界见[架构说明](../ARCHITECTURE.md)。
+- 生成内嵌 Web 资源时，构建脚本要求存在 Brotli 压缩的 Wasm，且每个 `*.wasm.br` 至多 **12 MiB**（12,582,912 字节）。CI、发布和本地打包使用同一检查。桌面依赖与客户端的边界见[架构说明](../ARCHITECTURE.md)。
 
 ## 验证
 
