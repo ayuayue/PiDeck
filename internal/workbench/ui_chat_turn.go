@@ -383,23 +383,26 @@ func (a *app) turnMeta(s *session, t func() turn, now func() time.Time) core.Nod
 			tt := t()
 			faint := core.Style{FontSize: a.readingDetailFont(), LineHeight: a.readingDetailLine(), FontVariant: core.FontTabularNums}
 			var row []core.Node
-			dot := func() {
-				if len(row) > 0 {
-					row = append(row, core.Text{Content: "·", Style: faint, StyleFunc: ui.Colored(colors.Faint)})
-				}
-			}
 			if d := turnSpan(tt, now); d >= time.Second {
-				dot()
-				row = append(row, ui.Icon(lucide.Clock, 11, colors.Faint),
-					core.Text{TestID: "turn-elapsed", Content: duration(d), Style: faint, StyleFunc: ui.Colored(colors.Faint)})
+				row = append(row, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+					ui.Icon(lucide.Clock, 11, colors.Faint),
+					core.Text{TestID: "turn-elapsed", Content: duration(d), Style: faint, StyleFunc: ui.Colored(colors.Faint)},
+				}})
 			}
 			if showModel && tt.Model != "" {
-				dot()
-				row = append(row, core.Text{TestID: "turn-model", Content: tt.Model, Style: core.Style{FontSize: a.readingDetailFont(),
-					LineHeight: a.readingDetailLine(), FontFamily: viewkit.MonoFont()}, StyleFunc: ui.Colored(colors.Faint)})
+				var model []core.Node
+				if len(row) > 0 {
+					model = append(model, core.Text{Content: "·", Style: faint, StyleFunc: ui.Colored(colors.Faint)})
+				}
+				model = append(model, ui.Tooltip{Text: tt.Model, Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)},
+					Trigger: core.Text{TestID: "turn-model", Content: tt.Model, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{FontSize: a.readingDetailFont(), LineHeight: a.readingDetailLine(), FontFamily: viewkit.MonoFont(),
+							FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Faint)}})
+				row = append(row, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4,
+					FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: model})
 			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4,
-				Padding: core.Edges{Left: 4}}, Children: row}
+			return core.View{TestID: "turn-meta", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4,
+				FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Padding: core.Edges{Left: 4}}, Children: row}
 		},
 	}
 }
