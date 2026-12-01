@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -124,6 +124,33 @@ for (const useTargets of [false, true]) {
 
 		await h.call(ipcChannels.filesCopy, [input("source/new.txt")], input("dest"));
 		assert.equal(readFileSync(path("dest/new.txt"), "utf8"), "copy me");
+	});
+
+	test("files:copy follows the destination's case sensitivity for " + (useTargets ? "project targets" : "paths"), async (t) => {
+		const h = harness();
+		t.after(h.dispose);
+		const path = (relativePath) => join(h.root, relativePath);
+		const input = (relativePath) => (useTargets ? { projectId: "p1", relativePath } : path(relativePath));
+		for (const dir of ["first", "second", "dest"]) mkdirSync(path(dir));
+		writeFileSync(path("first/report.txt"), "first report");
+		writeFileSync(path("second/REPORT.txt"), "second report");
+		writeFileSync(path("first/notes.txt"), "no name collision");
+
+		writeFileSync(path("dest/report.txt"), "probe");
+		const aliases = existsSync(path("dest/REPORT.txt"));
+		rmSync(path("dest/report.txt"));
+
+		const copy = () => h.call(ipcChannels.filesCopy, [input("first/notes.txt"), input("first/report.txt"), input("second/REPORT.txt")], input("dest"));
+		if (aliases) {
+			await rejectsWith(copy, /PROJECT_FILE_COPY_DESTINATION_EXISTS/);
+			assert.deepEqual(readdirSync(path("dest")), []);
+			return;
+		}
+
+		await copy();
+		assert.deepEqual(readdirSync(path("dest")).sort(), ["REPORT.txt", "notes.txt", "report.txt"]);
+		assert.equal(readFileSync(path("dest/report.txt"), "utf8"), "first report");
+		assert.equal(readFileSync(path("dest/REPORT.txt"), "utf8"), "second report");
 	});
 }
 
