@@ -132,13 +132,23 @@ func (a *app) toggleImageMode(s *session) {
 		return
 	}
 	a.setAgentMode(s, modeImage)
-	if a.imageProviderForComposer() == "" {
-		a.toast(ui.ToastInfo, "还没有生图供应商", "到 设置 → 模型与认证 里配置一个支持 /images/generations 的供应商。")
-		return
-	}
-	if strings.TrimSpace(a.cfg.ImageModel) == "" {
-		a.toast(ui.ToastInfo, "还没有生图模型", "点输入框里的「生图设置」填模型名，或打开生图对话框。")
-	}
+	// The hints need models.json; a worker reads it and the answer only
+	// shows while picture mode is still on.
+	go func() {
+		providers := readProviderConfigs()
+		a.cx.Post(func() {
+			if modeOf(s) != modeImage {
+				return
+			}
+			if providerFor(providers, strings.TrimSpace(a.cfg.ImageProvider), true) == nil {
+				a.toast(ui.ToastInfo, "还没有生图供应商", "到 设置 → 模型与认证 里配置一个支持 /images/generations 的供应商。")
+				return
+			}
+			if strings.TrimSpace(a.cfg.ImageModel) == "" {
+				a.toast(ui.ToastInfo, "还没有生图模型", "点输入框里的「生图设置」填模型名，或打开生图对话框。")
+			}
+		})
+	}()
 }
 
 // goalPrompt wraps a request as a goal that may take several turns.
@@ -522,23 +532,9 @@ func (a *app) parallelSend(s *session, text string) {
 	})
 }
 
-// imageProviderForComposer is the provider a composer picture uses.
-func (a *app) imageProviderForComposer() string {
-	if id := strings.TrimSpace(a.cfg.ImageProvider); id != "" {
-		for _, cfg := range readProviderConfigs() {
-			if cfg.ID == id {
-				return id
-			}
-		}
-	}
-	for _, cfg := range readProviderConfigs() {
-		return cfg.ID
-	}
-	return ""
-}
-
 // generateComposerImage draws the draft and puts the picture in the
-// composer, ready to send or save.
+// composer, ready to send or save. The worker picks the provider: the
+// chosen one, else the first models.json lists.
 func (a *app) generateComposerImage(s *session, prompt string) {
 	if s == nil {
 		return
@@ -547,32 +543,35 @@ func (a *app) generateComposerImage(s *session, prompt string) {
 		a.toast(ui.ToastInfo, "还在生成上一张", "等它出来再发。")
 		return
 	}
-	id := a.imageProviderForComposer()
-	var cfg *providerConfig
-	for _, p := range readProviderConfigs() {
-		if p.ID == id {
-			cp := p
-			cfg = &cp
-			break
-		}
-	}
-	if cfg == nil {
-		a.toast(ui.ToastError, "生图失败", "先到 设置 → 模型与认证 里配置一个生图供应商。")
-		return
-	}
 	model := strings.TrimSpace(a.cfg.ImageModel)
 	if model == "" {
 		a.toast(ui.ToastInfo, "先选生图模型", "点输入框里的「生图设置」填模型名。")
 		return
 	}
+	id := strings.TrimSpace(a.cfg.ImageProvider)
+	draft := s.draft.GetUntracked()
 	size := firstNonEmpty(a.cfg.ImageSize, "1024x1024")
 	a.aiBusy.Set("image")
 	go func() {
-		images, err := generateImage(*cfg, model, prompt, size, 1)
+		cfg := providerFor(readProviderConfigs(), id, true)
+		var images []generatedImage
+		var err error
+		if cfg != nil {
+			images, err = generateImage(*cfg, model, prompt, size, 1)
+		}
 		a.cx.Post(func() {
 			a.aiBusy.Set("")
+			if cfg == nil {
+				if s.draft.GetUntracked() == draft {
+					s.draft.Set(prompt)
+				}
+				a.toast(ui.ToastError, "生图失败", "先到 设置 → 模型与认证 里配置一个生图供应商。")
+				return
+			}
 			if err != nil {
-				s.draft.Set(prompt)
+				if s.draft.GetUntracked() == draft {
+					s.draft.Set(prompt)
+				}
 				a.toast(ui.ToastError, "生图失败", viewkit.FirstLine(err.Error(), 160))
 				return
 			}
@@ -610,6 +609,12 @@ func backendOf(s *session) string {
 
 // setBackend switches a blank session between pi and an ACP preset.
 func (a *app) setBackend(s *session, backend, presetID string) {
+	a.switchBackend(s, backend, presetID, func() *acpPreset { return a.acpPresetByID(presetID) })
+}
+
+// switchBackend is setBackend with the preset found by lookup, so a caller
+// that read the presets off the UI thread hands over what it found.
+func (a *app) switchBackend(s *session, backend, presetID string, lookup func() *acpPreset) {
 	if s == nil {
 		return
 	}
@@ -632,7 +637,7 @@ func (a *app) setBackend(s *session, backend, presetID string) {
 	s.uiSeq.Update(func(v int) int { return v + 1 })
 	switch backend {
 	case "acp":
-		preset := a.acpPresetByID(presetID)
+		preset := lookup()
 		if preset == nil {
 			a.toast(ui.ToastError, "没有这个 ACP 预设", presetID)
 			return

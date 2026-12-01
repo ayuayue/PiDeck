@@ -150,13 +150,38 @@ func (a *app) agentByID(id string) *agentPersona {
 	if id == "" {
 		return nil
 	}
-	for _, p := range a.agentList() {
+	return agentIn(a.agentList(), id)
+}
+
+// agentIn finds one agent in a list already read.
+func agentIn(list []agentPersona, id string) *agentPersona {
+	if id == "" {
+		return nil
+	}
+	for _, p := range list {
 		if p.ID == id {
 			cp := p
 			return &cp
 		}
 	}
 	return nil
+}
+
+// mergeAgents is the files' agents followed by the plugins' ones they do
+// not shadow, the order agentList gives on the UI thread.
+func mergeAgents(files, plugins []agentPersona) []agentPersona {
+	out := append([]agentPersona(nil), files...)
+	seen := make(map[string]bool, len(out))
+	for _, p := range out {
+		seen[p.ID] = true
+	}
+	for _, p := range plugins {
+		if !seen[p.ID] {
+			seen[p.ID] = true
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // personaPrompt puts an agent's instruction before a prompt.

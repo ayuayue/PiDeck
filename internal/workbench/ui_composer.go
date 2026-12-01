@@ -341,13 +341,30 @@ func (a *app) effortPicker(s *session) core.Node {
 
 // composerImageOptions is picture mode's settings: the provider, the model
 // name and the size. The values live in signals, so typing a model name
-// never rebuilds the field it is typed into.
+// never rebuilds the field it is typed into. A worker reads models.json
+// when the options mount and each time the menu opens or closes.
 func (a *app) composerImageOptions(s *session) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		providers := providerChoices(cx, func() bool { s.imageOpen2.Get(); return true })
+		return a.composerImageMenu(s, providers)
+	})
+}
+
+func (a *app) composerImageMenu(s *session, providers *core.Resource[[]providerConfig]) core.Node {
+	// fallback is the provider a picture uses when none is picked here: the
+	// saved one, else the first listed.
+	fallback := func() string {
+		list, _ := providers.Get()
+		if p := providerFor(list, strings.TrimSpace(a.cfg.ImageProvider), true); p != nil {
+			return p.ID
+		}
+		return ""
+	}
 	provider := func() string {
 		if id := a.imageProvider.Get(); id != "" {
 			return id
 		}
-		return a.imageProviderForComposer()
+		return fallback()
 	}
 	model := func() string { return strings.TrimSpace(a.imageModel.Get()) }
 	label := func() string {
@@ -364,26 +381,36 @@ func (a *app) composerImageOptions(s *session) core.Node {
 				if a.imageModel.GetUntracked() == "" {
 					a.imageModel.Set(a.cfg.ImageModel)
 					a.imageSize.Set(firstNonEmpty(a.cfg.ImageSize, "1024x1024"))
-					a.imageProvider.Set(a.imageProviderForComposer())
+					a.imageProvider.Set(fallback())
 				}
 				s.imageOpen2.Update(func(v bool) bool { return !v })
 			}}.node())
 	})
 	return a.popoverCard(s.imageOpen2, core.PlaceTop, core.AlignStart, 300, trigger, func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		providers := readProviderConfigs()
-		rows := []core.Node{composerPanelTitle(cx, apptext.T("供应商"))}
-		for _, cfg := range providers {
-			p := cfg
-			rows = append(rows, composerRow(cx, nil, p.ID, shortPath(p.BaseURL, 44), p.ID == provider(), false, func() {
-				a.imageProvider.Set(p.ID)
-				a.saveImageChoice(p.ID, a.imageModel.GetUntracked(), a.imageSize.GetUntracked())
-			}))
-		}
-		if len(providers) == 0 {
-			rows = append(rows, core.Text{Content: apptext.T("还没有配置供应商"), MaxLines: 1,
-				Style: core.Style{FontSize: 11, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Faint)})
-		}
+		// The provider rows sit in their own node: the list arriving does not
+		// rebuild the model field below.
+		providerRows := core.Dynamic(func(cx *core.Scope) core.Node {
+			list, _ := providers.Get()
+			var rows []core.Node
+			for _, cfg := range list {
+				p := cfg
+				rows = append(rows, composerRow(cx, nil, p.ID, shortPath(p.BaseURL, 44), p.ID == provider(), false, func() {
+					a.imageProvider.Set(p.ID)
+					a.saveImageChoice(p.ID, a.imageModel.GetUntracked(), a.imageSize.GetUntracked())
+				}))
+			}
+			switch {
+			case len(list) == 0 && providers.Loading():
+				rows = append(rows, core.Text{Content: apptext.T("正在读取…"), MaxLines: 1,
+					Style: core.Style{FontSize: 11, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Faint)})
+			case len(list) == 0:
+				rows = append(rows, core.Text{Content: apptext.T("还没有配置供应商"), MaxLines: 1,
+					Style: core.Style{FontSize: 11, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Faint)})
+			}
+			return core.View{Style: core.Style{Gap: 1}, Children: rows}
+		})
+		rows := []core.Node{composerPanelTitle(cx, apptext.T("供应商")), providerRows}
 		rows = append(rows, composerDivider(cx), composerPanelTitle(cx, apptext.T("模型")))
 		rows = append(rows, core.View{StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(30), Padding: core.Symmetric(0, 8),

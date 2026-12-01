@@ -78,6 +78,17 @@ func (h *remoteHost) sessionBackend(w http.ResponseWriter, r *http.Request, id s
 		writeRemoteJSON(w, http.StatusBadRequest, map[string]string{"error": apptext.T("不认识的后端")})
 		return
 	}
+	// The presets are read on this goroutine; the UI thread only names the
+	// folder.
+	var chosen *acpPreset
+	if backend == "acp" {
+		var dir string
+		if !h.app.withUI(func() { dir = h.app.acpDir() }) {
+			h.finishAction(w, false, nil, nil)
+			return
+		}
+		chosen = acpPresetIn(readACPPresetList(dir), preset)
+	}
 	var failure error
 	name := "pi"
 	ok := h.app.withUI(func() {
@@ -91,14 +102,13 @@ func (h *remoteHost) sessionBackend(w http.ResponseWriter, r *http.Request, id s
 			return
 		}
 		if backend == "acp" {
-			p := h.app.acpPresetByID(preset)
-			if p == nil {
+			if chosen == nil {
 				failure = errors.New(apptext.T("电脑上没有这个 ACP 预设"))
 				return
 			}
-			name = p.Name
+			name = chosen.Name
 		}
-		h.app.setBackend(s, backend, preset)
+		h.app.switchBackend(s, backend, preset, func() *acpPreset { return chosen })
 	})
 	h.finishAction(w, ok, failure, map[string]any{"ok": true, "backend": backend, "name": name})
 }
@@ -129,11 +139,18 @@ func (h *remoteHost) sessionTool(w http.ResponseWriter, r *http.Request, id stri
 		writeRemoteJSON(w, http.StatusBadRequest, map[string]string{"error": apptext.T("草稿太长了")})
 		return
 	}
-	var found, busy bool
+	var found bool
+	var choice toolModelCfg
 	ok := h.app.withUI(func() {
 		found = h.app.byID[id] != nil
-		busy = h.app.toolConfigured(tool)
+		choice = h.app.cfg.ToolModels[tool]
 	})
+	// models.json is read here, not on the UI thread.
+	var providers []providerConfig
+	if strings.TrimSpace(choice.Provider) != "" {
+		providers = readProviderConfigs()
+	}
+	_, _, unset := toolModelFrom(choice, providers)
 	switch {
 	case !ok:
 		writeRemoteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "界面正忙，请稍后再试"})
@@ -141,7 +158,7 @@ func (h *remoteHost) sessionTool(w http.ResponseWriter, r *http.Request, id stri
 	case !found:
 		writeRemoteJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这个会话"})
 		return
-	case !busy:
+	case unset != nil:
 		writeRemoteJSON(w, http.StatusBadRequest, map[string]string{"error": apptext.T("电脑上还没给这个工具配置模型")})
 		return
 	}
@@ -176,20 +193,19 @@ func (h *remoteHost) sessionImage(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 	var cfg providerConfig
-	var model, size string
+	var want, model, size string
 	var found, configured bool
 	ok := h.app.withUI(func() {
 		found = h.app.byID[id] != nil
-		want := h.app.imageProviderForComposer()
-		for _, p := range readProviderConfigs() {
-			if p.ID == want {
-				cfg, configured = p, true
-				break
-			}
-		}
+		want = strings.TrimSpace(h.app.cfg.ImageProvider)
 		model = strings.TrimSpace(h.app.cfg.ImageModel)
 		size = firstNonEmpty(h.app.cfg.ImageSize, "1024x1024")
 	})
+	// The chosen provider, or the first one when it is gone, as the
+	// desktop's composer picks; models.json is read off the UI thread.
+	if p := providerFor(readProviderConfigs(), want, true); p != nil {
+		cfg, configured = *p, true
+	}
 	switch {
 	case !ok:
 		writeRemoteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "界面正忙，请稍后再试"})

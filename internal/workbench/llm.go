@@ -31,11 +31,20 @@ var toolNames = []string{"commit", "prompt", "predict", "translate"}
 // toolModel is a tool's provider and model, the first model when only the
 // provider was chosen.
 func (a *app) toolModel(tool string) (providerConfig, modelConfig, error) {
-	cfg, ok := a.cfg.ToolModels[tool]
-	if !ok || strings.TrimSpace(cfg.Provider) == "" {
+	cfg := a.cfg.ToolModels[tool]
+	if strings.TrimSpace(cfg.Provider) == "" {
+		return toolModelFrom(cfg, nil)
+	}
+	return toolModelFrom(cfg, readProviderConfigs())
+}
+
+// toolModelFrom resolves a tool's stored choice against providers already
+// read, so a caller off the UI thread need not touch the config.
+func toolModelFrom(cfg toolModelCfg, providers []providerConfig) (providerConfig, modelConfig, error) {
+	if strings.TrimSpace(cfg.Provider) == "" {
 		return providerConfig{}, modelConfig{}, errors.New("这个工具还没有配置模型")
 	}
-	for _, p := range readProviderConfigs() {
+	for _, p := range providers {
 		if p.ID != cfg.Provider {
 			continue
 		}

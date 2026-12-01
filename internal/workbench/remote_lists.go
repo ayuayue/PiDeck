@@ -24,16 +24,27 @@ func (h *remoteHost) handleAgents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := remotewire.Agents{Agents: []remotewire.Agent{}}
-	ok := h.app.withUI(func() {
-		for _, p := range h.app.agentList() {
-			out.Agents = append(out.Agents, remotewire.Agent{ID: p.ID, Name: apptext.T(p.Name), Description: apptext.T(p.Description)})
-		}
-	})
+	list, ok := h.remoteAgents()
 	if !ok {
 		writeRemoteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "界面正忙，请稍后再试"})
 		return
 	}
+	for _, p := range list {
+		out.Agents = append(out.Agents, remotewire.Agent{ID: p.ID, Name: apptext.T(p.Name), Description: apptext.T(p.Description)})
+	}
 	writeRemoteJSON(w, http.StatusOK, out)
+}
+
+// remoteAgents is agentList read on the request's goroutine: the UI thread
+// only hands over the folder and the plugins' agents, which it holds in
+// memory, so a slow disk does not stall it.
+func (h *remoteHost) remoteAgents() ([]agentPersona, bool) {
+	var dir string
+	var plugins []agentPersona
+	if !h.app.withUI(func() { dir, plugins = h.app.agentsDir(), h.app.withPluginAgents(nil) }) {
+		return nil, false
+	}
+	return mergeAgents(readAgentList(dir), plugins), true
 }
 
 // handleTasks lists the cron tasks with when they ran last and when they

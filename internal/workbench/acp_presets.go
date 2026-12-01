@@ -190,7 +190,12 @@ func readACPPresetList(dir string) []acpPreset {
 
 // acpPresetByID finds a preset, built-in or custom.
 func (a *app) acpPresetByID(id string) *acpPreset {
-	for _, p := range a.acpPresetList() {
+	return acpPresetIn(a.acpPresetList(), id)
+}
+
+// acpPresetIn finds a preset in a list already read.
+func acpPresetIn(list []acpPreset, id string) *acpPreset {
+	for _, p := range list {
 		if p.ID == id {
 			cp := p
 			return &cp
