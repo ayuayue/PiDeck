@@ -40,14 +40,14 @@ func (a *app) planRequest(text string) string {
 	return planPrompt(text)
 }
 
-// submitTurn starts a turn, asking for a plan when plan is true.
-func (a *app) submitTurn(s *session, text string, images []remotewire.Image, plan bool) {
+// submitTurn starts a turn and returns its ID, or an empty ID if no turn started.
+func (a *app) submitTurn(s *session, text string, images []remotewire.Image, plan bool) string {
 	if s == nil || s.deleting || s.agentStopping || s.historyLoading || s.resourcesReloading() || s.busyNow() || a.byID[s.ID] != s {
-		return
+		return ""
 	}
 	if ws := a.workspaceFor(s.Target, s.WS); ws != nil && !a.projectTrusted(ws) {
 		a.askTrust(ws, func() { a.submitTurn(s, text, images, plan) })
-		return
+		return ""
 	}
 	a.fixTab(s.ID)
 	s.cancelPrewarm()
@@ -63,6 +63,7 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 		}
 		a.bumpSessionUI(s)
 	}
+	pending := &pendingTurnPrompt{turnID: fmt.Sprintf("t%d", a.cx.Now().UnixNano())}
 	a.cx.Batch(func() {
 		if s.title.GetUntracked() == "新会话" || s.title.GetUntracked() == "" || s.title.GetUntracked() == "未命名会话" {
 			name := viewkit.FirstLine(original, 28)
@@ -74,7 +75,6 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 				a.st.edit(func(c *config) { c.Titles[s.ID] = name })
 			}
 		}
-		pending := &pendingTurnPrompt{turnID: fmt.Sprintf("t%d", a.cx.Now().UnixNano())}
 		s.pendingPrompt = pending
 		model := ""
 		if s.backend != "acp" {
@@ -94,6 +94,7 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 	a.emit(eventTurnStart, appEvent{Session: s, Data: map[string]string{
 		"plan": fmt.Sprintf("%t", plan), "backend": s.backend, "prompt": viewkit.FirstLine(original, 200),
 	}})
+	return pending.turnID
 }
 
 // pendingTurnPrompt owns preparation and startup until the prompt is sent.

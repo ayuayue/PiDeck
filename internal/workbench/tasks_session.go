@@ -51,13 +51,8 @@ func (a *app) taskSession(t scheduledTask, preset *acpPreset, agents []agentPers
 	return s, nil
 }
 
-// runTask runs on the task worker. File reads finish before graph publication;
-// the callback only validates the current project and registers the session.
+// runTask prepares file inputs off the graph before starting the task's turn.
 func (a *app) runTask(t scheduledTask, runID string) {
-	type started struct {
-		s   *session
-		err error
-	}
 	var preset *acpPreset
 	if t.Backend == "acp" {
 		preset = acpPresetIn(readACPPresetList(a.acpDir()), t.ACPPreset)
@@ -66,65 +61,79 @@ func (a *app) runTask(t scheduledTask, runID string) {
 	if t.Persona != "" {
 		agents = readAgentList(a.agentsDir())
 	}
-	ch := make(chan started, 1)
-	a.cx.Post(func() {
-		s, err := a.taskSession(t, preset, agents)
-		if err != nil {
-			ch <- started{err: err}
-			return
-		}
-		a.submitTurn(s, t.Prompt, nil, false)
-		ch <- started{s: s}
-	})
-	res := <-ch
-	if res.err != nil {
-		a.finishTaskRun(t, runID, "", taskFailed, res.err.Error())
-		return
-	}
-	s := res.s
 	timeout := defaultTaskTimeout
 	if t.TimeoutMin > 0 {
 		timeout = time.Duration(t.TimeoutMin) * time.Minute
 	}
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		if !s.runningSig.GetUntracked() {
-			break
+	a.cx.Post(func() {
+		s, err := a.taskSession(t, preset, agents)
+		if err != nil {
+			a.finishTaskRun(t, runID, "", taskFailed, err.Error())
+			return
 		}
-		time.Sleep(time.Second)
-	}
-	if s.runningSig.GetUntracked() {
-		a.cx.Post(func() { a.stop(s) })
-		for i := 0; i < 5 && s.runningSig.GetUntracked(); i++ {
-			time.Sleep(time.Second)
+		turnID := a.submitTurn(s, t.Prompt, nil, false)
+		if turnID == "" {
+			a.finishTaskRun(t, runID, s.ID, taskFailed, apptext.T("没有开始运行"))
+			return
 		}
-		a.finishTaskRun(t, runID, s.ID, taskTimeout, apptext.T("运行超过 %s，已停止", taskTimeoutText(timeout)))
-		return
-	}
-	status, why := taskTurnOutcome(s)
-	a.finishTaskRun(t, runID, s.ID, status, why)
+		a.watchTaskTurn(t, runID, s, turnID, timeout)
+	})
 }
 
-// taskTurnOutcome reads the last turn's result.
-func taskTurnOutcome(s *session) (string, string) {
-	if s == nil {
-		return taskFailed, apptext.T("没有创建会话")
-	}
-	ts := s.turns.GetUntracked()
-	if len(ts) == 0 {
-		return taskFailed, apptext.T("没有开始运行")
-	}
-	tt := ts[len(ts)-1]
-	switch tt.Status {
-	case chat.Completed:
-		return taskOK, ""
-	case chat.Cancelled:
-		return taskCancelled, apptext.T("运行被停止")
-	case chat.Failed:
-		if tt.Err != "" {
-			return taskFailed, tt.Err
+// watchTaskTurn resolves the submitted turn and its deadline on the graph.
+func (a *app) watchTaskTurn(t scheduledTask, runID string, s *session, turnID string, timeout time.Duration) {
+	var stopWatching func()
+	var stopTimer func() bool
+	timedOut := false
+	finish := func(status, why string) {
+		stopWatching()
+		stopTimer()
+		if timedOut {
+			status, why = taskTimeout, apptext.T("运行超过 %s，已停止", taskTimeoutText(timeout))
 		}
-		return taskFailed, apptext.T("这一轮失败了")
+		a.finishTaskRun(t, runID, s.ID, status, why)
+	}
+	a.cx.Batch(func() {
+		stopTimer = a.cx.AfterFunc(timeout, func() {
+			if status, why := taskTurnOutcome(s, turnID); status != "" {
+				finish(status, why)
+				return
+			}
+			timedOut = true
+			// Allow the backend a short grace period to acknowledge stop.
+			stopTimer = a.cx.AfterFunc(5*time.Second, func() { finish(taskTimeout, "") })
+			a.stop(s)
+		})
+		stopWatching = a.cx.Effect(func() {
+			if status, why := taskTurnOutcome(s, turnID); status != "" {
+				finish(status, why)
+			}
+		})
+	})
+}
+
+// taskTurnOutcome returns an empty status while the submitted turn is active.
+func taskTurnOutcome(s *session, turnID string) (string, string) {
+	for _, tt := range s.turns.Get() {
+		if tt.ID != turnID {
+			continue
+		}
+		// Pi can report an error before retrying the same turn.
+		if tt.running() || (tt.Status == chat.Failed && tt.End.IsZero() && s.busy()) {
+			return "", ""
+		}
+		switch tt.Status {
+		case chat.Completed:
+			return taskOK, ""
+		case chat.Cancelled:
+			return taskCancelled, apptext.T("运行被停止")
+		case chat.Failed:
+			if tt.Err != "" {
+				return taskFailed, tt.Err
+			}
+			return taskFailed, apptext.T("这一轮失败了")
+		}
+		break
 	}
 	return taskFailed, apptext.T("会话没有正常结束")
 }
