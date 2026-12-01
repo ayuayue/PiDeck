@@ -156,7 +156,7 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 		Role: core.RoleButton, LabelFunc: func() string { return w().label() }, TestID: "project-row",
 		StyleFunc: func() core.Style {
 			style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
-				CornerRadius: ui.RadiusControl, Transition: viewkit.PressMotion,
+				CornerRadius: ui.RadiusControl, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 			// The row a dragged project is over gets an outline: that
 			// row is where the drop lands.
@@ -189,7 +189,7 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 				return core.View{StyleFunc: func() core.Style {
 					return core.Style{Padding: core.Symmetric(0, 4), CornerRadius: 3, Background: colors.Inset()}
 				}, Children: []core.Node{
-					ui.Text(w().Target.shortLabel(), 8.5, ui.Medium, colors.Muted),
+					ui.Text(w().Target.shortLabel(), viewkit.PanelMicroSize, ui.Medium, colors.Muted),
 				}}
 			}},
 			a.projectCount(w()),
@@ -272,8 +272,8 @@ func (a *app) projectNewSessionButton(w func() *workspace) core.Node {
 		OnPress: func(core.PressEvent) { a.newProjectSession(w()) },
 		Role:    core.RoleButton, Label: apptext.T("在此新建会话"), TestID: "project-new-session",
 		StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 5, FlexShrink: 0,
-				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: viewkit.PressMotion,
+			return core.Style{Width: core.Pt(viewkit.PanelActionSize), Height: core.Pt(viewkit.PanelActionSize), CornerRadius: 5, FlexShrink: 0,
+				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 				Hover: &core.Style{Background: colors.Pressed()}, Active: &core.Style{Background: colors.Pressed()}}
 		}, Children: []core.Node{ui.IconOf(lucide.Plus, 11, colors.Faint)}}
 }
@@ -288,7 +288,7 @@ func (a *app) projectMoreMenu(w func() *workspace) core.Node {
 		OnOpenChange: func(open bool, _ base.Reason) { a.setProjectMoreOpen(key, open) },
 		Placement:    core.PlaceBottom, Align: core.AlignEnd,
 		Trigger: ui.Button{Icon: lucide.Ellipsis, Label: apptext.T("更多项目操作"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-			Side: 20, IconSize: 12, Tint: func() core.Color { return colors.Faint() }},
+			Side: viewkit.PanelActionSize, IconSize: 12, Tint: func() core.Color { return colors.Faint() }},
 		TestID: "project-more-menu", Children: a.projectMenuItems(w),
 	}
 }
@@ -380,7 +380,7 @@ func (a *app) pagedMoreRow(visible func() int, set func(int), hidden int, id str
 		return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: label, TestID: testID,
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(24),
-					Padding: core.Symmetric(0, 6), CornerRadius: 5, Transition: viewkit.PressMotion,
+					Padding: core.Symmetric(0, 6), CornerRadius: 5, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 			},
 			Children: []core.Node{ui.Icon(icon, 11, colors.Faint), ui.Text(label, viewkit.PanelCaptionSize, ui.Medium, colors.Muted)}}

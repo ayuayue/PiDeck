@@ -51,7 +51,7 @@ func (a *app) railMore() core.Node {
 			Expanded: func() bool { return open },
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
-					CornerRadius: 7, Transition: viewkit.PressMotion,
+					CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(cx, -2),
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 			},
 			Children: []core.Node{
@@ -73,7 +73,7 @@ func (a *app) railMore() core.Node {
 				Role:    core.RoleButton, Label: apptext.T(label), TestID: id,
 				StyleFunc: func() core.Style {
 					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32),
-						Padding: core.Edges{Left: 32, Right: 8}, CornerRadius: 7, Transition: viewkit.PressMotion,
+						Padding: core.Edges{Left: 32, Right: 8}, CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(cx, -2),
 						Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 					if a.paneVisible() && a.activePane.Get() == pane {
 						st.Background = colors.Pressed()
@@ -116,7 +116,7 @@ func (a *app) railTabBar() core.Node {
 				StyleFunc: func() core.Style {
 					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6,
 						Height: core.Pt(viewkit.PanelControlSize), FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), CornerRadius: 15,
-						Transition: a.navigationPressMotion(cx), Hover: &core.Style{Background: colors.Hover()},
+						Transition: a.navigationPressMotion(cx), FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()},
 						Active: &core.Style{Background: colors.Pressed()}}
 					if on(id) {
 						st.Hover = &core.Style{Background: core.Transparent}
@@ -284,7 +284,7 @@ func (a *app) chatHeader(ws *workspace) core.Node {
 		}
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
 			Padding: core.Edges{Top: 4, Right: 4, Bottom: 2, Left: 8}}, Children: []core.Node{
-			ui.Text(apptext.T("聊天"), 11, ui.Semibold, colors.Faint),
+			ui.Text(apptext.T("聊天"), viewkit.PanelCaptionSize, ui.Medium, colors.Faint),
 			core.View{Style: core.Style{FlexGrow: 1}},
 			core.Text{Content: fmt.Sprint(total), TestID: "chat-total",
 				Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11}, StyleFunc: ui.Colored(colors.Faint)},

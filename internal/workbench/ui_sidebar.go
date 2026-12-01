@@ -107,10 +107,10 @@ func (a *app) piSessionRow(s *session) core.Node {
 	row := base.ContextMenu{
 		Trigger: core.View{
 			OnPress: func(core.PressEvent) { a.clearSessionHover(); a.selectSession(s) },
-			Role:    core.RoleButton, LabelFunc: func() string { return s.title.Get() },
+			Role:    core.RoleButton, LabelFunc: func() string { return s.title.Get() }, TestID: "pi-session-row-" + s.ID,
 			StyleFunc: func() core.Style {
 				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
-					CornerRadius: 7, Transition: viewkit.PressMotion,
+					CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 				if selected() {
 					st.Background = colors.Pressed()
@@ -122,8 +122,8 @@ func (a *app) piSessionRow(s *session) core.Node {
 				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
 					core.Text{ContentFunc: func() string { return s.title.Get() }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 						Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: 19}, StyleFunc: ui.Colored(colors.Text)},
-					core.Text{ContentFunc: func() string { return shorten(filepath.Base(s.WS), 34) }, MaxLines: 1,
-						Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9, LineHeight: 12}, StyleFunc: ui.Colored(colors.Faint)},
+					core.Text{ContentFunc: func() string { return shorten(filepath.Base(s.WS), 34) }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
+						Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: viewkit.PanelMicroSize, LineHeight: 12}, StyleFunc: ui.Colored(colors.Faint)},
 				}},
 			},
 		},
@@ -160,7 +160,7 @@ func (a *app) newSessionButton() core.Node {
 		Role:    core.RoleButton, Label: apptext.T("新建会话"), TestID: "rail-new-session",
 		StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
-				CornerRadius: 7, Transition: viewkit.PressMotion,
+				CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{
@@ -181,7 +181,7 @@ func (a *app) searchField() core.Node {
 		Role:    core.RoleButton, Label: apptext.T("搜索会话"), TestID: "rail-search",
 		StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
-				CornerRadius: 7, Transition: viewkit.PressMotion,
+				CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{

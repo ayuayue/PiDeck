@@ -78,7 +78,8 @@ func (a *app) toolRow(s *session, run func() toolRun) core.Node {
 				return strings.TrimSpace(r.Action + " " + r.Detail)
 			},
 			StyleFunc: func() core.Style {
-				st := core.Style{MinWidth: core.Pt(0), CornerRadius: 8, Background: core.Transparent, Overflow: core.Hidden}
+				st := core.Style{MinWidth: core.Pt(0), CornerRadius: 8, Background: core.Transparent, Overflow: core.Hidden,
+					FocusVisible: ui.FocusRing(cx, -2)}
 				if hasBody() {
 					st.Hover = &core.Style{Background: ui.Mix(colors.Background(), colors.Text(), 0.04)}
 				}
