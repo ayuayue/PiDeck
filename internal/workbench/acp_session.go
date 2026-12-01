@@ -79,6 +79,18 @@ func (a *app) ensureACPSession(s *session) {
 	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, s.acpSID, s.WS, started)
 }
 
+// resumeACPSession reattaches the agent behind an archived session when the
+// user opens it. The transcript came from that CLI session, so reading it
+// should not need a manual reconnect; a session whose agent the user closed,
+// or one that never had an agent session, stays as it is.
+func (a *app) resumeACPSession(s *session) {
+	if s == nil || s.backend != "acp" || s.acpSID == "" || s.acp != nil || s.starting ||
+		s.deleting || s.agentStopping || s.agentClosed {
+		return
+	}
+	a.ensureACPSession(s)
+}
+
 // startACPEngine shakes hands and opens a session.
 func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, cwd string, launched chan<- *acpClient) {
 	started := time.Now()
@@ -154,7 +166,10 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 	sid := ""
 	modes := acpModeState{}
 	loaded := false
-	if savedID != "" {
+	// Ask the agent for its kept session only when it said it keeps one:
+	// an agent that never heard of session/load takes the whole timeout to
+	// say so, and the tab would sit on 启动中 for a minute before starting.
+	if savedID != "" && (c.loadSupported || c.resumeSupported) {
 		if st, err := c.loadSession(savedID, cwd); err == nil {
 			sid = savedID
 			modes = st
