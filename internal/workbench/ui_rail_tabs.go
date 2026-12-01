@@ -163,9 +163,23 @@ func (a *app) railTabContent() core.Node {
 	})
 }
 
-// railActivity lists every started session that is running or waiting for
-// an answer, from all projects: the work the app is doing now.
+// railActivity is the activity column: the sessions at work now, or the
+// ones that changed last, picked by a switch at its top.
 func (a *app) railActivity() core.Node {
+	return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
+		a.activityViewSwitch(),
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			if a.activityView.Get() == activityViewRecent {
+				return a.railRecent()
+			}
+			return a.railActivityLive()
+		}),
+	}}
+}
+
+// railActivityLive lists every started session that is running or waiting for
+// an answer, from all projects: the work the app is doing now.
+func (a *app) railActivityLive() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		items := a.activityItems()

@@ -96,6 +96,9 @@ type config struct {
 	DrawerTab    string `json:"drawerTab,omitempty"`
 	SettingsTab  string `json:"settingsTab,omitempty"`
 	ImportSource string `json:"importSource,omitempty"`
+	// ActivityView is the activity column's last view: "recent", or the
+	// sessions at work for anything else.
+	ActivityView string `json:"activityView,omitempty"`
 	// TerminalOpen and TerminalHeight restore the bottom terminal panel.
 	TerminalOpen   bool    `json:"terminalOpen,omitempty"`
 	TerminalHeight float64 `json:"terminalHeight,omitempty"`
