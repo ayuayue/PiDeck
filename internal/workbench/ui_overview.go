@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
@@ -344,10 +345,12 @@ func (a *app) overviewChanges(s *session) core.Node {
 						Padding: core.Symmetric(0, 5), Margin: core.Edges{Left: -5}, CornerRadius: 5, Hover: &core.Style{Background: colors.Hover()}}
 				},
 				Children: []core.Node{
-					hintOf(func() string { return change.Path }, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2, Padding: core.Symmetric(6, 0)}, Children: []core.Node{
-						core.Text{Content: filepath.Base(change.Path), MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
-						core.Text{Content: filepath.Dir(change.Path), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
-					}}),
+					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2, Padding: core.Symmetric(6, 0)},
+						Tooltip: base.Tooltip{Delay: 250 * time.Millisecond, Children: []core.Node{hintCard(cx, func() string { return change.Path })}},
+						Children: []core.Node{
+							core.Text{Content: filepath.Base(change.Path), MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: 13}, StyleFunc: ui.Colored(colors.Text)},
+							core.Text{Content: filepath.Dir(change.Path), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
+						}},
 				}}
 			if change.Added > 0 || change.Removed > 0 {
 				row.Children = append(row.Children,

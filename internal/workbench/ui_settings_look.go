@@ -167,7 +167,8 @@ func (a *app) lookThemeFiles() core.Node {
 			Text: apptext.T("导入"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "theme-import", OnPress: a.importTheme}),
 		setDivider(),
 		setRow("导出当前主题", "导出主题的配色、字体与圆角，保存为主题目录中的 JSON 文件。", ui.Button{
-			Text: apptext.T("导出"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "theme-export", OnPress: a.exportTheme}),
+			Text: apptext.T("导出"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "theme-export", OnPress: a.exportTheme,
+			Busy: func() bool { a.settingsTick(); return a.fileOperationPending(a.themesDir()) }}),
 		setDivider(),
 		setRow("主题文件", "在数据目录的 themes 文件夹管理主题文件。", ui.Button{
 			Text: apptext.T("打开目录"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "theme-open-dir", OnPress: a.openThemesDir}),

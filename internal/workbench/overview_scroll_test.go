@@ -12,7 +12,46 @@ import (
 	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 )
+
+func TestOverviewChangePathsShrinkInsideScrollbarGutter(t *testing.T) {
+	for _, width := range []core.Points{260, 420} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			var tools []toolRun
+			for i := range overviewChangeLimit {
+				tools = append(tools, toolRun{Action: "编辑", Added: 12345, Removed: 67890,
+					Detail: filepath.Join(strings.Repeat("long-directory-", 12), fmt.Sprintf("%s-%d.go", strings.Repeat("长文件名", 20), i))})
+			}
+			screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				cx.SetTheme(viewkit.Theme())
+				a := &app{cx: cx}
+				s := &session{turns: core.NewSignalFunc(cx, []turn{{ID: "changes", Steps: []turnStep{{Tools: tools}}}}, nil)}
+				return core.Scroll{TestID: "changes-scroll", Style: ui.FillRest, Children: []core.Node{
+					core.View{TestID: "changes-content", Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset, Left: 2}},
+						Children: []core.Node{a.overviewChanges(s)}},
+				}}
+			}, nsgotest.Size(width, 220), nsgotest.Idiom(core.IdiomDesktop))
+			viewport := screen.Find("id:changes-scroll").Bounds()
+			if screen.FindMounted("id:changes-content").Bounds().Size.Height <= viewport.Size.Height {
+				t.Fatal("fixture must overflow vertically")
+			}
+			row := screen.FindMounted("id:overview-change-0").Bounds()
+			added := screen.FindMounted("id:overview-change-0 >> text:+12345").Bounds()
+			removed := screen.FindMounted("id:overview-change-0 >> text:−67890").Bounds()
+			if right := removed.Origin.X + removed.Size.Width; right > viewport.Origin.X+viewport.Size.Width-viewkit.PanelInset+0.5 {
+				t.Errorf("change counters extend into scrollbar gutter: right=%v viewport=%+v", right, viewport)
+			}
+			for _, text := range []string{filepath.Base(tools[0].Detail), filepath.Dir(tools[0].Detail)} {
+				bounds := screen.FindMounted("id:overview-change-0 >> text:" + text).Bounds()
+				if bounds.Size.Width <= 0 || bounds.Origin.X < row.Origin.X-0.5 || bounds.Origin.X+bounds.Size.Width > added.Origin.X-7.5 {
+					t.Errorf("path overlaps counters instead of shrinking: text=%q bounds=%+v added=%+v row=%+v", text, bounds, added, row)
+				}
+			}
+			screen.Screenshot(fmt.Sprintf("ui-audit/overview-changes-%v", width))
+		})
+	}
+}
 
 func TestOverviewKeepsContentClearOfScrollbar(t *testing.T) {
 	for _, width := range []core.Points{260, 420} {
