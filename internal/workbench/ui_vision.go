@@ -6,6 +6,8 @@ package workbench
 // that turns the picture into text a text-only model can read.
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 
@@ -59,8 +61,7 @@ func (a *app) openVisionDialog() {
 }
 
 // visionProviderConfig finds the chosen provider.
-func (a *app) visionProviderConfig() *providerConfig {
-	id := a.visionProvider.GetUntracked()
+func visionProviderConfig(id string) *providerConfig {
 	for _, cfg := range readProviderConfigs() {
 		if cfg.ID == id {
 			cp := cfg
@@ -79,33 +80,32 @@ func (a *app) runVision() {
 		return
 	}
 	input, generation := a.visionInputs(), a.visionGeneration
-	cfg := a.visionProviderConfig()
-	if cfg == nil {
-		a.visionErr.Set("先选一个供应商；在设置 → 模型与认证里配置。")
-		return
-	}
-	path := strings.TrimSpace(a.visionPath.GetUntracked())
+	path := strings.TrimSpace(input.path)
 	if path == "" {
 		a.visionErr.Set("先选一张图片。")
 		return
 	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		a.visionErr.Set("读不了这张图片：" + err.Error())
-		return
-	}
-	if len(raw) > 20<<20 {
-		a.visionErr.Set("图片太大，换一张 20 MB 以内的。")
-		return
-	}
-	model := strings.TrimSpace(a.visionModel.GetUntracked())
-	question := strings.TrimSpace(a.visionQuestion.GetUntracked())
+	model := strings.TrimSpace(input.model)
+	question := strings.TrimSpace(input.question)
 	a.visionSource = input
 	a.visionBusy.Set(true)
 	a.visionErr.Set("")
 	a.visionText.Set("")
 	go func() {
-		text, err := describeImage(*cfg, model, question, raw, imageMimeOf(raw))
+		cfg := visionProviderConfig(input.provider)
+		text, err := func() (string, error) {
+			if cfg == nil {
+				return "", errors.New("先选一个供应商；在设置 → 模型与认证里配置。")
+			}
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return "", fmt.Errorf("读不了这张图片：%w", err)
+			}
+			if len(raw) > 20<<20 {
+				return "", errors.New("图片太大，换一张 20 MB 以内的。")
+			}
+			return describeImage(*cfg, model, question, raw, imageMimeOf(raw))
+		}()
 		a.cx.Post(func() {
 			if generation != a.visionGeneration || !a.visionOpen.GetUntracked() {
 				return
@@ -121,7 +121,8 @@ func (a *app) runVision() {
 			a.visionText.Set(text)
 			a.cfg.VisionProvider, a.cfg.VisionModel = cfg.ID, model
 			if a.st != nil {
-				a.st.edit(func(c *config) { c.VisionProvider, c.VisionModel = cfg.ID, model })
+				a.st.change(func(c *config) { c.VisionProvider, c.VisionModel = cfg.ID, model })
+				a.saveConfigAsync()
 			}
 		})
 	}()

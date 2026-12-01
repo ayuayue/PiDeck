@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -111,7 +112,18 @@ func TestGeneratedImageResultTypes(t *testing.T) {
 				})
 				t.Run("save", func(t *testing.T) {
 					s.WS = t.TempDir()
+					a.imageOpen.Set(true)
 					a.saveGeneratedImage()
+					deadline := time.NewTimer(5 * time.Second)
+					defer deadline.Stop()
+					for a.imageBusy.GetUntracked() {
+						select {
+						case fn := <-posts:
+							fn()
+						case <-deadline.C:
+							t.Fatal("image save did not complete")
+						}
+					}
 					files, err := os.ReadDir(s.WS)
 					if err != nil || len(files) != 1 {
 						t.Fatalf("saved files=%v error=%v; want one image and no temporary files", files, err)

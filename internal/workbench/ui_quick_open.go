@@ -5,7 +5,6 @@ package workbench
 // Quick open: a workspace file by name, from the keyboard.
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -43,11 +42,15 @@ func (a *app) openQuickOpen() {
 	a.quickOpen.Set(true)
 }
 
-// recentFilesFor lists the editor's recent files under a root, newest
-// first, as workspace-relative paths.
-func (a *app) recentFilesFor(root string) []string {
+// recentFilesFor lists the editor's recent files present in the workspace
+// index, newest first, as workspace-relative paths.
+func (a *app) recentFilesFor(root string, files []string) []string {
 	if root == "" {
 		return nil
+	}
+	indexed := make(map[string]bool, len(files))
+	for _, rel := range files {
+		indexed[rel] = true
 	}
 	var out []string
 	for _, p := range a.cfg.RecentFiles {
@@ -55,10 +58,10 @@ func (a *app) recentFilesFor(root string) []string {
 		if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
 			continue
 		}
-		if info, err := os.Stat(p); err != nil || info.IsDir() {
-			continue
+		rel = filepath.ToSlash(rel)
+		if indexed[rel] {
+			out = append(out, rel)
 		}
-		out = append(out, filepath.ToSlash(rel))
 	}
 	return out
 }
@@ -74,7 +77,7 @@ func (a *app) quickOpenItems() []base.CommandItem {
 	icon := lucide.FileSearch()
 	out := make([]base.CommandItem, 0, len(files))
 	seen := make(map[string]bool, len(files))
-	for _, rel := range a.recentFilesFor(root) {
+	for _, rel := range a.recentFilesFor(root, files) {
 		if seen[rel] {
 			continue
 		}

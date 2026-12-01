@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -299,11 +300,6 @@ func (a *app) reloadSettingsAfterImport() {
 	a.cfg = a.st.config()
 	a.pinned.Set(a.cfg.Pinned)
 	a.favModels.Set(a.cfg.FavModels)
-	org := readSessionOrganization(a.st.dir)
-	a.st.organizationMu.Lock()
-	a.st.organization = org
-	a.st.organizationMu.Unlock()
-	a.organization.Set(org)
 	a.reduceEffects.Set(a.cfg.ReduceEffects)
 	a.codeWrap.Set(a.cfg.CodeWrap)
 	a.bgImage.Set(a.cfg.wallpaper())
@@ -315,9 +311,32 @@ func (a *app) reloadSettingsAfterImport() {
 	a.git.view.Set(a.gitChangesView())
 	a.applyLanguage()
 	a.applyFonts()
-	a.prompts.Set(a.loadPrompts())
-	a.reloadAddons()
-	a.toast(ui.ToastSuccess, "已导入设置包", "插件、主题与提示词已重新读取。")
+	st, cx := a.st, a.cx
+	a.settingsImportSeq++
+	seq := a.settingsImportSeq
+	beforeOrg, beforePrompts := a.organization.GetUntracked(), a.prompts.GetUntracked()
+	reader := &app{st: st}
+	go func() {
+		org := readSessionOrganization(st.dir)
+		prompts := reader.loadPrompts()
+		cx.Post(func() {
+			if a.st != st || a.settingsImportSeq != seq {
+				return
+			}
+			// Edits made while the imported files were read own the newer value.
+			if reflect.DeepEqual(a.organization.GetUntracked(), beforeOrg) {
+				st.organizationMu.Lock()
+				st.organization = org
+				st.organizationMu.Unlock()
+				a.organization.Set(org)
+			}
+			if reflect.DeepEqual(a.prompts.GetUntracked(), beforePrompts) {
+				a.prompts.Set(prompts)
+			}
+			a.reloadAddons()
+			a.toast(ui.ToastSuccess, "已导入设置包", "插件、主题与提示词已重新读取。")
+		})
+	}()
 }
 
 // applySettingsZip restores files and reloads config under the config writer lock.

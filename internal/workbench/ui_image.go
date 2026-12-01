@@ -6,6 +6,7 @@ package workbench
 // prompt, then attach the result to the composer or save it.
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +23,7 @@ import (
 
 // openImageDialog shows the generator with the last choices.
 func (a *app) openImageDialog() {
+	a.imageGeneration++
 	providers := readProviderConfigs()
 	id := a.cfg.ImageProvider
 	if id == "" && len(providers) > 0 {
@@ -45,8 +47,7 @@ func (a *app) openImageDialog() {
 }
 
 // imageProviderConfig finds the chosen provider.
-func (a *app) imageProviderConfig() *providerConfig {
-	id := a.imageProvider.GetUntracked()
+func imageProviderConfig(id string) *providerConfig {
 	for _, cfg := range readProviderConfigs() {
 		if cfg.ID == id {
 			cp := cfg
@@ -61,11 +62,7 @@ func (a *app) generateImageNow() {
 	if a.imageBusy.GetUntracked() {
 		return
 	}
-	cfg := a.imageProviderConfig()
-	if cfg == nil {
-		a.imageErr.Set("先选一个供应商；在设置 → 模型与认证里配置。")
-		return
-	}
+	provider := a.imageProvider.GetUntracked()
 	prompt := strings.TrimSpace(a.imagePrompt.GetUntracked())
 	model := strings.TrimSpace(a.imageModel.GetUntracked())
 	size := a.imageSize.GetUntracked()
@@ -75,30 +72,33 @@ func (a *app) generateImageNow() {
 		return
 	}
 	ref := strings.TrimSpace(a.imageRef.GetUntracked())
-	var refRaw []byte
-	if ref != "" {
-		raw, err := os.ReadFile(ref)
-		if err != nil {
-			a.imageErr.Set("读不了参考图：" + err.Error())
-			return
-		}
-		if len(raw) > 20<<20 {
-			a.imageErr.Set("参考图太大，换一张 20 MB 以内的。")
-			return
-		}
-		refRaw = raw
-	}
+	generation := a.imageGeneration
 	a.imageBusy.Set(true)
 	a.imageErr.Set("")
 	go func() {
-		var images []generatedImage
-		var err error
-		if len(refRaw) > 0 {
-			images, err = editImage(*cfg, model, prompt, size, refRaw, imageMimeOf(refRaw))
-		} else {
-			images, err = generateImage(*cfg, model, prompt, size, count)
-		}
+		cfg := imageProviderConfig(provider)
+		images, err := func() ([]generatedImage, error) {
+			if cfg == nil {
+				return nil, errors.New("先选一个供应商；在设置 → 模型与认证里配置。")
+			}
+			if ref != "" {
+				raw, err := os.ReadFile(ref)
+				if err != nil {
+					return nil, fmt.Errorf("读不了参考图：%w", err)
+				}
+				if len(raw) > 20<<20 {
+					return nil, errors.New("参考图太大，换一张 20 MB 以内的。")
+				}
+				if len(raw) > 0 {
+					return editImage(*cfg, model, prompt, size, raw, imageMimeOf(raw))
+				}
+			}
+			return generateImage(*cfg, model, prompt, size, count)
+		}()
 		a.cx.Post(func() {
+			if generation != a.imageGeneration || !a.imageOpen.GetUntracked() {
+				return
+			}
 			a.imageBusy.Set(false)
 			if err != nil {
 				a.imageErr.Set(err.Error())
@@ -113,10 +113,11 @@ func (a *app) generateImageNow() {
 			a.cfg.ImageProvider, a.cfg.ImageModel, a.cfg.ImageSize = cfg.ID, model, size
 			a.cfg.ImageCount = count
 			if a.st != nil {
-				a.st.edit(func(c *config) {
+				a.st.change(func(c *config) {
 					c.ImageProvider, c.ImageModel, c.ImageSize = cfg.ID, model, size
 					c.ImageCount = count
 				})
+				a.saveConfigAsync()
 			}
 			a.emit(eventImageGenerated, appEvent{Data: map[string]string{
 				"provider": cfg.ID, "model": model, "size": size, "count": fmt.Sprint(len(images)),
@@ -153,6 +154,9 @@ func (a *app) insertGeneratedImage() {
 
 // saveGeneratedImage writes the result into the active project.
 func (a *app) saveGeneratedImage() {
+	if a.imageBusy.GetUntracked() {
+		return
+	}
 	s := a.active()
 	img := a.selectedImage()
 	if len(img.Data) == 0 {
@@ -163,12 +167,27 @@ func (a *app) saveGeneratedImage() {
 		return
 	}
 	path := filepath.Join(s.WS, "generated-"+time.Now().Format("20060102-150405")+imageExt(img.Mime))
-	if err := writeFileAtomic(path, img.Data, 0o644); err != nil {
-		a.toast(ui.ToastError, "保存图片失败", err.Error())
-		return
-	}
-	a.imageOpen.Set(false)
-	a.toastAction(ui.ToastSuccess, "已保存图片", path, "打开", func() { a.cx.OpenURL(fileURL(path), nil) })
+	raw := append([]byte(nil), img.Data...)
+	generation := a.imageGeneration
+	a.imageBusy.Set(true)
+	go func() {
+		err := writeFileAtomic(path, raw, 0o644)
+		a.cx.Post(func() {
+			if generation != a.imageGeneration {
+				return
+			}
+			a.imageBusy.Set(false)
+			if !a.imageOpen.GetUntracked() {
+				return
+			}
+			if err != nil {
+				a.toast(ui.ToastError, "保存图片失败", err.Error())
+				return
+			}
+			a.imageOpen.Set(false)
+			a.toastAction(ui.ToastSuccess, "已保存图片", path, "打开", func() { a.cx.OpenURL(fileURL(path), nil) })
+		})
+	}()
 }
 
 // imageCountChips picks how many images one request draws.

@@ -33,19 +33,36 @@ import (
 
 // deleteTheme moves a user theme file to the trash and reloads the looks.
 func (a *app) deleteTheme(s themeSpec) {
-	if s.Builtin || s.Source == "" {
+	if s.Builtin || s.Source == "" || a.st == nil || a.fileOperationPending(s.Source) {
 		return
 	}
 	a.askConfirm("删除主题", "主题文件「"+filepath.Base(s.Source)+"」会移到数据目录的 trash/files。", "删除", func() {
-		if a.theme.GetUntracked() == s.ID {
-			a.setTheme("system")
-		}
-		if _, err := a.moveToTrash(s.Source); err != nil {
-			a.toast(ui.ToastError, "删除主题失败", err.Error())
+		if a.fileOperationPending(s.Source) {
 			return
 		}
-		a.reloadAddons()
-		a.toast(ui.ToastInfo, "已删除主题", s.Name)
+		if a.editor.savingPath(s.Source) {
+			a.toast(ui.ToastError, "删除主题失败", "正在保存…")
+			return
+		}
+		dir := a.st.dir
+		release := func() {}
+		if a.runFileOperation([]string{s.Source}, func() error {
+			_, err := moveToTrashDir(dir, s.Source)
+			return err
+		}, func(err error) {
+			release()
+			if err != nil {
+				a.toast(ui.ToastError, "删除主题失败", err.Error())
+				return
+			}
+			if a.theme.GetUntracked() == s.ID {
+				a.setTheme("system")
+			}
+			a.reloadAddons()
+			a.toast(ui.ToastInfo, "已删除主题", s.Name)
+		}) {
+			release = a.holdFileEditors(s.Source)
+		}
 	})
 }
 
@@ -54,6 +71,9 @@ func (a *app) exportTheme() {
 	dir := a.themesDir()
 	if dir == "" {
 		a.toast(ui.ToastError, "找不到主题目录", "")
+		return
+	}
+	if a.fileOperationPending(dir) {
 		return
 	}
 	base := viewkit.Theme()
@@ -103,17 +123,20 @@ func (a *app) exportTheme() {
 		a.toast(ui.ToastError, "导出主题失败", err.Error())
 		return
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		a.toast(ui.ToastError, "导出主题失败", err.Error())
-		return
-	}
 	path := filepath.Join(dir, id+".json")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		a.toast(ui.ToastError, "导出主题失败", err.Error())
-		return
-	}
-	a.reloadAddons()
-	a.toastAction(ui.ToastSuccess, "已导出主题", path, "打开", func() { a.openEditorFile(dir, path) })
+	a.runFileOperation([]string{dir}, func() error {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return err
+		}
+		return writeFileAtomic(path, data, 0o644)
+	}, func(err error) {
+		if err != nil {
+			a.toast(ui.ToastError, "导出主题失败", err.Error())
+			return
+		}
+		a.reloadAddons()
+		a.toastAction(ui.ToastSuccess, "已导出主题", path, "打开", func() { a.openEditorFile(dir, path) })
+	})
 }
 
 // themeSpec finds a look by id.

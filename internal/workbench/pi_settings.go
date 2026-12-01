@@ -44,6 +44,11 @@ type piSettingsSaveResult struct {
 	persisted piSettings
 }
 
+// A load owns its completion until an edit or another source supersedes it.
+type piSettingsLoad struct {
+	path string
+}
+
 // piSettingsPath is pi's settings file.
 func piSettingsPath() string {
 	dir := piConfigDir()
@@ -83,7 +88,10 @@ func syncLegacyPiSettings(settings piSettings) piSettings {
 // readPiSettings reads every stable, user-facing field in pi's schema. A
 // missing field is represented by its built-in default in Values.
 func readPiSettings() (piSettings, error) {
-	path := piSettingsPath()
+	return readPiSettingsFile(piSettingsPath())
+}
+
+func readPiSettingsFile(path string) (piSettings, error) {
 	if path == "" {
 		return piSettingsFromRoot(nil, false), fmt.Errorf("找不到 pi 的配置目录")
 	}
@@ -216,15 +224,42 @@ func legacyPiEdits(before, settings piSettings) piSettings {
 }
 
 func (a *app) loadPiSettings() {
-	s, err := readPiSettings()
-	if err != nil {
-		a.piSetErr = err.Error()
-		a.piSetRev.Update(func(n int) int { return n + 1 })
+	path := piSettingsPath()
+	if a.piSetLoad != nil && a.piSetLoad.path == path {
 		return
 	}
-	a.piSet = syncLegacyPiSettings(s)
-	a.piSetErr = ""
-	a.piSetRev.Update(func(n int) int { return n + 1 })
+	request := &piSettingsLoad{path: path}
+	a.piSetLoad = request
+	pending, cx := a.piSet.saveDone, a.cx
+	go func() {
+		// Reload the persisted baseline only after queued optimistic edits finish.
+		if pending != nil {
+			<-pending
+		}
+		s, err := readPiSettingsFile(path)
+		cx.Post(func() {
+			if a.piSetLoad != request {
+				return
+			}
+			a.piSetLoad = nil
+			if piSettingsPath() != path {
+				return
+			}
+			// A failed save still owns the desired values and its retry baseline.
+			// Waiting for its channel also makes the worker's result safe to read.
+			if result := a.piSet.saveResult; pending != nil && result != nil && result.persisted.Values != nil &&
+				!piSettingsValuesEqual(result.persisted, a.piSet) {
+				return
+			}
+			if err != nil {
+				a.piSetErr = err.Error()
+			} else {
+				s.Drafts, s.Expanded = a.piSet.Drafts, a.piSet.Expanded
+				a.piSet, a.piSetErr = syncLegacyPiSettings(s), ""
+			}
+			a.piSetRev.Update(func(n int) int { return n + 1 })
+		})
+	}()
 }
 
 func (a *app) piSettingValue(path string) any {
@@ -276,6 +311,7 @@ func (a *app) updatePiSettings(fn func(*piSettings)) {
 	done := make(chan struct{})
 	result := &piSettingsSaveResult{}
 	settings.saveDone, settings.saveResult = done, result
+	a.piSetLoad = nil
 	a.piSet, a.piSetErr = syncLegacyPiSettings(settings), ""
 	a.piSetRev.Update(func(n int) int { return n + 1 })
 	configWrites.Add(1)

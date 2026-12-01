@@ -326,6 +326,7 @@ type app struct {
 	piSet          piSettings
 	piSetErr       string
 	piSetRev       *core.Signal[int]
+	piSetLoad      *piSettingsLoad
 	providerModels []modelConfig
 	// langRev changes when the interface language does, so pages that
 	// hold static text rebuild.
@@ -549,6 +550,8 @@ type app struct {
 	imageSelected *core.Signal[int]
 	imageCount    *core.Signal[int]
 	imageRef      *core.Signal[string]
+	// A reopened dialog owns its own generation and save completions.
+	imageGeneration uint64
 	// The vision bridge.
 	visionOpen     *core.Signal[bool]
 	visionPath     *core.Signal[string]
