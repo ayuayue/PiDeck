@@ -95,6 +95,7 @@ func (a *app) stopSessionAgent(s *session, restart bool) {
 		c, pending := s.engine, s.piStarting
 		s.engine, s.piStarting = nil, nil
 		s.starting = false
+		s.phase.Set(phaseIdle)
 		a.cancelPiTurn(s)
 		warm := s.warmPi
 		s.warmPi = nil

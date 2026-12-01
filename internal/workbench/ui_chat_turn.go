@@ -131,21 +131,15 @@ func disclosure(open func() bool) func() *core.SVG {
 	}
 }
 
-// turnWorkingRow is the live line under a running turn: three dots a wave
-// crosses, the note pi is carrying, and how long it has been.
+// turnWorkingRow shows the current activity and elapsed time.
 func (a *app) turnWorkingRow(s *session, cx *core.Scope, t func() turn, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
 	label := func() string {
-		tt := t()
-		name := a.turnActivity(s, t)
-		if tt.Noticed != "" {
-			name = tt.Noticed
-		}
-		return name + " · " + duration(tt.elapsed(now()))
+		return a.turnActivity(s, t) + " · " + duration(t().elapsed(now()))
 	}
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(22), Gap: 8}, Children: []core.Node{
 		ui.Spinner{Size: 11},
-		core.Text{ContentFunc: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+		core.Text{TestID: "turn-activity", ContentFunc: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 			Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 	}}
 }
@@ -323,7 +317,7 @@ func (a *app) turnActions(s *session, t func() turn, image func(bool, bool), now
 		}},
 		chat.IconAction{Label: apptext.T("收藏这条回复"), Icon: lucide.Star, TestID: "turn-favorite",
 			OnPress: func() { a.favoriteReply(s, t()) }},
-		a.turnMeta(t, now),
+		a.turnMeta(s, t, now),
 	}
 }
 
@@ -353,11 +347,13 @@ func (a *app) promptActions(s *session, t func() turn) core.Node {
 	}
 }
 
-// turnMeta ends a finished reply: how long the turn took, and the model
-// that answered it. When it came back is said above the reply.
-func (a *app) turnMeta(t func() turn, now func() time.Time) core.Node {
+// turnMeta shows elapsed time and the model when the backend reports it.
+func (a *app) turnMeta(s *session, t func() turn, now func() time.Time) core.Node {
+	// ACP prompt results have no reply model. Old archives can hold the pi
+	// default here, and ACP config options only describe session settings.
+	showModel := s.backend != "acp"
 	return core.Show{
-		When: func() bool { tt := t(); return !tt.running() && (!tt.End.IsZero() || tt.Model != "") },
+		When: func() bool { tt := t(); return !tt.running() && (!tt.End.IsZero() || (showModel && tt.Model != "")) },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			tt := t()
@@ -371,11 +367,11 @@ func (a *app) turnMeta(t func() turn, now func() time.Time) core.Node {
 			if d := turnSpan(tt, now); d >= time.Second {
 				dot()
 				row = append(row, ui.Icon(lucide.Clock, 11, colors.Faint),
-					core.Text{Content: duration(d), Style: faint, StyleFunc: ui.Colored(colors.Faint)})
+					core.Text{TestID: "turn-elapsed", Content: duration(d), Style: faint, StyleFunc: ui.Colored(colors.Faint)})
 			}
-			if tt.Model != "" {
+			if showModel && tt.Model != "" {
 				dot()
-				row = append(row, core.Text{Content: tt.Model, Style: core.Style{FontSize: a.readingDetailFont(),
+				row = append(row, core.Text{TestID: "turn-model", Content: tt.Model, Style: core.Style{FontSize: a.readingDetailFont(),
 					LineHeight: a.readingDetailLine(), FontFamily: viewkit.MonoFont()}, StyleFunc: ui.Colored(colors.Faint)})
 			}
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4,

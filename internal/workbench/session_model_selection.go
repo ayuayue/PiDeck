@@ -78,6 +78,7 @@ func (a *app) initializeEngineModels(s *session, c *piClient, generation uint64,
 		done(model, thinking)
 		return
 	}
+	s.phase.Set(phaseApplyingSettings)
 	revision := s.modelSelection.revision
 	chosen, level := selectionRequest(s)
 	go func() {
@@ -118,9 +119,10 @@ func (a *app) flushModelSelection(s *session) {
 	if c == nil || s.starting || s.deleting || s.agentStopping || s.modelSelection.busy {
 		return
 	}
-	if !s.modelSelection.model && !s.modelSelection.thinking {
+	if s.phase.GetUntracked() == phaseReadingHistory || (!s.modelSelection.model && !s.modelSelection.thinking) {
 		return
 	}
+	s.phase.Set(phaseApplyingSettings)
 	s.modelSelection.busy = true
 	revision := s.modelSelection.revision
 	chosen, level := selectionRequest(s)
@@ -136,6 +138,7 @@ func (a *app) flushModelSelection(s *session) {
 				return
 			}
 			s.modelSelection.model, s.modelSelection.thinking = false, false
+			s.phase.Set(phaseIdle)
 			if err != nil {
 				if len(s.waiters) > 0 {
 					a.failSession(s, err.Error())

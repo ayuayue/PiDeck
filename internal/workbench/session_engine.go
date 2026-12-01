@@ -35,6 +35,12 @@ func (a *app) ensureEngine(s *session, then func()) {
 		return
 	}
 	if s.engine != nil && !s.starting {
+		if s.phase.GetUntracked() == phaseReadingHistory {
+			if then != nil {
+				s.waiters = append(s.waiters, then)
+			}
+			return
+		}
 		if s.modelSelection.busy || s.modelSelection.model || s.modelSelection.thinking {
 			if then != nil {
 				s.waiters = append(s.waiters, then)
@@ -62,6 +68,7 @@ func (a *app) ensureEngine(s *session, then func()) {
 	generation := s.piGeneration.Add(1)
 	started := make(chan *piClient, 1)
 	s.piStarting = started
+	s.phase.Set(phaseLaunching)
 	s.status.Set(statusStarting)
 	withTrajectory := a.cfg.RecordTrajectory && !s.Target.remote() && !s.External && a.localToolsExtension != ""
 	withBrowser := !s.Target.remote() && a.localToolsExtension != "" && a.browser.owner.GetUntracked() == s.ID
@@ -70,6 +77,7 @@ func (a *app) ensureEngine(s *session, then func()) {
 		// session needs one, boot a process that has it.
 		if !withTrajectory && !withBrowser && !w.C.isClosed() {
 			s.warmPi = nil
+			s.phase.Set(phaseReadingState)
 			go a.startEngineWarm(s, w.C, generation, started)
 			return
 		}
@@ -148,6 +156,7 @@ func (a *app) engineState(s *session, c *piClient, generation uint64) {
 	a.cx.Post(func() {
 		if s.piGeneration.Load() == generation {
 			s.engine = c
+			s.phase.Set(phaseReadingState)
 		}
 	})
 	var state struct {
@@ -181,8 +190,10 @@ func (a *app) engineState(s *session, c *piClient, generation uint64) {
 				return
 			}
 			if state.MessageCount == 0 || s.histFile == state.MessageCount {
+				s.phase.Set(phaseIdle)
 				a.historyReady(s)
 			} else {
+				s.phase.Set(phaseReadingHistory)
 				go a.fetchHistory(s, c)
 			}
 			a.ensureSessionModelOptions(s, false, false)
@@ -259,7 +270,11 @@ func (a *app) historyReady(s *session) {
 	s.loaded.Set(true)
 	// A file can paint before the handshake completes. Its history must not
 	// release pending prompts until the process has answered get_state.
-	if !s.readySig.GetUntracked() || s.modelSelection.busy {
+	if !s.readySig.GetUntracked() || s.modelSelection.busy || s.phase.GetUntracked() == phaseReadingHistory {
+		return
+	}
+	if s.modelSelection.model || s.modelSelection.thinking {
+		a.flushModelSelection(s)
 		return
 	}
 	waiters := s.waiters
@@ -302,6 +317,7 @@ func (a *app) fetchHistory(s *session, c *piClient) {
 			if s.engine != c {
 				return
 			}
+			s.phase.Set(phaseIdle)
 			a.publishHistoryPerf(s, msgs.Messages)
 			a.historyFromPi(s, history, items)
 		})
@@ -309,6 +325,7 @@ func (a *app) fetchHistory(s *session, c *piClient) {
 	}
 	a.cx.Post(func() {
 		if s.engine == c {
+			s.phase.Set(phaseIdle)
 			a.historyReady(s)
 		}
 	})
@@ -398,6 +415,7 @@ func (a *app) loadHistoryFromFile(s *session) {
 func (a *app) failSession(s *session, why string) {
 	a.logEvent("error", "session", s.ID, "会话启动失败：%s", why)
 	s.starting = false
+	s.phase.Set(phaseIdle)
 	if s.backend != "acp" && s.engine != nil && s.engine.isClosed() {
 		s.engine = nil
 		s.piStarting = nil
@@ -451,6 +469,7 @@ func (a *app) onPiExit(s *session, generation uint64, err error) {
 		s.engine = nil
 		s.piStarting = nil
 		s.starting = false
+		s.phase.Set(phaseIdle)
 		a.cancelPiTurn(s)
 		s.readySig.Set(false)
 		s.waiters = nil

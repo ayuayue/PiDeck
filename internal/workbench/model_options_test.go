@@ -390,20 +390,25 @@ func modelOptionsRPCFixture(t *testing.T, answer func(map[string]any) (any, erro
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
+		var replies sync.WaitGroup
+		defer replies.Wait()
 		decoder := json.NewDecoder(reader)
 		for {
 			var cmd map[string]any
 			if decoder.Decode(&cmd) != nil {
 				return
 			}
-			data, err := answer(cmd)
-			raw, _ := json.Marshal(data)
-			res := response{ID: cmd["id"].(string), Type: "response", Command: cmd["type"].(string), Success: err == nil, Data: raw}
-			if err != nil {
-				res.Error = err.Error()
-			}
-			line, _ := json.Marshal(res)
-			c.dispatch(line)
+			// Keep accepting commands while a reply is held by the test.
+			replies.Go(func() {
+				data, err := answer(cmd)
+				raw, _ := json.Marshal(data)
+				res := response{ID: cmd["id"].(string), Type: "response", Command: cmd["type"].(string), Success: err == nil, Data: raw}
+				if err != nil {
+					res.Error = err.Error()
+				}
+				line, _ := json.Marshal(res)
+				c.dispatch(line)
+			})
 		}
 	}()
 	t.Cleanup(func() {

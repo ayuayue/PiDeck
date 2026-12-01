@@ -16,6 +16,21 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+type turnPhase uint8
+
+const (
+	phaseIdle turnPhase = iota
+	phaseLaunching
+	phaseReadingState
+	phaseConnectingACP
+	phaseOpeningSession
+	phaseReadingHistory
+	phaseApplyingSettings
+	phaseCompactingACP
+	phaseThinkingACP
+	phaseReplyingACP
+)
+
 // session is one pi conversation. Its signals outlive its engine: closing a
 // tab keeps the transcript and the draft, reopening it reattaches to the
 // session file.
@@ -38,6 +53,7 @@ type session struct {
 
 	title       *core.Signal[string]
 	status      *core.Signal[sessionStatus]
+	phase       *core.Signal[turnPhase]
 	turns       *core.Signal[[]turn]
 	draft       *core.Signal[string]
 	draftChange *core.Signal[*viewkit.DraftChange]

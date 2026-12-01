@@ -3,12 +3,15 @@
 package workbench
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
@@ -171,8 +174,40 @@ func TestRunningTurnKeepsItsGroupOpen(t *testing.T) {
 	screen.WaitFor("text:读完了", 5*time.Second)
 }
 
+func TestRunningProcessGroupShowsNewToolMessages(t *testing.T) {
+	built, screen, sess := startNativeSurfaceApp(t)
+	var current turn
+	onNativeUI(t, screen, built, func() {
+		now := built.cx.Now()
+		sess.loaded.Set(true)
+		sess.readySig.Set(true)
+		current = turn{ID: "growing", Prompt: "读文件", Start: now, Status: chat.Running}
+		current.Steps = []turnStep{{ID: stepID(&current, 0), Tools: []toolRun{
+			{Name: "read", CallID: "first", Action: "读取", Detail: "first.md", Status: chat.Completed},
+		}}}
+		current.Msgs = 1
+		sess.turns.Set([]turn{current})
+		sess.runningSig.Set(true)
+	})
+	screen.WaitFor("label:读取 first.md", 5*time.Second)
+	onNativeUI(t, screen, built, func() {
+		current.Steps = append(current.Steps, turnStep{ID: stepID(&current, 1), Tools: []toolRun{
+			{Name: "read", CallID: "second", Action: "读取", Detail: "second.md", Status: chat.Completed},
+		}})
+		current.Msgs = 2
+		sess.turns.Set([]turn{current})
+		sess.liveTools.Set([]toolRun{
+			{Name: "read", CallID: "third", Action: "读取", Detail: "third.md", Status: chat.Running},
+		})
+	})
+	screen.WaitFor("text:执行过程 · 3 个工具调用", 5*time.Second)
+	screen.WaitFor("label:读取 second.md", 5*time.Second)
+	screen.WaitFor("label:读取 third.md", 5*time.Second)
+	screen.WaitFor(`text:"正在读取文件 third.md"`, 5*time.Second)
+}
+
 // An open group reads in a window of its own: many calls do not push the
-// answer below them out of the turn.
+// answer below it out of sight.
 func TestProcessGroupBodyIsBounded(t *testing.T) {
 	built, screen, sess := startNativeSurfaceApp(t)
 	now := time.Now()
@@ -295,7 +330,7 @@ func TestProcessHeaderSaysWhatRunsNow(t *testing.T) {
 	built, screen, sess := startNativeSurfaceApp(t)
 	now := time.Now()
 	run := turn{ID: "now-1", Prompt: "读文件", Status: chat.Running, Model: "fixture/model", Start: now, Tools: 1,
-		Steps: []turnStep{{ID: "now-1-s0", Start: now,
+		Msgs: 1, Steps: []turnStep{{ID: "now-1-s0", Start: now,
 			Tools: []toolRun{{CallID: "now-1-a", Name: "read", Action: "读取", Detail: "readme.md", Status: chat.Running}}}}}
 	onNativeUI(t, screen, built, func() {
 		sess.loaded.Set(true)
@@ -303,17 +338,18 @@ func TestProcessHeaderSaysWhatRunsNow(t *testing.T) {
 		sess.turns.Set([]turn{run})
 		sess.runningSig.Set(true)
 	})
-	screen.WaitFor("text:正在读取文件 readme.md", 5*time.Second)
+	screen.WaitFor(`text:"正在读取文件 readme.md"`, 5*time.Second)
 
 	// The call finished and pi is thinking again: the same header follows.
 	onNativeUI(t, screen, built, func() {
 		next := run
-		next.Steps = []turnStep{{ID: "now-1-s0", Thinking: "再想想。", Start: now,
+		next.Steps = []turnStep{{ID: "now-1-s0", Start: now,
 			Tools: []toolRun{{CallID: "now-1-a", Name: "read", Action: "读取", Detail: "readme.md", Status: chat.Completed}}}}
 		sess.turns.Set([]turn{next})
+		sess.streamThinking.Set("再想想。")
 	})
-	screen.WaitFor("text:正在思考", 5*time.Second)
-	if screen.Exists("text:正在读取文件 readme.md") {
+	screen.WaitFor(`text:"正在思考"`, 5*time.Second)
+	if screen.Exists(`text:"正在读取文件 readme.md"`) {
 		t.Fatal("a finished call is still reported as running")
 	}
 
@@ -323,12 +359,14 @@ func TestProcessHeaderSaysWhatRunsNow(t *testing.T) {
 		done.Status = chat.Completed
 		done.Final = "读完了"
 		done.End = now.Add(time.Second)
-		done.Steps = []turnStep{{ID: "now-1-s0", Thinking: "再想想。", Start: now,
-			Tools: []toolRun{{CallID: "now-1-a", Name: "read", Action: "读取", Detail: "readme.md", Status: chat.Completed}}}}
+		done.Steps = []turnStep{{ID: "now-1-s0", Start: now,
+			Tools: []toolRun{{CallID: "now-1-a", Name: "read", Action: "读取", Detail: "readme.md", Status: chat.Completed}}},
+			{ID: stepID(&done, done.Msgs), Thinking: "再想想。", Start: now}}
+		sess.streamThinking.Set("")
 		sess.turns.Set([]turn{done})
 		sess.runningSig.Set(false)
 	})
-	screen.WaitForGone("text:正在思考", 5*time.Second)
+	screen.WaitForGone(`text:"正在思考"`, 5*time.Second)
 	// The finished turn folds its work behind its summary row; opening it
 	// shows the group with its counts and nothing running.
 	screen.WaitFor("id:turn-fold", 5*time.Second)
@@ -444,24 +482,18 @@ func TestTurnWorkingRowNamesCurrentActivity(t *testing.T) {
 		sess.readySig.Set(true)
 		sess.turns.Set([]turn{{ID: "activity-row", Prompt: "继续", Status: chat.Running, Start: now}})
 		sess.runningSig.Set(true)
+		sess.phase.Set(phaseLaunching)
 	})
-	screen.WaitFor("text:等待中", 5*time.Second)
-	if screen.Exists("text:正在工作") {
-		t.Fatal("the live row still uses the generic working label")
-	}
+	waitTurnActivity(t, screen, "正在启动 pi…")
 
 	onNativeUI(t, screen, built, func() {
+		sess.phase.Set(phaseIdle)
+		sess.status.Set(statusRunning)
 		sess.turns.Set([]turn{{ID: "activity-row", Prompt: "继续", Status: chat.Running, Start: now,
-			Steps: []turnStep{{ID: "activity-step", Tools: []toolRun{{CallID: "activity-tool", Name: "read",
+			Steps: []turnStep{{ID: "activity-step", Thinking: "已经想过了", Tools: []toolRun{{CallID: "activity-tool", Name: "read",
 				Action: "读取", Detail: "readme.md", Status: chat.Running, Start: now}}}}}})
-		got := built.turnActivity(sess, func() turn { return sess.turns.GetUntracked()[0] })
-		if got != "正在读取文件 readme.md" {
-			t.Fatalf("activity = %q, want tool label", got)
-		}
 	})
-	screen.Settle()
-	t.Logf("activity row after tool start:\n%s", screen.Dump())
-	screen.WaitFor("text:正在读取文件 readme.md", 5*time.Second)
+	waitTurnActivity(t, screen, "正在读取文件 readme.md")
 
 	onNativeUI(t, screen, built, func() {
 		sess.turns.Update(func(turns []turn) []turn {
@@ -469,7 +501,78 @@ func TestTurnWorkingRowNamesCurrentActivity(t *testing.T) {
 			return turns
 		})
 	})
-	screen.WaitFor("text:等待中", 5*time.Second)
+	waitTurnActivity(t, screen, "等待回复…")
+
+	onNativeUI(t, screen, built, func() { sess.streamText.Set("回复开始了") })
+	waitTurnActivity(t, screen, "正在接收回复…")
+}
+
+func TestFirstSendShowsStateSettingsHistoryAndPrompt(t *testing.T) {
+	built, screen, initial := startNativeSurfaceApp(t)
+	var sess *session
+	stateReady := make(chan struct{})
+	settingsReady := make(chan struct{})
+	historyReady := make(chan struct{})
+	promptAccepted := make(chan struct{})
+	done := make(chan struct{})
+	c := modelOptionsRPCFixture(t, func(cmd map[string]any) (any, error) {
+		wait := func(gate <-chan struct{}) {
+			select {
+			case <-gate:
+			case <-done:
+			}
+		}
+		switch cmd["type"] {
+		case "get_state":
+			wait(stateReady)
+			return map[string]any{"messageCount": 2, "thinkingLevel": "high"}, nil
+		case "set_thinking_level":
+			wait(settingsReady)
+		case "get_messages":
+			wait(historyReady)
+			return map[string]any{"messages": []piMessage{
+				{Role: "user", Content: json.RawMessage(`"历史提问"`)},
+				{Role: "assistant", Content: json.RawMessage(`[{"type":"text","text":"历史回复"}]`)},
+			}}, nil
+		case "prompt":
+			wait(promptAccepted)
+		}
+		return nil, nil
+	})
+	t.Cleanup(func() { close(done) })
+	onNativeUI(t, screen, built, func() {
+		built.env.Set(envInfo{Probed: true})
+		ws := built.workspaceFor(initial.Target, initial.WS)
+		built.cfg.TrustedProjects = append(built.cfg.TrustedProjects, trustKey(ws))
+		sess = built.makeSession(sessionMeta{ID: "restored-chat", Cwd: ws.Path, Title: "历史会话"}, ws.Target)
+		built.tabs.Set([]string{sess.ID})
+		built.activeID.Set(sess.ID)
+		sess.warmPi = &warmPi{C: c}
+		sess.loaded.Set(true)
+		sess.thinking.Set("high")
+		sess.modelSelection.thinking = true
+		built.submitTurn(sess, "历史会话里的第一条新消息", nil, false)
+	})
+	waitTurnActivity(t, screen, "正在读取会话状态…")
+	close(stateReady)
+	waitTurnActivity(t, screen, "正在应用会话设置…")
+	close(settingsReady)
+	waitTurnActivity(t, screen, "正在读取历史会话…")
+	onNativeUI(t, screen, built, func() { built.historyReady(sess) })
+	waitTurnActivity(t, screen, "正在读取历史会话…")
+	close(historyReady)
+	waitTurnActivity(t, screen, "正在发送消息…")
+	screen.WaitFor("text:历史回复", 5*time.Second)
+	close(promptAccepted)
+	waitTurnActivity(t, screen, "等待回复…")
+}
+
+func waitTurnActivity(t *testing.T, screen *nsgotest.App, want string) {
+	t.Helper()
+	screen.WaitUntil(5*time.Second, func() bool {
+		row := screen.Find("id:turn-activity")
+		return row != nil && strings.HasPrefix(row.Text, want+" · ")
+	})
 }
 
 func right(b core.Bounds) core.Points { return b.Origin.X + b.Size.Width }

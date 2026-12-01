@@ -50,6 +50,7 @@ func (a *app) makeSession(m sessionMeta, t target) *session {
 		External:       m.External,
 		title:          core.NewSignal(a.cx, m.Title),
 		status:         core.NewSignal(a.cx, statusIdle),
+		phase:          core.NewSignal(a.cx, phaseIdle),
 		turns:          core.NewSignalFunc(a.cx, []turn{}, nil),
 		draft:          core.NewSignal(a.cx, ""),
 		draftChange:    core.NewSignal(a.cx, (*viewkit.DraftChange)(nil)),

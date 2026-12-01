@@ -668,6 +668,7 @@ func (a *app) switchBackend(s *session, backend, presetID string, lookup func() 
 			c, pending := s.engine, s.piStarting
 			s.engine, s.piStarting = nil, nil
 			s.starting = false
+			s.phase.Set(phaseIdle)
 			go func() {
 				if c == nil && pending != nil {
 					c = <-pending

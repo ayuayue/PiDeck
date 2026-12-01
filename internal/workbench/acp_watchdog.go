@@ -119,6 +119,7 @@ func (a *app) detachACP(s *session) <-chan struct{} {
 		a.cancelACPStartingTurn(s)
 	}
 	s.starting = false
+	s.phase.Set(phaseIdle)
 	s.waiters = nil
 	s.readySig.Set(false)
 	s.acpOptionBusy.Set(false)

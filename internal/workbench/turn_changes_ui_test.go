@@ -35,11 +35,14 @@ func TestTurnChangeCardsOpenRecordedDiffAndCurrentEditor(t *testing.T) {
 			}
 			cards := screen.Query("id:turn-change-card")
 			if len(cards) != 2 {
-				t.Fatalf("visible file cards = %d, want 2", len(cards))
+				t.Fatalf("visible file labels = %d, want 2", len(cards))
+			}
+			if !screen.Exists(`text:"note.md"`) || screen.Exists(`text:"修改 2 个文件"`) || screen.Exists(`text:"+1"`) {
+				t.Fatal("the change row should show filenames without a summary or line counts")
 			}
 			root := screen.Find("id:audit-root").Frame
 			for _, card := range cards {
-				if card.Frame.Size.Width > 280 || card.Frame.Size.Height > 40 ||
+				if card.Frame.Size.Width > 240 || card.Frame.Size.Height > 26 ||
 					card.Frame.Origin.X+card.Frame.Size.Width > root.Origin.X+root.Size.Width-8 {
 					t.Fatalf("card exceeds compact/narrow bounds: card=%+v root=%+v", card.Frame, root)
 				}
@@ -87,5 +90,9 @@ func TestTurnChangeCardsWindowLargeSummaries(t *testing.T) {
 		if edit.Frame.Origin.X+edit.Frame.Size.Width > list.Origin.X+list.Size.Width-16 {
 			t.Fatalf("edit action overlaps the list scrollbar: edit=%+v list=%+v", edit.Frame, list)
 		}
+	}
+	screen.Press("id:turn-changes-more")
+	if got := len(screen.Query("id:turn-change-card")); got != 3 {
+		t.Fatalf("collapsed summary renders %d cards after closing, want 3", got)
 	}
 }

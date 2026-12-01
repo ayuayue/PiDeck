@@ -15,6 +15,7 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
 // TestACPPicker opens the picker without starting an agent.
@@ -257,6 +258,40 @@ func TestResendTurn(t *testing.T) {
 	app.WaitUntil(30*time.Second, func() bool { return len(app.Query("text:hello")) >= 2 })
 }
 
+func TestACPReplyFooterKeepsActionsAndElapsedWithoutModel(t *testing.T) {
+	built, screen, sess := startNativeSurfaceApp(t)
+	screen.WaitFor("id:turn-model", 5*time.Second)
+	onNativeUI(t, screen, built, func() {
+		sess.backend = "acp"
+		sess.acpTurnID = "acp-reply"
+		sess.loaded.Set(true)
+		sess.readySig.Set(true)
+		sess.status.Set(statusRunning)
+		sess.runningSig.Set(true)
+		// Older ACP records stored the pi default alongside the reply.
+		sess.turns.Set([]turn{{ID: "acp-reply", Prompt: "继续", Model: "fixture/pi-default", Status: chat.Running,
+			Start: built.cx.Now().Add(-3 * time.Second)}})
+	})
+	waitTurnActivity(t, screen, "等待回复…")
+	onNativeUI(t, screen, built, func() {
+		built.applyACPUpdate(sess, acpUpdate{Kind: "agent_thought_chunk", Text: "考虑中"})
+	})
+	waitTurnActivity(t, screen, "正在思考")
+	onNativeUI(t, screen, built, func() {
+		built.applyACPUpdate(sess, acpUpdate{Kind: "agent_message_chunk", Text: "ACP 回复"})
+	})
+	waitTurnActivity(t, screen, "正在接收回复…")
+	onNativeUI(t, screen, built, func() { built.acpFinish(sess, "acp-reply", "end_turn", nil) })
+	screen.WaitFor("text:ACP 回复", 5*time.Second)
+	screen.WaitFor("id:turn-copy", 5*time.Second)
+	screen.WaitFor("id:turn-share", 5*time.Second)
+	screen.WaitFor("id:turn-favorite", 5*time.Second)
+	screen.WaitFor("id:turn-elapsed", 5*time.Second)
+	if screen.Exists("id:turn-model") || screen.Exists("text:fixture/pi-default") {
+		t.Fatal("the ACP footer showed the pi default as the reply model")
+	}
+}
+
 // TestACPChangeSummary offers an explicit edit action on a changed file.
 func TestACPChangeSummary(t *testing.T) {
 	if testing.Short() || nsgotest.Target() != "" {
@@ -264,9 +299,7 @@ func TestACPChangeSummary(t *testing.T) {
 	}
 	app := fakeACPApp(t)
 	newFakeACPSession(t, app)
-	waitApp(app, "id:turn-changes", 60*time.Second)
-	app.Press("id:turn-changes")
-	app.WaitFor("id:turn-change-0", 5*time.Second)
+	waitApp(app, "id:turn-change-0", 60*time.Second)
 	app.Press("id:turn-change-edit-0")
 	app.WaitFor("id:editor-close", 10*time.Second)
 	waitApp(app, "text:EDITED-CONTENT", 10*time.Second)
