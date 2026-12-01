@@ -4,6 +4,7 @@ package workbench
 
 import (
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -83,7 +84,13 @@ func (a *app) providerTransferDialog(cx *core.Scope) core.Node {
 		controls = append(controls, ui.Checkbox{Text: apptext.T("允许替换同名供应商（只替换本次导入的项目）"), TestID: "provider-import-replace", Checked: f.replace.Get, OnChange: f.replace.Set, Disabled: f.busy.Get})
 	}
 	controls = append(controls, core.Text{ContentFunc: f.summary.Get, TestID: "provider-transfer-preview", Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)}, core.Text{ContentFunc: f.problem.Get, TestID: "provider-transfer-error", Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Danger)})
-	actions := []core.Node{ui.Button{Text: apptext.T("关闭"), TestID: "provider-transfer-close", OnPress: close, Disabled: f.busy.Get}, core.View{Style: core.Style{FlexGrow: 1}}}
+	actions := []core.Node{
+		ui.Button{Text: apptext.T("关闭"), TestID: "provider-transfer-close", OnPress: close, Disabled: f.busy.Get},
+		core.Show{When: f.busy.Get, Then: func(*core.Scope) core.Node {
+			return viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, func() string { return apptext.T("进行中") }, "provider-transfer-progress", a.reduceEffects.Get)
+		}},
+		core.View{Style: core.Style{FlexGrow: 1}},
+	}
 	if exporting {
 		actions = append(actions, ui.Button{Text: apptext.T("复制配置"), Variant: ui.ButtonPrimary, TestID: "provider-export-copy", Disabled: func() bool { return f.busy.Get() || f.text.Get() == "" }, OnPress: func() { a.cx.SetClipboard(f.text.GetUntracked()); a.toast(ui.ToastSuccess, "配置已复制", "") }})
 	} else {

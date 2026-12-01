@@ -148,7 +148,7 @@ func (a *app) diagActions() core.Node {
 		ui.Button{Text: apptext.T("复制诊断信息"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "diag-copy",
 			OnPress: func() { a.copyText(a.diagnosticText(), "诊断信息") }},
 		ui.Button{Text: apptext.T("导出诊断包"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "diag-bundle",
-			OnPress: a.exportDiagnostics},
+			Busy: a.diagnosticsExporting.Get, BusyLabel: apptext.T("正在导出…"), OnPress: a.exportDiagnostics},
 		ui.Button{Text: apptext.T("打开日志目录"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() {
 			if dir := a.diagDir(); dir != "" {
 				a.cx.OpenURL(fileURL(dir), nil)

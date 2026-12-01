@@ -27,6 +27,7 @@ func fileActionsTestApp(t *testing.T) (*app, func() func()) {
 		confirmHead: core.NewSignal(cx, ""), confirmBody: core.NewSignal(cx, ""),
 		confirmWhy: core.NewSignal(cx, ""), settings: core.NewSignal(cx, false),
 		settingsTab: core.NewSignal(cx, "data"), startedAt: time.Unix(0, 0),
+		diagnosticsExporting: core.NewSignal(cx, false),
 	}
 	return a, next
 }
@@ -133,7 +134,7 @@ func TestDiagnosticExportPublishesOnPost(t *testing.T) {
 	a.cfg.PluginSettings["fixture/lang"] = "after"
 	a.diagPath = filepath.Join(a.st.dir, "missing.log")
 	a.exportDiagnostics()
-	if !a.diagnosticsExporting {
+	if !a.diagnosticsExporting.GetUntracked() {
 		t.Fatal("diagnostic export guard cleared before publication")
 	}
 	complete := next()
@@ -415,13 +416,13 @@ func TestDiagnosticExportFailureReleasesBusyOnPost(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.exportDiagnostics()
-	if !a.diagnosticsExporting || len(a.diagSnapshot()) != 0 {
+	if !a.diagnosticsExporting.GetUntracked() || len(a.diagSnapshot()) != 0 {
 		t.Fatal("failed diagnostic export published before its worker result")
 	}
 	complete := next()
 	fileActionsUIBarrier(t, a, next)
 	complete()
-	if a.diagnosticsExporting || len(a.diagSnapshot()) != 1 {
+	if a.diagnosticsExporting.GetUntracked() || len(a.diagSnapshot()) != 1 {
 		t.Fatal("failed diagnostic export left its guard set or lost its error")
 	}
 }

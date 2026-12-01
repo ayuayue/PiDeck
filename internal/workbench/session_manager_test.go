@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -156,8 +157,15 @@ func TestSessionManagerDeleteConfirmationAndExternalProtection(t *testing.T) {
 	})
 	screen.Press("id:session-manager-delete-cancel")
 	screen.WaitForGone("id:session-manager-delete-confirm", 5*time.Second)
+	stopped := make(chan struct{})
+	release := sync.OnceFunc(func() { close(stopped) })
+	defer release()
+	screen.Post(func() { built.byID["managed-00"].agentStopped = stopped })
 	screen.Press("id:session-manager-delete")
 	screen.Press("id:session-manager-delete-ok")
+	screen.WaitFor("id:session-manager-progress", 5*time.Second)
+	release()
+	screen.WaitForGone("id:session-manager-progress", 5*time.Second)
 	screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:managed-session-row")) == 1 })
 	screen.Post(func() {
 		if built.byID["managed-00"] != nil || built.byID["managed-01"] != nil || built.byID["managed-02"] == nil {

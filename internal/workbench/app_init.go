@@ -407,6 +407,7 @@ func newApp(cx *core.Scope) *app {
 		supportPolling:         core.NewSignal(cx, false),
 		piSetRev:               core.NewSignal(cx, 0),
 	}
+	a.diagnosticsExporting = core.NewSignal(cx, false)
 	a.authMethodsOpen = core.NewSignal(cx, false)
 	a.authMethodsBusy = core.NewSignal(cx, false)
 	a.authMethodsError = core.NewSignal(cx, "")

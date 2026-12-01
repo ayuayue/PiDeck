@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -136,6 +137,54 @@ func TestReloadSessionPreservesDraftAndReportsReadFailure(t *testing.T) {
 	}
 }
 
+func TestSessionRestartShowsProgressWithDraft(t *testing.T) {
+	headless := nsgotest.Target() == ""
+	var options []nsgotest.Option
+	if headless {
+		options = append(options, nsgotest.ManualFrames())
+	}
+	a, screen, s := startSessionLifecycleApp(t, options...)
+	launched := make(chan *piClient)
+	defer close(launched)
+	onNativeUI(t, screen, a, func() {
+		s.starting = true
+		s.piStarting = launched
+		s.status.Set(statusStarting)
+		a.env.Set(envInfo{Probed: true, PiError: "fixture: pi unavailable"})
+	})
+	draft := screen.WaitFor("id:composer", 5*time.Second)
+	screen.Press("id:session-agent-toggle")
+	screen.WaitFor("text:正在重启 Agent…", 5*time.Second)
+	mark := screen.WaitFor("id:composer-operation-progress", 5*time.Second)
+	// Native targets animate on the platform. Manual frames expose the angle
+	// through the headless test model.
+	if headless {
+		angle := mark.Animated.Rotate
+		screen.Advance(200 * time.Millisecond)
+		if got := screen.WaitFor("id:composer-operation-progress", 5*time.Second); got.Animated.Rotate == angle {
+			t.Fatalf("restart indicator did not rotate: angle=%v", angle)
+		}
+	}
+	if got := screen.WaitFor("id:composer", 5*time.Second); got.ID != draft.ID || got.Text != "keep draft" {
+		t.Fatalf("restart replaced the input or changed its text: id=%v text=%q", got.ID, got.Text)
+	}
+	onNativeUI(t, screen, a, func() { a.reduceEffects.Set(true) })
+	if headless {
+		screen.Advance(200 * time.Millisecond)
+	}
+	if got := screen.WaitFor("id:composer-operation-progress", 5*time.Second); headless && got.Animated.Rotate != 0 {
+		t.Fatalf("restart indicator keeps rotating with reduced motion: angle=%v", got.Animated.Rotate)
+	}
+	screen.WaitFor("text:正在重启 Agent…", 5*time.Second)
+	select {
+	case launched <- nil:
+	case <-time.After(5 * time.Second):
+		t.Fatal("restart did not wait for the old process")
+	}
+	screen.WaitFor("text:pi 启动失败", 5*time.Second)
+	screen.WaitForGone("id:composer-operation-progress", 5*time.Second)
+}
+
 func TestCloseAgentCancelsStartupWaiters(t *testing.T) {
 	a, screen, s := startSessionLifecycleApp(t)
 	launched := make(chan *piClient, 1)
@@ -175,13 +224,27 @@ func TestCloseAgentWinsOverPendingRestart(t *testing.T) {
 
 func TestACPArchiveReloadWaitsForLatestSnapshot(t *testing.T) {
 	a, screen, s := startSessionLifecycleApp(t)
+	held := make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	defer release()
 	onNativeUI(t, screen, a, func() {
 		s.backend = "acp"
+		s.acpArchiveTail = held
 		a.saveACPArchive(s)
 		s.turns.Update(func(ts []turn) []turn { ts[0].Final = "latest answer"; return ts })
 		a.saveACPArchive(s)
-		a.reloadSession(s)
 	})
+	draft := screen.WaitFor("id:composer", 5*time.Second)
+	screen.Press("id:session-actions")
+	screen.Press("id:session-agent-menu")
+	screen.Press("text:重新读取会话")
+	screen.WaitFor("id:composer-operation-progress", 5*time.Second)
+	screen.WaitFor("text:正在读取会话", 5*time.Second)
+	if got := screen.Find("id:composer"); got.ID != draft.ID || got.Text != draft.Text {
+		t.Fatalf("reload replaced the input or changed its draft: id=%v text=%q", got.ID, got.Text)
+	}
+	release()
+	screen.WaitForGone("id:composer-operation-progress", 5*time.Second)
 	screen.WaitUntil(5*time.Second, func() bool { return !s.historyLoading })
 	if got := s.turns.GetUntracked()[0].Final; got != "latest answer" {
 		t.Fatalf("reloaded answer = %q, want latest snapshot", got)
@@ -296,8 +359,8 @@ func TestSessionToolbarStaysVisibleWhenTabsOverflow(t *testing.T) {
 	}
 }
 
-// Mount the real session controls independently of unrelated composer features.
-func startSessionLifecycleApp(t *testing.T) (*app, *nsgotest.App, *session) {
+// Mount the real session controls and composer in a temporary workspace.
+func startSessionLifecycleApp(t *testing.T, options ...nsgotest.Option) (*app, *nsgotest.App, *session) {
 	t.Helper()
 	home, project := t.TempDir(), t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
@@ -331,9 +394,9 @@ func startSessionLifecycleApp(t *testing.T) (*app, *nsgotest.App, *session) {
 		a.tabs.Set([]string{s.ID})
 		return core.View{Style: ui.FillRest, Children: []core.Node{
 			core.View{Style: core.Style{Height: core.Pt(40), Direction: core.Row}, Children: []core.Node{a.tabBar()}},
-			a.confirmDialog(), ui.Toasts{Toaster: a.toaster},
+			a.chatPane(), a.confirmDialog(), ui.Toasts{Toaster: a.toaster},
 		}}
-	}, nsgotest.Size(1100, 700))
+	}, append([]nsgotest.Option{nsgotest.Size(1100, 700)}, options...)...)
 	t.Cleanup(a.closeDiag)
 	return a, screen, s
 }

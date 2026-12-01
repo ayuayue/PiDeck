@@ -354,7 +354,7 @@ func (a *app) compactWithInstructions(s *session, instructions string) {
 		}
 		c := s.engine
 		s.status.Set(statusWaiting)
-		s.notice.Set("正在压缩上下文…")
+		s.notice.Set(apptext.T("正在压缩上下文…"))
 		go func() {
 			var res struct {
 				TokensBefore   int `json:"tokensBefore"`

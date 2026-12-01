@@ -156,7 +156,7 @@ func (a *app) noteBlock(s *session, step func() turnStep, status func() chat.Sta
 		ink := colors.Faint
 		switch state {
 		case chat.Running, chat.Waiting:
-			icon, ink = lucide.LoaderCircle, colors.Info
+			ink = colors.Info
 		case chat.Completed:
 			icon, ink = lucide.CircleCheck, colors.Up
 		case chat.Failed:
@@ -164,9 +164,13 @@ func (a *app) noteBlock(s *session, step func() turnStep, status func() chat.Sta
 		case chat.Cancelled:
 			icon, ink = lucide.CircleX, colors.Faint
 		}
+		var mark core.Node = ui.Icon(icon, 13, ink)
+		if state == chat.Running || state == chat.Waiting {
+			mark = viewkit.ActivityIndicator(13, func() string { return st.Note }, "note-progress", a.reduceEffects.Get)
+		}
 		children := []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinWidth: core.Pt(0), Gap: 7}, Children: []core.Node{
-				ui.Icon(icon, 13, ink),
+				mark,
 				core.Text{Content: st.Note, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					Style:     core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: a.readingRowFont(), FontWeight: ui.Medium},
 					StyleFunc: ui.Colored(colors.Muted)},

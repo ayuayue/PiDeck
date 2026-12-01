@@ -472,7 +472,7 @@ func (a *mobileApp) reviewDetailSheet() core.Node {
 		switch {
 		case a.reviewDetailErr.Get() != "" && len(detail.Comments) == 0 && detail.Body == "":
 			body = append(body, a.reviewNote(colors, apptext.T("读不到这一条"), a.reviewDetailErr.Get()))
-		case a.reviewDetailBusy.Get() && detail.Body == "" && len(detail.Comments) == 0 && len(detail.Checks) == 0:
+		case detail.Body == "" && len(detail.Comments) == 0 && len(detail.Checks) == 0 && a.reviewDetailBusy.Get():
 			body = append(body, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
 				Children: []core.Node{ui.Spinner{Size: 12}, ui.Text(apptext.T("正在读取详情…"), 12, ui.Regular, colors.Muted)}})
 		default:
@@ -488,12 +488,19 @@ func (a *mobileApp) reviewDetailSheet() core.Node {
 			Title:  fmt.Sprintf("#%d", item.Number),
 			TestID: "mobile-review-detail",
 			Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(620)},
-			Children: []core.Node{core.Scroll{
-				TestID: "mobile-review-detail-scroll",
-				Style:  core.Style{MaxHeight: core.Pt(480), MinHeight: core.Pt(0), FlexShrink: 1},
-				Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Right: viewkit.PanelInset}},
-					Children: body}},
-			}},
+			Children: []core.Node{
+				core.Show{When: a.reviewSending.Get, Then: func(*core.Scope) core.Node {
+					label := apptext.T("进行中")
+					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+						viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, func() string { return label }, "mobile-review-progress", nil),
+						ui.Text(label, viewkit.PanelCaptionSize, ui.Regular, colors.Muted),
+					}}
+				}},
+				core.Scroll{TestID: "mobile-review-detail-scroll",
+					Style:    core.Style{MaxHeight: core.Pt(480), MinHeight: core.Pt(0), FlexShrink: 1},
+					Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: body}},
+				},
+			},
 			Footer: a.reviewDetailFooter(colors, detail),
 		}
 	})

@@ -61,6 +61,12 @@ func TestTabAgentReloadKeepsSession(t *testing.T) {
 		if !a.composerBlocked(background) || background.canReloadResources() || background.canReloadSession() {
 			t.Error("a conflicting action was enabled during reload")
 		}
+		if got := a.composerProgressLabel(background); got != apptext.T("重载") {
+			t.Errorf("background session progress = %q, want reload", got)
+		}
+		if got := a.composerProgressLabel(active); got != "" {
+			t.Errorf("background reload appeared on the active session: %q", got)
+		}
 		a.sendDraft(background, "")
 	})
 	finishReload()

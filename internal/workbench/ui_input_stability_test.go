@@ -5,6 +5,7 @@ package workbench
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
@@ -135,7 +136,7 @@ func TestInputNodeStabilityRemoteSettings(t *testing.T) {
 			}
 			var a *app
 			screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
-				a = &app{cx: cx, st: st, cfg: st.config(), settingsRev: core.NewSignal(cx, 0)}
+				a = &app{cx: cx, st: st, cfg: st.config(), settingsRev: core.NewSignal(cx, 0), reduceEffects: core.NewSignal(cx, false)}
 				a.remote = newRemoteHost(a)
 				return a.settingsRemote()
 			}, nsgotest.Size(1100, 2400))
@@ -147,9 +148,27 @@ func TestInputNodeStabilityRemoteSettings(t *testing.T) {
 				a.remote.state.Update(func(v remoteView) remoteView {
 					v.Detecting = true
 					v.LAN = []remoteLANAddress{{Address: "192.168.1.2", Interface: "fixture"}}
+					v.RelayOn = true
+					v.Relay = remoteChannel{Address: "wss://relay.example.invalid"}
 					return v
 				})
 			})
+			refresh := screen.WaitFor("id:remote-refresh", 5*time.Second)
+			if !refresh.Props.Busy {
+				t.Fatal("network detection did not mark its button busy")
+			}
+			screen.WaitFor("id:remote-relay-progress", 5*time.Second)
+			screen.Post(func() {
+				a.remote.state.Update(func(v remoteView) remoteView {
+					v.Detecting = false
+					v.Relay.Ready = true
+					return v
+				})
+			})
+			screen.WaitForGone("id:remote-relay-progress", 5*time.Second)
+			if screen.Find("id:remote-refresh").Props.Busy {
+				t.Fatal("network detection left its button busy")
+			}
 			if selector == "remote-port" {
 				id := screen.Find(field).ID
 				screen.Submit(field)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -230,7 +231,17 @@ func (a *app) settingsSyncDialog() core.Node {
 					}}
 				}},
 				setRow("加密密码", "在另一台设备恢复时使用同一个密码。", field(form.password, "加密密码", "sync-password", true)),
-				core.Text{ContentFunc: form.status.Get, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+					core.Show{When: form.busy.Get, Then: func(*core.Scope) core.Node {
+						return viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, func() string { return apptext.T("进行中") }, "settings-sync-progress", a.reduceEffects.Get)
+					}},
+					core.Text{ContentFunc: func() string {
+						if form.busy.Get() {
+							return apptext.T("进行中")
+						}
+						return form.status.Get()
+					}, Style: core.Style{FontSize: 12, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Muted)},
+				}},
 			}, Footer: []core.Node{
 				ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, TestID: "sync-close", Disabled: form.busy.Get, OnPress: a.closeSettingsSync},
 				ui.Button{Text: apptext.T("保存到同步位置"), Variant: ui.ButtonSecondary, TestID: "sync-upload", Disabled: form.busy.Get, OnPress: func() { a.runSettingsSync(form, true) }},

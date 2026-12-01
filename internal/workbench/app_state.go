@@ -412,8 +412,10 @@ type app struct {
 	inputFont *core.Signal[float64]
 	toolRev   *core.Signal[int]
 	aiBusy    *core.Signal[string]
-	bgImage   *core.Signal[string]
-	bgOpacity *core.Signal[float64]
+	// Draft tools share the app-wide AI slot, but their progress belongs to one session.
+	aiDraftSession *session
+	bgImage        *core.Signal[string]
+	bgOpacity      *core.Signal[float64]
 	// bgOpacitySeq numbers opacity changes, so only the last one settles the
 	// theme after a drag.
 	bgOpacitySeq int
@@ -466,7 +468,7 @@ type app struct {
 	fileOpAction func(string)
 	// File task guards belong to the UI thread; workers own only snapshots.
 	fileOpsBusy          map[string]bool
-	diagnosticsExporting bool
+	diagnosticsExporting *core.Signal[bool]
 	settingsImportSeq    uint64
 	// The export dialog and the session it writes.
 	exportOpen     *core.Signal[bool]

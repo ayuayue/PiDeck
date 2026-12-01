@@ -41,8 +41,11 @@ func (a *app) gitCommitBox(cx *core.Scope) core.Node {
 					Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Muted)}
 			}},
 			core.View{Style: core.Style{FlexGrow: 1}},
-			hint("生成提交摘要", a.pressIcon(lucide.Sparkles, apptext.T("生成提交摘要"), viewkit.PanelControlSize, viewkit.PanelIconSize,
-				func() bool { return busy() || a.aiBusy.Get() != "" }, a.generateCommitMessage, "git-summary")),
+			hint("生成提交摘要", ui.Button{Icon: lucide.Sparkles, Label: apptext.T("生成提交摘要"), Variant: ui.ButtonGhost,
+				Side: viewkit.PanelControlSize, IconSize: viewkit.PanelIconSize, Tint: colors.Muted, TestID: "git-summary",
+				Busy:     func() bool { return a.aiBusy.Get() == "commit" },
+				Disabled: func() bool { return busy() || a.aiBusy.Get() != "" },
+				OnPress:  a.generateCommitMessage}),
 		}},
 		core.Input{
 			Value: a.git.msg.Get, OnChange: a.git.msg.Set, Multiline: true,

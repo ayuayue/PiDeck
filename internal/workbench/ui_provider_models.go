@@ -35,7 +35,7 @@ func (a *app) providerModelsPanel(cx *core.Scope) core.Node {
 			provider := providerInfo{ID: id, Configured: true, Models: append([]modelConfig(nil), a.providerModels...)}
 			return core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-					ui.Button{Text: apptext.T("获取模型列表"), Icon: lucide.Download, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-fetch-models-" + id, OnPress: func() { a.providerCardOpen.Set(id); a.fetchConfiguredProviderModels(id) }, Disabled: a.providerFetchBusy.Get},
+					ui.Button{Text: apptext.T("获取模型列表"), Icon: lucide.Download, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-fetch-models-" + id, OnPress: func() { a.providerCardOpen.Set(id); a.fetchConfiguredProviderModels(id) }, Busy: a.providerFetchBusy.Get},
 					ui.Button{Text: apptext.T("手动添加模型"), Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "provider-model-add-manual-" + id, OnPress: func() { a.resetModelForm(); h.modelForm.Set(true) }},
 					ui.Button{Text: apptext.T("按名称排序"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "provider-model-sort-" + id, Disabled: func() bool { return a.providerModelWriteBusy.Get() || len(a.providerModels) < 2 }, OnPress: func() { a.sortConfiguredProviderModels(id) }},
 				}},
@@ -45,7 +45,12 @@ func (a *app) providerModelsPanel(cx *core.Scope) core.Node {
 					core.Dynamic(func(cx *core.Scope) core.Node {
 						var status []core.Node
 						if result := a.providerTest.Get(); result != "" {
-							status = append(status, core.Text{Content: result, TestID: "provider-model-test-result", Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Muted)})
+							status = append(status, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+								core.Show{When: h.testBusy.Get, Then: func(*core.Scope) core.Node {
+									return viewkit.ActivityIndicator(viewkit.PanelMicroSize, a.providerTest.Get, "provider-model-test-progress", a.reduceEffects.Get)
+								}},
+								core.Text{Content: result, TestID: "provider-model-test-result", Style: core.Style{FontSize: viewkit.PanelCaptionSize, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Muted)},
+							}})
 						}
 						fetchStatus := a.providerFetchError.Get()
 						if a.providerFetchBusy.Get() {

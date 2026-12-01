@@ -74,12 +74,14 @@ func (a *app) enhanceDraft(s *session) {
 		a.toast(ui.ToastInfo, apptext.T("还没有配置提示词增强的模型"), apptext.T("到 设置 → 模型 → 工具模型 里选供应商和模型。"))
 		return
 	}
+	a.aiDraftSession = s
 	a.aiBusy.Set("prompt")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		text, err := a.completeDraftTool(ctx, "prompt", draft)
 		a.cx.Post(func() {
+			a.aiDraftSession = nil
 			a.aiBusy.Set("")
 			if err != nil {
 				a.toast(ui.ToastError, apptext.T("提示词增强失败"), viewkit.FirstLine(err.Error(), 160))
@@ -108,12 +110,14 @@ func (a *app) predictDraft(s *session) {
 		a.toast(ui.ToastInfo, apptext.T("还没有配置输入预测的模型"), apptext.T("到 设置 → 模型 → 工具模型 里选供应商和模型。"))
 		return
 	}
+	a.aiDraftSession = s
 	a.aiBusy.Set("predict")
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 		defer cancel()
 		text, err := a.completeDraftTool(ctx, "predict", draft)
 		a.cx.Post(func() {
+			a.aiDraftSession = nil
 			a.aiBusy.Set("")
 			if err != nil {
 				a.toast(ui.ToastError, apptext.T("输入预测失败"), viewkit.FirstLine(err.Error(), 160))
@@ -143,12 +147,47 @@ func (a *app) composerTrailing(s *session) chat.View {
 	}
 }
 
+func (a *app) composerProgressLabel(s *session) string {
+	status := s.status.Get()
+	switch {
+	case s.agentStopping && s.restarting:
+		return apptext.T("正在重启 Agent…")
+	case s.agentStopping:
+		return apptext.T("正在关闭 Agent…")
+	case status == statusStarting && !s.readySig.Get():
+		if s.backend == "acp" {
+			return apptext.T("正在启动 agent…")
+		}
+		return apptext.T("正在启动 pi…")
+	case status == statusWaiting && s.historyLoading:
+		return apptext.T("正在读取会话")
+	case status == statusWaiting && s.resourcesReloading():
+		return apptext.T("重载")
+	case s.filesLoading():
+		return apptext.T("正在读取文件…")
+	}
+	compacting := apptext.T("正在压缩上下文…")
+	if status == statusWaiting && !s.busy() && s.notice.Get() == compacting {
+		return compacting
+	}
+	tool := a.aiBusy.Get()
+	if a.aiDraftSession == s {
+		switch tool {
+		case "prompt":
+			return apptext.T("正在增强草稿…")
+		case "predict":
+			return apptext.T("正在续写草稿…")
+		}
+	}
+	return ""
+}
+
 // composerFooter is the row under the card: where the session runs, which
-// agent it carries, what is failing, and the numbers the session has
-// gathered.
+// agent it carries, what it is waiting for, and the numbers it has gathered.
 func (a *app) composerFooter(s *session) chat.View {
 	return func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
+		progress := core.NewMemo(cx, func() string { return a.composerProgressLabel(s) })
 		project := base.Tooltip{Trigger: a.projectMenu(s, s.projectOpen),
 			Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(220), FlexShrink: 1}, Delay: 250 * time.Millisecond,
 			Children: []core.Node{hintCard(cx, func() string {
@@ -165,11 +204,22 @@ func (a *app) composerFooter(s *session) chat.View {
 						return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: colors.Up()}
 					}}
 			}},
+			core.Show{When: func() bool { return progress.Get() != "" }, Then: func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5,
+					MinWidth: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
+					viewkit.ActivityIndicator(viewkit.PanelMicroSize, progress.Get, "composer-operation-progress", a.reduceEffects.Get),
+					core.Text{ContentFunc: progress.Get, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{FontSize: viewkit.PanelMicroSize, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Muted)},
+				}}
+			}},
 			project,
 			a.composerBranchPicker(s),
 			a.composerBackendPicker(s),
 			a.personaChip(s),
-			core.Show{When: func() bool { return s.notice.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+			core.Show{When: func() bool {
+				notice := s.notice.Get()
+				return notice != "" && notice != progress.Get()
+			}, Then: func(cx *core.Scope) core.Node {
 				return core.Text{ContentFunc: func() string { return shorten(s.notice.Get(), 40) }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					Style: core.Style{FlexShrink: 1, FontFamily: viewkit.MonoFont(), FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)}
 			}},

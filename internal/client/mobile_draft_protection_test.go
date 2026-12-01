@@ -79,7 +79,9 @@ func TestMobileFileSavePreservesNewerDraft(t *testing.T) {
 			if tt.status != http.StatusOK {
 				reply = map[string]string{"error": "save failed"}
 			}
-			screen, a, requests, release := startMobileDraftProtection(t, "/api/file", tt.status, reply, func(*mobileApp) core.Node { return core.View{} })
+			screen, a, requests, release := startMobileDraftProtection(t, "/api/file", tt.status, reply, func(a *mobileApp) core.Node {
+				return core.Dynamic(func(*core.Scope) core.Node { return core.View{Children: a.fileEditorActions()} })
+			})
 			defer release()
 			screen.Post(func() {
 				a.fileText.Set("old" + tt.newline)
@@ -88,9 +90,13 @@ func TestMobileFileSavePreservesNewerDraft(t *testing.T) {
 				a.fileEdit.revision.Set("r1")
 				a.fileEdit.writable.Set(true)
 				a.fileEdit.open.Set(true)
-				a.submitFileEdit()
 			})
+			screen.WaitFor("id:mobile-file-save", 5*time.Second)
+			screen.Press("id:mobile-file-save")
 			screen.WaitUntil(5*time.Second, func() bool { return len(requests) > 0 })
+			if !screen.Find("id:mobile-file-save").Props.Busy {
+				t.Fatal("save button did not report in-flight progress")
+			}
 			request := <-requests
 			if request.Text != "submitted"+tt.newline || request.Revision != "r1" {
 				t.Fatalf("save request = %+v, want submitted text with the original newline and revision", request)
@@ -103,6 +109,9 @@ func TestMobileFileSavePreservesNewerDraft(t *testing.T) {
 			screen.WaitUntil(5*time.Second, func() bool { return !a.fileEdit.saving.GetUntracked() })
 			if got := a.fileEdit.open.GetUntracked(); got != (tt.edited || tt.status != http.StatusOK) {
 				t.Fatalf("editor open = %v, edited=%v status=%d", got, tt.edited, tt.status)
+			}
+			if a.fileEdit.open.GetUntracked() && screen.Find("id:mobile-file-save").Props.Busy {
+				t.Fatal("save button remained busy after the request finished")
 			}
 			if tt.edited && a.fileEdit.text.GetUntracked() != "newer unsaved draft\n" {
 				t.Fatal("save completion discarded the newer draft")

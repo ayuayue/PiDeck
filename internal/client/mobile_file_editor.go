@@ -67,9 +67,8 @@ func (a *mobileApp) fileEditorActions() []core.Node {
 		return []core.Node{
 			ui.Button{Text: apptext.T("放弃修改"), Variant: ui.ButtonGhost, TestID: "mobile-file-discard", Disabled: e.saving.Get,
 				OnPress: func() { e.open.Set(false); e.err.Set("") }},
-			ui.Button{Text: apptext.T("保存"), TestID: "mobile-file-save", Disabled: func() bool {
-				return e.saving.Get() || !e.writable.Get()
-			}, OnPress: a.submitFileEdit},
+			ui.Button{Text: apptext.T("保存"), TestID: "mobile-file-save", Busy: e.saving.Get,
+				Disabled: func() bool { return !e.writable.Get() }, OnPress: a.submitFileEdit},
 		}
 	}
 	rows := []core.Node{ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: a.closeFileView}}

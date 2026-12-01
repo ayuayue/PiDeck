@@ -40,7 +40,11 @@ func (a *app) providerManagerContent(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	var content core.Node
 	if h.loading.Get() {
-		content = ui.Text(apptext.T("正在读取供应商配置…"), viewkit.PanelTextSize, ui.Regular, colors.Muted)
+		label := apptext.T("正在读取供应商配置…")
+		content = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+			viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, func() string { return label }, "provider-load-progress", a.reduceEffects.Get),
+			ui.Text(label, viewkit.PanelTextSize, ui.Regular, colors.Muted),
+		}}
 	} else {
 		switch h.tab.Get() {
 		case "models":
@@ -103,7 +107,7 @@ func (a *app) providerConnectionPanel(cx *core.Scope) core.Node {
 		providerFormField("接口地址（Base URL）", "填写 API 根地址，例如 https://api.example.com/v1，不要填写聊天接口完整路径。", input("接口地址", "provider-base", a.providerBase, false)),
 		providerFormField("API Key", "可填密钥、环境变量名，或以 ! 开头的命令；留空时沿用 pi 的登录凭据。", input("API Key", "provider-key", a.providerKeySig, true)),
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			ui.Button{Text: apptext.T("测试连接"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-test", OnPress: a.testProvider, Disabled: func() bool { return h.loading.Get() || h.testBusy.Get() }},
+			ui.Button{Text: apptext.T("测试连接"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-test", OnPress: a.testProvider, Disabled: h.loading.Get, Busy: h.testBusy.Get},
 			core.Text{ContentFunc: a.providerTest.Get, TestID: "provider-test-result", Style: core.Style{FontSize: 11, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 		}},
 		ui.Checkbox{Text: apptext.T("显示高级连接选项"), TestID: "provider-advanced", Checked: h.advanced.Get, OnChange: h.advanced.Set},
@@ -158,15 +162,20 @@ func (a *app) providerDialogFooter(cx *core.Scope) core.Node {
 	h := a.providerManagerState()
 	colors := ui.ColorsOf(cx)
 	tab := h.tab.Get()
-	actions := []core.Node{ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, TestID: "provider-cancel", OnPress: a.closeProviderManager, Disabled: h.busy.Get}, core.Text{ContentFunc: func() string {
-		if h.busy.Get() {
-			return apptext.T("正在保存…")
-		}
-		if h.dirty.Get() || h.modelDirty.Get() || (h.usage != nil && h.usage.dirty.Get()) {
-			return apptext.T("有未保存的更改")
-		}
-		return ""
-	}, Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)}, core.View{Style: core.Style{FlexGrow: 1}}}
+	actions := []core.Node{
+		ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, TestID: "provider-cancel", OnPress: a.closeProviderManager, Disabled: h.busy.Get},
+		core.Show{When: h.busy.Get, Then: func(*core.Scope) core.Node {
+			return viewkit.ActivityIndicator(viewkit.PanelMicroSize, func() string { return apptext.T("正在保存…") }, "provider-save-progress", a.reduceEffects.Get)
+		}},
+		core.Text{ContentFunc: func() string {
+			if h.busy.Get() {
+				return apptext.T("正在保存…")
+			}
+			if h.dirty.Get() || h.modelDirty.Get() || (h.usage != nil && h.usage.dirty.Get()) {
+				return apptext.T("有未保存的更改")
+			}
+			return ""
+		}, Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)}, core.View{Style: core.Style{FlexGrow: 1}}}
 	if tab == "connection" {
 		actions = append(actions, ui.Button{Text: apptext.T("保存连接"), Variant: ui.ButtonPrimary, TestID: "provider-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() }, OnPress: a.saveProvider})
 	}

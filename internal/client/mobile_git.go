@@ -1,7 +1,6 @@
 package client
 
-// The phone's read-only view of a project's repository: branch, changed
-// files, and one file's patch. Staging and commits stay on the desktop.
+// The phone's view of a project's repository: branches, changes and Git actions.
 
 import (
 	"fmt"
@@ -16,7 +15,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// openGit shows a project's repository, read-only.
+// openGit shows a project's repository.
 func (a *mobileApp) openGit(project, name string) {
 	a.closeGit()
 	a.gitProject.Set(project)
@@ -107,7 +106,7 @@ func (a *mobileApp) gitSheet() core.Node {
 		st := a.gitState.Get()
 		var rows []core.Node
 		switch {
-		case a.gitBusy.Get() && !st.IsRepo:
+		case !st.IsRepo && a.gitBusy.Get():
 			rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)}, Children: []core.Node{
 				ui.Spinner{Size: 12}, ui.Text(apptext.T("正在读取仓库…"), 12, ui.Regular, colors.Muted)}})
 		case a.gitErr.Get() != "":
@@ -236,8 +235,23 @@ func (a *mobileApp) gitSheet() core.Node {
 					OnPress:  a.commitGit},
 			}},
 		}}
-		children := []core.Node{a.scrollStashFor("gitSheet:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(380)},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 2, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}})}
+		progress := func() string {
+			if a.gitSending.Get() {
+				return apptext.T("进行中")
+			}
+			return apptext.T("正在读取仓库…")
+		}
+		children := []core.Node{
+			core.Show{When: func() bool { return a.gitSending.Get() || (st.IsRepo && a.gitBusy.Get()) }, Then: func(*core.Scope) core.Node {
+				return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+					viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, progress, "mobile-git-progress", nil),
+					core.Text{ContentFunc: progress, Style: core.Style{FontSize: viewkit.PanelCaptionSize, MinWidth: core.Pt(0), FlexShrink: 1},
+						StyleFunc: ui.Colored(colors.Muted)},
+				}}
+			}},
+			a.scrollStashFor("gitSheet:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(380)},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 2, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}),
+		}
 		if st.IsRepo && a.gitErr.Get() == "" {
 			children = append(children, commitBox)
 		}
@@ -246,7 +260,8 @@ func (a *mobileApp) gitSheet() core.Node {
 			open: a.gitOpen.Get, close: a.closeGit,
 			body: []core.Node{core.View{Style: core.Style{Gap: 6}, Children: children}},
 			footer: []core.Node{
-				ui.Button{Text: apptext.T("刷新"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: a.loadGit},
+				ui.Button{Text: apptext.T("刷新"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mobile-git-refresh",
+					Disabled: func() bool { return a.gitBusy.Get() || a.gitSending.Get() }, OnPress: a.loadGit},
 				ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: a.closeGit},
 			},
 		})

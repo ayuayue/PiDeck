@@ -28,6 +28,7 @@ func TestCompactionNoteUpdatesInPlace(t *testing.T) {
 				a.applyEvent(s, piEvent{Type: "compaction_start"})
 			})
 			screen.WaitFor("id:note-card >> text:正在压缩上下文…", 5*time.Second)
+			screen.WaitFor("id:note-card >> id:note-progress", 5*time.Second)
 			var ev piEvent
 			if err := json.Unmarshal([]byte(tc.end), &ev); err != nil {
 				t.Fatal(err)
@@ -35,6 +36,7 @@ func TestCompactionNoteUpdatesInPlace(t *testing.T) {
 			onNativeUI(t, screen, a, func() { a.applyEvent(s, ev) })
 			screen.WaitFor("id:note-card >> text:"+tc.title, 5*time.Second)
 			screen.WaitForGone("id:note-card >> text:正在压缩上下文…", 5*time.Second)
+			screen.WaitForGone("id:note-card >> id:note-progress", 5*time.Second)
 			if tc.body != "" {
 				screen.WaitFor("id:note-card >> text:"+tc.body, 5*time.Second)
 			}

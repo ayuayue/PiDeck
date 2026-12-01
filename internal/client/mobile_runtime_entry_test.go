@@ -35,6 +35,7 @@ func TestMobileLocalRuntimeControls(t *testing.T) {
 	a.applyLocalRuntime(localRuntimeStatus{Available: true, Busy: true, RequestID: command.ID, Status: "45%"})
 	app.Settle()
 	app.Find("text:45%")
+	app.Find("id:mobile-runtime-progress")
 	if a.local.request.GetUntracked() != "" {
 		t.Fatal("acknowledged command can replay on view remount")
 	}
@@ -44,6 +45,7 @@ func TestMobileLocalRuntimeControls(t *testing.T) {
 	}
 	a.applyLocalRuntime(localRuntimeStatus{Available: true, Installed: true, Status: "Installed"})
 	app.Settle()
+	app.WaitForGone("id:mobile-runtime-progress", 5*time.Second)
 	app.Press("id:mobile-runtime-start")
 	if !strings.Contains(a.local.request.GetUntracked(), `"action":"start"`) {
 		t.Fatal("start did not reach native bridge")

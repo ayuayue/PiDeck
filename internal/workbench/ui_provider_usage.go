@@ -74,9 +74,9 @@ func (a *app) providerUsagePanel(cx *core.Scope) core.Node {
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
 				ui.Text(apptext.T("用量查询"), viewkit.PanelTextSize, ui.Semibold, colors.Text),
 				core.View{Style: core.Style{FlexGrow: 1}},
-				ui.Button{Text: apptext.T("测试查询"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-balance", Disabled: func() bool {
-					return f.busy.Get() || h.loading.Get() || f.readErr != nil || (useSavedResult() && q.view.Get().Busy)
-				}, OnPress: a.testProviderUsage},
+				ui.Button{Text: apptext.T("测试查询"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-balance", Busy: func() bool {
+					return f.busy.Get() || (useSavedResult() && q.view.Get().Busy)
+				}, Disabled: func() bool { return h.loading.Get() || f.readErr != nil }, OnPress: a.testProviderUsage},
 			}},
 			core.Text{ContentFunc: func() string {
 				if f.busy.Get() {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 )
@@ -224,6 +225,9 @@ func (b *diagBrowser) logView(cx *core.Scope) core.Node {
 			}}
 		}},
 		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
+			core.Show{When: b.busy.Get, Then: func(*core.Scope) core.Node {
+				return viewkit.ActivityIndicator(viewkit.PanelMicroSize, func() string { return apptext.T("正在读取日志…") }, "diag-log-read-progress", b.a.reduceEffects.Get)
+			}},
 			core.Text{TestID: "diag-log-status", ContentFunc: func() string {
 				if b.busy.Get() {
 					return apptext.T("正在读取日志…")

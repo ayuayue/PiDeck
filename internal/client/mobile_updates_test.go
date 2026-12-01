@@ -44,11 +44,13 @@ func TestMobileUpdateUnavailableAndActiveStates(t *testing.T) {
 		name     string
 		state    core.UpdaterState
 		progress bool
+		activity bool
 	}{
-		{"development", core.UpdaterState{Managed: core.UpdaterDevelopment}, false},
-		{"unsupported", core.UpdaterState{Managed: core.UpdaterUnavailable}, false},
-		{"downloading", core.UpdaterState{Managed: core.UpdaterSelf, Phase: core.UpdateDownloading, Loaded: 50, Total: 100}, true},
-		{"installing", core.UpdaterState{Managed: core.UpdaterSelf, Phase: core.UpdateInstalling}, false},
+		{"development", core.UpdaterState{Managed: core.UpdaterDevelopment}, false, false},
+		{"unsupported", core.UpdaterState{Managed: core.UpdaterUnavailable}, false, false},
+		{"downloading", core.UpdaterState{Managed: core.UpdaterSelf, Phase: core.UpdateDownloading, Loaded: 50, Total: 100}, true, false},
+		{"downloading-unknown-size", core.UpdaterState{Managed: core.UpdaterSelf, Phase: core.UpdateDownloading}, false, true},
+		{"installing", core.UpdaterState{Managed: core.UpdaterSelf, Phase: core.UpdateInstalling}, false, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("PIDECK_V2_HOME", t.TempDir())
@@ -61,8 +63,11 @@ func TestMobileUpdateUnavailableAndActiveStates(t *testing.T) {
 			if screen.Find("id:mobile-update-status").Text == "" {
 				t.Fatal("missing explanation of update availability")
 			}
-			if got := len(screen.Query("id:mobile-update-progress")) > 0; got != tt.progress {
+			if got := screen.Exists("id:mobile-update-progress"); got != tt.progress {
 				t.Fatalf("download progress presence=%v, want %v", got, tt.progress)
+			}
+			if got := screen.Exists("id:mobile-update-activity"); got != tt.activity {
+				t.Fatalf("indeterminate progress presence=%v, want %v", got, tt.activity)
 			}
 		})
 	}

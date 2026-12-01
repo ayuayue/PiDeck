@@ -83,10 +83,10 @@ func (snapshot diagnosticBundleSnapshot) zip() ([]byte, error) {
 
 // exportDiagnostics writes a support bundle under the data folder.
 func (a *app) exportDiagnostics() {
-	if a.st == nil || a.diagnosticsExporting {
+	if a.st == nil || a.diagnosticsExporting.GetUntracked() {
 		return
 	}
-	a.diagnosticsExporting = true
+	a.diagnosticsExporting.Set(true)
 	snapshot := a.diagnosticSnapshot()
 	dir := filepath.Join(a.st.dir, "exports")
 	cx := a.cx
@@ -100,7 +100,7 @@ func (a *app) exportDiagnostics() {
 			err = writeFileAtomic(path, data, 0o644)
 		}
 		cx.Post(func() {
-			a.diagnosticsExporting = false
+			a.diagnosticsExporting.Set(false)
 			if err != nil {
 				a.toast(ui.ToastError, "导出诊断包失败", err.Error())
 				return
