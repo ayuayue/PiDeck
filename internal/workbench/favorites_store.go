@@ -28,9 +28,8 @@ func (a *app) favoritesPath() string {
 	return filepath.Join(a.st.dir, "favorites.json")
 }
 
-// loadFavorites reads the list, dropping entries that lost their shape.
-func (a *app) loadFavorites() []favoriteEntry {
-	path := a.favoritesPath()
+// readFavorites reads the list, dropping entries that lost their shape.
+func readFavorites(path string) []favoriteEntry {
 	if path == "" {
 		return nil
 	}

@@ -7,7 +7,13 @@ import "github.com/nsgo-dev/nsgo/core"
 // Fixtures can construct state directly; production Root prepares the store
 // on a worker before creating the graph's app state.
 func newApp(cx *core.Scope) *app {
-	dir := appDataDir(cx)
-	st, err := newStore(dir)
-	return newAppWithStore(cx, &appStoreResult{dir: dir, store: st, err: err})
+	return newAppWithStore(cx, prepareAppStore(appDataDir(cx)))
+}
+
+func (a *app) loadFavorites() []favoriteEntry {
+	return readFavorites(a.favoritesPath())
+}
+
+func (a *app) loadTasks() {
+	a.applyTasks(readTasksFile(a.tasksPath()))
 }

@@ -84,21 +84,27 @@ func (a *app) tasksPath() string {
 	return filepath.Join(a.st.dir, "tasks.json")
 }
 
-// loadTasks reads the list and marks runs a restart interrupted.
-func (a *app) loadTasks() {
-	path := a.tasksPath()
+func readTasksFile(path string) *tasksFile {
 	if path == "" {
-		return
+		return nil
 	}
-	now := time.Now()
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return
+		return nil
 	}
 	var file tasksFile
 	if json.Unmarshal(raw, &file) != nil {
+		return nil
+	}
+	return &file
+}
+
+// applyTasks normalizes the prepared list after the interface language is set.
+func (a *app) applyTasks(file *tasksFile) {
+	if file == nil {
 		return
 	}
+	now := time.Now()
 	tasks := file.Tasks[:0]
 	for _, t := range file.Tasks {
 		if t == nil {

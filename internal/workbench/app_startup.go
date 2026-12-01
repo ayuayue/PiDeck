@@ -4,14 +4,27 @@ package workbench
 
 import (
 	"os"
+	"path/filepath"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
 
 type appStoreResult struct {
-	dir   string
-	store *store
-	err   error
+	dir       string
+	store     *store
+	err       error
+	favorites []favoriteEntry
+	tasks     *tasksFile
+}
+
+func prepareAppStore(dir string) *appStoreResult {
+	st, err := newStore(dir)
+	result := &appStoreResult{dir: dir, store: st, err: err}
+	if err == nil {
+		result.favorites = readFavorites(filepath.Join(st.dir, "favorites.json"))
+		result.tasks = readTasksFile(filepath.Join(st.dir, "tasks.json"))
+	}
+	return result
 }
 
 func appDataDir(cx *core.Scope) string {
@@ -27,13 +40,13 @@ func loadAppStore(cx *core.Scope, dir string, after func(*appStoreResult)) {
 		if ctx.Err() != nil {
 			return
 		}
-		st, err := newStore(dir)
+		result := prepareAppStore(dir)
 		if ctx.Err() != nil {
 			return
 		}
 		cx.Post(func() {
 			if ctx.Err() == nil {
-				after(&appStoreResult{dir: dir, store: st, err: err})
+				after(result)
 			}
 		})
 	}()
