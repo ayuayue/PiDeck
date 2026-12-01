@@ -336,7 +336,7 @@ func TestStrips(t *testing.T) {
 		t.Fatal("the to-do strip did not show")
 	}
 	shot(screen, "62-todo-strip")
-	s.todoOpen.Set(true)
+	built.setPanelOpen(s, panelTodo, true)
 	screen.Advance(60 * time.Millisecond)
 	if len(screen.Query("text:补协议与卡片")) == 0 {
 		t.Fatal("the open strip did not list the items")

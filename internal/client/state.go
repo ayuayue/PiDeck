@@ -28,6 +28,7 @@ type mobileSaved struct {
 	Language   string         `json:"language,omitempty"`
 	Appearance string         `json:"appearance,omitempty"`
 	Project    string         `json:"project,omitempty"`
+	Local      bool           `json:"local,omitempty"`
 	// Sound is the phone's own alert: whether it plays when a turn ends or
 	// waits for an answer, and which built-in it plays. It is a device
 	// preference, like the ring volume, so it stays here rather than
@@ -46,6 +47,7 @@ type mobileRecent struct {
 
 type mobileApp struct {
 	cx             *core.Scope
+	local          mobileLocalRuntime
 	saveGeneration atomic.Uint64
 	saveWriteMu    sync.Mutex
 	// scrolls are the offsets of scroll views under a Dynamic, by key: a
@@ -167,9 +169,8 @@ type mobileApp struct {
 	initPending   *core.Signal[[]remotewire.Image]
 	initSending   *core.Signal[bool]
 	railCollapsed *core.Signal[[]string]
-	// railExpandedPaths are the projects showing sessions older than the
-	// last few days, which the rail folds away by default.
-	railExpandedPaths *core.Signal[[]string]
+	// railSessionLimits bound each project's expanded history across polls.
+	railSessionLimits *core.Signal[map[string]int]
 	settingsOpen      *core.Signal[bool]
 	projectOpen       *core.Signal[string]
 	appearance        *core.Signal[string]
@@ -221,7 +222,8 @@ type mobileApp struct {
 	running           *core.Signal[bool]
 	// mode is what the open session's next turn asks for, echoed from the
 	// desktop: "" for a normal prompt, else "plan", "goal" or "imagegen".
-	mode *core.Signal[string]
+	mode     *core.Signal[string]
+	modeBusy *core.Signal[bool]
 	// composerPlusOpen shows the composer's add menu, aiBusy names the draft
 	// tool running for it, and filesMention makes the file list insert an
 	// @path instead of opening the file.
@@ -244,13 +246,16 @@ type mobileApp struct {
 	removePath *core.Signal[string]
 
 	// options are the open session's models and thinking levels, shown in
-	// the sheet over optionsOpen; optionsQuery filters its model list.
-	options      *core.Signal[remotewire.Options]
-	optionsOpen  *core.Signal[bool]
-	optionsQuery *core.Signal[string]
-	optionsBusy  *core.Signal[bool]
-	optionsErr   *core.Signal[string]
-	optionsSeq   int
+	// the sheet over optionsOpen; optionsBackend shows only backends,
+	// optionsThinking puts levels first, and optionsQuery filters models.
+	options         *core.Signal[remotewire.Options]
+	optionsOpen     *core.Signal[bool]
+	optionsThinking *core.Signal[bool]
+	optionsBackend  *core.Signal[bool]
+	optionsQuery    *core.Signal[string]
+	optionsBusy     *core.Signal[bool]
+	optionsErr      *core.Signal[string]
+	optionsSeq      int
 
 	// toolOpen is the key of the tool block the user unfolded, longOpen the
 	// long user message that is fully shown.
@@ -289,8 +294,9 @@ type mobileApp struct {
 	sessionSeq int
 	// transcriptSeq names the newest transcript read; an older reply that
 	// arrives after a switch is dropped instead of filling the page.
-	transcriptSeq int
-	refreshing    *core.Signal[bool]
+	transcriptSeq     int
+	transcriptLoading bool
+	refreshing        *core.Signal[bool]
 	// busyMark is what the header's spinner follows: a read slow enough to
 	// be worth explaining, not every poll the page makes on its own.
 	busyMark *core.Signal[bool]
@@ -305,6 +311,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 	apptext.SetLanguage(apptext.ResolveLanguage(setting, cx.Env().Locale()))
 	a := &mobileApp{
 		cx:                  cx,
+		local:               newMobileLocalRuntime(cx),
 		features:            newMobileSessionFeatures(cx),
 		server:              core.NewSignal(cx, ""),
 		recent:              core.NewSignalFunc(cx, []mobileRecent(nil), nil),
@@ -394,6 +401,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		sending:             core.NewSignal(cx, false),
 		running:             core.NewSignal(cx, false),
 		mode:                core.NewSignal(cx, ""),
+		modeBusy:            core.NewSignal(cx, false),
 		composerPlusOpen:    core.NewSignal(cx, false),
 		aiBusy:              core.NewSignal(cx, ""),
 		filesMention:        core.NewSignal(cx, false),
@@ -408,6 +416,8 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		removePath:          core.NewSignal(cx, ""),
 		options:             core.NewSignalFunc(cx, remotewire.Options{}, sameOptions),
 		optionsOpen:         core.NewSignal(cx, false),
+		optionsThinking:     core.NewSignal(cx, false),
+		optionsBackend:      core.NewSignal(cx, false),
 		optionsQuery:        core.NewSignal(cx, ""),
 		optionsBusy:         core.NewSignal(cx, false),
 		optionsErr:          core.NewSignal(cx, ""),
@@ -429,7 +439,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		initPending:         core.NewSignalFunc(cx, []remotewire.Image(nil), nil),
 		initSending:         core.NewSignal(cx, false),
 		railCollapsed:       core.NewSignalFunc(cx, []string(nil), nil),
-		railExpandedPaths:   core.NewSignalFunc(cx, []string(nil), nil),
+		railSessionLimits:   core.NewSignalFunc(cx, map[string]int(nil), nil),
 		settingsOpen:        core.NewSignal(cx, false),
 		projectOpen:         core.NewSignal(cx, ""),
 		appearance:          core.NewSignal(cx, appearanceSystem),
@@ -497,12 +507,22 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		// link still holds its token for a second try.
 		a.pendingRoute = entry.Route
 	}
+	a.local.remote = mobileRecent{Server: saved.Server, Token: saved.Token}
+	a.local.project = saved.Project
+	a.local.mode.Set(localRuntimeEnabled() && saved.Local)
+	if a.local.mode.GetUntracked() {
+		a.initProject.Set("")
+		a.local.connectNext = true
+		a.local.startNext = true
+	}
 	if saved.Server != "" || len(saved.Recent) > 0 {
 		a.recent.Set(saved.Recent)
 		if saved.Server != "" {
 			a.server.Set(saved.Server)
 			a.token.Set(saved.Token)
-			a.connect()
+			if !a.local.mode.GetUntracked() {
+				a.connect()
+			}
 		}
 	}
 	// A page keeps the open session in its address, so a reload, a bookmark

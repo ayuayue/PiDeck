@@ -16,7 +16,6 @@ import (
 	"example.com/pideck/internal/alerts"
 	"example.com/pideck/internal/crashlog"
 	"example.com/pideck/internal/sessionimport"
-	"example.com/pideck/internal/volcvoice"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -33,9 +32,11 @@ func newApp(cx *core.Scope) *app {
 		workspaces:        core.NewSignalFunc(cx, []*workspace{}, nil),
 		activeWS:          core.NewSignal(cx, ""),
 		tabs:              core.NewSignalFunc(cx, []string{}, nil),
+		tabPins:           core.NewSignalFunc(cx, []string{}, nil),
 		previewTab:        core.NewSignal(cx, ""),
 		activeID:          core.NewSignal(cx, ""),
 		railTab:           core.NewSignal(cx, railTabProjects),
+		railReveal:        core.NewSignal(cx, ""),
 		projectMoreOpen:   core.NewSignal(cx, ""),
 		projectDragOnto:   core.NewSignal(cx, ""),
 		sessionMoreOpen:   core.NewSignal(cx, ""),
@@ -46,6 +47,7 @@ func newApp(cx *core.Scope) *app {
 		overviewMore:      core.NewSignal(cx, ""),
 		activePane:        core.NewSignal(cx, ""),
 		activityVisible:   core.NewSignal(cx, 0),
+		recentPage:        core.NewSignal(cx, 1),
 		filter:            core.NewSignal(cx, ""),
 		sidebar:           core.NewSignal(cx, true),
 		drawer:            core.NewSignal(cx, false),
@@ -312,6 +314,7 @@ func newApp(cx *core.Scope) *app {
 		agentManageOpen:        core.NewSignal(cx, false),
 		agentManageRev:         core.NewSignal(cx, 0),
 		agentManageErr:         core.NewSignal(cx, ""),
+		agentWriting:           core.NewSignal(cx, false),
 		agentEditID:            core.NewSignal(cx, ""),
 		agentEditKey:           core.NewSignal(cx, ""),
 		agentEditName:          core.NewSignal(cx, ""),
@@ -475,7 +478,6 @@ func newApp(cx *core.Scope) *app {
 	a.replySpeedMode.Set(replySpeedMode(a.cfg.ReplySpeedMode))
 	securityPolicyPath = a.writeSecurityPolicy()
 	a.sounds = alerts.New(cx)
-	a.speech = &volcvoice.Client{}
 	a.loadCustomSound()
 	a.applyBrand()
 	a.uiFont.Set(strings.TrimSpace(a.cfg.UIFont))
@@ -557,7 +559,7 @@ func newApp(cx *core.Scope) *app {
 		ws := &workspace{Path: wc.Path, Name: wc.Name, Group: wc.Group, Pinned: wc.Pinned, Added: wc.Added,
 			Chat:      wc.Chat,
 			Target:    parseTarget(wc.Target),
-			Expanded:  core.NewSignal(cx, wc.Expanded || len(byKey[parseTarget(wc.Target).key()+"|"+pathKey(wc.Path)]) > 0),
+			Expanded:  core.NewSignal(cx, wc.Expanded),
 			Sessions:  core.NewSignalFunc(cx, []*session{}, nil),
 			Pi:        core.NewSignalFunc(cx, []*session(nil), nil),
 			PiOpen:    core.NewSignal(cx, false),
@@ -606,6 +608,7 @@ func newApp(cx *core.Scope) *app {
 		tabs = []string{a.cfg.LastSession}
 	}
 	a.tabs.Set(tabs)
+	a.tabPins.Set(a.cfg.TabPins)
 	active := ""
 	for _, id := range tabs {
 		if id == a.cfg.LastSession {
@@ -661,7 +664,6 @@ func newApp(cx *core.Scope) *app {
 		a.newTerminalTab()
 	}
 	a.setupDesktop()
-	a.initVoiceCapture()
 	a.startTaskScheduler()
 	a.startAnnouncements()
 	a.startModelCatalogRefresh()

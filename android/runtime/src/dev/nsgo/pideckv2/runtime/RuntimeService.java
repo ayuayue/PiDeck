@@ -25,7 +25,7 @@ public final class RuntimeService extends Service {
     private static volatile RuntimeService current;
     private final ExecutorService work=Executors.newSingleThreadExecutor();
     private final ScheduledExecutorService health=Executors.newSingleThreadScheduledExecutor();
-    private final AtomicBoolean busy=new AtomicBoolean();
+    private final AtomicBoolean busy=new AtomicBoolean(false);
     private final java.util.concurrent.atomic.AtomicLong operationEpoch=new java.util.concurrent.atomic.AtomicLong();
     private final Object lifecycle=new Object();
     private final IBinder binder=new LocalBinder();
@@ -34,7 +34,7 @@ public final class RuntimeService extends Service {
     private volatile InputStream activeInput;
     private volatile RuntimeProcess child;
     private volatile PhoneBridge bridge;
-    private volatile boolean enabled,ready,stopping;
+    private volatile boolean enabled,ready,stopping,installed,initialized;
     private volatile String status,hostToken,phoneToken;
 
     public final class LocalBinder extends Binder {
@@ -43,11 +43,29 @@ public final class RuntimeService extends Service {
         public void setPhoneControlEnabled(boolean value){RuntimeService.this.setPhoneControlEnabled(value);}
         public boolean isHostStarted(){return ready;}
         public String getStatusText(){return status;}
+        public boolean isBusy(){return !initialized||busy.get()||stopping;}
+        public boolean isInstalled(){return installed;}
+        public String getDiagnostic(){RuntimeProcess owned=child;return owned==null?"":owned.diagnostic();}
+        public void importConfiguration(String name,String content){
+            if(!name.equals("auth.json")&&!name.equals("models.json"))throw new IllegalArgumentException("Unsupported configuration");
+            enqueue(()->{
+                if(ready)throw new IOException("Stop the local runtime before importing configuration");
+                byte[] bytes=content.getBytes(StandardCharsets.UTF_8);
+                if(bytes.length>1024*1024)throw new IOException("Configuration exceeds 1 MiB");
+                new JSONObject(content);
+                File directory=new File(getFilesDir(),"data/agent");Files.createDirectories(directory.toPath());
+                File file=new File(directory,name);atomicWrite(file,bytes);
+                android.system.Os.chmod(file.getAbsolutePath(),0600);
+                status=RuntimeText.get(RuntimeService.this,"import_done");
+            });
+        }
         public String getConnectionLink(){return ready ? "http://127.0.0.1:18789/?token="+hostToken : null;}
     }
     static RuntimeService current(){return current;}
 
-    @Override public void onCreate(){super.onCreate();current=this;status=getString(R.string.runtime_stopped);createChannel();}
+    @Override public void onCreate(){super.onCreate();current=this;status=RuntimeText.get(this, "runtime_stopped");createChannel();
+        work.submit(()->{try{recoverRuntime();installed=new File(getFilesDir(),"runtime/installed.json").isFile();}catch(IOException error){failure(error);}finally{initialized=true;}});
+    }
     @Override public IBinder onBind(Intent intent){return binder;}
     @Override public int onStartCommand(Intent intent,int flags,int id){
         if(intent==null){stopSelf(id);return START_NOT_STICKY;}
@@ -55,7 +73,7 @@ public final class RuntimeService extends Service {
         String action=intent.getAction();
         if(ACTION_STOP.equals(action)){stopRuntime();return START_NOT_STICKY;}
         if(stopping){return START_NOT_STICKY;}
-        if(ACTION_INSTALL.equals(action)||ACTION_UPDATE.equals(action)) enqueue(()->installRuntime(null));
+        if(ACTION_INSTALL.equals(action)||ACTION_UPDATE.equals(action)) enqueue(()->{installRuntime(null);startHost();});
         else if(ACTION_IMPORT.equals(action)&&intent.getData()!=null) enqueue(()->installRuntime(intent.getData()));
         else if(ACTION_START.equals(action)) enqueue(this::startHost);
         return START_NOT_STICKY;
@@ -75,8 +93,8 @@ public final class RuntimeService extends Service {
     boolean isPhoneControlEnabled(){return isControlEnabled();}
     private boolean isControlEnabled(){return enabled&&ready&&!stopping;}
     private void revoke(){enabled=false;RuntimeAccessibilityService.invalidateControl();}
-    private void state(int label){status=getString(label);}
-    private void failure(Exception error){status=getString(R.string.runtime_failed)+": "+bounded(error.getMessage());}
+    private void state(String label){status=RuntimeText.get(this,label);}
+    private void failure(Exception error){status=RuntimeText.get(this, "runtime_failed")+": "+bounded(error.getMessage());}
     private static String bounded(String value){if(value==null)return "";return value.length()>2048?value.substring(0,2048):value;}
     private void enqueue(ThrowingTask task){
         if(stopping||!busy.compareAndSet(false,true))return;
@@ -92,7 +110,7 @@ public final class RuntimeService extends Service {
         new Thread(()->{
             closeInput();
             closeBridge();stopChild();hostToken=null;phoneToken=null;
-            busy.set(false);state(R.string.runtime_stopped);stopping=false;
+            busy.set(false);state("runtime_stopped");stopping=false;
             new Handler(Looper.getMainLooper()).post(()->{stopForeground(true);stopSelf();});
         },"pideck-runtime-stop").start();
     }
@@ -131,7 +149,64 @@ public final class RuntimeService extends Service {
             throw new IOException("Runtime download must use HTTPS");
         return value;
     }
-    private JSONObject bundledManifest()throws Exception{try(InputStream input=getAssets().open("runtime.json")){return manifest(input);}}
+    private boolean integrated(){return getPackageManager().getLaunchIntentForPackage(getPackageName())!=null && !getPackageName().endsWith(".runtime");}
+    private List<URL> downloadURLs(JSONObject source,String canonical,boolean archive)throws Exception{
+        List<URL> urls=new ArrayList<>();
+        org.json.JSONArray mirrors=source==null?null:source.optJSONArray("mirrors");
+        if(mirrors!=null){
+            if(mirrors.length()>3)throw new IOException("Too many runtime mirrors");
+            String name=new URL(canonical).getPath();name=name.substring(name.lastIndexOf('/')+1);
+            for(int i=0;i<mirrors.length();i++){
+                URL endpoint=new URL(mirrors.getString(i));
+                urls.add(archive?new URL(endpoint,name):endpoint);
+            }
+        }
+        urls.add(new URL(canonical));
+        return urls;
+    }
+    private JSONObject bundledManifest(JSONObject source)throws Exception{
+        if(source==null){try(InputStream input=getAssets().open("runtime.json")){return manifest(input);}}
+        Exception failure=null;
+        for(URL url:downloadURLs(source,source.getString("url"),false)){
+            try{
+                HttpURLConnection connection=openDownload(url);
+                long declared=connection.getContentLengthLong();
+                if(declared>65536)throw new IOException("Runtime manifest exceeds limit");
+                try(InputStream input=connection.getInputStream()){activeInput=input;return manifest(input);}
+            }catch(Exception error){checkCancelled();failure=error;}
+            finally{finishDownload();}
+        }
+        throw failure;
+    }
+    private void finishDownload(){
+        activeInput=null;
+        HttpURLConnection active=download;download=null;if(active!=null)active.disconnect();
+    }
+    private void copyArchive(InputStream source,File archive,JSONObject expected)throws Exception{
+        activeInput=source;
+        long expectedSize=expected.getLong("size");
+        MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0;
+        try(InputStream input=source;FileOutputStream file=new FileOutputStream(archive);BufferedOutputStream output=new BufferedOutputStream(file)){
+            byte[] buffer=new byte[65536];int count;
+            while((count=input.read(buffer))!=-1){checkCancelled();total+=count;if(total>expectedSize)throw new IOException("Runtime download exceeds limit");digest.update(buffer,0,count);output.write(buffer,0,count);status=RuntimeText.get(this, "runtime_download_progress",(int)(total*100/expectedSize));}
+            output.flush();file.getFD().sync();
+        }
+        if(total!=expectedSize||!hex(digest.digest()).equalsIgnoreCase(expected.getString("sha256")))throw new IOException("Runtime integrity check failed");
+    }
+    private void downloadArchive(JSONObject source,JSONObject expected,File archive)throws Exception{
+        IOException failure=null;
+        for(URL url:downloadURLs(source,expected.getString("url"),true)){
+            try{
+                HttpURLConnection connection=openDownload(url);
+                long declared=connection.getContentLengthLong();
+                if(declared>=0&&declared!=expected.getLong("size"))throw new IOException("Runtime download size mismatch");
+                copyArchive(connection.getInputStream(),archive,expected);
+                return;
+            }catch(IOException error){checkCancelled();failure=error;}
+            finally{finishDownload();}
+        }
+        throw failure;
+    }
     private HttpURLConnection openDownload(URL first)throws Exception{
         URL url=first;
         for(int redirects=0;redirects<=5;redirects++){
@@ -147,34 +222,26 @@ public final class RuntimeService extends Service {
         throw new IOException("Too many download redirects");
     }
     private void installRuntime(Uri imported)throws Exception{
-        revoke();closeBridge();stopChild();state(R.string.runtime_working);
-        JSONObject expected=bundledManifest();
+        revoke();closeBridge();stopChild();state("runtime_working");
+        JSONObject source=null;
+        if(integrated())try(InputStream input=getAssets().open("pideck-runtime/runtime-source.json")){
+            source=new JSONObject(new String(readBounded(input,65536),StandardCharsets.UTF_8));
+        }
+        JSONObject expected=bundledManifest(source);
         File archive=new File(getFilesDir(),".runtime-download.tmp");
         File staging=new File(getFilesDir(),".runtime-staging-"+UUID.randomUUID());
         try{
-            long expectedSize=expected.getLong("size");
-            InputStream source;
             if(imported==null){
-                HttpURLConnection connection=openDownload(new URL(expected.getString("url")));
-                long declared=connection.getContentLengthLong();
-                if(declared>=0&&declared!=expectedSize)throw new IOException("Runtime download size mismatch");
-                source=connection.getInputStream();
+                downloadArchive(source,expected,archive);
             }else{
                 if(!"content".equals(imported.getScheme()))throw new IOException("Select the ZIP through the document picker");
-                source=getContentResolver().openInputStream(imported);
-                if(source==null)throw new IOException("Cannot open runtime archive");
+                InputStream input=getContentResolver().openInputStream(imported);
+                if(input==null)throw new IOException("Cannot open runtime archive");
+                copyArchive(input,archive,expected);
             }
-            activeInput=source;
-            MessageDigest digest=MessageDigest.getInstance("SHA-256");long total=0;
-            try(InputStream input=source;FileOutputStream file=new FileOutputStream(archive);BufferedOutputStream output=new BufferedOutputStream(file)){
-                byte[] buffer=new byte[65536];int count;
-                while((count=input.read(buffer))!=-1){checkCancelled();total+=count;if(total>expectedSize)throw new IOException("Runtime download exceeds limit");digest.update(buffer,0,count);output.write(buffer,0,count);status=getString(R.string.runtime_download_progress,(int)(total*100/expectedSize));}
-                output.flush();file.getFD().sync();
-            }
-            if(total!=expectedSize||!hex(digest.digest()).equalsIgnoreCase(expected.getString("sha256")))throw new IOException("Runtime integrity check failed");
             checkCancelled();RuntimeArchive.extract(archive,staging);checkCancelled();
             atomicWrite(new File(staging,"installed.json"),expected.toString().getBytes(StandardCharsets.UTF_8));
-            replaceRuntime(staging);state(R.string.runtime_installed);
+            replaceRuntime(staging);installed=true;state("runtime_installed");
         }finally{
             activeInput=null;
             HttpURLConnection active=download;download=null;if(active!=null)active.disconnect();
@@ -196,10 +263,11 @@ public final class RuntimeService extends Service {
 
     private void startHost()throws Exception{
         if(ready || (child!=null && child.alive()))return;
-        checkCancelled();recoverRuntime();state(R.string.runtime_working);
+        if(getApplicationInfo().targetSdkVersion>28)throw new IOException("The local runtime requires the PiDeck local APK (Android target 28)");
+        checkCancelled();recoverRuntime();state("runtime_working");
         if(!Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a"))throw new IOException("This runtime requires an ARM64 Android device");
         File runtime=new File(getFilesDir(),"runtime"),installed=new File(runtime,"installed.json");
-        if(!installed.isFile())throw new IOException(getString(R.string.runtime_not_ready));
+        if(!installed.isFile())throw new IOException(RuntimeText.get(this, "runtime_not_ready"));
         JSONObject version;try(InputStream input=new FileInputStream(installed)){version=manifest(input);}
         updateDNS(runtime);
         File marker=new File(getFilesDir(),".runtime-install-complete");
@@ -222,7 +290,7 @@ public final class RuntimeService extends Service {
             boolean responding=ping(token);
             synchronized(lifecycle){
                 if(child!=owned||stopping)return;
-                if(responding){ready=true;state(R.string.runtime_running);if(probe[0]!=null)probe[0].cancel(false);}
+                if(responding){ready=true;state("runtime_running");if(probe[0]!=null)probe[0].cancel(false);}
             }
             if(!responding&&System.nanoTime()-started>TimeUnit.SECONDS.toNanos(30)){finishChild(owned,"Local host did not become ready: "+owned.diagnostic());if(probe[0]!=null)probe[0].cancel(false);}
         },0,500,TimeUnit.MILLISECONDS);
@@ -274,10 +342,12 @@ public final class RuntimeService extends Service {
             @Override public FileVisitResult postVisitDirectory(Path dir,IOException error)throws IOException{if(error!=null)throw error;Files.delete(dir);return FileVisitResult.CONTINUE;}
         });
     }
-    private void createChannel(){getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("pideck-runtime",getString(R.string.notification_channel),NotificationManager.IMPORTANCE_LOW));}
+    private void createChannel(){getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel("pideck-runtime",RuntimeText.get(this, "notification_channel"),NotificationManager.IMPORTANCE_LOW));}
     private Notification notification(){
         PendingIntent stop=PendingIntent.getService(this,1,new Intent(this,RuntimeService.class).setAction(ACTION_STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        PendingIntent open=PendingIntent.getActivity(this,2,new Intent(this,MainActivity.class),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-        return new Notification.Builder(this,"pideck-runtime").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(getString(R.string.app_name)).setContentText(getString(R.string.notification_running)).setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,getString(R.string.notification_stop),stop).build()).build();
+        Intent launch=getPackageManager().getLaunchIntentForPackage(getPackageName());
+        if(launch==null)launch=new Intent(Intent.ACTION_MAIN).setPackage(getPackageName());
+        PendingIntent open=PendingIntent.getActivity(this,2,launch,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this,"pideck-runtime").setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(RuntimeText.get(this, "app_name")).setContentText(RuntimeText.get(this, "notification_running")).setContentIntent(open).setOngoing(true).addAction(new Notification.Action.Builder(null,RuntimeText.get(this, "notification_stop"),stop).build()).build();
     }
 }

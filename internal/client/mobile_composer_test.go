@@ -476,6 +476,24 @@ func TestMobileInitComposerMention(t *testing.T) {
 	waitFor(t, app, 5*time.Second, func() bool { return draftValue(app) == "@src/main.go " })
 }
 
+func TestMobileInitComposerPicksThinking(t *testing.T) {
+	desk := newComposerDesktop(t)
+	var app *nsgotest.App
+	desk.open(t, &app)
+	app.Resize(320, 568)
+	app.Type("id:mobile-draft", "选择思考等级时保留的话")
+	app.Press("id:mobile-thinking")
+	waitApp(app, "id:mobile-level", 10*time.Second)
+	levels := app.Find("id:mobile-level >> nth=0").WindowFrame()
+	models := app.FindMounted("id:mobile-model-row >> nth=0").WindowFrame()
+	if levels.Origin.Y >= models.Origin.Y || levels.Origin.Y+levels.Size.Height > 568 {
+		t.Fatalf("new session did not open at thinking choices: levels=%v models=%v", levels, models)
+	}
+	app.Press("id:mobile-level >> nth=1")
+	waitFor(t, app, 10*time.Second, func() bool { return desk.chosenLevel() == "high" })
+	waitFor(t, app, 5*time.Second, func() bool { return draftValue(app) == "选择思考等级时保留的话" })
+}
+
 // TestMobileComposerBackend switches where a blank session runs from the
 // options sheet.
 func TestMobileComposerBackend(t *testing.T) {

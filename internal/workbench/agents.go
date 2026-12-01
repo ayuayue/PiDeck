@@ -71,14 +71,17 @@ func (a *app) agentsDir() string {
 
 // agentList is the built-ins followed by the files' agents.
 func (a *app) agentList() []agentPersona {
+	return a.withPluginAgents(readAgentList(a.agentsDir()))
+}
+
+func readAgentList(dir string) []agentPersona {
 	out := builtinAgents()
 	seen := map[string]bool{}
 	for _, p := range out {
 		seen[p.ID] = true
 	}
-	dir := a.agentsDir()
 	if dir == "" {
-		return a.withPluginAgents(out, seen)
+		return out
 	}
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {
@@ -109,14 +112,19 @@ func (a *app) agentList() []agentPersona {
 			out = append(out, p)
 		}
 	}
-	// Plugins bring their own agents, namespaced by plugin id.
-	return a.withPluginAgents(out, seen)
+	return out
 }
 
-// withPluginAgents appends the enabled plugins' agents.
-func (a *app) withPluginAgents(out []agentPersona, seen map[string]bool) []agentPersona {
+// withPluginAgents appends the enabled plugins' agents without modifying
+// the file snapshot that mounted controls may share.
+func (a *app) withPluginAgents(out []agentPersona) []agentPersona {
 	if a.plugins == nil {
 		return out
+	}
+	out = append([]agentPersona(nil), out...)
+	seen := make(map[string]bool, len(out))
+	for _, p := range out {
+		seen[p.ID] = true
 	}
 	for _, p := range a.plugins.GetUntracked() {
 		if p.Disabled || p.Error != "" {
@@ -142,13 +150,38 @@ func (a *app) agentByID(id string) *agentPersona {
 	if id == "" {
 		return nil
 	}
-	for _, p := range a.agentList() {
+	return agentIn(a.agentList(), id)
+}
+
+// agentIn finds one agent in a list already read.
+func agentIn(list []agentPersona, id string) *agentPersona {
+	if id == "" {
+		return nil
+	}
+	for _, p := range list {
 		if p.ID == id {
 			cp := p
 			return &cp
 		}
 	}
 	return nil
+}
+
+// mergeAgents is the files' agents followed by the plugins' ones they do
+// not shadow, the order agentList gives on the UI thread.
+func mergeAgents(files, plugins []agentPersona) []agentPersona {
+	out := append([]agentPersona(nil), files...)
+	seen := make(map[string]bool, len(out))
+	for _, p := range out {
+		seen[p.ID] = true
+	}
+	for _, p := range plugins {
+		if !seen[p.ID] {
+			seen[p.ID] = true
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // personaPrompt puts an agent's instruction before a prompt.
@@ -263,12 +296,7 @@ func (a *app) resetAgentForm() {
 }
 
 // editAgent loads one agent into the manager's form.
-func (a *app) editAgent(id string) {
-	p := a.agentByID(id)
-	if p == nil {
-		a.agentManageErr.Set("找不到这个智能体")
-		return
-	}
+func (a *app) editAgent(p agentPersona) {
 	a.agentEditID.Set(p.ID)
 	a.agentEditKey.Set(p.ID)
 	a.agentEditName.Set(p.Name)
@@ -277,163 +305,234 @@ func (a *app) editAgent(id string) {
 	a.agentManageErr.Set("")
 }
 
-// saveAgentForm writes the form's agent.
+// agentFormDraft is the form as typed, trimmed for comparison and saving.
+func (a *app) agentFormDraft() agentDraft {
+	return agentDraft{oldID: a.agentEditID.GetUntracked(), id: a.agentEditKey.GetUntracked(),
+		name: a.agentEditName.GetUntracked(), description: a.agentEditDesc.GetUntracked(),
+		prompt: a.agentEditPrompt.GetUntracked()}.trimmed()
+}
+
+// writeAgentFile runs one change of custom.json on a worker. Saves and
+// deletions share the reservation, so their read-modify-writes never overlap.
+func (a *app) writeAgentFile(work func() error, publish func(error)) bool {
+	if !a.runFileOperation([]string{a.customAgentsFile()}, work, func(err error) {
+		a.agentWriting.Set(false)
+		if err == nil {
+			a.bumpAgentRev()
+		}
+		publish(err)
+	}) {
+		return false
+	}
+	a.agentWriting.Set(true)
+	return true
+}
+
+// saveAgentForm writes the form's agent. Typing continues during the write;
+// the result only clears or reports on the form it was taken from.
 func (a *app) saveAgentForm() {
-	err := a.upsertAgent(a.agentEditID.GetUntracked(), a.agentEditKey.GetUntracked(), a.agentEditName.GetUntracked(),
-		a.agentEditDesc.GetUntracked(), a.agentEditPrompt.GetUntracked())
-	if err != nil {
+	if a.agentWriting.GetUntracked() {
+		return
+	}
+	draft := a.agentFormDraft()
+	dir := a.agentsDir()
+	if err := draft.validate(); err != nil {
 		a.agentManageErr.Set(err.Error())
 		return
 	}
-	a.agentManageErr.Set("")
-	a.resetAgentForm()
-	a.toast(ui.ToastSuccess, "已保存智能体", "")
+	if dir == "" {
+		a.agentManageErr.Set("找不到数据目录")
+		return
+	}
+	plugins := a.withPluginAgents(nil)
+	if !a.writeAgentFile(func() error { return writeAgentDraft(dir, plugins, draft) }, func(err error) {
+		same := a.agentEditID.GetUntracked() == draft.oldID
+		if err != nil {
+			if same {
+				a.agentManageErr.Set(err.Error())
+			} else {
+				a.toast(ui.ToastError, "保存失败", err.Error())
+			}
+			return
+		}
+		if a.agentFormDraft() == draft {
+			a.agentManageErr.Set("")
+			a.resetAgentForm()
+		} else if same && a.agentEditKey.GetUntracked() == draft.id {
+			// Later edits now belong to the saved agent, not a new duplicate.
+			a.agentEditID.Set(draft.id)
+		}
+		a.toast(ui.ToastSuccess, "已保存智能体", "")
+	}) {
+		return
+	}
+	if a.agentManageErr.GetUntracked() != "" {
+		a.agentManageErr.Set("")
+	}
 }
 
 // deleteAgent removes one the manager owns.
-func (a *app) deleteAgent(id string) {
-	p := a.agentByID(id)
-	if p == nil {
-		return
-	}
+func (a *app) deleteAgent(p agentPersona) {
+	id := p.ID
 	a.askConfirm("删除智能体", "「"+p.Name+"」会从智能体列表里移除；已经绑定它的会话仍保留记录。", "删除", func() {
-		if err := a.removeCustomAgent(id); err != nil {
-			a.toast(ui.ToastError, "删除失败", err.Error())
-			return
+		dir := a.agentsDir()
+		if !a.writeAgentFile(func() error { return removeCustomAgentIn(dir, id) }, func(err error) {
+			if err != nil {
+				a.toast(ui.ToastError, "删除失败", err.Error())
+				return
+			}
+			if a.agentEditID.GetUntracked() == id {
+				a.resetAgentForm()
+			}
+			a.toast(ui.ToastInfo, "已删除智能体", p.Name)
+		}) {
+			a.toast(ui.ToastError, "删除失败", "正在保存…")
 		}
-		if a.agentEditID.GetUntracked() == id {
-			a.resetAgentForm()
-		}
-		a.toast(ui.ToastInfo, "已删除智能体", p.Name)
 	})
 }
 
 // personaChip names the session's agent and clears it.
 func (a *app) personaChip(s *session) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		s.uiSeq.Get() // redraw when the session's agent changes
-		p := a.agentByID(s.personaID)
-		if p == nil {
-			return nil
-		}
-		return core.View{TestID: "persona-chip", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5,
-			Height: core.Pt(24), Padding: core.Symmetric(0, 7), CornerRadius: 12, Background: colors.Inset()},
-			Children: []core.Node{
-				ui.Icon(lucide.Bot, 11, colors.Accent),
-				core.Text{Content: apptext.T(p.Name), MaxLines: 1, Style: core.Style{FontSize: 10}, StyleFunc: ui.Colored(colors.Muted)},
-				core.View{OnPress: func(core.PressEvent) { a.setPersona(s, "") },
-					Role: core.RoleButton, Label: apptext.T("清除智能体"), TestID: "persona-clear",
-					StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 7,
-							AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-							Hover: &core.Style{Background: colors.Hover()}}
-					},
-					Children: []core.Node{ui.Icon(lucide.X, 9, colors.Faint)}},
-			}}
+	return core.Func(func(cx *core.Scope) core.Node {
+		persona := core.NewMemo(cx, func() string {
+			s.uiSeq.Get()
+			return s.personaID
+		})
+		choices := a.agentFileChoices(cx, func() bool { return persona.Get() != "" })
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			s.uiSeq.Get() // redraw when the session's agent changes
+			p := a.agentChoice(choices, s.personaID)
+			if p == nil {
+				return nil
+			}
+			return core.View{TestID: "persona-chip", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5,
+				Height: core.Pt(24), Padding: core.Symmetric(0, 7), CornerRadius: 12, Background: colors.Inset()},
+				Children: []core.Node{
+					ui.Icon(lucide.Bot, 11, colors.Accent),
+					core.Text{Content: apptext.T(p.Name), MaxLines: 1, Style: core.Style{FontSize: 10}, StyleFunc: ui.Colored(colors.Muted)},
+					core.View{OnPress: func(core.PressEvent) { a.setPersona(s, "") },
+						Role: core.RoleButton, Label: apptext.T("清除智能体"), TestID: "persona-clear",
+						StyleFunc: func() core.Style {
+							return core.Style{Width: core.Pt(14), Height: core.Pt(14), CornerRadius: 7,
+								AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+								Hover: &core.Style{Background: colors.Hover()}}
+						},
+						Children: []core.Node{ui.Icon(lucide.X, 9, colors.Faint)}},
+				}}
+		})
 	})
 }
 
 // agentDialog picks an agent for a new session.
 func (a *app) agentDialog() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		if a.plugins != nil {
-			a.plugins.Get() // rebuild when a plugin's agents arrive
-		}
-		var rows []core.Node
-		for _, p := range a.agentList() {
-			agent := p
-			icon := agent.Icon
-			if icon == nil {
-				icon = lucide.Bot
+	return core.Func(func(cx *core.Scope) core.Node {
+		choices := a.agentFileChoices(cx, a.agentOpen.Get)
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			var rows []core.Node
+			snapshot, _ := choices.Get()
+			for _, p := range a.agentOptions(choices) {
+				agent := p
+				icon := agent.Icon
+				if icon == nil {
+					icon = lucide.Bot
+				}
+				rows = append(rows, core.View{
+					OnPress: func(core.PressEvent) {
+						a.agentOpen.Set(false)
+						a.newPersonaSession(agent)
+					},
+					Role: core.RoleButton, Label: apptext.T(agent.Name), TestID: "agent-" + agent.ID,
+					StyleFunc: func() core.Style {
+						return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(44),
+							Padding: core.Symmetric(4, 8), CornerRadius: 7, Hover: &core.Style{Background: colors.Hover()}}
+					},
+					Children: []core.Node{
+						ui.Icon(icon, 15, colors.Muted),
+						core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
+							core.Text{Content: apptext.T(agent.Name), Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
+							core.Text{Content: apptext.T(agent.Description), MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+								Style: core.Style{FontSize: 10.5, LineHeight: 15}, StyleFunc: ui.Colored(colors.Muted)},
+							core.Show{When: func() bool { return agent.Plugin != "" }, Then: func(*core.Scope) core.Node {
+								return core.Text{Content: apptext.T("插件") + " · " + agent.Plugin, MaxLines: 1,
+									Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)}
+							}},
+							core.Show{When: func() bool { return agent.Plugin == "" && snapshot.custom[agent.ID] }, Then: func(*core.Scope) core.Node {
+								return core.Text{Content: apptext.T("自定义"), MaxLines: 1,
+									Style: core.Style{FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)}
+							}},
+						}},
+					},
+				})
 			}
-			rows = append(rows, core.View{
-				OnPress: func(core.PressEvent) {
-					a.agentOpen.Set(false)
-					a.newPersonaSession(agent)
-				},
-				Role: core.RoleButton, Label: apptext.T(agent.Name), TestID: "agent-" + agent.ID,
-				StyleFunc: func() core.Style {
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(44),
-						Padding: core.Symmetric(4, 8), CornerRadius: 7, Hover: &core.Style{Background: colors.Hover()}}
-				},
-				Children: []core.Node{
-					ui.Icon(icon, 15, colors.Muted),
-					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
-						core.Text{Content: apptext.T(agent.Name), Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
-						core.Text{Content: apptext.T(agent.Description), MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-							Style: core.Style{FontSize: 10.5, LineHeight: 15}, StyleFunc: ui.Colored(colors.Muted)},
-						core.Show{When: func() bool { return agent.Plugin != "" }, Then: func(*core.Scope) core.Node {
-							return core.Text{Content: apptext.T("插件") + " · " + agent.Plugin, MaxLines: 1,
-								Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)}
-						}},
-						core.Show{When: func() bool { return agent.Plugin == "" && a.isCustomAgent(agent.ID) }, Then: func(*core.Scope) core.Node {
-							return core.Text{Content: apptext.T("自定义"), MaxLines: 1,
-								Style: core.Style{FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)}
-						}},
-					}},
-				},
-			})
-		}
-		var footer []core.Node
-		if s := a.active(); s != nil && s.personaID != "" {
-			footer = append(footer, ui.Button{Text: apptext.T("清除当前会话的智能体"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+			if choices.Loading() {
+				rows = append(rows, ui.Text(apptext.T("正在读取…"), 11, ui.Regular, colors.Faint))
+			}
+			var footer []core.Node
+			if s := a.active(); s != nil && s.personaID != "" {
+				footer = append(footer, ui.Button{Text: apptext.T("清除当前会话的智能体"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+					OnPress: func() {
+						a.setPersona(s, "")
+						a.agentOpen.Set(false)
+					}})
+			}
+			footer = append(footer, ui.Button{Text: apptext.T("管理智能体…"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+				TestID: "agent-manage",
 				OnPress: func() {
-					a.setPersona(s, "")
 					a.agentOpen.Set(false)
+					a.openAgentManager()
 				}})
-		}
-		footer = append(footer, ui.Button{Text: apptext.T("管理智能体…"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-			TestID: "agent-manage",
-			OnPress: func() {
-				a.agentOpen.Set(false)
-				a.openAgentManager()
-			}})
-		footer = append(footer, ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-			OnPress: func() { a.agentOpen.Set(false) }})
-		apply := a.agentApply.Get()
-		headline := apptext.T("选择后会新建一个会话；它的工作方式会放在每个提问前面。")
-		if apply {
-			headline = apptext.T("点一个智能体，把它绑定到当前会话。")
-		}
-		backendChip := func(id, label string) core.Node {
-			on := func() bool { return a.agentBackend.Get() == id }
-			return core.View{OnPress: func(core.PressEvent) { a.agentBackend.Set(id) }, Role: core.RoleRadio,
-				Label: label, TestID: "agent-backend-" + id,
-				StyleFunc: func() core.Style {
-					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24),
-						Padding: core.Symmetric(0, 10), CornerRadius: 12, Hover: &core.Style{Background: colors.Hover()}}
-					if on() {
-						st.Background = colors.Pressed()
-					}
-					return st
-				},
-				Children: []core.Node{ui.Text(apptext.T(label), 10.5, ui.Medium, colors.Text)}}
-		}
-		header := []core.Node{
-			core.Text{Content: headline, Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
-		}
-		if !apply {
-			header = append(header, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-				ui.Text(apptext.T("新会话后端"), 10, ui.Regular, colors.Faint),
-				backendChip("pi", "pi"),
-				backendChip("acp", "ACP"),
-			}})
-		}
-		return ui.Dialog{
-			Open:         a.agentOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { a.agentOpen.Set(open) },
-			Title:        apptext.T("选择智能体"),
-			TestID:       "agent-dialog",
-			Style:        core.Style{Width: a.dialogWidth()},
-			Children: []core.Node{
-				core.View{Style: core.Style{Gap: 6}, Children: header},
-				core.View{Style: core.Style{Gap: 2, Margin: core.Edges{Top: 4}}, Children: rows},
-				core.Text{Content: apptext.T("自定义智能体放在数据目录的 agents/ 里；插件也可以在 contributes.agents 里带智能体。"),
-					Style: core.Style{FontSize: 10.5, LineHeight: 15}, StyleFunc: ui.Colored(colors.Faint)},
-			},
-			Footer: footer,
-		}
+			footer = append(footer, ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+				OnPress: func() { a.agentOpen.Set(false) }})
+			apply := a.agentApply.Get()
+			headline := apptext.T("选择后会新建一个会话；它的工作方式会放在每个提问前面。")
+			if apply {
+				headline = apptext.T("点一个智能体，把它绑定到当前会话。")
+			}
+			backendChip := func(id, label string) core.Node {
+				on := func() bool { return a.agentBackend.Get() == id }
+				return core.View{OnPress: func(core.PressEvent) { a.agentBackend.Set(id) }, Role: core.RoleRadio,
+					Label: label, TestID: "agent-backend-" + id,
+					StyleFunc: func() core.Style {
+						st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(24),
+							Padding: core.Symmetric(0, 10), CornerRadius: 12, Hover: &core.Style{Background: colors.Hover()}}
+						if on() {
+							st.Background = colors.Pressed()
+						}
+						return st
+					},
+					Children: []core.Node{ui.Text(apptext.T(label), 10.5, ui.Medium, colors.Text)}}
+			}
+			header := []core.Node{
+				core.Text{Content: headline, Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
+			}
+			if !apply {
+				header = append(header, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+					ui.Text(apptext.T("新会话后端"), 10, ui.Regular, colors.Faint),
+					backendChip("pi", "pi"),
+					backendChip("acp", "ACP"),
+				}})
+			}
+			return ui.Dialog{
+				Open:         a.agentOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { a.agentOpen.Set(open) },
+				Title:        apptext.T("选择智能体"),
+				TestID:       "agent-dialog",
+				Style:        core.Style{Width: a.dialogWidth()},
+				Children: []core.Node{core.Scroll{TestID: "agent-choices-scroll",
+					Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1},
+					StyleFunc: func() core.Style {
+						return core.Style{MaxHeight: dialogBodyHeight(cx, viewkit.DialogManagerBodyHeight)}
+					},
+					Children: []core.Node{core.View{Style: core.Style{Gap: 10, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+						core.View{Style: core.Style{Gap: 6}, Children: header},
+						core.View{Style: core.Style{Gap: 2, Margin: core.Edges{Top: 4}}, Children: rows},
+						core.Text{Content: apptext.T("自定义智能体放在数据目录的 agents/ 里；插件也可以在 contributes.agents 里带智能体。"),
+							Style: core.Style{FontSize: 10.5, LineHeight: 15}, StyleFunc: ui.Colored(colors.Faint)},
+					}}}}},
+				Footer: footer,
+			}
+		})
 	})
 }

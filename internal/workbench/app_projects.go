@@ -101,7 +101,7 @@ func (a *app) addWorkspaceFor(t target, path, name string) {
 		return
 	}
 	if ws := a.workspaceFor(t, path); ws != nil {
-		ws.Expanded.Set(true)
+		a.setProjectExpanded(ws, true)
 		a.activeWS.Set(projectWireKey(ws))
 		if !t.remote() {
 			a.files.watch(path)
@@ -210,6 +210,7 @@ func (a *app) removeWorkspacesNow(keys map[string]bool) {
 		})
 		kept := slices.DeleteFunc(slices.Clone(a.tabs.GetUntracked()), func(id string) bool { return removed[id] })
 		a.tabs.Set(kept)
+		a.tabPins.Set(slices.DeleteFunc(slices.Clone(a.tabPins.GetUntracked()), func(id string) bool { return removed[id] }))
 		if removed[a.activeID.GetUntracked()] {
 			if len(kept) > 0 {
 				a.selectSession(a.byID[kept[len(kept)-1]])
@@ -261,6 +262,7 @@ func (a *app) setAllProjectsExpanded(open bool) {
 			ws.Expanded.Set(open)
 		}
 	}
+	a.saveProjectFolds()
 }
 
 // removeAllProjects takes every project off the rail once the user

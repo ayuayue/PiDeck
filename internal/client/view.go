@@ -15,6 +15,8 @@ func (a *mobileApp) view() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		a.language.Get()
 		return core.View{Style: ui.FillRest, StyleFunc: func() core.Style { return core.Style{FontFamily: cx.Theme().Sans} }, Children: []core.Node{
+			core.Show{When: localRuntimeEnabled, Then: func(*core.Scope) core.Node { return a.localRuntimeBridge() }},
+			core.Show{When: localRuntimeEnabled, Then: func(cx *core.Scope) core.Node { return a.localHostBar(cx) }},
 			core.View{Style: core.Style{Direction: core.Row, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, Children: []core.Node{
 				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0)}, Children: []core.Node{
 					core.Dynamic(func(cx *core.Scope) core.Node {

@@ -44,6 +44,9 @@ i18n:
   source: zh-Hans
 
 android:
+  # The sideloaded local runtime executes PRoot from app-private storage.
+  # Android target 29+ forbids this; store-channel compliance still rejects 28.
+  target_sdk: 28
   permissions: [CAMERA]
 
 # Two modules keep an extra license file beside a recognized BSD-3-Clause

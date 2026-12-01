@@ -111,7 +111,9 @@ func (a *app) touch(s *session) {
 	})
 }
 
-// openSessionHistory opens the transcript without starting either backend.
+// openSessionHistory opens the transcript. pi's is read from its session
+// file; an ACP session reattaches its agent, since what the transcript shows
+// was projected from that live session.
 func (a *app) openSessionHistory(s *session) {
 	if s == nil {
 		return
@@ -120,4 +122,5 @@ func (a *app) openSessionHistory(s *session) {
 		a.files.watch(s.WS)
 	}
 	a.loadHistoryFromFile(s)
+	a.resumeACPSession(s)
 }

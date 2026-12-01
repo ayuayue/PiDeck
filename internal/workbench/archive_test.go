@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -20,6 +22,63 @@ func TestNormalizeArchived(t *testing.T) {
 	normalizeConfig(&c)
 	if len(c.Archived) != 2 || c.Archived[0] != "a" || c.Archived[1] != "b" {
 		t.Fatalf("Archived = %v", c.Archived)
+	}
+}
+
+func TestProjectSessionsHidesArchivedSubagents(t *testing.T) {
+	cases := []struct {
+		name         string
+		archived     []string
+		showArchived bool
+		pinned       []string
+		links        map[string]sessionLink
+		wantPinned   []string
+		wantRest     []string
+	}{
+		{name: "unarchived", wantRest: []string{"child", "fork", "fork-child", "grandchild", "orphan", "other", "parent"}},
+		{name: "archived parent", archived: []string{"parent"}, wantRest: []string{"fork", "fork-child", "orphan", "other"}},
+		{name: "archived child", archived: []string{"child"}, wantRest: []string{"fork", "fork-child", "orphan", "other", "parent"}},
+		{name: "archived fork", archived: []string{"fork"}, wantRest: []string{"child", "grandchild", "orphan", "other", "parent"}},
+		{name: "show archived", archived: []string{"parent"}, showArchived: true,
+			wantRest: []string{"child", "fork", "fork-child", "grandchild", "orphan", "other", "parent"}},
+		{name: "pinned child stays hidden", archived: []string{"parent"}, pinned: []string{"child", "fork"},
+			wantPinned: []string{"fork"}, wantRest: []string{"fork-child", "orphan", "other"}},
+		{name: "user link overrides header", archived: []string{"parent"}, links: map[string]sessionLink{"child": {Parent: "other"}},
+			wantRest: []string{"child", "fork", "fork-child", "grandchild", "orphan", "other"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotPinned, gotRest, gotArchived []string
+			nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				a := &app{cfg: config{Archived: slices.Clone(tc.archived), ShowArchived: tc.showArchived,
+					SessionSort: "name", ForkParents: map[string]string{"fork": "parent"}},
+					pinned:       core.NewSignalFunc(cx, tc.pinned, nil),
+					organization: core.NewSignalFunc(cx, sessionOrganization{Links: tc.links}, nil)}
+				list := []*session{
+					sessionAt("parent", "/sessions/parent.jsonl", ""),
+					sessionAt("fork", "/sessions/fork.jsonl", "/sessions/parent.jsonl"),
+					sessionAt("fork-child", "/sessions/fork-child.jsonl", "/sessions/fork.jsonl"),
+					sessionAt("other", "/sessions/other.jsonl", ""),
+					sessionAt("child", "/sessions/child.jsonl", "/sessions/parent.jsonl"),
+					sessionAt("grandchild", "/sessions/grandchild.jsonl", "/sessions/child.jsonl"),
+					sessionAt("orphan", "/sessions/orphan.jsonl", "/sessions/missing.jsonl"),
+				}
+				for _, s := range list {
+					s.title = core.NewSignal(cx, s.ID)
+					s.updated = core.NewSignal(cx, time.Time{})
+				}
+				ws := &workspace{Sessions: core.NewSignalFunc(cx, list[:4], nil), Pi: core.NewSignalFunc(cx, list[4:], nil)}
+				pinned, rest := a.projectSessions(ws)
+				gotPinned, gotRest, gotArchived = ids(pinned), ids(rest), slices.Clone(a.cfg.Archived)
+				return core.View{}
+			}, nsgotest.Size(100, 100))
+			if !slices.Equal(gotPinned, tc.wantPinned) || !slices.Equal(gotRest, tc.wantRest) {
+				t.Errorf("project sessions = pinned %v, rest %v; want pinned %v, rest %v", gotPinned, gotRest, tc.wantPinned, tc.wantRest)
+			}
+			if !slices.Equal(gotArchived, tc.archived) {
+				t.Errorf("listing changed archived IDs to %v, want %v", gotArchived, tc.archived)
+			}
+		})
 	}
 }
 

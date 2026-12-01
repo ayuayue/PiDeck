@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 )
@@ -60,13 +61,54 @@ func (a *app) providerUsagePanel(cx *core.Scope) core.Node {
 	if f == nil {
 		return ui.Text(apptext.T("请先加载供应商连接配置。"), 11, ui.Regular, colors.Muted)
 	}
+	q := a.quotaFor(a.providerID.GetUntracked())
+	useSavedResult := func() bool { return f.configured && f.enabled.Get() && !f.dirty.Get() && !h.dirty.Get() }
 	field := func(key, label, help string, secret bool) core.Node {
 		return providerFormField(label, help, ui.Input{Value: f.fields[key].Get, OnChange: func(v string) { f.fields[key].Set(v); f.dirty.Set(true) }, Label: apptext.T(label), Masked: secret, TestID: "provider-usage-" + key, Disabled: func() bool { return h.busy.Get() || f.busy.Get() }})
 	}
 	scalar := func(label, help, id string, s *core.Signal[string]) core.Node {
 		return providerFormField(label, help, ui.Input{Value: s.Get, OnChange: func(v string) { s.Set(v); f.dirty.Set(true) }, Label: apptext.T(label), TestID: id, Disabled: func() bool { return h.busy.Get() || f.busy.Get() }})
 	}
-	return core.View{Style: core.Style{Gap: 14}, Children: []core.Node{
+	return core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0)}, Children: []core.Node{
+		core.View{TestID: "provider-usage-preview", Style: core.Style{Gap: 8, Padding: core.All(viewkit.PanelInset), CornerRadius: 8, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} }, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
+				ui.Text(apptext.T("用量查询"), viewkit.PanelTextSize, ui.Semibold, colors.Text),
+				core.View{Style: core.Style{FlexGrow: 1}},
+				ui.Button{Text: apptext.T("测试查询"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-balance", Disabled: func() bool {
+					return f.busy.Get() || h.loading.Get() || f.readErr != nil || (useSavedResult() && q.view.Get().Busy)
+				}, OnPress: a.testProviderUsage},
+			}},
+			core.Text{ContentFunc: func() string {
+				if f.busy.Get() {
+					return apptext.T("正在查询…")
+				}
+				if useSavedResult() {
+					v := q.view.Get()
+					if v.Busy {
+						return apptext.T("正在查询…")
+					}
+					if v.Result.Summary != "" {
+						return formatProviderUsageResult(v.Result, v.Updated)
+					}
+				} else if result := f.result.Get(); result != "" {
+					return result
+				}
+				return apptext.T("点击“测试查询”查看余额、套餐额度或订阅窗口。")
+			}, TestID: "provider-usage-result", Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{ContentFunc: func() string {
+				if problem := f.problem.Get(); problem != "" {
+					return problem
+				}
+				if useSavedResult() {
+					v := q.view.Get()
+					if v.Problem != "" && !v.Updated.IsZero() {
+						return v.Problem + "\n" + apptext.T("显示上次成功结果（已过期）")
+					}
+					return v.Problem
+				}
+				return ""
+			}, TestID: "provider-usage-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Danger)},
+		}},
 		core.Text{Content: apptext.T("余额、套餐额度和订阅窗口由供应商接口提供。这里的配置不会改变聊天使用的密钥。"), Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
 		ui.Checkbox{Text: apptext.T("启用用量查询"), TestID: "provider-usage-enabled", Disabled: func() bool { return h.busy.Get() || f.busy.Get() }, Checked: f.enabled.Get, OnChange: func(v bool) { f.enabled.Set(v); f.dirty.Set(true) }},
 		providerFormField("查询方式", "自动识别支持的供应商；第三方中转可选择对应面板模板。", ui.Select[string]{Label: apptext.T("查询方式"), TestID: "provider-usage-template", Disabled: func() bool { return h.busy.Get() || f.busy.Get() }, Value: f.template.Get, OnChange: func(v string) { f.template.Set(v); f.dirty.Set(true) }, Options: []ui.Option[string]{
@@ -101,19 +143,10 @@ func (a *app) providerUsagePanel(cx *core.Scope) core.Node {
 			}
 			return core.View{Style: core.Style{Gap: 14}, Children: fields}
 		}),
-		scalar("请求超时（秒）", "默认 10 秒；允许 1 到 300 秒。", "provider-usage-timeout", f.timeout),
-		scalar("自动刷新间隔（分钟）", "查看用量时按此间隔刷新；0 表示仅手动刷新。", "provider-usage-interval", f.interval),
-		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-			ui.Button{Text: apptext.T("测试查询"), Variant: ui.ButtonSecondary, TestID: "provider-balance", Disabled: func() bool { return f.busy.Get() || h.loading.Get() || f.readErr != nil }, OnPress: a.testProviderUsage},
-			core.Text{ContentFunc: func() string {
-				if f.busy.Get() {
-					return apptext.T("正在查询…")
-				}
-				return ""
-			}, Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
+		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: viewkit.PanelGap}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(180), MinWidth: core.Pt(0)}, Children: []core.Node{scalar("请求超时（秒）", "默认 10 秒；允许 1 到 300 秒。", "provider-usage-timeout", f.timeout)}},
+			core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(180), MinWidth: core.Pt(0)}, Children: []core.Node{scalar("自动刷新间隔（分钟）", "查看用量时按此间隔刷新；0 表示仅手动刷新。", "provider-usage-interval", f.interval)}},
 		}},
-		core.Text{ContentFunc: f.result.Get, TestID: "provider-usage-result", Style: core.Style{FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Text)},
-		core.Text{ContentFunc: f.problem.Get, TestID: "provider-usage-error", Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Danger)},
 		core.Show{When: func() bool { return a.providerBalURL.Get() != "" || a.providerBalPath.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 				ui.Text(apptext.T("旧版余额配置"), 12, ui.Medium, colors.Text),
@@ -123,6 +156,19 @@ func (a *app) providerUsagePanel(cx *core.Scope) core.Node {
 			}}
 		}},
 	}}
+}
+
+func formatProviderUsageResult(result usageProbeResult, updated time.Time) string {
+	message := result.Summary
+	for _, detail := range result.Details {
+		if detail != "" && detail != result.Summary {
+			message += "\n" + detail
+		}
+	}
+	if !updated.IsZero() {
+		message += "\n" + apptext.T("更新于 %s", updated.Format("15:04:05"))
+	}
+	return message
 }
 
 func (a *app) saveProviderUsage() {
@@ -163,6 +209,10 @@ func (a *app) saveProviderUsage() {
 
 func (a *app) testProviderUsage() {
 	h := a.providerManagerState()
+	// Inline drafts survive pane navigation, but must not refresh offscreen.
+	if h.embedded.GetUntracked() && (a.activePane.GetUntracked() != paneSettings || a.settingsTab.GetUntracked() != "models" || h.page.GetUntracked() != "providers") {
+		return
+	}
 	f := h.usage
 	if f == nil || h.busy.GetUntracked() || f.busy.GetUntracked() || f.readErr != nil {
 		return
@@ -180,11 +230,29 @@ func (a *app) testProviderUsage() {
 	seq := h.loadSeq
 	legacy := a.dialogBalanceSpec()
 	useLegacy := !f.configured && !f.dirty.GetUntracked()
+	var shared *providerQuota
+	var previous providerQuotaView
+	var quotaSeq uint64
+	if f.configured && f.enabled.GetUntracked() && !f.dirty.GetUntracked() && !h.dirty.GetUntracked() {
+		shared = a.quotaFor(provider.ID)
+		previous = shared.view.GetUntracked()
+		if previous.Busy {
+			return
+		}
+		shared.seq++
+		quotaSeq = shared.seq
+		next := previous
+		next.Busy, next.Problem = true, ""
+		shared.view.Set(next)
+	}
+	ctx, cancel := context.WithTimeout(a.lifetime, time.Duration(cfg.TimeoutSecs)*time.Second)
+	if shared != nil {
+		shared.cancel = cancel
+	}
 	f.busy.Set(true)
 	f.problem.Set("")
 	f.result.Set("")
 	go func() {
-		ctx, cancel := context.WithTimeout(a.lifetime, time.Duration(cfg.TimeoutSecs)*time.Second)
 		defer cancel()
 		credential, credentialErr := resolveUsageProbeCredential(provider, cfg, time.Now())
 		var result usageProbeResult
@@ -199,22 +267,27 @@ func (a *app) testProviderUsage() {
 		}
 		a.cx.Post(func() {
 			f.busy.Set(false)
+			if shared != nil {
+				next := providerQuotaView{Enabled: true, Loaded: true, Result: result}
+				if cfg.IntervalMinutes != nil {
+					next.Interval = time.Duration(*cfg.IntervalMinutes) * time.Minute
+				}
+				if err != nil {
+					next.Problem, next.Result, next.Updated = err.Error(), previous.Result, previous.Updated
+				}
+				a.completeProviderQuota(shared, quotaSeq, next)
+			}
 			if h.loadSeq != seq || h.usage != f {
 				return
 			}
 			if err != nil {
-				f.problem.Set(err.Error())
+				if shared == nil {
+					f.problem.Set(err.Error())
+				}
 				a.providerBalance.Set(apptext.T("失败：%s", err.Error()))
 				return
 			}
-			message := result.Summary
-			for _, detail := range result.Details {
-				if detail != "" && detail != result.Summary {
-					message += "\n" + detail
-				}
-			}
-			message += "\n" + apptext.T("更新于 %s", time.Now().Format("15:04:05"))
-			f.result.Set(message)
+			f.result.Set(formatProviderUsageResult(result, a.cx.Now()))
 			a.providerBalance.Set(result.Summary)
 			if !f.dirty.GetUntracked() && cfg.IntervalMinutes != nil && *cfg.IntervalMinutes > 0 {
 				delay := time.Duration(*cfg.IntervalMinutes) * time.Minute

@@ -99,6 +99,29 @@ func (a *app) sessionForestRows(f *sessionForest, list []*session, parents map[s
 	return out
 }
 
+// railPageSize includes the active session's root even when it is beyond
+// the requested page. Its ancestors then open through railActiveChain.
+func (a *app) railPageSize(ws *workspace, f *sessionForest, parents map[string]string) int {
+	page := min(len(f.roots), projectVisibleCount(ws))
+	active := a.activeID.Get()
+	chain := sessionChain(parents, active)
+	for i, root := range f.roots {
+		if root.ID == active || slices.Contains(chain, root.ID) {
+			if i+1 > page {
+				next := i + 1
+				// Keep "更多" based on the page actually revealed, after rendering.
+				a.cx.Post(func() {
+					if a.activeID.GetUntracked() == active && projectVisibleCount(ws) < next {
+						ws.Visible.Set(next)
+					}
+				})
+			}
+			return max(page, i+1)
+		}
+	}
+	return page
+}
+
 // forestCount counts the sessions a set of roots shows, the ones behind a
 // folded row included: what a page of roots holds.
 func forestCount(f *sessionForest, roots []*session) int {

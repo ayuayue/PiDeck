@@ -42,26 +42,25 @@ type session struct {
 	draft       *core.Signal[string]
 	draftChange *core.Signal[*viewkit.DraftChange]
 	images      *core.Signal[[]remotewire.Image]
-	// composing is the input method's text that is drawn but not committed
-	// yet. A voice input method can hold a whole sentence there; Send counts
-	// it as the draft so the button is not dead while it waits.
+	// composing enables Send while the native input method has visible
+	// uncommitted text. Only the committed full field becomes the draft.
 	composing *core.Signal[string]
+	// commitDraft defers a send until the mounted editor reports its native
+	// commit and blur. It returns false when the draft is already settled.
+	commitDraft func(func()) bool
 	// pasteFiles are long pastes kept out of the field: each one is written
 	// to the app's data directory, shown as a chip, and folded into the
 	// prompt when the message is sent.
 	pasteFiles *core.Signal[[]pastedText]
 	// pendingPaste is the text a long paste is about to put in the field.
 	// Its edit is undone so the text lives in the chip alone.
-	pendingPaste string
-	// sentComposition is the composing text a send already took; the edit
-	// that commits it is dropped instead of landed back in the field.
-	sentComposition string
-	model           *core.Signal[modelInfo]
-	models          *core.Signal[[]modelInfo]
-	modelsBusy      *core.Signal[bool]
-	thinking        *core.Signal[string]
-	levels          *core.Signal[[]string]
-	modelSelection  modelSelectionState
+	pendingPaste   string
+	model          *core.Signal[modelInfo]
+	models         *core.Signal[[]modelInfo]
+	modelsBusy     *core.Signal[bool]
+	thinking       *core.Signal[string]
+	levels         *core.Signal[[]string]
+	modelSelection modelSelectionState
 	// usage is what the session has spent, and perf how fast its last
 	// reply came and how much of every prompt the cache served.
 	usage   *core.Signal[usageInfo]
@@ -106,10 +105,8 @@ type session struct {
 	readOffset core.Points
 	findTurn   string // the matching turn currently shown by conversation find
 	findBack   bool   // enter that turn at its last highlighted occurrence
-	// todos is the agent's task list, and todoOpen whether the bar above
-	// the composer shows all of it.
-	todos    *core.Signal[[]todoItem]
-	todoOpen *core.Signal[bool]
+	// todos is the agent's task list.
+	todos *core.Signal[[]todoItem]
 	// todoDismissed is the list the strip was closed on: it stays away
 	// until the list changes again. extWidgets holds what extensions
 	// publish with setWidget, by key.
@@ -129,6 +126,10 @@ type session struct {
 	goalPaused *core.Signal[bool]
 	// goalText is the objective the user wrote, for the goal strip.
 	goalText string
+	// goalExpanded keeps the user's reading choice across goal updates.
+	goalExpanded bool
+	// goalPauseReason describes the transition that paused automatic rounds.
+	goalPauseReason string
 	// Step-by-step plan execution.
 	planSteps  []string
 	planIndex  int
@@ -204,8 +205,9 @@ type session struct {
 	starting  bool
 	// restarting makes the exit handler start pi again instead of
 	// reporting the process as gone.
-	restarting bool
-	waiters    []func()
+	restarting    bool
+	waiters       []func()
+	pendingPrompt *pendingTurnPrompt
 
 	mu         sync.Mutex
 	liveText   strings.Builder // deltas not yet published
@@ -223,6 +225,10 @@ type session struct {
 	openTools map[string]bool
 	openProc  map[string]bool
 	openFold  map[string]bool
+	// openPanels holds panels the app opened for this session alone, such
+	// as a plan it just published; the user's own choice replaces them and
+	// is kept per project (panel_folds.go).
+	openPanels map[string]bool
 	// procScroll is how each open process group's body reads: the scroll
 	// view itself and whether it follows its newest row.
 	procScroll map[string]*processFollow

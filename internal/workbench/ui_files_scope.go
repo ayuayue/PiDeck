@@ -73,7 +73,7 @@ func (a *app) sessionFiles(cx *core.Scope, s *session, root string) core.Node {
 				}
 				rows = append(rows, hintOf(func() string { return entry.Change.Path }, core.View{
 					TestID: "file-session-row", Role: core.RoleButton, Label: entry.Rel,
-					OnPress: func(core.PressEvent) { a.openChangedFile(s, entry.Change.Path) },
+					OnPress: func(core.PressEvent) { a.openChangedFile(s, entry.Change) },
 					StyleFunc: func() core.Style {
 						return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(8), CornerRadius: 8,
 							Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, 2)}

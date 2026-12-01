@@ -2,12 +2,7 @@
 
 package workbench
 
-// The favorites page: saved answers and saved conversations, with a
-// kind filter and a search field. A saved answer can be copied; either
-// kind can jump back to its conversation.
-
 import (
-	"fmt"
 	"strings"
 
 	"example.com/pideck/internal/apptext"
@@ -17,12 +12,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// openFavorites shows the list in the work area.
-func (a *app) openFavorites() {
-	a.openPane(paneFavorites)
-}
+func (a *app) openFavorites() { a.openPane(paneFavorites) }
 
-// filterFavorites keeps the entries matching the kind and the query.
 func filterFavorites(list []favoriteEntry, kind, query string) []favoriteEntry {
 	query = strings.ToLower(strings.TrimSpace(query))
 	var out []favoriteEntry
@@ -30,171 +21,153 @@ func filterFavorites(list []favoriteEntry, kind, query string) []favoriteEntry {
 		if kind != "" && e.Kind != kind {
 			continue
 		}
-		if query != "" {
-			hay := strings.ToLower(e.SessionTitle + "\n" + e.Project + "\n" + e.Prompt + "\n" + e.Text)
-			if !strings.Contains(hay, query) {
-				continue
-			}
+		if query != "" && !strings.Contains(strings.ToLower(e.SessionTitle+"\n"+e.Project+"\n"+e.Prompt+"\n"+e.Text), query) {
+			continue
 		}
 		out = append(out, e)
 	}
 	return out
 }
 
-// favoritesPane draws the list.
 func (a *app) favoritesPane() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		search := core.NewHolder(cx, func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{Width: core.Pt(210)}, Children: []core.Node{
-				core.Input{Value: a.favQuery.Get, OnChange: a.favQuery.Set,
-					PlaceholderFunc: func() string { a.langRev.Get(); return apptext.T("搜索收藏…") },
-					LabelFunc:       func() string { a.langRev.Get(); return apptext.T("搜索收藏") },
-					TestID:          "favorite-search", AutoFocus: false,
-					Style: core.Style{Height: core.Pt(28), Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11.5,
-						BorderWidth: 1},
-					StyleFunc: func() core.Style {
-						return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
-					}},
-			}}
-		})
-		return core.Dynamic(func(cx *core.Scope) core.Node {
-			colors := ui.ColorsOf(cx)
-			_ = a.favRev.Get()
-			_ = a.langRev.Get()
-			list := a.favoriteList()
-			kind := a.favKind.Get()
-			query := a.favQuery.Get()
-			shown := filterFavorites(list, kind, query)
-
-			chip := func(id, label string, count int) core.Node {
-				on := func() bool { return kind == id }
-				return core.View{
-					OnPress: func(core.PressEvent) { a.favKind.Set(id) },
-					Role:    core.RoleRadio, Label: label, TestID: "favorite-filter-" + id,
-					StyleFunc: func() core.Style {
-						st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26),
-							Padding: core.Symmetric(0, 10), CornerRadius: 13, Hover: &core.Style{Background: colors.Hover()}}
-						if on() {
-							st.Background = colors.Pressed()
+		selected, wide := core.NewSignal(cx, ""), core.NewSignal(cx, true)
+		count := func(kind string) func() int {
+			return func() int {
+				a.favRev.Get()
+				n := 0
+				for _, e := range a.favoriteList() {
+					if kind == "" || e.Kind == kind {
+						n++
+					}
+				}
+				return n
+			}
+		}
+		var filters []core.Node
+		for _, f := range []struct{ id, label string }{{"", "全部"}, {favoriteReply, "消息"}, {favoriteSession, "会话"}} {
+			filters = append(filters, a.managementFilter(cx, "favorite-filter-"+f.id, f.label, count(f.id),
+				func() bool { return a.favKind.Get() == f.id }, func() { a.favKind.Set(f.id) }))
+		}
+		body := core.Dynamic(func(cx *core.Scope) core.Node {
+			a.favRev.Get()
+			a.langRev.Get()
+			all := a.favoriteList()
+			shown := filterFavorites(all, a.favKind.Get(), a.favQuery.Get())
+			if len(shown) == 0 {
+				text := apptext.T("没有匹配的收藏。")
+				if len(all) == 0 {
+					text = apptext.T("还没有收藏。收藏一条消息或一个会话，它们会留在这里。")
+				}
+				return managementPanel(cx, "favorite-empty", ui.FillRest, resourceEmpty(cx, apptext.T("收藏夹"), text))
+			}
+			current := func() favoriteEntry {
+				for _, e := range shown {
+					if e.ID == selected.Get() {
+						return e
+					}
+				}
+				return shown[0]
+			}
+			list := core.List{TestID: "favorite-list", Count: func() int { return len(shown) }, Key: func(i int) any { return shown[i].ID },
+				Style: ui.FillRest, Gap: 8, EstimatedSize: 132, Row: func(cx *core.Scope, row core.ListRow) core.Node {
+					return core.Each(func() []favoriteEntry {
+						i := row.Index()
+						if i >= len(shown) {
+							return nil
+						}
+						return shown[i : i+1]
+					}, func(e favoriteEntry) string { return e.ID }, func(cx *core.Scope, get func() favoriteEntry, _ func() int) core.Node {
+						e := get()
+						return core.View{Style: core.Style{Padding: core.Edges{Left: 12, Right: viewkit.PanelInset}}, Children: []core.Node{
+							a.favoriteManagementCard(cx, e, func() bool { return current().ID == e.ID }, func() { selected.Set(e.ID) }),
+						}}
+					})
+				}}
+			return core.View{TestID: "favorite-management-layout", Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0), Gap: viewkit.PanelGap}),
+				StyleFunc: func() core.Style {
+					if wide.Get() {
+						return core.Style{Direction: core.Row}
+					}
+					return core.Style{Direction: core.Column}
+				}, Children: []core.Node{
+					core.View{TestID: "favorite-catalog", StyleFunc: func() core.Style {
+						st := core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), FlexShrink: 1}
+						if wide.Get() {
+							st.Width = core.Pct(42)
+						} else {
+							st.Height = core.Pct(42)
 						}
 						return st
-					},
-					Children: []core.Node{
-						ui.Text(apptext.T(label), 11, ui.Medium, colors.Text),
-						ui.Text(fmt.Sprint(count), 9.5, ui.Regular, colors.Faint),
-					},
-				}
-			}
-			replyCount, sessionCount := 0, 0
-			for _, e := range list {
-				switch e.Kind {
-				case favoriteReply:
-					replyCount++
-				case favoriteSession:
-					sessionCount++
-				}
-			}
-
-			var rows []core.Node
-			for _, e := range shown {
-				entry := e
-				icon := lucide.Quote
-				if entry.Kind == favoriteSession {
-					icon = lucide.MessageCircle
-				}
-				openable := entry.SessionID != ""
-				row := core.View{TestID: favoriteKeyDown(entry),
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(52),
-						Padding: core.Symmetric(5, 7), CornerRadius: 7},
-					Children: []core.Node{
-						ui.Icon(icon, 14, colors.Muted),
-						core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
-								core.Text{Content: favoriteKindLabel(entry.Kind), MaxLines: 1,
-									Style: core.Style{FontSize: 9, FontWeight: ui.Semibold, LetterSpacing: 0.4}, StyleFunc: ui.Colored(colors.Accent)},
-								core.Text{Content: viewkit.FirstLine(a.favoriteSubtitle(entry), 48), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-									Style:     core.Style{FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11},
-									StyleFunc: ui.Colored(colors.Muted)},
-								ui.Text(favoriteWhen(entry.CreatedAt), 9, ui.Regular, colors.Faint),
-							}},
-							core.Text{Content: favoriteSummary(entry, 110), MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-								Style: core.Style{FontSize: 12, LineHeight: 17}, StyleFunc: ui.Colored(colors.Text)},
-						}},
-						core.View{OnPress: func(core.PressEvent) { a.copyFavorite(entry) }, Role: core.RoleButton,
-							Label: apptext.T("复制收藏"), TestID: "favorite-copy-" + entry.ID,
-							StyleFunc: func() core.Style {
-								return core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 5, AlignItems: core.AlignCenter,
-									JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: colors.Hover()}}
-							}, Children: []core.Node{ui.Icon(lucide.Copy, 11, colors.Faint)}},
-						core.View{OnPress: func(core.PressEvent) { a.openFavorite(entry) }, Role: core.RoleButton,
-							Label: apptext.T("打开原会话"), TestID: "favorite-open-" + entry.ID,
-							StyleFunc: func() core.Style {
-								st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(24),
-									Padding: core.Symmetric(0, 7), CornerRadius: 5, Hover: &core.Style{Background: colors.Hover()}}
-								if !openable {
-									st.Opacity = core.Alpha(0.45)
-								}
-								return st
-							}, Children: []core.Node{
-								ui.Icon(lucide.ArrowUpRight, 11, colors.Faint),
-								ui.Text(apptext.T("打开"), 9.5, ui.Regular, colors.Muted),
-							}},
-						core.View{OnPress: func(core.PressEvent) {
-							a.removeFavorite(entry.ID)
-						}, Role: core.RoleButton, Label: apptext.T("移除收藏"), TestID: "favorite-delete-" + entry.ID,
-							StyleFunc: func() core.Style {
-								return core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 5, AlignItems: core.AlignCenter,
-									JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: colors.Pressed()}}
-							}, Children: []core.Node{ui.Icon(lucide.Trash, 11, colors.Faint)}},
-					}}
-				rows = append(rows, core.View{Style: core.Style{Hover: &core.Style{Background: colors.Hover()}}, Children: []core.Node{row}})
-			}
-			var body core.Node
-			if len(rows) == 0 {
-				text := apptext.T("还没有收藏。收藏一条回复或一个会话，它们会留在这里。")
-				if len(list) > 0 {
-					text = apptext.T("没有匹配的收藏。")
-				}
-				body = core.View{Style: core.Style{Padding: core.Symmetric(28, 8), AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-					ui.Icon(lucide.Star, 20, colors.Faint),
-					core.Text{Content: text, MaxLines: 2, Style: core.Style{FontSize: 11.5, TextAlign: core.TextAlignCenter},
-						StyleFunc: ui.Colored(colors.Faint)},
+					}, Children: []core.Node{
+						managementPanel(cx, "favorite-catalog-panel", ui.FillRest.Merge(core.Style{Padding: core.Edges{Top: 12, Bottom: 12}}), list),
+					}},
+					managementPanel(cx, "favorite-inspector", ui.FillRest, core.Dynamic(func(cx *core.Scope) core.Node {
+						return a.favoriteManagementDetail(cx, current())
+					})),
 				}}
-			} else {
-				body = a.scrollStashFor("favoritesPane:1").Bind(cx, core.Scroll{Style: ui.FillRest, Children: []core.Node{
-					core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}})
-			}
-
-			return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-				a.paneHeader("收藏夹", "回复保存的是当时的正文快照；会话保存的是引用，点开会回到原对话。",
-					ui.Button{Text: apptext.T("清空收藏"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "favorite-clear",
-						Disabled: func() bool { return len(list) == 0 },
-						OnPress: func() {
-							a.askConfirm("清空收藏", "所有收藏都会删除，原会话不受影响。", "清空", func() {
-								a.clearFavorites()
-							})
-						}}),
-				core.View{Style: core.Style{Direction: core.Column, Gap: 8, FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0),
-					Padding: core.Edges{Top: 12, Left: 18, Right: 18, Bottom: 10}}, Children: []core.Node{
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
-						chip("", "全部", len(list)),
-						chip(favoriteReply, "回复", replyCount),
-						chip(favoriteSession, "会话", sessionCount),
-						core.View{Style: core.Style{FlexGrow: 1}},
-						core.Text{ContentFunc: func() string {
-							return apptext.T("共 %d 条收藏。", len(list))
-						}, Style: core.Style{FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
-						search.Place(),
+		})
+		return core.View{Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0)}), Children: []core.Node{
+			a.managementHeader(cx, "收藏夹", "消息保存的是当时的正文快照；会话保存的是引用，点开会回到原对话。", lucide.Star,
+				ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("清空收藏") }, Icon: lucide.Trash, Variant: ui.ButtonGhost,
+					TestID: "favorite-clear", Disabled: func() bool { return count("")() == 0 }, OnPress: func() {
+						a.askConfirm("清空收藏", "所有收藏都会删除，原会话不受影响。", "清空", a.clearFavorites)
+					}}),
+			core.View{Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0), Gap: 12, Padding: core.All(viewkit.PanelInset)}),
+				OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 720) }, Children: []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 12}, Children: []core.Node{
+						core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: filters},
+						core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(180)}, Children: []core.Node{
+							a.managementSearch(cx, "favorite-search", "搜索收藏…", a.favQuery.Get, a.favQuery.Set),
+						}},
 					}},
 					body,
 				}},
-			}}
-		})
+		}}
 	})
 }
 
-// copyFavorite puts an entry's text on the clipboard.
+func (a *app) favoriteManagementCard(cx *core.Scope, e favoriteEntry, selected func() bool, selectItem func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	icon := lucide.Quote
+	if e.Kind == favoriteSession {
+		icon = lucide.MessageCircle
+	}
+	title := viewkit.FirstLine(e.SessionTitle, 100)
+	if title == "" {
+		title = favoriteKindLabel(e.Kind)
+	}
+	return core.View{TestID: favoriteKeyDown(e), StyleFunc: func() core.Style {
+		st := core.Style{MinWidth: core.Pt(0), Padding: core.All(10), Gap: 8, CornerRadius: 7, BorderWidth: 1, BorderColor: colors.Line()}
+		if selected() {
+			st.Background, st.BorderColor = ui.Alpha(colors.Accent(), 0.07), ui.Alpha(colors.Accent(), 0.35)
+		}
+		return st
+	}, Children: []core.Node{core.View{TestID: "favorite-card", Style: core.Style{MinWidth: core.Pt(0), Gap: 8}, Children: []core.Node{
+		ui.Press{TestID: "favorite-select-" + e.ID, Label: title, OnPress: selectItem,
+			Style: core.Style{Gap: 6, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, -2), CornerRadius: 4} },
+			Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+					ui.Icon(icon, viewkit.PanelDetailIconSize, colors.Accent),
+					core.Text{Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), FontSize: viewkit.PanelTextSize, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
+				}},
+				core.Text{Content: favoriteSummary(e, 180), MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+					Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
+			}},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
+			managementTag(cx, favoriteKindLabel(e.Kind), colors.Accent),
+			core.View{Style: core.Style{FlexGrow: 1}},
+			ui.IconButton{Icon: lucide.Copy, Label: apptext.T("复制收藏"), TestID: "favorite-copy-" + e.ID, Tint: colors.Accent,
+				Size: viewkit.PanelControlSize, IconSize: viewkit.PanelDetailIconSize, OnPress: func() { a.copyFavorite(e) }},
+			ui.IconButton{Icon: lucide.ArrowUpRight, Label: apptext.T("打开原会话"), TestID: "favorite-open-" + e.ID, Tint: colors.Accent,
+				Size: viewkit.PanelControlSize, IconSize: viewkit.PanelDetailIconSize, Disabled: func() bool { return e.SessionID == "" }, OnPress: func() { a.openFavorite(e) }},
+			ui.IconButton{Icon: lucide.Trash, Label: apptext.T("移除收藏"), TestID: "favorite-delete-" + e.ID, Tint: colors.Danger,
+				Size: viewkit.PanelControlSize, IconSize: viewkit.PanelDetailIconSize, OnPress: func() { a.removeFavorite(e.ID) }},
+		}},
+	}}}}
+}
+
 func (a *app) copyFavorite(e favoriteEntry) {
 	text := e.Text
 	if e.Kind == favoriteSession {

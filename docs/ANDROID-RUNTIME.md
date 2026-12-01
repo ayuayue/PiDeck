@@ -1,25 +1,24 @@
 # Android 本机运行环境（实验性）
 
-Android 主应用保留原有的电脑远程连接，也可连接同一手机上的 **PiDeck Runtime**。运行器是单独侧载的 APK；Linux、Node.js 和 pi 按需安装，不增加主应用的基础安装包体积。iOS 和 Web 继续使用远程模式。
+Android ARM64 APK 将**本机运行**和**远程连接**放在同一应用中。APK 只包含界面和管理服务；选择安装本机环境后，才下载 Linux / Node.js 环境、初始化 pi、启动服务并自动连接。远程模式仍连接电脑上的 PiDeck，无需下载运行时。两种模式可随时切换，切回远程时恢复原来的项目和连接信息。本机进程的临时令牌不会写入远程连接历史。iOS、Web 和 x86_64 远程客户端不包含运行环境入口。
 
-当前按 Android arm64 开发，尚未完成 ARM64 真机的完整验收。源码入口、单元测试、交叉编译和模拟器组件测试，分别记录结果，不能代替“关闭电脑后完成真实模型任务”的验收。已有稳定/开发通道不保证提供运行器附件；以实际附件为准。
+该 APK 是侧载构建，尚未完成 ARM64 真机的完整验收。测试和打包成功不能代替“关闭电脑后完成真实模型任务”的验收。常规 ARM64 构建和发布入口均生成按需下载版；手动 Android runtime 工作流另行准备运行时 ZIP、下载清单及对应源码。运行时尚未发布时，远程模式可用，本机安装会报告下载错误。
 
 ## 安装与使用
 
-1. 安装本分支构建的 PiDeck 主应用及配套 `PiDeck-Runtime-android-arm64.apk`。
-2. 打开 PiDeck Runtime，选择“下载并安装运行环境”。首次发布前，可先将配套的 `PiDeck-Runtime-linux-arm64.zip` 放到手机，再选择“导入配套运行环境 ZIP”。两条路径都必须通过 APK 内固定的大小和 SHA-256 校验；不同版本的 ZIP 会被拒绝。
-3. 安装完成后选择“启动”。首次初始化需要联网，通过 Ubuntu 的包管理器准备证书与工具，并安装固定版本 pi 1.6.1；初始化成功才写完成标记。下载、初始化或启动失败会显示具体原因。
-4. 通过系统文件选择器导入 `auth.json`，需要自定义模型时再导入 `models.json`。文件须为不超过 1 MiB 的 JSON 对象；覆盖已有文件前需要确认。配置保存在运行器私有数据目录，导入后重启运行环境生效。
-5. 等待状态变成运行中，选择“打开 PiDeck”，在主应用中确认连接本机服务。也可以复制连接信息到连接页。连接链接带有访问令牌，不要分享。
-6. 在主应用选择手机工作区，新建会话并开始任务。使用云端模型仍需网络及有效模型凭据；本机执行不等于离线模型。
+1. 安装 `dist/releases/pideck-<版本>-android-arm64.apk`，打开应用并选择“本机运行”。不需要另外寻找或安装运行器 APK。
+2. 选择“安装本机环境”。应用优先从 AtomGit 的 `android-runtime-v1` 镜像下载有大小上限的 `runtime.json` 和约 95 MiB 的运行时 ZIP，镜像不可用或 ZIP 校验失败时回退 GitHub；下载时显示进度，大小及 SHA-256 都匹配后才解包、初始化并启动。ZIP 已包含 Ubuntu 基础系统、PRoot 和 Node.js 24.22.3（含 npm 11.19.1），尚未预装 pi。首次初始化还需联网，通过 Ubuntu 的包管理器准备证书、Git、curl 等工具，再通过 npm 安装固定版本 pi 1.6.1（不自动跟随 npm latest）；成功才写完成标记。失败可重试，安装进度、状态及进程日志在当前页显示。
+3. 启动成功后自动连接本机服务。再次点击顶部“本机运行”返回管理页，可停止、重新安装环境；停止后可以导入 `auth.json` 或 `models.json`。文件须为不超过 1 MiB 的 JSON 对象，覆盖前需要确认。导入后选择“启动并连接”。
+4. 选择手机工作区并新建会话。云端模型仍需网络及有效模型凭据；本机执行不等于离线模型。
+5. 选择顶部“远程连接”返回电脑连接页。原来的地址、凭据和项目会恢复；切换主机不会自动停止本机进程，前台通知仍可停止它。
 
-运行器不会开机自启，也不会因为打开页面而启动 pi。前台通知及运行器页面均提供停止入口。停止后旧连接令牌失效；再次启动时重新打开 PiDeck 建立连接。
+应用记住上次使用的模式。上次为本机模式且环境已安装时，再次打开应用会启动并连接；未安装时等待手动安装。不会开机自启。停止后旧进程及其令牌失效，下一次启动使用新令牌。
 
-主应用通过不含令牌的链接打开运行器。伴随应用返回主应用时明确指定包名，避免把带令牌的自定义链接交给其他应用；主应用收到链接后仍会要求确认连接。
+原有独立的 `PiDeck-Runtime-android-arm64.apk` 仍保留给组件测试和手机控制实验；它通过明确指定主应用包名的链接返回客户端，并要求用户确认连接。单 APK 预览目前不提供无障碍手机控制入口。
 
 ## 手机控制
 
-默认关闭。先在系统无障碍设置中启用 PiDeck Runtime 的服务，再回到运行器显式打开手机控制开关。
+以下能力仅适用于独立 PiDeck Runtime APK，默认关闭。先在系统无障碍设置中启用 PiDeck Runtime 的服务，再回到运行器显式打开手机控制开关。
 
 `phone` 工具提供屏幕节点读取、点击、输入、滚动、返回和主页。每次写操作都会在目标应用上方显示确认面板，注明动作、目标包名及输入预览；拒绝或 15 秒超时不会执行。运行器自身的窗口不能成为操作目标。
 
@@ -29,7 +28,7 @@ Android 主应用保留原有的电脑远程连接，也可连接同一手机上
 
 ## 数据与更新
 
-| 内容 | Android 运行器私有目录 | Linux 内位置 |
+| 内容 | Android 应用私有目录 | Linux 内位置 |
 | --- | --- | --- |
 | 可替换的环境 | `files/runtime/` | `/` |
 | pi 配置及会话 | `files/data/` | `/home/pideck/.local/share/pideck` |
@@ -38,15 +37,23 @@ Android 主应用保留原有的电脑远程连接，也可连接同一手机上
 
 环境先下载到临时文件、校验后解包到 staging，最后通过重命名替换旧环境。更新不覆盖独立的数据和工作区目录。更新环境会重新安装 pi；不要在可替换的系统目录保存项目。
 
-删除运行器 APK 会由 Android 删除其私有数据。发布版本必须保持相同包名及签名，才能覆盖升级并保留数据。构建脚本默认使用本地产生的调试签名，只适合开发验证；不要用每次 CI 重新生成的调试密钥分发长期升级版。
+卸载承载环境的 APK 会由 Android 删除其私有数据。独立运行器的数据不会自动迁入单 APK；需要先导出工作区及配置再导入。发布版本必须保持相同包名及签名，才能覆盖升级并保留数据。构建脚本默认使用本地产生的调试签名，只适合开发验证；不要用每次 CI 重新生成的调试密钥分发长期升级版。
 
 本机宿主实现会话、消息、停止、模型、思考档位、审批及工作区文本文件接口。不支持的远程功能明确返回错误；它不包含桌面终端、Git、ACP、定时任务等全部能力。切回电脑服务仍使用原有 HTTP 客户端。
 
 ## 从源码构建
 
-需要仓库指定的 Go 工具链、Python 3.10+、JDK 17，以及 Android SDK 的 `platforms;android-36` 和 `build-tools;36.0.0`。主应用仍以 SDK 36 为目标；独立运行器的 min/target SDK 均为 28。
+需要仓库指定的 Go 工具链、Python 3.10+、JDK 17+，以及 Android SDK 的 `platforms;android-36` 和 `build-tools;36.0.0`。Android min/target SDK 均为 28：当前 PRoot 需要从应用私有目录执行文件，因此使用与 DSH Go 同类的侧载执行方案。此构建不适用于要求 target SDK 36 的商店渠道，商店门禁仍会拒绝它。
 
-先构建无界面的 Linux arm64 宿主：
+日常只修改应用时，无需在电脑上准备运行时 ZIP：
+
+```sh
+go run ./scripts android arm64
+```
+
+交互菜单为 `go run ./scripts` → `10` → `3`。产物在 `dist/releases/pideck-<版本>-android-arm64.apk`；构建时不下载或内置 Linux ZIP。手机首次安装优先使用已发布的 [AtomGit 环境镜像](https://atomgit.com/ayuayue/PiDeck/releases/tag/android-runtime-v1)，[GitHub 原包](https://github.com/ayuayue/PiDeck/releases/tag/android-runtime-v1) 作为回退，无需每次构建应用都重新组装环境。
+
+只有更新运行时本身时，才构建无界面的 Linux arm64 宿主：
 
 ```sh
 GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build \
@@ -69,7 +76,10 @@ python3 scripts/build_android_runtime.py \
   --sdk "$ANDROID_SDK_ROOT" --java-home "$JAVA_HOME" \
   --output dist/android-runtime/artifacts/PiDeck-Runtime-android-arm64.apk
 
-python3 scripts/nsgo_android.py build -target android_arm64 -output dist/android-runtime/main-app
+# 按需下载版 APK；可选清单只用于选择该运行时的下载地址，不打入 ZIP。
+python3 scripts/build_android_local.py \
+  --runtime-manifest dist/android-runtime/artifacts/runtime.json \
+  --sdk "$ANDROID_SDK_ROOT" --java-home "$JAVA_HOME"
 ```
 
 只修改宿主或手机扩展时，可用自己上次构建的 `--input-lock dist/android-runtime/artifacts/runtime-build-info.json --cache-dir dist/android-runtime/cache` 代替 `--fetch`，离线复用并重新校验所有实际使用的归档及对应源码；不要导入不可信的锁定记录。
@@ -80,7 +90,7 @@ Windows 使用 `py -3` 替代 `python3`，并在 PowerShell 设置相应环境�
 
 `--fetch` 同时保留 Node、精确 Ubuntu 源包、Termux 上游源码及对应构建配方/补丁。分发时须同时提供 `sources/`、许可证及来源记录，见 [第三方说明](../runtime/android/NOTICES.md)。显式本地输入模式不会替发布者补齐缺失的对应源码。
 
-手动工作流 `.github/workflows/android-runtime.yml` 只构建并上传七天保留的预览 artifacts，没有发布权限，不会自动创建 Release。调试私钥不上传。公开分发前须完成固定签名、实际下载 URL 与同签名覆盖升级验证，并同时保留对应源码。
+手动工作流 `.github/workflows/android-runtime.yml` 默认只构建并上传七天保留的预览 artifacts。明确勾选 `publish` 后，独立发布作业才获得写权限，将 ZIP、`runtime.json`、SHA-256 清单及对应源码发布到指定标签，已有标签会失败，不覆盖附件。默认标签 `android-runtime-v1` 对应日常 ARM64 APK 的下载地址。发布后使用 `ATOMGIT_TOKEN` 将同一组附件同步到 AtomGit 的 `ayuayue/PiDeck`，供应用优先下载；同一份清单及 SHA-256 同时适用于镜像和 GitHub。运行时镜像不覆盖首次初始化使用的 APT / npm 源。该发布不分发调试签名的 APK；应用的长期升级仍须使用固定签名。构建或填写 URL 本身不会让附件可下载。
 
 ## 验证
 

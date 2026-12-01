@@ -35,7 +35,8 @@ type composerSource struct {
 	sending     func() bool
 	running     func() bool
 	stop        func()
-	openOptions func()
+	openOptions func(thinking bool)
+	openBackend func()
 	placeholder string
 }
 
@@ -62,7 +63,7 @@ func (a *mobileApp) composer(cx *core.Scope) core.Node {
 				a.pending.Update(func(list []remotewire.Image) []remotewire.Image { return withoutImage(list, index) })
 			},
 			pick: a.pickImage, send: a.sendMessage, sending: a.sending.Get, running: a.running.Get,
-			stop: a.stopTurn, openOptions: a.openOptions, placeholder: "发消息给 pi…",
+			stop: a.stopTurn, openOptions: a.openComposerOptions, openBackend: a.openBackendOptions, placeholder: "输入消息…",
 		}),
 	}}
 }
@@ -73,21 +74,32 @@ func (a *mobileApp) composer(cx *core.Scope) core.Node {
 // a box.
 func (a *mobileApp) composerCard(cx *core.Scope, src composerSource) core.Node {
 	colors := ui.ColorsOf(cx)
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{Direction: core.Column, Gap: 4, Padding: core.Edges{Top: 8, Right: 8, Bottom: 6, Left: 10},
+	return core.View{TestID: "mobile-composer-card", StyleFunc: func() core.Style {
+		return core.Style{Direction: core.Column, Gap: 2, Padding: core.Edges{Top: 6, Right: 6, Bottom: 4, Left: 8},
 			CornerRadius: 20, Background: colors.Surface(), BorderWidth: 1, BorderColor: colors.FieldBorder()}
 	}, Children: []core.Node{
 		a.composerModeRow(cx, src),
 		a.pendingThumbs(cx, src.pending, src.drop),
-		core.Input{Value: src.draft, OnChange: src.setDraft, Placeholder: apptext.T(src.placeholder),
-			Label: apptext.T("消息"), TestID: "mobile-draft",
-			// Return makes a new line; the send button sends.
-			Multiline: true, SubmitBehavior: core.SubmitBehaviorNewline,
-			OnPaste: func(e core.PasteEvent) { a.pastedPictures(src, e) },
-			Style: core.Style{MinHeight: core.Pt(38), MaxHeight: core.Pt(132), Padding: core.Symmetric(6, 1), FontSize: 15,
-				Color: colors.Text(), Background: colors.Surface(), PlaceholderColor: colors.Faint(),
-				CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignStart, MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
+			core.Input{Value: src.draft, OnChange: src.setDraft, Placeholder: apptext.T(src.placeholder),
+				Label: apptext.T("消息"), TestID: "mobile-draft",
+				// Return makes a new line; the send button sends.
+				Multiline: true, SubmitBehavior: core.SubmitBehaviorNewline,
+				OnPaste: func(e core.PasteEvent) { a.pastedPictures(src, e) },
+				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(44), MaxHeight: core.Pt(132), Padding: core.Symmetric(8, 1), FontSize: 15,
+					Color: colors.Text(), Background: colors.Surface(), PlaceholderColor: colors.Faint(),
+					CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}},
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				if src.openBackend == nil {
+					return nil
+				}
+				return core.View{Style: core.Style{MaxWidth: core.Pct(36), FlexShrink: 1}, Children: []core.Node{
+					a.composerChip(nil, a.backendLabel(), apptext.T("后端"), "mobile-backend", src.openBackend),
+				}}
+			}),
+		}},
 		a.composerToolbar(cx, src),
+		a.usageChip(),
 	}}
 }
 
@@ -104,8 +116,8 @@ func (a *mobileApp) composerModeRow(cx *core.Scope, src composerSource) core.Nod
 	})
 }
 
-// composerToolbar keeps the model choices above the send tools so their
-// touch targets fit narrow phones without clipping a wrapped second line.
+// composerToolbar shares one row between choices and tools. Only the choice
+// labels shrink; the send and attachment targets retain their full touch size.
 func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		text := strings.TrimSpace(src.draft())
@@ -115,9 +127,8 @@ func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Nod
 		var left []core.Node
 		if src.openOptions != nil {
 			left = append(left,
-				a.composerChip(lucide.Cpu, a.modelLabel(), apptext.T("选择模型"), "mobile-model", src.openOptions),
-				a.composerChip(lucide.Brain, a.thinkingLabel(), apptext.T("思考等级"), "mobile-thinking", src.openOptions),
-				a.usageChip())
+				a.composerChip(nil, a.modelLabel(), apptext.T("选择模型"), "mobile-model", func() { src.openOptions(false) }),
+				a.composerChip(lucide.Brain, a.thinkingLabel(), apptext.T("思考等级"), "mobile-thinking", func() { src.openOptions(true) }))
 		}
 		var right []core.Node
 		right = append(right, a.composerIcon(lucide.Image, apptext.T("添加图片"), "mobile-image", src.pick))
@@ -126,9 +137,9 @@ func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Nod
 			right = append(right, a.composerIcon(lucide.Square, apptext.T("停止这一轮"), "mobile-stop", src.stop))
 		}
 		right = append(right, a.sendButton(cx, sending, empty || imageBusy, src.send))
-		return core.View{Style: core.Style{Gap: 2, MinWidth: core.Pt(0)}, Children: []core.Node{
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2,
-				MinWidth: core.Pt(0), Wrap: core.Wrap}, Children: left},
+		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter,
+				FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: left},
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd,
 				Gap: 2, FlexShrink: 0}, Children: right},
 		}}
@@ -155,23 +166,26 @@ func (a *mobileApp) modeChip(mode string) core.Node {
 		}}
 }
 
-// composerChip is one small control of the toolbar: a glyph and its words in
-// a soft pill. label is what it shows, name what assistive technology reads
-// for it.
+// composerChip keeps the choices visually light while retaining a full touch
+// target. The chevron distinguishes the current value from a passive label.
 func (a *mobileApp) composerChip(icon func() *core.SVG, label, name, testID string, press func()) core.Node {
 	colors := ui.ColorsOf(a.cx)
+	var children []core.Node
+	if icon != nil {
+		children = append(children, ui.Icon(icon, 13, colors.Muted))
+	}
+	children = append(children,
+		core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			Style:     core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(144), FontSize: 12, FontWeight: ui.Medium},
+			StyleFunc: ui.Colored(colors.Text)},
+		ui.Icon(lucide.ChevronDown, 11, colors.Faint))
 	return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: name, TestID: testID,
 		StyleFunc: func() core.Style {
-			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(44),
+			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinHeight: core.Pt(44),
 				MinWidth: core.Pt(44), FlexShrink: 1,
-				Padding: core.Symmetric(0, 8), CornerRadius: 13, Background: colors.Inset(), Transition: viewkit.PressMotion,
+				Padding: core.Symmetric(0, 6), CornerRadius: 8, Transition: viewkit.PressMotion,
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-		},
-		Children: []core.Node{
-			ui.Icon(icon, 11.5, colors.Muted),
-			core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-				Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pt(104), FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
-		}}
+		}, Children: children}
 }
 
 // composerIcon is a toolbar button of a glyph alone.

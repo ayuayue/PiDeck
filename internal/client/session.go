@@ -20,7 +20,10 @@ import (
 
 // sessionRecentDays is how far back the rail shows a project's sessions
 // before it folds the rest behind one row.
-const sessionRecentDays = 3
+const (
+	sessionRecentDays = 3
+	railSessionBatch  = 50
+)
 
 // splitRecentSessions divides a project's sessions into the ones the rail
 // shows by default and the older ones it folds away. A session that is
@@ -150,22 +153,28 @@ func (a *mobileApp) railSessionRows(cx *core.Scope, path string, sessions []remo
 		}
 		if len(earlier) > 0 {
 			if expanded {
-				for _, row := range earlier {
+				shown := min(a.railSessionLimits.Get()[path], len(earlier))
+				for _, row := range earlier[:shown] {
 					rows = append(rows, a.mobileSessionRowDepth(cx, row.session, row.depth))
 				}
-				rows = append(rows, a.railMoreRow(apptext.T("收起更早的会话"), path, "mobile-sessions-fewer"))
+				if shown < len(earlier) {
+					rows = append(rows, a.railMoreRow(apptext.T("加载更多"), "mobile-sessions-next", func() {
+						a.setRailSessionLimit(path, shown+railSessionBatch)
+					}))
+				}
+				rows = append(rows, a.railMoreRow(apptext.T("收起更早的会话"), "mobile-sessions-fewer", func() { a.toggleRailExpanded(path) }))
 			} else {
-				rows = append(rows, a.railMoreRow(apptext.T("展开更早的 %d 个会话", len(earlier)), path, "mobile-sessions-more"))
+				rows = append(rows, a.railMoreRow(apptext.T("展开更早的 %d 个会话", len(earlier)), "mobile-sessions-more", func() { a.toggleRailExpanded(path) }))
 			}
 		}
 		return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Left: 6}}, Children: rows}
 	})
 }
 
-// railMoreRow opens or closes a project's older sessions.
-func (a *mobileApp) railMoreRow(label, path, testID string) core.Node {
+// railMoreRow opens, extends or closes a project's older sessions.
+func (a *mobileApp) railMoreRow(label, testID string, press func()) core.Node {
 	colors := ui.ColorsOf(a.cx)
-	return core.View{OnPress: func(core.PressEvent) { a.toggleRailExpanded(path) }, Role: core.RoleButton, Label: label, TestID: testID,
+	return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: label, TestID: testID,
 		StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(34),
 				Padding: core.Edges{Left: 8, Right: 6}, CornerRadius: 8, Transition: viewkit.PressMotion,
@@ -180,28 +189,28 @@ func (a *mobileApp) railMoreRow(label, path, testID string) core.Node {
 
 // railExpanded says a project shows its older sessions too.
 func (a *mobileApp) railExpanded(path string) bool {
-	for _, p := range a.railExpandedPaths.Get() {
-		if p == path {
-			return true
-		}
-	}
-	return false
+	return a.railSessionLimits.Get()[path] > 0
 }
 
 // toggleRailExpanded opens or closes one project's older sessions.
 func (a *mobileApp) toggleRailExpanded(path string) {
-	a.railExpandedPaths.Update(func(list []string) []string {
-		out := make([]string, 0, len(list)+1)
-		found := false
-		for _, p := range list {
-			if p == path {
-				found = true
-				continue
+	limit := railSessionBatch
+	if a.railExpanded(path) {
+		limit = 0
+	}
+	a.setRailSessionLimit(path, limit)
+}
+
+func (a *mobileApp) setRailSessionLimit(path string, limit int) {
+	a.railSessionLimits.Update(func(held map[string]int) map[string]int {
+		out := make(map[string]int, len(held)+1)
+		for p, n := range held {
+			if p != path {
+				out[p] = n
 			}
-			out = append(out, p)
 		}
-		if !found {
-			out = append(out, path)
+		if limit > 0 {
+			out[path] = limit
 		}
 		return out
 	})
@@ -237,6 +246,7 @@ func (a *mobileApp) openSession(id, title string) {
 	a.sending.Set(false)
 	a.resetSessionFeatures()
 	a.active.Set(id)
+	a.modeBusy.Set(false)
 	a.activeTitle.Set(title)
 	a.messages.Set(nil)
 	a.running.Set(false)
@@ -266,6 +276,8 @@ func (a *mobileApp) closeSession() {
 	a.sending.Set(false)
 	a.resetSessionFeatures()
 	a.active.Set("")
+	a.modeBusy.Set(false)
+	a.transcriptLoading = false
 	a.messages.Set(nil)
 	a.running.Set(false)
 	a.mode.Set("")
@@ -293,6 +305,7 @@ func (a *mobileApp) refreshTranscript() {
 	// A newer read owns the page: switching sessions must not wait for the
 	// poll that was already in flight.
 	a.transcriptSeq++
+	a.transcriptLoading = true
 	seq := a.transcriptSeq
 	visit := a.sessionSeq
 	// The waiting skeleton belongs to a first read of the visit. A poll
@@ -309,6 +322,7 @@ func (a *mobileApp) refreshTranscript() {
 			if a.client != client || visit != a.sessionSeq || seq != a.transcriptSeq || a.active.GetUntracked() != id {
 				return
 			}
+			a.transcriptLoading = false
 			a.transcriptBusy.Set(false)
 			if err != nil {
 				if errors.Is(err, errRemoteAuth) {

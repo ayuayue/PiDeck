@@ -71,6 +71,8 @@ type sessionRowOpts struct {
 // sessions below it when the list nests.
 func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 	colors := ui.ColorsOf(a.cx)
+	ref := new(core.Ref)
+	a.bindRailReveal(s, ref)
 	selected := func() bool { return a.activeID.Get() == s().ID }
 	lead := func() []core.Node {
 		if !opts.reserve {
@@ -80,6 +82,7 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 	}
 	row := base.ContextMenu{
 		Trigger: core.View{
+			Ref:     ref,
 			OnPress: func(core.PressEvent) { a.clearSessionHover(); a.selectSession(s()) },
 			Role:    core.RoleButton, LabelFunc: func() string { return s().title.Get() }, TestID: "session-row",
 			StyleFunc: func() core.Style {

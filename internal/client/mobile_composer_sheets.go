@@ -46,10 +46,11 @@ func (a *mobileApp) chooseMode(mode string) {
 	a.composerPlusOpen.Set(false)
 	id := a.active.GetUntracked()
 	client := a.client
-	if id == "" || client == nil || a.aiBusy.GetUntracked() != "" {
+	if id == "" || client == nil || a.aiBusy.GetUntracked() != "" || a.modeBusy.GetUntracked() {
 		return
 	}
 	visit := a.sessionSeq
+	a.modeBusy.Set(true)
 	if a.mode.GetUntracked() == mode {
 		mode = modeNormal
 	}
@@ -59,6 +60,7 @@ func (a *mobileApp) chooseMode(mode string) {
 			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
 				return
 			}
+			a.modeBusy.Set(false)
 			if err != nil {
 				a.sendErr.Set(remoteErrorText(err))
 				return
@@ -78,10 +80,14 @@ func (a *mobileApp) chooseBackend(b remotewire.Backend) {
 	if id == "" || client == nil {
 		return
 	}
+	visit := a.sessionSeq
 	backend, preset, _ := strings.Cut(b.ID, ":")
 	go func() {
 		err := client.setBackend(id, backend, preset)
 		a.cx.Post(func() {
+			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
+				return
+			}
 			if err != nil {
 				a.sendErr.Set(remoteErrorText(err))
 				return
@@ -317,11 +323,12 @@ func (a *mobileApp) composerPlusSheet() core.Node {
 			var rows []core.Node
 			if session {
 				mode := a.mode.Get()
+				modeBusy := a.modeBusy.Get()
 				rows = append(rows,
 					a.plusRow(lucide.ClipboardList, apptext.T("计划模式"), apptext.T("先给计划，确认后再动手"),
-						"mobile-mode-plan", mode == modePlan, busy != "", false, func() { a.chooseMode(modePlan) }),
+						"mobile-mode-plan", mode == modePlan, busy != "" || modeBusy, false, func() { a.chooseMode(modePlan) }),
 					a.plusRow(lucide.Target, apptext.T("目标模式"), apptext.T("没完成就自己继续，直到完成或停下"),
-						"mobile-mode-goal", mode == modeGoal, busy != "", false, func() { a.chooseMode(modeGoal) }),
+						"mobile-mode-goal", mode == modeGoal, busy != "" || modeBusy, false, func() { a.chooseMode(modeGoal) }),
 					a.plusRow(lucide.Image, apptext.T("把这句话画成图"), apptext.T("用电脑上的生图供应商画一张，放进输入框"),
 						"mobile-imagegen", false, empty, busy == "image", a.drawImage),
 				)

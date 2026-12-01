@@ -17,6 +17,11 @@ type providerTransferForm struct {
 }
 
 func (a *app) openProviderTransfer(mode string, ids []string) {
+	a.withProviderDraft(func() { a.loadProviderTransfer(mode, ids) })
+}
+
+func (a *app) loadProviderTransfer(mode string, ids []string) {
+	a.dismissProviderManager()
 	h := a.providerManagerState()
 	h.loadSeq++
 	f := &providerTransferForm{text: core.NewSignal(a.cx, ""), problem: core.NewSignal(a.cx, ""), summary: core.NewSignal(a.cx, ""), busy: core.NewSignal(a.cx, false), replace: core.NewSignal(a.cx, false), secrets: core.NewSignal(a.cx, false), previewed: core.NewSignal(a.cx, false), ids: append([]string(nil), ids...)}
@@ -152,9 +157,13 @@ func (a *app) providerBatchActions() core.Node {
 				}
 				a.openProviderTransfer("export", all)
 			}},
-			ui.Button{Text: apptext.T("导出所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-export-selected", Disabled: func() bool { return len(ids) == 0 }, OnPress: func() { a.openProviderTransfer("export", ids) }},
-			ui.Button{Text: apptext.T("删除所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-delete-selected", Disabled: func() bool { return len(ids) == 0 || h.busy.Get() }, OnPress: func() { a.deleteSelectedProviders(ids) }},
-			ui.Button{Text: apptext.T("清空选择"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-clear-selection", Disabled: func() bool { return len(ids) == 0 }, OnPress: func() { h.selectedProviders.Set(map[string]bool{}) }},
+			core.Show{When: func() bool { return len(ids) > 0 }, Then: func(cx *core.Scope) core.Node {
+				return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+					ui.Button{Text: apptext.T("导出所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-export-selected", OnPress: func() { a.openProviderTransfer("export", ids) }},
+					ui.Button{Text: apptext.T("删除所选（%d）", len(ids)), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-delete-selected", Disabled: h.busy.Get, OnPress: func() { a.deleteSelectedProviders(ids) }},
+					ui.Button{Text: apptext.T("清空选择"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-clear-selection", OnPress: func() { h.selectedProviders.Set(map[string]bool{}) }},
+				}}
+			}},
 		}}
 	})
 }
@@ -184,6 +193,10 @@ func (a *app) deleteSelectedProviders(ids []string) {
 					return
 				}
 				for _, id := range ids {
+					if a.providerID.GetUntracked() == id {
+						a.dismissProviderManager()
+					}
+					a.invalidateProviderQuota(id)
 					a.migrateProviderPreferences(id, "", "", "")
 				}
 				h.selectedProviders.Set(map[string]bool{})

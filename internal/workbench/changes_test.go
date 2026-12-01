@@ -6,17 +6,19 @@ package workbench
 
 import (
 	"testing"
+
+	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
 func TestTurnChangesMergesFiles(t *testing.T) {
 	tt := turn{Steps: []turnStep{
 		{Tools: []toolRun{
-			{Action: "编辑", Detail: "a.go", Added: 3, Removed: 1},
+			{Action: "编辑", Detail: "a.go", Added: 3, Removed: 1, Status: chat.Completed},
 			{Action: "读取", Detail: "b.go"},
-			{Action: "写入", Detail: "c.go", Added: 10},
+			{Action: "写入", Detail: "c.go", Added: 10, Status: chat.Completed},
 		}},
 		{Tools: []toolRun{
-			{Action: "编辑", Detail: "a.go", Added: 2, Removed: 4},
+			{Action: "编辑", Detail: "a.go", Added: 2, Removed: 4, Status: chat.Completed},
 			{Action: "运行", Detail: "go test"},
 		}},
 	}}

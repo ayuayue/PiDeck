@@ -90,6 +90,17 @@ func recordBuildInvocation(log string) error {
 
 func buildFixture(t *testing.T) (*helper, func() []buildInvocation) {
 	t.Helper()
+	python := "python3"
+	if runtime.GOOS == "windows" {
+		python = "py"
+	}
+	return buildFixtureWith(t, python, false)
+}
+
+// buildFixtureWith installs stand-ins for go and the given Python command;
+// isolated drops the real PATH so host-installed Python cannot mask a lookup bug.
+func buildFixtureWith(t *testing.T, python string, isolated bool) (*helper, func() []buildInvocation) {
+	t.Helper()
 	root := t.TempDir()
 	bin := t.TempDir()
 	executable, err := os.Executable()
@@ -100,17 +111,20 @@ func buildFixture(t *testing.T) (*helper, func() []buildInvocation) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	python := "python3"
-	if runtime.GOOS == "windows" {
-		python = "py"
-	}
 	for _, name := range []string{"go", python} {
+		if name == "" {
+			continue
+		}
 		if err := os.WriteFile(filepath.Join(bin, exeName(name)), data, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	log := filepath.Join(root, "build.jsonl")
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if isolated {
+		t.Setenv("PATH", bin)
+	} else {
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	}
 	t.Setenv("PIDECK_TEST_BUILD_LOG", log)
 	t.Setenv("PIDECK_TEST_FAIL_TARGET", "")
 	t.Setenv("GOFLAGS", "-mod=readonly")
@@ -223,6 +237,25 @@ func TestAndroidRuntimeFailureIsReturned(t *testing.T) {
 	got := calls()
 	if len(got) != 1 || !got[0].AndroidRuntime {
 		t.Fatalf("commands after failure = %+v, want failed matching runtime build only", got)
+	}
+}
+
+func TestAndroidBuildFindsPythonWithoutLauncher(t *testing.T) {
+	// mise / uv / scoop installs on Windows ship python.exe but no py launcher.
+	h, calls := buildFixtureWith(t, "python", true)
+	if err := h.android("arm64"); err != nil {
+		t.Fatal(err)
+	}
+	if got := calls(); len(got) != 1 || !got[0].AndroidRuntime || got[0].Args[4] != "android_arm64" {
+		t.Fatalf("ARM64 command = %+v, want the Java runtime build through python", got)
+	}
+}
+
+func TestAndroidBuildReportsMissingPython(t *testing.T) {
+	h, _ := buildFixtureWith(t, "", true)
+	err := h.android("arm64")
+	if err == nil || !strings.Contains(err.Error(), "Python 3") {
+		t.Fatalf("error = %v, want a missing Python 3 hint", err)
 	}
 }
 

@@ -136,7 +136,6 @@ func (a *app) composerTrailing(s *session) chat.View {
 			s.sendMode.Get()
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
 				a.composerToolsMenu(s, s.toolsOpen),
-				a.voiceCaptureButton(s),
 				a.contextMeterNode(s),
 				a.sendMenu(s),
 			}}
@@ -150,15 +149,24 @@ func (a *app) composerTrailing(s *session) chat.View {
 func (a *app) composerFooter(s *session) chat.View {
 	return func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0),
-			FlexGrow: 1}, Children: []core.Node{
+		project := base.Tooltip{Trigger: a.projectMenu(s, s.projectOpen),
+			Style: core.Style{MinWidth: core.Pt(0), MaxWidth: core.Pt(220), FlexShrink: 1}, Delay: 250 * time.Millisecond,
+			Children: []core.Node{hintCard(cx, func() string {
+				if !s.loaded.Get() || len(s.turns.Get()) > 0 {
+					return apptext.T("会话目录已固定；切换目录请新建会话。")
+				}
+				return apptext.T("项目 · 点一下换")
+			})}}
+		return core.View{TestID: "composer-footer", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0),
+			FlexGrow: 1, FlexShrink: 1, Width: core.Pct(100)}, Children: []core.Node{
 			core.Show{When: func() bool { return s.readySig.Get() }, Then: func(*core.Scope) core.Node {
 				return core.View{TestID: "pi-ready", Label: apptext.T("pi 就绪"),
 					StyleFunc: func() core.Style {
 						return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: colors.Up()}
 					}}
 			}},
-			hintOf(func() string { return apptext.T("项目 · 点一下换") }, a.projectMenu(s, s.projectOpen)),
+			project,
+			a.composerBranchPicker(s),
 			a.composerBackendPicker(s),
 			a.personaChip(s),
 			core.Show{When: func() bool { return s.notice.Get() != "" }, Then: func(cx *core.Scope) core.Node {

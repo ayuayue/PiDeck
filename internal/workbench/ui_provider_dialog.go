@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -14,53 +15,66 @@ import (
 func (a *app) providerDialog() core.Node {
 	h := a.providerManagerState()
 	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
 		if h.transfer.Get() != "" {
 			return a.providerTransferDialog(cx)
 		}
 		id := a.providerID.Get()
 		seq := h.loadSeq
-		loading := h.loading.Get()
 		if id == "" {
 			return a.providerCreateDialog(cx)
 		}
-		var content core.Node
-		if loading {
-			content = ui.Text(apptext.T("正在读取供应商配置…"), 12, ui.Regular, colors.Muted)
-		} else {
-			switch h.tab.Get() {
-			case "models":
-				content = a.providerModelsPanel(cx)
-			case "usage":
-				content = a.providerUsagePanel(cx)
-			default:
-				content = a.providerConnectionPanel(cx)
-			}
+		if h.embedded.Get() {
+			return nil
 		}
 		return ui.Dialog{Open: a.providerOpen.Get, OnOpenChange: func(open bool, _ base.Reason) {
 			if !open && h.loadSeq == seq && h.transfer.GetUntracked() == "" && a.providerID.GetUntracked() == id {
 				a.closeProviderManager()
 			}
 		}, TestID: "provider-dialog",
-			Style: core.Style{Width: core.Pct(90), MaxWidth: core.Pt(800), Height: core.Pt(680), MaxHeight: core.Pct(92), Gap: 12}, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{ui.Text(id, 17, ui.Semibold, colors.Text), ui.Text(apptext.T("配置连接后添加模型，再按需开启用量查询。"), 11, ui.Regular, colors.Muted)}},
-				ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: apptext.T("供应商管理"), TestID: "provider-tabs", Value: h.tab.Get, OnChange: func(value string) {
-					if h.busy.GetUntracked() {
-						return
-					}
-					if h.usage != nil && h.usage.refreshTimer != nil {
-						h.usage.refreshTimer.Stop()
-					}
-					h.problem.Set("")
-					h.tab.Set(value)
-				}, Options: []ui.Option[string]{
-					{Value: "connection", Label: apptext.T("连接设置"), TestID: "provider-tab-connection"}, {Value: "models", Label: apptext.T("模型管理"), TestID: "provider-tab-models"}, {Value: "usage", Label: apptext.T("用量查询"), TestID: "provider-tab-usage"},
-				}},
-				core.Scroll{TestID: "provider-scroll", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0)}), Children: []core.Node{core.View{Style: core.Style{Gap: 14, Padding: core.Edges{Right: scrollbarGutter, Bottom: 12}}, Children: []core.Node{content}}}},
-				core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Danger)},
-				a.providerDialogFooter(cx),
-			}}
+			Style: core.Style{Width: core.Pct(90), MaxWidth: core.Pt(880), Height: core.Pt(700), MaxHeight: core.Pct(92)}, Children: []core.Node{a.providerManagerContent(cx)}}
 	})
+}
+
+func (a *app) providerManagerContent(cx *core.Scope) core.Node {
+	h := a.providerManagerState()
+	colors := ui.ColorsOf(cx)
+	var content core.Node
+	if h.loading.Get() {
+		content = ui.Text(apptext.T("正在读取供应商配置…"), viewkit.PanelTextSize, ui.Regular, colors.Muted)
+	} else {
+		switch h.tab.Get() {
+		case "models":
+			content = a.providerModelsPanel(cx)
+		case "usage":
+			content = a.providerUsagePanel(cx)
+		default:
+			content = a.providerConnectionPanel(cx)
+		}
+	}
+	return core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap}), Children: []core.Node{
+		core.View{Style: core.Style{Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
+			core.Text{ContentFunc: a.providerID.Get, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelTitleSize, FontWeight: ui.Semibold, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{ContentFunc: func() string { return providerLabel(a.providerAPI.Get()) + endpointHostSuffix(a.providerBase.Get()) }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelCaptionSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
+		}},
+		ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: apptext.T("供应商管理"), TestID: "provider-tabs", Value: h.tab.Get, OnChange: a.selectProviderTab, Options: []ui.Option[string]{
+			{Value: "connection", Label: apptext.T("连接设置"), TestID: "provider-tab-connection"}, {Value: "models", Label: apptext.T("模型管理"), TestID: "provider-tab-models"}, {Value: "usage", Label: apptext.T("用量查询"), TestID: "provider-tab-usage"},
+		}},
+		core.Scroll{TestID: "provider-scroll", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0), MinWidth: core.Pt(0)}), Children: []core.Node{core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Top: 4, Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{content}}}},
+		core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Danger)},
+		a.providerDialogFooter(cx),
+	}}
+}
+
+func (a *app) selectProviderTab(value string) {
+	h := a.providerManagerState()
+	if h.busy.GetUntracked() {
+		return
+	}
+	if h.usage != nil && h.usage.refreshTimer != nil {
+		h.usage.refreshTimer.Stop()
+	}
+	h.problem.Set("")
+	h.tab.Set(value)
 }
 
 func providerFormField(label, help string, input core.Node) core.Node {

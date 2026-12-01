@@ -26,9 +26,12 @@ func (a *app) piNumberControl(spec piSettingSpec, style core.Style) core.Node {
 		cx.Effect(func() {
 			value, _ := piFloat64(a.piSettingValue(spec.Path))
 			if value != saved {
+				untouched := draft.GetUntracked() == format(saved)
 				saved = value
-				draft.Set(format(value))
-				invalid.Set("")
+				if untouched {
+					draft.Set(format(value))
+					invalid.Set("")
+				}
 			}
 		})
 		commit := func() {
@@ -48,6 +51,7 @@ func (a *app) piNumberControl(spec piSettingSpec, style core.Style) core.Node {
 			}
 			invalid.Set("")
 			a.setPiSetting(spec.Path, number)
+			draft.Set(format(number))
 		}
 		nudge := func(delta float64) {
 			value, _ := piFloat64(a.piSettingValue(spec.Path))

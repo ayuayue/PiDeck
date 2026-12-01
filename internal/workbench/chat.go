@@ -69,7 +69,7 @@ func (a *app) openChat() *session {
 	if ws == nil {
 		return nil
 	}
-	ws.Expanded.Set(true)
+	a.setProjectExpanded(ws, true)
 	a.activeWS.Set(projectWireKey(ws))
 	return a.newSession(projectWireKey(ws))
 }

@@ -241,38 +241,58 @@ func (a *app) moveConfiguredProvider(id string, delta int) {
 }
 
 func (a *app) cloneConfiguredProvider(id string) {
-	next := id + "-copy"
-	for i := 2; ; i++ {
-		if _, exists := a.providerInfoOf(next); !exists {
-			break
+	h := a.providerManagerState()
+	embedded := h.embedded.GetUntracked() || (a.activePane.GetUntracked() == paneSettings && a.settingsTab.GetUntracked() == "models" && h.page.GetUntracked() == "providers")
+	a.withProviderDraft(func() {
+		next := id + "-copy"
+		for i := 2; ; i++ {
+			if _, exists := a.providerInfoOf(next); !exists {
+				break
+			}
+			next = fmt.Sprintf("%s-copy-%d", id, i)
 		}
-		next = fmt.Sprintf("%s-copy-%d", id, i)
-	}
-	a.askConfirmPrimary(apptext.T("复制供应商？"), apptext.T("复制连接、密钥和模型到 %s；用量查询单独配置。", next), apptext.T("复制供应商"), func() {
-		go func() {
-			err := cloneProviderConfig(id, next)
-			a.cx.Post(func() {
-				if err != nil {
-					a.toast(ui.ToastError, "复制失败", err.Error())
-					return
-				}
-				a.refreshProviders()
-				a.openProviderSection(next, "connection", nil)
-				a.toast(ui.ToastSuccess, "供应商已复制", next)
-			})
-		}()
+		a.askConfirmPrimary(apptext.T("复制供应商？"), apptext.T("复制连接、密钥和模型到 %s；用量查询单独配置。", next), apptext.T("复制供应商"), func() {
+			if h.busy.GetUntracked() {
+				return
+			}
+			h.busy.Set(true)
+			go func() {
+				err := cloneProviderConfig(id, next)
+				a.cx.Post(func() {
+					h.busy.Set(false)
+					if err != nil {
+						a.toast(ui.ToastError, "复制失败", err.Error())
+						return
+					}
+					a.refreshProviders()
+					a.reloadProviderSection(next, "connection")
+					h.embedded.Set(embedded)
+					a.toast(ui.ToastSuccess, "供应商已复制", next)
+				})
+			}()
+		})
 	})
 }
 
 func (a *app) deleteConfiguredProvider(id string) {
+	h := a.providerManagerState()
 	a.askConfirm(apptext.T("删除供应商？"), apptext.T("移除 %s 的自定义连接和模型配置。会话记录、pi 登录凭据和独立用量配置会保留。", id), apptext.T("删除供应商"), func() {
+		if h.busy.GetUntracked() {
+			return
+		}
+		h.busy.Set(true)
 		go func() {
 			err := deleteProviderConfig(id)
 			a.cx.Post(func() {
+				h.busy.Set(false)
 				if err != nil {
 					a.toast(ui.ToastError, "删除失败", err.Error())
 					return
 				}
+				if a.providerID.GetUntracked() == id {
+					a.dismissProviderManager()
+				}
+				a.invalidateProviderQuota(id)
 				a.providerCardOpen.Set("")
 				a.migrateProviderPreferences(id, "", "", "")
 				a.refreshProviders()

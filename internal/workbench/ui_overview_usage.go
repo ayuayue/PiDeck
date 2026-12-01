@@ -76,14 +76,14 @@ func (a *app) overviewUsage(s *session) core.Node {
 		counts := ui.Textf(func() string {
 			return fmt.Sprintf("%s %d · %s %s", apptext.T("工具调用"), tools, apptext.T("缓存读"), viewkit.Tokens(spend.CacheRead))
 		}, 10, ui.Regular, colors.Faint)
-		open := s.toolOpen("overview:usage", false)
+		open := a.panelOpen(s, panelOverviewUsage, false)
 		label := apptext.T("展开")
 		if open {
 			label = apptext.T("收起")
 		}
 		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 			grid(tile(apptext.T("费用"), viewkit.Credits(spend.Cost)), tile(apptext.T("工具调用"), fmt.Sprint(tools))),
-			overviewLabel(colors, apptext.T("用量"), overviewAction(colors, label, "overview-usage-toggle", func() { s.toggleOpen("overview:usage") })),
+			overviewLabel(colors, apptext.T("用量"), overviewAction(colors, label, "overview-usage-toggle", func() { a.togglePanel(s, panelOverviewUsage, false) })),
 			core.Show{When: func() bool { return open }, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 					grid(tile(apptext.T("输入"), viewkit.Tokens(spend.Input)), tile(apptext.T("输出"), viewkit.Tokens(spend.Output))),

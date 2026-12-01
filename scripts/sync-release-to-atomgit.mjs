@@ -204,8 +204,8 @@ async function deleteAttachment(tag, id, name) {
 
 async function syncTag(tag, latestTag, tmpDir) {
 	const release = await githubRelease(tag);
-	if (release.prerelease) {
-		console.log(`⏭️ [${tag}] 是预发布（dev 通道），AtomGit 只镜像 stable，跳过。`);
+	if (release.prerelease && !/^android-runtime-v[1-9]\d*$/.test(tag)) {
+		console.log(`⏭️ [${tag}] 是预发布（dev 通道），AtomGit 只镜像 stable 与独立 Android 运行时，跳过。`);
 		return [];
 	}
 	console.log(`📦 [${tag}] GitHub 附件 ${release.assets.length} 个`);

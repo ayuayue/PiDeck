@@ -53,9 +53,22 @@ func (a *app) projectSessions(ws *workspace) (pinned, rest []*session) {
 		list = append(list, s)
 	}
 	if !a.cfg.ShowArchived {
+		parents := sessionParents(list, a.organization.Get().Links, a.cfg.ForkParents)
 		kept := list[:0]
 		for _, s := range list {
-			if !a.sessionArchived(s.ID) {
+			hidden := false
+			for id := s.ID; id != ""; id = parents[id] {
+				if a.sessionArchived(id) {
+					hidden = true
+					break
+				}
+				// A fork starts a separate conversation; its subagents
+				// follow its archive state rather than the source's.
+				if a.cfg.ForkParents[id] != "" {
+					break
+				}
+			}
+			if !hidden {
 				kept = append(kept, s)
 			}
 		}

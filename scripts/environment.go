@@ -30,16 +30,30 @@ func (h *helper) nsgoEnv(env []string, args ...string) error {
 		}
 	}
 	if target == "android" || strings.HasPrefix(target, "android_") {
-		python := "python3"
-		command := []string{"scripts/nsgo_android.py"}
-		if runtime.GOOS == "windows" {
-			python = "py"
-			command = append([]string{"-3"}, command...)
+		python, command, err := pythonCommand()
+		if err != nil {
+			return err
 		}
+		command = append(command, "scripts/nsgo_android.py")
 		env = append(append([]string(nil), env...), "ANDROID_HOME="+h.sdkDir())
 		return h.runEnv(env, python, append(command, args...)...)
 	}
 	return h.runEnv(env, "go", append([]string{"tool", "nsgo"}, args...)...)
+}
+
+// pythonCommand 找 Android 包装脚本要用的 Python 3。Windows 先找 py 启动器；
+// mise、uv、scoop 装的 Python 只提供 python.exe，所以再退回 python3、python。
+func pythonCommand() (string, []string, error) {
+	candidates := [][]string{{"python3"}, {"python"}}
+	if runtime.GOOS == "windows" {
+		candidates = append([][]string{{"py", "-3"}}, candidates...)
+	}
+	for _, candidate := range candidates {
+		if _, err := exec.LookPath(candidate[0]); err == nil {
+			return candidate[0], append([]string(nil), candidate[1:]...), nil
+		}
+	}
+	return "", nil, errors.New("找不到 Python 3（py / python3 / python）：Android 构建要靠 scripts/nsgo_android.py，装好后加入 PATH")
 }
 
 func (h *helper) runEnv(env []string, name string, args ...string) error {

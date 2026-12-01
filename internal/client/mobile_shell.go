@@ -420,7 +420,7 @@ func (a *mobileApp) initComposer(cx *core.Scope) core.Node {
 				a.initPending.Update(func(list []remotewire.Image) []remotewire.Image { return withoutImage(list, index) })
 			},
 			pick: a.pickInitImage, send: a.sendInit, sending: a.initSending.Get,
-			openOptions: a.openInitOptions, placeholder: "写下第一句话…",
+			openOptions: a.openInitComposerOptions, openBackend: a.openInitBackendOptions, placeholder: "写下第一句话…",
 		}),
 		core.Text{Content: apptext.T("新会话在电脑上跑：手机锁屏或掉线都不影响这一轮。"), Style: core.Style{FontSize: 10.5, TextAlign: core.TextAlignCenter},
 			StyleFunc: ui.Colored(colors.Faint)},
@@ -643,6 +643,10 @@ func (a *mobileApp) saveLook() {
 		Recent: append([]mobileRecent(nil), a.recent.GetUntracked()...), Language: a.language.GetUntracked(),
 		Appearance: a.appearance.GetUntracked(), Project: a.initProject.GetUntracked(), Sound: a.soundOn.GetUntracked(),
 		SoundName: a.soundName.GetUntracked(), Notify: a.notifyOn.GetUntracked()}
+	if a.usingLocalHost() {
+		saved.Local = true
+		saved.Server, saved.Token, saved.Project = a.local.remote.Server, a.local.remote.Token, a.local.project
+	}
 	generation := a.saveGeneration.Add(1)
 	go func() {
 		err := func() error {

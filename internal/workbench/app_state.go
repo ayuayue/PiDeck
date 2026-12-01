@@ -14,7 +14,6 @@ import (
 	"example.com/pideck/internal/alerts"
 	"example.com/pideck/internal/sessionimport"
 	"example.com/pideck/internal/viewkit"
-	"example.com/pideck/internal/volcvoice"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -35,10 +34,7 @@ type app struct {
 	// file's bytes, read when the config loads and after an import, so an
 	// alert never reads the disk on the UI thread. alertVolumeSeq drops a
 	// pending write while the slider still moves.
-	sounds *alerts.Player
-	// speech transcribes the phone's recordings; a test points it at
-	// its own server.
-	speech         *volcvoice.Client
+	sounds         *alerts.Player
 	customSound    []byte
 	customSoundFor string
 	alertVolumeSeq int
@@ -96,11 +92,15 @@ type app struct {
 	favWriteTail   chan []favoriteEntry // UI thread; pending durable snapshots
 
 	// Scheduled tasks: the list, run history and the editor's fields.
-	// taskMu guards the list the ticker and the UI both touch.
+	// taskMu guards snapshots, run reservations and the write chain, never disk
+	// work. Editor request identity belongs to the UI thread.
 	taskMu          sync.Mutex
 	tasks           []*scheduledTask
 	taskRuns        []taskRun
 	taskRunning     map[string]bool
+	taskWriteTail   chan tasksFile
+	taskFormSeq     uint64
+	taskSaving      bool
 	taskOpen        *core.Signal[bool]
 	taskFormOpen    *core.Signal[bool]
 	taskRev         *core.Signal[int]
@@ -186,6 +186,8 @@ type app struct {
 	agentManageOpen *core.Signal[bool]
 	agentManageRev  *core.Signal[int]
 	agentManageErr  *core.Signal[string]
+	// agentWriting is true while a save or deletion owns custom.json.
+	agentWriting    *core.Signal[bool]
 	agentEditID     *core.Signal[string]
 	agentEditKey    *core.Signal[string]
 	agentEditName   *core.Signal[string]
@@ -355,11 +357,16 @@ type app struct {
 	workspaces *core.Signal[[]*workspace]
 	activeWS   *core.Signal[string]
 	tabs       *core.Signal[[]string]
+	// tabPins are the session tabs kept at the front of the bar, in their
+	// own order. A pin outlives closing its tab.
+	tabPins *core.Signal[[]string]
 	// previewTab is the one temporary session tab; it is not restored on launch.
 	previewTab *core.Signal[string]
 	activeID   *core.Signal[string]
 	// railTab is the rail's visible column: activity, chat or projects.
 	railTab *core.Signal[string]
+	// railReveal is the selected row waiting to be mounted and scrolled into view.
+	railReveal *core.Signal[string]
 	// projectMoreOpen is the project whose row menu is open, by key: one
 	// row's menu at a time, so a second closes the first.
 	projectMoreOpen *core.Signal[string]
@@ -389,13 +396,15 @@ type app struct {
 	// activityVisible is how many of the activity column's sessions the
 	// rail shows, 0 for the first page.
 	activityVisible *core.Signal[int]
-	filter          *core.Signal[string]
-	sidebar         *core.Signal[bool]
-	drawer          *core.Signal[bool]
-	drawerTab       *core.Signal[string]
-	theme           *core.Signal[string]
-	uiFont          *core.Signal[string]
-	monoFont        *core.Signal[string]
+	// recentPage is the recent sessions section's page, starting at 1.
+	recentPage *core.Signal[int]
+	filter     *core.Signal[string]
+	sidebar    *core.Signal[bool]
+	drawer     *core.Signal[bool]
+	drawerTab  *core.Signal[string]
+	theme      *core.Signal[string]
+	uiFont     *core.Signal[string]
+	monoFont   *core.Signal[string]
 	// chatFont, chatLine and inputFont are the reading and writing sizes;
 	// 0 follows the built-in defaults.
 	chatFont  *core.Signal[float64]
@@ -734,7 +743,6 @@ type app struct {
 	// Desktop: the main window, the tray icon and whether the app is
 	// really quitting rather than hiding.
 	mainWin         *core.Window
-	voiceCapture    desktopVoice
 	video           *videoHost
 	wechat          *wechatHost
 	balanceAccounts *balanceAccountsState

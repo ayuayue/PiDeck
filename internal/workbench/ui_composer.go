@@ -24,11 +24,12 @@ type composerChip struct {
 	Icon func() *core.SVG
 	// Label is the chip's words; Name is what assistive technology reads
 	// for a chip of a glyph alone.
-	Label   func() string
-	Name    string
-	TestID  string
-	Caret   bool
-	OnPress func()
+	Label    func() string
+	Name     string
+	TestID   string
+	Caret    bool
+	Disabled func() bool
+	OnPress  func()
 }
 
 // node draws the chip where the row lays it out.
@@ -56,7 +57,7 @@ func (c composerChip) node() core.Node {
 					c.OnPress()
 				}
 			},
-			Role: core.RoleButton, Label: label, TestID: c.TestID,
+			Role: core.RoleButton, Label: label, TestID: c.TestID, Disabled: c.Disabled,
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: 0,
 					Padding: core.Symmetric(0, 7), CornerRadius: 7, Transition: viewkit.PressMotion,
@@ -124,61 +125,82 @@ func composerDivider(cx *core.Scope) core.Node {
 // composerBackendPicker names where the session runs and lets a blank one
 // change it: its first message fixes the backend its transcript lives in.
 func (a *app) composerBackendPicker(s *session) core.Node {
-	label := func() string {
-		if backendOf(s) == "acp" {
-			if p := a.acpPresetByID(s.acpPreset); p != nil {
-				return p.Name
+	return core.Func(func(cx *core.Scope) core.Node {
+		choices := a.acpPresetChoices(cx, func() bool {
+			s.uiSeq.Get()
+			return s.backendOpen.Get() || backendOf(s) == "acp"
+		})
+		label := func() string {
+			if backendOf(s) == "acp" {
+				if p := acpPresetChoice(choices, s.acpPreset); p != nil {
+					return p.Name
+				}
+				return "ACP"
 			}
-			return "ACP"
+			return "pi"
 		}
-		return "pi"
-	}
-	icon := func() *core.SVG {
-		if backendOf(s) == "acp" {
-			return lucide.Plug()
+		icon := func() *core.SVG {
+			if backendOf(s) == "acp" {
+				return lucide.Plug()
+			}
+			return lucide.Terminal()
 		}
-		return lucide.Terminal()
-	}
-	trigger := core.Dynamic(func(cx *core.Scope) core.Node {
-		s.uiSeq.Get()
-		return hintOf(func() string {
+		trigger := core.Dynamic(func(cx *core.Scope) core.Node {
+			s.uiSeq.Get()
+			_ = s.turns.Get()
+			locked := a.backendLocked(s)
+			return hintOf(func() string {
+				if a.backendLocked(s) {
+					return apptext.T("后端 · %s（会话开始后不能再换）", label())
+				}
+				return apptext.T("后端 · %s（点一下换）", label())
+			}, composerChip{Icon: icon, Label: label, Caret: !locked, Disabled: func() bool { return locked }, TestID: "backend-picker", OnPress: func() {
+				if !a.backendLocked(s) {
+					s.backendOpen.Update(func(v bool) bool { return !v })
+				}
+			}}.node())
+		})
+		picker := a.popoverCard(s.backendOpen, core.PlaceTop, core.AlignStart, 268, trigger, func(cx *core.Scope) core.Node {
+			locked := a.backendLocked(s)
+			rows := []core.Node{
+				composerPanelTitle(cx, apptext.T("后端")),
+				composerRow(cx, lucide.Terminal, "pi", apptext.T("本机 pi 会话"), backendOf(s) != "acp", locked, func() { a.setBackend(s, "pi", "") }),
+				composerDivider(cx),
+				composerPanelTitle(cx, apptext.T("ACP 智能体")),
+			}
+			var agents []core.Node
+			if choices.Loading() {
+				agents = append(agents, ui.Text(apptext.T("正在读取预设…"), 11, ui.Regular, ui.ColorsOf(cx).Faint))
+			}
+			for _, p := range acpPresetOptions(choices) {
+				preset := p
+				agents = append(agents, composerRow(cx, lucide.Plug, preset.Name, strings.TrimSpace(preset.Command+" "+strings.Join(preset.Args, " ")),
+					backendOf(s) == "acp" && s.acpPreset == preset.ID, locked, func() {
+						a.switchBackend(s, "acp", preset.ID, func() *acpPreset { return &preset })
+					}))
+			}
+			rows = append(rows, core.Scroll{Style: core.Style{MaxHeight: core.Pt(220), MinWidth: core.Pt(0)},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: agents}}})
+			note := apptext.T("发出第一条消息前可以换后端。")
+			if locked {
+				note = apptext.T("这个会话已经开始了：新建会话才能换后端。")
+			}
+			rows = append(rows, core.Text{Content: note, MaxLines: 2,
+				Style: core.Style{FontSize: 10.5, LineHeight: 15, Padding: core.Symmetric(2, 8)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)})
+			return core.View{Style: core.Style{Gap: 1}, Children: rows}
+		}, "backend-menu")
+		picker.Open = func() bool {
+			_ = s.turns.Get()
+			return s.backendOpen.Get() && !a.backendLocked(s)
+		}
+		return core.Dynamic(func(*core.Scope) core.Node {
+			_ = s.turns.Get()
 			if a.backendLocked(s) {
-				return apptext.T("后端 · %s（会话开始后不能再换）", label())
+				return trigger
 			}
-			return apptext.T("后端 · %s（点一下换）", label())
-		}, composerChip{Icon: icon, Label: label, Caret: true, TestID: "backend-picker", OnPress: func() {
-			s.backendOpen.Update(func(v bool) bool { return !v })
-		}}.node())
+			return picker
+		})
 	})
-	return a.popoverCard(s.backendOpen, core.PlaceTop, core.AlignStart, 268, trigger, func(cx *core.Scope) core.Node {
-		locked := a.backendLocked(s)
-		rows := []core.Node{
-			composerPanelTitle(cx, apptext.T("后端")),
-			composerRow(cx, lucide.Terminal, "pi", apptext.T("本机 pi 会话"), backendOf(s) != "acp", locked, func() { a.setBackend(s, "pi", "") }),
-			composerDivider(cx),
-			composerPanelTitle(cx, apptext.T("ACP 智能体")),
-		}
-		var agents []core.Node
-		for _, p := range a.acpPresetList() {
-			preset := p
-			agents = append(agents, composerRow(cx, lucide.Plug, preset.Name, strings.TrimSpace(preset.Command+" "+strings.Join(preset.Args, " ")),
-				backendOf(s) == "acp" && s.acpPreset == preset.ID, locked, func() { a.setBackend(s, "acp", preset.ID) }))
-		}
-		rows = append(rows, core.Scroll{Style: core.Style{MaxHeight: core.Pt(220), MinWidth: core.Pt(0)},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: agents}}})
-		rows = append(rows, composerDivider(cx))
-		rows = append(rows, composerRow(cx, lucide.Mic, apptext.T("转写录音…"), apptext.T("导入 WAV 录音到输入框"), false, a.voiceCapture.state.Get() != "", func() {
-			s.modeOpen.Set(false)
-			a.pickVoiceRecording(s)
-		}))
-		note := apptext.T("发出第一条消息前可以换后端。")
-		if locked {
-			note = apptext.T("这个会话已经开始了：新建会话才能换后端。")
-		}
-		rows = append(rows, core.Text{Content: note, MaxLines: 2,
-			Style: core.Style{FontSize: 10.5, LineHeight: 15, Padding: core.Symmetric(2, 8)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)})
-		return core.View{Style: core.Style{Gap: 1}, Children: rows}
-	}, "backend-menu")
 }
 
 // composerAddMenu holds what the composer can be given: a picture, and the
@@ -229,6 +251,7 @@ func (a *app) composerModeChip(s *session) core.Node {
 		var label, hint string
 		switch mode {
 		case modeGoal:
+			_ = s.uiSeq.Get()
 			icon = lucide.Target
 			switch {
 			case s.goalPaused.Get():
@@ -336,13 +359,30 @@ func (a *app) effortPicker(s *session) core.Node {
 
 // composerImageOptions is picture mode's settings: the provider, the model
 // name and the size. The values live in signals, so typing a model name
-// never rebuilds the field it is typed into.
+// never rebuilds the field it is typed into. A worker reads models.json
+// when the options mount and each time the menu opens or closes.
 func (a *app) composerImageOptions(s *session) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		providers := providerChoices(cx, func() bool { s.imageOpen2.Get(); return true })
+		return a.composerImageMenu(s, providers)
+	})
+}
+
+func (a *app) composerImageMenu(s *session, providers *core.Resource[[]providerConfig]) core.Node {
+	// fallback is the provider a picture uses when none is picked here: the
+	// saved one, else the first listed.
+	fallback := func() string {
+		list, _ := providers.Get()
+		if p := providerFor(list, strings.TrimSpace(a.cfg.ImageProvider), true); p != nil {
+			return p.ID
+		}
+		return ""
+	}
 	provider := func() string {
 		if id := a.imageProvider.Get(); id != "" {
 			return id
 		}
-		return a.imageProviderForComposer()
+		return fallback()
 	}
 	model := func() string { return strings.TrimSpace(a.imageModel.Get()) }
 	label := func() string {
@@ -359,26 +399,36 @@ func (a *app) composerImageOptions(s *session) core.Node {
 				if a.imageModel.GetUntracked() == "" {
 					a.imageModel.Set(a.cfg.ImageModel)
 					a.imageSize.Set(firstNonEmpty(a.cfg.ImageSize, "1024x1024"))
-					a.imageProvider.Set(a.imageProviderForComposer())
+					a.imageProvider.Set(fallback())
 				}
 				s.imageOpen2.Update(func(v bool) bool { return !v })
 			}}.node())
 	})
 	return a.popoverCard(s.imageOpen2, core.PlaceTop, core.AlignStart, 300, trigger, func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		providers := readProviderConfigs()
-		rows := []core.Node{composerPanelTitle(cx, apptext.T("供应商"))}
-		for _, cfg := range providers {
-			p := cfg
-			rows = append(rows, composerRow(cx, nil, p.ID, shortPath(p.BaseURL, 44), p.ID == provider(), false, func() {
-				a.imageProvider.Set(p.ID)
-				a.saveImageChoice(p.ID, a.imageModel.GetUntracked(), a.imageSize.GetUntracked())
-			}))
-		}
-		if len(providers) == 0 {
-			rows = append(rows, core.Text{Content: apptext.T("还没有配置供应商"), MaxLines: 1,
-				Style: core.Style{FontSize: 11, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Faint)})
-		}
+		// The provider rows sit in their own node: the list arriving does not
+		// rebuild the model field below.
+		providerRows := core.Dynamic(func(cx *core.Scope) core.Node {
+			list, _ := providers.Get()
+			var rows []core.Node
+			for _, cfg := range list {
+				p := cfg
+				rows = append(rows, composerRow(cx, nil, p.ID, shortPath(p.BaseURL, 44), p.ID == provider(), false, func() {
+					a.imageProvider.Set(p.ID)
+					a.saveImageChoice(p.ID, a.imageModel.GetUntracked(), a.imageSize.GetUntracked())
+				}))
+			}
+			switch {
+			case len(list) == 0 && providers.Loading():
+				rows = append(rows, core.Text{Content: apptext.T("正在读取…"), MaxLines: 1,
+					Style: core.Style{FontSize: 11, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Faint)})
+			case len(list) == 0:
+				rows = append(rows, core.Text{Content: apptext.T("还没有配置供应商"), MaxLines: 1,
+					Style: core.Style{FontSize: 11, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Faint)})
+			}
+			return core.View{Style: core.Style{Gap: 1}, Children: rows}
+		})
+		rows := []core.Node{composerPanelTitle(cx, apptext.T("供应商")), providerRows}
 		rows = append(rows, composerDivider(cx), composerPanelTitle(cx, apptext.T("模型")))
 		rows = append(rows, core.View{StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(30), Padding: core.Symmetric(0, 8),
@@ -473,6 +523,7 @@ func (a *app) composerToolsMenu(s *session, open *core.Signal[bool]) core.Node {
 			toolRow("predict", "prompt-predict", lucide.TextCursorInput, apptext.T("续写"),
 				apptext.T("在输入框里续写草稿的下一句。"), func() { a.predictDraft(s) }),
 			composerDivider(cx), template,
+			a.draftChangeActions(cx, s, open),
 		}}
 	}, "composer-tools-menu")
 }

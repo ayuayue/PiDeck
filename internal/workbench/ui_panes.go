@@ -233,11 +233,8 @@ func (a *app) openPaneIDs() []string {
 // the active pane: switching tabs swaps the page without a frame of the
 // session behind it.
 //
-// Settings gets the work area's full measure: provider rows and
-// configuration controls need room for their labels, status and actions
-// together, and a page that follows the conversation's reading width
-// leaves them half empty. The other panes follow the chat column, except
-// the ones showing content a conversation column is too narrow for.
+// Settings and management pages use the work area's full measure. Their
+// lists, editors and actions need room independent of chat reading width.
 func (a *app) paneView() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = a.langRev.Get()
@@ -249,11 +246,8 @@ func (a *app) paneView() core.Node {
 		padding := core.Edges{Left: 20, Right: 20}
 		var maxWidth core.Length
 		switch p.ID {
-		case paneSettings:
-			// The settings page takes the work area whole, its rail included:
-			// provider rows and their actions need the room. It also reads no
-			// reading width, so the width slider does not rebuild the page it
-			// is on while it moves.
+		case paneSettings, paneAgents, paneTasks, paneFavorites:
+			// Reading width must not remount a management page's active fields.
 			padding = core.Edges{}
 		case paneDelegation:
 			maxWidth = core.Pt(760)

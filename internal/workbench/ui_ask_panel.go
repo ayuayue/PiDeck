@@ -44,6 +44,9 @@ func (a *app) askPanel(s *session) core.Node {
 		if ask == nil {
 			return nil
 		}
+		if ask.PlanNext {
+			return core.View{TestID: "ask-card", Children: []core.Node{a.planReview(s, ask)}}
+		}
 		colors := ui.ColorsOf(cx)
 		state := s.askUI.Get()
 		batch := ask.Method == remotewire.AskMethodBatch

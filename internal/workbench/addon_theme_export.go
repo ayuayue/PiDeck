@@ -33,7 +33,11 @@ import (
 
 // deleteTheme moves a user theme file to the trash and reloads the looks.
 func (a *app) deleteTheme(s themeSpec) {
-	if s.Builtin || s.Source == "" || a.st == nil || a.fileOperationPending(s.Source) {
+	if s.Builtin || s.Source == "" || a.fileOperationPending(s.Source) {
+		return
+	}
+	if a.st == nil {
+		a.toast(ui.ToastError, "找不到主题目录", "")
 		return
 	}
 	a.askConfirm("删除主题", "主题文件「"+filepath.Base(s.Source)+"」会移到数据目录的 trash/files。", "删除", func() {
@@ -51,6 +55,7 @@ func (a *app) deleteTheme(s themeSpec) {
 			return err
 		}, func(err error) {
 			release()
+			a.bumpSettings()
 			if err != nil {
 				a.toast(ui.ToastError, "删除主题失败", err.Error())
 				return
@@ -62,6 +67,7 @@ func (a *app) deleteTheme(s themeSpec) {
 			a.toast(ui.ToastInfo, "已删除主题", s.Name)
 		}) {
 			release = a.holdFileEditors(s.Source)
+			a.bumpSettings()
 		}
 	})
 }
@@ -110,7 +116,7 @@ func (a *app) exportTheme() {
 		name = spec.Name + " 副本"
 		appearance = spec.Appearance
 	}
-	id := "exported-" + time.Now().Format("20060102-150405")
+	id := "exported-" + time.Now().Format("20060102-150405") + "-" + newSessionID()
 	f := themeFile{ID: id, Name: name, Author: "PiDeck", Appearance: appearance,
 		Light: paletteRoleMap(base.Light), Dark: paletteRoleMap(base.Dark), Tokens: base.Tokens,
 		Sans: base.Sans, Mono: base.Mono}
@@ -124,19 +130,22 @@ func (a *app) exportTheme() {
 		return
 	}
 	path := filepath.Join(dir, id+".json")
-	a.runFileOperation([]string{dir}, func() error {
+	if a.runFileOperation([]string{dir}, func() error {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 		return writeFileAtomic(path, data, 0o644)
 	}, func(err error) {
+		a.bumpSettings()
 		if err != nil {
 			a.toast(ui.ToastError, "导出主题失败", err.Error())
 			return
 		}
 		a.reloadAddons()
 		a.toastAction(ui.ToastSuccess, "已导出主题", path, "打开", func() { a.openEditorFile(dir, path) })
-	})
+	}) {
+		a.bumpSettings()
+	}
 }
 
 // themeSpec finds a look by id.

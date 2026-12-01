@@ -42,7 +42,7 @@ func (a *app) planRequest(text string) string {
 
 // submitTurn starts a turn, asking for a plan when plan is true.
 func (a *app) submitTurn(s *session, text string, images []remotewire.Image, plan bool) {
-	if s.deleting || s.agentStopping || s.historyLoading || a.byID[s.ID] != s {
+	if s == nil || s.deleting || s.agentStopping || s.historyLoading || s.busyNow() || a.byID[s.ID] != s {
 		return
 	}
 	if ws := a.workspaceFor(s.Target, s.WS); ws != nil && !a.projectTrusted(ws) {
@@ -53,24 +53,15 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 	s.cancelPrewarm()
 	s.prewarming = false
 	original := text
-	if p := a.agentByID(s.personaID); p != nil {
-		text = personaPrompt(p.Prompt, text)
-	}
-	if plan {
-		text = a.planRequest(text)
-	}
 	goal := modeOn(s, modeGoal)
 	if goal {
-		s.goalRounds = max(1, s.goalRounds)
+		s.goalRounds++
 		s.goalPaused.Set(false)
-		if strings.TrimSpace(original) != "" {
+		s.goalPauseReason = ""
+		if s.goalText == "" {
 			s.goalText = original
 		}
-		text = goalPrompt(text)
-	}
-	sourcePrompt := text
-	if plan {
-		sourcePrompt = strings.TrimSpace(strings.TrimPrefix(sourcePrompt, piPlanModeMarker))
+		a.bumpSessionUI(s)
 	}
 	a.cx.Batch(func() {
 		if s.title.GetUntracked() == "新会话" || s.title.GetUntracked() == "" || s.title.GetUntracked() == "未命名会话" {
@@ -83,9 +74,10 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 				a.st.edit(func(c *config) { c.Titles[s.ID] = name })
 			}
 		}
-		turnID := fmt.Sprintf("t%d", a.cx.Now().UnixNano())
+		pending := &pendingTurnPrompt{turnID: fmt.Sprintf("t%d", a.cx.Now().UnixNano())}
+		s.pendingPrompt = pending
 		s.turns.Update(func(ts []turn) []turn {
-			return append(ts, turn{ID: turnID, sourcePrompt: sourcePrompt, Prompt: original, Images: images, Status: chat.Running, Start: a.cx.Now(),
+			return append(ts, turn{ID: pending.turnID, Prompt: original, Images: images, Status: chat.Running, Start: a.cx.Now(),
 				Model: s.model.GetUntracked().ID, Plan: plan, Goal: goal})
 		})
 		s.status.Set(statusStarting)
@@ -93,15 +85,83 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 		s.notice.Set("")
 		s.conversation.JumpToLatest()
 		a.touch(s)
-		if s.backend == "acp" {
-			a.ensureEngine(s, func() { a.acpPrompt(s, turnID, text, images) })
-		} else {
-			a.ensureEngine(s, func() { a.prompt(s, turnID, text, images) })
-		}
+		a.prepareTurnPrompt(s, pending, text, images, plan, goal)
 	})
 	a.emit(eventTurnStart, appEvent{Session: s, Data: map[string]string{
 		"plan": fmt.Sprintf("%t", plan), "backend": s.backend, "prompt": viewkit.FirstLine(original, 200),
 	}})
+}
+
+// pendingTurnPrompt owns preparation and startup until the prompt is sent.
+// Its identity also distinguishes two submissions on the same clock tick.
+type pendingTurnPrompt struct{ turnID string }
+
+func (a *app) pendingTurnCurrent(s *session, pending *pendingTurnPrompt) bool {
+	if s.pendingPrompt != pending || s.deleting || s.agentStopping || a.byID[s.ID] != s {
+		return false
+	}
+	ts := s.turns.GetUntracked()
+	return len(ts) > 0 && ts[len(ts)-1].ID == pending.turnID && ts[len(ts)-1].running()
+}
+
+// prepareTurnPrompt reads only captured file/plugin inputs off the UI thread.
+// An ordinary prompt has nothing to read and takes the immediate path.
+func (a *app) prepareTurnPrompt(s *session, pending *pendingTurnPrompt, text string, images []remotewire.Image, plan, goal bool) {
+	if !goal {
+		text = goalExitPrompt(text, s.turns.GetUntracked())
+	}
+	publish := func(text string) {
+		if !a.pendingTurnCurrent(s, pending) {
+			if s.pendingPrompt == pending {
+				s.pendingPrompt = nil
+			}
+			return
+		}
+		source := text
+		if plan {
+			source = strings.TrimSpace(strings.TrimPrefix(source, piPlanModeMarker))
+		}
+		s.turns.Update(func(ts []turn) []turn {
+			ts[len(ts)-1].sourcePrompt = source
+			return ts
+		})
+		a.ensureEngine(s, func() {
+			if !a.pendingTurnCurrent(s, pending) {
+				return
+			}
+			s.pendingPrompt = nil
+			if s.backend == "acp" {
+				a.acpPrompt(s, pending.turnID, text, images)
+			} else {
+				a.prompt(s, pending.turnID, text, images)
+			}
+		})
+	}
+	if s.personaID == "" && !plan {
+		if goal {
+			text = goalPrompt(text)
+		}
+		publish(text)
+		return
+	}
+	id, dir, cx := s.personaID, a.agentsDir(), a.cx
+	plugins := a.withPluginAgents(nil)
+	// planRequest only needs the data directory to inspect extension files.
+	reader := &app{dataDir: a.dataDir}
+	go func() {
+		if id != "" {
+			if p := agentIn(mergeAgents(readAgentList(dir), plugins), id); p != nil {
+				text = personaPrompt(p.Prompt, text)
+			}
+		}
+		if plan {
+			text = reader.planRequest(text)
+		}
+		if goal {
+			text = goalPrompt(text)
+		}
+		cx.Post(func() { publish(text) })
+	}()
 }
 
 // steer sends a message into the running turn, waiting for pi if it is
@@ -179,6 +239,7 @@ func (a *app) failTurn(s *session, turnID, why string) {
 	a.cx.Batch(func() {
 		s.status.Set(statusFailed)
 		s.runningSig.Set(false)
+		a.pauseFailedGoal(s)
 		s.turns.Update(func(ts []turn) []turn {
 			for i := range ts {
 				if ts[i].ID == turnID {
@@ -218,11 +279,25 @@ func (a *app) stop(s *session) {
 	}
 	// A goal the user stops waits for them: it is not the agent failing.
 	if modeOn(s, modeGoal) && s.goalPaused != nil {
+		s.goalPauseReason = goalPauseDetail("cancelled", "", s.goalRounds)
 		s.goalPaused.Set(true)
+		a.bumpSessionUI(s)
 	}
 	s.sending.Set(nil)
 	// A question the run waits on is let go too: stopping means stopping.
 	a.cancelAsks(s)
+	if pending := s.pendingPrompt; pending != nil {
+		s.pendingPrompt = nil
+		s.waiters = nil
+		s.steering.Set(nil)
+		if a.byID[s.ID] == s && s.busyNow() {
+			a.finishTurn(s, pending.turnID, chat.Cancelled, "")
+		}
+		if s.engine != nil {
+			a.editSteering(s, "", queueDelete, nil)
+		}
+		return
+	}
 	if s.backend == "acp" {
 		if !s.busyNow() {
 			return

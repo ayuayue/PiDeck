@@ -34,7 +34,6 @@ var composerMetrics = []composerMetric{
 	{ID: "turns", Label: "轮次", Note: "这个会话的用户轮次，不含系统提示", Icon: lucide.ListOrdered},
 	{ID: "reply", Label: "回复速度", Note: "当前或最近回复速度，与同口径已测量回复均速", Icon: lucide.Timer},
 	{ID: "ttft", Label: "首字延迟", Note: "请求到正文首字；纯思考回复取首输出", Icon: lucide.Zap},
-	{ID: "elapsed", Label: "轮次耗时", Note: "整轮实际耗时，包含工具、重试与等待", Icon: lucide.Clock},
 	{ID: "cache", Label: "缓存命中", Note: "提问里由缓存提供的部分", Icon: lucide.Database},
 	{ID: "tokens", Label: "输入与输出", Note: "会话累计读入与写出的 token", Icon: lucide.Hash},
 	{ID: "context", Label: "上下文占用", Note: "上下文窗口用掉多少", Icon: lucide.CircleGauge},
@@ -198,15 +197,6 @@ func (a *app) composerMetricGroups(s *session) []string {
 		}
 		if current.HasTTFT {
 			groups = append(groups, apptext.T("首字 %s", paceDuration(current.TTFT)))
-		}
-	}
-	if on["elapsed"] {
-		now := a.cx.Now()
-		if s.busy() && a.clock != nil {
-			a.clock.Get()
-		}
-		if d := latestTurnTime(s, now); d > 0 {
-			groups = append(groups, apptext.T("轮次 %s", paceDuration(d)))
 		}
 	}
 	if on["cache"] && perf.HasHit {

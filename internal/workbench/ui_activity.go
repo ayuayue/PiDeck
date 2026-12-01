@@ -3,6 +3,8 @@
 package workbench
 
 import (
+	"strings"
+
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
@@ -43,6 +45,76 @@ func (a *app) activityRow(item activityItem, colors ui.Colors) core.Node {
 			}},
 			core.View{Style: core.Style{Padding: core.Symmetric(3, 7), CornerRadius: 9, Background: colors.Inset()},
 				Children: []core.Node{ui.Text(label, 10, ui.Medium, colors.Muted)}},
+		},
+	}
+}
+
+// railRecent lists the sessions that changed last, newest first, a page
+// of recentPageSize at a time out of at most recentLimit.
+func (a *app) railRecent() core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		query := strings.ToLower(strings.TrimSpace(a.filter.Get()))
+		list := a.recentSessions(query)
+		if len(list) == 0 {
+			text := apptext.T("还没有会话")
+			if query != "" {
+				text = apptext.T("没有匹配的会话")
+			}
+			return core.View{TestID: "recent-empty", Style: core.Style{Gap: 6, Padding: core.Symmetric(18, 10), AlignItems: core.AlignCenter}, Children: []core.Node{
+				ui.Icon(lucide.Clock, 20, colors.Faint),
+				core.Text{Content: text, Style: core.Style{FontSize: 12.5, TextAlign: core.TextAlignCenter}, StyleFunc: ui.Colored(colors.Muted)},
+			}}
+		}
+		rows, page, pages := sessionPage(list, a.recentPage.Get(), recentPageSize)
+		children := make([]core.Node, 0, len(rows)+1)
+		for _, s := range rows {
+			children = append(children, a.recentRow(s, colors))
+		}
+		if pages > 1 {
+			children = append(children, core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyCenter, Padding: core.Edges{Top: 4}},
+				Children: []core.Node{ui.Pagination{Page: func() int { return page }, TotalPages: func() int { return pages }, VisiblePages: 2,
+					Compact: func() bool { return true }, Label: apptext.T("会话分页"), PreviousLabel: apptext.T("上一页"),
+					NextLabel: apptext.T("下一页"), TestID: "recent-pages", OnChange: func(next int) { a.recentPage.Set(next) }}}})
+		}
+		return core.View{TestID: "recent-list", Style: core.Style{Gap: 2}, Children: children}
+	})
+}
+
+// recentRow is one recent session: its title, where it belongs and when it
+// last changed. Picking it opens the conversation.
+func (a *app) recentRow(s *session, colors ui.Colors) core.Node {
+	meta := projectLabel(s.WS)
+	if ws := a.workspaceFor(s.Target, s.WS); ws != nil && ws.Chat {
+		meta = apptext.T("聊天")
+	}
+	if updated := s.updated.Get(); !updated.IsZero() {
+		meta += " · " + viewkit.WhenText(updated, a.cx.Now())
+	}
+	title := s.title.Get()
+	return core.View{
+		OnPress: func(core.PressEvent) { a.selectSession(s) },
+		Role:    core.RoleButton, Label: title, TestID: "recent-" + s.ID,
+		Selected: func() bool { return a.activeID.Get() == s.ID },
+		StyleFunc: func() core.Style {
+			st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+				MinHeight: core.Pt(40), Padding: core.Symmetric(6, 8), CornerRadius: 7,
+				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+			if a.activeID.Get() == s.ID {
+				st.Background = colors.Pressed()
+			}
+			return st
+		},
+		Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
+				core.Text{Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style: core.Style{FontSize: 13, LineHeight: 18}, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Content: meta, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style: core.Style{FontSize: 11, LineHeight: 15}, StyleFunc: ui.Colored(colors.Faint)},
+			}},
+			core.Show{When: func() bool { return s.hasAgent() }, Then: func(*core.Scope) core.Node {
+				return core.View{StyleFunc: func() core.Style { return statusDotStyle(colors, s) }}
+			}},
 		},
 	}
 }

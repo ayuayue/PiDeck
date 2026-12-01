@@ -114,6 +114,7 @@ func TestGeneratedImageResultTypes(t *testing.T) {
 					s.WS = t.TempDir()
 					a.imageOpen.Set(true)
 					a.saveGeneratedImage()
+					// Toasts have their own posts. Wait for the save to publish.
 					deadline := time.NewTimer(5 * time.Second)
 					defer deadline.Stop()
 					for a.imageBusy.GetUntracked() {
@@ -121,7 +122,7 @@ func TestGeneratedImageResultTypes(t *testing.T) {
 						case fn := <-posts:
 							fn()
 						case <-deadline.C:
-							t.Fatal("image save did not complete")
+							t.Fatal("image save did not publish within 5 seconds")
 						}
 					}
 					files, err := os.ReadDir(s.WS)

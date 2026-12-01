@@ -76,6 +76,18 @@ func (h *remoteHost) handleCreateSession(w http.ResponseWriter, r *http.Request)
 	}
 	project := strings.TrimSpace(body.Project)
 	agent := strings.TrimSpace(body.Agent)
+	// An agent is the way of working the phone picked; a name the desktop
+	// does not know leaves the session as it is. The files are read here,
+	// not on the UI thread.
+	var persona *agentPersona
+	if agent != "" {
+		list, ok := h.remoteAgents()
+		if !ok {
+			writeRemoteJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "界面正忙，请稍后再试"})
+			return
+		}
+		persona = agentIn(list, agent)
+	}
 	var id, title string
 	var failure error
 	ok := h.app.withUI(func() {
@@ -89,16 +101,12 @@ func (h *remoteHost) handleCreateSession(w http.ResponseWriter, r *http.Request)
 			failure = errors.New("新建会话失败")
 			return
 		}
-		if agent != "" {
-			// An agent is the way of working the phone picked; a name the
-			// desktop does not know leaves the session as it is.
-			if persona := h.app.agentByID(agent); persona != nil {
-				h.app.setPersona(s, persona.ID)
-				if strings.TrimSpace(body.Title) == "" {
-					s.title.Set(apptext.T(persona.Name))
-					if h.app.st != nil {
-						h.app.st.edit(func(c *config) { c.Titles[s.ID] = apptext.T(persona.Name) })
-					}
+		if persona != nil {
+			h.app.setPersona(s, persona.ID)
+			if strings.TrimSpace(body.Title) == "" {
+				s.title.Set(apptext.T(persona.Name))
+				if h.app.st != nil {
+					h.app.st.edit(func(c *config) { c.Titles[s.ID] = apptext.T(persona.Name) })
 				}
 			}
 		}

@@ -2,11 +2,7 @@
 
 package workbench
 
-import (
-	"os"
-	"path/filepath"
-	"testing"
-)
+import "testing"
 
 func TestSettingsImportReadsPublishOnPost(t *testing.T) {
 	for _, edited := range []bool{false, true} {
@@ -15,23 +11,16 @@ func TestSettingsImportReadsPublishOnPost(t *testing.T) {
 			name = "edited"
 		}
 		t.Run(name, func(t *testing.T) {
-			a, screen, home := lookFixture(t, "system", "")
-			screen.Post(func() {
+			a, screen, _ := lookFixture(t, "system", "")
+			_, archive := importedSettingsArchive(t, false)
+			complete := holdFormCompletion(t, screen, a, func() {
 				a.organization.Set(sessionOrganization{})
 				a.prompts.Set(nil)
+				a.openSettingsSync()
+				form := a.settingsSync.GetUntracked()
+				form.archive, form.archiveSource = archive, form.source()
+				a.restoreSyncedSettings(form)
 			})
-			screen.Settle()
-			if err := os.WriteFile(filepath.Join(home, sessionOrganizationFile), []byte(`{"version":1,"groups":{"restored":"Group"}}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			path := filepath.Join(home, "prompts", "restored.json")
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(path, []byte(`{"prompts":[{"title":"Restored","body":"Body"}]}`), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			complete := holdFormCompletion(t, screen, a, a.reloadSettingsAfterImport)
 			if len(a.organization.GetUntracked().Groups) != 0 || len(a.prompts.GetUntracked()) != 0 {
 				t.Fatal("import reads published before worker completion")
 			}
@@ -48,12 +37,12 @@ func TestSettingsImportReadsPublishOnPost(t *testing.T) {
 					t.Fatal("delayed read replaced subsequent changes")
 				}
 			} else {
-				if a.organization.GetUntracked().Groups["restored"] != "Group" {
+				if a.organization.GetUntracked().Groups["worker-session"] != "restored-group" {
 					t.Fatal("imported organization not published")
 				}
 				found := false
 				for _, p := range a.prompts.GetUntracked() {
-					if p.Title == "Restored" {
+					if p.Title == "Restored worker prompt" {
 						found = true
 					}
 				}

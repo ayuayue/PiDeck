@@ -173,10 +173,16 @@ func (a *app) managedSessions() []*session {
 }
 
 func managedSessionPage(rows []*session, page int) ([]*session, int, int) {
-	pages := max(1, (len(rows)+sessionManagerPageSize-1)/sessionManagerPageSize)
+	return sessionPage(rows, page, sessionManagerPageSize)
+}
+
+// sessionPage is one page of size rows, the page clamped to the ones there
+// are, with the page shown and how many pages there are.
+func sessionPage(rows []*session, page, size int) ([]*session, int, int) {
+	pages := max(1, (len(rows)+size-1)/size)
 	page = max(1, min(page, pages))
-	start := (page - 1) * sessionManagerPageSize
-	return rows[start:min(start+sessionManagerPageSize, len(rows))], page, pages
+	start := (page - 1) * size
+	return rows[start:min(start+size, len(rows))], page, pages
 }
 
 func (a *app) toggleManagedSession(id string, checked bool) {

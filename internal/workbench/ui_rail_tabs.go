@@ -163,9 +163,25 @@ func (a *app) railTabContent() core.Node {
 	})
 }
 
-// railActivity lists every started session that is running or waiting for
-// an answer, from all projects: the work the app is doing now.
+// railActivity stacks current activity above recent sessions in the rail's
+// shared scroll area, so both lists keep the full sidebar width.
 func (a *app) railActivity() core.Node {
+	return core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+		core.View{TestID: "activity-view-live", Children: []core.Node{
+			a.groupLabel(apptext.T("活动")),
+		}},
+		a.railActivityLive(),
+		a.railDivider(),
+		core.View{TestID: "activity-view-recent", Children: []core.Node{
+			a.groupLabel(apptext.T("最近")),
+		}},
+		a.railRecent(),
+	}}
+}
+
+// railActivityLive lists every started session that is running or waiting for
+// an answer, from all projects: the work the app is doing now.
+func (a *app) railActivityLive() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		items := a.activityItems()
@@ -243,7 +259,7 @@ func (a *app) railChats() core.Node {
 			if tree.recent {
 				f.sortByRecent(sessionUpdated)
 			}
-			page := min(len(f.roots), projectVisibleCount(ws))
+			page := a.railPageSize(ws, f, tree.parents)
 			paged := sessionOrder(f, f.roots[:page])
 			if len(paged) > 0 {
 				rows = append(rows, a.groupedSessionRows(ws, paged, tree)...)

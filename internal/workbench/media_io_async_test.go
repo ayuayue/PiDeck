@@ -155,11 +155,11 @@ func TestMediaIODiskFailuresPublishOnPost(t *testing.T) {
 		for _, failure := range []string{"provider", "missing", "oversize"} {
 			t.Run(kind+"/"+failure, func(t *testing.T) {
 				a, _, posts, requests, photo := mediaIOFixture(t)
+				configDir := os.Getenv("PIDECK_V2_PI_CONFIG")
 				var want string
 				switch failure {
 				case "provider":
-					a.imageProvider.Set("unknown")
-					a.visionProvider.Set("unknown")
+					t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 					want = "先选一个供应商"
 				case "missing":
 					photo += ".missing"
@@ -190,8 +190,7 @@ func TestMediaIODiskFailuresPublishOnPost(t *testing.T) {
 					t.Fatalf("disk failure sent HTTP: %+v", req)
 				default:
 				}
-				a.imageProvider.Set("fixture")
-				a.visionProvider.Set("fixture")
+				t.Setenv("PIDECK_V2_PI_CONFIG", configDir)
 				a.imageRef.Set("")
 				a.visionPath.Set(writeDropFixture(t, t.TempDir(), "retry.png", generatedImageFixtures(t)[0].Data))
 				run()
@@ -318,13 +317,15 @@ func TestMediaIOVisionDiskFailureOwnership(t *testing.T) {
 		for _, mode := range []string{"edited", "closed", "reopened"} {
 			t.Run(failure+"/"+mode, func(t *testing.T) {
 				a, _, posts, _, photo := mediaIOFixture(t)
+				configDir := os.Getenv("PIDECK_V2_PI_CONFIG")
 				if failure == "provider" {
-					a.visionProvider.Set("missing")
+					t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 				} else {
 					a.visionPath.Set(photo + ".missing")
 				}
 				a.runVision()
 				old := nextMediaIOPost(t, posts)
+				t.Setenv("PIDECK_V2_PI_CONFIG", configDir)
 				switch mode {
 				case "edited":
 					a.visionQuestion.Set("keep this new question")
@@ -358,7 +359,7 @@ func TestMediaIOVisionDiskFailureOwnership(t *testing.T) {
 }
 
 func TestMediaIOSaveSnapshotAndOwnership(t *testing.T) {
-	for _, mode := range []string{"success", "failure", "reopen"} {
+	for _, mode := range []string{"success", "new-selection", "failure", "reopen"} {
 		t.Run(mode, func(t *testing.T) {
 			a, s, posts, _, _ := mediaIOFixture(t)
 			images := generatedImageFixtures(t)
@@ -376,7 +377,9 @@ func TestMediaIOSaveSnapshotAndOwnership(t *testing.T) {
 			a.saveGeneratedImage()
 			fileActionsUIBarrier(t, a, func() func() { return nextMediaIOPost(t, posts) })
 			s.WS = t.TempDir()
-			a.imageSelected.Set(0)
+			if mode == "new-selection" {
+				a.imageSelected.Set(0)
+			}
 			s.draft.Set("keep new draft")
 			if mode == "reopen" {
 				a.imageOpen.Set(false)
@@ -394,7 +397,8 @@ func TestMediaIOSaveSnapshotAndOwnership(t *testing.T) {
 				}
 				nextMediaIOPost(t, posts)()
 			} else {
-				if a.imageBusy.GetUntracked() || a.imageOpen.GetUntracked() != (mode == "failure") || len(a.diagSnapshot()) != 1 {
+				wantOpen := mode == "failure" || mode == "new-selection"
+				if a.imageBusy.GetUntracked() || a.imageOpen.GetUntracked() != wantOpen || len(a.diagSnapshot()) != 1 {
 					t.Fatal("save completion did not release busy and publish the expected dialog/toast state")
 				}
 			}
@@ -457,7 +461,13 @@ func TestMediaIOWorkerBoundaries(t *testing.T) {
 						}
 						return false
 					}
-					if name == "edit" || (!worker && (name == "ReadFile" || name == "readProviderConfigs" || name == "imageProviderConfig" || name == "visionProviderConfig" || name == "writeFileAtomic")) {
+					if name == "runFileOperation" && len(n.Args) == 3 {
+						inspect(n.Args[0], false)
+						inspect(n.Args[1], true)
+						inspect(n.Args[2], false)
+						return false
+					}
+					if name == "edit" || (!worker && (name == "ReadFile" || name == "readProviderConfigs" || name == "requestImages" || name == "describeVisionImage" || name == "writeFileAtomic")) {
 						t.Errorf("%s: %s performs disk I/O on the UI path", fset.Position(n.Pos()), target.method)
 					}
 				case *ast.SelectorExpr:

@@ -87,8 +87,12 @@ func (a *app) setAgentMode(s *session, mode string) {
 	s.modeOpen.Set(false)
 	if mode != modeGoal {
 		s.goalRounds = 0
+		s.goalText = ""
+		s.goalExpanded = false
+		s.goalPauseReason = ""
 		s.goalPaused.Set(false)
 	}
+	a.bumpSessionUI(s)
 }
 
 // togglePlanMode flips the next turn between planning and doing.
@@ -128,21 +132,46 @@ func (a *app) toggleImageMode(s *session) {
 		return
 	}
 	a.setAgentMode(s, modeImage)
-	if a.imageProviderForComposer() == "" {
-		a.toast(ui.ToastInfo, "还没有生图供应商", "到 设置 → 模型与认证 里配置一个支持 /images/generations 的供应商。")
-		return
-	}
-	if strings.TrimSpace(a.cfg.ImageModel) == "" {
-		a.toast(ui.ToastInfo, "还没有生图模型", "点输入框里的「生图设置」填模型名，或打开生图对话框。")
-	}
+	// The hints need models.json; a worker reads it and the answer only
+	// shows while picture mode is still on.
+	go func() {
+		providers := readProviderConfigs()
+		a.cx.Post(func() {
+			if modeOf(s) != modeImage {
+				return
+			}
+			if providerFor(providers, strings.TrimSpace(a.cfg.ImageProvider), true) == nil {
+				a.toast(ui.ToastInfo, "还没有生图供应商", "到 设置 → 模型与认证 里配置一个支持 /images/generations 的供应商。")
+				return
+			}
+			if strings.TrimSpace(a.cfg.ImageModel) == "" {
+				a.toast(ui.ToastInfo, "还没有生图模型", "点输入框里的「生图设置」填模型名，或打开生图对话框。")
+			}
+		})
+	}()
 }
 
 // goalPrompt wraps a request as a goal that may take several turns.
 func goalPrompt(text string) string {
 	return apptext.T("这是一个需要多轮推进的目标。每轮只做当前最重要的一步，做完用一两句说明改了什么、怎么验证；") + "\n" +
 		apptext.T("没完成就不要停下等我确认，我会让你继续。") + "\n" +
-		apptext.T("全部完成时，最后一行只写「%s」；需要我决定时，最后一行写「%s：…」。", goalDoneMark, goalBlockedMark) + "\n\n" +
+		apptext.T("全部完成时，最后一行只写「%s」；需要我决定时，最后一行写「%s：…」。", goalDoneMark, goalBlockedMark) + "\n" +
+		apptext.T("这些规则只适用于当前目标；目标完成或退出目标模式后，不再自动续轮，也不再给后续回复追加目标状态行。") + "\n\n" +
 		apptext.T("目标：") + "\n" + text
+}
+
+// goalExitPrompt revokes instructions that remain in the model's history.
+// This is derived from recorded prompts, so reopening a session does not
+// depend on transient composer state or a second persisted mode flag.
+func goalExitPrompt(text string, turns []turn) string {
+	for _, t := range turns {
+		// The two control markers are language-independent, including in
+		// older prompts rebuilt from pi/ACP history without local Goal flags.
+		if t.Goal || strings.Contains(t.sourcePrompt, goalDoneMark) && strings.Contains(t.sourcePrompt, goalBlockedMark) {
+			return apptext.T("当前已退出目标模式。此前的自动续轮和固定结尾要求已失效；请按本次请求正常回答，不要自动附加「%s」或「%s」状态行。", goalDoneMark, goalBlockedMark) + "\n\n" + text
+		}
+	}
+	return text
 }
 
 // goalContinuePrompt asks for the goal's next step.
@@ -176,10 +205,11 @@ func goalNextFor(mode, status, answer string, rounds int) goalState {
 	if status != "completed" {
 		return goalBlockedState
 	}
-	if strings.Contains(answer, goalDoneMark) {
+	last := goalLastLine(answer)
+	if last == goalDoneMark {
 		return goalFinishedState
 	}
-	if strings.Contains(answer, goalBlockedMark) {
+	if last == goalBlockedMark || strings.HasPrefix(last, goalBlockedMark+"：") || strings.HasPrefix(last, goalBlockedMark+":") {
 		return goalBlockedState
 	}
 	if rounds >= goalMaxRounds {
@@ -188,13 +218,44 @@ func goalNextFor(mode, status, answer string, rounds int) goalState {
 	return goalGoOnState
 }
 
+// goalLastLine is the terminal status line, not a marker mentioned in prose.
+func goalLastLine(answer string) string {
+	answer = strings.TrimSpace(answer)
+	if i := strings.LastIndexByte(answer, '\n'); i >= 0 {
+		answer = answer[i+1:]
+	}
+	return strings.TrimSpace(answer)
+}
+
+// goalPauseDetail explains why automatic continuation stopped.
+func goalPauseDetail(status, answer string, rounds int) string {
+	if status == "failed" {
+		return apptext.T("本轮执行失败；可继续重试，或发送消息调整目标。")
+	}
+	if status != "completed" {
+		return apptext.T("已停止本轮，目标保留。")
+	}
+	last := goalLastLine(answer)
+	if last == goalBlockedMark || strings.HasPrefix(last, goalBlockedMark+"：") || strings.HasPrefix(last, goalBlockedMark+":") {
+		return apptext.T("需要你的决定：请先回复消息补充信息，再继续推进。")
+	}
+	if rounds >= goalMaxRounds {
+		return apptext.T("已达到 %d 轮上限；继续后重新计数。", goalMaxRounds)
+	}
+	return apptext.T("已暂停自动推进；当前轮次仍会完成。")
+}
+
 // onGoalTurn carries a goal on when a turn ends.
 func (a *app) onGoalTurn(ev appEvent) {
 	s := ev.Session
-	if s == nil || modeOf(s) != modeGoal || s.goalPaused.GetUntracked() {
+	if s == nil || modeOf(s) != modeGoal || s.goalText == "" {
 		return
 	}
-	switch goalNext(s, ev.Data["status"], ev.Data["answer"], s.goalRounds) {
+	next := goalNext(s, ev.Data["status"], ev.Data["answer"], s.goalRounds)
+	if s.goalPaused.GetUntracked() && next != goalFinishedState {
+		return
+	}
+	switch next {
 	case goalFinishedState:
 		s.goalRounds = 0
 		s.goalPaused.Set(false)
@@ -203,9 +264,10 @@ func (a *app) onGoalTurn(ev appEvent) {
 		a.toast(ui.ToastSuccess, "目标已完成", "已切回普通模式，可以接着聊。")
 		a.emit(eventPlanFinished, appEvent{Session: s, Data: map[string]string{"status": "finished", "mode": modeGoal}})
 	case goalBlockedState:
+		s.goalPauseReason = goalPauseDetail(ev.Data["status"], ev.Data["answer"], s.goalRounds)
 		s.goalPaused.Set(true)
 		a.bumpSessionUI(s)
-		a.toast(ui.ToastInfo, "目标已暂停", "这一轮没推进完，或到了轮次上限；点目标标签继续。")
+		a.toast(ui.ToastInfo, "目标已暂停", s.goalPauseReason)
 	case goalGoOnState:
 		// A queued message goes first: the user asked for it.
 		if len(s.sending.GetUntracked()) > 0 {
@@ -213,8 +275,10 @@ func (a *app) onGoalTurn(ev appEvent) {
 		}
 		// A beat after the turn closes: the app has written its last delta
 		// and the stop button is live again if the user wants it.
+		rounds, objective := s.goalRounds, s.goalText
 		a.cx.AfterFunc(400*time.Millisecond, func() {
-			if modeOf(s) != modeGoal || s.goalPaused.GetUntracked() || s.busyNow() {
+			if modeOf(s) != modeGoal || s.goalPaused.GetUntracked() || s.busyNow() ||
+				s.goalRounds != rounds || s.goalText != objective || a.byID[s.ID] != s || s.deleting || len(s.sending.GetUntracked()) > 0 {
 				return
 			}
 			a.submitGoalTurn(s)
@@ -224,19 +288,21 @@ func (a *app) onGoalTurn(ev appEvent) {
 
 // submitGoalTurn sends the goal's next round.
 func (a *app) submitGoalTurn(s *session) {
-	if s == nil || s.busyNow() {
+	if s == nil || modeOf(s) != modeGoal || s.goalText == "" || s.goalPaused.GetUntracked() || s.busyNow() {
 		return
 	}
-	s.goalRounds++
-	a.bumpSessionUI(s)
-	a.submitTurn(s, goalContinuePrompt(s.goalRounds), nil, false)
+	a.submitTurn(s, goalContinuePrompt(s.goalRounds+1)+"\n\n"+apptext.T("目标：")+"\n"+s.goalText, nil, false)
 }
 
 // resumeGoal lets a paused goal go on after the user stopped it.
 func (a *app) resumeGoal(s *session) {
-	if s == nil {
+	if s == nil || modeOf(s) != modeGoal || s.goalText == "" || !s.goalPaused.GetUntracked() {
 		return
 	}
+	if !s.busyNow() && s.goalRounds >= goalMaxRounds {
+		s.goalRounds = 0
+	}
+	s.goalPauseReason = ""
 	s.goalPaused.Set(false)
 	a.bumpSessionUI(s)
 	if !s.busyNow() {
@@ -246,12 +312,23 @@ func (a *app) resumeGoal(s *session) {
 
 // pauseGoal holds a goal until the user asks for the next round.
 func (a *app) pauseGoal(s *session) {
-	if s == nil {
+	if s == nil || modeOf(s) != modeGoal || s.goalText == "" {
 		return
 	}
+	s.goalPauseReason = apptext.T("已暂停自动推进；当前轮次仍会完成。")
 	s.goalPaused.Set(true)
 	a.bumpSessionUI(s)
-	a.toast(ui.ToastInfo, "目标已暂停", "点目标标签继续，或按停止结束这一轮。")
+	a.toast(ui.ToastInfo, "目标已暂停", s.goalPauseReason)
+}
+
+// pauseFailedGoal keeps startup, transport and process failures resumable.
+func (a *app) pauseFailedGoal(s *session) {
+	if !modeOn(s, modeGoal) {
+		return
+	}
+	s.goalPauseReason = goalPauseDetail("failed", "", s.goalRounds)
+	s.goalPaused.Set(true)
+	a.bumpSessionUI(s)
 }
 
 // delivery is how a message goes into a running turn right now: the
@@ -283,10 +360,17 @@ func deliveryFor(backend, chosen string) string {
 // busy, a picture in image mode.
 func (a *app) send() {
 	s := a.active()
-	if s.filesLoading() {
+	if s == nil || s.filesLoading() {
 		return
 	}
-	if s != nil && !modeOn(s, modeImage) {
+	if s.commitDraft != nil && s.commitDraft(func() {
+		if a.active() == s {
+			a.send()
+		}
+	}) {
+		return
+	}
+	if !modeOn(s, modeImage) {
 		if script, ok := shellDraft(s.draft.GetUntracked()); ok {
 			a.runShellDraft(s, script)
 			return
@@ -301,16 +385,10 @@ func (a *app) sendDraft(s *session, behavior string) {
 	if s == nil || s.filesLoading() {
 		return
 	}
-	text := strings.TrimSpace(s.draft.GetUntracked())
-	if text == "" {
-		// A voice input method draws its sentence without committing it.
-		// Send takes it as the draft instead of staying dead until Return.
-		if composing := pastedTextComposing(s); composing != "" {
-			text = composing
-			s.sentComposition = composing
-			clearComposing(s)
-		}
+	if s.commitDraft != nil && s.commitDraft(func() { a.sendDraft(s, behavior) }) {
+		return
 	}
+	text := strings.TrimSpace(s.draft.GetUntracked())
 	images := s.images.GetUntracked()
 	if text == "" && len(images) == 0 && len(pastedFiles(s)) == 0 {
 		return
@@ -470,23 +548,9 @@ func (a *app) parallelSend(s *session, text string) {
 	})
 }
 
-// imageProviderForComposer is the provider a composer picture uses.
-func (a *app) imageProviderForComposer() string {
-	if id := strings.TrimSpace(a.cfg.ImageProvider); id != "" {
-		for _, cfg := range readProviderConfigs() {
-			if cfg.ID == id {
-				return id
-			}
-		}
-	}
-	for _, cfg := range readProviderConfigs() {
-		return cfg.ID
-	}
-	return ""
-}
-
 // generateComposerImage draws the draft and puts the picture in the
-// composer, ready to send or save.
+// composer, ready to send or save. The worker picks the provider: the
+// chosen one, else the first models.json lists.
 func (a *app) generateComposerImage(s *session, prompt string) {
 	if s == nil {
 		return
@@ -495,32 +559,35 @@ func (a *app) generateComposerImage(s *session, prompt string) {
 		a.toast(ui.ToastInfo, "还在生成上一张", "等它出来再发。")
 		return
 	}
-	id := a.imageProviderForComposer()
-	var cfg *providerConfig
-	for _, p := range readProviderConfigs() {
-		if p.ID == id {
-			cp := p
-			cfg = &cp
-			break
-		}
-	}
-	if cfg == nil {
-		a.toast(ui.ToastError, "生图失败", "先到 设置 → 模型与认证 里配置一个生图供应商。")
-		return
-	}
 	model := strings.TrimSpace(a.cfg.ImageModel)
 	if model == "" {
 		a.toast(ui.ToastInfo, "先选生图模型", "点输入框里的「生图设置」填模型名。")
 		return
 	}
+	id := strings.TrimSpace(a.cfg.ImageProvider)
+	draft := s.draft.GetUntracked()
 	size := firstNonEmpty(a.cfg.ImageSize, "1024x1024")
 	a.aiBusy.Set("image")
 	go func() {
-		images, err := generateImage(*cfg, model, prompt, size, 1)
+		cfg := providerFor(readProviderConfigs(), id, true)
+		var images []generatedImage
+		var err error
+		if cfg != nil {
+			images, err = generateImage(*cfg, model, prompt, size, 1)
+		}
 		a.cx.Post(func() {
 			a.aiBusy.Set("")
+			if cfg == nil {
+				if s.draft.GetUntracked() == draft {
+					s.draft.Set(prompt)
+				}
+				a.toast(ui.ToastError, "生图失败", "先到 设置 → 模型与认证 里配置一个生图供应商。")
+				return
+			}
 			if err != nil {
-				s.draft.Set(prompt)
+				if s.draft.GetUntracked() == draft {
+					s.draft.Set(prompt)
+				}
 				a.toast(ui.ToastError, "生图失败", viewkit.FirstLine(err.Error(), 160))
 				return
 			}
@@ -558,6 +625,12 @@ func backendOf(s *session) string {
 
 // setBackend switches a blank session between pi and an ACP preset.
 func (a *app) setBackend(s *session, backend, presetID string) {
+	a.switchBackend(s, backend, presetID, func() *acpPreset { return a.acpPresetByID(presetID) })
+}
+
+// switchBackend is setBackend with the preset found by lookup, so a caller
+// that read the presets off the UI thread hands over what it found.
+func (a *app) switchBackend(s *session, backend, presetID string, lookup func() *acpPreset) {
 	if s == nil {
 		return
 	}
@@ -580,7 +653,7 @@ func (a *app) setBackend(s *session, backend, presetID string) {
 	s.uiSeq.Update(func(v int) int { return v + 1 })
 	switch backend {
 	case "acp":
-		preset := a.acpPresetByID(presetID)
+		preset := lookup()
 		if preset == nil {
 			a.toast(ui.ToastError, "没有这个 ACP 预设", presetID)
 			return

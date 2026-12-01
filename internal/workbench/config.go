@@ -49,7 +49,10 @@ type config struct {
 	Workspaces  []workspaceCfg `json:"workspaces"`
 	LastSession string         `json:"lastSession,omitempty"`
 	Tabs        []string       `json:"tabs,omitempty"`
-	Theme       string         `json:"theme,omitempty"` // a look: system, light, dark or a theme id
+	// TabPins are the session tabs kept at the front of the bar. A pin
+	// outlives closing its tab, so reopening the session restores it.
+	TabPins []string `json:"tabPins,omitempty"`
+	Theme   string   `json:"theme,omitempty"` // a look: system, light, dark or a theme id
 	// Appearance pins the side of the look the button flipped: "light",
 	// "dark", or "" to let the theme's own side or the system decide.
 	Appearance string `json:"appearance,omitempty"`
@@ -93,6 +96,9 @@ type config struct {
 	DrawerTab    string `json:"drawerTab,omitempty"`
 	SettingsTab  string `json:"settingsTab,omitempty"`
 	ImportSource string `json:"importSource,omitempty"`
+	// ActivityView is the activity column's last view: "recent", or the
+	// sessions at work for anything else.
+	ActivityView string `json:"activityView,omitempty"`
 	// TerminalOpen and TerminalHeight restore the bottom terminal panel.
 	TerminalOpen   bool    `json:"terminalOpen,omitempty"`
 	TerminalHeight float64 `json:"terminalHeight,omitempty"`
@@ -108,6 +114,10 @@ type config struct {
 	// GitChangesView lists the Git drawer's changes as a tree ("tree",
 	// the default) or as a flat list ("flat").
 	GitChangesView string `json:"gitChangesView,omitempty"`
+	// PanelOpen is whether the user last left the strips and sections
+	// around a session open, by panel name, under a "target|path"
+	// project key and under "*" for the newest choice anywhere.
+	PanelOpen map[string]map[string]bool `json:"panelOpen,omitempty"`
 	// ChatWidth was that width in points before it became a percentage.
 	// It is read only to migrate an older file and is cleared on load.
 	ChatWidth int `json:"chatWidth,omitempty"`
@@ -214,12 +224,6 @@ type config struct {
 	SoundWaiting    string `json:"soundWaiting,omitempty"`
 	SoundCustom     string `json:"soundCustom,omitempty"`
 	SoundVolume     *int   `json:"soundVolume,omitempty"`
-	// VoiceAppID and VoiceAccessToken are Volcano Engine's speech
-	// service credentials: the phone records, this desktop transcribes.
-	// The token stays here; a phone never holds it.
-	VoiceAppID       string `json:"voiceAppId,omitempty"`
-	VoiceAccessToken string `json:"voiceAccessToken,omitempty"`
-	VoiceLocalURL    string `json:"voiceLocalUrl,omitempty"`
 	// Language is the interface's language: "" follows the system, else
 	// one of supportedLanguages.
 	Language string `json:"language,omitempty"`

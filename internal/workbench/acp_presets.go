@@ -161,12 +161,16 @@ func (a *app) acpDir() string {
 // acpPresetList is the built-ins, each replaced in place by a file entry
 // with the same id, then the file's own presets.
 func (a *app) acpPresetList() []acpPreset {
+	return readACPPresetList(a.acpDir())
+}
+
+func readACPPresetList(dir string) []acpPreset {
 	out := acpPresets()
 	index := make(map[string]int, len(out))
 	for i, p := range out {
 		index[p.ID] = i
 	}
-	for _, p := range a.acpFilePresets() {
+	for _, p := range readACPFilePresets(dir) {
 		if i, ok := index[p.ID]; ok {
 			// The first entry for an id wins. A built-in is replaced by
 			// the file entry, keeping what only the built-in knows: docs,
@@ -186,7 +190,12 @@ func (a *app) acpPresetList() []acpPreset {
 
 // acpPresetByID finds a preset, built-in or custom.
 func (a *app) acpPresetByID(id string) *acpPreset {
-	for _, p := range a.acpPresetList() {
+	return acpPresetIn(a.acpPresetList(), id)
+}
+
+// acpPresetIn finds a preset in a list already read.
+func acpPresetIn(list []acpPreset, id string) *acpPreset {
+	for _, p := range list {
 		if p.ID == id {
 			cp := p
 			return &cp
@@ -222,10 +231,9 @@ func (a *app) acpCustomFile() string {
 	return filepath.Join(dir, "presets.json")
 }
 
-// acpFilePresets reads every preset the acp directory declares, whatever
+// readACPFilePresets reads every preset the acp directory declares, whatever
 // file it is in, in file-name order.
-func (a *app) acpFilePresets() []acpPreset {
-	dir := a.acpDir()
+func readACPFilePresets(dir string) []acpPreset {
 	if dir == "" {
 		return nil
 	}

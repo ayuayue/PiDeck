@@ -3,8 +3,8 @@
 package workbench
 
 // Checks the long-paste file: where it lands, that only the app's own files
-// are touched, that the field edit a paste made is undone, and that the text
-// folds back into the message it belongs to.
+// are touched, that the field edit a paste made is undone, and that recorded
+// attachments preserve their text without expanding the visible message.
 
 import (
 	"bytes"
@@ -17,8 +17,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"example.com/pideck/internal/remotewire"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"golang.org/x/image/bmp"
 )
@@ -136,36 +138,56 @@ func TestStripPastedText(t *testing.T) {
 	}
 }
 
-// TestFoldPastedText puts the typed words first and spends the chips.
+// TestFoldPastedText spends the chips and keeps names with model-visible text.
 func TestFoldPastedText(t *testing.T) {
 	_, s, _ := pasteFixture(t)
 	s.draft.Set("看看这份日志")
 	s.pasteFiles.Set([]pastedText{{Name: "a.md", Text: "第一段长文本"}, {Name: "b.md", Text: "第二段长文本"}})
 	got := (&app{}).foldPastedText(s, s.draft.GetUntracked())
-	want := "看看这份日志\n\n第一段长文本\n\n第二段长文本"
-	if got != want {
-		t.Fatalf("folded text = %q, want %q", got, want)
+	text, files := viewkit.SplitPastedTextPrompt(got)
+	if text != "看看这份日志" || len(files) != 2 || files[0].Name != "a.md" || files[0].Text != "第一段长文本" ||
+		files[1].Name != "b.md" || files[1].Text != "第二段长文本" {
+		t.Fatalf("folded prompt = %q, %+v; want typed words and both intact files", text, files)
 	}
 	if len(s.pasteFiles.GetUntracked()) != 0 {
 		t.Fatal("the chips were not spent")
 	}
-	// A paste alone is the whole message.
+	// A paste alone remains a file, without a duplicate visible body.
 	s.pasteFiles.Set([]pastedText{{Name: "c.md", Text: "只有这段"}})
-	if got := (&app{}).foldPastedText(s, ""); got != "只有这段" {
-		t.Fatalf("folded text = %q, want the paste alone", got)
+	text, files = viewkit.SplitPastedTextPrompt((&app{}).foldPastedText(s, ""))
+	if text != "" || len(files) != 1 || files[0].Name != "c.md" || files[0].Text != "只有这段" {
+		t.Fatalf("file-only prompt = %q, %+v", text, files)
 	}
 }
 
-// TestPastedTextComposingTakesSentencesOnly keeps pinyin out of Send.
-func TestPastedTextComposingTakesSentencesOnly(t *testing.T) {
+func TestFoldPastedTextLimitPreservesUTF8(t *testing.T) {
 	_, s, _ := pasteFixture(t)
-	s.composing.Set("nihao")
-	if got := pastedTextComposing(s); got != "" {
-		t.Fatalf("pastedTextComposing of pinyin = %q, want nothing", got)
+	content := strings.Repeat("汉", pasteTextInlineMax/3+2)
+	s.pasteFiles.Set([]pastedText{{Name: "large.md", Text: content}})
+	prompt := (&app{}).foldPastedText(s, "")
+	_, files := viewkit.SplitPastedTextPrompt(prompt)
+	if !utf8.ValidString(prompt) || len(files) != 1 {
+		t.Fatal("the byte limit broke the recorded attachment boundary or UTF-8 text")
 	}
-	s.composing.Set("这是语音输入法留在输入框里的一整句话，还没有上屏。")
-	if got := pastedTextComposing(s); got == "" {
-		t.Fatal("a dictated sentence was not taken as the draft")
+	if got := files[0].Text; len(got) != pasteTextInlineMax-pasteTextInlineMax%3 || !strings.HasPrefix(content, got) {
+		t.Fatalf("limited content has %d bytes, want a complete UTF-8 prefix within %d bytes", len(got), pasteTextInlineMax)
+	}
+}
+
+func TestComposingTextIncludesShortInput(t *testing.T) {
+	_, s, _ := pasteFixture(t)
+	for _, text := range []string{"好", "nihao", "这是语音输入法留在输入框里的一整句话，还没有上屏。"} {
+		setComposing(s, text)
+		if got := composingText(s); got != text {
+			t.Fatalf("composingText = %q, want %q", got, text)
+		}
+		if got := s.draft.GetUntracked(); got != "" {
+			t.Fatalf("uncommitted composition became a draft: %q", got)
+		}
+	}
+	clearComposing(s)
+	if got := composingText(s); got != "" {
+		t.Fatalf("cleared composition = %q, want empty", got)
 	}
 }
 

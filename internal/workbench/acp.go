@@ -51,6 +51,7 @@ type acpUpdate struct {
 	// pattern or path that tells one call from the next when its title is
 	// only the tool's name.
 	RawInput        json.RawMessage
+	Patch           string // normalized from ACP diff content on the wire reader
 	SuppressContent bool
 	Raw             json.RawMessage
 }
@@ -411,7 +412,7 @@ func (c *acpClient) dispatchUpdate(raw json.RawMessage) {
 		Text: acpContentText(params.Update.Content), ToolID: params.Update.ToolCallID,
 		Title: params.Update.Title, ToolName: params.Update.Name, ToolKind: params.Update.ToolKind,
 		Status: params.Update.Status, Mode: params.Update.CurrentModeID, Options: params.Update.Options,
-		RawInput:  params.Update.RawInput,
+		RawInput: params.Update.RawInput, Patch: acpRecordedPatch(params.Update.Content),
 		UsageUsed: params.Update.Used, UsageSize: params.Update.Size, SuppressContent: c.compacting.Load(), Raw: raw}
 	for _, l := range params.Update.Locations {
 		if l.Path != "" {

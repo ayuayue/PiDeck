@@ -388,10 +388,12 @@ func (a *mobileApp) connect() {
 			a.state.Set(snap)
 			a.connected.Set(true)
 			a.err.Set("")
-			saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
-				Server: client.source, Token: token, Name: a.serverName.Get(), At: time.Now().UnixMilli(),
-			})
-			a.recent.Set(saved.Recent)
+			if !a.usingLocalHost() {
+				saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
+					Server: client.source, Token: token, Name: a.serverName.Get(), At: time.Now().UnixMilli(),
+				})
+				a.recent.Set(saved.Recent)
+			}
 			// The look, the language and the last project are kept beside the
 			// connection, so saveLook writes all of them.
 			a.saveLook()
@@ -417,10 +419,12 @@ func (a *mobileApp) rememberRotatedToken(client *remoteClient, token string) {
 			return
 		}
 		a.token.Set(token)
-		saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
-			Server: a.server.GetUntracked(), Token: token, Name: a.serverName.GetUntracked(), At: time.Now().UnixMilli(),
-		})
-		a.recent.Set(saved.Recent)
+		if !a.usingLocalHost() {
+			saved := rememberConnection(a.recent.GetUntracked(), mobileRecent{
+				Server: a.server.GetUntracked(), Token: token, Name: a.serverName.GetUntracked(), At: time.Now().UnixMilli(),
+			})
+			a.recent.Set(saved.Recent)
+		}
 		a.saveLook()
 	})
 }
@@ -497,6 +501,8 @@ func (a *mobileApp) disconnectWith(message string) {
 	a.sending.Set(false)
 	a.creating.Set(false)
 	a.stateLoading = false
+	a.transcriptLoading = false
+	a.modeBusy.Set(false)
 	a.refreshing.Set(false)
 	a.connected.Set(false)
 	a.active.Set("")
@@ -523,13 +529,15 @@ func (a *mobileApp) startPolling() {
 		}
 		a.refreshState()
 		if a.active.GetUntracked() != "" {
-			a.refreshTranscript()
+			if !a.transcriptLoading {
+				a.refreshTranscript()
+			}
 			// The model line fills in once pi is up, without opening the
 			// sheet. Once the desktop has answered with a ready session there
 			// is nothing left to wait for: every user action that changes a
 			// choice reads the options itself, so a sheet left open is not
 			// rebuilt under the reader twice a second.
-			if a.options.GetUntracked().Model == "" && !a.optionsOpen.GetUntracked() {
+			if a.options.GetUntracked().Model == "" && !a.optionsOpen.GetUntracked() && !a.optionsBusy.GetUntracked() {
 				a.loadOptions(a.active.GetUntracked())
 			}
 		}

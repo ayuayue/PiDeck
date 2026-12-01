@@ -232,14 +232,20 @@ func TestMobileTouchEdgesDispatchOnlyIntendedAction(t *testing.T) {
 			a.composerCard(cx, composerSource{
 				draft: func() string { return "消息" }, setDraft: func(string) {}, pending: func() []remotewire.Image { return nil },
 				pick: button("image"), send: button("send"), sending: func() bool { return false }, running: func() bool { return true },
-				stop: button("stop"), openOptions: button("options"),
+				stop: button("stop"), openOptions: func(thinking bool) {
+					if thinking {
+						counts["thinking"]++
+					} else {
+						counts["model"]++
+					}
+				},
 			}),
 			a.askQuestionRow(cx, 0, remotewire.AskQuestion{ID: "q1", Type: "confirm", Question: "继续吗？"}, false),
 			a.mobileSessionRow(cx, remotewire.Session{ID: "row-session", Title: "会话菜单"}),
 		}}
 	})
 	for _, action := range []struct{ id, counter string }{
-		{"mobile-model", "options"}, {"mobile-thinking", "options"}, {"mobile-image", "image"},
+		{"mobile-model", "model"}, {"mobile-thinking", "thinking"}, {"mobile-image", "image"},
 		{"mobile-stop", "stop"}, {"mobile-send", "send"}, {"touch-menu", "menu"},
 	} {
 		for _, right := range []bool{false, true} {
@@ -253,7 +259,7 @@ func TestMobileTouchEdgesDispatchOnlyIntendedAction(t *testing.T) {
 				point.X = b.Size.Width - 1
 			}
 			screen.PressAt("id:"+action.id, point)
-			for _, key := range []string{"options", "image", "stop", "send", "menu"} {
+			for _, key := range []string{"model", "thinking", "image", "stop", "send", "menu"} {
 				want := before[key]
 				if key == action.counter {
 					want++

@@ -16,7 +16,7 @@ import (
 
 // configVersion is the shape of config.json this build writes. A file
 // from an older build is migrated on load and written back once.
-const configVersion = 8
+const configVersion = 9
 
 // chatWidthPtMin and chatWidthPtMax were the old chat width slider's
 // range in points; they convert a config written before percentages. The
@@ -127,6 +127,12 @@ func migrateConfig(c *config, raw []byte) bool {
 		c.Version = 8
 		changed = true
 	}
+	if c.Version < 9 {
+		// Version 9 adds the pinned tabs. An older file has none, and the
+		// tab list it already saves opens exactly as before.
+		c.Version = 9
+		changed = true
+	}
 	return normalizeConfig(c) || changed
 }
 
@@ -134,12 +140,6 @@ func migrateConfig(c *config, raw []byte) bool {
 // unknown choices, out-of-range sizes, and duplicate projects or tabs.
 func normalizeConfig(c *config) bool {
 	changed := normalizeBrandConfig(c)
-	if c.VoiceLocalURL != "" {
-		if _, err := whisperURL(c.VoiceLocalURL); err != nil {
-			c.VoiceLocalURL = ""
-			changed = true
-		}
-	}
 	if c.ACPSilenceSec != 0 && c.ACPSilenceSec != acpSilenceSeconds(c.ACPSilenceSec) {
 		c.ACPSilenceSec = 0
 		changed = true
@@ -385,6 +385,24 @@ func normalizeConfig(c *config) bool {
 	}
 	if len(tabs) != len(c.Tabs) {
 		c.Tabs = tabs
+	}
+	seenPin := map[string]bool{}
+	var pins []string
+	for _, id := range c.TabPins {
+		id = strings.TrimSpace(id)
+		if id == "" || seenPin[id] {
+			changed = true
+			continue
+		}
+		seenPin[id] = true
+		pins = append(pins, id)
+		if len(pins) >= 64 {
+			changed = true
+			break
+		}
+	}
+	if len(pins) != len(c.TabPins) {
+		c.TabPins = pins
 	}
 	return changed
 }

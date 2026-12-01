@@ -7,8 +7,6 @@ package workbench
 
 import (
 	"errors"
-	"fmt"
-	"os"
 	"strings"
 
 	"example.com/pideck/internal/apptext"
@@ -36,20 +34,11 @@ func (a *app) visionResultText() string {
 	return a.visionText.Get()
 }
 
-// openVisionDialog shows the bridge with the last choices.
+// openVisionDialog shows the bridge with the last choices. A provider
+// models.json no longer lists falls back to its first one when read.
 func (a *app) openVisionDialog() {
 	a.visionGeneration++
-	providers := readProviderConfigs()
 	id := a.cfg.VisionProvider
-	known := false
-	for _, cfg := range providers {
-		if cfg.ID == id {
-			known = true
-		}
-	}
-	if !known && len(providers) > 0 {
-		id = providers[0].ID
-	}
 	a.visionProvider.Set(id)
 	a.visionModel.Set(a.cfg.VisionModel)
 	a.visionPath.Set("")
@@ -60,18 +49,7 @@ func (a *app) openVisionDialog() {
 	a.visionOpen.Set(true)
 }
 
-// visionProviderConfig finds the chosen provider.
-func visionProviderConfig(id string) *providerConfig {
-	for _, cfg := range readProviderConfigs() {
-		if cfg.ID == id {
-			cp := cfg
-			return &cp
-		}
-	}
-	return nil
-}
-
-// runVision reads the picture and asks the vision model about it.
+// runVision reads the picture and asks the vision model on a worker.
 func (a *app) runVision() {
 	if a.visionBusy.GetUntracked() {
 		return
@@ -79,7 +57,7 @@ func (a *app) runVision() {
 	if !a.visionOpen.GetUntracked() {
 		return
 	}
-	input, generation := a.visionInputs(), a.visionGeneration
+	input, generation, cx := a.visionInputs(), a.visionGeneration, a.cx
 	path := strings.TrimSpace(input.path)
 	if path == "" {
 		a.visionErr.Set("先选一张图片。")
@@ -92,21 +70,8 @@ func (a *app) runVision() {
 	a.visionErr.Set("")
 	a.visionText.Set("")
 	go func() {
-		cfg := visionProviderConfig(input.provider)
-		text, err := func() (string, error) {
-			if cfg == nil {
-				return "", errors.New("先选一个供应商；在设置 → 模型与认证里配置。")
-			}
-			raw, err := os.ReadFile(path)
-			if err != nil {
-				return "", fmt.Errorf("读不了这张图片：%w", err)
-			}
-			if len(raw) > 20<<20 {
-				return "", errors.New("图片太大，换一张 20 MB 以内的。")
-			}
-			return describeImage(*cfg, model, question, raw, imageMimeOf(raw))
-		}()
-		a.cx.Post(func() {
+		cfg, text, err := describeVisionImage(input.provider, path, model, question)
+		cx.Post(func() {
 			if generation != a.visionGeneration || !a.visionOpen.GetUntracked() {
 				return
 			}
@@ -126,6 +91,24 @@ func (a *app) runVision() {
 			}
 		})
 	}()
+}
+
+// describeVisionImage runs on a worker: it finds the provider, reads the
+// picture, then asks the model.
+func describeVisionImage(id, path, model, question string) (*providerConfig, string, error) {
+	cfg, err := mediaProvider(id, true)
+	if err != nil {
+		return nil, "", err
+	}
+	raw, tooLarge, err := readMediaImage(path)
+	switch {
+	case err != nil:
+		return nil, "", errors.New("读不了这张图片：" + err.Error())
+	case tooLarge:
+		return nil, "", errors.New("图片太大，换一张 20 MB 以内的。")
+	}
+	text, err := describeImage(*cfg, model, question, raw, imageMimeOf(raw))
+	return cfg, text, err
 }
 
 // insertVisionText puts the description in the composer, after what is
@@ -181,25 +164,13 @@ func (a *app) visionDialog() core.Node {
 		// Result availability can rebuild the surrounding content; holders keep
 		// the native input nodes alive through that first edit and later replies.
 		result := core.NewMemo(cx, a.visionResultText)
+		providers := providerChoices(cx, a.visionOpen.Get)
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
-			providers := readProviderConfigs()
-			var providerChoices []choice[string]
-			for _, cfg := range providers {
-				providerChoices = append(providerChoices, choice[string]{Value: cfg.ID, Label: cfg.ID})
-			}
 			busy := a.visionBusy.Get()
 			text := result.Get()
-			var body []core.Node
-			if len(providerChoices) > 0 {
-				body = append(body, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-					ui.Text(apptext.T("供应商"), 10.5, ui.Medium, colors.Muted),
-					choiceChips(providerChoices, func() string { return a.visionProvider.Get() }, func(v string) { a.visionProvider.Set(v) }),
-				}})
-			} else {
-				body = append(body, core.Text{Content: apptext.T("还没有供应商。先在 设置 → 模型与认证 里配置一个支持图片输入的供应商。"),
-					Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Warn)})
-			}
+			body := []core.Node{mediaProviderRow(providers, a.visionProvider, true,
+				apptext.T("还没有供应商。先在 设置 → 模型与认证 里配置一个支持图片输入的供应商。"), colors)}
 			body = append(body,
 				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 					ui.Text(apptext.T("图片"), 10.5, ui.Medium, colors.Muted),
@@ -250,7 +221,7 @@ func (a *app) visionDialog() core.Node {
 					ui.Button{Text: apptext.T("插入输入框"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "vision-insert", OnPress: a.insertVisionText})
 			}
 			footer = append(footer, ui.Button{Text: apptext.T("描述"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "vision-run",
-				Disabled: func() bool { return a.visionBusy.Get() || len(providerChoices) == 0 }, OnPress: a.runVision})
+				Disabled: func() bool { return a.visionBusy.Get() || !mediaProvidersReady(providers) }, OnPress: a.runVision})
 			return ui.Dialog{
 				Open:         a.visionOpen.Get,
 				OnOpenChange: func(open bool, _ base.Reason) { a.visionOpen.Set(open) },

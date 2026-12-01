@@ -134,6 +134,7 @@ func (a *app) finishSessionRemoval(s *session) {
 	})
 	a.cfg = a.st.config()
 	a.closeTab(s.ID)
+	a.forgetTabPin(s.ID)
 	a.forgetSessionOrganization(s.ID)
 	a.forgetSessionDraft(s)
 	delete(a.byID, s.ID)

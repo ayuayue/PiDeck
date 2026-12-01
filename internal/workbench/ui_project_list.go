@@ -151,7 +151,7 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 			// The project the rail points at is also where a new
 			// session starts, so a click selects as well as opens.
 			a.activeWS.Set(projectWireKey(w()))
-			w().Expanded.Update(func(v bool) bool { return !v })
+			a.setProjectExpanded(w(), !w().Expanded.GetUntracked())
 		},
 		Role: core.RoleButton, LabelFunc: func() string { return w().label() }, TestID: "project-row",
 		StyleFunc: func() core.Style {
@@ -237,7 +237,7 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 					if tree.recent {
 						f.sortByRecent(sessionUpdated)
 					}
-					page := min(len(f.roots), projectVisibleCount(ws))
+					page := a.railPageSize(ws, f, tree.parents)
 					paged := sessionOrder(f, f.roots[:page])
 					if len(paged) > 0 {
 						children = append(children, a.groupedSessionRows(ws, paged, tree)...)

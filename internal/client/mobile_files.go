@@ -15,8 +15,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// mobileFilesMax bounds the rows the phone draws for one list.
-const mobileFilesMax = 300
+// mobileFilesBatch bounds the rows initially drawn and each explicit expansion.
+const mobileFilesBatch = 300
 
 // openSessionFiles browses the open session's project.
 func (a *mobileApp) openSessionFiles() {
@@ -161,71 +161,23 @@ func (a *mobileApp) filesTitle() string {
 // filesSheet lists a project's files, filtered by the field above.
 func (a *mobileApp) filesSheet() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		a.filesOpen.Get()
+		a.filesProject.Get()
 		colors := ui.ColorsOf(cx)
-		list := a.filesList.Get()
-		busy := a.filesBusy.Get()
-		errText := a.filesErr.Get()
-		query := strings.ToLower(strings.TrimSpace(a.filesQuery.Get()))
-		var rows []core.Node
-		for _, f := range list {
-			f := f
-			if query != "" && !strings.Contains(strings.ToLower(f.Path), query) {
-				continue
-			}
-			if len(rows) >= mobileFilesMax {
-				break
-			}
-			name, dir := viewkit.SplitGitPath(f.Path)
-			rows = append(rows, core.View{
-				OnPress: func(core.PressEvent) {
-					if a.filesMention.GetUntracked() {
-						a.insertMention(f.Path)
-						return
-					}
-					a.openFile(f.Path)
-				},
-				Role: core.RoleButton, Label: f.Path, TestID: "mobile-file",
-				StyleFunc: func() core.Style {
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(38),
-						Padding: core.Symmetric(0, 8), CornerRadius: 6, Transition: viewkit.PressMotion,
-						Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-				},
-				Children: []core.Node{
-					ui.Icon(lucide.FileText, 13, colors.Faint),
-					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 0}, Children: []core.Node{
-						core.Text{Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-							Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
-						core.Show{When: func() bool { return dir != "" }, Then: func(*core.Scope) core.Node {
-							return core.Text{Content: dir, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-								Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)}
-						}},
-					}},
-					ui.Text(viewkit.FileSize(f.Size), 9.5, ui.Regular, colors.Faint),
-				}})
-		}
-		var body []core.Node
-		switch {
-		case busy:
-			body = append(body, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
-				Children: []core.Node{ui.Spinner{Size: 14, Label: apptext.T("读取文件")}, ui.Text(apptext.T("正在读取文件…"), 12, ui.Regular, colors.Muted)}})
-		case errText != "":
-			body = append(body, ui.Text(errText, 12, ui.Regular, colors.Danger))
-		case len(rows) == 0:
-			body = append(body, ui.Text(apptext.T("没有匹配的文件"), 12, ui.Regular, colors.Faint))
-		default:
-			body = append(body, a.scrollStashFor("filesSheet:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(420)}, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}))
-		}
 		return sheetFrame(cx, sheetSpec{
 			title: a.filesTitle(), testID: "mobile-files", width: 560,
-			open:  a.filesOpen.Get,
-			close: a.closeFilesView,
-			body: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+			open: a.filesOpen.Get, close: a.closeFilesView,
+			body: []core.Node{core.View{Style: core.Style{Gap: 8, MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 				core.Input{Value: a.filesQuery.Get, OnChange: a.filesQuery.Set, Placeholder: apptext.T("筛选文件…"), Label: apptext.T("筛选文件"),
 					TestID: "mobile-files-filter",
 					Style: core.Style{Height: core.Pt(38), Padding: core.Symmetric(0, 10), CornerRadius: 8, FontSize: 13,
 						Color: colors.Text(), Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder()}},
-				core.View{Style: core.Style{Gap: 4}, Children: body},
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					query := strings.ToLower(strings.TrimSpace(a.filesQuery.Get()))
+					limit := core.NewSignal(cx, mobileFilesBatch)
+					a.scrollStashFor("filesSheet:1").Reset()
+					return core.Dynamic(func(cx *core.Scope) core.Node { return a.filesSheetRows(cx, query, limit) })
+				}),
 			}}},
 			footer: []core.Node{
 				ui.Button{Text: apptext.T("刷新"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: a.loadFiles},
@@ -233,6 +185,72 @@ func (a *mobileApp) filesSheet() core.Node {
 			},
 		})
 	})
+}
+
+func (a *mobileApp) filesSheetRows(cx *core.Scope, query string, limit *core.Signal[int]) core.Node {
+	colors := ui.ColorsOf(cx)
+	list := a.filesList.Get()
+	busy := a.filesBusy.Get()
+	errText := a.filesErr.Get()
+	shown, matched := limit.Get(), 0
+	var rows []core.Node
+	for _, f := range list {
+		f := f
+		if query != "" && !strings.Contains(strings.ToLower(f.Path), query) {
+			continue
+		}
+		matched++
+		if len(rows) >= shown {
+			continue
+		}
+		name, dir := viewkit.SplitGitPath(f.Path)
+		rows = append(rows, core.View{
+			OnPress: func(core.PressEvent) {
+				if a.filesMention.GetUntracked() {
+					a.insertMention(f.Path)
+					return
+				}
+				a.openFile(f.Path)
+			},
+			Role: core.RoleButton, Label: f.Path, TestID: "mobile-file",
+			StyleFunc: func() core.Style {
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(38),
+					Padding: core.Symmetric(0, 8), CornerRadius: 6, Transition: viewkit.PressMotion,
+					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+			},
+			Children: []core.Node{
+				ui.Icon(lucide.FileText, 13, colors.Faint),
+				core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 0}, Children: []core.Node{
+					core.Text{Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
+						Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
+					core.Show{When: func() bool { return dir != "" }, Then: func(*core.Scope) core.Node {
+						return core.Text{Content: dir, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
+							Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)}
+					}},
+				}},
+				ui.Text(viewkit.FileSize(f.Size), 9.5, ui.Regular, colors.Faint),
+			}})
+	}
+	var body []core.Node
+	switch {
+	case busy:
+		body = append(body, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
+			Children: []core.Node{ui.Spinner{Size: 14, Label: apptext.T("读取文件")}, ui.Text(apptext.T("正在读取文件…"), 12, ui.Regular, colors.Muted)}})
+	case errText != "":
+		body = append(body, ui.Text(errText, 12, ui.Regular, colors.Danger))
+	case len(rows) == 0:
+		body = append(body, ui.Text(apptext.T("没有匹配的文件"), 12, ui.Regular, colors.Faint))
+	default:
+		body = append(body, ui.Text(fmt.Sprintf("%d / %d", len(rows), matched), 10.5, ui.Regular, colors.Faint))
+		if len(rows) < matched {
+			rows = append(rows, ui.Button{Text: apptext.T("加载更多"), TestID: "mobile-files-more",
+				Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { limit.Set(shown + mobileFilesBatch) }})
+		}
+		body = append(body, a.scrollStashFor("filesSheet:1").Bind(cx, core.Scroll{TestID: "mobile-files-scroll",
+			Style: core.Style{MaxHeight: core.Pt(420), MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
+				core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}))
+	}
+	return core.View{Style: core.Style{Gap: 4, MinHeight: core.Pt(0), FlexShrink: 1}, Children: body}
 }
 
 // fileSheet shows one file's text.

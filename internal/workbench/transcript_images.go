@@ -67,7 +67,7 @@ func nestedToolRuns(summary *piNestedCalls) []toolRun {
 			status, isError = chat.Failed, true
 		}
 		run := toolRun{CallID: call.ID, Name: call.Name, Action: action, Detail: detail,
-			Status: status, IsError: isError, DurationMs: call.DurationMs}
+			filePaths: toolFileArgs(call.Arguments), Status: status, IsError: isError, DurationMs: call.DurationMs}
 		if call.Error != "" {
 			run.Output = call.Error
 		}
@@ -82,7 +82,9 @@ func toolRunFromResult(m piMessage) toolRun {
 	if m.IsError {
 		status = chat.Failed
 	}
-	return toolRun{CallID: m.ToolCallID, Name: m.ToolName, Output: strings.TrimSpace(piBlockText(blocks)),
-		Images: piBlockImages(blocks), Ask: askResultFromDetails(m.ToolName, m.Details), NestedRuns: nestedToolRuns(m.NestedCalls), filePaths: toolFileArgs(m.Details),
+	run := toolRun{CallID: m.ToolCallID, Name: m.ToolName, Output: strings.TrimSpace(piBlockText(blocks)),
+		Images: piBlockImages(blocks), NestedRuns: nestedToolRuns(m.NestedCalls), filePaths: toolFileArgs(m.Details),
 		IsError: m.IsError, DurationMs: m.DurationMs, Status: status}
+	run.withDetails(m.Details)
+	return run
 }

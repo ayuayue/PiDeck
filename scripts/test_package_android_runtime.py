@@ -266,6 +266,26 @@ class SourceTests(OfflineCase):
             with self.subTest(wrong=wrong), self.assertRaises(ValueError):
                 sources.verify(path, wrong)
 
+    def test_downloader_retries_only_bounded_transport_failures(self):
+        downloader = sources.Downloader(self.root / "retry-cache")
+        response = mock.MagicMock()
+        response.__enter__.return_value = response
+        response.geturl.return_value = "https://example.invalid/input"
+        response.status = 200
+        response.headers = {"Content-Length": "4"}
+        response.read.side_effect = [b"data", b""]
+        downloader.opener = mock.Mock()
+        downloader.opener.open.side_effect = [TimeoutError("read timed out"), response]
+        path, _ = downloader.get("https://example.invalid/input", "input", hashlib.sha256(b"data").hexdigest())
+        self.assertEqual(path.read_bytes(), b"data")
+        self.assertEqual(downloader.opener.open.call_count, 2)
+        self.assertEqual(sorted(p.name for p in downloader.cache.iterdir()), ["input"])
+        downloader.opener.open.reset_mock()
+        downloader.opener.open.side_effect = TimeoutError("read timed out")
+        with self.assertRaisesRegex(ValueError, "Download failed for missing"):
+            downloader.get("https://example.invalid/missing", "missing")
+        self.assertEqual(downloader.opener.open.call_count, 3)
+
     def test_downloader_cache_and_hash_failure_without_network(self):
         cache = self.root / "cache"
         downloader = sources.Downloader(cache)

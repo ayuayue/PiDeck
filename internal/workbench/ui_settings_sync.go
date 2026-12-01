@@ -147,17 +147,24 @@ func (a *app) restoreSyncedSettings(form *settingsSyncForm) {
 		return
 	}
 	form.busy.Set(true)
+	st, cx := a.st, a.cx
+	before := a.currentSettingsFiles()
+	restore := &app{st: st}
 	go func() {
-		a.st.writeMu.Lock()
-		err := a.applySettingsArchive(archive)
+		st.writeMu.Lock()
+		err := restore.applySettingsArchive(archive)
 		if err == nil {
 			if containsRestoredConfig(archive) {
-				err = a.st.reload()
+				err = st.reload()
 			}
 		}
-		a.st.writeMu.Unlock()
-		a.cx.Post(func() {
-			if a.settingsSync.GetUntracked() != form {
+		var files importedSettingsFiles
+		if err == nil {
+			files = restore.readImportedSettingsFiles()
+		}
+		st.writeMu.Unlock()
+		cx.Post(func() {
+			if a.st != st || a.settingsSync.GetUntracked() != form {
 				return
 			}
 			form.busy.Set(false)
@@ -167,7 +174,7 @@ func (a *app) restoreSyncedSettings(form *settingsSyncForm) {
 			}
 			form.archive = nil
 			a.closeSettingsSync()
-			a.reloadSettingsAfterImport()
+			a.reloadSettingsAfterImport(before, files)
 		})
 	}()
 }

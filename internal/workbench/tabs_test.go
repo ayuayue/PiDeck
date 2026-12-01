@@ -14,7 +14,7 @@ import (
 )
 
 func TestTabMenuTranslations(t *testing.T) {
-	for _, key := range []string{"关闭标签页", "关闭多个标签", "关闭其他标签", "关闭左侧标签", "关闭右侧标签", "关闭非活动标签", "关闭全部标签"} {
+	for _, key := range []string{"固定标签页", "取消固定", "关闭标签页", "关闭多个标签", "关闭其他标签", "关闭左侧标签", "关闭右侧标签", "关闭非活动标签", "关闭本项目的标签", "关闭其他项目的标签", "管理标签页", "关闭全部标签"} {
 		if apptext.Catalogs[apptext.LangEnUS][key] == "" || apptext.Catalogs[apptext.LangZhTW][key] == "" {
 			t.Fatalf("%q has no en-US or zh-TW translation", key)
 		}
@@ -72,6 +72,45 @@ func TestCloseTabsLeftAndInactive(t *testing.T) {
 	screen.Settle()
 	if got := strings.Join(built.tabs.GetUntracked(), ","); got != "tab-c" {
 		t.Fatalf("after closeInactiveTabs = %q, want only the active tab-c", got)
+	}
+}
+
+// TestCloseProjectTabs closes by project: the tabs of the asking tab's
+// project, then the tabs of every project but its own.
+func TestCloseProjectTabs(t *testing.T) {
+	first, second := t.TempDir(), t.TempDir()
+	built, screen := railFixture(t, first, second)
+	waitProjects(t, screen, 2)
+	screen.Post(func() {
+		for _, p := range []struct {
+			dir string
+			ids []string
+		}{{first, []string{"a1", "a2"}}, {second, []string{"b1", "b2"}}} {
+			ws := built.workspaceOf(p.dir)
+			var list []*session
+			for _, id := range p.ids {
+				list = append(list, built.blankSession(id, ws, id))
+				built.addTab(id)
+			}
+			ws.Sessions.Set(list)
+		}
+		built.selectSession(built.byID["a1"])
+	})
+	screen.Settle()
+	screen.Press("id:tabs-menu")
+	screen.WaitFor("text:关闭本项目的标签", 5*time.Second)
+	screen.WaitFor("text:会话管理…", 5*time.Second)
+	screen.Key("escape")
+	screen.Settle()
+	screen.Post(func() { built.closeProjectTabs("b1", true) })
+	screen.Settle()
+	if got := strings.Join(built.tabs.GetUntracked(), ","); got != "b1,b2" {
+		t.Fatalf("after closing other projects' tabs = %q, want b1,b2", got)
+	}
+	screen.Post(func() { built.closeProjectTabs("b2", false) })
+	screen.Settle()
+	if got := built.tabs.GetUntracked(); len(got) != 0 {
+		t.Fatalf("after closing this project's tabs = %v, want none", got)
 	}
 }
 

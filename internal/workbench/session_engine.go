@@ -276,9 +276,9 @@ func (a *app) historyReady(s *session) {
 // compacted session (whose file holds more than its context) needs.
 func (a *app) historyFromPi(s *session, history []turn, items []todoItem) {
 	if len(history) > 0 {
-		// A cold send is accepted before get_messages finishes. That prompt
-		// is not in pi yet and must survive replacement by its older history.
-		if len(s.waiters) > 0 {
+		// A cold send can still be preparing its prompt or waiting for pi.
+		// It must survive replacement by pi's older history in either case.
+		if s.pendingPrompt != nil || len(s.waiters) > 0 {
 			for _, pending := range s.turns.GetUntracked() {
 				if pending.running() {
 					history = append(history, pending)
@@ -409,6 +409,7 @@ func (a *app) failSession(s *session, why string) {
 	s.readySig.Set(false)
 	s.runningSig.Set(false)
 	s.status.Set(statusFailed)
+	a.pauseFailedGoal(s)
 	s.notice.Set(why)
 	s.waiters = nil
 	s.turns.Update(func(ts []turn) []turn {
@@ -459,6 +460,7 @@ func (a *app) onPiExit(s *session, generation uint64, err error) {
 		}
 		why := err.Error()
 		s.status.Set(statusFailed)
+		a.pauseFailedGoal(s)
 		s.notice.Set("pi 进程退出了：" + why)
 		s.turns.Update(func(ts []turn) []turn {
 			for i := len(ts) - 1; i >= 0; i-- {

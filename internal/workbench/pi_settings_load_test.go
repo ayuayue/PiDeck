@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
 func piSettingsLoadTestApp(t *testing.T) (*app, <-chan func()) {
@@ -48,15 +50,17 @@ func TestPiSettingsLoadPublishesOnPost(t *testing.T) {
 	draft := a.piDraft(a.cx, "defaultModel", "")
 	expanded := a.piSettingExpanded(a.cx, "group:test", true)
 	a.loadPiSettings()
-	if a.piSet.Loaded || a.piSet.QuietStartup || a.piSetErr != "previous notice" || a.piSetRev.GetUntracked() != 0 {
+	if a.piSet.Loaded || a.piSet.QuietStartup || a.piSetErr != "previous notice" || a.piSetLoad == nil || a.piSetRev.GetUntracked() != 1 {
 		t.Fatal("loadPiSettings published synchronously instead of waiting for Post")
 	}
 	result := nextPiSettingsLoadPost(t, posts)
 	if a.piSet.Loaded {
 		t.Fatal("worker changed settings before its Post was delivered")
 	}
+	// The graph must publish the worker snapshot even if the file changes again.
+	writePiSettingsLoadFile(t, dir, `{"defaultModel":"after"}`)
 	result()
-	if !a.piSet.Loaded || !a.piSet.QuietStartup || a.piSet.DefaultThinking != "medium" || a.piSet.Values["defaultModel"] != "loaded" || a.piSetErr != "" || a.piSetRev.GetUntracked() != 1 {
+	if a.piSetLoad != nil || !a.piSet.Loaded || !a.piSet.QuietStartup || a.piSet.DefaultThinking != "medium" || a.piSet.Values["defaultModel"] != "loaded" || a.piSetErr != "" || a.piSetRev.GetUntracked() != 2 {
 		t.Fatalf("posted settings = %+v, error=%q, revision=%d", a.piSet, a.piSetErr, a.piSetRev.GetUntracked())
 	}
 	if a.piSet.Drafts["defaultModel"] != draft || a.piSet.Expanded["group:test"] != expanded {
@@ -75,12 +79,12 @@ func TestPiSettingsLoadCoalescesPendingReads(t *testing.T) {
 	a.loadPiSettings()
 	a.loadPiSettings()
 	first()
-	if a.piSet.Values["defaultModel"] != "first" || a.piSetRev.GetUntracked() != 1 {
+	if a.piSet.Values["defaultModel"] != "first" || a.piSetRev.GetUntracked() != 2 {
 		t.Fatal("duplicate calls invalidated the pending read")
 	}
 	a.loadPiSettings()
 	nextPiSettingsLoadPost(t, posts)()
-	if a.piSet.Values["defaultModel"] != "second" || a.piSetRev.GetUntracked() != 2 {
+	if a.piSet.Values["defaultModel"] != "second" || a.piSetRev.GetUntracked() != 4 {
 		t.Fatal("completed read prevented a later explicit reload")
 	}
 }
@@ -143,8 +147,16 @@ func TestPiSettingsLoadDefaultsAndErrors(t *testing.T) {
 			if kind == "invalid-json" && !strings.Contains(a.piSetErr, "settings.json 不是有效的 JSON") {
 				t.Fatalf("JSON read error = %q", a.piSetErr)
 			}
-			if a.piSetRev.GetUntracked() != 1 {
-				t.Fatalf("read revision = %d, want 1", a.piSetRev.GetUntracked())
+			if a.piSetRev.GetUntracked() != 2 {
+				t.Fatalf("read revision = %d, want 2", a.piSetRev.GetUntracked())
+			}
+			if kind == "invalid-json" {
+				writePiSettingsLoadFile(t, dir, `{"defaultModel":"recovered"}`)
+				a.loadPiSettings()
+				nextPiSettingsLoadPost(t, posts)()
+				if a.piSetLoad != nil || a.piSetErr != "" || a.piSet.Values["defaultModel"] != "recovered" {
+					t.Fatalf("read retry did not recover: loaded=%v settings=%+v error=%q", a.piSetLoad == nil, a.piSet, a.piSetErr)
+				}
 			}
 		})
 	}
@@ -196,7 +208,11 @@ func TestPiSettingsLoadRejectsPreviousSource(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			oldDir, latestDir := t.TempDir(), t.TempDir()
-			writePiSettingsLoadFile(t, oldDir, "{")
+			oldBody := "{"
+			if oldFirst {
+				oldBody = `{"defaultModel":"stale"}`
+			}
+			writePiSettingsLoadFile(t, oldDir, oldBody)
 			writePiSettingsLoadFile(t, latestDir, `{"defaultModel":"latest"}`)
 			t.Setenv("PIDECK_V2_PI_CONFIG", oldDir)
 			a, posts := piSettingsLoadTestApp(t)
@@ -207,7 +223,7 @@ func TestPiSettingsLoadRejectsPreviousSource(t *testing.T) {
 			latest := nextPiSettingsLoadPost(t, posts)
 			if oldFirst {
 				old()
-				if a.piSet.Loaded || a.piSetErr != "" || a.piSetRev.GetUntracked() != 0 {
+				if a.piSet.Loaded || a.piSetErr != "" || a.piSetLoad == nil || a.piSetRev.GetUntracked() != 2 {
 					t.Fatal("previous source published while the latest read was pending")
 				}
 			}
@@ -215,7 +231,7 @@ func TestPiSettingsLoadRejectsPreviousSource(t *testing.T) {
 			if !oldFirst {
 				old()
 			}
-			if a.piSet.Values["defaultModel"] != "latest" || a.piSetErr != "" || a.piSetRev.GetUntracked() != 1 {
+			if a.piSet.Values["defaultModel"] != "latest" || a.piSetErr != "" || a.piSetLoad != nil || a.piSetRev.GetUntracked() != 3 {
 				t.Fatalf("previous source replaced latest settings: %+v, error=%q, revision=%d", a.piSet, a.piSetErr, a.piSetRev.GetUntracked())
 			}
 		})
@@ -286,7 +302,65 @@ func TestPiSettingsLoadDropsChangedSourceWithoutReload(t *testing.T) {
 	old := nextPiSettingsLoadPost(t, posts)
 	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 	old()
-	if a.piSet.Loaded || a.piSetRev.GetUntracked() != 0 || a.piSet.Values["defaultModel"] != "" {
+	if a.piSet.Loaded || a.piSetLoad != nil || a.piSetRev.GetUntracked() != 2 || a.piSet.Values["defaultModel"] != "" {
 		t.Fatal("read published after its configuration source changed")
+	}
+}
+
+func TestPiSettingsAsyncReadKeepsDraft(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIDECK_V2_PI_CONFIG", dir)
+	t.Cleanup(configWrites.Wait)
+	writePiSettingsLoadFile(t, dir, `{"quietStartup":true,"defaultProvider":"disk-provider"}`)
+	var a *app
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(viewkit.Theme())
+		a = &app{cx: cx, piSet: piSettingsFromRoot(nil, false), piSetRev: core.NewSignal(cx, 0)}
+		return a.settingsPi()
+	}, nsgotest.Size(960, 740), nsgotest.Idiom(core.IdiomDesktop))
+	id := "id:" + piSettingID("defaultProvider")
+	screen.WaitFor(id, 5*time.Second)
+	screen.Type(id, "draft-provider")
+	before := screen.Find(id).ID
+	complete := holdFormCompletion(t, screen, a, a.loadPiSettings)
+	if screen.Enabled("id:pi-settings-reload") {
+		t.Fatal("reload button remains enabled while reading settings")
+	}
+	complete()
+	field := screen.Find(id)
+	if !screen.Enabled("id:pi-settings-reload") || field.ID != before || field.Text != "draft-provider" || !field.Focused {
+		t.Fatalf("settings reload interrupted the input: id=%v want=%v text=%q focused=%t", field.ID, before, field.Text, field.Focused)
+	}
+	if !a.piSet.QuietStartup || a.piSet.Values["defaultProvider"] != "disk-provider" {
+		t.Fatalf("settings reload did not publish the file: %+v", a.piSet)
+	}
+	screen.Screenshot("ui-audit/pi-settings-async-read")
+}
+
+func TestPiSettingsReadKeepsInvalidNumberDraft(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PIDECK_V2_PI_CONFIG", dir)
+	writePiSettingsLoadFile(t, dir, `{"retry":{"maxRetries":9}}`)
+	spec, ok := piSettingSpecByPath("retry.maxRetries")
+	if !ok {
+		t.Fatal("retry setting missing")
+	}
+	screen, a := piHelpRowScreen(t, spec, 420)
+	id := "id:" + piSettingID(spec.Path)
+	screen.Clear(id)
+	screen.Type(id, "1.5")
+	before := screen.Find(id).ID
+	complete := holdFormCompletion(t, screen, a, a.loadPiSettings)
+	complete()
+	if !screen.Find(id).Focused {
+		t.Fatal("reload moved focus away from the numeric draft")
+	}
+	screen.Submit(id)
+	field := screen.Find(id)
+	if field.ID != before || field.Text != "1.5" || a.piSet.RetryMax != 9 {
+		t.Fatalf("reload lost an invalid numeric draft: id=%v want=%v text=%q focused=%t retry=%d", field.ID, before, field.Text, field.Focused, a.piSet.RetryMax)
+	}
+	if !screen.Exists("id:" + piSettingID(spec.Path) + "-error") {
+		t.Fatal("invalid draft could not report its error after reload")
 	}
 }

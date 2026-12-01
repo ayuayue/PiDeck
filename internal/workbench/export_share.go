@@ -31,7 +31,7 @@ func (a *app) shareExportSecrets() []string {
 		return nil
 	}
 	c := a.st.config()
-	return []string{c.RemoteToken, c.RemoteRelayKey, c.VoiceAccessToken, c.FeishuWebhook, c.FeishuSecret, c.FeishuVerifyToken}
+	return []string{c.RemoteToken, c.RemoteRelayKey, c.FeishuWebhook, c.FeishuSecret, c.FeishuVerifyToken}
 }
 
 // Build a new document from conversation text. Metadata, tool results,

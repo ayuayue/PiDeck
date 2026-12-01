@@ -16,18 +16,19 @@ func (a *app) sessionRunMenuItems(sess func() *session) []core.Node {
 		if s == nil {
 			return nil
 		}
-		label, icon := "启动 Agent", lucide.Play
+		colors := ui.ColorsOf(cx)
+		label, icon, tint := "启动 Agent", lucide.Play, colors.Up
 		if s.hasAgent() {
-			label, icon = "重启 Agent", lucide.RefreshCw
+			label, icon, tint = "重启 Agent", lucide.RefreshCw, colors.Warn
 		}
-		primary := a.menuRow(cx, icon, label, "", false, func() { a.askRestartAgent(sess()) })
-		primary.Disabled = func() bool { return !sess().canControlAgent() }
-		stop := a.menuRow(cx, lucide.Square, "停止当前运行", "", false, func() { a.stop(sess()) })
-		stop.Disabled = func() bool { return !sess().canControlAgent() || !sess().busy() }
-		reload := a.menuRow(cx, lucide.ListRestart, "重新读取会话", "", false, func() { a.reloadSession(sess()) })
-		reload.Disabled = func() bool { return !sess().canReloadSession() }
-		close := a.menuRow(cx, lucide.Power, "关闭 Agent", "", false, func() { a.askCloseAgent(sess()) })
-		close.Disabled = func() bool { return !sess().canControlAgent() || !sess().hasAgent() }
+		primary := ui.MenuItem{Text: apptext.T(label), Leading: ui.Icon(icon, 13.5, tint),
+			Disabled: func() bool { return !sess().canControlAgent() }, OnSelect: func() { a.askRestartAgent(sess()) }}
+		stop := ui.MenuItem{Text: apptext.T("停止当前运行"), Leading: ui.Icon(lucide.Square, 13.5, colors.Danger),
+			Disabled: func() bool { return !sess().canControlAgent() || !sess().busy() }, OnSelect: func() { a.stop(sess()) }}
+		reload := ui.MenuItem{Text: apptext.T("重新读取会话"), Leading: ui.Icon(lucide.ListRestart, 13.5, colors.Info),
+			Disabled: func() bool { return !sess().canReloadSession() }, OnSelect: func() { a.reloadSession(sess()) }}
+		close := ui.MenuItem{Text: apptext.T("关闭 Agent"), Leading: ui.Icon(lucide.Power, 13.5, colors.Danger),
+			Disabled: func() bool { return !sess().canControlAgent() || !sess().hasAgent() }, OnSelect: func() { a.askCloseAgent(sess()) }}
 		return core.View{Children: []core.Node{primary, stop, reload, close}}
 	})}
 }
@@ -39,11 +40,12 @@ func (a *app) sessionToolbar() core.Node {
 		if s == nil || (a.paneVisible() && !a.filePaneVisible()) {
 			return nil
 		}
+		colors := ui.ColorsOf(cx)
 		return core.View{TestID: "session-toolbar", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, FlexShrink: 0}, Children: []core.Node{
 			core.Dynamic(func(cx *core.Scope) core.Node {
-				label, icon := "启动 Agent", lucide.Play
+				label, icon, tint := "启动 Agent", lucide.Play, colors.Up
 				if s.hasAgent() {
-					label, icon = "重启 Agent", lucide.RefreshCw
+					label, icon, tint = "重启 Agent", lucide.RefreshCw, colors.Warn
 				}
 				if s.agentStopping {
 					label = "正在关闭 Agent…"
@@ -51,10 +53,10 @@ func (a *app) sessionToolbar() core.Node {
 						label = "正在重启 Agent…"
 					}
 				}
-				return hint(label, ui.IconButton{Icon: icon, Label: apptext.T(label), TestID: "session-agent-toggle", Size: 28, IconSize: 14,
+				return hint(label, ui.IconButton{Icon: icon, Label: apptext.T(label), TestID: "session-agent-toggle", Size: 28, IconSize: 14, Tint: tint,
 					Disabled: func() bool { return !s.canControlAgent() }, OnPress: func() { a.askRestartAgent(s) }})
 			}),
-			hint("重新读取会话", ui.IconButton{Icon: lucide.ListRestart, Label: apptext.T("重新读取会话"), TestID: "session-reload", Size: 28, IconSize: 14,
+			hint("重新读取会话", ui.IconButton{Icon: lucide.ListRestart, Label: apptext.T("重新读取会话"), TestID: "session-reload", Size: 28, IconSize: 14, Tint: colors.Info,
 				Disabled: func() bool { return !s.canReloadSession() }, OnPress: func() { a.reloadSession(s) }}),
 			ui.Menu{Placement: core.PlaceBottom, Align: core.AlignEnd, TestID: "session-actions",
 				Trigger:  ui.Button{Icon: lucide.Ellipsis, Label: apptext.T("更多会话操作"), Variant: ui.ButtonGhost, Side: 28, IconSize: 14},

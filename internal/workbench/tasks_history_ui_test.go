@@ -44,6 +44,9 @@ func TestTaskRunHistoryKeepsFailureReadable(t *testing.T) {
 					taskRuns: []taskRun{
 						{ID: "failed", TaskID: "review", TaskName: "每日产品巡检与界面优化", Status: taskFailed,
 							StartedAt: started, Error: detail},
+						// Two full failures overflow the redesigned full-height history too.
+						{ID: "retry", TaskID: "review", TaskName: "巡检重试", Status: taskFailed,
+							StartedAt: started.Add(-30 * time.Minute), Error: strings.Repeat("另一段完整的启动失败诊断信息。", 40)},
 						{ID: "ok", TaskID: "summary", TaskName: "生成工作总结", Status: taskOK,
 							StartedAt: started.Add(-time.Hour), SessionID: "summary-session"},
 					},

@@ -51,6 +51,7 @@ func taskFormFixture(t *testing.T, width, height core.Points, projects int, dark
 		return core.View{Style: ui.FillRest.Merge(core.Style{FontFamily: cx.Theme().Sans}), Children: []core.Node{built.taskFormDialog()}}
 	}, nsgotest.Size(width, height), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}))
 	screen.WaitFor("id:task-form", 5*time.Second)
+	t.Cleanup(taskWrites.Wait)
 	return screen, built
 }
 

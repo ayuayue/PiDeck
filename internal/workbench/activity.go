@@ -9,6 +9,39 @@ import (
 
 const activityLimit = 100
 
+const (
+	recentLimit    = 20
+	recentPageSize = 10
+)
+
+// recentSessions is the sessions that changed last, from every project and
+// the chat, newest first and at most recentLimit; archived ones stay out,
+// as they do in the rail. It reads the lists already loaded and never a
+// folder, so it is safe on the render path.
+func (a *app) recentSessions(query string) []*session {
+	seen := map[string]bool{}
+	var list []*session
+	for _, ws := range a.workspaces.Get() {
+		for _, group := range [][]*session{ws.Sessions.Get(), ws.Pi.Get()} {
+			for _, s := range group {
+				if s == nil || s.deleting || seen[s.ID] || a.sessionArchived(s.ID) {
+					continue
+				}
+				seen[s.ID] = true
+				if query != "" && !containsQuery(s.title.Get(), query) {
+					continue
+				}
+				list = append(list, s)
+			}
+		}
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].updated.Get().After(list[j].updated.Get()) })
+	if len(list) > recentLimit {
+		list = list[:recentLimit]
+	}
+	return list
+}
+
 // activityItem is a live session that needs attention or is still running.
 // The session signals stay authoritative; this is only an ordered view.
 type activityItem struct {

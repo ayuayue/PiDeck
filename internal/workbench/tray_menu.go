@@ -10,7 +10,6 @@ package workbench
 // ones current then.
 
 import (
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -250,20 +249,22 @@ func traySessionLabel(title, project string) string {
 	return title + " · " + project
 }
 
-// openDataFolder shows the app's own folder.
+// openDataFolder shows the app's own folder. It goes through openFolder so
+// the platform opens the folder itself: a file: URL opens nothing at all on
+// a Windows machine without a handler for the scheme, which is what a tray
+// item that "does nothing" looked like.
 func (a *app) openDataFolder() {
 	if a.st == nil || a.st.dir == "" {
 		return
 	}
-	a.cx.OpenURL(fileURL(a.st.dir), nil)
+	a.openFolder(localTarget, a.st.dir)
 }
 
 // openLogsFolder shows where the app's logs are written.
 func (a *app) openLogsFolder() {
-	if a.st == nil || a.st.dir == "" {
-		return
+	if dir := a.diagDir(); dir != "" {
+		a.openFolder(localTarget, dir)
 	}
-	a.cx.OpenURL(fileURL(filepath.Join(a.st.dir, "logs")), nil)
 }
 
 // restartApp relaunches the app, keeping the quit path's cleanup.

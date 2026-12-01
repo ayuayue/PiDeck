@@ -1,12 +1,18 @@
-name: Android local runtime preview
+name: Android local runtime
 
 on:
   workflow_dispatch:
     inputs:
       release:
-        description: Planned release tag (artifacts are uploaded, never published)
+        description: Runtime release tag (the phone build defaults to android-runtime-v1)
         required: true
+        default: 'android-runtime-v1'
         type: string
+      publish:
+        description: Publish the verified runtime ZIP, manifest and corresponding source for phone downloads
+        required: true
+        default: false
+        type: boolean
       node_version:
         description: Exact official Node version
         required: true
@@ -37,6 +43,7 @@ jobs:
           node --test extensions/mobile_phone.test.mjs
           python3 -B -m unittest discover -s scripts -p 'test_package_android_runtime.py'
           python3 -B -m unittest discover -s scripts -p 'test_build_android_runtime.py'
+          python3 -B -m unittest discover -s scripts -p 'test_build_android_local.py'
           python3 -B -m unittest discover -s scripts -p 'test_android_runtime_device_runner.py'
           python3 -B -m unittest discover -s scripts -p 'test_verify_android_runtime.py'
       - name: Build only the Linux ARM64 host
@@ -64,12 +71,18 @@ jobs:
             --runtime-manifest dist/android-runtime/artifacts/runtime.json \
             --sdk "$ANDROID_SDK_ROOT" --java-home "$JAVA_HOME" \
             --output dist/android-runtime/artifacts/PiDeck-Runtime-android-arm64.apk
+      - name: Build the single local and remote APK (debug signature)
+        run: |
+          python3 -B scripts/build_android_local.py \
+            --runtime-manifest dist/android-runtime/artifacts/runtime.json \
+            --sdk "$ANDROID_SDK_ROOT" --java-home "$JAVA_HOME"
       - name: Verify artifact consistency and record unrun device acceptance
         run: |
           python3 -B scripts/verify_android_runtime.py \
             --artifacts dist/android-runtime/artifacts \
             --host dist/android-runtime/pideck-mobile-host \
             --phone-extension extensions/mobile_phone.mjs \
+            --main-apk dist/android-runtime/artifacts/PiDeck-Local-android-arm64.apk \
             --output dist/android-runtime/artifacts/verification.json
       - name: Upload preview artifacts and exact corresponding source
         uses: actions/upload-artifact@v4
@@ -85,3 +98,67 @@ jobs:
             dist/android-runtime/artifacts/*.sha256
             dist/android-runtime/artifacts/SHA256SUMS
             dist/android-runtime/artifacts/sources/
+
+  publish:
+    if: ${{ inputs.publish }}
+    needs: runtime
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test release mirror selection
+        run: node --test scripts/sync-release-to-atomgit.test.mjs
+      - uses: actions/download-artifact@v4
+        with:
+          name: PiDeck-Android-Runtime-preview
+          path: runtime-release
+      - name: Prepare corresponding source and download checksums
+        working-directory: runtime-release
+        shell: python
+        run: |
+          import hashlib
+          from pathlib import Path
+          import zipfile
+          with zipfile.ZipFile('PiDeck-Runtime-sources.zip', 'w', zipfile.ZIP_DEFLATED) as archive:
+              for path in sorted(Path('sources').rglob('*')):
+                  if path.is_file():
+                      archive.write(path, path.as_posix())
+              for directory in ['cmd/pideck-mobile-host', 'internal/mobilehost', 'runtime/android']:
+                  for path in sorted((Path('..') / directory).rglob('*')):
+                      if path.is_file() and '__pycache__' not in path.parts:
+                          archive.write(path, 'pideck/' + path.relative_to('..').as_posix())
+              for name in ['go.mod', 'go.sum', 'LICENSE', 'extensions/mobile_phone.mjs']:
+                  path = Path('..') / name
+                  if path.is_file():
+                      archive.write(path, 'pideck/' + name)
+          files = ['PiDeck-Runtime-linux-arm64.zip', 'PiDeck-Runtime-sources.zip',
+                   'runtime.json', 'runtime-build-info.json', 'runtime-sources.json', 'LICENSES.md']
+          with open('SHA256SUMS', 'w', encoding='utf-8') as output:
+              for name in files:
+                  with open(name, 'rb') as source:
+                      digest = hashlib.file_digest(source, 'sha256').hexdigest()
+                  output.write(f'{digest}  {name}\n')
+      - name: Create a new runtime release (never overwrite an existing tag)
+        working-directory: runtime-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUNTIME_RELEASE: ${{ inputs.release }}
+        run: |
+          gh release create "$RUNTIME_RELEASE" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "Android runtime $RUNTIME_RELEASE" \
+            --notes 'Runtime downloaded by the Android app on first installation. Includes corresponding source and SHA-256 checksums. ARM64 device acceptance is pending.' \
+            PiDeck-Runtime-linux-arm64.zip PiDeck-Runtime-sources.zip \
+            runtime.json runtime-build-info.json runtime-sources.json LICENSES.md SHA256SUMS
+      - name: Mirror runtime and corresponding source to AtomGit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          RUNTIME_RELEASE: ${{ inputs.release }}
+        run: |
+          node scripts/sync-release-to-atomgit.mjs --tags "$RUNTIME_RELEASE" \
+            --gh-repo "$GITHUB_REPOSITORY" --atomgit-repo ayuayue/PiDeck

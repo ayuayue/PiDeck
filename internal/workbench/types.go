@@ -81,8 +81,8 @@ type toolRun struct {
 	Ask       *askToolResult     `json:"-"`
 	filePaths []string           // complete local references, derived from arguments/results
 	Images    []remotewire.Image `json:",omitempty"`
-	// Diff is what an edit changed, as lines beginning with - or +, and
-	// Added/Removed count them.
+	// Diff retains the tool's recorded unified patch (or its legacy display
+	// diff); Added/Removed count changed lines, not patch headers.
 	Diff    string
 	Added   int
 	Removed int
@@ -95,39 +95,6 @@ type toolRun struct {
 	IsError    bool
 	Start      time.Time
 	DurationMs int64
-}
-
-// fileChange is one file a turn's tools edited or wrote, with the lines
-// they added and removed when the tool reported them.
-type fileChange struct {
-	Path    string
-	Added   int
-	Removed int
-	Count   int
-}
-
-// turnChanges merges the files a turn's tools edited or wrote, in the
-// order they first appear.
-func turnChanges(t turn) []fileChange {
-	var out []fileChange
-	at := map[string]int{}
-	for _, st := range t.Steps {
-		for _, run := range st.Tools {
-			if run.Detail == "" || (run.Action != "编辑" && run.Action != "写入") {
-				continue
-			}
-			ix, ok := at[run.Detail]
-			if !ok {
-				ix = len(out)
-				at[run.Detail] = ix
-				out = append(out, fileChange{Path: run.Detail})
-			}
-			out[ix].Added += run.Added
-			out[ix].Removed += run.Removed
-			out[ix].Count++
-		}
-	}
-	return out
 }
 
 // toolDetails is a tool result's details, as the tools that use them send.
@@ -155,25 +122,25 @@ func (r *toolRun) withDetails(raw json.RawMessage) {
 	if json.Unmarshal(raw, &d) != nil {
 		return
 	}
-	diff := d.Diff
-	if diff == "" && d.Patch != "" {
-		for _, line := range strings.Split(d.Patch, "\n") {
-			if strings.HasPrefix(line, "---") || strings.HasPrefix(line, "+++") || strings.HasPrefix(line, "@@") {
-				continue
-			}
-			if line != "" {
-				diff += line + "\n"
-			}
-		}
+	diff := d.Patch
+	if diff == "" {
+		diff = d.Diff
 	}
 	if diff != "" {
 		r.Diff = strings.TrimRight(diff, "\n")
-		for _, line := range strings.Split(r.Diff, "\n") {
-			switch {
-			case strings.HasPrefix(line, "+"):
-				r.Added++
-			case strings.HasPrefix(line, "-"):
-				r.Removed++
+		r.Added, r.Removed = 0, 0
+		if files := recordedFilePatches(r.Diff); len(files) > 0 {
+			for _, file := range files {
+				r.Added += file.Added
+				r.Removed += file.Removed
+			}
+		} else {
+			for _, line := range strings.Split(r.Diff, "\n") {
+				if strings.HasPrefix(line, "+") {
+					r.Added++
+				} else if strings.HasPrefix(line, "-") {
+					r.Removed++
+				}
 			}
 		}
 	}

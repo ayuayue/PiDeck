@@ -99,7 +99,7 @@ func (a *app) chatSurface(cx *core.Scope, s *session, selection *chatSelection) 
 	size := core.NewSignal(cx, core.Size{})
 	column := func() core.Length { return a.chatColumnWidth(size.Get().Width) }
 	start := core.NewMemo(cx, func() bool {
-		return len(s.turns.Get()) == 0 && (s.loaded.Get() || s.status.Get() == statusFailed)
+		return len(s.turns.Get()) == 0 && s.showingAsk() == nil && (s.loaded.Get() || s.status.Get() == statusFailed)
 	}).Get
 	var editor core.Ref
 	// Moving the mounted input preserves its native caret, focus, and draft.
@@ -205,6 +205,32 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 		contentHeight := core.NewSignal(cx, max(core.Points(48), line+4))
 		attachmentsHeight := core.NewSignal(cx, core.Points(0))
 		focused, dragging := core.NewSignal(cx, false), core.NewSignal(cx, false)
+		var pendingSend func()
+		finishSend := func() {
+			if pendingSend == nil || focused.GetUntracked() || composingText(s) != "" {
+				return
+			}
+			send := pendingSend
+			pendingSend = nil
+			send()
+			if a.active() == s {
+				ref.Focus()
+			}
+		}
+		// Blur commits the native IME before its change/end/blur reports.
+		// Never send a composing substring in place of the whole field.
+		s.commitDraft = func(send func()) bool {
+			if pendingSend != nil {
+				return true
+			}
+			if !focused.GetUntracked() && composingText(s) == "" {
+				return false
+			}
+			pendingSend = send
+			ref.Blur()
+			return true
+		}
+		cx.Cleanup(func() { s.commitDraft, pendingSend = nil, nil })
 		controlsWidth := core.NewSignal(cx, core.Points(0))
 		trailingWidth := core.NewSignal(cx, core.Points(0))
 		textScroll := core.NewSignal(cx, core.Points(0))
@@ -219,7 +245,7 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 		}
 		empty := func() bool { return strings.TrimSpace(s.draft.Get()) == "" }
 		hasMessage := func() bool {
-			return !empty() || len(s.images.Get()) > 0 || pastedTextComposing(s) != "" || len(pastedFiles(s)) > 0
+			return !empty() || len(s.images.Get()) > 0 || composingText(s) != "" || len(pastedFiles(s)) > 0
 		}
 		imageBusy := func() bool { return a.aiBusy.Get() == "image" }
 		shell := func() (string, bool) {
@@ -236,7 +262,7 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 				return script != "" && len(s.images.Get()) == 0
 			}
 			if modeOn(s, modeImage) {
-				return !empty() && !imageBusy()
+				return (!empty() || composingText(s) != "") && !imageBusy()
 			}
 			// A picture, dictation still in the input method, or a long
 			// paste is a message of its own.
@@ -249,17 +275,7 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 		}
 		suggest, listed := core.NewSuggest(cx, core.SuggestOptions{}), core.NewSignal(cx, false)
 		var shown []composerSuggestion
-		editor := base.Input{Ref: ref, Value: s.draft.Get, OnChange: func(text string) {
-			// The commit of a composition Send already took lands nowhere.
-			if s.sentComposition != "" {
-				if text == s.sentComposition {
-					s.sentComposition = ""
-					clearComposing(s)
-					s.draft.Set("")
-					return
-				}
-				s.sentComposition = ""
-			}
+		change := func(text string) {
 			// A long paste is a chip, not field text: undo the edit that
 			// put it here.
 			if chunk := s.pendingPaste; chunk != "" {
@@ -271,9 +287,11 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 			}
 			s.draft.Set(text)
 			a.scheduleSessionPrewarm(s)
-		}, Multiline: true, SubmitBehavior: core.SubmitBehaviorSubmit,
+		}
+		editor := base.Input{Ref: ref, Value: s.draft.Get, OnChange: change,
+			Multiline: true, SubmitBehavior: core.SubmitBehaviorSubmit,
 			Label: apptext.T("消息"), PlaceholderFunc: a.composerPlaceholder(s), TestID: "composer", Suggest: suggest,
-			OnSubmit: func(string) { send() },
+			OnSubmit: func(text string) { change(text); send() },
 			OnPaste:  func(e core.PasteEvent) { a.pasteInto(s, e) },
 			OnCompositionChange: func(c core.Composition) {
 				if c.Composing {
@@ -281,9 +299,10 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 					return
 				}
 				clearComposing(s)
+				finishSend()
 			},
 			OnFocus:             func() { focused.Set(true) },
-			OnBlur:              func() { focused.Set(false) },
+			OnBlur:              func() { focused.Set(false); finishSend() },
 			OnContentSizeChange: func(size core.Size) { contentHeight.Set(size.Height + 4) },
 			OnScroll:            func(e core.ScrollEvent) { textScroll.Set(e.Offset.Y) },
 			OnSelectionChange:   func(r core.TextRange) { selected.Set(r.Start != r.End) },
@@ -448,7 +467,7 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 		card.OnFileDrop = func(uris []string) { dragging.Set(false); a.dropFiles(s, uris) }
 		return core.View{Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 0}, Children: []core.Node{
 			card,
-			core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), Height: core.Pt(28),
+			core.View{Style: core.Style{Direction: core.Row, MinWidth: core.Pt(0), MinHeight: core.Pt(28),
 				Padding: core.Edges{Top: 4, Right: 10, Left: 10}, AlignItems: core.AlignCenter, Gap: 2},
 				Children: []core.Node{core.Func(a.composerFooter(s))}},
 		}}

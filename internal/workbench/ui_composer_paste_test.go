@@ -114,7 +114,8 @@ func TestComposerGrowsPastTenLines(t *testing.T) {
 	}
 }
 
-// TestComposerSendWhileComposing counts dictated text, not pinyin.
+// TestComposerSendWhileComposing offers native commit for any visible text.
+// The send-order regression checks that candidates, never raw pinyin, are sent.
 func TestComposerSendWhileComposing(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("driven headless; a platform run is for pixels")
@@ -123,15 +124,21 @@ func TestComposerSendWhileComposing(t *testing.T) {
 	if app.Enabled("id:composer-send") {
 		t.Fatal("Send is live with an empty field")
 	}
-	app.Compose("id:composer", "这是语音输入法留在输入框里的一整句话，还没有上屏，但发送不该是灰的。")
-	app.Settle()
-	if !app.Enabled("id:composer-send") {
-		t.Fatal("Send is dead while the input method holds a sentence")
-	}
-	app.Compose("id:composer", "nihao")
-	app.Settle()
-	if app.Enabled("id:composer-send") {
-		t.Fatal("Send took pinyin still being composed")
+	for _, text := range []string{
+		"这是语音输入法留在输入框里的一整句话，还没有上屏，但发送不该是灰的。",
+		"好",
+		"nihao",
+	} {
+		app.Compose("id:composer", text)
+		app.Settle()
+		if !app.Enabled("id:composer-send") {
+			t.Fatalf("Send is dead while the input method holds %q", text)
+		}
+		app.Compose("id:composer", "")
+		app.Settle()
+		if app.Enabled("id:composer-send") {
+			t.Fatalf("cancelled composition %q left Send live", text)
+		}
 	}
 }
 

@@ -48,6 +48,7 @@ func (a *app) chatPane() core.Node {
 				// derive it from the palette so custom themes keep their hue.
 				return ui.FillRest.Merge(core.Style{Background: ui.Mix(colors.Surface(), colors.Inset(), 0.45), Color: colors.Text()})
 			}, Children: []core.Node{
+				a.composerParentContext(s),
 				a.chatSurface(cx, s, selection),
 				a.turnAxis(s),
 				core.Show{When: a.chatFindOpen.Get, Then: func(cx *core.Scope) core.Node { return a.chatFindBar(s) }},
@@ -182,7 +183,7 @@ func (a *app) composerStack(s *session, width func() core.Length, height func() 
 					When: func() bool { return s.showingAsk() != nil },
 					Then: func(*core.Scope) core.Node { return a.askPanel(s) },
 					Else: func(*core.Scope) core.Node {
-						return core.View{Style: core.Style{Gap: 0}, Children: []core.Node{a.queuePanel(s, editor), a.draftChangeBar(s), a.composer(s, editor, height)}}
+						return core.View{Style: core.Style{Gap: 0}, Children: []core.Node{a.queuePanel(s, editor), a.composer(s, editor, height)}}
 					},
 				},
 			}},

@@ -174,8 +174,8 @@ func TestPreviewIsASplitPane(t *testing.T) {
 	app.WaitForGone("id:file-preview", 5*time.Second)
 }
 
-// TestChangedFileShowsItsPatch checks a file a turn changed opens as what
-// changed in it, in the diff pane rather than the editor.
+// TestChangedFileShowsItsPatch keeps a recorded turn independent of later
+// commits and working-tree edits, including reopening the diff pane.
 func TestChangedFileShowsItsPatch(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("driven headless; a platform run is for pixels")
@@ -194,13 +194,28 @@ func TestChangedFileShowsItsPatch(t *testing.T) {
 		a = newApp(cx)
 		return a.paneView()
 	}, nsgotest.Size(1200, 800))
-	a.openChangedFile(&session{WS: dir}, "note.txt")
-	screen.WaitFor("id:git-diff", 10*time.Second)
-	screen.WaitUntil(10*time.Second, func() bool {
-		return strings.Contains(a.gitDiffPatch.Get(), "+hello world")
-	})
+	patch := "--- note.txt\n+++ note.txt\n@@ -1 +1 @@\n-before\n+hello world\n"
+	change := fileChange{Path: "note.txt", Patch: patch}
+	// A later turn can change the same file without changing this turn's patch.
+	if err := os.WriteFile(path, []byte("from a later turn\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		screen.Post(func() { a.openChangedFile(&session{WS: dir}, change) })
+		screen.WaitFor("id:git-diff", 5*time.Second)
+		if got := a.gitDiffPatch.GetUntracked(); got != patch {
+			t.Fatalf("committed turn patch = %q, want %q", got, patch)
+		}
+		screen.Post(func() { a.closePane(paneDiff) })
+		screen.Settle()
+	}
 	if len(screen.Query("id:editor")) != 0 {
 		t.Fatal("a changed file opened in the editor instead of the diff pane")
+	}
+	screen.Post(func() { a.openChangedFile(&session{WS: dir}, fileChange{Path: "note.txt", Missing: 1}) })
+	screen.Settle()
+	if a.gitDiffPatch.GetUntracked() != "" || !strings.Contains(a.gitDiffSub.GetUntracked(), "未记录") {
+		t.Fatal("unrecorded history was replaced by the working-tree contents")
 	}
 }
 

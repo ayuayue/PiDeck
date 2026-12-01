@@ -58,6 +58,7 @@ func (a *app) lookThemeSettings() core.Node {
 			if !s.Builtin && s.Source != "" {
 				children = append(children, ui.Button{Text: apptext.T("删除"), Label: apptext.T("删除主题") + " " + name,
 					Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "theme-delete-" + strings.ReplaceAll(s.ID, ":", "-"),
+					Busy:    func() bool { a.settingsTick(); return a.fileOperationPending(s.Source) },
 					OnPress: func() { a.deleteTheme(s) }})
 			}
 			choices = append(choices, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter,

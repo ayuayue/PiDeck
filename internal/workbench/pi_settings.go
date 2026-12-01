@@ -231,10 +231,16 @@ func (a *app) loadPiSettings() {
 	request := &piSettingsLoad{path: path}
 	a.piSetLoad = request
 	pending, cx := a.piSet.saveDone, a.cx
+	ctx := cx.Context()
+	a.piSetRev.Update(func(n int) int { return n + 1 })
 	go func() {
 		// Reload the persisted baseline only after queued optimistic edits finish.
 		if pending != nil {
-			<-pending
+			select {
+			case <-pending:
+			case <-ctx.Done():
+				return
+			}
 		}
 		s, err := readPiSettingsFile(path)
 		cx.Post(func() {
@@ -242,6 +248,7 @@ func (a *app) loadPiSettings() {
 				return
 			}
 			a.piSetLoad = nil
+			defer a.piSetRev.Update(func(n int) int { return n + 1 })
 			if piSettingsPath() != path {
 				return
 			}
@@ -255,9 +262,8 @@ func (a *app) loadPiSettings() {
 				a.piSetErr = err.Error()
 			} else {
 				s.Drafts, s.Expanded = a.piSet.Drafts, a.piSet.Expanded
-				a.piSet, a.piSetErr = syncLegacyPiSettings(s), ""
+				a.piSet, a.piSetErr = s, ""
 			}
-			a.piSetRev.Update(func(n int) int { return n + 1 })
 		})
 	}()
 }

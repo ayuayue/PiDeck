@@ -77,7 +77,6 @@ func (a *app) makeSession(m sessionMeta, t target) *session {
 		askTexts:       core.NewSignalFunc(a.cx, map[string]string(nil), nil),
 		window:         core.NewSignal(a.cx, 24),
 		todos:          core.NewSignalFunc(a.cx, []todoItem(nil), nil),
-		todoOpen:       core.NewSignal(a.cx, false),
 		extWidgets:     map[string][]string{},
 		runningSig:     core.NewSignal(a.cx, false),
 		agentMode:      core.NewSignal(a.cx, modeNormal),

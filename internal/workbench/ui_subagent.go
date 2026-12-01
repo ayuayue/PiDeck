@@ -18,7 +18,7 @@ import (
 const composerDelegationLimit = 4
 
 func (a *app) subagentComposerBar(s *session) core.Node {
-	return core.Group{a.composerParentContext(s), core.Dynamic(func(cx *core.Scope) core.Node {
+	return core.Dynamic(func(cx *core.Scope) core.Node {
 		s.uiSeq.Get()
 		entries := a.sessionDelegations(s)
 		if len(entries) == 0 {
@@ -31,13 +31,12 @@ func (a *app) subagentComposerBar(s *session) core.Node {
 				active++
 			}
 		}
-		key := s.ID + "/delegations"
-		open := func() bool { s.uiSeq.Get(); return s.procOpen(key, active > 0) }
+		open := func() bool { s.uiSeq.Get(); return a.panelOpen(s, panelDelegations, active > 0) }
 		var parts []core.Node
 		parts = append(parts, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				base.Button{TestID: "composer-delegation-toggle", Label: apptext.T("子代理与工作流"), Expanded: open,
-					OnPress: func(core.PressEvent) { s.toggleProc(key, active > 0) },
+					OnPress: func(core.PressEvent) { a.togglePanel(s, panelDelegations, active > 0) },
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0),
 						MinHeight: core.Pt(28), CornerRadius: ui.RadiusControl},
 					StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} }, Children: []core.Node{
@@ -74,7 +73,7 @@ func (a *app) subagentComposerBar(s *session) core.Node {
 					Background: ui.Alpha(colors.Surface(), 1), BorderWidth: 1, BorderColor: colors.Border()}
 			}, Children: parts},
 		}}
-	})}
+	})
 }
 
 func (a *app) delegationSummaryRow(cx *core.Scope, s *session, d delegation, testID string) core.Node {
@@ -96,8 +95,8 @@ func (a *app) delegationSummaryRow(cx *core.Scope, s *session, d delegation, tes
 		}}
 }
 
-// A child/fork's input names its parent and its current task. Relationship
-// resolution is shared with the rail, including user links and late scans.
+// Parent navigation stays above the conversation, separate from composer
+// progress. Resolution is shared with the rail, including links and late scans.
 func (a *app) composerParentContext(s *session) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		s.uiSeq.Get()
@@ -106,7 +105,8 @@ func (a *app) composerParentContext(s *session) core.Node {
 			return nil
 		}
 		colors := ui.ColorsOf(cx)
-		return core.View{TestID: "composer-subagent-context", Style: core.Style{Gap: 2, Padding: core.Edges{Left: 6, Right: 6, Bottom: 6}}, Children: []core.Node{
+		return core.View{TestID: "composer-subagent-context", Style: core.Style{Gap: 2, MinWidth: core.Pt(0), FlexShrink: 0,
+			Padding: core.Edges{Top: 6, Left: chatSidePadding, Right: chatSidePadding, Bottom: 6}}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0)}, Children: []core.Node{
 				base.Button{TestID: "composer-subagent-parent", LabelFunc: func() string { return apptext.T("父会话 · %s", parent.title.Get()) },
 					OnPress: func(core.PressEvent) {
@@ -114,7 +114,7 @@ func (a *app) composerParentContext(s *session) core.Node {
 							a.selectSession(parent)
 						}
 					},
-					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0), FlexShrink: 1,
+					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0), FlexGrow: 1, FlexShrink: 1,
 						MinHeight: core.Pt(26), CornerRadius: ui.RadiusControl},
 					StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} }, Children: []core.Node{
 						ui.Icon(lucide.CornerUpLeft, 12, colors.Muted),
@@ -122,7 +122,7 @@ func (a *app) composerParentContext(s *session) core.Node {
 							Style: core.Style{FontSize: 11.5, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 					}},
 				core.Text{ContentFunc: func() string { return apptext.T(sessionDelegationState(s)) }, Role: core.RoleStatus, TestID: "composer-subagent-status",
-					Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)},
+					Style: core.Style{FontSize: 10.5, FlexShrink: 0}, StyleFunc: ui.Colored(colors.Muted)},
 			}},
 			core.Show{When: func() bool { return subagentTask(s) != "" }, Then: func(*core.Scope) core.Node {
 				return core.Text{ContentFunc: func() string { return subagentTask(s) }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
