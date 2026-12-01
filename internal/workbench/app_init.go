@@ -471,7 +471,10 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	a.replySpeedMode.Set(replySpeedMode(a.cfg.ReplySpeedMode))
 	securityPolicyPath = a.writeSecurityPolicy()
 	a.sounds = alerts.New(cx)
-	a.loadCustomSound()
+	a.customSound = prepared.customSound
+	if len(a.customSound) != 0 {
+		a.customSoundFor = strings.TrimSpace(a.cfg.SoundCustom)
+	}
 	a.applyBrand()
 	a.uiFont.Set(strings.TrimSpace(a.cfg.UIFont))
 	a.monoFont.Set(strings.TrimSpace(a.cfg.MonoFont))

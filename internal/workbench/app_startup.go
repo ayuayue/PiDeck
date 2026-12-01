@@ -5,6 +5,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/nsgo-dev/nsgo/core"
 )
@@ -18,6 +19,7 @@ type appStoreResult struct {
 	announcements *announceCache
 	extensions    startupExtensionPaths
 	notifications []notificationRecord
+	customSound   []byte
 }
 
 func prepareAppStore(dir string) *appStoreResult {
@@ -29,6 +31,12 @@ func prepareAppStore(dir string) *appStoreResult {
 		result.announcements = readAnnouncementCache(filepath.Join(st.dir, "announcements-cache.json"))
 		result.extensions = prepareStartupExtensions(st.dir)
 		result.notifications = readNotificationHistory(filepath.Join(st.dir, "notifications.yaml"))
+		if name := strings.TrimSpace(st.config().SoundCustom); name != "" {
+			result.customSound = readCustomSound(st.dir, name)
+			if len(result.customSound) == 0 {
+				st.edit(func(c *config) { c.SoundCustom = "" })
+			}
+		}
 	}
 	return result
 }
