@@ -36,6 +36,7 @@ func newApp(cx *core.Scope) *app {
 		previewTab:        core.NewSignal(cx, ""),
 		activeID:          core.NewSignal(cx, ""),
 		railTab:           core.NewSignal(cx, railTabProjects),
+		railReveal:        core.NewSignal(cx, ""),
 		projectMoreOpen:   core.NewSignal(cx, ""),
 		projectDragOnto:   core.NewSignal(cx, ""),
 		sessionMoreOpen:   core.NewSignal(cx, ""),

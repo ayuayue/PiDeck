@@ -77,6 +77,7 @@ func (a *app) selectSession(s *session) {
 	} else {
 		a.activeWS.Set("")
 	}
+	a.revealRailSession(s)
 	a.openSessionTab(s.ID)
 	a.revealTab(s.ID)
 	a.openSessionHistory(s)

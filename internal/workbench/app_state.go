@@ -362,6 +362,8 @@ type app struct {
 	activeID   *core.Signal[string]
 	// railTab is the rail's visible column: activity, chat or projects.
 	railTab *core.Signal[string]
+	// railReveal is the selected row waiting to be mounted and scrolled into view.
+	railReveal *core.Signal[string]
 	// projectMoreOpen is the project whose row menu is open, by key: one
 	// row's menu at a time, so a second closes the first.
 	projectMoreOpen *core.Signal[string]
