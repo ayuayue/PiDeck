@@ -7,7 +7,6 @@ package workbench
 
 import (
 	"example.com/pideck/internal/remotewire"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,8 +20,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// newApp builds the state from the config and the session store.
-func newApp(cx *core.Scope) *app {
+// newAppWithStore builds UI state from a prepared config and session store.
+func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	a := &app{
 		lifetime:          cx.Context(),
 		cx:                cx,
@@ -445,13 +444,9 @@ func newApp(cx *core.Scope) *app {
 		a.toast(ui.ToastSuccess, label, detail)
 	}
 
-	dataDir := cx.DataDir()
-	if custom := os.Getenv("PIDECK_V2_HOME"); custom != "" {
-		dataDir = custom
-	}
+	dataDir, st, err := prepared.dir, prepared.store, prepared.err
 	a.dataDir = dataDir
 	crashlog.SetDataDir(dataDir)
-	st, err := newStore(dataDir)
 	if err != nil {
 		a.toast(ui.ToastError, "无法打开数据目录", err.Error())
 		return a

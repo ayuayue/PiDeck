@@ -6,6 +6,7 @@ package workbench
 // when the target is iOS, Android or a preview (PIDECK_V2_MOBILE=1).
 
 import (
+	"example.com/pideck/internal/apptext"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 )
@@ -15,7 +16,23 @@ import (
 // The whole interface sits under an error boundary, so a panic in one
 // screen becomes a crash screen and a crash log instead of a dead app.
 func Root(cx *core.Scope) core.Node {
-	a := newApp(cx)
+	ready := core.NewSignal(cx, (*app)(nil))
+	loadAppStore(cx, appDataDir(cx), func(result *appStoreResult) {
+		ready.Set(newAppWithStore(cx, result))
+	})
+	return core.Dynamic(func(cx *core.Scope) core.Node {
+		a := ready.Get()
+		if a == nil {
+			style := ui.FillRest
+			style.AlignItems, style.JustifyContent = core.AlignCenter, core.JustifyCenter
+			return core.View{TestID: "app-startup-loading", Style: style,
+				Children: []core.Node{ui.Spinner{Label: apptext.T("正在读取…")}}}
+		}
+		return a.rootView()
+	})
+}
+
+func (a *app) rootView() core.Node {
 	return core.Catch{
 		Try: func(*core.Scope) core.Node {
 			return core.Dynamic(func(cx *core.Scope) core.Node {
