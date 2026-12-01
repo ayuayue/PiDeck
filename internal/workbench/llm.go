@@ -84,11 +84,12 @@ func toolTokens(tool string) int {
 	return 900
 }
 
-// remoteDraftTools lists the draft tools the desktop can run for a phone.
-func (a *app) remoteDraftTools() []string {
+// remoteDraftTools resolves the phone's tools against captured settings
+// and providers already read off the UI thread.
+func remoteDraftTools(choices map[string]toolModelCfg, providers []providerConfig) []string {
 	var out []string
 	for _, tool := range draftTools {
-		if a.toolConfigured(tool) {
+		if _, _, err := toolModelFrom(choices[tool], providers); err == nil {
 			out = append(out, tool)
 		}
 	}

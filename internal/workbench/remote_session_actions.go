@@ -201,6 +201,8 @@ func (h *remoteHost) sessionDelete(w http.ResponseWriter, r *http.Request, id st
 // when it is not up yet.
 func (h *remoteHost) sessionOptions(w http.ResponseWriter, id string) {
 	var out remotewire.Options
+	var dir, presetID string
+	tools := make(map[string]toolModelCfg, len(draftTools))
 	var found bool
 	ok := h.app.withUI(func() {
 		s := h.app.byID[id]
@@ -208,26 +210,22 @@ func (h *remoteHost) sessionOptions(w http.ResponseWriter, id string) {
 			return
 		}
 		found = true
+		dir, presetID = h.app.acpDir(), s.acpPreset
 		current := s.model.GetUntracked()
 		out.Model, out.Provider, out.Thinking = current.ID, current.Provider, s.thinking.GetUntracked()
 		out.Mode = remoteModeOf(s)
 		out.Backend = backendOf(s)
 		if out.Backend == "acp" {
-			out.Backend = "acp:" + s.acpPreset
-			if p := h.app.acpPresetByID(s.acpPreset); p != nil {
-				out.BackendName = p.Name
-			}
+			out.Backend = "acp:" + presetID
 		} else {
 			out.BackendName = "pi"
 		}
 		out.BackendLocked = h.app.backendLocked(s)
-		out.Backends = append(out.Backends, remotewire.Backend{ID: "pi", Name: "pi", Detail: apptext.T("本机 pi 会话")})
-		for _, p := range h.app.acpPresetList() {
-			out.Backends = append(out.Backends, remotewire.Backend{
-				ID: "acp:" + p.ID, Name: p.Name, Detail: strings.TrimSpace(p.Command + " " + strings.Join(p.Args, " ")),
-			})
+		for _, tool := range draftTools {
+			if choice := h.app.cfg.ToolModels[tool]; strings.TrimSpace(choice.Provider) != "" {
+				tools[tool] = choice
+			}
 		}
-		out.Tools = h.app.remoteDraftTools()
 		for _, m := range s.models.GetUntracked() {
 			out.Models = append(out.Models, remotewire.Model{ID: m.ID, Name: m.label(), Provider: m.Provider, Reasoning: m.Reasoning})
 		}
@@ -243,6 +241,23 @@ func (h *remoteHost) sessionOptions(w http.ResponseWriter, id string) {
 	case !found:
 		writeRemoteJSON(w, http.StatusNotFound, map[string]string{"error": "找不到这个会话"})
 	default:
+		// The request goroutine reads each file once; the UI only supplies
+		// the session/config snapshot the response describes.
+		presets := readACPPresetList(dir)
+		if strings.HasPrefix(out.Backend, "acp:") {
+			if p := acpPresetIn(presets, presetID); p != nil {
+				out.BackendName = p.Name
+			}
+		}
+		out.Backends = append(out.Backends, remotewire.Backend{ID: "pi", Name: "pi", Detail: apptext.T("本机 pi 会话")})
+		for _, p := range presets {
+			out.Backends = append(out.Backends, remotewire.Backend{
+				ID: "acp:" + p.ID, Name: p.Name, Detail: strings.TrimSpace(p.Command + " " + strings.Join(p.Args, " ")),
+			})
+		}
+		if len(tools) > 0 {
+			out.Tools = remoteDraftTools(tools, readProviderConfigs())
+		}
 		writeRemoteJSON(w, http.StatusOK, out)
 	}
 }

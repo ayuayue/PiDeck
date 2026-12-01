@@ -170,7 +170,9 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 			for _, p := range acpPresetOptions(choices) {
 				preset := p
 				agents = append(agents, composerRow(cx, lucide.Plug, preset.Name, strings.TrimSpace(preset.Command+" "+strings.Join(preset.Args, " ")),
-					backendOf(s) == "acp" && s.acpPreset == preset.ID, locked, func() { a.setBackend(s, "acp", preset.ID) }))
+					backendOf(s) == "acp" && s.acpPreset == preset.ID, locked, func() {
+						a.switchBackend(s, "acp", preset.ID, func() *acpPreset { return &preset })
+					}))
 			}
 			rows = append(rows, core.Scroll{Style: core.Style{MaxHeight: core.Pt(220), MinWidth: core.Pt(0)},
 				Children: []core.Node{core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: agents}}})
