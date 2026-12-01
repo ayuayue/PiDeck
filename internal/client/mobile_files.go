@@ -300,7 +300,7 @@ func (a *mobileApp) fileSheet() core.Node {
 				Title:    a.fileTitle.Get(),
 				TestID:   "mobile-file-view",
 				Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Height: core.Pct(88)},
-				Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{finderNode, body}}},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{finderNode, body}}},
 				Footer:   footer,
 			}
 		})
@@ -312,7 +312,7 @@ func (a *mobileApp) fileBody(colors ui.Colors) core.Node {
 	q := strings.ToLower(strings.TrimSpace(a.fileFind.Get()))
 	text := a.fileText.Get()
 	if q == "" {
-		return core.Scroll{Style: core.Style{MaxHeight: core.Pt(520)}, Children: []core.Node{
+		return core.Scroll{TestID: "mobile-file-content", Style: core.Style{MaxHeight: core.Pt(520), MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 			core.Text{Content: text, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11.5, LineHeight: 17, Padding: core.Edges{Right: viewkit.PanelInset}},
 				StyleFunc: ui.Colored(colors.Text)}}}
 	}
@@ -333,6 +333,6 @@ func (a *mobileApp) fileBody(colors ui.Colors) core.Node {
 		return ui.Text(apptext.T("没有匹配的行"), 12, ui.Regular, colors.Faint)
 	}
 	head := ui.Text(apptext.T("%d 行匹配", matched), 10.5, ui.Regular, colors.Muted)
-	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(500)}, Children: []core.Node{
+	return core.Scroll{TestID: "mobile-file-content", Style: core.Style{MaxHeight: core.Pt(500), MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 		core.View{Style: core.Style{Gap: 2, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: append([]core.Node{head}, rows...)}}}
 }
