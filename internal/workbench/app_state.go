@@ -200,14 +200,15 @@ type app struct {
 	// Announcements: the feed the maintainer publishes, the entries the
 	// user has read, and when the feed was last read. announceMu guards
 	// the list the fetch and the UI both touch.
-	announceMu      sync.Mutex
-	announceItems   []announceItem
-	announceRead    map[string]bool
-	announceFetched time.Time
-	announceRev     *core.Signal[int]
-	announceOpen    *core.Signal[bool]
-	announceBusy    *core.Signal[bool]
-	announceErr     *core.Signal[string]
+	announceMu        sync.Mutex
+	announceWriteTail <-chan struct{}
+	announceItems     []announceItem
+	announceRead      map[string]bool
+	announceFetched   time.Time
+	announceRev       *core.Signal[int]
+	announceOpen      *core.Signal[bool]
+	announceBusy      *core.Signal[bool]
+	announceErr       *core.Signal[string]
 
 	// The feedback dialog: what the user wrote and the report beside it.
 	feedbackOpen   *core.Signal[bool]

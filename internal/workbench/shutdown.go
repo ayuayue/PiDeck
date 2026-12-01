@@ -11,6 +11,7 @@ func Shutdown() {
 	flushConfigAtExit()
 	configWrites.Wait()
 	favoriteWrites.Wait()
+	announcementWrites.Wait()
 	taskWrites.Wait()
 	pluginConfigWrites.Wait()
 	pluginFileWrites.Wait()

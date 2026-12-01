@@ -131,7 +131,10 @@ func TestAnnounceReadMarksSurviveRestart(t *testing.T) {
 		PublishedAt: now.Add(-time.Hour).Format(time.RFC3339), EffectiveUntil: now.Add(24 * time.Hour).Format(time.RFC3339)}}
 	first.announceRead = map[string]bool{"a": true}
 	first.announceFetched = now
-	first.saveAnnouncementsLocked()
+	first.announceMu.Lock()
+	done := first.saveAnnouncementsLocked()
+	first.announceMu.Unlock()
+	waitAnnouncementWrite(t, done)
 
 	second := &app{st: st}
 	second.loadAnnouncements()

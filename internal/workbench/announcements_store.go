@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/pideck/internal/appinfo"
@@ -62,12 +64,16 @@ func (a *app) applyAnnouncementCache(cache *announceCache) {
 	}
 }
 
-// saveAnnouncementsLocked writes the feed and the read marks. The caller
-// holds announceMu.
-func (a *app) saveAnnouncementsLocked() {
+var announcementWrites sync.WaitGroup
+
+// saveAnnouncementsLocked queues a private snapshot in publication order.
+// The caller holds announceMu; workers never hold it across disk I/O.
+func (a *app) saveAnnouncementsLocked() <-chan struct{} {
+	done := make(chan struct{})
 	path := a.announceCachePath()
 	if path == "" {
-		return
+		close(done)
+		return done
 	}
 	read := make([]string, 0, len(a.announceRead))
 	for id := range a.announceRead {
@@ -77,17 +83,35 @@ func (a *app) saveAnnouncementsLocked() {
 	if len(read) > announceReadLimit {
 		read = read[len(read)-announceReadLimit:]
 	}
-	cache := announceCache{Version: 1, Items: a.announceItems, Read: read}
+	cache := announceCache{Version: 1, Items: slices.Clone(a.announceItems), Read: read}
 	if !a.announceFetched.IsZero() {
 		cache.FetchedAt = a.announceFetched.Format(time.RFC3339)
 	}
+	previous := a.announceWriteTail
+	a.announceWriteTail = done
+	announcementWrites.Add(1)
+	go func() {
+		defer announcementWrites.Done()
+		defer close(done)
+		if previous != nil {
+			<-previous
+		}
+		if err := writeAnnouncementCache(path, cache); err != nil {
+			a.diagf("warn", "公告缓存保存失败：%v", err)
+		}
+		a.announceMu.Lock()
+		if a.announceWriteTail == done {
+			a.announceWriteTail = nil
+		}
+		a.announceMu.Unlock()
+	}()
+	return done
+}
+
+func writeAnnouncementCache(path string, cache announceCache) error {
 	data, err := json.MarshalIndent(cache, "", "  ")
 	if err != nil {
-		return
+		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return
-	}
-	_ = os.Rename(tmp, path)
+	return writeFileAtomic(path, data, 0o644)
 }
