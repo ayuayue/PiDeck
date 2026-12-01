@@ -67,7 +67,7 @@ type processNode struct {
 func (a *app) processItems(s *session, t func() turn) []processItem {
 	tt := t()
 	live := ""
-	if tt.running() {
+	if tt.running() && s.backend != "acp" {
 		live = stepID(&tt, tt.Msgs)
 	}
 	items := make([]processItem, 0, 2*len(tt.Steps)+3)
@@ -207,12 +207,39 @@ func turnHasNestedAsk(t turn) bool {
 	return false
 }
 
-// turnActivity names the live part of a turn. A turn can be running while
-// pi waits for the model, before it has emitted a thinking delta or a tool;
-// that state needs a different label from an actually executing call.
+// turnActivity follows startup, pending input, and events from the current turn.
 func (a *app) turnActivity(s *session, t func() turn) string {
-	if s != nil && s.showingAsk() != nil {
-		return apptext.T("等待中")
+	if s.showingAsk() != nil {
+		return apptext.T("等待确认")
+	}
+	if t().preparingPrompt {
+		return apptext.T("正在准备消息…")
+	}
+	phase := s.phase.Get()
+	switch phase {
+	case phaseLaunching:
+		if s.backend == "acp" {
+			return apptext.T("正在启动 agent…")
+		}
+		return apptext.T("正在启动 pi…")
+	case phaseReadingState:
+		return apptext.T("正在读取会话状态…")
+	case phaseConnectingACP:
+		return apptext.T("正在与 ACP Agent 握手…")
+	case phaseOpeningSession:
+		return apptext.T("正在新建会话")
+	case phaseReadingHistory:
+		return apptext.T("正在读取历史会话…")
+	case phaseApplyingSettings:
+		return apptext.T("正在应用会话设置…")
+	case phaseCompactingACP:
+		return apptext.T("正在压缩上下文…")
+	}
+	status := s.status.Get()
+	if status == statusWaiting {
+		if notice := s.notice.Get(); notice != "" {
+			return notice
+		}
 	}
 	items := processNodes(a.processItems(s, t))
 	for i := len(items) - 1; i >= 0; i-- {
@@ -223,7 +250,18 @@ func (a *app) turnActivity(s *session, t func() turn) string {
 			return label
 		}
 	}
-	return apptext.T("等待中")
+	switch {
+	case phase == phaseThinkingACP:
+		return apptext.T("正在思考")
+	case phase == phaseReplyingACP || strings.TrimSpace(s.streamText.Get()) != "":
+		return apptext.T("正在接收回复…")
+	case status == statusStarting:
+		return apptext.T("正在发送消息…")
+	}
+	if notice := t().Noticed; notice != "" {
+		return notice
+	}
+	return apptext.T("等待回复…")
 }
 
 // groupActive is what a group is doing now: the row it holds that is still
@@ -242,7 +280,7 @@ func groupActive(s *session, t func() turn, node processNode) (run toolRun, thin
 		}
 		// A thought being written is the live message's stream: a committed
 		// one has finished thinking, and its reasoning reads as a done row.
-		if m.part == 0 && strings.TrimSpace(src.thinking()) != "" {
+		if m.part == 0 && src.live() && strings.TrimSpace(src.thinking()) != "" && strings.TrimSpace(src.text()) == "" {
 			return toolRun{}, true, true
 		}
 	}
@@ -364,23 +402,15 @@ func (f *processFollow) grown() {
 // processGroup is one run of process rows: what pi thought and the calls
 // it made between two things it said. latest says whether it is the turn's
 // newest group, the one the turn is working in.
-func (a *app) processGroup(s *session, t func() turn, node processNode, latest func() bool) core.Node {
-	members := node.members
+func (a *app) processGroup(s *session, t func() turn, node func() processNode, latest func() bool) core.Node {
 	src := func(m processItem) stepSource {
 		return stepSource{s: s, turn: t, id: func() string { return m.step }}
 	}
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		key := s.ID + "/" + node.id
-		hasThinking := func() bool { return groupThinking(s, t, node) > 0 }
-		rows := func() []toolRun {
-			var runs []toolRun
-			for _, m := range members {
-				runs = append(runs, blockRuns(src(m), m.part)...)
-			}
-			return runs
-		}
-		present := func() bool { return hasThinking() || len(rows()) > 0 }
+		id := node().id
+		key := s.ID + "/" + id
+		present := func() bool { return groupPresent(s, t, node()) }
 		// The group stays open while the turn works in it and closes once the
 		// turn is done, or once a later group took over: only a turn that
 		// ended, or one that said something in between, folds its own work.
@@ -391,10 +421,15 @@ func (a *app) processGroup(s *session, t func() turn, node processNode, latest f
 		}
 		title := func() string {
 			parts := []string{apptext.T("执行过程")}
-			if n := len(rows()); n > 0 {
-				parts = append(parts, apptext.T("%d 个工具调用", n))
+			n := node()
+			count := 0
+			for _, m := range n.members {
+				count += len(blockRuns(src(m), m.part))
 			}
-			if n := groupThinking(s, t, node); n > 0 {
+			if count > 0 {
+				parts = append(parts, apptext.T("%d 个工具调用", count))
+			}
+			if n := groupThinking(s, t, n); n > 0 {
 				parts = append(parts, apptext.T("%d 次思考", n))
 			}
 			return strings.Join(parts, " · ")
@@ -407,14 +442,14 @@ func (a *app) processGroup(s *session, t func() turn, node processNode, latest f
 			if !auto() {
 				return false
 			}
-			_, _, ok := groupActive(s, t, node)
+			_, _, ok := groupActive(s, t, node())
 			return ok
 		}
-		activeLabel := func() string { return activeTextOf(s, t, node) }
+		activeLabel := func() string { return activeTextOf(s, t, node()) }
 		header := base.Button{
 			Expanded:  open,
 			LabelFunc: title,
-			TestID:    fmt.Sprintf("process-%s", node.id),
+			TestID:    "process-" + id,
 			OnPress:   func(core.PressEvent) { s.toggleProc(key, auto()) },
 			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
 				Padding: core.Symmetric(2, 6), CornerRadius: 6, MinWidth: core.Pt(0)},
@@ -465,7 +500,7 @@ func (a *app) processGroup(s *session, t func() turn, node processNode, latest f
 						}
 					}, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 0, Gap: 4,
 						Padding: core.Edges{Left: 12, Right: scrollbarGutter, Bottom: 2}}, Children: []core.Node{
-						core.Each(func() []processItem { return members },
+						core.Each(func() []processItem { return node().members },
 							func(m processItem) string { return m.id },
 							func(cx *core.Scope, m func() processItem, _ func() int) core.Node {
 								return a.memberRows(s, t, m)

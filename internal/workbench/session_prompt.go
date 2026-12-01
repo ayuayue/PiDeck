@@ -76,9 +76,13 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 		}
 		pending := &pendingTurnPrompt{turnID: fmt.Sprintf("t%d", a.cx.Now().UnixNano())}
 		s.pendingPrompt = pending
+		model := ""
+		if s.backend != "acp" {
+			model = s.model.GetUntracked().ID
+		}
 		s.turns.Update(func(ts []turn) []turn {
 			return append(ts, turn{ID: pending.turnID, Prompt: original, Images: images, Status: chat.Running, Start: a.cx.Now(),
-				Model: s.model.GetUntracked().ID, Plan: plan, Goal: goal})
+				Model: model, Plan: plan, Goal: goal, preparingPrompt: s.personaID != "" || plan})
 		})
 		s.status.Set(statusStarting)
 		s.runningSig.Set(true)
@@ -122,7 +126,9 @@ func (a *app) prepareTurnPrompt(s *session, pending *pendingTurnPrompt, text str
 			source = strings.TrimSpace(strings.TrimPrefix(source, piPlanModeMarker))
 		}
 		s.turns.Update(func(ts []turn) []turn {
-			ts[len(ts)-1].sourcePrompt = source
+			t := &ts[len(ts)-1]
+			t.sourcePrompt = source
+			t.preparingPrompt = false
 			return ts
 		})
 		a.ensureEngine(s, func() {

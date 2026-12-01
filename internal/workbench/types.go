@@ -218,6 +218,8 @@ type turn struct {
 	// System marks a note the app wrote itself, such as a compaction, not
 	// something the agent answered.
 	System bool
+
+	preparingPrompt bool
 }
 
 // running reports whether the turn can still change.

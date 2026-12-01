@@ -40,6 +40,7 @@ func (a *app) ensureACPSession(s *session) {
 	started := make(chan *acpClient, 1)
 	s.acpStarting = started
 	s.acpGeneration++
+	s.phase.Set(phaseLaunching)
 	s.status.Set(statusStarting)
 	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, s.acpSID, s.WS, started)
 }
@@ -59,6 +60,13 @@ func (a *app) resumeACPSession(s *session) {
 // startACPEngine shakes hands and opens a session.
 func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, cwd string, launched chan<- *acpClient) {
 	started := time.Now()
+	setPhase := func(phase turnPhase) {
+		a.cx.Post(func() {
+			if s.acpGeneration == generation {
+				s.phase.Set(phase)
+			}
+		})
+	}
 	fail := func(detail string) {
 		a.cx.Post(func() {
 			if s.acpGeneration == generation {
@@ -119,6 +127,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 			}
 			s.notice.Set(apptext.T("正在启动 %s…", preset.Name))
 		})
+		setPhase(phaseConnectingACP)
 		if _, err := c.initialize(); err != nil {
 			c.stop()
 			detail := acpStartDetail(err, c)
@@ -135,6 +144,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 	// an agent that never heard of session/load takes the whole timeout to
 	// say so, and the tab would sit on 启动中 for a minute before starting.
 	if savedID != "" && (c.loadSupported || c.resumeSupported) {
+		setPhase(phaseReadingHistory)
 		if st, err := c.loadSession(savedID, cwd); err == nil {
 			sid = savedID
 			modes = st
@@ -142,6 +152,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		}
 	}
 	if sid == "" {
+		setPhase(phaseOpeningSession)
 		var err error
 		sid, modes, err = c.newSession(cwd)
 		if err != nil {
@@ -155,6 +166,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		handshake.Round(time.Millisecond), time.Since(started).Round(time.Millisecond))
 	// The CLI only takes a permission mode at runtime, and a refused call
 	// must not block the session.
+	setPhase(phaseApplyingSettings)
 	var notice string
 	modes, notice = a.applyACPAccess(c, *preset, sid, modes)
 	if !loaded {
@@ -173,6 +185,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		s.acpStarting = nil
 		s.acpSID = sid
 		s.starting = false
+		s.phase.Set(phaseIdle)
 		if s.resumeDeletion() {
 			return
 		}
@@ -216,6 +229,7 @@ func (a *app) onACPExit(s *session, generation uint64, err error) {
 	}
 	s.acp = nil
 	s.starting = false
+	s.phase.Set(phaseIdle)
 	s.readySig.Set(false)
 	s.acpOptionBusy.Set(false)
 	a.cancelAsks(s)
@@ -256,6 +270,7 @@ func (a *app) acpPrompt(s *session, turnID, text string, images []remotewire.Ima
 		c.autoCompactPending.Load())
 	if autoCompact {
 		c.autoCompactPending.Store(false)
+		s.phase.Set(phaseCompactingACP)
 		s.notice.Set(apptext.T("压缩上下文"))
 	}
 	a.saveACPArchive(s)
@@ -266,6 +281,7 @@ func (a *app) acpPrompt(s *session, turnID, text string, images []remotewire.Ima
 		stop, err, _, _ := c.promptWithAutoCompact(sid, text, images, autoCompact, func(compactErr error, compacted bool) {
 			a.cx.Post(func() {
 				if s.acp == c && s.acpTurnID == turnID {
+					s.phase.Set(phaseIdle)
 					s.notice.Set("")
 					if compacted {
 						a.toast(ui.ToastSuccess, apptext.T("上下文已压缩"), "")
@@ -299,6 +315,9 @@ func (a *app) acpFinish(s *session, turnID, stop string, err error) {
 	a.cancelAsks(s)
 	a.flushACP(s)
 	s.acpTurnID = ""
+	if !s.starting {
+		s.phase.Set(phaseIdle)
+	}
 	s.runningSig.Set(false)
 	s.turns.Update(func(ts []turn) []turn {
 		for i := len(ts) - 1; i >= 0; i-- {
@@ -364,86 +383,6 @@ func (a *app) acpFinish(s *session, turnID, stop string, err error) {
 	a.emit(eventTurnDone, appEvent{Session: s, Data: map[string]string{
 		"status": status, "answer": lastAnswer(s), "error": detail,
 	}})
-}
-
-// applyACPUpdate folds one session/update into the running turn.
-func (a *app) applyACPUpdate(s *session, u acpUpdate) {
-	if s.acpSID != "" && u.SessionID != "" && u.SessionID != s.acpSID {
-		return
-	}
-	if s.acpTurnID != "" {
-		s.acpProgress = a.cx.Now()
-	}
-	switch u.Kind {
-	case "config_option_update":
-		s.acpOptions.Set(u.Options)
-		if value, ok := acpModeFromOptions(u.Options, s.acpModes.GetUntracked()); ok {
-			s.acpMode.Set(value)
-		}
-		return
-	case "current_mode_update":
-		s.acpMode.Set(u.Mode)
-		return
-	case "available_commands_update":
-		s.acpCommands.Set(u.Commands)
-		return
-	case "usage_update":
-		previous := s.stats.GetUntracked()
-		wasHigh := acpContextAboveThreshold(previous.ContextTokens, previous.ContextWindow)
-		next, ok := updateACPContextUsage(previous, u.UsageUsed, u.UsageSize)
-		if !ok {
-			return
-		}
-		s.stats.Set(next)
-		if s.acp != nil {
-			if acpContextAboveThreshold(next.ContextTokens, next.ContextWindow) {
-				if !wasHigh {
-					s.acp.autoCompactPending.Store(true)
-				}
-			} else {
-				s.acp.autoCompactPending.Store(false)
-			}
-		}
-		return
-	}
-	if u.SuppressContent || s.acpTurnID == "" {
-		return
-	}
-	switch u.Kind {
-	case "agent_message_chunk", "agent_thought_chunk":
-		if u.Text == "" {
-			return
-		}
-		s.mu.Lock()
-		if u.Kind == "agent_message_chunk" {
-			s.acpText.WriteString(u.Text)
-		} else {
-			s.acpThink.WriteString(u.Text)
-		}
-		due := !s.acpFlushDue
-		s.acpFlushDue = true
-		s.mu.Unlock()
-		if due {
-			a.cx.AfterFunc(40*time.Millisecond, func() { a.flushACP(s) })
-		}
-	case "tool_call":
-		run := acpToolRun(u, chat.Running)
-		if run.Action == "" {
-			run.Action = "工具"
-		}
-		a.updateACPTool(s, run, true)
-	case "tool_call_update":
-		status := chat.Running
-		switch u.Status {
-		case "completed", "success":
-			status = chat.Completed
-		case "failed", "error":
-			status = chat.Failed
-		case "cancelled":
-			status = chat.Cancelled
-		}
-		a.updateACPTool(s, acpToolRun(u, status), false)
-	}
 }
 
 // acpToolAction turns a tool kind into the transcript's verb.

@@ -122,7 +122,7 @@ func (a *app) processRow(s *session, t func() turn, node func() processNode, sel
 		case processNote:
 			return a.noteBlock(s, func() turnStep { return src.committed() }, func() chat.Status { return src.turn().Status })
 		}
-		return a.processGroup(s, t, n, latest)
+		return a.processGroup(s, t, node, latest)
 	})
 }
 
