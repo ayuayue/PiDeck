@@ -65,6 +65,12 @@ function loadChildGroupStateModule() {
 	});
 }
 
+function loadSharedSidebarPagingModule() {
+	return loadTsModule("src/shared/sidebarPaging.ts", "sidebarPaging.ts", (specifier) => {
+		throw new Error(`Unexpected import: ${specifier}`);
+	});
+}
+
 function loadControllerModule() {
 	return loadTsModule("src/renderer/src/hooks/useSidebarController.ts", "useSidebarController.ts", (specifier) => {
 		if (specifier === "react") return {};
@@ -75,6 +81,7 @@ function loadControllerModule() {
 		if (specifier === "../sessionFilterPills") return loadPillsModule();
 		if (specifier === "../sessionSortModes") return loadSessionSortModesModule();
 		if (specifier === "../utils/childGroupState") return loadChildGroupStateModule();
+		if (specifier === "../../../shared/sidebarPaging") return loadSharedSidebarPagingModule();
 		if (specifier === "./sidebar/useProjectSortMode") return {};
 		throw new Error(`Unexpected import: ${specifier}`);
 	});

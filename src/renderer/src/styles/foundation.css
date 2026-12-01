@@ -1824,8 +1824,13 @@ select:focus-visible {
      避免内容贴住侧栏边缘，也为展开后的层级关系保留呼吸感。 */
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: none;
   padding: 12px 12px 56px;
+}
+/* 侧栏滚动条开关（settings.sidebarShowScrollbar）：默认跟随全局 thin 滚动条，
+   长列表能直接拖动；关掉后回到旧观感（无拖动条，只能滚轮）。
+   走 html[data-sidebar-scrollbar] 而不是逐组件传 prop：与代码块换行 / 减弱动效同一套 CSS 开关。 */
+[data-sidebar-scrollbar="off"] .conversation-list {
+  scrollbar-width: none;
 }
 /* pure official：行布局/hover/active 由 ProjectTree/SessionTree Tailwind 承担。
  * 保留 class 与最小重置，避免旧 grid/左边条回流。 */
