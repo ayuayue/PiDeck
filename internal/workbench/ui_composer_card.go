@@ -384,12 +384,10 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 						core.Func(a.composerTrailing(s)),
 						core.Dynamic(func(cx *core.Scope) core.Node {
 							if s.retryPending() {
-								return composerPill(cx, "composer-send", apptext.T("重试中"), func() bool { return true },
-									func() core.Color { return colors.Hover() }, func() core.Color { return colors.Muted() }, func() {})
+								return composerPill(cx, "composer-send", apptext.T("重试中"), func() bool { return true }, ui.ButtonPrimary, func() {})
 							}
 							if s.busy() && !hasMessage() {
-								return composerPill(cx, "composer-stop", apptext.T("停止"), nil, func() core.Color { return ui.Alpha(colors.Danger(), 0.14) },
-									func() core.Color { return colors.Danger() }, func() { a.stop(s) })
+								return composerPill(cx, "composer-stop", apptext.T("停止"), nil, ui.ButtonDanger, func() { a.stop(s) })
 							}
 							label := apptext.T("发送")
 							if _, ok := shell(); ok {
@@ -398,17 +396,7 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 							if s.filesLoading() {
 								label = apptext.T("正在读取")
 							}
-							return composerPill(cx, "composer-send", label, func() bool { return !canSend() }, func() core.Color {
-								if canSend() {
-									return colors.AccentFill()
-								}
-								return colors.Hover()
-							}, func() core.Color {
-								if canSend() {
-									return colors.OnAccent()
-								}
-								return colors.Muted()
-							}, send)
+							return composerPill(cx, "composer-send", label, func() bool { return !canSend() }, ui.ButtonPrimary, send)
 						}),
 					}},
 				core.View{TestID: "composer-model-anchor", StyleFunc: func() core.Style {
@@ -469,13 +457,31 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 
 // composerPill is the compact Send or Stop action, disabled while it
 // cannot run.
-func composerPill(cx *core.Scope, testID, label string, disabled func() bool, background, foreground func() core.Color, press func()) core.Node {
+func composerPill(cx *core.Scope, testID, label string, disabled func() bool, variant ui.ButtonVariant, press func()) core.Node {
+	colors := ui.ColorsOf(cx)
+	foreground := func() core.Color {
+		if disabled != nil && disabled() {
+			return colors.Muted()
+		}
+		if variant == ui.ButtonDanger {
+			return colors.Danger()
+		}
+		return colors.OnAccent()
+	}
 	return base.Button{Label: label, TestID: testID, Disabled: disabled, OnPress: func(core.PressEvent) { press() },
 		Style: core.Style{Height: core.Pt(28), Padding: core.Symmetric(0, 12), FlexShrink: 0, CornerRadius: 8,
 			AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Disabled: &core.Style{Cursor: core.CursorDefault}},
 		StyleFunc: func() core.Style {
-			return core.Style{Background: background(), Hover: &core.Style{Opacity: core.Alpha(0.9)},
-				Active: &core.Style{Opacity: core.Alpha(0.8)}, FocusVisible: ui.FocusRing(cx, 2)}
+			p := cx.Palette()
+			rest, hover, pressed := p.Accent, p.AccentHover, p.AccentPressed
+			if variant == ui.ButtonDanger {
+				rest, hover, pressed = p.Surface, p.SurfaceHover, p.SurfacePressed
+			}
+			if disabled != nil && disabled() {
+				rest, hover, pressed = colors.Hover(), colors.Hover(), colors.Hover()
+			}
+			return core.Style{Background: rest, Hover: &core.Style{Background: hover},
+				Active: &core.Style{Background: pressed}, FocusVisible: ui.FocusRing(cx, 2)}
 		},
 		Children: []core.Node{core.Text{Content: label, Style: core.Style{FontSize: 13, FontWeight: ui.Medium},
 			StyleFunc: ui.Colored(foreground)}}}
