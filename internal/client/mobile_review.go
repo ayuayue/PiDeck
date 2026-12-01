@@ -485,11 +485,16 @@ func (a *mobileApp) reviewDetailSheet() core.Node {
 					a.closeReviewDetail()
 				}
 			},
-			Title:    fmt.Sprintf("#%d", item.Number),
-			TestID:   "mobile-review-detail",
-			Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(620)},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: body}},
-			Footer:   a.reviewDetailFooter(colors, detail),
+			Title:  fmt.Sprintf("#%d", item.Number),
+			TestID: "mobile-review-detail",
+			Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(620)},
+			Children: []core.Node{core.Scroll{
+				TestID: "mobile-review-detail-scroll",
+				Style:  core.Style{MaxHeight: core.Pt(480), MinHeight: core.Pt(0), FlexShrink: 1},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Right: viewkit.PanelInset}},
+					Children: body}},
+			}},
+			Footer: a.reviewDetailFooter(colors, detail),
 		}
 	})
 }

@@ -35,6 +35,11 @@ type transcriptRow struct {
 	turn     int
 }
 
+// sameTranscriptRow keeps an unchanged visible row mounted as other rows grow.
+func sameTranscriptRow(a, b transcriptRow) bool {
+	return a.key == b.key && a.kind == b.kind && a.live == b.live && a.turn == b.turn && sameMessages(a.messages, b.messages)
+}
+
 // isProcessLine says a message is part of a turn's process rather than its
 // conversation.
 func isProcessLine(m remotewire.Message) bool {
@@ -181,19 +186,26 @@ func (a *mobileApp) transcriptList() core.Node {
 						ui.Text(apptext.T("这个会话还没有消息"), 12.5, ui.Regular, colors.Muted),
 					}}
 				}), Row: func(cx *core.Scope, row core.ListRow) core.Node {
-					return core.Dynamic(func(cx *core.Scope) core.Node {
+					current := core.NewMemoFunc(cx, func() transcriptRow {
 						i, list := row.Index(), rows.Get()
 						if i < 0 || i >= len(list) {
-							return nil
+							return transcriptRow{}
 						}
-						r := list[i]
+						return list[i]
+					}, sameTranscriptRow)
+					selected := core.NewMemo(cx, func() bool { return current.Get().key == a.findSelected.Get() })
+					return core.Dynamic(func(cx *core.Scope) core.Node {
+						r := current.Get()
 						if r.kind == rowWorking {
 							return workingRow(colors)
+						}
+						if len(r.messages) == 0 {
+							return nil
 						}
 						if r.kind == rowProcess {
 							return a.processRow(cx, r)
 						}
-						match := r.key == a.findSelected.Get()
+						match := selected.Get()
 						body := a.message(cx, r.messages[0], r.live, match, r.key)
 						if match {
 							return core.View{TestID: "mobile-find-selected", Style: core.Style{Padding: core.All(4), CornerRadius: ui.RadiusControl},

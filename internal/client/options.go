@@ -589,10 +589,14 @@ func (a *mobileApp) chooseModel(m remotewire.Model) {
 	if id == "" || client == nil {
 		return
 	}
+	visit := a.sessionSeq
 	a.optionsOpen.Set(false)
 	go func() {
 		err := client.setModel(id, m.Provider, m.ID)
 		a.cx.Post(func() {
+			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
+				return
+			}
 			if err != nil {
 				a.transcriptErr.Set(remoteErrorText(err))
 				return
@@ -609,10 +613,14 @@ func (a *mobileApp) chooseThinking(level string) {
 	if id == "" || client == nil {
 		return
 	}
+	visit := a.sessionSeq
 	a.optionsOpen.Set(false)
 	go func() {
 		err := client.setThinking(id, level)
 		a.cx.Post(func() {
+			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
+				return
+			}
 			if err != nil {
 				a.transcriptErr.Set(remoteErrorText(err))
 				return

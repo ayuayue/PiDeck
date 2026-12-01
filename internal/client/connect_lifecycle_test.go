@@ -27,6 +27,7 @@ func newConnectionTestApp(t *testing.T) (*mobileApp, <-chan func()) {
 		recent:           core.NewSignalFunc(cx, []mobileRecent(nil), nil),
 		busy:             core.NewSignal(cx, false),
 		sending:          core.NewSignal(cx, false),
+		modeBusy:         core.NewSignal(cx, false),
 		failedSends:      core.NewSignalFunc(cx, []*failedSendDraft(nil), nil),
 		creating:         core.NewSignal(cx, false),
 		err:              core.NewSignal(cx, ""),

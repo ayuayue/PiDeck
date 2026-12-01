@@ -167,9 +167,8 @@ type mobileApp struct {
 	initPending   *core.Signal[[]remotewire.Image]
 	initSending   *core.Signal[bool]
 	railCollapsed *core.Signal[[]string]
-	// railExpandedPaths are the projects showing sessions older than the
-	// last few days, which the rail folds away by default.
-	railExpandedPaths *core.Signal[[]string]
+	// railSessionLimits bound each project's expanded history across polls.
+	railSessionLimits *core.Signal[map[string]int]
 	settingsOpen      *core.Signal[bool]
 	projectOpen       *core.Signal[string]
 	appearance        *core.Signal[string]
@@ -221,7 +220,8 @@ type mobileApp struct {
 	running           *core.Signal[bool]
 	// mode is what the open session's next turn asks for, echoed from the
 	// desktop: "" for a normal prompt, else "plan", "goal" or "imagegen".
-	mode *core.Signal[string]
+	mode     *core.Signal[string]
+	modeBusy *core.Signal[bool]
 	// composerPlusOpen shows the composer's add menu, aiBusy names the draft
 	// tool running for it, and filesMention makes the file list insert an
 	// @path instead of opening the file.
@@ -291,8 +291,9 @@ type mobileApp struct {
 	sessionSeq int
 	// transcriptSeq names the newest transcript read; an older reply that
 	// arrives after a switch is dropped instead of filling the page.
-	transcriptSeq int
-	refreshing    *core.Signal[bool]
+	transcriptSeq     int
+	transcriptLoading bool
+	refreshing        *core.Signal[bool]
 	// busyMark is what the header's spinner follows: a read slow enough to
 	// be worth explaining, not every poll the page makes on its own.
 	busyMark *core.Signal[bool]
@@ -396,6 +397,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		sending:             core.NewSignal(cx, false),
 		running:             core.NewSignal(cx, false),
 		mode:                core.NewSignal(cx, ""),
+		modeBusy:            core.NewSignal(cx, false),
 		composerPlusOpen:    core.NewSignal(cx, false),
 		aiBusy:              core.NewSignal(cx, ""),
 		filesMention:        core.NewSignal(cx, false),
@@ -432,7 +434,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		initPending:         core.NewSignalFunc(cx, []remotewire.Image(nil), nil),
 		initSending:         core.NewSignal(cx, false),
 		railCollapsed:       core.NewSignalFunc(cx, []string(nil), nil),
-		railExpandedPaths:   core.NewSignalFunc(cx, []string(nil), nil),
+		railSessionLimits:   core.NewSignalFunc(cx, map[string]int(nil), nil),
 		settingsOpen:        core.NewSignal(cx, false),
 		projectOpen:         core.NewSignal(cx, ""),
 		appearance:          core.NewSignal(cx, appearanceSystem),
