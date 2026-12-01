@@ -62,17 +62,19 @@ func (a *app) gitTagsDialog() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		tagInput := core.NewHolder(cx, func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+			return core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pct(50), MinWidth: core.Pt(0)}, Children: []core.Node{
 				core.Input{Value: a.gitTagText.Get, OnChange: a.gitTagText.Set, Placeholder: "v1.0.0", Label: apptext.T("标签名"),
 					TestID: "git-tag-name", OnSubmit: func(string) { a.createGitTag() },
-					Style: core.Style{Height: core.Pt(30), Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11.5,
+					Style: core.Style{Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11.5,
 						FontFamily: viewkit.MonoFont(), BorderWidth: 1},
 					StyleFunc: func() core.Style {
-						return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+						return core.Style{Height: core.Pt(viewkit.PanelFieldHeight * core.Points(max(1, cx.Env().FontScale()))),
+							Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
 					}},
 			}}
 		})
 		return core.Dynamic(func(cx *core.Scope) core.Node {
+			_ = a.langRev.Get()
 			colors := ui.ColorsOf(cx)
 			st := a.git.state.Get()
 			var rows []core.Node
@@ -108,11 +110,13 @@ func (a *app) gitTagsDialog() core.Node {
 				OnOpenChange: func(open bool, _ base.Reason) { a.gitTagsOpen.Set(open) },
 				Title:        apptext.T("标签"),
 				TestID:       "git-tags",
-				Style:        core.Style{Width: a.dialogWidth(), MaxHeight: core.Pt(560)},
-				Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-					a.scrollStashFor("gitTagsDialog:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(300)}, Children: []core.Node{
+				StyleFunc: func() core.Style {
+					return core.Style{Width: a.dialogWidth(), MaxHeight: dialogHeight(cx, 560)}
+				},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+					a.scrollStashFor("gitTagsDialog:1").Bind(cx, core.Scroll{TestID: "git-tags-list", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 						core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}),
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 						tagInput.Place(),
 						ui.Button{Text: apptext.T("在当前提交打标签"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "git-tag-create",
 							Disabled: func() bool { return a.git.busy.Get() != "" }, OnPress: a.createGitTag},
