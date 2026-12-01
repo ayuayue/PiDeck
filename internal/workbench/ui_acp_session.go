@@ -18,51 +18,54 @@ import (
 // agent's own panel: the mode list, the options the composer does not show
 // as chips, what it was started with, its commands and the way to reconnect.
 func (a *app) acpBadge(s *session) core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		preset := a.acpPresetByID(s.acpPreset)
-		name := "ACP"
-		if preset != nil {
-			name = preset.Name
-		}
-		label := name
-		if _, mode := acpModeInfo(s.acpModes.Get(), s.acpMode.Get(), s.acpOptions.Get()); mode != "" {
-			label += " · " + mode
-		}
-		dot := colors.Faint
-		switch {
-		case s.status.Get() == statusFailed:
-			dot = colors.Danger
-		case s.starting && !s.readySig.Get():
-			dot = colors.Warn
-		case s.readySig.Get():
-			dot = colors.Up
-		}
-		chip := core.View{OnPress: func(core.PressEvent) { s.acpModeOpen.Update(func(v bool) bool { return !v }) },
-			Role: core.RoleButton, Label: apptext.T("ACP · %s", label), TestID: "acp-mode-badge",
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: 0,
-				Padding: core.Symmetric(0, 8), CornerRadius: 7, Background: colors.Inset(),
-				Hover: &core.Style{Background: colors.Hover()}},
-			Children: []core.Node{
-				core.View{StyleFunc: func() core.Style {
-					return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: dot()}
-				}},
-				// The agent's mark says which one this session runs; a preset the
-				// set does not know keeps the dot and the name alone.
-				brands.Mark(s.acpPreset, 12, colors.Muted),
-				core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style: core.Style{FontSize: 11.5, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Text)},
-				ui.Icon(lucide.ChevronDown, 9.5, colors.Faint),
-			}}
-		trigger := hintOf(func() string {
-			if s.readySig.Get() {
-				return apptext.T("ACP · %s（点一下看模式与启动参数）", name)
+	return core.Func(func(cx *core.Scope) core.Node {
+		choices := a.acpPresetChoices(cx, func() bool { return true })
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			preset := acpPresetChoice(choices, s.acpPreset)
+			name := "ACP"
+			if preset != nil {
+				name = preset.Name
 			}
-			return apptext.T("ACP · %s（启动中）", name)
-		}, chip)
-		return a.acpPopover(s.acpModeOpen, 330, trigger, func(cx *core.Scope) core.Node {
-			return a.acpAgentPanel(cx, s, preset)
-		}, "acp-info-menu")
+			label := name
+			if _, mode := acpModeInfo(s.acpModes.Get(), s.acpMode.Get(), s.acpOptions.Get()); mode != "" {
+				label += " · " + mode
+			}
+			dot := colors.Faint
+			switch {
+			case s.status.Get() == statusFailed:
+				dot = colors.Danger
+			case s.starting && !s.readySig.Get():
+				dot = colors.Warn
+			case s.readySig.Get():
+				dot = colors.Up
+			}
+			chip := core.View{OnPress: func(core.PressEvent) { s.acpModeOpen.Update(func(v bool) bool { return !v }) },
+				Role: core.RoleButton, Label: apptext.T("ACP · %s", label), TestID: "acp-mode-badge",
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: 0,
+					Padding: core.Symmetric(0, 8), CornerRadius: 7, Background: colors.Inset(),
+					Hover: &core.Style{Background: colors.Hover()}},
+				Children: []core.Node{
+					core.View{StyleFunc: func() core.Style {
+						return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: dot()}
+					}},
+					// The agent's mark says which one this session runs; a preset the
+					// set does not know keeps the dot and the name alone.
+					brands.Mark(s.acpPreset, 12, colors.Muted),
+					core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{FontSize: 11.5, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Text)},
+					ui.Icon(lucide.ChevronDown, 9.5, colors.Faint),
+				}}
+			trigger := hintOf(func() string {
+				if s.readySig.Get() {
+					return apptext.T("ACP · %s（点一下看模式与启动参数）", name)
+				}
+				return apptext.T("ACP · %s（启动中）", name)
+			}, chip)
+			return a.acpPopover(s.acpModeOpen, 330, trigger, func(cx *core.Scope) core.Node {
+				return a.acpAgentPanel(cx, s, preset)
+			}, "acp-info-menu")
+		})
 	})
 }
 
@@ -239,68 +242,79 @@ func (a *app) acpOpenDialog() {
 
 // acpDialog lists the presets.
 func (a *app) acpDialog() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		def := ""
-		if ws := a.activeWorkspace(); ws != nil {
-			def = ws.ACPPreset
-		}
-		var rows []core.Node
-		// glyph names the agent behind a preset: its brand when the set knows
-		// it, the generic one for a preset the user wrote.
-		glyph := func(preset acpPreset) core.Node {
-			if mark := brands.Mark(preset.ID, 15, colors.Muted); mark != nil {
-				return mark
+	return core.Func(func(cx *core.Scope) core.Node {
+		choices := a.acpPresetChoices(cx, a.acpOpen.Get)
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			def := ""
+			if ws := a.activeWorkspace(); ws != nil {
+				def = ws.ACPPreset
 			}
-			return ui.Icon(lucide.Bot, 14, colors.Muted)
-		}
-		for _, p := range a.acpPresetList() {
-			preset := p
-			rows = append(rows, core.View{
-				OnPress: func(core.PressEvent) {
-					a.acpOpen.Set(false)
-					if ws := a.activeWorkspace(); ws != nil {
-						a.newACPSession(ws, preset)
-					}
-				},
-				Role: core.RoleButton, Label: preset.Name, TestID: "acp-preset-" + preset.ID,
-				StyleFunc: func() core.Style {
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(40),
-						Padding: core.Symmetric(4, 8), CornerRadius: 7, Hover: &core.Style{Background: colors.Hover()}}
-				},
-				Children: []core.Node{
-					glyph(preset),
-					core.View{Style: core.Style{FlexGrow: 1, Gap: 1}, Children: []core.Node{
-						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
-							core.Text{Content: preset.Name, Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
-							core.Show{When: func() bool { return preset.ID == def }, Then: func(*core.Scope) core.Node {
-								return ui.Icon(lucide.Star, 10, colors.Accent)
+			var rows []core.Node
+			// glyph names the agent behind a preset: its brand when the set knows
+			// it, the generic one for a preset the user wrote.
+			glyph := func(preset acpPreset) core.Node {
+				if mark := brands.Mark(preset.ID, 15, colors.Muted); mark != nil {
+					return mark
+				}
+				return ui.Icon(lucide.Bot, 14, colors.Muted)
+			}
+			if choices.Loading() {
+				rows = append(rows, ui.Text(apptext.T("正在读取预设…"), 11, ui.Regular, colors.Faint))
+			}
+			for _, p := range acpPresetOptions(choices) {
+				preset := p
+				rows = append(rows, core.View{
+					OnPress: func(core.PressEvent) {
+						a.acpOpen.Set(false)
+						if ws := a.activeWorkspace(); ws != nil {
+							a.newACPSession(ws, preset)
+						}
+					},
+					Role: core.RoleButton, Label: preset.Name, TestID: "acp-preset-" + preset.ID,
+					StyleFunc: func() core.Style {
+						return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(40),
+							Padding: core.Symmetric(4, 8), CornerRadius: 7, Hover: &core.Style{Background: colors.Hover()}}
+					},
+					Children: []core.Node{
+						glyph(preset),
+						core.View{Style: core.Style{FlexGrow: 1, Gap: 1}, Children: []core.Node{
+							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5}, Children: []core.Node{
+								core.Text{Content: preset.Name, Style: core.Style{FontSize: 12.5}, StyleFunc: ui.Colored(colors.Text)},
+								core.Show{When: func() bool { return preset.ID == def }, Then: func(*core.Scope) core.Node {
+									return ui.Icon(lucide.Star, 10, colors.Accent)
+								}},
 							}},
+							core.Text{Content: preset.Command + " " + strings.Join(preset.Args, " "), MaxLines: 1,
+								EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5},
+								StyleFunc: ui.Colored(colors.Faint)},
 						}},
-						core.Text{Content: preset.Command + " " + strings.Join(preset.Args, " "), MaxLines: 1,
-							EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 9.5},
-							StyleFunc: ui.Colored(colors.Faint)},
+					},
+				})
+			}
+			return ui.Dialog{
+				Open:         a.acpOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) { a.acpOpen.Set(open) },
+				Title:        apptext.T("新建 ACP 会话"),
+				TestID:       "acp-dialog",
+				Style:        core.Style{Width: a.dialogWidth()},
+				Children: []core.Node{core.Scroll{TestID: "acp-choices-scroll",
+					Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1},
+					StyleFunc: func() core.Style {
+						return core.Style{MaxHeight: dialogBodyHeight(cx, viewkit.DialogManagerBodyHeight)}
+					},
+					Children: []core.Node{core.View{Style: core.Style{Gap: 4, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}},
+				Footer: []core.Node{
+					core.Show{When: func() bool { return def != "" }, Then: func(*core.Scope) core.Node {
+						return ui.Button{Text: apptext.T("清除默认"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+							OnPress: func() { a.clearACPPreset(a.activeWorkspace()) }}
 					}},
+					ui.Button{Text: apptext.T("打开预设目录"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+						OnPress: a.openACPDir},
+					ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+						OnPress: func() { a.acpOpen.Set(false) }},
 				},
-			})
-		}
-		return ui.Dialog{
-			Open:         a.acpOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { a.acpOpen.Set(open) },
-			Title:        apptext.T("新建 ACP 会话"),
-			TestID:       "acp-dialog",
-			Style:        core.Style{Width: a.dialogWidth()},
-			Children:     []core.Node{core.View{Style: core.Style{Gap: 4}, Children: rows}},
-			Footer: []core.Node{
-				core.Show{When: func() bool { return def != "" }, Then: func(*core.Scope) core.Node {
-					return ui.Button{Text: apptext.T("清除默认"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-						OnPress: func() { a.clearACPPreset(a.activeWorkspace()) }}
-				}},
-				ui.Button{Text: apptext.T("打开预设目录"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-					OnPress: a.openACPDir},
-				ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-					OnPress: func() { a.acpOpen.Set(false) }},
-			},
-		}
+			}
+		})
 	})
 }
