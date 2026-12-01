@@ -158,8 +158,7 @@ def build(arguments, environment=None, source=None):
     android, dexer = nsgo_android.android_tools(environment)
     jdk = nsgo_android.jdk_home(environment)
     environment["JAVA_HOME"] = str(jdk)
-    selected = json.loads(nsgo_android.run(["go", "list", "-m", "-json", "github.com/nsgo-dev/nsgo"], capture=True))
-    module = Path(selected.get("Replace", selected)["Dir"])
+    module = nsgo_android.nsgo_module_dir()
     cache = ROOT / ".nsgo/android-local"
     cache.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="build-", dir=cache, ignore_cleanup_errors=True) as temporary:

@@ -118,14 +118,22 @@ def build_runtime(module, destination, jdk, android, dexer, environment):
         raise ValueError("重编 NSGo Android 运行时必须生成且只生成一份 classes.dex")
 
 
-def prepare_tool(environment):
-    module = json.loads(run(["go", "list", "-m", "-json", "github.com/nsgo-dev/nsgo"], capture=True))
+def nsgo_module_dir():
+    args = ["go", "list", "-m", "-json", "github.com/nsgo-dev/nsgo"]
+    module = json.loads(run(args, capture=True))
     selected = module.get("Replace", module)
     if not selected.get("Dir"):
         run(["go", "mod", "download", "github.com/nsgo-dev/nsgo"])
-        module = json.loads(run(["go", "list", "-m", "-json", "github.com/nsgo-dev/nsgo"], capture=True))
+        module = json.loads(run(args, capture=True))
         selected = module.get("Replace", module)
-    module_dir = Path(selected["Dir"]).resolve()
+    directory = selected.get("Dir")
+    if not directory:
+        raise ValueError("找不到所选 NSGo 模块的源码目录")
+    return Path(directory).resolve()
+
+
+def prepare_tool(environment):
+    module_dir = nsgo_module_dir()
     android, dexer = android_tools(environment)
     jdk = jdk_home(environment)
     key = source_key(module_dir, android, dexer)

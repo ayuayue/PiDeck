@@ -48,6 +48,28 @@ class AndroidBuildTests(unittest.TestCase):
                 self.assertEqual(build.call_args.args[0], arguments)
                 prepare.assert_not_called()
 
+    def test_phone_build_downloads_nsgo_on_a_cold_cache(self):
+        import build_android_local
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            module = root / "nsgo"
+            module.mkdir()
+            selected = {"Path": "github.com/nsgo-dev/nsgo", "Version": "v0.1.0"}
+            go_list = ["go", "list", "-m", "-json", selected["Path"]]
+            go_download = ["go", "mod", "download", selected["Path"]]
+            responses = [json.dumps(selected), "", json.dumps(selected | {"Dir": str(module)})]
+            with mock.patch.object(build_android_local, "ROOT", root), \
+                 mock.patch.object(builder, "android_tools", return_value=(root / "android.jar", root / "d8.jar")), \
+                 mock.patch.object(builder, "jdk_home", return_value=root / "jdk"), \
+                 mock.patch.object(builder, "run", side_effect=responses) as run, \
+                 mock.patch.object(build_android_local, "build_tool",
+                                   side_effect=subprocess.CalledProcessError(1, "build tool")) as build_tool:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    builder.main(["build", "-target", "android_arm64"])
+                self.assertEqual(build_tool.call_args.args[0], module)
+                self.assertEqual(run.call_args_list, [mock.call(go_list, capture=True), mock.call(go_download),
+                                                      mock.call(go_list, capture=True)])
+
     def test_runtime_jar_is_deterministic_and_carries_licenses(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
