@@ -65,6 +65,10 @@ func TestFileRenameProtectsPendingSave(t *testing.T) {
 			}
 			a.fileOpText.Set(filepath.Base(to))
 			a.confirmFileName()
+			if kind == "unrelated-prefix" {
+				// The save is still held: this is the rename's completion.
+				nextResult()()
+			}
 			_, fromErr := os.Stat(from)
 			moved := os.IsNotExist(fromErr)
 			// A recreated empty old path matches the captured revision. An
@@ -102,6 +106,7 @@ func TestFileRenameProtectsPendingSave(t *testing.T) {
 			a.renameFileNode(from)
 			a.fileOpText.Set(filepath.Base(to))
 			a.confirmFileName()
+			nextResult()()
 			data, err = os.ReadFile(f.Path)
 			if f.Path == old || err != nil || string(data) != "unsaved text" || f.Dirty.GetUntracked() {
 				t.Fatalf("rename after save = %q, %q, %v, dirty=%v", f.Path, data, err, f.Dirty.GetUntracked())

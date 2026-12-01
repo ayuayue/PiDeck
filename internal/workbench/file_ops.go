@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/pideck/internal/apptext"
@@ -39,6 +40,7 @@ func (a *app) confirmFileName() {
 		return
 	}
 	a.fileOpOpen.Set(false)
+	a.fileOpAction = nil
 	action(name)
 }
 
@@ -87,16 +89,27 @@ func (a *app) fileOpDialog() core.Node {
 func (a *app) newFileIn(dir string) {
 	a.askFileName("新建文件", "", func(name string) {
 		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); err == nil {
-			a.toast(ui.ToastWarning, "已经有一个同名文件", name)
-			return
-		}
-		if err := os.WriteFile(path, nil, 0o644); err != nil {
-			a.toast(ui.ToastError, "新建文件失败", err.Error())
-			return
-		}
-		a.files.reload()
-		a.openEditorFile(a.files.root.GetUntracked(), path)
+		root := a.files.root.GetUntracked()
+		a.runFileOperation([]string{path}, func() error {
+			f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+			if err != nil {
+				return err
+			}
+			return f.Close()
+		}, func(err error) {
+			if os.IsExist(err) {
+				a.toast(ui.ToastWarning, "已经有一个同名文件", name)
+				return
+			}
+			if err != nil {
+				a.toast(ui.ToastError, "新建文件失败", err.Error())
+				return
+			}
+			a.files.reload()
+			if a.files.root.GetUntracked() == root {
+				a.openEditorFile(root, path)
+			}
+		})
 	})
 }
 
@@ -104,39 +117,59 @@ func (a *app) newFileIn(dir string) {
 func (a *app) newFolderIn(dir string) {
 	a.askFileName("新建文件夹", "", func(name string) {
 		path := filepath.Join(dir, name)
-		if _, err := os.Stat(path); err == nil {
-			a.toast(ui.ToastWarning, "已经有一个同名文件或文件夹", name)
-			return
-		}
-		if err := os.Mkdir(path, 0o755); err != nil {
-			a.toast(ui.ToastError, "新建文件夹失败", err.Error())
-			return
-		}
-		a.files.reload()
+		a.runFileOperation([]string{path}, func() error {
+			return os.Mkdir(path, 0o755)
+		}, func(err error) {
+			if os.IsExist(err) {
+				a.toast(ui.ToastWarning, "已经有一个同名文件或文件夹", name)
+				return
+			}
+			if err != nil {
+				a.toast(ui.ToastError, "新建文件夹失败", err.Error())
+				return
+			}
+			a.files.reload()
+		})
 	})
 }
 
 // renameFileNode renames a file or folder and follows it in the editor.
 func (a *app) renameFileNode(path string) {
+	if a.fileOperationPending(path) {
+		return
+	}
 	a.askFileName("重命名", filepath.Base(path), func(name string) {
 		next := filepath.Join(filepath.Dir(path), name)
 		if next == path {
-			return
-		}
-		if _, err := os.Stat(next); err == nil {
-			a.toast(ui.ToastWarning, "已经有一个同名文件或文件夹", name)
 			return
 		}
 		if a.editor.savingPath(path) {
 			a.toast(ui.ToastWarning, "重命名失败", "正在保存…")
 			return
 		}
-		if err := os.Rename(path, next); err != nil {
-			a.toast(ui.ToastError, "重命名失败", err.Error())
-			return
+		release := func() {}
+		if a.runFileOperation([]string{path, next}, func() error {
+			if _, err := os.Stat(next); err == nil {
+				return os.ErrExist
+			} else if !os.IsNotExist(err) {
+				return err
+			}
+			return os.Rename(path, next)
+		}, func(err error) {
+			release()
+			if os.IsExist(err) {
+				a.toast(ui.ToastWarning, "已经有一个同名文件或文件夹", name)
+				return
+			}
+			if err != nil {
+				a.toast(ui.ToastError, "重命名失败", err.Error())
+				return
+			}
+			a.editor.renamePath(path, next)
+			a.files.reload()
+		}) {
+			release = a.holdFileEditors(path)
 		}
-		a.editor.renamePath(path, next)
-		a.files.reload()
 	})
 }
 
@@ -156,19 +189,28 @@ func (a *app) ignorePath(path string) {
 		return
 	}
 	line := filepath.ToSlash(rel)
-	if err := appendGitignore(root, line); err != nil {
-		a.toast(ui.ToastError, "写不了 .gitignore", err.Error())
-		return
-	}
-	a.toast(ui.ToastSuccess, "已加入 .gitignore", line)
-	a.files.reload()
-	if a.gitPath() != "" {
-		a.git.refreshAll()
-	}
+	a.runFileOperation([]string{path}, func() error {
+		return appendGitignore(root, line)
+	}, func(err error) {
+		if err != nil {
+			a.toast(ui.ToastError, "写不了 .gitignore", err.Error())
+			return
+		}
+		a.toast(ui.ToastSuccess, "已加入 .gitignore", line)
+		a.files.reload()
+		if a.gitPath() != "" {
+			a.git.refreshAll()
+		}
+	})
 }
 
-// appendGitignore adds a line to a project's .gitignore, once.
+var gitignoreWriteMu sync.Mutex
+
+// appendGitignore adds a line to a project's .gitignore, once. Serialize the
+// entire read/modify/write so concurrent requests cannot drop another line.
 func appendGitignore(root, line string) error {
+	gitignoreWriteMu.Lock()
+	defer gitignoreWriteMu.Unlock()
 	path := filepath.Join(root, ".gitignore")
 	raw, err := os.ReadFile(path)
 	if err != nil && !os.IsNotExist(err) {
@@ -188,28 +230,45 @@ func appendGitignore(root, line string) error {
 	if info, statErr := os.Stat(path); statErr == nil {
 		mode = info.Mode()
 	}
-	return os.WriteFile(path, []byte(out), mode)
+	return writeFileAtomic(path, []byte(out), mode)
 }
 
 // trashFile moves a file or folder into the data folder's trash, after
 // asking. It is the one destructive file action, so it never runs on a
 // press alone.
 func (a *app) trashFile(path string) {
-	if a.st == nil || strings.TrimSpace(path) == "" {
+	if a.st == nil || strings.TrimSpace(path) == "" || a.fileOperationPending(path) {
 		return
 	}
 	name := filepath.Base(path)
 	a.askConfirm("移到回收站", "「"+name+"」会移到数据目录的 trash/files 里，需要时可以手动找回。", "移到回收站", func() {
-		dest, err := a.moveToTrash(path)
-		if err != nil {
-			a.toast(ui.ToastError, "移到回收站失败", err.Error())
+		if a.fileOperationPending(path) {
 			return
 		}
-		a.invalidateFileIndex()
-		a.files.reload()
-		a.toastAction(ui.ToastInfo, "已移到回收站", dest, "打开", func() {
-			a.openFolder(localTarget, filepath.Dir(dest))
-		})
+		if a.editor.savingPath(path) {
+			a.toast(ui.ToastError, "移到回收站失败", "正在保存…")
+			return
+		}
+		dir := a.st.dir
+		var dest string
+		release := func() {}
+		if a.runFileOperation([]string{path}, func() (err error) {
+			dest, err = moveToTrashDir(dir, path)
+			return err
+		}, func(err error) {
+			release()
+			if err != nil {
+				a.toast(ui.ToastError, "移到回收站失败", err.Error())
+				return
+			}
+			a.invalidateFileIndex()
+			a.files.reload()
+			a.toastAction(ui.ToastInfo, "已移到回收站", dest, "打开", func() {
+				a.openFolder(localTarget, filepath.Dir(dest))
+			})
+		}) {
+			release = a.holdFileEditors(path)
+		}
 	})
 }
 
@@ -222,7 +281,11 @@ func (a *app) moveToTrash(path string) (string, error) {
 	if a.editor.savingPath(path) {
 		return "", fmt.Errorf("正在保存…")
 	}
-	dir := filepath.Join(a.st.dir, "trash", "files")
+	return moveToTrashDir(a.st.dir, path)
+}
+
+func moveToTrashDir(dataDir, path string) (string, error) {
+	dir := filepath.Join(dataDir, "trash", "files")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}

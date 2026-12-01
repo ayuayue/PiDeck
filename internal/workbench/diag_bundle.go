@@ -21,8 +21,25 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// diagnosticZip builds the bundle in memory.
+type diagnosticBundleSnapshot struct {
+	report, plugins, logPath string
+	config                   []byte
+}
+
+// Capture graph-owned values before handing the bundle to a worker.
+func (a *app) diagnosticSnapshot() diagnosticBundleSnapshot {
+	return diagnosticBundleSnapshot{
+		report: a.diagnosticText(), config: a.redactedConfig(),
+		plugins: a.pluginReport(), logPath: a.diagPath,
+	}
+}
+
+// diagnosticZip keeps the direct in-memory bundle contract for callers.
 func (a *app) diagnosticZip() ([]byte, error) {
+	return a.diagnosticSnapshot().zip()
+}
+
+func (snapshot diagnosticBundleSnapshot) zip() ([]byte, error) {
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
 	add := func(name string, data []byte) error {
@@ -33,19 +50,19 @@ func (a *app) diagnosticZip() ([]byte, error) {
 		_, err = w.Write(data)
 		return err
 	}
-	if err := add("report.txt", []byte(a.diagnosticText())); err != nil {
+	if err := add("report.txt", []byte(snapshot.report)); err != nil {
 		return nil, err
 	}
-	if err := add("config.json", a.redactedConfig()); err != nil {
+	if err := add("config.json", snapshot.config); err != nil {
 		return nil, err
 	}
-	if err := add("plugins.txt", []byte(a.pluginReport())); err != nil {
+	if err := add("plugins.txt", []byte(snapshot.plugins)); err != nil {
 		return nil, err
 	}
 	if err := add("settings-schema.json", settingsSchemaJSON()); err != nil {
 		return nil, err
 	}
-	if log := a.logTail(256 << 10); len(log) > 0 {
+	if log := readDiagnosticLogTail(snapshot.logPath, 256<<10); len(log) > 0 {
 		if err := add("app.log", log); err != nil {
 			return nil, err
 		}
@@ -66,28 +83,34 @@ func (a *app) diagnosticZip() ([]byte, error) {
 
 // exportDiagnostics writes a support bundle under the data folder.
 func (a *app) exportDiagnostics() {
-	if a.st == nil {
+	if a.st == nil || a.diagnosticsExporting {
 		return
 	}
-	data, err := a.diagnosticZip()
-	if err != nil {
-		a.toast(ui.ToastError, "导出诊断包失败", err.Error())
-		return
-	}
+	a.diagnosticsExporting = true
+	snapshot := a.diagnosticSnapshot()
 	dir := filepath.Join(a.st.dir, "exports")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		a.toast(ui.ToastError, "导出诊断包失败", err.Error())
-		return
-	}
-	path := filepath.Join(dir, "diagnostics-"+time.Now().Format("20060102-150405")+".zip")
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		a.toast(ui.ToastError, "导出诊断包失败", err.Error())
-		return
-	}
-	a.diagf("info", "已导出诊断包到 %s", path)
-	a.toastAction(ui.ToastSuccess, "已导出诊断包", path, "打开", func() {
-		a.cx.OpenURL(fileURL(path), nil)
-	})
+	cx := a.cx
+	go func() {
+		data, err := snapshot.zip()
+		path := filepath.Join(dir, "diagnostics-"+time.Now().Format("20060102-150405")+".zip")
+		if err == nil {
+			err = os.MkdirAll(dir, 0o755)
+		}
+		if err == nil {
+			err = writeFileAtomic(path, data, 0o644)
+		}
+		cx.Post(func() {
+			a.diagnosticsExporting = false
+			if err != nil {
+				a.toast(ui.ToastError, "导出诊断包失败", err.Error())
+				return
+			}
+			a.diagf("info", "已导出诊断包到 %s", path)
+			a.toastAction(ui.ToastSuccess, "已导出诊断包", path, "打开", func() {
+				cx.OpenURL(fileURL(path), nil)
+			})
+		})
+	}()
 }
 
 // redactedConfig is config.json with every credential replaced.
@@ -142,12 +165,12 @@ func looksSecret(key string) bool {
 	return false
 }
 
-// logTail reads the end of the diagnostic log file.
-func (a *app) logTail(limit int64) []byte {
-	if a.diagPath == "" {
+// readDiagnosticLogTail reads only the captured log path, without the graph.
+func readDiagnosticLogTail(path string, limit int64) []byte {
+	if path == "" {
 		return nil
 	}
-	f, err := os.Open(a.diagPath)
+	f, err := os.Open(path)
 	if err != nil {
 		return nil
 	}

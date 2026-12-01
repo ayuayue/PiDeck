@@ -119,10 +119,9 @@ func TestSettingsImportRefreshesFavorites(t *testing.T) {
 		return built.view()
 	}, nsgotest.Size(1200, 800))
 	t.Cleanup(built.closeDiag)
-	screen.Post(func() {
-		built.importSettings(path)
-		built.confirm()
-	})
+	screen.Post(func() { built.importSettings(path) })
+	screen.WaitFor("id:confirm-ok", 5*time.Second)
+	screen.Press("id:confirm-ok")
 	screen.WaitUntil(5*time.Second, func() bool {
 		return slices.Equal(built.pinned.GetUntracked(), []string{"restored-session"}) &&
 			slices.Equal(built.favModels.GetUntracked(), []string{"provider/restored-model"})
