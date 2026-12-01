@@ -17,6 +17,7 @@ type appStoreResult struct {
 	tasks         *tasksFile
 	announcements *announceCache
 	extensions    startupExtensionPaths
+	notifications []notificationRecord
 }
 
 func prepareAppStore(dir string) *appStoreResult {
@@ -27,6 +28,7 @@ func prepareAppStore(dir string) *appStoreResult {
 		result.tasks = readTasksFile(filepath.Join(st.dir, "tasks.json"))
 		result.announcements = readAnnouncementCache(filepath.Join(st.dir, "announcements-cache.json"))
 		result.extensions = prepareStartupExtensions(st.dir)
+		result.notifications = readNotificationHistory(filepath.Join(st.dir, "notifications.yaml"))
 	}
 	return result
 }

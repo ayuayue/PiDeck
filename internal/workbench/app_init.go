@@ -452,7 +452,8 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	}
 	a.st = st
 	exitStore.Store(st)
-	a.notifications.load(st.dir)
+	a.notifications.file = filepath.Join(st.dir, "notifications.yaml")
+	a.notifications.entries.Set(prepared.notifications)
 	a.localToolsExtension = prepared.extensions.localTools
 	a.organization.Set(st.organization)
 	// Long pastes outlive their message by a week; older ones go without
