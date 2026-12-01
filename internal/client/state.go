@@ -244,13 +244,15 @@ type mobileApp struct {
 	removePath *core.Signal[string]
 
 	// options are the open session's models and thinking levels, shown in
-	// the sheet over optionsOpen; optionsQuery filters its model list.
-	options      *core.Signal[remotewire.Options]
-	optionsOpen  *core.Signal[bool]
-	optionsQuery *core.Signal[string]
-	optionsBusy  *core.Signal[bool]
-	optionsErr   *core.Signal[string]
-	optionsSeq   int
+	// the sheet over optionsOpen; optionsThinking puts levels first and
+	// optionsQuery filters its model list.
+	options         *core.Signal[remotewire.Options]
+	optionsOpen     *core.Signal[bool]
+	optionsThinking *core.Signal[bool]
+	optionsQuery    *core.Signal[string]
+	optionsBusy     *core.Signal[bool]
+	optionsErr      *core.Signal[string]
+	optionsSeq      int
 
 	// toolOpen is the key of the tool block the user unfolded, longOpen the
 	// long user message that is fully shown.
@@ -408,6 +410,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		removePath:          core.NewSignal(cx, ""),
 		options:             core.NewSignalFunc(cx, remotewire.Options{}, sameOptions),
 		optionsOpen:         core.NewSignal(cx, false),
+		optionsThinking:     core.NewSignal(cx, false),
 		optionsQuery:        core.NewSignal(cx, ""),
 		optionsBusy:         core.NewSignal(cx, false),
 		optionsErr:          core.NewSignal(cx, ""),

@@ -147,10 +147,16 @@ func (a *mobileApp) usageChip() core.Node {
 
 // openOptions reads the session's choices and shows them.
 func (a *mobileApp) openOptions() {
+	a.openComposerOptions(false)
+}
+
+func (a *mobileApp) openComposerOptions(thinking bool) {
 	id := a.active.GetUntracked()
 	if id == "" {
 		return
 	}
+	a.optionsThinking.Set(thinking)
+	a.scrollStashFor("optionsSheet:1").Reset()
 	a.optionsOpen.Set(true)
 	a.loadOptions(id)
 }
@@ -159,6 +165,10 @@ func (a *mobileApp) openOptions() {
 // a session, so the page starts the session the first message would have
 // started, keeps the draft, and then shows the choices.
 func (a *mobileApp) openInitOptions() {
+	a.openInitComposerOptions(false)
+}
+
+func (a *mobileApp) openInitComposerOptions(thinking bool) {
 	client := a.client
 	project := a.initProjectPath()
 	switch {
@@ -194,7 +204,7 @@ func (a *mobileApp) openInitOptions() {
 			a.draft.Set(draft)
 			a.pending.Set(pending)
 			a.refreshState()
-			a.openOptions()
+			a.openComposerOptions(thinking)
 		})
 	}()
 }
@@ -290,54 +300,74 @@ func (a *mobileApp) optionsSheet() core.Node {
 	return ui.Dialog{
 		Open:         func() bool { return a.optionsOpen.Get() },
 		OnOpenChange: func(open bool, _ base.Reason) { a.optionsOpen.Set(open) },
-		Title:        apptext.T("会话设置"),
-		TestID:       "mobile-options-sheet",
-		Style:        core.Style{Width: core.Pct(100), MaxWidth: core.Pt(420)},
-		Children: []core.Node{core.View{Style: core.Style{Gap: 14}, Children: []core.Node{
-			core.Dynamic(a.optionsReadStatus), core.Dynamic(func(cx *core.Scope) core.Node {
-				colors := ui.ColorsOf(cx)
+		TitleFunc: func() string {
+			if a.optionsThinking.Get() {
+				return apptext.T("思考等级")
+			}
+			return apptext.T("选择模型")
+		},
+		TestID: "mobile-options-sheet",
+		Style:  core.Style{Width: core.Pct(100), MaxWidth: core.Pt(420)},
+		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+			models := core.Show{When: func() bool { return len(a.options.Get().Models) > 0 }, Then: a.modelSection}
+			levels := core.Dynamic(a.thinkingSection)
+			sections := []core.Node{models, levels}
+			if a.optionsThinking.Get() {
+				sections = []core.Node{levels, models}
+			}
+			sections = append([]core.Node{core.Dynamic(a.optionsReadStatus)}, sections...)
+			sections = append(sections, core.Dynamic(func(cx *core.Scope) core.Node {
 				opts := a.options.Get()
-				var sections []core.Node
-				if len(opts.Backends) > 0 {
-					sections = append(sections, a.backendSection(cx, opts))
-				}
-				if len(opts.Levels) > 0 {
-					chips := make([]core.Node, 0, len(opts.Levels))
-					for _, level := range opts.Levels {
-						l := level
-						on := l == opts.Thinking
-						chips = append(chips, core.View{OnPress: func(core.PressEvent) { a.chooseThinking(l) },
-							Role: core.RoleButton, Label: l, TestID: "mobile-level",
-							StyleFunc: func() core.Style {
-								st := core.Style{MinWidth: core.Pt(44), MinHeight: core.Pt(44), JustifyContent: core.JustifyCenter,
-									Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
-									BorderColor: colors.FieldBorder(), Transition: viewkit.PressMotion,
-									Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-								if on {
-									st.Background = colors.Light()
-									st.BorderColor = colors.Light()
-								}
-								return st
-							},
-							Children: []core.Node{ui.Text(l, 12, ui.Medium, func() core.Color {
-								if on {
-									return colors.OnLight()
-								}
-								return colors.Muted()
-							})}})
-					}
-					sections = append(sections, core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
-						ui.Text(apptext.T("思考等级"), 11, ui.Medium, colors.Faint),
-						core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: chips},
-					}})
-				}
-				if len(sections) == 0 {
+				if len(opts.Backends) == 0 {
 					return nil
 				}
-				return core.View{Style: core.Style{Gap: 14}, Children: sections}
-			}), core.Show{When: func() bool { return len(a.options.Get().Models) > 0 }, Then: a.modelSection},
-		}}},
+				return a.backendSection(cx, opts)
+			}))
+			// One bounded scroll keeps every section reachable, even when the
+			// desktop offers enough backends to fill the phone's screen.
+			return a.scrollStashFor("optionsSheet:1").Bind(cx, core.Scroll{
+				TestID:   "mobile-options-scroll",
+				Style:    core.Style{MaxHeight: core.Pt(480), MinHeight: core.Pt(0), FlexShrink: 1},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 14, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: sections}},
+			})
+		})},
 	}
+}
+
+func (a *mobileApp) thinkingSection(cx *core.Scope) core.Node {
+	opts := a.options.Get()
+	if len(opts.Levels) == 0 {
+		return nil
+	}
+	colors := ui.ColorsOf(cx)
+	chips := make([]core.Node, 0, len(opts.Levels))
+	for _, level := range opts.Levels {
+		l := level
+		on := l == opts.Thinking
+		chips = append(chips, core.View{OnPress: func(core.PressEvent) { a.chooseThinking(l) },
+			Role: core.RoleButton, Label: l, TestID: "mobile-level",
+			StyleFunc: func() core.Style {
+				st := core.Style{MinWidth: core.Pt(44), MinHeight: core.Pt(44), JustifyContent: core.JustifyCenter,
+					Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
+					BorderColor: colors.FieldBorder(), Transition: viewkit.PressMotion,
+					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+				if on {
+					st.Background = colors.Light()
+					st.BorderColor = colors.Light()
+				}
+				return st
+			},
+			Children: []core.Node{ui.Text(l, 12, ui.Medium, func() core.Color {
+				if on {
+					return colors.OnLight()
+				}
+				return colors.Muted()
+			})}})
+	}
+	return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+		ui.Text(apptext.T("思考等级"), 11, ui.Medium, colors.Faint),
+		core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: chips},
+	}}
 }
 
 // Status changes do not rebuild a cached model list or its search editor.
@@ -466,10 +496,9 @@ func (a *mobileApp) modelSection(cx *core.Scope) core.Node {
 				out = append(out, row(m))
 			}
 		}
-		return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: out}
+		return core.View{Style: core.Style{Gap: 1}, Children: out}
 	})
-	return core.View{Style: core.Style{Gap: 6}, Children: append(sections,
-		a.scrollStashFor("optionsSheet:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(320)}, Children: []core.Node{rows}}))}
+	return core.View{Style: core.Style{Gap: 6}, Children: append(sections, rows)}
 }
 
 // supplierLabel names a model's supplier, the wordless group last.

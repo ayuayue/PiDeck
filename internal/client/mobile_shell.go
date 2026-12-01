@@ -420,7 +420,7 @@ func (a *mobileApp) initComposer(cx *core.Scope) core.Node {
 				a.initPending.Update(func(list []remotewire.Image) []remotewire.Image { return withoutImage(list, index) })
 			},
 			pick: a.pickInitImage, send: a.sendInit, sending: a.initSending.Get,
-			openOptions: a.openInitOptions, placeholder: "写下第一句话…",
+			openOptions: a.openInitComposerOptions, placeholder: "写下第一句话…",
 		}),
 		core.Text{Content: apptext.T("新会话在电脑上跑：手机锁屏或掉线都不影响这一轮。"), Style: core.Style{FontSize: 10.5, TextAlign: core.TextAlignCenter},
 			StyleFunc: ui.Colored(colors.Faint)},

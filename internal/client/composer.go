@@ -35,7 +35,7 @@ type composerSource struct {
 	sending     func() bool
 	running     func() bool
 	stop        func()
-	openOptions func()
+	openOptions func(thinking bool)
 	placeholder string
 }
 
@@ -62,7 +62,7 @@ func (a *mobileApp) composer(cx *core.Scope) core.Node {
 				a.pending.Update(func(list []remotewire.Image) []remotewire.Image { return withoutImage(list, index) })
 			},
 			pick: a.pickImage, send: a.sendMessage, sending: a.sending.Get, running: a.running.Get,
-			stop: a.stopTurn, openOptions: a.openOptions, placeholder: "发消息给 pi…",
+			stop: a.stopTurn, openOptions: a.openComposerOptions, placeholder: "发消息给 pi…",
 		}),
 	}}
 }
@@ -115,8 +115,8 @@ func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Nod
 		var left []core.Node
 		if src.openOptions != nil {
 			left = append(left,
-				a.composerChip(lucide.Cpu, a.modelLabel(), apptext.T("选择模型"), "mobile-model", src.openOptions),
-				a.composerChip(lucide.Brain, a.thinkingLabel(), apptext.T("思考等级"), "mobile-thinking", src.openOptions),
+				a.composerChip(lucide.Cpu, a.modelLabel(), apptext.T("选择模型"), "mobile-model", func() { src.openOptions(false) }),
+				a.composerChip(lucide.Brain, a.thinkingLabel(), apptext.T("思考等级"), "mobile-thinking", func() { src.openOptions(true) }),
 				a.usageChip())
 		}
 		var right []core.Node
