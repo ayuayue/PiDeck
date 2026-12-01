@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
@@ -112,6 +113,17 @@ func TestGeneratedImageResultTypes(t *testing.T) {
 				t.Run("save", func(t *testing.T) {
 					s.WS = t.TempDir()
 					a.saveGeneratedImage()
+					// The write runs on a worker; toasts post their own callbacks, so
+					// run posts until the file reservation is released.
+					deadline := time.After(5 * time.Second)
+					for len(a.fileOpsBusy) > 0 {
+						select {
+						case fn := <-posts:
+							fn()
+						case <-deadline:
+							t.Fatal("image save did not publish within 5 seconds")
+						}
+					}
 					files, err := os.ReadDir(s.WS)
 					if err != nil || len(files) != 1 {
 						t.Fatalf("saved files=%v error=%v; want one image and no temporary files", files, err)

@@ -6,8 +6,8 @@ package workbench
 // prompt, then attach the result to the composer or save it.
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -20,14 +20,10 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// openImageDialog shows the generator with the last choices.
+// openImageDialog shows the generator with the last choices. An empty
+// provider means the first one models.json lists once the dialog reads it.
 func (a *app) openImageDialog() {
-	providers := readProviderConfigs()
-	id := a.cfg.ImageProvider
-	if id == "" && len(providers) > 0 {
-		id = providers[0].ID
-	}
-	a.imageProvider.Set(id)
+	a.imageProvider.Set(a.cfg.ImageProvider)
 	a.imageModel.Set(a.cfg.ImageModel)
 	a.imageSize.Set(firstNonEmpty(a.cfg.ImageSize, "1024x1024"))
 	a.imagePrompt.Set("")
@@ -44,28 +40,13 @@ func (a *app) openImageDialog() {
 	a.imageOpen.Set(true)
 }
 
-// imageProviderConfig finds the chosen provider.
-func (a *app) imageProviderConfig() *providerConfig {
-	id := a.imageProvider.GetUntracked()
-	for _, cfg := range readProviderConfigs() {
-		if cfg.ID == id {
-			cp := cfg
-			return &cp
-		}
-	}
-	return nil
-}
-
-// generateImageNow asks the provider to draw the prompt.
+// generateImageNow asks the provider to draw the prompt. models.json and the
+// reference picture are read by the worker, not the UI thread.
 func (a *app) generateImageNow() {
 	if a.imageBusy.GetUntracked() {
 		return
 	}
-	cfg := a.imageProviderConfig()
-	if cfg == nil {
-		a.imageErr.Set("先选一个供应商；在设置 → 模型与认证里配置。")
-		return
-	}
+	id := a.imageProvider.GetUntracked()
 	prompt := strings.TrimSpace(a.imagePrompt.GetUntracked())
 	model := strings.TrimSpace(a.imageModel.GetUntracked())
 	size := a.imageSize.GetUntracked()
@@ -75,29 +56,10 @@ func (a *app) generateImageNow() {
 		return
 	}
 	ref := strings.TrimSpace(a.imageRef.GetUntracked())
-	var refRaw []byte
-	if ref != "" {
-		raw, err := os.ReadFile(ref)
-		if err != nil {
-			a.imageErr.Set("读不了参考图：" + err.Error())
-			return
-		}
-		if len(raw) > 20<<20 {
-			a.imageErr.Set("参考图太大，换一张 20 MB 以内的。")
-			return
-		}
-		refRaw = raw
-	}
 	a.imageBusy.Set(true)
 	a.imageErr.Set("")
 	go func() {
-		var images []generatedImage
-		var err error
-		if len(refRaw) > 0 {
-			images, err = editImage(*cfg, model, prompt, size, refRaw, imageMimeOf(refRaw))
-		} else {
-			images, err = generateImage(*cfg, model, prompt, size, count)
-		}
+		cfg, images, err := requestImages(id, ref, model, prompt, size, count)
 		a.cx.Post(func() {
 			a.imageBusy.Set(false)
 			if err != nil {
@@ -123,6 +85,28 @@ func (a *app) generateImageNow() {
 			}})
 		})
 	}()
+}
+
+// requestImages runs on a worker: it finds the provider, reads the optional
+// reference picture, then draws or edits.
+func requestImages(id, ref, model, prompt, size string, count int) (*providerConfig, []generatedImage, error) {
+	cfg, err := mediaProvider(id, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ref == "" {
+		images, err := generateImage(*cfg, model, prompt, size, count)
+		return cfg, images, err
+	}
+	raw, tooLarge, err := readMediaImage(ref)
+	switch {
+	case err != nil:
+		return nil, nil, errors.New("读不了参考图：" + err.Error())
+	case tooLarge:
+		return nil, nil, errors.New("参考图太大，换一张 20 MB 以内的。")
+	}
+	images, err := editImage(*cfg, model, prompt, size, raw, imageMimeOf(raw))
+	return cfg, images, err
 }
 
 // selectedImage is the result the user picked.
@@ -163,12 +147,24 @@ func (a *app) saveGeneratedImage() {
 		return
 	}
 	path := filepath.Join(s.WS, "generated-"+time.Now().Format("20060102-150405")+imageExt(img.Mime))
-	if err := writeFileAtomic(path, img.Data, 0o644); err != nil {
-		a.toast(ui.ToastError, "保存图片失败", err.Error())
-		return
-	}
-	a.imageOpen.Set(false)
-	a.toastAction(ui.ToastSuccess, "已保存图片", path, "打开", func() { a.cx.OpenURL(fileURL(path), nil) })
+	// A second press within the same second writes the same file: the
+	// reservation refuses it rather than racing the first write.
+	a.runFileOperation([]string{path}, func() error { return writeFileAtomic(path, img.Data, 0o644) }, func(err error) {
+		if err != nil {
+			a.toast(ui.ToastError, "保存图片失败", err.Error())
+			return
+		}
+		// Close only the dialog that still shows the saved picture.
+		if a.imageOpen.GetUntracked() && sameImageData(a.selectedImage().Data, img.Data) {
+			a.imageOpen.Set(false)
+		}
+		a.toastAction(ui.ToastSuccess, "已保存图片", path, "打开", func() { a.cx.OpenURL(fileURL(path), nil) })
+	})
+}
+
+// sameImageData says two results share their bytes, not just their content.
+func sameImageData(a, b []byte) bool {
+	return len(a) == len(b) && len(a) > 0 && &a[0] == &b[0]
 }
 
 // imageCountChips picks how many images one request draws.
@@ -196,13 +192,14 @@ func (a *app) imageCountChips(colors ui.Colors) core.Node {
 
 // imageDialog generates an image and offers to attach or save it.
 func (a *app) imageDialog() core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		return a.imageDialogBody(providerChoices(cx, a.imageOpen.Get))
+	})
+}
+
+func (a *app) imageDialogBody(providers *core.Resource[[]providerConfig]) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		providers := readProviderConfigs()
-		var providerChoices []choice[string]
-		for _, cfg := range providers {
-			providerChoices = append(providerChoices, choice[string]{Value: cfg.ID, Label: cfg.ID})
-		}
 		var sizeChoices []choice[string]
 		for _, s := range []string{"1024x1024", "1024x1536", "1536x1024"} {
 			sizeChoices = append(sizeChoices, choice[string]{Value: s, Label: s})
@@ -213,16 +210,8 @@ func (a *app) imageDialog() core.Node {
 		if sel < 0 || sel >= len(results) {
 			sel = len(results) - 1
 		}
-		var body []core.Node
-		if len(providerChoices) > 0 {
-			body = append(body, core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-				ui.Text(apptext.T("供应商"), 10.5, ui.Medium, colors.Muted),
-				choiceChips(providerChoices, func() string { return a.imageProvider.Get() }, func(v string) { a.imageProvider.Set(v) }),
-			}})
-		} else {
-			body = append(body, core.Text{Content: apptext.T("还没有供应商。先在 设置 → 模型与认证 里配置一个支持 /images/generations 的供应商。"),
-				Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Warn)})
-		}
+		body := []core.Node{mediaProviderRow(providers, a.imageProvider, false,
+			apptext.T("还没有供应商。先在 设置 → 模型与认证 里配置一个支持 /images/generations 的供应商。"), colors)}
 		body = append(body,
 			core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 				ui.Text(apptext.T("画面描述"), 10.5, ui.Medium, colors.Muted),
@@ -306,7 +295,7 @@ func (a *app) imageDialog() core.Node {
 				ui.Button{Text: apptext.T("插入输入框"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "image-insert", OnPress: a.insertGeneratedImage})
 		} else {
 			footer = append(footer, ui.Button{Text: apptext.T("生成"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "image-generate",
-				Disabled: func() bool { return a.imageBusy.Get() || len(providerChoices) == 0 }, OnPress: a.generateImageNow})
+				Disabled: func() bool { return a.imageBusy.Get() || !mediaProvidersReady(providers) }, OnPress: a.generateImageNow})
 		}
 		return ui.Dialog{
 			Open:         a.imageOpen.Get,
