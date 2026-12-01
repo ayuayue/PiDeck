@@ -9,7 +9,6 @@ import (
 
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/desktop"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 const searchDebounce = 250 * time.Millisecond
@@ -329,35 +328,4 @@ func (a *app) clearSearches() {
 	if a.st != nil {
 		a.st.edit(func(c *config) { c.RecentSearches = nil })
 	}
-}
-
-func (a *app) chooseSearchHit(result *searchResult, hit searchHit) {
-	if a.searchResults.GetUntracked() != result || result.query != strings.TrimSpace(a.searchText.GetUntracked()) ||
-		!hit.inScope(a.searchScope.GetUntracked()) {
-		return
-	}
-	a.rememberSearch(a.searchText.GetUntracked())
-	a.closeSearch()
-	if s := a.byID[hit.ID]; s != nil {
-		a.selectSession(s)
-		return
-	}
-	if s := a.loadACPArchiveFile(hit.File); s != nil {
-		a.selectSession(s)
-		return
-	}
-	ws := a.workspaceOf(hit.Cwd)
-	if ws == nil {
-		a.addWorkspace(hit.Cwd)
-		ws = a.workspaceOf(hit.Cwd)
-	}
-	if ws == nil {
-		a.toast(ui.ToastError, "打不开这个会话", "它的项目目录不在本机。")
-		return
-	}
-	meta := sessionMeta{ID: hit.ID, Cwd: hit.Cwd, File: hit.File, Title: hit.Title,
-		Updated: hit.Updated, External: hit.External}
-	s := a.makeSession(meta, localTarget)
-	ws.Sessions.Update(func(ss []*session) []*session { return append([]*session{s}, ss...) })
-	a.selectSession(s)
 }

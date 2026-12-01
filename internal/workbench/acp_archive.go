@@ -162,14 +162,6 @@ func readACPArchiveFile(path string) (acpArchive, bool) {
 	return arch, true
 }
 
-// loadACPArchiveFile restores one archive, when its project is known.
-func (a *app) loadACPArchiveFile(path string) *session {
-	if arch, ok := readACPArchiveFile(path); ok {
-		return a.restoreACPArchive(arch)
-	}
-	return nil
-}
-
 // restoreACPArchive publishes an already decoded archive into a known project.
 func (a *app) restoreACPArchive(arch acpArchive) *session {
 	if arch.ID == "" || arch.Cwd == "" {
