@@ -5,7 +5,8 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { CloudSyncManager } from "../src/main/cloudSync/CloudSyncManager.ts";
-import { decryptPayload } from "../src/main/cloudSync/EncryptionService.ts";
+import { decryptPayload, encryptPayload } from "../src/main/cloudSync/EncryptionService.ts";
+import { createTextFileBundle } from "../src/main/cloudSync/payload.ts";
 import { createDefaultExternalEditorSettings } from "../src/shared/types/project.ts";
 
 const PASSWORD = "correct horse battery staple";
@@ -336,8 +337,6 @@ test("manager three-way merge: both sides changed produces a resolvable conflict
 
 		// 设备 1 本地也改（v2-local），触发三方合并 → 冲突
 		await writeFile(sessionFile1, '{"role":"user","content":"v2-local"}\n', "utf8");
-		const tree1b = await manager1.scanSelection();
-		await manager1.updateSelection({ selectedSessionIds: [tree1b.projects[0].sessions[0].selectionId], selectedResourceIds: [] });
 		const conflicted = await manager1.syncNow();
 		assert.equal(conflicted.pushed, false);
 		assert.equal(manager1.getStateSnapshot().syncState, "CONFLICT");
@@ -356,6 +355,68 @@ test("manager three-way merge: both sides changed produces a resolvable conflict
 	} finally {
 		await rm(base, { recursive: true, force: true });
 	}
+});
+
+test("cloud sync pushes edits without changing the selection and preserves them when the index advances", async (t) => {
+	const base = await mkdtemp(join(tmpdir(), "pideck-cloud-edit-"));
+	t.after(() => rm(base, { recursive: true, force: true }));
+	const storage = new InMemoryStorage();
+	const homeDir = join(base, "home");
+	const promptsDir = join(homeDir, ".pi", "agent", "prompts");
+	await mkdir(promptsDir, { recursive: true });
+	const promptPath = join(promptsDir, "draft.md");
+	const otherPromptPath = join(promptsDir, "other.md");
+	await writeFile(promptPath, "draft version 1");
+	await writeFile(otherPromptPath, "other version 1");
+	const manager = new CloudSyncManager({
+		userDataDir: join(base, "userData"),
+		homeDir,
+		deviceName: "test",
+		appVersion: "0.0.0-test",
+		listProjects: () => [],
+		listSessionRecords: () => [],
+		getDesktopSettings: minimalSettings,
+		updateDesktopSettings: async () => undefined,
+		createAdapter: () => storage,
+	});
+	t.after(() => manager.dispose());
+	await manager.initialize();
+	await manager.setupMasterKey(PASSWORD);
+	await manager.configureProvider({
+		provider: "s3",
+		config: { endpoint: "https://example.invalid", region: "us-east-1", bucket: "bucket", accessKeyId: "ak", secretAccessKey: "sk" },
+	});
+	await manager.connectProvider("s3");
+	const tree = await manager.scanSelection();
+	const prompts = tree.projects.flatMap((project) => project.resources).filter((resource) => resource.category === "prompts");
+	assert.equal(prompts.length, 2);
+	await manager.updateSelection({ selectedSessionIds: [], selectedResourceIds: prompts.map((resource) => resource.selectionId) });
+	assert.equal((await manager.syncNow()).pushed, true);
+
+	const indexKey = "pideck-index.json";
+	const readIndex = async () => {
+		const file = JSON.parse(Buffer.from(storage.objects.get(indexKey).bytes).toString("utf8"));
+		return { file, index: await decryptPayload(file, PASSWORD) };
+	};
+	const getPrompts = (index) => index.projects.find((project) => project.projectId === "__global__").resources.prompts;
+
+	await writeFile(promptPath, "draft version 2");
+	assert.equal((await manager.syncNow()).pushed, true);
+	const { index, file } = await readIndex();
+	assert.equal(getPrompts(index).find((bundle) => bundle.relativePath.endsWith("/draft.md")).content, "draft version 2");
+	assert.equal((await manager.syncNow()).reason, "Already up to date");
+
+	const bundles = getPrompts(index);
+	const other = bundles.findIndex((bundle) => bundle.relativePath.endsWith("/other.md"));
+	bundles[other] = createTextFileBundle(bundles[other].relativePath, "other version 2");
+	const remote = await encryptPayload(index, PASSWORD, "another-device", "another device", "0.0.0-test", file.meta.version);
+	await storage.writeObject(indexKey, Buffer.from(JSON.stringify(remote)));
+	await writeFile(promptPath, "draft version 3");
+
+	assert.deepEqual(await manager.syncNow(), { pushed: true, pulled: true });
+	assert.equal(await readFile(promptPath, "utf8"), "draft version 3");
+	assert.equal(await readFile(otherPromptPath, "utf8"), "other version 2");
+	assert.equal((await manager.syncNow()).reason, "Already up to date");
 });
 
 test("manager records missing extensions and retries install (M5)", async () => {
