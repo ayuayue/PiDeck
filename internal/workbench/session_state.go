@@ -127,6 +127,8 @@ type session struct {
 	goalPaused *core.Signal[bool]
 	// goalText is the objective the user wrote, for the goal strip.
 	goalText string
+	// goalExpanded keeps the user's reading choice across goal updates.
+	goalExpanded bool
 	// goalPauseReason describes the transition that paused automatic rounds.
 	goalPauseReason string
 	// Step-by-step plan execution.

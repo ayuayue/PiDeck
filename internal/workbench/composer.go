@@ -88,6 +88,7 @@ func (a *app) setAgentMode(s *session, mode string) {
 	if mode != modeGoal {
 		s.goalRounds = 0
 		s.goalText = ""
+		s.goalExpanded = false
 		s.goalPauseReason = ""
 		s.goalPaused.Set(false)
 	}

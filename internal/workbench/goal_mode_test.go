@@ -10,6 +10,8 @@ import (
 
 	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
+	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
@@ -76,6 +78,87 @@ func TestGoalContinuationKeepsObjective(t *testing.T) {
 	}
 }
 
+func TestGoalCardStartsCompact(t *testing.T) {
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	t.Setenv("PIDECK_V2_LANG", "zh-CN")
+	dir := t.TempDir()
+	var a *app
+	var s *session
+	// Isolate the composer area so the fixed sidebar does not consume the
+	// narrow widths being checked. Full-shell expansion is covered below.
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newApp(cx)
+		s = a.blankSession("compact-goal", &workspace{Path: dir}, "目标")
+		a.activeID.Set(s.ID)
+		var editor core.Ref
+		return core.View{TestID: "goal-surface", Style: ui.FillRest.Merge(core.Style{Padding: core.All(viewkit.PanelInset)}), Children: []core.Node{
+			core.View{Style: ui.FillRest}, a.goalStrip(s), a.composer(s, &editor, func() core.Points { return 640 }),
+		}}
+	}, nsgotest.Size(1280, 640))
+	t.Cleanup(configWrites.Wait)
+	t.Cleanup(sessionDraftWrites.Wait)
+	t.Cleanup(a.closeDiag)
+	firstLine := strings.Repeat("保留完整目标，但默认只展示一行摘要。", 3)
+	objective := firstLine + "\n" + strings.Repeat("展开后查看全部内容。\n", 16)
+	screen.Post(func() {
+		a.setAgentMode(s, modeGoal)
+		s.goalText = objective
+		s.goalRounds = 1
+		s.turns.Set([]turn{{ID: "compact-goal", Prompt: objective, Start: a.cx.Now(), Status: chat.Running}})
+		s.runningSig.Set(true)
+		s.status.Set(statusRunning)
+		a.bumpSessionUI(s)
+	})
+	for _, width := range []core.Points{1280, 480, 320} {
+		screen.Resize(width, 640)
+		card := screen.Find("id:goal-strip").Bounds()
+		if card.Size.Height > 84 {
+			t.Fatalf("%vpx: collapsed goal occupies %vpx, want at most 84px; card=%v pause=%v clear=%v", width, card.Size.Height, card, screen.Find("id:goal-pause").Bounds(), screen.Find("id:goal-clear").Bounds())
+		}
+		if screen.Exists("id:goal-objective-scroll") {
+			t.Fatal("the full goal is expanded by default")
+		}
+		if got := screen.Find("id:goal-summary").Text; got != firstLine {
+			t.Fatalf("summary = %q", got)
+		}
+		for _, id := range []string{"goal-toggle", "goal-pause", "goal-clear"} {
+			b := screen.Find("id:" + id).Bounds()
+			if b.Origin.X < card.Origin.X || b.Origin.X+b.Size.Width > card.Origin.X+card.Size.Width+1 ||
+				b.Origin.Y < card.Origin.Y || b.Origin.Y+b.Size.Height > card.Origin.Y+card.Size.Height+1 {
+				t.Fatalf("%vpx: %s outside card: %v / %v", width, id, b, card)
+			}
+		}
+		shot(screen, fmt.Sprintf("goal-compact-%d", int(width)))
+	}
+	screen.Press("id:goal-pause")
+	if card := screen.Find("id:goal-strip").Bounds(); card.Size.Height > 108 {
+		t.Fatalf("paused goal occupies %vpx, want at most 108px", card.Size.Height)
+	}
+	screen.Find("id:goal-detail")
+	shot(screen, "goal-compact-paused")
+	screen.Press("id:goal-resume")
+	screen.Press("id:goal-toggle")
+	if got := screen.Find("id:goal-objective").Text; got != objective {
+		t.Fatalf("expanded goal = %q, want %q", got, objective)
+	}
+	screen.Post(func() { s.goalRounds++; a.bumpSessionUI(s) })
+	screen.Settle()
+	if !screen.Exists("id:goal-objective-scroll") {
+		t.Fatal("a new round collapsed the goal the user expanded")
+	}
+	screen.Press("id:goal-toggle")
+	if screen.Exists("id:goal-objective-scroll") {
+		t.Fatal("the user cannot collapse the full goal")
+	}
+	screen.Press("id:goal-toggle")
+	screen.Post(func() { a.setAgentMode(s, modeNormal) })
+	screen.Settle()
+	if s.goalExpanded {
+		t.Fatal("clearing a goal kept its expanded reading state")
+	}
+}
+
 func TestGoalCardShowsFullObjective(t *testing.T) {
 	a, screen, s := newAskApp(t)
 	objective := "优化目标模式，保留最初的目标说明。\n让窄窗口也能阅读完整内容，确认最后一行。"
@@ -89,6 +172,7 @@ func TestGoalCardShowsFullObjective(t *testing.T) {
 		a.bumpSessionUI(s)
 	})
 	screen.Settle()
+	screen.Press("id:goal-toggle")
 	for _, size := range [][2]core.Points{{1280, 860}, {480, 640}} {
 		screen.Resize(size[0], size[1])
 		card := screen.Find("id:goal-strip").Bounds()
@@ -136,6 +220,7 @@ func TestGoalCardLongObjective(t *testing.T) {
 		a.bumpSessionUI(s)
 	})
 	screen.Resize(480, 640)
+	screen.Press("id:goal-toggle")
 	viewport := screen.Find("id:goal-objective-scroll").Bounds()
 	content := screen.Find("id:goal-objective").Bounds()
 	if content.Size.Height <= viewport.Size.Height || viewport.Size.Height <= 0 {
