@@ -1681,6 +1681,15 @@ select:focus-visible {
 [data-radix-popper-content-wrapper] * {
   -webkit-app-region: no-drag;
 }
+/* 原生全屏时撤掉全部拖拽热区（data-window-fullscreen 由 App 订阅主进程 enter/leave-full-screen 写入）。
+   全屏窗口本就拖不动；而 macOS 全屏下 drag 区里的 no-drag 元素会在 pointerdown 后收到一次坐标错位的
+   pointermove（electron/electron#55100），draggable 的会话 Tab 于是起拖、click 丢失，表现为「要双击才能切 Tab」。
+   选择器必须覆盖上面所有 drag 声明；优先级靠多一级 :root[...] 取胜，不用 !important。 */
+:root[data-window-fullscreen] .window-drag-layer,
+:root[data-window-fullscreen] .custom-titlebar-enabled .list-toolbar,
+:root[data-window-fullscreen] .custom-titlebar-enabled .session-tabs-bar {
+  -webkit-app-region: no-drag;
+}
 /* 抽屉开合的 grid 过渡随布局换装移除（#115 U5）；drawer-open/drawer-collapsed
    class 保留仅为语义/选择器兼容。 */
 

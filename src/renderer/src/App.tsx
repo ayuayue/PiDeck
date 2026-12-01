@@ -49,6 +49,7 @@ import { useProjectRuntimeCapabilities } from "./hooks/useRuntimeCapabilities";
 import { useSessionRuntimeBridge } from "./hooks/useSessionRuntimeBridge";
 import { useAgentLoadNotice } from "./hooks/useAgentLoadNotice";
 import { useArchMismatchNotice } from "./hooks/useArchMismatchNotice";
+import { useWindowFullScreenFlag } from "./hooks/useWindowFullScreenFlag";
 import { useAnnouncementNotifier } from "./hooks/useAnnouncementNotifier";
 import { useStarReminder } from "./hooks/useStarReminder";
 import { useModelsVerifyNotifier } from "./hooks/useModelsVerifyNotifier";
@@ -1908,6 +1909,8 @@ export function App() {
 			setSettings((prev) => (prev.zoomFactor === zoomFactor ? prev : { ...prev, zoomFactor }));
 		});
 	}, []);
+
+	useWindowFullScreenFlag();
 
 	const selectWorkbenchTab = (id: string) => {
 		workbench.revealContent();
