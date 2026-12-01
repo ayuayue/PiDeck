@@ -511,7 +511,8 @@ func newApp(cx *core.Scope) *app {
 			})
 		})
 	}
-	a.piSet, _ = readPiSettings()
+	a.piSet = piSettingsFromRoot(nil, false)
+	a.loadPiSettings()
 	a.applyProxy()
 	a.theme.Set(a.cfg.Theme)
 	a.sidebar.Set(a.cfg.SidebarOpen)
