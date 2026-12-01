@@ -1,8 +1,8 @@
 # Contributing
 
-Agent 协作、代码与测试规范见 [AGENTS.md](AGENTS.md)。
+Follow the implementation and test conventions when contributing code. Coding agents also follow the repository rules. [Coding and test standards](docs/CODING-STANDARDS.md) · [AGENTS.md](AGENTS.md)
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing package boundaries or shared behavior.
+Read the architecture before changing package boundaries or shared behavior. [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Workflow
 
@@ -84,19 +84,3 @@ npx changelogithub --output CHANGELOG.md   # needs a logged-in `gh` or GITHUB_TO
 
 `changelogithub.config.json` decides which types reach the output and how the sections are titled. The command
 only writes a file: it creates no tag and no release.
-
-## Structure rules
-
-Put bootstrap in the module root and application logic in `internal/`. Keep `client` and `workbench` independent. Shared code goes into a small package with a specific purpose. Add an import rule to `internal/architecture/structure_test.go` and the matching table in `ARCHITECTURE.md` for a new package.
-
-All `sessionimport` files and all production files in `workbench` must exclude `js`, `android` and `ios`. Production files are capped at 800 lines and tests at 1000. Split a file when it mixes state, I/O, protocol parsing and rendering; keep types and small helpers with their owner.
-
-Use stable domain IDs for keyed UI. Read reactive signals inside render callbacks, keep disk and network work off the UI goroutine, and publish results through `cx.Post`. Use `cx.Now()` for app-visible durations. No test should depend on a real sleep if `Settle`, `WaitFor`, `WaitUntil` or a manual clock can express the condition.
-
-## Code style
-
-Follow standard Go naming and error handling. Imports are grouped as standard library, third-party modules, then `example.com/pideck/...`. Comments explain why and ownership; avoid repeating function names. Keep package APIs narrow and avoid global mutable state.
-
-Wrap user-visible text with `apptext.T`, add all translations under `internal/apptext/locales`, and test catalog parity. Keep external file formats and credential semantics intact unless a migration is part of the task.
-
-Do not edit generated files under `webassets/site` by hand and do not commit that directory. The embedding Go sources in `webassets/` are committed. `assets` and `extensions` own their embedded files.

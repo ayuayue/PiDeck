@@ -9,7 +9,6 @@ NSGo 的官方技能随依赖一起发布，**按当前 `go.mod` 锁定的版本
 
 ```sh
 go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo
-# 本仓库当前是 .../go/pkg/mod/github.com/nsgo-dev/nsgo@v0.3.0
 ```
 
 然后读这个目录下的：
@@ -22,7 +21,7 @@ go list -m -f '{{.Dir}}' github.com/nsgo-dev/nsgo
 
 ## 项目规则优先
 
-`AGENTS.md`（编译范围硬约束、验证分级、H1–H10）和 `ARCHITECTURE.md` 压过官方技能的任何建议：官方技能会建议 `go tool nsgo check`、全目标构建这类全量动作，本项目只跑与改动直接相关的窄验证（单包 `go test`、单个 `-target` 构建）。新增文案、配置项、命令、设置项照 AGENTS.md 的清单补齐。
+按仓库约束选取直接覆盖改动的测试包和构建目标。涉及文案、配置项、命令或设置时，按相应的扩展清单补齐。[代理工作指南](../../../AGENTS.md) · [架构说明](../../../ARCHITECTURE.md) · [代码与测试规范](../../../docs/CODING-STANDARDS.md)
 
 ## 边界
 

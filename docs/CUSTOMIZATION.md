@@ -107,6 +107,6 @@ knob code info down`。
 
 桌面、手机与 Web 支持简体中文、English、繁體中文、日本語、한국어、Русский 和 Français，译文随应用打包。设置 → 通用中的语言选择立即生效；默认跟随系统，不支持的系统语言回退到简体中文。桌面选择保存在 `config.json` 的 `language`，手机选择保存在 `remote.json`。
 
-新增文案使用 `apptext.T("中文源文本")`，同时补齐 `internal/apptext/locales/` 下的 `en-US`、`zh-TW`、`ja-JP`、`ko-KR`、`ru-RU`、`fr-FR` 六份译文。翻译键、占位符与用户可见文案由测试守护，具体贡献要求见[工程规范](../AGENTS.md#46-国际化)。
+贡献应用文案时按统一的源文本、译文和验证要求执行。[国际化规范](CODING-STANDARDS.md#国际化)
 
 NSGo 控件、原生菜单、公式朗读、终端和更新提示的补充译文位于 `locales/{fr,ja,ko,ru,zhhant}/`，通过 NSGo catalog 的包名键覆盖依赖文案，随两个宿主共用的应用语言包加载。修改对应 YAML 后运行 `go generate ./locales`；生成的 Go 文件不手改。
