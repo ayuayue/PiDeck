@@ -65,6 +65,10 @@ knob code info down`。
 
 内置主题的视觉方向与对比度要求见[主题说明](THEMES.md)，文字尺寸与阅读层级见[字体规范](TYPOGRAPHY.md)。
 
+## 视频壁纸
+
+设置 → 外观支持选择本机视频或 Wallpaper Engine 视频项目的 `project.json`。在支持最小化状态通知的桌面环境中，窗口最小化时暂停播放，恢复窗口后继续。启用系统低动效或应用内的「减弱动效」时，视频壁纸保持暂停。
+
 ## 插件
 
 设置 → 扩展可启停、查看清单、打开市场或「新建插件…」。清单放在 `plugins/*.json` 或 `plugins/<名称>/plugin.json`，使用 `runtime: "pideck-v2"` 与 `schemaVersion: 2`。

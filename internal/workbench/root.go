@@ -48,8 +48,10 @@ func Root(cx *core.Scope) core.Node {
 				var wallpaper core.Node = core.Image{Source: core.ImageSource{URI: img}, ResizeMode: core.Cover, Style: wallpaperStyle}
 				if wallpaperVideo(img) {
 					wallpaper = core.Video{Source: img, Muted: true, Repeat: true, ResizeMode: core.Cover, Style: wallpaperStyle,
-						PausedFunc: func() bool { return a.reduceEffects.Get() || cx.Env().ReduceMotion() || a.bgOpacity.Get() == 0 },
-						OnError:    func(err error) { a.toast(ui.ToastError, "视频壁纸播放失败", err.Error()) }, TestID: "video-wallpaper"}
+						PausedFunc: func() bool {
+							return cx.Env().Minimized() || a.reduceEffects.Get() || cx.Env().ReduceMotion() || a.bgOpacity.Get() == 0
+						},
+						OnError: func(err error) { a.toast(ui.ToastError, "视频壁纸播放失败", err.Error()) }, TestID: "video-wallpaper"}
 				}
 				return core.View{Style: core.Style{Width: core.Pct(100), Height: core.Pct(100), FontFamily: font}, Children: []core.Node{
 					wallpaper,

@@ -55,6 +55,45 @@ func TestBackgroundImageAndOpacity(t *testing.T) {
 	}
 }
 
+func TestBackgroundVideoPausesWhenMinimized(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("minimized state injection requires the headless host")
+	}
+	home := t.TempDir()
+	t.Setenv("PIDECK_V2_HOME", home)
+	telemetry := false
+	cfg := config{Version: configVersion, BackgroundVideo: filepath.Join(home, "wallpaper.mp4"), TelemetryEnabled: &telemetry}
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}
+	screen := nsgotest.Start(t, Root, nsgotest.Size(800, 540), nsgotest.Environment(env))
+	id := screen.FindMounted("id:video-wallpaper").ID
+
+	for _, step := range []struct {
+		name                            string
+		minimized, reduceMotion, paused bool
+	}{
+		{name: "visible"},
+		{name: "minimized", minimized: true, paused: true},
+		{name: "restored"},
+		{name: "minimized with reduced motion", minimized: true, reduceMotion: true, paused: true},
+		{name: "restored with reduced motion", reduceMotion: true, paused: true},
+		{name: "reduced motion disabled"},
+	} {
+		env.Minimized, env.ReduceMotion = step.minimized, step.reduceMotion
+		screen.SetEnvironment(env)
+		v := screen.FindMounted("id:video-wallpaper")
+		if v.ID != id || v.Video.Paused != step.paused {
+			t.Fatalf("%s: wallpaper id = %v, paused = %t, want id = %v, paused = %t", step.name, v.ID, v.Video.Paused, id, step.paused)
+		}
+	}
+}
+
 // TestBackgroundOpacityDrag drags the opacity slider and checks the value
 // follows the whole drag: a page rebuilt under the finger would drop it.
 func TestBackgroundOpacityDrag(t *testing.T) {
