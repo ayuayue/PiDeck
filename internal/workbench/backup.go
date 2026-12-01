@@ -175,6 +175,10 @@ func backupPathAllowed(name string) bool {
 // settingsZipNames validates a settings zip and lists the files it would
 // write. Unknown entries are ignored; unsafe ones refuse the whole zip.
 func (a *app) settingsZipNames(path string) ([]string, error) {
+	return readSettingsZipNames(path)
+}
+
+func readSettingsZipNames(path string) ([]string, error) {
 	zr, err := zip.OpenReader(path)
 	if err != nil {
 		return nil, fmt.Errorf("不是有效的 zip：%w", err)
@@ -221,30 +225,74 @@ func settingsArchiveNames(zr *zip.Reader) ([]string, error) {
 	return names, nil
 }
 
-// importSettings asks, then restores a settings zip.
+// importSettings validates in a worker before asking to overwrite files.
 func (a *app) importSettings(path string) {
+	a.settingsImportSeq++
+	a.preflightSettingsZip(path, a.settingsImportSeq)
+}
+
+func (a *app) preflightSettingsZip(path string, seq uint64) {
 	if a.st == nil || path == "" {
 		return
 	}
-	names, err := a.settingsZipNames(path)
-	if err != nil {
-		a.toast(ui.ToastError, "读取设置包失败", err.Error())
-		return
+	cx, st := a.cx, a.st
+	ctx := cx.Context()
+	wasOpen := a.settings != nil && a.settings.GetUntracked()
+	section := ""
+	if a.settingsTab != nil {
+		section = a.settingsTab.GetUntracked()
 	}
-	a.askConfirm("导入设置包",
-		fmt.Sprintf("将把 %d 个文件写进数据目录，同名文件会被覆盖。部分设置重启后生效。", len(names)),
-		"导入", func() {
-			go func() {
-				err := a.applySettingsZip(path)
-				a.cx.Post(func() {
-					if err != nil {
-						a.toast(ui.ToastError, "导入设置失败", err.Error())
+	sourceActive := true
+	stopWatching := func() {}
+	if wasOpen {
+		stopWatching = cx.Effect(func() {
+			if !a.settings.Get() || (a.settingsTab != nil && a.settingsTab.Get() != section) {
+				sourceActive = false
+			}
+		})
+	}
+	current := func() bool {
+		return sourceActive && ctx.Err() == nil && a.st == st && a.settingsImportSeq == seq &&
+			(!wasOpen || (a.settings.GetUntracked() &&
+				(a.settingsTab == nil || a.settingsTab.GetUntracked() == section)))
+	}
+	// This receiver owns only the store, never graph state.
+	restore := &app{st: st}
+	go func() {
+		names, err := readSettingsZipNames(path)
+		cx.Post(func() {
+			stopWatching()
+			if !current() {
+				return
+			}
+			if err != nil {
+				a.toast(ui.ToastError, "读取设置包失败", err.Error())
+				return
+			}
+			started := false
+			a.askConfirm("导入设置包",
+				fmt.Sprintf("将把 %d 个文件写进数据目录，同名文件会被覆盖。部分设置重启后生效。", len(names)),
+				"导入", func() {
+					if started || !current() {
 						return
 					}
-					a.reloadSettingsAfterImport()
+					started = true
+					go func() {
+						err := restore.applySettingsZip(path)
+						cx.Post(func() {
+							if a.st != st {
+								return
+							}
+							if err != nil {
+								a.toast(ui.ToastError, "导入设置失败", err.Error())
+								return
+							}
+							a.reloadSettingsAfterImport()
+						})
+					}()
 				})
-			}()
 		})
+	}()
 }
 
 func (a *app) reloadSettingsAfterImport() {
@@ -373,14 +421,20 @@ func restoreSettingsEntry(root *os.Root, path string, data []byte) error {
 
 // pickSettingsZip asks for a settings zip to import.
 func (a *app) pickSettingsZip() {
+	a.settingsImportSeq++
+	seq := a.settingsImportSeq
+	ctx := a.cx.Context()
 	a.cx.PickFiles(core.PickFilesOptions{Types: []string{".zip"}}, func(files []core.File, err error) {
+		if ctx.Err() != nil || a.settingsImportSeq != seq {
+			return
+		}
 		switch {
 		case err != nil:
 			a.toast(ui.ToastError, "选择文件失败", err.Error())
 		case len(files) == 0:
 			return
 		default:
-			a.importSettings(files[0].Path)
+			a.preflightSettingsZip(files[0].Path, seq)
 		}
 	})
 }

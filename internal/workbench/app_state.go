@@ -454,6 +454,10 @@ type app struct {
 	fileOpTitle  *core.Signal[string]
 	fileOpText   *core.Signal[string]
 	fileOpAction func(string)
+	// File task guards belong to the UI thread; workers own only snapshots.
+	fileOpsBusy          map[string]bool
+	diagnosticsExporting bool
+	settingsImportSeq    uint64
 	// The export dialog and the session it writes.
 	exportOpen     *core.Signal[bool]
 	exportOriginal *core.Signal[bool]
