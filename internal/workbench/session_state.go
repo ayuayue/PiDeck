@@ -206,8 +206,9 @@ type session struct {
 	starting  bool
 	// restarting makes the exit handler start pi again instead of
 	// reporting the process as gone.
-	restarting bool
-	waiters    []func()
+	restarting    bool
+	waiters       []func()
+	pendingPrompt *pendingTurnPrompt
 
 	mu         sync.Mutex
 	liveText   strings.Builder // deltas not yet published

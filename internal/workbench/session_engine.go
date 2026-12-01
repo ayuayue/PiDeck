@@ -276,9 +276,9 @@ func (a *app) historyReady(s *session) {
 // compacted session (whose file holds more than its context) needs.
 func (a *app) historyFromPi(s *session, history []turn, items []todoItem) {
 	if len(history) > 0 {
-		// A cold send is accepted before get_messages finishes. That prompt
-		// is not in pi yet and must survive replacement by its older history.
-		if len(s.waiters) > 0 {
+		// A cold send can still be preparing its prompt or waiting for pi.
+		// It must survive replacement by pi's older history in either case.
+		if s.pendingPrompt != nil || len(s.waiters) > 0 {
 			for _, pending := range s.turns.GetUntracked() {
 				if pending.running() {
 					history = append(history, pending)
