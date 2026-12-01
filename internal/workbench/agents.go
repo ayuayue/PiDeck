@@ -231,67 +231,6 @@ func (a *app) setPersona(s *session, id string) {
 	}
 }
 
-// newPersonaSession starts a session that works with an agent. The
-// backend switch decides between pi and the project's default ACP
-// preset; when the picker was opened to bind the active session, it
-// only changes that session's agent.
-func (a *app) newPersonaSession(p agentPersona) {
-	if a.agentApply.GetUntracked() {
-		s := a.active()
-		if s == nil {
-			a.toast(ui.ToastInfo, "先打开一个会话", "再给它选智能体。")
-			return
-		}
-		a.setPersona(s, p.ID)
-		a.agentApply.Set(false)
-		a.agentOpen.Set(false)
-		a.toast(ui.ToastInfo, apptext.T("已启用 ")+apptext.T(p.Name), apptext.T(p.Description))
-		return
-	}
-	var s *session
-	if a.agentBackend.GetUntracked() == "acp" {
-		ws := a.activeWorkspace()
-		if ws == nil {
-			a.toast(ui.ToastInfo, "先选一个项目", "ACP 会话要在项目里运行。")
-			return
-		}
-		var preset *acpPreset
-		if ws.ACPPreset != "" {
-			preset = a.acpPresetByID(ws.ACPPreset)
-		}
-		if preset == nil {
-			list := a.acpPresetList()
-			if len(list) > 0 {
-				preset = &list[0]
-			}
-		}
-		if preset == nil {
-			a.toast(ui.ToastError, "没有 ACP 预设", "先在设置里添加一个 ACP 命令。")
-			return
-		}
-		s = a.newACPSession(ws, *preset)
-	} else if ws := a.activeWorkspace(); ws != nil {
-		s = a.newProjectSession(ws)
-	} else {
-		// No project yet: the built-in chat is a fine place to start.
-		s = a.openChat()
-	}
-	if s == nil {
-		return
-	}
-	a.setPersona(s, p.ID)
-	s.title.Set(apptext.T(p.Name))
-	if a.st != nil {
-		a.st.edit(func(c *config) {
-			if c.Titles == nil {
-				c.Titles = map[string]string{}
-			}
-			c.Titles[s.ID] = p.Name
-		})
-	}
-	a.toast(ui.ToastInfo, apptext.T("已启用 ")+apptext.T(p.Name), apptext.T(p.Description))
-}
-
 // openAgentManager shows the editable list of agents in the work area.
 func (a *app) openAgentManager() {
 	a.resetAgentForm()
