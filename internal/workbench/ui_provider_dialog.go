@@ -119,9 +119,9 @@ func (a *app) providerModelEditorHeader(cx *core.Scope) core.Node {
 	if id != "" {
 		labels = append(labels, core.Text{Content: id, TestID: "provider-model-editor-id", MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelMicroSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)})
 	}
-	return core.View{TestID: "provider-model-editor-header", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
-		ui.Button{Text: apptext.T("返回模型列表"), Icon: lucide.ArrowLeft, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: backID, Disabled: h.busy.Get, OnPress: onBack},
-		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: labels},
+	return core.View{TestID: "provider-model-editor-header", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+		settingsButton(ui.Button{Text: apptext.T("返回模型列表"), Icon: lucide.ArrowLeft, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: backID, Disabled: h.busy.Get, OnPress: onBack}),
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pct(35), MinWidth: core.Pt(0), Gap: 2}, Children: labels},
 	}}
 }
 
@@ -202,7 +202,7 @@ func (a *app) providerDialogFooter(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	tab := h.tab.Get()
 	actions := []core.Node{
-		ui.Button{Text: apptext.T("关闭管理面板"), Variant: ui.ButtonGhost, TestID: "provider-cancel", OnPress: a.closeProviderManager, Disabled: h.busy.Get},
+		settingsButton(ui.Button{Text: apptext.T("关闭管理面板"), Variant: ui.ButtonGhost, TestID: "provider-cancel", OnPress: a.closeProviderManager, Disabled: h.busy.Get}),
 		core.Show{When: h.busy.Get, Then: func(*core.Scope) core.Node {
 			return viewkit.ActivityIndicator(viewkit.PanelMicroSize, func() string { return apptext.T("正在保存…") }, "provider-save-progress", a.reduceEffects.Get)
 		}},
@@ -216,16 +216,16 @@ func (a *app) providerDialogFooter(cx *core.Scope) core.Node {
 			return ""
 		}, Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)}, core.View{Style: core.Style{FlexGrow: 1}}}
 	if tab == "connection" {
-		actions = append(actions, ui.Button{Text: apptext.T("保存连接"), Variant: ui.ButtonPrimary, TestID: "provider-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() }, OnPress: a.saveProvider})
+		actions = append(actions, settingsButton(ui.Button{Text: apptext.T("保存连接"), Variant: ui.ButtonPrimary, TestID: "provider-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() }, OnPress: a.saveProvider}))
 	}
 	if tab == "models" && h.modelAdvancedOpen.Get() {
-		actions = append(actions, ui.Button{Text: apptext.T("保存高级设置"), Variant: ui.ButtonPrimary, TestID: "provider-model-advanced-save", Disabled: h.busy.Get, OnPress: a.saveProviderModelAdvanced})
+		actions = append(actions, settingsButton(ui.Button{Text: apptext.T("保存高级设置"), Variant: ui.ButtonPrimary, TestID: "provider-model-advanced-save", Disabled: h.busy.Get, OnPress: a.saveProviderModelAdvanced}))
 	}
 	if tab == "models" && h.modelForm.Get() && !h.modelAdvancedOpen.Get() {
-		actions = append(actions, ui.Button{Text: apptext.T("保存模型"), Variant: ui.ButtonPrimary, TestID: "provider-model-save", Disabled: h.busy.Get, OnPress: a.saveProviderModel})
+		actions = append(actions, settingsButton(ui.Button{Text: apptext.T("保存模型"), Variant: ui.ButtonPrimary, TestID: "provider-model-save", Disabled: h.busy.Get, OnPress: a.saveProviderModel}))
 	}
 	if tab == "usage" {
-		actions = append(actions, ui.Button{Text: apptext.T("保存用量配置"), Variant: ui.ButtonPrimary, TestID: "provider-usage-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() || h.usage == nil }, OnPress: a.saveProviderUsage})
+		actions = append(actions, settingsButton(ui.Button{Text: apptext.T("保存用量配置"), Variant: ui.ButtonPrimary, TestID: "provider-usage-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() || h.usage == nil }, OnPress: a.saveProviderUsage}))
 	}
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: actions}
 }
