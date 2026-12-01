@@ -529,6 +529,11 @@ func (a *app) sessionMenuItems(sess func() *session) []core.Node {
 		}
 		return nil
 	}
+	feishu := a.menuRow(a.cx, lucide.Send, "飞书机器人", "", false, func() {
+		a.openPane(paneSettings)
+		a.openSettingsSection("integrations")
+	})
+	feishu.TestID = "session-feishu-settings"
 	return []core.Node{
 		a.menuRow(a.cx, lucide.Pencil, "重命名", "", false, func() { a.askRename(sess()) }),
 		a.menuRow(a.cx, lucide.FileDown, "导出…", "", false, func() { a.openExport(sess()) }),
@@ -546,6 +551,7 @@ func (a *app) sessionMenuItems(sess func() *session) []core.Node {
 		ui.Submenu{Text: apptext.T("Agent 控制"), Icon: lucide.Bot, Back: apptext.T("Agent 控制"),
 			TestID: "session-agent-menu", Children: a.sessionRunMenuItems(sess)},
 		a.wechatSessionMenu(sess),
+		feishu,
 		ui.Submenu{Text: apptext.T("复制与位置"), Icon: lucide.Copy, Back: apptext.T("复制与位置"), TestID: "session-location-menu",
 			Children: []core.Node{
 				a.menuRow(a.cx, lucide.Copy, "复制会话 ID", "", false, func() { a.copyText(sess().ID, "会话 ID") }),

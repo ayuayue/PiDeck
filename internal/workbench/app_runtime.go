@@ -57,11 +57,11 @@ func (s *session) retryPending() bool { return s.retrying != nil && s.retrying.G
 func (s *session) retryPendingNow() bool { return s.retrying != nil && s.retrying.GetUntracked() }
 
 // composerBlocked reports whether a session cannot take a message yet: its
-// dropped files are still loading, or a retry is still writing its fork.
+// dropped files are still loading, a retry is writing its fork, or pi is reloading.
 func (a *app) composerBlocked(s *session) bool {
 	s.loaded.Get()
 	s.status.Get()
-	return s.agentStopping || s.historyLoading || s.filesLoading() || s.retryPending()
+	return s.agentStopping || s.historyLoading || s.filesLoading() || s.retryPending() || s.resourcesReloading()
 }
 
 // active returns the session in front, or nil.

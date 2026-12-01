@@ -25,11 +25,13 @@ func (a *app) sessionRunMenuItems(sess func() *session) []core.Node {
 			Disabled: func() bool { return !sess().canControlAgent() }, OnSelect: func() { a.askRestartAgent(sess()) }}
 		stop := ui.MenuItem{Text: apptext.T("停止当前运行"), Leading: ui.Icon(lucide.Square, 13.5, colors.Danger),
 			Disabled: func() bool { return !sess().canControlAgent() || !sess().busy() }, OnSelect: func() { a.stop(sess()) }}
+		reloadResources := ui.MenuItem{Text: apptext.T("重载"), TestID: "session-reload-resources", Leading: ui.Icon(lucide.RotateCw, 13.5, colors.Info),
+			Disabled: func() bool { return !sess().canReloadResources() }, OnSelect: func() { a.reloadResources(sess()) }}
 		reload := ui.MenuItem{Text: apptext.T("重新读取会话"), Leading: ui.Icon(lucide.ListRestart, 13.5, colors.Info),
 			Disabled: func() bool { return !sess().canReloadSession() }, OnSelect: func() { a.reloadSession(sess()) }}
 		close := ui.MenuItem{Text: apptext.T("关闭 Agent"), Leading: ui.Icon(lucide.Power, 13.5, colors.Danger),
 			Disabled: func() bool { return !sess().canControlAgent() || !sess().hasAgent() }, OnSelect: func() { a.askCloseAgent(sess()) }}
-		return core.View{Children: []core.Node{primary, stop, reload, close}}
+		return core.View{Children: []core.Node{primary, stop, reloadResources, reload, close}}
 	})}
 }
 

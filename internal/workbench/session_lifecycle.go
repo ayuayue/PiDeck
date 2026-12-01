@@ -174,7 +174,7 @@ func (a *app) cancelPiTurn(s *session) {
 }
 
 func (s *session) canReloadSession() bool {
-	return s.canControlAgent() && !s.busy() && !s.starting &&
+	return s.canControlAgent() && !s.resourcesReloading() && !s.busy() && !s.starting &&
 		(s.readySig.Get() || s.File != "" || (s.backend == "acp" && len(s.turns.Get()) > 0))
 }
 

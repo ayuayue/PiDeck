@@ -4,8 +4,8 @@
  * RPC mode does not execute pi's built-in `/reload`; the builtin command is only
  * wired in the interactive TUI. pi exposes the same operation to extensions as
  * `ctx.reload()`, so this extension registers a command with the same name and
- * semantics. The host sends `/reload` through the RPC prompt path (see
- * `AgentManager.reloadResources`), which keeps the session transcript untouched.
+ * semantics. The host invokes this extension command through the RPC prompt
+ * path, which keeps the session transcript untouched.
  *
  * Scope is deliberately tiny: one command, no tools, no other host control.
  * The desktop pre-checks idle/compacting before sending; the guard below is the

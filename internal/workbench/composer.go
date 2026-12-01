@@ -360,7 +360,7 @@ func deliveryFor(backend, chosen string) string {
 // busy, a picture in image mode.
 func (a *app) send() {
 	s := a.active()
-	if s == nil || s.filesLoading() {
+	if s == nil || s.filesLoading() || s.resourcesReloading() {
 		return
 	}
 	if s.commitDraft != nil && s.commitDraft(func() {
@@ -382,7 +382,7 @@ func (a *app) send() {
 // sendDraft sends the draft with one delivery behavior, "" for the
 // session's chosen one.
 func (a *app) sendDraft(s *session, behavior string) {
-	if s == nil || s.filesLoading() {
+	if s == nil || s.filesLoading() || s.resourcesReloading() {
 		return
 	}
 	if s.commitDraft != nil && s.commitDraft(func() { a.sendDraft(s, behavior) }) {
