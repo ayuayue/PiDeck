@@ -14,7 +14,6 @@ import (
 	"example.com/pideck/internal/alerts"
 	"example.com/pideck/internal/sessionimport"
 	"example.com/pideck/internal/viewkit"
-	"example.com/pideck/internal/volcvoice"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -35,10 +34,7 @@ type app struct {
 	// file's bytes, read when the config loads and after an import, so an
 	// alert never reads the disk on the UI thread. alertVolumeSeq drops a
 	// pending write while the slider still moves.
-	sounds *alerts.Player
-	// speech transcribes the phone's recordings; a test points it at
-	// its own server.
-	speech         *volcvoice.Client
+	sounds         *alerts.Player
 	customSound    []byte
 	customSoundFor string
 	alertVolumeSeq int
@@ -733,7 +729,6 @@ type app struct {
 	// Desktop: the main window, the tray icon and whether the app is
 	// really quitting rather than hiding.
 	mainWin         *core.Window
-	voiceCapture    desktopVoice
 	video           *videoHost
 	wechat          *wechatHost
 	balanceAccounts *balanceAccountsState

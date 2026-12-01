@@ -45,7 +45,7 @@ PiDeck 将 [pi](https://pi.dev/) 与支持 [ACP](https://agentclientprotocol.com
 | **完成代码工作** | 在对话旁编辑与预览文件，检查 diff、暂存和提交，使用原生终端，评审 GitHub 拉取请求与议题 |
 | **跨设备继续** | 在手机或 Web 查看会话、发消息、审批、编辑文本文件和操作 Git；可选局域网、虚拟网络或 App 中继 |
 | **接入自己的工具** | 管理 MCP、技能、提示词、智能体与声明式插件，使用自定义主题和快捷键 |
-| **处理更多内容** | 生成或描述图片、翻译文字、导入语音转写，预览 Markdown、HTML、PDF、图片、音视频及 Office 文件 |
+| **处理更多内容** | 生成或描述图片、翻译文字，预览 Markdown、HTML、PDF、图片、音视频及 Office 文件 |
 | **了解运行情况** | 查看上下文与用量、通知历史、进程和分类日志，导出诊断与设置备份，使用加密设置同步 |
 
 支持从 Claude Code、Qoder、Codex CLI、Cursor、Kimi Code / Kimi Work、MiniMax、ZCode、OpenCode、WorkBuddy 与 CodeBuddy 导入历史会话。导入会创建应用自己的副本，保留来源文件。

@@ -16,7 +16,6 @@ import (
 	"example.com/pideck/internal/alerts"
 	"example.com/pideck/internal/crashlog"
 	"example.com/pideck/internal/sessionimport"
-	"example.com/pideck/internal/volcvoice"
 	"github.com/nsgo-dev/nsgo/base/textview"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -475,7 +474,6 @@ func newApp(cx *core.Scope) *app {
 	a.replySpeedMode.Set(replySpeedMode(a.cfg.ReplySpeedMode))
 	securityPolicyPath = a.writeSecurityPolicy()
 	a.sounds = alerts.New(cx)
-	a.speech = &volcvoice.Client{}
 	a.loadCustomSound()
 	a.applyBrand()
 	a.uiFont.Set(strings.TrimSpace(a.cfg.UIFont))
@@ -661,7 +659,6 @@ func newApp(cx *core.Scope) *app {
 		a.newTerminalTab()
 	}
 	a.setupDesktop()
-	a.initVoiceCapture()
 	a.startTaskScheduler()
 	a.startAnnouncements()
 	a.startModelCatalogRefresh()

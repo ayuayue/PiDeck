@@ -41,7 +41,7 @@ func settingsSections() []settingsSection {
 		{"mcp", "MCP 工具", lucide.Plug, "MCP 服务器", "MCP 是连接外部工具的协议；这里管理 pi 可用的工具服务器。", "扩展与连接"},
 		{"resources", "技能与扩展", lucide.Package, "技能与扩展", "查看和管理 pi 的技能说明、提示词模板与扩展能力。", "扩展与连接"},
 		{"addons", "插件", lucide.Puzzle, "插件", "管理 PiDeck 插件，为命令面板和外观添加功能。", "扩展与连接"},
-		{"integrations", "集成与自动化", lucide.Webhook, "集成与自动化", "语音输入、外部消息、智能体与定时任务的连接设置。", "扩展与连接"},
+		{"integrations", "集成与自动化", lucide.Webhook, "集成与自动化", "外部消息、智能体与定时任务的连接设置。", "扩展与连接"},
 		{"remote", "手机与远程", lucide.Globe, "远程访问", "让手机连接这台电脑上的项目和会话。", "扩展与连接"},
 		{"usage", "用量统计", lucide.ChartColumn, "用量统计", "按模型和项目统计会话用量及估算费用；Token 是模型处理内容的计量单位。", "数据与维护"},
 		{"data", "数据管理", lucide.HardDrive, "数据管理", "备份或恢复设置，整理历史会话与导出文件，安全清理缓存。", "数据与维护"},

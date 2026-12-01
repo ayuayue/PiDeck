@@ -136,7 +136,6 @@ func (a *app) composerTrailing(s *session) chat.View {
 			s.sendMode.Get()
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2}, Children: []core.Node{
 				a.composerToolsMenu(s, s.toolsOpen),
-				a.voiceCaptureButton(s),
 				a.contextMeterNode(s),
 				a.sendMenu(s),
 			}}

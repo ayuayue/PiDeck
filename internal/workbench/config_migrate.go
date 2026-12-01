@@ -134,12 +134,6 @@ func migrateConfig(c *config, raw []byte) bool {
 // unknown choices, out-of-range sizes, and duplicate projects or tabs.
 func normalizeConfig(c *config) bool {
 	changed := normalizeBrandConfig(c)
-	if c.VoiceLocalURL != "" {
-		if _, err := whisperURL(c.VoiceLocalURL); err != nil {
-			c.VoiceLocalURL = ""
-			changed = true
-		}
-	}
 	if c.ACPSilenceSec != 0 && c.ACPSilenceSec != acpSilenceSeconds(c.ACPSilenceSec) {
 		c.ACPSilenceSec = 0
 		changed = true

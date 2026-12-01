@@ -101,8 +101,7 @@ App 扫码优先使用系统相机实时识别；不支持时可拍照或从相�
 | POST | `/api/sessions/{id}/image` | `{prompt}` 用电脑的生图供应商画一张，返回 `{images:[{mime,data}]}` |
 | POST | `/api/sessions/{id}/answer` | `{confirmed}` / `{value}` / `{cancelled}` 回答电脑上等待的确认、选项或输入 |
 | POST | `/api/sessions/{id}/delete` | 删除会话（pi 自己的会话会拒绝） |
-| POST | `/api/voice` | `{format:"wav",data}`（base64 的 16 kHz 单声道 WAV）转写成 `{text}`；识别在电脑上调用火山引擎，未配置凭据返回 503 |
 
 本表列出主要客户端接口，字段契约以 [remotewire](../internal/remotewire) 与桌面路由实现为准。调用需有效访问令牌；涉及文件、Git 和共享平台的写操作有各自校验。飞书入站另走 `/api/feishu` 并校验 Verification Token。
 
-运行中发送消息按后端能力投递：pi 可加入当前回合或排队，ACP 仅排队到下一轮。语音接口保留给自定义客户端，当前手机 App 不提供录音入口。
+运行中发送消息按后端能力投递：pi 可加入当前回合或排队，ACP 仅排队到下一轮。

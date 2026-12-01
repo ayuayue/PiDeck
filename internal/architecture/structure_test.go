@@ -48,7 +48,6 @@ var dependencies = map[string][]string{
 	"internal/sessionimport":  {"internal/apptext"},
 	"internal/viewkit":        {"internal/apptext", "internal/viewkit/brands"},
 	"internal/viewkit/brands": {},
-	"internal/volcvoice":      {},
 	"internal/client": {
 		"assets", "internal/alerts", "internal/appinfo", "internal/apptext", "internal/relaywire", "internal/remotewire", "internal/viewkit",
 		"internal/viewkit/brands",
@@ -56,7 +55,7 @@ var dependencies = map[string][]string{
 	"internal/workbench": {
 		"assets", "extensions", "webassets", "internal/alerts", "internal/appinfo", "internal/apptext",
 		"internal/crashlog", "internal/officedoc", "internal/relaywire", "internal/remotewire", "internal/schedule",
-		"internal/sessionimport", "internal/viewkit", "internal/viewkit/brands", "internal/volcvoice",
+		"internal/sessionimport", "internal/viewkit", "internal/viewkit/brands",
 	},
 }
 

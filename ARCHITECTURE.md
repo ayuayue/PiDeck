@@ -17,7 +17,6 @@ Dependencies point down this list. A package may import a package below it when 
 | `internal/mobilehost` | Headless pi host inside the optional Android Linux runtime; no UI or desktop services | `appinfo`, `apptext`, `remotewire` |
 | `internal/sessionimport` | External transcript readers and pi JSONL writer | `apptext` |
 | `internal/alerts` | Notification sounds: embedded sounds, default per moment, one decoded player | `assets`, NSGo |
-| `internal/volcvoice` | Speech to text at Volcano Engine's flash endpoint, one WAV in and one transcript out | standard library |
 | `internal/officedoc` | Read-only words and cells of .docx and .xlsx files | standard library |
 | `internal/viewkit` | Display helpers shared by the hosts | `apptext`, `viewkit/brands`, NSGo |
 | `internal/viewkit/brands` | the mark of a provider, model or agent, drawn from the embedded monochrome set | NSGo |

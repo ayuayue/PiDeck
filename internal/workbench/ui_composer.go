@@ -166,11 +166,6 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 		}
 		rows = append(rows, core.Scroll{Style: core.Style{MaxHeight: core.Pt(220), MinWidth: core.Pt(0)},
 			Children: []core.Node{core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: agents}}})
-		rows = append(rows, composerDivider(cx))
-		rows = append(rows, composerRow(cx, lucide.Mic, apptext.T("转写录音…"), apptext.T("导入 WAV 录音到输入框"), false, a.voiceCapture.state.Get() != "", func() {
-			s.modeOpen.Set(false)
-			a.pickVoiceRecording(s)
-		}))
 		note := apptext.T("发出第一条消息前可以换后端。")
 		if locked {
 			note = apptext.T("这个会话已经开始了：新建会话才能换后端。")
