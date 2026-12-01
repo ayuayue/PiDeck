@@ -280,31 +280,89 @@ func (a *app) editAgent(p agentPersona) {
 	a.agentManageErr.Set("")
 }
 
-// saveAgentForm writes the form's agent.
+// agentFormDraft is the form as typed, trimmed for comparison and saving.
+func (a *app) agentFormDraft() agentDraft {
+	return agentDraft{oldID: a.agentEditID.GetUntracked(), id: a.agentEditKey.GetUntracked(),
+		name: a.agentEditName.GetUntracked(), description: a.agentEditDesc.GetUntracked(),
+		prompt: a.agentEditPrompt.GetUntracked()}.trimmed()
+}
+
+// writeAgentFile runs one change of custom.json on a worker. Saves and
+// deletions share the reservation, so their read-modify-writes never overlap.
+func (a *app) writeAgentFile(work func() error, publish func(error)) bool {
+	if !a.runFileOperation([]string{a.customAgentsFile()}, work, func(err error) {
+		a.agentWriting.Set(false)
+		if err == nil {
+			a.bumpAgentRev()
+		}
+		publish(err)
+	}) {
+		return false
+	}
+	a.agentWriting.Set(true)
+	return true
+}
+
+// saveAgentForm writes the form's agent. Typing continues during the write;
+// the result only clears or reports on the form it was taken from.
 func (a *app) saveAgentForm() {
-	err := a.upsertAgent(a.agentEditID.GetUntracked(), a.agentEditKey.GetUntracked(), a.agentEditName.GetUntracked(),
-		a.agentEditDesc.GetUntracked(), a.agentEditPrompt.GetUntracked())
-	if err != nil {
+	if a.agentWriting.GetUntracked() {
+		return
+	}
+	draft := a.agentFormDraft()
+	dir := a.agentsDir()
+	if err := draft.validate(); err != nil {
 		a.agentManageErr.Set(err.Error())
 		return
 	}
-	a.agentManageErr.Set("")
-	a.resetAgentForm()
-	a.toast(ui.ToastSuccess, "已保存智能体", "")
+	if dir == "" {
+		a.agentManageErr.Set("找不到数据目录")
+		return
+	}
+	plugins := a.withPluginAgents(nil)
+	if !a.writeAgentFile(func() error { return writeAgentDraft(dir, plugins, draft) }, func(err error) {
+		same := a.agentEditID.GetUntracked() == draft.oldID
+		if err != nil {
+			if same {
+				a.agentManageErr.Set(err.Error())
+			} else {
+				a.toast(ui.ToastError, "保存失败", err.Error())
+			}
+			return
+		}
+		if a.agentFormDraft() == draft {
+			a.agentManageErr.Set("")
+			a.resetAgentForm()
+		} else if same && a.agentEditKey.GetUntracked() == draft.id {
+			// Later edits now belong to the saved agent, not a new duplicate.
+			a.agentEditID.Set(draft.id)
+		}
+		a.toast(ui.ToastSuccess, "已保存智能体", "")
+	}) {
+		return
+	}
+	if a.agentManageErr.GetUntracked() != "" {
+		a.agentManageErr.Set("")
+	}
 }
 
 // deleteAgent removes one the manager owns.
 func (a *app) deleteAgent(p agentPersona) {
 	id := p.ID
 	a.askConfirm("删除智能体", "「"+p.Name+"」会从智能体列表里移除；已经绑定它的会话仍保留记录。", "删除", func() {
-		if err := a.removeCustomAgent(id); err != nil {
-			a.toast(ui.ToastError, "删除失败", err.Error())
-			return
+		dir := a.agentsDir()
+		if !a.writeAgentFile(func() error { return removeCustomAgentIn(dir, id) }, func(err error) {
+			if err != nil {
+				a.toast(ui.ToastError, "删除失败", err.Error())
+				return
+			}
+			if a.agentEditID.GetUntracked() == id {
+				a.resetAgentForm()
+			}
+			a.toast(ui.ToastInfo, "已删除智能体", p.Name)
+		}) {
+			a.toast(ui.ToastError, "删除失败", "正在保存…")
 		}
-		if a.agentEditID.GetUntracked() == id {
-			a.resetAgentForm()
-		}
-		a.toast(ui.ToastInfo, "已删除智能体", p.Name)
 	})
 }
 

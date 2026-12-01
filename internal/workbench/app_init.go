@@ -312,6 +312,7 @@ func newApp(cx *core.Scope) *app {
 		agentManageOpen:        core.NewSignal(cx, false),
 		agentManageRev:         core.NewSignal(cx, 0),
 		agentManageErr:         core.NewSignal(cx, ""),
+		agentWriting:           core.NewSignal(cx, false),
 		agentEditID:            core.NewSignal(cx, ""),
 		agentEditKey:           core.NewSignal(cx, ""),
 		agentEditName:          core.NewSignal(cx, ""),

@@ -123,6 +123,7 @@ func TestTaskFavoritesAgentWindows(t *testing.T) {
 	built.agentEditName.Set("审查助手")
 	built.agentEditPrompt.Set("先找问题。")
 	built.saveAgentForm()
+	screen.WaitUntil(5*time.Second, func() bool { return !built.agentWriting.GetUntracked() })
 	if !built.isCustomAgent("review-helper") {
 		t.Error("the custom agent was not saved")
 	}

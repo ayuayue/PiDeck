@@ -182,6 +182,8 @@ type app struct {
 	agentManageOpen *core.Signal[bool]
 	agentManageRev  *core.Signal[int]
 	agentManageErr  *core.Signal[string]
+	// agentWriting is true while a save or deletion owns custom.json.
+	agentWriting    *core.Signal[bool]
 	agentEditID     *core.Signal[string]
 	agentEditKey    *core.Signal[string]
 	agentEditName   *core.Signal[string]

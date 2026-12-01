@@ -53,7 +53,7 @@ func (a *app) agentsPane() core.Node {
 							ui.Button{Text: apptext.T("编辑"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "agent-edit-" + agent.ID,
 								OnPress: func() { a.editAgent(agent) }},
 							ui.Button{Text: apptext.T("删除"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "agent-delete-" + agent.ID,
-								OnPress: func() { a.deleteAgent(agent) }},
+								Busy: a.agentWriting.Get, OnPress: func() { a.deleteAgent(agent) }},
 						)
 					}
 					rowChildren := []core.Node{
@@ -126,7 +126,7 @@ func (a *app) agentsPane() core.Node {
 					}},
 					core.View{Style: core.Style{FlexGrow: 1}},
 					ui.Button{Text: apptext.T("保存智能体"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "agent-save",
-						OnPress: a.saveAgentForm},
+						Busy: a.agentWriting.Get, OnPress: a.saveAgentForm},
 				}},
 			}
 

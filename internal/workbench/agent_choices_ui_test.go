@@ -20,9 +20,9 @@ func agentChoicesUIFixture(t *testing.T, control string) (*nsgotest.App, *app) {
 	var a *app
 	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(viewkit.Theme())
-		a = &app{cx: cx, st: files.st,
+		a = &app{cx: cx, st: files.st, toaster: ui.NewToaster(cx),
 			agentManageRev: core.NewSignal(cx, 0), langRev: core.NewSignal(cx, 0),
-			agentManageErr: core.NewSignal(cx, ""), agentEditID: core.NewSignal(cx, ""),
+			agentManageErr: core.NewSignal(cx, ""), agentWriting: core.NewSignal(cx, false), agentEditID: core.NewSignal(cx, ""),
 			agentEditKey: core.NewSignal(cx, ""), agentEditName: core.NewSignal(cx, ""),
 			agentEditDesc: core.NewSignal(cx, ""), agentEditPrompt: core.NewSignal(cx, ""),
 			agentOpen: core.NewSignal(cx, control == "dialog"), agentApply: core.NewSignal(cx, false),
@@ -77,6 +77,23 @@ func TestAgentChoicesManagerRefreshKeepsForm(t *testing.T) {
 		t.Fatalf("continued input = %q, want %q", got, beforeText+" typing")
 	}
 	screen.Screenshot("ui-audit/agent-manager-refresh")
+}
+
+func TestAgentChoicesManagerSaveRefreshesList(t *testing.T) {
+	screen, a := agentChoicesUIFixture(t, "manager")
+	screen.WaitFor("id:agent-edit-custom", 5*time.Second)
+	screen.Type("id:agent-field-id", "helper")
+	screen.Type("id:agent-field-name", "Helper")
+	screen.Type("id:agent-field-prompt", "Check first")
+	screen.Press("id:agent-save")
+	screen.WaitFor("id:agent-edit-helper", 5*time.Second)
+	screen.WaitUntil(5*time.Second, func() bool { return !a.agentWriting.GetUntracked() })
+	if got := screen.Find("id:agent-field-id").Text; got != "" {
+		t.Fatalf("saved form kept id %q", got)
+	}
+	if list := a.customAgents(); len(list) != 2 || list[1].ID != "helper" || list[1].Prompt != "Check first" {
+		t.Fatalf("custom agents = %+v", list)
+	}
 }
 
 func TestAgentChoicesChipRefreshKeepsDraft(t *testing.T) {
