@@ -101,7 +101,7 @@ func (a *app) outlineDialog() core.Node {
 						Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 				},
 				Children: []core.Node{
-					core.Text{Content: fmt.Sprint(i + 1), Style: core.Style{Width: core.Pt(28), TextAlign: core.TextAlignEnd,
+					core.Text{Content: fmt.Sprint(i + 1), MaxLines: 1, Style: core.Style{Width: core.Pt(28 * core.Points(max(1, cx.Env().FontScale()))), FlexShrink: 0, TextAlign: core.TextAlignEnd,
 						FontFamily: viewkit.MonoFont(), FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
 					ui.Icon(lucide.MessageSquare, 11, colors.Faint),
 					core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
@@ -118,8 +118,14 @@ func (a *app) outlineDialog() core.Node {
 			body = core.Text{Content: apptext.T("这个会话还没有内容。"), Style: core.Style{FontSize: 11, Padding: core.All(8)},
 				StyleFunc: ui.Colored(colors.Faint)}
 		} else {
-			body = a.scrollStashFor("outlineDialog:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(440)}, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}})
+			body = a.scrollStashFor("outlineDialog:1").Bind(cx, core.Scroll{TestID: "outline-list", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+					core.List{Count: func() int { return len(rows) }, Key: func(i int) any { return turns[i].ID },
+						Viewport: core.ListViewportParent, Gap: 1, EstimatedSize: viewkit.PanelRowHeight * core.Points(max(1, cx.Env().FontScale())),
+						Row: func(_ *core.Scope, row core.ListRow) core.Node {
+							return core.Dynamic(func(*core.Scope) core.Node { return rows[row.Index()] })
+						}},
+				}}}})
 		}
 		return ui.Dialog{
 			Open:         a.outlineOpen.Get,
@@ -127,10 +133,12 @@ func (a *app) outlineDialog() core.Node {
 			Title:        apptext.T("会话大纲"),
 			Description:  apptext.T("每个提问一条；点一下跳到那一轮。"),
 			TestID:       "outline-dialog",
-			Style:        core.Style{Width: a.dialogWidth(), MaxHeight: core.Pt(560)},
-			Children:     []core.Node{body},
+			StyleFunc: func() core.Style {
+				return core.Style{Width: a.dialogWidth(), MaxHeight: dialogHeight(cx, 560)}
+			},
+			Children: []core.Node{body},
 			Footer: []core.Node{
-				ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+				ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "outline-close",
 					OnPress: func() { a.outlineOpen.Set(false) }},
 			},
 		}
