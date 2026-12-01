@@ -232,7 +232,9 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 				// 切到的其它会话不会被误当成新建目标。
 				const liveSessionId = store.get(currentSessionIdAtom);
 				const adoptedSession = liveSessionId && liveSessionId === lastCreatedDraftIdRef.current ? store.get(sessionRecordByIdAtomFamily(liveSessionId)) : undefined;
-				const adoptedDraft = inFlightDraft ? await inFlightDraft : adoptedSession;
+				const draftCandidate = inFlightDraft ? await inFlightDraft : adoptedSession;
+				// 目录已切换时，旧项目迟到的创建结果不能接管这次发送。
+				const adoptedDraft = draftCandidate?.projectId === project.id ? draftCandidate : undefined;
 				const session =
 					adoptedDraft ??
 					(await createSessionOnce(pendingDraftCreationRef.current, project.id, async () => {

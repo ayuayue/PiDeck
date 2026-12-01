@@ -12,6 +12,7 @@ import { buildSessionReferenceContext } from "../../../shared/sessionReferenceCo
 import { resolveEnhanceTargetModel } from "../../../shared/enhanceModelPreference";
 import { collectPromptEnhanceContext } from "../utils/promptEnhanceContext";
 import { sessionCommandsRefreshTickAtom } from "../atoms/session-commands-atoms";
+import { sessionComposerContextLockedAtomFamily } from "../atoms/session-composer-context-atoms";
 import type { ImageGenMeta } from "../../../shared/types/imagegen";
 import type { VideoGenMeta } from "../../../shared/types/videogen";
 import {
@@ -1403,22 +1404,20 @@ export function useSessionComposerController(options: UseSessionComposerControll
 
 	/**
 	 * 切换后端（pi ↔ dsh ↔ imagegen/videogen/acp）：仅「未开始对话」期可用。
-	 * 锁定判据是「会话已有真实内容」——catalog 抬 active（= 已发出第一条消息并落盘，
-	 * dsh/acp 由 prompt dispatch 显式 promoteToActive，pi/imagegen 由首次落盘触发）
-	 * 或消息缓存里已出现用户消息（覆盖落盘前的窗口）。
+	 * 首发投递期间、catalog 抬 active 或缓存里已有用户消息时锁定。
+	 * 与引导页项目切换共用同一判据，避免发送已确定目标而目录/后端仍能变动。
 	 * 一旦有内容即锁定：pi 会话文件（JSONL）、DSH host session log、生图/生视频历史
 	 * 格式互不相同，中途切换会导致时间线消息来源混乱、同步渲染不可靠。
 	 * 不再看 runtime 绑定：预热/认领出来的进程还没产生任何消息，此时切换是安全的
 	 * （旧实现把「Agent 已启动」当锁定条件，导致新建会话一切到生图/生视频就永久锁死，
 	 * 连生视频模式都无法退出）。
 	 */
-	const hasUserMessage = (messageCache?.messages ?? []).some((message) => message.role === "user");
-	const backendLocked = record?.status === "active" || hasUserMessage;
+	const backendLocked = useAtomValue(sessionComposerContextLockedAtomFamily(sessionId));
 	const changeBackend = useCallback(
 		async (next: AgentBackend, explicitAcpToolId?: string) => {
 			// 远端项目固定 pi；选择器已经隐藏，这里再挡一次键盘/程序化切换。
 			if (isRemoteProjectSession) return;
-			if (backendLocked) return;
+			if (store.get(sessionComposerContextLockedAtomFamily(sessionId))) return;
 			// 引导页虚拟会话（无 catalog record）：与 pickModel/pickThinking 的引导页
 			// 分支同构——显式选择写 localStorage 偏好并本地即时回显，不走 IPC。
 			// 直接 updateRecord("renderer:guide-bootstrap") 在主进程必然查不到会话，
@@ -1486,6 +1485,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 				// defaultProvider/defaultModel 不会出现在切回后的会话（底栏回退残留 DSH 默认）。
 				// dsh/imagegen/acp 后端模型由各自部署默认决定，record 保持清空。
 				const resolved = next === "pi" ? await desktopApi.sessions.resolveLaunchDefaults({ backend: "pi" }).catch(() => undefined) : undefined;
+				if (store.get(sessionComposerContextLockedAtomFamily(sessionId))) return;
 				const defaults = resolveBackendSwitchDefaults(next, resolved);
 				const updated = await desktopApi.sessions.updateRecord(sessionId, {
 					backend: next,
@@ -1507,7 +1507,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	 */
 	const changeAcpTool = useCallback(
 		async (toolId: string) => {
-			if (backendLocked || record?.backend !== "acp") return;
+			if (store.get(sessionComposerContextLockedAtomFamily(sessionId)) || record?.backend !== "acp") return;
 			try {
 				const updated = await desktopApi.sessions.updateRecord(sessionId, { acpToolId: toolId });
 				upsertSession(updated);
@@ -1515,7 +1515,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 				showNotice(error instanceof Error ? error.message : String(error), 4000);
 			}
 		},
-		[backendLocked, record?.backend, sessionId, upsertSession],
+		[record?.backend, sessionId, store, upsertSession],
 	);
 
 	const compact = useCallback(async () => {

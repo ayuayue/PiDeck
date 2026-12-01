@@ -1,6 +1,6 @@
 import { FolderGit2, FolderOpen } from "lucide-react";
 import { useEffect, useState } from "react";
-import { useSetAtom } from "jotai";
+import { useAtomValue, useSetAtom, useStore } from "jotai";
 import type { Project } from "../../../../shared/types";
 import { isRemoteProject } from "../../../../shared/projectLocation";
 import { t } from "../../i18n";
@@ -8,6 +8,7 @@ import { GUIDE_BOOTSTRAP_SESSION_ID } from "../../utils/chatSessionBootstrap";
 import { isChatProject } from "../../rendererUtils";
 import { Button } from "../ui-shadcn/button";
 import { remoteEnrollDialogOpenAtom } from "../../atoms/remote-project-atoms";
+import { sessionComposerContextLockedAtomFamily } from "../../atoms/session-composer-context-atoms";
 import { useRemoteFeatureAvailable } from "../../hooks/useRemoteFeatureAvailable";
 import { useRemoteHostsConfigured } from "../../hooks/useRemoteHostsConfigured";
 import { isRemoteAddProjectVisible } from "../../hooks/remoteFeatureVisibility";
@@ -43,6 +44,9 @@ export function ProjectEmptyState(props: {
 	// 远端登记弹框由 App 统一挂载，这里只打开开关（与侧栏「+」同一条路径）。
 	// 入口与侧栏「+」共用同一条判据：远端能力可用，且已配好一台可用 SSH 主机。
 	const setRemoteEnrollOpen = useSetAtom(remoteEnrollDialogOpenAtom);
+	const store = useStore();
+	const contextLockAtom = sessionComposerContextLockedAtomFamily(GUIDE_BOOTSTRAP_SESSION_ID);
+	const contextLocked = useAtomValue(contextLockAtom);
 	const remoteAvailable = useRemoteFeatureAvailable();
 	const hostsConfigured = useRemoteHostsConfigured();
 	// 远端项目：输入页与文件浏览是同一个空态里的两级视图；切项目时回到输入页。
@@ -61,10 +65,16 @@ export function ProjectEmptyState(props: {
 	// 空），发送时按选中项目创建；下拉列表 = 已加入的全部项目（含内置 Chat）。
 	//
 	const projectSwitcher = (
-		<Select value={props.activeProject.id} onValueChange={props.onSelectProject}>
+		<Select
+			value={props.activeProject.id}
+			disabled={contextLocked}
+			onValueChange={(projectId) => {
+				if (!store.get(contextLockAtom)) props.onSelectProject(projectId);
+			}}
+		>
 			<SelectTrigger aria-label={t("app.guideProjectPicker")} className="gap-2 border-0 bg-transparent px-2.5 text-sm font-normal text-text-secondary shadow-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:hover:bg-accent/50">
 				<FolderGit2 size={15} aria-hidden="true" className="shrink-0 text-text-tertiary" />
-				<SelectValue />
+				<SelectValue>{isChatProject(props.activeProject) ? t("app.chatProject") : props.activeProject.name}</SelectValue>
 			</SelectTrigger>
 			<SelectContent align="start">
 				{props.projects.map((project) => (
