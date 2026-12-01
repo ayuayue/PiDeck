@@ -461,7 +461,6 @@ func newApp(cx *core.Scope) *app {
 	a.notifications.load(st.dir)
 	a.localToolsExtension = installLocalToolsExtension(st.dir)
 	a.organization.Set(st.organization)
-	a.draftsAtStart = readSessionDrafts(st.dir)
 	// Long pastes outlive their message by a week; older ones go without
 	// holding up the first frame.
 	go cleanupPastedText(st.dir)

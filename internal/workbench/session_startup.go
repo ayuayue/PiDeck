@@ -2,7 +2,10 @@
 
 package workbench
 
-import "slices"
+import (
+	"path/filepath"
+	"slices"
+)
 
 // loadStartupSessions reads the app's own history before draft-only sessions
 // and external histories can claim the same IDs. Publication merges into the
@@ -17,6 +20,8 @@ func (a *app) loadStartupSessions() {
 	go func() {
 		// Apply the current custom titles on publication, including removals.
 		metas := st.scanSessions(nil)
+		archives := readACPArchives(filepath.Join(st.dir, "acp-sessions"))
+		drafts := readSessionDrafts(st.dir)
 		if cx.Context().Err() != nil {
 			return
 		}
@@ -25,9 +30,10 @@ func (a *app) loadStartupSessions() {
 			if a.st != st {
 				return
 			}
-			if len(metas) > 0 {
+			if len(metas) > 0 || len(archives) > 0 {
 				a.warmOK = true
 			}
+			a.draftsAtStart = drafts
 			byKey := map[string][]sessionMeta{}
 			for _, m := range metas {
 				key := parseTarget(m.Target).key() + "|" + pathKey(m.Cwd)
@@ -56,7 +62,9 @@ func (a *app) loadStartupSessions() {
 					ws.Sessions.Set(list)
 				}
 			}
-			a.loadACPArchives()
+			for _, arch := range archives {
+				a.restoreACPArchive(arch)
+			}
 			a.restoreDraftSessions()
 
 			tabs := slices.Clone(a.tabs.GetUntracked())
