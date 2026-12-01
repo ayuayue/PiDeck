@@ -32,7 +32,10 @@ func (a *app) customAgentsFile() string {
 
 // customAgents reads the manager's own list.
 func (a *app) customAgents() []agentPersona {
-	path := a.customAgentsFile()
+	return readCustomAgents(a.customAgentsFile())
+}
+
+func readCustomAgents(path string) []agentPersona {
 	if path == "" {
 		return nil
 	}
