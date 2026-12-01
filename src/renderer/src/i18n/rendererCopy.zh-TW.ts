@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 491f3cd3a3a253ffa56194e46a2063e9b34cb56242ca93d76d0fac1a9629da96（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: bc0ac698aec00dfaf6de34b0511269e13aa85851e288ba2c574fbc1c4b37332d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -502,6 +502,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.fileCreateFailed": "建立失敗：{error}",
 	"app.fileCopyDone": "已複製 {count} 個檔案/資料夾",
 	"app.fileCopyDestinationExists": "複製失敗：目標中已有同名檔案或資料夾，請先改名或換一個目錄",
+	"app.fileMoveDestinationExists": "目標位置已有同名檔案或資料夾，請更換名稱或目錄。",
+	"app.fileMoveRecoveryRequired": "原檔案已儲存在源目錄下的隱藏資料夾 .pideck-move-… 中，可從其中的 entry 恢復。",
 	"app.fileMoveDone": "已移動 {count} 個檔案/資料夾",
 	"app.filePasteFailed": "貼上失敗：{error}",
 	"tabs.new": "新建會話",

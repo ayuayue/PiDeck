@@ -498,6 +498,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"app.fileCreateFailed": "Failed to create: {error}",
 	"app.fileCopyDone": "Copied {count} files/folders",
 	"app.fileCopyDestinationExists": "Copy failed: A file or folder with the same name already exists. Rename it or choose a different folder.",
+	"app.fileMoveDestinationExists": "The destination already contains a file or folder with that name. Choose another name or folder.",
+	"app.fileMoveRecoveryRequired": "The original is in a hidden .pideck-move-… folder next to the source. Recover it from the entry inside that folder.",
 	"app.fileMoveDone": "Moved {count} files/folders",
 	"app.filePasteFailed": "Paste failed: {error}",
 	"tabs.new": "New session",

@@ -495,6 +495,8 @@ export const zhCN = {
 	"app.fileCreateFailed": "创建失败：{error}",
 	"app.fileCopyDone": "已复制 {count} 个文件/文件夹",
 	"app.fileCopyDestinationExists": "复制失败：目标中已有同名文件或文件夹，请先改名或换一个目录",
+	"app.fileMoveDestinationExists": "目标位置已有同名文件或文件夹，请更换名称或目录。",
+	"app.fileMoveRecoveryRequired": "原文件已保存在源目录下的隐藏文件夹 .pideck-move-… 中，可从其中的 entry 恢复。",
 	"app.fileMoveDone": "已移动 {count} 个文件/文件夹",
 	"app.filePasteFailed": "粘贴失败：{error}",
 	"tabs.new": "新建会话",

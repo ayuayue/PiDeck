@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, mkdirSync, existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import test from "node:test";
@@ -74,4 +74,17 @@ test("rename 结构断言兜底：即使名字绕过前置校验也必须被父�
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}
+});
+
+test("rename preserves an existing destination and still accepts case-only renames", async (t) => {
+	const root = makeTempProject();
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const source = join(root, "file.txt");
+	writeFileSync(join(root, "other.txt"), "keep");
+	await assert.rejects(makeService().rename(source, "other.txt"), /PROJECT_FILE_MOVE_DESTINATION_EXISTS/);
+	assert.equal(readFileSync(join(root, "other.txt"), "utf8"), "keep");
+	assert.equal(readFileSync(source, "utf8"), "hello");
+	await makeService().rename(source, "FILE.txt");
+	assert.ok(readdirSync(root).includes("FILE.txt"));
+	assert.ok(!readdirSync(root).includes("file.txt"));
 });
