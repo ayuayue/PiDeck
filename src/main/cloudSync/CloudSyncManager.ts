@@ -264,7 +264,7 @@ export class CloudSyncManager {
 				deviceId: () => this.state.deviceId,
 				deviceName: () => this.state.deviceName,
 				scan: () => this.scanSelectionSnapshot(),
-				buildLocalIndex: (scan, sessions, resources) => this.buildLocalIndex(scan, sessions, resources),
+				buildLocalIndex: (scan, sessions, resources) => this.indexBuilder.build(scan, sessions, resources),
 				encryptObject: (content) => this.encryptObject(content),
 				decryptObject: (bytes) => this.decryptObject(bytes),
 				decryptObjectWith,
@@ -654,7 +654,7 @@ export class CloudSyncManager {
 			const remote = await this.readRemoteIndex();
 			const base = this.state.lastSyncedIndex;
 			// 文件内容可以在不改勾选的情况下变化。用同步基线的哈希比较，避免仅因 mtime 变化而上传。
-			const scannedIndex = base && !this.pendingLocalSync ? await this.buildLocalIndex(scan, selectedSessions, selectedResources) : undefined;
+			const scannedIndex = base && !this.pendingLocalSync ? await this.indexBuilder.build(scan, selectedSessions, selectedResources) : undefined;
 			const localFileDirty = base !== null && scannedIndex !== undefined && hasLocalSyncFileChanges(base, scannedIndex);
 			const localDirty = this.pendingLocalSync || localFileDirty;
 
@@ -695,7 +695,7 @@ export class CloudSyncManager {
 					return { pushed: false, pulled: false, reason: this.lastError };
 				}
 
-				const localIndex = scannedIndex ?? (await this.buildLocalIndex(scan, selectedSessions, selectedResources));
+				const localIndex = scannedIndex ?? (await this.indexBuilder.build(scan, selectedSessions, selectedResources));
 				const mergeResult = mergeSyncIndexes(base, localIndex, remoteIndex, this.state.strategy);
 				if (mergeResult.conflicts.length > 0) {
 					this.pendingConflictContext = {
@@ -839,7 +839,7 @@ export class CloudSyncManager {
 			await this.uploadResourceObject(item, provider);
 		}
 
-		const index = await this.buildLocalIndex(scan, selectedSessions, selectedResources);
+		const index = await this.indexBuilder.build(scan, selectedSessions, selectedResources);
 		// M5：按本地声明检查/安装缺失包扩展（失败只记录，不阻断推送）。
 		await this.checkAndRestoreExtensions(index);
 		// 版本号取 max(local, remote)，防止覆盖远端时把版本计数器回退。
@@ -1032,11 +1032,6 @@ export class CloudSyncManager {
 
 	private async decryptObject(bytes: Uint8Array): Promise<string> {
 		return this.transfer.decryptObject(bytes);
-	}
-
-	/** 本地索引构建（实现见 manager/localIndexBuilder.ts）。 */
-	private async buildLocalIndex(scan: CloudSyncScanSnapshot, selectedSessions: CloudSyncInternalSession[], selectedResources: CloudSyncInternalResource[]): Promise<PiDeckSyncIndexV1> {
-		return this.indexBuilder.build(scan, selectedSessions, selectedResources);
 	}
 
 	/** M8：按分类开关恢复 pi auth/models 与 ImageGen 配置（实现见 manager/localIndexBuilder.ts）。 */
