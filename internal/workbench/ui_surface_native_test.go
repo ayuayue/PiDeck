@@ -234,6 +234,10 @@ func TestNativeWorkspaceTabScreens(t *testing.T) {
 	if len(favorites) != 1 || favorites[0].SessionID != sess.ID || !strings.Contains(favorites[0].Text, "入口已经连通。") {
 		t.Fatalf("the reply menu saved the wrong answer: %+v", favorites)
 	}
+	// Dismiss the toast before clicking the management header beneath it.
+	screen.Press("role:alert >> role:button 关闭")
+	screen.Advance(250 * time.Millisecond)
+	screen.WaitForGone("role:alert", 5*time.Second)
 	screen.Press("id:rail-more")
 	screen.Press("id:rail-favorites")
 	screen.WaitFor("id:"+favoriteKeyDown(favorites[0]), 5*time.Second)
@@ -244,8 +248,13 @@ func TestNativeWorkspaceTabScreens(t *testing.T) {
 	screen.WaitFor("id:"+favoriteKeyDown(favorites[0]), 5*time.Second)
 
 	screen.Press("id:rail-agents")
-	screen.WaitFor("id:agent-field-prompt", 5*time.Second)
+	screen.WaitFor("id:agent-new", 5*time.Second)
 	shot(screen, "comparison/agents")
+	screen.Press("id:agent-new")
+	screen.WaitFor("id:agent-form", 5*time.Second)
+	shot(screen, "comparison/agent-form")
+	screen.Press("id:agent-cancel")
+	screen.WaitForGone("id:agent-form", 5*time.Second)
 	screen.Press("id:rail-tasks")
 	screen.WaitFor("id:task-new", 5*time.Second)
 	shot(screen, "comparison/tasks")

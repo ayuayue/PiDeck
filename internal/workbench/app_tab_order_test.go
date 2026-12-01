@@ -142,7 +142,16 @@ func TestTabBarGroupsProjectsOnScreen(t *testing.T) {
 	if got := built.tabBarOrder(); len(got) != 3 || got[0] != "group-a1" || got[1] != "group-a2" || got[2] != "group-b1" {
 		t.Fatalf("order = %v, want the two projects gathered into runs", got)
 	}
-	if dividers := screen.Query("id:tab-group-divider"); len(dividers) != 1 {
+	dividers := screen.Query("id:tab-group-divider")
+	if len(dividers) != 1 {
 		t.Fatalf("dividers = %d, want one between the two projects", len(dividers))
+	}
+	if width := dividers[0].Bounds().Size.Width; width != 1 {
+		t.Fatalf("project divider width = %v, want 1", width)
+	}
+	screen.Post(built.openFavorites)
+	screen.WaitFor("id:tab-pane-divider", 5*time.Second)
+	if width := screen.Find("id:tab-pane-divider").Bounds().Size.Width; width < 3 {
+		t.Fatalf("pane tab divider width = %v, want at least 3", width)
 	}
 }

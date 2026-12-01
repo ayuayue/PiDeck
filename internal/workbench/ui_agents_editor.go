@@ -7,12 +7,13 @@ import (
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-func (a *app) agentManagementEditor() core.Node {
+func (a *app) agentFormDialog() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		field := func(label, id string, value func() string, change func(string), multiline bool) core.Node {
@@ -33,42 +34,42 @@ func (a *app) agentManagementEditor() core.Node {
 					}},
 			}}
 		}
-		return core.View{Style: ui.FillRest, Children: []core.Node{
-			core.View{StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(viewkit.PanelInset),
-					Borders: core.Edges{Bottom: 1}, BorderColor: colors.Line(), MinWidth: core.Pt(0), FlexShrink: 0}
-			}, Children: []core.Node{
-				ui.Icon(lucide.SquarePen, viewkit.PanelIconSize, colors.Accent),
-				core.Text{ContentFunc: func() string {
-					a.langRev.Get()
-					if a.agentEditID.Get() != "" {
-						return apptext.T("编辑智能体")
-					}
-					return apptext.T("新建智能体")
-				}, Style: core.Style{FlexGrow: 1, FontSize: viewkit.PanelTitleSize, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)},
-				core.Show{When: func() bool { return a.agentEditID.Get() != "" }, Then: func(*core.Scope) core.Node {
-					return ui.Button{Text: apptext.T("取消编辑"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: a.resetAgentForm}
-				}},
-			}},
-			core.Scroll{TestID: "agent-editor-scroll", Style: ui.FillRest, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 14, Padding: core.All(viewkit.PanelInset), MinWidth: core.Pt(0)}, Children: []core.Node{
-					field("智能体 id", "agent-field-id", a.agentEditKey.Get, a.agentEditKey.Set, false),
+		return ui.Dialog{
+			Open: func() bool { return a.agentEditKey.Get() != "" },
+			OnOpenChange: func(open bool, _ base.Reason) {
+				if !open {
+					a.resetAgentForm()
+				}
+			},
+			TitleFunc: func() string {
+				a.langRev.Get()
+				if a.agentEditID.Get() != "" {
+					return apptext.T("编辑智能体")
+				}
+				return apptext.T("新建智能体")
+			},
+			TestID:    "agent-form",
+			StyleFunc: func() core.Style { return core.Style{Width: a.dialogWidth(viewkit.DialogEditorWidth)} },
+			Children: []core.Node{core.Scroll{TestID: "agent-editor-scroll", Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
+				core.View{Style: core.Style{Gap: 14, Padding: core.Edges{Right: viewkit.PanelInset, Bottom: 4}, MinWidth: core.Pt(0)}, Children: []core.Node{
 					field("智能体名称", "agent-field-name", a.agentEditName.Get, a.agentEditName.Set, false),
 					field("智能体说明", "agent-field-desc", a.agentEditDesc.Get, a.agentEditDesc.Set, false),
 					field("智能体提示词", "agent-field-prompt", a.agentEditPrompt.Get, a.agentEditPrompt.Set, true),
 				}},
-			}},
-			core.View{StyleFunc: func() core.Style {
-				return core.Style{Gap: 8, Padding: core.All(viewkit.PanelInset), Borders: core.Edges{Top: 1}, BorderColor: colors.Line(), FlexShrink: 0}
-			}, Children: []core.Node{
+			}}},
+			Footer: []core.Node{core.View{Style: core.Style{Gap: 8, FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 				core.Show{When: func() bool { return strings.TrimSpace(a.agentManageErr.Get()) != "" }, Then: func(*core.Scope) core.Node {
 					return core.Text{ContentFunc: a.agentManageErr.Get, MaxLines: 3,
 						Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Danger)}
 				}},
-				ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("保存智能体") }, Icon: lucide.Check, TestID: "agent-save",
-					Busy: a.agentWriting.Get, OnPress: a.saveAgentForm, Style: core.Style{AlignSelf: core.AlignEnd}},
-			}},
-		}}
+				core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
+					ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("取消") }, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+						TestID: "agent-cancel", OnPress: a.resetAgentForm},
+					ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("保存智能体") }, Icon: lucide.Check, TestID: "agent-save",
+						Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Busy: a.agentWriting.Get, OnPress: a.saveAgentForm},
+				}},
+			}}},
+		}
 	})
 }
 

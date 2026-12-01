@@ -57,8 +57,28 @@ func (a *app) favoriteList() []favoriteEntry {
 	return out
 }
 
+func limitFavoriteText(text string) string {
+	if len(text) <= favoriteTextLimit {
+		return text
+	}
+	remaining := favoriteTextLimit
+	for i := range text {
+		if remaining == 0 {
+			return text[:i] + "\n… 已截断"
+		}
+		remaining--
+	}
+	return text
+}
+
+func favoriteMatches(saved, candidate favoriteEntry, earlierReply string) bool {
+	return saved.Kind == candidate.Kind && saved.SessionID == candidate.SessionID &&
+		(candidate.Kind == favoriteSession || saved.Text == candidate.Text ||
+			(earlierReply != "" && saved.Prompt == candidate.Prompt && saved.Text == earlierReply))
+}
+
 // addFavorite puts one entry first after it has been saved.
-func (a *app) addFavorite(e favoriteEntry, after func(bool)) {
+func (a *app) addFavorite(e favoriteEntry, earlierReply string, after func(bool)) {
 	e.ID = strings.TrimSpace(e.ID)
 	if e.ID == "" {
 		e.ID = newSessionID()
@@ -66,13 +86,11 @@ func (a *app) addFavorite(e favoriteEntry, after func(bool)) {
 	if e.CreatedAt.IsZero() {
 		e.CreatedAt = a.cx.Now()
 	}
-	if len([]rune(e.Text)) > favoriteTextLimit {
-		e.Text = string([]rune(e.Text)[:favoriteTextLimit]) + "\n… 已截断"
-	}
+	e.Text = limitFavoriteText(e.Text)
+	earlierReply = limitFavoriteText(earlierReply)
 	a.editFavorites(func(entries []favoriteEntry) ([]favoriteEntry, bool) {
 		for _, saved := range entries {
-			if saved.Kind == e.Kind && saved.SessionID == e.SessionID &&
-				(e.Kind == favoriteSession || saved.Text == e.Text) {
+			if favoriteMatches(saved, e, earlierReply) {
 				return entries, false
 			}
 		}
@@ -113,27 +131,32 @@ func (a *app) clearFavorites() {
 	})
 }
 
-// favoriteReply saves a turn's answer, whole.
+// earlierFavoriteReply describes snapshots written before replies included all prose.
+func earlierFavoriteReply(t turn) string {
+	if text := strings.TrimSpace(t.Final); text != "" {
+		return text
+	}
+	for i := len(t.Steps) - 1; i >= 0; i-- {
+		if text := strings.TrimSpace(t.Steps[i].Text); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+// favoriteReply saves all assistant prose in the turn.
 func (a *app) favoriteReply(s *session, tt turn) {
 	if s == nil {
 		return
 	}
-	text := strings.TrimSpace(tt.Final)
-	if text == "" {
-		for i := len(tt.Steps) - 1; i >= 0; i-- {
-			if strings.TrimSpace(tt.Steps[i].Text) != "" {
-				text = strings.TrimSpace(tt.Steps[i].Text)
-				break
-			}
-		}
-	}
+	text := strings.TrimSpace(replyText(tt))
 	if text == "" {
 		a.toast(ui.ToastInfo, "这条回复还没有内容", "等它答完再收藏。")
 		return
 	}
 	e := favoriteEntry{Kind: favoriteReply, SessionID: s.ID, SessionTitle: s.title.GetUntracked(),
 		Project: s.WS, Prompt: tt.Prompt, Text: text}
-	a.addFavorite(e, func(added bool) {
+	a.addFavorite(e, earlierFavoriteReply(tt), func(added bool) {
 		if !added {
 			a.toast(ui.ToastInfo, "已经收藏过这条回复", "")
 			return
@@ -150,7 +173,7 @@ func (a *app) favoritePrompt(s *session, tt turn) {
 	}
 	e := favoriteEntry{Kind: favoriteReply, SessionID: s.ID, SessionTitle: s.title.GetUntracked(),
 		Project: s.WS, Prompt: tt.Prompt, Text: text}
-	a.addFavorite(e, func(added bool) {
+	a.addFavorite(e, "", func(added bool) {
 		if !added {
 			a.toast(ui.ToastInfo, "已经收藏过这条消息", "")
 			return
@@ -166,7 +189,7 @@ func (a *app) favoriteSession(s *session) {
 	}
 	title := s.title.GetUntracked()
 	e := favoriteEntry{Kind: favoriteSession, SessionID: s.ID, SessionTitle: title, Project: s.WS}
-	a.addFavorite(e, func(added bool) {
+	a.addFavorite(e, "", func(added bool) {
 		if !added {
 			a.toast(ui.ToastInfo, "已经收藏过这个会话", "")
 			return
@@ -175,15 +198,18 @@ func (a *app) favoriteSession(s *session) {
 	})
 }
 
-// isSessionFavorite reports whether the conversation is saved.
 func (a *app) isSessionFavorite(id string) bool {
-	if id == "" {
-		return false
-	}
+	return id != "" && a.isFavorite(favoriteEntry{Kind: favoriteSession, SessionID: id}, "")
+}
+
+func (a *app) isFavorite(candidate favoriteEntry, earlierReply string) bool {
+	a.favRev.Get()
+	candidate.Text = limitFavoriteText(candidate.Text)
+	earlierReply = limitFavoriteText(earlierReply)
 	a.favMu.Lock()
 	defer a.favMu.Unlock()
-	for _, e := range a.favorites {
-		if e.Kind == favoriteSession && e.SessionID == id {
+	for _, saved := range a.favorites {
+		if favoriteMatches(saved, candidate, earlierReply) {
 			return true
 		}
 	}

@@ -66,9 +66,7 @@ func (a *app) loadFavorites() []favoriteEntry {
 		default:
 			continue
 		}
-		if len([]rune(e.Text)) > favoriteTextLimit {
-			e.Text = string([]rune(e.Text)[:favoriteTextLimit]) + "\n… 已截断"
-		}
+		e.Text = limitFavoriteText(e.Text)
 		if e.CreatedAt.IsZero() {
 			e.CreatedAt = time.Now()
 		}

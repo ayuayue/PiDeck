@@ -62,7 +62,7 @@ func (a *app) tasksPane() core.Node {
 			if len(shown) == 0 {
 				text := apptext.T("没有匹配的定时任务。")
 				if len(all) == 0 {
-					text = apptext.T("还没有定时任务。按 cron 建一个，应用在后台按时开会话并发送提示词。")
+					text = apptext.T("还没有定时任务。点击「新建任务」选择执行时间。")
 				}
 				return resourceEmpty(cx, apptext.T("定时任务"), text)
 			}
@@ -83,7 +83,7 @@ func (a *app) tasksPane() core.Node {
 				}}
 		})
 		return core.View{Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0)}), Children: []core.Node{
-			a.managementHeader(cx, "定时任务", "按 cron 在后台开始一个新会话并发送提示词；pi 与 ACP 都能跑，运行记录留在本机。", lucide.CalendarClock,
+			a.managementHeader(cx, "定时任务", "按计划新建会话并发送提示词，支持 pi 和 ACP。", lucide.CalendarClock,
 				ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("新建任务") }, Icon: lucide.Plus, TestID: "task-new", OnPress: a.openTaskForm}),
 			core.View{OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 760) },
 				Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0), Gap: 12, Padding: core.All(viewkit.PanelInset)}), Children: []core.Node{

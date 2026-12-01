@@ -540,7 +540,13 @@ func (a *app) sessionMenuItems(sess func() *session) []core.Node {
 		ui.Submenu{Text: apptext.T("整理会话"), Icon: lucide.FolderInput, Back: apptext.T("整理会话"), TestID: "session-organize-menu",
 			Children: []core.Node{
 				a.menuRow(a.cx, lucide.Pin, pinLabel(a, sess), "", false, func() { a.togglePin(sess()) }),
-				a.menuRow(a.cx, lucide.Star, sessionFavoriteLabel(a, sess), "", false, func() { a.toggleSessionFavorite(sess()) }),
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					label, icon := "存入收藏夹", lucide.Star
+					if s := sess(); s != nil && a.isSessionFavorite(s.ID) {
+						label, icon = "移出收藏夹", lucide.StarCheck
+					}
+					return a.menuRow(cx, icon, label, "", false, func() { a.toggleSessionFavorite(sess()) })
+				}),
 				a.menuSeparator(a.cx),
 				a.menuRow(a.cx, lucide.FolderInput, "移动会话到分组", "", false, func() { a.openSessionGroup(sess()) }),
 				a.menuRow(a.cx, lucide.Link, "选择父会话", "", false, func() { a.openSessionLink(sess()) }),
@@ -589,14 +595,6 @@ func pinLabel(a *app, sess func() *session) string {
 		return apptext.T("取消置顶会话")
 	}
 	return apptext.T("置顶会话")
-}
-
-// sessionFavoriteLabel names the favorites action for the state.
-func sessionFavoriteLabel(a *app, sess func() *session) string {
-	if a.isSessionFavorite(sess().ID) {
-		return apptext.T("移出收藏夹")
-	}
-	return apptext.T("存入收藏夹")
 }
 
 // menuSeparator is the hairline between groups of items.

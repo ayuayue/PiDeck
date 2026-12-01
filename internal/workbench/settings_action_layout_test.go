@@ -45,9 +45,9 @@ func TestSettingsActionsFitNarrowContent(t *testing.T) {
 							a.agentEditPrompt = core.NewSignal(cx, "Agent prompt")
 							a.agentManageErr = core.NewSignal(cx, "")
 							a.agentWriting = core.NewSignal(cx, false)
-							selectors = []string{"id:agent-field-id", "id:agent-field-name", "id:agent-field-desc", "id:agent-field-prompt", "id:agent-save"}
+							selectors = []string{"id:agent-field-name", "id:agent-field-desc", "id:agent-field-prompt", "id:agent-cancel", "id:agent-save"}
 							inset = 16
-							return a.agentManagementEditor()
+							return a.agentFormDialog()
 						}
 						h := a.providerManagerState()
 						h.dirty.Set(true)

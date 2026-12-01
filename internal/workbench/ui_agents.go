@@ -10,8 +10,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// agentsPane keeps the searchable catalog beside a stable editor. A new file
-// snapshot only replaces list rows; it cannot replace a draft being typed.
+// agentsPane keeps the searchable catalog and preview independent of the form draft.
 func (a *app) agentsPane() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		choices := a.agentFileChoices(cx, func() bool { return true })
@@ -43,7 +42,7 @@ func (a *app) agentsPane() core.Node {
 			filters = append(filters, a.managementFilter(cx, "agent-filter-"+f.id, f.label, count(f.id),
 				func() bool { return source.Get() == f.id }, func() { source.Set(f.id) }))
 		}
-		list := core.Dynamic(func(cx *core.Scope) core.Node {
+		visibleAgents := func() []agentPersona {
 			a.langRev.Get()
 			var shown []agentPersona
 			for _, p := range a.agentOptions(choices) {
@@ -52,6 +51,21 @@ func (a *app) agentsPane() core.Node {
 					shown = append(shown, p)
 				}
 			}
+			return shown
+		}
+		current := func(shown []agentPersona) agentPersona {
+			for _, p := range shown {
+				if p.ID == preview.Get() {
+					return p
+				}
+			}
+			if len(shown) == 0 {
+				return agentPersona{}
+			}
+			return shown[0]
+		}
+		list := core.Dynamic(func(cx *core.Scope) core.Node {
+			shown := visibleAgents()
 			if len(shown) == 0 {
 				message := apptext.T("没有匹配的智能体。")
 				if choices.Loading() {
@@ -72,28 +86,24 @@ func (a *app) agentsPane() core.Node {
 						p := get()
 						from, custom := origin(p)
 						return core.View{Style: core.Style{Padding: core.Edges{Left: 12, Right: viewkit.PanelInset}}, Children: []core.Node{
-							a.agentManagementCard(cx, p, from, custom, func() bool { return preview.Get() == p.ID || a.agentEditID.Get() == p.ID },
-								func() { preview.Set(p.ID) }, func() { preview.Set(""); a.editAgent(p) }),
+							a.agentManagementCard(cx, p, from, custom, func() bool { return current(shown).ID == p.ID },
+								func() { preview.Set(p.ID) }, func() { preview.Set(p.ID); a.editAgent(p) }),
 						}}
 					})
 				}}
 		})
-		editor := core.NewHolder(cx, func(*core.Scope) core.Node { return a.agentManagementEditor() })
 		detail := core.Dynamic(func(cx *core.Scope) core.Node {
-			if preview.Get() != "" {
-				for _, p := range a.agentOptions(choices) {
-					if p.ID == preview.Get() {
-						_, custom := origin(p)
-						return a.agentManagementPreview(cx, p, custom, func() { preview.Set(""); a.editAgent(p) })
-					}
-				}
+			p := current(visibleAgents())
+			if p.ID == "" {
+				return nil
 			}
-			return editor.Place()
+			_, custom := origin(p)
+			return a.agentManagementPreview(cx, p, custom, func() { a.editAgent(p) })
 		})
 		return core.View{Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0)}), Children: []core.Node{
 			a.managementHeader(cx, "智能体", "智能体是一段放在每个提问前面的工作方式；会话绑定后一直生效，ACP 会话同样适用。", lucide.Bot,
 				ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("新建智能体") }, Icon: lucide.Plus, TestID: "agent-new",
-					OnPress: func() { preview.Set(""); a.resetAgentForm(); a.agentManageErr.Set("") }}),
+					OnPress: a.openNewAgentForm}),
 			core.View{TestID: "agent-management-layout", OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 720) },
 				Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0), Gap: viewkit.PanelGap, Padding: core.All(viewkit.PanelInset)}),
 				StyleFunc: func() core.Style {
@@ -117,6 +127,7 @@ func (a *app) agentsPane() core.Node {
 					}},
 					managementPanel(cx, "agent-inspector", ui.FillRest, detail),
 				}},
+			a.agentFormDialog(),
 		}}
 	})
 }

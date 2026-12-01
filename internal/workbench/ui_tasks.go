@@ -6,6 +6,7 @@ package workbench
 // history live in ui_tasks_list.go.
 
 import (
+	"strconv"
 	"strings"
 
 	"example.com/pideck/internal/apptext"
@@ -68,10 +69,6 @@ func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Res
 					Style:     core.Style{FontSize: 10.5, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)},
 					StyleFunc: ui.Colored(colors.Text)}}}
 		}
-		cronChip := func(label, expr string) core.Node {
-			return chip(func() bool { return a.taskCron.Get() == expr }, label, "task-cron-"+expr,
-				func() { a.taskCron.Set(expr) })
-		}
 		var projectChips []core.Node
 		for _, ws := range a.workspaces.Get() {
 			w := ws
@@ -131,17 +128,11 @@ func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Res
 			Style:  core.Style{Width: a.dialogWidth(viewkit.DialogEditorWidth)},
 			Children: []core.Node{core.Scroll{TestID: "task-form-scroll", Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 				core.View{Style: core.Style{Gap: 12, Padding: core.Edges{Right: scrollbarGutter, Bottom: 4}}, Children: []core.Node{
-					core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-						ui.Text(apptext.T("任务名称"), 10.5, ui.Medium, colors.Muted),
-						core.Input{Value: a.taskName.Get, OnChange: a.taskName.Set, Placeholder: apptext.T("例如：每天整理变更"),
-							Label: apptext.T("任务名称"), TestID: "task-field-name", Style: fieldStyle},
-					}},
 					core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 10}, Children: []core.Node{
-						core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(230), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
-							ui.Text(apptext.T("cron 表达式"), 10.5, ui.Medium, colors.Muted),
-							core.Input{Value: a.taskCron.Get, OnChange: a.taskCron.Set, Placeholder: "0 9 * * *",
-								Label: apptext.T("cron 表达式"), TestID: "task-field-cron",
-								Style: fieldStyle.Merge(core.Style{FontFamily: viewkit.MonoFont()})},
+						core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(160), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
+							ui.Text(apptext.T("任务名称"), 10.5, ui.Medium, colors.Muted),
+							core.Input{Value: a.taskName.Get, OnChange: a.taskName.Set, Placeholder: apptext.T("例如：每天整理变更"),
+								Label: apptext.T("任务名称"), TestID: "task-field-name", Style: fieldStyle},
 						}},
 						core.View{Style: core.Style{Width: core.Pt(120), Gap: 4}, Children: []core.Node{
 							ui.Text(apptext.T("超时分钟"), 10.5, ui.Medium, colors.Muted),
@@ -149,14 +140,7 @@ func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Res
 								Label: apptext.T("超时分钟"), TestID: "task-field-timeout", Style: fieldStyle},
 						}},
 					}},
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
-						ui.Text(apptext.T("常用"), 9.5, ui.Regular, colors.Muted),
-						cronChip("每小时", "0 * * * *"),
-						cronChip("每天 9 点", "0 9 * * *"),
-						cronChip("工作日 9 点", "0 9 * * 1-5"),
-						cronChip("每周一 9 点", "0 9 * * 1"),
-						cronChip("每月 1 号", "0 0 1 * *"),
-					}},
+					a.taskScheduleFields(fieldStyle),
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4}, Children: append([]core.Node{
 						ui.Text(apptext.T("项目"), 9.5, ui.Regular, colors.Muted)}, projectChips...)},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4}, Children: append([]core.Node{
@@ -193,11 +177,98 @@ func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Res
 						ui.Text(apptext.T("保存后立即启用"), 10.5, ui.Regular, colors.Muted),
 					}},
 					ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-						OnPress: func() { a.taskFormOpen.Set(false) }},
+						TestID: "task-cancel", OnPress: func() { a.taskFormOpen.Set(false) }},
 					ui.Button{Text: apptext.T("保存任务"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "task-save",
 						Busy: saveBusy, OnPress: func() { a.saveTaskForm(acpPresetOptions(presets)) }},
 				}},
 			}}},
 		}
+	})
+}
+
+func (a *app) taskScheduleFields(inputStyle core.Style) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		colors := ui.ColorsOf(cx)
+		timing := core.NewMemo(cx, func() taskTiming { return readTaskTiming(a.taskCron.Get()) })
+		manual := core.NewSignal(cx, false)
+		frequency := func() taskFrequency {
+			if manual.Get() {
+				return taskCronExpression
+			}
+			return timing.Get().frequency
+		}
+		selectStyle := core.Style{Width: core.Pct(100), Height: inputStyle.Height, FontSize: inputStyle.FontSize}
+		field := func(label string, width core.Points, control core.Node) core.Node {
+			return core.View{Style: core.Style{Width: core.Pt(width), Gap: 4, MaxWidth: core.Pct(100)}, Children: []core.Node{
+				ui.Text(label, viewkit.PanelCaptionSize, ui.Medium, colors.Muted), control,
+			}}
+		}
+		setFrequency := func(f taskFrequency) {
+			if f == taskCronExpression {
+				manual.Set(true)
+				return
+			}
+			v := timing.GetUntracked()
+			v.frequency = f
+			a.taskCron.Set(v.cron())
+			manual.Set(false)
+		}
+		selectNumber := func(label, id string, width core.Points, choices []ui.Option[int], value func(taskTiming) int, update func(*taskTiming, int)) core.Node {
+			return field(label, width, ui.Select[int]{Label: label, TestID: id, Options: choices, Style: selectStyle,
+				Value: func() int { return value(timing.Get()) }, OnChange: func(n int) {
+					v := timing.GetUntracked()
+					update(&v, n)
+					a.taskCron.Set(v.cron())
+				}})
+		}
+		numbers := func(first, last int, pad bool) []ui.Option[int] {
+			options := make([]ui.Option[int], 0, last-first+1)
+			for i := first; i <= last; i++ {
+				label := strconv.Itoa(i)
+				if pad && i < 10 {
+					label = "0" + label
+				}
+				options = append(options, ui.Option[int]{Value: i, Label: label})
+			}
+			return options
+		}
+		weekdays := []ui.Option[int]{
+			{Value: 0, Label: apptext.T("星期日")}, {Value: 1, Label: apptext.T("星期一")}, {Value: 2, Label: apptext.T("星期二")},
+			{Value: 3, Label: apptext.T("星期三")}, {Value: 4, Label: apptext.T("星期四")}, {Value: 5, Label: apptext.T("星期五")},
+			{Value: 6, Label: apptext.T("星期六")},
+		}
+		frequencyLabel := apptext.T("重复频率")
+		return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+			field(frequencyLabel, 144, ui.Select[taskFrequency]{Label: frequencyLabel, TestID: "task-schedule-frequency", Style: selectStyle,
+				Value: frequency, OnChange: setFrequency, Options: []ui.Option[taskFrequency]{
+					{Value: taskHourly, Label: apptext.T("每小时")}, {Value: taskDaily, Label: apptext.T("每天")},
+					{Value: taskWeekdays, Label: apptext.T("工作日")}, {Value: taskWeekly, Label: apptext.T("每周")},
+					{Value: taskMonthly, Label: apptext.T("每月")}, {Value: taskCronExpression, Label: apptext.T("cron 表达式")},
+				}}),
+			core.Show{When: func() bool { return frequency() == taskCronExpression }, Then: func(*core.Scope) core.Node {
+				label := apptext.T("cron 表达式")
+				return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(150), MinWidth: core.Pt(0), Gap: 4}, Children: []core.Node{
+					ui.Text(label, viewkit.PanelCaptionSize, ui.Medium, colors.Muted),
+					core.Input{Label: label, TestID: "task-field-cron", Placeholder: "0 9 * * *", Value: a.taskCron.Get,
+						OnChange: func(value string) { manual.Set(true); a.taskCron.Set(value) }, Style: inputStyle.Merge(core.Style{FontFamily: viewkit.MonoFont()})},
+				}}
+			}},
+			core.Show{When: func() bool { return frequency() == taskWeekly }, Then: func(*core.Scope) core.Node {
+				return selectNumber(apptext.T("星期"), "task-schedule-weekday", 120, weekdays,
+					func(t taskTiming) int { return t.weekday }, func(t *taskTiming, n int) { t.weekday = n })
+			}},
+			core.Show{When: func() bool { return frequency() == taskMonthly }, Then: func(*core.Scope) core.Node {
+				return selectNumber(apptext.T("日期"), "task-schedule-date", 76, numbers(1, 31, false),
+					func(t taskTiming) int { return t.date }, func(t *taskTiming, n int) { t.date = n })
+			}},
+			core.Show{When: func() bool { f := frequency(); return f != taskHourly && f != taskCronExpression }, Then: func(*core.Scope) core.Node {
+				return selectNumber(apptext.T("小时"), "task-schedule-hour", 76, numbers(0, 23, true),
+					func(t taskTiming) int { return t.hour }, func(t *taskTiming, n int) { t.hour = n })
+			}},
+			core.Show{When: func() bool { return frequency() != taskCronExpression }, Then: func(*core.Scope) core.Node {
+				return selectNumber(apptext.T("分钟"), "task-schedule-minute", 76, numbers(0, 59, true),
+					func(t taskTiming) int { return t.minute }, func(t *taskTiming, n int) { t.minute = n })
+			}},
+		}}
 	})
 }

@@ -32,6 +32,13 @@ func filterFavorites(list []favoriteEntry, kind, query string) []favoriteEntry {
 func (a *app) favoritesPane() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		selected, wide := core.NewSignal(cx, ""), core.NewSignal(cx, true)
+		reading := core.NewSignal(cx, favoriteEntry{})
+		readerOpen := core.NewSignal(cx, false)
+		viewFavorite := func(e favoriteEntry) {
+			selected.Set(e.ID)
+			reading.Set(e)
+			readerOpen.Set(true)
+		}
 		count := func(kind string) func() int {
 			return func() int {
 				a.favRev.Get()
@@ -80,7 +87,7 @@ func (a *app) favoritesPane() core.Node {
 					}, func(e favoriteEntry) string { return e.ID }, func(cx *core.Scope, get func() favoriteEntry, _ func() int) core.Node {
 						e := get()
 						return core.View{Style: core.Style{Padding: core.Edges{Left: 12, Right: viewkit.PanelInset}}, Children: []core.Node{
-							a.favoriteManagementCard(cx, e, func() bool { return current().ID == e.ID }, func() { selected.Set(e.ID) }),
+							a.favoriteManagementCard(cx, e, func() bool { return current().ID == e.ID }, func() { selected.Set(e.ID) }, func() { viewFavorite(e) }),
 						}}
 					})
 				}}
@@ -103,7 +110,8 @@ func (a *app) favoritesPane() core.Node {
 						managementPanel(cx, "favorite-catalog-panel", ui.FillRest.Merge(core.Style{Padding: core.Edges{Top: 12, Bottom: 12}}), list),
 					}},
 					managementPanel(cx, "favorite-inspector", ui.FillRest, core.Dynamic(func(cx *core.Scope) core.Node {
-						return a.favoriteManagementDetail(cx, current())
+						e := current()
+						return a.favoriteManagementDetail(cx, e, func() { viewFavorite(e) })
 					})),
 				}}
 		})
@@ -123,11 +131,12 @@ func (a *app) favoritesPane() core.Node {
 					}},
 					body,
 				}},
+			a.favoriteReadDialog(reading.Get, readerOpen),
 		}}
 	})
 }
 
-func (a *app) favoriteManagementCard(cx *core.Scope, e favoriteEntry, selected func() bool, selectItem func()) core.Node {
+func (a *app) favoriteManagementCard(cx *core.Scope, e favoriteEntry, selected func() bool, selectItem, view func()) core.Node {
 	colors := ui.ColorsOf(cx)
 	icon := lucide.Quote
 	if e.Kind == favoriteSession {
@@ -158,6 +167,10 @@ func (a *app) favoriteManagementCard(cx *core.Scope, e favoriteEntry, selected f
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
 			managementTag(cx, favoriteKindLabel(e.Kind), colors.Accent),
 			core.View{Style: core.Style{FlexGrow: 1}},
+			core.Show{When: func() bool { return e.Kind == favoriteReply }, Then: func(*core.Scope) core.Node {
+				return ui.IconButton{Icon: lucide.BookOpen, Label: apptext.T("查看详情"), TestID: "favorite-view-" + e.ID, Tint: colors.Accent,
+					Size: viewkit.PanelControlSize, IconSize: viewkit.PanelDetailIconSize, OnPress: view}
+			}},
 			ui.IconButton{Icon: lucide.Copy, Label: apptext.T("复制收藏"), TestID: "favorite-copy-" + e.ID, Tint: colors.Accent,
 				Size: viewkit.PanelControlSize, IconSize: viewkit.PanelDetailIconSize, OnPress: func() { a.copyFavorite(e) }},
 			ui.IconButton{Icon: lucide.ArrowUpRight, Label: apptext.T("打开原会话"), TestID: "favorite-open-" + e.ID, Tint: colors.Accent,
