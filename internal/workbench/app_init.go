@@ -32,6 +32,7 @@ func newApp(cx *core.Scope) *app {
 		workspaces:        core.NewSignalFunc(cx, []*workspace{}, nil),
 		activeWS:          core.NewSignal(cx, ""),
 		tabs:              core.NewSignalFunc(cx, []string{}, nil),
+		tabPins:           core.NewSignalFunc(cx, []string{}, nil),
 		previewTab:        core.NewSignal(cx, ""),
 		activeID:          core.NewSignal(cx, ""),
 		railTab:           core.NewSignal(cx, railTabProjects),
@@ -604,6 +605,7 @@ func newApp(cx *core.Scope) *app {
 		tabs = []string{a.cfg.LastSession}
 	}
 	a.tabs.Set(tabs)
+	a.tabPins.Set(a.cfg.TabPins)
 	active := ""
 	for _, id := range tabs {
 		if id == a.cfg.LastSession {

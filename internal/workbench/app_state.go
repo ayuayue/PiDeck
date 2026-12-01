@@ -352,6 +352,9 @@ type app struct {
 	workspaces *core.Signal[[]*workspace]
 	activeWS   *core.Signal[string]
 	tabs       *core.Signal[[]string]
+	// tabPins are the session tabs kept at the front of the bar, in their
+	// own order. A pin outlives closing its tab.
+	tabPins *core.Signal[[]string]
 	// previewTab is the one temporary session tab; it is not restored on launch.
 	previewTab *core.Signal[string]
 	activeID   *core.Signal[string]

@@ -14,7 +14,7 @@ import (
 )
 
 func TestTabMenuTranslations(t *testing.T) {
-	for _, key := range []string{"关闭标签页", "关闭多个标签", "关闭其他标签", "关闭左侧标签", "关闭右侧标签", "关闭非活动标签", "关闭全部标签"} {
+	for _, key := range []string{"固定标签页", "取消固定", "关闭标签页", "关闭多个标签", "关闭其他标签", "关闭左侧标签", "关闭右侧标签", "关闭非活动标签", "关闭全部标签"} {
 		if apptext.Catalogs[apptext.LangEnUS][key] == "" || apptext.Catalogs[apptext.LangZhTW][key] == "" {
 			t.Fatalf("%q has no en-US or zh-TW translation", key)
 		}

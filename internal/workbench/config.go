@@ -49,7 +49,10 @@ type config struct {
 	Workspaces  []workspaceCfg `json:"workspaces"`
 	LastSession string         `json:"lastSession,omitempty"`
 	Tabs        []string       `json:"tabs,omitempty"`
-	Theme       string         `json:"theme,omitempty"` // a look: system, light, dark or a theme id
+	// TabPins are the session tabs kept at the front of the bar. A pin
+	// outlives closing its tab, so reopening the session restores it.
+	TabPins []string `json:"tabPins,omitempty"`
+	Theme   string   `json:"theme,omitempty"` // a look: system, light, dark or a theme id
 	// Appearance pins the side of the look the button flipped: "light",
 	// "dark", or "" to let the theme's own side or the system decide.
 	Appearance string `json:"appearance,omitempty"`

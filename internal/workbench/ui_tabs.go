@@ -37,8 +37,16 @@ func (a *app) tabBar() core.Node {
 					selection.indicator("session-tab-selection", func() core.Style {
 						return core.Style{Background: colors.Surface(), BorderWidth: 1, BorderColor: colors.Border(), CornerRadius: 8}
 					}),
-					core.Each(a.tabs.Get, func(id string) string { return id }, func(cx *core.Scope, id func() string, _ func() int) core.Node {
-						return core.View{OnLayout: selection.measure(id()), Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{a.tab(cx, id)}}
+					core.Each(a.tabBarEntries, func(entry tabBarEntry) string { return entry.ID }, func(cx *core.Scope, entry func() tabBarEntry, _ func() int) core.Node {
+						id := func() string { return entry().ID }
+						return core.Group{
+							core.Show{When: func() bool { return entry().Divider }, Then: func(cx *core.Scope) core.Node {
+								return core.View{TestID: "tab-group-divider",
+									Style:     core.Style{Width: core.Pt(1), Height: core.Pt(18), FlexShrink: 0, Margin: core.Symmetric(0, 2)},
+									StyleFunc: ui.Filled(ui.ColorsOf(cx).Border)}
+							}},
+							core.View{OnLayout: selection.measure(id()), Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{a.tab(cx, id)}},
+						}
 					}),
 					hint("新建会话", ui.IconButton{Icon: lucide.Plus, Label: apptext.T("新建会话"), Size: 28, IconSize: 14, OnPress: func() {
 						a.newSession(a.activeWS.Get())
@@ -69,6 +77,7 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 	colors := ui.ColorsOf(a.cx)
 	sess := func() *session { return a.byID[id()] }
 	active := func() bool { return a.activeID.Get() == id() && (!a.paneVisible() || a.filePaneVisible()) }
+	pinned := func() bool { return a.isPinnedTab(id()) }
 	row := base.ContextMenu{
 		Trigger: core.View{
 			TestID: "tab",
@@ -100,6 +109,10 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 						return statusDotStyle(colors, sess())
 					}}
 				}},
+				core.Show{When: pinned, Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "tab-pin-" + id(), Style: core.Style{FlexShrink: 0},
+						Children: []core.Node{ui.Icon(lucide.Pin, 11, ui.ColorsOf(cx).Faint)}}
+				}},
 				core.Text{ContentFunc: func() string { return sess().title.Get() }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 13, LineHeight: 18}, StyleFunc: func() core.Style {
 						style := core.Style{Color: colors.Text(), FontStyle: core.FontStyleNormal}
@@ -108,13 +121,15 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 						}
 						return style
 					}},
-				core.View{OnPress: func(core.PressEvent) { a.closeTab(id()) }, Role: core.RoleButton, Label: apptext.T("关闭标签页"),
-					StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(viewkit.PanelActionSize), Height: core.Pt(viewkit.PanelActionSize), FlexShrink: 0,
-							CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-							Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(cx, -2),
-							Hover: &core.Style{Background: colors.Pressed()}, Active: &core.Style{Background: colors.Pressed()}}
-					}, Children: []core.Node{ui.Icon(lucide.X, 12, colors.Faint)}},
+				core.Show{When: func() bool { return !pinned() }, Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "tab-close-" + id(), OnPress: func(core.PressEvent) { a.closeTab(id()) }, Role: core.RoleButton, Label: apptext.T("关闭标签页"),
+						StyleFunc: func() core.Style {
+							return core.Style{Width: core.Pt(viewkit.PanelActionSize), Height: core.Pt(viewkit.PanelActionSize), FlexShrink: 0,
+								CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+								Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(cx, -2),
+								Hover: &core.Style{Background: colors.Pressed()}, Active: &core.Style{Background: colors.Pressed()}}
+						}, Children: []core.Node{ui.Icon(lucide.X, 12, colors.Faint)}}
+				}},
 			},
 		},
 		Children:   a.tabMenuItems(id),
@@ -150,10 +165,16 @@ func (a *app) tabLogo(s func() *session, id func() string) core.Node {
 func (a *app) tabMenuItems(id func() string) []core.Node {
 	sess := func() *session { return a.byID[id()] }
 	return append([]core.Node{
-		core.Show{When: func() bool { return a.isPreviewTab(id()) }, Then: func(*core.Scope) core.Node {
-			return a.menuRow(a.cx, lucide.Pin, "固定标签页", "", false, func() { a.fixTab(id()) })
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			label, icon := "固定标签页", lucide.Pin
+			if a.isPinnedTab(id()) {
+				label, icon = "取消固定", lucide.PinOff
+			}
+			return a.menuRow(cx, icon, label, "", false, func() { a.togglePinTab(id()) })
+		}),
+		core.Show{When: func() bool { return !a.isPinnedTab(id()) }, Then: func(*core.Scope) core.Node {
+			return a.menuRow(a.cx, lucide.X, "关闭标签页", "", false, func() { a.closeTab(id()) })
 		}},
-		a.menuRow(a.cx, lucide.X, "关闭标签页", "", false, func() { a.closeTab(id()) }),
 		ui.Submenu{Text: apptext.T("关闭多个标签"), Icon: lucide.PanelsTopLeft, Back: apptext.T("关闭多个标签"), TestID: "session-close-tabs-menu",
 			Children: []core.Node{
 				a.menuRow(a.cx, lucide.X, "关闭其他标签", "", false, func() { a.closeOtherTabs(id()) }),

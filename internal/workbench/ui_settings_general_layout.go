@@ -57,9 +57,9 @@ func (a *app) generalLayoutSettings() core.Node {
 				OnChange:  func(v float64) { a.setTabWidthPct(int(v)) }},
 				func() string { return tabWidthLabel(a.tabWidthPct()) }, "紧凑", "宽松")),
 		setDivider(),
-		setRow("标签打开方式", "预览仅保留一个临时标签；双击或右键可固定。新建会话与发送消息时自动固定。",
+		setRow("标签打开方式", "预览仅保留一个临时标签，双击可保留；右键可固定到最前。新建会话与发送消息时自动保留。",
 			ui.Select[string]{Options: []ui.Option[string]{
-				{Value: tabOpenPreview, Label: apptext.T("预览")}, {Value: tabOpenFixed, Label: apptext.T("固定")},
+				{Value: tabOpenPreview, Label: apptext.T("预览")}, {Value: tabOpenFixed, Label: apptext.T("常驻")},
 			}, Value: func() string { return tabOpenMode(a.cfg.TabOpenMode) }, OnChange: a.setTabOpenMode,
 				Label: apptext.T("标签打开方式"), TestID: "tab-open-mode", Style: settingsSelectStyle()}),
 		setDivider(),

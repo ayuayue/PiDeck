@@ -39,8 +39,13 @@ func (a *app) remember() {
 	model, thinking := a.defaultModel, a.defaultThinking
 	termOpen := a.term.open.GetUntracked()
 	termHeight := a.term.height.GetUntracked()
+	pins := []string(nil)
+	if a.tabPins != nil {
+		pins = a.tabPins.GetUntracked()
+	}
 	a.st.edit(func(c *config) {
 		c.Tabs = append([]string(nil), tabs...)
+		c.TabPins = append([]string(nil), pins...)
 		c.LastSession = last
 		c.SidebarOpen = open
 		c.DrawerOpen = drawer
@@ -155,16 +160,11 @@ func (a *app) forgetTab(key string) { delete(a.tabRefs, key) }
 // closeTab closes a tab, keeping the session and its engine running.
 func (a *app) closeTab(id string) {
 	tabs := a.tabs.GetUntracked()
-	ix := -1
-	for i, t := range tabs {
-		if t == id {
-			ix = i
-			break
-		}
-	}
+	ix := slices.Index(tabs, id)
 	if ix < 0 {
 		return
 	}
+	order := a.tabBarOrder()
 	next := append(append([]string(nil), tabs[:ix]...), tabs[ix+1:]...)
 	if a.isPreviewTab(id) {
 		a.previewTab.Set("")
@@ -179,8 +179,7 @@ func (a *app) closeTab(id string) {
 		}
 	}
 	if a.activeID.GetUntracked() == id {
-		if len(next) > 0 {
-			n := next[min(ix, len(next)-1)]
+		if n := tabNeighbor(order, id, next); n != "" {
 			if s := a.byID[n]; s != nil {
 				a.selectSession(s)
 			}
@@ -190,6 +189,26 @@ func (a *app) closeTab(id string) {
 		}
 	}
 	a.remember()
+}
+
+// tabNeighbor is the tab the bar shows next to one that is closing: the
+// one on its right, else the one on its left.
+func tabNeighbor(order []string, closed string, open []string) string {
+	ix := slices.Index(order, closed)
+	if ix < 0 {
+		return ""
+	}
+	for _, id := range order[ix+1:] {
+		if slices.Contains(open, id) {
+			return id
+		}
+	}
+	for i := ix - 1; i >= 0; i-- {
+		if slices.Contains(open, order[i]) {
+			return order[i]
+		}
+	}
+	return ""
 }
 
 // reopenTab brings back the last closed session's tab.
@@ -225,14 +244,8 @@ func (a *app) closeOtherTabs(id string) {
 
 // closeTabsRight closes the tabs after one.
 func (a *app) closeTabsRight(id string) {
-	tabs := append([]string(nil), a.tabs.GetUntracked()...)
-	ix := -1
-	for i, t := range tabs {
-		if t == id {
-			ix = i
-			break
-		}
-	}
+	tabs := a.tabBarOrder()
+	ix := slices.Index(tabs, id)
 	if ix < 0 {
 		return
 	}
@@ -243,14 +256,8 @@ func (a *app) closeTabsRight(id string) {
 
 // closeTabsLeft closes the tabs before one.
 func (a *app) closeTabsLeft(id string) {
-	tabs := append([]string(nil), a.tabs.GetUntracked()...)
-	ix := -1
-	for i, t := range tabs {
-		if t == id {
-			ix = i
-			break
-		}
-	}
+	tabs := a.tabBarOrder()
+	ix := slices.Index(tabs, id)
 	if ix < 0 {
 		return
 	}
@@ -288,9 +295,9 @@ func (a *app) closeAllTabs() {
 	}
 }
 
-// cycleTab moves between tabs like a browser.
+// cycleTab moves between tabs like a browser, in the order the bar shows.
 func (a *app) cycleTab(delta int) {
-	tabs := a.tabs.GetUntracked()
+	tabs := a.tabBarOrder()
 	if len(tabs) < 2 {
 		return
 	}

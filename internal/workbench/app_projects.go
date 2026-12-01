@@ -210,6 +210,7 @@ func (a *app) removeWorkspacesNow(keys map[string]bool) {
 		})
 		kept := slices.DeleteFunc(slices.Clone(a.tabs.GetUntracked()), func(id string) bool { return removed[id] })
 		a.tabs.Set(kept)
+		a.tabPins.Set(slices.DeleteFunc(slices.Clone(a.tabPins.GetUntracked()), func(id string) bool { return removed[id] }))
 		if removed[a.activeID.GetUntracked()] {
 			if len(kept) > 0 {
 				a.selectSession(a.byID[kept[len(kept)-1]])
