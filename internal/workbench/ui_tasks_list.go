@@ -27,6 +27,7 @@ func taskMatchesState(t *scheduledTask, state string) bool {
 // tasksPane separates the schedule catalog from readable execution results.
 func (a *app) tasksPane() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
+		presets := a.acpPresetChoices(cx, func() bool { return true })
 		query, state, wide := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, true)
 		count := func(filter string) func() int {
 			return func() int {
@@ -76,7 +77,7 @@ func (a *app) tasksPane() core.Node {
 						return shown[i : i+1]
 					}, func(t *scheduledTask) string { return t.ID }, func(cx *core.Scope, get func() *scheduledTask, _ func() int) core.Node {
 						return core.View{Style: core.Style{Padding: core.Edges{Left: 12, Right: viewkit.PanelInset}}, Children: []core.Node{
-							a.taskManagementCard(cx, get()),
+							a.taskManagementCard(cx, get(), presets),
 						}}
 					})
 				}}
@@ -115,7 +116,7 @@ func (a *app) tasksPane() core.Node {
 	})
 }
 
-func (a *app) taskManagementCard(cx *core.Scope, t *scheduledTask) core.Node {
+func (a *app) taskManagementCard(cx *core.Scope, t *scheduledTask, presets *core.Resource[[]acpPreset]) core.Node {
 	colors := ui.ColorsOf(cx)
 	status, ink := apptext.T("尚未运行"), colors.Muted
 	if t.LastStatus != "" {
@@ -135,7 +136,9 @@ func (a *app) taskManagementCard(cx *core.Scope, t *scheduledTask) core.Node {
 				OnChange: func(on bool) { a.toggleTask(t.ID, on) }},
 		}},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{
-			managementTag(cx, a.taskBackendLabel(t), colors.Accent),
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				return managementTag(cx, taskBackendLabel(t, acpPresetChoice(presets, t.ACPPreset)), colors.Accent)
+			}),
 			core.Text{Content: t.Cron, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Text)},
 			managementTag(cx, status, ink),
 		}},

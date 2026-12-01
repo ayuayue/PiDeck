@@ -382,13 +382,12 @@ func (a *app) taskProjectLabel(t *scheduledTask) string {
 }
 
 // taskBackendLabel names what a task runs on.
-func (a *app) taskBackendLabel(t *scheduledTask) string {
+func taskBackendLabel(t *scheduledTask, preset *acpPreset) string {
 	if t != nil && t.Backend == "acp" {
-		label := "ACP"
-		if p := a.acpPresetByID(t.ACPPreset); p != nil {
-			label = "ACP · " + p.Name
+		if preset != nil {
+			return "ACP · " + preset.Name
 		}
-		return label
+		return "ACP"
 	}
 	return "pi"
 }
