@@ -55,12 +55,12 @@ func bundledExtensions() []bundledExtension {
 	}
 }
 
-// installBundledExtensions writes the set under dir and records the paths
+// installBundledExtensions writes the set under dir and returns the paths
 // startPi should inject. Extensions pi already loads are left untouched.
-func installBundledExtensions(dir string) {
-	bundledExtensionPaths = nil
+func installBundledExtensions(dir string) []string {
+	var paths []string
 	if dir == "" {
-		return
+		return nil
 	}
 	for _, ext := range bundledExtensions() {
 		path := installBundledExtension(dir, ext.Name, ext.Content)
@@ -70,8 +70,9 @@ func installBundledExtensions(dir string) {
 		for _, mod := range ext.Modules {
 			writeBundledExtension(dir, mod.Name, mod.Content)
 		}
-		bundledExtensionPaths = append(bundledExtensionPaths, path)
+		paths = append(paths, path)
 	}
+	return paths
 }
 
 // bundledExtensionArgs is the -e list for this run's installed extensions.

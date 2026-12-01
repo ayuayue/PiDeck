@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"example.com/pideck/extensions"
 	"example.com/pideck/internal/alerts"
 	"example.com/pideck/internal/crashlog"
 	"example.com/pideck/internal/sessionimport"
@@ -454,17 +453,15 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	a.st = st
 	exitStore.Store(st)
 	a.notifications.load(st.dir)
-	a.localToolsExtension = installLocalToolsExtension(st.dir)
+	a.localToolsExtension = prepared.extensions.localTools
 	a.organization.Set(st.organization)
 	// Long pastes outlive their message by a week; older ones go without
 	// holding up the first frame.
 	go cleanupPastedText(st.dir)
-	// The ask extension travels with the app: pi loads it with -e, and its
-	// questions reach the card.
-	askExtensionPath = installAskExtension(st.dir)
-	retryExtensionPath = installBundledExtension(st.dir, "pi-deck-retry-no-body.ts", extensions.RetryNoBody)
-	installBundledExtensions(st.dir)
-	installBundledSkills()
+	askExtensionPath = prepared.extensions.ask
+	retryExtensionPath = prepared.extensions.retry
+	bundledExtensionPaths = prepared.extensions.bundled
+	pideckSkillPath = prepared.extensions.skill
 	a.initDiag()
 	a.cfg = st.config()
 	a.reduceEffects.Set(a.cfg.ReduceEffects)

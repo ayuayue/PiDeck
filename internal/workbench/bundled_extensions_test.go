@@ -76,7 +76,7 @@ func TestInstallBundledExtensionsWritesTodoAsOneGroup(t *testing.T) {
 	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 	dir := t.TempDir()
 
-	installBundledExtensions(dir)
+	bundledExtensionPaths = installBundledExtensions(dir)
 	defer func() { bundledExtensionPaths = nil }()
 
 	if len(bundledExtensionPaths) != len(bundledExtensions()) {
@@ -108,7 +108,7 @@ func TestInstallBundledExtensionsSkipsTodoAsOneGroup(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	installBundledExtensions(dir)
+	bundledExtensionPaths = installBundledExtensions(dir)
 	defer func() { bundledExtensionPaths = nil }()
 
 	if _, err := os.Stat(filepath.Join(dir, "extensions", "pi-deck-todo.ts")); !os.IsNotExist(err) {
@@ -126,7 +126,7 @@ func TestBundledExtensionArgsSkipCopyAddedAfterInstall(t *testing.T) {
 	piDir := t.TempDir()
 	t.Setenv("PIDECK_V2_PI_CONFIG", piDir)
 	dir := t.TempDir()
-	installBundledExtensions(dir)
+	bundledExtensionPaths = installBundledExtensions(dir)
 	defer func() { bundledExtensionPaths = nil }()
 
 	shadowed := filepath.Base(bundledExtensionPaths[0])

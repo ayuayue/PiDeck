@@ -68,7 +68,7 @@ func TestInstallBundledSkillsKeepsExistingCopy(t *testing.T) {
 	pideckSkillPath = ""
 	defer func() { pideckSkillPath = "" }()
 
-	installBundledSkills()
+	pideckSkillPath = installBundledSkills()
 	mcpPath := dir + "/skills/mcp-setup/SKILL.md"
 	if got, err := os.ReadFile(mcpPath); err != nil || string(got) != string(assets.SkillMCPSetup) {
 		t.Fatalf("mcp-setup = %q, %v", got, err)
@@ -84,7 +84,7 @@ func TestInstallBundledSkillsKeepsExistingCopy(t *testing.T) {
 		t.Fatal(err)
 	}
 	pideckSkillPath = ""
-	installBundledSkills()
+	pideckSkillPath = installBundledSkills()
 	if got, _ := os.ReadFile(mcpPath); string(got) != "user copy\n" {
 		t.Fatalf("existing skill overwritten: %q", got)
 	}

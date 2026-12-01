@@ -16,6 +16,7 @@ import (
 func TestAppStoreWaitsForBackgroundPublication(t *testing.T) {
 	for _, kind := range []string{"existing", "missing", "invalid-config", "directory-error"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 			dir := filepath.Join(t.TempDir(), "app-data")
 			switch kind {
 			case "existing":
@@ -115,6 +116,7 @@ func TestRootBuildsAfterStorePreparation(t *testing.T) {
 }
 
 func TestAppStoreIgnoresDisposedRoot(t *testing.T) {
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 	h, next := editorIOTestHost(t)
 	var result *appStoreResult
 	loadAppStore(h.cx, t.TempDir(), func(prepared *appStoreResult) { result = prepared })

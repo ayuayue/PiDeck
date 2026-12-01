@@ -16,6 +16,7 @@ type appStoreResult struct {
 	favorites     []favoriteEntry
 	tasks         *tasksFile
 	announcements *announceCache
+	extensions    startupExtensionPaths
 }
 
 func prepareAppStore(dir string) *appStoreResult {
@@ -25,6 +26,7 @@ func prepareAppStore(dir string) *appStoreResult {
 		result.favorites = readFavorites(filepath.Join(st.dir, "favorites.json"))
 		result.tasks = readTasksFile(filepath.Join(st.dir, "tasks.json"))
 		result.announcements = readAnnouncementCache(filepath.Join(st.dir, "announcements-cache.json"))
+		result.extensions = prepareStartupExtensions(st.dir)
 	}
 	return result
 }
