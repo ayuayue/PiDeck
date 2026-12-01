@@ -133,7 +133,9 @@ func (a *app) checkPiVersion(background bool) bool {
 					state.NotifiedLatest = latest
 					title := apptext.T("发现 pi 新版本 %s", latest)
 					detail := apptext.T("已安装 %s，npm 最新版 %s。", current.PiVersion, latest)
-					a.notifyDesktop(piUpdateNotificationID, title, detail, nil)
+					a.toastAction(ui.ToastInfo, title, detail, "查看更新", func() { a.openUpdateSettings("env") })
+					// The in-app notice already covers denied system notifications.
+					a.notifyDesktop(piUpdateNotificationID, title, detail, func(bool) {})
 				}
 			}
 			a.piUpdate.Set(state)

@@ -43,6 +43,7 @@ func (a *app) settingsAbout() core.Node {
 					setRow("后端", "pi --mode rpc（会话、工具、模型都由 pi 提供）", nil),
 				),
 				setGroup("更新",
+					a.updateDetails("about-update", false),
 					setRow("检查更新", "从 GitHub Release 的 appcast 检查；direct 构建会下载、校验并安装。",
 						ui.Button{Text: apptext.T("检查"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "check-updates",
 							OnPress: func() { updater.Check(a.cx) }}),

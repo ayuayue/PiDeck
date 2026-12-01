@@ -254,8 +254,7 @@ func (a *app) setSessionMoreOpen(key string, open bool) {
 func (a *app) railFooter() core.Node {
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifySpaceBetween,
 		Width: core.Pct(100), Padding: core.Edges{Left: 2, Right: 2}}, Children: []core.Node{
-		hint("设置", ui.IconButton{Icon: lucide.Settings, Label: apptext.T("设置"), Size: 30, IconSize: 15.5,
-			Selected: func() bool { return a.paneVisible() && a.activePane.Get() == paneSettings }, OnPress: a.openSettingsPane}),
+		a.settingsButton(),
 		a.announceButton(),
 		a.feedbackButton(),
 		hint("切换外观", ui.IconButton{Icon: func() *core.SVG {

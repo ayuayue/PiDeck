@@ -53,7 +53,7 @@ func (a *app) brandInfo(cx *core.Scope) core.Node {
 			core.View{Children: rows},
 		}}
 	}
-	return core.View{TestID: "brand-info", Style: core.Style{Padding: core.All(8), Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+	return core.View{TestID: "brand-info", Style: core.Style{Padding: core.Edges{Top: 8, Bottom: 8, Left: 8, Right: viewkit.PanelInset}, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12,
 			Padding: core.All(8), MinWidth: core.Pt(0)}, Children: []core.Node{
 			a.brandMark(40, "brand-info-logo"),
@@ -81,6 +81,7 @@ func (a *app) brandInfo(cx *core.Scope) core.Node {
 				}},
 			}},
 		}},
+		a.updateDetails("brand-update", true),
 		setDivider(),
 		group("应用", "brand-app-actions",
 			action(lucide.RefreshCw, "检查更新", "brand-check-updates", func() { updater.Check(a.cx) }, false),

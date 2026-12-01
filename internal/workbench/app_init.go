@@ -668,6 +668,7 @@ func newApp(cx *core.Scope) *app {
 	a.startAnnouncements()
 	a.startModelCatalogRefresh()
 	a.startPiVersionChecks()
+	a.startSoftwareUpdateNotices()
 	a.startSoftwareUpdateRetry()
 	a.startSearchIndexWarm()
 	a.startTelemetry()
