@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -172,20 +173,29 @@ func (a *app) setTabWidthPct(pct int) {
 }
 
 // composerStack keeps the composer and its bars at the reading width.
-func (a *app) composerStack(s *session, width func() core.Length, height func() core.Points, editor *core.Ref) core.Node {
+func (a *app) composerStack(cx *core.Scope, s *session, width func() core.Length, height func() core.Points, editor *core.Ref) core.Node {
+	asking := core.NewMemo(cx, func() bool { return s.showingAsk() != nil }).Get
+	// Keep the same input for the whole request if it arrived while typing.
+	keepEditor := core.NewMemo(cx, func() bool { return asking() && editor.HoldsFocus() }).Get
 	return core.View{Style: core.Style{Width: core.Pct(100), AlignItems: core.AlignCenter}, Children: []core.Node{
 		core.View{TestID: "composer-column", Style: core.Style{Width: core.Pct(100), MinWidth: core.Pt(0)},
 			StyleFunc: func() core.Style { return core.Style{MaxWidth: width()} }, Children: []core.Node{
-				a.trustBar(s), a.goalStrip(s), a.todoBar(s), a.subagentComposerBar(s),
-				// An ask takes the composer's place while it waits: the answer
-				// is the only thing to send then.
-				core.Show{
-					When: func() bool { return s.showingAsk() != nil },
-					Then: func(*core.Scope) core.Node { return a.askPanel(s) },
-					Else: func(*core.Scope) core.Node {
-						return core.View{Style: core.Style{Gap: 0}, Children: []core.Node{a.queuePanel(s, editor), a.composer(s, editor, height)}}
-					},
-				},
+				a.trustBar(s), a.goalStrip(s), a.todoBar(s), a.subagentComposerBar(s), a.planStepConfirmation(s),
+				core.Show{When: asking, Then: func(*core.Scope) core.Node {
+					card := a.askPanel(s)
+					if !keepEditor() {
+						return card
+					}
+					return core.Scroll{StyleFunc: func() core.Style {
+						return core.Style{MaxHeight: core.Pt(min(280, height()*0.32)), FlexShrink: 1}
+					}, Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{card}}}}
+				}},
+				core.Show{When: func() bool { return !asking() || keepEditor() }, Then: func(*core.Scope) core.Node {
+					return core.View{Children: []core.Node{
+						core.Show{When: func() bool { return !asking() }, Then: func(*core.Scope) core.Node { return a.queuePanel(s, editor) }},
+						a.composer(s, editor, height),
+					}}
+				}},
 			}},
 	}}
 }

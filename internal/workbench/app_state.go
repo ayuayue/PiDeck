@@ -481,9 +481,6 @@ type app struct {
 	trustOpen *core.Signal[bool]
 	trustWS   *workspace
 	trustThen func()
-	// The step-by-step plan dialog.
-	planAskOpen    *core.Signal[bool]
-	planAskSession *session
 	// The fork tree dialog.
 	forksOpen *core.Signal[bool]
 	// The settings search query, and its field.

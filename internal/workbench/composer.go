@@ -332,11 +332,19 @@ func deliveryFor(backend, chosen string) string {
 	return deliverySteer
 }
 
+// waitingForAnswer blocks draft submission while the session needs an answer.
+func (s *session) waitingForAnswer() bool {
+	if s.uiSeq != nil {
+		s.uiSeq.Get()
+	}
+	return s.planWaiting || s.showingAsk() != nil
+}
+
 // send submits the draft: a prompt when idle, a steer or follow-up when
 // busy, a picture in image mode.
 func (a *app) send() {
 	s := a.active()
-	if s == nil || s.filesLoading() || s.resourcesReloading() {
+	if s == nil || s.waitingForAnswer() || s.filesLoading() || s.resourcesReloading() {
 		return
 	}
 	if s.commitDraft != nil && s.commitDraft(func() {
@@ -358,7 +366,7 @@ func (a *app) send() {
 // sendDraft sends the draft with one delivery behavior, "" for the
 // session's chosen one.
 func (a *app) sendDraft(s *session, behavior string) {
-	if s == nil || s.filesLoading() || s.resourcesReloading() {
+	if s == nil || s.waitingForAnswer() || s.filesLoading() || s.resourcesReloading() {
 		return
 	}
 	if s.commitDraft != nil && s.commitDraft(func() { a.sendDraft(s, behavior) }) {

@@ -100,7 +100,6 @@ func newApp(cx *core.Scope) *app {
 		exportOpen:             core.NewSignal(cx, false),
 		exportOriginal:         core.NewSignal(cx, false),
 		trustOpen:              core.NewSignal(cx, false),
-		planAskOpen:            core.NewSignal(cx, false),
 		forksOpen:              core.NewSignal(cx, false),
 		settingsQuery:          core.NewSignal(cx, ""),
 		mcpServers:             core.NewSignalFunc(cx, []mcpServer(nil), nil),

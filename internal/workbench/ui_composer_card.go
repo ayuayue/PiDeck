@@ -103,8 +103,8 @@ func (a *app) chatSurface(cx *core.Scope, s *session, selection *chatSelection) 
 	}).Get
 	var editor core.Ref
 	// Moving the mounted input preserves its native caret, focus, and draft.
-	stack := core.NewHolder(cx, func(*core.Scope) core.Node {
-		return a.composerStack(s, column, func() core.Points { return size.Get().Height }, &editor)
+	stack := core.NewHolder(cx, func(cx *core.Scope) core.Node {
+		return a.composerStack(cx, s, column, func() core.Points { return size.Get().Height }, &editor)
 	})
 	return core.View{TestID: "transcript", Style: ui.FillRest, OnLayout: func(b core.Bounds) {
 		selection.resized(b)
@@ -254,8 +254,9 @@ func (a *app) composer(s *session, ref *core.Ref, surface func() core.Points) co
 			}
 			return shellDraft(s.draft.Get())
 		}
+		waiting := core.NewMemo(cx, s.waitingForAnswer).Get
 		canSend := func() bool {
-			if a.composerBlocked(s) {
+			if waiting() || a.composerBlocked(s) {
 				return false
 			}
 			if script, ok := shell(); ok {

@@ -85,7 +85,10 @@ func (a *app) stopSessionAgent(s *session, restart bool) {
 	s.sending.Set(nil)
 	s.steering.Set(nil)
 	s.goalPaused.Set(true)
-	s.planActive = false
+	if s.planActive {
+		s.planActive, s.planWaiting = false, false
+		a.bumpSessionUI(s)
+	}
 	a.cancelAsks(s)
 	var stopped <-chan struct{}
 	if s.backend == "acp" {

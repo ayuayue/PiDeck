@@ -17,12 +17,17 @@ import (
 // view is the whole window.
 func (a *app) view() core.Node {
 	return core.View{Style: ui.FillRest, StyleFunc: func() core.Style { return core.Style{FontFamily: a.cx.Theme().Sans} }, Children: []core.Node{
-		core.Dynamic(func(cx *core.Scope) core.Node {
+		core.Dynamic(func(*core.Scope) core.Node {
 			a.langRev.Get()
-			// Appearance is read so a system light/dark flip rebuilds the
-			// chrome too: its colors are taken when it is built.
-			_ = cx.Env().Dark()
-			return a.shell()
+			return core.Func(func(cx *core.Scope) core.Node {
+				// Some chrome colors are chosen at build time. Keep the
+				// mounted work area when rebuilding it for an appearance change.
+				workArea := core.NewHolder(cx, func(*core.Scope) core.Node { return a.workArea() })
+				return core.Dynamic(func(cx *core.Scope) core.Node {
+					_ = cx.Env().Dark()
+					return a.shell(workArea.Place())
+				})
+			})
 		}),
 		a.paletteDialog(),
 		a.targetDialog(),
@@ -30,7 +35,6 @@ func (a *app) view() core.Node {
 		a.fileOpDialog(),
 		a.exportDialog(),
 		a.trustDialog(),
-		a.planAskDialog(),
 		a.forkTreeDialog(),
 		a.pluginMarketDialog(),
 		a.pluginNewDialog(),
@@ -107,7 +111,7 @@ func (a *app) toastOverlay(cx *core.Scope) core.Node {
 }
 
 // shell is the sidebar beside the chat, with the optional drawer.
-func (a *app) shell() core.Node {
+func (a *app) shell(workArea core.Node) core.Node {
 	return ui.SidebarShell{
 		TestID:         "shell",
 		Open:           a.sidebar.Get,
@@ -126,7 +130,7 @@ func (a *app) shell() core.Node {
 		// The drawer's own header carries these while it shows, so they
 		// stay at the window's edge instead of sliding with the content.
 		Actions:            []core.Node{a.headActions(false)},
-		Content:            []core.Node{a.sessionTransferBanner(), a.workArea()},
+		Content:            []core.Node{a.sessionTransferBanner(), workArea},
 		Right:              []core.Node{a.drawerPanel()},
 		RightHeader:        []core.Node{a.headActions(true)},
 		RightOpen:          a.drawer.Get,

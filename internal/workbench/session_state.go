@@ -131,9 +131,10 @@ type session struct {
 	// goalPauseReason describes the transition that paused automatic rounds.
 	goalPauseReason string
 	// Step-by-step plan execution.
-	planSteps  []string
-	planIndex  int
-	planActive bool
+	planSteps   []string
+	planIndex   int
+	planActive  bool
+	planWaiting bool
 	// readySig is whether pi answered for this session.
 	readySig *core.Signal[bool]
 	// retrying is set while a retry writes the fork this session shows: the
