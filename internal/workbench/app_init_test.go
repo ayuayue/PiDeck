@@ -17,3 +17,7 @@ func (a *app) loadFavorites() []favoriteEntry {
 func (a *app) loadTasks() {
 	a.applyTasks(readTasksFile(a.tasksPath()))
 }
+
+func (a *app) loadAnnouncements() {
+	a.applyAnnouncementCache(readAnnouncementCache(a.announceCachePath()))
+}

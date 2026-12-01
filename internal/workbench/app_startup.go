@@ -10,11 +10,12 @@ import (
 )
 
 type appStoreResult struct {
-	dir       string
-	store     *store
-	err       error
-	favorites []favoriteEntry
-	tasks     *tasksFile
+	dir           string
+	store         *store
+	err           error
+	favorites     []favoriteEntry
+	tasks         *tasksFile
+	announcements *announceCache
 }
 
 func prepareAppStore(dir string) *appStoreResult {
@@ -23,6 +24,7 @@ func prepareAppStore(dir string) *appStoreResult {
 	if err == nil {
 		result.favorites = readFavorites(filepath.Join(st.dir, "favorites.json"))
 		result.tasks = readTasksFile(filepath.Join(st.dir, "tasks.json"))
+		result.announcements = readAnnouncementCache(filepath.Join(st.dir, "announcements-cache.json"))
 	}
 	return result
 }

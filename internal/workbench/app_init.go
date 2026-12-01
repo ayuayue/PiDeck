@@ -538,7 +538,7 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	a.impOnly.Set(a.cfg.ImportSource)
 	a.favorites = prepared.favorites
 	a.applyTasks(prepared.tasks)
-	a.loadAnnouncements()
+	a.applyAnnouncementCache(prepared.announcements)
 
 	var list []*workspace
 	for _, wc := range a.cfg.Workspaces {
