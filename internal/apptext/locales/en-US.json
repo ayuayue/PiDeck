@@ -1,4 +1,6 @@
 {
+  "等待确认": "Awaiting approval",
+  "先不执行会保持只读，可继续发送消息调整计划。": "Deferring execution keeps this read-only. Send another message to adjust the plan.",
   "请输入非负整数": "Enter a non-negative integer",
   "未保存：%s。已保留原值。": "Not saved: %s. The previous value has been kept.",
   "文件索引最多 %d 项，跳过隐藏及依赖、构建目录；可输入更具体的路径。": "The file index contains up to %d entries and skips hidden, dependency and build folders. Enter a more specific path to narrow the results.",

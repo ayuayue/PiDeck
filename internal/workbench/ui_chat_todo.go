@@ -20,6 +20,9 @@ import (
 func (a *app) todoBar(s *session) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = s.uiSeq.Get()
+		if ask := s.showingAsk(); ask != nil && ask.PlanNext {
+			return nil
+		}
 		colors := ui.ColorsOf(cx)
 		items := a.sessionTodos(s)
 		if len(items) == 0 {
@@ -30,10 +33,15 @@ func (a *app) todoBar(s *session) core.Node {
 			return nil
 		}
 		open := s.todoOpen.Get()
+		isPlan := len(s.extWidgets["pi-deck-plan-todos"]) > 0 || s.planActive
+		label := apptext.T("待办")
+		if isPlan {
+			label = apptext.T("计划")
+		}
 		current := currentTodoText(items)
 		head := core.View{
 			OnPress: func(core.PressEvent) { s.todoOpen.Update(func(v bool) bool { return !v }) },
-			Role:    core.RoleButton, Label: apptext.T("待办"), TestID: "todo-bar",
+			Role:    core.RoleButton, Label: label, TestID: "todo-bar",
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32),
 					Padding: core.Symmetric(0, 10), CornerRadius: 8, BorderWidth: 1, BorderColor: colors.Border(),
@@ -42,7 +50,7 @@ func (a *app) todoBar(s *session) core.Node {
 			},
 			Children: []core.Node{
 				ui.Icon(lucide.ListChecks, 13, colors.Muted),
-				ui.Text(apptext.T("待办"), 11.5, ui.Medium, colors.Text),
+				ui.Text(label, viewkit.PanelTextSize, ui.Medium, colors.Text),
 				core.Text{ContentFunc: func() string { return todoProgressText(a.sessionTodos(s)) },
 					MaxLines: 1, Style: core.Style{FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
 				core.Text{Content: viewkit.FirstLine(current, 60), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
@@ -83,11 +91,21 @@ func (a *app) todoBar(s *session) core.Node {
 			case "cancelled":
 				icon, tint = lucide.CircleX, colors.Faint
 			}
-			rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7,
-				MinHeight: core.Pt(24), Padding: core.Edges{Left: 10, Right: 8}}, Children: []core.Node{
+			maxLines, ellipsize := 2, core.EllipsizeTail
+			font, line := core.Points(11.5), core.Points(16)
+			align := core.AlignCenter
+			padding := core.Edges{Left: 10, Right: 8}
+			if isPlan {
+				maxLines, ellipsize = 0, core.EllipsizeClip
+				font, line = viewkit.PanelTextSize, viewkit.PanelLineHeight
+				align = core.AlignStart
+				padding.Top, padding.Bottom = 4, 4
+			}
+			rows = append(rows, core.View{Style: core.Style{Direction: core.Row, AlignItems: align, Gap: 7,
+				MinHeight: core.Pt(24), Padding: padding}, Children: []core.Node{
 				ui.Icon(icon, 12, tint),
-				core.Text{Content: item.Text, MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-					Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11.5, LineHeight: 16},
+				core.Text{Content: item.Text, MaxLines: maxLines, EllipsizeMode: ellipsize,
+					Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: font, LineHeight: line},
 					StyleFunc: func() core.Style {
 						color := colors.Text()
 						if item.Status == "completed" || item.Status == "cancelled" {

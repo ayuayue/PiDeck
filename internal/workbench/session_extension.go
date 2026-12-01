@@ -58,6 +58,9 @@ func (a *app) onPiUIGeneration(s *session, generation uint64, req uiRequest) {
 			if len(req.WidgetLines) == 0 {
 				delete(s.extWidgets, req.WidgetKey)
 			} else {
+				if req.WidgetKey == "pi-deck-plan-todos" && len(s.extWidgets[req.WidgetKey]) == 0 {
+					s.todoOpen.Set(true)
+				}
 				s.extWidgets[req.WidgetKey] = append([]string(nil), req.WidgetLines...)
 			}
 			a.bumpSessionUI(s)
@@ -116,7 +119,18 @@ func extensionDialog(head, body string) (planNext bool, title, message string) {
 		securityPrefix = "[PI_DECK_SECURITY_CONFIRM]"
 	)
 	if strings.HasPrefix(head, planPrefix) {
-		return true, strings.TrimSpace(strings.TrimPrefix(head, planPrefix)), body
+		summary, steps, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(head, planPrefix)), "\n\n")
+		// The extension includes steps in its title. Older versions also
+		// put a todo-strip hint on the second line of the summary.
+		title, _, _ = strings.Cut(summary, "\n")
+		message = strings.TrimSpace(steps)
+		if detail := strings.TrimSpace(body); detail != "" {
+			if message != "" {
+				message += "\n\n"
+			}
+			message += detail
+		}
+		return true, strings.TrimSpace(title), message
 	}
 	if strings.HasPrefix(head, securityPrefix) {
 		var payload struct{ Tool, Level, Detail string }

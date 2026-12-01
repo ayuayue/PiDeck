@@ -99,7 +99,7 @@ func (a *app) chatSurface(cx *core.Scope, s *session, selection *chatSelection) 
 	size := core.NewSignal(cx, core.Size{})
 	column := func() core.Length { return a.chatColumnWidth(size.Get().Width) }
 	start := core.NewMemo(cx, func() bool {
-		return len(s.turns.Get()) == 0 && (s.loaded.Get() || s.status.Get() == statusFailed)
+		return len(s.turns.Get()) == 0 && s.showingAsk() == nil && (s.loaded.Get() || s.status.Get() == statusFailed)
 	}).Get
 	var editor core.Ref
 	// Moving the mounted input preserves its native caret, focus, and draft.

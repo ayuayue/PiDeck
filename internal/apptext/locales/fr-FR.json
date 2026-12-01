@@ -1,4 +1,6 @@
 {
+  "等待确认": "En attente de confirmation",
+  "先不执行会保持只读，可继续发送消息调整计划。": "Reporter l’exécution conserve le mode lecture seule. Envoyez un message pour ajuster le plan.",
   "请输入非负整数": "Saisissez un entier positif ou nul",
   "未保存：%s。已保留原值。": "Non enregistré : %s. La valeur précédente est conservée.",
   "文件索引最多 %d 项，跳过隐藏及依赖、构建目录；可输入更具体的路径。": "L’index contient au plus %d fichiers et ignore les dossiers cachés, de dépendances et de compilation. Saisissez un chemin plus précis pour affiner les résultats.",
