@@ -23,8 +23,11 @@ func chatNavigationMotionFixture(t *testing.T, count int, appReduced, systemRedu
 	home, project := t.TempDir(), t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", t.TempDir())
+	// These interactions only use fixture sessions. Keep a real pi probe
+	// from recreating files after the test has removed its config directory.
 	cfg := config{Version: configVersion, Theme: "light", SidebarOpen: true, ReduceEffects: appReduced,
-		Workspaces: []workspaceCfg{{Path: project, Name: "Motion fixture", Expanded: true}}}
+		PiExecutable: filepath.Join(home, "missing-pi"),
+		Workspaces:   []workspaceCfg{{Path: project, Name: "Motion fixture", Expanded: true}}}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -129,6 +132,34 @@ func TestThinkingTurnUsesOneActivityIndicator(t *testing.T) {
 	if got := len(screen.QueryMounted(progress)); got != 0 {
 		t.Fatalf("completed turn mounts %d progress indicators, want 0", got)
 	}
+}
+
+func TestTranscriptFadesWhenReadingHistory(t *testing.T) {
+	_, screen, _ := thinkingChatMotionFixture(t)
+	const transcript = "id:chat-transcript"
+	const latest = "role:button 跳到最新消息"
+	const bottom = 2 // Scroll.Edges order is top, right, bottom, left.
+	checkAtEnd := func() {
+		t.Helper()
+		screen.WaitUntil(5*time.Second, func() bool {
+			view := screen.Find(transcript)
+			return view.Content.Height-view.Frame.Size.Height-view.Offset.Y <= 2
+		})
+		if edge := screen.Find(transcript).Scroll.Edges[bottom]; edge.Band() != 0 {
+			t.Fatalf("transcript at the latest message draws a %v-point bottom edge", edge.Band())
+		}
+	}
+	checkAtEnd()
+
+	screen.Scroll(transcript, -420)
+	screen.WaitFor(latest, 5*time.Second)
+	if edge := screen.Find(transcript).Scroll.Edges[bottom]; edge.Drawn() != core.EdgeEffectSoft {
+		t.Fatalf("reading history draws bottom edge %v with extent %v, want a soft edge", edge.Drawn(), edge.Extent)
+	}
+
+	screen.Press(latest)
+	screen.WaitForGone(latest, 5*time.Second)
+	checkAtEnd()
 }
 
 func TestChatNavigationRespectsReducedMotion(t *testing.T) {

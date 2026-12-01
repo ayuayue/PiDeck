@@ -134,18 +134,15 @@ func (a *app) chatSurface(cx *core.Scope, s *session, selection *chatSelection) 
 						Padding: core.Edges{Top: 22, Right: chatSidePadding, Left: chatSidePadding, Bottom: composer() + 30}}
 				}, Children: []core.Node{a.transcript(s, selection, column)}},
 			}},
-		// What scrolls under the card fades into it, so the card's edges
-		// never cut a line of text.
-		core.View{EdgeBar: core.EdgeBar{Scroll: scroll, Side: core.SideBottom}, PointerEvents: core.PointerEventsNone,
-			Style: core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
-			StyleFunc: func() core.Style {
-				if start() {
-					return core.Style{Height: core.Pt(0)}
-				}
-				return core.Style{Height: core.Pt(max(0, composer()-6))}
-			}},
-		core.Show{When: func() bool { return !start() && !s.conversation.AtLatest() }, Then: func(cx *core.Scope) core.Node {
-			return a.jumpToLatest(s)
+		core.Show{When: func() bool { return !start() && !s.conversation.AtLatest() }, Then: func(*core.Scope) core.Node {
+			// At the latest message, the composer padding already keeps the
+			// transcript above the card. Fade only while browsing history.
+			return core.Group{
+				core.View{EdgeBar: core.EdgeBar{Scroll: scroll, Side: core.SideBottom}, PointerEvents: core.PointerEventsNone,
+					Style:     core.Style{Position: core.Absolute, Left: core.Pt(0), Right: core.Pt(0), Bottom: core.Pt(0)},
+					StyleFunc: func() core.Style { return core.Style{Height: core.Pt(max(0, composer()-6))} }},
+				a.jumpToLatest(s),
+			}
 		}},
 		core.Show{When: start,
 			Then: func(*core.Scope) core.Node {
