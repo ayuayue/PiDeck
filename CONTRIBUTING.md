@@ -9,7 +9,7 @@ Read the architecture before changing package boundaries or shared behavior. [AR
 1. Check the branch and existing changes with `git status --short --branch`. When work is running in parallel, use `git worktree list` and confirm which checkout and paths each task owns. Coordinate before editing a path already in use. Use a dedicated branch and worktree from the agreed base when the task needs sustained isolation.
 2. Define the expected outcome, affected packages or targets, and how to verify the change. Read the relevant architecture and follow an existing implementation in the owning package.
 3. Format changed Go files with `gofmt` and run the applicable [local verification](#local-verification). Review the diff and run `git diff --check`.
-4. Stage and commit by explicit path after checking for concurrent edits. Keep each [commit](#commits) independently verifiable and revertible. Before pushing, check the destination branch and verify that the outgoing commits belong to the task. Native app pull requests target `nsgo`.
+4. Stage and commit by explicit path after checking for concurrent edits. Keep each [commit](#commits) independently verifiable and revertible. Before pushing, check the destination branch and verify that the outgoing commits belong to the task. Follow the [code review process](#code-review) for pull requests.
 5. Report the commands run, their results, and any relevant coverage gaps.
 
 ### Local verification
@@ -29,6 +29,43 @@ Start with the smallest check that exercises the change. Replace `<package>` wit
 Run NSGo build/check/test commands serially in one checkout. A Windows build writes and removes a temporary `.syso` in the module root, and the Web packaging script regenerates `webassets/site/`. Separate worktrees and CI jobs have separate output directories.
 
 [CI](.github/workflows/ci.yml) runs the repository-wide NSGo checks and short test suite, the platform build matrix, and the Brotli WebAssembly budget on pushes and pull requests for `nsgo`. Run repository-wide checks or all-platform builds locally only when the task explicitly calls for them.
+
+## Code review
+
+Native app pull requests target `nsgo` on GitHub. AtomGit `main` receives changes from that branch. [Mirror workflow](.github/workflows/sync-atomgit.yml)
+
+### PR description
+
+Copy this outline into the pull request.
+
+```markdown
+## Change
+<!-- Describe the problem and expected behavior. Link a related issue if available. -->
+
+## Impact
+<!-- List affected packages and targets. Note overlapping work, compatibility changes, migration, and rollback when applicable. -->
+
+## Verification
+<!-- List commands or manual steps, results, and coverage gaps. Include the platform and screenshots when they help verify a UI change. -->
+```
+
+### Review and merge
+
+1. Confirm the scope and target branch. Read the full diff and the relevant callers. If another change
+   touches the same behavior or contract, agree on the merge order and review how the changes interact.
+2. Trace the normal entry point and the affected failure, cancellation, retry, and compatibility paths.
+   Check package boundaries and state ownership. For changes to file access, credentials, subprocesses,
+   or remote access, inspect validation and permissions at the point of use.
+   [Architecture](ARCHITECTURE.md) · [Coding and test standards](docs/CODING-STANDARDS.md)
+3. Check that the verification covers what changed. A bug regression test should reproduce the failure
+   on the base and pass with the fix. Reproduce a finding or rerun focused checks when the evidence leaves
+   a gap. [Local verification](#local-verification)
+4. Give each finding a file and line, a triggering scenario, and its impact. Request changes for defects,
+   violated repository rules, or missing evidence for changed behavior. Label optional improvements as suggestions.
+5. Maintainers merge once blocking findings are resolved and CI passes for the current revision. After
+   new commits or conflict resolution, the author updates the verification and the reviewer rechecks the
+   affected findings. If related work lands on `nsgo`, verify the combined behavior against the updated base.
+   [NSGo CI](.github/workflows/ci.yml)
 
 ## Driving the real app (optional)
 

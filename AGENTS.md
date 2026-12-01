@@ -14,6 +14,7 @@
 | Go 实现、持久化、UI、文案、注册入口和测试 | [代码与测试规范](docs/CODING-STANDARDS.md) |
 | NSGo 组件、布局、信号、无头 UI 或工具命令 | [仓库的 NSGo 技能](.pi/skills/nsgo/SKILL.md) |
 | 设备环境、构建、嵌入和签名 | [开发与发布](docs/DEVELOPMENT.md) |
+| 审查变更或准备 PR | [代码审查流程](CONTRIBUTING.md#code-review) |
 
 ## 仓库硬约束
 
