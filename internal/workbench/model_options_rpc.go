@@ -11,8 +11,11 @@ import (
 	"time"
 )
 
-const modelOptionsCommand = "pideck-model-options"
-const modelOptionsStatusKey = "pideck:model-options"
+const (
+	modelOptionsCommand   = "pideck-model-options"
+	modelOptionsStatusKey = "pideck:model-options"
+	modelOptionsMaxBytes  = 8 << 20
+)
 
 // modelOption is pi's model plus pi's own reasoning capabilities. It is a
 // projection only; model/provider rules continue to belong to pi.
@@ -60,7 +63,7 @@ func (c *piClient) readModelOptions() ([]modelOption, error) {
 	}
 	select {
 	case raw := <-reply:
-		if len(raw) > 8<<20 {
+		if len(raw) > modelOptionsMaxBytes {
 			return nil, errors.New("pi model options exceed 8 MiB")
 		}
 		var result struct {
@@ -69,10 +72,8 @@ func (c *piClient) readModelOptions() ([]modelOption, error) {
 		if err := json.Unmarshal(raw, &result); err != nil {
 			return nil, fmt.Errorf("pi model options: %w", err)
 		}
-		for _, m := range result.Models {
-			if m.ID == "" || m.Provider == "" || len(m.Levels) == 0 {
-				return nil, errors.New("pi returned incomplete model options")
-			}
+		if !validModelOptions(result.Models) {
+			return nil, errors.New("pi returned incomplete model options")
 		}
 		return result.Models, nil
 	default:
@@ -80,12 +81,24 @@ func (c *piClient) readModelOptions() ([]modelOption, error) {
 	}
 }
 
+func validModelOptions(models []modelOption) bool {
+	if models == nil {
+		return false
+	}
+	for _, model := range models {
+		if model.ID == "" || model.Provider == "" || len(model.Levels) == 0 {
+			return false
+		}
+	}
+	return true
+}
+
 // probeModelOptions has no persistent session and never sends a model prompt.
 // User/project extensions stay enabled, since they may register providers.
-func probeModelOptions(ctx context.Context, piPath, dir, sessions, dataDir string) ([]modelOption, error) {
+func probeModelOptions(ctx context.Context, piPath, dir, sessions, dataDir, configDir string) ([]modelOption, error) {
 	path := filepath.Join(dataDir, "extensions", "pi-deck-model-options.ts")
 	c, err := startPi(localTarget, piPath, dir, sessions, "", "", nil, nil, nil,
-		piLocalTools{extension: path, modelProbe: true, env: []string{"PI_CODING_AGENT_DIR=" + piConfigDir()}})
+		piLocalTools{extension: path, modelProbe: true, env: []string{"PI_CODING_AGENT_DIR=" + configDir}})
 	if err != nil {
 		return nil, err
 	}

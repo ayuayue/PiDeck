@@ -133,6 +133,65 @@ func TestModelOptionsCachedSnapshotAvoidsProbeUntilExpiry(t *testing.T) {
 	}
 }
 
+func TestModelOptionsStartupRestoresModelsAndThinkingBeforePi(t *testing.T) {
+	home, configDir, project := t.TempDir(), t.TempDir(), t.TempDir()
+	t.Setenv("PIDECK_V2_HOME", home)
+	t.Setenv("PIDECK_V2_PI_CONFIG", configDir)
+	t.Setenv("PIDECK_V2_LANG", "zh-CN")
+	config, err := json.Marshal(map[string]any{
+		"scanPi": false, "telemetryEnabled": false, "autoModelCatalog": false, "theme": "light",
+		"piExecutable": filepath.Join(home, "missing-pi"), "workspaces": []workspaceCfg{{Path: project}},
+		"trustedProjects": []string{project},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.json"), config, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := modelOptionsSnapshot{
+		Version: modelOptionsCacheVersion, Models: fixtureModelOptions(), Checked: time.Now().Add(-time.Hour),
+	}
+	if err := writeModelOptionsCache(modelOptionsCachePath(home, configDir, project), snapshot); err != nil {
+		t.Fatal(err)
+	}
+	_, screen, s := openModelOptionsApp(t, project)
+	screen.WaitUntil(5*time.Second, func() bool { return slices.Equal(s.levels.GetUntracked(), []string{"off", "low", "high"}) })
+	screen.Press("id:effort-picker")
+	screen.WaitFor("text:low", 5*time.Second)
+	screen.Press("id:model-picker")
+	screen.WaitFor("role:option Plain", 5*time.Second)
+	if got := s.thinking.GetUntracked(); got != "high" || s.hasAgent() || s.starting {
+		t.Fatalf("cached thinking = %q, started = %v", got, s.hasAgent() || s.starting)
+	}
+}
+
+func TestModelOptionsRefreshesWithoutOpeningPicker(t *testing.T) {
+	requirePi(t)
+	a, screen, s := startModelOptionsApp(t)
+	configDir := piConfigDir()
+	t.Setenv("PI_CODING_AGENT_DIR", configDir)
+	writeModelOptionsConfig(t, configDir, "reasoner")
+	onNativeUI(t, screen, a, func() {
+		a.env.Set(envInfo{Probed: true, PiPath: "pi"})
+		a.addWorkspace(s.WS)
+	})
+	screen.Advance(time.Minute)
+	if a.modelOptions[s.WS].cacheRead {
+		t.Fatal("model options prewarm ran before the project was trusted")
+	}
+	onNativeUI(t, screen, a, func() { a.trustProject(a.workspaceOf(s.WS)) })
+	waitForModelOption(t, screen, a, s, "reasoner")
+
+	writeModelOptionsConfig(t, configDir, "background")
+	screen.Advance(time.Minute)
+	waitForModelOption(t, screen, a, s, "background")
+	assertCachedModelOption(t, a.st.dir, configDir, s.WS, "background")
+	if s.hasAgent() || s.starting {
+		t.Fatal("scheduled refresh started the user session")
+	}
+}
+
 func TestModelOptionsRefreshBeforePiAndKeepLastGood(t *testing.T) {
 	requirePi(t)
 	a, screen, s := startModelOptionsApp(t)
@@ -167,9 +226,12 @@ func TestModelOptionsRefreshBeforePiAndKeepLastGood(t *testing.T) {
 	if !slices.ContainsFunc(s.models.GetUntracked(), func(m modelInfo) bool { return m.Provider == "fixture" && m.ID == "external-change" }) {
 		t.Fatal("failed refresh erased the last good model list")
 	}
+	assertCachedModelOption(t, a.st.dir, configDir, s.WS, "external-change")
 	writeModelOptionsConfig(t, configDir, "recovered")
-	onNativeUI(t, screen, a, func() { a.ensureSessionModelOptions(s, false, false) })
+	screen.Press("id:model-picker")
+	screen.Press("id:model-refresh")
 	waitForModelOption(t, screen, a, s, "recovered")
+	assertCachedModelOption(t, a.st.dir, configDir, s.WS, "recovered")
 	if s.engine != nil || s.starting {
 		t.Fatal("refresh/recovery started the user session")
 	}
@@ -340,6 +402,11 @@ func startModelOptionsApp(t *testing.T) (*app, *nsgotest.App, *session) {
 	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"scanPi":false,"telemetryEnabled":false,"autoModelCatalog":false,"theme":"light"}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	return openModelOptionsApp(t, project)
+}
+
+func openModelOptionsApp(t *testing.T, project string) (*app, *nsgotest.App, *session) {
+	t.Helper()
 	var a *app
 	var s *session
 	t.Cleanup(closeAllPi)
@@ -370,6 +437,16 @@ func writeModelOptionsConfig(t *testing.T, dir, id string) {
 	}
 	if err := os.WriteFile(filepath.Join(dir, "models.json"), body, 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func assertCachedModelOption(t *testing.T, dataDir, configDir, project, id string) {
+	t.Helper()
+	snapshot := readModelOptionsCache(modelOptionsCachePath(dataDir, configDir, project))
+	if !slices.ContainsFunc(snapshot.Models, func(m modelOption) bool {
+		return m.Provider == "fixture" && m.ID == id && len(m.Levels) > 1
+	}) {
+		t.Fatalf("cached options do not contain fixture/%s with thinking levels", id)
 	}
 }
 

@@ -18,7 +18,7 @@ func (a *app) clearCache(kind string) error {
 	switch kind {
 	case "all":
 		var errs []error
-		for _, category := range []string{"metadata", "transcripts", "announcements"} {
+		for _, category := range []string{"metadata", "transcripts", "announcements", "model-options"} {
 			errs = append(errs, a.clearCache(category))
 		}
 		return errors.Join(errs...)
@@ -37,7 +37,7 @@ func (a *app) clearCache(kind string) error {
 		a.st.mu.Lock()
 		a.st.metas, a.st.metaDirty = map[string]metaCacheEntry{}, false
 		a.st.mu.Unlock()
-	case "announcements", "logs":
+	case "announcements", "logs", "model-options":
 	default:
 		return errors.New("unknown cache category")
 	}
@@ -47,6 +47,9 @@ func (a *app) clearCache(kind string) error {
 		return err
 	}
 	defer root.Close()
+	if kind == "model-options" {
+		return root.RemoveAll(modelOptionsCacheDir)
+	}
 	err = root.Remove(names[kind])
 	if errors.Is(err, os.ErrNotExist) {
 		return nil

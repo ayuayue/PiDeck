@@ -58,7 +58,7 @@ func TestCacheCleanupAllPreservesFilesAndReportsFailures(t *testing.T) {
 			}
 			a := &app{st: st}
 			keep := []string{"sessions/owned.jsonl", "exports/backup.zip", "favorites.json", "tasks.json", "logs/events.jsonl", "logs/pideck.log.1"}
-			for _, name := range append(keep, "session-meta-cache.json", "announcements-cache.json") {
+			for _, name := range append(keep, "session-meta-cache.json", "announcements-cache.json", modelOptionsCacheDir+"/project.json") {
 				path := filepath.Join(dir, filepath.FromSlash(name))
 				if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 					t.Fatal(err)
@@ -94,8 +94,10 @@ func TestCacheCleanupAllPreservesFilesAndReportsFailures(t *testing.T) {
 			if remaining != 0 {
 				t.Fatalf("transcript cache retained %d entries", remaining)
 			}
-			if _, err := os.Stat(filepath.Join(dir, "announcements-cache.json")); !os.IsNotExist(err) {
-				t.Fatalf("announcement cleanup did not run: %v", err)
+			for _, name := range []string{"announcements-cache.json", modelOptionsCacheDir} {
+				if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+					t.Fatalf("cache %s retained: %v", name, err)
+				}
 			}
 			for _, name := range keep {
 				data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(name)))

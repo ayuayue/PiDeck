@@ -137,6 +137,7 @@ func (a *app) allSessions() []*session {
 // tick keeps a clock for elapsed labels and the active project's Git
 // status and file tree current, even while their drawer is closed.
 func (a *app) tick() {
+	a.startModelOptionsRefresh()
 	a.cx.Effect(func() {
 		ws := a.activeWorkspace()
 		a.cx.Untrack(func() {
