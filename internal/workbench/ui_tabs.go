@@ -86,7 +86,8 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 			StyleFunc: func() core.Style {
 				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(30), MaxWidth: a.tabWidth(cx),
 					Padding: core.Edges{Left: 10, Right: 6}, CornerRadius: 8, BorderWidth: 1, BorderColor: core.Transparent,
-					Transition: a.navigationPressMotion(cx), Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+					Transition: a.navigationPressMotion(cx), FocusVisible: ui.FocusRing(cx, -2),
+					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 				if active() {
 					st.Hover = &core.Style{Background: core.Transparent}
 				}
@@ -109,8 +110,10 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 					}},
 				core.View{OnPress: func(core.PressEvent) { a.closeTab(id()) }, Role: core.RoleButton, Label: apptext.T("关闭标签页"),
 					StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(19), Height: core.Pt(19), CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-							Transition: viewkit.PressMotion, Hover: &core.Style{Background: colors.Pressed()}, Active: &core.Style{Background: colors.Pressed()}}
+						return core.Style{Width: core.Pt(viewkit.PanelActionSize), Height: core.Pt(viewkit.PanelActionSize), FlexShrink: 0,
+							CornerRadius: 5, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+							Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(cx, -2),
+							Hover: &core.Style{Background: colors.Pressed()}, Active: &core.Style{Background: colors.Pressed()}}
 					}, Children: []core.Node{ui.Icon(lucide.X, 12, colors.Faint)}},
 			},
 		},

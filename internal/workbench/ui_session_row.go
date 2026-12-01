@@ -84,7 +84,7 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 			Role:    core.RoleButton, LabelFunc: func() string { return s().title.Get() }, TestID: "session-row",
 			StyleFunc: func() core.Style {
 				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
-					CornerRadius: 7, Transition: viewkit.PressMotion,
+					CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 				if selected() {
 					st.Background = colors.Pressed()
@@ -134,7 +134,7 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 							CornerRadius: 5, Background: ui.Alpha(c.Accent(), 0.16), FlexShrink: 0}
 					}, Children: []core.Node{
 						ui.IconOf(lucide.BadgeQuestionMark, 9, func() core.Color { return ui.ColorsOf(cx).Accent() }),
-						ui.Textf(func() string { return apptext.T("待确认") }, 9, ui.Medium, func() core.Color { return ui.ColorsOf(cx).Accent() }),
+						ui.Textf(func() string { return apptext.T("待确认") }, viewkit.PanelMicroSize, ui.Medium, func() core.Color { return ui.ColorsOf(cx).Accent() }),
 					}}
 				}},
 				core.Text{ContentFunc: func() string { return viewkit.WhenText(s().updated.Get(), a.cx.Now()) }, MaxLines: 1,
@@ -194,7 +194,7 @@ func (a *app) sessionAgentMark(s func() *session) core.Node {
 func (a *app) sessionToggle(s func() *session, opts sessionRowOpts) core.Node {
 	colors := ui.ColorsOf(a.cx)
 	if opts.kids <= 0 {
-		return core.View{Style: core.Style{Width: core.Pt(14), FlexShrink: 0}}
+		return core.View{Style: core.Style{Width: core.Pt(viewkit.PanelActionSize), FlexShrink: 0}}
 	}
 	count := opts.kids
 	return core.View{
@@ -206,9 +206,9 @@ func (a *app) sessionToggle(s func() *session, opts sessionRowOpts) core.Node {
 		Role: core.RoleButton, LabelFunc: func() string { return railToggleLabel(count, opts.open != nil && opts.open()) },
 		TestID: "session-toggle-" + s().ID,
 		StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(14), Height: core.Pt(14), FlexShrink: 0,
+			return core.Style{Width: core.Pt(viewkit.PanelActionSize), Height: core.Pt(viewkit.PanelActionSize), FlexShrink: 0,
 				AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, CornerRadius: 3,
-				Hover: &core.Style{Background: colors.Pressed()}}
+				FocusVisible: ui.FocusRing(a.cx, -2), Hover: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{ui.IconOf(func() *core.SVG {
 			if opts.open != nil && opts.open() {
@@ -229,7 +229,7 @@ func (a *app) sessionMoreMenu(s func() *session) core.Node {
 		OnOpenChange: func(open bool, _ base.Reason) { a.setSessionMoreOpen(key, open) },
 		Placement:    core.PlaceBottom, Align: core.AlignEnd,
 		Trigger: ui.Button{Icon: lucide.Ellipsis, Label: apptext.T("更多会话操作"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-			Side: 20, IconSize: 12, Tint: func() core.Color { return colors.Faint() }},
+			Side: viewkit.PanelActionSize, IconSize: 12, Tint: func() core.Color { return colors.Faint() }},
 		TestID: "session-more-menu", Children: a.sessionMenuItems(s),
 	}
 }

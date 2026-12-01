@@ -71,7 +71,7 @@ func (a *app) menuRow(cx *core.Scope, icon func() *core.SVG, label, hint string,
 		StyleFunc: func() core.Style {
 			return core.Style{Hover: &core.Style{Background: colors.Hover()},
 				Active: &core.Style{Background: colors.Pressed()},
-				Focus:  &core.Style{Background: colors.Hover()}, Transition: viewkit.PressMotion}
+				Focus:  &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, -2), Transition: viewkit.PressMotion}
 		},
 	}
 }
@@ -86,7 +86,7 @@ func (a *app) pressIcon(icon func() *core.SVG, label string, size, iconSize core
 		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter,
 			JustifyContent: core.JustifyCenter, CornerRadius: 6},
 		StyleFunc: func() core.Style {
-			return core.Style{Transition: viewkit.PressMotion, Hover: &core.Style{Background: colors.Hover()},
+			return core.Style{Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2), Hover: &core.Style{Background: colors.Hover()},
 				Active: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{ui.Icon(icon, iconSize, colors.Muted)},
@@ -164,7 +164,7 @@ func (a *app) modelMenu(s *session, open *core.Signal[bool]) core.Node {
 			Role: core.RoleButton, Label: apptext.T("选择模型"), TestID: "model-picker",
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26), MinWidth: core.Pt(0), FlexShrink: 1, MaxWidth: core.Pct(100),
-					Padding: core.Symmetric(0, 7), CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}}
+					Padding: core.Symmetric(0, 7), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: []core.Node{
 				ui.Icon(lucide.Cpu, 12, colors.Muted),
@@ -217,7 +217,7 @@ func (a *app) modelMenu(s *session, open *core.Signal[bool]) core.Node {
 					Role: core.RoleOption, Label: m.label(),
 					StyleFunc: func() core.Style {
 						return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(38),
-							Padding: core.Symmetric(3, 8), CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}}
+							Padding: core.Symmetric(3, 8), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 					},
 					Children: []core.Node{
 						core.View{Style: core.Style{Width: core.Pt(14), AlignItems: core.AlignCenter}, Children: []core.Node{
@@ -241,7 +241,7 @@ func (a *app) modelMenu(s *session, open *core.Signal[bool]) core.Node {
 						core.View{OnPress: func(core.PressEvent) { a.toggleFavModel(m) }, Role: core.RoleButton, Label: apptext.T("收藏模型"),
 							StyleFunc: func() core.Style {
 								return core.Style{Width: core.Pt(22), Height: core.Pt(22), CornerRadius: 5, AlignItems: core.AlignCenter,
-									JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: colors.Pressed()}}
+									JustifyContent: core.JustifyCenter, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Pressed()}}
 							},
 							Children: []core.Node{core.Dynamic(func(*core.Scope) core.Node {
 								if a.isFavModel(m) {
@@ -328,7 +328,7 @@ func (a *app) modelMenu(s *session, open *core.Signal[bool]) core.Node {
 				StyleFunc: func() core.Style {
 					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(30),
 						Margin: core.Edges{Top: 4}, Padding: core.Symmetric(0, 8), CornerRadius: 6,
-						BorderWidth: 1, BorderColor: colors.Border(), Hover: &core.Style{Background: colors.Hover()}}
+						BorderWidth: 1, BorderColor: colors.Border(), FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 				},
 				Children: []core.Node{
 					lead,
@@ -434,18 +434,18 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 		}
 		if badge != "" {
 			children = append(children, core.View{StyleFunc: func() core.Style {
-				return core.Style{Padding: core.Symmetric(0, 3), CornerRadius: 3, Background: colors.Inset()}
-			}, Children: []core.Node{ui.Text(badge, 8.5, ui.Medium, colors.Faint)}})
+				return core.Style{Padding: core.Symmetric(0, 3), CornerRadius: 3, Background: colors.Inset(), FlexShrink: 0}
+			}, Children: []core.Node{ui.Text(badge, viewkit.PanelMicroSize, ui.Medium, colors.Faint)}})
 		}
 		return core.View{OnPress: func(core.PressEvent) { open.Update(func(v bool) bool { return !v }) },
 			Role: core.RoleButton, Label: apptext.T("项目"), TestID: "project-chip",
 			StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(24),
-					Padding: core.Symmetric(0, 7), CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}}
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(24), MinWidth: core.Pt(0), FlexShrink: 1,
+					Padding: core.Symmetric(0, 7), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: children}
 	})
-	return a.popoverCard(open, core.PlaceTop, core.AlignStart, 280, trigger, func(cx *core.Scope) core.Node {
+	picker := a.popoverCard(open, core.PlaceTop, core.AlignStart, 280, trigger, func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		list := a.workspaces.Get()
 		var rows []core.Node
@@ -463,7 +463,7 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 				Role: core.RoleOption, Label: w.label(),
 				StyleFunc: func() core.Style {
 					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(30),
-						Padding: core.Symmetric(0, 8), CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}}
+						Padding: core.Symmetric(0, 8), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 				},
 				Children: []core.Node{
 					ui.Icon(lucide.Folder, 13, colors.Muted),
@@ -482,7 +482,7 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 			Role:    core.RoleButton, Label: apptext.T("添加项目"),
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(30),
-					Padding: core.Symmetric(0, 8), CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}}
+					Padding: core.Symmetric(0, 8), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: []core.Node{
 				ui.Icon(lucide.Plus, 13, colors.Muted),
@@ -495,6 +495,8 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 		}
 		return core.View{Style: core.Style{Width: core.Pt(268)}, Children: []core.Node{core.View{Style: core.Style{Gap: 1}, Children: rows}}}
 	}, "project-menu")
+	picker.Style = core.Style{FlexShrink: 1, MinWidth: core.Pt(0)}
+	return picker
 }
 
 // sessionMenuItems is a session's right-click menu, shared by the sessions
