@@ -90,12 +90,6 @@ A production Go file may not exceed 800 lines; a test file may not exceed 1000. 
 
 ## Tests and commands
 
-Run repository commands through the NSGo tool:
-
-```sh
-go tool nsgo check
-go tool nsgo test -- -short -count=1 -timeout 20m
-go run ./scripts web
-```
+Choose tests and build targets using the [local verification guide](CONTRIBUTING.md#local-verification).
 
 Use `nsgotest` selectors that match user-visible text or stable `TestID`s. A test that drives asynchronous file I/O should settle the app while waiting; manual clocks do not advance external goroutines. Tests with real process, network or disk dependencies need an explicit environment fixture or skip condition.

@@ -49,10 +49,9 @@
 
 ### 3.1 动手前（只读）
 
-1. 读 `ARCHITECTURE.md` 中与任务相关的包，再读该包里**同类**功能的现有实现，照它写。
-2. 确认这件事是否已有扩展点（见第 5 节）。有就归位，没有才讨论新机制。
-3. 写出完成条件与最短验证路径：改哪个文件、跑哪条命令、看到什么算通过。
-4. 只碰任务需要的文件。发现无关缺陷时记录，不顺手修。
+1. 按[贡献指南](CONTRIBUTING.md#workflow)核对分支、工作区与在改路径。路径重叠时先协调归属，保留已有改动。
+2. 读 `ARCHITECTURE.md` 中与任务相关的包、同类功能的现有实现和第 5 节的扩展点。
+3. 明确完成条件、影响范围和最短验证路径。只碰任务需要的文件。
 
 ### 3.2 设计取舍
 
@@ -64,29 +63,12 @@
 
 ### 3.3 验证分级（只跑能证明本次改动的那一档）
 
-| 改动 | 必跑 |
-| --- | --- |
-| 单包纯逻辑 | `go test ./internal/<pkg> -run <Test> -count=1` |
-| `workbench` 行为 / UI | `go test ./internal/workbench -run <Test> -count=1`；必要时 `go tool nsgo test -- -run <Test> -count=1` |
-| 跨包、契约、i18n、结构 | `go tool nsgo check` + `go tool nsgo test -- -short -count=1 -timeout=20m` |
-| 客户端 / Web | `go run ./scripts web`（顺带验证 wasm 体积） |
-| 桌面目标 | `go tool nsgo build -target windows_x64`（只构建本次涉及的目标） |
-
-- 禁止全仓库 `go build ./...`、全平台构建或会触发全量编译的门禁脚本，除非用户本次明确要求。
-- 不需要按平台验证时不要跑 `-target` 矩阵。
-- 声称"修好了""通过了"之前，只跑能直接证明该声明的最窄验证。
-- 同一工作区内的 NSGo build/check/test 必须串行；Windows 构建会在模块根临时写入并删除 `.syso`，并发会互相干扰。不同 CI job 或不同 worktree 可并行。
-- 需要像人一样看/点真实界面时，用 `go tool nsgo dev -automation` + 智能体侧的 `go tool nsgo mcp`（见 `CONTRIBUTING.md`），只用它跑 UI 流程，不拿它做 CI 门禁。
+- 按[本地验证分级](CONTRIBUTING.md#local-verification)选择命令，覆盖改动和直接受影响的调用方与目标。全仓检查、全量编译和全平台构建仅在本次任务明确要求时在本地执行。
+- 同一工作区内的 NSGo build/check/test 串行运行。真实界面验证见[自动化说明](CONTRIBUTING.md#driving-the-real-app-optional)。
 
 ### 3.4 收尾
 
-- `gofmt -w` 改过的文件；`git diff --check` 通过。
-- 提交信息用 Conventional Commits：`<type>(<scope>): <中文一句话>`。`type` 取 `feat` / `fix` / `perf` /
-  `refactor` / `docs` / `test` / `build` / `ci` / `chore` / `style` / `revert`；`scope` 用稳定的英文领域名
-  （`workbench` / `client` / `remote` / `apptext` / `import` / `ci` / `deps`），跨领域时省略；破坏性改动在
-  `type` 后加 `!` 并在正文写 `BREAKING CHANGE:`。一个提交只装一个可独立验证、可回滚的单元。
-- 更新日志由这套前缀生成（`npx changelogithub`，见 `CONTRIBUTING.md`）：写成别的格式就等于从日志里消失。
-- 检查 `git status`：不暂存、不提交、不清理与本任务无关的改动；并行改动原样保留。
+- 按[贡献指南](CONTRIBUTING.md#workflow)检查格式、差异与验证结果，按[提交约定](CONTRIBUTING.md#commits)形成可独立验证、回滚的提交，并原样保留并行改动。
 - 用户可见行为、公共契约、配置语义、部署方式变化时，同步 README / `docs/ROADMAP.md`。
 - 删除本任务的临时脚本与探针文件；保留的验证证据在总结里写明路径与用途。
 
@@ -231,7 +213,7 @@
 
 - [ ] 只改了任务需要的文件；并行改动未被覆盖、暂存或提交。
 - [ ] `gofmt` 已跑，`git diff --check` 干净。
-- [ ] 窄验证通过；跨包改动另跑 `go tool nsgo check` 与 `-short` 测试。
+- [ ] 按本地验证分级检查通过，覆盖直接受影响的调用方与目标。
 - [ ] 新增/变更的行为有测试；bug 有回归测试。
 - [ ] 文案已翻译；设置项五处齐；新包规则已加。
 - [ ] 用户可见变化已写进 README 或 `docs/`；路线图状态已更新。
