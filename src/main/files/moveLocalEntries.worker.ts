@@ -1,8 +1,9 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { cp, lstat, mkdtemp, readdir, rm, rmdir } from "node:fs/promises";
+import { cp, lstat, mkdtemp, readdir, readlink, rm, rmdir, symlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { assertBatchDestinationsAbsent, assertDestinationAbsent, hasErrorCode, type LocalFileTransferEntry } from "./localTransferDestinations.ts";
 import { renameExclusive } from "./renameExclusive.ts";
+import { windowsLinkType } from "./windowsLinkType.ts";
 
 const conflictCode = "PROJECT_FILE_MOVE_DESTINATION_EXISTS";
 
@@ -39,12 +40,24 @@ async function renameCaseOnly(source: string, destination: string): Promise<void
 	}
 }
 
+// fs.cp infers a Windows symlink's type at its new location. Relative targets may not exist in staging.
+async function copyWindowsLinkOrIncludeEntry(source: string, staged: string): Promise<boolean> {
+	if (!(await lstat(source)).isSymbolicLink()) return true;
+	await symlink(await readlink(source), staged, windowsLinkType(source));
+	return false;
+}
+
 async function moveAcrossDevices(source: string, destination: string): Promise<void> {
 	await assertDestinationAbsent(destination, conflictCode);
 	const dir = await mkdtemp(join(dirname(destination), ".pideck-move-"));
 	const staged = join(dir, "entry");
 	try {
-		await cp(source, staged, { recursive: true, verbatimSymlinks: true, preserveTimestamps: true });
+		await cp(source, staged, {
+			recursive: true,
+			verbatimSymlinks: true,
+			preserveTimestamps: true,
+			filter: process.platform === "win32" ? copyWindowsLinkOrIncludeEntry : undefined,
+		});
 		// A target created during the copy wins. Never merge directories or remove the source on conflict.
 		renameExclusive(staged, destination);
 		await rm(source, { recursive: true });
