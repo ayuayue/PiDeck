@@ -17,7 +17,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
-func chatNavigationMotionFixture(t *testing.T, count int, appReduced, systemReduced bool) (*app, *nsgotest.App, *session) {
+func chatNavigationMotionFixture(t *testing.T, count int, appReduced, systemReduced bool, options ...nsgotest.Option) (*app, *nsgotest.App, *session) {
 	t.Helper()
 	fakeProviders(t)
 	home, project := t.TempDir(), t.TempDir()
@@ -34,6 +34,9 @@ func chatNavigationMotionFixture(t *testing.T, count int, appReduced, systemRedu
 	}
 	var built *app
 	var reading *session
+	options = append([]nsgotest.Option{nsgotest.Size(1280, 860), nsgotest.Environment(core.Environment{
+		OS: core.OSWindows, Idiom: core.IdiomDesktop, ReduceMotion: systemReduced,
+	})}, options...)
 	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		built = newApp(cx)
 		ws := built.workspaceOf(project)
@@ -57,13 +60,75 @@ func chatNavigationMotionFixture(t *testing.T, count int, appReduced, systemRedu
 		built.tabs.Set([]string{reading.ID, sessions[1].ID})
 		built.activeID.Set(reading.ID)
 		return built.view()
-	}, nsgotest.Size(1280, 860), nsgotest.Environment(core.Environment{
-		OS: core.OSWindows, Idiom: core.IdiomDesktop, ReduceMotion: systemReduced,
-	}))
+	}, options...)
 	t.Cleanup(built.closeDiag)
 	t.Cleanup(sessionDraftWrites.Wait)
 	screen.WaitFor("id:chat-transcript", 5*time.Second)
+	// The initial Git command and directory read can hold the temporary
+	// project open on Windows after the transcript is already visible.
+	screen.WaitUntil(5*time.Second, func() bool {
+		var ready bool
+		onNativeUI(t, screen, built, func() {
+			ready = built.git.state.GetUntracked().Checked && !built.files.busy.GetUntracked()
+		})
+		return ready
+	})
 	return built, screen, reading
+}
+
+func thinkingChatMotionFixture(t *testing.T, options ...nsgotest.Option) (*app, *nsgotest.App, *session) {
+	t.Helper()
+	a, screen, s := chatNavigationMotionFixture(t, 48, false, false, options...)
+	onNativeUI(t, screen, a, func() {
+		s.conversation.JumpToLatest()
+		s.turns.Update(func(turns []turn) []turn {
+			return append(slices.Clone(turns), turn{ID: "motion-live", Prompt: "Live motion prompt", Start: a.cx.Now(), Status: chat.Running})
+		})
+		s.window.Set(49)
+		s.streamThinking.Set("Checking the next operation.")
+	})
+	screen.WaitFor(`id:transcript-turn-motion-live >> text:"思考中"`, 5*time.Second)
+	return a, screen, s
+}
+
+func TestThinkingTurnUsesOneActivityIndicator(t *testing.T) {
+	const live = "id:transcript-turn-motion-live"
+	const progress = live + " >> role:progressbar"
+	a, screen, s := thinkingChatMotionFixture(t, nsgotest.ManualFrames())
+	screen.Find(live + ` >> id:process-g:motion-live-m0/p0 >> text:"正在思考"`)
+	screen.Find(live + ` >> text:"Checking the next operation."`)
+	if got := len(screen.QueryMounted(progress)); got != 1 {
+		t.Fatalf("live thinking mounts %d progress indicators, want 1", got)
+	}
+	indicator := live + " >> id:turn-activity-indicator"
+	if view := screen.Find(indicator); view.Props.Label != "正在思考" || !view.Props.Value.NoNow {
+		t.Fatalf("progress label=%q value=%+v, want indeterminate thinking status", view.Props.Label, view.Props.Value)
+	}
+	checkMotion := func(moving bool) {
+		t.Helper()
+		before := screen.Find(indicator).Animated.Rotate
+		screen.Advance(200 * time.Millisecond)
+		if after := screen.Find(indicator).Animated.Rotate; (after != before) != moving {
+			t.Fatalf("activity rotation %v to %v, want moving=%t", before, after, moving)
+		}
+	}
+	checkMotion(true)
+	onNativeUI(t, screen, a, func() { a.reduceEffects.Set(true) })
+	checkMotion(false)
+
+	onNativeUI(t, screen, a, func() {
+		s.streamThinking.Set("")
+		s.turns.Update(func(current []turn) []turn {
+			turns := slices.Clone(current)
+			turns[len(turns)-1].Status = chat.Completed
+			turns[len(turns)-1].Final = "Finished."
+			return turns
+		})
+	})
+	screen.WaitFor(live+` >> text:"Finished."`, 5*time.Second)
+	if got := len(screen.QueryMounted(progress)); got != 0 {
+		t.Fatalf("completed turn mounts %d progress indicators, want 0", got)
+	}
 }
 
 func TestChatNavigationRespectsReducedMotion(t *testing.T) {

@@ -466,16 +466,12 @@ func (a *app) processGroup(s *session, t func() turn, node func() processNode, l
 					}},
 				// What the turn is doing now reads beside the counts, in its own
 				// tone: the counts say how much, this says what is happening.
-				core.Show{When: active, Then: func(cx *core.Scope) core.Node {
-					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5,
-						MinWidth: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
-						ui.Spinner{Size: 10},
-						core.Text{ContentFunc: activeLabel, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 1},
-							StyleFunc: func() core.Style {
-								return core.Style{FontSize: a.readingDetailFont(), LineHeight: a.readingDetailLine(), Color: colors.Faint()}
-							}},
-					}}
+				core.Show{When: active, Then: func(*core.Scope) core.Node {
+					return core.Text{ContentFunc: activeLabel, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 1},
+						StyleFunc: func() core.Style {
+							return core.Style{FontSize: a.readingDetailFont(), LineHeight: a.readingDetailLine(), Color: colors.Faint()}
+						}}
 				}},
 				ui.IconOf(disclosure(open), 11, colors.Faint),
 			},
@@ -591,7 +587,6 @@ func (a *app) thinkRow(s *session, src stepSource) core.Node {
 							LineHeight: a.readingDetailLine()},
 						StyleFunc: ui.Colored(colors.Faint)}
 				}},
-			core.Show{When: src.live, Then: func(*core.Scope) core.Node { return ui.Spinner{Size: 10} }},
 			ui.IconOf(disclosure(open), sizes.Glyph-2, colors.Faint),
 		}
 		body := []core.Node{

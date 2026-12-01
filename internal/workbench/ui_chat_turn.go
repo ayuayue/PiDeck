@@ -134,11 +134,10 @@ func disclosure(open func() bool) func() *core.SVG {
 // turnWorkingRow shows the current activity and elapsed time.
 func (a *app) turnWorkingRow(s *session, cx *core.Scope, t func() turn, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
-	label := func() string {
-		return a.turnActivity(s, t) + " · " + duration(t().elapsed(now()))
-	}
+	activity := core.NewMemo(cx, func() string { return a.turnActivity(s, t) })
+	label := func() string { return activity.Get() + " · " + duration(t().elapsed(now())) }
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(22), Gap: 8}, Children: []core.Node{
-		ui.Spinner{Size: 11},
+		viewkit.ActivityIndicator(11, activity.Get, "turn-activity-indicator", a.reduceEffects.Get),
 		core.Text{TestID: "turn-activity", ContentFunc: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 			Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 	}}
