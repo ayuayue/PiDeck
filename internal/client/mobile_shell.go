@@ -564,7 +564,9 @@ func (a *mobileApp) choiceRow(values []string, label func(string) string, chosen
 			Label: label(value), TestID: testID,
 			StyleFunc: func() core.Style {
 				on := chosen() == value
-				st := core.Style{Padding: core.Symmetric(6, 13), CornerRadius: 15, BorderWidth: 1, Transition: viewkit.PressMotion,
+				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					MinHeight: core.Pt(viewkit.TouchTargetSize), MinWidth: core.Pt(viewkit.TouchTargetSize), MaxWidth: core.Pct(100),
+					Padding: core.Symmetric(6, 13), CornerRadius: 15, BorderWidth: 1, Transition: viewkit.PressMotion,
 					BorderColor: colors.FieldBorder(), Background: colors.Surface(),
 					Active: &core.Style{Background: colors.Pressed()}}
 				if on {
@@ -573,12 +575,14 @@ func (a *mobileApp) choiceRow(values []string, label func(string) string, chosen
 				}
 				return st
 			},
-			Children: []core.Node{ui.Text(label(value), 12, ui.Medium, func() core.Color {
-				if chosen() == value {
-					return colors.OnLight()
-				}
-				return colors.Muted()
-			})}})
+			Children: []core.Node{core.Text{Content: label(value),
+				Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)},
+				StyleFunc: ui.Colored(func() core.Color {
+					if chosen() == value {
+						return colors.OnLight()
+					}
+					return colors.Muted()
+				})}}})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: chips}
 }

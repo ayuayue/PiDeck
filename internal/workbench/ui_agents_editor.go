@@ -63,9 +63,9 @@ func (a *app) agentFormDialog() core.Node {
 						Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Danger)}
 				}},
 				core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
-					settingsButton(ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("取消") }, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+					viewkit.WrappingButton(ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("取消") }, Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 						TestID: "agent-cancel", OnPress: a.resetAgentForm}),
-					settingsButton(ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("保存智能体") }, Icon: lucide.Check, TestID: "agent-save",
+					viewkit.WrappingButton(ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("保存智能体") }, Icon: lucide.Check, TestID: "agent-save",
 						Variant: ui.ButtonPrimary, Size: ui.SizeSmall, Busy: a.agentWriting.Get, OnPress: a.saveAgentForm}),
 				}},
 			}}},

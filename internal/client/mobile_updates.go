@@ -39,13 +39,13 @@ func (a *mobileApp) appAccessSection(cx *core.Scope, browser bool) core.Node {
 				ui.Text(apptext.T("应用更新"), 12, ui.Semibold, colors.Text),
 				ui.Text(apptext.T("当前版本：%s", mobileAppVersion()), 11, ui.Regular, colors.Muted),
 			}},
-			ui.Button{Text: apptext.T("检查更新"), Icon: lucide.RefreshCw, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+			viewkit.WrappingButton(ui.Button{Text: apptext.T("检查更新"), Icon: lucide.RefreshCw, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 				TestID: "mobile-check-updates", Disabled: func() bool { return !canCheck() || active() },
 				OnPress: func() {
 					if canCheck() && !active() {
 						updater.Check(cx)
 					}
-				}},
+				}}),
 		}},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 			core.Show{When: func() bool {

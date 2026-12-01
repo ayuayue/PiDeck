@@ -21,7 +21,7 @@ func TestSettingsButtonKeepsKeyboardAndBusyState(t *testing.T) {
 	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		a = &app{cx: cx}
 		busy, disabled = core.NewSignal(cx, false), core.NewSignal(cx, false)
-		return settingsButton(ui.Button{Text: "Save this long settings label without clipping", TestID: "wrapped-settings-action",
+		return viewkit.WrappingButton(ui.Button{Text: "Save this long settings label without clipping", TestID: "wrapped-settings-action",
 			Busy: busy.Get, Disabled: disabled.Get, OnPress: func() { calls++ }})
 	}, nsgotest.Size(240, 360), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, FontScale: 2}))
 	screen.Key("Tab")

@@ -19,3 +19,6 @@ const (
 	PanelMicroSize      core.Points = 11
 	PanelLineHeight     core.Points = 20
 )
+
+// TouchTargetSize keeps pressable controls usable on touch screens.
+const TouchTargetSize core.Points = 44
