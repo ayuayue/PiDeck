@@ -52,7 +52,7 @@ func (a *app) defaultModelSettings() core.Node {
 				modelOptions = append(modelOptions, ui.Option[string]{Value: a.defaultModel.ID, Label: a.defaultModel.ID})
 			}
 		}
-		return core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), Gap: 7}, Children: []core.Node{
+		return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Width: core.Pct(100), Gap: 12, Padding: core.Edges{Bottom: 10}}, Children: []core.Node{
 			ui.Select[string]{Options: providerOptions, Value: func() string { return a.defaultModel.Provider },
 				Placeholder: apptext.T("跟随 pi 当前模型"), Label: apptext.T("供应商"), TestID: "default-model-provider", Searchable: true, SearchPlaceholder: apptext.T("搜索供应商"),
 				OnClear: func() { a.setDefaultModel(modelChoice{}) },
@@ -65,12 +65,12 @@ func (a *app) defaultModelSettings() core.Node {
 					}
 					a.setDefaultModel(choice)
 				},
-				Style: core.Style{Width: core.Pct(100)}},
+				Style: core.Style{FlexGrow: 1, FlexBasis: core.Pt(220), MinWidth: core.Pt(0)}},
 			ui.Select[string]{Options: modelOptions, Value: func() string { return a.defaultModel.ID },
 				Placeholder: apptext.T("选择模型"), Label: apptext.T("模型"), TestID: "default-model-select", Searchable: true, SearchPlaceholder: apptext.T("搜索模型名称或 ID"),
 				Disabled: func() bool { return a.defaultModel.Provider == "" },
 				OnChange: func(model string) { a.setDefaultModel(modelChoice{Provider: a.defaultModel.Provider, ID: model}) },
-				Style:    core.Style{Width: core.Pct(100)}},
+				Style:    core.Style{FlexGrow: 2, FlexBasis: core.Pt(280), MinWidth: core.Pt(0)}},
 		}}
 	})
 }

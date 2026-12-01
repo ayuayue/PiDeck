@@ -88,7 +88,7 @@ func (a *app) providerCreateDialog(cx *core.Scope) core.Node {
 				key.Set("")
 				a.providerQuery.Set("")
 				a.refreshProviders()
-				a.openProviderSection(cfg.ID, "models", nil)
+				a.reloadProviderSection(cfg.ID, "models")
 				a.toast(ui.ToastSuccess, "供应商已添加", "接下来获取模型列表，或手动添加模型。")
 			})
 		}()

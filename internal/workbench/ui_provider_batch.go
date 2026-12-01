@@ -67,22 +67,27 @@ func (a *app) providerRenameFields() core.Node {
 					h.problem.Set(apptext.T("供应商 ID 只能包含英文字母、数字、点、短横线和下划线。"))
 					return
 				}
-				a.askConfirmPrimary(apptext.T("重命名供应商？"), apptext.T("将 %s 改为 %s，并迁移相关配置。", from, to), apptext.T("确认重命名"), func() {
-					h.busy.Set(true)
-					go func() {
-						err := renameProviderConfig(from, to)
-						a.cx.Post(func() {
-							h.busy.Set(false)
-							if err != nil {
-								h.problem.Set(err.Error())
-								return
-							}
-							a.migrateProviderPreferences(from, "", to, "")
-							a.refreshProviders()
-							a.openProviderSection(to, "connection", nil)
-							a.toast(ui.ToastSuccess, "供应商已重命名", to)
-						})
-					}()
+				a.withProviderDraft(func() {
+					a.askConfirmPrimary(apptext.T("重命名供应商？"), apptext.T("将 %s 改为 %s，并迁移相关配置。", from, to), apptext.T("确认重命名"), func() {
+						if h.busy.GetUntracked() {
+							return
+						}
+						h.busy.Set(true)
+						go func() {
+							err := renameProviderConfig(from, to)
+							a.cx.Post(func() {
+								h.busy.Set(false)
+								if err != nil {
+									h.problem.Set(err.Error())
+									return
+								}
+								a.migrateProviderPreferences(from, "", to, "")
+								a.refreshProviders()
+								a.reloadProviderSection(to, "connection")
+								a.toast(ui.ToastSuccess, "供应商已重命名", to)
+							})
+						}()
+					})
 				})
 			}},
 		}}

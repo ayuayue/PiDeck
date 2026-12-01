@@ -1,4 +1,9 @@
 {
+  "用量总览": "Vue d’ensemble de l’utilisation",
+  "查看用量统计": "Voir les statistiques d’utilisation",
+  "供应商余额与套餐额度按账户分别显示，不合并不同币种；点击刷新查询最新结果。": "Les soldes et quotas sont affichés par compte, sans additionner les devises. Actualisez pour obtenir les derniers résultats.",
+  "选择左侧供应商，管理连接、模型和用量。": "Sélectionnez un fournisseur à gauche pour gérer sa connexion, ses modèles et son utilisation.",
+  "点击“测试查询”查看余额、套餐额度或订阅窗口。": "Cliquez sur « Tester la requête » pour consulter le solde, les quotas ou les périodes d’abonnement.",
   "本机运行": "Exécuter localement",
   "远程连接": "Connexion distante",
   "在这台手机上安装并运行 pi，无需电脑。云端模型仍需联网。": "Installez et exécutez pi sur ce téléphone sans ordinateur. Les modèles cloud nécessitent toujours Internet.",

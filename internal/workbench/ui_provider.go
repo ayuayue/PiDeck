@@ -23,6 +23,7 @@ type providerManagerState struct {
 	modelLimit, fetchedLimit                                        *core.Signal[int]
 	compat                                                          map[string]bool
 	compatRev                                                       *core.Signal[int]
+	embedded                                                        *core.Signal[bool]
 	configured                                                      bool
 	loadSeq, fetchSeq                                               uint64
 	usage                                                           *providerUsageForm
@@ -37,7 +38,7 @@ type providerManagerState struct {
 func (a *app) providerManagerState() *providerManagerState {
 	if a.providerManager == nil {
 		a.providerManager = &providerManagerState{
-			page: core.NewSignal(a.cx, "providers"), tab: core.NewSignal(a.cx, "connection"), problem: core.NewSignal(a.cx, ""), headers: core.NewSignal(a.cx, ""),
+			page: core.NewSignal(a.cx, "providers"), tab: core.NewSignal(a.cx, "connection"), problem: core.NewSignal(a.cx, ""), headers: core.NewSignal(a.cx, ""), embedded: core.NewSignal(a.cx, false),
 			loading: core.NewSignal(a.cx, false), busy: core.NewSignal(a.cx, false), testBusy: core.NewSignal(a.cx, false), dirty: core.NewSignal(a.cx, false), modelDirty: core.NewSignal(a.cx, false), modelForm: core.NewSignal(a.cx, false), advanced: core.NewSignal(a.cx, false),
 			modelQuery: core.NewSignal(a.cx, ""), modelActions: core.NewSignal(a.cx, ""), modelLimit: core.NewSignal(a.cx, 30), fetchedLimit: core.NewSignal(a.cx, 30), compatRev: core.NewSignal(a.cx, 0),
 			providerLimit: core.NewSignal(a.cx, 30), selectedProviders: core.NewSignalFunc(a.cx, map[string]bool{}, nil), selectedModels: core.NewSignalFunc(a.cx, map[string]bool{}, nil), transfer: core.NewSignal(a.cx, ""), modelAdvancedOpen: core.NewSignal(a.cx, false),
@@ -52,12 +53,20 @@ func (a *app) openProviderSection(id, tab string, model *modelConfig) {
 	if a.providerOpen == nil {
 		return
 	}
+	a.withProviderDraft(func() { a.loadProviderSection(id, tab, model) })
+}
+
+func (a *app) loadProviderSection(id, tab string, model *modelConfig) {
+	if a.providerOpen == nil {
+		return
+	}
 	h := a.providerManagerState()
 	if h.usage != nil && h.usage.refreshTimer != nil {
 		h.usage.refreshTimer.Stop()
 	}
 	h.loadSeq++
 	h.fetchSeq++
+	h.embedded.Set(false)
 	h.transfer.Set("")
 	h.modelAdvancedOpen.Set(false)
 	h.selectedModels.Set(map[string]bool{})
@@ -130,27 +139,35 @@ func (a *app) openProviderSection(id, tab string, model *modelConfig) {
 }
 
 func (a *app) closeProviderManager() {
+	a.withProviderDraft(a.dismissProviderManager)
+}
+
+func (a *app) dismissProviderManager() {
+	h := a.providerManagerState()
+	if h.usage != nil && h.usage.refreshTimer != nil {
+		h.usage.refreshTimer.Stop()
+	}
+	h.loadSeq++
+	h.fetchSeq++
+	a.providerOpen.Set(false)
+	h.embedded.Set(false)
+	a.providerKeySig.Set("")
+	h.usage = nil
+	h.modelAdvancedOpen.Set(false)
+}
+
+// Navigation must not replace connection, model or usage drafts silently.
+func (a *app) withProviderDraft(next func()) {
 	h := a.providerManagerState()
 	if h.busy.GetUntracked() || (h.usage != nil && h.usage.busy.GetUntracked()) {
 		return
 	}
-	close := func() {
-		if h.usage != nil && h.usage.refreshTimer != nil {
-			h.usage.refreshTimer.Stop()
-		}
-		h.loadSeq++
-		h.fetchSeq++
-		a.providerOpen.Set(false)
-		a.providerKeySig.Set("")
-		h.usage = nil
-		h.modelAdvancedOpen.Set(false)
-	}
 	usageDirty := h.usage != nil && h.usage.dirty.GetUntracked()
-	if h.dirty.GetUntracked() || h.modelDirty.GetUntracked() || usageDirty {
-		a.askConfirmPrimary(apptext.T("放弃未保存的更改？"), apptext.T("连接、模型或用量配置尚未保存。"), apptext.T("放弃更改"), close)
+	if a.providerOpen.GetUntracked() && (h.dirty.GetUntracked() || h.modelDirty.GetUntracked() || usageDirty) {
+		a.askConfirmPrimary(apptext.T("放弃未保存的更改？"), apptext.T("连接、模型或用量配置尚未保存。"), apptext.T("放弃更改"), next)
 		return
 	}
-	close()
+	next()
 }
 
 func (a *app) providerFromDialog() providerConfig {
@@ -466,7 +483,9 @@ func (a *app) openPiConfigFile(name string) {
 		a.toast(ui.ToastError, "找不到 pi 的配置目录", "")
 		return
 	}
-	a.closePane(paneSettings)
-	a.providerOpen.Set(false)
-	a.openEditorFile(dir, filepath.Join(dir, name))
+	a.withProviderDraft(func() {
+		a.dismissProviderManager()
+		a.closePane(paneSettings)
+		a.openEditorFile(dir, filepath.Join(dir, name))
+	})
 }

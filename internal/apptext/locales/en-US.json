@@ -1,4 +1,9 @@
 {
+  "用量总览": "Usage overview",
+  "查看用量统计": "View usage statistics",
+  "供应商余额与套餐额度按账户分别显示，不合并不同币种；点击刷新查询最新结果。": "Provider balances and plan quotas are shown per account without combining currencies. Refresh to retrieve the latest results.",
+  "选择左侧供应商，管理连接、模型和用量。": "Select a provider on the left to manage its connection, models, and usage.",
+  "点击“测试查询”查看余额、套餐额度或订阅窗口。": "Click “Test query” to view the balance, plan quota, or subscription windows.",
   "本机运行": "Run locally",
   "远程连接": "Connect remotely",
   "在这台手机上安装并运行 pi，无需电脑。云端模型仍需联网。": "Install and run pi on this phone without a computer. Cloud models still require internet access.",

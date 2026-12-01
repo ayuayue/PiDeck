@@ -121,18 +121,20 @@ func (a *app) refreshProviderQuota(id string, force bool) {
 				next.Result, next.Updated = v.Result, v.Updated
 			}
 		}
-		a.cx.Post(func() {
-			if q.seq != seq || a.lifetime.Err() != nil {
-				return
-			}
-			next.Checked = a.cx.Now()
-			if next.Problem == "" && next.Result.Summary != "" {
-				next.Updated = next.Checked
-			}
-			q.view.Set(next)
-			q.cancel = nil
-		})
+		a.cx.Post(func() { a.completeProviderQuota(q, seq, next) })
 	}()
+}
+
+func (a *app) completeProviderQuota(q *providerQuota, seq uint64, next providerQuotaView) {
+	if q.seq != seq || a.lifetime.Err() != nil {
+		return
+	}
+	next.Checked = a.cx.Now()
+	if next.Problem == "" && next.Result.Summary != "" {
+		next.Updated = next.Checked
+	}
+	q.view.Set(next)
+	q.cancel = nil
 }
 
 func quotaStatus(v providerQuotaView) string {

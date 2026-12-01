@@ -38,7 +38,7 @@ func TestNativeProviderManagerWorkflowScreens(t *testing.T) {
 	screen.Scroll("id:provider-scroll", 1200)
 	shot(screen, "provider-manager/model-editor-scrolled")
 	save, dialog := screen.Find("id:provider-model-save").Bounds(), screen.Find("id:provider-dialog").Bounds()
-	if save.Origin.Y < dialog.Origin.Y || save.Origin.Y+save.Size.Height > dialog.Origin.Y+dialog.Size.Height {
+	if save.Origin.X < dialog.Origin.X || save.Origin.X+save.Size.Width > dialog.Origin.X+dialog.Size.Width || save.Origin.Y < dialog.Origin.Y || save.Origin.Y+save.Size.Height > dialog.Origin.Y+dialog.Size.Height {
 		t.Fatal("model save button is outside the narrow dialog")
 	}
 	screen.Resize(1520, 920)
@@ -58,12 +58,20 @@ func TestNativeProviderManagerWorkflowScreens(t *testing.T) {
 	screen.Scroll("id:provider-scroll", 1200)
 	shot(screen, "provider-manager/usage-scrolled")
 	save, dialog = screen.Find("id:provider-usage-save").Bounds(), screen.Find("id:provider-dialog").Bounds()
-	if save.Origin.Y < dialog.Origin.Y || save.Origin.Y+save.Size.Height > dialog.Origin.Y+dialog.Size.Height {
+	if save.Origin.X < dialog.Origin.X || save.Origin.X+save.Size.Width > dialog.Origin.X+dialog.Size.Width || save.Origin.Y < dialog.Origin.Y || save.Origin.Y+save.Size.Height > dialog.Origin.Y+dialog.Size.Height {
 		t.Fatal("usage save button is outside the narrow dialog")
 	}
 	screen.Resize(1520, 920)
 	screen.Press("id:provider-cancel")
 	screen.WaitForGone("id:provider-dialog", 5*time.Second)
+	screen.Press("id:models-tab-usage")
+	screen.WaitFor("id:provider-quota-fixture", 5*time.Second)
+	shot(screen, "provider-manager/usage-overview")
+	screen.Resize(900, 640)
+	shot(screen, "provider-manager/usage-overview-narrow")
+	screen.Press("id:models-tab-accounts")
+	shot(screen, "provider-manager/accounts-narrow")
+	screen.Resize(1520, 920)
 	screen.Press("id:models-tab-tools")
 	screen.WaitFor("id:default-model-provider", 5*time.Second)
 	shot(screen, "provider-manager/tools")
