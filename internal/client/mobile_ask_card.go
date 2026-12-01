@@ -12,6 +12,7 @@ import (
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/remotewire"
 	"example.com/pideck/internal/viewkit"
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -79,10 +80,12 @@ func (a *mobileApp) batchAskCard(cx *core.Scope, ask *remotewire.Ask) core.Node 
 	}
 	footer := core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{
 		ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "mobile-ask-cancel",
+			Style:    core.Style{MinWidth: core.Pt(44), MinHeight: core.Pt(44)},
 			Disabled: func() bool { return sending }, OnPress: a.cancelAsk},
 		core.View{Style: core.Style{FlexGrow: 1}},
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			return ui.Button{Text: apptext.T("提交"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "mobile-ask-submit",
+				Style:    core.Style{MinWidth: core.Pt(44), MinHeight: core.Pt(44)},
 				Disabled: func() bool { return sending || settled() < len(ask.Questions) }, OnPress: a.submitAskAnswers}
 		}),
 	}}
@@ -140,7 +143,8 @@ func (a *mobileApp) askQuestionRow(cx *core.Scope, index int, q remotewire.AskQu
 		core.View{OnPress: func(core.PressEvent) { a.toggleAskSkip(q) }, Role: core.RoleButton, Label: skipLabel,
 			TestID: fmt.Sprintf("mobile-ask-skip-%d", index),
 			StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, MinHeight: core.Pt(24),
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3,
+					MinWidth: core.Pt(44), MinHeight: core.Pt(44),
 					CornerRadius: 6, Active: &core.Style{Background: colors.Pressed()}}
 			}, Children: []core.Node{
 				ui.Icon(lucide.SkipForward, 11, colors.Faint),
@@ -172,7 +176,8 @@ func (a *mobileApp) askChoice(q remotewire.AskQuestion, label string, value bool
 		a.setAskAnswer(remotewire.AskAnswer{ID: q.ID, Type: q.Type, Value: value, Label: label})
 	}, Role: core.RoleButton, Label: label, TestID: testID,
 		StyleFunc: func() core.Style {
-			st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinHeight: core.Pt(30),
+			st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+				Gap: 5, MinWidth: core.Pt(44), MinHeight: core.Pt(44),
 				Padding: core.Symmetric(0, 12), CornerRadius: 15, BorderWidth: 1,
 				BorderColor: colors.FieldBorder(), Background: colors.Surface(), Active: &core.Style{Background: colors.Pressed()}}
 			if on() {
@@ -246,7 +251,8 @@ func (a *mobileApp) askOptionChip(q remotewire.AskQuestion, opt remotewire.AskOp
 	return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: opt.Label,
 		TestID: "mobile-ask-option",
 		StyleFunc: func() core.Style {
-			st := core.Style{Direction: core.Column, Gap: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100),
+			st := core.Style{Direction: core.Column, JustifyContent: core.JustifyCenter, Gap: 1,
+				MinWidth: core.Pt(44), MinHeight: core.Pt(44), MaxWidth: core.Pct(100),
 				Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
 				BorderColor: colors.FieldBorder(), Background: colors.Surface(), Active: &core.Style{Background: colors.Pressed()}}
 			if on() {
@@ -274,7 +280,7 @@ func (a *mobileApp) askTextField(cx *core.Scope, q remotewire.AskQuestion, sendi
 		},
 		Multiline: q.Type == "editor", Placeholder: apptext.T(placeholder), Label: apptext.T("回答"),
 		TestID: "mobile-ask-input",
-		Style: core.Style{MinHeight: core.Pt(34), MaxHeight: core.Pt(120), Padding: core.Symmetric(7, 9), FontSize: 12.5,
+		Style: core.Style{MinHeight: core.Pt(44), MaxHeight: core.Pt(120), Padding: core.Symmetric(7, 9), FontSize: 12.5,
 			LineHeight: 18, Color: colors.Text(), Background: colors.Field(), BorderWidth: 1,
 			BorderColor: colors.FieldBorder(), CornerRadius: 8, PlaceholderColor: colors.Faint(),
 			CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}}
@@ -290,13 +296,24 @@ func (a *mobileApp) simpleAskCard(cx *core.Scope, ask *remotewire.Ask) core.Node
 	}
 	sending := a.askSending.Get()
 	button := func(text string, primary bool, testID string, body func() map[string]any) core.Node {
-		variant := ui.ButtonSecondary
+		foreground := colors.Text
+		style := core.Style{MinWidth: core.Pt(44), MinHeight: core.Pt(44), MaxWidth: core.Pct(100),
+			Padding: core.Symmetric(8, 10), JustifyContent: core.JustifyCenter, CornerRadius: ui.RadiusControl,
+			Background: ui.Alpha(colors.Text(), 0.08), Hover: &core.Style{Background: ui.Alpha(colors.Text(), 0.12)},
+			Active:   &core.Style{Background: ui.Alpha(colors.Text(), 0.18)},
+			Disabled: &core.Style{Opacity: core.Alpha(0.4)}, FocusVisible: ui.FocusRing(cx, 2)}
 		if primary {
-			variant = ui.ButtonPrimary
+			foreground = colors.OnAccent
+			palette := cx.Palette()
+			style.Background = palette.Accent
+			style.Hover = &core.Style{Background: palette.AccentHover}
+			style.Active = &core.Style{Background: palette.AccentPressed}
 		}
-		return ui.Button{Text: text, Variant: variant, Size: ui.SizeSmall, TestID: testID,
+		// A content-sized face lets long choices wrap at large text sizes.
+		return base.Button{Label: text, TestID: testID, Style: style,
 			Disabled: func() bool { return sending },
-			OnPress:  func() { a.answer(body()) }}
+			OnPress:  func(core.PressEvent) { a.answer(body()) },
+			Children: []core.Node{core.Text{Content: text, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(foreground)}}}
 	}
 	var actions []core.Node
 	switch ask.Method {
@@ -312,7 +329,7 @@ func (a *mobileApp) simpleAskCard(cx *core.Scope, ask *remotewire.Ask) core.Node
 	default:
 		actions = append(actions, core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Input{Value: a.askText.Get, OnChange: a.askText.Set, Placeholder: apptext.T("输入回答"), Label: apptext.T("回答"), TestID: "mobile-ask-input",
-				Style: core.Style{Height: core.Pt(36), Padding: core.Symmetric(0, 10), FontSize: 13.5, Color: colors.Text(),
+				Style: core.Style{MinHeight: core.Pt(44), Padding: core.Symmetric(6, 10), FontSize: 13.5, Color: colors.Text(),
 					Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 9,
 					PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}},
 		}})

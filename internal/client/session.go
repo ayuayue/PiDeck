@@ -125,9 +125,10 @@ func mobileWhen(ms int64) string {
 func (a *mobileApp) pressIcon(icon func() *core.SVG, label string, size, iconSize core.Points, disabled func() bool,
 	press func(), testID string) core.Node {
 	colors := ui.ColorsOf(a.cx)
+	size = max(size, 44)
 	return ui.Press{
 		OnPress: press, Disabled: disabled, Scale: 0.88, Role: core.RoleButton, Label: label, TestID: testID,
-		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), AlignItems: core.AlignCenter,
+		Style: core.Style{Width: core.Pt(size), Height: core.Pt(size), FlexShrink: 0, AlignItems: core.AlignCenter,
 			JustifyContent: core.JustifyCenter, CornerRadius: 8},
 		StyleFunc: func() core.Style {
 			return core.Style{Transition: viewkit.PressMotion, Hover: &core.Style{Background: colors.Hover()},
