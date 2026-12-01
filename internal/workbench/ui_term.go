@@ -248,7 +248,8 @@ func (a *app) terminalHeader(cx *core.Scope) core.Node {
 					}),
 				}}},
 		},
-		a.pressIcon(lucide.Plus, apptext.T("新建终端"), 24, 12, nil, func() { a.newTerminalTab() }, "terminal-new"),
+		ui.IconButton{Icon: lucide.Plus, Label: apptext.T("新建终端"), Size: 24, IconSize: 12,
+			Tint: colors.Up, OnPress: func() { a.newTerminalTab() }, TestID: "terminal-new"},
 		a.terminalShellMenu(),
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 1}, Children: []core.Node{
 			a.pressIcon(lucide.Search, apptext.T("搜索终端"), 25, 12.5, nil, func() {
@@ -257,8 +258,10 @@ func (a *app) terminalHeader(cx *core.Scope) core.Node {
 					a.term.search(q)
 				}
 			}, ""),
-			a.pressIcon(lucide.Eraser, apptext.T("清屏"), 25, 12.5, nil, a.clearTerminal, ""),
-			a.pressIcon(lucide.RefreshCw, apptext.T("重启终端"), 25, 12.5, nil, a.restartTerminal, ""),
+			ui.IconButton{Icon: lucide.Eraser, Label: apptext.T("清屏"), Size: 25, IconSize: 12.5,
+				Tint: colors.Warn, OnPress: a.clearTerminal},
+			ui.IconButton{Icon: lucide.RefreshCw, Label: apptext.T("重启终端"), Size: 25, IconSize: 12.5,
+				Tint: colors.Warn, OnPress: a.restartTerminal, TestID: "terminal-restart"},
 			a.pressIcon(lucide.X, apptext.T("隐藏终端"), 25, 13, nil, func() {
 				a.term.open.Set(false)
 				a.remember()
@@ -405,8 +408,8 @@ func (a *app) terminalView(cx *core.Scope, tab *termTab) core.Node {
 				Disabled: func() bool { return !tab.ref.Selected() }, OnSelect: tab.ref.Copy},
 			ui.MenuItem{Text: apptext.T("粘贴"), Icon: lucide.ClipboardPaste, Shortcut: "mod+v", OnSelect: tab.ref.Paste},
 			ui.MenuItem{Text: apptext.T("全选"), Icon: lucide.SquareDashed, OnSelect: tab.ref.SelectAll},
-			ui.MenuItem{Text: apptext.T("清屏"), Icon: lucide.Eraser, OnSelect: a.clearTerminal},
-			ui.MenuItem{Text: apptext.T("重启终端"), Icon: lucide.RefreshCw, OnSelect: a.restartTerminal},
+			ui.MenuItem{Text: apptext.T("清屏"), Leading: ui.Icon(lucide.Eraser, 14, ui.ColorsOf(cx).Warn), OnSelect: a.clearTerminal},
+			ui.MenuItem{Text: apptext.T("重启终端"), Leading: ui.Icon(lucide.RefreshCw, 14, ui.ColorsOf(cx).Warn), OnSelect: a.restartTerminal},
 		}}
 }
 

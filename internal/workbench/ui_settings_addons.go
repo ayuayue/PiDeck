@@ -161,7 +161,8 @@ func (a *app) settingsAddons() core.Node {
 					ui.Button{Text: apptext.T("打开插件目录"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: func() {
 						a.openPluginsDir()
 					}},
-					ui.Button{Text: apptext.T("重新加载"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, OnPress: a.reloadAddons},
+					ui.Button{Text: apptext.T("重新加载"), Icon: lucide.RefreshCw, Variant: ui.ButtonTinted, Size: ui.SizeSmall,
+						TestID: "plugin-reload", OnPress: a.reloadAddons},
 				}},
 				a.pluginArchiveSection(),
 				pluginPreviewSection(),

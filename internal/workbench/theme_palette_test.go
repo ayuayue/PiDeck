@@ -91,7 +91,7 @@ func TestBuiltinThemePalettes(t *testing.T) {
 	}
 }
 
-func TestDefaultThemeNeutralColors(t *testing.T) {
+func TestDefaultThemeNeutralSurfaces(t *testing.T) {
 	theme := viewkit.Theme()
 	for _, mode := range []struct {
 		name    string
@@ -101,8 +101,7 @@ func TestDefaultThemeNeutralColors(t *testing.T) {
 			for _, role := range []string{
 				"background", "inset", "surface", "raised", "field", "surfaceHover", "surfacePressed",
 				"text", "textMuted", "faint", "border", "line", "edge", "fieldBorder",
-				"accent", "accentHover", "accentPressed", "accentText", "accentFill",
-				"light", "onLight", "selection", "focus", "scrollbar", "track", "knob", "code",
+				"accentText", "light", "onLight", "scrollbar", "track", "knob",
 			} {
 				color, ok := mode.palette.Color(role)
 				if !ok {
@@ -112,6 +111,37 @@ func TestDefaultThemeNeutralColors(t *testing.T) {
 				if r != g || g != b {
 					t.Errorf("%s must be neutral gray, got %v", role, color)
 				}
+			}
+		})
+	}
+}
+
+func TestDefaultThemeSemanticColors(t *testing.T) {
+	theme := viewkit.Theme()
+	for _, mode := range []struct {
+		name    string
+		palette core.Palette
+	}{{"light", theme.Light}, {"dark", theme.Dark}} {
+		t.Run(mode.name, func(t *testing.T) {
+			for _, role := range []string{"accent", "accentHover", "accentPressed", "accentFill", "selection", "focus", "code"} {
+				color, ok := mode.palette.Color(role)
+				if !ok {
+					t.Fatalf("missing color role %s", role)
+				}
+				r, g, b, _ := color.Components()
+				if math.Max(float64(r), math.Max(float64(g), float64(b)))-math.Min(float64(r), math.Min(float64(g), float64(b))) < 0.2 {
+					t.Errorf("%s must remain visibly colored, got %v", role, color)
+				}
+			}
+			for _, role := range []string{"accentFill", "focus"} {
+				color, _ := mode.palette.Color(role)
+				if color != mode.palette.Accent {
+					t.Errorf("%s = %v, want accent %v", role, color, mode.palette.Accent)
+				}
+			}
+			code, _ := mode.palette.Color("code")
+			if code == mode.palette.Accent || code == mode.palette.Text {
+				t.Errorf("code must be distinct from action and body text colors, got %v", code)
 			}
 		})
 	}

@@ -1,7 +1,7 @@
 package viewkit
 
-// PiDeck's foundation: neutral white and gray, with an independently
-// tuned charcoal appearance. Both native hosts share these role colors.
+// PiDeck's foundation: neutral surfaces, blue actions and semantic colors,
+// tuned independently for light and dark. Both hosts share these role colors.
 
 import (
 	"runtime"
@@ -14,7 +14,6 @@ import (
 // panels do not acquire the weight of an outer boundary.
 var (
 	ink      = core.RGB(0x242424)
-	inkDeep  = core.RGB(0x111111)
 	graphite = core.RGB(0x555555)
 	mist     = core.RGB(0x5c5c5c)
 	railGray = core.RGB(0xeeeeee)
@@ -51,15 +50,15 @@ func Theme() *core.Theme {
 		Border:         hairline,
 		Text:           ink,
 		TextMuted:      graphite,
-		Accent:         core.RGB(0x363636),
-		AccentHover:    ink,
-		AccentPressed:  inkDeep,
+		Accent:         core.RGB(0x1d4ed8),
+		AccentHover:    core.RGB(0x1e40af),
+		AccentPressed:  core.RGB(0x1e3a8a),
 		AccentText:     core.RGB(0xffffff),
 		Danger:         danger,
 		Warning:        warning,
 		Success:        success,
-		Selection:      core.RGBA(0x363636, 0.18),
-		Focus:          core.RGB(0x363636),
+		Selection:      core.RGBA(0x1d4ed8, 0.18),
+		Focus:          core.RGB(0x1d4ed8),
 		Scrollbar:      core.RGBA(0x242424, 0.48),
 	}
 	t.Dark = core.Palette{
@@ -70,15 +69,15 @@ func Theme() *core.Theme {
 		Border:         core.RGB(0x515151),
 		Text:           core.RGB(0xe9e9e9),
 		TextMuted:      core.RGB(0xc6c6c6),
-		Accent:         core.RGB(0xdedede),
-		AccentHover:    core.RGB(0xf4f4f4),
-		AccentPressed:  core.RGB(0xc4c4c4),
+		Accent:         core.RGB(0x93c5fd),
+		AccentHover:    core.RGB(0xbfdbfe),
+		AccentPressed:  core.RGB(0x60a5fa),
 		AccentText:     core.RGB(0x202020),
 		Danger:         core.RGB(0xf0aaa3),
 		Warning:        core.RGB(0xe1c382),
 		Success:        core.RGB(0x9ac9aa),
-		Selection:      core.RGBA(0xdedede, 0.18),
-		Focus:          core.RGB(0xdedede),
+		Selection:      core.RGBA(0x93c5fd, 0.18),
+		Focus:          core.RGB(0x93c5fd),
 		Scrollbar:      core.RGBA(0xe9e9e9, 0.48),
 	}
 
@@ -90,12 +89,12 @@ func Theme() *core.Theme {
 		"line":        softLine,
 		"edge":        edge,
 		"faint":       mist,
-		"accentFill":  core.RGB(0x363636),
+		"accentFill":  core.RGB(0x1d4ed8),
 		"light":       ink,
 		"onLight":     core.RGB(0xf7f7f7),
 		"track":       core.RGBA(0x242424, 0.48),
 		"knob":        core.RGB(0xffffff),
-		"code":        core.RGB(0x3e3e3e),
+		"code":        core.RGB(0x6b21a8),
 		"info":        core.RGB(0x2d607b),
 		"thinking":    Thinking,
 		"down":        danger,
@@ -108,12 +107,12 @@ func Theme() *core.Theme {
 		"line":        softDark,
 		"edge":        edgeDark,
 		"faint":       core.RGB(0xb5b5b5),
-		"accentFill":  core.RGB(0xdedede),
+		"accentFill":  core.RGB(0x93c5fd),
 		"light":       core.RGB(0xe9e9e9),
 		"onLight":     core.RGB(0x191919),
 		"track":       core.RGBA(0xe9e9e9, 0.48),
 		"knob":        core.RGB(0x202020),
-		"code":        core.RGB(0xd6d6d6),
+		"code":        core.RGB(0xd8b4fe),
 		"info":        core.RGB(0x9fc6e1),
 		"thinking":    core.RGB(0xc4b7e1),
 		"down":        core.RGB(0xf0aaa3),
