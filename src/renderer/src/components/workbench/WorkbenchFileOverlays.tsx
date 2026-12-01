@@ -201,7 +201,17 @@ export function WorkbenchFileOverlays({ menu, editing, resources, events }: Work
 								onConfirm: (name) => {
 									void api.files
 										.create(creatingFile.target, name, creatingFile.kind)
-										.then(() => {
+										.then((result) => {
+											if (!result.ok) {
+												if (result.outcome === "unknown") {
+													setCreatingFile(null);
+													showToast(t("remoteFileEntry.unknown"), 4000, "warning");
+												} else {
+													const reason = result.code === "EEXIST" || result.code === "REMOTE_FILE_TARGET_EXISTS" ? t("remoteFileEntry.targetExists") : result.code;
+													showToast(t("app.fileCreateFailed", { error: reason }), 4000, "error");
+												}
+												return;
+											}
 											// 静默刷新：下面已经有了针对本次操作的具体提示，别再叠一层「已刷新」
 											void refreshVisibleFiles(undefined, true);
 											setCreatingFile(null);
@@ -209,7 +219,7 @@ export function WorkbenchFileOverlays({ menu, editing, resources, events }: Work
 										})
 										.catch((error) => {
 											setCreatingFile(null);
-											showToast(t("app.fileCreateFailed", { error: error instanceof Error ? error.message : String(error) }), 4000);
+											showToast(t("app.fileCreateFailed", { error: error instanceof Error ? error.message : String(error) }), 4000, "error");
 										});
 								},
 							}
