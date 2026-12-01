@@ -139,6 +139,28 @@ class AndroidBuildTests(unittest.TestCase):
                 self.assertEqual((root / "go.mod").read_text(), "original project module")
                 self.assertFalse(list((root / ".nsgo/android-runtime").glob("prepare-*")))
 
+    def test_javac_reads_runtime_sources_as_utf8(self):
+        # JDK 17 defaults to the platform charset, which is GBK on Chinese Windows.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            module = root / "module"
+            java = module / "internal/platform/android/java/dev/oneo/nsgo/WidgetRenderer.java"
+            java.parent.mkdir(parents=True)
+            java.write_text("class WidgetRenderer {}")
+            (module / "internal/platform/android/runtime").mkdir(parents=True)
+            destination = root / "out"
+            destination.mkdir()
+            captured = []
+            def javac(command, **kwargs):
+                argfile = Path(str(command[1]).removeprefix("@"))
+                captured.extend(json.loads(line) for line in argfile.read_text(encoding="utf-8").splitlines())
+                raise subprocess.CalledProcessError(1, command)
+            with mock.patch.object(builder, "run", side_effect=javac):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    builder.build_runtime(module, destination, root / "jdk", root / "android.jar", root / "d8.jar", {})
+            self.assertIn("-encoding", captured)
+            self.assertEqual(captured[captured.index("-encoding") + 1], "UTF-8")
+
     def test_old_java_home_does_not_hide_a_supported_compiler(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

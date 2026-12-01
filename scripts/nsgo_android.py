@@ -97,9 +97,10 @@ def build_runtime(module, destination, jdk, android, dexer, environment):
     java, javac = jdk / f"bin/java{suffix}", jdk / f"bin/javac{suffix}"
     classes = destination / "classes"
     classes.mkdir()
+    # JDK 17 javac reads sources in the platform charset (GBK on Chinese Windows).
     # javac supports an argument file, avoiding Windows' command-line limit.
-    arguments = ["-nowarn", "-Xlint:-options", "--release", "17", "-classpath", str(android),
-                 "-d", str(classes), *map(str, sources)]
+    arguments = ["-nowarn", "-Xlint:-options", "-encoding", "UTF-8", "--release", "17",
+                 "-classpath", str(android), "-d", str(classes), *map(str, sources)]
     argfile = destination / "javac.args"
     argfile.write_text("\n".join(json.dumps(arg.replace("\\", "/")) for arg in arguments), encoding="utf-8")
     run([javac, "@" + str(argfile)], env=environment)
@@ -135,7 +136,9 @@ def prepare_tool(environment):
     if executable.is_file():
         return executable
     print("重编所选 NSGo 源码的 Android 运行时并生成打包工具…", flush=True)
-    with tempfile.TemporaryDirectory(prefix="prepare-", dir=cache) as temporary:
+    # Windows antivirus/indexers may briefly lock fresh files; a leftover scratch
+    # copy must not fail a build whose tool was already published.
+    with tempfile.TemporaryDirectory(prefix="prepare-", dir=cache, ignore_cleanup_errors=True) as temporary:
         work = Path(temporary).resolve()
         build_env = environment.copy()
         build_env["JAVA_HOME"] = str(jdk)
