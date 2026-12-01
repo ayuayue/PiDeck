@@ -204,7 +204,7 @@ func (a *app) settingsMCP() core.Node {
 					return core.Text{Content: a.mcpErr.Get(), MaxLines: 3, Style: core.Style{FontSize: 11, LineHeight: 16},
 						StyleFunc: ui.Colored(colors.Danger)}
 				}},
-				core.View{Style: core.Style{Direction: core.Row, Gap: 8, Margin: core.Edges{Top: 4}}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Margin: core.Edges{Top: 4}}, Children: []core.Node{
 					ui.Button{Text: apptext.T("添加服务器"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "mcp-add",
 						OnPress: a.openMCPAdd},
 					ui.Button{Text: apptext.T("刷新"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
