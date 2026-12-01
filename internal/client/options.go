@@ -309,7 +309,8 @@ func (a *mobileApp) optionsSheet() core.Node {
 						chips = append(chips, core.View{OnPress: func(core.PressEvent) { a.chooseThinking(l) },
 							Role: core.RoleButton, Label: l, TestID: "mobile-level",
 							StyleFunc: func() core.Style {
-								st := core.Style{Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
+								st := core.Style{MinWidth: core.Pt(44), MinHeight: core.Pt(44), JustifyContent: core.JustifyCenter,
+									Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
 									BorderColor: colors.FieldBorder(), Transition: viewkit.PressMotion,
 									Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 								if on {
@@ -407,7 +408,7 @@ func (a *mobileApp) modelSection(cx *core.Scope) core.Node {
 			return core.View{OnPress: func(core.PressEvent) { a.chooseModel(m) },
 				Role: core.RoleButton, Label: m.Name, TestID: "mobile-model-row",
 				StyleFunc: func() core.Style {
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(42),
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44),
 						Padding: core.Symmetric(0, 8), CornerRadius: 7, Transition: viewkit.PressMotion,
 						Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 				},
@@ -516,7 +517,7 @@ func (a *mobileApp) backendSection(cx *core.Scope, opts remotewire.Options) core
 			a.chooseBackend(backend)
 		}, Role: core.RoleButton, Label: backend.Name, TestID: "mobile-backend-row",
 			StyleFunc: func() core.Style {
-				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(40),
+				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44),
 					Padding: core.Symmetric(0, 8), CornerRadius: 7, Transition: viewkit.PressMotion,
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 				if disabled {
