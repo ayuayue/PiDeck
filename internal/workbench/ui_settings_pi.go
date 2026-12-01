@@ -31,10 +31,14 @@ func (a *app) settingsPiRuntime() core.Node {
 			case info.PiPath != "":
 				label, icon, ink = apptext.T("pi 已就绪"), lucide.CircleCheck, colors.Text
 			}
-			source := apptext.T("从 PATH 自动检测")
-			if a.cfg.PiExecutable != "" {
+			source := apptext.T("自动检测本机程序")
+			switch {
+			case a.cfg.PiExecutable != "":
 				source = apptext.T("使用自定义程序")
+			case info.PiManaged:
+				source = apptext.T("由 PiDeck 安装")
 			}
+			busy := func() bool { return a.piUpdate.Get().Updating || a.piInstall.Get().running() }
 			rows := []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 					ui.IconOf(icon, 15, ink), ui.Text(label, viewkit.PanelTextSize, ui.Medium, ink),
@@ -53,21 +57,18 @@ func (a *app) settingsPiRuntime() core.Node {
 					Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18, FontFamily: viewkit.MonoFont(), MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)})
 			}
 			if info.PiError != "" && !info.Probing {
-				rows = append(rows, core.Text{TestID: "pi-error", Content: info.PiError, Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Danger)},
-					ui.Text(apptext.T("安装 pi 后重新检测，或选择已有程序。切换仅影响之后启动的本机会话。"), viewkit.PanelCaptionSize, ui.Regular, colors.Muted))
+				rows = append(rows, core.Text{TestID: "pi-error", Content: info.PiError, Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Danger)})
 			}
+			rows = append(rows, a.piInstallControls("pi-install", false, nil))
 			rows = append(rows, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, Margin: core.Edges{Top: 4}}, Children: []core.Node{
 				ui.Button{Text: apptext.T("重新检测"), TestID: "pi-recheck", Icon: lucide.RefreshCw, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-					Disabled: func() bool { return info.Probing || a.piUpdate.Get().Updating }, OnPress: a.reprobePiRuntime},
-				ui.Button{Text: apptext.T("更换程序"), TestID: "pi-change", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Disabled: func() bool { return a.piUpdate.Get().Updating }, OnPress: func() {
+					Disabled: func() bool { return info.Probing || busy() }, OnPress: a.reprobePiRuntime},
+				ui.Button{Text: apptext.T("更换程序"), TestID: "pi-change", Variant: ui.ButtonSecondary, Size: ui.SizeSmall, Disabled: busy, OnPress: func() {
 					draft.Set(a.cfg.PiExecutable)
 					editing.Set(true)
 				}},
-				core.Show{When: func() bool { return info.PiError != "" }, Then: func(*core.Scope) core.Node {
-					return ui.Button{Text: apptext.T("安装说明"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.cx.OpenURL("https://pi.dev/", nil) }}
-				}},
 				core.Show{When: func() bool { return a.cfg.PiExecutable != "" }, Then: func(*core.Scope) core.Node {
-					return ui.Button{Text: apptext.T("恢复自动检测"), TestID: "pi-auto", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: func() bool { return a.piUpdate.Get().Updating },
+					return ui.Button{Text: apptext.T("恢复自动检测"), TestID: "pi-auto", Variant: ui.ButtonGhost, Size: ui.SizeSmall, Disabled: busy,
 						OnPress: func() { editing.Set(false); a.setPiExecutable("") }}
 				}},
 			}})
@@ -94,7 +95,9 @@ func (a *app) settingsPiRuntime() core.Node {
 						})
 					}},
 					ui.Button{Text: apptext.T("应用并检测"), TestID: "pi-apply", Variant: ui.ButtonPrimary, Size: ui.SizeSmall,
-						Disabled: func() bool { return a.piUpdate.Get().Updating || strings.TrimSpace(draft.Get()) == "" }, OnPress: func() { editing.Set(false); a.setPiExecutable(draft.GetUntracked()) }},
+						Disabled: func() bool {
+							return a.piUpdate.Get().Updating || a.piInstall.Get().running() || strings.TrimSpace(draft.Get()) == ""
+						}, OnPress: func() { editing.Set(false); a.setPiExecutable(draft.GetUntracked()) }},
 					ui.Button{Text: apptext.T("取消"), TestID: "pi-cancel", Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { editing.Set(false) }},
 				}},
 			}}

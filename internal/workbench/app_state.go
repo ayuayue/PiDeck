@@ -69,6 +69,8 @@ type app struct {
 	modelCatalogBusy    *core.Signal[bool]
 	modelOptions        map[string]*modelOptionsState
 	piUpdate            *core.Signal[piUpdateState]
+	piInstall           *core.Signal[piInstallState]
+	piProbeGen          int
 	providerQuery       *core.Signal[string]
 	reduceEffects       *core.Signal[bool]
 	codeWrap            *core.Signal[bool]

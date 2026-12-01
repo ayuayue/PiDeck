@@ -63,6 +63,7 @@ func newApp(cx *core.Scope) *app {
 		delegationSession: core.NewSignal(cx, (*session)(nil)),
 		modelCatalogBusy:  core.NewSignal(cx, false),
 		piUpdate:          core.NewSignal(cx, piUpdateState{}),
+		piInstall:         core.NewSignal(cx, piInstallState{}),
 		providerQuery:     core.NewSignal(cx, ""),
 		reduceEffects:     core.NewSignal(cx, false),
 		codeWrap:          core.NewSignal(cx, false),

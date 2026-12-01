@@ -36,7 +36,8 @@ func TestMain(m *testing.M) {
 func TestWelcome(t *testing.T) {
 	t.Setenv("PIDECK_V2_HOME", t.TempDir())
 	app := nsgotest.Start(t, Root, nsgotest.Size(1200, 800))
-	app.Find(`text:"PiDeck"`)
+	app.Find(`id:welcome-header >> text:"PiDeck"`)
+	app.Find("id:rail-brand-name")
 	app.Find("text:添加工作区")
 	app.Find("text:导入会话")
 }
@@ -57,7 +58,7 @@ func TestWorkspacePicker(t *testing.T) {
 	}
 	if nsgotest.Target() == "" {
 		app.Press("id:welcome-primary")
-		app.WaitFor("text:打开一个会话，或者新建一个。", 5*time.Second)
+		app.WaitFor("id:welcome-projects", 5*time.Second)
 	}
 	// The app's own browser: the palette opens it and the current folder is
 	// chosen through it.

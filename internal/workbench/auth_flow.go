@@ -154,7 +154,7 @@ func runPiAuthFlow(ctx context.Context, piPath, configDir string, initial authFl
 	if err != nil {
 		return err
 	}
-	runner, err := piRegistryRunner()
+	runner, err := piRunnerFor(piPath)
 	if err != nil {
 		return err
 	}

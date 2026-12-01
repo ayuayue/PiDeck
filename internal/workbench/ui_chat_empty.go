@@ -76,6 +76,28 @@ func (a *app) emptyChat(s *session, composer core.Node, editor *core.Ref, column
 							Style:     core.Style{FontSize: 28, FontWeight: ui.Medium, LineHeight: 40, FlexShrink: 1, MinWidth: core.Pt(0)},
 							StyleFunc: ui.Colored(colors.Text)},
 					}},
+				core.Dynamic(func(*core.Scope) core.Node {
+					s.uiSeq.Get()
+					if s.Target.remote() || backendOf(s) != "pi" {
+						return nil
+					}
+					info := a.env.Get()
+					var action core.Node
+					if info.needsPi() || a.piInstall.Get().running() {
+						action = a.piInstallControls("chat-install-pi", false, a.useExistingPi())
+					} else if info.Probed && !info.Probing && len(s.models.Get()) == 0 {
+						action = ui.Button{Text: apptext.T("登录与密钥"), Icon: lucide.KeyRound, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+							TestID: "chat-pi-credentials", OnPress: func() {
+								a.openPane(paneSettings)
+								a.openSettingsSection("credentials")
+							}}
+					}
+					if action == nil {
+						return nil
+					}
+					return core.View{Style: core.Style{Width: core.Pct(100), AlignItems: core.AlignStart, Margin: core.Edges{Bottom: 16}},
+						StyleFunc: func() core.Style { return core.Style{MaxWidth: column()} }, Children: []core.Node{action}}
+				}),
 				core.Show{When: func() bool {
 					ws := a.workspaceFor(s.Target, s.WS)
 					return ws != nil && !ws.Chat && s.agentMode.Get() == modeNormal && s.showingAsk() == nil
@@ -148,15 +170,25 @@ func (a *app) welcome() core.Node {
 					core.Text{Content: "PiDeck", Role: core.RoleHeader, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 						Style: core.Style{FontSize: 28, LineHeight: 40, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
 				}},
-				core.Text{Content: sub, Style: core.Style{FontSize: 14, LineHeight: 22}, StyleFunc: ui.Colored(colors.Muted)},
-				core.View{TestID: "welcome-actions", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
-					ui.Button{Text: primary, Variant: ui.ButtonPrimary, TestID: "welcome-primary", OnPress: start,
-						Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}},
-					ui.Button{Text: apptext.T("直接对话"), Variant: ui.ButtonGhost, TestID: "welcome-chat", OnPress: func() { a.openChat() },
-						Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}},
-					ui.Button{Text: apptext.T("导入会话"), Variant: ui.ButtonGhost, TestID: "welcome-secondary", OnPress: func() { a.openImportDialog() },
-						Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}},
-				}},
+				core.Dynamic(func(*core.Scope) core.Node {
+					setup := a.env.Get().needsPi() || a.piInstall.Get().running()
+					projectVariant := ui.ButtonPrimary
+					var intro core.Node = core.Text{Content: sub, Style: core.Style{FontSize: 14, LineHeight: 22}, StyleFunc: ui.Colored(colors.Muted)}
+					if setup {
+						projectVariant = ui.ButtonGhost
+						intro = a.piInstallControls("welcome-install-pi", true, a.useExistingPi())
+					}
+					buttonStyle := core.Style{Height: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}
+					textStyle := core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}
+					return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
+						intro,
+						core.View{TestID: "welcome-actions", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
+							ui.Button{Text: primary, Variant: projectVariant, TestID: "welcome-primary", OnPress: start, Style: buttonStyle, TextStyle: textStyle},
+							ui.Button{Text: apptext.T("直接对话"), Variant: ui.ButtonGhost, TestID: "welcome-chat", OnPress: func() { a.openChat() }, Style: buttonStyle, TextStyle: textStyle},
+							ui.Button{Text: apptext.T("导入会话"), Variant: ui.ButtonGhost, TestID: "welcome-secondary", OnPress: func() { a.openImportDialog() }, Style: buttonStyle, TextStyle: textStyle},
+						}},
+					}}
+				}),
 			}},
 		}
 		if len(projects) > 0 {

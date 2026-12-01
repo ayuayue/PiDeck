@@ -82,6 +82,40 @@ func TestRuntimeCustomPiAndInvalidOverride(t *testing.T) {
 	}
 }
 
+func TestProbeLocalPiManagedSelection(t *testing.T) {
+	external := runtimePiFixture(t, "external", false)
+	appDir := t.TempDir()
+	base := managedPiBase(appDir)
+	managed := filepath.Join(base, "install-1", "bin", piLauncherName())
+	if err := os.MkdirAll(filepath.Dir(managed), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(external)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(managed, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "current"), []byte("install-1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	info := envInfo{AppDir: appDir}
+	if got := probeLocalPi(info, ""); got.PiPath != managed || !got.PiManaged || got.PiError != "" {
+		t.Fatalf("automatic managed selection = %+v", got)
+	}
+	if got := probeLocalPi(info, external); got.PiPath != external || got.PiManaged || got.PiError != "" {
+		t.Fatalf("explicit external selection = %+v", got)
+	}
+	if err := os.Remove(managed); err != nil {
+		t.Fatal(err)
+	}
+	if got := probeLocalPi(info, ""); got.PiPath != external || got.PiManaged || got.PiError != "" {
+		t.Fatalf("fallback after incomplete managed install = %+v", got)
+	}
+}
+
 func TestRuntimePreferencesMigrationAndEmptyEditors(t *testing.T) {
 	raw := []byte(`{"version":6,"editorCommand":"code"}`)
 	var c config

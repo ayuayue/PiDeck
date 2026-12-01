@@ -52,7 +52,7 @@ func loadPiAuthProviders(piPath string) ([]piAuthProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	runner, err := piRegistryRunner()
+	runner, err := piRunnerFor(piPath)
 	if err != nil {
 		return nil, err
 	}
@@ -82,6 +82,13 @@ func piRegistryRunner() (string, error) {
 	return "", errors.New(apptext.T("找不到 Node.js 或 Bun，无法读取 Pi 认证方式"))
 }
 
+func piRunnerFor(piPath string) (string, error) {
+	if dir := managedPiInstallDir(piPath); dir != "" {
+		return piNodePath(dir), nil
+	}
+	return piRegistryRunner()
+}
+
 func findPiAIProvidersModule(piPath string) (string, error) {
 	findIn := func(root string) string {
 		if root == "" {
@@ -98,6 +105,9 @@ func findPiAIProvidersModule(piPath string) (string, error) {
 			}
 		}
 		return ""
+	}
+	if module := findIn(managedPiReleaseDir(piPath)); module != "" {
+		return module, nil
 	}
 	if module := findIn(os.Getenv("PI_PACKAGE_DIR")); module != "" {
 		return module, nil

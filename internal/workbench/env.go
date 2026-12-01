@@ -228,6 +228,7 @@ type envInfo struct {
 	PiPath         string
 	PiVersion      string
 	PiError        string
+	PiManaged      bool
 	SessionsDir    string // pi's own sessions, for browsing
 	AppDir         string
 	WSL            []wslDistro
@@ -258,14 +259,29 @@ func probeLocal(info envInfo) envInfo {
 func probeLocalWithExecutable(info envInfo, executable string) envInfo {
 	info.SessionsDir = piSessionsDir()
 	info.TerminalShells = localTerminalShells()
-	info.Probing = false
-	info.Probed = true
-	info.PiError = ""
-	path, version, err := probePiWithExecutable("", "", executable)
+	return probeLocalPi(info, executable)
+}
+
+func probeLocalPi(info envInfo, executable string) envInfo {
+	info.Probed, info.Probing, info.PiManaged = true, false, false
+	path, version, err := "", "", error(nil)
+	if executable == "" {
+		if managed := managedPiPath(info.AppDir); managed != "" {
+			path, version, err = probePiWithExecutable("", "", managed)
+			info.PiManaged = true
+		}
+	}
+	if !info.PiManaged || err != nil {
+		otherPath, otherVersion, otherErr := probePiWithExecutable("", "", executable)
+		if !info.PiManaged || otherErr == nil {
+			path, version, err = otherPath, otherVersion, otherErr
+			info.PiManaged = false
+		}
+	}
+	info.PiPath, info.PiVersion, info.PiError = path, version, ""
 	if err != nil {
 		info.PiError = err.Error()
 	}
-	info.PiPath, info.PiVersion = path, version
 	return info
 }
 
@@ -369,6 +385,24 @@ func resolvePi() (string, error) {
 	}
 	if p, err := exec.LookPath("pi"); err == nil {
 		return p, nil
+	}
+	// Desktop launchers may have started before the installer updated PATH.
+	home, _ := os.UserHomeDir()
+	var candidates []string
+	if configDir := piConfigDir(); filepath.IsAbs(configDir) {
+		candidates = append(candidates, filepath.Join(configDir, "bin", piLauncherName()))
+	}
+	if runtime.GOOS == "windows" {
+		if appData := os.Getenv("APPDATA"); filepath.IsAbs(appData) {
+			candidates = append(candidates, filepath.Join(appData, "npm", "pi.cmd"))
+		}
+	} else if home != "" {
+		candidates = append(candidates, filepath.Join(home, ".local", "bin", "pi"))
+	}
+	for _, candidate := range candidates {
+		if path, err := exec.LookPath(candidate); err == nil {
+			return path, nil
+		}
 	}
 	return "", fmt.Errorf("找不到 pi 命令：请把 pi 放进 PATH")
 }

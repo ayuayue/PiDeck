@@ -97,7 +97,7 @@ var settingsIndex = []settingEntry{
 	{"look", "输入框字号", "composer input font size 输入框 字号"},
 	{"look", "界面字体", "ui font family interface 字体"},
 	{"look", "等宽字体", "mono font family code editor 等宽 字体"},
-	{"env", "pi 可执行文件", "pi path binary version 自动检测 自定义 路径 版本 更换程序"},
+	{"env", "pi 可执行文件", "pi path binary version install 自动检测 自定义 路径 版本 更换程序 安装"},
 	{"env", "pi 会话目录", "pi sessions directory"},
 	{"env", "pi 配置目录", "pi config directory"},
 	{"env", "外部编辑器", "editor command vscode cursor zed logo 添加 删除 默认 程序路径"},

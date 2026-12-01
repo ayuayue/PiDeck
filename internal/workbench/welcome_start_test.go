@@ -54,8 +54,7 @@ func TestWelcomeDoesNotCountChatAsProject(t *testing.T) {
 		// Keep the former active project selected to cover the fallback.
 		a.activeWS.Set(original.WS)
 	})
-	screen.WaitFor("id:welcome-primary", 5*time.Second)
-	screen.WaitFor("text:先添加一个项目文件夹，再开会话。", 5*time.Second)
+	screen.WaitFor("id:welcome-primary >> text:添加工作区", 5*time.Second)
 	screen.WaitForGone("id:welcome-projects", 5*time.Second)
 	screen.Resize(760, 620)
 	screen.WaitFor("id:welcome", 5*time.Second)

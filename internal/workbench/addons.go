@@ -53,8 +53,10 @@ func (a *app) reloadFrameworks() {
 		return
 	}
 	info := a.env.GetUntracked()
-	info.Probing = true
+	info.Probing, info.TargetsProbing = true, true
 	a.env.Set(info)
+	a.piProbeGen++
+	probeGen := a.piProbeGen
 	dataDir := a.st.dir
 	executable := a.cfg.PiExecutable
 	disabled := slices.Clone(a.cfg.DisabledPlugins)
@@ -66,8 +68,12 @@ func (a *app) reloadFrameworks() {
 		addons := a.readAddonFiles(disabled)
 		localInfo := info
 		a.cx.Post(func() {
-			if executable == a.cfg.PiExecutable {
+			if probeGen == a.piProbeGen {
 				a.env.Set(localInfo)
+			} else {
+				current := a.env.GetUntracked()
+				current.AppDir, current.SessionsDir, current.TerminalShells = localInfo.AppDir, localInfo.SessionsDir, localInfo.TerminalShells
+				a.env.Set(current)
 			}
 			if gen != a.addonsGen {
 				return // a newer reload already answered

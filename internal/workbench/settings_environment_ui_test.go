@@ -37,7 +37,7 @@ func settingsEnvironmentFixture(t *testing.T, dark bool, language string) (*nsgo
 		cfg := config{Language: language}
 		built = &app{cx: cx, cfg: cfg,
 			st:          &store{dir: home, path: filepath.Join(home, "config.json"), c: &cfg},
-			settingsRev: core.NewSignal(cx, 0), piUpdate: core.NewSignal(cx, piUpdateState{}), toaster: ui.NewToaster(cx),
+			settingsRev: core.NewSignal(cx, 0), piUpdate: core.NewSignal(cx, piUpdateState{}), piInstall: core.NewSignal(cx, piInstallState{}), toaster: ui.NewToaster(cx),
 			externalEditors: core.NewSignalFunc(cx, []extEditor(nil), nil),
 			env: core.NewSignalFunc(cx, envInfo{PiPath: "pi", PiVersion: "test", SessionsDir: home,
 				WSL: []wslDistro{
@@ -190,7 +190,7 @@ func TestSettingsEnvironmentPiStates(t *testing.T) {
 		screen.Screenshot("settings-runtime-pi-custom")
 	}
 	screen.Press("id:pi-auto")
-	screen.WaitFor("text:从 PATH 自动检测", 5*time.Second)
+	screen.WaitFor("text:自动检测本机程序", 5*time.Second)
 	screen.WaitFor("text:pi fixture-1.2.3", 5*time.Second)
 	screen.WaitUntil(5*time.Second, func() bool {
 		raw, err := os.ReadFile(built.st.path)
