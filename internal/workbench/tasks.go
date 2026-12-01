@@ -601,8 +601,9 @@ func (a *app) editTask(id string) {
 	a.taskFormOpen.Set(true)
 }
 
-// saveTaskForm validates the editor and writes the task.
-func (a *app) saveTaskForm() {
+// saveTaskForm validates the editor and writes the task. presets is the list
+// the form last read; the UI never reads preset files here.
+func (a *app) saveTaskForm(presets []acpPreset) {
 	name := strings.TrimSpace(a.taskName.GetUntracked())
 	cron := strings.TrimSpace(a.taskCron.GetUntracked())
 	prompt := strings.TrimSpace(a.taskPrompt.GetUntracked())
@@ -638,13 +639,14 @@ func (a *app) saveTaskForm() {
 				preset = ws.ACPPreset
 			}
 		}
-		if preset == "" {
-			list := a.acpPresetList()
-			if len(list) > 0 {
-				preset = list[0].ID
-			}
+		if preset == "" && len(presets) > 0 {
+			preset = presets[0].ID
 		}
-		if a.acpPresetByID(preset) == nil {
+		found := false
+		for _, p := range presets {
+			found = found || p.ID == preset
+		}
+		if !found {
 			a.taskErr.Set(apptext.T("ACP 后端要选一个预设。"))
 			return
 		}

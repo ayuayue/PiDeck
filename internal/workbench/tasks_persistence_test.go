@@ -31,7 +31,7 @@ func TestTaskFormSaveFailurePreservesDraftAndSavedTasks(t *testing.T) {
 				a.taskBackend.Set("pi")
 				a.taskName.Set("original")
 				a.taskPrompt.Set("original prompt")
-				a.saveTaskForm()
+				a.saveTaskForm(nil)
 			})
 			screen.Settle()
 			original := a.taskList()
@@ -51,7 +51,7 @@ func TestTaskFormSaveFailurePreservesDraftAndSavedTasks(t *testing.T) {
 				a.taskName.Set("new draft")
 				a.taskPrompt.Set("new prompt")
 				st.dir = blocked
-				a.saveTaskForm()
+				a.saveTaskForm(nil)
 			})
 			screen.Settle()
 			if a.taskErr.GetUntracked() == "" {
@@ -75,7 +75,7 @@ func TestTaskFormSaveFailurePreservesDraftAndSavedTasks(t *testing.T) {
 			}
 			screen.Post(func() {
 				st.dir = dir
-				a.saveTaskForm()
+				a.saveTaskForm(nil)
 			})
 			screen.Settle()
 			var saved tasksFile

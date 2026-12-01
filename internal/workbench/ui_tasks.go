@@ -171,8 +171,17 @@ func (a *app) openTaskRunSession(run taskRun) {
 	a.selectSession(s)
 }
 
-// taskFormDialog edits one task.
+// taskFormDialog edits one task. Its preset and agent choices are read off the
+// UI thread each time the form opens; saving waits for the current presets.
 func (a *app) taskFormDialog() core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		presets := a.acpPresetChoices(cx, func() bool { return a.taskFormOpen.Get() && a.taskBackend.Get() == "acp" })
+		agents := a.agentFileChoices(cx, a.taskFormOpen.Get)
+		return a.taskFormBody(presets, agents)
+	})
+}
+
+func (a *app) taskFormBody(presets *core.Resource[[]acpPreset], agents *core.Resource[agentFileSnapshot]) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		_ = a.taskRev.Get()
@@ -215,20 +224,35 @@ func (a *app) taskFormDialog() core.Node {
 			chip(func() bool { return a.taskBackend.Get() == "acp" }, "ACP", "task-backend-acp",
 				func() { a.taskBackend.Set("acp") }),
 		)
-		var presetChips []core.Node
-		for _, p := range a.acpPresetList() {
-			preset := p
-			presetChips = append(presetChips, chip(func() bool { return a.taskPreset.Get() == preset.ID },
-				preset.Name, "task-preset-"+preset.ID, func() { a.taskPreset.Set(preset.ID) }))
+		loadingChip := func() core.Node {
+			return ui.Text(apptext.T("正在读取…"), 10.5, ui.Regular, colors.Muted)
 		}
-		var personaChips []core.Node
-		personaChips = append(personaChips, chip(func() bool { return a.taskPersona.Get() == "" },
-			"不使用", "task-persona-none", func() { a.taskPersona.Set("") }))
-		for _, p := range a.agentList() {
-			agent := p
-			personaChips = append(personaChips, chip(func() bool { return a.taskPersona.Get() == agent.ID },
-				agent.Name, "task-persona-"+agent.ID, func() { a.taskPersona.Set(agent.ID) }))
+		presetChips := func() []core.Node {
+			if presets.Loading() {
+				return []core.Node{loadingChip()}
+			}
+			var out []core.Node
+			for _, p := range acpPresetOptions(presets) {
+				preset := p
+				out = append(out, chip(func() bool { return a.taskPreset.Get() == preset.ID },
+					preset.Name, "task-preset-"+preset.ID, func() { a.taskPreset.Set(preset.ID) }))
+			}
+			return out
 		}
+		personaChips := func() []core.Node {
+			out := []core.Node{chip(func() bool { return a.taskPersona.Get() == "" },
+				"不使用", "task-persona-none", func() { a.taskPersona.Set("") })}
+			if agents.Loading() {
+				return append(out, loadingChip())
+			}
+			for _, p := range a.agentOptions(agents) {
+				agent := p
+				out = append(out, chip(func() bool { return a.taskPersona.Get() == agent.ID },
+					agent.Name, "task-persona-"+agent.ID, func() { a.taskPersona.Set(agent.ID) }))
+			}
+			return out
+		}
+		presetsLoading := func() bool { return a.taskBackend.Get() == "acp" && presets.Loading() }
 		errText := a.taskErr.Get()
 
 		return ui.Dialog{
@@ -270,11 +294,15 @@ func (a *app) taskFormDialog() core.Node {
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4}, Children: append([]core.Node{
 						ui.Text(apptext.T("后端"), 9.5, ui.Regular, colors.Muted)}, backendChips...)},
 					core.Show{When: func() bool { return a.taskBackend.Get() == "acp" }, Then: func(*core.Scope) core.Node {
-						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
-							Children: append([]core.Node{ui.Text(apptext.T("ACP 预设"), 9.5, ui.Regular, colors.Muted)}, presetChips...)}
+						return core.Dynamic(func(*core.Scope) core.Node {
+							return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4},
+								Children: append([]core.Node{ui.Text(apptext.T("ACP 预设"), 9.5, ui.Regular, colors.Muted)}, presetChips()...)}
+						})
 					}},
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4}, Children: append([]core.Node{
-						ui.Text(apptext.T("智能体"), 9.5, ui.Regular, colors.Muted)}, personaChips...)},
+					core.Dynamic(func(*core.Scope) core.Node {
+						return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 4}, Children: append([]core.Node{
+							ui.Text(apptext.T("智能体"), 9.5, ui.Regular, colors.Muted)}, personaChips()...)}
+					}),
 					core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 						ui.Text(apptext.T("任务提示词"), 10.5, ui.Medium, colors.Muted),
 						core.Input{Value: a.taskPrompt.Get, OnChange: a.taskPrompt.Set, Multiline: true,
@@ -299,7 +327,7 @@ func (a *app) taskFormDialog() core.Node {
 					ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 						OnPress: func() { a.taskFormOpen.Set(false) }},
 					ui.Button{Text: apptext.T("保存任务"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "task-save",
-						OnPress: a.saveTaskForm},
+						Busy: presetsLoading, OnPress: func() { a.saveTaskForm(acpPresetOptions(presets)) }},
 				}},
 			}}},
 		}

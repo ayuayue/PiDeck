@@ -62,7 +62,7 @@ func TestTaskFavoritesAgentWindows(t *testing.T) {
 	built.taskProject.Set(workspace)
 	built.taskBackend.Set("pi")
 	built.taskEnabled.Set(true)
-	built.saveTaskForm()
+	built.saveTaskForm(nil)
 	screen.Advance(100 * time.Millisecond)
 	list := built.taskList()
 	if len(list) != 1 || list[0].Name != "每日整理" || list[0].Cron != "0 9 * * *" {
@@ -80,7 +80,7 @@ func TestTaskFavoritesAgentWindows(t *testing.T) {
 		t.Errorf("the form edits %q after saving, want %q", got, list[0].ID)
 	}
 	built.taskName.Set("每日整理（二）")
-	built.saveTaskForm()
+	built.saveTaskForm(nil)
 	if got := built.taskList(); len(got) != 1 || got[0].Name != "每日整理（二）" {
 		t.Fatalf("saving twice produced %+v", got)
 	}
@@ -94,7 +94,7 @@ func TestTaskFavoritesAgentWindows(t *testing.T) {
 	built.editTask(list[0].ID)
 	built.taskBackend.Set("acp")
 	built.taskPreset.Set("claude")
-	built.saveTaskForm()
+	built.saveTaskForm(built.acpPresetList())
 	list = built.taskList()
 	if len(list) != 1 || list[0].Backend != "acp" || list[0].ACPPreset != "claude" {
 		t.Fatalf("ACP task = %+v", list)
