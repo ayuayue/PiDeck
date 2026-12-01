@@ -300,7 +300,7 @@ func (a *app) addImportedSession(m sessionMeta) {
 	s.title.Set(m.Title)
 	s.updated.Set(m.Updated)
 	s.File = m.File
-	ws.Expanded.Set(true)
+	a.setProjectExpanded(ws, true)
 	ws.Sessions.Update(func(ss []*session) []*session {
 		out := []*session{s}
 		for _, x := range ss {

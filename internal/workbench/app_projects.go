@@ -101,7 +101,7 @@ func (a *app) addWorkspaceFor(t target, path, name string) {
 		return
 	}
 	if ws := a.workspaceFor(t, path); ws != nil {
-		ws.Expanded.Set(true)
+		a.setProjectExpanded(ws, true)
 		a.activeWS.Set(projectWireKey(ws))
 		if !t.remote() {
 			a.files.watch(path)
@@ -262,6 +262,7 @@ func (a *app) setAllProjectsExpanded(open bool) {
 			ws.Expanded.Set(open)
 		}
 	}
+	a.saveProjectFolds()
 }
 
 // removeAllProjects takes every project off the rail once the user

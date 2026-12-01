@@ -65,6 +65,7 @@ func (a *app) tabBar() core.Node {
 					}),
 				}},
 			}},
+			a.tabsMenu(),
 			core.View{TestID: "tab-bar-drag", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style: core.Style{FlexGrow: 1, FlexShrink: 1, Height: core.Pct(100), MinWidth: core.Pt(0)}},
 			a.sessionToolbar(),
@@ -176,13 +177,43 @@ func (a *app) tabMenuItems(id func() string) []core.Node {
 			return a.menuRow(a.cx, lucide.X, "关闭标签页", "", false, func() { a.closeTab(id()) })
 		}},
 		ui.Submenu{Text: apptext.T("关闭多个标签"), Icon: lucide.PanelsTopLeft, Back: apptext.T("关闭多个标签"), TestID: "session-close-tabs-menu",
-			Children: []core.Node{
-				a.menuRow(a.cx, lucide.X, "关闭其他标签", "", false, func() { a.closeOtherTabs(id()) }),
-				a.menuRow(a.cx, lucide.X, "关闭左侧标签", "", false, func() { a.closeTabsLeft(id()) }),
-				a.menuRow(a.cx, lucide.X, "关闭右侧标签", "", false, func() { a.closeTabsRight(id()) }),
-				a.menuRow(a.cx, lucide.X, "关闭非活动标签", "", false, func() { a.closeInactiveTabs(id()) }),
-				a.menuRow(a.cx, lucide.X, "关闭全部标签", "", false, func() { a.closeAllTabs() }),
-			}},
+			Children: a.tabCloseItems(id)},
 		a.menuSeparator(a.cx),
 	}, a.sessionMenuItems(sess)...)
+}
+
+// tabCloseItems closes several tabs at once, relative to the tab id names:
+// by their place in the bar or by the project they belong to.
+func (a *app) tabCloseItems(id func() string) []core.Node {
+	return []core.Node{
+		a.menuRow(a.cx, lucide.X, "关闭其他标签", "", false, func() { a.closeOtherTabs(id()) }),
+		a.menuRow(a.cx, lucide.X, "关闭左侧标签", "", false, func() { a.closeTabsLeft(id()) }),
+		a.menuRow(a.cx, lucide.X, "关闭右侧标签", "", false, func() { a.closeTabsRight(id()) }),
+		a.menuRow(a.cx, lucide.X, "关闭非活动标签", "", false, func() { a.closeInactiveTabs(id()) }),
+		a.menuSeparator(a.cx),
+		a.menuRow(a.cx, lucide.Folder, "关闭本项目的标签", "", false, func() { a.closeProjectTabs(id(), false) }),
+		a.menuRow(a.cx, lucide.Folders, "关闭其他项目的标签", "", false, func() { a.closeProjectTabs(id(), true) }),
+		a.menuSeparator(a.cx),
+		a.menuRow(a.cx, lucide.X, "关闭全部标签", "", false, func() { a.closeAllTabs() }),
+	}
+}
+
+// tabsMenu is the bar's own entry to the batch actions, so they do not
+// hide behind a right click: closing several tabs, relative to the one in
+// front, and the session manager, which archives or deletes many at once.
+func (a *app) tabsMenu() core.Node {
+	return core.Show{When: func() bool { return len(a.tabs.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
+		id := func() string { return a.activeID.GetUntracked() }
+		project := func() *workspace {
+			if s := a.byID[id()]; s != nil {
+				return a.workspaceFor(s.Target, s.WS)
+			}
+			return nil
+		}
+		items := append(a.tabCloseItems(id), a.menuSeparator(a.cx),
+			a.menuRow(a.cx, lucide.ListChecks, "会话管理…", "", false, func() { a.openSessionManager(project(), false) }))
+		return ui.Menu{Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "tabs-menu",
+			Trigger:  ui.Button{Icon: lucide.PanelsTopLeft, Label: apptext.T("管理标签页"), Variant: ui.ButtonGhost, Side: 28, IconSize: 14},
+			Children: items}
+	}}
 }

@@ -145,6 +145,39 @@ func (a *app) saveProjects() {
 	a.bumpSettings()
 }
 
+// setProjectExpanded opens or folds a project in the rail and keeps it
+// that way for the next start.
+func (a *app) setProjectExpanded(ws *workspace, open bool) {
+	if ws == nil || ws.Expanded.GetUntracked() == open {
+		return
+	}
+	ws.Expanded.Set(open)
+	a.saveProjectFolds()
+}
+
+// saveProjectFolds writes which projects are open in the rail. Unlike
+// saveProjects it only touches that one field: a fold changes nothing
+// else about the projects, so nothing else needs to redraw.
+func (a *app) saveProjectFolds() {
+	open := map[string]bool{}
+	for _, w := range a.workspaces.GetUntracked() {
+		open[w.Target.key()+"|"+cleanTargetPath(w.Target, w.Path)] = w.Expanded.GetUntracked()
+	}
+	write := func(c *config) {
+		for i := range c.Workspaces {
+			w := &c.Workspaces[i]
+			t := parseTarget(w.Target)
+			if v, ok := open[t.key()+"|"+cleanTargetPath(t, w.Path)]; ok {
+				w.Expanded = v
+			}
+		}
+	}
+	write(&a.cfg)
+	if a.st != nil {
+		a.st.edit(write)
+	}
+}
+
 // projectGroupKey is the run a dragged project moves within: the pinned group
 // or the named group it belongs to, since the rail shows those apart.
 func projectGroupKey(w *workspace) string {

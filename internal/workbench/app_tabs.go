@@ -73,9 +73,7 @@ func (a *app) selectSession(s *session) {
 	a.activeID.Set(s.ID)
 	if ws := a.workspaceFor(s.Target, s.WS); ws != nil {
 		a.activeWS.Set(projectWireKey(ws))
-		if !ws.Expanded.GetUntracked() {
-			ws.Expanded.Set(true)
-		}
+		a.setProjectExpanded(ws, true)
 	} else {
 		a.activeWS.Set("")
 	}
@@ -96,7 +94,7 @@ func (a *app) openWorkspaceKey(key string) {
 		if ws.Target.key()+"|"+ws.Path != key {
 			continue
 		}
-		ws.Expanded.Set(true)
+		a.setProjectExpanded(ws, true)
 		a.activeWS.Set(projectWireKey(ws))
 		if list := ws.Sessions.GetUntracked(); len(list) > 0 {
 			a.selectSession(list[0])
@@ -263,6 +261,20 @@ func (a *app) closeTabsLeft(id string) {
 	}
 	for _, t := range tabs[:ix] {
 		a.closeTab(t)
+	}
+}
+
+// closeProjectTabs closes the tabs of the sessions in one tab's project,
+// or with others set, the tabs of every other project.
+func (a *app) closeProjectTabs(id string, others bool) {
+	key := sessionProjectKey(a.byID[id])
+	if key == "" {
+		return
+	}
+	for _, t := range a.tabBarOrder() {
+		if (sessionProjectKey(a.byID[t]) == key) != others {
+			a.closeTab(t)
+		}
 	}
 }
 

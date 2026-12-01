@@ -557,7 +557,7 @@ func newApp(cx *core.Scope) *app {
 		ws := &workspace{Path: wc.Path, Name: wc.Name, Group: wc.Group, Pinned: wc.Pinned, Added: wc.Added,
 			Chat:      wc.Chat,
 			Target:    parseTarget(wc.Target),
-			Expanded:  core.NewSignal(cx, wc.Expanded || len(byKey[parseTarget(wc.Target).key()+"|"+pathKey(wc.Path)]) > 0),
+			Expanded:  core.NewSignal(cx, wc.Expanded),
 			Sessions:  core.NewSignalFunc(cx, []*session{}, nil),
 			Pi:        core.NewSignalFunc(cx, []*session(nil), nil),
 			PiOpen:    core.NewSignal(cx, false),
