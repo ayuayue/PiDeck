@@ -257,8 +257,7 @@ func TestResendTurn(t *testing.T) {
 	app.WaitUntil(30*time.Second, func() bool { return len(app.Query("text:hello")) >= 2 })
 }
 
-// TestACPChangeSummary folds the turn's edited files into a row and opens
-// one from it in the editor.
+// TestACPChangeSummary offers an explicit edit action on a changed file.
 func TestACPChangeSummary(t *testing.T) {
 	if testing.Short() || nsgotest.Target() != "" {
 		t.Skip("driven headless; a platform run is for pixels")
@@ -268,7 +267,7 @@ func TestACPChangeSummary(t *testing.T) {
 	waitApp(app, "id:turn-changes", 60*time.Second)
 	app.Press("id:turn-changes")
 	app.WaitFor("id:turn-change-0", 5*time.Second)
-	app.Press("id:turn-change-0")
+	app.Press("id:turn-change-edit-0")
 	app.WaitFor("id:editor-close", 10*time.Second)
 	waitApp(app, "text:EDITED-CONTENT", 10*time.Second)
 }

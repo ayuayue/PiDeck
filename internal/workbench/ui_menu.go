@@ -417,8 +417,9 @@ func modelLabel(m modelInfo) string {
 	return name
 }
 
-// projectMenu switches the session's project from the composer.
+// projectMenu selects a project before the conversation starts.
 func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
+	locked := func() bool { return !s.loaded.Get() || len(s.turns.Get()) > 0 }
 	trigger := core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		name := apptext.T("选择项目")
@@ -437,7 +438,11 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 				return core.Style{Padding: core.Symmetric(0, 3), CornerRadius: 3, Background: colors.Inset(), FlexShrink: 0}
 			}, Children: []core.Node{ui.Text(badge, viewkit.PanelMicroSize, ui.Medium, colors.Faint)}})
 		}
-		return core.View{OnPress: func(core.PressEvent) { open.Update(func(v bool) bool { return !v }) },
+		return core.View{OnPress: func(core.PressEvent) {
+			if !locked() {
+				open.Update(func(v bool) bool { return !v })
+			}
+		}, Disabled: locked,
 			Role: core.RoleButton, Label: apptext.T("项目"), TestID: "project-chip",
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(24), MinWidth: core.Pt(0), FlexShrink: 1,
@@ -454,6 +459,10 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 			sel := func() bool { return a.activeWS.Get() == projectWireKey(w) }
 			rows = append(rows, core.View{
 				OnPress: func(core.PressEvent) {
+					if locked() {
+						open.Set(false)
+						return
+					}
 					a.activeWS.Set(projectWireKey(w))
 					if !w.Target.remote() {
 						a.files.watch(w.Path)
@@ -478,8 +487,13 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 		}
 		rows = append(rows, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Edges{Top: 4, Bottom: 4}}, StyleFunc: ui.Filled(colors.Line)})
 		rows = append(rows, core.View{
-			OnPress: func(core.PressEvent) { open.Set(false); a.pickNative("workspace") },
-			Role:    core.RoleButton, Label: apptext.T("添加项目"),
+			OnPress: func(core.PressEvent) {
+				open.Set(false)
+				if !locked() {
+					a.pickNative("workspace")
+				}
+			},
+			Role: core.RoleButton, Label: apptext.T("添加项目"),
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(30),
 					Padding: core.Symmetric(0, 8), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
@@ -495,8 +509,15 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 		}
 		return core.View{Style: core.Style{Width: core.Pt(268)}, Children: []core.Node{core.View{Style: core.Style{Gap: 1}, Children: rows}}}
 	}, "project-menu")
+	picker.Open = func() bool { return open.Get() && !locked() }
+	picker.OnOpenChange = func(v bool, _ base.Reason) { open.Set(v && !locked()) }
 	picker.Style = core.Style{FlexShrink: 1, MinWidth: core.Pt(0)}
-	return picker
+	return core.Dynamic(func(*core.Scope) core.Node {
+		if locked() {
+			return trigger
+		}
+		return picker
+	})
 }
 
 // sessionMenuItems is a session's right-click menu, shared by the sessions

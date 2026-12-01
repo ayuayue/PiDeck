@@ -49,23 +49,6 @@ func (a *app) activityRow(item activityItem, colors ui.Colors) core.Node {
 	}
 }
 
-// activityViewSwitch picks the activity column's view: the sessions at
-// work now, or the ones that changed last.
-func (a *app) activityViewSwitch() core.Node {
-	return core.Dynamic(func(*core.Scope) core.Node {
-		live, recent := ui.ButtonSecondary, ui.ButtonGhost
-		if a.activityView.Get() == activityViewRecent {
-			live, recent = recent, live
-		}
-		return core.View{Style: core.Style{Direction: core.Row, Gap: 2, Padding: core.Symmetric(2, 4)}, Children: []core.Node{
-			ui.Button{Text: apptext.T("进行中"), Icon: lucide.Activity, Variant: live, Size: ui.SizeSmall, TestID: "activity-view-live",
-				OnPress: func() { a.setActivityView(activityViewLive) }},
-			ui.Button{Text: apptext.T("最近"), Icon: lucide.Clock, Variant: recent, Size: ui.SizeSmall, TestID: "activity-view-recent",
-				OnPress: func() { a.setActivityView(activityViewRecent) }},
-		}}
-	})
-}
-
 // railRecent lists the sessions that changed last, newest first, a page
 // of recentPageSize at a time out of at most recentLimit.
 func (a *app) railRecent() core.Node {

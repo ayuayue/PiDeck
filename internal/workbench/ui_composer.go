@@ -24,11 +24,12 @@ type composerChip struct {
 	Icon func() *core.SVG
 	// Label is the chip's words; Name is what assistive technology reads
 	// for a chip of a glyph alone.
-	Label   func() string
-	Name    string
-	TestID  string
-	Caret   bool
-	OnPress func()
+	Label    func() string
+	Name     string
+	TestID   string
+	Caret    bool
+	Disabled func() bool
+	OnPress  func()
 }
 
 // node draws the chip where the row lays it out.
@@ -56,7 +57,7 @@ func (c composerChip) node() core.Node {
 					c.OnPress()
 				}
 			},
-			Role: core.RoleButton, Label: label, TestID: c.TestID,
+			Role: core.RoleButton, Label: label, TestID: c.TestID, Disabled: c.Disabled,
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: 0,
 					Padding: core.Symmetric(0, 7), CornerRadius: 7, Transition: viewkit.PressMotion,
@@ -146,16 +147,20 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 		}
 		trigger := core.Dynamic(func(cx *core.Scope) core.Node {
 			s.uiSeq.Get()
+			_ = s.turns.Get()
+			locked := a.backendLocked(s)
 			return hintOf(func() string {
 				if a.backendLocked(s) {
 					return apptext.T("后端 · %s（会话开始后不能再换）", label())
 				}
 				return apptext.T("后端 · %s（点一下换）", label())
-			}, composerChip{Icon: icon, Label: label, Caret: true, TestID: "backend-picker", OnPress: func() {
-				s.backendOpen.Update(func(v bool) bool { return !v })
+			}, composerChip{Icon: icon, Label: label, Caret: !locked, Disabled: func() bool { return locked }, TestID: "backend-picker", OnPress: func() {
+				if !a.backendLocked(s) {
+					s.backendOpen.Update(func(v bool) bool { return !v })
+				}
 			}}.node())
 		})
-		return a.popoverCard(s.backendOpen, core.PlaceTop, core.AlignStart, 268, trigger, func(cx *core.Scope) core.Node {
+		picker := a.popoverCard(s.backendOpen, core.PlaceTop, core.AlignStart, 268, trigger, func(cx *core.Scope) core.Node {
 			locked := a.backendLocked(s)
 			rows := []core.Node{
 				composerPanelTitle(cx, apptext.T("后端")),
@@ -184,6 +189,17 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 				Style: core.Style{FontSize: 10.5, LineHeight: 15, Padding: core.Symmetric(2, 8)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)})
 			return core.View{Style: core.Style{Gap: 1}, Children: rows}
 		}, "backend-menu")
+		picker.Open = func() bool {
+			_ = s.turns.Get()
+			return s.backendOpen.Get() && !a.backendLocked(s)
+		}
+		return core.Dynamic(func(*core.Scope) core.Node {
+			_ = s.turns.Get()
+			if a.backendLocked(s) {
+				return trigger
+			}
+			return picker
+		})
 	})
 }
 

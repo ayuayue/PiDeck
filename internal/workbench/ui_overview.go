@@ -296,6 +296,8 @@ func sessionChanges(turns []turn) []fileChange {
 				out[ix].Added += c.Added
 				out[ix].Removed += c.Removed
 				out[ix].Count += c.Count
+				out[ix].Patch = c.Patch + out[ix].Patch
+				out[ix].Missing += c.Missing
 				continue
 			}
 			at[c.Path] = len(out)
@@ -335,7 +337,7 @@ func (a *app) overviewChanges(s *session) core.Node {
 		for i, c := range shown {
 			change := c
 			row := core.View{
-				OnPress: func(core.PressEvent) { a.openChangedFile(s, change.Path) },
+				OnPress: func(core.PressEvent) { a.openChangedFile(s, change) },
 				Role:    core.RoleButton, Label: apptext.T("打开 ") + change.Path, TestID: "overview-change-" + strconv.Itoa(i),
 				StyleFunc: func() core.Style {
 					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(24),

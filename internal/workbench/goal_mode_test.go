@@ -3,6 +3,7 @@
 package workbench
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -75,6 +76,78 @@ func TestGoalContinuationKeepsObjective(t *testing.T) {
 	}
 	if s.goalRounds != 2 {
 		t.Fatalf("rounds=%d, want 2", s.goalRounds)
+	}
+}
+
+func TestGoalExitResetsFollowingPrompts(t *testing.T) {
+	for _, exit := range []string{"completed", "cleared", "restored", "persona"} {
+		t.Run(exit, func(t *testing.T) {
+			a, screen, s := newAskApp(t)
+			objective, answer := "优化登录页", "验证通过。\n"+goalDoneMark
+			screen.Post(func() {
+				a.setAgentMode(s, modeGoal)
+				s.goalText, s.goalRounds = objective, 1
+				s.turns.Set([]turn{{ID: "goal", Prompt: objective, sourcePrompt: goalPrompt(objective),
+					Goal: true, Final: answer, Status: chat.Completed}})
+				switch exit {
+				case "cleared":
+					a.setAgentMode(s, modeNormal)
+				case "restored":
+					a.setAgentMode(s, modeNormal)
+					// Reload a legacy prompt in another language: local Goal flags
+					// do not survive reconstruction from the backend's history.
+					legacy := "When done, write only 目标已完成 on the last line; if blocked, write 需要你的决定: ….\n\nGoal:\n" + objective
+					prompt, _ := json.Marshal(legacy)
+					final, _ := json.Marshal(answer)
+					s.turns.Set(turnsFromMessages([]piMessage{{Role: "user", Content: prompt}, {Role: "assistant", Content: final}}))
+				default:
+					a.onGoalTurn(appEvent{Session: s, Data: map[string]string{"status": "completed", "answer": answer}})
+				}
+				if exit == "persona" {
+					s.personaID = "review"
+				}
+				s.starting = true // record the prompt without launching a backend
+			})
+			screen.Settle()
+			if modeOf(s) != modeNormal || s.goalText != "" {
+				t.Fatal("the goal did not leave goal mode")
+			}
+			for round := 1; round <= 2; round++ {
+				request := fmt.Sprintf("普通问题 %d", round)
+				screen.Post(func() { a.submitTurn(s, request, nil, false) })
+				screen.WaitUntil(5*time.Second, func() bool {
+					ts := s.turns.GetUntracked()
+					return len(ts) == round+1 && ts[round].sourcePrompt != ""
+				})
+				ts := s.turns.GetUntracked()
+				got := ts[round]
+				if !strings.Contains(got.sourcePrompt, "当前已退出目标模式。") ||
+					!strings.Contains(got.sourcePrompt, "此前的自动续轮和固定结尾要求已失效") || !strings.HasSuffix(got.sourcePrompt, request) {
+					t.Fatalf("normal round %d did not revoke the historical goal instructions: %q", round, got.sourcePrompt)
+				}
+				if got.Goal || got.Prompt != request || ts[0].Final != answer {
+					t.Fatal("mode reset changed the visible prompt, original answer or turn kind")
+				}
+				screen.Post(func() {
+					s.pendingPrompt, s.waiters = nil, nil
+					a.finishTurn(s, got.ID, chat.Completed, "")
+				})
+				screen.Settle()
+			}
+			// A newly selected goal still uses its own completion protocol.
+			screen.Post(func() {
+				s.personaID = ""
+				a.setAgentMode(s, modeGoal)
+				a.submitTurn(s, "新的目标", nil, false)
+			})
+			screen.Settle()
+			ts := s.turns.GetUntracked()
+			got := ts[len(ts)-1]
+			if !got.Goal || strings.Contains(got.sourcePrompt, "当前已退出目标模式。") ||
+				!strings.Contains(got.sourcePrompt, "这些规则只适用于当前目标") {
+				t.Fatalf("new goal did not retain scoped completion instructions: %q", got.sourcePrompt)
+			}
+		})
 	}
 }
 

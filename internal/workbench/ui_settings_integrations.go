@@ -102,7 +102,7 @@ func (a *app) settingsIntegrations() core.Node {
 						ui.Button{Text: apptext.T("管理智能体…"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "agents-open",
 							OnPress: func() { a.openAgentManager() }}),
 					setDivider(),
-					setRow("收藏夹", "回复保存为正文快照，会话保存为引用；写进数据目录 favorites.json。",
+					setRow("收藏夹", "消息保存为正文快照，会话保存为引用；写进数据目录 favorites.json。",
 						ui.Button{Text: apptext.T("打开收藏夹…"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "favorites-open",
 							OnPress: func() { a.openFavorites() }}),
 				),

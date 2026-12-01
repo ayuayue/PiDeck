@@ -107,6 +107,9 @@ func (a *app) pendingTurnCurrent(s *session, pending *pendingTurnPrompt) bool {
 // prepareTurnPrompt reads only captured file/plugin inputs off the UI thread.
 // An ordinary prompt has nothing to read and takes the immediate path.
 func (a *app) prepareTurnPrompt(s *session, pending *pendingTurnPrompt, text string, images []remotewire.Image, plan, goal bool) {
+	if !goal {
+		text = goalExitPrompt(text, s.turns.GetUntracked())
+	}
 	publish := func(text string) {
 		if !a.pendingTurnCurrent(s, pending) {
 			if s.pendingPrompt == pending {

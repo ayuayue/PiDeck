@@ -321,6 +321,8 @@ func (a *app) turnActions(s *session, t func() turn, image func(bool, bool), now
 					ui.MenuItem{Text: apptext.T("分享图片（含过程）"), Icon: lucide.Image, TestID: "turn-share-image-all", OnSelect: func() { image(true, true) }},
 				}},
 		}},
+		chat.IconAction{Label: apptext.T("收藏这条回复"), Icon: lucide.Star, TestID: "turn-favorite",
+			OnPress: func() { a.favoriteReply(s, t()) }},
 		a.turnMeta(t, now),
 	}
 }
@@ -331,10 +333,13 @@ func (a *app) promptActions(s *session, t func() turn) core.Node {
 		When: func() bool { tt := t(); return !tt.running() && (tt.Prompt != "" || len(tt.Images) > 0) },
 		Then: func(*core.Scope) core.Node {
 			return core.View{TestID: "prompt-actions",
-				Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 2, Padding: core.Edges{Right: 2}},
+				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyEnd, MinWidth: core.Pt(0), Gap: 2, Padding: core.Edges{Right: 2}},
 				Children: []core.Node{
 					chat.IconAction{Label: apptext.T("复制提问"), Icon: lucide.Copy, TestID: "prompt-copy",
 						OnPress: func() { a.copyText(t().Prompt, "提问") }},
+					chat.IconAction{Label: apptext.T("收藏这条消息"), Icon: lucide.Star, TestID: "prompt-favorite",
+						Disabled: func() bool { return strings.TrimSpace(t().Prompt) == "" },
+						OnPress:  func() { a.favoritePrompt(s, t()) }},
 					chat.IconAction{Label: apptext.T("修改提问"), Icon: lucide.PencilLine, TestID: "prompt-edit",
 						Disabled: func() bool { return t().Prompt == "" }, OnPress: func() { a.editTurnPrompt(s, t()) }},
 					chat.IconAction{Label: apptext.T("删除这一轮"), Icon: lucide.Trash, TestID: "prompt-delete",

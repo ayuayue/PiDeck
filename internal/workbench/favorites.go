@@ -2,8 +2,8 @@
 
 package workbench
 
-// Favorites: local snapshots of an answer, and references to a session.
-// A saved answer keeps its text even when the session file is gone; a
+// Favorites: local snapshots of a message, and references to a session.
+// A saved message keeps its text even when the session file is gone; a
 // saved session only keeps its id, so clicking it goes back to the live
 // conversation. Everything lives in favorites.json beside the config.
 
@@ -142,6 +142,23 @@ func (a *app) favoriteReply(s *session, tt turn) {
 	})
 }
 
+// favoritePrompt uses the same text snapshot format as a saved answer.
+func (a *app) favoritePrompt(s *session, tt turn) {
+	text := strings.TrimSpace(tt.Prompt)
+	if s == nil || text == "" {
+		return
+	}
+	e := favoriteEntry{Kind: favoriteReply, SessionID: s.ID, SessionTitle: s.title.GetUntracked(),
+		Project: s.WS, Prompt: tt.Prompt, Text: text}
+	a.addFavorite(e, func(added bool) {
+		if !added {
+			a.toast(ui.ToastInfo, "已经收藏过这条消息", "")
+			return
+		}
+		a.toast(ui.ToastSuccess, "已收藏消息", viewkit.FirstLine(text, 60))
+	})
+}
+
 // favoriteSession saves a reference to the conversation.
 func (a *app) favoriteSession(s *session) {
 	if s == nil {
@@ -217,7 +234,7 @@ func (a *app) openFavorite(f favoriteEntry) {
 func favoriteKindLabel(kind string) string {
 	switch kind {
 	case favoriteReply:
-		return apptext.T("回复")
+		return apptext.T("消息")
 	case favoriteSession:
 		return apptext.T("会话")
 	}

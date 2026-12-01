@@ -2,14 +2,15 @@
 
 package workbench
 
-// Checks the activity column's recent view: the newest sessions by when
-// they changed, at most twenty, ten to a page, and the view kept.
+// Checks stacked activity and recent sections, with the twenty newest
+// unarchived sessions shown ten to a page at narrow sidebar widths.
 
 import (
 	"fmt"
-	"os"
 	"testing"
 	"time"
+
+	"github.com/nsgo-dev/nsgo/core"
 )
 
 func TestActivityRecentView(t *testing.T) {
@@ -25,6 +26,7 @@ func TestActivityRecentView(t *testing.T) {
 			s.updated.Set(base.Add(time.Duration(i) * time.Minute))
 			list = append(list, s)
 		}
+		list[23].runningSig.Set(true)
 		ws.Sessions.Set(list)
 		// The newest one is archived: it must not take a place.
 		built.cfg.Archived = append(built.cfg.Archived, "s24")
@@ -43,9 +45,21 @@ func TestActivityRecentView(t *testing.T) {
 	}
 
 	screen.Post(func() { built.openRailTab(railTabActivity) })
-	screen.WaitFor("id:activity-view-recent", 5*time.Second)
-	screen.Press("id:activity-view-recent")
+	screen.WaitFor("id:activity-running-s23", 5*time.Second)
 	screen.WaitFor("id:recent-list", 5*time.Second)
+	for _, width := range []core.Points{240, 292} {
+		screen.Post(func() { built.railWidth.Set(width) })
+		screen.Settle()
+		live := screen.Find("id:activity-view-live").Bounds()
+		recent := screen.Find("id:activity-view-recent").Bounds()
+		liveList := screen.Find("id:activity-list").Bounds()
+		if live.Size.Width <= 0 || live.Origin.X != recent.Origin.X || live.Size.Width != recent.Size.Width {
+			t.Fatalf("sidebar width %v: sections must share the full width: live=%v, recent=%v", width, live, recent)
+		}
+		if recent.Origin.Y < liveList.Origin.Y+liveList.Size.Height {
+			t.Fatalf("sidebar width %v: recent heading %v must follow activity list %v", width, recent, liveList)
+		}
+	}
 	if len(screen.Query("id:recent-s23")) != 1 || len(screen.Query("id:recent-s14")) != 1 || len(screen.Query("id:recent-s13")) != 0 {
 		t.Fatal("the first page must show the ten newest, s23 to s14")
 	}
@@ -58,14 +72,11 @@ func TestActivityRecentView(t *testing.T) {
 		t.Fatal("the second page must show s13 to s04 and nothing older")
 	}
 
-	reopened, err := newStore(os.Getenv("PIDECK_V2_HOME"))
-	if err != nil {
-		t.Fatal(err)
+	screen.WaitFor("id:activity-running-s23", 5*time.Second)
+	screen.Post(func() { built.workspaceOf(project).Sessions.GetUntracked()[23].runningSig.Set(false) })
+	screen.WaitFor("text:目前没有需要处理的对话", 5*time.Second)
+	screen.WaitFor("id:recent-s13", 5*time.Second)
+	if built.recentPage.GetUntracked() != 2 {
+		t.Fatal("activity updates must keep the recent section and its selected page")
 	}
-	if view := reopened.config().ActivityView; view != activityViewRecent {
-		t.Fatalf("saved activity view = %q, want %q", view, activityViewRecent)
-	}
-	screen.Press("id:activity-view-live")
-	screen.WaitFor("id:activity-view-live", 5*time.Second)
-	screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:recent-list")) == 0 })
 }

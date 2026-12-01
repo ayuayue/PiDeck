@@ -163,17 +163,19 @@ func (a *app) railTabContent() core.Node {
 	})
 }
 
-// railActivity is the activity column: the sessions at work now, or the
-// ones that changed last, picked by a switch at its top.
+// railActivity stacks current activity above recent sessions in the rail's
+// shared scroll area, so both lists keep the full sidebar width.
 func (a *app) railActivity() core.Node {
-	return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-		a.activityViewSwitch(),
-		core.Dynamic(func(cx *core.Scope) core.Node {
-			if a.activityView.Get() == activityViewRecent {
-				return a.railRecent()
-			}
-			return a.railActivityLive()
-		}),
+	return core.View{Style: core.Style{Direction: core.Column, Gap: 4}, Children: []core.Node{
+		core.View{TestID: "activity-view-live", Children: []core.Node{
+			a.groupLabel(apptext.T("活动")),
+		}},
+		a.railActivityLive(),
+		a.railDivider(),
+		core.View{TestID: "activity-view-recent", Children: []core.Node{
+			a.groupLabel(apptext.T("最近")),
+		}},
+		a.railRecent(),
 	}}
 }
 

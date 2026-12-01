@@ -15,10 +15,10 @@ import (
 
 func TestChatMessageActions(t *testing.T) {
 	_, screen, s := chatDesignFixture(t, 0)
-	for _, id := range []string{"prompt-copy", "prompt-edit", "prompt-delete", "prompt-restore", "prompt-fork", "turn-copy", "turn-copy-menu", "turn-share"} {
+	for _, id := range []string{"prompt-copy", "prompt-favorite", "prompt-edit", "prompt-delete", "prompt-restore", "prompt-fork", "turn-copy", "turn-copy-menu", "turn-share", "turn-favorite"} {
 		screen.Find("id:" + id)
 	}
-	for _, id := range []string{"turn-edit-prompt", "turn-delete", "turn-favorite", "turn-retry", "turn-fork", "reply-action-strip"} {
+	for _, id := range []string{"turn-edit-prompt", "turn-delete", "turn-retry", "turn-fork", "reply-action-strip"} {
 		if len(screen.Query("id:"+id)) != 0 {
 			t.Errorf("reply still offers %s", id)
 		}

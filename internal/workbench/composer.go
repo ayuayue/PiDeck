@@ -155,8 +155,23 @@ func (a *app) toggleImageMode(s *session) {
 func goalPrompt(text string) string {
 	return apptext.T("这是一个需要多轮推进的目标。每轮只做当前最重要的一步，做完用一两句说明改了什么、怎么验证；") + "\n" +
 		apptext.T("没完成就不要停下等我确认，我会让你继续。") + "\n" +
-		apptext.T("全部完成时，最后一行只写「%s」；需要我决定时，最后一行写「%s：…」。", goalDoneMark, goalBlockedMark) + "\n\n" +
+		apptext.T("全部完成时，最后一行只写「%s」；需要我决定时，最后一行写「%s：…」。", goalDoneMark, goalBlockedMark) + "\n" +
+		apptext.T("这些规则只适用于当前目标；目标完成或退出目标模式后，不再自动续轮，也不再给后续回复追加目标状态行。") + "\n\n" +
 		apptext.T("目标：") + "\n" + text
+}
+
+// goalExitPrompt revokes instructions that remain in the model's history.
+// This is derived from recorded prompts, so reopening a session does not
+// depend on transient composer state or a second persisted mode flag.
+func goalExitPrompt(text string, turns []turn) string {
+	for _, t := range turns {
+		// The two control markers are language-independent, including in
+		// older prompts rebuilt from pi/ACP history without local Goal flags.
+		if t.Goal || strings.Contains(t.sourcePrompt, goalDoneMark) && strings.Contains(t.sourcePrompt, goalBlockedMark) {
+			return apptext.T("当前已退出目标模式。此前的自动续轮和固定结尾要求已失效；请按本次请求正常回答，不要自动附加「%s」或「%s」状态行。", goalDoneMark, goalBlockedMark) + "\n\n" + text
+		}
+	}
+	return text
 }
 
 // goalContinuePrompt asks for the goal's next step.
@@ -345,10 +360,17 @@ func deliveryFor(backend, chosen string) string {
 // busy, a picture in image mode.
 func (a *app) send() {
 	s := a.active()
-	if s.filesLoading() {
+	if s == nil || s.filesLoading() {
 		return
 	}
-	if s != nil && !modeOn(s, modeImage) {
+	if s.commitDraft != nil && s.commitDraft(func() {
+		if a.active() == s {
+			a.send()
+		}
+	}) {
+		return
+	}
+	if !modeOn(s, modeImage) {
 		if script, ok := shellDraft(s.draft.GetUntracked()); ok {
 			a.runShellDraft(s, script)
 			return
@@ -363,16 +385,10 @@ func (a *app) sendDraft(s *session, behavior string) {
 	if s == nil || s.filesLoading() {
 		return
 	}
-	text := strings.TrimSpace(s.draft.GetUntracked())
-	if text == "" {
-		// A voice input method draws its sentence without committing it.
-		// Send takes it as the draft instead of staying dead until Return.
-		if composing := pastedTextComposing(s); composing != "" {
-			text = composing
-			s.sentComposition = composing
-			clearComposing(s)
-		}
+	if s.commitDraft != nil && s.commitDraft(func() { a.sendDraft(s, behavior) }) {
+		return
 	}
+	text := strings.TrimSpace(s.draft.GetUntracked())
 	images := s.images.GetUntracked()
 	if text == "" && len(images) == 0 && len(pastedFiles(s)) == 0 {
 		return

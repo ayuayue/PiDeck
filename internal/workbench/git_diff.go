@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"example.com/pideck/internal/apptext"
+	"github.com/nsgo-dev/nsgo/ui"
 )
 
 // gitShowFileDiff shows a working-tree file's patch in the diff pane.
@@ -54,57 +57,46 @@ func (a *app) gitShowCommit(c gitCommit) {
 	})
 }
 
-// openChangedFile shows a file a turn changed as what changed in it: its
-// patch against the project's HEAD, in the diff pane. A project that is not
-// a Git repository, and a path outside the project, open the file itself.
-func (a *app) openChangedFile(s *session, raw string) {
-	if s == nil || raw == "" || strings.HasSuffix(raw, "…") {
+// openChangedFile shows only the patch retained in the transcript. Neither
+// committing Git nor editing the file later can rewrite a historical turn.
+func (a *app) openChangedFile(s *session, change fileChange) {
+	if s == nil || change.Path == "" {
 		return
 	}
-	if i := strings.Index(raw, " 等 "); i > 0 {
-		raw = raw[:i]
+	a.git.diffSeq++ // invalidate an in-flight working-tree diff
+	a.gitDiffHash = ""
+	a.gitDiffTitle.Set(change.Path)
+	sub := apptext.T("本轮改动")
+	if change.Patch == "" {
+		sub = apptext.T("本轮未记录原始差异；可直接打开当前文件编辑。")
+	} else if change.Missing > 0 {
+		sub = apptext.T("本轮部分差异未记录；以下仅显示已保存的修改。")
 	}
-	path := raw
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(s.WS, path)
-	}
-	a.git.diffSeq++
-	project, visit := a.git.seq, a.git.diffSeq
-	active := a.activeID.GetUntracked()
-	current := func() bool {
-		return project == a.git.seq && visit == a.git.diffSeq && active == a.activeID.GetUntracked()
-	}
-	rel, err := filepath.Rel(s.WS, path)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		if current() {
-			a.openEditorFile(s.WS, path)
-		}
+	a.gitDiffSub.Set(sub)
+	a.gitDiffPatch.Set(change.Patch)
+	a.gitDiffLoading.Set(false)
+	a.openPane(paneDiff)
+}
+
+// editChangedFile deliberately bypasses previews, keeping the diff action
+// and the current editable file separate. The editor enforces root/revision checks.
+func (a *app) editChangedFile(s *session, raw string) {
+	if s == nil || a.editor == nil || raw == "" {
 		return
 	}
-	rel = filepath.ToSlash(rel)
-	runner := gitRunner{t: s.Target, path: s.WS}
-	go func() {
-		if _, err := runner.exec(10*time.Second, "rev-parse", "--show-toplevel"); err != nil {
-			a.cx.Post(func() {
-				if current() {
-					a.openEditorFile(s.WS, path)
-				}
-			})
-			return
-		}
-		a.cx.Post(func() {
-			if !current() {
-				return
-			}
-			a.showPatch(patchRequest{
-				runner: runner, args: []string{"diff", "--no-color", "--", rel}, diffExit: true,
-				// A file the turn created has nothing behind it to diff
-				// against, so it reads as an addition.
-				addedArgs: []string{"diff", "--no-index", "--no-color", "--", "/dev/null", rel},
-				title:     rel, sub: "本轮改动", empty: "（这里没有可显示的差异）", failure: "无法读取改动：\n",
-			})
-		})
-	}()
+	if s.Target.remote() {
+		a.toast(ui.ToastInfo, "远程文件暂不支持编辑", "现在只编辑本机项目里的文件。")
+		return
+	}
+	rel, ok := toolFileRelative(s.WS, raw)
+	if !ok {
+		a.toast(ui.ToastError, "无法读取文件", filepath.Base(raw))
+		return
+	}
+	path := filepath.Join(s.WS, filepath.FromSlash(rel))
+	a.activePane.Set("")
+	a.editor.openFile(s.WS, path)
+	a.rememberFile(path)
 }
 
 // patchRequest is one patch to read and show.

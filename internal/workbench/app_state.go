@@ -397,17 +397,15 @@ type app struct {
 	// activityVisible is how many of the activity column's sessions the
 	// rail shows, 0 for the first page.
 	activityVisible *core.Signal[int]
-	// activityView is the activity column's view, activityViewLive or
-	// activityViewRecent, and recentPage the recent list's page from 1.
-	activityView *core.Signal[string]
-	recentPage   *core.Signal[int]
-	filter       *core.Signal[string]
-	sidebar      *core.Signal[bool]
-	drawer       *core.Signal[bool]
-	drawerTab    *core.Signal[string]
-	theme        *core.Signal[string]
-	uiFont       *core.Signal[string]
-	monoFont     *core.Signal[string]
+	// recentPage is the recent sessions section's page, starting at 1.
+	recentPage *core.Signal[int]
+	filter     *core.Signal[string]
+	sidebar    *core.Signal[bool]
+	drawer     *core.Signal[bool]
+	drawerTab  *core.Signal[string]
+	theme      *core.Signal[string]
+	uiFont     *core.Signal[string]
+	monoFont   *core.Signal[string]
 	// chatFont, chatLine and inputFont are the reading and writing sizes;
 	// 0 follows the built-in defaults.
 	chatFont  *core.Signal[float64]

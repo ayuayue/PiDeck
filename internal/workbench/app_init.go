@@ -47,7 +47,6 @@ func newApp(cx *core.Scope) *app {
 		overviewMore:      core.NewSignal(cx, ""),
 		activePane:        core.NewSignal(cx, ""),
 		activityVisible:   core.NewSignal(cx, 0),
-		activityView:      core.NewSignal(cx, activityViewLive),
 		recentPage:        core.NewSignal(cx, 1),
 		filter:            core.NewSignal(cx, ""),
 		sidebar:           core.NewSignal(cx, true),
@@ -536,9 +535,6 @@ func newApp(cx *core.Scope) *app {
 	}
 	if a.cfg.DrawerTab != "" {
 		a.drawerTab.Set(a.cfg.DrawerTab)
-	}
-	if a.cfg.ActivityView == activityViewRecent {
-		a.activityView.Set(activityViewRecent)
 	}
 	if a.cfg.SettingsTab != "" {
 		a.settingsTab.Set(a.cfg.SettingsTab)

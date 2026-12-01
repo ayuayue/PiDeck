@@ -9,27 +9,10 @@ import (
 
 const activityLimit = 100
 
-// The activity column's two views: the sessions at work now, and the ones
-// that changed last, a short list paged in two.
 const (
-	activityViewLive   = "live"
-	activityViewRecent = "recent"
-	recentLimit        = 20
-	recentPageSize     = 10
+	recentLimit    = 20
+	recentPageSize = 10
 )
-
-// setActivityView switches the activity column's view and remembers it.
-func (a *app) setActivityView(view string) {
-	if a.activityView.GetUntracked() == view {
-		return
-	}
-	a.activityView.Set(view)
-	a.recentPage.Set(1)
-	a.cfg.ActivityView = view
-	if a.st != nil {
-		a.st.edit(func(c *config) { c.ActivityView = view })
-	}
-}
 
 // recentSessions is the sessions that changed last, from every project and
 // the chat, newest first and at most recentLimit; archived ones stay out,

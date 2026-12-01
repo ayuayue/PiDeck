@@ -22,6 +22,8 @@ func TestComposerMetricSpec(t *testing.T) {
 		{"tokens,turns", "turns,tokens"},
 		{" turns , cache ", "turns,cache"},
 		{"turns,bogus", "turns"},
+		{"turns,elapsed,tokens", "turns,tokens"},
+		{"elapsed", composerMetricsNone},
 		{",", composerMetricsNone},
 	}
 	for _, c := range cases {
@@ -61,6 +63,7 @@ func TestComposerFooterMetrics(t *testing.T) {
 	}
 	built, screen, sess := startNativeSurfaceApp(t)
 	onNativeUI(t, screen, built, func() {
+		built.footerMetrics.Set(composerMetricsDefault + ",elapsed")
 		sess.stats.Set(sessionStats{Known: true, UserMessages: 3, AssistantMessages: 7, ToolCalls: 12,
 			ContextTokens: 122000, ContextWindow: 272000, ContextPercent: 44.8,
 			Tokens: usageInfo{Input: 128000, Output: 9000, CacheRead: 420000, CacheWrite: 33000, Total: 590000}})
@@ -78,6 +81,13 @@ func TestComposerFooterMetrics(t *testing.T) {
 	if got := screen.Query("text:上下文 45%"); len(got) != 0 {
 		t.Fatalf("context group shows by default: %d nodes", len(got))
 	}
+	onNativeUI(t, screen, built, func() {
+		for _, group := range built.composerMetricGroups(sess) {
+			if group == "轮次 8.0s" {
+				t.Errorf("removed elapsed metric is still shown: %q", group)
+			}
+		}
+	})
 	shot(screen, "comparison/composer-metrics")
 
 	// One quiet line under the card, its groups in drawing order.
@@ -104,6 +114,9 @@ func TestComposerFooterMetrics(t *testing.T) {
 
 	screen.Press("id:composer-metrics")
 	screen.WaitFor("id:composer-metrics-menu", 5*time.Second)
+	if got := screen.Query("id:composer-metric-elapsed"); len(got) != 0 {
+		t.Errorf("removed elapsed metric is still selectable: %d nodes", len(got))
+	}
 	shot(screen, "comparison/composer-metrics-menu")
 	screen.Press("id:composer-metric-cache")
 	screen.WaitForGone("text:缓存命中 82%", 5*time.Second)
@@ -132,6 +145,9 @@ func TestComposerFooterMetricChips(t *testing.T) {
 	screen.WaitFor("id:footer-metric-turns", 10*time.Second)
 	for _, id := range []string{"id:footer-metric-reply", "id:footer-metric-cache", "id:footer-metric-context"} {
 		screen.WaitFor(id, 5*time.Second)
+	}
+	if got := screen.Query("id:footer-metric-elapsed"); len(got) != 0 {
+		t.Errorf("removed elapsed metric is still in settings: %d nodes", len(got))
 	}
 	screen.Press("id:footer-metric-cache")
 	onNativeUI(t, screen, built, func() {

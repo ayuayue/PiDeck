@@ -510,8 +510,8 @@ func acpToolAction(kind string) string {
 // its arguments the target. Fields the update leaves out stay empty, so
 // merging keeps what the initial call said.
 func acpToolRun(u acpUpdate, status chat.Status) toolRun {
-	return toolRun{CallID: u.ToolID, Name: u.ToolName, Action: acpToolAction(u.ToolKind),
-		Output: u.Text, Detail: acpToolDetail(u), filePaths: appendToolFilePaths(nil, u.Locations...), Status: status}
+	return acpToolRunWithPatch(toolRun{CallID: u.ToolID, Name: u.ToolName, Action: acpToolAction(u.ToolKind),
+		Output: u.Text, Detail: acpToolDetail(u), filePaths: appendToolFilePaths(nil, u.Locations...), Status: status}, u.Patch)
 }
 
 // acpToolDetail says what a call touched: the command, pattern or path in

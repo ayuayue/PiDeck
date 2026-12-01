@@ -2,9 +2,8 @@
 
 package workbench
 
-// The scheduled tasks page and its editor. The list shows what will run
-// next and how the last run went; the editor keeps the prompt, the
-// project, the backend and the cron expression in one place.
+// The scheduled task editor and run navigation. The catalog and execution
+// history live in ui_tasks_list.go.
 
 import (
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
-	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -28,137 +26,6 @@ func taskStatusColor(colors ui.Colors, status string) core.Color {
 		return colors.Warn()
 	}
 	return colors.Faint()
-}
-
-// tasksPane lists tasks and recent runs.
-func (a *app) tasksPane() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
-		colors := ui.ColorsOf(cx)
-		_ = a.taskRev.Get()
-		_ = a.langRev.Get()
-		if a.env != nil {
-			_ = a.env.Get()
-		}
-		list := a.taskList()
-		var rows []core.Node
-		for _, item := range list {
-			t := item
-			rows = append(rows, core.View{TestID: "task-row-" + t.ID,
-				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10, MinHeight: core.Pt(56),
-					Padding: core.Symmetric(5, 8), CornerRadius: 8},
-				Children: []core.Node{
-					ui.Switch{Checked: func() bool { return t.Enabled }, Label: apptext.T("启用定时任务"),
-						TestID: "task-enabled-" + t.ID, OnChange: func(on bool) { a.toggleTask(t.ID, on) }},
-					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{
-							core.Text{Content: t.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-								Style:     core.Style{FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 12.5, FontWeight: ui.Medium},
-								StyleFunc: ui.Colored(colors.Text)},
-							core.View{Style: core.Style{Padding: core.Symmetric(0, 6), CornerRadius: 8,
-								Background: colors.Inset()}, Children: []core.Node{
-								ui.Text(a.taskBackendLabel(t), 9, ui.Regular, colors.Faint)}},
-						}},
-						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-							core.Text{Content: t.Cron, MaxLines: 1, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10},
-								StyleFunc: ui.Colored(colors.Muted)},
-							core.Text{Content: a.taskScheduleText(t), MaxLines: 1, Style: core.Style{FontSize: 10.5},
-								StyleFunc: ui.Colored(colors.Faint)},
-							core.Text{Content: a.taskProjectLabel(t), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
-								Style: core.Style{FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
-						}},
-						core.Show{When: func() bool { return t.LastStatus != "" }, Then: func(*core.Scope) core.Node {
-							return core.Text{Content: apptext.T("上次 ") + taskStatusLabel(t.LastStatus) + " · " + t.LastRunAt.Format("01-02 15:04"),
-								MaxLines: 1, Style: core.Style{FontSize: 10},
-								StyleFunc: func() core.Style { return core.Style{Color: taskStatusColor(colors, t.LastStatus)} }}
-						}},
-					}},
-					ui.Button{Text: apptext.T("运行"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "task-run-" + t.ID,
-						OnPress: func() { a.runTaskNow(t.ID) }},
-					ui.Button{Text: apptext.T("编辑"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "task-edit-" + t.ID,
-						OnPress: func() { a.editTask(t.ID) }},
-					ui.Button{Text: apptext.T("删除"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "task-delete-" + t.ID,
-						OnPress: func() {
-							a.askConfirm("删除定时任务", "「"+t.Name+"」不再按时间运行；运行历史会一起删除。", "删除", func() {
-								a.removeTask(t.ID)
-							})
-						}},
-				}})
-		}
-		var body core.Node
-		if len(rows) == 0 {
-			body = core.View{Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Padding: core.Symmetric(30, 8), Gap: 5}, Children: []core.Node{
-				ui.Icon(lucide.CalendarClock, 20, colors.Faint),
-				core.Text{Content: apptext.T("还没有定时任务。按 cron 建一个，应用在后台按时开会话并发送提示词。"),
-					MaxLines: 2, Style: core.Style{FontSize: 11.5, TextAlign: core.TextAlignCenter},
-					StyleFunc: ui.Colored(colors.Faint)},
-			}}
-		} else {
-			body = a.scrollStashFor("tasksPane:1").Bind(cx, core.Scroll{Style: ui.FillRest, Children: []core.Node{
-				core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}})
-		}
-		// Recent runs, newest first.
-		runs := a.taskRunList()
-		var runRows []core.Node
-		for i, r := range runs {
-			if i >= 8 {
-				break
-			}
-			run := r
-			runRows = append(runRows, core.View{TestID: "task-run-row-" + run.ID,
-				Style: core.Style{MinWidth: core.Pt(0), Gap: 3, Padding: core.Symmetric(5, 7)}, Children: []core.Node{
-					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(22), MinWidth: core.Pt(0)}, Children: []core.Node{
-						ui.Icon(lucide.Circle, 8, func() core.Color { return taskStatusColor(colors, run.Status) }),
-						core.Text{Content: run.TaskName, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-							Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11}, StyleFunc: ui.Colored(colors.Text)},
-						core.Text{Content: taskStatusLabel(run.Status), MaxLines: 1,
-							Style: core.Style{Width: core.Pt(52), FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)},
-						core.Text{Content: run.StartedAt.Format("01-02 15:04"), MaxLines: 1,
-							Style: core.Style{Width: core.Pt(76), FontFamily: viewkit.MonoFont(), FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)},
-						core.Show{When: func() bool { return run.Error != "" }, Then: func(*core.Scope) core.Node {
-							return ui.Button{Text: apptext.T("复制"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-								TestID: "task-run-copy-" + run.ID, OnPress: func() { cx.SetClipboard(run.Error) }}
-						}},
-						core.Show{When: func() bool { return run.SessionID != "" }, Then: func(*core.Scope) core.Node {
-							return core.View{OnPress: func(core.PressEvent) { a.openTaskRunSession(run) }, Role: core.RoleButton,
-								Label: apptext.T("打开会话"), TestID: "task-run-open-" + run.ID,
-								StyleFunc: func() core.Style {
-									return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, Height: core.Pt(22),
-										Padding: core.Symmetric(0, 6), CornerRadius: 5, Hover: &core.Style{Background: colors.Hover()}}
-								}, Children: []core.Node{
-									ui.Icon(lucide.ArrowUpRight, 10, colors.Faint),
-									ui.Text(apptext.T("打开"), 9.5, ui.Regular, colors.Muted),
-								}}
-						}},
-					}},
-					core.Show{When: func() bool { return run.Error != "" }, Then: func(*core.Scope) core.Node {
-						return core.View{TestID: "task-run-error-" + run.ID, Selectable: true,
-							Style: core.Style{MinWidth: core.Pt(0), Padding: core.Edges{Left: 16}}, Children: []core.Node{
-								core.Text{Content: run.Error, Style: core.Style{FontSize: 11.5, LineHeight: 17},
-									StyleFunc: ui.Colored(colors.Muted)},
-							}}
-					}},
-				}})
-		}
-		history := core.View{Style: core.Style{FlexShrink: 0, MinWidth: core.Pt(0), Gap: 3}, Children: []core.Node{
-			ui.Text(apptext.T("运行历史"), 10, ui.Semibold, colors.Faint),
-			core.Show{When: func() bool { return len(runRows) > 0 }, Then: func(*core.Scope) core.Node {
-				return core.Scroll{TestID: "task-run-history", Style: core.Style{MaxHeight: core.Pt(150)}, Children: []core.Node{
-					core.View{Style: core.Style{Gap: 4, Padding: core.Edges{Right: scrollbarGutter}}, Children: runRows}}}
-			}},
-			core.Show{When: func() bool { return len(runRows) == 0 }, Then: func(*core.Scope) core.Node {
-				return core.Text{Content: apptext.T("还没有运行记录。"), Style: core.Style{FontSize: 10.5},
-					StyleFunc: ui.Colored(colors.Faint)}
-			}},
-		}}
-
-		return core.View{Style: core.Style{Direction: core.Column, FlexGrow: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
-			a.paneHeader("定时任务", "按 cron 在后台开始一个新会话并发送提示词；pi 与 ACP 都能跑，运行记录留在本机。",
-				ui.Button{Text: apptext.T("新建任务"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "task-new",
-					OnPress: a.openTaskForm}),
-			core.View{Style: core.Style{Direction: core.Column, Gap: 10, FlexGrow: 1, FlexShrink: 1, MinHeight: core.Pt(0),
-				Padding: core.Edges{Top: 12, Left: 18, Right: 18, Bottom: 14}}, Children: []core.Node{body, history}},
-		}}
-	})
 }
 
 // openTaskRunSession jumps to the session a run created.

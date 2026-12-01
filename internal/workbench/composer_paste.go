@@ -4,8 +4,9 @@ package workbench
 
 // Long pastes never fill the input: a text the user pastes over a screenful is
 // written to the app's data directory, shown as one chip above the field, and
-// folded back into the message when it is sent. PiDeck's Electron build does
-// the same; the threshold, the 2 MiB folded back and the 7-day sweep match it.
+// embedded with its file identity when sent. The model receives its text,
+// while the transcript keeps a file card. The 2 MiB limit and 7-day sweep
+// bound prompt size and temporary storage independently.
 // The field keeps short pastes, and an image the platform hands over is
 // normalized here too, because a Windows bitmap cannot be drawn or sent.
 
@@ -149,9 +150,9 @@ func setPastedFiles(s *session, list []pastedText) {
 	s.pasteFiles.Set(list)
 }
 
-// foldPastedText is the message just before it is sent: the typed words
-// first, then each paste as it was written, as PiDeck's Electron composer
-// folds them. The chips are spent by this.
+// foldPastedText is the message just before it is sent: typed words first,
+// then each paste with its identity and content, so history can project file
+// cards without depending on temporary files. The chips are spent by this.
 func (a *app) foldPastedText(s *session, text string) string {
 	files := pastedFiles(s)
 	if len(files) == 0 {
@@ -161,10 +162,14 @@ func (a *app) foldPastedText(s *session, text string) string {
 	for _, f := range files {
 		content := f.Text
 		if len(content) > pasteTextInlineMax {
-			content = content[:pasteTextInlineMax]
+			end := pasteTextInlineMax
+			for end > 0 && !utf8.RuneStart(content[end]) {
+				end--
+			}
+			content = content[:end]
 		}
 		if strings.TrimSpace(content) != "" {
-			parts = append(parts, content)
+			parts = append(parts, viewkit.PastedTextPrompt(f.Name, content))
 		}
 	}
 	setPastedFiles(s, nil)
@@ -346,16 +351,11 @@ func setComposing(s *session, text string) {
 
 func clearComposing(s *session) { setComposing(s, "") }
 
-// pastedTextComposing is the composing text Send may take as the draft: a
-// voice input method holds whole sentences there, while pinyin waits short
-// enough to stay out of the way.
-func pastedTextComposing(s *session) string {
+// composingText enables Send even for a short dictation or pinyin segment.
+// It is not a draft: the native editor must commit its full value first.
+func composingText(s *session) string {
 	if s == nil || s.composing == nil {
 		return ""
 	}
-	text := strings.TrimSpace(s.composing.Get())
-	if utf8.RuneCountInString(text) < 20 {
-		return ""
-	}
-	return text
+	return strings.TrimSpace(s.composing.Get())
 }

@@ -22,16 +22,7 @@ import (
 func (a *app) gitHeader(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	sync := func() bool { return a.git.busy.Get() != "" }
-	branchName := func() string {
-		st := a.git.state.Get()
-		if st.Detached {
-			return "HEAD · " + shortOID(st.OID)
-		}
-		if st.Branch == "" {
-			return apptext.T("分支")
-		}
-		return st.Branch
-	}
+	branchName := func() string { return gitBranchLabel(a.git.state.Get()) }
 	trigger := core.View{OnPress: func(core.PressEvent) {
 		a.gitBranches.Update(func(v bool) bool { return !v })
 		if a.gitBranches.GetUntracked() {
@@ -56,7 +47,7 @@ func (a *app) gitHeader(cx *core.Scope) core.Node {
 			}},
 		}}
 	branchMenu := a.popoverCard(a.gitBranches, core.PlaceBottom, core.AlignStart, 246, trigger, func(cx *core.Scope) core.Node {
-		return a.gitBranchMenu(cx)
+		return a.gitBranchMenu(cx, a.gitBranches)
 	}, "git-branches-menu")
 
 	return core.View{Style: core.Style{Gap: viewkit.PanelGap, FlexShrink: 0}, Children: []core.Node{
@@ -146,9 +137,52 @@ func (a *app) gitUpstreamLine(cx *core.Scope) core.Node {
 
 // gitBranchMenu is the branch picker's body: local branches, remote
 // branches and the way to a new one.
-func (a *app) gitBranchMenu(cx *core.Scope) core.Node {
+func (a *app) gitBranchMenu(cx *core.Scope, open *core.Signal[bool]) core.Node {
+	colors := ui.ColorsOf(cx)
+	seq := a.git.seq
+	return core.View{Style: core.Style{MaxHeight: core.Pt(360), Width: core.Pt(234)}, Children: []core.Node{
+		core.View{
+			OnPress: func(core.PressEvent) {
+				open.Set(false)
+				if seq != a.git.seq || a.git.busy.GetUntracked() != "" {
+					return
+				}
+				a.gitBranches.Set(false)
+				a.gitNewBranchName.Set("")
+				a.gitNewBranchOpen.Set(true)
+			},
+			Disabled: func() bool { return a.git.busy.Get() != "" },
+			Role:     core.RoleButton, Label: apptext.T("新建分支"), TestID: "git-branch-new",
+			StyleFunc: func() core.Style {
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(28), FlexShrink: 0,
+					Padding: core.Symmetric(0, 8), CornerRadius: 6, Transition: viewkit.PressMotion,
+					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
+			},
+			Children: []core.Node{
+				ui.Icon(lucide.GitBranchPlus, 13, colors.Muted),
+				ui.Text(apptext.T("新建分支…"), 12, ui.Regular, colors.Text),
+			},
+		},
+		core.View{Style: core.Style{Height: core.Pt(1), FlexShrink: 0, Margin: core.Symmetric(4, 4)}, StyleFunc: ui.Filled(colors.Line)},
+		// Only branch rows scroll; creation stays visible and state refreshes
+		// update the contents without resetting the reading position.
+		core.Scroll{TestID: "git-branches-scroll", Style: core.Style{MaxHeight: core.Pt(320), FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			core.Dynamic(func(cx *core.Scope) core.Node { return a.gitBranchRows(cx, open) }),
+		}},
+	}}
+}
+
+func (a *app) gitBranchRows(cx *core.Scope, open *core.Signal[bool]) core.Node {
 	colors := ui.ColorsOf(cx)
 	st := a.git.state.Get()
+	seq := a.git.seq
+	choose := func(action func()) {
+		open.Set(false)
+		// A popup must never apply a stale row to another project's repository.
+		if seq == a.git.seq && a.git.busy.GetUntracked() == "" {
+			action()
+		}
+	}
 	var rows []core.Node
 	for _, name := range st.Branches {
 		b := name
@@ -161,7 +195,7 @@ func (a *app) gitBranchMenu(cx *core.Scope) core.Node {
 				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 12}, StyleFunc: ui.Colored(colors.Text)},
 		}
 		if !current {
-			children = append(children, core.View{OnPress: func(core.PressEvent) { a.gitDeleteBranch(b) },
+			children = append(children, core.View{OnPress: func(core.PressEvent) { choose(func() { a.gitDeleteBranch(b) }) },
 				Role: core.RoleButton, Label: apptext.T("删除分支") + " " + b, TestID: "git-branch-delete-" + b,
 				StyleFunc: func() core.Style {
 					return core.Style{Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 5, AlignItems: core.AlignCenter,
@@ -170,7 +204,7 @@ func (a *app) gitBranchMenu(cx *core.Scope) core.Node {
 				Children: []core.Node{ui.Icon(lucide.Trash, 10, colors.Faint)}})
 		}
 		rows = append(rows, core.View{
-			OnPress: func(core.PressEvent) { a.gitCheckout(b) },
+			OnPress: func(core.PressEvent) { choose(func() { a.gitCheckout(b) }) },
 			Role:    core.RoleOption, Label: b,
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(28),
@@ -191,7 +225,7 @@ func (a *app) gitBranchMenu(cx *core.Scope) core.Node {
 		for _, name := range st.RemoteBranches {
 			b := name
 			rows = append(rows, core.View{
-				OnPress: func(core.PressEvent) { a.gitCheckoutRemote(b) },
+				OnPress: func(core.PressEvent) { choose(func() { a.gitCheckoutRemote(b) }) },
 				Role:    core.RoleOption, Label: b,
 				StyleFunc: func() core.Style {
 					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(28),
@@ -203,7 +237,7 @@ func (a *app) gitBranchMenu(cx *core.Scope) core.Node {
 						Children: []core.Node{ui.Icon(lucide.Cloud, 11, colors.Faint)}},
 					core.Text{Content: b, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
 						Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 12}, StyleFunc: ui.Colored(colors.Muted)},
-					core.View{OnPress: func(core.PressEvent) { a.gitDeleteRemoteBranch(b) },
+					core.View{OnPress: func(core.PressEvent) { choose(func() { a.gitDeleteRemoteBranch(b) }) },
 						Role: core.RoleButton, Label: apptext.T("删除远程分支") + " " + b, TestID: "git-remote-delete-" + b,
 						StyleFunc: func() core.Style {
 							return core.Style{Width: core.Pt(20), Height: core.Pt(20), CornerRadius: 5, AlignItems: core.AlignCenter,
@@ -214,26 +248,18 @@ func (a *app) gitBranchMenu(cx *core.Scope) core.Node {
 			})
 		}
 	}
-	rows = append(rows, core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 4)}, StyleFunc: ui.Filled(colors.Line)})
-	rows = append(rows, core.View{
-		OnPress: func(core.PressEvent) {
-			a.gitBranches.Set(false)
-			a.gitNewBranchName.Set("")
-			a.gitNewBranchOpen.Set(true)
-		},
-		Role: core.RoleButton, Label: apptext.T("新建分支"),
-		StyleFunc: func() core.Style {
-			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7, Height: core.Pt(28),
-				Padding: core.Symmetric(0, 8), CornerRadius: 6, Transition: viewkit.PressMotion,
-				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
-		},
-		Children: []core.Node{
-			ui.Icon(lucide.GitBranchPlus, 13, colors.Muted),
-			ui.Text(apptext.T("新建分支…"), 12, ui.Regular, colors.Text),
-		},
-	})
-	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(360), Width: core.Pt(234)}, Children: []core.Node{
-		core.View{Style: core.Style{Gap: 1, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}
+	return core.View{Style: core.Style{Gap: 1, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}
+}
+
+// gitBranchLabel is shared by the drawer and the composer's branch picker.
+func gitBranchLabel(st gitState) string {
+	if st.Detached {
+		return "HEAD · " + shortOID(st.OID)
+	}
+	if st.Branch == "" {
+		return apptext.T("分支")
+	}
+	return st.Branch
 }
 
 // shortOID is a commit hash in the seven characters a log shows.
