@@ -60,6 +60,7 @@ func (a *app) loadProviderSection(id, tab string, model *modelConfig) {
 	if a.providerOpen == nil {
 		return
 	}
+	a.forgetScrolls("providerModels:")
 	h := a.providerManagerState()
 	if h.usage != nil && h.usage.refreshTimer != nil {
 		h.usage.refreshTimer.Stop()

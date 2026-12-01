@@ -51,6 +51,11 @@ func (a *app) providerManagerContent(cx *core.Scope) core.Node {
 			content = a.providerConnectionPanel(cx)
 		}
 	}
+	scroll := core.Scroll{TestID: "provider-scroll", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0), MinWidth: core.Pt(0)}), Children: []core.Node{core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Top: 4, Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{content}}}}
+	// Keep the list's offset separate from the shorter editor forms.
+	if !h.loading.Get() && h.tab.Get() == "models" && !h.modelForm.Get() && !h.modelAdvancedOpen.Get() {
+		scroll = a.scrollStashFor("providerModels:list").Bind(cx, scroll)
+	}
 	return core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap}), Children: []core.Node{
 		core.View{Style: core.Style{Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Text{ContentFunc: a.providerID.Get, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelTitleSize, FontWeight: ui.Semibold, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
@@ -59,7 +64,7 @@ func (a *app) providerManagerContent(cx *core.Scope) core.Node {
 		ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: apptext.T("供应商管理"), TestID: "provider-tabs", Value: h.tab.Get, OnChange: a.selectProviderTab, Options: []ui.Option[string]{
 			{Value: "connection", Label: apptext.T("连接设置"), TestID: "provider-tab-connection"}, {Value: "models", Label: apptext.T("模型管理"), TestID: "provider-tab-models"}, {Value: "usage", Label: apptext.T("用量查询"), TestID: "provider-tab-usage"},
 		}},
-		core.Scroll{TestID: "provider-scroll", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0), MinWidth: core.Pt(0)}), Children: []core.Node{core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Top: 4, Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{content}}}},
+		scroll,
 		core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Danger)},
 		a.providerDialogFooter(cx),
 	}}
