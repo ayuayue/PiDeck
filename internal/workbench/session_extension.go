@@ -59,7 +59,7 @@ func (a *app) onPiUIGeneration(s *session, generation uint64, req uiRequest) {
 				delete(s.extWidgets, req.WidgetKey)
 			} else {
 				if req.WidgetKey == "pi-deck-plan-todos" && len(s.extWidgets[req.WidgetKey]) == 0 {
-					s.todoOpen.Set(true)
+					s.openPanelOnce(panelTodo)
 				}
 				s.extWidgets[req.WidgetKey] = append([]string(nil), req.WidgetLines...)
 			}

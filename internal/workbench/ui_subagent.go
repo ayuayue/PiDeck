@@ -31,13 +31,12 @@ func (a *app) subagentComposerBar(s *session) core.Node {
 				active++
 			}
 		}
-		key := s.ID + "/delegations"
-		open := func() bool { s.uiSeq.Get(); return s.procOpen(key, active > 0) }
+		open := func() bool { s.uiSeq.Get(); return a.panelOpen(s, panelDelegations, active > 0) }
 		var parts []core.Node
 		parts = append(parts, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				base.Button{TestID: "composer-delegation-toggle", Label: apptext.T("子代理与工作流"), Expanded: open,
-					OnPress: func(core.PressEvent) { s.toggleProc(key, active > 0) },
+					OnPress: func(core.PressEvent) { a.togglePanel(s, panelDelegations, active > 0) },
 					Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0),
 						MinHeight: core.Pt(28), CornerRadius: ui.RadiusControl},
 					StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, 2)} }, Children: []core.Node{

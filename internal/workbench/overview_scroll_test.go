@@ -68,7 +68,7 @@ func TestOverviewKeepsContentClearOfScrollbar(t *testing.T) {
 				s.File = filepath.Join(project, ".pi", "sessions", "overview-gutter.jsonl")
 				s.loaded.Set(true)
 				s.readySig.Set(true)
-				s.toggleOpen("overview:session")
+				a.setPanelOpen(s, panelOverviewSession, true)
 				a.activeID.Set(s.ID)
 				return a.drawerOverview()
 			}, nsgotest.Size(width, 220))

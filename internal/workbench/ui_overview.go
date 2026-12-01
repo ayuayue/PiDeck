@@ -32,9 +32,6 @@ const (
 	overviewChangeLimit = 6
 	// overviewTodoLimit is the same bound for an expanded task list.
 	overviewTodoLimit = 24
-	// overviewTodosKey is where the session keeps whether the list is open
-	// in the overview; it is a row's open state like any other.
-	overviewTodosKey = "overview:todos"
 	// overviewLabelWidth is the column the session's rows keep for their
 	// names, wide enough for 思考 and 会话文件 at the drawer's width.
 	overviewLabelWidth = 66
@@ -224,7 +221,7 @@ func (a *app) overviewTodos(s *session) core.Node {
 			return nil
 		}
 		done, total := todoCounts(items)
-		open := s.toolOpen(overviewTodosKey, false)
+		open := a.panelOpen(s, panelOverviewTodos, false)
 		action := apptext.T("查看全部")
 		if open {
 			action = apptext.T("收起")
@@ -232,7 +229,7 @@ func (a *app) overviewTodos(s *session) core.Node {
 		head := overviewLabel(colors, apptext.T("待办"),
 			ui.Tabular(core.Text{Content: fmt.Sprintf("%d/%d", done, total),
 				Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11}, StyleFunc: ui.Colored(colors.Faint)}),
-			overviewAction(colors, action, "overview-todos-all", func() { s.toggleOpen(overviewTodosKey) }))
+			overviewAction(colors, action, "overview-todos-all", func() { a.togglePanel(s, panelOverviewTodos, false) }))
 		rows := []core.Node{overviewMeter(colors, func() float64 {
 			if total <= 0 {
 				return 0
@@ -420,12 +417,12 @@ func (a *app) overviewSession(s *session) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = s.uiSeq.Get()
 		colors := ui.ColorsOf(cx)
-		open := s.toolOpen("overview:session", false)
+		open := a.panelOpen(s, panelOverviewSession, false)
 		label := apptext.T("展开")
 		if open {
 			label = apptext.T("收起")
 		}
-		head := overviewLabel(colors, apptext.T("这个会话"), overviewAction(colors, label, "overview-session-toggle", func() { s.toggleOpen("overview:session") }))
+		head := overviewLabel(colors, apptext.T("这个会话"), overviewAction(colors, label, "overview-session-toggle", func() { a.togglePanel(s, panelOverviewSession, false) }))
 		if !open {
 			return overviewSection(colors, head)
 		}

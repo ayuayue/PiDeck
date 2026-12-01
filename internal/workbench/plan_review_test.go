@@ -112,7 +112,7 @@ func TestPlanWidgetExpandsFullSteps(t *testing.T) {
 	built.onPiUI(s, uiRequest{Method: "setWidget", WidgetKey: "pi-deck-plan-todos",
 		WidgetLines: []string{"计划草案 1 步", "☐ 1. " + step}})
 	screen.Settle()
-	if !s.todoOpen.GetUntracked() {
+	if !built.panelOpen(s, panelTodo, false) {
 		t.Fatal("a newly published plan must start expanded")
 	}
 	screen.Find("id:todo-bar >> text:计划")
@@ -124,7 +124,7 @@ func TestPlanWidgetExpandsFullSteps(t *testing.T) {
 	built.onPiUI(s, uiRequest{Method: "setWidget", WidgetKey: "pi-deck-plan-todos",
 		WidgetLines: []string{"计划进度 1/1", "☑ 1. " + step}})
 	screen.Settle()
-	if s.todoOpen.GetUntracked() {
+	if built.panelOpen(s, panelTodo, false) {
 		t.Fatal("progress updates must preserve the user's collapsed state")
 	}
 }

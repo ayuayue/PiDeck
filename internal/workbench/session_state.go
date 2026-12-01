@@ -106,10 +106,8 @@ type session struct {
 	readOffset core.Points
 	findTurn   string // the matching turn currently shown by conversation find
 	findBack   bool   // enter that turn at its last highlighted occurrence
-	// todos is the agent's task list, and todoOpen whether the bar above
-	// the composer shows all of it.
-	todos    *core.Signal[[]todoItem]
-	todoOpen *core.Signal[bool]
+	// todos is the agent's task list.
+	todos *core.Signal[[]todoItem]
 	// todoDismissed is the list the strip was closed on: it stays away
 	// until the list changes again. extWidgets holds what extensions
 	// publish with setWidget, by key.
@@ -225,6 +223,10 @@ type session struct {
 	openTools map[string]bool
 	openProc  map[string]bool
 	openFold  map[string]bool
+	// openPanels holds panels the app opened for this session alone, such
+	// as a plan it just published; the user's own choice replaces them and
+	// is kept per project (panel_folds.go).
+	openPanels map[string]bool
 	// procScroll is how each open process group's body reads: the scroll
 	// view itself and whether it follows its newest row.
 	procScroll map[string]*processFollow

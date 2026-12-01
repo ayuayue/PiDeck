@@ -8,6 +8,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 )
 
@@ -98,6 +99,10 @@ func (s *store) config() config {
 		c.ForkParents[k] = v
 	}
 	c.ACPChoices = cloneACPPreferences(s.c.ACPChoices)
+	c.PanelOpen = make(map[string]map[string]bool, len(s.c.PanelOpen))
+	for project, panels := range s.c.PanelOpen {
+		c.PanelOpen[project] = maps.Clone(panels)
+	}
 	c.Balances = make(map[string]balanceSpec, len(s.c.Balances))
 	for k, v := range s.c.Balances {
 		c.Balances[k] = v

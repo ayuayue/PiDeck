@@ -32,7 +32,7 @@ func (a *app) todoBar(s *session) core.Node {
 		if s.todoDismissed != "" && s.todoDismissed == fingerprint {
 			return nil
 		}
-		open := s.todoOpen.Get()
+		open := a.panelOpen(s, panelTodo, false)
 		isPlan := len(s.extWidgets["pi-deck-plan-todos"]) > 0 || s.planActive
 		label := apptext.T("待办")
 		if isPlan {
@@ -40,7 +40,7 @@ func (a *app) todoBar(s *session) core.Node {
 		}
 		current := currentTodoText(items)
 		head := core.View{
-			OnPress: func(core.PressEvent) { s.todoOpen.Update(func(v bool) bool { return !v }) },
+			OnPress: func(core.PressEvent) { a.togglePanel(s, panelTodo, false) },
 			Role:    core.RoleButton, Label: label, TestID: "todo-bar",
 			StyleFunc: func() core.Style {
 				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32),

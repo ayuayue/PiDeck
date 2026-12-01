@@ -111,6 +111,10 @@ type config struct {
 	// GitChangesView lists the Git drawer's changes as a tree ("tree",
 	// the default) or as a flat list ("flat").
 	GitChangesView string `json:"gitChangesView,omitempty"`
+	// PanelOpen is whether the user last left the strips and sections
+	// around a session open, by panel name, under a "target|path"
+	// project key and under "*" for the newest choice anywhere.
+	PanelOpen map[string]map[string]bool `json:"panelOpen,omitempty"`
 	// ChatWidth was that width in points before it became a percentage.
 	// It is read only to migrate an older file and is cleared on load.
 	ChatWidth int `json:"chatWidth,omitempty"`
