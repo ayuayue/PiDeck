@@ -163,7 +163,7 @@ func (a *app) modelMenu(s *session, open *core.Signal[bool]) core.Node {
 		},
 			Role: core.RoleButton, Label: apptext.T("选择模型"), TestID: "model-picker",
 			StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26), MinWidth: core.Pt(0), FlexShrink: 1, MaxWidth: core.Pct(100),
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(26), MinWidth: core.Pt(0), FlexShrink: 1, MaxWidth: core.Pct(100),
 					Padding: core.Symmetric(0, 7), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: []core.Node{

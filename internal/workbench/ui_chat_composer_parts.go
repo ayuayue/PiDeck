@@ -212,7 +212,7 @@ func (a *app) composerFooter(s *session) chat.View {
 						Style: core.Style{FontSize: viewkit.PanelMicroSize, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Muted)},
 				}}
 			}},
-			project,
+			core.View{Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 1, MaxWidth: core.Pct(45)}, Children: []core.Node{project}},
 			a.composerBranchPicker(s),
 			a.composerBackendPicker(s),
 			a.personaChip(s),
