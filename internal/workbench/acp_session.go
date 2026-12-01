@@ -18,41 +18,6 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
-// newACPSession starts a session driven by an external ACP agent.
-func (a *app) newACPSession(ws *workspace, preset acpPreset) *session {
-	if ws == nil {
-		a.toast(ui.ToastInfo, "先选一个项目", "ACP 会话要在项目里运行。")
-		return nil
-	}
-	s := a.blankSession("acp-"+newSessionID(), ws, "ACP · "+preset.Name)
-	s.backend = "acp"
-	s.acpPreset = preset.ID
-	ws.ACPPreset = preset.ID
-	a.saveProjects()
-	ws.Sessions.Update(func(ss []*session) []*session { return append([]*session{s}, ss...) })
-	a.addTab(s.ID)
-	a.selectSession(s)
-	a.sessionCreated(s, "acp")
-	return s
-}
-
-// newACPSessionDefault starts the project's default ACP preset, or asks
-// which one when it has none.
-func (a *app) newACPSessionDefault() {
-	ws := a.activeWorkspace()
-	if ws == nil {
-		a.toast(ui.ToastInfo, "先选一个项目", "ACP 会话要在项目里运行。")
-		return
-	}
-	if ws.ACPPreset != "" {
-		if p := a.acpPresetByID(ws.ACPPreset); p != nil {
-			a.newACPSession(ws, *p)
-			return
-		}
-	}
-	a.acpOpenDialog()
-}
-
 // clearACPPreset forgets a project's default ACP preset.
 func (a *app) clearACPPreset(ws *workspace) {
 	if ws == nil {
