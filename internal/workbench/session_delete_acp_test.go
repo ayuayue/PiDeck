@@ -48,6 +48,7 @@ func TestDeleteSessionShowsProgressUntilMoveFinishes(t *testing.T) {
 			release()
 			screen.WaitFor("text:"+tc.outcome, 5*time.Second)
 			screen.WaitForGone("id:session-delete-progress", 5*time.Second)
+			screen.WaitFor("id:toast-copy", 5*time.Second)
 			onNativeUI(t, screen, a, func() {
 				if s.deleting || (a.byID[s.ID] == s) != tc.fail {
 					t.Errorf("delete after %s: deleting=%v registered=%v", tc.name, s.deleting, a.byID[s.ID] == s)

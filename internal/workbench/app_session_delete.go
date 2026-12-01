@@ -12,6 +12,7 @@ import (
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
@@ -29,15 +30,23 @@ func (a *app) deleteSession(s *session) {
 	body := apptext.T("「%s」会从侧栏移除。会话文件会移到所在设备的数据目录的 trash。", title)
 	a.askConfirm("删除会话", body, "删除", func() {
 		label := apptext.T("正在删除会话…")
-		pending := a.toaster.Show(ui.ToastContent{Title: label, Description: title, Duration: -1,
+		// Replacing a toast preserves its trailing slot, so give that slot a
+		// copy control only once the result is available.
+		copyControl := core.NewSignalFunc[core.Node](a.cx, nil, func(_, _ core.Node) bool { return false })
+		trailing := core.Dynamic(func(*core.Scope) core.Node { return copyControl.Get() })
+		pending := a.toaster.Show(ui.ToastContent{Title: label, Description: title, Duration: -1, Trailing: trailing,
 			Leading: viewkit.ActivityIndicator(viewkit.PanelTextSize, func() string { return label }, "session-delete-progress", a.reduceEffects.Get)})
 		a.removeSession(s, func(err error) {
-			a.toaster.Dismiss(pending)
+			kind, title, detail := ui.ToastSuccess, "已删除会话", "文件在数据目录的 trash 下"
 			if err != nil {
-				a.toast(ui.ToastError, "删除失败", err.Error())
-				return
+				kind, title, detail = ui.ToastError, "删除失败", err.Error()
 			}
-			a.toast(ui.ToastSuccess, "已删除会话", "文件在数据目录的 trash 下")
+			a.recordToast(kind, title, detail)
+			result := a.toastContent(kind, title, detail)
+			result.ID = pending
+			copyControl.Set(result.Trailing)
+			result.Trailing = trailing
+			a.toaster.Show(result)
 		})
 	})
 }

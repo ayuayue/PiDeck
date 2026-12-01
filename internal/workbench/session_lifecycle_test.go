@@ -150,6 +150,9 @@ func TestSessionRestartShowsProgressWithDraft(t *testing.T) {
 		s.starting = true
 		s.piStarting = launched
 		s.status.Set(statusStarting)
+		// Reject the initial probe result, even if it returns while the old
+		// process is stopping. This restart must use the fixture failure.
+		a.cfg.PiExecutable = filepath.Join(a.st.dir, "missing-pi")
 		a.env.Set(envInfo{Probed: true, PiError: "fixture: pi unavailable"})
 	})
 	draft := screen.WaitFor("id:composer", 5*time.Second)

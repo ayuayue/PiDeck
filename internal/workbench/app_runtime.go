@@ -283,8 +283,12 @@ func (a *app) animateNextLayout() {
 // toast shows one briefly.
 func (a *app) toast(kind ui.ToastType, title, detail string) {
 	a.recordToast(kind, title, detail)
-	a.toaster.Show(ui.ToastContent{Type: kind, Title: apptext.T(title), Description: apptext.T(detail),
-		Trailing: a.toastCopyControl(title, detail), Duration: 4 * time.Second})
+	a.toaster.Show(a.toastContent(kind, title, detail))
+}
+
+func (a *app) toastContent(kind ui.ToastType, title, detail string) ui.ToastContent {
+	return ui.ToastContent{Type: kind, Title: apptext.T(title), Description: apptext.T(detail),
+		Trailing: a.toastCopyControl(title, detail), Duration: 4 * time.Second}
 }
 
 // toastAction shows one with a button.
