@@ -108,12 +108,12 @@ func (a *app) recentMessageMenu(cx *core.Scope) core.Node {
 		Label: apptext.T("用最近的提交说明"), TestID: "git-msg-recent",
 		Placement: core.PlaceBottom, Align: core.AlignStart, Offset: 4, Margin: 8,
 		Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(viewkit.PanelControlSize),
-			MaxWidth: core.Pct(100), Padding: core.Symmetric(0, 5), CornerRadius: 6, FlexShrink: 1},
+			MaxWidth: core.Pct(100), MinWidth: core.Pt(0), Padding: core.Symmetric(0, 5), CornerRadius: 6, FlexShrink: 1},
 		StyleFunc: func() core.Style {
 			return core.Style{Transition: viewkit.PressMotion, Hover: &core.Style{Background: colors.Hover()},
 				Active: &core.Style{Background: colors.Pressed()}, FocusVisible: ui.FocusRing(a.cx, 2)}
 		},
-		Trigger: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0)},
+		Trigger: core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)},
 			Children: []core.Node{
 				ui.Icon(lucide.Clock, viewkit.PanelDetailIconSize, colors.Muted),
 				core.Text{Content: subjects[0], MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
@@ -122,8 +122,10 @@ func (a *app) recentMessageMenu(cx *core.Scope) core.Node {
 				ui.Icon(lucide.ChevronDown, 12, colors.Faint),
 			}},
 		PopupStyle: a.menuPopup(cx), PopupStyleFunc: func() core.Style {
-			style := a.menuCard(a.cx)
-			style.MaxWidth = core.Pt(304)
+			style := a.menuCard(cx)
+			width := max(core.Points(0), min(core.Points(304), cx.Env().Window().Width-16))
+			style.MinWidth = core.Pt(min(core.Points(196), width))
+			style.MaxWidth = core.Pt(width)
 			return style
 		},
 		Children: items,
