@@ -179,7 +179,8 @@ func (a *app) reopenSavedTabs() {
 			continue
 		}
 		a.addTab(id)
-		if id == a.cfg.LastSession && a.activeID.GetUntracked() == "" {
+		if id == a.pendingActive && a.activeID.GetUntracked() == "" {
+			a.pendingActive = ""
 			a.activeID.Set(id)
 		}
 		if s := a.byID[id]; s != nil {

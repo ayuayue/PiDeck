@@ -59,7 +59,8 @@ type app struct {
 	// at a time, so its popover state lives here rather than on a session.
 	metricsOpen         *core.Signal[bool]
 	draftsAtStart       map[string]storedSessionDraft
-	pendingTabs         []string // saved tabs waiting for their remote history scan
+	startupLoading      *core.Signal[bool]
+	pendingTabs         []string // saved tabs waiting for their history scan
 	pendingActive       string
 	draftSeq            uint64
 	browser             browserState

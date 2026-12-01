@@ -264,7 +264,7 @@ func (a *app) railChats() core.Node {
 			if len(paged) > 0 {
 				rows = append(rows, a.groupedSessionRows(ws, paged, tree)...)
 			}
-			loading := ws.PiLoading.Get()
+			loading := a.projectHistoryLoading(ws)
 			if loading {
 				rows = append(rows, a.projectLoadingRows()...)
 			}

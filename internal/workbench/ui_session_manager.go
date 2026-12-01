@@ -95,7 +95,7 @@ func (a *app) sessionManagerContent(cx *core.Scope, agentName func(string) strin
 			ui.IconButton{Icon: lucide.RefreshCw, Label: apptext.T("刷新会话"), TestID: "session-manager-refresh",
 				Disabled: func() bool {
 					ws := m.workspace.Get()
-					return a.sessionManagerLocked() || (ws != nil && ws.PiLoading.Get())
+					return a.sessionManagerLocked() || a.projectHistoryLoading(ws)
 				}, OnPress: a.refreshManagedSessions},
 		}},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
@@ -134,7 +134,7 @@ func (a *app) sessionManagerList(cx *core.Scope, agentName func(string) string) 
 	rows := a.managedSessions()
 	pageRows, page, pages := managedSessionPage(rows, m.page.Get())
 	var body core.Node
-	if ws := m.workspace.Get(); ws != nil && ws.PiLoading.Get() {
+	if ws := m.workspace.Get(); a.projectHistoryLoading(ws) {
 		body = core.View{TestID: "session-manager-loading", Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 			Children: []core.Node{ui.Spinner{Size: 18}, ui.Text(apptext.T("正在读取历史会话"), 12, ui.Regular, colors.Muted)}}
 	} else if len(rows) == 0 {

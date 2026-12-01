@@ -30,6 +30,7 @@ func newApp(cx *core.Scope) *app {
 		transferOpen:      core.NewSignal(cx, false),
 		byID:              map[string]*session{},
 		workspaces:        core.NewSignalFunc(cx, []*workspace{}, nil),
+		startupLoading:    core.NewSignal(cx, false),
 		activeWS:          core.NewSignal(cx, ""),
 		tabs:              core.NewSignalFunc(cx, []string{}, nil),
 		tabPins:           core.NewSignalFunc(cx, []string{}, nil),
@@ -545,15 +546,6 @@ func newApp(cx *core.Scope) *app {
 	a.loadTasks()
 	a.loadAnnouncements()
 
-	metas := st.scanSessions(a.cfg.Titles)
-	// Sessions on disk mean this install runs pi here, so a spare boot is
-	// worth paying; a first run or a test starts nothing.
-	a.warmOK = len(metas) > 0
-	byKey := map[string][]sessionMeta{}
-	for _, m := range metas {
-		key := parseTarget(m.Target).key() + "|" + pathKey(m.Cwd)
-		byKey[key] = append(byKey[key], m)
-	}
 	var list []*workspace
 	for _, wc := range a.cfg.Workspaces {
 		wc.Path = cleanTargetPath(parseTarget(wc.Target), wc.Path)
@@ -566,10 +558,6 @@ func newApp(cx *core.Scope) *app {
 			PiOpen:    core.NewSignal(cx, false),
 			PiLoading: core.NewSignal(cx, false),
 			Visible:   core.NewSignal(cx, 0)}
-		for _, m := range byKey[parseTarget(wc.Target).key()+"|"+pathKey(wc.Path)] {
-			sess := a.makeSession(m, ws.Target)
-			ws.Sessions.Update(func(ss []*session) []*session { return append(ss, sess) })
-		}
 		list = append(list, ws)
 	}
 	a.workspaces.Set(list)
@@ -587,12 +575,6 @@ func newApp(cx *core.Scope) *app {
 		a.gitAttach()
 	}
 
-	a.loadACPArchives()
-	a.restoreDraftSessions()
-
-	// pi's own sessions are read in the background, with the rest of the
-	// environment probe.
-	a.reloadFrameworks()
 	a.discoverEditors()
 
 	// Restore only tabs the user left open. A project with closed history
@@ -634,13 +616,6 @@ func newApp(cx *core.Scope) *app {
 		// left on.
 		a.revealTab(active)
 	}
-	if len(a.pendingTabs) > 0 {
-		for _, ws := range list {
-			if ws.Target.remote() {
-				a.scanProject(ws)
-			}
-		}
-	}
 	a.pick = newPicker(cx)
 	a.initVideo()
 
@@ -665,7 +640,6 @@ func newApp(cx *core.Scope) *app {
 		a.newTerminalTab()
 	}
 	a.setupDesktop()
-	a.startTaskScheduler()
 	a.startAnnouncements()
 	a.startModelCatalogRefresh()
 	a.startPiVersionChecks()
@@ -678,6 +652,7 @@ func newApp(cx *core.Scope) *app {
 	a.registerAutomationTools()
 	// Where the app draws the window's buttons, the platform's are hidden.
 	hideSystemWindowControls(cx)
+	a.loadStartupSessions()
 	a.startLegacyMigration()
 	return a
 }
