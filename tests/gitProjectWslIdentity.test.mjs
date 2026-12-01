@@ -99,15 +99,14 @@ function assertWslUser(call, user) {
 test("parallel Git commits use each WSL project's user even for the same repository", async () => {
 	const f = fixture();
 	await Promise.all([f.invoke("gitCommit", "alice", "alice commit"), f.invoke("gitCommit", "bob", "bob commit")]);
-	assert.equal(f.calls.length, 2);
-	assertWslUser(
-		f.calls.find((call) => call.args.includes("alice commit")),
-		"alice",
-	);
-	assertWslUser(
-		f.calls.find((call) => call.args.includes("bob commit")),
-		"bob",
-	);
+	assert.equal(f.calls.length, 4);
+	for (const user of ["alice", "bob"]) {
+		const [preflight, commit] = f.calls.filter((call) => call.args[3] === user);
+		assertWslUser(preflight, user);
+		assert.ok(preflight.args.includes("--cached"));
+		assertWslUser(commit, user);
+		assert.ok(commit.args.includes(`${user} commit`));
+	}
 });
 
 test("parallel projects from different distributions keep their own distribution and user", async () => {
