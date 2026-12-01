@@ -37,7 +37,7 @@ func TestTaskSessionValidatesBeforeRegistering(t *testing.T) {
 					a.cfg.TrustedProjects = []string{trustKey(ws)}
 				}
 				created, err = a.taskSession(scheduledTask{Name: "Daily", Project: project,
-					Backend: tc.backend, ACPPreset: tc.preset})
+					Backend: tc.backend, ACPPreset: tc.preset}, acpPresetIn(acpPresets(), tc.preset), nil)
 				return core.View{}
 			})
 			if (err != nil) != tc.wantErr {
