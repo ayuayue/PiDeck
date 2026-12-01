@@ -139,10 +139,11 @@ func (a *mobileApp) railBrand(cx *core.Scope) core.Node {
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if a.busyMark.Get() {
 					return core.View{Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), AlignItems: core.AlignCenter,
-						JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Spinner{Size: 11, Label: apptext.T("刷新")}}}
+						JustifyContent: core.JustifyCenter}, Children: []core.Node{
+						viewkit.ActivityIndicator(11, func() string { return apptext.T("刷新") }, "mobile-rail-refresh-progress", nil)}}
 				}
 				if a.err.Get() != "" {
-					return a.pressIcon(lucide.RefreshCw, apptext.T("重试"), 30, 14, nil, a.refreshState, "mobile-refresh")
+					return a.pressIcon(lucide.RefreshCw, apptext.T("重试"), 30, 14, nil, a.refreshStateNow, "mobile-refresh")
 				}
 				return nil
 			}),
@@ -327,7 +328,7 @@ func (a *mobileApp) pageHeader(cx *core.Scope, title, subtitle string, actions .
 	}})
 	children = append(children, core.Dynamic(func(*core.Scope) core.Node {
 		if a.busyMark.Get() {
-			return ui.Spinner{Size: 12, Label: apptext.T("刷新")}
+			return viewkit.ActivityIndicator(12, func() string { return apptext.T("刷新") }, "mobile-refresh-progress", nil)
 		}
 		return nil
 	}))
@@ -408,6 +409,9 @@ func (a *mobileApp) initComposer(cx *core.Scope) core.Node {
 	return core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), Gap: 8, Padding: core.Edges{Top: 10},
 		PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}, Children: []core.Node{
 		a.initProjectNotice(cx),
+		core.Show{When: a.initPreparing.Get, Then: func(cx *core.Scope) core.Node {
+			return mobileOperationProgress(cx, apptext.T("正在新建会话"), "mobile-init-preparing")
+		}},
 		a.composerCard(cx, composerSource{
 			draft: a.initDraft.Get, setDraft: a.initDraft.Set,
 			pending: a.initPending.Get,
@@ -419,7 +423,7 @@ func (a *mobileApp) initComposer(cx *core.Scope) core.Node {
 			drop: func(index int) {
 				a.initPending.Update(func(list []remotewire.Image) []remotewire.Image { return withoutImage(list, index) })
 			},
-			pick: a.pickInitImage, send: a.sendInit, sending: a.initSending.Get,
+			pick: a.pickInitImage, send: a.sendInit, sending: a.initSending.Get, preparing: a.initPreparing.Get,
 			openOptions: a.openInitComposerOptions, openBackend: a.openInitBackendOptions, placeholder: "写下第一句话…",
 		}),
 		core.Text{Content: apptext.T("新会话在电脑上跑：手机锁屏或掉线都不影响这一轮。"), Style: core.Style{FontSize: 10.5, TextAlign: core.TextAlignCenter},
@@ -488,7 +492,7 @@ func (a *mobileApp) sendInit() {
 	project := a.initProjectPath()
 	text := strings.TrimSpace(a.initDraft.GetUntracked())
 	images := a.initPending.GetUntracked()
-	if client == nil || a.initSending.GetUntracked() || (text == "" && len(images) == 0) {
+	if client == nil || a.initSending.GetUntracked() || a.initPreparing.GetUntracked() || (text == "" && len(images) == 0) {
 		return
 	}
 	if project == "" {

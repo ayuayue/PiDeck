@@ -75,29 +75,13 @@ func (a *mobileApp) chooseMode(mode string) {
 
 // chooseBackend switches where the session runs, before its first message.
 func (a *mobileApp) chooseBackend(b remotewire.Backend) {
-	id := a.active.GetUntracked()
-	client := a.client
-	if id == "" || client == nil {
-		return
-	}
-	visit := a.sessionSeq
 	backend, preset, _ := strings.Cut(b.ID, ":")
-	go func() {
-		err := client.setBackend(id, backend, preset)
-		a.cx.Post(func() {
-			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
-				return
-			}
-			if err != nil {
-				a.sendErr.Set(remoteErrorText(err))
-				return
-			}
-			a.sendErr.Set("")
-			a.flash(apptext.T("后端") + "：" + b.Name)
-			a.loadOptions(id)
-			a.refreshState()
-		})
-	}()
+	a.saveSessionOption(true, func(client *remoteClient, id string) error {
+		return client.setBackend(id, backend, preset)
+	}, func() {
+		a.flash(apptext.T("后端") + "：" + b.Name)
+		a.refreshState()
+	})
 }
 
 // runDraftTool rewrites or continues the draft with the desktop's model.
@@ -244,23 +228,24 @@ func (a *mobileApp) hasDraftTool(tool string) bool {
 func (a *mobileApp) composerBusy() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		var label string
-		switch a.aiBusy.Get() {
-		case "prompt":
+		tool := a.aiBusy.Get()
+		switch {
+		case a.stopping.Get():
+			label = apptext.T("正在停止这一轮…")
+		case a.modeBusy.Get():
+			label = apptext.T("正在切换模式…")
+		case a.optionsSaving.Get() && !a.optionsOpen.Get():
+			label = apptext.T("正在保存…")
+		case tool == "prompt":
 			label = apptext.T("正在增强草稿…")
-		case "predict":
+		case tool == "predict":
 			label = apptext.T("正在续写草稿…")
-		case "image":
+		case tool == "image":
 			label = apptext.T("正在生成图片…")
 		default:
 			return nil
 		}
-		colors := ui.ColorsOf(cx)
-		return core.View{TestID: "mobile-composer-busy", Role: core.RoleStatus, Label: label,
-			Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(6, 8), MinWidth: core.Pt(0)},
-			Children: []core.Node{
-				ui.Spinner{Size: 13, Label: label},
-				core.Text{Content: label, Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)},
-			}}
+		return mobileOperationProgress(cx, label, "mobile-composer-busy")
 	})
 }
 

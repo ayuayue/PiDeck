@@ -213,17 +213,20 @@ func (a *mobileApp) prepareInitOptions(open func()) {
 	case project == "":
 		a.err.Set(apptext.T("先在抽屉里添加一个项目"))
 		return
-	case a.initSending.GetUntracked():
+	case a.initSending.GetUntracked() || a.initPreparing.GetUntracked():
 		return
 	}
 	visit := a.sessionSeq
-	a.initSending.Set(true)
+	a.initPreparing.Set(true)
 	a.err.Set("")
 	go func() {
 		id, title, err := client.createSession(project)
 		a.cx.Post(func() {
-			a.initSending.Set(false)
-			if a.client != client || visit != a.sessionSeq || a.active.GetUntracked() != "" {
+			if a.client != client {
+				return
+			}
+			a.initPreparing.Set(false)
+			if visit != a.sessionSeq || a.active.GetUntracked() != "" {
 				return
 			}
 			if err != nil {
@@ -393,7 +396,7 @@ func (a *mobileApp) thinkingSection(cx *core.Scope) core.Node {
 		l := level
 		on := l == opts.Thinking
 		chips = append(chips, core.View{OnPress: func(core.PressEvent) { a.chooseThinking(l) },
-			Role: core.RoleButton, Label: l, TestID: "mobile-level",
+			Role: core.RoleButton, Label: l, TestID: "mobile-level", Disabled: a.optionsSaving.Get,
 			StyleFunc: func() core.Style {
 				st := core.Style{MinWidth: core.Pt(44), MinHeight: core.Pt(44), JustifyContent: core.JustifyCenter,
 					Padding: core.Symmetric(6, 12), CornerRadius: 14, BorderWidth: 1,
@@ -420,6 +423,9 @@ func (a *mobileApp) thinkingSection(cx *core.Scope) core.Node {
 
 // Status changes do not rebuild a cached model list or its search editor.
 func (a *mobileApp) optionsReadStatus(cx *core.Scope) core.Node {
+	if a.optionsSaving.Get() {
+		return mobileOperationProgress(cx, apptext.T("正在保存…"), "mobile-options-saving")
+	}
 	colors := ui.ColorsOf(cx)
 	if a.optionsBusy.Get() {
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 4)}, Children: []core.Node{
@@ -484,7 +490,7 @@ func (a *mobileApp) modelSection(cx *core.Scope) core.Node {
 		row := func(m remotewire.Model) core.Node {
 			on := m.ID == opts.Model && m.Provider == opts.Provider
 			return core.View{OnPress: func(core.PressEvent) { a.chooseModel(m) },
-				Role: core.RoleButton, Label: m.Name, TestID: "mobile-model-row",
+				Role: core.RoleButton, Label: m.Name, TestID: "mobile-model-row", Disabled: a.optionsSaving.Get,
 				StyleFunc: func() core.Style {
 					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44),
 						Padding: core.Symmetric(0, 8), CornerRadius: 7, Transition: viewkit.PressMotion,
@@ -593,7 +599,7 @@ func (a *mobileApp) backendSection(cx *core.Scope, opts remotewire.Options) core
 			}
 			a.chooseBackend(backend)
 		}, Role: core.RoleButton, Label: backend.Name, TestID: "mobile-backend-row",
-			Disabled: func() bool { return disabled },
+			Disabled: func() bool { return disabled || a.optionsSaving.Get() },
 			StyleFunc: func() core.Style {
 				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44),
 					Padding: core.Symmetric(0, 8), CornerRadius: 7, Transition: viewkit.PressMotion,
@@ -633,48 +639,51 @@ func (a *mobileApp) backendSection(cx *core.Scope, opts remotewire.Options) core
 
 // chooseModel switches the open session's model.
 func (a *mobileApp) chooseModel(m remotewire.Model) {
-	id := a.active.GetUntracked()
-	client := a.client
-	if id == "" || client == nil {
-		return
-	}
-	visit := a.sessionSeq
-	a.optionsOpen.Set(false)
-	go func() {
-		err := client.setModel(id, m.Provider, m.ID)
-		a.cx.Post(func() {
-			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
-				return
-			}
-			if err != nil {
-				a.transcriptErr.Set(remoteErrorText(err))
-				return
-			}
-			a.loadOptions(id)
-		})
-	}()
+	a.saveSessionOption(false, func(client *remoteClient, id string) error {
+		return client.setModel(id, m.Provider, m.ID)
+	}, nil)
 }
 
 // chooseThinking switches the open session's reasoning level.
 func (a *mobileApp) chooseThinking(level string) {
+	a.saveSessionOption(false, func(client *remoteClient, id string) error {
+		return client.setThinking(id, level)
+	}, nil)
+}
+
+func (a *mobileApp) saveSessionOption(keepSheet bool, write func(*remoteClient, string) error, saved func()) {
 	id := a.active.GetUntracked()
 	client := a.client
-	if id == "" || client == nil {
+	if id == "" || client == nil || a.optionsSaving.GetUntracked() {
 		return
 	}
 	visit := a.sessionSeq
-	a.optionsOpen.Set(false)
+	if !keepSheet {
+		a.closeOptions()
+	}
+	a.optionsSaving.Set(true)
+	a.sendErr.Set("")
 	go func() {
-		err := client.setThinking(id, level)
+		err := write(client, id)
 		a.cx.Post(func() {
 			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
 				return
 			}
+			a.optionsSaving.Set(false)
 			if err != nil {
-				a.transcriptErr.Set(remoteErrorText(err))
+				message := remoteErrorText(err)
+				if a.optionsOpen.GetUntracked() {
+					a.resetOptionsRead()
+					a.optionsErr.Set(message)
+				} else {
+					a.sendErr.Set(message)
+				}
 				return
 			}
 			a.loadOptions(id)
+			if saved != nil {
+				saved()
+			}
 		})
 	}()
 }

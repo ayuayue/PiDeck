@@ -99,7 +99,13 @@ func TestMobileInitOptionsIgnoresPreviousVisit(t *testing.T) {
 				var wantID string
 				images := []remotewire.Image{{Name: "keep.png", Data: []byte("keep")}}
 				app.Post(func() {
-					wantID = moveComposerVisit(a, scenario)
+					if scenario == "reconnect" {
+						client := newSessionReadClient(a.client)
+						a.disconnect()
+						a.client = client
+					} else {
+						wantID = moveComposerVisit(a, scenario)
+					}
 					a.draft.Set("current draft")
 					a.pending.Set(images)
 					a.initDraft.Set("next starting draft")
@@ -108,7 +114,7 @@ func TestMobileInitOptionsIgnoresPreviousVisit(t *testing.T) {
 				})
 				app.Settle()
 				release()
-				app.WaitUntil(5*time.Second, func() bool { return !a.initSending.GetUntracked() })
+				app.WaitUntil(5*time.Second, func() bool { return !a.initPreparing.GetUntracked() })
 				if a.active.GetUntracked() != wantID || a.optionsOpen.GetUntracked() {
 					t.Fatalf("late creation changed page: active=%q optionsOpen=%v; want %q, false", a.active.GetUntracked(), a.optionsOpen.GetUntracked(), wantID)
 				}
@@ -124,6 +130,34 @@ func TestMobileInitOptionsIgnoresPreviousVisit(t *testing.T) {
 	}
 }
 
+func TestMobileInitOptionsShowsSessionCreationProgress(t *testing.T) {
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	client, reads := newSessionReadServer(t)
+	var a *mobileApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newMobileApp(cx)
+		a.client = client
+		a.state.Set(remotewire.Snapshot{Projects: []remotewire.Project{{Path: "/tmp/project"}}})
+		a.initDraft.Set("draft before session creation")
+		return a.initComposer(cx)
+	}, nsgotest.Size(390, 800))
+
+	app.Press("id:mobile-backend")
+	write := nextSessionRead(t, reads)
+	if write.path != "/api/sessions" {
+		t.Fatalf("new session path = %q", write.path)
+	}
+	app.WaitFor("id:mobile-init-preparing-indicator", 5*time.Second)
+	if app.Enabled("id:mobile-send") || a.initSending.GetUntracked() {
+		t.Fatal("preparing session options must hold send without reporting a send")
+	}
+	write.reply <- sessionReadReply{status: http.StatusBadRequest, body: map[string]string{"error": "fixture creation failed"}}
+	app.WaitForGone("id:mobile-init-preparing", 5*time.Second)
+	if !app.Enabled("id:mobile-send") || draftValue(app) != "draft before session creation" {
+		t.Fatal("a failed creation must restore send and keep the draft")
+	}
+}
+
 func TestMobileInitOptionsKeepsCurrentDraft(t *testing.T) {
 	app, a, wait, release := newComposerLifecycleApp(t, "/api/sessions", http.StatusOK, map[string]string{"id": "created", "title": "Created"})
 	images := []remotewire.Image{{Name: "keep.png", Data: []byte("keep")}}
@@ -136,7 +170,7 @@ func TestMobileInitOptionsKeepsCurrentDraft(t *testing.T) {
 	app.Settle()
 	wait()
 	release()
-	app.WaitUntil(5*time.Second, func() bool { return !a.initSending.GetUntracked() && a.optionsOpen.GetUntracked() })
+	app.WaitUntil(5*time.Second, func() bool { return !a.initPreparing.GetUntracked() && a.optionsOpen.GetUntracked() })
 	if a.active.GetUntracked() != "created" || a.draft.GetUntracked() != "typed while waiting" || !reflect.DeepEqual(a.pending.GetUntracked(), images) {
 		t.Fatal("current creation did not open the new session with the latest input")
 	}

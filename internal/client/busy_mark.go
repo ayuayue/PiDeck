@@ -15,6 +15,15 @@ import (
 // busyMarkDelay is how long a read may take before the page says so.
 const busyMarkDelay = 400 * time.Millisecond
 
+// refreshStateNow gives an explicit refresh or retry immediate feedback,
+// including when it joins a refresh that is already in flight.
+func (a *mobileApp) refreshStateNow() {
+	a.refreshState()
+	if a.refreshing.GetUntracked() {
+		a.busyMark.Set(true)
+	}
+}
+
 // watchBusy turns a slow read into the header's mark. A read that ends
 // before the delay shows nothing at all.
 func (a *mobileApp) watchBusy(cx *core.Scope) {

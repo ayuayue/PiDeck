@@ -33,6 +33,7 @@ type composerSource struct {
 	pick        func()
 	send        func()
 	sending     func() bool
+	preparing   func() bool
 	running     func() bool
 	stop        func()
 	openOptions func(thinking bool)
@@ -123,6 +124,7 @@ func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Nod
 		text := strings.TrimSpace(src.draft())
 		empty := text == "" && len(src.pending()) == 0
 		sending := src.sending()
+		preparing := src.preparing != nil && src.preparing()
 		imageBusy := a.active.Get() != "" && a.aiBusy.Get() != "" && a.mode.Get() == modeImage && text != "" && !strings.HasPrefix(text, "/")
 		var left []core.Node
 		if src.openOptions != nil {
@@ -131,12 +133,12 @@ func (a *mobileApp) composerToolbar(cx *core.Scope, src composerSource) core.Nod
 				a.composerChip(lucide.Brain, a.thinkingLabel(), apptext.T("思考等级"), "mobile-thinking", func() { src.openOptions(true) }))
 		}
 		var right []core.Node
-		right = append(right, a.composerIcon(lucide.Image, apptext.T("添加图片"), "mobile-image", src.pick))
-		right = append(right, a.composerIcon(lucide.Plus, apptext.T("添加与工具"), "mobile-plus", func() { a.composerPlusOpen.Set(true) }))
+		right = append(right, a.composerIcon(lucide.Image, apptext.T("添加图片"), "mobile-image", nil, src.pick))
+		right = append(right, a.composerIcon(lucide.Plus, apptext.T("添加与工具"), "mobile-plus", nil, func() { a.composerPlusOpen.Set(true) }))
 		if src.stop != nil && src.running() {
-			right = append(right, a.composerIcon(lucide.Square, apptext.T("停止这一轮"), "mobile-stop", src.stop))
+			right = append(right, a.composerIcon(lucide.Square, apptext.T("停止这一轮"), "mobile-stop", a.stopping.Get, src.stop))
 		}
-		right = append(right, a.sendButton(cx, sending, empty || imageBusy, src.send))
+		right = append(right, a.sendButton(cx, sending, empty || imageBusy || preparing, src.send))
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter,
 				FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: left},
@@ -151,7 +153,7 @@ func (a *mobileApp) modeChip(mode string) core.Node {
 	colors := ui.ColorsOf(a.cx)
 	return core.View{OnPress: func(core.PressEvent) { a.chooseMode(mode) }, Role: core.RoleButton,
 		Label: apptext.T("模式") + "：" + modeName(mode), TestID: "mobile-mode",
-		Disabled: func() bool { return a.aiBusy.Get() != "" },
+		Disabled: func() bool { return a.aiBusy.Get() != "" || a.modeBusy.Get() },
 		StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3, MinHeight: core.Pt(44),
 				MinWidth: core.Pt(44), MaxWidth: core.Pct(100), FlexShrink: 1,
@@ -189,12 +191,12 @@ func (a *mobileApp) composerChip(icon func() *core.SVG, label, name, testID stri
 }
 
 // composerIcon is a toolbar button of a glyph alone.
-func (a *mobileApp) composerIcon(icon func() *core.SVG, name, testID string, press func()) core.Node {
+func (a *mobileApp) composerIcon(icon func() *core.SVG, name, testID string, disabled func() bool, press func()) core.Node {
 	colors := ui.ColorsOf(a.cx)
-	return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: name, TestID: testID,
+	return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: name, TestID: testID, Disabled: disabled,
 		StyleFunc: func() core.Style {
 			return core.Style{Width: core.Pt(44), Height: core.Pt(44), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
-				CornerRadius: 15, FlexShrink: 0, Transition: viewkit.PressMotion,
+				CornerRadius: 15, FlexShrink: 0, Transition: viewkit.PressMotion, Disabled: ui.Dimmed(),
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{ui.Icon(icon, 16, colors.Muted)}}
@@ -406,12 +408,19 @@ func (a *mobileApp) sendMessage() {
 func (a *mobileApp) stopTurn() {
 	id := a.active.GetUntracked()
 	client := a.client
-	if id == "" || client == nil {
+	if id == "" || client == nil || a.stopping.GetUntracked() {
 		return
 	}
+	visit := a.sessionSeq
+	a.stopping.Set(true)
+	a.sendErr.Set("")
 	go func() {
 		err := client.stop(id)
 		a.cx.Post(func() {
+			if a.client != client || a.sessionSeq != visit || a.active.GetUntracked() != id {
+				return
+			}
+			a.stopping.Set(false)
 			if err != nil {
 				a.sendErr.Set(remoteErrorText(err))
 				return

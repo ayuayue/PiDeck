@@ -76,7 +76,7 @@ func (a *mobileApp) settingsSheet() core.Node {
 					a.notificationSettings(colors),
 					a.sheetRow(lucide.RefreshCw, apptext.T("刷新"), colors.Text, func() {
 						a.settingsOpen.Set(false)
-						a.refreshState()
+						a.refreshStateNow()
 					}, "mobile-settings-refresh"),
 					a.sheetRow(lucide.Unplug, apptext.T("断开连接"), colors.Danger, func() {
 						a.settingsOpen.Set(false)
