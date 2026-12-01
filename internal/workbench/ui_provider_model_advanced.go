@@ -111,7 +111,7 @@ func (a *app) providerModelAdvancedPanel(cx *core.Scope) core.Node {
 			return core.Text{ContentFunc: f.problem.Get, TestID: "provider-model-advanced-error", Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Danger)}
 		}
 		dirty := func() { f.dirty.Set(true); h.modelDirty.Set(true) }
-		nodes := []core.Node{ui.Text(apptext.T("模型高级设置：%s", f.id), 14, ui.Semibold, colors.Text), ui.Text(apptext.T("这些选项只影响当前模型；通常保持默认即可。"), 11, ui.Regular, colors.Muted), core.Text{ContentFunc: f.problem.Get, TestID: "provider-model-advanced-error", Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Danger)},
+		nodes := []core.Node{ui.Text(apptext.T("这些选项只影响当前模型；通常保持默认即可。"), 11, ui.Regular, colors.Muted), core.Text{ContentFunc: f.problem.Get, TestID: "provider-model-advanced-error", Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Danger)},
 			providerFormField("模型 User-Agent", "留空继承供应商请求头。", ui.Input{Value: f.agent.Get, OnChange: func(v string) { f.agent.Set(v); dirty() }, Label: apptext.T("模型 User-Agent"), TestID: "provider-model-user-agent", Disabled: h.busy.Get}),
 			providerFormField("默认思考档位", "该模型新会话使用的档位；留空继承全局设置。", ui.Select[string]{Options: thinkingLevelOptions(f.thinking.Get()), Value: f.thinking.Get, OnChange: func(v string) { f.thinking.Set(v); dirty() }, TestID: "provider-model-thinking-default", Label: apptext.T("默认思考档位"), Style: core.Style{Width: core.Pct(100)}, Disabled: h.busy.Get}),
 			ui.Text(apptext.T("允许的思考档位"), 12, ui.Medium, colors.Text), ui.Text(apptext.T("只有供应商实际支持时才开启扩展档位；已有自定义映射会保留。"), 11, ui.Regular, colors.Muted),
@@ -176,6 +176,16 @@ func thinkingLevelOptions(current string) []ui.Option[string] {
 	}
 	return out
 }
+func (a *app) cancelProviderModelAdvanced() {
+	h := a.providerManagerState()
+	close := func() { h.modelAdvancedOpen.Set(false); h.modelDirty.Set(false) }
+	if h.modelDirty.GetUntracked() {
+		a.askConfirmPrimary(apptext.T("放弃模型更改？"), apptext.T("当前模型尚未保存。"), apptext.T("放弃更改"), close)
+	} else {
+		close()
+	}
+}
+
 func (a *app) saveProviderModelAdvanced() {
 	h := a.providerManagerState()
 	f := h.modelAdvanced

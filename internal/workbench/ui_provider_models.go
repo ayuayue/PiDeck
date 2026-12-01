@@ -200,12 +200,7 @@ func (a *app) providerModelForm(cx *core.Scope) core.Node {
 	field := func(label, help, id string, value *core.Signal[string]) core.Node {
 		return providerFormField(label, help, ui.Input{Value: value.Get, OnChange: func(v string) { value.Set(v); h.modelDirty.Set(true) }, Label: apptext.T(label), TestID: id, Disabled: h.busy.Get})
 	}
-	title := apptext.T("添加模型")
-	if a.providerModelEditing.GetUntracked() != "" {
-		title = apptext.T("编辑模型")
-	}
 	return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
-		ui.Text(title, 14, ui.Semibold, colors.Text),
 		field("模型 ID（必填）", "从供应商模型列表或 API 文档复制，区分大小写。", "provider-model-id", a.providerModelID),
 		field("显示名称（可选）", "仅用于界面显示；留空时显示模型 ID。", "provider-model-name", a.providerModelName),
 		field("上下文窗口（tokens）", "模型一次能处理的总 token 数；留空沿用默认值。", "provider-model-context", a.providerModelContext),
