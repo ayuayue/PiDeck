@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/ui"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
@@ -24,9 +25,14 @@ func (a *app) deleteSession(s *session) {
 		a.revealSession(s)
 		return
 	}
-	body := apptext.T("「%s」会从侧栏移除。会话文件会移到所在设备的数据目录的 trash。", s.title.GetUntracked())
+	title := s.title.GetUntracked()
+	body := apptext.T("「%s」会从侧栏移除。会话文件会移到所在设备的数据目录的 trash。", title)
 	a.askConfirm("删除会话", body, "删除", func() {
+		label := apptext.T("正在删除会话…")
+		pending := a.toaster.Show(ui.ToastContent{Title: label, Description: title, Duration: -1,
+			Leading: viewkit.ActivityIndicator(viewkit.PanelTextSize, func() string { return label }, "session-delete-progress", a.reduceEffects.Get)})
 		a.removeSession(s, func(err error) {
+			a.toaster.Dismiss(pending)
 			if err != nil {
 				a.toast(ui.ToastError, "删除失败", err.Error())
 				return

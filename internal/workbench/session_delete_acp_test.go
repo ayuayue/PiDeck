@@ -13,6 +13,50 @@ import (
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
+func TestDeleteSessionShowsProgressUntilMoveFinishes(t *testing.T) {
+	for _, tc := range []struct {
+		name, outcome string
+		fail          bool
+	}{
+		{name: "success", outcome: "已删除会话"},
+		{name: "failure", outcome: "删除失败", fail: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a, screen, s := startSessionLifecycleApp(t)
+			file := filepath.Join(t.TempDir(), "history.jsonl")
+			if err := os.WriteFile(file, []byte(piSessionFile(s.ID, s.WS)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if tc.fail {
+				if err := os.WriteFile(filepath.Join(a.st.dir, "trash"), nil, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			stopped := make(chan struct{})
+			release := sync.OnceFunc(func() { close(stopped) })
+			defer release()
+			onNativeUI(t, screen, a, func() { s.agentStopped, s.File = stopped, file })
+			screen.WaitFor("id:session-actions", 5*time.Second)
+			screen.Press("id:session-actions")
+			screen.Press("text:删除会话")
+			screen.Press("id:confirm-ok")
+			screen.WaitFor("id:session-delete-progress", 5*time.Second)
+			screen.WaitFor("text:正在删除会话…", 5*time.Second)
+			if _, err := os.Stat(file); err != nil {
+				t.Fatalf("session file changed before the agent closed: %v", err)
+			}
+			release()
+			screen.WaitFor("text:"+tc.outcome, 5*time.Second)
+			screen.WaitForGone("id:session-delete-progress", 5*time.Second)
+			onNativeUI(t, screen, a, func() {
+				if s.deleting || (a.byID[s.ID] == s) != tc.fail {
+					t.Errorf("delete after %s: deleting=%v registered=%v", tc.name, s.deleting, a.byID[s.ID] == s)
+				}
+			})
+		})
+	}
+}
+
 func TestACPFinishCompletesRegisteredSession(t *testing.T) {
 	a, screen, s := startSessionLifecycleApp(t)
 	onNativeUI(t, screen, a, func() {
