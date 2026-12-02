@@ -65,7 +65,7 @@ func (a *app) settingsPane() core.Node {
 				OnPress:  func(core.PressEvent) { a.openSettingsSection(s.ID) },
 				Selected: on, Label: apptext.T(s.Label), TestID: "settings-tab-" + s.ID,
 				StyleFunc: func() core.Style {
-					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(viewkit.PanelControlSize),
+					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(viewkit.PanelControlSize),
 						Padding: core.Symmetric(0, 9), CornerRadius: 7, Hover: &core.Style{Background: colors.Hover()},
 						FocusVisible: ui.FocusRing(cx, -2)}
 					if on() {
@@ -110,7 +110,7 @@ func (a *app) settingsPane() core.Node {
 	}, Children: []core.Node{
 		// rail
 		core.View{StyleFunc: func() core.Style {
-			return core.Style{Width: core.Pt(200), Padding: core.All(10), Gap: 2, FlexShrink: 0,
+			return core.Style{Width: core.Pt(200), MaxWidth: core.Pct(50), Padding: core.All(10), Gap: 2, FlexShrink: 0,
 				Background: colors.Inset(), Borders: core.Edges{Right: 1}, BorderColors: core.EdgeColors{Right: colors.Now().Line}}
 		}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Left: 9, Top: 4, Bottom: 8}}, Children: []core.Node{
@@ -133,19 +133,21 @@ func (a *app) settingsPane() core.Node {
 				}
 				return core.View{Style: core.Style{Gap: 2, Padding: core.Edges{Top: 16, Right: 20, Bottom: 8, Left: 20}}, Children: []core.Node{
 					ui.Text(apptext.T(sec.Title), viewkit.PanelTitleSize, ui.Semibold, colors.Text),
-					core.Text{Content: apptext.T(sec.Summary), Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
+					ui.Tooltip{Text: apptext.T(sec.Summary), Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 1},
+						Trigger: core.Text{Content: apptext.T(sec.Summary), MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
+							Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Muted)}},
 				}}
 			}),
 			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Padding: core.Edges{Right: 20, Left: 20}}, Children: []core.Node{
 				a.settingsContent(),
 			}},
 			core.View{StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 16),
+				return core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, Padding: core.Symmetric(10, 16),
 					FlexShrink: 0, Borders: core.Edges{Top: 1}, BorderColors: core.EdgeColors{Top: colors.Now().Line}}
 			}, Children: []core.Node{
-				ui.Button{Text: apptext.T("重新检测"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: a.reloadFrameworks},
+				viewkit.WrappingButton(ui.Button{Text: apptext.T("重新检测"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: a.reloadFrameworks}),
 				core.View{Style: core.Style{FlexGrow: 1}},
-				ui.Button{Text: apptext.T("完成"), Variant: ui.ButtonPrimary, TestID: "settings-done", OnPress: func() { a.closePane(paneSettings) }},
+				viewkit.WrappingButton(ui.Button{Text: apptext.T("完成"), Variant: ui.ButtonPrimary, TestID: "settings-done", OnPress: func() { a.closePane(paneSettings) }}),
 			}},
 		}},
 	}}
@@ -204,15 +206,16 @@ func (a *app) loadSettingsSection(id string) {
 // settingsSearchField finds a setting by name: the icon, the query, and a
 // clear button once there is something to clear.
 func (a *app) settingsSearchField(colors ui.Colors) core.Node {
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(viewkit.PanelControlSize),
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(viewkit.PanelControlSize),
 		Padding: core.Symmetric(0, 6), CornerRadius: 6, Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder()},
 		Children: []core.Node{
 			ui.Icon(lucide.Search, 11, colors.Faint),
 			core.Input{Ref: a.settingsFieldRef(), Value: a.settingsQuery.Get, OnChange: a.settingsQuery.Set, OnSubmit: a.submitSettingsSearch,
 				Role: core.RoleSearchField, Placeholder: apptext.T("搜索设置"), Label: apptext.T("搜索设置"), TestID: "settings-search",
-				Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Height: core.Pt(viewkit.PanelLineHeight), FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, Color: colors.Text()},
+				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, Color: colors.Text()},
 				StyleFunc: func() core.Style {
-					return core.Style{PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}
+					return core.Style{Height: core.Pt(viewkit.PanelLineHeight * core.Points(max(1, a.cx.Env().FontScale()))),
+						PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}
 				}},
 			core.Show{When: func() bool { return a.settingsQuery.Get() != "" }, Then: func(*core.Scope) core.Node {
 				return ui.IconButton{Icon: lucide.X, Label: apptext.T("清空搜索"), Size: 18, IconSize: 11, TestID: "settings-clear",
@@ -277,7 +280,7 @@ func (a *app) settingsRail(nav []core.Node) core.Node {
 				Role:    core.RoleButton, Label: apptext.T(entry.Label),
 				TestID: fmt.Sprintf("settings-hit-%s-%d", entry.Section, n),
 				StyleFunc: func() core.Style {
-					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(viewkit.PanelRowHeight),
+					return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(viewkit.PanelRowHeight),
 						Padding: core.Symmetric(0, 8), CornerRadius: 6, Hover: &core.Style{Background: colors.Hover()}}
 				},
 				Children: []core.Node{

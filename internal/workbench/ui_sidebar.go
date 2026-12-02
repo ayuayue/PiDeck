@@ -45,13 +45,17 @@ func (a *app) railNewSession() {
 // a hairline, as PiDeck keeps them.
 func (a *app) rail() core.Node {
 	return core.View{Style: ui.FillRest, Children: []core.Node{
-		core.View{Style: core.Style{Padding: core.Edges{Top: 12, Right: 12, Bottom: 8, Left: 12}, Gap: 8, FlexShrink: 0}, Children: []core.Node{
-			a.brand(),
-			core.View{Style: core.Style{Gap: 2}, Children: []core.Node{a.newSessionButton(), a.searchField(), a.railMore()}},
-			a.railDivider(),
-			a.railTabBar(),
+		core.Scroll{TestID: "rail-header-scroll", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+			core.View{Style: core.Style{Padding: core.Edges{Top: 12, Right: viewkit.PanelInset, Bottom: 8, Left: 12}, Gap: 8}, Children: []core.Node{
+				a.brand(),
+				core.View{Style: core.Style{Gap: 2}, Children: []core.Node{a.newSessionButton(), a.searchField(), a.railMore()}},
+				a.railDivider(),
+				a.railTabBar(),
+			}},
 		}},
-		core.Scroll{TestID: "rail-content-scroll", Style: ui.FillRest, Children: []core.Node{
+		core.Scroll{TestID: "rail-content-scroll", Style: ui.FillRest, StyleFunc: func() core.Style {
+			return core.Style{MinHeight: core.Pt(viewkit.PanelControlSize * core.Points(max(1, a.cx.Env().FontScale())))}
+		}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Right: 12, Bottom: 14, Left: 12}}, Children: []core.Node{a.railTabContent()}},
 		}},
 	}}
@@ -159,14 +163,15 @@ func (a *app) newSessionButton() core.Node {
 		OnPress: func(core.PressEvent) { a.railNewSession() },
 		Role:    core.RoleButton, Label: apptext.T("新建会话"), TestID: "rail-new-session",
 		StyleFunc: func() core.Style {
-			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
+			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(viewkit.PanelControlSize), Padding: core.Symmetric(0, 8),
 				CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{
 			ui.Icon(lucide.CirclePlus, 15, colors.Muted),
-			core.Text{Content: apptext.T("新建会话"), Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FontWeight: ui.Medium, FlexGrow: 1}, StyleFunc: ui.Colored(colors.Text)},
-			core.Text{Content: modKey() + "N", Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
+			core.Text{Content: apptext.T("新建会话"), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+				Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
+			core.Text{Content: modKey() + "N", Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, FlexShrink: 0}, StyleFunc: ui.Colored(colors.Faint)},
 		},
 	}
 }
@@ -180,14 +185,15 @@ func (a *app) searchField() core.Node {
 		OnPress: func(core.PressEvent) { a.openSearch() },
 		Role:    core.RoleButton, Label: apptext.T("搜索会话"), TestID: "rail-search",
 		StyleFunc: func() core.Style {
-			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
+			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(viewkit.PanelControlSize), Padding: core.Symmetric(0, 8),
 				CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 		},
 		Children: []core.Node{
 			ui.Icon(lucide.Search, 15, colors.Muted),
-			core.Text{Content: apptext.T("搜索会话"), Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FlexGrow: 1}, StyleFunc: ui.Colored(colors.Muted)},
-			core.Text{Content: modKey() + "F", Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
+			core.Text{Content: apptext.T("搜索会话"), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+				Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
+			core.Text{Content: modKey() + "F", Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10, FlexShrink: 0}, StyleFunc: ui.Colored(colors.Faint)},
 		},
 	}
 }
