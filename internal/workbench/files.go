@@ -39,14 +39,15 @@ type fileNode struct {
 
 // fileTree is the drawer's tree.
 type fileTree struct {
-	cx     *core.Scope
-	root   *core.Signal[string]
-	nodes  *core.Signal[[]fileNode]
-	hidden *core.Signal[bool]
-	scope  *core.Signal[string]
-	order  *core.Signal[fileSort]
-	busy   *core.Signal[bool]
-	err    *core.Signal[string]
+	cx       *core.Scope
+	root     *core.Signal[string]
+	nodes    *core.Signal[[]fileNode]
+	hidden   *core.Signal[bool]
+	scope    *core.Signal[string]
+	order    *core.Signal[fileSort]
+	sortOpen *core.Signal[bool]
+	busy     *core.Signal[bool]
+	err      *core.Signal[string]
 
 	loading    map[string]bool
 	errors     map[string]string
@@ -63,6 +64,7 @@ func newFileTree(cx *core.Scope) *fileTree {
 		hidden:   core.NewSignal(cx, false),
 		scope:    core.NewSignal(cx, "all"),
 		order:    core.NewSignal(cx, fileSortName),
+		sortOpen: core.NewSignal(cx, false),
 		busy:     core.NewSignal(cx, false),
 		err:      core.NewSignal(cx, ""),
 		loading:  map[string]bool{},

@@ -73,6 +73,42 @@ func TestFileSortReadsRealMetadataAndToleratesMissingFiles(t *testing.T) {
 	}
 }
 
+// The sort action shares the project name row with the drawer's other icon
+// actions; none of them may wrap or spill out of the narrow drawer.
+func TestFileDrawerHeaderActionsStayOneRow(t *testing.T) {
+	if nsgotest.Target() != "" {
+		t.Skip("native layout test")
+	}
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "note.txt"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var a *app
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newApp(cx)
+		a.files.watch(root)
+		return a.drawerFiles()
+	}, nsgotest.Size(260, 520), nsgotest.Environment(core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop, FontScale: 2, Locale: "zh-CN"}))
+	screen.WaitFor("id:files-sort", 5*time.Second)
+	ids := []string{"files-sort", "files-open-folder", "files-refresh", "files-hidden", "files-collapse"}
+	head := screen.Find("id:" + ids[0]).Bounds()
+	for _, id := range ids[1:] {
+		b := screen.Find("id:" + id).Bounds()
+		if b.Origin.Y >= head.Origin.Y+head.Size.Height || head.Origin.Y >= b.Origin.Y+b.Size.Height {
+			t.Errorf("%s wrapped off the header row: %v vs %v", id, b, head)
+		}
+		if b.Origin.X+b.Size.Width > 261 {
+			t.Errorf("%s overflows the narrow drawer: %v", id, b)
+		}
+	}
+	search := screen.Find("id:files-search").Bounds()
+	if search.Origin.Y <= head.Origin.Y+head.Size.Height {
+		t.Errorf("search moved above the header: search=%v header=%v", search, head)
+	}
+}
+
 func TestFileDrawerSortPreservesControlsAndFolderExpansion(t *testing.T) {
 	if nsgotest.Target() != "" {
 		t.Skip("headless interaction test")
@@ -103,8 +139,8 @@ func TestFileDrawerSortPreservesControlsAndFolderExpansion(t *testing.T) {
 	screen.Press("role:button src")
 	screen.WaitFor("role:button child.go", 5*time.Second)
 	screen.Press("id:files-sort")
-	screen.Key("end")
-	screen.Key("enter")
+	screen.WaitFor("id:files-sort-smallest", 5*time.Second)
+	screen.Press("id:files-sort-smallest")
 	screen.Settle()
 	if got := a.files.order.Get(); got != fileSortSmallest {
 		t.Fatalf("sort menu selected %q, want smallest", got)

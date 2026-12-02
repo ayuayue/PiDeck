@@ -38,6 +38,7 @@ func (a *app) drawerFiles() core.Node {
 			ui.Icon(lucide.Folder, viewkit.PanelIconSize, colors.Muted),
 			core.Text{Content: filepath.Base(root), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
 				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: viewkit.PanelTitleSize, FontWeight: ui.Medium, LineHeight: 24}, StyleFunc: ui.Colored(colors.Text)},
+			a.fileSortControl(),
 			hint(apptext.T("在文件管理器中打开工作区"), ui.IconButton{Icon: lucide.FolderOpen, Label: apptext.T("在文件管理器中打开工作区"), Size: viewkit.PanelControlSize, IconSize: viewkit.PanelIconSize, TestID: "files-open-folder", OnPress: func() { a.revealFileBrowserRoot(root) }}),
 			ui.IconButton{Icon: lucide.RefreshCw, Label: apptext.T("刷新文件"), Size: viewkit.PanelControlSize, IconSize: viewkit.PanelIconSize, TestID: "files-refresh", OnPress: a.refreshFileBrowser},
 			ui.IconButton{Icon: func() *core.SVG {
@@ -242,7 +243,7 @@ func (a *app) drawerFiles() core.Node {
 		}
 		return core.View{Style: ui.FillRest, Children: []core.Node{
 			core.View{Style: core.Style{Gap: viewkit.PanelGap, Padding: core.Edges{Bottom: viewkit.PanelGap}}, Children: []core.Node{
-				hintOf(func() string { return root }, head), search, a.fileScopeTabs(), a.fileSortControl(),
+				hintOf(func() string { return root }, head), search, a.fileScopeTabs(),
 			}},
 			core.Show{When: func() bool { return a.files.scope.Get() == "session" }, Then: func(cx *core.Scope) core.Node { return a.sessionFiles(cx, s, root) }},
 			core.Show{When: func() bool { return a.files.scope.Get() != "session" }, Then: func(cx *core.Scope) core.Node {
