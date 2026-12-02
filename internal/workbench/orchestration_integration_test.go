@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/orchestration"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nsgo-dev/nsgo/ui/chat"
@@ -92,7 +93,8 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 			t.Fatal(result.err)
 		}
 		if result.value == nil || result.value.IsError {
-			t.Fatalf("%s: %+v", name, result.value)
+			data, _ := json.Marshal(result.value)
+			t.Fatalf("%s: %s", name, data)
 		}
 		return result.value
 	}
@@ -264,6 +266,69 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 	}
 	if original, readErr := os.ReadFile(filepath.Join(repo, "source.txt")); readErr != nil || string(original) != "original" {
 		t.Fatal("rejected coding workflow changed the parent checkout")
+	}
+
+	// Select only IDs from the local registry. Each verifier waits on the real
+	// parent ask card; refusing it must not start a provider or skip the gate.
+	t.Setenv("PIDECK_FAKE_ACP_REVIEW_REJECT", "0")
+	for _, outcome := range []string{"pass", "fail", "deny", "cancel"} {
+		check := orchestration.ProjectCheck{ID: "unit", Target: "local", Argv: []string{os.Args[0], "-test.run=^TestProjectCheckProcess$", "--", outcome}, Scope: []string{"source.txt"}, TimeoutSeconds: 10, OutputLimit: 8192}
+		raw, _ := json.Marshal(orchestration.CheckRegistry{SchemaVersion: "project_checks.v1", Projects: []orchestration.ProjectChecks{{Project: repo, Checks: []orchestration.ProjectCheck{check}}}})
+		candidateWrite(t, a.dataDir, "orchestration/checks.json", string(raw))
+		codeRequest.RequestID, codeRequest.CheckIDs = "checked-"+outcome, []string{"unit"}
+		checked := decodeWorkflow(call("orchestration_workflow_start", codeRequest))
+		// Changing the registry after admission must not change this run.
+		candidateWrite(t, a.dataDir, "orchestration/checks.json", "{edited after admission")
+		answered, cancelPending := false, false
+		screen.WaitUntil(20*time.Second, func() bool {
+			screen.Post(func() {
+				if ask := parent.showingAsk(); ask != nil && strings.HasPrefix(ask.ID, "project-check-") {
+					answered = true
+					if !strings.Contains(ask.Message, check.Hash()) || !strings.Contains(ask.Message, "source.txt") {
+						t.Error("approval omitted frozen definition or scope")
+					}
+					value := apptext.T("运行这次检查")
+					if outcome == "deny" {
+						value = apptext.T("拒绝")
+					}
+					if outcome == "cancel" {
+						cancelPending = true
+					} else {
+						a.chooseAskOption(parent, ask, askOption{Value: value})
+					}
+				}
+			})
+			screen.Settle()
+			if cancelPending {
+				call("orchestration_workflow_cancel", delegationID{ID: checked.Run.ID})
+				cancelPending = false
+			}
+			e, _, _ := a.orchestration.open()
+			checked, err = e.WorkflowStatus(ctx, parent.ID, checked.Run.ID)
+			return err != nil || checked.Run.State.Terminal()
+		})
+		if err != nil || !answered || len(checked.Tasks) != 4 {
+			t.Fatalf("check approval did not complete: %+v %v", checked, err)
+		}
+		verify := checked.Tasks[1]
+		if outcome == "pass" {
+			if checked.Run.State != orchestration.Completed || orchestration.ValidateCheckResult(verify, verify.CheckResult) != nil || verify.CheckResult.Commit != checked.Tasks[0].Artifact.Commit {
+				t.Fatalf("real project check failed: %+v", checked)
+			}
+		} else if outcome == "cancel" {
+			if checked.Run.State != orchestration.Cancelled || verify.State != orchestration.Cancelled || verify.CheckApproval != nil || verify.CheckResult != nil {
+				t.Fatalf("cancelled approval ran a check: %+v", checked)
+			}
+		} else if checked.Run.State != orchestration.Failed || verify.State != orchestration.Failed || checked.Tasks[2].State != orchestration.Blocked || checked.Tasks[3].State != orchestration.Completed {
+			t.Fatalf("failed/denied check did not gate review: %+v", checked)
+		}
+		durable := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+		if durable.Tasks[1].Check.Hash() != check.Hash() || (outcome == "deny" && durable.Tasks[1].CheckApproval != nil) || (outcome != "deny" && outcome != "cancel" && durable.Tasks[1].CheckResult == nil) {
+			t.Fatal("MCP lost check definition, approval or result")
+		}
+	}
+	if original, readErr := os.ReadFile(filepath.Join(repo, "source.txt")); readErr != nil || string(original) != "original" {
+		t.Fatal("project checks changed the parent checkout")
 	}
 
 	// Cancel a real child while it is awaiting human permission. The answer

@@ -62,6 +62,9 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 			return
 		}
 	}
+	if task.Role == "verify" {
+		return a.executeProjectCheck(ctx, task, prepared, checkpoint, result.Verification)
+	}
 	var preset *acpPreset
 	selection := task.Configuration.Resolved
 	if selection.Backend == "acp" {

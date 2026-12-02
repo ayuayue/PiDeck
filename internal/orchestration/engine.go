@@ -125,7 +125,16 @@ func (e *Engine) run(ctx context.Context, task Task) {
 			latest.SessionID = p.SessionID
 			latest.Workspace = p.Workspace
 			latest.BaseCommit = p.BaseCommit
-			if p.Effective != nil {
+			if p.CheckApproval != nil {
+				if err := ValidateCheckApproval(latest, p.Workspace, p.CheckApproval); err != nil {
+					return err
+				}
+				latest.CheckApproval = p.CheckApproval
+				latest.State = Running
+			} else if p.Effective != nil {
+				if latest.Role == "verify" {
+					return errors.New("project checks require human approval, not model confirmation")
+				}
 				latest.Configuration.Effective = p.Effective
 				latest.Configuration.Confirmed = true
 				latest.State = Running
@@ -163,6 +172,11 @@ func (e *Engine) run(ctx context.Context, task Task) {
 					result.Error = err.Error()
 				}
 			}
+			if result.Error == "" && latest.Role == "verify" {
+				if err := ValidateCheckResult(latest, result.CheckResult); err != nil {
+					result.Error = err.Error()
+				}
+			}
 			if result.Error == "" && latest.Role == "review" && latest.InputArtifact != nil {
 				var reviewErr error
 				latest.Review, reviewErr = ParseReview(result.Output, latest.InputArtifact)
@@ -172,6 +186,7 @@ func (e *Engine) run(ctx context.Context, task Task) {
 			}
 		}
 		latest.Verification = result.Verification
+		latest.CheckResult = result.CheckResult
 		latest.Error = bounded(result.Error, 4096)
 		switch {
 		case !result.Stopped:

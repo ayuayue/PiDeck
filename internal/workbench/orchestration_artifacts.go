@@ -48,7 +48,10 @@ func (g candidateGit) run(ctx context.Context, args ...string) (string, error) {
 		}
 		env = append(env, v)
 	}
-	cmd.Env = append(env, "GIT_INDEX_FILE="+g.index, "GIT_AUTHOR_NAME=PiDeck Orchestration", "GIT_AUTHOR_EMAIL=orchestration@example.invalid", "GIT_COMMITTER_NAME=PiDeck Orchestration", "GIT_COMMITTER_EMAIL=orchestration@example.invalid")
+	cmd.Env = append(env, "GIT_AUTHOR_NAME=PiDeck Orchestration", "GIT_AUTHOR_EMAIL=orchestration@example.invalid", "GIT_COMMITTER_NAME=PiDeck Orchestration", "GIT_COMMITTER_EMAIL=orchestration@example.invalid")
+	if g.index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+g.index)
+	}
 	out := &candidateOutput{limit: 2 << 20}
 	diagnostic := &ringBuffer{limit: 4096}
 	cmd.Stdout = out

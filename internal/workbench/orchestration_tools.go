@@ -123,12 +123,14 @@ type delegationPreset struct {
 	Name string `json:"name"`
 }
 type delegationCatalog struct {
-	Backends  []string                `json:"backends"`
-	Instances []delegationPreset      `json:"acpInstances"`
-	Models    []modelInfo             `json:"cachedPiModels"`
-	Profiles  []orchestration.Profile `json:"profiles"`
-	Limits    string                  `json:"limits"`
-	Templates []string                `json:"workflowTemplates"`
+	Backends           []string                     `json:"backends"`
+	Instances          []delegationPreset           `json:"acpInstances"`
+	Models             []modelInfo                  `json:"cachedPiModels"`
+	Profiles           []orchestration.Profile      `json:"profiles"`
+	Limits             string                       `json:"limits"`
+	Templates          []string                     `json:"workflowTemplates"`
+	Checks             []orchestration.ProjectCheck `json:"projectChecks"`
+	CheckRegistryError string                       `json:"checkRegistryError,omitempty"`
 }
 type delegationProfileInput struct {
 	ID        string                  `json:"id"`
@@ -157,6 +159,10 @@ func (a *app) orchestrationServer(s *session) *mcp.Server {
 			return nil, delegationCatalog{}, err
 		}
 		catalog := delegationCatalog{Templates: []string{"parallel_review", "sequential_review", "implement_review"}, Backends: []string{"pi", "acp"}, Models: scope.models, Profiles: profiles, Limits: "4 active or unresolved tasks globally; 2 per project; 32 tasks per parent turn; max 60 minutes per grant. No automatic retries, merge, deletion, recursive delegation, or remote targets. ACP must expose its effective model."}
+		catalog.Checks, err = a.projectChecks(scope.scope.Project)
+		if err != nil {
+			catalog.CheckRegistryError = err.Error()
+		}
 		for _, p := range readACPPresetList(a.acpDir()) {
 			catalog.Instances = append(catalog.Instances, delegationPreset{ID: p.ID, Name: p.Name})
 		}

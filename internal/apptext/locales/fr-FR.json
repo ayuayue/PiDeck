@@ -1,4 +1,7 @@
 {
+  "运行这次检查": "Exécuter cette vérification",
+  "批准项目检查": "Autoriser la vérification du projet",
+  "此命令以当前用户权限运行，工作区隔离不是安全沙箱。仅继承系统路径、用户目录、临时目录与 Go 缓存环境。批准仅对本次候选和检查定义生效。": "Cette commande utilise vos droits utilisateur ; un espace de travail isolé ne constitue pas un bac à sable de sécurité. Seuls les chemins système, les dossiers utilisateur et temporaires et l’environnement du cache Go sont hérités. L’autorisation ne vaut que pour ce candidat et cette définition de vérification.",
   "关闭管理面板": "Fermer le panneau",
   "收藏这条消息": "Ajouter ce message aux favoris",
   "已经收藏过这条消息": "Ce message est déjà dans les favoris",

@@ -1,4 +1,7 @@
 {
+  "运行这次检查": "Run this check",
+  "批准项目检查": "Approve project check",
+  "此命令以当前用户权限运行，工作区隔离不是安全沙箱。仅继承系统路径、用户目录、临时目录与 Go 缓存环境。批准仅对本次候选和检查定义生效。": "This command runs with your user permissions; workspace isolation is not a security sandbox. Only system paths, user directories, temporary directories and Go cache environment are inherited. Approval applies only to this candidate and check definition.",
   "关闭管理面板": "Close panel",
   "收藏这条消息": "Save this message",
   "已经收藏过这条消息": "This message is already saved",

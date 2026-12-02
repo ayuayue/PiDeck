@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-func (e *Engine) StartWorkflow(ctx context.Context, scope Scope, request WorkflowRequest, profiles []Profile, defaults Selection, baseCommit string) (WorkflowStatus, error) {
-	run, tasks, err := buildWorkflow(scope, request, profiles, defaults, baseCommit)
+func (e *Engine) StartWorkflow(ctx context.Context, scope Scope, request WorkflowRequest, profiles []Profile, defaults Selection, baseCommit string, checks ...ProjectCheck) (WorkflowStatus, error) {
+	run, tasks, err := buildWorkflow(scope, request, profiles, defaults, baseCommit, checks...)
 	if err != nil {
 		return WorkflowStatus{}, err
 	}
