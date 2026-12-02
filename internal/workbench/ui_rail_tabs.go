@@ -50,7 +50,7 @@ func (a *app) railMore() core.Node {
 			Role:    core.RoleButton, Label: apptext.T("更多"), TestID: "rail-more",
 			Expanded: func() bool { return open },
 			StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(viewkit.PanelControlSize), Padding: core.Symmetric(0, 8),
 					CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(cx, -2),
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 			},
@@ -61,7 +61,8 @@ func (a *app) railMore() core.Node {
 					}
 					return lucide.ChevronRight()
 				}, 15, colors.Faint),
-				core.Text{Content: apptext.T("更多"), Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FontWeight: ui.Medium}, StyleFunc: ui.Colored(colors.Text)},
+				core.Text{Content: apptext.T("更多"), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
 			},
 		})
 		if !open {
@@ -72,7 +73,7 @@ func (a *app) railMore() core.Node {
 				OnPress: func(core.PressEvent) { on() },
 				Role:    core.RoleButton, Label: apptext.T(label), TestID: id,
 				StyleFunc: func() core.Style {
-					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, Height: core.Pt(32),
+					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 9, MinHeight: core.Pt(viewkit.PanelControlSize),
 						Padding: core.Edges{Left: 32, Right: 8}, CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(cx, -2),
 						Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 					if a.paneVisible() && a.activePane.Get() == pane {
@@ -82,7 +83,8 @@ func (a *app) railMore() core.Node {
 				},
 				Children: []core.Node{
 					ui.Icon(icon, 14, colors.Muted),
-					ui.Text(apptext.T(label), 13, ui.Regular, colors.Text),
+					core.Text{Content: apptext.T(label), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
 				},
 			}
 		}
@@ -115,7 +117,7 @@ func (a *app) railTabBar() core.Node {
 				Selected: func() bool { return on(id) },
 				StyleFunc: func() core.Style {
 					st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 6,
-						Height: core.Pt(viewkit.PanelControlSize), FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), CornerRadius: 15,
+						MinHeight: core.Pt(viewkit.PanelControlSize), FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), CornerRadius: 15,
 						Transition: a.navigationPressMotion(cx), FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()},
 						Active: &core.Style{Background: colors.Pressed()}}
 					if on(id) {

@@ -155,7 +155,7 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 		},
 		Role: core.RoleButton, LabelFunc: func() string { return w().label() }, TestID: "project-row",
 		StyleFunc: func() core.Style {
-			style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
+			style := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(viewkit.PanelRowHeight), Padding: core.Symmetric(0, 8),
 				CornerRadius: ui.RadiusControl, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 				Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 			// The row a dragged project is over gets an outline: that
@@ -379,7 +379,7 @@ func (a *app) pagedMoreRow(visible func() int, set func(int), hidden int, id str
 	action := func(label string, icon func() *core.SVG, testID string, press func()) core.View {
 		return core.View{OnPress: func(core.PressEvent) { press() }, Role: core.RoleButton, Label: label, TestID: testID,
 			StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, Height: core.Pt(24),
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(viewkit.PanelActionSize),
 					Padding: core.Symmetric(0, 6), CornerRadius: 5, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 			},
@@ -400,5 +400,5 @@ func (a *app) pagedMoreRow(visible func() int, set func(int), hidden int, id str
 			set(0)
 		}))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 2, Padding: core.Edges{Left: 4}}, Children: children}
+	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Wrap: core.Wrap, Gap: 2, Padding: core.Edges{Left: 4}}, Children: children}
 }

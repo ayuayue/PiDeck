@@ -86,7 +86,7 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 			OnPress: func(core.PressEvent) { a.clearSessionHover(); a.selectSession(s()) },
 			Role:    core.RoleButton, LabelFunc: func() string { return s().title.Get() }, TestID: "session-row",
 			StyleFunc: func() core.Style {
-				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(32), Padding: core.Symmetric(0, 8),
+				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(viewkit.PanelRowHeight), Padding: core.Symmetric(0, 8),
 					CornerRadius: 7, Transition: viewkit.PressMotion, FocusVisible: ui.FocusRing(a.cx, -2),
 					Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 				if selected() {
@@ -140,8 +140,8 @@ func (a *app) sessionRowWith(s func() *session, opts sessionRowOpts) core.Node {
 						ui.Textf(func() string { return apptext.T("待确认") }, viewkit.PanelMicroSize, ui.Medium, func() core.Color { return ui.ColorsOf(cx).Accent() }),
 					}}
 				}},
-				core.Text{ContentFunc: func() string { return viewkit.WhenText(s().updated.Get(), a.cx.Now()) }, MaxLines: 1,
-					Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10.5, FlexShrink: 0}, StyleFunc: ui.Colored(colors.Faint)},
+				core.Text{ContentFunc: func() string { return viewkit.WhenText(s().updated.Get(), a.cx.Now()) }, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10.5, FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(30)}, StyleFunc: ui.Colored(colors.Faint)},
 				// Managing a session never means guessing that a right-click
 				// opens its menu: the row keeps the menu on it.
 				a.sessionMoreMenu(s),
