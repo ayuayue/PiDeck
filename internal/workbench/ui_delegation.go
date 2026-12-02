@@ -142,9 +142,16 @@ func (a *app) delegationHistoryRow(cx *core.Scope, s *session, d delegation) cor
 						Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)})
 				}
 				if d.Output != "" {
+					output := shorten(d.Output, 16000)
+					if d.Name == "subagent" {
+						output = clipText(d.Output, 16000)
+						if len(d.Output) > 16000 {
+							output += "\n\n…"
+						}
+					}
 					details = append(details, core.Scroll{TestID: "delegate-history-result-" + d.CallID,
 						Style: core.Style{MaxHeight: core.Pt(240), MinWidth: core.Pt(0)}, Children: []core.Node{
-							core.Text{Content: shorten(d.Output, 16000), Selectable: core.SelectableOn,
+							core.Text{Content: output, Selectable: core.SelectableOn,
 								Style: core.Style{FontSize: 11, Padding: core.Edges{Right: scrollbarGutter}}, StyleFunc: ui.Colored(colors.Muted)},
 						}})
 				}

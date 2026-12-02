@@ -12,9 +12,10 @@ import (
 
 type delegation struct {
 	toolRun
-	turnID string
-	state  string
-	child  *session // a persisted child session rather than a tool call
+	turnID      string
+	state       string
+	child       *session // a persisted child session rather than a tool call
+	sessionFile string
 }
 
 func (d delegation) active() bool {
@@ -96,10 +97,11 @@ func delegations(turns []turn, live []toolRun) []delegation {
 	byCall, byRun := map[string]int{}, map[string]int{}
 	pendingNotices := map[string]string{}
 	add := func(run toolRun, turnID string) {
-		if run.CallID == "" || (run.Action != "子代理" && run.Action != "工作流") {
+		if run.CallID == "" || (run.Action != "子代理" && run.Action != "工作流") ||
+			(run.Name == "subagent" && run.Subagent != nil && run.Subagent.NotLaunched) {
 			return
 		}
-		d := delegation{toolRun: run, turnID: turnID}
+		d := delegation{toolRun: run, turnID: turnID, sessionFile: run.subagentSession()}
 		switch {
 		case run.IsError || run.Status == chat.Failed:
 			d.state = "失败"
@@ -110,7 +112,7 @@ func delegations(turns []turn, live []toolRun) []delegation {
 		case run.Status == chat.Waiting:
 			d.state = "等待中"
 		case (run.Name == "acp_delegate" && delegateID(run.Output) != "") ||
-			(run.Name == "subagent" && strings.Contains(run.Output, "The async run is detached")) ||
+			(run.Name == "subagent" && (run.subagentID() != "" || strings.Contains(run.Output, "The async run is detached"))) ||
 			((run.Name == "Agent" || run.Name == "agent") && strings.HasPrefix(run.Output, "Agent started in background.")):
 			d.state = "已转入后台"
 		case run.Output == "":
@@ -134,7 +136,7 @@ func delegations(turns []turn, live []toolRun) []delegation {
 			entries = append(entries, d)
 			byCall[run.CallID] = i
 		}
-		if id := delegateID(run.Output); id != "" && d.state == "已转入后台" {
+		if id := run.subagentID(); id != "" && d.state == "已转入后台" {
 			byRun[id] = i
 		}
 	}
@@ -172,6 +174,22 @@ func delegations(turns []turn, live []toolRun) []delegation {
 			}
 		}
 	}
+	// Structured pi-subagents notices survive replay and can batch several
+	// jobs. Apply them after live receipts, which may still contain dispatch
+	// output from an earlier turn.
+	for _, t := range turns {
+		for _, step := range t.Steps {
+			for _, notice := range step.Subagents {
+				if i, ok := byRun[notice.RunID]; ok && entries[i].Name == "subagent" {
+					entries[i].state = piSubagentState(notice.Status)
+					entries[i].Output = step.Text
+					if file := notice.sessionFile(); file != "" {
+						entries[i].sessionFile = file
+					}
+				}
+			}
+		}
+	}
 	return entries
 }
 
@@ -181,7 +199,32 @@ func delegations(turns []turn, live []toolRun) []delegation {
 func (a *app) sessionDelegations(s *session) []delegation {
 	entries := delegations(s.turns.Get(), s.liveTools.Get())
 	_, children := a.sessionRelations(s)
+	linked := map[string]bool{}
+	byFile := map[string]*session{}
+	for _, ws := range a.workspaces.Get() {
+		if ws.Target.key() != s.Target.key() {
+			continue
+		}
+		for _, list := range [][]*session{ws.Sessions.Get(), ws.Pi.Get()} {
+			for _, candidate := range list {
+				if candidate != nil && candidate != s && !candidate.deleting && candidate.File != "" {
+					byFile[pathKey(candidate.File)] = candidate
+				}
+			}
+		}
+	}
+	for i := range entries {
+		if file := entries[i].sessionFile; file != "" {
+			if child := byFile[pathKey(file)]; child != nil {
+				entries[i].child = child
+				linked[child.ID] = true
+			}
+		}
+	}
 	for _, child := range children {
+		if linked[child.ID] {
+			continue
+		}
 		entries = append(entries, delegation{toolRun: toolRun{CallID: "session:" + child.ID,
 			Name: child.title.Get(), Action: "会话", Detail: child.title.Get(), Output: lastAnswer(child)}, state: sessionDelegationState(child), child: child})
 	}

@@ -139,9 +139,9 @@ func turnsFromMessages(msgs []piMessage) []turn {
 		case "custom":
 			if cur == nil {
 				turns = append(turns, turn{ID: fmt.Sprintf("h%d", len(turns)), Status: chat.Completed, Start: ts, End: ts,
-					Steps: []turnStep{{ID: "custom", Note: m.CustomType, Text: m.text()}}})
+					Steps: []turnStep{{ID: "custom", Note: m.CustomType, Text: m.text(), Subagents: piSubagentNotices(m)}}})
 			} else {
-				cur.Steps = append(cur.Steps, turnStep{ID: fmt.Sprintf("h%d-custom%d", len(turns), len(cur.Steps)), Note: m.CustomType, Text: m.text()})
+				cur.Steps = append(cur.Steps, turnStep{ID: fmt.Sprintf("h%d-custom%d", len(turns), len(cur.Steps)), Note: m.CustomType, Text: m.text(), Subagents: piSubagentNotices(m)})
 			}
 		}
 		if cur != nil && ts.After(cur.End) {

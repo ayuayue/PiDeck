@@ -167,6 +167,9 @@ func (a *app) messageEnded(s *session, ev piEvent) {
 	case "user":
 		a.recordPiInput(s, msg)
 	case "custom":
+		if a.applyPiSubagentNotice(s, msg) {
+			return
+		}
 		if _, state := delegationNotice(msg.text()); state != "" {
 			a.recordPiInput(s, msg)
 		}

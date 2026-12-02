@@ -82,6 +82,7 @@ type toolRun struct {
 	// and the opened body read this.
 	Invocation string
 	Output     string
+	Subagent   *piSubagentInfo    `json:",omitempty"`
 	Ask        *askToolResult     `json:"-"`
 	filePaths  []string           // complete local references, derived from arguments/results
 	Images     []remotewire.Image `json:",omitempty"`
@@ -116,6 +117,17 @@ type toolDetails struct {
 // withDetails reads a tool result's details into the run: an edit's diff,
 // a nested tool's calls.
 func (r *toolRun) withDetails(raw json.RawMessage) {
+	if r.Name == "subagent" {
+		var details struct {
+			piSubagentInfo
+			HeldLaunch json.RawMessage `json:"heldLaunch"`
+		}
+		if json.Unmarshal(raw, &details) == nil && (details.Mode != "" || details.AsyncID != "" || len(details.HeldLaunch) > 0) {
+			info := details.piSubagentInfo
+			info.NotLaunched = info.Mode == "management" || len(details.HeldLaunch) > 0
+			r.Subagent = &info
+		}
+	}
 	if result := askResultFromDetails(r.Name, raw); result != nil {
 		r.Ask = result
 	}
@@ -178,11 +190,12 @@ func nestedArgs(raw string) string {
 // and the tools it called. Its ID is stable from the moment it streams, so
 // the same row becomes the committed one.
 type turnStep struct {
-	ID       string
-	Thinking string
-	Text     string
-	Note     string // a system note: compaction, a summary
-	Tools    []toolRun
+	ID        string
+	Thinking  string
+	Text      string
+	Note      string // a system note: compaction, a summary
+	Tools     []toolRun
+	Subagents []piSubagentNotice `json:",omitempty"`
 	// TextAt is how many tool calls came before the prose, so the step reads
 	// in the order pi wrote it: prose, calls, or calls and then prose.
 	TextAt int
@@ -601,6 +614,11 @@ func todosFromMessages(msgs []piMessage) []todoItem {
 func toolTarget(name string, raw json.RawMessage) (action, target string) {
 	var args map[string]any
 	_ = json.Unmarshal(raw, &args)
+	if name == "subagent" && len(args) == 1 {
+		if nested, ok := args["args"].(map[string]any); ok {
+			args = nested
+		}
+	}
 	str := func(keys ...string) string {
 		for _, k := range keys {
 			if v, ok := args[k]; ok {
@@ -648,11 +666,17 @@ func toolTarget(name string, raw json.RawMessage) (action, target string) {
 		return "工作流", str("description", "name", "scriptPath", "script")
 	case "task", "agent", "Agent", "delegate", "acp_delegate", "subagent":
 		if name == "subagent" {
-			if str("workflowScript", "workflowScriptPath") != "" {
-				return "工作流", str("workflowScriptPath", "description", "task", "workflowScript")
+			if str("action") == "resume" {
+				return "子代理", str("task", "runId")
 			}
 			if str("action") != "" {
 				break
+			}
+			if workflow, ok := args["workflow"]; ok && workflow != nil && workflow != false && workflow != "" {
+				return "工作流", str("workflow", "description", "task")
+			}
+			if str("workflowScript", "workflowScriptPath") != "" {
+				return "工作流", str("workflowScriptPath", "description", "task", "workflowScript")
 			}
 		}
 		return "子代理", strings.Trim(strings.Join([]string{str("agent", "subagent_type"), str("task", "description", "prompt")}, " · "), " ·")

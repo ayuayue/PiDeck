@@ -246,6 +246,9 @@ func mergeRun(old, next toolRun) toolRun {
 	if len(next.filePaths) > 0 {
 		old.filePaths = appendToolFilePaths(append([]string(nil), old.filePaths...), next.filePaths...)
 	}
+	if next.Subagent != nil {
+		old.Subagent = next.Subagent
+	}
 	if next.Ask != nil {
 		old.Ask = next.Ask
 	}
