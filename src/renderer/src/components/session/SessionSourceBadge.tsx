@@ -55,7 +55,7 @@ const SOURCE_TONES: Record<SessionSource, string> = {
  * 避免同一品牌（codex/claude/opencode/kimi/cursor/minimax）在两处各画一份而逐渐失真。
  * 尺寸由调用方 className 控制，缺省 14px（徽标/下拉项用）。
  */
-type BrandKey = SessionSource | Extract<AcpToolBrand, "gemini" | "qwen" | "codebuddy" | "mimo" | "copilot" | "kilo" | "cline">;
+type BrandKey = SessionSource | Extract<AcpToolBrand, "gemini" | "antigravity" | "qwen" | "codebuddy" | "mimo" | "copilot" | "kilo" | "cline">;
 
 function BrandMark(props: { brand: BrandKey; className?: string }) {
 	const cls = props.className ?? "size-3.5";
@@ -193,6 +193,15 @@ function BrandMark(props: { brand: BrandKey; className?: string }) {
 			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
 				<path fill="currentColor" d="M20.4 4.4H7.6a3.2 3.2 0 0 0-3.2 3.2v8.8a3.2 3.2 0 0 0 3.2 3.2h12.8v-3.2H8.6V7.6h11.8z" />
 				<path fill="currentColor" d="M11 10.6h6.8v2.8H11z" />
+			</svg>
+		);
+	}
+
+	if (props.brand === "antigravity") {
+		// 沿用离线单色字母标记，以「A」区分 Antigravity 与 Gemini。
+		return (
+			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
+				<path fill="currentColor" fillRule="evenodd" d="M10.2 3h3.6l8.1 18h-3.8l-1.6-3.8h-9L5.9 21H2.1L10.2 3Zm1.8 4.8-3.1 6.1h6.2L12 7.8Z" />
 			</svg>
 		);
 	}

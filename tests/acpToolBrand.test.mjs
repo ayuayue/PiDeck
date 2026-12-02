@@ -16,6 +16,7 @@ const { ACP_TOOL_PRESETS } = loadTsCommonJs("src/shared/acpToolPresets.ts");
 /** 预设形态的期望品牌：与 ACP_TOOL_PRESETS 的命令一一对应（预设只是预填表单，用户可改）。 */
 const EXPECTED_BY_PRESET = {
 	gemini: "gemini",
+	antigravity: "antigravity",
 	"claude-agent": "claude",
 	codex: "codex",
 	kimi: "kimi",
@@ -55,6 +56,14 @@ test("用户改名/改路径后仍按命令与参数判定", () => {
 	// Qoder CLI CN 是另一个二进制（qoderclicn / 新别名 qodercn），命令名里就带 qoder，同归 Qoder 品牌
 	assert.equal(resolveAcpToolBrand({ command: "qodercn", args: ["--acp"], name: "Qoder CLI CN" }), "qoder");
 	assert.equal(resolveAcpToolBrand({ command: "qoderclicn", args: ["--acp"], name: "Qoder CLI CN" }), "qoder");
+});
+
+test("Antigravity 按 agy 命令识别，支持改名、绝对路径与 Windows 启动器", () => {
+	for (const command of ["agy", "/opt/antigravity/bin/agy", "C:\\Tools\\agy.exe", "C:\\Tools\\agy.cmd", "C:\\Tools\\agy.bat"]) {
+		assert.equal(resolveAcpToolBrand({ command, args: ["acp"], name: "我的工具" }), "antigravity");
+	}
+	assert.equal(resolveAcpToolBrand({ command: "wrapper", args: ["acp"], name: "Google Antigravity" }), "antigravity");
+	assert.equal(resolveAcpToolBrand({ command: "my-agy", args: ["acp"], name: "我的工具" }), "generic");
 });
 
 test("自定义工具回退 generic（不假装成某个品牌）", () => {
