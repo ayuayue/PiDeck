@@ -139,6 +139,13 @@ export const test = base.extend<AppFixture & { seedProjects: SeedProject[] | und
 	window: async ({ app }, use) => {
 		const window = await app.firstWindow();
 		await window.waitForLoadState("domcontentloaded");
+		if (process.env.PIDEK_E2E_EXECUTABLE_PATH) {
+			// 打包 Dev 首启仍在 fixture 的临时 profile 中；完成共用模式选择即可继续，无需导入或重启。
+			const dataModeDialog = window.getByRole("dialog", { name: /^(选择数据模式|Choose Data Mode)$/ });
+			await window.addLocatorHandler(dataModeDialog, async () => {
+				await dataModeDialog.getByRole("button", { name: /^(与正式版共用|Share with Stable)/ }).click();
+			});
+		}
 		// 启动引导弹窗会抢焦点/遮拦点击，统一在这里挂上「出现即关」，
 		// 否则会伪装成业务失败（点击超时、打字被吞）。
 		await armStartupOverlayDismissal(window);
