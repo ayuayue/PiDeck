@@ -208,6 +208,38 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 		t.Fatal("MCP workflow status diverged from durable state")
 	}
 
+	// A real ACP implementation child changes its dedicated worktree. The host
+	// captures it only after stop, and consumers receive its immutable commit.
+	t.Setenv("PIDECK_FAKE_ACP_CODE", "1")
+	implementation := agent("sonnet")
+	codeRequest := orchestration.WorkflowRequest{RequestID: "code-review", Template: "implement_review", Prompt: "Update source.txt", Implementation: &implementation, CodePaths: []string{"source.txt"}, Reviewers: []orchestration.AgentSpec{agent("opus")}, Summary: agent("sonnet"), TimeoutSeconds: 30}
+	codeRun := decodeWorkflow(call("orchestration_workflow_start", codeRequest))
+	screen.WaitUntil(20*time.Second, func() bool {
+		screen.Settle()
+		e, _, _ := a.orchestration.open()
+		codeRun, err = e.WorkflowStatus(ctx, parent.ID, codeRun.Run.ID)
+		return err != nil || codeRun.Run.State.Terminal()
+	})
+	if err != nil || codeRun.Run.State != orchestration.Completed || len(codeRun.Tasks) != 3 {
+		t.Fatalf("code workflow failed: %+v %v", codeRun, err)
+	}
+	artifact := codeRun.Tasks[0].Artifact
+	if artifact == nil || !artifact.CandidateOnly || artifact.InputCommit != codeRun.Run.BaseCommit {
+		t.Fatal("implementation lost candidate provenance")
+	}
+	for _, consumer := range codeRun.Tasks[1:] {
+		if consumer.BaseCommit != artifact.Commit || consumer.InputArtifact == nil || orchestration.ValidateVerification(artifact, consumer.Verification) != nil {
+			t.Fatalf("consumer did not use the checked candidate: %+v", consumer)
+		}
+		content, readErr := os.ReadFile(filepath.Join(consumer.Workspace, "source.txt"))
+		if readErr != nil || strings.TrimSpace(string(content)) != "implementation candidate" {
+			t.Fatalf("consumer inspected wrong source: %q %v", content, readErr)
+		}
+	}
+	if original, readErr := os.ReadFile(filepath.Join(repo, "source.txt")); readErr != nil || string(original) != "original" {
+		t.Fatal("coding workflow changed the parent checkout")
+	}
+
 	// Cancel a real child while it is awaiting human permission. The answer
 	// is never auto-approved, and a cancellation receipt is not completion.
 	t.Setenv("PIDECK_FAKE_ACP_PERMISSION", "1")

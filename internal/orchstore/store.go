@@ -44,7 +44,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return fail(err)
 	}
-	if version > 2 {
+	if version > 3 {
 		return fail(fmt.Errorf("orchestration store version %d is newer than this app", version))
 	}
 	for _, statement := range []string{

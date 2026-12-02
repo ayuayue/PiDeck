@@ -213,6 +213,17 @@ func (e *Engine) advanceWorkflow(ctx, lifetime context.Context, owner, id string
 		if !ready {
 			continue
 		}
+		if run.Template == "implement_review" && task.Role != "implement" {
+			writer := byNode["implement"]
+			if writer.State != Completed || !writer.Stopped || ValidateArtifact(writer, writer.Artifact) != nil {
+				task.State, task.Stopped, task.Error = Blocked, true, "implementation has no valid immutable candidate"
+				return true, false, e.change(ctx, task)
+			}
+			artifact := *writer.Artifact
+			artifact.Paths = append([]string(nil), writer.Artifact.Paths...)
+			task.InputArtifact = &artifact
+			task.InputCommit = artifact.Commit
+		}
 		task.Reports = reports
 		if len(ExecutionPrompt(task)) > 128<<10 {
 			task.State, task.Stopped, task.Error = Blocked, true, "dependency report context exceeds 128 KiB"

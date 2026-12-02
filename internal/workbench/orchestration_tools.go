@@ -156,7 +156,7 @@ func (a *app) orchestrationServer(s *session) *mcp.Server {
 		if err != nil {
 			return nil, delegationCatalog{}, err
 		}
-		catalog := delegationCatalog{Templates: []string{"parallel_review", "sequential_review"}, Backends: []string{"pi", "acp"}, Models: scope.models, Profiles: profiles, Limits: "4 active or unresolved tasks globally; 2 per project; 32 tasks per parent turn; max 60 minutes per grant. No automatic retries, merge, deletion, recursive delegation, or remote targets. ACP must expose its effective model."}
+		catalog := delegationCatalog{Templates: []string{"parallel_review", "sequential_review", "implement_review"}, Backends: []string{"pi", "acp"}, Models: scope.models, Profiles: profiles, Limits: "4 active or unresolved tasks globally; 2 per project; 32 tasks per parent turn; max 60 minutes per grant. No automatic retries, merge, deletion, recursive delegation, or remote targets. ACP must expose its effective model."}
 		for _, p := range readACPPresetList(a.acpDir()) {
 			catalog.Instances = append(catalog.Instances, delegationPreset{ID: p.ID, Name: p.Name})
 		}

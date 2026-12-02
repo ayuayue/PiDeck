@@ -55,6 +55,13 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 		result.Error = err.Error()
 		return
 	}
+	if task.InputArtifact != nil {
+		result.Verification, err = verifyDelegationCandidate(ctx, task, worktree)
+		if err != nil {
+			result.Error = "candidate verification failed: " + err.Error()
+			return
+		}
+	}
 	var preset *acpPreset
 	selection := task.Configuration.Resolved
 	if selection.Backend == "acp" {
@@ -150,7 +157,15 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 		return
 	}
 	result.Stopped = false
-	defer func() { result.Stopped = a.stopDelegationWorker(worker, started) }()
+	defer func() {
+		result.Stopped = a.stopDelegationWorker(worker, started)
+		if task.Role == "implement" && result.Stopped && result.Error == "" && ctx.Err() == nil {
+			result.Artifact, err = captureDelegationCandidate(ctx, a.dataDir, task, worktree, base)
+			if err != nil {
+				result.Error = "candidate snapshot failed: " + err.Error()
+			}
+		}
+	}()
 	var backend delegationReady
 	select {
 	case backend = <-ready:

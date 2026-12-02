@@ -87,6 +87,11 @@ type Task struct {
 	WorkflowID    string        `json:"workflowId,omitempty"`
 	InputCommit   string        `json:"inputCommit,omitempty"`
 	Reports       []TaskReport  `json:"reports,omitempty"`
+	Role          string        `json:"role,omitempty"`
+	CodePaths     []string      `json:"codePaths,omitempty"`
+	InputArtifact *CodeArtifact `json:"inputArtifact,omitempty"`
+	Artifact      *CodeArtifact `json:"artifact,omitempty"`
+	Verification  *Verification `json:"verification,omitempty"`
 	CreatedAt     time.Time     `json:"createdAt"`
 	UpdatedAt     time.Time     `json:"updatedAt"`
 	Deadline      time.Time     `json:"deadline"`
@@ -100,9 +105,11 @@ type Task struct {
 	Stopped bool `json:"processStopped"`
 }
 type Result struct {
-	Output  string
-	Error   string
-	Stopped bool
+	Output       string
+	Error        string
+	Stopped      bool
+	Artifact     *CodeArtifact
+	Verification *Verification
 }
 
 // Preparation journals execution identity before process creation. Effective

@@ -171,6 +171,11 @@ func TestFakeACPAgent(t *testing.T) {
 		case "session/set_mode":
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID, "result": map[string]any{}})
 		case "session/prompt":
+			if os.Getenv("PIDECK_FAKE_ACP_CODE") == "1" && strings.Contains(string(msg.Params), "Implement the task in this dedicated worktree") {
+				if err := os.WriteFile("source.txt", []byte("implementation candidate\n"), 0600); err != nil {
+					os.Exit(11)
+				}
+			}
 			if os.Getenv("PIDECK_FAKE_ACP_DROP") == "1" {
 				os.Exit(4)
 			}

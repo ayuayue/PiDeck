@@ -149,8 +149,23 @@ func (e *Engine) run(ctx context.Context, task Task) {
 	latest, getErr := e.store.Get(finishCtx, task.Scope.Owner, task.ID)
 	if getErr == nil {
 		latest.Output = bounded(result.Output, 64<<10)
-		latest.Error = bounded(result.Error, 4096)
 		latest.Stopped = result.Stopped
+		if result.Error == "" && result.Stopped && ctx.Err() == nil && latest.State == Running {
+			if latest.Role == "implement" {
+				if err := ValidateArtifact(latest, result.Artifact); err != nil {
+					result.Error = err.Error()
+				} else {
+					latest.Artifact = result.Artifact
+				}
+			}
+			if latest.InputArtifact != nil {
+				if err := ValidateVerification(latest.InputArtifact, result.Verification); err != nil {
+					result.Error = err.Error()
+				}
+			}
+		}
+		latest.Verification = result.Verification
+		latest.Error = bounded(result.Error, 4096)
 		switch {
 		case !result.Stopped:
 			latest.State = Unknown

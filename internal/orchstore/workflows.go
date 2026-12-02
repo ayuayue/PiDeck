@@ -21,7 +21,7 @@ func migrateWorkflows(ctx context.Context, db *sql.DB) error {
 	for _, statement := range []string{
 		`CREATE TABLE IF NOT EXISTS workflows (id TEXT PRIMARY KEY, owner TEXT NOT NULL, grant_id TEXT NOT NULL, request_id TEXT NOT NULL, revision INTEGER NOT NULL, state TEXT NOT NULL, body BLOB NOT NULL, UNIQUE(owner,grant_id,request_id))`,
 		`CREATE INDEX IF NOT EXISTS workflows_state ON workflows(state)`,
-		"PRAGMA user_version=2",
+		"PRAGMA user_version=3",
 	} {
 		if _, err = tx.ExecContext(ctx, statement); err != nil {
 			return err
