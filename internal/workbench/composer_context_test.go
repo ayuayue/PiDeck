@@ -73,12 +73,16 @@ func TestComposerProjectSwitchMovesUnstartedSession(t *testing.T) {
 			if ws := a.workspaceFor(s.Target, s.WS); ws != nil {
 				moved = ws.Path
 			}
-			for _, other := range a.workspaceOf(first).Sessions.GetUntracked() {
-				inFirst = inFirst || other == s
+			in := func(ws *workspace) bool {
+				pinned, rest := a.projectSessions(ws)
+				for _, other := range append(pinned, rest...) {
+					if other == s {
+						return true
+					}
+				}
+				return false
 			}
-			for _, other := range a.workspaceOf(second).Sessions.GetUntracked() {
-				inSecond = inSecond || other == s
-			}
+			inFirst, inSecond = in(a.workspaceOf(first)), in(a.workspaceOf(second))
 		}
 		if ws := a.activeWorkspace(); ws != nil {
 			active = ws.Path
@@ -92,7 +96,7 @@ func TestComposerProjectSwitchMovesUnstartedSession(t *testing.T) {
 		t.Fatalf("active project = %q, want %q", active, second)
 	}
 	if inFirst || !inSecond {
-		t.Fatalf("session list did not move with the session: first=%t second=%t", inFirst, inSecond)
+		t.Fatalf("the rail still groups the session under the wrong project: first=%t second=%t", inFirst, inSecond)
 	}
 
 	// Once the conversation starts, the directory is fixed.
