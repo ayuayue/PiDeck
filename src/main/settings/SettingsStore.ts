@@ -743,7 +743,7 @@ export class SettingsStore {
 		setConfiguredGitPath(this.settings.gitExecutablePath);
 		// 每次启动都校准安装类型：Windows 便携版由 electron-builder 注入运行时环境变量,
 		// 该信号比旧 settings 更可信,可修正用户从安装版/旧版本迁移后残留的 installed 记录。
-		await this.detectAndSaveInstallationType();
+		await this.detectAndSaveInstallationType().catch(() => undefined);
 		this.applyMenu();
 		return this.get();
 	}
@@ -1086,6 +1086,7 @@ export class SettingsStore {
 		}
 		// 所有字段都被去重剔除后没有可写内容：直接返回，避免空 patch 仍触发一次写盘。
 		if (Object.keys(safePatch).length === 0) {
+			await this.flushPendingSave();
 			return this.get();
 		}
 		// 忙碌时投递行为来自渲染层，非法值丢掉，避免发送链路带着坏语义。
@@ -1305,7 +1306,7 @@ export class SettingsStore {
 	/** 有待落盘内容（窗口到期/flush 时据此决定是否真的写盘）。 */
 	private saveQueued = false;
 	private saveTimer: NodeJS.Timeout | null = null;
-	private saveWaiters: Array<() => void> = [];
+	private saveWaiters: Array<(write: Promise<void>) => void> = [];
 
 	/** 立即执行一轮「落盘在途内容并结算全部等待者」（窗口到期与 flush 共用）。 */
 	private firePendingSave(): void {
@@ -1315,18 +1316,14 @@ export class SettingsStore {
 		this.saveWaiters = [];
 		// 串行化：把每次写盘接到上一次之后，避免并发 update 的 writeFile 交叉撕裂
 		//（迁移钩子的 fire-and-forget save 与 IPC 快速连续 update 会并发触发）。
-		const run = this.saveChain
-			.catch(() => undefined)
-			.then(() => this.writeAtomic())
-			.then(
-				() => {
-					for (const settle of waiters) settle();
-				},
-				() => {
-					for (const settle of waiters) settle();
-				},
-			);
-		this.saveChain = run;
+		const write = this.saveChain.catch(() => undefined).then(() => this.writeAtomic());
+		this.saveChain = write;
+		// Each caller adopts this batch's result. Keep unsaved settings retryable on the next flush.
+		void write.catch((error) => {
+			if (this.saveChain === write) this.saveQueued = true;
+			void getAppLogger()?.warn("settings", "Settings write failed", { error: String(error) });
+		});
+		for (const settle of waiters) settle(write);
 	}
 
 	private save(): Promise<void> {
@@ -1349,9 +1346,9 @@ export class SettingsStore {
 		if (this.saveTimer !== null) {
 			clearTimeout(this.saveTimer);
 			this.saveTimer = null;
-			this.firePendingSave();
 		}
-		return this.saveChain.catch(() => undefined);
+		this.firePendingSave();
+		return this.saveChain;
 	}
 
 	/** 上次成功落盘的序列化内容：.bak 只在内容真正变化时复制（去重高频写）。 */

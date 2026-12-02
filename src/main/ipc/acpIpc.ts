@@ -12,6 +12,7 @@
  */
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
+import type { AppSettings } from "../../shared/types";
 import type { AcpSessionConfigOption, AcpToolConfig } from "../../shared/types/acp";
 import { sanitizeAcpTools, validateAcpTool } from "../acp/acpToolConfig";
 import { detectAcpPreset, findPresetById, runNpmGlobalAction, type AcpToolLifecycleDeps } from "../acp/acpToolLifecycle";
@@ -29,20 +30,20 @@ export function registerAcpIpc(deps: {
 
 	ipcMain.handle(ipcChannels.acpToolsList, () => settingsStore.get().acpTools ?? []);
 
-	ipcMain.handle(ipcChannels.acpToolsSave, (_event, tools: unknown): AcpToolConfig[] => {
+	ipcMain.handle(ipcChannels.acpToolsSave, async (_event, tools: unknown): Promise<AcpToolConfig[]> => {
 		// 整表替换语义(渲染层持有完整列表):消毒在 SettingsStore.update 再做一次,
 		// 这里先粗校验形状,让非数组入参在 IPC 边界直接报错而不是静默清表。
 		if (!Array.isArray(tools)) throw new Error("acp:tools-save expects an array of tools");
 		const sanitized = sanitizeAcpTools(tools);
-		settingsStore.update({ acpTools: sanitized });
+		const patch: Partial<AppSettings> = { acpTools: sanitized };
 		// 工具删除后清理其配置记忆：键是工具 id，孤儿条目只会在日后 id 复用时误重放。
 		const defaults = settingsStore.get().acpToolConfigDefaults;
 		if (defaults) {
 			const ids = new Set(sanitized.map((tool) => tool.id));
 			const kept = Object.fromEntries(Object.entries(defaults).filter(([toolId]) => ids.has(toolId)));
-			if (Object.keys(kept).length !== Object.keys(defaults).length) settingsStore.update({ acpToolConfigDefaults: kept });
+			if (Object.keys(kept).length !== Object.keys(defaults).length) patch.acpToolConfigDefaults = kept;
 		}
-		return settingsStore.get().acpTools ?? [];
+		return (await settingsStore.update(patch)).acpTools ?? [];
 	});
 
 	ipcMain.handle(ipcChannels.acpToolValidate, (_event, input: unknown): ReturnType<typeof validateAcpTool> => {
