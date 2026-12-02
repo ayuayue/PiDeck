@@ -73,14 +73,18 @@ func (u usageInfo) add(v usageInfo) usageInfo {
 
 // toolRun is one executed tool call.
 type toolRun struct {
-	CallID    string
-	Name      string
-	Action    string // a short verb: 运行, 读取, 编辑…
-	Detail    string // its target: a command, a path, a query
-	Output    string
-	Ask       *askToolResult     `json:"-"`
-	filePaths []string           // complete local references, derived from arguments/results
-	Images    []remotewire.Image `json:",omitempty"`
+	CallID string
+	Name   string
+	Action string // a short verb: 运行, 读取, 编辑…
+	Detail string // its target: a command, a path, a query
+	// Invocation is that target unshortened: a command with every line, a
+	// full path, a subagent's task. The header draws Detail; the hover hint
+	// and the opened body read this.
+	Invocation string
+	Output     string
+	Ask        *askToolResult     `json:"-"`
+	filePaths  []string           // complete local references, derived from arguments/results
+	Images     []remotewire.Image `json:",omitempty"`
 	// Diff retains the tool's recorded unified patch (or its legacy display
 	// diff); Added/Removed count changed lines, not patch headers.
 	Diff    string
@@ -589,8 +593,10 @@ func todosFromMessages(msgs []piMessage) []todoItem {
 	return items
 }
 
-// toolAnswer builds a short label from a tool call's arguments.
-func toolSummary(name string, raw json.RawMessage) (string, string) {
+// toolTarget is what a call acts on, as the tool sent it: a command with
+// every line, a full path, a query. toolSummary cuts it to the header's one
+// line; toolInvocation keeps it whole for the hover and the opened body.
+func toolTarget(name string, raw json.RawMessage) (action, target string) {
 	var args map[string]any
 	_ = json.Unmarshal(raw, &args)
 	str := func(keys ...string) string {
@@ -616,66 +622,94 @@ func toolSummary(name string, raw json.RawMessage) (string, string) {
 		}
 		return ""
 	}
-	action := name
+	action = name
 	switch name {
 	case "bash":
-		action = "运行"
-		return action, shorten(str("command"), 120)
+		return "运行", str("command")
 	case "read":
-		action = "读取"
-		return action, shorten(str("path", "file_path", "file"), 90)
+		return "读取", str("path", "file_path", "file")
 	case "write":
-		action = "写入"
-		return action, shorten(str("path", "file_path", "file"), 90)
+		return "写入", str("path", "file_path", "file")
 	case "edit":
-		action = "编辑"
-		return action, shorten(str("path", "file_path", "file"), 90)
+		return "编辑", str("path", "file_path", "file")
 	case "ls", "list":
-		action = "列目录"
-		return action, shorten(str("path", "dir"), 90)
+		return "列目录", str("path", "dir")
 	case "find", "glob":
-		action = "查找"
-		return action, shorten(strings.TrimSpace(str("pattern")+" "+str("path")), 90)
+		return "查找", strings.TrimSpace(str("pattern") + " " + str("path"))
 	case "grep":
-		action = "搜索"
-		return action, shorten(strings.TrimSpace(str("pattern")+" "+str("path")), 90)
+		return "搜索", strings.TrimSpace(str("pattern") + " " + str("path"))
 	case "web_search", "websearch":
-		action = "联网搜索"
-		return action, shorten(str("query"), 90)
+		return "联网搜索", str("query")
 	case "fetch_content", "webfetch", "web_fetch":
-		action = "抓取"
-		return action, shorten(str("url"), 90)
+		return "抓取", str("url")
 	case "SubagentWorkflow":
-		return "工作流", shorten(str("description", "name", "scriptPath", "script"), 120)
+		return "工作流", str("description", "name", "scriptPath", "script")
 	case "task", "agent", "Agent", "delegate", "acp_delegate", "subagent":
 		if name == "subagent" {
 			if str("workflowScript", "workflowScriptPath") != "" {
-				return "工作流", shorten(str("workflowScriptPath", "description", "task", "workflowScript"), 120)
+				return "工作流", str("workflowScriptPath", "description", "task", "workflowScript")
 			}
 			if str("action") != "" {
 				break
 			}
 		}
-		action = "子代理"
-		return action, shorten(strings.Trim(strings.Join([]string{str("agent", "subagent_type"), str("task", "description", "prompt")}, " · "), " ·"), 120)
+		return "子代理", strings.Trim(strings.Join([]string{str("agent", "subagent_type"), str("task", "description", "prompt")}, " · "), " ·")
 	case "ask_question":
-		action = "提问"
-		return action, ""
+		return "提问", ""
 	case "todo", "todowrite":
-		action = "任务清单"
-		return action, ""
+		return "任务清单", ""
 	}
 	for _, k := range []string{"description", "command", "path", "file_path", "query", "url", "prompt", "name"} {
 		if s := str(k); s != "" {
-			return action, shorten(s, 90)
+			return action, s
 		}
 	}
 	if len(args) > 0 {
 		if compact, err := json.Marshal(args); err == nil {
-			return action, shorten(string(compact), 90)
+			return action, string(compact)
 		}
 	}
 	return action, ""
+}
+
+// toolSummary is a call's one line: its verb, and what it acted on cut to
+// fit the header.
+func toolSummary(name string, raw json.RawMessage) (string, string) {
+	action, target := toolTarget(name, raw)
+	limit := 90
+	switch name {
+	case "bash", "SubagentWorkflow", "task", "agent", "Agent", "delegate", "acp_delegate", "subagent":
+		limit = 120
+	}
+	return action, shorten(target, limit)
+}
+
+// toolInvocationLimit bounds what a row keeps of a call's arguments, so a
+// heredoc or a long prompt cannot swell the transcript and its archives.
+const toolInvocationLimit = 2000
+
+// toolInvocation is a call's target unshortened: what the hover hint and the
+// opened body read, bounded.
+func toolInvocation(name string, raw json.RawMessage) string {
+	_, target := toolTarget(name, raw)
+	return boundedInvocation(target)
+}
+
+// boundedInvocation keeps a call's own text to what one row can hold.
+func boundedInvocation(text string) string {
+	text = strings.TrimSpace(text)
+	if runes := []rune(text); len(runes) > toolInvocationLimit {
+		return string(runes[:toolInvocationLimit]) + "\n… 已截断"
+	}
+	return text
+}
+
+// newToolRun is a call as the transcript first draws it: its verb, the
+// one-line target, and the whole target for the hover and the opened body.
+func newToolRun(id, name string, args json.RawMessage) toolRun {
+	action, detail := toolSummary(name, args)
+	return toolRun{CallID: id, Name: name, Action: action, Detail: detail,
+		Invocation: toolInvocation(name, args), filePaths: toolFileArgs(args)}
 }
 
 // shorten trims one line of text to at most n runes.

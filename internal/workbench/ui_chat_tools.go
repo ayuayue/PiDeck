@@ -10,6 +10,7 @@ import (
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
+	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -36,7 +37,7 @@ func (a *app) toolRow(s *session, run func() toolRun) core.Node {
 		}
 		hasBody := func() bool {
 			r := run()
-			return r.Ask != nil || toolBodyText(r) != "" || len(r.NestedRuns) > 0
+			return r.Ask != nil || r.Invocation != "" || toolBodyText(r) != "" || len(r.NestedRuns) > 0
 		}
 		sizes := a.processSizes()
 		header := core.Dynamic(func(cx *core.Scope) core.Node {
@@ -93,7 +94,20 @@ func (a *app) toolRow(s *session, run func() toolRun) core.Node {
 				body,
 			},
 		}
-		return core.View{Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{row, a.toolAttachments(s, run)}}
+		// The header cuts a command to one line; resting on the row reads the
+		// whole of it. An open row already shows it in its body, so the hint
+		// stays away while the user reads there.
+		hinted := base.Tooltip{
+			Trigger:   row,
+			Style:     core.Style{MinWidth: core.Pt(0)},
+			Placement: core.PlaceBottom,
+			Delay:     350 * time.Millisecond,
+			Disabled:  open() || strings.TrimSpace(run().Invocation) == "",
+			Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
+				return toolHintCard(cx, func() string { return run().Invocation })
+			})},
+		}
+		return core.View{Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{hinted, a.toolAttachments(s, run)}}
 	})
 }
 
@@ -184,8 +198,14 @@ func (a *app) toolBodyNodes(cx *core.Scope, run toolRun) []core.Node {
 	}
 	colors := ui.ColorsOf(cx)
 	size, rowLine := a.readingDetailFont(), a.readingDetailLine()
+	var nodes []core.Node
+	// The call first: the header cuts a command to one line, so the opened
+	// row is where the whole of it is read.
+	if text := strings.TrimSpace(run.Invocation); text != "" && text != run.Diff && text != run.Output {
+		nodes = append(nodes, core.Text{Content: text, Selectable: core.SelectableOn,
+			Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine}, StyleFunc: ui.Colored(colors.Muted)})
+	}
 	if run.Diff != "" {
-		var lines []core.Node
 		for _, line := range strings.Split(run.Diff, "\n") {
 			c := colors.Code()
 			bg := core.Transparent
@@ -198,13 +218,12 @@ func (a *app) toolBodyNodes(cx *core.Scope, run toolRun) []core.Node {
 				c = colors.Faint()
 			}
 			ink := c
-			lines = append(lines, core.Text{Content: line, Selectable: core.SelectableOn,
+			nodes = append(nodes, core.Text{Content: line, Selectable: core.SelectableOn,
 				Style:     core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine, Background: bg, Width: core.Pct(100)},
 				StyleFunc: ui.Colored(func() core.Color { return ink })})
 		}
-		return lines
+		return nodes
 	}
-	var nodes []core.Node
 	for _, nested := range run.NestedRuns {
 		label := strings.TrimSpace(nested.Action + " " + nested.Detail)
 		if label == "" {
@@ -234,6 +253,18 @@ func (a *app) toolBodyNodes(cx *core.Scope, run toolRun) []core.Node {
 			Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine}, StyleFunc: ui.Colored(colors.Code)})
 	}
 	return nodes
+}
+
+// toolHintCard is the bubble a call's whole target is read in: the command
+// as sent, on as many lines as it has, in the code face. It never takes the
+// pointer, so it stays a hint rather than a panel.
+func toolHintCard(cx *core.Scope, text func() string) core.Node {
+	colors := ui.ColorsOf(cx)
+	return core.View{Style: core.Style{CornerRadius: 7, Padding: core.Symmetric(6, 9), MaxWidth: core.Pt(560),
+		Background: ui.Alpha(colors.Surface(), 1), BorderWidth: 1, BorderColor: colors.Border(),
+		Shadows: []core.BoxShadow{ui.Shadow(0, 8, 22, 0, ui.Black(0.16))}},
+		Children: []core.Node{core.Text{ContentFunc: text, MaxLines: 14, EllipsizeMode: core.EllipsizeTail,
+			Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11.5, LineHeight: 16}, StyleFunc: ui.Colored(colors.Text)}}}
 }
 
 // errorRow is a failure and, when retry is not nil, how to try it again.

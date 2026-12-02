@@ -57,7 +57,6 @@ func nestedToolRuns(summary *piNestedCalls) []toolRun {
 	}
 	out := make([]toolRun, 0, len(summary.Calls))
 	for _, call := range summary.Calls {
-		action, detail := toolSummary(call.Name, call.Arguments)
 		status := chat.Running
 		isError := false
 		switch call.Status {
@@ -66,8 +65,8 @@ func nestedToolRuns(summary *piNestedCalls) []toolRun {
 		case "error":
 			status, isError = chat.Failed, true
 		}
-		run := toolRun{CallID: call.ID, Name: call.Name, Action: action, Detail: detail,
-			filePaths: toolFileArgs(call.Arguments), Status: status, IsError: isError, DurationMs: call.DurationMs}
+		run := newToolRun(call.ID, call.Name, call.Arguments)
+		run.Status, run.IsError, run.DurationMs = status, isError, call.DurationMs
 		if call.Error != "" {
 			run.Output = call.Error
 		}

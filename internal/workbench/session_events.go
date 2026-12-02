@@ -262,9 +262,8 @@ func (a *app) commitAssistant(s *session, msg piMessage) {
 	for _, c := range calls {
 		run, ok := byID[c.ID]
 		if !ok {
-			action, detail := toolSummary(c.Name, c.Arguments)
-			run = toolRun{CallID: c.ID, Name: c.Name, Action: action, Detail: detail,
-				filePaths: toolFileArgs(c.Arguments), Status: chat.Running}
+			run = newToolRun(c.ID, c.Name, c.Arguments)
+			run.Status = chat.Running
 		}
 		runs = append(runs, run)
 	}

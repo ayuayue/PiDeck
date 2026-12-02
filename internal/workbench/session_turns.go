@@ -80,9 +80,9 @@ func turnsFromMessages(msgs []piMessage) []turn {
 				step.TextAt = max(0, proseAt)
 			}
 			for _, c := range calls {
-				action, detail := toolSummary(c.Name, c.Arguments)
-				step.Tools = append(step.Tools, toolRun{CallID: c.ID, Name: c.Name, Action: action, Detail: detail,
-					filePaths: toolFileArgs(c.Arguments), Status: chat.Completed})
+				run := newToolRun(c.ID, c.Name, c.Arguments)
+				run.Status = chat.Completed
+				step.Tools = append(step.Tools, run)
 				cur.Tools++
 			}
 			if len(calls) == 0 && prose.Len() > 0 {
@@ -122,7 +122,7 @@ func turnsFromMessages(msgs []piMessage) []turn {
 				cur = &turn{ID: fmt.Sprintf("h%d", len(turns)), Status: chat.Completed, Start: ts, End: ts}
 			}
 			run := toolRun{CallID: "bash-" + fmt.Sprint(len(cur.Steps)), Name: "bash", Action: "运行", Detail: viewkit.FirstLine(m.Command, 90),
-				Output: strings.TrimSpace(m.Output), Status: chat.Completed, DurationMs: m.DurationMs,
+				Invocation: boundedInvocation(m.Command), Output: strings.TrimSpace(m.Output), Status: chat.Completed, DurationMs: m.DurationMs,
 				IsError: m.ExitCode != nil && *m.ExitCode != 0}
 			if run.IsError {
 				run.Status = chat.Failed

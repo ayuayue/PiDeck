@@ -106,9 +106,8 @@ func (a *app) attachOrphanNested(s *session, parentID string) {
 
 // toolStarted records a tool the moment it runs.
 func (a *app) toolStarted(s *session, ev piEvent) {
-	action, detail := toolSummary(ev.ToolName, ev.Args)
-	run := toolRun{CallID: ev.ToolCallID, Name: ev.ToolName, Action: action, Detail: detail,
-		filePaths: toolFileArgs(ev.Args), Status: chat.Running, Start: a.cx.Now()}
+	run := newToolRun(ev.ToolCallID, ev.ToolName, ev.Args)
+	run.Status, run.Start = chat.Running, a.cx.Now()
 	if ev.ParentToolCallID != "" {
 		if !a.updateNestedTool(s, ev.ParentToolCallID, run) {
 			// The parent normally precedes its child. Keep an out-of-order child
@@ -234,6 +233,9 @@ func mergeRun(old, next toolRun) toolRun {
 	}
 	if next.Detail != "" {
 		old.Detail = next.Detail
+	}
+	if next.Invocation != "" {
+		old.Invocation = next.Invocation
 	}
 	if next.Output != "" {
 		old.Output = next.Output

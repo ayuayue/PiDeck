@@ -511,7 +511,22 @@ func acpToolAction(kind string) string {
 // merging keeps what the initial call said.
 func acpToolRun(u acpUpdate, status chat.Status) toolRun {
 	return acpToolRunWithPatch(toolRun{CallID: u.ToolID, Name: u.ToolName, Action: acpToolAction(u.ToolKind),
-		Output: u.Text, Detail: acpToolDetail(u), filePaths: appendToolFilePaths(nil, u.Locations...), Status: status}, u.Patch)
+		Output: u.Text, Detail: acpToolDetail(u), Invocation: acpToolInvocation(u),
+		filePaths: appendToolFilePaths(nil, u.Locations...), Status: status}, u.Patch)
+}
+
+// acpToolInvocation is a call's arguments unshortened, else the same
+// fallback the header shows: what the hover hint and the opened body read.
+func acpToolInvocation(u acpUpdate) string {
+	if len(u.RawInput) > 0 {
+		if text := toolInvocation(acpToolName(u), u.RawInput); text != "" {
+			return text
+		}
+		if text := toolInvocation("", u.RawInput); text != "" {
+			return text
+		}
+	}
+	return acpToolDetail(u)
 }
 
 // acpToolDetail says what a call touched: the command, pattern or path in
