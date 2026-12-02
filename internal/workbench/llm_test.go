@@ -76,11 +76,13 @@ func TestToolModelsPerTool(t *testing.T) {
 	var built *app
 	root := func(cx *core.Scope) core.Node { built = newApp(cx); return built.view() }
 	screen := nsgotest.Start(t, root, nsgotest.Size(1280, 860))
-	built.openSettingsPane()
-	built.settingsTab.Set("models")
-	screen.Advance(300 * time.Millisecond)
-	screen.WaitFor("id:tool-commit-provider", 5*time.Second)
+	onNativeUI(t, screen, built, func() {
+		built.openSettingsPane()
+		built.settingsTab.Set("models")
+	})
 	screen.WaitFor("id:provider-configure-fake", 10*time.Second)
+	screen.Press("id:models-tab-tools")
+	screen.WaitFor("id:tool-commit-provider", 5*time.Second)
 
 	screen.Press("id:tool-commit-provider")
 	screen.WaitFor("id:tool-commit-provider-0", 5*time.Second)
@@ -91,8 +93,7 @@ func TestToolModelsPerTool(t *testing.T) {
 	}
 
 	// Each tool keeps its own model, not a shared one.
-	built.setToolModel("prompt", "fake", "smart")
-	screen.Advance(100 * time.Millisecond)
+	onNativeUI(t, screen, built, func() { built.setToolModel("prompt", "fake", "smart") })
 	if got := built.cfg.ToolModels["prompt"]; got.Provider != "fake" || got.Model != "smart" {
 		t.Fatalf("prompt tool = %+v", got)
 	}

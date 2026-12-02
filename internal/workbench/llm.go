@@ -115,7 +115,7 @@ func (a *app) setToolModel(tool, provider, model string) {
 		a.cfg.ToolModels[tool] = toolModelCfg{Provider: provider, Model: model}
 	}
 	if a.st != nil {
-		a.st.edit(func(c *config) {
+		a.st.change(func(c *config) {
 			if c.ToolModels == nil {
 				c.ToolModels = map[string]toolModelCfg{}
 			}
@@ -125,6 +125,7 @@ func (a *app) setToolModel(tool, provider, model string) {
 				c.ToolModels[tool] = toolModelCfg{Provider: provider, Model: model}
 			}
 		})
+		a.saveConfigAsync()
 	}
 	a.toolRev.Update(func(n int) int { return n + 1 })
 }
