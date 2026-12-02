@@ -728,18 +728,12 @@ func (a *app) copySessionID() {
 
 // openThemesDir opens the folder themes are read from.
 func (a *app) openThemesDir() {
-	a.ensureAddonDirs()
-	if dir := a.themesDir(); dir != "" {
-		a.openFolder(localTarget, dir)
-	}
+	a.openAddonDirectory(a.themesDir())
 }
 
 // openPluginsDir opens the folder plugins are read from.
 func (a *app) openPluginsDir() {
-	a.ensureAddonDirs()
-	if dir := a.pluginsDir(); dir != "" {
-		a.openFolder(localTarget, dir)
-	}
+	a.openAddonDirectory(a.pluginsDir())
 }
 
 // firstNonEmpty returns the first value that is not blank.

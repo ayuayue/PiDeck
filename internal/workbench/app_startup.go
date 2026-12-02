@@ -29,6 +29,8 @@ func prepareAppStore(dir string) *appStoreResult {
 	st, err := newStore(dir)
 	result := &appStoreResult{dir: dir, store: st, err: err}
 	if err == nil {
+		ensureAddonDirs(st.dir)
+		ensurePromptLibrary(filepath.Join(st.dir, "prompts"))
 		result.favorites = readFavorites(filepath.Join(st.dir, "favorites.json"))
 		result.tasks = readTasksFile(filepath.Join(st.dir, "tasks.json"))
 		result.announcements = readAnnouncementCache(filepath.Join(st.dir, "announcements-cache.json"))

@@ -615,8 +615,6 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	a.pick = newPicker(cx)
 	a.initVideo()
 
-	a.ensureAddonDirs()
-	a.ensurePromptLibrary()
 	a.refreshReplyShortcuts(nil)
 	a.on(eventTurnDone, a.onPlanTurn)
 	a.on(eventTurnDone, a.onGoalTurn)
