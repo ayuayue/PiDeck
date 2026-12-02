@@ -20,6 +20,7 @@ type appStoreResult struct {
 	extensions    startupExtensionPaths
 	notifications []notificationRecord
 	customSound   []byte
+	brand         brandImage
 }
 
 func prepareAppStore(dir string) *appStoreResult {
@@ -31,7 +32,11 @@ func prepareAppStore(dir string) *appStoreResult {
 		result.announcements = readAnnouncementCache(filepath.Join(st.dir, "announcements-cache.json"))
 		result.extensions = prepareStartupExtensions(st.dir)
 		result.notifications = readNotificationHistory(filepath.Join(st.dir, "notifications.yaml"))
-		if name := strings.TrimSpace(st.config().SoundCustom); name != "" {
+		cfg := st.config()
+		if cfg.LogoCustomImage != "" {
+			result.brand, _ = decodeBrandImage(cfg.LogoCustomImage)
+		}
+		if name := strings.TrimSpace(cfg.SoundCustom); name != "" {
 			result.customSound = readCustomSound(st.dir, name)
 			if len(result.customSound) == 0 {
 				st.edit(func(c *config) { c.SoundCustom = "" })

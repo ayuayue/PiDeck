@@ -475,7 +475,7 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	if len(a.customSound) != 0 {
 		a.customSoundFor = strings.TrimSpace(a.cfg.SoundCustom)
 	}
-	a.applyBrand()
+	a.applyPreparedBrand(prepared.brand)
 	a.uiFont.Set(strings.TrimSpace(a.cfg.UIFont))
 	a.monoFont.Set(strings.TrimSpace(a.cfg.MonoFont))
 	a.chatFont.Set(a.cfg.ChatFont)
