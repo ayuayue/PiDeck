@@ -52,7 +52,7 @@ func (a *app) providerWorkspace() core.Node {
 		return core.Scroll{TestID: "settings-content", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0)}), Children: []core.Node{
 			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap, Padding: core.Edges{Right: viewkit.PanelInset}}, StyleFunc: func() core.Style {
 				// Idle workspaces and editor forms grow naturally; model lists keep their own viewport.
-				if !a.providerOpen.Get() || !h.embedded.Get() || h.tab.Get() == "connection" || (h.tab.Get() == "models" && h.modelForm.Get()) {
+				if !a.providerOpen.Get() || !h.embedded.Get() || h.tab.Get() == "connection" || (h.tab.Get() == "models" && (h.modelForm.Get() || h.modelAdvancedOpen.Get())) {
 					return core.Style{}
 				}
 				return core.Style{Height: core.Pct(100), FlexShrink: 1}

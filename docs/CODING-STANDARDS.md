@@ -15,7 +15,7 @@
 
 - 通过所属存储层写入持久化数据，在同目录写临时文件后重命名。工作台使用 `writeFileAtomic`，凭据文件指定 `0o600`。拖动、缩放等高频操作在结束后持久化。[原子写入实现](../internal/workbench/store_atomic.go)
 - 大会话按文件大小和修改时间缓存，文件追加时只读新增尾部。会话目录与 ACP 投影的所有权由架构说明约束。[状态与并发](../ARCHITECTURE.md#state-and-concurrency)
-- 保护 pi RPC 的 JSONL、ACP 的 JSON-RPC、`models.json`、`auth.json`、`settings.json`、`internal/remotewire` 的 JSON、`config.json`、插件清单 v2、主题文件、`tasks.json`、`favorites.json`、`acp/presets.json` 和 `trash/`。在读取适配层兼容不同版本的外部 CLI 字段，写出时遵循相应协议。
+- 保护 pi RPC 的 JSONL、ACP 的 JSON-RPC、`models.json`、`auth.json`、`settings.json`、`internal/remotewire` 的 JSON、`config.json`、插件清单 v2、主题文件、`tasks.json`、`favorites.json`、`acp/presets.json` 和 `trash/`。在读取适配层兼容不同版本的外部 CLI 字段，写出时遵循相应协议。`usageProbeDecodeJSON`启用`UseNumber`，将其结果回填编辑字段时同时处理`json.Number`与`float64`；用真实配置的读取、编辑及保存检查原数值和未知字段保留，见[模型高级设置回归](../internal/workbench/provider_model_advanced_layout_test.go)。
 - 经确认的格式变更使用明确版本并提供迁移与坏文件降级测试。应用配置使用 `configVersion`。[配置迁移](../internal/workbench/config_migrate.go)
 
 ### 设置与持久化文件
