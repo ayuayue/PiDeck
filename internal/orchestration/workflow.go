@@ -167,7 +167,7 @@ func buildWorkflow(scope Scope, request WorkflowRequest, profiles []Profile, def
 			}
 		} else if code {
 			node.DependsOn = []string{"implement"}
-			role = "Review the materialized implementation candidate in this worktree. The host checked only Git whitespace/conflict markers, not project tests. Do not modify files. Return findings; your successful turn is not code acceptance."
+			role = "Review the materialized implementation candidate in this worktree. The host checked only Git whitespace/conflict markers, not project tests. Do not modify files.\n\n" + reviewInstructions
 		} else if request.Template == "sequential_review" && i > 0 {
 			node.DependsOn = []string{run.Nodes[i-1].ID}
 		}

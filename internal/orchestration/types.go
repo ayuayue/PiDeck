@@ -92,6 +92,7 @@ type Task struct {
 	InputArtifact *CodeArtifact `json:"inputArtifact,omitempty"`
 	Artifact      *CodeArtifact `json:"artifact,omitempty"`
 	Verification  *Verification `json:"verification,omitempty"`
+	Review        *ReviewResult `json:"review,omitempty"`
 	CreatedAt     time.Time     `json:"createdAt"`
 	UpdatedAt     time.Time     `json:"updatedAt"`
 	Deadline      time.Time     `json:"deadline"`

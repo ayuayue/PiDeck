@@ -163,6 +163,13 @@ func (e *Engine) run(ctx context.Context, task Task) {
 					result.Error = err.Error()
 				}
 			}
+			if result.Error == "" && latest.Role == "review" && latest.InputArtifact != nil {
+				var reviewErr error
+				latest.Review, reviewErr = ParseReview(result.Output, latest.InputArtifact)
+				if reviewErr != nil {
+					result.Error = reviewErr.Error()
+				}
+			}
 		}
 		latest.Verification = result.Verification
 		latest.Error = bounded(result.Error, 4096)

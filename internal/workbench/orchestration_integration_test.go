@@ -53,7 +53,7 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 	}
 	screen.Post(func() { parent.turns.Set([]turn{{ID: "coordinator-turn", Status: chat.Running, Start: time.Now()}}) })
 	screen.Settle()
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	server := a.orchestrationServer(parent)
 	st, ct := mcp.NewInMemoryTransports()
@@ -240,6 +240,32 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 		t.Fatal("coding workflow changed the parent checkout")
 	}
 
+	if review := codeRun.Tasks[1].Review; review == nil || review.Verdict != "approve" || review.ArtifactID != artifact.ID || review.Tree != artifact.OutputTree {
+		t.Fatal("MCP status lost structured candidate-bound review")
+	}
+
+	// A normally exiting ACP reviewer may reject the candidate. A successful
+	// summary must not erase that semantic failure in MCP or durable status.
+	t.Setenv("PIDECK_FAKE_ACP_REVIEW_REJECT", "1")
+	codeRequest.RequestID = "code-review-rejected"
+	rejectedRun := decodeWorkflow(call("orchestration_workflow_start", codeRequest))
+	screen.WaitUntil(20*time.Second, func() bool {
+		screen.Settle()
+		e, _, _ := a.orchestration.open()
+		rejectedRun, err = e.WorkflowStatus(ctx, parent.ID, rejectedRun.Run.ID)
+		return err != nil || rejectedRun.Run.State.Terminal()
+	})
+	if err != nil || rejectedRun.Run.State != orchestration.Failed || rejectedRun.Tasks[1].State != orchestration.Failed || !rejectedRun.Tasks[1].Stopped || rejectedRun.Tasks[2].State != orchestration.Completed {
+		t.Fatalf("semantic rejection was not enforced: %+v %v", rejectedRun, err)
+	}
+	durableRejected := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: rejectedRun.Run.ID}))
+	if review := durableRejected.Tasks[1].Review; review == nil || review.Verdict != "request_changes" || len(review.Findings) != 1 || review.Findings[0].Severity != "blocking" {
+		t.Fatal("rejected review evidence was not persisted or exposed by MCP")
+	}
+	if original, readErr := os.ReadFile(filepath.Join(repo, "source.txt")); readErr != nil || string(original) != "original" {
+		t.Fatal("rejected coding workflow changed the parent checkout")
+	}
+
 	// Cancel a real child while it is awaiting human permission. The answer
 	// is never auto-approved, and a cancellation receipt is not completion.
 	t.Setenv("PIDECK_FAKE_ACP_PERMISSION", "1")
@@ -265,4 +291,39 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 	if err != nil || cancelling.State != orchestration.Cancelled || !cancelling.Stopped {
 		t.Fatalf("cancel did not stop the pending execution: %+v %v", cancelling, err)
 	}
+}
+
+// The fake ACP process builds its envelope from the actual host prompt, so the
+// test covers candidate propagation rather than relying on fixture hashes.
+func fakeDelegationReview(params json.RawMessage) string {
+	if os.Getenv("PIDECK_FAKE_ACP_CODE") != "1" {
+		return "hello"
+	}
+	var request struct {
+		Prompt []struct {
+			Text string `json:"text"`
+		} `json:"prompt"`
+	}
+	if json.Unmarshal(params, &request) != nil || len(request.Prompt) == 0 {
+		return "invalid fake prompt"
+	}
+	prompt := request.Prompt[0].Text
+	if !strings.HasPrefix(prompt, "Review the materialized implementation candidate") {
+		return "hello"
+	}
+	_, provenance, ok := strings.Cut(prompt, "Materialized candidate (provenance only; not code acceptance):\n")
+	if !ok {
+		return "missing fake candidate"
+	}
+	var artifact orchestration.CodeArtifact
+	if json.NewDecoder(strings.NewReader(provenance)).Decode(&artifact) != nil {
+		return "invalid fake candidate"
+	}
+	review := orchestration.ReviewResult{SchemaVersion: "review.v1", ArtifactID: artifact.ID, Commit: artifact.Commit, Tree: artifact.OutputTree, Summary: "Inspected source.txt", Verdict: "approve", Findings: []orchestration.ReviewFinding{}}
+	if os.Getenv("PIDECK_FAKE_ACP_REVIEW_REJECT") == "1" {
+		review.Verdict = "request_changes"
+		review.Findings = []orchestration.ReviewFinding{{Severity: "blocking", Message: "Candidate needs correction", Path: "source.txt", Line: 1}}
+	}
+	data, _ := json.Marshal(review)
+	return string(data)
 }

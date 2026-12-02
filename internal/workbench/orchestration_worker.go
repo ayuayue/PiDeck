@@ -317,20 +317,26 @@ func delegationTurnOutput(t turn) string {
 	}
 	var b strings.Builder
 	for _, step := range t.Steps {
-		if b.Len() >= 64<<10 {
-			break
+		if step.Text == "" {
+			continue
 		}
-		if step.Text != "" {
-			remaining := (64 << 10) - b.Len()
-			text := step.Text
-			if len(text) > remaining {
-				text = text[:remaining]
-				for !utf8.ValidString(text) {
-					text = text[:len(text)-1]
-				}
+		if b.Len() >= 64<<10 {
+			// Never let a clipped JSON prefix pass the structured review gate.
+			return b.String() + "\n[output truncated]"
+		}
+		remaining := (64 << 10) - b.Len()
+		text := step.Text
+		truncated := len(text) > remaining
+		if truncated {
+			text = text[:remaining]
+			for !utf8.ValidString(text) {
+				text = text[:len(text)-1]
 			}
-			b.WriteString(text)
-			b.WriteByte('\n')
+		}
+		b.WriteString(text)
+		b.WriteByte('\n')
+		if truncated {
+			return b.String() + "[output truncated]"
 		}
 	}
 	return b.String()
