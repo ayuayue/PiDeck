@@ -142,7 +142,10 @@ func (a *app) providerConnectionPanel(cx *core.Scope) core.Node {
 	h := a.providerManagerState()
 	colors := ui.ColorsOf(cx)
 	input := func(label, id string, value *core.Signal[string], masked bool) core.Node {
-		return ui.Input{Value: value.Get, OnChange: func(s string) { value.Set(s); h.dirty.Set(true) }, Label: apptext.T(label), Masked: masked, TestID: id, Disabled: h.busy.Get}
+		return ui.Input{Value: value.Get, OnChange: func(s string) { value.Set(s); h.dirty.Set(true) }, Label: apptext.T(label), Masked: masked, TestID: id, Disabled: h.busy.Get,
+			StyleFunc: func() core.Style {
+				return core.Style{Height: core.Pt(max(ui.ButtonHeight, viewkit.PanelLineHeight*core.Points(max(1, cx.Env().FontScale()))+2))}
+			}}
 	}
 	return core.View{Style: core.Style{Gap: 14}, Children: []core.Node{
 		providerFormField("接口协议", "与供应商文档中的接口保持一致；不确定时先选 OpenAI Chat Completions。", ui.Select[string]{Label: apptext.T("接口协议"), TestID: "provider-api", Value: a.providerAPI.Get, OnChange: func(s string) { a.providerAPI.Set(s); h.dirty.Set(true) }, OptionsFunc: func() []ui.Option[string] { return providerAPIOptions(a.providerAPI.Get()) }, Searchable: true, Disabled: h.busy.Get, Style: core.Style{Width: core.Pct(100)}}),
