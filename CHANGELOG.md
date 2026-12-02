@@ -32,6 +32,8 @@ PiDeck 0.14.2 protects local files and unsaved work, adds a Google Antigravity A
 
 Thanks to **ZedingZhang** for file, editor, draft, automation and sync data protection, and **lamugu** for the sidebar settings and project placement improvements.
 
+Thanks also to **橘子** and **微时** for providing model services.
+
 ## v0.14.1 (2026-11-27)
 
 PiDeck 0.14.1 strengthens session data protection, improves imports, reading and search navigation, and updates subagent status displays, branding and the pi-ai 1.6.1 model catalog.

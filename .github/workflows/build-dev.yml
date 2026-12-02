@@ -91,6 +91,7 @@ jobs:
           - platform: linux
             name: Linux x64
             os: ubuntu-latest
+            native_arch: x64
             command: node scripts/dist-dev.js --linux AppImage deb tar.gz --x64 --publish never
             verify_globs: "PiDeck-Dev-*-x64.AppImage PiDeck-Dev-*-x64.deb PiDeck-Dev-*-x64.tar.gz latest*.yml"
             electron_mirror: https://npmmirror.com/mirrors/electron/
@@ -100,6 +101,7 @@ jobs:
           - platform: linux
             name: Linux arm64
             os: ubuntu-24.04-arm
+            native_arch: arm64
             command: node scripts/dist-dev.js --linux AppImage deb tar.gz --arm64 --publish never
             verify_globs: "PiDeck-Dev-*-arm64.AppImage PiDeck-Dev-*-arm64.deb PiDeck-Dev-*-arm64.tar.gz"
             electron_mirror: https://npmmirror.com/mirrors/electron/
@@ -122,6 +124,11 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      # 与 stable 同口径：原生 runner 只保证架构，node-pty 仍须在 Debian 10 基线上重建。
+      - name: Rebuild native modules on the glibc 2.28 baseline
+        if: matrix.platform == 'linux'
+        run: node scripts/linux-native-baseline.js rebuild --platform linux-${{ matrix.native_arch }}
 
       # 在构建前写入版本号（npm ci 之后改，避免任何 lock 校验干扰）：
       # 产物名与 latest*.yml 内的版本来自 package.json，必须与 Release tag 一致。

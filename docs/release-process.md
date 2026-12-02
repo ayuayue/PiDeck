@@ -112,6 +112,8 @@ npm run e2e -- e2e/release-core.spec.ts e2e/smoke.spec.ts e2e/session-bootstrap-
 
 `npm run pack`（--dir 快速验证）→ `dist:win/mac/linux`；发版前至少跑过一次目标平台完整安装包的人工 smoke，不依赖 CI 构建成功即发布。
 
+Linux 的 stable 与 Dev 发布流水线均须在 `npm ci` 后、打包前按目标架构执行 `node scripts/linux-native-baseline.js rebuild --platform linux-<x64|arm64>`，在 Debian 10 基线上重建 node-pty。原生 runner 只保证架构匹配，不能保证 glibc 2.28 兼容；不得跳过成品原生模块的基线门禁。
+
 构建来源标记：本机脚本一律不注入 `PIDECK_RELEASE_BUILD`，产物因此在设置页显示「本地构建」徽章；
 发布 workflow（`release.yml` / `build-dev.yml` / `release-linux-manual.yml`）必须在其构建步骤 env 注入
 `PIDECK_RELEASE_BUILD: "1"`（编译期 define `__PIDECK_RELEASE_BUILD__` → 构建来源判定 release，见

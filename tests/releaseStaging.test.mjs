@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { load as loadYaml } from "js-yaml";
 import { resolveReleaseDraft } from "../scripts/release-staging.mjs";
 
 test("new releases are drafts; rerunning uploads retains published or draft visibility", () => {
@@ -30,6 +31,25 @@ test("stable and dev publish workflows stage uploads and require the merged mac 
 		const finalizer = source.slice(source.indexOf(name === "release.yml" ? "  finalize-release:" : "  publish-dev-release:"));
 		assert.match(finalizer, /needs: \[[^\n]*merge-mac-update-manifest/);
 		assert.match(finalizer, /gh release edit[^\n]*--draft=false/);
+	}
+});
+
+test("stable and dev Linux packages rebuild native modules before packaging on both architectures", () => {
+	for (const name of ["release.yml", "build-dev.yml"]) {
+		const workflow = loadYaml(readFileSync(new URL(`../.github/workflows/${name}`, import.meta.url), "utf8"));
+		const job = workflow.jobs[name === "release.yml" ? "build-release" : "build-dev"];
+		const targets = job.strategy.matrix.include.filter((target) => target.platform === "linux");
+		assert.deepEqual(targets.map((target) => target.native_arch).sort(), ["arm64", "x64"], name);
+		const install = job.steps.findIndex((step) => step.run === "npm ci");
+		const rebuild = job.steps.findIndex((step) => step.run?.startsWith("node scripts/linux-native-baseline.js rebuild "));
+		const pack = job.steps.findIndex((step) => /^Build (?:dev )?packages$/.test(step.name ?? ""));
+		assert.ok(install >= 0 && rebuild > install && pack > rebuild, `${name}: rebuild must follow npm ci and precede packaging`);
+		const step = job.steps[rebuild];
+		assert.equal(step.if, "matrix.platform == 'linux'", name);
+		assert.equal(step["continue-on-error"], undefined, name);
+		for (const target of targets) {
+			assert.equal(step.run.replace("${{ matrix.native_arch }}", target.native_arch), `node scripts/linux-native-baseline.js rebuild --platform linux-${target.native_arch}`, name);
+		}
 	}
 });
 
