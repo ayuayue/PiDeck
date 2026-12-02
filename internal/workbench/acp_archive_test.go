@@ -6,8 +6,12 @@ package workbench
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"example.com/pideck/internal/apptext"
 )
 
 // TestACPArchiveTurns checks the oldest turns are dropped.
@@ -58,5 +62,51 @@ func TestACPArchivePermissions(t *testing.T) {
 	}
 	if got.Permissions["run"] != "allow" || got.Permissions["write"] != "reject" {
 		t.Fatalf("permissions = %+v", got.Permissions)
+	}
+}
+
+// TestACPArchivePlaceholderTitle checks a chat conversation archived as "对话"
+// takes its first prompt as the title, while a real title is kept.
+func TestACPArchivePlaceholderTitle(t *testing.T) {
+	project := t.TempDir()
+	built, screen := railFixture(t, project)
+	var writeErr error
+	var fresh, kept string
+	screen.Post(func() {
+		dir := built.acpArchiveDir()
+		if writeErr = os.MkdirAll(dir, 0o755); writeErr != nil {
+			return
+		}
+		for _, arch := range []acpArchive{
+			{ID: "acp-chat", Cwd: project, Title: apptext.T("对话"), Turns: []turn{{ID: "t1", Prompt: "帮我查一下这个报错"}}},
+			{ID: "acp-named", Cwd: project, Title: "番茄鸡蛋面", Turns: []turn{{ID: "t1", Prompt: "帮我查一下这个报错"}}},
+		} {
+			raw, err := json.Marshal(arch)
+			if err != nil {
+				writeErr = err
+				return
+			}
+			path := filepath.Join(dir, archiveName(arch.ID))
+			if writeErr = os.WriteFile(path, raw, 0o644); writeErr != nil {
+				return
+			}
+			built.loadACPArchiveFile(path)
+		}
+		if s := built.byID["acp-chat"]; s != nil {
+			fresh = s.title.GetUntracked()
+		}
+		if s := built.byID["acp-named"]; s != nil {
+			kept = s.title.GetUntracked()
+		}
+	})
+	screen.Settle()
+	if writeErr != nil {
+		t.Fatal(writeErr)
+	}
+	if fresh != "帮我查一下这个报错" {
+		t.Fatalf("placeholder archive title = %q, want the first prompt", fresh)
+	}
+	if kept != "番茄鸡蛋面" {
+		t.Fatalf("named archive title = %q, want the archived name", kept)
 	}
 }

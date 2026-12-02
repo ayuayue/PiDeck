@@ -64,16 +64,7 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 		a.bumpSessionUI(s)
 	}
 	a.cx.Batch(func() {
-		if s.title.GetUntracked() == "新会话" || s.title.GetUntracked() == "" || s.title.GetUntracked() == "未命名会话" {
-			name := viewkit.FirstLine(original, 28)
-			if name == "" {
-				name = "图片消息"
-			}
-			s.title.Set(name)
-			if a.st != nil {
-				a.st.edit(func(c *config) { c.Titles[s.ID] = name })
-			}
-		}
+		a.nameFromFirstPrompt(s, original)
 		pending := &pendingTurnPrompt{turnID: fmt.Sprintf("t%d", a.cx.Now().UnixNano())}
 		s.pendingPrompt = pending
 		s.turns.Update(func(ts []turn) []turn {

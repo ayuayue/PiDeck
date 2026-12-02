@@ -6,6 +6,8 @@ package workbench
 // views read; pi's events are folded in here, on the UI thread.
 
 import (
+	"strings"
+
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/remotewire"
 	"example.com/pideck/internal/viewkit"
@@ -148,4 +150,37 @@ func (a *app) newProjectSession(ws *workspace) *session {
 	}
 	a.sessionCreated(s, origin)
 	return s
+}
+
+// placeholderTitle reports whether a title is one the app invented, so a
+// first prompt may still name the session. Chat sessions start as the chat
+// project's own name, which is translated; the Chinese source covers a
+// session named before the language changed.
+func placeholderTitle(title string) bool {
+	switch title {
+	case "", "新会话", "未命名会话", "对话", apptext.T("对话"):
+		return true
+	}
+	return false
+}
+
+// promptTitle is the name a session takes from a prompt's first line.
+func promptTitle(text string) string {
+	return viewkit.FirstLine(strings.TrimSpace(text), 28)
+}
+
+// nameFromFirstPrompt names a session that still carries an invented title,
+// so every chat conversation does not stay "对话".
+func (a *app) nameFromFirstPrompt(s *session, text string) {
+	if s == nil || !placeholderTitle(s.title.GetUntracked()) {
+		return
+	}
+	name := promptTitle(text)
+	if name == "" {
+		name = "图片消息"
+	}
+	s.title.Set(name)
+	if a.st != nil {
+		a.st.edit(func(c *config) { c.Titles[s.ID] = name })
+	}
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/pideck/internal/apptext"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -41,4 +42,30 @@ func TestBuiltinChat(t *testing.T) {
 	app.Press("id:rail-palette")
 	app.WaitFor("text:新建对话（不绑定项目）", 5*time.Second)
 	app.Key("escape")
+}
+
+// TestChatSessionTitleFromFirstPrompt checks a chat session does not stay
+// named after its project: the first prompt names it, and a real name stays.
+func TestChatSessionTitleFromFirstPrompt(t *testing.T) {
+	built, screen := railFixture(t)
+	var fresh, kept string
+	screen.Post(func() {
+		ws := built.ensureChatWorkspace()
+		if ws == nil {
+			return
+		}
+		s := built.blankSession("chat-fresh", ws, apptext.T("对话"))
+		built.nameFromFirstPrompt(s, "番茄鸡蛋面怎么做")
+		fresh = s.title.GetUntracked()
+		s = built.blankSession("chat-named", ws, "番茄鸡蛋面")
+		built.nameFromFirstPrompt(s, "换个问题")
+		kept = s.title.GetUntracked()
+	})
+	screen.Settle()
+	if fresh != "番茄鸡蛋面怎么做" {
+		t.Fatalf("fresh chat title = %q, want the first prompt", fresh)
+	}
+	if kept != "番茄鸡蛋面" {
+		t.Fatalf("named chat title = %q, want the name the session already had", kept)
+	}
 }

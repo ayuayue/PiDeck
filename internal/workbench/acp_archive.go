@@ -173,7 +173,16 @@ func (a *app) loadACPArchiveFile(path string) *session {
 	if ws == nil {
 		return nil
 	}
-	s := a.blankSession(arch.ID, ws, arch.Title)
+	title := arch.Title
+	if placeholderTitle(title) {
+		for _, t := range arch.Turns {
+			if name := promptTitle(t.Prompt); name != "" {
+				title = name
+				break
+			}
+		}
+	}
+	s := a.blankSession(arch.ID, ws, title)
 	s.backend = "acp"
 	s.acpPreset = arch.Preset
 	s.acpSID = arch.ACPSessionID
