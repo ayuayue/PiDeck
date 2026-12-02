@@ -55,7 +55,7 @@ describe("设置链路契约", () => {
 	});
 
 	test("设置页：外观页二选一（无 both），可搜索，纳入未保存提示", () => {
-		const tab = readFileSync("src/renderer/src/components/app/settings/AppearanceTab.tsx", "utf8");
+		const tab = readFileSync("src/renderer/src/components/app/settings/ChatLayoutSettings.tsx", "utf8");
 		assert.match(tab, /anchor="appearance-session-status-placement"/);
 		for (const value of ["sidebar", "composer"]) assert.match(tab, new RegExp(`<SelectItem value="${value}">`));
 		assert.doesNotMatch(tab, /<SelectItem value="both">/);

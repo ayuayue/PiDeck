@@ -1,38 +1,44 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-/**
- * 调用方侧判据：锚点窗口必须 memo 一次，不许每帧重建身份索引。
- *
- * O(1) 是条件命题：同一份 reconciledRuns 由 WeakMap 持有索引后，
- * 目标查找和有界切窗不随目标距尾部增长；数组引用变化时才重建索引。
- * 消费端必须把 resolveAnchoredTurnWindow 放进 useMemo，不能在渲染体内直接调用。
- *
- * 反例：把 resolveAnchoredTurnWindow(...) 从 useMemo 里挪到渲染体内，
- * 每次流式更新都会重新做全量身份索引。
- */
+const { findAgentRunIndexByItemId } = loadTsCommonJs("src/renderer/src/components/session/timeline/turnRenderWindow.ts");
 
-const TRW = "src/renderer/src/components/session/timeline/turnRenderWindow.ts";
-const CALL_SITES = ["src/renderer/src/components/session/SessionMessageTimeline.tsx"];
-const WINDOW_CALL = /(resolveAnchoredTurnWindow|buildAgentRunStarts|selectTimelineTurnWindow)\s*\(/;
+// 时间线已由 VirtualRunList 保留完整坐标空间，不再在组件内取锚点窗口。
+// 仍须守住原来的性能约束：同一数组只建一次身份索引，换数组后重新索引。
+test("同一轮次数组上的锚点查询复用索引，数组变化后重新定位", () => {
+	let reads = 0;
+	const track = (items) =>
+		new Proxy(items, {
+			get(target, key, receiver) {
+				if (typeof key === "string" && /^\d+$/.test(key)) reads += 1;
+				return Reflect.get(target, key, receiver);
+			},
+		});
+	const items = track(
+		Array.from({ length: 50 }, (_, index) => ({
+			kind: "agent-run",
+			id: `run-${index}`,
+			items: [{ kind: "message", message: { id: `message-${index}`, meta: { entryId: `entry-${index}` } } }],
+		})),
+	);
 
-test("调用方必须 memo 取锚点窗口（否则每帧 O(n) 重建）", () => {
-	for (const file of CALL_SITES) {
-		const src = fs.readFileSync(file, "utf8");
-		const lines = src.split("\n");
-		const callLines = lines.map((line, index) => ({ line, index })).filter(({ line }) => WINDOW_CALL.test(line) && !line.trimStart().startsWith("//"));
-		assert.ok(callLines.length > 0, `${file} 里找不到锚点窗口调用点 —— 判据前提失效，不是通过`);
-		for (const { line, index } of callLines) {
-			const window = lines.slice(Math.max(0, index - 6), index + 1).join("\n");
-			assert.ok(/useMemo\s*\(/.test(window), `${file}:${index + 1} 的锚点窗口调用不在 useMemo 内 —— 每帧新索引 = 用户又卡：\n    ${line.trim()}`);
-		}
+	assert.equal(findAgentRunIndexByItemId(items, "entry-49"), 49);
+	const indexedReads = reads;
+	assert.ok(indexedReads >= items.length, "首次查询必须为输入建立索引");
+	for (const index of [0, 25, 49]) {
+		assert.equal(findAgentRunIndexByItemId(items, `entry-${index}`), index);
+		assert.equal(findAgentRunIndexByItemId(items, `message-${index}`), index);
 	}
-});
+	assert.equal(findAgentRunIndexByItemId(items, "missing"), -1);
+	assert.equal(reads, indexedReads, "重复查询不得重新遍历数组");
 
-test("锚点窗口与旧起点表 API 仍在（判据前提失效时要自己红）", () => {
-	const src = fs.readFileSync(TRW, "utf8");
-	assert.match(src, /export function resolveAnchoredTurnWindow/, "resolveAnchoredTurnWindow 被改名/删除");
-	assert.match(src, /export function buildAgentRunStarts/, "buildAgentRunStarts 被改名/删除");
-	assert.match(src, /export function sliceByRunStarts/, "sliceByRunStarts 被改名/删除");
+	const prepended = track([{ kind: "message", message: { id: "new-message" } }, ...items]);
+	const readsBeforeNewArray = reads;
+	assert.equal(findAgentRunIndexByItemId(prepended, "entry-49"), 50);
+	assert.equal(findAgentRunIndexByItemId(prepended, "new-message"), 0);
+	assert.ok(reads > readsBeforeNewArray, "新数组不得复用旧位置索引");
+	const reindexedReads = reads;
+	assert.equal(findAgentRunIndexByItemId(prepended, "entry-0"), 1);
+	assert.equal(reads, reindexedReads, "新数组建好索引后也必须复用");
 });
