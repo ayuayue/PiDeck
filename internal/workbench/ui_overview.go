@@ -155,7 +155,8 @@ func (a *app) overviewPathLine(colors ui.Colors, key string, lead func() *core.S
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4, MinHeight: core.Pt(24)},
 		Children: []core.Node{
 			ui.Icon(lead, 12, colors.Faint),
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{hintOf(full, press)}},
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{ui.Tooltip{TextFunc: full,
+				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Trigger: press}}},
 			hintOf(func() string { return apptext.T("复制路径") }, core.View{
 				OnPress: func(core.PressEvent) { a.copyText(full(), "路径") }, Role: core.RoleButton,
 				Label: apptext.T("复制路径"), TestID: testID + "-copy",
@@ -441,15 +442,17 @@ func (a *app) overviewSession(s *session) core.Node {
 			if mono {
 				st.FontSize, st.FontFamily = 11.5, viewkit.MonoFont()
 			}
-			return core.Text{ContentFunc: text, MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle, Style: st,
-				StyleFunc: ui.Colored(colors.Text)}
+			return ui.Tooltip{TextFunc: text,
+				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
+				Trigger: core.Text{ContentFunc: text, MaxLines: 2, EllipsizeMode: core.EllipsizeMiddle, Style: st,
+					StyleFunc: ui.Colored(colors.Text)}}
 		}
 		icon := func(glyph func() *core.SVG, label, testID string, onPress func()) core.Node {
 			return core.View{OnPress: func(core.PressEvent) { onPress() }, Role: core.RoleButton, Label: label, TestID: testID,
 				StyleFunc: func() core.Style {
 					return core.Style{Width: core.Pt(24), Height: core.Pt(24), CornerRadius: 5, AlignItems: core.AlignCenter,
 						JustifyContent: core.JustifyCenter, Hover: &core.Style{Background: colors.Hover()}}
-				}, Children: []core.Node{ui.Icon(glyph, 13, colors.Faint)}}
+				}, Children: []core.Node{ui.IconOf(glyph, 13, colors.Faint)}}
 		}
 		row := func(label string, children ...core.Node) core.Node {
 			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(overviewRowHeight)},
@@ -462,12 +465,12 @@ func (a *app) overviewSession(s *session) core.Node {
 					return apptext.T("未选择")
 				}
 				return m.label()
-			}, false), core.Dynamic(func(*core.Scope) core.Node {
+			}, false), icon(func() *core.SVG {
 				if a.isFavModel(s.model.Get()) {
-					return icon(lucide.Star, apptext.T("收藏模型"), "overview-fav-model", func() { a.toggleFavModel(s.model.Get()) })
+					return lucide.Star()
 				}
-				return icon(lucide.StarOff, apptext.T("收藏模型"), "overview-fav-model", func() { a.toggleFavModel(s.model.Get()) })
-			})),
+				return lucide.StarOff()
+			}, apptext.T("收藏模型"), "overview-fav-model", func() { a.toggleFavModel(s.model.Get()) })),
 			row(apptext.T("思考"), value(func() string {
 				if t := s.thinking.Get(); t != "" {
 					return levelLabel(t)
@@ -496,7 +499,8 @@ func (a *app) overviewSession(s *session) core.Node {
 					Children: []core.Node{
 						core.View{Style: core.Style{Width: core.Pt(overviewLabelWidth), FlexShrink: 0, Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5},
 							Children: []core.Node{ui.Icon(lucide.Info, 12, colors.Faint)}},
-						ui.Text(label, 11.5, ui.Regular, colors.Faint),
+						core.Text{Content: label, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 11.5},
+							StyleFunc: ui.Colored(colors.Faint)},
 					}}
 			}},
 		}
