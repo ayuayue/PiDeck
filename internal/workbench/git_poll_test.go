@@ -14,6 +14,30 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+// An unchanged poll must not notify the drawer's readers, or every open
+// list and dialog would rebuild on each beat.
+func TestGitStateSetSkipsEqualValues(t *testing.T) {
+	posts := make(chan func(), 1)
+	cx := core.NewRoot(core.RootOptions{CheckCommits: true, Post: func(fn func()) { posts <- fn }})
+	t.Cleanup(cx.Dispose)
+	repo := newGitRepo(cx)
+	runs := 0
+	memo := core.NewMemo(cx, func() int { _ = repo.state.Get(); runs++; return runs })
+	if runs != 1 {
+		t.Fatalf("initial computation ran %d times", runs)
+	}
+	repo.state.Set(repo.state.GetUntracked())
+	memo.GetUntracked()
+	if runs != 1 {
+		t.Fatalf("an equal Set notified readers: %d computations", runs)
+	}
+	repo.state.Set(gitState{Checked: true, Branch: "main"})
+	memo.GetUntracked()
+	if runs != 2 {
+		t.Fatalf("a changed Set did not notify readers: %d computations", runs)
+	}
+}
+
 // A status-only poll must keep the data used by menus and history pagination.
 func TestGitPollPreservesPanelMetadata(t *testing.T) {
 	if nsgotest.Target() != "" {

@@ -7,6 +7,7 @@ package workbench
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,11 +70,13 @@ type gitRepo struct {
 	pending bool
 }
 
-// newGitRepo builds the panel's state.
+// newGitRepo builds the panel's state. An unchanged status read must not
+// notify readers, or every open dialog and list would rebuild and flash on
+// each poll.
 func newGitRepo(cx *core.Scope) *gitRepo {
 	g := &gitRepo{
 		cx:           cx,
-		state:        core.NewSignalFunc(cx, gitState{Checked: true}, nil),
+		state:        core.NewSignalFunc(cx, gitState{Checked: true}, func(a, b gitState) bool { return reflect.DeepEqual(a, b) }),
 		logQuery:     core.NewSignal(cx, ""),
 		logSearch:    core.NewSignal(cx, (*gitSearch)(nil)),
 		searchLimit:  core.NewSignal(cx, gitSearchPage),

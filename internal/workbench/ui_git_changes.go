@@ -128,7 +128,7 @@ func (a *app) gitChangesBody(cx *core.Scope) core.Node {
 func (a *app) gitConflictsRow(cx *core.Scope, count int) core.Node {
 	colors := ui.ColorsOf(cx)
 	return core.View{
-		OnPress: func(core.PressEvent) { a.gitConflictsOpen.Set(true) },
+		OnPress: func(core.PressEvent) { a.openGitConflicts() },
 		Role:    core.RoleButton, Label: apptext.T("%d 个文件有冲突", count), TestID: "git-conflicts",
 		StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(viewkit.PanelFieldHeight),
@@ -240,7 +240,7 @@ func (a *app) gitFileRow(cx *core.Scope, f gitFile, staged bool, depth int) core
 		// A conflicted path has no "theirs" or "ours" to discard; the
 		// dialog offers the three ways out.
 		actions = append(actions, action(lucide.GitMerge, "解决冲突 "+name,
-			func() { a.gitConflictsOpen.Set(true) }, "git-resolve"))
+			func() { a.openGitConflicts() }, "git-resolve"))
 	case staged:
 		actions = append(actions, action(lucide.Minus, "取消暂存 "+name, func() { a.gitUnstageFile(f) }, "git-unstage"))
 	default:

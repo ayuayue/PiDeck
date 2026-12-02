@@ -616,6 +616,12 @@ type app struct {
 	gitRemotesOpen *core.Signal[bool]
 	// gitConflictsOpen shows the dialog that resolves a merge's conflicts.
 	gitConflictsOpen *core.Signal[bool]
+	// gitConflictDiff is one conflicted path's patch, read into the dialog
+	// so the user can compare before choosing a side.
+	gitConflictDiffPath *core.Signal[string]
+	gitConflictDiffBody *core.Signal[string]
+	gitConflictDiffBusy *core.Signal[bool]
+	gitConflictDiffSeq  int
 	// gitBlameOpen shows who last touched each run of lines.
 	gitBlameOpen *core.Signal[bool]
 	gitBlamePath *core.Signal[string]

@@ -28,6 +28,11 @@ func (a *app) gitShowFileDiff(f gitFile, staged bool) {
 	}
 	args := []string{"diff", "--no-color", "--", f.Path}
 	switch {
+	case f.Conflicted:
+		// A plain diff of an unmerged path is a combined diff, which the
+		// viewer cannot read; compare with the merge base for an ordinary
+		// patch that still shows both sides and their markers.
+		args = []string{"diff", "--no-color", "--base", "--", f.Path}
 	case f.Untracked:
 		// An untracked file has nothing to diff against but emptiness.
 		args = []string{"diff", "--no-index", "--no-color", "--", "/dev/null", f.Path}
@@ -159,6 +164,82 @@ func (a *app) showPatch(req patchRequest) {
 					out = out[:limit] + "\n… 补丁过长，已截断"
 				}
 				a.gitDiffPatch.Set(out)
+			}
+		})
+	}()
+}
+
+// openGitConflicts opens the conflict dialog with no diff expanded, so a
+// path left over from the last visit cannot show another merge's patch.
+func (a *app) openGitConflicts() {
+	a.gitConflictDiffSeq++
+	a.gitConflictDiffPath.Set("")
+	a.gitConflictDiffBody.Set("")
+	a.gitConflictDiffBusy.Set(false)
+	a.gitConflictsOpen.Set(true)
+}
+
+// readConflictPatch reads one conflicted path's patch. Git's plain diff
+// for an unmerged path is a combined diff the viewer cannot read, and no
+// single stage covers every conflict: --base answers modify/modify and
+// delete/modify, while --ours answers add/add, which has no base.
+func readConflictPatch(g gitRunner, path string) (string, error) {
+	const timeout = 40 * time.Second
+	out, err := g.execDiff(timeout, "diff", "--no-color", "--base", "--", path)
+	if err == nil && !hasPatchBody(out) {
+		for _, side := range []string{"ours", "theirs"} {
+			alt, altErr := g.execDiff(timeout, "diff", "--no-color", "--"+side, "--", path)
+			if altErr == nil && hasPatchBody(alt) {
+				return alt, nil
+			}
+		}
+	}
+	return out, err
+}
+
+// hasPatchBody reports whether a diff found a file to change, rather than
+// only naming an unmerged path.
+func hasPatchBody(out string) bool {
+	return strings.Contains(out, "diff --git ")
+}
+
+// gitToggleConflictDiff shows or folds one conflicted path's patch inside
+// the dialog.
+func (a *app) gitToggleConflictDiff(f gitFile) {
+	if a.gitPath() == "" || !f.Conflicted {
+		return
+	}
+	if a.gitConflictDiffPath.GetUntracked() == f.Path {
+		a.gitConflictDiffSeq++
+		a.gitConflictDiffPath.Set("")
+		a.gitConflictDiffBody.Set("")
+		a.gitConflictDiffBusy.Set(false)
+		return
+	}
+	a.gitConflictDiffSeq++
+	seq := a.gitConflictDiffSeq
+	project := a.git.seq
+	a.gitConflictDiffPath.Set(f.Path)
+	a.gitConflictDiffBody.Set("")
+	a.gitConflictDiffBusy.Set(true)
+	go func() {
+		out, err := readConflictPatch(a.git.runner(), f.Path)
+		a.cx.Post(func() {
+			if project != a.git.seq || seq != a.gitConflictDiffSeq {
+				return
+			}
+			a.gitConflictDiffBusy.Set(false)
+			switch {
+			case err != nil:
+				a.gitConflictDiffBody.Set("无法读取改动：\n" + err.Error())
+			case strings.TrimSpace(out) == "":
+				a.gitConflictDiffBody.Set("（这里没有可显示的差异）")
+			default:
+				const limit = 400_000
+				if len(out) > limit {
+					out = out[:limit] + "\n… 补丁过长，已截断"
+				}
+				a.gitConflictDiffBody.Set(out)
 			}
 		})
 	}()

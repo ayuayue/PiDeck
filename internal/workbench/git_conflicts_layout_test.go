@@ -33,7 +33,9 @@ func TestGitConflictsFitShortWindow(t *testing.T) {
 						screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 							cx.SetTheme(viewkit.Theme())
 							a = &app{cx: cx, langRev: core.NewSignal(cx, 0), gitConflictsOpen: core.NewSignal(cx, true),
-								git: &gitRepo{cx: cx, state: core.NewSignalFunc(cx, gitState{Files: files}, nil), busy: core.NewSignal(cx, "")}}
+								gitConflictDiffPath: core.NewSignal(cx, ""), gitConflictDiffBody: core.NewSignal(cx, ""),
+								gitConflictDiffBusy: core.NewSignal(cx, false),
+								git:                 &gitRepo{cx: cx, state: core.NewSignalFunc(cx, gitState{Files: files}, nil), busy: core.NewSignal(cx, "")}}
 							return core.View{Style: ui.FillRest, Children: []core.Node{a.gitConflictsDialog()}}
 						}, nsgotest.Size(size.Width, size.Height), nsgotest.Environment(core.Environment{
 							OS: core.OSWindows, Idiom: core.IdiomDesktop, FontScale: scale, Locale: lang}))

@@ -13,10 +13,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
-func TestGitResolveConflict(t *testing.T) {
+// conflictedRepo makes a repository whose merge of feature into main leaves
+// note.txt with conflict marks.
+func conflictedRepo(t *testing.T) (string, func(args ...string) string) {
+	t.Helper()
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git is not installed")
 	}
@@ -59,6 +63,12 @@ func TestGitResolveConflict(t *testing.T) {
 	if _, err := run("merge", "feature"); err == nil {
 		t.Fatal("the merge should conflict")
 	}
+	return dir, must
+}
+
+func TestGitResolveConflict(t *testing.T) {
+	dir, must := conflictedRepo(t)
+	file := filepath.Join(dir, "note.txt")
 
 	home := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
@@ -71,10 +81,14 @@ func TestGitResolveConflict(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := nsgotest.Start(t, Root, nsgotest.Size(1320, 860))
+	waitApp(app, "id:git-toggle", 20*time.Second)
 	app.Press("id:git-toggle")
 	waitApp(app, "id:git-conflicts", 20*time.Second)
 	app.Press("id:git-conflicts")
 	app.WaitFor("id:git-ours-0", 10*time.Second)
+	// The dialog can show the conflicted path's patch before a side is chosen.
+	app.Press("id:git-diff-0")
+	app.WaitFor("id:git-conflict-diff", 10*time.Second)
 	app.Press("id:git-ours-0")
 
 	deadline := time.Now().Add(20 * time.Second)
@@ -102,4 +116,34 @@ func TestGitResolveConflict(t *testing.T) {
 		t.Fatalf("status after resolving = %q", out)
 	}
 	app.WaitForGone("id:git-conflicts", 20*time.Second)
+}
+
+// The dialog's diff compares the working tree with the merge base, which
+// the viewer can read, rather than git's combined diff.
+func TestGitConflictDiffShowsBothSides(t *testing.T) {
+	dir, _ := conflictedRepo(t)
+	a, posts := newGitBlameTestApp(t, dir)
+	a.gitConflictDiffPath = core.NewSignal(a.cx, "")
+	a.gitConflictDiffBody = core.NewSignal(a.cx, "")
+	a.gitConflictDiffBusy = core.NewSignal(a.cx, false)
+	f := gitFile{Path: "note.txt", Conflicted: true}
+
+	a.gitToggleConflictDiff(f)
+	if !a.gitConflictDiffBusy.GetUntracked() || a.gitConflictDiffPath.GetUntracked() != f.Path {
+		t.Fatal("opening a conflict diff did not start loading its path")
+	}
+	nextGitBlamePost(t, posts)()
+	body := a.gitConflictDiffBody.GetUntracked()
+	if a.gitConflictDiffBusy.GetUntracked() {
+		t.Fatal("conflict diff stayed busy after its result")
+	}
+	if !strings.Contains(body, "<<<<<<<") || !strings.Contains(body, "feature") {
+		t.Fatalf("conflict diff does not show the two sides: %q", body)
+	}
+
+	// Pressing the open path again folds the patch.
+	a.gitToggleConflictDiff(f)
+	if a.gitConflictDiffPath.GetUntracked() != "" || a.gitConflictDiffBody.GetUntracked() != "" {
+		t.Fatal("pressing the open path did not fold its patch")
+	}
 }
