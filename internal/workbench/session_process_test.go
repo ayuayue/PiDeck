@@ -227,6 +227,7 @@ func TestProcessGroupBodyIsBounded(t *testing.T) {
 	screen.Press("text:40 个工具调用")
 	screen.WaitFor("text:执行过程 · 40 个工具调用 · 1 次思考", 5*time.Second)
 	screen.Press("text:执行过程 · 40 个工具调用 · 1 次思考")
+	scrollProcessToEnd(t, screen)
 	screen.WaitFor("label:读取 file-39.md", 5*time.Second)
 	// The rows live in a scroll view the window bounds, so the calls a group
 	// holds cannot push the answer below them out of sight.
@@ -305,7 +306,8 @@ func TestLiveGroupBodyFollowsItsNewestRow(t *testing.T) {
 	}
 	readAt := held[0].Offset.Y
 	onNativeUI(t, screen, built, func() { sess.turns.Set([]turn{liveTurn(80)}) })
-	screen.WaitFor("label:读取 file-79.md", 5*time.Second)
+	// The new tail is offscreen while the reader stays earlier in the group.
+	screen.WaitFor("text:执行过程 · 80 个工具调用 · 1 次思考", 5*time.Second)
 	if body := screen.Query("id:process-body"); len(body) != 1 {
 		t.Fatalf("open bodies = %d, want 1", len(body))
 	} else if d := body[0].Offset.Y - readAt; d > 1 || d < -1 {
@@ -313,7 +315,7 @@ func TestLiveGroupBodyFollowsItsNewestRow(t *testing.T) {
 	}
 
 	// Back at the end, it follows again.
-	screen.Scroll("id:process-body", core.Points(4000))
+	scrollProcessToEnd(t, screen)
 	screen.WaitUntil(5*time.Second, atEnd)
 	onNativeUI(t, screen, built, func() { sess.turns.Set([]turn{liveTurn(100)}) })
 	screen.WaitFor("label:读取 file-99.md", 5*time.Second)

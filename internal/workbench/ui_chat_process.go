@@ -496,11 +496,7 @@ func (a *app) processGroup(s *session, t func() turn, node func() processNode, l
 						}
 					}, Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 0, Gap: 4,
 						Padding: core.Edges{Left: 12, Right: scrollbarGutter, Bottom: 2}}, Children: []core.Node{
-						core.Each(func() []processItem { return node().members },
-							func(m processItem) string { return m.id },
-							func(cx *core.Scope, m func() processItem, _ func() int) core.Node {
-								return a.memberRows(s, t, m)
-							}),
+						a.processRows(s, t, node),
 					}},
 				}}
 		}}

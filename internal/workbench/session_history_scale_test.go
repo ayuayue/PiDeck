@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
@@ -186,10 +185,10 @@ func TestHistoryToolGroupWith1200CallsExpands(t *testing.T) {
 	onNativeUI(t, screen, a, func() { s.turns.Set(turns) })
 	screen.Press("id:turn-fold")
 	screen.Press("id:process-g:scale-0-step-0/p0")
-	screen.FindMounted("label:读取 source-0-1199.txt")
 	// Reveal the end of the bounded process scroll, including the last
 	// tool's output, without expanding an unrelated call.
-	screen.ScrollTo("id:process-body", core.Point{Y: 1e6})
+	scrollProcessToEnd(t, screen)
+	screen.FindMounted("label:读取 source-0-1199.txt")
 	screen.Press("label:读取 source-0-1199.txt")
 	screen.FindMounted("id:tool-output")
 	screen.FindMounted("text:tool result line")
