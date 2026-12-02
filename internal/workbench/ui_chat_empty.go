@@ -150,12 +150,12 @@ func (a *app) welcome() core.Node {
 				}},
 				core.Text{Content: sub, Style: core.Style{FontSize: 14, LineHeight: 22}, StyleFunc: ui.Colored(colors.Muted)},
 				core.View{TestID: "welcome-actions", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
-					ui.Button{Text: primary, Variant: ui.ButtonPrimary, TestID: "welcome-primary", OnPress: start,
-						Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}},
-					ui.Button{Text: apptext.T("直接对话"), Variant: ui.ButtonGhost, TestID: "welcome-chat", OnPress: func() { a.openChat() },
-						Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}},
-					ui.Button{Text: apptext.T("导入会话"), Variant: ui.ButtonGhost, TestID: "welcome-secondary", OnPress: func() { a.openImportDialog() },
-						Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}},
+					viewkit.WrappingButton(ui.Button{Text: primary, Variant: ui.ButtonPrimary, TestID: "welcome-primary", OnPress: start,
+						Style: core.Style{MinHeight: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}}),
+					viewkit.WrappingButton(ui.Button{Text: apptext.T("直接对话"), Variant: ui.ButtonGhost, TestID: "welcome-chat", OnPress: func() { a.openChat() },
+						Style: core.Style{MinHeight: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}}),
+					viewkit.WrappingButton(ui.Button{Text: apptext.T("导入会话"), Variant: ui.ButtonGhost, TestID: "welcome-secondary", OnPress: func() { a.openImportDialog() },
+						Style: core.Style{MinHeight: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8}, TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}}),
 				}},
 			}},
 		}
@@ -165,11 +165,11 @@ func (a *app) welcome() core.Node {
 				rows = append(rows, a.welcomeProject(ws))
 			}
 			children = append(children, core.View{TestID: "welcome-projects", Style: core.Style{Gap: 8}, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 					core.Text{Content: apptext.T("项目"), Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: viewkit.PanelLineHeight, FontWeight: ui.Medium, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
-					ui.Button{Text: apptext.T("添加工作区"), Icon: lucide.FolderPlus, Variant: ui.ButtonGhost,
-						TestID: "welcome-add-project", Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), CornerRadius: 8},
-						TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}, OnPress: func() { a.pickNative("workspace") }},
+					viewkit.WrappingButton(ui.Button{Text: apptext.T("添加工作区"), Icon: lucide.FolderPlus, Variant: ui.ButtonGhost,
+						TestID: "welcome-add-project", Style: core.Style{MinHeight: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8},
+						TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}, OnPress: func() { a.pickNative("workspace") }}),
 				}},
 				core.View{Style: core.Style{Gap: 4}, Children: rows},
 			}})
