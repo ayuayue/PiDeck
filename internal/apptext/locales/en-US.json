@@ -25,6 +25,8 @@
   "配置文件无效或超过 1 MB。": "The configuration file is invalid or exceeds 1 MB.",
   "替换本机环境中的配置文件？": "Replace the configuration file in the local environment?",
   "会话目录已固定；切换目录请新建会话。": "The session directory is fixed. Start a new session to use a different directory.",
+  "ACP 会话不能跨本机与远程切换目录": "An ACP session cannot switch between this machine and a remote folder.",
+  "请新建一个会话。": "Start a new session.",
   "本轮执行失败；可继续重试，或发送消息调整目标。": "This round failed. Continue to retry, or send a message to adjust the goal.",
   "已停止本轮，目标保留。": "This round has stopped. Your goal is kept.",
   "需要你的决定：请先回复消息补充信息，再继续推进。": "Your decision is needed. Reply with more information before continuing.",

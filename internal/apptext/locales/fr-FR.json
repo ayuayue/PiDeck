@@ -25,6 +25,8 @@
   "配置文件无效或超过 1 MB。": "Le fichier de configuration est invalide ou dépasse 1 Mo.",
   "替换本机环境中的配置文件？": "Remplacer le fichier de configuration dans l’environnement local ?",
   "会话目录已固定；切换目录请新建会话。": "Le dossier de la session est fixé. Créez une nouvelle session pour changer de dossier.",
+  "ACP 会话不能跨本机与远程切换目录": "Une session ACP ne peut pas passer de cet ordinateur à un dossier distant.",
+  "请新建一个会话。": "Créez une nouvelle session.",
   "本轮执行失败；可继续重试，或发送消息调整目标。": "Ce tour a échoué. Continuez pour réessayer ou envoyez un message pour ajuster l’objectif.",
   "已停止本轮，目标保留。": "Ce tour est arrêté. Votre objectif est conservé.",
   "需要你的决定：请先回复消息补充信息，再继续推进。": "Votre décision est nécessaire. Répondez avec plus d’informations avant de continuer.",
