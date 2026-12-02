@@ -16,6 +16,9 @@ func WrappingButton(button ui.Button) core.Node {
 		}
 		busy := func() bool { return button.Busy != nil && button.Busy() }
 		foreground := func() core.Color {
+			if button.Color != nil {
+				return ui.White(1)
+			}
 			if button.Variant == ui.ButtonPrimary {
 				return colors.OnAccent()
 			}
@@ -56,11 +59,14 @@ func WrappingButton(button ui.Button) core.Node {
 				Disabled: &core.Style{Opacity: core.Alpha(0.4)}}.Merge(button.Style),
 			StyleFunc: func() core.Style {
 				background, hover, pressed := core.Color(0), colors.Hover(), colors.Pressed()
-				switch button.Variant {
-				case ui.ButtonPrimary:
+				switch {
+				case button.Color != nil:
+					background = button.Color()
+					hover, pressed = ui.Mix(background, ui.Black(1), 0.12), ui.Mix(background, ui.Black(1), 0.25)
+				case button.Variant == ui.ButtonPrimary:
 					p := cx.Palette()
 					background, hover, pressed = p.Accent, p.AccentHover, p.AccentPressed
-				case ui.ButtonSecondary:
+				case button.Variant == ui.ButtonSecondary:
 					text := colors.Text()
 					background, hover, pressed = ui.Alpha(text, 0.08), ui.Alpha(text, 0.12), ui.Alpha(text, 0.18)
 				}

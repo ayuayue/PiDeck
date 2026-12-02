@@ -50,24 +50,24 @@ func (a *app) providerWorkspace() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		return core.Scroll{TestID: "settings-content", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0)}), Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap, Padding: core.Edges{Right: viewkit.PanelInset}}, StyleFunc: func() core.Style {
-				// Idle workspaces and editor forms grow naturally; model lists keep their own viewport.
-				if !a.providerOpen.Get() || !h.embedded.Get() || h.tab.Get() == "connection" || h.tab.Get() == "usage" || (h.tab.Get() == "models" && (h.modelForm.Get() || h.modelAdvancedOpen.Get())) {
-					return core.Style{}
-				}
-				return core.Style{Height: core.Pct(100), FlexShrink: 1}
-			}, Children: []core.Node{
+			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 					ui.Input{Value: a.providerQuery.Get, OnChange: func(v string) { a.providerQuery.Set(v); h.providerLimit.Set(30) }, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, Placeholder: apptext.T("搜索供应商名称、协议或地址"), Label: apptext.T("筛选供应商"), TestID: "provider-filter"},
 					ui.Button{Text: apptext.T("添加供应商"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "provider-add", OnPress: func() { a.openProviderWorkspace("", "connection") }},
 				}},
 				a.providerBatchActions(),
 				core.View{TestID: "provider-workspace", Style: ui.FillRest.Merge(core.Style{Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Gap: viewkit.PanelGap}), StyleFunc: func() core.Style {
-					if !a.providerOpen.Get() || !h.embedded.Get() {
-						height := core.Pt(4 * viewkit.PanelControlSize * core.Points(max(1, cx.Env().FontScale())))
-						return core.Style{Height: height, MinHeight: height}
+					rows := 4
+					list := h.tab.Get() == "models" && !h.modelForm.Get() && !h.modelAdvancedOpen.Get()
+					if a.providerOpen.Get() && h.embedded.Get() {
+						if !list {
+							return core.Style{}
+						}
+						// Bound the list independently while leaving room for its header and actions.
+						rows = 8
 					}
-					return core.Style{}
+					height := core.Pt(core.Points(rows) * viewkit.PanelControlSize * core.Points(max(1, cx.Env().FontScale())))
+					return core.Style{Height: height, MinHeight: height}
 				}, Children: []core.Node{
 					core.Scroll{TestID: "provider-sidebar", Style: core.Style{Width: core.Pct(32), MaxWidth: core.Pt(320), MinWidth: core.Pt(184), Height: core.Pct(100), MinHeight: core.Pt(0)}, Children: []core.Node{
 						core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{a.configuredProviderCards()}},

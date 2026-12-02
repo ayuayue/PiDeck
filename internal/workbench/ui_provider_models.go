@@ -21,7 +21,9 @@ func (a *app) providerModelsPanel(cx *core.Scope) core.Node {
 	}
 	return core.Func(func(cx *core.Scope) core.Node {
 		search := core.NewHolder(cx, func(*core.Scope) core.Node {
-			return ui.Input{Value: h.modelQuery.Get, OnChange: func(s string) { h.modelQuery.Set(s); h.modelLimit.Set(30) }, Label: apptext.T("搜索已配置模型"), Placeholder: apptext.T("搜索模型名称或 ID"), TestID: "provider-model-filter"}
+			return ui.Input{Value: h.modelQuery.Get, OnChange: func(s string) { h.modelQuery.Set(s); h.modelLimit.Set(30) }, Label: apptext.T("搜索已配置模型"), Placeholder: apptext.T("搜索模型名称或 ID"), TestID: "provider-model-filter", StyleFunc: func() core.Style {
+				return core.Style{Height: core.Pt(max(ui.ButtonHeight, viewkit.PanelLineHeight*core.Points(max(1, cx.Env().FontScale()))+2))}
+			}}
 		})
 		return core.Dynamic(func(cx *core.Scope) core.Node {
 			_ = a.providerModelsRev.Get()
@@ -35,9 +37,9 @@ func (a *app) providerModelsPanel(cx *core.Scope) core.Node {
 			provider := providerInfo{ID: id, Configured: true, Models: append([]modelConfig(nil), a.providerModels...)}
 			return core.View{Style: core.Style{Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
 				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-					ui.Button{Text: apptext.T("获取模型列表"), Icon: lucide.Download, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-fetch-models-" + id, OnPress: func() { a.providerCardOpen.Set(id); a.fetchConfiguredProviderModels(id) }, Busy: a.providerFetchBusy.Get},
-					ui.Button{Text: apptext.T("手动添加模型"), Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "provider-model-add-manual-" + id, OnPress: func() { a.resetModelForm(); h.modelForm.Set(true) }},
-					ui.Button{Text: apptext.T("按名称排序"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "provider-model-sort-" + id, Disabled: func() bool { return a.providerModelWriteBusy.Get() || len(a.providerModels) < 2 }, OnPress: func() { a.sortConfiguredProviderModels(id) }},
+					viewkit.WrappingButton(ui.Button{Text: apptext.T("获取模型列表"), Icon: lucide.Download, Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-fetch-models-" + id, OnPress: func() { a.providerCardOpen.Set(id); a.fetchConfiguredProviderModels(id) }, Busy: a.providerFetchBusy.Get}),
+					viewkit.WrappingButton(ui.Button{Text: apptext.T("手动添加模型"), Icon: lucide.Plus, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "provider-model-add-manual-" + id, OnPress: func() { a.resetModelForm(); h.modelForm.Set(true) }}),
+					viewkit.WrappingButton(ui.Button{Text: apptext.T("按名称排序"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "provider-model-sort-" + id, Disabled: func() bool { return a.providerModelWriteBusy.Get() || len(a.providerModels) < 2 }, OnPress: func() { a.sortConfiguredProviderModels(id) }}),
 				}},
 				// Status changes must not remount the active search field. Empty
 				// dynamic regions have no gap so the first model stays in view.
@@ -135,13 +137,15 @@ func (a *app) providerManagedModelList(provider providerInfo) core.Node {
 				hideLabel = apptext.T("恢复显示")
 			}
 			rows = append(rows, core.View{TestID: "provider-model-row-" + modelTestToken(m.ID), Style: core.Style{Gap: 4, Padding: core.Symmetric(6, 0), MinWidth: core.Pt(0), Borders: core.Edges{Bottom: 1}}, StyleFunc: func() core.Style { return core.Style{BorderColor: colors.Line()} }, Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6, MinWidth: core.Pt(0)}, Children: []core.Node{
 					ui.Checkbox{Label: name, TestID: "provider-model-select-" + modelTestToken(m.ID), Checked: func() bool { return h.selectedModels.Get()[m.ID] }, OnChange: func(on bool) { selectionSet(h.selectedModels, m.ID, on) }},
-					base.Button{TestID: "provider-model-" + m.ID, Label: apptext.T("编辑") + " " + name, OnPress: func(core.PressEvent) { a.editProviderModel(m) }, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, StyleFunc: func() core.Style { return core.Style{FocusVisible: ui.FocusRing(cx, -2)} }, Children: []core.Node{
+					base.Button{TestID: "provider-model-" + m.ID, Label: apptext.T("编辑") + " " + name, OnPress: func(core.PressEvent) { a.editProviderModel(m) }, Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pct(0), MinWidth: core.Pt(0), Gap: 2}, StyleFunc: func() core.Style {
+						return core.Style{MinWidth: core.Pt(viewkit.PanelControlSize * core.Points(max(1, cx.Env().FontScale()))), FocusVisible: ui.FocusRing(cx, -2)}
+					}, Children: []core.Node{
 						core.Text{Content: name, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelTextSize, FontWeight: ui.Medium, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
 						core.Text{Content: meta, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelMicroSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 					}},
-					ui.Button{Text: apptext.T("高级设置"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "provider-model-advanced-" + modelTestToken(m.ID), OnPress: func() { a.openProviderModelAdvanced(m.ID) }},
+					viewkit.WrappingButton(ui.Button{Text: apptext.T("高级设置"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "provider-model-advanced-" + modelTestToken(m.ID), OnPress: func() { a.openProviderModelAdvanced(m.ID) }}),
 					ui.IconButton{Icon: lucide.FlaskConical, Label: apptext.T("测试模型"), Tooltip: func() string {
 						return apptext.T("测试模型会发送一次最小请求，可能产生少量费用。")
 					}, Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-model-test-" + modelTestToken(m.ID), Disabled: h.testBusy.Get, OnPress: func() { a.testManagedProviderModel(m.ID) }},
@@ -172,9 +176,9 @@ func (a *app) providerManagedModelList(provider providerInfo) core.Node {
 					return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6, AlignItems: core.AlignCenter}, Children: []core.Node{
 						ui.IconButton{Icon: lucide.ChevronUp, Label: apptext.T("上移模型"), Size: 24, IconSize: 12, TestID: "provider-model-order-up-" + provider.ID + "-" + modelTestToken(m.ID), Disabled: a.providerModelWriteBusy.Get, OnPress: func() { a.moveConfiguredProviderModel(provider.ID, m.ID, -1) }},
 						ui.IconButton{Icon: lucide.ChevronDown, Label: apptext.T("下移模型"), Size: 24, IconSize: 12, TestID: "provider-model-order-down-" + provider.ID + "-" + modelTestToken(m.ID), Disabled: a.providerModelWriteBusy.Get, OnPress: func() { a.moveConfiguredProviderModel(provider.ID, m.ID, 1) }},
-						ui.Button{Text: hideLabel, Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-model-hidden-" + modelTestToken(m.ID), OnPress: func() { a.toggleModelHidden(provider.ID, m.ID) }},
-						ui.Button{Text: apptext.T("恢复默认"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-model-reset-" + modelTestToken(m.ID), OnPress: func() { a.resetManagedModel(m.ID) }},
-						ui.Button{Text: apptext.T("删除"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-model-remove-" + m.ID, Disabled: h.busy.Get, OnPress: func() { a.removeProviderModel(m.ID) }},
+						viewkit.WrappingButton(ui.Button{Text: hideLabel, Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-model-hidden-" + modelTestToken(m.ID), OnPress: func() { a.toggleModelHidden(provider.ID, m.ID) }}),
+						viewkit.WrappingButton(ui.Button{Text: apptext.T("恢复默认"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-model-reset-" + modelTestToken(m.ID), OnPress: func() { a.resetManagedModel(m.ID) }}),
+						viewkit.WrappingButton(ui.Button{Text: apptext.T("删除"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-model-remove-" + m.ID, Disabled: h.busy.Get, OnPress: func() { a.removeProviderModel(m.ID) }}),
 					}}
 				}},
 			}})
@@ -187,7 +191,7 @@ func (a *app) providerManagedModelList(provider providerInfo) core.Node {
 			rows = append(rows, ui.Text(message, 11, ui.Regular, colors.Muted))
 		}
 		if count > limit {
-			rows = append(rows, ui.Button{Text: apptext.T("加载更多（剩余 %d 个）", count-limit), Variant: ui.ButtonGhost, TestID: "provider-model-load-more", OnPress: func() { h.modelLimit.Update(func(n int) int { return n + 30 }) }})
+			rows = append(rows, viewkit.WrappingButton(ui.Button{Text: apptext.T("加载更多（剩余 %d 个）", count-limit), Variant: ui.ButtonGhost, TestID: "provider-model-load-more", OnPress: func() { h.modelLimit.Update(func(n int) int { return n + 30 }) }}))
 		}
 		return core.View{Style: core.Style{Gap: 2}, Children: rows}
 	})
