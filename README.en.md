@@ -83,15 +83,17 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.14.2** (2026-12-01)
+> **Latest: v0.14.2** (2026-12-02)
 
 ### v0.14.2 Release Highlights
+- 🚀 **Google Antigravity ACP preset**
+- 🚀 **Native ACP form questions**
 - 🚀 **Open the current HTML preview in the built-in browser (#636)**
 - 🚀 **Choose how many sidebar sessions to show (#645)**
+- ✨ **ACP settings retain drafts across tab changes and saves**
 - ✨ **Linux DSH private runners enter Node mode**
 - ✨ **Moving or renaming a local file no longer replaces an existing destination (#657)**
 - ✨ **File copies reject conflicting batch names before copying (#653)**
-- ✨ **Failed file and folder creation no longer reports success (#659)**
 
 [View Full Changelog →](CHANGELOG.md)
 

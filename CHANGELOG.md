@@ -1,12 +1,15 @@
-## v0.14.2 (2026-12-01)
+## v0.14.2 (2026-12-02)
 
-PiDeck 0.14.2 protects local files and unsaved work, fixes missed cloud-sync edits and scheduled runs, and adds sidebar controls and HTML snapshots in the built-in browser.
+PiDeck 0.14.2 protects local files and unsaved work, adds a Google Antigravity ACP preset and native form questions, fixes missed cloud-sync edits and scheduled runs, and improves sidebar controls and HTML previews.
 
 ### 🚀 New Features
+- **Google Antigravity ACP preset** — select `agy acp` in settings and reuse the existing ACP session features; install the CLI and log in from a terminal manually. Detection only runs `agy --version`.
+- **Native ACP form questions** — answer text, numeric, confirmation and enum multi-select forms for the current session, with review before submission. Cancellation, expiry and session stop clean up the request without sending partial answers. URL and authentication questions are not supported yet.
 - **Open the current HTML preview in the built-in browser (#636)** — open a snapshot of the editor's current content, including unsaved changes.
 - **Choose how many sidebar sessions to show (#645)** — configure the session and recent-activity page sizes, use zero to show all entries, and choose whether the sidebar displays its scrollbar.
 
 ### 🐛 Fixes
+- **ACP settings retain drafts across tab changes and saves** — prevent settings navigation or an asynchronous save from overwriting unsubmitted tool configuration.
 - **Linux DSH private runners enter Node mode** — set `ELECTRON_RUN_AS_NODE=1` in the DSH host before loading the runtime, so private runners launched through the app executable receive the required Node-mode flag.
 - **Moving or renaming a local file no longer replaces an existing destination (#657)** — refuse conflicting destinations and preserve Windows directory links during cross-volume moves; report failures without showing a success message.
 - **File copies reject conflicting batch names before copying (#653)** — check names using the destination filesystem's rules, including case-insensitive collisions, and keep existing files intact.
