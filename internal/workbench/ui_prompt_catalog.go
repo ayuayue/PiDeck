@@ -21,7 +21,8 @@ func (a *app) promptStoreDialog() core.Node {
 			a.closePromptStore()
 		}
 	},
-		Title: apptext.T("提示词市场"), TestID: "prompt-store", Style: core.Style{Width: a.dialogWidth(viewkit.DialogWideWidth)},
+		Title: apptext.T("提示词市场"), TestID: "prompt-store",
+		StyleFunc: func() core.Style { return core.Style{Width: a.dialogWidth(viewkit.DialogWideWidth)} },
 		Children: []core.Node{core.View{Style: core.Style{Gap: 12, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 			ui.Tabs[string]{Variant: ui.TabsUnderline, Value: v.source.Get, OnChange: a.loadPromptCatalog, Label: apptext.T("提示词来源"),
 				Options: []ui.Option[string]{

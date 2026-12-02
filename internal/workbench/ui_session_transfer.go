@@ -91,7 +91,10 @@ func (a *app) sessionTransferDialog() core.Node {
 	}
 	return ui.Dialog{Open: a.transferOpen.Get, OnOpenChange: func(open bool, _ base.Reason) { a.transferOpen.Set(open) },
 		TitleFunc: func() string { return transferTitle(a.transfer.Get()) }, TestID: "session-transfer-dialog",
-		Style:    core.Style{Width: a.dialogWidth(), MaxHeight: core.Pt(600)},
+		Style: core.Style{MaxHeight: core.Pt(600)},
+		StyleFunc: func() core.Style {
+			return core.Style{Width: a.dialogWidth()}
+		},
 		Children: []core.Node{a.sessionTransferBody()}, Footer: []core.Node{a.sessionTransferFooter()}}
 }
 

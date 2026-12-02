@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
@@ -153,27 +154,34 @@ func (a *app) confirmTrust() {
 func (a *app) trustDialog() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		name := "这个项目"
-		if a.trustWS != nil {
-			name = "「" + a.trustWS.label() + "」"
-		}
 		return ui.Dialog{
 			Open:         a.trustOpen.Get,
 			OnOpenChange: func(open bool, _ base.Reason) { a.trustOpen.Set(open) },
 			Title:        apptext.T("信任这个项目？"),
 			TestID:       "trust-dialog",
-			Style:        core.Style{Width: core.Pt(420)},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-				core.Text{Content: apptext.T("pi 会在%s里读写文件、运行命令。只信任你了解的文件夹。", name),
-					Style: core.Style{FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Text)},
-				core.Text{Content: apptext.T("信任后可以随时在项目右键菜单里撤销。"),
-					Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
-			}}},
+			StyleFunc: func() core.Style {
+				return core.Style{Width: a.dialogWidth(420), MaxHeight: dialogHeight(cx, 520)}
+			},
+			Children: []core.Node{core.Scroll{TestID: "trust-dialog-body", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+					core.Text{TestID: "trust-dialog-description", ContentFunc: func() string {
+						// The pending project is assigned before each opening.
+						_ = a.trustOpen.Get()
+						name := "这个项目"
+						if a.trustWS != nil {
+							name = "「" + a.trustWS.label() + "」"
+						}
+						return apptext.T("pi 会在%s里读写文件、运行命令。只信任你了解的文件夹。", name)
+					}, Style: core.Style{FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Text)},
+					core.Text{Content: apptext.T("信任后可以随时在项目右键菜单里撤销。"), TestID: "trust-dialog-help",
+						Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
+				}}},
+			}},
 			Footer: []core.Node{
-				ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "trust-cancel",
-					OnPress: func() { a.trustOpen.Set(false) }},
-				ui.Button{Text: apptext.T("信任并继续"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "trust-ok",
-					OnPress: a.confirmTrust},
+				viewkit.WrappingButton(ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "trust-cancel",
+					OnPress: func() { a.trustOpen.Set(false) }}),
+				viewkit.WrappingButton(ui.Button{Text: apptext.T("信任并继续"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "trust-ok",
+					OnPress: a.confirmTrust}),
 			},
 		}
 	})
@@ -189,17 +197,18 @@ func (a *app) trustBar(s *session) core.Node {
 		}
 		colors := ui.ColorsOf(cx)
 		return core.View{TestID: "trust-bar", StyleFunc: func() core.Style {
-			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), FlexShrink: 0,
+			return core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8, MinWidth: core.Pt(0), FlexShrink: 0,
 				Padding: core.Symmetric(4, 12), Margin: core.Edges{Bottom: 8}, CornerRadius: ui.RadiusControl,
 				// Match the reading paper, but keep it opaque: a scrolled
 				// reply must not show through the notice on a wallpaper.
 				Background: ui.Mix(ui.Alpha(colors.Surface(), 1), ui.Alpha(colors.Inset(), 1), 0.45)}
 		}, Children: []core.Node{
 			ui.Icon(lucide.ShieldAlert, 13, colors.Warn),
+			// Wrap the action before it squeezes the explanation into a narrow column.
 			core.Text{Content: apptext.T("这个项目还没有被信任，pi 会在里面读写文件。"), TestID: "trust-message",
-				Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
-			ui.Button{Text: apptext.T("信任"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "trust-project",
-				OnPress: func() { a.trustProject(ws) }},
+				Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pct(50), MinWidth: core.Pt(0), FontSize: 12, LineHeight: 18}, StyleFunc: ui.Colored(colors.Muted)},
+			viewkit.WrappingButton(ui.Button{Text: apptext.T("信任"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "trust-project",
+				OnPress: func() { a.trustProject(ws) }}),
 		}}
 	})
 }
