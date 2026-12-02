@@ -31,6 +31,7 @@
 - 文本、尺寸、颜色和格式化使用 `apptext`、`viewkit` 与主题。行宽、字号和行高沿用现有设置项。[字体与排版](TYPOGRAPHY.md) · [主题](THEMES.md)
 - 行内、密集行以及 9.5–17 px 的图标使用 `nsgo/icons/lucide`，名称前的品牌标记使用 `viewkit/brands` 的单色图标。Windows 原生截图中 `nsgo-icons-kubai` 在 14–20 px 下识别困难，仅在 48 px 及以上的独立主视觉场景重新评估。
 - 长列表使用已有的窗口渲染、扩窗和加载更多模式。纵向滚动区域在滚动内容内侧为覆盖式滚动条留出右边距。新增或修复的独立内容容器使用 `viewkit.PanelInset`（16 点），已有足够留白时沿用。经过 `Tooltip` 等包装的长文本，其外层也设置 `FlexShrink: 1` 和 `MinWidth: core.Pt(0)`。回归在窄栏和实际溢出内容下断言行末控件的右边界位于视口右边界减留白以内。
+- 表单的独立错误滚动区同时设置随字号增长的一行最小高度及最大高度，避免只限高后被其他内容压扁。真实保存失败回归检查至少一行完整可读、全文末端可达，且编辑正文和重试动作仍可用，见[模型保存失败回归](../internal/workbench/provider_model_failure_layout_test.go)。
 - 浏览器 webview、CUA 桌面注入和视频壁纸等平台能力先在 NSGo 侧确认，再实现应用调用方。[仓库的 NSGo 技能](../.pi/skills/nsgo/SKILL.md)
 
 ### 国际化

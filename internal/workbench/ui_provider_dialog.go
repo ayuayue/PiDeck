@@ -85,7 +85,8 @@ func (a *app) providerManagerContent(cx *core.Scope) core.Node {
 	}
 	children = append(children, scroll, core.Show{When: func() bool { return h.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
 		return core.Scroll{TestID: "provider-error-scroll", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
-			return core.Style{MaxHeight: core.Pt(3 * viewkit.PanelLineHeight * core.Points(max(1, cx.Env().FontScale())))}
+			line := viewkit.PanelLineHeight * core.Points(max(1, cx.Env().FontScale()))
+			return core.Style{MinHeight: core.Pt(line), MaxHeight: core.Pt(3 * line)}
 		}, Children: []core.Node{core.View{Style: core.Style{MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
 			core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Danger)},
 		}}}}
