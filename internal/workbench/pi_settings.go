@@ -231,7 +231,10 @@ func (a *app) loadPiSettings() {
 	request := &piSettingsLoad{path: path}
 	a.piSetLoad = request
 	pending, cx := a.piSet.saveDone, a.cx
-	ctx := cx.Context()
+	ctx := a.lifetime
+	if ctx == nil {
+		ctx = cx.Context()
+	}
 	a.piSetRev.Update(func(n int) int { return n + 1 })
 	go func() {
 		// Reload the persisted baseline only after queued optimistic edits finish.

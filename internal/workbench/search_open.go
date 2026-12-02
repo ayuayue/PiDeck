@@ -29,7 +29,11 @@ func (a *app) chooseSearchHit(result *searchResult, hit searchHit) {
 
 func (a *app) openSearchArchive(hit searchHit) {
 	cx, st := a.cx, a.st
-	ctx, cancel := context.WithCancel(cx.Context())
+	lifetime := a.lifetime
+	if lifetime == nil {
+		lifetime = cx.Context()
+	}
+	ctx, cancel := context.WithCancel(lifetime)
 	a.searchCancel = cancel
 	active, project, pane := a.activeID.GetUntracked(), a.activeWS.GetUntracked(), a.activePane.GetUntracked()
 	workspace := a.workspaceOf(hit.Cwd)
