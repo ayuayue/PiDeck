@@ -80,6 +80,7 @@ export function usePromptEnhance(input: {
 	const [chars, setChars] = useState(0);
 
 	const runIdRef = useRef("");
+	const originalRef = useRef("");
 	const scopeKeyRef = useRef(input.scopeKey);
 	const captureRef = useRef(input.captureRequest);
 	const applyRef = useRef(input.applyText);
@@ -88,6 +89,7 @@ export function usePromptEnhance(input: {
 
 	const resetToIdle = useCallback(() => {
 		runIdRef.current = "";
+		originalRef.current = "";
 		setPhase("idle");
 		setPreview("");
 		setOriginal("");
@@ -108,6 +110,7 @@ export function usePromptEnhance(input: {
 		const candidateRunId = `pending-${Math.random().toString(36).slice(2)}`;
 		// 先占位：受理返回前用户再点直接忽略，也挡住连点双跑。
 		runIdRef.current = candidateRunId;
+		originalRef.current = request.draft;
 		setPreview("");
 		setOriginal(request.draft);
 		setChars(0);
@@ -162,7 +165,13 @@ export function usePromptEnhance(input: {
 				}
 				case "done": {
 					const text = event.text;
+					// 改稿或发送已消费原稿时，迟到的增强结果不能覆盖当前输入。
+					const draftUnchanged = captureRef.current()?.draft === originalRef.current;
 					resetToIdle();
+					if (!draftUnchanged) {
+						showNotice(t("enhance.draftChanged"), 4000);
+						break;
+					}
 					applyRef.current(text);
 					showNotice(t("enhance.applied"), 3000);
 					break;

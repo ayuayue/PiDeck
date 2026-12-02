@@ -29,7 +29,8 @@
  * - Qoder CN:`qoderclicn --acp`(docs.qoder.cn/cli/acp;国内版是独立二进制/独立账号与
  *   `QODERCN_PERSONAL_ACCESS_TOKEN`,与全球版不互通。同上看重兼容性取安装脚本自带的
  *   `qoderclicn`,`qodercn` 是新增主命令别名)
- * - 不收录 Google Antigravity:官方 CLI(agy)无任何 ACP 支持的公开证据(2026-10 核对),不编造命令
+ * - Google Antigravity:`agy acp`(antigravity.google/docs/ide/extensions/acp/,2026-12-02 核对);
+ *   官方 CLI 手动安装,需先在终端 `agy acp --login`,检测用 `agy --version`
  *
  * 预设只是「预填表单」:点击后进草稿行,用户仍可改命令/参数,保存走统一校验链
  * (validateTool + sanitizeAcpTools),不做任何绕过。npx/npm 形态在 Windows 上的
@@ -37,7 +38,7 @@
  * install 元数据只被设置页的「检测/安装/卸载」消费:安装命令来自内置表而非用户输入,
  * IPC 层按 presetId 枚举收口,不接受任意命令串。
  */
-export type AcpToolPresetId = "gemini" | "claude-agent" | "codex" | "kimi" | "qwen" | "opencode" | "cursor-agent" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "qoder" | "qoder-cn";
+export type AcpToolPresetId = "gemini" | "antigravity" | "claude-agent" | "codex" | "kimi" | "qwen" | "opencode" | "cursor-agent" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "qoder" | "qoder-cn";
 
 /** 安装来源:npm 全局包(可经 PiDeck 一键安装/卸载)或手动(官网脚本,只检测与引导)。 */
 export type AcpToolInstall = { kind: "npm"; package: string } | { kind: "manual" };
@@ -61,6 +62,7 @@ export interface AcpToolPreset {
 
 export const ACP_TOOL_PRESETS: readonly AcpToolPreset[] = [
 	{ id: "gemini", name: "Gemini CLI", command: "gemini", args: ["--acp"], homepage: "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md", install: { kind: "npm", package: "@google/gemini-cli" } },
+	{ id: "antigravity", name: "Google Antigravity", command: "agy", args: ["acp"], homepage: "https://antigravity.google/docs/ide/extensions/acp/", install: { kind: "manual" } },
 	{ id: "claude-agent", name: "Claude Agent", command: "npx", args: ["-y", "@agentclientprotocol/claude-agent-acp"], homepage: "https://github.com/agentclientprotocol/claude-agent-acp" },
 	{ id: "codex", name: "Codex CLI", command: "npx", args: ["-y", "@agentclientprotocol/codex-acp"], homepage: "https://github.com/agentclientprotocol/codex-acp" },
 	{ id: "kimi", name: "Kimi CLI", command: "kimi", args: ["acp"], homepage: "https://github.com/moonshotai/kimi-code", install: { kind: "npm", package: "@moonshot-ai/kimi-code" } },

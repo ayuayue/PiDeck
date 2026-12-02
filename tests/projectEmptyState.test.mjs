@@ -65,7 +65,8 @@ test("empty state offers a project switcher listing joined projects", () => {
 	assert.match(emptyState, /props\.projects\.map/);
 	assert.match(emptyState, /isChatProject\(project\) \? t\("app\.chatProject"\) : project\.name/);
 	assert.match(emptyState, /value=\{props\.activeProject\.id\}/);
-	assert.match(emptyState, /onValueChange=\{props\.onSelectProject\}/);
+	assert.match(emptyState, /disabled=\{contextLocked\}/);
+	assert.match(emptyState, /if \(!store\.get\(contextLockAtom\)\) props\.onSelectProject\(projectId\)/);
 	// SessionStartSurface 接收的是 ReactNode 槽位（projectSwitcher），不再是纯文本 projectLabel
 	assert.match(startSurface, /projectSwitcher\?: ReactNode/);
 	// App 装配：传入项目列表与 selectProject 命令

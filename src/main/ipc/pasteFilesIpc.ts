@@ -5,6 +5,8 @@ import { join, resolve, sep } from "node:path";
 import { ipcChannels } from "../../shared/ipc";
 import { isLocalProject } from "../../shared/projectLocation";
 import type { PasteFileWriteInput, PasteFileWriteResult } from "../../shared/types";
+import { PASTE_FILE_MAX_BYTES } from "../../shared/types/pasteFile";
+export { PASTE_FILE_MAX_BYTES } from "../../shared/types/pasteFile";
 import type { ProjectStore } from "../projects/ProjectStore";
 import type { SettingsStore } from "../settings/SettingsStore";
 import type { AppLogger } from "../logging/AppLogger";
@@ -22,12 +24,6 @@ export const PROJECT_PASTE_DIR = ".pideck-paste";
 export const USER_PASTE_DIR = "paste-files";
 /** 启动清理保留期：超过 7 天的粘贴文件视为失效（会话结束后一般不再需要）。 */
 const PASTE_FILE_RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
-/** 单次粘贴写入上界（字节）：与剪贴板图像写入上限（CLIPBOARD_IMAGE_MAX_CHARS）同族的资源护栏。
- * 发送侧内联只读 PASTE_FILE_CONTENT_MAX_BYTES（2MiB），超限内容本就送不进 prompt；
- * 写入侧拦到 25MiB 只是防病态剪贴板（数百 MB 文本）一次性撑爆 userData，正常长日志远够用。
- * 超限拒绝后渲染层回退原样插入（pasteTextToFile 的 catch 分支），内容不丢。 */
-export const PASTE_FILE_MAX_BYTES = 25 * 1024 * 1024;
-
 function isSamePath(left: string, right: string): boolean {
 	return resolve(left) === resolve(right);
 }

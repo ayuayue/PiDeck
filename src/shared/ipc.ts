@@ -1,4 +1,5 @@
 import { gitPanelChannels } from "./ipcGitPanelChannels";
+import { windowChannels } from "./ipcWindowChannels";
 
 export const ipcChannels = {
 	// Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
@@ -817,18 +818,11 @@ export const ipcChannels = {
 	/** 登记「实时日志面板是否在看」：主进程据此决定是否广播（落盘不受影响） */
 	rpcLogsSetWatching: "rpc-logs:set-watching",
 
-	appWindowMinimize: "app:window-minimize",
-	appWindowToggleMaximize: "app:window-toggle-maximize",
-	appWindowIsMaximized: "app:window-is-maximized",
-	/** 主进程 → 渲染：最大化状态变化（含双击标题栏等非按钮路径） */
-	appWindowMaximizedChanged: "app:window-maximized-changed",
+	// 窗口控件/状态通道（appWindow*）集中在 ipcWindowChannels.ts。
+	...windowChannels,
 	/** 主进程 → 渲染：窗口缩放比例变化。缩放快捷键在主进程直接改 zoomFactor
 	 * （见 main/windowZoom.ts），推给渲染层仅为同步设置态（设置页百分比显示）。 */
 	appZoomFactorChanged: "app:zoom-factor-changed",
-	appWindowToggleAlwaysOnTop: "app:window-toggle-always-on-top",
-	/** 读取主窗口当前是否置顶（渲染层初始化置顶按钮态用，避免硬编码 false） */
-	appWindowIsAlwaysOnTop: "app:window-is-always-on-top",
-	appWindowClose: "app:window-close",
 	projectsListModels: "projects:list-models",
 	/** 模型列表诊断报告：模型数组 + 失败原因分类（版本过低/配置损坏/pi 未安装），
 	 *  供模型选择器在列表为空时给出差异化引导；force=true 时绕过缓存重新 fork。 */
@@ -1191,7 +1185,7 @@ export const ipcChannels = {
 
 	// ===== 内置浏览器 =====
 	browserOpenExternal: "browser:open-external",
-
+	browserStageHtmlPreview: "browser:stage-html-preview",
 	// ===== 用量统计（usage-stats） =====
 	usageStatsDetect: "usage-stats:detect",
 	usageStatsRefresh: "usage-stats:refresh",

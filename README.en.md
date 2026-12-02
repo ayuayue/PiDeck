@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.1-blue)
+![Version](https://img.shields.io/badge/version-0.14.2-blue)
 
 <!-- star-history:start -->
 <picture>
@@ -42,7 +42,7 @@
   - [📑 Table of Contents](#-table-of-contents)
   - [✨ Highlights](#-highlights)
   - [📋 Changelog](#-changelog)
-    - [v0.14.1 Release Highlights](#v0141-release-highlights)
+    - [v0.14.2 Release Highlights](#v0142-release-highlights)
   - [🧩 Features](#-features)
     - [Workspace & Projects](#workspace--projects)
     - [Sessions & Conversation](#sessions--conversation)
@@ -83,13 +83,17 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.14.1** (2026-11-27)
+> **Latest: v0.14.2** (2026-12-02)
 
-### v0.14.1 Release Highlights
-- ✨ **Renaming and copying large sessions preserve complete messages (#615)**
-- ✨ **Read failures no longer overwrite favorites or session groups (#617)**
-- ✨ **More complete Kimi Code and Codex imports**
-- ✨ **Imports follow the current project and filter**
+### v0.14.2 Release Highlights
+- 🚀 **Google Antigravity ACP preset**
+- 🚀 **Native ACP form questions**
+- 🚀 **Open the current HTML preview in the built-in browser (#636)**
+- 🚀 **Choose how many sidebar sessions to show (#645)**
+- ✨ **ACP settings retain drafts across tab changes and saves**
+- ✨ **Linux DSH private runners enter Node mode**
+- ✨ **Moving or renaming a local file no longer replaces an existing destination (#657)**
+- ✨ **File copies reject conflicting batch names before copying (#653)**
 
 [View Full Changelog →](CHANGELOG.md)
 

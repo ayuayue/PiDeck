@@ -36,9 +36,25 @@ export const HISTORY_SCROLL_TURN_PAGE_SIZE = 3;
  *  2026-11 真机再修：10 轮仍要补十几次（156 轮会话 = 每次 10 轮 = 16 次读盘，每次约 0.5s，
  *  用户看到的就是「一直在加载」）。取 200 —— host 的 MAX_TURN_PAGE_SIZE 同步放到 200，
  *  **一次读盘覆盖一整份 156 轮会话**。数字推演：每轮约 33 条消息（本机实测 5156 条 / 156 轮），
- *  200 轮 ≈ 6600 条 ≈ 13-26MB，落在渲染层 DISK_HISTORY_MESSAGE_LIMIT(8000) 之内，
- *  所以这一页不会被整页丢弃（真被丢弃就会「点了没反应」）。 */
+ *  200 轮 ≈ 6600 条 ≈ 13-26MB；这是有界单页，不代表整个会话的累计驻留上限。
+ *  更长历史由真实 nextBefore 游标续读，渲染层不得把超过阈值的页当作文件头。 */
 export const HISTORY_BACKFILL_TURN_PAGE_SIZE = 200;
+
+/**
+ * 跳转取页的轮数（不是补历史用的那个 200）。
+ *
+ * 为什么小：跳转只需要「目标 + 它上面一段」，取 200 轮在 700 轮级会话里是 3731 条 / 6.6MB
+ * 的 IPC 载荷（实测 49MB 会话），解析与进 atom 都是白花钱——用户只看那一条。
+ *
+ * 实测（3 个大会话 × 5 个位置 = 15 个采样，目标是「页里含不含目标」）：
+ *   200 轮  命中 12/15  平均 165ms  平均 6784KB
+ *    64 轮  命中 12/15  平均  61ms  平均 2260KB
+ *    32 轮  命中 12/15  平均  28ms  平均 1202KB
+ *    16 轮  命中 12/15  平均  17ms  平均  506KB
+ * 命中率与轮数无关（miss 的 3 个都是 position 0：首条活动条目不可显示），所以轮数只影响载荷。
+ * 取 32：载荷降到 1/5.6，仍留够往上翻的余量，再小就频繁触底加载。
+ */
+export const JUMP_PAGE_TURN_SIZE = 32;
 
 /**
  * 一次翻页最多把 DOM 窗口开大多少轮。
@@ -86,7 +102,7 @@ export interface EarlierHistoryCursor {
 
 export interface EarlierHistoryCursorInput {
 	/** 运行时历史前缀（翻过页后存在）：它的游标是唯一真相，窗口段的下标不再适用。 */
-	runtimeHistory?: { nextBefore?: number | null; nextBeforeEntryId?: string | null } | null;
+	runtimeHistory?: { nextBefore?: number | null; nextBeforeEntryId?: string | null; recoveryBeforeEntryId?: string | null } | null;
 	/** 窗口段消息（按显示顺序；首条可能是无 entryId 的压缩/分支摘要卡片）。 */
 	windowMessages: ReadonlyArray<{ meta?: Record<string, unknown> }>;
 	/** 窗口首条消息在文件消息下标空间的位置；主进程算不出时缺席。 */
@@ -122,7 +138,10 @@ export function resolveEarlierHistoryCursor(input: EarlierHistoryCursorInput): E
 			return typeof entryId === "string" && entryId ? { before: nextBefore, beforeEntryId: entryId } : { before: nextBefore };
 		}
 		// nextBefore 为 null 但 entryId 锚点仍在：sliding 后的前缀只靠 entryId 续页。
-		// 若窗口自身已从文件头开始，这个锚点也不可能指向更早的消息。
+		// 前缀淘汰生成的恢复游标已是稳定条目边界，不能被过期或为零的 windowStartFilePos 隐藏。
+		const recoveryEntryId = runtime.recoveryBeforeEntryId;
+		if (typeof recoveryEntryId === "string" && recoveryEntryId) return { before: null, beforeEntryId: recoveryEntryId };
+		// 无恢复游标时，数值游标为 null 表示文件头。
 		if (input.windowStartFilePos === 0) return null;
 		const entryId = runtime.nextBeforeEntryId;
 		return typeof entryId === "string" && entryId ? { before: null, beforeEntryId: entryId } : null;

@@ -97,8 +97,9 @@ test("接线：快照两条路径都接管；发送路径写标记并在拒绝�
 	const send = readFileSync("src/renderer/src/hooks/useSessionSend.ts", "utf8");
 	// 全量窗口段替换 + 增量 flush 合并都必须走同一套接管逻辑
 	assert.equal((sessionAtoms.match(/carryPendingUserMessages\(/gu) ?? []).length, 3, "函数定义 + 两条快照路径");
-	// 乐观气泡带标记（两处发布点）
-	assert.equal((send.match(/pendingUserMessage: true, requestId/gu) ?? []).length, 2);
+	// 两条发送路径共用一次标记定义：首次直发，以及队列满后的直发回落。
+	assert.equal((send.match(/pendingUserMessage: true, requestId/gu) ?? []).length, 1);
+	assert.equal((send.match(/publishOptimisticSubmission\(/gu) ?? []).length, 2);
 	// 拒绝路径撤气泡（ensureSessionId 失败 / prepareMessage 失败 / 空模板 / 宿主拒绝）
 	assert.ok((send.match(/dropPendingUserMessage\(/gu) ?? []).length >= 4);
 });

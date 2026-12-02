@@ -8,6 +8,7 @@ const AUTOSAVE_DELAY = 1500;
 const GLOBAL_SCOPE: ScratchPadScope = { kind: "global" };
 
 type UseScratchPadMode = "edit" | "preview";
+export type ScratchPadLoadStatus = "loading" | "ready" | { error: string };
 
 type ScratchPadDrawerControls = {
 	drawer: WorkspaceDrawerPanel | null;
@@ -26,6 +27,8 @@ type UseScratchPadResult = {
 	mode: UseScratchPadMode;
 	isSaving: boolean;
 	hasError: boolean;
+	loadStatus: ScratchPadLoadStatus;
+	retryLoad: () => Promise<void>;
 	open: () => void;
 	close: () => void;
 	toggle: () => void;
@@ -61,6 +64,8 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 	const [mode, setMode] = useState<UseScratchPadMode>("edit");
 	const [isSaving, setIsSaving] = useState(false);
 	const [hasError, setHasError] = useState(false);
+	const [loadStatus, setLoadStatus] = useState<ScratchPadLoadStatus>("loading");
+	const editedRef = useRef(false);
 	const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 	/** 懒创建进行中的 create：带上作用域 key，切作用域后不得复用旧作用域的 Promise。 */
 	const createStateRef = useRef<{ scopeKey: string; promise: Promise<string | null> } | null>(null);
@@ -103,22 +108,27 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 		}
 	}, []);
 
-	/** 加载指定草稿内容；调用方负责 generation 校验（装载/切换共用）。 */
+	/** 保存资格随选中文件重置；迟到的正文不能装入另一份草稿。 */
 	const loadDraftContent = useCallback(
 		async (draftPath: string) => {
 			const api = window.piDesktop?.scratchPad;
 			if (!api) return;
-			const generation = loadGenerationRef.current;
+			const generation = ++loadGenerationRef.current;
+			editedRef.current = false;
+			setLoadStatus("loading");
+			setDraftPath(draftPath);
+			setContentValue("");
 			try {
 				const data = await api.load(draftPath);
 				if (generation !== loadGenerationRef.current) return;
 				setContentValue(data.content ?? "");
-			} catch {
+				setLoadStatus("ready");
+			} catch (error) {
 				if (generation !== loadGenerationRef.current) return;
-				setContentValue("");
+				setLoadStatus({ error: error instanceof Error ? error.message : String(error) });
 			}
 		},
-		[setContentValue],
+		[setContentValue, setDraftPath],
 	);
 
 	/** 装载一个作用域：先列表，再自动选中最近更新的一份。 */
@@ -137,21 +147,27 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 				if (!first) {
 					setDraftPath(null);
 					setContentValue("");
+					setLoadStatus("ready");
 					return;
 				}
-				setDraftPath(first.path);
-				const data = await api.load(first.path);
-				if (generation !== loadGenerationRef.current) return;
-				setContentValue(data.content ?? "");
-			} catch {
+				await loadDraftContent(first.path);
+			} catch (error) {
 				if (generation !== loadGenerationRef.current) return;
 				setDrafts([]);
 				setDraftPath(null);
 				setContentValue("");
+				setLoadStatus({ error: error instanceof Error ? error.message : String(error) });
 			}
 		},
-		[setContentValue, setDraftPath],
+		[loadDraftContent, setContentValue, setDraftPath],
 	);
+
+	const retryLoad = useCallback(async () => {
+		const path = currentDraftPathRef.current;
+		if (path) return loadDraftContent(path);
+		setLoadStatus("loading");
+		await loadScope(scopeRef.current, ++loadGenerationRef.current);
+	}, [loadDraftContent, loadScope]);
 
 	// 作用域切换：先把上一份草稿的未落盘内容写回原路径，再装载新列表。
 	// 初始挂载同样走这里（loadedScopeRef 为 null）。
@@ -166,10 +182,10 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 		}
 		const previousContent = contentRef.current;
 		const previousPath = currentDraftPathRef.current;
-		if (previousPath) {
+		if (editedRef.current && previousPath) {
 			// 作用域切换期间的落盘失败不阻断新作用域装载；原草稿仍在磁盘上，最多丢最后一次未保存编辑。
 			void api.save(previousPath, previousContent, 0).catch(() => undefined);
-		} else if (previous && previousContent) {
+		} else if (editedRef.current && previous && previousContent) {
 			// 旧作用域还没有草稿但已经打了字：先懒创建再落盘，否则切项目/切全局会丢这段输入。
 			void (async () => {
 				try {
@@ -182,6 +198,8 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 		}
 		loadedScopeRef.current = { key: scopeKey, scope: scopeRef.current };
 		const generation = ++loadGenerationRef.current;
+		editedRef.current = false;
+		setLoadStatus("loading");
 		setDrafts([]);
 		setDraftPath(null);
 		setContentValue("");
@@ -198,6 +216,7 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 			const generation = loadGenerationRef.current;
 			try {
 				await window.piDesktop.scratchPad.save(draftPath, value, 0);
+				if (generation === loadGenerationRef.current && draftPath === currentDraftPathRef.current && contentRef.current === value) editedRef.current = false;
 				// 保存后刷新列表以更新 updatedAt 时间
 				void refreshDrafts(scopeRef.current, generation);
 			} catch {
@@ -251,12 +270,16 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 			clearTimeout(saveTimerRef.current);
 			saveTimerRef.current = null;
 		}
+		if (!editedRef.current) return;
 		const value = contentRef.current;
 		const targetKey = scopeKeyRef.current;
 		let draftPath = currentDraftPathRef.current;
 		if (!draftPath) {
 			// 空内容不凭空建草稿（避免每个打开过的项目都多一份空文件）。
-			if (!value) return;
+			if (!value) {
+				editedRef.current = false;
+				return;
+			}
 			draftPath = await ensureDraftPath(targetKey);
 			if (!draftPath) return;
 		}
@@ -268,6 +291,8 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 
 	const setContent = useCallback(
 		(value: string) => {
+			if (loadStatus !== "ready") return;
+			editedRef.current = true;
 			contentRef.current = value;
 			setContentState(value);
 			setHasError(false);
@@ -277,7 +302,7 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 				void savePending();
 			}, AUTOSAVE_DELAY);
 		},
-		[savePending],
+		[loadStatus, savePending],
 	);
 
 	const close = useCallback(() => {
@@ -338,24 +363,29 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 	const selectDraft = useCallback(
 		async (draftPath: string) => {
 			if (draftPath === currentDraftPathRef.current) return;
+			const key = scopeKeyRef.current;
 			// 先保存当前草稿（没有草稿路径时会在当前作用域懒创建）
 			await savePending();
-			setDraftPath(draftPath);
+			if (key !== scopeKeyRef.current || editedRef.current) return;
 			await loadDraftContent(draftPath);
 		},
-		[loadDraftContent, savePending, setDraftPath],
+		[loadDraftContent, savePending],
 	);
 
 	/** 创建新草稿：落在当前作用域（项目作用域即使正看着全局草稿，也新建到本项目）。 */
 	const createDraft = useCallback(async () => {
 		const api = window.piDesktop?.scratchPad;
 		if (!api) return;
-		await savePending();
 		const targetScope = scopeRef.current;
 		const targetKey = scopeKeyRef.current;
+		await savePending();
+		if (scopeKeyRef.current !== targetKey || editedRef.current) return;
 		try {
 			const newDraft = await api.create(targetScope);
 			if (scopeKeyRef.current !== targetKey) return;
+			++loadGenerationRef.current;
+			editedRef.current = false;
+			setLoadStatus("ready");
 			setDrafts((prev) => [newDraft, ...prev]);
 			setDraftPath(newDraft.path);
 			setContentValue("");
@@ -382,9 +412,11 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 			if (draftPath === currentDraftPathRef.current) {
 				const first = remaining[0];
 				if (first) {
-					setDraftPath(first.path);
 					await loadDraftContent(first.path);
 				} else {
+					++loadGenerationRef.current;
+					editedRef.current = false;
+					setLoadStatus("ready");
 					setDraftPath(null);
 					setContentValue("");
 				}
@@ -398,7 +430,7 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 		const handler = () => {
 			const draftPath = currentDraftPathRef.current;
 			const value = contentRef.current;
-			if (draftPath && window.piDesktop?.scratchPad) {
+			if (editedRef.current && draftPath && window.piDesktop?.scratchPad) {
 				void window.piDesktop.scratchPad.save(draftPath, value, 0);
 			}
 		};
@@ -424,6 +456,8 @@ export function useScratchPad({ drawer, drawerCollapsed, openDrawerForce, closeD
 		mode,
 		isSaving,
 		hasError,
+		loadStatus,
+		retryLoad,
 		open,
 		close,
 		toggle,

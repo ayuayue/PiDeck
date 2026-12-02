@@ -12,6 +12,7 @@ import { buildSessionReferenceContext } from "../../../shared/sessionReferenceCo
 import { resolveEnhanceTargetModel } from "../../../shared/enhanceModelPreference";
 import { collectPromptEnhanceContext } from "../utils/promptEnhanceContext";
 import { sessionCommandsRefreshTickAtom } from "../atoms/session-commands-atoms";
+import { sessionComposerContextLockedAtomFamily } from "../atoms/session-composer-context-atoms";
 import type { ImageGenMeta } from "../../../shared/types/imagegen";
 import type { VideoGenMeta } from "../../../shared/types/videogen";
 import {
@@ -71,12 +72,13 @@ import {
 } from "../composerBehavior";
 import { applySuggestion, buildSuggestionItems, clearSuggestionTrigger, detectTrigger, DSH_COMMAND_SUGGESTIONS, fileNodeDragPayloadToRef, flattenFiles, mergeCommands, PI_FILE_NODE_DRAG_MIME, PI_FILE_PATH_DRAG_MIME, readFileNodeDragPayload, type SuggestionItem } from "../components/app/AppUtils";
 import { SESSION_TAB_DRAG_MIME } from "../utils/sessionSplitEdge";
-import { fileTreeNodeKey, loadAtFileNameSearch, mergeAtFileNameSearchFiles, mergeFileTreeChildren, resolveAtDrillDirectory, shouldSearchFileNames, type AtFileNameSearchSnapshot } from "../utils/fileTreeLazy";
+import { loadAtFileNameSearch, mergeAtFileNameSearchFiles, shouldSearchFileNames, type AtFileNameSearchSnapshot } from "../utils/fileTreeLazy";
 import { formatFilePathRef, type ComposerChip } from "../components/session/composer/chips";
 import type { ComposerCaretRequest } from "../components/session/composer/types";
 import { getComposerCaretCoords, getComposerCaretOffset, getComposerCaretBlockEdge, getComposerSelectionRange, isComposerAtVisualEdge } from "../components/session/composer/caretCoords";
 import { desktopApi } from "../desktopApi";
 import { useAskPanel } from "./useAskPanel";
+import { useComposerDirectoryDrilldown } from "./session/composer/useComposerDirectoryDrilldown";
 import { useComposerGeneration } from "./session/composer/useComposerGeneration";
 import { useComposerSendInteraction } from "./session/composer/useComposerSendInteraction";
 import { useComposerDraftAssist } from "./session/composer/useComposerDraftAssist";
@@ -502,10 +504,6 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	const [draftResourceCommandSnapshot, setDraftResourceCommandSnapshot] = useState<DraftResourceCommandSnapshot>({ projectId: undefined, commands: [] });
 	const [standbyPreviewCommandSnapshot, setStandbyPreviewCommandSnapshot] = useState<StandbyPreviewCommandSnapshot>({ projectId: undefined, commands: [] });
 	const [files, setFiles] = useState<FileTreeNode[]>([]);
-	// @ 引用懒加载状态：已按 maxDepth 0 拉过子项的目录绝对路径（防重复请求），
-	// 与在途加载集合成对出现；目录不在任一集合才能发新请求。
-	const loadedDirPathsRef = useRef<Set<string>>(new Set());
-	const loadingDirPathsRef = useRef<Set<string>>(new Set());
 	// 深层 @ 搜索只返回按项目/查询标记的有界命中，不扩张目录懒加载树。
 	const [atFileNameSearch, setAtFileNameSearch] = useState<AtFileNameSearchSnapshot | null>(null);
 	// 运行时模板正文按「agentId:generation」缓存键刷新：runtime 对象本身每次状态变更都会换
@@ -832,13 +830,6 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		};
 	}, [effectiveProjectId]);
 
-	// 切项目时清掉懒加载进度：老项目的目录缓存/在途请求不能让新项目复用。
-	// （真实请求仍受主进程 isPathInsideProject 拦截，这里双保险。）
-	useEffect(() => {
-		loadedDirPathsRef.current = new Set();
-		loadingDirPathsRef.current = new Set();
-	}, [effectiveProjectId]);
-
 	useEffect(() => {
 		// D15：DSH 会话的命令补全优先走 live 注册表（host 侧 ctx.commands.list，
 		// 含用户/插件注册的命令）；会话未激活（无 live Agent）或桥失败时降级为
@@ -1008,39 +999,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	const suggestionCommands = selectComposerSuggestionCommands(isDshBackend, Boolean(runtime?.agentId), commands, draftResourceCommands, standbyPreviewCommands);
 	const suggestionItems = useMemo(() => (suggestionsOpen ? buildSuggestionItems(draft, cursor, suggestionCommands, suggestionFiles, projectSessions) : []), [cursor, draft, projectSessions, suggestionCommands, suggestionFiles, suggestionsOpen]);
 
-	// @ 引用向下钻取：随输入懒加载子目录（maxDepth 0 只拉一层，与文件抽屉同语义）。
-	// 修复 maxDepth 0 化后只能引用到项目根一层（71d27ed1 为保主进程响应把 8 层递归改成
-	// 根层，但没补抽屉那套展开逻辑，导致 @src/xxx 永远匹配不到深层文件）。
-	useEffect(() => {
-		if (!effectiveProjectId) return;
-		const trigger = detectTrigger(draft, cursor, validSessionRefs);
-		if (!trigger || trigger.char !== "@") return;
-		const dirNode = resolveAtDrillDirectory(trigger.query, files);
-		if (!dirNode) return;
-		const directoryKey = fileTreeNodeKey(dirNode);
-		if (Array.isArray(dirNode.children) || loadingDirPathsRef.current.has(directoryKey)) return;
-		if (!dirNode.target && !dirNode.path) return;
-		let current = true;
-		loadingDirPathsRef.current.add(directoryKey);
-		const listTarget = dirNode.target ?? effectiveProjectId;
-		const listOptions = dirNode.target ? { maxDepth: 0, skipGeneratedDirs: true } : { maxDepth: 0, directory: dirNode.path, skipGeneratedDirs: true };
-		void desktopApi.files
-			.list(listTarget, listOptions)
-			.then((children) => {
-				if (!current) return;
-				setFiles((prev) => mergeFileTreeChildren(prev, directoryKey, children));
-				loadedDirPathsRef.current.add(directoryKey);
-			})
-			.catch(() => {
-				// 目录被删/权限不足：保留已加载部分，下次输入自然重试
-			})
-			.finally(() => {
-				loadingDirPathsRef.current.delete(directoryKey);
-			});
-		return () => {
-			current = false;
-		};
-	}, [cursor, draft, effectiveProjectId, files, validSessionRefs]);
+	useComposerDirectoryDrilldown({ sessionId, effectiveProjectId, draft, cursor, files, setFiles, validSessionRefs });
 
 	// @ 纯文件名搜索走已有 Go 索引/有界 BFS；纯名查询延迟合并连续输入，目录下钻仍按需加载。
 	useEffect(() => {
@@ -1403,22 +1362,20 @@ export function useSessionComposerController(options: UseSessionComposerControll
 
 	/**
 	 * 切换后端（pi ↔ dsh ↔ imagegen/videogen/acp）：仅「未开始对话」期可用。
-	 * 锁定判据是「会话已有真实内容」——catalog 抬 active（= 已发出第一条消息并落盘，
-	 * dsh/acp 由 prompt dispatch 显式 promoteToActive，pi/imagegen 由首次落盘触发）
-	 * 或消息缓存里已出现用户消息（覆盖落盘前的窗口）。
+	 * 首发投递期间、catalog 抬 active 或缓存里已有用户消息时锁定。
+	 * 与引导页项目切换共用同一判据，避免发送已确定目标而目录/后端仍能变动。
 	 * 一旦有内容即锁定：pi 会话文件（JSONL）、DSH host session log、生图/生视频历史
 	 * 格式互不相同，中途切换会导致时间线消息来源混乱、同步渲染不可靠。
 	 * 不再看 runtime 绑定：预热/认领出来的进程还没产生任何消息，此时切换是安全的
 	 * （旧实现把「Agent 已启动」当锁定条件，导致新建会话一切到生图/生视频就永久锁死，
 	 * 连生视频模式都无法退出）。
 	 */
-	const hasUserMessage = (messageCache?.messages ?? []).some((message) => message.role === "user");
-	const backendLocked = record?.status === "active" || hasUserMessage;
+	const backendLocked = useAtomValue(sessionComposerContextLockedAtomFamily(sessionId));
 	const changeBackend = useCallback(
 		async (next: AgentBackend, explicitAcpToolId?: string) => {
 			// 远端项目固定 pi；选择器已经隐藏，这里再挡一次键盘/程序化切换。
 			if (isRemoteProjectSession) return;
-			if (backendLocked) return;
+			if (store.get(sessionComposerContextLockedAtomFamily(sessionId))) return;
 			// 引导页虚拟会话（无 catalog record）：与 pickModel/pickThinking 的引导页
 			// 分支同构——显式选择写 localStorage 偏好并本地即时回显，不走 IPC。
 			// 直接 updateRecord("renderer:guide-bootstrap") 在主进程必然查不到会话，
@@ -1486,6 +1443,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 				// defaultProvider/defaultModel 不会出现在切回后的会话（底栏回退残留 DSH 默认）。
 				// dsh/imagegen/acp 后端模型由各自部署默认决定，record 保持清空。
 				const resolved = next === "pi" ? await desktopApi.sessions.resolveLaunchDefaults({ backend: "pi" }).catch(() => undefined) : undefined;
+				if (store.get(sessionComposerContextLockedAtomFamily(sessionId))) return;
 				const defaults = resolveBackendSwitchDefaults(next, resolved);
 				const updated = await desktopApi.sessions.updateRecord(sessionId, {
 					backend: next,
@@ -1507,7 +1465,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	 */
 	const changeAcpTool = useCallback(
 		async (toolId: string) => {
-			if (backendLocked || record?.backend !== "acp") return;
+			if (store.get(sessionComposerContextLockedAtomFamily(sessionId)) || record?.backend !== "acp") return;
 			try {
 				const updated = await desktopApi.sessions.updateRecord(sessionId, { acpToolId: toolId });
 				upsertSession(updated);
@@ -1515,7 +1473,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 				showNotice(error instanceof Error ? error.message : String(error), 4000);
 			}
 		},
-		[backendLocked, record?.backend, sessionId, upsertSession],
+		[record?.backend, sessionId, store, upsertSession],
 	);
 
 	const compact = useCallback(async () => {

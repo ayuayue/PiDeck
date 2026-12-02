@@ -59,7 +59,8 @@ test("remote projects are locked to pi on both the composer and first send", () 
 	// 输入页：强制 pi、隐藏后端切换器（changeBackend undefined）。
 	assert.match(controller, /const isRemoteProjectSession = composerProject !== undefined && isRemoteProject\(composerProject\)/);
 	assert.match(controller, /guidePageBackend: AgentBackend = isRemoteProjectSession \? "pi"/);
-	assert.match(controller, /if \(isRemoteProjectSession\) return;\n\t\t\tif \(backendLocked\) return;/);
+	// 发送后的锁实时读取 atom，不能依赖菜单打开时捕获的 backendLocked。
+	assert.match(controller, /if\s*\(isRemoteProjectSession\)\s*return;\s*if\s*\(store\.get\(sessionComposerContextLockedAtomFamily\(sessionId\)\)\)\s*return;/);
 	assert.match(controller, /backend: isRemoteProjectSession \? "pi"/);
 	assert.match(controller, /changeBackend: backendLocked \|\| isRemoteProjectSession \? undefined : changeBackend/);
 	// 首次发送：欢迎页残留的 dsh/acp 偏好不能在远端项目上生效。

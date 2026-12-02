@@ -4,6 +4,7 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
+import { flushSync } from "react-dom";
 import { useEditor, type Editor } from "@tiptap/react";
 import type { ComposerEditorProps } from "./types";
 import { createComposerExtensions } from "./tiptap/createComposerExtensions";
@@ -122,14 +123,20 @@ export function useTipTapComposerEditor(args: UseTipTapComposerEditorArgs): Edit
 	useEffect(() => {
 		const dom = editor?.view?.dom as HTMLElement | undefined;
 		if (!dom || !editor) return;
-		registerComposerTipTapEditor(dom, editor);
+		const flushDraft = () => {
+			if (serializeComposerEditorJson(editor.getJSON()) === lastEmittedRef.current) return;
+			// 先提交完整草稿再允许发送清空；原 value 为空时，两次更新若被批成空 → 空，
+			// 受控同步 effect 不会执行，编辑器会残留已发送文字并在下一帧重新回填。
+			flushSync(() => emitPlainText(editor));
+		};
+		registerComposerTipTapEditor(dom, editor, flushDraft);
 		const host = hostRef.current;
-		if (host) registerComposerTipTapEditor(host, editor);
+		if (host) registerComposerTipTapEditor(host, editor, flushDraft);
 		return () => {
 			registerComposerTipTapEditor(dom, null);
 			if (host) registerComposerTipTapEditor(host, null);
 		};
-	}, [editor, hostRef]);
+	}, [editor, emitPlainText, hostRef]);
 
 	// 最新 options 的影子：合成收尾时要按「当下」的值补跑，不能依赖 effect 闭包。
 	const latestOptionsRef = useRef({ disabled, editorProps });

@@ -1,7 +1,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
-import { estimateJumpExpandTurns, resolveJumpFallbackEntry } from "../../../components/session/timeline/jumpWindowPolicy";
+import { resolveJumpFallbackEntry } from "../../../components/session/timeline/jumpWindowPolicy";
 import { planJumpSettleStep } from "../../../components/session/timeline/jumpSettle";
 import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../../../components/session/timeline/jumpTarget";
 import { revealInNestedScrollers } from "../../../components/session/timeline/nestedScrollerReveal";
@@ -9,7 +9,20 @@ import type { BrowsePin } from "../../timeline/browsePin";
 import { shouldDeferJumpUntilLoaded } from "../../timeline/timelineRevealChannel";
 
 /** 挂起跳转的请求：expandAttempts / loadAttempts 是两套防呆预算，nonce 保证重复点击也重跑 effect。 */
-export type TimelineJumpRequest = { messageId: string; expandAttempts: number; loadAttempts: number; nonce: number };
+export type TimelineJumpRequest = {
+	messageId: string;
+	expandAttempts: number;
+	loadAttempts: number;
+	nonce: number;
+	/** 已向目标所在轮发出展开请求，避免每次 effect 重复写 atom。 */
+	revealRequested?: boolean;
+	/** 目标轮已挂载但折叠揭示仍在提交，最多等待若干帧。 */
+	domWaitFrames?: number;
+	/** 已经按 entryId 取过一次页：失败也不再取，交给扩窗与放弃（否则每次 effect 重跑都发一次 IPC）。 */
+	pageFetched?: boolean;
+	/** 精确条目 IPC 持有请求，直至响应提交或失败。 */
+	pageFetching?: boolean;
+};
 export type TaggedTimelineJumpRequest = { ownerKey: string; value: TimelineJumpRequest };
 
 export interface TimelineJumpNavigationOptions {
@@ -26,15 +39,17 @@ export interface TimelineJumpNavigationOptions {
 	jumpSettleInterruptedRef: RefObject<boolean>;
 	jumpNonceRef: RefObject<number>;
 	hasEarlierPages: boolean;
+	hasNewerPages?: boolean;
 	isSurfaceLoading: boolean;
 	escapeAutoScroll: () => void;
 	markProgrammaticScroll: (durationMs?: number) => void;
 	highlightMessage: (element: HTMLElement, expectedOwnerKey: string) => void;
 	requestTimelineReveal: (messageId: string) => void;
 	clearTimelineReveal: () => void;
-	expandWindowBatched: (turns?: number) => void;
 	setShowScrollToBottom: (show: boolean) => void;
 	setPendingJump: Dispatch<SetStateAction<TaggedTimelineJumpRequest | undefined>>;
+	/** 将命中的目标身份写入 state，驱动锚点窗口切片。 */
+	setJumpAnchorMessageId: (id: string | null) => void;
 }
 
 export interface TimelineJumpNavigation {
@@ -66,15 +81,16 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		jumpSettleInterruptedRef,
 		jumpNonceRef,
 		hasEarlierPages,
+		hasNewerPages,
 		isSurfaceLoading,
 		escapeAutoScroll,
 		markProgrammaticScroll,
 		highlightMessage,
 		requestTimelineReveal,
 		clearTimelineReveal,
-		expandWindowBatched,
 		setShowScrollToBottom,
 		setPendingJump,
+		setJumpAnchorMessageId,
 	} = options;
 
 	/**
@@ -206,10 +222,18 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			skipBrowsePinRef.current = true;
 			browsePinRef.current = null;
 			browsePinFrozenRef.current = false;
-			// 命中 id 可能是**会话文件条目 id**（会话内查找的命中）而不是投影消息 id：
-			// 先归一到当前消息列表再查 DOM，否则永远查不到节点、点击无任何反应。
-			const index = resolveJumpMessageIndex(combinedMessages, messageId);
+			// 入口给的是**会话文件条目 id**（会话内查找、刻度命中都是），不是投影消息 id。
+			// 直接按 meta.entryId 认，不走「先在一堆已加载消息里查下标」那条路，
+			// 目标没加载时必然 -1，于是掉进「补一页、看看在不在、不在再补」的逐页逼近。
+			// 目标在当前数据中时立即切到锚点窗口；目标未加载则先清旧锚点，取页完成后再写。
+			setJumpAnchorMessageId(null);
+			const index = resolveJumpMessageIndex(combinedMessages, { kind: "unknown", id: messageId });
 			const targetNodeId = index >= 0 ? combinedMessages[index].id : messageId;
+			if (index >= 0) {
+				browsePinRef.current = { messageId: targetNodeId, expectedViewportTop: 0 };
+				browsePinFrozenRef.current = true;
+			}
+			if (index >= 0) setJumpAnchorMessageId(targetNodeId);
 			const existing = timeline.querySelector(`[data-message-id="${CSS.escape(targetNodeId)}"]`) as HTMLElement | null;
 			if (existing) {
 				skipBrowsePinRef.current = false;
@@ -228,7 +252,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			// 扩窗（只多挂轮次）永远挂不出这些节点。先请求包含它的 TurnRow 展开折叠，
 			// 再由下面的 pendingJump 重试循环完成落位。
 			if (index >= 0) requestTimelineReveal(targetNodeId);
-			const hasMorePages = hasEarlierPages;
+			const hasMorePages = hasEarlierPages || Boolean(hasNewerPages);
 			// 冷会话（消息还没上屏 / 首屏仍在加载）里 index<0 不等于「目标不存在」：挂起跳转，
 			// 等数据到达后由 pendingJump effect 落位。旧实现这里直接 return，宿主插件按 entryId
 			// 导航到尚未加载完消息的会话时静默失效（#401 复审 P0）。
@@ -236,18 +260,14 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			// 目标可能在贴底 turn 窗口外（先取消跟随以展开挂载），也可能在尚未加载的
 			// 历史页里：挂起跳转，由 pendingJump effect 按策略补页/扩窗直到完成。
 			setShowScrollToBottom(true);
-			if (index >= 0) {
-				// 一次到位：按目标轮次估算窗口需求并整批排入分帧扩窗（避免单帧全量渲染）。
-				// 批次消费完前 pendingJump effect 挂起等待（见 effect 内 pendingExpandTurnsRef 守卫）。
-				expandWindowBatched(estimateJumpExpandTurns(combinedMessages, index));
-			}
+			// 锚点窗口已直接挂载目标附近的固定半径，不再按目标距尾部扩整窗。
 			jumpNonceRef.current += 1;
 			setPendingJump({
 				ownerKey: requestOwnerKey,
 				value: { messageId, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
 			});
 		},
-		[clearTimelineReveal, combinedMessages, escapeAutoScroll, expandWindowBatched, hasEarlierPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],
+		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, hasNewerPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],
 	);
 
 	/**
@@ -260,7 +280,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		(messageId: string): HTMLElement | null => {
 			const timeline = timelineRef.current;
 			if (!timeline) return null;
-			const targetIndex = resolveJumpMessageIndex(combinedMessages, messageId);
+			const targetIndex = resolveJumpMessageIndex(combinedMessages, { kind: "unknown", id: messageId });
 			if (targetIndex < 0) return null;
 			const indexById = new Map<string, number>();
 			for (let index = 0; index < combinedMessages.length; index += 1) indexById.set(combinedMessages[index].id, index);

@@ -69,20 +69,7 @@ export function resolveBoundSession(agent: AgentTab, sessions: readonly SessionR
 	return sessions.find((session) => session.filePath === agent.sessionPath);
 }
 
-/** 「最近」默认显示 10 条；每次手动「加载更多」再多放 10 条。 */
-export const RECENT_SESSIONS_INITIAL_VISIBLE = 10;
-export const RECENT_SESSIONS_PAGE_SIZE = 10;
-
-/**
- * 「加载更多」旁「收起」入口的显示门槛：可见条数超过首页时才值得给。
- *
- * 默认 10 条本身收不起来（收起来仍是 10 条），所以只有用户点过「加载更多」
- * 才可能出现收起；与项目页 `hasExpandedChildren`（存在显式计数即视为展开过）
- * 同一语义，只是这里用「条数 > 首页」表达，避免再存一份布尔标记。
- */
-export function canCollapseRecent(visibleCount: number): boolean {
-	return visibleCount > RECENT_SESSIONS_INITIAL_VISIBLE;
-}
+/** 「最近」默认显示条数与「加载更多」步长在 shared/sidebarPaging（0 = 一次展开全部）。 */
 
 /**
  * 收集活动行：跨项目取全部 runtime 绑定 Agent，按更新时间倒序。
@@ -150,11 +137,6 @@ export function collectRecentActivityRows(input: { catalog: ActivityCatalog; act
 	rows.sort((left, right) => right.sortAt - left.sortAt);
 	const limit = Math.max(0, input.visibleCount);
 	return { rows: rows.slice(0, limit), totalCount: rows.length };
-}
-
-/** 「加载更多」后的可见条数：一次一页，并封顶总数（总数可能因会话删除而变小）。 */
-export function growRecentVisible(current: number, totalCount: number): number {
-	return Math.min(current + RECENT_SESSIONS_PAGE_SIZE, Math.max(0, totalCount));
 }
 
 /** 嵌套缩进的最大层数：再深就不再右移（侧栏宽度有限），层级关系仍由 ↳ 标记表达。 */

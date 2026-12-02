@@ -89,6 +89,21 @@ test("done：回填输入框并清回 idle", async () => {
 	assert.deepEqual(h.notices, ["enhance.applied"]);
 });
 
+for (const draft of ["增强期间新输入的内容", ""]) {
+	test(`增强完成时保留已经修改或发送的草稿 ${JSON.stringify(draft)}`, async () => {
+		const h = hookHarness();
+		h.render().start();
+		await flush();
+		h.render("s1", { provider: "p", modelId: "m" }, draft);
+		h.emit({ runId: "run-1", phase: "done", text: "旧原稿的增强结果" });
+		assert.deepEqual(h.applies, []);
+		assert.equal(h.render("s1", { provider: "p", modelId: "m" }, draft).view.phase, "idle");
+		assert.deepEqual(h.notices, ["enhance.draftChanged"]);
+		h.emit({ runId: "run-1", phase: "done", text: "重复迟到结果" });
+		assert.deepEqual(h.applies, []);
+	});
+}
+
 test("发起请求的 payload 形状与 IPC 校验契约对齐（provider/modelId/userText，无多余字段）", async () => {
 	const h = hookHarness();
 	h.render("s1", { provider: "builtin:bigmodel-start-plan", modelId: "GLM-5.3-Flash" }, "帮我写个爬虫").start();

@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.1-blue)
+![Version](https://img.shields.io/badge/version-0.14.2-blue)
 
 国内 AtomGit 托管：https://atomgit.com/ayuayue/PiDeck
 <!-- 预留 AtomGit G-Star 徽章位（替换占位链接后启用）
@@ -50,7 +50,7 @@
   - [📑 目录](#-目录)
   - [✨ 核心亮点](#-核心亮点)
   - [📋 更新日志](#-更新日志)
-    - [v0.14.1 更新亮点](#v0141-更新亮点)
+    - [v0.14.2 更新亮点](#v0142-更新亮点)
   - [🧩 功能总览](#-功能总览)
     - [工作区与项目](#工作区与项目)
     - [会话与对话](#会话与对话)
@@ -92,13 +92,17 @@
 
 ## 📋 更新日志
 
-> **最新版本 v0.14.1**（2026-11-27）
+> **最新版本 v0.14.2**（2026-12-02）
 
-### v0.14.1 更新亮点
-- ✨ **超大会话重命名和复制保留完整消息（#615）**
-- ✨ **收藏与会话分组读取失败不再覆盖原数据（#617）**
-- ✨ **Kimi Code 与 Codex 会话导入更完整**
-- ✨ **导入操作跟随当前项目和筛选结果**
+### v0.14.2 更新亮点
+- 🚀 **Google Antigravity ACP 预设**
+- 🚀 **ACP 原生表单提问**
+- 🚀 **在内置浏览器打开当前 HTML 预览（#636）**
+- 🚀 **自定义侧栏会话显示数量（#645）**
+- ✨ **ACP 设置草稿在切换分页和保存后保持完整**
+- ✨ **Linux DSH 私有 runner 使用 Node 模式启动**
+- ✨ **移动或重命名本地文件不再替换已有目标（#657）**
+- ✨ **复制文件前先拒绝批次内的重名冲突（#653）**
 
 [查看完整更新日志 →](CHANGELOG.zh-CN.md)
 

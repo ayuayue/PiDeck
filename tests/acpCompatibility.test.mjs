@@ -43,6 +43,7 @@ test("initialize declares the CodeBuddy mainAgentSupport _meta gate (#447)", asy
 	assert.deepEqual(initialize.params.clientCapabilities, {
 		fs: { readTextFile: false, writeTextFile: false },
 		terminal: false,
+		elicitation: { form: {} },
 		_meta: { "codebuddy.ai": { mainAgentSupport: true, modelCallMetrics: true } },
 	});
 });

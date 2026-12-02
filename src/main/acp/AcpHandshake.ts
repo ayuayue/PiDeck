@@ -76,6 +76,7 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 			clientCapabilities: {
 				fs: { readTextFile: false, writeTextFile: false },
 				terminal: false,
+				elicitation: { form: {} },
 				// CodeBuddy ≥2.178.1 用 initialize 的这条 vendor 扩展做 mainAgentOptIn 门控：
 				// 不声明就不下发 toolMode（工具模式/PTC）、agent（Main Agent）、delegate，
 				// 连 --agent ptc 与手写 codeMode 都会被拒（-32602，#447 实测）。

@@ -17,6 +17,7 @@ import { registerRemoteSessionIpc } from "../../ipc/remoteSessionIpc";
 import { registerWslHostIpc } from "../../ipc/wslHostIpc";
 import { QuitCleanupRegistry } from "../../lifecycle/QuitCleanupRegistry";
 import type { AgentManager } from "../../pi/AgentManager";
+import { placeNewProject } from "../../projects/newProjectPlacement";
 import type { ProjectStore } from "../../projects/ProjectStore";
 import { createRemoteFactsHub } from "../../remote/RemoteFactsNotifications";
 import { createRemoteHostConnectionService, type RemoteHostConnectionService } from "../../remote/RemoteHostConnectionService";
@@ -247,7 +248,7 @@ export function registerRemoteStack(ctx: RemoteStackContext): RemoteStackHandles
 		// 与按 projectId 取 locator。只暴露 ssh 项目，本机项目不经过这条入口。
 		projects: {
 			enroll: async ({ hostId, canonicalRemotePath }) => {
-				const project = await projectStore.addRemote({ hostId, canonicalRemotePath });
+				const project = await placeNewProject(projectStore, await projectStore.addRemote({ hostId, canonicalRemotePath }), settingsStore.get());
 				return { projectId: project.id };
 			},
 			locator: (projectId) => {

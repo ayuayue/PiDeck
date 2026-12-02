@@ -4,6 +4,9 @@
  * 新写入一律 `userData/paste-files/`（与日志同属应用数据，发送时折叠为原样文本内联）；
  * 历史项目内 `<project>/.pideck-paste/` 仍可被删除/设置页清理（白名单）。
  */
+/** 受管粘贴文件的写入与发送读取共用字节上限，避免接受后无法发送。 */
+export const PASTE_FILE_MAX_BYTES = 25 * 1024 * 1024;
+
 export type PasteFileWriteInput = {
 	/** 会话所属项目根路径；空串 = 匿名会话。非空时仍须是已登记项目（路径校验），但新写入不再落项目目录。 */
 	projectPath: string;

@@ -3,6 +3,7 @@ import { lstat, open, readlink, realpath, unlink } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { trashPath } from "../fs/trash";
 import { REF_BASE } from "../rewind/checkpointConstants";
+import { commitProjectChanges } from "./localGitCommit";
 import type { RunGitOptions } from "./gitProcess";
 import { execGit, GitOutputOverflowError, runGitCommand } from "./gitRun";
 import { resolveWslGitTarget, toHostGitOutputPath } from "./gitWsl";
@@ -795,9 +796,8 @@ export class GitService {
 		}
 	}
 
-	/** 创建提交 */
 	async commit(cwd: string, message: string): Promise<void> {
-		await this.git(["commit", "-m", message], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+		await commitProjectChanges(message, { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
 	}
 
 	/** Cherry-pick：将指定提交应用到当前分支 */

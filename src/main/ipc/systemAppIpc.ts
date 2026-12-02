@@ -310,6 +310,13 @@ export function registerSystemAppIpc(deps: SystemAppIpcDeps): void {
 		// 信事件名，不信事件回调里再读 isMaximized()（同一帧可能仍为旧值）。
 		win.on("maximize", () => emitMaximizedState(win, true));
 		win.on("unmaximize", () => emitMaximizedState(win, false));
+		// macOS 原生全屏下 drag 区里的 no-drag 元素会收到一次坐标错位的 pointermove（electron/electron#55100），
+		// draggable 的会话 Tab 因此起拖、click 丢失。渲染层据此在全屏时撤掉所有拖拽热区。
+		const emitFullScreen = (fullScreen: boolean) => {
+			if (!win.isDestroyed()) win.webContents.send(ipcChannels.appWindowFullScreenChanged, fullScreen);
+		};
+		win.on("enter-full-screen", () => emitFullScreen(true));
+		win.on("leave-full-screen", () => emitFullScreen(false));
 	};
 	const readMaximized = (win: Electron.BrowserWindow): boolean => maximizedByWindow.get(win) ?? win.isMaximized();
 	ipcMain.handle(ipcChannels.appWindowToggleMaximize, () => {
@@ -328,6 +335,12 @@ export function registerSystemAppIpc(deps: SystemAppIpcDeps): void {
 		if (!win || win.isDestroyed()) return false;
 		wireMaximizeEvents(win);
 		return readMaximized(win);
+	});
+	ipcMain.handle(ipcChannels.appWindowIsFullScreen, () => {
+		const win = getMainWindow();
+		if (!win || win.isDestroyed()) return false;
+		wireMaximizeEvents(win);
+		return win.isFullScreen();
 	});
 	{
 		const win = getMainWindow();

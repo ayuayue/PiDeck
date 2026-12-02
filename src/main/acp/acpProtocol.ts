@@ -14,7 +14,27 @@
  * 不得抛错——规范要求 client 对未识别内容优雅降级。
  */
 
-import type { AgentCapabilities, ClientCapabilities, ContentBlock, InitializeResponse, PermissionOption, PermissionOptionKind, PromptCapabilities, PromptResponse, RequestPermissionOutcome, RequestPermissionRequest, RequestPermissionResponse, SessionInfo, StopReason, ToolCallUpdate } from "@agentclientprotocol/sdk";
+import type {
+	AgentCapabilities,
+	ClientCapabilities,
+	ContentBlock,
+	CreateElicitationResponse,
+	ElicitationContentValue,
+	InitializeResponse,
+	PermissionOption,
+	PermissionOptionKind,
+	PromptCapabilities,
+	PromptResponse,
+	RequestPermissionOutcome,
+	RequestPermissionRequest,
+	RequestPermissionResponse,
+	SessionInfo,
+	StopReason,
+	ToolCallUpdate,
+} from "@agentclientprotocol/sdk";
+
+export type AcpElicitationResult = CreateElicitationResponse;
+export type AcpElicitationContentValue = ElicitationContentValue;
 
 /** ACP 协议握手版本(v1)。 */
 export const ACP_PROTOCOL_VERSION = 1;

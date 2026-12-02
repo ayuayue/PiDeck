@@ -62,15 +62,16 @@ export class AcpRuntimeLifecycle {
 	wireConnection(runtime: AcpAgentRuntime): void {
 		const conn = runtime.conn;
 		if (!conn) return;
-		conn.handleRequest("session/request_permission", (params, rpcId) => {
-			// 已发出审批 = 工具已开动（可能已在写文件）：断线重连不再重跑。
-			runtime.turnSawActivity = true;
-			// 挂起审批 = agent 在等用户输入，属合法等待：顺延回合兑底截止
-			// （审批本身另有 PERMISSION_TIMEOUT_MS 到期，不会无限拖延）。
-			runtime.lastUpdateAt = Date.now();
-			runtime.turnDeadlineRefresh?.();
-			return runtime.permissions.request(params, rpcId, runtime.acpSessionId, runtime.cancelling || runtime.status === "closed");
-		});
+		for (const method of ["session/request_permission", "elicitation/create"]) {
+			conn.handleRequest(method, (params, rpcId) => {
+				// 审批/提问都是已发生的交互：断线后不得重跑回合，等用户时顺延截止。
+				runtime.turnSawActivity = true;
+				runtime.lastUpdateAt = Date.now();
+				runtime.turnDeadlineRefresh?.();
+				const request = method === "elicitation/create" ? runtime.permissions.requestElicitation.bind(runtime.permissions) : runtime.permissions.request.bind(runtime.permissions);
+				return request(params, rpcId, runtime.acpSessionId, runtime.cancelling || runtime.status === "closed");
+			});
+		}
 		// fs/read_text_file 等未声明能力,规范约定回 method not found(AcpConnection 默认行为)。
 		conn.on("closed", (error: Error | null) => {
 			if (runtime.conn && runtime.conn.isClosed() && runtime.status === "closed") return;

@@ -10,6 +10,19 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.14.2
+
+发布时间：2026-12-02
+
+- 🚀 **Google Antigravity ACP 预设**
+- 🚀 **ACP 原生表单提问**
+- 🚀 **在内置浏览器打开当前 HTML 预览（#636）**
+- 🚀 **自定义侧栏会话显示数量（#645）**
+- ✨ **ACP 设置草稿在切换分页和保存后保持完整**
+- ✨ **Linux DSH 私有 runner 使用 Node 模式启动**
+- ✨ **移动或重命名本地文件不再替换已有目标（#657）**
+- ✨ **复制文件前先拒绝批次内的重名冲突（#653）**
+
 ## v0.14.1
 
 发布时间：2026-11-27

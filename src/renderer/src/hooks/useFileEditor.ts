@@ -128,7 +128,7 @@ export interface UseFileEditorOutput {
 	openWorkspaceFileDiff: (group: GitResourceGroupType, target: ProjectFileTarget, repoTarget?: ProjectFileTarget) => Promise<void>;
 	openCommitFileDiff: (commit: CommitEntry, file: GitChangedFile, repoTarget?: ProjectFileTarget) => Promise<void>;
 	closeGitDiff: () => void;
-	/** 仅关掉 Git Diff、保留文件 tab（与 closeGitDiff 不同：后者连 tab 一起清）。 */
+	/** 仅关闭 Git Diff，保留所有文件 tab。closeGitDiff 会同时关闭已保存的 tab。 */
 	dismissGitDiff: () => void;
 	gitDiffDisplayMode: WorkspaceContentOpenMode;
 	gitDrawerDiff: GitDrawerDiff | null;
@@ -208,35 +208,42 @@ export function useFileEditor(input: UseFileEditorInput): UseFileEditorOutput {
 		setGitDiffDisplayMode(contentOpenModeRef.current);
 	}, []);
 
+	// 未落盘的正文和待执行的保存都在 viewer 内，必须保留对应 tab 的实例。
+	const dismissCleanEditorTabs = useCallback(() => {
+		const remaining = editorTabsRef.current.filter((tab) => dirtyEditorTabIdsRef.current.has(tab.id));
+		setEditorTabs(remaining);
+		setActiveTabId((current) => (remaining.some((tab) => tab.id === current) ? current : (remaining.at(-1)?.id ?? null)));
+		setPreviewEditorTabId(null);
+	}, []);
+
 	/**
 	 * 在中间栏展示一份 Git Diff。本机与远端同一条出口：布局取设置里的 workspaceContentOpenMode，
 	 * 不再由调用方自带 displayMode（远端曾把 diff 塞进抽屉里一小块，与本机两种位置）。
 	 */
-	const showGitDiff = useCallback((diff: GitDrawerDiff) => {
-		const mode = contentOpenModeRef.current;
-		// Simple mode keeps file drafts beside Git; tabs retain the upstream exclusive surface.
-		if (!preserveTabsForGitRef.current) {
-			setActiveTabId(null);
-			setEditorTabs([]);
-			setPreviewEditorTabId(null);
-		}
-		editorModeRef.current = mode;
-		setEditorMode(mode);
-		setGitDiffDisplayMode(mode);
-		setGitDrawerDiff(diff);
-	}, []);
+	const showGitDiff = useCallback(
+		(diff: GitDrawerDiff) => {
+			const mode = contentOpenModeRef.current;
+			// 简洁模式保留文件列表；标签模式打开 Git 时收起已保存的文件。
+			if (!preserveTabsForGitRef.current) {
+				dismissCleanEditorTabs();
+			}
+			editorModeRef.current = mode;
+			setEditorMode(mode);
+			setGitDiffDisplayMode(mode);
+			setGitDrawerDiff(diff);
+		},
+		[dismissCleanEditorTabs],
+	);
 
-	/** 关掉中间栏阅读面：Git Diff + 文件 tab 一并清掉，避免关 Diff 后又露出文件面 */
+	/** 关闭 Git Diff，保留仍有未保存内容的编辑器。 */
 	const dismissWorkbenchContent = useCallback(() => {
 		gitDiffRequestSequenceRef.current += 1;
 		setGitDrawerDiff(null);
 		setGitDiffDisplayMode(contentOpenModeRef.current);
-		setActiveTabId(null);
-		setEditorTabs([]);
-		setPreviewEditorTabId(null);
+		dismissCleanEditorTabs();
 		editorModeRef.current = contentOpenModeRef.current;
 		setEditorMode(contentOpenModeRef.current);
-	}, []);
+	}, [dismissCleanEditorTabs]);
 
 	// ---- IO callbacks ----
 	const readEditorFileContent = useCallback((path: string | ProjectFileTarget, maxBytes?: number, scope?: ProjectFileAccessScope) => readFileContent(path, maxBytes, scope), [readFileContent]);
@@ -250,7 +257,7 @@ export function useFileEditor(input: UseFileEditorInput): UseFileEditorOutput {
 		const next = [...tabs];
 		let textBytes = next.reduce((sum, tab) => sum + editorTabTextBytes(tab), 0);
 		while (next.length > 1 && (next.length > EDITOR_TAB_LIMIT || textBytes > EDITOR_TAB_TEXT_BUDGET)) {
-			const candidates = next.filter((tab) => tab.id !== protectedId);
+			const candidates = next.filter((tab) => tab.id !== protectedId && !dirtyEditorTabIdsRef.current.has(tab.id));
 			if (candidates.length === 0) break;
 			const oldest = candidates.reduce((left, right) => (left.lastAccess <= right.lastAccess ? left : right));
 			const index = next.findIndex((tab) => tab.id === oldest.id);

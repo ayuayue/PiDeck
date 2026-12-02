@@ -163,6 +163,18 @@ test("ACP 后端标记：按 acpToolId 解析品牌图标，无工具时回退�
 	assert.match(fallback, /lucide-terminal/u);
 });
 
+test("Antigravity ACP 标记显示独立离线字形，不随 pi Logo 设置变化", () => {
+	const store = createStore();
+	store.set(acpToolsAtom, [{ id: "agy-tool", name: "我的工具", command: "agy", args: ["acp"] }]);
+	const branded = renderLogo(AcpBackendMark, { acpToolId: "agy-tool", className: "size-4" }, store);
+	assert.match(branded, /viewBox="0 0 24 24"/u);
+	assert.match(branded, /fill="currentColor"/u);
+	assert.match(branded, /aria-hidden="true"/u);
+	assert.doesNotMatch(branded, /lucide-terminal|<rect\b|<img\b/u);
+	store.set(logoStyleAtom, "classic");
+	assert.equal(renderLogo(AcpBackendMark, { acpToolId: "agy-tool", className: "size-4" }, store), branded);
+});
+
 test("输入框后端选择、下拉选项和锁定按钮全部复用统一 PiLogo", () => {
 	const source = readFileSync("src/renderer/src/components/session/ComposerComponents.tsx", "utf8");
 	assert.match(source, /import\s*\{[^}]*\bPiLogo\b[^}]*\}\s*from\s*["']\.\/SessionSourceBadge["']/u);

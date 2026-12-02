@@ -13,7 +13,7 @@ import { encodeRecordingToWav, encodeWavPcm, VOICE_WAV_SAMPLE_RATE } from "../ut
 import { createVoicePcmProcessorModuleUrl } from "../utils/voicePcmProcessor";
 import { startVoiceStreamCapture } from "../utils/voiceStreamCapture";
 import { VoiceStreamSession } from "../utils/voiceStreamSession";
-import type { VoiceTranscriptionTarget } from "../utils/voiceTranscriptionInsert";
+import { resolveVoiceTranscriptionInsertion, type VoiceTranscriptionTarget } from "../utils/voiceTranscriptionInsert";
 import { canCancelVoiceRecording, canStartVoiceRecording, hasSpeakableAudio, isVoiceTranscriptionConfigured, releaseVoiceRecordingResources, resolveVoiceStartBlockedReason, segmentHasSpeakableAudio, shouldRequestVoiceMicrophone, type VoiceTranscriptionState } from "../utils/voiceRecorderLifecycle";
 
 export type { VoiceTranscriptionState } from "../utils/voiceRecorderLifecycle";
@@ -49,9 +49,6 @@ export function useVoiceTranscription(input: { scopeKey: string; captureTarget: 
 	// 本次录音走不走流式，在拿到配置那一刻定死，不受中途改设置影响（与 engineRef 同理）。
 	const streamModeRef = useRef(false);
 	const transcriptionTailRef = useRef<Promise<void>>(Promise.resolve());
-	// insertionCaretRef：本次录音从哪个光标位开始插入；每段插入成功后向前推进，
-	// 保证多段结果按顺序拼接，而不会互相覆盖用户后来打的字（仍走 applyText 的 stale 保护）。
-	const insertionCaretRef = useRef<number | null>(null);
 	// segmentIndexRef：单调递增的段序号，给每段一个稳定 requestId 前缀，避免取消错段。
 	const segmentIndexRef = useRef(0);
 	const activeRequestCountRef = useRef(0);
@@ -69,6 +66,7 @@ export function useVoiceTranscription(input: { scopeKey: string; captureTarget: 
 	const firstInsertRef = useRef(true);
 	// hadAnySpeechRef：本次录音是否已有任一段识别出正文（用于「完全没说话」的统一提示去重）。
 	const hadAnySpeechRef = useRef(false);
+	// 每段成功后保存新草稿与实际落点，让下一段仍能安全重定位用户编辑。
 	const targetRef = useRef<VoiceTranscriptionTarget | null>(null);
 	const engineRef = useRef<VoiceEngine>("cloud");
 	// 云端服务商决定送哪种音频容器（豆包只收 WAV）；与引擎一样在本次录音内固定，不随设置中途变化。
@@ -106,7 +104,6 @@ export function useVoiceTranscription(input: { scopeKey: string; captureTarget: 
 		streamRef.current = null;
 		chunksRef.current = [];
 		targetRef.current = null;
-		insertionCaretRef.current = null;
 	}, []);
 
 	/** 中止所有进行中的转写（分段请求、流式会话；停止后整段取消 / 组件卸载 / 新一次录音前）。 */
@@ -201,11 +198,11 @@ export function useVoiceTranscription(input: { scopeKey: string; captureTarget: 
 				if (!text.trim()) return;
 				const base = targetRef.current;
 				if (!base) return;
-				const from = insertionCaretRef.current ?? base.from;
-				const to = firstInsertRef.current ? base.to : from;
 				const insertText = firstInsertRef.current ? text : ` ${text}`;
-				if (applyTextRef.current({ ...base, from, to }, insertText)) {
-					insertionCaretRef.current = from + insertText.length;
+				const live = captureTargetRef.current();
+				const insertion = resolveVoiceTranscriptionInsertion({ target: base, currentSessionId: live.sessionId, currentDraft: live.draft, text: insertText });
+				if (insertion.ok && applyTextRef.current(base, insertText)) {
+					targetRef.current = { ...base, draft: insertion.value, from: insertion.caret, to: insertion.caret };
 					firstInsertRef.current = false;
 					hadAnySpeechRef.current = true;
 				} else if (!hadAnySpeechRef.current) showNotice(t("voice.error.staleTarget"), 4000);
@@ -288,7 +285,6 @@ export function useVoiceTranscription(input: { scopeKey: string; captureTarget: 
 			streamRef.current = stream;
 			chunksRef.current = [];
 			targetRef.current = target;
-			insertionCaretRef.current = target.from;
 			segmentIndexRef.current = 0;
 			activeRequestCountRef.current = 0;
 			syncTranscribingBusy();

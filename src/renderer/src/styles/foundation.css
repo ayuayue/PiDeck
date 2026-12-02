@@ -1681,6 +1681,15 @@ select:focus-visible {
 [data-radix-popper-content-wrapper] * {
   -webkit-app-region: no-drag;
 }
+/* 原生全屏时撤掉全部拖拽热区（data-window-fullscreen 由 App 订阅主进程 enter/leave-full-screen 写入）。
+   全屏窗口本就拖不动；而 macOS 全屏下 drag 区里的 no-drag 元素会在 pointerdown 后收到一次坐标错位的
+   pointermove（electron/electron#55100），draggable 的会话 Tab 于是起拖、click 丢失，表现为「要双击才能切 Tab」。
+   选择器必须覆盖上面所有 drag 声明；优先级靠多一级 :root[...] 取胜，不用 !important。 */
+:root[data-window-fullscreen] .window-drag-layer,
+:root[data-window-fullscreen] .custom-titlebar-enabled .list-toolbar,
+:root[data-window-fullscreen] .custom-titlebar-enabled .session-tabs-bar {
+  -webkit-app-region: no-drag;
+}
 /* 抽屉开合的 grid 过渡随布局换装移除（#115 U5）；drawer-open/drawer-collapsed
    class 保留仅为语义/选择器兼容。 */
 
@@ -1824,8 +1833,13 @@ select:focus-visible {
      避免内容贴住侧栏边缘，也为展开后的层级关系保留呼吸感。 */
   overflow-x: hidden;
   overflow-y: auto;
-  scrollbar-width: none;
   padding: 12px 12px 56px;
+}
+/* 侧栏滚动条开关（settings.sidebarShowScrollbar）：默认跟随全局 thin 滚动条，
+   长列表能直接拖动；关掉后回到旧观感（无拖动条，只能滚轮）。
+   走 html[data-sidebar-scrollbar] 而不是逐组件传 prop：与代码块换行 / 减弱动效同一套 CSS 开关。 */
+[data-sidebar-scrollbar="off"] .conversation-list {
+  scrollbar-width: none;
 }
 /* pure official：行布局/hover/active 由 ProjectTree/SessionTree Tailwind 承担。
  * 保留 class 与最小重置，避免旧 grid/左边条回流。 */

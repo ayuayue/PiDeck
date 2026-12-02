@@ -67,10 +67,13 @@ function readAll(dir) {
 }
 
 /**
- * `ipcChannels` 由一个模块展开组装（Git 面板通道集中在那里，见文件体量门禁）。展开在运行时不丢任何键，
+ * `ipcChannels` 由若干模块展开组装（Git 面板、窗口控件通道各自集中，见文件体量门禁）。展开在运行时不丢任何键，
  * 但文本解析看不到——所以这里显式把被展开的模块一起解析，覆盖率与拆分前完全一致。
  */
-const CHANNEL_MODULES = [{ file: "src/shared/ipcGitPanelChannels.ts", exportName: "gitPanelChannels" }];
+const CHANNEL_MODULES = [
+	{ file: "src/shared/ipcGitPanelChannels.ts", exportName: "gitPanelChannels" },
+	{ file: "src/shared/ipcWindowChannels.ts", exportName: "windowChannels" },
+];
 
 const source = readFileSync(IPC_FILE, "utf8");
 const channels = [...parseEntries(extractObject(source, "ipcChannels")), ...CHANNEL_MODULES.flatMap(({ file, exportName }) => parseEntries(extractObject(readFileSync(join(ROOT, file), "utf8"), exportName)))];

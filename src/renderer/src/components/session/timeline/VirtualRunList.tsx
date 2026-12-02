@@ -191,8 +191,10 @@ function pickHeightForWidth(buckets: ReadonlyMap<number, number>, width: number)
 }
 
 export interface VirtualRunListProps<T> {
-	/** 完整渲染列表（已按轮次窗口裁剪过的结果）。 */
+	/** 完整渲染列表，仅对 DOM 挂载做虚拟化。 */
 	runs: readonly T[];
+	/** 会话身份，用于隔离实测行高和虚拟化键。 */
+	cacheKey?: string;
 	/** 时间线的滚动容器（.message-timeline），虚拟化以它为 viewport。 */
 	scrollRef: RefObject<HTMLElement | null>;
 	/** 每轮的渲染函数，只在真正要挂载这一行时调用。 */
@@ -262,7 +264,7 @@ export interface VirtualRunListProps<T> {
  *    在两种分支同在 .message-list 顶层、同 type 同 key，React 会复用。
  */
 export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
-	const { runs, scrollRef, renderRun, getRunId, isAgentRun, isRenderable, solidTailCount, solid = false, onBeforeScrollCorrection, pinnedRunKeys } = props;
+	const { runs, scrollRef, renderRun, getRunId, isAgentRun, isRenderable, solidTailCount, solid = false, onBeforeScrollCorrection, pinnedRunKeys, cacheKey } = props;
 	/** 按宽度分桶的实测高度（唯一真值，来自 ref 初测 + 库的后续重测）。 */
 	const heightBucketsRef = useRef<HeightBuckets>(new Map());
 	/** 当前宽度下解算好的高度，供 estimateSize 直接查（避免每帧遍历分桶）。 */
@@ -345,14 +347,26 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		resolvedHeightsRef.current = resolved;
 	}, []);
 
+	// 行 id 可能在不同会话中重复；旧测量会污染新会话的总高度和滚动条。
+	useLayoutEffect(() => {
+		heightBucketsRef.current.clear();
+		resolvedHeightsRef.current.clear();
+	}, [cacheKey]);
+
 	const estimateSize = useCallback((index: number) => {
 		const entry = entriesRef.current[index];
 		return resolveRunHeight(resolvedHeightsRef.current, entry ? getRunIdRef.current(entry.run) : "", VIRTUAL_ESTIMATED_RUN_HEIGHT);
 	}, []);
-	const getItemKey = useCallback((index: number) => {
-		const entry = entriesRef.current[index];
-		return entry ? getRunIdRef.current(entry.run) || index : index;
-	}, []);
+	// TanStack 按回调身份缓存测量结果，不读取可变 ref 内容。
+	// 键顺序变化时才更新回调，包含条数相同的换页。
+	const itemOrderKey = JSON.stringify(virtualEntries.map((entry) => getRunId(entry.run)));
+	const getItemKey = useCallback(
+		(index: number) => {
+			const entry = entriesRef.current[index];
+			return entry ? `${cacheKey ?? ""}:${getRunIdRef.current(entry.run) || index}` : index;
+		},
+		[cacheKey, itemOrderKey],
+	);
 
 	/**
 	 * 在默认可见范围之外，把钉住的行也加进来。
@@ -398,9 +412,9 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			// 结果，把它当“实测”写进分桶会把估值固化成「该宽度的精确实测」，之后宽度来回切
 			// 时这份桶值会压过最近邻外推，直到该行再次挂载才被真实测量覆盖。
 			for (const item of instance.getVirtualItems()) {
-				if (typeof item.key !== "string" || !item.key) continue;
 				if (!instance.itemSizeCache.has(item.key)) continue;
-				recordHeight(item.key, width, item.size);
+				const entry = entriesRef.current[item.index];
+				if (entry && getItemKey(item.index) === item.key) recordHeight(getRunIdRef.current(entry.run), width, item.size);
 			}
 		},
 	});

@@ -11,6 +11,8 @@ export function ScratchPadDrawer({ controller }: { controller: ReturnType<typeof
 			mode={controller.mode}
 			isSaving={controller.isSaving}
 			hasError={controller.hasError}
+			loadStatus={controller.loadStatus}
+			onRetryLoad={() => void controller.retryLoad()}
 			onChangeContent={controller.setContent}
 			onSetMode={controller.setMode}
 			onToggleCheckbox={controller.toggleTaskCheckbox}

@@ -15,6 +15,7 @@ import type { AgentManager } from "../pi/AgentManager";
 import type { AppLogger } from "../logging/AppLogger";
 import type { ProjectResourceManager } from "../projects/ProjectResourceManager";
 import type { SessionCatalog } from "../sessions/SessionCatalog";
+import { placeNewProject } from "../projects/newProjectPlacement";
 import { attachProjectPresence } from "../projects/projectPresence";
 import { removeProjectWithSessions } from "../projects/projectRemoval";
 import { consumeUserDataNameMigrationNotice } from "../projects/userDataNameMigration";
@@ -94,7 +95,7 @@ export function registerProjectsIpc({ projectStore, settingsStore, gitService, w
 		// 只服务 Windows 目录选择框：WSL 添加项目走内置选择器（projects:list-wsl-directory +
 		// projects:add-wsl-path），因为系统对话框递给我们的 `\\wsl.localhost\<distro>\<home>` 是按
 		// 发行版**默认用户**鉴权的，root 档案的 /root 在 Windows 侧根本打不开（issue 见计划文档）。
-		const project = await projectStore.chooseAndAdd();
+		const project = await placeNewProject(projectStore, await projectStore.chooseAndAdd(), settingsStore.get());
 		void appLogger.info("project", "Project added", { projectId: project?.id, path: project?.path, environment: "windows" });
 		return project;
 	});
@@ -156,7 +157,7 @@ export function registerProjectsIpc({ projectStore, settingsStore, gitService, w
 		// git 探测失败、pi 子进程 spawn cwd ENOENT（会话启动失败）。这类目录存宿主盘符路径，
 		// 运行时用 toWslLinuxPath 再转回 /mnt/... 交给 wsl.exe --cd。
 		const projectPath = mountedDriveToWindowsPath(listed.value.path) ?? linuxPathToWslUnc(listed.value.path, target.distro);
-		const project = await projectStore.add(projectPath, undefined, "wsl", target.identity);
+		const project = await placeNewProject(projectStore, await projectStore.add(projectPath, undefined, "wsl", target.identity), settingsStore.get());
 		void appLogger.info("project", "WSL project added via in-distro picker", { projectId: project.id, path: project.path, environment: "wsl" });
 		const visible = await getVisibleProjects();
 		getMainWindow()?.webContents.send(ipcChannels.projectsChanged, visible);
@@ -194,7 +195,7 @@ export function registerProjectsIpc({ projectStore, settingsStore, gitService, w
 		if (!stats || !stats.isDirectory()) {
 			throw new Error(wslDistro ? mainCopy("project.wslPathNotFound", { path: projectPath, distro: wslDistro }) : mainCopy("project.pathNotFound", { path: projectPath }));
 		}
-		const project = await projectStore.add(projectPath, undefined, wslDistro ? "wsl" : "windows");
+		const project = await placeNewProject(projectStore, await projectStore.add(projectPath, undefined, wslDistro ? "wsl" : "windows"), settingsStore.get());
 		void appLogger.info("project", "Project added via explorer context menu", { projectId: project.id, path: project.path, environment: wslDistro ? "wsl" : "windows" });
 		// 与重命名/删除一致：入库后广播可见项目清单，侧栏（含 LAN Web 端）立即刷新，否则新增项目不显示。
 		const visible = await getVisibleProjects();

@@ -738,7 +738,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 												<span className="flex min-w-0 items-baseline gap-2.5 overflow-hidden">
 													<span className="flex min-w-0 flex-[1_1_auto] items-center overflow-hidden whitespace-nowrap text-[var(--git-panel-fg)]">
 														<Twistie open={expanded} />
-														{commit.message}
+														<span className="min-w-0 flex-1 truncate">{commit.message}</span>
 													</span>
 													<span className="min-w-[48px] flex-[0_1_78px] truncate text-xs text-[var(--git-desc-fg)]">{commit.authorName}</span>
 												</span>

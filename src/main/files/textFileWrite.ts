@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { lstat, open, realpath, rename, rm, stat } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { assertTrustedStatSize, looksNonText, normalizeFileAccessError } from "./textFileRead";
 
@@ -7,12 +7,16 @@ const pendingWrites = new Map<string, Promise<void>>();
 const INSPECT_BUFFER_BYTES = 256 * 1024;
 
 /** 保留跟随链接写入目标的语义；同一目标顺序替换，失败不回退截断写。 */
-export async function writeTextFileGuarded(path: string, content: string): Promise<void> {
+export async function writeTextFileGuarded(path: string, content: string, expectedRevision?: string): Promise<void> {
 	try {
 		const key = writeQueueKey(resolve(path));
 		await enqueueWrite(key, async () => {
 			const target = await resolveWriteTarget(path);
-			const replace = async () => replaceFileAtomically(target, content, await inspectExisting(target));
+			const replace = async () => {
+				// 轮到真实目标的本次写入后才比较版本，包括经另一路径别名排队的保存。
+				if (expectedRevision !== undefined && (await localTextRevision(target)) !== expectedRevision) throw new Error("PROJECT_FILE_CHANGED");
+				await replaceFileAtomically(target, content, await inspectExisting(target));
+			};
 			// 先登记原路径以保调用顺序，再按真实目标合并别名，避免链接和目标各写各的。
 			if (writeQueueKey(target) === key) await replace();
 			else await enqueueWrite(writeQueueKey(target), replace);
@@ -54,6 +58,16 @@ async function resolveWriteTarget(path: string): Promise<string> {
 
 function isMissingPath(error: unknown): boolean {
 	return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+async function localTextRevision(path: string): Promise<string> {
+	try {
+		const bytes = await readFile(path);
+		return "sha256:" + createHash("sha256").update(bytes).digest("hex");
+	} catch (error) {
+		if (isMissingPath(error)) return "absent";
+		throw error;
+	}
 }
 
 /** 分块校验整份现有文件，避免只验文件头而漏掉后续非法字节，也不整读大文件。 */

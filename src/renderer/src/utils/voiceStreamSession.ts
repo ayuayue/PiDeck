@@ -65,13 +65,15 @@ export class VoiceStreamSession {
 	async finish(): Promise<void> {
 		if (this.settled) return;
 		const result = await this.api.finishStream(this.requestId);
-		this.settled = true;
+		if (this.settled) return;
 		if (!result.ok) {
+			this.settled = true;
 			// 已经有文本上屏时不再报错：那半句话该留下，重复提示只会盖住结果。
 			if (!this.span) this.deps.onError(result.error);
 			return;
 		}
 		this.write(result.text);
+		this.settled = true;
 	}
 
 	/** 用户取消：告诉主进程断开，本地不再接受任何回调。 */
@@ -98,7 +100,6 @@ export class VoiceStreamSession {
 	}
 
 	private discard(): boolean {
-		this.settled = true;
 		this.cancel();
 		this.deps.onStale();
 		return false;

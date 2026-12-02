@@ -91,7 +91,8 @@ it("契约字段与三处默认值/接线齐全（防半截实现）", () => {
 	const app = rendererAppSource;
 	assert.match(app, /stickyGroupHeaders=\{settings\.sidebarStickyGroupHeaders\s*===\s*true\}/, "App 按 === true 收窄传递（缺省 = 关闭）");
 
-	const appearance = read("src/renderer/src/components/app/settings/AppearanceTab.tsx");
+	// 侧栏五项设置（标题栏冻结/滚动条/两个步长/新建项目位置）已从外观 tab 抽成独立组件
+	const appearance = read("src/renderer/src/components/app/settings/SidebarListSettings.tsx");
 	assert.match(appearance, /anchor="appearance-sidebar-sticky-group-headers"/, "外观 tab 有开关行（锚点 slug）");
 	assert.match(appearance, /sidebarStickyGroupHeaders:\s*checked/, "开关行写入 sidebarStickyGroupHeaders 草稿字段");
 });

@@ -13,7 +13,8 @@ import { TextSelection } from "@tiptap/pm/state";
 import type { EditorView } from "@tiptap/pm/view";
 import { COMPOSER_PARAGRAPH_SEPARATOR } from "./plainTextCodec";
 
-const editorByDom = new WeakMap<HTMLElement, Editor>();
+type ComposerEditorRegistration = { editor: Editor; flushDraft?: () => void };
+const editorByDom = new WeakMap<HTMLElement, ComposerEditorRegistration>();
 
 /**
  * 光标是否已在「视觉边界」：dir="up" 表示上方没有视觉行，dir="down" 表示下方没有。
@@ -58,21 +59,28 @@ function syncSelectionFromDom(view: EditorView): void {
 	}
 }
 
-export function registerComposerTipTapEditor(dom: HTMLElement, editor: Editor | null): void {
-	if (editor) editorByDom.set(dom, editor);
+export function registerComposerTipTapEditor(dom: HTMLElement, editor: Editor | null, flushDraft?: () => void): void {
+	if (editor) editorByDom.set(dom, { editor, flushDraft });
 	else editorByDom.delete(dom);
 }
 
-export function resolveComposerTipTapEditor(root: HTMLElement | null): Editor | null {
+function resolveComposerRegistration(root: HTMLElement | null): ComposerEditorRegistration | null {
 	if (!root) return null;
 	const direct = editorByDom.get(root);
 	if (direct) return direct;
 	const pm = root.classList.contains("ProseMirror") ? root : root.querySelector<HTMLElement>(".ProseMirror");
-	if (pm) {
-		const fromPm = editorByDom.get(pm);
-		if (fromPm) return fromPm;
-	}
-	return null;
+	return (pm && editorByDom.get(pm)) || null;
+}
+
+export function resolveComposerTipTapEditor(root: HTMLElement | null): Editor | null {
+	return resolveComposerRegistration(root)?.editor ?? null;
+}
+
+/** 发送前同步已提交的编辑器正文，同时更新 hook 的回写基线，避免清空被旧草稿吞掉。 */
+export function flushComposerTipTapDraft(root: HTMLElement | null): void {
+	const registration = resolveComposerRegistration(root);
+	if (!registration || registration.editor.isDestroyed) return;
+	registration.flushDraft?.();
 }
 
 /** plain-text 偏移 → ProseMirror 文档位置（单段 hardBreak 与多段落两种文档形状都覆盖）。 */

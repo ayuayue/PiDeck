@@ -461,6 +461,24 @@ test("写入带修订指纹：盘上已被改过就拒绝，绝不静默覆盖�
 	}
 });
 
+test("concurrent project and absolute-path saves with the same revision have one winner", async () => {
+	const root = mkdtempSync(join(tmpdir(), "pideck-files-concurrent-revision-"));
+	try {
+		const file = join(root, "note.txt");
+		const target = { projectId: "project-1", relativePath: "note.txt" };
+		const { writeContentHandler } = createFilesIpc(root);
+		const revision = "sha256:" + createHash("sha256").update("original").digest("hex");
+		writeFileSync(file, "original");
+		const results = await Promise.allSettled([writeContentHandler({}, target, "project edit", undefined, revision), writeContentHandler({}, file, "path edit", { projectId: target.projectId }, revision)]);
+		const rejected = results.filter((result) => result.status === "rejected");
+		assert.equal(rejected.length, 1);
+		assert.match(rejected[0].reason.message, /PROJECT_FILE_CHANGED/);
+		assert.equal(readFileSync(file, "utf8"), results[0].status === "fulfilled" ? "project edit" : "path edit");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("files:directory-page treats a vanished subdirectory as empty, only a missing root as PROJECT_DIRECTORY_MISSING", async () => {
 	const fixture = mkdtempSync(join(tmpdir(), "pideck-files-directory-page-"));
 	const root = join(fixture, "project");

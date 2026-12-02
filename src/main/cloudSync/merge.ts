@@ -156,6 +156,21 @@ function bundleEquals(a: ResourceEntry | undefined, b: ResourceEntry | undefined
 	return bundleHash(a.bundle) === bundleHash(b.bundle);
 }
 
+/** Compare already-synced files; new selections are tracked by the manager. */
+export function hasLocalSyncFileChanges(base: PiDeckSyncIndexV1, local: PiDeckSyncIndexV1): boolean {
+	const previous = flattenIndex(base);
+	const current = flattenIndex(local);
+	for (const [id, ref] of current.sessions) {
+		const synced = previous.sessions.get(id);
+		if (synced && !hashEquals(ref, synced)) return true;
+	}
+	for (const [key, resource] of current.resources) {
+		const synced = previous.resources.get(key);
+		if (synced && !bundleEquals(resource, synced)) return true;
+	}
+	return false;
+}
+
 /**
  * 三路合并索引。choices 只作用于「双方都改且内容不同」的冲突实体；
  * 其余实体按 base 自动决定本地/远端。
@@ -235,9 +250,10 @@ export function mergeSyncIndexes(base: PiDeckSyncIndexV1 | null, local: PiDeckSy
 		const decision = decideSide(localRef, baseRef, remoteRef, hashEquals, hashEquals);
 		const label = localRef?.relativePath ?? remoteRef?.relativePath ?? sessionId;
 		if (decision === "local" || decision === "none") {
-			if (localRef) mergedSessions.set(sessionId, localRef);
-			else if (remoteRef) mergedSessions.set(sessionId, remoteRef); // local 删除、remote=base → 保留云端
-			if (decision === "local") transfers.sessionUpload.push(localRef!);
+			if (localRef) {
+				mergedSessions.set(sessionId, localRef);
+				if (decision === "local") transfers.sessionUpload.push(localRef);
+			} else if (remoteRef) mergedSessions.set(sessionId, remoteRef); // local 删除、remote=base → 保留云端
 		} else if (decision === "remote") {
 			if (remoteRef) mergedSessions.set(sessionId, remoteRef);
 			if (remoteRef) transfers.sessionDownload.push(remoteRef);
@@ -266,9 +282,10 @@ export function mergeSyncIndexes(base: PiDeckSyncIndexV1 | null, local: PiDeckSy
 		const decision = decideSide(localEntry, baseEntry, remoteEntry, bundleEquals, bundleEquals);
 		const label = localEntry?.bundle.relativePath ?? remoteEntry?.bundle.relativePath ?? key;
 		if (decision === "local" || decision === "none") {
-			if (localEntry) mergedResources.set(key, localEntry);
-			else if (remoteEntry) mergedResources.set(key, remoteEntry);
-			if (decision === "local") transfers.resourceUpload.push({ projectId: localEntry!.projectId, category: localEntry!.category, bundle: localEntry!.bundle });
+			if (localEntry) {
+				mergedResources.set(key, localEntry);
+				if (decision === "local") transfers.resourceUpload.push({ projectId: localEntry.projectId, category: localEntry.category, bundle: localEntry.bundle });
+			} else if (remoteEntry) mergedResources.set(key, remoteEntry);
 		} else if (decision === "remote") {
 			if (remoteEntry) {
 				mergedResources.set(key, remoteEntry);
@@ -399,7 +416,7 @@ export function mergeSyncIndexes(base: PiDeckSyncIndexV1 | null, local: PiDeckSy
 		projects: [...projectsById.values()].filter(
 			(project) =>
 				project.sessions?.length ||
-				(project.resources && (project.resources.prompts?.length || project.resources.skills?.length || project.resources.localExtensions?.length || project.resources.piSettings || project.resources.extensionSources?.length)) ||
+				(project.resources && (project.resources.prompts?.length || project.resources.skills?.length || project.resources.localExtensions?.length || project.resources.config?.length || project.resources.piSettings || project.resources.extensionSources?.length)) ||
 				project.catalogEntries?.length ||
 				(project.metadata && Object.keys(project.metadata).length > 0),
 		),

@@ -159,13 +159,9 @@ export function registerScratchPadIpc({ appLogger }: ScratchPadIpcDeps): void {
 		if (!draftPath) return { content: "", lastEditedAt: 0, cursorPosition: 0 };
 		// 任意路径读文件是越权通道：先校验 drafts 边界再读。
 		const safePath = resolveDraftPath(draftPath);
-		try {
-			const content = await readFile(safePath, "utf8");
-			const fileStat = await stat(safePath);
-			return { content, lastEditedAt: fileStat.mtimeMs, cursorPosition: 0 };
-		} catch {
-			return { content: "", lastEditedAt: 0, cursorPosition: 0 };
-		}
+		const content = await readFile(safePath, "utf8");
+		const fileStat = await stat(safePath);
+		return { content, lastEditedAt: fileStat.mtimeMs, cursorPosition: 0 };
 	});
 
 	/** 保存内容到指定草稿 */

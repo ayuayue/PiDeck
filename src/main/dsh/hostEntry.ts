@@ -99,8 +99,9 @@ async function main(): Promise<void> {
 	// 2) installHiddenConsolePatch：win32 子进程一律 windowsHide（CREATE_NO_WINDOW
 	//    无窗口可继承控制台）。sidecar 把 runner 改成 node.exe；无 sidecar 时
 	//    注入 NODE_OPTIONS preload；无 sidecar 时 runner 在私有窗口站上 AllocConsole。
-	// 3) installRunnerNodeModeEnv：把 ELECTRON_RUN_AS_NODE=1 写进 host 自己的
-	//    process.env。沙箱链路是 host → subprocess-local runner → windows-acl runner
+	// 3) installRunnerNodeModeEnv：在 Windows/Linux 把 ELECTRON_RUN_AS_NODE=1 写进
+	//    host 自己的 process.env；Linux systemd scope 的私有 runner 也用 process.execPath。
+	//    Windows 沙箱链路是 host → subprocess-local runner → windows-acl runner
 	//    的两级 electron.exe，第二级（ACL runner）的 env 由 dsh-subprocess-local 从
 	//    **host 进程环境**经 IPC 下发，spawn 补丁够不着；不置该变量它就以 GUI 模式跑
 	//    → 事件循环永不退出 → 每条沙箱命令挂满 120s 工具超时（2026-09-12 进程树实证，

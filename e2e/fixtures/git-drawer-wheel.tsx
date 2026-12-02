@@ -1,13 +1,18 @@
 import { createRoot } from "react-dom/client";
 import { Provider } from "jotai";
 import { GitDrawerHost, type GitDrawerApi } from "../../src/renderer/src/components/workspace/GitDrawerHost";
-import { GitStatus, type GitBranchInfo, type GitRepoInfo, type GitResourceGroups } from "../../src/shared/types";
+import { GitStatus, type CommitEntry, type GitBranchInfo, type GitRepoInfo, type GitResourceGroups } from "../../src/shared/types";
 import "../../src/renderer/src/styles.css";
 
 const params = new URLSearchParams(location.search);
 const multiple = params.get("mode") === "multiple";
 const count = Number(params.get("count") ?? 120);
 const height = Number(params.get("height") ?? 600);
+const width = Number(params.get("width") ?? 380);
+const history: CommitEntry[] =
+	params.get("history") === "long"
+		? [{ hash: "a".repeat(40), shortHash: "aaaaaaa", message: `fix: ${"很长的提交信息long-commit-subject-".repeat(30)}`, authorName: "long-author-name-".repeat(20), authorEmail: "author@example.test", authorDate: 1_700_000_000_000, parents: [], refNames: [`HEAD -> feature/${"long-branch-".repeat(30)}`], graph: [] }]
+		: [];
 const projectId = "git-drawer-wheel";
 const noop = async () => {};
 const branchInfo: GitBranchInfo = { current: "main", branches: ["main"] };
@@ -31,8 +36,8 @@ const gitApi: GitDrawerApi = {
 			return { path, displayPath, target: { projectId, relativePath: path }, status: GitStatus.UNTRACKED, letter: "U" };
 		}),
 	}),
-	commitLog: async () => [],
-	commitCount: async () => 0,
+	commitLog: async () => history,
+	commitCount: async () => history.length,
 	commitDetail: async () => null,
 	branchCompare: async () => ({ files: [], ahead: 0, behind: 0 }),
 	stage: noop,
@@ -63,7 +68,7 @@ const root = document.getElementById("root");
 if (!root) throw new Error("Missing fixture root");
 createRoot(root).render(
 	<Provider>
-		<div data-testid="git-drawer-fixture" style={{ width: 380, height }}>
+		<div data-testid="git-drawer-fixture" style={{ width, height }}>
 			<GitDrawerHost projectId={projectId} gitApi={gitApi} fallbackGitInfo={branchInfo} fallbackSwitchBranch={noop} fallbackCreateBranch={noop} onOpenCommitFileDiff={noop} onOpenWorkspaceFileDiff={noop} gitCapabilities={{ statusPoll: false, refsWatch: false, autoFetch: false }} />
 		</div>
 	</Provider>,

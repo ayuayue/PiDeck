@@ -6,12 +6,14 @@ import { systemIpcSource } from "./helpers/systemIpcSources.mjs";
 import { preloadSource } from "./helpers/preloadSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
 const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
 const streamdownChrome = readFileSync("src/renderer/src/styles/streamdownChrome.css", "utf8");
 const stylesEntry = readFileSync("src/renderer/src/styles.css", "utf8");
 const header = readFileSync("src/renderer/src/components/AppHeader.tsx", "utf8");
-const ipc = readFileSync("src/shared/ipc.ts", "utf8");
+// 窗口控件通道集中在 ipcWindowChannels.ts（ipc.ts 只做展开）；两处都要看。
+const ipc = [readFileSync("src/shared/ipc.ts", "utf8"), readFileSync("src/shared/ipcWindowChannels.ts", "utf8")].join("\n");
 const systemIpc = systemIpcSource;
 const preload = preloadSource;
 const brand = readFileSync("src/renderer/src/components/app/AppParts.tsx", "utf8");
@@ -125,6 +127,83 @@ test("toggle maximize tracks intent without stale isMaximized reads", () => {
 	assert.doesNotMatch(systemIpc, /win\.maximize\(\);\s*\n\s*return win\.isMaximized\(\)/);
 	// 渲染层禁止乐观翻转：否则会与主进程推送互踩
 	assert.doesNotMatch(header, /setMaximized\(\(current\)\s*=>\s*!current\)/);
+});
+
+test("native fullscreen drops every titlebar drag region", async () => {
+	// electron/electron#55100：mac 全屏下 drag 区里的 no-drag Tab 收到错位 pointermove → 起拖、click 丢失（要双击才切得动）。
+	// 全屏窗口拖不动，整片撤掉 drag 区；主进程推送 + 查询 → preload → hook 写 <html data-window-fullscreen> → CSS。
+	// 主进程：查询返回真实全屏态，进出全屏各推一次。其余主进程依赖与本契约无关，统一替身。
+	const inert = new Proxy(function inert() {}, { get: (_target, key) => (key === "then" ? undefined : inert), apply: () => inert, construct: () => inert });
+	const handlers = new Map();
+	const electron = { app: inert, ipcMain: { handle: (channel, fn) => handlers.set(channel, fn), on: () => undefined } };
+	const listeners = new Map();
+	const sent = [];
+	let fullScreen = true;
+	const win = {
+		isDestroyed: () => false,
+		isMaximized: () => false,
+		isFullScreen: () => fullScreen,
+		on: (event, fn) => listeners.set(event, fn),
+		webContents: { send: (channel, value) => sent.push([channel, value]) },
+	};
+	const loadMain = createTsSandbox({
+		stubs: { electron },
+		resolve: (specifier) => (specifier.startsWith("../") && !specifier.startsWith("../../shared/") ? inert : undefined),
+	});
+	const { ipcChannels } = loadMain("src/shared/ipc.ts");
+	const { registerSystemAppIpc } = loadMain("src/main/ipc/systemAppIpc.ts");
+	registerSystemAppIpc({ settingsStore: inert, piLocator: inert, appLogger: inert, agentManager: inert, getMainWindow: () => win, openExternalUrl: inert });
+	assert.equal(await handlers.get(ipcChannels.appWindowIsFullScreen)(), true);
+	fullScreen = false;
+	assert.equal(await handlers.get(ipcChannels.appWindowIsFullScreen)(), false);
+	listeners.get("enter-full-screen")();
+	listeners.get("leave-full-screen")();
+	assert.deepEqual(
+		sent.filter(([channel]) => channel === ipcChannels.appWindowFullScreenChanged),
+		[
+			["app:window-full-screen-changed", true],
+			["app:window-full-screen-changed", false],
+		],
+	);
+
+	// 渲染层：初始查询与推送都落到 <html> 的 data 属性，卸载时取消订阅并清掉标记。
+	const dataset = {};
+	let pushFullScreen;
+	let unsubscribed = false;
+	let cleanup;
+	const desktopApi = {
+		app: {
+			isWindowFullScreen: async () => true,
+			onWindowFullScreenChange: (fn) => {
+				pushFullScreen = fn;
+				return () => {
+					unsubscribed = true;
+				};
+			},
+		},
+	};
+	const loadRenderer = createTsSandbox({
+		stubs: { react: { useEffect: (effect) => (cleanup = effect()) }, "../desktopApi": { desktopApi } },
+		globals: { document: { documentElement: { dataset } } },
+	});
+	loadRenderer("src/renderer/src/hooks/useWindowFullScreenFlag.ts").useWindowFullScreenFlag();
+	await new Promise((done) => setImmediate(done));
+	assert.equal(dataset.windowFullscreen, "");
+	pushFullScreen(false);
+	assert.equal("windowFullscreen" in dataset, false);
+	pushFullScreen(true);
+	assert.equal(dataset.windowFullscreen, "");
+	cleanup();
+	assert.equal(unsubscribed, true);
+	assert.equal("windowFullscreen" in dataset, false);
+	assert.match(rendererAppSource, /useWindowFullScreenFlag\(\);/);
+	assert.match(preload, /isWindowFullScreen:/);
+	assert.match(preload, /onWindowFullScreenChange:/);
+	// CSS 只能按文本核对：三处 drag 声明都要覆盖，少一处全屏下该区域的 Tab/按钮仍会吃掉单击。
+	assert.match(foundation, /\.window-drag-layer \{[\s\S]*?-webkit-app-region:\s*drag;/);
+	assert.match(foundation, /:root\[data-window-fullscreen\] \.window-drag-layer,\s*\n:root\[data-window-fullscreen\] \.custom-titlebar-enabled \.list-toolbar,\s*\n:root\[data-window-fullscreen\] \.custom-titlebar-enabled \.session-tabs-bar \{\s*-webkit-app-region:\s*no-drag;/);
+	const dragSelectors = [...foundation.matchAll(/([^{}]+)\{[^{}]*-webkit-app-region:\s*drag;/g)].map((m) => m[1].trim().split("\n").pop().trim());
+	assert.deepEqual(dragSelectors, [".window-drag-layer", ".custom-titlebar-enabled .list-toolbar", ".custom-titlebar-enabled .session-tabs-bar"]);
 });
 
 test("window control hover uses solid hover surface", () => {

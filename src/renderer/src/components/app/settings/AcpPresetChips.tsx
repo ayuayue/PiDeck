@@ -149,6 +149,7 @@ export function AcpPresetChips(props: { onAdd: (preset: AcpToolPreset) => void }
 /** 预设 id → i18n 描述 key：静态字面量映射保证 t() 的 key 联合类型可收窄(模板字符串拼不出来)。 */
 const PRESET_DESC_KEYS: Record<AcpToolPreset["id"], Parameters<typeof t>[0]> = {
 	gemini: "acp.presetDesc.gemini",
+	antigravity: "acp.presetDesc.antigravity",
 	"claude-agent": "acp.presetDesc.claude-agent",
 	codex: "acp.presetDesc.codex",
 	kimi: "acp.presetDesc.kimi",
