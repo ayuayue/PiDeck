@@ -113,6 +113,9 @@ func (e *Engine) run(ctx context.Context, task Task) {
 			if latest.State != Configuring {
 				return ErrConflict
 			}
+			if latest.InputCommit != "" && p.BaseCommit != latest.InputCommit {
+				return errors.New("executor did not use the frozen workflow commit")
+			}
 			if p.SessionID == "" || p.Workspace == "" || p.BaseCommit == "" {
 				return errors.New("incomplete execution preparation")
 			}
@@ -188,6 +191,13 @@ func (e *Engine) Cancel(ctx context.Context, owner, id string) (Task, error) {
 	}
 	if task.State.Terminal() || task.State == Stopping {
 		return task, nil
+	}
+	if task.State == Pending {
+		task.State, task.Stopped = Cancelled, true
+		if err = e.change(ctx, task); err != nil {
+			return Task{}, err
+		}
+		return e.store.Get(ctx, owner, id)
 	}
 	task.State = Stopping
 	if err = e.change(ctx, task); err != nil {

@@ -198,7 +198,7 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 		worker.model.Set(modelInfo{ID: effective.Model, Provider: effective.Provider})
 		worker.thinking.Set(effective.Thinking)
 		worker.orchestrationPrompt = true
-		turnID := a.submitTurn(worker, task.Configuration.Requested.Prompt, nil, false)
+		turnID := a.submitTurn(worker, orchestration.ExecutionPrompt(task), nil, false)
 		worker.orchestrationPrompt = false
 		if turnID == "" {
 			finished <- orchestration.Result{Error: "worker prompt could not be submitted"}
@@ -272,7 +272,17 @@ func prepareDelegationWorkspace(ctx context.Context, dataDir string, task orches
 	if dirty != "" {
 		return "", "", errors.New("delegation requires a clean Git checkout; commit or stash changes first")
 	}
-	base, err := run("rev-parse", "HEAD")
+	revision := "HEAD"
+	if task.InputCommit != "" {
+		if len(task.InputCommit) != 40 && len(task.InputCommit) != 64 {
+			return "", "", errors.New("invalid frozen commit")
+		}
+		if _, err := hex.DecodeString(task.InputCommit); err != nil {
+			return "", "", err
+		}
+		revision = task.InputCommit
+	}
+	base, err := run("rev-parse", "--verify", revision+"^{commit}")
 	if err != nil {
 		return "", "", err
 	}

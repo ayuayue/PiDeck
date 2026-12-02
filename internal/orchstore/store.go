@@ -44,7 +44,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err = db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
 		return fail(err)
 	}
-	if version > 1 {
+	if version > 2 {
 		return fail(fmt.Errorf("orchestration store version %d is newer than this app", version))
 	}
 	for _, statement := range []string{
@@ -53,11 +53,13 @@ func Open(ctx context.Context, path string) (*Store, error) {
 		`CREATE INDEX IF NOT EXISTS tasks_grant ON tasks(owner,grant_id)`,
 		`CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state)`,
 		`CREATE TABLE IF NOT EXISTS profiles (project TEXT NOT NULL, id TEXT NOT NULL, revision INTEGER NOT NULL, body BLOB NOT NULL, PRIMARY KEY(project,id))`,
-		"PRAGMA user_version=1",
 	} {
 		if _, err = db.ExecContext(ctx, statement); err != nil {
 			return fail(err)
 		}
+	}
+	if err = migrateWorkflows(ctx, db); err != nil {
+		return fail(err)
 	}
 	if err = os.Chmod(path, 0600); err != nil {
 		return fail(err)
@@ -111,48 +113,16 @@ func (s *Store) Create(ctx context.Context, t orchestration.Task, maxActive, max
 	if !errors.Is(err, sql.ErrNoRows) {
 		return t, false, err
 	}
-	var count, active int
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE owner=? AND grant_id=?", t.Scope.Owner, t.Scope.Grant).Scan(&count); err != nil {
+	if err = admitGrant(ctx, tx, &t, 1, maxTasks); err != nil {
 		return t, false, err
 	}
-	// Unknown executions retain capacity until a later explicit reconciliation
-	// can establish termination. A restart is not evidence of process exit.
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE state NOT IN ('completed','failed','cancelled')").Scan(&active); err != nil {
+	if err = executionCapacity(ctx, tx, t.Scope.Project, maxActive); err != nil {
+		if errors.Is(err, orchestration.ErrCapacity) {
+			err = orchestration.ErrBudget
+		}
 		return t, false, err
 	}
-	var projectActive int
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM tasks WHERE state NOT IN ('completed','failed','cancelled') AND json_extract(body,'$.scope.project')=?", t.Scope.Project).Scan(&projectActive); err != nil {
-		return t, false, err
-	}
-	if count >= maxTasks || active >= maxActive || projectActive >= 2 {
-		return t, false, orchestration.ErrBudget
-	}
-	if count > 0 {
-		var first []byte
-		if err = tx.QueryRowContext(ctx, "SELECT body FROM tasks WHERE owner=? AND grant_id=? ORDER BY rowid LIMIT 1", t.Scope.Owner, t.Scope.Grant).Scan(&first); err != nil {
-			return t, false, err
-		}
-		previous, err := decode(first)
-		if err != nil {
-			return t, false, err
-		}
-		if previous.Scope.Project != t.Scope.Project {
-			return t, false, orchestration.ErrConflict
-		}
-		t.Scope.Deadline = previous.Scope.Deadline
-		if t.Deadline.After(t.Scope.Deadline) {
-			t.Deadline = t.Scope.Deadline
-		}
-	}
-	if !t.Deadline.After(time.Now()) {
-		return t, false, orchestration.ErrBudget
-	}
-	raw, err = json.Marshal(t)
-	if err != nil {
-		return t, false, err
-	}
-	_, err = tx.ExecContext(ctx, "INSERT INTO tasks(id,owner,grant_id,request_id,hash,revision,state,body) VALUES(?,?,?,?,?,?,?,?)", t.ID, t.Scope.Owner, t.Scope.Grant, t.Configuration.Requested.RequestID, t.Hash, t.Revision, t.State, raw)
-	if err != nil {
+	if err = insertTask(ctx, tx, t); err != nil {
 		return t, false, err
 	}
 	err = tx.Commit()
@@ -181,7 +151,7 @@ func (s *Store) Recover(ctx context.Context) error {
 		return err
 	}
 	defer tx.Rollback()
-	rows, err := tx.QueryContext(ctx, "SELECT body FROM tasks WHERE state NOT IN ('completed','failed','cancelled','outcome_unknown')")
+	rows, err := tx.QueryContext(ctx, "SELECT body FROM tasks WHERE state NOT IN ('completed','failed','cancelled','blocked','outcome_unknown')")
 	if err != nil {
 		return err
 	}
@@ -218,6 +188,9 @@ func (s *Store) Recover(ctx context.Context) error {
 		if _, err = tx.ExecContext(ctx, "UPDATE tasks SET state=?,revision=?,body=? WHERE id=?", t.State, t.Revision, raw, t.ID); err != nil {
 			return err
 		}
+	}
+	if err = recoverWorkflows(ctx, tx); err != nil {
+		return err
 	}
 	return tx.Commit()
 }

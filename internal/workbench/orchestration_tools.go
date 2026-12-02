@@ -128,6 +128,7 @@ type delegationCatalog struct {
 	Models    []modelInfo             `json:"cachedPiModels"`
 	Profiles  []orchestration.Profile `json:"profiles"`
 	Limits    string                  `json:"limits"`
+	Templates []string                `json:"workflowTemplates"`
 }
 type delegationProfileInput struct {
 	ID        string                  `json:"id"`
@@ -155,7 +156,7 @@ func (a *app) orchestrationServer(s *session) *mcp.Server {
 		if err != nil {
 			return nil, delegationCatalog{}, err
 		}
-		catalog := delegationCatalog{Backends: []string{"pi", "acp"}, Models: scope.models, Profiles: profiles, Limits: "4 active or unresolved tasks globally; 2 per project; 32 tasks per parent turn; max 60 minutes per grant. No automatic retries, merge, deletion, recursive delegation, or remote targets. ACP must expose its effective model."}
+		catalog := delegationCatalog{Templates: []string{"parallel_review", "sequential_review"}, Backends: []string{"pi", "acp"}, Models: scope.models, Profiles: profiles, Limits: "4 active or unresolved tasks globally; 2 per project; 32 tasks per parent turn; max 60 minutes per grant. No automatic retries, merge, deletion, recursive delegation, or remote targets. ACP must expose its effective model."}
 		for _, p := range readACPPresetList(a.acpDir()) {
 			catalog.Instances = append(catalog.Instances, delegationPreset{ID: p.ID, Name: p.Name})
 		}
@@ -217,5 +218,6 @@ func (a *app) orchestrationServer(s *session) *mcp.Server {
 		profile, err := store.SaveProfile(ctx, orchestration.Profile{ID: in.ID, Revision: in.Revision, Project: scope.scope.Project, Purpose: in.Purpose, Selection: in.Selection})
 		return nil, profile, err
 	})
+	a.addWorkflowTools(server, access)
 	return server
 }

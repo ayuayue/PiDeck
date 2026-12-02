@@ -34,7 +34,7 @@ const (
 )
 
 func (s State) Terminal() bool {
-	return s == Completed || s == Failed || s == Cancelled || s == Unknown
+	return s == Completed || s == Failed || s == Cancelled || s == Unknown || s == Blocked
 }
 
 // Selection uses backend-native model/option identifiers. Empty values inherit
@@ -84,6 +84,9 @@ type Task struct {
 	Hash          string        `json:"requestHash"`
 	State         State         `json:"state"`
 	Configuration Configuration `json:"configuration"`
+	WorkflowID    string        `json:"workflowId,omitempty"`
+	InputCommit   string        `json:"inputCommit,omitempty"`
+	Reports       []TaskReport  `json:"reports,omitempty"`
 	CreatedAt     time.Time     `json:"createdAt"`
 	UpdatedAt     time.Time     `json:"updatedAt"`
 	Deadline      time.Time     `json:"deadline"`

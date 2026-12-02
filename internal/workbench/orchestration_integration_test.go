@@ -53,7 +53,7 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 	}
 	screen.Post(func() { parent.turns.Set([]turn{{ID: "coordinator-turn", Status: chat.Running, Start: time.Now()}}) })
 	screen.Settle()
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	server := a.orchestrationServer(parent)
 	st, ct := mcp.NewInMemoryTransports()
@@ -160,6 +160,53 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 		}
 	})
 	screen.Settle()
+
+	// The workflow uses the same authenticated handlers and real ACP process
+	// adapter. Its summary cannot launch until both model-specific reviewers end.
+	decodeWorkflow := func(result *mcp.CallToolResult) orchestration.WorkflowStatus {
+		t.Helper()
+		data, marshalErr := json.Marshal(result.StructuredContent)
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
+		}
+		var status orchestration.WorkflowStatus
+		if unmarshalErr := json.Unmarshal(data, &status); unmarshalErr != nil {
+			t.Fatal(unmarshalErr)
+		}
+		return status
+	}
+	agent := func(model string) orchestration.AgentSpec {
+		return orchestration.AgentSpec{Selection: orchestration.Selection{Backend: "acp", Instance: "fake-delegation", Model: model}}
+	}
+	workflowRequest := orchestration.WorkflowRequest{RequestID: "parallel-reviews", Template: "parallel_review", Prompt: "Review source.txt", Reviewers: []orchestration.AgentSpec{agent("opus"), agent("sonnet")}, Summary: agent("opus"), TimeoutSeconds: 30}
+	workflow := decodeWorkflow(call("orchestration_workflow_start", workflowRequest))
+	if workflow.Run.ID == "" || len(workflow.Run.Nodes) != 3 {
+		t.Fatal("workflow did not reserve all steps")
+	}
+	if duplicate := decodeWorkflow(call("orchestration_workflow_start", workflowRequest)); duplicate.Run.ID != workflow.Run.ID {
+		t.Fatal("workflow retry created another set of agents")
+	}
+	screen.WaitUntil(15*time.Second, func() bool {
+		screen.Settle()
+		e, _, _ := a.orchestration.open()
+		workflow, err = e.WorkflowStatus(ctx, parent.ID, workflow.Run.ID)
+		return err != nil || workflow.Run.State.Terminal()
+	})
+	if err != nil || workflow.Run.State != orchestration.Completed {
+		t.Fatalf("workflow failed: %+v %v", workflow, err)
+	}
+	for i, child := range workflow.Tasks {
+		want := []string{"opus", "sonnet", "opus"}[i]
+		if child.State != orchestration.Completed || !child.Stopped || child.BaseCommit != workflow.Run.BaseCommit || child.Configuration.Effective.Model != want {
+			t.Fatalf("workflow step lost frozen input/model: %+v", child)
+		}
+	}
+	if summary := workflow.Tasks[2]; len(summary.Reports) != 2 || !strings.Contains(orchestration.ExecutionPrompt(summary), "hello") {
+		t.Fatal("summary did not receive dependency reports")
+	}
+	if durable := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: workflow.Run.ID})); durable.Run.State != orchestration.Completed {
+		t.Fatal("MCP workflow status diverged from durable state")
+	}
 
 	// Cancel a real child while it is awaiting human permission. The answer
 	// is never auto-approved, and a cancellation receipt is not completion.

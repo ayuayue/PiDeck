@@ -100,6 +100,26 @@ func TestDelegationWorkspaceIsolatesChangesAndRejectsDirtyInput(t *testing.T) {
 	if err != nil || string(original) != "original" || git("rev-parse", "HEAD") != head {
 		t.Fatal("worker changed the caller checkout")
 	}
+	// Later commits in the caller checkout must not change an admitted
+	// workflow's input. Each step materializes its original commit.
+	if err = os.WriteFile(filepath.Join(repo, "source.txt"), []byte("later commit"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	git("add", "source.txt")
+	git("commit", "-m", "later")
+	task.ID, task.InputCommit = "frozen", head
+	frozenTree, frozenBase, err := prepareDelegationWorkspace(ctx, data, task)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		cmd := exec.Command("git", "-C", repo, "worktree", "remove", "--force", frozenTree)
+		_ = cmd.Run()
+	})
+	frozen, err := os.ReadFile(filepath.Join(frozenTree, "source.txt"))
+	if err != nil || frozenBase != head || string(frozen) != "original" || git("rev-parse", "HEAD") == head {
+		t.Fatal("workflow step followed the caller's newer HEAD")
+	}
 	if err = os.WriteFile(filepath.Join(repo, "untracked.txt"), []byte("unsaved"), 0600); err != nil {
 		t.Fatal(err)
 	}
