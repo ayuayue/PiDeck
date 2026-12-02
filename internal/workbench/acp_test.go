@@ -29,6 +29,15 @@ func fakeACPConfigTable(changed string, value map[string]any) []map[string]any {
 		{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "sonnet",
 			"options": []map[string]string{{"value": "sonnet", "name": "Sonnet"}, {"value": "opus", "name": "Opus"}}},
 	}
+	if os.Getenv("PIDECK_FAKE_ACP_CODEX") == "1" {
+		table[0] = map[string]any{"id": "mode", "name": "Mode", "category": "mode", "type": "select", "currentValue": "agent",
+			"options": []map[string]string{
+				{"value": "read-only", "name": "Read-only"},
+				{"value": "workspace-write", "name": "Workspace access"},
+				{"value": "agent", "name": "Auto review"},
+				{"value": "agent-full-access", "name": "Full access"},
+			}}
+	}
 	if os.Getenv("PIDECK_FAKE_ACP_RICH") == "1" {
 		table = append(table, map[string]any{"id": "thought_level", "name": "Deep Thinking", "category": "thought_level",
 			"type": "select", "currentValue": "low",
@@ -106,13 +115,19 @@ func TestFakeACPAgent(t *testing.T) {
 			if os.Getenv("PIDECK_FAKE_ACP_BAD_OPTION") == "1" {
 				options = append(options, map[string]any{"id": "broken", "name": 42})
 			}
+			modes := map[string]any{"currentModeId": "ask", "availableModes": []map[string]string{
+				{"id": "ask", "name": "Ask", "description": "confirm first"},
+				{"id": "code", "name": "Code"},
+			}}
+			if os.Getenv("PIDECK_FAKE_ACP_CODEX") == "1" {
+				available := []map[string]string{}
+				for _, choice := range options[0]["options"].([]map[string]string) {
+					available = append(available, map[string]string{"id": choice["value"], "name": choice["name"]})
+				}
+				modes = map[string]any{"currentModeId": "agent", "availableModes": available}
+			}
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "id": msg.ID,
-				"result": map[string]any{"sessionId": "s1", "configOptions": options, "modes": map[string]any{
-					"currentModeId": "ask",
-					"availableModes": []map[string]string{
-						{"id": "ask", "name": "Ask", "description": "confirm first"},
-						{"id": "code", "name": "Code"},
-					}}}})
+				"result": map[string]any{"sessionId": "s1", "configOptions": options, "modes": modes}})
 		case "session/set_config_option":
 			var req struct {
 				ConfigID string          `json:"configId"`

@@ -254,3 +254,56 @@ func TestACPPresetWithoutBypassModeSaysSo(t *testing.T) {
 		t.Fatal("no notice when the agent has no bypass mode")
 	}
 }
+
+// Codex advertises the same permission presets through both ACP mode APIs.
+// Its full-access ID must be sent verbatim and win over remembered defaults.
+func TestACPCodexFullAccess(t *testing.T) {
+	if os.Getenv("PIDECK_FAKE_ACP") == "1" {
+		t.Skip("the helper process")
+	}
+	t.Setenv("PIDECK_FAKE_ACP", "1")
+	t.Setenv("PIDECK_FAKE_ACP_CODEX", "1")
+	for _, tc := range []struct {
+		name    string
+		options bool
+		bypass  bool
+	}{
+		{"config option", true, true},
+		{"session mode", false, true},
+		{"disabled", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := newStore(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.change(func(c *config) {
+				c.ACPChoices = map[string]acpPreference{"codex": {Mode: "agent", Values: map[string]string{"mode": "agent"}}}
+			})
+			a := &app{st: st}
+			c, sid, state := startFakeACP(t)
+			if !tc.options {
+				state.Options = nil
+			}
+			preset := acpPreset{ID: "codex", BypassPermissions: tc.bypass}
+			state, notice := a.applyACPAccess(c, preset, sid, state)
+			if notice != "" {
+				t.Fatalf("Codex offers full access, got notice %q", notice)
+			}
+			state = a.restoreACPChoices(c, preset.ID, sid, state, acpPinnedMode(state, preset))
+			want := "agent"
+			if tc.bypass {
+				want = "agent-full-access"
+			}
+			if state.CurrentModeID != want {
+				t.Fatalf("mode = %q, want %q", state.CurrentModeID, want)
+			}
+			if tc.options {
+				option := acpOptionByKind(state.Options, acpOptionMode)
+				if option == nil || option.CurrentValue.text() != want {
+					t.Fatalf("mode option = %+v, want %q", option, want)
+				}
+			}
+		})
+	}
+}

@@ -436,8 +436,8 @@ const acpNoBypassNotice = "这个 ACP 没有旁路权限档，预设里的旁路
 
 // acpBypassModes are the mode values that mean "stop asking", strongest
 // first. CodeBuddy's fullAccess also allows dangerous commands, so it wins
-// over bypassPermissions; Claude, Qoder and the rest name their own.
-var acpBypassModes = []string{"fullaccess", "bypasspermissions", "bypass_permissions", "bypass", "yolo"}
+// over bypassPermissions; Codex calls its unrestricted mode agent-full-access.
+var acpBypassModes = []string{"fullaccess", "agent-full-access", "bypasspermissions", "bypass_permissions", "bypass", "yolo"}
 
 // acpBypassChoice is the skip-approvals choice of a mode option, if the
 // agent offers one.
@@ -569,14 +569,17 @@ func acpBypassModeID(id string) bool {
 	return false
 }
 
-// acpPinnedMode is the option a preset's bypass pins: replaying an older
-// remembered mode over it would silently turn approvals back on.
+// acpPinnedMode identifies a preset's pinned bypass option, or its mode ID
+// when only session modes exist. Either prevents replaying an older mode.
 func acpPinnedMode(state acpModeState, preset acpPreset) string {
 	if !preset.BypassPermissions {
 		return ""
 	}
 	idx := acpModeOptionIndex(state.Options)
 	if idx < 0 {
+		if acpBypassModeID(state.CurrentModeID) {
+			return state.CurrentModeID
+		}
 		return ""
 	}
 	option := state.Options[idx]
