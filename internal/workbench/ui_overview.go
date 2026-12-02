@@ -74,24 +74,28 @@ func overviewSection(colors ui.Colors, head core.Node, rows ...core.Node) core.N
 // overviewLabel is a block's title: a small caps label, with the nodes that
 // follow it pushed to the row's end.
 func overviewLabel(colors ui.Colors, title string, trailing ...core.Node) core.Node {
-	children := []core.Node{core.Text{Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-		Style: core.Style{FontSize: 13, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)}}
+	children := []core.Node{ui.Tooltip{Text: title,
+		Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
+		Trigger: core.Text{Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+			Style: core.Style{FontSize: 13, FontWeight: ui.Semibold, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}}}
 	if len(trailing) > 0 {
-		children = append(children, core.View{Style: core.Style{FlexGrow: 1}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: 0}, Children: trailing})
+		children = append(children, core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter,
+			JustifyContent: core.JustifyEnd, Gap: 6, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: trailing})
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(20)},
-		Children: children}
+	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6,
+		MinHeight: core.Pt(20), MinWidth: core.Pt(0)}, Children: children}
 }
 
 // overviewAction is a quiet text control for a title row: no face until the
 // pointer is on it, so the block still reads as a label.
 func overviewAction(colors ui.Colors, label, testID string, onPress func()) core.Node {
-	return core.View{OnPress: func(core.PressEvent) { onPress() }, Role: core.RoleButton, Label: label, TestID: testID,
+	return base.Button{OnPress: func(core.PressEvent) { onPress() }, Label: label, TestID: testID,
 		StyleFunc: func() core.Style {
 			return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, MinHeight: core.Pt(28), Padding: core.Symmetric(4, 8),
-				CornerRadius: 6, Transition: viewkit.PressMotion, Hover: &core.Style{Background: colors.Hover()}, FocusVisible: &core.Style{Background: colors.Hover(), BorderWidth: 1, BorderColor: colors.Text()}}
-		}, Children: []core.Node{ui.Text(label, 12, ui.Medium, colors.Muted)}}
+				FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100), CornerRadius: 6, Transition: viewkit.PressMotion,
+				Hover: &core.Style{Background: colors.Hover()}, FocusVisible: &core.Style{Background: colors.Hover(), BorderWidth: 1, BorderColor: colors.Text()}}
+		}, Children: []core.Node{core.Text{Content: label, Style: core.Style{FontSize: 12, FontWeight: ui.Medium,
+			FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)}}}
 }
 
 // overviewMeter is a thin bar of fill, from 0 to 1, in tint.
