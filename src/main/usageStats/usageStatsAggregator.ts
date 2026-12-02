@@ -140,34 +140,13 @@ function addToDayProject(map: Map<string, UsageDayProjectSlice>, project: string
 	slice.turns += 1;
 }
 
-/** 合并两个单日模型桶（增量合并用）。 */
-function mergeDayModelMaps(base: Map<string, UsageDayModelSlice>, delta: Map<string, UsageDayModelSlice>): UsageDayModelSlice[] {
-	const merged = new Map(base);
-	for (const [key, slice] of delta) {
-		const existing = merged.get(key);
-		if (existing) {
-			existing.tokens += slice.tokens;
-			existing.cost += slice.cost;
-			existing.turns += slice.turns;
-		} else {
-			merged.set(key, slice);
-		}
-	}
-	return [...merged.values()].sort((a, b) => b.tokens - a.tokens);
-}
-
-/** 合并两个单日项目桶（增量合并用）。 */
-function mergeDayProjectMaps(base: Map<string, UsageDayProjectSlice>, delta: Map<string, UsageDayProjectSlice>): UsageDayProjectSlice[] {
-	const merged = new Map(base);
-	for (const [key, slice] of delta) {
-		const existing = merged.get(key);
-		if (existing) {
-			existing.tokens += slice.tokens;
-			existing.cost += slice.cost;
-			existing.turns += slice.turns;
-		} else {
-			merged.set(key, slice);
-		}
+/** 查询合并两个来源的缓存时，重叠的条目必须生成新对象。 */
+function mergeDaySlices<T extends Pick<ProviderSlice, "tokens" | "cost" | "turns">>(base: T[], delta: T[], keyOf: (slice: T) => string): T[] {
+	const merged = new Map(base.map((slice) => [keyOf(slice), slice]));
+	for (const slice of delta) {
+		const key = keyOf(slice);
+		const previous = merged.get(key);
+		merged.set(key, previous ? { ...previous, tokens: previous.tokens + slice.tokens, cost: previous.cost + slice.cost, turns: previous.turns + slice.turns } : slice);
 	}
 	return [...merged.values()].sort((a, b) => b.tokens - a.tokens);
 }
@@ -310,24 +289,13 @@ export function mergeIntermediates(base: UsageStatsIntermediate, delta: UsageSta
 			dayMap.set(d.day, d);
 			continue;
 		}
-		const byProvider = new Map(existing.byProvider.map((p) => [p.provider, p]));
-		for (const p of d.byProvider) {
-			const ep = byProvider.get(p.provider);
-			if (ep) {
-				ep.tokens += p.tokens;
-				ep.cost += p.cost;
-				ep.turns += p.turns;
-			} else {
-				byProvider.set(p.provider, p);
-			}
-		}
 		dayMap.set(d.day, {
 			day: d.day,
 			totals: mergeTotals(existing.totals, d.totals),
 			sessions: [...new Set([...existing.sessions, ...d.sessions])],
-			byProvider: [...byProvider.values()].sort((a, b) => b.tokens - a.tokens),
-			byModel: mergeDayModelMaps(new Map(existing.byModel.map((m) => [m.model, m])), new Map(d.byModel.map((m) => [m.model, m]))),
-			byProject: mergeDayProjectMaps(new Map(existing.byProject.map((p) => [p.project, p])), new Map(d.byProject.map((p) => [p.project, p]))),
+			byProvider: mergeDaySlices(existing.byProvider, d.byProvider, (slice) => slice.provider),
+			byModel: mergeDaySlices(existing.byModel, d.byModel, (slice) => slice.model),
+			byProject: mergeDaySlices(existing.byProject, d.byProject, (slice) => slice.project),
 		});
 	}
 
