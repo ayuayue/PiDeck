@@ -88,14 +88,14 @@ func (a *app) emptyChat(s *session, composer core.Node, editor *core.Ref, column
 func starterPrompts(s *session, editor *core.Ref, column func() core.Length) core.Node {
 	hasDraft := func() bool { return s.draft.Get() != "" }
 	button := func(id, title, prompt string) core.Node {
-		return ui.Button{Text: title, Variant: ui.ButtonGhost, TestID: "chat-starter-" + id, Disabled: hasDraft,
-			Style:     core.Style{Height: core.Pt(32), MaxWidth: core.Pct(100), CornerRadius: 8},
-			TextStyle: core.Style{FontSize: 14, LineHeight: 20}, OnPress: func() {
+		return viewkit.WrappingButton(ui.Button{Text: title, Variant: ui.ButtonGhost, TestID: "chat-starter-" + id, Disabled: hasDraft,
+			Style:     core.Style{MinHeight: core.Pt(viewkit.PanelControlSize), MaxWidth: core.Pct(100), CornerRadius: 8},
+			TextStyle: core.Style{FontSize: 14, LineHeight: viewkit.PanelLineHeight}, OnPress: func() {
 				if s.draft.GetUntracked() == "" {
 					s.draft.Set(prompt)
 					editor.Focus()
 				}
-			}}
+			}})
 	}
 	return core.View{TestID: "chat-starter-prompts",
 		Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyStart, Gap: 4,
