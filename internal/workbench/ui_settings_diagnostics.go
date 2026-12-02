@@ -125,21 +125,32 @@ func (a *app) askStopProcess(p procInfo) {
 
 // diagCrashGroup is the last crash, if there is one.
 func (a *app) diagCrashGroup() core.Node {
-	if path, at, ok := crashlog.Latest(a.dataDir); ok {
-		return setGroup("崩溃",
-			setRow("最近崩溃", at.Format("2006-01-02 15:04:05")+" · "+filepath.Base(path),
-				core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
-					ui.Button{Text: apptext.T("查看"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "crash-view",
-						OnPress: func() { a.openEditorFile(filepath.Dir(path), path) }},
-					ui.Button{Text: apptext.T("打开目录"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "crash-dir",
-						OnPress: func() { a.openResourcesDir(crashlog.Dir(a.dataDir)) }},
-				}}),
-			setDivider(),
-			setRow("崩溃日志", fmt.Sprintf("共 %d 个文件；panic 时自动写入数据目录的 crashes/。", crashlog.Count(a.dataDir)), nil),
-		)
-	}
-	return setGroup("崩溃",
-		setRow("崩溃日志", "还没有崩溃记录；panic 时自动写到数据目录的 crashes/。", nil))
+	return core.Func(func(cx *core.Scope) core.Node {
+		snapshot := core.NewSignal(cx, (*crashSnapshot)(nil))
+		loadCrashSnapshot(cx, a.dataDir, func(next crashSnapshot) { snapshot.Set(&next) })
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			a.langRev.Get()
+			info := snapshot.Get()
+			if info == nil {
+				return setGroup("崩溃", ui.Text(apptext.T("正在读取…"), 12, ui.Regular, ui.ColorsOf(cx).Muted))
+			}
+			if path, at := info.path, info.at; path != "" {
+				return setGroup("崩溃",
+					setRow("最近崩溃", at.Format("2006-01-02 15:04:05")+" · "+filepath.Base(path),
+						core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+							ui.Button{Text: apptext.T("查看"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "crash-view",
+								OnPress: func() { a.openEditorFile(filepath.Dir(path), path) }},
+							ui.Button{Text: apptext.T("打开目录"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "crash-dir",
+								OnPress: func() { a.openResourcesDir(crashlog.Dir(a.dataDir)) }},
+						}}),
+					setDivider(),
+					setRow("崩溃日志", fmt.Sprintf("共 %d 个文件；panic 时自动写入数据目录的 crashes/。", info.count), nil),
+				)
+			}
+			return setGroup("崩溃",
+				setRow("崩溃日志", "还没有崩溃记录；panic 时自动写到数据目录的 crashes/。", nil))
+		})
+	})
 }
 
 // diagActions are the things a bug report and a log needs.
