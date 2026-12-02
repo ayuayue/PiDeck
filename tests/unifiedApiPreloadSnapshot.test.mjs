@@ -2,9 +2,8 @@
  * F8 · preload 暴露面快照守卫（TEST-PLAN §F8，6 例=4 正+2 负）。
  *
  * 捕获 src/preload/index.ts 经 contextBridge 实际暴露的 piDesktop API，对
- * 83 命名空间清单与每命名空间方法清单做 sha256 快照（A10：暴露面零变化），
- * 并核对数量锚点（sessions 117 / config 53 / git 61 / app 32）与订阅形态。
- * 并核对数量锚点（sessions 117 / config 53 / git 64 / app 32）与订阅形态。
+ * 86 命名空间清单与每命名空间方法清单做 sha256 快照（A10：暴露面零变化），
+ * 并核对数量锚点（sessions 122 / config 55 / git 71 / app 34）与订阅形态。
  * 摘要来源：T7 只读探针实测（2026-10-14；2026-10-16 合并刷新随 dev 演进重算：
  * yaoPrompts 方法与 sessions.searchContent、skillHub.onInstallProgress 入场，命名空间数不变；
  * 2026-10-17 再刷新：files.searchContent（file-index 工作区文件内容检索）入场，命名空间/方法数锚点不变；
@@ -78,7 +77,9 @@ const NS_LIST_SHA256 = "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79
 // #520：sessions 新增安全分享 prepare/save/release 三个方法，其他命名空间不变。
 // #546：sessions 新增 gtdState / gtdPatch（GTD 分诊账本），其他命名空间不变。
 // Cmd/Ctrl+W 新增 terminal.liveCount，统计当前工作区实例的存活终端；其余暴露面不变。
-const FULL_METHODS_SHA256 = "1368f8ef006abff70bb1979ad0af99214228e5802a3b1363528311f71f3e0bcf";
+// 2026-12-02：app 新增 isWindowFullScreen / onWindowFullScreenChange（32→34），
+// 对应原生全屏查询/推送；剔除这两方法后的摘要与旧快照一致，其余暴露面不变。
+const FULL_METHODS_SHA256 = "8e6842ade74c18ef52847c599779e6e7b6419c7cfc7b6add58f87947ab8a21f9";
 const NAMESPACE_COUNT = 86;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -122,7 +123,7 @@ const api = capturePreloadApi();
 const namespaces = sortedKeys(api);
 const methodLines = namespaces.map((ns) => `${ns}=${sortedKeys(api[ns]).join(",")}`);
 
-test("F8-1 preload 顶层命名空间数 === 84 且排序清单摘要零漂移", () => {
+test("F8-1 preload 顶层命名空间数 === 86 且排序清单摘要零漂移", () => {
 	assert.equal(namespaces.length, NAMESPACE_COUNT, `命名空间数 ${namespaces.length} ≠ ${NAMESPACE_COUNT}`);
 	assert.equal(sha256(namespaces.join(",")), NS_LIST_SHA256, "命名空间清单摘要漂移：preload 暴露面发生变化（A10 红线）");
 });
@@ -131,11 +132,11 @@ test("F8-2 每命名空间排序方法清单摘要零漂移", () => {
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
 });
 
-test("F8-3 数量锚点：sessions 122 / config 55 / git 71 / app 32", () => {
+test("F8-3 数量锚点：sessions 122 / config 55 / git 71 / app 34", () => {
 	assert.equal(Object.keys(api.sessions).length, 122, "sessions 方法数漂移");
 	assert.equal(Object.keys(api.config).length, 55, "config 方法数漂移");
 	assert.equal(Object.keys(api.git).length, 71, "git 方法数漂移");
-	assert.equal(Object.keys(api.app).length, 32, "app 方法数漂移");
+	assert.equal(Object.keys(api.app).length, 34, "app 方法数漂移");
 });
 
 test("F8-4 订阅形态：全部 on* 方法调用返回退订函数", () => {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { SESSION_ID, createDeferred, createSendHarness } from "./helpers/sessionSendHarness.mjs";
 
 /**
  * Batch 2A: Lazy Session activation invariants.
@@ -10,9 +11,9 @@ import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
  * These tests verify that the frozen architecture preserves the rule:
  * "打开/切换 Session 不启动 Agent；首次发送消息才激活 runtime。"
  *
- * They validate behavioral contracts in source files; they do NOT
- * mock Jotai stores or run React. If a test fails, it means the
- * frozen architecture's source code no longer enforces the invariant.
+ * Source guards protect lazy opening and binding boundaries; send-state cases
+ * execute the production hook against real Jotai atoms with deferred delivery,
+ * checking activation, pending-message identity and successful settlement.
  */
 
 // ── source files ──
@@ -167,8 +168,8 @@ test("sendSessionPrompt binds runtime after successful prompt send", () => {
 	assert.match(body, /requestId = crypto\.randomUUID\(\)/);
 	assert.match(body, /options\.sendPrompt\(\{/);
 
-	// When no runtimeAgentId exists, send state = "activating"
-	assert.match(body, /status:\s*runtimeAgentId\s*\?\s*"sending"\s*:\s*"activating"/);
+	// Both dispatch paths share the publisher; its agent argument controls activation state.
+	assert.match(body, /status:\s*agentId\s*\?\s*"sending"\s*:\s*"activating"/);
 
 	// After send, bindRuntime is called with result
 	assert.match(body, /bindRuntime\(\{/);
@@ -194,16 +195,35 @@ test("hasComposerSubmission correctly rejects empty messages", () => {
 	assert.match(body, /images\?\.length/);
 });
 
-test("sendSessionPrompt without runtime binding shows activating send state", () => {
-	const body = returnedFunctionBody("sendSessionPrompt", sessionSendSource);
-
-	// Verify the activating/sending branch exists
-	assert.match(body, /status:\s*runtimeAgentId\s*\?\s*"sending"\s*:\s*"activating"/);
-	assert.match(body, /requestId/);
-
-	// After accepted result, idle state is restored
-	assert.match(body, /"idle"/);
-});
+for (const bound of [false, true]) {
+	test(`sendSessionPrompt ${bound ? "with" : "without"} runtime binding publishes ${bound ? "sending" : "activating"} until delivery`, async () => {
+		const started = createDeferred();
+		const delivery = createDeferred();
+		const harness = createSendHarness({
+			sessionId: SESSION_ID,
+			sendPrompt: () => {
+				started.resolve();
+				return delivery.promise;
+			},
+		});
+		const { store, atoms } = harness;
+		if (bound) store.set(atoms.bindSessionRuntimeAtom, { sessionId: SESSION_ID, agentId: "agent-1", runtimeGeneration: 1 });
+		const pending = harness.send();
+		await started.promise;
+		const state = store.get(atoms.sessionSendStateByIdAtom)[SESSION_ID];
+		assert.equal(state.status, bound ? "sending" : "activating");
+		assert.equal(state.requestId, "request-1");
+		const messages = store.get(atoms.sessionMessagesCacheAtom)[SESSION_ID].messages;
+		assert.equal(messages.length, 1);
+		assert.equal(messages[0].meta.pendingUserMessage, true);
+		assert.equal(messages[0].meta.requestId, state.requestId);
+		delivery.resolve({ accepted: true, agentId: "agent-1", runtimeGeneration: 1 });
+		await pending;
+		assert.equal(store.get(atoms.sessionSendStateByIdAtom)[SESSION_ID], undefined);
+		assert.equal(store.get(atoms.currentSessionSendStateAtom).status, "idle");
+		assert.equal(store.get(atoms.sessionRuntimeByIdAtom)[SESSION_ID].agentId, "agent-1");
+	});
+}
 
 // ════════════════════════════════════════════════════════════════════
 // 3. Session identity protection during fast switching

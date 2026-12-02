@@ -93,9 +93,11 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
  *   每个动作一枚 main 签发、按 (窗口, 项目, 动作, 仓库) 绑定的令牌；helper 未声明能力时不签发，入口缺席。
  */
 // browser:stage-html-preview 接收已读取的 HTML 内容，返回隔离浏览器的快照地址。
-const CHANNEL_TOTAL = 868;
+// 2026-12-02：原生全屏查询与状态推送入场（868→870）；撤掉全屏标题栏拖拽区，避免 Tab 点击丢失。
+// 仅新增 appWindowIsFullScreen / appWindowFullScreenChanged，无旧通道删除或改值，前缀数不变。
+const CHANNEL_TOTAL = 870;
 const PREFIX_COUNT = 96;
-const CHANNEL_DIGEST = "db432f0d4da8d88b9985367faf134a508928ac21df102d7752bfa58646a9cdff";
+const CHANNEL_DIGEST = "26c060507b2955bec09ac59628e612c6af369105382efd67fcbc4a6f243d2c3c";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -142,6 +144,8 @@ test("F3-7 agentEventTags 单独锚定：8 个标签 + 摘要（与 ipcChannels 
 test("F3-5 锚点抽查：appGetChannel=update:get-channel、sessionsRuntimeEvent=sessions:runtime-event、git=69、enhance=3", () => {
 	assert.equal(ipcChannels.appGetChannel, "update:get-channel");
 	assert.equal(ipcChannels.sessionsRuntimeEvent, "sessions:runtime-event");
+	assert.equal(ipcChannels.appWindowIsFullScreen, "app:window-is-full-screen");
+	assert.equal(ipcChannels.appWindowFullScreenChanged, "app:window-full-screen-changed");
 	const countByPrefix = (prefix) => values.filter((value) => value.startsWith(`${prefix}:`)).length;
 	assert.equal(countByPrefix("git"), 69);
 	assert.equal(countByPrefix("enhance"), 3);
