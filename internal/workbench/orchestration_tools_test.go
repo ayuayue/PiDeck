@@ -7,6 +7,8 @@ package workbench
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -17,7 +19,17 @@ import (
 
 func orchestrationFixture(t *testing.T) (*app, *nsgotest.App, *session, *session, *session) {
 	t.Helper()
-	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("PIDECK_V2_HOME", home)
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	if err := os.WriteFile(filepath.Join(home, "config.json"), []byte(`{"version":1,"scanPi":false,"telemetryEnabled":false,"autoModelCatalog":false}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Scope cleanup runs first; finish its queued persistence before TempDir
+	// removes the app data directory, including on Windows.
+	t.Cleanup(configWrites.Wait)
+	t.Cleanup(sessionDraftWrites.Wait)
+	t.Cleanup(acpArchiveWrites.Wait)
 	var a *app
 	var parent, worker, foreign *session
 	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
@@ -33,6 +45,7 @@ func orchestrationFixture(t *testing.T) (*app, *nsgotest.App, *session, *session
 		return core.View{}
 	})
 	t.Cleanup(a.closeDiag)
+	t.Cleanup(a.orchestration.close)
 	return a, screen, parent, worker, foreign
 }
 
