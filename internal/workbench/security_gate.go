@@ -9,9 +9,6 @@ package workbench
 import (
 	"encoding/json"
 	"path/filepath"
-
-	"example.com/pideck/internal/apptext"
-	"github.com/nsgo-dev/nsgo/ui"
 )
 
 const securityPolicyFile = "security-policy.json"
@@ -118,14 +115,6 @@ func securityPolicyJSON(level string) ([]byte, error) {
 	}, "", "  ")
 }
 
-// writeSecurityPolicy writes the snapshot and returns its path, "" on failure.
-func (a *app) writeSecurityPolicy() string {
-	if a == nil {
-		return ""
-	}
-	return writeSecurityPolicyFile(a.dataDir, a.securityLevelID())
-}
-
 func writeSecurityPolicyFile(dir, level string) string {
 	if dir == "" {
 		return ""
@@ -139,22 +128,4 @@ func writeSecurityPolicyFile(dir, level string) string {
 		return ""
 	}
 	return path
-}
-
-// setSecurityLevel changes the level, writes the snapshot, and lets running
-// sessions pick it up on their next tool call.
-func (a *app) setSecurityLevel(level string) {
-	if _, ok := securityLevels[level]; !ok {
-		return
-	}
-	previous := a.cfg.SecurityLevel
-	a.cfg.SecurityLevel = level
-	path := a.writeSecurityPolicy()
-	if path == "" {
-		a.cfg.SecurityLevel = previous
-		a.toast(ui.ToastError, apptext.T("安全策略保存失败"), apptext.T("策略快照没有写入，扩展仍按上一份文件执行。"))
-		return
-	}
-	securityPolicyPath = path
-	a.updateGeneralSettings(func(c *config) { c.SecurityLevel = level })
 }

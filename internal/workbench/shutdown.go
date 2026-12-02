@@ -8,6 +8,7 @@ func Shutdown() {
 	closeAllACP()
 	acpArchiveWrites.Wait()
 	closeAllTerminals()
+	securityPolicyWrites.Wait()
 	flushConfigAtExit()
 	configWrites.Wait()
 	favoriteWrites.Wait()
