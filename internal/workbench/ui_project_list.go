@@ -317,18 +317,12 @@ func visiblePage(n int) int {
 	return n
 }
 
-// projectSessionTotal counts a project's sessions, pi's own included and
-// duplicates by id once.
-func projectSessionTotal(ws *workspace) int {
-	seen := map[string]struct{}{}
-	for _, list := range []*core.Signal[[]*session]{ws.Sessions, ws.Pi} {
-		for _, s := range list.Get() {
-			if s != nil {
-				seen[s.ID] = struct{}{}
-			}
-		}
-	}
-	return len(seen)
+// projectSessionTotal counts the sessions eligible for the project's list,
+// before search and paging, using the same archive and duplicate rules.
+func (a *app) projectSessionTotal(ws *workspace) int {
+	_ = a.archiveRev.Get()
+	pinned, rest := a.projectSessions(ws)
+	return len(pinned) + len(rest)
 }
 
 // projectCount is a project's session count, pulsing while pi's history is
@@ -342,7 +336,7 @@ func (a *app) projectCount(ws *workspace) core.Node {
 				Children: []core.Node{ui.SkeletonBlock{Width: core.Pt(13), Height: core.Pt(8)}}}
 		}
 		return core.View{TestID: "project-count", Children: []core.Node{
-			core.Text{Content: fmt.Sprint(projectSessionTotal(ws)), Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11},
+			core.Text{Content: fmt.Sprint(a.projectSessionTotal(ws)), Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11},
 				StyleFunc: ui.Colored(colors.Faint)}}}
 	})
 }

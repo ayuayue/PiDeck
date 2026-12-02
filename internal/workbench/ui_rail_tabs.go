@@ -233,6 +233,7 @@ func (a *app) railActivityLive() core.Node {
 // is, so the chats start with the block that belongs to the list.
 func (a *app) railChats() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		_ = a.archiveRev.Get()
 		colors := ui.ColorsOf(cx)
 		ws := a.chatWorkspace()
 		var pinned, rest []*session
@@ -298,7 +299,7 @@ func (a *app) chatHeader(ws *workspace) core.Node {
 		colors := ui.ColorsOf(cx)
 		total := 0
 		if ws != nil {
-			total = projectSessionTotal(ws)
+			total = a.projectSessionTotal(ws)
 		}
 		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6,
 			Padding: core.Edges{Top: 4, Right: 4, Bottom: 2, Left: 8}}, Children: []core.Node{

@@ -54,6 +54,7 @@ func TestProjectSessionPaging(t *testing.T) {
 	}
 
 	app := nsgotest.Start(t, Root, nsgotest.Size(1320, 860))
+	app.WaitFor("id:project-row", 10*time.Second)
 	app.Press("id:project-row")
 	waitCount := func(want int) {
 		t.Helper()
@@ -104,6 +105,7 @@ func TestProjectLoadingSkeleton(t *testing.T) {
 		return built.view()
 	}
 	screen := nsgotest.Start(t, root, nsgotest.Size(1320, 860))
+	screen.WaitFor("id:project-row", 10*time.Second)
 	screen.Press("id:project-row")
 	screen.Advance(350 * time.Millisecond)
 	if built == nil {
@@ -128,7 +130,7 @@ func TestProjectLoadingSkeleton(t *testing.T) {
 	if got := len(screen.Query("id:session-row")); got != 2 {
 		t.Fatalf("session rows = %d, want 2", got)
 	}
-	if got := projectSessionTotal(ws); got != 2 {
+	if got := built.projectSessionTotal(ws); got != 2 {
 		t.Fatalf("project total = %d, want 2", got)
 	}
 }

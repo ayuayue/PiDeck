@@ -53,6 +53,7 @@ func (a *app) activityRow(item activityItem, colors ui.Colors) core.Node {
 // of recentPageSize at a time out of at most recentLimit.
 func (a *app) railRecent() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
+		_ = a.archiveRev.Get()
 		colors := ui.ColorsOf(cx)
 		query := strings.ToLower(strings.TrimSpace(a.filter.Get()))
 		list := a.recentSessions(query)
