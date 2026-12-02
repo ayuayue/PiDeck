@@ -12,6 +12,7 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui"
+	"github.com/nsgo-dev/nsgo/ui/chat"
 )
 
 func startFileProjectApp(t *testing.T) (*app, *nsgotest.App, string, string) {
@@ -117,7 +118,7 @@ func TestFileTreeDropsPreviousProjectRows(t *testing.T) {
 func TestFileDrawerSessionChangesStayInTheirProject(t *testing.T) {
 	a, screen, first, second := startFileProjectApp(t)
 	screen.Post(func() {
-		a.active().turns.Set([]turn{{Steps: []turnStep{{Tools: []toolRun{{Action: "编辑", Detail: "shared.txt", Added: 1}}}}}})
+		a.active().turns.Set([]turn{{Steps: []turnStep{{Tools: []toolRun{{Action: "编辑", Detail: "shared.txt", Added: 1, Status: chat.Completed}}}}}})
 	})
 	screen.Settle()
 	screen.Press("id:files-scope-session")
