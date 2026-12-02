@@ -84,6 +84,45 @@ test("detectAcpPreset 本地命令 code=0 → installed 带版本", async () => 
 	assert.deepEqual([...calls[0].args], ["--version"]);
 });
 
+for (const scenario of [
+	{ name: "已安装", output: "agy 1.5.1\n", code: 0, state: "installed", version: "1.5.1" },
+	{ name: "命令不存在", error: "ENOENT", state: "missing" },
+	{ name: "非零退出且有错误输出", output: "agy: command not found\n", code: 1, state: "missing" },
+]) {
+	test(`Antigravity 检测${scenario.name}：只运行版本探测，不启动 ACP 或登录`, async () => {
+		const { deps, calls } = makeDeps(() => {
+			const proc = fakeProc();
+			queueMicrotask(() => {
+				if (scenario.error) {
+					proc.emit("error", new Error(scenario.error));
+					return;
+				}
+				proc.stdout.emit("data", Buffer.from(scenario.output));
+				proc.emit("exit", scenario.code);
+			});
+			return proc;
+		});
+		const status = await lifecycle.detectAcpPreset(deps, getPreset("antigravity"));
+		assert.equal(status.presetId, "antigravity");
+		assert.equal(status.state, scenario.state);
+		assert.equal(status.version, scenario.version);
+		assert.equal(calls.length, 1);
+		assert.equal(calls[0].command, "agy");
+		assert.deepEqual([...calls[0].args], ["--version"]);
+		assert.equal(calls[0].options.timeout, 8000);
+	});
+}
+
+test("Antigravity 不提供 npm 安装或卸载入口", async () => {
+	const { deps, calls } = makeDeps(() => {
+		assert.fail("手动安装预设不得触发安装进程");
+	});
+	for (const action of ["install", "uninstall"]) {
+		await assert.rejects(() => lifecycle.runNpmGlobalAction(deps, getPreset("antigravity"), action), /not npm-installable/);
+	}
+	assert.equal(calls.length, 0);
+});
+
 test("detectAcpPreset 进程启动失败(error) → missing", async () => {
 	const { deps } = makeDeps(() => {
 		const proc = fakeProc();

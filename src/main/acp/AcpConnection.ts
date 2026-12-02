@@ -289,7 +289,7 @@ export class AcpConnection extends EventEmitter {
 			this.respond(message.id, result ?? {});
 		} catch (error) {
 			const message_ = error instanceof Error ? error.message : String(error);
-			this.respondError(message.id, JSON_RPC_INTERNAL_ERROR, message_);
+			this.respondError(message.id, error instanceof AcpRpcError ? error.code : JSON_RPC_INTERNAL_ERROR, message_);
 		}
 	}
 }

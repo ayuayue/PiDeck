@@ -417,6 +417,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"acp.installFailed": "✗ Failed (see logs)",
 	"acp.installLog": "Install log",
 	"acp.presetDesc.gemini": "Google Gemini CLI (gemini --acp; requires gemini installed and signed in)",
+	"acp.presetDesc.antigravity": "Google Antigravity CLI (agy acp; install manually, then run agy acp --login in a terminal first)",
 	"acp.presetDesc.claude-agent": "Claude Agent SDK adapter (fetched via npx; requires ANTHROPIC_API_KEY or Claude sign-in)",
 	"acp.presetDesc.codex": "OpenAI Codex CLI adapter (fetched via npx; requires ChatGPT sign-in or API key)",
 	"acp.presetDesc.kimi": "Moonshot Kimi CLI (kimi acp; run /login inside kimi first)",

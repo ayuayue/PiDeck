@@ -29,6 +29,16 @@ test("预设:id 唯一、命令/参数非空、homepage 为 https", () => {
 	}
 });
 
+test("Antigravity 预设使用官方 ACP 子命令并保留手动安装边界", () => {
+	const preset = ACP_TOOL_PRESETS.find((candidate) => candidate.id === "antigravity");
+	assert.ok(preset, "缺少 Google Antigravity 预设");
+	assert.equal(preset.name, "Google Antigravity");
+	assert.equal(preset.command, "agy");
+	assert.deepEqual([...preset.args], ["acp"]);
+	assert.equal(preset.install?.kind, "manual");
+	assert.equal(preset.homepage, "https://antigravity.google/docs/ide/extensions/acp/");
+});
+
 test("Qoder 预设默认带 --permission-mode bypass_permissions(运行期切不进去)", () => {
 	// Qoder ACP 适配器把 yolo(Bypass Permissions)列进 configOptions 却拒绝 set_config_option
 	// （1.1.80 实测 -32603 unknown permission_mode: yolo），只能在启动时用 CLI flag 定档；
