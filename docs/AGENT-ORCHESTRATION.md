@@ -1,6 +1,6 @@
 # PiDeck 多 Agent 编排：技术选型与完整实现方案
 
-> 调研日期：2026-12-02。状态：待实施设计，不代表下文模块、API、数据库或界面已经存在。
+> 调研日期：2026-12-02；本次深化对照 T3 Code、stablyai/Orca、Paseo 的固定提交，见第 23.3 节。状态：待实施设计，不代表下文模块、API、数据库或界面已经存在。
 > 适用范围：当前 Go / NSGo 桌面宿主，以现有 pi RPC 和 ACP 后端执行 agent；Web、Android、iOS 继续通过宿主 HTTP API 使用能力。
 > 决策目标：充分利用 Go 的并发、类型、进程和测试能力，以及 NSGo 的响应式状态、原生控件、流程图和跨端复用能力，同时保留现有会话、权限和存储边界。
 
@@ -20,7 +20,9 @@
 | Agent 执行 | 原生 pi RPC 优先；通用 ACP 并列接入 | 保留 pi 能力，同时兼容外部 agent；按能力协商，不强行统一所有行为 |
 | 状态存储 | 复用已锁定的 `modernc.org/sqlite`，新增独立数据库 | 需要跨任务、尝试、消息、审批和事件的原子事务；不扩写旧 `tasks.json` |
 | 工作区 | 每次写入尝试独立 worktree，依赖间显式物化代码快照 | 避免并行覆盖，并保证后继任务确实看到前驱产物 |
-| 结果判定 | 协议结束、产物提交、验收通过分别记录 | agent 的完成声明不是验收证据 |
+| 结果判定 | 回合结束、后台工作、执行停止、资源释放、验收分别记录 | 一次完成通知不能证明后台写入结束或产物可安全封存 |
+| 客户端一致性 | 权威快照 + 有作用域的连续事件游标；轮询仍为首版传输 | 连接成功不代表数据补齐；看历史不能启动 agent |
+| 命令与权限 | 原生 UI / HTTP / MCP 共享类型化命令入口与语义授权 | 避免不同入口各自实现派工、审批和权限规则 |
 | 界面 | NSGo 列表、详情、`ui/flow`、现有聊天与 diff 入口 | 利用已存在的原生能力，不新增 WebView 流程图应用 |
 | 协调者接入 | 现有 MCP Go SDK；按 run / attempt 授权 | 复用工具传输和权限边界，避免另造 agent 间通信协议 |
 | 远程控制 | 扩展现有 HTTP API，首版复用轮询 | 客户端不拥有进程、SQLite、Git 或调度器 |
@@ -57,7 +59,9 @@
 
 | 工具 / 项目 | 已核验的定位 | 值得采用的设计 | 对 PiDeck 的判断 |
 | --- | --- | --- | --- |
-| stablyai/Orca | TypeScript / Electron 桌面工具；编排文档仍标 Experimental [S01] | Run / Task / Dispatch 分离、协调者 inbox、消息确认、decision gate | 优先参考产品和任务模型；不复制桌面栈，不把实验性编排当稳定性保证 |
+| T3 Code | 客户端 / 宿主分离，provider adapter 与持久化命令 / 事件接线 [S20][R01][R02] | provider instance 隔离、commit 后发布、后台工作身份、连接与数据新鲜度分离 | 优先吸收适配器和一致性边界；保留 Go / NSGo，不复制其 TypeScript / Effect 栈 |
+| stablyai/Orca | TypeScript / Electron 桌面工具；编排仍标 Experimental；Run 本身不派工 [S01][R04] | Task / Dispatch、持久化 inbox、decision gate、停止 / 释放证据 | 参考生命周期与并发测试；宿主 DAG 另行负责调度，不照搬消息默认消费语义 |
+| Paseo | daemon 管理 agent，协议 / 客户端 / 工具目录分层 [S21][R08] | 权威历史补齐、epoch / seq、工具元数据与语义权限、读取与进程启动分离 | 优先参考跨端同步和工具入口；不把它已有的 daemon 级权限误写为项目级隔离 |
 | orca-cli/orca | Go CLI；SQLite、worktree、MCP，区分主工作流与执行尝试 [S02] | 轻量本地执行、持久化任务和 MCP 派工 | 适合作为具体实现样例；需逐项审查恢复和终止语义后才能借鉴代码 |
 | Vibe Kanban | Rust 后端、TypeScript 界面，管理多个 coding agent 与隔离工作区 [S03] | 任务 / 执行尝试、worktree、审查和产物交付体验 | 参考编码任务生命周期，不引入第二套桌面宿主 |
 | OpenAI Symphony | 官方说明为 engineering preview；以隔离工作区运行 coding agent [S04] | 有界并发、reconciliation、重试、项目工作流策略 | 参考宿主控制循环；它的 issue 驱动模型不是 PiDeck 的完整产品模型 |
@@ -89,6 +93,42 @@ PiDeck 缺少的是跨会话的依赖、attempt、验收与恢复，不缺 agent
 | 要在 Go 内部实现模型调用、工具循环、agent handoff，而不是调用现成 CLI | 对 Eino 与 ADK Go 做最小场景验证后选一套 |
 | 要让用户编写可持久化的任意程序，而不只是有限 DAG | 重新比较 go-workflows 等 durable library，补回放与升级实验 |
 | 只有单宿主的并行评审、编码、审批、验收 | 保持本方案，不提前引入服务或消息中间件 |
+
+### 3.3 三个重点项目：吸收什么、舍弃什么
+
+本轮对照到文档、实现接口与回归测试，而不只看 README。以下“采用”都是 PiDeck 的设计决定，不表示已经移植代码或通过实机验证。快照提交与证据层级见第 23.3 节。
+
+| 来源 / 机制 | 吸收后的 PiDeck 设计 | 不直接复制的部分 / 原因 |
+| --- | --- | --- |
+| T3：provider instance 与 native ID 分层 [R01][R03] | 应用 ID 为主键；原生 session / turn / subagent ID 总与后端实例绑定，能力快照随 attempt 固定 | 不按供应商名字分支，也不假设不同账号的相同 native ID 是同一会话 |
+| T3：EventSink 的事务提交后发布 [R02] | 状态、event、effect intent、receipt 同事务；提交成功再发布 UI / 客户端投影 | 保持有限状态机，不引入完整 event-sourcing 框架、Effect runtime 或第二套聊天事件库 |
+| T3：主回合之外的 background work [R03] | 单独记录后台工作可观测性、执行停止与资源释放；writer 未静止不封存代码 | 不将 idle / turn finished / 子代理通知自动折叠为进程已结束；也不主动接管后端内部子代理调度 |
+| T3：连接重试与操作重试分开 [R01] | 每个客户端连接只有一个恢复所有者；连接恢复后读回执 / 补数据，不重发不确定修改 | 不为每页、每工具再建独立重连循环；不复制它的网络框架和历史兼容分支 |
+| Orca：Run / Task / Dispatch 分离 [R04][R05] | Task 是逻辑任务，Attempt 是一次派工；宿主拥有 ready、资源和结果验收 | Orca Run 是持久命名空间与协调者收件箱，本身不安排 worker；不能把它当现成 DAG 引擎 |
+| Orca：decision gate 与派工竞争测试 [R05][R06] | 第一条仍有效的审批答案由事务确认；相同答案幂等，冲突答案明确拒绝；陈旧失败不能覆盖完成 | 不能只靠 request ID 去重处理不同设备、不同 request ID 的同时回答 |
+| Orca：退出证据与 release repair [R07] | 进程身份含 incarnation；未释放责任存在时保留退出证据；release 可重入并事务核对 | 实时清单没有 PID、超时、安静、abandon 都不证明执行已停；不复制所有历史状态组合和迁移包袱 |
+| Orca：持久 inbox [R04] | PiDeck 明确选择无消费副作用的分页读取，业务处理提交后显式 ack | 核验版本的默认 check 会标记 handled，旧版另有 ack；不沿用旧文档假设。发送成功也不等于对方已读 |
+| Paseo：历史权威、实时事件加速 [R09][R10] | 原子快照带游标，补齐连续缺口；可见缓存与已同步分开；数据分页、编码字节限额 | 不以连接成功当已同步，不以 maxSeenSeq 跳缺口；其文档明确 item 预算尚不能约束宽对象 / 多字节文本，PiDeck 另外约束 UTF-8 编码字节 |
+| Paseo：历史可独立读取，open / resume 另有执行语义 [R08][R09] | PiDeck 选择历史查看 / 页面恢复只读；只有显式、获准的执行命令可启动 / resume | 不复制打开 stored agent 时可能创建首个 provider session 的语义；布局恢复、历史订阅或健康检查不能批量拉起旧 agent |
+| Paseo：传输无关工具定义与语义权限 [R11][R12] | 原生 UI / HTTP / MCP 共用领域命令；认证上下文提供主体和收窄后的权限 | 不把 RPC 方法名当权限，不因知道 run ID 获得访问权；项目作用域是 PiDeck 待实现约束，不是 Paseo 当前保证 |
+| Paseo：存储责任封装 [R13] | Store 拥有事务与读改写原子性，客户端缓存数据与 cursor 同步提交，损坏不自动重建 | 它的 SQLite 当前主要承载 timeline，不能说所有状态已统一入库；编排副作用账本保持 FULL，不照搬其 timeline 的 NORMAL 策略 |
+
+这轮没有改变“Go 内嵌内核”的结论，改变的是契约强度：第 6–10 节补身份、后台工作与终止证据；第 14 / 17 节补审批和消息；第 16 节补同步；第 19 / 20 节相应增加验收与工期。机制应落在现有两个新包与 workbench 适配层中，不再增加通用框架。
+
+### 3.4 从故障模式倒推必须守住的边界
+
+以下是由项目设计、回归测试及历史问题提炼的测试输入，不是宣称三个项目当前仍有这些缺陷。Paseo 历史问题 #765、#909、#911 仅作辅助线索，是否修复、在哪个版本出现需看各自记录；设计决策以固定源码与测试为主。[R14]
+
+| 风险场景 | PiDeck 必须出现的行为 | 首次验收阶段 |
+| --- | --- | --- |
+| prompt 提交与 turn 注册之间点取消，后端过早忽略 abort | 保存 cancel intent；绑定真实 turn 后继续停止核对，不宣称已停 | P0 / P2 |
+| 主 turn 结束，后台 subagent 仍在写 | 保持 writer 占用；停止专属执行并确认后再封存 / 验证 | P3 |
+| 手机和桌面同时给相反审批答案 | 同一绑定只有一个生效答案；另一方收到 decision_conflict | P1 / P2 |
+| 协调者读到结果后崩溃、尚未处理 | 消息仍未 ack；恢复可再次读取，处理与状态变更去重 | P5 |
+| 连接恢复但漏了一页事件，或旧连接迟到回写 | 补连续缺口；不提前移动 cursor / 显示已同步；旧 scope 无效 | P4 |
+| 打开历史、恢复页面或后台健康检查 | 不启动 / resume provider，不触发登录、MCP 或仓库 hooks | P2 / P4 |
+| 历史 tool 输出过大、旧运行很多 | 大正文走 artifact；传输前、解码前均限字节；恢复只查有索引的未决集合 | P1 / P4 / P6 |
+| 列表分页 / 筛选未包含原任务 | 不推断任务已删，不销毁缓存或执行上下文；按权威详情核对 | P4 |
 
 ## 4. 当前仓库基线与真正的缺口
 
@@ -164,14 +204,14 @@ flowchart TB
 | Run | 一次目标执行；project / target、base commit、配置快照、状态、revision、截止时间、预算 |
 | Task | DAG 的逻辑步骤；role、kind、needs、workspace 规则、结果要求、当前 attempt、失败传播策略 |
 | Attempt | 一次实际执行；`attemptID`、序号、fence、session / turn、工作区、时间、后端结束原因、验收状态 |
-| SessionRef | backend / preset / PiDeck session ID / backend session ID / turn ID；不存凭据 |
+| SessionRef | backend / preset / provider instance ID / PiDeck session ID / backend session / turn / native worker ID；原生 ID 按实例与会话限定作用域，不存凭据 |
 | Artifact | 宿主管理的文件 / patch / commit / 结构化结果；路径、hash、大小、schema、来源 attempt |
 | InboxMessage | 任务结果、输入请求、升级、状态提示；message ID、来源 attempt、消费 / ack 信息 |
 | Approval | 独立持久化决策；绑定操作、输入 hash、attempt fence、有效期、授权者来源 |
 | Event | 单调序号的结构化审计事件；带实体 ID、revision、request ID、原因与时间 |
 | EffectIntent | 事务提交后的外部操作意图：启动、停止、worktree 准备、验收、产物物化 |
 
-命名使用 Run / Task / Attempt。Orca 的 Dispatch 与这里的 Attempt 对应，但 UI 对用户显示“第 N 次尝试”，避免和旧定时任务 `taskRun` 混淆。[S01]
+命名使用 Run / Task / Attempt。Orca 的 Dispatch 是这里 Attempt 的参考，而非完全等价：本内核还负责 DAG、验收与恢复；UI 对用户显示“第 N 次尝试”，避免和旧定时任务 `taskRun` 混淆。[R04]
 
 ### 6.2 状态
 
@@ -184,7 +224,7 @@ Attempt：`prepared → starting → running → agent_finished → verifying �
 规则：
 
 1. ready 是调度条件：依赖满足、Run 可调度、资源可用、策略允许；不要再持久化一套容易过时的 ready 队列真相。
-2. `agent_finished` 只确认协议回合结束；没有必需产物或检查结果，不能进入 succeeded。
+2. `agent_finished` 只确认协议主回合结束；后台工作未静止、必需产物未封存或检查未通过，均不能进入 succeeded。后端的 worker succeeded 也不等于宿主验收通过。
 3. Run paused 仅停止新派工，已运行任务继续；用户要停止当前任务时使用 cancel。UI 必须解释这一区别。
 4. 等待权限 / 用户决策时，仅当 adapter 能确认整个 turn 已阻塞、不再生成，才释放模型执行槽；无法确认则继续计数。进程、内存和工作区仍计数。审批答案先持久化，重新取得模型槽并核对请求后才递交后端；等待时显示“已批准，待恢复”。
 5. `outcome_unknown` 会阻塞相关依赖，不得被“自动重试”掩盖。
@@ -197,7 +237,21 @@ Attempt：`prepared → starting → running → agent_finished → verifying �
 
 `runID + taskID + attemptID + attemptFence + requestID` 是控制操作的基本关联键；消息另有 `messageID`，外部效果另有 `operationID`。协议层 request ID 不是业务幂等键，不在重连后复用其语义。
 
-Run 保存 `revision`。修改性请求带 `expectedRevision`；重复 request 返回第一次确认的结果，revision 冲突返回 409 与最新 revision。重复请求的 body hash 不同则拒绝，不能把同一个 request ID 用于不同动作。
+Run 保存 `revision`。修改计划和 Run 级控制带 `expectedRevision`；冲突返回 409 与最新 revision。结果提交按 attempt / generation / fence 校验，审批按当前 input 绑定和答案 CAS，ack 按 message / consumer / history scope 校验；这些操作不因无关任务推进了全 Run revision 就失效。每个修改命令仍带 request ID，重复 request 返回第一次确认的结果；body hash 不同则拒绝，不能把同一个 request ID 用于不同动作。
+
+### 6.4 执行事实不能压成一个 done
+
+| 事实 | 权威来源与记录 | 对调度的影响 |
+| --- | --- | --- |
+| 主回合结束 | 匹配 provider instance / session / turn 的协议终态 | 允许收集候选结果，不直接证明可释放资源 |
+| 后端后台工作 | adapter 报告 active / quiesced / unknown 与 native worker 关联 | active / unknown 不能证明 writer 已静止；主回合 idle 不能覆盖它 |
+| 执行停止 | 绑定 process incarnation / supervisor 的停止观察与证据 | stop 请求已接收不等于 stopped；unknown 保留占用 |
+| 工作区释放 | 宿主核对没有写入者、归属与清理许可 | 单独、幂等转换；attempt 结束不能直接删除目录 |
+| 产物验收 | 当前 generation / tree 对应的 verifier 与人工关口 | 才能推进有效任务成功和交付 |
+
+首个 writer 版本采用每 attempt 专属 session / execution。若已知后台工作仍在进行，正常完成路径先等待其完成；不能为腾槽而强杀后仍声称正常成功。主回合和获准后台工作完成后关闭专属执行，确认其写入活动及后代已停止，再封存 diff 和运行验证；等待超时进入取消 / 失败流程。无法核对的后端拒绝无人值守 writer，或保留 outcome_unknown；不因目录隔离就认为后台写入无害。只读 attempt 同样保留后台活动事实，不能借主回合终态绕过并发、预算和退出收尾。[R03][R07]
+
+这些是附着在 attempt / workspace 的事实字段与证据，不另建一套可修改的聊天 busy 状态。旧 turn 的关闭事件不能关闭新 turn，原生子代理 ID 不能冒充新的宿主 Attempt；用户给已结束 worker 发消息也不能隐式创建写入回合，必须显式新 attempt。
 
 ## 7. Go 运行时与并发设计
 
@@ -226,7 +280,8 @@ Run 保存 `revision`。修改性请求带 `expectedRevision`；重复 request �
 3. 启动许可只有 pending → claimed 或 pending → revoked 两种原子竞争。graph 在接触会话前领取；取消 / 超时先撤销成功则禁止启动。许可是内存交接保护，不替代数据库中的 attempt 状态和意图。
 4. 若领取先发生，后来的取消按“可能已启动”处理，进入停止与结果核对流程。graph 在创建 session、提交 prompt 前仍检查 Context 和应用身份；检查与提交之间的竞争不能被报告为“确定未发送”。
 5. prompt 已发送后失联，或无法证明是否发送时，记录 outcome_unknown；只有得到明确未发送证据才允许安全重试。适配器及时回报实际 session / turn，供取消方收尾。
-6. 观察回合的逻辑运行在 graph 上，沿用现有自动重试与 settled 语义；只发布实际匹配的 session / turn / generation 结果。
+6. 观察回合的逻辑运行在 graph 上，沿用现有自动重试与 settled 语义；只发布实际匹配的 provider instance / session / turn / generation 结果。提交和 turn 注册之间的取消意图必须保留，注册后继续执行停止核对，不能把过早 abort 的成功回包当作实际停止。
+7. 专属 session 的预热、凭据和环境均来自本次 backend instance 快照；只继承必要环境，不能让另一个实例的隐式账号 / session ID 污染运行。被动健康检查和历史读取禁止走这条启动路径。
 
 图线程不能因事件队列满而阻塞。每个活跃 attempt 使用容量为 1 的一次性完成槽，确保终态只发布一次；后台 relay 再把结果送入 Engine 的有界控制通道。进度采用按 attempt 合并的 latest-value 槽。输入请求采用有界、按 input ID 去重的槽位；容量耗尽时向后端明确失败或暂停该 attempt，不能静默丢弃权限请求。
 
@@ -245,7 +300,13 @@ type Executor interface {
 
 type Execution interface {
     Done() <-chan ExecutionResult
-    Cancel(ctx context.Context) error
+    Stop(ctx context.Context, reason StopReason) (StopObservation, error)
+}
+
+// 请求已发出、确认停止、结果未知必须区分；证据引用绑定执行身份。
+type StopObservation struct {
+    State       StopState
+    EvidenceRef string
 }
 
 type Store interface {
@@ -259,7 +320,11 @@ type WorkspaceManager interface {
 }
 ```
 
-接口返回普通 Go 值，不返回 NSGo proxy / signal。进度和输入订阅作为 adapter 的专门通道接入，不把所有消息塞进无类型 `map[string]any`。
+接口返回普通 Go 值，不返回 NSGo proxy / signal。进度、输入与后台工作观察通过 adapter 的类型化通道接入；后台工作终结和停止证据属于可靠控制事件，不混入可合并丢弃的 token 进度，也不占用主回合的一次性 Done 槽。不把所有消息塞进无类型 `map[string]any`。
+
+`Reconcile` 只观察已有执行与证据，不启动 / resume provider 或重发 prompt；需要继续执行时另走明确的受控命令。`Done` 仅报告匹配执行的主回合候选结果，包含后台工作已知状态，不代表进程或工作区已释放。`StopState` 至少区分 requested / stopped / unknown；只有 stopped 加匹配证据才能触发相关资源释放，error 为 nil 不构成停止证明。正常完成后的专属执行收尾也走同一停止 / reconciliation 路径。停止意图记录 completion_cleanup / user_cancel / deadline 等 StopReason；正常收尾不能把候选成功改成 cancelled，取消 / 超时也不能因已有候选结果变成成功。取消时使用有界、仍可执行清理的 Context；不能因父 Context 已取消而跳过停止请求。
+
+原生 UI、HTTP 和 MCP 映射为同一组类型化 Command / Query，由 workbench 从可信认证上下文构造调用者能力，Engine / Store 校验状态与幂等。工具目录只描述名称、输入 schema、语义权限、scope、handler 和输出限额；不增加第二个动态工具框架，也不允许某个入口直接绕过内核派工。[R02][R11]
 
 ## 8. RPC / ACP 适配与能力协商
 
@@ -269,7 +334,9 @@ RPC 与 ACP 都是控制现有后端的方式，不负责整个工作流的 dura
 | --- | --- | --- | --- |
 | 开始 / 观察一个 turn | 复用现有 submit / session events | initialize → new / load → prompt 与 update | 缺少最小运行能力则拒绝派工 |
 | 恢复会话上下文 | 使用现有私有 session 引用 | 检查 load / resume 支持 | 只能创建新 attempt，不声称恢复原进程 |
-| 取消 | clear queue / abort 与进程生命周期 | `session/cancel` 加有界停止等待 | 超时后进入终止升级，未确认停止时保留占用 |
+| 取消 | clear queue / abort、早期取消意图与进程生命周期 | `session/cancel`、真实 turn 关联与有界停止等待 | 请求回包不等于停止；未确认停止时保留占用 |
+| 后台工作 / 原生子代理 | 仅使用真实可观测事件与身份 | 只使用标准或已声明的扩展，不猜测通用字段 | unknown 不满足 writer 静止要求；不伪造成宿主 Task |
+| 停止证明 | 扩展现有本机平台入口返回执行身份与观察 | 协议关闭仍需宿主进程 / supervisor 核对 | 不能证明则拒绝自动释放 / 无人值守 writer |
 | 权限 / 输入 | 原生 UI / 扩展请求 | request_permission 与实际支持的输入扩展 | 不支持所需输入类型则预检拒绝或进入明确人工路径 |
 | 注入 MCP | 扩展中已有 `registerMcpServer` 先例 | 根据 MCP capabilities 选择 HTTP / stdio | 未实现注入的 backend 不作为动态协调者 |
 | 强制结构化输出 | 视后端实际能力 | 不假定 ACP 保证 JSON schema | 宿主校验结果；必要时一次有界纠正，否则失败 |
@@ -278,7 +345,9 @@ RPC 与 ACP 都是控制现有后端的方式，不负责整个工作流的 dura
 
 能力记录使用 supported / unsupported / unknown，并标明来自握手、预设声明还是已验证探测。unknown 不满足严格要求。每次运行保存后端版本和能力快照；切换后端必须生成新 attempt，并重新检查策略。
 
-ACP 的 `initialize` 解析需扩展到实际使用的能力；在 new / load 时注入与本次 Run 绑定的 MCP servers。不要把一个 agent 的权限选项名映射到所有 agent。既有 preset 和旧会话保持兼容，不借机整体重写协议客户端。
+ACP 的 `initialize` 解析需扩展到实际使用的能力；在 new / load 时注入与本次 Run 绑定的 MCP servers。adapter 对外呈现能力，不让编排器按供应商名称分支；通用 ACP 路径只依赖标准与明确协商的扩展。不要把一个 agent 的权限选项名映射到所有 agent，也不能用自动回答 allow 伪造某个权限模式。既有 preset 和旧会话保持兼容，不借机整体重写协议客户端。[R01]
+
+区分“读取持久历史”和“恢复一个可执行 provider session”。刷新目录、打开历史、恢复 UI 布局和被动健康检查不得调用 start / resume、触发登录、MCP 初始化或仓库 hooks。需要执行探测时，必须是显式、有范围且可取消的操作。后端不支持某个回退 / 恢复能力时，先拒绝该动作，再触碰工作区，不能先回滚文件后发现协议无法配合。
 
 Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SDK 索引区分维护主体和协议覆盖；不在首版为了“全 Go”重写已经工作的 ACP 客户端。[S18]
 
@@ -319,18 +388,18 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 | `workflow_runs` | run ID、definition hash / snapshot、project / target、base commit、state、revision、limits、deadlines |
 | `workflow_tasks` | run / task ID、kind / role、spec、generation、current attempt、state；唯一 `(run_id, task_id)` |
 | `task_dependencies` | 前驱 / 后继、条件；外键约束；编译时拒绝环和未知节点 |
-| `task_attempts` | attempt ID、task ID、number、generation、fence、session ref、workspace ref、结束原因、验证状态；唯一 `(task_id, number)` |
-| `workspaces` | ID、规范路径、repo identity、base / head commit、owner attempt、状态、清理许可 |
+| `task_attempts` | attempt ID、task ID、number、generation、fence、带 provider instance 的 session ref、process incarnation、后台工作状态、停止证据引用、workspace ref、结束原因、验证状态；唯一 `(task_id, number)` |
+| `workspaces` | ID、规范路径、repo identity、base / head commit、owner attempt、状态、释放状态 / 证据、清理许可 |
 | `artifacts` | ID、来源 attempt / generation、kind、受控相对路径、hash、size、schema、可用性；代码附 inputTree / outputTree / 精确前驱引用 |
-| `inbox_messages` | message ID、来源 attempt / fence、内容引用、consumer、ack、投递次数 |
+| `inbox_messages` | message ID、来源 attempt / fence、内容引用、consumer scope、ack / 处理回执、投递次数；读取不修改 ack |
 | `approvals` | approval ID、类型、操作和输入 hash、fence、状态、回答来源、有效期 |
-| `run_events` | `(run_id, seq)`、实体、revision、事件类型、request ID、时间、受限 payload |
+| `run_events` | `(run_id, seq)`、实体、revision、事件类型、request ID、时间、受限 payload；同一 Run 在事务内分配连续已提交 seq，回滚不留下可见缺口 |
 | `effect_intents` | operation ID、attempt、效果类型、payload hash、pending / executing / done / unknown |
 | `command_receipts` | 调用者 scope、history generation、request ID、body hash、结果；唯一 `(scope, history_generation, request_id)` |
 | `host_lease` | owner instance、epoch、heartbeat；用于诊断和拒绝旧宿主结果 |
 | `schema_migrations` | 版本、校验和、完成时间；不复用旧 config 的版本号 |
 
-尝试状态、事件、意图和命令回执在同一事务提交。artifacts 文件先在宿主目录临时写入并校验、原子 rename，再在事务中引用；崩溃留下的未引用文件由保留期后的核对清理处理。数据库中引用的文件缺失或 hash 不符时标 artifact_unavailable，不能继续下游。
+尝试状态、事件、意图和命令回执在同一事务提交；提交成功后才发布投影或执行外部意图。列表 / 详情权威快照的状态与 lastSeq 在同一读事务取得，避免“新 cursor 配旧数据”。artifacts 文件先在宿主目录临时写入并校验、原子 rename，再在事务中引用；崩溃留下的未引用文件由保留期后的核对清理处理。数据库中引用的文件缺失或 hash 不符时标 artifact_unavailable，不能继续下游。[R02]
 
 这是逻辑 schema，不是已经执行的迁移。具体 DDL 与索引在第一阶段以查询和恢复测试确定，避免提前建立未使用字段。
 
@@ -341,6 +410,7 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 - command 事务成功后才执行 effect intent。对外部操作的保证是“持久化意图 + 去重 + 恢复核对”，不是任意外部副作用的 exactly-once。
 - effect 被标 executing 后崩溃，不能简单改回 pending 重做。先根据会话、进程身份、worktree 或 operation 产物判定；不能确认则 unknown。
 - HTTP / MCP 超时后，调用方以同一 request ID 查询回执。只对确认未执行的操作重新提交，不能新生成 request ID 盲目再发。
+- 业务唯一性不能只依赖 request ID：同一有效 approval / input 绑定用事务 CAS 确认第一个合法答案；相同答案返回已确认结果，不同答案返回 decision_conflict。派工预留、状态转换、意图和回执同事务；迟到的派工失败不能把已完成 attempt 改回失败。[R05][R06]
 
 ## 10. 崩溃、断线、取消与恢复
 
@@ -350,11 +420,13 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 
 1. 普通崩溃恢复中、确认数据库历史未回退的 pending 意图：重新检查前置条件后可以执行。备份恢复必须改走第 21.2 节的隔离流程，不能套用这一判断。
 2. executing 启动意图：核对宿主 instance / epoch、SessionRef、受控 session 元数据和产物；禁止仅凭 PID 判断是同一进程。
-3. 后端 turn 有持久化最终结果：补记 agent_finished，再按证据重新开始或完成验收。
+3. 后端 turn 有持久化最终结果：补记 agent_finished；仍要核对后台工作、执行停止与 writer 静止证据，再封存和验收，不能只凭最终文本释放资源。
 4. 只有聊天历史、没有明确结束证据：标 interrupted / outcome_unknown，不自动重发原 prompt。
-5. 会话可 load / resume：可用于查看和恢复上下文，不据此推断此前的外部操作未发生。
+5. 会话声明可 load / resume：只是恢复能力，不证明此前的外部操作未发生。后台核对和历史查看走只读记录；实际 load / resume 若会激活 provider，必须另经显式执行动作、能力和副作用核对，不能藏在页面查询中。
 6. 旧 writer 是否仍存在无法确定：保留其 worktree、锁和资源占用。可以准备新目录，但不能因此启动替代 attempt；必须先完成副作用核对，或由用户在明确看到重复执行风险后另行授权。未知状态不会因目录独立而解除。
 7. 所有恢复决策持久化后，Run 才离开 recovering，开始调度安全步骤。
+
+恢复查询只加载有索引的未决 Run / attempt / intent / release 责任及必要证据，以稳定游标分页；释放责任查询独立于 Run 是否终态，不能漏掉已结束 Run 遗留的进程。不为重启扫描全部历史 transcript。退出证据与对应 process incarnation 关联，未释放责任仍存在时不得过期删除；实时进程清单中不见某项，可能是已退出，也可能属于其他宿主，不能单凭 absence 修复为 stopped。release repair 只处理可达的未决状态，事务可回滚、重复执行无额外副作用。[R07]
 
 首版不让后端跨应用退出持续运行。正常退出先关闭派工入口，持久化停止 / 中断意图，有界停止后端与本机进程，落盘最终可确认状态，再关闭数据库；生命周期接线需在 graph / app scope 失效前启动该流程。若 `a.lifetime` 已取消，使用独立、有短 deadline 的 cleanup Context，仅允许停止与落盘，禁止派工；不能用已取消的 Context 写库后假定成功。系统睡眠或异常退出仍按上述流程恢复。
 
@@ -376,7 +448,9 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 
 ### 10.3 取消与超时
 
-取消链：Run cancel → 禁止新派工 → attempt Context cancel → 协议取消 → 清队列 / 有界等待 → 本机进程树终止 → 实际停止确认 → 释放资源。
+取消链：Run cancel → 持久化取消意图并禁止新派工 → 撤销未领取启动许可 / 取消 attempt Context → 用有界清理 Context 发协议取消 → 清队列 / 有界等待 → 本机进程树终止 → 核对主回合、后台工作和执行身份 → 释放资源。
+
+若取消早于 provider 注册真实 turn，保留意图并在交接后继续停止；旧 turn 的取消完成不能清除新 turn 的取消请求。重复停止只按同一绑定核对或发送已知安全的幂等控制；结果不明时不通过新开 session / 重发 prompt 来“验证”。abandon 只能撤销派工权，不能伪装为 kill。用户可区分“已请求停止”“执行已停”“资源待释放 / 未知”。[R01][R07][R10]
 
 本机进程通过现有平台入口扩展为可报告结果的操作，并检测 PID 的创建身份，避免 PID 复用。Windows 的 taskkill 请求成功不等于全部后代已停止。WSL / SSH 必须有可验证的远端 process group / supervisor 机制，首版 writer 不对这些 target 承诺自动清理；能力不足则拒绝无人值守写入。
 
@@ -399,7 +473,7 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 “任务 B 等 A 结束”不代表 B 的工作区已经有 A 的代码。每条代码依赖都必须指向宿主确认过的 commit / patch artifact。
 
 1. implement-A 和 implement-B 可以从同一 base 并行工作。
-2. 每个 writer 结束后，宿主核对实际 diff、变更范围和来源；按本次 Run 已授权的策略封存。代码 artifact 统一表示相对 `inputTree` 的增量，记录 `outputTree`、精确前驱 artifact ID / hash 和来源 generation；不混用累计 patch。宿主计算实际 tree / diff，不能只信 agent 报告的 hash。
+2. 每个 writer 主回合结束后，先按第 6.4 节关闭专属执行并确认写入静止，再由宿主核对实际 diff、变更范围和来源；按本次 Run 已授权的策略封存。代码 artifact 统一表示相对 `inputTree` 的增量，记录 `outputTree`、精确前驱 artifact ID / hash 和来源 generation；不混用累计 patch。宿主计算实际 tree / diff，不能只信 agent 报告的 hash。
 3. 后继 review / verify 在专用集成 worktree 中物化完整传递依赖闭包，按计划内确定顺序应用增量，共享祖先按 artifact ID / hash 去重。每个增量以记录的 inputTree 为基线进行受控三方物化，不能把 B 的增量当作包含其祖先 A 的完整快照。
 4. 记录 base、应用顺序和输入 hash 构成的 materialization manifest。缺失基线、冲突或无法得到唯一输入 tree 时禁止启动后继，创建持久化决策；不让后继在旧 base 上运行后宣称验证了新代码。
 5. 验证证据绑定最终集成 commit / tree hash、检查定义 hash、输入 artifact hash 和 generation；任一变化都会使旧验证失效。
@@ -528,6 +602,7 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 有效权限是用户已授权策略、项目信任、workflow 要求和后端实际能力的交集。协调者 agent 不能通过创建新任务扩大自己的权限。
 
 - 后端权限请求绑定 run / task / attempt / fence / input ID，并记录可选择的原生选项。
+- 第一条仍有效的答案在事务中确认，随后答案相同则幂等返回、相反则 decision_conflict；不同设备和不同 request ID 也遵守同一规则。批准不代表已送达 provider，拒绝不应因后续重放退回待答。[R06]
 - 审批答案持久化与向后端递交分开记录。允许继续的答案先由 Engine 取得模型槽，再核对 history generation / attempt fence、input ID、期限和原生选项后递交；旧请求、过期审批和旧 fence 一律拒绝。不能因用户集中批准而超出并发上限。
 - 重启后原协议请求若已失效，保留原审批记录，并为新请求重新检查，不能把旧 RPC ID 直接重放。
 - 人工允许一次不默认变成同项目永久允许；复用现有权限记忆语义时需清楚展示范围。
@@ -538,6 +613,8 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 ### 14.2 MCP 和 HTTP
 
 凭据不落到定义、数据库、prompt、日志或命令行。沿用已有认证与密钥管理方式，为协调者派发短期、最小 scope 的运行凭据；子进程只继承必要环境。MCP 请求不能把传入的 run ID 当作授权依据。
+
+主体 principal、认证凭据、配对邀请分别建模；凭据用于识别主体，运行 session 只能收窄权限，不能借配对或 preset 扩权。定义 `orchestration.read / control / answer / accept` 等语义能力，并绑定 host / project / run / attempt；HTTP 路由名、MCP 工具名和模型声明的 role 都不是权限本身。各入口共用同一鉴权及命令处理，不把 agent 执行与 terminal 执行包装成可互不影响的弱权限：两者都可能执行宿主代码。Paseo 当前文档主要是 daemon 级权限、项目级范围仍是后续方向；本方案的项目边界必须在 PiDeck 自己落实，不能借名声称已具备。[R11][R12]
 
 客户端提供 entity ID，宿主解析路径；拒绝越界 artifact 路径、符号链接逃逸、不匹配的 project / target。artifact 下载也做认证与大小控制。诊断导出默认脱敏，不包含完整 prompt、源代码和原始 token。
 
@@ -556,9 +633,9 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 | 区域 | 内容 / 操作 |
 | --- | --- |
 | 工作流列表 | 最近运行、模板、状态筛选、项目与搜索；列表虚拟化 |
-| 运行概览 | 目标、当前状态、预算、并发、暂停 / 继续 / 取消、当前阻塞原因 |
+| 运行概览 | 目标、当前状态、预算、并发、暂停 / 继续 / 取消、当前阻塞原因、数据是否补齐 |
 | 任务图 | `uiflow.View` 展示 DAG，选择高亮、状态与依赖；双击打开任务详情 |
-| 任务详情 | 当前 / 历史 attempt、backend、工作区、结构化结果、产物、验证、子会话入口 |
+| 任务详情 | 当前 / 历史 attempt、backend instance、工作区、主回合 / 后台工作 / 停止 / 释放事实、产物、验证、子会话入口 |
 | 决策收件箱 | 待权限、需求选择、冲突、结果未知和接纳；显示操作对象与影响 |
 | 事件时间线 | 按页加载结构化事件；日志与 transcript 按需打开 |
 | 产物审查 | 复用现有 diff、文件查看和会话页；显示目标 tree 与验证覆盖 |
@@ -585,25 +662,42 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 
 ## 16. HTTP、移动端与同步
 
-首版复用现有认证与轮询机制，不新增 WebSocket / SSE 运行时。`/api/state` 只增加编排摘要与 revision，详细任务和事件按需请求，避免每 1.2 秒把所有运行历史重传。
+首版复用现有认证与轮询机制，不新增 WebSocket / SSE 运行时。`/api/state` 只增加编排摘要与 revision，详细任务和事件按需请求，避免每 1.2 秒把所有运行历史重传。连接恢复与业务操作重试是不同责任；沿用现有 client 连接所有者，不让各页面、HTTP 工具或 MCP handler 各自启动重连循环。[R01][R09]
+
+### 16.1 查询与命令契约
 
 拟新增接口（均为待实施契约）：
 
 | 接口 | 作用 |
 | --- | --- |
-| `GET /api/orchestration/runs` | 分页、项目 / 状态筛选 |
+| `GET /api/orchestration/runs` | 分页、项目 / 状态筛选；明确是否为完整集合 |
 | `POST /api/orchestration/runs` | 用已批准定义与 role 绑定创建运行；带 request ID |
-| `GET /api/orchestration/runs/{id}` | 运行及任务概要、revision |
-| `GET /api/orchestration/runs/{id}/events?after={seq}` | 有界增量事件和 next cursor |
+| `GET /api/orchestration/runs/{id}` | 同一读事务内的概要 / 任务、revision、historyGeneration、lastSeq、projectionVersion |
+| `GET /api/orchestration/runs/{id}/events?cursor={cursor}` | 带作用域的增量事件、nextCursor、hasMore、权威 head / history 标识 |
+| `GET /api/orchestration/receipts/{requestID}` | 在认证调用者及 history scope 内查询修改命令回执；不存在不等于确定未执行 |
 | `POST /api/orchestration/runs/{id}/actions` | pause / resume / cancel / retry-safe / reconcile；有状态与权限校验 |
 | `POST /api/orchestration/approvals/{id}/answer` | 回答绑定当前 attempt 的审批 |
 | `GET /api/orchestration/artifacts/{id}` | 元数据或受控下载；分离大内容 |
 
-新增 JSON DTO 放 `internal/remotewire/orchestration.go`；不把领域结构体直接 JSON 暴露成公共契约。错误包含稳定 code、实体 ID、当前 revision 和可执行动作，例如 `revision_conflict`、`capability_missing`、`outcome_unknown`、`approval_expired`。
+新增 JSON DTO 放 `internal/remotewire/orchestration.go`；不把领域结构体直接 JSON 暴露成公共契约。错误包含稳定 code、实体 ID、当前 revision 和可执行动作，例如 `revision_conflict`、`capability_missing`、`outcome_unknown`、`approval_expired`、`decision_conflict`、`history_reset_required`。
 
-宿主接受变更后先持久化回执，可返回 202 与 operation / run ID；客户端超时以原 request ID 查询，避免重复执行。新连接的快照更新必须保留已有客户端身份检查，防止旧连接回写。
+宿主接受变更后先持久化回执，可返回 202 与 operation / run ID；客户端超时以原 request ID 查询。重连不自动重发创建、批准、派工、接纳或 prompt。不支持的 feature 在运行前通过 capability / projection 版本协商拒绝；wire 容忍未知可选字段，不能因此容忍已知字段类型错误。严格解析本地 YAML 与兼容读取 wire 是不同策略。[R08]
 
-移动端首版提供运行列表、任务列表、详情、待决策和暂停 / 取消。流程图可作为宽屏增强，不作为手机可用性的前提。后续只有在轮询实测成为瓶颈时，才增加认证的事件流与断线续传；领域 seq 和 revision 已为其准备，不需要提前部署消息总线。
+### 16.2 快照、增量与新鲜度
+
+- cursor 绑定 host identity、run ID、history generation 和 projection version，携带该流的 seq；授权始终另外验证。generation 表示历史身份，普通重启不重置，备份恢复或不可兼容投影变更才要求显式重新同步。
+- 初次查询取得原子快照与 lastSeq，随后拉取其后的连续事件；不先读一个 cursor 再单独拼快照。服务端允许在一次补齐中固定目标 head，直到 hasMore=false，再继续检查新 head。
+- 增量承载已版本化的宿主投影变化与审计元数据，客户端不重跑领域状态机；不认识的投影变化回到权威快照。同一事务的变化应用完整后才宣告该 revision 已同步，分页不能把半个事务标为完整状态。单事务投影超过页预算则返回 snapshot_required，改取有界概要快照；审计历史仍分页，不无限缓存半事务。
+- 只推进连续、已成功应用的水位；不能用看见的最大 seq 跳过缺口。数据与 cursor 同步更新；若持久化缓存，二者同事务。取消查询、解码 / 应用失败或 scope 已变时，不推进 cursor。
+- 缺口、游标超出保留范围、history / projection 不匹配均重新取权威快照；不能把“查不到后续”当作已经补齐。分页补齐未完成期间显示同步中，已有缓存可以展示但标明陈旧。[R09][R10]
+- 旧 host / project / run 订阅的结果不能覆盖新选择；取消重试与查询随所属连接 scope 失效。恢复沿用一个有上限、带抖动的退避所有者；离线 / 认证失败等待明确唤醒。读取失败可以重试，修改命令须先查回执。
+- 查询历史、分页、恢复布局与订阅都不启动 / resume provider。分页 / 筛选列表没有某项不等于已删除；先以权威详情或显式删除事实核对，不能据此清除运行上下文。[R01][R09]
+
+### 16.3 有界传输与跨端显示
+
+工程起点：单页最多 200 条且编码后不超过 256 KiB；单条结构事件 payload 最多 16 KiB，超过则存 artifact 引用。服务端编码前检查结构和内容限额，客户端在 JSON 解码前对响应体设字节上限。大日志、tool 输出与 transcript 不嵌入状态快照；达到限额要返回可继续的位置或明确错误，不能默默丢事件。默认值由 P4 定向压力测试校准。[R01][R09]
+
+移动端首版提供运行列表、任务列表、详情、待决策和暂停 / 取消。传输连接状态与数据新鲜度分别呈现，宽屏流程图不作为手机可用性前提。后续只有在轮询实测成为瓶颈时才增加事件流；届时复用相同 cursor / gap repair 与作用域，不另造一致性模型。
 
 ## 17. MCP 协调者与动态编排
 
@@ -616,7 +710,7 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 | `orchestration_status` | run 内授权角色 | 返回有界状态与必要结果，不暴露其他 Run |
 | `orchestration_propose_plan` | coordinator | 提交带 schema 的增量任务计划；内核校验后版本化落盘 |
 | `orchestration_dispatch` | coordinator | 请求执行已存在且 ready 的任务，实际资源由宿主决定 |
-| `orchestration_inbox` / `orchestration_ack` | coordinator | 消费与确认持久化消息；ack 不代表验收成功 |
+| `orchestration_inbox` / `orchestration_ack` | coordinator | 有界、无消费副作用地读取 / 分页；显式确认已处理消息，ack 不代表验收成功 |
 | `orchestration_submit_result` | worker | 只提交当前 attempt 的结果与 artifact 引用 |
 | `orchestration_request_decision` | worker / coordinator | 创建持久化人工关口，不自动扩权 |
 
@@ -626,7 +720,11 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 
 只有一个当前 coordinator lease / epoch 可以提出图修改。新增任务先完整编译和检查预算，再在同一事务里增加 tasks / edges / event；运行中的任务输入不可被协调者偷偷修改。不能增加环、越过审批、复用失效产物或无限分解。
 
-协调者本身是一个受预算和恢复规则约束的 agent attempt。它离线不会导致 worker 结果丢失；结果进入 durable inbox，恢复后按 message ID 去重，ack 后才清除未处理标记。消息可以再次投递，消费者必须幂等；这与直接依赖聊天中的一次通知不同。[S01]
+协调者本身是一个受预算和恢复规则约束的 agent attempt。它离线不会导致 worker 结果丢失；结果进入 durable inbox，恢复后按 message ID 去重。PiDeck 的读取不修改 handled / ack：消费者把处理结果或下一步命令持久化后才显式 ack；处理造成的领域变更 / 意图与本地 ack 能合并时同事务，否则依据处理回执去重。仅显示、发送、投递成功都不算处理完成。[R04]
+
+消息可重复投递，ack 不删除审计历史，也不代表任务验收。处理回执以稳定 message ID / 逻辑 consumer / history generation 去重，不能因 coordinator 换了 attempt 就产生第二次业务动作；ack 与计划变更均校验当前 coordinator lease / epoch。首次默认页 100 条且受第 16.3 节字节上限约束，返回 nextCursor / hasMore；协调者必须继续分页，不能读满一页就宣布 inbox 已清空。未处理集合与历史浏览分开，新的恢复轮次不能从旧浏览 cursor 跳过未 ack 消息。超过消息 / 输入预算暂停并显式报告，不以覆盖旧消息维持运行。
+
+Orca 核验版本的默认 check 会标 handled，旧版 ack 行为不同；这里刻意采用显式 ack，避免“读到后、业务提交前崩溃”丢失处理义务。这是 PiDeck 自己的契约，不宣称与 Orca CLI 完全兼容。
 
 ### 17.3 RPC / ACP 注入
 
@@ -640,7 +738,8 @@ pi 通过现有本地扩展增加 orchestration MCP 注册。ACP 按握手能力
 
 - 默认 4 个活跃 agent 的状态更新不阻塞 UI；token 流不逐条写 workflow DB。
 - 32-task 默认运行中，图节点状态变化只影响相关内容；额外用 200 节点合成图评估布局退化，不能因此宣传支持任意大图。
-- 持久化关键事件不能被进度日志挤掉；事件 channel、结果槽、日志与 artifact 都有边界。
+- 持久化关键事件不能被进度日志挤掉；事件 channel、结果槽、日志与 artifact 都有边界。记录数与编码字节数同时设限，不能等完整大正文分配 / 解码后才截断。
+- 恢复 / 列表 / 增量读取必须走索引与 seek cursor，启动成本取决于未决集合，不随全部保留 transcript 线性增长；通过大量历史、少量未决的合成数据验证，而不是全量载入后再过滤。[R01]
 - 初始日志预算每 attempt 20 MiB、每 Run 100 MiB；超限截断并保留明确标记，结构化结果和必要失败证据不静默截断。
 - 终态 Run 按配置保留期清理；首版先提供显式清理，自动删除用户可见产物必须有已确认的保留策略。
 - DB transaction duration、Engine queue lag、projection lag、运行进程数、并发占用、恢复时长和存储错误可观察。
@@ -657,19 +756,23 @@ pi 通过现有本地扩展增加 orchestration MCP 注册。ACP 按握手能力
 | --- | --- | --- |
 | 定义编译 | 重复 ID、环、未知依赖、未知字段、超限任务、能力不足 | 纯领域定向测试 |
 | 调度 | fan-out / fan-in、并发上限、writer 限额、暂停、失败传播、always 收尾 | 可控时钟和 fake executor |
-| 幂等 | 同 request 同 body、同 request 不同 body、revision 冲突、重复结果 / ack | 数据库唯一约束与返回值 |
+| 幂等 | 同 request 同 body、同 request 不同 body、revision 冲突、重复结果 / ack、派工预留与回滚 | 数据库唯一约束与返回值；陈旧失败不覆盖已完成 |
 | fence | 旧 attempt 完成、旧宿主事件、旧审批、旧连接快照 | 新状态不被回写 |
 | 崩溃 | 意图事务前 / 后、执行前 / 后、结果落盘前 / 后、artifact rename 前 / 后 | 重启真实临时库与故障注入 |
 | 不确定性 | prompt 已发但断线、取消未确认、失效 SessionRef | 不重复 prompt，不错误成功 |
 | SQLite | busy、磁盘写失败、事务回滚、损坏、迁移失败、备份历史回退与隔离恢复 | 不继续无记录派工，不重放旧批准 / 意图 |
-| 会话桥 | cx.Post 迟到、启动等待超时、应用关闭、session 删除、pi 内部重试 | 无幽灵启动 / 重复 attempt |
-| 权限 | 多个输入、重启失效请求、一次允许、过期审批、集中批准后的模型槽重获 | 无自动扩权、错绑或超额恢复 |
+| 会话桥 | cx.Post 迟到、启动等待超时、提交后注册前取消、应用关闭、session 删除、pi 内部重试、相同 native ID 的两个实例 | 无幽灵启动 / 重复 attempt / 账号或 turn 串线 |
+| 权限 | 多输入、重启失效、过期、集中批准后的模型槽重获、不同 request ID 同答 / 冲突答案竞争、跨 run 工具调用 | 首个有效答案唯一；无扩权、错绑或超额恢复 |
 | worktree | 同 base 并行写、脏主目录、依赖物化、冲突、额外文件、目录身份不符 | 用户目录未被覆盖，证据绑定正确 tree |
 | 验收 | 正常结束但检查失败、语义拒绝、旧 tree 检查、修复后的审查 / 审批失效、日志超限 | 成功条件严格成立 |
-| 取消 | 本机正常停止 / 强制终止 / 无法确认、writer 占用保留 | 实际进程与状态一致 |
+| 取消 / 释放 | 本机停止 / 强杀 / 未知、主 turn 已停但后台仍写、进程清单缺项、旧取消完成、release repair 重入 / 回滚 | 无停止证据不释放；不提前封存或验证仍变化的 tree |
+| 消息 | 读后崩溃、业务提交与 ack 边界、重复投递、跨页未处理消息、过期 coordinator | 未处理义务不丢失；无隐式跟进执行 |
+| 被动读取 | 历史、页面恢复、健康检查、只读订阅 | fake provider 的 start / resume / prompt 调用次数均为零 |
 | NSGo headless | 稳定选择、行复用、空 / 错 / 等待状态、页面卸载、窄窗口和字号 | nsgotest 行为断言 |
 | 原生界面 | 图缩放 / 节点打开、焦点、键盘、长文和布局、真实点击 | 定向 native 测试 / 截图 |
-| 远程 API | 认证、作用域、重复创建、超时查询、分页、旧连接保护 | httptest + client 定向测试 |
+| 远程 API | 认证、作用域、重复创建、超时回执、分页、连续 seq 缺口、多页补齐、历史回退、旧连接、取消查询、不完整列表、超大正文 | httptest + client 定向测试；无跳 cursor、误删或重复执行 |
+| 协议兼容 | 未知可选字段、已知字段类型错误、缺 feature / projection 能力；本地 YAML 未知字段 | wire 可演进，功能不假装支持，配置严格拒绝 |
+| 查询规模 | 多量终态历史、少量未决、长 tool 输出、页内字节边界 | 索引 / seek 路径、受控分配、无全历史扫描 |
 | 平台边界 | desktop build tags、包依赖、文件大小、禁止 client 桌面导入 | 现有 architecture 定向测试 |
 | 后端实测 | 选定 pi 版本与至少一个 ACP 预设的运行 / 取消 / 输入 / 恢复 | 能力矩阵，不泛化到所有预设 |
 
@@ -701,7 +804,7 @@ go test ./internal/architecture -run 'Test(DependencyLayers|DesktopBuildConstrai
 | `internal/orchestration/engine.go` / `scheduler.go` | 命令处理、依赖和资源分配 |
 | `internal/orchestration/transitions.go` / `recovery.go` | 合法转换、fence、恢复分类 |
 | `internal/orchstore/store.go` / `schema.go` / `queries.go` | 连接、事务、迁移、幂等、分页、备份 |
-| `internal/workbench/orchestration.go` | app lifetime 组合、命令入口和投影 |
+| `internal/workbench/orchestration.go` | app lifetime 组合、UI / HTTP / MCP 共用命令与语义授权、投影 |
 | `internal/workbench/orchestration_session.go` | graph-safe session / turn adapter |
 | `internal/workbench/orchestration_workspace.go` | context-aware Git、worktree、产物物化 |
 | `internal/workbench/orchestration_verify.go` | 检查 registry、进程、日志、证据 |
@@ -721,15 +824,15 @@ go test ./internal/architecture -run 'Test(DependencyLayers|DesktopBuildConstrai
 
 | 阶段 | 交付 | 必过验收 | 估算人日 |
 | --- | --- | --- | --- |
-| P0：风险验证 | graph bridge 防迟到启动；pi / 一个 ACP 预设能力记录；SQLite 事务与崩溃最小探针 | 取消后不幽灵启动；未知结果不重发；不依赖真实模型完成数据库测试 | 1–2 |
-| P1：内核与存储 | 两个新包、固定 DAG、attempt / fence、事务意图、恢复、CLI-free fake 测试 | 并发 / 失败 / 暂停 / 重复命令 / 崩溃矩阵通过 | 5–7 |
-| P2：只读多后端 MVP | RPC / ACP adapter、并行评审与汇总、最小运行列表 / 详情 / 待输入 | 一个真实跨后端运行；能取消和重启核对；未验证不标成功 | 5–7 |
-| P3：编码与验收 | worktree、代码依赖物化、检查 registry、固定有限修复、冲突和接纳关口 | 并行写无覆盖；修复使下游与审批失效重算；验证针对集成 tree | 7–10 |
-| P4：原生 UI 与客户端 | NSGo 图与历史尝试、增量事件 API、移动端查看 / 审批 | headless + 定向 native QA；客户端依赖边界通过 | 5–7 |
-| P5：受限动态协调 | MCP、计划增量、inbox / ack、预算与嵌套限制 | 重复工具请求幂等；离线 coordinator 不丢结果；不能扩权 | 5–7 |
-| P6：产品化 | 备份 / 恢复、诊断、保留策略、三桌面平台验收、文档 | 故障注入、升级 / 回滚和选定后端实测证据齐全 | 5–8 |
+| P0：风险验证 | graph bridge 防迟到启动；pi / 一个 ACP 的身份、早期取消与后台工作探针；SQLite 最小事务探针 | 取消不幽灵启动；未知结果不重发；明确哪些 backend 能证明 writer 停止 | 2–3 |
+| P1：内核与存储 | 两个新包、固定 DAG、attempt / fence、事务意图 / 回执、审批 CAS、原子快照、索引恢复 | 并发 / 失败 / 暂停 / 重复命令 / 崩溃通过；不同请求争答唯一生效 | 6–8 |
+| P2：只读多后端 MVP | 能力化 RPC / ACP、实例身份、并行评审汇总、最小列表 / 详情 / 待输入、共享命令入口 | 一个跨后端运行；取消和重启核对；看历史零启动；未验证不标成功 | 6–8 |
+| P3：编码与验收 | 专属 writer 执行与退出证据、worktree、依赖物化、检查、有限修复、冲突与接纳 | 后台仍写不封存；并行无覆盖；修复失效下游 / 审批；验证针对集成 tree | 8–11 |
+| P4：原生 UI 与客户端 | NSGo 图、历史、快照 / cursor / gap repair、移动查看 / 审批、wire 能力协商 | headless + native QA；多页补齐 / 陈旧缓存 / 大输出 / scope 切换通过 | 6–8 |
+| P5：受限动态协调 | 共享命令入口的 MCP 薄适配、计划增量、无副作用 inbox / 显式 ack、预算 | 重复工具幂等；读后崩溃不丢义务；满页不漏消息；不能扩权或隐式跟进 | 6–8 |
+| P6：产品化 | 备份 / 恢复、诊断、保留策略、恢复规模 / release repair、三桌面平台与文档 | 故障、升级 / 回滚、历史隔离和选定后端实测证据齐全 | 6–9 |
 
-合计约 **33–48 人日**；P0–P2 约 **11–16 人日**交付可以实际运行的跨后端版本。应按阶段审阅和合入，不做一次跨所有模块的大提交。若 P0 发现当前会话桥无法可靠中止迟到启动，先解决该边界，再继续写入型工作流。
+按本轮补齐的执行、同步与回归边界，合计调整为约 **40–55 人日**；P0–P2 约 **14–19 人日**交付可运行的跨后端版本。这是同一人力假设下的设计估算，不是对参考项目的性能比较。应按阶段审阅和合入，不做一次跨所有模块的大提交。若 P0 无法证明迟到启动可控或 writer 可可靠停止，先解决或收窄后端支持范围，再继续写入型工作流。
 
 ### 20.3 推荐首个模板
 
@@ -745,7 +848,8 @@ go test ./internal/architecture -run 'Test(DependencyLayers|DesktopBuildConstrai
 - 将来定时触发 workflow 时，新增显式类型或独立 schedule 绑定；其格式变更另行设计和迁移测试，不借本次顺手修改。
 - 独立数据库有独立 schema version。迁移前备份，事务迁移并记录 checksum；遇到更新版本数据库时拒绝写入，提示使用对应版本。
 - 降级应用不识别新库时忽略编排目录，不能删除它；已运行的外部进程仍须由升级 / 退出流程处理。
-- 新 API 与 MCP 工具先在内部受控开放，公开后遵守版本与兼容约定。
+- 新 API 与 MCP 工具先在内部受控开放，公开后遵守版本与兼容约定。已知 wire 字段类型不随意改变，新增可选字段允许旧端忽略；实际功能由能力协商控制，不用一个全局版本号猜所有行为。
+- 客户端缓存是可丢弃的展示数据，不是运行或授权真相；cache key 包含 host / 实体类型 / ID，history / projection 不兼容时重建。数据与 cursor 原子更新，迁移失败保留可诊断状态，不静默重建宿主权威库。[R08][R13]
 
 ### 21.2 回滚
 
@@ -781,6 +885,10 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 | ADR-06 | 轮询 + revision / seq | 首版引入推送总线 | 远程更新有轮询延迟，但复用现有链路和认证 |
 | ADR-07 | 固定 DAG 先行，MCP 动态派工后置 | 直接放任 supervisor 自主 spawn | 先交付确定性场景，动态能力仍受同一内核约束 |
 | ADR-08 | uncertain side effects 进入人工 / 核对 | 所有失败自动重试 | 极少数运行需要用户处理，避免重复修改与错误成功 |
+| ADR-09 | 主回合 / 后台工作 / 停止 / 释放分离 | 单个 done 代表全部完成 | 增加证据与收尾步骤；避免仍有 writer 时验证 / 删目录 |
+| ADR-10 | 原子快照 + 连续作用域 cursor | 连接成功即已同步、只记最大 seq | 增加 gap repair 与陈旧状态；轮询和未来推送共用正确性模型 |
+| ADR-11 | 类型化共享命令与语义权限 | UI / HTTP / MCP 各自实现行为 | 保持薄入口；状态、作用域和审批校验不可旁路 |
+| ADR-12 | inbox 无消费副作用读取 + 处理后显式 ack | 读消息就认为已处理 | 增加 ack 与处理回执；可恢复读后崩溃，消息允许重复投递 |
 
 ## 23. 来源与核验记录
 
@@ -790,7 +898,7 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 
 | 编号 | 来源 | 地址 | 用途 |
 | --- | --- | --- | --- |
-| S01 | Orca 仓库、package、编排文档 | `https://github.com/stablyai/orca`；`https://orca.dev/docs/cli/orchestration` | 桌面栈、Run / Task / Dispatch、inbox / ack、Experimental |
+| S01 | Orca 仓库、package、编排文档 | `https://github.com/stablyai/orca`；`https://orca.dev/docs/cli/orchestration` | 桌面栈、Run / Task / Dispatch、当前 check / handled 与旧 ack 差异、Experimental |
 | S02 | Go Orca 仓库 | `https://github.com/orca-cli/orca` | Go / SQLite / worktree / MCP、本地编排样例 |
 | S03 | Vibe Kanban 官方仓库 | `https://github.com/BloopAI/vibe-kanban` | 多 coding agent、worktree、任务和审查 |
 | S04 | Symphony 官方仓库与 SPEC | `https://github.com/openai/symphony`；`https://github.com/openai/symphony/blob/main/SPEC.md` | 隔离工作区、调度 / reconciliation、工程预览边界 |
@@ -809,6 +917,8 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 | S17 | durabletask-go 官方仓库 | `https://github.com/microsoft/durabletask-go` | 当前 Go SDK 定位、Beta 状态 |
 | S18 | ACP 官方文档与 SDK 索引 | `https://agentclientprotocol.com/protocol/overview`；`https://agentclientprotocol.com/libraries/overview` | initialize / sessions / 能力协商及 SDK 维护边界 |
 | S19 | SQLite 官方 WAL 文档 | `https://sqlite.org/wal.html` | WAL 读写并发、本机共享内存、备份 / 修复注意事项 |
+| S20 | T3 Code 官方仓库 | `https://github.com/pingdotgg/t3code` | provider、宿主 / 客户端、事件事务、连接与性能边界；固定源码见下表 |
+| S21 | Paseo 官方仓库 | `https://github.com/getpaseo/paseo` | daemon、timeline 同步、权限与传输无关工具；固定源码见下表 |
 
 ### 23.2 本地依据
 
@@ -820,4 +930,33 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 | L04 | `extensions/pi-deck-local-tools.ts` | 已有 MCP Go 宿主工具的 pi 扩展注册先例 |
 | L05 | 第 4 节列出的 workbench / client 文件 | RPC / ACP、定时任务、Git、graph bridge、轮询和生命周期 |
 
-实施前应锁定用于后端冒烟的具体 pi / ACP 版本。当前最重要的技术风险是迟到启动、未知副作用、writer 取消确认和代码依赖物化；只有这些边界通过验证后，才扩大并发和动态自主程度。
+### 23.3 本轮重点核验的固定源码
+
+以下提交由调研时仓库 API 返回，并用对应固定提交文件核对。文档陈述表示作者的设计契约；实现片段与测试表示机制及覆盖意图，均不等于本次已执行这些项目的测试或证明没有其他缺陷。
+
+| 项目 | 核验提交 | 固定源码基址 |
+| --- | --- | --- |
+| T3 Code | `30c61ac2f1e3981e2cd0214134be098fec93a866` | `https://github.com/pingdotgg/t3code/blob/30c61ac2f1e3981e2cd0214134be098fec93a866/` |
+| stablyai/Orca | `ef7e03f7ba5abf7279f4c24c661c3fbb5ca67a71` | `https://github.com/stablyai/orca/blob/ef7e03f7ba5abf7279f4c24c661c3fbb5ca67a71/` |
+| Paseo | `5a6e6d19188fd4b5c6800ea44a2e3ea0c6065c23` | `https://github.com/getpaseo/paseo/blob/5a6e6d19188fd4b5c6800ea44a2e3ea0c6065c23/` |
+
+下表路径相对对应项目源码基址，均为已读取或定向核验的文件；长实现仅按相关接口与机制取段，不宣称逐行审计整个仓库。
+
+| 编号 | 项目 / 文件 | 证据层级与用途 |
+| --- | --- | --- |
+| R01 | T3：`docs/internals/01_architecture.md`、`03_providers.md`、`09_connection-runtime.md`、`16_performance-regressions.md`（后三者同目录） | 官方设计：宿主、能力、实例、早期取消、重连所有权、新鲜度与有界数据 |
+| R02 | T3：`apps/server/src/orchestration-v2/EventSink.ts` | 实现：提交事件 / 意图 / 回执、provider batch、commit 后发布的边界 |
+| R03 | T3：`packages/provider-core/src/server/ProviderAdapter.ts` | 接口：pendingBackgroundWork、sessionScoped、retainedNativeTurnIds、background_work 事件 |
+| R04 | Orca：`docs/site/content/docs/cli/orchestration.mdx` | 官方契约：Run 不调度、Dispatch、worker done、当前 inbox 消费语义、决策与 teardown 未知状态 |
+| R05 | Orca：`src/main/runtime/orchestration/db/dispatch-context/db-task-dispatch-races.test.ts` | 回归测试：派工竞争、失败回滚 / 重排、陈旧失败不能覆盖 worker 完成 |
+| R06 | Orca：`src/main/runtime/orchestration/db/decision-gates/decision-gate-resolution.test.ts` | 回归测试：首次决定、同答重放、冲突答案与已解析任务不回退 |
+| R07 | Orca：`src/main/runtime/orchestration/terminal-authority/release/in-process-worker-exit-evidence.ts`、`worker-dispatch-repair-safety.test.ts`（同目录） | 实现注释 / 回归测试：退出证据、进程清单缺项不充分、release 修复幂等 / 事务回滚 |
+| R08 | Paseo：`docs/architecture.md`、`docs/protocol-compatibility.md` | 官方设计：daemon、protocol / client 分层、wire 兼容与能力协商、读操作与执行分离 |
+| R09 | Paseo：`docs/timeline-sync.md` | 官方设计与已声明限制：历史权威、epoch / seq、连续覆盖、补齐、新鲜度、历史读取 / 打开执行差异、item 预算边界 |
+| R10 | Paseo：`packages/app/src/timeline/timeline-sync-plan.ts`、`timeline-sync-plan.test.ts`、`turn-liveness.test.ts`（后两者同目录） | 实现 / 回归测试：有界 tail / after、hasNewer 补齐判定、旧 turn / cancel 不覆盖当前状态 |
+| R11 | Paseo：`packages/server/src/server/agent/tools/types.ts` | 接口：工具定义含 group / scope / semantic permission / handler，执行上下文带取消与进度 |
+| R12 | Paseo：`docs/permissions.md` | 官方设计及当前边界：principal / credential / pairing、权限收窄、daemon 范围与未来项目范围 |
+| R13 | Paseo：`docs/data-model.md` | 官方设计及存储现状：Store 原子性、SQLite timeline、缓存复合主键 / cursor、迁移与失败处理 |
+| R14 | Paseo 历史问题：`https://github.com/getpaseo/paseo/issues/765`、`https://github.com/getpaseo/paseo/issues/909`、`https://github.com/getpaseo/paseo/issues/911` | 辅助故障线索：过大 tool / 历史输出、历史与恢复；不据此断言当前版本仍有缺陷 |
+
+实施前仍需锁定实际运行的 pi / ACP 版本。首要风险包含迟到启动、未知副作用、后台 writer 停止证明、代码依赖物化，以及跨端缺口补齐；对应阶段通过证据验收后才扩大并发和动态自主程度。
