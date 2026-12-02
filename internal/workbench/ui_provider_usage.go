@@ -63,20 +63,23 @@ func (a *app) providerUsagePanel(cx *core.Scope) core.Node {
 	}
 	q := a.quotaFor(a.providerID.GetUntracked())
 	useSavedResult := func() bool { return f.configured && f.enabled.Get() && !f.dirty.Get() && !h.dirty.Get() }
+	fieldStyle := func() core.Style {
+		return core.Style{Height: core.Pt(max(ui.ButtonHeight, viewkit.PanelLineHeight*core.Points(max(1, cx.Env().FontScale()))+2))}
+	}
 	field := func(key, label, help string, secret bool) core.Node {
-		return providerFormField(label, help, ui.Input{Value: f.fields[key].Get, OnChange: func(v string) { f.fields[key].Set(v); f.dirty.Set(true) }, Label: apptext.T(label), Masked: secret, TestID: "provider-usage-" + key, Disabled: func() bool { return h.busy.Get() || f.busy.Get() }})
+		return providerFormField(label, help, ui.Input{Value: f.fields[key].Get, OnChange: func(v string) { f.fields[key].Set(v); f.dirty.Set(true) }, Label: apptext.T(label), Masked: secret, TestID: "provider-usage-" + key, Disabled: func() bool { return h.busy.Get() || f.busy.Get() }, StyleFunc: fieldStyle})
 	}
 	scalar := func(label, help, id string, s *core.Signal[string]) core.Node {
-		return providerFormField(label, help, ui.Input{Value: s.Get, OnChange: func(v string) { s.Set(v); f.dirty.Set(true) }, Label: apptext.T(label), TestID: id, Disabled: func() bool { return h.busy.Get() || f.busy.Get() }})
+		return providerFormField(label, help, ui.Input{Value: s.Get, OnChange: func(v string) { s.Set(v); f.dirty.Set(true) }, Label: apptext.T(label), TestID: id, Disabled: func() bool { return h.busy.Get() || f.busy.Get() }, StyleFunc: fieldStyle})
 	}
 	return core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0)}, Children: []core.Node{
 		core.View{TestID: "provider-usage-preview", Style: core.Style{Gap: 8, Padding: core.All(viewkit.PanelInset), CornerRadius: 8, BorderWidth: 1}, StyleFunc: func() core.Style { return core.Style{Background: colors.Inset(), BorderColor: colors.Line()} }, Children: []core.Node{
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, AlignItems: core.AlignCenter}, Children: []core.Node{
 				ui.Text(apptext.T("用量查询"), viewkit.PanelTextSize, ui.Semibold, colors.Text),
 				core.View{Style: core.Style{FlexGrow: 1}},
-				ui.Button{Text: apptext.T("测试查询"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-balance", Busy: func() bool {
+				viewkit.WrappingButton(ui.Button{Text: apptext.T("测试查询"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-balance", Busy: func() bool {
 					return f.busy.Get() || (useSavedResult() && q.view.Get().Busy)
-				}, Disabled: func() bool { return h.loading.Get() || f.readErr != nil }, OnPress: a.testProviderUsage},
+				}, Disabled: func() bool { return h.loading.Get() || f.readErr != nil }, OnPress: a.testProviderUsage}),
 			}},
 			core.Text{ContentFunc: func() string {
 				if f.busy.Get() {
@@ -113,7 +116,7 @@ func (a *app) providerUsagePanel(cx *core.Scope) core.Node {
 		ui.Checkbox{Text: apptext.T("启用用量查询"), TestID: "provider-usage-enabled", Disabled: func() bool { return h.busy.Get() || f.busy.Get() }, Checked: f.enabled.Get, OnChange: func(v bool) { f.enabled.Set(v); f.dirty.Set(true) }},
 		providerFormField("查询方式", "自动识别支持的供应商；第三方中转可选择对应面板模板。", ui.Select[string]{Label: apptext.T("查询方式"), TestID: "provider-usage-template", Disabled: func() bool { return h.busy.Get() || f.busy.Get() }, Value: f.template.Get, OnChange: func(v string) { f.template.Set(v); f.dirty.Set(true) }, Options: []ui.Option[string]{
 			{Value: "", Label: apptext.T("自动识别（推荐）")}, {Value: "general", Label: apptext.T("通用余额接口")}, {Value: "newapi", Label: "New API"}, {Value: "cookie", Label: apptext.T("Cookie 登录态")}, {Value: "volcengine", Label: apptext.T("火山引擎（AK / SK）")}, {Value: "sub2api", Label: "Sub2API"},
-		}, Style: core.Style{Width: core.Pct(100)}}),
+		}, Style: core.Style{Width: core.Pct(100), Height: fieldStyle().Height}}),
 		core.Dynamic(func(cx *core.Scope) core.Node {
 			template := f.template.Get()
 			var fields []core.Node
@@ -151,8 +154,8 @@ func (a *app) providerUsagePanel(cx *core.Scope) core.Node {
 			return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
 				ui.Text(apptext.T("旧版余额配置"), 12, ui.Medium, colors.Text),
 				core.Text{Content: apptext.T("原有余额配置会保留。保存上方的用量配置后，新的查询方式优先。"), Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Muted)},
-				ui.Input{Label: apptext.T("余额接口 URL"), TestID: "provider-balance-url", Value: a.providerBalURL.Get, Readonly: true},
-				ui.Input{Label: apptext.T("余额字段路径"), TestID: "provider-balance-path", Value: a.providerBalPath.Get, Readonly: true},
+				ui.Input{Label: apptext.T("余额接口 URL"), TestID: "provider-balance-url", Value: a.providerBalURL.Get, Readonly: true, StyleFunc: fieldStyle},
+				ui.Input{Label: apptext.T("余额字段路径"), TestID: "provider-balance-path", Value: a.providerBalPath.Get, Readonly: true, StyleFunc: fieldStyle},
 			}}
 		}},
 	}}
