@@ -79,6 +79,25 @@ func (a *app) pickNative(mode string) {
 	}
 }
 
+// pickSessionWorkspace adds a folder and points an unstarted session at it.
+func (a *app) pickSessionWorkspace(s *session) {
+	a.cx.PickDirectories(core.PickDirectoriesOptions{}, func(dirs []core.Directory, err error) {
+		switch {
+		case err != nil:
+			a.toast(ui.ToastError, "选择文件夹失败", err.Error())
+		case len(dirs) == 0:
+			// Cancelled.
+		case dirs[0].Path == "":
+			a.toast(ui.ToastWarning, "这个文件夹没有路径", "换一个本机的文件夹试试。")
+		default:
+			a.addWorkspace(dirs[0].Path)
+			if ws := a.workspaceOf(dirs[0].Path); ws != nil {
+				a.setSessionProject(s, ws)
+			}
+		}
+	})
+}
+
 // pickerChosen handles the browser's choice.
 func (a *app) pickerChosen(path string) {
 	mode := a.pick.mode.GetUntracked()

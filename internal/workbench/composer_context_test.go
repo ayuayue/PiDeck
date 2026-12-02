@@ -54,6 +54,62 @@ func TestComposerProjectLocksWhileHistoryLoads(t *testing.T) {
 	}
 }
 
+func TestComposerProjectSwitchMovesUnstartedSession(t *testing.T) {
+	a, screen, first, second := startFileProjectApp(t)
+	// A new session normally starts in its project's list; mirror that so
+	// the move can be checked in both directions.
+	screen.Post(func() { a.workspaceOf(first).Sessions.Set([]*session{a.active()}) })
+	screen.Settle()
+	screen.Press("id:project-chip")
+	screen.WaitFor("role:option Second", 5*time.Second)
+	screen.Press("role:option Second")
+	screen.WaitForGone("role:option Second", 5*time.Second)
+	var moved, active string
+	var inFirst, inSecond bool
+	screen.Post(func() {
+		s := a.active()
+		if s != nil {
+			moved = s.WS
+			if ws := a.workspaceFor(s.Target, s.WS); ws != nil {
+				moved = ws.Path
+			}
+			for _, other := range a.workspaceOf(first).Sessions.GetUntracked() {
+				inFirst = inFirst || other == s
+			}
+			for _, other := range a.workspaceOf(second).Sessions.GetUntracked() {
+				inSecond = inSecond || other == s
+			}
+		}
+		if ws := a.activeWorkspace(); ws != nil {
+			active = ws.Path
+		}
+	})
+	screen.Settle()
+	if moved != second {
+		t.Fatalf("session moved to %q, want %q", moved, second)
+	}
+	if active != second {
+		t.Fatalf("active project = %q, want %q", active, second)
+	}
+	if inFirst || !inSecond {
+		t.Fatalf("session list did not move with the session: first=%t second=%t", inFirst, inSecond)
+	}
+
+	// Once the conversation starts, the directory is fixed.
+	screen.Post(func() { a.active().turns.Set([]turn{{ID: "first", Status: chat.Completed}}) })
+	screen.Settle()
+	if screen.Enabled("id:project-chip") {
+		t.Fatal("project switching is still available after the conversation started")
+	}
+	screen.Post(func() { a.setSessionProject(a.active(), a.workspaceOf(first)) })
+	screen.Settle()
+	screen.Post(func() { moved = a.active().WS })
+	screen.Settle()
+	if moved != second {
+		t.Fatalf("a started session moved to %q", moved)
+	}
+}
+
 func startComposerGitApp(t *testing.T, dir string) (*app, *nsgotest.App, *session) {
 	t.Helper()
 	home := t.TempDir()

@@ -79,8 +79,8 @@ func TestFileDrawerProjectMenuUsesSelectedRoot(t *testing.T) {
 		if file.Root != second || file.Path != filepath.Join(second, "shared.txt") || file.Text.GetUntracked() != "second project" || file.Err.GetUntracked() != "" {
 			t.Errorf("opened file root=%q path=%q text=%q error=%q; want the selected project's file", file.Root, file.Path, file.Text.GetUntracked(), file.Err.GetUntracked())
 		}
-		if s := a.active(); s == nil || s.WS != first {
-			t.Error("selecting a file project changed the existing session's project")
+		if s := a.active(); s == nil || s.WS != second {
+			t.Errorf("selecting a project before the first message did not move the session from %q to %q", first, second)
 		}
 	})
 	screen.Settle()

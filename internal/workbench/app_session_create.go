@@ -185,3 +185,67 @@ func (a *app) nameFromFirstPrompt(s *session, text string) {
 		a.st.edit(func(c *config) { c.Titles[s.ID] = name })
 	}
 }
+
+// setSessionProject moves a session that has not spoken yet to another
+// project. The first message fixes a session's directory, so this only
+// applies to the empty state; any process warmed for the old folder is
+// stopped before the session moves.
+func (a *app) setSessionProject(s *session, ws *workspace) {
+	if s == nil || ws == nil || a.byID[s.ID] != s {
+		return
+	}
+	if !s.loaded.Get() || len(s.turns.Get()) > 0 || s.External {
+		return
+	}
+	if s.Target.key() == ws.Target.key() && (s.WS == ws.Path || (!ws.Target.remote() && samePath(s.WS, ws.Path))) {
+		a.activeWS.Set(projectWireKey(ws))
+		a.setProjectExpanded(ws, true)
+		return
+	}
+	if s.backend == "acp" && s.Target.key() != ws.Target.key() {
+		// ACP runs beside the app in the session's own folder; another kind
+		// of target would hand it a path it cannot open.
+		a.toast(ui.ToastInfo, "ACP 会话不能跨本机与远程切换目录", "请新建一个会话。")
+		return
+	}
+	from := a.workspaceFor(s.Target, s.WS)
+	if s.hasAgent() || s.starting {
+		a.stopSessionAgent(s, false)
+	} else {
+		s.cancelPrewarm()
+	}
+	s.WS, s.Target = ws.Path, ws.Target
+	// A process warmed for the old folder may already have made an empty
+	// transcript there; the first message in the new folder starts a new one.
+	s.File = ""
+	s.agentClosed = false
+	if from != nil && from != ws {
+		remove := func(list []*session) []*session {
+			kept := list[:0]
+			for _, other := range list {
+				if other != s {
+					kept = append(kept, other)
+				}
+			}
+			return kept
+		}
+		from.Sessions.Update(remove)
+		from.Pi.Update(remove)
+	}
+	ws.Sessions.Update(func(list []*session) []*session {
+		for _, other := range list {
+			if other == s {
+				return list
+			}
+		}
+		return append([]*session{s}, list...)
+	})
+	a.activeWS.Set(projectWireKey(ws))
+	a.setProjectExpanded(ws, true)
+	if !ws.Target.remote() {
+		a.files.watch(ws.Path)
+	}
+	a.git.attach(ws)
+	a.ensureSessionModelOptions(s, false, false)
+	a.bumpSessionUI(s)
+}

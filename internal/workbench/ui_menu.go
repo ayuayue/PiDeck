@@ -419,7 +419,7 @@ func modelLabel(m modelInfo) string {
 
 // projectMenu selects a project before the conversation starts.
 func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
-	locked := func() bool { return !s.loaded.Get() || len(s.turns.Get()) > 0 }
+	locked := func() bool { return !s.loaded.Get() || len(s.turns.Get()) > 0 || s.External }
 	trigger := core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		name := apptext.T("选择项目")
@@ -456,17 +456,17 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 		var rows []core.Node
 		for _, ws := range list {
 			w := ws
-			sel := func() bool { return a.activeWS.Get() == projectWireKey(w) }
+			sel := func() bool {
+				return s.Target.key() == w.Target.key() &&
+					(w.Path == s.WS || (!w.Target.remote() && samePath(w.Path, s.WS)))
+			}
 			rows = append(rows, core.View{
 				OnPress: func(core.PressEvent) {
 					if locked() {
 						open.Set(false)
 						return
 					}
-					a.activeWS.Set(projectWireKey(w))
-					if !w.Target.remote() {
-						a.files.watch(w.Path)
-					}
+					a.setSessionProject(s, w)
 					open.Set(false)
 				},
 				Role: core.RoleOption, Label: w.label(),
@@ -490,7 +490,7 @@ func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
 			OnPress: func(core.PressEvent) {
 				open.Set(false)
 				if !locked() {
-					a.pickNative("workspace")
+					a.pickSessionWorkspace(s)
 				}
 			},
 			Role: core.RoleButton, Label: apptext.T("添加项目"),
