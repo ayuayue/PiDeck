@@ -47,7 +47,7 @@ test("全局 CSS 用 0.001ms 降级，保留 animationend", () => {
 });
 
 test("外观设置行、未保存汇总与字段锚点都接上", () => {
-	const tab = read("src/renderer/src/components/app/settings/AppearanceTab.tsx");
+	const tab = read("src/renderer/src/components/app/settings/ChatLayoutSettings.tsx");
 	assert.ok(tab.includes('anchor="appearance-reduce-motion"'), "设置行缺 anchor");
 	assert.ok(tab.includes("checked={draft.reduceMotion === true}"), "设置行没读草稿值");
 	assert.ok(tab.includes("updateDraft({ reduceMotion: checked })"), "设置行没写草稿值");

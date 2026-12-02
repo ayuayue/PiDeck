@@ -94,6 +94,10 @@
 
 ## 侧车通用规则
 
+### DSH 私有 runner 的 Node 模式
+
+DSH host 的 `utilityProcess` fork 继续剔除父进程的 `ELECTRON_*` 和 `NODE_OPTIONS`；host 启动后、加载 DSH 模块前，只在 Windows/Linux 主动设置自己的 `ELECTRON_RUN_AS_NODE=1`。DSH 0.2.1-rc.5 的私有 runner 使用 `process.execPath`，Linux 的 systemd scope 启动环境也从 host 环境派生；Electron 可执行文件缺少该标记会按 GUI 模式启动。该标记经 DSH 环境清理保留，允许私有 runner 以 Node 模式引导；它也会被目标命令继承，目标命令若启动 Electron GUI 需显式移除。不得为此转发其他 Electron/Node 注入变量、修改 DSH runtime 包或绕过 systemd scope/沙箱。守卫：`tests/hideChildConsoles.test.mjs` 的 Windows/Linux 设置、还原与真实 `scrubbedParentEnv()` 透传测试。
+
 ### SSH helper 的文件正文通道（SFTP spool）
 
 项目文件正文只走 SFTP 暂存（`<deployRoot>/upload-spool/<uploadId>.part`），不放进任何 SSH 命令行：单条远端命令上限仍是 8192 字符，正文膨胀不应靠拆命令解决。helper 的 `fs.uploadPrepare` / `fs.uploadCommit` 只承担两种发布语义：`policy: "create"` 只新建（`FILE_UPLOAD_TARGET_EXISTS` 拒绝覆盖），`policy: "replace"` 是**调用方读到的 revision 的比较交换**（`expected` 带 mode/size/dev/ino/uid/gid/mtimeNs/ctimeNs/digest，不符或目标消失即 `FILE_UPLOAD_SOURCE_CHANGED`，一个字节都不改）。rename 之后才发生的失败一律 `FILE_UPLOAD_COMMIT_UNCONFIRMED`，**不自动重放**，调用方重新读回核对。暂存目录名与 `.pideck-put` 临时名是同用户保留命名，不当用户文件处理。当前 helper 版本 1.38.0；新增写语义必须先改本文档并同步版本与 artifact 摘要 pin。

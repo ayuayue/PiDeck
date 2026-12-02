@@ -84,29 +84,31 @@ test("installHostHiddenConsole：win32 不再 AllocConsole（CREATE_NO_WINDOW �
 	assert.equal(calls.showWindow.length, 0);
 });
 
-test("installRunnerNodeModeEnv：win32 置 ELECTRON_RUN_AS_NODE=1（可还原），非 win32 不动", () => {
-	// 沙箱第二级 runner（windows-acl）的 env 由 dsh-subprocess-local 从 host 进程环境派生，
-	// spawn 补丁够不着；缺这个变量它会以 GUI electron.exe 跑、事件循环永不退出 → 每条
-	// 沙箱命令挂满 120s 工具超时。
-	const env = { PATH: "x" };
-	const restore = installRunnerNodeModeEnv(env, "win32");
-	assert.equal(env.ELECTRON_RUN_AS_NODE, "1");
-	assert.equal(env.PATH, "x", "其余 env 不动");
-	restore();
-	assert.equal("ELECTRON_RUN_AS_NODE" in env, false, "还原时删除原本不存在的键");
-	const withExisting = { ELECTRON_RUN_AS_NODE: "0" };
-	const restore2 = installRunnerNodeModeEnv(withExisting, "win32");
-	assert.equal(withExisting.ELECTRON_RUN_AS_NODE, "1");
-	restore2();
-	assert.equal(withExisting.ELECTRON_RUN_AS_NODE, "0", "还原为原值");
+for (const platform of ["win32", "linux"]) {
+	test(`installRunnerNodeModeEnv：${platform} 的私有 runner 以 Node 模式启动并可还原`, () => {
+		const env = { PATH: "x" };
+		const restore = installRunnerNodeModeEnv(env, platform);
+		assert.equal(env.ELECTRON_RUN_AS_NODE, "1");
+		assert.equal(env.PATH, "x", "其余 env 不动");
+		restore();
+		assert.equal("ELECTRON_RUN_AS_NODE" in env, false, "还原时删除原本不存在的键");
+		const withExisting = { ELECTRON_RUN_AS_NODE: "0" };
+		const restoreExisting = installRunnerNodeModeEnv(withExisting, platform);
+		assert.equal(withExisting.ELECTRON_RUN_AS_NODE, "1");
+		restoreExisting();
+		assert.equal(withExisting.ELECTRON_RUN_AS_NODE, "0", "还原为原值");
+	});
+}
 
-	const linuxEnv = {};
-	const restoreLinux = installRunnerNodeModeEnv(linuxEnv, "linux");
-	assert.equal("ELECTRON_RUN_AS_NODE" in linuxEnv, false, "非 win32 不置位");
-	restoreLinux();
+test("installRunnerNodeModeEnv：其他平台保留原有环境", () => {
+	const env = { ELECTRON_RUN_AS_NODE: "0", PATH: "x" };
+	const restore = installRunnerNodeModeEnv(env, "darwin");
+	assert.deepEqual(env, { ELECTRON_RUN_AS_NODE: "0", PATH: "x" });
+	restore();
+	assert.equal(env.ELECTRON_RUN_AS_NODE, "0");
 });
 
-test("installRunnerNodeModeEnv：host 环境标记能穿过 dsh-subprocess 的 scrubbedParentEnv 下发到沙箱 runner", async () => {
+test("installRunnerNodeModeEnv：Linux host 环境标记能穿过真实 scrubbedParentEnv 下发到私有 runner", async () => {
 	// 这是本修复成立的**前提假设**，DSH 侧一旦改动 scrubbedParentEnv 的过滤规则
 	// （例如开始抹除 ELECTRON_*），沙箱挂起就会复发——用真实实现把它钉住。
 	// 契约来源：dsh-subprocess-local 的 targetEnvironment() = scrubbedParentEnv() + spec.env，
@@ -120,9 +122,9 @@ test("installRunnerNodeModeEnv：host 环境标记能穿过 dsh-subprocess 的 s
 		return;
 	}
 	const previous = process.env.ELECTRON_RUN_AS_NODE;
-	installRunnerNodeModeEnv(process.env, "win32");
+	installRunnerNodeModeEnv(process.env, "linux");
 	try {
-		assert.equal(scrubbedParentEnv().ELECTRON_RUN_AS_NODE, "1", "host 环境标记必须原样穿过 scrub（否则沙箱 runner 退回 GUI 模式）");
+		assert.equal(scrubbedParentEnv().ELECTRON_RUN_AS_NODE, "1", "host 环境标记必须原样穿过 scrub（否则私有 runner 退回 GUI 模式）");
 	} finally {
 		if (previous === undefined) delete process.env.ELECTRON_RUN_AS_NODE;
 		else process.env.ELECTRON_RUN_AS_NODE = previous;

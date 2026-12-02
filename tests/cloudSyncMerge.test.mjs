@@ -127,6 +127,19 @@ test("resource transfer plan keeps project/category/relativePath provenance", ()
 	assert.equal(resolved.merged.projects[0].resources.skills[0].content, "remote");
 });
 
+test("merge keeps unchanged remote files outside the local selection without uploading them", () => {
+	const ref = sessionRef("cloud-only", "a".repeat(64));
+	const bundle = { relativePath: "config.toml", contentHash: "b".repeat(64), content: "cloud config" };
+	const base = makeIndex({ sessions: [ref], resources: { config: [bundle] } });
+	const local = makeIndex({});
+	const result = mergeSyncIndexes(base, local, base, "smartMerge");
+	assert.deepEqual(result.merged.projects[0].sessions, [ref]);
+	assert.deepEqual(result.merged.projects[0].resources.config, [bundle]);
+	assert.deepEqual(result.transfers.sessionUpload, []);
+	assert.deepEqual(result.transfers.resourceUpload, []);
+	assert.deepEqual(result.conflicts, []);
+});
+
 test("project metadata conflict and one-sided adoption", () => {
 	const base = makeIndex({ projectMetadata: { pinned: false } });
 	const local = makeIndex({ projectMetadata: { pinned: true, sortOrder: 1 } });

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 
 const menuSource = readFileSync("src/renderer/src/components/session/ComposerOverlayComponents.tsx", "utf8");
@@ -39,3 +40,82 @@ test("App：菜单回调打开新建对话框并按当前节点目标目录建�
 	assert.match(dialog, /"app\.folderCreated" : "app\.fileCreated"/);
 	assert.match(dialog, /"app\.fileCreateFailed"/);
 });
+
+async function submitCreate(kind, create) {
+	const events = [];
+	const target = { projectId: "p", relativePath: "notes" };
+	const name = "draft";
+	const { WorkbenchFileOverlays } = loadTsCommonJs("src/renderer/src/components/workbench/WorkbenchFileOverlays.tsx", {
+		stubs: {
+			"../../desktopApi": {
+				desktopApi: {
+					files: {
+						create: (...args) => {
+							assert.deepEqual(args, [target, name, kind]);
+							return create();
+						},
+					},
+				},
+			},
+			"../../i18n": { t: (key, params) => (params ? key + " " + params.error : key) },
+			"../app/AppUtils": {},
+			"../app/AppParts": {},
+			"../RenameModals": { RenameModals: () => null },
+		},
+	});
+	const view = WorkbenchFileOverlays({
+		menu: {},
+		resources: {},
+		editing: { creatingFile: { target, kind }, creatingFileInput: name, rename: { renameModalsProps: {} } },
+		events: {
+			refreshVisibleFiles: (...args) => events.push(["refresh", ...args]),
+			setCreatingFile: (next) => events.push(["dialog", next]),
+			showToast: (message, _duration, kind) => events.push(["toast", message, kind]),
+		},
+	});
+	const dialog = view.props.children.find((child) => child?.props.fileCreate);
+	dialog.props.fileCreate.onConfirm(name);
+	await new Promise((resolve) => setImmediate(resolve));
+	return events;
+}
+
+test("同名文件被拒绝时保留输入并显示原因", async () => {
+	const events = await submitCreate("file", async () => ({ ok: false, code: "EEXIST", outcome: "rejected" }));
+	assert.deepEqual(events, [["toast", "app.fileCreateFailed remoteFileEntry.targetExists", "error"]]);
+});
+
+test("新建文件夹被拒绝时不刷新、不关闭，也不显示已创建", async () => {
+	const events = await submitCreate("directory", async () => ({ ok: false, code: "EACCES", outcome: "rejected" }));
+	assert.deepEqual(events, [["toast", "app.fileCreateFailed EACCES", "error"]]);
+});
+
+test("创建结果未确认时，关闭提交框并提示用户刷新核对", async () => {
+	const events = await submitCreate("file", async () => ({ ok: false, code: "REMOTE_FILE_RESULT_UNCONFIRMED", outcome: "unknown" }));
+	assert.deepEqual(events, [
+		["dialog", null],
+		["toast", "remoteFileEntry.unknown", "warning"],
+	]);
+});
+
+test("IPC Promise 拒绝时仍展示错误原因", async () => {
+	const events = await submitCreate("file", async () => {
+		throw new Error("connection lost");
+	});
+	const toasts = events.filter(([type]) => type === "toast");
+	assert.deepEqual(toasts, [["toast", "app.fileCreateFailed connection lost", "error"]]);
+	assert.ok(!events.some(([type]) => type === "refresh"));
+});
+
+for (const [kind, successKey] of [
+	["file", "app.fileCreated"],
+	["directory", "app.folderCreated"],
+]) {
+	test("成功创建 " + kind + " 后静默刷新并显示对应提示", async () => {
+		const events = await submitCreate(kind, async () => ({ ok: true, value: { projectId: "p", relativePath: "notes/draft" } }));
+		assert.deepEqual(events, [
+			["refresh", undefined, true],
+			["dialog", null],
+			["toast", successKey, undefined],
+		]);
+	});
+}

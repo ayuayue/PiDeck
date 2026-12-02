@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 1ec7d3bc86dd67be746e3a446c4174ab9ac71847494b23f08b284eb09e0ce1cf（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 552688e8864f2afa77fa017e3eee59311e3e50ca1238834fe33d47b0c4069aa2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -501,6 +501,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.folderCreated": "資料夾已建立",
 	"app.fileCreateFailed": "建立失敗：{error}",
 	"app.fileCopyDone": "已複製 {count} 個檔案/資料夾",
+	"app.fileCopyDestinationExists": "複製失敗：目標中已有同名檔案或資料夾，請先改名或換一個目錄",
+	"app.fileMoveDestinationExists": "目標位置已有同名檔案或資料夾，請更換名稱或目錄。",
+	"app.fileMoveRecoveryRequired": "原檔案已儲存在源目錄下的隱藏資料夾 .pideck-move-… 中，可從其中的 entry 恢復。",
 	"app.fileMoveDone": "已移動 {count} 個檔案/資料夾",
 	"app.filePasteFailed": "貼上失敗：{error}",
 	"tabs.new": "新建會話",
@@ -5366,6 +5369,17 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.reduceMotion": "減弱動效",
 	"settings.reduceMotionDesc": "停掉掃光、脈衝、入場等裝飾性動畫與過渡，介面直接呈現終態。系統「減弱動態效果」不一定能傳到應用內，需要降耗時直接開這個開關（回合進行中尤其明顯）。",
 	"settings.sidebarStickyGroupHeadersDesc": "開啟後，側欄「聊天」「專案」分組標題欄在列表滾動時固定在頂部，不隨內容滾走。",
+	"settings.sidebarShowScrollbar": "側欄顯示捲軸",
+	"settings.sidebarShowScrollbarDesc": "開啟後側欄（聊天 / 專案）列表顯示可拖動的細捲軸，長列表不用一格一格滾輪；關閉則回到舊觀感。",
+	"settings.sidebarSessionPageSize": "會話列表展開步長",
+	"settings.sidebarSessionPageSizeDesc": "點「檢視更多」時每次多顯示多少條會話，0 = 一次展開全部。側欄不會虛擬滾動，步長越大一次渲染的行越多，會話很多時可能變卡。",
+	"settings.sidebarPageSizeUnit": "條",
+	"settings.sidebarRecentPageSize": "活動頁展開步長",
+	"settings.sidebarRecentPageSizeDesc": "活動頁「最近會話」每次點「載入更多」多顯示多少條，0 = 一次展開全部。",
+	"settings.newProjectPosition": "新建專案位置",
+	"settings.newProjectPositionDesc": "新新增 / 新建的專案排在列表頂部還是底部。預設底部（歷史行為）；選頂部後剛加入的專案直接出現在最前面，不用滾到底。僅影響排序值，不改變已有專案的當前順序。",
+	"settings.newProjectPositionTop": "頂部",
+	"settings.newProjectPositionBottom": "底部",
 	"settings.contentWidthPct": "聊天內容寬度",
 	"settings.contentWidthPctDesc": "訊息、輸入框與待發送共用同一寬度。100% 接近全寬（仍留 12px 邊距）。",
 	"settings.sessionStatusPlacement": "會話狀態位置",

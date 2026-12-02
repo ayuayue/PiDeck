@@ -309,6 +309,8 @@ export function useAppAppearance({ settings, systemLanguage, settingsLoaded }: {
 		root.dataset.fontMono = settings.fontFamilyMono;
 		// 会话内 Markdown 代码块换行：CSS 只认 data 属性，别把布尔值写成 "true"/"false"
 		root.dataset.codeBlockWrap = settings.codeBlockWordWrap === true ? "on" : "off";
+		// 侧栏滚动条：off 时 CSS 才隐藏（settings.sidebarShowScrollbar，默认显示）
+		root.dataset.sidebarScrollbar = settings.sidebarShowScrollbar === false ? "off" : "on";
 		// 减弱动效：CSS 只认 data-motion="reduced"（不认 "true"），全局降级见 styles/tailwind.css。
 		// 放在 dataset 而不是逐组件传 prop：全仓 20+ 处动效只需一处开关就知道该不该停。
 		root.dataset.motion = settings.reduceMotion === true ? "reduced" : "on";
@@ -330,6 +332,7 @@ export function useAppAppearance({ settings, systemLanguage, settingsLoaded }: {
 		settings.codeBlockWordWrap,
 		settings.reduceMotion,
 		settings.themePalette,
+		settings.sidebarShowScrollbar,
 		settings.customTheme,
 		resolvedTheme,
 	]);

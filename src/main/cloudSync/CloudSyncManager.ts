@@ -48,7 +48,7 @@ import { normalizeGithubGistConfig, normalizeGoogleDriveConfig, normalizeLocalFo
 import { createMountRegistry } from "./cloudSyncMounts.ts";
 import { OAUTH_BUILTIN_CREDENTIALS, type OAuthBuiltinCredentials } from "./oauthCredentials.ts";
 import { filterSyncableDesktopSettings, GLOBAL_SYNC_PROJECT_ID } from "./payload.ts";
-import { mergeSyncIndexes, type CloudSyncMergeResult } from "./merge.ts";
+import { hasLocalSyncFileChanges, mergeSyncIndexes, type CloudSyncMergeResult } from "./merge.ts";
 import { decodeBase64, decryptObjectWith, encodeBase64, ensureNoSymlinkEscape, writeFileAtomic } from "./manager/objectIo.ts";
 import { CloudSyncGithubDeviceFlow } from "./manager/githubDeviceFlow.ts";
 import { CloudSyncProviderOAuthFlows } from "./manager/providerOAuthFlows.ts";
@@ -264,7 +264,7 @@ export class CloudSyncManager {
 				deviceId: () => this.state.deviceId,
 				deviceName: () => this.state.deviceName,
 				scan: () => this.scanSelectionSnapshot(),
-				buildLocalIndex: (scan, sessions, resources) => this.buildLocalIndex(scan, sessions, resources),
+				buildLocalIndex: (scan, sessions, resources) => this.indexBuilder.build(scan, sessions, resources),
 				encryptObject: (content) => this.encryptObject(content),
 				decryptObject: (bytes) => this.decryptObject(bytes),
 				decryptObjectWith,
@@ -652,8 +652,11 @@ export class CloudSyncManager {
 			}
 
 			const remote = await this.readRemoteIndex();
-			// 本地是否有待推送变更：只有用户改选择/配置或解锁后首推才置位，避免每次重启重传。
-			const localDirty = this.pendingLocalSync;
+			const base = this.state.lastSyncedIndex;
+			// 文件内容可以在不改勾选的情况下变化。用同步基线的哈希比较，避免仅因 mtime 变化而上传。
+			const scannedIndex = base && !this.pendingLocalSync ? await this.indexBuilder.build(scan, selectedSessions, selectedResources) : undefined;
+			const localFileDirty = base !== null && scannedIndex !== undefined && hasLocalSyncFileChanges(base, scannedIndex);
+			const localDirty = this.pendingLocalSync || localFileDirty;
 
 			if (!remote.found) {
 				if (!localDirty) {
@@ -669,8 +672,8 @@ export class CloudSyncManager {
 			const remoteVersion = remote.file.meta.version;
 			const remoteAhead = remoteVersion > this.state.localVersion;
 
-			if (remoteAhead && localDirty) {
-				const base = this.state.lastSyncedIndex;
+			// 单纯编辑文件也走合并，保留本设备没有勾选、但已在云索引中的条目。
+			if ((remoteAhead && localDirty) || localFileDirty) {
 				if (!base) {
 					// 首次交锋没有 base，无法安全三路合并：
 					// 本地未选任何内容 → 直接恢复云端；否则按策略决定，绝不静默丢弃远端。
@@ -692,7 +695,7 @@ export class CloudSyncManager {
 					return { pushed: false, pulled: false, reason: this.lastError };
 				}
 
-				const localIndex = await this.buildLocalIndex(scan, selectedSessions, selectedResources);
+				const localIndex = scannedIndex ?? (await this.indexBuilder.build(scan, selectedSessions, selectedResources));
 				const mergeResult = mergeSyncIndexes(base, localIndex, remoteIndex, this.state.strategy);
 				if (mergeResult.conflicts.length > 0) {
 					this.pendingConflictContext = {
@@ -836,7 +839,7 @@ export class CloudSyncManager {
 			await this.uploadResourceObject(item, provider);
 		}
 
-		const index = await this.buildLocalIndex(scan, selectedSessions, selectedResources);
+		const index = await this.indexBuilder.build(scan, selectedSessions, selectedResources);
 		// M5：按本地声明检查/安装缺失包扩展（失败只记录，不阻断推送）。
 		await this.checkAndRestoreExtensions(index);
 		// 版本号取 max(local, remote)，防止覆盖远端时把版本计数器回退。
@@ -883,7 +886,8 @@ export class CloudSyncManager {
 			await this.downloadResourceBundle(item.projectId, item.bundle, provider);
 		}
 
-		const file = await encryptPayload(result.merged, this.requirePassword(), this.state.deviceId, this.state.deviceName, this.options.appVersion, remoteVersion);
+		const existingVersion = Math.max(this.state.localVersion, remoteVersion);
+		const file = await encryptPayload(result.merged, this.requirePassword(), this.state.deviceId, this.state.deviceName, this.options.appVersion, existingVersion);
 		const capabilities = await provider.getCapabilities();
 		const conditionalRevision = capabilities.conditionalWrites ? expectedRevisionArg : undefined;
 		await provider.writeObject(CLOUD_SYNC_CONSTANTS.SYNC_INDEX_OBJECT_KEY, Buffer.from(JSON.stringify(file), "utf8"), {
@@ -902,8 +906,8 @@ export class CloudSyncManager {
 		// M8：pi auth/models 与 ImageGen 配置按分类开关恢复（本地优先，缺失取远端）。
 		await this.restoreSensitiveContent(result.merged, remoteIndex);
 
-		this.state.localVersion = remoteVersion + 1;
-		this.state.remoteVersion = remoteVersion + 1;
+		this.state.localVersion = existingVersion + 1;
+		this.state.remoteVersion = existingVersion + 1;
 		this.state.lastSyncAt = Date.now();
 		this.state.lastSyncDeviceId = this.state.deviceId;
 		this.state.lastSyncedIndex = result.merged;
@@ -1028,11 +1032,6 @@ export class CloudSyncManager {
 
 	private async decryptObject(bytes: Uint8Array): Promise<string> {
 		return this.transfer.decryptObject(bytes);
-	}
-
-	/** 本地索引构建（实现见 manager/localIndexBuilder.ts）。 */
-	private async buildLocalIndex(scan: CloudSyncScanSnapshot, selectedSessions: CloudSyncInternalSession[], selectedResources: CloudSyncInternalResource[]): Promise<PiDeckSyncIndexV1> {
-		return this.indexBuilder.build(scan, selectedSessions, selectedResources);
 	}
 
 	/** M8：按分类开关恢复 pi auth/models 与 ImageGen 配置（实现见 manager/localIndexBuilder.ts）。 */

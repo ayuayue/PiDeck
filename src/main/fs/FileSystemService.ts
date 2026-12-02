@@ -1,5 +1,6 @@
-import { readdir, realpath, rename as fsRename, mkdir, writeFile, stat } from "node:fs/promises";
+import { readdir, realpath, mkdir, writeFile, stat } from "node:fs/promises";
 import { join, relative, dirname, resolve, sep, basename } from "node:path";
+import { moveLocalEntries } from "../files/moveLocalEntries";
 import { trashPath } from "./trash";
 import { parseWslUncPath } from "../wsl/WslPaths";
 import type { FileSearchResult, FileTreeNode } from "../../shared/types";
@@ -253,7 +254,7 @@ export class FileSystemService {
 		if (!isPathInsideProject(parent, newPath)) {
 			throw new Error(`Invalid file name: rename escapes parent directory`);
 		}
-		await fsRename(targetPath, newPath);
+		await moveLocalEntries([{ source: targetPath, destination: newPath }]);
 		return newPath;
 	}
 

@@ -1,3 +1,34 @@
+## v0.14.2 (2026-12-01)
+
+PiDeck 0.14.2 protects local files and unsaved work, fixes missed cloud-sync edits and scheduled runs, and adds sidebar controls and HTML snapshots in the built-in browser.
+
+### 🚀 New Features
+- **Open the current HTML preview in the built-in browser (#636)** — open a snapshot of the editor's current content, including unsaved changes.
+- **Choose how many sidebar sessions to show (#645)** — configure the session and recent-activity page sizes, use zero to show all entries, and choose whether the sidebar displays its scrollbar.
+
+### 🐛 Fixes
+- **Linux DSH private runners enter Node mode** — set `ELECTRON_RUN_AS_NODE=1` in the DSH host before loading the runtime, so private runners launched through the app executable receive the required Node-mode flag.
+- **Moving or renaming a local file no longer replaces an existing destination (#657)** — refuse conflicting destinations and preserve Windows directory links during cross-volume moves; report failures without showing a success message.
+- **File copies reject conflicting batch names before copying (#653)** — check names using the destination filesystem's rules, including case-insensitive collisions, and keep existing files intact.
+- **Failed file and folder creation no longer reports success (#659)** — show the failure reason and keep rejected input available to correct; an unconfirmed operation is shown as a warning.
+- **Local editor saves check the file version when the queued write executes** — detect changes made after the file was opened instead of overwriting them from a stale editor snapshot.
+- **Unsaved editor contents survive tab and view changes (#642)** — switching to a Git diff or evicting inactive tabs no longer discards dirty editor state.
+- **Scratch pad read failures no longer become empty saves (#641)** — show the load error and allow a retry; closing or switching away does not overwrite an unread draft, while deliberately clearing a successfully loaded draft still saves.
+- **Automation protects unreadable configuration and keeps weekly schedules running (#629, #631)** — a malformed or unreadable automation file cannot be replaced with empty defaults, and regular polling no longer skips the next weekly run.
+- **Cloud sync notices edits to selected sessions and file-backed resources (#651)** — detect content changes without requiring the selection to be toggled, preserve local edits when another resource changes remotely, and report conflicts when both sides edit the same resource. Changes to pi settings remain outside this fix.
+- **Terminal replay stays bounded with frequent short output (#637)** — retain a bounded recent-output window instead of accumulating an unbounded number of small chunks.
+- **Dragging and pasting into the composer preserve more content** — keep existing text and file references during a drop, and preserve bracketed text when pasting as plain text.
+- **Session groups retain their identity when imported or merged** — avoid replacing group identity while combining group data.
+- **The chat workspace can open the prompts panel without an error (#621)** — its project-level prompt list is empty, while other resource-read failures remain visible.
+- **Electron updates exclude releases for the 2.x architecture** — filter incompatible versions from automatic update checks, manual downloads and channel selection.
+
+### ✨ Improvements
+- **New projects can appear at the top or bottom of the sidebar (#645)** — choose the insertion position; if reordering fails after a project was added, the addition still succeeds in the default order.
+- **More reliable session-history navigation** — improve history paging, cached reads and jump positioning when opening older messages.
+- **The Pi model catalog follows pi-ai 1.7.0** — refresh the available models and their capability metadata.
+
+Thanks to **ZedingZhang** for file, editor, draft, automation and sync data protection, and **lamugu** for the sidebar settings and project placement improvements.
+
 ## v0.14.1 (2026-11-27)
 
 PiDeck 0.14.1 strengthens session data protection, improves imports, reading and search navigation, and updates subagent status displays, branding and the pi-ai 1.6.1 model catalog.

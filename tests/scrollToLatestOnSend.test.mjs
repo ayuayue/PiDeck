@@ -93,7 +93,7 @@ it("发送定位 effect：关闭时提前返回，不 pin、不强制回底", ()
 });
 
 it("外观设置提供开关行、锚点登记、未保存变更归到外观 tab", () => {
-	const appearance = readFileSync("src/renderer/src/components/app/settings/AppearanceTab.tsx", "utf8");
+	const appearance = readFileSync("src/renderer/src/components/app/settings/ChatLayoutSettings.tsx", "utf8");
 	assert.match(appearance, /anchor="appearance-scroll-on-send"/);
 	assert.match(appearance, /checked=\{draft\.scrollToLatestOnSend !== false\}/, "缺省显示为开");
 	assert.match(appearance, /updateDraft\(\{ scrollToLatestOnSend: checked \}\)/);

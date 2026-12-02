@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -102,6 +102,56 @@ function harness(options = {}) {
 	const call = async (channel, ...args) => unwrap(await callRaw(channel, ...args));
 	const dispose = () => rmSync(root, { recursive: true, force: true });
 	return { call, callRaw, calls, root, dispose };
+}
+
+for (const useTargets of [false, true]) {
+	test("files:copy preserves existing files and directories for " + (useTargets ? "project targets" : "paths"), async (t) => {
+		const h = harness();
+		t.after(h.dispose);
+		const path = (relativePath) => join(h.root, relativePath);
+		const input = (relativePath) => (useTargets ? { projectId: "p1", relativePath } : path(relativePath));
+		for (const dir of ["source", "source/folder", "dest", "dest/folder"]) mkdirSync(path(dir));
+		writeFileSync(path("source/a.txt"), "incoming");
+		writeFileSync(path("source/new.txt"), "copy me");
+		writeFileSync(path("source/folder/new.txt"), "no directory merge");
+		writeFileSync(path("dest/a.txt"), "keep me");
+
+		await rejectsWith(() => h.call(ipcChannels.filesCopy, [input("source/new.txt"), input("source/a.txt")], input("dest")), /PROJECT_FILE_COPY_DESTINATION_EXISTS/);
+		assert.equal(readFileSync(path("dest/a.txt"), "utf8"), "keep me");
+		assert.equal(existsSync(path("dest/new.txt")), false);
+		await rejectsWith(() => h.call(ipcChannels.filesCopy, [input("source/folder")], input("dest")), /PROJECT_FILE_COPY_DESTINATION_EXISTS/);
+		assert.equal(existsSync(path("dest/folder/new.txt")), false);
+
+		await h.call(ipcChannels.filesCopy, [input("source/new.txt")], input("dest"));
+		assert.equal(readFileSync(path("dest/new.txt"), "utf8"), "copy me");
+	});
+
+	test("files:copy follows the destination's case sensitivity for " + (useTargets ? "project targets" : "paths"), async (t) => {
+		const h = harness();
+		t.after(h.dispose);
+		const path = (relativePath) => join(h.root, relativePath);
+		const input = (relativePath) => (useTargets ? { projectId: "p1", relativePath } : path(relativePath));
+		for (const dir of ["first", "second", "dest"]) mkdirSync(path(dir));
+		writeFileSync(path("first/report.txt"), "first report");
+		writeFileSync(path("second/REPORT.txt"), "second report");
+		writeFileSync(path("first/notes.txt"), "no name collision");
+
+		writeFileSync(path("dest/report.txt"), "probe");
+		const aliases = existsSync(path("dest/REPORT.txt"));
+		rmSync(path("dest/report.txt"));
+
+		const copy = () => h.call(ipcChannels.filesCopy, [input("first/notes.txt"), input("first/report.txt"), input("second/REPORT.txt")], input("dest"));
+		if (aliases) {
+			await rejectsWith(copy, /PROJECT_FILE_COPY_DESTINATION_EXISTS/);
+			assert.deepEqual(readdirSync(path("dest")), []);
+			return;
+		}
+
+		await copy();
+		assert.deepEqual(readdirSync(path("dest")).sort(), ["REPORT.txt", "notes.txt", "report.txt"]);
+		assert.equal(readFileSync(path("dest/report.txt"), "utf8"), "first report");
+		assert.equal(readFileSync(path("dest/REPORT.txt"), "utf8"), "second report");
+	});
 }
 
 test("files:create：ssh 项目走 remoteEntries（sender 透传），本机走 backend", async () => {
@@ -247,4 +297,33 @@ test("files:move-to：ssh 项目一次写；跨项目/未装配都拒绝", async
 	} finally {
 		unassembled.dispose();
 	}
+});
+
+for (const useTargets of [false, true]) {
+	test("files:move rejects a batch collision before moving either source (" + (useTargets ? "targets" : "paths") + ")", async (t) => {
+		const h = harness();
+		t.after(h.dispose);
+		const path = (name) => join(h.root, name);
+		const input = (relativePath) => (useTargets ? { projectId: "p1", relativePath } : path(relativePath));
+		mkdirSync(path("other"));
+		writeFileSync(path("new.txt"), "stay");
+		writeFileSync(path("other/a.txt"), "keep");
+		const result = await h.callRaw(ipcChannels.filesMove, [input("new.txt"), input("a.txt")], input("other"));
+		assert.equal(result.code, "PROJECT_FILE_MOVE_DESTINATION_EXISTS");
+		assert.equal(readFileSync(path("other/a.txt"), "utf8"), "keep");
+		assert.equal(readFileSync(path("a.txt"), "utf8"), "a\n");
+		assert.equal(readFileSync(path("new.txt"), "utf8"), "stay");
+		assert.deepEqual(readdirSync(path("other")), ["a.txt"]);
+	});
+}
+
+test("files:move-to preserves both files on a name collision", async (t) => {
+	const h = harness();
+	t.after(h.dispose);
+	writeFileSync(join(h.root, "b.txt"), "keep");
+	const target = (relativePath) => ({ projectId: "p1", relativePath });
+	const result = await h.callRaw(ipcChannels.filesMoveTo, target("a.txt"), target("b.txt"));
+	assert.equal(result.code, "PROJECT_FILE_MOVE_DESTINATION_EXISTS");
+	assert.equal(readFileSync(join(h.root, "a.txt"), "utf8"), "a\n");
+	assert.equal(readFileSync(join(h.root, "b.txt"), "utf8"), "keep");
 });

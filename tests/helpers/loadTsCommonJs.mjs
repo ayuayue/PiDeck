@@ -48,6 +48,8 @@ export function loadTsCommonJs(filePath, options = {}) {
 
 		const localRequire = (specifier) => {
 			if (Object.hasOwn(stubs, specifier)) return stubs[specifier];
+			// electron-vite emits a bundled worker path; Node 24 can run the same TS entry directly.
+			if (specifier.endsWith("?modulePath")) return resolveLocalModule(absolutePath, specifier.slice(0, -"?modulePath".length));
 			if (specifier.startsWith(".") || specifier.startsWith("/")) {
 				return load(resolveLocalModule(absolutePath, specifier));
 			}

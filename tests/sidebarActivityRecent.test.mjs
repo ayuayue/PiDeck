@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { mkdtempSync } from "./helpers/tempDir.mjs";
 
 /**
  * 侧栏「活动」页「最近会话」区：模型纯函数 + 组件契约。
@@ -25,7 +28,8 @@ const appSource = rendererAppSource;
 const zhCopy = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
 const enCopy = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8");
 
-const { RECENT_SESSIONS_INITIAL_VISIBLE, RECENT_SESSIONS_PAGE_SIZE, collectActiveSessionRows, collectRecentActivityRows, growRecentVisible, canCollapseRecent, resolveBoundSession } = loadTsCommonJs("src/renderer/src/components/sidebar/activitySessionsModel.ts");
+const { collectActiveSessionRows, collectRecentActivityRows, resolveBoundSession } = loadTsCommonJs("src/renderer/src/components/sidebar/activitySessionsModel.ts");
+const { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, MAX_SIDEBAR_PAGE_SIZE, canCollapseVisible, growVisibleCount, initialVisibleCount, normalizeSidebarPageSize } = loadTsCommonJs("src/shared/sidebarPaging.ts");
 
 /** 按 `const name = "..."` 抽取类名常量：不做正则转义，避免格式改动让断言整组失效。 */
 function extractStringConst(source, name) {
@@ -116,8 +120,8 @@ describe("collectRecentActivityRows（最近会话收集）", () => {
 	test("默认只返回 10 条，但回传总条数供「加载更多」显示 x/y", () => {
 		const sessions = Array.from({ length: 25 }, (_, index) => makeSession({ id: `s${index}` }));
 		const activity = sessions.map((session, index) => ({ sessionId: session.id, at: 1000 - index }));
-		const { rows, totalCount } = collectRecentActivityRows({ catalog: makeCatalog({ sessionsByProject: { p1: sessions } }), activity, activeRows: [], visibleCount: RECENT_SESSIONS_INITIAL_VISIBLE });
-		assert.equal(RECENT_SESSIONS_INITIAL_VISIBLE, 10);
+		const { rows, totalCount } = collectRecentActivityRows({ catalog: makeCatalog({ sessionsByProject: { p1: sessions } }), activity, activeRows: [], visibleCount: initialVisibleCount(DEFAULT_RECENT_PAGE_SIZE) });
+		assert.equal(initialVisibleCount(DEFAULT_RECENT_PAGE_SIZE), 10);
 		assert.equal(rows.length, 10);
 		assert.equal(totalCount, 25);
 		// 最近访问的排最前
@@ -222,15 +226,29 @@ describe("collectRecentActivityRows（最近会话收集）", () => {
 	});
 });
 
-describe("growRecentVisible（加载更多）", () => {
-	test("每次一页（+10）", () => {
-		assert.equal(RECENT_SESSIONS_PAGE_SIZE, 10);
-		assert.equal(growRecentVisible(10, 100), 20);
+describe("growVisibleCount（加载更多）", () => {
+	test("默认每次一页（+10，与历史行为一致）", () => {
+		assert.equal(DEFAULT_RECENT_PAGE_SIZE, 10);
+		assert.equal(growVisibleCount(10, DEFAULT_RECENT_PAGE_SIZE, 100), 20);
 	});
 
 	test("封顶总数：总数因会话删除变小时不会超过它", () => {
-		assert.equal(growRecentVisible(20, 24), 24);
-		assert.equal(growRecentVisible(20, 0), 0);
+		assert.equal(growVisibleCount(20, DEFAULT_RECENT_PAGE_SIZE, 24), 24);
+		assert.equal(growVisibleCount(20, DEFAULT_RECENT_PAGE_SIZE, 0), 0);
+	});
+
+	test("步长 0 = 一次展开全部（首屏即全部，仍封顶在总数）", () => {
+		assert.equal(initialVisibleCount(0), Number.MAX_SAFE_INTEGER);
+		assert.equal(growVisibleCount(initialVisibleCount(0), 0, 42), 42);
+	});
+
+	test("步长脏值回落默认值，0 合法", () => {
+		assert.equal(normalizeSidebarPageSize(undefined, DEFAULT_SESSION_PAGE_SIZE), 5);
+		assert.equal(normalizeSidebarPageSize(Number.NaN, DEFAULT_SESSION_PAGE_SIZE), 5);
+		assert.equal(normalizeSidebarPageSize(-3, DEFAULT_SESSION_PAGE_SIZE), 0);
+		assert.equal(normalizeSidebarPageSize(0, DEFAULT_SESSION_PAGE_SIZE), 0);
+		assert.equal(normalizeSidebarPageSize(7.9, DEFAULT_SESSION_PAGE_SIZE), 7);
+		assert.equal(normalizeSidebarPageSize(MAX_SIDEBAR_PAGE_SIZE + 100, DEFAULT_SESSION_PAGE_SIZE), MAX_SIDEBAR_PAGE_SIZE);
 	});
 });
 
@@ -311,24 +329,26 @@ describe("最近会话区渲染契约", () => {
 		assert.match(recentSessionsSection, /allShown \? t\("app\.sidebarRecentShownAll"\) : t\("app\.sidebarRecentShownPartial", \{ shown: shownCount \}\)/);
 	});
 
-	test("默认 10 条由 RECENT_SESSIONS_INITIAL_VISIBLE 驱动，不写死数字", () => {
-		assert.match(activeSessionsTree, /useState\(RECENT_SESSIONS_INITIAL_VISIBLE\)/);
-		assert.match(activeSessionsTree, /RECENT_SESSIONS_INITIAL_VISIBLE/);
+	test("首屏条数由步长设置驱动（settings.sidebarRecentPageSize），不写死数字", () => {
+		// 步长由侧栏控制器统一归一化后下发，树里只读取，不再各自 normalize
+		assert.match(activeSessionsTree, /const recentPageSize = props\.controller\.recentPageSize;/);
+		assert.match(activeSessionsTree, /const recentVisibleCount = resolveVisibleCount\(recentVisibleOverride, recentPageSize\)/);
 	});
 
-	test("「加载更多」按页递增可见条数（懒加载，不一次性渲染全部）", () => {
+	test("「加载更多」按步长递增可见条数（懒加载，不一次性渲染全部）", () => {
 		assert.match(recentSessionsSection, /onClick=\{props\.onLoadMore\}/);
 		assert.match(recentSessionsSection, /remainingCount > 0/);
-		assert.match(activeSessionsTree, /setRecentVisibleCount\(\(current\) => growRecentVisible\(current, recent\.totalCount\)\)/);
+		assert.match(activeSessionsTree, /onLoadMore=\{\(\) => setRecentVisibleOverride\(growVisibleCount\(recentVisibleCount, recentPageSize, recent\.totalCount\)\)\}/);
 	});
 
-	test("展开过就并列给「收起」，回到首页条数（与项目页「查看更多 / 收起」同语义）", () => {
+	test("展开过就并列给「收起」，回到首屏条数（与项目页「查看更多 / 收起」同语义）", () => {
 		assert.match(recentSessionsSection, /onClick=\{props\.onCollapse\}/);
 		assert.match(recentSessionsSection, /canCollapse &&/);
-		assert.match(activeSessionsTree, /onCollapse=\{\(\) => setRecentVisibleCount\(RECENT_SESSIONS_INITIAL_VISIBLE\)\}/);
-		// 收起门槛与服务端模型同源：默认 10 条本身收不起来，故以「超过首页」为准
-		assert.equal(canCollapseRecent(RECENT_SESSIONS_INITIAL_VISIBLE), false);
-		assert.equal(canCollapseRecent(RECENT_SESSIONS_INITIAL_VISIBLE + RECENT_SESSIONS_PAGE_SIZE), true);
+		assert.match(activeSessionsTree, /onCollapse=\{\(\) => setRecentVisibleOverride\(undefined\)\}/);
+		// 收起门槛与模型同源：首屏本身收不起来，故以「超过首屏条数」为准；步长 0 时收起无意义。
+		assert.equal(canCollapseVisible(DEFAULT_RECENT_PAGE_SIZE, initialVisibleCount(DEFAULT_RECENT_PAGE_SIZE)), false);
+		assert.equal(canCollapseVisible(DEFAULT_RECENT_PAGE_SIZE, initialVisibleCount(DEFAULT_RECENT_PAGE_SIZE) + DEFAULT_RECENT_PAGE_SIZE), true);
+		assert.equal(canCollapseVisible(0, 999), false);
 	});
 
 	test("分页行与项目页「查看更多 / 收起」逐字同款（行高/布局必须一致）", () => {
@@ -441,3 +461,51 @@ describe("侧栏 Agent 行绑定契约（源码扫描）", () => {
 		assert.match(sessionTree, /child\.agent\.sessionPath \? summaries\.find/);
 	});
 });
+
+describe("活动页步长设置（settings.sidebarRecentPageSize）", () => {
+	function makeSettingsStore(seedExtra) {
+		const userData = mkdtempSync(join(tmpdir(), "pideck-recent-page-size-"));
+		const home = mkdtempSync(join(tmpdir(), "pideck-recent-page-size-home-"));
+		writeFileSync(join(userData, "settings.json"), JSON.stringify({ installationType: "installed", chatContentWidthPct: 80, ...seedExtra }));
+		const { SettingsStore } = loadTsCommonJs("src/main/settings/SettingsStore.ts", {
+			stubs: {
+				electron: {
+					app: { getPath: (key) => (key === "userData" ? userData : key === "home" ? home : tmpdir()) },
+					BrowserWindow: class {},
+					Menu: { setApplicationMenu: () => undefined },
+				},
+				"../logging/sharedLogger": { getAppLogger: () => undefined },
+				"../git/gitExecutable": { setConfiguredGitPath: () => undefined },
+			},
+		});
+		return { SettingsStore };
+	}
+
+	test("默认 10 条，0 合法（= 全部），脏值被夹回默认值", async () => {
+		const { SettingsStore } = makeSettingsStore({});
+		const store = new SettingsStore();
+		await store.load();
+		assert.equal(store.get().sidebarRecentPageSize, DEFAULT_RECENT_PAGE_SIZE);
+		assert.equal((await store.update({ sidebarRecentPageSize: 0 })).sidebarRecentPageSize, 0);
+		assert.equal((await store.update({ sidebarRecentPageSize: "lots" })).sidebarRecentPageSize, 0);
+	});
+
+	test("旧配置脏值在载入时归零（负数夹到 0 = 全部）", async () => {
+		const { SettingsStore } = makeSettingsStore({ sidebarRecentPageSize: -4 });
+		const store = new SettingsStore();
+		await store.load();
+		assert.equal(store.get().sidebarRecentPageSize, 0);
+	});
+
+	test("设置项、搜索索引与中英文案齐全", () => {
+		const copy = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
+		assert.match(sidebarListSettingsSource(), /anchor="appearance-sidebar-recent-page-size"/);
+		assert.match(readFileSync("src/renderer/src/utils/settingsFieldAnchorsSidebar.ts", "utf8"), /slug: "appearance-sidebar-recent-page-size"/);
+		assert.match(copy, /"settings\.sidebarRecentPageSize":/);
+	});
+});
+
+/** 侧栏四组设置（滚动条 / 两个步长 / 新建项目位置）已从外观 tab 抽成独立组件。 */
+function sidebarListSettingsSource() {
+	return readFileSync("src/renderer/src/components/app/settings/SidebarListSettings.tsx", "utf8");
+}

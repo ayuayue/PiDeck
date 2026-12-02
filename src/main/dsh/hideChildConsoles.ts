@@ -199,7 +199,10 @@ function withPwshExitAppend(args: readonly string[]): readonly string[] {
 }
 
 /**
- * 让沙箱 runner 以 Node 模式启动（win32）。
+ * 让 Windows/Linux 的私有 runner 以 Node 模式启动。
+ *
+ * Linux 的 systemd scope 同样通过 process.execPath 启动私有 runner，启动环境
+ * 来自 host；utilityProcess 本身不靠 ELECTRON_RUN_AS_NODE 启动，必须在这里补齐。
  *
  * 为什么必须改 host 自己的 `process.env`，而不是只在 spawn 边界注入：
  * 「runner 以 electron.exe 形态运行」在沙箱链路上有两层，spawn 补丁只够得着第一层——
@@ -230,7 +233,7 @@ function withPwshExitAppend(args: readonly string[]): readonly string[] {
  * @returns 还原函数（测试用；生产调用方不还原）。
  */
 export function installRunnerNodeModeEnv(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): () => void {
-	if (platform !== "win32") return () => undefined;
+	if (platform !== "win32" && platform !== "linux") return () => undefined;
 	const previous = env.ELECTRON_RUN_AS_NODE;
 	env.ELECTRON_RUN_AS_NODE = "1";
 	return () => {

@@ -20,7 +20,7 @@ import { SESSION_ROW_CLASS, SESSION_ROW_SELECTED_CLASS, ROW_MORE_ACTIONS_CLASS }
 import { SESSION_TAB_DRAG_MIME } from "../../utils/sessionSplitEdge";
 import { formatRelativeTime } from "../../utils/relativeTime";
 import { useSessionActivityAt } from "../../hooks/sidebar/useSessionActivityClock";
-import { LINKED_NEST_MAX_DEPTH, RECENT_SESSIONS_INITIAL_VISIBLE, canCollapseRecent, nestLinkedSessionRows } from "./activitySessionsModel";
+import { LINKED_NEST_MAX_DEPTH, nestLinkedSessionRows } from "./activitySessionsModel";
 import type { RecentSessionRow } from "./activitySessionsModel";
 
 /**
@@ -59,7 +59,20 @@ const collapseRowClass = "session-more-row h-auto shrink-0 w-auto justify-start 
  * 全量条数与可见条数由外部传入：段落只负责渲染，条数状态归活动页 owner（ActiveSessionsTree），
  * 避免同一份「显示多少条」在两处各存一份。
  */
-export function RecentSessionsSection(props: { controller: SidebarController; actions: SidebarActions; currentSessionId?: string; rows: readonly RecentSessionRow[]; totalCount: number; visibleCount: number; onLoadMore: () => void; onCollapse: () => void }) {
+export function RecentSessionsSection(props: {
+	controller: SidebarController;
+	actions: SidebarActions;
+	currentSessionId?: string;
+	rows: readonly RecentSessionRow[];
+	totalCount: number;
+	visibleCount: number;
+	/** 当前「加载更多」步长（settings.sidebarRecentPageSize），「收起」提示里的条数用它。 */
+	recentPageSize: number;
+	/** 是否给「收起」入口：由 owner 按步长判定（步长 0 = 全展开时收起无意义）。 */
+	canCollapse: boolean;
+	onLoadMore: () => void;
+	onCollapse: () => void;
+}) {
 	// 待确认标记按本行 sessionId 判定（与活动行同一策略，不订阅项目级聚合值）。
 	const sessionRuntimeUiById = useAtomValue(sessionRuntimeUiByIdAtom);
 	// 关联子会话挂到父会话行下面（父会话也在本区时）；不在本区的子会话原位不动、只标 ↳。
@@ -70,8 +83,8 @@ export function RecentSessionsSection(props: { controller: SidebarController; ac
 	const shownCount = Math.min(props.visibleCount, props.totalCount);
 	const remainingCount = Math.max(0, props.totalCount - props.visibleCount);
 	const allShown = shownCount >= props.totalCount;
-	// 收起：只有展开过（超过首页 10 条）才出现，与项目页「查看更多 / 收起」并列的语义一致。
-	const canCollapse = canCollapseRecent(props.visibleCount);
+	// 收起：只有展开过（超过首屏条数）才出现，与项目页「查看更多 / 收起」并列的语义一致。
+	const canCollapse = props.canCollapse;
 	const projectNamesById = new Map(props.controller.catalog.projects.map((project) => [project.id, project.name]));
 	const nestedRows = nestLinkedSessionRows(
 		props.rows,
@@ -119,7 +132,7 @@ export function RecentSessionsSection(props: { controller: SidebarController; ac
 						</Button>
 					)}
 					{canCollapse && (
-						<Button type="button" variant="ghost" size="sm" className={collapseRowClass} aria-label={t("app.sidebarRecentCollapse")} title={t("app.sidebarRecentCollapseHint", { count: RECENT_SESSIONS_INITIAL_VISIBLE })} onClick={props.onCollapse}>
+						<Button type="button" variant="ghost" size="sm" className={collapseRowClass} aria-label={t("app.sidebarRecentCollapse")} title={t("app.sidebarRecentCollapseHint", { count: props.recentPageSize })} onClick={props.onCollapse}>
 							<ChevronUp size={12} aria-hidden="true" />
 							<span>{t("app.sidebarRecentCollapse")}</span>
 						</Button>

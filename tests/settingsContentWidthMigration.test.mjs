@@ -9,6 +9,7 @@ const appShell = readFileSync("src/renderer/src/components/app/AppShell.tsx", "u
 const splitStage = readFileSync("src/renderer/src/components/session/SessionSplitStage.tsx", "utf8");
 const modal = readFileSync("src/renderer/src/components/app/SettingsModal.tsx", "utf8");
 const appearanceTab = readFileSync("src/renderer/src/components/app/settings/AppearanceTab.tsx", "utf8");
+const chatLayoutSettings = readFileSync("src/renderer/src/components/app/settings/ChatLayoutSettings.tsx", "utf8");
 const tailwind = readFileSync("src/renderer/src/styles/tailwind.css", "utf8");
 const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
@@ -77,11 +78,12 @@ test("UI 2.0: messages and composer share inline width, not parent padding", () 
 });
 
 test("Appearance tab slider is 60–100 with always-visible save button", () => {
-	// 内容宽度滑块位于外观设置 tab（AppearanceTab，自 SettingsModal 拆分）
-	assert.match(appearanceTab, /min="60"/);
-	assert.match(appearanceTab, /max="100"/);
-	assert.match(appearanceTab, /step="1"/);
-	assert.match(appearanceTab, /updateDraft\(\{ chatContentWidthPct: parseInt/);
+	// 外观设置的聊天排版已拆到子组件；保留入口接线和原有滑块范围、草稿更新约束。
+	assert.match(appearanceTab, /<ChatLayoutSettings\b/);
+	assert.match(chatLayoutSettings, /\bmin\s*=\s*"60"/);
+	assert.match(chatLayoutSettings, /\bmax\s*=\s*"100"/);
+	assert.match(chatLayoutSettings, /\bstep\s*=\s*"1"/);
+	assert.match(chatLayoutSettings, /updateDraft\s*\(\s*\{\s*chatContentWidthPct\s*:\s*parseInt\b/);
 	// 保存按钮常驻且不因「无修改」禁用（无修改也允许再次保存）；
 	// 设置保存中或视觉桥保存中禁用防重复提交；视觉桥开启但未选模型时也禁用（无效配置不允许保存，悬停提示选模型）；
 	// 快捷键存在冲突时同样禁用（settingsContentWidthMigration 与快捷键注册表共用保存入口）

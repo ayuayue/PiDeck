@@ -18,6 +18,9 @@ export type SendShortcutMode = "enter-send" | "ctrl-enter-send" | "shift-enter-s
 /** TPS 展示口径：流式生成速度 / 含首 token 等待的单次模型调用速度。 */
 export type TpsDisplayMode = "streaming" | "endToEnd";
 
+/** 新项目插入位置：队首（top）/ 末尾（bottom，历史行为）。 */
+export type ProjectInsertPosition = "top" | "bottom";
+
 export type AppThemeMode = "system" | "light" | "dark" | "schedule";
 /** 主题色预设：data-accent 属性驱动 foundation.css 的 accent/logo 变量 */
 export type AppAccentMode = "default" | "green" | "blue" | "purple" | "amber" | "rose";
@@ -734,6 +737,11 @@ export type AppSettings = WebRemoteSettings & {
 
 	// ── 侧栏 UI 状态 ──
 	/**
+	 * 新添加/新建的项目排在列表顶部还是底部。
+	 * 缺省/脏值回落 "bottom"（历史行为：追加到末尾）；可选以兼容旧 settings.json。
+	 */
+	newProjectPosition?: ProjectInsertPosition;
+	/**
 	 * 左侧边栏的展开宽度（px）。可选以兼容旧 settings.json；渲染层仍以 localStorage
 	 * 作首屏缓存，应用设置作为跨 renderer origin 的可靠恢复来源。
 	 */
@@ -763,6 +771,21 @@ export type AppSettings = WebRemoteSettings & {
 	 * 可选以兼容旧 settings.json；缺省视为关闭（历史行为：标题随列表滚走）。
 	 */
 	sidebarStickyGroupHeaders?: boolean;
+	/**
+	 * 侧栏（聊天 / 项目）列表是否显示可拖动的滚动条。
+	 * 可选以兼容旧 settings.json；缺省/脏值回落 true（显示）。关闭后恢复旧观感：只有滚轮能滚。
+	 */
+	sidebarShowScrollbar?: boolean;
+	/**
+	 * 侧栏会话列表（聊天 / 项目）「查看更多」每次追加的条数。
+	 * 0 = 一次展开全部；缺省/脏值回落 5。可选以兼容旧 settings.json。
+	 */
+	sidebarSessionPageSize?: number;
+	/**
+	 * 活动页「最近会话」「加载更多」每次追加的条数。
+	 * 0 = 一次展开全部；缺省/脏值回落 10。可选以兼容旧 settings.json。
+	 */
+	sidebarRecentPageSize?: number;
 
 	/**
 	 * 会话内 Markdown 代码块自动换行（Discussions #423）。

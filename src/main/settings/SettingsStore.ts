@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { ipcChannels } from "../../shared/ipc";
 import { APP_DISPLAY_NAME_MAX_LENGTH, CUSTOM_LOGO_DATA_URL_MAX_LENGTH } from "../../shared/types/settings";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../shared/imageGenParams";
+import { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, normalizeSidebarPageSize } from "../../shared/sidebarPaging";
 import { createDefaultExternalEditorSettings, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, TOAST_DURATION_STICKY_MS, normalizeSoundAlertSettings, type AppSettings, type TerminalConfirmCloseMode, type TerminalCursorStyle, type TerminalThemeId } from "../../shared/types";
 import { normalizePinnedSessionIds } from "../../shared/pinnedSessions";
 import { normalizeSessionSortMode } from "../../shared/sessionSort";
@@ -165,6 +166,14 @@ const defaultSettings: AppSettings = {
 	scratchPadScope: "project",
 	// 侧栏分组标题栏冻结默认关闭：保持历史行为（标题随列表滚走），用户可在设置里开启
 	sidebarStickyGroupHeaders: false,
+	// 侧栏滚动条默认显示：长列表需要能拖动；关掉等于恢复旧观感（只有滚轮）
+	sidebarShowScrollbar: true,
+	// 会话列表展开步长默认 5：侧栏没有虚拟列表，一次渲染几百行会卡；0 = 全部
+	sidebarSessionPageSize: DEFAULT_SESSION_PAGE_SIZE,
+	// 活动页「最近会话」步长默认 10（与旧行为一致）；0 = 全部
+	sidebarRecentPageSize: DEFAULT_RECENT_PAGE_SIZE,
+	// 新项目默认追加到末尾：历史行为，改成 top 时新添加的项目插到列表最前
+	newProjectPosition: "bottom",
 	// 默认开启：标题由当前 pi 模型异步生成，侧栏不再全是「新会话」；
 	// 会额外消耗一次模型调用和少量 token，设置说明已写明，用户可随时关闭。
 	autoSessionTitle: true,
@@ -552,6 +561,18 @@ export class SettingsStore {
 			if (typeof this.settings.sidebarStickyGroupHeaders !== "boolean") {
 				this.settings.sidebarStickyGroupHeaders = defaultSettings.sidebarStickyGroupHeaders;
 			}
+			// 侧栏滚动条开关同理：旧配置缺字段/脏值回落 true（显示 = 可拖动，避免长列表只能滚轮）。
+			if (typeof this.settings.sidebarShowScrollbar !== "boolean") {
+				this.settings.sidebarShowScrollbar = defaultSettings.sidebarShowScrollbar;
+			}
+			// 会话列表展开步长：非数字/越界夹回可用区间，0 保留（= 一次展开全部）。
+			this.settings.sidebarSessionPageSize = normalizeSidebarPageSize(this.settings.sidebarSessionPageSize, DEFAULT_SESSION_PAGE_SIZE);
+			// 活动页「最近会话」步长同理。
+			this.settings.sidebarRecentPageSize = normalizeSidebarPageSize(this.settings.sidebarRecentPageSize, DEFAULT_RECENT_PAGE_SIZE);
+			// 新项目插入位置只认两个枚举；缺字段/脏值回落 bottom（历史行为）。
+			if (this.settings.newProjectPosition !== "top" && this.settings.newProjectPosition !== "bottom") {
+				this.settings.newProjectPosition = defaultSettings.newProjectPosition;
+			}
 			// 代码块换行开关同理：旧配置缺字段/脏值回落 false（默认横滚 = 历史行为）。
 			if (typeof this.settings.codeBlockWordWrap !== "boolean") {
 				this.settings.codeBlockWordWrap = defaultSettings.codeBlockWordWrap;
@@ -856,6 +877,26 @@ export class SettingsStore {
 		// 侧栏分组标题栏冻结开关同理：只接受布尔值，脏值不落盘。
 		if ("sidebarStickyGroupHeaders" in safePatch && typeof safePatch.sidebarStickyGroupHeaders !== "boolean") {
 			delete safePatch.sidebarStickyGroupHeaders;
+		}
+		// 侧栏滚动条开关同理：只接受布尔值，脏值不落盘（“false”字符串会被误判为开）。
+		if ("sidebarShowScrollbar" in safePatch && typeof safePatch.sidebarShowScrollbar !== "boolean") {
+			delete safePatch.sidebarShowScrollbar;
+		}
+		// 会话列表展开步长：只接受有限数字并夹到 0…500（0 = 全部）；其余脏值不落盘。
+		if ("sidebarSessionPageSize" in safePatch) {
+			const size = safePatch.sidebarSessionPageSize;
+			if (typeof size !== "number" || !Number.isFinite(size)) delete safePatch.sidebarSessionPageSize;
+			else safePatch.sidebarSessionPageSize = normalizeSidebarPageSize(size, DEFAULT_SESSION_PAGE_SIZE);
+		}
+		// 活动页「最近会话」步长：同样只接受有限数字并夹到 0…500（0 = 全部）。
+		if ("sidebarRecentPageSize" in safePatch) {
+			const size = safePatch.sidebarRecentPageSize;
+			if (typeof size !== "number" || !Number.isFinite(size)) delete safePatch.sidebarRecentPageSize;
+			else safePatch.sidebarRecentPageSize = normalizeSidebarPageSize(size, DEFAULT_RECENT_PAGE_SIZE);
+		}
+		// 新项目插入位置：只接受两个已知枚举，非法 IPC 入参保留原设置。
+		if ("newProjectPosition" in safePatch && safePatch.newProjectPosition !== "top" && safePatch.newProjectPosition !== "bottom") {
+			delete safePatch.newProjectPosition;
 		}
 		// 「用户是否手动选过后端」是安全阀：非布尔值不能写进去，否则自动选择可能被意外锁死或反复改写。
 		// （后端枚举本身沿用既有写法不做白名单，避免与 AgentBackend 未来扩展不一致。）
