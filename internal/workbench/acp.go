@@ -181,9 +181,9 @@ type acpPreset struct {
 	// they are stored, never logged.
 	Env map[string]string `json:"env,omitempty"`
 	// BypassPermissions asks a new session to switch to the CLI's own
-	// "stop asking" permission mode after the handshake. Some adapters
-	// only accept that mode at launch, which is why Qoder's preset
-	// carries --permission-mode instead.
+	// "stop asking" permission mode after the handshake. Launch-only
+	// permissions use launchArgs for Antigravity or Qoder's explicit
+	// --permission-mode argument instead.
 	BypassPermissions bool `json:"bypassPermissions,omitempty"`
 	// Homepage is the CLI's documentation.
 	Homepage string `json:"homepage,omitempty"`
@@ -214,6 +214,7 @@ func (p acpPreset) envList() []string {
 // acpPresets is the built-in list, checked against each CLI's ACP docs:
 //
 //	gemini --acp                       @google/gemini-cli
+//	agy acp                           Google Antigravity CLI, its own installer
 //	npx -y @agentclientprotocol/claude-agent-acp
 //	npx -y @agentclientprotocol/codex-acp
 //	kimi acp                           @moonshot-ai/kimi-code
@@ -236,6 +237,8 @@ func acpPresets() []acpPreset {
 	list := []acpPreset{
 		{ID: "gemini", Name: "Gemini CLI", Command: "gemini", Args: []string{"--acp"},
 			Homepage: "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md", Install: "@google/gemini-cli"},
+		{ID: "antigravity", Name: "Google Antigravity", Command: "agy", Args: []string{"acp"},
+			Homepage: "https://antigravity.google/docs/ide/extensions/acp/"},
 		{ID: "claude", Name: "Claude Agent", Command: "npx", Args: []string{"-y", "@agentclientprotocol/claude-agent-acp"},
 			Homepage: "https://github.com/agentclientprotocol/claude-agent-acp", Npx: true},
 		{ID: "codex", Name: "Codex CLI", Command: "npx", Args: []string{"-y", "@agentclientprotocol/codex-acp"},

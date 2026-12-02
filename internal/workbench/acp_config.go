@@ -172,7 +172,7 @@ func (o acpConfigOption) kind() acpOptionKind {
 		return acpOptionMode
 	case "model":
 		return acpOptionModel
-	case "thoughtlevel", "thinking", "reasoning", "reasoningeffort":
+	case "thoughtlevel", "thinkinglevel", "thinking", "reasoning", "reasoningeffort":
 		return acpOptionThinking
 	}
 	switch acpOptionKey(o.ID) {
@@ -180,7 +180,7 @@ func (o acpConfigOption) kind() acpOptionKind {
 		return acpOptionMode
 	case "model":
 		return acpOptionModel
-	case "thoughtlevel", "thinking", "reasoning", "reasoningeffort", "effort":
+	case "thoughtlevel", "thinkinglevel", "thinking", "reasoning", "reasoningeffort", "effort":
 		return acpOptionThinking
 	}
 	name := strings.ToLower(strings.TrimSpace(o.Name))
@@ -514,6 +514,10 @@ func (c *acpModeState) optionByID(id string) *acpConfigOption {
 // for the UI when the agent has no such mode at all.
 func (a *app) applyACPAccess(c *acpClient, preset acpPreset, sid string, state acpModeState) (acpModeState, string) {
 	if !preset.BypassPermissions {
+		return state, ""
+	}
+	// Antigravity only offers this choice at process launch, via launchArgs.
+	if preset.ID == "antigravity" {
 		return state, ""
 	}
 	if idx := acpModeOptionIndex(state.Options); idx >= 0 {

@@ -87,6 +87,16 @@ func acpNormalizePreset(p acpPreset) acpPreset {
 	return p
 }
 
+// launchArgs keeps Antigravity's launch-only approval switch tied to the
+// preset setting. Keep the stored arguments intact for editing and saving.
+func (p acpPreset) launchArgs() []string {
+	const skipPermissions = "--dangerously-skip-permissions"
+	if p.ID != "antigravity" || !p.BypassPermissions || slices.Contains(p.Args, skipPermissions) {
+		return p.Args
+	}
+	return append(slices.Clone(p.Args), skipPermissions)
+}
+
 // acpEnvText writes a preset's variables on one line, which is what the
 // manager's field has room for: KEY=VALUE pairs joined by ';'.
 func acpEnvText(env map[string]string) string {

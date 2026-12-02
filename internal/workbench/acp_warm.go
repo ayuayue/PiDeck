@@ -30,7 +30,7 @@ type warmACP struct {
 // in the same project. Environment values are secrets and are not part of
 // the key; a preset edit changes the command or arguments instead.
 func acpWarmKey(p acpPreset, cwd string) string {
-	return p.ID + "\x00" + p.Command + "\x00" + strings.Join(p.Args, "\x00") + "\x00" + cwd
+	return p.ID + "\x00" + p.Command + "\x00" + strings.Join(p.launchArgs(), "\x00") + "\x00" + cwd
 }
 
 // ensureWarmACP handshakes the preset ahead of a session, unless a spare
@@ -58,7 +58,7 @@ func (a *app) ensureWarmACP(p acpPreset, cwd string) {
 	}
 	started := time.Now()
 	go func() {
-		c, err := startACP(cwd, p.Command, p.Args, p.envList(), nil, nil, func(error) { a.dropWarmACP(key) })
+		c, err := startACP(cwd, p.Command, p.launchArgs(), p.envList(), nil, nil, func(error) { a.dropWarmACP(key) })
 		if err != nil {
 			a.finishWarmACPSpawn(key, nil)
 			a.diagf("warn", "ACP 预热失败 %s：%v", p.Name, err)
@@ -67,7 +67,7 @@ func (a *app) ensureWarmACP(p acpPreset, cwd string) {
 		c.setHooks(acpHooks{exit: func(error) { a.dropWarmACP(key) }, protocol: func(method string, elapsed time.Duration, err error) {
 			a.recordACPCall("", method, elapsed, err)
 		}})
-		a.logEvent("info", "acp", "", "ACP 预热启动参数：%s", diagCommand(p.Command, p.Args))
+		a.logEvent("info", "acp", "", "ACP 预热启动参数：%s", diagCommand(p.Command, p.launchArgs()))
 		if _, err := c.initialize(); err != nil {
 			c.stop()
 			a.finishWarmACPSpawn(key, nil)

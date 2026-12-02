@@ -167,7 +167,7 @@ func (a *app) acpAgentPanel(cx *core.Scope, s *session, preset *acpPreset) core.
 	}
 	cmd, args := "", ""
 	if preset != nil {
-		cmd, args = preset.Command, strings.Join(preset.Args, " ")
+		cmd, args = preset.Command, strings.Join(preset.launchArgs(), " ")
 	}
 	sessionID := s.acpSID
 	if sessionID == "" {

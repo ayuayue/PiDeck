@@ -107,7 +107,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		fail(apptext.T("没有这个 ACP 预设"))
 		return
 	}
-	a.logEvent("info", "acp", s.ID, "ACP 启动 %s：%s", preset.Name, diagCommand(preset.Command, preset.Args))
+	a.logEvent("info", "acp", s.ID, "ACP 启动 %s：%s", preset.Name, diagCommand(preset.Command, preset.launchArgs()))
 	handle := acpHooks{
 		protocol: func(method string, elapsed time.Duration, err error) { a.recordACPCall(s.ID, method, elapsed, err) },
 		update: func(u acpUpdate) {
@@ -137,7 +137,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		launched <- c
 	} else {
 		var err error
-		c, err = startACP(cwd, preset.Command, preset.Args, preset.envList(),
+		c, err = startACP(cwd, preset.Command, preset.launchArgs(), preset.envList(),
 			handle.update, handle.permission, handle.exit)
 		launched <- c
 		if err != nil {
