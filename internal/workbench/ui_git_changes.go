@@ -3,14 +3,11 @@
 package workbench
 
 // The Git drawer's changes: the staged files, then the working tree's.
-// The list is capped and can be read as a folder tree or as a flat list,
-// so a repository with many changed files still leaves room for the commit
-// box and the history.
+// The first page is capped; expanded groups render only the viewport.
+// Both folder-tree and flat views leave room for the commit box and history.
 
 import (
 	"fmt"
-	"sort"
-	"strings"
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
@@ -163,170 +160,37 @@ func (a *app) gitListTail(label, testID string, press func()) core.Node {
 // gitFileRows draws a group within the row budget: the flat list of paths,
 // or the tree of their folders with the folded ones left closed. Folders
 // use the budget too; an open folder without a visible descendant is
-// dropped. The second result is how many files it drew,
+// dropped. The second result is how many files the list retains,
 // so the caller can count what is left over.
 func (a *app) gitFileRows(cx *core.Scope, files []gitFile, tree bool, collapsed map[string]bool, staged bool, budget int) ([]core.Node, int) {
-	if budget <= 0 {
-		return nil, 0
+	entries, drawn := gitChangeRows(files, tree, collapsed, budget)
+	render := func(cx *core.Scope, entry gitChangeEntry) core.Node {
+		if entry.Dir {
+			return a.gitDirRow(cx, entry)
+		}
+		return a.gitFileRow(cx, entry.File, staged, entry.Depth)
 	}
-	if !tree {
-		list := files
-		if len(list) > budget {
-			list = list[:budget]
-		}
-		rows := make([]core.Node, 0, len(list))
-		for _, f := range list {
-			rows = append(rows, a.gitFileRow(cx, f, staged, 0))
-		}
-		return rows, len(rows)
+	if len(entries) > gitFilesShown {
+		return []core.Node{core.List{
+			Count: func() int { return len(entries) },
+			Key: func(i int) any {
+				if entries[i].Dir {
+					return "dir:" + entries[i].Path
+				}
+				return "file:" + entries[i].Path
+			},
+			Viewport:      core.ListViewportParent,
+			EstimatedSize: viewkit.PanelRowHeight * core.Points(max(1, cx.Env().FontScale())),
+			Row: func(cx *core.Scope, row core.ListRow) core.Node {
+				return core.Dynamic(func(cx *core.Scope) core.Node { return render(cx, entries[row.Index()]) })
+			},
+		}}, drawn
 	}
-	entries := gitChangeTree(files, collapsed)
-	// The tree spends rows on folders as well, so a file budget is what
-	// bounds it, with the folders that hold those files coming along. A
-	// folder whose files all fall outside the budget is left out rather
-	// than shown empty.
-	kept := make([]gitChangeEntry, 0, budget)
-	var paths []string
-	rowCap := budget + 2
-	for _, e := range entries {
-		if len(kept) >= rowCap {
-			break
-		}
-		if e.Dir {
-			kept = append(kept, e)
-			continue
-		}
-		if len(paths) >= budget {
-			break
-		}
-		paths = append(paths, e.Path)
-		kept = append(kept, e)
-	}
-	// Folded rows inside the row budget also keep their ancestors visible.
-	for _, e := range kept {
-		if e.Dir && collapsed[e.Path] {
-			paths = append(paths, e.Path)
-		}
-	}
-	rows := make([]core.Node, 0, len(kept))
-	drawn := 0
-	for _, e := range kept {
-		if e.Dir {
-			if !collapsed[e.Path] && !gitFolderReaches(e.Path, paths) {
-				continue
-			}
-			rows = append(rows, a.gitDirRow(cx, e))
-			continue
-		}
-		drawn++
-		rows = append(rows, a.gitFileRow(cx, e.File, staged, e.Depth))
+	rows := make([]core.Node, 0, len(entries))
+	for _, entry := range entries {
+		rows = append(rows, render(cx, entry))
 	}
 	return rows, drawn
-}
-
-// gitFolderReaches reports whether a folder holds a retained file or folded row.
-func gitFolderReaches(folder string, paths []string) bool {
-	prefix := folder + "/"
-	for _, p := range paths {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-// gitChangeEntry is one row of the changes tree.
-type gitChangeEntry struct {
-	Path  string // the folder or file, from the repository root
-	Name  string
-	Dir   bool
-	Depth int
-	Count int // files under a folder
-	File  gitFile
-}
-
-// gitChangeTree folds the changed paths into folders. A folded folder is a
-// row of its own and hides what it holds.
-func gitChangeTree(files []gitFile, collapsed map[string]bool) []gitChangeEntry {
-	root := newGitChangeDir("", "")
-	for _, f := range files {
-		parts := strings.Split(strings.Trim(f.Path, "/"), "/")
-		at := root
-		for i, segment := range parts {
-			if i == len(parts)-1 {
-				at.files = append(at.files, gitChangeEntry{Path: f.Path, Name: segment, File: f})
-				break
-			}
-			child, ok := at.dirs[segment]
-			if !ok {
-				child = newGitChangeDir(segment, strings.Join(parts[:i+1], "/"))
-				at.dirs[segment] = child
-			}
-			at = child
-		}
-	}
-	var out []gitChangeEntry
-	var walk func(d *gitChangeDir, depth int)
-	walk = func(d *gitChangeDir, depth int) {
-		names := make([]string, 0, len(d.dirs))
-		for name := range d.dirs {
-			names = append(names, name)
-		}
-		sort.Strings(names)
-		for _, name := range names {
-			child := d.dirs[name]
-			// Fold a chain of one-child folders into one row: "src/app" is
-			// easier to scan than a row per level, and saves the room the
-			// rows would take.
-			label, path := child.name, child.path
-			for len(child.files) == 0 && len(child.dirs) == 1 {
-				next := child.onlyDir()
-				label, path = label+"/"+next.name, next.path
-				child = next
-			}
-			out = append(out, gitChangeEntry{Path: path, Name: label, Dir: true, Depth: depth, Count: child.count()})
-			if !collapsed[path] {
-				walk(child, depth+1)
-			}
-		}
-		sorted := append([]gitChangeEntry(nil), d.files...)
-		sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-		for _, e := range sorted {
-			e.Depth = depth
-			out = append(out, e)
-		}
-	}
-	walk(root, 0)
-	return out
-}
-
-// gitChangeDir is one folder while the tree is built.
-type gitChangeDir struct {
-	name  string
-	path  string
-	dirs  map[string]*gitChangeDir
-	files []gitChangeEntry
-}
-
-func newGitChangeDir(name, path string) *gitChangeDir {
-	return &gitChangeDir{name: name, path: path, dirs: map[string]*gitChangeDir{}}
-}
-
-// count is how many changed files a folder holds.
-func (d *gitChangeDir) count() int {
-	n := len(d.files)
-	for _, child := range d.dirs {
-		n += child.count()
-	}
-	return n
-}
-
-// onlyDir is the sole subfolder of a folder with no files of its own.
-func (d *gitChangeDir) onlyDir() *gitChangeDir {
-	for _, child := range d.dirs {
-		return child
-	}
-	return nil
 }
 
 // gitDirRow is one folder of the tree; a press folds or opens it.
