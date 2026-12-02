@@ -88,6 +88,15 @@ export default function localTools(pi: ExtensionAPI) {
       exposure: "direct",
     });
   }
+  const orchestrationURL = process.env.PIDECK_V2_ORCHESTRATION_URL;
+  const orchestrationToken = process.env.PIDECK_V2_ORCHESTRATION_TOKEN;
+  if (orchestrationURL && orchestrationToken && typeof pi.registerMcpServer === "function") {
+    pi.registerMcpServer("pideck-v2-orchestration", {
+      url: orchestrationURL,
+      headers: { Authorization: `Bearer ${orchestrationToken}` },
+      exposure: "direct",
+    });
+  }
   const browserURL = process.env.PIDECK_V2_BROWSER_URL;
   const browserToken = process.env.PIDECK_V2_BROWSER_TOKEN;
   if (browserURL && browserToken && typeof pi.registerMcpServer === "function") {

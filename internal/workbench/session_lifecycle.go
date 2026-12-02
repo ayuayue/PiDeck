@@ -20,7 +20,7 @@ func (s *session) canControlAgent() bool {
 		return false
 	}
 	s.status.Get()
-	return !s.deleting && !s.agentStopping && !s.retryPending() && !s.historyLoading
+	return s.orchestrationID == "" && !s.deleting && !s.agentStopping && !s.retryPending() && !s.historyLoading
 }
 
 func (s *session) hasAgent() bool {
@@ -53,7 +53,7 @@ func (a *app) askCloseAgent(s *session) {
 }
 
 func (a *app) restartAgent(s *session) {
-	if s == nil || s.deleting || a.byID[s.ID] != s || s.agentStopping || s.retryPendingNow() {
+	if s == nil || s.orchestrationID != "" || s.deleting || a.byID[s.ID] != s || s.agentStopping || s.retryPendingNow() {
 		return
 	}
 	a.stopSessionAgent(s, true)

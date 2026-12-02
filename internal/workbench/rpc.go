@@ -277,6 +277,8 @@ type piClient struct {
 	hooks             atomic.Value // hooks
 	stderr            *ringBuffer
 	exitOnce          sync.Once
+	waitOnce          sync.Once
+	exited            chan struct{} // guarded by mu; closed only after cmd.Wait
 }
 
 // startPi starts pi for one session: on this machine or through a target,
@@ -555,18 +557,22 @@ func (c *piClient) uiResponse(id string, value map[string]any) {
 // stop closes stdin, gives pi time to settle, then kills it.
 func (c *piClient) stop() {
 	c.mu.Lock()
-	closed := c.closed
 	c.closed = true
-	_ = c.in.Close()
-	c.mu.Unlock()
-	if closed || c.cmd == nil || c.cmd.Process == nil {
+	if c.in != nil {
+		_ = c.in.Close()
+	}
+	if c.cmd == nil || c.cmd.Process == nil {
+		c.mu.Unlock()
 		return
 	}
-	done := make(chan struct{})
-	go func() {
-		_ = c.cmd.Wait()
-		close(done)
-	}()
+	if c.exited == nil {
+		c.exited = make(chan struct{})
+	}
+	done := c.exited
+	c.mu.Unlock()
+	// EOF is not a wait receipt. Reap once even when the reader has already
+	// marked the connection closed, and share that proof with all stoppers.
+	c.waitOnce.Do(func() { go func() { _ = c.cmd.Wait(); close(done) }() })
 	select {
 	case <-done:
 	case <-time.After(3 * time.Second):

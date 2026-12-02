@@ -42,7 +42,7 @@ func (a *app) planRequest(text string) string {
 
 // submitTurn starts a turn and returns its ID, or an empty ID if no turn started.
 func (a *app) submitTurn(s *session, text string, images []remotewire.Image, plan bool) string {
-	if s == nil || s.deleting || s.agentStopping || s.historyLoading || s.resourcesReloading() || s.busyNow() || a.byID[s.ID] != s {
+	if s == nil || (s.orchestrationID != "" && !s.orchestrationPrompt) || s.deleting || s.agentStopping || s.historyLoading || s.resourcesReloading() || s.busyNow() || a.byID[s.ID] != s {
 		return ""
 	}
 	if ws := a.workspaceFor(s.Target, s.WS); ws != nil && !a.projectTrusted(ws) {
@@ -165,6 +165,9 @@ func (a *app) prepareTurnPrompt(s *session, pending *pendingTurnPrompt, text str
 // steer sends a message into the running turn, waiting for pi if it is
 // still starting.
 func (a *app) steer(s *session, text string, images []remotewire.Image) {
+	if s == nil || s.orchestrationID != "" {
+		return
+	}
 	a.enqueueSteer(s, newQueuedMessage(a.cx.Now(), text, images))
 	a.cx.Batch(func() {
 		s.turns.Update(func(ts []turn) []turn {

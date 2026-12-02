@@ -140,6 +140,9 @@ func steerCommand(c *piClient, msg queuedMessage) error {
 }
 
 func (a *app) enqueueSteer(s *session, msg queuedMessage) {
+	if s == nil || s.orchestrationID != "" {
+		return
+	}
 	if backendOf(s) == "acp" {
 		s.sending.Update(func(list []queuedMessage) []queuedMessage { return append(append([]queuedMessage(nil), list...), msg) })
 		return

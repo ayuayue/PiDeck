@@ -15,7 +15,7 @@ import (
 
 // ensureEngine starts pi for a session once, running then on the UI thread.
 func (a *app) ensureEngine(s *session, then func()) {
-	if s == nil || s.deleting || s.agentStopping || s.historyLoading || s.retryPendingNow() {
+	if s == nil || (s.orchestrationID != "" && s.agentClosed) || s.deleting || s.agentStopping || s.historyLoading || s.retryPendingNow() {
 		return
 	}
 	s.cancelPrewarm()
@@ -72,10 +72,11 @@ func (a *app) ensureEngine(s *session, then func()) {
 	s.status.Set(statusStarting)
 	withTrajectory := a.cfg.RecordTrajectory && !s.Target.remote() && !s.External && a.localToolsExtension != ""
 	withBrowser := !s.Target.remote() && a.localToolsExtension != "" && a.browser.owner.GetUntracked() == s.ID
+	withOrchestration := a.orchestration != nil && s.orchestrationID == "" && !s.Target.remote() && a.localToolsExtension != ""
 	if w := s.warmPi; w != nil {
 		// A prewarmed process carries no per-session tool server; when this
 		// session needs one, boot a process that has it.
-		if !withTrajectory && !withBrowser && !w.C.isClosed() {
+		if !withTrajectory && !withBrowser && !withOrchestration && !w.C.isClosed() {
 			s.warmPi = nil
 			s.phase.Set(phaseReadingState)
 			go a.startEngineWarm(s, w.C, generation, started)
@@ -84,7 +85,7 @@ func (a *app) ensureEngine(s *session, then func()) {
 		s.warmPi = nil
 		go w.C.stop()
 	}
-	go a.startEngine(s, generation, started, withTrajectory, withBrowser)
+	go a.startEngine(s, generation, started, withTrajectory, withBrowser, withOrchestration)
 }
 
 // startEngineWarm takes over a prewarmed process: pi is already booted, so
@@ -101,7 +102,7 @@ func (a *app) startEngineWarm(s *session, c *piClient, generation uint64, starte
 }
 
 // startEngine spawns pi and reads its state, off the UI thread.
-func (a *app) startEngine(s *session, generation uint64, started chan<- *piClient, withTrajectory, withBrowser bool) {
+func (a *app) startEngine(s *session, generation uint64, started chan<- *piClient, withTrajectory, withBrowser, withOrchestration bool) {
 	sessionFile := ""
 	if s.External || s.Target.remote() {
 		sessionFile = s.File
@@ -123,6 +124,16 @@ func (a *app) startEngine(s *session, generation uint64, started chan<- *piClien
 			listeners = append(listeners, closeListener)
 		} else {
 			a.cx.Post(func() { a.browser.err.Set(err.Error()); a.revokeBrowser() })
+		}
+	}
+	if withOrchestration {
+		url, token, closeListener, err := a.startPrivateTools(s, a.orchestrationServer(s), func() bool { return s.orchestrationID == "" })
+		if err == nil {
+			local.extension = a.localToolsExtension
+			local.env = append(local.env, "PIDECK_V2_ORCHESTRATION_URL="+url, "PIDECK_V2_ORCHESTRATION_TOKEN="+token)
+			listeners = append(listeners, closeListener)
+		} else {
+			a.logEvent("error", "orchestration", s.ID, "private tool listener: %s", err)
 		}
 	}
 	if withTrajectory {

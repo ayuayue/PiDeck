@@ -72,7 +72,7 @@ func (a *app) scheduleSessionPrewarm(s *session) {
 func (a *app) canPrewarmSession(s *session) bool {
 	return a.byID[s.ID] == s && a.activeID.GetUntracked() == s.ID &&
 		(!a.paneVisible() || isFilePane(a.activePane.GetUntracked())) &&
-		!s.deleting && !s.agentClosed &&
+		!s.deleting && s.orchestrationID == "" && !s.agentClosed &&
 		!s.retryPendingNow() && !s.busyNow() && s.status.GetUntracked() != statusFailed &&
 		s.askPending.GetUntracked() == 0 && a.projectTrusted(a.workspaceFor(s.Target, s.WS))
 }

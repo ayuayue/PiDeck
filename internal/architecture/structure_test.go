@@ -40,6 +40,8 @@ var dependencies = map[string][]string{
 	"internal/appinfo":        {},
 	"internal/apptext":        {},
 	"internal/officedoc":      {},
+	"internal/orchestration":  {},
+	"internal/orchstore":      {"internal/orchestration"},
 	"internal/crashlog":       {"internal/appinfo"},
 	"internal/relaywire":      {},
 	"internal/relay":          {"internal/relaywire"},
@@ -54,7 +56,7 @@ var dependencies = map[string][]string{
 	},
 	"internal/workbench": {
 		"assets", "extensions", "webassets", "internal/alerts", "internal/appinfo", "internal/apptext",
-		"internal/crashlog", "internal/officedoc", "internal/relaywire", "internal/remotewire", "internal/schedule",
+		"internal/crashlog", "internal/officedoc", "internal/orchestration", "internal/orchstore", "internal/relaywire", "internal/remotewire", "internal/schedule",
 		"internal/sessionimport", "internal/viewkit", "internal/viewkit/brands",
 	},
 }
@@ -131,7 +133,8 @@ func TestDependencyLayers(t *testing.T) {
 				}
 			}
 			if (src.dir == "internal/remotewire" || src.dir == "internal/schedule" ||
-				src.dir == "internal/sessionimport" || src.dir == "internal/apptext") &&
+				src.dir == "internal/sessionimport" || src.dir == "internal/apptext" ||
+				src.dir == "internal/orchestration" || src.dir == "internal/orchstore") &&
 				strings.HasPrefix(path, "github.com/nsgo-dev/nsgo") {
 				t.Errorf("%s: data and parsing packages must not import the UI framework", src.path)
 			}
@@ -145,7 +148,8 @@ func TestDependencyLayers(t *testing.T) {
 
 func TestDesktopBuildConstraints(t *testing.T) {
 	for _, src := range sources(t) {
-		if src.dir != "internal/workbench" && src.dir != "internal/sessionimport" {
+		if src.dir != "internal/workbench" && src.dir != "internal/sessionimport" &&
+			src.dir != "internal/orchestration" && src.dir != "internal/orchstore" {
 			continue
 		}
 		var expr constraint.Expr

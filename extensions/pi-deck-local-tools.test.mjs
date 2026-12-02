@@ -25,6 +25,7 @@ function harness() {
   const handlers = new Map();
   register({
     registerTool: (tool) => tools.set(tool.name, tool),
+    registerMcpServer: () => {},
     on: (name, handler) => handlers.set(name, handler),
   });
   return { write: tools.get("write"), result: handlers.get("tool_result"), end: handlers.get("agent_end") };
@@ -35,6 +36,26 @@ async function workspace(t) {
   t.after(() => rm(cwd, { recursive: true, force: true }));
   return cwd;
 }
+
+test("orchestration registers only the host-provided authenticated endpoint", (t) => {
+  const keys = ["PIDECK_V2_ORCHESTRATION_URL", "PIDECK_V2_ORCHESTRATION_TOKEN"];
+  const previous = keys.map((key) => process.env[key]);
+  t.after(() => keys.forEach((key, i) => previous[i] === undefined ? delete process.env[key] : process.env[key] = previous[i]));
+  const calls = [];
+  const api = { registerTool() {}, on() {}, registerMcpServer: (name, config) => calls.push({ name, config }) };
+  delete process.env[keys[0]];
+  delete process.env[keys[1]];
+  register(api);
+  assert.equal(calls.filter((c) => c.name === "pideck-v2-orchestration").length, 0);
+  process.env[keys[0]] = "http://127.0.0.1:12345/mcp";
+  process.env[keys[1]] = "test-token";
+  register(api);
+  const entry = calls.find((c) => c.name === "pideck-v2-orchestration");
+  assert.ok(entry);
+  assert.equal(entry.config.url, process.env[keys[0]]);
+  assert.equal(entry.config.headers.Authorization, "Bearer test-token");
+  assert.equal(entry.config.exposure, "direct");
+});
 
 test("write records the original file rather than an empty addition", async (t) => {
   const cwd = await workspace(t);

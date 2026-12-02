@@ -590,7 +590,7 @@ func acpPinnedMode(state acpModeState, preset acpPreset) string {
 }
 
 func (a *app) chooseACPOption(s *session, id string, value acpConfigValue) {
-	if s.acp == nil || s.acpSID == "" || s.busyNow() || s.acpOptionBusy.GetUntracked() {
+	if s == nil || s.orchestrationID != "" || s.acp == nil || s.acpSID == "" || s.busyNow() || s.acpOptionBusy.GetUntracked() {
 		return
 	}
 	var option acpConfigOption

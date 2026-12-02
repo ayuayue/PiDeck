@@ -24,6 +24,7 @@ type app struct {
 	// Capture while constructing the app: Scope.Context resolves the current
 	// reactive owner and must not be sampled from a transient control later.
 	lifetime          context.Context
+	orchestration     *delegationHost
 	cx                *core.Scope
 	st                *store
 	cfg               config

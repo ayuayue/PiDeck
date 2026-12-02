@@ -15,7 +15,7 @@ import (
 
 // applyModel switches the session's model.
 func (a *app) applyModel(s *session, provider, id string, remember bool) {
-	if s == nil || s.deleting || id == "" {
+	if s == nil || s.orchestrationID != "" || s.deleting || id == "" {
 		return
 	}
 	if remember {
@@ -243,7 +243,7 @@ func (a *app) cycleThinking(s *session) {
 
 // applyThinking sets the reasoning level.
 func (a *app) applyThinking(s *session, level string, remember bool) {
-	if s == nil || s.deleting || level == "" {
+	if s == nil || s.orchestrationID != "" || s.deleting || level == "" {
 		return
 	}
 	if remember {

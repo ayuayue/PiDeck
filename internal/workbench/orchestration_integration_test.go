@@ -1,0 +1,189 @@
+//go:build !js && !android && !ios
+
+package workbench
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/pideck/internal/orchestration"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/nsgo-dev/nsgo/ui/chat"
+)
+
+// Exercise the real MCP handlers, durable engine, graph bridge and ACP child
+// process together. The fake provider is this test binary, never a user agent.
+func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git unavailable")
+	}
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	t.Setenv("PIDECK_FAKE_ACP", "1")
+	t.Setenv("PIDECK_FAKE_ACP_UI", "1")
+	a, screen, parent, _, _ := orchestrationFixture(t)
+	repo := parent.WS
+	for _, args := range [][]string{{"init"}, {"config", "user.name", "PiDeck Test"}, {"config", "user.email", "test@example.invalid"}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(repo, "source.txt"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "source.txt"}, {"commit", "-m", "base"}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := os.MkdirAll(a.acpDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	preset, err := json.Marshal(map[string]any{"presets": []acpPreset{{ID: "fake-delegation", Name: "Test ACP", Command: os.Args[0], Args: []string{"-test.run=^TestFakeACPAgent$"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(filepath.Join(a.acpDir(), "delegation-test.json"), preset, 0600); err != nil {
+		t.Fatal(err)
+	}
+	screen.Post(func() { parent.turns.Set([]turn{{ID: "coordinator-turn", Status: chat.Running, Start: time.Now()}}) })
+	screen.Settle()
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	server := a.orchestrationServer(parent)
+	st, ct := mcp.NewInMemoryTransports()
+	ss, err := server.Connect(ctx, st, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ss.Close()
+	client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+	cs, err := client.Connect(ctx, ct, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cs.Close()
+	call := func(name string, args any) *mcp.CallToolResult {
+		t.Helper()
+		type response struct {
+			value *mcp.CallToolResult
+			err   error
+		}
+		done := make(chan response, 1)
+		go func() {
+			value, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: args})
+			done <- response{value, err}
+		}()
+		var result response
+		screen.WaitUntil(8*time.Second, func() bool {
+			select {
+			case result = <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		if result.err != nil {
+			t.Fatal(result.err)
+		}
+		if result.value == nil || result.value.IsError {
+			t.Fatalf("%s: %+v", name, result.value)
+		}
+		return result.value
+	}
+	decode := func(result *mcp.CallToolResult) orchestration.Task {
+		t.Helper()
+		data, err := json.Marshal(result.StructuredContent)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var task orchestration.Task
+		if err = json.Unmarshal(data, &task); err != nil {
+			t.Fatal(err)
+		}
+		return task
+	}
+	request := orchestration.Request{RequestID: "review-1", Prompt: "Review source.txt", Selection: orchestration.Selection{Backend: "acp", Instance: "fake-delegation", Model: "opus"}, TimeoutSeconds: 15}
+	task := decode(call("orchestration_delegate", request))
+	if task.ID == "" {
+		t.Fatal("MCP dispatch returned no persistent handle")
+	}
+	duplicate := decode(call("orchestration_delegate", request))
+	if duplicate.ID != task.ID {
+		t.Fatal("idempotent dispatch created a second worker")
+	}
+	var finished orchestration.Task
+	screen.WaitUntil(15*time.Second, func() bool {
+		screen.Settle()
+		e, _, openErr := a.orchestration.open()
+		if openErr != nil {
+			t.Fatal(openErr)
+		}
+		finished, err = e.Status(ctx, parent.ID, task.ID)
+		return err != nil || finished.State.Terminal()
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if finished.State != orchestration.Completed || !finished.Stopped || !finished.Configuration.Confirmed || finished.Configuration.Effective.Model != "opus" || !strings.Contains(finished.Output, "hello") {
+		t.Fatalf("worker did not complete with confirmed configuration: %+v", finished)
+	}
+	if finished.Workspace == repo || finished.BaseCommit == "" {
+		t.Fatal("worker did not have an isolated frozen worktree")
+	}
+	if got := decode(call("orchestration_status", delegationID{ID: task.ID})); got.ID != finished.ID || got.State != finished.State {
+		t.Fatal("MCP status diverged from durable state")
+	}
+	if original, err := os.ReadFile(filepath.Join(repo, "source.txt")); err != nil || string(original) != "original" {
+		t.Fatal("worker changed the parent checkout")
+	}
+	// A rejected model must fail before any prompt reaches the child process.
+	request.RequestID, request.Selection.Model = "invalid-model", "not-advertised"
+	rejected := decode(call("orchestration_delegate", request))
+	screen.WaitUntil(10*time.Second, func() bool {
+		screen.Settle()
+		e, _, _ := a.orchestration.open()
+		rejected, err = e.Status(ctx, parent.ID, rejected.ID)
+		return err != nil || rejected.State.Terminal()
+	})
+	if err != nil || rejected.State != orchestration.Failed || rejected.Configuration.Confirmed || rejected.Output != "" {
+		t.Fatalf("invalid configuration was not rejected: %+v %v", rejected, err)
+	}
+	screen.Post(func() {
+		if child := a.byID[rejected.SessionID]; child != nil && len(child.turns.GetUntracked()) != 0 {
+			t.Error("invalid model reached the first prompt")
+		}
+	})
+	screen.Settle()
+
+	// Cancel a real child while it is awaiting human permission. The answer
+	// is never auto-approved, and a cancellation receipt is not completion.
+	t.Setenv("PIDECK_FAKE_ACP_PERMISSION", "1")
+	request.RequestID, request.Selection.Model = "cancel-permission", "opus"
+	cancelling := decode(call("orchestration_delegate", request))
+	screen.WaitUntil(10*time.Second, func() bool {
+		screen.Settle()
+		e, _, _ := a.orchestration.open()
+		cancelling, err = e.Status(ctx, parent.ID, cancelling.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		child := a.byID[cancelling.SessionID]
+		return child != nil && child.askPending.GetUntracked() > 0
+	})
+	decode(call("orchestration_cancel", delegationID{ID: cancelling.ID}))
+	screen.WaitUntil(10*time.Second, func() bool {
+		screen.Settle()
+		e, _, _ := a.orchestration.open()
+		cancelling, err = e.Status(ctx, parent.ID, cancelling.ID)
+		return err != nil || cancelling.State.Terminal()
+	})
+	if err != nil || cancelling.State != orchestration.Cancelled || !cancelling.Stopped {
+		t.Fatalf("cancel did not stop the pending execution: %+v %v", cancelling, err)
+	}
+}

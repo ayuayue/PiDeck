@@ -13,7 +13,7 @@ Dependencies point down this list. A package may import a package below it when 
 | `locales` | App languages, native permission prompts and dependency translation registration | `locales/fr`, `locales/ja`, `locales/ko`, `locales/ru`, `locales/zhhant` |
 | `locales/fr`, `locales/ja`, `locales/ko`, `locales/ru`, `locales/zhhant` | Language-specific translations supplied to NSGo dependency catalogs | none |
 | `internal/client` | Android, iOS, Web and desktop mobile preview | `alerts`, `assets`, `appinfo`, `apptext`, `remotewire`, `viewkit`, `viewkit/brands` |
-| `internal/workbench` | Desktop application and loopback server | shared packages, `sessionimport`, `schedule` |
+| `internal/workbench` | Desktop application and loopback server | shared packages, `sessionimport`, `schedule`, `orchestration`, `orchstore` |
 | `internal/mobilehost` | Headless pi host inside the optional Android Linux runtime; no UI or desktop services | `appinfo`, `apptext`, `remotewire` |
 | `internal/sessionimport` | External transcript readers and pi JSONL writer | `apptext` |
 | `internal/alerts` | Notification sounds: embedded sounds, default per moment, one decoded player | `assets`, NSGo |
@@ -25,6 +25,8 @@ Dependencies point down this list. A package may import a package below it when 
 | `internal/relaywire` | pairing link for the outbound relay | standard library |
 | `internal/relay` | WebSocket relay pairing one desktop and one phone | `relaywire` |
 | `internal/schedule` | cron parsing and occurrence calculation | standard library |
+| `internal/orchestration` | Desktop delegated-task state, frozen execution configuration, cancellation and dispatch budgets | standard library |
+| `internal/orchstore` | Desktop orchestration SQLite snapshots, profile revisions and exclusive host ownership | `orchestration`, existing SQLite driver |
 | `internal/apptext` | language selection and embedded catalogs | standard library |
 | `internal/appinfo` | application version | standard library |
 | `assets`, `extensions`, `webassets` | embedded resources and Web asset adapter | acyclic |

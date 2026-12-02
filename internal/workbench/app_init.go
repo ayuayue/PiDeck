@@ -454,6 +454,8 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 		return a
 	}
 	a.st = st
+	a.orchestration = &delegationHost{app: a}
+	cx.Cleanup(func() { go a.orchestration.close() })
 	exitStore.Store(st)
 	a.notifications.file = filepath.Join(st.dir, "notifications.yaml")
 	a.notifications.entries.Set(prepared.notifications)

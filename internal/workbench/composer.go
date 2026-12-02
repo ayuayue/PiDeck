@@ -366,7 +366,7 @@ func (a *app) send() {
 // sendDraft sends the draft with one delivery behavior, "" for the
 // session's chosen one.
 func (a *app) sendDraft(s *session, behavior string) {
-	if s == nil || s.waitingForAnswer() || s.filesLoading() || s.resourcesReloading() {
+	if s == nil || s.orchestrationID != "" || s.waitingForAnswer() || s.filesLoading() || s.resourcesReloading() {
 		return
 	}
 	if s.commitDraft != nil && s.commitDraft(func() { a.sendDraft(s, behavior) }) {
@@ -615,7 +615,7 @@ func (a *app) setBackend(s *session, backend, presetID string) {
 // switchBackend is setBackend with the preset found by lookup, so a caller
 // that read the presets off the UI thread hands over what it found.
 func (a *app) switchBackend(s *session, backend, presetID string, lookup func() *acpPreset) {
-	if s == nil {
+	if s == nil || s.orchestrationID != "" {
 		return
 	}
 	if a.backendLocked(s) {

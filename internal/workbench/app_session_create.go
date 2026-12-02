@@ -87,6 +87,8 @@ func (a *app) blankSession(id string, ws *workspace, title string) *session {
 		acpModeOpen:    core.NewSignal(a.cx, false),
 		acpThinkOpen:   core.NewSignal(a.cx, false),
 	}
+	s.orchestrationID = delegationTaskID(id)
+	s.agentClosed = s.orchestrationID != ""
 	s.conversation = newChatScroll(a.cx)
 	// Model choices are available independently of the session process.
 	if chosen := a.defaultModel; chosen.ID != "" {
@@ -191,7 +193,7 @@ func (a *app) nameFromFirstPrompt(s *session, text string) {
 // applies to the empty state; any process warmed for the old folder is
 // stopped before the session moves.
 func (a *app) setSessionProject(s *session, ws *workspace) {
-	if s == nil || ws == nil || a.byID[s.ID] != s {
+	if s == nil || s.orchestrationID != "" || ws == nil || a.byID[s.ID] != s {
 		return
 	}
 	if !s.loaded.Get() || len(s.turns.Get()) > 0 || s.External {

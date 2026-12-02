@@ -49,7 +49,9 @@ type session struct {
 	External bool // a session in pi's own store, opened in place
 	// Parent is the session this one grew out of, as its header says: a
 	// persisted subagent and a fork both name their spawning session.
-	Parent string
+	Parent              string
+	orchestrationID     string // host-managed worker; UI cannot send or reconfigure
+	orchestrationPrompt bool   // graph-local permission for the one host prompt
 
 	title       *core.Signal[string]
 	status      *core.Signal[sessionStatus]

@@ -51,15 +51,15 @@ func (a *app) delegationOverviewRow(cx *core.Scope, s *session, d delegation) co
 	icon, ink := delegationTone(d.state, colors)
 	return base.Button{TestID: "delegate-open-" + d.CallID, Label: firstNonEmpty(d.Detail, d.Name) + " · " + apptext.T(d.state),
 		OnPress: func(core.PressEvent) { a.openDelegation(s, d) },
-		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(44), Padding: core.Symmetric(8, 4), CornerRadius: 8, MinWidth: core.Pt(0)},
+		Style:   core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, MinHeight: core.Pt(24), Padding: core.Symmetric(4, 2), CornerRadius: 6, MinWidth: core.Pt(0)},
 		StyleFunc: func() core.Style {
 			return core.Style{Hover: &core.Style{Background: colors.Hover()}, FocusVisible: ui.FocusRing(cx, 2)}
 		},
 		Children: []core.Node{
-			ui.Icon(icon, 14, ink),
-			core.Text{Content: firstNonEmpty(d.Detail, d.Name), MaxLines: 2, EllipsizeMode: core.EllipsizeTail,
-				Style: core.Style{FontSize: 13, LineHeight: 19, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
-			ui.Text(apptext.T(d.state), 11, ui.Medium, ink),
+			ui.Icon(icon, 13, ink),
+			core.Text{Content: firstNonEmpty(d.Detail, d.Name), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+				Style: core.Style{FontSize: 13, LineHeight: 18, FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
+			ui.Text(apptext.T(d.state), 10.5, ui.Medium, ink),
 			ui.Icon(lucide.ArrowUpRight, 12, colors.Muted),
 		}}
 }
