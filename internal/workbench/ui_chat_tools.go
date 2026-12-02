@@ -57,13 +57,23 @@ func (a *app) toolRow(s *session, run func() toolRun) core.Node {
 			}, sizes)
 		})
 		body := core.Show{When: func() bool { return open() && hasBody() }, Then: func(cx *core.Scope) core.Node {
-			return core.View{Style: core.Style{MinWidth: core.Pt(0), MaxHeight: core.Pt(320), Borders: core.Edges{Top: 1},
-				BorderColors: core.EdgeColors{Top: colors.Now().Line}}, Children: []core.Node{
-				core.Scroll{TestID: "tool-output", Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{
+			diff := core.NewHolder(cx, func(cx *core.Scope) core.Node { return a.toolDiff(cx, run) })
+			output := core.NewHolder(cx, func(cx *core.Scope) core.Node {
+				return core.Scroll{TestID: "tool-output", Style: core.Style{MinWidth: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{Padding: core.Edges{Top: 8, Bottom: 8, Left: viewkit.ContentLeft(sizes), Right: scrollbarGutter}, Gap: 4}, Children: []core.Node{
 						core.Dynamic(func(cx *core.Scope) core.Node { return core.Group(a.toolBodyNodes(cx, run())) }),
 					}},
-				}},
+				}}
+			})
+			return core.View{Style: core.Style{MinWidth: core.Pt(0), MaxHeight: core.Pt(320), Borders: core.Edges{Top: 1},
+				BorderColors: core.EdgeColors{Top: colors.Now().Line}}, Children: []core.Node{
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					r := run()
+					if r.Ask == nil && r.Diff != "" {
+						return diff.Place()
+					}
+					return output.Place()
+				}),
 			}}
 		}}
 		row := core.View{
@@ -184,26 +194,7 @@ func (a *app) toolBodyNodes(cx *core.Scope, run toolRun) []core.Node {
 	}
 	colors := ui.ColorsOf(cx)
 	size, rowLine := a.readingDetailFont(), a.readingDetailLine()
-	if run.Diff != "" {
-		var lines []core.Node
-		for _, line := range strings.Split(run.Diff, "\n") {
-			c := colors.Code()
-			bg := core.Transparent
-			switch {
-			case strings.HasPrefix(line, "+"):
-				c, bg = colors.Up(), ui.Alpha(colors.Up(), 0.08)
-			case strings.HasPrefix(line, "-"):
-				c, bg = colors.Danger(), ui.Alpha(colors.Danger(), 0.07)
-			case strings.HasPrefix(line, "@"):
-				c = colors.Faint()
-			}
-			ink := c
-			lines = append(lines, core.Text{Content: line, Selectable: core.SelectableOn,
-				Style:     core.Style{FontFamily: viewkit.MonoFont(), FontSize: size, LineHeight: rowLine, Background: bg, Width: core.Pct(100)},
-				StyleFunc: ui.Colored(func() core.Color { return ink })})
-		}
-		return lines
-	}
+
 	var nodes []core.Node
 	for _, nested := range run.NestedRuns {
 		label := strings.TrimSpace(nested.Action + " " + nested.Detail)
