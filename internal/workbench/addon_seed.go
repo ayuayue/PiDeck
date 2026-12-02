@@ -73,7 +73,10 @@ func (a *app) openAddonDirectory(dir string) {
 	if st == nil || cx == nil || dir == "" {
 		return
 	}
-	ctx := cx.Context()
+	ctx := a.lifetime
+	if ctx == nil {
+		ctx = cx.Context()
+	}
 	go func() {
 		if ctx.Err() != nil {
 			return
