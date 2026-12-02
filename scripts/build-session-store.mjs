@@ -3,18 +3,15 @@
  * 构建 Go 侧 session-store 二进制（会话数据面 sidecar：快照 + 行边界增量扫描）到 resources/session-store/bin/。
  *
  * 目标平台来源（优先级）：--os/--arch 参数 > SESSION_STORE_OS/SESSION_STORE_ARCH 环境变量（CI 传入）> 宿主平台。
- * fail-open 是硬约定（与 build-xue-index.mjs 同哲学）：Go 工具链缺失或构建失败时只告警、
- * exit 0——CI 与 npm run build 不因此红灯，应用运行时探测不到二进制会自动回退现有
- * TS 解析路径（见 src/main/sessions/SessionStoreService.ts）。
+ * 本地构建失败时允许应用降级；发布构建必须成功，避免分发缺少此能力的安装包。
  *
- * 产物目录被 .gitignore 忽略（只留 .gitkeep）。**Wave 1 暂不进 extraResources**：本模块尚无
- * 消费者（Wave 2 接窗口化读取时才接线），先把二进制打进安装包只是白增体积；接线时补
- * package.json → build.extraResources "resources/session-store/bin" → "session-store"。
+ * electron-builder 经 extraResources 把二进制打进安装包的 session-store/ 目录。
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { reportBuildFailure } from "./go-sidecars.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const goSourceDir = path.join(repoRoot, "native", "session-store");
@@ -51,9 +48,7 @@ function hostTarget() {
 	};
 }
 
-function warn(message) {
-	console.warn(`[build:session-store] ${message}`);
-}
+const warn = (message) => reportBuildFailure("session-store", message);
 
 function main() {
 	const requested = parseArgs(process.argv.slice(2));
@@ -87,7 +82,6 @@ function main() {
 	if (build.error || build.status !== 0) {
 		warn(`go build 失败（${goos}/${goarch}），应用运行时回退 TS 解析`);
 		if (build.error) warn(build.error.message);
-		process.exitCode = 0;
 		return;
 	}
 	const sizeMiB = (statSync(outputPath).size / (1024 * 1024)).toFixed(1);

@@ -13,6 +13,7 @@ const path = require("node:path");
 const asar = require("@electron/asar");
 const { dirSize, replaceFileWithRetry, rmDir } = require("./after-pack-file-utils");
 const { assertLinuxNativeBaseline, assertNodePtyRuntimeArtifact, cleanNodePtyCompileTimeDirectories } = require("./after-pack-node-pty");
+const { verifyPackagedGoSidecars } = require("./go-sidecars");
 const { patchSharpIndexCjs } = require("./patch-sharp-index");
 
 /** 要保留的语言包列表（小写，无 .pak 后缀） */
@@ -158,6 +159,7 @@ exports.default = async function (context) {
 
 	// 本次打包的目标平台（交叉打包下与构建机不同），供 node-pty prebuild 过滤使用。
 	const CURRENT_PLATFORM = resolveTargetPlatform(context);
+	if (process.env.PIDECK_RELEASE_BUILD === "1") verifyPackagedGoSidecars(resourcesDir, CURRENT_PLATFORM);
 
 	// ====================================
 	// 1. Locale 精简

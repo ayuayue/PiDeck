@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: c4c8ff0989103019946a115dbf83a6e87091d15ff4b186959c80e5ec3cbe0bcb（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 1d78b95f93c1f4910b69207da66e367c9de1c55d959c26f6b1cf29e25e364418（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -559,6 +559,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.scrollToBottom": "移動到最新",
 	"app.search": "搜尋",
 	"app.searchSessions": "搜尋會話",
+	"app.searchSessionContentUnavailable": "正文搜尋暫不可用，當前僅匹配專案和會話列表。開啟會話後可使用「在當前會話中查詢」。",
 	"app.searchNoResults": "無匹配結果",
 	"app.searchResults": "搜尋結果",
 	"app.closeSearch": "關閉",
