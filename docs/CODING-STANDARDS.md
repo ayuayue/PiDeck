@@ -26,6 +26,7 @@
 ## UI
 
 - 在 `ContentFunc`、`StyleFunc`、`When`、`Count` 等响应式回调中读取应随状态更新的信号。构造函数中的 `Get()` 只捕获一次值，处理函数需要避开依赖时使用 `Untracked()`。[状态与并发](../ARCHITECTURE.md#state-and-concurrency)
+- 异步任务按状态所有者绑定取消生命周期。工作台中属于应用的已接受操作使用构造时保存的 `a.lifetime`，发布结果仍通过 `a.cx.Post` 并核对会话、路径或存储身份；页面请求由页面作用域取消。`cx.Context()` 返回当前活动作用域，事件回调中临时取得的上下文可能随菜单或响应式子树销毁。相关回归在子作用域中启动任务后销毁该子树，验证应用操作继续且退出／身份变化仍能丢弃结果，见 [应用任务回归](../internal/workbench/app_task_lifetime_test.go)。
 - 用会话、轮次、工具调用或步骤的稳定 ID 作为有状态控件的键。展开和选中状态随领域对象。可交互控件提供 `TestID` 或稳定 `Label`，修改已有标识时保持测试契约。
 - 文本、尺寸、颜色和格式化使用 `apptext`、`viewkit` 与主题。行宽、字号和行高沿用现有设置项。[字体与排版](TYPOGRAPHY.md) · [主题](THEMES.md)
 - 行内、密集行以及 9.5–17 px 的图标使用 `nsgo/icons/lucide`，名称前的品牌标记使用 `viewkit/brands` 的单色图标。Windows 原生截图中 `nsgo-icons-kubai` 在 14–20 px 下识别困难，仅在 48 px 及以上的独立主视觉场景重新评估。
