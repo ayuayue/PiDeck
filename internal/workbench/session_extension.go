@@ -187,16 +187,26 @@ func (a *app) watchAsk(s *session, ask *extensionAsk) {
 	})
 }
 
-// refreshExtStatus joins the extension statuses into the notice line.
+// autoTitleStatusKey is the session-title extension's marker for its own
+// automatic rename. It is host metadata, not a user-facing status: showing
+// it would repeat the session title in the composer footer and push the
+// metrics onto another line.
+const autoTitleStatusKey = "pideck:auto-title"
+
+// refreshExtStatus joins the user-facing extension statuses into the notice
+// line.
 func (a *app) refreshExtStatus(s *session) {
-	if len(s.extStatus) == 0 {
-		s.notice.Set("")
-		return
-	}
 	var parts []string
 	keys := make([]string, 0, len(s.extStatus))
 	for k := range s.extStatus {
+		if k == autoTitleStatusKey {
+			continue
+		}
 		keys = append(keys, k)
+	}
+	if len(keys) == 0 {
+		s.notice.Set("")
+		return
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
