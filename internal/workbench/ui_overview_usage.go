@@ -60,16 +60,17 @@ func (a *app) overviewUsage(s *session) core.Node {
 		if spend.Input == 0 && spend.Output == 0 && spend.Cost <= 0 {
 			return ui.Text(apptext.T("还没有用量"), 12, ui.Regular, colors.Muted)
 		}
-		tile := func(label, value string) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), Gap: 1, CornerRadius: ui.RadiusControl,
+		tile := func(id, label, value string) core.Node {
+			return core.View{TestID: "overview-usage-" + id, Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Gap: 1, CornerRadius: ui.RadiusControl,
 				Padding: core.Edges{Top: 5, Right: 8, Bottom: 6, Left: 8}, Background: colors.Inset()}, Children: []core.Node{
 				ui.Text(label, 12, ui.Regular, colors.Muted),
-				ui.Tabular(core.Text{Content: value, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-					Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 16, FontWeight: ui.Semibold}, StyleFunc: ui.Colored(colors.Text)}),
+				ui.Tooltip{Text: value, Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)},
+					Trigger: ui.Tabular(core.Text{Content: value, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 16, FontWeight: ui.Semibold, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)})},
 			}}
 		}
 		grid := func(left, right core.Node) core.Node {
-			return core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{left, right}}
+			return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: []core.Node{left, right}}
 		}
 		st := s.stats.Get()
 		_, tools := sessionCounts(s, st)
@@ -82,12 +83,12 @@ func (a *app) overviewUsage(s *session) core.Node {
 			label = apptext.T("收起")
 		}
 		return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-			grid(tile(apptext.T("费用"), viewkit.Credits(spend.Cost)), tile(apptext.T("工具调用"), fmt.Sprint(tools))),
+			grid(tile("cost", apptext.T("费用"), viewkit.Credits(spend.Cost)), tile("tools", apptext.T("工具调用"), fmt.Sprint(tools))),
 			overviewLabel(colors, apptext.T("用量"), overviewAction(colors, label, "overview-usage-toggle", func() { a.togglePanel(s, panelOverviewUsage, false) })),
 			core.Show{When: func() bool { return open }, Then: func(*core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-					grid(tile(apptext.T("输入"), viewkit.Tokens(spend.Input)), tile(apptext.T("输出"), viewkit.Tokens(spend.Output))),
-					grid(tile(apptext.T("缓存命中"), cacheShareText(s.perf.Get())), tile(apptext.T("缓存读"), viewkit.Tokens(spend.CacheRead))), counts,
+					grid(tile("input", apptext.T("输入"), viewkit.Tokens(spend.Input)), tile("output", apptext.T("输出"), viewkit.Tokens(spend.Output))),
+					grid(tile("cache-hit", apptext.T("缓存命中"), cacheShareText(s.perf.Get())), tile("cache-read", apptext.T("缓存读"), viewkit.Tokens(spend.CacheRead))), counts,
 				}}
 			}},
 		}}
