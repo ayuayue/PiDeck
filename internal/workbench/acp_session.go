@@ -325,8 +325,10 @@ func (a *app) acpFinish(s *session, turnID, stop string, err error) {
 				continue
 			}
 			for j := len(ts[i].Steps) - 1; j >= 0; j-- {
-				ts[i].Final = ts[i].Steps[j].Text
-				break
+				if ts[i].Steps[j].Text != "" {
+					ts[i].Final = ts[i].Steps[j].Text
+					break
+				}
 			}
 			switch {
 			case err != nil:
@@ -482,7 +484,8 @@ func acpToolName(u acpUpdate) string {
 	return ""
 }
 
-// updateACPTool adds or merges a tool in the running turn's last step.
+// updateACPTool adds a tool after any prose already received, or merges a
+// later status update into the step where that call was first recorded.
 func (a *app) updateACPTool(s *session, run toolRun, add bool) {
 	now := a.cx.Now()
 	s.turns.Update(func(ts []turn) []turn {
@@ -490,26 +493,34 @@ func (a *app) updateACPTool(s *session, run toolRun, add bool) {
 			if ts[i].ID != s.acpTurnID {
 				continue
 			}
-			if len(ts[i].Steps) == 0 {
-				ts[i].Steps = append(ts[i].Steps, turnStep{ID: fmt.Sprintf("%s-s0", ts[i].ID)})
-			}
-			step := &ts[i].Steps[len(ts[i].Steps)-1]
-			for j := range step.Tools {
-				if step.Tools[j].CallID == run.CallID {
-					previous := step.Tools[j]
-					if (previous.Status == chat.Running || previous.Status == chat.Waiting) &&
-						run.Status != chat.Running && run.Status != chat.Waiting && !previous.Start.IsZero() && run.DurationMs <= 0 {
-						run.DurationMs = max(0, now.Sub(previous.Start).Milliseconds())
+			if !add {
+				for j := len(ts[i].Steps) - 1; j >= 0; j-- {
+					step := &ts[i].Steps[j]
+					for k := range step.Tools {
+						if step.Tools[k].CallID != run.CallID {
+							continue
+						}
+						previous := step.Tools[k]
+						if (previous.Status == chat.Running || previous.Status == chat.Waiting) &&
+							run.Status != chat.Running && run.Status != chat.Waiting && !previous.Start.IsZero() && run.DurationMs <= 0 {
+							run.DurationMs = max(0, now.Sub(previous.Start).Milliseconds())
+						}
+						step.Tools[k] = mergeRun(previous, run)
+						return ts
 					}
-					step.Tools[j] = mergeRun(previous, run)
-					return ts
 				}
+				return ts
 			}
-			if add {
-				run.Start = now
-				step.Tools = append(step.Tools, run)
-				ts[i].Tools++
+
+			last := len(ts[i].Steps) - 1
+			if last < 0 || ts[i].Steps[last].Text != "" {
+				step := turnStep{ID: fmt.Sprintf("%s-s%d", ts[i].ID, len(ts[i].Steps))}
+				ts[i].Steps = append(ts[i].Steps, step)
+				last++
 			}
+			run.Start = now
+			ts[i].Steps[last].Tools = append(ts[i].Steps[last].Tools, run)
+			ts[i].Tools++
 			return ts
 		}
 		return ts
@@ -536,6 +547,9 @@ func (a *app) flushACP(s *session) {
 				ts[i].Steps = append(ts[i].Steps, turnStep{ID: fmt.Sprintf("%s-s0", ts[i].ID)})
 			}
 			step := &ts[i].Steps[len(ts[i].Steps)-1]
+			if text != "" && step.Text == "" {
+				step.TextAt = len(step.Tools)
+			}
 			step.Text += text
 			step.Thinking += think
 			return ts

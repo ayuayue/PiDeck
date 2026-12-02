@@ -72,6 +72,9 @@ func (a *app) applyACPUpdate(s *session, u acpUpdate) {
 			a.cx.AfterFunc(40*time.Millisecond, func() { a.flushACP(s) })
 		}
 	case "tool_call":
+		// ACP sends text and tool events as separate updates. Flush text
+		// first so a reply that preceded this call stays before it.
+		a.flushACP(s)
 		s.phase.Set(phaseIdle)
 		run := acpToolRun(u, chat.Running)
 		if run.Action == "" {
