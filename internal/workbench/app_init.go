@@ -469,7 +469,7 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	a.codeWrap.Set(a.cfg.CodeWrap)
 	a.footerMetrics.Set(a.cfg.FooterMetrics)
 	a.replySpeedMode.Set(replySpeedMode(a.cfg.ReplySpeedMode))
-	securityPolicyPath = a.writeSecurityPolicy()
+	securityPolicyPath = prepared.policyPath
 	a.sounds = alerts.New(cx)
 	a.customSound = prepared.customSound
 	if len(a.customSound) != 0 {

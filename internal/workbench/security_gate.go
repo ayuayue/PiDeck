@@ -120,14 +120,21 @@ func securityPolicyJSON(level string) ([]byte, error) {
 
 // writeSecurityPolicy writes the snapshot and returns its path, "" on failure.
 func (a *app) writeSecurityPolicy() string {
-	if a == nil || a.dataDir == "" {
+	if a == nil {
 		return ""
 	}
-	data, err := securityPolicyJSON(a.securityLevelID())
+	return writeSecurityPolicyFile(a.dataDir, a.securityLevelID())
+}
+
+func writeSecurityPolicyFile(dir, level string) string {
+	if dir == "" {
+		return ""
+	}
+	data, err := securityPolicyJSON(level)
 	if err != nil {
 		return ""
 	}
-	path := filepath.Join(a.dataDir, securityPolicyFile)
+	path := filepath.Join(dir, securityPolicyFile)
 	if err := writeFileAtomic(path, append(data, '\n'), 0o644); err != nil {
 		return ""
 	}

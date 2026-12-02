@@ -22,6 +22,7 @@ type appStoreResult struct {
 	customSound   []byte
 	brand         brandImage
 	crash         crashSnapshot
+	policyPath    string
 }
 
 func prepareAppStore(dir string) *appStoreResult {
@@ -35,6 +36,7 @@ func prepareAppStore(dir string) *appStoreResult {
 		result.notifications = readNotificationHistory(filepath.Join(st.dir, "notifications.yaml"))
 		result.crash = readCrashSnapshot(st.dir)
 		cfg := st.config()
+		result.policyPath = writeSecurityPolicyFile(st.dir, cfg.SecurityLevel)
 		if cfg.LogoCustomImage != "" {
 			result.brand, _ = decodeBrandImage(cfg.LogoCustomImage)
 		}
