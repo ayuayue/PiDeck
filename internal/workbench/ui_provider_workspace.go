@@ -51,8 +51,8 @@ func (a *app) providerWorkspace() core.Node {
 		colors := ui.ColorsOf(cx)
 		return core.Scroll{TestID: "settings-content", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0)}), Children: []core.Node{
 			core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap, Padding: core.Edges{Right: viewkit.PanelInset}}, StyleFunc: func() core.Style {
-				// Connection fields keep their natural height; model lists retain their own viewport.
-				if h.embedded.Get() && h.tab.Get() == "connection" {
+				// Idle workspaces and connection fields grow naturally; model lists keep their own viewport.
+				if !a.providerOpen.Get() || !h.embedded.Get() || h.tab.Get() == "connection" {
 					return core.Style{}
 				}
 				return core.Style{Height: core.Pct(100), FlexShrink: 1}
@@ -62,7 +62,13 @@ func (a *app) providerWorkspace() core.Node {
 					ui.Button{Text: apptext.T("添加供应商"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "provider-add", OnPress: func() { a.openProviderWorkspace("", "connection") }},
 				}},
 				a.providerBatchActions(),
-				core.View{TestID: "provider-workspace", Style: ui.FillRest.Merge(core.Style{Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Gap: viewkit.PanelGap}), Children: []core.Node{
+				core.View{TestID: "provider-workspace", Style: ui.FillRest.Merge(core.Style{Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Gap: viewkit.PanelGap}), StyleFunc: func() core.Style {
+					if !a.providerOpen.Get() || !h.embedded.Get() {
+						height := core.Pt(4 * viewkit.PanelControlSize * core.Points(max(1, cx.Env().FontScale())))
+						return core.Style{Height: height, MinHeight: height}
+					}
+					return core.Style{}
+				}, Children: []core.Node{
 					core.Scroll{TestID: "provider-sidebar", Style: core.Style{Width: core.Pct(32), MaxWidth: core.Pt(320), MinWidth: core.Pt(184), Height: core.Pct(100), MinHeight: core.Pt(0)}, Children: []core.Node{
 						core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{a.configuredProviderCards()}},
 					}},
@@ -73,7 +79,7 @@ func (a *app) providerWorkspace() core.Node {
 							}
 							return core.View{TestID: "provider-workspace-empty", Style: ui.FillRest.Merge(core.Style{AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: viewkit.PanelGap, MinWidth: core.Pt(0)}), Children: []core.Node{
 								ui.Icon(lucide.Boxes, 32, colors.Faint),
-								core.Text{Content: apptext.T("选择左侧供应商，管理连接、模型和用量。"), Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Muted)},
+								core.Text{Content: apptext.T("选择左侧供应商，管理连接、模型和用量。"), TestID: "provider-workspace-guidance", Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Muted)},
 							}}
 						}),
 					}},
