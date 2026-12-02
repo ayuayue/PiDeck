@@ -414,6 +414,7 @@ export const zhCN = {
 	"acp.installFailed": "✗ 失败（详见日志）",
 	"acp.installLog": "安装日志",
 	"acp.presetDesc.gemini": "Google Gemini CLI（gemini --acp，需 gemini 已安装并登录）",
+	"acp.presetDesc.antigravity": "Google Antigravity CLI（agy acp；需手动安装，并先在终端运行 agy acp --login）",
 	"acp.presetDesc.claude-agent": "Claude Agent SDK 适配器（npx 拉取，需 ANTHROPIC_API_KEY 或已登录 Claude）",
 	"acp.presetDesc.codex": "OpenAI Codex CLI 适配器（npx 拉取，需 ChatGPT 登录或 API key）",
 	"acp.presetDesc.kimi": "Moonshot Kimi CLI（kimi acp，需先在终端 kimi 里 /login）",

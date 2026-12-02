@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 552688e8864f2afa77fa017e3eee59311e3e50ca1238834fe33d47b0c4069aa2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: c4c8ff0989103019946a115dbf83a6e87091d15ff4b186959c80e5ec3cbe0bcb（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -421,6 +421,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.installFailed": "✗ 失敗（詳見日誌）",
 	"acp.installLog": "安裝日誌",
 	"acp.presetDesc.gemini": "Google Gemini CLI（gemini --acp，需 gemini 已安裝並登入）",
+	"acp.presetDesc.antigravity": "Google Antigravity CLI（agy acp；需手動安裝，並先在終端執行 agy acp --login）",
 	"acp.presetDesc.claude-agent": "Claude Agent SDK 介面卡（npx 拉取，需 ANTHROPIC_API_KEY 或已登入 Claude）",
 	"acp.presetDesc.codex": "OpenAI Codex CLI 介面卡（npx 拉取，需 ChatGPT 登入或 API key）",
 	"acp.presetDesc.kimi": "Moonshot Kimi CLI（kimi acp，需先在終端 kimi 裡 /login）",
