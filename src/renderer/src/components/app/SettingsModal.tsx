@@ -350,10 +350,14 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const videoGenRef = useRef<{ save: () => Promise<boolean> } | null>(null);
 	const [videoGenDirty, setVideoGenDirty] = useState(false);
 	const handleVideoGenDirtyChange = useCallback((dirty: boolean) => setVideoGenDirty(dirty), []);
-	// ── ACP 工具表：独立 settings.acpTools 字段，保存链与生图一致（ref.save + 脏标记） ──
 	const acpToolsRef = useRef<{ save: () => Promise<boolean> } | null>(null);
 	const [acpDirty, setAcpDirty] = useState(false);
 	const handleAcpDirtyChange = useCallback((dirty: boolean) => setAcpDirty(dirty), []);
+	// 首次访问后保挂载：hidden 本身无法阻止 Radix 卸载草稿与保存 ref。
+	const [acpVisited, setAcpVisited] = useState(activeTab === "acp");
+	useEffect(() => {
+		if (activeTab === "acp") setAcpVisited(true);
+	}, [activeTab]);
 	// 快捷键存在冲突等非法状态时禁用保存（ShortcutsTab 上报，见 saveAll 按钮）
 	const [shortcutsInvalid, setShortcutsInvalid] = useState(false);
 	const handleShortcutsInvalidChange = useCallback((invalid: boolean) => setShortcutsInvalid(invalid), []);
@@ -438,11 +442,9 @@ function SettingsModalContent(props: SettingsModalProps) {
 		applyCustomThemeTokens(root, baseSnapshotRef.current, root.dataset.theme === "dark");
 	}, []);
 
-	/** 保存全部内容：全局设置差异提交（无差异也提交空 patch，触发「已保存」反馈）+ 视觉桥/生图草稿（若有改动）；返回是否全部成功 */
+	/** 保存全局差异及独立草稿；空 patch 仍提交以反馈保存结果。 */
 	const saveAllDrafts = async (): Promise<boolean> => {
 		let ok = true;
-		// 无修改也支持再次保存：始终提交当前草稿差异（无差异即空 patch），
-		// updateSettings 会走 api.settings.update 并提示「设置已保存」，因此保存按钮无需因「无修改」禁用。
 		const patch: Partial<AppSettings> = {};
 		for (const key of dirtyFields) {
 			(patch as Record<string, unknown>)[key] = (draftSettings as Record<string, unknown>)[key];
@@ -452,8 +454,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 		ok = ok && settingsOk;
 		if (settingsOk) {
 			baseSnapshotRef.current = deepClone(draftSettings);
-			// baseSnapshotRef 是 ref 不在 useMemo 依赖里：仅推进基准而不 bump token，
-			// dirtyFields 会停在保存前的非空集合（draftSettings 引用未变），关闭弹框误报未保存。
+			// 推进 ref 基准后显式使脏字段缓存失效，避免保存后关闭误报未保存。
 			setBaselineToken((v) => v + 1);
 		}
 		if (visionDraft.dirty) {
@@ -464,7 +465,6 @@ function SettingsModalContent(props: SettingsModalProps) {
 		if (imageGenDirty) {
 			const imageGenOk = (await imageGenRef.current?.save()) ?? false;
 			ok = ok && imageGenOk;
-			// 保存成功后脏标记由子组件通过 onDirtyChange 自动清掉
 		}
 		if (videoGenDirty) {
 			// 校验失败（必填缺失）时子组件返回 false，保留脏标记供用户修正后重试
@@ -472,7 +472,6 @@ function SettingsModalContent(props: SettingsModalProps) {
 			ok = ok && videoGenOk;
 		}
 		if (acpDirty) {
-			// 校验失败（必填/重名）时子组件返回 false，保留脏标记供用户修正后重试
 			const acpOk = (await acpToolsRef.current?.save()) ?? false;
 			ok = ok && acpOk;
 		}
@@ -1095,8 +1094,8 @@ function SettingsModalContent(props: SettingsModalProps) {
 									<VideoGenSettingsTab ref={videoGenRef} onDirtyChange={handleVideoGenDirtyChange} />
 								</Suspense>
 							</TabsContent>
-							{/* ── ACP 工具 tab：独立 settings.acpTools 字段；草稿自持，切换 tab 保持挂载（hidden）以免丢失未保存行 ── */}
-							<TabsContent value="acp" className="settings-panel min-w-0" hidden={activeTab !== "acp"}>
+							{/* ACP 草稿保挂载，并禁用重新显示时的整页淡入，避免切换/保存看起来像刷新。 */}
+							<TabsContent value="acp" forceMount={acpVisited || undefined} className="settings-panel min-w-0 animate-none" hidden={activeTab !== "acp"}>
 								<Suspense fallback={<SettingsTabLoading />}>
 									<AcpToolsTab ref={acpToolsRef} onDirtyChange={handleAcpDirtyChange} />
 								</Suspense>
