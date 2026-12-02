@@ -6,7 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"example.com/pideck/internal/crashlog"
 	"github.com/nsgo-dev/nsgo/core"
 )
 
@@ -21,6 +23,12 @@ type appStoreResult struct {
 	notifications []notificationRecord
 	customSound   []byte
 	brand         brandImage
+	crash         startupCrash
+}
+
+type startupCrash struct {
+	path string
+	at   time.Time
 }
 
 func prepareAppStore(dir string) *appStoreResult {
@@ -32,6 +40,7 @@ func prepareAppStore(dir string) *appStoreResult {
 		result.announcements = readAnnouncementCache(filepath.Join(st.dir, "announcements-cache.json"))
 		result.extensions = prepareStartupExtensions(st.dir)
 		result.notifications = readNotificationHistory(filepath.Join(st.dir, "notifications.yaml"))
+		result.crash.path, result.crash.at, _ = crashlog.Latest(st.dir)
 		cfg := st.config()
 		if cfg.LogoCustomImage != "" {
 			result.brand, _ = decodeBrandImage(cfg.LogoCustomImage)

@@ -496,11 +496,12 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 		a.editorFont.Set(float64(a.cfg.EditorFont))
 	}
 	// A crash from the last run is worth one notice, with a way to look.
-	if path, at, ok := crashlog.Latest(a.dataDir); ok && filepath.Base(path) != a.cfg.CrashSeen {
+	if path, at := prepared.crash.path, prepared.crash.at; path != "" && filepath.Base(path) != a.cfg.CrashSeen {
 		a.logEvent("exception", "app", "", "发现上次运行的崩溃报告 · %s", at.Format(time.RFC3339))
 		name := filepath.Base(path)
 		a.cfg.CrashSeen = name
-		st.edit(func(c *config) { c.CrashSeen = name })
+		st.change(func(c *config) { c.CrashSeen = name })
+		a.saveConfigAsync()
 		a.cx.Post(func() {
 			a.toastAction(ui.ToastWarning, "上次运行崩溃过", at.Format("2006-01-02 15:04"), "查看", func() {
 				a.openEditorFile(filepath.Dir(path), path)
