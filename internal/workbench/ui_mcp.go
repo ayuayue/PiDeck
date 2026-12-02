@@ -230,57 +230,71 @@ func (a *app) settingsMCP() core.Node {
 
 // mcpDialog adds one server.
 func (a *app) mcpDialog() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		busy := a.mcpAddBusy.Get()
 		field := func(label, placeholder, testID string, value *core.Signal[string]) core.Node {
 			return core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
-				ui.Text(label, 10.5, ui.Medium, colors.Muted),
-				core.Input{Value: value.Get, OnChange: value.Set, ReadonlyFunc: a.mcpAddBusy.Get, Placeholder: placeholder, Label: label, TestID: testID,
-					Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), FontSize: 12, FontFamily: viewkit.MonoFont(), Color: colors.Text(),
+				ui.Text(apptext.T(label), 10.5, ui.Medium, colors.Muted),
+				core.Input{Value: value.Get, OnChange: value.Set, ReadonlyFunc: a.mcpAddBusy.Get, Placeholder: placeholder, Label: apptext.T(label), TestID: testID,
+					Style: core.Style{Height: core.Pt(viewkit.PanelControlSize), Padding: core.Symmetric(0, 9), FontSize: 12, FontFamily: viewkit.MonoFont(), Color: colors.Text(),
 						Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 7}},
 			}}
 		}
-		var status core.Node
-		if a.mcpAddErr.Get() != "" {
-			status = core.Text{Content: a.mcpAddErr.Get(), MaxLines: 3, Style: core.Style{FontSize: 11, LineHeight: 16},
-				StyleFunc: ui.Colored(colors.Danger)}
+		scope := func(local bool, label string) core.Node {
+			return ui.Radio{Text: apptext.T(label), Checked: func() bool { return a.mcpLocal.Get() == local }, Disabled: a.mcpAddBusy.Get,
+				OnChange: func(checked bool) {
+					if checked && !a.mcpAddBusy.GetUntracked() {
+						a.mcpLocal.Set(local)
+					}
+				}}
 		}
-		return ui.Dialog{
-			Open: a.mcpAddOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) {
-				if !a.mcpAddBusy.GetUntracked() {
-					a.mcpAddOpen.Set(open)
-				}
-			},
-			Title:           apptext.T("添加 MCP 服务器"),
-			TestID:          "mcp-dialog",
-			NoCloseOnEscape: busy, NoCloseOnBackdropPress: busy,
-			Style: core.Style{Width: a.dialogWidth()},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
+		// Updating the dialog's busy close policy must preserve its native inputs.
+		form := core.NewHolder(cx, func(*core.Scope) core.Node {
+			return core.View{Style: core.Style{Gap: 10, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
 				field("名字", "server-name", "mcp-name", a.mcpName),
 				field("URL（HTTP）", "https://…/mcp", "mcp-url", a.mcpURL),
 				field("命令与参数", "npx -y some-mcp-server", "mcp-command", a.mcpCommand),
 				field("说明", "这个服务器提供什么", "mcp-desc", a.mcpDesc),
-				core.View{Disabled: a.mcpAddBusy.Get, Style: core.Style{Gap: 4}, Children: []core.Node{
+				core.View{Style: core.Style{Gap: 4}, Children: []core.Node{
 					ui.Text(apptext.T("范围"), 10.5, ui.Medium, colors.Muted),
-					choiceChips([]choice[bool]{{Value: false, Label: apptext.T("全局")}, {Value: true, Label: apptext.T("本项目")}},
-						func() bool { return a.mcpLocal.Get() }, func(v bool) {
-							if !a.mcpAddBusy.GetUntracked() {
-								a.mcpLocal.Set(v)
-							}
-						}),
+					ui.RadioGroup{Horizontal: true, TestID: "mcp-scope", Children: []core.Node{scope(false, "全局"), scope(true, "本项目")}},
 				}},
 				core.Text{Content: apptext.T("URL 与命令二选一；命令和参数用空格分隔。"), Style: core.Style{FontSize: 11},
 					StyleFunc: ui.Colored(colors.Faint)},
-				status,
-			}}},
-			Footer: []core.Node{
-				ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "mcp-cancel",
-					Disabled: a.mcpAddBusy.Get, OnPress: func() { a.mcpAddOpen.Set(false) }},
-				ui.Button{Text: apptext.T("添加"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "mcp-add-go",
-					Disabled: func() bool { return busy }, Busy: a.mcpAddBusy.Get, OnPress: a.addMCPServer},
-			},
-		}
+			}}
+		})
+		return core.Dynamic(func(*core.Scope) core.Node {
+			busy := a.mcpAddBusy.Get()
+			return ui.Dialog{
+				Open: a.mcpAddOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !a.mcpAddBusy.GetUntracked() {
+						a.mcpAddOpen.Set(open)
+					}
+				},
+				Title:           apptext.T("添加 MCP 服务器"),
+				TestID:          "mcp-dialog",
+				NoCloseOnEscape: busy, NoCloseOnBackdropPress: busy,
+				StyleFunc: func() core.Style { return core.Style{Width: a.dialogWidth()} },
+				Children: []core.Node{core.Scroll{TestID: "mcp-form-scroll", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)},
+					Children: []core.Node{form.Place()}}},
+				Footer: []core.Node{core.View{Style: core.Style{Gap: 8, Width: core.Pct(100), MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.Show{When: func() bool { return a.mcpAddErr.Get() != "" }, Then: func(*core.Scope) core.Node {
+						return core.Scroll{TestID: "mcp-error-scroll", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+							StyleFunc: func() core.Style {
+								return core.Style{MaxHeight: core.Pt(3 * viewkit.PanelLineHeight * core.Points(max(1, cx.Env().FontScale())))}
+							}, Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset}, MinWidth: core.Pt(0)}, Children: []core.Node{
+								core.Text{ContentFunc: a.mcpAddErr.Get, TestID: "mcp-error", Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Danger)},
+							}}}}
+					}},
+					core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
+						viewkit.WrappingButton(ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "mcp-cancel",
+							Disabled: a.mcpAddBusy.Get, OnPress: func() { a.mcpAddOpen.Set(false) }}),
+						viewkit.WrappingButton(ui.Button{Text: apptext.T("添加"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "mcp-add-go",
+							Disabled: a.mcpAddBusy.Get, Busy: a.mcpAddBusy.Get, OnPress: a.addMCPServer}),
+					}},
+				}}},
+			}
+		})
 	})
 }
