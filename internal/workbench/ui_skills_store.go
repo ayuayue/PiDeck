@@ -130,7 +130,8 @@ func (a *app) skillStoreDialog() core.Node {
 			a.closeSkillStore()
 		}
 	},
-		Title: apptext.T("技能市场"), TestID: "skill-store", Style: core.Style{Width: a.dialogWidth(viewkit.DialogWideWidth)},
+		Title: apptext.T("技能市场"), TestID: "skill-store",
+		StyleFunc: func() core.Style { return core.Style{Width: a.dialogWidth(viewkit.DialogWideWidth)} },
 		Children: []core.Node{core.View{Style: core.Style{Gap: 12, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 			ui.Tabs[string]{Variant: ui.TabsUnderline, Label: apptext.T("技能来源"), Value: v.source.Get,
 				OnChange: func(source string) {

@@ -25,7 +25,7 @@
 
 ## UI
 
-- 在 `ContentFunc`、`StyleFunc`、`When`、`Count` 等响应式回调中读取应随状态更新的信号。构造函数中的 `Get()` 只捕获一次值，处理函数需要避开依赖时使用 `Untracked()`。[状态与并发](../ARCHITECTURE.md#state-and-concurrency)
+- 在 `ContentFunc`、`StyleFunc`、`When`、`Count` 等响应式回调中读取应随状态更新的信号。构造函数中的 `Get()` 只捕获一次值；仅影响局部布局的窗口尺寸、弹层宽高计算放进控件自己的 `StyleFunc`，避免父 `Dynamic` 订阅窗口尺寸后重建输入子树。尺寸相关输入回归使用真实 `Root`，连续缩放后检查输入节点ID、草稿、焦点与继续输入，见[窗口缩放回归](../internal/workbench/composer_resize_test.go)。处理函数需要避开依赖时使用 `Untracked()`。[状态与并发](../ARCHITECTURE.md#state-and-concurrency)
 - 异步任务按状态所有者绑定取消生命周期。工作台中属于应用的已接受操作使用构造时保存的 `a.lifetime`，发布结果仍通过 `a.cx.Post` 并核对会话、路径或存储身份；页面请求由页面作用域取消。`cx.Context()` 返回当前活动作用域，事件回调中临时取得的上下文可能随菜单或响应式子树销毁。相关回归在子作用域中启动任务后销毁该子树，验证应用操作继续且退出／身份变化仍能丢弃结果，见 [应用任务回归](../internal/workbench/app_task_lifetime_test.go)。
 - 用会话、轮次、工具调用或步骤的稳定 ID 作为有状态控件的键。展开和选中状态随领域对象。可交互控件提供 `TestID` 或稳定 `Label`，修改已有标识时保持测试契约。
 - 文本、尺寸、颜色和格式化使用 `apptext`、`viewkit` 与主题。行宽、字号和行高沿用现有设置项。[字体与排版](TYPOGRAPHY.md) · [主题](THEMES.md)
