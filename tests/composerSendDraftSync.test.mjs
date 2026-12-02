@@ -24,6 +24,7 @@ function createComposer(initialDraft, { readContent = async () => "粘贴文件�
 	const listeners = new Map();
 	const frames = [];
 	const sent = [];
+	const notices = [];
 	const liveDomDraftRef = { current: { sessionId: "session-a", value: initialDraft } };
 	let draft = initialDraft;
 	let editorOptions;
@@ -69,6 +70,8 @@ function createComposer(initialDraft, { readContent = async () => "粘贴文件�
 			"./tiptap/createComposerExtensions": { createComposerExtensions: () => [] },
 			"../../../components/app/AppUtils": { detectTrigger: () => null },
 			"../../../desktopApi": { desktopApi: { files: { readContent } } },
+			"../../../i18n": { t: (key) => key },
+			"../../../utils/notice": { showNotice: (message) => notices.push(message) },
 			"../../../atoms": atoms,
 		},
 		globals: {
@@ -90,7 +93,9 @@ function createComposer(initialDraft, { readContent = async () => "粘贴文件�
 		caretRef: { current: null },
 		mode: "normal",
 		pasteFiles: [],
-		setPasteFiles() {},
+		setPasteFiles(value) {
+			options.pasteFiles = typeof value === "function" ? value(options.pasteFiles) : value;
+		},
 		send: async (behavior, override) => {
 			sent.push({ text: override ?? draft, behavior });
 			if (override === undefined) {
@@ -133,6 +138,7 @@ function createComposer(initialDraft, { readContent = async () => "粘贴文件�
 	return {
 		options,
 		sent,
+		notices,
 		editor,
 		liveDomDraftRef,
 		render,
@@ -247,6 +253,44 @@ test("发送读取粘贴文件时切换 tab，仍使用原会话的完整草稿"
 	assert.deepEqual(composer.sent, [{ text: "前半段和最后输入的完整中文\n\n粘贴文件全文", behavior: "followUp" }]);
 	composer.unmount();
 });
+
+test("受管粘贴文件的发送读取上限覆盖写入允许的 25 MiB", async () => {
+	let readLimit;
+	const composer = createComposer("请分析日志", {
+		readContent: async (_path, maxBytes) => {
+			readLimit = maxBytes;
+			if (maxBytes < 3 * 1024 * 1024) throw new Error("FILE_TOO_LARGE");
+			return "三 MiB 日志的完整内容";
+		},
+	});
+	composer.options.pasteFiles = [{ id: "large", path: "/paste-large.md", inProject: false }];
+	composer.render();
+	await composer.interaction.promoteAndSend();
+	assert.equal(readLimit, 25 * 1024 * 1024);
+	assert.deepEqual(composer.sent, [{ text: "请分析日志\n\n三 MiB 日志的完整内容", behavior: undefined }]);
+	assert.equal(composer.options.pasteFiles.length, 0);
+	composer.unmount();
+});
+
+for (const readContent of [
+	async () => {
+		throw new Error("FILE_TOO_LARGE");
+	},
+	async () => "",
+]) {
+	test("粘贴文件读取失败或已被清理时保留草稿和全部 chip，不发送残缺消息", async () => {
+		const composer = createComposer("请分析日志", { readContent });
+		const pasteFiles = [{ id: "unreadable", path: "/paste.md", fileName: "paste.md", inProject: false }];
+		composer.options.pasteFiles = pasteFiles;
+		composer.render();
+		await composer.interaction.promoteAndSend();
+		assert.deepEqual(composer.sent, []);
+		assert.equal(composer.draft, "请分析日志");
+		assert.deepEqual(composer.options.pasteFiles, pasteFiles);
+		assert.deepEqual(composer.notices, ["app.pasteReadFailed"]);
+		composer.unmount();
+	});
+}
 
 test("粘贴文件折叠与忙碌排队使用同一份完整正文", async () => {
 	const composer = createComposer("前半段");

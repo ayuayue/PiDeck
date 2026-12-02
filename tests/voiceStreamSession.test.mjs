@@ -314,3 +314,137 @@ test("超过帧数上限时止损收口，后续 push 回 false", async () => {
 	assert.equal(partials.at(-1).final, true, "把已识别的字作为终值交回");
 	assert.deepEqual({ ...(await session.finish()) }, { ok: true, text: "说了很久" });
 });
+
+const { VoiceStreamSession } = loadTsCommonJs("src/renderer/src/utils/voiceStreamSession.ts", { stubs: { "../desktopApi": { desktopApi: {} } } });
+const { resolveVoiceTranscriptionInsertion } = loadTsCommonJs("src/renderer/src/utils/voiceTranscriptionInsert.ts");
+
+/** Renderer-side stream session using the production insertion guard and a deferred finish IPC. */
+function createRendererSession() {
+	const live = { sessionId: "session-1", draft: "前文旧词尾文", from: 2, to: 4 };
+	const calls = { starts: [], frames: [], finishes: [], cancels: [], writes: [], errors: [], stale: 0, captures: 0 };
+	const finished = Promise.withResolvers();
+	const session = new VoiceStreamSession({
+		api: {
+			startStream: async (input) => {
+				calls.starts.push(input);
+				return { ok: true };
+			},
+			sendStreamFrame: (frame) => calls.frames.push(frame),
+			finishStream: (requestId) => {
+				calls.finishes.push(requestId);
+				return finished.promise;
+			},
+			cancel: async (requestId) => {
+				calls.cancels.push(requestId);
+			},
+		},
+		captureTarget: () => {
+			calls.captures += 1;
+			return { ...live };
+		},
+		applyText: (target, text) => {
+			const result = resolveVoiceTranscriptionInsertion({ target, currentSessionId: live.sessionId, currentDraft: live.draft, text });
+			if (!result.ok) return false;
+			live.draft = result.value;
+			calls.writes.push(result.value);
+			return true;
+		},
+		onStale: () => {
+			calls.stale += 1;
+		},
+		onError: (error) => calls.errors.push(error),
+	});
+	const partial = (text) => session.handlePartial({ requestId: session.requestId, text, final: false });
+	return { session, live, calls, finished, partial };
+}
+
+test("renderer: editing a partial discards the stream and sends cancel exactly once", async () => {
+	const { session, live, calls, partial } = createRendererSession();
+	assert.equal(await session.begin(), true);
+	assert.deepEqual({ ...calls.starts[0] }, { requestId: session.requestId, sampleRate: 16000 });
+	partial("半句");
+	assert.equal(live.draft, "前文半句尾文");
+	live.draft = "前文用户手改尾文";
+	partial("半句继续");
+	assert.deepEqual(calls.cancels, [session.requestId]);
+	assert.equal(calls.stale, 1);
+	partial("迟到正文");
+	session.cancel();
+	session.cancel();
+	session.push(new ArrayBuffer(8));
+	await session.finish();
+	assert.equal(live.draft, "前文用户手改尾文");
+	assert.equal(calls.writes.length, 1);
+	assert.deepEqual(calls.cancels, [session.requestId]);
+	assert.deepEqual(calls.frames, []);
+	assert.deepEqual(calls.finishes, []);
+	assert.deepEqual(calls.errors, []);
+});
+
+test("renderer: a pending finish result cannot revive a stream discarded by a later partial", async () => {
+	const { session, live, calls, finished, partial } = createRendererSession();
+	await session.begin();
+	partial("半句");
+	const finishing = session.finish();
+	live.draft = "前文用户手改尾文";
+	partial("半句继续");
+	const captures = calls.captures;
+	finished.resolve({ ok: true, text: "迟到终值" });
+	await finishing;
+	session.cancel();
+	assert.equal(live.draft, "前文用户手改尾文");
+	assert.equal(calls.captures, captures, "settled sessions must not attempt another insertion");
+	assert.equal(calls.writes.length, 1);
+	assert.equal(calls.stale, 1);
+	assert.deepEqual(calls.cancels, [session.requestId]);
+	assert.deepEqual(calls.finishes, [session.requestId]);
+	assert.deepEqual(calls.errors, []);
+});
+
+test("renderer: cancel while finish waits ignores its late result", async () => {
+	const { session, live, calls, finished, partial } = createRendererSession();
+	await session.begin();
+	partial("半句");
+	const finishing = session.finish();
+	session.cancel();
+	session.cancel();
+	finished.resolve({ ok: true, text: "不应覆盖" });
+	await finishing;
+	partial("迟到正文");
+	assert.equal(live.draft, "前文半句尾文");
+	assert.equal(calls.writes.length, 1);
+	assert.equal(calls.stale, 0);
+	assert.deepEqual(calls.cancels, [session.requestId]);
+	assert.deepEqual(calls.errors, []);
+});
+
+test("renderer: normal completion writes the final punctuation without cancelling", async () => {
+	const { session, live, calls, finished, partial } = createRendererSession();
+	await session.begin();
+	partial("半句");
+	const finishing = session.finish();
+	finished.resolve({ ok: true, text: "半句。" });
+	await finishing;
+	partial("迟到正文");
+	session.cancel();
+	assert.equal(live.draft, "前文半句。尾文");
+	assert.deepEqual(calls.writes, ["前文半句尾文", "前文半句。尾文"]);
+	assert.equal(calls.stale, 0);
+	assert.deepEqual(calls.cancels, []);
+	assert.deepEqual(calls.errors, []);
+});
+
+test("renderer: an edit first detected by the final result also cancels once", async () => {
+	const { session, live, calls, finished, partial } = createRendererSession();
+	await session.begin();
+	partial("半句");
+	const finishing = session.finish();
+	live.draft = "前文用户手改尾文";
+	finished.resolve({ ok: true, text: "半句。" });
+	await finishing;
+	session.cancel();
+	assert.equal(live.draft, "前文用户手改尾文");
+	assert.equal(calls.writes.length, 1);
+	assert.equal(calls.stale, 1);
+	assert.deepEqual(calls.cancels, [session.requestId]);
+});

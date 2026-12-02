@@ -8,6 +8,8 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const { dshSendBlockReason } = loadTsCommonJs("src/shared/types/dshRuntime.ts");
 // 斜杠命令分类是纯函数：注入真实实现（而不是替身），避免测试里的判定与生产漂移。
 const { classifyComposerSlashCommand } = loadTsCommonJs("src/renderer/src/utils/composerSlashCommand.ts");
+const { expandPromptTemplates } = loadTsCommonJs("src/renderer/src/composerBehavior.ts");
+const { expandSessionReferences } = loadTsCommonJs("src/renderer/src/sending/outgoingExpansion.ts");
 
 function compile(filePath, stubs = {}) {
 	const source = readFileSync(filePath, "utf8");
@@ -171,9 +173,10 @@ function createSendHarness(initial = {}) {
 			useStore: () => ({ get: (atom) => state.get(atom), set: (atom, input) => setAtom(atom, input) }),
 		},
 		"../atoms": atoms,
+		"../utils/rendererLog": { logFromRenderer() {} },
 		"../atoms/session-commands-atoms": { sessionReloadingByIdAtom: atoms.sessionReloadingByIdAtom },
 		"../composerBehavior": {
-			expandPromptTemplates: (message) => ({ message }),
+			expandPromptTemplates,
 			buildComposerPromptSubmission: (message) => ({ message }),
 			deriveComposerAgentMode: () => "normal",
 			applyDshGoalSendTransform: (submission) => submission,
@@ -416,14 +419,28 @@ test("ComposerArea keeps legacy runtime queue outside the Session draft leaf", (
 	assert.doesNotMatch(readFileSync("src/renderer/src/hooks/useSessionComposerController.ts", "utf8"), /queuedPromptQueue/);
 });
 
-test("first send publishes activating feedback before Session promotion", () => {
-	const source = readFileSync("src/renderer/src/hooks/useSessionSend.ts", "utf8");
-	const optimisticIndex = source.indexOf("publishOptimisticSubmission(sourceSessionId)");
-	const ensureIndex = source.indexOf("await options.ensureSessionId(sourceSessionId)");
-	assert.ok(optimisticIndex >= 0, "first-send optimistic publication must exist");
-	assert.ok(ensureIndex >= 0, "Session promotion must remain in the send path");
-	assert.ok(optimisticIndex < ensureIndex, "feedback must be published before promotion awaits");
-	assert.match(source, /state: \{ status: "activating", requestId \}/);
+test("first send publishes activating feedback before Session promotion", async () => {
+	const harness = createSendHarness({ drafts: { "session-a": "首条消息" } });
+	const promotion = createDeferred();
+	let submitted = false;
+	const send = harness.send({
+		sessionId: "session-a",
+		getTemplates: () => [],
+		compact: async () => undefined,
+		ensureSessionId: () => promotion.promise,
+		sendPrompt: async () => {
+			submitted = true;
+			return { accepted: true };
+		},
+	});
+	const sending = send();
+	assert.equal(harness.state.get(harness.atoms.sessionSendStateByIdAtom)["session-a"].status, "activating");
+	assert.equal(harness.state.get(harness.atoms.sessionMessagesCacheAtom)["session-a"].messages[0].text, "首条消息");
+	assert.equal(harness.state.get(harness.atoms.sessionDraftByIdAtom)["session-a"] ?? "", "");
+	assert.equal(submitted, false);
+	promotion.resolve("session-a");
+	await sending;
+	assert.equal(submitted, true);
 });
 
 test("runtime widgets require the current Session binding generation", () => {
@@ -721,6 +738,152 @@ test("/compact releases the send lock so a follow-up prompt can send", async () 
 	harness.state.set(harness.atoms.sessionDraftByIdAtom, { "session-a": "after compact" });
 	await send();
 	assert.equal(sendPromptCalls, 1, "/compact must not leave sendingSessionIdsRef occupied");
+});
+
+for (const behavior of ["steer", "followUp"]) {
+	test(`等待模板时 ${behavior} 入队保留后续草稿、图片和引用`, async () => {
+		const oldImage = { type: "image", data: "old", mimeType: "image/png" };
+		const newImage = { type: "image", data: "new", mimeType: "image/png" };
+		const harness = createSendHarness({ drafts: { "session-a": "/review topic" }, attachments: { "session-a": [oldImage] } });
+		const deferred = createDeferred();
+		const queued = [];
+		let resets = 0;
+		const send = harness.send({
+			sessionId: "session-a",
+			getTemplates: () => [],
+			compact: async () => undefined,
+			ensureSessionId: async () => "session-a",
+			ensureTemplates: () => deferred.promise,
+			resetComposerUi: () => {
+				resets += 1;
+			},
+			enqueue: (_id, snapshot) => {
+				queued.push(snapshot);
+				return true;
+			},
+			sendPrompt: async () => assert.fail("busy prompt must enqueue"),
+		});
+		const sending = send(behavior);
+		harness.state.set(harness.atoms.sessionDraftByIdAtom, { "session-a": "下一条草稿" });
+		harness.state.set(harness.atoms.sessionAttachmentsByIdAtom, { "session-a": [newImage] });
+		harness.state.set(harness.atoms.sessionQuotesByIdAtom, { "session-a": { next: { text: "新引用" } } });
+		deferred.resolve();
+		await sending;
+		assert.equal(queued.length, 1);
+		assert.equal(queued[0].message, "/review topic");
+		assert.equal(queued[0].images[0], oldImage);
+		assert.equal(harness.state.get(harness.atoms.sessionDraftByIdAtom)["session-a"], "下一条草稿");
+		assert.deepEqual(harness.state.get(harness.atoms.sessionAttachmentsByIdAtom)["session-a"], [newImage]);
+		assert.equal(harness.state.get(harness.atoms.sessionQuotesByIdAtom)["session-a"].next.text, "新引用");
+		assert.equal(resets, 1, "only reset when the submitted snapshot is consumed");
+	});
+}
+
+test("排队准备期间连按发送不会重复提交同一份草稿", async () => {
+	const harness = createSendHarness({ drafts: { "session-a": "第一条" } });
+	const deferred = createDeferred();
+	const queued = [];
+	const send = harness.send({
+		sessionId: "session-a",
+		getTemplates: () => [],
+		compact: async () => undefined,
+		ensureTemplates: () => deferred.promise,
+		enqueue: (_id, snapshot) => {
+			queued.push(snapshot);
+			return true;
+		},
+		sendPrompt: async () => assert.fail("busy prompt must enqueue"),
+	});
+	const first = send("followUp");
+	const duplicate = send("followUp");
+	deferred.resolve();
+	await Promise.all([first, duplicate]);
+	assert.equal(queued.length, 1);
+});
+
+test("排队也经过真实会话引用展开，队列持有自包含上下文", async () => {
+	const harness = createSendHarness({ drafts: { "session-a": "比较 &参考会话 的实现" } });
+	let queued;
+	const send = harness.send({
+		sessionId: "session-a",
+		getTemplates: () => [],
+		compact: async () => undefined,
+		prepareMessage: (message) => expandSessionReferences(message, [{ id: "reference", name: "参考会话" }], () => "参考会话完整正文"),
+		enqueue: (_id, snapshot) => {
+			queued = snapshot;
+			return true;
+		},
+		sendPrompt: async () => assert.fail("busy prompt must enqueue"),
+	});
+	await send("followUp");
+	assert.equal(queued.message, '比较 <referenced_session name="参考会话">\n参考会话完整正文\n</referenced_session> 的实现');
+	assert.equal(queued.displayText, "比较 &参考会话 的实现");
+});
+
+for (const failure of ["reference", "empty-template", "enqueue"]) {
+	test(`排队准备失败 ${failure} 时恢复本次草稿并保留新输入`, async () => {
+		const oldImage = { type: "image", data: "old", mimeType: "image/png" };
+		const newImage = { type: "image", data: "new", mimeType: "image/png" };
+		const harness = createSendHarness({ drafts: { "session-a": "/empty topic" }, attachments: { "session-a": [oldImage] } });
+		const deferred = createDeferred();
+		const errors = [];
+		let queued = 0;
+		const send = harness.send({
+			sessionId: "session-a",
+			compact: async () => undefined,
+			getTemplates: () => (failure === "empty-template" ? [{ name: "empty", path: "/empty.md", description: "", content: "" }] : []),
+			ensureTemplates: () => deferred.promise,
+			prepareMessage: async (message) => {
+				if (failure === "reference") throw new Error("reference failed");
+				return message;
+			},
+			enqueue: () => {
+				if (failure === "enqueue") throw new Error("enqueue failed");
+				queued += 1;
+				return true;
+			},
+			showError: (message) => errors.push(message),
+			sendPrompt: async () => assert.fail("failed preparation must not send"),
+		});
+		const sending = send("followUp");
+		harness.state.set(harness.atoms.sessionDraftByIdAtom, { "session-a": "后续输入" });
+		harness.state.set(harness.atoms.sessionAttachmentsByIdAtom, { "session-a": [newImage] });
+		deferred.resolve();
+		await sending;
+		assert.equal(queued, 0);
+		assert.equal(harness.state.get(harness.atoms.sessionDraftByIdAtom)["session-a"], "/empty topic\n\n后续输入");
+		assert.deepEqual(Array.from(harness.state.get(harness.atoms.sessionAttachmentsByIdAtom)["session-a"]), [oldImage, newImage]);
+		assert.equal(errors.length, 1);
+	});
+}
+
+test("队列满后转为直接发送，不再次清空等待期间的新草稿", async () => {
+	const harness = createSendHarness({ drafts: { "session-a": "本次消息" } });
+	const deferred = createDeferred();
+	let submitted;
+	let prepares = 0;
+	const send = harness.send({
+		sessionId: "session-a",
+		getTemplates: () => [],
+		compact: async () => undefined,
+		ensureTemplates: () => deferred.promise,
+		prepareMessage: async (message) => {
+			prepares += 1;
+			return `prepared ${message}`;
+		},
+		enqueue: () => false,
+		sendPrompt: async (input) => {
+			submitted = input;
+			return { accepted: true };
+		},
+	});
+	const sending = send("steer");
+	harness.state.set(harness.atoms.sessionDraftByIdAtom, { "session-a": "不要清掉的新草稿" });
+	deferred.resolve();
+	await sending;
+	assert.equal(submitted.message, "prepared 本次消息");
+	assert.equal(prepares, 1);
+	assert.equal(harness.state.get(harness.atoms.sessionDraftByIdAtom)["session-a"], "不要清掉的新草稿");
 });
 
 test("quote tokens expand at the send entry before any snapshot is published", () => {

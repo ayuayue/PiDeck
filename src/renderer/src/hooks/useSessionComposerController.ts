@@ -72,12 +72,13 @@ import {
 } from "../composerBehavior";
 import { applySuggestion, buildSuggestionItems, clearSuggestionTrigger, detectTrigger, DSH_COMMAND_SUGGESTIONS, fileNodeDragPayloadToRef, flattenFiles, mergeCommands, PI_FILE_NODE_DRAG_MIME, PI_FILE_PATH_DRAG_MIME, readFileNodeDragPayload, type SuggestionItem } from "../components/app/AppUtils";
 import { SESSION_TAB_DRAG_MIME } from "../utils/sessionSplitEdge";
-import { fileTreeNodeKey, loadAtFileNameSearch, mergeAtFileNameSearchFiles, mergeFileTreeChildren, resolveAtDrillDirectory, shouldSearchFileNames, type AtFileNameSearchSnapshot } from "../utils/fileTreeLazy";
+import { loadAtFileNameSearch, mergeAtFileNameSearchFiles, shouldSearchFileNames, type AtFileNameSearchSnapshot } from "../utils/fileTreeLazy";
 import { formatFilePathRef, type ComposerChip } from "../components/session/composer/chips";
 import type { ComposerCaretRequest } from "../components/session/composer/types";
 import { getComposerCaretCoords, getComposerCaretOffset, getComposerCaretBlockEdge, getComposerSelectionRange, isComposerAtVisualEdge } from "../components/session/composer/caretCoords";
 import { desktopApi } from "../desktopApi";
 import { useAskPanel } from "./useAskPanel";
+import { useComposerDirectoryDrilldown } from "./session/composer/useComposerDirectoryDrilldown";
 import { useComposerGeneration } from "./session/composer/useComposerGeneration";
 import { useComposerSendInteraction } from "./session/composer/useComposerSendInteraction";
 import { useComposerDraftAssist } from "./session/composer/useComposerDraftAssist";
@@ -503,10 +504,6 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	const [draftResourceCommandSnapshot, setDraftResourceCommandSnapshot] = useState<DraftResourceCommandSnapshot>({ projectId: undefined, commands: [] });
 	const [standbyPreviewCommandSnapshot, setStandbyPreviewCommandSnapshot] = useState<StandbyPreviewCommandSnapshot>({ projectId: undefined, commands: [] });
 	const [files, setFiles] = useState<FileTreeNode[]>([]);
-	// @ 引用懒加载状态：已按 maxDepth 0 拉过子项的目录绝对路径（防重复请求），
-	// 与在途加载集合成对出现；目录不在任一集合才能发新请求。
-	const loadedDirPathsRef = useRef<Set<string>>(new Set());
-	const loadingDirPathsRef = useRef<Set<string>>(new Set());
 	// 深层 @ 搜索只返回按项目/查询标记的有界命中，不扩张目录懒加载树。
 	const [atFileNameSearch, setAtFileNameSearch] = useState<AtFileNameSearchSnapshot | null>(null);
 	// 运行时模板正文按「agentId:generation」缓存键刷新：runtime 对象本身每次状态变更都会换
@@ -833,13 +830,6 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		};
 	}, [effectiveProjectId]);
 
-	// 切项目时清掉懒加载进度：老项目的目录缓存/在途请求不能让新项目复用。
-	// （真实请求仍受主进程 isPathInsideProject 拦截，这里双保险。）
-	useEffect(() => {
-		loadedDirPathsRef.current = new Set();
-		loadingDirPathsRef.current = new Set();
-	}, [effectiveProjectId]);
-
 	useEffect(() => {
 		// D15：DSH 会话的命令补全优先走 live 注册表（host 侧 ctx.commands.list，
 		// 含用户/插件注册的命令）；会话未激活（无 live Agent）或桥失败时降级为
@@ -1009,39 +999,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	const suggestionCommands = selectComposerSuggestionCommands(isDshBackend, Boolean(runtime?.agentId), commands, draftResourceCommands, standbyPreviewCommands);
 	const suggestionItems = useMemo(() => (suggestionsOpen ? buildSuggestionItems(draft, cursor, suggestionCommands, suggestionFiles, projectSessions) : []), [cursor, draft, projectSessions, suggestionCommands, suggestionFiles, suggestionsOpen]);
 
-	// @ 引用向下钻取：随输入懒加载子目录（maxDepth 0 只拉一层，与文件抽屉同语义）。
-	// 修复 maxDepth 0 化后只能引用到项目根一层（71d27ed1 为保主进程响应把 8 层递归改成
-	// 根层，但没补抽屉那套展开逻辑，导致 @src/xxx 永远匹配不到深层文件）。
-	useEffect(() => {
-		if (!effectiveProjectId) return;
-		const trigger = detectTrigger(draft, cursor, validSessionRefs);
-		if (!trigger || trigger.char !== "@") return;
-		const dirNode = resolveAtDrillDirectory(trigger.query, files);
-		if (!dirNode) return;
-		const directoryKey = fileTreeNodeKey(dirNode);
-		if (Array.isArray(dirNode.children) || loadingDirPathsRef.current.has(directoryKey)) return;
-		if (!dirNode.target && !dirNode.path) return;
-		let current = true;
-		loadingDirPathsRef.current.add(directoryKey);
-		const listTarget = dirNode.target ?? effectiveProjectId;
-		const listOptions = dirNode.target ? { maxDepth: 0, skipGeneratedDirs: true } : { maxDepth: 0, directory: dirNode.path, skipGeneratedDirs: true };
-		void desktopApi.files
-			.list(listTarget, listOptions)
-			.then((children) => {
-				if (!current) return;
-				setFiles((prev) => mergeFileTreeChildren(prev, directoryKey, children));
-				loadedDirPathsRef.current.add(directoryKey);
-			})
-			.catch(() => {
-				// 目录被删/权限不足：保留已加载部分，下次输入自然重试
-			})
-			.finally(() => {
-				loadingDirPathsRef.current.delete(directoryKey);
-			});
-		return () => {
-			current = false;
-		};
-	}, [cursor, draft, effectiveProjectId, files, validSessionRefs]);
+	useComposerDirectoryDrilldown({ sessionId, effectiveProjectId, draft, cursor, files, setFiles, validSessionRefs });
 
 	// @ 纯文件名搜索走已有 Go 索引/有界 BFS；纯名查询延迟合并连续输入，目录下钻仍按需加载。
 	useEffect(() => {

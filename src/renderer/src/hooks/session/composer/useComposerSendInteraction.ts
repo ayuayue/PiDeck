@@ -1,6 +1,7 @@
 import { useStore } from "jotai";
 import { useCallback, useRef } from "react";
 import type { ComposerAgentMode } from "../../../../../shared/types";
+import { PASTE_FILE_MAX_BYTES } from "../../../../../shared/types/pasteFile";
 import { resolveBusySendDelivery } from "../../../../../shared/busySendDelivery";
 import { isRendererVirtualSessionId } from "../../../../../shared/rendererVirtualSessionId";
 import { busySendDeliveryAtom, sessionDraftByIdAtom, type PastedTextFile } from "../../../atoms";
@@ -13,10 +14,8 @@ import { flushComposerTipTapDraft } from "../../../components/session/composer/t
 import { getComposerEnterIntent, isComposingKeyboardEvent, isPlanModeSendKey, resolveComposerHistoryIntent } from "../../../composerBehavior";
 import { desktopApi } from "../../../desktopApi";
 import type { useSessionSend } from "../../useSessionSend";
-
-/** 粘贴文件折叠进草稿时的单文件读取上限：主进程 stat 预检拦截超大文件，
- * 避免全量读入主进程再经 IPC 传输压垮两侧内存（超限/读失败走既有 catch → 内容不并入）。 */
-const PASTE_FILE_CONTENT_MAX_BYTES = 2 * 1024 * 1024;
+import { t } from "../../../i18n";
+import { showNotice } from "../../../utils/notice";
 
 type ComposerLiveDraftRef = { current: { sessionId: string; value: string } };
 
@@ -125,8 +124,15 @@ export function useComposerSendInteraction(options: ComposerSendInteractionOptio
 					if (file.inProject) {
 						refs.push(formatFilePathRef(file.path));
 					} else {
-						const content = await desktopApi.files.readContent(file.path, PASTE_FILE_CONTENT_MAX_BYTES).catch(() => "");
-						if (content) refs.push(content);
+						try {
+							const content = await desktopApi.files.readContent(file.path, PASTE_FILE_MAX_BYTES);
+							if (!content) throw new Error("Empty pasted file");
+							refs.push(content);
+						} catch {
+							// 任一附件不可读就不消费整份草稿，避免静默发送残缺正文。
+							showNotice(t("app.pasteReadFailed", { name: file.fileName }), 5000);
+							return;
+						}
 					}
 				}
 				// 读取文件期间可能切到其他 Tab；始终按原会话取草稿，不能回退到旧渲染闭包。
@@ -134,8 +140,8 @@ export function useComposerSendInteraction(options: ComposerSendInteractionOptio
 				const joined = [liveDraft.trim(), refs.join("\n\n")].filter(Boolean).join("\n\n");
 				liveDomDraftRef.current = { sessionId, value: joined };
 				setDraft(joined);
-				// 已折叠进草稿：立即移除 chip（发送成功/失败都会在 clearSnapshot 兜底清空）
-				setPasteFiles([]);
+				// 只消费本次已完整读取的 chip，读取期间新加入的文件仍留在输入框。
+				setPasteFiles((current) => current.filter((file) => !pasteFiles.includes(file)));
 			}
 			if (!isRendererVirtualSessionId(sessionId)) options.onPromoteSession?.(sessionId);
 			return send(behavior, overrideText);

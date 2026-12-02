@@ -9,6 +9,7 @@ import { stripChipDisplayPrefix } from "../chips";
 import { htmlToPlainText } from "../../../../utils/clipboard";
 import { toComposerDomKeyboardEvent } from "./domEventBridge";
 import { insertComposerPlainText } from "./insertComposerPlainText";
+import { serializeComposerEditorJson } from "./plainTextCodec";
 
 export type ComposerEditorDomHandlers = {
 	composingRef: { current: boolean };
@@ -46,6 +47,8 @@ export function buildComposerEditorProps(
 			...(options.placeholder ? { "data-placeholder": options.placeholder } : {}),
 			...(options.disabled ? { "aria-disabled": "true" } : {}),
 		},
+		// 与发送 / 草稿共用 raw 与单换行语义，避免默认复制序列化把段落扩成双换行。
+		clipboardTextSerializer: (slice) => serializeComposerEditorJson({ type: "doc", content: slice.content.toJSON() ?? [] }),
 		handleKeyDown: (_view, event) => {
 			handlers.onKeyDown?.(toComposerDomKeyboardEvent(event));
 			return event.defaultPrevented;

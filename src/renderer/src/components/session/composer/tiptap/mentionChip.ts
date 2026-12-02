@@ -63,6 +63,11 @@ export const MentionChip = Node.create({
 		];
 	},
 
+	// 默认剪贴板 / getText 也必须保留 raw 引用，不能序列化展示 label 或丢掉叶节点。
+	renderText({ node }) {
+		return typeof node.attrs.raw === "string" ? node.attrs.raw : "";
+	},
+
 	renderHTML({ node, HTMLAttributes }) {
 		// 收窄 kind 到合法枚举：attrs 来自编辑器插入/历史解析，防御性回退 file
 		const rawKind = node.attrs.kind;

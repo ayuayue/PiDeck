@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: bc95f09121e4f7e83b47f981dd251681932785ced117de5f5e4b21667b961f7c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 1ec7d3bc86dd67be746e3a446c4174ab9ac71847494b23f08b284eb09e0ce1cf（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -774,6 +774,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.clearImagesTitle": "清空所有圖片",
 	"app.pasteConvertedToFile": "已轉為檔案 {name}（{size}），傳送時將自動引用",
 	"app.pasteConvertFailed": "轉為檔案失敗，已按文本貼上",
+	"app.pasteReadFailed": "無法讀取貼上檔案 {name}，訊息未傳送，草稿和附件已保留",
 	"app.pasteFileRemove": "移除檔案",
 	"app.collapseList": "摺疊列表",
 	"app.composerAttach": "加入指令",
@@ -7080,6 +7081,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"enhance.chars": "{count} 字",
 	"enhance.stop": "停止增強",
 	"enhance.applied": "已用增強提示詞替換輸入框",
+	"enhance.draftChanged": "草稿已修改或傳送，未應用本次增強結果",
 	"enhance.emptyDraft": "輸入框還是空的，先寫點草稿再增強",
 	"enhance.noModel": "未找到增強模型，請到設定 → 通用 → 提示詞增強選擇 pi 中可用的模型",
 	"enhance.failed": "增強失敗",

@@ -70,9 +70,8 @@ export type UseSessionSendOptions = {
 	/**
 	 * 发送前补齐模板表（`/名称` 命中未知模板时补拉）。
 	 *
-	 * 队列分支（忙碌时 steer/followUp）在**入队时就展开**，比 prepareMessage 更早，
-	 * 所以这条也得单独补一次：否则「刚打开的会话 + agent 还在收尾」时会用手上还空的
-	 * 模板表展开，`/模板名` 原样入队、flush 时直接发给 pi，chip 随之丢失（2026-10 e2e 抓到）。
+	 * 队列也在入队前补齐，避免刚打开会话时将未展开的 `/模板名` 原样排队。
+	 * 入队与直发随后共用 prepareMessage 和模板展开管线。
 	 */
 	ensureTemplates?: (message: string) => Promise<void>;
 	/**
@@ -367,16 +366,24 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			return;
 		}
 		const usesLocalQueue = queueingWhileBusy;
+		let snapshotConsumed = false;
+		// 在任何异步准备之前消费本次快照；后续入队或队列满转直发不能再次清空新输入。
+		const consumeSnapshot = (targetSessionId: string) => {
+			if (snapshotConsumed) return;
+			clearComposerSnapshot(targetSessionId, keepDraft);
+			resetComposerEphemeralUi(keepDraft);
+			snapshotConsumed = true;
+		};
 
 		// 首次发送的运行时启动可能包含 spawn/get_state/会话绑定；先发布用户可见状态，
 		// 让输入反馈与后台准备解耦，避免用户把冷启动时间误判成点击无效。
 		// 队列和 /compact 保留原路径，因为它们分别需要排队快照或运行时命令语义。
-		const publishOptimisticSubmission = (targetSessionId: string) => {
+		const publishOptimisticSubmission = (targetSessionId: string, agentId?: string) => {
 			setSendState({
 				sessionId: targetSessionId,
-				state: { status: "activating", requestId },
+				state: { status: agentId ? "sending" : "activating", requestId },
 			});
-			clearComposerSnapshot(targetSessionId, keepDraft);
+			consumeSnapshot(targetSessionId);
 			const cacheEntry = store.get(sessionMessagesCacheAtom)?.[targetSessionId];
 			const previousMessages = cacheEntry?.messages ?? [];
 			setCacheMessages({
@@ -385,7 +392,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					...previousMessages,
 					{
 						id: requestId,
-						agentId: "",
+						agentId: agentId ?? "",
 						role: "user" as const,
 						text: message,
 						timestamp: Date.now(),
@@ -397,11 +404,11 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				],
 				source: "runtime" as const,
 			});
-			resetComposerEphemeralUi(keepDraft);
 		};
 
 		const publishBeforeActivation = !usesLocalQueue && !isCompactCommand;
 		if (publishBeforeActivation) publishOptimisticSubmission(sourceSessionId);
+		else if (usesLocalQueue && !isCompactCommand) consumeSnapshot(sourceSessionId);
 
 		let sessionId = sourceSessionId;
 		let trackedRecord = recordAtEntry;
@@ -418,8 +425,8 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			sessionId = options.ensureSessionId ? await options.ensureSessionId(sourceSessionId) : sourceSessionId;
 		} catch (error) {
 			if (releaseIfRetired()) return;
-			// 普通发送已乐观清空草稿；队列与 /compact 尚未消费，不能重复回填。
-			if (publishBeforeActivation) {
+			// 仅恢复已消费的快照；尚未消费的 /compact 不能重复回填。
+			if (snapshotConsumed) {
 				restoreRejectedPrompt(sourceSessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
 				dropPendingUserMessage(sourceSessionId, requestId);
 			}
@@ -474,111 +481,60 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			}
 		}
 
-		// Queue shortcut: when the agent is busy, enqueue locally instead of sending through
-		// the session API. The queue panel shows the pending item and drain dispatches it
-		// through the appropriate flush path based on behavior:
-		//   steer    → flushQueuedSteerPrompts (while agent is busy)
-		//   followUp → flushNextQueuedPrompt (when agent becomes idle)
-		if (options.enqueue && (streamingBehavior === "steer" || streamingBehavior === "followUp")) {
-			// fail-open：模板表补齐失败只影响「能否本地展开」，不能把整条消息卡住不给发
-			await options.ensureTemplates?.(message).catch(() => undefined);
-			const { message: expandedMessage, emptyTemplateName } = expandPromptTemplates(message, options.getTemplates(), { reservedNames: options.getReservedCommandNames?.() });
-			if (emptyTemplateName) {
-				// 展开器会保留空模板的 /命令原文，不能靠消息是否空白判断正文有效。
-				releaseSendLock();
-				rejectEmptyTemplate(sessionId, emptyTemplateName);
-				return;
-			}
-			// 队列是用户可见状态（输入框上方一排），记下当时的忙碌依据，方便区分
-			// 「真的在跑」与「status 滞后于回合结算」两类误排队。
-			const runtimeBeforeQueue = store.get(sessionRuntimeByIdAtom)[sessionId];
-			logFromRenderer("debug", "session", "Prompt queued", {
-				sessionId,
-				behavior: streamingBehavior,
-				status: runtimeBeforeQueue?.status,
-				turnActive: runtimeBeforeQueue?.state?.isTurnActive,
-				backend: store.get(sessionRecordsAtom)[sessionId]?.backend ?? runtimeBeforeQueue?.backend,
-			});
-			const enqueued = options.enqueue(sessionId, {
-				displayText: message,
-				message: expandedMessage,
-				images: imageSnapshot,
-				agentMode: resolveSendMode(sessionId),
-				behavior: streamingBehavior,
-			});
-			if (enqueued) {
-				clearComposerSnapshot(sessionId, keepDraft);
-				resetComposerEphemeralUi(keepDraft);
-				releaseSendLock();
-				return;
-			}
-			// Queue full: fall through to direct send.
-		}
-
-		if (!publishBeforeActivation) {
-			submissionPublished = true;
-			setSendState({
-				sessionId,
-				state: {
-					status: runtimeAgentId ? "sending" : "activating",
-					requestId,
-				},
-			});
-			clearComposerSnapshot(sessionId, keepDraft);
-
-			// Special paths publish only after their runtime/session target is known.
-			const cacheEntry = store.get(sessionMessagesCacheAtom)?.[sessionId];
-			const previousMessages = cacheEntry?.messages ?? [];
-			setCacheMessages({
-				sessionId,
-				messages: [
-					...previousMessages,
-					{
-						id: requestId,
-						agentId: runtimeAgentId ?? "",
-						role: "user" as const,
-						text: message,
-						timestamp: Date.now(),
-						images: imageSnapshot,
-						// 同 publishOptimisticSubmission：待宿主快照确认的乐观气泡。
-						meta: { pendingUserMessage: true, requestId },
-					},
-				],
-				source: "runtime" as const,
-			});
-			resetComposerEphemeralUi(keepDraft);
-		}
-
-		let preparedMessage = message;
+		consumeSnapshot(sessionId);
+		let expandedMessage = message;
+		let description: string | undefined;
 		try {
-			preparedMessage = options.prepareMessage ? await options.prepareMessage(message) : message;
+			// 入队与直发共用准备管线，会话引用必须在进入队列前展开为自包含正文。
+			if (usesLocalQueue) await options.ensureTemplates?.(message).catch(() => undefined);
+			const preparedMessage = options.prepareMessage ? await options.prepareMessage(message) : message;
+			if (releaseIfRetired()) return;
+			const expanded = expandPromptTemplates(preparedMessage, options.getTemplates(), { reservedNames: options.getReservedCommandNames?.() });
+			if (expanded.emptyTemplateName) {
+				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+				dropPendingUserMessage(sessionId, requestId);
+				rejectEmptyTemplate(sessionId, expanded.emptyTemplateName);
+				releaseSendLock();
+				return;
+			}
+			expandedMessage = expanded.message;
+			description = expanded.description;
+			if (usesLocalQueue && options.enqueue) {
+				const runtimeBeforeQueue = store.get(sessionRuntimeByIdAtom)[sessionId];
+				logFromRenderer("debug", "session", "Prompt queued", {
+					sessionId,
+					behavior: streamingBehavior,
+					status: runtimeBeforeQueue?.status,
+					turnActive: runtimeBeforeQueue?.state?.isTurnActive,
+					backend: store.get(sessionRecordsAtom)[sessionId]?.backend ?? runtimeBeforeQueue?.backend,
+				});
+				const enqueued = options.enqueue(sessionId, {
+					displayText: message,
+					message: expandedMessage,
+					images: imageSnapshot,
+					agentMode: resolveSendMode(sessionId),
+					behavior: streamingBehavior,
+				});
+				if (enqueued) {
+					releaseSendLock();
+					return;
+				}
+			}
 		} catch (error) {
 			if (releaseIfRetired()) return;
-			// 拒绝时回填原始草稿（含 token），保留 chip 形态供用户修改重发；
-			// 同时撤掉乐观气泡：这条消息不会进会话日志（失败前就已发布过一次）。
+			// 准备或入队失败：恢复原始 token/图片，与等待期间新增的内容合并。
 			restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
 			dropPendingUserMessage(sessionId, requestId);
 			const errorMessage = error instanceof Error ? error.message : String(error);
-			// ensureSessionId 已把 composer 状态搬到真实会话；失败也必须结算同一身份。
-			setSendState({
-				sessionId,
-				state: { status: "error", requestId, error: errorMessage },
-			});
+			setSendState({ sessionId, state: { status: "error", requestId, error: errorMessage } });
 			options.showError?.(errorMessage, 4000);
 			releaseSendLock();
 			return;
 		}
-
-		if (releaseIfRetired()) return;
-		const { message: expandedMessage, description, emptyTemplateName } = expandPromptTemplates(preparedMessage, options.getTemplates(), { reservedNames: options.getReservedCommandNames?.() });
-		if (emptyTemplateName) {
-			// 展开器保留空模板的 /命令原文；按 verdict 拦截，避免误发到主进程。
-			// 回填原始草稿（含引用 token），保留 chip 形态，并撤掉已发布的乐观气泡。
-			restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
-			dropPendingUserMessage(sessionId, requestId);
-			rejectEmptyTemplate(sessionId, emptyTemplateName);
-			releaseSendLock();
-			return;
+		// 队列满时回落直发；已消费的快照不能再次清空用户新输入。
+		if (!submissionPublished) {
+			submissionPublished = true;
+			publishOptimisticSubmission(sessionId, runtimeAgentId);
 		}
 		const record = store.get(sessionRecordsAtom)[sessionId];
 		const liveRuntime = store.get(sessionRuntimeByIdAtom)[sessionId];
