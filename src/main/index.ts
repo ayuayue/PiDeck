@@ -4331,10 +4331,11 @@ app
 		});
 		if (automationSnapshot) automationScheduler.start();
 		quitCleanup.register("automation", () => {
-			automationScheduler?.stop();
+			const checkpoint = automationScheduler?.stop();
 			automationRunCoordinator?.dispose();
 			automationScheduler = null;
 			automationRunCoordinator = null;
+			return checkpoint;
 		});
 		setupLinkedSessions();
 		// 闲置 agent 自动释放（内存优化）：轮询 agents.list() 自记 idle 时长，释放走

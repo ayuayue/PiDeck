@@ -38,6 +38,7 @@ export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = {
 };
 
 type PersistedAutomationState = {
+	schedulerCheckedThrough?: number;
 	version: number;
 	revision: number;
 	settings: AutomationSettings;
@@ -294,6 +295,16 @@ export class AutomationStore {
 		return updated;
 	}
 
+	get schedulerCheckedThrough(): number | undefined {
+		return this.state.schedulerCheckedThrough;
+	}
+
+	saveSchedulerCheckpoint(checkedThrough: number): Promise<void> {
+		this.assertLoaded();
+		this.state.schedulerCheckedThrough = checkedThrough;
+		return this.persist();
+	}
+
 	async flush(): Promise<void> {
 		await this.saveQueue;
 	}
@@ -337,6 +348,7 @@ function normalizePersistedState(value: unknown): { state: PersistedAutomationSt
 	const tasks = Array.isArray(value.tasks) ? value.tasks.map(normalizePersistedTask).filter((task): task is AutomationTask => task !== undefined) : [];
 	const runs = Array.isArray(value.runs) ? value.runs.map(normalizePersistedRun).filter((run): run is AutomationRun => run !== undefined) : [];
 	const state: PersistedAutomationState = {
+		schedulerCheckedThrough: finiteOptional(value.schedulerCheckedThrough),
 		version: SCHEMA_VERSION,
 		revision: finiteInteger(value.revision, 0, 0),
 		settings: normalizeSettings(value.settings),
@@ -543,12 +555,6 @@ function createRunEvent(type: AutomationRunEventType, at: number, message?: stri
 }
 
 function statusToEventType(status: AutomationRunStatus): AutomationRunEventType {
-	if (status === "budget-exhausted") return "budget-exhausted";
-	if (status === "timed-out") return "timed-out";
-	if (status === "interrupted") return "interrupted";
-	if (status === "skipped") return "skipped";
-	if (status === "aborted") return "aborted";
-	if (status === "failed") return "failed";
 	if (status === "succeeded") return "completed";
 	if (status === "running") return "prompt-accepted";
 	return status;

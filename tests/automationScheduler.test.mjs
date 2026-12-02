@@ -140,7 +140,7 @@ async function createWeeklyScheduler(t) {
 	});
 	await scheduler.tick(firstMonday + 250);
 	assert.deepEqual(triggered, [{ scheduledFor: firstMonday, trigger: "schedule" }]);
-	return { scheduler, store, task, triggered };
+	return { scheduler, store, task, triggered, dir };
 }
 
 for (const [delay, trigger] of [
@@ -178,3 +178,25 @@ test("AutomationScheduler respects a task re-enabled after its due time between 
 	assert.equal(triggered.length, 1);
 	assert.equal(store.getTask(task.id).lastScheduledAt, nextMonday + 100);
 });
+
+for (const [description, lastPoll, expectedRuns] of [
+	["two-minute restart", nextMonday - 60_000, [{ scheduledFor: nextMonday, trigger: "catch-up" }]],
+	["more than seven days offline", firstMonday + 1_000, []],
+]) {
+	test(`weekly catch-up after ${description} survives a new store and scheduler`, async (t) => {
+		const { scheduler, dir } = await createWeeklyScheduler(t);
+		await scheduler.tick(lastPoll);
+		await scheduler.stop();
+		const store = new AutomationStore(join(dir, "automation.json"));
+		const restart = nextMonday + 60_000;
+		await store.load(restart);
+		const restarted = new AutomationScheduler(store);
+		const triggered = [];
+		restarted.setTriggerHandler(async (_task, scheduledFor, trigger) => {
+			triggered.push({ scheduledFor, trigger });
+		});
+		await restarted.tick(restart);
+		await restarted.tick(restart + 1_000);
+		assert.deepEqual(triggered, expectedRuns);
+	});
+}
