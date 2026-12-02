@@ -8,7 +8,6 @@ package workbench
 
 import (
 	"fmt"
-	"strings"
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
@@ -164,54 +163,6 @@ func (a *app) promptDialog() core.Node {
 			}
 		})
 	})
-}
-
-// openPromptImport asks for a shared pack's URL.
-func (a *app) openPromptImport() {
-	if a.promptImportBusy.GetUntracked() {
-		return
-	}
-	a.promptImportURL.Set("")
-	a.promptImportErr.Set("")
-	a.promptImportOpen.Set(true)
-}
-
-// importPromptURL downloads a pack and merges it into the user's prompts.
-func (a *app) importPromptURL() {
-	if a.promptImportBusy.GetUntracked() {
-		return
-	}
-	url := strings.TrimSpace(a.promptImportURL.GetUntracked())
-	if url == "" {
-		a.promptImportErr.Set("先填一个链接")
-		return
-	}
-	a.promptImportBusy.Set(true)
-	a.promptImportErr.Set("")
-	go func() {
-		pack, err := fetchPromptPack(url)
-		if err == nil {
-			var added, skipped int
-			added, skipped, err = a.importPromptPack(pack)
-			if err == nil {
-				a.cx.Post(func() {
-					a.promptImportBusy.Set(false)
-					a.promptImportOpen.Set(false)
-					a.prompts.Set(a.loadPrompts())
-					if added == 0 {
-						a.toast(ui.ToastInfo, "没有新的提示词", fmt.Sprintf("已跳过 %d 条重复。", skipped))
-						return
-					}
-					a.toast(ui.ToastSuccess, fmt.Sprintf("已导入 %d 条", added), fmt.Sprintf("跳过 %d 条重复。", skipped))
-				})
-				return
-			}
-		}
-		a.cx.Post(func() {
-			a.promptImportBusy.Set(false)
-			a.promptImportErr.Set(err.Error())
-		})
-	}()
 }
 
 // promptImportDialog takes a link to a JSON or YAML prompt pack.

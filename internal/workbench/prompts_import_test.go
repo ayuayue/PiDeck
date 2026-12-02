@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"example.com/pideck/internal/viewkit"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -84,9 +86,41 @@ func TestPromptImportUI(t *testing.T) {
 		_, _ = w.Write([]byte(`{"prompts":[{"title":"导入测试提示词","body":"测试导入的正文","category":"导入"}]}`))
 	}))
 	defer srv.Close()
+	fakeProviders(t)
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("PIDECK_V2_LANG", "zh-CN")
 	home := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
-	app := nsgotest.Start(t, Root, nsgotest.Size(1200, 800))
+	st, err := newStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.edit(func(c *config) {
+		c.ScanPi = false
+		c.AutoModelCatalog = false
+		c.PiExecutable = filepath.Join(home, "missing-pi")
+	})
+	var appScope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(viewkit.Theme())
+		appScope = cx.Child()
+		return Root(appScope)
+	}, nsgotest.Size(1200, 800))
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		app.Post(func() { appScope.Dispose(); close(done) })
+		app.WaitUntil(5*time.Second, func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		configWrites.Wait()
+		sessionDraftWrites.Wait()
+	})
+	app.WaitFor("id:rail-palette", 5*time.Second)
 	app.Press("id:rail-palette")
 	app.Type("label:命令", "提示词库")
 	app.WaitUntil(5*time.Second, func() bool { return len(app.Query("role:option")) > 0 })
