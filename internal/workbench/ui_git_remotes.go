@@ -67,21 +67,23 @@ func (a *app) gitRemotesDialog() core.Node {
 			return core.View{Style: core.Style{Width: core.Pt(110)}, Children: []core.Node{
 				core.Input{Value: a.gitRemoteName.Get, OnChange: a.gitRemoteName.Set, Placeholder: "origin", Label: apptext.T("远端名"),
 					TestID: "git-remote-name",
-					Style: core.Style{Height: core.Pt(30), Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11.5,
+					Style: core.Style{Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11.5,
 						FontFamily: viewkit.MonoFont(), BorderWidth: 1},
 					StyleFunc: func() core.Style {
-						return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+						return core.Style{Height: core.Pt(viewkit.PanelFieldHeight * core.Points(max(1, cx.Env().FontScale()))),
+							Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
 					}},
 			}}
 		})
 		urlInput := core.NewHolder(cx, func(*core.Scope) core.Node {
-			return core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+			return core.View{Style: core.Style{FlexGrow: 1, FlexBasis: core.Pct(50), MinWidth: core.Pt(0)}, Children: []core.Node{
 				core.Input{Value: a.gitRemoteURL.Get, OnChange: a.gitRemoteURL.Set, Placeholder: "https://github.com/…/repo.git",
 					Label: apptext.T("远端地址"), TestID: "git-remote-url", OnSubmit: func(string) { a.addGitRemote() },
-					Style: core.Style{Height: core.Pt(30), Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11,
+					Style: core.Style{Padding: core.Symmetric(0, 8), CornerRadius: 6, FontSize: 11,
 						FontFamily: viewkit.MonoFont(), BorderWidth: 1},
 					StyleFunc: func() core.Style {
-						return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+						return core.Style{Height: core.Pt(viewkit.PanelFieldHeight * core.Points(max(1, cx.Env().FontScale()))),
+							Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
 					}},
 			}}
 		})
@@ -97,7 +99,8 @@ func (a *app) gitRemotesDialog() core.Node {
 						Padding: core.Symmetric(3, 6)}, Children: []core.Node{
 						ui.Icon(lucide.Cloud, 12, colors.Muted),
 						core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 1}, Children: []core.Node{
-							core.Text{Content: item.Name, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11.5}, StyleFunc: ui.Colored(colors.Text)},
+							core.Text{Content: item.Name, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
+								Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11.5}, StyleFunc: ui.Colored(colors.Text)},
 							core.Text{Content: item.URL, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle,
 								Style: core.Style{FontSize: 9.5}, StyleFunc: ui.Colored(colors.Faint)},
 						}},
@@ -123,11 +126,13 @@ func (a *app) gitRemotesDialog() core.Node {
 				OnOpenChange: func(open bool, _ base.Reason) { a.gitRemotesOpen.Set(open) },
 				Title:        apptext.T("远端"),
 				TestID:       "git-remotes",
-				Style:        core.Style{Width: a.dialogWidth(), MaxHeight: core.Pt(560)},
-				Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-					a.scrollStashFor("gitRemotesDialog:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(280)}, Children: []core.Node{
+				StyleFunc: func() core.Style {
+					return core.Style{Width: a.dialogWidth(), MaxHeight: dialogHeight(cx, 560)}
+				},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+					a.scrollStashFor("gitRemotesDialog:1").Bind(cx, core.Scroll{TestID: "git-remotes-list", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 						core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}),
-					core.View{Style: core.Style{Direction: core.Row, Gap: 6}, Children: []core.Node{
+					core.View{TestID: "git-remote-form", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 						nameInput.Place(),
 						urlInput.Place(),
 						ui.Button{Text: apptext.T("添加远端"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "git-remote-add",

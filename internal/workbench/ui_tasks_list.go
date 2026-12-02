@@ -27,6 +27,7 @@ func taskMatchesState(t *scheduledTask, state string) bool {
 // tasksPane separates the schedule catalog from readable execution results.
 func (a *app) tasksPane() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
+		presets := a.acpPresetChoices(cx, func() bool { return true })
 		query, state, wide := core.NewSignal(cx, ""), core.NewSignal(cx, ""), core.NewSignal(cx, true)
 		count := func(filter string) func() int {
 			return func() int {
@@ -61,7 +62,7 @@ func (a *app) tasksPane() core.Node {
 			if len(shown) == 0 {
 				text := apptext.T("没有匹配的定时任务。")
 				if len(all) == 0 {
-					text = apptext.T("还没有定时任务。按 cron 建一个，应用在后台按时开会话并发送提示词。")
+					text = apptext.T("还没有定时任务。点击「新建任务」选择执行时间。")
 				}
 				return resourceEmpty(cx, apptext.T("定时任务"), text)
 			}
@@ -76,13 +77,13 @@ func (a *app) tasksPane() core.Node {
 						return shown[i : i+1]
 					}, func(t *scheduledTask) string { return t.ID }, func(cx *core.Scope, get func() *scheduledTask, _ func() int) core.Node {
 						return core.View{Style: core.Style{Padding: core.Edges{Left: 12, Right: viewkit.PanelInset}}, Children: []core.Node{
-							a.taskManagementCard(cx, get()),
+							a.taskManagementCard(cx, get(), presets),
 						}}
 					})
 				}}
 		})
 		return core.View{Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0)}), Children: []core.Node{
-			a.managementHeader(cx, "定时任务", "按 cron 在后台开始一个新会话并发送提示词；pi 与 ACP 都能跑，运行记录留在本机。", lucide.CalendarClock,
+			a.managementHeader(cx, "定时任务", "按计划新建会话并发送提示词，支持 pi 和 ACP。", lucide.CalendarClock,
 				ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("新建任务") }, Icon: lucide.Plus, TestID: "task-new", OnPress: a.openTaskForm}),
 			core.View{OnLayout: func(b core.Bounds) { wide.Set(b.Size.Width >= 760) },
 				Style: ui.FillRest.Merge(core.Style{FlexBasis: core.Pct(0), Gap: 12, Padding: core.All(viewkit.PanelInset)}), Children: []core.Node{
@@ -115,7 +116,7 @@ func (a *app) tasksPane() core.Node {
 	})
 }
 
-func (a *app) taskManagementCard(cx *core.Scope, t *scheduledTask) core.Node {
+func (a *app) taskManagementCard(cx *core.Scope, t *scheduledTask, presets *core.Resource[[]acpPreset]) core.Node {
 	colors := ui.ColorsOf(cx)
 	status, ink := apptext.T("尚未运行"), colors.Muted
 	if t.LastStatus != "" {
@@ -135,7 +136,9 @@ func (a *app) taskManagementCard(cx *core.Scope, t *scheduledTask) core.Node {
 				OnChange: func(on bool) { a.toggleTask(t.ID, on) }},
 		}},
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Wrap: core.Wrap}, Children: []core.Node{
-			managementTag(cx, a.taskBackendLabel(t), colors.Accent),
+			core.Dynamic(func(cx *core.Scope) core.Node {
+				return managementTag(cx, taskBackendLabel(t, acpPresetChoice(presets, t.ACPPreset)), colors.Accent)
+			}),
 			core.Text{Content: t.Cron, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Text)},
 			managementTag(cx, status, ink),
 		}},

@@ -5,7 +5,6 @@ package workbench
 import (
 	"io"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -41,17 +40,17 @@ func newNotificationHistory(cx *core.Scope) *notificationHistory {
 	return &notificationHistory{open: core.NewSignal(cx, false), entries: core.NewSignalFunc(cx, []notificationRecord(nil), nil)}
 }
 
-func (h *notificationHistory) load(dir string) {
-	h.file = filepath.Join(dir, "notifications.yaml")
-	f, err := os.Open(h.file)
+func readNotificationHistory(path string) []notificationRecord {
+	f, err := os.Open(path)
 	if err != nil {
-		return
+		return nil
 	}
 	defer f.Close()
 	var entries []notificationRecord
 	if yaml.NewDecoder(io.LimitReader(f, 128<<10)).Decode(&entries) == nil && len(entries) <= notificationHistoryLimit {
-		h.entries.Set(entries)
+		return entries
 	}
+	return nil
 }
 
 func (h *notificationHistory) add(s *session, at time.Time) {

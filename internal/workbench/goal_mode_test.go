@@ -29,8 +29,8 @@ func TestGoalCompletionRequiresFinalMarker(t *testing.T) {
 		{"trailing prose", "目标已完成\n还有一项没做。", goalGoOnState},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := goalNextFor(modeGoal, "completed", tc.answer, 1); got != tc.want {
-				t.Fatalf("goalNextFor(%q)=%v, want %v", tc.answer, got, tc.want)
+			if got := goalNext("completed", tc.answer); got != tc.want {
+				t.Fatalf("goalNext(%q)=%v, want %v", tc.answer, got, tc.want)
 			}
 		})
 	}
@@ -317,22 +317,37 @@ func TestGoalCardLongObjective(t *testing.T) {
 	shot(screen, "goal-long-objective")
 }
 
-func TestGoalRoundLimitAndResume(t *testing.T) {
-	a, screen, s := newAskApp(t)
-	screen.Post(func() {
-		a.setAgentMode(s, modeGoal)
-		s.goalText = "完成原始目标"
-		s.goalRounds = goalMaxRounds
-		s.starting = true
-		a.onGoalTurn(appEvent{Session: s, Data: map[string]string{"status": "completed", "answer": "还需要继续验证。"}})
-	})
-	screen.Settle()
-	if !s.goalPaused.GetUntracked() || !strings.Contains(s.goalPauseReason, "12") {
-		t.Fatalf("limit did not pause with an explanation: %q", s.goalPauseReason)
-	}
-	screen.Press("id:goal-resume")
-	if s.goalRounds != 1 || s.goalPaused.GetUntracked() || s.goalText != "完成原始目标" {
-		t.Fatalf("resume did not start a new bounded batch: rounds=%d paused=%v goal=%q", s.goalRounds, s.goalPaused.GetUntracked(), s.goalText)
+func TestGoalContinuesPastRoundTwelve(t *testing.T) {
+	const objective = "完成原始目标"
+	for _, action := range []string{"automatic", "resume"} {
+		t.Run(action, func(t *testing.T) {
+			a, screen, s := newAskApp(t)
+			screen.Post(func() {
+				a.setAgentMode(s, modeGoal)
+				s.goalText = objective
+				s.goalRounds = 12
+				s.starting = true // record the prompt without launching a backend
+				if action == "resume" {
+					a.pauseGoal(s)
+				} else {
+					a.onGoalTurn(appEvent{Session: s, Data: map[string]string{"status": "completed", "answer": "还需要继续验证。"}})
+				}
+			})
+			if action == "resume" {
+				screen.Settle()
+				screen.Press("id:goal-resume")
+			}
+			screen.Advance(time.Second)
+			if s.goalRounds != 13 || s.goalPaused.GetUntracked() || s.goalText != objective {
+				t.Fatalf("want round 13 with the same active goal, got round=%d paused=%v goal=%q detail=%q",
+					s.goalRounds, s.goalPaused.GetUntracked(), s.goalText, s.goalPauseReason)
+			}
+			turns := s.turns.GetUntracked()
+			if len(turns) != 1 || !strings.Contains(turns[0].sourcePrompt, "第 13 轮") || !strings.HasSuffix(turns[0].sourcePrompt, objective) {
+				t.Fatalf("want a continuation prompt for round 13 with the original goal, got %+v", turns)
+			}
+			screen.Find("id:goal-strip >> text:第 13 轮")
+		})
 	}
 }
 

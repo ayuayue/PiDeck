@@ -61,7 +61,7 @@ func (a *mobileApp) disconnectLists() {
 	a.tasksErr.Set("")
 	a.tasksOpen.Set(false)
 	a.taskOpen.Set("")
-	a.taskBusy.Set("")
+	a.taskBusy.Set(taskChange{})
 	a.favorites.Set(nil)
 	a.favoritesBusy.Set(false)
 	a.favoritesErr.Set("")
@@ -93,8 +93,15 @@ func (a *mobileApp) loadAgents() {
 	}()
 }
 
-// loadTasks reads the desktop's tasks.
+// loadTasks rereads the tasks from the sheet. A pending write refreshes its
+// own result once it has reached the desktop.
 func (a *mobileApp) loadTasks() {
+	if a.taskBusy.GetUntracked().id == "" {
+		a.refreshTasks()
+	}
+}
+
+func (a *mobileApp) refreshTasks() {
 	client := a.client
 	if client == nil || a.tasksBusy.GetUntracked() {
 		return
@@ -108,6 +115,7 @@ func (a *mobileApp) loadTasks() {
 				return
 			}
 			a.tasksBusy.Set(false)
+			a.taskBusy.Set(taskChange{})
 			if err != nil {
 				a.tasksErr.Set(remoteErrorText(err))
 				return
@@ -178,52 +186,44 @@ func (a *mobileApp) startAgent(agent remotewire.Agent) {
 	}()
 }
 
+type taskChange struct{ id, label string }
+
 // setTaskEnabled switches one of the desktop's tasks on or off.
 func (a *mobileApp) setTaskEnabled(id string, enabled bool) {
-	client := a.client
-	if client == nil || id == "" {
-		return
-	}
-	if a.taskBusy.GetUntracked() != "" {
-		return
-	}
-	a.taskBusy.Set(id)
-	go func() {
-		err := client.setTaskEnabled(id, enabled)
-		a.cx.Post(func() {
-			if a.client != client {
-				return
-			}
-			a.taskBusy.Set("")
-			if err != nil {
-				a.tasksErr.Set(remoteErrorText(err))
-				return
-			}
-			a.loadTasks()
-		})
-	}()
+	a.changeTask(taskChange{id, apptext.T("正在保存…")}, func(client *remoteClient) error {
+		return client.setTaskEnabled(id, enabled)
+	}, nil)
 }
 
 // runTask starts one of the desktop's tasks now.
 func (a *mobileApp) runTask(id string) {
+	a.changeTask(taskChange{id, apptext.T("正在运行")}, func(client *remoteClient) error {
+		return client.runTask(id)
+	}, func() { a.flash(apptext.T("已在电脑上开始运行")) })
+}
+
+func (a *mobileApp) changeTask(change taskChange, write func(*remoteClient) error, saved func()) {
 	client := a.client
-	if client == nil || id == "" || a.taskBusy.GetUntracked() != "" {
+	if client == nil || change.id == "" || a.taskBusy.GetUntracked().id != "" || a.tasksBusy.GetUntracked() {
 		return
 	}
-	a.taskBusy.Set(id)
+	a.taskBusy.Set(change)
+	a.tasksErr.Set("")
 	go func() {
-		err := client.runTask(id)
+		err := write(client)
 		a.cx.Post(func() {
 			if a.client != client {
 				return
 			}
-			a.taskBusy.Set("")
 			if err != nil {
+				a.taskBusy.Set(taskChange{})
 				a.tasksErr.Set(remoteErrorText(err))
 				return
 			}
-			a.flash(apptext.T("已在电脑上开始运行"))
-			a.loadTasks()
+			if saved != nil {
+				saved()
+			}
+			a.refreshTasks()
 		})
 	}()
 }
@@ -404,6 +404,7 @@ func (a *mobileApp) tasksSheet() core.Node {
 func (a *mobileApp) taskRow(cx *core.Scope, t remotewire.Task) core.Node {
 	colors := ui.ColorsOf(cx)
 	open := a.taskOpen.Get() == t.ID
+	disabled := func() bool { return a.taskBusy.Get().id != "" || a.tasksBusy.Get() }
 	rows := []core.Node{
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
 			core.View{OnPress: func(core.PressEvent) {
@@ -429,8 +430,11 @@ func (a *mobileApp) taskRow(cx *core.Scope, t remotewire.Task) core.Node {
 							Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
 					}},
 				}},
+			core.Show{When: func() bool { return a.taskBusy.Get().id == t.ID }, Then: func(*core.Scope) core.Node {
+				return viewkit.ActivityIndicator(13, func() string { return a.taskBusy.Get().label }, "mobile-task-progress", nil)
+			}},
 			ui.Switch{Checked: func() bool { return t.Enabled }, OnChange: func(on bool) { a.setTaskEnabled(t.ID, on) },
-				Label: apptext.T("启用") + " " + t.Name, Size: ui.SizeSmall, TestID: "mobile-task-switch"},
+				Disabled: disabled, Label: apptext.T("启用") + " " + t.Name, Size: ui.SizeSmall, TestID: "mobile-task-switch"},
 		}},
 	}
 	if open {
@@ -446,13 +450,8 @@ func (a *mobileApp) taskRow(cx *core.Scope, t remotewire.Task) core.Node {
 					Style: core.Style{FontSize: 11.5, LineHeight: 17}, StyleFunc: ui.Colored(colors.Text)}}}
 			}},
 			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8, Margin: core.Edges{Top: 2}}, Children: []core.Node{
-				core.Dynamic(func(*core.Scope) core.Node {
-					if a.taskBusy.Get() == t.ID {
-						return ui.Spinner{Size: 13, Label: apptext.T("正在运行")}
-					}
-					return ui.Button{Text: apptext.T("运行一次"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-						TestID: "mobile-task-run", OnPress: func() { a.runTask(t.ID) }}
-				}),
+				ui.Button{Text: apptext.T("运行一次"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+					Disabled: disabled, TestID: "mobile-task-run", OnPress: func() { a.runTask(t.ID) }},
 				core.Show{When: func() bool { return t.SessionID != "" }, Then: func(*core.Scope) core.Node {
 					return ui.Button{Text: apptext.T("打开上次的会话"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 						TestID: "mobile-task-session", OnPress: func() {

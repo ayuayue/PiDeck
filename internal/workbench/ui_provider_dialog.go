@@ -9,6 +9,7 @@ import (
 	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
@@ -40,7 +41,11 @@ func (a *app) providerManagerContent(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	var content core.Node
 	if h.loading.Get() {
-		content = ui.Text(apptext.T("正在读取供应商配置…"), viewkit.PanelTextSize, ui.Regular, colors.Muted)
+		label := apptext.T("正在读取供应商配置…")
+		content = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+			viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, func() string { return label }, "provider-load-progress", a.reduceEffects.Get),
+			ui.Text(label, viewkit.PanelTextSize, ui.Regular, colors.Muted),
+		}}
 	} else {
 		switch h.tab.Get() {
 		case "models":
@@ -51,18 +56,39 @@ func (a *app) providerManagerContent(cx *core.Scope) core.Node {
 			content = a.providerConnectionPanel(cx)
 		}
 	}
-	return core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap}), Children: []core.Node{
+	scroll := core.Scroll{TestID: "provider-scroll", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0), MinWidth: core.Pt(0)}), Children: []core.Node{core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Top: 4, Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{content}}}}
+	// Keep the list's offset separate from the shorter editor forms.
+	if !h.loading.Get() && h.tab.Get() == "models" && !h.modelForm.Get() && !h.modelAdvancedOpen.Get() {
+		scroll = a.scrollStashFor("providerModels:list").Bind(cx, scroll)
+	}
+	tabs := []ui.Option[string]{
+		{Value: "connection", Label: apptext.T("连接设置"), Icon: lucide.Settings2, TestID: "provider-tab-connection"},
+		{Value: "models", Label: apptext.T("模型管理"), Icon: lucide.Boxes, TestID: "provider-tab-models"},
+		{Value: "usage", Label: apptext.T("用量查询"), Icon: lucide.ChartNoAxesCombined, TestID: "provider-tab-usage"},
+	}
+	for i := range tabs {
+		tab := &tabs[i]
+		tab.Content = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: 1, MinWidth: core.Pt(0)}, Children: []core.Node{
+			ui.Icon(tab.Icon, viewkit.PanelDetailIconSize, ui.Inherited),
+			core.Text{Content: tab.Label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)}},
+		}}
+	}
+	children := []core.Node{
 		core.View{Style: core.Style{Gap: 4, MinWidth: core.Pt(0)}, Children: []core.Node{
 			core.Text{ContentFunc: a.providerID.Get, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelTitleSize, FontWeight: ui.Semibold, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)},
 			core.Text{ContentFunc: func() string { return providerLabel(a.providerAPI.Get()) + endpointHostSuffix(a.providerBase.Get()) }, MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelCaptionSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 		}},
-		ui.Tabs[string]{Variant: ui.TabsUnderline, Size: ui.SizeSmall, Label: apptext.T("供应商管理"), TestID: "provider-tabs", Value: h.tab.Get, OnChange: a.selectProviderTab, Options: []ui.Option[string]{
-			{Value: "connection", Label: apptext.T("连接设置"), TestID: "provider-tab-connection"}, {Value: "models", Label: apptext.T("模型管理"), TestID: "provider-tab-models"}, {Value: "usage", Label: apptext.T("用量查询"), TestID: "provider-tab-usage"},
-		}},
-		core.Scroll{TestID: "provider-scroll", Style: ui.FillRest.Merge(core.Style{MinHeight: core.Pt(0), MinWidth: core.Pt(0)}), Children: []core.Node{core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Top: 4, Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{content}}}},
-		core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Danger)},
-		a.providerDialogFooter(cx),
-	}}
+		ui.Tabs[string]{Variant: ui.TabsSegmented, Equal: true, Size: ui.SizeSmall, Label: apptext.T("供应商管理"), TestID: "provider-tabs", Value: h.tab.Get, OnChange: a.selectProviderTab, Options: tabs},
+	}
+	if h.tab.Get() == "models" && (h.modelForm.Get() || h.modelAdvancedOpen.Get()) {
+		children = append(children, a.providerModelEditorHeader(cx))
+	}
+	children = append(children, scroll)
+	if h.problem.Get() != "" {
+		children = append(children, core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Danger)})
+	}
+	children = append(children, a.providerDialogFooter(cx))
+	return core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap}), Children: children}
 }
 
 func (a *app) selectProviderTab(value string) {
@@ -75,6 +101,28 @@ func (a *app) selectProviderTab(value string) {
 	}
 	h.problem.Set("")
 	h.tab.Set(value)
+}
+
+func (a *app) providerModelEditorHeader(cx *core.Scope) core.Node {
+	h := a.providerManagerState()
+	colors := ui.ColorsOf(cx)
+	title, id := apptext.T("添加模型"), a.providerModelEditing.Get()
+	backID, onBack := "provider-model-cancel", a.cancelProviderModel
+	if id != "" {
+		title = apptext.T("编辑模型")
+	}
+	if h.modelAdvancedOpen.Get() && h.modelAdvanced != nil {
+		title, id = apptext.T("高级设置"), h.modelAdvanced.id
+		backID, onBack = "provider-model-advanced-cancel", a.cancelProviderModelAdvanced
+	}
+	labels := []core.Node{core.Text{Content: title, MaxLines: 1, EllipsizeMode: core.EllipsizeTail, Style: core.Style{FontSize: viewkit.PanelTextSize, FontWeight: ui.Semibold, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}}
+	if id != "" {
+		labels = append(labels, core.Text{Content: id, TestID: "provider-model-editor-id", MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelMicroSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)})
+	}
+	return core.View{TestID: "provider-model-editor-header", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+		viewkit.WrappingButton(ui.Button{Text: apptext.T("返回模型列表"), Icon: lucide.ArrowLeft, Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: backID, Disabled: h.busy.Get, OnPress: onBack}),
+		core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pct(35), MinWidth: core.Pt(0), Gap: 2}, Children: labels},
+	}}
 }
 
 func providerFormField(label, help string, input core.Node) core.Node {
@@ -98,7 +146,7 @@ func (a *app) providerConnectionPanel(cx *core.Scope) core.Node {
 		providerFormField("接口地址（Base URL）", "填写 API 根地址，例如 https://api.example.com/v1，不要填写聊天接口完整路径。", input("接口地址", "provider-base", a.providerBase, false)),
 		providerFormField("API Key", "可填密钥、环境变量名，或以 ! 开头的命令；留空时沿用 pi 的登录凭据。", input("API Key", "provider-key", a.providerKeySig, true)),
 		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: []core.Node{
-			ui.Button{Text: apptext.T("测试连接"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-test", OnPress: a.testProvider, Disabled: func() bool { return h.loading.Get() || h.testBusy.Get() }},
+			ui.Button{Text: apptext.T("测试连接"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall, TestID: "provider-test", OnPress: a.testProvider, Disabled: h.loading.Get, Busy: h.testBusy.Get},
 			core.Text{ContentFunc: a.providerTest.Get, TestID: "provider-test-result", Style: core.Style{FontSize: 11, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 		}},
 		ui.Checkbox{Text: apptext.T("显示高级连接选项"), TestID: "provider-advanced", Checked: h.advanced.Get, OnChange: h.advanced.Set},
@@ -153,35 +201,33 @@ func (a *app) providerDialogFooter(cx *core.Scope) core.Node {
 	h := a.providerManagerState()
 	colors := ui.ColorsOf(cx)
 	tab := h.tab.Get()
-	actions := []core.Node{ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, TestID: "provider-cancel", OnPress: a.closeProviderManager, Disabled: h.busy.Get}, core.Text{ContentFunc: func() string {
-		if h.busy.Get() {
-			return apptext.T("正在保存…")
-		}
-		if h.dirty.Get() || h.modelDirty.Get() || (h.usage != nil && h.usage.dirty.Get()) {
-			return apptext.T("有未保存的更改")
-		}
-		return ""
-	}, Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)}, core.View{Style: core.Style{FlexGrow: 1}}}
+	actions := []core.Node{
+		viewkit.WrappingButton(ui.Button{Text: apptext.T("关闭管理面板"), Variant: ui.ButtonGhost, TestID: "provider-cancel", OnPress: a.closeProviderManager, Disabled: h.busy.Get}),
+		core.Show{When: h.busy.Get, Then: func(*core.Scope) core.Node {
+			return viewkit.ActivityIndicator(viewkit.PanelMicroSize, func() string { return apptext.T("正在保存…") }, "provider-save-progress", a.reduceEffects.Get)
+		}},
+		core.Text{ContentFunc: func() string {
+			if h.busy.Get() {
+				return apptext.T("正在保存…")
+			}
+			if h.dirty.Get() || h.modelDirty.Get() || (h.usage != nil && h.usage.dirty.Get()) {
+				return apptext.T("有未保存的更改")
+			}
+			return ""
+		}, Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Muted)}, core.View{Style: core.Style{FlexGrow: 1}}}
 	if tab == "connection" {
-		actions = append(actions, ui.Button{Text: apptext.T("保存连接"), Variant: ui.ButtonPrimary, TestID: "provider-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() }, OnPress: a.saveProvider})
+		actions = append(actions, viewkit.WrappingButton(ui.Button{Text: apptext.T("保存连接"), Variant: ui.ButtonPrimary, TestID: "provider-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() }, OnPress: a.saveProvider}))
 	}
 	if tab == "models" && h.modelAdvancedOpen.Get() {
-		actions = append(actions, ui.Button{Text: apptext.T("返回模型列表"), TestID: "provider-model-advanced-cancel", Disabled: h.busy.Get, OnPress: func() {
-			close := func() { h.modelAdvancedOpen.Set(false); h.modelDirty.Set(false) }
-			if h.modelDirty.GetUntracked() {
-				a.askConfirmPrimary(apptext.T("放弃模型更改？"), apptext.T("当前模型尚未保存。"), apptext.T("放弃更改"), close)
-			} else {
-				close()
-			}
-		}}, ui.Button{Text: apptext.T("保存高级设置"), Variant: ui.ButtonPrimary, TestID: "provider-model-advanced-save", Disabled: h.busy.Get, OnPress: a.saveProviderModelAdvanced})
+		actions = append(actions, viewkit.WrappingButton(ui.Button{Text: apptext.T("保存高级设置"), Variant: ui.ButtonPrimary, TestID: "provider-model-advanced-save", Disabled: h.busy.Get, OnPress: a.saveProviderModelAdvanced}))
 	}
 	if tab == "models" && h.modelForm.Get() && !h.modelAdvancedOpen.Get() {
-		actions = append(actions, ui.Button{Text: apptext.T("返回模型列表"), Variant: ui.ButtonSecondary, TestID: "provider-model-cancel", Disabled: h.busy.Get, OnPress: a.cancelProviderModel}, ui.Button{Text: apptext.T("保存模型"), Variant: ui.ButtonPrimary, TestID: "provider-model-save", Disabled: h.busy.Get, OnPress: a.saveProviderModel})
+		actions = append(actions, viewkit.WrappingButton(ui.Button{Text: apptext.T("保存模型"), Variant: ui.ButtonPrimary, TestID: "provider-model-save", Disabled: h.busy.Get, OnPress: a.saveProviderModel}))
 	}
 	if tab == "usage" {
-		actions = append(actions, ui.Button{Text: apptext.T("保存用量配置"), Variant: ui.ButtonPrimary, TestID: "provider-usage-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() || h.usage == nil }, OnPress: a.saveProviderUsage})
+		actions = append(actions, viewkit.WrappingButton(ui.Button{Text: apptext.T("保存用量配置"), Variant: ui.ButtonPrimary, TestID: "provider-usage-save", Disabled: func() bool { return h.loading.Get() || h.busy.Get() || h.usage == nil }, OnPress: a.saveProviderUsage}))
 	}
-	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8}, Children: actions}
+	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 8}, Children: actions}
 }
 
 func providerLabel(api string) string {

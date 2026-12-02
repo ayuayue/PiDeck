@@ -52,33 +52,46 @@ func (a *mobileApp) closeFileView() {
 
 func (a *mobileApp) fileEditorBody(colors ui.Colors) core.Node {
 	e := &a.fileEdit
-	return core.View{Style: core.Style{Gap: 6}, Children: []core.Node{
+	return core.View{Style: core.Style{Gap: 6, MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 		core.Input{Value: e.text.Get, OnChange: e.text.Set, Multiline: true,
-			Label: apptext.T("编辑文本"), TestID: "mobile-file-editor", Style: core.Style{Height: core.Pt(300),
+			Label: apptext.T("编辑文本"), TestID: "mobile-file-editor", Style: core.Style{Height: core.Pt(300), FlexShrink: 1,
 				Padding: core.Symmetric(8, 10), CornerRadius: ui.RadiusControl, FontFamily: viewkit.MonoFont(), FontSize: 13,
-				TextAlignVertical: core.TextAlignVerticalTop, Color: colors.Text(), Background: colors.Field()}},
-		core.Text{ContentFunc: e.err.Get, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Danger)},
+				TextAlignVertical: core.TextAlignVerticalTop, Color: colors.Text(), Background: colors.Field()},
+			StyleFunc: func() core.Style {
+				return core.Style{MinHeight: core.Pt(viewkit.PanelLineHeight*core.Points(max(1, a.cx.Env().FontScale())) + 16)}
+			}},
+		core.Dynamic(func(*core.Scope) core.Node {
+			if e.err.Get() == "" {
+				return nil
+			}
+			return core.Text{ContentFunc: e.err.Get, Style: core.Style{FontSize: 12}, StyleFunc: ui.Colored(colors.Danger)}
+		}),
 	}}
 }
 
 func (a *mobileApp) fileEditorActions() []core.Node {
 	e := &a.fileEdit
+	button := func(b ui.Button) core.Node {
+		if ui.Touch(a.cx) {
+			b.Style.Width = core.Pct(100)
+		}
+		return viewkit.WrappingButton(b)
+	}
 	if e.open.Get() {
 		return []core.Node{
-			ui.Button{Text: apptext.T("放弃修改"), Variant: ui.ButtonGhost, TestID: "mobile-file-discard", Disabled: e.saving.Get,
-				OnPress: func() { e.open.Set(false); e.err.Set("") }},
-			ui.Button{Text: apptext.T("保存"), TestID: "mobile-file-save", Disabled: func() bool {
-				return e.saving.Get() || !e.writable.Get()
-			}, OnPress: a.submitFileEdit},
+			button(ui.Button{Text: apptext.T("放弃修改"), Variant: ui.ButtonGhost, TestID: "mobile-file-discard", Disabled: e.saving.Get,
+				OnPress: func() { e.open.Set(false); e.err.Set("") }}),
+			button(ui.Button{Text: apptext.T("保存"), TestID: "mobile-file-save", Busy: e.saving.Get,
+				Disabled: func() bool { return !e.writable.Get() }, OnPress: a.submitFileEdit}),
 		}
 	}
-	rows := []core.Node{ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: a.closeFileView}}
+	rows := []core.Node{button(ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "mobile-file-close", OnPress: a.closeFileView})}
 	if e.writable.Get() && e.revision.Get() != "" {
-		rows = append(rows, ui.Button{Text: apptext.T("编辑"), Size: ui.SizeSmall, TestID: "mobile-file-edit", OnPress: func() {
+		rows = append(rows, button(ui.Button{Text: apptext.T("编辑"), Size: ui.SizeSmall, TestID: "mobile-file-edit", OnPress: func() {
 			e.text.Set(strings.ReplaceAll(a.fileText.GetUntracked(), "\r\n", "\n"))
 			e.err.Set("")
 			e.open.Set(true)
-		}})
+		}}))
 	}
 	return rows
 }

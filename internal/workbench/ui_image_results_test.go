@@ -112,15 +112,16 @@ func TestGeneratedImageResultTypes(t *testing.T) {
 				})
 				t.Run("save", func(t *testing.T) {
 					s.WS = t.TempDir()
+					a.imageOpen.Set(true)
 					a.saveGeneratedImage()
-					// The write runs on a worker; toasts post their own callbacks, so
-					// run posts until the file reservation is released.
-					deadline := time.After(5 * time.Second)
-					for len(a.fileOpsBusy) > 0 {
+					// Toasts have their own posts. Wait for the save to publish.
+					deadline := time.NewTimer(5 * time.Second)
+					defer deadline.Stop()
+					for a.imageBusy.GetUntracked() {
 						select {
 						case fn := <-posts:
 							fn()
-						case <-deadline:
+						case <-deadline.C:
 							t.Fatal("image save did not publish within 5 seconds")
 						}
 					}

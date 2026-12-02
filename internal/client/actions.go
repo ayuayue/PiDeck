@@ -46,7 +46,7 @@ func (a *mobileApp) actionSheet() core.Node {
 		Open: func() bool { return a.actionID.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				a.actionID.Set("")
+				a.dismissManagement(func() { a.actionID.Set("") })
 			}
 		},
 		TestID: "mobile-actions",
@@ -69,44 +69,46 @@ func (a *mobileApp) actionSheet() core.Node {
 					ui.Text(mobileWhen(s.Updated), 10.5, ui.Regular, colors.Faint),
 				}},
 			}
+			if a.manageBusy.Get() {
+				rows = append(rows, mobileOperationProgress(cx, apptext.T("正在保存…"), "mobile-pin-progress"))
+				return core.View{Style: core.Style{Gap: 2}, Children: rows}
+			}
 			if a.active.Get() == id {
 				rows = append(rows, a.sheetRow(lucide.PanelLeft, apptext.T("回到新建页"), colors.Text, func() {
-					a.actionID.Set("")
+					a.dismissManagement(func() { a.actionID.Set("") })
 					a.closeSession()
 				}, "mobile-act-home"))
 			}
 			rows = append(rows,
 				a.sheetRow(lucide.SquarePen, apptext.T("重命名"), colors.Text, func() {
-					a.actionID.Set("")
+					a.dismissManagement(func() { a.actionID.Set("") })
 					a.renameText.Set(s.Title)
 					a.renameID.Set(id)
 				}, "mobile-act-rename"),
-				a.sheetRow(pinIcon, pinLabel, colors.Text, func() {
-					a.actionID.Set("")
-					a.setPinned(id, !s.Pinned)
-				}, "mobile-act-pin"),
+				a.sheetRow(pinIcon, pinLabel, colors.Text, func() { a.setPinned(id, !s.Pinned) }, "mobile-act-pin"),
 			)
 			if s.External {
 				rows = append(rows, core.Text{Content: apptext.T("pi 自己的会话只能在电脑上删除"),
 					Style: core.Style{FontSize: 11, Padding: core.Symmetric(8, 8)}, StyleFunc: ui.Colored(colors.Faint)})
 			} else {
 				rows = append(rows, a.sheetRow(lucide.Trash, "删除会话", colors.Danger, func() {
-					a.actionID.Set("")
+					a.dismissManagement(func() { a.actionID.Set("") })
 					a.deleteID.Set(id)
 				}, "mobile-act-delete"))
 			}
-			return core.View{Style: core.Style{Gap: 2}, Children: rows}
+			return core.View{Style: core.Style{Gap: 2}, Children: append(rows, a.managementError())}
 		})},
 	}
 }
 
 // renameSheet renames the session in renameID.
 func (a *mobileApp) renameSheet() core.Node {
+	close := func() { a.renameID.Set("") }
 	return ui.Dialog{
 		Open: func() bool { return a.renameID.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				a.renameID.Set("")
+				a.dismissManagement(close)
 			}
 		},
 		Title:  apptext.T("重命名会话"),
@@ -115,36 +117,32 @@ func (a *mobileApp) renameSheet() core.Node {
 		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			return core.Input{Value: a.renameText.Get, OnChange: a.renameText.Set, Label: apptext.T("会话名字"), TestID: "mobile-rename-input",
-				Placeholder: apptext.T("给这个会话起个名字"), OnSubmit: func(string) { a.saveRename() },
+				Disabled: a.manageBusy.Get, Placeholder: apptext.T("给这个会话起个名字"), OnSubmit: func(string) { a.saveRename() },
 				Style: core.Style{Height: core.Pt(42), Padding: core.Symmetric(0, 10), FontSize: 14, Color: colors.Text(),
 					Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 9,
 					PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}}
-		})},
-		Footer: []core.Node{
-			ui.Button{Text: apptext.T("保存"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "mobile-rename-save", OnPress: a.saveRename},
-			ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.renameID.Set("") }},
-		},
+		}), a.managementError()},
+		Footer: a.managementFooter(apptext.T("保存"), apptext.T("正在保存…"), "mobile-rename-save", a.saveRename, close),
 	}
 }
 
 // deleteSheet confirms deleting a session from the phone.
 func (a *mobileApp) deleteSheet() core.Node {
+	close := func() { a.deleteID.Set("") }
 	return ui.Dialog{
 		Open: func() bool { return a.deleteID.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				a.deleteID.Set("")
+				a.dismissManagement(close)
 			}
 		},
 		Title:       apptext.T("删除会话"),
 		Description: apptext.T("会话文件会移到电脑数据目录的 trash 里，需要时可以找回。"),
 		TestID:      "mobile-delete",
 		Style:       core.Style{Width: core.Pct(100), MaxWidth: core.Pt(420)},
-		Footer: []core.Node{
-			ui.Button{Text: apptext.T("删除"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "mobile-delete-yes",
-				OnPress: func() { a.deleteSession(a.deleteID.GetUntracked()) }},
-			ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.deleteID.Set("") }},
-		},
+		Children:    []core.Node{a.managementError()},
+		Footer: a.managementFooter(apptext.T("删除"), apptext.T("正在删除会话…"), "mobile-delete-yes",
+			func() { a.deleteSession(a.deleteID.GetUntracked()) }, close),
 	}
 }
 
@@ -205,11 +203,12 @@ func (a *mobileApp) newSessionSheet() core.Node {
 
 // addProjectSheet asks for a folder to put on the desktop's rail.
 func (a *mobileApp) addProjectSheet() core.Node {
+	close := func() { a.addOpen.Set(false) }
 	return ui.Dialog{
 		Open: func() bool { return a.addOpen.Get() },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				a.addOpen.Set(false)
+				a.dismissManagement(close)
 			}
 		},
 		Title:       apptext.T("添加项目"),
@@ -219,71 +218,75 @@ func (a *mobileApp) addProjectSheet() core.Node {
 		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			return core.Input{Value: a.addPath.Get, OnChange: a.addPath.Set, Label: apptext.T("文件夹路径"), TestID: "mobile-add-path",
-				Placeholder: apptext.T("例如 C:/Users/me/project"), OnSubmit: func(string) { a.addProject() },
+				Disabled: a.manageBusy.Get, Placeholder: apptext.T("例如 C:/Users/me/project"), OnSubmit: func(string) { a.addProject() },
 				Style: core.Style{Height: core.Pt(42), Padding: core.Symmetric(0, 10), FontSize: 13.5, Color: colors.Text(),
 					Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder(), CornerRadius: 9,
 					PlaceholderColor: colors.Faint(), CaretColor: colors.Text(), SelectionColor: colors.Now().Selection}}
-		})},
-		Footer: []core.Node{
-			ui.Button{Text: apptext.T("添加"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "mobile-add-yes", OnPress: a.addProject},
-			ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.addOpen.Set(false) }},
-		},
+		}), a.managementError()},
+		Footer: a.managementFooter(apptext.T("添加"), apptext.T("正在保存…"), "mobile-add-yes", a.addProject, close),
 	}
 }
 
 // removeProjectSheet confirms taking a project off the desktop's rail.
 func (a *mobileApp) removeProjectSheet() core.Node {
+	close := func() { a.removePath.Set("") }
 	return ui.Dialog{
 		Open: func() bool { return a.removePath.Get() != "" },
 		OnOpenChange: func(open bool, _ base.Reason) {
 			if !open {
-				a.removePath.Set("")
+				a.dismissManagement(close)
 			}
 		},
 		Title:       apptext.T("移除项目"),
 		Description: apptext.T("只是从电脑端的侧栏移除，会话文件和项目目录都还在。"),
 		TestID:      "mobile-remove-project-sheet",
-		Footer: []core.Node{
-			ui.Button{Text: apptext.T("移除"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "mobile-remove-yes",
-				OnPress: func() { a.changeProject(a.removePath.GetUntracked(), true) }},
-			ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.removePath.Set("") }},
-		},
+		Children:    []core.Node{a.managementError()},
+		Footer: a.managementFooter(apptext.T("移除"), apptext.T("正在保存…"), "mobile-remove-yes",
+			func() { a.changeProject(a.removePath.GetUntracked(), true) }, close),
+	}
+}
+
+func (a *mobileApp) managementFooter(text, busyLabel, testID string, apply, close func()) []core.Node {
+	return []core.Node{
+		ui.Button{Text: text, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: testID,
+			Busy: a.manageBusy.Get, BusyLabel: busyLabel, OnPress: apply},
+		ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+			Disabled: a.manageBusy.Get, OnPress: func() { a.dismissManagement(close) }},
+	}
+}
+
+func (a *mobileApp) managementError() core.Node {
+	return core.Show{When: func() bool { return a.manageErr.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+		return a.errorBar(cx, a.manageErr.Get)
+	}}
+}
+
+func (a *mobileApp) dismissManagement(close func()) {
+	if !a.manageBusy.GetUntracked() {
+		a.manageErr.Set("")
+		close()
 	}
 }
 
 // addProject applies the add sheet.
 func (a *mobileApp) addProject() {
-	path := strings.TrimSpace(a.addPath.GetUntracked())
-	if path == "" {
-		return
-	}
-	a.addOpen.Set(false)
-	a.changeProject(path, false)
+	a.changeProject(strings.TrimSpace(a.addPath.GetUntracked()), false)
 }
 
 // changeProject adds or removes a folder on the desktop.
 func (a *mobileApp) changeProject(path string, remove bool) {
-	client := a.client
-	if client == nil || path == "" {
+	if path == "" {
 		return
 	}
-	a.removePath.Set("")
-	go func() {
-		err := client.addProject(path, remove)
-		a.cx.Post(func() {
-			if err != nil {
-				a.err.Set(remoteErrorText(err))
-				return
-			}
-			a.err.Set("")
-			if remove {
-				a.flash("已移除项目")
-			} else {
-				a.flash("已添加项目")
-			}
-			a.refreshState()
-		})
-	}()
+	a.saveManagement(func(client *remoteClient) error { return client.addProject(path, remove) }, func() {
+		if remove {
+			a.removePath.Set("")
+			a.flash(apptext.T("已移除项目"))
+		} else {
+			a.addOpen.Set(false)
+			a.flash(apptext.T("已添加项目"))
+		}
+	})
 }
 
 // startNewSession goes back to the new-session page, which is where a
@@ -297,64 +300,60 @@ func (a *mobileApp) startNewSession() {
 func (a *mobileApp) saveRename() {
 	id := a.renameID.GetUntracked()
 	name := strings.TrimSpace(a.renameText.GetUntracked())
-	client := a.client
-	if id == "" || name == "" || client == nil {
+	if id == "" || name == "" {
 		return
 	}
-	a.renameID.Set("")
-	go func() {
-		err := client.rename(id, name)
-		a.cx.Post(func() {
-			if err != nil {
-				a.err.Set(remoteErrorText(err))
-				return
-			}
-			a.err.Set("")
-			if a.active.GetUntracked() == id {
-				a.activeTitle.Set(name)
-			}
-			a.refreshState()
-		})
-	}()
+	a.saveManagement(func(client *remoteClient) error { return client.rename(id, name) }, func() {
+		a.renameID.Set("")
+		if a.active.GetUntracked() == id {
+			a.activeTitle.Set(name)
+		}
+	})
 }
 
 // setPinned pins or unpins a session.
 func (a *mobileApp) setPinned(id string, pinned bool) {
-	client := a.client
-	if client == nil || id == "" {
+	if id == "" {
 		return
 	}
-	go func() {
-		err := client.pin(id, pinned)
-		a.cx.Post(func() {
-			if err != nil {
-				a.err.Set(remoteErrorText(err))
-				return
-			}
-			a.err.Set("")
-			a.refreshState()
-		})
-	}()
+	a.saveManagement(func(client *remoteClient) error { return client.pin(id, pinned) }, func() {
+		a.actionID.Set("")
+	})
 }
 
 // deleteSession removes a session and returns to the list.
 func (a *mobileApp) deleteSession(id string) {
-	client := a.client
-	if client == nil || id == "" {
+	if id == "" {
 		return
 	}
-	a.deleteID.Set("")
+	a.saveManagement(func(client *remoteClient) error { return client.deleteSession(id) }, func() {
+		a.deleteID.Set("")
+		if a.active.GetUntracked() == id {
+			a.closeSession()
+		}
+	})
+}
+
+func (a *mobileApp) saveManagement(write func(*remoteClient) error, saved func()) {
+	client := a.client
+	if client == nil || a.manageBusy.GetUntracked() {
+		return
+	}
+	a.manageBusy.Set(true)
+	a.manageErr.Set("")
 	go func() {
-		err := client.deleteSession(id)
+		err := write(client)
 		a.cx.Post(func() {
+			if a.client != client {
+				return
+			}
+			a.manageBusy.Set(false)
 			if err != nil {
-				a.err.Set(remoteErrorText(err))
+				a.manageErr.Set(remoteErrorText(err))
 				return
 			}
 			a.err.Set("")
-			if a.active.GetUntracked() == id {
-				a.closeSession()
-			}
+			saved()
 			a.refreshState()
 		})
 	}()

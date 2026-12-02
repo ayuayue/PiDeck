@@ -16,9 +16,11 @@ func TestChatMessageFavorites(t *testing.T) {
 	a, screen, s := chatDesignFixture(t, 0)
 	t.Cleanup(favoriteWrites.Wait)
 	const prompt = "保留这条用户消息，稍后继续处理。"
+	const intro = "这是答复的第一段。"
 	const answer = "## 收藏内容\n\n保留 **Markdown** 和 `code`。"
 	screen.Post(func() {
-		s.turns.Set([]turn{{ID: "favorite-message", Prompt: prompt, Final: answer, Status: chat.Completed}})
+		s.turns.Set([]turn{{ID: "favorite-message", Prompt: prompt, Final: answer, Status: chat.Completed,
+			Steps: []turnStep{{Text: intro}, {Text: "运行状态", Note: "状态"}}}})
 	})
 	screen.Settle()
 	for _, width := range []core.Points{1320, 760, 480} {
@@ -41,8 +43,13 @@ func TestChatMessageFavorites(t *testing.T) {
 	screen.WaitFor("text:已收藏回复", 5*time.Second)
 	screen.Press("id:prompt-favorite")
 	screen.WaitFor("text:已收藏消息", 5*time.Second)
+	for _, id := range []string{"prompt-favorite", "turn-favorite"} {
+		if !screen.Find("id:" + id).Props.Selected {
+			t.Fatalf("%s did not show its saved state", id)
+		}
+	}
 	entries := a.favoriteList()
-	if len(entries) != 2 || entries[0].Text != prompt || entries[1].Text != answer {
+	if len(entries) != 2 || entries[0].Text != prompt || entries[1].Text != intro+"\n\n"+answer {
 		t.Fatalf("message snapshots = %+v", entries)
 	}
 	for _, e := range entries {
@@ -59,6 +66,14 @@ func TestChatMessageFavorites(t *testing.T) {
 	if got := a.favoriteList(); !reflect.DeepEqual(got, entries) {
 		t.Fatalf("repeated clicks changed saved snapshots: %+v", got)
 	}
+	openMenu(t, screen, "id:tab", "整理会话")
+	screen.Press("id:session-organize-menu")
+	screen.Press("role:menuitem 存入收藏夹")
+	screen.WaitFor("id:tab-favorite-"+s.ID, 5*time.Second)
+	openMenu(t, screen, "id:tab", "整理会话")
+	screen.Press("id:session-organize-menu")
+	screen.Press("role:menuitem 移出收藏夹")
+	screen.WaitForGone("id:tab-favorite-"+s.ID, 5*time.Second)
 	screen.Post(func() { a.openFavorites() })
 	screen.WaitFor("id:favorite-filter-reply", 5*time.Second)
 	screen.Press("id:favorite-filter-reply")
@@ -68,6 +83,15 @@ func TestChatMessageFavorites(t *testing.T) {
 	if screen.Clipboard != prompt {
 		t.Fatalf("copied user message = %q, want %q", screen.Clipboard, prompt)
 	}
+	screen.Press("id:favorite-view-" + entries[1].ID)
+	screen.WaitFor("id:favorite-full-copy", 5*time.Second)
+	screen.Press("id:favorite-full-copy")
+	if screen.Clipboard != entries[1].Text {
+		t.Fatalf("copied reply = %q, want the complete saved snapshot", screen.Clipboard)
+	}
+	screen.Press("id:favorite-full-open")
+	screen.WaitForGone("id:favorite-full-detail", 5*time.Second)
+	screen.WaitFor("id:transcript-turn-favorite-message", 5*time.Second)
 }
 
 func TestFavoritePromptFailureKeepsSavedEntries(t *testing.T) {

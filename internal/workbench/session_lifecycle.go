@@ -85,7 +85,10 @@ func (a *app) stopSessionAgent(s *session, restart bool) {
 	s.sending.Set(nil)
 	s.steering.Set(nil)
 	s.goalPaused.Set(true)
-	s.planActive = false
+	if s.planActive {
+		s.planActive, s.planWaiting = false, false
+		a.bumpSessionUI(s)
+	}
 	a.cancelAsks(s)
 	var stopped <-chan struct{}
 	if s.backend == "acp" {
@@ -95,6 +98,7 @@ func (a *app) stopSessionAgent(s *session, restart bool) {
 		c, pending := s.engine, s.piStarting
 		s.engine, s.piStarting = nil, nil
 		s.starting = false
+		s.phase.Set(phaseIdle)
 		a.cancelPiTurn(s)
 		warm := s.warmPi
 		s.warmPi = nil
@@ -174,7 +178,7 @@ func (a *app) cancelPiTurn(s *session) {
 }
 
 func (s *session) canReloadSession() bool {
-	return s.canControlAgent() && !s.busy() && !s.starting &&
+	return s.canControlAgent() && !s.resourcesReloading() && !s.busy() && !s.starting &&
 		(s.readySig.Get() || s.File != "" || (s.backend == "acp" && len(s.turns.Get()) > 0))
 }
 

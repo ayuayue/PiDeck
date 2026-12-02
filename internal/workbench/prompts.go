@@ -63,7 +63,10 @@ func (a *app) promptsDir() string {
 // ensurePromptLibrary seeds the starter pack the first time only: after
 // that the folder is the user's.
 func (a *app) ensurePromptLibrary() {
-	dir := a.promptsDir()
+	ensurePromptLibrary(a.promptsDir())
+}
+
+func ensurePromptLibrary(dir string) {
 	if dir == "" {
 		return
 	}
@@ -73,7 +76,7 @@ func (a *app) ensurePromptLibrary() {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return
 	}
-	_ = os.WriteFile(filepath.Join(dir, "starter.json"), assets.StarterPrompts, 0o644)
+	_ = writeFileAtomic(filepath.Join(dir, "starter.json"), assets.StarterPrompts, 0o644)
 }
 
 // loadPrompts reads every pack in the folder.

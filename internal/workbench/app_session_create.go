@@ -24,6 +24,7 @@ func (a *app) blankSession(id string, ws *workspace, title string) *session {
 		Target:      ws.Target,
 		title:       core.NewSignal(a.cx, title),
 		status:      core.NewSignal(a.cx, statusIdle),
+		phase:       core.NewSignal(a.cx, phaseIdle),
 		turns:       core.NewSignalFunc(a.cx, []turn{}, nil),
 		draft:       core.NewSignal(a.cx, ""),
 		draftChange: core.NewSignal(a.cx, (*viewkit.DraftChange)(nil)),

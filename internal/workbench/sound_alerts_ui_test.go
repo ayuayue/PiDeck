@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -21,7 +22,33 @@ func TestSettingsSoundSwitch(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
-	app := nsgotest.Start(t, Root, nsgotest.Size(1200, 800))
+	t.Setenv("PIDECK_V2_LANG", "zh-CN")
+	fakeProviders(t)
+	st, err := newStore(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.edit(func(c *config) { c.ScanPi = false; c.AutoModelCatalog = false })
+	var scope *core.Scope
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		scope = cx.Child()
+		return Root(scope)
+	}, nsgotest.Size(1200, 800))
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		app.Post(func() { scope.Dispose(); close(done) })
+		app.WaitUntil(5*time.Second, func() bool {
+			select {
+			case <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		configWrites.Wait()
+		sessionDraftWrites.Wait()
+	})
+	app.WaitFor("label:设置", 5*time.Second)
 	app.Press("label:设置")
 	app.WaitFor("id:settings-search", 5*time.Second)
 	app.Type("id:settings-search", "提示音")

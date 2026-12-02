@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"time"
 
@@ -277,6 +278,7 @@ func (a *app) preflightSettingsZip(path string, seq uint64) {
 						return
 					}
 					started = true
+					before := a.currentSettingsFiles()
 					go func() {
 						err := restore.applySettingsZip(path)
 						var files importedSettingsFiles
@@ -291,7 +293,7 @@ func (a *app) preflightSettingsZip(path string, seq uint64) {
 								a.toast(ui.ToastError, "导入设置失败", err.Error())
 								return
 							}
-							a.reloadSettingsAfterImport(files)
+							a.reloadSettingsAfterImport(before, files)
 						})
 					}()
 				})
@@ -309,14 +311,21 @@ func (a *app) readImportedSettingsFiles() importedSettingsFiles {
 	return importedSettingsFiles{organization: readSessionOrganization(a.st.dir), prompts: a.loadPrompts()}
 }
 
-func (a *app) reloadSettingsAfterImport(files importedSettingsFiles) {
+func (a *app) currentSettingsFiles() importedSettingsFiles {
+	return importedSettingsFiles{organization: a.organization.GetUntracked(), prompts: a.prompts.GetUntracked()}
+}
+
+func (a *app) reloadSettingsAfterImport(before, files importedSettingsFiles) {
 	a.cfg = a.st.config()
 	a.pinned.Set(a.cfg.Pinned)
 	a.favModels.Set(a.cfg.FavModels)
-	a.st.organizationMu.Lock()
-	a.st.organization = files.organization
-	a.st.organizationMu.Unlock()
-	a.organization.Set(files.organization)
+	// Edits made while the restore was running own the newer value.
+	if reflect.DeepEqual(a.organization.GetUntracked(), before.organization) {
+		a.st.organizationMu.Lock()
+		a.st.organization = files.organization
+		a.st.organizationMu.Unlock()
+		a.organization.Set(files.organization)
+	}
 	a.reduceEffects.Set(a.cfg.ReduceEffects)
 	a.codeWrap.Set(a.cfg.CodeWrap)
 	a.bgImage.Set(a.cfg.wallpaper())
@@ -328,7 +337,9 @@ func (a *app) reloadSettingsAfterImport(files importedSettingsFiles) {
 	a.git.view.Set(a.gitChangesView())
 	a.applyLanguage()
 	a.applyFonts()
-	a.prompts.Set(files.prompts)
+	if reflect.DeepEqual(a.prompts.GetUntracked(), before.prompts) {
+		a.prompts.Set(files.prompts)
+	}
 	a.reloadAddons()
 	a.toast(ui.ToastSuccess, "已导入设置包", "插件、主题与提示词已重新读取。")
 }

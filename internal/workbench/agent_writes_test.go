@@ -98,12 +98,28 @@ func TestAgentSavePublishesOnPost(t *testing.T) {
 					t.Fatalf("failure lost the form or wrote: err=%q key=%q", a.agentManageErr.GetUntracked(), a.agentEditKey.GetUntracked())
 				}
 			case "failure-other-form":
-				if a.agentManageErr.GetUntracked() != "" || a.agentEditKey.GetUntracked() != "other" || !agentToastSeen(a, "保存失败") {
-					t.Fatalf("old failure reported on another form: err=%q key=%q diagnostics=%+v",
-						a.agentManageErr.GetUntracked(), a.agentEditKey.GetUntracked(), a.diagSnapshot())
+				if a.agentManageErr.GetUntracked() != "" || a.agentEditID.GetUntracked() != "other" || !agentToastSeen(a, "保存失败") {
+					t.Fatalf("old failure reported on another form: err=%q id=%q diagnostics=%+v",
+						a.agentManageErr.GetUntracked(), a.agentEditID.GetUntracked(), a.diagSnapshot())
 				}
 			}
 		})
+	}
+}
+
+func TestAgentSaveKeepsReopenedEditor(t *testing.T) {
+	a, next := agentWritesFixture(t)
+	writeAgentChoice(t, a, "Custom")
+	agent := a.customAgents()[0]
+	a.editAgent(agent)
+	a.saveAgentForm()
+	complete := next()
+	a.resetAgentForm()
+	a.editAgent(agent)
+	key := a.agentEditKey.GetUntracked()
+	complete()
+	if a.agentEditKey.GetUntracked() != key || a.agentEditID.GetUntracked() != agent.ID {
+		t.Fatal("a previous save closed the reopened editor")
 	}
 }
 

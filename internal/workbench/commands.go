@@ -198,6 +198,9 @@ func builtinCommands() []appCommand {
 		{ID: "close-agent", Label: "关闭 Agent", Group: "会话", Icon: lucide.Power,
 			When: func(a *app) bool { s := a.active(); return s.canControlAgent() && s.hasAgent() },
 			Run:  func(a *app) { a.askCloseAgent(a.active()) }},
+		{ID: "reload-resources", Label: "重载", Group: "会话", Icon: lucide.RotateCw,
+			When: func(a *app) bool { return a.active().canReloadResources() },
+			Run:  func(a *app) { a.reloadResources(a.active()) }},
 		{ID: "reload-session", Label: "重新读取会话", Group: "会话", Icon: lucide.ListRestart,
 			When: func(a *app) bool { return a.active().canReloadSession() },
 			Run:  func(a *app) { a.reloadSession(a.active()) }},
@@ -725,18 +728,12 @@ func (a *app) copySessionID() {
 
 // openThemesDir opens the folder themes are read from.
 func (a *app) openThemesDir() {
-	a.ensureAddonDirs()
-	if dir := a.themesDir(); dir != "" {
-		a.openFolder(localTarget, dir)
-	}
+	a.openAddonDirectory(a.themesDir())
 }
 
 // openPluginsDir opens the folder plugins are read from.
 func (a *app) openPluginsDir() {
-	a.ensureAddonDirs()
-	if dir := a.pluginsDir(); dir != "" {
-		a.openFolder(localTarget, dir)
-	}
+	a.openAddonDirectory(a.pluginsDir())
 }
 
 // firstNonEmpty returns the first value that is not blank.

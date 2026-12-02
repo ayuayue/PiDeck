@@ -29,7 +29,8 @@ func (a *app) fileSearchDialog() core.Node {
 				Style: core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), CornerRadius: 7, FontSize: 12,
 					BorderWidth: 1},
 				StyleFunc: func() core.Style {
-					return core.Style{Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
+					return core.Style{Height: core.Pt(viewkit.PanelControlSize * core.Points(max(1, cx.Env().FontScale()))),
+						Color: colors.Text(), Background: colors.Field(), BorderColor: colors.FieldBorder()}
 				}}
 		})
 		return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -47,11 +48,13 @@ func (a *app) fileSearchDialog() core.Node {
 				counts[hit.File]++
 			}
 			var rows []core.Node
+			var keys []string
 			last := ""
 			for _, hit := range hits {
 				hit := hit
 				if hit.File != last {
 					last = hit.File
+					keys = append(keys, "file:"+hit.File)
 					rows = append(rows, core.View{TestID: "file-search-file",
 						Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 6),
 							Margin: core.Edges{Top: 4}},
@@ -64,6 +67,7 @@ func (a *app) fileSearchDialog() core.Node {
 								StyleFunc: ui.Colored(colors.Faint)},
 						}})
 				}
+				keys = append(keys, fmt.Sprintf("hit:%s:%d:%d", hit.File, hit.Line, hit.Col))
 				rows = append(rows, core.View{
 					OnPress: func(core.PressEvent) {
 						if root == "" || root != a.quickOpenRoot() {
@@ -74,12 +78,13 @@ func (a *app) fileSearchDialog() core.Node {
 					},
 					Role: core.RoleButton, Label: fmt.Sprintf("%s:%d", hit.File, hit.Line), TestID: "file-search-hit",
 					StyleFunc: func() core.Style {
-						return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Height: core.Pt(24),
+						return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8,
+							Height:  core.Pt(viewkit.PanelActionSize * core.Points(max(1, cx.Env().FontScale()))),
 							Padding: core.Symmetric(0, 6), CornerRadius: 5, Transition: viewkit.PressMotion,
 							Hover: &core.Style{Background: colors.Hover()}, Active: &core.Style{Background: colors.Pressed()}}
 					},
 					Children: []core.Node{
-						core.Text{Content: fmt.Sprintf("%d", hit.Line), Style: core.Style{Width: core.Pt(42), TextAlign: core.TextAlignEnd,
+						core.Text{Content: fmt.Sprintf("%d", hit.Line), Style: core.Style{Width: core.Pt(42 * core.Points(max(1, cx.Env().FontScale()))), TextAlign: core.TextAlignEnd,
 							FontFamily: viewkit.MonoFont(), FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
 						core.Text{Content: hit.Text, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 							Style:     core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontFamily: viewkit.MonoFont(), FontSize: 11},
@@ -101,8 +106,13 @@ func (a *app) fileSearchDialog() core.Node {
 				core.Text{Content: apptext.T("范围：最多 %d 个索引文件，每文件前 %d 处、总计前 %d 处匹配。跳过大于 %d MB、二进制或无法读取的文件；请缩小关键词或改用文件内查找。", fileIndexMax, fileSearchPerFile, fileSearchMaxHits, fileSearchMaxBytes>>20),
 					TestID: "file-search-scope", Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)}}
 			if len(rows) > 0 {
-				body = append(body, a.scrollStashFor("fileSearchDialog:1").Bind(cx, core.Scroll{Style: core.Style{MaxHeight: core.Pt(400)}, Children: []core.Node{
-					core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: rows}}}))
+				body = append(body, core.List{Count: func() int { return len(rows) }, Key: func(i int) any { return keys[i] },
+					Viewport: core.ListViewportParent, Gap: 1,
+					// File headings also include vertical padding and a top margin.
+					EstimatedSize: viewkit.PanelRowHeight * core.Points(max(1, cx.Env().FontScale())),
+					Row: func(_ *core.Scope, row core.ListRow) core.Node {
+						return core.Dynamic(func(*core.Scope) core.Node { return rows[row.Index()] })
+					}})
 			}
 
 			return ui.Dialog{
@@ -110,14 +120,19 @@ func (a *app) fileSearchDialog() core.Node {
 				OnOpenChange: func(open bool, _ base.Reason) { a.fileSearchOpen.Set(open) },
 				Title:        apptext.T("在文件中搜索"),
 				TestID:       "file-search",
-				Style:        core.Style{Width: a.dialogWidth(), MaxHeight: core.Pt(620)},
-				Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+				StyleFunc: func() core.Style {
+					return core.Style{Width: a.dialogWidth(), MaxHeight: dialogHeight(cx, 620)}
+				},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 						core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{input.Place()}},
 						ui.Button{Text: apptext.T("搜索"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "file-search-go",
 							OnPress: a.runFileSearch},
 					}},
-					core.View{Style: core.Style{Gap: 6}, Children: body},
+					a.scrollStashFor("fileSearchDialog:1").Bind(cx, core.Scroll{TestID: "file-search-results",
+						Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+							core.View{Style: core.Style{Gap: 6, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: body},
+						}}),
 				}}},
 				Footer: []core.Node{
 					ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "file-search-close",

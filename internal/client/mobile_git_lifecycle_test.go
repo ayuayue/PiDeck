@@ -3,9 +3,62 @@ package client
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"example.com/pideck/internal/remotewire"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func TestMobileGitProgressFollowsActionAndRefresh(t *testing.T) {
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	t.Setenv("PIDECK_V2_LANG", "zh-CN")
+	client, reads := newSessionReadServer(t)
+	var a *mobileApp
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newMobileApp(cx)
+		a.client = client
+		return a.gitSheet()
+	}, nsgotest.Size(420, 760), nsgotest.ManualFrames())
+	repo := remotewire.Git{IsRepo: true, Branch: "main"}
+	screen.Post(func() { a.openGit("/project", "Project"); a.gitMsg.Set("keep this draft") })
+	screen.WaitFor("text:正在读取仓库…", 5*time.Second)
+	nextSessionRead(t, reads).reply <- sessionReadReply{status: http.StatusOK, body: repo}
+	draft := screen.WaitFor("id:mobile-git-message", 5*time.Second)
+	screen.Press("id:mobile-git-fetch")
+	action := nextSessionRead(t, reads)
+	if action.path != "/api/git/sync" {
+		t.Fatalf("Git request = %q, want /api/git/sync", action.path)
+	}
+	mark := screen.WaitFor("id:mobile-git-progress", 5*time.Second)
+	angle := mark.Animated.Rotate
+	screen.Advance(200 * time.Millisecond)
+	if got := screen.Find("id:mobile-git-progress"); got.Animated.Rotate == angle {
+		t.Fatalf("Git activity did not rotate: angle=%v", got.Animated.Rotate)
+	}
+	if got := screen.Find("id:mobile-git-message"); got.ID != draft.ID || got.Text != "keep this draft" {
+		t.Fatalf("Git activity replaced the input or changed its draft: id=%v text=%q", got.ID, got.Text)
+	}
+	action.reply <- sessionReadReply{status: http.StatusOK}
+	screen.WaitFor("text:正在读取仓库…", 5*time.Second)
+	refresh := nextSessionRead(t, reads)
+	if refresh.path != "/api/git" {
+		t.Fatalf("Git refresh = %q, want /api/git", refresh.path)
+	}
+	if got := screen.Find("id:mobile-git-progress"); got.ID != mark.ID {
+		t.Fatal("Git activity remounted between the action and refresh")
+	}
+	refresh.reply <- sessionReadReply{status: http.StatusOK, body: repo}
+	screen.WaitForGone("id:mobile-git-progress", 5*time.Second)
+	screen.Press("id:mobile-git-fetch")
+	failed := nextSessionRead(t, reads)
+	screen.WaitFor("id:mobile-git-progress", 5*time.Second)
+	failed.reply <- sessionReadReply{status: http.StatusBadRequest, body: map[string]string{"error": "fixture fetch failed"}}
+	screen.WaitForGone("id:mobile-git-progress", 5*time.Second)
+	if got := a.notice.GetUntracked(); got != "fixture fetch failed" {
+		t.Fatalf("Git failure notice = %q", got)
+	}
+}
 
 func TestMobileGitReadKeepsProjectVisit(t *testing.T) {
 	for _, navigation := range []string{"project", "reopen", "connection"} {

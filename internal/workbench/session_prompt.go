@@ -40,14 +40,14 @@ func (a *app) planRequest(text string) string {
 	return planPrompt(text)
 }
 
-// submitTurn starts a turn, asking for a plan when plan is true.
-func (a *app) submitTurn(s *session, text string, images []remotewire.Image, plan bool) {
-	if s == nil || s.deleting || s.agentStopping || s.historyLoading || s.busyNow() || a.byID[s.ID] != s {
-		return
+// submitTurn starts a turn and returns its ID, or an empty ID if no turn started.
+func (a *app) submitTurn(s *session, text string, images []remotewire.Image, plan bool) string {
+	if s == nil || s.deleting || s.agentStopping || s.historyLoading || s.resourcesReloading() || s.busyNow() || a.byID[s.ID] != s {
+		return ""
 	}
 	if ws := a.workspaceFor(s.Target, s.WS); ws != nil && !a.projectTrusted(ws) {
 		a.askTrust(ws, func() { a.submitTurn(s, text, images, plan) })
-		return
+		return ""
 	}
 	a.fixTab(s.ID)
 	s.cancelPrewarm()
@@ -63,13 +63,17 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 		}
 		a.bumpSessionUI(s)
 	}
+	pending := &pendingTurnPrompt{turnID: fmt.Sprintf("t%d", a.cx.Now().UnixNano())}
 	a.cx.Batch(func() {
 		a.nameFromFirstPrompt(s, original)
-		pending := &pendingTurnPrompt{turnID: fmt.Sprintf("t%d", a.cx.Now().UnixNano())}
 		s.pendingPrompt = pending
+		model := ""
+		if s.backend != "acp" {
+			model = s.model.GetUntracked().ID
+		}
 		s.turns.Update(func(ts []turn) []turn {
 			return append(ts, turn{ID: pending.turnID, Prompt: original, Images: images, Status: chat.Running, Start: a.cx.Now(),
-				Model: s.model.GetUntracked().ID, Plan: plan, Goal: goal})
+				Model: model, Plan: plan, Goal: goal, preparingPrompt: s.personaID != "" || plan})
 		})
 		s.status.Set(statusStarting)
 		s.runningSig.Set(true)
@@ -81,6 +85,7 @@ func (a *app) submitTurn(s *session, text string, images []remotewire.Image, pla
 	a.emit(eventTurnStart, appEvent{Session: s, Data: map[string]string{
 		"plan": fmt.Sprintf("%t", plan), "backend": s.backend, "prompt": viewkit.FirstLine(original, 200),
 	}})
+	return pending.turnID
 }
 
 // pendingTurnPrompt owns preparation and startup until the prompt is sent.
@@ -113,7 +118,9 @@ func (a *app) prepareTurnPrompt(s *session, pending *pendingTurnPrompt, text str
 			source = strings.TrimSpace(strings.TrimPrefix(source, piPlanModeMarker))
 		}
 		s.turns.Update(func(ts []turn) []turn {
-			ts[len(ts)-1].sourcePrompt = source
+			t := &ts[len(ts)-1]
+			t.sourcePrompt = source
+			t.preparingPrompt = false
 			return ts
 		})
 		a.ensureEngine(s, func() {
@@ -270,7 +277,7 @@ func (a *app) stop(s *session) {
 	}
 	// A goal the user stops waits for them: it is not the agent failing.
 	if modeOn(s, modeGoal) && s.goalPaused != nil {
-		s.goalPauseReason = goalPauseDetail("cancelled", "", s.goalRounds)
+		s.goalPauseReason = goalPauseDetail("cancelled")
 		s.goalPaused.Set(true)
 		a.bumpSessionUI(s)
 	}
@@ -345,7 +352,7 @@ func (a *app) compactWithInstructions(s *session, instructions string) {
 		}
 		c := s.engine
 		s.status.Set(statusWaiting)
-		s.notice.Set("正在压缩上下文…")
+		s.notice.Set(apptext.T("正在压缩上下文…"))
 		go func() {
 			var res struct {
 				TokensBefore   int `json:"tokensBefore"`

@@ -82,7 +82,7 @@ func (a *app) drawerFiles() core.Node {
 			}
 			return colors.Faint()
 		}
-		list := core.Each(a.files.nodes.Get, func(n fileNode) string { return n.Path }, func(cx *core.Scope, n func() fileNode, _ func() int) core.Node {
+		renderRow := func(cx *core.Scope, n func() fileNode) core.Node {
 			node := n()
 			row := core.View{
 				OnPress: func(core.PressEvent) {
@@ -161,7 +161,28 @@ func (a *app) drawerFiles() core.Node {
 					return nil
 				}),
 			}}
-		})
+		}
+		key := func(n fileNode) string {
+			if n.Dir {
+				return "dir:" + n.Path
+			}
+			return "file:" + n.Path
+		}
+		list := core.List{
+			Count:    func() int { return len(a.files.nodes.Get()) },
+			Key:      func(i int) any { return key(a.files.nodes.Get()[i]) },
+			Viewport: core.ListViewportParent, Gap: 4,
+			EstimatedSize: viewkit.PanelRowHeight * core.Points(max(1, cx.Env().FontScale())),
+			Row: func(cx *core.Scope, row core.ListRow) core.Node {
+				return core.Each(func() []fileNode {
+					nodes := a.files.nodes.Get()
+					i := row.Index()
+					return nodes[i : i+1]
+				}, key, func(cx *core.Scope, n func() fileNode, _ func() int) core.Node {
+					return renderRow(cx, n)
+				})
+			},
+		}
 		search := core.Input{Value: a.filesQuery.Get, OnChange: a.filesQuery.Set, Placeholder: apptext.T("筛选文件…"),
 			Label: apptext.T("筛选文件"), TestID: "files-search",
 			Style: core.Style{Height: core.Pt(viewkit.PanelFieldHeight), Padding: core.Symmetric(0, 12), CornerRadius: 8,
@@ -226,7 +247,7 @@ func (a *app) drawerFiles() core.Node {
 			core.Show{When: func() bool { return a.files.scope.Get() == "session" }, Then: func(cx *core.Scope) core.Node { return a.sessionFiles(cx, s, root) }},
 			core.Show{When: func() bool { return a.files.scope.Get() != "session" }, Then: func(cx *core.Scope) core.Node {
 				return a.scrollStashFor("drawerFiles:1").Bind(cx, core.Scroll{TestID: "files-scroll", Style: ui.FillRest, Children: []core.Node{
-					core.View{Style: core.Style{Gap: 4, Padding: core.Edges{Bottom: 20, Right: 2, Left: 2}}, Children: []core.Node{
+					core.View{Style: core.Style{Gap: 4, Padding: core.Edges{Bottom: 20, Right: viewkit.PanelInset, Left: 2}}, Children: []core.Node{
 						core.Show{When: func() bool { return strings.TrimSpace(a.filesQuery.Get()) != "" }, Then: func(*core.Scope) core.Node { return core.Dynamic(func(*core.Scope) core.Node { return hits() }) }},
 						core.Show{When: func() bool { return strings.TrimSpace(a.filesQuery.Get()) == "" }, Then: func(*core.Scope) core.Node {
 							return core.Group{

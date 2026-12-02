@@ -5,6 +5,7 @@ package workbench
 import (
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -39,6 +40,7 @@ func draftToolFixture(t *testing.T) (*nsgotest.App, *app, *session) {
 			core.View{Style: core.Style{FlexGrow: 1}},
 			ui.Input{Value: s.draft.Get, OnChange: s.draft.Set, Label: "Draft", TestID: "draft-tool-input"},
 			a.composerToolsMenu(s, s.toolsOpen),
+			a.composerFooter(s)(cx),
 			a.promptTemplateDialog(), a.translationDialog(),
 		}}
 	}, nsgotest.Size(1100, 760))
@@ -54,14 +56,21 @@ func TestDraftToolsMenuAppliesModelResult(t *testing.T) {
 		t.Run(tool.name, func(t *testing.T) {
 			screen, a, s := draftToolFixture(t)
 			called := make(chan string, 1)
+			held := make(chan struct{})
+			release := sync.OnceFunc(func() { close(held) })
+			defer release()
 			a.llmFn = func(name, system, prompt string, max int) (string, error) {
 				called <- name
+				<-held
 				return "model result", nil
 			}
 			screen.Type("id:draft-tool-input", "original draft")
 			screen.Press("id:composer-tools")
 			screen.Press("id:" + tool.action)
+			screen.WaitFor("id:composer-operation-progress", 5*time.Second)
+			release()
 			screen.WaitUntil(5*time.Second, func() bool { return s.draft.GetUntracked() == tool.want })
+			screen.WaitForGone("id:composer-operation-progress", 5*time.Second)
 			select {
 			case got := <-called:
 				if got != tool.name {

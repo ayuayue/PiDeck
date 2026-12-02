@@ -130,27 +130,17 @@ func alertSource(kind, choice string, custom []byte) (string, []byte) {
 	return alerts.Default(kind), nil
 }
 
-// loadCustomSound reads the imported file, if the config names one, so an
-// alert plays its bytes instead of touching the disk on the UI thread.
-// A file that cannot be read is dropped from the config rather than
-// blocking startup.
-func (a *app) loadCustomSound() {
-	a.customSound = nil
-	a.customSoundFor = ""
-	name := strings.TrimSpace(a.cfg.SoundCustom)
-	if name == "" || a.dataDir == "" {
-		return
+// readCustomSound prepares the imported bytes for alerts without graph work.
+func readCustomSound(dataDir, name string) []byte {
+	name = strings.TrimSpace(name)
+	if name == "" || dataDir == "" {
+		return nil
 	}
-	data, err := os.ReadFile(filepath.Join(a.dataDir, alertSoundDir, filepath.Base(name)))
+	data, err := os.ReadFile(filepath.Join(dataDir, alertSoundDir, filepath.Base(name)))
 	if err != nil || len(data) == 0 || len(data) > maxAlertSound {
-		a.cfg.SoundCustom = ""
-		if a.st != nil {
-			a.st.edit(func(c *config) { c.SoundCustom = "" })
-		}
-		return
+		return nil
 	}
-	a.customSound = data
-	a.customSoundFor = name
+	return data
 }
 
 // pickAlertSound asks for an audio file and imports it, then leaves the

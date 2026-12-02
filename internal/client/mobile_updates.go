@@ -3,6 +3,7 @@ package client
 import (
 	"example.com/pideck/internal/appinfo"
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -38,16 +39,24 @@ func (a *mobileApp) appAccessSection(cx *core.Scope, browser bool) core.Node {
 				ui.Text(apptext.T("应用更新"), 12, ui.Semibold, colors.Text),
 				ui.Text(apptext.T("当前版本：%s", mobileAppVersion()), 11, ui.Regular, colors.Muted),
 			}},
-			ui.Button{Text: apptext.T("检查更新"), Icon: lucide.RefreshCw, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+			viewkit.WrappingButton(ui.Button{Text: apptext.T("检查更新"), Icon: lucide.RefreshCw, Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 				TestID: "mobile-check-updates", Disabled: func() bool { return !canCheck() || active() },
 				OnPress: func() {
 					if canCheck() && !active() {
 						updater.Check(cx)
 					}
-				}},
+				}}),
 		}},
-		core.Text{ContentFunc: func() string { return mobileUpdateHint(state()) }, TestID: "mobile-update-status",
-			Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Muted)},
+		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+			core.Show{When: func() bool {
+				s := state()
+				return (s.Phase == updater.PhaseDownloading && s.Total <= 0) || s.Phase == updater.PhaseInstalling
+			}, Then: func(*core.Scope) core.Node {
+				return viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, func() string { return mobileUpdateHint(state()) }, "mobile-update-activity", nil)
+			}},
+			core.Text{ContentFunc: func() string { return mobileUpdateHint(state()) }, TestID: "mobile-update-status",
+				Style: core.Style{FontSize: 11, LineHeight: 16, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Muted)},
+		}},
 		core.Show{When: func() bool { s := state(); return s.Phase == updater.PhaseDownloading && s.Total > 0 },
 			Then: func(*core.Scope) core.Node {
 				return ui.Progress{Value: func() float32 { return float32(state().Fraction() * 100) }, Label: apptext.T("正在下载更新…"), TestID: "mobile-update-progress"}

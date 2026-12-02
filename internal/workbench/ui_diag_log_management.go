@@ -70,7 +70,10 @@ func (b *diagBrowser) managementView(cx *core.Scope) core.Node {
 				OnPress: func() { b.manage.Set(false) }},
 		}},
 		ui.Text(apptext.T("日志保存在本机，自动轮转。启动参数已脱敏，不记录对话正文；会话使用匿名关联码。"), 11, ui.Regular, colors.Muted),
-		core.View{TestID: "diag-log-management-feedback", Style: core.Style{MinHeight: core.Pt(34), JustifyContent: core.JustifyCenter}, Children: []core.Node{
+		core.View{TestID: "diag-log-management-feedback", Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(34)}, Children: []core.Node{
+			core.Show{When: b.busy.Get, Then: func(*core.Scope) core.Node {
+				return viewkit.ActivityIndicator(viewkit.PanelMicroSize, func() string { return apptext.T("正在处理日志…") }, "diag-log-manage-progress", b.a.reduceEffects.Get)
+			}},
 			core.Text{ContentFunc: func() string {
 				if b.busy.Get() {
 					return apptext.T("正在处理日志…")
@@ -89,7 +92,7 @@ func (b *diagBrowser) managementView(cx *core.Scope) core.Node {
 				} else if b.notice.Get() != "" {
 					tone = colors.Up()
 				}
-				return core.Style{FontSize: 12, LineHeight: 18, Color: tone}
+				return core.Style{FontSize: 12, LineHeight: 18, Color: tone, MinWidth: core.Pt(0), FlexShrink: 1}
 			}},
 		}},
 		core.Scroll{TestID: "diag-log-management-actions", Style: ui.FillRest, Children: []core.Node{

@@ -503,6 +503,16 @@ func (a *mobileApp) disconnectWith(message string) {
 	a.stateLoading = false
 	a.transcriptLoading = false
 	a.modeBusy.Set(false)
+	a.stopping.Set(false)
+	a.initPreparing.Set(false)
+	a.optionsSaving.Set(false)
+	a.manageBusy.Set(false)
+	a.manageErr.Set("")
+	a.actionID.Set("")
+	a.renameID.Set("")
+	a.deleteID.Set("")
+	a.addOpen.Set(false)
+	a.removePath.Set("")
 	a.refreshing.Set(false)
 	a.connected.Set(false)
 	a.active.Set("")

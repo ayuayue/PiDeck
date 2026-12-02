@@ -177,7 +177,7 @@ jobs:
         run: |
           test -x "$JAVA_HOME_17_X64/bin/javac"
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0'
 
       # Rebuild the selected NSGo version's Java runtime before packaging.
       # Without a keystore it signs with a debug key, which cannot update an

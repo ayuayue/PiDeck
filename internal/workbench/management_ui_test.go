@@ -39,7 +39,7 @@ func managementFixture(t *testing.T, pane string, width core.Points, dark bool) 
 			{ID: "review", Name: "每日巡检", Prompt: "检查产品问题", Cron: "0 9 * * *", Backend: "pi", Enabled: true},
 			{ID: "summary", Name: "生成工作总结", Prompt: "汇总进展", Cron: "0 18 * * *", Backend: "pi", Enabled: false},
 		}
-		a.favorites = []favoriteEntry{{ID: "long", Kind: favoriteReply, SessionTitle: "排查记录", Prompt: "怎样验证", Text: "# 记录\n\n" + strings.Repeat("需要完整保留的收藏正文。\n", 18) + "末尾证据"}}
+		a.favorites = []favoriteEntry{{ID: "long", Kind: favoriteReply, SessionTitle: "排查记录", Prompt: "怎样验证", Text: "# 记录\n\n" + strings.Repeat("需要完整保留的收藏正文。\n\n", 28) + "末尾证据"}}
 		p, _ := a.pane(pane)
 		p.Set(true)
 		a.activePane.Set(pane)
@@ -69,7 +69,7 @@ func TestManagementPagesUseWorkspaceWidth(t *testing.T) {
 
 func TestManagementPagesCompactLayoutKeepsActions(t *testing.T) {
 	for _, tt := range []struct{ pane, search, action string }{
-		{paneAgents, "agent-search", "agent-save"},
+		{paneAgents, "agent-search", "agent-new"},
 		{paneTasks, "task-search", "task-new"},
 		{paneFavorites, "favorite-search", "favorite-detail-copy-long"},
 	} {
@@ -87,10 +87,10 @@ func TestManagementPagesCompactLayoutKeepsActions(t *testing.T) {
 				t.Fatalf("compact action is clipped or lacks the right inset: %v", bounds)
 			}
 			if tt.pane == paneAgents {
-				view := screen.Find("id:agent-editor-scroll")
-				if view.Content.Height <= view.Bounds().Size.Height {
-					t.Fatal("compact editor did not retain a separately scrollable form")
-				}
+				screen.Press("id:agent-new")
+				screen.WaitFor("id:agent-form", 5*time.Second)
+				dialogInside(t, screen, "id:agent-cancel", 420, 560)
+				dialogInside(t, screen, "id:agent-save", 420, 560)
 			}
 		})
 	}
@@ -122,6 +122,17 @@ func TestFavoritesManagementPreviewAndWindow(t *testing.T) {
 			if got := screen.Clipboard; !strings.HasSuffix(got, "末尾证据") {
 				t.Fatalf("preview copy lost the full body: %q", got)
 			}
+			screen.Press("id:favorite-view-long")
+			screen.WaitFor("id:favorite-full-detail", 5*time.Second)
+			body := screen.Find("id:favorite-full-scroll")
+			if body.Content.Height <= body.Bounds().Size.Height {
+				t.Fatal("full favorite should scroll within the dialog")
+			}
+			screen.Scroll("id:favorite-full-scroll", body.Content.Height)
+			screen.WaitFor("id:favorite-full-scroll >> text:末尾证据", 5*time.Second)
+			screen.Press("id:favorite-full-close")
+			screen.WaitForGone("id:favorite-full-detail", 5*time.Second)
+			screen.Find("id:favorite-detail-long")
 			screen.Post(func() {
 				a.favMu.Lock()
 				for i := 0; i < 300; i++ {

@@ -52,7 +52,10 @@ func (a *app) dropFiles(s *session, uris []string) {
 	done := make(chan struct{})
 	s.dropTail = done
 	s.dropPending.Set(s.dropPending.GetUntracked() + 1)
-	ctx := a.cx.Context()
+	ctx := a.lifetime
+	if ctx == nil {
+		ctx = a.cx.Context()
+	}
 	go func() {
 		defer close(done)
 		if previous != nil {

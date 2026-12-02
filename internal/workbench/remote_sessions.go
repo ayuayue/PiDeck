@@ -125,6 +125,10 @@ func (h *remoteHost) sessionPrompt(w http.ResponseWriter, r *http.Request, id st
 			failure = errors.New(apptext.T("这个项目还没有在电脑上被信任"))
 			return
 		}
+		if s.resourcesReloading() {
+			failure = errors.New(apptext.T("先等这一轮结束"))
+			return
+		}
 		// pi's built-in compact command is a separate RPC, not a prompt.
 		// ACP agents receive their own slash commands unchanged below.
 		if fields := strings.Fields(text); s.backend != "acp" && len(fields) > 0 && fields[0] == "/compact" {

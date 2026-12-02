@@ -33,9 +33,6 @@ const (
 	deliveryParallel = "parallel"
 )
 
-// goalMaxRounds bounds a goal before it pauses for the user.
-const goalMaxRounds = 12
-
 // goalDoneMark ends a goal's final answer.
 const goalDoneMark = "目标已完成"
 
@@ -190,18 +187,7 @@ const (
 )
 
 // goalNext decides what follows a goal turn.
-func goalNext(s *session, status, answer string, rounds int) goalState {
-	if s == nil {
-		return goalBlockedState
-	}
-	return goalNextFor(modeOf(s), status, answer, rounds)
-}
-
-// goalNextFor is goalNext's decision, apart from the session.
-func goalNextFor(mode, status, answer string, rounds int) goalState {
-	if mode != modeGoal {
-		return goalBlockedState
-	}
+func goalNext(status, answer string) goalState {
 	if status != "completed" {
 		return goalBlockedState
 	}
@@ -210,9 +196,6 @@ func goalNextFor(mode, status, answer string, rounds int) goalState {
 		return goalFinishedState
 	}
 	if last == goalBlockedMark || strings.HasPrefix(last, goalBlockedMark+"：") || strings.HasPrefix(last, goalBlockedMark+":") {
-		return goalBlockedState
-	}
-	if rounds >= goalMaxRounds {
 		return goalBlockedState
 	}
 	return goalGoOnState
@@ -227,22 +210,17 @@ func goalLastLine(answer string) string {
 	return strings.TrimSpace(answer)
 }
 
-// goalPauseDetail explains why automatic continuation stopped.
-func goalPauseDetail(status, answer string, rounds int) string {
-	if status == "failed" {
+// goalPauseDetail explains a blocked goal. A completed turn blocks only
+// when it ends with the decision marker.
+func goalPauseDetail(status string) string {
+	switch status {
+	case "completed":
+		return apptext.T("需要你的决定：请先回复消息补充信息，再继续推进。")
+	case "failed":
 		return apptext.T("本轮执行失败；可继续重试，或发送消息调整目标。")
-	}
-	if status != "completed" {
+	default:
 		return apptext.T("已停止本轮，目标保留。")
 	}
-	last := goalLastLine(answer)
-	if last == goalBlockedMark || strings.HasPrefix(last, goalBlockedMark+"：") || strings.HasPrefix(last, goalBlockedMark+":") {
-		return apptext.T("需要你的决定：请先回复消息补充信息，再继续推进。")
-	}
-	if rounds >= goalMaxRounds {
-		return apptext.T("已达到 %d 轮上限；继续后重新计数。", goalMaxRounds)
-	}
-	return apptext.T("已暂停自动推进；当前轮次仍会完成。")
 }
 
 // onGoalTurn carries a goal on when a turn ends.
@@ -251,7 +229,8 @@ func (a *app) onGoalTurn(ev appEvent) {
 	if s == nil || modeOf(s) != modeGoal || s.goalText == "" {
 		return
 	}
-	next := goalNext(s, ev.Data["status"], ev.Data["answer"], s.goalRounds)
+	status := ev.Data["status"]
+	next := goalNext(status, ev.Data["answer"])
 	if s.goalPaused.GetUntracked() && next != goalFinishedState {
 		return
 	}
@@ -264,7 +243,7 @@ func (a *app) onGoalTurn(ev appEvent) {
 		a.toast(ui.ToastSuccess, "目标已完成", "已切回普通模式，可以接着聊。")
 		a.emit(eventPlanFinished, appEvent{Session: s, Data: map[string]string{"status": "finished", "mode": modeGoal}})
 	case goalBlockedState:
-		s.goalPauseReason = goalPauseDetail(ev.Data["status"], ev.Data["answer"], s.goalRounds)
+		s.goalPauseReason = goalPauseDetail(status)
 		s.goalPaused.Set(true)
 		a.bumpSessionUI(s)
 		a.toast(ui.ToastInfo, "目标已暂停", s.goalPauseReason)
@@ -299,9 +278,6 @@ func (a *app) resumeGoal(s *session) {
 	if s == nil || modeOf(s) != modeGoal || s.goalText == "" || !s.goalPaused.GetUntracked() {
 		return
 	}
-	if !s.busyNow() && s.goalRounds >= goalMaxRounds {
-		s.goalRounds = 0
-	}
 	s.goalPauseReason = ""
 	s.goalPaused.Set(false)
 	a.bumpSessionUI(s)
@@ -326,7 +302,7 @@ func (a *app) pauseFailedGoal(s *session) {
 	if !modeOn(s, modeGoal) {
 		return
 	}
-	s.goalPauseReason = goalPauseDetail("failed", "", s.goalRounds)
+	s.goalPauseReason = goalPauseDetail("failed")
 	s.goalPaused.Set(true)
 	a.bumpSessionUI(s)
 }
@@ -356,11 +332,19 @@ func deliveryFor(backend, chosen string) string {
 	return deliverySteer
 }
 
+// waitingForAnswer blocks draft submission while the session needs an answer.
+func (s *session) waitingForAnswer() bool {
+	if s.uiSeq != nil {
+		s.uiSeq.Get()
+	}
+	return s.planWaiting || s.showingAsk() != nil
+}
+
 // send submits the draft: a prompt when idle, a steer or follow-up when
 // busy, a picture in image mode.
 func (a *app) send() {
 	s := a.active()
-	if s == nil || s.filesLoading() {
+	if s == nil || s.waitingForAnswer() || s.filesLoading() || s.resourcesReloading() {
 		return
 	}
 	if s.commitDraft != nil && s.commitDraft(func() {
@@ -382,7 +366,7 @@ func (a *app) send() {
 // sendDraft sends the draft with one delivery behavior, "" for the
 // session's chosen one.
 func (a *app) sendDraft(s *session, behavior string) {
-	if s == nil || s.filesLoading() {
+	if s == nil || s.waitingForAnswer() || s.filesLoading() || s.resourcesReloading() {
 		return
 	}
 	if s.commitDraft != nil && s.commitDraft(func() { a.sendDraft(s, behavior) }) {
@@ -668,6 +652,7 @@ func (a *app) switchBackend(s *session, backend, presetID string, lookup func() 
 			c, pending := s.engine, s.piStarting
 			s.engine, s.piStarting = nil, nil
 			s.starting = false
+			s.phase.Set(phaseIdle)
 			go func() {
 				if c == nil && pending != nil {
 					c = <-pending

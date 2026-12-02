@@ -322,16 +322,18 @@ func (a *app) paneHeader(title, summary string, actions ...core.Node) core.Node 
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		_ = a.langRev.Get()
-		return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 12, Height: core.Pt(56),
-			Padding: core.Edges{Left: 20, Right: 16}, FlexShrink: 0,
+		return core.View{TestID: "pane-header", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 12, MinHeight: core.Pt(56),
+			Padding: core.Edges{Top: 6, Bottom: 6, Left: 20, Right: 16}, FlexShrink: 0,
 			Borders: core.Edges{Bottom: 1}, BorderColors: core.EdgeColors{Bottom: colors.Line()}}, Children: []core.Node{
-			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-				ui.Text(apptext.T(title), 14, ui.Semibold, colors.Text),
+			core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, FlexBasis: core.Pct(35), MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
+				ui.Tooltip{Text: apptext.T(title), Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)}, Trigger: core.Text{
+					Content: apptext.T(title), TestID: "pane-header-title", MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Text)}},
 				core.Text{Content: apptext.T(summary), MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 					Style: core.Style{FontSize: 11.5}, StyleFunc: ui.Colored(colors.Muted)},
 			}},
-			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexShrink: 0},
-				Children: actions},
+			core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, JustifyContent: core.JustifyEnd,
+				Gap: 6, FlexShrink: 1, MaxWidth: core.Pct(100)}, Children: actions},
 		}}
 	})
 }

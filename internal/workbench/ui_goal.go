@@ -42,7 +42,7 @@ func (a *app) goalStrip(s *session) core.Node {
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, FlexGrow: 1}, Children: []core.Node{
 					ui.Icon(lucide.Target, viewkit.PanelDetailIconSize, tint),
 					ui.Text(phase, viewkit.PanelTextSize, ui.Semibold, tint),
-					ui.Text(apptext.T("%d/%d 轮", s.goalRounds, goalMaxRounds), viewkit.PanelCaptionSize, ui.Regular, colors.Muted),
+					ui.Text(apptext.T("第 %d 轮", s.goalRounds), viewkit.PanelCaptionSize, ui.Regular, colors.Muted),
 				}},
 				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
 					action,

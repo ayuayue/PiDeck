@@ -80,7 +80,7 @@ func TestTaskFormFitsCompactWindow(t *testing.T) {
 				}
 			}
 			assertInside("id:task-save")
-			for _, selector := range []string{"id:task-field-name", "id:task-field-cron", "id:task-field-timeout"} {
+			for _, selector := range []string{"id:task-field-name", "id:task-schedule-frequency", "id:task-schedule-hour", "id:task-schedule-minute", "id:task-field-timeout"} {
 				assertInside(selector)
 				if got := screen.Find(selector).Bounds().Size.Width; got < 64 {
 					t.Fatalf("%s width = %v, too narrow to edit", selector, got)
@@ -123,5 +123,42 @@ func TestTaskFormFitsCompactWindow(t *testing.T) {
 			screen.Key("Escape")
 			screen.WaitUntil(5*time.Second, func() bool { return !built.taskFormOpen.GetUntracked() })
 		})
+	}
+}
+
+func TestTaskSchedulePicker(t *testing.T) {
+	screen, a := taskFormFixture(t, 960, 640, 1, false)
+	choose := func(id string, option int) {
+		t.Helper()
+		screen.Press("id:" + id)
+		selector := fmt.Sprintf("id:%s-%d", id, option)
+		screen.WaitFor(selector, 5*time.Second)
+		screen.Press(selector)
+	}
+	choose("task-schedule-frequency", 3)
+	choose("task-schedule-weekday", 5)
+	choose("task-schedule-hour", 8)
+	choose("task-schedule-minute", 7)
+	if got := a.taskCron.GetUntracked(); got != "7 8 * * 5" {
+		t.Fatalf("weekly schedule = %q, want Friday 08:07", got)
+	}
+	choose("task-schedule-frequency", 5)
+	screen.WaitFor("id:task-field-cron", 5*time.Second)
+	screen.Clear("id:task-field-cron")
+	screen.Type("id:task-field-cron", "0 9 * * *")
+	if field := screen.Find("id:task-field-cron"); !field.Focused || field.Text != "0 9 * * *" {
+		t.Fatalf("typing a supported schedule changed editing modes: %+v", field)
+	}
+	screen.Press("id:task-cancel")
+	screen.WaitForGone("id:task-form", 5*time.Second)
+	const complex = "*/20 7-19 * * mon,thu"
+	screen.Post(func() { a.taskCron.Set(complex); a.taskFormOpen.Set(true) })
+	screen.WaitFor("id:task-field-cron", 5*time.Second)
+	if got := screen.Find("id:task-field-cron").Text; got != complex {
+		t.Fatalf("existing custom schedule = %q, want %q", got, complex)
+	}
+	choose("task-schedule-frequency", 0)
+	if a.taskCron.GetUntracked() != "0 * * * *" || screen.Exists("id:task-schedule-hour") || screen.Exists("id:task-field-cron") {
+		t.Fatalf("hourly picker did not use the minute selector: %q", a.taskCron.GetUntracked())
 	}
 }

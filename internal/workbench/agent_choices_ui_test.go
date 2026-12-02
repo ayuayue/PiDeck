@@ -50,6 +50,7 @@ func agentChoicesUIFixture(t *testing.T, control string) (*nsgotest.App, *app) {
 
 func TestAgentChoicesManagerRefreshKeepsForm(t *testing.T) {
 	screen, a := agentChoicesUIFixture(t, "manager")
+	screen.Press("id:agent-filter-custom")
 	screen.WaitFor("id:agent-edit-custom", 5*time.Second)
 	// Editing uses the displayed snapshot, even if its source has gone away.
 	if err := os.Remove(a.customAgentsFile()); err != nil {
@@ -64,7 +65,7 @@ func TestAgentChoicesManagerRefreshKeepsForm(t *testing.T) {
 	beforeID, beforeText := before.ID, before.Text
 	writeAgentChoice(t, a, "Custom two")
 	screen.Post(func() { a.bumpAgentRev() })
-	screen.WaitFor(`text:"Custom two"`, 5*time.Second)
+	screen.WaitFor(`id:agent-select-custom >> text:"Custom two"`, 5*time.Second)
 	field := screen.Find("id:agent-field-prompt")
 	if field.ID != beforeID || field.Text != beforeText || !field.Focused {
 		t.Fatalf("refresh disturbed form: id=%v want=%v text=%q want=%q focused=%t", field.ID, beforeID, field.Text, beforeText, field.Focused)
@@ -81,18 +82,54 @@ func TestAgentChoicesManagerRefreshKeepsForm(t *testing.T) {
 
 func TestAgentChoicesManagerSaveRefreshesList(t *testing.T) {
 	screen, a := agentChoicesUIFixture(t, "manager")
+	screen.Press("id:agent-filter-custom")
 	screen.WaitFor("id:agent-edit-custom", 5*time.Second)
-	screen.Type("id:agent-field-id", "helper")
+	screen.Press("id:agent-new")
+	screen.WaitFor("id:agent-form", 5*time.Second)
+	canceledID := a.agentEditKey.GetUntracked()
+	screen.Type("id:agent-field-name", "Discarded draft")
+	screen.Press("id:agent-cancel")
+	screen.WaitForGone("id:agent-form", 5*time.Second)
+	if list := a.customAgents(); len(list) != 1 || list[0].ID != "custom" {
+		t.Fatalf("cancel wrote a draft: %+v", list)
+	}
+	screen.Press("id:agent-new")
+	screen.WaitFor("id:agent-form", 5*time.Second)
+	id := a.agentEditKey.GetUntracked()
+	if id == "" || id == canceledID || screen.Exists("id:agent-field-id") || screen.Find("id:agent-field-name").Text != "" {
+		t.Fatalf("new draft did not get a fresh hidden ID: %q after %q", id, canceledID)
+	}
 	screen.Type("id:agent-field-name", "Helper")
 	screen.Type("id:agent-field-prompt", "Check first")
 	screen.Press("id:agent-save")
-	screen.WaitFor("id:agent-edit-helper", 5*time.Second)
-	screen.WaitUntil(5*time.Second, func() bool { return !a.agentWriting.GetUntracked() })
-	if got := screen.Find("id:agent-field-id").Text; got != "" {
-		t.Fatalf("saved form kept id %q", got)
+	screen.WaitForGone("id:agent-form", 5*time.Second)
+	screen.WaitFor("id:agent-edit-"+id, 5*time.Second)
+	screen.Press("id:agent-edit-" + id)
+	screen.WaitFor("id:agent-form", 5*time.Second)
+	screen.Clear("id:agent-field-name")
+	screen.Type("id:agent-field-name", "Renamed helper")
+	screen.Press("id:agent-save")
+	screen.WaitForGone("id:agent-form", 5*time.Second)
+	for _, p := range a.customAgents() {
+		if p.ID == id && p.Name == "Renamed helper" && p.Prompt == "Check first" {
+			return
+		}
 	}
-	if list := a.customAgents(); len(list) != 2 || list[1].ID != "helper" || list[1].Prompt != "Check first" {
-		t.Fatalf("custom agents = %+v", list)
+	t.Fatalf("renamed agent did not keep its ID and prompt: %+v", a.customAgents())
+}
+
+func TestAgentChoicesIncludesPiDeckAssistants(t *testing.T) {
+	screen, _ := agentChoicesUIFixture(t, "manager")
+	for _, tt := range []struct{ id, name, prompt string }{
+		{"pideck-help", "PiDeck 小助手", "Go/NSGo 版 PiDeck 的使用向导"},
+		{"pideck-diagnosis", "PiDeck 问题诊断助手", "设置 → 诊断"},
+	} {
+		screen.Clear("id:agent-search")
+		screen.Type("id:agent-search", tt.id)
+		screen.WaitFor("id:agent-select-"+tt.id, 5*time.Second)
+		screen.Press("id:agent-select-" + tt.id)
+		screen.Find("label:" + tt.name)
+		screen.Find("text:" + tt.prompt)
 	}
 }
 

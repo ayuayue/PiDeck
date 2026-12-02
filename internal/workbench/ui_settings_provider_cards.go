@@ -48,7 +48,7 @@ func (a *app) configuredProviderCards() core.Node {
 			}
 			p, index := entry, i
 			open := func() bool { return a.providerCardOpen.Get() == p.ID }
-			rows = append(rows, core.View{TestID: "provider-card-" + p.ID, Style: core.Style{Gap: 6, Padding: core.All(10), CornerRadius: 8, Margin: core.Edges{Bottom: 4}, MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+			rows = append(rows, core.View{TestID: "provider-card-" + p.ID, NoFocus: true, OnPress: func(core.PressEvent) { a.openProviderWorkspace(p.ID, "models") }, Style: core.Style{Gap: 6, Padding: core.All(10), CornerRadius: 8, Margin: core.Edges{Bottom: 4}, MinWidth: core.Pt(0), FlexShrink: 0, Transition: viewkit.PressMotion}, StyleFunc: func() core.Style {
 				st := core.Style{Hover: &core.Style{Background: colors.Hover()}}
 				if a.providerOpen.Get() && h.embedded.Get() && a.providerID.Get() == p.ID {
 					st.Background = colors.Pressed()
@@ -63,20 +63,18 @@ func (a *app) configuredProviderCards() core.Node {
 					}},
 				}},
 				core.Text{Content: strings.TrimPrefix(endpointHostSuffix(p.BaseURL), " · "), MaxLines: 1, EllipsizeMode: core.EllipsizeMiddle, Style: core.Style{FontSize: viewkit.PanelMicroSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
-				core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 4}, Children: []core.Node{
+				core.View{Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: 0}, Children: []core.Node{
 					ui.IconButton{Icon: lucide.Settings2, Label: apptext.T("连接设置"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-configure-" + p.ID, OnPress: func() { a.openProviderWorkspace(p.ID, "connection") }},
 					ui.IconButton{Icon: lucide.Boxes, Label: apptext.T("管理模型"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-manage-models-" + p.ID, OnPress: func() { a.openProviderWorkspace(p.ID, "models") }},
 					ui.IconButton{Icon: lucide.ChartNoAxesCombined, Label: apptext.T("用量查询"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-usage-" + p.ID, OnPress: func() { a.openProviderWorkspace(p.ID, "usage") }},
 					ui.IconButton{Icon: lucide.Ellipsis, Label: apptext.T("更多供应商操作"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-expand-" + p.ID, OnPress: func() { a.toggleProviderCard(p.ID) }},
 				}},
 				core.Show{When: open, Then: func(cx *core.Scope) core.Node {
-					return core.View{Style: core.Style{Gap: 10}, Children: []core.Node{
-						core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 8}, Children: []core.Node{
-							ui.Button{Text: apptext.T("上移"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-order-up-" + p.ID, Disabled: func() bool { return index == 0 || query != "" }, OnPress: func() { a.moveConfiguredProvider(p.ID, -1) }},
-							ui.Button{Text: apptext.T("下移"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-order-down-" + p.ID, Disabled: func() bool { return index == len(list)-1 || query != "" }, OnPress: func() { a.moveConfiguredProvider(p.ID, 1) }},
-							ui.Button{Text: apptext.T("复制供应商"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-clone-" + p.ID, OnPress: func() { a.cloneConfiguredProvider(p.ID) }},
-							ui.Button{Text: apptext.T("删除供应商"), Size: ui.SizeSmall, Variant: ui.ButtonGhost, TestID: "provider-delete-" + p.ID, OnPress: func() { a.deleteConfiguredProvider(p.ID) }},
-						}},
+					return core.View{Style: core.Style{Direction: core.Row, Gap: 4, FlexShrink: 0}, Children: []core.Node{
+						ui.IconButton{Icon: lucide.ChevronUp, Label: apptext.T("上移"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-order-up-" + p.ID, Disabled: func() bool { return index == 0 || query != "" }, OnPress: func() { a.moveConfiguredProvider(p.ID, -1) }},
+						ui.IconButton{Icon: lucide.ChevronDown, Label: apptext.T("下移"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-order-down-" + p.ID, Disabled: func() bool { return index == len(list)-1 || query != "" }, OnPress: func() { a.moveConfiguredProvider(p.ID, 1) }},
+						ui.IconButton{Icon: lucide.Copy, Label: apptext.T("复制供应商"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, TestID: "provider-clone-" + p.ID, OnPress: func() { a.cloneConfiguredProvider(p.ID) }},
+						ui.IconButton{Icon: lucide.Trash, Label: apptext.T("删除供应商"), Size: viewkit.PanelActionSize, IconSize: viewkit.PanelDetailIconSize, Tint: colors.Danger, TestID: "provider-delete-" + p.ID, OnPress: func() { a.deleteConfiguredProvider(p.ID) }},
 					}}
 				}},
 			}})

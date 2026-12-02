@@ -65,6 +65,10 @@ knob code info down`。
 
 内置主题的视觉方向与对比度要求见[主题说明](THEMES.md)，文字尺寸与阅读层级见[字体规范](TYPOGRAPHY.md)。
 
+## 视频壁纸
+
+设置 → 外观支持选择本机视频或 Wallpaper Engine 视频项目的 `project.json`。在支持最小化状态通知的桌面环境中，窗口最小化时暂停播放，恢复窗口后继续。启用系统低动效或应用内的「减弱动效」时，视频壁纸保持暂停。
+
 ## 插件
 
 设置 → 扩展可启停、查看清单、打开市场或「新建插件…」。清单放在 `plugins/*.json` 或 `plugins/<名称>/plugin.json`，使用 `runtime: "pideck-v2"` 与 `schemaVersion: 2`。
@@ -107,6 +111,6 @@ knob code info down`。
 
 桌面、手机与 Web 支持简体中文、English、繁體中文、日本語、한국어、Русский 和 Français，译文随应用打包。设置 → 通用中的语言选择立即生效；默认跟随系统，不支持的系统语言回退到简体中文。桌面选择保存在 `config.json` 的 `language`，手机选择保存在 `remote.json`。
 
-新增文案使用 `apptext.T("中文源文本")`，同时补齐 `internal/apptext/locales/` 下的 `en-US`、`zh-TW`、`ja-JP`、`ko-KR`、`ru-RU`、`fr-FR` 六份译文。翻译键、占位符与用户可见文案由测试守护，具体贡献要求见[工程规范](../AGENTS.md#46-国际化)。
+贡献应用文案时按统一的源文本、译文和验证要求执行。[国际化规范](CODING-STANDARDS.md#国际化)
 
 NSGo 控件、原生菜单、公式朗读、终端和更新提示的补充译文位于 `locales/{fr,ja,ko,ru,zhhant}/`，通过 NSGo catalog 的包名键覆盖依赖文案，随两个宿主共用的应用语言包加载。修改对应 YAML 后运行 `go generate ./locales`；生成的 Go 文件不手改。

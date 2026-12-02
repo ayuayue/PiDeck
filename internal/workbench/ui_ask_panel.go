@@ -34,8 +34,7 @@ func askFieldStyle(colors ui.Colors) core.Style {
 		BorderWidth: 1, BorderColor: colors.FieldBorder()}
 }
 
-// askPanel draws the request showing, in the composer's place: the card is
-// where the user types, and the composer waits behind it.
+// askPanel draws the request the session is waiting on.
 func (a *app) askPanel(s *session) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = a.askSeq.Get()
@@ -293,7 +292,7 @@ func (a *app) askTextField(s *session, ask *extensionAsk, q askQuestion, state a
 	}
 	submit := func() { a.submitAskField(s, ask) }
 	field := core.Input{Value: func() string { return askText(s, q.ID) },
-		OnChange: func(t string) { a.setAskText(s, q.ID, t) }, Multiline: multiline, AutoFocus: true,
+		OnChange: func(t string) { a.setAskText(s, q.ID, t) }, Multiline: multiline,
 		Placeholder: placeholder, Label: apptext.T("回答"), TestID: "ask-text", Style: askFieldStyle(colors)}
 	field.OnSubmit = func(string) {
 		if !multiline {

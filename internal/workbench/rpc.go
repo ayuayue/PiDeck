@@ -271,6 +271,7 @@ type piClient struct {
 	pending map[string]chan response
 	closed  bool
 
+	resourceReload    *piResourceReload // guarded by mu
 	modelOptionsMu    sync.Mutex
 	modelOptionsReply chan []byte
 	hooks             atomic.Value // hooks
@@ -433,6 +434,11 @@ func (c *piClient) dispatch(line []byte) {
 				ui(req)
 			}
 		}
+	case "extension_error":
+		if c.captureResourceReloadError(line) {
+			return
+		}
+		fallthrough
 	default:
 		var ev piEvent
 		if json.Unmarshal(line, &ev) == nil && ev.Type != "" {

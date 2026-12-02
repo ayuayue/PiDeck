@@ -163,7 +163,7 @@ func (a *app) modelMenu(s *session, open *core.Signal[bool]) core.Node {
 		},
 			Role: core.RoleButton, Label: apptext.T("选择模型"), TestID: "model-picker",
 			StyleFunc: func() core.Style {
-				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Height: core.Pt(26), MinWidth: core.Pt(0), FlexShrink: 1, MaxWidth: core.Pct(100),
+				return core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, MinHeight: core.Pt(26), MinWidth: core.Pt(0), FlexShrink: 1, MaxWidth: core.Pct(100),
 					Padding: core.Symmetric(0, 7), CornerRadius: 6, FocusVisible: ui.FocusRing(cx, -2), Hover: &core.Style{Background: colors.Hover()}}
 			},
 			Children: []core.Node{
@@ -529,13 +529,24 @@ func (a *app) sessionMenuItems(sess func() *session) []core.Node {
 		}
 		return nil
 	}
+	feishu := a.menuRow(a.cx, lucide.Send, "飞书机器人", "", false, func() {
+		a.openPane(paneSettings)
+		a.openSettingsSection("integrations")
+	})
+	feishu.TestID = "session-feishu-settings"
 	return []core.Node{
 		a.menuRow(a.cx, lucide.Pencil, "重命名", "", false, func() { a.askRename(sess()) }),
 		a.menuRow(a.cx, lucide.FileDown, "导出…", "", false, func() { a.openExport(sess()) }),
 		ui.Submenu{Text: apptext.T("整理会话"), Icon: lucide.FolderInput, Back: apptext.T("整理会话"), TestID: "session-organize-menu",
 			Children: []core.Node{
 				a.menuRow(a.cx, lucide.Pin, pinLabel(a, sess), "", false, func() { a.togglePin(sess()) }),
-				a.menuRow(a.cx, lucide.Star, sessionFavoriteLabel(a, sess), "", false, func() { a.toggleSessionFavorite(sess()) }),
+				core.Dynamic(func(cx *core.Scope) core.Node {
+					label, icon := "存入收藏夹", lucide.Star
+					if s := sess(); s != nil && a.isSessionFavorite(s.ID) {
+						label, icon = "移出收藏夹", lucide.StarCheck
+					}
+					return a.menuRow(cx, icon, label, "", false, func() { a.toggleSessionFavorite(sess()) })
+				}),
 				a.menuSeparator(a.cx),
 				a.menuRow(a.cx, lucide.FolderInput, "移动会话到分组", "", false, func() { a.openSessionGroup(sess()) }),
 				a.menuRow(a.cx, lucide.Link, "选择父会话", "", false, func() { a.openSessionLink(sess()) }),
@@ -546,6 +557,7 @@ func (a *app) sessionMenuItems(sess func() *session) []core.Node {
 		ui.Submenu{Text: apptext.T("Agent 控制"), Icon: lucide.Bot, Back: apptext.T("Agent 控制"),
 			TestID: "session-agent-menu", Children: a.sessionRunMenuItems(sess)},
 		a.wechatSessionMenu(sess),
+		feishu,
 		ui.Submenu{Text: apptext.T("复制与位置"), Icon: lucide.Copy, Back: apptext.T("复制与位置"), TestID: "session-location-menu",
 			Children: []core.Node{
 				a.menuRow(a.cx, lucide.Copy, "复制会话 ID", "", false, func() { a.copyText(sess().ID, "会话 ID") }),
@@ -583,14 +595,6 @@ func pinLabel(a *app, sess func() *session) string {
 		return apptext.T("取消置顶会话")
 	}
 	return apptext.T("置顶会话")
-}
-
-// sessionFavoriteLabel names the favorites action for the state.
-func sessionFavoriteLabel(a *app, sess func() *session) string {
-	if a.isSessionFavorite(sess().ID) {
-		return apptext.T("移出收藏夹")
-	}
-	return apptext.T("存入收藏夹")
 }
 
 // menuSeparator is the hairline between groups of items.

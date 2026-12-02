@@ -129,6 +129,6 @@ func (a *app) providerCreateDialog(cx *core.Scope) core.Node {
 		}}}},
 	}, Footer: []core.Node{
 		ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, TestID: "provider-add-cancel", Disabled: saving.Get, OnPress: close},
-		ui.Button{Text: apptext.T("添加并管理模型"), Variant: ui.ButtonPrimary, TestID: "provider-add-save", Disabled: saving.Get, OnPress: save},
+		ui.Button{Text: apptext.T("添加并管理模型"), Variant: ui.ButtonPrimary, TestID: "provider-add-save", Busy: saving.Get, OnPress: save},
 	}}
 }

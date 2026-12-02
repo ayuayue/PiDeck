@@ -247,6 +247,8 @@ func (a *mobileApp) openSession(id, title string) {
 	a.resetSessionFeatures()
 	a.active.Set(id)
 	a.modeBusy.Set(false)
+	a.stopping.Set(false)
+	a.optionsSaving.Set(false)
 	a.activeTitle.Set(title)
 	a.messages.Set(nil)
 	a.running.Set(false)
@@ -277,6 +279,8 @@ func (a *mobileApp) closeSession() {
 	a.resetSessionFeatures()
 	a.active.Set("")
 	a.modeBusy.Set(false)
+	a.stopping.Set(false)
+	a.optionsSaving.Set(false)
 	a.transcriptLoading = false
 	a.messages.Set(nil)
 	a.running.Set(false)

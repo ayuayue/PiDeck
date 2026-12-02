@@ -17,15 +17,16 @@ import (
 // the skill was not installed by this run.
 var pideckSkillPath string
 
-func installBundledSkills() {
+func installBundledSkills() string {
 	dir := piConfigDir()
 	if dir == "" {
-		return
+		return ""
 	}
 	writeBundledSkill(filepath.Join(dir, "skills", "mcp-setup"), assets.SkillMCPSetup)
 	if path := writeBundledSkill(filepath.Join(dir, "pideck-skills", "pideck-v2"), assets.SkillPiDeck); path != "" {
-		pideckSkillPath = filepath.Dir(path)
+		return filepath.Dir(path)
 	}
+	return ""
 }
 
 // writeBundledSkill writes SKILL.md only when the folder has no skill yet;

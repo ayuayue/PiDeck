@@ -14,6 +14,7 @@ import (
 
 	"example.com/pideck/internal/appinfo"
 	"example.com/pideck/internal/remotewire"
+	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
@@ -146,6 +147,43 @@ func TestMobileSessionActions(t *testing.T) {
 	})
 	app.Advance(300 * time.Millisecond)
 	shot(app, "63-mobile-actions")
+}
+
+func TestMobileRenameKeepsDialogOpenUntilSaved(t *testing.T) {
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	client, requests := newSessionReadServer(t)
+	var a *mobileApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newMobileApp(cx)
+		a.client = client
+		a.renameID.Set("s1")
+		a.renameText.Set("新的名字")
+		return a.renameSheet()
+	}, nsgotest.Size(390, 800))
+
+	app.Press("id:mobile-rename-save")
+	request := nextSessionRead(t, requests)
+	if request.path != "/api/sessions/s1/rename" {
+		t.Fatalf("unexpected request while renaming: %q", request.path)
+	}
+	app.Advance(300 * time.Millisecond)
+	if a.renameID.GetUntracked() != "s1" || !app.Find("id:mobile-rename-save").Props.Busy {
+		t.Fatal("rename must keep the dialog open and mark the save button busy")
+	}
+	app.WaitFor("text:正在保存…", 5*time.Second)
+	request.reply <- sessionReadReply{status: http.StatusBadRequest, body: map[string]string{"error": "fixture rename failed"}}
+	app.WaitFor("text:fixture rename failed", 5*time.Second)
+	if app.Find("id:mobile-rename-save").Props.Busy || a.renameText.GetUntracked() != "新的名字" {
+		t.Fatal("failed rename must retain the entered name and allow a retry")
+	}
+
+	app.Press("id:mobile-rename-save")
+	retry := nextSessionRead(t, requests)
+	if retry.path != request.path {
+		t.Fatalf("unexpected request while retrying rename: %q", retry.path)
+	}
+	retry.reply <- sessionReadReply{status: http.StatusOK, body: map[string]bool{"ok": true}}
+	app.WaitForGone("id:mobile-rename", 5*time.Second)
 }
 
 // waitFor polls cond while pumping the app's clock and frames.

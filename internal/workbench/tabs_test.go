@@ -97,9 +97,12 @@ func TestCloseProjectTabs(t *testing.T) {
 		built.selectSession(built.byID["a1"])
 	})
 	screen.Settle()
-	screen.Press("id:tabs-menu")
+	if screen.Exists("id:tabs-menu") {
+		t.Fatal("the tab bar still shows its standalone batch menu")
+	}
+	openMenu(t, screen, "id:tab >> nth=0", "会话管理…")
+	screen.Press("id:session-close-tabs-menu")
 	screen.WaitFor("text:关闭本项目的标签", 5*time.Second)
-	screen.WaitFor("text:会话管理…", 5*time.Second)
 	screen.Key("escape")
 	screen.Settle()
 	screen.Post(func() { built.closeProjectTabs("b1", true) })

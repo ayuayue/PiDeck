@@ -228,11 +228,16 @@ func (a *app) brandNameReloaded() {
 	}
 }
 
-// applyBrand reloads the cached image after startup or a settings restore.
-// A pending file read belongs to the previous settings and must not win.
+// applyBrand reloads the cached image after a settings restore.
 func (a *app) applyBrand() {
+	asset, _ := decodeBrandImage(a.cfg.LogoCustomImage)
+	a.applyPreparedBrand(asset)
+}
+
+func (a *app) applyPreparedBrand(asset brandImage) {
+	// A pending file read belongs to the previous settings and must not win.
 	a.brandImageSeq++
-	a.customBrand, _ = decodeBrandImage(a.cfg.LogoCustomImage)
+	a.customBrand = asset
 	a.brandBusy.Set(false)
 	a.brandError.Set("")
 	a.brandChanged()

@@ -1,29 +1,71 @@
 # Contributing
 
-Agent 协作、代码与测试规范见 [AGENTS.md](AGENTS.md)。
+Follow the implementation and test conventions when contributing code. Coding agents also follow the repository rules. [Coding and test standards](docs/CODING-STANDARDS.md) · [AGENTS.md](AGENTS.md)
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) before changing package boundaries or shared behavior.
+Read the architecture before changing package boundaries or shared behavior. [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Workflow
 
-```sh
-go tool nsgo check
-go tool nsgo test
-go run ./scripts
+1. Check the branch and existing changes with `git status --short --branch`. When work is running in parallel, use `git worktree list` and confirm which checkout and paths each task owns. Coordinate before editing a path already in use. Use a dedicated branch and worktree from the agreed base when the task needs sustained isolation.
+2. Define the expected outcome, affected packages or targets, and how to verify the change. Read the relevant architecture and follow an existing implementation in the owning package.
+3. Format changed Go files with `gofmt` and run the applicable [local verification](#local-verification). Review the diff and run `git diff --check`.
+4. Stage and commit by explicit path after checking for concurrent edits. Keep each [commit](#commits) independently verifiable and revertible. Before pushing, check the destination branch and verify that the outgoing commits belong to the task. Follow the [code review process](#code-review) for pull requests.
+5. Report the commands run, their results, and any relevant coverage gaps.
+
+### Local verification
+
+Start with the smallest check that exercises the change. Replace `<package>` with a package path such as `./internal/workbench` and `<TestRegexp>` with a pattern matching the relevant tests.
+
+| Change | Local verification |
+| --- | --- |
+| Documentation | Check facts, links, and `git diff --check`. |
+| Go behavior, including shared behavior | Run `go test <package> -run '<TestRegexp>' -count=1` for the changed package and directly affected callers. |
+| Workbench UI | Run the relevant package tests. Use `go tool nsgo test -run '<TestRegexp>' ./internal/workbench -- -count=1` when the test needs NSGo catalog or build-tag setup. |
+| Package boundaries, desktop build tags, or file size rules | Run `go test ./internal/architecture -count=1`. |
+| Application text or translations | Run `go test ./internal/apptext -count=1`. |
+| Platform-specific build or packaging behavior | Build the affected target only. For example, `go tool nsgo build -target windows_x64 -installers=false` checks the Windows application build. See [development and packaging](docs/DEVELOPMENT.md) for platform commands. |
+| Web target or desktop embedding | Use `go tool nsgo build -target web` to check the Web target. Use `go run ./scripts web` when you need the compressed Web assets embedded in the current desktop host. |
+
+Run NSGo build/check/test commands serially in one checkout. A Windows build writes and removes a temporary `.syso` in the module root, and the Web packaging script regenerates `webassets/site/`. Separate worktrees and CI jobs have separate output directories.
+
+[CI](.github/workflows/ci.yml) runs the repository-wide NSGo checks and short test suite, the platform build matrix, and the Brotli WebAssembly budget on pushes and pull requests for `nsgo`. Run repository-wide checks or all-platform builds locally only when the task explicitly calls for them.
+
+## Code review
+
+Native app pull requests target `nsgo` on GitHub. AtomGit `main` receives changes from that branch. [Mirror workflow](.github/workflows/sync-atomgit.yml)
+
+### PR description
+
+Copy this outline into the pull request.
+
+```markdown
+## Change
+<!-- Describe the problem and expected behavior. Link a related issue if available. -->
+
+## Impact
+<!-- List affected packages and targets. Note overlapping work, compatibility changes, migration, and rollback when applicable. -->
+
+## Verification
+<!-- List commands or manual steps, results, and coverage gaps. Include the platform and screenshots when they help verify a UI change. -->
 ```
 
-Use `go tool nsgo check` and `go tool nsgo test`; they apply NSGo's catalog, build-tag and reactive-owner checks. Use `go run ./scripts` for development, packaging, Web embedding and device tasks. `go run ./scripts` is the project's thin wrapper around the same tool.
+### Review and merge
 
-Run NSGo build/check/test commands serially in one checkout. The Windows builder writes and removes a temporary `.syso` in the module root; overlapping commands can make each other fail with "file not found". Separate CI jobs and separate worktrees can run in parallel.
-
-Before handing off a change:
-
-1. Format Go files with `gofmt`.
-2. Run the narrow tests for the changed package.
-3. Run `go tool nsgo check`.
-4. Run `go tool nsgo test -- -short -count=1 -timeout 20m` for cross-cutting changes.
-5. Build Web when changing client code and at least one desktop target when changing desktop code.
-6. Run `git diff --check`.
+1. Confirm the scope and target branch. Read the full diff and the relevant callers. If another change
+   touches the same behavior or contract, agree on the merge order and review how the changes interact.
+2. Trace the normal entry point and the affected failure, cancellation, retry, and compatibility paths.
+   Check package boundaries and state ownership. For changes to file access, credentials, subprocesses,
+   or remote access, inspect validation and permissions at the point of use.
+   [Architecture](ARCHITECTURE.md) · [Coding and test standards](docs/CODING-STANDARDS.md)
+3. Check that the verification covers what changed. A bug regression test should reproduce the failure
+   on the base and pass with the fix. Reproduce a finding or rerun focused checks when the evidence leaves
+   a gap. [Local verification](#local-verification)
+4. Give each finding a file and line, a triggering scenario, and its impact. Request changes for defects,
+   violated repository rules, or missing evidence for changed behavior. Label optional improvements as suggestions.
+5. Maintainers merge once blocking findings are resolved and CI passes for the current revision. After
+   new commits or conflict resolution, the author updates the verification and the reviewer rechecks the
+   affected findings. If related work lands on `nsgo`, verify the combined behavior against the updated base.
+   [NSGo CI](.github/workflows/ci.yml)
 
 ## Driving the real app (optional)
 
@@ -51,7 +93,7 @@ Two cautions. It drives the app with real data: a real `~/.pi`, real projects, a
 
 ## Commits
 
-Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<scope>): <一句话>`.
+Use the [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) format `<type>(<scope>): <中文一句话>`.
 The type is what puts a change into the generated changelog; a subject without one is invisible there.
 
 | type | 用于 |
@@ -65,6 +107,7 @@ The type is what puts a change into the generated changelog; a subject without o
 | `build` / `ci` | 构建、依赖、流水线 |
 | `chore` | 其余杂务 |
 | `style` | 只动格式 |
+| `revert` | 撤销已有提交 |
 
 Scope is a stable English area name (`workbench`, `client`, `remote`, `apptext`, `import`, `ci`, `deps`,
 `docs`); drop it when a change spans areas. Mark a breaking change with `!` after the type and explain it in
@@ -78,19 +121,3 @@ npx changelogithub --output CHANGELOG.md   # needs a logged-in `gh` or GITHUB_TO
 
 `changelogithub.config.json` decides which types reach the output and how the sections are titled. The command
 only writes a file: it creates no tag and no release.
-
-## Structure rules
-
-Put bootstrap in the module root and application logic in `internal/`. Keep `client` and `workbench` independent. Shared code goes into a small package with a specific purpose. Add an import rule to `internal/architecture/structure_test.go` and the matching table in `ARCHITECTURE.md` for a new package.
-
-All `sessionimport` files and all production files in `workbench` must exclude `js`, `android` and `ios`. Production files are capped at 800 lines and tests at 1000. Split a file when it mixes state, I/O, protocol parsing and rendering; keep types and small helpers with their owner.
-
-Use stable domain IDs for keyed UI. Read reactive signals inside render callbacks, keep disk and network work off the UI goroutine, and publish results through `cx.Post`. Use `cx.Now()` for app-visible durations. No test should depend on a real sleep if `Settle`, `WaitFor`, `WaitUntil` or a manual clock can express the condition.
-
-## Code style
-
-Follow standard Go naming and error handling. Imports are grouped as standard library, third-party modules, then `example.com/pideck/...`. Comments explain why and ownership; avoid repeating function names. Keep package APIs narrow and avoid global mutable state.
-
-Wrap user-visible text with `apptext.T`, add all translations under `internal/apptext/locales`, and test catalog parity. Keep external file formats and credential semantics intact unless a migration is part of the task.
-
-Do not edit generated files under `webassets/site` by hand and do not commit that directory. The embedding Go sources in `webassets/` are committed. `assets` and `extensions` own their embedded files.

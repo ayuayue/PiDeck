@@ -42,7 +42,7 @@ The workbench and client are separate application hosts. `client` must not impor
 
 ## Desktop platform isolation
 
-Every file in `internal/sessionimport` and every production file in `internal/workbench` starts with:
+Every Go file in `internal/sessionimport` and every production Go file in `internal/workbench` starts with a `//go:build` constraint that excludes `js`, `android`, and `ios`. Use this constraint for files shared by all desktop targets.
 
 ```go
 //go:build !js && !android && !ios
@@ -57,7 +57,7 @@ Every file in `internal/sessionimport` and every production file in `internal/wo
 Signals are the source of truth for observable state. Each fact has one owner:
 
 * `turn.running()` decides whether a turn is running.
-* Session files, config and pi responses remain the owners of their respective values; do not derive a competing kind of value in the UI.
+* Session files, config and pi responses own their respective values. PiDeck writes session files only in its own session directory. ACP archives are a projection of backend state.
 * Views may read signals; they do not own or mutate durable application state while constructing a tree.
 * Read a signal inside `ContentFunc`, `StyleFunc`, `When`, `Count` or another reactive callback when it should update. A `Get()` in a one-shot component constructor captures one value.
 * Use `Untracked()` in handlers only when intentionally avoiding a dependency.
@@ -65,6 +65,8 @@ Signals are the source of truth for observable state. Each fact has one owner:
 * Keep keyed controls stable across rerenders. A selection or expansion state belongs to the domain object keyed by an ID, not an ephemeral component instance.
 
 ## Package and file organization
+
+Keep bootstrap in the module root and application logic in `internal/`. `assets` and `extensions` own their embedded files. Commit the embedding Go sources under `webassets/`. The generated `webassets/site/` directory stays outside source control.
 
 Create packages around a stable capability, protocol or host boundary. Keep private state private; move files inside a package when they share the same state and lifecycle. Export a type only when another package genuinely needs it.
 
@@ -81,21 +83,8 @@ A production Go file may not exceed 800 lines; a test file may not exceed 1000. 
 
 ## APIs and data formats
 
-* Code, identifiers and comments use English. User-visible text is Chinese source passed through `apptext.T` and translated in `internal/apptext/locales`.
-* JSON remains where it is an external protocol: pi session JSONL, `models.json`, the remote API, backups and compatibility fixtures.
-* Human-maintained configuration should be YAML when this project defines the format. Existing external JSON contracts are not migrated casually.
-* Use `errors.Is`/`errors.As` for classification and `%w` when wrapping.
-* Prefer context-first functions and explicit timeouts for subprocesses and network calls.
-* Write imported sessions atomically in the app's own directory. Never overwrite another agent's source files.
+External interfaces such as pi session JSONL, `models.json`, the remote API and backups use JSON. Use YAML for human-maintained configuration when PiDeck defines the format. Follow the storage and migration requirements when touching existing formats. [Persistence and compatibility](docs/CODING-STANDARDS.md#持久化与兼容)
 
 ## Tests and commands
 
-Run repository commands through the NSGo tool:
-
-```sh
-go tool nsgo check
-go tool nsgo test -- -short -count=1 -timeout 20m
-go run ./scripts web
-```
-
-Use `nsgotest` selectors that match user-visible text or stable `TestID`s. A test that drives asynchronous file I/O should settle the app while waiting; manual clocks do not advance external goroutines. Tests with real process, network or disk dependencies need an explicit environment fixture or skip condition.
+Follow the test conventions and select verification commands for the affected targets. [Test conventions](docs/CODING-STANDARDS.md#测试) · [Local verification](CONTRIBUTING.md#local-verification)

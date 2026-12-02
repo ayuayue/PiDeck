@@ -90,25 +90,17 @@ go run ./scripts build windows_x64       # 自动生成最新 Web 资源并嵌�
 - 菜单选项 5（构建当前平台）和 8（打包当前平台）均自动包含 Web，无需先选 9；`scripts build all` 只生成一次 Web 资源，供六个桌面目标共用。Android、iOS 和单独的 Web 构建不嵌入站点。直接调用 `go tool nsgo build` 时仍需自行生成资源并设置 `GOFLAGS=-tags=webassets`。
 - 页面从桌面远程端口提供，常见形式为 `http://<电脑地址>:<端口>/?token=<访问令牌>`；连接成功后从地址栏移除令牌查询参数。
 - 自行托管可使用发布中的 Web 压缩包。浏览器仍需能访问桌面服务；跨网络连接和反向代理见[自托管说明](remote-self-host.md)。
-- CI 对 brotli 压缩后的 Web 产物执行 **12 MB** 预算门禁。桌面依赖与客户端的边界见[架构说明](../ARCHITECTURE.md)。
+- 生成内嵌 Web 资源时，构建脚本要求存在 Brotli 压缩的 Wasm，且每个 `*.wasm.br` 至多 **12 MiB**（12,582,912 字节）。CI、发布和本地打包使用同一检查。桌面依赖与客户端的边界见[架构说明](../ARCHITECTURE.md)。
 
 ## 验证
 
-按修改范围选择检查和测试，具体分级见[工程规范](../AGENTS.md#33-验证分级只跑能证明本次改动的那一档)与[贡献指南](../CONTRIBUTING.md#workflow)。例如，单包逻辑使用指定测试：
-
-```sh
-go test ./internal/<包名> -run <测试名> -count=1
-```
-
-工作台 UI 按需使用 `go tool nsgo test -- -run <测试名> -count=1`；结构和跨包变更按贡献指南补充检查。文档改动核对事实、链接与 `git diff --check`，无需触发应用构建。
+按[贡献指南的本地验证分级](../CONTRIBUTING.md#local-verification)选择检查、测试和构建目标。同一工作区内的 NSGo build、check 和 test 串行执行。
 
 Git 变更数跟随当前项目：启动或切换项目时立即读取状态，之后每 4 秒检查一次，即使右侧面板收起或切到其他标签也继续检查。应用内提交完成后立即刷新；终端或其他工具产生的变更、提交由定时检查更新。针对这条路径的回归验证：
 
 ```sh
 go test ./internal/workbench -run '^TestGitCount' -count=1
 ```
-
-同一工作区内的 NSGo build / check / test 必须串行：Windows 构建会临时写入并删除模块根的 `.syso`，并发执行会互相干扰。只构建本次涉及的目标；不要为局部改动运行全仓库或全平台构建。
 
 ## 打包与发布
 

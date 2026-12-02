@@ -85,6 +85,7 @@ func (a *app) brand() core.Node {
 							core.Text{Content: "v" + brandVersion(), TestID: "rail-brand-version",
 								Style: core.Style{FontSize: 10, FontWeight: ui.Regular}, StyleFunc: ui.Colored(colors.Faint)},
 						}},
+						a.updateCountBadge("brand-update-count"),
 					}},
 					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, MinWidth: core.Pt(0)}, Children: []core.Node{
 						core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), FlexShrink: 0, CornerRadius: 3, Background: tone}},
@@ -94,7 +95,10 @@ func (a *app) brand() core.Node {
 				}},
 			}}
 		}),
-		Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node { return a.brandInfo(cx) })},
+		Children: []core.Node{core.Scroll{TestID: "brand-info-scroll", Style: core.Style{MinHeight: core.Pt(0), FlexShrink: 1},
+			StyleFunc: func() core.Style {
+				return core.Style{MaxHeight: core.Pt(min(640, max(0, a.cx.Env().Window().Height-120)))}
+			}, Children: []core.Node{core.Dynamic(func(cx *core.Scope) core.Node { return a.brandInfo(cx) })}}},
 	}
 }
 

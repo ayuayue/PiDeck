@@ -41,6 +41,9 @@ func (a *app) deleteTheme(s themeSpec) {
 		return
 	}
 	a.askConfirm("删除主题", "主题文件「"+filepath.Base(s.Source)+"」会移到数据目录的 trash/files。", "删除", func() {
+		if a.fileOperationPending(s.Source) {
+			return
+		}
 		if a.editor.savingPath(s.Source) {
 			a.toast(ui.ToastError, "删除主题失败", "正在保存…")
 			return

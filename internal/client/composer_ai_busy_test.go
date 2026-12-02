@@ -89,6 +89,26 @@ func newComposerBusyApp(t *testing.T, gatePath string, status int) (*nsgotest.Ap
 	return screen, a, wait, release, count
 }
 
+func TestMobileStopShowsProgressUntilReply(t *testing.T) {
+	const path = "/api/sessions/s1/stop"
+	screen, a, wait, release, count := newComposerBusyApp(t, path, http.StatusBadRequest)
+	screen.Post(func() { a.running.Set(true) })
+	screen.WaitFor("id:mobile-stop", 5*time.Second)
+	screen.Press("id:mobile-stop")
+	wait()
+	feedback := screen.WaitFor("id:mobile-composer-busy", 5*time.Second)
+	if feedback.Props.Label != "正在停止这一轮…" || screen.Enabled("id:mobile-stop") {
+		t.Fatal("pending stop must show progress and disable the stop button")
+	}
+	screen.Post(a.stopTurn)
+	screen.Type("id:mobile-draft", " edited")
+	release()
+	screen.WaitForGone("id:mobile-composer-busy", 5*time.Second)
+	if count(path) != 1 || a.sendErr.GetUntracked() != "fixture task failed" || a.draft.GetUntracked() != "original edited" || !screen.Enabled("id:mobile-stop") {
+		t.Fatal("failed stop must retain the draft, report the failure and allow a retry")
+	}
+}
+
 func TestMobileComposerTaskBusyFeedback(t *testing.T) {
 	for _, task := range []struct {
 		tool, entry, label, path string

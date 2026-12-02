@@ -6,6 +6,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -90,7 +91,12 @@ func TestACPArchivePlaceholderTitle(t *testing.T) {
 			if writeErr = os.WriteFile(path, raw, 0o644); writeErr != nil {
 				return
 			}
-			built.loadACPArchiveFile(path)
+			read, ok := readACPArchiveFile(path)
+			if !ok {
+				writeErr = fmt.Errorf("archive %s did not read back", arch.ID)
+				return
+			}
+			built.restoreACPArchive(read)
 		}
 		if s := built.byID["acp-chat"]; s != nil {
 			fresh = s.title.GetUntracked()

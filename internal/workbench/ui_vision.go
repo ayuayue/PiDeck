@@ -49,8 +49,7 @@ func (a *app) openVisionDialog() {
 	a.visionOpen.Set(true)
 }
 
-// runVision asks the vision model about the picture. The worker reads
-// models.json and the picture, so a slow disk does not hold the UI thread.
+// runVision reads the picture and asks the vision model on a worker.
 func (a *app) runVision() {
 	if a.visionBusy.GetUntracked() {
 		return
@@ -58,22 +57,21 @@ func (a *app) runVision() {
 	if !a.visionOpen.GetUntracked() {
 		return
 	}
-	input, generation := a.visionInputs(), a.visionGeneration
-	path := strings.TrimSpace(a.visionPath.GetUntracked())
+	input, generation, cx := a.visionInputs(), a.visionGeneration, a.cx
+	path := strings.TrimSpace(input.path)
 	if path == "" {
 		a.visionErr.Set("先选一张图片。")
 		return
 	}
-	id := a.visionProvider.GetUntracked()
-	model := strings.TrimSpace(a.visionModel.GetUntracked())
-	question := strings.TrimSpace(a.visionQuestion.GetUntracked())
+	model := strings.TrimSpace(input.model)
+	question := strings.TrimSpace(input.question)
 	a.visionSource = input
 	a.visionBusy.Set(true)
 	a.visionErr.Set("")
 	a.visionText.Set("")
 	go func() {
-		cfg, text, err := describeVisionImage(id, path, model, question)
-		a.cx.Post(func() {
+		cfg, text, err := describeVisionImage(input.provider, path, model, question)
+		cx.Post(func() {
 			if generation != a.visionGeneration || !a.visionOpen.GetUntracked() {
 				return
 			}
@@ -88,7 +86,8 @@ func (a *app) runVision() {
 			a.visionText.Set(text)
 			a.cfg.VisionProvider, a.cfg.VisionModel = cfg.ID, model
 			if a.st != nil {
-				a.st.edit(func(c *config) { c.VisionProvider, c.VisionModel = cfg.ID, model })
+				a.st.change(func(c *config) { c.VisionProvider, c.VisionModel = cfg.ID, model })
+				a.saveConfigAsync()
 			}
 		})
 	}()

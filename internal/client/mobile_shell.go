@@ -139,10 +139,11 @@ func (a *mobileApp) railBrand(cx *core.Scope) core.Node {
 			core.Dynamic(func(cx *core.Scope) core.Node {
 				if a.busyMark.Get() {
 					return core.View{Style: core.Style{Width: core.Pt(30), Height: core.Pt(30), AlignItems: core.AlignCenter,
-						JustifyContent: core.JustifyCenter}, Children: []core.Node{ui.Spinner{Size: 11, Label: apptext.T("刷新")}}}
+						JustifyContent: core.JustifyCenter}, Children: []core.Node{
+						viewkit.ActivityIndicator(11, func() string { return apptext.T("刷新") }, "mobile-rail-refresh-progress", nil)}}
 				}
 				if a.err.Get() != "" {
-					return a.pressIcon(lucide.RefreshCw, apptext.T("重试"), 30, 14, nil, a.refreshState, "mobile-refresh")
+					return a.pressIcon(lucide.RefreshCw, apptext.T("重试"), 30, 14, nil, a.refreshStateNow, "mobile-refresh")
 				}
 				return nil
 			}),
@@ -327,7 +328,7 @@ func (a *mobileApp) pageHeader(cx *core.Scope, title, subtitle string, actions .
 	}})
 	children = append(children, core.Dynamic(func(*core.Scope) core.Node {
 		if a.busyMark.Get() {
-			return ui.Spinner{Size: 12, Label: apptext.T("刷新")}
+			return viewkit.ActivityIndicator(12, func() string { return apptext.T("刷新") }, "mobile-refresh-progress", nil)
 		}
 		return nil
 	}))
@@ -408,6 +409,9 @@ func (a *mobileApp) initComposer(cx *core.Scope) core.Node {
 	return core.View{Style: core.Style{Width: core.Pct(100), MaxWidth: core.Pt(520), Gap: 8, Padding: core.Edges{Top: 10},
 		PaddingEnv: core.EnvEdges{Bottom: core.EnvKeyboard}}, Children: []core.Node{
 		a.initProjectNotice(cx),
+		core.Show{When: a.initPreparing.Get, Then: func(cx *core.Scope) core.Node {
+			return mobileOperationProgress(cx, apptext.T("正在新建会话"), "mobile-init-preparing")
+		}},
 		a.composerCard(cx, composerSource{
 			draft: a.initDraft.Get, setDraft: a.initDraft.Set,
 			pending: a.initPending.Get,
@@ -419,7 +423,7 @@ func (a *mobileApp) initComposer(cx *core.Scope) core.Node {
 			drop: func(index int) {
 				a.initPending.Update(func(list []remotewire.Image) []remotewire.Image { return withoutImage(list, index) })
 			},
-			pick: a.pickInitImage, send: a.sendInit, sending: a.initSending.Get,
+			pick: a.pickInitImage, send: a.sendInit, sending: a.initSending.Get, preparing: a.initPreparing.Get,
 			openOptions: a.openInitComposerOptions, openBackend: a.openInitBackendOptions, placeholder: "写下第一句话…",
 		}),
 		core.Text{Content: apptext.T("新会话在电脑上跑：手机锁屏或掉线都不影响这一轮。"), Style: core.Style{FontSize: 10.5, TextAlign: core.TextAlignCenter},
@@ -488,7 +492,7 @@ func (a *mobileApp) sendInit() {
 	project := a.initProjectPath()
 	text := strings.TrimSpace(a.initDraft.GetUntracked())
 	images := a.initPending.GetUntracked()
-	if client == nil || a.initSending.GetUntracked() || (text == "" && len(images) == 0) {
+	if client == nil || a.initSending.GetUntracked() || a.initPreparing.GetUntracked() || (text == "" && len(images) == 0) {
 		return
 	}
 	if project == "" {
@@ -560,7 +564,9 @@ func (a *mobileApp) choiceRow(values []string, label func(string) string, chosen
 			Label: label(value), TestID: testID,
 			StyleFunc: func() core.Style {
 				on := chosen() == value
-				st := core.Style{Padding: core.Symmetric(6, 13), CornerRadius: 15, BorderWidth: 1, Transition: viewkit.PressMotion,
+				st := core.Style{Direction: core.Row, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter,
+					MinHeight: core.Pt(viewkit.TouchTargetSize), MinWidth: core.Pt(viewkit.TouchTargetSize), MaxWidth: core.Pct(100),
+					Padding: core.Symmetric(6, 13), CornerRadius: 15, BorderWidth: 1, Transition: viewkit.PressMotion,
 					BorderColor: colors.FieldBorder(), Background: colors.Surface(),
 					Active: &core.Style{Background: colors.Pressed()}}
 				if on {
@@ -569,12 +575,14 @@ func (a *mobileApp) choiceRow(values []string, label func(string) string, chosen
 				}
 				return st
 			},
-			Children: []core.Node{ui.Text(label(value), 12, ui.Medium, func() core.Color {
-				if chosen() == value {
-					return colors.OnLight()
-				}
-				return colors.Muted()
-			})}})
+			Children: []core.Node{core.Text{Content: label(value),
+				Style: core.Style{FontSize: 12, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)},
+				StyleFunc: ui.Colored(func() core.Color {
+					if chosen() == value {
+						return colors.OnLight()
+					}
+					return colors.Muted()
+				})}}})
 	}
 	return core.View{Style: core.Style{Direction: core.Row, Wrap: core.Wrap, Gap: 6}, Children: chips}
 }

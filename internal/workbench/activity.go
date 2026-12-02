@@ -14,10 +14,8 @@ const (
 	recentPageSize = 10
 )
 
-// recentSessions is the sessions that changed last, from every project and
-// the chat, newest first and at most recentLimit; archived ones stay out,
-// as they do in the rail. It reads the lists already loaded and never a
-// folder, so it is safe on the render path.
+// recentSessions lists the newest unarchived conversations across the
+// already loaded projects and chats, up to recentLimit.
 func (a *app) recentSessions(query string) []*session {
 	seen := map[string]bool{}
 	var list []*session
@@ -25,6 +23,10 @@ func (a *app) recentSessions(query string) []*session {
 		for _, group := range [][]*session{ws.Sessions.Get(), ws.Pi.Get()} {
 			for _, s := range group {
 				if s == nil || s.deleting || seen[s.ID] || a.sessionArchived(s.ID) {
+					continue
+				}
+				// PiDeck forks can inherit the source's parentSession header.
+				if s.Parent != "" && a.cfg.ForkParents[s.ID] == "" {
 					continue
 				}
 				seen[s.ID] = true

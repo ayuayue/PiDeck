@@ -82,7 +82,7 @@ func TestPluginArchiveRoundTripPreservesFilesAndConfig(t *testing.T) {
 			}
 			// Opening the app or the plugins folder must not recreate a
 			// previously seeded example once the user has removed it.
-			a.ensureAddonDirs()
+			ensureAddonDirs(a.st.dir)
 			if got := a.loadPlugins(nil); len(got) != 0 {
 				t.Fatalf("uninstalled plugin still loads: %+v", got)
 			}

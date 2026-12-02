@@ -16,6 +16,21 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 )
 
+type turnPhase uint8
+
+const (
+	phaseIdle turnPhase = iota
+	phaseLaunching
+	phaseReadingState
+	phaseConnectingACP
+	phaseOpeningSession
+	phaseReadingHistory
+	phaseApplyingSettings
+	phaseCompactingACP
+	phaseThinkingACP
+	phaseReplyingACP
+)
+
 // session is one pi conversation. Its signals outlive its engine: closing a
 // tab keeps the transcript and the draft, reopening it reattaches to the
 // session file.
@@ -38,6 +53,7 @@ type session struct {
 
 	title       *core.Signal[string]
 	status      *core.Signal[sessionStatus]
+	phase       *core.Signal[turnPhase]
 	turns       *core.Signal[[]turn]
 	draft       *core.Signal[string]
 	draftChange *core.Signal[*viewkit.DraftChange]
@@ -131,9 +147,10 @@ type session struct {
 	// goalPauseReason describes the transition that paused automatic rounds.
 	goalPauseReason string
 	// Step-by-step plan execution.
-	planSteps  []string
-	planIndex  int
-	planActive bool
+	planSteps   []string
+	planIndex   int
+	planActive  bool
+	planWaiting bool
 	// readySig is whether pi answered for this session.
 	readySig *core.Signal[bool]
 	// retrying is set while a retry writes the fork this session shows: the
@@ -175,6 +192,9 @@ type session struct {
 	// warmPi is a prewarmed process this session adopted but has not used
 	// yet: its first message takes it over instead of booting pi.
 	warmPi *warmPi
+
+	reloadingResources *piClient
+
 	// personaID binds the session to a built-in or custom agent.
 	personaID string
 	// ACP sessions run an external agent CLI instead of pi.

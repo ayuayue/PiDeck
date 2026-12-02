@@ -21,13 +21,9 @@ func (a *app) settingsData() core.Node {
 			core.View{Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 20, Right: viewkit.PanelInset}, Gap: 2}, Children: []core.Node{
 				setGroup("备份与恢复",
 					setRow("备份设置", "保存设置、主题、插件等，不含会话、收藏和定时任务。",
-						ui.Button{TextFunc: func() string {
-							if exporting.Get() {
-								return apptext.T("正在导出…")
-							}
-							return apptext.T("导出备份")
-						}, Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "settings-export",
-							Disabled: func() bool { return unavailable || exporting.Get() }, OnPress: func() {
+						ui.Button{Text: apptext.T("导出备份"), Busy: exporting.Get, BusyLabel: apptext.T("正在导出…"),
+							Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "settings-export",
+							Disabled: func() bool { return unavailable }, OnPress: func() {
 								exporting.Set(true)
 								a.exportSettings(func() { exporting.Set(false) })
 							}}),

@@ -13,7 +13,6 @@ import (
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
-	"github.com/nsgo-dev/nsgo/base"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
 )
@@ -86,7 +85,7 @@ func (a *app) executePlanSteps(s *session, t turn) {
 		a.toast(ui.ToastInfo, "这个计划没有可逐步执行的步骤", "计划里至少要有两条编号或列表项。")
 		return
 	}
-	s.planSteps, s.planIndex, s.planActive = steps, 0, true
+	s.planSteps, s.planIndex, s.planActive, s.planWaiting = steps, 0, true, false
 	a.bumpSessionUI(s)
 	a.runPlanStep(s)
 }
@@ -105,7 +104,7 @@ func (a *app) runPlanStep(s *session) {
 // onPlanTurn moves the plan along when a step's turn ends.
 func (a *app) onPlanTurn(ev appEvent) {
 	s := ev.Session
-	if s == nil || !s.planActive {
+	if s == nil || !s.planActive || s.planWaiting {
 		return
 	}
 	switch planNext(s, ev.Data["status"]) {
@@ -123,70 +122,53 @@ func (a *app) onPlanTurn(ev appEvent) {
 		a.emit(eventPlanFinished, appEvent{Session: s, Data: map[string]string{"status": "finished", "steps": fmt.Sprintf("%d", steps)}})
 		a.toast(ui.ToastSuccess, "计划执行完毕", fmt.Sprintf("共 %d 步。", steps))
 	case planGoOn:
-		a.planAskSession = s
-		a.planAskOpen.Set(true)
+		s.planWaiting = true
+		a.bumpSessionUI(s)
+		if a.active() != s {
+			a.notifyAsk(s)
+		}
 	}
 }
 
 // continuePlan sends the next step.
-func (a *app) continuePlan() {
-	s := a.planAskSession
-	a.planAskSession = nil
-	a.planAskOpen.Set(false)
-	if s == nil || !s.planActive {
+func (a *app) continuePlan(s *session) {
+	if !s.planWaiting || s.busyNow() || s.showingAsk() != nil {
 		return
 	}
+	s.planWaiting = false
 	s.planIndex++
 	a.bumpSessionUI(s)
 	a.runPlanStep(s)
 }
 
 // stopPlan ends step-by-step execution.
-func (a *app) stopPlan() {
-	if s := a.planAskSession; s != nil {
-		s.planActive = false
-		s.planSteps = nil
-		a.bumpSessionUI(s)
+func (a *app) stopPlan(s *session) {
+	if !s.planWaiting {
+		return
 	}
-	a.planAskSession = nil
-	a.planAskOpen.Set(false)
+	s.planActive, s.planWaiting = false, false
+	s.planSteps = nil
+	a.bumpSessionUI(s)
 	a.toast(ui.ToastInfo, "已停止逐步执行", "")
 }
 
-// planAskDialog asks whether to run the next step.
-func (a *app) planAskDialog() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+// planStepConfirmation keeps the decision with the session that ran the step.
+func (a *app) planStepConfirmation(s *session) core.Node {
+	return core.Show{When: func() bool {
+		s.uiSeq.Get()
+		return s.planWaiting
+	}, Then: func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		s := a.planAskSession
-		step, next, total := "", 0, 0
-		if s != nil {
-			next = s.planIndex + 2
-			total = len(s.planSteps)
-			if s.planIndex+1 < len(s.planSteps) {
-				step = s.planSteps[s.planIndex+1]
-			}
-		}
-		return ui.Dialog{
-			Open:         a.planAskOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) { a.planAskOpen.Set(open) },
-			Title:        apptext.T("继续下一步？"),
-			TestID:       "plan-ask",
-			Style:        core.Style{Width: core.Pt(460)},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
-				core.Text{Content: apptext.T("第 %d 步完成，共 %d 步。下一步：", next-1, total),
-					Style: core.Style{FontSize: 11, LineHeight: 16}, StyleFunc: ui.Colored(colors.Faint)},
-				core.View{StyleFunc: func() core.Style {
-					return core.Style{Padding: core.Symmetric(8, 10), CornerRadius: 8, Background: colors.Inset(),
-						BorderWidth: 1, BorderColor: colors.Line()}
-				}, Children: []core.Node{
-					core.Text{Content: step, MaxLines: 6, EllipsizeMode: core.EllipsizeTail,
-						Style: core.Style{FontSize: 12.5, LineHeight: 19}, StyleFunc: ui.Colored(colors.Text)},
-				}},
-			}}},
-			Footer: []core.Node{
-				ui.Button{Text: apptext.T("停止"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "plan-stop", OnPress: a.stopPlan},
-				ui.Button{Text: apptext.T("继续"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "plan-continue", OnPress: a.continuePlan},
-			},
-		}
-	})
+		return core.View{TestID: "plan-ask", StyleFunc: func() core.Style { return askCardStyle(colors) }, Children: []core.Node{
+			ui.Text(apptext.T("继续下一步？"), viewkit.PanelTextSize, ui.Semibold, colors.Text),
+			ui.Text(apptext.T("第 %d 步完成，共 %d 步。下一步：", s.planIndex+1, len(s.planSteps)), 11, ui.Regular, colors.Faint),
+			core.Text{Content: s.planSteps[s.planIndex+1], MaxLines: 3, EllipsizeMode: core.EllipsizeTail,
+				Style: core.Style{FontSize: viewkit.PanelTextSize, LineHeight: viewkit.PanelLineHeight}, StyleFunc: ui.Colored(colors.Text)},
+			core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Gap: 6}, Children: []core.Node{
+				ui.Button{Text: apptext.T("停止"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "plan-stop", OnPress: func() { a.stopPlan(s) }},
+				ui.Button{Text: apptext.T("继续"), Variant: ui.ButtonPrimary, Size: ui.SizeSmall, TestID: "plan-continue", OnPress: func() { a.continuePlan(s) },
+					Disabled: func() bool { return s.busy() || s.showingAsk() != nil }},
+			}},
+		}}
+	}}
 }

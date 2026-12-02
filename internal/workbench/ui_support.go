@@ -234,7 +234,7 @@ func (a *app) supportDialog() core.Node {
 		}
 		footer := []core.Node{
 			ui.Button{Text: apptext.T("刷新"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "support-refresh",
-				Disabled: func() bool { return busy }, OnPress: func() { a.supportLoad(true) }},
+				Busy: a.supportBusy.Get, OnPress: func() { a.supportLoad(true) }},
 		}
 		if snapshot.PurchaseURL != "" {
 			label := apptext.T("浏览器打开")

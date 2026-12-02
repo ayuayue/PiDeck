@@ -51,10 +51,12 @@ func (a *app) tabBar() core.Node {
 					hint("新建会话", ui.IconButton{Icon: lucide.Plus, Label: apptext.T("新建会话"), Size: 28, IconSize: 14, OnPress: func() {
 						a.newSession(a.activeWS.Get())
 					}}),
-					// A line keeps the panes' tabs apart from the sessions'.
 					core.Show{When: func() bool { return len(a.openPaneIDs()) > 0 }, Then: func(cx *core.Scope) core.Node {
-						return core.View{Style: core.Style{Width: core.Pt(1), Height: core.Pt(16), FlexShrink: 0, Margin: core.Symmetric(0, 3)},
-							StyleFunc: ui.Filled(ui.ColorsOf(cx).Line)}
+						return core.View{TestID: "tab-pane-divider",
+							Style: core.Style{Width: core.Pt(3), Height: core.Pt(20), CornerRadius: 1.5, FlexShrink: 0, Margin: core.Symmetric(0, 6)},
+							StyleFunc: func() core.Style {
+								return core.Style{Background: ui.Alpha(ui.ColorsOf(cx).Muted(), 0.55)}
+							}}
 					}},
 					core.Each(a.openPaneIDs, func(id string) string { return id }, func(cx *core.Scope, id func() string, _ func() int) core.Node {
 						def, ok := a.pane(id())
@@ -65,7 +67,6 @@ func (a *app) tabBar() core.Node {
 					}),
 				}},
 			}},
-			a.tabsMenu(),
 			core.View{TestID: "tab-bar-drag", Desktop: core.DesktopViewProps{WindowDrag: core.WindowDragOn},
 				Style: core.Style{FlexGrow: 1, FlexShrink: 1, Height: core.Pct(100), MinWidth: core.Pt(0)}},
 			a.sessionToolbar(),
@@ -105,6 +106,10 @@ func (a *app) tab(cx *core.Scope, id func() string) core.Node {
 			},
 			Children: []core.Node{
 				a.tabLogo(sess, id),
+				core.Show{When: func() bool { return a.isSessionFavorite(id()) }, Then: func(cx *core.Scope) core.Node {
+					return core.View{TestID: "tab-favorite-" + id(), Label: apptext.T("已收藏会话"), Style: core.Style{FlexShrink: 0},
+						Children: []core.Node{ui.Icon(lucide.StarCheck, 13, ui.ColorsOf(cx).Warn)}}
+				}},
 				core.Show{When: func() bool { return sess().hasAgent() }, Then: func(*core.Scope) core.Node {
 					return core.View{TestID: "tab-status-" + id(), StyleFunc: func() core.Style {
 						return statusDotStyle(colors, sess())
@@ -196,24 +201,4 @@ func (a *app) tabCloseItems(id func() string) []core.Node {
 		a.menuSeparator(a.cx),
 		a.menuRow(a.cx, lucide.X, "关闭全部标签", "", false, func() { a.closeAllTabs() }),
 	}
-}
-
-// tabsMenu is the bar's own entry to the batch actions, so they do not
-// hide behind a right click: closing several tabs, relative to the one in
-// front, and the session manager, which archives or deletes many at once.
-func (a *app) tabsMenu() core.Node {
-	return core.Show{When: func() bool { return len(a.tabs.Get()) > 0 }, Then: func(cx *core.Scope) core.Node {
-		id := func() string { return a.activeID.GetUntracked() }
-		project := func() *workspace {
-			if s := a.byID[id()]; s != nil {
-				return a.workspaceFor(s.Target, s.WS)
-			}
-			return nil
-		}
-		items := append(a.tabCloseItems(id), a.menuSeparator(a.cx),
-			a.menuRow(a.cx, lucide.ListChecks, "会话管理…", "", false, func() { a.openSessionManager(project(), false) }))
-		return ui.Menu{Placement: core.PlaceBottom, Align: core.AlignStart, TestID: "tabs-menu",
-			Trigger:  ui.Button{Icon: lucide.PanelsTopLeft, Label: apptext.T("管理标签页"), Variant: ui.ButtonGhost, Side: 28, IconSize: 14},
-			Children: items}
-	}}
 }

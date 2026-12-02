@@ -27,11 +27,11 @@ import (
 
 // ensureAddonDirs makes the folders the app documents and seeds a theme
 // and an agent. Plugin examples are installed explicitly in the market.
-func (a *app) ensureAddonDirs() {
-	if a.st == nil {
+func ensureAddonDirs(dataDir string) {
+	if dataDir == "" {
 		return
 	}
-	if dir := a.themesDir(); dir != "" {
+	if dir := filepath.Join(dataDir, "themes"); dir != "" {
 		_ = os.MkdirAll(dir, 0o755)
 		example := filepath.Join(dir, "example.json")
 		if _, err := os.Stat(example); os.IsNotExist(err) {
@@ -46,7 +46,7 @@ func (a *app) ensureAddonDirs() {
 `), 0o644)
 		}
 	}
-	if dir := a.agentsDir(); dir != "" {
+	if dir := filepath.Join(dataDir, "agents"); dir != "" {
 		_ = os.MkdirAll(dir, 0o755)
 		example := filepath.Join(dir, "example.json")
 		if _, err := os.Stat(example); os.IsNotExist(err) {
@@ -63,7 +63,32 @@ func (a *app) ensureAddonDirs() {
 `), 0o644)
 		}
 	}
-	if dir := a.pluginsDir(); dir != "" {
+	if dir := filepath.Join(dataDir, "plugins"); dir != "" {
 		_ = os.MkdirAll(dir, 0o755)
 	}
+}
+
+func (a *app) openAddonDirectory(dir string) {
+	st, cx := a.st, a.cx
+	if st == nil || cx == nil || dir == "" {
+		return
+	}
+	ctx := a.lifetime
+	if ctx == nil {
+		ctx = cx.Context()
+	}
+	go func() {
+		if ctx.Err() != nil {
+			return
+		}
+		ensureAddonDirs(st.dir)
+		if ctx.Err() != nil {
+			return
+		}
+		cx.Post(func() {
+			if ctx.Err() == nil && a.st == st {
+				a.openFolder(localTarget, dir)
+			}
+		})
+	}()
 }

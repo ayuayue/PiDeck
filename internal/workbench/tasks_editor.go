@@ -174,6 +174,78 @@ func (a *app) saveTaskForm(presets []acpPreset) {
 	})
 }
 
+type taskFrequency int
+
+const (
+	taskCronExpression taskFrequency = iota
+	taskHourly
+	taskDaily
+	taskWeekdays
+	taskWeekly
+	taskMonthly
+)
+
+type taskTiming struct {
+	frequency     taskFrequency
+	hour, minute  int
+	weekday, date int
+}
+
+// readTaskTiming recognizes the choices the form can represent exactly.
+// Everything else remains editable as an expression.
+func readTaskTiming(expr string) taskTiming {
+	timing := taskTiming{hour: 9, weekday: 1, date: 1}
+	fields := strings.Fields(expr)
+	if len(fields) != 5 || fields[3] != "*" {
+		return timing
+	}
+	minute, err := strconv.Atoi(fields[0])
+	if err != nil || minute < 0 || minute > 59 {
+		return timing
+	}
+	timing.minute = minute
+	if fields[1] == "*" && fields[2] == "*" && fields[4] == "*" {
+		timing.frequency = taskHourly
+		return timing
+	}
+	hour, err := strconv.Atoi(fields[1])
+	if err != nil || hour < 0 || hour > 23 {
+		return timing
+	}
+	timing.hour = hour
+	switch {
+	case fields[2] == "*" && fields[4] == "*":
+		timing.frequency = taskDaily
+	case fields[2] == "*" && fields[4] == "1-5":
+		timing.frequency = taskWeekdays
+	case fields[2] == "*":
+		if day, err := strconv.Atoi(fields[4]); err == nil && day >= 0 && day <= 7 {
+			timing.frequency, timing.weekday = taskWeekly, day%7
+		}
+	case fields[4] == "*":
+		if day, err := strconv.Atoi(fields[2]); err == nil && day >= 1 && day <= 31 {
+			timing.frequency, timing.date = taskMonthly, day
+		}
+	}
+	return timing
+}
+
+func (t taskTiming) cron() string {
+	switch t.frequency {
+	case taskHourly:
+		return fmt.Sprintf("%d * * * *", t.minute)
+	case taskDaily:
+		return fmt.Sprintf("%d %d * * *", t.minute, t.hour)
+	case taskWeekdays:
+		return fmt.Sprintf("%d %d * * 1-5", t.minute, t.hour)
+	case taskWeekly:
+		return fmt.Sprintf("%d %d * * %d", t.minute, t.hour, t.weekday)
+	case taskMonthly:
+		return fmt.Sprintf("%d %d %d * *", t.minute, t.hour, t.date)
+	}
+	return ""
+}
+
 // toggleTask switches one on or off.
 func (a *app) toggleTask(id string, enabled bool) <-chan struct{} {
 	now, seq := time.Now(), a.taskFormSeq

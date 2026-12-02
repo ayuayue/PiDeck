@@ -242,7 +242,7 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 					if len(paged) > 0 {
 						children = append(children, a.groupedSessionRows(ws, paged, tree)...)
 					}
-					loading := ws.PiLoading.Get()
+					loading := a.projectHistoryLoading(ws)
 					if loading {
 						children = append(children, a.projectLoadingRows()...)
 					}
@@ -336,7 +336,7 @@ func projectSessionTotal(ws *workspace) int {
 func (a *app) projectCount(ws *workspace) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		if ws.PiLoading.Get() {
+		if a.projectHistoryLoading(ws) {
 			return core.View{TestID: "project-count-loading", Accessible: true, Label: apptext.T("正在读取会话数量"),
 				Style:    core.Style{Width: core.Pt(13), Height: core.Pt(8), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
 				Children: []core.Node{ui.SkeletonBlock{Width: core.Pt(13), Height: core.Pt(8)}}}

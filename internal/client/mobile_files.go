@@ -255,44 +255,55 @@ func (a *mobileApp) filesSheetRows(cx *core.Scope, query string, limit *core.Sig
 
 // fileSheet shows one file's text.
 func (a *mobileApp) fileSheet() core.Node {
-	return core.Dynamic(func(cx *core.Scope) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
-		busy := a.fileBusy.Get()
-		errText := a.fileErr.Get()
-		editing := a.fileEdit.open.Get()
-		var body core.Node
-		switch {
-		case busy:
-			body = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
-				Children: []core.Node{ui.Spinner{Size: 14, Label: apptext.T("读取文件")}, ui.Text(apptext.T("正在读取文件…"), 12, ui.Regular, colors.Muted)}}
-		case errText != "":
-			body = core.Text{Content: errText, Style: core.Style{FontSize: 12, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Danger)}
-		case editing:
-			body = a.fileEditorBody(colors)
-		default:
-			body = a.fileBody(colors)
-		}
-		var finder core.Node
-		if !busy && errText == "" && !editing {
-			finder = core.Input{Value: a.fileFind.Get, OnChange: a.fileFind.Set, Placeholder: apptext.T("在文件里查找…"),
-				Label: apptext.T("在文件里查找"), TestID: "mobile-file-find",
-				Style: core.Style{Height: core.Pt(38), Padding: core.Symmetric(0, 10), CornerRadius: 8, FontSize: 13,
-					Color: colors.Text(), Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder()}}
-		}
-		footer := a.fileEditorActions()
-		return ui.Dialog{
-			Open: a.fileOpen.Get,
-			OnOpenChange: func(open bool, _ base.Reason) {
-				if !open {
-					a.closeFileView()
-				}
-			},
-			Title:    a.fileTitle.Get(),
-			TestID:   "mobile-file-view",
-			Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Height: core.Pct(88)},
-			Children: []core.Node{core.View{Style: core.Style{Gap: 8}, Children: []core.Node{finder, body}}},
-			Footer:   footer,
-		}
+		finder := core.NewHolder(cx, func(*core.Scope) core.Node {
+			return core.Input{Value: a.fileFind.Get, OnChange: a.fileFind.Set,
+				PlaceholderFunc: func() string { a.language.Get(); return apptext.T("在文件里查找…") },
+				LabelFunc:       func() string { a.language.Get(); return apptext.T("在文件里查找") },
+				TestID:          "mobile-file-find",
+				Style:           core.Style{Height: core.Pt(38), Padding: core.Symmetric(0, 10), CornerRadius: 8, FontSize: 13},
+				StyleFunc: func() core.Style {
+					return core.Style{Color: colors.Text(), Background: colors.Field(), BorderWidth: 1, BorderColor: colors.FieldBorder()}
+				},
+			}
+		})
+		return core.Dynamic(func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			busy := a.fileBusy.Get()
+			errText := a.fileErr.Get()
+			editing := a.fileEdit.open.Get()
+			var body core.Node
+			switch {
+			case busy:
+				body = core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(12)},
+					Children: []core.Node{ui.Spinner{Size: 14, Label: apptext.T("读取文件")}, ui.Text(apptext.T("正在读取文件…"), 12, ui.Regular, colors.Muted)}}
+			case errText != "":
+				body = core.Text{Content: errText, Style: core.Style{FontSize: 12, Padding: core.All(8)}, StyleFunc: ui.Colored(colors.Danger)}
+			case editing:
+				body = a.fileEditorBody(colors)
+			default:
+				body = a.fileBody(colors)
+			}
+			var finderNode core.Node
+			if !busy && errText == "" && !editing {
+				finderNode = finder.Place()
+			}
+			footer := a.fileEditorActions()
+			return ui.Dialog{
+				Open: a.fileOpen.Get,
+				OnOpenChange: func(open bool, _ base.Reason) {
+					if !open {
+						a.closeFileView()
+					}
+				},
+				Title:    a.fileTitle.Get(),
+				TestID:   "mobile-file-view",
+				Style:    core.Style{Width: core.Pct(100), MaxWidth: core.Pt(640), Height: core.Pct(88)},
+				Children: []core.Node{core.View{Style: core.Style{Gap: 8, MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{finderNode, body}}},
+				Footer:   footer,
+			}
+		})
 	})
 }
 
@@ -301,7 +312,7 @@ func (a *mobileApp) fileBody(colors ui.Colors) core.Node {
 	q := strings.ToLower(strings.TrimSpace(a.fileFind.Get()))
 	text := a.fileText.Get()
 	if q == "" {
-		return core.Scroll{Style: core.Style{MaxHeight: core.Pt(520)}, Children: []core.Node{
+		return core.Scroll{TestID: "mobile-file-content", Style: core.Style{MaxHeight: core.Pt(520), MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 			core.Text{Content: text, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11.5, LineHeight: 17, Padding: core.Edges{Right: viewkit.PanelInset}},
 				StyleFunc: ui.Colored(colors.Text)}}}
 	}
@@ -322,6 +333,6 @@ func (a *mobileApp) fileBody(colors ui.Colors) core.Node {
 		return ui.Text(apptext.T("没有匹配的行"), 12, ui.Regular, colors.Faint)
 	}
 	head := ui.Text(apptext.T("%d 行匹配", matched), 10.5, ui.Regular, colors.Muted)
-	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(500)}, Children: []core.Node{
+	return core.Scroll{TestID: "mobile-file-content", Style: core.Style{MaxHeight: core.Pt(500), MinHeight: core.Pt(0), FlexShrink: 1}, Children: []core.Node{
 		core.View{Style: core.Style{Gap: 2, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: append([]core.Node{head}, rows...)}}}
 }

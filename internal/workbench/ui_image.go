@@ -23,6 +23,7 @@ import (
 // openImageDialog shows the generator with the last choices. An empty
 // provider means the first one models.json lists once the dialog reads it.
 func (a *app) openImageDialog() {
+	a.imageGeneration++
 	a.imageProvider.Set(a.cfg.ImageProvider)
 	a.imageModel.Set(a.cfg.ImageModel)
 	a.imageSize.Set(firstNonEmpty(a.cfg.ImageSize, "1024x1024"))
@@ -40,8 +41,7 @@ func (a *app) openImageDialog() {
 	a.imageOpen.Set(true)
 }
 
-// generateImageNow asks the provider to draw the prompt. models.json and the
-// reference picture are read by the worker, not the UI thread.
+// generateImageNow reads media inputs and requests an image on a worker.
 func (a *app) generateImageNow() {
 	if a.imageBusy.GetUntracked() {
 		return
@@ -56,11 +56,15 @@ func (a *app) generateImageNow() {
 		return
 	}
 	ref := strings.TrimSpace(a.imageRef.GetUntracked())
+	generation, cx := a.imageGeneration, a.cx
 	a.imageBusy.Set(true)
 	a.imageErr.Set("")
 	go func() {
 		cfg, images, err := requestImages(id, ref, model, prompt, size, count)
-		a.cx.Post(func() {
+		cx.Post(func() {
+			if generation != a.imageGeneration || !a.imageOpen.GetUntracked() {
+				return
+			}
 			a.imageBusy.Set(false)
 			if err != nil {
 				a.imageErr.Set(err.Error())
@@ -75,10 +79,11 @@ func (a *app) generateImageNow() {
 			a.cfg.ImageProvider, a.cfg.ImageModel, a.cfg.ImageSize = cfg.ID, model, size
 			a.cfg.ImageCount = count
 			if a.st != nil {
-				a.st.edit(func(c *config) {
+				a.st.change(func(c *config) {
 					c.ImageProvider, c.ImageModel, c.ImageSize = cfg.ID, model, size
 					c.ImageCount = count
 				})
+				a.saveConfigAsync()
 			}
 			a.emit(eventImageGenerated, appEvent{Data: map[string]string{
 				"provider": cfg.ID, "model": model, "size": size, "count": fmt.Sprint(len(images)),
@@ -137,6 +142,9 @@ func (a *app) insertGeneratedImage() {
 
 // saveGeneratedImage writes the result into the active project.
 func (a *app) saveGeneratedImage() {
+	if a.imageBusy.GetUntracked() {
+		return
+	}
 	s := a.active()
 	img := a.selectedImage()
 	if len(img.Data) == 0 {
@@ -147,24 +155,34 @@ func (a *app) saveGeneratedImage() {
 		return
 	}
 	path := filepath.Join(s.WS, "generated-"+time.Now().Format("20060102-150405")+imageExt(img.Mime))
-	// A second press within the same second writes the same file: the
-	// reservation refuses it rather than racing the first write.
-	a.runFileOperation([]string{path}, func() error { return writeFileAtomic(path, img.Data, 0o644) }, func(err error) {
+	raw := append([]byte(nil), img.Data...)
+	generation := a.imageGeneration
+	if a.runFileOperation([]string{path}, func() error {
+		return writeFileAtomic(path, raw, 0o644)
+	}, func(err error) {
+		if generation != a.imageGeneration {
+			return
+		}
+		a.imageBusy.Set(false)
+		if !a.imageOpen.GetUntracked() {
+			return
+		}
 		if err != nil {
 			a.toast(ui.ToastError, "保存图片失败", err.Error())
 			return
 		}
-		// Close only the dialog that still shows the saved picture.
-		if a.imageOpen.GetUntracked() && sameImageData(a.selectedImage().Data, img.Data) {
+		if sameImageData(a.selectedImage().Data, img.Data) {
 			a.imageOpen.Set(false)
 		}
 		a.toastAction(ui.ToastSuccess, "已保存图片", path, "打开", func() { a.cx.OpenURL(fileURL(path), nil) })
-	})
+	}) {
+		a.imageBusy.Set(true)
+	}
 }
 
-// sameImageData says two results share their bytes, not just their content.
+// sameImageData reports whether the preview still displays the saved result.
 func sameImageData(a, b []byte) bool {
-	return len(a) == len(b) && len(a) > 0 && &a[0] == &b[0]
+	return len(a) > 0 && len(a) == len(b) && &a[0] == &b[0]
 }
 
 // imageCountChips picks how many images one request draws.

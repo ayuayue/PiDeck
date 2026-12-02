@@ -23,13 +23,14 @@ import (
 type app struct {
 	// Capture while constructing the app: Scope.Context resolves the current
 	// reactive owner and must not be sampled from a transient control later.
-	lifetime     context.Context
-	cx           *core.Scope
-	st           *store
-	cfg          config
-	dataDir      string
-	transfer     *core.Signal[sessionTransferState]
-	transferOpen *core.Signal[bool]
+	lifetime          context.Context
+	cx                *core.Scope
+	st                *store
+	cfg               config
+	dataDir           string
+	securityWriteTail <-chan struct{}
+	transfer          *core.Signal[sessionTransferState]
+	transferOpen      *core.Signal[bool]
 	// sounds plays the notification sounds; customSound is the imported
 	// file's bytes, read when the config loads and after an import, so an
 	// alert never reads the disk on the UI thread. alertVolumeSeq drops a
@@ -59,7 +60,8 @@ type app struct {
 	// at a time, so its popover state lives here rather than on a session.
 	metricsOpen         *core.Signal[bool]
 	draftsAtStart       map[string]storedSessionDraft
-	pendingTabs         []string // saved tabs waiting for their remote history scan
+	startupLoading      *core.Signal[bool]
+	pendingTabs         []string // saved tabs waiting for their history scan
 	pendingActive       string
 	draftSeq            uint64
 	browser             browserState
@@ -199,14 +201,15 @@ type app struct {
 	// Announcements: the feed the maintainer publishes, the entries the
 	// user has read, and when the feed was last read. announceMu guards
 	// the list the fetch and the UI both touch.
-	announceMu      sync.Mutex
-	announceItems   []announceItem
-	announceRead    map[string]bool
-	announceFetched time.Time
-	announceRev     *core.Signal[int]
-	announceOpen    *core.Signal[bool]
-	announceBusy    *core.Signal[bool]
-	announceErr     *core.Signal[string]
+	announceMu        sync.Mutex
+	announceWriteTail <-chan struct{}
+	announceItems     []announceItem
+	announceRead      map[string]bool
+	announceFetched   time.Time
+	announceRev       *core.Signal[int]
+	announceOpen      *core.Signal[bool]
+	announceBusy      *core.Signal[bool]
+	announceErr       *core.Signal[string]
 
 	// The feedback dialog: what the user wrote and the report beside it.
 	feedbackOpen   *core.Signal[bool]
@@ -328,8 +331,7 @@ type app struct {
 	piSet          piSettings
 	piSetErr       string
 	piSetRev       *core.Signal[int]
-	piSetLoadSeq   uint64
-	piSetLoading   bool
+	piSetLoad      *piSettingsLoad
 	providerModels []modelConfig
 	// langRev changes when the interface language does, so pages that
 	// hold static text rebuild.
@@ -413,8 +415,10 @@ type app struct {
 	inputFont *core.Signal[float64]
 	toolRev   *core.Signal[int]
 	aiBusy    *core.Signal[string]
-	bgImage   *core.Signal[string]
-	bgOpacity *core.Signal[float64]
+	// Draft tools share the app-wide AI slot, but their progress belongs to one session.
+	aiDraftSession *session
+	bgImage        *core.Signal[string]
+	bgOpacity      *core.Signal[float64]
 	// bgOpacitySeq numbers opacity changes, so only the last one settles the
 	// theme after a drag.
 	bgOpacitySeq int
@@ -467,7 +471,7 @@ type app struct {
 	fileOpAction func(string)
 	// File task guards belong to the UI thread; workers own only snapshots.
 	fileOpsBusy          map[string]bool
-	diagnosticsExporting bool
+	diagnosticsExporting *core.Signal[bool]
 	settingsImportSeq    uint64
 	// The export dialog and the session it writes.
 	exportOpen     *core.Signal[bool]
@@ -480,9 +484,6 @@ type app struct {
 	trustOpen *core.Signal[bool]
 	trustWS   *workspace
 	trustThen func()
-	// The step-by-step plan dialog.
-	planAskOpen    *core.Signal[bool]
-	planAskSession *session
 	// The fork tree dialog.
 	forksOpen *core.Signal[bool]
 	// The settings search query, and its field.
@@ -560,6 +561,8 @@ type app struct {
 	imageSelected *core.Signal[int]
 	imageCount    *core.Signal[int]
 	imageRef      *core.Signal[string]
+	// A reopened dialog owns its own generation and save completions.
+	imageGeneration uint64
 	// The vision bridge.
 	visionOpen     *core.Signal[bool]
 	visionPath     *core.Signal[string]

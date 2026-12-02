@@ -47,25 +47,21 @@ func TestGoalContinue(t *testing.T) {
 	}
 }
 
-// TestGoalNext decides whether a goal goes on.
+// TestGoalNext covers the outcomes of a finished goal turn.
 func TestGoalNext(t *testing.T) {
 	cases := []struct {
-		mode, status, answer string
-		rounds               int
-		want                 goalState
+		status, answer string
+		want           goalState
 	}{
-		{modeGoal, "completed", "改好了，测试通过。", 1, goalGoOnState},
-		{modeGoal, "completed", "全部做完。\n" + goalDoneMark, 3, goalFinishedState},
-		{modeGoal, "completed", goalBlockedMark + "：选哪个方案？", 2, goalBlockedState},
-		{modeGoal, "cancelled", "停下", 1, goalBlockedState},
-		{modeGoal, "failed", "", 1, goalBlockedState},
-		{modeGoal, "completed", "还没完", goalMaxRounds, goalBlockedState},
-		{modePlan, "completed", "还没完", 1, goalBlockedState},
-		{modeNormal, "completed", goalDoneMark, 1, goalBlockedState},
+		{"completed", "还没完", goalGoOnState},
+		{"completed", "全部做完。\n" + goalDoneMark, goalFinishedState},
+		{"completed", goalBlockedMark + "：选哪个方案？", goalBlockedState},
+		{"cancelled", "停下", goalBlockedState},
+		{"failed", "", goalBlockedState},
 	}
 	for _, c := range cases {
-		if got := goalNextFor(c.mode, c.status, c.answer, c.rounds); got != c.want {
-			t.Errorf("goalNextFor(%q, %q, %q, %d) = %v, want %v", c.mode, c.status, c.answer, c.rounds, got, c.want)
+		if got := goalNext(c.status, c.answer); got != c.want {
+			t.Errorf("goalNext(%q, %q) = %v, want %v", c.status, c.answer, got, c.want)
 		}
 	}
 }

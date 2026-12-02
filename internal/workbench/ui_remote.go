@@ -192,6 +192,7 @@ func (a *app) settingsRemote() core.Node {
 			publicLink := a.remote.publicLink()
 			relayLink := a.remote.relayLink()
 			relayStatus, relayTone := apptext.T("未开启"), colors.Faint
+			relayConnecting := false
 			switch {
 			case st.Relay.Address == "":
 				relayStatus = apptext.T("先填写中继地址")
@@ -201,6 +202,11 @@ func (a *app) settingsRemote() core.Node {
 				relayStatus, relayTone = apptext.T("已连接中继，等待手机连接"), colors.Up
 			case st.RelayOn:
 				relayStatus, relayTone = apptext.T("正在连接中继…"), colors.Warn
+				relayConnecting = true
+			}
+			var relayMark core.Node = core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: relayTone()}}
+			if relayConnecting {
+				relayMark = viewkit.ActivityIndicator(viewkit.PanelMicroSize, func() string { return relayStatus }, "remote-relay-progress", a.reduceEffects.Get)
 			}
 			return a.scrollStashFor("settingsRemote:1").Bind(cx, core.Scroll{TestID: "settings-page", Style: ui.FillRest, Children: []core.Node{
 				core.View{Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 20, Right: 2}, Gap: 0}, Children: []core.Node{
@@ -240,7 +246,7 @@ func (a *app) settingsRemote() core.Node {
 								ui.Text(status, 10.5, ui.Regular, statusTone),
 								core.View{Style: core.Style{FlexGrow: 1}},
 								ui.Button{Text: apptext.T("重新检测网络"), Variant: ui.ButtonGhost, Size: ui.SizeSmall, TestID: "remote-refresh",
-									OnPress: func() { a.remote.refresh() }},
+									Busy: func() bool { return st.Detecting }, OnPress: func() { a.remote.refresh() }},
 							}}
 						}),
 					),
@@ -315,7 +321,7 @@ func (a *app) settingsRemote() core.Node {
 								OnPress: func() { applyRelay(a.cfg.RemoteRelayURL) }},
 						}},
 						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(3, 2)}, Children: []core.Node{
-							core.View{Style: core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: relayTone()}},
+							core.View{Style: core.Style{Width: core.Pt(viewkit.PanelMicroSize), AlignItems: core.AlignCenter, FlexShrink: 0}, Children: []core.Node{relayMark}},
 							core.Text{Content: relayStatus, MaxLines: 3, EllipsizeMode: core.EllipsizeTail,
 								Style:     core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), FontSize: 10.5, LineHeight: 15},
 								StyleFunc: ui.Colored(relayTone)},

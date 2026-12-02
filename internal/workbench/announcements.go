@@ -15,8 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -74,16 +72,6 @@ type announceItem struct {
 type announceFeed struct {
 	Version int            `json:"version"`
 	Items   []announceItem `json:"items"`
-}
-
-// announceCache is announcements-cache.json: the last feed read, when it
-// was read, and the entries the user has opened. It keeps the dot off
-// until there is something new, and shows the last news while offline.
-type announceCache struct {
-	Version   int            `json:"version"`
-	FetchedAt string         `json:"fetchedAt,omitempty"`
-	Items     []announceItem `json:"items"`
-	Read      []string       `json:"read,omitempty"`
 }
 
 // announceSource is one place the feed is read from. AtomGit wraps the
@@ -266,71 +254,6 @@ func unwrapAnnounceContents(raw []byte) ([]byte, error) {
 		return nil, err
 	}
 	return out, nil
-}
-
-// announceCachePath is where the last feed read is kept.
-func (a *app) announceCachePath() string {
-	if a == nil || a.st == nil {
-		return ""
-	}
-	return filepath.Join(a.st.dir, "announcements-cache.json")
-}
-
-// loadAnnouncements reads the last feed and the read marks, so a restart
-// shows the news before the source answers.
-func (a *app) loadAnnouncements() {
-	a.announceRead = map[string]bool{}
-	path := a.announceCachePath()
-	if path == "" {
-		return
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return
-	}
-	var cache announceCache
-	if json.Unmarshal(raw, &cache) != nil || cache.Version != 1 {
-		return
-	}
-	a.announceItems = filterAnnouncements(cache.Items, time.Now(), appinfo.Version)
-	for _, id := range cache.Read {
-		if id = strings.TrimSpace(id); id != "" {
-			a.announceRead[id] = true
-		}
-	}
-	if at, err := time.Parse(time.RFC3339, cache.FetchedAt); err == nil {
-		a.announceFetched = at
-	}
-}
-
-// saveAnnouncementsLocked writes the feed and the read marks. The caller
-// holds announceMu.
-func (a *app) saveAnnouncementsLocked() {
-	path := a.announceCachePath()
-	if path == "" {
-		return
-	}
-	read := make([]string, 0, len(a.announceRead))
-	for id := range a.announceRead {
-		read = append(read, id)
-	}
-	sort.Strings(read)
-	if len(read) > announceReadLimit {
-		read = read[len(read)-announceReadLimit:]
-	}
-	cache := announceCache{Version: 1, Items: a.announceItems, Read: read}
-	if !a.announceFetched.IsZero() {
-		cache.FetchedAt = a.announceFetched.Format(time.RFC3339)
-	}
-	data, err := json.MarshalIndent(cache, "", "  ")
-	if err != nil {
-		return
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return
-	}
-	_ = os.Rename(tmp, path)
 }
 
 // startAnnouncements reads the feed once the window has settled.

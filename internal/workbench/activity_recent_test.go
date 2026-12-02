@@ -27,8 +27,17 @@ func TestActivityRecentView(t *testing.T) {
 			list = append(list, s)
 		}
 		list[23].runningSig.Set(true)
+		list[22].Parent = "subagent"
+		built.cfg.ForkParents = map[string]string{"s22": "subagent"}
+		org := built.organization.GetUntracked()
+		org.Links = map[string]sessionLink{"s21": {Parent: "s23"}}
+		built.organization.Set(org)
 		ws.Sessions.Set(list)
-		// The newest one is archived: it must not take a place.
+		ws.Pi.Set([]*session{
+			built.makeSession(sessionMeta{ID: "subagent", Cwd: ws.Path, Title: "子代理", Parent: "s23", Updated: base.Add(26 * time.Minute), External: true}, ws.Target),
+			built.makeSession(sessionMeta{ID: "nested-subagent", Cwd: ws.Path, Title: "嵌套子代理", Parent: "subagent", Updated: base.Add(27 * time.Minute), External: true}, ws.Target),
+			built.makeSession(sessionMeta{ID: "orphan-subagent", Cwd: ws.Path, Title: "子代理的父会话不在列表中", Parent: "elsewhere", Updated: base.Add(28 * time.Minute), External: true}, ws.Target),
+		})
 		built.cfg.Archived = append(built.cfg.Archived, "s24")
 	})
 	screen.Settle()
@@ -62,6 +71,9 @@ func TestActivityRecentView(t *testing.T) {
 	}
 	if len(screen.Query("id:recent-s23")) != 1 || len(screen.Query("id:recent-s14")) != 1 || len(screen.Query("id:recent-s13")) != 0 {
 		t.Fatal("the first page must show the ten newest, s23 to s14")
+	}
+	if len(screen.Query("id:recent-s22")) != 1 || len(screen.Query("id:recent-s21")) != 1 {
+		t.Fatal("the first page must include an explicit fork and a manually linked session")
 	}
 	if len(screen.Query("id:recent-pages")) != 1 {
 		t.Fatal("twenty sessions must page in two")

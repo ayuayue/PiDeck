@@ -56,7 +56,7 @@ func (a *app) providerWorkspace() core.Node {
 			}},
 			a.providerBatchActions(),
 			core.View{TestID: "provider-workspace", Style: ui.FillRest.Merge(core.Style{Direction: core.Row, MinHeight: core.Pt(0), MinWidth: core.Pt(0), Gap: viewkit.PanelGap}), Children: []core.Node{
-				core.Scroll{TestID: "provider-sidebar", Style: core.Style{Width: core.Pct(30), MaxWidth: core.Pt(280), MinWidth: core.Pt(156), FlexShrink: 1, MinHeight: core.Pt(0)}, Children: []core.Node{
+				core.Scroll{TestID: "provider-sidebar", Style: core.Style{Width: core.Pct(32), MaxWidth: core.Pt(320), MinWidth: core.Pt(184), Height: core.Pct(100), MinHeight: core.Pt(0)}, Children: []core.Node{
 					core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset, Bottom: viewkit.PanelInset}}, Children: []core.Node{a.configuredProviderCards()}},
 				}},
 				core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), Padding: core.All(viewkit.PanelInset), CornerRadius: 10, BorderWidth: 1}), StyleFunc: func() core.Style { return core.Style{Background: colors.Surface(), BorderColor: colors.Line()} }, Children: []core.Node{

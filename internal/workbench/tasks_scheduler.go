@@ -147,8 +147,8 @@ func (a *app) enqueueTaskRun(t scheduledTask, at time.Time, trigger string) <-ch
 	})
 }
 
-// finishTaskRun registers the completion directly from the worker. Shutdown
-// can flush it even when the graph no longer processes publication callbacks.
+// finishTaskRun queues the completion for persistence and graph publication.
+// Shutdown waits for queued writes.
 func (a *app) finishTaskRun(t scheduledTask, runID, sessionID, status, why string) {
 	now := time.Now()
 	a.editTasks(func(file *tasksFile) (bool, error) {

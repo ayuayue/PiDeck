@@ -93,7 +93,7 @@ func TestProcessHeaderReadingScale(t *testing.T) {
 					node := processNodes([]processItem{blockItem("step", 0)})[0]
 					// Keep the group folded so the regression measures the header independently.
 					s.toggleProc("/"+node.id, true)
-					return core.View{Style: core.Style{Width: core.Pt(280)}, Children: []core.Node{a.processGroup(s, func() turn { return tr }, node, func() bool { return true })}}
+					return core.View{Style: core.Style{Width: core.Pt(280)}, Children: []core.Node{a.processGroup(s, func() turn { return tr }, func() processNode { return node }, func() bool { return true })}}
 				}, nsgotest.Size(320, 360), nsgotest.Idiom(core.IdiomDesktop))
 				header := screen.Find("id:process-g:step/p0")
 				texts := screen.Query("id:process-g:step/p0 >> role:text")

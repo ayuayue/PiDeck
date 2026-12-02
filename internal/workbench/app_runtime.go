@@ -57,11 +57,11 @@ func (s *session) retryPending() bool { return s.retrying != nil && s.retrying.G
 func (s *session) retryPendingNow() bool { return s.retrying != nil && s.retrying.GetUntracked() }
 
 // composerBlocked reports whether a session cannot take a message yet: its
-// dropped files are still loading, or a retry is still writing its fork.
+// dropped files are still loading, a retry is writing its fork, or pi is reloading.
 func (a *app) composerBlocked(s *session) bool {
 	s.loaded.Get()
 	s.status.Get()
-	return s.agentStopping || s.historyLoading || s.filesLoading() || s.retryPending()
+	return s.agentStopping || s.historyLoading || s.filesLoading() || s.retryPending() || s.resourcesReloading()
 }
 
 // active returns the session in front, or nil.
@@ -137,6 +137,7 @@ func (a *app) allSessions() []*session {
 // tick keeps a clock for elapsed labels and the active project's Git
 // status and file tree current, even while their drawer is closed.
 func (a *app) tick() {
+	a.startModelOptionsRefresh()
 	a.cx.Effect(func() {
 		ws := a.activeWorkspace()
 		a.cx.Untrack(func() {
@@ -282,8 +283,12 @@ func (a *app) animateNextLayout() {
 // toast shows one briefly.
 func (a *app) toast(kind ui.ToastType, title, detail string) {
 	a.recordToast(kind, title, detail)
-	a.toaster.Show(ui.ToastContent{Type: kind, Title: apptext.T(title), Description: apptext.T(detail),
-		Trailing: a.toastCopyControl(title, detail), Duration: 4 * time.Second})
+	a.toaster.Show(a.toastContent(kind, title, detail))
+}
+
+func (a *app) toastContent(kind ui.ToastType, title, detail string) ui.ToastContent {
+	return ui.ToastContent{Type: kind, Title: apptext.T(title), Description: apptext.T(detail),
+		Trailing: a.toastCopyControl(title, detail), Duration: 4 * time.Second}
 }
 
 // toastAction shows one with a button.

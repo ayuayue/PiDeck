@@ -45,7 +45,7 @@ func bundledExtensions() []bundledExtension {
 		{Name: "pi-deck-trash-guard.ts", Content: extensions.TrashGuard},
 		{Name: "pi-deck-request-size-recovery.ts", Content: extensions.RequestSizeRecovery},
 		{Name: "pi-deck-session-title.ts", Content: extensions.SessionTitle},
-		{Name: "pi-deck-runtime.ts", Content: extensions.Runtime},
+		{Name: piRuntimeExtensionName, Content: extensions.Runtime},
 		{Name: "pi-deck-model-options.ts", Content: extensions.ModelOptions},
 		{Name: "pi-deck-shell-proxy.ts", Content: extensions.ShellProxy},
 		{Name: "pi-deck-plan-mode.ts", Content: extensions.PlanMode},
@@ -55,12 +55,12 @@ func bundledExtensions() []bundledExtension {
 	}
 }
 
-// installBundledExtensions writes the set under dir and records the paths
+// installBundledExtensions writes the set under dir and returns the paths
 // startPi should inject. Extensions pi already loads are left untouched.
-func installBundledExtensions(dir string) {
-	bundledExtensionPaths = nil
+func installBundledExtensions(dir string) []string {
+	var paths []string
 	if dir == "" {
-		return
+		return nil
 	}
 	for _, ext := range bundledExtensions() {
 		path := installBundledExtension(dir, ext.Name, ext.Content)
@@ -70,8 +70,9 @@ func installBundledExtensions(dir string) {
 		for _, mod := range ext.Modules {
 			writeBundledExtension(dir, mod.Name, mod.Content)
 		}
-		bundledExtensionPaths = append(bundledExtensionPaths, path)
+		paths = append(paths, path)
 	}
+	return paths
 }
 
 // bundledExtensionArgs is the -e list for this run's installed extensions.

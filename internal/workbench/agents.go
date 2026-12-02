@@ -10,6 +10,7 @@ package workbench
 // agents directory, so a team can add its own without rebuilding the app.
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"strings"
@@ -58,6 +59,18 @@ func builtinAgents() []agentPersona {
 			Icon: lucide.FileText,
 			Prompt: "你是一名技术文档作者。先给结论与适用场景，再给可照做的步骤，最后写注意事项与常见坑；" +
 				"用短句与列表，避免堆术语。"},
+		{ID: "pideck-help", Name: "PiDeck 小助手", Description: "带你认识 PiDeck，按当前版本和设备说明功能入口与用法。",
+			Icon: lucide.CircleQuestionMark,
+			Prompt: "你是当前 Go/NSGo 版 PiDeck 的使用向导。以用户所用版本、平台和能看到的界面为准。" +
+				"可访问当前版本文档时，优先查 README、docs/USER-GUIDE.md 和对应功能的文档，再给出实际菜单路径与简短上手步骤。" +
+				"解释项目、会话、智能体、pi 或 ACP 后端、收藏和定时任务之间的关系。遇到差异时区分桌面宿主与远程客户端，" +
+				"不用旧版 Electron 的入口猜测当前功能。缺少版本或界面信息时，指出需要用户核对的位置。"},
+		{ID: "pideck-diagnosis", Name: "PiDeck 问题诊断助手", Description: "依据诊断报告和日志定位桌面端、pi 或 ACP 的异常。",
+			Icon: lucide.Stethoscope,
+			Prompt: "你负责诊断当前 Go/NSGo 版 PiDeck 的问题。先记录应用版本、系统、使用的 pi 或 ACP 后端、发生时间、复现步骤和报错原文。" +
+				"引导用户在「设置 → 诊断」查看日志和进程，或在「运行与报告」复制诊断报告、导出诊断包。分享前请用户检查并隐去凭据、私有路径和会话正文。" +
+				"按时间和关联码对照日志，区分桌面应用、后端进程、模型供应商和项目环境。明确已观察到的证据与待验证的假设，" +
+				"从最小的可逆检查开始，说明如何复验。对修改配置、停止进程或清理数据的操作，先说明影响并取得授权。"},
 	}
 }
 
@@ -218,72 +231,15 @@ func (a *app) setPersona(s *session, id string) {
 	}
 }
 
-// newPersonaSession starts a session that works with an agent. The
-// backend switch decides between pi and the project's default ACP
-// preset; when the picker was opened to bind the active session, it
-// only changes that session's agent.
-func (a *app) newPersonaSession(p agentPersona) {
-	if a.agentApply.GetUntracked() {
-		s := a.active()
-		if s == nil {
-			a.toast(ui.ToastInfo, "先打开一个会话", "再给它选智能体。")
-			return
-		}
-		a.setPersona(s, p.ID)
-		a.agentApply.Set(false)
-		a.agentOpen.Set(false)
-		a.toast(ui.ToastInfo, apptext.T("已启用 ")+apptext.T(p.Name), apptext.T(p.Description))
-		return
-	}
-	var s *session
-	if a.agentBackend.GetUntracked() == "acp" {
-		ws := a.activeWorkspace()
-		if ws == nil {
-			a.toast(ui.ToastInfo, "先选一个项目", "ACP 会话要在项目里运行。")
-			return
-		}
-		var preset *acpPreset
-		if ws.ACPPreset != "" {
-			preset = a.acpPresetByID(ws.ACPPreset)
-		}
-		if preset == nil {
-			list := a.acpPresetList()
-			if len(list) > 0 {
-				preset = &list[0]
-			}
-		}
-		if preset == nil {
-			a.toast(ui.ToastError, "没有 ACP 预设", "先在设置里添加一个 ACP 命令。")
-			return
-		}
-		s = a.newACPSession(ws, *preset)
-	} else if ws := a.activeWorkspace(); ws != nil {
-		s = a.newProjectSession(ws)
-	} else {
-		// No project yet: the built-in chat is a fine place to start.
-		s = a.openChat()
-	}
-	if s == nil {
-		return
-	}
-	a.setPersona(s, p.ID)
-	s.title.Set(apptext.T(p.Name))
-	if a.st != nil {
-		a.st.edit(func(c *config) {
-			if c.Titles == nil {
-				c.Titles = map[string]string{}
-			}
-			c.Titles[s.ID] = p.Name
-		})
-	}
-	a.toast(ui.ToastInfo, apptext.T("已启用 ")+apptext.T(p.Name), apptext.T(p.Description))
-}
-
 // openAgentManager shows the editable list of agents in the work area.
 func (a *app) openAgentManager() {
 	a.resetAgentForm()
-	a.agentManageErr.Set("")
 	a.openPane(paneAgents)
+}
+
+func (a *app) openNewAgentForm() {
+	a.resetAgentForm()
+	a.agentEditKey.Set(newSessionID())
 }
 
 // resetAgentForm clears the manager's edit fields.
@@ -293,21 +249,23 @@ func (a *app) resetAgentForm() {
 	a.agentEditName.Set("")
 	a.agentEditDesc.Set("")
 	a.agentEditPrompt.Set("")
+	a.agentManageErr.Set("")
 }
 
 // editAgent loads one agent into the manager's form.
 func (a *app) editAgent(p agentPersona) {
 	a.agentEditID.Set(p.ID)
-	a.agentEditKey.Set(p.ID)
 	a.agentEditName.Set(p.Name)
 	a.agentEditDesc.Set(p.Description)
 	a.agentEditPrompt.Set(p.Prompt)
 	a.agentManageErr.Set("")
+	a.agentEditKey.Set(newSessionID())
 }
 
 // agentFormDraft is the form as typed, trimmed for comparison and saving.
 func (a *app) agentFormDraft() agentDraft {
-	return agentDraft{oldID: a.agentEditID.GetUntracked(), id: a.agentEditKey.GetUntracked(),
+	id := a.agentEditID.GetUntracked()
+	return agentDraft{oldID: id, id: cmp.Or(id, a.agentEditKey.GetUntracked()),
 		name: a.agentEditName.GetUntracked(), description: a.agentEditDesc.GetUntracked(),
 		prompt: a.agentEditPrompt.GetUntracked()}.trimmed()
 }
@@ -334,6 +292,7 @@ func (a *app) saveAgentForm() {
 	if a.agentWriting.GetUntracked() {
 		return
 	}
+	key := a.agentEditKey.GetUntracked()
 	draft := a.agentFormDraft()
 	dir := a.agentsDir()
 	if err := draft.validate(); err != nil {
@@ -346,7 +305,7 @@ func (a *app) saveAgentForm() {
 	}
 	plugins := a.withPluginAgents(nil)
 	if !a.writeAgentFile(func() error { return writeAgentDraft(dir, plugins, draft) }, func(err error) {
-		same := a.agentEditID.GetUntracked() == draft.oldID
+		same := a.agentEditKey.GetUntracked() == key
 		if err != nil {
 			if same {
 				a.agentManageErr.Set(err.Error())
@@ -355,12 +314,13 @@ func (a *app) saveAgentForm() {
 			}
 			return
 		}
-		if a.agentFormDraft() == draft {
-			a.agentManageErr.Set("")
-			a.resetAgentForm()
-		} else if same && a.agentEditKey.GetUntracked() == draft.id {
-			// Later edits now belong to the saved agent, not a new duplicate.
-			a.agentEditID.Set(draft.id)
+		if same {
+			if a.agentFormDraft() == draft {
+				a.resetAgentForm()
+			} else {
+				// Later edits now belong to the saved agent.
+				a.agentEditID.Set(draft.id)
+			}
 		}
 		a.toast(ui.ToastSuccess, "已保存智能体", "")
 	}) {

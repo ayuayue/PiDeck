@@ -8,6 +8,7 @@ import (
 	"runtime"
 
 	"example.com/pideck/internal/apptext"
+	"example.com/pideck/internal/viewkit"
 	"github.com/nsgo-dev/nsgo"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -185,7 +186,13 @@ func (a *mobileApp) localRuntimePage(cx *core.Scope) core.Node {
 		core.View{Style: core.Style{Padding: core.All(16), Gap: 12}, Children: []core.Node{
 			ui.Text(apptext.T("本机运行"), 22, ui.Semibold, colors.Text),
 			ui.Text(apptext.T("在这台手机上安装并运行 pi，无需电脑。云端模型仍需联网。"), 13, ui.Regular, colors.Muted),
-			core.Text{TestID: "mobile-runtime-status", ContentFunc: func() string { return a.local.state.Get().Status }},
+			core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
+				core.Show{When: func() bool { return a.local.state.Get().Busy }, Then: func(*core.Scope) core.Node {
+					return viewkit.ActivityIndicator(viewkit.PanelDetailIconSize, func() string { return apptext.T("进行中") }, "mobile-runtime-progress", nil)
+				}},
+				core.Text{TestID: "mobile-runtime-status", ContentFunc: func() string { return a.local.state.Get().Status },
+					Style: core.Style{MinWidth: core.Pt(0), FlexShrink: 1}},
+			}},
 			core.Text{TestID: "mobile-runtime-error", ContentFunc: func() string {
 				if value := a.local.state.Get().Error; value != "" {
 					return value

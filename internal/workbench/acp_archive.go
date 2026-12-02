@@ -135,35 +135,36 @@ func archiveName(id string) string {
 	return strings.NewReplacer("/", "-", "\\", "-", ":", "-").Replace(id) + ".json"
 }
 
-// loadACPArchives puts archived ACP sessions back in their projects.
-func (a *app) loadACPArchives() {
-	dir := a.acpArchiveDir()
-	if dir == "" {
-		return
-	}
+// readACPArchives prepares archives without touching application state.
+func readACPArchives(dir string) []acpArchive {
 	entries, _ := os.ReadDir(dir)
+	var archives []acpArchive
 	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".json") {
+		if e.IsDir() {
 			continue
 		}
-		// An archived ACP session proves this install runs agents here, so
-		// a spare handshake is worth paying even without pi sessions.
-		a.warmOK = true
-		a.loadACPArchiveFile(filepath.Join(dir, e.Name()))
+		if arch, ok := readACPArchiveFile(filepath.Join(dir, e.Name())); ok {
+			archives = append(archives, arch)
+		}
 	}
+	return archives
 }
 
-// loadACPArchiveFile restores one archive, when its project is known.
-func (a *app) loadACPArchiveFile(path string) *session {
+func readACPArchiveFile(path string) (acpArchive, bool) {
+	var arch acpArchive
 	if path == "" || !strings.HasSuffix(strings.ToLower(path), ".json") {
-		return nil
+		return arch, false
 	}
 	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil
+	if err != nil || json.Unmarshal(raw, &arch) != nil || arch.ID == "" || arch.Cwd == "" {
+		return arch, false
 	}
-	var arch acpArchive
-	if json.Unmarshal(raw, &arch) != nil || arch.ID == "" || arch.Cwd == "" {
+	return arch, true
+}
+
+// restoreACPArchive publishes an already decoded archive into a known project.
+func (a *app) restoreACPArchive(arch acpArchive) *session {
+	if arch.ID == "" || arch.Cwd == "" {
 		return nil
 	}
 	if s := a.byID[arch.ID]; s != nil {

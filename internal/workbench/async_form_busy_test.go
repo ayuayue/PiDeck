@@ -61,6 +61,7 @@ func asyncFormFixture(t *testing.T, form string, st *store) (*nsgotest.App, *app
 	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
 		cx.SetTheme(viewkit.Theme())
 		a = pluginFileActionApp(cx, st)
+		a.lifetime = cx.Context()
 		a.toaster = ui.NewToaster(cx)
 		a.chatWidthPctSig = core.NewSignal(cx, chatWidthPctDefault)
 		a.promptImportOpen, a.promptImportBusy = core.NewSignal(cx, false), core.NewSignal(cx, false)

@@ -7,12 +7,10 @@ package workbench
 
 import (
 	"example.com/pideck/internal/remotewire"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"example.com/pideck/extensions"
 	"example.com/pideck/internal/alerts"
 	"example.com/pideck/internal/crashlog"
 	"example.com/pideck/internal/sessionimport"
@@ -21,8 +19,8 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 )
 
-// newApp builds the state from the config and the session store.
-func newApp(cx *core.Scope) *app {
+// newAppWithStore builds UI state from a prepared config and session store.
+func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	a := &app{
 		lifetime:          cx.Context(),
 		cx:                cx,
@@ -30,6 +28,7 @@ func newApp(cx *core.Scope) *app {
 		transferOpen:      core.NewSignal(cx, false),
 		byID:              map[string]*session{},
 		workspaces:        core.NewSignalFunc(cx, []*workspace{}, nil),
+		startupLoading:    core.NewSignal(cx, false),
 		activeWS:          core.NewSignal(cx, ""),
 		tabs:              core.NewSignalFunc(cx, []string{}, nil),
 		tabPins:           core.NewSignalFunc(cx, []string{}, nil),
@@ -100,7 +99,6 @@ func newApp(cx *core.Scope) *app {
 		exportOpen:             core.NewSignal(cx, false),
 		exportOriginal:         core.NewSignal(cx, false),
 		trustOpen:              core.NewSignal(cx, false),
-		planAskOpen:            core.NewSignal(cx, false),
 		forksOpen:              core.NewSignal(cx, false),
 		settingsQuery:          core.NewSignal(cx, ""),
 		mcpServers:             core.NewSignalFunc(cx, []mcpServer(nil), nil),
@@ -407,6 +405,7 @@ func newApp(cx *core.Scope) *app {
 		supportPolling:         core.NewSignal(cx, false),
 		piSetRev:               core.NewSignal(cx, 0),
 	}
+	a.diagnosticsExporting = core.NewSignal(cx, false)
 	a.authMethodsOpen = core.NewSignal(cx, false)
 	a.authMethodsBusy = core.NewSignal(cx, false)
 	a.authMethodsError = core.NewSignal(cx, "")
@@ -444,42 +443,39 @@ func newApp(cx *core.Scope) *app {
 		a.toast(ui.ToastSuccess, label, detail)
 	}
 
-	dataDir := cx.DataDir()
-	if custom := os.Getenv("PIDECK_V2_HOME"); custom != "" {
-		dataDir = custom
-	}
+	dataDir, st, err := prepared.dir, prepared.store, prepared.err
 	a.dataDir = dataDir
 	crashlog.SetDataDir(dataDir)
-	st, err := newStore(dataDir)
 	if err != nil {
 		a.toast(ui.ToastError, "无法打开数据目录", err.Error())
 		return a
 	}
 	a.st = st
 	exitStore.Store(st)
-	a.notifications.load(st.dir)
-	a.localToolsExtension = installLocalToolsExtension(st.dir)
+	a.notifications.file = filepath.Join(st.dir, "notifications.yaml")
+	a.notifications.entries.Set(prepared.notifications)
+	a.localToolsExtension = prepared.extensions.localTools
 	a.organization.Set(st.organization)
-	a.draftsAtStart = readSessionDrafts(st.dir)
 	// Long pastes outlive their message by a week; older ones go without
 	// holding up the first frame.
 	go cleanupPastedText(st.dir)
-	// The ask extension travels with the app: pi loads it with -e, and its
-	// questions reach the card.
-	askExtensionPath = installAskExtension(st.dir)
-	retryExtensionPath = installBundledExtension(st.dir, "pi-deck-retry-no-body.ts", extensions.RetryNoBody)
-	installBundledExtensions(st.dir)
-	installBundledSkills()
+	askExtensionPath = prepared.extensions.ask
+	retryExtensionPath = prepared.extensions.retry
+	bundledExtensionPaths = prepared.extensions.bundled
+	pideckSkillPath = prepared.extensions.skill
 	a.initDiag()
 	a.cfg = st.config()
 	a.reduceEffects.Set(a.cfg.ReduceEffects)
 	a.codeWrap.Set(a.cfg.CodeWrap)
 	a.footerMetrics.Set(a.cfg.FooterMetrics)
 	a.replySpeedMode.Set(replySpeedMode(a.cfg.ReplySpeedMode))
-	securityPolicyPath = a.writeSecurityPolicy()
+	securityPolicyPath = prepared.policyPath
 	a.sounds = alerts.New(cx)
-	a.loadCustomSound()
-	a.applyBrand()
+	a.customSound = prepared.customSound
+	if len(a.customSound) != 0 {
+		a.customSoundFor = strings.TrimSpace(a.cfg.SoundCustom)
+	}
+	a.applyPreparedBrand(prepared.brand)
 	a.uiFont.Set(strings.TrimSpace(a.cfg.UIFont))
 	a.monoFont.Set(strings.TrimSpace(a.cfg.MonoFont))
 	a.chatFont.Set(a.cfg.ChatFont)
@@ -500,18 +496,20 @@ func newApp(cx *core.Scope) *app {
 		a.editorFont.Set(float64(a.cfg.EditorFont))
 	}
 	// A crash from the last run is worth one notice, with a way to look.
-	if path, at, ok := crashlog.Latest(a.dataDir); ok && filepath.Base(path) != a.cfg.CrashSeen {
+	if path, at := prepared.crash.path, prepared.crash.at; path != "" && filepath.Base(path) != a.cfg.CrashSeen {
 		a.logEvent("exception", "app", "", "发现上次运行的崩溃报告 · %s", at.Format(time.RFC3339))
 		name := filepath.Base(path)
 		a.cfg.CrashSeen = name
-		st.edit(func(c *config) { c.CrashSeen = name })
+		st.change(func(c *config) { c.CrashSeen = name })
+		a.saveConfigAsync()
 		a.cx.Post(func() {
 			a.toastAction(ui.ToastWarning, "上次运行崩溃过", at.Format("2006-01-02 15:04"), "查看", func() {
 				a.openEditorFile(filepath.Dir(path), path)
 			})
 		})
 	}
-	a.piSet, _ = readPiSettings()
+	a.piSet = piSettingsFromRoot(nil, false)
+	a.loadPiSettings()
 	a.applyProxy()
 	a.theme.Set(a.cfg.Theme)
 	a.sidebar.Set(a.cfg.SidebarOpen)
@@ -540,19 +538,10 @@ func newApp(cx *core.Scope) *app {
 		a.settingsTab.Set(a.cfg.SettingsTab)
 	}
 	a.impOnly.Set(a.cfg.ImportSource)
-	a.favorites = a.loadFavorites()
-	a.loadTasks()
-	a.loadAnnouncements()
+	a.favorites = prepared.favorites
+	a.applyTasks(prepared.tasks)
+	a.applyAnnouncementCache(prepared.announcements)
 
-	metas := st.scanSessions(a.cfg.Titles)
-	// Sessions on disk mean this install runs pi here, so a spare boot is
-	// worth paying; a first run or a test starts nothing.
-	a.warmOK = len(metas) > 0
-	byKey := map[string][]sessionMeta{}
-	for _, m := range metas {
-		key := parseTarget(m.Target).key() + "|" + pathKey(m.Cwd)
-		byKey[key] = append(byKey[key], m)
-	}
 	var list []*workspace
 	for _, wc := range a.cfg.Workspaces {
 		wc.Path = cleanTargetPath(parseTarget(wc.Target), wc.Path)
@@ -565,10 +554,6 @@ func newApp(cx *core.Scope) *app {
 			PiOpen:    core.NewSignal(cx, false),
 			PiLoading: core.NewSignal(cx, false),
 			Visible:   core.NewSignal(cx, 0)}
-		for _, m := range byKey[parseTarget(wc.Target).key()+"|"+pathKey(wc.Path)] {
-			sess := a.makeSession(m, ws.Target)
-			ws.Sessions.Update(func(ss []*session) []*session { return append(ss, sess) })
-		}
 		list = append(list, ws)
 	}
 	a.workspaces.Set(list)
@@ -586,12 +571,6 @@ func newApp(cx *core.Scope) *app {
 		a.gitAttach()
 	}
 
-	a.loadACPArchives()
-	a.restoreDraftSessions()
-
-	// pi's own sessions are read in the background, with the rest of the
-	// environment probe.
-	a.reloadFrameworks()
 	a.discoverEditors()
 
 	// Restore only tabs the user left open. A project with closed history
@@ -633,18 +612,9 @@ func newApp(cx *core.Scope) *app {
 		// left on.
 		a.revealTab(active)
 	}
-	if len(a.pendingTabs) > 0 {
-		for _, ws := range list {
-			if ws.Target.remote() {
-				a.scanProject(ws)
-			}
-		}
-	}
 	a.pick = newPicker(cx)
 	a.initVideo()
 
-	a.ensureAddonDirs()
-	a.ensurePromptLibrary()
 	a.refreshReplyShortcuts(nil)
 	a.on(eventTurnDone, a.onPlanTurn)
 	a.on(eventTurnDone, a.onGoalTurn)
@@ -664,10 +634,10 @@ func newApp(cx *core.Scope) *app {
 		a.newTerminalTab()
 	}
 	a.setupDesktop()
-	a.startTaskScheduler()
 	a.startAnnouncements()
 	a.startModelCatalogRefresh()
 	a.startPiVersionChecks()
+	a.startSoftwareUpdateNotices()
 	a.startSoftwareUpdateRetry()
 	a.startSearchIndexWarm()
 	a.startTelemetry()
@@ -676,6 +646,7 @@ func newApp(cx *core.Scope) *app {
 	a.registerAutomationTools()
 	// Where the app draws the window's buttons, the platform's are hidden.
 	hideSystemWindowControls(cx)
+	a.loadStartupSessions()
 	a.startLegacyMigration()
 	return a
 }

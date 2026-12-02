@@ -168,6 +168,7 @@ type mobileApp struct {
 	initDraft     *core.Signal[string]
 	initPending   *core.Signal[[]remotewire.Image]
 	initSending   *core.Signal[bool]
+	initPreparing *core.Signal[bool]
 	railCollapsed *core.Signal[[]string]
 	// railSessionLimits bound each project's expanded history across polls.
 	railSessionLimits *core.Signal[map[string]int]
@@ -193,7 +194,7 @@ type mobileApp struct {
 	tasksErr      *core.Signal[string]
 	tasksOpen     *core.Signal[bool]
 	taskOpen      *core.Signal[string]
-	taskBusy      *core.Signal[string]
+	taskBusy      *core.Signal[taskChange]
 	favorites     *core.Signal[[]remotewire.Favorite]
 	favoritesBusy *core.Signal[bool]
 	favoritesErr  *core.Signal[string]
@@ -220,6 +221,7 @@ type mobileApp struct {
 	pending           *core.Signal[[]remotewire.Image]
 	sending           *core.Signal[bool]
 	running           *core.Signal[bool]
+	stopping          *core.Signal[bool]
 	// mode is what the open session's next turn asks for, echoed from the
 	// desktop: "" for a normal prompt, else "plan", "goal" or "imagegen".
 	mode     *core.Signal[string]
@@ -244,6 +246,8 @@ type mobileApp struct {
 	addPath    *core.Signal[string]
 	addOpen    *core.Signal[bool]
 	removePath *core.Signal[string]
+	manageBusy *core.Signal[bool]
+	manageErr  *core.Signal[string]
 
 	// options are the open session's models and thinking levels, shown in
 	// the sheet over optionsOpen; optionsBackend shows only backends,
@@ -254,6 +258,7 @@ type mobileApp struct {
 	optionsBackend  *core.Signal[bool]
 	optionsQuery    *core.Signal[string]
 	optionsBusy     *core.Signal[bool]
+	optionsSaving   *core.Signal[bool]
 	optionsErr      *core.Signal[string]
 	optionsSeq      int
 
@@ -400,6 +405,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		pending:             core.NewSignalFunc(cx, []remotewire.Image(nil), nil),
 		sending:             core.NewSignal(cx, false),
 		running:             core.NewSignal(cx, false),
+		stopping:            core.NewSignal(cx, false),
 		mode:                core.NewSignal(cx, ""),
 		modeBusy:            core.NewSignal(cx, false),
 		composerPlusOpen:    core.NewSignal(cx, false),
@@ -414,12 +420,15 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		addPath:             core.NewSignal(cx, ""),
 		addOpen:             core.NewSignal(cx, false),
 		removePath:          core.NewSignal(cx, ""),
+		manageBusy:          core.NewSignal(cx, false),
+		manageErr:           core.NewSignal(cx, ""),
 		options:             core.NewSignalFunc(cx, remotewire.Options{}, sameOptions),
 		optionsOpen:         core.NewSignal(cx, false),
 		optionsThinking:     core.NewSignal(cx, false),
 		optionsBackend:      core.NewSignal(cx, false),
 		optionsQuery:        core.NewSignal(cx, ""),
 		optionsBusy:         core.NewSignal(cx, false),
+		optionsSaving:       core.NewSignal(cx, false),
 		optionsErr:          core.NewSignal(cx, ""),
 		toolOpen:            core.NewSignal(cx, ""),
 		longOpen:            core.NewSignal(cx, ""),
@@ -438,6 +447,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		initDraft:           core.NewSignal(cx, ""),
 		initPending:         core.NewSignalFunc(cx, []remotewire.Image(nil), nil),
 		initSending:         core.NewSignal(cx, false),
+		initPreparing:       core.NewSignal(cx, false),
 		railCollapsed:       core.NewSignalFunc(cx, []string(nil), nil),
 		railSessionLimits:   core.NewSignalFunc(cx, map[string]int(nil), nil),
 		settingsOpen:        core.NewSignal(cx, false),
@@ -456,7 +466,7 @@ func newMobileApp(cx *core.Scope) *mobileApp {
 		tasksErr:            core.NewSignal(cx, ""),
 		tasksOpen:           core.NewSignal(cx, false),
 		taskOpen:            core.NewSignal(cx, ""),
-		taskBusy:            core.NewSignal(cx, ""),
+		taskBusy:            core.NewSignal(cx, taskChange{}),
 		favorites:           core.NewSignalFunc(cx, []remotewire.Favorite(nil), nil),
 		favoritesBusy:       core.NewSignal(cx, false),
 		favoritesErr:        core.NewSignal(cx, ""),

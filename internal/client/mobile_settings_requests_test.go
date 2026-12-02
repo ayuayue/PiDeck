@@ -3,9 +3,86 @@ package client
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"example.com/pideck/internal/remotewire"
+	"github.com/nsgo-dev/nsgo/core"
+	"github.com/nsgo-dev/nsgo/nsgotest"
 )
+
+func TestMobileManualRefreshShowsProgressImmediately(t *testing.T) {
+	t.Setenv("PIDECK_V2_HOME", t.TempDir())
+	client, reads := newSessionReadServer(t)
+	var a *mobileApp
+	app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		a = newMobileApp(cx)
+		a.client = client
+		a.settingsOpen.Set(true)
+		return core.View{Children: []core.Node{a.pageHeader(cx, "PiDeck", ""), a.settingsSheet()}}
+	}, nsgotest.Size(440, 900))
+
+	app.Press("id:mobile-settings-refresh")
+	read := nextSessionRead(t, reads)
+	if read.path != "/api/state" {
+		t.Fatalf("refresh path = %q", read.path)
+	}
+	if !a.busyMark.GetUntracked() {
+		t.Fatal("manual refresh did not mark progress before the polling delay")
+	}
+	app.WaitFor("id:mobile-refresh-progress", 5*time.Second)
+	read.reply <- sessionReadReply{status: http.StatusOK, body: remotewire.Snapshot{Host: "refreshed"}}
+	app.WaitForGone("id:mobile-refresh-progress", 5*time.Second)
+	if a.refreshing.GetUntracked() || a.state.GetUntracked().Host != "refreshed" {
+		t.Fatal("manual refresh did not end with the new state")
+	}
+}
+
+func TestMobileSessionSettingShowsPendingWrite(t *testing.T) {
+	for _, setting := range []struct {
+		name, choice, progress, label string
+	}{
+		{"backend", "mobile-backend-row", "mobile-options-saving", "正在保存…"},
+		{"model", "mobile-model-row", "mobile-composer-busy", "正在保存…"},
+		{"thinking", "mobile-level", "mobile-composer-busy", "正在保存…"},
+		{"mode", "mobile-mode-goal", "mobile-composer-busy", "正在切换模式…"},
+	} {
+		t.Run(setting.name, func(t *testing.T) {
+			t.Setenv("PIDECK_V2_HOME", t.TempDir())
+			t.Setenv("PIDECK_V2_LANG", "zh-CN")
+			client, reads := newSessionReadServer(t)
+			var a *mobileApp
+			app := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+				a = newMobileApp(cx)
+				a.client = client
+				a.active.Set("s1")
+				a.options.Set(remotewire.Options{
+					Backend: "pi", Backends: []remotewire.Backend{{ID: "acp:test", Name: "Test Agent"}},
+					Models: []remotewire.Model{{Provider: "test", ID: "next", Name: "Test Model"}},
+					Levels: []string{"high"},
+				})
+				a.optionsBackend.Set(setting.name == "backend")
+				a.optionsThinking.Set(setting.name == "thinking")
+				a.optionsOpen.Set(setting.name != "mode")
+				a.composerPlusOpen.Set(setting.name == "mode")
+				return core.View{Children: []core.Node{a.transcriptView(cx), a.optionsSheet(), a.composerPlusSheet()}}
+			}, nsgotest.Size(390, 800))
+
+			app.Press("id:" + setting.choice)
+			write := nextSessionRead(t, reads)
+			if want := "/api/sessions/s1/" + setting.name; write.path != want {
+				t.Fatalf("option write path = %q, want %q", write.path, want)
+			}
+			app.WaitFor("id:"+setting.progress+"-indicator", 5*time.Second)
+			app.WaitFor("id:"+setting.progress+" >> text:"+setting.label, 5*time.Second)
+			if setting.name == "backend" && app.Enabled("id:"+setting.choice) {
+				t.Fatal("backend choices remained enabled during the pending write")
+			}
+			write.reply <- sessionReadReply{status: http.StatusBadRequest, body: map[string]string{"error": "fixture option failed"}}
+			app.WaitForGone("id:"+setting.progress, 5*time.Second)
+			app.WaitFor("text:fixture option failed", 5*time.Second)
+		})
+	}
+}
 
 func TestMobilePollingKeepsSlowSessionReads(t *testing.T) {
 	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {

@@ -131,21 +131,14 @@ func disclosure(open func() bool) func() *core.SVG {
 	}
 }
 
-// turnWorkingRow is the live line under a running turn: three dots a wave
-// crosses, the note pi is carrying, and how long it has been.
+// turnWorkingRow shows the current activity and elapsed time.
 func (a *app) turnWorkingRow(s *session, cx *core.Scope, t func() turn, now func() time.Time) core.Node {
 	colors := ui.ColorsOf(cx)
-	label := func() string {
-		tt := t()
-		name := a.turnActivity(s, t)
-		if tt.Noticed != "" {
-			name = tt.Noticed
-		}
-		return name + " · " + duration(tt.elapsed(now()))
-	}
+	activity := core.NewMemo(cx, func() string { return a.turnActivity(s, t) })
+	label := func() string { return activity.Get() + " · " + duration(t().elapsed(now())) }
 	return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Height: core.Pt(22), Gap: 8}, Children: []core.Node{
-		ui.Spinner{Size: 11},
-		core.Text{ContentFunc: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+		viewkit.ActivityIndicator(11, activity.Get, "turn-activity-indicator", a.reduceEffects.Get),
+		core.Text{TestID: "turn-activity", ContentFunc: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
 			Style: core.Style{FontSize: 13, FontWeight: ui.Medium, FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Muted)},
 	}}
 }
@@ -321,9 +314,12 @@ func (a *app) turnActions(s *session, t func() turn, image func(bool, bool), now
 					ui.MenuItem{Text: apptext.T("分享图片（含过程）"), Icon: lucide.Image, TestID: "turn-share-image-all", OnSelect: func() { image(true, true) }},
 				}},
 		}},
-		chat.IconAction{Label: apptext.T("收藏这条回复"), Icon: lucide.Star, TestID: "turn-favorite",
-			OnPress: func() { a.favoriteReply(s, t()) }},
-		a.turnMeta(t, now),
+		a.favoriteAction("turn-favorite", "收藏这条回复", "已收藏回复", func() bool {
+			tt := t()
+			return a.isFavorite(favoriteEntry{Kind: favoriteReply, SessionID: s.ID, Prompt: tt.Prompt,
+				Text: strings.TrimSpace(replyText(tt))}, earlierFavoriteReply(tt))
+		}, func() { a.favoriteReply(s, t()) }, nil),
+		a.turnMeta(s, t, now),
 	}
 }
 
@@ -332,14 +328,15 @@ func (a *app) promptActions(s *session, t func() turn) core.Node {
 	return core.Show{
 		When: func() bool { tt := t(); return !tt.running() && (tt.Prompt != "" || len(tt.Images) > 0) },
 		Then: func(*core.Scope) core.Node {
+			favorite := a.favoriteAction("prompt-favorite", "收藏这条消息", "已收藏消息", func() bool {
+				return a.isFavorite(favoriteEntry{Kind: favoriteReply, SessionID: s.ID, Text: strings.TrimSpace(t().Prompt)}, "")
+			}, func() { a.favoritePrompt(s, t()) }, func() bool { return strings.TrimSpace(t().Prompt) == "" })
 			return core.View{TestID: "prompt-actions",
 				Style: core.Style{Direction: core.Row, Wrap: core.Wrap, JustifyContent: core.JustifyEnd, MinWidth: core.Pt(0), Gap: 2, Padding: core.Edges{Right: 2}},
 				Children: []core.Node{
 					chat.IconAction{Label: apptext.T("复制提问"), Icon: lucide.Copy, TestID: "prompt-copy",
 						OnPress: func() { a.copyText(t().Prompt, "提问") }},
-					chat.IconAction{Label: apptext.T("收藏这条消息"), Icon: lucide.Star, TestID: "prompt-favorite",
-						Disabled: func() bool { return strings.TrimSpace(t().Prompt) == "" },
-						OnPress:  func() { a.favoritePrompt(s, t()) }},
+					favorite,
 					chat.IconAction{Label: apptext.T("修改提问"), Icon: lucide.PencilLine, TestID: "prompt-edit",
 						Disabled: func() bool { return t().Prompt == "" }, OnPress: func() { a.editTurnPrompt(s, t()) }},
 					chat.IconAction{Label: apptext.T("删除这一轮"), Icon: lucide.Trash, TestID: "prompt-delete",
@@ -353,33 +350,59 @@ func (a *app) promptActions(s *session, t func() turn) core.Node {
 	}
 }
 
-// turnMeta ends a finished reply: how long the turn took, and the model
-// that answered it. When it came back is said above the reply.
-func (a *app) turnMeta(t func() turn, now func() time.Time) core.Node {
+func (a *app) favoriteAction(id, label, savedLabel string, active func() bool, press func(), disabled func() bool) core.Node {
+	return core.Func(func(cx *core.Scope) core.Node {
+		saved := core.NewMemo(cx, active)
+		return chat.IconAction{TestID: id, Active: saved.Get, Tint: ui.ColorsOf(cx).Warn, OnPress: press, Disabled: disabled,
+			LabelFunc: func() string {
+				a.langRev.Get()
+				if saved.Get() {
+					return apptext.T(savedLabel)
+				}
+				return apptext.T(label)
+			},
+			IconFunc: func() *core.SVG {
+				if saved.Get() {
+					return lucide.StarCheck()
+				}
+				return lucide.Star()
+			},
+		}
+	})
+}
+
+// turnMeta shows elapsed time and the model when the backend reports it.
+func (a *app) turnMeta(s *session, t func() turn, now func() time.Time) core.Node {
+	// ACP prompt results have no reply model. Old archives can hold the pi
+	// default here, and ACP config options only describe session settings.
+	showModel := s.backend != "acp"
 	return core.Show{
-		When: func() bool { tt := t(); return !tt.running() && (!tt.End.IsZero() || tt.Model != "") },
+		When: func() bool { tt := t(); return !tt.running() && (!tt.End.IsZero() || (showModel && tt.Model != "")) },
 		Then: func(cx *core.Scope) core.Node {
 			colors := ui.ColorsOf(cx)
 			tt := t()
 			faint := core.Style{FontSize: a.readingDetailFont(), LineHeight: a.readingDetailLine(), FontVariant: core.FontTabularNums}
 			var row []core.Node
-			dot := func() {
-				if len(row) > 0 {
-					row = append(row, core.Text{Content: "·", Style: faint, StyleFunc: ui.Colored(colors.Faint)})
-				}
-			}
 			if d := turnSpan(tt, now); d >= time.Second {
-				dot()
-				row = append(row, ui.Icon(lucide.Clock, 11, colors.Faint),
-					core.Text{Content: duration(d), Style: faint, StyleFunc: ui.Colored(colors.Faint)})
+				row = append(row, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4}, Children: []core.Node{
+					ui.Icon(lucide.Clock, 11, colors.Faint),
+					core.Text{TestID: "turn-elapsed", Content: duration(d), Style: faint, StyleFunc: ui.Colored(colors.Faint)},
+				}})
 			}
-			if tt.Model != "" {
-				dot()
-				row = append(row, core.Text{Content: tt.Model, Style: core.Style{FontSize: a.readingDetailFont(),
-					LineHeight: a.readingDetailLine(), FontFamily: viewkit.MonoFont()}, StyleFunc: ui.Colored(colors.Faint)})
+			if showModel && tt.Model != "" {
+				var model []core.Node
+				if len(row) > 0 {
+					model = append(model, core.Text{Content: "·", Style: faint, StyleFunc: ui.Colored(colors.Faint)})
+				}
+				model = append(model, ui.Tooltip{Text: tt.Model, Style: core.Style{FlexShrink: 1, MinWidth: core.Pt(0)},
+					Trigger: core.Text{TestID: "turn-model", Content: tt.Model, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+						Style: core.Style{FontSize: a.readingDetailFont(), LineHeight: a.readingDetailLine(), FontFamily: viewkit.MonoFont(),
+							FlexShrink: 1, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Faint)}})
+				row = append(row, core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4,
+					FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100)}, Children: model})
 			}
-			return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 4,
-				Padding: core.Edges{Left: 4}}, Children: row}
+			return core.View{TestID: "turn-meta", Style: core.Style{Direction: core.Row, Wrap: core.Wrap, AlignItems: core.AlignCenter, Gap: 4,
+				FlexShrink: 1, MinWidth: core.Pt(0), MaxWidth: core.Pct(100), Padding: core.Edges{Left: 4}}, Children: row}
 		},
 	}
 }
