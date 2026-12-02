@@ -198,7 +198,9 @@ func (a *app) providerModelForm(cx *core.Scope) core.Node {
 	colors := ui.ColorsOf(cx)
 	advanced := core.NewSignal(cx, false)
 	field := func(label, help, id string, value *core.Signal[string]) core.Node {
-		return providerFormField(label, help, ui.Input{Value: value.Get, OnChange: func(v string) { value.Set(v); h.modelDirty.Set(true) }, Label: apptext.T(label), TestID: id, Disabled: h.busy.Get})
+		return providerFormField(label, help, ui.Input{Value: value.Get, OnChange: func(v string) { value.Set(v); h.modelDirty.Set(true) }, Label: apptext.T(label), TestID: id, Disabled: h.busy.Get, StyleFunc: func() core.Style {
+			return core.Style{Height: core.Pt(max(ui.ButtonHeight, viewkit.PanelLineHeight*core.Points(max(1, cx.Env().FontScale()))+2))}
+		}})
 	}
 	return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 		field("模型 ID（必填）", "从供应商模型列表或 API 文档复制，区分大小写。", "provider-model-id", a.providerModelID),
