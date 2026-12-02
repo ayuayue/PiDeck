@@ -19,14 +19,17 @@ import (
 func TestBackgroundImageAndOpacity(t *testing.T) {
 	home, workspace := editorWorkspace(t), editorWorkspace(t)
 	t.Setenv("PIDECK_V2_HOME", home)
-	raw, _ := json.Marshal(config{Version: 1, Workspaces: []workspaceCfg{{Path: workspace, Name: "BgProject"}},
-		Theme: "system", SidebarOpen: true})
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
+	raw, _ := json.Marshal(config{Version: configVersion, Workspaces: []workspaceCfg{{Path: workspace, Name: "BgProject"}},
+		Theme: "system", SidebarOpen: true, ScanPi: false, AutoModelCatalog: false})
 	if err := os.WriteFile(filepath.Join(home, "config.json"), raw, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	var built *app
 	root := func(cx *core.Scope) core.Node { built = newApp(cx); return built.view() }
 	screen := nsgotest.Start(t, root, nsgotest.Size(1280, 860))
+	t.Cleanup(func() { built.closeDiag(); configWrites.Wait(); sessionDraftWrites.Wait() })
 	screen.Advance(100 * time.Millisecond)
 
 	built.setBackgroundImage("/tmp/pideck-background.png")
@@ -42,8 +45,8 @@ func TestBackgroundImageAndOpacity(t *testing.T) {
 	}
 	// The panels keep one alpha and the veil alone follows the slider, which
 	// is what keeps a drag live: nothing about the theme changes.
-	if _, _, _, a := built.cx.Palette().Background.Components(); math.Abs(float64(a)-0.3) > 0.01 {
-		t.Fatalf("background alpha = %v, want the wallpaper's 0.3", a)
+	if _, _, _, a := built.cx.Palette().Background.Components(); math.Abs(float64(a)-0.9) > 0.01 {
+		t.Fatalf("background alpha = %v, want the readable wallpaper panel's 0.9", a)
 	}
 
 	built.setBackgroundImage("")
@@ -61,8 +64,11 @@ func TestBackgroundVideoPausesWhenMinimized(t *testing.T) {
 	}
 	home := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	t.Setenv("PATH", t.TempDir())
 	telemetry := false
-	cfg := config{Version: configVersion, BackgroundVideo: filepath.Join(home, "wallpaper.mp4"), TelemetryEnabled: &telemetry}
+	cfg := config{Version: configVersion, BackgroundVideo: filepath.Join(home, "wallpaper.mp4"), TelemetryEnabled: &telemetry,
+		ScanPi: false, AutoModelCatalog: false}
 	raw, err := json.Marshal(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -72,6 +78,7 @@ func TestBackgroundVideoPausesWhenMinimized(t *testing.T) {
 	}
 	env := core.Environment{OS: core.OSWindows, Idiom: core.IdiomDesktop}
 	screen := nsgotest.Start(t, Root, nsgotest.Size(800, 540), nsgotest.Environment(env))
+	screen.WaitFor("id:video-wallpaper", 5*time.Second)
 	id := screen.FindMounted("id:video-wallpaper").ID
 
 	for _, step := range []struct {

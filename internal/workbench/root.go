@@ -54,11 +54,7 @@ func (a *app) rootView() core.Node {
 					// The veil keeps the picture quiet enough for the panels to
 					// read over it. A dark room needs more of it: a light picture
 					// under translucent dark panels would come out grey.
-					base, veil := uint32(0xffffff), float32(1-a.bgOpacity.Get())
-					if cx.Env().Dark() {
-						base, veil = 0x000000, min(1, veil+0.3)
-					}
-					return core.View{Style: fill.Merge(core.Style{Background: core.RGBA(base, veil),
+					return core.View{Style: fill.Merge(core.Style{Background: wallpaperVeil(cx.Env().Dark(), a.bgOpacity.Get()),
 						PointerEvents: core.PointerEventsNone})}
 				})
 				wallpaperStyle := fill.Merge(core.Style{PointerEvents: core.PointerEventsNone})

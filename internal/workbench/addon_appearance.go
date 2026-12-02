@@ -107,11 +107,10 @@ func (a *app) applyTheme() {
 		viewkit.MonoFamily = core.FontMonospace
 	}
 	if a.cfg.wallpaper() != "" {
-		// PiDeck's wallpaper mode: panels show the picture through them at a
-		// fixed alpha, and the veil alone follows the opacity setting, so
-		// dragging that slider never has to swap the theme (which would end
-		// the drag under the pointer).
-		const panel = float32(0.3)
+		// A fixed panel veil keeps auxiliary text readable over both bright
+		// and dark pictures. Only the outer veil follows the opacity slider,
+		// so a drag never swaps the theme underneath its pointer target.
+		const panel = float32(0.9)
 		for _, p := range []*core.Palette{&base.Light, &base.Dark} {
 			p.Background = withAlpha(p.Background, panel)
 			p.Surface = withAlpha(p.Surface, panel)
@@ -133,6 +132,14 @@ func (a *app) applyTheme() {
 	if !unchanged {
 		a.cx.SetTheme(base)
 	}
+}
+
+func wallpaperVeil(dark bool, opacity float64) core.Color {
+	base, veil := uint32(0xffffff), float32(1-opacity)
+	if dark {
+		base, veil = 0x000000, min(1, veil+0.3)
+	}
+	return core.RGBA(base, veil)
 }
 
 // backgroundOpacity is how much of the background picture shows, 0.8
