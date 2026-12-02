@@ -10,14 +10,15 @@
 
 编排内核负责依赖、派工、资源限额、状态转换、持久化、验收和恢复；agent 继续通过自身后端调用模型和工具。协调者 agent 可以提出任务图、请求派工和提交结果，但实际执行必须经过内核的类型校验、权限检查与事务。
 
-基础 MVP（P0–P2）采用预定义 DAG；编码阶段 P3 增加预定义、有限次数的修复回路。动态拆解、嵌套任务、MCP 自主派工在 P5 接入。首版不建立通用分布式工作流平台，也不重新实现 agent 的模型调用循环。
+基础 MVP（P0–P2）首先打通“现有 pi 主会话 → 宿主受控派工 → pi / ACP worker → 结果返回”，同时保留预定义 DAG 模板。pi 继续作为用户交互与统筹入口，宿主负责执行和状态；首版即支持执行预设、单次任务模型覆盖与首发前生效确认。编码阶段 P3 增加预定义、有限次数的修复回路；任意任务图增量、嵌套派工和 ACP 动态协调者留到 P5。首版不建立通用分布式工作流平台，也不重新实现 agent 的模型调用循环。
 
 关键决策：
 
 | 领域 | 选择 | 原因 |
 | --- | --- | --- |
 | 编排运行时 | Go 内嵌、持久化状态机、单一状态修改者 | 直接接入现有会话和应用生命周期，控制并发与副作用 |
-| Agent 执行 | 原生 pi RPC 优先；通用 ACP 并列接入 | 保留 pi 能力，同时兼容外部 agent；按能力协商，不强行统一所有行为 |
+| Agent 执行 | 原生 pi RPC 优先；通用 ACP 并列接入 | 保留 pi 主会话和现有使用习惯；普通 ACP worker 不以支持 MCP 为前提 |
+| 执行配置 | backend / instance / persona / ExecutionProfile 分离；每任务可覆盖 | 同一 agent 可用多个模型；首发前确认生效，不改全局默认，不跨后端盲目继承 |
 | 状态存储 | 复用已锁定的 `modernc.org/sqlite`，新增独立数据库 | 需要跨任务、尝试、消息、审批和事件的原子事务；不扩写旧 `tasks.json` |
 | 工作区 | 每次写入尝试独立 worktree，依赖间显式物化代码快照 | 避免并行覆盖，并保证后继任务确实看到前驱产物 |
 | 结果判定 | 回合结束、后台工作、执行停止、资源释放、验收分别记录 | 一次完成通知不能证明后台写入结束或产物可安全封存 |
@@ -41,9 +42,13 @@
 5. 停止与恢复：取消贯通任务、后端和本机进程；崩溃后能区分未执行、已结束、结果未知。
 6. 跨后端：同一 workflow 可混用 pi RPC 与经过能力校验的 ACP 预设。
 7. 跨端查看与控制：手机可查看状态、回答允许的审批、暂停和取消；实际执行留在宿主。
+8. pi 主会话派工：用户继续与当前 pi 对话，由受限工具委派 pi / ACP worker，查询、等待、取消并取回结果；不要求用户先编写完整 DAG。
+9. 按任务选模型：同一后端实例可同时运行采用不同模型 / 参数的独立任务；可复用命名执行预设，也可只覆盖本次执行，主会话和其他任务不被改动。
 
 ### 2.2 首个可交付版本的验收
 
+- 当前 pi 主会话能通过受限工具委派一个 ACP 只读任务，获得持久化句柄、查询 / 有界等待 / 取消，并取回通过结果校验的摘要；ACP worker 无需 MCP。
+- 同一 agent 可选择两个不同执行预设，并可临时覆盖某个任务的模型 / 推理参数；首条 prompt 前确认生效，显式选择失败不静默降级，已有主会话与其他任务不受影响。
 - 有可启动的固定 DAG 模板，至少完成一次跨 pi / ACP 的并行只读评审与汇总。
 - 同一任务重试产生新的 attempt；旧 attempt 的迟到结果不能结束新 attempt。
 - 任意关键事务边界注入崩溃，重启后不会静默重复发送可能已经执行的写入任务。
@@ -101,6 +106,9 @@ PiDeck 缺少的是跨会话的依赖、attempt、验收与恢复，不缺 agent
 | 来源 / 机制 | 吸收后的 PiDeck 设计 | 不直接复制的部分 / 原因 |
 | --- | --- | --- |
 | T3：provider instance 与 native ID 分层 [R01][R03] | 应用 ID 为主键；原生 session / turn / subagent ID 总与后端实例绑定，能力快照随 attempt 固定 | 不按供应商名字分支，也不假设不同账号的相同 native ID 是同一会话 |
+| T3：委派目标按实例 / 模型解析选项 [R15] | 每个任务分别解析 instance、model 和受支持选项；仅目标实例与模型均匹配时允许显式继承父选项 | 不把父 pi 的模型 / reasoning 名称套给另一个 ACP 后端，也不从 UI 默认值推导实际生效值 |
+| Orca：单次 launch 的 model / effort 覆盖 [R16] | 覆盖只作用于新 attempt；能力不足明确拒绝，不修改默认配置 | 不把已有忙碌 worker 当作可随意换模型的共享槽；不假定每个 agent 支持同一组启动参数 |
+| Paseo：命名 Agent Profile [S22] | 保存带用途说明的执行预设；宿主解析并冻结配置，编辑只影响新建任务 | 不将 Profile 等同角色或凭据，也不要求模型自行正确展开 Profile；其 MCP 创建参数需按真实接口映射 |
 | T3：EventSink 的事务提交后发布 [R02] | 状态、event、effect intent、receipt 同事务；提交成功再发布 UI / 客户端投影 | 保持有限状态机，不引入完整 event-sourcing 框架、Effect runtime 或第二套聊天事件库 |
 | T3：主回合之外的 background work [R03] | 单独记录后台工作可观测性、执行停止与资源释放；writer 未静止不封存代码 | 不将 idle / turn finished / 子代理通知自动折叠为进程已结束；也不主动接管后端内部子代理调度 |
 | T3：连接重试与操作重试分开 [R01] | 每个客户端连接只有一个恢复所有者；连接恢复后读回执 / 补数据，不重发不确定修改 | 不为每页、每工具再建独立重连循环；不复制它的网络框架和历史兼容分支 |
@@ -121,6 +129,7 @@ PiDeck 缺少的是跨会话的依赖、attempt、验收与恢复，不缺 agent
 
 | 风险场景 | PiDeck 必须出现的行为 | 首次验收阶段 |
 | --- | --- | --- |
+| 委派遗漏 reasoning 参数，UI 却按预设显示高强度 [R17] | 首发前确认模型与参数；分别显示请求、解析、生效值，未知不冒充已确认 | P0 / P2 |
 | prompt 提交与 turn 注册之间点取消，后端过早忽略 abort | 保存 cancel intent；绑定真实 turn 后继续停止核对，不宣称已停 | P0 / P2 |
 | 主 turn 结束，后台 subagent 仍在写 | 保持 writer 占用；停止专属执行并确认后再封存 / 验证 | P3 |
 | 手机和桌面同时给相反审批答案 | 同一绑定只有一个生效答案；另一方收到 decision_conflict | P1 / P2 |
@@ -138,6 +147,8 @@ PiDeck 缺少的是跨会话的依赖、attempt、验收与恢复，不缺 agent
 | --- | --- | --- |
 | pi 独立 RPC 子进程与请求响应匹配 | `internal/workbench/rpc.go`：`piClient` / `startPi` | 复用进程与会话生命周期，不在编排包再启动一个 pi 协议栈 |
 | ACP 进程、JSON-RPC、权限与会话 | `internal/workbench/acp.go`、`acp_session.go` | 当前 `session/new`、load / resume 的 `mcpServers` 为空；需新增能力协商与注入 |
+| pi 模型选择与首发屏障 | `session_model_selection.go`：`applyPiModelSelection` / `initializeEngineModels` | 已有 set model / thinking 后读取状态、失败阻止首发；编排需接入任务快照，不能调用会记忆全局默认的 UI 选择路径 [L06] |
+| ACP 会话配置 | `acp_config.go`：`setConfigOption` / `chooseACPOption` | 已有会话配置响应与原生选项校验；任务路径不复用会写用户偏好的 UI helper，模型和参数按当前会话重新验证 [L06] |
 | 提交 / 停止回合 | `internal/workbench/session_prompt.go`：`submitTurn` / `stop` | 图线程操作；会话 busy / deleting 等检查必须保留 |
 | 回合结束判定 | `internal/workbench/tasks_session.go`：`taskTurnOutcome` | 保留 pi 自动重试中的过渡态；不能用首个 `agent_end` 就判最终成功 |
 | 定时任务 | `tasks.go`、`tasks_scheduler.go`、`tasks_session.go` | 旧文件历史限制 200，重启时 running 标 interrupted；不是 durable workflow store |
@@ -188,7 +199,7 @@ flowchart TB
 
 ### 5.2 每个事实只有一个所有者
 
-- workflow / task / attempt / inbox / approval / 验收结果：编排内核负责修改，SQLite 提供持久化权威记录。
+- execution profile / workflow / task / attempt / inbox / approval / 验收结果：编排内核负责修改，SQLite 提供持久化权威记录；既有账号凭据和全局模型默认仍由原存储负责，不迁移或复制。
 - 某个真实聊天回合是否仍在运行：继续由现有 `turn.running()` 和后端会话生命周期判定；内核不能另起一套会话 busy 标记。
 - `attempt.running` 仅表示编排步骤尚未解决，不替代聊天回合事实。启动中、等待输入、验收中都可能没有正在生成的聊天 token。
 - NSGo signals 是界面可观察状态的单一投影；通过带 revision 的快照更新，组件构造不修改持久化领域状态。
@@ -202,8 +213,9 @@ flowchart TB
 | --- | --- |
 | WorkflowDefinition | `schemaVersion`、模板 ID、步骤、依赖、输入 / 输出 schema、检查策略；运行时保存定义快照与 hash |
 | Run | 一次目标执行；project / target、base commit、配置快照、状态、revision、截止时间、预算 |
-| Task | DAG 的逻辑步骤；role、kind、needs、workspace 规则、结果要求、当前 attempt、失败传播策略 |
-| Attempt | 一次实际执行；`attemptID`、序号、fence、session / turn、工作区、时间、后端结束原因、验收状态 |
+| Task | DAG 或受控单任务派工的逻辑步骤；role、kind、needs、execution 请求与绑定快照、workspace 规则、结果要求、当前 attempt、失败传播策略 |
+| Attempt | 一次实际执行；`attemptID`、序号、fence、requested / resolved / effective 配置、session / turn、工作区、时间、后端结束原因、验收状态 |
+| ExecutionProfile | 项目内命名执行预设；ID、revision、用途、backend instance 引用、默认模型与受支持参数；不保存凭据，不代替 persona 或授权策略 |
 | SessionRef | backend / preset / provider instance ID / PiDeck session ID / backend session / turn / native worker ID；原生 ID 按实例与会话限定作用域，不存凭据 |
 | Artifact | 宿主管理的文件 / patch / commit / 结构化结果；路径、hash、大小、schema、来源 attempt |
 | InboxMessage | 任务结果、输入请求、升级、状态提示；message ID、来源 attempt、消费 / ack 信息 |
@@ -219,7 +231,7 @@ Run：`queued → running ↔ paused`，以及 `waiting_input`、`recovering`、
 
 Task：`pending → running → verifying → succeeded`；分支为 `waiting_input`、`retry_wait`、`outcome_unknown`、`failed`、`cancelled`、`blocked`、`skipped`。
 
-Attempt：`prepared → starting → running → agent_finished → verifying → succeeded / failed`，另有 `waiting_input`、`cancelling`、`cancelled`、`timed_out`、`interrupted`、`outcome_unknown`。
+Attempt：`prepared → starting → configuring → running → agent_finished → verifying → succeeded / failed`，另有 `waiting_input`、`cancelling`、`cancelled`、`timed_out`、`interrupted`、`outcome_unknown`。
 
 规则：
 
@@ -253,6 +265,44 @@ Run 保存 `revision`。修改计划和 Run 级控制带 `expectedRevision`；�
 
 这些是附着在 attempt / workspace 的事实字段与证据，不另建一套可修改的聊天 busy 状态。旧 turn 的关闭事件不能关闭新 turn，原生子代理 ID 不能冒充新的宿主 Attempt；用户给已结束 worker 发消息也不能隐式创建写入回合，必须显式新 attempt。
 
+### 6.5 执行预设、单次覆盖与生效确认
+
+#### 四类配置分别绑定
+
+| 配置 | 职责 | 示例 / 约束 |
+| --- | --- | --- |
+| backend | 执行协议和程序种类 | pi RPC 或 ACP；不等于模型供应商 |
+| backend instance | 某套启动与账号配置 | 引用现有 pi 配置或 ACP preset；同程序的两个实例不能混用凭据与模型目录 |
+| persona / role | 任务职责和指令 | 研究、实现、审查；不因换模型复制角色 |
+| execution profile | 可复用的模型与参数预设 | 如“快速分析”“深度审查”；同一实例可有多个 Profile，任务也可临时覆盖 |
+
+Task 的 `execution` 至少包含可选 `profileRef`、模型选择、后端原生选项覆盖和显式继承选择；backend instance 与 persona 来自独立绑定。模型选择中 pi 使用 provider + model ID；ACP 使用该实例当前会话提供的模型 value ID / config ID，保留原生 ID，不按显示名称匹配。参数保存原生 option ID 与有类型的值，不能把所有后端的 low / high 当作统一枚举。
+
+Profile 只表达执行偏好。凭据仅引用现有配置身份；不能在模型选项中传任意环境变量、启动命令或 token。涉及权限的 mode / 选项仍取第 14 节授权交集，Profile 和单次覆盖都无权扩大工具、文件或执行权限。
+
+#### 解析顺序与冻结时点
+
+1. 按字段解析：**本次任务显式覆盖 ＞ 选中 Profile 默认值 ＞ 该 backend instance 的项目默认值**。区分未指定、显式使用后端默认和显式值，不能用空字符串把“没有覆盖”误判为“清除设置”。无项目默认时，才使用后端默认，并在会话建立后记录它实际报告的值。
+2. 默认不继承协调者模型。只有显式选择继承、目标实例和模型都兼容时，才继承父任务已确认的模型 / 参数；它作为低于本次显式覆盖的明确输入，不覆盖已选 Profile 或项目默认。跨后端不可表达的继承返回 `execution_config_invalid`，不猜测同名模型；切换模型后重新验证每个参数的可选值。[R15]
+3. 创建 Run 时冻结 role 绑定、项目默认与 Profile 的 ID / revision / 内容；之后动态新增 Task 在创建时冻结自身选择。Profile 编辑、归档只影响新建任务，不改变已排队任务、既有会话或重试。凭据值不进入快照，配置引用不可用时明确失败。
+4. 普通重试复用已冻结的 requested / resolved 配置，再校验后端是否仍支持；不能趁重试换模型。用户或获准回退策略要求换模型时，记录原因并创建新 attempt，仍计入总尝试数 / deadline / 预算；前一次执行未知时先核对，不能并发替换。
+
+Run 定义中的通用 role 不硬编码供应商模型；项目绑定或单次委派可以明确指定。对同一个 ACP instance，任务 A 可选 Profile“快速分析”、任务 B 选“深度审查”，任务 C 在前者基础上只覆盖本次模型；三者独立会话，主 pi 模型保持原样。Profile 并非一个可全局修改的运行中 worker。
+
+#### 每次尝试保留三份配置事实
+
+| 记录 | 内容 | 权威性 |
+| --- | --- | --- |
+| requested | 用户 / 协调者的原始选择、Profile 引用、显式字段、继承和回退授权 | 说明“想用什么”，不是运行事实 |
+| resolved | 解析后的 instance、模型、原生选项、Profile / 默认 revision、来源与配置 hash | 不可变派工输入；不含密钥 |
+| effective | 后端配置响应 / 状态或受支持启动回执报告的值、确认来源、时间和确认状态 | 说明后端确认采用什么；unknown 不得从 Profile 或 UI 默认值补齐 |
+
+执行分为“静态预检 → 获准创建专属会话 → configuring → 应用并核对模型 / 参数 → 持久化确认 → 首条 prompt”。模型切换可能改变选项目录，因此先选模型，再以返回的完整选项重新校验并设置参数；ACP 配置响应 / 更新按接收顺序替换，不能混用旧模型的选项。[S23]
+
+显式指定的模型或参数必须被确认匹配；被后端调整、选项不支持、配置超时或读取失败均禁止首发，记录 `execution_config_invalid` / `execution_config_unconfirmed`，进入明确的失败或人工路径。仅把命令行参数写对，不算 effective 已确认。未显式选择、使用后端默认且无法回读时，可在已授权策略允许下继续，但必须显示 unknown，不能宣称模型已核验。默认不静默降级；可选回退必须预先列出允许目标，重新校验权限和预算，并留下独立尝试证据。
+
+并行任务分别持有 session，后端配置若为进程级则还需独立进程；若只支持修改共享全局配置，首版拒绝任务级覆盖。任务路径不调用会修改主会话 / 全局偏好的 helper。运行中换模型不原地改写：先处理现有执行，再以新 attempt 生效。模型配置失败后的会话也要按第 10 节停止并核对，不能因尚未发 prompt 就假定进程已释放。[L06]
+
 ## 7. Go 运行时与并发设计
 
 ### 7.1 一个状态修改者，多个受限执行器
@@ -276,9 +326,9 @@ Run 保存 `revision`。修改计划和 Run 级控制带 `expectedRevision`；�
 启动流程：
 
 1. Engine 事务写入 Attempt 与启动意图，随后创建专属于该 attempt / fence / launch generation 的启动许可。全 Run revision 用于外部命令的并发控制，不用于否定一个未变化的 attempt 启动资格。
-2. adapter 在后台准备 preset / persona / workdir，携带不可变输入和启动许可投递 `cx.Post`。graph 不直接读取 Engine 的可变索引。
+2. adapter 在后台准备 preset / persona / workdir 及已冻结的 execution 配置，携带不可变输入和启动许可投递 `cx.Post`。graph 不直接读取 Engine 的可变索引；AttemptSpec 含 requested / resolved 快照与所需确认强度，不读取实时 UI 默认值。
 3. 启动许可只有 pending → claimed 或 pending → revoked 两种原子竞争。graph 在接触会话前领取；取消 / 超时先撤销成功则禁止启动。许可是内存交接保护，不替代数据库中的 attempt 状态和意图。
-4. 若领取先发生，后来的取消按“可能已启动”处理，进入停止与结果核对流程。graph 在创建 session、提交 prompt 前仍检查 Context 和应用身份；检查与提交之间的竞争不能被报告为“确定未发送”。
+4. 若领取先发生，后来的取消按“可能已启动”处理，进入停止与结果核对流程。graph 创建专属 session 后保留首发屏障；耗时模型配置在后台完成，确认值回传 Engine 落盘，再核对 fence / Context / 应用身份后放行 prompt。屏障覆盖配置期间的取消，不能先发 prompt 再补模型；检查与提交之间的竞争不能被报告为“确定未发送”。
 5. prompt 已发送后失联，或无法证明是否发送时，记录 outcome_unknown；只有得到明确未发送证据才允许安全重试。适配器及时回报实际 session / turn，供取消方收尾。
 6. 观察回合的逻辑运行在 graph 上，沿用现有自动重试与 settled 语义；只发布实际匹配的 provider instance / session / turn / generation 结果。提交和 turn 注册之间的取消意图必须保留，注册后继续执行停止核对，不能把过早 abort 的成功回包当作实际停止。
 7. 专属 session 的预热、凭据和环境均来自本次 backend instance 快照；只继承必要环境，不能让另一个实例的隐式账号 / session ID 污染运行。被动健康检查和历史读取禁止走这条启动路径。
@@ -334,18 +384,21 @@ RPC 与 ACP 都是控制现有后端的方式，不负责整个工作流的 dura
 | --- | --- | --- | --- |
 | 开始 / 观察一个 turn | 复用现有 submit / session events | initialize → new / load → prompt 与 update | 缺少最小运行能力则拒绝派工 |
 | 恢复会话上下文 | 使用现有私有 session 引用 | 检查 load / resume 支持 | 只能创建新 attempt，不声称恢复原进程 |
+| 模型选择 | 复用 set_model 后 get_state，校验 provider + model ID | 读取 model 类 config option，发送当前会话广告的 ID / value | 仅受支持的隔离启动配置可替代；显式值无法确认则禁止首发 |
+| 推理与其他模型参数 | set_thinking_level 后读状态与可选级别 | 使用实际 thought_level / model_config 等选项及原生类型 | 不跨模型复用无效选项，不把同名 high 视为等价 |
+| 任务配置隔离 | 每 attempt 私有 session / 进程，不记忆全局默认 | 会话级设置；若为进程级则独立进程 | 只能改共享配置的后端不支持首版单次覆盖 |
 | 取消 | clear queue / abort、早期取消意图与进程生命周期 | `session/cancel`、真实 turn 关联与有界停止等待 | 请求回包不等于停止；未确认停止时保留占用 |
 | 后台工作 / 原生子代理 | 仅使用真实可观测事件与身份 | 只使用标准或已声明的扩展，不猜测通用字段 | unknown 不满足 writer 静止要求；不伪造成宿主 Task |
 | 停止证明 | 扩展现有本机平台入口返回执行身份与观察 | 协议关闭仍需宿主进程 / supervisor 核对 | 不能证明则拒绝自动释放 / 无人值守 writer |
 | 权限 / 输入 | 原生 UI / 扩展请求 | request_permission 与实际支持的输入扩展 | 不支持所需输入类型则预检拒绝或进入明确人工路径 |
-| 注入 MCP | 扩展中已有 `registerMcpServer` 先例 | 根据 MCP capabilities 选择 HTTP / stdio | 未实现注入的 backend 不作为动态协调者 |
+| 注入 MCP | P2 为主 pi 会话注册受限派工工具 | P5 根据 MCP capabilities 选择 HTTP / stdio | 普通 ACP worker 不要求 MCP；未实现注入的 backend 不作为动态协调者 |
 | 强制结构化输出 | 视后端实际能力 | 不假定 ACP 保证 JSON schema | 宿主校验结果；必要时一次有界纠正，否则失败 |
 | token / cost | 实报优先 | 可能没有统一计费数据 | 显示 unknown / estimated，不提供虚假的精确预算保证 |
 | 严格只读 / 工具拦截 | 仅承诺已验证的宿主工具约束 | 取决于具体后端 / 执行环境 | 不把提示词只读当安全沙箱 |
 
 能力记录使用 supported / unsupported / unknown，并标明来自握手、预设声明还是已验证探测。unknown 不满足严格要求。每次运行保存后端版本和能力快照；切换后端必须生成新 attempt，并重新检查策略。
 
-ACP 的 `initialize` 解析需扩展到实际使用的能力；在 new / load 时注入与本次 Run 绑定的 MCP servers。adapter 对外呈现能力，不让编排器按供应商名称分支；通用 ACP 路径只依赖标准与明确协商的扩展。不要把一个 agent 的权限选项名映射到所有 agent，也不能用自动回答 allow 伪造某个权限模式。既有 preset 和旧会话保持兼容，不借机整体重写协议客户端。[R01]
+ACP 的 `initialize` 解析需扩展到实际使用的能力；仅在获准使用协作工具的会话 new / load 时注入绑定 scope 的 MCP servers，普通 worker 不要求注入。模型配置使用该客户端创建 / 获准恢复的可配置会话；不能假定后端原生 child session 也允许修改配置。adapter 对外呈现能力，不让编排器按供应商名称分支；通用 ACP 路径只依赖标准与明确协商的扩展。不要把一个 agent 的权限选项名映射到所有 agent，也不能用自动回答 allow 伪造某个权限模式。既有 preset 和旧会话保持兼容，不借机整体重写协议客户端。[R01]
 
 区分“读取持久历史”和“恢复一个可执行 provider session”。刷新目录、打开历史、恢复 UI 布局和被动健康检查不得调用 start / resume、触发登录、MCP 初始化或仓库 hooks。需要执行探测时，必须是显式、有范围且可取消的操作。后端不支持某个回退 / 恢复能力时，先拒绝该动作，再触碰工作区，不能先回滚文件后发现协议无法配合。
 
@@ -385,10 +438,11 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 
 | 表 | 关键字段 / 约束 |
 | --- | --- |
-| `workflow_runs` | run ID、definition hash / snapshot、project / target、base commit、state、revision、limits、deadlines |
+| `execution_profiles` | profile ID、project scope、名称 / 用途、revision、非密钥 spec、归档状态；更新需 expected revision，历史内容由 Run / Task 快照保留 |
+| `workflow_runs` | run ID、definition hash / snapshot、project / target、base commit、role / 项目默认 / Profile 绑定快照、state、revision、limits、deadlines |
 | `workflow_tasks` | run / task ID、kind / role、spec、generation、current attempt、state；唯一 `(run_id, task_id)` |
 | `task_dependencies` | 前驱 / 后继、条件；外键约束；编译时拒绝环和未知节点 |
-| `task_attempts` | attempt ID、task ID、number、generation、fence、带 provider instance 的 session ref、process incarnation、后台工作状态、停止证据引用、workspace ref、结束原因、验证状态；唯一 `(task_id, number)` |
+| `task_attempts` | attempt ID、task ID、number、generation、fence、requested / resolved / effective 配置与 hash / 确认来源、带 provider instance 的 session ref、process incarnation、后台工作状态、停止证据引用、workspace ref、结束原因、验证状态；唯一 `(task_id, number)` |
 | `workspaces` | ID、规范路径、repo identity、base / head commit、owner attempt、状态、释放状态 / 证据、清理许可 |
 | `artifacts` | ID、来源 attempt / generation、kind、受控相对路径、hash、size、schema、可用性；代码附 inputTree / outputTree / 精确前驱引用 |
 | `inbox_messages` | message ID、来源 attempt / fence、内容引用、consumer scope、ack / 处理回执、投递次数；读取不修改 ack |
@@ -437,6 +491,8 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 | 调度前配额不足 | pending，说明等待的资源 | 等资源释放 |
 | 初始化前连接 / 进程启动失败，证明 prompt 未发送 | attempt failed | 按策略在新 attempt 重试 |
 | 已发送 prompt 后连接断开 | outcome_unknown | 先核对，不能直接重发 |
+| 显式模型 / 参数不支持或生效值不符 | configuring 失败，禁止首发；保存脱敏请求与后端确认差异 | 不静默降级；获准换模型需新 attempt |
+| 模型配置请求超时、有效值无法确认 | execution_config_unconfirmed，停止并核对已有执行 | 不能先发送任务再猜模型；默认不重试未知执行 |
 | 模型限流且后端自己仍在重试 | 保持原 attempt 运行，显示 retry progress | 不启动宿主第二层重复重试 |
 | 权限 / 人工决策待答 | waiting_input，持久化 input ID | 不自动批准 |
 | 后端正常结束但结果不满足 schema | agent_finished 后验证失败 | 仅策略允许时创建新的纠正 attempt，计入任务总尝试数；不在旧 attempt 内隐藏追加 prompt |
@@ -489,7 +545,7 @@ Go ACP SDK 可作为后续减少协议维护成本的候选，但先按官方 SD
 
 每个 agent 结果至少含：摘要、结论、来源、artifact 引用、阻塞项和未知项。编码结果附实际 changed paths、base / head 或 patch 引用。来源与文件事实由宿主核对，不能把模型 JSON 中的路径直接当作可读取文件。
 
-结果获取优先级：受控 MCP result 工具 → 后端支持的结构化输出 → 有长度限制的结果信封。全部经过 schema 校验。现有自由文本子代理通知只用于历史展示，不是结果权威。
+结果获取优先级：受控 MCP result 工具 → 后端支持的结构化输出 → 有长度限制的结果信封。全部经过 schema 校验。P2 的 ACP worker 可直接通过正常 prompt / output 返回信封，由宿主解析、验证和持久化，再供主 pi 查询；不要求 worker 支持 MCP。现有自由文本子代理通知只用于历史展示，不是结果权威。
 
 验收类型：
 
@@ -522,7 +578,7 @@ schema 有效不代表语义通过。`review.v1` 必须有 verdict 与分级 fin
 
 YAML 只描述静态任务、枚举条件、依赖、资源和检查引用；不含 JavaScript / Python 表达式、不从仓库动态加载 Go 插件。使用现有 YAML 库严格解析，拒绝未知字段、环、重复 ID、未知 role / backend、超限 fan-out 和不可满足能力要求。
 
-下面是计划中的示例格式，不是现有可运行配置。`orchestration-targeted` 是实施时注册并获准的检查集合，不是任意命令别名。
+下面是计划中的示例格式，不是现有可运行配置。`orchestration-targeted` 是实施时注册并获准的检查集合，不是任意命令别名；`review-deep` 是项目预先绑定的执行预设引用，不是模型 ID。
 
 ```yaml
 schemaVersion: 1
@@ -557,6 +613,8 @@ steps:
   - id: review
     kind: agent
     role: reviewer
+    execution:
+      profileRef: review-deep
     instruction: 审查当前物化代码，报告阻断问题、证据与明确 verdict。
     needs: [implement]
     inputs: [implement.result]
@@ -579,11 +637,11 @@ steps:
     action: accept-artifacts
 ```
 
-role 在运行前绑定到具体 backend / preset / persona，不在模板中硬编码某供应商模型 ID。检查集合、权限策略、role 绑定和 YAML 都形成运行快照；编辑模板不影响已启动 Run。
+role 在运行前绑定到具体 backend instance / persona 与可选 execution profile；步骤的 `execution` 可选 Profile 并覆盖本次模型 / 原生参数，字段按第 6.5 节解析。模板优先引用可重新绑定的 Profile，不硬编码某供应商模型 ID；显式单次委派则允许合法原生 ID。未知 Profile、跨项目引用、与实例不兼容的模型 / 参数一律拒绝。检查集合、权限策略、role / Profile / 默认绑定和 YAML 都形成运行快照；编辑不影响已创建任务。
 
 ### 13.2 运行预检
 
-依次检查 project trust、target 能力、Git 与 base、dirty 内容提示、磁盘空间、backend 可用性、所需 MCP / 输入能力、检查许可、预算与并发，然后展示将启动的 agent 数、可能写入的范围和人工关口。
+依次检查 project trust、target 能力、Git 与 base、dirty 内容提示、磁盘空间、backend instance / Profile 绑定、模型 / 参数静态兼容、所需 MCP / 输入能力、检查许可、预算与并发，然后展示将启动的 agent 数、请求模型 / 参数及来源、可能写入的范围和人工关口。模型目录按实例和项目上下文校验；缓存过期或仅会话建立后才可发现的能力标为待确认，在获准启动后的 configuring 阶段最终校验。打开预检 / Profile 页面不隐式启动 provider；执行探测走另行获准的可取消操作。
 
 对于缺少严格只读、可靠取消、工作区隔离等硬要求的后端，预检失败并明确原因；不自动降级成更宽权限。role 或后端切换必须重新预检。
 
@@ -635,7 +693,8 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 | 工作流列表 | 最近运行、模板、状态筛选、项目与搜索；列表虚拟化 |
 | 运行概览 | 目标、当前状态、预算、并发、暂停 / 继续 / 取消、当前阻塞原因、数据是否补齐 |
 | 任务图 | `uiflow.View` 展示 DAG，选择高亮、状态与依赖；双击打开任务详情 |
-| 任务详情 | 当前 / 历史 attempt、backend instance、工作区、主回合 / 后台工作 / 停止 / 释放事实、产物、验证、子会话入口 |
+| 执行预设 / 派工表单 | 复用现有模型选择控件；按实例显示模型与原生参数、用途、Profile 保存 / 另存；默认仅本次覆盖，不修改主会话或全局默认 |
+| 任务详情 | 当前 / 历史 attempt、backend instance、Profile revision、requested / resolved / effective 模型与参数、确认中 / 已确认 / unknown、配置差异、工作区、执行事实、产物、验证、子会话入口 |
 | 决策收件箱 | 待权限、需求选择、冲突、结果未知和接纳；显示操作对象与影响 |
 | 事件时间线 | 按页加载结构化事件；日志与 transcript 按需打开 |
 | 产物审查 | 复用现有 diff、文件查看和会话页；显示目标 tree 与验证覆盖 |
@@ -671,7 +730,9 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 | 接口 | 作用 |
 | --- | --- |
 | `GET /api/orchestration/runs` | 分页、项目 / 状态筛选；明确是否为完整集合 |
-| `POST /api/orchestration/runs` | 用已批准定义与 role 绑定创建运行；带 request ID |
+| `POST /api/orchestration/runs` | 用已批准定义与 role / execution 绑定，或受限单任务派工创建运行；带 request ID |
+| `GET /api/orchestration/execution-profiles` | 项目范围的脱敏 Profile / revision 与静态能力信息；读取不启动 provider |
+| `POST /api/orchestration/execution-profiles` | 创建 / 更新 / 归档 Profile 的类型化命令；request ID、项目授权、更新时 expected revision |
 | `GET /api/orchestration/runs/{id}` | 同一读事务内的概要 / 任务、revision、historyGeneration、lastSeq、projectionVersion |
 | `GET /api/orchestration/runs/{id}/events?cursor={cursor}` | 带作用域的增量事件、nextCursor、hasMore、权威 head / history 标识 |
 | `GET /api/orchestration/receipts/{requestID}` | 在认证调用者及 history scope 内查询修改命令回执；不存在不等于确定未执行 |
@@ -679,7 +740,7 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 | `POST /api/orchestration/approvals/{id}/answer` | 回答绑定当前 attempt 的审批 |
 | `GET /api/orchestration/artifacts/{id}` | 元数据或受控下载；分离大内容 |
 
-新增 JSON DTO 放 `internal/remotewire/orchestration.go`；不把领域结构体直接 JSON 暴露成公共契约。错误包含稳定 code、实体 ID、当前 revision 和可执行动作，例如 `revision_conflict`、`capability_missing`、`outcome_unknown`、`approval_expired`、`decision_conflict`、`history_reset_required`。
+新增 JSON DTO 放 `internal/remotewire/orchestration.go`；不把领域结构体直接 JSON 暴露成公共契约。错误包含稳定 code、实体 ID、当前 revision 和可执行动作，例如 `revision_conflict`、`capability_missing`、`execution_config_invalid`、`execution_config_unconfirmed`、`outcome_unknown`、`approval_expired`、`decision_conflict`、`history_reset_required`。
 
 宿主接受变更后先持久化回执，可返回 202 与 operation / run ID；客户端超时以原 request ID 查询。重连不自动重发创建、批准、派工、接纳或 prompt。不支持的 feature 在运行前通过 capability / projection 版本协商拒绝；wire 容忍未知可选字段，不能因此容忍已知字段类型错误。严格解析本地 YAML 与兼容读取 wire 是不同策略。[R08]
 
@@ -699,28 +760,33 @@ agent 步骤必须有明确的 `instruction`；`inputs` 只引用已声明依赖
 
 移动端首版提供运行列表、任务列表、详情、待决策和暂停 / 取消。传输连接状态与数据新鲜度分别呈现，宽屏流程图不作为手机可用性前提。后续只有在轮询实测成为瓶颈时才增加事件流；届时复用相同 cursor / gap repair 与作用域，不另造一致性模型。
 
-## 17. MCP 协调者与动态编排
+## 17. pi 派工入口与受限动态编排
 
-此阶段建立在固定 DAG、恢复、权限和产物验收已经通过后。复用已锁定 `github.com/modelcontextprotocol/go-sdk`，沿用现有本机 MCP 的认证 / 注册方式。[L01][L04]
+分两层交付：P2 先让现有主 pi 通过工具委派一个受控任务、选择模型并取回结果；P5 再开放计划增量、嵌套和 ACP 动态协调者。两层共用同一内核、恢复、权限和验收，不等完整动态 DAG 做完才接通 pi → ACP。复用已锁定 `github.com/modelcontextprotocol/go-sdk` 与现有本机 MCP 认证 / 注册方式。[L01][L04]
 
 ### 17.1 工具草案
 
-| 工具 | 可调用角色 | 行为 |
+| 工具 | 阶段 / 调用者 | 行为 |
 | --- | --- | --- |
-| `orchestration_status` | run 内授权角色 | 返回有界状态与必要结果，不暴露其他 Run |
-| `orchestration_propose_plan` | coordinator | 提交带 schema 的增量任务计划；内核校验后版本化落盘 |
-| `orchestration_dispatch` | coordinator | 请求执行已存在且 ready 的任务，实际资源由宿主决定 |
-| `orchestration_inbox` / `orchestration_ack` | coordinator | 有界、无消费副作用地读取 / 分页；显式确认已处理消息，ack 不代表验收成功 |
-| `orchestration_submit_result` | worker | 只提交当前 attempt 的结果与 artifact 引用 |
-| `orchestration_request_decision` | worker / coordinator | 创建持久化人工关口，不自动扩权 |
+| `orchestration_capabilities` | P2 / 授权主 pi | 返回有界后端实例、Profile 和已知模型 / 原生选项目录及新鲜度；未知留待获准启动确认，不为查询拉起 agent |
+| `orchestration_delegate` | P2 / 授权主 pi | 创建固定单 worker 结构的 Run；显式 instruction、instance、persona、Profile / overrides；返回 run / task / operation 句柄 |
+| `orchestration_status` / `orchestration_wait` | P2 / run 内授权调用者 | 读状态与通过校验的有限结果；wait 有界，超时返回句柄，不取消任务或重发 prompt |
+| `orchestration_cancel` | P2 / run 内授权调用者 | 请求停止指定工作单元；回执区分请求已接收与实际停止 |
+| `orchestration_propose_plan` | P5 / coordinator | 提交带 schema 的增量任务计划；内核校验后版本化落盘 |
+| `orchestration_dispatch` | P5 / coordinator | 请求执行已存在且 ready 的任务，实际资源由宿主决定 |
+| `orchestration_inbox` / `orchestration_ack` | P5 / coordinator | 有界、无消费副作用地读取 / 分页；显式确认已处理消息，ack 不代表验收成功 |
+| `orchestration_submit_result` | P5 / 获准 worker | 只提交当前 attempt 的结果与 artifact 引用；P2 普通 worker 仍可走协议输出 |
+| `orchestration_request_decision` | P5 / worker 或 coordinator | 创建持久化人工关口，不自动扩权；既有后端权限请求在 P2 已可人工处理 |
 
-每个修改工具都带 request ID；scope 来自认证上下文，不能靠模型传来的 role 字符串授权。worker 没有任意创建子 worker 的工具。
+每个修改工具都带 request ID；scope 来自认证上下文，不能靠模型传来的 role 字符串授权。P2 主 pi 的创建权限限定 project / caller session、允许的实例 / Profile 和预算；创建后按 Run 收窄查询 / 控制权限，不获得其他 Run 的访问权。主 pi 保留原模型与上下文，不自动转成受管 coordinator attempt；结果持久化后由 status / wait 取回，无需先引入 P5 的 inbox ack 协议。普通 worker 没有继续派工的权限。
+
+`delegate` 是固定单任务模板的薄入口，不接受任意 edges、递归 spawn 或自选宿主命令；一次并行委派仍逐项经过共享资源和总预算检查。累计任务数、deadline 和可核算预算绑定宿主签发的 caller / 派工批次授权，跨其创建的 Run 计数并持久化，不能靠连续新建 Run 重置；成本不可观测仍受任务数、时长和并发硬上限约束。Profile 在宿主解析，MCP 调用者不能自行伪造 effective 值；返回请求 / 解析 / 后端确认的差异与可执行错误，避免参数在工具链中漏传。[R15][S22]
 
 ### 17.2 动态任务图约束
 
 只有一个当前 coordinator lease / epoch 可以提出图修改。新增任务先完整编译和检查预算，再在同一事务里增加 tasks / edges / event；运行中的任务输入不可被协调者偷偷修改。不能增加环、越过审批、复用失效产物或无限分解。
 
-协调者本身是一个受预算和恢复规则约束的 agent attempt。它离线不会导致 worker 结果丢失；结果进入 durable inbox，恢复后按 message ID 去重。PiDeck 的读取不修改 handled / ack：消费者把处理结果或下一步命令持久化后才显式 ack；处理造成的领域变更 / 意图与本地 ack 能合并时同事务，否则依据处理回执去重。仅显示、发送、投递成功都不算处理完成。[R04]
+P5 受管动态协调者本身是一个受预算和恢复规则约束的 agent attempt；它不同于 P2 继续由用户交互控制的主 pi 会话。它离线不会导致 worker 结果丢失；结果进入 durable inbox，恢复后按 message ID 去重。PiDeck 的读取不修改 handled / ack：消费者把处理结果或下一步命令持久化后才显式 ack；处理造成的领域变更 / 意图与本地 ack 能合并时同事务，否则依据处理回执去重。仅显示、发送、投递成功都不算处理完成。[R04]
 
 消息可重复投递，ack 不删除审计历史，也不代表任务验收。处理回执以稳定 message ID / 逻辑 consumer / history generation 去重，不能因 coordinator 换了 attempt 就产生第二次业务动作；ack 与计划变更均校验当前 coordinator lease / epoch。首次默认页 100 条且受第 16.3 节字节上限约束，返回 nextCursor / hasMore；协调者必须继续分页，不能读满一页就宣布 inbox 已清空。未处理集合与历史浏览分开，新的恢复轮次不能从旧浏览 cursor 跳过未 ack 消息。超过消息 / 输入预算暂停并显式报告，不以覆盖旧消息维持运行。
 
@@ -728,7 +794,7 @@ Orca 核验版本的默认 check 会标 handled，旧版 ack 行为不同；这�
 
 ### 17.3 RPC / ACP 注入
 
-pi 通过现有本地扩展增加 orchestration MCP 注册。ACP 按握手能力注入 HTTP MCP；仅支持 stdio 的 agent，可在后续阶段提供同一 Go 二进制的受限 stdio bridge 命令模式，协议输出与日志严格分离。首版不为此安装 Python / Node 代理服务。
+P2 先通过现有本地扩展为授权主 pi 注册 orchestration MCP。ACP worker 由宿主直接 prompt / 观察输出 / 取消，不以 MCP 支持为前提。P5 的 ACP 协调者才按握手能力注入 HTTP MCP；仅支持 stdio 的 agent，可在后续阶段提供同一 Go 二进制的受限 stdio bridge 命令模式，协议输出与日志严格分离。首版不为此安装 Python / Node 代理服务。
 
 若 agent 不支持需要的 MCP 类型或不能接收运行凭据，则仍可执行固定 Task，但不能担任动态 coordinator。MCP 解决工具调用，不承担数据库一致性或工作流调度；ACP 解决客户端与 agent 交互，A2A 等外部 agent 互操作协议也不能替代本地事务与进程生命周期。[S18]
 
@@ -756,6 +822,10 @@ pi 通过现有本地扩展增加 orchestration MCP 注册。ACP 按握手能力
 | --- | --- | --- |
 | 定义编译 | 重复 ID、环、未知依赖、未知字段、超限任务、能力不足 | 纯领域定向测试 |
 | 调度 | fan-out / fan-in、并发上限、writer 限额、暂停、失败传播、always 收尾 | 可控时钟和 fake executor |
+| 配置解析 | 同 agent 多 Profile、字段覆盖优先级、默认 / 未设置、显式继承、跨实例模型冲突、Profile 编辑 / 归档、重试冻结 | 纯 Go resolver；快照和配置 hash 可核对，无凭据 |
+| 首发生效 | 模型切换后参数目录变化、无效选项、后端调整值、超时、配置期间取消、旧配置响应迟到 | fake RPC / ACP；必须确认的配置未匹配时 prompt 次数为零 |
+| 配置隔离 / 回退 | 同实例不同模型并行、进程级参数、主 pi 默认不变、回退未授权 / 授权、旧执行未知 | 无全局写入 / 串线；回退独立 attempt；UI 不把 requested 当 effective |
+| pi 派工闭环 | 无 MCP 的 ACP worker、重复 delegate、wait 超时、主 pi 重连后查询、越 scope / 预算派工 | 持久化句柄与结果，不重复 prompt，无隐式递归或扩权 |
 | 幂等 | 同 request 同 body、同 request 不同 body、revision 冲突、重复结果 / ack、派工预留与回滚 | 数据库唯一约束与返回值；陈旧失败不覆盖已完成 |
 | fence | 旧 attempt 完成、旧宿主事件、旧审批、旧连接快照 | 新状态不被回写 |
 | 崩溃 | 意图事务前 / 后、执行前 / 后、结果落盘前 / 后、artifact rename 前 / 后 | 重启真实临时库与故障注入 |
@@ -801,11 +871,13 @@ go test ./internal/architecture -run 'Test(DependencyLayers|DesktopBuildConstrai
 | --- | --- |
 | `internal/orchestration/types.go` | ID、定义、状态、结果、能力、错误 |
 | `internal/orchestration/compile.go` | 定义编译、DAG、能力和限额检查 |
+| `internal/orchestration/execution.go` | 执行预设 / 覆盖的纯值解析、来源、快照、模型 / 选项匹配；目录由 adapter 传入 |
 | `internal/orchestration/engine.go` / `scheduler.go` | 命令处理、依赖和资源分配 |
 | `internal/orchestration/transitions.go` / `recovery.go` | 合法转换、fence、恢复分类 |
 | `internal/orchstore/store.go` / `schema.go` / `queries.go` | 连接、事务、迁移、幂等、分页、备份 |
 | `internal/workbench/orchestration.go` | app lifetime 组合、UI / HTTP / MCP 共用命令与语义授权、投影 |
-| `internal/workbench/orchestration_session.go` | graph-safe session / turn adapter |
+| `internal/workbench/orchestration_session.go` | graph-safe session / turn adapter、配置首发屏障 |
+| `internal/workbench/orchestration_models.go` | 复用 pi / ACP 模型设置、完整选项核验、生效观察；不写 UI 默认或全局配置 |
 | `internal/workbench/orchestration_workspace.go` | context-aware Git、worktree、产物物化 |
 | `internal/workbench/orchestration_verify.go` | 检查 registry、进程、日志、证据 |
 | `internal/workbench/orchestration_mcp.go` | scoped MCP 工具与凭据 |
@@ -824,27 +896,27 @@ go test ./internal/architecture -run 'Test(DependencyLayers|DesktopBuildConstrai
 
 | 阶段 | 交付 | 必过验收 | 估算人日 |
 | --- | --- | --- | --- |
-| P0：风险验证 | graph bridge 防迟到启动；pi / 一个 ACP 的身份、早期取消与后台工作探针；SQLite 最小事务探针 | 取消不幽灵启动；未知结果不重发；明确哪些 backend 能证明 writer 停止 | 2–3 |
-| P1：内核与存储 | 两个新包、固定 DAG、attempt / fence、事务意图 / 回执、审批 CAS、原子快照、索引恢复 | 并发 / 失败 / 暂停 / 重复命令 / 崩溃通过；不同请求争答唯一生效 | 6–8 |
-| P2：只读多后端 MVP | 能力化 RPC / ACP、实例身份、并行评审汇总、最小列表 / 详情 / 待输入、共享命令入口 | 一个跨后端运行；取消和重启核对；看历史零启动；未验证不标成功 | 6–8 |
+| P0：风险验证 | graph bridge 防迟到启动；pi / 一个 ACP 的身份、模型配置首发屏障、早期取消与后台工作探针；SQLite 最小事务探针 | 配置失败不发 prompt、主 pi 不被切模型；取消不幽灵启动；明确哪些 backend 能证明 writer 停止 | 2–3 |
+| P1：内核与存储 | 两个新包、固定 DAG / 单任务模板、attempt / fence、execution profile / resolver / 三份配置记录、事务意图 / 回执、审批 CAS、原子快照、索引恢复 | 配置优先级 / 冻结 / 隔离、并发 / 失败 / 暂停 / 重复命令 / 崩溃通过；不同请求争答唯一生效 | 6–8 |
+| P2：pi → ACP 只读派工 MVP | 主 pi 的 capabilities / delegate / status / wait / cancel；RPC / ACP 模型生效确认、Profile 最小表单与单次覆盖、实例身份、固定并行评审、列表 / 详情 / 待输入 | 同 agent 多模型独立执行；显式选择失败不降级；无 MCP 的 ACP 闭环；取消 / 重启核对、看历史零启动、未验证不标成功 | 8–11 |
 | P3：编码与验收 | 专属 writer 执行与退出证据、worktree、依赖物化、检查、有限修复、冲突与接纳 | 后台仍写不封存；并行无覆盖；修复失效下游 / 审批；验证针对集成 tree | 8–11 |
 | P4：原生 UI 与客户端 | NSGo 图、历史、快照 / cursor / gap repair、移动查看 / 审批、wire 能力协商 | headless + native QA；多页补齐 / 陈旧缓存 / 大输出 / scope 切换通过 | 6–8 |
-| P5：受限动态协调 | 共享命令入口的 MCP 薄适配、计划增量、无副作用 inbox / 显式 ack、预算 | 重复工具幂等；读后崩溃不丢义务；满页不漏消息；不能扩权或隐式跟进 | 6–8 |
+| P5：受限动态协调 | 在 P2 派工入口上增加计划增量、受管 coordinator / ACP MCP 注入、无副作用 inbox / 显式 ack、嵌套预算 | 重复工具幂等；读后崩溃不丢义务；满页不漏消息；不能扩权或隐式跟进 | 5–7 |
 | P6：产品化 | 备份 / 恢复、诊断、保留策略、恢复规模 / release repair、三桌面平台与文档 | 故障、升级 / 回滚、历史隔离和选定后端实测证据齐全 | 6–9 |
 
-按本轮补齐的执行、同步与回归边界，合计调整为约 **40–55 人日**；P0–P2 约 **14–19 人日**交付可运行的跨后端版本。这是同一人力假设下的设计估算，不是对参考项目的性能比较。应按阶段审阅和合入，不做一次跨所有模块的大提交。若 P0 无法证明迟到启动可控或 writer 可可靠停止，先解决或收窄后端支持范围，再继续写入型工作流。
+将任务级执行配置与主 pi 派工入口纳入首版后，合计调整为约 **41–57 人日**；P0–P2 约 **16–22 人日**交付可选择模型的 pi → ACP 派工和固定跨后端工作流。这是同一人力假设下的设计估算，不是对参考项目的性能比较。应按阶段审阅和合入，不做一次跨所有模块的大提交。若 P0 无法证明迟到启动可控或 writer 可可靠停止，先解决或收窄后端支持范围，再继续写入型工作流。
 
 ### 20.3 推荐首个模板
 
-先交付“并行评审”：两个固定 reviewer → 汇总者 → 用户查看结果。它可以验证跨后端、并发、结果关联、收件箱、恢复和 NSGo 状态，而不先承担自动集成代码的风险。
+先交付最短闭环：“用户在当前 pi 指定 agent 与执行预设 / 单次模型覆盖 → 宿主启动独立 ACP 只读 worker → 首发前确认模型 → 主 pi 查询 / 等待并汇总结果”。不要求 ACP worker 自行调用 pi，也不要求用户先填写 DAG。
 
-第二个模板是“分析 → 单 writer → 并行 review / verify → 人工接纳”。多个 writer 的并行集成放在 worktree 物化与冲突测试通过后开放。动态协调者最后接入，同样走已有内核，不建立第二条旁路。
+随后交付“并行评审”：两个固定 reviewer → 汇总者 → 用户查看结果，核对同一 agent 的两套模型配置可并行、跨后端结果关联和恢复。再交付“分析 → 单 writer → 并行 review / verify → 人工接纳”；多个 writer 的并行集成待物化与冲突测试通过后开放。P5 才开放任意任务图增量与受管动态协调者，继续走同一内核。
 
 ## 21. 上线、兼容、回滚与保留项
 
 ### 21.1 兼容
 
-- 旧 `tasks.json`、config、pi JSONL、ACP archive 不迁移成 workflow；现有定时任务仍保持原语义。
+- 旧 `tasks.json`、config、pi JSONL、ACP archive 不迁移成 workflow；现有定时任务仍保持原语义。ExecutionProfile 放独立编排库，只引用既有 instance / 凭据身份，不修改旧默认模型和 ACP 偏好格式；归档 Profile 保留已有任务快照。
 - 将来定时触发 workflow 时，新增显式类型或独立 schedule 绑定；其格式变更另行设计和迁移测试，不借本次顺手修改。
 - 独立数据库有独立 schema version。迁移前备份，事务迁移并记录 checksum；遇到更新版本数据库时拒绝写入，提示使用对应版本。
 - 降级应用不识别新库时忽略编排目录，不能删除它；已运行的外部进程仍须由升级 / 退出流程处理。
@@ -883,12 +955,13 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 | ADR-04 | 每 attempt worktree、显式物化代码依赖 | 多 worker 共用主目录 | 增加磁盘和 Git 管理成本，换取可核对的输入与产物 |
 | ADR-05 | NSGo 原生列表 + ui/flow | Electron / React Flow 子应用 | 复杂交互需遵循当前原生 API，首版不做自由编辑器 |
 | ADR-06 | 轮询 + revision / seq | 首版引入推送总线 | 远程更新有轮询延迟，但复用现有链路和认证 |
-| ADR-07 | 固定 DAG 先行，MCP 动态派工后置 | 直接放任 supervisor 自主 spawn | 先交付确定性场景，动态能力仍受同一内核约束 |
+| ADR-07 | P2 主 pi 受控单任务派工 + 固定 DAG；P5 任意图增量 / 嵌套 | 把全部 MCP 派工推迟到 P5，或直接放任 supervisor spawn | 首版解决 pi → ACP 交互；动态能力仍受同一内核约束 |
 | ADR-08 | uncertain side effects 进入人工 / 核对 | 所有失败自动重试 | 极少数运行需要用户处理，避免重复修改与错误成功 |
 | ADR-09 | 主回合 / 后台工作 / 停止 / 释放分离 | 单个 done 代表全部完成 | 增加证据与收尾步骤；避免仍有 writer 时验证 / 删目录 |
 | ADR-10 | 原子快照 + 连续作用域 cursor | 连接成功即已同步、只记最大 seq | 增加 gap repair 与陈旧状态；轮询和未来推送共用正确性模型 |
 | ADR-11 | 类型化共享命令与语义权限 | UI / HTTP / MCP 各自实现行为 | 保持薄入口；状态、作用域和审批校验不可旁路 |
 | ADR-12 | inbox 无消费副作用读取 + 处理后显式 ack | 读消息就认为已处理 | 增加 ack 与处理回执；可恢复读后崩溃，消息允许重复投递 |
+| ADR-13 | instance / persona / Profile 分离；任务覆盖、首发确认与不可变快照 | agent 固定一个模型、继承主 pi 全部参数、写全局配置切换 | 多模型并行需私有 session / 必要时进程；确认不足明确失败，不静默降级 |
 
 ## 23. 来源与核验记录
 
@@ -919,6 +992,8 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 | S19 | SQLite 官方 WAL 文档 | `https://sqlite.org/wal.html` | WAL 读写并发、本机共享内存、备份 / 修复注意事项 |
 | S20 | T3 Code 官方仓库 | `https://github.com/pingdotgg/t3code` | provider、宿主 / 客户端、事件事务、连接与性能边界；固定源码见下表 |
 | S21 | Paseo 官方仓库 | `https://github.com/getpaseo/paseo` | daemon、timeline 同步、权限与传输无关工具；固定源码见下表 |
+| S22 | Paseo Agent Profiles 与 MCP 官方文档 | `https://paseo.sh/docs/agent-profiles`；`https://paseo.sh/docs/mcp` | 命名模型 / thinking / mode 预设、修改不影响已有 agent；创建工具的参数与 Profile 展开区别，网页未作提交固定 |
+| S23 | ACP Session Config Options 官方文档 | `https://agentclientprotocol.com/protocol/v1/session-config-options` | 原生选项、完整配置响应、当前生效值与子会话能力边界；网页未作提交固定 |
 
 ### 23.2 本地依据
 
@@ -929,6 +1004,7 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 | L03 | 锁定 NSGo 模块的 `skills/nsgo/SKILL.md`、`base/flow/flow.go`、`ui/flow/flow.go`、`examples/gallery/flow.go`、testing guidance | engine goroutine、signals、列表复用、流程图真实 import 与能力、测试范围 |
 | L04 | `extensions/pi-deck-local-tools.ts` | 已有 MCP Go 宿主工具的 pi 扩展注册先例 |
 | L05 | 第 4 节列出的 workbench / client 文件 | RPC / ACP、定时任务、Git、graph bridge、轮询和生命周期 |
+| L06 | `internal/workbench/session_model_selection.go`、`session_models.go`、`acp_config.go`、`tasks.go` | pi 首发生效屏障、记忆默认的 UI 路径、ACP 原生配置 / 偏好边界；现有定时任务尚无结构化模型覆盖 |
 
 ### 23.3 本轮重点核验的固定源码
 
@@ -958,5 +1034,8 @@ SQLite 备份采用驱动支持并验证的备份 API，或停止写入并正确
 | R12 | Paseo：`docs/permissions.md` | 官方设计及当前边界：principal / credential / pairing、权限收窄、daemon 范围与未来项目范围 |
 | R13 | Paseo：`docs/data-model.md` | 官方设计及存储现状：Store 原子性、SQLite timeline、缓存复合主键 / cursor、迁移与失败处理 |
 | R14 | Paseo 历史问题：`https://github.com/getpaseo/paseo/issues/765`、`https://github.com/getpaseo/paseo/issues/909`、`https://github.com/getpaseo/paseo/issues/911` | 辅助故障线索：过大 tool / 历史输出、历史与恢复；不据此断言当前版本仍有缺陷 |
+| R15 | T3：`apps/server/src/mcp/OrchestratorMcpService.ts` | 实现：resolveTarget / inheritsOptions 按具体实例与模型解析、同目标才继承选项、显式参数覆盖 |
+| R16 | Orca：`skill-guides/orca-cli.md` | 官方指南：新 worker 启动时传 agent / model / effort，覆盖能力因 agent 而异，不修改全局默认 |
+| R17 | T3 问题报告：`https://github.com/pingdotgg/t3code/issues/31344` | 辅助故障线索：子任务推理参数遗漏与 UI 默认值推断造成显示 / 执行不一致；不据此认定所有版本仍有问题 |
 
 实施前仍需锁定实际运行的 pi / ACP 版本。首要风险包含迟到启动、未知副作用、后台 writer 停止证明、代码依赖物化，以及跨端缺口补齐；对应阶段通过证据验收后才扩大并发和动态自主程度。
