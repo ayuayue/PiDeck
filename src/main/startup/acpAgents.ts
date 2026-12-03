@@ -67,7 +67,7 @@ export function startAcpAgents(ctx: AcpAgentsContext): void {
 			// 工具已被删除/改名后不再写记忆，避免产生永不消费的孤儿条目。
 			if (!(settings.acpTools ?? []).some((tool) => tool.id === toolId)) return;
 			const next = withAcpConfigDefault(settings.acpToolConfigDefaults ?? {}, toolId, optionId, value);
-			if (next) void settingsStore.update({ acpToolConfigDefaults: next });
+			if (next) void settingsStore.update({ acpToolConfigDefaults: next }).catch(() => undefined);
 		},
 		// ACP 超时口径运行时读口：每次布防/派发实时读 settings（变更后新回合生效，
 		// 不需要重启）；undefined 回落代码内默认（stall 180s / turn 15min）。
