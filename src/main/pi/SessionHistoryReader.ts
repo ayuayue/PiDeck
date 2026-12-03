@@ -733,7 +733,7 @@ export class SessionHistoryReader {
 		// 条目表在 Go 侧解析一次即落快照，重复打开不必再逐行 JSON.parse（大会话实测全量重建
 		// 87–165ms，快照命中降到个位数 ms）。行数据来自外部进程，形状不符即整体弃用，下面照旧
 		// 回退 TS 逐行重建；末尾无完整行的文件也走 TS 路径（残行口径两侧不同，见 requestIndexTable）。
-		const sidecarTable = this.parseIndexTable(await this.requestIndexTable(hostPath, version), hostPath);
+		const sidecarTable = await this.requestIndexTable(hostPath, version);
 		if (sidecarTable) {
 			const sidecarEntries = new Map<string, SessionDisplayEntry>();
 			let sidecarLastEntryId: string | undefined;
@@ -810,7 +810,7 @@ export class SessionHistoryReader {
 	 * 末尾没有换行的文件不用 sidecar 的表：TS 的逐行流会把末尾残行也交给 parseIndexLine
 	 * （jsonlLineStream 的尾块语义），而 sidecar 只提交完整行，两侧条目集合会差最后一条。
 	 */
-	private async requestIndexTable(hostPath: string, version: { size: number; mtimeMs: number }): Promise<unknown> {
+	private async requestIndexTable(hostPath: string, version: { size: number; mtimeMs: number }) {
 		const read = this.deps.readIndexTable;
 		if (!read) return null;
 		try {
@@ -826,7 +826,31 @@ export class SessionHistoryReader {
 				this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: table.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: table.mtimeMs });
 				return null;
 			}
-			return table;
+			const parsed = this.parseIndexTable(table, hostPath);
+			if (!parsed) return null;
+			let end = -1;
+			for (const entry of parsed.entries) {
+				if (!Number.isSafeInteger(entry.offset) || !Number.isSafeInteger(entry.byteLength) ||
+					entry.offset < 0 || entry.offset <= end || entry.byteLength <= 0) return null;
+				end = entry.offset + entry.byteLength;
+			}
+			// A matching stat is not enough: reject a cached prefix advertised as a full table.
+			// Trailing blank or unindexed lines are legal; let the streaming reader handle them.
+			const last = parsed.entries.at(-1);
+			if (!last || last.id !== parsed.lastEntryId || end !== version.size - 1) return null;
+			if (last.byteLength <= SessionHistoryReader.BRANCH_PREVIEW_MAX_LINE_BYTES) {
+				const handle = await open(hostPath, "r");
+				try {
+					const bytes = Buffer.allocUnsafe(last.byteLength + 1);
+					const { bytesRead } = await handle.read(bytes, 0, bytes.length, last.offset);
+					if (bytesRead !== bytes.length || bytes.at(-1) !== 10) return null;
+					const row: unknown = JSON.parse(bytes.toString("utf8"));
+					if (!isRecord(row) || row.id !== last.id || (row.parentId ?? null) !== last.parentId) return null;
+				} finally {
+					await handle.close();
+				}
+			}
+			return parsed;
 		} catch (error) {
 			this.deps.logger?.warn("session-history", "Sidecar index table unavailable", { hostPath, error: error instanceof Error ? error.message : String(error) });
 			return null;
