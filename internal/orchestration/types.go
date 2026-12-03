@@ -78,28 +78,32 @@ type Configuration struct {
 	Confirmed bool       `json:"confirmed"`
 }
 type Task struct {
-	ID            string        `json:"id"`
-	Revision      int64         `json:"revision"`
-	Scope         Scope         `json:"scope"`
-	Hash          string        `json:"requestHash"`
-	State         State         `json:"state"`
-	Configuration Configuration `json:"configuration"`
-	WorkflowID    string        `json:"workflowId,omitempty"`
-	InputCommit   string        `json:"inputCommit,omitempty"`
-	Reports       []TaskReport  `json:"reports,omitempty"`
-	Role          string        `json:"role,omitempty"`
-	CodePaths     []string      `json:"codePaths,omitempty"`
-	InputArtifact *CodeArtifact `json:"inputArtifact,omitempty"`
-	Artifact      *CodeArtifact `json:"artifact,omitempty"`
-	Verification  *Verification `json:"verification,omitempty"`
-	CreatedAt     time.Time     `json:"createdAt"`
-	UpdatedAt     time.Time     `json:"updatedAt"`
-	Deadline      time.Time     `json:"deadline"`
-	SessionID     string        `json:"sessionId,omitempty"`
-	Workspace     string        `json:"workspace,omitempty"`
-	BaseCommit    string        `json:"baseCommit,omitempty"`
-	Output        string        `json:"output,omitempty"`
-	Error         string        `json:"error,omitempty"`
+	ID            string         `json:"id"`
+	Revision      int64          `json:"revision"`
+	Scope         Scope          `json:"scope"`
+	Hash          string         `json:"requestHash"`
+	State         State          `json:"state"`
+	Configuration Configuration  `json:"configuration"`
+	WorkflowID    string         `json:"workflowId,omitempty"`
+	InputCommit   string         `json:"inputCommit,omitempty"`
+	Reports       []TaskReport   `json:"reports,omitempty"`
+	Role          string         `json:"role,omitempty"`
+	CodePaths     []string       `json:"codePaths,omitempty"`
+	InputArtifact *CodeArtifact  `json:"inputArtifact,omitempty"`
+	Artifact      *CodeArtifact  `json:"artifact,omitempty"`
+	Verification  *Verification  `json:"verification,omitempty"`
+	Review        *ReviewResult  `json:"review,omitempty"`
+	Check         *ProjectCheck  `json:"check,omitempty"`
+	CheckApproval *CheckApproval `json:"checkApproval,omitempty"`
+	CheckResult   *CheckResult   `json:"checkResult,omitempty"`
+	CreatedAt     time.Time      `json:"createdAt"`
+	UpdatedAt     time.Time      `json:"updatedAt"`
+	Deadline      time.Time      `json:"deadline"`
+	SessionID     string         `json:"sessionId,omitempty"`
+	Workspace     string         `json:"workspace,omitempty"`
+	BaseCommit    string         `json:"baseCommit,omitempty"`
+	Output        string         `json:"output,omitempty"`
+	Error         string         `json:"error,omitempty"`
 	// Stopped describes the owned process. It does not certify escaped
 	// descendants, a sandbox boundary, or acceptance of generated code.
 	Stopped bool `json:"processStopped"`
@@ -110,15 +114,17 @@ type Result struct {
 	Stopped      bool
 	Artifact     *CodeArtifact
 	Verification *Verification
+	CheckResult  *CheckResult
 }
 
 // Preparation journals execution identity before process creation. Effective
 // is supplied only after backend confirmation, immediately before the prompt.
 type Preparation struct {
-	SessionID  string
-	Workspace  string
-	BaseCommit string
-	Effective  *Selection
+	SessionID     string
+	Workspace     string
+	BaseCommit    string
+	Effective     *Selection
+	CheckApproval *CheckApproval
 }
 
 // Executor must await durable preparation before starting a backend, and await

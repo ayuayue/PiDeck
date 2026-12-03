@@ -147,7 +147,7 @@ func (a *app) submitDesktopWorkflow(ctx context.Context, access delegationAccess
 			return empty, errors.New("workflow requires a trusted local project")
 		}
 	}
-	return startFixedWorkflow(ctx, engine, store, access, request)
+	return a.startFixedWorkflow(ctx, engine, store, access, request)
 }
 
 func (a *app) cancelDesktopWorkflow(ref workflowRef) {

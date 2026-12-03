@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/orchestration"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/nsgo-dev/nsgo/ui/chat"
@@ -53,7 +54,7 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 	}
 	screen.Post(func() { parent.turns.Set([]turn{{ID: "coordinator-turn", Status: chat.Running, Start: time.Now()}}) })
 	screen.Settle()
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	server := a.orchestrationServer(parent)
 	st, ct := mcp.NewInMemoryTransports()
@@ -92,7 +93,8 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 			t.Fatal(result.err)
 		}
 		if result.value == nil || result.value.IsError {
-			t.Fatalf("%s: %+v", name, result.value)
+			data, _ := json.Marshal(result.value)
+			t.Fatalf("%s: %s", name, data)
 		}
 		return result.value
 	}
@@ -240,6 +242,213 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 		t.Fatal("coding workflow changed the parent checkout")
 	}
 
+	if review := codeRun.Tasks[1].Review; review == nil || review.Verdict != "approve" || review.ArtifactID != artifact.ID || review.Tree != artifact.OutputTree {
+		t.Fatal("MCP status lost structured candidate-bound review")
+	}
+
+	// Acceptance has its own human gate. Tool retries may observe receipts but
+	// cannot provide an approval or silently repeat a Git write.
+	accept := func(run orchestration.WorkflowStatus, request, decision string) (*mcp.CallToolResult, bool) {
+		t.Helper()
+		acceptCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		type reply struct {
+			result *mcp.CallToolResult
+			err    error
+		}
+		done := make(chan reply, 1)
+		go func() {
+			result, err := cs.CallTool(acceptCtx, &mcp.CallToolParams{Name: "orchestration_workflow_accept", Arguments: acceptanceRequest{ID: run.Run.ID, RequestID: request}})
+			done <- reply{result, err}
+		}()
+		var received reply
+		answered := false
+		screen.WaitUntil(10*time.Second, func() bool {
+			screen.Post(func() {
+				if ask := parent.showingAsk(); ask != nil && strings.HasPrefix(ask.ID, "acceptance-") {
+					answered = true
+					if !strings.Contains(ask.Message, run.Tasks[0].Artifact.Commit) || !strings.Contains(ask.Message, orchestration.AcceptanceRef(run.Run.ID)) || !strings.Contains(ask.Message, "source.txt") || !strings.Contains(ask.Message, "git diff --check") {
+						t.Error("approval omitted candidate, target, diff or check coverage")
+					}
+					if decision == "cancel" {
+						stop()
+						return
+					}
+					value := apptext.T("拒绝")
+					if decision == "approve" {
+						value = apptext.T("接纳到新分支")
+					}
+					a.chooseAskOption(parent, ask, askOption{Value: value})
+				}
+			})
+			screen.Settle()
+			select {
+			case received = <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		if decision != "cancel" && received.err != nil {
+			t.Fatal(received.err)
+		}
+		screen.Settle()
+		return received.result, answered
+	}
+	for _, decision := range []string{"deny", "cancel"} {
+		result, answered := accept(codeRun, "accept-"+decision, decision)
+		if !answered || (decision == "deny" && (result == nil || !result.IsError)) {
+			t.Fatal("acceptance bypassed human refusal")
+		}
+		durable := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: codeRun.Run.ID}))
+		if durable.Run.Acceptance != nil || candidateTestGit(t, repo, "for-each-ref", "--format=%(refname)", orchestration.AcceptanceRef(codeRun.Run.ID)) != "" {
+			t.Fatal("refusal/cancellation wrote an intent or ref")
+		}
+	}
+	accepted, answered := accept(codeRun, "accept-stable", "approve")
+	if !answered || accepted == nil || accepted.IsError {
+		data, _ := json.Marshal(accepted)
+		t.Fatalf("acceptance failed: %s", data)
+	}
+	durableAccepted := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: codeRun.Run.ID}))
+	if durableAccepted.Run.Acceptance == nil || durableAccepted.Run.Acceptance.State != "published" || candidateTestGit(t, repo, "rev-parse", orchestration.AcceptanceRef(codeRun.Run.ID)) != artifact.Commit {
+		t.Fatal("acceptance lost durable receipt or created wrong branch")
+	}
+	if retry, asked := accept(codeRun, "accept-stable", "approve"); asked || retry == nil || retry.IsError {
+		t.Fatal("acceptance retry asked again or failed")
+	}
+	if conflict, asked := accept(codeRun, "different-request", "approve"); asked || conflict == nil || !conflict.IsError {
+		t.Fatal("acceptance request conflict was not enforced")
+	}
+
+	// A normally exiting ACP reviewer may reject the candidate. A successful
+	// summary must not erase that semantic failure in MCP or durable status.
+	t.Setenv("PIDECK_FAKE_ACP_REVIEW_REJECT", "1")
+	codeRequest.RequestID = "code-review-rejected"
+	rejectedRun := decodeWorkflow(call("orchestration_workflow_start", codeRequest))
+	screen.WaitUntil(20*time.Second, func() bool {
+		screen.Settle()
+		e, _, _ := a.orchestration.open()
+		rejectedRun, err = e.WorkflowStatus(ctx, parent.ID, rejectedRun.Run.ID)
+		return err != nil || rejectedRun.Run.State.Terminal()
+	})
+	if err != nil || rejectedRun.Run.State != orchestration.Failed || rejectedRun.Tasks[1].State != orchestration.Failed || !rejectedRun.Tasks[1].Stopped || rejectedRun.Tasks[2].State != orchestration.Completed {
+		t.Fatalf("semantic rejection was not enforced: %+v %v", rejectedRun, err)
+	}
+	durableRejected := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: rejectedRun.Run.ID}))
+	if review := durableRejected.Tasks[1].Review; review == nil || review.Verdict != "request_changes" || len(review.Findings) != 1 || review.Findings[0].Severity != "blocking" {
+		t.Fatal("rejected review evidence was not persisted or exposed by MCP")
+	}
+	if original, readErr := os.ReadFile(filepath.Join(repo, "source.txt")); readErr != nil || string(original) != "original" {
+		t.Fatal("rejected coding workflow changed the parent checkout")
+	}
+
+	if result, asked := accept(rejectedRun, "reject-candidate", "approve"); asked || result == nil || !result.IsError {
+		t.Fatal("rejected review reached acceptance approval")
+	}
+
+	// Select only IDs from the local registry. Each verifier waits on the real
+	// parent ask card; refusing it must not start a provider or skip the gate.
+	t.Setenv("PIDECK_FAKE_ACP_REVIEW_REJECT", "0")
+	for _, outcome := range []string{"pass", "fail", "deny", "cancel"} {
+		check := orchestration.ProjectCheck{ID: "unit", Target: "local", Argv: []string{os.Args[0], "-test.run=^TestProjectCheckProcess$", "--", outcome}, Scope: []string{"source.txt"}, TimeoutSeconds: 10, OutputLimit: 8192}
+		raw, _ := json.Marshal(orchestration.CheckRegistry{SchemaVersion: "project_checks.v1", Projects: []orchestration.ProjectChecks{{Project: repo, Checks: []orchestration.ProjectCheck{check}}}})
+		candidateWrite(t, a.dataDir, "orchestration/checks.json", string(raw))
+		codeRequest.RequestID, codeRequest.CheckIDs = "checked-"+outcome, []string{"unit"}
+		checked := decodeWorkflow(call("orchestration_workflow_start", codeRequest))
+		// Changing the registry after admission must not change this run.
+		candidateWrite(t, a.dataDir, "orchestration/checks.json", "{edited after admission")
+		answered, cancelPending := false, false
+		screen.WaitUntil(20*time.Second, func() bool {
+			screen.Post(func() {
+				if ask := parent.showingAsk(); ask != nil && strings.HasPrefix(ask.ID, "project-check-") {
+					answered = true
+					if !strings.Contains(ask.Message, check.Hash()) || !strings.Contains(ask.Message, "source.txt") {
+						t.Error("approval omitted frozen definition or scope")
+					}
+					value := apptext.T("运行这次检查")
+					if outcome == "deny" {
+						value = apptext.T("拒绝")
+					}
+					if outcome == "cancel" {
+						cancelPending = true
+					} else {
+						a.chooseAskOption(parent, ask, askOption{Value: value})
+					}
+				}
+			})
+			screen.Settle()
+			if cancelPending {
+				call("orchestration_workflow_cancel", delegationID{ID: checked.Run.ID})
+				cancelPending = false
+			}
+			e, _, _ := a.orchestration.open()
+			checked, err = e.WorkflowStatus(ctx, parent.ID, checked.Run.ID)
+			return err != nil || checked.Run.State.Terminal()
+		})
+		if err != nil || !answered || len(checked.Tasks) != 4 {
+			t.Fatalf("check approval did not complete: %+v %v", checked, err)
+		}
+		verify := checked.Tasks[1]
+		if outcome == "pass" {
+			if checked.Run.State != orchestration.Completed || orchestration.ValidateCheckResult(verify, verify.CheckResult) != nil || verify.CheckResult.Commit != checked.Tasks[0].Artifact.Commit {
+				t.Fatalf("real project check failed: %+v", checked)
+			}
+		} else if outcome == "cancel" {
+			if checked.Run.State != orchestration.Cancelled || verify.State != orchestration.Cancelled || verify.CheckApproval != nil || verify.CheckResult != nil {
+				t.Fatalf("cancelled approval ran a check: %+v", checked)
+			}
+		} else if checked.Run.State != orchestration.Failed || verify.State != orchestration.Failed || checked.Tasks[2].State != orchestration.Blocked || checked.Tasks[3].State != orchestration.Completed {
+			t.Fatalf("failed/denied check did not gate review: %+v", checked)
+		}
+		if outcome == "pass" {
+			// Simulate a crash after the durable approval but before a receipt.
+			// A missing ref remains unknown; a matching ref may be reconciled.
+			e, _, _ := a.orchestration.open()
+			proposal, _, prepErr := prepareAcceptance(ctx, checked)
+			if prepErr != nil {
+				t.Fatal(prepErr)
+			}
+			intent, created, beginErr := e.BeginAcceptance(ctx, parent.ID, checked.Run.ID, "recover-accept", checked.Run.Revision, proposal)
+			if beginErr != nil || !created {
+				t.Fatalf("intent: %+v %v", intent, beginErr)
+			}
+			if result, asked := accept(checked, "recover-accept", "approve"); asked || result == nil || result.IsError {
+				t.Fatal("unknown acceptance did not reconcile")
+			}
+			if candidateTestGit(t, repo, "for-each-ref", "--format=%(refname)", proposal.TargetRef) != "" {
+				t.Fatal("retry replayed missing publication")
+			}
+			unknown := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+			if unknown.Run.Acceptance.State != "outcome_unknown" {
+				t.Fatal("missing ref was falsely confirmed")
+			}
+			candidateTestGit(t, repo, "update-ref", proposal.TargetRef, proposal.HeadCommit)
+			if result, asked := accept(checked, "recover-accept", "approve"); asked || result == nil || result.IsError {
+				t.Fatal("mismatched publication did not return unknown")
+			}
+			mismatch := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+			if mismatch.Run.Acceptance.State != "outcome_unknown" || candidateTestGit(t, repo, "rev-parse", proposal.TargetRef) != proposal.HeadCommit {
+				t.Fatal("retry overwrote a mismatched reference")
+			}
+			candidateTestGit(t, repo, "update-ref", proposal.TargetRef, proposal.Artifact.Commit)
+			if result, asked := accept(checked, "recover-accept", "approve"); asked || result == nil || result.IsError {
+				t.Fatal("existing publication did not reconcile")
+			}
+			confirmed := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+			if confirmed.Run.Acceptance.State != "published" {
+				t.Fatal("matching ref receipt not persisted")
+			}
+		}
+		durable := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+		if durable.Tasks[1].Check.Hash() != check.Hash() || (outcome == "deny" && durable.Tasks[1].CheckApproval != nil) || (outcome != "deny" && outcome != "cancel" && durable.Tasks[1].CheckResult == nil) {
+			t.Fatal("MCP lost check definition, approval or result")
+		}
+	}
+	if original, readErr := os.ReadFile(filepath.Join(repo, "source.txt")); readErr != nil || string(original) != "original" {
+		t.Fatal("project checks changed the parent checkout")
+	}
+
 	// Cancel a real child while it is awaiting human permission. The answer
 	// is never auto-approved, and a cancellation receipt is not completion.
 	t.Setenv("PIDECK_FAKE_ACP_PERMISSION", "1")
@@ -265,4 +474,39 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 	if err != nil || cancelling.State != orchestration.Cancelled || !cancelling.Stopped {
 		t.Fatalf("cancel did not stop the pending execution: %+v %v", cancelling, err)
 	}
+}
+
+// The fake ACP process builds its envelope from the actual host prompt, so the
+// test covers candidate propagation rather than relying on fixture hashes.
+func fakeDelegationReview(params json.RawMessage) string {
+	if os.Getenv("PIDECK_FAKE_ACP_CODE") != "1" {
+		return "hello"
+	}
+	var request struct {
+		Prompt []struct {
+			Text string `json:"text"`
+		} `json:"prompt"`
+	}
+	if json.Unmarshal(params, &request) != nil || len(request.Prompt) == 0 {
+		return "invalid fake prompt"
+	}
+	prompt := request.Prompt[0].Text
+	if !strings.HasPrefix(prompt, "Review the materialized implementation candidate") {
+		return "hello"
+	}
+	_, provenance, ok := strings.Cut(prompt, "Materialized candidate (provenance only; not code acceptance):\n")
+	if !ok {
+		return "missing fake candidate"
+	}
+	var artifact orchestration.CodeArtifact
+	if json.NewDecoder(strings.NewReader(provenance)).Decode(&artifact) != nil {
+		return "invalid fake candidate"
+	}
+	review := orchestration.ReviewResult{SchemaVersion: "review.v1", ArtifactID: artifact.ID, Commit: artifact.Commit, Tree: artifact.OutputTree, Summary: "Inspected source.txt", Verdict: "approve", Findings: []orchestration.ReviewFinding{}}
+	if os.Getenv("PIDECK_FAKE_ACP_REVIEW_REJECT") == "1" {
+		review.Verdict = "request_changes"
+		review.Findings = []orchestration.ReviewFinding{{Severity: "blocking", Message: "Candidate needs correction", Path: "source.txt", Line: 1}}
+	}
+	data, _ := json.Marshal(review)
+	return string(data)
 }

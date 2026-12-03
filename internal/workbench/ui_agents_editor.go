@@ -59,8 +59,13 @@ func (a *app) agentFormDialog() core.Node {
 			}}},
 			Footer: []core.Node{core.View{Style: core.Style{Gap: 8, FlexGrow: 1, Width: core.Pct(100), MinWidth: core.Pt(0)}, Children: []core.Node{
 				core.Show{When: func() bool { return strings.TrimSpace(a.agentManageErr.Get()) != "" }, Then: func(*core.Scope) core.Node {
-					return core.Text{ContentFunc: a.agentManageErr.Get, MaxLines: 3,
-						Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Danger)}
+					return core.Scroll{TestID: "agent-error-scroll", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)},
+						StyleFunc: func() core.Style {
+							return core.Style{MaxHeight: core.Pt(3 * viewkit.PanelLineHeight * core.Points(max(1, cx.Env().FontScale())))}
+						}, Children: []core.Node{core.View{Style: core.Style{Padding: core.Edges{Right: viewkit.PanelInset}, MinWidth: core.Pt(0)}, Children: []core.Node{
+							core.Text{ContentFunc: a.agentManageErr.Get, TestID: "agent-error",
+								Style: core.Style{FontSize: viewkit.PanelCaptionSize, LineHeight: 18}, StyleFunc: ui.Colored(colors.Danger)},
+						}}}}
 				}},
 				core.View{Style: core.Style{Direction: core.Row, JustifyContent: core.JustifyEnd, Wrap: core.Wrap, Gap: 8, MinWidth: core.Pt(0)}, Children: []core.Node{
 					viewkit.WrappingButton(ui.Button{TextFunc: func() string { a.langRev.Get(); return apptext.T("取消") }, Variant: ui.ButtonGhost, Size: ui.SizeSmall,

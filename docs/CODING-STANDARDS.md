@@ -15,7 +15,7 @@
 
 - 通过所属存储层写入持久化数据，在同目录写临时文件后重命名。工作台使用 `writeFileAtomic`，凭据文件指定 `0o600`。拖动、缩放等高频操作在结束后持久化。[原子写入实现](../internal/workbench/store_atomic.go)
 - 大会话按文件大小和修改时间缓存，文件追加时只读新增尾部。会话目录与 ACP 投影的所有权由架构说明约束。[状态与并发](../ARCHITECTURE.md#state-and-concurrency)
-- 保护 pi RPC 的 JSONL、ACP 的 JSON-RPC、`models.json`、`auth.json`、`settings.json`、`internal/remotewire` 的 JSON、`config.json`、插件清单 v2、主题文件、`tasks.json`、`favorites.json`、`acp/presets.json` 和 `trash/`。在读取适配层兼容不同版本的外部 CLI 字段，写出时遵循相应协议。
+- 保护 pi RPC 的 JSONL、ACP 的 JSON-RPC、`models.json`、`auth.json`、`settings.json`、`internal/remotewire` 的 JSON、`config.json`、插件清单 v2、主题文件、`tasks.json`、`favorites.json`、`acp/presets.json` 和 `trash/`。在读取适配层兼容不同版本的外部 CLI 字段，写出时遵循相应协议。`usageProbeDecodeJSON`启用`UseNumber`，将其结果回填编辑字段时同时处理`json.Number`与`float64`；用真实配置的读取、编辑及保存检查原数值和未知字段保留，见[模型高级设置回归](../internal/workbench/provider_model_advanced_layout_test.go)。
 - 经确认的格式变更使用明确版本并提供迁移与坏文件降级测试。应用配置使用 `configVersion`。[配置迁移](../internal/workbench/config_migrate.go)
 
 ### 设置与持久化文件
@@ -31,6 +31,7 @@
 - 文本、尺寸、颜色和格式化使用 `apptext`、`viewkit` 与主题。行宽、字号和行高沿用现有设置项。[字体与排版](TYPOGRAPHY.md) · [主题](THEMES.md)
 - 行内、密集行以及 9.5–17 px 的图标使用 `nsgo/icons/lucide`，名称前的品牌标记使用 `viewkit/brands` 的单色图标。Windows 原生截图中 `nsgo-icons-kubai` 在 14–20 px 下识别困难，仅在 48 px 及以上的独立主视觉场景重新评估。
 - 长列表使用已有的窗口渲染、扩窗和加载更多模式。纵向滚动区域在滚动内容内侧为覆盖式滚动条留出右边距。新增或修复的独立内容容器使用 `viewkit.PanelInset`（16 点），已有足够留白时沿用。经过 `Tooltip` 等包装的长文本，其外层也设置 `FlexShrink: 1` 和 `MinWidth: core.Pt(0)`。回归在窄栏和实际溢出内容下断言行末控件的右边界位于视口右边界减留白以内。
+- 表单的独立错误滚动区同时设置随字号增长的一行最小高度及最大高度，避免只限高后被其他内容压扁。真实保存失败回归检查至少一行完整可读、全文末端可达，且编辑正文和重试动作仍可用，见[模型保存失败回归](../internal/workbench/provider_model_failure_layout_test.go)。
 - 浏览器 webview、CUA 桌面注入和视频壁纸等平台能力先在 NSGo 侧确认，再实现应用调用方。[仓库的 NSGo 技能](../.pi/skills/nsgo/SKILL.md)
 
 ### 国际化

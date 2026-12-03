@@ -116,7 +116,7 @@ func runMCP(piPath, dir string, args ...string) error {
 	if err != nil {
 		text := strings.TrimSpace(string(out))
 		if text != "" {
-			return errors.New(viewkit.FirstLine(text, 240))
+			return errors.New(text)
 		}
 		return err
 	}

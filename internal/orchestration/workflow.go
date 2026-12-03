@@ -34,6 +34,7 @@ type WorkflowRequest struct {
 	Reviewers      []AgentSpec `json:"reviewers"`
 	Implementation *AgentSpec  `json:"implementation,omitempty"`
 	CodePaths      []string    `json:"codePaths,omitempty"`
+	CheckIDs       []string    `json:"checkIds,omitempty"`
 	Summary        AgentSpec   `json:"summary"`
 	TimeoutSeconds int         `json:"timeoutSeconds,omitempty"`
 }
@@ -57,6 +58,7 @@ type Workflow struct {
 	UpdatedAt  time.Time      `json:"updatedAt"`
 	Deadline   time.Time      `json:"deadline"`
 	Error      string         `json:"error,omitempty"`
+	Acceptance *Acceptance    `json:"acceptance,omitempty"`
 }
 type WorkflowStatus struct {
 	Run   Workflow `json:"run"`
@@ -88,7 +90,7 @@ func newID() (string, error) {
 	return hex.EncodeToString(id[:]), err
 }
 
-func buildWorkflow(scope Scope, request WorkflowRequest, profiles []Profile, defaults Selection, base string) (Workflow, []Task, error) {
+func buildWorkflow(scope Scope, request WorkflowRequest, profiles []Profile, defaults Selection, base string, catalog ...ProjectCheck) (Workflow, []Task, error) {
 	var run Workflow
 	code := request.Template == "implement_review"
 	if request.Template != "parallel_review" && request.Template != "sequential_review" && !code {
@@ -110,8 +112,12 @@ func buildWorkflow(scope Scope, request WorkflowRequest, profiles []Profile, def
 		if err := ValidateCodePaths(request.CodePaths); err != nil {
 			return run, nil, err
 		}
-	} else if request.Implementation != nil || len(request.CodePaths) != 0 {
+	} else if request.Implementation != nil || len(request.CodePaths) != 0 || len(request.CheckIDs) != 0 {
 		return run, nil, errors.New("report workflows do not accept code configuration")
+	}
+	checks, err := FreezeChecks(request.CheckIDs, catalog)
+	if err != nil {
+		return run, nil, err
 	}
 	id, err := newID()
 	if err != nil {
@@ -132,7 +138,8 @@ func buildWorkflow(scope Scope, request WorkflowRequest, profiles []Profile, def
 	raw, err := json.Marshal(struct {
 		Owner, Grant, Project string
 		Request               WorkflowRequest
-	}{scope.Owner, scope.Grant, scope.Project, request})
+		Checks                []ProjectCheck `json:",omitempty"`
+	}{scope.Owner, scope.Grant, scope.Project, request, checks})
 	if err != nil {
 		return run, nil, err
 	}
@@ -167,7 +174,10 @@ func buildWorkflow(scope Scope, request WorkflowRequest, profiles []Profile, def
 			}
 		} else if code {
 			node.DependsOn = []string{"implement"}
-			role = "Review the materialized implementation candidate in this worktree. The host checked only Git whitespace/conflict markers, not project tests. Do not modify files. Return findings; your successful turn is not code acceptance."
+			for j := range checks {
+				node.DependsOn = append(node.DependsOn, fmt.Sprintf("verify-%d", j+1))
+			}
+			role = "Review the materialized implementation candidate in this worktree. Git whitespace/conflict-marker checks and any selected project checks are separate host evidence; do not infer broader test coverage. Do not modify files.\n\n" + reviewInstructions
 		} else if request.Template == "sequential_review" && i > 0 {
 			node.DependsOn = []string{run.Nodes[i-1].ID}
 		}
@@ -188,6 +198,17 @@ func buildWorkflow(scope Scope, request WorkflowRequest, profiles []Profile, def
 		task.Hash = RequestHash(scope, c)
 		run.Nodes = append(run.Nodes, node)
 		tasks = append(tasks, task)
+		if code && i == 0 {
+			for j, check := range checks {
+				checkID, err := newID()
+				if err != nil {
+					return Workflow{}, nil, err
+				}
+				check := check
+				run.Nodes = append(run.Nodes, WorkflowNode{ID: fmt.Sprintf("verify-%d", j+1), TaskID: checkID, DependsOn: []string{"implement"}})
+				tasks = append(tasks, Task{ID: checkID, Revision: 1, Scope: scope, Configuration: Configuration{Requested: Request{RequestID: "workflow:" + id + ":" + fmt.Sprintf("verify-%d", j+1)}}, Hash: check.Hash(), State: Pending, Role: "verify", Check: &check, CreatedAt: now, UpdatedAt: now, Deadline: deadline, WorkflowID: id, InputCommit: base})
+			}
+		}
 	}
 	return run, tasks, nil
 }

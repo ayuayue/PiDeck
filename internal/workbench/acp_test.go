@@ -200,7 +200,7 @@ func TestFakeACPAgent(t *testing.T) {
 					"content": []map[string]any{{"type": "content", "content": map[string]string{"type": "text", "text": "ok"}}}}}})
 			_ = enc.Encode(map[string]any{"jsonrpc": "2.0", "method": "session/update",
 				"params": map[string]any{"sessionId": "s1", "update": map[string]any{
-					"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": "hello"}}}})
+					"sessionUpdate": "agent_message_chunk", "content": map[string]string{"type": "text", "text": fakeDelegationReview(msg.Params)}}}})
 			permission := !ui || os.Getenv("PIDECK_FAKE_ACP_PERMISSION") == "1"
 			if permission {
 				toolID, toolTitle := "t1", "run"

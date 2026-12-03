@@ -4,6 +4,7 @@ package orchstore
 
 import (
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -13,7 +14,7 @@ import (
 )
 
 func TestWorkflowCodeCandidateProvenanceAndVerification(t *testing.T) {
-	for _, scenario := range []string{"valid", "missing_artifact", "wrong_provenance", "wrong_check"} {
+	for _, scenario := range []string{"valid", "missing_artifact", "wrong_provenance", "wrong_check", "request_changes", "blocking", "invalid_review", "wrong_review_tree", "unknown_review", "review_execution_error"} {
 		t.Run(scenario, func(t *testing.T) {
 			s := testStore(t)
 			var calls atomic.Int32
@@ -40,6 +41,26 @@ func TestWorkflowCodeCandidateProvenanceAndVerification(t *testing.T) {
 					return orchestration.Result{Error: "consumer did not materialize candidate commit", Stopped: true}
 				}
 				result.Verification = &orchestration.Verification{Check: orchestration.CandidateCheck, DefinitionHash: orchestration.CandidateCheckHash(), ArtifactID: task.InputArtifact.ID, Commit: task.InputArtifact.Commit, Tree: task.InputArtifact.OutputTree, Passed: true}
+				if task.Role == "review" {
+					review := orchestration.ReviewResult{SchemaVersion: "review.v1", ArtifactID: task.InputArtifact.ID, Commit: task.InputArtifact.Commit, Tree: task.InputArtifact.OutputTree, Summary: "Inspected candidate", Verdict: "approve", Findings: []orchestration.ReviewFinding{}}
+					switch scenario {
+					case "request_changes":
+						review.Verdict = "request_changes"
+					case "blocking":
+						review.Findings = []orchestration.ReviewFinding{{Severity: "blocking", Message: "Incorrect result", Path: "src/code.go", Line: 1}}
+					case "wrong_review_tree":
+						review.Tree = strings.Repeat("d", 40)
+					case "unknown_review":
+						result.Stopped = false
+					case "review_execution_error":
+						result.Error = "provider failed"
+					}
+					data, _ := json.Marshal(review)
+					result.Output = string(data)
+					if scenario == "invalid_review" {
+						result.Output = "plain findings"
+					}
+				}
 				if scenario == "wrong_check" && task.Role == "review" {
 					result.Verification.Tree = strings.Repeat("d", 40)
 				}
@@ -68,12 +89,33 @@ func TestWorkflowCodeCandidateProvenanceAndVerification(t *testing.T) {
 						t.Fatal("lost persisted materialization/check binding")
 					}
 				}
+			} else if scenario == "unknown_review" {
+				if final.Run.State != orchestration.Unknown || final.Tasks[3].State != orchestration.Blocked || calls.Load() != 3 {
+					t.Fatalf("unconfirmed stop did not block summary: %+v", final)
+				}
 			} else {
 				if final.Run.State != orchestration.Failed {
 					t.Fatalf("invalid evidence accepted: %+v", final)
 				}
-				if scenario != "wrong_check" && calls.Load() != 1 {
+				if (scenario == "missing_artifact" || scenario == "wrong_provenance") && calls.Load() != 1 {
 					t.Fatal("consumer ran without a candidate")
+				}
+				if scenario != "missing_artifact" && scenario != "wrong_provenance" {
+					if summary := final.Tasks[3]; summary.State != orchestration.Completed || len(summary.Reports) != 3 || summary.Reports[1].State != orchestration.Failed || summary.Reports[1].Error == "" {
+						t.Fatalf("summary lost review failure: %+v", summary)
+					}
+				}
+			}
+			if final.Tasks[0].Artifact != nil {
+				for _, task := range final.Tasks[1:3] {
+					wantReview := scenario == "valid" || scenario == "request_changes" || scenario == "blocking"
+					persisted, getErr := s.Get(context.Background(), "parent", task.ID)
+					if getErr != nil || (persisted.Review != nil) != wantReview {
+						t.Fatalf("unexpected durable review: %+v %v", persisted, getErr)
+					}
+					if wantReview && (persisted.Review.ArtifactID != final.Tasks[0].Artifact.ID || persisted.Review.Tree != final.Tasks[0].Artifact.OutputTree) {
+						t.Fatal("review lost candidate binding")
+					}
 				}
 			}
 		})

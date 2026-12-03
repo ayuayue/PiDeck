@@ -83,10 +83,14 @@ func (a *app) providerManagerContent(cx *core.Scope) core.Node {
 	if h.tab.Get() == "models" && (h.modelForm.Get() || h.modelAdvancedOpen.Get()) {
 		children = append(children, a.providerModelEditorHeader(cx))
 	}
-	children = append(children, scroll)
-	if h.problem.Get() != "" {
-		children = append(children, core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize}, StyleFunc: ui.Colored(colors.Danger)})
-	}
+	children = append(children, scroll, core.Show{When: func() bool { return h.problem.Get() != "" }, Then: func(cx *core.Scope) core.Node {
+		return core.Scroll{TestID: "provider-error-scroll", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, StyleFunc: func() core.Style {
+			line := viewkit.PanelLineHeight * core.Points(max(1, cx.Env().FontScale()))
+			return core.Style{MinHeight: core.Pt(line), MaxHeight: core.Pt(3 * line)}
+		}, Children: []core.Node{core.View{Style: core.Style{MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+			core.Text{ContentFunc: h.problem.Get, TestID: "provider-error", Style: core.Style{FontSize: viewkit.PanelCaptionSize, MinWidth: core.Pt(0)}, StyleFunc: ui.Colored(colors.Danger)},
+		}}}}
+	}})
 	children = append(children, a.providerDialogFooter(cx))
 	return core.View{Style: ui.FillRest.Merge(core.Style{MinWidth: core.Pt(0), MinHeight: core.Pt(0), Gap: viewkit.PanelGap}), Children: children}
 }
@@ -139,7 +143,10 @@ func (a *app) providerConnectionPanel(cx *core.Scope) core.Node {
 	h := a.providerManagerState()
 	colors := ui.ColorsOf(cx)
 	input := func(label, id string, value *core.Signal[string], masked bool) core.Node {
-		return ui.Input{Value: value.Get, OnChange: func(s string) { value.Set(s); h.dirty.Set(true) }, Label: apptext.T(label), Masked: masked, TestID: id, Disabled: h.busy.Get}
+		return ui.Input{Value: value.Get, OnChange: func(s string) { value.Set(s); h.dirty.Set(true) }, Label: apptext.T(label), Masked: masked, TestID: id, Disabled: h.busy.Get,
+			StyleFunc: func() core.Style {
+				return core.Style{Height: core.Pt(max(ui.ButtonHeight, viewkit.PanelLineHeight*core.Points(max(1, cx.Env().FontScale()))+2))}
+			}}
 	}
 	return core.View{Style: core.Style{Gap: 14}, Children: []core.Node{
 		providerFormField("接口协议", "与供应商文档中的接口保持一致；不确定时先选 OpenAI Chat Completions。", ui.Select[string]{Label: apptext.T("接口协议"), TestID: "provider-api", Value: a.providerAPI.Get, OnChange: func(s string) { a.providerAPI.Set(s); h.dirty.Set(true) }, OptionsFunc: func() []ui.Option[string] { return providerAPIOptions(a.providerAPI.Get()) }, Searchable: true, Disabled: h.busy.Get, Style: core.Style{Width: core.Pct(100)}}),

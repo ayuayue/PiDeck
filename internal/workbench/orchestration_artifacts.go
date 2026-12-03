@@ -32,6 +32,10 @@ func (b *candidateOutput) Write(p []byte) (int, error) {
 type candidateGit struct{ project, workspace, index string }
 
 func (g candidateGit) run(ctx context.Context, args ...string) (string, error) {
+	return g.runInput(ctx, "", args...)
+}
+
+func (g candidateGit) runInput(ctx context.Context, input string, args ...string) (string, error) {
 	commandCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cwd := g.project
@@ -39,6 +43,7 @@ func (g candidateGit) run(ctx context.Context, args ...string) (string, error) {
 		cwd = g.workspace
 	}
 	cmd := gitCommand(commandCtx, target{}, cwd, args...)
+	cmd.Stdin = strings.NewReader(input)
 	// A private index must never inherit an unrelated caller's Git repository.
 	var env []string
 	for _, v := range cmd.Env {
@@ -48,7 +53,10 @@ func (g candidateGit) run(ctx context.Context, args ...string) (string, error) {
 		}
 		env = append(env, v)
 	}
-	cmd.Env = append(env, "GIT_INDEX_FILE="+g.index, "GIT_AUTHOR_NAME=PiDeck Orchestration", "GIT_AUTHOR_EMAIL=orchestration@example.invalid", "GIT_COMMITTER_NAME=PiDeck Orchestration", "GIT_COMMITTER_EMAIL=orchestration@example.invalid")
+	cmd.Env = append(env, "GIT_AUTHOR_NAME=PiDeck Orchestration", "GIT_AUTHOR_EMAIL=orchestration@example.invalid", "GIT_COMMITTER_NAME=PiDeck Orchestration", "GIT_COMMITTER_EMAIL=orchestration@example.invalid")
+	if g.index != "" {
+		cmd.Env = append(cmd.Env, "GIT_INDEX_FILE="+g.index)
+	}
 	out := &candidateOutput{limit: 2 << 20}
 	diagnostic := &ringBuffer{limit: 4096}
 	cmd.Stdout = out

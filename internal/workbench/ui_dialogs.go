@@ -78,40 +78,46 @@ func (a *app) confirmDialog() core.Node {
 			Open:         a.confirmOpen.Get,
 			OnOpenChange: func(open bool, _ base.Reason) { a.confirmOpen.Set(open) },
 			TestID:       "confirm",
-			Style:        core.Style{Width: core.Pt(viewkit.DialogCompactWidth)},
+			StyleFunc: func() core.Style {
+				return core.Style{Width: a.dialogWidth(viewkit.DialogCompactWidth), MaxHeight: dialogHeight(cx, 600)}
+			},
 			Children: []core.Node{
-				core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
-					core.View{StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 8, FlexShrink: 0,
-							Background: ui.Alpha(tone, 0.10), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
-					}, Children: []core.Node{ui.Icon(icon, 15, tint)}},
-					core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
-						core.Text{ContentFunc: func() string { return a.confirmHead.Get() },
-							Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, LineHeight: 20}, StyleFunc: ui.Colored(colors.Text)},
-						core.Show{When: func() bool { return !a.confirmPrimary }, Then: func(*core.Scope) core.Node {
-							return core.Text{ContentFunc: func() string { return a.confirmWhy.Get() + apptext.T("后无法撤销") },
-								Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Faint)}
+				core.Scroll{TestID: "confirm-body-scroll", Style: core.Style{FlexShrink: 1, MinHeight: core.Pt(0), MinWidth: core.Pt(0)}, Children: []core.Node{
+					core.View{Style: core.Style{Gap: viewkit.PanelGap, MinWidth: core.Pt(0), Padding: core.Edges{Right: viewkit.PanelInset}}, Children: []core.Node{
+						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 10}, Children: []core.Node{
+							core.View{TestID: "confirm-tone", StyleFunc: func() core.Style {
+								return core.Style{Width: core.Pt(30), Height: core.Pt(30), CornerRadius: 8, FlexShrink: 0,
+									Background: ui.Alpha(tone, 0.10), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter}
+							}, Children: []core.Node{ui.Icon(icon, 15, tint)}},
+							core.View{Style: core.Style{FlexGrow: 1, FlexShrink: 1, MinWidth: core.Pt(0), Gap: 2}, Children: []core.Node{
+								core.Text{ContentFunc: func() string { return a.confirmHead.Get() },
+									Style: core.Style{FontSize: 14, FontWeight: ui.Semibold, LineHeight: 20}, StyleFunc: ui.Colored(colors.Text)},
+								core.Show{When: func() bool { return !a.confirmPrimary }, Then: func(*core.Scope) core.Node {
+									return core.Text{ContentFunc: func() string { return a.confirmWhy.Get() + apptext.T("后无法撤销") },
+										Style: core.Style{FontSize: 11}, StyleFunc: ui.Colored(colors.Faint)}
+								}},
+							}},
+						}},
+						core.View{StyleFunc: func() core.Style {
+							return core.Style{Padding: core.Symmetric(10, 12), CornerRadius: 8, Background: colors.Inset(),
+								BorderWidth: 1, BorderColor: colors.Now().Line}
+						}, Children: []core.Node{
+							core.Text{ContentFunc: func() string { return a.confirmBody.Get() }, TestID: "confirm-body",
+								Style: core.Style{FontSize: 12.5, LineHeight: 19}, StyleFunc: ui.Colored(colors.Text)},
 						}},
 					}},
 				}},
-				core.View{StyleFunc: func() core.Style {
-					return core.Style{Padding: core.Symmetric(10, 12), CornerRadius: 8, Background: colors.Inset(),
-						BorderWidth: 1, BorderColor: colors.Now().Line}
-				}, Children: []core.Node{
-					core.Text{ContentFunc: func() string { return a.confirmBody.Get() },
-						Style: core.Style{FontSize: 12.5, LineHeight: 19}, StyleFunc: ui.Colored(colors.Text)},
-				}},
 			},
 			Footer: []core.Node{
-				ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, TestID: "confirm-cancel", OnPress: func() { a.confirmOpen.Set(false) }},
-				ui.Button{Text: a.confirmWhy.Get(), Variant: ui.ButtonPrimary, TestID: "confirm-ok",
+				viewkit.WrappingButton(ui.Button{Text: apptext.T("取消"), Variant: ui.ButtonGhost, TestID: "confirm-cancel", OnPress: func() { a.confirmOpen.Set(false) }}),
+				viewkit.WrappingButton(ui.Button{Text: a.confirmWhy.Get(), Variant: ui.ButtonPrimary, TestID: "confirm-ok",
 					Color: func() core.Color {
 						if a.confirmPrimary {
 							return colors.Accent()
 						}
 						return colors.Danger()
 					},
-					OnPress: func() { a.confirm() }},
+					OnPress: func() { a.confirm() }}),
 			},
 		}
 	})
