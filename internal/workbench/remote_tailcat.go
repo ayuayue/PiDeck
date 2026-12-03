@@ -76,6 +76,7 @@ func (h *remoteHost) detectTailcat() {
 }
 
 func checkTailcat(ctx context.Context) (path string, failed bool) {
+	env := toolEnvironment()
 	home, _ := os.UserHomeDir()
 	candidates := []string{"/opt/homebrew/bin/tailcat", "/usr/local/bin/tailcat", "/usr/bin/tailcat", "/snap/bin/tailcat"}
 	if runtime.GOOS == "windows" {
@@ -91,7 +92,16 @@ func checkTailcat(ctx context.Context) (path string, failed bool) {
 		candidates = append(candidates, filepath.Join(home, "go", "bin", "tailcat"))
 	}
 	if path == "" {
-		path = findTool("tailcat", candidates)
+		candidates = append(candidates, tailcatPlatformCandidates()...)
+		path, _ = toolLookPath("tailcat", env)
+		if path == "" {
+			for _, candidate := range candidates {
+				if info, err := os.Stat(candidate); err == nil && !info.IsDir() {
+					path = candidate
+					break
+				}
+			}
+		}
 	}
 	if path == "" {
 		return "", false
@@ -99,6 +109,7 @@ func checkTailcat(ctx context.Context) (path string, failed bool) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, path, "version")
+	cmd.Env = env
 	hideWindow(cmd)
 	return path, cmd.Run() != nil
 }
@@ -160,7 +171,7 @@ func serveTailcat(ctx context.Context, path string, port int, ready func(string)
 	cmd := exec.CommandContext(ctx, path, "--json", "--key=new", "serve", target)
 	hideWindow(cmd)
 	// Tailcat also prints the secret on stderr and can export it via this env var.
-	cmd.Env = append(os.Environ(), "TAILCAT_ADDR_FILE=")
+	cmd.Env = append(toolEnvironment(), "TAILCAT_ADDR_FILE=")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return err

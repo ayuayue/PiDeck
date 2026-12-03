@@ -25,13 +25,15 @@ func TestAntigravityACPPreset(t *testing.T) {
 	if args, ok := acpPresetInstallArgs(preset.ID); ok || len(args) != 0 {
 		t.Fatalf("Antigravity must use its official installer, got npm args %v", args)
 	}
-	// Detect only the chosen PATH, independent of a developer's real CLI.
+	// Use a unique command so current Windows installation paths cannot pick
+	// up the developer's real Antigravity installation.
+	preset.Command = "pideck-test-agy"
 	dir := t.TempDir()
 	t.Setenv("PATH", dir)
 	if _, ready := acpPresetReady(*preset); ready {
 		t.Fatal("an absent agy was detected as installed")
 	}
-	executable := "agy"
+	executable := preset.Command
 	if runtime.GOOS == "windows" {
 		executable += ".exe"
 	}

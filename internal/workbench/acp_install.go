@@ -5,7 +5,6 @@ package workbench
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -16,18 +15,24 @@ import (
 )
 
 func acpProcessCommand(ctx context.Context, command string, args []string) (*exec.Cmd, error) {
-	path, err := exec.LookPath(command)
+	env := toolEnvironment()
+	path, err := toolLookPath(command, env)
 	if err != nil {
 		return nil, err
 	}
 	var cmd *exec.Cmd
 	if isBatch(path) {
 		shim := batchCommand(path, args)
-		cmd = exec.CommandContext(ctx, shim.Path, shim.Args[1:]...)
+		shell, err := toolLookPath(shim.Path, env)
+		if err != nil {
+			return nil, err
+		}
+		cmd = exec.CommandContext(ctx, shell, shim.Args[1:]...)
 		cmd.SysProcAttr = shim.SysProcAttr
 	} else {
 		cmd = exec.CommandContext(ctx, path, args...)
 	}
+	cmd.Env = env
 	hideWindow(cmd)
 	return cmd, nil
 }
@@ -49,7 +54,7 @@ func installACPPackage(ctx context.Context, args []string) error {
 		return fmt.Errorf("%s: %w", apptext.T("找不到 npm，请先安装 Node.js"), err)
 	}
 	cmd.Dir = loginDir()
-	cmd.Env = append(os.Environ(), agentProxy.env()...)
+	cmd.Env = append(cmd.Env, agentProxy.env()...)
 	log := &ringBuffer{limit: 8 << 10}
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := cmd.Run(); err != nil {

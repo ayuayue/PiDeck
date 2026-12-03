@@ -7,7 +7,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -127,7 +126,7 @@ func nativeDiscoveryCommand(preset acpPreset) (acpPreset, bool) {
 	case "npx", "npx.cmd", "npx.exe", "npx.ps1":
 		return acpPreset{}, false
 	}
-	_, err := exec.LookPath(preset.Command)
+	_, err := toolLookPath(preset.Command, toolEnvironment())
 	return preset, err == nil
 }
 
@@ -248,7 +247,7 @@ func scanNativeFiles(reader sessionimport.Source, preset *acpPreset, cwd string)
 	launchID := ""
 	if reader.Key == "codex" && os.Getenv("PIDECK_V2_IMPORT_CODEX_DIR") == "" &&
 		(preset == nil || preset.Env["CODEX_HOME"] == "" || samePath(preset.Env["CODEX_HOME"], os.Getenv("CODEX_HOME"))) {
-		if _, err := exec.LookPath(nativeCodexPreset().Command); err == nil {
+		if _, err := toolLookPath(nativeCodexPreset().Command, toolEnvironment()); err == nil {
 			launchID = codexNativeID
 		}
 	}

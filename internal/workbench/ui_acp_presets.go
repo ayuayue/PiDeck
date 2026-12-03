@@ -123,7 +123,7 @@ func (a *app) acpPresetManagerDialog() core.Node {
 					return st
 				}, Children: []core.Node{list, a.acpPresetEditor(cx)}}},
 			Footer: []core.Node{
-				ui.Button{Text: apptext.T("检测"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+				ui.Button{Text: apptext.T("重新检测"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
 					TestID: "acp-preset-check", OnPress: a.refreshACPManager},
 				ui.Button{Text: apptext.T("打开预设目录"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 					OnPress: func() { a.openACPDir() }},

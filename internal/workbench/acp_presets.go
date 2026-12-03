@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -143,7 +142,7 @@ func (a *app) refreshACPManager() {
 			label, ready := acpPresetState(p)
 			status[p.ID] = acpPresetStatus{label, ready}
 		}
-		_, npmErr := exec.LookPath("npm")
+		_, npmErr := toolLookPath("npm", toolEnvironment())
 		a.cx.Post(func() {
 			if probe != a.acpManageProbe {
 				return
@@ -449,7 +448,7 @@ func acpPresetReady(p acpPreset) (string, bool) {
 	if p.Npx {
 		want = "npx"
 	}
-	path, err := exec.LookPath(want)
+	path, err := toolLookPath(want, toolEnvironment())
 	if err != nil {
 		return "", false
 	}

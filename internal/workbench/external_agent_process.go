@@ -5,7 +5,6 @@ package workbench
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -27,7 +26,7 @@ func startExternalAgent(dir, command string, args, env []string, codex *codexSes
 		return nil, err
 	}
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), agentProxy.env()...)
+	cmd.Env = append(cmd.Env, agentProxy.env()...)
 	cmd.Env = append(cmd.Env, env...)
 	cmd.Env = append(cmd.Env, "PIDECK_V2=1")
 	in, err := cmd.StdinPipe()

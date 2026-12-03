@@ -27,6 +27,10 @@ const selfHostDocsURL = "https://github.com/ayuayue/PiDeck/blob/nsgo/docs/remote
 func (a *app) settingsRemote() core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
+		if a.remote == nil {
+			return core.View{Style: core.Style{Padding: core.All(16)}, Children: []core.Node{
+				ui.Text(apptext.T("远程服务不可用"), 12.5, ui.Regular, colors.Muted)}}
+		}
 		probe := newRelayProbe(cx)
 		applyRelay := func(v string) {
 			probe.invalidate()
@@ -78,13 +82,9 @@ func (a *app) settingsRemote() core.Node {
 				},
 			}
 		})
-		return core.Dynamic(func(cx *core.Scope) core.Node {
+		body := core.Dynamic(func(cx *core.Scope) core.Node {
 			a.settingsTick()
 			colors := ui.ColorsOf(cx)
-			if a.remote == nil {
-				return core.View{Style: core.Style{Padding: core.All(16)}, Children: []core.Node{
-					ui.Text(apptext.T("远程服务不可用"), 12.5, ui.Regular, colors.Muted)}}
-			}
 			st := a.remote.state.Get()
 			status := "未开启"
 			if st.Running {
@@ -208,8 +208,9 @@ func (a *app) settingsRemote() core.Node {
 			if relayConnecting {
 				relayMark = viewkit.ActivityIndicator(viewkit.PanelMicroSize, func() string { return relayStatus }, "remote-relay-progress", a.reduceEffects.Get)
 			}
-			return a.scrollStashFor("settingsRemote:1").Bind(cx, core.Scroll{TestID: "settings-page", Style: ui.FillRest, Children: []core.Node{
-				core.View{Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 20, Right: 2}, Gap: 0}, Children: []core.Node{
+			return core.View{
+				Style: core.Style{Padding: core.Edges{Top: 6, Bottom: 20, Right: 2}, Gap: 0},
+				Children: []core.Node{
 					setGroup("服务",
 						setRow("远程访问", "让手机端连接这台电脑上的项目和会话；关闭后所有手机连接立即断开。",
 							ui.Switch{Checked: func() bool { return st.Enabled }, Label: apptext.T("允许手机连接"), TestID: "remote-enabled",
@@ -377,8 +378,13 @@ func (a *app) settingsRemote() core.Node {
 								StyleFunc: ui.Colored(colors.Faint)},
 						}},
 					),
-				}},
-			}})
+				},
+			}
+		})
+		// Keep the native scroll view mounted while probes publish results.
+		// Its scrollbar can be holding the pointer when the content changes.
+		return a.scrollStashFor("settingsRemote:1").Bind(cx, core.Scroll{
+			TestID: "settings-page", Style: ui.FillRest, Children: []core.Node{body},
 		})
 	})
 }

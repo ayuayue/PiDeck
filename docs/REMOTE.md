@@ -45,7 +45,7 @@ App 扫码优先使用系统相机实时识别；不支持时可拍照或从相�
 
 ### 使用 Tailcat
 
-1. 在电脑上打开「设置 → 手机与远程 → Tailcat」。页面会检测本机 CLI。未检测到时，点击「安装说明」，安装后点击「重新检测」。如果刚把 Tailcat 加入 `PATH`，重启 PiDeck 后再检测。[Tailcat 官方安装说明](https://github.com/tailscale/tailcat/blob/main/INSTALL.md)
+1. 在电脑上打开「设置 → 手机与远程 → Tailcat」。页面会检测本机 CLI。未检测到时，点击「安装说明」，安装后点击「重新检测」。Windows 每次检测都会读取当前系统和用户 `PATH`，并查找 WinGet、Scoop 和 Go 的常用安装目录，安装后可直接重新检测。[Tailcat 官方安装说明](https://github.com/tailscale/tailcat/blob/main/INSTALL.md)
 2. 在电脑上开启「允许手机连接」，再点击「启动隧道」。PiDeck 只转发当前远程服务的端口。停止隧道、关闭远程服务、修改端口或退出 PiDeck 会结束当前连接。重启隧道后重新复制连接命令。
 3. 在访问设备上也安装 Tailcat。复制并执行 PiDeck 给出的连接命令，保持终端开启。转发监听在访问设备的 `127.0.0.1:18787`。桌面构建随附 Web 页面时，在同一设备的浏览器打开复制的链接。也可以把该链接粘贴到同一设备的 PiDeck App 连接页。
 

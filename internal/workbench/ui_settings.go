@@ -302,9 +302,9 @@ func (a *app) settingsContent() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		_ = a.langRev.Get()
 		section := a.settingsTab.Get()
-		// Shortcuts refresh their own list so saving a key keeps the search
-		// field and filters mounted. Other pages retain their existing refresh.
-		if a.settingsRev != nil && section != "keys" {
+		// Shortcuts and Remote refresh their own content to keep the search
+		// controls and the native remote scrollbar mounted, respectively.
+		if a.settingsRev != nil && section != "keys" && section != "remote" {
 			a.settingsTick()
 		}
 		switch section {
