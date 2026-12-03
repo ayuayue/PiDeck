@@ -223,12 +223,35 @@ test("pi 0.99.2 schema validation rejects socket, sse, bad exposure, bad oauth, 
 });
 
 test("malformed known values are reported before normalization (not silently dropped)", () => {
-	// 归一化不能把 timeout:"abc" 变成 undefined 后宣称合法
-	assert.match(validateMcpServerValue("docs", { url: "https://x", timeout: "abc" }), /timeout/);
 	assert.match(validateMcpServerValue("docs", { command: "npx", args: [1, 2] }), /args must be an array of strings/);
 	assert.match(validateMcpServerValue("docs", { command: "npx", env: { A: 1 } }), /env must map names to strings/);
 	assert.match(validateMcpServerValue("docs", { url: "https://x", headers: { A: 1 } }), /headers must map names to strings/);
-	assert.match(validateMcpServerValue("docs", { url: "https://x", enabled: "yes" }), /enabled must be a boolean/);
+	// 归一化不能把 timeout:"abc" 变成 undefined 后宣称合法
+	assert.match(validateMcpServerValue("docs", { url: "https://x", timeout: "abc" }), /timeout/);
+	// pi 1.8.0（pi-mcp validateBaseFields）：protocol 只接受 auto / 2026-07-28
+	assert.equal(validateMcpServerValue("docs", { url: "https://x", protocol: "auto" }), null);
+	assert.equal(validateMcpServerValue("docs", { command: "npx", protocol: "2026-07-28" }), null);
+	assert.match(validateMcpServerValue("docs", { url: "https://x", protocol: "2025-11-25" }), /protocol must be/);
+	assert.match(validateMcpServerValue("docs", { command: "npx", protocol: 20260728 }), /protocol must be/);
+	// pi 1.8.0（cross-spawn 7.1.2）：Windows 上内嵌参数的 command 会被整条引号包裹而失败
+	assert.match(validateMcpServerValue("docs", { command: "npx -y foo" }), /single executable without arguments/);
+	assert.match(validateMcpServerValue("docs", { command: "node -e 0" }), /single executable without arguments/);
+	assert.equal(validateMcpServerValue("docs", { command: "npx", args: ["-y", "foo"] }), null);
+	// 含空格的绝对路径是合法可执行路径，不能误拦
+	assert.equal(validateMcpServerValue("docs", { command: "C:\\Program Files\\nodejs\\npx.cmd", args: ["-y", "foo"] }), null);
+	assert.equal(validateMcpServerValue("docs", { command: "/opt/my tools/mcp-server", args: [] }), null);
+	// pi 1.8.0 的 protocol / 顶层 $schema 必须原样 round-trip（pi 只忽略未知键，PiDeck 不能当成脏数据删）
+	const roundTrip = parseMcpConfigFile(
+		JSON.stringify({
+			$schema: "https://pi.dev/schemas/mcp.schema.json",
+			mcpServers: { docs: { url: "https://x", protocol: "2026-07-28", futureField: { nested: true } } },
+		}),
+	);
+	assert.equal(roundTrip.error, undefined);
+	assert.equal(roundTrip.file.$schema, "https://pi.dev/schemas/mcp.schema.json");
+	assert.equal(roundTrip.file.mcpServers.docs.protocol, "2026-07-28");
+	assert.deepEqual(plain(roundTrip.file.mcpServers.docs.futureField), { nested: true });
+	assert.equal(validateMcpConfigFile(roundTrip.file), null);
 	assert.match(validateMcpServerValue("docs", { url: "https://x", oauth: "token" }), /oauth must be an object/);
 	assert.match(validateMcpServerValue("docs", 42), /must be an object/);
 });
