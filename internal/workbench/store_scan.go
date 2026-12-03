@@ -38,12 +38,22 @@ func (s *store) scanSessions(titles map[string]string) []sessionMeta {
 	return metas
 }
 
+// scanProjectSessions always includes the writable store; ScanPi controls
+// only the additional history roots.
+func (s *store) scanProjectSessions(projects []string, scanPi bool, keep func(cwd string) bool) []sessionMeta {
+	roots := []string{s.sessions}
+	if scanPi {
+		roots = append(roots, piSessionRoots(projects)...)
+	}
+	return s.scanPiSessionRoots(roots, nil, keep, 0)
+}
+
 // scanPiSessions reads pi's own session store, keeping the sessions of the
 // folders keep allows, at most limit of them. Files of other folders are
 // read as far as their header only, so a large store costs what the
 // projects on screen hold, not what this machine ever ran.
 func (s *store) scanPiSessions(root string, titles map[string]string, keep func(cwd string) bool, limit int) []sessionMeta {
-	if root == "" || filepath.Clean(root) == filepath.Clean(s.sessions) {
+	if root == "" {
 		return nil
 	}
 	files := sessionFiles(root)
@@ -55,14 +65,15 @@ func (s *store) scanPiSessions(root string, titles map[string]string, keep func(
 		s.pruneMetas(root, files)
 	}
 	for i := range metas {
-		metas[i].External = true
+		metas[i].External = pathKey(root) != pathKey(s.sessions)
 	}
 	s.saveMetaCache()
 	return metas
 }
 
 // scanPiSessionRoots reads every store a project may use and merges the
-// listings by session id, keeping the newest reading of a copied session.
+// listings by session id. The writable store owns duplicate IDs; among
+// external copies, keep the newest reading.
 func (s *store) scanPiSessionRoots(roots []string, titles map[string]string, keep func(cwd string) bool, limit int) []sessionMeta {
 	var metas []sessionMeta
 	seenRoots := map[string]bool{}
@@ -82,7 +93,7 @@ func (s *store) scanPiSessionRoots(roots []string, titles map[string]string, kee
 				continue
 			}
 			if i, ok := byID[meta.ID]; ok {
-				if meta.Updated.After(metas[i].Updated) {
+				if (metas[i].External && !meta.External) || (meta.External == metas[i].External && meta.Updated.After(metas[i].Updated)) {
 					metas[i] = meta
 				}
 				continue

@@ -14,10 +14,11 @@ import (
 // makeSession builds the signals of one stored session.
 func (a *app) makeSession(m sessionMeta, t target) *session {
 	if existing := a.byID[m.ID]; existing != nil {
-		// pi's own session: its file is the authority, so a later reading
-		// brings the name and time it has now. The object is kept, so an
-		// open tab and the rail's row stay the same.
-		if existing.External && m.External {
+		// Reuse the object so tabs and drafts survive a disk refresh. A live
+		// pi connection owns its metadata until it closes.
+		stored := !existing.External && !m.External && existing.File != "" && pathKey(existing.File) == pathKey(m.File) &&
+			existing.engine == nil && !existing.starting && !existing.busyNow() && existing.backend != "acp"
+		if (existing.External && m.External) || stored {
 			if m.Updated.After(existing.updated.GetUntracked()) {
 				existing.updated.Set(m.Updated)
 			}

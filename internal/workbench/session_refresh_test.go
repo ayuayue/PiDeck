@@ -9,6 +9,7 @@ package workbench
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -39,6 +40,7 @@ func startProjectApp(t *testing.T, cwd func(proj string) string) (*nsgotest.App,
 	store := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
 	t.Setenv("PI_CODING_AGENT_SESSION_DIR", store)
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
 	dir := filepath.Join(store, "--pi--")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -68,7 +70,9 @@ func startProjectApp(t *testing.T, cwd func(proj string) string) (*nsgotest.App,
 	// session.
 	app.WaitUntil(10*time.Second, func() bool { return built.env.GetUntracked().Probed })
 	app.Settle()
-	app.WaitUntil(10*time.Second, func() bool { return len(app.Query("id:session-row")) == 1 })
+	app.WaitUntil(10*time.Second, func() bool {
+		return len(app.Query("id:session-row")) == 1 && !built.startupLoading.GetUntracked() && !built.workspaceOf(proj).PiLoading.GetUntracked()
+	})
 	return app, built, proj, dir
 }
 
@@ -76,37 +80,32 @@ func startProjectApp(t *testing.T, cwd func(proj string) string) (*nsgotest.App,
 // pass: a session pi wrote after the app started appears within a scan, and
 // a pass with nothing new keeps the list the rail holds.
 func TestPiRefreshFindsSessionsStartedElsewhere(t *testing.T) {
-	app, built, proj, dir := startProjectApp(t, func(proj string) string { return proj })
-	list := built.workspaceOf(proj).Pi.GetUntracked()
+	for _, scanPi := range []bool{true, false} {
+		t.Run(fmt.Sprint(scanPi), func(t *testing.T) {
+			app, built, proj, dir := startProjectApp(t, func(proj string) string { return proj })
+			ws := built.workspaceOf(proj)
+			onNativeUI(t, app, built, func() { built.cfg.ScanPi = scanPi })
+			if err := os.WriteFile(filepath.Join(dir, "b.jsonl"), []byte(piSessionFile("b", proj)), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			app.Advance(time.Duration(piScanEvery+1) * time.Second)
+			app.WaitUntil(10*time.Second, func() bool { return len(app.Query("id:session-row")) == 2 })
+			if s := built.byID["b"]; s == nil || s.External {
+				t.Fatal("the refreshed shared session lost its writable ownership")
+			}
 
-	// A session started in a terminal while the app runs.
-	if err := os.WriteFile(filepath.Join(dir, "b.jsonl"), []byte(piSessionFile("b", proj)), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	deadline := time.Now().Add(30 * time.Second)
-	for time.Now().Before(deadline) {
-		app.Advance(time.Second)
-		app.Settle()
-		if len(app.Query("id:session-row")) == 2 {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	if got := len(app.Query("id:session-row")); got != 2 {
-		t.Fatalf("session rows after a session started elsewhere = %d, want 2", got)
-	}
-
-	// Nothing changed since: the pass leaves the same list in place instead
-	// of rebuilding the same rows.
-	list = built.workspaceOf(proj).Pi.GetUntracked()
-	app.Advance(time.Duration(piScanEvery+2) * time.Second)
-	app.Settle()
-	nowList := built.workspaceOf(proj).Pi.GetUntracked()
-	if len(list) != 2 || len(nowList) != 2 {
-		t.Fatalf("rows after an unchanged pass = %d and %d, want 2 and 2", len(list), len(nowList))
-	}
-	if &list[0] != &nowList[0] {
-		t.Fatal("an unchanged pass replaced the rail's list")
+			// An explicit unchanged scan must keep the actual signal slice.
+			list := ws.Sessions.GetUntracked()
+			onNativeUI(t, app, built, func() {
+				ws.piLoaded = false
+				built.scanProject(ws)
+			})
+			app.WaitUntil(10*time.Second, func() bool { return !ws.PiLoading.GetUntracked() })
+			nowList := ws.Sessions.GetUntracked()
+			if len(list) != 2 || len(nowList) != 2 || &list[0] != &nowList[0] {
+				t.Fatal("an unchanged pass replaced the shared session list")
+			}
+		})
 	}
 }
 
@@ -119,7 +118,7 @@ func TestPiScanFindsAFolderSpelledInAnotherCase(t *testing.T) {
 	}
 	app, built, proj, _ := startProjectApp(t, strings.ToLower)
 	app.WaitUntil(10*time.Second, func() bool { return len(app.Query("id:session-row")) == 1 })
-	if got := len(built.workspaceOf(proj).Pi.GetUntracked()); got != 1 {
+	if got := len(built.workspaceOf(proj).Sessions.GetUntracked()); got != 1 {
 		t.Fatalf("sessions of a folder spelled in another case = %d, want 1", got)
 	}
 }

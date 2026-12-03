@@ -175,10 +175,9 @@ func (a *app) tick() {
 			a.settingsTab.GetUntracked() == "diagnostics" {
 			a.diagRefresh()
 		}
-		// pi writes its sessions into its own store; a pass now and then
-		// brings in the ones started in a terminal or another app, which
-		// nothing else would ever tell the rail about.
-		if beats%piScanEvery == 0 && a.cfg.ScanPi {
+		// Read the shared store periodically; additional history roots are
+		// included only while external pi history is enabled.
+		if beats%piScanEvery == 0 {
 			a.rescanPi()
 		}
 		a.cx.AfterFunc(time.Second, loop)

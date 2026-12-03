@@ -20,8 +20,8 @@ package workbench
 //
 // Top-level "prompts" and "themes" are the older shape and still load.
 
-// scanProject reads pi's own sessions for one project, the first time it
-// is opened. A project shows its own history, not the whole machine's.
+// scanProject reads the shared store and optional external history for one
+// project when it is opened or manually refreshed.
 func (a *app) scanProject(ws *workspace) {
 	if ws == nil || a.st == nil {
 		return
@@ -36,27 +36,17 @@ func (a *app) scanProject(ws *workspace) {
 		a.scanTargetSessions(ws)
 		return
 	}
-	if !a.cfg.ScanPi {
-		return
-	}
 	ws.PiLoading.Set(true)
 	cwd := pathKey(ws.Path)
+	st, scanPi := a.st, a.cfg.ScanPi
 	projects := []string{ws.Path}
-	titles := a.cfg.Titles
 	go func() {
-		roots := piSessionRoots(projects)
-		metas := a.st.scanPiSessionRoots(roots, titles, func(c string) bool { return pathKey(c) == cwd }, 0)
+		metas := st.scanProjectSessions(projects, scanPi, func(c string) bool { return pathKey(c) == cwd })
 		a.cx.Post(func() {
-			ws.piLoaded = true
-			list := make([]*session, 0, len(metas))
-			for _, m := range metas {
-				list = append(list, a.makeSession(m, ws.Target))
+			if a.st != st || a.workspaceFor(ws.Target, ws.Path) != ws {
+				return
 			}
-			if ws.PiLoading.GetUntracked() || len(ws.Pi.GetUntracked()) != len(list) {
-				a.animateNextLayout()
-			}
-			ws.PiLoading.Set(false)
-			ws.Pi.Set(list)
+			a.setProjectPiSessions(ws, metas)
 		})
 	}()
 }
@@ -65,17 +55,6 @@ func (a *app) scanProject(ws *workspace) {
 // again when a project is added, so a new folder shows its history at once.
 func (a *app) rescanPi() {
 	if a.st == nil {
-		return
-	}
-	if !a.cfg.ScanPi {
-		for _, ws := range a.workspaces.GetUntracked() {
-			// Session rows own open menus. A no-op refresh must not remount
-			// them when external history is already empty.
-			if len(ws.Pi.GetUntracked()) > 0 {
-				ws.Pi.Set(nil)
-			}
-			ws.PiLoading.Set(false)
-		}
 		return
 	}
 	// Projects not read yet pulse while the scan runs, so a count that is
@@ -98,21 +77,21 @@ func (a *app) rescanPi() {
 		}
 		return allowed[pathKey(cwd)]
 	}
-	titles := a.cfg.Titles
+	st, scanPi := a.st, a.cfg.ScanPi
 	projects := a.localProjectPaths()
 	// One pass at a time: the newest one answers, so a pass started before
 	// a project was added cannot put the old lists back.
 	a.piScanGen++
 	gen := a.piScanGen
 	go func() {
-		metas := a.st.scanPiSessionRoots(piSessionRoots(projects), titles, keep, 0)
+		metas := st.scanProjectSessions(projects, scanPi, keep)
 		byCwd := map[string][]sessionMeta{}
 		for _, m := range metas {
 			cwd := pathKey(m.Cwd)
 			byCwd[cwd] = append(byCwd[cwd], m)
 		}
 		a.cx.Post(func() {
-			if gen != a.piScanGen {
+			if a.st != st || gen != a.piScanGen {
 				return // a newer pass already answered
 			}
 			a.setPiSessions(byCwd)
@@ -120,43 +99,54 @@ func (a *app) rescanPi() {
 	}()
 }
 
-// setPiSessions puts pi's own sessions under the projects that own them.
+// setPiSessions publishes shared and external history without replacing live
+// sessions, drafts, or unchanged lists.
 func (a *app) setPiSessions(byCwd map[string][]sessionMeta) {
-	type update struct {
-		ws      *workspace
-		list    []*session
-		replace bool
-	}
-	updates := make([]update, 0, len(a.workspaces.GetUntracked()))
-	changed := false
 	for _, ws := range a.workspaces.GetUntracked() {
-		if ws.Target.remote() {
+		if !ws.Target.remote() {
+			a.setProjectPiSessions(ws, byCwd[pathKey(ws.Path)])
+		}
+	}
+}
+
+func (a *app) setProjectPiSessions(ws *workspace, metas []sessionMeta) {
+	owned := append([]*session(nil), ws.Sessions.GetUntracked()...)
+	seen := make(map[string]bool, len(owned))
+	for _, s := range owned {
+		seen[s.ID] = true
+	}
+	var external []*session
+	for _, m := range metas {
+		if m.External && !a.cfg.ScanPi {
 			continue
 		}
-		metas := byCwd[pathKey(ws.Path)]
-		list := make([]*session, 0, len(metas))
-		for _, m := range metas {
-			list = append(list, a.makeSession(m, ws.Target))
+		if existing := a.byID[m.ID]; existing != nil && (existing.deleting || existing.Target != ws.Target || pathKey(existing.WS) != pathKey(ws.Path)) {
+			continue
 		}
-		// A pass that found nothing new leaves the list alone: the rows are
-		// the same sessions, and rebuilding them would drop what the rail
-		// holds about them (scroll, hover, a menu just opened).
-		replace := !ws.piLoaded || !sameSessions(ws.Pi.GetUntracked(), list)
-		if replace {
-			changed = true
+		if title := a.cfg.Titles[m.ID]; title != "" {
+			m.Title = title
 		}
-		updates = append(updates, update{ws: ws, list: list, replace: replace})
+		s := a.makeSession(m, ws.Target)
+		if s.External {
+			external = append(external, s)
+		} else if !seen[s.ID] {
+			owned = append(owned, s)
+			seen[s.ID] = true
+		}
 	}
-	if changed {
+	ownedChanged := !sameSessions(ws.Sessions.GetUntracked(), owned)
+	externalChanged := !sameSessions(ws.Pi.GetUntracked(), external)
+	if ownedChanged || externalChanged {
 		a.animateNextLayout()
 	}
-	for _, u := range updates {
-		if u.replace {
-			u.ws.Pi.Set(u.list)
-		}
-		u.ws.piLoaded = true
-		u.ws.PiLoading.Set(false)
+	if ownedChanged {
+		ws.Sessions.Set(owned)
 	}
+	if externalChanged {
+		ws.Pi.Set(external)
+	}
+	ws.piLoaded = true
+	ws.PiLoading.Set(false)
 }
 
 // sameSessions reports whether two readings of a project's pi sessions are
