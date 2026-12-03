@@ -87,6 +87,18 @@ export function toggleGroupByUser(state: ProcessGroupOpenState, groupId: string,
 }
 
 /**
+ * 关闭「自动展开最新过程组」时调用：只清掉自动通道，手动集合原样保留。
+ *
+ * 与 `resetProcessGroupState` 的区别：reset 是大折叠栏整个收起（两通道一起清）；这里只是
+ * 用户把自动跟进去掉，已经亲手点开的组不应该跟着关。抑制位一并清空：设置关闭时它不再有意义，
+ * 重新开启后应该能正常自动展开最新组（否则「关了设置再开」会永久压住那个组）。
+ */
+export function releaseAutoGroup(state: ProcessGroupOpenState): ProcessGroupOpenState {
+	if (state.autoGroupId === undefined && state.suppressedAutoGroupId === undefined) return state;
+	return { autoGroupId: undefined, manualGroupIds: state.manualGroupIds, suppressedAutoGroupId: undefined };
+}
+
+/**
  * 大折叠栏关闭时调用：两个通道一起清空。
  *
  * 组内卡片的展开态不需要额外代码：Radix 折叠时子树整体卸载（`children: isOpen && children`），
@@ -107,7 +119,7 @@ const EMPTY_PROCESS_GROUP_STATE_ATOM = atom<ProcessGroupOpenState>(EMPTY_PROCESS
  *
  * - groupState：只订阅 `processGroupOpenBySessionIdAtomFamily(sessionId)` 里本 runId 的切片，
  *   同会话其它轮次（分屏/多轮）的状态变化不会通知本组件；
- * - toggleGroup / syncLatestGroup / reset：写侧命令，useCallback 稳定引用（集成层会把它们
+ * - toggleGroup / syncLatestGroup / clearAutoGroup / reset：写侧命令，useCallback 稳定引用（集成层会把它们
  *   放进 memo 组件的 props）；sessionId 或 runId 为空时退化为安全 no-op（不抛错、不写原子）。
  * - syncLatestGroup 的同值短路由**纯函数**保证：`advanceAutoGroup` 在「最新组没变」以及
  *   「最新组正是用户主动点关过的那个」两种情况下返回原引用，`setMap` 因此不写 atom、
@@ -124,6 +136,8 @@ export function useProcessGroupOpenState(
 	toggleGroup: (groupId: string, open: boolean) => void;
 	/** 最新组变化时推进自动槽（内部做同值短路，避免无谓写 atom） */
 	syncLatestGroup: (latestGroupId: string | undefined) => void;
+	/** 关闭自动展开时清空自动槽（保留手动打开的组） */
+	clearAutoGroup: () => void;
 	/** 大折叠栏关闭时调用：两通道一起清空并写回 */
 	reset: () => void;
 } {
@@ -131,7 +145,7 @@ export function useProcessGroupOpenState(
 	const stateAtom = useMemo(() => (sessionId ? selectAtom(processGroupOpenBySessionIdAtomFamily(sessionId), (map) => (runId ? map[runId] : undefined) ?? EMPTY_PROCESS_GROUP_STATE, Object.is) : EMPTY_PROCESS_GROUP_STATE_ATOM), [sessionId, runId]);
 	const groupState = useAtomValue(stateAtom);
 	// 写侧仍拿整张 map（按 sessionId 隔离）；无 sessionId 时命中的是空字符串 family 实例，
-	// 但三个命令的前置守卫保证不会真的写进去。
+	// 但各命令的前置守卫保证不会真的写进去。
 	const setMap = useSetAtom(processGroupOpenBySessionIdAtomFamily(sessionId ?? ""));
 
 	const toggleGroup = useCallback(
@@ -164,6 +178,16 @@ export function useProcessGroupOpenState(
 		[sessionId, runId, setMap],
 	);
 
+	const clearAutoGroup = useCallback(() => {
+		if (!sessionId || !runId) return;
+		setMap((prev) => {
+			const current = prev[runId] ?? EMPTY_PROCESS_GROUP_STATE;
+			const next = releaseAutoGroup(current);
+			if (next === current) return prev;
+			return { ...prev, [runId]: next };
+		});
+	}, [sessionId, runId, setMap]);
+
 	const reset = useCallback(() => {
 		if (!sessionId || !runId) return;
 		setMap((prev) => {
@@ -176,5 +200,5 @@ export function useProcessGroupOpenState(
 	}, [sessionId, runId, setMap]);
 
 	// 整个句柄也 memo：groupState 未变时集成层拿到的对象引用也稳定。
-	return useMemo(() => ({ groupState, toggleGroup, syncLatestGroup, reset }), [groupState, toggleGroup, syncLatestGroup, reset]);
+	return useMemo(() => ({ groupState, toggleGroup, syncLatestGroup, clearAutoGroup, reset }), [groupState, toggleGroup, syncLatestGroup, clearAutoGroup, reset]);
 }

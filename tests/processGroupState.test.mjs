@@ -17,7 +17,7 @@ const stateModule = loadTsCommonJs("src/renderer/src/components/session/turn/use
 	stubs: { "../../../atoms/session-atoms": sessionAtoms },
 });
 
-const { EMPTY_PROCESS_GROUP_STATE, advanceAutoGroup, isGroupOpen, resetProcessGroupState, toggleGroupByUser, useProcessGroupOpenState } = stateModule;
+const { EMPTY_PROCESS_GROUP_STATE, advanceAutoGroup, isGroupOpen, releaseAutoGroup, resetProcessGroupState, toggleGroupByUser, useProcessGroupOpenState } = stateModule;
 
 /**
  * 跨 realm 归一化：loadTsCommonJs 在独立 vm realm 执行，vm 里的 Object/Array 原型与宿主
@@ -41,6 +41,7 @@ test("导出的冻结签名齐全（名字不得漂移）", () => {
 	assert.equal(typeof advanceAutoGroup, "function");
 	assert.equal(typeof isGroupOpen, "function");
 	assert.equal(typeof toggleGroupByUser, "function");
+	assert.equal(typeof releaseAutoGroup, "function");
 	assert.equal(typeof resetProcessGroupState, "function");
 	assert.equal(typeof useProcessGroupOpenState, "function");
 	assert.deepEqual(snapState(EMPTY_PROCESS_GROUP_STATE), EMPTY_SNAPSHOT);
@@ -128,6 +129,20 @@ test("resetProcessGroupState：两通道一起清空，返回空常量原引用"
 	assert.equal(resetProcessGroupState(), resetProcessGroupState());
 });
 
+test("releaseAutoGroup：只清自动通道，手动打开的组保持打开", () => {
+	// 关闭「自动展开最新过程组」时走这条：用户亲手点开的组不该跟着一起关。
+	const state = toggleGroupByUser(advanceAutoGroup(EMPTY_PROCESS_GROUP_STATE, "grp:1"), "grp:manual", true);
+	const released = releaseAutoGroup(state);
+	assert.equal(released.autoGroupId, undefined, "自动槽必须清空");
+	assert.equal(isGroupOpen(released, "grp:1"), false, "自动展开的组收起");
+	assert.equal(isGroupOpen(released, "grp:manual"), true, "手动打开的组不受影响");
+	assert.deepEqual(snapState(released), { autoGroupId: null, manualGroupIds: ["grp:manual"] });
+	// 同值短路：没自动槽、也没抑制位时必须返回原引用（不写 atom）
+	assert.equal(releaseAutoGroup(EMPTY_PROCESS_GROUP_STATE), EMPTY_PROCESS_GROUP_STATE);
+	const once = releaseAutoGroup(state);
+	assert.equal(releaseAutoGroup(once), once);
+});
+
 test("纯函数不修改入参：冻结入参调用不抛错、值不变", () => {
 	const frozen = Object.freeze({ autoGroupId: "grp:auto", manualGroupIds: Object.freeze(["grp:manual"]) });
 	const before = snapState(frozen);
@@ -140,6 +155,7 @@ test("纯函数不修改入参：冻结入参调用不抛错、值不变", () =>
 		toggleGroupByUser(frozen, "grp:new", true);
 		toggleGroupByUser(frozen, "grp:auto", true);
 		toggleGroupByUser(frozen, "grp:auto", false);
+		releaseAutoGroup(frozen);
 		resetProcessGroupState();
 	});
 	assert.deepEqual(snapState(frozen), before, "入参不得被就地修改");
@@ -211,6 +227,30 @@ test("hook：syncLatestGroup 同值短路（最新组 id 没变时绝不写 atom
 
 	handle.syncLatestGroup(undefined);
 	assert.equal(notifications, 3, "最新组消失：清空自动槽");
+	assert.equal(store.get(mapAtom)["run-1"].autoGroupId, undefined);
+});
+
+test("hook：clearAutoGroup 清自动槽、保留手动组，且无自动槽时不写 atom", () => {
+	const store = createStore();
+	const mapAtom = sessionAtoms.processGroupOpenBySessionIdAtomFamily("session-release");
+	let handle = renderProbe(store, "session-release", "run-1");
+
+	// 空态：没有自动槽 → 同值短路，不写 atom（jotai 不通知订阅者）
+	let notifications = 0;
+	store.sub(mapAtom, () => {
+		notifications += 1;
+	});
+	handle.clearAutoGroup();
+	assert.equal(notifications, 0, "空态调用不得写 atom");
+
+	handle.syncLatestGroup("grp:1");
+	handle.toggleGroup("grp:manual", true);
+	notifications = 0;
+
+	handle.clearAutoGroup();
+	assert.equal(notifications, 1, "有自动槽时才写一次 atom");
+	handle = renderProbe(store, "session-release", "run-1");
+	assert.deepEqual(snapState(handle.groupState), { autoGroupId: null, manualGroupIds: ["grp:manual"] });
 	assert.equal(store.get(mapAtom)["run-1"].autoGroupId, undefined);
 });
 

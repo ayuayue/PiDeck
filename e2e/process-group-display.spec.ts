@@ -2,14 +2,14 @@ import { test, expect } from "./mock-pi-fixture";
 import type { Page } from "@playwright/test";
 
 /**
- * 过程组显示（设置项 `processGroupDisplay`）的**真实 DOM 验证**。
+ * 过程组是时间线的**唯一**展示方式（平铺渲染已下线），以及「自动展开最新过程组」开关的**真实 DOM 验证**。
  *
  * 为什么必须有这一层：typecheck / 单测 / 源码正则断言全都证明不了「界面上真的长这样」。
  * 尤其这三件事只有真跑起来才知道：
  * 1. 组头宽度是否等于内容列宽度 —— 用户反复强调「hover 框要和流式输出同宽，不许按文字宽度收缩」，
  *    `inline-flex` 或 `self-start` 会让它退化成「文字多宽框多宽」；
  * 2. 组体自然展开且不生成第二条纵向滚动；
- * 3. 默认（开关关闭）必须完整保留原平铺渲染 —— 新路径不能把旧路径挤掉。
+ * 3. 默认（不自动展开）必须真的保持折叠，且点组头能展开。
  *
  * mock pi 按 prompt 关键字分支：含 THINK 推 thinking_delta、含 TOOL 推 tool_execution_start/end，
  * 因此一条消息即可产出「思考 + bash 工具调用」→ 形成过程组。
@@ -110,8 +110,8 @@ async function expectSharedTextBaseline(row: import("@playwright/test").Locator,
 		.toBeLessThanOrEqual(0.75);
 }
 
-test.describe("开关开启：过程组显示", () => {
-	test.use({ seedSettings: { processGroupDisplay: true } });
+test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true）", () => {
+	test.use({ seedSettings: { expandLatestProcessGroup: true } });
 
 	test("组头与内容列同宽，组体限高且滚动条隐藏", async ({ window }) => {
 		test.setTimeout(90_000);
@@ -236,24 +236,21 @@ test.describe("开关开启：过程组显示", () => {
 	});
 });
 
-test.describe("显式关闭（seed processGroupDisplay: false）", () => {
-	// 默认值已改为开启（2026-11）：平铺渲染路径仍由本分组显式关闭开关来覆盖，
-	// 保证关闭路径不会被默认开启挤掉。
-	test.use({ seedSettings: { processGroupDisplay: false } });
-
-	test("不出现过程组，保持原平铺渲染", async ({ window }) => {
+test.describe("默认（不自动展开最新过程组）", () => {
+	// 默认值就是关的：组体要等用户点组头才展开，期间过程不能把结论顶出屏幕。
+	test("组体保持折叠，点组头才展开", async ({ window }) => {
 		test.setTimeout(90_000);
 		await runProcessTurn(window);
+		// 大折叠栏要先展开才挂出组头（流式中 expandInterimDuringStream 已自动展开，这里幂等）。
+		await ensureFoldOpen(window);
 
-		// 平铺路径的折叠汇总按钮出现 → 这一轮确实有过程内容
-		const toggle = window.locator(".execution-summary-toggle").first();
-		await expect(toggle).toBeVisible({ timeout: 30_000 });
+		const head = window.locator("[data-process-group-head]").first();
+		await expect(head).toBeVisible({ timeout: 30_000 });
+		await expect(head).toHaveAttribute("aria-expanded", "false");
+		await expect(window.locator("[data-process-group-body]")).toHaveCount(0);
 
-		// 关闭时必须一个组头都没有
-		await expect(window.locator("[data-process-group-head]")).toHaveCount(0);
-
-		// 流式中展开（幂等，不会把已展开的关掉），步骤行直接出现在折叠容器里（原扁平渲染未被挤掉）
-		if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-		await expect(window.locator(".execution-summary-details .tool-card").first()).toBeVisible({ timeout: 15_000 });
+		await head.click();
+		await expect(head).toHaveAttribute("aria-expanded", "true");
+		await expect(window.locator("[data-process-group-body] .tool-card").first()).toBeVisible({ timeout: 15_000 });
 	});
 });
