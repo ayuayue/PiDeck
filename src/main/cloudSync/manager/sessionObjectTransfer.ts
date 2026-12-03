@@ -116,23 +116,14 @@ export class CloudSyncSessionObjectTransfer {
 		return { root, relative: relativePath };
 	}
 
-	/** Restore inline settings through the same scoped, atomic file writer as resource bundles. */
-	async writePiSettings(projectId: string, settings: Record<string, unknown>): Promise<void> {
-		const relative = projectId === GLOBAL_SYNC_PROJECT_ID ? "settings.json" : ".pi/settings.json";
-		const target = this.resolveResourceTarget(projectId, relative);
-		if (target) await this.writeResourceText(target, JSON.stringify(settings, null, 2));
-	}
-
 	/** 下载单个资源 bundle 并写入对应作用域目录。 */
 	async downloadResourceBundle(projectId: string, bundle: import("../../../shared/types/cloudSync.ts").CloudSyncFileBundle, provider: PiDeckCloudObjectStorage): Promise<void> {
-		const target = this.resolveResourceTarget(projectId, bundle.relativePath);
-		if (!target) return;
+		const targetInfo = this.resolveResourceTarget(projectId, bundle.relativePath);
+		if (!targetInfo) return;
 		const content = bundle.content ?? (await this.readObjectText(provider, bundle.objectKey ?? ""));
-		if (content !== undefined) await this.writeResourceText(target, content);
-	}
-
-	private async writeResourceText(targetInfo: { root: string; relative: string }, content: string): Promise<void> {
+		if (content === undefined) return;
 		const target = join(targetInfo.root, targetInfo.relative);
+		await mkdir(dirname(target), { recursive: true });
 		await ensureNoSymlinkEscape(targetInfo.root, target);
 		await writeFileAtomic(target, content);
 	}
