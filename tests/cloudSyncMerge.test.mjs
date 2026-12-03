@@ -158,29 +158,3 @@ test("project metadata conflict and one-sided adoption", () => {
 	assert.equal(resolved.conflicts.length, 0);
 	assert.equal(resolved.merged.projects.find((project) => project.projectId === "proj-a").metadata.sortOrder, 2);
 });
-
-test("pi settings preserve field deletions and derive package declarations from the resolved document", () => {
-	const index = (piSettings) => makeIndex({ resources: { piSettings, extensionSources: [{ source: "old", scope: "user" }] } });
-	const base = index({ packages: ["old"], removed: true, bothRemoved: true, nested: { a: 1, b: 2 } });
-	const local = index({ nested: { b: 2, a: 1 } });
-	const remote = index({ packages: ["new"], removed: true, nested: { a: 3 } });
-	const merge = (choices) => mergeSyncIndexes(base, local, remote, "smartMerge", choices);
-	const { conflicts } = merge();
-	assert.equal(conflicts.length, 1);
-	assert.equal(conflicts[0].entityId, "packages");
-	for (const choice of ["local", "remote"]) {
-		const result = merge(new Map([[conflicts[0].id, choice]]));
-		assert.equal(result.conflicts.length, 0);
-		const resources = result.merged.projects[0].resources;
-		assert.deepEqual(resources.piSettings, choice === "remote" ? { nested: { a: 3 }, packages: ["new"] } : { nested: { a: 3 } });
-		assert.deepEqual(resources.extensionSources, choice === "remote" ? [{ source: "new", scope: "user" }] : undefined);
-	}
-});
-
-test("merging another resource preserves unselected cloud pi settings without writing them back", () => {
-	const synced = makeIndex({ resources: { piSettings: {} } });
-	const local = makeIndex({ sessions: [sessionRef("s1", "a".repeat(64))] });
-	const result = mergeSyncIndexes(synced, local, synced, "smartMerge");
-	assert.deepEqual(result.merged.projects[0].resources.piSettings, {});
-	assert.deepEqual(result.transfers.piSettingsDownload, []);
-});

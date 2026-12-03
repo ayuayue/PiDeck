@@ -3860,7 +3860,7 @@ app
 				},
 				onExit: () => {
 					// 关闭浮窗：退出悬浮球模式，回主窗口
-					void settingsStore.update({ floatingBallEnabled: false }).catch(() => undefined);
+					settingsStore.update({ floatingBallEnabled: false });
 					floatingController?.hide();
 					focusMainWindow();
 				},
@@ -4619,7 +4619,7 @@ app
 			void appLogger.warn("web", "Web service disabled after apply failure", {
 				error: error instanceof Error ? error.message : String(error),
 			});
-			void settingsStore.update({ webServiceEnabled: false }).catch(() => undefined);
+			void settingsStore.update({ webServiceEnabled: false });
 		});
 		// 外网访问初始探测：探测二进制/登录态与既有 serve 配置（只读），不自动拉起任何渠道
 		void remoteAccessManager

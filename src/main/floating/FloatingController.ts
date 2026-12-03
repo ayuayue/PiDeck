@@ -248,9 +248,9 @@ export class FloatingController {
 	}
 
 	/** 设置页切换展开目标。 */
-	async setExpandTarget(target: "mini" | "compact"): Promise<void> {
-		await this.deps.settingsStore.update({ floatingBallExpandTarget: target });
+	setExpandTarget(target: "mini" | "compact"): void {
 		this.state.expandTarget = target;
+		void this.deps.settingsStore.update({ floatingBallExpandTarget: target });
 		this.pushState();
 	}
 
@@ -273,7 +273,7 @@ export class FloatingController {
 				checked: expandTarget === "mini",
 				click: () => {
 					this.state.expandTarget = "mini";
-					void this.deps.settingsStore.update({ floatingBallExpandTarget: "mini" }).catch(() => undefined);
+					void this.deps.settingsStore.update({ floatingBallExpandTarget: "mini" });
 					this.pushState();
 					this.deps.onExpandMini();
 				},
@@ -284,7 +284,7 @@ export class FloatingController {
 				checked: expandTarget === "compact",
 				click: () => {
 					this.state.expandTarget = "compact";
-					void this.deps.settingsStore.update({ floatingBallExpandTarget: "compact" }).catch(() => undefined);
+					void this.deps.settingsStore.update({ floatingBallExpandTarget: "compact" });
 					this.pushState();
 					this.deps.onExpandCompact();
 				},

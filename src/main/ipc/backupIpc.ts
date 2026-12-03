@@ -68,7 +68,7 @@ export function registerBackupIpc({ configBackupManager, appLogger, afterRestore
 	ipcMain.handle(ipcChannels.configBackupCreate, async (_event, _reason: unknown) => {
 		// 渲染层不可信：手动备份固定 reason=manual（first-run/upgrade/on-save/pre-restore
 		// 均为主进程内部触发，不接受渲染层指定）。
-		await flushSettings?.();
+		await flushSettings?.().catch(() => undefined);
 		const safeReason: ConfigBackupReason = "manual";
 		const result = configBackupManager.create(safeReason);
 		if (result.ok) {
@@ -85,7 +85,7 @@ export function registerBackupIpc({ configBackupManager, appLogger, afterRestore
 
 	ipcMain.handle(ipcChannels.configBackupRestore, async (_event, id: unknown, files: unknown) => {
 		// pre-restore 保护备份要捕获「当前这一代」内容：先落盘在途的设置合并窗口
-		await flushSettings?.();
+		await flushSettings?.().catch(() => undefined);
 		const result = configBackupManager.restore(requireBackupId(id), requireRestoreFiles(files));
 		if (result.ok) {
 			// 恢复写回的是磁盘文件；pi 目录刷新（模型目录缓存）与 pideck 设置重载

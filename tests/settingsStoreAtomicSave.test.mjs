@@ -1,7 +1,7 @@
 import { mkdtempSync } from "./helpers/tempDir.mjs";
 import { it } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
@@ -117,26 +117,4 @@ it("SettingsStore 源码使用 renameWithRetry + 保存串行链（漂移守卫�
 	assert.match(source, /flushPendingSave\(\): Promise<void>/, "退出/备份路径必须有收尾入口");
 	// .bak 去重判据：内容未变不得重复复制（3×写放大的三分之一）
 	assert.match(source, /lastPersistedJson !== json/);
-});
-
-it("rejects the whole failed save batch and flush, then accepts another update", async () => {
-	const { SettingsStore, userData } = makeStore();
-	const store = new SettingsStore();
-	await store.load();
-	await store.update({ promptSuggestionEnabled: true });
-	const file = join(userData, "settings.json");
-	const old = readFileSync(file, "utf8");
-	// A directory at the temp-file path fails writeFile even with elevated permissions.
-	mkdirSync(file + ".tmp");
-	const results = await Promise.allSettled([store.update({ promptSuggestionEnabled: false }), store.update({ closeToTray: false }), store.flushPendingSave()]);
-	assert.deepEqual(
-		results.map((result) => result.status),
-		["rejected", "rejected", "rejected"],
-	);
-	assert.equal(readFileSync(file, "utf8"), old);
-	rmdirSync(file + ".tmp");
-	await store.flushPendingSave();
-	assert.equal(JSON.parse(readFileSync(file, "utf8")).closeToTray, false);
-	await store.update({ promptSuggestionEnabled: false });
-	assert.equal(JSON.parse(readFileSync(file, "utf8")).promptSuggestionEnabled, false);
 });

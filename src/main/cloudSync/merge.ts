@@ -9,17 +9,12 @@
  * Pure functions only: file I/O and provider access live in CloudSyncManager.
  */
 
-import { createHash } from "node:crypto";
-import { isDeepStrictEqual } from "node:util";
 import type { CloudSyncConflict, CloudSyncConflictResolution, CloudSyncFileBundle, CloudSyncProject, CloudSyncSessionRef, CloudSyncStrategy, PiDeckSyncIndexV1 } from "../../shared/types/cloudSync.ts";
-import { extractExtensionSources, GLOBAL_SYNC_PROJECT_ID } from "./payload.ts";
+import { GLOBAL_SYNC_PROJECT_ID } from "./payload.ts";
 
 export type ConflictChoiceMap = ReadonlyMap<string, "local" | "remote">;
 
 export interface CloudSyncTransferPlan {
-	/** Structured settings travel inside the index. Only remote contributions need a disk write. */
-	piSettingsUpload: boolean;
-	piSettingsDownload: Array<{ projectId: string; settings: Record<string, unknown> }>;
 	/** 本地胜出/仅本地的新增会话对象，需上传。 */
 	sessionUpload: CloudSyncSessionRef[];
 	/** 云端胜出/仅云端的新增会话对象，需下载。 */
@@ -161,46 +156,10 @@ function bundleEquals(a: ResourceEntry | undefined, b: ResourceEntry | undefined
 	return bundleHash(a.bundle) === bundleHash(b.bundle);
 }
 
-/** Merge a selected settings.json by top-level key. An omitted document may simply be unselected. */
-function mergePiSettings(projectId: string, base: Record<string, unknown> | undefined, local: Record<string, unknown> | undefined, remote: Record<string, unknown> | undefined, strategy: CloudSyncStrategy, choices: ConflictChoiceMap, conflicts: CloudSyncConflict[]): Record<string, unknown> | undefined {
-	if (local === undefined) return remote;
-	if (remote === undefined) return local;
-	const merged = new Map<string, unknown>();
-	for (const field of new Set([...Object.keys(local), ...Object.keys(remote)])) {
-		const lv = Object.hasOwn(local, field) ? local[field] : undefined;
-		const rv = Object.hasOwn(remote, field) ? remote[field] : undefined;
-		const bv = base && Object.hasOwn(base, field) ? base[field] : undefined;
-		const decision = decideSide(lv, bv, rv, isDeepStrictEqual, isDeepStrictEqual);
-		let value = decision === "remote" ? rv : lv;
-		if (decision === "conflict") {
-			const id = `piSettings:${createHash("sha256")
-				.update(JSON.stringify([projectId, field]))
-				.digest("hex")}`;
-			if (!choices.has(id)) conflicts.push({ id, kind: "resource", projectId, entityId: field, label: `${projectId}/settings.json · ${field}`, local: {}, remote: {} });
-			value = choiceFor(id, choices, strategy) === "remote" ? rv : lv;
-		}
-		if (value !== undefined) merged.set(field, value);
-	}
-	return Object.fromEntries(merged);
-}
-
-/** Report transfers of both object-backed files and settings carried inline in the index. */
-export function transferDirections(plan: CloudSyncTransferPlan): { pushed: boolean; pulled: boolean } {
-	return {
-		pushed: plan.piSettingsUpload || plan.sessionUpload.length > 0 || plan.resourceUpload.length > 0,
-		pulled: plan.piSettingsDownload.length > 0 || plan.sessionDownload.length > 0 || plan.resourceDownload.length > 0,
-	};
-}
-
 /** Compare already-synced files; new selections are tracked by the manager. */
 export function hasLocalSyncFileChanges(base: PiDeckSyncIndexV1, local: PiDeckSyncIndexV1): boolean {
 	const previous = flattenIndex(base);
 	const current = flattenIndex(local);
-	for (const [id, project] of current.projects) {
-		const settings = project.resources?.piSettings;
-		const synced = previous.projects.get(id)?.resources?.piSettings;
-		if (settings !== undefined && !isDeepStrictEqual(settings, synced)) return true;
-	}
 	for (const [id, ref] of current.sessions) {
 		const synced = previous.sessions.get(id);
 		if (synced && !hashEquals(ref, synced)) return true;
@@ -219,8 +178,6 @@ export function hasLocalSyncFileChanges(base: PiDeckSyncIndexV1, local: PiDeckSy
 export function mergeSyncIndexes(base: PiDeckSyncIndexV1 | null, local: PiDeckSyncIndexV1, remote: PiDeckSyncIndexV1, strategy: CloudSyncStrategy, choices: ConflictChoiceMap = new Map()): CloudSyncMergeResult {
 	const conflicts: CloudSyncConflict[] = [];
 	const transfers: CloudSyncTransferPlan = {
-		piSettingsUpload: false,
-		piSettingsDownload: [],
 		sessionUpload: [],
 		sessionDownload: [],
 		resourceUpload: [],
@@ -402,25 +359,16 @@ export function mergeSyncIndexes(base: PiDeckSyncIndexV1 | null, local: PiDeckSy
 	// 组装合并后的索引：先把合并实体挂回项目节点（清掉原始 bundle 数组，避免与合并实体重复）
 	const projectsById = new Map<string, CloudSyncProject>();
 	for (const [projectId, project] of mergedProjects) {
-		const baseSettings = b.projects.get(projectId)?.resources?.piSettings;
-		const localSettings = l.projects.get(projectId)?.resources?.piSettings;
-		const remoteSettings = r.projects.get(projectId)?.resources?.piSettings;
-		const piSettings = mergePiSettings(projectId, baseSettings, localSettings, remoteSettings, strategy, choices, conflicts);
-		// Older indexes may carry standalone extension declarations. If settings are present, packages is authoritative.
-		let extensionSources = project.resources?.extensionSources;
-		if (piSettings !== undefined) {
-			extensionSources = extractExtensionSources(piSettings, projectId === GLOBAL_SYNC_PROJECT_ID ? "user" : "project");
-			if (!isDeepStrictEqual(piSettings, remoteSettings)) transfers.piSettingsUpload = true;
-			if (!isDeepStrictEqual(piSettings, localSettings ?? baseSettings)) {
-				transfers.piSettingsDownload.push({ projectId, settings: piSettings });
-			}
-		}
 		projectsById.set(projectId, {
 			...project,
-			resources: {
-				...(piSettings !== undefined ? { piSettings } : {}),
-				...(extensionSources?.length ? { extensionSources } : {}),
-			},
+			...(project.resources
+				? {
+						resources: {
+							...(project.resources.piSettings !== undefined ? { piSettings: project.resources.piSettings } : {}),
+							...(project.resources.extensionSources !== undefined ? { extensionSources: project.resources.extensionSources } : {}),
+						},
+					}
+				: {}),
 			sessions: [],
 			catalogEntries: [],
 		});
