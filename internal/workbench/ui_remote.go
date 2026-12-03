@@ -108,9 +108,8 @@ func (a *app) settingsRemote() core.Node {
 					Disabled: func() bool { return !st.Running },
 					OnPress:  func() { a.copyText(a.remote.link(ip), "连接链接") }}
 			}
-			qrButton := func(testID, ip string) core.Node {
+			qrButton := func(ip string) core.Node {
 				return hintOf(func() string { return apptext.T("显示二维码") }, ui.IconButton{Icon: lucide.QrCode, Label: apptext.T("显示二维码"), Size: 24, IconSize: 13,
-					TestID:   testID,
 					Disabled: func() bool { return !st.Running }, OnPress: func() { a.showQR(a.remote.link(ip)) }})
 			}
 			addressRow := func(name, detail, ip, testID string) core.Node {
@@ -123,7 +122,7 @@ func (a *app) settingsRemote() core.Node {
 								Style: core.Style{FontSize: 10}, StyleFunc: ui.Colored(colors.Faint)},
 						}},
 						ui.Text(name, 9.5, ui.Regular, colors.Faint),
-						qrButton(testID+"-qr", ip),
+						qrButton(ip),
 						copyLink(testID, ip),
 					}}
 			}
@@ -155,7 +154,17 @@ func (a *app) settingsRemote() core.Node {
 				case ch.Installed:
 					tone, label = colors.Warn, "未就绪"
 				}
-				var children []core.Node
+				children := []core.Node{
+					core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{
+						ui.Icon(icon, 13, colors.Muted),
+						ui.Text(name, 12, ui.Semibold, colors.Text),
+						core.View{StyleFunc: func() core.Style {
+							return core.Style{Padding: core.Symmetric(1, 6), CornerRadius: 8, Background: ui.Alpha(tone(), 0.10)}
+						}, Children: []core.Node{ui.Text(label, 9, ui.Medium, tone)}},
+						core.View{Style: core.Style{FlexGrow: 1}},
+					}},
+					core.Text{Content: note, Style: core.Style{FontSize: 10.5, LineHeight: 15}, StyleFunc: ui.Colored(colors.Faint)},
+				}
 				if ch.Detail != "" {
 					children = append(children, core.Text{Content: ch.Detail, MaxLines: 1, Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 10},
 						StyleFunc: ui.Colored(colors.Muted)})
@@ -167,7 +176,11 @@ func (a *app) settingsRemote() core.Node {
 				if ch.Ready && ch.Address != "" {
 					children = append(children, addressRow("", "虚拟地址", ch.Address, "remote-"+strings.ToLower(name)))
 				}
-				return remoteChannelCard(colors, icon, name, label, note, tone, append(children, rows...)...)
+				children = append(children, rows...)
+				return core.View{StyleFunc: func() core.Style {
+					return core.Style{Gap: 5, Padding: core.All(10), CornerRadius: 8, BorderWidth: 1,
+						BorderColor: colors.Now().Line, Background: colors.Inset()}
+				}, Children: children}
 			}
 
 			token := st.Token
@@ -258,7 +271,7 @@ func (a *app) settingsRemote() core.Node {
 						channel(lucide.Smartphone, "Android 模拟器", "在电脑上的 Android 模拟器里运行时，用 10.0.2.2 指向这台电脑，不依赖局域网。",
 							remoteChannel{Installed: true, Ready: true},
 							addressRow("", "模拟器专用", "10.0.2.2", "remote-emulator")),
-						a.remoteTailscaleCard(colors, st, addressRow("", apptext.T("Tailscale 虚拟地址"), st.Tailscale.Address, "remote-tailscale")),
+						channel(lucide.Waypoints, "Tailscale", "同一 tailnet 内使用 100.x 虚拟地址直连。", st.Tailscale),
 						channel(lucide.Network, "EasyTier", "同一 EasyTier 网络内使用虚拟地址直连。", st.EasyTier,
 							core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6}, Children: []core.Node{
 								core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{manualET.Place()}},
@@ -367,24 +380,6 @@ func (a *app) settingsRemote() core.Node {
 			}})
 		})
 	})
-}
-
-func remoteChannelCard(colors ui.Colors, icon func() *core.SVG, name, label, note string, tone func() core.Color, rows ...core.Node) core.Node {
-	children := []core.Node{
-		core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 7}, Children: []core.Node{
-			ui.Icon(icon, 13, colors.Muted),
-			ui.Text(name, 12, ui.Semibold, colors.Text),
-			core.View{StyleFunc: func() core.Style {
-				return core.Style{Padding: core.Symmetric(1, 6), CornerRadius: 8, Background: ui.Alpha(tone(), 0.10)}
-			}, Children: []core.Node{ui.Text(label, 9, ui.Medium, tone)}},
-			core.View{Style: core.Style{FlexGrow: 1}},
-		}},
-		core.Text{Content: note, Style: core.Style{FontSize: 10.5, LineHeight: 15}, StyleFunc: ui.Colored(colors.Faint)},
-	}
-	return core.View{StyleFunc: func() core.Style {
-		return core.Style{Gap: 5, Padding: core.All(10), CornerRadius: 8, BorderWidth: 1,
-			BorderColor: colors.Now().Line, Background: colors.Inset()}
-	}, Children: append(children, rows...)}
 }
 
 // showQR opens the dialog with a link's QR code.

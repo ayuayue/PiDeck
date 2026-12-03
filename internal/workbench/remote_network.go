@@ -18,6 +18,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"example.com/pideck/internal/viewkit"
 )
 
 // withUI runs fn on the graph's goroutine, waiting briefly for it.
@@ -105,6 +107,57 @@ func privateIPv4(ip net.IP) bool {
 		return false
 	}
 	return ip[0] == 10 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) || (ip[0] == 192 && ip[1] == 168)
+}
+
+// probeTailscale reads the local tailnet address from the CLI.
+func probeTailscale() remoteChannel {
+	path := findTool("tailscale", []string{
+		`C:\Program Files\Tailscale\tailscale.exe`, `C:\Program Files\Tailscale IPN\tailscale.exe`,
+		"/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/usr/local/bin/tailscale", "/opt/homebrew/bin/tailscale",
+		"/usr/bin/tailscale",
+	})
+	if path == "" {
+		return remoteChannel{Detail: "未找到 tailscale CLI"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, path, "status", "--json")
+	hideWindow(cmd)
+	cmd.Env = append(os.Environ(), "TERM=xterm-256color")
+	out, err := cmd.Output()
+	if err != nil {
+		return remoteChannel{Installed: true, Error: viewkit.FirstLine(err.Error(), 160)}
+	}
+	var status struct {
+		BackendState string `json:"BackendState"`
+		Self         struct {
+			TailscaleIPs []string `json:"TailscaleIPs"`
+			DNSName      string   `json:"DNSName"`
+		} `json:"Self"`
+	}
+	if json.Unmarshal(out, &status) != nil {
+		return remoteChannel{Installed: true, Error: "tailscale status 没有返回 JSON"}
+	}
+	ip := ""
+	for _, candidate := range status.Self.TailscaleIPs {
+		if strings.Contains(candidate, ".") {
+			ip = candidate
+			break
+		}
+	}
+	if status.BackendState != "Running" || ip == "" {
+		detail := "状态：" + status.BackendState
+		if status.BackendState == "" {
+			detail = "tailscaled 未运行或未登录"
+		}
+		return remoteChannel{Installed: true, Detail: detail}
+	}
+	dns := strings.TrimSuffix(status.Self.DNSName, ".")
+	detail := "Tailscale 已连接"
+	if dns != "" {
+		detail = dns
+	}
+	return remoteChannel{Installed: true, Ready: true, Address: ip, Detail: detail}
 }
 
 // probeEasyTier reads the virtual IPv4 of a running EasyTier node, with a

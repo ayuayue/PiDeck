@@ -34,22 +34,13 @@ App 扫码优先使用系统相机实时识别；不支持时可拍照或从相�
 | 方式 | 适用端 | 使用条件 |
 | --- | --- | --- |
 | 局域网 | App / Web | 电脑与客户端网络互通，直接访问远程端口；HTTP + 令牌 |
-| Tailscale | App / Web | 双方已加入同一个 Tailscale 网络，使用设置页检测到的地址 |
-| EasyTier | App / Web | 双方已加入同一个 EasyTier 网络，使用检测到或手动填写的地址 |
+| Tailscale / EasyTier | App / Web | 双方已加入虚拟网络；使用设置页检测或手动填写的虚拟 IP |
 | 中继 | Android / iOS App | 电脑主动连接中继，手机扫描配对链接；无需额外虚拟网卡 |
 | 自定义公网地址 | App / Web | 已通过 Tunnel、frp 或反向代理暴露桌面服务；建议使用 HTTPS |
 
 中继只转发字节，桌面与手机在隧道里再建立 TLS，手机按配对链接的指纹固定证书。Web 浏览器不能使用这一原始套接字中继；跨网访问需采用虚拟网络或可访问的 HTTPS 地址。
 
 设置中的「中继地址」可测试连接和恢复默认；Worker 的 HTTPS 地址会转换为 WSS 并补齐隧道路径。自建步骤见[Cloudflare Worker](../infra/relay-worker/README.md)或[公网接入指南](remote-self-host.md)。自定义公网地址只使用域名和端口，反向代理应转发到服务根路径。
-
-### 使用 Tailscale
-
-1. 在电脑上打开「设置 → 手机与远程 → 连接方式 → Tailscale」。PiDeck 会检测本机安装和连接状态。显示「未安装」时，点击「下载 Tailscale」。[官方下载](https://tailscale.com/download)
-2. 安装完成后打开 Tailscale，登录并开启连接。Linux 上确认 `tailscaled` 服务已启动，然后运行 `sudo tailscale up` 并按提示登录。设备等待审批时，请网络管理员批准。回到 PiDeck，点击「重新检测」。[Tailscale 安装指南](https://tailscale.com/kb/1017/install)
-3. 在电脑的 PiDeck 里开启「允许手机连接」。把手机或另一台电脑也接入同一个 Tailscale 网络，再用 PiDeck App 扫码或粘贴链接。桌面构建内置 Web 页面时，也可以在已加入该网络的设备上用浏览器打开链接。
-
-Tailscale 会尝试建立加密的点对点连接。无法直连时可经中继转发，延迟和速度取决于两端网络和实际连接路径。[Tailscale 连接类型](https://tailscale.com/kb/1257/connection-types)
 
 ### 令牌与断开
 
