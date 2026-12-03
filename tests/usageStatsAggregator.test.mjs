@@ -351,3 +351,19 @@ test("intermediate JSON round-trip preserves per-day byModel/byProject", () => {
 	assert.equal(view.daily[0].byModel.length, 2);
 	assert.equal(view.daily[0].byProject.length, 2);
 });
+
+test("querying overlapping daily buckets twice preserves both source caches", () => {
+	const pi = intermediateFromRecords([rec({ input: 100, output: 0, totalTokens: 100 })]);
+	const dsh = intermediateFromRecords([rec({ input: 40, output: 0, totalTokens: 40 })]);
+	const originals = structuredClone([pi, dsh]);
+	for (let query = 0; query < 2; query++) {
+		const view = buildAggregatedView(mergeIntermediates(pi, dsh));
+		assert.equal(view.totals.tokens, 140);
+		for (const [slice] of [view.daily[0].byProvider, view.daily[0].byModel, view.daily[0].byProject]) {
+			assert.equal(slice.tokens, 140);
+			assert.equal(slice.turns, 2);
+			assert.equal(slice.cost, 0.02);
+		}
+	}
+	assert.deepEqual([pi, dsh], originals);
+});
