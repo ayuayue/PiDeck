@@ -54,7 +54,8 @@ func (a *app) rail() core.Node {
 			}},
 		}},
 		core.Scroll{TestID: "rail-content-scroll", Style: ui.FillRest, StyleFunc: func() core.Style {
-			return core.Style{MinHeight: core.Pt(viewkit.PanelControlSize * core.Points(max(1, a.cx.Env().FontScale())))}
+			// List length must not take height away from the header.
+			return core.Style{FlexBasis: core.Pt(0), MinHeight: core.Pt(viewkit.PanelControlSize * core.Points(max(1, a.cx.Env().FontScale())))}
 		}, Children: []core.Node{
 			core.View{Style: core.Style{Padding: core.Edges{Right: 12, Bottom: 14, Left: 12}}, Children: []core.Node{a.railTabContent()}},
 		}},
