@@ -7,40 +7,56 @@ import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 // 默认值「三处同源」契约：设置的实际默认值分布在渲染层 atom / 主进程 SettingsStore /
 // 预览 mock 三条独立通路里。任何一处漏改或写成相反值，都会出现「首屏/预览窗口与真实设置不一致」
-// 的闪变（过程组显示默认 true，任何一处漏改都会让首屏闪回平铺渲染）。
+// 的闪变（最新过程组自动展开默认关：三处必须一致，否则首屏会先自己弹开再折回去）。
 // 正则必须空白容忍：仓库格式化基线不做折行，但 `:` 前后与逗号间距仍可能被调整。
 const read = (path) => readFileSync(path, "utf8");
 const appUiAtoms = read("src/renderer/src/atoms/app-ui-atoms.ts");
 const settingsStore = read("src/main/settings/SettingsStore.ts");
 
 const previewApi = previewApiSource;
-test("processGroupDisplay defaults to true in all three default-value sources", () => {
+test("expandLatestProcessGroup defaults to false in all three default-value sources", () => {
 	const sources = [
 		["src/renderer/src/atoms/app-ui-atoms.ts", appUiAtoms],
 		["src/main/settings/SettingsStore.ts", settingsStore],
 		["src/renderer/src/previewApi.ts", previewApi],
 	];
 	for (const [path, source] of sources) {
-		assert.match(source, /processGroupDisplay\s*:\s*true\b/, `${path} 应把 processGroupDisplay 默认值设为 true`);
-		// 防止有人把默认值改回 false（过程组显示现为默认开启，用户可在设置中关回平铺显示）
-		assert.doesNotMatch(source, /processGroupDisplay\s*:\s*false\b/, `${path} 不得把 processGroupDisplay 默认值改为 false`);
+		assert.match(source, /expandLatestProcessGroup\s*:\s*false\b/, `${path} 应把 expandLatestProcessGroup 默认值设为 false`);
+		// 默认展开会让长过程把结论顶出屏幕（用户决策：默认全部折叠，点开哪个看哪个）。
+		assert.doesNotMatch(source, /expandLatestProcessGroup\s*:\s*true\b/, `${path} 不得把 expandLatestProcessGroup 默认值改为 true`);
 	}
 });
 
-test("processGroupDisplay is part of the shared Settings and TurnFlowSettings contracts", () => {
+test("expandLatestProcessGroup is part of the shared Settings and TurnFlowSettings contracts", () => {
 	const sharedSettings = read("src/shared/types/settings.ts");
-	assert.match(sharedSettings, /processGroupDisplay\s*:\s*boolean\s*;/, "Settings 需要 processGroupDisplay: boolean");
-	assert.match(appUiAtoms, /processGroupDisplay\s*:\s*boolean\s*;/, "TurnFlowSettings 需要 processGroupDisplay: boolean");
+	assert.match(sharedSettings, /expandLatestProcessGroup\s*:\s*boolean\s*;/, "Settings 需要 expandLatestProcessGroup: boolean");
+	assert.match(appUiAtoms, /expandLatestProcessGroup\s*:\s*boolean\s*;/, "TurnFlowSettings 需要 expandLatestProcessGroup: boolean");
 });
 
-test("processGroupDisplay is synced from settings into turnFlowSettingsAtom with its dependency", () => {
+test("expandLatestProcessGroup is synced from settings into turnFlowSettingsAtom with its dependency", () => {
 	// App 的同步 effect 必须带上新字段本身与依赖数组项，否则设置页改动不会即时反映到时间线。
 	const app = rendererAppSource;
 	const syncStart = app.indexOf("setTurnFlowSettings({");
 	assert.ok(syncStart > 0, "App 中存在 turnFlowSettingsAtom 同步 effect");
 	const syncBlock = app.slice(syncStart, syncStart + 700);
-	assert.match(syncBlock, /processGroupDisplay\s*:\s*settings\.processGroupDisplay/, "同步 effect 应写入 settings.processGroupDisplay");
-	assert.match(syncBlock, /settings\.processGroupDisplay\s*,/, "同步 effect 依赖数组应包含 settings.processGroupDisplay");
+	assert.match(syncBlock, /expandLatestProcessGroup\s*:\s*settings\.expandLatestProcessGroup/, "同步 effect 应写入 settings.expandLatestProcessGroup");
+	assert.match(syncBlock, /settings\.expandLatestProcessGroup\s*,/, "同步 effect 依赖数组应包含 settings.expandLatestProcessGroup");
+});
+
+test("processGroupDisplay 已被彻底移除（平铺渲染下线），旧磁盘字段在加载时丢弃", () => {
+	// 平铺渲染与它的开关一并下线：任何源码处再出现这个字段就是没拆干净。
+	for (const path of [
+		"src/shared/types/settings.ts",
+		"src/renderer/src/atoms/app-ui-atoms.ts",
+		"src/renderer/src/components/app/settings/CommonTab.tsx",
+		"src/renderer/src/components/app/settings/unsavedChangesSummary.ts",
+		"src/renderer/src/utils/settingsFieldAnchors.ts",
+		"src/renderer/src/components/session/turn/TurnRow.tsx",
+	]) {
+		assert.doesNotMatch(read(path), /processGroupDisplay/, `${path} 不应再引用 processGroupDisplay`);
+	}
+	// 旧 settings.json 里的开关不会被回读，也不会被下一次保存带回来。
+	assert.match(settingsStore, /delete \(this\.settings as AppSettings & \{ processGroupDisplay\?: unknown \}\)\.processGroupDisplay;/);
 });
 
 test("acpEnabled is opt-in: default false, migration and patch strictly coerce to boolean", () => {

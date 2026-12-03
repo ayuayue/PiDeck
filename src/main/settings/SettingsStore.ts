@@ -230,8 +230,8 @@ Gitmoji 对应关系：
 	showThinking: readPiAgentShowThinking() ?? true,
 	// 流式对话设置：默认自动展开中间过程（思考/工具详情随最新轮流式展开）。
 	expandInterimDuringStream: true,
-	// 过程组显示默认开启：连续思考/工具调用合并成过程组，设置里可随时关回平铺显示。
-	processGroupDisplay: true,
+	// 最新过程组默认不自动展开：组头已报「正在…」与实时详情，说明里可一键改为自动跟进。
+	expandLatestProcessGroup: false,
 	showDevTools: false,
 	developerDiagnostics: false,
 	// 默认关闭 Chromium 沙箱：与历史 Windows no-sandbox 兼容策略一致
@@ -553,6 +553,13 @@ export class SettingsStore {
 			this.settings.themeStyle = appearance.themeStyle;
 			this.settings.themePalette = appearance.themePalette;
 			delete this.settings.themeSkin;
+			// 兼容清理：过程组已转正为唯一展示方式（平铺渲染下线），旧 settings.json 里的
+			// processGroupDisplay 开关字段直接丢弃，不再回读、也不会被后续保存写回。
+			delete (this.settings as AppSettings & { processGroupDisplay?: unknown }).processGroupDisplay;
+			// 最新过程组自动展开开关：旧配置缺字段/脏值回落 false（默认全部折叠）。
+			if (typeof this.settings.expandLatestProcessGroup !== "boolean") {
+				this.settings.expandLatestProcessGroup = defaultSettings.expandLatestProcessGroup;
+			}
 			// 新增布尔开关按旧 settings.json 的缺省/脏数据回落，避免字符串值让 UI 或 pi env 误判。
 			if (typeof this.settings.autoSessionTitle !== "boolean") {
 				this.settings.autoSessionTitle = defaultSettings.autoSessionTitle;
@@ -873,6 +880,10 @@ export class SettingsStore {
 		// 减弱动效开关：只接受布尔值，脏值不落盘（dataset 读 "true"/"false" 会误判为开）。
 		if ("reduceMotion" in safePatch && typeof safePatch.reduceMotion !== "boolean") {
 			delete safePatch.reduceMotion;
+		}
+		// 最新过程组自动展开开关：只接受布尔值，脏值不落盘（否则组体会被真值字符串撑开）。
+		if ("expandLatestProcessGroup" in safePatch && typeof safePatch.expandLatestProcessGroup !== "boolean") {
+			delete safePatch.expandLatestProcessGroup;
 		}
 		// 侧栏分组标题栏冻结开关同理：只接受布尔值，脏值不落盘。
 		if ("sidebarStickyGroupHeaders" in safePatch && typeof safePatch.sidebarStickyGroupHeaders !== "boolean") {

@@ -73,7 +73,7 @@ for (const navigationMode of ["tabs", "simple"] as const) {
 		test.skip(process.platform !== "win32", "Native Windows hit testing regression");
 		test.use({
 			seedProjects: [{ id: "p1", name: "titlebar", path: projectDir }],
-			seedSettings: { navigationMode, processGroupDisplay: true },
+			seedSettings: { navigationMode, expandLatestProcessGroup: true },
 			seedSessionFiles: async ({}, use) => use([{ projectPath: projectDir, fileName: "titlebar.jsonl", entries: historyEntries() }]),
 		});
 
