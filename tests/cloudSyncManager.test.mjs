@@ -596,3 +596,80 @@ test("parseProviderConfigInput accepts the nested shape the UI sends (regression
 	assert.equal(s3.provider, "s3");
 	assert.equal(s3.config.bucket, "b");
 });
+
+for (const scenario of ["local edit", "unrelated remote edit", "field conflict"]) {
+	test(`selected pi settings sync: ${scenario}`, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-pi-settings-"));
+		t.after(() => rm(dir, { recursive: true, force: true }));
+		const homeDir = join(dir, "home");
+		const projectPath = join(dir, "project");
+		const globalDir = join(homeDir, ".pi", "agent");
+		const projectDir = join(projectPath, ".pi");
+		await mkdir(globalDir, { recursive: true });
+		await mkdir(projectDir, { recursive: true });
+		const globalPath = join(globalDir, "settings.json");
+		const projectFile = join(projectDir, "settings.json");
+		const initial = { model: "base", theme: "base" };
+		await writeFile(globalPath, JSON.stringify(initial));
+		await writeFile(projectFile, JSON.stringify(initial));
+		const storage = new InMemoryStorage();
+		const manager = new CloudSyncManager({
+			userDataDir: join(dir, "data"),
+			homeDir,
+			deviceName: "test",
+			appVersion: "test",
+			listProjects: () => [{ id: "p", name: "project", path: projectPath, lastOpenedAt: 1 }],
+			listSessionRecords: () => [],
+			getDesktopSettings: minimalSettings,
+			updateDesktopSettings: async () => {},
+			createAdapter: () => storage,
+		});
+		t.after(() => manager.dispose());
+		await manager.initialize();
+		await manager.setupMasterKey(PASSWORD);
+		await manager.configureProvider({ provider: "s3", config: { endpoint: "https://example.invalid", region: "us-east-1", bucket: "bucket", accessKeyId: "ak", secretAccessKey: "sk" } });
+		await manager.connectProvider("s3");
+		const tree = await manager.scanSelection();
+		const selected = tree.projects.flatMap((p) => p.resources.filter((r) => r.category === "settings").map((r) => r.selectionId));
+		assert.equal(selected.length, 2);
+		await manager.updateSelection({ selectedSessionIds: [], selectedResourceIds: selected });
+		assert.equal((await manager.syncNow()).pushed, true);
+		const key = "pideck-index.json";
+		const envelope = () => JSON.parse(Buffer.from(storage.objects.get(key).bytes).toString("utf8"));
+		const getResources = (index, id) => index.projects.find((p) => p.projectId === id).resources;
+		const local = { ...initial, model: "local" };
+		await writeFile(globalPath, JSON.stringify(local));
+		let expectedGlobal = local;
+		let expectedProject = initial;
+		if (scenario !== "local edit") {
+			const file = envelope();
+			const remote = await decryptPayload(file, PASSWORD);
+			expectedProject = { model: "project-remote" };
+			getResources(remote, "p").piSettings = expectedProject;
+			if (scenario === "field conflict") {
+				getResources(remote, "__global__").piSettings = { theme: "remote", model: "remote" };
+				expectedGlobal = { theme: "remote", model: "local" };
+			}
+			const updated = await encryptPayload(remote, PASSWORD, "other", "other", "test", file.meta.version);
+			await storage.writeObject(key, Buffer.from(JSON.stringify(updated)));
+		}
+		const sync = await manager.syncNow();
+		if (scenario === "field conflict") {
+			assert.equal(sync.reason, "conflicts");
+			assert.deepEqual(JSON.parse(await readFile(globalPath, "utf8")), local);
+			assert.deepEqual(JSON.parse(await readFile(projectFile, "utf8")), initial);
+			const conflicts = manager.getStateSnapshot().conflicts;
+			assert.equal(conflicts.length, 1);
+			assert.deepEqual(await manager.resolveConflicts([{ id: conflicts[0].id, choice: "local" }]), { pushed: true, pulled: true });
+		} else {
+			assert.deepEqual(sync, { pushed: true, pulled: scenario === "unrelated remote edit" });
+		}
+		const merged = await decryptPayload(envelope(), PASSWORD);
+		assert.deepEqual(getResources(merged, "__global__").piSettings, expectedGlobal);
+		assert.deepEqual(getResources(merged, "p").piSettings, expectedProject);
+		assert.deepEqual(JSON.parse(await readFile(globalPath, "utf8")), expectedGlobal);
+		assert.deepEqual(JSON.parse(await readFile(projectFile, "utf8")), expectedProject);
+		await writeFile(globalPath, JSON.stringify({ theme: expectedGlobal.theme, model: expectedGlobal.model }, null, 4));
+		assert.equal((await manager.syncNow()).reason, "Already up to date");
+	});
+}

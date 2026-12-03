@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import type { AppSettings, Project, SessionRecord } from "../../shared/types.ts";
 import type {
 	CloudProvider,
@@ -38,7 +38,6 @@ import type {
 	S3Config,
 } from "../../shared/types/cloudSync.ts";
 import { CLOUD_SYNC_CONSTANTS } from "../../shared/types/cloudSync.ts";
-import { localProjectPath } from "../../shared/projectLocation.ts";
 import { createMasterKeyConfig, changeMasterPassword, decrypt, decryptPayload, deriveKey, encrypt, encryptPayload, isCloudSyncMasterKeyConfig, unlockMasterKey, verifyPassword } from "./EncryptionService.ts";
 import type { GithubDeviceFlowStart, GithubDeviceFlowToken } from "./adapters/GithubGistObjectStorage.ts";
 import { CloudSyncScanner, type CloudSyncInternalResource, type CloudSyncInternalSession, type CloudSyncScanOptions, type CloudSyncScanSnapshot } from "./CloudSyncScanner.ts";
@@ -48,8 +47,8 @@ import { normalizeGithubGistConfig, normalizeGoogleDriveConfig, normalizeLocalFo
 import { createMountRegistry } from "./cloudSyncMounts.ts";
 import { OAUTH_BUILTIN_CREDENTIALS, type OAuthBuiltinCredentials } from "./oauthCredentials.ts";
 import { filterSyncableDesktopSettings, GLOBAL_SYNC_PROJECT_ID } from "./payload.ts";
-import { hasLocalSyncFileChanges, mergeSyncIndexes, type CloudSyncMergeResult } from "./merge.ts";
-import { decodeBase64, decryptObjectWith, encodeBase64, ensureNoSymlinkEscape, writeFileAtomic } from "./manager/objectIo.ts";
+import { hasLocalSyncFileChanges, mergeSyncIndexes, transferDirections, type CloudSyncMergeResult } from "./merge.ts";
+import { decodeBase64, decryptObjectWith, encodeBase64, writeFileAtomic } from "./manager/objectIo.ts";
 import { CloudSyncGithubDeviceFlow } from "./manager/githubDeviceFlow.ts";
 import { CloudSyncProviderOAuthFlows } from "./manager/providerOAuthFlows.ts";
 import { CloudSyncLocalIndexBuilder } from "./manager/localIndexBuilder.ts";
@@ -653,7 +652,7 @@ export class CloudSyncManager {
 
 			const remote = await this.readRemoteIndex();
 			const base = this.state.lastSyncedIndex;
-			// 文件内容可以在不改勾选的情况下变化。用同步基线的哈希比较，避免仅因 mtime 变化而上传。
+			// 文件内容可以在不改勾选的情况下变化。与同步基线比较文件哈希和结构化配置，避免仅因 mtime 变化而上传。
 			const scannedIndex = base && !this.pendingLocalSync ? await this.indexBuilder.build(scan, selectedSessions, selectedResources) : undefined;
 			const localFileDirty = base !== null && scannedIndex !== undefined && hasLocalSyncFileChanges(base, scannedIndex);
 			const localDirty = this.pendingLocalSync || localFileDirty;
@@ -710,10 +709,7 @@ export class CloudSyncManager {
 					return { pushed: false, pulled: false, reason: "conflicts" };
 				}
 				await this.applyMerged(scan, mergeResult, remoteIndex, remoteVersion, remote.revision);
-				return {
-					pushed: mergeResult.transfers.sessionUpload.length > 0 || mergeResult.transfers.resourceUpload.length > 0,
-					pulled: mergeResult.transfers.sessionDownload.length > 0 || mergeResult.transfers.resourceDownload.length > 0,
-				};
+				return transferDirections(mergeResult.transfers);
 			}
 
 			if (remoteAhead) {
@@ -759,10 +755,7 @@ export class CloudSyncManager {
 		const remote = await this.readRemoteIndex();
 		const remoteVersion = remote.found ? remote.file.meta.version : this.state.remoteVersion;
 		await this.applyMerged(scan, mergeResult, context.remote, remoteVersion, remote.found ? remote.revision : undefined);
-		return {
-			pushed: mergeResult.transfers.sessionUpload.length > 0 || mergeResult.transfers.resourceUpload.length > 0,
-			pulled: mergeResult.transfers.sessionDownload.length > 0 || mergeResult.transfers.resourceDownload.length > 0,
-		};
+		return transferDirections(mergeResult.transfers);
 	}
 
 	// ── Internal helpers ─────────────────────────────────────────────
@@ -894,6 +887,9 @@ export class CloudSyncManager {
 			expectedRevision: conditionalRevision,
 		});
 
+		for (const { projectId, settings } of result.transfers.piSettingsDownload) {
+			await this.transfer.writePiSettings(projectId, settings);
+		}
 		if (result.settingsAdoptedFromRemote && result.merged.settings) {
 			const filtered = filterSyncableDesktopSettings(result.merged.settings);
 			if (Object.keys(filtered).length > 0) {
@@ -1057,15 +1053,7 @@ export class CloudSyncManager {
 			for (const bundle of [...(resources.prompts ?? []), ...(resources.skills ?? []), ...(resources.localExtensions ?? []), ...(resources.config ?? [])]) {
 				await this.downloadResourceBundle(project.projectId, bundle, provider);
 			}
-			if (resources.piSettings) {
-				const scopeRoot = project.projectId === GLOBAL_SYNC_PROJECT_ID ? join(this.options.homeDir, ".pi", "agent") : this.options.listProjects().find((candidate) => candidate.id === project.projectId)?.path;
-				if (scopeRoot) {
-					const target = project.projectId === GLOBAL_SYNC_PROJECT_ID ? join(scopeRoot, "settings.json") : join(scopeRoot, ".pi", "settings.json");
-					await mkdir(dirname(target), { recursive: true });
-					await ensureNoSymlinkEscape(scopeRoot, target);
-					await writeFileAtomic(target, JSON.stringify(resources.piSettings, null, 2));
-				}
-			}
+			if (resources.piSettings) await this.transfer.writePiSettings(project.projectId, resources.piSettings);
 		}
 
 		// Desktop settings are the only content applied automatically; other
