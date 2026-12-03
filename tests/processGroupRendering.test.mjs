@@ -28,8 +28,6 @@ function contrastOnWhite(hex) {
 	return 1.05 / (luminance + 0.05);
 }
 const turnRowSource = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
-// 折叠栏里的单行渲染 2026-10 抽成 TurnStepRow：中间回答的隐藏开关与 variant 落在那儿。
-const stepRowSource = readFileSync("src/renderer/src/components/session/turn/TurnStepRow.tsx", "utf8");
 const budgetSource = readFileSync("src/renderer/src/components/session/timeline/turnMountBudget.ts", "utf8");
 
 test("过程组组头必须全宽：占满内容列，不许按文字宽度收缩", () => {
@@ -75,15 +73,17 @@ test("两级挂载预算各自落在真正会一次性挂载的那一层", () =>
 	assert.ok(budget.PROCESS_GROUP_MEMBER_LIMIT > 0 && budget.PROCESS_GROUP_MEMBER_LIMIT < budget.TIMELINE_MOUNTED_STEP_LIMIT, "组体预算 " + budget.PROCESS_GROUP_MEMBER_LIMIT + " 必须小于单轮档 " + budget.TIMELINE_MOUNTED_STEP_LIMIT);
 });
 
-test("TurnRow 两条渲染路径都在：开关关闭时必须保持原扁平渲染", () => {
-	assert.match(turnRowSource, /flowSettings\.processGroupDisplay\s*\?/);
+test("过程组是唯一展示路径：TurnRow 不再有二选一分支", () => {
+	// 2027-02 用户决策：过程组转正为唯一展示方式，平铺渲染与设置开关一并下线。
+	assert.doesNotMatch(turnRowSource, /processGroupDisplay/);
 	assert.match(turnRowSource, /<ProcessFold/);
-	// 扁平路径的既有要素一个都不能少（关掉开关 = 与改动前完全一致）
-	assert.match(turnRowSource, /boundMountedSteps\(foldableItems, TIMELINE_MOUNTED_STEP_LIMIT/);
-	assert.match(turnRowSource, /mountedSteps\.items\.map/);
-	assert.match(turnRowSource, /timeline\.showEarlierSteps/);
-	// variant 落在单行渲染组件里（2026-10 拆件），语义仍是「折叠区内的中间段用 process」
-	assert.match(stepRowSource, /variant="process"/);
+	assert.doesNotMatch(turnRowSource, /boundMountedSteps\(foldableItems/);
+	assert.doesNotMatch(turnRowSource, /mountedSteps/);
+	// 一级节点挂载预算与「显示更早」入口改在 ProcessFold（过程区唯一的渲染层）
+	assert.match(foldSource, /boundMountedSteps\(\s*props\.nodes\s*,\s*PROCESS_FOLD_NODE_LIMIT/);
+	assert.match(foldSource, /timeline\.showEarlierSteps/);
+	// 折叠区内的中间段仍用 process 样式
+	assert.match(foldSource, /variant="process"/);
 	assert.match(turnRowSource, /<FinalAnswer/);
 	assert.match(turnRowSource, /<Collapsible/);
 	assert.match(turnRowSource, /<CollapsibleContent/);

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: c4c8ff0989103019946a115dbf83a6e87091d15ff4b186959c80e5ec3cbe0bcb（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: e300c0aaf16b6f83b6edb3ce120fa9018e751cd00f118da07b1cb6e028e3f843（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5792,8 +5792,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.workspaceContentOpenMode": "檔案 / Diff 開啟方式",
 	"settings.expandInterimDuringStream": "流式對話時展開中間過程",
 	"settings.expandInterimDuringStreamDesc": "開啟（預設）時，最新輪流式輸出時自動展開思考與工具詳情。關閉時，對話過程中保持摺疊，節省渲染資源；手動展開的輪次不受影響。",
-	"settings.processGroupDisplay": "過程組顯示",
-	"settings.processGroupDisplayDesc": "一輪內的連續思考與工具呼叫合併為「過程組」，點開組頭展開明細。",
+	"settings.expandLatestProcessGroup": "自動展開最新過程組",
+	"settings.expandLatestProcessGroupDesc": "開啟時，展開執行過程後自動開啟最新的過程組，並跟隨新組推進；關閉（預設）時全部保持摺疊，點開哪個看哪個。手動展開的組不受此開關影響。",
 	"settings.idleAgentSection": "閒置 Agent 記憶體最佳化",
 	"settings.idleAgentSectionDesc": "長時間閒置的 Agent 程序仍佔記憶體；開啟後會自動釋放，會話下次使用時會自動重新啟動",
 	"settings.idleAgentAutoRelease": "自動釋放閒置 Agent",

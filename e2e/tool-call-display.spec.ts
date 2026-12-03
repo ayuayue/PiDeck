@@ -1,6 +1,6 @@
 import { test, expect } from "./mock-pi-fixture";
 
-test.use({ seedSettings: { processGroupDisplay: true } });
+test.use({ seedSettings: { expandLatestProcessGroup: true } });
 
 test("工具完成后保留 bash 身份与语义动词", async ({ window }) => {
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
