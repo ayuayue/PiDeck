@@ -36,7 +36,13 @@ func (e *Engine) StartWorkflow(ctx context.Context, scope Scope, request Workflo
 		go func() { defer cancel(); e.runWorkflow(runctx, run.Scope.Owner, run.ID) }()
 		e.notify()
 	}
-	return e.workflowSnapshot(ctx, scope.Owner, run.ID, true)
+	status, err := e.workflowSnapshot(ctx, scope.Owner, run.ID, true)
+	if status.Run.ID == "" {
+		// Admission already committed. Preserve its receipt if reading the
+		// snapshot fails so callers can recover by workflow ID.
+		status.Run = run
+	}
+	return status, err
 }
 
 // Callers hold e.mu so task and workflow projections describe one transition.

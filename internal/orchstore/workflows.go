@@ -42,6 +42,30 @@ func (s *Store) GetWorkflow(ctx context.Context, owner, id string) (orchestratio
 	}
 	return run, err
 }
+
+// RecentWorkflows lists the desktop operator's project history, including
+// runs previously started by session-scoped tools.
+func (s *Store) RecentWorkflows(ctx context.Context, project string, limit int) ([]orchestration.Workflow, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT body FROM workflows WHERE json_extract(body,'$.scope.project')=? ORDER BY rowid DESC LIMIT ?", project, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var runs []orchestration.Workflow
+	for rows.Next() {
+		var raw []byte
+		var run orchestration.Workflow
+		if err = rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		if err = json.Unmarshal(raw, &run); err != nil {
+			return nil, err
+		}
+		runs = append(runs, run)
+	}
+	return runs, rows.Err()
+}
+
 func (s *Store) SaveWorkflow(ctx context.Context, run orchestration.Workflow) error {
 	raw, err := json.Marshal(run)
 	if err != nil {

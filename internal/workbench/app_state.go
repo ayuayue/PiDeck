@@ -25,6 +25,7 @@ type app struct {
 	// reactive owner and must not be sampled from a transient control later.
 	lifetime          context.Context
 	orchestration     *delegationHost
+	workflows         *workflowPage
 	cx                *core.Scope
 	st                *store
 	cfg               config

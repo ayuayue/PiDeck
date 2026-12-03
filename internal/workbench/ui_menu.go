@@ -622,6 +622,9 @@ func (a *app) trustMenuItem(w *workspace) string {
 func (a *app) projectMenuItems(w func() *workspace) []core.Node {
 	return []core.Node{
 		a.menuRow(a.cx, lucide.SquarePen, "在此新建会话", "", false, func() { a.newProjectSession(w()) }),
+		core.Show{When: func() bool { return localWorkflowProject(w()) }, Then: func(*core.Scope) core.Node {
+			return a.menuRow(a.cx, lucide.Workflow, "Agent 编排", "", false, func() { a.openWorkflows(w(), false) })
+		}},
 		a.menuSeparator(a.cx),
 		a.menuRow(a.cx, lucide.ListChecks, "会话管理…", "", false, func() { a.openSessionManager(w(), false) }),
 		a.menuRow(a.cx, lucide.Archive, "已归档…", "", false, func() { a.openSessionManager(w(), true) }),

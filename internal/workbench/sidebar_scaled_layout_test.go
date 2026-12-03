@@ -37,7 +37,7 @@ func TestSidebarKeepsScaledNavigationReachable(t *testing.T) {
 							panel := screen.Find("id:sidebar-panel").Bounds()
 							controls := []string{"rail-new-session", "rail-search", "rail-more"}
 							if more {
-								controls = append(controls, "rail-review", "rail-agents", "rail-tasks", "rail-favorites")
+								controls = append(controls, "rail-review", "rail-agents", "rail-tasks", "rail-workflows", "rail-favorites")
 							}
 							controls = append(controls, "rail-tab-activity", "rail-tab-chat", "rail-tab-projects")
 							for _, id := range controls {

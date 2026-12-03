@@ -93,7 +93,9 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 		}
 		s := a.blankSession(prepared.SessionID, ws, task.ID[:8])
 		s.WS = worktree
-		s.Parent = task.Scope.Owner
+		if task.Scope.Owner != desktopWorkflowOwner {
+			s.Parent = task.Scope.Owner
+		}
 		s.orchestrationID = task.ID
 		s.agentClosed = false // Only this durable host launch can reopen the worker.
 		s.backend = selection.Backend
@@ -257,35 +259,44 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 
 // Worktrees are retained as artifacts; creation never merges, resets, commits,
 // or deletes the user's checkout. A dirty input cannot be represented by HEAD.
-func prepareDelegationWorkspace(ctx context.Context, dataDir string, task orchestration.Task) (string, string, error) {
-	run := func(args ...string) (string, error) {
-		commandCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		out := &ringBuffer{limit: 8192}
-		cmd := gitCommand(commandCtx, target{}, task.Scope.Project, args...)
-		cmd.Stdout, cmd.Stderr = out, out
-		if err := cmd.Run(); err != nil {
-			return "", fmt.Errorf("delegation git: %w: %.800s", err, out.String())
-		}
-		return strings.TrimSpace(out.String()), nil
-	}
-	root, err := run("rev-parse", "--show-toplevel")
+func checkDelegationCheckout(ctx context.Context, project string) error {
+	root, err := delegationGit(ctx, project, "rev-parse", "--show-toplevel")
 	if err != nil {
-		return "", "", err
+		return err
 	}
-	absolute, err := filepath.Abs(task.Scope.Project)
+	absolute, err := filepath.Abs(project)
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if !samePath(filepath.Clean(root), filepath.Clean(absolute)) {
-		return "", "", errors.New("delegation requires the registered project to be its Git root")
+		return errors.New("delegation requires the registered project to be its Git root")
 	}
-	dirty, err := run("status", "--porcelain", "--untracked-files=normal")
+	dirty, err := delegationGit(ctx, project, "status", "--porcelain", "--untracked-files=normal")
 	if err != nil {
-		return "", "", err
+		return err
 	}
 	if dirty != "" {
-		return "", "", errors.New("delegation requires a clean Git checkout; commit or stash changes first")
+		return errors.New("delegation requires a clean Git checkout; commit or stash changes first")
+	}
+	return nil
+}
+
+func delegationGit(ctx context.Context, project string, args ...string) (string, error) {
+	commandCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	out := &ringBuffer{limit: 8192}
+	cmd := gitCommand(commandCtx, target{}, project, args...)
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		return "", fmt.Errorf("delegation git: %w: %.800s", err, out.String())
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
+func prepareDelegationWorkspace(ctx context.Context, dataDir string, task orchestration.Task) (string, string, error) {
+	project := task.Scope.Project
+	if err := checkDelegationCheckout(ctx, project); err != nil {
+		return "", "", err
 	}
 	revision := "HEAD"
 	if task.InputCommit != "" {
@@ -297,7 +308,7 @@ func prepareDelegationWorkspace(ctx context.Context, dataDir string, task orches
 		}
 		revision = task.InputCommit
 	}
-	base, err := run("rev-parse", "--verify", revision+"^{commit}")
+	base, err := delegationGit(ctx, project, "rev-parse", "--verify", revision+"^{commit}")
 	if err != nil {
 		return "", "", err
 	}
@@ -305,7 +316,7 @@ func prepareDelegationWorkspace(ctx context.Context, dataDir string, task orches
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return "", "", err
 	}
-	if _, err = run("worktree", "add", "--detach", path, base); err != nil {
+	if _, err = delegationGit(ctx, project, "worktree", "add", "--detach", path, base); err != nil {
 		return "", "", err
 	}
 	return path, base, nil

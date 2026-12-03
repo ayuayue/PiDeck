@@ -5,8 +5,6 @@ package workbench
 import (
 	"context"
 	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"example.com/pideck/internal/orchestration"
@@ -16,25 +14,25 @@ import (
 
 type orchestrationAccess func(context.Context, bool) (delegationAccess, *orchestration.Engine, *orchstore.Store, error)
 
+func startFixedWorkflow(ctx context.Context, engine *orchestration.Engine, store *orchstore.Store, access delegationAccess, in orchestration.WorkflowRequest) (orchestration.WorkflowStatus, error) {
+	profiles, err := store.Profiles(ctx, access.scope.Project)
+	if err != nil {
+		return orchestration.WorkflowStatus{}, err
+	}
+	baseCommit, err := delegationGit(ctx, access.scope.Project, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return orchestration.WorkflowStatus{}, err
+	}
+	return engine.StartWorkflow(ctx, access.scope, in, profiles, access.defaults, baseCommit)
+}
+
 func (a *app) addWorkflowTools(server *mcp.Server, access orchestrationAccess) {
 	mcp.AddTool(server, &mcp.Tool{Name: "orchestration_workflow_start", Description: "Start a fixed workflow: parallel_review or sequential_review runs 1-4 reviewers plus summary over one frozen commit. implement_review requires implementation and 1-32 codePaths: one writer creates a host-captured candidate; reviewers and summary materialize its exact immutable commit. Only built-in Git diff --check is run, not project tests. Candidate capture and successful reviewer turns do not mean code acceptance. Every step has an independent model/profile confirmed before prompting. Stable requestId makes retries idempotent. All steps reserve the parent turn's 32-task budget atomically; waiting steps use no execution slots. A failed step keeps the workflow failed even when the summary succeeds. Read-only instructions are not an OS sandbox; all worktrees are retained. No arbitrary DAG, repair, auto-merge or recursive delegation."}, func(ctx context.Context, _ *mcp.CallToolRequest, in orchestration.WorkflowRequest) (*mcp.CallToolResult, orchestration.WorkflowStatus, error) {
 		scope, engine, store, err := access(ctx, true)
 		if err != nil {
 			return nil, orchestration.WorkflowStatus{}, err
 		}
-		profiles, err := store.Profiles(ctx, scope.scope.Project)
-		if err != nil {
-			return nil, orchestration.WorkflowStatus{}, err
-		}
-		readCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		defer cancel()
-		out := &ringBuffer{limit: 8192}
-		cmd := gitCommand(readCtx, target{}, scope.scope.Project, "rev-parse", "--verify", "HEAD^{commit}")
-		cmd.Stdout, cmd.Stderr = out, out
-		if err = cmd.Run(); err != nil {
-			return nil, orchestration.WorkflowStatus{}, fmt.Errorf("freeze workflow commit: %w: %.800s", err, out.String())
-		}
-		status, err := engine.StartWorkflow(ctx, scope.scope, in, profiles, scope.defaults, strings.TrimSpace(out.String()))
+		status, err := startFixedWorkflow(ctx, engine, store, scope, in)
 		return nil, status, err
 	})
 	mcp.AddTool(server, &mcp.Tool{Name: "orchestration_workflow_status", Description: "Read an owned workflow and its dependency/task states without starting agents. Step outputs are capped at 16 KiB with an explicit truncation marker; orchestration_status can read the full task output. Completion is report execution, not code acceptance."}, func(ctx context.Context, _ *mcp.CallToolRequest, in delegationID) (*mcp.CallToolResult, orchestration.WorkflowStatus, error) {

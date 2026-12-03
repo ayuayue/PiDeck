@@ -22,6 +22,7 @@ import (
 const (
 	paneSettings      = "settings"
 	paneTasks         = "tasks"
+	paneWorkflows     = "workflows"
 	paneAgents        = "agents"
 	paneFavorites     = "favorites"
 	paneReview        = "review"
@@ -61,6 +62,8 @@ func (a *app) panes() []paneDef {
 			TestID: "settings", Body: a.settingsPane},
 		{ID: paneTasks, Label: "定时任务", Icon: lucide.CalendarClock, Open: a.taskOpen.Get, Set: a.taskOpen.Set,
 			TestID: "tasks-dialog", Body: a.tasksPane},
+		{ID: paneWorkflows, Label: "Agent 编排", Icon: lucide.Workflow, Open: func() bool { return a.workflows != nil && a.workflows.open.Get() },
+			Set: func(open bool) { a.workflows.open.Set(open) }, TestID: "workflows-pane", Body: a.workflowsPane},
 		{ID: paneAgents, Label: "智能体", Icon: lucide.Bot, Open: a.agentManageOpen.Get, Set: a.agentManageOpen.Set,
 			TestID: "agent-manager", Body: a.agentsPane},
 		{ID: paneFavorites, Label: "收藏夹", Icon: lucide.Star, Open: a.favOpen.Get, Set: a.favOpen.Set,
@@ -246,7 +249,7 @@ func (a *app) paneView() core.Node {
 		padding := core.Edges{Left: 20, Right: 20}
 		var maxWidth core.Length
 		switch p.ID {
-		case paneSettings, paneAgents, paneTasks, paneFavorites:
+		case paneSettings, paneAgents, paneTasks, paneFavorites, paneWorkflows:
 			// Reading width must not remount a management page's active fields.
 			padding = core.Edges{}
 		case paneDelegation:

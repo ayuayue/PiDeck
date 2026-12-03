@@ -103,12 +103,16 @@ func (a *app) delegationAccessOnGraph(ctx context.Context, s *session, launch bo
 				access.err = errors.New("dispatch requires an active parent turn")
 			}
 		}
-		access.defaults = orchestration.Selection{Backend: "pi", Provider: a.defaultModel.Provider, Model: a.defaultModel.ID, Thinking: a.defaultThinking}
+		access.defaults = a.delegationDefaults()
 		if cached := a.modelOptions[ws.Path]; cached != nil {
 			access.models = append([]modelInfo(nil), cached.models...)
 		}
 	}
 	return access
+}
+
+func (a *app) delegationDefaults() orchestration.Selection {
+	return orchestration.Selection{Backend: "pi", Provider: a.defaultModel.Provider, Model: a.defaultModel.ID, Thinking: a.defaultThinking}
 }
 
 type delegationID struct {
