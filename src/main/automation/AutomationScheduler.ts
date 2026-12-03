@@ -21,7 +21,9 @@ export class AutomationScheduler {
 	private lastCompletedTickAt?: number;
 	private onTrigger: AutomationSchedulerTriggerHandler | null = null;
 
-	constructor(private readonly store: AutomationStore) {}
+	constructor(private readonly store: AutomationStore) {
+		this.lastCompletedTickAt = store.schedulerCheckedThrough;
+	}
 
 	setTriggerHandler(handler: AutomationSchedulerTriggerHandler): void {
 		this.onTrigger = handler;
@@ -31,18 +33,20 @@ export class AutomationScheduler {
 		if (this.timer) return;
 		// Run initial tick asynchronously to process catch-up after startup
 		queueMicrotask(() => {
-			void this.tick(now);
+			if (this.timer) void this.tick(now);
 		});
 		this.timer = setInterval(() => {
 			void this.tick(Date.now());
 		}, TICK_INTERVAL_MS);
 	}
 
-	stop(): void {
+	async stop(): Promise<void> {
 		if (this.timer) {
 			clearInterval(this.timer);
 			this.timer = null;
 		}
+		// Only persist completed checks. A clean shutdown needs one write, regardless of polling frequency.
+		if (this.lastCompletedTickAt !== undefined) await this.store.saveSchedulerCheckpoint(this.lastCompletedTickAt);
 	}
 
 	/** Public for deterministic unit testing. */
@@ -75,7 +79,7 @@ export class AutomationScheduler {
 
 		const lastScheduled = task.lastScheduledAt ?? task.createdAt;
 		// A weekly task can go seven days without firing even while we poll every second.
-		// On startup only the persisted task cursor is available.
+		// Older stores have no shutdown checkpoint and fall back to the per-task cursor.
 		const checkedThrough = Math.max(lastScheduled, this.lastCompletedTickAt ?? lastScheduled);
 		if (now - checkedThrough > MAX_CATCH_UP_WINDOW_MS) {
 			// Beyond maximum catch-up window, reset baseline to now to avoid huge backfill
