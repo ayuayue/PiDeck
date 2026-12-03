@@ -1,0 +1,151 @@
+import type { ChatMessage } from "../../../../../shared/types";
+import type { AgentRunItem, RenderMessage } from "./renderTypes.js";
+
+type RunItem = AgentRunItem["items"][number];
+
+function entryId(message: ChatMessage): string | undefined {
+	const value = message.meta?.entryId;
+	return typeof value === "string" && value.length > 0 ? value : undefined;
+}
+
+function messageIdentity(message: ChatMessage): string {
+	const id = entryId(message);
+	return id ? "entry:" + id : "id:" + message.id;
+}
+
+function itemMessages(item: RunItem): readonly ChatMessage[] {
+	switch (item.kind) {
+		case "message":
+		case "retry-group":
+		case "error-group":
+			return [item.message];
+		default:
+			return item.messages;
+	}
+}
+
+function itemIdentity(item: RunItem): string[] {
+	const keys = itemMessages(item).map(messageIdentity);
+	if (keys.length > 0) return keys;
+	const fallback = item.kind === "message" ? item.message.id : item.id;
+	return ["item:" + item.kind + ":" + fallback];
+}
+
+function mergeGroupedItem(previous: RunItem, live: RunItem): RunItem {
+	if (previous.kind === "message" && live.kind === "message") return live;
+	if (previous.kind === live.kind && "messages" in previous && "messages" in live) {
+		const messages = [...previous.messages];
+		const indexes = new Map(messages.map((message, index) => [messageIdentity(message), index]));
+		for (const message of live.messages) {
+			const key = messageIdentity(message);
+			const index = indexes.get(key);
+			if (index === undefined) {
+				indexes.set(key, messages.length);
+				messages.push(message);
+			} else messages[index] = message;
+		}
+		return { ...live, messages } as RunItem;
+	}
+	return live;
+}
+
+function mergeHiddenFileMessages(history: AgentRunItem, live: AgentRunItem): ChatMessage[] | undefined {
+	const messages = [...(history.hiddenFileMessages ?? [])];
+	const indexes = new Map(messages.map((message, index) => [messageIdentity(message), index]));
+	for (const message of live.hiddenFileMessages ?? []) {
+		const key = messageIdentity(message);
+		const index = indexes.get(key);
+		if (index === undefined) {
+			indexes.set(key, messages.length);
+			messages.push(message);
+		} else messages[index] = message;
+	}
+	return messages.length > 0 ? messages : undefined;
+}
+
+function mergeRunItems(history: AgentRunItem, live: AgentRunItem): AgentRunItem {
+	const items: Array<RunItem | undefined> = [...history.items];
+	const indexes = new Map<string, number>();
+	const remap = (item: RunItem, index: number) => itemIdentity(item).forEach((key) => indexes.set(key, index));
+	items.forEach((item, index) => {
+		if (item) remap(item, index);
+	});
+	for (const liveItem of live.items) {
+		const matches = [
+			...new Set(
+				itemIdentity(liveItem)
+					.map((key) => indexes.get(key))
+					.filter((index): index is number => index !== undefined && items[index] !== undefined),
+			),
+		];
+		if (matches.length === 0) {
+			const index = items.length;
+			items.push(liveItem);
+			remap(liveItem, index);
+			continue;
+		}
+		const index = Math.min(...matches);
+		let current = items[index]!;
+		for (const match of matches) {
+			if (match === index) continue;
+			const absorbed = items[match];
+			if (!absorbed) continue;
+			current = mergeGroupedItem(current, absorbed);
+			remap(absorbed, index);
+			items[match] = undefined;
+		}
+		items[index] = mergeGroupedItem(current, liveItem);
+		remap(items[index]!, index);
+	}
+	const hiddenFileMessages = mergeHiddenFileMessages(history, live);
+	return hiddenFileMessages ? { ...live, id: history.id, items: items.filter((item): item is RunItem => item !== undefined), hiddenFileMessages } : { ...live, id: history.id, items: items.filter((item): item is RunItem => item !== undefined) };
+}
+
+function renderMessageIdentity(item: RenderMessage): string[] {
+	if (item.kind === "agent-run") {
+		const ids = [...new Set(item.items.flatMap((runItem) => itemMessages(runItem).map(messageIdentity)))];
+		return ids.length > 0 ? ids : ["run:" + item.id];
+	}
+	if (item.kind === "message") return [messageIdentity(item.message)];
+	return ["item:" + item.kind + ":" + item.id];
+}
+
+export function mergeRenderMessages(history: readonly RenderMessage[], window: readonly RenderMessage[]): RenderMessage[] {
+	const merged: Array<RenderMessage | undefined> = [];
+	const indexes = new Map<string, number>();
+	const remap = (item: RenderMessage, index: number) => renderMessageIdentity(item).forEach((key) => indexes.set(key, index));
+	for (const item of history) {
+		const index = merged.length;
+		merged.push(item);
+		remap(item, index);
+	}
+	for (const item of window) {
+		const matches = [
+			...new Set(
+				renderMessageIdentity(item)
+					.map((key) => indexes.get(key))
+					.filter((index): index is number => index !== undefined && merged[index] !== undefined),
+			),
+		];
+		if (matches.length === 0) {
+			const index = merged.length;
+			merged.push(item);
+			remap(item, index);
+			continue;
+		}
+		const index = Math.min(...matches);
+		let combined = merged[index]!;
+		for (const match of matches) {
+			if (match === index) continue;
+			const absorbed = merged[match];
+			if (absorbed?.kind === "agent-run" && combined.kind === "agent-run") {
+				combined = mergeRunItems(combined, absorbed);
+			}
+			merged[match] = undefined;
+		}
+		combined = combined.kind === "agent-run" && item.kind === "agent-run" ? mergeRunItems(combined, item) : item;
+		merged[index] = combined;
+		remap(combined, index);
+	}
+	return merged.filter((item): item is RenderMessage => item !== undefined);
+}
