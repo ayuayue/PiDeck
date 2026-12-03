@@ -19,6 +19,21 @@ import { clampNotificationBody, clampNotificationTitle } from "./notificationTex
 /** 通知标题截断复用于 pi 的 AgentManager（避免它再开一条 import 行）。 */
 export { clampNotificationTitle } from "./notificationText";
 
+/**
+ * 测试态是否应该丢掉桌面提醒。
+ *
+ * E2E / 开发回归跑的是真实 Electron 进程，`Notification.show()` 会直接上用户桌面；
+ * 而 mock 后端每轮都以 `agent_settled` 收尾（e2e/mock-pi.cjs）。默认设置又是
+ * `enableNotifications: true` + `alertOnlyWhenUnfocused: false`，于是一次 15 轮的用例
+ * 就往桌面连发 15 条「Mock Agent 已完成响应」，关掉一条下一秒又弹一条。
+ *
+ * 所以不管用例有没有显式关通知，测试态一律静默；用户态行为不变。
+ * 需要验证通知本身的用例请走单测（注入 deps），不要在 E2E 里真弹。
+ */
+export function shouldSuppressDesktopAlerts(): boolean {
+	return process.env.PIDECK_E2E === "1";
+}
+
 export type AgentNotificationKind = "done" | "ask";
 
 export type AgentToastCopyKey = "mainNotification.sessionDone" | "mainNotification.askQuestion" | "mainNotification.askPending";
@@ -58,6 +73,8 @@ export function agentToastGate(deps: AgentToastDeps, kind: AgentNotificationKind
 
 /** 构造并弹出 toast；失败静默——通知不得影响会话主流程。 */
 export function showAgentToast(deps: AgentToastDeps, input: { agentId: string; kind: AgentNotificationKind; body: string; sessionId?: string }): void {
+	// 测试态直接丢：桌面提醒是给「人」看的，跑回归时每个 mock 轮次都会弹一条（见 shouldSuppressDesktopAlerts）。
+	if (shouldSuppressDesktopAlerts()) return;
 	if (input.kind === "done") {
 		const now = deps.now?.() ?? Date.now();
 		if (now - lastDoneToastAt < DONE_TOAST_MIN_INTERVAL_MS) return;
