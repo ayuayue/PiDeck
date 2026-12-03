@@ -596,3 +596,133 @@ test("parseProviderConfigInput accepts the nested shape the UI sends (regression
 	assert.equal(s3.provider, "s3");
 	assert.equal(s3.config.bucket, "b");
 });
+
+async function setupPiSettingsSync(t) {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-pi-settings-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const homeDir = join(dir, "home");
+	const projectPath = join(dir, "project");
+	const dirs = { __global__: join(homeDir, ".pi", "agent"), p: join(projectPath, ".pi") };
+	const path = (id) => join(dirs[id], "settings.json");
+	const initial = { model: "base", theme: "base" };
+	for (const id of Object.keys(dirs)) {
+		await mkdir(dirs[id], { recursive: true });
+		await writeFile(path(id), JSON.stringify(initial));
+	}
+	const storage = new InMemoryStorage();
+	const installs = [];
+	const manager = new CloudSyncManager({
+		userDataDir: join(dir, "data"),
+		homeDir,
+		deviceName: "test",
+		appVersion: "test",
+		listProjects: () => [{ id: "p", name: "project", path: projectPath, lastOpenedAt: 1 }],
+		listSessionRecords: () => [],
+		getDesktopSettings: minimalSettings,
+		updateDesktopSettings: async () => {},
+		createAdapter: () => storage,
+		listExtensions: async () => [],
+		installExtension: async (source) => {
+			installs.push(source);
+			return { ok: true };
+		},
+	});
+	t.after(() => manager.dispose());
+	await manager.initialize();
+	await manager.setupMasterKey(PASSWORD);
+	await manager.configureProvider({ provider: "s3", config: { endpoint: "https://example.invalid", region: "us-east-1", bucket: "bucket", accessKeyId: "ak", secretAccessKey: "sk" } });
+	await manager.connectProvider("s3");
+	const tree = await manager.scanSelection();
+	const settings = tree.projects.flatMap((p) => p.resources.filter((r) => r.category === "settings"));
+	assert.equal(settings.length, 2);
+	const select = (ids) => manager.updateSelection({ selectedSessionIds: [], selectedResourceIds: settings.filter((item) => ids.includes(item.projectId)).map((item) => item.selectionId) });
+	await select(Object.keys(dirs));
+	assert.equal((await manager.syncNow()).pushed, true);
+	const key = "pideck-index.json";
+	const envelope = () => JSON.parse(Buffer.from(storage.objects.get(key).bytes).toString("utf8"));
+	const resources = (index, id) => index.projects.find((p) => p.projectId === id).resources;
+	async function updateRemote(changes) {
+		const file = envelope();
+		const remote = await decryptPayload(file, PASSWORD);
+		for (const [id, value] of Object.entries(changes)) {
+			const entry = resources(remote, id);
+			entry.piSettings = value;
+			entry.extensionSources = (value.packages ?? []).map((source) => ({ source, scope: id === "__global__" ? "user" : "project" }));
+		}
+		const updated = await encryptPayload(remote, PASSWORD, "other", "other", "test", file.meta.version);
+		await storage.writeObject(key, Buffer.from(JSON.stringify(updated)));
+	}
+	const cloud = async (id) => resources(await decryptPayload(envelope(), PASSWORD), id).piSettings;
+	const disk = async (id) => JSON.parse(await readFile(path(id), "utf8"));
+	return { manager, initial, path, disk, cloud, updateRemote, select, installs };
+}
+
+for (const scenario of ["local edit", "unrelated remote edit", "field conflict"]) {
+	test(`selected pi settings sync: ${scenario}`, async (t) => {
+		const { manager, initial, path, disk, cloud, updateRemote } = await setupPiSettingsSync(t);
+		const local = { ...initial, model: "local" };
+		await writeFile(path("__global__"), JSON.stringify(local));
+		const expectedProject = scenario === "local edit" ? initial : { model: "project-remote" };
+		const expectedGlobal = scenario === "field conflict" ? { theme: "remote", model: "local" } : local;
+		if (scenario !== "local edit") {
+			await updateRemote({ p: expectedProject, ...(scenario === "field conflict" ? { __global__: { theme: "remote", model: "remote" } } : {}) });
+		}
+		const sync = await manager.syncNow();
+		if (scenario === "field conflict") {
+			assert.equal(sync.reason, "conflicts");
+			assert.deepEqual(await disk("__global__"), local);
+			assert.deepEqual(await disk("p"), initial);
+			const conflicts = manager.getStateSnapshot().conflicts;
+			assert.equal(conflicts.length, 1);
+			assert.deepEqual(await manager.resolveConflicts([{ id: conflicts[0].id, choice: "local" }]), { pushed: true, pulled: true });
+		} else {
+			assert.deepEqual(sync, { pushed: true, pulled: scenario === "unrelated remote edit" });
+		}
+		assert.deepEqual(await cloud("__global__"), expectedGlobal);
+		assert.deepEqual(await cloud("p"), expectedProject);
+		assert.deepEqual(await disk("__global__"), expectedGlobal);
+		assert.deepEqual(await disk("p"), expectedProject);
+		await writeFile(path("__global__"), JSON.stringify({ theme: expectedGlobal.theme, model: expectedGlobal.model }, null, 4));
+		assert.equal((await manager.syncNow()).reason, "Already up to date");
+	});
+}
+
+for (const [selected, unselected] of [
+	["p", "__global__"],
+	["__global__", "p"],
+]) {
+	test(`merge and direct pull preserve unselected ${unselected} settings on disk`, async (t) => {
+		const { manager, initial, path, disk, cloud, updateRemote, select, installs } = await setupPiSettingsSync(t);
+		await select([selected]);
+		const privateEdit = JSON.stringify({ model: "only on this device" }, null, 4) + "\n";
+		await writeFile(path(unselected), privateEdit);
+		await writeFile(path(selected), JSON.stringify({ ...initial, model: "local" }));
+		for (const step of ["merge", "pull"]) {
+			const remoteOnly = { model: step, packages: ["npm:remote-only"] };
+			await updateRemote({ [unselected]: remoteOnly, [selected]: { model: step === "merge" ? "base" : "local", theme: step } });
+			assert.deepEqual(await manager.syncNow(), { pushed: step === "merge", pulled: true });
+			assert.equal(await readFile(path(unselected), "utf8"), privateEdit);
+			assert.deepEqual(await cloud(unselected), remoteOnly);
+			assert.deepEqual(await disk(selected), { model: "local", theme: step });
+			assert.deepEqual(await cloud(selected), await disk(selected));
+			await manager.retryMissingExtensions();
+			assert.deepEqual(installs, []);
+		}
+		assert.equal((await manager.syncNow()).reason, "Already up to date");
+	});
+}
+
+test("deselecting pi settings while resolving a conflict preserves both local and cloud copies", async (t) => {
+	const { manager, initial, path, disk, cloud, updateRemote, select } = await setupPiSettingsSync(t);
+	const local = { ...initial, model: "local" };
+	const remote = { model: "remote", theme: "remote" };
+	await writeFile(path("p"), JSON.stringify(local));
+	await updateRemote({ p: remote, __global__: { model: "selected" } });
+	assert.equal((await manager.syncNow()).reason, "conflicts");
+	const [conflict] = manager.getStateSnapshot().conflicts;
+	await select(["__global__"]);
+	assert.deepEqual(await manager.resolveConflicts([{ id: conflict.id, choice: "local" }]), { pushed: false, pulled: true });
+	assert.deepEqual(await disk("p"), local);
+	assert.deepEqual(await cloud("p"), remote);
+	assert.deepEqual(await disk("__global__"), { model: "selected" });
+});
