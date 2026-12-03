@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/pideck/internal/sessionimport"
 	"example.com/pideck/internal/viewkit"
 )
 
@@ -49,6 +50,7 @@ func readSessionMeta(path string, prev metaCacheEntry, want func(cwd string) boo
 		meta.File = path
 	}
 	firstUser := ""
+	importSource := ""
 	partial := false
 	tail, err := readTail(path, start, func(line []byte) error {
 		if len(line) == 0 {
@@ -60,11 +62,15 @@ func readSessionMeta(path string, prev metaCacheEntry, want func(cwd string) boo
 			Cwd           string          `json:"cwd"`
 			ID            string          `json:"id"`
 			Name          string          `json:"name"`
+			Source        string          `json:"source"`
 			ParentSession string          `json:"parentSession"`
 			Message       json.RawMessage `json:"message"`
 		}
 		if json.Unmarshal(line, &entry) != nil {
 			return nil
+		}
+		if strings.HasSuffix(entry.Type, "_import") && entry.Source != "" {
+			importSource = entry.Source
 		}
 		if entry.Type == "session" {
 			meta.Cwd, meta.ID = filepath.Clean(entry.Cwd), entry.ID
@@ -110,6 +116,7 @@ func readSessionMeta(path string, prev metaCacheEntry, want func(cwd string) boo
 	if err != nil && err != errStopTail {
 		return read
 	}
+	meta.Title = sessionimport.TitleWithoutSource(importSource, meta.Title)
 	if partial {
 		read.meta, read.ok, read.partial = meta, true, true
 		return read

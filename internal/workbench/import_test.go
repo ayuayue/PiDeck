@@ -142,8 +142,35 @@ func TestImportZCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(meta.Title, "ZCode · ") {
-		t.Fatalf("title = %q", meta.Title)
+	if meta.Title != "看构建" {
+		t.Fatalf("title = %q, want the session's own title", meta.Title)
+	}
+}
+
+// TestImportedCopyDropsTheSourceName checks a copy imported before titles
+// were cleaned still lists under its own name: the file keeps the old
+// prefix, but the rail does not show it.
+func TestImportedCopyDropsTheSourceName(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "codex_x1.jsonl")
+	body := strings.Join([]string{
+		`{"type":"session","version":3,"id":"old-1","timestamp":"2026-06-01T10:00:00Z","cwd":"C:/work/x"}`,
+		`{"type":"codex_import","source":"codex","sourceID":"x1","version":2}`,
+		`{"type":"message","id":"m1","parentId":"","timestamp":"2026-06-01T10:00:01Z","message":{"role":"user","content":"旧标题的提问","timestamp":1780000001000}}`,
+		`{"type":"session_info","name":"Codex CLI · 旧标题","timestamp":"2026-06-01T10:00:02Z"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	read := readSessionMeta(path, metaCacheEntry{}, nil)
+	if !read.ok {
+		t.Fatal("the imported copy was not read")
+	}
+	if read.meta.Title != "旧标题" {
+		t.Fatalf("title = %q, want the session's own name", read.meta.Title)
+	}
+	doc, ok := readSearchDoc(path)
+	if !ok || doc.Title != "旧标题" {
+		t.Fatalf("search title = %q, want the session's own name", doc.Title)
 	}
 }
 

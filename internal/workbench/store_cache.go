@@ -35,7 +35,7 @@ type sessionMeta struct {
 
 // metaCacheVersion is the shape of session-meta-cache.json. Bump it when a
 // field means something else, and every file is read again once.
-const metaCacheVersion = 4
+const metaCacheVersion = 5
 
 // metaCacheMax bounds the listings kept, as the scan itself is bounded.
 const metaCacheMax = 8000

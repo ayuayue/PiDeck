@@ -147,7 +147,7 @@ func (a *app) convertImport(source sessionimport.Source, c sessionimport.Candida
 		cwd = "."
 	}
 	cwd = filepath.Clean(cwd)
-	return a.st.writeImported(source, c, parsed, cwd, sessionimport.DisplayTitle(source, title), updated)
+	return a.st.writeImported(source, c, parsed, cwd, sessionimport.DisplayTitle(title), updated)
 }
 
 // writeImported writes the parsed session as a pi session file, atomically:

@@ -32,7 +32,7 @@ func (s *store) writeFileImport(source sessionimport.Source, path string, parsed
 	if updated.IsZero() {
 		updated = mtime
 	}
-	title := sessionimport.DisplayTitle(source, firstNonEmpty(parsed.Title, sessionimport.FirstUserText(parsed.Messages)))
+	title := sessionimport.DisplayTitle(firstNonEmpty(parsed.Title, sessionimport.FirstUserText(parsed.Messages)))
 	if strings.TrimSpace(cwd) == "" {
 		cwd = firstNonEmpty(parsed.Cwd, ".")
 	}

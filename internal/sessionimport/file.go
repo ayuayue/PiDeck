@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"example.com/pideck/internal/apptext"
 )
@@ -50,13 +51,24 @@ func SniffPi(head []byte) bool {
 	return false
 }
 
-// importDisplayTitle names an imported session in the rail: the tool it came
-// from, so a converted session reads as one.
-func DisplayTitle(source Source, title string) string {
+// DisplayTitle names an imported session in the rail: the session's own
+// title, without the tool it came from.
+func DisplayTitle(title string) string {
 	if title = importTitle(title); title == "" {
-		return source.Label + " · " + apptext.T("未命名会话")
+		return apptext.T("未命名会话")
 	}
-	return source.Label + " · " + title
+	return title
+}
+
+// TitleWithoutSource drops the source-name prefix an older import put in
+// front of a title, so an already imported copy reads as its name alone.
+func TitleWithoutSource(sourceKey, title string) string {
+	for _, source := range Sources {
+		if source.Key == sourceKey {
+			return strings.TrimPrefix(title, source.Label+" · ")
+		}
+	}
+	return title
 }
 
 // sourceForFile says which source wrote a file, by sniffing it.

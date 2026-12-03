@@ -97,8 +97,8 @@ func TestImportCodex(t *testing.T) {
 	if strings.Contains(text, "skip me") {
 		t.Error("a developer message was imported")
 	}
-	if !strings.HasPrefix(meta.Title, "Codex CLI · ") {
-		t.Fatalf("title = %q", meta.Title)
+	if meta.Title != "你好 Codex" {
+		t.Fatalf("title = %q, want the session's own title without the source name", meta.Title)
 	}
 }
 
@@ -134,8 +134,8 @@ func TestImportCodexMergesAndDropsScaffolding(t *testing.T) {
 	if got := strings.Count(text, `"role":"assistant"`); got != 1 {
 		t.Errorf("assistant messages = %d, want 1 merged turn:\n%s", got, text)
 	}
-	if !strings.HasPrefix(meta.Title, "Codex CLI · ") || !strings.Contains(meta.Title, "请修一下构建") {
-		t.Fatalf("title = %q", meta.Title)
+	if meta.Title != "请修一下构建" {
+		t.Fatalf("title = %q, want the session's own title without the source name", meta.Title)
 	}
 }
 

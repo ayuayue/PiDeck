@@ -32,7 +32,7 @@ func importFixture(t *testing.T, source *Source, dir, name, body, cwd string) te
 	if err != nil {
 		t.Fatal(err)
 	}
-	title := DisplayTitle(*source, firstNonEmpty(parsed.Title, FirstUserText(parsed.Messages)))
+	title := DisplayTitle(firstNonEmpty(parsed.Title, FirstUserText(parsed.Messages)))
 	err = WritePiSession(f, "fixture1234567890", filepath.Clean(cwd), title, time.Now(), parsed, *source,
 		Candidate{Source: source.Key, ID: name, Path: input})
 	closeErr := f.Close()

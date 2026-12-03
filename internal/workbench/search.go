@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/pideck/internal/sessionimport"
 	"example.com/pideck/internal/viewkit"
 )
 
@@ -228,6 +229,7 @@ func readSearchDoc(path string) (searchDoc, bool) {
 	sc.Buffer(make([]byte, 0, 64<<10), 4<<20)
 	var text strings.Builder
 	firstUser := ""
+	importSource := ""
 	for sc.Scan() {
 		line := sc.Bytes()
 		if len(line) == 0 {
@@ -239,10 +241,14 @@ func readSearchDoc(path string) (searchDoc, bool) {
 			Cwd       string          `json:"cwd"`
 			ID        string          `json:"id"`
 			Name      string          `json:"name"`
+			Source    string          `json:"source"`
 			Message   json.RawMessage `json:"message"`
 		}
 		if json.Unmarshal(line, &entry) != nil {
 			continue
+		}
+		if strings.HasSuffix(entry.Type, "_import") && entry.Source != "" {
+			importSource = entry.Source
 		}
 		switch entry.Type {
 		case "session":
@@ -278,6 +284,7 @@ func readSearchDoc(path string) (searchDoc, bool) {
 	if doc.ID == "" {
 		return searchDoc{}, false
 	}
+	doc.Title = sessionimport.TitleWithoutSource(importSource, doc.Title)
 	if doc.Title == "" {
 		doc.Title = viewkit.FirstLine(firstUser, 48)
 	}
