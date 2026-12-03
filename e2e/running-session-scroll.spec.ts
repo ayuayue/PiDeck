@@ -22,7 +22,7 @@ test.use({
 			{ projectPath: project.path, fileName: "running-a.jsonl", entries: entries("Running A") },
 			{ projectPath: project.path, fileName: "running-b.jsonl", entries: entries("Running B") },
 		]),
-	seedSettings: { sessionTabOpenMode: "permanent", processGroupDisplay: true },
+	seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true },
 });
 
 async function openRunningProject(app: ElectronApplication, window: Page) {
