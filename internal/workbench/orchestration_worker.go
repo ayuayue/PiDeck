@@ -71,6 +71,14 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 			return
 		}
 	}
+	if selection.Backend == "native" {
+		if selection.Instance != codexNativeID {
+			result.Error = "unknown native agent instance"
+			return
+		}
+		native := nativeCodexPreset()
+		preset = &native
+	}
 	ready := make(chan delegationReady, 1)
 	var worker *session
 	var stopStartup func()
@@ -100,7 +108,11 @@ func (x delegationExecutor) Execute(ctx context.Context, task orchestration.Task
 		s.agentClosed = false // Only this durable host launch can reopen the worker.
 		s.backend = selection.Backend
 		if preset != nil {
+			s.backend = "acp" // External sessions share the archived transcript and turn projection.
 			s.acpPreset = preset.ID
+		}
+		if selection.Backend == "native" {
+			s.codexLaunch = codexLaunchSettings{model: selection.Model, effort: selection.Thinking, readOnly: task.WorkflowID != "" && task.Role != "implement"}
 		}
 		s.model.Set(modelInfo{ID: selection.Model, Provider: selection.Provider})
 		s.thinking.Set(selection.Thinking)

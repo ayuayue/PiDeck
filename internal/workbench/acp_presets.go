@@ -200,6 +200,10 @@ func readACPPresetList(dir string) []acpPreset {
 
 // acpPresetByID finds a preset, built-in or custom.
 func (a *app) acpPresetByID(id string) *acpPreset {
+	if id == codexNativeID {
+		p := nativeCodexPreset()
+		return &p
+	}
 	return acpPresetIn(a.acpPresetList(), id)
 }
 

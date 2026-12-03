@@ -72,10 +72,10 @@ func TestACPChoicesRefreshKeepsComposerDraft(t *testing.T) {
 				screen.WaitFor("id:backend-menu", 5*time.Second)
 				screen.ScrollIntoView("role:dialog >> label:Custom two")
 				screen.WaitFor("role:dialog >> label:Custom two", 5*time.Second)
-				// An existing conversation remains locked after its choices
-				// load. Checking the disabled row does not launch a process.
-				if screen.Enabled("label:pi") {
-					t.Fatal("existing conversation offered a backend switch")
+				// Choosing another agent now stages a handoff. Merely
+				// opening the menu leaves the current conversation intact.
+				if !screen.Enabled("label:pi") {
+					t.Fatal("existing conversation did not offer an agent handoff")
 				}
 				if s.backend != "acp" || s.acpPreset != "custom" {
 					t.Fatalf("locked backend changed: %s/%s", s.backend, s.acpPreset)

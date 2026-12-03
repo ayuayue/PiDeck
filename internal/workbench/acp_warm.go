@@ -36,7 +36,7 @@ func acpWarmKey(p acpPreset, cwd string) string {
 // ensureWarmACP handshakes the preset ahead of a session, unless a spare
 // for it is already there.
 func (a *app) ensureWarmACP(p acpPreset, cwd string) {
-	if !a.warmOK || strings.TrimSpace(p.Command) == "" || strings.TrimSpace(cwd) == "" {
+	if p.ID == codexNativeID || !a.warmOK || strings.TrimSpace(p.Command) == "" || strings.TrimSpace(cwd) == "" {
 		return
 	}
 	key := acpWarmKey(p, cwd)

@@ -35,7 +35,7 @@ func (a *app) ensureACPSession(s *session) {
 	if s.acp != nil || s.starting {
 		return
 	}
-	if s.nativeAgentSession() && !a.projectTrusted(a.workspaceOf(s.WS)) {
+	if (s.nativeAgentSession() || s.acpPreset == codexNativeID) && s.orchestrationID == "" && !a.projectTrusted(a.workspaceOf(s.WS)) {
 		return
 	}
 	s.starting = true
@@ -45,7 +45,7 @@ func (a *app) ensureACPSession(s *session) {
 	s.acpGeneration++
 	s.phase.Set(phaseLaunching)
 	s.status.Set(statusStarting)
-	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, s.acpSID, s.WS, started)
+	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, s.acpSID, s.WS, s.codexLaunch, started)
 }
 
 // resumeACPSession reattaches the agent behind an archived session when the
@@ -64,7 +64,7 @@ func (a *app) resumeACPSession(s *session) {
 }
 
 // startACPEngine shakes hands and opens a session.
-func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, cwd string, launched chan<- *acpClient) {
+func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, cwd string, settings codexLaunchSettings, launched chan<- *acpClient) {
 	started := time.Now()
 	native := s.nativeAgentSession()
 	setPhase := func(phase turnPhase) {
@@ -89,6 +89,11 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		return
 	}
 	a.logEvent("info", "acp", s.ID, "ACP 启动 %s：%s", preset.Name, diagCommand(preset.Command, preset.launchArgs()))
+	args, env, servers, closeTools := a.externalAgentTools(s, generation, *preset)
+	var codex *codexSession
+	if presetID == codexNativeID {
+		codex = &codexSession{settings: settings}
+	}
 	handle := acpHooks{
 		protocol: func(method string, elapsed time.Duration, err error) { a.recordACPCall(s.ID, method, elapsed, err) },
 		update: func(u acpUpdate) {
@@ -105,12 +110,12 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 			a.logEvent("info", "acp", s.ID, "ACP 权限请求已响应")
 			return answer
 		},
-		exit: func(err error) { a.cx.Post(func() { a.onACPExit(s, generation, err) }) },
+		exit: func(err error) { closeTools(); a.cx.Post(func() { a.onACPExit(s, generation, err) }) },
 	}
 	// A handshaken spare skips the launch and the handshake; the session
 	// only needs its session/new. A saved one may have died meanwhile.
 	var c *acpClient
-	if !s.Target.remote() {
+	if codex == nil && !s.Target.remote() {
 		c = a.takeACPWarm(*preset, cwd)
 	}
 	if c != nil {
@@ -118,10 +123,10 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		launched <- c
 	} else {
 		var err error
-		c, err = startACP(cwd, preset.Command, preset.launchArgs(), preset.envList(),
-			handle.update, handle.permission, handle.exit)
+		c, err = startExternalAgent(cwd, preset.Command, args, env, codex, handle)
 		launched <- c
 		if err != nil {
+			closeTools()
 			a.diagf("error", "ACP 启动失败 %s：%v", preset.Name, err)
 			fail(apptext.T("启动 ACP 失败：%s", err.Error()))
 			return
@@ -144,6 +149,11 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 			return
 		}
 	}
+	if c.httpMCPSupported {
+		c.mcpServers = servers
+	} else if codex == nil {
+		closeTools()
+	}
 	handshake := time.Since(started)
 	sid := ""
 	modes := acpModeState{}
@@ -155,7 +165,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 	// say so, and the tab would sit on 启动中 for a minute before starting.
 	if savedID != "" && (c.loadSupported || c.resumeSupported) {
 		setPhase(phaseReadingHistory)
-		if native {
+		if native || codex != nil {
 			modes, history, loadErr = c.loadNativeSession(savedID, cwd, handle)
 		} else {
 			modes, loadErr = c.loadSession(savedID, cwd)
@@ -165,7 +175,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 			loaded = true
 		}
 	}
-	if native && !loaded {
+	if (native || (codex != nil && savedID != "")) && !loaded {
 		detail := apptext.T("此 Agent 不支持恢复会话")
 		if loadErr != nil {
 			detail = loadErr.Error()
@@ -192,7 +202,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 	setPhase(phaseApplyingSettings)
 	var notice string
 	modes, notice = a.applyACPAccess(c, *preset, sid, modes)
-	if !loaded {
+	if !loaded && s.orchestrationID == "" {
 		modes = a.restoreACPChoices(c, presetID, sid, modes, acpPinnedMode(modes, *preset))
 	}
 	a.cx.Post(func() {
@@ -216,7 +226,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		s.acpMode.Set(modes.CurrentModeID)
 		s.acpOptions.Set(modes.Options)
 		s.acpOptionBusy.Set(false)
-		if len(history) > 0 {
+		if len(history) > 0 && (native && codex == nil || !hasSessionHistory(s)) {
 			a.publishNativeHistory(s, history)
 		}
 		s.readySig.Set(true)

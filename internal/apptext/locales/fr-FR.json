@@ -1,4 +1,8 @@
 {
+  "切换 Agent · %s": "Changer d’agent · %s",
+  "切换会打开关联会话，并将最近对话放入草稿。": "Le changement ouvre une session liée et ajoute les échanges récents au brouillon.",
+  "以下是来自上一会话的背景记录。请根据记录后的请求继续。": "Voici le contexte de la session précédente. Continuez avec la demande qui suit.",
+  "当前请求": "Demande actuelle",
   "仅查看": "Consultation seule",
   "会话文件过大，无法预览。": "Le fichier de session est trop volumineux pour être prévisualisé.",
   "此会话只有会话信息可查看。": "Seuls les détails de la session sont disponibles.",

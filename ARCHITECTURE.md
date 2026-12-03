@@ -1,6 +1,6 @@
 # PiDeck architecture
 
-PiDeck has one Go program with two hosts. The desktop host owns pi and ACP processes, files, Git, terminals and the loopback HTTP service. Android, iOS and Web run the client host and use that HTTP API. Both hosts render with NSGo.
+PiDeck has one Go program with two hosts. The desktop host owns pi, native Codex and ACP processes, files, Git, terminals and the HTTP service. Android, iOS and Web run the client host and use that HTTP API. Both hosts render with NSGo.
 
 ## Package boundaries
 
@@ -10,6 +10,7 @@ Dependencies point down this list. A package may import a package below it when 
 | --- | --- | --- |
 | module root | NSGo bootstrap, platform-specific `Root`, window frame and shutdown | `client`, `crashlog`, `locales`, `workbench` |
 | `scripts` | Build and packaging commands, with the shared application version as fallback | `appinfo` |
+| `cmd/pideck` | Command-line client for the desktop host's loopback workflow endpoint | standard library |
 | `locales` | App languages, native permission prompts and dependency translation registration | `locales/fr`, `locales/ja`, `locales/ko`, `locales/ru`, `locales/zhhant` |
 | `locales/fr`, `locales/ja`, `locales/ko`, `locales/ru`, `locales/zhhant` | Language-specific translations supplied to NSGo dependency catalogs | none |
 | `internal/client` | Android, iOS, Web and desktop mobile preview | `alerts`, `assets`, `appinfo`, `apptext`, `remotewire`, `viewkit`, `viewkit/brands` |

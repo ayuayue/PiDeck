@@ -4,6 +4,8 @@
 > 适用范围：当前 Go / NSGo 桌面宿主，以现有 pi RPC 和 ACP 后端执行 agent；Web、Android、iOS 继续通过宿主 HTTP API 使用能力。
 > 决策目标：充分利用 Go 的并发、类型、进程和测试能力，以及 NSGo 的响应式状态、原生控件、流程图和跨端复用能力，同时保留现有会话、权限和存储边界。
 
+2026-12-03 已接入原生 Codex App Server。桌面固定工作流可分别选择 pi RPC、Codex App Server 或 ACP，已有会话可通过关联会话交接到其他 Agent。原生 Codex 和声明支持 HTTP MCP 的 ACP 会话可以访问与 pi 共用的编排工具。本机 CLI 通过桌面宿主提交、查询和取消固定工作流。[当前使用方式](USER-GUIDE.md#对话)
+
 ## 1. 结论与交付边界
 
 推荐技术栈：**Go 宿主内嵌编排内核 + 现有 pi RPC / ACP 会话适配器 + SQLite 事务存储 + Git worktree + NSGo 原生工作流界面 + MCP 协调者工具**。

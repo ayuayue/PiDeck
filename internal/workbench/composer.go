@@ -666,7 +666,7 @@ func (a *app) switchBackend(s *session, backend, presetID string, lookup func() 
 			}()
 		}
 		a.releaseWarmPi(s)
-		if ws := a.workspaceFor(s.Target, s.WS); ws != nil && ws.ACPPreset != preset.ID {
+		if ws := a.workspaceFor(s.Target, s.WS); preset.ID != codexNativeID && ws != nil && ws.ACPPreset != preset.ID {
 			// Remember the choice without starting the agent.
 			ws.ACPPreset = preset.ID
 			a.saveProjects()
@@ -687,7 +687,9 @@ func (a *app) switchBackend(s *session, backend, presetID string, lookup func() 
 		s.modelOpen.Set(false)
 		s.readySig.Set(false)
 		s.status.Set(statusIdle)
-		a.toast(ui.ToastInfo, "已切到 ACP · "+preset.Name, "agent 的模型、模式和命令会显示在输入框里。")
+		if preset.ID != codexNativeID {
+			a.toast(ui.ToastInfo, "已切到 ACP · "+preset.Name, "agent 的模型、模式和命令会显示在输入框里。")
+		}
 	default:
 		if s.acp != nil || s.acpStarting != nil {
 			a.detachACP(s)

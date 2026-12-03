@@ -32,6 +32,7 @@ var dependencies = map[string][]string{
 	"locales/zhhant":          {},
 	"webassets":               {},
 	"scripts":                 {"internal/appinfo"},
+	"cmd/pideck":              {},
 	"cmd/pideck-relay":        {"internal/relay"},
 	"cmd/pideck-mobile-host":  {"internal/mobilehost"},
 	"internal/mobilehost":     {"internal/appinfo", "internal/apptext", "internal/remotewire"},

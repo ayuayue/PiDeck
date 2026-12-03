@@ -162,11 +162,14 @@ func Resolve(scope Scope, request Request, profiles []Profile, defaults Selectio
 	if c.Resolved.Backend == "" {
 		c.Resolved.Backend = "pi"
 	}
-	if c.Resolved.Backend != "pi" && c.Resolved.Backend != "acp" {
+	if c.Resolved.Backend != "pi" && c.Resolved.Backend != "acp" && c.Resolved.Backend != "native" {
 		return c, errors.New("unsupported delegation backend")
 	}
 	if c.Resolved.Backend == "acp" && c.Resolved.Instance == "" {
 		return c, errors.New("ACP preset instance is required")
+	}
+	if c.Resolved.Backend == "native" && (c.Resolved.Instance == "" || c.Resolved.Provider != "" || len(c.Resolved.Options) != 0) {
+		return c, errors.New("native delegation requires a native agent instance and accepts model and thinking only")
 	}
 	if c.Resolved.Backend == "acp" && c.Resolved.Provider != "" {
 		return c, errors.New("ACP models use native model IDs, not pi providers")

@@ -41,6 +41,10 @@ func acpPresetOptions(choices *core.Resource[[]acpPreset]) []acpPreset {
 }
 
 func acpPresetChoice(choices *core.Resource[[]acpPreset], id string) *acpPreset {
+	if id == codexNativeID {
+		preset := nativeCodexPreset()
+		return &preset
+	}
 	presets, _ := choices.Get()
 	for _, p := range presets {
 		if p.ID == id {

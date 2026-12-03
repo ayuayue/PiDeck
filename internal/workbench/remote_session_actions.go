@@ -245,7 +245,9 @@ func (h *remoteHost) sessionOptions(w http.ResponseWriter, id string) {
 		// the session/config snapshot the response describes.
 		presets := readACPPresetList(dir)
 		if strings.HasPrefix(out.Backend, "acp:") {
-			if p := acpPresetIn(presets, presetID); p != nil {
+			if presetID == codexNativeID {
+				out.BackendName = nativeCodexPreset().Name
+			} else if p := acpPresetIn(presets, presetID); p != nil {
 				out.BackendName = p.Name
 			}
 		}

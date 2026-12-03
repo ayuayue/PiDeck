@@ -17,6 +17,9 @@ import (
 // model change replaces the option table before later values are validated.
 func applyDelegationConfig(ctx context.Context, requested orchestration.Selection, pi *piClient, acp *acpClient, sid string, initial []acpConfigOption) (orchestration.Selection, error) {
 	if acp != nil {
+		if acp.codex != nil {
+			return confirmCodexDelegationConfig(ctx, requested, initial)
+		}
 		return applyACPDelegationConfig(ctx, requested, initial, func(option acpConfigOption, value acpConfigValue) ([]acpConfigOption, error) {
 			return acp.setConfigOption(sid, option, value)
 		})
@@ -54,6 +57,21 @@ func applyDelegationConfig(ctx context.Context, requested orchestration.Selectio
 	}
 	if requested.Thinking != "" && requested.Thinking != effective.Thinking {
 		return effective, errors.New("execution_config_unconfirmed: pi selected a different thinking level")
+	}
+	return effective, ctx.Err()
+}
+
+func confirmCodexDelegationConfig(ctx context.Context, requested orchestration.Selection, options []acpConfigOption) (orchestration.Selection, error) {
+	effective := orchestration.Selection{Backend: requested.Backend, Instance: requested.Instance}
+	if option := acpOptionByKind(options, acpOptionModel); option != nil {
+		effective.Model = option.CurrentValue.text()
+	}
+	if option := acpOptionByKind(options, acpOptionThinking); option != nil {
+		effective.Thinking = option.CurrentValue.text()
+	}
+	if effective.Model == "" || (requested.Model != "" && requested.Model != effective.Model) ||
+		(requested.Thinking != "" && requested.Thinking != effective.Thinking) {
+		return effective, errors.New("execution_config_unconfirmed: Codex did not confirm the requested configuration")
 	}
 	return effective, ctx.Err()
 }

@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -21,7 +20,6 @@ import (
 	"time"
 
 	"example.com/pideck/internal/remotewire"
-	"example.com/pideck/internal/viewkit"
 )
 
 // acpCommand is one command an ACP agent offers.
@@ -93,6 +91,7 @@ type acpClient struct {
 	cmd    *exec.Cmd
 	in     io.WriteCloser
 	stderr *ringBuffer
+	codex  *codexSession
 
 	mu                 sync.Mutex
 	writeMu            sync.Mutex
@@ -103,6 +102,8 @@ type acpClient struct {
 	listSupported      bool
 	resumeSupported    bool
 	imageSupported     bool
+	httpMCPSupported   bool
+	mcpServers         []any
 	compacting         atomic.Bool
 	autoCompactPending atomic.Bool
 	done               chan struct{}
@@ -284,47 +285,6 @@ func acpPresets() []acpPreset {
 // but healthy start, not a hang detector.
 var acpHandshakeTimeout = 120 * time.Second
 
-// startACP spawns an agent in dir and connects to it.
-func startACP(dir, command string, args, env []string, onUpdate func(acpUpdate), onPermission func(acpPermission) string, onExit func(error)) (*acpClient, error) {
-	if strings.TrimSpace(command) == "" {
-		return nil, fmt.Errorf("没有 ACP 命令")
-	}
-	cmd, err := acpProcessCommand(context.Background(), command, args)
-	if err != nil {
-		return nil, err
-	}
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), agentProxy.env()...)
-	cmd.Env = append(cmd.Env, env...)
-	cmd.Env = append(cmd.Env, "PIDECK_V2=1")
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	stderr := &ringBuffer{limit: 64 << 10}
-	cmd.Stderr = stderr
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	c := &acpClient{cmd: cmd, in: in, stderr: stderr, pending: map[int]chan acpResponse{},
-		done: make(chan struct{}), exited: make(chan struct{})}
-	c.setHooks(acpHooks{update: onUpdate, permission: onPermission, exit: onExit})
-	trackACP(c)
-	go func() {
-		c.read(out)
-		// Reap the process when stdout closes, even if it exited by itself.
-		killTree(cmd)
-		_ = cmd.Wait()
-		close(c.exited)
-		untrackACP(c)
-	}()
-	return c, nil
-}
-
 // read dispatches one JSON object per line.
 func (c *acpClient) read(r io.Reader) {
 	sc := bufio.NewScanner(r)
@@ -335,6 +295,9 @@ func (c *acpClient) read(r io.Reader) {
 			continue
 		}
 		var msg acpMessage
+		if c.codex != nil && c.codex.dispatch(c, line) {
+			continue
+		}
 		if json.Unmarshal(line, &msg) != nil {
 			continue
 		}
@@ -526,10 +489,8 @@ func (c *acpClient) callContext(ctx context.Context, method string, params any, 
 		delete(c.pending, id)
 		c.mu.Unlock()
 	}()
-	payload := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
-	if params != nil {
-		payload["params"] = params
-	}
+	payload := c.requestFrame(method, params)
+	payload["id"] = id
 	if err := c.write(payload); err != nil {
 		return err
 	}
@@ -564,15 +525,22 @@ func (c *acpClient) callContext(ctx context.Context, method string, params any, 
 
 // notify sends a notification without an answer.
 func (c *acpClient) notify(method string, params any) error {
-	payload := map[string]any{"jsonrpc": "2.0", "method": method}
-	if params != nil {
-		payload["params"] = params
-	}
-	err := c.write(payload)
+	err := c.write(c.requestFrame(method, params))
 	if log := c.callbacks().protocol; log != nil {
 		log(method, 0, err)
 	}
 	return err
+}
+
+func (c *acpClient) requestFrame(method string, params any) map[string]any {
+	payload := map[string]any{"method": method}
+	if c.codex == nil {
+		payload["jsonrpc"] = "2.0"
+	}
+	if params != nil {
+		payload["params"] = params
+	}
+	return payload
 }
 
 // respond answers an agent's request.
@@ -636,10 +604,16 @@ func (c *acpClient) initialize() (int, error) {
 }
 
 func (c *acpClient) initializeContext(ctx context.Context) (int, error) {
+	if c.codex != nil {
+		return 0, c.initializeCodex(ctx)
+	}
 	var out struct {
 		ProtocolVersion int `json:"protocolVersion"`
 		Capabilities    struct {
-			Load     bool `json:"loadSession"`
+			Load bool `json:"loadSession"`
+			MCP  struct {
+				HTTP bool `json:"http"`
+			} `json:"mcpCapabilities"`
 			Sessions struct {
 				List   *struct{} `json:"list"`
 				Resume *struct{} `json:"resume"`
@@ -655,17 +629,22 @@ func (c *acpClient) initializeContext(ctx context.Context) (int, error) {
 		c.listSupported = out.Capabilities.Sessions.List != nil
 		c.resumeSupported = out.Capabilities.Sessions.Resume != nil
 		c.imageSupported = out.Capabilities.Prompt.Image
+		c.httpMCPSupported = out.Capabilities.MCP.HTTP
 	}
 	return out.ProtocolVersion, err
 }
 
 // newSession starts a session in cwd and returns its id and mode state.
 func (c *acpClient) newSession(cwd string) (string, acpModeState, error) {
+	if c.codex != nil {
+		state, err := c.openCodex("", cwd)
+		return c.codexThreadID(), state, err
+	}
 	var out struct {
 		SessionID string `json:"sessionId"`
 		acpSessionConfig
 	}
-	err := c.call("session/new", map[string]any{"cwd": cwd, "mcpServers": []any{}}, &out, 60*time.Second)
+	err := c.call("session/new", map[string]any{"cwd": cwd, "mcpServers": c.sessionMCPServers()}, &out, 60*time.Second)
 	if err == nil && out.SessionID == "" {
 		err = fmt.Errorf("ACP 没有返回会话 ID")
 	}
@@ -675,15 +654,25 @@ func (c *acpClient) newSession(cwd string) (string, acpModeState, error) {
 // loadSession reattaches to a session the CLI kept and returns its mode
 // state.
 func (c *acpClient) loadSession(sessionID, cwd string) (acpModeState, error) {
+	if c.codex != nil {
+		return c.openCodex(sessionID, cwd)
+	}
 	var out acpSessionConfig
 	method := "session/load"
 	if c.resumeSupported && !c.loadSupported {
 		method = "session/resume"
 	}
 	err := c.call(method, map[string]any{
-		"sessionId": sessionID, "cwd": cwd, "mcpServers": []any{},
+		"sessionId": sessionID, "cwd": cwd, "mcpServers": c.sessionMCPServers(),
 	}, &out, 60*time.Second)
 	return out.modeState(), err
+}
+
+func (c *acpClient) sessionMCPServers() []any {
+	if c.httpMCPSupported && len(c.mcpServers) != 0 {
+		return c.mcpServers
+	}
+	return []any{}
 }
 
 // setMode switches the agent's operating mode.
@@ -695,6 +684,9 @@ func (c *acpClient) setMode(sessionID, modeID string) error {
 
 // prompt sends a prompt and waits for the turn's stop reason.
 func (c *acpClient) prompt(sessionID, text string, images ...remotewire.Image) (string, error) {
+	if c.codex != nil {
+		return c.promptCodex(sessionID, text, images)
+	}
 	var out struct {
 		StopReason string `json:"stopReason"`
 	}
@@ -708,23 +700,11 @@ func (c *acpClient) prompt(sessionID, text string, images ...remotewire.Image) (
 
 // cancel asks the agent to stop the turn.
 func (c *acpClient) cancel(sessionID string) {
+	if c.codex != nil {
+		c.cancelCodex(sessionID)
+		return
+	}
 	_ = c.notify("session/cancel", map[string]string{"sessionId": sessionID})
-}
-
-// pid is the process id, 0 before it starts.
-func (c *acpClient) pid() int {
-	if c == nil || c.cmd == nil || c.cmd.Process == nil {
-		return 0
-	}
-	return c.cmd.Process.Pid
-}
-
-// stderrText is the newest stderr, one line.
-func (c *acpClient) stderrText() string {
-	if c == nil || c.stderr == nil {
-		return ""
-	}
-	return viewkit.FirstLine(c.stderr.String(), 160)
 }
 
 // shortDuration is a wait in the form a notice reads: seconds under a
@@ -737,56 +717,4 @@ func shortDuration(d time.Duration) string {
 		return fmt.Sprintf("%d 秒", int(d.Round(time.Second)/time.Second))
 	}
 	return fmt.Sprintf("%d 毫秒", int(d.Round(time.Millisecond)/time.Millisecond))
-}
-
-// stop closes the connection and the process.
-func (c *acpClient) stop() {
-	if c == nil {
-		return
-	}
-	c.mu.Lock()
-	c.closed = true
-	c.mu.Unlock()
-	_ = c.in.Close()
-	select {
-	case <-c.exited:
-	case <-time.After(3 * time.Second):
-		killTree(c.cmd)
-		select {
-		case <-c.exited:
-		case <-time.After(2 * time.Second):
-		}
-	}
-}
-
-// The app's live ACP processes, so quitting can stop them all.
-var (
-	acpMu      sync.Mutex
-	acpTracked = map[*acpClient]struct{}{}
-)
-
-func trackACP(c *acpClient) {
-	acpMu.Lock()
-	acpTracked[c] = struct{}{}
-	acpMu.Unlock()
-}
-
-func untrackACP(c *acpClient) {
-	acpMu.Lock()
-	delete(acpTracked, c)
-	acpMu.Unlock()
-}
-
-// closeAllACP stops every agent process.
-func closeAllACP() {
-	acpMu.Lock()
-	all := make([]*acpClient, 0, len(acpTracked))
-	for c := range acpTracked {
-		all = append(all, c)
-	}
-	acpTracked = map[*acpClient]struct{}{}
-	acpMu.Unlock()
-	for _, c := range all {
-		c.stop()
-	}
 }

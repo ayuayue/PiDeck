@@ -129,6 +129,7 @@ type delegationPreset struct {
 type delegationCatalog struct {
 	Backends  []string                `json:"backends"`
 	Instances []delegationPreset      `json:"acpInstances"`
+	Native    []delegationPreset      `json:"nativeInstances"`
 	Models    []modelInfo             `json:"cachedPiModels"`
 	Profiles  []orchestration.Profile `json:"profiles"`
 	Limits    string                  `json:"limits"`
@@ -151,7 +152,7 @@ func (a *app) orchestrationServer(s *session) *mcp.Server {
 		engine, store, err := a.orchestration.open()
 		return scope, engine, store, err
 	}
-	mcp.AddTool(server, &mcp.Tool{Name: "orchestration_capabilities", Description: "List saved project execution profiles, configured ACP agent instances, and cached pi models. Does not start or probe agents. Workers use independent sessions and retained Git worktrees. Requires a clean Git project. Agent completion is not code acceptance; root process exit does not certify detached descendants."}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, delegationCatalog, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "orchestration_capabilities", Description: "List saved project execution profiles, native and ACP agent instances, and cached pi models. Requires a clean Git project. Workers use independent sessions and retained Git worktrees."}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, delegationCatalog, error) {
 		scope, _, store, err := access(ctx, false)
 		if err != nil {
 			return nil, delegationCatalog{}, err
@@ -160,13 +161,14 @@ func (a *app) orchestrationServer(s *session) *mcp.Server {
 		if err != nil {
 			return nil, delegationCatalog{}, err
 		}
-		catalog := delegationCatalog{Templates: []string{"parallel_review", "sequential_review", "implement_review"}, Backends: []string{"pi", "acp"}, Models: scope.models, Profiles: profiles, Limits: "4 active or unresolved tasks globally; 2 per project; 32 tasks per parent turn; max 60 minutes per grant. No automatic retries, merge, deletion, recursive delegation, or remote targets. ACP must expose its effective model."}
+		native := nativeCodexPreset()
+		catalog := delegationCatalog{Templates: []string{"parallel_review", "sequential_review", "implement_review"}, Backends: []string{"pi", "native", "acp"}, Native: []delegationPreset{{ID: native.ID, Name: native.Name}}, Models: scope.models, Profiles: profiles, Limits: "4 active or unresolved tasks globally; 2 per project; 32 tasks per parent turn; max 60 minutes per grant. No automatic retries, merge, deletion, recursive delegation, or remote targets. External workers must expose their effective model."}
 		for _, p := range readACPPresetList(a.acpDir()) {
 			catalog.Instances = append(catalog.Instances, delegationPreset{ID: p.ID, Name: p.Name})
 		}
 		return nil, catalog, nil
 	})
-	mcp.AddTool(server, &mcp.Tool{Name: "orchestration_delegate", Description: "Dispatch ONE independent pi RPC or ACP worker. Use a stable requestId for idempotent retries; changing its payload conflicts. selection overrides profile, which overrides project defaults; parent model is NOT inherited. selection.useBackendDefault=true clears inherited model and parameters; do not combine it with explicit model/options. ACP requires backend=acp and instance=an ACP preset ID; model/option IDs are backend-native. Applies and confirms configuration before the first prompt. Returns a task receipt, not completion. All output stays in a retained detached worktree; inspect and verify it before accepting changes."}, func(ctx context.Context, _ *mcp.CallToolRequest, in orchestration.Request) (*mcp.CallToolResult, orchestration.Task, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "orchestration_delegate", Description: "Dispatch ONE independent pi RPC, native or ACP worker. Use a stable requestId for idempotent retries. selection overrides profile, which overrides project defaults. selection.useBackendDefault=true clears inherited model and parameters. For native and ACP, use the corresponding backend and instance from orchestration_capabilities. Applies and confirms configuration before the first prompt. Returns a task receipt. Output stays in a retained detached worktree."}, func(ctx context.Context, _ *mcp.CallToolRequest, in orchestration.Request) (*mcp.CallToolResult, orchestration.Task, error) {
 		scope, engine, store, err := access(ctx, true)
 		if err != nil {
 			return nil, orchestration.Task{}, err

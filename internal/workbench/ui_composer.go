@@ -122,8 +122,8 @@ func composerDivider(cx *core.Scope) core.Node {
 	return core.View{Style: core.Style{Height: core.Pt(1), Margin: core.Symmetric(4, 0)}, StyleFunc: ui.Filled(ui.ColorsOf(cx).Line)}
 }
 
-// composerBackendPicker names where the session runs and lets a blank one
-// change it: its first message fixes the backend its transcript lives in.
+// composerBackendPicker changes empty sessions in place and hands off an
+// existing conversation through a linked session.
 func (a *app) composerBackendPicker(s *session) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
 		choices := a.acpPresetChoices(cx, func() bool {
@@ -132,6 +132,9 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 		})
 		label := func() string {
 			if backendOf(s) == "acp" {
+				if s.acpPreset == codexNativeID {
+					return nativeCodexPreset().Name
+				}
 				if p := acpPresetChoice(choices, s.acpPreset); p != nil {
 					return p.Name
 				}
@@ -140,34 +143,46 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 			return "pi"
 		}
 		icon := func() *core.SVG {
+			if s.acpPreset == codexNativeID {
+				return lucide.Terminal()
+			}
 			if backendOf(s) == "acp" {
 				return lucide.Plug()
 			}
 			return lucide.Terminal()
 		}
+		blocked := func() bool {
+			busy := s.runningSig != nil && s.runningSig.Get()
+			loading := s.File != "" && s.loaded != nil && !s.loaded.Get()
+			return s.orchestrationID != "" || busy || loading
+		}
 		trigger := core.Dynamic(func(cx *core.Scope) core.Node {
 			s.uiSeq.Get()
 			_ = s.turns.Get()
-			locked := a.backendLocked(s)
 			return hintOf(func() string {
 				if a.backendLocked(s) {
-					return apptext.T("后端 · %s（会话开始后不能再换）", label())
+					return apptext.T("切换 Agent · %s", label())
 				}
 				return apptext.T("后端 · %s（点一下换）", label())
-			}, composerChip{Icon: icon, Label: label, Caret: !locked, Disabled: func() bool { return locked }, TestID: "backend-picker", OnPress: func() {
-				if !a.backendLocked(s) {
+			}, composerChip{Icon: icon, Label: label, Caret: true, Disabled: blocked, TestID: "backend-picker", OnPress: func() {
+				if !blocked() {
 					s.backendOpen.Update(func(v bool) bool { return !v })
 				}
 			}}.node())
 		})
 		picker := a.popoverCard(s.backendOpen, core.PlaceTop, core.AlignStart, 268, trigger, func(cx *core.Scope) core.Node {
 			locked := a.backendLocked(s)
+			disabled := blocked()
 			rows := []core.Node{
 				composerPanelTitle(cx, apptext.T("后端")),
-				composerRow(cx, lucide.Terminal, "pi", apptext.T("本机 pi 会话"), backendOf(s) != "acp", locked, func() { a.setBackend(s, "pi", "") }),
-				composerDivider(cx),
-				composerPanelTitle(cx, apptext.T("ACP 智能体")),
+				composerRow(cx, lucide.Terminal, "pi", apptext.T("本机 pi 会话"), backendOf(s) != "acp", disabled, func() { a.chooseSessionAgent(s, nil) }),
 			}
+			if !s.Target.remote() {
+				native := nativeCodexPreset()
+				rows = append(rows, composerRow(cx, lucide.Terminal, native.Name, "codex app-server",
+					s.acpPreset == native.ID, disabled, func() { a.chooseSessionAgent(s, &native) }))
+			}
+			rows = append(rows, composerDivider(cx), composerPanelTitle(cx, apptext.T("ACP 智能体")))
 			var agents []core.Node
 			if choices.Loading() {
 				agents = append(agents, ui.Text(apptext.T("正在读取预设…"), 11, ui.Regular, ui.ColorsOf(cx).Faint))
@@ -175,15 +190,15 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 			for _, p := range acpPresetOptions(choices) {
 				preset := p
 				agents = append(agents, composerRow(cx, lucide.Plug, preset.Name, strings.TrimSpace(preset.Command+" "+strings.Join(preset.Args, " ")),
-					backendOf(s) == "acp" && s.acpPreset == preset.ID, locked, func() {
-						a.switchBackend(s, "acp", preset.ID, func() *acpPreset { return &preset })
+					backendOf(s) == "acp" && s.acpPreset == preset.ID, disabled, func() {
+						a.chooseSessionAgent(s, &preset)
 					}))
 			}
 			rows = append(rows, core.Scroll{Style: core.Style{MaxHeight: core.Pt(220), MinWidth: core.Pt(0)},
 				Children: []core.Node{core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: agents}}})
 			note := apptext.T("发出第一条消息前可以换后端。")
 			if locked {
-				note = apptext.T("这个会话已经开始了：新建会话才能换后端。")
+				note = apptext.T("切换会打开关联会话，并将最近对话放入草稿。")
 			}
 			rows = append(rows, core.Text{Content: note, MaxLines: 2,
 				Style: core.Style{FontSize: 10.5, LineHeight: 15, Padding: core.Symmetric(2, 8)}, StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)})
@@ -191,15 +206,9 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 		}, "backend-menu")
 		picker.Open = func() bool {
 			_ = s.turns.Get()
-			return s.backendOpen.Get() && !a.backendLocked(s)
+			return s.backendOpen.Get() && !blocked()
 		}
-		return core.Dynamic(func(*core.Scope) core.Node {
-			_ = s.turns.Get()
-			if a.backendLocked(s) {
-				return trigger
-			}
-			return picker
-		})
+		return picker
 	})
 }
 

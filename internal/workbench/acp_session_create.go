@@ -10,11 +10,17 @@ func (a *app) newACPSession(ws *workspace, preset acpPreset) *session {
 		a.toast(ui.ToastInfo, "先选一个项目", "ACP 会话要在项目里运行。")
 		return nil
 	}
-	s := a.blankSession("acp-"+newSessionID(), ws, "ACP · "+preset.Name)
+	title := preset.Name
+	if preset.ID != codexNativeID {
+		title = "ACP · " + title
+	}
+	s := a.blankSession("acp-"+newSessionID(), ws, title)
 	s.backend = "acp"
 	s.acpPreset = preset.ID
-	ws.ACPPreset = preset.ID
-	a.saveProjects()
+	if preset.ID != codexNativeID {
+		ws.ACPPreset = preset.ID
+		a.saveProjects()
+	}
 	ws.Sessions.Update(func(ss []*session) []*session { return append([]*session{s}, ss...) })
 	a.addTab(s.ID)
 	a.selectSession(s)

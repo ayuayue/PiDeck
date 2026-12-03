@@ -18,6 +18,7 @@ import (
 )
 
 func TestDesktopWorkflowStartsFromRailAndKeepsHistory(t *testing.T) {
+	installCodexFixture(t)
 	t.Setenv("PIDECK_FAKE_ACP", "1")
 	t.Setenv("PIDECK_FAKE_ACP_UI", "1")
 	t.Setenv("PIDECK_FAKE_ACP_PERMISSION", "1")
@@ -94,6 +95,9 @@ func TestDesktopWorkflowStartsFromRailAndKeepsHistory(t *testing.T) {
 		screen.ScrollIntoView("id:" + selector)
 		screen.Press("id:" + selector)
 		option := "role:option ACP · Workflow Test"
+		if selector == "workflow-reviewer-1" {
+			option = "role:option Codex App Server"
+		}
 		screen.WaitFor(option, 5*time.Second)
 		screen.ScrollIntoView(option)
 		screen.Press(option)
@@ -105,16 +109,27 @@ func TestDesktopWorkflowStartsFromRailAndKeepsHistory(t *testing.T) {
 	if ref.owner != desktopWorkflowOwner || ref.id == "" {
 		t.Fatalf("desktop workflow ref = %+v", ref)
 	}
+	engine, store, err := a.orchestration.open()
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen.WaitUntil(15*time.Second, func() bool {
+		status, err := engine.WorkflowStatus(context.Background(), ref.owner, ref.id)
+		if err != nil || len(status.Tasks) == 0 {
+			return false
+		}
+		native := status.Tasks[0]
+		if native.State.Terminal() && (native.State != orchestration.Completed || !native.Configuration.Confirmed) {
+			t.Fatalf("native reviewer did not complete: %s %s", native.State, native.Error)
+		}
+		return native.State == orchestration.Completed
+	})
 	screen.Press("id:workflow-cancel-run")
 	screen.WaitFor("text:并行评审 · 已取消", 15*time.Second)
 	screen.Press("id:workflow-back-history")
 	screen.WaitFor("id:workflow-run-"+ref.id, 10*time.Second)
 	screen.Press("id:workflow-run-" + ref.id)
 	screen.WaitFor("text:并行评审 · 已取消", 10*time.Second)
-	_, store, err := a.orchestration.open()
-	if err != nil {
-		t.Fatal(err)
-	}
 	runs, err := store.RecentWorkflows(context.Background(), repo, 50)
 	if err != nil || len(runs) != 1 || runs[0].ID != ref.id || runs[0].State != orchestration.Cancelled {
 		t.Fatalf("expected one persistent cancelled workflow, got %+v, err=%v", runs, err)

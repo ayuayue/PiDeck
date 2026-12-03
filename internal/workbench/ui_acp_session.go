@@ -40,8 +40,12 @@ func (a *app) acpBadge(s *session) core.Node {
 			case s.readySig.Get():
 				dot = colors.Up
 			}
+			accessibleLabel := label
+			if s.acpPreset != codexNativeID {
+				accessibleLabel = apptext.T("ACP · %s", label)
+			}
 			chip := core.View{OnPress: func(core.PressEvent) { s.acpModeOpen.Update(func(v bool) bool { return !v }) },
-				Role: core.RoleButton, Label: apptext.T("ACP · %s", label), TestID: "acp-mode-badge",
+				Role: core.RoleButton, Label: accessibleLabel, TestID: "acp-mode-badge",
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: 0,
 					Padding: core.Symmetric(0, 8), CornerRadius: 7, Background: colors.Inset(),
 					Hover: &core.Style{Background: colors.Hover()}},
@@ -57,6 +61,9 @@ func (a *app) acpBadge(s *session) core.Node {
 					ui.Icon(lucide.ChevronDown, 9.5, colors.Faint),
 				}}
 			trigger := hintOf(func() string {
+				if s.acpPreset == codexNativeID {
+					return name
+				}
 				if s.readySig.Get() {
 					return apptext.T("ACP · %s（点一下看模式与启动参数）", name)
 				}

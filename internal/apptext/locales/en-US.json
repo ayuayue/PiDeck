@@ -1,4 +1,8 @@
 {
+  "切换 Agent · %s": "Switch agent · %s",
+  "切换会打开关联会话，并将最近对话放入草稿。": "Switching opens a linked session and adds recent conversation to your draft.",
+  "以下是来自上一会话的背景记录。请根据记录后的请求继续。": "The following is background from the previous session. Continue with the request after it.",
+  "当前请求": "Current request",
   "仅查看": "View only",
   "会话文件过大，无法预览。": "The session file is too large to preview.",
   "此会话只有会话信息可查看。": "Only the session details are available.",

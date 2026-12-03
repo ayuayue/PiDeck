@@ -297,6 +297,9 @@ func (c acpSessionConfig) modeState() acpModeState {
 // answers with. A switch is sent with its declared type: several agents
 // validate the value against that field and reject a bare boolean.
 func (c *acpClient) setConfigOption(sessionID string, option acpConfigOption, value acpConfigValue) ([]acpConfigOption, error) {
+	if c.codex != nil {
+		return c.codex.setOption(sessionID, option.ID, value.text())
+	}
 	params := map[string]any{"sessionId": sessionID, "configId": option.ID, "value": value}
 	if value.isBool() || option.isBool() {
 		params["type"] = "boolean"

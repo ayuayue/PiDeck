@@ -70,6 +70,8 @@ func (a *app) workflowForm(cx *core.Scope, project func() string, draft *workflo
 	})
 	options := func() []ui.Option[string] {
 		out := []ui.Option[string]{{Value: "", Label: apptext.T("pi · 默认模型")}}
+		native := nativeCodexPreset()
+		out = append(out, ui.Option[string]{Value: "native:" + native.ID, Label: native.Name})
 		for _, preset := range acpPresetOptions(presets) {
 			out = append(out, ui.Option[string]{Value: "acp:" + preset.ID, Label: "ACP · " + preset.Name})
 		}
@@ -208,8 +210,8 @@ func (a *app) workflowForm(cx *core.Scope, project func() string, draft *workflo
 func workflowAgentSpec(value string) orchestration.AgentSpec {
 	kind, id, _ := strings.Cut(value, ":")
 	switch kind {
-	case "acp":
-		return orchestration.AgentSpec{Selection: orchestration.Selection{Backend: "acp", Instance: id, UseBackendDefault: true}}
+	case "acp", "native":
+		return orchestration.AgentSpec{Selection: orchestration.Selection{Backend: kind, Instance: id, UseBackendDefault: true}}
 	case "profile":
 		return orchestration.AgentSpec{Profile: id}
 	default:

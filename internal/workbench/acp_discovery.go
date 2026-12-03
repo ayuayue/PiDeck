@@ -27,6 +27,7 @@ type nativeAgentSession struct {
 	name      string
 	source    string
 	path      string
+	launchID  string
 	resumable bool
 }
 
@@ -175,6 +176,9 @@ func mergeNativeSessionRows(previous, added []nativeAgentSession) []nativeAgentS
 		if row.source != "" {
 			old.source, old.path = row.source, row.path
 		}
+		if row.launchID != "" {
+			old.launchID = row.launchID
+		}
 		if row.resumable || old.Title == "" {
 			old.Title = firstNonEmpty(row.Title, old.Title)
 		}
@@ -241,6 +245,13 @@ func scanNativeFiles(reader sessionimport.Source, preset *acpPreset, cwd string)
 		}
 	}
 	found, err := sessionimport.Scan(reader, nil)
+	launchID := ""
+	if reader.Key == "codex" && os.Getenv("PIDECK_V2_IMPORT_CODEX_DIR") == "" &&
+		(preset == nil || preset.Env["CODEX_HOME"] == "" || samePath(preset.Env["CODEX_HOME"], os.Getenv("CODEX_HOME"))) {
+		if _, err := exec.LookPath(nativeCodexPreset().Command); err == nil {
+			launchID = codexNativeID
+		}
+	}
 	rows := make([]nativeAgentSession, 0)
 	for _, row := range found {
 		if !filepath.IsAbs(row.Cwd) || pathKey(row.Cwd) != pathKey(cwd) {
@@ -253,7 +264,7 @@ func scanNativeFiles(reader sessionimport.Source, preset *acpPreset, cwd string)
 		id := nativeSourcePreset(reader.Key)
 		rows = append(rows, nativeAgentSession{PresetID: id, SessionID: row.ID,
 			Cwd: row.Cwd, Title: row.Title, Updated: updated, name: reader.Label,
-			source: reader.Key, path: row.Path, resumable: preset != nil && nativeFileResume(id)})
+			source: reader.Key, path: row.Path, launchID: launchID, resumable: launchID != "" || preset != nil && nativeFileResume(id)})
 	}
 	return rows, err
 }
@@ -323,19 +334,20 @@ func (a *app) openNativeAgentSession(ws *workspace, ref nativeAgentSession) {
 		return
 	}
 	a.closeNativeSessionDiscovery()
+	launchID := firstNonEmpty(ref.launchID, ref.PresetID)
 	if s := a.byID[ref.appID()]; s != nil {
 		a.selectSession(s)
 		return
 	}
 	for _, s := range ws.Sessions.GetUntracked() {
-		if !s.deleting && s.backend == "acp" && s.acpPreset == ref.PresetID && s.acpSID == ref.SessionID {
+		if !s.deleting && s.backend == "acp" && (s.acpPreset == ref.PresetID || s.acpPreset == launchID) && s.acpSID == ref.SessionID {
 			a.selectSession(s)
 			return
 		}
 	}
 	title := firstNonEmpty(strings.TrimSpace(ref.Title), ref.SessionID)
 	s := a.blankSession(ref.appID(), ws, title)
-	s.backend, s.acpPreset, s.acpSID = "acp", ref.PresetID, ref.SessionID
+	s.backend, s.acpPreset, s.acpSID = "acp", launchID, ref.SessionID
 	s.nativeTranscript = ref.path
 	s.nativeTranscriptSource = ref.source
 	if !ref.Updated.IsZero() {

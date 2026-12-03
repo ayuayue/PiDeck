@@ -102,7 +102,24 @@
 - 会话正文按过程折叠：一轮跑完后过程收在「N 个工具调用」的居中摘要行后面，答案常驻其下；展开后只有「中途说过话」才另起一组，连续几条消息的思考与工具调用合在同一组里（组头写明“执行过程 · N 个工具调用 · N 次思考”），正在跑的那组自动展开、其余默认收起（一轮没结束就不收起，除非中途说过话），用户的开合选择按组记忆；正在跑的那组组头另外标出现在在干什么（“正在思考”，或“正在读取文件 readme.md”这类带目标的具体动作，跑完了就只剩计数）；打开的组体最高 `min(640px, 60vh)`，调用多时在组内滚动，不会把答案挤出屏幕
 - 会话正文按 pi 写入的顺序渲染：一条消息里的正文与工具调用谁先谁后就按谁渲染，不再把工具统一提到正文前面；流式回答原地重绘（只有变化的正文重新排版），不再每次增量重建整段消息
 - 输入区：Enter 发送 / Shift+Enter 换行；运行中回车按「发送方式」投递（默认加入当前回合，选了排队则等本轮结束）；空输入时按钮变“停止”
-- 桌面 Agent 编排入口在左侧「更多 → Agent 编排」、本机项目菜单和命令面板。点击「新建工作流」，选择已信任的本机 Git 项目、固定模板和各步骤的执行方式，填写任务提示词后启动。每步可以使用 pi 默认模型、ACP 预设默认配置或项目已有执行预设。「实现与评审」还需逐行填写允许纳入候选提交的仓库相对路径。启动会检查项目是干净的 Git 根目录，无需先打开 pi 会话。
+- 桌面 Agent 编排入口在左侧「更多 → Agent 编排」、本机项目菜单和命令面板。点击「新建工作流」，选择已信任的本机 Git 项目、固定模板和各步骤的执行方式。每步可选择 pi、原生 Codex App Server、ACP Agent 或项目执行预设。「实现与评审」还需逐行填写允许纳入候选提交的仓库相对路径。启动会检查项目是干净的 Git 根目录。
+- 本机 pi、原生 Codex 和声明支持 HTTP MCP 的 ACP Agent 可以在对话的活动轮次内使用编排工具。工作流中的每个步骤运行在独立会话和 Git worktree 中。
+- 从源码运行 `go run ./cmd/pideck workflow start --project .` 可提交同一类工作流。开启桌面「手机与远程」的服务后，将 `PIDECK_ADDR` 设为 `127.0.0.1:<端口>`，`PIDECK_TOKEN` 设为该页的访问令牌。从标准输入传入工作流 JSON，例如：
+
+  ```json
+  {
+    "requestId": "review-readme-1",
+    "template": "parallel_review",
+    "prompt": "Review README.md",
+    "reviewers": [
+      {"selection": {"backend": "native", "instance": "codex-native"}},
+      {"selection": {"backend": "pi"}}
+    ],
+    "summary": {"selection": {"backend": "pi"}}
+  }
+  ```
+
+  启动返回 JSON 回执，包含 `run.id`。用 `go run ./cmd/pideck workflow status --id <run.id>` 查询，或使用 `cancel` 请求取消。重试同一次启动时复用原 `requestId`。构建独立命令可用 `go build ./cmd/pideck`。
 - 编排页按项目显示最近 50 次运行，包括桌面和 pi 发起的固定工作流。打开一条记录可查看基线提交、各步骤的依赖、状态、模型和结果，已发现的 worker 会话可直接打开。「取消工作流」会请求停止运行中的 worker，并取消仍在等待的步骤。关闭页面后，已启动的运行继续执行。
 - 委派任务：pi 主会话可调用 `orchestration_*` 工具把一项工作交给独立的 pi RPC 或 ACP worker（要求可信的本机 Git 项目、干净检出，且当前轮次仍在运行）。派工返回任务 ID，可查询、限时等待或取消；模型与参数在首条消息前应用并核对，显式选择不符即失败，不会静默降级。每个任务使用独立的 Git worktree，结果保留在独立工作区，不自动合并到用户分支或删除工作区；委派出来的会话在侧栏可查看，但不能从聊天界面发送消息或改模型。应用重启时未结束的任务标为结果未知，不会重放 prompt。
 - 使用委派：在 pi 对话里说明要交给哪个 ACP 预设、哪款模型及参数，或让 pi 先查询 `orchestration_capabilities` 后选择。`orchestration_profile_save` 可保存项目级执行预设，单次 `selection` 覆盖预设；`useBackendDefault` 显式使用后端默认。每个项目最多 2 个活动或结果未知的任务，全局最多 4 个；取消请求与实际停止分开记录，停止回执只证明宿主观察到根进程退出。结果未知会保留名额，当前没有自动释放或自动重试入口。
@@ -227,6 +244,7 @@
   对不上（压缩过或正在跑）才回退
 - **外部 Agent 会话**。展开本机项目并点击侧栏的「外部 Agent 会话」。PiDeck 会按项目目录扫描 Codex CLI、Claude Code、CodeBuddy、Qoder、Cursor、Kimi Code、Kimi Work、MiniMax、ZCode、OpenCode 和 WorkBuddy 的本地历史，也会查询已安装且提供 ACP 会话列表的 Agent，包含自定义预设。Antigravity 需要在 CLI 登录。
   能恢复原会话的条目可直接续聊，续聊前需信任项目。标为「仅查看」的条目可打开本地历史摘要。Agent 仅提供列表时，点开可查看会话信息。重复打开可续聊的会话会复用原条目。
+- 已安装 Codex CLI 时，默认账户的 Codex 历史可通过原生 App Server 续聊。已有会话空闲时，从输入框的 Agent 菜单切换到另一 Agent 会打开关联会话。近期提问、回复和当前草稿会出现在新输入框里，发送前可编辑。
 - 导入会话（欢迎页「导入会话」、命令面板「导入会话…」，或项目右键「导入会话…」）：一个对话框扫遍
   Claude Code / Qoder / Codex CLI / Cursor / Kimi Code / Kimi Work / MiniMax / ZCode / OpenCode /
   WorkBuddy / CodeBuddy 的会话库，**每个来源一个 tab**（外加「全部」），各自勾选、各自导入，不混在一起；

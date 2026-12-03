@@ -35,6 +35,7 @@ const (
 // tab keeps the transcript and the draft, reopening it reattaches to the
 // session file.
 type session struct {
+	codexLaunch codexLaunchSettings
 	deleting    bool   // the owning store is moving this session to its trash
 	deleteReady func() // a confirmed deletion waiting for startup to settle
 	stopDraft   func()
