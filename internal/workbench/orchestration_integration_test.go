@@ -246,6 +246,81 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 		t.Fatal("MCP status lost structured candidate-bound review")
 	}
 
+	// Acceptance has its own human gate. Tool retries may observe receipts but
+	// cannot provide an approval or silently repeat a Git write.
+	accept := func(run orchestration.WorkflowStatus, request, decision string) (*mcp.CallToolResult, bool) {
+		t.Helper()
+		acceptCtx, stop := context.WithCancel(ctx)
+		defer stop()
+		type reply struct {
+			result *mcp.CallToolResult
+			err    error
+		}
+		done := make(chan reply, 1)
+		go func() {
+			result, err := cs.CallTool(acceptCtx, &mcp.CallToolParams{Name: "orchestration_workflow_accept", Arguments: acceptanceRequest{ID: run.Run.ID, RequestID: request}})
+			done <- reply{result, err}
+		}()
+		var received reply
+		answered := false
+		screen.WaitUntil(10*time.Second, func() bool {
+			screen.Post(func() {
+				if ask := parent.showingAsk(); ask != nil && strings.HasPrefix(ask.ID, "acceptance-") {
+					answered = true
+					if !strings.Contains(ask.Message, run.Tasks[0].Artifact.Commit) || !strings.Contains(ask.Message, orchestration.AcceptanceRef(run.Run.ID)) || !strings.Contains(ask.Message, "source.txt") || !strings.Contains(ask.Message, "git diff --check") {
+						t.Error("approval omitted candidate, target, diff or check coverage")
+					}
+					if decision == "cancel" {
+						stop()
+						return
+					}
+					value := apptext.T("拒绝")
+					if decision == "approve" {
+						value = apptext.T("接纳到新分支")
+					}
+					a.chooseAskOption(parent, ask, askOption{Value: value})
+				}
+			})
+			screen.Settle()
+			select {
+			case received = <-done:
+				return true
+			default:
+				return false
+			}
+		})
+		if decision != "cancel" && received.err != nil {
+			t.Fatal(received.err)
+		}
+		screen.Settle()
+		return received.result, answered
+	}
+	for _, decision := range []string{"deny", "cancel"} {
+		result, answered := accept(codeRun, "accept-"+decision, decision)
+		if !answered || (decision == "deny" && (result == nil || !result.IsError)) {
+			t.Fatal("acceptance bypassed human refusal")
+		}
+		durable := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: codeRun.Run.ID}))
+		if durable.Run.Acceptance != nil || candidateTestGit(t, repo, "for-each-ref", "--format=%(refname)", orchestration.AcceptanceRef(codeRun.Run.ID)) != "" {
+			t.Fatal("refusal/cancellation wrote an intent or ref")
+		}
+	}
+	accepted, answered := accept(codeRun, "accept-stable", "approve")
+	if !answered || accepted == nil || accepted.IsError {
+		data, _ := json.Marshal(accepted)
+		t.Fatalf("acceptance failed: %s", data)
+	}
+	durableAccepted := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: codeRun.Run.ID}))
+	if durableAccepted.Run.Acceptance == nil || durableAccepted.Run.Acceptance.State != "published" || candidateTestGit(t, repo, "rev-parse", orchestration.AcceptanceRef(codeRun.Run.ID)) != artifact.Commit {
+		t.Fatal("acceptance lost durable receipt or created wrong branch")
+	}
+	if retry, asked := accept(codeRun, "accept-stable", "approve"); asked || retry == nil || retry.IsError {
+		t.Fatal("acceptance retry asked again or failed")
+	}
+	if conflict, asked := accept(codeRun, "different-request", "approve"); asked || conflict == nil || !conflict.IsError {
+		t.Fatal("acceptance request conflict was not enforced")
+	}
+
 	// A normally exiting ACP reviewer may reject the candidate. A successful
 	// summary must not erase that semantic failure in MCP or durable status.
 	t.Setenv("PIDECK_FAKE_ACP_REVIEW_REJECT", "1")
@@ -266,6 +341,10 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 	}
 	if original, readErr := os.ReadFile(filepath.Join(repo, "source.txt")); readErr != nil || string(original) != "original" {
 		t.Fatal("rejected coding workflow changed the parent checkout")
+	}
+
+	if result, asked := accept(rejectedRun, "reject-candidate", "approve"); asked || result == nil || !result.IsError {
+		t.Fatal("rejected review reached acceptance approval")
 	}
 
 	// Select only IDs from the local registry. Each verifier waits on the real
@@ -321,6 +400,45 @@ func TestDelegationMCPRunsConfiguredACPWorker(t *testing.T) {
 			}
 		} else if checked.Run.State != orchestration.Failed || verify.State != orchestration.Failed || checked.Tasks[2].State != orchestration.Blocked || checked.Tasks[3].State != orchestration.Completed {
 			t.Fatalf("failed/denied check did not gate review: %+v", checked)
+		}
+		if outcome == "pass" {
+			// Simulate a crash after the durable approval but before a receipt.
+			// A missing ref remains unknown; a matching ref may be reconciled.
+			e, _, _ := a.orchestration.open()
+			proposal, _, prepErr := prepareAcceptance(ctx, checked)
+			if prepErr != nil {
+				t.Fatal(prepErr)
+			}
+			intent, created, beginErr := e.BeginAcceptance(ctx, parent.ID, checked.Run.ID, "recover-accept", checked.Run.Revision, proposal)
+			if beginErr != nil || !created {
+				t.Fatalf("intent: %+v %v", intent, beginErr)
+			}
+			if result, asked := accept(checked, "recover-accept", "approve"); asked || result == nil || result.IsError {
+				t.Fatal("unknown acceptance did not reconcile")
+			}
+			if candidateTestGit(t, repo, "for-each-ref", "--format=%(refname)", proposal.TargetRef) != "" {
+				t.Fatal("retry replayed missing publication")
+			}
+			unknown := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+			if unknown.Run.Acceptance.State != "outcome_unknown" {
+				t.Fatal("missing ref was falsely confirmed")
+			}
+			candidateTestGit(t, repo, "update-ref", proposal.TargetRef, proposal.HeadCommit)
+			if result, asked := accept(checked, "recover-accept", "approve"); asked || result == nil || result.IsError {
+				t.Fatal("mismatched publication did not return unknown")
+			}
+			mismatch := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+			if mismatch.Run.Acceptance.State != "outcome_unknown" || candidateTestGit(t, repo, "rev-parse", proposal.TargetRef) != proposal.HeadCommit {
+				t.Fatal("retry overwrote a mismatched reference")
+			}
+			candidateTestGit(t, repo, "update-ref", proposal.TargetRef, proposal.Artifact.Commit)
+			if result, asked := accept(checked, "recover-accept", "approve"); asked || result == nil || result.IsError {
+				t.Fatal("existing publication did not reconcile")
+			}
+			confirmed := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
+			if confirmed.Run.Acceptance.State != "published" {
+				t.Fatal("matching ref receipt not persisted")
+			}
 		}
 		durable := decodeWorkflow(call("orchestration_workflow_status", delegationID{ID: checked.Run.ID}))
 		if durable.Tasks[1].Check.Hash() != check.Hash() || (outcome == "deny" && durable.Tasks[1].CheckApproval != nil) || (outcome != "deny" && outcome != "cancel" && durable.Tasks[1].CheckResult == nil) {

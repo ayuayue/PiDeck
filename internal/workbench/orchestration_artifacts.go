@@ -32,6 +32,10 @@ func (b *candidateOutput) Write(p []byte) (int, error) {
 type candidateGit struct{ project, workspace, index string }
 
 func (g candidateGit) run(ctx context.Context, args ...string) (string, error) {
+	return g.runInput(ctx, "", args...)
+}
+
+func (g candidateGit) runInput(ctx context.Context, input string, args ...string) (string, error) {
 	commandCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cwd := g.project
@@ -39,6 +43,7 @@ func (g candidateGit) run(ctx context.Context, args ...string) (string, error) {
 		cwd = g.workspace
 	}
 	cmd := gitCommand(commandCtx, target{}, cwd, args...)
+	cmd.Stdin = strings.NewReader(input)
 	// A private index must never inherit an unrelated caller's Git repository.
 	var env []string
 	for _, v := range cmd.Env {

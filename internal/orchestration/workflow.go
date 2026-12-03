@@ -58,6 +58,7 @@ type Workflow struct {
 	UpdatedAt  time.Time      `json:"updatedAt"`
 	Deadline   time.Time      `json:"deadline"`
 	Error      string         `json:"error,omitempty"`
+	Acceptance *Acceptance    `json:"acceptance,omitempty"`
 }
 type WorkflowStatus struct {
 	Run   Workflow `json:"run"`
