@@ -3,9 +3,9 @@
 // marks of the editors the app opens files with, for the menu that picks
 // one.
 //
-// The marks are the monochrome variants of the AI Logo collection, copied
-// unmodified into svg/: plain paths in currentColor. Known brands use their
-// representative brand color; other marks inherit the row's color. A name the
+// The marks are variants of the AI Logo collection, copied unmodified into
+// svg/. CodeBuddy keeps its original gradient and white silhouette; monochrome
+// marks use their representative brand color or inherit the row's color. A name the
 // set does not know draws nothing, which keeps a row's alignment whether or
 // not its brand is known.
 //
@@ -73,7 +73,6 @@ var brandColors = map[string]uint32{
 	"claudecode":       0xd97757,
 	"cline":            0x22a06b,
 	"cloudflare":       0xf38020,
-	"codebuddy":        0x18b7a4,
 	"codex":            0x10a37f,
 	"copilot":          0x8a4fff,
 	"cursor":           0x536471,
@@ -212,8 +211,9 @@ func Model(model, provider string) string {
 // none: a caller that puts it in its own row keeps the row's alignment.
 func SVG(hint string) *core.SVG { return lookup(ID(hint)) }
 
-// Mark draws the mark hint resolves to, size points square in tint, or nothing
-// when the set has no such mark.
+// Mark draws the mark hint resolves to, size points square, preserving authored
+// colors and using the brand color or tint for currentColor, or nothing when
+// the set has no such mark.
 func Mark(hint string, size core.Points, tint func() core.Color) core.Node {
 	id := ID(hint)
 	svg := lookup(id)

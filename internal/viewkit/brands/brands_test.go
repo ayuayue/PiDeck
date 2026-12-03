@@ -131,7 +131,6 @@ func TestMarkUsesBrandColor(t *testing.T) {
 		hint string
 		want core.Color
 	}{
-		{hint: "codebuddy", want: core.RGB(0x18b7a4)},
 		{hint: "codex-native", want: core.RGB(0x10a37f)},
 		{hint: "claude", want: core.RGB(0xd97757)},
 	} {
@@ -141,6 +140,28 @@ func TestMarkUsesBrandColor(t *testing.T) {
 		}
 		if got := node.StyleFunc().Color; got != test.want {
 			t.Errorf("Mark(%q) color = %#x, want %#x", test.hint, got, test.want)
+		}
+	}
+}
+
+func TestCodeBuddyPreservesOriginalColors(t *testing.T) {
+	for _, tint := range []core.Color{core.RGB(0x777777), core.RGB(0xeeeeee)} {
+		node := Mark("codebuddy", 12, func() core.Color { return tint }).(core.Icon)
+		drawing := core.NewDrawing(core.ApproxTextEngine{})
+		node.SVG.Draw(drawing, core.Size{Width: 12, Height: 12}, node.StyleFunc().Color)
+		gradient, white := false, false
+		for _, op := range drawing.Ops {
+			if op.Color == tint || op.Color == core.RGB(0x18b7a4) {
+				t.Errorf("CodeBuddy uses a substitute tint %#x", op.Color)
+			}
+			white = white || op.Color == core.RGB(0xffffff)
+			if g := op.Gradient; g != nil && g.Radial && len(g.Stops) == 2 {
+				gradient = g.Stops[0].Color == core.RGB(0x2ea99d) &&
+					g.Stops[1].Color == core.RGB(0x6c4dff)
+			}
+		}
+		if !gradient || !white {
+			t.Errorf("CodeBuddy lost its original gradient or white mark: gradient=%v white=%v", gradient, white)
 		}
 	}
 }

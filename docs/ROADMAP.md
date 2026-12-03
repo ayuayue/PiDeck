@@ -1,5 +1,7 @@
 # PiDeck 路线图
 
+2026-12-03 修复会话 Agent 标记中的 CodeBuddy 配色：使用上游原始的紫青渐变底板与白色图形，替换单色轮廓染色；浅深外观保留品牌原色。
+
 2026-12-03 修复 Windows 安装 Tailcat 或 ACP CLI 后重新检测仍显示未安装的问题。检测和新启动的外部 Agent、npm 安装进程读取当前系统和用户 PATH，Tailcat 增加 WinGet 安装目录查找。ACP 预设管理提供「重新检测」入口。
 
 目标：在保持「一个 Go 二进制、无 Electron」的前提下，以 NSGo 原生方式对齐原 PiDeck 的核心使用体验，

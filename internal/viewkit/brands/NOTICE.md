@@ -2,10 +2,13 @@
 
 ## The marks
 
-Every file in `svg/` is a monochrome variant copied unmodified from
+The files in `svg/` are copied unmodified from
 [AI Logo](https://github.com/yldm-tech/ai-logo) (release line of the
 `@yldm-tech/ai-logo` packages, the archive `nsgo/icons.zip`), which is MIT
-licensed under the copyright notice in [LICENSE](LICENSE). AI Logo is a fork
+licensed under the copyright notice in [LICENSE](LICENSE). Most are monochrome;
+`codebuddy.svg` is the original color variant from
+[`@yldm-tech/ai-logo-static-svg@1.21.0`](https://cdn.jsdelivr.net/npm/@yldm-tech/ai-logo-static-svg@1.21.0/icons/codebuddy-color.svg),
+retaining its gradient background and white mark. AI Logo is a fork
 of [lobe-icons](https://github.com/lobehub/lobe-icons) by LobeHub, MIT
 licensed, Copyright (c) 2023 LobeHub; the AI and LLM marks came from it.
 
