@@ -35,12 +35,21 @@ App 扫码优先使用系统相机实时识别；不支持时可拍照或从相�
 | --- | --- | --- |
 | 局域网 | App / Web | 电脑与客户端网络互通，直接访问远程端口；HTTP + 令牌 |
 | Tailscale / EasyTier | App / Web | 双方已加入虚拟网络；使用设置页检测或手动填写的虚拟 IP |
+| Tailcat | Web / App | 电脑启动隧道，访问设备运行 Tailcat 本机端口转发 |
 | 中继 | Android / iOS App | 电脑主动连接中继，手机扫描配对链接；无需额外虚拟网卡 |
 | 自定义公网地址 | App / Web | 已通过 Tunnel、frp 或反向代理暴露桌面服务；建议使用 HTTPS |
 
 中继只转发字节，桌面与手机在隧道里再建立 TLS，手机按配对链接的指纹固定证书。Web 浏览器不能使用这一原始套接字中继；跨网访问需采用虚拟网络或可访问的 HTTPS 地址。
 
 设置中的「中继地址」可测试连接和恢复默认；Worker 的 HTTPS 地址会转换为 WSS 并补齐隧道路径。自建步骤见[Cloudflare Worker](../infra/relay-worker/README.md)或[公网接入指南](remote-self-host.md)。自定义公网地址只使用域名和端口，反向代理应转发到服务根路径。
+
+### 使用 Tailcat
+
+1. 在电脑上打开「设置 → 手机与远程 → Tailcat」。页面会检测本机 CLI。未检测到时，点击「安装说明」，安装后点击「重新检测」。如果刚把 Tailcat 加入 `PATH`，重启 PiDeck 后再检测。[Tailcat 官方安装说明](https://github.com/tailscale/tailcat/blob/main/INSTALL.md)
+2. 在电脑上开启「允许手机连接」，再点击「启动隧道」。PiDeck 只转发当前远程服务的端口。停止隧道、关闭远程服务、修改端口或退出 PiDeck 会结束当前连接。重启隧道后重新复制连接命令。
+3. 在访问设备上也安装 Tailcat。复制并执行 PiDeck 给出的连接命令，保持终端开启。转发监听在访问设备的 `127.0.0.1:18787`。桌面构建随附 Web 页面时，在同一设备的浏览器打开复制的链接。也可以把该链接粘贴到同一设备的 PiDeck App 连接页。
+
+连接命令带有 Tailcat 地址，浏览器链接带有 PiDeck 访问令牌。通过私密渠道分享这两项。Tailcat 通过 DERP 建立初始连接，网络允许时切换为点对点直连。官方公共中继限速，且没有可用性承诺。[Tailcat 连接机制与稳定性](https://github.com/tailscale/tailcat#stability)
 
 ### 令牌与断开
 

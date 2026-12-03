@@ -180,6 +180,7 @@ func (a *app) loadSettingsSection(id string) {
 	case "remote":
 		if a.remote != nil {
 			a.remote.refresh()
+			a.remote.detectTailcat()
 		}
 	case "models":
 		// The built-in account's balance is a network read, so it refreshes

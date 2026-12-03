@@ -67,8 +67,9 @@ type remoteView struct {
 
 // remoteHost owns the HTTP server, the token and the network scan.
 type remoteHost struct {
-	app   *app
-	state *core.Signal[remoteView]
+	app     *app
+	state   *core.Signal[remoteView]
+	tailcat remoteTailcat
 
 	mu        sync.Mutex
 	srv       *http.Server
@@ -125,7 +126,8 @@ func newRemoteHost(a *app) *remoteHost {
 		}
 	}
 	return &remoteHost{
-		app: a,
+		app:     a,
+		tailcat: remoteTailcat{view: core.NewSignal(a.cx, tailcatView{})},
 		state: core.NewSignalFunc(a.cx, remoteView{
 			Enabled: a.cfg.RemoteEnabled, Port: port, Token: a.cfg.RemoteToken,
 			RelayOn: a.cfg.RemoteRelay,
@@ -322,8 +324,13 @@ func (h *remoteHost) start() {
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
 			h.app.cx.Post(func() {
 				h.mu.Lock()
+				if h.srv != srv {
+					h.mu.Unlock()
+					return
+				}
 				h.running, h.err = false, err.Error()
 				h.mu.Unlock()
+				h.stopTailcat()
 				h.publish()
 			})
 		}
@@ -333,6 +340,7 @@ func (h *remoteHost) start() {
 
 // stop closes the listening socket and every phone connection.
 func (h *remoteHost) stop() {
+	h.stopTailcat()
 	h.mu.Lock()
 	srv := h.srv
 	h.srv = nil
@@ -346,6 +354,9 @@ func (h *remoteHost) stop() {
 
 // close ends the server without touching the UI, for the app's end.
 func (h *remoteHost) close() {
+	if h.tailcat.run != nil {
+		h.tailcat.run.cancel()
+	}
 	h.stopRelay()
 	h.stopTokenRotation()
 	h.mu.Lock()

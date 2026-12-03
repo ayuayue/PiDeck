@@ -287,6 +287,7 @@ func (a *app) settingsRemote() core.Node {
 								OnPress: func() { a.cx.OpenURL(selfHostDocsURL, nil) }},
 						}},
 					),
+					setGroup("Tailcat", a.remoteTailcatSetup(st.Running)),
 					setGroup("自定义公网地址",
 						core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 6, Padding: core.Symmetric(4, 2)}, Children: []core.Node{
 							core.View{Style: core.Style{FlexGrow: 1, MinWidth: core.Pt(0)}, Children: []core.Node{publicInput.Place()}},
