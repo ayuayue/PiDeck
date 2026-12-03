@@ -225,9 +225,8 @@
 - 加载占位：项目历史与项目会话数量在读取时显示 pulse 骨架；打开历史会话时先把会话文件读到正文里
   （解析按大小+修改时间缓存，会话变长只读新尾部），pi 起来后消息数一致就不再取 `get_messages`，
   对不上（压缩过或正在跑）才回退
-- **外部 Agent 会话**：展开本机项目，在侧栏点击「外部 Agent 会话」即可扫描这个目录下的 Codex CLI、Claude Code、CodeBuddy 和 Google Antigravity 会话。
-  点一条打开并用原 Agent 续聊。Codex、Claude Code 和 CodeBuddy 优先预览本地历史，Antigravity 通过 `agy acp` 列出并加载历史，需要先在 CLI 登录。
-  PiDeck 保存原会话 ID 和自己的显示记录，重复打开会复用同一个条目。续聊需要项目已信任，原会话恢复失败时可按提示处理后重试。
+- **外部 Agent 会话**。展开本机项目并点击侧栏的「外部 Agent 会话」。PiDeck 会按项目目录扫描 Codex CLI、Claude Code、CodeBuddy、Qoder、Cursor、Kimi Code、Kimi Work、MiniMax、ZCode、OpenCode 和 WorkBuddy 的本地历史，也会查询已安装且提供 ACP 会话列表的 Agent，包含自定义预设。Antigravity 需要在 CLI 登录。
+  能恢复原会话的条目可直接续聊，续聊前需信任项目。标为「仅查看」的条目可打开本地历史摘要。Agent 仅提供列表时，点开可查看会话信息。重复打开可续聊的会话会复用原条目。
 - 导入会话（欢迎页「导入会话」、命令面板「导入会话…」，或项目右键「导入会话…」）：一个对话框扫遍
   Claude Code / Qoder / Codex CLI / Cursor / Kimi Code / Kimi Work / MiniMax / ZCode / OpenCode /
   WorkBuddy / CodeBuddy 的会话库，**每个来源一个 tab**（外加「全部」），各自勾选、各自导入，不混在一起；

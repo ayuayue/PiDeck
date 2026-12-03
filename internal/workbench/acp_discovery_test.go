@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/nsgotest"
 	"github.com/nsgo-dev/nsgo/ui/chat"
+
+	"example.com/pideck/internal/sessionimport"
 )
 
 func TestNativeAgentSessionOpensFromProject(t *testing.T) {
@@ -31,12 +34,21 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 	}
 	writeNativeSessionFixture(t, filepath.Join(home, "config.json"), string(cfg))
 
-	var presets []acpPreset
-	for _, id := range nativeSessionPresets {
-		presets = append(presets, acpPreset{ID: id, Name: id, Command: os.Args[0],
-			Args: []string{"-test.run=^TestFakeNativeAgentSession$"},
-			Env:  map[string]string{"PIDECK_NATIVE_FIXTURE": id},
-		})
+	agents := []string{"codex", "claude", "codebuddy", "antigravity", "other-agent"}
+	presets := acpPresets()
+	for i := range presets {
+		presets[i].Command = filepath.Join(home, "missing-cli")
+	}
+	presets = append(presets, acpPreset{ID: "other-agent", Name: "Other Agent"},
+		acpPreset{ID: "list-only", Name: "List Only"})
+	for i := range presets {
+		id := presets[i].ID
+		if !slices.Contains(agents, id) && id != "list-only" {
+			continue
+		}
+		presets[i].Command = os.Args[0]
+		presets[i].Args = []string{"-test.run=^TestFakeNativeAgentSession$"}
+		presets[i].Env = map[string]string{"PIDECK_NATIVE_FIXTURE": id}
 	}
 	presetData, err := json.Marshal(acpPresetFile{Presets: presets})
 	if err != nil {
@@ -44,7 +56,11 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 	}
 	writeNativeSessionFixture(t, filepath.Join(home, "acp", "fixtures.json"), string(presetData))
 
-	for _, id := range []string{"codex", "claude", "codebuddy"} {
+	empty := t.TempDir()
+	for _, source := range sessionimport.Sources {
+		t.Setenv("PIDECK_V2_IMPORT_"+strings.ToUpper(source.Key)+"_DIR", empty)
+	}
+	for _, id := range []string{"codex", "claude", "codebuddy", "workbuddy"} {
 		root := t.TempDir()
 		t.Setenv("PIDECK_V2_IMPORT_"+strings.ToUpper(id)+"_DIR", root)
 		for _, cwd := range []string{project, elsewhere} {
@@ -64,7 +80,7 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 			case "claude":
 				body = fmt.Sprintf(`{"type":"user","sessionId":%q,"cwd":%q,"uuid":"u1","timestamp":%q,"message":{"role":"user","content":%q}}`,
 					sid, filepath.ToSlash(cwd), at, sid)
-			case "codebuddy":
+			case "codebuddy", "workbuddy":
 				filename = filepath.Join("project", filename)
 				body = fmt.Sprintf(`{"type":"message","sessionId":%q,"cwd":%q,"timestamp":%q,"role":"user","content":%q}`,
 					sid, filepath.ToSlash(cwd), at, sid)
@@ -96,7 +112,7 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 		screen.WaitFor("id:native-sessions-dialog", 5*time.Second)
 		screen.WaitUntil(10*time.Second, func() bool {
 			snapshot := a.nativeDiscovery.GetUntracked()
-			return snapshot.pending == 0 && len(snapshot.rows) == 5 && len(screen.Query("id:native-session-row")) == 5
+			return snapshot.pending == 0 && len(snapshot.rows) == 8 && len(screen.Query("id:native-session-row")) == 8
 		})
 		screen.Type("id:native-sessions-search", sid)
 		screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:native-session-row")) == 1 })
@@ -108,10 +124,10 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 		return s
 	}
 
-	for _, id := range nativeSessionPresets {
+	for _, id := range agents {
 		s := open(id, id+"-original")
 		screen.WaitUntil(10*time.Second, func() bool { return len(s.turns.GetUntracked()) == 1 })
-		if id != "antigravity" && s.hasAgent() {
+		if nativeFileResume(id) && s.hasAgent() {
 			t.Fatalf("%s preview started an agent", id)
 		}
 		if preview := s.turns.GetUntracked()[0].Prompt; preview != id+"-original" {
@@ -136,13 +152,51 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 		t.Fatalf("failed load changed binding or hid the reason: %q %q", unavailable.acpSID, unavailable.notice.Get())
 	}
 	reopened := open("codex", "codex-original")
-	if len(ws.Sessions.GetUntracked()) != 5 || reopened.acpSID != "codex-original" {
+	if len(ws.Sessions.GetUntracked()) != 6 || reopened.acpSID != "codex-original" {
 		t.Fatal("reopening duplicated the original conversation")
 	}
 	acpArchiveWrites.Wait()
 	arch, ok := readACPArchiveFile(filepath.Join(a.acpArchiveDir(), archiveName(reopened.ID)))
 	if !ok || arch.ACPSessionID != reopened.acpSID || arch.Preset != "codex" || arch.Cwd != project {
 		t.Fatalf("archive did not retain the provider binding: %+v", arch)
+	}
+	screen.Press("id:project-native-sessions")
+	screen.WaitFor("id:native-sessions-dialog", 5*time.Second)
+	screen.WaitUntil(10*time.Second, func() bool {
+		return a.nativeDiscovery.GetUntracked().pending == 0
+	})
+	screen.Type("id:native-sessions-search", "WorkBuddy")
+	screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:native-session-row")) == 1 })
+	screen.Press("id:native-session-row")
+	screen.WaitUntil(5*time.Second, func() bool {
+		p := a.nativeDiscovery.GetUntracked().preview
+		return p != nil && p.text == "workbuddy-original"
+	})
+	screen.WaitFor("id:native-preview-text", 5*time.Second)
+	if len(ws.Sessions.GetUntracked()) != 6 || a.active() != reopened {
+		t.Fatal("preview created a session or replaced the active conversation")
+	}
+	screen.Press("id:native-preview-back")
+	screen.WaitFor("id:native-session-row", 5*time.Second)
+	screen.Post(func() { a.nativeDiscoveryQuery.Set("list-only-original") })
+	screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:native-session-row")) == 1 })
+	screen.Press("id:native-session-row")
+	screen.WaitFor("id:native-preview-text", 5*time.Second)
+	preview := a.nativeDiscovery.GetUntracked().preview
+	if preview == nil || preview.ref.SessionID != "list-only-original" || preview.ref.resumable || preview.loading {
+		t.Fatalf("list-only session was not available as metadata: %+v", preview)
+	}
+}
+
+func TestNativeAgentSessionMergesFileAndProtocolResults(t *testing.T) {
+	local := nativeAgentSession{PresetID: "opencode", SessionID: "original", source: "opencode", path: "opencode.db#original", Title: "Local title"}
+	listed := nativeAgentSession{PresetID: "opencode", SessionID: "original", name: "OpenCode", Title: "Live title", resumable: true}
+	for _, order := range [][2]nativeAgentSession{{local, listed}, {listed, local}} {
+		rows := mergeNativeSessionRows(order[:1], order[1:])
+		if len(rows) != 1 || !rows[0].resumable || rows[0].Title != listed.Title || rows[0].path != local.path ||
+			rows[0].source != local.source || rows[0].name != listed.name {
+			t.Fatalf("merge lost provider binding or local preview: %+v", rows)
+		}
 	}
 }
 
@@ -184,7 +238,7 @@ func TestFakeNativeAgentSession(t *testing.T) {
 		switch request.Method {
 		case "initialize":
 			reply["result"] = map[string]any{"protocolVersion": 1,
-				"agentCapabilities": map[string]any{"loadSession": true,
+				"agentCapabilities": map[string]any{"loadSession": provider != "list-only",
 					"sessionCapabilities": map[string]any{"list": map[string]any{}}}}
 		case "session/list":
 			if params.Cursor == "" {

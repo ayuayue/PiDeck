@@ -7,12 +7,12 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
-	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/sessionimport"
 )
 
@@ -24,13 +24,22 @@ type nativeAgentSession struct {
 	Cwd       string    `json:"cwd"`
 	Title     string    `json:"title"`
 	Updated   time.Time `json:"updatedAt"`
+	name      string
+	source    string
 	path      string
+	resumable bool
 }
 
 const nativeAgentSessionPrefix = "acp-native-"
 
 func (n nativeAgentSession) appID() string {
-	return fmt.Sprintf("%s%s-%x", nativeAgentSessionPrefix, n.PresetID, sha256.Sum256([]byte(n.SessionID)))
+	preset := n.PresetID
+	if strings.ContainsFunc(preset, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	}) || len(preset) > 50 {
+		preset = fmt.Sprintf("%x", sha256.Sum256([]byte(preset)))
+	}
+	return fmt.Sprintf("%s%s-%x", nativeAgentSessionPrefix, preset, sha256.Sum256([]byte(n.SessionID)))
 }
 
 func (s *session) nativeAgentSession() bool {
@@ -42,9 +51,24 @@ type nativeSessionDiscovery struct {
 	rows    []nativeAgentSession
 	pending int
 	errors  []string
+	preview *nativeSessionPreview
 }
 
-var nativeSessionPresets = [...]string{"codex", "claude", "codebuddy", "antigravity"}
+func nativeFileResume(presetID string) bool {
+	switch presetID {
+	case "codex", "claude", "codebuddy":
+		return true
+	default:
+		return false
+	}
+}
+
+func nativeSourcePreset(source string) string {
+	if source == "cursor" {
+		return "cursor-agent"
+	}
+	return source
+}
 
 func (a *app) discoverNativeSessions(ws *workspace) {
 	if ws == nil || ws.Target.remote() || ws.Chat || a.st == nil {
@@ -55,40 +79,124 @@ func (a *app) discoverNativeSessions(ws *workspace) {
 	}
 	ctx, cancel := context.WithCancel(a.lifetime)
 	a.nativeDiscoveryCancel = cancel
-	a.nativeDiscovery.Set(nativeSessionDiscovery{project: ws, pending: len(nativeSessionPresets)})
+	a.nativeDiscovery.Set(nativeSessionDiscovery{project: ws, pending: 1})
 	a.nativeDiscoveryQuery.Set("")
 	a.nativeDiscoveryLimit.Set(projectSessionStep)
 	dir, cwd := a.acpDir(), ws.Path
 	go func() {
 		presets := readACPPresetList(dir)
-		for _, id := range nativeSessionPresets {
+		var agents []acpPreset
+		for _, preset := range presets {
+			if !nativeFileResume(preset.ID) {
+				if command, ok := nativeDiscoveryCommand(preset); ok {
+					agents = append(agents, command)
+				}
+			}
+		}
+		a.cx.Post(func() {
+			if ctx.Err() == nil {
+				state := a.nativeDiscovery.GetUntracked()
+				state.pending = len(sessionimport.Sources) + len(agents)
+				a.nativeDiscovery.Set(state)
+			}
+		})
+		files, processes := make(chan struct{}, importScanWorkers), make(chan struct{}, 4)
+		for _, source := range sessionimport.Sources {
+			id := nativeSourcePreset(source.Key)
 			preset := acpPresetIn(presets, id)
-			go func() {
-				rows, err := scanNativeAgentSessions(ctx, *preset, cwd)
-				a.cx.Post(func() {
-					if ctx.Err() != nil {
-						return
-					}
-					state := a.nativeDiscovery.GetUntracked()
-					state.rows = append(slices.Clone(state.rows), rows...)
-					slices.SortFunc(state.rows, func(a, b nativeAgentSession) int {
-						if byTime := b.Updated.Compare(a.Updated); byTime != 0 {
-							return byTime
-						}
-						if byPreset := strings.Compare(a.PresetID, b.PresetID); byPreset != 0 {
-							return byPreset
-						}
-						return strings.Compare(a.SessionID, b.SessionID)
-					})
-					if err != nil {
-						state.errors = append(slices.Clone(state.errors), preset.Name+" · "+err.Error())
-					}
-					state.pending--
-					a.nativeDiscovery.Set(state)
-				})
-			}()
+			go a.runNativeDiscovery(ctx, files, source.Label, func() ([]nativeAgentSession, error) {
+				return scanNativeFiles(*source, preset, cwd)
+			})
+		}
+		for _, preset := range agents {
+			go a.runNativeDiscovery(ctx, processes, preset.Name, func() ([]nativeAgentSession, error) {
+				return listNativeACPSessions(ctx, preset, cwd)
+			})
 		}
 	}()
+}
+
+func nativeDiscoveryCommand(preset acpPreset) (acpPreset, bool) {
+	// A listing shouldn't install CLI packages. Use the installed MiniMax
+	// executable for the stock npx preset when it is available.
+	if preset.ID == "minimax" && preset.Builtin && !preset.Edited {
+		preset.Command, preset.Args = "mcode", []string{"acp"}
+	}
+	switch strings.ToLower(filepath.Base(preset.Command)) {
+	case "npx", "npx.cmd", "npx.exe", "npx.ps1":
+		return acpPreset{}, false
+	}
+	_, err := exec.LookPath(preset.Command)
+	return preset, err == nil
+}
+
+func (a *app) runNativeDiscovery(ctx context.Context, slots chan struct{}, name string, scan func() ([]nativeAgentSession, error)) {
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return
+	}
+	defer func() { <-slots }()
+	if ctx.Err() != nil {
+		return
+	}
+	rows, err := scan()
+	a.cx.Post(func() {
+		if ctx.Err() != nil {
+			return
+		}
+		state := a.nativeDiscovery.GetUntracked()
+		if len(rows) > 0 {
+			state.rows = mergeNativeSessionRows(state.rows, rows)
+		}
+		if err != nil {
+			state.errors = append(slices.Clone(state.errors), name+" · "+err.Error())
+		}
+		state.pending--
+		a.nativeDiscovery.Set(state)
+	})
+}
+
+func mergeNativeSessionRows(previous, added []nativeAgentSession) []nativeAgentSession {
+	rows := slices.Clone(previous)
+	index := make(map[[2]string]int, len(rows))
+	for i, row := range rows {
+		index[[2]string{row.PresetID, row.SessionID}] = i
+	}
+	for _, row := range added {
+		key := [2]string{row.PresetID, row.SessionID}
+		i, exists := index[key]
+		if !exists {
+			index[key] = len(rows)
+			rows = append(rows, row)
+			continue
+		}
+		old := rows[i]
+		if row.source != "" {
+			old.source, old.path = row.source, row.path
+		}
+		if row.resumable || old.Title == "" {
+			old.Title = firstNonEmpty(row.Title, old.Title)
+		}
+		if row.resumable {
+			old.name = row.name
+		}
+		if row.Updated.After(old.Updated) {
+			old.Updated = row.Updated
+		}
+		old.resumable = old.resumable || row.resumable
+		rows[i] = old
+	}
+	slices.SortFunc(rows, func(a, b nativeAgentSession) int {
+		if byTime := b.Updated.Compare(a.Updated); byTime != 0 {
+			return byTime
+		}
+		if byPreset := strings.Compare(a.PresetID, b.PresetID); byPreset != 0 {
+			return byPreset
+		}
+		return strings.Compare(a.SessionID, b.SessionID)
+	})
+	return rows
 }
 
 func (a *app) closeNativeSessionDiscovery() {
@@ -99,36 +207,30 @@ func (a *app) closeNativeSessionDiscovery() {
 	a.nativeDiscovery.Set(nativeSessionDiscovery{})
 }
 
-func scanNativeAgentSessions(ctx context.Context, preset acpPreset, cwd string) ([]nativeAgentSession, error) {
-	if preset.ID == "antigravity" {
-		return listNativeACPSessions(ctx, preset, cwd)
-	}
-	source := sessionimport.SourceByKey(preset.ID)
-	if source == nil {
-		return nil, nil
-	}
-	reader := *source
+func scanNativeFiles(reader sessionimport.Source, preset *acpPreset, cwd string) ([]nativeAgentSession, error) {
 	// Match the CLI profile used by the configured ACP preset. The existing
 	// import override remains useful for custom installations and fixtures.
-	if os.Getenv("PIDECK_V2_IMPORT_"+strings.ToUpper(preset.ID)+"_DIR") == "" {
+	if os.Getenv("PIDECK_V2_IMPORT_"+strings.ToUpper(reader.Key)+"_DIR") == "" {
 		var variable, subdir string
-		switch preset.ID {
+		switch reader.Key {
 		case "codex":
 			variable, subdir = "CODEX_HOME", "sessions"
 		case "claude":
 			variable, subdir = "CLAUDE_CONFIG_DIR", "projects"
 		}
 		if variable != "" {
-			home, overridden := preset.Env[variable]
-			if !overridden {
-				home = os.Getenv(variable)
+			home := os.Getenv(variable)
+			if preset != nil {
+				if value, overridden := preset.Env[variable]; overridden {
+					home = value
+				}
 			}
 			if filepath.IsAbs(home) {
 				reader.Roots = func() []string { return []string{filepath.Join(home, subdir)} }
 			}
 		}
 	}
-	if preset.ID == "claude" {
+	if reader.Key == "claude" {
 		scan := reader.Scan
 		reader.Scan = func(root string) ([]sessionimport.Candidate, error) {
 			rows, err := scan(root)
@@ -148,8 +250,10 @@ func scanNativeAgentSessions(ctx context.Context, preset acpPreset, cwd string) 
 		if row.MTime.After(updated) {
 			updated = row.MTime
 		}
-		rows = append(rows, nativeAgentSession{PresetID: preset.ID, SessionID: row.ID,
-			Cwd: row.Cwd, Title: row.Title, Updated: updated, path: row.Path})
+		id := nativeSourcePreset(reader.Key)
+		rows = append(rows, nativeAgentSession{PresetID: id, SessionID: row.ID,
+			Cwd: row.Cwd, Title: row.Title, Updated: updated, name: reader.Label,
+			source: reader.Key, path: row.Path, resumable: preset != nil && nativeFileResume(id)})
 	}
 	return rows, err
 }
@@ -169,10 +273,15 @@ func listNativeACPSessions(parent context.Context, preset acpPreset, cwd string)
 	if _, err := c.initializeContext(ctx); err != nil {
 		return nil, err
 	}
-	if !c.listSupported || !(c.loadSupported || c.resumeSupported) {
-		return nil, fmt.Errorf("%s", apptext.T("此 Agent 不支持发现并恢复会话"))
+	if !c.listSupported {
+		return nil, nil
 	}
-	return c.listSessions(ctx, preset.ID, cwd)
+	rows, err := c.listSessions(ctx, preset.ID, cwd)
+	for i := range rows {
+		rows[i].name = preset.Name
+		rows[i].resumable = c.loadSupported || c.resumeSupported
+	}
+	return rows, err
 }
 
 func (c *acpClient) listSessions(ctx context.Context, presetID, cwd string) ([]nativeAgentSession, error) {
@@ -209,6 +318,10 @@ func (a *app) openNativeAgentSession(ws *workspace, ref nativeAgentSession) {
 		ref.SessionID == "" || !filepath.IsAbs(ref.Cwd) || pathKey(ref.Cwd) != pathKey(ws.Path) {
 		return
 	}
+	if !ref.resumable {
+		a.previewNativeAgentSession(ws, ref)
+		return
+	}
 	a.closeNativeSessionDiscovery()
 	if s := a.byID[ref.appID()]; s != nil {
 		a.selectSession(s)
@@ -224,6 +337,7 @@ func (a *app) openNativeAgentSession(ws *workspace, ref nativeAgentSession) {
 	s := a.blankSession(ref.appID(), ws, title)
 	s.backend, s.acpPreset, s.acpSID = "acp", ref.PresetID, ref.SessionID
 	s.nativeTranscript = ref.path
+	s.nativeTranscriptSource = ref.source
 	if !ref.Updated.IsZero() {
 		s.updated.Set(ref.Updated)
 	}

@@ -200,7 +200,8 @@ type session struct {
 	// personaID binds the session to a built-in or custom agent.
 	personaID string
 	// nativeTranscript is the discovered file for the first read-only preview.
-	nativeTranscript string
+	nativeTranscript       string
+	nativeTranscriptSource string
 
 	// ACP sessions run an external agent CLI instead of pi.
 	backend        string

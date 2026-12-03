@@ -33,7 +33,8 @@ func (a *app) nativeSessionDialog() core.Node {
 			core.Input{Value: a.nativeDiscoveryQuery.Get, OnChange: func(query string) {
 				a.nativeDiscoveryLimit.Set(projectSessionStep)
 				a.nativeDiscoveryQuery.Set(query)
-			}, Placeholder: apptext.T("搜索会话"), Label: apptext.T("搜索会话"), TestID: "native-sessions-search",
+			}, Disabled: func() bool { return a.nativeDiscovery.Get().preview != nil },
+				Placeholder: apptext.T("搜索会话"), Label: apptext.T("搜索会话"), TestID: "native-sessions-search",
 				StyleFunc: func() core.Style {
 					colors := ui.ColorsOf(a.cx)
 					return core.Style{Height: core.Pt(32), Padding: core.Symmetric(0, 9), CornerRadius: 7,
@@ -43,8 +44,18 @@ func (a *app) nativeSessionDialog() core.Node {
 			a.nativeSessionResults(),
 		},
 		Footer: []core.Node{
-			ui.Button{Text: apptext.T("重新扫描"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
-				OnPress: func() { a.discoverNativeSessions(a.nativeDiscovery.GetUntracked().project) }},
+			core.Dynamic(func(*core.Scope) core.Node {
+				if a.nativeDiscovery.Get().preview != nil {
+					return ui.Button{Text: apptext.T("返回"), Size: ui.SizeSmall, TestID: "native-preview-back",
+						OnPress: func() {
+							state := a.nativeDiscovery.GetUntracked()
+							state.preview = nil
+							a.nativeDiscovery.Set(state)
+						}}
+				}
+				return ui.Button{Text: apptext.T("重新扫描"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+					OnPress: func() { a.discoverNativeSessions(a.nativeDiscovery.GetUntracked().project) }}
+			}),
 			ui.Button{Text: apptext.T("关闭"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
 				OnPress: a.closeNativeSessionDiscovery},
 		},
@@ -57,6 +68,9 @@ func (a *app) nativeSessionResults() core.Node {
 		if state.project == nil {
 			return nil
 		}
+		if state.preview != nil {
+			return a.nativeSessionPreviewView(cx, state)
+		}
 		colors := ui.ColorsOf(cx)
 		query := strings.ToLower(strings.TrimSpace(a.nativeDiscoveryQuery.Get()))
 		limit := a.nativeDiscoveryLimit.Get()
@@ -68,12 +82,8 @@ func (a *app) nativeSessionResults() core.Node {
 		var shown []nativeAgentSession
 		more := false
 		for _, ref := range state.rows {
-			preset := acpBuiltinPreset(ref.PresetID)
-			if preset == nil {
-				continue
-			}
 			title := firstNonEmpty(strings.TrimSpace(ref.Title), ref.SessionID)
-			if !strings.Contains(strings.ToLower(title+" "+preset.Name+" "+ref.SessionID), query) {
+			if !strings.Contains(strings.ToLower(title+" "+ref.name+" "+ref.SessionID), query) {
 				continue
 			}
 			if len(shown) == limit {
@@ -85,7 +95,10 @@ func (a *app) nativeSessionResults() core.Node {
 		nodes = append(nodes, core.Each(func() []nativeAgentSession { return shown }, nativeAgentSession.appID, func(cx *core.Scope, get func() nativeAgentSession, _ func() int) core.Node {
 			ref := get()
 			title := firstNonEmpty(strings.TrimSpace(ref.Title), ref.SessionID)
-			detail := acpBuiltinPreset(ref.PresetID).Name
+			detail := ref.name
+			if !ref.resumable {
+				detail += " · " + apptext.T("仅查看")
+			}
 			if !ref.Updated.IsZero() {
 				detail += " · " + ref.Updated.Local().Format("2006-01-02 15:04")
 			}
@@ -117,4 +130,31 @@ func (a *app) nativeSessionResults() core.Node {
 			Children: []core.Node{core.View{Style: core.Style{Gap: 4, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: nodes}},
 		})
 	})
+}
+
+func (a *app) nativeSessionPreviewView(cx *core.Scope, state nativeSessionDiscovery) core.Node {
+	preview := state.preview
+	ref := preview.ref
+	colors := ui.ColorsOf(cx)
+	text := firstNonEmpty(preview.err, preview.text)
+	if preview.loading {
+		text = apptext.T("正在读取…")
+	} else if text == "" {
+		text = apptext.T("此会话只有会话信息可查看。")
+	}
+	nodes := []core.Node{
+		ui.Text(firstNonEmpty(strings.TrimSpace(ref.Title), ref.SessionID), 14, ui.Medium, colors.Text),
+		ui.Text(ref.name+" · "+ref.SessionID, 11, ui.Regular, colors.Muted),
+		core.Text{Content: text, TestID: "native-preview-text", Selectable: core.SelectableOn,
+			Style: core.Style{FontSize: 13, LineHeight: 20}, StyleFunc: ui.Colored(colors.Text)},
+	}
+	for _, candidate := range state.rows {
+		if candidate.PresetID == ref.PresetID && candidate.SessionID == ref.SessionID && candidate.resumable {
+			nodes = append(nodes, ui.Button{Text: apptext.T("打开会话"), Variant: ui.ButtonSecondary, Size: ui.SizeSmall,
+				OnPress: func() { a.openNativeAgentSession(state.project, candidate) }})
+			break
+		}
+	}
+	return core.Scroll{Style: core.Style{MaxHeight: core.Pt(360), MinWidth: core.Pt(0)},
+		Children: []core.Node{core.View{Style: core.Style{Gap: 8, Padding: core.Edges{Right: viewkit.PanelInset}}, Children: nodes}}}
 }

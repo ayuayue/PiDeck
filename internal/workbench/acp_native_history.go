@@ -24,16 +24,9 @@ func (a *app) loadNativeTranscript(s *session) {
 	generation := s.historyGeneration
 	s.historyLoading = true
 	s.loaded.Set(false)
-	source := sessionimport.SourceByKey(s.acpPreset)
+	source := s.nativeTranscriptSource
 	go func() {
-		var history []turn
-		// The import readers parse line by line but retain their output.
-		// Larger histories use the bounded ACP replay instead.
-		if info, err := os.Stat(path); source != nil && err == nil && info.Mode().IsRegular() && info.Size() <= 16<<20 {
-			if data, err := source.Read(path); err == nil {
-				history = turnsFromNativeMessages(data.Messages)
-			}
-		}
+		history, _ := readNativeTranscript(source, path)
 		a.cx.Post(func() {
 			if generation != s.historyGeneration || a.byID[s.ID] != s || s.deleting {
 				return
@@ -47,6 +40,28 @@ func (a *app) loadNativeTranscript(s *session) {
 			}
 		})
 	}()
+}
+
+func readNativeTranscript(key, path string) ([]turn, error) {
+	source := sessionimport.SourceByKey(key)
+	if source == nil {
+		return nil, fmt.Errorf("%s", apptext.T("无法读取会话文件"))
+	}
+	if key != "zcode" && key != "opencode" {
+		// The readers stream the input but retain parsed messages.
+		info, err := os.Stat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("%s", apptext.T("无法读取会话文件"))
+		}
+		if info.Size() > 16<<20 {
+			return nil, fmt.Errorf("%s", apptext.T("会话文件过大，无法预览。"))
+		}
+	}
+	data, err := source.Read(path)
+	if err != nil {
+		return nil, err
+	}
+	return turnsFromNativeMessages(data.Messages), nil
 }
 
 func turnsFromNativeMessages(messages []sessionimport.Message) []turn {

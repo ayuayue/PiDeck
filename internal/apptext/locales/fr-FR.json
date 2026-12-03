@@ -1,7 +1,9 @@
 {
+  "仅查看": "Consultation seule",
+  "会话文件过大，无法预览。": "Le fichier de session est trop volumineux pour être prévisualisé.",
+  "此会话只有会话信息可查看。": "Seuls les détails de la session sont disponibles.",
   "外部 Agent 会话": "Sessions d’agents externes",
   "正在扫描外部会话…": "Recherche de sessions externes…",
-  "此 Agent 不支持发现并恢复会话": "Cet agent ne prend pas en charge la recherche et la reprise de sessions",
   "此 Agent 不支持恢复会话": "Cet agent ne prend pas en charge la reprise de sessions",
   "无法恢复原会话：%s": "Impossible de reprendre la session d’origine : %s",
   "部分历史内容过长，已省略。": "Une partie trop longue de l’historique a été omise.",
