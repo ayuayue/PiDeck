@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -49,6 +50,52 @@ func TestACPBackendChoiceUsesPublishedPreset(t *testing.T) {
 			s.backend, s.acpPreset, s.readySig.GetUntracked())
 	}
 	screen.Screenshot("ui-audit/acp-backend-published-choice")
+}
+
+func TestNativeCodexBackendAvailability(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir)
+	executable := "codex"
+	if runtime.GOOS == "windows" {
+		// Windows also reads the registered PATH; a unique extension keeps
+		// the developer's installed Codex out of this detection fixture.
+		t.Setenv("PATHEXT", ".pideck-test")
+		executable += ".pideck-test"
+	}
+	files := &app{st: &store{dir: t.TempDir()}}
+	var a *app
+	screen := nsgotest.Start(t, func(cx *core.Scope) core.Node {
+		cx.SetTheme(viewkit.Theme())
+		a = &app{cx: cx, st: files.st, byID: map[string]*session{}, toaster: ui.NewToaster(cx),
+			acpManager: core.NewSignalFunc(cx, acpManagerSnapshot{}, nil),
+			workspaces: core.NewSignalFunc(cx, []*workspace(nil), nil)}
+		s := a.makeSession(sessionMeta{ID: "codex-availability"}, target{})
+		return core.View{Style: core.Style{Padding: core.All(24)}, Children: []core.Node{a.composerBackendPicker(s)}}
+	}, nsgotest.Size(600, 480), nsgotest.Idiom(core.IdiomDesktop))
+	open := func() {
+		screen.Press("id:backend-picker")
+		screen.WaitFor("role:dialog >> label:Claude Agent", 5*time.Second)
+	}
+	open()
+	if len(screen.Query("role:dialog >> label:Codex")) != 0 {
+		t.Fatal("native Codex is offered without a detected CLI")
+	}
+	screen.Press("id:backend-picker")
+	path := filepath.Join(dir, executable)
+	if err := os.WriteFile(path, []byte("detection only"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	open()
+	screen.WaitFor("role:dialog >> label:Codex", 5*time.Second)
+	screen.WaitFor(`role:dialog >> text:"Codex"`, 5*time.Second)
+	screen.Press("role:dialog >> label:Codex")
+	screen.WaitForGone("role:dialog", 5*time.Second)
+	screen.WaitFor(`id:backend-picker >> text:"Codex"`, 5*time.Second)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	open()
+	screen.WaitForGone("role:dialog >> label:Codex", 5*time.Second)
 }
 
 func TestRemoteOptionsPresetSnapshot(t *testing.T) {

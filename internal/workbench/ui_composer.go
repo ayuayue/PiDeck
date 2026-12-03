@@ -8,6 +8,7 @@ package workbench
 // tooltip style and one row height holds across the row.
 
 import (
+	"context"
 	"strings"
 
 	"example.com/pideck/internal/apptext"
@@ -130,6 +131,12 @@ func composerDivider(cx *core.Scope) core.Node {
 // existing conversation through a linked session.
 func (a *app) composerBackendPicker(s *session) core.Node {
 	return core.Func(func(cx *core.Scope) core.Node {
+		codexReady := core.NewResource(cx, func() (struct{}, bool) {
+			return struct{}{}, s.backendOpen.Get() && !s.Target.remote()
+		}, func(ctx context.Context, _ struct{}, _ core.ResourceInfo) (bool, error) {
+			_, ready := acpPresetReady(nativeCodexPreset())
+			return ready, ctx.Err()
+		})
 		choices := a.acpPresetChoices(cx, func() bool {
 			s.uiSeq.Get()
 			return s.backendOpen.Get() || backendOf(s) == "acp"
@@ -173,12 +180,7 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 					return brands.Mark(codexNativeID, 14, ui.ColorsOf(cx).Muted)
 				}
 				return ui.Icon(icon, 12.5, ui.ColorsOf(cx).Muted)
-			}, Label: func() string {
-				if s.acpPreset == codexNativeID {
-					return ""
-				}
-				return label()
-			}, Name: nativeCodexPreset().Name, Caret: true, Disabled: blocked, TestID: "backend-picker", OnPress: func() {
+			}, Label: label, Name: nativeCodexPreset().Name, Caret: true, Disabled: blocked, TestID: "backend-picker", OnPress: func() {
 				if !blocked() {
 					s.backendOpen.Update(func(v bool) bool { return !v })
 				}
@@ -191,15 +193,12 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 				composerPanelTitle(cx, apptext.T("后端")),
 				composerRow(cx, lucide.Terminal, "pi", apptext.T("本机 pi 会话"), backendOf(s) != "acp", disabled, func() { a.chooseSessionAgent(s, nil) }),
 			}
-			if !s.Target.remote() {
+			ready, _ := codexReady.Get()
+			if !s.Target.remote() && !codexReady.Loading() && ready {
 				native := nativeCodexPreset()
 				checked := s.acpPreset == native.ID
 				nativeRow := composerRow(cx, nil, native.Name, "", checked, disabled, func() { a.chooseSessionAgent(s, &native) })
-				nativeChildren := []core.Node{brands.Mark(native.ID, 15, ui.ColorsOf(cx).Muted), core.View{Style: core.Style{FlexGrow: 1}}}
-				if checked {
-					nativeChildren = append(nativeChildren, ui.Icon(lucide.Check, 12, ui.ColorsOf(cx).Accent))
-				}
-				nativeRow.Children = nativeChildren
+				nativeRow.Children = append([]core.Node{brands.Mark(native.ID, 15, ui.ColorsOf(cx).Muted)}, nativeRow.Children...)
 				rows = append(rows, nativeRow)
 			}
 			rows = append(rows, composerDivider(cx), composerPanelTitle(cx, apptext.T("ACP 智能体")))
