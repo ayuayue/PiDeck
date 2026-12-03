@@ -3,9 +3,9 @@
 // marks of the editors the app opens files with, for the menu that picks
 // one.
 //
-// The marks are variants of the AI Logo collection, copied unmodified into
-// svg/. CodeBuddy keeps its original gradient and white silhouette; monochrome
-// marks use their representative brand color or inherit the row's color. A name the
+// The marks are variants of the AI Logo collection, vendored into
+// svg/. Color variants preserve authored fills and gradients; monochrome agents
+// inherit the row's foreground so they remain legible in either appearance. A name the
 // set does not know draws nothing, which keeps a row's alignment whether or
 // not its brand is known.
 //
@@ -36,13 +36,13 @@ var aliases = map[string]string{
 	"google":            "gemini",   // pi's Google provider
 	"google-vertex":     "vertexai", // its Vertex sibling
 	"amazon-bedrock":    "bedrock",
-	"github-copilot":    "copilot",
-	"copilot-cli":       "copilot",
+	"github-copilot":    "githubcopilot",
+	"copilot":           "githubcopilot",
+	"copilot-cli":       "githubcopilot",
 	"vercel-ai-gateway": "vercel",
 	"claude-agent":      "claudecode",
 	"codex-cli":         "codex",
 	"codex-native":      "codex",
-	"antigravity":       "gemini",
 	"cursor-agent":      "cursor",
 	"cline-cli":         "cline",
 	"kilo":              "kilocode",
@@ -58,9 +58,8 @@ var aliases = map[string]string{
 	"ant":               "antgroup",
 }
 
-// brandColors carries the primary color associated with each mark. The source
-// SVGs are single-color silhouettes, so tinting preserves their shape while
-// separating agent identities from the theme's neutral UI colors.
+// brandColors supplies established flat colors for monochrome provider marks.
+// Agent color variants carry their own fills; neutral agent marks inherit tint.
 var brandColors = map[string]uint32{
 	"antgroup":         0x1677ff,
 	"anthropic":        0xd97757,
@@ -71,16 +70,10 @@ var brandColors = map[string]uint32{
 	"cerebras":         0xe34e4e,
 	"claude":           0xd97757,
 	"claudecode":       0xd97757,
-	"cline":            0x22a06b,
 	"cloudflare":       0xf38020,
-	"codex":            0x10a37f,
-	"copilot":          0x8a4fff,
-	"cursor":           0x536471,
 	"deepseek":         0x4d6bfe,
 	"doubao":           0x4e6ef2,
 	"fireworks":        0xf56a44,
-	"gemini":           0x4285f4,
-	"geminicli":        0x4285f4,
 	"gemma":            0x4285f4,
 	"github":           0x6e40c9,
 	"goland":           0x7c3aed,
@@ -88,22 +81,16 @@ var brandColors = map[string]uint32{
 	"groq":             0xf55036,
 	"huggingface":      0xff9d00,
 	"intellijidea":     0xfe315d,
-	"kilocode":         0x1687ff,
-	"kimi":             0x5f63f2,
 	"lmstudio":         0x7c3aed,
 	"meta":             0x0866ff,
-	"minimax":          0xef6a3a,
 	"mistral":          0xf7b500,
 	"moonshot":         0x1868db,
 	"nvidia":           0x76b900,
 	"ollama":           0x536471,
 	"openai":           0x10a37f,
-	"opencode":         0xf97316,
 	"openrouter":       0x6366f1,
 	"ppio":             0x4a90e2,
 	"pycharm":          0x21d789,
-	"qoder":            0x7657d5,
-	"qwen":             0x615ced,
 	"sublimetext":      0xff9800,
 	"tencentcloud":     0x00a4ff,
 	"together":         0x475569,
@@ -111,11 +98,8 @@ var brandColors = map[string]uint32{
 	"vertexai":         0x4285f4,
 	"visualstudiocode": 0x007acc,
 	"webstorm":         0x07c3f2,
-	"windsurf":         0x00a9b7,
 	"xai":              0x111827,
 	"xiaomi":           0xff6900,
-	"xiaomimimo":       0x1688f2,
-	"zai":              0x4d6bfe,
 	"zedindustries":    0x0876ff,
 	"zhipu":            0x2b5ce6,
 }

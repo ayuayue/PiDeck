@@ -66,7 +66,7 @@ func TestID(t *testing.T) {
 		{"google-vertex", "vertexai"},
 		{"amazon-bedrock", "bedrock"},
 		{"codex-native", "codex"},
-		{"antigravity", "gemini"},
+		{"antigravity", "antigravity"},
 		{"qoder-cn", "qoder"},
 		{"qwen-token-plan-cn", "qwen"},
 		{"zai-coding-cn", "zai"},
@@ -131,7 +131,6 @@ func TestMarkUsesBrandColor(t *testing.T) {
 		hint string
 		want core.Color
 	}{
-		{hint: "codex-native", want: core.RGB(0x10a37f)},
 		{hint: "claude", want: core.RGB(0xd97757)},
 	} {
 		node, ok := Mark(test.hint, 12, func() core.Color { return core.RGB(0x777777) }).(core.Icon)

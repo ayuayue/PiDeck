@@ -2,13 +2,18 @@
 
 ## The marks
 
-The files in `svg/` are copied unmodified from
-[AI Logo](https://github.com/yldm-tech/ai-logo) (release line of the
-`@yldm-tech/ai-logo` packages, the archive `nsgo/icons.zip`), which is MIT
-licensed under the copyright notice in [LICENSE](LICENSE). Most are monochrome;
-`codebuddy.svg` is the original color variant from
-[`@yldm-tech/ai-logo-static-svg@1.21.0`](https://cdn.jsdelivr.net/npm/@yldm-tech/ai-logo-static-svg@1.21.0/icons/codebuddy-color.svg),
-retaining its gradient background and white mark. AI Logo is a fork
+The files in `svg/` come from [AI Logo](https://github.com/yldm-tech/ai-logo),
+which is MIT licensed under the copyright notice in [LICENSE](LICENSE).
+The original monochrome set came from its `nsgo/icons.zip` archive.
+The color variants for CodeBuddy, Codex, Gemini, Gemini CLI, MiniMax, Qwen and Qoder,
+and the monochrome Antigravity and GitHub Copilot marks, are copied unmodified from
+[`@yldm-tech/ai-logo-static-svg@1.21.0`](https://cdn.jsdelivr.net/npm/@yldm-tech/ai-logo-static-svg@1.21.0/icons/)
+(`<name>-color.svg`, `antigravity.svg` and `githubcopilot.svg`). Antigravity's
+color variant requires masks and filters unsupported by NSGo, so its own
+monochrome silhouette is used instead. Kimi retains the blue accent from
+`kimi-color.svg` while its white letter uses `currentColor` to stay visible on
+both light and dark surfaces. Neutral agent marks use the theme foreground
+rather than a substitute brand tint. AI Logo is a fork
 of [lobe-icons](https://github.com/lobehub/lobe-icons) by LobeHub, MIT
 licensed, Copyright (c) 2023 LobeHub; the AI and LLM marks came from it.
 

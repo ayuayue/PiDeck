@@ -185,7 +185,7 @@ func (a *app) sessionAgentMark(s func() *session) core.Node {
 			return firstNonEmpty(discoveredName, id, "ACP")
 		}
 		colors := ui.ColorsOf(cx)
-		if mark := brands.Mark(id, 12, colors.Muted); mark != nil {
+		if mark := brands.Mark(id, 12, colors.Text); mark != nil {
 			return hintOf(label, core.View{TestID: "session-agent-mark", Style: core.Style{FlexShrink: 0},
 				Children: []core.Node{mark}})
 		}

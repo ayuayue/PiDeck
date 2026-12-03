@@ -21,19 +21,22 @@ func TestSessionRowsMarkACPAgentsAndHidePi(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	markCount := len(acpPresets()) + 1 // ACP presets plus native Codex.
 	var changing *session
 	screen.Post(func() {
 		ws := built.workspaceOf(project)
 		var sessions []*session
-		for _, row := range []struct{ id, backend, preset string }{
+		rows := []struct{ id, backend, preset string }{
 			{"default-pi", "", ""},
 			{"explicit-pi", "pi", ""},
-			{"builtin-acp", "acp", "claude"},
-			{"codebuddy-acp", "acp", "codebuddy"},
 			{"codex-server", "acp", codexNativeID},
 			{"custom-acp", "acp", "custom"},
 			{"missing-acp", "acp", "removed-agent"},
-		} {
+		}
+		for _, preset := range acpPresets() {
+			rows = append(rows, struct{ id, backend, preset string }{preset.ID, "acp", preset.ID})
+		}
+		for _, row := range rows {
 			s := built.blankSession(row.id, ws, row.id)
 			s.backend, s.acpPreset = row.backend, row.preset
 			sessions = append(sessions, s)
@@ -43,18 +46,20 @@ func TestSessionRowsMarkACPAgentsAndHidePi(t *testing.T) {
 		}
 		ws.Sessions.Set(sessions)
 	})
+	screen.WaitFor("id:project-more", 5*time.Second)
+	screen.Press("id:project-more")
 	screen.WaitUntil(5*time.Second, func() bool {
-		return len(screen.Query("id:session-agent-mark")) == 3 &&
+		return len(screen.Query("id:session-agent-mark")) == markCount &&
 			screen.Exists("id:session-row >> text:Custom Agent") &&
 			screen.Exists("id:session-row >> text:removed-agent")
 	})
 	// A known brand is its mark, not a badge with its name; a preset the
 	// collection does not know keeps the name so the row stays identifiable.
-	if got := len(screen.Query("id:session-agent-mark")); got != 3 {
-		t.Fatalf("seven sessions show %d agent marks, want Claude, CodeBuddy and Codex", got)
+	if got := len(screen.Query("id:session-agent-mark")); got != markCount {
+		t.Fatalf("built-in ACP/native sessions show %d agent marks, want %d", got, markCount)
 	}
 	if got := len(screen.Query("id:session-agent")); got != 2 {
-		t.Fatalf("seven sessions show %d agent names, want only the two unknown presets", got)
+		t.Fatalf("sessions show %d agent names, want only the two unknown presets", got)
 	}
 	for _, name := range []string{"Claude Agent", "CodeBuddy", "Codex"} {
 		if screen.Exists("id:session-row >> text:" + name) {
@@ -76,6 +81,6 @@ func TestSessionRowsMarkACPAgentsAndHidePi(t *testing.T) {
 		changing.uiSeq.Update(func(v int) int { return v + 1 })
 	})
 	screen.WaitUntil(5*time.Second, func() bool {
-		return len(screen.Query("id:session-agent-mark")) == 3 && len(screen.Query("id:session-agent")) == 2
+		return len(screen.Query("id:session-agent-mark")) == markCount && len(screen.Query("id:session-agent")) == 2
 	})
 }
