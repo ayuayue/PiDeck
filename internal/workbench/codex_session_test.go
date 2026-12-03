@@ -94,6 +94,18 @@ func TestCodexAppServerFixture(t *testing.T) {
 			}
 			result = thread
 		case "thread/resume":
+			var threadID string
+			if err := json.Unmarshal(msg.Params["threadId"], &threadID); err != nil {
+				t.Fatal(err)
+			}
+			if threadID == os.Getenv("PIDECK_CODEX_MISSING_ROLLOUT") {
+				if err := out.Encode(map[string]any{"id": msg.ID, "error": map[string]any{
+					"code": -32600, "message": "no rollout found for thread id thread-1",
+				}}); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
 			if string(msg.Params["threadId"]) != `"thread-1"` {
 				t.Fatal("resume used the wrong thread")
 			}

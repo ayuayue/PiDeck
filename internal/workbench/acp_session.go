@@ -45,7 +45,11 @@ func (a *app) ensureACPSession(s *session) {
 	s.acpGeneration++
 	s.phase.Set(phaseLaunching)
 	s.status.Set(statusStarting)
-	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, s.acpSID, s.WS, s.codexLaunch, started)
+	savedID := s.acpSID
+	if s.acpPreset == codexNativeID && !s.nativeAgentSession() && !hasSessionHistory(s) {
+		savedID = ""
+	}
+	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, savedID, s.WS, s.codexLaunch, started)
 }
 
 // resumeACPSession reattaches the agent behind an archived session when the
