@@ -53,7 +53,7 @@ type remoteView struct {
 	Error     string             `json:"error"`
 	Detecting bool               `json:"detecting"`
 	LAN       []remoteLANAddress `json:"lan"`
-	Tailscale remoteChannel      `json:"tailscale"`
+	Tailscale tailscaleStatus    `json:"tailscale"`
 	EasyTier  remoteChannel      `json:"easytier"`
 	// Relay is the outbound tunnel for phones that cannot reach a LAN or a
 	// VPN address; RelayOn is the switch, which survives a failed dial.
@@ -384,10 +384,14 @@ func (h *remoteHost) refresh() {
 	h.detecting = true
 	manualIP := h.app.cfg.RemoteEasyTierIP
 	h.mu.Unlock()
+	ctx := h.app.lifetime
+	if ctx == nil {
+		ctx = h.app.cx.Context()
+	}
 	h.state.Update(func(v remoteView) remoteView { v.Detecting = true; return v })
 	go func() {
 		lan := detectLAN()
-		ts := probeTailscale()
+		ts := probeTailscale(ctx)
 		et := probeEasyTier(manualIP)
 		h.app.cx.Post(func() {
 			h.state.Update(func(v remoteView) remoteView {
