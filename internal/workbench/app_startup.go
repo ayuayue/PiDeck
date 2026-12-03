@@ -26,7 +26,7 @@ type appStoreResult struct {
 }
 
 func prepareAppStore(dir string) *appStoreResult {
-	st, err := newStore(dir)
+	st, err := newStoreWithSessions(dir, piSessionsDir())
 	result := &appStoreResult{dir: dir, store: st, err: err}
 	if err == nil {
 		ensureAddonDirs(st.dir)

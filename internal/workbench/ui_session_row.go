@@ -168,17 +168,21 @@ func (a *app) sessionAgentMark(s func() *session) core.Node {
 			return nil
 		}
 		id := s().acpPreset
+		discoveredName := ""
+		if s().nativeRef != nil {
+			discoveredName = s().nativeRef.name
+		}
 		name := core.NewResource(cx, nil, func(context.Context, struct{}, core.ResourceInfo) (string, error) {
 			if preset := a.acpPresetByID(id); preset != nil {
 				return preset.Name, nil
 			}
-			return firstNonEmpty(id, "ACP"), nil
+			return firstNonEmpty(discoveredName, id, "ACP"), nil
 		})
 		label := func() string {
 			if value, ok := name.Get(); ok {
 				return value
 			}
-			return firstNonEmpty(id, "ACP")
+			return firstNonEmpty(discoveredName, id, "ACP")
 		}
 		colors := ui.ColorsOf(cx)
 		if mark := brands.Mark(id, 12, colors.Muted); mark != nil {

@@ -181,7 +181,11 @@ func (h *remoteHost) sessionDelete(w http.ResponseWriter, r *http.Request, id st
 			return
 		}
 		if s.External {
-			done <- errors.New("这是 pi 自己的会话，不能在手机上删除")
+			if s.nativeAgentSession() {
+				done <- errors.New(apptext.T("Agent 原始会话可以归档。"))
+			} else {
+				done <- errors.New("这是 pi 自己的会话，不能在手机上删除")
+			}
 			return
 		}
 		h.app.removeSession(s, func(err error) { done <- err })

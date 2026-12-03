@@ -122,9 +122,19 @@ func (a *app) openSessionHistory(s *session) {
 		a.files.watch(s.WS)
 	}
 	a.loadHistoryFromFile(s)
-	if s.nativeAgentSession() && s.nativeTranscript != "" {
-		a.loadNativeTranscript(s)
-		return
+	if ref := s.nativeRef; ref != nil {
+		firstOpen := !s.nativeOpened
+		s.nativeOpened = true
+		if s.historyLoading {
+			return
+		}
+		if firstOpen {
+			a.saveACPArchive(s)
+		}
+		if ref.path != "" && firstOpen && len(s.turns.GetUntracked()) == 0 {
+			a.loadNativeTranscript(s, *ref)
+			return
+		}
 	}
 	a.resumeACPSession(s)
 }

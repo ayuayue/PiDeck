@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestImportClaudeKeepsTheLiveChain imports a transcript that was rewound:
@@ -72,6 +73,60 @@ func TestImportClaudePairsTools(t *testing.T) {
 	}
 	if strings.Contains(text, "file-history-snapshot") {
 		t.Error("a file history snapshot was imported")
+	}
+}
+
+func TestScanClaudeSkipsSubagentTranscripts(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "project")
+	main := `{"type":"user","sessionId":"parent","cwd":"C:/work/app","timestamp":"2026-06-01T10:00:00Z","message":{"role":"user","content":"main session"}}` + "\n"
+	subagent := `{"type":"user","sessionId":"agent-1","cwd":"C:/work/app","timestamp":"2026-06-01T10:01:00Z","message":{"role":"user","content":"subagent task"}}` + "\n"
+	for path, body := range map[string]string{
+		filepath.Join(project, "parent.jsonl"):                         main,
+		filepath.Join(project, "parent", "subagents", "agent-1.jsonl"): subagent,
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	source := *Claude
+	source.Roots = func() []string { return []string{root} }
+	rows, err := Scan(source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].ID != "parent" {
+		t.Fatalf("Claude sessions = %+v, want only the parent transcript", rows)
+	}
+}
+
+func TestScanClaudeReadsTimestampFromLargeTranscriptTail(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "large.jsonl")
+	var body strings.Builder
+	body.WriteString(`{"type":"user","sessionId":"large","cwd":"C:/work/app","timestamp":"2022-04-05T06:07:08Z","message":{"role":"user","content":"initial"}}` + "\n")
+	padding := `{"type":"file-history-snapshot","timestamp":"2022-04-05T06:07:08Z","data":"` + strings.Repeat("x", 512) + `"}` + "\n"
+	for body.Len() < claudeHeadBytes+2048 {
+		body.WriteString(padding)
+	}
+	latest := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
+	body.WriteString(`{"type":"assistant","sessionId":"large","cwd":"C:/work/app","timestamp":"` + latest.Format(time.RFC3339) + `","message":{"role":"assistant","content":"latest"}}` + "\n")
+	if err := os.WriteFile(path, []byte(body.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	source := *Claude
+	source.Roots = func() []string { return []string{root} }
+	rows, err := Scan(source, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || !rows[0].Updated.Equal(latest) {
+		t.Fatalf("Claude session = %+v, want update time %v", rows, latest)
 	}
 }
 

@@ -199,10 +199,9 @@ type session struct {
 	reloadingResources *piClient
 
 	// personaID binds the session to a built-in or custom agent.
-	personaID string
-	// nativeTranscript is the discovered file for the first read-only preview.
-	nativeTranscript       string
-	nativeTranscriptSource string
+	personaID    string
+	nativeRef    *nativeAgentSession
+	nativeOpened bool
 
 	// ACP sessions run an external agent CLI instead of pi.
 	backend        string

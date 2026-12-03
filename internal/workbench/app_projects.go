@@ -131,11 +131,12 @@ func (a *app) addWorkspaceFor(t target, path, name string) {
 		return
 	}
 	ws := &workspace{Path: path, Name: name, Target: t, Added: a.cx.Now(), Expanded: core.NewSignal(a.cx, true),
-		Sessions:  core.NewSignalFunc(a.cx, []*session{}, nil),
-		Pi:        core.NewSignalFunc(a.cx, []*session(nil), nil),
-		PiOpen:    core.NewSignal(a.cx, true),
-		PiLoading: core.NewSignal(a.cx, false),
-		Visible:   core.NewSignal(a.cx, 0)}
+		Sessions:      core.NewSignalFunc(a.cx, []*session{}, nil),
+		Pi:            core.NewSignalFunc(a.cx, []*session(nil), nil),
+		PiOpen:        core.NewSignal(a.cx, true),
+		PiLoading:     core.NewSignal(a.cx, false),
+		NativeLoading: core.NewSignal(a.cx, false),
+		Visible:       core.NewSignal(a.cx, 0)}
 	a.workspaces.Update(func(list []*workspace) []*workspace { return append(list, ws) })
 	a.activeWS.Set(projectWireKey(ws))
 	if !t.remote() {
@@ -200,6 +201,11 @@ func (a *app) removeWorkspacesNow(keys map[string]bool) {
 		return
 	}
 	a.cx.Batch(func() {
+		for _, ws := range a.workspaces.GetUntracked() {
+			if keys[trustKey(ws)] {
+				a.invalidateProjectAgentHistory(ws)
+			}
+		}
 		removed := make(map[string]bool)
 		for _, s := range a.all {
 			if !keys[s.Target.key()+"|"+s.WS] {
@@ -243,21 +249,23 @@ func (a *app) removeWorkspacesNow(keys map[string]bool) {
 	})
 }
 
-// refreshAllProjects reads pi's history again for every project in the
+// refreshAllProjects reads history again for every project in the
 // rail, so a session started elsewhere shows without opening each project.
 func (a *app) refreshAllProjects() {
 	if a.st == nil {
 		return
 	}
+	a.nativeFiles = nil
 	for _, ws := range a.workspaces.GetUntracked() {
 		if ws.Chat {
 			continue
 		}
 		ws.piLoaded = false
+		a.invalidateProjectAgentHistory(ws)
 	}
 	a.rescanPi()
 	for _, ws := range a.workspaces.GetUntracked() {
-		if !ws.Chat && ws.Target.remote() {
+		if !ws.Chat {
 			a.scanProject(ws)
 		}
 	}

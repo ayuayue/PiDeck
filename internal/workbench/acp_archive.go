@@ -48,7 +48,7 @@ func (a *app) acpArchiveDir() string {
 
 // saveACPArchive writes a session's transcript, bounded and atomically.
 func (a *app) saveACPArchive(s *session) {
-	if s == nil || s.backend != "acp" || a.st == nil {
+	if s == nil || s.backend != "acp" || s.nativeHistoryOnly() || a.st == nil {
 		return
 	}
 	dir := a.acpArchiveDir()
@@ -187,6 +187,7 @@ func (a *app) restoreACPArchive(arch acpArchive) *session {
 	s.backend = "acp"
 	s.acpPreset = arch.Preset
 	s.acpSID = arch.ACPSessionID
+	s.External = s.nativeAgentSession()
 	if arch.Updated.IsZero() {
 		arch.Updated = a.cx.Now()
 	}

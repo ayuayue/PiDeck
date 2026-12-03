@@ -13,6 +13,30 @@ import (
 	"github.com/nsgo-dev/nsgo/nsgotest"
 )
 
+func TestPrepareAppStoreUsesPiSessionDirectory(t *testing.T) {
+	dataDir := t.TempDir()
+	project := t.TempDir()
+	sessionsDir := filepath.Join(t.TempDir(), "pi-sessions")
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", sessionsDir)
+	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	sessionPath := writeSession(t, filepath.Join(sessionsDir, encodeCwd(project)), "shared.jsonl", piSessionFile("shared", project))
+
+	prepared := prepareAppStore(dataDir)
+	if prepared.err != nil {
+		t.Fatal(prepared.err)
+	}
+	if pathKey(prepared.store.dir) != pathKey(dataDir) || pathKey(prepared.store.sessions) != pathKey(sessionsDir) {
+		t.Fatalf("app/session directories = %q/%q, want %q/%q", prepared.store.dir, prepared.store.sessions, dataDir, sessionsDir)
+	}
+	metas := prepared.store.scanSessions(nil)
+	if len(metas) != 1 || pathKey(metas[0].File) != pathKey(sessionPath) {
+		t.Fatalf("scanned sessions = %+v, want the session already in pi's directory", metas)
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, "sessions")); !os.IsNotExist(err) {
+		t.Fatalf("PiDeck created a private session directory: %v", err)
+	}
+}
+
 func TestAppStoreWaitsForBackgroundPublication(t *testing.T) {
 	for _, kind := range []string{"existing", "missing", "invalid-config", "directory-error"} {
 		t.Run(kind, func(t *testing.T) {

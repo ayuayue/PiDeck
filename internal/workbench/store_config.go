@@ -2,9 +2,8 @@
 
 package workbench
 
-// Config and session storage. The app keeps its own JSON config beside a
-// private pi session directory, so browsing history never touches the
-// sessions a terminal pi or PiDeck may have open.
+// Config and session storage. The app config stays in app data while pi
+// sessions live in pi's shared directory.
 
 import (
 	"encoding/json"

@@ -60,7 +60,7 @@ Every Go file in `internal/sessionimport` and every production Go file in `inter
 Signals are the source of truth for observable state. Each fact has one owner:
 
 * `turn.running()` decides whether a turn is running.
-* Session files, config and pi responses own their respective values. PiDeck writes session files only in its own session directory. ACP archives are a projection of backend state.
+* Session files, config and pi responses own their respective values. PiDeck keeps its config in app data and writes pi sessions into pi's default session directory, so other pi clients share the same files. ACP archives are a projection of backend state.
 * Views may read signals; they do not own or mutate durable application state while constructing a tree.
 * Read a signal inside `ContentFunc`, `StyleFunc`, `When`, `Count` or another reactive callback when it should update. A `Get()` in a one-shot component constructor captures one value.
 * Use `Untracked()` in handlers only when intentionally avoiding a dependency.

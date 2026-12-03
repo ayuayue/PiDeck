@@ -134,6 +134,7 @@ func remoteStatus(s *session) string {
 func (a *app) remoteTranscript(id string, before int) (remotewire.Transcript, error) {
 	var out remotewire.Transcript
 	var title, file string
+	var native *nativeAgentSession
 	var t target
 	var turns []turn
 	var found, loaded, running bool
@@ -147,6 +148,7 @@ func (a *app) remoteTranscript(id string, before int) (remotewire.Transcript, er
 			return
 		}
 		found, title, file, loaded = true, s.title.Get(), s.File, s.loaded.GetUntracked()
+		native = s.nativeRef
 		t = s.Target
 		running = s.busyNow()
 		ask = remoteAskOf(s)
@@ -164,19 +166,34 @@ func (a *app) remoteTranscript(id string, before int) (remotewire.Transcript, er
 		return out, errors.New("找不到这个会话")
 	}
 	out.ID, out.Title, out.Ask, out.Activity = id, title, ask, &activity
-	if !loaded {
-		if file == "" {
+	if !loaded || (len(turns) == 0 && native != nil && native.path != "") {
+		if file == "" && (native == nil || native.path == "") {
 			// A session that never ran has no file yet; that is empty, not
 			// an error.
 			return out, nil
 		}
 		var history []turn
 		var err error
-		if t.remote() {
+		switch {
+		case native != nil && native.path != "":
+			history, err = readNativeTranscript(native.source, native.path)
+			if err == nil && len(history) != 0 {
+				// Keep the disk projection for subsequent polls, provided
+				// a refresh or active conversation did not supersede it.
+				snapshot := cloneTranscriptTurns(history)
+				a.cx.Post(func() {
+					s := a.byID[id]
+					if s != nil && !s.deleting && s.nativeRef == native && !s.historyLoading && len(s.turns.GetUntracked()) == 0 {
+						s.turns.Set(snapshot)
+						s.loaded.Set(true)
+					}
+				})
+			}
+		case t.remote():
 			var msgs []piMessage
 			msgs, err = targetHistoryMessages(t, file)
 			history = turnsFromMessages(msgs)
-		} else {
+		default:
 			history, err = readSessionTurns(file)
 		}
 		if err != nil {

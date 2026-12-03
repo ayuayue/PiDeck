@@ -116,6 +116,10 @@ func (h *remoteHost) sessionPrompt(w http.ResponseWriter, r *http.Request, id st
 			failure = errors.New("找不到这个会话")
 			return
 		}
+		if s.nativeHistoryOnly() {
+			failure = errors.New(apptext.T("此 Agent 不支持恢复会话"))
+			return
+		}
 		ws := h.app.workspaceFor(s.Target, s.WS)
 		if s.deleting {
 			failure = errors.New(apptext.T("正在删除会话…"))

@@ -96,7 +96,7 @@ func TestDesktopWorkflowStartsFromRailAndKeepsHistory(t *testing.T) {
 		screen.Press("id:" + selector)
 		option := "role:option ACP · Workflow Test"
 		if selector == "workflow-reviewer-1" {
-			option = "role:option Codex App Server"
+			option = "role:option Codex"
 		}
 		screen.WaitFor(option, 5*time.Second)
 		screen.ScrollIntoView(option)

@@ -11,10 +11,31 @@ import (
 	"sync"
 	"time"
 
+	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/remotewire"
 )
 
 const codexNativeID = "codex-native"
+
+const (
+	codexSandboxOption        = "sandbox"
+	codexApprovalPolicyOption = "approval_policy"
+	codexDefaultOptionValue   = "default"
+)
+
+var codexSandboxChoices = []acpConfigChoice{
+	{Value: codexDefaultOptionValue, Name: "跟随 Codex 配置"},
+	{Value: "read-only", Name: "只读"},
+	{Value: "workspace-write", Name: "工作区可写"},
+	{Value: "danger-full-access", Name: "完全访问"},
+}
+
+var codexApprovalPolicyChoices = []acpConfigChoice{
+	{Value: codexDefaultOptionValue, Name: "跟随 Codex 配置"},
+	{Value: "on-request", Name: "操作时询问"},
+	{Value: "on-failure", Name: "操作失败时询问"},
+	{Value: "never", Name: "不询问"},
+}
 
 func hasSessionHistory(s *session) bool {
 	for _, t := range s.turns.GetUntracked() {
@@ -28,12 +49,12 @@ func hasSessionHistory(s *session) bool {
 // The existing external-session archive stores the preset ID, so native
 // and ACP Codex have distinct identities without a new archive format.
 func nativeCodexPreset() acpPreset {
-	return acpPreset{ID: codexNativeID, Name: "Codex App Server", Command: "codex", Args: []string{"app-server"}}
+	return acpPreset{ID: codexNativeID, Name: "Codex", Command: "codex", Args: []string{"app-server"}}
 }
 
 type codexLaunchSettings struct {
-	model, effort string
-	readOnly      bool
+	model, effort, sandbox, approvalPolicy string
+	readOnly                               bool
 }
 
 type codexSession struct {
@@ -107,9 +128,7 @@ func (c *acpClient) openCodex(savedID, cwd string) (acpModeState, error) {
 	if x.settings.effort != "" {
 		params["config"] = map[string]string{"model_reasoning_effort": x.settings.effort}
 	}
-	if x.settings.readOnly {
-		params["sandbox"], params["approvalPolicy"] = "read-only", "never"
-	}
+	x.addPermissionSettings(params)
 	if err := c.call(method, params, &out, 60*time.Second); err != nil {
 		return acpModeState{}, err
 	}
@@ -164,33 +183,49 @@ func (c *acpClient) codexModels(provider string) []codexModel {
 }
 
 func (x *codexSession) options() []acpConfigOption {
-	if x.model == "" {
-		return nil
+	var out []acpConfigOption
+	if x.model != "" {
+		models := []acpConfigChoice{{Value: x.model, Name: x.model}}
+		var efforts []acpConfigChoice
+		for _, model := range x.models {
+			if model.Model == "" {
+				continue
+			}
+			entry := acpConfigChoice{Value: model.Model, Name: firstNonEmpty(model.Name, model.Model)}
+			if model.Model != x.model {
+				models = append(models, entry)
+				continue
+			}
+			models[0] = entry
+			for _, effort := range model.Efforts {
+				efforts = append(efforts, acpConfigChoice{Value: effort.ID, Name: effort.ID, Description: effort.Description})
+			}
+		}
+		modelChoices, _ := json.Marshal(models)
+		out = append(out, acpConfigOption{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: acpTextValue(x.model), Values: modelChoices})
+		if len(efforts) > 0 || x.effort != "" {
+			if len(efforts) == 0 {
+				efforts = append(efforts, acpConfigChoice{Value: x.effort, Name: x.effort})
+			}
+			choices, _ := json.Marshal(efforts)
+			out = append(out, acpConfigOption{ID: "effort", Name: "Reasoning effort", Category: "thought_level", Type: "select", CurrentValue: acpTextValue(x.effort), Values: choices})
+		}
 	}
-	models := []acpConfigChoice{{Value: x.model, Name: x.model}}
-	var efforts []acpConfigChoice
-	for _, model := range x.models {
-		if model.Model == "" {
-			continue
-		}
-		entry := acpConfigChoice{Value: model.Model, Name: firstNonEmpty(model.Name, model.Model)}
-		if model.Model != x.model {
-			models = append(models, entry)
-			continue
-		}
-		models[0] = entry
-		for _, effort := range model.Efforts {
-			efforts = append(efforts, acpConfigChoice{Value: effort.ID, Name: effort.ID, Description: effort.Description})
-		}
-	}
-	modelChoices, _ := json.Marshal(models)
-	out := []acpConfigOption{{ID: "model", Name: "Model", Category: "model", Type: "select", CurrentValue: acpTextValue(x.model), Values: modelChoices}}
-	if len(efforts) > 0 || x.effort != "" {
-		if len(efforts) == 0 {
-			efforts = append(efforts, acpConfigChoice{Value: x.effort, Name: x.effort})
-		}
-		choices, _ := json.Marshal(efforts)
-		out = append(out, acpConfigOption{ID: "effort", Name: "Reasoning effort", Category: "thought_level", Type: "select", CurrentValue: acpTextValue(x.effort), Values: choices})
+	sandboxChoices, _ := json.Marshal(codexLocalizedChoices(codexSandboxChoices))
+	approvalChoices, _ := json.Marshal(codexLocalizedChoices(codexApprovalPolicyChoices))
+	out = append(out,
+		acpConfigOption{ID: codexSandboxOption, Name: apptext.T("沙箱权限"), Category: "permissions", Type: "select",
+			CurrentValue: acpTextValue(x.sandboxValue()), Values: sandboxChoices},
+		acpConfigOption{ID: codexApprovalPolicyOption, Name: apptext.T("审批策略"), Category: "permissions", Type: "select",
+			CurrentValue: acpTextValue(x.approvalPolicyValue()), Values: approvalChoices},
+	)
+	return out
+}
+
+func codexLocalizedChoices(choices []acpConfigChoice) []acpConfigChoice {
+	out := slices.Clone(choices)
+	for i := range out {
+		out[i].Name = apptext.T(out[i].Name)
 	}
 	return out
 }
@@ -222,11 +257,77 @@ func (x *codexSession) setOption(sid, id, value string) ([]acpConfigOption, erro
 				}
 			case "effort":
 				x.effort = value
+			case codexSandboxOption:
+				x.settings.sandbox = codexPermissionSetting(value)
+			case codexApprovalPolicyOption:
+				x.settings.approvalPolicy = codexPermissionSetting(value)
 			}
 			return x.options(), nil
 		}
 	}
 	return nil, fmt.Errorf("unsupported Codex option %s=%s", id, value)
+}
+
+func (x *codexSession) sandboxValue() string {
+	if x.settings.sandbox != "" {
+		return x.settings.sandbox
+	}
+	if x.settings.readOnly {
+		return "read-only"
+	}
+	return codexDefaultOptionValue
+}
+
+func (x *codexSession) approvalPolicyValue() string {
+	if x.settings.approvalPolicy != "" {
+		return x.settings.approvalPolicy
+	}
+	if x.settings.readOnly {
+		return "never"
+	}
+	return codexDefaultOptionValue
+}
+
+func (x *codexSession) addPermissionSettings(params map[string]any) {
+	sandbox, approval := x.settings.sandbox, x.settings.approvalPolicy
+	if x.settings.readOnly {
+		if sandbox == "" {
+			sandbox = "read-only"
+		}
+		if approval == "" {
+			approval = "never"
+		}
+	}
+	if sandbox != "" {
+		params["sandbox"] = sandbox
+	}
+	if approval != "" {
+		params["approvalPolicy"] = approval
+	}
+}
+
+func codexPermissionSetting(value string) string {
+	if value == codexDefaultOptionValue {
+		return ""
+	}
+	return value
+}
+
+func codexLaunchSettingsWithPreferences(settings codexLaunchSettings, values map[string]string) codexLaunchSettings {
+	if settings.readOnly {
+		return settings
+	}
+	if settings.sandbox == "" && slices.ContainsFunc(codexSandboxChoices[1:], func(choice acpConfigChoice) bool {
+		return choice.Value == values[codexSandboxOption]
+	}) {
+		settings.sandbox = values[codexSandboxOption]
+	}
+	if settings.approvalPolicy == "" && slices.ContainsFunc(codexApprovalPolicyChoices[1:], func(choice acpConfigChoice) bool {
+		return choice.Value == values[codexApprovalPolicyOption]
+	}) {
+		settings.approvalPolicy = values[codexApprovalPolicyOption]
+	}
+	return settings
 }
 
 func (c *acpClient) codexThreadID() string {

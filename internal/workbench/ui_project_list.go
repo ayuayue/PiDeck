@@ -211,12 +211,12 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 			return core.Dynamic(func(cx *core.Scope) core.Node {
 				ws := w()
 				_ = a.archiveRev.Get()
-				// A project reads its own pi history the first time it is
-				// opened, not every project's at startup.
+				// Start reading history when the project's list is shown.
 				a.scanProject(ws)
 				pinned, rest := a.projectSessions(ws)
 				filter := strings.ToLower(strings.TrimSpace(a.filter.Get()))
 				tree := a.projectTree(pinned, rest, filter)
+				loading := a.projectHistoryLoading(ws)
 				var children []core.Node
 				if filter != "" {
 					// A search reads the whole project at once, each match under
@@ -242,28 +242,21 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 					if len(paged) > 0 {
 						children = append(children, a.groupedSessionRows(ws, paged, tree)...)
 					}
-					loading := a.projectHistoryLoading(ws)
-					if loading {
-						children = append(children, a.projectLoadingRows()...)
-					}
 					hidden := len(rest) - forestCount(f, f.roots[:page])
-					if !loading && (hidden > 0 || ws.Visible.Get() > 0) {
+					if hidden > 0 || (!loading && ws.Visible.Get() > 0) {
 						children = append(children, a.projectMoreRow(ws, hidden))
 					}
 				}
 				if len(children) == 0 {
+					if loading {
+						return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Left: 11}}, Children: children}
+					}
 					text := apptext.T("还没有会话")
 					if filter != "" {
 						text = apptext.T("没有匹配的会话")
 					}
 					children = append(children, core.Text{Content: text, Style: core.Style{FontSize: 12, Padding: core.Edges{Left: 8, Top: 5}},
 						StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)})
-				}
-				if filter == "" && !ws.Target.remote() && !ws.Chat {
-					children = append(children, ui.Button{
-						Text: apptext.T("外部 Agent 会话"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
-						TestID: "project-native-sessions", OnPress: func() { a.discoverNativeSessions(ws) },
-					})
 				}
 				return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Left: 11}}, Children: children}
 			})
@@ -331,7 +324,7 @@ func (a *app) projectSessionTotal(ws *workspace) int {
 	return len(pinned) + len(rest)
 }
 
-// projectCount is a project's session count, pulsing while pi's history is
+// projectCount is a project's session count, pulsing while history is
 // still being read.
 func (a *app) projectCount(ws *workspace) core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
@@ -339,7 +332,7 @@ func (a *app) projectCount(ws *workspace) core.Node {
 		if a.projectHistoryLoading(ws) {
 			return core.View{TestID: "project-count-loading", Accessible: true, Label: apptext.T("正在读取会话数量"),
 				Style:    core.Style{Width: core.Pt(13), Height: core.Pt(8), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
-				Children: []core.Node{ui.SkeletonBlock{Width: core.Pt(13), Height: core.Pt(8)}}}
+				Children: []core.Node{ui.Spinner{Size: 8}}}
 		}
 		return core.View{TestID: "project-count", Children: []core.Node{
 			core.Text{Content: fmt.Sprint(a.projectSessionTotal(ws)), Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11},

@@ -131,5 +131,6 @@ func (a *app) loadStartupSessions() {
 }
 
 func (a *app) projectHistoryLoading(ws *workspace) bool {
-	return ws != nil && ((a.startupLoading != nil && a.startupLoading.Get()) || ws.PiLoading.Get())
+	return ws != nil && ((a.startupLoading != nil && a.startupLoading.Get()) || ws.PiLoading.Get() ||
+		(ws.NativeLoading != nil && ws.NativeLoading.Get()))
 }

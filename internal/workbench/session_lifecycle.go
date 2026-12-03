@@ -20,7 +20,7 @@ func (s *session) canControlAgent() bool {
 		return false
 	}
 	s.status.Get()
-	return s.orchestrationID == "" && !s.deleting && !s.agentStopping && !s.retryPending() && !s.historyLoading
+	return s.orchestrationID == "" && !s.nativeHistoryOnly() && !s.deleting && !s.agentStopping && !s.retryPending() && !s.historyLoading
 }
 
 func (s *session) hasAgent() bool {

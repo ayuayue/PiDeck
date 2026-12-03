@@ -19,6 +19,8 @@ import (
 
 func TestCodexAppServerProtocol(t *testing.T) {
 	t.Setenv("PIDECK_CODEX_APP_SERVER_FIXTURE", "1")
+	t.Setenv("PIDECK_CODEX_EXPECTED_SANDBOX", "read-only")
+	t.Setenv("PIDECK_CODEX_EXPECTED_APPROVAL", "never")
 	var updates []acpUpdate
 	c, err := startExternalAgent(t.TempDir(), os.Args[0], []string{"-test.run=^TestCodexAppServerFixture$"}, nil,
 		&codexSession{settings: codexLaunchSettings{model: "example", effort: "high", readOnly: true}},
@@ -59,6 +61,73 @@ func TestCodexAppServerProtocol(t *testing.T) {
 	}
 }
 
+func TestCodexAppServerPermissionSettings(t *testing.T) {
+	t.Setenv("PIDECK_CODEX_APP_SERVER_FIXTURE", "1")
+	t.Setenv("PIDECK_CODEX_EXPECTED_SANDBOX", "workspace-write")
+	t.Setenv("PIDECK_CODEX_EXPECTED_APPROVAL", "on-request")
+	c, err := startExternalAgent(t.TempDir(), os.Args[0], []string{"-test.run=^TestCodexAppServerFixture$"}, nil,
+		&codexSession{settings: codexLaunchSettings{sandbox: "workspace-write", approvalPolicy: "on-request"}}, acpHooks{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(c.stop)
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	if _, err := c.initializeContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	sid, state, err := c.newSession(t.TempDir())
+	if err != nil || sid != "thread-1" {
+		t.Fatalf("thread start: %q %v", sid, err)
+	}
+	for _, option := range state.Options {
+		if option.ID != codexSandboxOption && option.ID != codexApprovalPolicyOption {
+			continue
+		}
+		if len(option.Choices()) < 3 {
+			t.Errorf("Codex permission option %q choices = %+v", option.ID, option.Choices())
+		}
+	}
+}
+
+func TestCodexPermissionOptionsAndPreferenceValidation(t *testing.T) {
+	x := &codexSession{thread: "thread-1", model: "example"}
+	options := x.options()
+	for _, id := range []string{codexSandboxOption, codexApprovalPolicyOption} {
+		option := acpOptionByID(options, id)
+		if option == nil || option.CurrentValue.text() != codexDefaultOptionValue || len(option.Choices()) < 3 {
+			t.Fatalf("Codex permission option %q = %+v", id, option)
+		}
+	}
+	if _, err := x.setOption("thread-1", codexSandboxOption, "workspace-write"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := x.setOption("thread-1", codexApprovalPolicyOption, "on-request"); err != nil {
+		t.Fatal(err)
+	}
+	if x.settings.sandbox != "workspace-write" || x.settings.approvalPolicy != "on-request" {
+		t.Fatalf("permission selections = %+v", x.settings)
+	}
+	settings := codexLaunchSettingsWithPreferences(codexLaunchSettings{}, map[string]string{
+		codexSandboxOption: "danger-full-access", codexApprovalPolicyOption: "never",
+	})
+	if settings.sandbox != "danger-full-access" || settings.approvalPolicy != "never" {
+		t.Fatalf("remembered permission settings = %+v", settings)
+	}
+	locked := codexLaunchSettingsWithPreferences(codexLaunchSettings{readOnly: true}, map[string]string{
+		codexSandboxOption: "danger-full-access", codexApprovalPolicyOption: "on-request",
+	})
+	if locked.sandbox != "" || locked.approvalPolicy != "" || !locked.readOnly {
+		t.Fatalf("read-only workflow accepted user permissions: %+v", locked)
+	}
+	invalid := codexLaunchSettingsWithPreferences(codexLaunchSettings{}, map[string]string{
+		codexSandboxOption: "shell-command", codexApprovalPolicyOption: "always-approve",
+	})
+	if invalid.sandbox != "" || invalid.approvalPolicy != "" {
+		t.Fatalf("invalid saved permission setting = %+v", invalid)
+	}
+}
+
 func TestCodexAppServerFixture(t *testing.T) {
 	if os.Getenv("PIDECK_CODEX_APP_SERVER_FIXTURE") != "1" {
 		return
@@ -89,7 +158,8 @@ func TestCodexAppServerFixture(t *testing.T) {
 		case "initialized":
 			continue
 		case "thread/start":
-			if string(msg.Params["sandbox"]) != `"read-only"` {
+			if string(msg.Params["sandbox"]) != `"`+os.Getenv("PIDECK_CODEX_EXPECTED_SANDBOX")+`"` ||
+				string(msg.Params["approvalPolicy"]) != `"`+os.Getenv("PIDECK_CODEX_EXPECTED_APPROVAL")+`"` {
 				t.Fatalf("launch configuration: %v", msg.Params)
 			}
 			result = thread
@@ -108,6 +178,12 @@ func TestCodexAppServerFixture(t *testing.T) {
 			}
 			if string(msg.Params["threadId"]) != `"thread-1"` {
 				t.Fatal("resume used the wrong thread")
+			}
+			if want := os.Getenv("PIDECK_CODEX_EXPECTED_SANDBOX"); want != "" && string(msg.Params["sandbox"]) != `"`+want+`"` {
+				t.Fatalf("resume sandbox = %s, want %q", msg.Params["sandbox"], want)
+			}
+			if want := os.Getenv("PIDECK_CODEX_EXPECTED_APPROVAL"); want != "" && string(msg.Params["approvalPolicy"]) != `"`+want+`"` {
+				t.Fatalf("resume approval policy = %s, want %q", msg.Params["approvalPolicy"], want)
 			}
 			result = thread
 		case "thread/turns/list":

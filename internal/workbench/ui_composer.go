@@ -12,6 +12,7 @@ import (
 
 	"example.com/pideck/internal/apptext"
 	"example.com/pideck/internal/viewkit"
+	"example.com/pideck/internal/viewkit/brands"
 	"github.com/nsgo-dev/nsgo/core"
 	"github.com/nsgo-dev/nsgo/icons/lucide"
 	"github.com/nsgo-dev/nsgo/ui"
@@ -22,6 +23,7 @@ import (
 // label and an optional caret, 26 points tall, with a card hint.
 type composerChip struct {
 	Icon func() *core.SVG
+	Mark func(*core.Scope) core.Node
 	// Label is the chip's words; Name is what assistive technology reads
 	// for a chip of a glyph alone.
 	Label    func() string
@@ -37,7 +39,9 @@ func (c composerChip) node() core.Node {
 	return core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		var children []core.Node
-		if c.Icon != nil {
+		if c.Mark != nil {
+			children = append(children, c.Mark(cx))
+		} else if c.Icon != nil {
 			children = append(children, ui.Icon(c.Icon, 12.5, colors.Muted))
 		}
 		if c.Label != nil {
@@ -144,7 +148,7 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 		}
 		icon := func() *core.SVG {
 			if s.acpPreset == codexNativeID {
-				return lucide.Terminal()
+				return nil
 			}
 			if backendOf(s) == "acp" {
 				return lucide.Plug()
@@ -164,7 +168,17 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 					return apptext.T("切换 Agent · %s", label())
 				}
 				return apptext.T("后端 · %s（点一下换）", label())
-			}, composerChip{Icon: icon, Label: label, Caret: true, Disabled: blocked, TestID: "backend-picker", OnPress: func() {
+			}, composerChip{Icon: icon, Mark: func(cx *core.Scope) core.Node {
+				if s.acpPreset == codexNativeID {
+					return brands.Mark(codexNativeID, 14, ui.ColorsOf(cx).Muted)
+				}
+				return ui.Icon(icon, 12.5, ui.ColorsOf(cx).Muted)
+			}, Label: func() string {
+				if s.acpPreset == codexNativeID {
+					return ""
+				}
+				return label()
+			}, Name: nativeCodexPreset().Name, Caret: true, Disabled: blocked, TestID: "backend-picker", OnPress: func() {
 				if !blocked() {
 					s.backendOpen.Update(func(v bool) bool { return !v })
 				}
@@ -179,8 +193,14 @@ func (a *app) composerBackendPicker(s *session) core.Node {
 			}
 			if !s.Target.remote() {
 				native := nativeCodexPreset()
-				rows = append(rows, composerRow(cx, lucide.Terminal, native.Name, "codex app-server",
-					s.acpPreset == native.ID, disabled, func() { a.chooseSessionAgent(s, &native) }))
+				checked := s.acpPreset == native.ID
+				nativeRow := composerRow(cx, nil, native.Name, "", checked, disabled, func() { a.chooseSessionAgent(s, &native) })
+				nativeChildren := []core.Node{brands.Mark(native.ID, 15, ui.ColorsOf(cx).Muted), core.View{Style: core.Style{FlexGrow: 1}}}
+				if checked {
+					nativeChildren = append(nativeChildren, ui.Icon(lucide.Check, 12, ui.ColorsOf(cx).Accent))
+				}
+				nativeRow.Children = nativeChildren
+				rows = append(rows, nativeRow)
 			}
 			rows = append(rows, composerDivider(cx), composerPanelTitle(cx, apptext.T("ACP 智能体")))
 			var agents []core.Node

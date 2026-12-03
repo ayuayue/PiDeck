@@ -269,9 +269,6 @@ func (a *app) railChats() core.Node {
 				rows = append(rows, a.groupedSessionRows(ws, paged, tree)...)
 			}
 			loading := a.projectHistoryLoading(ws)
-			if loading {
-				rows = append(rows, a.projectLoadingRows()...)
-			}
 			hidden := len(rest) - forestCount(f, f.roots[:page])
 			if !loading && (hidden > 0 || ws.Visible.Get() > 0) {
 				rows = append(rows, a.pagedMoreRow(func() int { return ws.Visible.Get() }, ws.Visible.Set, hidden, "chat"))
@@ -280,7 +277,7 @@ func (a *app) railChats() core.Node {
 		children := []core.Node{a.chatHeader(ws)}
 		if len(rows) > 0 {
 			children = append(children, core.View{Style: core.Style{Gap: 1}, Children: rows})
-		} else {
+		} else if ws == nil || !a.projectHistoryLoading(ws) {
 			text := apptext.T("还没有对话")
 			if query != "" {
 				text = apptext.T("没有匹配的会话")
@@ -306,8 +303,14 @@ func (a *app) chatHeader(ws *workspace) core.Node {
 			Padding: core.Edges{Top: 4, Right: 4, Bottom: 2, Left: 8}}, Children: []core.Node{
 			ui.Text(apptext.T("聊天"), viewkit.PanelCaptionSize, ui.Medium, colors.Faint),
 			core.View{Style: core.Style{FlexGrow: 1}},
-			core.Text{Content: fmt.Sprint(total), TestID: "chat-total",
-				Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11}, StyleFunc: ui.Colored(colors.Faint)},
+			core.Show{When: func() bool { return ws != nil && a.projectHistoryLoading(ws) }, Then: func(*core.Scope) core.Node {
+				return core.View{TestID: "chat-total-loading", Style: core.Style{Width: core.Pt(13), Height: core.Pt(14), AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter},
+					Children: []core.Node{ui.Spinner{Size: 8}}}
+			}},
+			core.Show{When: func() bool { return ws == nil || !a.projectHistoryLoading(ws) }, Then: func(*core.Scope) core.Node {
+				return core.Text{Content: fmt.Sprint(total), TestID: "chat-total",
+					Style: core.Style{FontFamily: viewkit.MonoFont(), FontSize: 11}, StyleFunc: ui.Colored(colors.Faint)}
+			}},
 			hint("新对话", ui.IconButton{Icon: lucide.Plus, Label: apptext.T("新对话"), Size: 22, IconSize: 12,
 				Tint: func() core.Color { return colors.Faint() }, TestID: "rail-new-chat", OnPress: func() { a.openChat() }}),
 			a.chatHeaderMenu(),

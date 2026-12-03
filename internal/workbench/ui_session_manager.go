@@ -30,7 +30,7 @@ func (a *app) sessionManagerDialog() core.Node {
 			Style: core.Style{Width: core.Pct(84), MaxWidth: core.Pt(840), Height: core.Pt(640), MaxHeight: core.Pct(90)},
 			Children: []core.Node{core.Show{When: m.open.Get, Then: func(cx *core.Scope) core.Node {
 				names := core.NewResource(cx, nil, func(context.Context, struct{}, core.ResourceInfo) (map[string]string, error) {
-					out := map[string]string{"pi": "pi", "acp:": "ACP"}
+					out := map[string]string{"pi": "pi", "acp:": "ACP", "acp:" + codexNativeID: nativeCodexPreset().Name}
 					for _, preset := range acpPresets() {
 						out["acp:"+preset.ID] = preset.Name
 					}
@@ -76,7 +76,7 @@ func (a *app) sessionManagerContent(cx *core.Scope, agentName func(string) strin
 					if !a.sessionManagerLocked() {
 						m.workspace.Set(a.workspaceByWireKey(key))
 						a.resetSessionManagerSelection()
-						a.refreshManagedSessions()
+						a.scanProject(m.workspace.GetUntracked())
 					}
 				}, Disabled: a.sessionManagerLocked},
 			core.Dynamic(func(*core.Scope) core.Node {
@@ -134,7 +134,7 @@ func (a *app) sessionManagerList(cx *core.Scope, agentName func(string) string) 
 	rows := a.managedSessions()
 	pageRows, page, pages := managedSessionPage(rows, m.page.Get())
 	var body core.Node
-	if ws := m.workspace.Get(); a.projectHistoryLoading(ws) {
+	if len(rows) == 0 && a.projectHistoryLoading(m.workspace.Get()) {
 		body = core.View{TestID: "session-manager-loading", Style: core.Style{FlexGrow: 1, AlignItems: core.AlignCenter, JustifyContent: core.JustifyCenter, Gap: 8},
 			Children: []core.Node{ui.Spinner{Size: 18}, ui.Text(apptext.T("正在读取历史会话"), 12, ui.Regular, colors.Muted)}}
 	} else if len(rows) == 0 {
@@ -222,7 +222,7 @@ func (a *app) sessionManagerActions(cx *core.Scope) core.Node {
 	} else {
 		for _, s := range picked {
 			if s.External {
-				note = ui.Text(apptext.T("pi 原始会话可以归档，但不能在应用中删除。"), 11, ui.Regular, colors.Muted)
+				note = ui.Text(apptext.T("Agent 原始会话可以归档。"), 11, ui.Regular, colors.Muted)
 				break
 			}
 		}

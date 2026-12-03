@@ -22,7 +22,11 @@ func (a *app) deleteSession(s *session) {
 		return
 	}
 	if s.External {
-		a.toast(ui.ToastInfo, "这是 pi 自己的会话", "它的文件在 pi 的目录里，应用不删它；可以在文件管理器里处理。")
+		if s.nativeAgentSession() {
+			a.toast(ui.ToastInfo, apptext.T("Agent 原始会话可以归档。"), "")
+		} else {
+			a.toast(ui.ToastInfo, "这是 pi 自己的会话", "它的文件在 pi 的目录里，应用不删它；可以在文件管理器里处理。")
+		}
 		a.revealSession(s)
 		return
 	}

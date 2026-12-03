@@ -26,6 +26,9 @@ func (a *app) scanProject(ws *workspace) {
 	if ws == nil || a.st == nil {
 		return
 	}
+	if !ws.Target.remote() {
+		a.scanProjectAgentHistory(ws)
+	}
 	if ws.piLoaded || ws.PiLoading.GetUntracked() {
 		return
 	}

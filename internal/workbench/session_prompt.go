@@ -42,7 +42,7 @@ func (a *app) planRequest(text string) string {
 
 // submitTurn starts a turn and returns its ID, or an empty ID if no turn started.
 func (a *app) submitTurn(s *session, text string, images []remotewire.Image, plan bool) string {
-	if s == nil || (s.orchestrationID != "" && !s.orchestrationPrompt) || s.deleting || s.agentStopping || s.historyLoading || s.resourcesReloading() || s.busyNow() || a.byID[s.ID] != s {
+	if s == nil || s.nativeHistoryOnly() || (s.orchestrationID != "" && !s.orchestrationPrompt) || s.deleting || s.agentStopping || s.historyLoading || s.resourcesReloading() || s.busyNow() || a.byID[s.ID] != s {
 		return ""
 	}
 	if ws := a.workspaceFor(s.Target, s.WS); ws != nil && !a.projectTrusted(ws) {

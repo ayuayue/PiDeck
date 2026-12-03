@@ -32,12 +32,14 @@ type workspace struct {
 	// PiLoading says pi's history for the folder is being read, and
 	// Visible how many of the project's sessions the rail shows, 0 for
 	// the first page.
-	PiLoading *core.Signal[bool]
-	Visible   *core.Signal[int]
+	PiLoading     *core.Signal[bool]
+	NativeLoading *core.Signal[bool]
+	Visible       *core.Signal[int]
 	// piLoaded says this folder's own pi sessions have been read, so a
 	// project is scanned when it is opened rather than every project at
 	// startup.
-	piLoaded bool
+	piLoaded   bool
+	nativeScan *nativeProjectScan
 }
 
 // Project sessions show a page at a time: the first page, then another

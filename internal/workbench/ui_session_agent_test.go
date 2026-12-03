@@ -29,6 +29,8 @@ func TestSessionRowsMarkACPAgentsAndHidePi(t *testing.T) {
 			{"default-pi", "", ""},
 			{"explicit-pi", "pi", ""},
 			{"builtin-acp", "acp", "claude"},
+			{"codebuddy-acp", "acp", "codebuddy"},
+			{"codex-server", "acp", codexNativeID},
 			{"custom-acp", "acp", "custom"},
 			{"missing-acp", "acp", "removed-agent"},
 		} {
@@ -42,20 +44,22 @@ func TestSessionRowsMarkACPAgentsAndHidePi(t *testing.T) {
 		ws.Sessions.Set(sessions)
 	})
 	screen.WaitUntil(5*time.Second, func() bool {
-		return len(screen.Query("id:session-agent-mark")) == 1 &&
+		return len(screen.Query("id:session-agent-mark")) == 3 &&
 			screen.Exists("id:session-row >> text:Custom Agent") &&
 			screen.Exists("id:session-row >> text:removed-agent")
 	})
 	// A known brand is its mark, not a badge with its name; a preset the
 	// collection does not know keeps the name so the row stays identifiable.
-	if got := len(screen.Query("id:session-agent-mark")); got != 1 {
-		t.Fatalf("five sessions show %d agent marks, want only Claude's", got)
+	if got := len(screen.Query("id:session-agent-mark")); got != 3 {
+		t.Fatalf("seven sessions show %d agent marks, want Claude, CodeBuddy and Codex", got)
 	}
 	if got := len(screen.Query("id:session-agent")); got != 2 {
-		t.Fatalf("five sessions show %d agent names, want only the two unknown presets", got)
+		t.Fatalf("seven sessions show %d agent names, want only the two unknown presets", got)
 	}
-	if screen.Exists("id:session-row >> text:Claude Agent") {
-		t.Fatal("a known agent still spends the row's width on its name")
+	for _, name := range []string{"Claude Agent", "CodeBuddy", "Codex"} {
+		if screen.Exists("id:session-row >> text:" + name) {
+			t.Errorf("known agent %q still spends the row's width on its name", name)
+		}
 	}
 
 	// Backend choices invalidate the session's existing UI revision; the
@@ -72,6 +76,6 @@ func TestSessionRowsMarkACPAgentsAndHidePi(t *testing.T) {
 		changing.uiSeq.Update(func(v int) int { return v + 1 })
 	})
 	screen.WaitUntil(5*time.Second, func() bool {
-		return len(screen.Query("id:session-agent-mark")) == 1 && len(screen.Query("id:session-agent")) == 2
+		return len(screen.Query("id:session-agent-mark")) == 3 && len(screen.Query("id:session-agent")) == 2
 	})
 }

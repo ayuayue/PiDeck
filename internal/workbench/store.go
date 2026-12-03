@@ -2,22 +2,22 @@
 
 package workbench
 
-// Config and session storage. The app keeps its own JSON config beside a
-// private pi session directory, so browsing history never touches the
-// sessions a terminal pi or PiDeck may have open.
+// Config and session storage. The app config stays in app data while pi
+// sessions live in pi's shared directory.
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"sync"
 	"time"
 )
 
-// store holds the config file and the session directory.
+// store holds the app config and the pi session directory.
 type store struct {
 	dir                 string // app data
-	sessions            string // private pi session directory
+	sessions            string // pi's shared session directory
 	path                string // config.json
 	mu                  sync.Mutex
 	writeMu             sync.Mutex
@@ -58,10 +58,21 @@ type metaCacheEntry struct {
 	Tail parsedTail `json:"tail,omitempty"`
 }
 
+// newStore creates an isolated store for callers that need a local session
+// directory, such as tests.
 func newStore(dataDir string) (*store, error) {
+	return newStoreWithSessions(dataDir, filepath.Join(dataDir, "sessions"))
+}
+
+// newStoreWithSessions keeps app data separate from the selected session
+// directory.
+func newStoreWithSessions(dataDir, sessionsDir string) (*store, error) {
+	if sessionsDir == "" {
+		return nil, errors.New("未配置 pi 会话目录")
+	}
 	s := &store{
 		dir:      dataDir,
-		sessions: filepath.Join(dataDir, "sessions"),
+		sessions: sessionsDir,
 		path:     filepath.Join(dataDir, "config.json"),
 		metaPath: filepath.Join(dataDir, "session-meta-cache.json"),
 		c: &config{Version: configVersion, SidebarOpen: true, Theme: "system", Titles: map[string]string{}, ScanPi: true,

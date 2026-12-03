@@ -685,10 +685,8 @@ type app struct {
 	impSelSet map[string]bool
 	impGen    int
 
-	nativeDiscovery       *core.Signal[nativeSessionDiscovery]
-	nativeDiscoveryQuery  *core.Signal[string]
-	nativeDiscoveryLimit  *core.Signal[int]
-	nativeDiscoveryCancel func()
+	nativeFiles                     *nativeFileScan
+	nativeFileSlots, nativeACPSlots chan struct{}
 	// railWidth and drawerWidth are the side panels' widths, saved when a
 	// drag rests; the seq counters drop a save a newer drag replaced.
 	railWidth           *core.Signal[core.Points]

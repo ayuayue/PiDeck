@@ -50,6 +50,19 @@ func (a *app) runSessionExport(s *session, format exportFormat, original bool) {
 		readPath = ""
 	}
 	d.Turns = cloneTranscriptTurns(s.turns.GetUntracked())
+	if ref := s.nativeRef; len(d.Turns) == 0 && ref != nil && ref.path != "" {
+		source, path := ref.source, ref.path
+		go func() {
+			var err error
+			d.Turns, err = readNativeTranscript(source, path)
+			if err != nil {
+				a.cx.Post(func() { a.toast(ui.ToastError, "导出失败", err.Error()) })
+				return
+			}
+			a.completeSessionExport("", d, format, original)
+		}()
+		return
+	}
 	go a.completeSessionExport(readPath, d, format, original)
 }
 

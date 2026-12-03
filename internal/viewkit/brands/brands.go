@@ -4,10 +4,10 @@
 // one.
 //
 // The marks are the monochrome variants of the AI Logo collection, copied
-// unmodified into svg/: plain paths in currentColor, so one set serves both
-// themes and both hosts, and a mark takes the color of the row it draws in.
-// A name the set does not know draws nothing, which keeps a row's alignment
-// whether or not its brand is known.
+// unmodified into svg/: plain paths in currentColor. Known brands use their
+// representative brand color; other marks inherit the row's color. A name the
+// set does not know draws nothing, which keeps a row's alignment whether or
+// not its brand is known.
 //
 // The names come from outside the app — pi's provider ids, ACP preset ids, a
 // model's own id — so lookup is aliases first, then an exact file, then a
@@ -41,9 +41,12 @@ var aliases = map[string]string{
 	"vercel-ai-gateway": "vercel",
 	"claude-agent":      "claudecode",
 	"codex-cli":         "codex",
+	"codex-native":      "codex",
+	"antigravity":       "gemini",
 	"cursor-agent":      "cursor",
 	"cline-cli":         "cline",
 	"kilo":              "kilocode",
+	"qoder-cn":          "qoder",
 	"dsh":               "deepseek", // DeepSeek's ACP harness
 	"mimo":              "xiaomimimo",
 	"chatglm":           "zhipu",
@@ -53,6 +56,69 @@ var aliases = map[string]string{
 	"lm-studio":         "lmstudio",
 	"meta-llama":        "meta",
 	"ant":               "antgroup",
+}
+
+// brandColors carries the primary color associated with each mark. The source
+// SVGs are single-color silhouettes, so tinting preserves their shape while
+// separating agent identities from the theme's neutral UI colors.
+var brandColors = map[string]uint32{
+	"antgroup":         0x1677ff,
+	"anthropic":        0xd97757,
+	"azure":            0x0078d4,
+	"baidu":            0x2932e1,
+	"baseten":          0x5b59ed,
+	"bedrock":          0xff9900,
+	"cerebras":         0xe34e4e,
+	"claude":           0xd97757,
+	"claudecode":       0xd97757,
+	"cline":            0x22a06b,
+	"cloudflare":       0xf38020,
+	"codebuddy":        0x18b7a4,
+	"codex":            0x10a37f,
+	"copilot":          0x8a4fff,
+	"cursor":           0x536471,
+	"deepseek":         0x4d6bfe,
+	"doubao":           0x4e6ef2,
+	"fireworks":        0xf56a44,
+	"gemini":           0x4285f4,
+	"geminicli":        0x4285f4,
+	"gemma":            0x4285f4,
+	"github":           0x6e40c9,
+	"goland":           0x7c3aed,
+	"grok":             0x111827,
+	"groq":             0xf55036,
+	"huggingface":      0xff9d00,
+	"intellijidea":     0xfe315d,
+	"kilocode":         0x1687ff,
+	"kimi":             0x5f63f2,
+	"lmstudio":         0x7c3aed,
+	"meta":             0x0866ff,
+	"minimax":          0xef6a3a,
+	"mistral":          0xf7b500,
+	"moonshot":         0x1868db,
+	"nvidia":           0x76b900,
+	"ollama":           0x536471,
+	"openai":           0x10a37f,
+	"opencode":         0xf97316,
+	"openrouter":       0x6366f1,
+	"ppio":             0x4a90e2,
+	"pycharm":          0x21d789,
+	"qoder":            0x7657d5,
+	"qwen":             0x615ced,
+	"sublimetext":      0xff9800,
+	"tencentcloud":     0x00a4ff,
+	"together":         0x475569,
+	"vercel":           0x536471,
+	"vertexai":         0x4285f4,
+	"visualstudiocode": 0x007acc,
+	"webstorm":         0x07c3f2,
+	"windsurf":         0x00a9b7,
+	"xai":              0x111827,
+	"xiaomi":           0xff6900,
+	"xiaomimimo":       0x1688f2,
+	"zai":              0x4d6bfe,
+	"zedindustries":    0x0876ff,
+	"zhipu":            0x2b5ce6,
 }
 
 // prefixes resolve the ids a provider suffixes for its own plans and regions,
@@ -149,12 +215,21 @@ func SVG(hint string) *core.SVG { return lookup(ID(hint)) }
 // Mark draws the mark hint resolves to, size points square in tint, or nothing
 // when the set has no such mark.
 func Mark(hint string, size core.Points, tint func() core.Color) core.Node {
-	svg := lookup(ID(hint))
+	id := ID(hint)
+	svg := lookup(id)
 	if svg == nil {
 		return nil
 	}
+	color := brandTint(id, tint)
 	return core.Icon{SVG: svg, Style: core.Style{Width: core.Pt(size), Height: core.Pt(size)},
-		StyleFunc: func() core.Style { return core.Style{Color: tint()} }}
+		StyleFunc: func() core.Style { return core.Style{Color: color()} }}
+}
+
+func brandTint(id string, tint func() core.Color) func() core.Color {
+	if brandColor, ok := brandColors[id]; ok {
+		return func() core.Color { return core.RGB(brandColor) }
+	}
+	return tint
 }
 
 // lookup parses one mark file, once. A missing or unparsable file is nil: a

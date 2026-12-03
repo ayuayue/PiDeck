@@ -84,9 +84,9 @@ func TestProjectSessionPaging(t *testing.T) {
 	waitCount(10)
 }
 
-// TestProjectLoadingSkeleton shows the pulse placeholders while a project's
-// history is still unknown, and the rows once it arrives.
-func TestProjectLoadingSkeleton(t *testing.T) {
+// TestProjectLoadingIndicator keeps history loading asynchronous without
+// reserving placeholder rows in the project's session list.
+func TestProjectLoadingIndicator(t *testing.T) {
 	home := t.TempDir()
 	workspace := t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
@@ -114,8 +114,8 @@ func TestProjectLoadingSkeleton(t *testing.T) {
 	ws := built.workspaces.GetUntracked()[0]
 	ws.PiLoading.Set(true)
 	screen.Advance(200 * time.Millisecond)
-	if got := len(screen.Query("id:project-loading-row")); got != 3 {
-		t.Fatalf("loading rows = %d, want 3", got)
+	if got := len(screen.Query("id:project-loading-row")); got != 0 {
+		t.Fatalf("loading placeholder rows = %d, want none", got)
 	}
 	if got := len(screen.Query("id:project-count-loading")); got != 1 {
 		t.Fatalf("count loading = %d, want 1", got)

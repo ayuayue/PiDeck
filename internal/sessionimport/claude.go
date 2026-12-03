@@ -130,7 +130,16 @@ func claudeFiles(root string, recursor bool) ([]string, error) {
 		return files, nil
 	}
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !strings.HasSuffix(strings.ToLower(d.Name()), ".jsonl") {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if strings.EqualFold(d.Name(), "subagents") {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(d.Name()), ".jsonl") {
 			return nil
 		}
 		files = append(files, path)
@@ -148,6 +157,11 @@ func readClaudeCandidate(path string, f claudeFamily) (Candidate, bool) {
 	head, ok := readClaudeHead(path)
 	if !ok {
 		return Candidate{}, false
+	}
+	if info.Size() > claudeHeadBytes && info.ModTime().After(head.last) {
+		if at := readClaudeTailTime(path, info.Size()); at.After(head.last) {
+			head.last = at
+		}
 	}
 	return Candidate{Source: f.key, ID: head.id, Path: path, Cwd: head.cwd, Title: head.title,
 		Updated: head.last, Size: info.Size(), MTime: info.ModTime(), Count: head.count}, true
@@ -213,6 +227,43 @@ func readClaudeHead(path string) (claudeHead, bool) {
 		return claudeHead{}, false
 	}
 	return head, true
+}
+
+func readClaudeTailTime(path string, size int64) time.Time {
+	f, err := os.Open(path)
+	if err != nil {
+		return time.Time{}
+	}
+	defer f.Close()
+	start := max(int64(0), size-claudeHeadBytes)
+	if _, err := f.Seek(start, io.SeekStart); err != nil {
+		return time.Time{}
+	}
+	reader := bufio.NewReader(f)
+	if start > 0 {
+		var previous [1]byte
+		if _, err := f.ReadAt(previous[:], start-1); err != nil {
+			return time.Time{}
+		}
+		if previous[0] != '\n' {
+			if _, err := reader.ReadString('\n'); err != nil {
+				return time.Time{}
+			}
+		}
+	}
+	sc := bufio.NewScanner(reader)
+	sc.Buffer(make([]byte, 0, 64<<10), 8<<20)
+	var latest time.Time
+	for sc.Scan() {
+		var entry claudeLog
+		if json.Unmarshal(sc.Bytes(), &entry) != nil {
+			continue
+		}
+		if at := parseClaudeTime(entry.Timestamp); at.After(latest) {
+			latest = at
+		}
+	}
+	return latest
 }
 
 // claudeFirstText is the text of a message, when it is the user's own words.

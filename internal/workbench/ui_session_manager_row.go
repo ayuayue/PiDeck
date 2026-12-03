@@ -33,8 +33,12 @@ func (a *app) managedSessionRow(cx *core.Scope, sess func() *session, agentName 
 				core.Text{ContentFunc: func() string { return viewkit.WhenText(s.updated.Get(), a.clock.Get()) },
 					Style: core.Style{FontSize: 10.5}, StyleFunc: ui.Colored(colors.Faint)},
 				core.Show{When: func() bool { return s.External }, Then: func(*core.Scope) core.Node {
+					label := apptext.T("pi 原始会话")
+					if s.nativeAgentSession() {
+						label = apptext.T("外部 Agent 会话")
+					}
 					return core.View{Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 3}, Children: []core.Node{
-						ui.Icon(lucide.Lock, 10, colors.Faint), ui.Text(apptext.T("pi 原始会话"), 10.5, ui.Regular, colors.Faint),
+						ui.Icon(lucide.Lock, 10, colors.Faint), ui.Text(label, 10.5, ui.Regular, colors.Faint),
 					}}
 				}},
 			}},

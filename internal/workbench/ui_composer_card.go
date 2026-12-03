@@ -104,7 +104,30 @@ func (a *app) chatSurface(cx *core.Scope, s *session, selection *chatSelection) 
 	var editor core.Ref
 	// Moving the mounted input preserves its native caret, focus, and draft.
 	stack := core.NewHolder(cx, func(cx *core.Scope) core.Node {
-		return a.composerStack(cx, s, column, func() core.Points { return size.Get().Height }, &editor)
+		return core.Show{When: func() bool {
+			s.uiSeq.Get()
+			return !s.nativeHistoryOnly()
+		}, Then: func(cx *core.Scope) core.Node {
+			return a.composerStack(cx, s, column, func() core.Points { return size.Get().Height }, &editor)
+		}, Else: func(cx *core.Scope) core.Node {
+			colors := ui.ColorsOf(cx)
+			return core.View{TestID: "session-history-only",
+				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 8, Padding: core.All(8)},
+				Children: []core.Node{
+					ui.Textf(func() string {
+						if notice := s.notice.Get(); notice != "" {
+							return notice
+						}
+						if len(s.turns.Get()) == 0 {
+							return apptext.T("此会话只有会话信息可查看。")
+						}
+						return apptext.T("仅查看")
+					}, 12, ui.Regular, colors.Muted),
+					core.Show{When: func() bool { return len(s.turns.Get()) != 0 }, Then: func(*core.Scope) core.Node {
+						return a.composerBackendPicker(s)
+					}},
+				}}
+		}}
 	})
 	return core.View{TestID: "transcript", Style: ui.FillRest, OnLayout: func(b core.Bounds) {
 		selection.resized(b)

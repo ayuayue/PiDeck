@@ -57,12 +57,12 @@ func (a *app) scanTargetSessions(ws *workspace) {
 				list = append(list, a.makeSession(m, ws.Target))
 			}
 			ws.Sessions.Set(list)
-			a.restoreTargetTabs()
+			a.restoreScannedTabs()
 		})
 	}()
 }
 
-func (a *app) restoreTargetTabs() {
+func (a *app) restoreScannedTabs() {
 	if len(a.pendingTabs) == 0 {
 		return
 	}

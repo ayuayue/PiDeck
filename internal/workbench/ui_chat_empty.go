@@ -68,6 +68,10 @@ func (a *app) emptyChat(s *session, composer core.Node, editor *core.Ref, column
 					StyleFunc: func() core.Style { return core.Style{MaxWidth: column()} }, Children: []core.Node{
 						a.brandMark(40, "empty-chat-logo"),
 						core.Text{ContentFunc: func() string {
+							s.uiSeq.Get()
+							if s.nativeHistoryOnly() {
+								return s.title.Get()
+							}
 							if ws := a.workspaceFor(s.Target, s.WS); ws != nil && !ws.Chat {
 								return apptext.T("在 %s 里做点什么", ws.label())
 							}
@@ -77,8 +81,9 @@ func (a *app) emptyChat(s *session, composer core.Node, editor *core.Ref, column
 							StyleFunc: ui.Colored(colors.Text)},
 					}},
 				core.Show{When: func() bool {
+					s.uiSeq.Get()
 					ws := a.workspaceFor(s.Target, s.WS)
-					return ws != nil && !ws.Chat && s.agentMode.Get() == modeNormal && s.showingAsk() == nil
+					return !s.nativeHistoryOnly() && ws != nil && !ws.Chat && s.agentMode.Get() == modeNormal && s.showingAsk() == nil
 				}, Then: func(*core.Scope) core.Node { return starterPrompts(s, editor, column) }},
 				composer,
 			}},

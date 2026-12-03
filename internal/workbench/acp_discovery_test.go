@@ -24,7 +24,11 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 	home, project, elsewhere := t.TempDir(), t.TempDir(), t.TempDir()
 	t.Setenv("PIDECK_V2_HOME", home)
 	t.Setenv("PIDECK_V2_PI_CONFIG", t.TempDir())
+	piSessions := filepath.Join(t.TempDir(), "pi-sessions")
+	t.Setenv("PI_CODING_AGENT_SESSION_DIR", piSessions)
 	t.Setenv("PIDECK_V2_LANG", "zh-CN")
+	t.Cleanup(acpArchiveWrites.Wait)
+	t.Cleanup(configWrites.Wait)
 	t.Cleanup(closeAllACP)
 	cfg, err := json.Marshal(config{Version: configVersion, Theme: "light", SidebarOpen: true,
 		Workspaces:      []workspaceCfg{{Path: project, Name: "Test project", Expanded: true}},
@@ -33,6 +37,8 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeNativeSessionFixture(t, filepath.Join(home, "config.json"), string(cfg))
+	writeNativeSessionFixture(t, filepath.Join(piSessions, encodeCwd(project), "pi-history.jsonl"),
+		fmt.Sprintf("{\"type\":\"session\",\"id\":\"pi-history\",\"cwd\":%q,\"timestamp\":\"2026-11-15T01:00:00Z\"}\n{\"type\":\"session_info\",\"name\":\"pi-history\"}\n", filepath.ToSlash(project)))
 
 	agents := []string{"codex", "claude", "codebuddy", "antigravity", "other-agent"}
 	presets := acpPresets()
@@ -103,22 +109,25 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 		return a.view()
 	}, nsgotest.Size(1280, 860))
 	t.Cleanup(a.closeDiag)
-	screen.WaitFor("id:project-native-sessions", 10*time.Second)
+	screen.WaitFor("id:project-row", 10*time.Second)
 	ws := a.workspaceOf(project)
-
+	screen.WaitUntil(15*time.Second, func() bool {
+		return !a.projectHistoryLoading(ws) && len(screen.Query("id:session-row")) == 9
+	})
+	if screen.Exists("id:project-native-sessions") || screen.Exists("id:native-sessions-dialog") {
+		t.Fatal("discovered sessions still have a separate entry point")
+	}
+	screen.WaitFor("label:pi-history", 5*time.Second)
+	if screen.Exists("label:subagent-only") || screen.Exists("label:codex-outside") {
+		t.Fatal("listed a subagent or another project's session")
+	}
 	open := func(presetID, sid string) *session {
 		t.Helper()
-		screen.Press("id:project-native-sessions")
-		screen.WaitFor("id:native-sessions-dialog", 5*time.Second)
-		screen.WaitUntil(10*time.Second, func() bool {
-			snapshot := a.nativeDiscovery.GetUntracked()
-			return snapshot.pending == 0 && len(snapshot.rows) == 8 && len(screen.Query("id:native-session-row")) == 8
-		})
-		screen.Type("id:native-sessions-search", sid)
-		screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:native-session-row")) == 1 })
-		screen.Press("id:native-session-row")
+		selector := "id:rail-content-scroll >> label:" + sid
+		screen.ScrollIntoView(selector)
+		screen.Press(selector)
 		s := a.byID[(nativeAgentSession{PresetID: presetID, SessionID: sid}).appID()]
-		if s == nil || s.acpSID != sid || s.acpPreset != presetID || s.backend != "acp" || s.WS != project {
+		if s == nil || a.active() != s || s.acpSID != sid || s.acpPreset != presetID || s.backend != "acp" || s.WS != project {
 			t.Fatalf("wrong session opened for %s", presetID)
 		}
 		return s
@@ -152,7 +161,7 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 		t.Fatalf("failed load changed binding or hid the reason: %q %q", unavailable.acpSID, unavailable.notice.Get())
 	}
 	reopened := open("codex", "codex-original")
-	if len(ws.Sessions.GetUntracked()) != 6 || reopened.acpSID != "codex-original" {
+	if len(ws.Sessions.GetUntracked()) != 9 || reopened.acpSID != "codex-original" {
 		t.Fatal("reopening duplicated the original conversation")
 	}
 	acpArchiveWrites.Wait()
@@ -160,32 +169,51 @@ func TestNativeAgentSessionOpensFromProject(t *testing.T) {
 	if !ok || arch.ACPSessionID != reopened.acpSID || arch.Preset != "codex" || arch.Cwd != project {
 		t.Fatalf("archive did not retain the provider binding: %+v", arch)
 	}
-	screen.Press("id:project-native-sessions")
-	screen.WaitFor("id:native-sessions-dialog", 5*time.Second)
-	screen.WaitUntil(10*time.Second, func() bool {
-		return a.nativeDiscovery.GetUntracked().pending == 0
-	})
-	screen.Type("id:native-sessions-search", "WorkBuddy")
-	screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:native-session-row")) == 1 })
-	screen.Press("id:native-session-row")
+	readOnly := open("workbuddy", "workbuddy-original")
 	screen.WaitUntil(5*time.Second, func() bool {
-		p := a.nativeDiscovery.GetUntracked().preview
-		return p != nil && p.text == "workbuddy-original"
+		turns := readOnly.turns.GetUntracked()
+		return len(turns) == 1 && turns[0].Prompt == "workbuddy-original"
 	})
-	screen.WaitFor("id:native-preview-text", 5*time.Second)
-	if len(ws.Sessions.GetUntracked()) != 6 || a.active() != reopened {
-		t.Fatal("preview created a session or replaced the active conversation")
+	screen.WaitFor("id:session-history-only", 5*time.Second)
+	if screen.Exists("id:composer") || readOnly.hasAgent() {
+		t.Fatal("a history-only session offered a live composer")
 	}
-	screen.Press("id:native-preview-back")
-	screen.WaitFor("id:native-session-row", 5*time.Second)
-	screen.Post(func() { a.nativeDiscoveryQuery.Set("list-only-original") })
-	screen.WaitUntil(5*time.Second, func() bool { return len(screen.Query("id:native-session-row")) == 1 })
-	screen.Press("id:native-session-row")
-	screen.WaitFor("id:native-preview-text", 5*time.Second)
-	preview := a.nativeDiscovery.GetUntracked().preview
-	if preview == nil || preview.ref.SessionID != "list-only-original" || preview.ref.resumable || preview.loading {
-		t.Fatalf("list-only session was not available as metadata: %+v", preview)
+	var sent string
+	screen.Post(func() { sent = a.submitTurn(readOnly, "must not send", nil, false) })
+	screen.Settle()
+	if sent != "" {
+		t.Fatal("a history-only session accepted a prompt")
 	}
+	listOnly := open("list-only", "list-only-original")
+	screen.WaitFor("text:此会话只有会话信息可查看。", 5*time.Second)
+	if !listOnly.nativeHistoryOnly() || listOnly.hasAgent() {
+		t.Fatal("metadata-only session started an agent")
+	}
+	screen.Post(func() { a.toggleArchive(readOnly) })
+	screen.WaitForGone("id:rail-content-scroll >> label:workbuddy-original", 5*time.Second)
+	screen.Post(func() {
+		a.toggleArchive(readOnly)
+		a.togglePin(readOnly)
+	})
+	screen.WaitFor("id:rail-content-scroll >> label:workbuddy-original", 5*time.Second)
+	if got := screen.Query("id:session-row"); len(got) != 9 || got[0].Props.Label != "workbuddy-original" {
+		t.Fatal("discovered session was not pinned with the regular history")
+	}
+	screen.Post(func() { a.filter.Set("claude-original") })
+	screen.WaitUntil(5*time.Second, func() bool {
+		return len(screen.Query("id:session-row")) == 1 && screen.Exists("label:claude-original")
+	})
+	screen.Post(func() {
+		a.filter.Set("")
+		a.refreshAllProjects()
+	})
+	screen.WaitUntil(15*time.Second, func() bool {
+		return !a.projectHistoryLoading(ws) && len(ws.Sessions.GetUntracked()) == 9
+	})
+	if got := a.byID[reopened.ID]; got != reopened {
+		t.Fatal("refresh replaced the opened Codex session")
+	}
+
 }
 
 func TestNativeAgentSessionMergesFileAndProtocolResults(t *testing.T) {

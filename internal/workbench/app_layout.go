@@ -114,6 +114,10 @@ func (a *app) revealSession(s *session) {
 		a.revealFilePath(s.Target, s.File)
 		return
 	}
+	if path := s.nativeHistoryPath(); path != "" {
+		a.revealFilePath(s.Target, path)
+		return
+	}
 	a.revealProject(a.workspaceFor(s.Target, s.WS))
 }
 

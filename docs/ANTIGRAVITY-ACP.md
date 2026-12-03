@@ -27,7 +27,7 @@ PiDeck 的内置预设 **Google Antigravity** 使用 Google 官方的 `agy acp`�
 | 命令、上下文用量 | 展示 CLI 发布的命令和 `usage_update`；CLI 没有发布的数据不推算 |
 | 停止与重连 | 复用 ACP 取消、看门狗和进程重连 |
 | 已有 PiDeck 会话恢复 | 使用 CLI 声明的 `session/load` 或 `session/resume`；本地归档仅为显示投影 |
-| 外部会话 | 展开本机项目并打开「外部 Agent 会话」，通过 `session/list` 查找当前目录的会话，用原 ID 恢复 |
+| 外部会话 | 展开已信任的本机项目。PiDeck 通过 `session/list` 查找当前目录的会话并加入项目列表，点开后可用原 ID 续聊 |
 
 旁路开关变化影响之后启动的进程，已有会话需重连；普通权限和旁路权限的预热进程不会混用。若手工在参数中写了 `--dangerously-skip-permissions`，该显式参数会保留，关闭开关不会删除手工参数。该参数表示跳过工具审批，不表示自动关闭用户单独启用的终端沙箱。
 

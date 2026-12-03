@@ -65,6 +65,9 @@ func TestID(t *testing.T) {
 		{"google", "gemini"},
 		{"google-vertex", "vertexai"},
 		{"amazon-bedrock", "bedrock"},
+		{"codex-native", "codex"},
+		{"antigravity", "gemini"},
+		{"qoder-cn", "qoder"},
 		{"qwen-token-plan-cn", "qwen"},
 		{"zai-coding-cn", "zai"},
 		{"moonshotai-cn", "moonshot"},
@@ -120,5 +123,31 @@ func TestMarkDrawsNothingForUnknown(t *testing.T) {
 	}
 	if node.SVG == nil || node.Style.Width != core.Pt(13) {
 		t.Fatalf("icon = %+v, want 13 points of openai", node)
+	}
+}
+
+func TestMarkUsesBrandColor(t *testing.T) {
+	for _, test := range []struct {
+		hint string
+		want core.Color
+	}{
+		{hint: "codebuddy", want: core.RGB(0x18b7a4)},
+		{hint: "codex-native", want: core.RGB(0x10a37f)},
+		{hint: "claude", want: core.RGB(0xd97757)},
+	} {
+		node, ok := Mark(test.hint, 12, func() core.Color { return core.RGB(0x777777) }).(core.Icon)
+		if !ok {
+			t.Fatalf("Mark(%q) did not draw an icon", test.hint)
+		}
+		if got := node.StyleFunc().Color; got != test.want {
+			t.Errorf("Mark(%q) color = %#x, want %#x", test.hint, got, test.want)
+		}
+	}
+}
+
+func TestMarkInheritsTintWithoutBrandColor(t *testing.T) {
+	const tint = core.Color(0x777777)
+	if got := brandTint("uncolored-brand", func() core.Color { return tint })(); got != tint {
+		t.Errorf("uncolored brand color = %#x, want inherited tint %#x", got, tint)
 	}
 }

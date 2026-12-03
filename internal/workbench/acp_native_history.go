@@ -17,16 +17,13 @@ import (
 
 // loadNativeTranscript previews a discovered transcript without starting
 // its agent. The provider remains responsible for restoring the context.
-func (a *app) loadNativeTranscript(s *session) {
-	path := s.nativeTranscript
-	s.nativeTranscript = ""
+func (a *app) loadNativeTranscript(s *session, ref nativeAgentSession) {
 	s.historyGeneration++
 	generation := s.historyGeneration
 	s.historyLoading = true
 	s.loaded.Set(false)
-	source := s.nativeTranscriptSource
 	go func() {
-		history, _ := readNativeTranscript(source, path)
+		history, err := readNativeTranscript(ref.source, ref.path)
 		a.cx.Post(func() {
 			if generation != s.historyGeneration || a.byID[s.ID] != s || s.deleting {
 				return
@@ -35,6 +32,11 @@ func (a *app) loadNativeTranscript(s *session) {
 			s.loaded.Set(true)
 			if len(history) > 0 {
 				a.publishNativeHistory(s, history)
+			} else if s.nativeHistoryOnly() {
+				if err == nil {
+					err = fmt.Errorf("%s", apptext.T("无法读取会话文件"))
+				}
+				s.notice.Set(err.Error())
 			} else if a.activeID.GetUntracked() == s.ID {
 				a.resumeACPSession(s)
 			}

@@ -211,9 +211,6 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 		archiveOpen:            core.NewSignal(cx, false),
 		sessionManager:         newSessionManager(cx),
 		impOpen:                core.NewSignal(cx, false),
-		nativeDiscovery:        core.NewSignalFunc(cx, nativeSessionDiscovery{}, nil),
-		nativeDiscoveryQuery:   core.NewSignal(cx, ""),
-		nativeDiscoveryLimit:   core.NewSignal(cx, projectSessionStep),
 		impRows:                core.NewSignalFunc(cx, []sessionimport.Row(nil), nil),
 		impScanning:            core.NewSignal(cx, false),
 		impBusy:                core.NewSignal(cx, false),
@@ -555,14 +552,15 @@ func newAppWithStore(cx *core.Scope, prepared *appStoreResult) *app {
 	for _, wc := range a.cfg.Workspaces {
 		wc.Path = cleanTargetPath(parseTarget(wc.Target), wc.Path)
 		ws := &workspace{Path: wc.Path, Name: wc.Name, Group: wc.Group, Pinned: wc.Pinned, Added: wc.Added,
-			Chat:      wc.Chat,
-			Target:    parseTarget(wc.Target),
-			Expanded:  core.NewSignal(cx, wc.Expanded),
-			Sessions:  core.NewSignalFunc(cx, []*session{}, nil),
-			Pi:        core.NewSignalFunc(cx, []*session(nil), nil),
-			PiOpen:    core.NewSignal(cx, false),
-			PiLoading: core.NewSignal(cx, false),
-			Visible:   core.NewSignal(cx, 0)}
+			Chat:          wc.Chat,
+			Target:        parseTarget(wc.Target),
+			Expanded:      core.NewSignal(cx, wc.Expanded),
+			Sessions:      core.NewSignalFunc(cx, []*session{}, nil),
+			Pi:            core.NewSignalFunc(cx, []*session(nil), nil),
+			PiOpen:        core.NewSignal(cx, false),
+			PiLoading:     core.NewSignal(cx, false),
+			NativeLoading: core.NewSignal(cx, false),
+			Visible:       core.NewSignal(cx, 0)}
 		list = append(list, ws)
 	}
 	a.workspaces.Set(list)

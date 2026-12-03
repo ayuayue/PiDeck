@@ -29,7 +29,7 @@ func (a *app) clearACPPreset(ws *workspace) {
 
 // ensureACPSession starts the agent when it is not running.
 func (a *app) ensureACPSession(s *session) {
-	if s == nil || s.backend != "acp" || s.deleting || s.agentStopping {
+	if s == nil || s.backend != "acp" || s.nativeHistoryOnly() || s.deleting || s.agentStopping {
 		return
 	}
 	if s.acp != nil || s.starting {
@@ -45,11 +45,15 @@ func (a *app) ensureACPSession(s *session) {
 	s.acpGeneration++
 	s.phase.Set(phaseLaunching)
 	s.status.Set(statusStarting)
+	settings := s.codexLaunch
+	if s.acpPreset == codexNativeID && a.st != nil {
+		settings = codexLaunchSettingsWithPreferences(settings, a.st.config().ACPChoices[codexNativeID].Values)
+	}
 	savedID := s.acpSID
 	if s.acpPreset == codexNativeID && !s.nativeAgentSession() && !hasSessionHistory(s) {
 		savedID = ""
 	}
-	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, savedID, s.WS, s.codexLaunch, started)
+	go a.startACPEngine(s, s.acpGeneration, s.acpPreset, savedID, s.WS, settings, started)
 }
 
 // resumeACPSession reattaches the agent behind an archived session when the
@@ -57,7 +61,7 @@ func (a *app) ensureACPSession(s *session) {
 // should not need a manual reconnect; a session whose agent the user closed,
 // or one that never had an agent session, stays as it is.
 func (a *app) resumeACPSession(s *session) {
-	if s == nil || s.backend != "acp" || s.acpSID == "" || s.acp != nil || s.starting ||
+	if s == nil || s.backend != "acp" || s.nativeHistoryOnly() || s.acpSID == "" || s.acp != nil || s.starting ||
 		s.deleting || s.agentStopping || s.agentClosed {
 		return
 	}

@@ -638,6 +638,14 @@ func (a *app) chooseACPOption(s *session, id string, value acpConfigValue) {
 					p.Values[id] = text
 				})
 			}
+			if preset == codexNativeID && (id == codexSandboxOption || id == codexApprovalPolicyOption) {
+				if id == codexSandboxOption {
+					s.codexLaunch.sandbox = codexPermissionSetting(value.text())
+				} else {
+					s.codexLaunch.approvalPolicy = codexPermissionSetting(value.text())
+				}
+				a.restartAgent(s)
+			}
 		})
 	}()
 }

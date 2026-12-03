@@ -62,7 +62,7 @@ func (a *app) openSessionManager(ws *workspace, archived bool) {
 	m.agent.Set("")
 	a.resetSessionManagerSelection()
 	m.open.Set(true)
-	a.refreshManagedSessions()
+	a.scanProject(m.workspace.GetUntracked())
 }
 
 func (a *app) openChatSessionManager(archived bool) {
@@ -78,6 +78,8 @@ func (a *app) refreshManagedSessions() {
 	}
 	if ws := m.workspace.GetUntracked(); ws != nil {
 		ws.piLoaded = false
+		a.nativeFiles = nil
+		a.invalidateProjectAgentHistory(ws)
 		a.scanProject(ws)
 	}
 }

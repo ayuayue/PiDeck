@@ -27,8 +27,11 @@ func (a *app) acpBadge(s *session) core.Node {
 			if preset != nil {
 				name = preset.Name
 			}
+			_, mode := acpModeInfo(s.acpModes.Get(), s.acpMode.Get(), s.acpOptions.Get())
 			label := name
-			if _, mode := acpModeInfo(s.acpModes.Get(), s.acpMode.Get(), s.acpOptions.Get()); mode != "" {
+			if s.acpPreset == codexNativeID {
+				label = mode
+			} else if mode != "" {
 				label += " · " + mode
 			}
 			dot := colors.Faint
@@ -40,26 +43,29 @@ func (a *app) acpBadge(s *session) core.Node {
 			case s.readySig.Get():
 				dot = colors.Up
 			}
+			children := []core.Node{
+				core.View{StyleFunc: func() core.Style {
+					return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: dot()}
+				}},
+				brands.Mark(s.acpPreset, 12, colors.Muted),
+			}
+			if label != "" {
+				children = append(children, core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
+					Style: core.Style{FontSize: 11.5, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Text)})
+			}
+			children = append(children, ui.Icon(lucide.ChevronDown, 9.5, colors.Faint))
 			accessibleLabel := label
 			if s.acpPreset != codexNativeID {
 				accessibleLabel = apptext.T("ACP · %s", label)
+			} else {
+				accessibleLabel = firstNonEmpty(label, name)
 			}
 			chip := core.View{OnPress: func(core.PressEvent) { s.acpModeOpen.Update(func(v bool) bool { return !v }) },
 				Role: core.RoleButton, Label: accessibleLabel, TestID: "acp-mode-badge",
 				Style: core.Style{Direction: core.Row, AlignItems: core.AlignCenter, Gap: 5, Height: core.Pt(26), FlexShrink: 0,
 					Padding: core.Symmetric(0, 8), CornerRadius: 7, Background: colors.Inset(),
 					Hover: &core.Style{Background: colors.Hover()}},
-				Children: []core.Node{
-					core.View{StyleFunc: func() core.Style {
-						return core.Style{Width: core.Pt(6), Height: core.Pt(6), CornerRadius: 3, Background: dot()}
-					}},
-					// The agent's mark says which one this session runs; a preset the
-					// set does not know keeps the dot and the name alone.
-					brands.Mark(s.acpPreset, 12, colors.Muted),
-					core.Text{Content: label, MaxLines: 1, EllipsizeMode: core.EllipsizeTail,
-						Style: core.Style{FontSize: 11.5, MinWidth: core.Pt(0), FlexShrink: 1}, StyleFunc: ui.Colored(colors.Text)},
-					ui.Icon(lucide.ChevronDown, 9.5, colors.Faint),
-				}}
+				Children: children}
 			trigger := hintOf(func() string {
 				if s.acpPreset == codexNativeID {
 					return name
