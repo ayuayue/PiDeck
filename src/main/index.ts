@@ -73,7 +73,7 @@ import { APP_DISPLAY_NAME, initializeAppBrand } from "./utils/appBrand";
 import { migrateDevUserData } from "./projects/devUserDataMigration";
 import { isMainWindowFocused, shouldAlertNow } from "./notifications/alertFocusGate";
 import { buildToastXml, notificationLaunchUrl, resolveNotificationLogoUri } from "./notifications/notificationToast";
-import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, type AgentToastDeps } from "./notifications/agentToast";
+import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, shouldSuppressDesktopAlerts, type AgentToastDeps } from "./notifications/agentToast";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
@@ -4288,6 +4288,8 @@ app
 			gitService,
 			logger: appLogger,
 			notifyRunFinished: (run, task) => {
+				// 测试态静默：与会话完成通知同一道门禁（见 notifications/agentToast.ts）。
+				if (shouldSuppressDesktopAlerts()) return;
 				const settings = settingsStore.get();
 				if (!settings.enableNotifications || !Notification.isSupported()) return;
 				// 仅失焦提醒：窗口在前台时不弹系统通知（设置默认关闭时不生效）
