@@ -1,4 +1,10 @@
 {
+  "外部 Agent 会话": "Sessions d’agents externes",
+  "正在扫描外部会话…": "Recherche de sessions externes…",
+  "此 Agent 不支持发现并恢复会话": "Cet agent ne prend pas en charge la recherche et la reprise de sessions",
+  "此 Agent 不支持恢复会话": "Cet agent ne prend pas en charge la reprise de sessions",
+  "无法恢复原会话：%s": "Impossible de reprendre la session d’origine : %s",
+  "部分历史内容过长，已省略。": "Une partie trop longue de l’historique a été omise.",
   "Agent 编排": "Orchestration des agents",
   "在项目中运行固定工作流，查看各步骤的状态与结果。": "Exécutez des modèles de workflow dans un projet et consultez l’état et les résultats de chaque étape.",
   "新建工作流": "Nouveau workflow",

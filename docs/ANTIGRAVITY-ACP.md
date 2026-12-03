@@ -27,17 +27,18 @@ PiDeck 的内置预设 **Google Antigravity** 使用 Google 官方的 `agy acp`�
 | 命令、上下文用量 | 展示 CLI 发布的命令和 `usage_update`；CLI 没有发布的数据不推算 |
 | 停止与重连 | 复用 ACP 取消、看门狗和进程重连 |
 | 已有 PiDeck 会话恢复 | 使用 CLI 声明的 `session/load` 或 `session/resume`；本地归档仅为显示投影 |
+| 外部会话 | 展开本机项目并打开「外部 Agent 会话」，通过 `session/list` 查找当前目录的会话，用原 ID 恢复 |
 
 旁路开关变化影响之后启动的进程，已有会话需重连；普通权限和旁路权限的预热进程不会混用。若手工在参数中写了 `--dangerously-skip-permissions`，该显式参数会保留，关闭开关不会删除手工参数。该参数表示跳过工具审批，不表示自动关闭用户单独启用的终端沙箱。
 
 Google 在 **Antigravity CLI 1.5.1（2026-11-05）** 更新中开放了所有 ACP 客户端的账号可用模型目录；较早的接入介绍页仍保留第三方模型仅面向部分编辑器的说明。使用最新 CLI，以实际返回的模型列表和账号订阅为准。
 
-PiDeck 当前没有 ACP 登录向导、外部 CLI 历史会话列表或原生 elicitation 问卷表单；先在终端登录，只恢复已在 PiDeck 打开并记录的会话。问答使用 CLI 的聊天回退。运行中追加消息沿用 PiDeck 的排队行为，不宣称支持 Antigravity 的即时 steering。Antigravity App / IDE 自有面板、MCP Apps 和私有协议扩展不属于通用 ACP 接入范围。
+在终端登录后可发现并恢复外部 CLI 会话。问答使用 CLI 的聊天回退。运行中追加消息沿用 PiDeck 的排队行为。Antigravity App / IDE 自有面板、MCP Apps 和私有协议扩展由各自客户端提供。
 
 ## 验证范围
 
 自动化覆盖内置预设、PATH 检测成功与缺失、禁止误用 npm 安装、旁路参数去重与不可变性、预热权限隔离、运行时权限降级以及思考等级识别。通用 ACP 的协议测试覆盖配置、权限、流式消息与恢复。
 
-开发环境未安装 `agy`，本次未验证真实 Google 登录、账号模型调用、工具执行和远端会话恢复。完成这些验证前，不能把协议兼容与模拟进程测试等同于真实账号端到端通过。
+本机 `agy` 已通过 ACP 握手，列表请求返回登录要求。登录后的列表、续聊和真实模型调用仍待账号环境验证。
 
 参考：[官方 ACP 接入](https://antigravity.google/docs/ide/extensions/acp/)、[CLI ACP](https://antigravity.google/docs/cli/acp/)、[更新日志](https://antigravity.google/docs/changelog/)。

@@ -122,5 +122,9 @@ func (a *app) openSessionHistory(s *session) {
 		a.files.watch(s.WS)
 	}
 	a.loadHistoryFromFile(s)
+	if s.nativeAgentSession() && s.nativeTranscript != "" {
+		a.loadNativeTranscript(s)
+		return
+	}
 	a.resumeACPSession(s)
 }

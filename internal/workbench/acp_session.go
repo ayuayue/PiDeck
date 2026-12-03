@@ -35,6 +35,9 @@ func (a *app) ensureACPSession(s *session) {
 	if s.acp != nil || s.starting {
 		return
 	}
+	if s.nativeAgentSession() && !a.projectTrusted(a.workspaceOf(s.WS)) {
+		return
+	}
 	s.starting = true
 	s.agentClosed = false
 	started := make(chan *acpClient, 1)
@@ -54,12 +57,16 @@ func (a *app) resumeACPSession(s *session) {
 		s.deleting || s.agentStopping || s.agentClosed {
 		return
 	}
+	if s.nativeAgentSession() && (s.historyLoading || len(s.turns.GetUntracked()) > 0) {
+		return
+	}
 	a.ensureACPSession(s)
 }
 
 // startACPEngine shakes hands and opens a session.
 func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, cwd string, launched chan<- *acpClient) {
 	started := time.Now()
+	native := s.nativeAgentSession()
 	setPhase := func(phase turnPhase) {
 		a.cx.Post(func() {
 			if s.acpGeneration == generation {
@@ -70,6 +77,7 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 	fail := func(detail string) {
 		a.cx.Post(func() {
 			if s.acpGeneration == generation {
+				s.acpStarting = nil
 				a.failSession(s, detail)
 			}
 		})
@@ -140,16 +148,31 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 	sid := ""
 	modes := acpModeState{}
 	loaded := false
+	var history []turn
+	var loadErr error
 	// Ask the agent for its kept session only when it said it keeps one:
 	// an agent that never heard of session/load takes the whole timeout to
 	// say so, and the tab would sit on 启动中 for a minute before starting.
 	if savedID != "" && (c.loadSupported || c.resumeSupported) {
 		setPhase(phaseReadingHistory)
-		if st, err := c.loadSession(savedID, cwd); err == nil {
+		if native {
+			modes, history, loadErr = c.loadNativeSession(savedID, cwd, handle)
+		} else {
+			modes, loadErr = c.loadSession(savedID, cwd)
+		}
+		if loadErr == nil {
 			sid = savedID
-			modes = st
 			loaded = true
 		}
+	}
+	if native && !loaded {
+		detail := apptext.T("此 Agent 不支持恢复会话")
+		if loadErr != nil {
+			detail = loadErr.Error()
+		}
+		c.stop()
+		fail(apptext.T("无法恢复原会话：%s", detail))
+		return
 	}
 	if sid == "" {
 		setPhase(phaseOpeningSession)
@@ -193,6 +216,9 @@ func (a *app) startACPEngine(s *session, generation uint64, presetID, savedID, c
 		s.acpMode.Set(modes.CurrentModeID)
 		s.acpOptions.Set(modes.Options)
 		s.acpOptionBusy.Set(false)
+		if len(history) > 0 {
+			a.publishNativeHistory(s, history)
+		}
 		s.readySig.Set(true)
 		if !s.busyNow() {
 			s.status.Set(statusIdle)

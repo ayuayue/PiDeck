@@ -419,7 +419,7 @@ func modelLabel(m modelInfo) string {
 
 // projectMenu selects a project before the conversation starts.
 func (a *app) projectMenu(s *session, open *core.Signal[bool]) core.Node {
-	locked := func() bool { return !s.loaded.Get() || len(s.turns.Get()) > 0 || s.External }
+	locked := func() bool { return s.nativeAgentSession() || !s.loaded.Get() || len(s.turns.Get()) > 0 || s.External }
 	trigger := core.Dynamic(func(cx *core.Scope) core.Node {
 		colors := ui.ColorsOf(cx)
 		name := apptext.T("选择项目")

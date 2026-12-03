@@ -259,6 +259,12 @@ func (a *app) workspaceBlock(w func() *workspace, rows *[]projectDragRowRef) cor
 					children = append(children, core.Text{Content: text, Style: core.Style{FontSize: 12, Padding: core.Edges{Left: 8, Top: 5}},
 						StyleFunc: ui.Colored(ui.ColorsOf(cx).Faint)})
 				}
+				if filter == "" && !ws.Target.remote() && !ws.Chat {
+					children = append(children, ui.Button{
+						Text: apptext.T("外部 Agent 会话"), Variant: ui.ButtonGhost, Size: ui.SizeSmall,
+						TestID: "project-native-sessions", OnPress: func() { a.discoverNativeSessions(ws) },
+					})
+				}
 				return core.View{Style: core.Style{Gap: 1, Padding: core.Edges{Left: 11}}, Children: children}
 			})
 		}},

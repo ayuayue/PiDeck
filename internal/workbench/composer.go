@@ -593,6 +593,9 @@ func (a *app) generateComposerImage(s *session, prompt string) {
 // message fixes where the transcript lives. Speculative startup does not
 // lock the choice.
 func (a *app) backendLocked(s *session) bool {
+	if s != nil && s.nativeAgentSession() {
+		return true
+	}
 	if s == nil {
 		return false
 	}

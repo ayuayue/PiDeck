@@ -100,6 +100,7 @@ type acpClient struct {
 	pending            map[int]chan acpResponse
 	closed             bool
 	loadSupported      bool // immutable after initialize
+	listSupported      bool
 	resumeSupported    bool
 	imageSupported     bool
 	compacting         atomic.Bool
@@ -506,6 +507,10 @@ func acpContentText(raw json.RawMessage) string {
 
 // call sends one request and waits for its answer.
 func (c *acpClient) call(method string, params any, out any, timeout time.Duration) (err error) {
+	return c.callContext(context.Background(), method, params, out, timeout)
+}
+
+func (c *acpClient) callContext(ctx context.Context, method string, params any, out any, timeout time.Duration) (err error) {
 	started := time.Now()
 	defer func() {
 		if log := c.callbacks().protocol; log != nil {
@@ -542,6 +547,8 @@ func (c *acpClient) call(method string, params any, out any, timeout time.Durati
 	select {
 	case res := <-ch:
 		return finish(res)
+	case <-ctx.Done():
+		return ctx.Err()
 	case <-c.done:
 		// The final response may already have arrived just before EOF.
 		select {
@@ -625,11 +632,16 @@ func acpInitializeParams() map[string]any {
 
 // initialize shakes hands with the agent.
 func (c *acpClient) initialize() (int, error) {
+	return c.initializeContext(context.Background())
+}
+
+func (c *acpClient) initializeContext(ctx context.Context) (int, error) {
 	var out struct {
 		ProtocolVersion int `json:"protocolVersion"`
 		Capabilities    struct {
 			Load     bool `json:"loadSession"`
 			Sessions struct {
+				List   *struct{} `json:"list"`
 				Resume *struct{} `json:"resume"`
 			} `json:"sessionCapabilities"`
 			Prompt struct {
@@ -637,9 +649,10 @@ func (c *acpClient) initialize() (int, error) {
 			} `json:"promptCapabilities"`
 		} `json:"agentCapabilities"`
 	}
-	err := c.call("initialize", acpInitializeParams(), &out, acpHandshakeTimeout)
+	err := c.callContext(ctx, "initialize", acpInitializeParams(), &out, acpHandshakeTimeout)
 	if err == nil {
 		c.loadSupported = out.Capabilities.Load
+		c.listSupported = out.Capabilities.Sessions.List != nil
 		c.resumeSupported = out.Capabilities.Sessions.Resume != nil
 		c.imageSupported = out.Capabilities.Prompt.Image
 	}

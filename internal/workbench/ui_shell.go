@@ -61,6 +61,7 @@ func (a *app) view() core.Node {
 		a.archiveDialog(),
 		a.sessionManagerDialog(),
 		a.importDialog(),
+		a.nativeSessionDialog(),
 		a.sessionTransferDialog(),
 		// The file browser opens on top of the import dialog, which asks for
 		// one more file.
