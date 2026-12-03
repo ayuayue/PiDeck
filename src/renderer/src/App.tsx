@@ -1078,7 +1078,6 @@ export function App() {
 		gitDiffDisplayMode,
 		gitDrawerDiff,
 		toggleGitDiffDisplayMode,
-		closeEditor,
 	} = useFileEditor({
 		activeProjectId,
 		activeProjectIdRef,
@@ -1999,10 +1998,7 @@ export function App() {
 			activeTab={activeTab}
 			editorMode={simpleMode ? workbench.layout : editorMode}
 			onToggleEditorMode={workbench.onToggleEditorMode}
-			onCloseEditor={() => {
-				if (simpleMode && activeTab) requestCloseEditorTab(activeTab.id);
-				else closeEditor();
-			}}
+			onCloseEditor={requestCloseEditorTab}
 			readContent={readEditorFileContent}
 			readOriginalContent={readEditorOriginalContent}
 			saveContent={saveEditorFileContent}

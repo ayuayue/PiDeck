@@ -40,7 +40,7 @@ export type WorkbenchContentProps = {
 	onDirtyChange: (id: string, dirty: boolean) => void;
 	editorMode: WorkspaceContentOpenMode;
 	onToggleEditorMode?: () => void;
-	onCloseEditor: () => void;
+	onCloseEditor: (tabId: string) => void;
 	onOpenInBrowser?: (url: string) => void;
 	/** 只读 tab（项目外文件）确认后解锁编辑：宿主把该 tab 的 allowSave 翻成 true。 */
 	onAllowSaveTab?: (tabId: string) => void;
@@ -77,7 +77,7 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 						originalContent={tab.mode === "diff" ? tab.originalContent : undefined}
 						initialLine={tab.initialLine}
 						modifiedContent={tab.modifiedContent}
-						onClose={props.onCloseEditor}
+						onClose={() => props.onCloseEditor(tab.id)}
 						onOpenInBrowser={props.onOpenInBrowser}
 						readContent={props.readContent}
 						readOriginalContent={props.readOriginalContent}
