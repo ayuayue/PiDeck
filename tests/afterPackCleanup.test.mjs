@@ -322,7 +322,7 @@ test("afterPack cleanup removes node-pty build only when a target prebuild remai
 	}
 });
 
-test("afterPack cleanup drops unused Electron shader DLLs but keeps ffmpeg/vulkan/ANGLE", async () => {
+test("Windows afterPack keeps the Electron scale-factor packs and required DLLs while dropping unused shader files", async () => {
 	const appOutDir = await mkdtemp(join(tmpdir(), "pideck-after-pack-dll-"));
 	try {
 		await writeFile(join(appOutDir, "dxcompiler.dll"), "x".repeat(100), "utf8");
@@ -335,7 +335,12 @@ test("afterPack cleanup drops unused Electron shader DLLs but keeps ffmpeg/vulka
 		await writeFile(join(appOutDir, "libGLESv2.dll"), "keep", "utf8");
 		await writeFile(join(appOutDir, "d3dcompiler_47.dll"), "keep", "utf8");
 
-		await afterPackCleanup({ appOutDir });
+		const scalePacks = ["chrome_100_percent.pak", "chrome_200_percent.pak"];
+		for (const name of scalePacks) await put(join(appOutDir, name), name);
+
+		await afterPackCleanup({ appOutDir, electronPlatformName: "win32", arch: 1 });
+
+		for (const name of scalePacks) assert.equal(readFileSync(join(appOutDir, name), "utf8"), name);
 
 		const { existsSync } = await import("node:fs");
 		assert.equal(existsSync(join(appOutDir, "dxcompiler.dll")), false);
