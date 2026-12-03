@@ -72,6 +72,45 @@ test("a failed automation snapshot replacement leaves the previous file intact",
 	assert.equal(JSON.parse(await readFile(path, "utf8")).settings.historyLimit, 60);
 });
 
+for (const succeeds of [true, false]) {
+	test(`a concurrent task edit preserves the committed cursor when acknowledgement ${succeeds ? "succeeds" : "fails"}`, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-automation-cursor-"));
+		t.after(() => rm(dir, { recursive: true, force: true }));
+		const path = join(dir, "automation.json");
+		const rename = t.mock.fn(fs.rename);
+		const { AutomationStore: Store } = loadTsCommonJs("src/main/automation/AutomationStore.ts", { stubs: { "node:fs/promises": { ...fs, rename } } });
+		const store = new Store(path);
+		await store.load();
+		const task = await store.createTask({ name: "Weekly", projectId: "p", prompt: "check", schedule: { type: "cron", expression: "0 9 * * 1" } }, 1_000);
+		const revision = store.getSnapshot().revision;
+		const writing = Promise.withResolvers();
+		const resume = Promise.withResolvers();
+		rename.mock.mockImplementationOnce(async (...args) => {
+			writing.resolve();
+			await resume.promise;
+			if (!succeeds) throw Object.assign(new Error("write failed"), { code: "EIO" });
+			return fs.rename(...args);
+		});
+		const ack = store.acknowledgeSchedule(task.id, 2_000);
+		await writing.promise;
+		assert.equal(store.getTask(task.id).lastScheduledAt, 1_000);
+		const edit = store.updateTask(task.id, { name: "Renamed" }, 3_000);
+		resume.resolve();
+		if (succeeds) await ack;
+		else await assert.rejects(ack, { code: "EIO" });
+		await edit;
+
+		const reloaded = new AutomationStore(path);
+		await reloaded.load();
+		const saved = reloaded.getTask(task.id);
+		assert.deepEqual(saved, store.getTask(task.id));
+		assert.equal(saved.name, "Renamed");
+		assert.equal(saved.updatedAt, 3_000);
+		assert.equal(saved.lastScheduledAt, succeeds ? 2_000 : 1_000);
+		assert.equal(reloaded.getSnapshot().revision, revision + (succeeds ? 2 : 1));
+	});
+}
+
 test("AutomationStore lifecycle: CRUD, recovery of interrupted runs, and snapshot", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-automation-store-"));
 	const storePath = join(dir, "automation.json");

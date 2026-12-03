@@ -17,10 +17,10 @@ import type {
 	UpdateAutomationTaskInput,
 } from "../../shared/types";
 import { isAutomationRunTerminal } from "../../shared/types";
-import { writeDurableJsonFile } from "../persistence/durableJsonStore";
 import { nextAutomationCronOccurrence, parseAutomationCron } from "./automationCron";
 import { trimAutomationRunHistory } from "./automationPolicy";
 import { readAutomationFile } from "./readAutomationFile";
+import { persistScheduleAcknowledgement, writeAutomationFile, type PersistedAutomationState } from "./writeAutomationFile";
 
 const SCHEMA_VERSION = 1;
 const MAX_RUN_EVENTS = 200;
@@ -35,15 +35,6 @@ export const DEFAULT_AUTOMATION_BUDGET: NormalizedAutomationBudget = {
 export const DEFAULT_AUTOMATION_SETTINGS: AutomationSettings = {
 	maxConcurrentRuns: 1,
 	historyLimit: 200,
-};
-
-type PersistedAutomationState = {
-	schedulerCheckedThrough?: number;
-	version: number;
-	revision: number;
-	settings: AutomationSettings;
-	tasks: AutomationTask[];
-	runs: AutomationRun[];
 };
 
 type RunPatch = Partial<Omit<AutomationRun, "id" | "taskId" | "taskName" | "projectId" | "events">>;
@@ -204,11 +195,9 @@ export class AutomationStore {
 	}
 
 	async acknowledgeSchedule(taskId: string, scheduledAt: number): Promise<void> {
-		const task = this.state.tasks.find((candidate) => candidate.id === taskId);
-		if (!task) return;
-		await this.mutate(() => {
-			task.lastScheduledAt = Math.max(task.lastScheduledAt ?? 0, scheduledAt);
-			task.updatedAt = Math.max(task.updatedAt, scheduledAt);
+		this.assertLoaded();
+		await this.enqueueWrite(async () => {
+			if (await persistScheduleAcknowledgement(this.filePath, this.state, taskId, scheduledAt)) this.emitChanged();
 		});
 	}
 
@@ -318,12 +307,12 @@ export class AutomationStore {
 	}
 
 	private persist(): Promise<void> {
-		const snapshot = JSON.stringify(this.state, null, 2);
-		this.saveQueue = this.saveQueue
-			.catch(() => undefined)
-			.then(async () => {
-				await writeDurableJsonFile(this.filePath, snapshot);
-			});
+		// Take the snapshot at the front of the queue, after any preceding acknowledgement settles.
+		return this.enqueueWrite(() => writeAutomationFile(this.filePath, this.state));
+	}
+
+	private enqueueWrite(write: () => Promise<void>): Promise<void> {
+		this.saveQueue = this.saveQueue.catch(() => undefined).then(write);
 		return this.saveQueue;
 	}
 
