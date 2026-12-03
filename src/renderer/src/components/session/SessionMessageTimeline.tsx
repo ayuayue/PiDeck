@@ -8,7 +8,7 @@ import type { ChatMessage, ImageContent } from "../../../../shared/types";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import { Button } from "../ui-shadcn/button";
 import { DiagnosticMessageCard, EmptyState, MultiSelectModal, RespondingIndicator, TurnRow, UserBubble, stripMarkdown } from "./SurfaceParts";
-import { getMultiSelectImageCaptureIds, groupToolMessages, groupToolMessagesCached, reconcileRuns, type RenderMessage } from "../app/AppUtils";
+import { getMultiSelectImageCaptureIds, groupToolMessages, groupToolMessagesCached, mergeRenderMessages, reconcileRuns, type RenderMessage } from "../app/AppUtils";
 import {
 	liveThinkingIdBySessionIdAtomFamily,
 	liveTextStreamingBySessionAtom,
@@ -444,7 +444,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const groupedWindowRuns = useMemo(() => (groupedHistoryRuns ? groupToolMessagesCached(echoedWindowMessages, { agentBusy: isTurnRunning }) : null), [groupedHistoryRuns, echoedWindowMessages, isTurnRunning]);
 	const renderedRuns = useMemo(() => {
 		if (groupedHistoryRuns) {
-			return [...groupedHistoryRuns, ...(groupedWindowRuns ?? [])];
+			return mergeRenderMessages(groupedHistoryRuns, groupedWindowRuns ?? []);
 		}
 		return groupToolMessagesCached(echoedPaginatedMessages, { agentBusy: isTurnRunning });
 	}, [groupedHistoryRuns, groupedWindowRuns, echoedPaginatedMessages, isTurnRunning]);
