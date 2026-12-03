@@ -23,6 +23,9 @@ export type McpServerTransport = "stdio" | "http";
  */
 export type McpExposure = "codemode" | "codemode-deferred" | "deferred" | "direct" | "hidden";
 
+/** `mcp.json` 的 `protocol` 取值（pi 1.8.0 起）：`auto` 或缺省 = 先握手再协商，`2026-07-28` = 强制无状态版。 */
+export type McpProtocolVersion = "auto" | "2026-07-28";
+
 /** HTTP server 的 OAuth 预注册客户端（不写时 pi 用动态客户端注册）。 */
 export type McpOAuth = {
 	clientId?: string;
@@ -65,6 +68,12 @@ export type McpServerDefinition = {
 	enabled?: boolean;
 	/** 单次工具调用超时（秒），默认 60；进度通知会重置计时。 */
 	timeout?: number;
+	/**
+	 * MCP 协议版本（pi 1.8.0 新增，stdio/HTTP 通用）：`auto`（默认，先 `initialize` 协商，
+	 * 被拒才退到无状态版）或 `2026-07-28`（无状态版，跳过 `initialize` 握手）。
+	 * 只描述 pi 认识的这两个值；其它值 pi 会判该 server 无效并跳过。
+	 */
+	protocol?: McpProtocolVersion;
 	/** 服务一句话描述：出现在系统提示词 mcp_servers 段，并参与 tool_search 排序。 */
 	description?: string;
 	// ---- 传输定义 ----
