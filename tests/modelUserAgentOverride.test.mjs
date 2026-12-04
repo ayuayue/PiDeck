@@ -15,7 +15,9 @@ const { getModelUserAgentOverride, getProviderHeaders, setModelUserAgentOverride
  * API 类型下拉必须覆盖 pi 1.0.4 pi-ai 的聊天协议全集（BUILTIN_APIS 里的非 image/
  * classifier 项），否则用户配 Azure / Vertex / Bedrock / Radius 时无从选择，只能手改 JSON。
  *
- * 同时锁定「不把生图与分类协议混进聊天下拉」：openrouter-images 是图片生成协议，
+ * 同时锁定「不把生图与分类协议混进聊天下拉」：openrouter-chat-images / openrouter-images
+ * 是图片生成协议（pi-ai 1.8.0 把 chat-completions 生图协议由 openrouter-images 改名为
+ * openrouter-chat-images，openrouter-images 现在指 OpenRouter 的 `POST /images`），
  * typesafe-system-one / cloudflare-workers-ai-system-one 是分类器协议，选到它们
  * 会让聊天 provider 拿到一个不会聊天的协议。
  */
@@ -25,7 +27,7 @@ test("API 类型下拉覆盖 pi 1.0.4 聊天协议全集", () => {
 });
 
 test("API 类型下拉不含生图 / 分类器协议", () => {
-	for (const nonChat of ["openrouter-images", "pi-image", "typesafe-system-one", "cloudflare-workers-ai-system-one", "llama-cpp-classify"]) {
+	for (const nonChat of ["openrouter-chat-images", "openrouter-images", "pi-image", "typesafe-system-one", "cloudflare-workers-ai-system-one", "llama-cpp-classify"]) {
 		assert.ok(!PROVIDER_API_OPTIONS.includes(nonChat), `${nonChat} 不是聊天协议，不应出现在下拉里`);
 	}
 });

@@ -6,40 +6,39 @@ const buildSource = readFileSync("src/renderer/src/components/session/timeline/b
 const summarySource = readFileSync("src/renderer/src/components/session/timeline/segmentSummary.ts", "utf8");
 const typesSource = readFileSync("src/renderer/src/components/session/timeline/types.ts", "utf8");
 const turnRowSource = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
-// 折叠栏里的单行渲染 2026-10 抽成 TurnStepRow（TurnRow 越过单文件红线必须拆分）。
-const stepRowSource = readFileSync("src/renderer/src/components/session/turn/TurnStepRow.tsx", "utf8");
+// 折叠栏里的过程区渲染：过程组是唯一展示方式（2027-02 平铺渲染下线，TurnStepRow 已删）。
+const processFoldSource = readFileSync("src/renderer/src/components/session/turn/ProcessFold.tsx", "utf8");
 const summaryToggleSource = readFileSync("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx", "utf8");
 
 // 单折叠汇总：整轮只出现一个「执行过程」汇总按钮，思考/工具/中间回答共用一个
-// run 级折叠开关（stepsVisible），最终回答常驻、永不折叠。
-test("TurnRow renders a single process summary toggle plus order-preserving flat display", () => {
+// run 级折叠开关（stepsVisible），最终回答常驻、永不折叠；过程区永远是过程组。
+test("TurnRow renders a single process summary toggle plus the process-group fold", () => {
 	assert.match(turnRowSource, /buildTurnDisplay\(run/);
 	// 唯一汇总按钮：只渲染一次（run 开头），不按 process 段循环
 	assert.match(turnRowSource, /ProcessSummaryToggle\s*summary=\{processSummary\}/);
 	assert.match(turnRowSource, /showProcessToggle && \(/);
-	// 中间回答/最终回答区分渲染；最终回答走 FinalAnswer（常驻）
-	assert.match(stepRowSource, /item\.kind === "interim-answer"/);
+	// 过程组是唯一展示路径：ProcessFold 直接渲染，不再有扁平二选一
+	assert.match(turnRowSource, /<ProcessFold/);
+	assert.doesNotMatch(turnRowSource, /processGroupDisplay/);
+	// 最终回答走 FinalAnswer（常驻折叠栏之外）
 	assert.match(turnRowSource, /<FinalAnswer/);
 	assert.match(turnRowSource, /data-final-answer=\{run\.id\}/);
-	// 思考/工具/中间回答共用一个折叠开关
-	assert.match(stepRowSource, /hidden=\{!stepsVisible\}/);
-	// 折叠区内 settled 中间段一律 process（同正文尺寸 + my-3 间距）；live 在容器外走 answer
-	assert.match(stepRowSource, /variant="process"/);
-	// 中间内容收进执行过程折叠容器（foldableItems），最终回答常驻容器外（finalItems）。
-	// #213：折叠区先过 boundMountedSteps 挂载预算（默认只挂尾部 N 条），渲染源仍是
-	// foldableItems 的尾部切片——顺序不变；同时锁住「显示更早步骤」入口存在，
-	// 否则预算会把早期步骤变成不可达内容。
-	assert.match(turnRowSource, /boundMountedSteps\(foldableItems, TIMELINE_MOUNTED_STEP_LIMIT/);
-	assert.match(turnRowSource, /mountedSteps\.items\.map/);
-	assert.match(turnRowSource, /mountedSteps\.hiddenCount > 0/);
-	assert.match(turnRowSource, /timeline\.showEarlierSteps/);
 	assert.match(turnRowSource, /finalItems\.map/);
+	// 中间段（思考/工具/中间回复）全在 ProcessFold：组体由组开合驱动，中间回复走 process 样式
+	assert.match(processFoldSource, /case "group"/);
+	assert.match(processFoldSource, /case "interim"/);
+	assert.match(processFoldSource, /variant="process"/);
+	// #213：一级节点过挂载预算（默认只挂尾部 N 个），并保住「显示更早步骤」入口，
+	// 否则预算会把早期节点变成不可达内容。
+	assert.match(processFoldSource, /boundMountedSteps\(\s*props\.nodes\s*,\s*PROCESS_FOLD_NODE_LIMIT/);
+	assert.match(processFoldSource, /mounted\.hiddenCount > 0/);
+	assert.match(processFoldSource, /timeline\.showEarlierSteps/);
 	// 折叠容器用 Radix CollapsibleContent（高度过渡动画），不再 display:none 突变
 	assert.match(turnRowSource, /<Collapsible/);
 	assert.match(turnRowSource, /<CollapsibleContent/);
 	assert.doesNotMatch(turnRowSource, /stepsVisible \? undefined : "none"/);
-	// 收起按钮：固定在折叠容器末尾
-	assert.match(turnRowSource, /execution-summary-collapse/);
+	// 收起按钮：固定在过程区末尾
+	assert.match(processFoldSource, /execution-summary-collapse/);
 	assert.match(summaryToggleSource, /execution-summary-toggle/);
 	assert.match(summaryToggleSource, /activity\.executionToolCount/);
 	assert.match(summaryToggleSource, /activity\.executionThinkingCount/);

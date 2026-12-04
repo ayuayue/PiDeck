@@ -327,11 +327,12 @@ export type AppSettings = WebRemoteSettings & {
 	 */
 	expandInterimDuringStream: boolean;
 	/**
-	 * 时间线是否按「过程组」显示（实验特性）。
-	 * true（默认）：一轮里连续的思考与工具调用合并成过程组，点开组头才展开明细；
-	 * false：保持平铺显示（连续思考/工具调用逐条铺开）。
+	 * 展开执行过程后是否自动展开「最新过程组」（时间线唯一展示方式，平铺显示已下线）。
+	 * false（默认）：所有过程组保持折叠，点开哪个看哪个；
+	 * true：自动打开最新组，新组出现时自动跟进（旧自动组随之收起）。
+	 * 手动开合的优先级始终高于本设置。
 	 */
-	processGroupDisplay: boolean;
+	expandLatestProcessGroup: boolean;
 	/** 是否开启开发者控制台（DevTools） */
 	showDevTools: boolean;
 	/**
@@ -1200,8 +1201,9 @@ export function createDefaultAppSettings(): AppSettings {
 		showThinking: true,
 		// 流式对话行为：默认自动展开中间过程（与 SettingsStore 一致）
 		expandInterimDuringStream: true,
-		// 过程组显示默认开启：与主进程 SettingsStore 默认一致，首屏即按过程组渲染
-		processGroupDisplay: true,
+		// 最新过程组默认不自动展开（与主进程 SettingsStore 一致）：组头已报「正在…」与实时详情，
+		// 组体收起时才不会让长过程把结论顶出屏幕
+		expandLatestProcessGroup: false,
 		showDevTools: false,
 		developerDiagnostics: false,
 		// Electron Chromium 沙箱默认关，与主进程历史兼容策略一致

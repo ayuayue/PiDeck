@@ -11,7 +11,7 @@ for (let index = 1; index <= 12; index += 1) {
 	);
 }
 
-test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", processGroupDisplay: true } });
+test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true } });
 
 for (const delayHistory of [false, true])
 	test(`typing to prewarm loaded history preserves rows, the composer and settled animations${delayHistory ? " during an empty runtime window" : ""}`, async ({ app, window }) => {

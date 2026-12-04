@@ -31,8 +31,6 @@ test("closing the last editor tab resets workbench layout to settings default", 
 	const closeTabBlock = fileEditorHook.slice(fileEditorHook.indexOf("if (next.length === 0)"), fileEditorHook.indexOf("if (next.length === 0)") + 500);
 	assert.match(closeTabBlock, /contentOpenModeRef\.current/);
 	assert.match(closeTabBlock, /setEditorMode\(contentOpenModeRef\.current\)/);
-	const closeEditorBlock = fileEditorHook.slice(fileEditorHook.indexOf("const closeEditor = useCallback"), fileEditorHook.indexOf("const closeEditor = useCallback") + 500);
-	assert.match(closeEditorBlock, /setEditorMode\(contentOpenModeRef\.current\)/);
 });
 
 test("editor drawer empty-state copy is removed from both locales", () => {

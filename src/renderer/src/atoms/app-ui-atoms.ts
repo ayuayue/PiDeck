@@ -234,11 +234,11 @@ export const requestSidebarRevealProjectAtom = atom(null, (get, set, projectId: 
 export type TurnFlowSettings = {
 	/** 流式对话时展开中间过程（默认开：最新轮流式输出时自动展开思考/工具详情）。 */
 	expandInterimDuringStream: boolean;
-	/** 是否按过程组合并显示思考/工具调用（默认开：连续思考/工具调用合并成过程组）。 */
-	processGroupDisplay: boolean;
+	/** 展开执行过程后是否自动展开最新过程组（默认关：组体保持折叠，点开哪个看哪个）。 */
+	expandLatestProcessGroup: boolean;
 };
 
 export const turnFlowSettingsAtom = atom<TurnFlowSettings>({
 	expandInterimDuringStream: true,
-	processGroupDisplay: true,
+	expandLatestProcessGroup: false,
 });
