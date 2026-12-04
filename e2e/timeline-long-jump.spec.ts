@@ -85,7 +85,6 @@ for (const turns of [150, 700])
 			});
 		}
 
-
 		test("outline 100 -> 20 -> tail -> 100 stays on the requested user row", async ({ app, window }) => {
 			test.setTimeout(120_000);
 			await app.evaluate(({ BrowserWindow }) => {
