@@ -10,7 +10,7 @@ import type { AgentTab } from "../../shared/types/agent";
 import type { AcpConfigOption } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import { acpConfigOptionValues, findAcpModeOption, isAcpBypassModeValue, isAcpModeOption, isRememberedAcpConfigOption, planAcpConfigReplay, resolveAcpModeChannel } from "./acpToolConfig";
-import { acpPermissionDelivery, findAcpModeValueForLevel, resolveAcpPermissionAgent, resolveAcpToolPermissionLevel, type AcpPermissionAgentId, type AcpPermissionLevel } from "../../shared/acpPermissionLevels";
+import { acpPermissionDelivery, findAcpModeValueForLevel, identifyAcpModeLevel, resolveAcpPermissionAgent, resolveAcpToolPermissionLevel, type AcpPermissionAgentId, type AcpPermissionLevel } from "../../shared/acpPermissionLevels";
 
 export type AcpConfigOptionsHost = {
 	/** 取 runtime（缺失时抛 "No ACP runtime: <id>"，与 manager 的公共契约一致）。 */
@@ -34,9 +34,24 @@ export class AcpConfigOptions {
 		if (isAcpModeOption({ id: optionId }) && resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes)?.transport === "set_mode") {
 			if (typeof value !== "string" || !value.trim()) throw new Error("session/set_mode requires a string modeId");
 			await this.enqueueSetMode(runtime, value);
+			this.markPermissionLevel(runtime, value);
 			return runtime.configOptions ?? [];
 		}
-		return this.enqueueConfigOption(agentId, optionId, value, true);
+		const options = await this.enqueueConfigOption(agentId, optionId, value, true);
+		// 用户手动换档也算一次「事实」更新：换成别的档位后就不再是工具级配置档了。
+		if (isAcpModeOption({ id: optionId }) && typeof value === "string") this.markPermissionLevel(runtime, value);
+		return options;
+	}
+
+	/**
+	 * 记「本次会话是否真的处在工具级权限档上」——审批兜底（AcpSessionPolicy）的唯一判据。
+	 *
+	 * 不能按「agent 枚举里有没有这个值」判：Qoder 的 bypass_permissions 就在枚举里，运行期
+	 * set_config_option 一律 -32603，按枚举判会当成已放行，用户继续每条点确认且没有提示。
+	 */
+	private markPermissionLevel(runtime: AcpAgentRuntime, appliedValue: string): void {
+		const level = resolveAcpToolPermissionLevel(runtime.tool);
+		runtime.permissionLevelReached = level ? identifyAcpModeLevel(resolveAcpPermissionAgent(runtime.tool), appliedValue) === level : undefined;
 	}
 
 	/**
@@ -160,21 +175,31 @@ export class AcpConfigOptions {
 	 */
 	async applyToolPermissionDefault(runtime: AcpAgentRuntime): Promise<void> {
 		const level = resolveAcpToolPermissionLevel(runtime.tool);
+		// 未配置 = 跟随 agent（undefined），配置了就先当成「未到位」，成功路径再置 true。
+		runtime.permissionLevelReached = undefined;
 		if (!level) return;
 		const agent = resolveAcpPermissionAgent(runtime.tool);
-		// 只有「agent 自己有这个档位」才由配置层下发：flag 档只能下次 spawn 生效（UI 已标注），
-		// client-auto-approve 由审批桥接在真正收到请求时代答，unsupported 则什么也不做。
-		if (acpPermissionDelivery(agent, level).kind !== "option") return;
 		const channel = resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes);
-		if (!channel) return;
-		const target = findAcpModeValueForLevel(channel.option, level, agent);
-		if (!target || channel.option.currentValue === target) return;
+		const target = channel ? findAcpModeValueForLevel(channel.option, level, agent) : undefined;
+		// 会话已经在所选档上（agent 自己恢复、或启动参数已定档）：无需下发，事实成立。
+		if (target !== undefined && channel && channel.option.currentValue === target) {
+			runtime.permissionLevelReached = true;
+			return;
+		}
+		// 拿不到该档取值，或该档只能靠启动参数/客户端放行：配置层不发请求
+		// （`target` 缺失时更不得凭空发一个值）。
+		if (target === undefined || !channel || acpPermissionDelivery(agent, level).kind !== "option") {
+			runtime.permissionLevelReached = false;
+			return;
+		}
 		try {
 			if (channel.transport === "set_mode") await this.enqueueSetMode(runtime, target);
 			else await this.enqueueConfigOption(runtime.tab.id, channel.option.id, target, false);
+			runtime.permissionLevelReached = true;
 		} catch (error) {
 			// 记忆里不落这条：用户没主动选过，写进去会污染后续会话的默认值。
 			// 也不阻断开会话——某些 CLI 版本没有这个档位，或附录只支持部分取值。
+			runtime.permissionLevelReached = false;
 			this.host.logger?.warn("acp", `[${runtime.tool.name}] permission level rejected: ${level}`, { error: error instanceof Error ? error.message : String(error) });
 		}
 	}

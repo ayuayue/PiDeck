@@ -35,16 +35,18 @@ function createOptions(configOptions, tool = { id: "agy", name: "agy", command: 
 	return { options, runtime, requests, changed };
 }
 
-test("没有全放行档：配置层不下发、不抛错（放行交给审批桥接的客户端应答）", async () => {
+test("没有全放行档：配置层不下发、不抛错，并把「未到位」如实记到 runtime（审批桥接照此兜底）", async () => {
 	const { options, runtime, requests } = createOptions([{ id: "mode", name: "Mode", type: "select", currentValue: "default", options: AGY_MODES }]);
 	await options.applyToolPermissionDefault(runtime);
 	assert.deepEqual(requests, [], "重复下发一个不存在的档位只会换来 agent 的拒绝");
+	assert.equal(runtime.permissionLevelReached, false, "枚举里没有这一档 = 未到位，审批兜底必须接住");
 });
 
-test("有全放行档且已在档上：不重复下发", async () => {
+test("有全放行档且已在档上：不重复下发，且算「已到位」", async () => {
 	const { options, runtime, requests } = createOptions([{ id: "mode", name: "Mode", type: "select", currentValue: "yolo", options: [{ value: "auto" }, { value: "yolo" }] }]);
 	await options.applyToolPermissionDefault(runtime);
 	assert.deepEqual(requests, []);
+	assert.equal(runtime.permissionLevelReached, true);
 });
 
 test("有全放行档但不在档上：照常下发（既有能力没被削弱）", async () => {
@@ -59,6 +61,7 @@ test("有全放行档但不在档上：照常下发（既有能力没被削弱�
 	assert.equal(requests.length, 1);
 	assert.equal(requests[0].params.configId, "mode");
 	assert.equal(requests[0].params.value, "agent-full-access");
+	assert.equal(runtime.permissionLevelReached, true, "agent 接受了下载 = 已到位，不应再由客户端代答");
 });
 
 test("没勾 bypass：一律不下发（默认权限不动）", async () => {
@@ -71,10 +74,12 @@ test("没勾 bypass：一律不下发（默认权限不动）", async () => {
 	});
 	await options.applyToolPermissionDefault(runtime);
 	assert.deepEqual(requests, []);
+	assert.equal(runtime.permissionLevelReached, undefined, "没配档位 = 跟随 agent，不参与兜底判定");
 });
 
-test("没有模式枚举：不下发", async () => {
+test("没有模式枚举：不下发，按未到位处理", async () => {
 	const { options, runtime, requests } = createOptions(undefined);
 	await options.applyToolPermissionDefault(runtime);
 	assert.deepEqual(requests, []);
+	assert.equal(runtime.permissionLevelReached, false);
 });

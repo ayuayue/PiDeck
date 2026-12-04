@@ -357,6 +357,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"acp.permissionLevelBypass": "Bypass (the CLI's own deny rules still apply)",
 	"acp.permissionLevelDeliveryOption": "Sent as a config option: {value}",
 	"acp.permissionLevelDeliveryFlag": "Only settable through launch arguments: {args} (applies to the next new session)",
+	"acp.permissionLevelDeliveryFlagFallback": "Optionally settable through launch arguments: {args} (applies to the next new session); without them PiDeck approves each request itself",
 	"acp.permissionLevelDeliveryAutoApprove": "This CLI has no such tier: PiDeck approves the requests itself",
 	"acp.permissionLevelDeliveryUnsupported": "This CLI has no such tier; selecting it has no effect",
 	"acp.permissionLevelDeliveryUnverified": "Unrecognized CLI: only its own session enum can confirm this tier",
