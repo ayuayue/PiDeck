@@ -1,5 +1,5 @@
 import { useAtomValue } from "jotai";
-import { Check, ChevronDown, ChevronRight, CircleStop, CircleX, Copy, FileDown, FileText, Fingerprint, Folder, Globe, Link2, ListChecks, MessagesSquare, Pencil, PanelLeft, PanelRight, Pin, PinOff, ListRestart, Play, Plus, RefreshCcw, RotateCw, Star, StarOff, Target, Terminal, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, CircleStop, CircleX, Copy, FileDown, FileText, Fingerprint, Folder, Globe, Link2, ListChecks, MessagesSquare, Pencil, PanelLeft, PanelRight, Pin, PinOff, ListRestart, Play, Plus, RefreshCcw, RotateCw, Star, StarOff, Target, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRecordsAtom, projectInventoryByIdAtom, projectByIdAtomFamily, acpEnabledAtom, acpToolsAtom } from "../../atoms";
 import { t } from "../../i18n";
@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui-shadcn/popover";
 import { Tooltip, TooltipContent, TooltipTrigger, useHoverOnlyTooltip } from "../ui-shadcn/tooltip";
 import { cn } from "../../lib/utils";
-import { AcpBackendMark, SessionBackendBadge, SessionChannelMark, SideTaskMark } from "./SessionSourceBadge";
+import { AcpBackendMark, AcpToolLogo, SessionBackendBadge, SessionChannelMark, SideTaskMark } from "./SessionSourceBadge";
 import { TitleScrollText } from "../sidebar/TitleScrollText";
 import { SessionHeader } from "./SessionHeader";
 import type { SessionMenuRunControl } from "./SessionActionsMenu";
@@ -1455,7 +1455,7 @@ function NewSessionMenu(props: { targets: readonly NewSessionTarget[]; onSelect:
 						{acpTools.map((tool) => (
 							<DropdownMenuSub key={tool.id}>
 								<DropdownMenuSubTrigger className="gap-2">
-									<Terminal className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+									<AcpToolLogo tool={tool} className="size-3.5 shrink-0" />
 									<span className="truncate">{tool.name}</span>
 								</DropdownMenuSubTrigger>
 								<DropdownMenuSubContent>

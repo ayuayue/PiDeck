@@ -16,6 +16,7 @@ import { Input } from "../../ui-shadcn/input";
 import { Textarea } from "../../ui-shadcn/textarea";
 import { ACP_STALL_TIMEOUT_DEFAULT_MS, ACP_STALL_TIMEOUT_SECONDS, ACP_TURN_TIMEOUT_DEFAULT_MS, ACP_TURN_TIMEOUT_MINUTES, acpStallTimeoutPatch, acpStallTimeoutText, acpTurnTimeoutPatch, acpTurnTimeoutText } from "./acpTimeoutInput";
 import { ACP_RETRY_BASE_DELAY_SECONDS, ACP_RETRY_DEFAULT_BASE_DELAY_MS, ACP_RETRY_DEFAULT_MAX_RETRIES, ACP_RETRY_MAX_RETRIES_RANGE, acpRetryBaseDelayPatch, acpRetryBaseDelayText, acpRetryMaxRetriesPatch, acpRetryMaxRetriesText } from "./acpRetryInput";
+import { AcpToolLogo } from "../../session/SessionSourceBadge";
 import { cn } from "../../../lib/utils";
 import { resolveAcpToolPermissionLevel, type AcpPermissionLevel } from "../../../../../shared/acpPermissionLevels";
 import { AcpPermissionLevelField } from "./AcpPermissionLevelField";
@@ -254,6 +255,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 											<CollapsibleTrigger asChild>
 												<button type="button" className="flex min-w-0 items-center gap-1.5 rounded text-left" title={open ? t("common.collapse") : t("common.expand")}>
 													<ChevronDown size={14} aria-hidden="true" className={cn("shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
+													<AcpToolLogo tool={row} className="size-3.5 shrink-0" />
 													<span className="shrink-0 truncate text-control font-medium text-foreground">{row.name.trim() || t("acp.toolUnnamed")}</span>
 													{!open && commandSummary ? <code className="text-caption text-muted-foreground min-w-0 truncate font-mono">{commandSummary}</code> : null}
 													{!open && envLineCount > 0 ? <span className="text-caption text-muted-foreground shrink-0">{t("acp.envCount", { count: envLineCount })}</span> : null}

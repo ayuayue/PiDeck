@@ -12,7 +12,7 @@ const customLogoAtom = atom("");
 // AcpBackendMark 需要的工具表镜像（真实 acp-atoms 会引入 channelSwitchAtoms 的 jotai atom，
 // 该沙箱只提供 useAtomValue，用本地 atom 隔离即可）。
 const acpToolsAtom = atom([]);
-const { PiLogo, DshLogo, SessionSourceBadge, SessionBackendBadge, AcpBackendMark } = loadTsCommonJs("src/renderer/src/components/session/SessionSourceBadge.tsx", {
+const { PiLogo, DshLogo, SessionSourceBadge, SessionBackendBadge, AcpBackendMark, AcpToolLogo } = loadTsCommonJs("src/renderer/src/components/session/SessionSourceBadge.tsx", {
 	stubs: {
 		// VM 用 CJS require，测试用 ESM import；共用同一个 Jotai hook，避免两个 Provider context。
 		jotai: { useAtomValue },
@@ -22,6 +22,7 @@ const { PiLogo, DshLogo, SessionSourceBadge, SessionBackendBadge, AcpBackendMark
 		"@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
 	},
 });
+const { ACP_TOOL_PRESETS } = loadTsCommonJs("src/shared/acpToolPresets.ts");
 
 /** 从公开组件渲染 HTML，各用例独立持有设置 store，不接触真实用户配置。 */
 function renderLogo(component, props = {}, store = createStore()) {
@@ -163,16 +164,47 @@ test("ACP 后端标记：按 acpToolId 解析品牌图标，无工具时回退�
 	assert.match(fallback, /lucide-terminal/u);
 });
 
-test("Antigravity ACP 标记显示独立离线字形，不随 pi Logo 设置变化", () => {
+test("Antigravity ACP 标记显示独立离线官方 SVG，不随 pi Logo 设置变化", () => {
 	const store = createStore();
 	store.set(acpToolsAtom, [{ id: "agy-tool", name: "我的工具", command: "agy", args: ["acp"] }]);
 	const branded = renderLogo(AcpBackendMark, { acpToolId: "agy-tool", className: "size-4" }, store);
 	assert.match(branded, /viewBox="0 0 24 24"/u);
-	assert.match(branded, /fill="currentColor"/u);
+	assert.match(branded, /<mask\b/u);
+	for (const color of ["#3186FF", "#FC413D", "#00B95C", "#FFE432"]) {
+		assert.ok(branded.includes(color), `缺少 Antigravity 官方品牌色 ${color}`);
+	}
 	assert.match(branded, /aria-hidden="true"/u);
-	assert.doesNotMatch(branded, /lucide-terminal|<rect\b|<img\b/u);
+	assert.doesNotMatch(branded, /lucide-terminal|<img\b/u);
 	store.set(logoStyleAtom, "classic");
 	assert.equal(renderLogo(AcpBackendMark, { acpToolId: "agy-tool", className: "size-4" }, store), branded);
+});
+
+test("全部 16 个 ACP 预设均有独立离线官方 SVG（不回退终端图标、品牌互不撞车）", () => {
+	const store = createStore();
+	const normalizedMarks = new Set();
+	for (const preset of ACP_TOOL_PRESETS) {
+		const html = renderLogo(AcpToolLogo, { tool: preset, className: "size-3.5" }, store);
+		assert.match(html, /<svg\b/u, `${preset.id} 应渲染内联 SVG`);
+		assert.match(html, /aria-hidden="true"/u, `${preset.id} SVG 应带 aria-hidden`);
+		assert.doesNotMatch(html, /lucide-terminal|<img\b/u, `${preset.id} 不应回退通用终端图标或外链图片`);
+		// useId() 每次调用会生成不同的递增编号，对比不同品牌是否撞车前先归一化 id 与引用。
+		normalizedMarks.add(html.replace(/\bid="[^"]+"/gu, 'id="_"').replace(/url\(#[^)]+\)/gu, "url(#_)"));
+	}
+	// 仅 qoder 与 qoder-cn 共用同一份 Qoder 官方图标，其余 14 项各有独立字形（共 15 份）。
+	assert.equal(normalizedMarks.size, ACP_TOOL_PRESETS.length - 1);
+});
+
+test("含渐变/遮罩的 ACP 品牌标并发渲染时 ID 互不冲突（useId 隔离）", () => {
+	const store = createStore();
+	const multiDefIds = ["gemini", "antigravity", "codex", "codebuddy", "minimax"];
+	for (const id of multiDefIds) {
+		const preset = ACP_TOOL_PRESETS.find((candidate) => candidate.id === id);
+		assert.ok(preset, `缺少预设 ${id}`);
+		const html = renderToStaticMarkup(createElement(Provider, { store }, createElement("div", null, createElement(AcpToolLogo, { tool: preset }), createElement(AcpToolLogo, { tool: preset }))));
+		const ids = [...html.matchAll(/\bid="([^"]+)"/gu)].map((match) => match[1]);
+		assert.ok(ids.length >= 2, `${id} 两次渲染应各自产生至少 1 个 defs ID`);
+		assert.equal(new Set(ids).size, ids.length, `${id} 并发渲染时 SVG defs ID 不得重复：${ids.join(", ")}`);
+	}
 });
 
 test("输入框后端选择、下拉选项和锁定按钮全部复用统一 PiLogo", () => {

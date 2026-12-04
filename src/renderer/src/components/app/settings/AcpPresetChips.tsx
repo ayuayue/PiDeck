@@ -17,6 +17,7 @@ import { Badge } from "../../ui-shadcn/badge";
 import { Button } from "../../ui-shadcn/button";
 import { ConfirmDialog } from "../../ui-shadcn/ConfirmDialog";
 import { SectionHeading } from "../../ui-shadcn/section-heading";
+import { AcpToolLogo } from "../../session/SessionSourceBadge";
 
 type PresetAction = { preset: AcpToolPreset; kind: "install" | "uninstall" };
 
@@ -31,6 +32,7 @@ function PresetChip(props: { preset: AcpToolPreset; status?: AcpToolStatus; runn
 		<div className="flex min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2.5 py-1.5">
 			<button type="button" className="hover:bg-accent flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left" title={t(PRESET_DESC_KEYS[preset.id])} onClick={() => onAdd(preset)}>
 				<Plus size={12} aria-hidden="true" className="shrink-0" />
+				<AcpToolLogo tool={preset} className="size-3.5 shrink-0" />
 				<span className="truncate text-control">{preset.name}</span>
 			</button>
 			<Badge variant={badgeVariant} size="sm" className="shrink-0">
