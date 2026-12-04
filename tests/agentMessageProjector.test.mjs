@@ -30,6 +30,22 @@ function createProjector(isAskAborted = () => false) {
 	return new AgentMessageProjector({ translate, isAskAborted });
 }
 
+test("keeps projected message sequence numbers absolute across history pages", () => {
+	const messages = createProjector().convert(
+		"agent",
+		[
+			{ role: "user", content: [{ type: "text", text: "Older page" }], timestamp: 1 },
+			{ role: "assistant", content: [{ type: "text", text: "Reply" }], timestamp: 2 },
+		],
+		["entry-user", "entry-assistant"],
+		40,
+	);
+	assert.deepEqual(
+		messages.map((message) => message.meta._piDeckMsgSeq),
+		[40, 41],
+	);
+});
+
 test("projects the assistant end time from request start + measured duration", () => {
 	const messages = createProjector().convert(
 		"agent",

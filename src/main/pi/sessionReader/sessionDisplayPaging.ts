@@ -24,7 +24,7 @@ export type SessionDisplayPagingHost = {
 	/** 显示索引（含 fork 链合并）。 */
 	getDisplayIndex: (sessionPath: string) => Promise<SessionDisplayIndex>;
 	/** 原始消息 → 显示消息（运行时/离线共用同一投影器）。 */
-	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[]) => ChatMessage[];
+	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset?: number) => ChatMessage[];
 	/** 按条目 offset/byteLength 定向读行并取 `message` 体（并发与字节预算由宿主统一）。 */
 	readSessionMessages: (hostPath: string, entries: SessionDisplayEntry[]) => Promise<unknown[]>;
 	/** 压缩归档扫描（离线 viewer 已持有全文时直接走全文分支）。 */
@@ -67,7 +67,7 @@ export class SessionDisplayPaging {
 		const total = index.activeMessageEntries.length;
 		const entries = index.activeMessageEntries.slice(start, end);
 		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
-		const messages = index.hasCompaction ? await this.host.cards.convertCompactionPageMessages(index, agentId, rawMessages, roleMessageEntryIds(entries), start, entries) : this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries));
+		const messages = index.hasCompaction ? await this.host.cards.convertCompactionPageMessages(index, agentId, rawMessages, roleMessageEntryIds(entries), start, entries) : this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries), start);
 		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, { start, end, isTailWindow: end >= total, entryRendererTypes });
 		const projected = this.host.cards.applyCustomMessageCards(messages, cards, entries, start, index.hasCompaction ? this.host.cards.resolveCompactionInsertOffset(index) : undefined);
 		const nextAfterEntryId = end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
@@ -96,7 +96,7 @@ export class SessionDisplayPaging {
 			// 否则其后所有消息的 meta.entryId 整体前移（按 entryId 定位的编辑/重发会落错条目）。
 			const entryIds = roleMessageEntryIds(entries);
 			const finalRaw = this.host.cards.insertCompactionSummaryRaw(index, rawMessages, 0);
-			const messages = this.host.convertMessages(agentId, finalRaw, entryIds);
+			const messages = this.host.convertMessages(agentId, finalRaw, entryIds, 0);
 			// 整条分支读取：通知卡片同样要补（Web/Viewer 与桌面时间线保持同一口径，
 			// 否则同一会话在两处会呈现不同的回合切分）。
 			const cards = await this.host.cards.buildCustomMessageCards(index, agentId, {
@@ -188,7 +188,7 @@ export class SessionDisplayPaging {
 			finalRaw = [...rawMessages.slice(0, insertAt), card, ...rawMessages.slice(insertAt)];
 		}
 
-		return applySessionContextEdits(this.host.convertMessages(agentId, finalRaw, activeEntryIds), collectSessionContextEdits(activeBranch));
+		return applySessionContextEdits(this.host.convertMessages(agentId, finalRaw, activeEntryIds, 0), collectSessionContextEdits(activeBranch));
 	}
 
 	/**
@@ -215,7 +215,7 @@ export class SessionDisplayPaging {
 			isTailWindow: true,
 			entryRendererTypes: options?.entryRendererTypes ?? [],
 		});
-		const messages = this.host.convertMessages(agentId, finalRaw, roleMessageEntryIds(entries));
+		const messages = this.host.convertMessages(agentId, finalRaw, roleMessageEntryIds(entries), windowStart);
 		return {
 			messages: this.host.cards.applyCustomMessageCards(messages, cards, entries, windowStart, this.host.cards.resolveCompactionInsertOffset(index)),
 			total,
@@ -318,7 +318,7 @@ export class SessionDisplayPaging {
 			entryRendererTypes,
 		});
 		return {
-			messages: applySessionContextEdits(this.host.cards.applyCustomMessageCards(this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries)), cards, entries, start), index.contextEdits),
+			messages: applySessionContextEdits(this.host.cards.applyCustomMessageCards(this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries), start), cards, entries, start), index.contextEdits),
 			total,
 			nextBefore: start > 0 ? start : null,
 			nextBeforeEntryId: start > 0 ? index.activeMessageEntries[start]?.id : undefined,

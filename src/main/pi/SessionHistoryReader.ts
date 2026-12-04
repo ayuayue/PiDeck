@@ -16,6 +16,7 @@ import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extrac
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
+import { validateCompleteIndexTable } from "./sessionIndexTableValidation";
 import { SessionDisplayPaging, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 
 export {
@@ -146,7 +147,7 @@ export type SessionArchiveData = {
 
 export type SessionHistoryReaderDeps = {
 	toHostPath: (sessionPath: string) => string;
-	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[]) => ChatMessage[];
+	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset?: number) => ChatMessage[];
 	trimMessages: (rawMessages: unknown[], maxTurns?: number) => unknown[];
 	translate: (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string;
 	logger?: Pick<AppLogger, "info" | "warn">;
@@ -315,12 +316,12 @@ export class SessionHistoryReader {
 	constructor(private readonly deps: SessionHistoryReaderDeps) {
 		this.cards = new SessionCardProjector({
 			readRawLines: (hostPath, entries) => this.readIndexedRawLines(hostPath, entries),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			translate: (key, params) => this.deps.translate(key, params),
 		});
 		this.paging = new SessionDisplayPaging({
 			getDisplayIndex: (sessionPath) => this.getSessionDisplayIndex(sessionPath),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			readSessionMessages: (hostPath, entries) => this.readIndexedSessionMessages(hostPath, entries),
 			scanCompactions: (sessionPath, sessionContent) => this.scanCompactions(sessionPath, sessionContent),
 			cards: this.cards,
@@ -393,6 +394,7 @@ export class SessionHistoryReader {
 				messageIndex,
 				turnOrdinal: ordinal,
 				...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
+				messageTimestamp: entry.messageTimestamp,
 				...(preview ? { preview: clipOutlinePreview(preview) } : {}),
 			});
 			ordinal += 1;
@@ -733,7 +735,7 @@ export class SessionHistoryReader {
 		// 条目表在 Go 侧解析一次即落快照，重复打开不必再逐行 JSON.parse（大会话实测全量重建
 		// 87–165ms，快照命中降到个位数 ms）。行数据来自外部进程，形状不符即整体弃用，下面照旧
 		// 回退 TS 逐行重建；末尾无完整行的文件也走 TS 路径（残行口径两侧不同，见 requestIndexTable）。
-		const sidecarTable = this.parseIndexTable(await this.requestIndexTable(hostPath, version), hostPath);
+		const sidecarTable = await this.requestIndexTable(hostPath, version);
 		if (sidecarTable) {
 			const sidecarEntries = new Map<string, SessionDisplayEntry>();
 			let sidecarLastEntryId: string | undefined;
@@ -810,23 +812,21 @@ export class SessionHistoryReader {
 	 * 末尾没有换行的文件不用 sidecar 的表：TS 的逐行流会把末尾残行也交给 parseIndexLine
 	 * （jsonlLineStream 的尾块语义），而 sidecar 只提交完整行，两侧条目集合会差最后一条。
 	 */
-	private async requestIndexTable(hostPath: string, version: { size: number; mtimeMs: number }): Promise<unknown> {
+	private async requestIndexTable(hostPath: string, version: { size: number; mtimeMs: number }) {
 		const read = this.deps.readIndexTable;
 		if (!read) return null;
 		try {
 			const table = await read(hostPath, version);
-			if (!isRecord(table)) return null;
-			if (table.endsWithNewline === false) return null;
-			// 版本键必须与本次 stat 一致：sidecar 可能返回上一版文件（stat 与扫描之间文件又增长、
-			// 或 sidecar 自己的缓存新鲜度误判）。旧表会让分支树/历史少条目，而本函数的结果按
-			// 外层 stat 版本缓存，之后不再自愈；所以整份弃用，回退 TS 逐行重建（issue #553）。
-			// mtime 用 1ms 容差：两侧时间戳都来自同一次文件系统记录，但 Go float64 与 Node
-			// mtimeMs 的浮点换算不保证逐位相等；size 才是增长/截断的强判据。
-			if (table.size !== version.size || typeof table.mtimeMs !== "number" || Math.abs(table.mtimeMs - version.mtimeMs) >= 1) {
-				this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: table.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: table.mtimeMs });
-				return null;
-			}
-			return table;
+			const parsed = await validateCompleteIndexTable(
+				table,
+				hostPath,
+				version,
+				SessionHistoryReader.BRANCH_PREVIEW_MAX_LINE_BYTES,
+				(value, path) => this.parseIndexTable(value, path),
+				(actual) => this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: actual.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: actual.mtimeMs }),
+			);
+			if (!parsed) return null;
+			return parsed;
 		} catch (error) {
 			this.deps.logger?.warn("session-history", "Sidecar index table unavailable", { hostPath, error: error instanceof Error ? error.message : String(error) });
 			return null;

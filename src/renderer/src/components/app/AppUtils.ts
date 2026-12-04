@@ -28,6 +28,7 @@ export type { AgentRunItem, ErrorGroupItem, ExtensionEntryGroupItem, MessageItem
 
 /* ── 渲染等价 / 列表复用 ── */
 export { getMultiSelectImageCaptureIds, sameAgentRunForRender, sameChatMessageForRender } from "./appUtils/renderEquality";
+export { mergeRenderMessages } from "./appUtils/renderMessageMerge";
 export { reconcileRuns } from "./appUtils/reconcileRuns";
 
 /* ── 消息分组 ── */

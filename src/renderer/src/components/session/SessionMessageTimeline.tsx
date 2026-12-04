@@ -8,7 +8,7 @@ import type { ChatMessage, ImageContent } from "../../../../shared/types";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import { Button } from "../ui-shadcn/button";
 import { DiagnosticMessageCard, EmptyState, MultiSelectModal, RespondingIndicator, TurnRow, UserBubble, stripMarkdown } from "./SurfaceParts";
-import { getMultiSelectImageCaptureIds, groupToolMessages, groupToolMessagesCached, reconcileRuns, type RenderMessage } from "../app/AppUtils";
+import { getMultiSelectImageCaptureIds, groupToolMessagesCached, mergeRenderMessages, reconcileRuns, type RenderMessage } from "../app/AppUtils";
 import {
 	liveThinkingIdBySessionIdAtomFamily,
 	liveTextStreamingBySessionAtom,
@@ -66,24 +66,6 @@ function pruneToastedFailureSets() {
 	// 超限：清空重建（Set 无 FIFO；失败 toast 是低频事件，偶发重复提醒可接受）
 	if (toastedFailureIds.size > TOASTED_FAILURE_IDS_LIMIT) toastedFailureIds.clear();
 	if (toastedRetrySignatures.size > TOASTED_FAILURE_IDS_LIMIT) toastedRetrySignatures.clear();
-}
-
-/** 数组按对象身份判断 prefix/suffix：runtime history 的补页与 slideOut 保留旧消息引用。 */
-function isMessagePrefix(prefix: readonly ChatMessage[], next: readonly ChatMessage[]): boolean {
-	if (prefix.length > next.length) return false;
-	for (let i = 0; i < prefix.length; i += 1) {
-		if (prefix[i] !== next[i]) return false;
-	}
-	return true;
-}
-
-function isMessageSuffix(suffix: readonly ChatMessage[], next: readonly ChatMessage[]): boolean {
-	if (suffix.length > next.length) return false;
-	const offset = next.length - suffix.length;
-	for (let i = 0; i < suffix.length; i += 1) {
-		if (suffix[i] !== next[offset + i]) return false;
-	}
-	return true;
 }
 
 /** 弹失败/重试/扩展错误 toast：标题与正文由 composeFailureNotice 统一收口。 */
@@ -387,41 +369,11 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		[],
 	);
 
-	// 流式期渲染优化：runtime 会话把「历史前缀」和「窗口段」分开分组。
-	// history 是 prepend-only、低频变化；流式 50ms 增量只影响窗口段，
-	// 若每次都对全部已加载历史跑 groupToolMessages，上翻很多页后打字机仍会全量重建。
+	// History snapshots change on pagination/window slides, not on the 50ms streaming window.
+	// Regroup the immutable snapshot as a whole so a slice boundary cannot create a new run;
+	// the cache keeps repeated snapshots cheap without weakening the grouping contract.
 	const runtimeHistoryMessages = surfaceCachedEntry?.source === "runtime" ? surfaceCachedEntry.history?.messages : undefined;
-	// runtime history 变化只有三种：头部补页（prepend）、尾部并入 slideOut（append）、
-	// 版本失效重建。前两种保留旧消息引用，可增量 group，避免每次补页都全量重建历史。
-	const historyGroupStateRef = useRef<{
-		sessionId: string;
-		messages: readonly ChatMessage[] | undefined;
-		agentBusy: boolean;
-		groups: RenderMessage[];
-	}>({ sessionId, messages: undefined, agentBusy: false, groups: [] });
-	const groupedHistoryRuns = useMemo(() => {
-		const next = runtimeHistoryMessages;
-		const state = historyGroupStateRef.current;
-		if (next === undefined) {
-			historyGroupStateRef.current = { sessionId, messages: undefined, agentBusy: isTurnRunning, groups: [] };
-			return null;
-		}
-		if (state.sessionId === sessionId && state.agentBusy === isTurnRunning && state.messages === next) return state.groups;
-		const canExtend = state.sessionId === sessionId && state.agentBusy === isTurnRunning;
-		const prev = canExtend ? state.messages : undefined;
-		let groups: RenderMessage[];
-		if (prev && isMessagePrefix(prev, next)) {
-			const appended = next.slice(prev.length);
-			groups = [...state.groups, ...groupToolMessages(appended, { agentBusy: isTurnRunning })];
-		} else if (prev && isMessageSuffix(prev, next)) {
-			const prepended = next.slice(0, next.length - prev.length);
-			groups = [...groupToolMessages(prepended, { agentBusy: isTurnRunning }), ...state.groups];
-		} else {
-			groups = groupToolMessagesCached(next, { agentBusy: isTurnRunning });
-		}
-		historyGroupStateRef.current = { sessionId, messages: next, agentBusy: isTurnRunning, groups };
-		return groups;
-	}, [sessionId, runtimeHistoryMessages, isTurnRunning]);
+	const groupedHistoryRuns = useMemo(() => (runtimeHistoryMessages ? groupToolMessagesCached(runtimeHistoryMessages, { agentBusy: isTurnRunning }) : null), [runtimeHistoryMessages, isTurnRunning]);
 	// The window segment follows the same turn-level activity rule as history.
 	// DSH 已作答回显内联注入：应答时记录的锚点（最后一条消息 id）即提问阻塞的
 	// 工具调用位置，把回显合成为 ask_question 工具消息插在其后，走 pi _askCard
@@ -444,7 +396,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const groupedWindowRuns = useMemo(() => (groupedHistoryRuns ? groupToolMessagesCached(echoedWindowMessages, { agentBusy: isTurnRunning }) : null), [groupedHistoryRuns, echoedWindowMessages, isTurnRunning]);
 	const renderedRuns = useMemo(() => {
 		if (groupedHistoryRuns) {
-			return [...groupedHistoryRuns, ...(groupedWindowRuns ?? [])];
+			return mergeRenderMessages(groupedHistoryRuns, groupedWindowRuns ?? []);
 		}
 		return groupToolMessagesCached(echoedPaginatedMessages, { agentBusy: isTurnRunning });
 	}, [groupedHistoryRuns, groupedWindowRuns, echoedPaginatedMessages, isTurnRunning]);

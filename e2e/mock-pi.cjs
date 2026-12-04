@@ -341,7 +341,7 @@ if (sessionFile && fs.existsSync(sessionFile)) {
  * startedAt/finishedAt 让文件时间戳与真实 pi 一致：user 条目在提问时落盘，assistant
  * 条目在回复写完时落盘，内容里带 timestamp(请求开始)+durationMs(实测耗时)。
  * 不传时退化为「现在写盘」，供子代理重放等即时场景使用。 */
-function appendSessionMessages(userText, assistantText, startedAt, finishedAt) {
+function appendSessionMessages(userText, assistantText, startedAt, finishedAt, existingUserId) {
 	ensureSessionFile();
 	if (!sessionFile) return;
 	const now = Date.now();
@@ -366,29 +366,34 @@ function appendSessionMessages(userText, assistantText, startedAt, finishedAt) {
 		lastEntryId = headerId;
 		sessionHeaderWritten = true;
 	}
-	const userParent = lastEntryId;
-	const userId = `e${nextEntrySeq++}`;
-	userEntryIds.push(userId);
-	lines.push(
-		JSON.stringify({
-			type: "message",
-			id: userId,
-			parentId: userParent,
-			timestamp: new Date(turnStartedAt).toISOString(),
-			message: { role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt },
-		}),
-	);
-	const assistantId = `e${nextEntrySeq++}`;
-	lines.push(
-		JSON.stringify({
-			type: "message",
-			id: assistantId,
-			parentId: userId,
-			timestamp: new Date(turnFinishedAt).toISOString(),
-			message: { role: "assistant", content: [{ type: "text", text: assistantText }], timestamp: turnStartedAt, durationMs: Math.max(0, turnFinishedAt - turnStartedAt) },
-		}),
-	);
-	lastEntryId = assistantId;
+	const userId = existingUserId ?? `e${nextEntrySeq++}`;
+	if (!existingUserId) {
+		const userParent = lastEntryId;
+		userEntryIds.push(userId);
+		lines.push(
+			JSON.stringify({
+				type: "message",
+				id: userId,
+				parentId: userParent,
+				timestamp: new Date(turnStartedAt).toISOString(),
+				message: { role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt },
+			}),
+		);
+		lastEntryId = userId;
+	}
+	if (assistantText !== undefined) {
+		const assistantId = `e${nextEntrySeq++}`;
+		lines.push(
+			JSON.stringify({
+				type: "message",
+				id: assistantId,
+				parentId: userId,
+				timestamp: new Date(turnFinishedAt).toISOString(),
+				message: { role: "assistant", content: [{ type: "text", text: assistantText }], timestamp: turnStartedAt, durationMs: Math.max(0, turnFinishedAt - turnStartedAt) },
+			}),
+		);
+		lastEntryId = assistantId;
+	}
 	const payload = lines.join("\n") + "\n";
 	// 双写：tmp（runtime sessionFile）+ 项目 sessions（历史扫描）。
 	// resume 模式下 sessionFile 已在项目 sessions 目录（--session 指向），
@@ -406,6 +411,7 @@ function appendSessionMessages(userText, assistantText, startedAt, finishedAt) {
 			/* ignore */
 		}
 	}
+	return userId;
 }
 
 function emit(event) {
@@ -589,6 +595,9 @@ function startStream(userText, options = {}) {
 	// 真实 pi 的 timestamp 是「请求开始」而不是「写完」，桌面端轮末耗时按
 	// startedAt+durationMs 冻结（见 AgentManager.upsertAssistantMessage）。
 	const turnStartedAt = Date.now();
+	const goalMarker = "__PI_DECK_GOAL_MODE__";
+	const earlyUser = userText.startsWith(goalMarker);
+	if (earlyUser) userText = userText.slice(goalMarker.length).trimStart();
 	const slow = userText.includes("SLOW");
 	// SLOWDRIP：给「必须在流式中完成的交互」用的超长慢流（600ms × 40 ≈ 24s）。
 	// 普通 SLOW（220ms × ~15 ≈ 3.3s）在这台机器上常在两三秒内就结算，测试点到一半
@@ -663,7 +672,12 @@ function startStream(userText, options = {}) {
 	streamChunks = [];
 	for (let i = 0; i < reply.length; i += per) streamChunks.push(reply.slice(i, i + per));
 	streamStep = 0;
-
+	const earlyUserId = earlyUser ? appendSessionMessages(userText, undefined, turnStartedAt) : undefined;
+	if (earlyUser) {
+		const message = { role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt };
+		emit({ type: "message_start", message });
+		emit({ type: "message_end", message });
+	}
 	emit({ type: "agent_start" });
 	emit({
 		type: "message_start",
@@ -735,7 +749,7 @@ function startStream(userText, options = {}) {
 				timestamp: turnStartedAt,
 				durationMs: turnFinishedAt - turnStartedAt,
 			};
-			appendSessionMessages(userText, reply, turnStartedAt, turnFinishedAt);
+			appendSessionMessages(userText, reply, turnStartedAt, turnFinishedAt, earlyUserId);
 			conversationMessages.push({ role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt }, { role: "assistant", content: [{ type: "text", text: reply }], timestamp: turnStartedAt, durationMs: turnFinishedAt - turnStartedAt, stopReason: "stop" });
 			emit({ type: "message_end", message: full });
 			// steer 队列非空：同 run 继续（无 agent_end/agent_settled 间隔）

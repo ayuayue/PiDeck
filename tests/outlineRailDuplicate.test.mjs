@@ -93,3 +93,36 @@ test("目录里没有的 live 项仍要追加（否则刚发的提问从刻度�
 	assert.equal(merged.length, 2);
 	assert.equal(merged[1].title, "刚发的");
 });
+
+test("one streamed prompt and its indexed copy make one checkpoint with the live jump target", () => {
+	const { mergeOutlineRailItems } = rail();
+	const old = { entryId: "old", title: "same prompt", messageTimestamp: 1_000 };
+	const persisted = { entryId: "current", title: "same prompt", messageTimestamp: 2_000 };
+	const live = { id: "request-1", role: "user", title: "same prompt", time: "12/04 13:51", persistedTimestamp: 2_000 };
+	const merged = mergeOutlineRailItems([live], [old, persisted]);
+	assert.equal(rail().sessionTurnCountOf([live], [old, persisted]), 2);
+	assert.deepEqual(
+		Array.from(merged, (item) => [item.id, item.entryId]),
+		[
+			["outline-pending:old", "old"],
+			["request-1", "current"],
+		],
+	);
+});
+
+test("same prompt in two real sends stays two checkpoints, even in the same display minute", () => {
+	const { mergeOutlineRailItems } = rail();
+	const live = { id: "request-2", role: "user", title: "same prompt", time: "12/04 13:51", persistedTimestamp: 2_001 };
+	assert.equal(mergeOutlineRailItems([live], [{ entryId: "first", title: live.title, messageTimestamp: 2_000 }]).length, 2);
+});
+
+test("an ambiguous event timestamp never drops a checkpoint", () => {
+	const { mergeOutlineRailItems } = rail();
+	const live = { id: "request", role: "user", title: "same prompt", time: "", persistedTimestamp: 2_000 };
+	const directory = [
+		{ entryId: "first", title: live.title, messageTimestamp: 2_000 },
+		{ entryId: "second", title: live.title, messageTimestamp: 2_000 },
+	];
+	assert.equal(mergeOutlineRailItems([live], directory).length, 3);
+	assert.equal(mergeOutlineRailItems([live, { ...live, id: "other" }], directory.slice(0, 1)).length, 3);
+});

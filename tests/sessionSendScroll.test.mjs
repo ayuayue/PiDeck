@@ -27,6 +27,7 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 	const listeners = new Map();
 	const observers = new Set();
 	const calls = [];
+	const savedAnchors = [];
 	const spacer = {
 		style: { height: "0px" },
 		get offsetHeight() {
@@ -52,7 +53,10 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 			if (!rowTops.has(id)) return null;
 			return { getBoundingClientRect: () => ({ top: rowTops.get(id) - top, bottom: rowTops.get(id) - top + 60 }), dataset: { messageId: id } };
 		},
-		querySelectorAll: () => [],
+		querySelectorAll(selector) {
+			if (selector !== "[data-message-id]") return [];
+			return messages.map(({ id }) => this.querySelector(`[data-message-id="${id}"]`)).filter(Boolean);
+		},
 		addEventListener(name, listener) {
 			listeners.set(name, listener);
 		},
@@ -87,6 +91,7 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 		sessionSendStateByIdAtom: "send",
 		sendPinAnimatingByIdAtom: "sendPinAnimating",
 		sessionScrollAnchorByIdAtom: "anchors",
+		saveSessionScrollAnchorAtom: "saveAnchor",
 	};
 	const store = {
 		set(key, updater) {
@@ -119,10 +124,11 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 		},
 	};
 	const noopAtomSetter = () => {};
+	const saveAnchor = (input) => savedAnchors.push(input);
 	const load = createTsSandbox({
 		stubs: {
 			react,
-			jotai: { atom: (value) => value, useAtomValue: (key) => (typeof key === "function" ? key() : store.get(key)), useStore: () => store, useSetAtom: () => noopAtomSetter },
+			jotai: { atom: (value) => value, useAtomValue: (key) => (typeof key === "function" ? key() : store.get(key)), useStore: () => store, useSetAtom: (key) => (key === "saveAnchor" ? saveAnchor : noopAtomSetter) },
 			"jotai/utils": { selectAtom: (key, select) => () => select(store.get(key)) },
 			"../atoms": atoms,
 			"../desktopApi": { desktopApi: { sessions: { readRecordMessagePage: () => new Promise(() => {}), startDshHost: async () => false } } },
@@ -170,6 +176,7 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 		viewport,
 		spacer,
 		calls,
+		savedAnchors,
 		render,
 		advance,
 		get controller() {
@@ -358,6 +365,34 @@ test("session switching disposes send animation and spacer instead of scrolling 
 	}
 });
 
+test("session switch does not persist layout drift as a reader anchor while following", () => {
+	const h = sendScrollHarness({ latestTop: 2100 });
+	try {
+		assert.equal(h.controller.autoScroll, true);
+		h.resizeAbove(320);
+		h.controller.handleTimelineScroll();
+		h.switchSession();
+		assert.equal(h.savedAnchors.find(({ sessionId }) => sessionId === "s1")?.anchor, null);
+	} finally {
+		h.unmount();
+	}
+});
+
+test("session switch persists the visible reader anchor after leaving follow mode", () => {
+	const h = sendScrollHarness({ latestTop: 200 });
+	try {
+		h.browse(160);
+		assert.equal(h.controller.autoScroll, false);
+		h.controller.handleTimelineScroll();
+		h.switchSession();
+		const saved = h.savedAnchors.find(({ sessionId }) => sessionId === "s1");
+		assert.equal(saved?.anchor?.messageId, "history-user");
+		assert.equal(saved.anchor.offsetTop, 40);
+	} finally {
+		h.unmount();
+	}
+});
+
 test("a live-edge restore survives the commit before its first animation frame", () => {
 	const h = sendScrollHarness();
 	try {
@@ -375,12 +410,32 @@ test("a live-edge restore survives the commit before its first animation frame",
 	}
 });
 
+test("live-edge restore retries when the timeline grows before verification", () => {
+	const h = sendScrollHarness();
+	try {
+		h.switchSession();
+		h.returnToSourceAtLiveEdge();
+		h.advance();
+		h.resizeAbove(320);
+		h.advance();
+		assert.equal(h.controller.showScrollToBottom, false);
+		h.advance();
+		h.advance();
+		assert.equal(h.viewport.scrollTop, h.viewport.scrollHeight - h.viewport.clientHeight);
+		assert.equal(h.controller.autoScroll, true);
+	} finally {
+		h.unmount();
+	}
+});
+
 test("a failed live-edge restore exposes go-bottom instead of silently losing follow", () => {
 	const h = sendScrollHarness({ bottomScrollSucceeds: false });
 	try {
 		h.switchSession();
 		h.returnToSourceAtLiveEdge();
 		h.advance();
+		h.advance();
+		assert.equal(h.controller.showScrollToBottom, false, "first geometry miss gets one retry");
 		h.advance();
 		assert.equal(h.viewport.scrollTop, 0, "the injected restore failure must remain observable");
 		assert.equal(h.controller.autoScroll, false);
