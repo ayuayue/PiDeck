@@ -53,9 +53,7 @@ test("history snapshots regroup the full sequence after an append", () => {
 	const splitByAppend = [...groupToolMessages(previousSnapshot), ...groupToolMessages([second])];
 	assert.equal(splitByAppend.length, 2, "the old slice-based append loses the turn boundary");
 	const regrouped = groupToolMessagesCached(nextSnapshot);
-	const ids = (items) => Array.from(items, (item) => item.kind === "agent-run"
-		? Array.from(item.items, (entry) => entry.kind === "message" ? entry.message.id : entry.id)
-		: item.kind);
+	const ids = (items) => Array.from(items, (item) => (item.kind === "agent-run" ? Array.from(item.items, (entry) => (entry.kind === "message" ? entry.message.id : entry.id)) : item.kind));
 	assert.deepEqual(ids(regrouped), [["history-a1", "history-a2"]]);
 	assert.deepEqual(ids(regrouped), ids(groupToolMessages(nextSnapshot)));
 });
