@@ -6,7 +6,8 @@
  * 用户增删一条工具时,另一条脏数据不应阻断保存。
  */
 import type { AcpToolConfig, AcpToolValidation } from "../../shared/types/acp";
-import type { AcpConfigOption } from "./acpProtocol";
+import type { AcpConfigOption, AcpSessionModeState } from "./acpProtocol";
+import { acpToolPermissionFields, findAcpModeValueForLevel, isAcpPermissionLevel, normalizeAcpModeValue, resolveAcpToolPermissionLevel, type AcpPermissionAgentId, type AcpPermissionLevel } from "../../shared/acpPermissionLevels";
 
 /** 单字段长度上限(显示名/命令足够,防滥用)。 */
 const NAME_MAX_CHARS = 80;
@@ -45,11 +46,13 @@ function sanitizeEnv(value: unknown): Record<string, string> | undefined {
  * 新建/编辑单条工具的表单校验:返回 ok=false 时 reasonKey 供渲染层本地化。
  * duplicateAgainst 用于查重(编辑时排除自身 id)。
  */
-export function validateAcpTool(input: { id?: string; name?: unknown; command?: unknown; args?: unknown; env?: unknown; bypassPermissions?: unknown }, existing: AcpToolConfig[] = []): AcpToolValidation & { tool?: AcpToolConfig } {
+export function validateAcpTool(input: { id?: string; name?: unknown; command?: unknown; args?: unknown; env?: unknown; permissionLevel?: unknown; bypassPermissions?: unknown }, existing: AcpToolConfig[] = []): AcpToolValidation & { tool?: AcpToolConfig } {
 	const name = cleanString(input.name, NAME_MAX_CHARS);
 	const command = cleanString(input.command, COMMAND_MAX_CHARS);
 	const args = Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string" && arg.trim().length > 0).slice(0, ARGS_LIMIT) : [];
 	const env = sanitizeEnv(input.env);
+	// 归一档位（旧布尔开关也归一到同一根轴）：非法值当成「跟随 agent」，不拒绝整行。
+	const permissionLevel = resolveAcpToolPermissionLevel({ permissionLevel: input.permissionLevel, bypassPermissions: input.bypassPermissions });
 	if (!name) return { ok: false, reasonKey: "acp.toolNameRequired" };
 	if (!command) return { ok: false, reasonKey: "acp.toolCommandRequired" };
 	// 显示名重复会让会话列表/选择器难区分;命令本身允许重复(同一 CLI 不同参数)。
@@ -62,8 +65,8 @@ export function validateAcpTool(input: { id?: string; name?: unknown; command?: 
 			command,
 			args,
 			...(env ? { env } : {}),
-			// 只认显式 true：历史设置里没有该字段 = 不启用（默认不开旁路权限）
-			...(input.bypassPermissions === true ? { bypassPermissions: true } : {}),
+			// 缺省不写字段 = 跟随 agent 自己的默认档（与升级前「不勾 bypass」等价）
+			...acpToolPermissionFields(permissionLevel),
 			enabled: true,
 		},
 	};
@@ -74,8 +77,16 @@ export function createAcpToolId(): string {
 	return `acp-tool-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-/** settings.acpToolConfigDefaults 的运行时形态：工具 id → 选项 id → 值。 */
+/** settings.acpToolConfigDefaults 的运行时形态：工具 id → 选项 id → 值（外加语义键，见下）。 */
 export type AcpToolConfigDefaults = Record<string, Record<string, string | boolean>>;
+
+/**
+ * 记忆表里的语义键：存归一权限档（`read-only`/`ask`/`accept-edits`/`auto`/`bypass`）。
+ *
+ * 与 `optionId → 原始值` 并存：原始值回答「这家 CLI 上次选了哪个值」，语义键回答「我习惯哪一档」。
+ * 不是真选项 id，重放/记忆链路必须跳过它（`planAcpConfigReplay` 与 `withAcpConfigDefault` 的分工）。
+ */
+export const ACP_PERMISSION_LEVEL_DEFAULTS_KEY = "permissionLevel";
 
 const DEFAULTS_TOOLS_LIMIT = 32;
 const DEFAULTS_OPTIONS_LIMIT = 16;
@@ -116,25 +127,67 @@ export function acpConfigOptionValues(option: Pick<AcpConfigOption, "type" | "op
 }
 
 /**
- * agent 自己枚举里代表「跳过审批」的模式档，按强度从高到低取第一个命中：
- * CodeBuddy 2.178.1 的 fullAccess（连危险命令也不拦）语义强于 bypassPermissions
- * （仍会拦危险命令），所以排在第一位；Claude 是 bypassPermissions、Qoder 是 yolo、
- * 其余按 bypass 前缀兜住。运行期下发能否被接受由 agent 决定（Qoder 直接拒绝）。
+ * 「跳过审批」档的值名识别。
+ *
+ * 前五项是历史字面量顺序（语义从强到弱：CodeBuddy 的 fullAccess 连危险命令都不拦，
+ * 强于 bypassPermissions；Qoder 的 yolo 与其余 bypass 前缀并列），保留它以保证已有
+ * 行为不变——枚举里同时出现多个时仍取最强者。
+ *
+ * 之后才回落到 `acpPermissionLevels` 的声明表 + 语义识别：codex-acp 的 `agent-full-access`、
+ * Gemini/Copilot 的 `yolo`、`allow-all` 这类新值不再落空（#556 后的第二个缺口）。
  */
-const ACP_BYPASS_MODE_PRIORITY = ["fullaccess", "bypasspermissions", "bypass_permissions", "bypass", "yolo"];
+const ACP_BYPASS_MODE_PRIORITY = ["fullaccess", "bypasspermissions", "bypass", "yolo"];
 
-export function findAcpBypassModeValue(option: Pick<AcpConfigOption, "type" | "options"> | undefined): string | undefined {
+export function findAcpBypassModeValue(option: Pick<AcpConfigOption, "type" | "options"> | undefined, agent: AcpPermissionAgentId = "unknown"): string | undefined {
 	const values = acpConfigOptionValues(option);
 	for (const target of ACP_BYPASS_MODE_PRIORITY) {
-		const hit = values.find((value) => value.trim().toLowerCase() === target);
+		const hit = values.find((value) => normalizeAcpModeValue(value) === target);
 		if (hit !== undefined) return hit;
 	}
-	return undefined;
+	return findAcpModeValueForLevel(option, "bypass", agent);
 }
 
-/** 模式值是否属于「跳过审批」档（与 findAcpBypassModeValue 同一张优先级表，大小写不敏感）。 */
+/** 模式值是否属于「跳过审批」档（与 findAcpBypassModeValue 同一套识别，大小写/下划线无关）。 */
 export function isAcpBypassModeValue(value: string | boolean): boolean {
-	return typeof value === "string" && ACP_BYPASS_MODE_PRIORITY.includes(value.trim().toLowerCase());
+	if (typeof value !== "string") return false;
+	if (ACP_BYPASS_MODE_PRIORITY.includes(normalizeAcpModeValue(value))) return true;
+	return findAcpModeValueForLevel({ type: "select", options: [{ value }] }, "bypass") !== undefined;
+}
+
+/**
+ * 把标准 `modes` 投影成等价的 mode configOption。
+ *
+ * 档位识别（声明表 + 语义兜底）只认 configOptions 这一种形状；投影之后
+ * `findAcpBypassModeValue` / `findAcpModeValueForLevel` 不必再分两套实现，通道差异只留在
+ * 「发哪个 RPC」一处。id 固定 `mode`：与 agent 自己的 mode configOption 同名，记忆键不分叉。
+ */
+export function acpSessionModesAsOption(state: AcpSessionModeState | undefined): AcpConfigOption | undefined {
+	if (!state || state.availableModes.length === 0) return undefined;
+	return {
+		id: "mode",
+		name: "Mode",
+		category: "mode",
+		type: "select",
+		...(state.currentModeId ? { currentValue: state.currentModeId } : {}),
+		options: state.availableModes.map((mode) => ({ value: mode.id, name: mode.name ?? mode.id })),
+	};
+}
+
+/** 模式档位的下发通道：configOptions 的 mode 项 → set_config_option；标准 modes → set_mode。 */
+export type AcpModeChannel = { option: AcpConfigOption; transport: "config_option" | "set_mode" };
+
+/**
+ * 当前会话改档走哪条路。
+ *
+ * agent 自己声明了 mode configOption 就用它（既有行为，Kimi/MiMo 这类两种都给的 agent
+ * 保持原样，**不双发**）；否则回落标准 modes + `session/set_mode`（Gemini CLI 唯一的通路）。
+ * 两条都没有 = 该会话不可改档（返回 undefined，调用方不得静默发一个空档位）。
+ */
+export function resolveAcpModeChannel(configOptions: ReadonlyArray<AcpConfigOption> | undefined, modes: AcpSessionModeState | undefined): AcpModeChannel | undefined {
+	const declared = findAcpModeOption(configOptions);
+	if (declared) return { option: declared, transport: "config_option" };
+	const view = acpSessionModesAsOption(modes);
+	return view ? { option: view, transport: "set_mode" } : undefined;
 }
 
 /** 设置加载/更新边界的整表消毒：脏工具/脏选项/超长值丢弃，不因一条坏数据拒绝整表。 */
@@ -152,6 +205,13 @@ export function sanitizeAcpToolConfigDefaults(value: unknown): AcpToolConfigDefa
 			if (optionCount >= DEFAULTS_OPTIONS_LIMIT) break;
 			const optionId = cleanString(rawOptionId, DEFAULT_OPTION_ID_MAX_CHARS);
 			if (!optionId) continue;
+			// 语义键只收五个归一档位：旧数据里的原始 option 值、拼写变体一律丢弃（宁可不记，不下发错的档）。
+			if (optionId === ACP_PERMISSION_LEVEL_DEFAULTS_KEY) {
+				if (!isAcpPermissionLevel(rawValue)) continue;
+				options[optionId] = rawValue;
+				optionCount += 1;
+				continue;
+			}
 			if (typeof rawValue === "boolean") {
 				options[optionId] = rawValue;
 			} else {
@@ -177,6 +237,8 @@ export function planAcpConfigReplay(options: ReadonlyArray<Pick<AcpConfigOption,
 	if (!options || !defaults) return [];
 	const plan: Array<{ id: string; value: string | boolean }> = [];
 	for (const [id, value] of Object.entries(defaults)) {
+		// 语义键不是真选项:重放只有 configOptions 里的 optionId 才发
+		if (id === ACP_PERMISSION_LEVEL_DEFAULTS_KEY) continue;
 		const option = options.find((candidate) => candidate.id === id);
 		if (!option || !isRememberedAcpConfigOption(option)) continue;
 		if (option.type === "boolean" ? typeof value !== "boolean" : typeof value !== "string") continue;
@@ -184,6 +246,24 @@ export function planAcpConfigReplay(options: ReadonlyArray<Pick<AcpConfigOption,
 		plan.push({ id, value });
 	}
 	return plan;
+}
+
+/** 单条记忆写入（不可变）：值非法或与现值相同时返回 undefined，调用方跳过落盘。 */
+export function withAcpPermissionLevelDefault(defaults: AcpToolConfigDefaults, toolId: string, level: AcpPermissionLevel | undefined): AcpToolConfigDefaults | undefined {
+	const cleanToolId = cleanString(toolId, DEFAULT_TOOL_ID_MAX_CHARS);
+	if (!cleanToolId) return undefined;
+	const current = defaults[cleanToolId] ?? {};
+	if (level === undefined) {
+		// 「跟随 agent」= 删键（不是写空串）：剩下的 option 记忆保留，重跑无变化。
+		if (!(ACP_PERMISSION_LEVEL_DEFAULTS_KEY in current)) return undefined;
+		const rest = { ...current };
+		delete rest[ACP_PERMISSION_LEVEL_DEFAULTS_KEY];
+		const next = { ...defaults };
+		if (Object.keys(rest).length > 0) next[cleanToolId] = rest;
+		else delete next[cleanToolId];
+		return next;
+	}
+	return withAcpConfigDefault(defaults, cleanToolId, ACP_PERMISSION_LEVEL_DEFAULTS_KEY, level);
 }
 
 /** 单条记忆写入（不可变）：值非法或与现值相同时返回 undefined，调用方跳过落盘。 */
@@ -213,35 +293,38 @@ export function sanitizeAcpTools(value: unknown): AcpToolConfig[] {
 		if (!name || !command || seenNames.has(name)) continue;
 		const args = Array.isArray(record.args) ? record.args.filter((arg): arg is string => typeof arg === "string" && arg.trim().length > 0).slice(0, ARGS_LIMIT) : [];
 		const env = sanitizeEnv(record.env);
+		// 旧设置只有布尔 bypassPermissions：读到就归一成 bypass（不要求磁盘重写；重存时幂等收敛）。
+		const permissionLevel = resolveAcpToolPermissionLevel({ permissionLevel: record.permissionLevel, bypassPermissions: record.bypassPermissions });
 		seenIds.add(id);
 		seenNames.add(name);
-		tools.push({ id, name, command, args, ...(env ? { env } : {}), ...(record.bypassPermissions === true ? { bypassPermissions: true } : {}), enabled: record.enabled !== false });
+		tools.push({ id, name, command, args, ...(env ? { env } : {}), ...acpToolPermissionFields(permissionLevel), enabled: record.enabled !== false });
 	}
 	return tools;
 }
 
 /**
- * 工具勾了「bypass 权限」但 agent 的模式枚举里没有 bypass 档时的用户提示（#556）。
+ * 工具勾了「bypass 权限」、agent 又没有 bypass 档，于是由客户端就地放行时的告知。
  *
- * 这是配置无效的告知，不是错误：会话照常开，只是放行不会发生。载荷走 agents:notice，
- * 渲染层用 i18nKey + i18nParams 翻译；message 是兜底文案（key 缺失或非渲染端消费时可读）。
+ * 取代旧的 acpBypassUnavailable（#556）：那条通知的是「配置不生效」，而 W2 之后配置**是生效的**
+ * （生效点在审批桥接）。旧提示在开会话时就弹、且与实际行为相反，所以随 W2 一起退休。
+ *
+ * 仍必须留一条可见记录：否则用户会以为自己选的是 agent 自己的全放行档（语义、审计都不同）。
  */
-export type AcpBypassUnavailableNotice = {
-	i18nKey: "notice.acpBypassUnavailable";
-	i18nParams: { tool: string; modes: string };
-	kind: "warning";
+export type AcpPermissionAutoApprovedNotice = {
+	i18nKey: "notice.acpPermissionsAutoApproved";
+	i18nParams: { tool: string };
+	kind: "info";
 	duration: number;
 	message: string;
 };
 
-export function acpBypassUnavailableNotice(toolName: string, availableModes: readonly string[]): AcpBypassUnavailableNotice {
-	const modes = availableModes.join(" / ");
+export function acpPermissionAutoApprovedNotice(toolName: string): AcpPermissionAutoApprovedNotice {
 	return {
-		i18nKey: "notice.acpBypassUnavailable",
-		i18nParams: { tool: toolName, modes },
-		kind: "warning",
-		duration: 8000,
-		message: `"${toolName}" offers no bypass mode (available: ${modes || "none"}); its "bypass permissions" setting has no effect.`,
+		i18nKey: "notice.acpPermissionsAutoApproved",
+		i18nParams: { tool: toolName },
+		kind: "info",
+		duration: 8_000,
+		message: `"${toolName}" has no bypass mode tier; this session auto-approves every permission request (agent-side deny rules still apply).`,
 	};
 }
 
