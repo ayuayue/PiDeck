@@ -8,6 +8,27 @@ function entryId(message: ChatMessage): string | undefined {
 	return typeof value === "string" && value.length > 0 ? value : undefined;
 }
 
+function messageSequence(message: ChatMessage): number | undefined {
+	const metadataSequence = message.meta?._piDeckMsgSeq ?? message.meta?.seq;
+	const dshSequence = /^dsh:(\d+)$/.exec(message.id)?.[1];
+	const value = metadataSequence ?? dshSequence;
+	const sequence = typeof value === "number" || typeof value === "string" ? Number(value) : Number.NaN;
+	return Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : undefined;
+}
+
+function renderSequence(item: RenderMessage): number | undefined {
+	const messages = item.kind === "agent-run" ? item.items.flatMap(itemMessages) : item.kind === "message" ? [item.message] : "messages" in item ? item.messages : [item.message];
+	const sequences = messages.map(messageSequence);
+	if (sequences.length === 0 || sequences.some((sequence) => sequence === undefined)) return undefined;
+	return Math.min(...(sequences as number[]));
+}
+
+function stableSequenceSort<T>(items: readonly T[], sequenceOf: (item: T) => number | undefined): T[] {
+	const decorated = items.map((item, index) => ({ item, index, sequence: sequenceOf(item) }));
+	if (decorated.some(({ sequence }) => sequence === undefined)) return [...items];
+	return decorated.sort((a, b) => a.sequence! - b.sequence! || a.index - b.index).map(({ item }) => item);
+}
+
 function messageIdentity(message: ChatMessage): string {
 	const id = entryId(message);
 	return id ? "entry:" + id : "id:" + message.id;
@@ -44,7 +65,7 @@ function mergeGroupedItem(previous: RunItem, live: RunItem): RunItem {
 				messages.push(message);
 			} else messages[index] = message;
 		}
-		return { ...live, messages } as RunItem;
+		return { ...live, messages: stableSequenceSort(messages, messageSequence) } as RunItem;
 	}
 	return live;
 }
@@ -98,7 +119,13 @@ function mergeRunItems(history: AgentRunItem, live: AgentRunItem): AgentRunItem 
 		remap(items[index]!, index);
 	}
 	const hiddenFileMessages = mergeHiddenFileMessages(history, live);
-	return hiddenFileMessages ? { ...live, id: history.id, items: items.filter((item): item is RunItem => item !== undefined), hiddenFileMessages } : { ...live, id: history.id, items: items.filter((item): item is RunItem => item !== undefined) };
+	const mergedItems = items.filter((item): item is RunItem => item !== undefined);
+	const sortedItems = stableSequenceSort(mergedItems, (item) => {
+		const sequences = itemMessages(item).map(messageSequence);
+		if (sequences.length === 0 || sequences.some((sequence) => sequence === undefined)) return undefined;
+		return Math.min(...(sequences as number[]));
+	});
+	return hiddenFileMessages ? { ...live, id: history.id, items: sortedItems, hiddenFileMessages } : { ...live, id: history.id, items: sortedItems };
 }
 
 function renderMessageIdentity(item: RenderMessage): string[] {
@@ -147,5 +174,8 @@ export function mergeRenderMessages(history: readonly RenderMessage[], window: r
 		merged[index] = combined;
 		remap(combined, index);
 	}
-	return merged.filter((item): item is RenderMessage => item !== undefined);
+	return stableSequenceSort(
+		merged.filter((item): item is RenderMessage => item !== undefined),
+		renderSequence,
+	);
 }

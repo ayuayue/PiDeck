@@ -59,3 +59,27 @@ test("non-overlapping historical and live runs retain their original order", () 
 		["old", "new"],
 	);
 });
+
+test("sequence metadata restores an omitted historical item between overlapping live items", () => {
+	const sequenced = (id, sequence) => ({ ...message(id, id), meta: { entryId: id, _piDeckMsgSeq: sequence } });
+	const history = [run("history", [sequenced("a", 1), sequenced("c", 3)])];
+	const window = [run("live", [sequenced("a", 1), sequenced("b", 2), sequenced("c", 3)])];
+	const merged = mergeRenderMessages(history, window);
+
+	assert.deepEqual(
+		Array.from(merged[0].items, (item) => item.message.meta.entryId),
+		["a", "b", "c"],
+	);
+});
+
+test("messages without sequence metadata retain their input order", () => {
+	const withoutSequence = (id) => ({ ...message(id, id), meta: { entryId: id } });
+	const history = [run("history", [withoutSequence("c")])];
+	const window = [run("live", [withoutSequence("a"), withoutSequence("b"), withoutSequence("c")])];
+	const merged = mergeRenderMessages(history, window);
+
+	assert.deepEqual(
+		Array.from(merged[0].items, (item) => item.message.meta.entryId),
+		["c", "a", "b"],
+	);
+});
