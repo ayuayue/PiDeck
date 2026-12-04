@@ -147,7 +147,7 @@ export type SessionArchiveData = {
 
 export type SessionHistoryReaderDeps = {
 	toHostPath: (sessionPath: string) => string;
-	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[]) => ChatMessage[];
+	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset?: number) => ChatMessage[];
 	trimMessages: (rawMessages: unknown[], maxTurns?: number) => unknown[];
 	translate: (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string;
 	logger?: Pick<AppLogger, "info" | "warn">;
@@ -316,12 +316,12 @@ export class SessionHistoryReader {
 	constructor(private readonly deps: SessionHistoryReaderDeps) {
 		this.cards = new SessionCardProjector({
 			readRawLines: (hostPath, entries) => this.readIndexedRawLines(hostPath, entries),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			translate: (key, params) => this.deps.translate(key, params),
 		});
 		this.paging = new SessionDisplayPaging({
 			getDisplayIndex: (sessionPath) => this.getSessionDisplayIndex(sessionPath),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			readSessionMessages: (hostPath, entries) => this.readIndexedSessionMessages(hostPath, entries),
 			scanCompactions: (sessionPath, sessionContent) => this.scanCompactions(sessionPath, sessionContent),
 			cards: this.cards,

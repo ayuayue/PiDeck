@@ -608,7 +608,7 @@ export class AgentManager {
 		});
 		this.sessionHistoryReader = new SessionHistoryReader({
 			toHostPath: (sessionPath) => this.toSessionHostPath(sessionPath),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.convertAgentMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.convertAgentMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			trimMessages: (rawMessages, maxTurns) => trimHistoryMessages(rawMessages, maxTurns),
 			translate: this.translate,
 			logger: appLogger,
@@ -4299,8 +4299,8 @@ export class AgentManager {
 		return buildActiveBranchEntryIdsForDisplay(entries, leafId);
 	}
 
-	private convertAgentMessages(agentId: string, rawMessages: unknown[], activeEntryIds?: string[]): ChatMessage[] {
-		return this.messageProjector.convert(agentId, rawMessages, activeEntryIds);
+	private convertAgentMessages(agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset = 0): ChatMessage[] {
+		return this.messageProjector.convert(agentId, rawMessages, activeEntryIds, sequenceOffset);
 	}
 
 	/**
