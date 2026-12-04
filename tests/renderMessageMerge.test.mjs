@@ -60,6 +60,17 @@ test("non-overlapping historical and live runs retain their original order", () 
 	);
 });
 
+test("local message sequences do not reorder separate runs", () => {
+	const sequenced = (id) => ({ ...message(id, id), meta: { entryId: id, _piDeckMsgSeq: 0 } });
+	const history = [run("earlier", [sequenced("earlier-message")])];
+	const live = run("later", [sequenced("later-message")]);
+
+	assert.deepEqual(
+		Array.from(mergeRenderMessages(history, [live]), (item) => item.id),
+		["earlier", "later"],
+	);
+});
+
 test("sequence metadata restores an omitted historical item between overlapping live items", () => {
 	const sequenced = (id, sequence) => ({ ...message(id, id), meta: { entryId: id, _piDeckMsgSeq: sequence } });
 	const history = [run("history", [sequenced("a", 1), sequenced("c", 3)])];
