@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 82eb688e2a24a263cb683a52dcb89b1d332a34372e175ef0d6b53b9f18979da7（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 4eae2c8becd2f0e07b754b967b97fe5af412fc6bd94cf29d7e788c4244f6f0b6（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -7122,6 +7122,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"enhance.error.unavailable": "增強服務暫不可用，請稍後重試",
 	"settings.enhance.section": "提示詞增強",
 	"settings.enhance.sectionDesc": "輸入框 ✦ 按鈕通過 pi SDK 改寫草稿，不依賴 DSH。預設跟隨會話模型；DSH 會話建議指定 pi 中可用的固定模型。",
+	"settings.enhance.showButton": "顯示提示詞增強按鈕",
+	"settings.enhance.showButtonDesc": "關閉後隱藏輸入框的 ✦ 按鈕，保留模型和模板配置。與「外觀 → 輸入框功能顯示」共用同一開關，點選設定頁頂部「儲存」後生效。",
 	"settings.enhance.modelMode": "增強模型",
 	"settings.enhance.modelModeDesc": "跟隨會話模型，或固定用一個模型來改寫提示詞",
 	"settings.enhance.saveFailed": "儲存失敗，請重試",

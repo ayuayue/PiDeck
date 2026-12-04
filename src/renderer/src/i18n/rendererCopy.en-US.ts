@@ -7143,6 +7143,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"enhance.error.unavailable": "The enhancement service is unavailable — try again later",
 	"settings.enhance.section": "Prompt Enhancement",
 	"settings.enhance.sectionDesc": "The ✦ button rewrites drafts via the pi SDK, not DSH. It follows the session model by default; for DSH sessions, pin a model available in pi.",
+	"settings.enhance.showButton": "Show prompt enhancement button",
+	"settings.enhance.showButtonDesc": "Turn off to hide the ✦ button in the composer while keeping model and template settings. Shares the toggle in Appearance → Composer feature visibility. Click Save at the top of settings to apply.",
 	"settings.enhance.modelMode": "Enhancement model",
 	"settings.enhance.modelModeDesc": "Follow the session model, or pin a dedicated model for prompt rewriting",
 	"settings.enhance.saveFailed": "Save failed — try again",
