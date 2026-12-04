@@ -16,13 +16,6 @@ function messageSequence(message: ChatMessage): number | undefined {
 	return Number.isSafeInteger(sequence) && sequence >= 0 ? sequence : undefined;
 }
 
-function renderSequence(item: RenderMessage): number | undefined {
-	const messages = item.kind === "agent-run" ? item.items.flatMap(itemMessages) : item.kind === "message" ? [item.message] : "messages" in item ? item.messages : [item.message];
-	const sequences = messages.map(messageSequence);
-	if (sequences.length === 0 || sequences.some((sequence) => sequence === undefined)) return undefined;
-	return Math.min(...(sequences as number[]));
-}
-
 function stableSequenceSort<T>(items: readonly T[], sequenceOf: (item: T) => number | undefined): T[] {
 	const decorated = items.map((item, index) => ({ item, index, sequence: sequenceOf(item) }));
 	if (decorated.some(({ sequence }) => sequence === undefined)) return [...items];
@@ -174,8 +167,5 @@ export function mergeRenderMessages(history: readonly RenderMessage[], window: r
 		merged[index] = combined;
 		remap(combined, index);
 	}
-	return stableSequenceSort(
-		merged.filter((item): item is RenderMessage => item !== undefined),
-		renderSequence,
-	);
+	return merged.filter((item): item is RenderMessage => item !== undefined);
 }
