@@ -21,7 +21,7 @@ export type SessionCardProjectionHost = {
 	/** 按条目 offset/byteLength 定向读整行并解析（并发与字节预算由宿主统一）。 */
 	readRawLines: (hostPath: string, entries: SessionDisplayEntry[]) => Promise<unknown[]>;
 	/** 原始消息 → 显示消息（运行时/离线共用同一投影器）。 */
-	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[]) => ChatMessage[];
+	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset?: number) => ChatMessage[];
 	translate: (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string;
 };
 
@@ -217,7 +217,7 @@ export class SessionCardProjector {
 	 * 卡片 id 对齐 projector 的 `${agentId}-meta-N` 输出，保证与运行时窗口卡片去重一致。
 	 */
 	async convertCompactionPageMessages(index: SessionDisplayIndex, agentId: string, rawMessages: unknown[], entryIds: string[], start: number, windowEntries: ReadonlyArray<SessionDisplayEntry>): Promise<ChatMessage[]> {
-		const messages = this.host.convertMessages(agentId, rawMessages, entryIds);
+		const messages = this.host.convertMessages(agentId, rawMessages, entryIds, start);
 		const compactions = index.activeBranch.filter((entry) => entry.type === "compaction");
 		const lastCompaction = compactions[compactions.length - 1];
 		if (!lastCompaction) return messages;
