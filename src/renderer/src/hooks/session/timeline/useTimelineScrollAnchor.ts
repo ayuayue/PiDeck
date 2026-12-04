@@ -50,7 +50,6 @@ export interface TimelineScrollAnchorOptions {
 	timelineViewportTop: (timeline: HTMLElement) => number;
 	/** 贴底判定与「跟流滞后」阈值：判定归主 hook 所有，子 hook 不复制字面量。 */
 	bottomThreshold: number;
-	followingAnchorSkipPx: number;
 	saveScrollAnchor: (input: { sessionId: string; anchor: SessionScrollAnchor | null }) => void;
 }
 
@@ -104,7 +103,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		isTimelineAtBottom,
 		timelineViewportTop,
 		bottomThreshold,
-		followingAnchorSkipPx,
 		saveScrollAnchor,
 	} = options;
 
@@ -158,12 +156,10 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		(visibleRowsArg?: readonly VisibleTimelineRow[]): SessionScrollAnchor | null => {
 			const timeline = timelineRef.current;
 			if (!timeline) return null;
-			// 发送定位动画期间视口是被程序挪走的，不是阅读位置。
-			if (sendScrollRef.current.isAnimating) return null;
+			// 跟随状态和发送动画都不代表用户在读历史；布局变动可以让距底暂时很大。
+			if (autoScrollRef.current || sendScrollRef.current.isAnimating) return null;
 			const distanceFromBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
 			if (distanceFromBottom < bottomThreshold) return null;
-			// 跟流中的动画滞后（几十 px）不是阅读位置；真实上滚阅读的距离远大于此。
-			if (autoScrollRef.current && distanceFromBottom <= followingAnchorSkipPx) return null;
 			// 快路径：只对视口内的行取布局（O(视口)）。原来这里要跑两轮 querySelectorAll +
 			// 每行 getBoundingClientRect，窗口越大越慢——「越滚越慢」的直接来源。
 			const visibleRows = visibleRowsArg ?? readVisibleRowsRef.current();
@@ -208,7 +204,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			// 诊断卡等没有稳定轮根节点时仍可恢复，避免空会话/特殊事件完全失去锚点。
 			return findAnchor(timeline.querySelectorAll<HTMLElement>("[data-message-id]"));
 		},
-		[autoScrollRef, bottomThreshold, followingAnchorSkipPx, readVisibleRowsRef, renderedWindowTurnsRef, sendScrollRef, timelineRef, timelineViewportTop],
+		[autoScrollRef, bottomThreshold, readVisibleRowsRef, renderedWindowTurnsRef, sendScrollRef, timelineRef, timelineViewportTop],
 	);
 
 	/** 把当前锚点写入 atom（节流）。内容未变化由 atom 侧跳过，引用保持稳定。 */
@@ -235,7 +231,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		// 贴底跟流时 computeCurrentAnchor 直接返回 null，此时不读缓存——流式输出的
 		// 每个 scroll 都不能为一份用不上的快照付 O(视口) 的布局读取。
 		const timeline = timelineRef.current;
-		const visibleRows = timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight) ? readVisibleRowsRef.current() : [];
+		const visibleRows = !autoScrollRef.current && timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight) ? readVisibleRowsRef.current() : [];
 		scrollVisibleRowsRef.current = visibleRows;
 		currentAnchorRef.current = computeCurrentAnchor(visibleRows);
 		// restoreAt / 扩窗补偿派发的 scroll：只更新冻住那一行的 expected，不改钉到新的第一可见行。
@@ -256,7 +252,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			// 快照是 scroll 事件那一刻的几何；rAF 在本帧提交 / 流式增量之后才跑，行高与
 			// 插入位置可能已经变了 —— 直接复用会把过期坐标写成锚点（切回会话时位置偏）。
 			// 这里重读当前可见行；事件内「锚点 + 浏览钉共用一份快照」的优化仍然保留。
-			scrollVisibleRowsRef.current = readVisibleRowsRef.current();
+			scrollVisibleRowsRef.current = autoScrollRef.current ? [] : readVisibleRowsRef.current();
 			currentAnchorRef.current = computeCurrentAnchor(scrollVisibleRowsRef.current);
 			// 节流写 atom：只排一个 timer，期间连续滚动不重复写；
 			// 内容未变时 atom 侧跳过（引用稳定，订阅者零重渲染）。
@@ -357,9 +353,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			setShowScrollToBottom(false);
 			const restoreRequest = ++bottomRestoreRequestRef.current;
 			if (bottomRestoreVerificationRef.current !== undefined) cancelAnimationFrame(bottomRestoreVerificationRef.current);
-			const frame = requestAnimationFrame(() => {
-				const timeline = timelineRef.current;
-				if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
+			const scrollToLiveEdge = (timeline: HTMLElement) => {
 				markProgrammaticScroll();
 				const api = scrollerScrollApiRef.current;
 				if (api?.scrollToBottom) {
@@ -367,21 +361,31 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 				} else {
 					timeline.scrollTo({ top: timeline.scrollHeight, behavior: "instant" });
 				}
-				// 先发起恢复再完成；提前 complete 会让 effect cleanup 取消本帧。
-				setRestorePhase("complete");
-				// 恢复被同帧内容变化/旧动画取消时，引擎可能已上报 following，DOM 却不在底部。
-				// 下一帧按真实几何对账；失败则退出跟底并露出回底按钮，避免无声卡在历史位置。
-				const verificationFrame = requestAnimationFrame(() => {
-					if (bottomRestoreVerificationRef.current === verificationFrame) bottomRestoreVerificationRef.current = undefined;
+			};
+			const verifyBottom = (retry: boolean) => {
+				bottomRestoreVerificationRef.current = requestAnimationFrame(() => {
+					bottomRestoreVerificationRef.current = undefined;
 					const current = timelineRef.current;
 					if (restoreRequest !== bottomRestoreRequestRef.current || !current || ownerKeyRef.current !== requestOwnerKey || !autoScrollRef.current) return;
-					if (!isTimelineAtBottom(current.scrollTop, current.scrollHeight, current.clientHeight)) {
-						autoScrollRef.current = false;
-						setAutoScroll(false);
-						setShowScrollToBottom(true);
+					if (isTimelineAtBottom(current.scrollTop, current.scrollHeight, current.clientHeight)) return;
+					// 恢复完成会切换虚拟列表布局；首帧几何可能已变，补一次再判定失败。
+					if (retry) {
+						scrollToLiveEdge(current);
+						verifyBottom(false);
+						return;
 					}
+					autoScrollRef.current = false;
+					setAutoScroll(false);
+					setShowScrollToBottom(true);
 				});
-				bottomRestoreVerificationRef.current = verificationFrame;
+			};
+			const frame = requestAnimationFrame(() => {
+				const timeline = timelineRef.current;
+				if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
+				scrollToLiveEdge(timeline);
+				// 先发起恢复再完成；提前 complete 会让 effect cleanup 取消本帧。
+				setRestorePhase("complete");
+				verifyBottom(true);
 			});
 			return () => cancelAnimationFrame(frame);
 		}
