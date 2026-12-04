@@ -44,6 +44,21 @@ function runItemKinds(run) {
 	// deepStrictEqual 对跨 realm 数组会因原型不同而失败 —— 先用 Array.from 转成宿主数组
 	return Array.from(run.items, (item) => item.kind);
 }
+test("history snapshots regroup the full sequence after an append", () => {
+	const first = assistantMessage("history-a1", "第一段");
+	const second = assistantMessage("history-a2", "第二段", "stop");
+	const previousSnapshot = [first];
+	const nextSnapshot = [...previousSnapshot, second];
+
+	const splitByAppend = [...groupToolMessages(previousSnapshot), ...groupToolMessages([second])];
+	assert.equal(splitByAppend.length, 2, "the old slice-based append loses the turn boundary");
+	const regrouped = groupToolMessagesCached(nextSnapshot);
+	const ids = (items) => Array.from(items, (item) => item.kind === "agent-run"
+		? Array.from(item.items, (entry) => entry.kind === "message" ? entry.message.id : entry.id)
+		: item.kind);
+	assert.deepEqual(ids(regrouped), [["history-a1", "history-a2"]]);
+	assert.deepEqual(ids(regrouped), ids(groupToolMessages(nextSnapshot)));
+});
 
 test("工具回合内的扩展输出折进 agent-run 的 extension-entries 组员", () => {
 	const entry = extensionEntry("e1");
