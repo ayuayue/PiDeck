@@ -394,6 +394,7 @@ export class SessionHistoryReader {
 				messageIndex,
 				turnOrdinal: ordinal,
 				...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
+				messageTimestamp: entry.messageTimestamp,
 				...(preview ? { preview: clipOutlinePreview(preview) } : {}),
 			});
 			ordinal += 1;

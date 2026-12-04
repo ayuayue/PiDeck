@@ -11,6 +11,7 @@ import { formatTime, summarizeMessage } from "./textFormat";
 export type OutlineItem = {
 	id: string;
 	entryId?: string;
+	persistedTimestamp?: number;
 	role: string;
 	title: string;
 	time: string;
@@ -43,6 +44,7 @@ export function buildOutline(messages: ChatMessage[]): OutlineItem[] {
 			id: message.id,
 			// 导轨目录用 entryId 对齐未加载检查点；缺 meta.entryId 的 live 消息退回 id。
 			entryId: typeof message.meta?.entryId === "string" ? message.meta.entryId : undefined,
+			persistedTimestamp: typeof message.meta?.persistedTimestamp === "number" ? message.meta.persistedTimestamp : undefined,
 			role: message.role,
 			title,
 			time: formatTime(message.timestamp),
