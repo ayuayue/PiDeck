@@ -102,10 +102,12 @@ export function lastProcessGroupIndex(nodes: readonly TurnProcessNode[]): number
 
 | 键 | zh-CN | en-US |
 |---|---|---|
-| `settings.processGroupDisplay` | 过程组显示 | Grouped process display |
-| `settings.processGroupDisplayDesc` | 一轮内的连续思考与工具调用合并为「过程组」，点开组头展开明细。 | Merges consecutive reasoning and tool calls in a turn into process groups; expand a group header for details. |
+| `settings.expandLatestProcessGroup` | 自动展开最新过程组 | Auto-expand the latest process group |
+| `settings.expandLatestProcessGroupDesc` | 开启时，展开执行过程后自动打开最新的过程组，并跟随新组推进；关闭（默认）时全部保持折叠，点开哪个看哪个。手动展开的组不受此开关影响。 | On: opening a turn's execution details auto-expands the newest process group and follows new ones. Off (default): every group stays collapsed until you open it. Manually opened groups are unaffected. |
 
-**默认值：开启（2026-11 起过程组转正为默认显示，设置里可关回平铺）**。
+**过程组是唯一展示方式（2027-02 用户决策，平铺渲染与 `processGroupDisplay` 开关一并下线）**；
+新增的 `expandLatestProcessGroup` **默认 `false`**：所有组保持折叠，只手动展开。
+
 
 ---
 
@@ -152,17 +154,20 @@ export function useProcessGroupOpenState(
   toggleGroup: (groupId: string, open: boolean) => void;
   /** 最新组变化时推进自动槽（内部同值短路，避免无谓写 atom） */
   syncLatestGroup: (latestGroupId: string | undefined) => void;
+  /** 关闭「自动展开最新过程组」时清空自动槽（手动打开的组保持打开） */
+  clearAutoGroup: () => void;
   /** 大折叠栏关闭时调用：两通道一起清空并写回 */
   reset: () => void;
 };
 ```
 
-- `sessionId` / `runId` 为空 → `groupState` 返回 `EMPTY_PROCESS_GROUP_STATE`，三个命令退化为安全 no-op（不抛错）。
-- `syncLatestGroup` 必须同值短路；`advanceAutoGroup` 值没变时返回原引用 —— 两者都要有测试。
-- 三个命令必须 `useCallback` 稳定引用（集成层会把它们放进 memo 组件的 props）。
+- `sessionId` / `runId` 为空 → `groupState` 返回 `EMPTY_PROCESS_GROUP_STATE`，各命令退化为安全 no-op（不抛错）。
+- `syncLatestGroup` / `clearAutoGroup` 必须同值短路；`advanceAutoGroup` / `releaseAutoGroup` 值没变时返回原引用 —— 都要有测试。
+- 各命令必须 `useCallback` 稳定引用（集成层会把它们放进 memo 组件的 props）。
 
 **语义要点（产品已确认）**：
-- 大折叠栏展开时 → 自动槽指向**最新**的过程组。
+- 大折叠栏展开 + 设置「自动展开最新过程组」开启 → 自动槽指向**最新**的过程组；
+  设置关闭（默认）→ 自动槽永远为空，所有组保持折叠（`clearAutoGroup` 负责把已有的自动槽清掉）。
 - 出现**新组** → 自动槽换到新组，**上一个自动展开的组自动关闭**；手动打开的组不受影响。
 - 用户手动点开的组 → 一直开着，直到 (a) 用户自己点关，或 (b) 大折叠栏关闭。
 - 大折叠栏关闭 → 组状态全部清空。**组内卡片的展开态不需要额外代码**：Radix 折叠时子树整体卸载（`children: isOpen && children`），组件内部 state 随之销毁。
@@ -241,28 +246,33 @@ export type ProcessFoldProps = {
 
 ---
 
-## 5. 设置开关：过程组显示 / 现在的平铺显示（T4 负责）
+## 5. 设置开关：自动展开最新过程组（平铺显示已下线）
 
-新增一个 boolean 设置，**默认 `false`**（= 保持现在的平铺显示）。TurnRow 据它二选一渲染：
-`true` → `<ProcessFold/>`（过程组）；`false` → **现有的扁平渲染循环原样保留**（一条都不能删）。
+**2027-02 用户决策：过程组是时间线唯一展示方式。** 原「过程组显示」开关（`processGroupDisplay`）与扁平渲染循环（`TurnStepRow`）一并删除，
+TurnRow 只渲染 `<ProcessFold/>`；旧 `settings.json` 里的字段在加载时丢弃（`SettingsStore.load` 的 `delete ...processGroupDisplay`），
+不会回读、也不会被下一次保存写回。
 
-遵循项目既有的 boolean 设置通路（**不新增 IPC**），需同步改这 7 处（**按符号定位，不要按行号**）：
+新增的 boolean 设置 `expandLatestProcessGroup` **默认 `false`**：执行过程展开后，组体全部保持折叠，只手动点开。
+开启时自动槽跟随最新组（`syncLatestGroup`）；关闭时 `clearAutoGroup` 清掉自动槽但保留手动打开的组。
+
+遵循项目既有的 boolean 设置通路（**不新增 IPC**），需同步改这几处（**按符号定位，不要按行号**）：
 
 | 文件 | 要改什么 |
 |---|---|
-| `src/shared/types/settings.ts` | 在 `Settings` 里加 `processGroupDisplay: boolean;`（紧邻 `expandInterimDuringStream`） |
-| `src/main/settings/SettingsStore.ts` | 默认值加 `processGroupDisplay: false`（与 `expandInterimDuringStream: true` 同一处对象）；2026-11 起默认值改为 `true`（过程组转正为默认显示，可在设置中关回平铺） |
-| `src/renderer/src/atoms/app-ui-atoms.ts` | ① `TurnFlowSettings` 类型加 `processGroupDisplay: boolean`；② `turnFlowSettingsAtom` 初值加 `processGroupDisplay: false` |
-| `src/renderer/src/previewApi.ts` | 默认设置里加 `processGroupDisplay: false`（与另两处默认值同源） |
-| `src/renderer/src/App.tsx` | ① 草稿默认值加 `processGroupDisplay: false`；② 把 `settings.processGroupDisplay` 同步进 `turnFlowSettingsAtom`（与 `expandInterimDuringStream` 同一个 `useEffect`，并把新字段加进依赖数组） |
-| `src/renderer/src/components/app/settings/CommonTab.tsx` | 紧挨 `common-expand-interim-during-stream` 加一行 `SettingSwitchRow`，`anchor="common-process-group-display"` |
-| `src/renderer/src/utils/settingsFieldAnchors.ts` | 加锚点 `common-process-group-display`（与另两个时间线设置同组） |
+| `src/shared/types/settings.ts` | `Settings` 里 `expandLatestProcessGroup: boolean`（紧邻 `expandInterimDuringStream`） |
+| `src/main/settings/SettingsStore.ts` | `defaultSettings.expandLatestProcessGroup = false`；`load` 里布尔回落 + 丢弃旧 `processGroupDisplay`；`update` 里只接受布尔值 |
+| `src/renderer/src/atoms/app-ui-atoms.ts` | `TurnFlowSettings` 类型 + `turnFlowSettingsAtom` 初值（`false`） |
+| `src/renderer/src/preview/settings.ts` | 预览默认设置同源（`false`） |
+| `src/renderer/src/App.tsx` | 把 `settings.expandLatestProcessGroup` 同步进 `turnFlowSettingsAtom`（同一个 `useEffect` + 依赖数组） |
+| `src/renderer/src/components/app/settings/CommonTab.tsx` | 原「过程组显示」那一行位置换成 `anchor="common-expand-latest-process-group"` 的 `SettingSwitchRow` |
+| `src/renderer/src/components/app/settings/unsavedChangesSummary.ts` | 字段目录登记 `expandLatestProcessGroup` |
+| `src/renderer/src/utils/settingsFieldAnchors.ts` | 锚点 `common-expand-latest-process-group`（command palette 可搜） |
 
-i18n 键见 §2b（由 T1 负责加，T4 只管引用，**不要自己动 locale 文件**）。
+i18n 键见 §2b（zh-CN + en-US 手改，zh-TW 由 `node scripts/genZhTwCopy.mjs` 生成）。
 
 **验收**：
-- 默认（未改设置）行为与改动前**完全一致**：设置页看不到差别、时间线仍是平铺。
-- 打开开关后走过程组渲染；关掉再切回平铺，不需要重启、不需要刷新会话。
+- 设置页不再有「过程组显示」；时间线在任何设置组合下都只有过程组一种形态。
+- 默认（关）= 组体全部折叠，点组头才展开；打开后最新组自动跟进，关掉即收回自动通道。
 - 设置项在刷新后保持（走既有持久化通路）。
 
 ---
@@ -271,7 +281,7 @@ i18n 键见 §2b（由 T1 负责加，T4 只管引用，**不要自己动 locale
 
 1. `npm run typecheck` 全绿。
 2. 针对性测试：`tests/groupTurnProcess.test.mjs`、`tests/toolCategory.test.mjs`、`tests/processGroupState.test.mjs`、`tests/processGroupCopy.test.mjs`、`tests/turnDisplayStructure.test.mjs`、`tests/turnRowExecutionProcess.test.mjs`、`tests/timelineContentVisibility.test.mjs`、`tests/turnCollapsePolicy.test.mjs`、`tests/turnMountBudget.test.mjs`、`tests/selectionToolbarPolicy.test.mjs`、`tests/appSettingsDefaults.test.mjs`（若不存在则新建，断言 3 处默认值同源）全绿。
-3. **开关两条路径都要能跑**：默认关闭 = 与改动前逐像素同款；打开 = 过程组渲染。
+3. **唯一渲染路径**：TurnRow 里不得再出现 `processGroupDisplay` 二选一；`e2e/process-group-display.spec.ts` 的「默认不自动展开」用例守住了新默认（组体折叠 → 点组头才开）。
 4. 视觉零回归：思考行 / 工具行 / 中间回复 / 最终回复 / 重试错误行**与改动前同款**（只有外层多了缩进与竖线）。
 5. `TurnRow.tsx` 体量不得因本次改动继续膨胀（目标 ≤ 600 行；折叠区内容已抽到 `ProcessFold.tsx`）。
 6. **滚轮与跟随归属（2026-11 回）**：组体是限高视口，但**不写 `overscroll-contain`**：组内还有余量时滚轮只滚组体（会话跟随态不变），到边后由浏览器把滚轮交还会话。组内工具输出继续让位，整组只有一条滚轮。`ProcessFold`（大折叠栏）保持自然高度。回归见 `e2e/process-fold-scroll.spec.ts`、`e2e/process-group-display.spec.ts`、`e2e/running-session-scroll.spec.ts`。
@@ -292,9 +302,9 @@ i18n 键见 §2b（由 T1 负责加，T4 只管引用，**不要自己动 locale
 | 组组件 | `turn/ProcessGroupStep.tsx`（组头 `flex w-full`、组体限高视口 + 隐藏滚动条、组内预算） |
 | 组体几何/跟底 | `turn/useProcessGroupScrollGeometry.ts`（组内一条 scroll 监听 + 尺寸观察）、`turn/processGroupScrollContext.ts`（让位标记 + 组体几何 context） |
 | 大折叠栏内容 | `turn/ProcessFold.tsx` |
-| 二选一分支 | `turn/TurnRow.tsx`（`flowSettings.processGroupDisplay ? <ProcessFold/> : 原扁平渲染`） |
-| 设置开关 | `processGroupDisplay`，默认 `false`（2026-11 起改为 `true`），7 处默认值/同步 + 设置页开关行 + 未保存变更目录 |
-| i18n | 35 键 × 2 locale |
+| 唯一渲染路径 | `turn/TurnRow.tsx`（直接渲染 `<ProcessFold/>`；原扁平渲染循环与 `TurnStepRow.tsx` 已于 2027-02 删除） |
+| 设置开关 | `expandLatestProcessGroup`，默认 `false`（各层默认值同源 + 设置页开关行 + 未保存变更目录 + 锚点）；旧 `processGroupDisplay` 字段加载时丢弃 |
+| i18n | 35 键 × 2 locale（过程组组头 33 + 设置项 2） |
 | 测试 | `groupTurnProcess` / `toolCategory` / `processGroupState` / `processGroupCopy` / `appSettingsDefaults` / **`processGroupRendering`（结构契约）** |
 
 ### 设计上刻意做的三件事

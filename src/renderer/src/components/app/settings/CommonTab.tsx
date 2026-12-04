@@ -351,8 +351,8 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 				</SettingRow>
 				{/* 流式对话设置：中间过程与本轮修改文件的默认展示行为。 */}
 				<SettingSwitchRow anchor="common-expand-interim-during-stream" title={t("settings.expandInterimDuringStream")} description={t("settings.expandInterimDuringStreamDesc")} checked={draft.expandInterimDuringStream} onChange={(checked) => updateDraft({ expandInterimDuringStream: checked })} />
-				{/* 过程组显示：开启后连续思考/工具调用合并成过程组，关闭则保持平铺显示 */}
-				<SettingSwitchRow anchor="common-process-group-display" title={t("settings.processGroupDisplay")} description={t("settings.processGroupDisplayDesc")} checked={draft.processGroupDisplay} onChange={(checked) => updateDraft({ processGroupDisplay: checked })} />
+				{/* 过程组自动展开：展示方式已统一为过程组，这里只控制最新组要不要自动撑开 */}
+				<SettingSwitchRow anchor="common-expand-latest-process-group" title={t("settings.expandLatestProcessGroup")} description={t("settings.expandLatestProcessGroupDesc")} checked={draft.expandLatestProcessGroup} onChange={(checked) => updateDraft({ expandLatestProcessGroup: checked })} />
 			</SettingsSection>
 
 			{/* 快捷消息：数据在 userData/quick-messages.json，本区自持编辑状态并即时落盘（不参与全局草案/取消）。 */}

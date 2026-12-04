@@ -293,7 +293,7 @@ test("解析保留 type：chat / image / classifier 原样透传，非法值归�
  */
 test("同一 provider+id 跨类型：聊天条目胜出，不被生图条目抢占", () => {
 	const index = buildIndex([
-		{ id: "auto", provider: "openrouter", type: "image", api: "openrouter-images" },
+		{ id: "auto", provider: "openrouter", type: "image", api: "openrouter-chat-images" },
 		{ id: "auto", provider: "openrouter", type: "chat", api: "openai-completions", contextWindow: 2000000, maxTokens: 128000 },
 	]);
 	const hit = lookupPiAiCatalogEntry(index, "openrouter", "auto");
@@ -308,7 +308,7 @@ test("同一 provider+id 跨类型：聊天条目胜出，不被生图条目抢�
 test("同一 provider+id 跨类型：先登记聊天后再来生图条目也不覆盖", () => {
 	const index = buildIndex([
 		{ id: "auto", provider: "openrouter", type: "chat", api: "openai-completions", contextWindow: 2000000 },
-		{ id: "auto", provider: "openrouter", type: "image", api: "openrouter-images" },
+		{ id: "auto", provider: "openrouter", type: "image", api: "openrouter-chat-images" },
 	]);
 	assert.equal(lookupPiAiCatalogEntry(index, "openrouter", "auto")?.contextWindow, 2000000);
 });
@@ -342,7 +342,7 @@ test("真实生成 catalog：全部条目带 type，且官方字段未被裁剪"
 test("真实生成 catalog：openrouter 重名条目命中聊天协议", () => {
 	const entry = lookupPiAiCatalogEntry(getPiAiCatalogIndex(), "openrouter", "openrouter/auto");
 	assert.ok(entry, "openrouter/auto 应命中文档");
-	assert.equal(entry.type, "chat", "必须命中 chat 条目而非 openrouter-images 生图条目");
+	assert.equal(entry.type, "chat", "必须命中 chat 条目而非 openrouter-chat-images 生图条目");
 	assert.equal(entry.api, "openai-completions");
 	assert.ok(entry.contextWindow > 0, "聊天条目应带容量（生图条目没有）");
 });
@@ -466,4 +466,55 @@ test("真实生成 catalog：1.7.0 的上下架模型、默认切换与思考档
 	assert.equal(bedrockGlm?.thinkingLevelMap?.off, null, "off 映射为 null = 不提供该档");
 	// 官方字段全量透传：1.7.0 新增的 promptCache 是 pi 自己的缓存 TTL（PiDeck 不消费），必须原样随目录存在
 	assert.ok(rawEntries.find((entry) => entry.provider === "github-copilot" && entry.id === "claude-sonnet-5")?.promptCache, "promptCache 应随目录透传");
+});
+
+/**
+ * 1.8.0 目录变化（pi-ai 1.7.0 → 1.8.0）：条目 1858 → 1845（chat 1701→1666 /
+ * classifier 83→104 / image 74→75），新增 72 / 移除 85，`baseUrl` 与 host 集合零变化。
+ * 锁的是「PiDeck 会读到的那部分事实」：谁上下架、生图协议改名、分类模型扩面、布尔 compat 透传。
+ */
+test("真实生成 catalog：1.8.0 的上下架模型、生图协议改名与分类模型扩面已随目录同步", () => {
+	const index = getPiAiCatalogIndex();
+	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
+
+	// 生图协议改名（pi 1.8.0 Breaking）：openrouter 的 chat-completions 生图模型改用
+	// `openrouter-chat-images`；`openrouter-images` 从此只指 OpenRouter 的 `POST /images`
+	// 专属生图模型（flux / seedream / recraft 这类，1.8.0 新上线）。
+	// PiDeck 不消费 image 条目，但两个协议名都不能进聊天下拉（见 modelUserAgentOverride 测试）。
+	const autoImage = rawEntries.find((entry) => entry.provider === "openrouter" && entry.id === "openrouter/auto" && entry.type === "image");
+	assert.equal(autoImage?.api, "openrouter-chat-images", "1.8.0 起 chat-completions 生图协议改名");
+	const postImages = rawEntries.filter((entry) => entry.api === "openrouter-images");
+	assert.ok(postImages.length > 0, "1.8.0 新上线 `POST /images` 专属生图模型");
+	assert.equal(
+		postImages.some((entry) => entry.type !== "image"),
+		false,
+		"`openrouter-images` 只服务专属生图模型，不能被聊天/分类条目借用",
+	);
+
+	// classifier 扩面（83 → 104）：Baseten 决策模型、OpenCode Go/Zen 的 jev-1.14、
+	// Radius 决策模型。PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
+	const classifiers = index.entries.filter((entry) => entry.type === "classifier");
+	assert.ok(classifiers.length > 100, `分类模型条目异常：${classifiers.length}`);
+	assert.ok(
+		classifiers.some((entry) => entry.provider === "baseten"),
+		"应包含 Baseten 决策模型",
+	);
+	assert.equal(lookupPiAiCatalogEntry(index, "opencode-go", "jev-1.14")?.type, "classifier");
+	// jev-1.13 起可收图（input 含 image 才允许 models.classify() 收图）
+	assert.deepEqual(JSON.parse(JSON.stringify(lookupPiAiCatalogEntry(index, "opencode", "jev-1.13")?.input)), ["text", "image"]);
+
+	// 下架：anthropic 的 claude-sonnet-4-5（含带日期版本）与 google-vertex 的 gemini-2.5 系列
+	// 已移出官方目录 —— 设置页不该再推荐它们。查具体 provider，避免 lookup 的跨 provider 兜底。
+	assert.equal(index.byProviderId.get("anthropic")?.has("claude-sonnet-4-5"), false, "claude-sonnet-4-5 已下线");
+	assert.equal(index.byProviderId.get("google-vertex")?.has("gemini-2.5-flash"), false, "vertex gemini-2.5-flash 已下线");
+	// opencode 默认模型换血：kimi-k2.7-code 移除、kimi-k3.1-pro 接任（PiDeck 不硬编码默认模型，只锁目录事实）
+	assert.equal(index.byProviderId.get("opencode")?.has("kimi-k2.7-code"), false);
+	assert.ok(lookupPiAiCatalogEntry(index, "opencode", "kimi-k3.1-pro"), "kimi-k3.1-pro 应在目录里");
+
+	// Radius 新增聊天模型与布尔 compat 变更都随目录透传：groq 的 gpt-oss 系列
+	// supportsStrictMode 由 true 收窄为 false（面板管理的 7 个布尔键之一）
+	assert.ok(lookupPiAiCatalogEntry(index, "radius", "glm-5.4"), "radius glm-5.4 应上线");
+	assert.equal(lookupPiAiCatalogEntry(index, "groq", "openai/gpt-oss-120b")?.compat?.supportsStrictMode, false);
+	// cloudflare-workers-ai 的 clef 分类模型输入能力不变（1.4.0 起锁定的行为在 1.8.0 仍成立）
+	assert.deepEqual(JSON.parse(JSON.stringify(lookupPiAiCatalogEntry(index, "cloudflare-workers-ai", "@cf/cloudflare/clef")?.input)), ["text", "image"]);
 });
