@@ -41,6 +41,7 @@ for (const turns of [150, 700])
 				{ type: "message", id: "answer-" + i, parentId: "user-" + i, timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2 + 1)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "answer-" + i + "\n" + "persisted variable height context\n".repeat(3 + (i % 7) * 8) }], stopReason: "stop" } },
 			);
 		test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true, standbyRuntimeEnabled: false } });
+
 		if (turns === 150) {
 			test("goal outline has one row for a prompt recorded while streaming", async ({ window }) => {
 				await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
@@ -83,6 +84,8 @@ for (const turns of [150, 700])
 				await expect(timeline).not.toContainText("第 120 行");
 			});
 		}
+
+
 		test("outline 100 -> 20 -> tail -> 100 stays on the requested user row", async ({ app, window }) => {
 			test.setTimeout(120_000);
 			await app.evaluate(({ BrowserWindow }) => {
