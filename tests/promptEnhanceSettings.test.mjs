@@ -1,9 +1,8 @@
 /**
  * 提示词增强设置区（设置 → 通用）的保存语义测试。
  *
- * 模型策略行已抽到 FixedModelSettingRows（见 fixedModelSettingRows.test.mjs），这里只锁定
- * 本 section 独有的「增强时携带会话上下文」开关：默认关闭、保存成功才写穿输入框状态、
- * 失败不启用、同一帧只发一次请求。
+ * 模型策略行已抽到 FixedModelSettingRows（见 fixedModelSettingRows.test.mjs）。这里验证
+ * 按钮显示开关复用外观设置草稿，以及上下文开关和模板的独立保存语义。
  */
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -28,6 +27,8 @@ function settingsHarness(initial = {}) {
 	]);
 	const notices = [];
 	const patches = [];
+	const draftPatches = [];
+	let draft = { ...initial };
 	let settings = { ...initial };
 	let update = async (patch) => (settings = { ...settings, ...patch });
 	const control = (name) => ({ [name]: () => null });
@@ -58,16 +59,31 @@ function settingsHarness(initial = {}) {
 			"../../ui-shadcn/badge": control("Badge"),
 			"./FixedModelSettingRows": control("FixedModelSettingRows"),
 			"./SettingsStorageTab": control("SettingsSection"),
-			"./SettingRows": { ...control("SettingRow"), ...control("SettingsModelPickerControl") },
+			"./SettingRows": { ...control("SettingRow"), ...control("DirtyMarker"), ...control("SettingsModelPickerControl") },
 		},
 	});
-	const render = () => host.render(PromptEnhanceSettingsSection);
-	const nodes = (element) => (Array.isArray(element) ? element.flatMap(nodes) : element?.props ? [element, ...nodes(element.props.children)] : []);
+	const render = () =>
+		host.render(() =>
+			PromptEnhanceSettingsSection({
+				draft,
+				updateDraft: (patch) => {
+					draftPatches.push(plain(patch));
+					draft = { ...draft, ...patch };
+				},
+				isDirty: (field) => JSON.stringify(draft[field]) !== JSON.stringify(initial[field]),
+			}),
+		);
+	const nodes = (element) => (Array.isArray(element) ? element.flatMap(nodes) : element?.props ? [element, ...nodes(element.props.children), ...nodes(element.props.title)] : []);
 	const find = (predicate) => nodes(render()).find((node) => predicate(node.props))?.props;
 	return {
 		render,
 		find,
 		patches,
+		draftPatches,
+		draft: () => plain(draft),
+		setDraft: (next) => {
+			draft = { ...draft, ...next };
+		},
 		notices,
 		context: () => values.get(contextAtom),
 		setUpdate: (fn) => {
@@ -75,6 +91,38 @@ function settingsHarness(initial = {}) {
 		},
 	};
 }
+
+const visibilitySwitch = (h) => h.find((props) => props["aria-label"] === "settings.enhance.showButton");
+
+test("增强按钮默认显示，关闭入口沿用设置草稿和统一保存流程", () => {
+	const h = settingsHarness();
+	assert.equal(visibilitySwitch(h).checked, true);
+	visibilitySwitch(h).onCheckedChange(false);
+	assert.equal(visibilitySwitch(h).checked, false);
+	assert.deepEqual(h.draftPatches, [{ hiddenComposerFeatures: ["enhance"] }]);
+	assert.equal(h.find((props) => props.label === "settings.enhance.showButton").dirty, true);
+	assert.deepEqual(h.patches, [], "显示开关应等待设置页保存，不额外调用独立保存接口");
+});
+
+test("增强按钮开关与外观草稿同步，重新开启保留其他隐藏项及增强配置", () => {
+	const initial = {
+		hiddenComposerFeatures: ["voice", "future-feature"],
+		enhanceModel: { provider: "test", modelId: "test-model" },
+		enhanceIncludeContext: true,
+		enhanceSystemPrompt: "自定义增强模板",
+	};
+	const h = settingsHarness(initial);
+	assert.equal(visibilitySwitch(h).checked, true);
+	h.setDraft({ hiddenComposerFeatures: ["voice", "future-feature", "enhance"] });
+	assert.equal(visibilitySwitch(h).checked, false, "外观页修改同一草稿后应反映到本页");
+	visibilitySwitch(h).onCheckedChange(true);
+	assert.equal(visibilitySwitch(h).checked, true);
+	assert.deepEqual(h.draft(), initial);
+	assert.equal(h.find((props) => props.label === "settings.enhance.showButton").dirty, false);
+	visibilitySwitch(h).onCheckedChange(false);
+	assert.deepEqual(h.draft().hiddenComposerFeatures, ["voice", "future-feature", "enhance"]);
+	assert.deepEqual(initial.hiddenComposerFeatures, ["voice", "future-feature"], "不改写原有设置快照");
+});
 
 test("模型策略行交给共享组件，且明确指向增强模型字段", () => {
 	const h = settingsHarness();

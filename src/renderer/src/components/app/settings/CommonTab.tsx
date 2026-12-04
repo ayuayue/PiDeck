@@ -147,8 +147,8 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 
 			<VoiceTranscriptionSettingsSection />
 
-			{/* 提示词增强：固定模型（默认跟随会话模型） */}
-			<PromptEnhanceSettingsSection />
+			{/* 提示词增强：按钮显示与增强设置 */}
+			<PromptEnhanceSettingsSection draft={draft} updateDraft={updateDraft} isDirty={isDirty} />
 
 			{/* 划词工具：应用内/系统级开关、默认智能体（数据在 agent-profiles.json，自持即时保存） */}
 			<PromptSuggestionSettingsSection />
