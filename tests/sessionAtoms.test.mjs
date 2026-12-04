@@ -1607,6 +1607,39 @@ test("prependSessionHistoryPageAtom guards revision and cursor continuity, dedup
 	assert.equal(entry().history.nextBefore, null);
 });
 
+test("runtime history accepts the first page at the DSH sequence boundary", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-a";
+	store.set(atoms.applySessionRuntimeEventAtom, {
+		sessionId,
+		agentId: "agent-a",
+		runtimeGeneration: 1,
+		sourceChannel: "agents:message",
+		payload: {
+			agentId: "agent-a",
+			windowStart: 1,
+			windowStartFilePos: 240,
+			totalLength: 2,
+			messages: [{ id: "recent", role: "user", text: "recent" }],
+		},
+	});
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const request = {
+		sessionId,
+		expectedRevision: entry().revision,
+		page: { messages: [{ id: "older", role: "user", text: "older" }], total: 0, nextBefore: 120 },
+	};
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { ...request, before: 1 }), false);
+	assert.equal(entry().history, undefined);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { ...request, before: 240 }), true);
+	assert.deepEqual(
+		Array.from(entry().history.messages, (message) => message.id),
+		["older"],
+	);
+	assert.equal(entry().history.nextBefore, 120);
+});
+
 test("saveSessionScrollAnchorAtom: per-session anchor save/clear with out-of-order protection", () => {
 	const store = createStore();
 	const atoms = loadAtoms();
