@@ -164,7 +164,7 @@ export function planRailTicks<T>(items: readonly T[], availableHeight: number): 
 	return { items: visible, itemSize: Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted)) };
 }
 
-export type OutlineRailItem = { id: string; role: string; title: string; time: string; entryId?: string; pending?: boolean };
+export type OutlineRailItem = { id: string; role: string; title: string; time: string; entryId?: string; pending?: boolean; persistedTimestamp?: number };
 
 /**
  * 合并「已加载消息大纲」与「索引目录」（计划 §6 S4）。
@@ -192,12 +192,12 @@ export type OutlineRailItem = { id: string; role: string; title: string; time: s
  *
  * 判据：tests/outlineTurnCountParity.test.mjs。
  */
-export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directoryEntryIds: readonly string[]): number {
-	return mergeOutlineRailItems(
-		loaded,
-		directoryEntryIds.map((entryId) => ({ entryId, title: "", time: "" })),
-	).length;
+type OutlineDirectoryIdentity = { entryId: string; messageTimestamp?: number };
+
+export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory: readonly OutlineDirectoryIdentity[]): number {
+	return mergeOutlineRailItems(loaded, directory).length;
 }
+
 /**
  * 导轨去重键：**entryId 与 messageId 是两个空间，不能混成一个键。**
  *
@@ -208,60 +208,44 @@ export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory
 function railKeyOf(item: { entryId?: string; id: string }): string {
 	return item.entryId ? "e:" + item.entryId : "m:" + item.id;
 }
-export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly { entryId: string; title: string; time?: string }[]): OutlineRailItem[] {
-	const loadedUsers = loaded.filter((item) => item.role === "user");
-	if (directory.length === 0) {
-		// 早退分支同样要去重：目录还没拉到（加载首帧、或索引未建）时走的就是这条路，
-		// 而「末尾多一条」正是在这种时刻出现的 —— 早退绕过去重等于判据只在有目录时成立。
-		const seen = new Set<string>();
-		const unique: OutlineRailItem[] = [];
-		for (const item of loadedUsers) {
-			const key = railKeyOf(item);
-			if (seen.has(key)) continue;
-			seen.add(key);
-			unique.push(item);
-		}
-		return unique;
+export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly (OutlineDirectoryIdentity & { title?: string; time?: string })[]): OutlineRailItem[] {
+	const loadedByKey = new Map<string, OutlineRailItem>();
+	for (const item of loaded) {
+		if (item.role === "user" && !loadedByKey.has(railKeyOf(item))) loadedByKey.set(railKeyOf(item), item);
 	}
+	if (directory.length === 0) return [...loadedByKey.values()];
 
-	const loadedByEntryId = new Map<string, OutlineRailItem>();
-	for (const item of loadedUsers) {
-		loadedByEntryId.set(railKeyOf(item), item);
+	// A live user bubble may have the Pi event timestamp before it gets an entry ID.
+	// Match exact timestamps only when both sides are unambiguous; never use display time or title.
+	const liveByTimestamp = new Map<number, OutlineRailItem | null>();
+	for (const item of loadedByKey.values()) {
+		const timestamp = item.persistedTimestamp;
+		if (item.entryId || timestamp === undefined || !Number.isFinite(timestamp)) continue;
+		liveByTimestamp.set(timestamp, liveByTimestamp.has(timestamp) ? null : item);
+	}
+	const directoryById = new Map<string, (typeof directory)[number]>();
+	const ambiguousTimestamps = new Set<number>();
+	const timestamps = new Set<number>();
+	for (const entry of directory) {
+		if (directoryById.has(entry.entryId)) continue;
+		directoryById.set(entry.entryId, entry);
+		const timestamp = entry.messageTimestamp;
+		if (timestamp === undefined || !liveByTimestamp.has(timestamp)) continue;
+		if (timestamps.has(timestamp)) ambiguousTimestamps.add(timestamp);
+		timestamps.add(timestamp);
 	}
 
 	const merged: OutlineRailItem[] = [];
-	const usedEntryIds = new Set<string>();
-	for (const entry of directory) {
-		// 目录里同一 entryId 出现两次时只留第一条：重复的刻度点下去落同一处，
-		// 用户看到的是「两条一样的」，而它们不是两条消息。
+	for (const entry of directoryById.values()) {
 		const key = "e:" + entry.entryId;
-		if (usedEntryIds.has(key)) continue;
-		// 读侧必须是同一个带前缀的键：Map 与 Set 共用一个键约定，否则跨空间撞键时
-		// 「目录那一格显示别的消息 + 真正那条消失 + 无关那条被追加」三件一起发生。
-		const loadedItem = loadedByEntryId.get(key);
-		if (loadedItem) {
-			merged.push(loadedItem);
-			usedEntryIds.add(key);
-			continue;
-		}
-		usedEntryIds.add(key);
-		merged.push({ id: `outline-pending:${entry.entryId}`, entryId: entry.entryId, role: "user", title: entry.title, time: entry.time ?? "", pending: true });
+		const loadedItem = loadedByKey.get(key);
+		const timestamp = entry.messageTimestamp;
+		const live = timestamp !== undefined && !ambiguousTimestamps.has(timestamp) ? liveByTimestamp.get(timestamp) : undefined;
+		loadedByKey.delete(key);
+		if (live) loadedByKey.delete(railKeyOf(live));
+		merged.push(loadedItem ?? (live ? { ...live, entryId: entry.entryId } : { id: `outline-pending:${entry.entryId}`, entryId: entry.entryId, role: "user", title: entry.title ?? "", time: entry.time ?? "", pending: true }));
 	}
-	for (const item of loadedUsers) {
-		// 追加前也去重，并把键记进同一个 Set。
-		//
-		// 事故（真机 2026-11-27，用户描述「末尾有两个的 bug，还是没修好」）：
-		// 面板末尾出现两条一模一样的条目。盘上只有一条、目录也 112 条无重复、buildOutline
-		// 单跑也正常 —— 因为重复发生在**追加分支**：旧代码只检查 usedEntryIds（只在
-		// 「已加载项匹配到目录项」时才写入），若 loadedUsers 里出现两条同键（同 entryId，
-		// 或都没 entryId 于是都用 messageId），两条都不在 Set 里，于是都被追加 → 末尾两条一样的。
-		// 同一个 Set 既管「目录命中」又管「追加去重」，一次判定只有一个答案。
-		const key = railKeyOf(item);
-		if (usedEntryIds.has(key)) continue;
-		usedEntryIds.add(key);
-		merged.push(item);
-	}
-	return merged;
+	return merged.concat([...loadedByKey.values()]);
 }
 
 /** 是否为「目录里有、消息还没加载」的占位刻度。 */

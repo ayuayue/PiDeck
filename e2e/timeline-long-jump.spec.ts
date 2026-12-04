@@ -41,6 +41,48 @@ for (const turns of [150, 700])
 				{ type: "message", id: "answer-" + i, parentId: "user-" + i, timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2 + 1)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "answer-" + i + "\n" + "persisted variable height context\n".repeat(3 + (i % 7) * 8) }], stopReason: "stop" } },
 			);
 		test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true, standbyRuntimeEnabled: false } });
+		if (turns === 150) {
+			test("goal outline has one row for a prompt recorded while streaming", async ({ window }) => {
+				await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+				await window.getByRole("tab", { name: "项目", exact: true }).click();
+				await window
+					.getByRole("button", { name: new RegExp(project.name) })
+					.first()
+					.press("Enter");
+				await window
+					.getByRole("button", { name: new RegExp(title) })
+					.first()
+					.click();
+				const timeline = window.locator(".message-timeline");
+				await expect(timeline).toContainText("answer-150");
+				await window.getByTestId("composer-add-menu").click();
+				await window.getByRole("menuitem", { name: "目标", exact: true }).click();
+				const prompt = "SLOWDRIP LONG goal-outline-live";
+				await window.locator(".composer .rich-input").fill(prompt + "\n\nIndexed and live previews may differ.");
+				await window.getByRole("button", { name: "发送", exact: true }).click();
+				await expect(timeline).toContainText("第 1 行");
+				const sessionId = await window.locator('[role="tab"][data-session-id][aria-selected="true"]').getAttribute("data-session-id");
+				expect(sessionId).toBeTruthy();
+				await expect
+					.poll(async () =>
+						window.evaluate(async (id) => {
+							const snapshot = await window.piDesktop!.sessions.readOutline(id!);
+							return snapshot.entries.at(-1)?.preview;
+						}, sessionId),
+					)
+					.toContain(prompt);
+				await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+				const panel = window.locator(".session-outline-panel");
+				await expect(panel).toContainText("共 151 条");
+				await panel.locator("input").fill("goal-outline-live");
+				await expect(panel.getByRole("button").filter({ hasText: prompt })).toHaveCount(1);
+				await panel.locator("input").fill("150");
+				await panel.getByRole("button").filter({ hasText: "checkpoint-150:" }).click();
+				await expect(panel).toHaveCount(0);
+				await expect(timeline.locator("article.user-turn", { hasText: "checkpoint-150:" })).toBeInViewport();
+				await expect(timeline).not.toContainText("第 120 行");
+			});
+		}
 		test("outline 100 -> 20 -> tail -> 100 stays on the requested user row", async ({ app, window }) => {
 			test.setTimeout(120_000);
 			await app.evaluate(({ BrowserWindow }) => {

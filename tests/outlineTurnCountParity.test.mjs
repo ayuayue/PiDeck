@@ -49,7 +49,10 @@ test("状态栏口径在每种消息形态下都等于导轨的并集大小", ()
 			loaded,
 			c.dir.map((entryId) => ({ entryId, title: "", time: "" })),
 		).length;
-		const bar = sessionTurnCountOf(loaded, c.dir);
+		const bar = sessionTurnCountOf(
+			loaded,
+			c.dir.map((entryId) => ({ entryId })),
+		);
 		assert.equal(bar, merged, `${c.name}：状态栏 ${bar} vs 导轨 ${merged}`);
 	}
 });
@@ -63,6 +66,13 @@ test("「窗口只有尾部」时不能用 max 近似（max 数不到目录里�
 		dir.map((entryId) => ({ entryId, title: "", time: "" })),
 	).length;
 	assert.equal(merged, 6, "并集 = 5 条目录 + 1 条不在目录里的已加载");
-	assert.equal(sessionTurnCountOf(loaded, dir), 6, "状态栏要跟并集，不是 max(1,5)=5");
+	assert.equal(
+		sessionTurnCountOf(
+			loaded,
+			dir.map((entryId) => ({ entryId })),
+		),
+		6,
+		"状态栏要跟并集，不是 max(1,5)=5",
+	);
 	assert.notEqual(Math.max(loaded.length, dir.length), merged, "max 在这里少 1 —— 这就是不能近似的理由");
 });
