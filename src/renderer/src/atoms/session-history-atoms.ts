@@ -319,10 +319,13 @@ export const prependSessionHistoryPageAtom = atom(
 			return false;
 		}
 		if (!input.replace && current.history && current.history.nextBefore !== input.before) return false;
-		// 首屏历史页的游标：pi 是「文件头/entryId 锚点」（before 缺省），ACP 没有会话文件，
-		// 首屏游标就是投递窗口起点（数组下标）。两种都接受，其余数值一律拒绝，
-		// 否则一次错游标会把「窗口前那段」以外的消息拼进来。
-		if (!current.history && input.before !== undefined && input.before !== current.windowStart) return false;
+		// 首屏游标必须和生产它的坐标空间一致：DSH/磁盘回退使用文件或远端序号，
+		// ACP 没有文件游标才使用 runtime 数组的 windowStart。混用会让有效页在
+		// prepend 守卫处被拒绝，UI 只能显示「更早的历史加载失败」。
+		if (!current.history && input.before !== undefined) {
+			const expectedBefore = current.windowStartFilePos ?? current.windowStart;
+			if (input.before !== expectedBefore) return false;
+		}
 
 		const segmentKeys = new Set(current.messages.map(messageEntryKey));
 		const pageMessages = input.page.messages.filter((message) => !segmentKeys.has(messageEntryKey(message)));
