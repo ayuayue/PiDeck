@@ -5,7 +5,7 @@
  * 「这条工具怎么兑现」全部来自 `acpPermissionDelivery`（声明表 + 降级矩阵）：
  * 硬编码某个 CLI 的 flag 或取值是最容易过时的一种写法，UI 里一律不做。
  */
-import { ACP_PERMISSION_LEVELS, acpPermissionDelivery, resolveAcpPermissionAgent, type AcpPermissionLevel } from "../../../../../shared/acpPermissionLevels";
+import { ACP_PERMISSION_LEVELS, acpPermissionDelivery, isAcpAutoApproveLevel, resolveAcpPermissionAgent, type AcpPermissionLevel } from "../../../../../shared/acpPermissionLevels";
 import { t } from "../../../i18n";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 
@@ -26,7 +26,12 @@ function permissionDeliveryText(tool: { command: string; args: string[] }, level
 	const agent = resolveAcpPermissionAgent(tool);
 	const delivery = acpPermissionDelivery(agent, level);
 	if (delivery.kind === "option") return t("acp.permissionLevelDeliveryOption", { value: delivery.value });
-	if (delivery.kind === "flag") return t("acp.permissionLevelDeliveryFlag", { args: delivery.args.join(" ") });
+	if (delivery.kind === "flag") {
+		const args = delivery.args.join(" ");
+		// 全放行档的 flag：不写参数也能兑现（PiDeck 在审批时就地放行），文案必须说出来，
+		// 否则用户会以为“只能改启动参数”，明明已经是零确认了还去改配置。
+		return isAcpAutoApproveLevel(level) ? t("acp.permissionLevelDeliveryFlagFallback", { args }) : t("acp.permissionLevelDeliveryFlag", { args });
+	}
 	if (delivery.kind === "client-auto-approve") return t("acp.permissionLevelDeliveryAutoApprove");
 	return agent === "unknown" ? t("acp.permissionLevelDeliveryUnverified") : t("acp.permissionLevelDeliveryUnsupported");
 }

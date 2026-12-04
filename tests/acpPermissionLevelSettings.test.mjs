@@ -63,3 +63,16 @@ test("下发方式标注：声明表优先，未声明按降级矩阵（不硬�
 	assertDelivery(acpPermissionDelivery("unknown", "read-only"), { kind: "unsupported" });
 	assertDelivery(acpPermissionDelivery("unknown", "ask"), { kind: "unsupported" });
 });
+
+test("全放行档的 flag 文案必须说明「不改参数也会放行」，三份词典齐", () => {
+	const key = "acp.permissionLevelDeliveryFlagFallback";
+	const zhCN = loadTsCommonJs("src/renderer/src/i18n/rendererCopy.zh-CN.ts").zhCN;
+	const enUS = loadTsCommonJs("src/renderer/src/i18n/rendererCopy.en-US.ts").enUS;
+	for (const [locale, copy] of [
+		["zh-CN", zhCN],
+		["en-US", enUS],
+	]) {
+		assert.ok(Object.hasOwn(copy, key), `${locale} 缺 ${key}`);
+		assert.match(copy[key], /\{args\}/, `${locale} 的 ${key} 要带 {args} 占位符`);
+	}
+});

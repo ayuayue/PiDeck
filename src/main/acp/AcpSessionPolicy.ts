@@ -4,18 +4,18 @@
  *
  * 两件事都属于「会话内、跟 agent 无关的策略」，放在 manager 里只会继续膨胀：
  *
- * 1. **审批该不该由客户端代答**：判据是工具级归一权限档 + 当前会话能否原生切到同一档
- *    （声明表 + 两种通道一起看）。三条硬边界：
+ * 1. **审批该不该由客户端代答**：判据是「本会话有没有真的停在工具级全放行档」。三条硬边界：
  *    - 只对 `bypass`（字面意思「不要再问我」）成立；`auto` 的语义是 agent 自己判定，
  *      客户端只能全放行，比用户所选更松，**不代答**；
- *    - 声明表说 `unsupported` 就不装能；有原生档位的 agent 交给它自己
- *      （applyToolPermissionDefault 已切过去），抢答会把 agent 会拦的危险命令当成已批准；
+ *    - 只看事实（`runtime.permissionLevelReached`），不看「agent 枚举里有没有这一档」：
+ *      Qoder 的 `bypass_permissions` 在枚举里，运行期 `set_config_option` 却一律 -32603；
+ *      按枚举判会当成已放行，用户继续每条点确认还不给提示；
  *    - 只影响「允许」侧：agent 自己的 deny 规则在发请求前就拦掉了，PiDeck 收不到该请求。
  *
  * 2. **`current_mode_update` 必须先落状态再进投影链**：投影器对它 no-op（没有可投影的 mode
  *    UI），错过这一步档位就永远停在旧值——只走标准 modes 的 agent（Gemini）尤其明显。
  */
-import { acpPermissionDelivery, hasNativeAcpPermissionLevel, isAcpAutoApproveLevel, resolveAcpPermissionAgent, resolveAcpToolPermissionLevel } from "../../shared/acpPermissionLevels";
+import { isAcpAutoApproveLevel, resolveAcpToolPermissionLevel } from "../../shared/acpPermissionLevels";
 import { agentEventTags } from "../../shared/ipc";
 import type { AcpConfigOptions } from "./AcpConfigOptions";
 import type { AcpConnection } from "./AcpConnection";
@@ -23,7 +23,7 @@ import type { AcpUpdatePipeline } from "./AcpUpdatePipeline";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import { AcpPermissionRequests } from "./AcpPermissionRequests";
 import type { AcpRpcNotification } from "./acpProtocol";
-import { acpPermissionAutoApprovedNotice, resolveAcpModeChannel } from "./acpToolConfig";
+import { acpPermissionAutoApprovedNotice } from "./acpToolConfig";
 
 export type AcpSessionPolicyDeps = {
 	/** 按 agentId 取 runtime（会话已停时返回 undefined）。 */
@@ -50,12 +50,9 @@ export class AcpSessionPolicy {
 				if (!runtime) return false;
 				const level = resolveAcpToolPermissionLevel(runtime.tool);
 				if (!level || !isAcpAutoApproveLevel(level)) return false;
-				const agent = resolveAcpPermissionAgent(runtime.tool);
-				if (acpPermissionDelivery(agent, level).kind === "unsupported") return false;
-				// 两种通道一起看：标准 modes 里已有该档的 agent（Gemini 的 yolo 走 session/set_mode）
-				// 能原生定档，不该被客户端抢答。
-				const channel = resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes);
-				return !hasNativeAcpPermissionLevel(channel?.option, level, agent);
+				// 只认事实：本会话是否真的停在所选档。枚举里有值 ≠ 能写进去（Qoder 运行期一律拒），
+				// 而真切过去了就不该抢答（agent 自己会拦的危险命令不能被当成已批准）。
+				return runtime.permissionLevelReached !== true;
 			},
 			onAutoApproved: ({ title }) => {
 				const runtime = this.deps.getRuntime(agentId);

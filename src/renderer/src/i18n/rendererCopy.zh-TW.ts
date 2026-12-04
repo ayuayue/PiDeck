@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 7f73931d9620a9f527addfd0c9127e54712b03066a1b6c3bae484d70a59b4e85（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 82eb688e2a24a263cb683a52dcb89b1d332a34372e175ef0d6b53b9f18979da7（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -362,6 +362,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.permissionLevelBypass": "全放行（agent 自己的禁止規則仍生效）",
 	"acp.permissionLevelDeliveryOption": "經配置項下發：{value}",
 	"acp.permissionLevelDeliveryFlag": "只能寫進啟動引數：{args}（下次新建會話生效）",
+	"acp.permissionLevelDeliveryFlagFallback": "也可以寫進啟動引數：{args}（下次新建會話生效）；不改引數則由 PiDeck 在審批時直接放行",
 	"acp.permissionLevelDeliveryAutoApprove": "該 CLI 不提供這一檔：PiDeck 在審批時直接放行",
 	"acp.permissionLevelDeliveryUnsupported": "該 CLI 不提供這一檔，選了也不會生效",
 	"acp.permissionLevelDeliveryUnverified": "未識別的 CLI：只有會話裡它自己的列舉能確認這一檔",

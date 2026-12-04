@@ -113,6 +113,14 @@ export type AcpAgentRuntime = {
 	/** session/set_config_option 串行链:并发的响应可能乱序,迟到的旧整表会回退
 	 *  configOptions 并推过期通知;排队发送使应用顺序=请求顺序。失败不阻塞后续。 */
 	configChain?: Promise<void>;
+	/**
+	 * 本次会话是否真的处在于工具级权限档上（undefined = 工具没配档位或尚未尝试）。
+	 *
+	 * 审批兜底只认这个事实，不认「agent 枚举里有没有这一档」：Qoder 的 bypass_permissions
+	 * 就在枚举里，运行期 set_config_option 却一律 -32603；按枚举判会把「其实没切过去」当成
+	 * 已放行，结果每次还是弹卡、又不给提示。
+	 */
+	permissionLevelReached?: boolean;
 };
 
 /** AcpAgentManager 的注入依赖（超时类字段供测试注入短值验证定时器路径）。 */

@@ -355,6 +355,7 @@ export const zhCN = {
 	"acp.permissionLevelBypass": "全放行（agent 自己的禁止规则仍生效）",
 	"acp.permissionLevelDeliveryOption": "经配置项下发：{value}",
 	"acp.permissionLevelDeliveryFlag": "只能写进启动参数：{args}（下次新建会话生效）",
+	"acp.permissionLevelDeliveryFlagFallback": "也可以写进启动参数：{args}（下次新建会话生效）；不改参数则由 PiDeck 在审批时直接放行",
 	"acp.permissionLevelDeliveryAutoApprove": "该 CLI 不提供这一档：PiDeck 在审批时直接放行",
 	"acp.permissionLevelDeliveryUnsupported": "该 CLI 不提供这一档，选了也不会生效",
 	"acp.permissionLevelDeliveryUnverified": "未识别的 CLI：只有会话里它自己的枚举能确认这一档",

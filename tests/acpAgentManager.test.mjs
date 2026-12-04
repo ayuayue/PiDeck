@@ -970,6 +970,44 @@ test("权限档:auto 不由客户端代答（未声明该档时照旧弹审批�
 	await manager.stop(tab.id);
 });
 
+test("权限档:枚举里有全放行值但 agent 拒写时仍由客户端兜底（Qoder 场景，以前会漏兜底）", async (t) => {
+	let promptSeen = false;
+	const qoderModes = () => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "accept_edits" }, { value: "auto" }, { value: "bypass_permissions" }] }];
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: qoderModes() };
+				// Qoder 1.1.80 实测：枚举里列了 bypass_permissions，运行期写一律 -32603
+				if (frame.method === "session/set_config_option") return { __error: true, code: -32603, message: "Internal error", data: { details: "unknown permission_mode: yolo" } };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [{ id: "qoder", name: "Qoder CLI", command: "qodercli", args: ["--acp"], enabled: true, permissionLevel: "bypass" }] },
+	);
+	const tab = await createAgent("qoder");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	// Qoder 的档位只能靠启动参数定档：运行期不发注定被拒的 RPC（发了也只是浪费一次往返）
+	assert.equal(cli.methodFrames("session/set_config_option").length, 0, "引擎已知这条必被拒，就别发");
+	await dispatchPermission(cli, 996, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => cli.frames.some((frame) => frame.id === 996 && frame.result), "客户端应当兜底放行");
+	assert.equal(cli.frames.find((frame) => frame.id === 996 && frame.result).result.outcome.optionId, "allow");
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0, "不得再弹卡");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 1);
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
 test("连接死亡:pending 审批全部 cancelled 结算,tab 转 error", async (t) => {
 	let promptSeen = false;
 	const { manager, events, createAgent, lastProc } = harness(t, {
@@ -2699,12 +2737,18 @@ test("set_mode:只有标准 modes 时改档走 session/set_mode，参数只有 s
 	assert.equal(options.length, 0, "modes-only 会话不伪造 configOptions");
 	assert.equal(manager.getSessionConfigOptions(tab.id), undefined);
 
-	// 已有原生全放行档（yolo）→ 客户端不再抢答，交回 agent 的原生档位语义
+	// 用户手动换到只放行编辑：会话已不在全放行档，客户端就该恢复代答审查
 	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
 	await waitFor(() => promptSeen, "prompt dispatched");
-	cli.writeFromCli({ jsonrpc: "2.0", id: 995, method: "session/request_permission", params: { sessionId: "sess-gemini", toolCall: { toolCallId: "call-995", title: "rm -rf build" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } });
+	cli.writeFromCli({ jsonrpc: "2.0", id: 995, method: "session/request_permission", params: { sessionId: "sess-gemini", toolCall: { toolCallId: "call-995", title: "rg -n foo src/" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } });
+	await waitFor(() => cli.frames.some((frame) => frame.id === 995 && frame.result), "换档后客户端应恢复代答审查");
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0);
+
+	// 再切回 yolo：会话真的回到全放行档后，就不该再抢答（交回 agent 的原生档位语义）
+	await manager.applyConfigOption(tab.id, "mode", "yolo");
+	cli.writeFromCli({ jsonrpc: "2.0", id: 996, method: "session/request_permission", params: { sessionId: "sess-gemini", toolCall: { toolCallId: "call-996", title: "rm -rf build" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } });
 	await waitFor(() => events.uiRequests.some((payload) => payload.method === "select"), "ui request raised");
-	assert.equal(cli.frames.filter((frame) => frame.id === 995 && frame.result).length, 0, "yolo 已在 agent 侧生效时客户端不得抢答");
+	assert.equal(cli.frames.filter((frame) => frame.id === 996 && frame.result).length, 0, "yolo 已在 agent 侧生效时客户端不得抢答");
 	void sendPromise;
 	await manager.stop(tab.id);
 });

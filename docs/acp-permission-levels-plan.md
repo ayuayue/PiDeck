@@ -143,6 +143,12 @@ export type AcpPermissionProfile = Partial<Record<AcpPermissionLevel, AcpPermiss
 - **收口（父会话）**：`AcpConfigOptions.applyToolPermissionDefault` 从「只兑现 bypass」泛化为「按声明表兑现任意 option 档」；`pinnedModeOptionId` 同步泛化
 - **语义收紧**：`isAcpAutoApproveLevel` 只认 `bypass`——`auto` 的语义是 agent 自行判定，客户端全放行会**超过用户所选**，未声明的 `auto` 一律报 `unsupported`
 
+**W3.1 — 兜底判据修正（2026-12-04，用户报的 Qoder 漏兜底 + 误导文案）** ✅ 已实施
+- 旧判据「agent 枚举里有没有这一档」是错的：Qoder 枚举里有 `bypass_permissions`，运行期写一律 `-32603`，于是勾全放行后客户端不兜底、用户继续每条点确认还没有提示。
+- 新判据「**本会话是否真的停在所选档**」：`applyToolPermissionDefault` 把结果写进 `runtime.permissionLevelReached`（true / false / undefined=未配），审批兜底只读它；手动换档（`applyConfigOption`）也刷新该事实——换成 `auto_edit` 就不再算已放行。
+- 文案修正：全放行档的 flag 路线改报「**也可以**写进启动参数；不改参数则由 PiDeck 在审批时直接放行」（`acp.permissionLevelDeliveryFlagFallback`），不再误导成「只能改参数、否则不生效」。
+- 回归：新增 Qoder 式用例（枚举有值 + 运行期拒写 → 必须兜底），并把 Gemini 用例改成「先换掉 yolo → 客户端恢复代答 → 再切回 → 停止抢答」。
+
 **W4 — 补齐账本（可选，需先采全）**
 - 剩余 agent 的握手采集 → 更新本文件 §2 表格 + 声明表
 
