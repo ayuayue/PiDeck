@@ -68,7 +68,6 @@ function pruneToastedFailureSets() {
 	if (toastedRetrySignatures.size > TOASTED_FAILURE_IDS_LIMIT) toastedRetrySignatures.clear();
 }
 
-
 /** 弹失败/重试/扩展错误 toast：标题与正文由 composeFailureNotice 统一收口。 */
 function showFailureToast(message: ChatMessage): void {
 	const notice = composeFailureNotice(message);
@@ -374,10 +373,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// Regroup the immutable snapshot as a whole so a slice boundary cannot create a new run;
 	// the cache keeps repeated snapshots cheap without weakening the grouping contract.
 	const runtimeHistoryMessages = surfaceCachedEntry?.source === "runtime" ? surfaceCachedEntry.history?.messages : undefined;
-	const groupedHistoryRuns = useMemo(
-		() => (runtimeHistoryMessages ? groupToolMessagesCached(runtimeHistoryMessages, { agentBusy: isTurnRunning }) : null),
-		[runtimeHistoryMessages, isTurnRunning],
-	);
+	const groupedHistoryRuns = useMemo(() => (runtimeHistoryMessages ? groupToolMessagesCached(runtimeHistoryMessages, { agentBusy: isTurnRunning }) : null), [runtimeHistoryMessages, isTurnRunning]);
 	// The window segment follows the same turn-level activity rule as history.
 	// DSH 已作答回显内联注入：应答时记录的锚点（最后一条消息 id）即提问阻塞的
 	// 工具调用位置，把回显合成为 ask_question 工具消息插在其后，走 pi _askCard
