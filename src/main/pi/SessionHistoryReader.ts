@@ -16,6 +16,7 @@ import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extrac
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
+import { validateCompleteIndexTable } from "./sessionIndexTableValidation";
 import { SessionDisplayPaging, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 
 export {
@@ -815,41 +816,15 @@ export class SessionHistoryReader {
 		if (!read) return null;
 		try {
 			const table = await read(hostPath, version);
-			if (!isRecord(table)) return null;
-			if (table.endsWithNewline === false) return null;
-			// 版本键必须与本次 stat 一致：sidecar 可能返回上一版文件（stat 与扫描之间文件又增长、
-			// 或 sidecar 自己的缓存新鲜度误判）。旧表会让分支树/历史少条目，而本函数的结果按
-			// 外层 stat 版本缓存，之后不再自愈；所以整份弃用，回退 TS 逐行重建（issue #553）。
-			// mtime 用 1ms 容差：两侧时间戳都来自同一次文件系统记录，但 Go float64 与 Node
-			// mtimeMs 的浮点换算不保证逐位相等；size 才是增长/截断的强判据。
-			if (table.size !== version.size || typeof table.mtimeMs !== "number" || Math.abs(table.mtimeMs - version.mtimeMs) >= 1) {
-				this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: table.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: table.mtimeMs });
-				return null;
-			}
-			const parsed = this.parseIndexTable(table, hostPath);
+			const parsed = await validateCompleteIndexTable(
+				table,
+				hostPath,
+				version,
+				SessionHistoryReader.BRANCH_PREVIEW_MAX_LINE_BYTES,
+				(value, path) => this.parseIndexTable(value, path),
+				(actual) => this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: actual.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: actual.mtimeMs }),
+			);
 			if (!parsed) return null;
-			let end = -1;
-			for (const entry of parsed.entries) {
-				if (!Number.isSafeInteger(entry.offset) || !Number.isSafeInteger(entry.byteLength) ||
-					entry.offset < 0 || entry.offset <= end || entry.byteLength <= 0) return null;
-				end = entry.offset + entry.byteLength;
-			}
-			// A matching stat is not enough: reject a cached prefix advertised as a full table.
-			// Trailing blank or unindexed lines are legal; let the streaming reader handle them.
-			const last = parsed.entries.at(-1);
-			if (!last || last.id !== parsed.lastEntryId || end !== version.size - 1) return null;
-			if (last.byteLength <= SessionHistoryReader.BRANCH_PREVIEW_MAX_LINE_BYTES) {
-				const handle = await open(hostPath, "r");
-				try {
-					const bytes = Buffer.allocUnsafe(last.byteLength + 1);
-					const { bytesRead } = await handle.read(bytes, 0, bytes.length, last.offset);
-					if (bytesRead !== bytes.length || bytes.at(-1) !== 10) return null;
-					const row: unknown = JSON.parse(bytes.toString("utf8"));
-					if (!isRecord(row) || row.id !== last.id || (row.parentId ?? null) !== last.parentId) return null;
-				} finally {
-					await handle.close();
-				}
-			}
 			return parsed;
 		} catch (error) {
 			this.deps.logger?.warn("session-history", "Sidecar index table unavailable", { hostPath, error: error instanceof Error ? error.message : String(error) });
