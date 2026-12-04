@@ -966,6 +966,10 @@ export type AppSettings = WebRemoteSettings & {
 	 * 新建会话握手成功后自动重放；session/load 恢复的会话不覆盖（agent 自己会恢复）。
 	 * **不含模型**（category=model/model_config 一律不记）：模型仍随 CLI/会话默认。
 	 * 删除工具时由 acp:tools-save 链路清理对应条目；值来自 agent 回传，入参仍按不可信消毒。
+	 *
+	 * **语义键 `permissionLevel`**（可选）：值为归一权限档（`read-only`/`ask`/`accept-edits`/`auto`/`bypass`），
+	 * 与 `toolId → optionId → 原始值` 并存——原始值表达「这家 CLI 上次选了哪个值」，语义键表达
+	 * 「我习惯哪一档」，换一家 agent 时后者仍可沿用。非法值在加载/更新边界丢弃（不拒绝整表）。
 	 */
 	acpToolConfigDefaults?: Record<string, Record<string, string | boolean>>;
 	/**

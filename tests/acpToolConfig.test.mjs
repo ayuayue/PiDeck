@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { sanitizeAcpTools, validateAcpTool, createAcpToolId, sanitizeAcpToolConfigDefaults, isRememberedAcpConfigOption, planAcpConfigReplay, withAcpConfigDefault, isAcpModeOption, findAcpModeOption, findAcpBypassModeValue } = loadTsCommonJs("src/main/acp/acpToolConfig.ts");
+const { sanitizeAcpTools, validateAcpTool, createAcpToolId, sanitizeAcpToolConfigDefaults, isRememberedAcpConfigOption, planAcpConfigReplay, withAcpConfigDefault, withAcpPermissionLevelDefault, ACP_PERMISSION_LEVEL_DEFAULTS_KEY, isAcpModeOption, findAcpModeOption, findAcpBypassModeValue } =
+	loadTsCommonJs("src/main/acp/acpToolConfig.ts");
 
 const validTool = { id: "t1", name: "Gemini CLI", command: "gemini", args: ["--acp"], enabled: true };
 
@@ -232,4 +233,74 @@ test("模式档：按 id/category 定位 mode 项，bypass 值按各家叫法识
 	);
 	assert.equal(findAcpBypassModeValue({ type: "select", options: [{ value: "plan", name: "Plan" }] }), undefined);
 	assert.equal(findAcpBypassModeValue(undefined), undefined);
+});
+
+test("权限档：permissionLevel 归一后的校验/消毒（旧 bypassPermissions 读兼容 + 幂等）", () => {
+	// 新字段只收五个归一档位；非全放行档不写旧布尔字段
+	const [ask] = sanitizeAcpTools([{ ...validTool, permissionLevel: "ask" }]);
+	assert.equal(ask.permissionLevel, "ask");
+	assert.equal("bypassPermissions" in ask, false, "非全放行档不得写旧布尔字段");
+
+	// 全放行档同时写旧布尔：审批自动放行、MCP 工具列表还只读这个字段
+	const [bypass] = sanitizeAcpTools([{ ...validTool, permissionLevel: "bypass" }]);
+	assert.equal(bypass.permissionLevel, "bypass");
+	assert.equal(bypass.bypassPermissions, true);
+
+	// 旧数据（升级前只有 bypassPermissions:true）读出来等价 permissionLevel:"bypass"
+	const [legacy] = sanitizeAcpTools([{ ...validTool, bypassPermissions: true }]);
+	assert.equal(legacy.permissionLevel, "bypass");
+	assert.equal(legacy.bypassPermissions, true);
+
+	// 新字段优先：用户从全放行改成询问时，残留的旧布尔不得把档位拉回去
+	const [downgraded] = sanitizeAcpTools([{ ...validTool, permissionLevel: "ask", bypassPermissions: true }]);
+	assert.equal(downgraded.permissionLevel, "ask");
+	assert.equal("bypassPermissions" in downgraded, false);
+
+	// 非法值丢弃（不拒绝整行）：yolo 不是归一档位，非布尔的旧字段也不算开关
+	const [junk] = sanitizeAcpTools([{ ...validTool, permissionLevel: "yolo", bypassPermissions: "yes" }]);
+	assert.equal("permissionLevel" in junk, false);
+	assert.equal("bypassPermissions" in junk, false);
+
+	// 迁移幂等：消毒结果再消毒一次收敛到同一状态（重跑/崩溃重来都一致）
+	const once = sanitizeAcpTools([
+		{ ...validTool, permissionLevel: "auto" },
+		{ id: "t2", name: "Legacy", command: "agy", bypassPermissions: true },
+	]);
+	const twice = sanitizeAcpTools(once);
+	assert.equal(JSON.stringify(twice), JSON.stringify(once));
+
+	// 表单校验走同一条归一链
+	const validated = validateAcpTool({ name: "Codex", command: "codex-acp", args: [], permissionLevel: "read-only" });
+	assert.equal(validated.ok, true);
+	assert.equal(validated.tool.permissionLevel, "read-only");
+	assert.equal("bypassPermissions" in validated.tool, false);
+	const legacyValidated = validateAcpTool({ name: "Claude", command: "npx", args: [], bypassPermissions: true });
+	assert.equal(legacyValidated.tool.permissionLevel, "bypass");
+	assert.equal(legacyValidated.tool.bypassPermissions, true);
+});
+
+test("记忆表语义键 permissionLevel：消毒只留归一档位，写入/清除幂等", () => {
+	const sanitized = sanitizeAcpToolConfigDefaults({
+		t1: { mode: "acceptEdits", [ACP_PERMISSION_LEVEL_DEFAULTS_KEY]: "accept-edits" },
+		t2: { [ACP_PERMISSION_LEVEL_DEFAULTS_KEY]: "yolo" },
+		t3: { [ACP_PERMISSION_LEVEL_DEFAULTS_KEY]: true },
+	});
+	// 语义键与原始 option 值并存；非法归一档/非字符串一律丢弃（不拒绝整表）
+	assert.equal(JSON.stringify(sanitized), JSON.stringify({ t1: { mode: "acceptEdits", permissionLevel: "accept-edits" } }));
+	assert.equal(JSON.stringify(sanitizeAcpToolConfigDefaults(sanitized)), JSON.stringify(sanitized), "消毒幂等");
+
+	const base = { t1: { mode: "acceptEdits" } };
+	const written = withAcpPermissionLevelDefault(base, "t1", "bypass");
+	assert.equal(JSON.stringify(written), JSON.stringify({ t1: { mode: "acceptEdits", permissionLevel: "bypass" } }));
+	assert.equal(JSON.stringify(base), JSON.stringify({ t1: { mode: "acceptEdits" } }), "写入不可变");
+	assert.equal(withAcpPermissionLevelDefault(written, "t1", "bypass"), undefined, "同值重复写入无变化");
+
+	// 「跟随 agent」= 删键，原始 option 记忆保留
+	const cleared = withAcpPermissionLevelDefault(written, "t1", undefined);
+	assert.equal(JSON.stringify(cleared), JSON.stringify({ t1: { mode: "acceptEdits" } }));
+	assert.equal(withAcpPermissionLevelDefault(cleared, "t1", undefined), undefined, "重复清除无变化");
+	assert.equal(withAcpPermissionLevelDefault(base, " ", "ask"), undefined, "工具 id 非法时不写入");
+
+	// 语义键不是真选项 id：重放必须跳过，否则会拿它去 set_config_option
+	assert.equal(JSON.stringify(planAcpConfigReplay([{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default" }], { permissionLevel: "bypass" })), "[]");
 });
