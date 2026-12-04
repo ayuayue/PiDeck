@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: e300c0aaf16b6f83b6edb3ce120fa9018e751cd00f118da07b1cb6e028e3f843（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 7f73931d9620a9f527addfd0c9127e54712b03066a1b6c3bae484d70a59b4e85（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -352,8 +352,19 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.commandReceiptNoOutput": "「{tool}」已執行原生命令 {command}（本回合沒有返回內容）",
 	"acp.imagesNotSupported": "{tool} 不支援圖片輸入，請移除圖片後重試",
 	"acp.authRequired": "「{tool}」未登入或憑據失效：請先在終端執行該 CLI 完成登入，再回到這裡重試",
-	"acp.bypassPermissionsLabel": "預設自動批准工具（Bypass 權限）",
-	"acp.bypassPermissionsHint": "握手後把權限模式切到該 CLI 自帶的 bypass 檔（如 Claude 的 bypassPermissions），恢復歷史會話時同樣生效；CLI 沒有這一檔時自動跳過，仍可在會話裡手動選擇",
+	"acp.permissionLevelLabel": "權限檔",
+	"acp.permissionLevelHint": "新建會話時按這一檔下發（恢復歷史會話同樣生效）；「跟隨 agent」表示不動它自己的預設檔。",
+	"acp.permissionLevelFollowAgent": "跟隨 agent",
+	"acp.permissionLevelReadOnly": "只讀（不執行工具）",
+	"acp.permissionLevelAsk": "詢問（每次都要你確認）",
+	"acp.permissionLevelAcceptEdits": "只放行編輯（命令仍會問）",
+	"acp.permissionLevelAuto": "自動（只對疑似危險動作問）",
+	"acp.permissionLevelBypass": "全放行（agent 自己的禁止規則仍生效）",
+	"acp.permissionLevelDeliveryOption": "經配置項下發：{value}",
+	"acp.permissionLevelDeliveryFlag": "只能寫進啟動引數：{args}（下次新建會話生效）",
+	"acp.permissionLevelDeliveryAutoApprove": "該 CLI 不提供這一檔：PiDeck 在審批時直接放行",
+	"acp.permissionLevelDeliveryUnsupported": "該 CLI 不提供這一檔，選了也不會生效",
+	"acp.permissionLevelDeliveryUnverified": "未識別的 CLI：只有會話裡它自己的列舉能確認這一檔",
 	"acp.configOptionRejected": "ACP 設定未生效（{option} → {value}）：{reason}。多數是該 CLI 版本的缺陷——可先升級 CLI；也可以把該模式寫進 設定 → ACP 工具 → 啟動引數（如 --permission-mode bypass_permissions），重開會話後即按該模式啟動",
 	"acp.additionalDirectoriesTitle": "附加根目錄",
 	"acp.additionalDirectoriesDesc": "每行一個絕對路徑。列表是該會話的完整範圍——留空表示只有會話所在目錄；改動後重開會話生效（僅對聲明瞭該能力的 ACP 工具下發）。",
@@ -1603,7 +1614,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	// 被拒绝的具体模型由调用方放在 message 里兜底展示。
 	"notice.modelPreferenceIgnored": "會話儲存的模型偏好未能應用（host 未接受該選擇），已沿用當前模型。請在模型選擇器重新選擇。",
 	"notice.permissionPreferenceIgnored": "會話儲存的權限預設未能應用（host 未確認生效），本次沿用 host 當前策略。請重新切換權限預設。",
-	"notice.acpBypassUnavailable": "「{tool}」沒有提供 bypass 模式檔（可選：{modes}），工具級「bypass 權限」對該 agent 不生效。請改用它的免確認啟動引數，或切換模式檔。",
+	"notice.acpPermissionsAutoApproved": "「{tool}」沒有 bypass 模式檔，本會話已按工具級「bypass 權限」自動放行全部審批（agent 自己的 deny 規則仍然生效）。",
 	"notice.subtreeArchiveLeftover": "父會話已歸檔，但有 {count} 個平鋪子會話檔案未能一併歸檔，仍留在原目錄（詳情見日誌）。",
 	"notice.subtreeDeleteLeftover": "父會話已刪除，但有 {count} 個平鋪子會話檔案未能一併刪除，仍在原位置（詳情見日誌）。",
 	"notice.acpAdditionalDirectoriesIgnored": "「{tool}」沒有宣告附加目錄能力，已配置的 {count} 個目錄不會下發。",

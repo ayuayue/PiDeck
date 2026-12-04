@@ -8,7 +8,7 @@
 import type { ChatMessage } from "../../shared/types/session";
 import type { AgentTab } from "../../shared/types/agent";
 import type { AcpConfigOption, AcpAgentCapabilities, AcpMcpServer, AcpRpcNotification, AcpSessionLoadResult, AcpSessionSetupResult } from "./acpProtocol";
-import { ACP_PROTOCOL_VERSION } from "./acpProtocol";
+import { ACP_PROTOCOL_VERSION, readAcpSessionModes } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import type { AcpConnection } from "./AcpConnection";
 import { initialAcpProjection, settleAcpTurn } from "./AcpEventProjector";
@@ -160,6 +160,10 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 	if (typeof setup.title === "string" && setup.title.trim()) runtime.title = setup.title.trim();
 	// configOptions 规范路径(取代旧 modes):模型/思考档/模式枚举,渲染层选择器数据源
 	runtime.configOptions = Array.isArray(setup.configOptions) ? setup.configOptions : runtime.configOptions;
+	// 标准 modes 单独存一份：Gemini CLI 只经它暴露权限档，改档必须走 session/set_mode
+	// （configOptions 里没有 mode 项时由 acpToolConfig.resolveAcpModeChannel 选中该通道）。
+	// 空枚举/脏帧当作没有：留着会让改档走错通道。
+	runtime.sessionModes = readAcpSessionModes(setup) ?? runtime.sessionModes;
 	await runtime.updateChain;
 	runtime.projection = settleAcpTurn(runtime.projection, "end_turn");
 }

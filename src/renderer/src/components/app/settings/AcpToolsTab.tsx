@@ -12,15 +12,19 @@ import { AcpPresetChips } from "./AcpPresetChips";
 import { SectionHeading } from "../../ui-shadcn/section-heading";
 import { Button } from "../../ui-shadcn/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../../ui-shadcn/collapsible";
-import { Checkbox } from "../../ui-shadcn/checkbox";
 import { Input } from "../../ui-shadcn/input";
 import { Textarea } from "../../ui-shadcn/textarea";
 import { ACP_STALL_TIMEOUT_DEFAULT_MS, ACP_STALL_TIMEOUT_SECONDS, ACP_TURN_TIMEOUT_DEFAULT_MS, ACP_TURN_TIMEOUT_MINUTES, acpStallTimeoutPatch, acpStallTimeoutText, acpTurnTimeoutPatch, acpTurnTimeoutText } from "./acpTimeoutInput";
 import { ACP_RETRY_BASE_DELAY_SECONDS, ACP_RETRY_DEFAULT_BASE_DELAY_MS, ACP_RETRY_DEFAULT_MAX_RETRIES, ACP_RETRY_MAX_RETRIES_RANGE, acpRetryBaseDelayPatch, acpRetryBaseDelayText, acpRetryMaxRetriesPatch, acpRetryMaxRetriesText } from "./acpRetryInput";
 import { cn } from "../../../lib/utils";
+import { resolveAcpToolPermissionLevel, type AcpPermissionLevel } from "../../../../../shared/acpPermissionLevels";
+import { AcpPermissionLevelField } from "./AcpPermissionLevelField";
 
-/** 草稿行 = IPC 输入形态:id 空表示新增行,保存时由主进程分配并返回;draftKey 是纯渲染用本地标识(React key/折叠态跟踪),不入盘。 */
-type AcpToolRow = { draftKey: string; id?: string; name: string; command: string; args: string[]; envText: string; bypassPermissions: boolean };
+/**
+ * 草稿行 = IPC 输入形态:id 空表示新增行,保存时由主进程分配并返回;draftKey 是纯渲染用本地标识(React key/折叠态跟踪),不入盘。
+ * permissionLevel 缺省 = 跟随 agent 自己的默认档(不写字段)。
+ */
+type AcpToolRow = { draftKey: string; id?: string; name: string; command: string; args: string[]; envText: string; permissionLevel?: AcpPermissionLevel };
 
 /** env 序列化:Record → 「KEY=VALUE」每行一条的编辑文本;顺序稳定保证脏标记确定。 */
 function envToText(env: Record<string, string> | undefined): string {
@@ -74,8 +78,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 	const makeRowKey = useCallback(() => `draft-${nextKeyRef.current++}`, []);
 	const [hydrated, setHydrated] = useState(false);
 	const [error, setError] = useState<string | undefined>();
-	// 总开关独立于弹框 draft:即时写盘(同 WebRemoteAccessSection 模式),变更重启生效。
-	// undefined = 尚未从主进程拉到(settings.get 异步),期间禁用开关防抖动。
+	// 总开关独立于弹框 draft:即时写盘(同 WebRemoteAccessSection 模式),变更重启生效；undefined 表示 settings.get 尚未返回期间禁用防抖动。
 	const [enabled, setEnabled] = useState<boolean | undefined>(undefined);
 
 	useEffect(() => {
@@ -112,13 +115,13 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 	// 挂载时以 atom 快照为初值;之后只经保存回写,弹窗开关不重复拉 IPC
 	useEffect(() => {
 		if (!hydrated) {
-			setRows(saved.map((tool) => ({ draftKey: makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), bypassPermissions: tool.bypassPermissions === true })));
+			setRows(saved.map((tool) => ({ draftKey: makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) })));
 			setHydrated(true);
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- 一次性初值同步,后续以保存回写为准
 	}, [hydrated]);
 
-	const dirty = useMemo(() => serializeRows(rows) !== serializeRows(saved.map((tool) => ({ id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), bypassPermissions: tool.bypassPermissions === true }))), [rows, saved]);
+	const dirty = useMemo(() => serializeRows(rows) !== serializeRows(saved.map((tool) => ({ id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) }))), [rows, saved]);
 	useEffect(() => {
 		props.onDirtyChange?.(dirty);
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- onDirtyChange 由弹框稳定传入,不参与比较
@@ -149,12 +152,11 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 	// 新增/预设预填的行自动展开:用户要填的字段直接可见,填完可手动收起。
 	const addRow = useCallback(() => {
 		const draftKey = makeRowKey();
-		setRows((current) => [...current, { draftKey, name: "", command: "", args: [], envText: "", bypassPermissions: false }]);
+		setRows((current) => [...current, { draftKey, name: "", command: "", args: [], envText: "" }]);
 		expandKey(draftKey);
 	}, [makeRowKey, expandKey]);
 
-	// 预设只是预填草稿行(名称/命令/参数可改),保存仍走统一校验链;
-	// 同命令同参的行已存在(草稿或已存)时提示,避免重复堆行。
+	// 预设只是预填草稿行(名称/命令/参数可改),保存仍走统一校验链;同命令同参的行已存在时提示避免重复堆行。
 	const addFromPreset = useCallback(
 		(preset: AcpToolPreset) => {
 			const already = rows.some((row) => row.command === preset.command && row.args.join(" ") === preset.args.join(" "));
@@ -164,8 +166,8 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 			}
 			setError(undefined);
 			const draftKey = makeRowKey();
-			// qoder 预设把 bypass 写进了启动参数，复选框不需要重复表达
-			setRows((current) => [...current, { draftKey, name: preset.name, command: preset.command, args: [...preset.args], envText: "", bypassPermissions: false }]);
+			// qoder 预设把 bypass 写进了启动参数，档位不重复表达（留空 = 跟随 agent 当前枚举）
+			setRows((current) => [...current, { draftKey, name: preset.name, command: preset.command, args: [...preset.args], envText: "" }]);
 			expandKey(draftKey);
 		},
 		[rows, makeRowKey, expandKey],
@@ -196,8 +198,8 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 			}
 			// id 缺省 = 新增行,由主进程分配;返回的规范化表同步回 atom(菜单立即可见)。
 			// draftKey 按位沿用:normalize 保序,收起态不因保存而重置。
-			const normalized = await desktopApi.acp.saveTools(rows.map((row) => ({ id: row.id, name: row.name, command: row.command, args: row.args, env: envFromText(row.envText), bypassPermissions: row.bypassPermissions })));
-			setRows(normalized.map((tool: AcpToolConfig, index: number) => ({ draftKey: rows[index]?.draftKey ?? makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), bypassPermissions: tool.bypassPermissions === true })));
+			const normalized = await desktopApi.acp.saveTools(rows.map((row) => ({ id: row.id, name: row.name, command: row.command, args: row.args, env: envFromText(row.envText), permissionLevel: row.permissionLevel })));
+			setRows(normalized.map((tool: AcpToolConfig, index: number) => ({ draftKey: rows[index]?.draftKey ?? makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) })));
 			setSaved(normalized);
 			return true;
 		} catch (cause) {
@@ -262,8 +264,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 											</Button>
 										</div>
 										<CollapsibleContent className="flex flex-col gap-2 px-3 pb-3">
-											{/* 字段一律带可见 label：此前只靠 placeholder，填了值之后就看不出这格是什么，
-											    标签用隐式关联（label 包裹控件）同时补上可访问名。 */}
+											{/* 字段一律带可见 label：此前只靠 placeholder，填了值之后就看不出这格是什么，标签用隐式关联同时补上可访问名。 */}
 											<div className="grid grid-cols-2 items-end gap-2">
 												<label className="flex min-w-0 flex-col gap-1">
 													<span className="text-micro text-muted-foreground">{t("acp.toolName")}</span>
@@ -288,15 +289,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 												<span className="text-micro text-muted-foreground">{t("acp.toolEnv")}</span>
 												<Textarea value={row.envText} rows={2} className="font-mono text-xs" spellCheck={false} onChange={(event) => patchRow(index, { envText: event.target.value })} />
 											</label>
-											{/* 逐工具开关：有的 CLI 不认启动参数（Claude 适配器只认 settings.json），
-									    只能握手后按它自己的 mode 枚举切，所以做成工具级配置而不是预设参数。 */}
-											<label className="flex items-start gap-2">
-												<Checkbox checked={row.bypassPermissions} onCheckedChange={(checked) => patchRow(index, { bypassPermissions: checked === true })} className="mt-0.5" />
-												<span className="flex min-w-0 flex-col gap-0.5">
-													<span className="text-micro text-muted-foreground">{t("acp.bypassPermissionsLabel")}</span>
-													<span className="text-micro text-muted-foreground/80">{t("acp.bypassPermissionsHint")}</span>
-												</span>
-											</label>
+											<AcpPermissionLevelField tool={row} value={row.permissionLevel} onChange={(level) => patchRow(index, { permissionLevel: level })} />
 										</CollapsibleContent>
 									</Collapsible>
 								);
@@ -318,8 +311,8 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 });
 
 /** 脏标记投影:参数顺序无关(重排行不算脏),字段稳定序列化即可;入参放宽到字段子集,已存表投影无需补 draftKey。 */
-function serializeRows(rows: Array<Pick<AcpToolRow, "id" | "name" | "command" | "args" | "envText" | "bypassPermissions">>): string {
-	return JSON.stringify(rows.map((row) => ({ id: row.id ?? "", name: row.name, command: row.command, args: [...row.args].sort(), envText: row.envText, bypassPermissions: row.bypassPermissions })));
+function serializeRows(rows: Array<Pick<AcpToolRow, "id" | "name" | "command" | "args" | "envText" | "permissionLevel">>): string {
+	return JSON.stringify(rows.map((row) => ({ id: row.id ?? "", name: row.name, command: row.command, args: [...row.args].sort(), envText: row.envText, permissionLevel: row.permissionLevel ?? "" })));
 }
 
 /**

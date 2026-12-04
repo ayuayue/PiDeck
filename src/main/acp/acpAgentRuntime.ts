@@ -8,7 +8,7 @@
 import type { ChildProcess } from "node:child_process";
 import type { AcpAgentInfo, AcpToolConfig } from "../../shared/types/acp";
 import type { AgentRuntimeState, AgentStatus, AgentTab, CreateAgentInput } from "../../shared/types/agent";
-import { ACP_PROTOCOL_VERSION, type AcpConfigOption } from "./acpProtocol";
+import { ACP_PROTOCOL_VERSION, type AcpConfigOption, type AcpSessionModeState } from "./acpProtocol";
 import type { AcpConnection } from "./AcpConnection";
 import type { AcpPermissionRequests } from "./AcpPermissionRequests";
 import { initialAcpProjection, type AcpProjectionState } from "./AcpEventProjector";
@@ -100,6 +100,13 @@ export type AcpAgentRuntime = {
 	/** session/new|load 与 set_config_option 返回的会话级配置(模型/思考档/模式)。
 	 *  渲染层按 category 渲染选择器;agent 不提供时恒 undefined(回退隐藏)。 */
 	configOptions?: AcpConfigOption[];
+	/**
+	 * session/new|load 回传的标准 `modes`（Gemini CLI 这类只经它暴露权限档的 agent）。
+	 * 只做两件事：给 `session/set_mode` 提供 modeId 枚举、存 agent 自报的 currentModeId。
+	 * 下发通道选择见 acpToolConfig.resolveAcpModeChannel：configOptions 里有 mode 项时优先它，
+	 * 本字段不参与渲染（无 UI，见 docs/acp-permission-levels-plan.md W2b）。
+	 */
+	sessionModes?: AcpSessionModeState;
 	/** session/update 串行链:投影→物化(异步落盘)→flush 必须按序完成,
 	 * 否则并发的物化回写会用旧 messages 快照覆盖后到的投影结果(图片/流式块丢失)。 */
 	updateChain: Promise<void>;

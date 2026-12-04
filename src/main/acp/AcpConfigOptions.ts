@@ -9,7 +9,8 @@
 import type { AgentTab } from "../../shared/types/agent";
 import type { AcpConfigOption } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
-import { acpBypassUnavailableNotice, acpConfigOptionValues, findAcpBypassModeValue, findAcpModeOption, isAcpBypassModeValue, isRememberedAcpConfigOption, planAcpConfigReplay, type AcpBypassUnavailableNotice } from "./acpToolConfig";
+import { acpConfigOptionValues, findAcpModeOption, isAcpBypassModeValue, isAcpModeOption, isRememberedAcpConfigOption, planAcpConfigReplay, resolveAcpModeChannel } from "./acpToolConfig";
+import { acpPermissionDelivery, findAcpModeValueForLevel, resolveAcpPermissionAgent, resolveAcpToolPermissionLevel, type AcpPermissionAgentId, type AcpPermissionLevel } from "../../shared/acpPermissionLevels";
 
 export type AcpConfigOptionsHost = {
 	/** 取 runtime（缺失时抛 "No ACP runtime: <id>"，与 manager 的公共契约一致）。 */
@@ -19,20 +20,72 @@ export type AcpConfigOptionsHost = {
 	onConfigOptionsChanged?: (tab: AgentTab, options: AcpConfigOption[]) => void;
 	rememberConfigOption?: (toolId: string, optionId: string, value: string | boolean) => void;
 	getToolConfigDefaults?: (toolId: string) => Record<string, string | boolean> | undefined;
-	/** 工具勾了 bypass、但它的模式枚举里没有 bypass 档（#556）：载荷见 acpToolConfig。 */
-	notifyBypassUnavailable?: (notice: AcpBypassUnavailableNotice) => void;
 	logger?: { info(channel: string, message: string, meta?: Record<string, unknown>): void; warn(channel: string, message: string, meta?: Record<string, unknown>): void };
 };
 
 export class AcpConfigOptions {
-	/** 已提示过「无 bypass 档」的工具：同一进程只提示一次，避免每次开会话都弹。 */
-	private readonly bypassUnavailableNotified = new Set<string>();
-
 	constructor(private readonly host: AcpConfigOptionsHost) {}
 
 	/** 下发配置选择并返回 agent 回传的完整 configOptions(规范:响应必带整表)。 */
 	async applyConfigOption(agentId: string, optionId: string, value: string | boolean): Promise<AcpConfigOption[]> {
+		const runtime = this.host.requireRuntime(agentId);
+		// modes-only 会话（Gemini CLI 这类）：档位只经 session/set_mode 下发。
+		// 两种都给的 agent（Kimi/MiMo）走 resolveAcpModeChannel 的 config_option 臂，不进这里。
+		if (isAcpModeOption({ id: optionId }) && resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes)?.transport === "set_mode") {
+			if (typeof value !== "string" || !value.trim()) throw new Error("session/set_mode requires a string modeId");
+			await this.enqueueSetMode(runtime, value);
+			return runtime.configOptions ?? [];
+		}
 		return this.enqueueConfigOption(agentId, optionId, value, true);
+	}
+
+	/**
+	 * 现档位落 runtime（`session/set_mode` 响应与 `current_mode_update` 通知的共用写点）。
+	 *
+	 * 两条状态（标准 modes 与 mode configOption）不互相推导，只由**最新事件**覆盖：
+	 * - `sessionModes.currentModeId` 永远跟着事件走（agent 没给 modes 但给了 mode configOption
+	 *   时惰性建一条空枚举——空枚举不会让 resolveAcpModeChannel 改选通道，见 acpSessionModesAsOption）；
+	 * - agent 同时给了 mode configOption 时把同一值镜像进它的 currentValue：configOption 是 UI
+	 *   唯一数据源，不镜像界面就会一直停在旧档；但只镜像该枚举里存在的值，否则 select 会显示
+	 *   一个选不中的值。两边冲突时后到的赢，没有优先级、也不回写。
+	 */
+	applyCurrentMode(runtime: AcpAgentRuntime, modeId: string | undefined): void {
+		if (typeof modeId !== "string" || !modeId.trim()) return;
+		const options = runtime.configOptions;
+		const mode = findAcpModeOption(options);
+		// 既没标准 modes 也没 mode configOption：这条事件与本会话无关，不凭空造状态。
+		if (!runtime.sessionModes && !mode) return;
+		runtime.sessionModes = { availableModes: runtime.sessionModes?.availableModes ?? [], currentModeId: modeId };
+		if (!options || !mode || mode.currentValue === modeId) return;
+		if (!acpConfigOptionValues(mode).includes(modeId)) return;
+		const next = options.map((option) => (option === mode ? { ...option, currentValue: modeId } : option));
+		runtime.configOptions = next;
+		// 与 config_option_update 同口径：catalog 重载中只落状态，不往渲染层推半截表。
+		if (!runtime.reloading) this.host.onConfigOptionsChanged?.(runtime.tab, next);
+	}
+
+	/** session/set_mode 与配置写入共享同一条串行链：交错下发会把档位写成更早的值。 */
+	private enqueueSetMode(runtime: AcpAgentRuntime, modeId: string): Promise<void> {
+		const previous = (runtime.configChain ?? Promise.resolve()).catch(() => undefined);
+		const operation = previous.then(() => this.performSetModeRequest(runtime, modeId));
+		runtime.configChain = operation.then(
+			() => undefined,
+			() => undefined,
+		);
+		return operation;
+	}
+
+	/**
+	 * 真正发出 session/set_mode（规范参数只有 sessionId + modeId，规范响应体为空）。
+	 * 档位变更的正规通知是 current_mode_update；响应里若带了 currentModeId（非规范，宽容读）
+	 * 就一并喂给 applyCurrentMode，后到者覆盖。
+	 */
+	private async performSetModeRequest(runtime: AcpAgentRuntime, modeId: string): Promise<void> {
+		if (!this.host.ownsRuntime(runtime)) throw new Error("ACP agent is not running");
+		const conn = runtime.conn;
+		if (!conn || conn.isClosed()) throw new Error("ACP agent is not running");
+		const result = (await conn.request("session/set_mode", { sessionId: runtime.acpSessionId, modeId }, 15_000)) as { currentModeId?: unknown } | null;
+		this.applyCurrentMode(runtime, typeof result?.currentModeId === "string" && result.currentModeId.trim() ? result.currentModeId : modeId);
 	}
 
 	/**
@@ -91,59 +144,63 @@ export class AcpConfigOptions {
 	}
 
 	/**
-	 * 工具级 bypass 权限：握手后在 agent 自己的 mode 枚举里挑 bypass 档下发。
+	 * 工具级归一权限档：握手后按声明表把它的取值下发到当前会话。
 	 *
 	 * 只能用运行期下发：Claude 适配器不读启动参数（初始模式只取 settings.json 的
-	 * permissions.defaultMode），Qoder 适配器则直接拒绝 set_config_option（见 #444 同类问题）。
-	 * 所以失败只记日志——某些 CLI 版本压根没有 bypass 档，不该因此开不了会话。
-	 * 启动参数已经定档（Qoder `--permission-mode`）时记忆重放会让路，见 pinnedBypassModeOptionId。
+	 * permissions.defaultMode），Qoder 适配器直接拒绝 set_config_option（见 #444 同类问题）。
+	 * 所以失败只记日志——某些 CLI 版本压根没有这一档，不该因此开不了会话。
+	 * 启动参数已经定档（Qoder `--permission-mode`）时记忆重放会让路，见 pinnedModeOptionId。
 	 *
 	 * session/load 恢复的会话也必须下发：agent 不持久化权限模式，load 回来的是新进程的默认档
 	 * （CodeBuddy/Claude 实测都是 auto），跳过这一步历史会话就从 full/bypass 掉回 auto。
-	 * 已处于 bypass 档时 currentValue 与目标值相等，自然不会重复下发。
+	 * 已处于目标档时 currentValue 与目标值相等，自然不会重复下发。
+	 *
+	 * 下发通道按 resolveAcpModeChannel 选：agent 声明了 mode configOption 走 set_config_option，
+	 * 只有标准 modes 的（Gemini CLI）走 session/set_mode——否则它的 yolo 永远发不出去。
 	 */
-	async applyBypassPermissionDefault(runtime: AcpAgentRuntime): Promise<void> {
-		if (runtime.tool.bypassPermissions !== true) return;
-		const mode = findAcpModeOption(runtime.configOptions);
-		if (!mode) return;
-		const bypass = findAcpBypassModeValue(mode);
-		if (!bypass) {
-			// #556：agy 这类 agent 只暴露 default / accept-edits / plan，勾了工具级 bypass 也是
-			// 空操作。静默不动会让用户以为已经放行（每次工具调用仍弹确认），必须明说一次。
-			this.notifyBypassUnavailableOnce(runtime, acpConfigOptionValues(mode));
-			return;
-		}
-		if (mode.currentValue === bypass) return;
+	async applyToolPermissionDefault(runtime: AcpAgentRuntime): Promise<void> {
+		const level = resolveAcpToolPermissionLevel(runtime.tool);
+		if (!level) return;
+		const agent = resolveAcpPermissionAgent(runtime.tool);
+		// 只有「agent 自己有这个档位」才由配置层下发：flag 档只能下次 spawn 生效（UI 已标注），
+		// client-auto-approve 由审批桥接在真正收到请求时代答，unsupported 则什么也不做。
+		if (acpPermissionDelivery(agent, level).kind !== "option") return;
+		const channel = resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes);
+		if (!channel) return;
+		const target = findAcpModeValueForLevel(channel.option, level, agent);
+		if (!target || channel.option.currentValue === target) return;
 		try {
-			await this.enqueueConfigOption(runtime.tab.id, mode.id, bypass, false);
+			if (channel.transport === "set_mode") await this.enqueueSetMode(runtime, target);
+			else await this.enqueueConfigOption(runtime.tab.id, channel.option.id, target, false);
 		} catch (error) {
-			// 记忆里不落这条：用户没主动选过，写进去会污染后续会话的默认值
-			this.host.logger?.warn("acp", `[${runtime.tool.name}] bypass permission mode rejected: ${error instanceof Error ? error.message : String(error)}`);
+			// 记忆里不落这条：用户没主动选过，写进去会污染后续会话的默认值。
+			// 也不阻断开会话——某些 CLI 版本没有这个档位，或附录只支持部分取值。
+			this.host.logger?.warn("acp", `[${runtime.tool.name}] permission level rejected: ${level}`, { error: error instanceof Error ? error.message : String(error) });
 		}
-	}
-
-	/** 「无 bypass 档」提示的一次性闸门：同工具只发一次，跨会话不重复打扰。 */
-	private notifyBypassUnavailableOnce(runtime: AcpAgentRuntime, availableModes: string[]): void {
-		const toolId = runtime.tool.id;
-		if (this.bypassUnavailableNotified.has(toolId)) return;
-		this.bypassUnavailableNotified.add(toolId);
-		this.host.notifyBypassUnavailable?.(acpBypassUnavailableNotice(runtime.tool.name, availableModes));
 	}
 
 	/**
-	 * 模式档已由启动参数定在 bypass 时的选项 id（记忆重放必须让路）。
+	 * 已定好的档位项 id（记忆重放必须让路）。
 	 *
-	 * Qoder 只能靠 `--permission-mode` 定档（运行期 set_config_option 回
-	 * -32603 unknown permission_mode: yolo），若这里不拦，重放记忆里的旧档位（如 auto）会把
-	 * 会话降回非 bypass，随后补设 bypass 又必然失败——新会话显示 Auto、重开（session/load
+	 * 两种情况：启动参数已经定档（Qoder 只能靠 `--permission-mode`，运行期 set_config_option
+	 * 回 -32603 unknown permission_mode: yolo），或本轮开机后我们已把配置档下发到位。若这里不拦，
+	 * 重放记忆里的旧档位（如 auto）会把会话降回非所选档——新会话显示 Auto、重开（session/load
 	 * 不重放）反而正常，正是这条链。
 	 */
-	private pinnedBypassModeOptionId(runtime: AcpAgentRuntime): string | undefined {
-		if (runtime.tool.bypassPermissions !== true) return undefined;
-		const mode = findAcpModeOption(runtime.configOptions);
-		if (!mode) return undefined;
-		const bypass = findAcpBypassModeValue(mode);
-		return bypass && mode.currentValue === bypass ? mode.id : undefined;
+	private pinnedModeOptionId(runtime: AcpAgentRuntime): string | undefined {
+		const level = resolveAcpToolPermissionLevel(runtime.tool);
+		if (!level) return undefined;
+		const agent = resolveAcpPermissionAgent(runtime.tool);
+		const channel = resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes);
+		if (!channel) return undefined;
+		const target = this.resolveLevelValue(channel, level, agent);
+		return target !== undefined && channel.option.currentValue === target ? channel.option.id : undefined;
+	}
+
+	/** 当前会话里某一档的实际取值（声明表优先，其次语义识别）；频道不适用/无法识别时 undefined。 */
+	private resolveLevelValue(channel: ReturnType<typeof resolveAcpModeChannel>, level: AcpPermissionLevel, agent: AcpPermissionAgentId): string | undefined {
+		if (!channel) return undefined;
+		return findAcpModeValueForLevel(channel.option, level, agent);
 	}
 
 	/**
@@ -157,7 +214,7 @@ export class AcpConfigOptions {
 	async replayToolConfigDefaults(runtime: AcpAgentRuntime): Promise<void> {
 		const defaults = this.host.getToolConfigDefaults?.(runtime.tool.id);
 		// 工具级 bypass 开关是「明确配置」：模式已是 bypass 时保住它，不让学来的上次选择覆盖。
-		const pinnedModeId = this.pinnedBypassModeOptionId(runtime);
+		const pinnedModeId = this.pinnedModeOptionId(runtime);
 		const mode = findAcpModeOption(runtime.configOptions);
 		// 恢复会话只补「当前还不是 bypass」的模式：agent 恢复出的已是 bypass（可能更强，如
 		// fullAccess）就保持不动——跨档重放会把它降成记忆里的弱档；非 bypass 记忆则一律不覆盖。
