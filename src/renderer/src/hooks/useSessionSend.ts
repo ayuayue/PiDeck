@@ -403,6 +403,8 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					},
 				],
 				source: "runtime" as const,
+				// The optimistic bubble does not change the host window or its cursors.
+				...(cacheEntry?.source === "runtime" ? { windowStart: cacheEntry.windowStart, cardCount: cacheEntry.cardCount, history: cacheEntry.history, windowStartFilePos: cacheEntry.windowStartFilePos } : {}),
 			});
 		};
 
