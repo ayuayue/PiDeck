@@ -10,6 +10,7 @@ import { acpToolsAtom } from "../../atoms/acp-atoms";
 import { Badge } from "../ui-shadcn/badge";
 import { PiTuiLogoMark, useBrandGlyph } from "../app/PiTuiLogo";
 import { resolveAcpToolBrand, type AcpToolBrand } from "./acpToolBrand";
+import { AcpBrandLogo } from "./acpBrandLogos";
 
 const SOURCE_LABELS: Record<SessionSource, string> = {
 	pi: t("sessionSource.pi"),
@@ -30,23 +31,23 @@ const SOURCE_TONES: Record<SessionSource, string> = {
 	pi: "border-[var(--color-identity-source-line)] text-[var(--color-identity-source)]  ",
 	codex: "border-[var(--color-identity-source-alt-line)] text-[var(--color-identity-source-alt)]  ",
 	claude: "border-warning/30 text-warning  ",
-	// opencode 官方品牌为黑白单色，不用品牌色（避免绿色观感）；中性灰随主题自适应
+	// opencode 官方品牌为黑白灰，边框走中性灰随主题自适应
 	opencode: "border-muted-foreground/40 text-muted-foreground",
 	// zcode（z.ai CLI）无公开品牌图形资源，用中性色 + 自绘 Z 标记，避免错误品牌色
 	zcode: "border-muted-foreground/40 text-muted-foreground",
-	// WorkBuddy 同无公开品牌 SVG，沿用中性色 + 自绘 W 字形标记（与 zcode 惯例一致）
+	// WorkBuddy 无随包品牌 SVG，沿用中性色 + 自绘 W 字形标记（与 zcode 惯例一致）
 	workbuddy: "border-muted-foreground/40 text-muted-foreground",
-	// CodeBuddy（腾讯）与 WorkBuddy 同无随包品牌 SVG：沿用中性色 + 自绘开口环 C（同 AcpToolBrand 的 codebuddy 字形）
+	// CodeBuddy（腾讯）采用官方圆形渐变标，徽标框走中性色
 	codebuddy: "border-muted-foreground/40 text-muted-foreground",
-	// Cursor 无随包品牌 SVG，用中性色 + 指针标记，避免误用第三方品牌色。
+	// Cursor 采用官方光标立方体 SVG，徽标框走中性色自适应
 	cursor: "border-muted-foreground/40 text-muted-foreground",
-	// Qoder 同样无随包品牌 SVG：自绘「Q」环形+尾笔标记，沿用中性色惯例（与 zcode/workbuddy 一致）。
+	// Qoder 采用官方绿+中性几何 Q 标，徽标框走中性色
 	qoder: "border-muted-foreground/40 text-muted-foreground",
-	// Kimi Code 无随包品牌 SVG：自绘「K」字形标记，沿用中性色惯例（与 zcode/workbuddy 一致）。
+	// Kimi Code 采用官方 K+蓝点标，徽标框走中性色
 	kimi: "border-muted-foreground/40 text-muted-foreground",
-	// Kimi Work（kimi-desktop 桌面版）同上，用「K+右上角标」区分桌面版，沿用中性色惯例。
+	// Kimi Work（kimi-desktop 桌面版）用「K+右上角标」区分桌面版，沿用中性色惯例。
 	kimiwork: "border-muted-foreground/40 text-muted-foreground",
-	// MinimaxCode（CLI）无随包品牌 SVG：自绘「M」字形标记，沿用中性色惯例。
+	// MinimaxCode（CLI）采用官方声波渐变标，徽标框走中性色
 	minimax: "border-muted-foreground/40 text-muted-foreground",
 };
 
@@ -60,33 +61,6 @@ type BrandKey = SessionSource | Extract<AcpToolBrand, "gemini" | "antigravity" |
 function BrandMark(props: { brand: BrandKey; className?: string }) {
 	const cls = props.className ?? "size-3.5";
 	// 品牌路径内联到渲染层，保证离线会话列表也能显示 Logo，不依赖远程图片或字体资源。
-	if (props.brand === "codex") {
-		return (
-			<svg viewBox="0 0 256 260" className={cls} aria-hidden="true" focusable="false">
-				<path
-					fill="currentColor"
-					d="M239.184 106.203a64.72 64.72 0 0 0-5.576-53.103C219.452 28.459 191 15.784 163.213 21.74A65.586 65.586 0 0 0 52.096 45.22a64.72 64.72 0 0 0-43.23 31.36c-14.31 24.602-11.061 55.634 8.033 76.74a64.67 64.67 0 0 0 5.525 53.102c14.174 24.65 42.644 37.324 70.446 31.36a64.72 64.72 0 0 0 48.754 21.744c28.481.025 53.714-18.361 62.414-45.481a64.77 64.77 0 0 0 43.229-31.36c14.137-24.558 10.875-55.423-8.083-76.483m-97.56 136.338a48.4 48.4 0 0 1-31.105-11.255l1.535-.87l51.67-29.825a8.6 8.6 0 0 0 4.247-7.367v-72.85l21.845 12.636c.218.111.37.32.409.563v60.367c-.056 26.818-21.783 48.545-48.601 48.601M37.158 197.93a48.35 48.35 0 0 1-5.781-32.589l1.534.921l51.722 29.826a8.34 8.34 0 0 0 8.441 0l63.181-36.425v25.221a.87.87 0 0 1-.358.665l-52.335 30.184c-23.257 13.398-52.97 5.431-66.404-17.803M23.549 85.38a48.5 48.5 0 0 1 25.58-21.333v61.39a8.29 8.29 0 0 0 4.195 7.316l62.874 36.272l-21.845 12.636a.82.82 0 0 1-.767 0L41.353 151.53c-23.211-13.454-31.171-43.144-17.804-66.405zm179.466 41.695l-63.08-36.63L161.73 77.86a.82.82 0 0 1 .768 0l52.233 30.184a48.6 48.6 0 0 1-7.316 87.635v-61.391a8.54 8.54 0 0 0-4.4-7.213m21.742-32.69l-1.535-.922l-51.619-30.081a8.39 8.39 0 0 0-8.492 0L99.98 99.808V74.587a.72.72 0 0 1 .307-.665l52.233-30.133a48.652 48.652 0 0 1 72.236 50.391zM88.061 139.097l-21.845-12.585a.87.87 0 0 1-.41-.614V65.685a48.652 48.652 0 0 1 79.757-37.346l-1.535.87l-51.67 29.825a8.6 8.6 0 0 0-4.246 7.367zm11.868-25.58L128.067 97.3l28.188 16.218v32.434l-28.086 16.218l-28.188-16.218z"
-				/>
-			</svg>
-		);
-	}
-
-	if (props.brand === "claude") {
-		return (
-			<svg viewBox="0 0 256 176" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="m147.487 0 70.081 175.78H256L185.919 0zM66.183 106.221l23.98-61.774 23.98 61.774zM70.07 0 0 175.78h39.18l14.33-36.914h73.308l14.328 36.914h39.179L110.255 0z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "opencode") {
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M22 24H2V0h20zM17 4.8H7v14.4h10z" />
-			</svg>
-		);
-	}
-
 	if (props.brand === "zcode") {
 		// z.ai ZCode 无公开品牌 SVG，用等宽「Z」字形作为可辨识标记；
 		// 与 opencode 一样走中性色，名称经 title/aria-label 保留。
@@ -106,39 +80,9 @@ function BrandMark(props: { brand: BrandKey; className?: string }) {
 		);
 	}
 
-	if (props.brand === "cursor") {
-		// Cursor 现行品牌是立方体 logomark（cursor.com/brand），不是鼠标指针。
-		// 三面等距立方体用 currentColor + 透明度，14px 徽章上仍能读出体积。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M12 2.2 20.8 7.2 12 12.2 3.2 7.2Z" />
-				<path fill="currentColor" opacity="0.66" d="M3.2 7.2 12 12.2V21.8L3.2 16.8Z" />
-				<path fill="currentColor" opacity="0.4" d="M12 12.2 20.8 7.2V16.8L12 21.8Z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "qoder") {
-		// 自绘「Q」：圆环（evenodd 挖空）+ 右下出环尾笔，14px 徽标上仍可辨认为字母 Q。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" fillRule="evenodd" d="M11 2a9 9 0 1 0 5.2 16.3l3.2 3.2 2.1-2.1-3.2-3.2A9 9 0 0 0 11 2Zm0 3.3a5.7 5.7 0 1 1 0 11.4 5.7 5.7 0 0 1 0-11.4Z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "kimi") {
-		// Kimi Code 无随包品牌 SVG，用等宽「K」字形作为可辨识标记（与 zcode 的 Z 同一惯例）。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M4 3h3.4v7.4L15.6 3h4.2l-9.2 8.4L20.4 21h-4.3l-7.2-7.2-1.5 1.4V21H4z" />
-			</svg>
-		);
-	}
-
 	if (props.brand === "kimiwork") {
-		// Kimi Work（kimi-desktop 桌面版）：同源「K」字形 + 右上角实心小方块（桌面应用角标意象），
-		// 与 Kimi Code 的 K 区分；沿用中性色惯例。
+		// Kimi Work（kimi-desktop 桌面版）：「K」字形 + 右上角实心小方块（桌面应用角标意象），
+		// 与 Kimi Code 区分；沿用中性色惯例。
 		return (
 			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
 				<path fill="currentColor" d="M3 3.6h3.4V11l8.2-7.4h4.2l-9.2 8.4L20 20.4h-4.3l-7.2-7.2-1.1 1V20.4H3z" />
@@ -147,96 +91,12 @@ function BrandMark(props: { brand: BrandKey; className?: string }) {
 		);
 	}
 
-	if (props.brand === "minimax") {
-		// MinimaxCode（CLI）：自绘「M」字形标记（无公开品牌 SVG），沿用中性色惯例（与 kimi/zcode 一致）。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M3 4h3.3l6.7 10.2L19.7 4H23v16h-3.4v-9.9L13.9 18h-1.8L6.4 10.1V20H3z" />
-			</svg>
-		);
+	if (props.brand === "pi") {
+		// pi 来源与后端标记共用入口，避免复制的旧 SVG 绕过 Logo 风格设置。
+		return <PiLogo className={cls} />;
 	}
 
-	if (props.brand === "mimo") {
-		// MiMo Code（小米）：自绘「M + 右上点」标记（无公开品牌 SVG），与 minimax 的 M 靠右上点区分。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M3 4h3.3l6.7 10.2L19.7 4H23v16h-3.4v-9.9L13.9 18h-1.8L6.4 10.1V20H3z" />
-				<path fill="currentColor" d="M17.6 1.1h3.9v3.9h-3.9z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "copilot") {
-		// GitHub Copilot CLI：自绘「机器人头 + 天线」标记（无随包品牌 SVG），沿用自绘惯例。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" fillRule="evenodd" d="M4 8h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2Zm3.4 4.4a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Zm9.2 0a1.7 1.7 0 1 0 0 3.4 1.7 1.7 0 0 0 0-3.4Z" />
-				<path fill="currentColor" d="M11.3 3h1.4v5h-1.4z" />
-				<path fill="currentColor" d="M12 .6a1.6 1.6 0 1 1 0 3.2 1.6 1.6 0 0 1 0-3.2Z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "kilo") {
-		// Kilo Code：自绘「K + 右下角块」标记（无随包品牌 SVG），与 kimi 的 K、kimiwork 的 K+右上块区分。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M3 3h3.2v6.2L14.4 3h4.1l-8.3 7.5L19 17h-4.3l-6.6-7-1.9 1.8V17H3z" />
-				<path fill="currentColor" d="M16.6 18.4h4.4v4.4h-4.4z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "cline") {
-		// Cline：自绘「方括号 C + 光标横条」标记，与 CodeBuddy 的圆环 C 区分。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M20.4 4.4H7.6a3.2 3.2 0 0 0-3.2 3.2v8.8a3.2 3.2 0 0 0 3.2 3.2h12.8v-3.2H8.6V7.6h11.8z" />
-				<path fill="currentColor" d="M11 10.6h6.8v2.8H11z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "antigravity") {
-		// 沿用离线单色字母标记，以「A」区分 Antigravity 与 Gemini。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" fillRule="evenodd" d="M10.2 3h3.6l8.1 18h-3.8l-1.6-3.8h-9L5.9 21H2.1L10.2 3Zm1.8 4.8-3.1 6.1h6.2L12 7.8Z" />
-			</svg>
-		);
-	}
-
-	// 以下三个品牌（Gemini / Qwen / CodeBuddy）没有随包官方 SVG，沿用 zcode/workbuddy 的自绘字母惯例。
-	if (props.brand === "gemini") {
-		// Gemini 四角星（sparkle）：等距尖角 + 内凹边，14px 上仍能认出是 Gemini 星。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" d="M12 2c.6 3.3 1.8 5.4 3.6 6.4 1 .55 2.3.9 3.9 1.1l2.5.3-2.5.3c-1.6.2-2.9.55-3.9 1.1-1.8 1-3 3.1-3.6 6.4-.6-3.3-1.8-5.4-3.6-6.4-1-.55-2.3-.9-3.9-1.1L2 9.8l2.5-.3c1.6-.2 2.9-.55 3.9-1.1C10.2 7.4 11.4 5.3 12 2Z" />
-				<path fill="currentColor" d="M18.6 15.4c.3 1.5.8 2.5 1.6 3 .5.25 1.05.4 1.8.5l-1.8.5c-.75.1-1.3.25-1.8.5-.8.5-1.3 1.5-1.6 3-.3-1.5-.8-2.5-1.6-3-.5-.25-1.05-.4-1.8-.5l1.8-.5c.75-.1 1.3-.25 1.8-.5.8-.5 1.3-1.5 1.6-3Z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "qwen") {
-		// Qwen Code：自绘「Q」字形（圆环 + 右下一笔出环），与 qoder 的 Q 区分在于尾笔走直线。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" fillRule="evenodd" d="M12 2.4a9.6 9.6 0 1 0 4.9 17.9l3 3 2.2-2.2-3-3A9.6 9.6 0 0 0 12 2.4Zm0 3.4a6.2 6.2 0 1 1 0 12.4 6.2 6.2 0 0 1 0-12.4Z" />
-			</svg>
-		);
-	}
-
-	if (props.brand === "codebuddy") {
-		// CodeBuddy（腾讯）：自绘「C」字形（等宽开口环），沿用中性色惯例。
-		return (
-			<svg viewBox="0 0 24 24" className={cls} aria-hidden="true" focusable="false">
-				<path fill="currentColor" fillRule="evenodd" d="M12 2a10 10 0 1 0 8.7 14.9l-3.3-1.7A6.3 6.3 0 1 1 17.4 8l3.3-1.7A10 10 0 0 0 12 2Z" />
-			</svg>
-		);
-	}
-
-	// pi 来源与后端标记共用入口，避免复制的旧 SVG 绕过 Logo 风格设置。
-	return <PiLogo className={cls} />;
+	return <AcpBrandLogo brand={props.brand} className={cls} />;
 }
 
 /**
