@@ -7115,6 +7115,8 @@ export const zhCN = {
 	"enhance.error.unavailable": "增强服务暂不可用，请稍后重试",
 	"settings.enhance.section": "提示词增强",
 	"settings.enhance.sectionDesc": "输入框 ✦ 按钮通过 pi SDK 改写草稿，不依赖 DSH。默认跟随会话模型；DSH 会话建议指定 pi 中可用的固定模型。",
+	"settings.enhance.showButton": "显示提示词增强按钮",
+	"settings.enhance.showButtonDesc": "关闭后隐藏输入框的 ✦ 按钮，保留模型和模板配置。与「外观 → 输入框功能显示」共用同一开关，点击设置页顶部「保存」后生效。",
 	"settings.enhance.modelMode": "增强模型",
 	"settings.enhance.modelModeDesc": "跟随会话模型，或固定用一个模型来改写提示词",
 	"settings.enhance.saveFailed": "保存失败，请重试",
