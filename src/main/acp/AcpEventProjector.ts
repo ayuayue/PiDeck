@@ -197,12 +197,26 @@ function trailingAssistantIndex(messages: ReadonlyArray<ChatMessage>): number | 
 	return last >= 0 && messages[last]?.role === "assistant" ? last : undefined;
 }
 
-export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSessionUpdate, agentId: string): AcpProjectionState {
+/**
+ * 思考段终点（本地计时）：ACP wire 每帧都不带时间戳（`_meta` 是各厂商开放命名空间，没有
+ * 可依赖的字段），所以思考区间只能在 chunk 到达时本地测量——起点 = 首帧 thought 到达时刻，
+ * 终点 = 思考之后第一个非思考事件（正文 / 工具卡 / 切段 / 回合结算，含 abort）到达的时刻。
+ *
+ * 不补这一步，渲染层只能回落到 `message.timestamp`（buildTurnDisplay / groupMessages 的兜底）：
+ * 它与 ACP 写入的 `thinkingStartedAt` 同值，两端相减恒为 0，用户看到「思考了 0ms」。
+ * pi（timestamp + durationMs）与 DSH（事件时间）两条链路各自都写好了区间，只有 ACP 缺这一段。
+ */
+function closeThinking(message: ChatMessage, now: number): ChatMessage {
+	if (message.thinkingStartedAt === undefined || message.thinkingEndedAt !== undefined) return message;
+	return { ...message, thinkingEndedAt: Math.max(message.thinkingStartedAt, now) };
+}
+
+export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSessionUpdate, agentId: string, now: number = Date.now()): AcpProjectionState {
 	const next: AcpProjectionState = { ...state, messages: state.messages, toolCardIndex: state.toolCardIndex, commands: state.commands, replayed: true, activeAssistantIndex: state.activeAssistantIndex, lastTouched: undefined };
 	switch (update.sessionUpdate) {
 		case "user_message_chunk": {
 			// 回放没有 prompt 响应作为轮次边界；下一条 user 消息收口上一轮 assistant。
-			const settled = settleAcpTurn(state, "end_turn");
+			const settled = settleAcpTurn(state, "end_turn", now);
 			next.activeAssistantIndex = undefined;
 			// 规范一次只携带一个 content block:同一 prompt 的文本+图片分多条 update 回放,
 			// 必须并回最后一条 user 消息,否则图文 prompt 恢复后被拆成多个气泡。
@@ -266,7 +280,11 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 			// 并回指针指向的旧消息，文本就会被渲染到工具卡上方，与 wire 到达顺序相反。
 			// 目标不是末条 → 旧段已被工具卡/用户消息隔开，必须在末尾新开一段。
 			if (targetIndex !== undefined && target !== undefined && target.role === "assistant" && targetIndex === state.messages.length - 1) {
-				const merged: ChatMessage = isThought ? { ...target, thinking: (target.thinking ?? "") + text, thinkingStartedAt: target.thinkingStartedAt ?? target.timestamp } : { ...target, text: target.text + text, ...(image ? { images: [...(target.images ?? []), image] } : {}) };
+				// 思考计时：起点取首帧 thought 的到达时刻（不用 message.timestamp——正文先到、思考后到时
+				// timestamp 会更早，区间会被拉长）；又有 thought 到达说明这一段思考仍在进行，清掉终点。
+				const merged: ChatMessage = isThought
+					? { ...target, thinking: (target.thinking ?? "") + text, thinkingStartedAt: target.thinkingStartedAt ?? now, thinkingEndedAt: undefined }
+					: { ...target, text: target.text + text, ...(image ? { images: [...(target.images ?? []), image] } : {}), ...(target.thinkingStartedAt !== undefined ? { thinkingEndedAt: target.thinkingEndedAt ?? now } : {}) };
 				// 并回「已 settle 的末尾消息」说明该回合其实还在续写：恢复流式态，等真正结束时再 settle；
 				// aborted/error 是终态，不因迟到 chunk 翻案。
 				const continued: ChatMessage = state.activeAssistantIndex === undefined && merged.stopReason !== "pending" && merged.stopReason !== "aborted" && merged.stopReason !== "error" ? { ...merged, stopReason: "pending" } : merged;
@@ -288,7 +306,8 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 				const previous = previousIndex !== undefined ? state.messages[previousIndex] : undefined;
 				const messages = [...state.messages];
 				if (previousIndex !== undefined && previous !== undefined && previous.role === "assistant" && previous.stopReason === "pending") {
-					messages[previousIndex] = { ...previous, stopReason: "toolUse" };
+					// 切段 = 旧段的思考已被正文/工具卡打断，思考区间就此收尾（否则永远停在 0ms）。
+					messages[previousIndex] = { ...closeThinking(previous, now), stopReason: "toolUse" };
 				}
 				const created: ChatMessage = {
 					id: nextMessageId(),
@@ -296,8 +315,8 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 					role: "assistant",
 					text: isThought ? "" : text,
 					...(image ? { images: [image] } : {}),
-					...(isThought ? { thinking: text, thinkingStartedAt: Date.now() } : {}),
-					timestamp: Date.now(),
+					...(isThought ? { thinking: text, thinkingStartedAt: now } : {}),
+					timestamp: now,
 					// 新段从流式态开始，回合结算（settleAcpTurn）再改写为真实终态。
 					stopReason: "pending",
 				};
@@ -318,6 +337,11 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 			const existing = cardIndex !== undefined ? state.messages[cardIndex] : undefined;
 			const { card, hiddenDiffs } = patchToolCard(existing?.role === "tool" ? existing : undefined, toolUpdate, agentId);
 			next.messages = [...state.messages];
+			// 思考后的第一张工具卡 = 这段思考的真实终点：工具卡落地后该 assistant 不再是末条，
+			// thought chunk 也不会再并回它（工具调用之间没有思考时，只能靠这里封口）。
+			const thinkingIndex = state.activeAssistantIndex ?? trailingAssistantIndex(state.messages);
+			const thinkingOwner = thinkingIndex !== undefined ? next.messages[thinkingIndex] : undefined;
+			if (thinkingIndex !== undefined && thinkingOwner?.role === "assistant") next.messages[thinkingIndex] = closeThinking(thinkingOwner, now);
 			const index = existing?.role === "tool" && cardIndex !== undefined ? cardIndex : next.messages.length;
 			next.messages[index] = card;
 			// 多文件补丁的其余文件：隐藏工具消息（时间线不渲染，文件聚合照常读取）。
@@ -375,13 +399,16 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 	}
 }
 
-/** session/prompt 结算(stopReason 回填 + 活动流式消息收口)。 */
-export function settleAcpTurn(state: AcpProjectionState, stopReason: AcpStopReason | "aborted" | "error"): AcpProjectionState {
+/** session/prompt 结算(stopReason 回填 + 活动流式消息收口 + 思考区间收尾)。
+ *
+ * 思考区间收尾与切段/工具卡同一判据（closeThinking）：回合结束时思考必然已经停了，
+ * abort 打断思考的场景同样按结算时刻封口——不然渲染层只能取 message.timestamp 兜底得 0ms。 */
+export function settleAcpTurn(state: AcpProjectionState, stopReason: AcpStopReason | "aborted" | "error", now: number = Date.now()): AcpProjectionState {
 	const active = state.activeAssistantIndex !== undefined ? state.messages[state.activeAssistantIndex] : undefined;
 	if (!active || state.activeAssistantIndex === undefined) return { ...state, activeAssistantIndex: undefined };
 	const reason = stopReason === "end_turn" || stopReason === "refusal" ? "stop" : stopReason === "max_tokens" || stopReason === "max_turn_requests" ? "length" : stopReason === "cancelled" || stopReason === "aborted" ? "aborted" : "error";
 	const messages = [...state.messages];
-	messages[state.activeAssistantIndex] = { ...active, stopReason: reason };
+	messages[state.activeAssistantIndex] = { ...closeThinking(active, now), stopReason: reason };
 	return { ...state, messages, activeAssistantIndex: undefined };
 }
 
