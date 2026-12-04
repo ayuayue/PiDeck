@@ -33,7 +33,8 @@ export type AcpRuntimeLifecycleHost = {
 	/** 握手播种用的内存快照读取口。 */
 	seedMessages(sessionId: string): ChatMessage[];
 	replayToolConfigDefaults(runtime: AcpAgentRuntime): Promise<void>;
-	applyBypassPermissionDefault(runtime: AcpAgentRuntime): Promise<void>;
+	/** 握手后下发工具级归一权限档（按声明表：option → 运行期写入；flag / 客户端放行 → 不在此层）。 */
+	applyToolPermissionDefault(runtime: AcpAgentRuntime): Promise<void>;
 	/** 会话期请求处理注册(session/request_permission 等)与连接关闭结算。 */
 	wireConnection(runtime: AcpAgentRuntime): void;
 	enqueueSessionUpdate(runtime: AcpAgentRuntime, notification: AcpRpcNotification): void;
@@ -126,8 +127,8 @@ export class AcpRuntimeLifecycle {
 		// 模型不在记忆范围(见 acpToolConfig.isRememberedAcpConfigOption)。单条失败只跳过,
 		// 不影响开会话。session/load 成功的恢复会话交给 agent 自己恢复状态。
 		await this.host.replayToolConfigDefaults(runtime);
-		// 放记忆重放之后：工具级开关是「明确配置」，优先级高于学来的上次选择
-		await this.host.applyBypassPermissionDefault(runtime);
+		// 放记忆重放之后：工具级权限档是「明确配置」，优先级高于学来的上次选择
+		await this.host.applyToolPermissionDefault(runtime);
 
 		this.host.wireConnection(runtime);
 		if (runtime.title && runtime.tab.deckSessionId) this.host.onTitleChanged?.(runtime.tab.deckSessionId, runtime.title);

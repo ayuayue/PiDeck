@@ -5,6 +5,7 @@
  * kimi acp / codex-acp …）驱动；PiDeck 是通用 ACP client。用户在设置里登记
  * CLI 工具（AcpToolConfig），会话记录用 acpToolId 引用。
  */
+import type { AcpPermissionLevel } from "../acpPermissionLevels";
 
 /** 用户登记的一个 ACP agent CLI 工具。 */
 export type AcpToolConfig = {
@@ -19,9 +20,18 @@ export type AcpToolConfig = {
 	/** 追加注入子进程的环境变量（如 codex-acp 需要 ZAI_CODING_KEY）；键名限 [A-Za-z0-9_]，值不落日志。 */
 	env?: Record<string, string>;
 	/**
-	 * 新会话自动切到 agent 自带的 bypass 权限档（Claude 的 bypassPermissions / Qoder 的 yolo 等）。
-	 * 只能在握手后下发：Claude 适配器不读启动参数（只认 settings.json 的 permissions.defaultMode），
-	 * Qoder 适配器又拒绝 set_config_option，故下发失败只记日志、不阻断开会话。
+	 * 工具级归一权限档（`read-only` / `ask` / `accept-edits` / `auto` / `bypass`）：新建会话握手后
+	 * 按 `acpPermissionLevels` 的声明表下发；缺省 = 跟随 agent 自己的默认档。
+	 *
+	 * 各家的值名/档数/下发手段都不一样（agy 的 accept-edits 只管编辑、codex 的 agent 是「Auto review」、
+	 * Qoder 只能靠启动参数定档），所以这里只存**归一档位**，原始值由声明表翻译，见 acpPermissionLevels。
+	 */
+	permissionLevel?: AcpPermissionLevel;
+	/**
+	 * 旧布尔开关（读兼容）：`true` 等价 `permissionLevel: "bypass"`，`acpToolPermissionFields` 在
+	 * 全放行档上继续写它，供尚未读 permissionLevel 的消费方（审批自动放行、MCP 列表）保持原行为。
+	 *
+	 * 新写入一律同时带 `permissionLevel`；本字段不再单独表达档位，读到 false/缺失不看它。
 	 */
 	bypassPermissions?: boolean;
 	/** 禁用后不出现在新建会话选择中；已建会话不受影响。 */
@@ -34,6 +44,8 @@ export type AcpToolInput = {
 	name: string;
 	command: string;
 	args: string[];
+	/** 归一权限档（缺省 = 跟随 agent）；旧布尔 `bypassPermissions` 仍被读兼容。 */
+	permissionLevel?: AcpPermissionLevel;
 	bypassPermissions?: boolean;
 	env?: Record<string, string>;
 };

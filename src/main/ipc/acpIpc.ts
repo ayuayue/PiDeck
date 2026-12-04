@@ -54,6 +54,7 @@ export function registerAcpIpc(deps: {
 				command: record.command,
 				args: record.args,
 				env: record.env,
+				permissionLevel: record.permissionLevel,
 				bypassPermissions: record.bypassPermissions,
 			},
 			settingsStore.get().acpTools ?? [],

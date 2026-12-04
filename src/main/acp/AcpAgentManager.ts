@@ -21,7 +21,7 @@ import type { SessionAgentGateway } from "../sessions/SessionRuntimeCoordinator"
 import type { PiLocator } from "../pi/PiLocator";
 import { type AcpConfigOption, type AcpMcpServer, type AcpSessionPromptResult, type AcpStopReason } from "./acpProtocol";
 import { AcpTimeoutError } from "./AcpConnection";
-import { AcpPermissionRequests } from "./AcpPermissionRequests";
+import { AcpSessionPolicy } from "./AcpSessionPolicy";
 import { acpPromptBlocks, appendAcpCommandReceipt, appendAcpUserPrompt, rollbackAcpUserPrompt, settleAcpTurn, upsertAcpRetryStatus } from "./AcpEventProjector";
 import { authRequiredDescriptor, localizeCreateFailure, promptTurnTimeoutDescriptor } from "./acpFailureDescriptors";
 import { buildAcpAgentRuntime, buildAgentRuntimeState, type AcpAgentRuntime } from "./acpAgentRuntime";
@@ -133,6 +133,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 	readonly capabilities: ReadonlySet<AgentGatewayCapability> = new Set<AgentGatewayCapability>(["getCommands"]);
 
 	private readonly runtimes = new Map<string, AcpAgentRuntime>();
+	private readonly acpPolicy = new AcpSessionPolicy({ getTimeoutMs: () => this.deps.permissionTimeoutMs, getLogger: () => this.deps.logger, getRuntime: (id) => this.runtimes.get(id), emit: (channel, payload) => this.emit(channel, payload) });
 	/** acpSessionId → 最近一次 flush 的消息快照（每会话 400 条 + LRU 会话数上限）：
 	 *  stop/升级强杀后 runtime 删除，重入会话时 readMessagesByAcpSessionId 的临时数据源。 */
 	private readonly messageSnapshots = new AcpMessageSnapshotStore();
@@ -180,22 +181,21 @@ export class AcpAgentManager implements SessionAgentGateway {
 			onConfigOptionsChanged: deps.onConfigOptionsChanged,
 			rememberConfigOption: deps.rememberConfigOption,
 			getToolConfigDefaults: deps.getToolConfigDefaults,
-			notifyBypassUnavailable: (notice) => this.emit(agentEventTags.agentsNotice, notice),
 			logger: deps.logger,
 		});
 		this.lifecycle = new AcpRuntimeLifecycle({
 			killProcess: (runtime) => this.killProcess(runtime),
 			recreatePermissions: (runtime, conn) => {
-				runtime.permissions = new AcpPermissionRequests(conn, (event) => this.emit(agentEventTags.agentsUiRequest, { agentId: runtime.tab.id, ...event }), deps.permissionTimeoutMs);
+				runtime.permissions = this.acpPolicy.permissionRequests(runtime.tab.id, conn);
 			},
 			restoreArchivedSnapshot: (acpSessionId) => this.restoreArchivedSnapshot(acpSessionId),
 			persistArchive: (runtime) => this.persistArchive(runtime),
 			seedMessages: (sessionId) => this.messageSnapshots.get(sessionId) ?? [],
 			replayToolConfigDefaults: (runtime) => this.configOptions.replayToolConfigDefaults(runtime),
-			applyBypassPermissionDefault: (runtime) => this.configOptions.applyBypassPermissionDefault(runtime),
+			applyToolPermissionDefault: (runtime) => this.configOptions.applyToolPermissionDefault(runtime),
 			onAdditionalDirectoriesIgnored: (toolName, count) => this.emit(agentEventTags.agentsNotice, acpAdditionalDirectoriesIgnoredNotice(toolName, count)),
 			wireConnection: (runtime) => this.lifecycle.wireConnection(runtime),
-			enqueueSessionUpdate: (runtime, notification) => this.updates.enqueueSessionUpdate(runtime, notification),
+			enqueueSessionUpdate: (runtime, notification) => this.acpPolicy.enqueueNotification(runtime, notification, this.updates, this.configOptions),
 			flushMessages: (runtime, immediate) => this.updates.flushMessages(runtime, immediate),
 			flushMessagesChunked: (runtime) => this.updates.flushMessagesChunked(runtime),
 			failPendingPermissions: (runtime) => this.failPendingPermissions(runtime),
@@ -323,7 +323,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			cwd,
 			proc,
 			conn,
-			permissions: new AcpPermissionRequests(conn, (event) => this.emit(agentEventTags.agentsUiRequest, { agentId, ...event }), this.deps.permissionTimeoutMs),
+			permissions: this.acpPolicy.permissionRequests(agentId, conn),
 		});
 		this.runtimes.set(agentId, runtime);
 		this.emit(agentEventTags.agentsState, this.list());
@@ -752,189 +752,3 @@ export class AcpAgentManager implements SessionAgentGateway {
 	}
 
 	/**
-	 * 收口渲染层可能残留的 running/starting：只在本端已确定没有活动回合时调用。
-	 * conn 还在 → 推 idle；连接已死 → 推 error（与 closed handler 同语义），并清回合定时器。
-	 */
-	private correctStaleRunningStatus(agentId: string, runtime: AcpAgentRuntime): void {
-		if (runtime.status !== "running" && runtime.status !== "starting") return;
-		this.turnWatchdog.clearTurnTimers(runtime);
-		runtime.turnActive = false;
-		runtime.status = runtime.conn && !runtime.conn.isClosed() ? "idle" : "error";
-		runtime.tab.status = runtime.status;
-		this.emit(agentEventTags.agentsState, this.list());
-		this.emitRuntimeState(agentId);
-	}
-
-	async stop(agentId: string): Promise<void> {
-		const runtime = this.runtimes.get(agentId);
-		if (!runtime) return;
-		// 停止是最后一个写盘窗口：进程即将被杀、runtime 即将删除，之后没有投影可写。
-		// 必须 await（退出路径 before-quit 会 await stopAll），否则最后一次写盘可能没落地。
-		await this.persistArchive(runtime);
-		runtime.status = "closed";
-		runtime.tab.status = "closed";
-		this.failPendingPermissions(runtime);
-		// 先摘除并推终态:stop()/abort 升级强杀都走这里,渲染层需要 closed 事件把会话从 running
-		// 收口(删除后的 list() 不再含该 agent,不会产生逐 agent 事件;用户主动停止另有
-		// coordinator 的 detach 事件,此推送与其幂等)。必须在有序停止之前,不能让 UI 干等。
-		this.emit(agentEventTags.agentsState, this.list());
-		this.runtimes.delete(agentId);
-		this.emit(agentEventTags.agentsState, this.list());
-		// 有序停止（#475）：关 stdin 给 CLI 跑 SessionEnd 钩子，宽限到点才强杀。
-		await this.shutdownProcess(runtime);
-	}
-
-	async stopAll(): Promise<void> {
-		// 并发而非串行：退出路径 before-quit 只有 5s 总预算，串行宽限会按 agent 数累加。
-		await Promise.all([...this.runtimes.keys()].map((agentId) => this.stop(agentId)));
-	}
-
-	async restart(agentId: string): Promise<AgentTab> {
-		const runtime = this.runtimes.get(agentId);
-		if (!runtime) throw new Error(`No ACP runtime: ${agentId}`);
-		const input: CreateAgentInput = {
-			projectId: runtime.tab.projectId,
-			title: runtime.tab.title,
-			deckSessionId: runtime.tab.deckSessionId,
-			backend: "acp",
-			agentPreset: runtime.tool.id,
-			// 无 loadSession 能力也要传 acpSessionId:握手制用本进程内快照播种投影保住显示连续性
-			// (agent 侧仍是新会话);传 undefined 会让 create 末尾的全量 flush 把可见历史抹空。
-			acpSessionId: runtime.acpSessionId || undefined,
-			noSession: runtime.tab.noSession,
-		};
-		await this.stop(agentId);
-		return this.create(input);
-	}
-
-	async sendUIResponse(agentId: string, requestId: string, response: SessionUiResponseInput["response"]): Promise<unknown> {
-		const runtime = this.runtimes.get(agentId);
-		if (!runtime?.permissions.respond(requestId, response)) return { accepted: false, reason: "no-pending-request" };
-		return { accepted: true };
-	}
-
-	notifyAskPending(agentId: string, sessionId: string, sessionTitle: string, question: string): void {
-		// 桌面通知出口由装配层注入（与 pi 同一份门控/toast）；开关关着时不占用每轮去重位。
-		if (!this.deps.notify?.askPending) return;
-		if (this.notifiedAskAgents.has(agentId)) return;
-		if (!this.deps.notify.askPending({ agentId, sessionId, sessionTitle, question })) return;
-		this.notifiedAskAgents.add(agentId);
-	}
-
-	/** 注册「本轮成功收口」监听器（桌宠 / 完成通知）；返回退订。 */
-	onAgentSettled(listener: (info: { agentId: string; title: string }) => void): () => void {
-		this.settledListeners.add(listener);
-		return () => {
-			this.settledListeners.delete(listener);
-		};
-	}
-
-	private notifyAgentSettled(agentId: string, title: string): void {
-		for (const listener of this.settledListeners) {
-			try {
-				listener({ agentId, title });
-			} catch {
-				// 订阅者失败不得影响会话收口
-			}
-		}
-	}
-
-	async getRuntimeState(agentId: string): Promise<AgentRuntimeState> {
-		const runtime = this.runtimes.get(agentId);
-		if (!runtime) throw new Error(`No ACP runtime: ${agentId}`);
-		return buildAgentRuntimeState(runtime);
-	}
-
-	async publishRuntimeState(agentId: string): Promise<void> {
-		if (this.runtimes.has(agentId)) this.emitRuntimeState(agentId);
-	}
-
-	async getAvailableModels(agentId: string): Promise<AvailableModel[]> {
-		// ACP v1 无模型枚举方法(各 CLI 自管模型);声明空目录,UI 走 agent 自身。
-		this.requireRuntime(agentId);
-		return [];
-	}
-
-	async listCommands(agentId: string): Promise<PiCommand[]> {
-		const runtime = this.runtimes.get(agentId);
-		return runtime?.projection.commands ?? [];
-	}
-
-	/** SessionAgentGateway.getCommands(可选能力 getCommands):available_commands_update 投影。 */
-	async getCommands(agentId: string): Promise<PiCommand[]> {
-		return this.listCommands(agentId);
-	}
-
-	// ── 内部 ───────────────────────────────────────────────────────────────
-
-	private requireRuntime(agentId: string): AcpAgentRuntime {
-		const runtime = this.runtimes.get(agentId);
-		if (!runtime) throw new Error(`No ACP runtime: ${agentId}`);
-		return runtime;
-	}
-
-	private async restoreArchivedSnapshot(acpSessionId: string | undefined): Promise<void> {
-		await restoreAcpArchivedSnapshot(this.messageSnapshots, this.deps.archive, acpSessionId);
-	}
-
-	private persistArchive(runtime: AcpAgentRuntime): Promise<void> {
-		return persistAcpArchive(this.deps.archive, runtime);
-	}
-
-	/**
-	 * 成功回合记账：session/prompt 响应的实验性 usage（Qoder 返回 input/output tokens）
-	 * 累计进会话 totals；TTFT/总耗时/TPS 用本地计时。空白回合会被回滚并报错，
-	 * 由调用方用 hasOutput 挡掉，不污染「最近一次回复」与命中率样本。
-	 */
-	private recordTurnMetrics(runtime: AcpAgentRuntime, result: AcpSessionPromptResult | undefined): void {
-		const endedAt = Date.now();
-		const usage = readAcpTurnUsage(result);
-		// TTFT 优先正文首字；纯思考回合（没有任何正文）回退思考首字——与 pi 的语义一致。
-		const perf = acpReplyPerf({ startedAt: runtime.turnStartedAt, firstTextAt: runtime.turnFirstTextAt ?? runtime.turnFirstThoughtAt, endedAt, usage });
-		if (perf) runtime.lastReplyPerf = { ...perf, at: endedAt };
-		runtime.usageTotals = accumulateAcpUsage(runtime.usageTotals, usage, perf ? { totalMs: perf.totalMs ?? 0, ttftMs: perf.ttftMs } : undefined);
-		runtime.turnStartedAt = undefined;
-		runtime.turnFirstTextAt = undefined;
-		runtime.turnFirstThoughtAt = undefined;
-	}
-
-	private emitRuntimeState(agentId: string): void {
-		const runtime = this.runtimes.get(agentId);
-		if (!runtime) return;
-		// runtime state 与 agentsState 同步推送：渲染层底栏状态依赖两个通道。
-		this.emit(agentEventTags.agentsState, this.list());
-		this.emit(agentEventTags.agentsRuntimeState, { agentId, state: buildAgentRuntimeState(runtime) });
-	}
-
-	/** 连接关闭/stop 时撤销全部审批并清在途工具集；RPC 回包与 timer 清理由权限 owner 配对。 */
-	private failPendingPermissions(runtime: AcpAgentRuntime): void {
-		runtime.permissions.cancelAll();
-		runtime.inFlightToolCalls.clear();
-	}
-
-	/**
-	 * abort 升级强杀出口：标记原因后走 stop() 同一路径（杀进程 → conn.close →
-	 * 在途 session/prompt 被拒 → sendPrompt catch 定向结算）。
-	 * cancelling 同步置位：强杀语义等价用户取消，不回滚用户消息。
-	 */
-	private forceStopRuntime(runtime: AcpAgentRuntime, reason: "abort_repeat" | "abort_no_response" | "stall"): void {
-		if (this.runtimes.get(runtime.tab.id) !== runtime) return;
-		this.turnWatchdog.clearTurnTimers(runtime);
-		runtime.cancelling = true;
-		runtime.escalatedStop = reason;
-		this.deps.logger?.warn("acp", `[${runtime.tool.name}] force-stopping wedged agent (${reason})`, { agentId: runtime.tab.id, acpSessionId: runtime.acpSessionId });
-		void this.stop(runtime.tab.id);
-	}
-
-	private killProcess(runtime: AcpAgentRuntime): void {
-		killAcpRuntimeProcess(runtime, this.turnWatchdog);
-	}
-
-	private async shutdownProcess(runtime: AcpAgentRuntime): Promise<void> {
-		await shutdownAcpRuntimeProcess(runtime, this.turnWatchdog, this.deps.gracefulExitMs);
-	}
-
-	private clearRuntimeTimers(runtime: AcpAgentRuntime): void {
-		clearAcpRuntimeTimers(runtime, this.turnWatchdog);
-	}
-}
