@@ -170,7 +170,9 @@ async function runCase(label, body) {
  * 只读真实会话，不打印任何会话正文。
  */
 async function realCase() {
-	const roots = [path.join(os.homedir(), ".pi", "agent", "sessions")];
+	// --root=<dir> 覆盖扫描根：外部复跑时指到别处的会话目录，也用来验证 SKIP 路径。
+	const rootArg = process.argv.find((arg) => arg.startsWith("--root="));
+	const roots = [rootArg ? rootArg.slice("--root=".length) : path.join(os.homedir(), ".pi", "agent", "sessions")];
 	const files = [];
 	const walk = (dir, depth) => {
 		if (files.length >= 200 || depth < 0) return;
@@ -194,8 +196,10 @@ async function realCase() {
 	};
 	for (const root of roots) walk(root, 6);
 	if (files.length === 0) {
-		console.log("verify-search-index --real: 没有可读的会话文件（" + roots[0] + "）");
-		process.exit(2);
+		// 没有真实数据是正常情形（新机器/CI），不是判据失败：明确打印 SKIP，
+		// 既不静默跳过，也不让 fixture 判据连带变红。
+		console.log("verify-search-index --real: SKIP 没有可读的会话文件（" + roots[0] + "）");
+		return;
 	}
 	const pick = (text) => {
 		const flat = String(text).replace(/\s+/g, " ").trim();
