@@ -120,30 +120,30 @@ test.describe("real session replay", () => {
 		const firstScreenMs = Date.now() - openedAt;
 		console.log("real replay: rows=" + rows.length + " firstScreenMs=" + firstScreenMs);
 
-		// 回看真实历史：用滚轮向上（模拟用户翻旧账），第一条 user 消息必须能到达并停在视口里。
-		// 真实会话有 267 行、含 18 个刻度项；这里验的是「长历史在真实数据上能补页并落位」，
-		// 比在构造 fixture 上跳目标更接近用户说的「运行时跳转」。
+		// 顶端入口项 → 大纲面板 → 跳到第 1 轮（真实会话的完整跳转链路）。
+		// 会话已全部加载（windowStart === 0）时入口项的 label 是「大纲」，带「更早 N 条」时
+		// 同样打开面板；两种形态都点第一根。
 		const tickSelector = '.outline-hover [data-slot="preview-rail-item"]';
+		const firstTickLabel = await window.locator(tickSelector).first().getAttribute("aria-label");
+		console.log("real replay first tick:", firstTickLabel);
 		const tickCount = await window.locator(tickSelector).count();
 		console.log("real replay ticks=" + tickCount);
-		// 滚轮向上必须真的能让视图往上走（真实数据上滚动链没被内部 scroller 吃掉）。
-		// 注意：这里**不**断言「能到达第 1 轮」——真实会话有窗口上限，滚到窗口起点就停，
-		// 那是产品行为不是 bug；「跳到第 1 轮」的判据留在构造 fixture 的 spec 里。
-		const scrollStartedAt = Date.now();
-		const box = await timeline.boundingBox();
-		if (!box) throw new Error("timeline has no box");
-		await window.mouse.move(box.x + box.width / 2, box.y + box.height * 0.4);
-		const startTop = await timeline.evaluate((node) => node.scrollTop);
-		for (let step = 0; step < 6; step++) {
-			await window.mouse.wheel(0, -4000);
-			await window.waitForTimeout(120);
-		}
-		await window.waitForTimeout(600);
-		const endTop = await timeline.evaluate((node) => node.scrollTop);
-		const scrollMs = Date.now() - scrollStartedAt;
-		console.log("real replay: scrollTop " + Math.round(startTop) + " -> " + Math.round(endTop) + " in " + scrollMs + "ms");
-		expect(endTop, "真实会话里滚轮向上必须真的滚得动").toBeLessThan(startTop);
-		const scrollBudget = Number(process.env.REAL_REPLAY_SCROLL_BUDGET_MS ?? 20_000);
-		expect(scrollMs, "回滚操作本身不得卡住（否则就是卡，不是滚）").toBeLessThanOrEqual(scrollBudget);
+		const jumpStartedAt = Date.now();
+		await window.locator(tickSelector).first().click();
+		const panel = window.locator(".session-outline-panel");
+		// 本修复的直接判据：这段真实会话（用户提问 15 条 ≤ RAIL_RECENT_TICK_ITEMS）原本
+		// 首根刻度是消息、点它只跳转，**面板根本打不开**；现在顶端恒有入口项。
+		await expect(panel, "点顶端入口项必须能打开大纲面板（这段会话没有「更早」占位项）").toBeVisible({ timeout: 20_000 });
+		const beforeJumpTop = await timeline.evaluate((node) => node.scrollTop);
+		await panel.locator("input").fill("1");
+		await panel.locator("input").press("Enter");
+		await expect(panel).toHaveCount(0);
+		// 跳到更早的某个命中：视图必须真的往上走（具体落到哪一条由真实数据决定，
+		// 「命中第 1 轮且可见」的判据留在构造 fixture 的 spec 里）。
+		await expect.poll(async () => timeline.evaluate((node) => node.scrollTop), { timeout: 60_000, intervals: [200, 400, 800] }).toBeLessThan(beforeJumpTop);
+		const jumpMs = Date.now() - jumpStartedAt;
+		console.log("real replay: jumpMs=" + jumpMs + " top " + Math.round(beforeJumpTop) + " -> " + Math.round(await timeline.evaluate((node) => node.scrollTop)));
+		const jumpBudget = Number(process.env.REAL_REPLAY_JUMP_BUDGET_MS ?? 30_000);
+		expect(jumpMs, "真实会话里「点入口 → 面板 → 跳转」必须在预算内").toBeLessThanOrEqual(jumpBudget);
 	});
 });

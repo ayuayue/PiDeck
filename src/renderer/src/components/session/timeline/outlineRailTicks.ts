@@ -85,6 +85,10 @@ export function planRailItemSize(total: number, availableHeight: number, fallbac
 	return Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted));
 }
 
+/** 「打开大纲面板」入口项的 id：会话已全部加载（没有「更早」可标）时顶端的入口项。 */
+export const OUTLINE_OPEN_PANEL_ID = "outline-open-panel";
+
+/** 顶端「上面还有更早的」占位项 id：点击它打开面板，不走消息跳转。 */
 export const OUTLINE_WINDOW_HEAD_ID = "outline-window-head";
 
 /**
