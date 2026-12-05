@@ -422,3 +422,69 @@ func TestAsciiLowerTo(t *testing.T) {
 		t.Fatalf("asciiLowerTo: %q", out)
 	}
 }
+
+// ── context_edit：索引必须与时间线同一套语义 ────────────────────────────────
+//
+// 侧栏搜索命中后直接跳到时间线。时间线已应用 context_edit（移除的不显示、
+// 改写的显示新正文）。索引若不一致，就会出现「搜到了、点进去没有这条」。
+
+func contextEditExclude(id, targetID string) string {
+	return fmt.Sprintf(`{"type":"context_edit","id":%q,"timestamp":"2026-01-01T00:00:05.000Z","targetId":%q,"replacement":null}`, id, targetID)
+}
+
+func contextEditReplace(id, targetID, text string) string {
+	return fmt.Sprintf(`{"type":"context_edit","id":%q,"timestamp":"2026-01-01T00:00:05.000Z","targetId":%q,"replacement":{"content":%s}}`, id, targetID, quoteJSON(text))
+}
+
+func TestContextEditExcludedEntryLeavesCorpus(t *testing.T) {
+	fx := newFixture(t)
+	fx.writeSession("", userMsg("u1", "保留这句KeepMark"), assistantMsg("a1", "即将删除GoneMark"), contextEditExclude("e1", "a1"))
+	fx.boot()
+	if r := fx.indexer.Search("GoneMark", 10, 3); r.TotalHitSessions != 0 {
+		t.Fatalf("被移除的消息仍可搜到（点进去时间线没有这条）: %+v", r)
+	}
+	if r := fx.indexer.Search("KeepMark", 10, 3); r.TotalHitSessions != 1 {
+		t.Fatalf("同文件的保留消息被误删: %+v", r)
+	}
+}
+
+func TestContextEditReplacedEntryIndexesNewText(t *testing.T) {
+	fx := newFixture(t)
+	fx.writeSession("", assistantMsg("a1", "旧正文OldMark"), contextEditReplace("e1", "a1", "新正文NewMark"))
+	fx.boot()
+	if r := fx.indexer.Search("NewMark", 10, 3); r.TotalHitSessions != 1 {
+		t.Fatalf("改写后的正文没有入索引: %+v", r)
+	}
+	if r := fx.indexer.Search("OldMark", 10, 3); r.TotalHitSessions != 0 {
+		t.Fatalf("已被改写的旧正文仍可搜到（点进去界面显示的是新正文）: %+v", r)
+	}
+}
+
+func TestContextEditAppendedAfterIndexRebuilds(t *testing.T) {
+	fx := newFixture(t)
+	path := fx.writeSession("", userMsg("u1", "保留句StayMark"), assistantMsg("a1", "随后删除LateGone"))
+	fx.boot()
+	if r := fx.indexer.Search("LateGone", 10, 3); r.TotalHitSessions != 1 {
+		t.Fatalf("前置条件不成立：删除前应可搜到: %+v", r)
+	}
+	// 增量路径：只追加 context_edit，文件不变小；语料无法就地删改，必须整文件重建。
+	fx.appendLine(path, contextEditExclude("e1", "a1"))
+	if _, err := fx.indexer.Refresh(func(done, total int) {}); err != nil {
+		t.Fatal(err)
+	}
+	if r := fx.indexer.Search("LateGone", 10, 3); r.TotalHitSessions != 0 {
+		t.Fatalf("追加 context_edit 后仍可搜到被删消息: %+v", r)
+	}
+	if r := fx.indexer.Search("StayMark", 10, 3); r.TotalHitSessions != 1 {
+		t.Fatalf("重建把同文件的保留消息也丢了: %+v", r)
+	}
+}
+
+func TestContextEditWithoutTargetIsIgnored(t *testing.T) {
+	fx := newFixture(t)
+	fx.writeSession("", assistantMsg("a1", "缺 targetKeepText"), `{"type":"context_edit","id":"e1","timestamp":"2026-01-01T00:00:05.000Z","replacement":null}`)
+	fx.boot()
+	if r := fx.indexer.Search("缺 targetKeepText", 10, 3); r.TotalHitSessions != 1 {
+		t.Fatalf("畸形 context_edit（无 targetId）不应把内容移出索引: %+v", r)
+	}
+}
