@@ -98,5 +98,25 @@ test.describe("command palette content hit jumps to the matched row", () => {
 		const secondOffset = await offsetOf();
 		expect(firstOffset, "目标行必须可定位").not.toBeNull();
 		expect(Math.abs((secondOffset ?? Infinity) - (firstOffset ?? 0)), `重复点击后落位漂移：${firstOffset} -> ${secondOffset}`).toBeLessThanOrEqual(2);
+
+		// 滚轮滚到顶后 1.5s 内不得被拉回（视图自漂移的回归）。
+		// 诚实边界（2026-12 实测）：把 `setPendingJump(undefined)` 注释掉，本断言**仍然绿**——
+		// 因为滚轮不触发 jump effect 重跑，所以它并不是「残留跳转状态」的判据；
+		// 残留状态的可证伪场景（切走会话再回来 / 收到新消息后仍被拉走）尚未覆盖，见 Notes。
+		// 位置必须仍然在顶部。残留的 pendingJump 会在后续 effect 重跑时把视图再拉回
+		// 命中处——用户看到的就是「我没动它，它自己跳了」。
+		// 注：直接赋 scrollTop 会被滚动引擎的同步逻辑立刻覆盖，测的就不是用户行为。
+		const box = await timeline.boundingBox();
+		if (!box) throw new Error("timeline has no box");
+		await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+		for (let step = 0; step < 12; step++) {
+			await window.mouse.wheel(0, -4000);
+			await window.waitForTimeout(60);
+		}
+		const topBefore = await timeline.evaluate((node) => Math.round(node.scrollTop));
+		await window.waitForTimeout(1500);
+		const restingTop = await timeline.evaluate((node) => Math.round(node.scrollTop));
+		expect(topBefore, "前置条件：滚轮应能把视图带到顶部").toBeLessThanOrEqual(2);
+		expect(restingTop, `跳转状态残留把视图迟到地拉了回来（${topBefore} -> ${restingTop}）`).toBeLessThanOrEqual(2);
 	});
 });
