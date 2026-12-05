@@ -322,8 +322,10 @@ export const prependSessionHistoryPageAtom = atom(
 		const replaceWindow = Boolean(input.replace) && current.revision === input.expectedRevision;
 		// 续页的连续性由游标保证（current.history.nextBefore === input.before），不用 revision：
 		// 运行时每批流式消息都 +1，严格相等会把所有在途翻页与跳转补页丢掉 —— 用户看到的是
-		// 「运行时点刻度/查找不跳，停在末尾」。首屏页没有游标可比，仍按 revision 判。
-		if (!input.replace && !current.history && current.revision !== input.expectedRevision) return false;
+		// 「运行时点刻度/查找不跳，停在末尾」。首屏页改按窗口起点判（见下一条检查）。
+		// 没有历史前缀时：有游标可比就按游标判（后面那条 windowStart 相等检查），
+		// 只有「游标缺省」才退回代数判 —— 否则流式期间首屏页同样会被全丢掉。
+		if (!input.replace && !current.history && input.before === undefined && current.revision !== input.expectedRevision) return false;
 		if (!input.replace && current.history && current.history.nextBefore !== input.before) return false;
 		// 首屏游标必须和生产它的坐标空间一致：DSH/磁盘回退使用文件或远端序号，
 		// ACP 没有文件游标才使用 runtime 数组的 windowStart。混用会让有效页在

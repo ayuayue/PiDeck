@@ -1640,6 +1640,61 @@ test("runtime history accepts the first page at the DSH sequence boundary", () =
 	assert.equal(entry().history.nextBefore, 120);
 });
 
+test("first runtime page survives a revision drift when its window cursor is unchanged", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-first-page-revision-drift";
+	const push = () =>
+		store.set(atoms.applySessionRuntimeEventAtom, {
+			sessionId,
+			agentId: "agent-a",
+			runtimeGeneration: 1,
+			sourceChannel: "agents:message",
+			payload: { agentId: "agent-a", windowStart: 0, windowStartFilePos: 240, totalLength: 400, messages: [{ id: "tail", role: "user", text: "tail" }] },
+		});
+	push();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	// 流式又推进一批：窗口起点没变（240），只是代数 +1。
+	push();
+	assert.equal(
+		store.set(atoms.prependSessionHistoryPageAtom, {
+			sessionId,
+			expectedRevision: entry().revision - 1,
+			before: 240,
+			page: { messages: [{ id: "older", role: "user", text: "older" }], total: 400, nextBefore: 40 },
+		}),
+		true,
+		"窗口起点没变，页就是接得上的：代数漂移不该拒绝它",
+	);
+});
+test("first runtime page keeps the strict window cursor: a drifted request would leave a hole", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-first-page-drift";
+	const push = (windowStartFilePos) =>
+		store.set(atoms.applySessionRuntimeEventAtom, {
+			sessionId,
+			agentId: "agent-a",
+			runtimeGeneration: 1,
+			sourceChannel: "agents:message",
+			payload: { agentId: "agent-a", windowStart: 0, windowStartFilePos, totalLength: 400, messages: [{ id: "tail", role: "user", text: "tail" }] },
+		});
+	push(240);
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const page = (id) => ({ messages: [{ id, role: "user", text: id }], total: 400, nextBefore: 40 });
+	// 首屏页：请求方快照与当前窗口起点一致时接受。
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 240, page: page("first") }), true);
+	// 清掉历史，回到「还没有历史前缀」的状态：回底清理会这么做。
+	store.set(atoms.sessionMessagesCacheAtom, (prev) => ({ ...prev, [sessionId]: { ...prev[sessionId], history: undefined } }));
+	// 窗口在请求在途时又滑走了：这一段（240..300）没人读过，接受这页就会在时间线里留洞。
+	push(300);
+	assert.equal(
+		store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 240, page: page("stale") }),
+		false,
+		"漂移的首屏页必须被拒：接受它等于把 240..300 整段静默丢掉",
+	);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 300, page: page("fresh") }), true);
+});
 test("runtime continuation page is judged by its cursor, not by a drifting revision", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
