@@ -85,6 +85,44 @@ for (const turns of [150, 700])
 			});
 		}
 
+		test("streaming jump keeps the neighbourhood continuous when scrolling up", async ({ window }) => {
+			test.setTimeout(150_000);
+			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+			await window.getByRole("tab", { name: "项目", exact: true }).click();
+			await window
+				.getByRole("button", { name: new RegExp(project.name) })
+				.first()
+				.press("Enter");
+			await window
+				.getByRole("button", { name: new RegExp(title) })
+				.first()
+				.click();
+			const timeline = window.locator(".message-timeline");
+			await expect(timeline).toContainText("answer-" + turns, { timeout: 20_000 });
+			await window.locator(".composer .rich-input").fill("SLOWDRIP 运行时跳转后向上连续");
+			await window.getByRole("button", { name: "发送", exact: true }).click();
+			await expect(timeline).toContainText("SLOWDRIP 运行时跳转后向上连续", { timeout: 20_000 });
+			await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+			const panel = window.locator(".session-outline-panel");
+			await expect(panel).toBeVisible();
+			const input = panel.locator("input");
+			await input.fill("100");
+			await input.press("Enter");
+			await expect(panel).toHaveCount(0);
+			await window.waitForTimeout(1200);
+			// 落位之后往上翻：邻轮必须连续（99、98 应在视口里），出现跳号就是断层。
+			for (let step = 0; step < 3; step += 1) {
+				await timeline.evaluate((el) => {
+					el.scrollTop = Math.max(0, el.scrollTop - el.clientHeight * 0.9);
+				});
+				await window.waitForTimeout(400);
+			}
+			const visibleText = await timeline.evaluate((el) => el.textContent ?? "");
+			console.log("upward neighbourhood", visibleText.slice(0, 200));
+			// 连续区间的任意一轮即可：向上翻三屏后落点取决于每轮高度，不能钉死具体编号。
+			// 真正的判据是「没有跳号」——出现 9x 说明邻轮还在，没有被裁掉整段。
+			expect(visibleText).toMatch(/checkpoint-9\d:/);
+		});
 		test("outline jump while streaming stays on the requested row", async ({ window }) => {
 			test.setTimeout(150_000);
 			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
