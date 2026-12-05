@@ -1688,11 +1688,7 @@ test("first runtime page keeps the strict window cursor: a drifted request would
 	store.set(atoms.sessionMessagesCacheAtom, (prev) => ({ ...prev, [sessionId]: { ...prev[sessionId], history: undefined } }));
 	// 窗口在请求在途时又滑走了：这一段（240..300）没人读过，接受这页就会在时间线里留洞。
 	push(300);
-	assert.equal(
-		store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 240, page: page("stale") }),
-		false,
-		"漂移的首屏页必须被拒：接受它等于把 240..300 整段静默丢掉",
-	);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 240, page: page("stale") }), false, "漂移的首屏页必须被拒：接受它等于把 240..300 整段静默丢掉");
 	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 300, page: page("fresh") }), true);
 });
 test("runtime continuation page is judged by its cursor, not by a drifting revision", () => {
@@ -1715,16 +1711,10 @@ test("runtime continuation page is judged by its cursor, not by a drifting revis
 	// 流式又推进一批：revision 漂移后再续页，游标连续就必须接受。
 	pushRuntime();
 	const staleRevision = entry().revision - 1;
-	assert.equal(
-		store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: staleRevision, before: 100, page: { messages: [{ id: "older-2", role: "user", text: "older2" }], total: 400, nextBefore: 40 } }),
-		true,
-	);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: staleRevision, before: 100, page: { messages: [{ id: "older-2", role: "user", text: "older2" }], total: 400, nextBefore: 40 } }), true);
 	assert.equal(entry().history.nextBefore, 40);
 	// 游标不连续：即使代数对得上也必须拒（防错页拼进窗口前那段）。
-	assert.equal(
-		store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 999, page: { messages: [{ id: "wrong", role: "user", text: "wrong" }], total: 400, nextBefore: 1 } }),
-		false,
-	);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 999, page: { messages: [{ id: "wrong", role: "user", text: "wrong" }], total: 400, nextBefore: 1 } }), false);
 });
 test("runtime jump page survives a revision drift instead of being dropped", () => {
 	const atoms = loadAtoms();
@@ -1742,8 +1732,16 @@ test("runtime jump page survives a revision drift instead of being dropped", () 
 	// 在途期间又来了流式消息：请求带着旧 revision 到达，页不能被丢。
 	const staleRevision = entry().revision - 1;
 	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: staleRevision, replace: true, page }), true);
-	assert.deepEqual(Array.from(entry().messages, (m) => m.id), ["tail"], "当前运行时窗口段必须保留");
-	assert.deepEqual(Array.from(entry().history.messages, (m) => m.id), ["target"], "漂移页按 prepend 合并进历史");
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		["tail"],
+		"当前运行时窗口段必须保留",
+	);
+	assert.deepEqual(
+		Array.from(entry().history.messages, (m) => m.id),
+		["target"],
+		"漂移页按 prepend 合并进历史",
+	);
 });
 test("saveSessionScrollAnchorAtom: per-session anchor save/clear with out-of-order protection", () => {
 	const store = createStore();
