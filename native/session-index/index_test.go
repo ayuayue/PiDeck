@@ -480,6 +480,37 @@ func TestContextEditAppendedAfterIndexRebuilds(t *testing.T) {
 	}
 }
 
+// 会话内查找（search-session）走同一份语料，必须同样应用 context_edit：
+// 否则「本会话里搜到了、跳到那条却没有」与侧栏搜索是同一个坑。
+func TestSearchInSessionAppliesContextEdit(t *testing.T) {
+	fx := newFixture(t)
+	path := fx.writeSession("", userMsg("u1", "保留句LocalKeep"), assistantMsg("a1", "随后删除LocalGone"), contextEditExclude("e1", "a1"))
+	fx.boot()
+	if r := fx.indexer.SearchInSession("LocalGone", path, 10); r.TotalHitSessions != 0 {
+		t.Fatalf("会话内查找命中已被移除的消息: %+v", r)
+	}
+	if r := fx.indexer.SearchInSession("LocalKeep", path, 10); r.TotalHitSessions != 1 {
+		t.Fatalf("会话内查找漏掉保留消息: %+v", r)
+	}
+	// 别的会话文件同样不该混进来（onlyPath 命中不到时返回空，不是全库结果）
+	if r := fx.indexer.SearchInSession("LocalKeep", path+".missing", 10); r.TotalHitSessions != 0 {
+		t.Fatalf("onlyPath 未命中时不应回退全库: %+v", r)
+	}
+}
+
+// 正文里出现 `context_edit` 字样（用户粘贴 JSON）不能影响索引：预筛只是加速，
+// 真实判定在 JSON 解析之后。
+func TestMessageTextMentioningContextEditIsIndexed(t *testing.T) {
+	fx := newFixture(t)
+	fx.writeSession("", userMsg("u1", `粘贴的片段 {"type":"context_edit","targetId":"x"}`), assistantMsg("a1", "正常回复ReplyText"))
+	fx.boot()
+	if r := fx.indexer.Search("ReplyText", 10, 3); r.TotalHitSessions != 1 {
+		t.Fatalf("同文件的正常消息被误删: %+v", r)
+	}
+	if r := fx.indexer.Search("粘贴的片段", 10, 3); r.TotalHitSessions != 1 {
+		t.Fatalf("提到 context_edit 的正常正文应可搜到: %+v", r)
+	}
+}
 func TestContextEditWithoutTargetIsIgnored(t *testing.T) {
 	fx := newFixture(t)
 	fx.writeSession("", assistantMsg("a1", "缺 targetKeepText"), `{"type":"context_edit","id":"e1","timestamp":"2026-01-01T00:00:05.000Z","replacement":null}`)
