@@ -1640,6 +1640,25 @@ test("runtime history accepts the first page at the DSH sequence boundary", () =
 	assert.equal(entry().history.nextBefore, 120);
 });
 
+test("runtime jump page survives a revision drift instead of being dropped", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-jump-drift";
+	store.set(atoms.applySessionRuntimeEventAtom, {
+		sessionId,
+		agentId: "agent-a",
+		runtimeGeneration: 1,
+		sourceChannel: "agents:message",
+		payload: { agentId: "agent-a", windowStart: 0, windowStartFilePos: 0, totalLength: 2, messages: [{ id: "tail", role: "user", text: "tail" }] },
+	});
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const page = { messages: [{ id: "target", role: "user", text: "target" }], total: 400, nextBefore: 10, nextAfterEntryId: "after-target" };
+	// 在途期间又来了流式消息：请求带着旧 revision 到达，页不能被丢。
+	const staleRevision = entry().revision - 1;
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: staleRevision, replace: true, page }), true);
+	assert.deepEqual(Array.from(entry().messages, (m) => m.id), ["tail"], "当前运行时窗口段必须保留");
+	assert.deepEqual(Array.from(entry().history.messages, (m) => m.id), ["target"], "漂移页按 prepend 合并进历史");
+});
 test("saveSessionScrollAnchorAtom: per-session anchor save/clear with out-of-order protection", () => {
 	const store = createStore();
 	const atoms = loadAtoms();
