@@ -122,6 +122,38 @@ for (const turns of [150, 700])
 			console.log("streaming jump settled", settled);
 			expect(Math.abs((settled.offset ?? Infinity) - (stats.offset ?? 0)), JSON.stringify(settled)).toBeLessThanOrEqual(2);
 		});
+		test("rail tick click while streaming jumps to the same turn it highlights", async ({ window }) => {
+			test.setTimeout(150_000);
+			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+			await window.getByRole("tab", { name: "项目", exact: true }).click();
+			await window
+				.getByRole("button", { name: new RegExp(project.name) })
+				.first()
+				.press("Enter");
+			await window
+				.getByRole("button", { name: new RegExp(title) })
+				.first()
+				.click();
+			const timeline = window.locator(".message-timeline");
+			await expect(timeline).toContainText("answer-" + turns, { timeout: 20_000 });
+			await window.locator(".composer .rich-input").fill("SLOWDRIP 运行时点刻度复现");
+			await window.getByRole("button", { name: "发送", exact: true }).click();
+			await expect(timeline).toContainText("SLOWDRIP 运行时点刻度复现", { timeout: 20_000 });
+			const tick = window.locator('[data-slot="preview-rail-item"][aria-label^="checkpoint-"]').first();
+			await expect(tick).toBeVisible();
+			const label = await tick.getAttribute("aria-label");
+			const turn = Number((label ?? "").match(/checkpoint-(\d+)/)?.[1] ?? "0");
+			expect(turn, label ?? "").toBeGreaterThan(0);
+			await tick.click();
+			await window.waitForTimeout(1500);
+			const stats = await geometry(window, turn);
+			console.log("rail tick jump", turn, stats);
+			expect(stats.offset, JSON.stringify(stats)).not.toBeNull();
+			expect(stats.offset ?? Infinity, JSON.stringify(stats)).toBeLessThanOrEqual(28);
+			// 高亮必须指向刚点的那一根，否则就是「跳到这、亮到那」。
+			const active = window.locator('[data-slot="preview-rail-item"][aria-current]');
+			await expect(active).toHaveAttribute("aria-label", label ?? "");
+		});
 		test("outline jump to the first turn while streaming lands on turn 1", async ({ window }) => {
 			test.setTimeout(150_000);
 			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });

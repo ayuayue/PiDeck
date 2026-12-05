@@ -48,8 +48,6 @@ export interface TimelineJumpNavigationOptions {
 	clearTimelineReveal: () => void;
 	setShowScrollToBottom: (show: boolean) => void;
 	setPendingJump: Dispatch<SetStateAction<TaggedTimelineJumpRequest | undefined>>;
-	/** 将命中的目标身份写入 state，驱动锚点窗口切片。 */
-	setJumpAnchorMessageId: (id: string | null) => void;
 }
 
 export interface TimelineJumpNavigation {
@@ -90,7 +88,6 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		clearTimelineReveal,
 		setShowScrollToBottom,
 		setPendingJump,
-		setJumpAnchorMessageId,
 	} = options;
 
 	/**
@@ -225,15 +222,12 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			// 入口给的是**会话文件条目 id**（会话内查找、刻度命中都是），不是投影消息 id。
 			// 直接按 meta.entryId 认，不走「先在一堆已加载消息里查下标」那条路，
 			// 目标没加载时必然 -1，于是掉进「补一页、看看在不在、不在再补」的逐页逼近。
-			// 目标在当前数据中时立即切到锚点窗口；目标未加载则先清旧锚点，取页完成后再写。
-			setJumpAnchorMessageId(null);
 			const index = resolveJumpMessageIndex(combinedMessages, { kind: "unknown", id: messageId });
 			const targetNodeId = index >= 0 ? combinedMessages[index].id : messageId;
 			if (index >= 0) {
 				browsePinRef.current = { messageId: targetNodeId, expectedViewportTop: 0 };
 				browsePinFrozenRef.current = true;
 			}
-			if (index >= 0) setJumpAnchorMessageId(targetNodeId);
 			const existing = timeline.querySelector(`[data-message-id="${CSS.escape(targetNodeId)}"]`) as HTMLElement | null;
 			if (existing) {
 				skipBrowsePinRef.current = false;
