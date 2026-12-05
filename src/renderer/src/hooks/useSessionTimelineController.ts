@@ -324,7 +324,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const skipBrowsePinRef = useRef(false);
 	/**
 	/** 跳转事务状态、DOM 等待与折叠揭示的唯一 owner。 */
-	const { pendingJump, setPendingJump, pendingJumpRef, jumpAnchorMessageId, setJumpAnchorMessageId, jumpNonceRef, cancelJumpDomWait, scheduleJumpDomWait, requestTimelineReveal, clearTimelineReveal } = useTimelineJumpState({ ownerKeyRef, sessionId: options.sessionId });
+	const { pendingJump, setPendingJump, pendingJumpRef, jumpNonceRef, cancelJumpDomWait, scheduleJumpDomWait, requestTimelineReveal, clearTimelineReveal } = useTimelineJumpState({ ownerKeyRef, sessionId: options.sessionId });
 	const highlightTimersRef = useRef(new Map<number, number>());
 	// ── 上滚渲染窗口（2026-08 黑屏治理）──
 	// 贴底和上滚初始都只挂 3 轮；每次接近顶部最多扩一个 3 轮 cohort，
@@ -444,7 +444,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		}
 		cancelJumpDomWait();
 		loadMoreAnchorRef.current = undefined;
-		setJumpAnchorMessageId(null);
 		setPendingJump(undefined);
 		lastWindowExpandAtRef.current = 0;
 		lastHistoryLoadAtRef.current = 0;
@@ -685,7 +684,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		clearTimelineReveal,
 		setShowScrollToBottom,
 		setPendingJump,
-		setJumpAnchorMessageId,
 	});
 
 	useEffect(() => {
@@ -695,7 +693,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		skipBrowsePinRef.current = false;
 		// 切会话：取消旧会话遗留的挂起跳转与动画状态（揭示请求也一并清掉，
 		// 否则切回来的第一帧会把上一轮的折叠自动撑开）。
-		setJumpAnchorMessageId(null);
 		setPendingJump(undefined);
 		cancelJumpDomWait();
 		clearTimelineReveal();
@@ -769,7 +766,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			if (source === "input") {
 				cancelJumpDomWait();
 				setPendingJump(undefined);
-				setJumpAnchorMessageId(null);
 				browsePinRef.current = null;
 				browsePinFrozenRef.current = false;
 				sendScrollRef.current.cancel();
@@ -901,11 +897,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		const targetIndex = resolveJumpMessageIndex(combinedMessages, { kind: "unknown", id: pendingJump.value.messageId });
 		const targetNodeId = targetIndex >= 0 ? combinedMessages[targetIndex].id : pendingJump.value.messageId;
 		if (targetIndex >= 0) {
-			setJumpAnchorMessageId(targetNodeId);
 			browsePinRef.current = { messageId: targetNodeId, expectedViewportTop: 0 };
 			browsePinFrozenRef.current = true;
-		} else {
-			setJumpAnchorMessageId(null);
 		}
 		const element = timeline.querySelector(`[data-message-id="${CSS.escape(targetNodeId)}"]`) as HTMLElement | null;
 		if (element) {
@@ -1034,7 +1027,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		 *  pinnedRunKeys，让 rangeExtractor 强制挂载 —— 扩窗/翻页在顶部插入后这一行会
 		 *  被推出 overscan，查不到就补不了位移。读 ref，不触发渲染。 */
 		readPinnedMessageId: () => browsePinRef.current?.messageId ?? null,
-		jumpAnchorMessageId,
 		/** 跳转在途：渲染层据此暂停贴底窗口压缩（流式期间点刻度时目标轮必须能挂上）。 */
 		jumpPending: pendingJump !== undefined,
 		knownEmpty,

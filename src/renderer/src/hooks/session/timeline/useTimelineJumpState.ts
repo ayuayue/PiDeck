@@ -8,7 +8,6 @@ export const JUMP_DOM_WAIT_MAX_FRAMES = 60;
 
 export function useTimelineJumpState(options: { ownerKeyRef: RefObject<string>; sessionId?: string }) {
 	const [pendingJump, setPendingJump] = useState<TaggedTimelineJumpRequest | undefined>(undefined);
-	const [jumpAnchorMessageId, setJumpAnchorMessageId] = useState<string | null>(null);
 	const jumpNonceRef = useRef(0);
 	const jumpDomWaitFrameRef = useRef<number | undefined>(undefined);
 	const pendingJumpRef = useRef(pendingJump);
@@ -58,8 +57,6 @@ export function useTimelineJumpState(options: { ownerKeyRef: RefObject<string>; 
 		pendingJump,
 		setPendingJump,
 		pendingJumpRef,
-		jumpAnchorMessageId,
-		setJumpAnchorMessageId,
 		jumpNonceRef,
 		cancelJumpDomWait,
 		scheduleJumpDomWait,
