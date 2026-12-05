@@ -107,4 +107,27 @@ test("a jump in one pane must not move the other pane", async ({ window }) => {
 
 	const otherAfter = await otherPane.evaluate((node) => Math.round(node.scrollTop));
 	expect(otherAfter, "另一栏视口不得被带动：前 " + otherBefore + " 后 " + otherAfter).toBe(otherBefore);
+
+	// 「跳转是乱的」的另一种形态：连续点两根刻度后，视口在收敛完之后还在慢慢漂。
+	// 判据：第二次点击 → 等收敛（连续两帧 scrollTop 相同）→ 再等 1.5s，scrollTop 必须一字不变。
+	const waitSettled = async () =>
+		expect
+			.poll(
+				async () => {
+					const first = await paneATimeline.evaluate((node) => Math.round(node.scrollTop));
+					await window.waitForTimeout(300);
+					const second = await paneATimeline.evaluate((node) => Math.round(node.scrollTop));
+					return first === second;
+				},
+				{ timeout: 20_000, intervals: [300, 500, 800] },
+			)
+			.toBe(true);
+	const beforeSecond = await paneATimeline.evaluate((node) => Math.round(node.scrollTop));
+	await tickA.nth(2).click();
+	await expect.poll(async () => Math.abs((await paneATimeline.evaluate((node) => node.scrollTop)) - beforeSecond) > 40, { timeout: 30_000 }).toBe(true);
+	await waitSettled();
+	const settled = await paneATimeline.evaluate((node) => Math.round(node.scrollTop));
+	await window.waitForTimeout(1500);
+	expect(await paneATimeline.evaluate((node) => Math.round(node.scrollTop)), "收敛后不得再漂：上一次 settle 循环必须被下一次跳转取消").toBe(settled);
+	expect(await otherPane.evaluate((node) => Math.round(node.scrollTop)), "第二次跳转同样不得带动另一栏").toBe(otherBefore);
 });
