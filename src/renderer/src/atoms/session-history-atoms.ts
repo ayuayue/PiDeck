@@ -320,7 +320,10 @@ export const prependSessionHistoryPageAtom = atom(
 		// revision 就 +1，严格相等会把所有在途取页丢掉，表现是「运行时点查找/刻度不跳、
 		// 停在末尾」（2026-12 真机复现）。漂移时降级为 prepend 合并：当前窗口段保留，绝不覆盖。
 		const replaceWindow = Boolean(input.replace) && current.revision === input.expectedRevision;
-		if (!input.replace && current.revision !== input.expectedRevision) return false;
+		// 续页的连续性由游标保证（current.history.nextBefore === input.before），不用 revision：
+		// 运行时每批流式消息都 +1，严格相等会把所有在途翻页与跳转补页丢掉 —— 用户看到的是
+		// 「运行时点刻度/查找不跳，停在末尾」。首屏页没有游标可比，仍按 revision 判。
+		if (!input.replace && !current.history && current.revision !== input.expectedRevision) return false;
 		if (!input.replace && current.history && current.history.nextBefore !== input.before) return false;
 		// 首屏游标必须和生产它的坐标空间一致：DSH/磁盘回退使用文件或远端序号，
 		// ACP 没有文件游标才使用 runtime 数组的 windowStart。混用会让有效页在
