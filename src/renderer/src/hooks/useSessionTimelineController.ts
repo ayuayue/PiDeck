@@ -966,7 +966,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			}
 			// 静默放弃会被当成「点了没反应」（本次 bug 的原始反馈）：补页/扩窗都到上限时
 			// 必须给一句反馈，要么历史太远加载不到，要么这条已被 context_edit 移出展示。
-			showNotice(t("sessionFind.jumpFailed"));
+			// 稳定 id：同一次「跳不过去」只留一条 toast。流式中放弃会被 effect 重试若干轮，
+			// 每次都新建 id 就会连弹十几条同样的话，用户看到的就是「乱」。
+			showNotice(t("sessionFind.jumpFailed"), undefined, "warning", undefined, undefined, `jump-failed:${ownerKey}`);
 			return;
 		}
 		if (action.kind === "wait") return;
