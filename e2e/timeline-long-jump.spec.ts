@@ -110,9 +110,7 @@ for (const turns of [150, 700])
 			await input.press("Enter");
 			await expect(panel).toHaveCount(0);
 			await window.waitForTimeout(1200);
-			const dump = await window.locator('[data-slot="preview-rail-item"]').evaluateAll((els) =>
-				els.map((el) => ({ label: el.getAttribute("aria-label"), current: el.getAttribute("aria-current") })),
-			);
+			const dump = await window.locator('[data-slot="preview-rail-item"]').evaluateAll((els) => els.map((el) => ({ label: el.getAttribute("aria-label"), current: el.getAttribute("aria-current") })));
 			// 刻度条只画最近 30 条（150 轮的会话覆盖 121..150），第 100 轮物理上不在刻度上：
 			// 此时允许高亮落在顶端占位项（它就是「当前位置在更早处」），但绝不能亮到别的具体轮次。
 			const allowed = (label) => label.includes("还有") || label.includes("checkpoint-100:");
@@ -120,9 +118,7 @@ for (const turns of [150, 700])
 			for (const label of currentLabels()) expect(allowed(label), label).toBe(true);
 			// 流式继续推进两秒：高亮不得漂到别的轮次。
 			await window.waitForTimeout(2000);
-			const dumpAfter = await window.locator('[data-slot="preview-rail-item"]').evaluateAll((els) =>
-				els.map((el) => ({ label: el.getAttribute("aria-label"), current: el.getAttribute("aria-current") })),
-			);
+			const dumpAfter = await window.locator('[data-slot="preview-rail-item"]').evaluateAll((els) => els.map((el) => ({ label: el.getAttribute("aria-label"), current: el.getAttribute("aria-current") })));
 			for (const row of dumpAfter.filter((entry) => entry.current)) expect(allowed(row.label ?? ""), row.label ?? "").toBe(true);
 		});
 		test("the newest streaming prompt is reachable from the last rail tick", async ({ window }) => {
@@ -393,3 +389,66 @@ for (const turns of [150, 700])
 			}
 		});
 	});
+
+// 压缩卡与跳转落位：activity 分支里插一条 compaction（parentId 指向前一轮），
+// 之后的消息挂在 compaction 上。压缩不裁剪时间线（压缩前历史仍逐条可见），
+// 所以跳到压缩前的轮次必须落在同一条 user 行上，不能因为卡片在数组里占位而错一条。
+test.describe("compaction in the middle of the history", () => {
+	const turns = 60;
+	const compactionAt = 40;
+	const project = makeSeedProject("long-jump-compaction");
+	const title = "Compaction jump";
+	const entries: unknown[] = [{ type: "session", version: 3, id: "header", parentId: null, name: title, cwd: project.path, timestamp: "2026-11-01T00:00:00.000Z" }];
+	for (let i = 1; i <= turns; i++) {
+		const userParent = i === 1 ? "header" : i === compactionAt + 1 ? "compact-1" : "answer-" + (i - 1);
+		entries.push(
+			{ type: "message", id: "user-" + i, parentId: userParent, timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2)).toISOString(), message: { role: "user", content: [{ type: "text", text: "checkpoint-" + i + ": unique question" }] } },
+			{ type: "message", id: "answer-" + i, parentId: "user-" + i, timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2 + 1)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "answer-" + i + "\n" + "persisted variable height context\n".repeat(3 + (i % 7) * 8) }], stopReason: "stop" } },
+		);
+		if (i === compactionAt) entries.push({ type: "compaction", id: "compact-1", parentId: "answer-" + i, timestamp: new Date(Date.UTC(2026, 10, 1, 0, 1, 0)).toISOString(), summary: "前 40 轮摘要", firstKeptEntryId: "user-30" });
+	}
+	test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true, standbyRuntimeEnabled: false } });
+
+	test("outline jump near the compaction card does not shift by a whole turn", async ({ window }) => {
+		test.setTimeout(150_000);
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+		await window.getByRole("tab", { name: "项目", exact: true }).click();
+		await window
+			.getByRole("button", { name: new RegExp(project.name) })
+			.first()
+			.press("Enter");
+		await window
+			.getByRole("button", { name: new RegExp(title) })
+			.first()
+			.click();
+		const timeline = window.locator(".message-timeline");
+		await expect(timeline).toContainText("answer-" + turns, { timeout: 20_000 });
+		// 压缩前后的两轮都要准确落位。判据用「clamp 公式」而不是固定 offset：
+		// 目标下方内容不足以填满视口时（例如很矮的 answer-35），视图只能贴底，
+		// 目标行落在视口中部是正常结果；真正要抓的是「整体错一条」——那会让
+		// scrollTop 与期望值差一整行高度，远超 2px。
+		for (const turn of [20, 35, 41]) {
+			await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+			const panel = window.locator(".session-outline-panel");
+			await panel.locator("input").fill("checkpoint-" + turn + ":");
+			await panel
+				.getByRole("button")
+				.filter({ hasText: "checkpoint-" + turn + ":" })
+				.click();
+			await expect(panel).toHaveCount(0);
+			// 落位是动画/pin 稳定过程：先给足时间，再取几何，否则量到的是中途值。
+			await window.waitForTimeout(1200);
+			await expect(timeline.locator("article.user-turn", { hasText: "checkpoint-" + turn + ":" })).toBeInViewport();
+			const measured = await timeline.evaluate((node, index) => {
+				const view = node.getBoundingClientRect();
+				const row = Array.from(node.querySelectorAll<HTMLElement>("article.user-turn")).find((item) => item.textContent?.includes("checkpoint-" + index + ":"));
+				if (!row) return null;
+				const rect = row.getBoundingClientRect();
+				return { offsetTop: rect.top - view.top + node.scrollTop, scrollTop: node.scrollTop, scrollHeight: node.scrollHeight, clientHeight: node.clientHeight };
+			}, turn);
+			expect(measured).not.toBeNull();
+			const expected = Math.min(measured!.offsetTop, measured!.scrollHeight - measured!.clientHeight);
+			expect(Math.abs(measured!.scrollTop - expected), "turn " + turn + " shifted by a whole row: " + JSON.stringify({ measured, expected })).toBeLessThanOrEqual(2);
+		}
+	});
+});
