@@ -248,4 +248,27 @@ test.describe("real session replay", () => {
 		await window.waitForTimeout(900);
 		expect(await leafInViewport(timeline, needle), "收起执行过程后，跳转目标仍必须在视口内").toBe(true);
 	});
+
+	test("jumping away while a reply is streaming keeps the landed turn in place", async ({ window }) => {
+		test.setTimeout(240_000);
+		const timeline = await openSession(window);
+		// 真实会话 + 真实流式：SLOW 让 mock 的 chunk 间隔拉到 ~220ms，给跳转留出窗口。
+		await window.locator(".composer .rich-input").fill("SLOW 真实会话流式跳转复现");
+		await window.getByRole("button", { name: "发送", exact: true }).click();
+		await expect(timeline).toContainText("SLOW 真实会话流式跳转复现", { timeout: 30_000 });
+		const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+		const label = await ticks.nth(5).getAttribute("aria-label");
+		expect(label).toBeTruthy();
+		const needle = label!.replace(/\s+/g, " ").trim().slice(0, 12);
+		await ticks.nth(5).click();
+		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+		const landedTop = await timeline.evaluate((node) => node.scrollTop);
+		// 流式继续推进：视图不得被尾部增长拉走（用户说的就是「我没动它，它自己跳了」）。
+		await window.waitForTimeout(2500);
+		const settledTop = await timeline.evaluate((node) => node.scrollTop);
+		const stillVisible = await leafInViewport(timeline, needle);
+		console.log("real replay streaming jump: top " + Math.round(landedTop) + " -> " + Math.round(settledTop) + " visible=" + stillVisible);
+		expect(stillVisible, "流式继续时，跳转落点必须还在视口内").toBe(true);
+		expect(Math.abs(settledTop - landedTop), "流式增长不得把视图整个拉走（抖一小段可以）").toBeLessThanOrEqual(120);
+	});
 });
