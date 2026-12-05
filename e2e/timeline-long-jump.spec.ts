@@ -85,6 +85,43 @@ for (const turns of [150, 700])
 			});
 		}
 
+		test("the newest streaming prompt is reachable from the last rail tick", async ({ window }) => {
+			test.setTimeout(150_000);
+			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+			await window.getByRole("tab", { name: "项目", exact: true }).click();
+			await window
+				.getByRole("button", { name: new RegExp(project.name) })
+				.first()
+				.press("Enter");
+			await window
+				.getByRole("button", { name: new RegExp(title) })
+				.first()
+				.click();
+			const timeline = window.locator(".message-timeline");
+			await expect(timeline).toContainText("answer-" + turns, { timeout: 20_000 });
+			const prompt = "SLOWDRIP 运行时最后一刻度";
+			await window.locator(".composer .rich-input").fill(prompt);
+			await window.getByRole("button", { name: "发送", exact: true }).click();
+			await expect(timeline).toContainText(prompt, { timeout: 20_000 });
+			// 先翻到远处再回最后一根刻度：新提问必须自己是一个刻度，且点得到。
+			await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+			const panel = window.locator(".session-outline-panel");
+			await expect(panel).toBeVisible();
+			const input = panel.locator("input");
+			await input.fill("100");
+			await input.press("Enter");
+			await expect(panel).toHaveCount(0);
+			await window.waitForTimeout(1000);
+			const ticks = window.locator('[data-slot="preview-rail-item"][aria-label]');
+			const lastIndex = (await ticks.count()) - 1;
+			const lastLabel = await ticks.nth(lastIndex).getAttribute("aria-label");
+			console.log("last tick", lastLabel);
+			expect(lastLabel ?? "").toContain("SLOWDRIP 运行时最后一刻度");
+			await ticks.nth(lastIndex).click();
+			await window.waitForTimeout(1200);
+			const visibleText = await timeline.evaluate((el) => el.textContent ?? "");
+			expect(visibleText).toContain(prompt);
+		});
 		test("streaming jump keeps the neighbourhood continuous when scrolling up", async ({ window }) => {
 			test.setTimeout(150_000);
 			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
