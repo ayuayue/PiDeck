@@ -17,6 +17,7 @@ import { sessionDisplayName } from "../../utils/sessionDisplayName";
 import { DshSearchResults } from "./DshSearchResults";
 import { SessionContentSearchResults } from "./SessionContentSearchResults";
 import { useSessionContentSearch } from "../../hooks/useSessionContentSearch";
+import { useDshSessionSearch } from "../../hooks/useDshSessionSearch";
 import { buildSessionContentSearchHits } from "../../utils/sessionContentSearchHits";
 import { ProjectTree } from "./ProjectTree";
 import type { BatchProjectRemovalOutcome } from "./BatchRemoveProjectsDialog";
@@ -342,6 +343,17 @@ export function SidebarContent(props: SidebarContentProps) {
 	const contentSearchResult = useSessionContentSearch(controller.search);
 	const contentHits = useMemo(() => buildSessionContentSearchHits(contentSearchResult, sessionRecords), [contentSearchResult, sessionRecords]);
 	const contentHitBySessionId = useMemo(() => new Map(contentHits.map((hit) => [hit.record.id, hit])), [contentHits]);
+	// DSH 全文命中同样要进面板：侧栏那块在搜索遮罩下层点不到，面板是唯一可达入口。
+	// hook 只能调用一次，因此把它提到这里，由面板与会话结果块共用（与正文命中同口径）。
+	const dshResults = useDshSessionSearch(controller.search);
+	const dshSnippetBySessionId = useMemo(() => {
+		const map = new Map<string, string>();
+		for (const result of dshResults) {
+			const record = Object.values(sessionRecords).find((candidate) => candidate.dshSessionId === result.sessionId);
+			if (record) map.set(record.id, result.snippet);
+		}
+		return map;
+	}, [dshResults, sessionRecords]);
 
 	// MorphingSearch 检索项：扁平化所有项目 + 会话，供命令面板跳转。
 	// 条目构造与「正文命中时带跳转」的规则在 sidebarSearchItems（可单测）；这里只注入动作。
@@ -351,6 +363,7 @@ export function SidebarContent(props: SidebarContentProps) {
 				projects: controller.catalog.projects,
 				sessionsByProject: controller.catalog.sessionsByProject,
 				contentHits: contentHitBySessionId,
+				dshSnippets: dshSnippetBySessionId,
 				onSelectProject: (project) => {
 					actions.projects.select(project.id);
 					revealProjectRow(project);
@@ -472,15 +485,9 @@ export function SidebarContent(props: SidebarContentProps) {
 					</Tabs>
 				)}
 
-				{/* G9：DSH 全文搜索结果（搜索词非空时展示；结果按 dshSessionId 映射回 catalog） */}
-				{controller.search.trim() && (
-					<DshSearchResults
-						query={controller.search}
-						onOpen={(projectId, sessionId) => {
-							void actions.sessions.open(projectId, sessionId);
-						}}
-					/>
-				)}
+				{/* G9：DSH 全文命中（信息条；跳转入口是命令面板里的会话项）。
+				    结果按 dshSessionId 映射回 catalog 记录，映射在这里做一次，面板与信息条共用。 */}
+				{controller.search.trim() && <DshSearchResults results={dshResults} records={sessionRecords} />}
 				{/* 跨会话正文搜索（Go session-index sidecar）：命中会话跨项目展示，
 					只是信息条：跳转入口在命令面板的会话项（带 jumpMessageId）；这块在面板遮罩下层，点击不可达，不要做成按钮。无 sidecar 时隐藏 */}
 				{controller.search.trim() && <SessionContentSearchResults result={contentSearchResult} hits={contentHits} />}
