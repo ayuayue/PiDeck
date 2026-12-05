@@ -139,12 +139,23 @@ function hasAgentEndEvent(stdout: string): boolean {
  */
 function runProbeOnce(piLocator: PiLocator, settings: ReturnType<SettingsStore["get"]>, invocation: ReturnType<PiLocator["createInvocation"]>, envOverrides?: NodeJS.ProcessEnv): Promise<{ ok: true; stdout: string } | { ok: false; errorMessage: string; unknownOption: boolean; timedOut: boolean }> {
 	return new Promise((resolve) => {
+		const baseEnv: NodeJS.ProcessEnv = { ...piLocator.createProcessEnv(settings, invocation.pathPrefix, invocation.wsl) };
+		// Windows 环境变量大小写不敏感：若宿主 env 里存在大小写不同的同名键（如 pi_coding_agent_dir），
+		// 直接对象展开会同时留下两份键，导致覆盖项被旧键遮蔽，需先移除大小写冲突键。
+		if (envOverrides) {
+			const overrideLower = new Set(Object.keys(envOverrides).map((key) => key.toLowerCase()));
+			for (const key of Object.keys(baseEnv)) {
+				if (overrideLower.has(key.toLowerCase()) && !(key in envOverrides)) {
+					delete baseEnv[key];
+				}
+			}
+		}
 		const child = execFile(
 			invocation.command,
 			invocation.args,
 			{
 				env: {
-					...piLocator.createProcessEnv(settings, invocation.pathPrefix, invocation.wsl),
+					...baseEnv,
 					...(envOverrides ?? {}),
 				},
 				shell: invocation.shell,
