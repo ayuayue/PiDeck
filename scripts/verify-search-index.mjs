@@ -161,7 +161,117 @@ async function runCase(label, body) {
 	return { ready, failures };
 }
 
+/**
+ * --real：在不构造语料的前提下复核一条真实口径——
+ * 压缩（compaction）之前的消息在时间线上仍逐条可见（SessionHistoryReader 明确不按
+ * firstKeptEntryId 截断展示），所以它们必须仍然可搜。若某次改动让索引按压缩区间
+ * 裁剪，这里会红，而合成 fixture 看不出来。
+ *
+ * 只读真实会话，不打印任何会话正文。
+ */
+async function realCase() {
+	const roots = [path.join(os.homedir(), ".pi", "agent", "sessions")];
+	const files = [];
+	const walk = (dir, depth) => {
+		if (files.length >= 200 || depth < 0) return;
+		let entries;
+		try {
+			entries = fs.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			if (files.length >= 200) return;
+			const full = path.join(dir, entry.name);
+			if (entry.isDirectory()) {
+				// 点开头目录是归档/回收区，sidecar 也不索引（同一口径）
+				if (entry.name.startsWith(".")) continue;
+				walk(full, depth - 1);
+			} else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+				files.push(full);
+			}
+		}
+	};
+	for (const root of roots) walk(root, 6);
+	if (files.length === 0) {
+		console.log("verify-search-index --real: 没有可读的会话文件（" + roots[0] + "）");
+		process.exit(2);
+	}
+	const pick = (text) => {
+		const flat = String(text).replace(/\s+/g, " ").trim();
+		return flat.length >= 12 ? flat.slice(0, 12) : "";
+	};
+	const textOf = (content) => {
+		if (typeof content === "string") return content;
+		if (Array.isArray(content))
+			return content
+				.filter((b) => b && b.type === "text" && b.text)
+				.map((b) => b.text)
+				.join("\n");
+		return "";
+	};
+	// --fragment=<文本> 覆盖样本片段：用来证明判据的红路径不是死代码
+	// （给一段必然搜不到的文字，脚本必须 rc=1）。
+	const forced = process.argv.find((arg) => arg.startsWith("--fragment="));
+	let probe = null;
+	for (const file of files) {
+		let body;
+		try {
+			body = fs.readFileSync(file, "utf8");
+		} catch {
+			continue;
+		}
+		const rows = body.split("\n").filter(Boolean);
+		const compactionAt = rows.findIndex((line) => line.includes('"compaction"'));
+		if (compactionAt <= 0) continue;
+		for (let i = compactionAt - 1; i >= 0; i -= 1) {
+			let row;
+			try {
+				row = JSON.parse(rows[i]);
+			} catch {
+				continue;
+			}
+			if (row.type !== "message" || !row.message) continue;
+			if (row.message.role !== "user" && row.message.role !== "assistant") continue;
+			const fragment = pick(textOf(row.message.content));
+			if (!fragment) continue;
+			probe = { file, fragment, compactionAt };
+			break;
+		}
+		if (probe) break;
+	}
+	if (forced) {
+		// 样例来自第一个找到的压缩会话，只替换片段，其余口径不变。
+		probe = { file: probe ? probe.file : files[0], fragment: forced.slice("--fragment=".length), compactionAt: probe ? probe.compactionAt : -1 };
+	}
+	if (!probe) {
+		console.log("verify-search-index --real: 扫描的 " + files.length + " 个会话里没有「压缩前的消息」样本，跳过（不计失败）");
+		return;
+	}
+	const corpus = fs.mkdtempSync(path.join(os.tmpdir(), "verify-search-index-real-"));
+	const sidecar = startSidecar(roots[0], corpus);
+	const ready = await sidecar.ready;
+	const frame = await sidecar.searchInSession(probe.fragment, probe.file);
+	await sidecar.close();
+	try {
+		fs.rmSync(corpus, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+	} catch {
+		// 目录残留不影响判据
+	}
+	const hits = hitsOf(frame);
+	const summary = "sessions=" + (ready.sessionCount ?? "?") + " entries=" + (ready.entryCount ?? "?") + " compactionLine=" + probe.compactionAt;
+	if (hits < 1) {
+		console.log("verify-search-index --real: FAIL " + summary + " 压缩前的消息搜不到（hits=" + hits + "），与时间线仍展示它不一致");
+		process.exit(1);
+	}
+	console.log("verify-search-index --real: " + summary + " 压缩前消息仍可搜（hits=" + hits + "，未打印正文）");
+}
+
 async function main() {
+	if (process.argv.includes("--real")) {
+		await realCase();
+		return;
+	}
 	if (process.argv.includes("--selftest")) {
 		// 不含 context_edit 的同一批正文：检查器必须报红，否则它没有判定力。
 		const { failures } = await runCase("raw", rawFile());
