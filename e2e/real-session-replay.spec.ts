@@ -271,4 +271,31 @@ test.describe("real session replay", () => {
 		expect(stillVisible, "流式继续时，跳转落点必须还在视口内").toBe(true);
 		expect(Math.abs(settledTop - landedTop), "流式增长不得把视图整个拉走（抖一小段可以）").toBeLessThanOrEqual(120);
 	});
+
+	test("panel jump mid-stream keeps the landed turn in place", async ({ window }) => {
+		test.setTimeout(240_000);
+		const timeline = await openSession(window);
+		await window.locator(".composer .rich-input").fill("SLOW 面板跳转复现");
+		await window.getByRole("button", { name: "发送", exact: true }).click();
+		await expect(timeline).toContainText("SLOW 面板跳转复现", { timeout: 30_000 });
+		const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+		const label = await ticks.nth(4).getAttribute("aria-label");
+		expect(label).toBeTruthy();
+		const needle = label!.replace(/\s+/g, " ").trim().slice(0, 10);
+		// 走面板入口（不是刻度）：验证「跳转后关闭跟随」不依赖入口类型。
+		await ticks.first().click();
+		const panel = window.locator(".session-outline-panel");
+		await expect(panel).toBeVisible({ timeout: 20_000 });
+		await panel.locator("input").fill(needle);
+		await panel.getByRole("button").filter({ hasText: needle }).first().click();
+		await expect(panel).toHaveCount(0);
+		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+		const landedTop = await timeline.evaluate((node) => node.scrollTop);
+		await window.waitForTimeout(2500);
+		const settledTop = await timeline.evaluate((node) => node.scrollTop);
+		const stillVisible = await leafInViewport(timeline, needle);
+		console.log("real replay panel mid-stream: top " + Math.round(landedTop) + " -> " + Math.round(settledTop) + " visible=" + stillVisible);
+		expect(stillVisible, "面板跳转后流式继续，落点必须还在视口内").toBe(true);
+		expect(Math.abs(settledTop - landedTop), "面板跳转后不得被尾部增长拉走").toBeLessThanOrEqual(120);
+	});
 });
