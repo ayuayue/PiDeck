@@ -130,4 +130,29 @@ test("a jump in one pane must not move the other pane", async ({ window }) => {
 	await window.waitForTimeout(1500);
 	expect(await paneATimeline.evaluate((node) => Math.round(node.scrollTop)), "收敛后不得再漂：上一次 settle 循环必须被下一次跳转取消").toBe(settled);
 	expect(await otherPane.evaluate((node) => Math.round(node.scrollTop)), "第二次跳转同样不得带动另一栏").toBe(otherBefore);
+
+	// 换入口：会话内查找（命中走 jumpToMessage 的 focusText 分支，与刻度不是同一条路径）。
+	// 同一条隔离性质必须在两个入口上都成立，否则「分屏不串栏」只对刻度成立。
+	const findButtonA = window.locator(`[data-split-session-id="${paneAId}"] button[aria-label="在当前会话中查找"]`).first();
+	await expect(findButtonA).toBeVisible({ timeout: 20_000 });
+	await findButtonA.click();
+	const findInput = window.locator('[role="dialog"][aria-label="在当前会话中查找"] input').first();
+	await expect(findInput).toBeVisible({ timeout: 20_000 });
+	// sidecar 首次调用是预热期（返回 0），所以填词后要 poll 到命中列表出现。
+	await findInput.fill("会话甲，第 3 个问题");
+	await expect.poll(async () => window.locator("[data-find-index]").count(), { timeout: 90_000, intervals: [500, 1000, 2000] }).toBeGreaterThan(0);
+	const beforeFind = await paneATimeline.evaluate((node) => Math.round(node.scrollTop));
+	await window.locator("[data-find-index]").first().click();
+	await expect.poll(async () => Math.abs((await paneATimeline.evaluate((node) => node.scrollTop)) - beforeFind) > 40, { timeout: 30_000 }).toBe(true);
+	expect(await otherPane.evaluate((node) => Math.round(node.scrollTop)), "会话内查找跳转同样不得带动另一栏").toBe(otherBefore);
+
+	// 反方向：在**非焦点**的那一栏点刻度跳转，焦点栏同样不得被动。
+	// 只测一个方向（甲→乙）会漏掉「只有焦点栏才正确」的实现。
+	const tickOther = window.locator(`[data-split-session-id]:not([data-split-session-id="${paneAId}"]) .outline-hover [data-slot="preview-rail-item"]`);
+	await expect.poll(async () => tickOther.count(), { timeout: 20_000 }).toBeGreaterThan(2);
+	const aBeforeReverse = await paneATimeline.evaluate((node) => Math.round(node.scrollTop));
+	const otherBeforeReverse = await otherPane.evaluate((node) => Math.round(node.scrollTop));
+	await tickOther.nth(1).click();
+	await expect.poll(async () => Math.abs((await otherPane.evaluate((node) => node.scrollTop)) - otherBeforeReverse) > 40, { timeout: 30_000 }).toBe(true);
+	expect(await paneATimeline.evaluate((node) => Math.round(node.scrollTop)), "在另一栏跳转，焦点栏视口不得移动").toBe(aBeforeReverse);
 });
