@@ -85,6 +85,46 @@ for (const turns of [150, 700])
 			});
 		}
 
+		test("the rail highlight stays on the jumped turn while streaming continues", async ({ window }) => {
+			test.setTimeout(150_000);
+			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+			await window.getByRole("tab", { name: "项目", exact: true }).click();
+			await window
+				.getByRole("button", { name: new RegExp(project.name) })
+				.first()
+				.press("Enter");
+			await window
+				.getByRole("button", { name: new RegExp(title) })
+				.first()
+				.click();
+			const timeline = window.locator(".message-timeline");
+			await expect(timeline).toContainText("answer-" + turns, { timeout: 20_000 });
+			await window.locator(".composer .rich-input").fill("SLOWDRIP 运行时刻度高亮稳定");
+			await window.getByRole("button", { name: "发送", exact: true }).click();
+			await expect(timeline).toContainText("SLOWDRIP 运行时刻度高亮稳定", { timeout: 20_000 });
+			await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+			const panel = window.locator(".session-outline-panel");
+			await expect(panel).toBeVisible();
+			const input = panel.locator("input");
+			await input.fill("100");
+			await input.press("Enter");
+			await expect(panel).toHaveCount(0);
+			await window.waitForTimeout(1200);
+			const dump = await window.locator('[data-slot="preview-rail-item"]').evaluateAll((els) =>
+				els.map((el) => ({ label: el.getAttribute("aria-label"), current: el.getAttribute("aria-current") })),
+			);
+			// 刻度条只画最近 30 条（150 轮的会话覆盖 121..150），第 100 轮物理上不在刻度上：
+			// 此时允许高亮落在顶端占位项（它就是「当前位置在更早处」），但绝不能亮到别的具体轮次。
+			const allowed = (label) => label.includes("还有") || label.includes("checkpoint-100:");
+			const currentLabels = () => dump.filter((row) => row.current).map((row) => row.label ?? "");
+			for (const label of currentLabels()) expect(allowed(label), label).toBe(true);
+			// 流式继续推进两秒：高亮不得漂到别的轮次。
+			await window.waitForTimeout(2000);
+			const dumpAfter = await window.locator('[data-slot="preview-rail-item"]').evaluateAll((els) =>
+				els.map((el) => ({ label: el.getAttribute("aria-label"), current: el.getAttribute("aria-current") })),
+			);
+			for (const row of dumpAfter.filter((entry) => entry.current)) expect(allowed(row.label ?? ""), row.label ?? "").toBe(true);
+		});
 		test("the newest streaming prompt is reachable from the last rail tick", async ({ window }) => {
 			test.setTimeout(150_000);
 			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
