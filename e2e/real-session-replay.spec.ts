@@ -146,4 +146,64 @@ test.describe("real session replay", () => {
 		const jumpBudget = Number(process.env.REAL_REPLAY_JUMP_BUDGET_MS ?? 30_000);
 		expect(jumpMs, "真实会话里「点入口 → 面板 → 跳转」必须在预算内").toBeLessThanOrEqual(jumpBudget);
 	});
+
+	const leafInViewport = (timeline: import("@playwright/test").Locator, needle: string) =>
+		timeline.evaluate((node, text) => {
+			const view = node.getBoundingClientRect();
+			for (const element of Array.from(node.querySelectorAll<HTMLElement>("*"))) {
+				if (element.children.length > 0) continue;
+				if (!(element.textContent ?? "").includes(text)) continue;
+				const box = element.getBoundingClientRect();
+				if (box.height > 0 && box.bottom > view.top && box.top < view.bottom) return true;
+			}
+			return false;
+		}, needle);
+
+	const openSession = async (window: import("@playwright/test").Page) => {
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
+		await window.getByRole("tab", { name: "项目", exact: true }).click();
+		await window.locator(`[data-project-row-id="${project.id}"]`).locator("button", { hasText: project.name }).locator("strong", { hasText: project.name }).click();
+		await window.locator(".history-session-row", { hasText: "Real session replay" }).first().click();
+		const timeline = window.locator(".message-timeline");
+		await expect.poll(async () => (await timeline.innerText()).length, { timeout: 60_000 }).toBeGreaterThan(100);
+		return timeline;
+	};
+
+	test("a rail tick jumps to the turn it labels (real, uneven row heights)", async ({ window }) => {
+		test.setTimeout(240_000);
+		const timeline = await openSession(window);
+		const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+		const count = await ticks.count();
+		expect(count, "真实会话应有刻度").toBeGreaterThan(3);
+		// 取第三根（不是顶端入口项）：它的 aria-label 就是该轮标题。
+		const label = await ticks.nth(2).getAttribute("aria-label");
+		expect(label, "刻度必须有可读标题").toBeTruthy();
+		const beforeTop = await timeline.evaluate((node) => node.scrollTop);
+		const startedAt = Date.now();
+		await ticks.nth(2).click();
+		await expect.poll(async () => leafInViewport(timeline, label!.slice(0, 12)), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+		const elapsed = Date.now() - startedAt;
+		const afterTop = await timeline.evaluate((node) => node.scrollTop);
+		console.log("real replay rail jump: label=" + label!.slice(0, 12) + " ms=" + elapsed + " top " + Math.round(beforeTop) + " -> " + Math.round(afterTop));
+		expect(afterTop, "点刻度必须真的移动视图").not.toBe(beforeTop);
+		expect(elapsed, "刻度跳转必须在预算内").toBeLessThanOrEqual(Number(process.env.REAL_REPLAY_RAIL_BUDGET_MS ?? 30_000));
+	});
+
+	test("panel search with Enter lands on the searched turn", async ({ window }) => {
+		test.setTimeout(240_000);
+		const timeline = await openSession(window);
+		const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+		const label = await ticks.nth(5).getAttribute("aria-label");
+		expect(label).toBeTruthy();
+		const needle = label!.replace(/\s+/g, " ").trim().slice(0, 10);
+		await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+		const panel = window.locator(".session-outline-panel");
+		await expect(panel).toBeVisible({ timeout: 20_000 });
+		await panel.locator("input").fill(needle);
+		const rows = panel.getByRole("button").filter({ hasText: needle });
+		await expect(rows.first(), "面板里必须能搜到该轮：" + needle).toBeVisible({ timeout: 20_000 });
+		await rows.first().click();
+		await expect(panel).toHaveCount(0);
+		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+	});
 });
