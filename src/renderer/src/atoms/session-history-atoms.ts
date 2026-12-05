@@ -315,9 +315,12 @@ export const prependSessionHistoryPageAtom = atom(
 			set(sessionMessagesCacheAtom, { ...get(sessionMessagesCacheAtom), [input.sessionId]: { ...current, ...bounded, revision: current.revision + 1, updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(bounded.messages) } });
 			return true;
 		}
-		if (!current || current.source !== "runtime" || current.revision !== input.expectedRevision) {
-			return false;
-		}
+		if (!current || current.source !== "runtime") return false;
+		// 跳转的精确条目读取（replace）必须容忍 revision 漂移：运行时每来一批流式消息
+		// revision 就 +1，严格相等会把所有在途取页丢掉，表现是「运行时点查找/刻度不跳、
+		// 停在末尾」（2026-12 真机复现）。漂移时降级为 prepend 合并：当前窗口段保留，绝不覆盖。
+		const replaceWindow = Boolean(input.replace) && current.revision === input.expectedRevision;
+		if (!input.replace && current.revision !== input.expectedRevision) return false;
 		if (!input.replace && current.history && current.history.nextBefore !== input.before) return false;
 		// 首屏游标必须和生产它的坐标空间一致：DSH/磁盘回退使用文件或远端序号，
 		// ACP 没有文件游标才使用 runtime 数组的 windowStart。混用会让有效页在
@@ -330,14 +333,14 @@ export const prependSessionHistoryPageAtom = atom(
 		const segmentKeys = new Set(current.messages.map(messageEntryKey));
 		const pageMessages = input.page.messages.filter((message) => !segmentKeys.has(messageEntryKey(message)));
 		const stalePrefix = Boolean(current.history?.version && input.page.indexVersion && !isSameSessionFileGeneration(current.history.version, input.page.indexVersion));
-		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
+		const baseMessages = stalePrefix || replaceWindow ? [] : (current.history?.messages ?? []);
 		const baseKeys = new Set(baseMessages.map(messageEntryKey));
 		const freshMessages = pageMessages.filter((message) => !baseKeys.has(messageEntryKey(message)));
 		const merged = [...freshMessages, ...baseMessages];
 		const window = boundHistoryWindow(
 			merged,
-			{ total: input.page.total, nextBefore: input.page.nextBefore, nextBeforeEntryId: input.page.nextBeforeEntryId, nextAfterEntryId: input.replace ? input.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
-			input.replace ? "newer" : "older",
+			{ total: input.page.total, nextBefore: input.page.nextBefore, nextBeforeEntryId: input.page.nextBeforeEntryId, nextAfterEntryId: replaceWindow ? input.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
+			replaceWindow ? "newer" : "older",
 		);
 		const bounded = { messages: window.messages, nextBefore: window.page.nextBefore, nextBeforeEntryId: window.page.nextBeforeEntryId, nextAfterEntryId: window.page.nextAfterEntryId, version: window.page.indexVersion };
 		releaseSessionOutlineProjection(input.sessionId);
