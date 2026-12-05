@@ -21,7 +21,7 @@ type SessionFindOverlayProps = {
 	/** 锚点元素（会话消息区 = 时间线滚动视口）：浮层贴它的右上角，不参与会话栏的 flex/grid 布局。 */
 	anchorRef: RefObject<HTMLElement | null>;
 	/** 跳到某条消息（由 ChatSessionPane 传入 sessionTimeline.jumpToMessage）。 */
-	onJump: (messageId: string) => void;
+	onJump: (messageId: string, focusText?: string) => void;
 	/** 外部请求打开（Ctrl/Cmd+Shift+F）：每次自增即打开并聚焦输入框。 */
 	openSignal: number;
 };
@@ -99,7 +99,7 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 			const target = matches[index];
 			if (!target) return;
 			setActiveIndex(index);
-			props.onJump(target.messageId);
+			props.onJump(target.messageId, target.snippet);
 		},
 		[matches, props.onJump],
 	);

@@ -298,4 +298,42 @@ test.describe("real session replay", () => {
 		expect(stillVisible, "面板跳转后流式继续，落点必须还在视口内").toBe(true);
 		expect(Math.abs(settledTop - landedTop), "面板跳转后不得被尾部增长拉走").toBeLessThanOrEqual(120);
 	});
+	// 会话内查找的命中可能在消息行深处：真实会话里目标行高 ~3900px、视口 ~730px，
+	// 落位只对齐行顶时「收敛成功但命中在屏幕外」——用户看到的是这条消息的开头，不是他搜的那句。
+	// 判据分两半：跳转前命中必须不在视口（否则测不出区别），跳转后必须在视口。
+	// 变异：落位改回「只对齐行顶」（pickJumpFocusElement 返回 null）时后半条必红。
+	test("find in session lands on the hit, not the message top", async ({ window }) => {
+		test.setTimeout(300_000);
+		const pickClean = (source: string) => {
+			const normalized = source.replace(/\s+/g, " ").trim();
+			for (const piece of normalized.split(/(?<=[。！？!?])/)) {
+				const candidate = piece.trim();
+				// 只取「渲染后一定原样出现」的片段：含 markdown 记号/表格/代码的句子渲染后会变形，
+				// 拿它做 includes 会得到假阴性（前几轮踩过：行内代码的反引号渲染后消失）。
+				if (!/^[\p{Script=Han}\p{L}\p{N} ，。：；、！？（）""'']+$/u.test(candidate)) continue;
+				if (candidate.length >= 12) return candidate.slice(0, 12);
+			}
+			return "";
+		};
+		const timeline = await openSession(window);
+		const early = rows.slice(0, Math.floor(rows.length * 0.6));
+		const target = [...early].reverse().find((row) => row.type === "message" && row.message?.role === "assistant" && pickClean(textOf(row.message?.content)) !== "");
+		expect(target, "真实会话里应有一条早期 assistant 文本").toBeTruthy();
+		const needle = pickClean(textOf(target!.message?.content));
+		const sessionId = await window.locator('[role="tab"][data-session-id][aria-selected="true"]').getAttribute("data-session-id");
+		// sidecar 首次调用是预热期（返回 0），必须 poll 到索引就绪再搜索。
+		await expect.poll(async () => window.evaluate(async ({ id, query }) => ((await window.piDesktop?.sessions.searchInSession(id ?? "", query))?.totalHitSessions ?? 0) > 0, { id: sessionId, query: needle }), { timeout: 120_000, intervals: [1000, 2000, 3000] }).toBe(true);
+		await timeline.evaluate((node) => {
+			node.scrollTop = 0;
+		});
+		expect(await leafInViewport(timeline, needle), "前提：跳转前命中不在视口（否则这条判据测不出落位）").toBe(false);
+		await window.getByRole("button", { name: "在当前会话中查找", exact: true }).first().click();
+		const findInput = window.locator('[role="dialog"][aria-label="在当前会话中查找"] input').first();
+		await expect(findInput).toBeVisible({ timeout: 30_000 });
+		await findInput.fill(needle);
+		const hit = window.locator('[data-find-index="0"]');
+		await expect(hit).toBeVisible({ timeout: 30_000 });
+		await hit.click();
+		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+	});
 });

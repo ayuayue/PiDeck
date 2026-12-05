@@ -3,7 +3,7 @@ import type { ChatMessage } from "../../../../../shared/types";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
 import { resolveJumpFallbackEntry } from "../../../components/session/timeline/jumpWindowPolicy";
 import { planJumpSettleStep } from "../../../components/session/timeline/jumpSettle";
-import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../../../components/session/timeline/jumpTarget";
+import { pickJumpFocusElement, resolveJumpMessageIndex, resolveJumpScrollTarget } from "../../../components/session/timeline/jumpTarget";
 import { revealInNestedScrollers } from "../../../components/session/timeline/nestedScrollerReveal";
 import type { BrowsePin } from "../../timeline/browsePin";
 import { shouldDeferJumpUntilLoaded } from "../../timeline/timelineRevealChannel";
@@ -14,6 +14,8 @@ export type TimelineJumpRequest = {
 	expandAttempts: number;
 	loadAttempts: number;
 	nonce: number;
+	/** 命中片段（会话内查找给的摘要）：有它就把落位对准片段而不是行顶，见 pickJumpFocusElement。 */
+	focusText?: string;
 	/** 已向目标所在轮发出展开请求，避免每次 effect 重复写 atom。 */
 	revealRequested?: boolean;
 	/** 目标轮已挂载但折叠揭示仍在提交，最多等待若干帧。 */
@@ -51,10 +53,10 @@ export interface TimelineJumpNavigationOptions {
 }
 
 export interface TimelineJumpNavigation {
-	jumpToMessage: (messageId: string) => void;
+	jumpToMessage: (messageId: string, focusText?: string) => void;
 	/** 落位到目标行（定位 + 交给收敛循环），pendingJump effect 与刻度点击共用。 */
 	scrollJumpTargetIntoView: (timeline: HTMLElement, element: HTMLElement) => void;
-	settleJumpTarget: (timeline: HTMLElement, messageId: string) => void;
+	settleJumpTarget: (timeline: HTMLElement, messageId: string, focusText?: string) => void;
 	/** 目标节点挂不出来时的兜底落点（落到包含它的那一轮）。 */
 	findFallbackJumpRow: (messageId: string) => HTMLElement | null;
 }
@@ -135,7 +137,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		cancel?.();
 	}, []);
 	const settleJumpTarget = useCallback(
-		(timeline: HTMLElement, messageId: string) => {
+		(timeline: HTMLElement, messageId: string, focusText?: string) => {
 			cancelJumpSettle();
 			const startedAt = performance.now();
 			let frames = 0;
@@ -163,8 +165,12 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				if (row) revealInNestedScrollers(row, timeline);
 				// height <= 0 = 没被布局（折叠区里 display:none、或正在卸载）：它的 rect 全是 0，
 				// 拿去算漂移会得出一个巨大的负数，把视口滚到莫名其妙的位置。当作量不到处理。
-				const rowRect = row?.getBoundingClientRect() ?? null;
-				const driftPx = rowRect && rowRect.height > 0 ? rowRect.top - timeline.getBoundingClientRect().top : null;
+				// 有命中片段时按「片段所在叶子」对齐，而不是行顶：真实会话里目标行高可达 ~3900px，
+				// 视口只有 ~730px，只对齐行顶就等于把命中那句留在屏幕外（跳过去看不到）。
+				// 找不到片段（渲染后文本被拆开/变形）仍退回行顶——宁可停在行首，不滚到没命中的地方。
+				const focusElement = row && focusText ? pickJumpFocusElement(row, focusText) : null;
+				const anchorRect = focusElement?.getBoundingClientRect() ?? row?.getBoundingClientRect() ?? null;
+				const driftPx = anchorRect && anchorRect.height > 0 ? anchorRect.top - timeline.getBoundingClientRect().top : null;
 				const decision = planJumpSettleStep({
 					driftPx,
 					frames,
@@ -209,7 +215,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 	useEffect(() => cancelJumpSettle, [ownerKey, cancelJumpSettle]);
 
 	const jumpToMessage = useCallback(
-		(messageId: string) => {
+		(messageId: string, focusText?: string) => {
 			const requestOwnerKey = ownerKey;
 			const timeline = timelineRef.current;
 			if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
@@ -233,8 +239,11 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				skipBrowsePinRef.current = false;
 				// 轮内中间回答在折叠区里是 display:none（几何全 0），落位退到所属轮次行
 				const target = resolveJumpScrollTarget(existing);
-				scrollJumpTargetIntoView(timeline, target);
-				settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId);
+				// 命中片段优先（会话内查找）：让视口落在命中的那句上，而不是这条消息的开头。
+				// 找不到片段就退回元素自身——旧行为，不会更差。
+				const focusElement = focusText ? pickJumpFocusElement(target, focusText) : null;
+				scrollJumpTargetIntoView(timeline, focusElement ?? target);
+				settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId, focusText);
 				highlightMessage(target, requestOwnerKey);
 				clearTimelineReveal();
 				// 浏览钉交给 settleJumpTarget：它在收敛后把钉钉到目标行（偏移 0）。
@@ -258,7 +267,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			jumpNonceRef.current += 1;
 			setPendingJump({
 				ownerKey: requestOwnerKey,
-				value: { messageId, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
+				value: { messageId, focusText, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
 			});
 		},
 		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, hasNewerPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],

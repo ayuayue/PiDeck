@@ -135,8 +135,8 @@ export function ChatSessionPane(props: ChatSessionPaneProps) {
 					// 单栏时也不会落到窗口控件那一行（理由见 sessionFindAnchor）。
 					anchorRef={sessionTimeline.timelineRef}
 					openSignal={findSignal}
-					onJump={(messageId) => {
-						sessionTimeline.jumpToMessage(messageId);
+					onJump={(messageId, focusText) => {
+						sessionTimeline.jumpToMessage(messageId, focusText);
 					}}
 				/>
 			)}

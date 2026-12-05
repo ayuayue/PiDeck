@@ -41,7 +41,7 @@ import { readSessionFirstScreenPage } from "../components/session/sessionSubagen
 import { resolveJumpPendingAction } from "../components/session/timeline/jumpWindowPolicy";
 import { useJumpPageFetch } from "../components/session/timeline/useJumpPageFetch";
 import { shouldDeferJumpUntilLoaded } from "./timeline/timelineRevealChannel";
-import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../components/session/timeline/jumpTarget";
+import { pickJumpFocusElement, resolveJumpMessageIndex, resolveJumpScrollTarget } from "../components/session/timeline/jumpTarget";
 import { shouldResetExpandBudget } from "./timelineJumpGuard";
 import { BOTTOM_THRESHOLD, deriveSessionSurfaceRuntime, findBrowsePin, isKnownEmptySessionRecord, isTimelineAtBottom, matchesTimelineOwner, resolveSessionTimelineRestoreState, resolveTimelineTopCompensation, shouldSkipInitialDiskRead, timelineViewportTop } from "./session/timeline/timelineSurfacePolicy";
 import type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
@@ -906,8 +906,10 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			setPendingJump(undefined);
 			// 折叠区里的命中节点不可见：落位退到所属轮次行（见 timeline/jumpTarget）
 			const target = resolveJumpScrollTarget(element);
-			scrollJumpTargetIntoView(timeline, target);
-			settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId);
+			// 命中片段（会话内查找）优先：落位对准命中的那句，而不是这条消息的行顶。
+			const focusElement = pendingJump.value.focusText ? pickJumpFocusElement(target, pendingJump.value.focusText) : null;
+			scrollJumpTargetIntoView(timeline, focusElement ?? target);
+			settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId, pendingJump.value.focusText);
 			highlightMessage(target, ownerKey);
 			clearTimelineReveal();
 			// 浏览钉交给 settleJumpTarget（收敛后钉到目标行）：这里的可见行快照
@@ -960,7 +962,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			const fallbackRow = findFallbackJumpRow(pendingJump.value.messageId);
 			if (fallbackRow) {
 				scrollJumpTargetIntoView(timeline, fallbackRow);
-				settleJumpTarget(timeline, fallbackRow.dataset.messageId ?? pendingJump.value.messageId);
+				settleJumpTarget(timeline, fallbackRow.dataset.messageId ?? pendingJump.value.messageId, pendingJump.value.focusText);
 				highlightMessage(fallbackRow, ownerKey);
 				return;
 			}
