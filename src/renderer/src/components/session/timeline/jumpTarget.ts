@@ -183,9 +183,40 @@ export function resolveJumpMessageIndex(messages: ReadonlyArray<JumpMessage>, ta
  * `display:none`，几何矩形全为 0；对它 `scrollTop = 0` 等于跳到时间线顶部。
  * 命中不可见时退到所属轮次行（`.turn-row` / `.user-turn`），用户至少落在这一轮，
  * 折叠区就在眼前。
+ *
+ * 但「几何为 0」有两个来源，混在一起就会在运行时跳到轮顶（2026-12 用户反馈
+ * 「运行时跳转是乱的，上下文」）：
+ *  1. 折叠隐藏 —— 应退到轮次行；
+ *  2. 这一帧还没布局（流式中刚插入的行，rects 也是空）—— 不能退，目标就是它自己，
+ *     落位后的 settle 循环会在下一帧按实测漂移补到位。
+ * 两者必须分开判，采样交给 DOM，判定留给这个纯函数（判据 tests/jumpScrollAnchorChoice.test.mjs）。
  */
+export function chooseJumpScrollAnchor(input: { hasBox: boolean; hiddenByCollapse: boolean }): "element" | "turn-row" {
+	// 有盒子就一定没被藏起来：折叠的节点不可能有几何。
+	if (input.hasBox) return "element";
+	return input.hiddenByCollapse ? "turn-row" : "element";
+}
+
+/** 祖先链上是否有明确的折叠隐藏标记。限 20 层：DOM 深到 20 层已不是会话内容区。 */
+function isHiddenByCollapse(element: HTMLElement): boolean {
+	let node: HTMLElement | null = element;
+	for (let depth = 0; node && depth < 20; depth += 1) {
+		if (node.hidden) return true;
+		if (node.getAttribute("aria-hidden") === "true") return true;
+		const style = node.ownerDocument.defaultView?.getComputedStyle(node);
+		if (!style) break;
+		if (style.display === "none" || style.visibility === "hidden") return true;
+		node = node.parentElement;
+	}
+	return false;
+}
+
 export function resolveJumpScrollTarget(element: HTMLElement): HTMLElement {
-	if (element.getClientRects().length > 0) return element;
+	const anchor = chooseJumpScrollAnchor({
+		hasBox: element.getClientRects().length > 0,
+		hiddenByCollapse: isHiddenByCollapse(element),
+	});
+	if (anchor === "element") return element;
 	// closest 的默认泛型返回 Element：这里限定到 HTMLElement（轮次行/用户气泡都是 HTMLElement）
 	return element.closest<HTMLElement>(".turn-row, .user-turn") ?? element;
 }
