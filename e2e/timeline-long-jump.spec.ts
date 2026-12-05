@@ -85,6 +85,75 @@ for (const turns of [150, 700])
 			});
 		}
 
+		test("outline jump while streaming stays on the requested row", async ({ window }) => {
+			test.setTimeout(150_000);
+			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+			await window.getByRole("tab", { name: "项目", exact: true }).click();
+			await window
+				.getByRole("button", { name: new RegExp(project.name) })
+				.first()
+				.press("Enter");
+			await window
+				.getByRole("button", { name: new RegExp(title) })
+				.first()
+				.click();
+			const timeline = window.locator(".message-timeline");
+			await expect(timeline).toContainText("answer-" + turns, { timeout: 20_000 });
+			await window.locator(".composer .rich-input").fill("SLOWDRIP 运行时跳转复现");
+			await window.getByRole("button", { name: "发送", exact: true }).click();
+			await expect(timeline).toContainText("SLOWDRIP 运行时跳转复现", { timeout: 20_000 });
+			// 流式仍在推进时点首个刻度打开大纲，跳到第 100 轮。
+			await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+			const panel = window.locator(".session-outline-panel");
+			await expect(panel).toBeVisible();
+			const input = panel.locator("input");
+			await input.fill("100");
+			await input.press("Enter");
+			await expect(panel).toHaveCount(0);
+			await window.waitForTimeout(1500);
+			const stats = await geometry(window, 100);
+			console.log("streaming jump geometry", stats);
+			expect(stats.offset, JSON.stringify(stats)).not.toBeNull();
+			expect(stats.offset ?? Infinity, JSON.stringify(stats)).toBeLessThanOrEqual(28);
+			expect(stats.offset ?? -Infinity, JSON.stringify(stats)).toBeGreaterThanOrEqual(-1);
+			// 流式继续推进：视图不得被尾部增长拉走。
+			await window.waitForTimeout(2000);
+			const settled = await geometry(window, 100);
+			console.log("streaming jump settled", settled);
+			expect(Math.abs((settled.offset ?? Infinity) - (stats.offset ?? 0)), JSON.stringify(settled)).toBeLessThanOrEqual(2);
+		});
+		test("outline jump to the first turn while streaming lands on turn 1", async ({ window }) => {
+			test.setTimeout(150_000);
+			await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+			await window.getByRole("tab", { name: "项目", exact: true }).click();
+			await window
+				.getByRole("button", { name: new RegExp(project.name) })
+				.first()
+				.press("Enter");
+			await window
+				.getByRole("button", { name: new RegExp(title) })
+				.first()
+				.click();
+			const timeline = window.locator(".message-timeline");
+			await expect(timeline).toContainText("answer-" + turns, { timeout: 20_000 });
+			await window.locator(".composer .rich-input").fill("SLOWDRIP 运行时跳首轮复现");
+			await window.getByRole("button", { name: "发送", exact: true }).click();
+			await expect(timeline).toContainText("SLOWDRIP 运行时跳首轮复现", { timeout: 20_000 });
+			await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+			const panel = window.locator(".session-outline-panel");
+			await expect(panel).toBeVisible();
+			const input = panel.locator("input");
+			await input.fill("1");
+			await input.press("Enter");
+			await expect(panel).toHaveCount(0);
+			await window.waitForTimeout(1500);
+			const stats = await geometry(window, 1);
+			console.log("streaming jump first", stats);
+			expect(stats.offset, JSON.stringify(stats)).not.toBeNull();
+			expect(stats.offset ?? Infinity, JSON.stringify(stats)).toBeLessThanOrEqual(28);
+			// 落点是第 1 轮：视口里不该混进第 100 轮的提问。
+			expect(stats.visible.join("\n"), JSON.stringify(stats)).not.toContain("checkpoint-100:");
+		});
 		test("outline 100 -> 20 -> tail -> 100 stays on the requested user row", async ({ app, window }) => {
 			test.setTimeout(120_000);
 			await app.evaluate(({ BrowserWindow }) => {
