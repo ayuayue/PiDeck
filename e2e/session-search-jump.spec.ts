@@ -73,5 +73,30 @@ test.describe("command palette content hit jumps to the matched row", () => {
 		const timeline = window.locator(".message-timeline");
 		const row = timeline.locator("article.user-turn", { hasText: NEEDLE });
 		await expect(row).toBeInViewport({ timeout: 30_000 });
+		// 同一命中重复点击必须落回同一位置（幂等）：跳转状态不能被"已经在这条消息上"
+		// 短路成"什么都不做"，也不能漂一格。
+		const offsetOf = () =>
+			timeline.evaluate((node, needle) => {
+				const view = node.getBoundingClientRect();
+				const target = Array.from(node.querySelectorAll<HTMLElement>("article.user-turn")).find((item) => item.textContent?.includes(needle));
+				return target ? target.getBoundingClientRect().top - view.top : null;
+			}, NEEDLE);
+		const firstOffset = await offsetOf();
+		// 先把视口滚走：这样"目标已在视口就跳过"的实现会露馅（它不会把视图带回来）。
+		await timeline.evaluate((node) => {
+			node.scrollTop = 0;
+		});
+		await window.waitForTimeout(300);
+		await window.getByRole("button", { name: "搜索会话", exact: true }).first().click();
+		const again = window.getByRole("dialog", { name: "搜索会话" });
+		await expect(again).toBeVisible();
+		await again.getByRole("combobox", { name: "搜索会话" }).fill(NEEDLE);
+		const againOption = again.getByRole("listbox", { name: "搜索结果" }).getByRole("option").filter({ hasText: title }).first();
+		await expect(againOption).toBeVisible({ timeout: 30_000 });
+		await againOption.click();
+		await expect(row).toBeInViewport({ timeout: 30_000 });
+		const secondOffset = await offsetOf();
+		expect(firstOffset, "目标行必须可定位").not.toBeNull();
+		expect(Math.abs((secondOffset ?? Infinity) - (firstOffset ?? 0)), `重复点击后落位漂移：${firstOffset} -> ${secondOffset}`).toBeLessThanOrEqual(2);
 	});
 });
