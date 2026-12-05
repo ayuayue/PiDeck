@@ -220,3 +220,45 @@ export function resolveJumpScrollTarget(element: HTMLElement): HTMLElement {
 	// closest 的默认泛型返回 Element：这里限定到 HTMLElement（轮次行/用户气泡都是 HTMLElement）
 	return element.closest<HTMLElement>(".turn-row, .user-turn") ?? element;
 }
+
+/**
+ * 命中片段在行内的落点。
+ *
+ * 会话内查找只给得到「哪一条消息」+ 命中处摘要（`SessionSearchMatch.snippet`，见
+ * shared/types/session.ts），没有字符偏移。落位若只对齐**消息行顶**，命中的那句话在行内
+ * 深处时用户就看不到它——2026-12 真机实测：目标行高 ~3900px、命中在行内 2356px、视口 734px，
+ * 跳转后「收敛成功」但命中在屏幕外（这正是「运行时跳转是乱的，上下文」）。
+ *
+ * 所以用摘要的**词块**在行内反查叶子元素：归一化（去空白与 markdown 记号）后按 ≥4 字切块，
+ * 长块优先（更能唯一定位）。找不到就返回 null，调用方退回「按行顶落位」的旧行为——
+ * 宁可停在行首，也不要把视口滚到没有命中的地方。
+ */
+const FOCUS_MARKDOWN_NOISE = /[\s`*_#>|~[\]()]+/g;
+
+function normalizeForFocusMatch(value: string): string {
+	return value.replace(FOCUS_MARKDOWN_NOISE, "");
+}
+
+/** 摘要切词块：只在「归一化后仍是同一段连续文本」时才可能匹配，所以按非字母数字汉字切。 */
+export function splitFocusChunks(focusText: string): string[] {
+	return normalizeForFocusMatch(focusText)
+		.split(/[^\p{Script=Han}\p{L}\p{N}]+/u)
+		.filter((chunk) => chunk.length >= 4)
+		.slice(0, 8);
+}
+
+export function pickJumpFocusElement(row: HTMLElement, focusText: string): HTMLElement | null {
+	const chunks = splitFocusChunks(focusText).sort((left, right) => right.length - left.length);
+	if (chunks.length === 0) return null;
+	// 只看叶子：命中要落在最小的可滚动单位上，父容器会对齐到自己顶部，等于没定位。
+	const leaves: HTMLElement[] = [];
+	for (const element of Array.from(row.querySelectorAll<HTMLElement>("*"))) {
+		if (element.children.length === 0) leaves.push(element);
+	}
+	for (const chunk of chunks) {
+		for (const leaf of leaves) {
+			if (normalizeForFocusMatch(leaf.textContent ?? "").includes(chunk)) return leaf;
+		}
+	}
+	return null;
+}

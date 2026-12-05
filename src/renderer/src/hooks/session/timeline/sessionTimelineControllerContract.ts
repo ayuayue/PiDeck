@@ -39,7 +39,8 @@ export type SessionTimelineController = {
 	 * 扩窗 / 翻页 / Markdown 后排版共用；跟随时无操作。人手滚动不会走这条。
 	 */
 	pinBrowseRow: () => void;
-	jumpToMessage: (messageId: string) => void;
+	/** focusText 是会话内查找给的命中摘要：有它就把落位对准备命中的那句，而不是消息行顶。 */
+	jumpToMessage: (messageId: string, focusText?: string) => void;
 	scrollToBottom: () => void;
 	/** Receives wheel input from the sibling outline rail without bypassing timeline scroll ownership. */
 	scrollTimelineBy: (deltaY: number) => void;
