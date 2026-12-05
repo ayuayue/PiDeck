@@ -1640,6 +1640,37 @@ test("runtime history accepts the first page at the DSH sequence boundary", () =
 	assert.equal(entry().history.nextBefore, 120);
 });
 
+test("runtime continuation page is judged by its cursor, not by a drifting revision", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-continuation-drift";
+	const pushRuntime = () =>
+		store.set(atoms.applySessionRuntimeEventAtom, {
+			sessionId,
+			agentId: "agent-a",
+			runtimeGeneration: 1,
+			sourceChannel: "agents:message",
+			payload: { agentId: "agent-a", windowStart: 2, totalLength: 3, messages: [{ id: "tail", role: "user", text: "tail" }] },
+		});
+	pushRuntime();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	// 首屏页：无 history，按 windowStart 游标校验。
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 2, page: { messages: [{ id: "older", role: "user", text: "older" }], total: 400, nextBefore: 100 } }), true);
+	assert.equal(entry().history.nextBefore, 100);
+	// 流式又推进一批：revision 漂移后再续页，游标连续就必须接受。
+	pushRuntime();
+	const staleRevision = entry().revision - 1;
+	assert.equal(
+		store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: staleRevision, before: 100, page: { messages: [{ id: "older-2", role: "user", text: "older2" }], total: 400, nextBefore: 40 } }),
+		true,
+	);
+	assert.equal(entry().history.nextBefore, 40);
+	// 游标不连续：即使代数对得上也必须拒（防错页拼进窗口前那段）。
+	assert.equal(
+		store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 999, page: { messages: [{ id: "wrong", role: "user", text: "wrong" }], total: 400, nextBefore: 1 } }),
+		false,
+	);
+});
 test("runtime jump page survives a revision drift instead of being dropped", () => {
 	const atoms = loadAtoms();
 	const store = createStore();
