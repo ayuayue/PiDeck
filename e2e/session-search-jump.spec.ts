@@ -65,6 +65,10 @@ test.describe("command palette content hit jumps to the matched row", () => {
 		const listbox = dialog.getByRole("listbox", { name: "搜索结果" });
 		const option = listbox.getByRole("option").filter({ hasText: title }).first();
 		await expect(option, "正文命中必须能在面板里选中（标题不含查询词）").toBeVisible({ timeout: 30_000 });
+		// 信息条化：侧栏那块在面板遮罩下层，做成按钮就是死点击路径。这里锁住
+		// 「它仍在（信息可见）但不含按钮」，避免有人把它改回可点。
+		await expect(window.locator(".session-content-search-results")).toHaveCount(1);
+		await expect(window.locator(".session-content-search-results button")).toHaveCount(0);
 		await option.click();
 		const timeline = window.locator(".message-timeline");
 		const row = timeline.locator("article.user-turn", { hasText: NEEDLE });

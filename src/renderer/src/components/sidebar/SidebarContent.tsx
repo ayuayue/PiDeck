@@ -482,16 +482,8 @@ export function SidebarContent(props: SidebarContentProps) {
 					/>
 				)}
 				{/* 跨会话正文搜索（Go session-index sidecar）：命中会话跨项目展示，
-				    点击打开并定位到首个命中消息（pendingMessageJump 链路）；无 sidecar 时隐藏 */}
-				{controller.search.trim() && (
-					<SessionContentSearchResults
-						result={contentSearchResult}
-						hits={contentHits}
-						onOpen={(projectId, sessionId) => {
-							void actions.sessions.open(projectId, sessionId);
-						}}
-					/>
-				)}
+					只是信息条：跳转入口在命令面板的会话项（带 jumpMessageId）；这块在面板遮罩下层，点击不可达，不要做成按钮。无 sidecar 时隐藏 */}
+				{controller.search.trim() && <SessionContentSearchResults result={contentSearchResult} hits={contentHits} />}
 
 				{/* 单一滚动区承载项目与展开内容，避免项目导航/详情双滚动和重复标题。
             scrollbar-gutter: stable：滚动条出现/消失时列表宽度不跳变（与抽屉一致）。 */}
