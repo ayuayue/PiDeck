@@ -6,7 +6,7 @@ import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
-import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
+import { OUTLINE_OPEN_PANEL_ID, OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
 import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailActiveId } from "./timeline/outlineRailActive";
 import { useTimelineOutlineActiveId } from "./timeline/useTimelineOutlineActiveId";
@@ -103,6 +103,7 @@ import {
 	MessageSquare,
 	Quote,
 	EyeOff,
+	List,
 } from "lucide-react";
 import { getFileIconSeti, getFileIconColor, getFileTypeLabel } from "../../fileIcons";
 import { normalizeSessionPathForCompare } from "../../agentListDisplay";
@@ -1373,9 +1374,11 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 	// 扣除后 total <= floor(h/12)，planRailItemSize 的 12px 下限才一定落得下。
 	const railLimit = useMemo(() => {
 		const capacity = railCapacity(availableHeight);
-		const hasHead = props.items.length > RAIL_RECENT_TICK_ITEMS;
-		return Math.max(1, capacity - (hasHead ? 1 : 0));
-	}, [availableHeight, props.items.length]);
+		// 顶端那一项永远是「入口项」（有更早的消息 = 面板入口，没有 = 大纲入口），
+		// 所以容量恒扣一格。以前这里只在「有更早」时扣，导致短会话没有入口项也没扣格，
+		// 判定与实际条数错开一格。
+		return Math.max(1, capacity - 1);
+	}, [availableHeight]);
 	// 刻度条只覆盖最近 N 条用户提问，更早的交给展开态面板。
 	// 真正的好处不是「变短」，是恢复定位精度：railCapacity 约 66 根（800px 屏），
 	// 147 条 > 66 只能均分、每根代表 2.2 条，点一根只落到段首；60 <= 66 就回到
@@ -1390,7 +1393,10 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 	const windowItemIndex = useMemo(() => createOutlineItemIndex(windowItems), [windowItems]);
 	const visibleItems = useMemo(() => railBuckets(windowItems, railLimit), [windowItems, railLimit]);
 	const plan = useMemo(() => planRailTicks(visibleItems, availableHeight), [visibleItems, availableHeight]);
-	// 顶端占位项标出「上面还有更早的」；点击它打开面板，不走消息跳转。
+	// 顶端入口项：有更早的消息时它标出「上面还有 N 条」并打开面板；会话已经全加载
+	// （windowStart === 0）时它同样打开面板——否则短/中会话**根本没有打开大纲的入口**
+	// （2026-12 实测：真实会话 267 行、用户提问 15 条 ≤ RAIL_RECENT_TICK_ITEMS，首根刻度
+	// 是消息、点它只跳转，面板无法打开）。
 	const railItems = useMemo<PreviewRailItem[]>(
 		() => [
 			...(windowStart > 0
@@ -1403,7 +1409,16 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 							muted: true,
 						},
 					]
-				: []),
+				: [
+						// 会话已全部加载：没有「更早」可标，但面板入口必须存在。
+						{
+							id: OUTLINE_OPEN_PANEL_ID,
+							label: t("outline.title"),
+							ariaLabel: t("outline.title"),
+							description: "",
+							muted: true,
+						},
+					]),
 			...plan.items.map((item) => {
 				return {
 					id: item.id,
@@ -1460,7 +1475,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 							onItemSelect={(item) => {
 								// 顶端占位项不是消息：交给 pendingRailJump 会走 jumpToMessage 查不到节点、
 								// 弹「跳转失败」。它代表「更早的那 N 条」，点了就打开面板。
-								if (item.id === OUTLINE_WINDOW_HEAD_ID) {
+								if (item.id === OUTLINE_WINDOW_HEAD_ID || item.id === OUTLINE_OPEN_PANEL_ID) {
 									setExpanded(true);
 									return;
 								}
