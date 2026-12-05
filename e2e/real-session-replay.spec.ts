@@ -206,4 +206,46 @@ test.describe("real session replay", () => {
 		await expect(panel).toHaveCount(0);
 		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
 	});
+
+	test("expanding a process group keeps the jumped turn in view", async ({ window }) => {
+		test.setTimeout(240_000);
+		const timeline = await openSession(window);
+		const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+		const label = await ticks.nth(5).getAttribute("aria-label");
+		expect(label).toBeTruthy();
+		const needle = label!.replace(/\s+/g, " ").trim().slice(0, 12);
+		await ticks.nth(5).click();
+		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+
+		// 真实会话里有工具调用 → 必有过程组头。展开它再收起：目标轮不能因此被顶出视口。
+		const heads = window.locator("[data-process-group-head], .execution-summary-toggle");
+		expect(await heads.count(), "真实会话里应有执行过程组").toBeGreaterThan(0);
+		// 找**当前视口内**的组头：跳转落在纯问答轮时，附近的组可能不在屏上，
+		// 这时把视图往上挪一点再看（用真实滚轮，不直接改 scrollTop）。
+		const box = await timeline.boundingBox();
+		if (!box) throw new Error("timeline has no box");
+		await window.mouse.move(box.x + box.width / 2, box.y + box.height * 0.5);
+		let headIndex = -1;
+		for (let attempt = 0; attempt < 6 && headIndex < 0; attempt++) {
+			headIndex = await timeline.evaluate((node) => {
+				const view = node.getBoundingClientRect();
+				return Array.from(node.querySelectorAll<HTMLElement>("[data-process-group-head], .execution-summary-toggle")).findIndex((element) => {
+					const elementBox = element.getBoundingClientRect();
+					return elementBox.height > 0 && elementBox.bottom > view.top && elementBox.top < view.bottom;
+				});
+			});
+			if (headIndex < 0) {
+				await window.mouse.wheel(0, -700);
+				await window.waitForTimeout(250);
+			}
+		}
+		expect(headIndex, "视口附近应能看到至少一个执行过程组头").toBeGreaterThanOrEqual(0);
+		const head = heads.nth(headIndex);
+		await head.click();
+		await window.waitForTimeout(900);
+		expect(await leafInViewport(timeline, needle), "展开执行过程后，跳转目标仍必须在视口内").toBe(true);
+		await head.click();
+		await window.waitForTimeout(900);
+		expect(await leafInViewport(timeline, needle), "收起执行过程后，跳转目标仍必须在视口内").toBe(true);
+	});
 });
