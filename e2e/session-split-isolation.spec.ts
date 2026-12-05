@@ -1,0 +1,110 @@
+import { test, expect } from "./mock-pi-fixture";
+import { makeSeedProject } from "./open-session";
+
+/**
+ * 分屏隔离：在一栏里跳转，另一栏的视口不得移动。
+ *
+ * 入口不是菜单——是把会话 Tab 拖到聊天区边缘（见 SessionSplitStage.tsx:27 的拖拽判定与
+ * utils/sessionSplitEdge.ts:186 的 canAcceptSplitDrop）。所以这个用例不模拟鼠标拖拽，
+ * 而是按实现读取的同一份数据构造 drop：DataTransfer 里放 SESSION_TAB_DRAG_MIME + 被拖会话 id，
+ * 落在目标栏的右边缘（单栏时必须给 edge，否则 canAcceptSplitDrop 直接拒绝）。
+ */
+const project = makeSeedProject("SplitIsolation");
+
+const message = (id: string, parentId: string, role: string, text: string) => ({
+	id,
+	parentId,
+	type: "message",
+	message: { role, content: [{ type: "text", text }] },
+});
+
+/** 造一段够长的会话：内容必须超过视口高度，否则「另一栏没动」可能只是因为它根本滚不动。 */
+const buildEntries = (prefix: string, question: string, rounds: number) => {
+	const rows: unknown[] = [{ id: `${prefix}-session`, type: "session" }];
+	let parent = `${prefix}-session`;
+	for (let round = 1; round <= rounds; round += 1) {
+		const userId = `${prefix}-u${round}`;
+		const assistantId = `${prefix}-a${round}`;
+		rows.push(message(userId, parent, "user", `${question}，第 ${round} 个问题`));
+		rows.push(message(assistantId, userId, "assistant", `${question}，第 ${round} 个回答：` + "这一段用来把这一轮撑到超过一屏，方便检查滚动位置。".repeat(18)));
+		parent = assistantId;
+	}
+	return rows;
+};
+
+const fileA = { projectPath: project.path, fileName: "split-a.jsonl", entries: buildEntries("a", "会话甲", 8) };
+const fileB = { projectPath: project.path, fileName: "split-b.jsonl", entries: buildEntries("b", "会话乙", 12) };
+
+test.use({
+	seedProjects: [project],
+	// ≥2 个元素会被 test.use 当成元组截断，必须用函数式覆盖。
+	seedSessionFiles: async ({}, use) => use([fileA, fileB]),
+});
+
+const openSeededSession = async (window: import("@playwright/test").Page, title: string) => {
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
+	await expect(projectRow).toBeVisible({ timeout: 20_000 });
+	if ((await window.locator(".conversation", { hasText: title }).count()) === 0) await projectRow.click();
+	const sessionRow = window.locator(".conversation", { hasText: title }).first();
+	await expect(sessionRow).toBeVisible({ timeout: 30_000 });
+	await sessionRow.click();
+	await expect(window.locator(".message-timeline").first()).toBeVisible({ timeout: 30_000 });
+};
+
+test("a jump in one pane must not move the other pane", async ({ window }) => {
+	test.setTimeout(180_000);
+	// 侧栏点历史会话是「在当前 Tab 打开」，不会新增 Tab；而 canAcceptSplitDrop 在单栏时
+	// 只要求「拖的会话 ≠ 目标会话」（sessionSplitEdge.ts:197-200）。所以先打开乙拿到它的
+	// session id，再打开甲，然后把这个 id 当作被拖会话 drop 到甲上——与真实拖拽读的是同一份数据。
+	await openSeededSession(window, "会话乙");
+	const draggedSessionId = await window.locator('[role="tab"][data-session-id]').first().getAttribute("data-session-id");
+	expect(draggedSessionId, "被拖会话必须有稳定 id（drop 处理读的是 dataTransfer 里的这个值）").toBeTruthy();
+	await openSeededSession(window, "会话甲");
+
+	const soloPane = window.locator("[data-split-session-id]").first();
+	await expect(soloPane).toBeVisible({ timeout: 20_000 });
+	const paneAId = await soloPane.getAttribute("data-split-session-id");
+	expect(paneAId, "单栏也带 data-split-session-id（SessionSplitStage.tsx:244），drop 目标就靠它").toBeTruthy();
+	expect(draggedSessionId, "拖的会话必须不是目标会话，否则单栏门控要求 tabCount>1").not.toBe(paneAId);
+
+	await soloPane.evaluate((node, dragged) => {
+		const rect = node.getBoundingClientRect();
+		const dataTransfer = new DataTransfer();
+		// 必须与 utils/sessionSplitEdge.ts:47 的 SESSION_TAB_DRAG_MIME 完全一致，否则 isSessionTabDrag 判 false。
+		dataTransfer.setData("text/pideck-session-tab", dragged);
+		node.dispatchEvent(
+			new DragEvent("drop", {
+				bubbles: true,
+				cancelable: true,
+				clientX: rect.right - 8,
+				clientY: rect.top + rect.height / 2,
+				dataTransfer,
+			}),
+		);
+	}, draggedSessionId ?? "");
+
+	await expect(window.locator(".session-split-panel")).toHaveCount(2, { timeout: 20_000 });
+	const paneOf = (id: string) => window.locator(`[data-split-session-id="${id}"] .message-timeline`).first();
+	const timelines = window.locator("[data-split-session-id] .message-timeline");
+	await expect(timelines).toHaveCount(2, { timeout: 20_000 });
+
+	const otherPane = window.locator(`[data-split-session-id]:not([data-split-session-id="${paneAId}"]) .message-timeline`).first();
+	// 乙栏必须有可滚动空间，否则「没动」可能只是滚不动。
+	await expect.poll(async () => otherPane.evaluate((node) => node.scrollHeight - node.clientHeight), { timeout: 30_000 }).toBeGreaterThan(200);
+	const otherBefore = await otherPane.evaluate((node) => Math.round(node.scrollTop));
+
+	// A 栏跳转：点它自己的大纲刻度（真实跳转链路，不是改 scrollTop）。
+	// 取靠前的刻度而不是第一根：第一根可能是「最新一轮」，会话本来就在底部，跳了也不动。
+	const tickA = window.locator(`[data-split-session-id="${paneAId}"] .outline-hover [data-slot="preview-rail-item"]`);
+	const paneATimeline = paneOf(paneAId ?? "");
+	await expect.poll(async () => tickA.count(), { timeout: 20_000 }).toBeGreaterThan(2);
+	await expect.poll(async () => paneATimeline.evaluate((node) => node.scrollHeight - node.clientHeight), { timeout: 30_000 }).toBeGreaterThan(400);
+	const aBefore = await paneATimeline.evaluate((node) => Math.round(node.scrollTop));
+	await tickA.nth(1).click();
+	await expect.poll(async () => Math.abs((await paneATimeline.evaluate((node) => node.scrollTop)) - aBefore) > 40, { timeout: 30_000 }).toBe(true);
+
+	const otherAfter = await otherPane.evaluate((node) => Math.round(node.scrollTop));
+	expect(otherAfter, "另一栏视口不得被带动：前 " + otherBefore + " 后 " + otherAfter).toBe(otherBefore);
+});

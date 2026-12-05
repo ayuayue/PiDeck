@@ -335,5 +335,34 @@ test.describe("real session replay", () => {
 		await expect(hit).toBeVisible({ timeout: 30_000 });
 		await hit.click();
 		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+		const context = await timeline.evaluate((node, text) => {
+			const view = node.getBoundingClientRect();
+			let hitLeaf: HTMLElement | null = null;
+			for (const element of Array.from(node.querySelectorAll<HTMLElement>("*"))) {
+				if (element.children.length === 0 && (element.textContent ?? "").includes(text)) {
+					hitLeaf = element;
+					break;
+				}
+			}
+			const box = (element: Element | null) => (element ? Math.round(element.getBoundingClientRect().top - view.top) : null);
+			let cursor: HTMLElement | null = hitLeaf;
+			while (cursor && node.contains(cursor) && !cursor.matches("[data-virtual-run-id], [data-solid-run-id]")) cursor = cursor.parentElement;
+			const previous = cursor?.previousElementSibling as HTMLElement | null;
+			const ask = previous?.querySelector<HTMLElement>("article.user-turn") ?? null;
+			return {
+				runId: cursor?.getAttribute("data-virtual-run-id") ?? cursor?.getAttribute("data-solid-run-id") ?? null,
+				prevRunText: (previous?.innerText ?? "").slice(0, 24),
+				askOffset: box(ask),
+				hitOffset: box(hitLeaf),
+				viewport: Math.round(view.height),
+			};
+		}, needle);
+		// 上下文判据（可红）：命中所属那一轮的 user 提问必须在 DOM 里。虚拟化窗口若只留住命中行、
+		// 把轮首卸掉，用户看到的就是一条孤立回答——这正是"跳转是乱的，上下文"的另一半。
+		// 不要求「提问与命中同屏」：本机真实样本实测提问在视口上方 2684px、命中在 +496、视口 734，
+		// 两者相差 3180px，物理上不可能同屏；要求同屏等于写一条永远红的判据。
+		expect(context.runId, "命中必须落在某个 run 容器里").not.toBeNull();
+		expect(context.askOffset, "命中所属轮的 user 提问必须已挂载（轮首不能被虚拟化卸掉）").not.toBeNull();
+		expect(context.hitOffset !== null && context.hitOffset >= 0 && context.hitOffset < context.viewport, "命中必须在视口内：offset=" + context.hitOffset + " viewport=" + context.viewport).toBe(true);
 	});
 });
