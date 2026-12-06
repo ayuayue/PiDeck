@@ -89,7 +89,27 @@
 - 2026-11-02 清理零引用素材（全仓库含 docs-site / archive / e2e / scripts 均无引用）：
   `docs/images/` 下 7 张旧截图、`docs/prototypes/` 2 个 HTML 稿、`docs/mockups/` 5 个效果稿（`process-group-scroll.html` 被过程组契约引用，保留）
 
-## 6. 关于“文档是怎么来的”
+## 6. 哪些文档已按说人话改过
+
+**一句话：65 篇里有 17 篇过了「说人话」检查器，其余 48 篇还没做。** 判定可以自己跑，不看谁说的：
+
+- 最严的判法：`node <plain-chinese skill>/verify.js docs/<文件>`，六条规则全过才是 6/6；
+- 手册放宽的判法：同上加 `--doc-terms`，缩写只在首次出现处解释即可（技术名词密集的文档用这个）；
+- 两个数字都写进本节与 PR 正文，不混着说。
+
+已经过了放宽判法的 17 篇：
+
+- `README.md`、`ai-assist.md`、`architecture.md`、`cloud-sync-research.md`、`cloud-sync-testing-guide.md`；
+- `dsh-0.2.0-migration.md`、`engineering-standards.md`、`gtd-inbox-plan.md`、`host-boundaries.md`、`jump-window-anchor.md`；
+- `lean-timeline-invariants.md`、`remote-sftp-phase-2-plan.md`、`remote-text-and-session-io-plan.md`；
+- `ssh-config-management-plan.md`、`timeline-manual-qa.md`、`timeline-rail-dedup-and-perf-2026-12-06.md`、`virtualization-audit.md`。
+
+剩下 48 篇为什么慢，两条实话：
+
+- 多数是缩写密集的技术计划。要求每次出现都解释，等于把文档写成注释堆；放宽到首现解释，两个数字就会长期对不上。
+- 超长段落有两种成因，只有一种能靠拆行解决：句子太长可以拆；一行列举三四个测试文件名则拆不动，
+  只能把列举挪进代码块，这一步要逐段手工重排。
+## 7. 关于“文档是怎么来的”
 
 这些文档多数由历代 AI 会话按“读代码 → 写计划 → 执行 → 再写交接”的节奏生成，**计划/意图/现状常常混在一起**，且执行后没有回写状态。治理原则：
 
