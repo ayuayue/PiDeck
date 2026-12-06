@@ -171,6 +171,15 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				// 用 pickJumpFocusRect 而不是「叶子元素」：叶子可能高 3891px，对齐它的顶部等于把命中留在屏幕外。
 				const focusRect = row && focusText ? pickJumpFocusRect(row, focusText, timeline.clientHeight) : null;
 				const anchorRect = focusRect ?? row?.getBoundingClientRect() ?? null;
+				// 浏览钉的期望偏移必须与这里的不动点一致：钉的是「目标行」，而落位要的是「命中行」。
+				// 只写 0 的话，布局一变（虚拟区估值替换）钉就把行顶拉回视口顶，把刚对齐好的命中又推出屏幕——
+				// 实测：改完 focusRect 仍失败，就是因为这里。
+				if (focusRect && row) {
+					browsePinRef.current = {
+						messageId,
+						expectedViewportTop: focusRect.top - row.getBoundingClientRect().top,
+					};
+				}
 				const driftPx = anchorRect && anchorRect.height > 0 ? anchorRect.top - timeline.getBoundingClientRect().top : null;
 				const decision = planJumpSettleStep({
 					driftPx,
