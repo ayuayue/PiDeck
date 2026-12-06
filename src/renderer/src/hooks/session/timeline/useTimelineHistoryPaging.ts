@@ -236,7 +236,14 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				// 续页锚点：`nextBeforeEntryId` 跨下标空间稳定（主进程缓存命中路径靠它），远端页还用它
 				// 作为**跨页活动链的叶子种子**（远端窗口尾行未必在活动链上，只传字节游标会让那一页
 				// 把旧分支当正文）。本地路径同义于 nextBefore 指向的条目。
-				const pageOptions = diskPage.nextBeforeEntryId === undefined ? undefined : { beforeEntryId: diskPage.nextBeforeEntryId };
+				// 游标优先用「当前窗口最早的那条消息」：跳转到很旧的轮之后，diskPage 可能还停在
+				// 首页那条链上（跳转走的是运行时历史，不重写磁盘分页缓存）。用错了就会把**最开头**
+				// 的一页拼到目标轮上面，中间那几十轮没加载 —— 用户看到的就是「上下文根本不连续」。
+				// 实测：跳到第 31-33 轮后向上加载，得到 [2,3,4] + [31,32,33]，跳号 4→31。
+				const earliestWindowMessage = messages[0];
+				const earliestWindowEntryId = earliestWindowMessage === undefined ? undefined : typeof earliestWindowMessage.meta?.entryId === "string" && earliestWindowMessage.meta.entryId.length > 0 ? earliestWindowMessage.meta.entryId : earliestWindowMessage.id;
+				const beforeEntryId = earliestWindowEntryId ?? diskPage.nextBeforeEntryId;
+				const pageOptions = beforeEntryId === undefined ? undefined : { beforeEntryId };
 				void readRecordMessagePage(sessionId, before, pageSize, pageOptions)
 					.then((page: SessionMessagePage) => {
 						if (getLatestLoad(sessionId) !== sequence) return;

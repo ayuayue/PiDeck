@@ -86,6 +86,8 @@ export interface RenderableTimelineItem {
  * - system 的重试状态卡（RETRY_STATUS_KEYS）→ 不渲染（过程行已承担留痕）。
  */
 export function isRenderableRunItem(item: RenderableTimelineItem): boolean {
+	// 断层占位行要显示，否则两段历史直接相接，用户看到的是「上下文不连续」。
+	if (item.kind === "gap") return true;
 	if (item.kind === "agent-run") return true;
 	if (item.kind !== "message") return false;
 	const message = item.message;
