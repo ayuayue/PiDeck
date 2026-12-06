@@ -365,4 +365,80 @@ test.describe("real session replay", () => {
 		expect(context.askOffset, "命中所属轮的 user 提问必须已挂载（轮首不能被虚拟化卸掉）").not.toBeNull();
 		expect(context.hitOffset !== null && context.hitOffset >= 0 && context.hitOffset < context.viewport, "命中必须在视口内：offset=" + context.hitOffset + " viewport=" + context.viewport).toBe(true);
 	});
+	// 刻度与轮一一对应（莫比乌斯反演：刻度 → 轮 应当是一次映射，指数在映射后不丢项、不串项）。
+	// 判据用「刻度标题必须出现在它落到的那一轮的用户提问里」，而不是「落点 id 两两不同」：
+	// 同一轮里用户连发多条提问时，多根刻度**理应**落到同一轮（本机样本实测有 3 根落在同一轮），
+	// 拿 id 去重会让这条判据假红。错位（跳到别的轮）才会让标题对不上。
+	test("every outline tick lands on the turn whose question it names", async ({ window }) => {
+		const withParent = rows as Array<{ id?: string; parentId?: string; type?: string; message?: { role?: string; content?: unknown } }>;
+		const wanted = ["我像要一个正在的全自动", "我想要一个正在的全自动", "我想要一个真正的全自动"];
+		const referenced = new Set(withParent.map((row) => row.parentId).filter(Boolean));
+		const byId = new Map(withParent.filter((row) => row.id).map((row) => [row.id as string, row]));
+		const leaves = withParent.filter((row) => row.id && !referenced.has(row.id));
+		const leaf = leaves[leaves.length - 1];
+		const chain = new Set<string>();
+		let cursor: { id?: string; parentId?: string } | undefined = leaf;
+		while (cursor?.id && chain.size < 20000) {
+			chain.add(cursor.id);
+			cursor = byId.get(cursor.parentId ?? "");
+		}
+		const branch = withParent;
+		test.setTimeout(240_000);
+		const timeline = await openSession(window);
+		const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+		await expect.poll(async () => ticks.count(), { timeout: 20_000 }).toBeGreaterThan(2);
+		const count = await ticks.count();
+		const panel = window.locator(".session-outline-panel");
+		const mismatches: string[] = [];
+		let checked = 0;
+		for (let index = 0; index < count; index += 1) {
+			const label = (await ticks.nth(index).getAttribute("aria-label")) ?? "";
+			await ticks.nth(index).click();
+			// 顶端入口项点开的是大纲面板，不是跳转；关掉继续。
+			if (await panel.count()) {
+				await window.keyboard.press("Escape");
+				await window.waitForTimeout(200);
+				continue;
+			}
+			await expect
+				.poll(
+					async () => {
+						const first = await timeline.evaluate((node) => Math.round(node.scrollTop));
+						await window.waitForTimeout(250);
+						const second = await timeline.evaluate((node) => Math.round(node.scrollTop));
+						return first === second;
+					},
+					{ timeout: 20_000, intervals: [300, 500] },
+				)
+				.toBe(true);
+			// 只看「视口内**所有**轮」的提问文本：相邻的短轮会同时进视口，取「最靠近视口顶的那一轮」
+			// 会把相邻轮误判成落点（实测 3 条相邻短提问因此全被记到同一轮）。
+			const ask = await timeline.evaluate((node) => {
+				const view = node.getBoundingClientRect();
+				const asks: string[] = [];
+				for (const element of Array.from(node.querySelectorAll<HTMLElement>("[data-virtual-run-id], [data-solid-run-id]"))) {
+					const box = element.getBoundingClientRect();
+					if (box.height <= 0) continue;
+					if (box.bottom <= view.top || box.top >= view.bottom) continue;
+					const text = Array.from(element.querySelectorAll("article.user-turn"))
+						.map((item) => (item as HTMLElement).innerText ?? "")
+						.join(" \n ");
+					if (text) asks.push(text.replace(/\s+/g, " "));
+				}
+				return asks.join(" \u0001 ");
+			});
+			// 刻度标题尾部带日期时间（如「安装 12/05 19:31」），先切掉再取前 8 字做归属判断。
+			const title = label
+				.split(/\s+\d{2}\/\d{2}/)[0]
+				.replace(/\s+/g, " ")
+				.trim();
+			const anchorText = title.slice(0, 8);
+			checked += 1;
+			if (!ask || !ask.includes(anchorText)) {
+				mismatches.push("刻度「" + title + "」落到 ask:" + ask.slice(0, 30));
+			}
+		}
+		expect(checked, "至少要检查到多数刻度（入口项与面板项不算）").toBeGreaterThan(5);
+		expect(mismatches, "每根刻度都必须落在它命名的那一轮").toEqual([]);
+	});
 });
