@@ -44,7 +44,11 @@ export function buildOutline(messages: ChatMessage[]): OutlineItem[] {
 			id: message.id,
 			// 导轨目录用 entryId 对齐未加载检查点；缺 meta.entryId 的 live 消息退回 id。
 			entryId: typeof message.meta?.entryId === "string" ? message.meta.entryId : undefined,
-			persistedTimestamp: typeof message.meta?.persistedTimestamp === "number" ? message.meta.persistedTimestamp : undefined,
+			// 实时消息往往没有 meta.persistedTimestamp（投影层只给历史条目写），而目录项有。
+			// 缺它 = 两侧时间戳一边 undefined，`mergeOutlineRailItems` 的配对永远落空，
+			// 同一条提问就被算成两条刻度（实测：新会话前 3 条提问各出现两次）。
+			// 退回 message.timestamp：目录侧的 messageTimestamp 本来就来自同一个消息时间戳。
+			persistedTimestamp: typeof message.meta?.persistedTimestamp === "number" ? message.meta.persistedTimestamp : typeof message.timestamp === "number" ? message.timestamp : undefined,
 			role: message.role,
 			title,
 			time: formatTime(message.timestamp),
