@@ -23,6 +23,7 @@ jobs:
     env:
       PR_SHA: 175eb25087432026f7b0d1efa2c476387d6fe098
       TARGET_ARCH: ${{ matrix.arch }}
+      NODE_OPTIONS: --max-old-space-size=4096
 
     steps:
       - name: Checkout immutable PR head
