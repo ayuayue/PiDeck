@@ -91,22 +91,25 @@
 
 ## 6. 哪些文档已按说人话改过
 
-**一句话：65 篇里有 17 篇过了「说人话」检查器，其余 48 篇还没做。** 判定可以自己跑，不看谁说的：
+**一句话：65 篇里有 23 篇过了「说人话」检查器，其余 42 篇还没做（2026-12-07 实跑）。** 判定可以自己跑，不看谁说的：
 
 - 最严的判法：`node <plain-chinese skill>/verify.js docs/<文件>`，六条规则全过才是 6/6；
 - 手册放宽的判法：同上加 `--doc-terms`，缩写只在首次出现处解释即可（技术名词密集的文档用这个）；
 - 两个数字都写进本节与 PR 正文，不混着说。
 
-已经过了放宽判法的 17 篇：
+已经通过的 23 篇（下面这条清单是逐篇跑出来的，不是估的）：
 
-- `README.md`、`ai-assist.md`、`architecture.md`、`cloud-sync-research.md`、`cloud-sync-testing-guide.md`；
-- `dsh-0.2.0-migration.md`、`engineering-standards.md`、`gtd-inbox-plan.md`、`host-boundaries.md`、`jump-window-anchor.md`；
-- `lean-timeline-invariants.md`、`remote-sftp-phase-2-plan.md`、`remote-text-and-session-io-plan.md`；
-- `ssh-config-management-plan.md`、`timeline-manual-qa.md`、`timeline-rail-dedup-and-perf-2026-12-06.md`、`virtualization-audit.md`。
+- `README.md`、`agent-memory.md`、`ai-assist.md`、`architecture.md`、`cloud-sync-research.md`；
+- `cloud-sync-testing-guide.md`、`config-environments.md`、`dsh-0.2.0-migration.md`、`engineering-standards.md`；
+- `gtd-inbox-plan.md`、`host-boundaries.md`、`jump-window-anchor.md`、`lean-timeline-invariants.md`；
+- `mac-isolated-upgrade-test.md`、`release-test-shape-exceptions.md`、`remote-sftp-phase-2-plan.md`；
+- `remote-text-and-session-io-plan.md`、`ssh-config-management-plan.md`、`timeline-manual-qa.md`；
+- `timeline-rail-dedup-and-perf-2026-12-06.md`、`unified-api.md`、`virtualization-audit.md`、`web-prompt-templates.md`。
 
-剩下 48 篇为什么慢，两条实话：
+剩下 42 篇为什么慢，两条实话：
 
-- 多数是缩写密集的技术计划。要求每次出现都解释，等于把文档写成注释堆；放宽到首现解释，两个数字就会长期对不上。
+- 剩下的多是历史计划与审查报告，长段落集中在表格单元格里（一行一个案例加一长串原因）。压到 150 字只能删信息，
+  要么把表格整表重排成分条小节，要么保持原样——两种都要逐篇人工判断。
 - 超长段落有两种成因，只有一种能靠拆行解决：句子太长可以拆；一行列举三四个测试文件名则拆不动，
   只能把列举挪进代码块，这一步要逐段手工重排。
 ## 7. 关于“文档是怎么来的”
