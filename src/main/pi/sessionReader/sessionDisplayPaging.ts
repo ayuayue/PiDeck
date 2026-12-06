@@ -5,17 +5,20 @@ import type { SessionDisplayReadOptions } from "./sessionEntryParsing";
 import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryIds } from "./sessionMessageProjection";
 import { boundTurnWindowStart, clampTurnWindowStart, collectTurnStartIndices, resolveTurnPageBefore } from "./sessionTurnWindow";
 
-export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById" | "activeMessagePositionByMessageId"> {
+export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById"> {
 	const activeMessageEntries = entries.filter((entry) => entry.type === "message" && entry.hasMessage);
-	const activeMessagePositionById = new Map(activeMessageEntries.map((entry, position) => [entry.id, position]));
-	// 同一张表的第二份键：message.id → 位置。渲染层的消息 id 属于这个空间。
-	const activeMessagePositionByMessageId = new Map<string, number>();
+	// 同一个位置记两把键："e:" + entry.id（jsonl 行）与 "m:" + message.id（渲染层的消息 id）。
+	// 两种 id 属于不同空间，真机里 meta.entryId 常常为空，渲染层补历史只能传 message.id——
+	// 只认 entry.id 时游标解析失败会退回文件头附近，实测跳到第 31-33 轮后向上加载拿到 [2,3,4]。
+	const activeMessagePositionById = new Map<string, number>();
 	for (const [position, entry] of activeMessageEntries.entries()) {
+		activeMessagePositionById.set("e:" + entry.id, position);
 		const messageId = entry.messageId;
-		if (typeof messageId === "string" && messageId.length > 0) activeMessagePositionByMessageId.set(messageId, position);
+		if (typeof messageId === "string" && messageId.length > 0) activeMessagePositionById.set("m:" + messageId, position);
 	}
-	return { activeMessageEntries, activeMessagePositionById, activeMessagePositionByMessageId };
+	return { activeMessageEntries, activeMessagePositionById };
 }
+
 /**
  * 三个「显示读」入口与轮次页预取：整分支读取、加载窗口、轮次分页。
  *
@@ -61,7 +64,7 @@ export class SessionDisplayPaging {
 	/** 稳定的卡片 id 表示原始消息之间的边界，不占消息索引位置。 */
 	private resolveMessageBoundary(index: SessionDisplayIndex, id: string, after: boolean): number | undefined {
 		// 先按 entry.id 查，再按 message.id 查：渲染层两种 id 都会传来。
-		const position = index.activeMessagePositionById.get(id) ?? index.activeMessagePositionByMessageId.get(id);
+		const position = index.activeMessagePositionById.get("e:" + id) ?? index.activeMessagePositionById.get("m:" + id);
 		if (position !== undefined) return position + Number(after);
 		const card = index.activeBranch.find((entry) => entry.id === id);
 		if (!card) return undefined;
