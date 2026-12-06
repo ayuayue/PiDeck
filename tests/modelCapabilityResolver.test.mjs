@@ -6,7 +6,7 @@
  * - 不再读 `pi --list-models` 的解析值——那是 pi 对 models.json 的回显，
  *   自定义条目会被套上 `?? 128000 / ?? 16384 / ?? false / ?? ["text"]` 兜底，
  *   会让「空字段」和「真的 128K / 不支持思考」无法区分（见 resolver 顶部注释）；
- * - 同家族跨 provider 时取「厂商亲和 > 多家一致 > 完整度」的代表条目，不按字典序取第一个。
+ * - 同家族跨 provider 的能力仍按厂商亲和/一致性选代表；上下文窗口有冲突时留空，不猜当前线路。
  */
 
 import assert from "node:assert/strict";
@@ -15,6 +15,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { resolveModelSpecFromCatalogs } = loadTsCommonJs("src/main/pi/modelCapabilityResolver.ts");
 const { buildPiAiCatalogIndex } = loadTsCommonJs("src/main/pi/piAiBuiltinCatalog.ts");
+const { applyAdaptiveTemplateReset, applyModelPatches, computeModelSpecPatches, mergeAdaptiveModelTemplate } = loadTsCommonJs("src/renderer/src/utils/modelSpecAutoFill.ts");
 
 function indexOf(entries) {
 	return buildPiAiCatalogIndex(entries);
@@ -93,7 +94,7 @@ test("same family across providers picks the consensus entry, not the alphabetic
 	assert.equal(spec?.matchedId, "deepseek-ai/DeepSeek-V4.1-Flash");
 });
 
-test("vendor affinity beats consensus when the vendor itself is in the catalog", () => {
+test("vendor affinity keeps other capabilities but cannot confirm a relay window", () => {
 	// 官方 deepseek 的条目才是这一族的权威值；openrouter 的镜像条目另有自己的截断值
 	const index = indexOf([
 		{ provider: "deepseek", id: "deepseek-flash", contextWindow: 1000000, maxTokens: 384000, reasoning: true, input: ["text", "image"] },
@@ -103,13 +104,12 @@ test("vendor affinity beats consensus when the vendor itself is in the catalog",
 
 	const spec = resolveModelSpecFromCatalogs({ providerName: "relay", modelId: "deepseek-flash" }, index);
 
-	assert.equal(spec?.contextWindow, 1000000);
+	assert.equal(spec?.contextWindow, undefined);
 	assert.equal(spec?.maxTokens, 384000);
 });
 
-test("family representative takes the majority value for a family split across providers", () => {
-	// 形状与真实目录一致：V3.2 在多数 provider 是 163840/65536，qwen-token-plan 另有 131072。
-	// 并列时取小值（保守：宁可提前压缩，也不向上游发出超限请求），多数不并列时按多数取。
+test("majority window across providers does not establish a relay window", () => {
+	// 多数线路的窗口也不能证明当前中转的上限；输出能力仍沿用原先的代表条目。
 	const index = indexOf([
 		{ provider: "amazon-bedrock", id: "deepseek.v3.2", contextWindow: 163840, maxTokens: 81920, reasoning: true, input: ["text"] },
 		{ provider: "huggingface", id: "deepseek-ai/DeepSeek-V3.2", contextWindow: 163840, maxTokens: 65536, reasoning: true, input: ["text"] },
@@ -120,8 +120,75 @@ test("family representative takes the majority value for a family split across p
 
 	const spec = resolveModelSpecFromCatalogs({ providerName: "relay", modelId: "deepseek-v3.2" }, index);
 
-	assert.equal(spec?.contextWindow, 163840);
+	assert.equal(spec?.contextWindow, undefined);
 	assert.equal(spec?.maxTokens, 65536);
+});
+
+/** Same model identity, but each upstream route advertises its own context limit. */
+function conflictingContextIndex() {
+	return indexOf([
+		{ provider: "openai", id: "gpt-6.1-sol", contextWindow: 272000, maxTokens: 128000, reasoning: true, input: ["text", "image"], thinkingLevelMap: { high: "high", max: "max" } },
+		{ provider: "openai-codex", id: "gpt-6.1-sol", contextWindow: 500000, maxTokens: 128000, reasoning: true, input: ["text", "image"] },
+		{ provider: "openrouter", id: "openai/gpt-6.1-sol", contextWindow: 1050000, maxTokens: 128000, reasoning: true, input: ["text", "image"] },
+	]);
+}
+
+test("relay with conflicting catalog windows leaves context unknown for exact, tail, and alias matches", () => {
+	const index = conflictingContextIndex();
+	for (const modelId of ["gpt-6.1-sol", "gateway/gpt-6.1-sol", "GPT-6.1 Sol Relay"]) {
+		const spec = resolveModelSpecFromCatalogs({ providerName: "example-relay", modelId }, index);
+		assert.ok(spec, modelId);
+		assert.equal(spec.contextWindow, undefined, modelId);
+		assert.equal(Object.hasOwn(spec, "contextWindow"), false, modelId);
+		assert.equal(spec.maxTokens, 128000, modelId);
+		assert.equal(spec.reasoning, true, modelId);
+		assert.equal(spec.thinkingLevelMap?.max, "max", modelId);
+	}
+});
+
+test("relay preserves a shared window when other routes omit it or report invalid capacities", () => {
+	const index = indexOf([
+		{ provider: "openai", id: "gpt-5.6", contextWindow: 400000 },
+		{ provider: "openai-codex", id: "gpt-5.6", contextWindow: 400000 },
+		{ provider: "gateway-missing", id: "gpt-5.6" },
+		{ provider: "gateway-invalid", id: "gpt-5.6", contextWindow: 400000.5 },
+	]);
+	const spec = resolveModelSpecFromCatalogs({ providerName: "example-relay", modelId: "gpt-5.6" }, index);
+	assert.equal(spec?.contextWindow, 400000);
+});
+
+test("exact provider matches keep their own window even when other providers disagree", () => {
+	const index = conflictingContextIndex();
+	for (const [providerName, modelId, contextWindow] of [
+		["openai", "gpt-6.1-sol", 272000],
+		["openai-codex", "gpt-6.1-sol", 500000],
+		["openrouter", "openai/gpt-6.1-sol", 1050000],
+	]) {
+		const spec = resolveModelSpecFromCatalogs({ providerName, modelId }, index);
+		assert.equal(spec?.matchKind, "provider-id");
+		assert.equal(spec?.contextWindow, contextWindow, providerName);
+	}
+});
+
+test("relay import and adaptive reset do not invent a window when catalog routes disagree", () => {
+	const modelId = "gpt-6.1-sol";
+	const spec = resolveModelSpecFromCatalogs({ providerName: "example-relay", modelId }, conflictingContextIndex());
+	const listing = { id: modelId };
+	const imported = applyModelPatches(listing, computeModelSpecPatches(listing, spec));
+	assert.equal(Object.hasOwn(imported, "contextWindow"), false);
+	assert.equal(imported.reasoning, true);
+	assert.equal(imported.thinkingLevelMap?.max, "max");
+
+	const current = { id: modelId, contextWindow: 500000, reasoning: false };
+	const reset = applyAdaptiveTemplateReset(current, mergeAdaptiveModelTemplate(listing, spec, modelId));
+	assert.equal(reset.contextWindow, 500000);
+	assert.equal(reset.reasoning, true);
+	assert.equal(reset.thinkingLevelMap?.max, "max");
+	assert.equal(current.reasoning, false);
+
+	const reported = mergeAdaptiveModelTemplate({ ...listing, contextWindow: 750000 }, spec, modelId);
+	assert.equal(applyAdaptiveTemplateReset(current, reported).contextWindow, 750000);
+	assert.equal(applyModelPatches({ ...listing, contextWindow: 750000 }, computeModelSpecPatches({ ...listing, contextWindow: 750000 }, spec)).contextWindow, 750000);
 });
 
 // ── 值域护栏 ──────────────────────────────────────────────────────

@@ -9,6 +9,16 @@ import { followBrowsePinAfterUserScroll, pickVisibleRootRow, type BrowsePin } fr
 import { isProgrammaticScrollActive, type ProgrammaticScrollGuard } from "../../timeline/programmaticScrollGuard";
 import type { SendScrollPositioner } from "../../timeline/sendScroll";
 
+/**
+ * 回底结算窗口：底部是「持续成立的不变量」，不是一次性位置。
+ *
+ * 打开会话时先按已加载的全部轮回底，随后首屏分页会把行集合收到首页（实测 18 行 → 8 行，
+ * 总高 57403 → 33775），内容一变矮，那一次贴底就作废了。窗口内几何每变一次就重新贴回去，
+ * 连续稳定几帧后提前退出；超时仍不在底部才判定失败，退回旧行为（退出跟底 + 露出回底按钮）。
+ */
+const BOTTOM_RESTORE_SETTLE_MS = 500;
+const BOTTOM_RESTORE_STABLE_FRAMES = 3;
+
 export interface TimelineScrollAnchorOptions {
 	messages: ChatMessage[];
 	ownerKey: string;
@@ -156,10 +166,13 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		(visibleRowsArg?: readonly VisibleTimelineRow[]): SessionScrollAnchor | null => {
 			const timeline = timelineRef.current;
 			if (!timeline) return null;
-			// 跟随状态和发送动画都不代表用户在读历史；布局变动可以让距底暂时很大。
-			if (autoScrollRef.current || sendScrollRef.current.isAnimating) return null;
+			// 发送定位动画期间视口是被程序挪走的，不是阅读位置。
+			if (sendScrollRef.current.isAnimating) return null;
 			const distanceFromBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
 			if (distanceFromBottom < bottomThreshold) return null;
+			// 跟流中的动画滞后（几十 px）不是阅读位置；真实上滚阅读的距离远大于此。
+			// 跟随状态和发送动画都不代表用户在读历史：布局变动可以让距底暂时很大。
+			if (autoScrollRef.current) return null;
 			// 快路径：只对视口内的行取布局（O(视口)）。原来这里要跑两轮 querySelectorAll +
 			// 每行 getBoundingClientRect，窗口越大越慢——「越滚越慢」的直接来源。
 			const visibleRows = visibleRowsArg ?? readVisibleRowsRef.current();
@@ -231,7 +244,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		// 贴底跟流时 computeCurrentAnchor 直接返回 null，此时不读缓存——流式输出的
 		// 每个 scroll 都不能为一份用不上的快照付 O(视口) 的布局读取。
 		const timeline = timelineRef.current;
-		const visibleRows = !autoScrollRef.current && timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight) ? readVisibleRowsRef.current() : [];
+		const visibleRows = timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight) ? readVisibleRowsRef.current() : [];
 		scrollVisibleRowsRef.current = visibleRows;
 		currentAnchorRef.current = computeCurrentAnchor(visibleRows);
 		// restoreAt / 扩窗补偿派发的 scroll：只更新冻住那一行的 expected，不改钉到新的第一可见行。
@@ -252,7 +265,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			// 快照是 scroll 事件那一刻的几何；rAF 在本帧提交 / 流式增量之后才跑，行高与
 			// 插入位置可能已经变了 —— 直接复用会把过期坐标写成锚点（切回会话时位置偏）。
 			// 这里重读当前可见行；事件内「锚点 + 浏览钉共用一份快照」的优化仍然保留。
-			scrollVisibleRowsRef.current = autoScrollRef.current ? [] : readVisibleRowsRef.current();
+			scrollVisibleRowsRef.current = readVisibleRowsRef.current();
 			currentAnchorRef.current = computeCurrentAnchor(scrollVisibleRowsRef.current);
 			// 节流写 atom：只排一个 timer，期间连续滚动不重复写；
 			// 内容未变时 atom 侧跳过（引用稳定，订阅者零重渲染）。
@@ -353,39 +366,83 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			setShowScrollToBottom(false);
 			const restoreRequest = ++bottomRestoreRequestRef.current;
 			if (bottomRestoreVerificationRef.current !== undefined) cancelAnimationFrame(bottomRestoreVerificationRef.current);
-			const scrollToLiveEdge = (timeline: HTMLElement) => {
-				markProgrammaticScroll();
-				const api = scrollerScrollApiRef.current;
-				if (api?.scrollToBottom) {
-					void api.scrollToBottom({ animation: "instant" });
-				} else {
-					timeline.scrollTo({ top: timeline.scrollHeight, behavior: "instant" });
-				}
-			};
-			const verifyBottom = (retry: boolean) => {
-				bottomRestoreVerificationRef.current = requestAnimationFrame(() => {
-					bottomRestoreVerificationRef.current = undefined;
-					const current = timelineRef.current;
-					if (restoreRequest !== bottomRestoreRequestRef.current || !current || ownerKeyRef.current !== requestOwnerKey || !autoScrollRef.current) return;
-					if (isTimelineAtBottom(current.scrollTop, current.scrollHeight, current.clientHeight)) return;
-					// 恢复完成会切换虚拟列表布局；首帧几何可能已变，补一次再判定失败。
-					if (retry) {
-						scrollToLiveEdge(current);
-						verifyBottom(false);
-						return;
-					}
-					autoScrollRef.current = false;
-					setAutoScroll(false);
-					setShowScrollToBottom(true);
-				});
-			};
 			const frame = requestAnimationFrame(() => {
 				const timeline = timelineRef.current;
 				if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
-				scrollToLiveEdge(timeline);
+				const pinToBottom = () => {
+					markProgrammaticScroll();
+					const api = scrollerScrollApiRef.current;
+					if (api?.scrollToBottom) {
+						void api.scrollToBottom({ animation: "instant" });
+						return;
+					}
+					const current = timelineRef.current;
+					current?.scrollTo({ top: current.scrollHeight, behavior: "instant" });
+				};
+				pinToBottom();
 				// 先发起恢复再完成；提前 complete 会让 effect cleanup 取消本帧。
 				setRestorePhase("complete");
-				verifyBottom(true);
+				// 恢复被同帧内容变化/旧动画取消时，引擎可能已上报 following，DOM 却不在底部。
+				// 下一帧按真实几何对账。
+				//
+				// 对账不能只看一帧：回底写完之后，首屏分页还会把行集合收到首页（实测整表 18 行 →
+				// 首页 8 行，总高 57403 → 33775），内容变矮 23.6k px，而贴底只写过一次 —— 视口就停在
+				// 底部之上 3782px，并且会被下一次打开当作阅读位置存成锚点（#679）。所以底部不是
+				// 「一次性位置」而是「持续成立的不变量」：几何稳定前每变一次就重新贴回去。
+				let verificationFrame: number;
+				// 钉底后的几何：下一帧若既没挪 scrollTop、总高也没变却仍不在底部，说明滚动 API
+				// 根本没生效（不是「布局还在收」），按旧契约立刻退出跟底并露出回底按钮。
+				let pinnedTop = timelineRef.current?.scrollTop ?? 0;
+				let pinnedHeight = timelineRef.current?.scrollHeight ?? 0;
+				// 贴底写完却完全没动时，先补一次：滚动 API 可能只是当帧还没生效。
+				// 补完仍无变化才判定失效，交给用户看「回到底部」按钮——静默停在历史位置更难懂。
+				let retriedStalledRestore = false;
+				const settle = (() => {
+					let stableFrames = 0;
+					const deadline = Date.now() + BOTTOM_RESTORE_SETTLE_MS;
+					return () => {
+						if (bottomRestoreVerificationRef.current === verificationFrame) bottomRestoreVerificationRef.current = undefined;
+						const current = timelineRef.current;
+						if (restoreRequest !== bottomRestoreRequestRef.current || !current || ownerKeyRef.current !== requestOwnerKey || !autoScrollRef.current) return;
+						const atBottom = isTimelineAtBottom(current.scrollTop, current.scrollHeight, current.clientHeight);
+						if (atBottom) {
+							stableFrames += 1;
+							if (stableFrames >= BOTTOM_RESTORE_STABLE_FRAMES) return;
+							pinnedTop = current.scrollTop;
+							pinnedHeight = current.scrollHeight;
+						} else if (current.scrollTop === pinnedTop && current.scrollHeight === pinnedHeight) {
+							// 贴底写进去但完全没动：先补一次，仍不动才判定滚动能力失效。
+							if (!retriedStalledRestore) {
+								retriedStalledRestore = true;
+								pinToBottom();
+								const after = timelineRef.current;
+								pinnedTop = after?.scrollTop ?? pinnedTop;
+								pinnedHeight = after?.scrollHeight ?? pinnedHeight;
+							} else {
+								autoScrollRef.current = false;
+								setAutoScroll(false);
+								setShowScrollToBottom(true);
+								return;
+							}
+						} else if (Date.now() > deadline) {
+							autoScrollRef.current = false;
+							setAutoScroll(false);
+							setShowScrollToBottom(true);
+							return;
+						} else {
+							// 几何变了（首屏分页收窄行集合 / 估值换成实测）→ 底部跟着走。
+							stableFrames = 0;
+							pinToBottom();
+							const after = timelineRef.current;
+							pinnedTop = after?.scrollTop ?? pinnedTop;
+							pinnedHeight = after?.scrollHeight ?? pinnedHeight;
+						}
+						verificationFrame = requestAnimationFrame(settle);
+						bottomRestoreVerificationRef.current = verificationFrame;
+					};
+				})();
+				verificationFrame = requestAnimationFrame(settle);
+				bottomRestoreVerificationRef.current = verificationFrame;
 			});
 			return () => cancelAnimationFrame(frame);
 		}
