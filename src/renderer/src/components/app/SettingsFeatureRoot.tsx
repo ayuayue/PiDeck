@@ -10,7 +10,14 @@ import type { PiUpdateController } from "../../hooks/usePiUpdate";
 import { t } from "../../i18n";
 import { showNotice } from "../../utils/notice";
 
-const SettingsModal = lazy(() => import("./SettingsModal").then((module) => ({ default: module.SettingsModal })));
+const SettingsModal = lazy(() => {
+	// 首开设置页耗时归属：chunk 加载 vs 首帧挂载。e2e 读 window.__settingsChunkMs。
+	const started = performance.now();
+	return import("./SettingsModal").then((module) => {
+		(window as unknown as Record<string, unknown>).__settingsChunkMs = Math.round(performance.now() - started);
+		return { default: module.SettingsModal };
+	});
+});
 
 type SettingsFeatureRootProps = {
 	settings: AppSettings;

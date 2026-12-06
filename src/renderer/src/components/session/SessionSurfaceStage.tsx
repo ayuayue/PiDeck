@@ -1,21 +1,17 @@
 import { CircleArrowDown } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
-import { selectAtom } from "jotai/utils";
 import type { SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import type { SessionMessageTimelineProps } from "./SessionMessageTimeline";
 import { SessionMessageTimeline } from "./SessionMessageTimeline";
-import { outlineItemsBySessionIdAtomFamily, sessionHistoryMutationOverlayBySessionIdAtomFamily } from "../../atoms";
-import { isPendingRailItemId, mergeOutlineRailItems, pendingEntryIdOf } from "./timeline/outlineRailTicks";
+import { sessionHistoryMutationOverlayBySessionIdAtomFamily } from "../../atoms";
+import { isPendingRailItemId, pendingEntryIdOf, type OutlineRailItem } from "./timeline/outlineRailTicks";
 import type { SessionOutlineEntry } from "../../../../shared/types/outline";
-import { formatTime, summarizeMessage } from "../app/AppUtils";
-import { replaceExpandedRefBlocksWithLabels } from "../../../../shared/expandedRefBlocks";
 import { Button } from "../ui-shadcn/button";
 import { chatContentWidthStyle } from "./chatContentWidth";
-import { getI18nLocale, t, type TranslationKey } from "../../i18n";
+import { t, type TranslationKey } from "../../i18n";
 import type { AgentRunItem } from "./timeline/types";
 import { ConversationOutline } from "./SurfaceComponents";
-import { areOutlineRailItemsEqual } from "./timeline/outlineRailActive";
 
 const HISTORY_OVERLAY_COPY: Record<string, TranslationKey> = {
 	stopping: "message.historyOverlay.stopping",
@@ -39,33 +35,14 @@ export function SessionSurfaceStage(props: {
 	isRestarting: boolean;
 	isReloading?: boolean /** 由 SessionView 统一取一次后下传（判据 outlineDirectorySingleSource）。 */;
 	outlineDirectory: SessionOutlineEntry[];
+	/** 已合并好的导轨项（SessionView 唯一计算点）：刻度数与状态栏「N 轮」同源。 */
+	railItems: OutlineRailItem[];
 }) {
-	const { sessionId, sessionTimeline, timelineProps, isRestarting, isReloading = false, outlineDirectory } = props;
+	const { sessionId, sessionTimeline, timelineProps, isRestarting, isReloading = false, outlineDirectory, railItems } = props;
 	// Assistant streaming rebuilds the derived array; equal user checkpoints should not rerender the rail.
-	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
-	const outlineItems = useAtomValue(outlineItemsAtom);
-	// 刻度只收用户提问（buildOutline），条数就是提问数；助手回复增删都不必重拉目录。
-	// 目录由 SessionView 取一次、作为 prop 传下来 —— 本组件不再自己调 useSessionOutlineDirectory。
-	// 事故（2026-11-27）：两处各调一次、第二个参数不同（messages.length vs outlineItems.length），
-	// 于是两条路径在不同时刻重拉目录、各自存一份快照，过渡期间长度不同：
-	// 状态栏读一份、导轨读另一份，「78 轮 / 79 条」以反方向再出现。
-	// 判据：tests/outlineDirectorySingleSource.test.mjs（调用点必须恰好 1 处）。
-	const directory = outlineDirectory;
-	// 目录项 → 导轨卡片：标题用索引预览（与已加载标题同一套归一，加载前后是同一句话），
-	// 时间与已加载项同一格式化口（此前误塞原始 ISO）。
-	// 标题兜底走 t()，而 t() 读模块级 locale 且不订阅变化：locale 必须进依赖，
-	// 否则切语言后未加载项的标题会停在旧语言（依赖里那次调用就是判据本身）。
-	const directoryRailItems = useMemo(
-		() =>
-			directory.map((entry) => ({
-				entryId: entry.entryId,
-				messageTimestamp: entry.messageTimestamp,
-				title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
-				time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
-			})),
-		[directory, getI18nLocale()],
-	);
-	const railItems = useMemo(() => mergeOutlineRailItems(outlineItems, directoryRailItems), [outlineItems, directoryRailItems]);
+	// 导轨项由 SessionView 算一次后下传（判据 outlineDirectorySingleSource）：本组件不再调
+	// mergeOutlineRailItems，也不再读 outlineItems atom —— 否则「状态栏 N 轮」与「导轨条数」
+	// 会在两个组件里各算一遍，输入快照不同就会再次出现「78 轮 / 79 条」。
 	// 由同一控制器处理双向精确条目读取，导轨仅解析目标身份。
 	const pendingRailJump = useCallback(
 		(id: string) => {
