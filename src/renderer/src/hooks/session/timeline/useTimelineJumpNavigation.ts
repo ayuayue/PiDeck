@@ -3,7 +3,7 @@ import type { ChatMessage } from "../../../../../shared/types";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
 import { resolveJumpFallbackEntry } from "../../../components/session/timeline/jumpWindowPolicy";
 import { planJumpSettleStep } from "../../../components/session/timeline/jumpSettle";
-import { pickJumpFocusElement, resolveJumpMessageIndex, resolveJumpScrollTarget } from "../../../components/session/timeline/jumpTarget";
+import { pickJumpFocusElement, pickJumpFocusRect, resolveJumpMessageIndex, resolveJumpScrollTarget } from "../../../components/session/timeline/jumpTarget";
 import { revealInNestedScrollers } from "../../../components/session/timeline/nestedScrollerReveal";
 import type { BrowsePin } from "../../timeline/browsePin";
 import { shouldDeferJumpUntilLoaded } from "../../timeline/timelineRevealChannel";
@@ -168,8 +168,9 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				// 有命中片段时按「片段所在叶子」对齐，而不是行顶：真实会话里目标行高可达 ~3900px，
 				// 视口只有 ~730px，只对齐行顶就等于把命中那句留在屏幕外（跳过去看不到）。
 				// 找不到片段（渲染后文本被拆开/变形）仍退回行顶——宁可停在行首，不滚到没命中的地方。
-				const focusElement = row && focusText ? pickJumpFocusElement(row, focusText) : null;
-				const anchorRect = focusElement?.getBoundingClientRect() ?? row?.getBoundingClientRect() ?? null;
+				// 用 pickJumpFocusRect 而不是「叶子元素」：叶子可能高 3891px，对齐它的顶部等于把命中留在屏幕外。
+				const focusRect = row && focusText ? pickJumpFocusRect(row, focusText, timeline.clientHeight) : null;
+				const anchorRect = focusRect ?? row?.getBoundingClientRect() ?? null;
 				const driftPx = anchorRect && anchorRect.height > 0 ? anchorRect.top - timeline.getBoundingClientRect().top : null;
 				const decision = planJumpSettleStep({
 					driftPx,
