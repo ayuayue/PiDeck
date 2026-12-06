@@ -746,6 +746,18 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		// 判定与 VirtualRunList 的 entries 同源（virtualTimelinePolicy.isRenderableRunItem）：
 		// 虚拟区只为可渲染条目建包装 div，两边口径必须一致。
 		if (!isRenderableItem(item)) return null;
+		if (item.kind === "gap") {
+			// 历史段与当前窗口之间有一段没加载：明确画出来，别让两截直接相接。
+			return (
+				<div key={item.id} className="my-3 flex items-center justify-center gap-2 text-xs text-text-secondary" data-run-kind="gap">
+					<span className="h-px w-8 bg-[var(--color-border)]" aria-hidden="true" />
+					<button type="button" className="rounded border border-[var(--color-border)] px-2 py-0.5 text-xs text-text-secondary hover:text-text-primary" onClick={() => controller.loadNewerMessages()}>
+						加载中间的历史
+					</button>
+					<span className="h-px w-8 bg-[var(--color-border)]" aria-hidden="true" />
+				</div>
+			);
+		}
 		if (item.kind === "agent-run") {
 			// Only an active model turn keeps its latest run live. Context
 			// compaction happens after agent_end, so it must not fold the answer.

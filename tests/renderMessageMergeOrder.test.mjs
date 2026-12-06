@@ -15,14 +15,15 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
  * 注：被测模块在 vm 里执行，它返回的数组原型与本文件不同，所以比较 JSON 而不是 deepEqual。
  */
 const merge = () => loadTsCommonJs("src/renderer/src/components/app/appUtils/renderMessageMerge.ts");
-const ids = (merged) => JSON.stringify(Array.from(merged, (item) => item.message.id));
+// 断层占位不是消息，单独标记出来，避免和消息 id 混在一起。
+const ids = (merged) => JSON.stringify(Array.from(merged, (item) => (item.kind === "gap" ? "gap" : item.message.id)));
 
 const msg = (id, timestamp) => ({ kind: "message", message: { id, role: "user", text: id, timestamp } });
 
 test("history 较新、window 较旧且身份对不上：合并后旧在前", () => {
 	const { mergeRenderMessages } = merge();
 	const merged = mergeRenderMessages([msg("newer", 3000)], [msg("older", 1000)]);
-	assert.equal(ids(merged), JSON.stringify(["older", "newer"]), "应按时间递增，实际 " + ids(merged));
+	assert.equal(ids(merged), JSON.stringify(["older", "gap", "newer"]), "应按时间递增，两段之间标出断层，实际 " + ids(merged));
 });
 
 test("身份对得上时仍原地合并，不改顺序", () => {
@@ -34,7 +35,7 @@ test("身份对得上时仍原地合并，不改顺序", () => {
 test("有一项取不到时间时保持原顺序（不猜）", () => {
 	const { mergeRenderMessages } = merge();
 	const merged = mergeRenderMessages([msg("no-time", undefined)], [msg("older", 1000)]);
-	assert.equal(ids(merged), JSON.stringify(["no-time", "older"]), "缺时间不排序，实际 " + ids(merged));
+	assert.equal(ids(merged), JSON.stringify(["no-time", "gap", "older"]), "缺时间不排序，但两段分离仍要标断层，实际 " + ids(merged));
 });
 
 test("段内时间戳倒挂也不重排（真实会话里 /goal 23:56 在 /goal resume 23:55 之前）", () => {

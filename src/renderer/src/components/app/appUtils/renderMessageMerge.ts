@@ -122,6 +122,7 @@ function mergeRunItems(history: AgentRunItem, live: AgentRunItem): AgentRunItem 
 }
 
 function renderMessageIdentity(item: RenderMessage): string[] {
+	if (item.kind === "gap") return ["gap:" + item.id];
 	if (item.kind === "agent-run") {
 		const ids = [...new Set(item.items.flatMap((runItem) => itemMessages(runItem).map(messageIdentity)))];
 		return ids.length > 0 ? ids : ["run:" + item.id];
@@ -140,6 +141,8 @@ function messageTime(message: ChatMessage | undefined): number | undefined {
  * 取不到就返回 undefined——调用方据此决定「不排序」，而不是拿 0 参与比较。
  */
 function renderMessageTime(item: RenderMessage): number | undefined {
+	// 占位行没有时间，也不能参与「哪段更早」的判断。
+	if (item.kind === "gap") return undefined;
 	if (item.kind === "agent-run") {
 		if (Number.isFinite(item.startedAt) && item.startedAt > 0) return item.startedAt;
 		const first = item.items[0];
@@ -151,7 +154,7 @@ function renderMessageTime(item: RenderMessage): number | undefined {
 	return messageTime(item.messages[0]);
 }
 
-function mergeOrdered(history: readonly RenderMessage[], window: readonly RenderMessage[]): RenderMessage[] {
+function mergeOrdered(history: readonly RenderMessage[], window: readonly RenderMessage[], insertGap: boolean): RenderMessage[] {
 	const merged: Array<RenderMessage | undefined> = [];
 	const indexes = new Map<string, number>();
 	const remap = (item: RenderMessage, index: number) => renderMessageIdentity(item).forEach((key) => indexes.set(key, index));
@@ -159,6 +162,11 @@ function mergeOrdered(history: readonly RenderMessage[], window: readonly Render
 		const index = merged.length;
 		merged.push(item);
 		remap(item, index);
+	}
+	if (insertGap) {
+		const index = merged.length;
+		merged.push({ kind: "gap", id: "gap:history-window" });
+		remap(merged[index]!, index);
 	}
 	for (const item of window) {
 		const matches = [
@@ -215,8 +223,20 @@ export function mergeRenderMessages(history: readonly RenderMessage[], window: r
 	const historyMedian = medianTimeOf(history);
 	const windowMedian = medianTimeOf(window);
 	// history 整体比 window 更晚 = 调用方把新旧顺序给反了（加载更早的历史时会发生），换回来。
-	if (historyMedian !== undefined && windowMedian !== undefined && historyMedian > windowMedian) {
-		return mergeOrdered(window, history);
-	}
-	return mergeOrdered(history, window);
+	const reversed = historyMedian !== undefined && windowMedian !== undefined && historyMedian > windowMedian;
+	const [earlier, later] = reversed ? [window, history] : [history, window];
+	return mergeOrdered(earlier, later, hasSegmentGap(earlier, later));
+}
+
+/**
+ * 两段之间是否有没加载的消息。
+ *
+ * 判据：两段的身份集合没有交集。有交集说明两段接得上（同一批消息的两份快照）；
+ * 没交集说明它们是会话里分开的两截——中间那段没加载，界面要插占位，
+ * 否则看起来就是「上下文不连续」（用户 2026-12-06 反馈：跳转到很早的轮之后，前后文接不上）。
+ */
+export function hasSegmentGap(earlier: readonly RenderMessage[], later: readonly RenderMessage[]): boolean {
+	if (earlier.length === 0 || later.length === 0) return false;
+	const earlierKeys = new Set(earlier.flatMap(renderMessageIdentity));
+	return !later.some((item) => renderMessageIdentity(item).some((key) => earlierKeys.has(key)));
 }

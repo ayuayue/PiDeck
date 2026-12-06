@@ -44,6 +44,8 @@ function sameRunItemReference(previous: AgentRunItem["items"][number], next: Age
  */
 function sameTopLevelEntryReference(previous: RenderMessage, next: RenderMessage): boolean {
 	if (previous === next) return true;
+	// 占位行没有内容，引用相同就是同一行（上面已经判过）。
+	if (previous.kind === "gap" || next.kind === "gap") return false;
 	if (previous.kind === "agent-run" || next.kind === "agent-run") {
 		return previous.kind === "agent-run" && next.kind === "agent-run" && sameAgentRunForRender(previous, next);
 	}
