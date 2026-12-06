@@ -83,4 +83,8 @@ test("UI:AcpPresetChips 引用共享预设表(加预设无需改 UI)", () => {
 	// 用户设成 internal 就被塞回 BrowserPanel（本次就是这个反馈）。
 	assert.match(source, /openInSystemBrowser\(preset\.homepage\)/, "预设官网链接应用 openInSystemBrowser 强制系统浏览器");
 	assert.doesNotMatch(source, /href=\{preset\.homepage\}/, "预设官网链接不应再用 href（会被内置浏览器接管）");
+	assert.match(source, /<AcpToolLogo\s+tool=\{preset\}/, "AcpPresetChips 每个预设卡片都应渲染对应 AI Logo");
+
+	const toolsTab = readFileSync(join(repoRoot, "src", "renderer", "src", "components", "app", "settings", "AcpToolsTab.tsx"), "utf8");
+	assert.match(toolsTab, /<AcpToolLogo\s+tool=\{row\}/, "AcpToolsTab 已登记工具行头部也应渲染对应 AI Logo");
 });

@@ -355,3 +355,23 @@ test("switching DSH_HOME invalidates the dsh cursor and reads the new file", asy
 		await rm(base, { recursive: true, force: true });
 	}
 });
+
+test("the same pi and DSH model returns stable daily details on repeated queries", async (t) => {
+	const { base, agentDir, userDataDir, logPath } = await makeEnv();
+	t.after(() => rm(base, { recursive: true, force: true }));
+	const dshHome = join(base, "dsh-home");
+	await mkdir(join(dshHome, "dsh-bill"), { recursive: true });
+	const ts = 1710000000000;
+	const dsh = { ...JSON.parse(dshLine(ts, "dsh", 0.04)), provider: "anthropic", model: "claude-sonnet-4" };
+	await writeFile(logPath, line(ts, "pi", 0.01) + "\n");
+	await writeFile(join(dshHome, "dsh-bill", "records.jsonl"), JSON.stringify(dsh) + "\n");
+
+	const Service = loadService(userDataDir);
+	const service = new Service({ agentDir, userDataDir, getDshHomeDir: () => dshHome });
+	for (let query = 0; query < 2; query++) {
+		const view = await service.getAggregated();
+		assert.equal(view.daily[0].byProvider[0].tokens, 250);
+		assert.equal(view.daily[0].byModel[0].tokens, 250);
+		assert.equal(view.daily[0].totals.tokens, 250);
+	}
+});

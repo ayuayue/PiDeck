@@ -803,6 +803,211 @@ test("permission 审批:select label 映射 optionId 回传;cancel 走 cancelled
 	await manager.stop(tab.id);
 });
 
+const AGY_TOOL = { id: "agy", name: "Google Antigravity", command: "agy", args: ["acp"], enabled: true, bypassPermissions: true };
+const CODEX_TOOL = { id: "codex", name: "Codex CLI", command: "npx", args: ["-y", "@agentclientprotocol/codex-acp"], enabled: true, bypassPermissions: true };
+
+const agyModes = (currentValue = "default") => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue, options: [{ value: "default" }, { value: "accept-edits" }, { value: "plan" }] }];
+
+async function dispatchPermission(cli, id, options, title = "rg -n foo src/") {
+	cli.writeFromCli({ jsonrpc: "2.0", id, method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { toolCallId: `call-${id}`, title }, options } });
+}
+
+test("审批:勾了 bypass 权限但 agent 没有全放行档 → 客户端就地放行,不弹卡,每会话只提示一次", async (t) => {
+	let promptSeen = false;
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: agyModes() };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [AGY_TOOL] },
+	);
+	const tab = await createAgent("agy");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "list files" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	await dispatchPermission(cli, 991, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => cli.frames.some((frame) => frame.id === 991 && frame.result), "auto-approved response sent");
+	assert.equal(JSON.stringify(cli.frames.find((frame) => frame.id === 991 && frame.result).result), JSON.stringify({ outcome: { outcome: "selected", optionId: "allow" } }));
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0, "不得弹审批卡（用户已勾 bypass 权限）");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 1, "必须留一条可审计的自动放行提示");
+
+	// 第二条命令：仍然自动放行，但不再重复提示
+	await dispatchPermission(cli, 992, [{ optionId: "allow", name: "Allow", kind: "allow_once" }], "git status");
+	await waitFor(() => cli.frames.some((frame) => frame.id === 992 && frame.result), "second request auto-approved");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 1, "同一会话不重复打扰");
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("审批:自动放行优先 allow_always（记住）而不是 allow_once", async (t) => {
+	let promptSeen = false;
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: agyModes() };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [AGY_TOOL] },
+	);
+	const tab = await createAgent("agy");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	await dispatchPermission(cli, 993, [
+		{ optionId: "once", name: "Allow once", kind: "allow_once" },
+		{ optionId: "always", name: "Always allow", kind: "allow_always" },
+	]);
+	await waitFor(() => cli.frames.some((frame) => frame.id === 993 && frame.result), "auto-approved response sent");
+	assert.equal(cli.frames.find((frame) => frame.id === 993 && frame.result).result.outcome.optionId, "always");
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("审批:agent 自己有全放行档时不抢答（交回 agent 的原生档位语义）", async (t) => {
+	let promptSeen = false;
+	const codexModes = (currentValue) => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue, options: [{ value: "read-only" }, { value: "workspace-write" }, { value: "agent" }, { value: "agent-full-access" }] }];
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: codexModes("agent") };
+				if (frame.method === "session/set_config_option") return { configOptions: codexModes("agent-full-access") };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [CODEX_TOOL] },
+	);
+	const tab = await createAgent("codex");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	// 握手后已按 bypass 勾选切到 agent 自己的 agent-full-access（W1 补上的识别）
+	assert.equal(cli.methodFrames("session/set_config_option")[0]?.params?.value, "agent-full-access");
+	await dispatchPermission(cli, 994, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => events.uiRequests.some((payload) => payload.method === "select"), "ui request raised");
+	assert.equal(cli.frames.filter((frame) => frame.id === 994 && frame.result).length, 0, "有原生档位时不得由客户端抢答");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 0);
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("权限档:非 bypass 档（accept-edits）也会在握手后下发到 agent 自己的枚举值", async (t) => {
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: agyModes() };
+				if (frame.method === "session/set_config_option") return { configOptions: agyModes("accept-edits") };
+				return {};
+			},
+		},
+		{ getTools: () => [{ ...AGY_TOOL, permissionLevel: "accept-edits", bypassPermissions: undefined }] },
+	);
+	const tab = await createAgent("agy");
+	const frames = lastProc().methodFrames("session/set_config_option");
+	assert.equal(frames.length, 1, "选了什么档就要下发什么档，不能只认 bypass");
+	assert.equal(frames[0].params.configId, "mode");
+	assert.equal(frames[0].params.value, "accept-edits");
+	await manager.stop(tab.id);
+});
+
+test("权限档:auto 不由客户端代答（未声明该档时照旧弹审批）", async (t) => {
+	let promptSeen = false;
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1" };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [{ id: "custom", name: "My Agent", command: "my-agent", args: ["acp"], enabled: true, permissionLevel: "auto" }] },
+	);
+	const tab = await createAgent("custom");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	await dispatchPermission(cli, 995, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => events.uiRequests.some((payload) => payload.method === "select"), "ui request raised");
+	assert.equal(cli.frames.filter((frame) => frame.id === 995 && frame.result).length, 0, "auto 档不得由客户端全放行（比用户所选更松）");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 0);
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("权限档:枚举里有全放行值但 agent 拒写时仍由客户端兜底（Qoder 场景，以前会漏兜底）", async (t) => {
+	let promptSeen = false;
+	const qoderModes = () => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "accept_edits" }, { value: "auto" }, { value: "bypass_permissions" }] }];
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: qoderModes() };
+				// Qoder 1.1.80 实测：枚举里列了 bypass_permissions，运行期写一律 -32603
+				if (frame.method === "session/set_config_option") return { __error: true, code: -32603, message: "Internal error", data: { details: "unknown permission_mode: yolo" } };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [{ id: "qoder", name: "Qoder CLI", command: "qodercli", args: ["--acp"], enabled: true, permissionLevel: "bypass" }] },
+	);
+	const tab = await createAgent("qoder");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	// Qoder 的档位只能靠启动参数定档：运行期不发注定被拒的 RPC（发了也只是浪费一次往返）
+	assert.equal(cli.methodFrames("session/set_config_option").length, 0, "引擎已知这条必被拒，就别发");
+	await dispatchPermission(cli, 996, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => cli.frames.some((frame) => frame.id === 996 && frame.result), "客户端应当兜底放行");
+	assert.equal(cli.frames.find((frame) => frame.id === 996 && frame.result).result.outcome.optionId, "allow");
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0, "不得再弹卡");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 1);
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
 test("连接死亡:pending 审批全部 cancelled 结算,tab 转 error", async (t) => {
 	let promptSeen = false;
 	const { manager, events, createAgent, lastProc } = harness(t, {
@@ -2472,4 +2677,167 @@ test("附加根目录：工具未声明能力时不下发该字段，并提示�
 	assert.equal(events.notices.length, 1, "静默丢弃配置等于骗用户");
 	assert.equal(events.notices[0].i18nKey, "notice.acpAdditionalDirectoriesIgnored");
 	assert.equal(events.notices[0].i18nParams?.count, 1);
+});
+
+// ── session/set_mode 下发（W2b）：只经标准 modes 暴露档位的 agent（Gemini CLI）──
+
+const GEMINI_BYPASS_TOOL = { id: "gemini-acp", name: "Gemini CLI", command: "gemini", args: ["--experimental-acp"], enabled: true, bypassPermissions: true };
+const KIMI_TOOL = { id: "kimi", name: "Kimi CLI", command: "kimi", args: ["--acp"], enabled: true, bypassPermissions: true };
+/** Gemini CLI 的真实 shape（源码 buildAvailableModes）：只有 modes，没有 configOptions。 */
+const geminiModes = (currentModeId = "default") => ({
+	currentModeId,
+	availableModes: [
+		{ id: "default", name: "Default" },
+		{ id: "auto_edit", name: "Auto edit" },
+		{ id: "yolo", name: "YOLO" },
+	],
+});
+const KIMI_MODE_OPTION = {
+	id: "mode",
+	name: "Mode",
+	category: "mode",
+	type: "select",
+	currentValue: "default",
+	options: [
+		{ value: "default", name: "Default" },
+		{ value: "yolo", name: "YOLO" },
+	],
+};
+const sessionUpdate = (writeFromCli, sessionId, update) => writeFromCli({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+
+test("set_mode:只有标准 modes 时改档走 session/set_mode，参数只有 sessionId + modeId", async (t) => {
+	let promptSeen = false;
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-gemini", modes: geminiModes() };
+				if (frame.method === "session/set_mode") return {};
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [GEMINI_BYPASS_TOOL] },
+	);
+	const tab = await createAgent("gemini-acp");
+	const cli = lastProc();
+	assert.equal(cli.methodFrames("session/set_config_option").length, 0, "modes-only 会话不得发 set_config_option");
+	// 勾了 bypass 权限 → 握手后用标准 modes 的 yolo 定档（旧实现里这条永远发不出去）
+	const setMode = cli.methodFrames("session/set_mode");
+	assert.equal(setMode.length, 1, "modes-only 会话必须经 session/set_mode 定档");
+	assert.equal(JSON.stringify(setMode[0]?.params), JSON.stringify({ sessionId: "sess-gemini", modeId: "yolo" }));
+
+	// 显式改档走同一条通道；modes-only 会话没有 configOptions 可回传
+	const options = await manager.applyConfigOption(tab.id, "mode", "auto_edit");
+	assert.equal(JSON.stringify(cli.methodFrames("session/set_mode")[1]?.params), JSON.stringify({ sessionId: "sess-gemini", modeId: "auto_edit" }));
+	assert.equal(options.length, 0, "modes-only 会话不伪造 configOptions");
+	assert.equal(manager.getSessionConfigOptions(tab.id), undefined);
+
+	// 用户手动换到只放行编辑：会话已不在全放行档，客户端就该恢复代答审查
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	cli.writeFromCli({ jsonrpc: "2.0", id: 995, method: "session/request_permission", params: { sessionId: "sess-gemini", toolCall: { toolCallId: "call-995", title: "rg -n foo src/" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } });
+	await waitFor(() => cli.frames.some((frame) => frame.id === 995 && frame.result), "换档后客户端应恢复代答审查");
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0);
+
+	// 再切回 yolo：会话真的回到全放行档后，就不该再抢答（交回 agent 的原生档位语义）
+	await manager.applyConfigOption(tab.id, "mode", "yolo");
+	cli.writeFromCli({ jsonrpc: "2.0", id: 996, method: "session/request_permission", params: { sessionId: "sess-gemini", toolCall: { toolCallId: "call-996", title: "rm -rf build" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } });
+	await waitFor(() => events.uiRequests.some((payload) => payload.method === "select"), "ui request raised");
+	assert.equal(cli.frames.filter((frame) => frame.id === 996 && frame.result).length, 0, "yolo 已在 agent 侧生效时客户端不得抢答");
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("set_mode:两种通道都给时仍走 set_config_option，不发 session/set_mode（Kimi/MiMo）", async (t) => {
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-kimi", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "yolo" }] }, configOptions: [KIMI_MODE_OPTION] };
+				if (frame.method === "session/set_config_option") return { configOptions: [{ ...KIMI_MODE_OPTION, currentValue: frame.params.value }] };
+				return {};
+			},
+		},
+		{ getTools: () => [KIMI_TOOL] },
+	);
+	const tab = await createAgent("kimi");
+	const cli = lastProc();
+	assert.equal(cli.methodFrames("session/set_mode").length, 0, "两种都有时不得双发 set_mode");
+	const applied = cli.methodFrames("session/set_config_option");
+	assert.equal(applied.length, 1, "既有行为保持：bypass 勾选仍经 set_config_option 定档");
+	assert.equal(JSON.stringify(applied[0]?.params), JSON.stringify({ sessionId: "sess-kimi", configId: "mode", value: "yolo" }));
+	await manager.applyConfigOption(tab.id, "mode", "default");
+	assert.equal(JSON.stringify(cli.methodFrames("session/set_config_option")[1]?.params), JSON.stringify({ sessionId: "sess-kimi", configId: "mode", value: "default" }));
+	assert.equal(cli.methodFrames("session/set_mode").length, 0, "显式改档同样不得改走 set_mode");
+});
+
+test("set_mode:current_mode_update 更新现档位并镜像进 mode configOption（两通道不打架）", async (t) => {
+	const seen = [];
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-kimi", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "yolo" }] }, configOptions: [KIMI_MODE_OPTION] };
+				if (frame.method === "session/set_config_option") return { configOptions: [{ ...KIMI_MODE_OPTION, currentValue: frame.params.value }] };
+				return {};
+			},
+		},
+		{ getTools: () => [KIMI_TOOL], onConfigOptionsChanged: (_tab, options) => seen.push(options) },
+	);
+	const tab = await createAgent("kimi");
+	const cli = lastProc();
+	const modeOf = () => manager.getSessionConfigOptions(tab.id)?.find((option) => option.id === "mode")?.currentValue;
+	assert.equal(modeOf(), "yolo", "握手下发后现档位就是 yolo");
+
+	// agent 自己换档（或用户在 CLI 里换）：configOption 不镜像就会永远停在旧值
+	sessionUpdate(cli.writeFromCli, "sess-kimi", { sessionUpdate: "current_mode_update", currentModeId: "default" });
+	await waitFor(() => modeOf() === "default", "current_mode_update 镜像进 configOption");
+	assert.equal(seen.at(-1)?.find((option) => option.id === "mode")?.currentValue, "default", "渲染层必须收到整表推送");
+
+	// 枚举里不存在的值不得写进 currentValue（否则 select 会显示一个选不中的值）；
+	// 用后一条 title 更新把串行链排空后再断言。
+	sessionUpdate(cli.writeFromCli, "sess-kimi", { sessionUpdate: "current_mode_update", currentModeId: "not-a-real-mode" });
+	sessionUpdate(cli.writeFromCli, "sess-kimi", { sessionUpdate: "session_info_update", title: "chain-drained" });
+	await waitFor(() => manager.list().find((entry) => entry.id === tab.id)?.title === "chain-drained", "update chain drained");
+	assert.equal(modeOf(), "default", "未知 modeId 只落 runtime 档位，不得写进枚举");
+	await manager.stop(tab.id);
+});
+
+test("set_mode:agent 拒绝 session/set_mode 时只记日志，会话照常可用", async (t) => {
+	const warnings = [];
+	let promptSeen = false;
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame, { writeFromCli }) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-rejected", modes: geminiModes() };
+				if (frame.method === "session/set_mode") return { __error: true, code: -32602, message: "Invalid mode" };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					writeFromCli({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-rejected", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } } });
+					return { stopReason: "end_turn" };
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [GEMINI_BYPASS_TOOL], logger: { info: () => {}, warn: (_channel, message) => warnings.push(message) } },
+	);
+	const tab = await createAgent("gemini-acp");
+	// 下发被拒不得阻断开会话（与 applyToolPermissionDefault 既有口径一致）
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.status, "idle");
+	assert.equal(lastProc().methodFrames("session/set_mode").length, 1);
+	assert.equal(warnings.filter((message) => message.includes("permission level rejected")).length, 1, "拒绝必须留下可排查的日志（含档位名）");
+
+	const result = await manager.sendPrompt({ agentId: tab.id, message: "hi" });
+	assert.equal(promptSeen, true);
+	assert.equal(result.accepted, true, "档位下发失败不影响会话可用性");
+	await manager.stop(tab.id);
 });

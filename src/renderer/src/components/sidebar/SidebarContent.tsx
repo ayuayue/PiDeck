@@ -340,7 +340,7 @@ export function SidebarContent(props: SidebarContentProps) {
 	const sessionRecords = useAtomValue(sessionRecordsAtom);
 	const setPendingMessageJump = useSetAtom(pendingMessageJumpAtom);
 	const contentSearchResult = useSessionContentSearch(controller.search);
-	const contentHits = useMemo(() => buildSessionContentSearchHits(contentSearchResult, sessionRecords), [contentSearchResult, sessionRecords]);
+	const contentHits = useMemo(() => buildSessionContentSearchHits(contentSearchResult ?? null, sessionRecords), [contentSearchResult, sessionRecords]);
 	const contentHitBySessionId = useMemo(() => new Map(contentHits.map((hit) => [hit.record.id, hit])), [contentHits]);
 
 	// MorphingSearch 检索项：扁平化所有项目 + 会话，供命令面板跳转。
@@ -425,7 +425,8 @@ export function SidebarContent(props: SidebarContentProps) {
 						maxHeight={360}
 						open={searchOpen}
 						onOpenChange={setSearchOpen}
-						emptyMessage={t("app.searchNoResults")}
+						emptyMessage={contentSearchResult === undefined && controller.search.trim().length >= 2 ? t("sessionFind.searching") : t("app.searchNoResults")}
+						resultsNotice={contentSearchResult === null ? t("app.searchSessionContentUnavailable") : undefined}
 						resultsLabel={t("app.searchResults")}
 						closeLabel={t("app.closeSearch")}
 						returnFocusRef={searchTriggerRef}
@@ -485,7 +486,7 @@ export function SidebarContent(props: SidebarContentProps) {
 				    点击打开并定位到首个命中消息（pendingMessageJump 链路）；无 sidecar 时隐藏 */}
 				{controller.search.trim() && (
 					<SessionContentSearchResults
-						result={contentSearchResult}
+						result={contentSearchResult ?? null}
 						hits={contentHits}
 						onOpen={(projectId, sessionId) => {
 							void actions.sessions.open(projectId, sessionId);

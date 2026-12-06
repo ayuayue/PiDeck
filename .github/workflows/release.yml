@@ -36,6 +36,7 @@ on:
         default: auto
         options:
           - auto
+          - v0.14.3
           - v0.14.2
           - v0.14.1
           - v0.14.0
@@ -45,7 +46,6 @@ on:
           - v0.12.0
           - v0.11.3
           - v0.11.2
-          - v0.11.1
       tag_custom:
         description: "自定义 tag（填了则覆盖上面的下拉选择；用于列表外的旧版本，如 v0.5.2）"
         required: false
@@ -258,6 +258,12 @@ jobs:
         with:
           node-version: 24.13.0
           cache: npm
+
+      - name: Setup Go (sidecar builds)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: native/*/go.sum
 
       - name: Install dependencies
         run: npm ci

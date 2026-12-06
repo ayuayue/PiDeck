@@ -63,11 +63,14 @@ export function startAcpAgents(ctx: AcpAgentsContext): void {
 		// 工具级配置记忆：新建会话重放；用户切换成功即写回 settings（只记思考/模式/权限，不含模型）。
 		getToolConfigDefaults: (toolId) => settingsStore.get().acpToolConfigDefaults?.[toolId],
 		rememberConfigOption: (toolId, optionId, value) => {
-			const settings = settingsStore.get();
-			// 工具已被删除/改名后不再写记忆，避免产生永不消费的孤儿条目。
-			if (!(settings.acpTools ?? []).some((tool) => tool.id === toolId)) return;
-			const next = withAcpConfigDefault(settings.acpToolConfigDefaults ?? {}, toolId, optionId, value);
-			if (next) void settingsStore.update({ acpToolConfigDefaults: next });
+			void settingsStore
+				.update((settings) => {
+					// 在待提交的工具表上追加记忆，同一窗口里的连续选择不能互相覆盖。
+					if (!(settings.acpTools ?? []).some((tool) => tool.id === toolId)) return;
+					const next = withAcpConfigDefault(settings.acpToolConfigDefaults ?? {}, toolId, optionId, value);
+					return next ? { acpToolConfigDefaults: next } : undefined;
+				})
+				.catch(() => undefined);
 		},
 		// ACP 超时口径运行时读口：每次布防/派发实时读 settings（变更后新回合生效，
 		// 不需要重启）；undefined 回落代码内默认（stall 180s / turn 15min）。

@@ -636,9 +636,9 @@ export function App() {
 	useEffect(() => {
 		setTurnFlowSettings({
 			expandInterimDuringStream: settings.expandInterimDuringStream,
-			processGroupDisplay: settings.processGroupDisplay,
+			expandLatestProcessGroup: settings.expandLatestProcessGroup,
 		});
-	}, [settings.expandInterimDuringStream, settings.processGroupDisplay, setTurnFlowSettings]);
+	}, [settings.expandInterimDuringStream, settings.expandLatestProcessGroup, setTurnFlowSettings]);
 
 	// 新建会话默认后端同步给根级组件（并行问询 AskPanel 等不持有 settings props）。
 	const setDefaultAgentBackend = useSetAtom(defaultAgentBackendAtom);
@@ -1078,7 +1078,6 @@ export function App() {
 		gitDiffDisplayMode,
 		gitDrawerDiff,
 		toggleGitDiffDisplayMode,
-		closeEditor,
 	} = useFileEditor({
 		activeProjectId,
 		activeProjectIdRef,
@@ -1999,10 +1998,7 @@ export function App() {
 			activeTab={activeTab}
 			editorMode={simpleMode ? workbench.layout : editorMode}
 			onToggleEditorMode={workbench.onToggleEditorMode}
-			onCloseEditor={() => {
-				if (simpleMode && activeTab) requestCloseEditorTab(activeTab.id);
-				else closeEditor();
-			}}
+			onCloseEditor={requestCloseEditorTab}
 			readContent={readEditorFileContent}
 			readOriginalContent={readEditorOriginalContent}
 			saveContent={saveEditorFileContent}

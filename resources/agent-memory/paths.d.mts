@@ -19,6 +19,7 @@ export function legacyProjectKeyFromPath(cwd: string): string;
 export function listProjectKeys(root: string, limit?: number): string[];
 export function defaultProjectKey(env?: NodeJS.ProcessEnv): string;
 export function resolveMemoryRoot(env?: NodeJS.ProcessEnv): string;
+export function deviceKeyFromScope(projectId: string): string;
 export function resolveProjectDir(root: string, projectId: string): string;
 export function databasePath(root: string): string;
 export function targetFilePath(root: string, target: string, projectId?: string): string;

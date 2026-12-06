@@ -73,7 +73,7 @@ import { APP_DISPLAY_NAME, initializeAppBrand } from "./utils/appBrand";
 import { migrateDevUserData } from "./projects/devUserDataMigration";
 import { isMainWindowFocused, shouldAlertNow } from "./notifications/alertFocusGate";
 import { buildToastXml, notificationLaunchUrl, resolveNotificationLogoUri } from "./notifications/notificationToast";
-import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, type AgentToastDeps } from "./notifications/agentToast";
+import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, shouldSuppressDesktopAlerts, type AgentToastDeps } from "./notifications/agentToast";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
@@ -3860,8 +3860,7 @@ app
 				},
 				onExit: () => {
 					// 关闭浮窗：退出悬浮球模式，回主窗口
-					settingsStore.update({ floatingBallEnabled: false });
-					floatingController?.hide();
+					void floatingController?.setEnabled(false).catch(() => undefined);
 					focusMainWindow();
 				},
 				onCollapse: () => {
@@ -4288,6 +4287,8 @@ app
 			gitService,
 			logger: appLogger,
 			notifyRunFinished: (run, task) => {
+				// 测试态静默：与会话完成通知同一道门禁（见 notifications/agentToast.ts）。
+				if (shouldSuppressDesktopAlerts()) return;
 				const settings = settingsStore.get();
 				if (!settings.enableNotifications || !Notification.isSupported()) return;
 				// 仅失焦提醒：窗口在前台时不弹系统通知（设置默认关闭时不生效）
@@ -4331,10 +4332,11 @@ app
 		});
 		if (automationSnapshot) automationScheduler.start();
 		quitCleanup.register("automation", () => {
-			automationScheduler?.stop();
+			const checkpoint = automationScheduler?.stop();
 			automationRunCoordinator?.dispose();
 			automationScheduler = null;
 			automationRunCoordinator = null;
+			return checkpoint;
 		});
 		setupLinkedSessions();
 		// 闲置 agent 自动释放（内存优化）：轮询 agents.list() 自记 idle 时长，释放走
@@ -4617,7 +4619,7 @@ app
 			void appLogger.warn("web", "Web service disabled after apply failure", {
 				error: error instanceof Error ? error.message : String(error),
 			});
-			void settingsStore.update({ webServiceEnabled: false });
+			void settingsStore.update({ webServiceEnabled: false }).catch(() => undefined);
 		});
 		// 外网访问初始探测：探测二进制/登录态与既有 serve 配置（只读），不自动拉起任何渠道
 		void remoteAccessManager

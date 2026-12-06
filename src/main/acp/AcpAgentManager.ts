@@ -21,7 +21,7 @@ import type { SessionAgentGateway } from "../sessions/SessionRuntimeCoordinator"
 import type { PiLocator } from "../pi/PiLocator";
 import { type AcpConfigOption, type AcpMcpServer, type AcpSessionPromptResult, type AcpStopReason } from "./acpProtocol";
 import { AcpTimeoutError } from "./AcpConnection";
-import { AcpPermissionRequests } from "./AcpPermissionRequests";
+import { AcpSessionPolicy } from "./AcpSessionPolicy";
 import { acpPromptBlocks, appendAcpCommandReceipt, appendAcpUserPrompt, rollbackAcpUserPrompt, settleAcpTurn, upsertAcpRetryStatus } from "./AcpEventProjector";
 import { authRequiredDescriptor, localizeCreateFailure, promptTurnTimeoutDescriptor } from "./acpFailureDescriptors";
 import { buildAcpAgentRuntime, buildAgentRuntimeState, type AcpAgentRuntime } from "./acpAgentRuntime";
@@ -133,6 +133,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 	readonly capabilities: ReadonlySet<AgentGatewayCapability> = new Set<AgentGatewayCapability>(["getCommands"]);
 
 	private readonly runtimes = new Map<string, AcpAgentRuntime>();
+	private readonly acpPolicy = new AcpSessionPolicy({ getTimeoutMs: () => this.deps.permissionTimeoutMs, getLogger: () => this.deps.logger, getRuntime: (id) => this.runtimes.get(id), emit: (channel, payload) => this.emit(channel, payload) });
 	/** acpSessionId → 最近一次 flush 的消息快照（每会话 400 条 + LRU 会话数上限）：
 	 *  stop/升级强杀后 runtime 删除，重入会话时 readMessagesByAcpSessionId 的临时数据源。 */
 	private readonly messageSnapshots = new AcpMessageSnapshotStore();
@@ -180,22 +181,21 @@ export class AcpAgentManager implements SessionAgentGateway {
 			onConfigOptionsChanged: deps.onConfigOptionsChanged,
 			rememberConfigOption: deps.rememberConfigOption,
 			getToolConfigDefaults: deps.getToolConfigDefaults,
-			notifyBypassUnavailable: (notice) => this.emit(agentEventTags.agentsNotice, notice),
 			logger: deps.logger,
 		});
 		this.lifecycle = new AcpRuntimeLifecycle({
 			killProcess: (runtime) => this.killProcess(runtime),
 			recreatePermissions: (runtime, conn) => {
-				runtime.permissions = new AcpPermissionRequests(conn, (event) => this.emit(agentEventTags.agentsUiRequest, { agentId: runtime.tab.id, ...event }), deps.permissionTimeoutMs);
+				runtime.permissions = this.acpPolicy.permissionRequests(runtime.tab.id, conn);
 			},
 			restoreArchivedSnapshot: (acpSessionId) => this.restoreArchivedSnapshot(acpSessionId),
 			persistArchive: (runtime) => this.persistArchive(runtime),
 			seedMessages: (sessionId) => this.messageSnapshots.get(sessionId) ?? [],
 			replayToolConfigDefaults: (runtime) => this.configOptions.replayToolConfigDefaults(runtime),
-			applyBypassPermissionDefault: (runtime) => this.configOptions.applyBypassPermissionDefault(runtime),
+			applyToolPermissionDefault: (runtime) => this.configOptions.applyToolPermissionDefault(runtime),
 			onAdditionalDirectoriesIgnored: (toolName, count) => this.emit(agentEventTags.agentsNotice, acpAdditionalDirectoriesIgnoredNotice(toolName, count)),
 			wireConnection: (runtime) => this.lifecycle.wireConnection(runtime),
-			enqueueSessionUpdate: (runtime, notification) => this.updates.enqueueSessionUpdate(runtime, notification),
+			enqueueSessionUpdate: (runtime, notification) => this.acpPolicy.enqueueNotification(runtime, notification, this.updates, this.configOptions),
 			flushMessages: (runtime, immediate) => this.updates.flushMessages(runtime, immediate),
 			flushMessagesChunked: (runtime) => this.updates.flushMessagesChunked(runtime),
 			failPendingPermissions: (runtime) => this.failPendingPermissions(runtime),
@@ -323,7 +323,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			cwd,
 			proc,
 			conn,
-			permissions: new AcpPermissionRequests(conn, (event) => this.emit(agentEventTags.agentsUiRequest, { agentId, ...event }), this.deps.permissionTimeoutMs),
+			permissions: this.acpPolicy.permissionRequests(agentId, conn),
 		});
 		this.runtimes.set(agentId, runtime);
 		this.emit(agentEventTags.agentsState, this.list());

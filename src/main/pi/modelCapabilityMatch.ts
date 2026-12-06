@@ -239,8 +239,8 @@ function vendorTier(candidate: ModelCapabilityCandidate, familyKey: string): num
  * 61 组 maxTokens 与「多数 provider 的值」不一致（baseten 的 maxTokens=32768 就是这样压过官方 384000 的）。
  *
  * 字段分工：
- * - contextWindow 取「厂商自己声明的值」优先（平台条目常是自家 SKU：azure 的 gpt-5.6-luna=1050000，
- *   而 openai 与多数中转站是 272000）；厂商条目缺失时退回众数（并列取小值）；
+ * - contextWindow 若各线路的有效值冲突则留空：厂商亲和与多数票都不能证明当前中转的窗口；
+ *   代表条目仍按原先的厂商窗口偏好排序，避免影响其他能力字段的选择；
  * - maxTokens / input 取「多家一致」的众数：厂商条目在输出上限上常用「等于上下文窗口」的填充值
  *   （moonshotai 的 kimi-k3 max=1048576=ctx），直接当上限会向上游发出超限的请求；
  * - 代表条目取「与上述取值一致字段最多」的那条，再按厂系亲和 → 完整度 → provider/id 字典序定序，
@@ -264,7 +264,7 @@ function chooseFamilyRepresentative(group: readonly ModelCapabilityCandidate[]):
 	const preferredContext = vendorContext ?? modeContext;
 	const agreement = (candidate: ModelCapabilityCandidate): number =>
 		Number(candidate.contextWindow !== undefined && candidate.contextWindow === preferredContext) + Number(candidate.maxTokens !== undefined && candidate.maxTokens === modeMaxTokens) + Number(Boolean(candidate.input) && candidate.input?.join("+") === modeInput);
-	return [...ordered].sort((left, right) => {
+	const representative = [...ordered].sort((left, right) => {
 		const agreementDiff = agreement(right) - agreement(left);
 		if (agreementDiff) return agreementDiff;
 		const affinityDiff = vendorTier(right, modelFamilyKey(right.id)) - vendorTier(left, modelFamilyKey(left.id));
@@ -275,6 +275,8 @@ function chooseFamilyRepresentative(group: readonly ModelCapabilityCandidate[]):
 		if (providerDiff) return providerDiff;
 		return left.id.localeCompare(right.id);
 	})[0];
+	const contextWindows = new Set(ordered.map((candidate) => plausibleContextWindow(candidate.contextWindow)).filter((value) => value !== undefined));
+	return contextWindows.size > 1 ? { ...representative, contextWindow: undefined } : representative;
 }
 
 // ── 别名匹配 ──────────────────────────────────────────────────────

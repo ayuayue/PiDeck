@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
 
@@ -29,9 +29,13 @@ import { execFileSync } from "node:child_process";
 const root = "src/renderer/src";
 
 function listTsx() {
-	return execFileSync("git", ["ls-files", "src/renderer/src"], { encoding: "utf8" })
-		.split("\n")
-		.filter((path) => path.endsWith(".tsx") && path.startsWith("src/renderer/src/"));
+	return (
+		execFileSync("git", ["ls-files", "src/renderer/src"], { encoding: "utf8" })
+			.split("\n")
+			// `git ls-files` 列的是索引里的文件：本任务里已删但尚未暂存的文件仍在索引中，
+			// 读盘会 ENOENT。清扫型改动（删文件）不应把这条纪律测试卡成假红。
+			.filter((path) => path.endsWith(".tsx") && path.startsWith("src/renderer/src/") && existsSync(path))
+	);
 }
 
 /** 白名单：文件 → 允许出现的裸时长集合。 */
