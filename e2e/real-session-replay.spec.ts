@@ -469,4 +469,39 @@ test.describe("real session replay", () => {
 		await window.mouse.wheel(0, -600);
 		await expect.poll(async () => landed - (await timeline.evaluate((node) => node.scrollTop)) > 200, { timeout: 10_000, intervals: [200, 400, 800] }).toBe(true);
 	});
+	// 压缩点之前的命中：压缩（compaction）之后，更早的消息要靠补页/窗口扩容才能挂上。
+	// 索引能搜到它们（check:search-index --real 已验证），但「点进去能不能落到」从没验证过。
+	test("find in session lands on a hit from before the compaction point", async ({ window }) => {
+		test.setTimeout(300_000);
+		const pickClean = (source: string) => {
+			const normalized = source.replace(/\s+/g, " ").trim();
+			for (const piece of normalized.split(/(?<=[。！？!?])/)) {
+				const candidate = piece.trim();
+				if (!/^[\p{Script=Han}\p{L}\p{N} ，。：；、！？（）""'']+$/u.test(candidate)) continue;
+				if (candidate.length >= 12) return candidate.slice(0, 12);
+			}
+			return "";
+		};
+		const compactionAt = rows.findIndex((row) => row.type === "compaction");
+		expect(compactionAt, "真实样本里应有 compaction 行（pickSessionFile 已按这个条件挑过）").toBeGreaterThan(0);
+		const early = rows.slice(0, compactionAt);
+		const target = [...early].reverse().find((row) => row.type === "message" && row.message?.role === "assistant" && pickClean(textOf(row.message?.content)) !== "");
+		expect(target, "压缩点之前应有一条 assistant 正文").toBeTruthy();
+		const needle = pickClean(textOf(target!.message?.content));
+		const timeline = await openSession(window);
+		const sessionId = await window.locator('[role="tab"][data-session-id][aria-selected="true"]').getAttribute("data-session-id");
+		await expect.poll(async () => window.evaluate(async ({ id, query }) => ((await window.piDesktop?.sessions.searchInSession(id ?? "", query))?.totalHitSessions ?? 0) > 0, { id: sessionId, query: needle }), { timeout: 120_000, intervals: [1000, 2000, 3000] }).toBe(true);
+		await timeline.evaluate((node) => {
+			node.scrollTop = 0;
+		});
+		expect(await leafInViewport(timeline, needle), "前提：跳转前命中不在视口（压缩点之前的那一条要靠补页才挂上）").toBe(false);
+		await window.getByRole("button", { name: "在当前会话中查找", exact: true }).first().click();
+		const findInput = window.locator('[role="dialog"][aria-label="在当前会话中查找"] input').first();
+		await expect(findInput).toBeVisible({ timeout: 30_000 });
+		await findInput.fill(needle);
+		const hit = window.locator("[data-find-index]").first();
+		await expect(hit).toBeVisible({ timeout: 60_000 });
+		await hit.click();
+		await expect.poll(async () => leafInViewport(timeline, needle), { timeout: 60_000, intervals: [200, 400, 800] }).toBe(true);
+	});
 });
