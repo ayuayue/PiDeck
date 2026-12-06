@@ -46,3 +46,12 @@ test("段内时间戳倒挂也不重排（真实会话里 /goal 23:56 在 /goal 
 	const merged = mergeRenderMessages(history, []);
 	assert.equal(ids(merged), JSON.stringify(["goal-117", "resume-118", "resume-119"]), "段内顺序必须原样保留，实际 " + ids(merged));
 });
+
+test("两段身份有交集（同一批消息的两份快照）时不许出现断层占位", () => {
+	const { mergeRenderMessages } = merge();
+	// window 是 history 的子集：这是同一批消息的两份快照，中间没有缺口。
+	const history = [msg("a", 1000), msg("b", 2000), msg("c", 3000)];
+	const window_ = [msg("b", 2000), msg("c", 3000)];
+	const merged = mergeRenderMessages(history, window_);
+	assert.equal(ids(merged), JSON.stringify(["a", "b", "c"]), "重叠时不该插 gap，实际 " + ids(merged));
+});

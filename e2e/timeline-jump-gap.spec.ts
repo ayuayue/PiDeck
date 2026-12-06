@@ -96,7 +96,9 @@ test("after jumping to an old turn every turn scrolled past stays contiguous", a
 
 	// 跨屏累计：滚过的所有轮里，相邻两条也不能差超过 1（数据层真断了才会破这条）。
 	const cumulative = [...seen].sort((left, right) => left - right);
-	for (let index = 1; index < cumulative.length; index += 1) {
-		expect(cumulative[index] - cumulative[index - 1], "跨屏累计出现断档：" + JSON.stringify(cumulative)).toBeLessThanOrEqual(1);
+	// 横跨的区间里不许有洞：滚过 min..max 的每一轮都必须出现过。
+	// 只查相邻差 1 不够：数据缺一段时，滚过去只是「跳过」，累计集合仍是两段各自连续。
+	if (cumulative.length > 1) {
+		expect(cumulative.length, "跨屏累计中间缺了轮：" + JSON.stringify(cumulative)).toBe(cumulative[cumulative.length - 1] - cumulative[0] + 1);
 	}
 });
