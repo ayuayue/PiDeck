@@ -33,7 +33,6 @@ test.fixme("eight sent questions produce exactly eight distinct rail ticks", asy
 	}
 	await window.waitForTimeout(1500);
 	const labels = (await tickTitles(window)).filter((label) => !label.includes("会话定位") && !/还有\s*\d+\s*条更早/.test(label));
-	console.log("TEMP rail labels " + JSON.stringify(labels));
 	expect(new Set(labels).size, "刻度不能有重复项：" + JSON.stringify(labels)).toBe(labels.length);
 	expect(labels.length, "8 条提问应恰好 8 个刻度：" + JSON.stringify(labels)).toBe(8);
 });
