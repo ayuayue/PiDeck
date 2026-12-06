@@ -149,12 +149,7 @@ test.describe("in-session find lands on the hit inside a very tall answer", () =
 		await window.keyboard.type(NEEDLE);
 		const hits = window.locator("[data-find-index]");
 		await expect(hits.first()).toBeVisible({ timeout: 30_000 });
-		const readScroll = () => timeline.evaluate((node) => ({ scrollTop: Math.round(node.scrollTop), max: Math.round(node.scrollHeight - node.clientHeight) }));
-		console.log("TEMP t0 " + JSON.stringify(await readScroll()));
 		await hits.first().click();
-		console.log("TEMP t1 " + JSON.stringify(await readScroll()));
-		await window.waitForTimeout(300);
-		console.log("TEMP t2 " + JSON.stringify(await readScroll()));
 		const hitInViewport = () =>
 			timeline.evaluate((node, text) => {
 				const view = node.getBoundingClientRect();
@@ -196,7 +191,6 @@ test.describe("in-session find lands on the hit inside a very tall answer", () =
 				hit: box ? { top: Math.round(box.top), bottom: Math.round(box.bottom) } : null,
 			};
 		}, NEEDLE);
-		console.log("TEMP tallfind " + JSON.stringify(geometry));
 		expect(geometry.hit, "命中片段必须已经挂载并高亮").not.toBeNull();
 		expect(geometry.hit!.top, "命中片段顶边不得高于视口顶").toBeGreaterThanOrEqual(geometry.viewTop - 8);
 		expect(geometry.hit!.bottom, "命中片段底边不得低于视口底").toBeLessThanOrEqual(geometry.viewBottom + 8);
