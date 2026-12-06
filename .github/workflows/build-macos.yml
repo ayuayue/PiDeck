@@ -1,5 +1,5 @@
-name: PR 678 scoped macOS verification
-run-name: PR 678 @ 175eb25 - sidecar and signature verification
+name: PR 678 scoped merge verification
+run-name: PR 678 merge candidate 4062f35
 
 on:
   workflow_dispatch:
@@ -9,50 +9,46 @@ permissions:
 
 jobs:
   verify:
-    name: Verify macOS ${{ matrix.arch }}
-    runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-latest' }}
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        arch: [arm64, x64]
-    defaults:
-      run:
-        shell: bash
-        working-directory: candidate
+    name: Merged tree typecheck and targeted regressions
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
-      PR_SHA: 175eb25087432026f7b0d1efa2c476387d6fe098
-      TARGET_ARCH: ${{ matrix.arch }}
       NODE_OPTIONS: --max-old-space-size=4096
-
     steps:
-      - name: Checkout immutable PR head
+      - name: Checkout immutable merge candidate
         uses: actions/checkout@v4
         with:
-          ref: 175eb25087432026f7b0d1efa2c476387d6fe098
-          path: candidate
+          ref: 4062f3567d816c411c432d2001a1bea460df4d38
           persist-credentials: false
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
           cache: npm
-          cache-dependency-path: candidate/package-lock.json
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: '1.26'
-          cache-dependency-path: candidate/native/**/go.sum
-
       - name: Install verification dependencies without lifecycle scripts
         run: npm ci --ignore-scripts --no-audit --no-fund
-
-      - name: Typecheck
+      - name: Typecheck merged tree
         run: npm run typecheck
-
-      - name: Targeted sidecar, afterPack, search and signing regressions
+      - name: Check changed-file formatting
+        run: >-
+          node node_modules/@biomejs/biome/bin/biome format
+          scripts/after-pack-cleanup.js
+          scripts/build-file-index.mjs
+          scripts/build-remote-sftp.mjs
+          scripts/build-session-index.mjs
+          scripts/build-session-store.mjs
+          scripts/build-xue-index.mjs
+          scripts/go-sidecars.js
+          src/renderer/src/components/motion/morphing-search.tsx
+          src/renderer/src/components/sidebar/SidebarContent.tsx
+          src/renderer/src/hooks/useSessionContentSearch.ts
+          src/renderer/src/i18n/rendererCopy.en-US.ts
+          src/renderer/src/i18n/rendererCopy.zh-CN.ts
+          src/renderer/src/i18n/rendererCopy.zh-TW.ts
+          tests/releaseGoSidecars.test.mjs
+          tests/sessionContentSearchAvailability.test.mjs
+          tests/sidebarSearchBackground.test.mjs
+      - name: Targeted sidecar, search, signing and generated-locale regressions
         run: >-
           node --test --test-concurrency=2
           tests/releaseGoSidecars.test.mjs
@@ -73,116 +69,4 @@ jobs:
           tests/macPermissionIdentity.test.mjs
           tests/electronBuilderKeychainPasswordPatch.test.mjs
           tests/releaseConfig.test.mjs
-
-      - name: Build only the five affected sidecar targets
-        env:
-          PIDECK_RELEASE_BUILD: '1'
-        run: |
-          for name in session-index file-index session-store xue-index remote-sftp; do
-            node "scripts/build-${name}.mjs" --os darwin --arch "$TARGET_ARCH"
-          done
-
-      - name: Prepare native bundle fixture and exercise PR afterPack
-        env:
-          PIDECK_RELEASE_BUILD: '1'
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const cp = require('node:child_process');
-          const arch = process.env.TARGET_ARCH;
-          const release = path.resolve('pr678-evidence');
-          const app = path.join(release, `mac-${arch}`, 'SidecarValidation.app');
-          const contents = path.join(app, 'Contents');
-          const resources = path.join(contents, 'Resources');
-          const names = ['session-index', 'file-index', 'session-store', 'xue-index', 'remote-sftp'];
-          fs.mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
-          fs.mkdirSync(resources, { recursive: true });
-          const source = path.join(release, 'probe.c');
-          fs.writeFileSync(source, 'int main(void) { return 0; }\n');
-          cp.execFileSync('clang', ['-arch', arch === 'x64' ? 'x86_64' : 'arm64', source, '-o', path.join(contents, 'MacOS', 'probe')]);
-          fs.writeFileSync(path.join(contents, 'Info.plist'), JSON.stringify({ CFBundleIdentifier: `com.example.pideck.pr678.${arch}`, CFBundleExecutable: 'probe', CFBundlePackageType: 'APPL', NSLocalNetworkUsageDescription: 'Temporary PR 678 sidecar signature validation.' }));
-          cp.execFileSync('plutil', ['-convert', 'xml1', path.join(contents, 'Info.plist')]);
-          for (const name of names) {
-            fs.mkdirSync(path.join(resources, name), { recursive: true });
-            fs.copyFileSync(path.join('resources', name, 'bin', name), path.join(resources, name, name));
-            fs.chmodSync(path.join(resources, name, name), 0o755);
-          }
-          const helper = path.join(contents, 'Frameworks', 'SidecarValidation Helper.app', 'Contents');
-          fs.mkdirSync(path.join(helper, 'MacOS'), { recursive: true });
-          fs.copyFileSync(path.join(contents, 'MacOS', 'probe'), path.join(helper, 'MacOS', 'probe'));
-          fs.writeFileSync(path.join(helper, 'Info.plist'), JSON.stringify({ CFBundleIdentifier: `com.example.pideck.pr678.${arch}.helper`, CFBundleExecutable: 'probe', CFBundlePackageType: 'APPL' }));
-          cp.execFileSync('plutil', ['-convert', 'xml1', path.join(helper, 'Info.plist')]);
-          (async () => {
-            await require('./scripts/after-pack-cleanup.js').default({ appOutDir: path.dirname(app), electronPlatformName: 'darwin', arch: arch === 'arm64' ? 3 : 1, packager: { getResourcesDir: () => resources } });
-            const sidecars = names.map(name => ({ name, metadata: JSON.parse(cp.execFileSync('go', ['version', '-m', '-json', path.join(resources, name, name)], { encoding: 'utf8' })) }));
-            fs.writeFileSync(path.join(release, 'pre-sign.json'), JSON.stringify({ sha: process.env.PR_SHA, arch, fullApplication: false, sidecars }, null, 2));
-          })().catch(error => { console.error(error); process.exitCode = 1; });
-          NODE
-
-      - name: Developer ID signing through a disposable keychain and artifact gate
-        env:
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          PIDECK_MAC_TEAM_ID: ${{ vars.MAC_TEAM_ID || secrets.APPLE_TEAM_ID }}
-        run: |
-          node <<'NODE'
-          const fs = require('node:fs');
-          const path = require('node:path');
-          const cp = require('node:child_process');
-          const crypto = require('node:crypto');
-          const arch = process.env.TARGET_ARCH;
-          const release = path.resolve('pr678-evidence');
-          const app = path.join(release, `mac-${arch}`, 'SidecarValidation.app');
-          const resources = path.join(app, 'Contents', 'Resources');
-          const temporary = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'pr678-signing-'));
-          const certificate = path.join(temporary, 'certificate.p12');
-          const keychain = path.join(temporary, 'verification.keychain-db');
-          const keychainPassword = crypto.randomBytes(32).toString('hex');
-          const names = ['session-index', 'file-index', 'session-store', 'xue-index', 'remote-sftp'];
-          let originalKeychains;
-          function run(command, args) {
-            const result = cp.spawnSync(command, args, { encoding: 'utf8', timeout: 120000 });
-            if (result.error || result.status !== 0) throw new Error(`${command} failed: ${result.stderr || result.error?.message || result.status}`);
-            return result.stdout + result.stderr;
-          }
-          try {
-            if (!process.env.CSC_LINK || !process.env.PIDECK_MAC_TEAM_ID) throw new Error('Developer ID certificate and pinned Team ID are required for this verification');
-            originalKeychains = [...run('security', ['list-keychains', '-d', 'user']).matchAll(/"([^"]+)"/g)].map(match => match[1]);
-            fs.writeFileSync(certificate, Buffer.from(process.env.CSC_LINK, 'base64'), { mode: 0o600 });
-            run('security', ['create-keychain', '-p', keychainPassword, keychain]);
-            run('security', ['list-keychains', '-d', 'user', '-s', keychain, ...originalKeychains]);
-            run('security', ['set-keychain-settings', '-lut', '21600', keychain]);
-            run('security', ['unlock-keychain', '-p', keychainPassword, keychain]);
-            run('security', ['import', certificate, '-k', keychain, '-P', process.env.CSC_KEY_PASSWORD || '', '-T', '/usr/bin/codesign', '-T', '/usr/bin/security']);
-            run('security', ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', keychainPassword, keychain]);
-            const identities = run('security', ['find-identity', '-v', '-p', 'codesigning', keychain]);
-            const identity = [...identities.matchAll(/\b([A-F0-9]{40}) "Developer ID Application: [^\n]+\(([A-Z0-9]{10})\)"/g)].find(match => match[2] === process.env.PIDECK_MAC_TEAM_ID);
-            if (!identity) throw new Error('No valid Developer ID Application identity for the pinned team in the disposable keychain');
-            const sign = target => run('codesign', ['--force', '--keychain', keychain, '--sign', identity[1], '--options', 'runtime', '--timestamp', target]);
-            for (const name of names) sign(path.join(resources, name, name));
-            sign(path.join(app, 'Contents', 'Frameworks', 'SidecarValidation Helper.app'));
-            sign(app);
-            for (const name of names) run('codesign', ['--verify', '--strict', '--verbose=2', path.join(resources, name, name)]);
-            require('./scripts/go-sidecars.js').verifyPackagedGoSidecars(resources, `darwin-${arch}`);
-            const result = cp.spawnSync(process.execPath, ['scripts/verify-mac-signature.mjs', '--release-dir', release, '--require-developer-id', '--json'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, PIDECK_RELEASE_BUILD: '', PIDECK_MAC_REQUIRE_NOTARIZATION: '', PIDECK_MAC_REQUIRE_DEVELOPER_ID: 'true' } });
-            fs.writeFileSync(path.join(release, 'signature-gate.json'), result.stdout || '{}');
-            if (result.error || result.status !== 0) throw new Error(`Artifact signature gate failed: ${result.stdout}\n${result.stderr || result.error?.message || ''}`);
-            const report = JSON.parse(result.stdout);
-            fs.writeFileSync(path.join(release, 'verification.json'), JSON.stringify({ sha: process.env.PR_SHA, arch, fullApplication: false, notarized: false, keychain: 'disposable-keychain', sidecarCount: names.length, signatureGatePassed: report.ok }, null, 2));
-            console.log(`PASS: ${arch}; five real sidecars signed with Developer ID; helper and bundle identity gates passed. Fixture only; no full application, notarization or publication.`);
-          } finally {
-            if (originalKeychains) cp.spawnSync('security', ['list-keychains', '-d', 'user', '-s', ...originalKeychains], { encoding: 'utf8', timeout: 30000 });
-            cp.spawnSync('security', ['delete-keychain', keychain], { encoding: 'utf8', timeout: 30000 });
-            fs.rmSync(temporary, { recursive: true, force: true });
-          }
-          NODE
-
-      - name: Upload bounded verification evidence
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: pr678-macos-${{ matrix.arch }}-evidence
-          if-no-files-found: ignore
-          path: candidate/pr678-evidence/*.json
-          retention-days: 7
+          tests/zhTwCopy.test.mjs
