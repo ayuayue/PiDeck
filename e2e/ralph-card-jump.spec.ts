@@ -94,6 +94,11 @@ test.use({
 // 修法试过并回退（r13 轮 2）：把留白写成 .message-timeline 的 padding-bottom 会撑破 flex 布局——
 // 实测时间线盒子从 810 涨到 1020（窗口高 962），落位反而落进空白（top -2091）。
 // 正确做法是在虚拟列表内部加尾部 spacer（进 getTotalSize），不是改滚动容器的 padding。
+//
+// D4（2026-12-06 复核，仍是 fixme）：这条判据卡在**前置条件**而不是落位——本机样本经
+// seedSessionFiles 截断后，活动分支只剩 1 根刻度（toBeGreaterThan(1) 超时），量不到落位。
+// 落位本身已由 e2e/session-find-jump.spec.ts 的「3000px 回答尾部命中」覆盖（2 passed）；
+// 要在真实 Ralph 会话上复核，得先让种子样本保留完整活动分支，否则数字没有意义。
 test.fixme("ralph-card turns land where the tick names them", async ({ window }) => {
 	test.skip(!sample, "本机没有含 Ralph 卡片的会话样本，跳过（不是判据失败）");
 	test.setTimeout(240_000);

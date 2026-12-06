@@ -223,6 +223,34 @@ export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory
 function railKeyOf(item: { entryId?: string; id: string }): string {
 	return item.entryId ? "e:" + item.entryId : "m:" + item.id;
 }
+/**
+ * 目录项与 live 提问的补配窗口（毫秒）。
+ *
+ * 为什么需要补配：目录项的时间戳来自**写盘后的消息**，live 提问的时间戳来自 PiDeck
+ * 当场渲染的那条消息——同一条提问两侧能差 4ms 到 1.5s（实测 8 条提问的前 3 条：
+ * 4ms / 643ms / 1469ms）。旧实现只认毫秒精确相等，于是同一条提问变成
+ * 「目录给一条占位 + live 追加一条」两根刻度，用户看到刻度重复、点重复那根跳到同一轮。
+ *
+ * 窗口取 5000ms 与 SessionHistoryReader 的既有先例一致（那边用同一窗口把写盘条目
+ * 配回内存消息），不新造数值。
+ */
+const LIVE_DIRECTORY_MATCH_WINDOW_MS = 5_000;
+
+/** 标题归一化：只留字母、数字、汉字，符号与空白不参与比较。 */
+function railTitleKey(value: string | undefined): string {
+	return (value ?? "").replace(/[\s\p{P}\p{S}]+/gu, "");
+}
+
+/** 两侧标题能否指同一句话：相等，或较短者是较长者前缀且够长（否则两个「回答」会互配）。 */
+function railTitlesAgree(left: string | undefined, right: string | undefined): boolean {
+	const a = railTitleKey(left);
+	const b = railTitleKey(right);
+	if (!a || !b) return true;
+	if (a === b) return true;
+	const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+	return shorter.length >= 8 && longer.startsWith(shorter);
+}
+
 export function mergeOutlineRailItems(
 	loaded: readonly OutlineRailItem[],
 	directory: readonly (OutlineDirectoryIdentity & {
@@ -256,12 +284,60 @@ export function mergeOutlineRailItems(
 		timestamps.add(timestamp);
 	}
 
+	/**
+	 * 补配：只在一侧明显更少时才做，且保序、一对一、标题必须一致。
+	 *
+	 * 「目录项少于 live 项」是这个场景的结构前提：目录 = 已写盘的消息，live = 已渲染的消息，
+	 * 写盘总是落后一步。数量相等时（两条同 prompt 的真实消息各在两侧）不做任何猜测，
+	 * 保持两条——判据见 outlineRailDuplicate 的 same prompt in two real sends。
+	 */
+	const windowMatches = new Map<string, OutlineRailItem>();
+	// live 侧同一时间戳出现两次时同样是歧义：谁配谁都是猜，一律不参与补配。
+	const liveTimestampCount = new Map<number, number>();
+	for (const item of loadedByKey.values()) {
+		const stamp = item.persistedTimestamp;
+		if (!item.entryId && typeof stamp === "number" && Number.isFinite(stamp)) liveTimestampCount.set(stamp, (liveTimestampCount.get(stamp) ?? 0) + 1);
+	}
+	const liveUnmatched = [...loadedByKey.values()].filter(
+		(item) =>
+			!item.entryId &&
+			typeof item.persistedTimestamp === "number" &&
+			Number.isFinite(item.persistedTimestamp) &&
+			liveTimestampCount.get(item.persistedTimestamp) === 1,
+	);
+	const directoryUnmatched = [...directoryById.values()].filter((entry) => !loadedByKey.has("e:" + entry.entryId) && typeof entry.messageTimestamp === "number" && Number.isFinite(entry.messageTimestamp));
+	if (directoryUnmatched.length > 0 && directoryUnmatched.length < liveUnmatched.length) {
+		const claimedLive = new Set<string>();
+		// 保序：目录按时间升序，逐个在 live 里找最近的同标题候选（不回头，避免交叉错配）。
+		const orderedDirectory = [...directoryUnmatched].sort((left, right) => (left.messageTimestamp ?? 0) - (right.messageTimestamp ?? 0));
+		const orderedLive = liveUnmatched.filter((item) => !ambiguousTimestamps.has(item.persistedTimestamp ?? Number.NaN)).sort((left, right) => (left.persistedTimestamp ?? 0) - (right.persistedTimestamp ?? 0));
+		let cursor = 0;
+		for (const entry of orderedDirectory) {
+			const entryTimestamp = entry.messageTimestamp as number;
+			while (cursor < orderedLive.length) {
+				const candidate = orderedLive[cursor];
+				const key = railKeyOf(candidate);
+				const delta = Math.abs(entryTimestamp - (candidate.persistedTimestamp as number));
+				if (claimedLive.has(key) || delta > LIVE_DIRECTORY_MATCH_WINDOW_MS || !railTitlesAgree(entry.title, candidate.title)) {
+					cursor += 1;
+					continue;
+				}
+				claimedLive.add(key);
+				windowMatches.set(entry.entryId, candidate);
+				cursor += 1;
+				break;
+			}
+		}
+	}
+
 	const merged: OutlineRailItem[] = [];
 	for (const entry of directoryById.values()) {
 		const key = "e:" + entry.entryId;
 		const loadedItem = loadedByKey.get(key);
 		const timestamp = entry.messageTimestamp;
-		const live = timestamp !== undefined && !ambiguousTimestamps.has(timestamp) ? liveByTimestamp.get(timestamp) : undefined;
+		const live =
+			(timestamp !== undefined && !ambiguousTimestamps.has(timestamp) ? liveByTimestamp.get(timestamp) : undefined) ??
+			windowMatches.get(entry.entryId);
 		loadedByKey.delete(key);
 		if (live) loadedByKey.delete(railKeyOf(live));
 		merged.push(

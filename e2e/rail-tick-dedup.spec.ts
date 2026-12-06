@@ -9,10 +9,11 @@ import { makeSeedProject, openFirstSession } from "./open-session";
  * —— 前 3 条各出现两次（1 + 11 项，应为 1 + 8）。点到重复那根会跳到同一轮的另一份
  * 刻度上，用户看到的就是「刻度乱了 / 跳转会乱」。
  *
- * 已知（实跑数据，未修）：`mergeOutlineRailItems` 用 **毫秒精确相等** 把「目录项」与
- * 「实时条目」配成同一条；两侧时间戳只要差几毫秒就不配对，于是同一条消息被算成两条。
- * 试过两种修法都会破坏既有保守语义（`outlineRailDuplicate` / `outlineTurnCountParity`
- * 里的「同一秒两条真实消息必须保持两条」），所以先 fixme 记录，下一轮先量时间戳精度再改。
+ * 根因（2026-12-06 实测）：目录项时间戳来自写盘后的消息，live 提问时间戳来自当场渲染的
+ * 那条消息，同一条提问两侧差 4ms / 643ms / 1469ms 不等；旧实现只认毫秒精确相等，于是同一条
+ * 变成「目录占位一条 + live 追加一条」两根刻度。
+ * 修法：`mergeOutlineRailItems` 在「目录项少于 live 项」时做保序一对一的补配（窗口 5000ms，
+ * 标题必须一致）；数量相等时不猜——「同一秒两条真实消息保持两条」的保守语义仍在。
  *
  * 判据：除「会话定位」占位项外，刻度的 aria-label 必须互不相同，且数量 = 已发提问数。
  */
@@ -21,7 +22,7 @@ test.use({ seedProjects: [project] });
 
 const tickTitles = (window: import("@playwright/test").Page) => window.locator('.outline-hover [data-slot="preview-rail-item"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? ""));
 
-test.fixme("eight sent questions produce exactly eight distinct rail ticks", async ({ window }) => {
+test("eight sent questions produce exactly eight distinct rail ticks", async ({ window }) => {
 	test.setTimeout(300_000);
 	const composer = await openFirstSession(window);
 	const prompts = Array.from({ length: 8 }, (_, index) => "去重第" + (index + 1) + "问：一句话回答");

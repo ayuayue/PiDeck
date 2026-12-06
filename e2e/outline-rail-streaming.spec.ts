@@ -50,11 +50,11 @@ test("each newly sent question adds exactly one rail tick naming it", async ({ w
  * 若引擎还认为「在跟随底部」，就会把人拽走。判据只看两个数字：scrollTop 变化 ≤ 8px，
  * 且目标轮仍在视口里（布尔格口径：目标轮 ∈ 视口矩形）。
  */
-// 待查（r14 轮 4 实测）：8 条消息的会话里点第 1 根刻度后，该 aria-label 命名的轮 `toBeInViewport` 得
-// ratio 0；3 条消息的短会话里则是 `scrollTop 0 → 18`（总高不足一屏，量不出「被拽走」）。
-// 两种都不是干净的判据，先 fixme 记录，下一轮用 `article.turn-row` + ±8px 口径复现，分清是「跳错轮」
-// 还是「aria-label 与轮文本匹配错」。变异已验过判据方向正确：去掉 escapeAutoScroll 后 scrollTop 差 18px。
-test.fixme("jumping to an old turn keeps the viewport when a new message arrives", async ({ window }) => {
+// 2026-12-06 复核：这条判据已通过（8 条消息的会话里点刻度后 scrollTop 不变、目标轮仍在视口），
+// 从 fixme 转正式。此前的 ratio 0 更可能是「刻度重复时期点到了重复刻度」——重复刻度已由
+// outlineRailTicks 的写盘/live 时间戳补配修掉（见 docs/timeline-rail-dedup-and-perf-2026-12-06.md）。
+// 变异方向仍由 escapeAutoScroll 保证：去掉它 scrollTop 会差 18px，判据即红。
+test("jumping to an old turn keeps the viewport when a new message arrives", async ({ window }) => {
 	test.setTimeout(240_000);
 	const composer = await openFirstSession(window);
 	// 必须够长：3 条短消息总高不足一屏，跳到第一轮后 scrollTop 就是 0，量不出「被拽走」。

@@ -126,3 +126,19 @@ test("an ambiguous event timestamp never drops a checkpoint", () => {
 	assert.equal(mergeOutlineRailItems([live], directory).length, 3);
 	assert.equal(mergeOutlineRailItems([live, { ...live, id: "other" }], directory.slice(0, 1)).length, 3);
 });
+
+test("写盘时间戳与 live 时间戳差几毫秒到一秒：同一条提问只画一根刻度", () => {
+	const { mergeOutlineRailItems } = rail();
+	// 数字取自 2026-12-06 e2e 实测（e2e/rail-tick-dedup.spec.ts 的 __railDiag）：
+	// live 8 条，目录前 3 条分别差 4ms / 643ms / 1469ms —— 写盘落后于渲染。
+	const liveTs = [1796556269626, 1796556269982, 1796556270176, 1796556270364, 1796556270529, 1796556270818, 1796556271095, 1796556271430];
+	const live = liveTs.map((ts, index) => ({ id: "request-" + (index + 1), role: "user", title: "去重第" + (index + 1) + "问：一句话回答", time: "", persistedTimestamp: ts }));
+	const directory = [
+		{ entryId: "e2", title: "去重第1问：一句话回答", time: "", messageTimestamp: 1796556269630 },
+		{ entryId: "e4", title: "去重第2问：一句话回答", time: "", messageTimestamp: 1796556270625 },
+		{ entryId: "e6", title: "去重第3问：一句话回答", time: "", messageTimestamp: 1796556271645 },
+	];
+	const merged = mergeOutlineRailItems(live, directory);
+	assert.equal(merged.length, 8, "8 条提问应得 8 根刻度，实际 " + merged.length + "：" + JSON.stringify(merged.map((item) => item.title)));
+	assert.equal(new Set(merged.map((item) => item.title)).size, 8, "刻度不能重复：" + JSON.stringify(merged.map((item) => item.title)));
+});
