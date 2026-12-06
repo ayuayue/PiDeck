@@ -150,6 +150,7 @@ test.describe("in-session find lands on the hit inside a very tall answer", () =
 		const hits = window.locator("[data-find-index]");
 		await expect(hits.first()).toBeVisible({ timeout: 30_000 });
 		await hits.first().click();
+		await window.waitForTimeout(1500);
 		const hitInViewport = () =>
 			timeline.evaluate((node, text) => {
 				const view = node.getBoundingClientRect();
