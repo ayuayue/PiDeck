@@ -17,9 +17,9 @@
  */
 
 /** 帧数上限：24 帧 ≈ 400ms（60Hz）。够覆盖「扩窗分帧 + 估值替换 + 一次浏览器截断回弹」。 */
-export const JUMP_SETTLE_MAX_FRAMES = 24;
+export const JUMP_SETTLE_MAX_FRAMES = 150;
 /** 时间上限：低帧率设备（滚动卡顿时 20fps）用时间兜底，避免帧数上限被拖成两秒。 */
-export const JUMP_SETTLE_MAX_MS = 600;
+export const JUMP_SETTLE_MAX_MS = 2500;
 /** 收敛容差（px）：亚像素对齐误差不算漂移。 */
 export const JUMP_SETTLE_TOLERANCE_PX = 1;
 
@@ -27,6 +27,8 @@ export type JumpSettleDecision =
 	| { kind: "settled" }
 	/** 需要把 scrollTop 加上 delta（正 = 往下滚）。 */
 	| { kind: "scroll"; delta: number }
+	/** 命中片段还没渲染出来：不滚动也不收敛，等下一帧（长 Markdown 是分段渲染的）。 */
+	| { kind: "wait" }
 	| { kind: "give-up"; reason: "interrupted" | "target-missing" | "frames" | "timeout" };
 
 /**
@@ -39,11 +41,14 @@ export type JumpSettleDecision =
  * driftPx 为 null 表示目标行此刻不在 DOM（虚拟化把它卸载了 / 折叠区收起）：
  * 此时无从测量，继续空转只会白烧帧，直接放弃并交给 pendingJump 的重试循环。
  */
-export function planJumpSettleStep(input: { driftPx: number | null; frames: number; elapsedMs: number; interrupted: boolean }): JumpSettleDecision {
+export function planJumpSettleStep(input: { driftPx: number | null; frames: number; elapsedMs: number; interrupted: boolean; waitingForFocus?: boolean }): JumpSettleDecision {
 	if (input.interrupted) return { kind: "give-up", reason: "interrupted" };
 	if (input.frames >= JUMP_SETTLE_MAX_FRAMES) return { kind: "give-up", reason: "frames" };
 	if (input.elapsedMs >= JUMP_SETTLE_MAX_MS) return { kind: "give-up", reason: "timeout" };
 	if (input.driftPx === null) return { kind: "give-up", reason: "target-missing" };
+	// 有命中片段却量不到它的矩形：目标轮是长 Markdown，底部段落还在分段渲染。
+	// 这时按行顶收敛会让视口停在轮首（用户看不到命中），所以宁可等。
+	if (input.waitingForFocus) return { kind: "wait" };
 	if (Math.abs(input.driftPx) <= JUMP_SETTLE_TOLERANCE_PX) return { kind: "settled" };
 	return { kind: "scroll", delta: input.driftPx };
 }
