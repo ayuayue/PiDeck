@@ -70,3 +70,36 @@ theorem sortTicks_output_sorted :
 /-- 时间相同的两条保持原有先后（稳定）。 -/
 theorem sortTicks_is_stable :
     (sortTicks [⟨1000, 7⟩, ⟨1000, 8⟩]).map Tick.id = [7, 8] := by decide
+
+/-
+第二部分：真正采用的做法——只决定两段谁在前，段内不动。
+
+为什么不用上面的「按时间排序」：真实会话里 message.timestamp 不随发送顺序递增。
+实测同一个会话里第 117 条 /goal 是 23:56、第 118 条 /goal resume 是 23:55、第 119 条又是 23:56
+（命令注入时刻与用户输入时刻不同源）。逐条按时间排会把 23:55 提到 23:56 前面，反而制造乱序。
+-/
+
+/-- 段合并：把两段直接拼起来，段内顺序原样保留。 -/
+def mergeInOrder (a b : List Tick) : List Tick := a ++ b
+
+/-- 前段在结果里原样保留：段内顺序不被重排。 -/
+theorem mergeInOrder_take (a b : List Tick) : (mergeInOrder a b).take a.length = a := by
+  simp [mergeInOrder]
+
+/-- 后段在结果里原样保留。 -/
+theorem mergeInOrder_drop (a b : List Tick) : (mergeInOrder a b).drop a.length = b := by
+  simp [mergeInOrder]
+
+/-- 条数相加。 -/
+theorem mergeInOrder_length (a b : List Tick) : (mergeInOrder a b).length = a.length + b.length := by
+  simp [mergeInOrder]
+
+/-- 现场：段内时间戳倒挂（3000 在 2000 前），合并后顺序不变。 -/
+theorem mergeInOrder_keeps_inverted_order :
+    (mergeInOrder [⟨3000, 117⟩, ⟨2000, 118⟩, ⟨3000, 119⟩] []).map Tick.id = [117, 118, 119] := by
+  decide
+
+/-- 两段拼接后，第二段整体在第一段之后（与段内时间戳无关）。 -/
+theorem mergeInOrder_segments_not_interleaved :
+    (mergeInOrder [⟨5000, 1⟩] [⟨1000, 2⟩]).map Tick.id = [1, 2] := by
+  decide

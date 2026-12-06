@@ -56,8 +56,11 @@ export function matchDirectoryToLive(directoryEntries: ReadonlyArray<DirectoryEn
 	if (directoryUnmatched.length === 0 || directoryUnmatched.length >= liveUnmatched.length) return matches;
 
 	const claimedLive = new Set<string>();
-	const orderedDirectory = [...directoryUnmatched].sort((left, right) => (left.messageTimestamp ?? 0) - (right.messageTimestamp ?? 0));
-	const orderedLive = [...liveUnmatched].sort((left, right) => (left.persistedTimestamp ?? 0) - (right.persistedTimestamp ?? 0));
+	// 两侧都按「调用方给的顺序」推进，不按时间戳排序：真实会话里时间戳会倒挂
+	// （实测 /goal 23:56 排在 /goal resume 23:55 前面），按时间排会让保序配对错位。
+	// 时间戳只用来判断「差多少毫秒」，不用来决定先后。
+	const orderedDirectory = directoryUnmatched;
+	const orderedLive = liveUnmatched;
 	let cursor = 0;
 	for (const entry of orderedDirectory) {
 		const entryTimestamp = entry.messageTimestamp as number;
