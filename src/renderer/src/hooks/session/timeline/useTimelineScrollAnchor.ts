@@ -9,6 +9,16 @@ import { followBrowsePinAfterUserScroll, pickVisibleRootRow, type BrowsePin } fr
 import { isProgrammaticScrollActive, type ProgrammaticScrollGuard } from "../../timeline/programmaticScrollGuard";
 import type { SendScrollPositioner } from "../../timeline/sendScroll";
 
+/**
+ * 回底结算窗口：底部是「持续成立的不变量」，不是一次性位置。
+ *
+ * 打开会话时先按已加载的全部轮回底，随后首屏分页会把行集合收到首页（实测 18 行 → 8 行，
+ * 总高 57403 → 33775），内容一变矮，那一次贴底就作废了。窗口内几何每变一次就重新贴回去，
+ * 连续稳定几帧后提前退出；超时仍不在底部才判定失败，退回旧行为（退出跟底 + 露出回底按钮）。
+ */
+const BOTTOM_RESTORE_SETTLE_MS = 500;
+const BOTTOM_RESTORE_STABLE_FRAMES = 3;
+
 export interface TimelineScrollAnchorOptions {
 	messages: ChatMessage[];
 	ownerKey: string;
@@ -360,27 +370,68 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			const frame = requestAnimationFrame(() => {
 				const timeline = timelineRef.current;
 				if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
-				markProgrammaticScroll();
-				const api = scrollerScrollApiRef.current;
-				if (api?.scrollToBottom) {
-					void api.scrollToBottom({ animation: "instant" });
-				} else {
-					timeline.scrollTo({ top: timeline.scrollHeight, behavior: "instant" });
-				}
+				const pinToBottom = () => {
+					markProgrammaticScroll();
+					const api = scrollerScrollApiRef.current;
+					if (api?.scrollToBottom) {
+						void api.scrollToBottom({ animation: "instant" });
+						return;
+					}
+					const current = timelineRef.current;
+					current?.scrollTo({ top: current.scrollHeight, behavior: "instant" });
+				};
+				pinToBottom();
 				// 先发起恢复再完成；提前 complete 会让 effect cleanup 取消本帧。
 				setRestorePhase("complete");
 				// 恢复被同帧内容变化/旧动画取消时，引擎可能已上报 following，DOM 却不在底部。
-				// 下一帧按真实几何对账；失败则退出跟底并露出回底按钮，避免无声卡在历史位置。
-				const verificationFrame = requestAnimationFrame(() => {
-					if (bottomRestoreVerificationRef.current === verificationFrame) bottomRestoreVerificationRef.current = undefined;
-					const current = timelineRef.current;
-					if (restoreRequest !== bottomRestoreRequestRef.current || !current || ownerKeyRef.current !== requestOwnerKey || !autoScrollRef.current) return;
-					if (!isTimelineAtBottom(current.scrollTop, current.scrollHeight, current.clientHeight)) {
-						autoScrollRef.current = false;
-						setAutoScroll(false);
-						setShowScrollToBottom(true);
-					}
-				});
+				// 下一帧按真实几何对账。
+				//
+				// 对账不能只看一帧：回底写完之后，首屏分页还会把行集合收到首页（实测整表 18 行 →
+				// 首页 8 行，总高 57403 → 33775），内容变矮 23.6k px，而贴底只写过一次 —— 视口就停在
+				// 底部之上 3782px，并且会被下一次打开当作阅读位置存成锚点（#679）。所以底部不是
+				// 「一次性位置」而是「持续成立的不变量」：几何稳定前每变一次就重新贴回去。
+				let verificationFrame: number;
+				// 钉底后的几何：下一帧若既没挪 scrollTop、总高也没变却仍不在底部，说明滚动 API
+				// 根本没生效（不是「布局还在收」），按旧契约立刻退出跟底并露出回底按钮。
+				let pinnedTop = timelineRef.current?.scrollTop ?? 0;
+				let pinnedHeight = timelineRef.current?.scrollHeight ?? 0;
+				const settle = (() => {
+					let stableFrames = 0;
+					const deadline = Date.now() + BOTTOM_RESTORE_SETTLE_MS;
+					return () => {
+						if (bottomRestoreVerificationRef.current === verificationFrame) bottomRestoreVerificationRef.current = undefined;
+						const current = timelineRef.current;
+						if (restoreRequest !== bottomRestoreRequestRef.current || !current || ownerKeyRef.current !== requestOwnerKey || !autoScrollRef.current) return;
+						const atBottom = isTimelineAtBottom(current.scrollTop, current.scrollHeight, current.clientHeight);
+						if (atBottom) {
+							stableFrames += 1;
+							if (stableFrames >= BOTTOM_RESTORE_STABLE_FRAMES) return;
+							pinnedTop = current.scrollTop;
+							pinnedHeight = current.scrollHeight;
+						} else if (current.scrollTop === pinnedTop && current.scrollHeight === pinnedHeight) {
+							// 贴底写进去但完全没动：滚动能力失效，交给用户。
+							autoScrollRef.current = false;
+							setAutoScroll(false);
+							setShowScrollToBottom(true);
+							return;
+						} else if (Date.now() > deadline) {
+							autoScrollRef.current = false;
+							setAutoScroll(false);
+							setShowScrollToBottom(true);
+							return;
+						} else {
+							// 几何变了（首屏分页收窄行集合 / 估值换成实测）→ 底部跟着走。
+							stableFrames = 0;
+							pinToBottom();
+							const after = timelineRef.current;
+							pinnedTop = after?.scrollTop ?? pinnedTop;
+							pinnedHeight = after?.scrollHeight ?? pinnedHeight;
+						}
+						verificationFrame = requestAnimationFrame(settle);
+						bottomRestoreVerificationRef.current = verificationFrame;
+					};
+				})();
+				verificationFrame = requestAnimationFrame(settle);
 				bottomRestoreVerificationRef.current = verificationFrame;
 			});
 			return () => cancelAnimationFrame(frame);
