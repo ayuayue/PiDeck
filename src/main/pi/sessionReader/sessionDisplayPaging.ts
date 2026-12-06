@@ -5,10 +5,16 @@ import type { SessionDisplayReadOptions } from "./sessionEntryParsing";
 import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryIds } from "./sessionMessageProjection";
 import { boundTurnWindowStart, clampTurnWindowStart, collectTurnStartIndices, resolveTurnPageBefore } from "./sessionTurnWindow";
 
-export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById"> {
+export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById" | "activeMessagePositionByMessageId"> {
 	const activeMessageEntries = entries.filter((entry) => entry.type === "message" && entry.hasMessage);
 	const activeMessagePositionById = new Map(activeMessageEntries.map((entry, position) => [entry.id, position]));
-	return { activeMessageEntries, activeMessagePositionById };
+	// 同一张表的第二份键：message.id → 位置。渲染层的消息 id 属于这个空间。
+	const activeMessagePositionByMessageId = new Map<string, number>();
+	for (const [position, entry] of activeMessageEntries.entries()) {
+		const messageId = entry.messageId;
+		if (typeof messageId === "string" && messageId.length > 0) activeMessagePositionByMessageId.set(messageId, position);
+	}
+	return { activeMessageEntries, activeMessagePositionById, activeMessagePositionByMessageId };
 }
 /**
  * 三个「显示读」入口与轮次页预取：整分支读取、加载窗口、轮次分页。
@@ -54,7 +60,8 @@ export class SessionDisplayPaging {
 
 	/** 稳定的卡片 id 表示原始消息之间的边界，不占消息索引位置。 */
 	private resolveMessageBoundary(index: SessionDisplayIndex, id: string, after: boolean): number | undefined {
-		const position = index.activeMessagePositionById.get(id);
+		// 先按 entry.id 查，再按 message.id 查：渲染层两种 id 都会传来。
+		const position = index.activeMessagePositionById.get(id) ?? index.activeMessagePositionByMessageId.get(id);
 		if (position !== undefined) return position + Number(after);
 		const card = index.activeBranch.find((entry) => entry.id === id);
 		if (!card) return undefined;
