@@ -17,9 +17,7 @@ import { deepClone } from "../../utils/deepEqual";
 import { buttonVariants } from "../ui-shadcn/button";
 import { useVisionBridgeDraft } from "./settings/visionDraft.ts";
 import { dirtySettingsTabIds, type SettingsUnsavedTabId } from "./settings/unsavedChangesSummary";
-/** 空脏集合：draft 与基准是同一棵树时唯一可能的结果。复用同一实例，避免下游 memo 每次失效。 */
-const NO_DIRTY_FIELDS: Set<string> = new Set<string>();
-import { computeDirtyFields } from "./settings/settingsDirtyFields.ts";
+import { dirtyFieldsOf, useSettingsDraftSnapshot } from "./settings/settingsDraftSnapshot";
 import { SETTINGS_TAB_IDS, SETTINGS_TAB_LABEL_KEYS, SETTINGS_TAB_LAYOUT } from "./settings/settingsTabLayout";
 import { SettingsSearchBox } from "./settings/SettingsSearchBox";
 import { buildSettingsSearchEntries } from "./settings/settingsSearchEntries";
@@ -337,36 +335,13 @@ function SettingsModalContent(props: SettingsModalProps) {
 	}, [focusPaneTarget]);
 	useSettingsFocus(activeTab, setActiveTab, persistTab);
 	// ── 全局设置草稿：进入弹框时快照 props.settings，所有修改在 draft 上操作，保存时统一提交 ──
-	// 打开设置即快照：**只克隆一次**，draft 与初始基准共享同一棵刚克隆的树。
-	// 为什么安全：draft 的所有写入都走 updateDraft 的不可变展开，app/settings/* 里没有
-	// `draft.x.y = ...` 的原地赋值（grep 可复核），所以基准不会被后续编辑污染；
-	// saveAll 会推进基准，reset 会重新克隆。
-	// 为什么值得：props.settings 有几十个键，deepClone 是深度遍历；旧实现同一棵树克隆两次，
-	// 首次打开设置页的同步工作里有一半是重复的。
-	const initialSnapshotRef = useRef<AppSettings | null>(null);
-	if (initialSnapshotRef.current === null) initialSnapshotRef.current = deepClone(props.settings);
-	const [draftSettings, setDraftSettings] = useState<AppSettings>(() => initialSnapshotRef.current as AppSettings);
-	/** 打开弹框时的原始设置快照（磁盘基准），用于取消回退与脏检测对比。 */
-	const baseSnapshotRef = useRef<AppSettings>(initialSnapshotRef.current as AppSettings);
+	const { draft: draftSettings, setDraft: setDraftSettings, base: baseSnapshotRef } = useSettingsDraftSnapshot(props.settings);
 	// baseSnapshotRef 是 ref（lint 规范不入 useMemo 依赖），saveAll 推进基准后 draftSettings
 	// 引用不变，dirtyFields useMemo 会返回缓存的旧非空集合 → 保存后关闭仍误报"有未保存"。
 	// baselineToken 在基准被推进时 bump，让 useMemo 重算为空集。
 	const [baselineToken, setBaselineToken] = useState(0);
-	/**
-	 * 脏字段 = 草稿与基准快照的真实差异（deepEqual），不再用「touched 集合」记录。
-	 * 好处：改回原值即自动摘掉脏标记，关闭确认 / 左侧黄点 / 保存按钮只反映真实未保存改动。
-	 * 遍历键并集（computeDirtyFields）而非仅草稿键，避免漏掉「字段被删除」的差异。
-	 */
-	const dirtyFields = useMemo(
-		() =>
-			// 打开设置的那一刻 draft 与基准是同一棵树（见上方 initialSnapshotRef），不可能有脏字段。
-			// 直接短路，省掉一次对所有设置字段的深比较——这是首次打开设置页最大的一块同步工作之一。
-			// 保存推进基准后两者仍是同一棵树（baseSnapshotRef = draft），同样成立。
-			draftSettings === baseSnapshotRef.current
-				? NO_DIRTY_FIELDS
-				: computeDirtyFields(draftSettings as Record<string, unknown>, baseSnapshotRef.current as Record<string, unknown>),
-		[draftSettings, baselineToken],
-	);
+	/** 脏字段 = 草稿与基准的真实差异（深比较）：改回原值即自动摘掉标记；两者是同一棵树时短路。 */
+	const dirtyFields = useMemo(() => dirtyFieldsOf(draftSettings, baseSnapshotRef.current), [draftSettings, baselineToken]);
 	// ── 视觉桥草稿：独立于全局设置（写 pi-deck-vision.json，走独立 IPC），脏标记/保存/取消由弹框统一管理 ──
 	const visionDraft = useVisionBridgeDraft();
 	// ── 生图草稿：独立文件 userData/imagegen.json，不属于 pi/dsh，放在设置页统一管理 ──
