@@ -140,6 +140,7 @@ jobs:
           const keychain = path.join(temporary, 'verification.keychain-db');
           const keychainPassword = crypto.randomBytes(32).toString('hex');
           const names = ['session-index', 'file-index', 'session-store', 'xue-index', 'remote-sftp'];
+          let originalKeychains;
           function run(command, args) {
             const result = cp.spawnSync(command, args, { encoding: 'utf8', timeout: 120000 });
             if (result.error || result.status !== 0) throw new Error(`${command} failed: ${result.stderr || result.error?.message || result.status}`);
@@ -147,8 +148,10 @@ jobs:
           }
           try {
             if (!process.env.CSC_LINK || !process.env.PIDECK_MAC_TEAM_ID) throw new Error('Developer ID certificate and pinned Team ID are required for this verification');
+            originalKeychains = [...run('security', ['list-keychains', '-d', 'user']).matchAll(/"([^"]+)"/g)].map(match => match[1]);
             fs.writeFileSync(certificate, Buffer.from(process.env.CSC_LINK, 'base64'), { mode: 0o600 });
             run('security', ['create-keychain', '-p', keychainPassword, keychain]);
+            run('security', ['list-keychains', '-d', 'user', '-s', keychain, ...originalKeychains]);
             run('security', ['set-keychain-settings', '-lut', '21600', keychain]);
             run('security', ['unlock-keychain', '-p', keychainPassword, keychain]);
             run('security', ['import', certificate, '-k', keychain, '-P', process.env.CSC_KEY_PASSWORD || '', '-T', '/usr/bin/codesign', '-T', '/usr/bin/security']);
@@ -169,6 +172,7 @@ jobs:
             fs.writeFileSync(path.join(release, 'verification.json'), JSON.stringify({ sha: process.env.PR_SHA, arch, fullApplication: false, notarized: false, keychain: 'disposable-keychain', sidecarCount: names.length, signatureGatePassed: report.ok }, null, 2));
             console.log(`PASS: ${arch}; five real sidecars signed with Developer ID; helper and bundle identity gates passed. Fixture only; no full application, notarization or publication.`);
           } finally {
+            if (originalKeychains) cp.spawnSync('security', ['list-keychains', '-d', 'user', '-s', ...originalKeychains], { encoding: 'utf8', timeout: 30000 });
             cp.spawnSync('security', ['delete-keychain', keychain], { encoding: 'utf8', timeout: 30000 });
             fs.rmSync(temporary, { recursive: true, force: true });
           }
