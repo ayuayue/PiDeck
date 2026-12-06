@@ -91,24 +91,24 @@
 
 ## 6. 哪些文档已按说人话改过
 
-**一句话：65 篇里有 27 篇六条规则全过，另有 1 篇只差一项、按技能手册的「技术手册例外条款」判不适用（等于通过），剩下 37 篇还没做（2026-12-07 实跑）。** 判定可以自己跑，不看谁说的：
+**一句话：65 篇里有 28 篇六条规则全过，另有 1 篇只差一项、按技能手册的「技术手册例外条款」判不适用（等于通过），剩下 36 篇还没做（2026-12-07 实跑）。** 判定可以自己跑，不看谁说的：
 
 - 最严的判法：`node <plain-chinese skill>/verify.js docs/<文件>`，六条规则全过才是 6/6；
 - 手册放宽的判法：同上加 `--doc-terms`，缩写只在首次出现处解释即可（技术名词密集的文档用这个）；
 - 两个数字都写进本节与 PR 正文，不混着说。
 
-已经通过的 28 篇（清单逐篇跑出来的，不是估的；带 * 的那篇只差一项，按手册例外条款算通过）：
+已经通过的 29 篇（清单逐篇跑出来的，不是估的；带 * 的那篇只差一项，按手册例外条款算通过）：
 
 - `README.md`、`agent-manager-split-plan.md`、`agent-memory.md`、`ai-assist.md`、`app-tsx-split-plan.md`；
 - `architecture.md`、`cloud-sync-research.md`、`cloud-sync-testing-guide.md`、`config-environments.md`；
 - `dsh-0.2.0-migration.md`、`dsh-remote-contract.md`、`engineering-standards.md`、`git-panel-component-parity.md` *；
 - `gtd-inbox-plan.md`、`host-boundaries.md`、`jump-window-anchor.md`、`lean-timeline-invariants.md`；
-- `mac-isolated-upgrade-test.md`、`main-index-split-plan.md`、`release-0.14-readiness.md`；
+- `mac-isolated-upgrade-test.md`、`main-index-split-plan.md`、`release-0.14-readiness.md`、`release-test-shape-exceptions.md`；
 - `remote-sftp-phase-2-plan.md`、`remote-text-and-session-io-plan.md`、`ssh-config-management-plan.md`；
 - `timeline-manual-qa.md`、`timeline-rail-dedup-and-perf-2026-12-06.md`、`unified-api.md`；
 - `virtualization-audit.md`、`web-prompt-templates.md`。
 
-剩下 37 篇为什么慢，两条实话：
+剩下 36 篇为什么慢，两条实话：
 
 - 剩下的多是历史计划与审查报告，长段落集中在表格单元格里（一行一个案例加一长串原因）。压到 150 字只能删信息，
   要么把表格整表重排成分条小节，要么保持原样——两种都要逐篇人工判断。
