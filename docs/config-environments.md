@@ -5,6 +5,8 @@
 > 读者：改「配置管理」弹窗、`config:*` IPC、远端 helper 配置域的人。
 > 相关：`docs/architecture.md`（分层）、`docs/maintenance-domains.md`（改到哪读哪）、`docs/unified-api.md`（IPC 快照）。
 
+本文的缩写先说清：WSL（Windows 子系统）、CRUD（增删改查）、IPC（进程间通信）。
+
 ## 1. 心智模型
 
 **Pi 环境 = 一份真实的 pi 配置目录**，只有三种：
@@ -59,9 +61,15 @@ provider 连接测试和用量查询仍只在本机开放。SSH「获取模型�
 
 共享本机 models/settings/trust/auth 编辑器、MCP JSON 编辑器与源文件页；SSH 适配器按主机、编辑视图保留读入版本，不经本机配置 API。模型目录复用主机级 `pi --list-models`，不依赖活动会话。
 
-整文档编辑新增同一 helper 配置域的 `config.replace`，沿用四文件白名单、版本检查、脱敏、原子写入与读回确认。`data` 表达完整 JSON（包括 null）；`secretSources` 仅允许同一文件内的路径映射，用于供应商改名/复制，秘密值仍由远端保留。模型数组按唯一 id 匹配原项；无法定位的隐藏凭据拒绝保存，绝不把占位文字写为真实凭据。旧 `config.patch` 保留兼容。
+整文档编辑新增同一 helper 配置域的 `config.replace`，沿用四文件白名单、版本检查、脱敏、原子写入与读回确认。`data` 表达完整 JSON（包括 null）；
 
-认证与资源不进入通用文件白名单。`config.readAuth` 只返回 provider/type/configured，`config.replaceAuth` 按版本提交完整条目集合：新 API Key 写入主机，已有 API Key/OAuth 只能 retain 或同主机复制，删除即从条目集合移除，渲染层和主进程都不接触原凭据。技能、提示词、扩展走独立 `resources.*` 域，只接受四个固定用户资源根；正文读写、创建、改名、删除、启停、源码编辑与 Pi 包安装/卸载/更新均由当前 SSH 主机绑定 API 执行。
+`secretSources` 仅允许同一文件内的路径映射，用于供应商改名/复制，秘密值仍由远端保留。模型数组按唯一 id 匹配原项；无法定位的隐藏凭据拒绝保存，绝不把占位文字写为真实凭据。旧 `config.patch` 保留兼容。
+
+认证与资源不进入通用文件白名单。
+
+`config.readAuth` 只返回 provider/type/configured，`config.replaceAuth` 按版本提交完整条目集合：新 API Key 写入主机，已有 API Key/OAuth 只能 retain 或同主机复制，删除即从条目集合移除，渲染层和主进程都不接触原凭据。
+
+技能、提示词、扩展走独立 `resources.*` 域，只接受四个固定用户资源根；正文读写、创建、改名、删除、启停、源码编辑与 Pi 包安装/卸载/更新均由当前 SSH 主机绑定 API 执行。
 
 保存失败保留草稿；版本冲突/回执未确认禁止盲重试，显式重读前由界面确认丢弃当前草稿。切环境、切文件、关闭与保存全部沿用共享脏状态流程。验证覆盖文档替换、null/删除、密钥和数组保留、版本冲突、主机隔离、目录脱敏以及共享页面交互。
 
@@ -70,7 +78,7 @@ provider 连接测试和用量查询仍只在本机开放。SSH「获取模型�
     渲染层自报身份一律 `WSL_CONFIG_TARGET_INVALID`）；`PiResourceTarget = local | ssh{hostId} | wsl`
   - `PI_CONFIG_FILES = models/settings/trust/mcp`（ssh helper 的写白名单，**永不含 auth**）
   - `SSH_PI_CONFIG_READ_FILES = 上述 + auth`（ssh 的 **read** 白名单：auth 只有派生视图 `RemotePiAuthSnapshot`）
-  - `WSL_PI_CONFIG_FILES = 上述 + auth`；`PI_CONFIG_FILE_NAMES` 是文件名唯一真源。
+  - `WSL_PI_CONFIG_FILES = 上述 + auth`；`PI_CONFIG_FILE_NAMES` 是文件名唯一权威来源。
 - 主进程路由：`src/main/config/PiConfigRouter.ts`（`readModels/readSettings/saveModels/saveSettings/readRaw/writeRaw`）。
   本机 → `ConfigManager`；ssh → `RemotePiConfigBackend`；wsl → `WslPiConfigStore`。绝不互相回退。
   ssh 的 `readRaw("auth")` 走 `RemotePiConfigBackend.readAuth`（`config.readAuth`）；表单保存走专属
@@ -104,7 +112,7 @@ provider 连接测试和用量查询仍只在本机开放。SSH「获取模型�
 | 层 | 命令 |
 |---|---|
 | 能力表纯规则 | `node --test tests/configEnvironmentModel.test.mjs` |
-| 共享编辑/草稿/主机隔离 | `node --test tests/remoteConfigEditor.test.mjs tests/remoteConfigSharedEditing.test.mjs tests/remoteConfigDocument.test.mjs tests/remoteTargetAutoConnect.test.mjs` |
+| 共享编辑/草稿/主机隔离 | `node --test` 加 4 个测试（`remoteConfigEditor`、`remoteConfigSharedEditing`、`remoteConfigDocument`、`remoteTargetAutoConnect`），文件名带 `.test.mjs` 后缀、在 `tests/` 下 |
 | 认证/资源行为 | `node --test tests/remotePiManagement.test.mjs` |
 | helper 冻结契约 | `node --test tests/remoteConfigContract.test.mjs tests/remoteHelperEntry.test.mjs tests/remoteHelperSearchContent.test.mjs` |
 | 主进程路由（ssh/wsl/本机） | `node --test tests/remotePiConfigBackend.test.mjs tests/remotePiManagement.test.mjs tests/piConfigRouterWsl.test.mjs tests/wslPiConfigStore.test.mjs` |
@@ -114,6 +122,7 @@ provider 连接测试和用量查询仍只在本机开放。SSH「获取模型�
 
 2026-11-18 Windows 验证：远端配置/资源定向单测覆盖认证 CRUD、版本冲突、密钥不回传、固定根资源
 CRUD、正文保存、包启停/安装/更新/卸载、商店导入、发现资源只读、主机隔离与不回落本机。
+
 `remote-config-editing.spec.ts` 使用模拟 SSH IPC 覆盖模型、设置、信任、MCP、源文件、认证、技能、
 提示词、扩展源码编辑与主机切换。本轮没有连接真实 SSH 主机。
 
