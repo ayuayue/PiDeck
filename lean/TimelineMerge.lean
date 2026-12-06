@@ -103,3 +103,32 @@ theorem mergeInOrder_keeps_inverted_order :
 theorem mergeInOrder_segments_not_interleaved :
     (mergeInOrder [⟨5000, 1⟩] [⟨1000, 2⟩]).map Tick.id = [1, 2] := by
   decide
+
+/- 第三部分：段分离时插一个占位，且只插一个。 -/
+
+/-- 段之间的占位条目：id 固定为 0。 -/
+def gapTick : Tick := ⟨0, 0⟩
+
+/-- 段分离时在两段之间插一个占位。 -/
+def mergeWithGap (a b : List Tick) : List Tick := a ++ [gapTick] ++ b
+
+/-- 这个条目是不是占位。 -/
+def isGap (t : Tick) : Bool := t.id == 0
+
+/-- 占位计数：前段 + 中间一个 + 后段。 -/
+theorem mergeWithGap_countP (a b : List Tick) :
+    (mergeWithGap a b).countP isGap = a.countP isGap + 1 + b.countP isGap := by
+  simp [mergeWithGap, List.countP_append, isGap, gapTick]
+  omega
+
+/-- 两段都不含占位时，合并结果里恰好一个占位。 -/
+theorem mergeWithGap_exactly_one (a b : List Tick) (ha : a.countP isGap = 0) (hb : b.countP isGap = 0) :
+    (mergeWithGap a b).countP isGap = 1 := by
+  rw [mergeWithGap_countP, ha, hb]
+
+/-- 前段在结果里原样保留。 -/
+theorem mergeWithGap_take (a b : List Tick) : (mergeWithGap a b).take a.length = a := by
+  simp [mergeWithGap]
+
+/-- 样例：两段分离时中间只有一个占位。 -/
+example : (mergeWithGap [⟨3000, 117⟩] [⟨2000, 118⟩]).countP isGap = 1 := by decide
