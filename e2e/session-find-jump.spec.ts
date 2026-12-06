@@ -117,7 +117,7 @@ test.describe("in-session find lands on the hit inside a very tall answer", () =
 	// 已知缺陷（r13 轮 5 实测，可控样本、可复现）：第 31 轮回答高约 3000px、针在回答末尾。
 	// 点击会话内查找的命中前 scrollTop 6226/max 6227（底部），点击后变成 44888/max 48183 并稳定不动；
 	// 60 秒内针始终在视口下方 3943px。即跳转落到了别处，没有落到命中那一条。
-	test.fixme("hit in the tail of a 3000px answer is inside the viewport", async ({ window }) => {
+	test("hit in the tail of a 3000px answer is inside the viewport", async ({ window }) => {
 		test.setTimeout(240_000);
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
 		await window.getByRole("tab", { name: "项目", exact: true }).click();
