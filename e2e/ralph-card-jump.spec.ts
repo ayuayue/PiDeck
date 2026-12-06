@@ -1,0 +1,146 @@
+import { test, expect } from "./mock-pi-fixture";
+import { makeSeedProject } from "./open-session";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+/**
+ * 从本机含 Ralph 卡片的会话里截取**活动分支尾部**若干条，作为 e2e 样本（只读）。
+ * 用途：量「超高卡片行」在跳转时的落位与底部遮挡——用真实内容，而不是自己拼的假 prompt。
+ */
+function pickRalphSample(): { file: string; rows: unknown[] } | null {
+	const root = path.join(os.homedir(), ".pi", "agent", "sessions");
+	const candidates: Array<{ file: string; mtime: number }> = [];
+	const walk = (dir: string, depth: number) => {
+		if (depth < 0 || candidates.length >= 200) return;
+		let entries: fs.Dirent[];
+		try {
+			entries = fs.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			const full = path.join(dir, entry.name);
+			if (entry.isDirectory()) {
+				walk(full, depth - 1);
+				continue;
+			}
+			if (!entry.name.endsWith(".jsonl")) continue;
+			try {
+				candidates.push({ file: full, mtime: fs.statSync(full).mtimeMs });
+			} catch {
+				/* 读不到就跳过 */
+			}
+		}
+	};
+	walk(root, 4);
+	for (const { file } of candidates.sort((a, b) => b.mtime - a.mtime).slice(0, 8)) {
+		let text = "";
+		try {
+			text = fs.readFileSync(file, "utf8");
+		} catch {
+			continue;
+		}
+		if (!text.includes("RALPH LOOP")) continue;
+		const rows = text
+			.split("\n")
+			.filter((line) => line.trim())
+			.map((line) => {
+				try {
+					return JSON.parse(line) as { type?: string; id?: string; parentId?: string };
+				} catch {
+					return null;
+				}
+			})
+			.filter(Boolean) as Array<{ type?: string; id?: string; parentId?: string }>;
+		const header = rows.find((row) => row.type === "session");
+		if (!header) continue;
+		const byId = new Map(rows.filter((row) => row.id).map((row) => [row.id as string, row]));
+		const referenced = new Set(rows.map((row) => row.parentId).filter(Boolean));
+		const leaves = rows.filter((row) => row.id && !referenced.has(row.id));
+		let cursor = leaves[leaves.length - 1];
+		const chain: Array<{ type?: string; id?: string; parentId?: string }> = [];
+		while (cursor && chain.length < 60) {
+			chain.push(cursor);
+			cursor = byId.get(cursor.parentId ?? "");
+		}
+		return { file, rows: [header, ...chain.reverse()] };
+	}
+	return null;
+}
+
+const sample = pickRalphSample();
+const project = makeSeedProject("RalphCard");
+
+test.use({
+	seedProjects: [project],
+	seedSessionFiles: sample ? [{ projectPath: project.path, entries: sample.rows }] : [],
+});
+
+// 真实 Ralph 卡片会话上的落位判据：点每根刻度后，**该刻度命名的那一轮**必须进入视口，
+// 且整轮若装得下就必须完整落在「视口顶 ~ 输入框顶」之间（不被 composer 压住）。
+// 本机样本实测：这些轮高 1225–1388px，视口 734px——轮本身装不下，所以只要求「轮顶对齐视口顶附近」。
+test("ralph-card turns land where the tick names them", async ({ window }) => {
+	test.skip(!sample, "本机没有含 Ralph 卡片的会话样本，跳过（不是判据失败）");
+	test.setTimeout(240_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
+	await expect(projectRow).toBeVisible({ timeout: 20_000 });
+	if ((await window.locator(".conversation").count()) < 3) await projectRow.click();
+	await window.locator(".conversation").nth(1).click();
+	const timeline = window.locator(".message-timeline").first();
+	await expect(timeline).toBeVisible({ timeout: 30_000 });
+	await window.waitForTimeout(1500);
+
+	const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+	await expect.poll(async () => ticks.count(), { timeout: 20_000 }).toBeGreaterThan(1);
+	const count = await ticks.count();
+	const problems: string[] = [];
+	for (let index = 1; index < count; index += 1) {
+		const label = (await ticks.nth(index).getAttribute("aria-label")) ?? "";
+		const title = label
+			.split(/\s+\d{2}\/\d{2}/)[0]
+			.replace(/\s+/g, " ")
+			.trim();
+		await ticks.nth(index).click();
+		await expect
+			.poll(
+				async () => {
+					const first = await timeline.evaluate((node) => Math.round(node.scrollTop));
+					await window.waitForTimeout(200);
+					const second = await timeline.evaluate((node) => Math.round(node.scrollTop));
+					return first === second;
+				},
+				{ timeout: 15_000, intervals: [250, 400] },
+			)
+			.toBe(true);
+		const geometry = await timeline.evaluate(
+			(node, text) => {
+				const view = node.getBoundingClientRect();
+				const composer = document.querySelector<HTMLElement>(".session-v-composer")?.getBoundingClientRect();
+				const asked = Array.from(node.querySelectorAll<HTMLElement>("article.user-turn")).find((element) => (element.innerText ?? "").replace(/\s+/g, " ").includes(text));
+				if (!asked) return null;
+				const box = asked.getBoundingClientRect();
+				return {
+					top: Math.round(box.top),
+					bottom: Math.round(box.bottom),
+					height: Math.round(box.height),
+					viewTop: Math.round(view.top),
+					viewBottom: Math.round(view.bottom),
+					composerTop: composer ? Math.round(composer.top) : null,
+				};
+			},
+			title.slice(0, 8),
+		);
+		if (!geometry) {
+			problems.push("刻度「" + title + "」的提问没有挂载");
+			continue;
+		}
+		const fits = geometry.height <= geometry.viewBottom - geometry.viewTop;
+		// 装得下：必须整段在「视口顶 ~ composer 顶」之间；装不下：顶部必须对齐到视口顶附近。
+		const ok = fits ? geometry.top >= geometry.viewTop - 8 && geometry.bottom <= (geometry.composerTop ?? geometry.viewBottom) + 1 : Math.abs(geometry.top - geometry.viewTop) <= 40;
+		if (!ok) problems.push("刻度「" + title + "」落位异常：" + JSON.stringify(geometry));
+	}
+	expect(problems, "每根刻度的落位都必须达标").toEqual([]);
+});
