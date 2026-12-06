@@ -19,10 +19,7 @@ import { makeSeedProject, openFirstSession } from "./open-session";
 const project = makeSeedProject("RailDupProbe");
 test.use({ seedProjects: [project] });
 
-const tickTitles = (window: import("@playwright/test").Page) =>
-	window
-		.locator('.outline-hover [data-slot="preview-rail-item"]')
-		.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? ""));
+const tickTitles = (window: import("@playwright/test").Page) => window.locator('.outline-hover [data-slot="preview-rail-item"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? ""));
 
 test.fixme("eight sent questions produce exactly eight distinct rail ticks", async ({ window }) => {
 	test.setTimeout(300_000);
