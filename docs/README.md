@@ -78,13 +78,16 @@
 
 如果以后要移动这两份，必须同时改测试路径；改完可一起归档。
 
-**2026-11-02 归档**（状态行已过期、内容已交付或被取代）：`ui-unification-plan.md`（Wave 0–4 全部完成，标准已进 DESIGN.md）、`root-pooling-handoff.md`、`v-review-2026-10-31.md`。`git-panel-phase-c-plan.md` 同为历史检查点，但工作区还有并行任务未提交的改动，待其落地后再归档。
+**2026-11-02 归档**（状态行已过期、内容已交付或被取代）：`ui-unification-plan.md`（Wave 0–4 全部完成，标准已进设计说明（DESIGN.md））、`root-pooling-handoff.md`、`v-review-2026-10-31.md`。
+
+`git-panel-phase-c-plan.md` 同为历史检查点，但工作区还有并行任务未提交的改动，待其落地后再归档。
 
 ## 5. 归档（Historical）
 
 - 归档清单与旧路径映射：[archive/README.md](archive/README.md)
 - 已删除（无引用、内容已覆盖）：`remote-merge-to-dev-plan.md`、`mcp-page-refresh-plan.md`
-- 2026-11-02 清理零引用素材（全仓库含 docs-site / archive / e2e / scripts 均无引用）：`docs/images/` 下 7 张旧截图、`docs/prototypes/` 2 个 HTML 稿、`docs/mockups/` 5 个效果稿（`process-group-scroll.html` 被过程组契约引用，保留）
+- 2026-11-02 清理零引用素材（全仓库含 docs-site / archive / e2e / scripts 均无引用）：
+  `docs/images/` 下 7 张旧截图、`docs/prototypes/` 2 个 HTML 稿、`docs/mockups/` 5 个效果稿（`process-group-scroll.html` 被过程组契约引用，保留）
 
 ## 6. 关于“文档是怎么来的”
 
