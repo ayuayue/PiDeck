@@ -315,7 +315,9 @@ export function pickJumpFocusRect(row: HTMLElement, focusText: string, viewportH
 	// 外层必须是 chunk、内层才是文本节点：反过来的话，第一个文本节点里只要出现任何一个块
 	// （实测是段落开头的 "filler"）就立刻返回，最优先的命中词永远轮不到。
 	for (const chunk of chunks) {
-		const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+		const scope = row.closest("article.turn-row") ?? row;
+		diag.scopeTag = scope.tagName;
+		const walker = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
 		for (let current = walker.nextNode(); current; current = walker.nextNode()) {
 			const value = current.nodeValue ?? "";
 			if (value.trim().length === 0) continue;

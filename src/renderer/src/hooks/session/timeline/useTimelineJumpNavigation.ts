@@ -186,6 +186,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 					frames,
 					elapsedMs: performance.now() - startedAt,
 					interrupted: jumpSettleInterruptedRef.current,
+					waitingForFocus: Boolean(focusText) && !focusRect,
 				});
 				if (decision.kind !== "scroll") {
 					if (jumpSettleCancelRef.current === stop) jumpSettleCancelRef.current = null;
@@ -209,6 +210,12 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 					return;
 				}
 				frames += 1;
+				if (decision.kind !== "scroll") {
+					// wait：命中片段还没渲染出来，什么都不写，下一帧再量（不推进 frames 上限判定之外的状态）。
+					frames += 1;
+					frame = requestAnimationFrame(step);
+					return;
+				}
 				markProgrammaticScroll();
 				const apiAfter = scrollerScrollApiRef.current;
 				const next = Math.max(0, timeline.scrollTop + decision.delta);
