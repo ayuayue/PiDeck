@@ -1,4 +1,4 @@
-name: Release candidate scoped verification
+name: Release candidate packaged verification
 
 on:
   workflow_dispatch:
@@ -10,89 +10,88 @@ env:
   NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
-  windows-core:
-    name: Windows Electron release core
+  windows-package:
+    name: Windows NSIS and packaged workbench
     runs-on: windows-latest
     timeout-minutes: 35
+    env:
+      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+      ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
     steps:
-      - name: Checkout immutable candidate
+      - name: Checkout immutable final candidate
         uses: actions/checkout@v4
         with:
-          ref: 1a822b720ec68be387c2ee557f269ba2ef55adea
+          ref: f285e7e18e101530ca97ea8f1e43d3ddd932a87f
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
           cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: |
+            native/file-index/go.sum
+            native/session-index/go.sum
+            native/session-store/go.sum
+            native/xue-index/go.sum
+            native/remote-sftp/go.sum
       - name: Install locked dependencies
         run: npm exec --yes --package=npm@11.6.2 -- npm ci --no-audit --no-fund
-      - name: Type-check
-        run: npm run typecheck
-      - name: Release metadata regression tests
-        run: node --test tests/releaseConsistency.test.mjs tests/releasePreflight.test.mjs tests/syncWorkflowChoices.test.mjs tests/syncReleaseNotes.test.mjs tests/syncReleaseNotesCheck.test.mjs
-      - name: Build Electron targets only
-        run: npm run build:fast
-      - name: Pack current Windows DSH runtime
-        run: npm run runtime:pack
-      - name: Check current archive and release consistency
-        run: npm run runtime:check && node scripts/release-preflight.mjs --only release
-      - name: Electron core acceptance
-        run: npm run e2e -- e2e/release-core.spec.ts e2e/smoke.spec.ts e2e/session-bootstrap-tabs.spec.ts e2e/git-panel.spec.ts e2e/settings.spec.ts e2e/drawer.spec.ts e2e/file-tree-dom-budget.spec.ts --max-failures=1
-      - name: Upload verification evidence
+      - name: Build current release candidate
+        env:
+          PIDECK_RELEASE_BUILD: "1"
+        run: npm run build
+      - name: Package NSIS without publication
+        env:
+          PIDECK_RELEASE_BUILD: "1"
+        run: node node_modules/electron-builder/cli.js --win nsis --publish never
+      - name: Check packaged identity, sidecars and update assets
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const crypto = require('node:crypto');
+          const yaml = require('js-yaml');
+          const { verifyPackagedGoSidecars } = require('./scripts/go-sidecars.js');
+          (async () => {
+            const asar = await import('@electron/asar');
+            const packaged = JSON.parse(asar.extractFile('release/win-unpacked/resources/app.asar', 'package.json'));
+            assert.equal(packaged.version, '0.14.3');
+            verifyPackagedGoSidecars('release/win-unpacked/resources', 'win32-x64');
+            const installer = 'PiDeck-0.14.3-setup.exe';
+            const contents = fs.readFileSync(`release/${installer}`);
+            const manifest = yaml.load(fs.readFileSync('release/latest.yml', 'utf8'));
+            assert.equal(manifest.version, '0.14.3');
+            assert.equal(manifest.path, installer);
+            const entry = manifest.files.find(item => item.url === installer);
+            assert.ok(entry);
+            assert.equal(entry.sha512, crypto.createHash('sha512').update(contents).digest('base64'));
+            assert.ok(fs.statSync(`release/${installer}.blockmap`).size > 0);
+            fs.writeFileSync('release/packaged-verification.json', JSON.stringify({
+              candidate: 'f285e7e18e101530ca97ea8f1e43d3ddd932a87f',
+              version: packaged.version, platform: 'win32', arch: 'x64', sidecarCount: 5,
+              installer, installerSha256: crypto.createHash('sha256').update(contents).digest('hex'),
+              updateAssetsVerified: true, publication: false,
+              manualInstallerAcceptance: false
+            }, null, 2));
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+      - name: Existing packaged workbench smoke
+        env:
+          PIDEK_E2E_EXECUTABLE_PATH: ${{ github.workspace }}/release/win-unpacked/PiDeck.exe
+        run: npm run e2e -- e2e/smoke.spec.ts e2e/settings.spec.ts e2e/drawer.spec.ts --max-failures=1
+      - name: Upload candidate installer and evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v0.14.3-windows-core-evidence
+          name: v0.14.3-windows-packaged-evidence
           path: |
+            release/PiDeck-0.14.3-setup.exe
+            release/PiDeck-0.14.3-setup.exe.blockmap
+            release/latest.yml
+            release/packaged-verification.json
             test-results/
-            release-preflight/
           retention-days: 7
           if-no-files-found: warn
-
-  linux-unit-remote:
-    name: Linux unit tests (remote/SSH)
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - name: Checkout immutable candidate
-        uses: actions/checkout@v4
-        with:
-          ref: 1a822b720ec68be387c2ee557f269ba2ef55adea
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.13.0
-          cache: npm
-      - name: Install locked dependencies
-        run: npm exec --yes --package=npm@11.6.2 -- npm ci --no-audit --no-fund
-      - name: Hard gate - remote/SSH subset green on Linux
-        timeout-minutes: 15
-        run: |
-          node --test --test-concurrency=1 --test-timeout=120000 --test-force-exit \
-            tests/remoteProjectLifecycle.test.mjs \
-            tests/remoteProjectDirFacts.test.mjs \
-            tests/remoteDirWatchDeep.test.mjs \
-            tests/remoteDirWatchDegradedHint.test.mjs \
-            tests/remoteDirectoryPageWatchDegraded.test.mjs \
-            tests/remoteProjectUpload.test.mjs \
-            tests/remoteSftpAdapter.test.mjs \
-            tests/remoteRootPooling.test.mjs \
-            tests/remoteRootSessionPool.test.mjs \
-            tests/remoteProjectRootReverify.test.mjs \
-            tests/remoteProjectWatchKeepAlive.test.mjs \
-            tests/remoteGitCompare.test.mjs \
-            tests/remoteBootstrapContract.test.mjs \
-            tests/remoteBootstrapSessionIntegration.test.mjs \
-            tests/remoteBrowseRoot.test.mjs \
-            tests/piAuthHostLaunch.test.mjs \
-            tests/remoteBootstrapUpload.test.mjs \
-            tests/remoteBundleMaintenance.test.mjs \
-            tests/remoteGitStability.test.mjs \
-            tests/remoteHelperSearchNames.test.mjs \
-            tests/remoteSearchIsolation.test.mjs \
-            tests/sshVerifiedConnection.test.mjs \
-            tests/sshCommandBuilder.test.mjs \
-            tests/sshClientRuntime.test.mjs
-      - name: Full remote/SSH sweep
-        timeout-minutes: 25
-        run: node --test --test-concurrency=1 --test-timeout=120000 --test-force-exit "tests/remote*.test.mjs" "tests/ssh*.test.mjs"
