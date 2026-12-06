@@ -10,6 +10,17 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.14.3
+
+发布时间：2026-12-06
+
+- 🚀 **统一 ACP 工具权限档位**
+- 🚀 **在通用设置控制提示词增强按钮**
+- ✨ **重开长会话时稳定停在最新消息（#679）**
+- ✨ **自定义中转模型不再借用冲突的上下文容量（#689）**
+- ✨ **设备记忆进入列表和统计，撤销回到原作用域（#684）**
+- ✨ **设置写入成功后才应用运行时变更**
+
 ## v0.14.2
 
 发布时间：2026-12-02

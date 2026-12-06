@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.2-blue)
+![Version](https://img.shields.io/badge/version-0.14.3-blue)
 
 国内 AtomGit 托管：https://atomgit.com/ayuayue/PiDeck
 <!-- 预留 AtomGit G-Star 徽章位（替换占位链接后启用）
@@ -50,7 +50,7 @@
   - [📑 目录](#-目录)
   - [✨ 核心亮点](#-核心亮点)
   - [📋 更新日志](#-更新日志)
-    - [v0.14.2 更新亮点](#v0142-更新亮点)
+    - [v0.14.3 更新亮点](#v0143-更新亮点)
   - [🧩 功能总览](#-功能总览)
     - [工作区与项目](#工作区与项目)
     - [会话与对话](#会话与对话)
@@ -92,17 +92,15 @@
 
 ## 📋 更新日志
 
-> **最新版本 v0.14.2**（2026-12-02）
+> **最新版本 v0.14.3**（2026-12-06）
 
-### v0.14.2 更新亮点
-- 🚀 **Google Antigravity ACP 预设**
-- 🚀 **ACP 原生表单提问**
-- 🚀 **在内置浏览器打开当前 HTML 预览（#636）**
-- 🚀 **自定义侧栏会话显示数量（#645）**
-- ✨ **ACP 设置草稿在切换分页和保存后保持完整**
-- ✨ **Linux DSH 私有 runner 使用 Node 模式启动**
-- ✨ **移动或重命名本地文件不再替换已有目标（#657）**
-- ✨ **复制文件前先拒绝批次内的重名冲突（#653）**
+### v0.14.3 更新亮点
+- 🚀 **统一 ACP 工具权限档位**
+- 🚀 **在通用设置控制提示词增强按钮**
+- ✨ **重开长会话时稳定停在最新消息（#679）**
+- ✨ **自定义中转模型不再借用冲突的上下文容量（#689）**
+- ✨ **设备记忆进入列表和统计，撤销回到原作用域（#684）**
+- ✨ **设置写入成功后才应用运行时变更**
 
 [查看完整更新日志 →](CHANGELOG.zh-CN.md)
 
