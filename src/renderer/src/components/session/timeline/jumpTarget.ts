@@ -276,30 +276,64 @@ export function pickJumpFocusRect(row: HTMLElement, focusText: string, viewportH
 	const leaf = pickJumpFocusElement(row, focusText);
 	const leafRect = leaf?.getBoundingClientRect();
 	const leafFits = leafRect && leafRect.height > 0 && leafRect.height <= Math.max(0, viewportHeight) * 0.8;
-	if (leafRect && leafFits) return { top: leafRect.top, height: leafRect.height };
+	// 诊断走 window 全局而不是 console.log：Playwright 的行输出会把渲染层日志折叠掉，
+	// e2e 里 evaluate 直接读才是可靠证据（r13 轮 7 就栽在这里，白跑一轮）。
+	const diag: Record<string, unknown> = {
+		focusText: String(focusText ?? "").slice(0, 60),
+		viewportHeight,
+		leafTag: leaf?.tagName ?? null,
+		leafHeight: Math.round(leafRect?.height ?? -1),
+		leafFits: Boolean(leafFits),
+		branch: leafFits ? "leaf" : "range",
+	};
+	const publish = (result: { top: number; height: number } | null) => {
+		diag.result = result ? { top: Math.round(result.top), height: Math.round(result.height) } : null;
+		(globalThis as Record<string, unknown>).__focusRectDiag = diag;
+		return result;
+	};
+	if (leafRect && leafFits) return publish({ top: leafRect.top, height: leafRect.height });
 	// 注意：这里必须用**原文切分**。splitFocusChunks 先把分隔符归一化掉，会把 "TALL-NEEDLE-31" 拼成
 	// "tallneedle31"，而 DOM 文本里仍带连字符，indexOf 永远找不到——这是本函数第一版失败的实测原因。
-	const chunks = String(focusText ?? "")
-		.split(/[^\p{Script=Han}\p{L}\p{N}]+/u)
-		.filter((chunk) => chunk.length >= 4)
-		.sort((left, right) => right.length - left.length);
+	// 关键：搜索给的 focusText 是**上下文片段**（命中前后各几十字符），里面既有命中词，也有
+	// 上下文里的常见词。实测片段是 "…er line filler line filler … TALL-NEEDLE-31 收尾一句。"，
+	// 按「第一个能匹配的块」会命中开头的 "filler"（段落第 10 字符处），于是对齐到段落顶 = 又回到 bug。
+	// 所以按「在片段里越靠近中心越优先」排序：命中通常被放在片段中间，上下文词在两端。
+	const snippet = String(focusText ?? "");
+	const snippetCenter = snippet.length / 2;
+	const chunks = [...new Set(snippet.split(/[^\p{Script=Han}\p{L}\p{N}]+/u).filter((chunk) => chunk.length >= 4))]
+		.map((chunk) => {
+			const at = snippet.indexOf(chunk);
+			return { chunk, distance: Math.abs(at + chunk.length / 2 - snippetCenter) };
+		})
+		.sort((left, right) => left.distance - right.distance || right.chunk.length - left.chunk.length)
+		.map((item) => item.chunk);
+	diag.chunks = chunks;
 	if (!leaf || chunks.length === 0 || typeof document === "undefined") {
-		return leafRect && leafRect.height > 0 ? { top: leafRect.top, height: leafRect.height } : null;
+		diag.reason = !leaf ? "no-leaf" : chunks.length === 0 ? "no-chunks" : "no-document";
+		return publish(leafRect && leafRect.height > 0 ? { top: leafRect.top, height: leafRect.height } : null);
 	}
-	const walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT);
-	for (let current = walker.nextNode(); current; current = walker.nextNode()) {
-		const value = current.nodeValue ?? "";
-		if (value.trim().length === 0) continue;
-		const lower = value.toLowerCase();
-		for (const chunk of chunks) {
+	// 外层必须是 chunk、内层才是文本节点：反过来的话，第一个文本节点里只要出现任何一个块
+	// （实测是段落开头的 "filler"）就立刻返回，最优先的命中词永远轮不到。
+	for (const chunk of chunks) {
+		const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+		for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+			const value = current.nodeValue ?? "";
+			if (value.trim().length === 0) continue;
+			const lower = value.toLowerCase();
 			const at = lower.indexOf(chunk);
 			if (at < 0) continue;
 			const range = document.createRange();
 			range.setStart(current, at);
 			range.setEnd(current, Math.min(at + chunk.length, value.length));
 			const first = range.getClientRects()[0] ?? range.getBoundingClientRect();
-			if (first && first.height > 0) return { top: first.top, height: first.height };
+			diag.matched = { chunk, at, nodeLength: value.length, textSample: value.slice(Math.max(0, at - 20), at + chunk.length + 20) };
+			if (first && first.height > 0) {
+				diag.matchedRects = range.getClientRects().length;
+				return publish({ top: first.top, height: first.height });
+			}
+			diag.reason = "rect-zero";
 		}
 	}
-	return leafRect && leafRect.height > 0 ? { top: leafRect.top, height: leafRect.height } : null;
+	diag.reason = diag.reason ?? "no-match";
+	return publish(leafRect && leafRect.height > 0 ? { top: leafRect.top, height: leafRect.height } : null);
 }
