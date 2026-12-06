@@ -8,16 +8,20 @@ import type { Page } from "@playwright/test";
  * 活动刻度、视口位置都可能指向已经被替换的消息。既有 e2e（session-history-mutation）
  * 只验证「编辑立即生效、无重复」，不验证**跳转之后**的落点。
  */
-const FIRST = "跳转后编辑：第一问";
-const SECOND = "跳转后编辑：第二问";
-const THIRD = "跳转后编辑：第三问";
+// 提问里带 LONG：mock-pi 会返回 120 行长回复（e2e/mock-pi.cjs 的长回复分支）。
+// 这样三轮远超一屏——跳到第一轮后，视口里只可能有这一轮；若编辑把视口带走，判据才抓得住。
+const FIRST = "跳转后编辑：第一问 LONG";
+const SECOND = "跳转后编辑：第二问 LONG";
+const THIRD = "跳转后编辑：第三问 LONG";
 
 async function sendTurn(window: Page, text: string) {
 	const composer = window.locator(".composer .rich-input");
 	await composer.click();
 	await window.keyboard.type(text);
 	await window.keyboard.press("Enter");
-	await expect(window.locator(".message-timeline")).toContainText(`Mock 回复：「${text}」流式渲染验证完成。`, { timeout: 30_000 });
+	// 等 mock 把这一轮跑完：发送按钮回到「发送」状态即可再发下一条（不依赖具体回复文本，
+	// LONG 分支与普通分支的文案不同）。
+	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", { timeout: 60_000 });
 }
 
 const turnTicks = (window: Page) => window.locator('.outline-hover [data-slot="preview-rail-item"]').evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? "").filter((title) => !title.includes("会话定位") && !/还有\s*\d+\s*条更早/.test(title)));
@@ -53,15 +57,14 @@ test("editing the turned-to turn keeps the edit visible in place", async ({ wind
 
 	// 编辑该轮的回复而不是提问：user-turn 的操作按钮是 hover 才显形（opacity-0 + group-hover），
 	// 在 headless 下点不稳；.turn-row 的「编辑」按钮是既有 e2e（session-history-mutation）验证过可点的。
-	const targetTurn = timeline
-		.locator(".turn-row")
-		.filter({ hasText: `Mock 回复：「${FIRST}」` })
-		.first();
+	// LONG 长回复三轮都一样，没法按文本定位——跳到第一轮后按位置取第一行。
+	const targetTurn = timeline.locator(".turn-row").first();
 	await expect(targetTurn).toBeVisible({ timeout: 10_000 });
 	await targetTurn.getByTitle("编辑", { exact: true }).click();
 	const editArea = timeline.locator("textarea").first();
 	await expect(editArea).toBeVisible({ timeout: 10_000 });
-	const replacement = "跳转后编辑：第一问的回复（已改）";
+	// 替换文本也保持与原来相当的高度：这样「高度骤降把三轮挤进一屏」不会掩盖视口问题。
+	const replacement = "跳转后编辑：第一问的回复（已改）\n" + Array.from({ length: 120 }, (_, i) => `改后第 ${i + 1} 行：维持高度的替换文本。`).join("\n");
 	await editArea.fill(replacement);
 	await timeline.getByRole("button", { name: "保存" }).click();
 	const dialog = window.getByRole("alertdialog");
@@ -69,7 +72,8 @@ test("editing the turned-to turn keeps the edit visible in place", async ({ wind
 
 	await expect(timeline).toContainText(replacement, { timeout: 45_000 });
 	// 旧**回复**要消失；提问（FIRST）当然还在，不能拿它当「旧文本」。
-	await expect(timeline).not.toContainText(`Mock 回复：「${FIRST}」流式渲染验证完成。`, { timeout: 10_000 });
+	// 旧**回复**要消失：LONG 回复三轮同文，用「含长回答示例文本的轮行数」从 3 变 2 来判。
+	await expect.poll(async () => timeline.locator(".turn-row").filter({ hasText: "长回答示例文本" }).count(), { timeout: 30_000 }).toBe(2);
 	// 无重复：新文本在时间线纯文本里只出现一次。
 	expect(await timeline.evaluate((node, text) => node.innerText.split(text).length - 1, replacement), "编辑后不得出现重复").toBe(1);
 	// 编辑不改轮数（莫比乌斯：每一轮的贡献不变，增量为 0）。
