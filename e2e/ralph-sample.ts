@@ -34,7 +34,10 @@ export function pickRalphSample(limit = 60): { file: string; rows: RalphSampleEn
 		}
 	};
 	walk(root, 4);
-	for (const { file } of candidates.sort((a, b) => b.mtime - a.mtime).slice(0, 8)) {
+	// 复现用：设 RALPH_SAMPLE_FILE 可固定到某个会话文件；否则按 mtime 取最新的。
+	const pinned = process.env.RALPH_SAMPLE_FILE;
+	const ordered = pinned ? candidates.filter((candidate) => candidate.file.endsWith(pinned)) : candidates.sort((a, b) => b.mtime - a.mtime);
+	for (const { file } of ordered.slice(0, 8)) {
 		let text = "";
 		try {
 			text = fs.readFileSync(file, "utf8");
@@ -64,6 +67,14 @@ export function pickRalphSample(limit = 60): { file: string; rows: RalphSampleEn
 			chain.push(cursor);
 			cursor = byId.get(cursor.parentId ?? "");
 		}
+		const size = (() => {
+			try {
+				return fs.statSync(file).size;
+			} catch {
+				return 0;
+			}
+		})();
+		console.log("[ralph-sample] " + path.basename(file) + " size=" + size + " entries=" + rows.length + " picked=" + (chain.length + 1));
 		return { file, rows: [header, ...chain.reverse()] };
 	}
 	return null;
