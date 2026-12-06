@@ -156,3 +156,44 @@ test("a jump in one pane must not move the other pane", async ({ window }) => {
 	await expect.poll(async () => Math.abs((await otherPane.evaluate((node) => node.scrollTop)) - otherBeforeReverse) > 40, { timeout: 30_000 }).toBe(true);
 	expect(await paneATimeline.evaluate((node) => Math.round(node.scrollTop)), "在另一栏跳转，焦点栏视口不得移动").toBe(aBeforeReverse);
 });
+// 分屏下两栏各自有刻度：滚动一栏不得改写另一栏的「当前活动刻度」。
+// 依赖类型视角：活动态必须来自各自时间线的 run 列表；若读同一个全局 atom，
+// 两栏就会互相改写——这条判据专门抓那种「两处写一份真值」的实现。
+test("scroll in one pane must not change the other pane's active tick", async ({ window }) => {
+	test.setTimeout(180_000);
+	await openSeededSession(window, "会话乙");
+	const draggedSessionId = await window.locator('[role="tab"][data-session-id]').first().getAttribute("data-session-id");
+	expect(draggedSessionId, "被拖会话必须有稳定 id").toBeTruthy();
+	await openSeededSession(window, "会话甲");
+	const soloPane = window.locator("[data-split-session-id]").first();
+	await expect(soloPane).toBeVisible({ timeout: 20_000 });
+	const paneAId = await soloPane.getAttribute("data-split-session-id");
+	await soloPane.evaluate((node, dragged) => {
+		const rect = node.getBoundingClientRect();
+		const dataTransfer = new DataTransfer();
+		dataTransfer.setData("text/pideck-session-tab", dragged);
+		node.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, clientX: rect.right - 8, clientY: rect.top + rect.height / 2, dataTransfer }));
+	}, draggedSessionId ?? "");
+	await expect(window.locator(".session-split-panel")).toHaveCount(2, { timeout: 20_000 });
+
+	const paneSelector = '[data-split-session-id="' + paneAId + '"]';
+	const otherPaneSelector = '[data-split-session-id]:not([data-split-session-id="' + paneAId + '"]) ';
+	const activeTickOf = async (selector: string) => {
+		const tick = window.locator(selector + '[data-slot="preview-rail-item"][aria-current]').first();
+		return (await tick.count()) === 0 ? null : tick.getAttribute("aria-label");
+	};
+	await expect.poll(async () => (await activeTickOf(paneSelector + " ")) !== null, { timeout: 20_000 }).toBe(true);
+	const aBefore = await activeTickOf(paneSelector + " ");
+	const otherBefore = await activeTickOf(otherPaneSelector);
+
+	const otherTimeline = window.locator(otherPaneSelector + ".message-timeline").first();
+	await expect.poll(async () => otherTimeline.evaluate((node) => node.scrollHeight - node.clientHeight), { timeout: 30_000 }).toBeGreaterThan(200);
+	const otherTopBefore = await otherTimeline.evaluate((node) => Math.round(node.scrollTop));
+	await otherTimeline.hover();
+	await window.mouse.wheel(0, -800);
+	await expect.poll(async () => Math.abs((await otherTimeline.evaluate((node) => node.scrollTop)) - otherTopBefore) > 100, { timeout: 10_000 }).toBe(true);
+	await window.waitForTimeout(800);
+
+	expect(await activeTickOf(paneSelector + " "), "甲栏的活动刻度不得因乙栏滚动而改变").toBe(aBefore);
+	// 乙栏自己的活动刻度允许改变（它跟随自己的滚动）；这里只断言甲栏不受影响。
+});
