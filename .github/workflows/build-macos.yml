@@ -1,28 +1,29 @@
-name: Release candidate packaged verification
+name: Release candidate installed verification
 
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   NODE_OPTIONS: --max-old-space-size=4096
 
 jobs:
-  windows-package:
-    name: Windows NSIS and packaged workbench
+  windows-installed:
+    name: Windows real NSIS install and installed workbench
     runs-on: windows-latest
-    timeout-minutes: 35
-    env:
-      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
-      ELECTRON_BUILDER_BINARIES_MIRROR: https://npmmirror.com/mirrors/electron-builder-binaries/
+    timeout-minutes: 25
     steps:
-      - name: Checkout immutable final candidate
+      - name: Checkout candidate with test-only fix
         uses: actions/checkout@v4
         with:
-          ref: f285e7e18e101530ca97ea8f1e43d3ddd932a87f
+          ref: 5887f89ae98176a8edaa0c96c045b2f86deab251
+          fetch-depth: 2
           persist-credentials: false
+      - name: Prove package source unchanged
+        run: git diff --exit-code f285e7e18e101530ca97ea8f1e43d3ddd932a87f HEAD -- . ':(exclude)tests/sessionStoreChain.test.mjs'
       - uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
@@ -30,68 +31,79 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26"
-          cache-dependency-path: |
-            native/file-index/go.sum
-            native/session-index/go.sum
-            native/session-store/go.sum
-            native/xue-index/go.sum
-            native/remote-sftp/go.sum
-      - name: Install locked dependencies
+          cache: false
+      - name: Install locked test dependencies
         run: npm exec --yes --package=npm@11.6.2 -- npm ci --no-audit --no-fund
-      - name: Build current release candidate
-        env:
-          PIDECK_RELEASE_BUILD: "1"
-        run: npm run build
-      - name: Package NSIS without publication
-        env:
-          PIDECK_RELEASE_BUILD: "1"
-        run: node node_modules/electron-builder/cli.js --win nsis --publish never
-      - name: Check packaged identity, sidecars and update assets
+      - name: Download verified candidate installer
+        uses: actions/download-artifact@v4
+        with:
+          name: v0.14.3-windows-packaged-evidence
+          run-id: 47671185791
+          github-token: ${{ github.token }}
+          path: acceptance-assets
+      - name: Verify artifact binding and installer hash
         shell: bash
         run: |
           node <<'NODE'
           const fs = require('node:fs');
           const assert = require('node:assert/strict');
           const crypto = require('node:crypto');
-          const yaml = require('js-yaml');
+          const path = require('node:path');
+          function artifactFile(name) {
+            const matches = fs.readdirSync('acceptance-assets', { recursive: true }).filter(item => path.basename(item) === name);
+            assert.equal(matches.length, 1, `Expected one ${name}`);
+            return path.join('acceptance-assets', matches[0]);
+          }
+          const report = JSON.parse(fs.readFileSync(artifactFile('packaged-verification.json'), 'utf8'));
+          assert.equal(report.candidate, 'f285e7e18e101530ca97ea8f1e43d3ddd932a87f');
+          assert.equal(report.version, '0.14.3');
+          assert.equal(report.publication, false);
+          const installer = fs.readFileSync(artifactFile('PiDeck-0.14.3-setup.exe'));
+          assert.equal(crypto.createHash('sha256').update(installer).digest('hex'), report.installerSha256);
+          NODE
+      - name: Install only into disposable runner
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'PiDeckAcceptance'
+          if (Test-Path $target) { throw 'Acceptance target already exists' }
+          $installers = @(Get-ChildItem 'acceptance-assets' -Recurse -File -Filter 'PiDeck-0.14.3-setup.exe')
+          if ($installers.Count -ne 1) { throw 'Expected one verified installer' }
+          $process = Start-Process -FilePath $installers[0].FullName -ArgumentList '/S', '/currentuser', "/D=$target" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "NSIS failed: $($process.ExitCode)" }
+          $exe = Join-Path $target 'PiDeck.exe'
+          if (-not (Test-Path $exe)) { throw 'Installed executable is missing' }
+          Add-Content $env:GITHUB_ENV "PIDEK_E2E_EXECUTABLE_PATH=$exe"
+      - name: Check installed ASAR and five sidecars
+        shell: bash
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const assert = require('node:assert/strict');
           const { verifyPackagedGoSidecars } = require('./scripts/go-sidecars.js');
           (async () => {
             const asar = await import('@electron/asar');
-            const packaged = JSON.parse(asar.extractFile('release/win-unpacked/resources/app.asar', 'package.json'));
-            assert.equal(packaged.version, '0.14.3');
-            verifyPackagedGoSidecars('release/win-unpacked/resources', 'win32-x64');
-            const installer = 'PiDeck-0.14.3-setup.exe';
-            const contents = fs.readFileSync(`release/${installer}`);
-            const manifest = yaml.load(fs.readFileSync('release/latest.yml', 'utf8'));
-            assert.equal(manifest.version, '0.14.3');
-            assert.equal(manifest.path, installer);
-            const entry = manifest.files.find(item => item.url === installer);
-            assert.ok(entry);
-            assert.equal(entry.sha512, crypto.createHash('sha512').update(contents).digest('base64'));
-            assert.ok(fs.statSync(`release/${installer}.blockmap`).size > 0);
-            fs.writeFileSync('release/packaged-verification.json', JSON.stringify({
-              candidate: 'f285e7e18e101530ca97ea8f1e43d3ddd932a87f',
-              version: packaged.version, platform: 'win32', arch: 'x64', sidecarCount: 5,
-              installer, installerSha256: crypto.createHash('sha256').update(contents).digest('hex'),
-              updateAssetsVerified: true, publication: false,
-              manualInstallerAcceptance: false
+            const resources = path.join(path.dirname(process.env.PIDEK_E2E_EXECUTABLE_PATH), 'resources');
+            assert.equal(JSON.parse(asar.extractFile(path.join(resources, 'app.asar'), 'package.json')).version, '0.14.3');
+            verifyPackagedGoSidecars(resources, 'win32-x64');
+            fs.writeFileSync('installer-acceptance.json', JSON.stringify({
+              sourceCandidate: 'f285e7e18e101530ca97ea8f1e43d3ddd932a87f',
+              testCandidate: '5887f89ae98176a8edaa0c96c045b2f86deab251',
+              version: '0.14.3', installedIntoDisposableRunner: true,
+              installedSidecarsVerified: 5, publication: false,
+              manualReleaseAcceptance: false, realModelTest: false
             }, null, 2));
           })().catch(error => { console.error(error); process.exitCode = 1; });
           NODE
-      - name: Existing packaged workbench smoke
-        env:
-          PIDEK_E2E_EXECUTABLE_PATH: ${{ github.workspace }}/release/win-unpacked/PiDeck.exe
+      - name: Existing tests against installed executable
         run: npm run e2e -- e2e/smoke.spec.ts e2e/settings.spec.ts e2e/drawer.spec.ts --max-failures=1
-      - name: Upload candidate installer and evidence
+      - name: Upload installer acceptance evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: v0.14.3-windows-packaged-evidence
+          name: v0.14.3-windows-installed-evidence
           path: |
-            release/PiDeck-0.14.3-setup.exe
-            release/PiDeck-0.14.3-setup.exe.blockmap
-            release/latest.yml
-            release/packaged-verification.json
+            installer-acceptance.json
             test-results/
           retention-days: 7
           if-no-files-found: warn
