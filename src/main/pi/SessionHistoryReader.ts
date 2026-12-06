@@ -119,6 +119,14 @@ export type SessionDisplayIndex = {
 	/** 活动分支中的消息条目（分页/轮次计算用，派生自 activeBranch） */
 	activeMessageEntries: SessionDisplayEntry[];
 	activeMessagePositionById: Map<string, number>;
+	/**
+	 * 按消息 id（message.id）定位的同一张表。
+	 *
+	 * 为什么需要两份：渲染层的消息 id 是 message.id，jsonl 行的 id 是 entry.id，两个空间。
+	 * 渲染层补历史时传的是 message.id（真机 meta.entryId 常常为空），只按 entry.id 查会解析失败，
+	 * 于是退回文件头附近的字节游标——实测跳到第 31-33 轮后向上加载拿到 [2,3,4]，跳号 4→31。
+	 */
+	activeMessagePositionByMessageId: Map<string, number>;
 	/** 活动分支模型与思考档位；与索引一起生成，避免历史页读取后再次扫描摘要 */
 	metadata: SessionHistoryMetadata;
 	/** 活动分支上生效的 context_edit（pi 原生移除/改写记录）汇总（含改写文本，供展示替换正文）。 */
@@ -888,7 +896,7 @@ export class SessionHistoryReader {
 		for (const entry of inherited) entries.set(entry.id, entry);
 		for (const entry of own.entries.values()) entries.set(entry.id, entry);
 		const activeBranch = [...inherited, ...own.activeBranch];
-		const { activeMessageEntries, activeMessagePositionById } = indexActiveMessages(activeBranch);
+		const { activeMessageEntries, activeMessagePositionById, activeMessagePositionByMessageId } = indexActiveMessages(activeBranch);
 		return {
 			hostPath: own.hostPath,
 			size: version.size,
@@ -898,6 +906,7 @@ export class SessionHistoryReader {
 			activeBranch,
 			activeMessageEntries,
 			activeMessagePositionById,
+			activeMessagePositionByMessageId,
 			metadata: deriveSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline: own.endsWithNewline,
@@ -1042,7 +1051,7 @@ export class SessionHistoryReader {
 
 	/** 由分支 + 全量条目表组装最终索引（消息条目派生 + 压缩标记）。 */
 	private finishIndex(hostPath: string, version: { size: number; mtimeMs: number }, entries: Map<string, SessionDisplayEntry>, activeBranch: SessionDisplayEntry[], endsWithNewline: boolean): SessionDisplayIndex {
-		const { activeMessageEntries, activeMessagePositionById } = indexActiveMessages(activeBranch);
+		const { activeMessageEntries, activeMessagePositionById, activeMessagePositionByMessageId } = indexActiveMessages(activeBranch);
 		return {
 			hostPath,
 			size: version.size,
@@ -1054,6 +1063,7 @@ export class SessionHistoryReader {
 			activeBranch,
 			activeMessageEntries,
 			activeMessagePositionById,
+			activeMessagePositionByMessageId,
 			metadata: deriveSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline,
