@@ -441,4 +441,32 @@ test.describe("real session replay", () => {
 		expect(checked, "至少要检查到多数刻度（入口项与面板项不算）").toBeGreaterThan(5);
 		expect(mismatches, "每根刻度都必须落在它命名的那一轮").toEqual([]);
 	});
+	// 跳转之后用户还能不能自己滚走：落位用的是浏览钉（pinnedRunKeys 强制挂载 + 每帧纠偏），
+	// 一旦钉在收敛后没解除，用户往上滚就会被拽回——那正是「跳转是乱的」里最难描述的一种。
+	// 判据：跳到早期轮 → 记 scrollTop → 真实 wheel 向上滚 → 断言 scrollTop 确实变小。
+	test("after a tick jump the user can still scroll away", async ({ window }) => {
+		test.setTimeout(240_000);
+		const timeline = await openSession(window);
+		const ticks = window.locator('.outline-hover [data-slot="preview-rail-item"]');
+		await expect.poll(async () => ticks.count(), { timeout: 20_000 }).toBeGreaterThan(3);
+		await ticks.nth(2).click();
+		await expect
+			.poll(
+				async () => {
+					const first = await timeline.evaluate((node) => Math.round(node.scrollTop));
+					await window.waitForTimeout(250);
+					const second = await timeline.evaluate((node) => Math.round(node.scrollTop));
+					return first === second;
+				},
+				{ timeout: 20_000, intervals: [300, 500] },
+			)
+			.toBe(true);
+		const landed = await timeline.evaluate((node) => Math.round(node.scrollTop));
+		const scrollable = await timeline.evaluate((node) => node.scrollHeight - node.clientHeight);
+		expect(scrollable, "前提：会话要能向上滚（否则这条判据测不到）").toBeGreaterThan(600);
+		expect(landed, "前提：落点不在顶部（否则没地方往上滚）").toBeGreaterThan(600);
+		await timeline.hover();
+		await window.mouse.wheel(0, -600);
+		await expect.poll(async () => landed - (await timeline.evaluate((node) => node.scrollTop)) > 200, { timeout: 10_000, intervals: [200, 400, 800] }).toBe(true);
+	});
 });
