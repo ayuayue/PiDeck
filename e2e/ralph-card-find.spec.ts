@@ -22,7 +22,7 @@ test.use({
 // 已知缺陷（r13 轮 3 实测，未修）：真实 Ralph 会话里点「会话内查找」的第一个命中后，
 // 实测 scrollTop 18（几乎没有滚动）、marks 0（命中片段根本没进 DOM）——落位没有到命中那一条。
 // 命中所在轮可能还在未加载页；补页 + 挂载 + 展开折叠层这条链路是否真的走通，待下一轮用固定样本查清。
-test.fixme("find hit inside a tall Ralph turn lands on the hit itself", async ({ window }) => {
+test("find hit inside a tall Ralph turn lands on the hit itself", async ({ window }) => {
 	test.skip(!sample || !needle, "本机没有含 Ralph 卡片的会话样本，或挑不到唯一针（不是判据失败）");
 	test.setTimeout(240_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
@@ -31,6 +31,10 @@ test.fixme("find hit inside a tall Ralph turn lands on the hit itself", async ({
 	await expect(projectRow).toBeVisible({ timeout: 20_000 });
 	if ((await window.locator(".conversation").count()) < 3) await projectRow.click();
 	await window.locator(".conversation").nth(1).click();
+	const logs: string[] = [];
+	window.on("console", (message) => {
+		if (message.text().includes("[jump-diag]")) logs.push(message.text());
+	});
 	const timeline = window.locator(".message-timeline").first();
 	await expect(timeline).toBeVisible({ timeout: 30_000 });
 	await window.waitForTimeout(1500);
@@ -103,6 +107,7 @@ test.fixme("find hit inside a tall Ralph turn lands on the hit itself", async ({
 		};
 	}, needle!);
 	console.log("TEMP find " + JSON.stringify(geometry));
+	console.log("TEMP diag " + JSON.stringify(logs.slice(-4)));
 
 	const bottomLimit = Math.min(geometry.composerTop ?? geometry.viewportBottom, geometry.viewportBottom);
 	expect(geometry.hit, "命中片段必须已展开到 DOM（折叠层内的命中要先展开过程层）").not.toBeNull();
