@@ -47,12 +47,20 @@ function pickRalphSample(): { file: string; rows: unknown[] } | null {
 			.filter((line) => line.trim())
 			.map((line) => {
 				try {
-					return JSON.parse(line) as { type?: string; id?: string; parentId?: string };
+					return JSON.parse(line) as {
+						type?: string;
+						id?: string;
+						parentId?: string;
+					};
 				} catch {
 					return null;
 				}
 			})
-			.filter(Boolean) as Array<{ type?: string; id?: string; parentId?: string }>;
+			.filter(Boolean) as Array<{
+			type?: string;
+			id?: string;
+			parentId?: string;
+		}>;
 		const header = rows.find((row) => row.type === "session");
 		if (!header) continue;
 		const byId = new Map(rows.filter((row) => row.id).map((row) => [row.id as string, row]));
@@ -83,7 +91,9 @@ test.use({
 test("ralph-card turns land where the tick names them", async ({ window }) => {
 	test.skip(!sample, "本机没有含 Ralph 卡片的会话样本，跳过（不是判据失败）");
 	test.setTimeout(240_000);
-	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 30_000 });
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, {
+		timeout: 30_000,
+	});
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
 	await expect(projectRow).toBeVisible({ timeout: 20_000 });

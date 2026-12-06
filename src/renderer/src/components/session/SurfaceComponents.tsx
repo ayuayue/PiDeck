@@ -6,7 +6,7 @@ import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
-import { OUTLINE_OPEN_PANEL_ID, OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
+import { OUTLINE_OPEN_PANEL_ID, OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, cleanOutlineTickTitle, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
 import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailActiveId } from "./timeline/outlineRailActive";
 import { useTimelineOutlineActiveId } from "./timeline/useTimelineOutlineActiveId";
@@ -1423,8 +1423,8 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 				return {
 					id: item.id,
 					role: "user" as const,
-					label: item.title,
-					ariaLabel: item.title,
+					label: cleanOutlineTickTitle(item.title, item.time),
+					ariaLabel: cleanOutlineTickTitle(item.title, item.time),
 					description: item.time,
 					// 目录里有、还没加载的检查点：画淡一档，点之前就知道要补页
 					muted: item.pending === true,

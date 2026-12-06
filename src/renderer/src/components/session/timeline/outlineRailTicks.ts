@@ -165,10 +165,21 @@ export function planRailTicks<T>(items: readonly T[], availableHeight: number): 
 	if (availableHeight <= 0) return { items: visible, itemSize: RAIL_TICK_MAX_SIZE };
 	// 放得下就按上限间距舒展，放不下就按条数收缩，但不低于可点击下限
 	const fitted = Math.floor(availableHeight / count);
-	return { items: visible, itemSize: Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted)) };
+	return {
+		items: visible,
+		itemSize: Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted)),
+	};
 }
 
-export type OutlineRailItem = { id: string; role: string; title: string; time: string; entryId?: string; pending?: boolean; persistedTimestamp?: number };
+export type OutlineRailItem = {
+	id: string;
+	role: string;
+	title: string;
+	time: string;
+	entryId?: string;
+	pending?: boolean;
+	persistedTimestamp?: number;
+};
 
 /**
  * 合并「已加载消息大纲」与「索引目录」（计划 §6 S4）。
@@ -212,7 +223,13 @@ export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory
 function railKeyOf(item: { entryId?: string; id: string }): string {
 	return item.entryId ? "e:" + item.entryId : "m:" + item.id;
 }
-export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly (OutlineDirectoryIdentity & { title?: string; time?: string })[]): OutlineRailItem[] {
+export function mergeOutlineRailItems(
+	loaded: readonly OutlineRailItem[],
+	directory: readonly (OutlineDirectoryIdentity & {
+		title?: string;
+		time?: string;
+	})[],
+): OutlineRailItem[] {
 	const loadedByKey = new Map<string, OutlineRailItem>();
 	for (const item of loaded) {
 		if (item.role === "user" && !loadedByKey.has(railKeyOf(item))) loadedByKey.set(railKeyOf(item), item);
@@ -247,7 +264,19 @@ export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], direct
 		const live = timestamp !== undefined && !ambiguousTimestamps.has(timestamp) ? liveByTimestamp.get(timestamp) : undefined;
 		loadedByKey.delete(key);
 		if (live) loadedByKey.delete(railKeyOf(live));
-		merged.push(loadedItem ?? (live ? { ...live, entryId: entry.entryId } : { id: `outline-pending:${entry.entryId}`, entryId: entry.entryId, role: "user", title: entry.title ?? "", time: entry.time ?? "", pending: true }));
+		merged.push(
+			loadedItem ??
+				(live
+					? { ...live, entryId: entry.entryId }
+					: {
+							id: `outline-pending:${entry.entryId}`,
+							entryId: entry.entryId,
+							role: "user",
+							title: entry.title ?? "",
+							time: entry.time ?? "",
+							pending: true,
+						}),
+		);
 	}
 	return merged.concat([...loadedByKey.values()]);
 }
@@ -341,4 +370,27 @@ export function isRailLoadStalled(input: {
 	isLoadingMore: boolean;
 }): boolean {
 	return input.previousEntryId === input.targetEntryId && input.attempts > 0 && input.previousCount === input.loadedCount && !input.isLoadingMore;
+}
+
+/**
+ * 刻度条目标题：会话条目的 title 取的是消息首行，而首行常常是 Markdown 结构而不是内容
+ * （`---` 分隔线、`#` 标题符、`>` 引用符、代码块围栏）。原样显示就是一条横线，
+ * 用户看不出这根刻度指向哪一轮——2026-12 真实会话实测的 aria-label 就是
+ * 一串全角横线。
+ *
+ * 规则：逐行剥掉行首块级符号；含字母或数字才算内容行；整条都只有符号时退回时间戳。
+ */
+export function cleanOutlineTickTitle(title: string, fallback = ""): string {
+	const lines = String(title ?? "").split(/\r?\n/);
+	for (const line of lines) {
+		const stripped = line
+			.replace(/^[\s#>*-]+/, "")
+			.replace(/[\s*_`~>|]+$/, "")
+			.trim();
+		if (/[\p{L}\p{N}]/u.test(stripped)) {
+			return stripped.length > 40 ? stripped.slice(0, 39) + "…" : stripped;
+		}
+	}
+	const text = String(fallback ?? "").trim();
+	return text.length > 40 ? text.slice(0, 39) + "…" : text;
 }
