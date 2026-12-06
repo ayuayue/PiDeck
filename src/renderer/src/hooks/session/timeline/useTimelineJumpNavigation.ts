@@ -237,7 +237,11 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			const existing = timeline.querySelector(`[data-message-id="${CSS.escape(targetNodeId)}"]`) as HTMLElement | null;
 			if (existing) {
 				skipBrowsePinRef.current = false;
-				// 轮内中间回答在折叠区里是 display:none（几何全 0），落位退到所属轮次行
+				// 目标行在 DOM 里也可能被折叠挡住：轮内中间回答（.execution-interim）随「显示执行过程」
+				// 收起时不渲染，只留组头。此时先请求该轮展开，再落位——否则 settle 会对齐到一个
+				// 看不见内容的行，「跳转成功但看不到搜到的词」（2026-12 用户反馈「运行时跳转是乱的，上下文」）。
+				// 必须在这一分支里请求：下面的 pendingJump 分支只管「目标还没挂上」，覆盖不到这里。
+				requestTimelineReveal(targetNodeId);
 				const target = resolveJumpScrollTarget(existing);
 				// 命中片段优先（会话内查找）：让视口落在命中的那句上，而不是这条消息的开头。
 				// 找不到片段就退回元素自身——旧行为，不会更差。
@@ -245,7 +249,9 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				scrollJumpTargetIntoView(timeline, focusElement ?? target);
 				settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId, focusText);
 				highlightMessage(target, requestOwnerKey);
-				clearTimelineReveal();
+				// 不在这里 clearTimelineReveal：请求刚写进 atom，清掉就等于没请求（TurnRow 的 effect
+				// 还没跑）。展开后 settle 每帧按 focusText 重测漂移，会把视口再对到命中的那句上；
+				// 请求的生命周期交给下一次跳转（下面的 pendingJump 分支）与切会话。
 				// 浏览钉交给 settleJumpTarget：它在收敛后把钉钉到目标行（偏移 0）。
 				// 这里同步建钉会用到上一帧的可见行快照（新挂载的行还没进 IO 集合），
 				// 钉错行反而会在下一次布局增高时把视口拽回跳转前的位置。
