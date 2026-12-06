@@ -1,123 +1,183 @@
-name: Build macOS
+name: PR 678 scoped macOS verification
+run-name: PR 678 @ 175eb25 - sidecar and signature verification
 
-# 手动触发：可选构建分支/tag（留空 = 当前触发分支）与目标架构（默认 both = arm64 + x64）
 on:
   workflow_dispatch:
-    inputs:
-      ref:
-        # 不能写 default: main：workflow_dispatch 的 default 不支持表达式，
-        # 而写死 main 会让「从 dev 触发」变成用 dev 的 workflow 文件构建 main 的代码。
-        description: 要构建的分支或 tag（留空 = 当前触发分支；可填 dev、main、v0.7.0）
-        required: false
-      arch:
-        description: 目标架构
-        required: false
-        default: both
-        type: choice
-        options:
-          - both
-          - x64
-          - arm64
 
 permissions:
   contents: read
 
 jobs:
-  build-macos:
-    name: macOS ${{ matrix.arch }}
+  verify:
+    name: Verify macOS ${{ matrix.arch }}
     runs-on: ${{ matrix.arch == 'x64' && 'macos-15-intel' || 'macos-latest' }}
+    timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        arch: ${{ fromJSON(inputs.arch == 'both' && '["arm64", "x64"]' || format('["{0}"]', inputs.arch)) }}
-
-    # npm ci and electron-builder both use the Electron mirror.
+        arch: [arm64, x64]
+    defaults:
+      run:
+        shell: bash
+        working-directory: candidate
     env:
-      ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+      PR_SHA: 175eb25087432026f7b0d1efa2c476387d6fe098
+      TARGET_ARCH: ${{ matrix.arch }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout immutable PR head
         uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.ref || github.ref_name }}
+          ref: 175eb25087432026f7b0d1efa2c476387d6fe098
+          path: candidate
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 24.13.0
           cache: npm
+          cache-dependency-path: candidate/package-lock.json
 
-      # Go 工具链钉版本：runner 预装 Go 版本浮动，低于 go.mod 要求（1.26，modernc.org/sqlite v1.60.1 也要求 1.26）时
-      # build:xue-index 会 fail-open 静默跳过（包里没 sidecar，运行时降级 sql.js）——
-      # 不红灯但功能缺失，所以必须显式安装而不是赌镜像预装版本
-      - name: Setup Go (sidecar builds)
+      - name: Setup Go
         uses: actions/setup-go@v5
         with:
-          go-version: "1.26"
-          cache-dependency-path: |
-            native/xue-index/go.sum
-            native/file-index/go.sum
-            native/remote-sftp/go.sum
+          go-version: '1.26'
+          cache-dependency-path: candidate/native/**/go.sum
 
-      # Go sidecar 单测：宿主与 Go 侧的协议字段名/索引语义是手写镜像，
-      # 本地漏跑时靠这里兜底（例如快照与语料同代校验、URI 路径转义）
-      - name: Go unit tests (sidecars)
+      - name: Install verification dependencies without lifecycle scripts
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Targeted sidecar, afterPack, search and signing regressions
+        run: >-
+          node --test --test-concurrency=2
+          tests/releaseGoSidecars.test.mjs
+          tests/afterPackCleanup.test.mjs
+          tests/afterPackRenameRetry.test.mjs
+          tests/afterPackSharpPatch.test.mjs
+          tests/sessionContentSearchAvailability.test.mjs
+          tests/sidebarSearchBackground.test.mjs
+          tests/sessionContentSearchChain.test.mjs
+          tests/sessionContentSearchHitMapping.test.mjs
+          tests/sessionContentSearchRoots.test.mjs
+          tests/sessionSearchPath.test.mjs
+          tests/morphingSearchFilter.test.mjs
+          tests/morphingSearchGeometry.test.mjs
+          tests/electronBuilderConfig.test.mjs
+          tests/macSigningConfig.test.mjs
+          tests/macSignatureGate.test.mjs
+          tests/macPermissionIdentity.test.mjs
+          tests/electronBuilderKeychainPasswordPatch.test.mjs
+          tests/releaseConfig.test.mjs
+
+      - name: Build only the five affected sidecar targets
+        env:
+          PIDECK_RELEASE_BUILD: '1'
         run: |
-          go -C native/session-index test ./...
-          go -C native/xue-index test ./...
-          go -C native/file-index test ./...
-          go -C native/session-store test ./...
-          go -C native/remote-sftp test ./...
+          for name in session-index file-index session-store xue-index remote-sftp; do
+            node "scripts/build-${name}.mjs" --os darwin --arch "$TARGET_ARCH"
+          done
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Generate app icon
-        run: npm run make-icon
-
-      - name: Build macOS ${{ matrix.arch }} package
-        run: npm run build && npx electron-builder --mac dmg zip --${{ matrix.arch }} --publish never --config scripts/electron-builder.config.js
+      - name: Prepare native bundle fixture and exercise PR afterPack
         env:
-          NODE_OPTIONS: "--max-old-space-size=4096"
+          PIDECK_RELEASE_BUILD: '1'
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const cp = require('node:child_process');
+          const arch = process.env.TARGET_ARCH;
+          const release = path.resolve('pr678-evidence');
+          const app = path.join(release, `mac-${arch}`, 'SidecarValidation.app');
+          const contents = path.join(app, 'Contents');
+          const resources = path.join(contents, 'Resources');
+          const names = ['session-index', 'file-index', 'session-store', 'xue-index', 'remote-sftp'];
+          fs.mkdirSync(path.join(contents, 'MacOS'), { recursive: true });
+          fs.mkdirSync(resources, { recursive: true });
+          const source = path.join(release, 'probe.c');
+          fs.writeFileSync(source, 'int main(void) { return 0; }\n');
+          cp.execFileSync('clang', ['-arch', arch === 'x64' ? 'x86_64' : 'arm64', source, '-o', path.join(contents, 'MacOS', 'probe')]);
+          fs.writeFileSync(path.join(contents, 'Info.plist'), JSON.stringify({ CFBundleIdentifier: `com.example.pideck.pr678.${arch}`, CFBundleExecutable: 'probe', CFBundlePackageType: 'APPL', NSLocalNetworkUsageDescription: 'Temporary PR 678 sidecar signature validation.' }));
+          cp.execFileSync('plutil', ['-convert', 'xml1', path.join(contents, 'Info.plist')]);
+          for (const name of names) {
+            fs.mkdirSync(path.join(resources, name), { recursive: true });
+            fs.copyFileSync(path.join('resources', name, 'bin', name), path.join(resources, name, name));
+            fs.chmodSync(path.join(resources, name, name), 0o755);
+          }
+          const helper = path.join(contents, 'Frameworks', 'SidecarValidation Helper.app', 'Contents');
+          fs.mkdirSync(path.join(helper, 'MacOS'), { recursive: true });
+          fs.copyFileSync(path.join(contents, 'MacOS', 'probe'), path.join(helper, 'MacOS', 'probe'));
+          fs.writeFileSync(path.join(helper, 'Info.plist'), JSON.stringify({ CFBundleIdentifier: `com.example.pideck.pr678.${arch}.helper`, CFBundleExecutable: 'probe', CFBundlePackageType: 'APPL' }));
+          cp.execFileSync('plutil', ['-convert', 'xml1', path.join(helper, 'Info.plist')]);
+          (async () => {
+            await require('./scripts/after-pack-cleanup.js').default({ appOutDir: path.dirname(app), electronPlatformName: 'darwin', arch: arch === 'arm64' ? 3 : 1, packager: { getResourcesDir: () => resources } });
+            const sidecars = names.map(name => ({ name, metadata: JSON.parse(cp.execFileSync('go', ['version', '-m', '-json', path.join(resources, name, name)], { encoding: 'utf8' })) }));
+            fs.writeFileSync(path.join(release, 'pre-sign.json'), JSON.stringify({ sha: process.env.PR_SHA, arch, fullApplication: false, sidecars }, null, 2));
+          })().catch(error => { console.error(error); process.exitCode = 1; });
+          NODE
+
+      - name: Developer ID signing through a disposable keychain and artifact gate
+        env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
-          PIDECK_MAC_TEAM_ID: ${{ vars.MAC_TEAM_ID || secrets.APPLE_TEAM_ID }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
-          # Developer ID 签名 + 公证；secrets 未配置时回退 ad-hoc（scripts/electronBuilderConfig.js）。
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-          XUE_INDEX_OS: darwin
-          XUE_INDEX_ARCH: ${{ matrix.arch }}
-          SESSION_INDEX_OS: darwin
-          SESSION_INDEX_ARCH: ${{ matrix.arch }}
-          FILE_INDEX_OS: darwin
-          FILE_INDEX_ARCH: ${{ matrix.arch }}
-          SESSION_STORE_OS: darwin
-          SESSION_STORE_ARCH: ${{ matrix.arch }}
-          REMOTE_SFTP_OS: darwin
-          REMOTE_SFTP_ARCH: ${{ matrix.arch }}
-
-      # 打包后门禁：bundle 必须有有效签名（无 Apple 证书时靠 build.mac.identity 的显式
-      # ad-hoc，原因见 docs/release-process.md「打包验证」与 issue #347；有证书时要求 Developer ID + 公证）。
-      - name: Verify macOS bundle signature
-        run: node scripts/verify-mac-signature.mjs
-        env:
-          PIDECK_MAC_REQUIRE_DEVELOPER_ID: ${{ secrets.MAC_CSC_LINK != '' || secrets.MAC_CSC_NAME != '' }}
           PIDECK_MAC_TEAM_ID: ${{ vars.MAC_TEAM_ID || secrets.APPLE_TEAM_ID }}
-          CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
-          CSC_NAME: ${{ secrets.MAC_CSC_NAME }}
-          APPLE_ID: ${{ secrets.APPLE_ID }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
-          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const cp = require('node:child_process');
+          const crypto = require('node:crypto');
+          const arch = process.env.TARGET_ARCH;
+          const release = path.resolve('pr678-evidence');
+          const app = path.join(release, `mac-${arch}`, 'SidecarValidation.app');
+          const resources = path.join(app, 'Contents', 'Resources');
+          const temporary = fs.mkdtempSync(path.join(process.env.RUNNER_TEMP, 'pr678-signing-'));
+          const certificate = path.join(temporary, 'certificate.p12');
+          const keychain = path.join(temporary, 'verification.keychain-db');
+          const keychainPassword = crypto.randomBytes(32).toString('hex');
+          const names = ['session-index', 'file-index', 'session-store', 'xue-index', 'remote-sftp'];
+          function run(command, args) {
+            const result = cp.spawnSync(command, args, { encoding: 'utf8', timeout: 120000 });
+            if (result.error || result.status !== 0) throw new Error(`${command} failed: ${result.stderr || result.error?.message || result.status}`);
+            return result.stdout + result.stderr;
+          }
+          try {
+            if (!process.env.CSC_LINK || !process.env.PIDECK_MAC_TEAM_ID) throw new Error('Developer ID certificate and pinned Team ID are required for this verification');
+            fs.writeFileSync(certificate, Buffer.from(process.env.CSC_LINK, 'base64'), { mode: 0o600 });
+            run('security', ['create-keychain', '-p', keychainPassword, keychain]);
+            run('security', ['set-keychain-settings', '-lut', '21600', keychain]);
+            run('security', ['unlock-keychain', '-p', keychainPassword, keychain]);
+            run('security', ['import', certificate, '-k', keychain, '-P', process.env.CSC_KEY_PASSWORD || '', '-T', '/usr/bin/codesign', '-T', '/usr/bin/security']);
+            run('security', ['set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', keychainPassword, keychain]);
+            const identities = run('security', ['find-identity', '-v', '-p', 'codesigning', keychain]);
+            const identity = [...identities.matchAll(/\b([A-F0-9]{40}) "Developer ID Application: [^\n]+\(([A-Z0-9]{10})\)"/g)].find(match => match[2] === process.env.PIDECK_MAC_TEAM_ID);
+            if (!identity) throw new Error('No valid Developer ID Application identity for the pinned team in the disposable keychain');
+            const sign = target => run('codesign', ['--force', '--keychain', keychain, '--sign', identity[1], '--options', 'runtime', '--timestamp', target]);
+            for (const name of names) sign(path.join(resources, name, name));
+            sign(path.join(app, 'Contents', 'Frameworks', 'SidecarValidation Helper.app'));
+            sign(app);
+            for (const name of names) run('codesign', ['--verify', '--strict', '--verbose=2', path.join(resources, name, name)]);
+            require('./scripts/go-sidecars.js').verifyPackagedGoSidecars(resources, `darwin-${arch}`);
+            const result = cp.spawnSync(process.execPath, ['scripts/verify-mac-signature.mjs', '--release-dir', release, '--require-developer-id', '--json'], { encoding: 'utf8', timeout: 120000, env: { ...process.env, PIDECK_RELEASE_BUILD: '', PIDECK_MAC_REQUIRE_NOTARIZATION: '', PIDECK_MAC_REQUIRE_DEVELOPER_ID: 'true' } });
+            fs.writeFileSync(path.join(release, 'signature-gate.json'), result.stdout || '{}');
+            if (result.error || result.status !== 0) throw new Error(`Artifact signature gate failed: ${result.stdout}\n${result.stderr || result.error?.message || ''}`);
+            const report = JSON.parse(result.stdout);
+            fs.writeFileSync(path.join(release, 'verification.json'), JSON.stringify({ sha: process.env.PR_SHA, arch, fullApplication: false, notarized: false, keychain: 'disposable-keychain', sidecarCount: names.length, signatureGatePassed: report.ok }, null, 2));
+            console.log(`PASS: ${arch}; five real sidecars signed with Developer ID; helper and bundle identity gates passed. Fixture only; no full application, notarization or publication.`);
+          } finally {
+            cp.spawnSync('security', ['delete-keychain', keychain], { encoding: 'utf8', timeout: 30000 });
+            fs.rmSync(temporary, { recursive: true, force: true });
+          }
+          NODE
 
-      - name: Upload macOS ${{ matrix.arch }} artifact
+      - name: Upload bounded verification evidence
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: PiDeck-macos-${{ matrix.arch }}
-          if-no-files-found: error
-          path: |
-            release/*.dmg
-            release/*.zip
-            release/*.blockmap
-            release/latest-mac.yml
+          name: pr678-macos-${{ matrix.arch }}-evidence
+          if-no-files-found: ignore
+          path: candidate/pr678-evidence/*.json
+          retention-days: 7
