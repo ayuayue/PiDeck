@@ -52,12 +52,12 @@ npm run dev -- --user-data-dir=C:\PiDeckDeviceB
 | **本地同步文件夹** ⭐推荐先测 | 卡内「选择文件夹…」→ 选任意目录（如 `D:\PiDeckSync`，可先建空目录）→ 保存并连接。**无需任何账号** | ★★★★★ |
 | **WebDAV（坚果云）** | 坚果云网页版 → 账户信息 → 安全选项 → 第三方应用管理 → 生成**应用密码**；卡内点「坚果云」模板自动填 endpoint `https://dav.jianguoyun.com/dav/`，用户名=邮箱、密码=应用密码 | ★★★★ |
 | **WebDAV（InfiniCloud）** | infini-cloud.net My Page 开启 Apps connection 生成 Apps Password，WebDAV 地址见 My Page（`https://<子域名>.teracloud.jp/dav/`） | ★★★☆ |
-| **GitHub Gist** | 点「通过设备码连接」→ 浏览器打开链接输入设备码授权（Device Flow 浏览器验证）。**注入 `VITE_SYNC_GITHUB_CLIENT_ID` 后隐藏 Client ID 输入、直接连接（零配置，对齐 Netcatty）**；未注入时填自建 OAuth App 的 Client ID。单文件 1MB 上限，只适合索引/小数据 | ★★★☆ |
-| **OneDrive** | 卡内指引注册 Azure「移动和桌面应用程序」→ 重定向 `http://localhost` → 填 Client ID → 通过浏览器连接（PKCE 授权）。**若构建期注入了 `VITE_SYNC_ONEDRIVE_CLIENT_ID`，输入框自动隐藏，直接点连接（对齐 Netcatty 零配置）** | ★★★☆ |
+| **GitHub Gist** | 点「通过设备码连接」→ 浏览器打开链接输入设备码授权（Device Flow）。未注入凭据时填自建 OAuth App 的 Client ID。单文件 1MB 上限，只适合索引与小数据 | ★★★☆ |
+| **OneDrive** | 卡内指引注册 Azure「移动和桌面应用程序」→ 重定向 `http://localhost` → 填 Client ID → 通过浏览器连接（PKCE 授权）。注入了凭据则输入框自动隐藏，直接点连接 | ★★★☆ |
 | **Google Drive** | Google Cloud Console 创建「桌面应用」OAuth 客户端 → 填 Client ID（+可选 Secret）→ 通过浏览器连接（需海外网络）。**注入 `VITE_SYNC_GOOGLE_CLIENT_ID` / `_SECRET` 后同样零配置** | ★★☆ |
 | **S3** | 真实 bucket（R2/B2/腾讯 COS/MinIO）或本地 MinIO；技术用户选项 | ★☆ |
 
-> **内置凭据怎么注入**（可选，模拟 Netcatty 零配置）：dev 启动前设置环境变量即可，
+> **内置凭据怎么注入**（可选，免填 Client ID）：dev 启动前设置环境变量即可——`VITE_SYNC_GITHUB_CLIENT_ID`（Gist）、`VITE_SYNC_ONEDRIVE_CLIENT_ID`（OneDrive），
 > 例如 PowerShell：`$env:VITE_SYNC_ONEDRIVE_CLIENT_ID="<你的 Azure Client ID>"; npm run dev`。
 > 注入后 OneDrive/Google 卡片不再显示凭据输入框；不注入时保持「用户自备」模式。
 
@@ -75,7 +75,7 @@ npm run dev -- --user-data-dir=C:\PiDeckDeviceB
    - 无匹配项目的 DSH 会话按工作区目录显示为独立节点（**不再有单独的「DSH 会话」标签**）；会话名应为真实标题（host 投影/日志折叠），不是目录名
 2. **勾选**：一键全选 / 逐个勾选 → 「保存选择」。
 3. **立即同步**：状态区应显示版本号变化（本地 v1 → 云端 v1…）、「有待同步变更」消失。
-4. **数据落盘验证**（本地文件夹 provider 时直接看同步目录）：
+4. **数据写入磁盘验证**（本地文件夹 provider 时直接看同步目录）：
    ```
    D:\PiDeckSync\
    ├── pideck-index.json          # 加密索引（含全部勾选内容元数据）
@@ -90,7 +90,7 @@ npm run dev -- --user-data-dir=C:\PiDeckDeviceB
    - 验证：B 的 `~/.pi/agent/sessions` 出现 A 同步的会话；DSH 会话出现在 B 的 `$DSH_HOME/sessions`（.zstd 重新压缩，内容一致）
    - 幂等：再同步一次，文件不应变化（版本号不变）
 6. **冲突测试**：A、B 都改同一个会话（如各加一条消息）→ 双方各同步一次 → 第二次同步进入「有冲突待解决」→ 逐项选本地/云端 → 应用选择并同步。
-   - 在两台设备勾选同一份 pi `settings.json`（全局或项目级），同步后分别修改不同顶层字段。依次同步，两处修改都应出现在文件中。再把同一字段改成不同值，按提示选本地或云端。确认选择已落盘，再次同步应提示已是最新。
+   - 在两台设备勾选同一份 pi `settings.json`（全局或项目级），同步后分别修改不同顶层字段。依次同步，两处修改都应出现在文件中。再把同一字段改成不同值，按提示选本地或云端。确认选择已写入磁盘，再次同步应提示已是最新。
    - B 取消勾选其中一份配置后继续编辑它。A 修改同一份配置并同步。让 B 先同步另一份已编辑的资源，再测试仅拉取新的云端版本。两次同步后，B 上取消勾选的文件应逐字节保持本地版本，云端应保留 A 的版本。
 7. **自动同步**：开「自动同步」→ 修改本地会话 → 等待间隔后状态区应自动变「已同步」（无需手动点）。
 
@@ -103,6 +103,7 @@ npm run dev -- --user-data-dir=C:\PiDeckDeviceB
 2. 验证：文件存在、大小合理；toast 显示「备份已导出：（N 个会话，M 个资源）」。
 
 **导入**（设备 B / 全新机器）：
+
 1. 新实例（NO_KEY 状态）→ 「选择备份文件…」→ 输入**导出时的主密码** → 选导入方式：
    - **智能合并**（默认）：本地已有且不同则保留本地
    - **覆盖恢复**：以备份为准
