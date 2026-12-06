@@ -88,10 +88,12 @@ test.use({
 // 真实 Ralph 卡片会话上的落位判据：点每根刻度后，**该刻度命名的那一轮**必须进入视口，
 // 且整轮若装得下就必须完整落在「视口顶 ~ 输入框顶」之间（不被 composer 压住）。
 // 本机样本实测：这些轮高 1225–1388px，视口 734px——轮本身装不下，所以只要求「轮顶对齐视口顶附近」。
-// 已知缺陷（r13 轮 1 实测，未修）：真实会话里存在高 2366px 的轮（视口 734px），
+// r13 轮 1 实测（修前）：真实会话里存在高 2366px 的轮（视口 734px），
 // `.message-timeline` 底部只有 24px 留白，因此 maxScrollTop 不足以把轮顶滚到视口顶：
 // 点刻度「12/06 11:26」后轮 top = 392（差 316px），点最后一根后 top = −2067（贴底，只看到轮尾）。
-// 修法需要按「最高行高 − 视口高」动态加尾部留白；在修好之前用 fixme 记录，不让 CI 长期红。
+// 修法试过并回退（r13 轮 2）：把留白写成 .message-timeline 的 padding-bottom 会撑破 flex 布局——
+// 实测时间线盒子从 810 涨到 1020（窗口高 962），落位反而落进空白（top -2091）。
+// 正确做法是在虚拟列表内部加尾部 spacer（进 getTotalSize），不是改滚动容器的 padding。
 test.fixme("ralph-card turns land where the tick names them", async ({ window }) => {
 	test.skip(!sample, "本机没有含 Ralph 卡片的会话样本，跳过（不是判据失败）");
 	test.setTimeout(240_000);
