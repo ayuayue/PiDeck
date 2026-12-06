@@ -130,6 +130,48 @@ function renderMessageIdentity(item: RenderMessage): string[] {
 	return ["item:" + item.kind + ":" + item.id];
 }
 
+function messageTime(message: ChatMessage | undefined): number | undefined {
+	const value = message?.timestamp;
+	return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+/**
+ * 时间线条目的起始时间：agent-run 用本轮开始时刻，其余取首条消息的时间戳。
+ * 取不到就返回 undefined——调用方据此决定「不排序」，而不是拿 0 参与比较。
+ */
+function renderMessageTime(item: RenderMessage): number | undefined {
+	if (item.kind === "agent-run") {
+		if (Number.isFinite(item.startedAt) && item.startedAt > 0) return item.startedAt;
+		const first = item.items[0];
+		return first ? messageTime(itemMessages(first)[0]) : undefined;
+	}
+	if (item.kind === "message") return messageTime(item.message);
+	// retry / error 组只有一条消息，其余组是 messages 数组。
+	if (item.kind === "retry-group" || item.kind === "error-group") return messageTime(item.message);
+	return messageTime(item.messages[0]);
+}
+
+/**
+ * 合并历史分页与当前窗口后，按时间递增重排。
+ *
+ * 为什么要在末尾统一排：mergeRenderMessages 先铺 history、再把 window 里身份对不上的条目
+ * push 到末尾。加载更早的历史时，旧消息就这样被追加到了新消息下面——用户看到「时间线混乱」
+ * （较新的提问在上、较早的在下）。
+ *
+ * 为什么不逐条插入：插入会移动 merged 的下标，而上面的配对表按绝对值记录位置，插一条就要
+ * 全部重建。末尾稳定排序（时间相同按原下标）等价，且不改配对过程。
+ *
+ * 只要有一项取不到时间就原样返回：缺信息时不猜顺序。
+ */
+function sortRunsByTimeIfPossible(items: RenderMessage[]): RenderMessage[] {
+	const times = items.map(renderMessageTime);
+	if (times.some((time) => time === undefined)) return items;
+	return items
+		.map((item, index) => ({ item, index, time: times[index] as number }))
+		.sort((left, right) => left.time - right.time || left.index - right.index)
+		.map((entry) => entry.item);
+}
+
 export function mergeRenderMessages(history: readonly RenderMessage[], window: readonly RenderMessage[]): RenderMessage[] {
 	const merged: Array<RenderMessage | undefined> = [];
 	const indexes = new Map<string, number>();
@@ -167,5 +209,5 @@ export function mergeRenderMessages(history: readonly RenderMessage[], window: r
 		merged[index] = combined;
 		remap(combined, index);
 	}
-	return merged.filter((item): item is RenderMessage => item !== undefined);
+	return sortRunsByTimeIfPossible(merged.filter((item): item is RenderMessage => item !== undefined));
 }

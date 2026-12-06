@@ -142,3 +142,31 @@ test("写盘时间戳与 live 时间戳差几毫秒到一秒：同一条提问�
 	assert.equal(merged.length, 8, "8 条提问应得 8 根刻度，实际 " + merged.length + "：" + JSON.stringify(merged.map((item) => item.title)));
 	assert.equal(new Set(merged.map((item) => item.title)).size, 8, "刻度不能重复：" + JSON.stringify(merged.map((item) => item.title)));
 });
+
+test("长会话：目录远多于已加载项时，已加载的轮次仍要与目录项配对（否则刻度停在 pending）", () => {
+	const { mergeOutlineRailItems } = rail();
+	// 真实会话形态：目录 130 条（索引全量），页面只加载尾部 9 条，两侧时间戳相等。
+	const directory = Array.from({ length: 130 }, (_, index) => ({
+		entryId: "e" + (index + 1),
+		title: "第" + (index + 1) + "问：说明一下当前进展",
+		time: "",
+		messageTimestamp: 1_000_000 + index * 1000,
+	}));
+	const live = Array.from({ length: 9 }, (_, index) => ({
+		id: "msg-" + (index + 122),
+		role: "user",
+		title: "第" + (index + 122) + "问：说明一下当前进展",
+		time: "",
+		persistedTimestamp: 1_000_000 + (index + 121) * 1000,
+	}));
+	const merged = mergeOutlineRailItems(live, directory);
+	assert.equal(merged.length, 130, "刻度数应等于目录条数，实际 " + merged.length);
+	// 尾部 9 条必须已经和目录项合成一条（带 entryId，且 id 仍是 live 的 messageId，
+	// 这样点击刻度才能用 messageId 直接跳转，而不是走「补页找 entryId」的 pending 路径）。
+	for (let index = 0; index < 9; index += 1) {
+		const item = merged[121 + index];
+		assert.equal(item.entryId, "e" + (122 + index), "第 " + (122 + index) + " 问应配上目录项 e" + (122 + index) + "，实际 " + String(item.entryId));
+		assert.equal(item.pending, undefined, "已配对的刻度不该还是 pending：" + JSON.stringify(item));
+		assert.equal(item.id, "msg-" + (122 + index), "已配对刻度要保留 live 的 messageId，实际 " + item.id);
+	}
+});
