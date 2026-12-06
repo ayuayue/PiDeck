@@ -288,7 +288,13 @@ export function pickJumpFocusRect(row: HTMLElement, focusText: string, viewportH
 	};
 	const publish = (result: { top: number; height: number } | null) => {
 		diag.result = result ? { top: Math.round(result.top), height: Math.round(result.height) } : null;
-		(globalThis as Record<string, unknown>).__focusRectDiag = diag;
+		// 累积数组而不是「每次覆盖」：settle 每帧都会调用，最后一次可能是收尾的兜底调用，
+		// 覆盖写法会把它当成「唯一一次」，导致把「找到了」误读成「找不到」（r14 轮 2 白猜一轮）。
+		const store = globalThis as { __focusRectDiags?: Array<Record<string, unknown>> };
+		const list = store.__focusRectDiags ?? [];
+		list.push({ t: Math.round(performance.now()), ...diag });
+		if (list.length > 20) list.shift();
+		store.__focusRectDiags = list;
 		return result;
 	};
 	if (leafRect && leafFits) return publish({ top: leafRect.top, height: leafRect.height });
@@ -322,7 +328,9 @@ export function pickJumpFocusRect(row: HTMLElement, focusText: string, viewportH
 			const value = current.nodeValue ?? "";
 			if (value.trim().length === 0) continue;
 			const lower = value.toLowerCase();
-			const at = lower.indexOf(chunk);
+			// chunk 来自 focusText 原文（可能是大写 TALL），lower 是小写文本 —— 必须统一大小写再找，
+			// 否则大写 chunk 永远 indexOf -1，只剩上下文里的全小写词（filler）能匹配。
+			const at = lower.indexOf(chunk.toLowerCase());
 			if (at < 0) continue;
 			const range = document.createRange();
 			range.setStart(current, at);
