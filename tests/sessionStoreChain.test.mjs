@@ -8,8 +8,10 @@
  * 正则全部空白容忍（biome 重排格式不破坏断言）。
  */
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 import { agentManagerSource } from "./helpers/agentManagerSources.mjs";
 import { readSessionHistoryReaderSources } from "./helpers/sessionHistoryReaderSources.mjs";
@@ -69,19 +71,26 @@ test("装配：二进制定位（dev 走 resources/session-store/bin）+ statePa
 	assert.match(source, /quitCleanup\.register\("session-store"/);
 });
 
-test("构建与打包登记：build 脚本 fail-open、npm script 进 build 链、产物目录被忽略", () => {
+test("构建登记：开发构建允许降级、发布构建阻断失败、npm script 进 build 链、产物目录被忽略", () => {
 	assert.equal(existsSync(new URL("../native/session-store/go.mod", import.meta.url)), true);
 	assert.equal(existsSync(new URL("../resources/session-store/bin/.gitkeep", import.meta.url)), true);
 
 	const script = read("../scripts/build-session-store.mjs");
 	assert.match(script, /native",\s*"session-store"/);
 	assert.match(script, /resources",\s*"session-store",\s*"bin"/);
-	// fail-open：Go 工具链缺失/构建失败只告警，不让 CI 红灯
-	assert.match(script, /probe\.error\s*\|\|\s*probe\.status\s*!==\s*0/);
-	assert.match(script, /process\.exitCode\s*=\s*0/);
+	for (const [release, expectedStatus] of [
+		["0", 0],
+		["1", 1],
+	]) {
+		const result = spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/build-session-store.mjs", import.meta.url))], {
+			env: { ...process.env, PATH: "", PIDECK_RELEASE_BUILD: release },
+			encoding: "utf8",
+		});
+		assert.ifError(result.error);
+		assert.match(result.stderr, /go version/);
+		assert.equal(result.status, expectedStatus, `PIDECK_RELEASE_BUILD=${release}`);
+	}
 	assert.match(script, /SESSION_STORE_OS/);
-	// Wave 1 刻意不进 extraResources（无消费者），注释里写明接线时才补
-	assert.match(script, /Wave 1 暂不进 extraResources/);
 
 	const pkg = JSON.parse(read("../package.json"));
 	assert.equal(typeof pkg.scripts["build:session-store"], "string");
