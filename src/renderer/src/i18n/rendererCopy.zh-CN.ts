@@ -564,6 +564,7 @@ export const zhCN = {
 	"app.scrollToBottom": "移动到最新",
 	"app.search": "搜索",
 	"app.searchSessions": "搜索会话",
+	"app.searchSessionContentUnavailable": "正文搜索暂不可用，当前仅匹配项目和会话列表。打开会话后可使用「在当前会话中查找」。",
 	"app.searchNoResults": "无匹配结果",
 	"app.searchResults": "搜索结果",
 	"app.closeSearch": "关闭",

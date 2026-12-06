@@ -22,8 +22,9 @@ test("sidebar search uses beUI MorphingSearch command palette", () => {
 	// 点击会话项交给注入的回调（SidebarContent 里接 actions.sessions.open + pendingMessageJump）
 	assert.match(searchItemsSource, /onSelect: \(\) => input\.onOpenSession\(project\.id, session\.id, fields\.jumpMessageId\)/);
 	assert.match(sidebar, /void actions\.sessions\.open\(projectId, sessionId\)/);
-	// 无匹配文案本地化
-	assert.match(sidebar, /emptyMessage=\{t\("app\.searchNoResults"\)\}/);
+	// 正文查询等待响应时显示搜索中，失效时提示仍可匹配标题。
+	assert.ok(sidebar.includes('emptyMessage={contentSearchResult === undefined && controller.search.trim().length >= 2 ? t("sessionFind.searching") : t("app.searchNoResults")}'));
+	assert.ok(sidebar.includes('resultsNotice={contentSearchResult === null ? t("app.searchSessionContentUnavailable") : undefined}'));
 });
 
 test("sidebar search no longer renders shadcn Input or inline new-project button", () => {

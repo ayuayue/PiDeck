@@ -341,7 +341,7 @@ export function SidebarContent(props: SidebarContentProps) {
 	const sessionRecords = useAtomValue(sessionRecordsAtom);
 	const setPendingMessageJump = useSetAtom(pendingMessageJumpAtom);
 	const contentSearchResult = useSessionContentSearch(controller.search);
-	const contentHits = useMemo(() => buildSessionContentSearchHits(contentSearchResult, sessionRecords), [contentSearchResult, sessionRecords]);
+	const contentHits = useMemo(() => buildSessionContentSearchHits(contentSearchResult ?? null, sessionRecords), [contentSearchResult, sessionRecords]);
 	const contentHitBySessionId = useMemo(() => new Map(contentHits.map((hit) => [hit.record.id, hit])), [contentHits]);
 	// DSH 全文命中同样要进面板：侧栏那块在搜索遮罩下层点不到，面板是唯一可达入口。
 	// hook 只能调用一次，因此把它提到这里，由面板与会话结果块共用（与正文命中同口径）。
@@ -438,7 +438,8 @@ export function SidebarContent(props: SidebarContentProps) {
 						maxHeight={360}
 						open={searchOpen}
 						onOpenChange={setSearchOpen}
-						emptyMessage={t("app.searchNoResults")}
+						emptyMessage={contentSearchResult === undefined && controller.search.trim().length >= 2 ? t("sessionFind.searching") : t("app.searchNoResults")}
+						resultsNotice={contentSearchResult === null ? t("app.searchSessionContentUnavailable") : undefined}
 						resultsLabel={t("app.searchResults")}
 						closeLabel={t("app.closeSearch")}
 						returnFocusRef={searchTriggerRef}
@@ -489,8 +490,16 @@ export function SidebarContent(props: SidebarContentProps) {
 				    结果按 dshSessionId 映射回 catalog 记录，映射在这里做一次，面板与信息条共用。 */}
 				{controller.search.trim() && <DshSearchResults results={dshResults} records={sessionRecords} />}
 				{/* 跨会话正文搜索（Go session-index sidecar）：命中会话跨项目展示，
-					只是信息条：跳转入口在命令面板的会话项（带 jumpMessageId）；这块在面板遮罩下层，点击不可达，不要做成按钮。无 sidecar 时隐藏 */}
-				{controller.search.trim() && <SessionContentSearchResults result={contentSearchResult} hits={contentHits} />}
+				    点击打开并定位到首个命中消息（pendingMessageJump 链路）；无 sidecar 时隐藏 */}
+				{controller.search.trim() && (
+					<SessionContentSearchResults
+						result={contentSearchResult ?? null}
+						hits={contentHits}
+						onOpen={(projectId, sessionId) => {
+							void actions.sessions.open(projectId, sessionId);
+						}}
+					/>
+				)}
 
 				{/* 单一滚动区承载项目与展开内容，避免项目导航/详情双滚动和重复标题。
             scrollbar-gutter: stable：滚动条出现/消失时列表宽度不跳变（与抽屉一致）。 */}
