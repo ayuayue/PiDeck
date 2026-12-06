@@ -104,7 +104,7 @@ export interface EarlierHistoryCursorInput {
 	/** 运行时历史前缀（翻过页后存在）：它的游标是唯一真相，窗口段的下标不再适用。 */
 	runtimeHistory?: { nextBefore?: number | null; nextBeforeEntryId?: string | null; recoveryBeforeEntryId?: string | null } | null;
 	/** 窗口段消息（按显示顺序；首条可能是无 entryId 的压缩/分支摘要卡片）。 */
-	windowMessages: ReadonlyArray<{ meta?: Record<string, unknown> }>;
+	windowMessages: ReadonlyArray<{ id?: string; meta?: Record<string, unknown> }>;
 	/** 窗口首条消息在文件消息下标空间的位置；主进程算不出时缺席。 */
 	windowStartFilePos?: number | null;
 	/**
@@ -126,6 +126,15 @@ export interface EarlierHistoryCursorInput {
  *
  * 契约：返回 null 就是「没有更早历史」——调用方必须据此隐藏按钮，不要自己再造判定。
  */
+/** 窗口里第一条带 id 的消息：没有 entryId 时当补历史游标用。 */
+function earliestWindowMessageId(messages: EarlierHistoryCursorInput["windowMessages"]): string | undefined {
+	for (const message of messages) {
+		const id = message.id;
+		if (typeof id === "string" && id.length > 0) return id;
+	}
+	return undefined;
+}
+
 export function resolveEarlierHistoryCursor(input: EarlierHistoryCursorInput): EarlierHistoryCursor | null {
 	const runtime = input.runtimeHistory;
 	if (runtime) {
@@ -134,7 +143,11 @@ export function resolveEarlierHistoryCursor(input: EarlierHistoryCursorInput): E
 		// 消息上方，点一次只换来一页空数据。
 		if (typeof nextBefore === "number") {
 			if (nextBefore <= 0) return null;
-			const entryId = runtime.nextBeforeEntryId;
+			// 游标优先用运行时给的 entryId；缺了就用窗口首条消息的 id。
+			// 渲染层的消息 id 是 message.id，主进程的索引两种键都收（"e:" / "m:" 前缀），
+			// 否则只能退回字节游标，而字节游标可能还停在文件头附近——实测跳旧轮后向上加载
+			// 拿到 [2,3,4]，跳号 4→31。
+			const entryId = runtime.nextBeforeEntryId ?? earliestWindowMessageId(input.windowMessages);
 			return typeof entryId === "string" && entryId ? { before: nextBefore, beforeEntryId: entryId } : { before: nextBefore };
 		}
 		// nextBefore 为 null 但 entryId 锚点仍在：sliding 后的前缀只靠 entryId 续页。
