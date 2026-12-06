@@ -36,3 +36,12 @@ test("有一项取不到时间时保持原顺序（不猜）", () => {
 	const merged = mergeRenderMessages([msg("no-time", undefined)], [msg("older", 1000)]);
 	assert.equal(ids(merged), JSON.stringify(["no-time", "older"]), "缺时间不排序，实际 " + ids(merged));
 });
+
+test("段内时间戳倒挂也不重排（真实会话里 /goal 23:56 在 /goal resume 23:55 之前）", () => {
+	const { mergeRenderMessages } = merge();
+	// 实测：117 条 23:56、118 条 23:55、119 条 23:56。渲染层不能按时间重排，
+	// 否则倒挂那一条会被提到前面，用户看到的就是「时间线混乱」。
+	const history = [msg("goal-117", 3000), msg("resume-118", 2000), msg("resume-119", 3000)];
+	const merged = mergeRenderMessages(history, []);
+	assert.equal(ids(merged), JSON.stringify(["goal-117", "resume-118", "resume-119"]), "段内顺序必须原样保留，实际 " + ids(merged));
+});

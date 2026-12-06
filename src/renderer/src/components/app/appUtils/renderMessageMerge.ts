@@ -151,28 +151,7 @@ function renderMessageTime(item: RenderMessage): number | undefined {
 	return messageTime(item.messages[0]);
 }
 
-/**
- * 合并历史分页与当前窗口后，按时间递增重排。
- *
- * 为什么要在末尾统一排：mergeRenderMessages 先铺 history、再把 window 里身份对不上的条目
- * push 到末尾。加载更早的历史时，旧消息就这样被追加到了新消息下面——用户看到「时间线混乱」
- * （较新的提问在上、较早的在下）。
- *
- * 为什么不逐条插入：插入会移动 merged 的下标，而上面的配对表按绝对值记录位置，插一条就要
- * 全部重建。末尾稳定排序（时间相同按原下标）等价，且不改配对过程。
- *
- * 只要有一项取不到时间就原样返回：缺信息时不猜顺序。
- */
-function sortRunsByTimeIfPossible(items: RenderMessage[]): RenderMessage[] {
-	const times = items.map(renderMessageTime);
-	if (times.some((time) => time === undefined)) return items;
-	return items
-		.map((item, index) => ({ item, index, time: times[index] as number }))
-		.sort((left, right) => left.time - right.time || left.index - right.index)
-		.map((entry) => entry.item);
-}
-
-export function mergeRenderMessages(history: readonly RenderMessage[], window: readonly RenderMessage[]): RenderMessage[] {
+function mergeOrdered(history: readonly RenderMessage[], window: readonly RenderMessage[]): RenderMessage[] {
 	const merged: Array<RenderMessage | undefined> = [];
 	const indexes = new Map<string, number>();
 	const remap = (item: RenderMessage, index: number) => renderMessageIdentity(item).forEach((key) => indexes.set(key, index));
@@ -209,5 +188,35 @@ export function mergeRenderMessages(history: readonly RenderMessage[], window: r
 		merged[index] = combined;
 		remap(combined, index);
 	}
-	return sortRunsByTimeIfPossible(merged.filter((item): item is RenderMessage => item !== undefined));
+	return merged.filter((item): item is RenderMessage => item !== undefined);
+}
+
+/** 一段条目的中位时间：用来判断两段谁整体更早，而不看单条。 */
+function medianTimeOf(items: readonly RenderMessage[]): number | undefined {
+	const times = items.map(renderMessageTime).filter((time): time is number => time !== undefined);
+	if (times.length === 0) return undefined;
+	const sorted = [...times].sort((left, right) => left - right);
+	return sorted[Math.floor(sorted.length / 2)];
+}
+
+/**
+ * 合并历史分页与当前窗口。
+ *
+ * 只决定「整段在前还是在后」，段内顺序原样保留。
+ *
+ * 为什么不逐条按时间重排：真实会话里 message.timestamp 不随发送顺序递增。实测同一个会话里
+ * 第 117 条 /goal 是 23:56，第 118 条 /goal resume 是 23:55，第 119 条又是 23:56——命令注入
+ * 的时刻与用户输入的时刻不同源。逐条按时间排会把 23:55 那条提到 23:56 前面，反而制造乱序。
+ *
+ * 段内不动、只比整段中位时间，这个判断不受个别倒挂影响：两段若真是一段更早、一段更新，
+ * 中位时间能分开；分不开（都取不到时间）就保持调用方给的顺序，不猜。
+ */
+export function mergeRenderMessages(history: readonly RenderMessage[], window: readonly RenderMessage[]): RenderMessage[] {
+	const historyMedian = medianTimeOf(history);
+	const windowMedian = medianTimeOf(window);
+	// history 整体比 window 更晚 = 调用方把新旧顺序给反了（加载更早的历史时会发生），换回来。
+	if (historyMedian !== undefined && windowMedian !== undefined && historyMedian > windowMedian) {
+		return mergeOrdered(window, history);
+	}
+	return mergeOrdered(history, window);
 }
