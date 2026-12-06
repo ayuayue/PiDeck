@@ -262,3 +262,44 @@ export function pickJumpFocusElement(row: HTMLElement, focusText: string): HTMLE
 	}
 	return null;
 }
+
+/**
+ * 命中片段的落位矩形。
+ *
+ * 为什么不能只用 pickJumpFocusElement：它返回的是**叶子元素**，而真实会话里叶子可能是一整个
+ * 3891px 高的段落（回答是一段长文本，Markdown 不拆段）。对齐它的顶部 = 把命中留在屏幕外。
+ * 实测：命中在第 31 轮回答末尾，落位后命中在视口下方 3943px。
+ *
+ * 规则：叶子装得进视口（≤ 80% 高）就用叶子；装不下就按文本节点用 Range 量出**命中那一行**。
+ */
+export function pickJumpFocusRect(row: HTMLElement, focusText: string, viewportHeight: number): { top: number; height: number } | null {
+	const leaf = pickJumpFocusElement(row, focusText);
+	const leafRect = leaf?.getBoundingClientRect();
+	const leafFits = leafRect && leafRect.height > 0 && leafRect.height <= Math.max(0, viewportHeight) * 0.8;
+	if (leafRect && leafFits) return { top: leafRect.top, height: leafRect.height };
+	// 注意：这里必须用**原文切分**。splitFocusChunks 先把分隔符归一化掉，会把 "TALL-NEEDLE-31" 拼成
+	// "tallneedle31"，而 DOM 文本里仍带连字符，indexOf 永远找不到——这是本函数第一版失败的实测原因。
+	const chunks = String(focusText ?? "")
+		.split(/[^\p{Script=Han}\p{L}\p{N}]+/u)
+		.filter((chunk) => chunk.length >= 4)
+		.sort((left, right) => right.length - left.length);
+	if (!leaf || chunks.length === 0 || typeof document === "undefined") {
+		return leafRect && leafRect.height > 0 ? { top: leafRect.top, height: leafRect.height } : null;
+	}
+	const walker = document.createTreeWalker(leaf, NodeFilter.SHOW_TEXT);
+	for (let current = walker.nextNode(); current; current = walker.nextNode()) {
+		const value = current.nodeValue ?? "";
+		if (value.trim().length === 0) continue;
+		const lower = value.toLowerCase();
+		for (const chunk of chunks) {
+			const at = lower.indexOf(chunk);
+			if (at < 0) continue;
+			const range = document.createRange();
+			range.setStart(current, at);
+			range.setEnd(current, Math.min(at + chunk.length, value.length));
+			const first = range.getClientRects()[0] ?? range.getBoundingClientRect();
+			if (first && first.height > 0) return { top: first.top, height: first.height };
+		}
+	}
+	return leafRect && leafRect.height > 0 ? { top: leafRect.top, height: leafRect.height } : null;
+}
