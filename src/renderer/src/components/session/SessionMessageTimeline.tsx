@@ -896,14 +896,14 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			{isLoadingMoreMessages && <TimelineLoadBar tone="loading" label={t("timeline.loadingMore")} />}
 
 			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
-			    这里出失败行（原始 IPC 文案放 title），按钮仍在，可直接再点重试。 */}
+			    统一走 TimelineLoadBar 的 action 态：文案与按钮同一行，点一下就重试；
+			    原始 IPC 文案放 title 里备查。 */}
 			{controller.loadMoreError && (
-				<div className="flex flex-col items-center gap-1 px-6 pb-3 text-center">
-					<p className="text-xs font-medium text-destructive">{t("timeline.loadMoreFailed")}</p>
-					<p className="max-w-[560px] text-micro text-muted-foreground" title={controller.loadMoreError}>
+				<TimelineLoadBar testId="timeline-load-retry" label={t("timeline.loadMoreFailed")} onClick={controller.loadNewerMessages}>
+					<span className="max-w-[420px] truncate text-micro text-muted-foreground" title={controller.loadMoreError}>
 						{t("timeline.loadMoreFailedHint")}
-					</p>
-				</div>
+					</span>
+				</TimelineLoadBar>
 			)}
 
 			{isConversationLoading && (
