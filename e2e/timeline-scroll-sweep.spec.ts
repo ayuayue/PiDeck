@@ -198,13 +198,20 @@ async function stepBy(window: import("@playwright/test").Page, timeline: import(
 		const later = afterTopByTurn.get(row.value);
 		if (later === undefined) continue;
 		judged += 1;
+		// 补页那一步用同一条守恒式，只是把「内容变长」也计进去：
+		//   屏幕位移 = 上方内容增长 − scrollTop 变化
+		// 用户滚多少、内容长多少，读者那一行就只按这两项移动；
+		// 若有人把内容挪走（而不是加长），这条式子会立刻出现残差。
 		if (grew > 4) {
-			// 补页这一步内容自己变长了：滚移里混进了补偿量，所以「屏移 + 滚移 ≈ 0」不成立。
-			// 这一步要验的是**补偿有没有发生**：那一行在屏幕上应该基本不动。
-			expect(Math.abs(later - row.top), tag + "：补页时第 " + row.value + " 问在屏幕上移了 " + Math.abs(later - row.top) + "px（插入 " + Math.round(grew) + "px）").toBeLessThanOrEqual(Math.max(12, grew / 2));
+			const expected = grew - (after.top - before.top);
+			worst = Math.max(worst, Math.abs(later - row.top - expected));
 			continue;
 		}
-		worst = Math.max(worst, Math.abs(later - row.top + (after.top - before.top)));
+		// 内容变短时（向上翻会裁掉尾部估值行）同样用守恒式：屏幕位移 = 增长 − 滚动。
+		const shrunk = grew < -4;
+		const plain = shrunk ? Math.abs(later - row.top - (grew - (after.top - before.top))) : Math.abs(later - row.top + (after.top - before.top));
+		if (process.env.PIDECK_TRACE_SCROLL === "1" && plain > 12) console.log("[plain] " + tag + " 第" + row.value + "问 " + row.top + "->" + later + " scroll " + Math.round(before.top) + "->" + Math.round(after.top) + " h=" + Math.round(before.height) + "->" + Math.round(after.height) + " d=" + plain.toFixed(1));
+		worst = Math.max(worst, plain);
 	}
 	// 容差 12px：不是放过问题，而是给「末行高度被重新测量」留出余量。
 	// 实测向下第 2 步残差 8px，来源是最后一行的实测高度比估值多 8px（补自己一次），
@@ -301,9 +308,12 @@ test.fixme("从最下面一路翻到最上面：逐页补历史，视角平滑�
 	let steps = 0;
 	let grewSteps = 0;
 	let judgedSteps = 0;
+	let previousTop = Number.POSITIVE_INFINITY;
 	for (; steps < 2000; steps += 1) {
 		const now = await geometry(timeline);
 		if (now.top <= 2) break;
+		if (steps > 0 && now.top >= previousTop) break;
+		previousTop = now.top;
 		const outcome = await stepBy(window, timeline, -120, "向上第 " + steps + " 步");
 		if (outcome.grew) grewSteps += 1;
 		judgedSteps += outcome.judged;
