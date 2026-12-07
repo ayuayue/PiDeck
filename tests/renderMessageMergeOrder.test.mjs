@@ -55,3 +55,11 @@ test("两段身份有交集（同一批消息的两份快照）时不许出现�
 	const merged = mergeRenderMessages(history, window_);
 	assert.equal(ids(merged), JSON.stringify(["a", "b", "c"]), "重叠时不该插 gap，实际 " + ids(merged));
 });
+
+test("中位时间只差几百毫秒不翻转：同批消息的写盘与渲染时间不同源", () => {
+	const { mergeRenderMessages } = merge();
+	// history 中位 1300、window 中位 1000：差 300ms，属同一批消息的时间抖动。
+	// 实测补进 512 条历史后中位只晚 279ms，若据此翻转，整段历史会被排到窗口之后。
+	const merged = mergeRenderMessages([msg("h1", 1400), msg("h2", 1200)], [msg("w1", 1000), msg("w2", 1001)]);
+	assert.equal(ids(merged), JSON.stringify(["h1", "h2", "gap", "w1", "w2"]), "差 300ms 不得翻转，实际 " + ids(merged));
+});
