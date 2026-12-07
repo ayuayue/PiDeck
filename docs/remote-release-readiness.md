@@ -3,7 +3,13 @@
 > Status: **最终工作树本地门禁已全绿；真机签收待授权（2026-11-04）**。
 > 基线：`dev` / `60ce6e4d9`。本文单独记录当前工作树的发布准备度；`docs/archive/remote/` 中的旧台账保留历史时点，不能替代本页证据。
 
-## 1. 已开放的发布口径
+本文里的缩写先说明一次，后面直接用。括号里就是它的意思：
+
+- IPC（进程间通信）
+- TTL（存活时间，这里指一条阻塞最多等多久）
+- NOT RUN（本次没有跑，不代表通过）
+
+## 1. 已开放的发布约定
 
 - 远端能力不再绑定更新通道：stable 正式包与 dev 包都装配远端 IPC，并显示「设置 → 连接」与「添加远端项目」入口。
 - `src/main/remote/remoteFeaturePolicy.ts` 的 `REMOTE_FEATURE_AVAILABLE` 是唯一发布策略源。
@@ -15,7 +21,7 @@
 
 | 门禁 | 结果 | 证据 |
 |---|---|---|
-| 远端发布策略与装配定向回归 | **PASS：109 tests / 109 pass / 0 fail / 0 skip** | `node --test tests/remoteChannelGate.test.mjs tests/remoteHostIpc.test.mjs tests/remoteProjectIpc.test.mjs tests/remoteProjectFileIpc.test.mjs tests/remoteProjectEntryIpc.test.mjs tests/remotePiModelWiring.test.mjs tests/remotePiConfigRouting.test.mjs tests/remoteSessionMessageMutationUi.test.mjs tests/remoteSessionAcceptanceSpecGuard.test.mjs` |
+| 远端发布策略与装配定向回归 | **PASS：109 tests / 109 pass / 0 fail / 0 skip** | 见本节下方命令 |
 | `npm run typecheck` | **PASS：exit 0** | 本次闸门改造后运行 |
 | `npm run check:ipc-wiring` | **PASS：843 channels / 8 agentEventTags** | 无重复，主进程与 preload 齐备 |
 | `npm run check:test-shape` | **PASS：sourceOnly 396 / 1935；基线 397，新增 0** | 存量已减 1 |
@@ -24,6 +30,12 @@
 | Cloud Sync OAuth 轮换定向回归 | **PASS：42 tests / 42 pass / 0 fail / 0 skip** | 覆盖 await 落盘后重启与并发轮换最后写入胜出 |
 | `npm test` | **PASS：16391 tests / 16102 pass / 0 fail / 289 skip / 0 cancelled / 0 todo；exit 0** | 2026-11-05 真机修复后的最终树重跑 |
 | Go `native/remote-sftp` | **PASS：`go test ./...` exit 0** | 本次闸门改造后运行 |
+
+表格第一行的定向回归用这条命令复现：
+
+```bash
+node --test tests/remoteChannelGate.test.mjs tests/remoteHostIpc.test.mjs tests/remoteProjectIpc.test.mjs tests/remoteProjectFileIpc.test.mjs tests/remoteProjectEntryIpc.test.mjs tests/remotePiModelWiring.test.mjs tests/remotePiConfigRouting.test.mjs tests/remoteSessionMessageMutationUi.test.mjs tests/remoteSessionAcceptanceSpecGuard.test.mjs
+```
 
 2026-11-05 真机修复落地后，第 2 节全部门禁在最终树（`dev`，`92878eb64`）上重跑：`typecheck` 0、`npm test` 0 fail、`check:ipc-wiring` 0、`check:test-shape` 0、`check:format` 0。
 
@@ -62,10 +74,13 @@
 
 会话套件覆盖：会话产品路（真实模型）、代码文件编辑、首次信任提示、终端、Git G1–G5e（含断开重连、仓库 scope、嵌套仓读写、恢复区）、文件管理 v1。跳过的 1 例是 G6b 真实 SSH 长稳 soak（需显式 opt-in）。
 
-真机过程中的产品修复（同批提交）：Git 面板能力预热与重连不重放读、仓库选择器能力位归属、未知结果写仍刷新派生视图、根路径不可作为写操作操作数；E2E 侧修复：加主机等待预算与失败快路、文件管理远端状态断言改为有界轮询。
+真机过程中的产品修复（同批提交）：Git 面板能力预热与重连不重放读、仓库选择器能力位归属、未知结果写仍刷新派生视图、根路径不可作为写操作操作数。
 
-授权后使用 SSH 别名 `serve`（`10.81.2.15:22`，用户 `zhadainian`），测试根必须新建并隔离在
-`/home/zhadainian/.pideck-acceptance/remote-integration-20261103`（若已存在则换唯一后缀），结束前校验绝对路径并清理本任务目录。不得 sudo，不得改动既有 deploy bundle，不得使用真实用户 home 作测试目录；Windows E2E 启动前清除 `ELECTRON_RUN_AS_NODE`。
+E2E 侧修复：加主机等待预算与失败快路、文件管理远端状态校验改为有界轮询。
+
+授权后使用 SSH 别名 `serve`（`10.81.2.15:22`，用户 `zhadainian`），测试根必须新建并隔离在 `/home/zhadainian/.pideck-acceptance/remote-integration-20261103`（若已存在则换唯一后缀）。
+
+结束前校验绝对路径并清理本任务目录。不得 sudo，不得改动既有 deploy bundle，不得使用真实用户 home 作测试目录；Windows E2E 启动前清除 `ELECTRON_RUN_AS_NODE`。
 
 ## 5. 独立发布边界
 
@@ -90,4 +105,6 @@
 3. 获授权执行第 4 节真机矩阵。**2026-11-05 已执行主线（见 §4.1）；仅 §5 独立发布边界与 SFTP-2 独立矩阵未跑。**
 4. 取得用户明确授权后才执行 commit、push、PR 或远端合并。
 
-**当前结论：代码已按正式发布口径开放远端能力；本地门禁全绿；真机主线矩阵（host / SFTP+root pooling / functional / 会话 16 例）2026-11-05 全过。剩余风险集中在 §5 独立发布边界（TTL、第 7 root、多 host、soak、硬断网、ProxyJump、8 GiB、Linux Electron）与 push/CI/PR 流程——这两块完成前不宣称最终发布认证。**
+**当前结论：代码已按正式发布约定开放远端能力；本地门禁全绿；真机主线矩阵（host / SFTP+root pooling / functional / 会话 16 例）2026-11-05 全过。**
+
+剩余风险集中在 §5 独立发布边界（TTL、第 7 root、多 host、soak、硬断网、ProxyJump、8 GiB、Linux Electron）与 push/CI/PR 流程——这两块完成前不宣称最终发布认证。
