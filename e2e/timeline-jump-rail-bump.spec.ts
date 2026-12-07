@@ -209,3 +209,81 @@ test("after jumping, scrolling up moves away from the jumped turn", async ({ win
 		expect(after.active, "上滚之后高亮不能还钉在跳转的那一轮（跳转前高亮 " + before.active + "）").not.toBe(before.active);
 	}
 });
+
+/**
+ * 用户 2026-12-07：「你自己就是 200+ 轮的会话，每个刻度的跳转，遍历，随机测试。」
+ *
+ * 上面四条是点对点的样本；这两条是**遍历**与**随机**：
+ * - 遍历：把刻度条上的每一根都点一遍（超过 24 根时均匀取样 + 首尾），每一根都要落到它说的那一轮，
+ *   落位后 1.5 秒内视口不许再自己动（这一条挡的是「点了后不在原来的刻度」）。
+ * - 随机：固定种子的伪随机 8 根，重复同样的两条判据——遍历可能被取样漏掉的位置由它兜。
+ */
+const railTicks = (window: Page) => window.locator('.outline-hover [data-slot="preview-rail-item"]');
+
+/** 落位后静置，视口顶部那一轮不许变（变了就是跳转后又自己跳了一次）。 */
+async function expectNoDrift(window: Page, timeline: ReturnType<Page["locator"]>, turn: number, tag: string) {
+	const settled = await topVisibleTurn(timeline);
+	await window.waitForTimeout(1500);
+	const later = await topVisibleTurn(timeline);
+	expect(later, tag + "：静置 1.5s 后视口自己动了（" + settled + " → " + later + "）").toBe(settled);
+	await expect(timeline.locator("article.user-turn", { hasText: "CHECK-" + turn + " " }).first()).toBeInViewport({ ratio: 0.1 });
+}
+
+test("every rail tick lands on the turn it names", async ({ window }) => {
+	test.setTimeout(600_000);
+	const timeline = await openSeededSession(window);
+	const ticks = railTicks(window);
+	const total = await ticks.count();
+	expect(total, "刻度条应当有刻度").toBeGreaterThan(2);
+	// 超过 24 根时均匀取样并保留首尾；取样点写成下标，便于失败时定位。
+	const indexes = total <= 24 ? Array.from({ length: total }, (_, index) => index) : Array.from(new Set([0, total - 1, ...Array.from({ length: 22 }, (_, index) => Math.round(((index + 1) * (total - 1)) / 23))])).sort((left, right) => left - right);
+	const misses: string[] = [];
+	for (const index of indexes) {
+		const label = (await ticks.nth(index).getAttribute("aria-label")) ?? "";
+		const match = label.match(/CHECK-(\d+)\s/);
+		if (!match) continue;
+		const turn = Number(match[1]);
+		await ticks.nth(index).click();
+		await waitScrollSettled(window, timeline);
+		const top = await topVisibleTurn(timeline);
+		const landed = await timeline.evaluate((node, wanted) => {
+			const view = node.getBoundingClientRect();
+			return Array.from(node.querySelectorAll("article.user-turn")).some((row) => {
+				if (!(row.textContent ?? "").includes("CHECK-" + wanted + " ")) return false;
+				const box = row.getBoundingClientRect();
+				return box.height > 0 && box.bottom > view.top && box.top < view.bottom;
+			});
+		}, turn);
+		if (!landed) misses.push("刻度 " + index + "（第 " + turn + " 轮）没落进视口，顶部是第 " + top + " 轮");
+		else await expectNoDrift(window, timeline, turn, "刻度 " + index);
+	}
+	expect(misses, "遍历 " + indexes.length + " 根刻度，落位失败：" + misses.join("；")).toHaveLength(0);
+});
+
+test("random rail ticks land and stay put", async ({ window }) => {
+	test.setTimeout(300_000);
+	const timeline = await openSeededSession(window);
+	const ticks = railTicks(window);
+	const total = await ticks.count();
+	expect(total).toBeGreaterThan(3);
+	// 固定种子（线性同余）：失败可复现，不依赖 Math.random 的运气。
+	let seed = 20261207;
+	const nextIndex = () => {
+		seed = (seed * 1103515245 + 12345) % 2147483648;
+		return seed % total;
+	};
+	const picks = Array.from({ length: 8 }, nextIndex);
+	const misses: string[] = [];
+	for (const index of picks) {
+		const label = (await ticks.nth(index).getAttribute("aria-label")) ?? "";
+		const match = label.match(/CHECK-(\d+)\s/);
+		if (!match) continue;
+		const turn = Number(match[1]);
+		await ticks.nth(index).click();
+		await waitScrollSettled(window, timeline);
+		const top = await topVisibleTurn(timeline);
+		if (Math.abs((top ?? -1) - turn) > 1) misses.push("随机刻度 " + index + "（第 " + turn + " 轮）顶部却是第 " + top + " 轮");
+		else await expectNoDrift(window, timeline, turn, "随机刻度 " + index);
+	}
+	expect(misses, "随机 8 根刻度落位失败：" + misses.join("；")).toHaveLength(0);
+});
