@@ -223,9 +223,15 @@ export function mergeRenderMessages(history: readonly RenderMessage[], window: r
 	const historyMedian = medianTimeOf(history);
 	const windowMedian = medianTimeOf(window);
 	// history 整体比 window 更晚 = 调用方把新旧顺序给反了（加载更早的历史时会发生），换回来。
-	const reversed = historyMedian !== undefined && windowMedian !== undefined && historyMedian > windowMedian;
+	// 千分之一秒级的中位差没有顺序意义：同一批消息的写盘时间与渲染时间不同源，
+	// 实测「补进 512 条历史」后 history 中位只比 window 晚 279ms，若据此翻转，
+	// 512 条历史会被整段排到 18 条窗口之后（e2e 里表现为「顶部是最新一轮」）。
+	// 取 1 秒容差：真实倒挂（/goal 23:56 与 23:55）差在分钟级，不受影响。
+	const REVERSED_TOLERANCE_MS = 1000;
+	const reversed = historyMedian !== undefined && windowMedian !== undefined && historyMedian > windowMedian + REVERSED_TOLERANCE_MS;
 	const [earlier, later] = reversed ? [window, history] : [history, window];
-	return mergeOrdered(earlier, later, hasSegmentGap(earlier, later));
+	const out = mergeOrdered(earlier, later, hasSegmentGap(earlier, later));
+	return out;
 }
 
 /**
