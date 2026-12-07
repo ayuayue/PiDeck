@@ -80,6 +80,9 @@ export type { SessionTimelineController } from "./session/timeline/sessionTimeli
 const HISTORY_AUTO_LOAD_COOLDOWN_MS = 300;
 /** 自动扩窗口冷却（ms）：防惯性滚动接近顶部时连扩多轮（与翻页冷却同量级）。 */
 const TURN_WINDOW_AUTO_EXPAND_COOLDOWN_MS = 300;
+/** 向下滚动时的更新页预取阈值（px）：距底小于它就开始要更新的一页。
+ *  取 1200（原来写死 600）：视口约 730px 时更早触发，向下也能连续加载而不必贴到最底。 */
+const NEWER_PAGE_PREFETCH_PX = 1200;
 /** 分批扩窗的轮数预算与封顶算法在 windowExpandPlan（纯函数，便于行为测试）。 */
 
 let nextLoadSequence = 0;
@@ -781,7 +784,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			}
 			if (intent !== "up") {
 				const timeline = timelineRef.current;
-				if (timeline && (diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId) && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 600) loadNewerMessages();
+				if (timeline && (diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId) && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < NEWER_PAGE_PREFETCH_PX) loadNewerMessages();
 				return;
 			}
 

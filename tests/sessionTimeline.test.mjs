@@ -61,7 +61,7 @@ test("session switch restores anchored history view state including its turn win
 	const bottom = resolveSessionTimelineRestoreState(undefined);
 	assert.equal(bottom.autoScroll, true);
 	assert.equal(bottom.showScrollToBottom, false);
-	assert.equal(bottom.scrolledWindowTurns, 3);
+	assert.equal(bottom.scrolledWindowTurns, 6); // TIMELINE_SCROLLED_TURN_LIMIT
 
 	const history = resolveSessionTimelineRestoreState({
 		messageId: "run-4",
@@ -80,7 +80,7 @@ test("session switch restores anchored history view state including its turn win
 		offsetTop: -24,
 		savedAt: 100,
 	});
-	assert.equal(legacy.scrolledWindowTurns, 3);
+	assert.equal(legacy.scrolledWindowTurns, 6); // TIMELINE_SCROLLED_TURN_LIMIT
 });
 
 test("timeline auto-scroll only sticks while the reader remains near the bottom", () => {
