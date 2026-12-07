@@ -287,3 +287,43 @@ test("random rail ticks land and stay put", async ({ window }) => {
 	}
 	expect(misses, "随机 8 根刻度落位失败：" + misses.join("；")).toHaveLength(0);
 });
+
+/**
+ * 刻度条的键盘可达性（用户 2026-12-07：「刻度相关的，e2e 测试补上更多」）。
+ *
+ * 只用键盘的人能不能用这个功能？三条判据：
+ * 1. 刻度项能被 Tab 聚焦（它们必须是原生 button / a，不是 div + onClick）；
+ * 2. 焦点落在刻度项上按 Enter 能打开面板；
+ * 3. 面板里按 Esc 能关掉（焦点可能在任何一项上，所以 Esc 挂在面板根节点）。
+ */
+test("刻度条可以只用键盘操作：Tab 聚焦 → Enter 打开 → Esc 关闭", async ({ window }) => {
+	const timeline = await openSeededSession(window);
+	const ticks = railTicks(window);
+	await expect.poll(async () => ticks.count(), { timeout: 20_000 }).toBeGreaterThan(2);
+
+	// 判据 1：刻度项是原生可聚焦元素。
+	const tagNames = await ticks.evaluateAll((nodes) => nodes.map((node) => node.tagName.toLowerCase()));
+	expect(
+		tagNames.every((tag) => tag === "button" || tag === "a"),
+		"刻度项必须是原生 button/a，实际：" + tagNames.join(","),
+	).toBe(true);
+
+	// 判据 2：聚焦后按 Enter 打开面板。
+	await ticks.first().focus();
+	await expect(ticks.first()).toBeFocused();
+	await window.keyboard.press("Enter");
+	const panel = window.locator('.session-outline-panel, [role="dialog"]').first();
+	await expect(panel).toBeVisible({ timeout: 15_000 });
+
+	// 判据 3：Esc 关闭。焦点先落到面板里的一项，验证「不在输入框里也能关」。
+	await panel
+		.getByRole("button")
+		.first()
+		.focus()
+		.catch(() => undefined);
+	await window.keyboard.press("Escape");
+	await expect(panel).toHaveCount(0, { timeout: 15_000 });
+
+	// 关掉之后时间线仍在原位（Esc 不该顺带滚动）。
+	await expect(timeline).toBeVisible();
+});
