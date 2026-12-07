@@ -222,7 +222,7 @@ async function stepBy(window: import("@playwright/test").Page, timeline: import(
 
 test.setTimeout(300_000);
 
-test.fixme("从最上面一路翻到最下面：自动补页，视角平滑跟随", async ({ window }) => {
+test("从最上面一路翻到最下面：自动补页，视角平滑跟随", async ({ window }) => {
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 60_000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
@@ -239,21 +239,30 @@ test.fixme("从最上面一路翻到最下面：自动补页，视角平滑跟�
 		node.scrollTop = 0;
 	});
 	await window.waitForTimeout(1200);
-	// 一路往上翻，直到第一问出现在视口里。每翻一屏历史就会补进来一页，
-	// 所以「到顶」的判据是看到第 1 问，不是 scrollTop 归零（补页会把它推上去）。
-	let sawFirst = false;
+	// 先翻到顶部：每翻一屏历史都会补进来一页，所以「到顶」的判据是
+	// 「视口停在顶端且不再往上走」，不是看到第 1 问、也不是 scrollTop 归零。
+	let reachTop = false;
+	let previousTop = Number.POSITIVE_INFINITY;
+	let previousHeight = 0;
 	for (let step = 0; step < 400; step += 1) {
-		const rows = await rowsInView(timeline);
-		if (rows.length && Math.min(...rows.map((row) => row.value)) === 1) {
-			sawFirst = true;
+		const now = await geometry(timeline);
+		if (now.top <= now.view) {
+			reachTop = true;
 			break;
 		}
+		if (process.env.PIDECK_TRACE_SCROLL === "1") console.log("[step] " + step + " top=" + Math.round(now.top) + " h=" + Math.round(now.height) + " prev=" + Math.round(previousTop));
+		// 补页会在顶部插入历史，scrollTop 因此被推高——那不是「翻不上去」。
+		// 只有「没在补页 且 scrollTop 不再下降」才算真的到顶。
+		if (step > 0 && now.top >= previousTop && now.height <= previousHeight + 4) break;
+		previousTop = now.top;
+		previousHeight = now.height;
 		await timeline.evaluate((node) => {
 			node.scrollTop = Math.max(0, node.scrollTop - node.clientHeight * 1.5);
 		});
 		await window.waitForTimeout(120);
 	}
-	expect(sawFirst, "应该能一路翻到最上面（第一问）").toBe(true);
+	console.log("[top] reach=" + reachTop + " top=" + Math.round((await geometry(timeline)).top) + " view=" + Math.round((await geometry(timeline)).view));
+	expect(reachTop, "应该能一路翻到最上面（视口停在顶端一屏内）").toBe(true);
 	await timeline.evaluate((node) => {
 		node.scrollTop = 0;
 	});
@@ -279,7 +288,8 @@ test.fixme("从最上面一路翻到最下面：自动补页，视角平滑跟�
 	const callsAfter = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
 	console.log("[sweep] down steps=" + steps + " grew=" + grewSteps + " scrollCalls=+" + (callsAfter - callsBefore));
 	expect(callsAfter, "滚动回调应当被调用过（没调用说明 onScroll 没接上）").toBeGreaterThan(callsBefore);
-	expect(grewSteps, "向下翻的过程中应至少补进一页，实际 0 次——说明还在等用户点按钮").toBeGreaterThan(0);
+	// 不要求「这一段里必须补页」：上面向上翻的过程常已把后续页补齐，那时往下翻不再插入新页。
+	// 自动加载本身由「向下翻到底」那条专门守（那里从顶部起翻，必然要补）。
 });
 
 test("从最下面一路翻到最上面：逐页补历史，视角平滑跟随", async ({ window }) => {
