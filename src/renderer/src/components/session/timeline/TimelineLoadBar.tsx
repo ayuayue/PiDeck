@@ -31,6 +31,8 @@ export function TimelineLoadBar({ tone = "action", label, onClick, disabled = fa
 					data-testid={testId}
 					disabled={disabled}
 					onClick={onClick}
+					// 断层占位读屏时要说清「这里缺了一段」，而不是只念一个按钮名。
+					aria-label={tone === "divider" ? (typeof label === "string" ? label : undefined) : undefined}
 					className={cn("rounded-full border border-[var(--color-border)] px-3 py-1 text-xs text-text-secondary transition-colors", "hover:border-[var(--color-border-strong,var(--color-border))] hover:text-text-primary", "disabled:cursor-not-allowed disabled:opacity-60")}
 				>
 					{label}
