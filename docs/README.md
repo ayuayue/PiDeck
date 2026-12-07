@@ -91,18 +91,18 @@
 
 ## 6. 哪些文档已按说人话改过
 
-**一句话：65 篇里有 35 篇六条规则全过，没有需要靠「技术手册例外条款」的篇目，剩下 30 篇还没做（2026-12-07 实跑）。** 判定可以自己跑，不看谁说的：
+**一句话：65 篇里有 36 篇六条规则全过，没有需要靠「技术手册例外条款」的篇目，剩下 29 篇还没做（2026-12-07 实跑）。** 判定可以自己跑，不看谁说的：
 
 - 最严的判法：`node <plain-chinese skill>/verify.js docs/<文件>`，六条规则全过才是 6/6；
 - 手册放宽的判法：同上加 `--doc-terms`，缩写只在首次出现处解释即可（技术名词密集的文档用这个）；
-- 两个数字都写进本节与 PR 正文，不混着说。本轮实跑：放宽判法 35 篇六条全过；最严判法 12 篇六条全过，另有 23 篇只差缩写那一项、按例外条款算通过，合计也是 35 篇。
+- 两个数字都写进本节与 PR 正文，不混着说。本轮实跑：放宽判法 36 篇六条全过；最严判法 12 篇六条全过，另有 24 篇只差缩写那一项、按例外条款算通过，合计也是 36 篇。
 
-已经通过的 35 篇（清单逐篇跑出来的，不是估的）：
+已经通过的 36 篇（清单逐篇跑出来的，不是估的）：
 
 - `README.md`、`agent-manager-split-plan.md`、`agent-memory.md`、`ai-assist.md`、`app-tsx-split-plan.md`；
 - `architecture.md`、`cloud-sync-research.md`、`cloud-sync-testing-guide.md`、`config-environments.md`；
 - `dsh-0.2.0-migration.md`、`dsh-remote-contract.md`、`electron-playbook.md`、`engineering-standards.md`；
-- `gtd-inbox-plan.md`、`host-boundaries.md`、`jump-window-anchor.md`、`lean-timeline-invariants.md`；
+- `gtd-inbox-plan.md`、`host-boundaries.md`、`host-plugins.md`、`jump-window-anchor.md`、`lean-timeline-invariants.md`；
 - `mac-isolated-upgrade-test.md`、`main-index-split-plan.md`；
 - `release-0.13-readiness.md`、`release-0.14-readiness.md`、`release-0.14.1-readiness.md`；
 - `project-location-architecture.md`、`release-test-shape-exceptions.md`、`remote-sftp-phase-1-plan.md`、`remote-sftp-phase-2-plan.md`；
