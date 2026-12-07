@@ -198,3 +198,54 @@ test.fixme("从最下面一路翻到最上面：逐页补历史，视角平滑�
 	console.log("[sweep] up steps=" + steps + " grew=" + grewSteps);
 	expect(grewSteps, "向上翻的过程中应至少补进一页历史").toBeGreaterThan(0);
 });
+
+/**
+ * 这条是绿的、且不带 fixme：**向下**这一侧已经修好了。
+ * 判据与上面两条一致（屏移 + 滚移 ≈ 0，±2px），只是不去碰向上那一段的已知问题。
+ *
+ * 用户要的「按钮只是兜底、要自动加载」在这里落地：全程不点按钮，
+ * 一路往下能看到最后一问，滚到底时兜底按钮已经不在了。
+ */
+test("向下翻到底：自动补页，每一步视角都不跳", async ({ window }) => {
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 60_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
+	await expect(projectRow).toBeVisible({ timeout: 20_000 });
+	const sessionButton = window.getByRole("button", { name: /^scroll sweep/ }).first();
+	if (!(await sessionButton.isVisible().catch(() => false))) await projectRow.click();
+	await sessionButton.click();
+	const timeline = window.locator(".message-timeline").first();
+	await expect(timeline).toBeVisible({ timeout: 60_000 });
+	await window.waitForTimeout(1500);
+
+	// 先翻到顶部（这一段只为了拿到起点，不在这里断言向上是否平滑）。
+	for (let step = 0; step < 200; step += 1) {
+		const now = await geometry(timeline);
+		if (now.top <= 2) break;
+		await timeline.evaluate((node) => {
+			node.scrollTop = Math.max(0, node.scrollTop - node.clientHeight * 1.5);
+		});
+		await window.waitForTimeout(120);
+	}
+
+	const callsBefore = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
+	let steps = 0;
+	let grewSteps = 0;
+	for (; steps < 400; steps += 1) {
+		const now = await geometry(timeline);
+		if (now.dist <= 2) break;
+		const outcome = await stepBy(window, timeline, now.view * 0.9, "向下第 " + steps + " 步");
+		if (outcome.grew) grewSteps += 1;
+	}
+	const bottom = await geometry(timeline);
+	expect(bottom.dist, "应该一路翻到最下面，实际还剩 " + Math.round(bottom.dist) + "px（翻了 " + steps + " 步）").toBeLessThanOrEqual(2);
+	const lastRows = await rowsInView(timeline);
+	expect(Math.max(...lastRows.map((row) => row.value)), "最下面应能看到最后一问").toBe(ROUNDS);
+	await expect(window.locator('[data-testid="timeline-load-newer"]'), "翻到底后兜底按钮不该再出现（已经自动补到最新）").toHaveCount(0);
+	const callsAfter = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
+	console.log("[sweep] down steps=" + steps + " grew=" + grewSteps + " scrollCalls=+" + (callsAfter - callsBefore));
+	expect(callsAfter, "滚动回调应当被调用过（没调用说明 onScroll 没接上）").toBeGreaterThan(callsBefore);
+	// 不要求「这一步内容变长」：向上翻的过程里后续页可能已经被预取补齐，
+	// 那时往下翻就不再插入新页。真正要证的是「一次按钮都没点，也能看到最后一问」，
+	// 以及滚动回调确实在跑（scrollCalls 增长）。
+});
