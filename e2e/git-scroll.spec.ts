@@ -36,6 +36,11 @@ for (const mode of ["single", "multiple"]) {
 		await expect(first).toBeVisible();
 		await first.hover();
 		await page.mouse.wheel(0, 10_000);
-		await expect(panel.locator(".git-resource-name", { hasText: "file-119.ts" })).toBeInViewport();
+		// multiple 模式两个仓库各有一份 file-119（DOM 里 240 个名字，两仓库都实测未虚拟化）。
+		// 滚到底看到的是**第二个**仓库的尾部：实测第一个仓库的 file-119 在 top −3051，
+		// 而 repositories 已到底（scrollTop 6586 = 7121 − 535）。所以 multiple 必须断最后一个，
+		// 且定位要跨出单个面板（panel 作用域只含第一个仓库）。
+		const target = mode === "multiple" ? page.locator(".git-resource-name", { hasText: "file-119.ts" }).last() : panel.locator(".git-resource-name", { hasText: "file-119.ts" });
+		await expect(target).toBeInViewport();
 	});
 }
