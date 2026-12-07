@@ -754,6 +754,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		bottomThreshold: BOTTOM_THRESHOLD,
 		saveScrollAnchor,
 	});
+	// 「下面还有没加载的页」只有一个判据：两处（渲染用 hasNewerMessages、预取用 ref）都读它。
+	const hasNewerPage = Boolean(diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId);
 	// 向下自动补页：滚到离底不足一屏就拉下一页，用户不必去点兜底按钮。
 	// 真机反馈（2026-12-07）：「按钮只是兜底，要自动加载」。此前判断只挂在
 	// setUserScrollIntent 那条意图通道上，而直接拖滚动条、触摸板惯性滚动并不每次都派发意图，
@@ -777,7 +779,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		if (fired) prefetch.load();
 	}, [handleTimelineScroll]);
 	// 每次渲染刷新一次：ref 让回调身份保持稳定（onScroll 换身份会重建监听、丢掉合并中的帧）。
-	newerPrefetchRef.current = { enabled: controllerEnabled, hasNewer: Boolean(diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId), load: loadNewerMessages };
+	newerPrefetchRef.current = { enabled: controllerEnabled, hasNewer: hasNewerPage, load: loadNewerMessages };
 
 	// ── 用户上滚接近顶部时自动加载历史（2026-11 轮次模型）──
 	// 历史扩窗只消费 stick 引擎确认的用户意图。普通 scroll 事件仍由
@@ -806,19 +808,10 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				// 读者主动回底时，浏览钉不能再拦住跟随状态更新。
 				if (intent === "relock" && controllerEnabled && ownerKeyRef.current === ownerKey && !autoScrollRef.current) setAutoScrollFromScroller(true, true);
 			}
-			if (intent !== "up") {
-				const timeline = timelineRef.current;
-				// 向下与向上同源：都按**离边界的距离**预取，不再等用户点到按钮。
-				// 真机反馈「向上自动加载，向下却要手点」：此前向下只在距底 1200px 内触发，
-				// 而补进一页后内容变高、底部距离被重新拉开，于是常常一次都触发不到。
-				// 现在改为「离底不足一屏就预取下一页」，与向上「离顶不足一屏就扩窗/补页」对称。
-				if (timeline && (diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId)) {
-					const distanceToBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
-					const threshold = Math.max(NEWER_PAGE_PREFETCH_PX, timeline.clientHeight);
-					if (distanceToBottom < threshold) loadNewerMessages();
-				}
-				return;
-			}
+			// 向下补页不在意图通道里做：真机拖滚动条、触摸板惯性滚动并不每次都派发意图，
+			// 判断挂在那儿会漏触发（实测滚到最底仍停着兜底按钮）。统一由
+			// handleTimelineScrollWithNewerPrefetch 在每次 scroll 上判，只此一处。
+			if (intent !== "up") return;
 
 			const requestOwnerKey = ownerKey;
 			userScrollIntentFrameRef.current = window.requestAnimationFrame(() => {
@@ -1034,7 +1027,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		visibleMessages: diskPage ? messages : visibleMessages,
 		totalMessageCount: diskPage ? diskPage.total : combinedMessages.length,
 		hasMoreMessages: hasEarlierPages,
-		hasNewerMessages: Boolean(diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId),
+		hasNewerMessages: hasNewerPage,
 		loadNewerMessages,
 		// 下一次「加载更多」是否触发 disk 轮次分页（窗口前还有历史）：
 		// 2026-11 轮次模型：runtime 会话一律按轮补页（无内存扩窗阶段），文案恒为「加载更多对话」
