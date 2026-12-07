@@ -1,6 +1,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, useCallback, useEffect, useRef } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
+import { isPendingRailItemId, pendingEntryIdOf } from "../../../components/session/timeline/outlineRailTicks";
 import { resolveJumpFallbackEntry } from "../../../components/session/timeline/jumpWindowPolicy";
 import { planJumpSettleStep } from "../../../components/session/timeline/jumpSettle";
 import { pickJumpFocusElement, pickJumpFocusRect, resolveJumpMessageIndex, resolveJumpScrollTarget } from "../../../components/session/timeline/jumpTarget";
@@ -233,6 +234,10 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 
 	const jumpToMessage = useCallback(
 		(messageId: string, focusText?: string) => {
+			// 大纲里的占位刻度给的是 outline-pending:<entryId>（轮次还没加载、没有投影消息 id）。
+			// 不剥前缀，取页会把 "outline-pending:user-1" 当成 entryId 传给主进程，查不到 → 跳转放弃、视口留在原处。
+			const targetMessageId = isPendingRailItemId(messageId) ? (pendingEntryIdOf(messageId) ?? messageId) : messageId;
+
 			const requestOwnerKey = ownerKey;
 			const timeline = timelineRef.current;
 			if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
@@ -245,8 +250,8 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			// 入口给的是**会话文件条目 id**（会话内查找、刻度命中都是），不是投影消息 id。
 			// 直接按 meta.entryId 认，不走「先在一堆已加载消息里查下标」那条路，
 			// 目标没加载时必然 -1，于是掉进「补一页、看看在不在、不在再补」的逐页逼近。
-			const index = resolveJumpMessageIndex(combinedMessages, { kind: "unknown", id: messageId });
-			const targetNodeId = index >= 0 ? combinedMessages[index].id : messageId;
+			const index = resolveJumpMessageIndex(combinedMessages, { kind: "unknown", id: targetMessageId });
+			const targetNodeId = index >= 0 ? combinedMessages[index].id : targetMessageId;
 			if (index >= 0) {
 				browsePinRef.current = { messageId: targetNodeId, expectedViewportTop: 0 };
 				browsePinFrozenRef.current = true;
@@ -290,7 +295,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			jumpNonceRef.current += 1;
 			setPendingJump({
 				ownerKey: requestOwnerKey,
-				value: { messageId, focusText, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
+				value: { messageId: targetMessageId, focusText, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
 			});
 		},
 		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, hasNewerPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],
