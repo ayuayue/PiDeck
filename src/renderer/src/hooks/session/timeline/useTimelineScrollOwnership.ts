@@ -231,6 +231,13 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		) {
 			return;
 		}
+		// 漂移超过「一屏半」就当成过期钉：用户已经自己滚过了，那条旧偏移不再代表他在读哪一行。
+		// 不设这道闸，补页期间的一次滚动会被累计成两千多像素的「漂移」再一次性补回来 ——
+		// e2e 实测：cur=186 时把 scrollTop 推到 2486（历史只插了 1648）。
+		if (Math.abs(currentTop - pin.expectedViewportTop) > 1.5 * timeline.clientHeight) {
+			browsePinRef.current = { messageId: pin.messageId, expectedViewportTop: currentTop };
+			return;
+		}
 		pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, pin.expectedViewportTop));
 		const after = measurePinnedRowTop(timeline, pin.messageId);
 		if (after !== null) {
