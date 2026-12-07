@@ -235,8 +235,8 @@ test("every rail tick lands on the turn it names", async ({ window }) => {
 	const ticks = railTicks(window);
 	const total = await ticks.count();
 	expect(total, "刻度条应当有刻度").toBeGreaterThan(2);
-	// 超过 24 根时均匀取样并保留首尾；取样点写成下标，便于失败时定位。
-	const indexes = total <= 24 ? Array.from({ length: total }, (_, index) => index) : Array.from(new Set([0, total - 1, ...Array.from({ length: 22 }, (_, index) => Math.round(((index + 1) * (total - 1)) / 23))])).sort((left, right) => left - right);
+	// 用户点名「每个刻度」：全遍历，一根不漏（120 根约 1.5 分钟）。
+	const indexes = Array.from({ length: total }, (_, index) => index);
 	const misses: string[] = [];
 	for (const index of indexes) {
 		const label = (await ticks.nth(index).getAttribute("aria-label")) ?? "";
