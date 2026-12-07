@@ -754,6 +754,30 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		bottomThreshold: BOTTOM_THRESHOLD,
 		saveScrollAnchor,
 	});
+	// 向下自动补页：滚到离底不足一屏就拉下一页，用户不必去点兜底按钮。
+	// 真机反馈（2026-12-07）：「按钮只是兜底，要自动加载」。此前判断只挂在
+	// setUserScrollIntent 那条意图通道上，而直接拖滚动条、触摸板惯性滚动并不每次都派发意图，
+	// 于是向下常常一次都不触发——e2e 实测滚到最底仍停着「读取更新的对话」按钮。
+	// 挂到真正的 scroll 回调上，两条通道都覆盖；离底足够远时只多读一次几何，不预热、不翻页。
+	const newerPrefetchRef = useRef<{ enabled: boolean; hasNewer: boolean; load: () => void }>({ enabled: false, hasNewer: false, load: () => undefined });
+	const handleTimelineScrollWithNewerPrefetch = useCallback(() => {
+		handleTimelineScroll();
+		const prefetch = newerPrefetchRef.current;
+		if (!prefetch.enabled || !prefetch.hasNewer) return;
+		const node = timelineRef.current;
+		if (!node) return;
+		const distanceToBottom = node.scrollHeight - node.scrollTop - node.clientHeight;
+		const threshold = Math.max(NEWER_PAGE_PREFETCH_PX, node.clientHeight);
+		const debugWindow = window as { __PIDECK_PREFETCH_LOG__?: Array<{ distance: number; threshold: number; fired: boolean }> };
+		const fired = distanceToBottom < threshold;
+		if (debugWindow.__PIDECK_PREFETCH_LOG__) {
+			debugWindow.__PIDECK_PREFETCH_LOG__.push({ distance: Math.round(distanceToBottom), threshold: Math.round(threshold), fired });
+			if (debugWindow.__PIDECK_PREFETCH_LOG__.length > 40) debugWindow.__PIDECK_PREFETCH_LOG__.shift();
+		}
+		if (fired) prefetch.load();
+	}, [handleTimelineScroll]);
+	// 每次渲染刷新一次：ref 让回调身份保持稳定（onScroll 换身份会重建监听、丢掉合并中的帧）。
+	newerPrefetchRef.current = { enabled: controllerEnabled, hasNewer: Boolean(diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId), load: loadNewerMessages };
 
 	// ── 用户上滚接近顶部时自动加载历史（2026-11 轮次模型）──
 	// 历史扩窗只消费 stick 引擎确认的用户意图。普通 scroll 事件仍由
@@ -784,7 +808,15 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			}
 			if (intent !== "up") {
 				const timeline = timelineRef.current;
-				if (timeline && (diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId) && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < NEWER_PAGE_PREFETCH_PX) loadNewerMessages();
+				// 向下与向上同源：都按**离边界的距离**预取，不再等用户点到按钮。
+				// 真机反馈「向上自动加载，向下却要手点」：此前向下只在距底 1200px 内触发，
+				// 而补进一页后内容变高、底部距离被重新拉开，于是常常一次都触发不到。
+				// 现在改为「离底不足一屏就预取下一页」，与向上「离顶不足一屏就扩窗/补页」对称。
+				if (timeline && (diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId)) {
+					const distanceToBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
+					const threshold = Math.max(NEWER_PAGE_PREFETCH_PX, timeline.clientHeight);
+					if (distanceToBottom < threshold) loadNewerMessages();
+				}
 				return;
 			}
 
@@ -1020,8 +1052,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		scrollFinalAnswerToUpperMiddle,
 		/** 新 run 开始（busy 边沿）：取消在途 settle 定位动画并恢复跟随贴底。 */
 		cancelSettledRepositionForNewRun,
-		/** 滚动回调：维护会话切换用的滚动锚点（rAF 合并，不触发渲染） */
-		handleTimelineScroll,
+		/** 滚动回调：维护滚动锚点，并在离底不足一屏时自动补页（rAF 合并，不触发渲染） */
+		handleTimelineScroll: handleTimelineScrollWithNewerPrefetch,
 		autoScroll,
 		showScrollToBottom,
 		setAutoScrollFromScroller,
