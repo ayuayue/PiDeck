@@ -1,5 +1,5 @@
 import { test, expect } from "./mock-pi-fixture";
-import type { ElectronApplication, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 
 /**
  * 回归：活动 run 的内容收缩（live→settled 交接 / 工具 / Markdown 重排）会让浏览器
@@ -32,60 +32,6 @@ async function sendPrompt(window: Page, text: string) {
 	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", {
 		timeout: 15_000,
 	});
-}
-
-async function fitNearTopBottom(app: ElectronApplication, window: Page) {
-	// 前置：窗口可能被环境干扰最小化（并发 e2e / OS 行为）。Windows 上最小化/隐藏
-	// 窗口的 setBounds 会被忽略（实测 bounds 恒为初始值），几何永远不达标；先恢复可见。
-	await app.evaluate(({ BrowserWindow }) => {
-		const target = BrowserWindow.getAllWindows()[0];
-		if (!target) return;
-		if (target.isMinimized()) target.restore();
-		if (!target.isVisible()) target.showInactive();
-		if (target.isMaximized()) target.unmaximize();
-	});
-	const measure = async () => {
-		await window.locator(".message-timeline").evaluate((timeline) => {
-			timeline.scrollTop = timeline.scrollHeight;
-		});
-		await window.waitForTimeout(80);
-		return geometry(window);
-	};
-	const inBand = (current: Awaited<ReturnType<typeof geometry>>) => current.maxTop > 40 && current.maxTop < current.expandThreshold - 20;
-	// 1）先只调 zoom：zoom 不依赖窗口可见性/可调整性（窗口被最小化时 setBounds
-	//    无效但 setZoomFactor 始终生效），CSS 视口随 zoom 缩小即可得到「内容可滚动
-	//    且底部落在自动扩窗阈值内」的几何。
-	for (const zoomFactor of [1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.4, 1.5]) {
-		await app.evaluate(({ BrowserWindow }, z) => {
-			const target = BrowserWindow.getAllWindows()[0];
-			if (!target) return;
-			target.webContents.setZoomFactor(z);
-		}, zoomFactor);
-		await window.waitForTimeout(120);
-		const current = await measure();
-		if (inBand(current)) return current;
-	}
-	// 2）兜底：窗口可见时再扫窗口高度（原有策略，保留以兼容不同内容高度）。
-	for (const zoomFactor of [1, 0.95, 0.9, 0.85]) {
-		for (const height of [700, 760, 820, 880, 940, 1020, 1120, 1220]) {
-			await app.evaluate(
-				({ BrowserWindow }, next) => {
-					const target = BrowserWindow.getAllWindows()[0];
-					if (!target) return;
-					if (target.isMinimized()) target.restore();
-					if (!target.isVisible()) target.showInactive();
-					if (target.isMaximized()) target.unmaximize();
-					target.webContents.setZoomFactor(next.zoomFactor);
-					target.setBounds({ width: 900, height: next.height });
-				},
-				{ height, zoomFactor },
-			);
-			await window.waitForTimeout(120);
-			const current = await measure();
-			if (inBand(current)) return current;
-		}
-	}
-	throw new Error(`Could not fit near-top bottom geometry: ${JSON.stringify(await geometry(window))}`);
 }
 
 function bottomButton(window: Page) {
@@ -228,123 +174,102 @@ async function wheel(window: Page, deltaY: number, steps = 14, stepPx = 160) {
 	);
 }
 
-// 已标 fixme：几何前提在当前内容规模下数学不可达，断言代码全部保留待重写。
-//
-// 现场数字（第 47/48 轮，带构建）：9 轮会话 scrollHeight=3213px，视口 clientHeight=734 至 1217px；
-// fitNearTopBottom 要求 maxTop < expandThreshold（视口 40%），等价于「内容高度 < 1.4 x 视口高度」。
-// zoom 与窗口尺寸只会同比例改变两者，不等式不变；窗口高度又受屏幕限制，所以 9 轮内容无解。
-//
-// 重写方案（未做）：拆成两条用例——
-// A) 扩窗：9 轮，只验证真实上滚跨两个 3 轮窗口、回底后窗口收缩，不调用 fitNearTopBottom；
-// B) 贴底与 clamp：3 轮（不触发虚拟化，内容约 1070px）+ 窗口高约 820px（比例 1.34 < 1.4），
-//    验证 go-bottom、输入栏增高、pulse 收缩、1px 抖动。
-test.fixme("go-bottom survives shrink clamp; real browsing still expands and relocks", async ({ app, window }) => {
-	test.setTimeout(180_000);
+test("go-bottom relocks after shrink; real browsing still expands the tail window", async ({ app, window }) => {
+	test.setTimeout(240_000);
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
-	const composer = window.locator(".composer .rich-input");
-	await expect(composer).toHaveAttribute("contenteditable", "true", { timeout: 30_000 });
 
-	// 构造 9 轮长对话：一次持续上滚必须跨过两个 3 轮窗口，才能证明首次扩窗补偿
-	// 没有把后续真实上滚永久误判为程序化滚动。
+	// 9 轮：一次持续上滚必须跨过两个 cohort（贴底窗口 3 + 扩窗步长 6）。这条只验扩窗与回底，不做几何断言。
 	for (let i = 1; i <= 9; i += 1) {
 		await sendPrompt(window, `滚动回归前置第 ${i} 轮：制造超过三轮的隐藏历史。`);
 	}
-	// 留出「最新轮安静收起」的 1.5s 窗口，避免它干扰后续断言。
 	await window.waitForTimeout(2000);
 
-	// ── 回底：窗口收回 3 轮并贴底 ──
-	if (await bottomButton(window).count()) {
-		await bottomButton(window).click();
-	}
+	if (await bottomButton(window).count()) await bottomButton(window).click();
 	await expect(bottomButton(window)).toHaveCount(0);
 	await window.waitForTimeout(400);
-	expect(await window.locator(".turn-row").count()).toBe(3);
-	const fitted = await fitNearTopBottom(app, window);
-	expect(fitted.maxTop).toBeLessThan(fitted.expandThreshold);
-	const bottom = await geometry(window);
-	expect(bottom.dist, "after go-bottom viewport should be at the physical bottom").toBeLessThanOrEqual(2);
+	expect(await window.locator("[data-solid-run-id] .turn-row").count(), "tail window is 3 turns; overscan lives in the virtual region").toBe(3);
+
+	await wheel(window, -160, 20, 160);
+	// 窗口从 3 扩到 9（> VIRTUAL_MIN_TURNS=8）才会出现虚拟区；DOM 行数取决于视口，不能当窗口轮数。
+	await expect.poll(async () => window.locator("[data-virtual-run-id]").count(), { timeout: 5_000 }).toBeGreaterThan(0);
+	expect(await window.locator("[data-solid-run-id] .turn-row").count(), "solid tail keeps 3 turns while the window expands").toBe(3);
+	await expect(bottomButton(window)).toHaveCount(1);
+
+	await bottomButton(window).click();
+	await expect(bottomButton(window)).toHaveCount(0);
+	await window.waitForTimeout(400);
+	expect(await window.locator("[data-solid-run-id] .turn-row").count(), "go-bottom must remain at 3 turns across later scroll events").toBe(3);
+	await expect.poll(async () => Math.abs((await geometry(window)).dist), { timeout: 1_200 }).toBeLessThanOrEqual(2);
+
+	const secondUpResult = await wheel(window, -160, 20, 160);
+	const secondUpButtons = await bottomButton(window).count();
+	await expect.poll(async () => window.locator("[data-virtual-run-id]").count(), { timeout: 5_000 }).toBeGreaterThan(0);
+	expect(await window.locator("[data-solid-run-id] .turn-row").count(), `a second up-scroll must expand the window again; geometry=${JSON.stringify(secondUpResult)} buttons=${secondUpButtons}`).toBe(3);
+
+	await wheel(window, 160, 20, 160);
+	await window.waitForTimeout(200);
+	await expect(bottomButton(window)).toHaveCount(0);
+	expect((await geometry(window)).dist, "after scrolling down to the bottom viewport must be at the physical bottom").toBeLessThanOrEqual(2);
+	expect(await window.locator("[data-solid-run-id] .turn-row").count(), "re-lock must reset the solid tail window to 3 turns").toBe(3);
+});
+
+test("go-bottom survives a shrink clamp when the viewport is smaller than the content", async ({ app, window }) => {
+	test.setTimeout(240_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+	const composer = window.locator(".composer .rich-input");
+
+	// 3 轮：不触发虚拟化（VIRTUAL_MIN_TURNS=8），内容约 1070px，可以稳定压到「溢出一屏」。
+	for (let i = 1; i <= 3; i += 1) {
+		await sendPrompt(window, `收缩回归前置第 ${i} 轮：制造可滚动的一屏内容。`);
+	}
+	await window.waitForTimeout(1500);
+	if (await bottomButton(window).count()) await bottomButton(window).click();
+	await expect(bottomButton(window)).toHaveCount(0);
+
+	// 把窗口压到 700px 高：clientHeight 约 420，内容约 1070，只需要「确实溢出」这一条前提。
+	await app.evaluate(({ BrowserWindow }) => {
+		const target = BrowserWindow.getAllWindows()[0];
+		if (!target) return;
+		if (target.isMinimized()) target.restore();
+		if (target.isMaximized()) target.unmaximize();
+		target.webContents.setZoomFactor(1);
+		target.setBounds({ width: 900, height: 700 });
+	});
+	await window.waitForTimeout(300);
+	const fitted = await geometry(window);
+	expect(fitted.scrollHeight, `content must overflow the viewport: ${JSON.stringify(fitted)}`).toBeGreaterThan(fitted.clientHeight + 2);
+
+	await window.locator(".message-timeline").evaluate((timeline) => {
+		timeline.scrollTop = timeline.scrollHeight;
+	});
+	await window.waitForTimeout(150);
+	expect((await geometry(window)).dist, "after go-bottom viewport should be at the physical bottom").toBeLessThanOrEqual(2);
 
 	await dispatchCollapsedSelectionScroll(window);
 	await expect(bottomButton(window), "a plain click overlapping layout scroll must not show the go-bottom button").toHaveCount(0);
 
-	// 输入栏兄弟增高只会压缩 timeline viewport，不改变消息 content 高度。旧引擎只观察
-	// contentRef，因此 clientHeight 变小后 scrollTop 留在旧值，视觉上脱离吸底。
 	const composerResize = await resizeComposerSibling(window, 72);
 	expect(composerResize.after.clientHeight, "composer growth must shrink the timeline viewport").toBeLessThan(composerResize.before.clientHeight);
 	expect(Math.abs(composerResize.after.scrollHeight - composerResize.before.scrollHeight), "the regression requires unchanged message content height").toBeLessThanOrEqual(2);
 	expect(composerResize.after.dist, "viewport-only resize must stay physically pinned to the bottom").toBeLessThanOrEqual(2);
 	expect(composerResize.buttonVisible, "viewport-only resize must not escape follow mode").toBe(false);
 
-	// ── 活动 run 内容收缩（clamp scrollTop 上移）：不得误扩窗或弹出按钮 ──
 	await composer.click();
 	await composer.fill("SLOW THINK TOOL 活动运行中的收缩回归");
 	await window.keyboard.press("Enter");
-	await expect(window.getByRole("button", { name: "停止" })).toBeVisible({ timeout: 10_000 });
-	await expect(window.locator(".message-timeline")).toContainText("Mock 回复：「SLOW THINK TOOL 活动运行中的收缩回归」", {
-		timeout: 10_000,
-	});
-	// 再排一个慢速 steer，把同一活动周期延长到足以覆盖动态几何搜索；
-	// 后续两处「停止」断言确保收缩不是在 run 已结束后才发生。
-	await composer.click();
-	await composer.fill("SLOW 收缩探针后的同一运行延续");
-	await window.keyboard.press("Enter");
-	const activeFitted = await fitNearTopBottom(app, window);
-	await expect(window.getByRole("button", { name: "停止" })).toBeVisible();
-	expect(activeFitted.maxTop).toBeLessThan(activeFitted.expandThreshold);
+	await expect(window.getByRole("button", { name: "停止", exact: true }).first()).toBeVisible({ timeout: 10_000 });
+	await expect(window.locator(".message-timeline")).toContainText("Mock 回复：「SLOW THINK TOOL 活动运行中的收缩回归」", { timeout: 10_000 });
 	await pulseShrink(window, 180);
-	await expect(window.getByRole("button", { name: "停止" })).toBeVisible();
-	expect(await window.locator(".turn-row").count(), "active shrink clamp must not re-expand the window").toBe(3);
-	await expect(bottomButton(window), "active shrink clamp must not re-show the go-bottom button").toHaveCount(0);
-	const afterShrink = await geometry(window);
-	expect(afterShrink.dist, "viewport stays at the bottom after active shrink").toBeLessThanOrEqual(2);
+	await expect(window.getByRole("button", { name: "停止", exact: true }).first()).toBeVisible();
+	// 本条只有 4 轮，窗口轮数（3 与 4）区分不出「是否误扩」；clamp 误判的可见后果是脱离底部/弹按钮，只断这两条。
+	expect((await geometry(window)).dist, "active shrink clamp must stay pinned to the bottom").toBeLessThanOrEqual(2);
+	await expect(bottomButton(window), "active shrink clamp must not escape follow").toHaveCount(0);
 
-	// 流式弹簧滞后 ~36px 时，1px 触控板抖动不得逃逸（commit 56dc1d90 回归）。
 	const jitter = await onePixelNudgeDuringLag(window, 36);
 	expect(jitter.buttonVisible, "1px up-nudge during stream lag must not escape follow").toBe(false);
-	await expect(window.getByRole("button", { name: "停止" })).toBeVisible();
-
-	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", {
-		timeout: 15_000,
-	});
-	// 等 live→settled 交接收束，再验证明确的历史浏览手势。
+	await expect(window.getByRole("button", { name: "停止", exact: true }).first()).toBeVisible();
+	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", { timeout: 15_000 });
 	await window.waitForTimeout(400);
-	expect(await window.locator(".turn-row").count(), "live-to-settled handoff must keep the tail window").toBe(3);
+	expect((await geometry(window)).dist, "live-to-settled handoff must stay pinned to the bottom").toBeLessThanOrEqual(2);
 	await expect(bottomButton(window), "live-to-settled handoff must keep following").toHaveCount(0);
-
-	// ── 真实用户上滚读历史：渐进扩窗仍工作 ──
-	// 先等自动收起（1.5s tick + 320ms + 折叠动画）与 settle 定位跑完：折叠会让
-	// 内容回落到 3 轮高度，若此时视口不可滚动（maxTop=0），上滚没有任何位移、
-	// 扩窗断言失去意义。重新适配几何，保证上滚前内容确实溢出视口。
-	await window.waitForTimeout(2600);
-	await fitNearTopBottom(app, window);
-	await wheel(window, -160, 20, 160);
-	expect(await window.locator(".turn-row").count(), "continuous real up-scroll must cross more than one render-window cohort").toBeGreaterThan(6);
-	await expect(bottomButton(window)).toHaveCount(1);
-
-	// ── 按钮回底必须原子收回 3 轮，不得被收缩 clamp 重新扩回 ──
-	await bottomButton(window).click();
-	await expect(bottomButton(window)).toHaveCount(0);
-	await window.waitForTimeout(400);
-	expect(await window.locator(".turn-row").count(), "go-bottom must remain at 3 turns across later scroll events").toBe(3);
-	await expect.poll(async () => Math.abs((await geometry(window)).dist), { timeout: 1_200 }).toBeLessThanOrEqual(2);
-
-	// ── 回底后再次上滚仍须上报新的 up 意图；方向去重不能吞掉新浏览周期 ──
-	const secondUpResult = await wheel(window, -160, 20, 160);
-	const secondUpButtons = await bottomButton(window).count();
-	expect(await window.locator(".turn-row").count(), `a second up-scroll after go-bottom must cross multiple cohorts; geometry=${JSON.stringify(secondUpResult)} buttons=${secondUpButtons}`).toBeGreaterThan(6);
-	await expect(bottomButton(window)).toHaveCount(1);
-
-	// ── 用户下滚回底部：重锁 + 窗口收回 3 轮 + 按钮消失 ──
-	await wheel(window, 160, 20, 160);
-	await window.waitForTimeout(200);
-	await expect(bottomButton(window)).toHaveCount(0);
-	const back = await geometry(window);
-	expect(back.dist, "after scrolling down to the bottom viewport must be at the physical bottom").toBeLessThanOrEqual(2);
-	expect(await window.locator(".turn-row").count(), "re-lock must reset the window to 3 turns").toBe(3);
-
-	// ── 已到底后继续下滑（无位移）：不得掉开 / 弹出按钮 ──
-	await wheel(window, 160, 6, 160);
-	await window.waitForTimeout(150);
-	await expect(bottomButton(window)).toHaveCount(0);
-	expect(await window.locator(".turn-row").count()).toBe(3);
 });
