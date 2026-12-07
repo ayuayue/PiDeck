@@ -19,10 +19,10 @@ import { countUserTurns } from "./turnRenderWindow";
  *  过去传 3：用户点一次只多一屏不到，观感等于「按钮没反应」（2026-11 真机反馈）。 */
 export const HISTORY_TURN_PAGE_SIZE = 10;
 
-/** 滚动到顶自动翻页的单页轮数：仍取 3。
+/** 滚动到顶自动翻页的单页轮数：取 6（原来 3 轮滚两次才抵一次）。
  *  滚动触发是连续事件，一次多要 10 轮会让视口被顶出很远，反而像「跳了一下」。
  *  按钮是单次明确意图，只有它用 10。 */
-export const HISTORY_SCROLL_TURN_PAGE_SIZE = 3;
+export const HISTORY_SCROLL_TURN_PAGE_SIZE = 6;
 
 /** 跳转补页（backfill）的单页轮数：取 host 上限，一次给足 10 轮。
  *
