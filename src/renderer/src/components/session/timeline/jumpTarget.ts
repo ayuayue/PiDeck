@@ -218,7 +218,9 @@ export function resolveJumpScrollTarget(element: HTMLElement): HTMLElement {
 	});
 	if (anchor === "element") return element;
 	// closest 的默认泛型返回 Element：这里限定到 HTMLElement（轮次行/用户气泡都是 HTMLElement）
-	return element.closest<HTMLElement>(".turn-row, .user-turn") ?? element;
+	// 落位优先对齐「用户提问行」：turn-row 往往把前置上下文/执行过程包在里面，
+	// 对齐 turn-row 顶部会让提问行落在视口下方（2026-12 e2e 实测偏 349px）。
+	return element.closest<HTMLElement>(".user-turn") ?? element.closest<HTMLElement>(".turn-row") ?? element;
 }
 
 /**

@@ -246,7 +246,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			if (sendScrollRef.current.isAnimating) return;
 			// 从历史浏览回到跟随时，先同步关闭旧浏览事务；不能等 autoScroll effect，
 			// 否则同一帧内的扩窗 rAF 或迟到分页仍可覆盖这次重锁。
-			if (following && !autoScrollRef.current) invalidateHistoryBrowsing();
+			if (following && !autoScrollRef.current && !browsePinRef.current) invalidateHistoryBrowsing();
 			autoScrollRef.current = following;
 			setAutoScroll(following);
 			setShowScrollToBottom(!following);

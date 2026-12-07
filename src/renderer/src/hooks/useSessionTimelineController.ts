@@ -518,7 +518,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// 把刚排上的扩窗清空、窗口压回 3 轮，目标轮永远挂不上——「吐 token 时点刻度没反应」。
 	useEffect(() => {
 		// pendingJump 存在时不清预算：跳转靠分批扩窗把目标轮挂出来，清了就永远挂不出来。
-		if (shouldResetExpandBudget(autoScroll, Boolean(pendingJumpRef.current))) {
+		// 有浏览钉也算「跳转在途」：命中目标后 setPendingJump(undefined) 与 settle 收敛之间
+		// 仍有窗口，若此时因流式贴底把窗口压回 3 轮，目标行会被卸载、收敛再也量不到漂移。
+		if (shouldResetExpandBudget(autoScroll, Boolean(pendingJumpRef.current) || Boolean(browsePinRef.current))) {
 			pendingExpandTurnsRef.current = 0;
 			browsePinRef.current = null;
 			pinnedRowElRef.current = null;
