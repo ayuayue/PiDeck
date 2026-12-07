@@ -10,7 +10,12 @@
  * 也就是说：向上一步时，虚拟列表把总高度从 5000 估成 3501（少 1499），浏览器随即把
  * scrollTop clamp 到 2766，用户看到的就是「视角被往回拽一屏」。残差换算成判据是 1499px（上限 2px）。
  *
- * 2026-12-07 第二轮进展：把「未测量行的估值」从固定 900px 改成「已测量高度的中位数」
+ * 2026-12-07 第三轮关键发现：**只改 scrollTop 等于「内容自己动了」**。引擎据此判定仍在贴底，
+ * 随后把人吸到底部——之前那个 440px 的「跳」正是这么来的（1976 = 2711 - 735，正好是新底部）。
+ * 真机滚轮是先派发 wheel（引擎判定「用户在动」并脱离吸底）再产生位移，所以 stepBy 现在先 dispatch
+ * 一个 wheel 再设 scrollTop。补上这一步之后，残差从 440px 降到 79px，
+ * 剩下的就是「插入的 80px 没被补偿」。
+ * * 2026-12-07 第二轮进展：把「未测量行的估值」从固定 900px 改成「已测量高度的中位数」
  * （VirtualRunList 的 readEstimate），残差从 710px 降到 80px，方向也变了：不再是内容缩水，
  * 而是插入的历史没被完全补偿。剩下的 80px 还要接着查，所以这两条仍然 fixme。
  *
@@ -87,6 +92,13 @@ async function stepBy(window: import("@playwright/test").Page, timeline: import(
 	const before = await geometry(timeline);
 	const rowsBefore = await rowsInView(timeline);
 	const target = Math.max(0, Math.min(before.height - before.view, before.top + delta));
+	// 真机滚轮是先派发 wheel（引擎据此判定「用户在动」并脱离吸底），再产生滚动位移。
+	// 只改 scrollTop 等于「内容自己动了」，引擎会当成仍在贴底，随后把你吸到底部——
+	// 之前的 440px「跳跃」就是这么来的（1976 = 2711 - 735，正好是新底部）。
+	await timeline.evaluate((node, step) => {
+		node.dispatchEvent(new WheelEvent("wheel", { deltaY: step, bubbles: true, cancelable: true }));
+	}, delta);
+	await window.waitForTimeout(16);
 	await timeline.evaluate((node, next) => {
 		node.scrollTop = next;
 	}, target);
@@ -190,6 +202,13 @@ test.fixme("从最下面一路翻到最上面：逐页补历史，视角平滑�
 	await window.waitForTimeout(1500);
 
 	// 打开时贴底：先确认在最下面。
+	// 打开应用内的 prepend 补偿日志，看第几步被谁改了 scrollTop。
+	await window.evaluate(() => {
+		(window as unknown as { __PIDECK_PREPEND_DEBUG__?: boolean }).__PIDECK_PREPEND_DEBUG__ = true;
+	});
+	window.on("console", (message) => {
+		if (message.text().includes("prepend-compensation")) console.log("[prepend] " + message.text());
+	});
 	const start = await geometry(timeline);
 	expect(start.dist, "打开会话应当贴底").toBeLessThanOrEqual(2);
 
