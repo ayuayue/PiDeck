@@ -1,0 +1,200 @@
+/**
+ * 两条用例目前**挂着不跑**（test.fixme）。原因写在下面，别当成已经修好：
+ *
+ * 用户 2026-12-07：「滑动条不能跳转，只能平滑跟随我视角移动，才算正常。」
+ * 实测（400 轮种子，从底部向上滚第一步）：
+ *
+ *   before top=4265 height=5000 → 设 top=3604 → 实际 top=2766 height=3501
+ *   DOM 里 article.user-turn 只有 4 行，height 是虚拟列表的估算值
+ *
+ * 也就是说：向上一步时，虚拟列表把总高度从 5000 估成 3501（少 1499），浏览器随即把
+ * scrollTop clamp 到 2766，用户看到的就是「视角被往回拽一屏」。残差换算成判据是 1499px（上限 2px）。
+ *
+ * 已经排除的猜想（都试过、都无效，改动已回退，没有留在代码里）：
+ *  - 历史窗口裁剪（boundHistoryWindow 的条数上限）：放宽到 4 倍仍然 1499；
+ *  - 浏览钉补偿基准（用落地时刻的 scrollTop 代替补页发出时的）：仍然 1499；
+ *  - 跟随→浏览切换时窗口轮数回落（effectiveWindowTurns 取 max）：仍然 1499。
+ *
+ * 剩下的方向是「虚拟列表估算高度在跨窗口时不稳定」，属于 VirtualRunList 的测量缓存问题，
+ * 改动面比本 PR 其它部分大，单独一轮处理。挂上 fixme 是为了不让它伪装成绿。
+ */
+import { test, expect } from "./mock-pi-fixture";
+import { makeSeedProject } from "./open-session";
+
+/**
+ * 来回翻整条时间线，按用户 2026-12-07 的原话立判据：
+ *
+ * 「从最上面一路翻到最下面」「从最下面一路翻到最上面」「都要测试」
+ * 「滑动条不能跳转，只能平滑跟随我视角移动，才算正常」。
+ *
+ * 所以两条用例各做一件事：
+ * - 一路翻到底 / 一路翻到顶：每一步都拿「该停在哪」和「实际停在哪」比对；
+ * - 平滑判据：视口里已经画出来的行，屏幕位移必须正好等于我滚的那一段（Δ屏移 + Δ滚移 ≈ 0，容差 2px）。
+ *   内容变长（补页）只该出现在两端之外，不许把正在读的行挪走——挪了就是「跳」。
+ *
+ * 不点任何「加载更多」按钮：用户要的是自动加载，按钮只是兜底。
+ *
+ * 注意：e2e 跑的是 out/ 里的构建产物，改完 src 必须先 npm run build:fast。
+ */
+const project = makeSeedProject("scroll-sweep");
+const ROUNDS = 400;
+const entries: unknown[] = [{ type: "session", version: 3, id: "header", parentId: null, name: "scroll sweep", cwd: project.path, timestamp: "2026-12-05T00:00:00.000Z" }];
+let parent = "header";
+let seq = 0;
+for (let i = 1; i <= ROUNDS; i += 1) {
+	seq += 1;
+	const uid = "u" + seq;
+	entries.push({ type: "message", id: uid, parentId: parent, timestamp: new Date(Date.UTC(2026, 11, 5, 10, 0, i * 20)).toISOString(), message: { role: "user", content: [{ type: "text", text: "第 " + i + " 问：继续" }] } });
+	seq += 1;
+	const aid = "a" + seq;
+	entries.push({ type: "message", id: aid, parentId: uid, timestamp: new Date(Date.UTC(2026, 11, 5, 10, 0, i * 20 + 5)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "第 " + i + " 轮回答\n" + "line\n".repeat(2) }], stopReason: "stop" } });
+	parent = aid;
+}
+
+test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", standbyRuntimeEnabled: false } });
+
+/** 视口内每一问：序号 + 相对视口纵坐标。 */
+const rowsInView = (timeline: import("@playwright/test").Locator) =>
+	timeline.evaluate((node) => {
+		const view = node.getBoundingClientRect();
+		const rows: Array<{ top: number; value: number }> = [];
+		for (const row of Array.from(node.querySelectorAll("article.user-turn"))) {
+			const box = row.getBoundingClientRect();
+			if (box.height <= 0 || box.bottom <= view.top + 1 || box.top >= view.bottom - 1) continue;
+			const match = /第\s*(\d+)\s*问/.exec((row.textContent ?? "").replace(/\s+/g, " "));
+			if (match) rows.push({ top: Math.round(box.top - view.top), value: Number(match[1]) });
+		}
+		return rows;
+	});
+
+const geometry = (timeline: import("@playwright/test").Locator) =>
+	timeline.evaluate((node) => ({
+		top: node.scrollTop,
+		height: node.scrollHeight,
+		view: node.clientHeight,
+		dist: node.scrollHeight - node.scrollTop - node.clientHeight,
+	}));
+
+/**
+ * 走一步：把视口按 delta 移动（负数向上），然后核对平滑判据。
+ * 返回这一步是否发生了「内容变长」（补页），供用例判断有没有必要继续。
+ */
+async function stepBy(window: import("@playwright/test").Page, timeline: import("@playwright/test").Locator, delta: number, tag: string) {
+	const before = await geometry(timeline);
+	const rowsBefore = await rowsInView(timeline);
+	const target = Math.max(0, Math.min(before.height - before.view, before.top + delta));
+	await timeline.evaluate((node, next) => {
+		node.scrollTop = next;
+	}, target);
+	// 逐步采样：看清补页与补偿各自发生在哪一帧。
+	const trace: string[] = [];
+	for (let tick = 0; tick < 6; tick += 1) {
+		const sample = await timeline.evaluate((node) => ({ top: Math.round(node.scrollTop), height: Math.round(node.scrollHeight), turns: node.querySelectorAll("article.user-turn").length }));
+		trace.push(sample.top + "/" + sample.height + "/" + sample.turns);
+		await window.waitForTimeout(tick === 0 ? 0 : 40);
+	}
+	const after = await geometry(timeline);
+	if (process.env.PIDECK_TRACE_SCROLL === "1") console.log("[trace] " + tag + " before=" + Math.round(before.top) + "/" + Math.round(before.height) + " target=" + target + " samples=" + trace.join(" "));
+	const rowsAfter = await rowsInView(timeline);
+	const afterTopByTurn = new Map(rowsAfter.map((row) => [row.value, row.top]));
+	let worst = 0;
+	for (const row of rowsBefore) {
+		const later = afterTopByTurn.get(row.value);
+		if (later === undefined) continue;
+		worst = Math.max(worst, Math.abs(later - row.top + (after.top - before.top)));
+	}
+	expect(worst, tag + "：这一步正在读的行被挪了 " + worst + "px（上限 2px），滚移 " + Math.round(after.top - before.top)).toBeLessThanOrEqual(2);
+	return { grew: after.height > before.height + 4, reached: after.dist <= 2 || after.top <= 0 };
+}
+
+test.setTimeout(300_000);
+
+test.fixme("从最上面一路翻到最下面：自动补页，视角平滑跟随", async ({ window }) => {
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 60_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
+	await expect(projectRow).toBeVisible({ timeout: 20_000 });
+	const sessionButton = window.getByRole("button", { name: /^scroll sweep/ }).first();
+	if (!(await sessionButton.isVisible().catch(() => false))) await projectRow.click();
+	await sessionButton.click();
+	const timeline = window.locator(".message-timeline").first();
+	await expect(timeline).toBeVisible({ timeout: 60_000 });
+	await window.waitForTimeout(1500);
+
+	// 先到最上面：这一路是向上补页，可到达第一问。
+	await timeline.evaluate((node) => {
+		node.scrollTop = 0;
+	});
+	await window.waitForTimeout(1200);
+	// 一路往上翻，直到第一问出现在视口里。每翻一屏历史就会补进来一页，
+	// 所以「到顶」的判据是看到第 1 问，不是 scrollTop 归零（补页会把它推上去）。
+	let sawFirst = false;
+	for (let step = 0; step < 400; step += 1) {
+		const rows = await rowsInView(timeline);
+		if (rows.length && Math.min(...rows.map((row) => row.value)) === 1) {
+			sawFirst = true;
+			break;
+		}
+		await timeline.evaluate((node) => {
+			node.scrollTop = Math.max(0, node.scrollTop - node.clientHeight * 1.5);
+		});
+		await window.waitForTimeout(120);
+	}
+	expect(sawFirst, "应该能一路翻到最上面（第一问）").toBe(true);
+	await timeline.evaluate((node) => {
+		node.scrollTop = 0;
+	});
+	await window.waitForTimeout(400);
+
+	// 再从最上面一路翻到最下面，全程不点按钮。
+	const callsBefore = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
+	let steps = 0;
+	let grewSteps = 0;
+	for (; steps < 400; steps += 1) {
+		const now = await geometry(timeline);
+		if (now.dist <= 2) break;
+		const outcome = await stepBy(window, timeline, now.view * 0.9, "向下第 " + steps + " 步");
+		if (outcome.grew) grewSteps += 1;
+	}
+	const bottom = await geometry(timeline);
+	expect(bottom.dist, "应该一路翻到最下面，实际还剩 " + Math.round(bottom.dist) + "px（翻了 " + steps + " 步）").toBeLessThanOrEqual(2);
+	const lastRows = await rowsInView(timeline);
+	expect(Math.max(...lastRows.map((row) => row.value)), "最下面应能看到最后一问").toBe(ROUNDS);
+	await expect(window.locator('[data-testid="timeline-load-newer"]'), "翻到底后兜底按钮不该再出现（已经自动补到最新）").toHaveCount(0);
+	const callsAfter = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
+	console.log("[sweep] down steps=" + steps + " grew=" + grewSteps + " scrollCalls=+" + (callsAfter - callsBefore));
+	expect(callsAfter, "滚动回调应当被调用过（没调用说明 onScroll 没接上）").toBeGreaterThan(callsBefore);
+	expect(grewSteps, "向下翻的过程中应至少补进一页，实际 0 次——说明还在等用户点按钮").toBeGreaterThan(0);
+});
+
+test.fixme("从最下面一路翻到最上面：逐页补历史，视角平滑跟随", async ({ window }) => {
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 60_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
+	await expect(projectRow).toBeVisible({ timeout: 20_000 });
+	const sessionButton = window.getByRole("button", { name: /^scroll sweep/ }).first();
+	if (!(await sessionButton.isVisible().catch(() => false))) await projectRow.click();
+	await sessionButton.click();
+	const timeline = window.locator(".message-timeline").first();
+	await expect(timeline).toBeVisible({ timeout: 60_000 });
+	await window.waitForTimeout(1500);
+
+	// 打开时贴底：先确认在最下面。
+	const start = await geometry(timeline);
+	expect(start.dist, "打开会话应当贴底").toBeLessThanOrEqual(2);
+
+	let steps = 0;
+	let grewSteps = 0;
+	for (; steps < 400; steps += 1) {
+		const now = await geometry(timeline);
+		if (now.top <= 2) break;
+		const outcome = await stepBy(window, timeline, -now.view * 0.9, "向上第 " + steps + " 步");
+		if (outcome.grew) grewSteps += 1;
+	}
+	const top = await geometry(timeline);
+	expect(top.top, "应该一路翻到最上面，实际距顶 " + Math.round(top.top) + "px（翻了 " + steps + " 步）").toBeLessThanOrEqual(2);
+	const rows = await rowsInView(timeline);
+	expect(Math.min(...rows.map((row) => row.value)), "最上面应能看到第一问").toBe(1);
+	console.log("[sweep] up steps=" + steps + " grew=" + grewSteps);
+	expect(grewSteps, "向上翻的过程中应至少补进一页历史").toBeGreaterThan(0);
+});
