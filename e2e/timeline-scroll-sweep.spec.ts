@@ -10,6 +10,10 @@
  * 也就是说：向上一步时，虚拟列表把总高度从 5000 估成 3501（少 1499），浏览器随即把
  * scrollTop clamp 到 2766，用户看到的就是「视角被往回拽一屏」。残差换算成判据是 1499px（上限 2px）。
  *
+ * 2026-12-07 第二轮进展：把「未测量行的估值」从固定 900px 改成「已测量高度的中位数」
+ * （VirtualRunList 的 readEstimate），残差从 710px 降到 80px，方向也变了：不再是内容缩水，
+ * 而是插入的历史没被完全补偿。剩下的 80px 还要接着查，所以这两条仍然 fixme。
+ *
  * 已经排除的猜想（都试过、都无效，改动已回退，没有留在代码里）：
  *  - 历史窗口裁剪（boundHistoryWindow 的条数上限）：放宽到 4 倍仍然 1499；
  *  - 浏览钉补偿基准（用落地时刻的 scrollTop 代替补页发出时的）：仍然 1499；
@@ -89,12 +93,18 @@ async function stepBy(window: import("@playwright/test").Page, timeline: import(
 	// 逐步采样：看清补页与补偿各自发生在哪一帧。
 	const trace: string[] = [];
 	for (let tick = 0; tick < 6; tick += 1) {
-		const sample = await timeline.evaluate((node) => ({ top: Math.round(node.scrollTop), height: Math.round(node.scrollHeight), turns: node.querySelectorAll("article.user-turn").length }));
-		trace.push(sample.top + "/" + sample.height + "/" + sample.turns);
+		const sample = await timeline.evaluate((node) => ({
+			top: Math.round(node.scrollTop),
+			height: Math.round(node.scrollHeight),
+			turns: node.querySelectorAll("article.user-turn").length,
+			firstId: (node.querySelector("article.user-turn")?.getAttribute("data-run-id") ?? "-").slice(-6),
+			lastId: (Array.from(node.querySelectorAll("article.user-turn")).at(-1)?.getAttribute("data-run-id") ?? "-").slice(-6),
+		}));
+		trace.push(sample.top + "/" + sample.height + "/" + sample.turns + "/" + sample.firstId + "/" + sample.lastId);
 		await window.waitForTimeout(tick === 0 ? 0 : 40);
 	}
 	const after = await geometry(timeline);
-	if (process.env.PIDECK_TRACE_SCROLL === "1") console.log("[trace] " + tag + " before=" + Math.round(before.top) + "/" + Math.round(before.height) + " target=" + target + " samples=" + trace.join(" "));
+	if (process.env.PIDECK_TRACE_SCROLL === "1") console.log("[trace] " + tag + " before=" + Math.round(before.top) + "/" + Math.round(before.height) + "/" + (await timeline.evaluate((n) => n.querySelectorAll("article.user-turn").length)) + " target=" + target + " samples=" + trace.join(" "));
 	const rowsAfter = await rowsInView(timeline);
 	const afterTopByTurn = new Map(rowsAfter.map((row) => [row.value, row.top]));
 	let worst = 0;
@@ -150,10 +160,10 @@ test.fixme("从最上面一路翻到最下面：自动补页，视角平滑跟�
 	const callsBefore = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
 	let steps = 0;
 	let grewSteps = 0;
-	for (; steps < 400; steps += 1) {
+	for (; steps < 2000; steps += 1) {
 		const now = await geometry(timeline);
 		if (now.dist <= 2) break;
-		const outcome = await stepBy(window, timeline, now.view * 0.9, "向下第 " + steps + " 步");
+		const outcome = await stepBy(window, timeline, 120, "向下第 " + steps + " 步");
 		if (outcome.grew) grewSteps += 1;
 	}
 	const bottom = await geometry(timeline);
@@ -185,10 +195,10 @@ test.fixme("从最下面一路翻到最上面：逐页补历史，视角平滑�
 
 	let steps = 0;
 	let grewSteps = 0;
-	for (; steps < 400; steps += 1) {
+	for (; steps < 2000; steps += 1) {
 		const now = await geometry(timeline);
 		if (now.top <= 2) break;
-		const outcome = await stepBy(window, timeline, -now.view * 0.9, "向上第 " + steps + " 步");
+		const outcome = await stepBy(window, timeline, -120, "向上第 " + steps + " 步");
 		if (outcome.grew) grewSteps += 1;
 	}
 	const top = await geometry(timeline);
@@ -231,7 +241,7 @@ test("向下翻到底：自动补页，每一步视角都不跳", async ({ windo
 	const callsBefore = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
 	let steps = 0;
 	let grewSteps = 0;
-	for (; steps < 400; steps += 1) {
+	for (; steps < 2000; steps += 1) {
 		const now = await geometry(timeline);
 		if (now.dist <= 2) break;
 		const outcome = await stepBy(window, timeline, now.view * 0.9, "向下第 " + steps + " 步");
