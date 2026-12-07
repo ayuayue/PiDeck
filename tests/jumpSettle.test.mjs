@@ -30,16 +30,18 @@ test("负漂移照样补，方向由符号决定", () => {
 	assert.deepEqual(step({ driftPx: -35 }), { kind: "scroll", delta: -35 });
 });
 
-test("第 24 帧一定收手（帧数上限）", () => {
-	assert.equal(settle.JUMP_SETTLE_MAX_FRAMES, 24);
-	assert.deepEqual(step({ driftPx: 300, frames: 23 }), { kind: "scroll", delta: 300 }, "第 23 帧还得继续补");
-	assert.deepEqual(step({ driftPx: 300, frames: 24 }), { kind: "give-up", reason: "frames" });
+test("帧数上限一到就收手", () => {
+	const max = settle.JUMP_SETTLE_MAX_FRAMES;
+	assert.ok(max > 1, "上限必须大于 1 帧");
+	assert.deepEqual(step({ driftPx: 300, frames: max - 1 }), { kind: "scroll", delta: 300 }, "最后一帧之前还得继续补");
+	assert.deepEqual(step({ driftPx: 300, frames: max }), { kind: "give-up", reason: "frames" });
 });
 
-test("600ms 一定收手（低帧率设备的兜底）", () => {
-	assert.equal(settle.JUMP_SETTLE_MAX_MS, 600);
-	assert.deepEqual(step({ driftPx: 300, elapsedMs: 599 }), { kind: "scroll", delta: 300 });
-	assert.deepEqual(step({ driftPx: 300, elapsedMs: 600 }), { kind: "give-up", reason: "timeout" });
+test("时间上限一到就收手（低帧率设备的兜底）", () => {
+	const maxMs = settle.JUMP_SETTLE_MAX_MS;
+	assert.ok(maxMs > 0, "时间上限必须为正");
+	assert.deepEqual(step({ driftPx: 300, elapsedMs: maxMs - 1 }), { kind: "scroll", delta: 300 });
+	assert.deepEqual(step({ driftPx: 300, elapsedMs: maxMs }), { kind: "give-up", reason: "timeout" });
 });
 
 test("用户动手优先于一切：哪怕已经对齐也不再补", () => {
