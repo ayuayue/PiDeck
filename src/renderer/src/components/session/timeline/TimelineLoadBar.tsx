@@ -21,7 +21,8 @@ export function TimelineLoadBar({ tone = "action", label, onClick, disabled = fa
 			{tone === "divider" && <span className="h-px w-8 shrink-0 bg-[var(--color-border)]" aria-hidden="true" />}
 			{tone === "loading" ? (
 				<span role="status" aria-live="polite" className="flex items-center gap-2 text-muted-foreground">
-					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
+					{/* 系统开了「减少动态效果」就不转：转圈是最容易让人不适的那类动画。 */}
+					<Loader2 className="size-3.5 animate-pideck-spin motion-reduce:animate-none" aria-hidden="true" />
 					{label}
 				</span>
 			) : (
