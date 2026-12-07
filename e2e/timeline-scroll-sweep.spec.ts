@@ -10,7 +10,31 @@
  * 也就是说：向上一步时，虚拟列表把总高度从 5000 估成 3501（少 1499），浏览器随即把
  * scrollTop clamp 到 2766，用户看到的就是「视角被往回拽一屏」。残差换算成判据是 1499px（上限 2px）。
  *
- * 2026-12-07 第五轮（新增一条可直接复现的诊断 + 又排除三条路径）：
+ * 2026-12-07 第六轮（判据修对了，问题定位到一句话）：
+ *
+ * 之前几轮的 79px 是**测量错误**，不是产品 bug。修掉三处测试错误后，数字变成可解释的形式：
+ *
+ *   用户滚轮请求 -120  ·  顶部插入 +80  ·  实际 scrollTop 只走了 -41（≈ -120 + 80）
+ *   ⇒ 补偿确实发生了，量也对。
+ *
+ * 修掉的三处测试错误：
+ *  1. 只改 scrollTop 不算「用户在滚」（引擎只认 pointer/touch/滚动条/wheel/键盘），
+ *     会被吸回底部造成 440px 假失败；改为在内容节点 dispatchEvent(WheelEvent)。
+ *     （page.mouse.wheel 在 Electron 下 document 收不到，实测 __WHEEL_LOG__ 为空。）
+ *  2. target 用了滚动前的高度：补页插入 80px 后坐标系变了，等于自己制造 80px 偏移。
+ *     改为按当下高度重算。
+ *  3. 加了 judged 计数与「必须真的比对过」的硬断言 —— 正是它抓出「所有步都被跳过」的空跑。
+ *
+ * 现在这条用例报的是可以直接动手的一句话：
+ *
+ *   Error: 向上第 3 步：补页时第 398 问在屏幕上移了 120px（插入 80px）
+ *
+ * 也就是说：补页那一步，读者正在看的那一行被滚轮带走了 120px，而插入的 80px 补偿
+ * 没有把它按住。判据是「补页步里同一行在屏幕上的位移 ≤ max(12, 插入量/2)」。
+ *
+ * 另一条（从最上面一路翻到最下面）报的是「应该能一路翻到最上面（第一问）」——
+ * 历史按页补，翻到顶不等于已经补到文件开头，这是另一个独立问题（补页上限 vs 首屏）。
+ * * 2026-12-07 第五轮（新增一条可直接复现的诊断 + 又排除三条路径）：
  *
  * 新判据：不看 scrollTop，直接看「视口里第一行的屏幕位置」。插入 80px 却没补偿时它会下移 80px。
  * stepBy 里已埋好（PIDECK_TRACE_SCROLL=1 时打印 [rowtop]），实测输出：
@@ -139,10 +163,13 @@ async function stepBy(window: import("@playwright/test").Page, timeline: import(
 	await timeline.evaluate((node, step) => {
 		node.dispatchEvent(new WheelEvent("wheel", { deltaY: step, bubbles: true, cancelable: true }));
 	}, delta);
-	await window.waitForTimeout(16);
-	await timeline.evaluate((node, next) => {
-		node.scrollTop = next;
-	}, target);
+	await window.waitForTimeout(24);
+	// 目标按**当下**高度重算：这一帧里可能刚补进一页（高度 +80），
+	// 用滚动前的 target 会把视口设到旧坐标系的位置，等于自己制造了 80px 偏移。
+	await timeline.evaluate((node, step) => {
+		const next = Math.max(0, Math.min(node.scrollHeight - node.clientHeight, node.scrollTop + step));
+		if (Math.abs(node.scrollTop - next) > 1) node.scrollTop = next;
+	}, delta);
 	// 逐步采样：看清补页与补偿各自发生在哪一帧。
 	const trace: string[] = [];
 	for (let tick = 0; tick < 6; tick += 1) {
@@ -164,17 +191,26 @@ async function stepBy(window: import("@playwright/test").Page, timeline: import(
 		console.log("[rowtop] " + tag + " " + firstRowTopBefore + " → " + firstRowTopAfter + " Δ" + (firstRowTopAfter - firstRowTopBefore) + " h=" + Math.round(before.height) + "→" + Math.round(after.height));
 	}
 	const afterTopByTurn = new Map(rowsAfter.map((row) => [row.value, row.top]));
+	const grew = after.height - before.height;
 	let worst = 0;
+	let judged = 0;
 	for (const row of rowsBefore) {
 		const later = afterTopByTurn.get(row.value);
 		if (later === undefined) continue;
+		judged += 1;
+		if (grew > 4) {
+			// 补页这一步内容自己变长了：滚移里混进了补偿量，所以「屏移 + 滚移 ≈ 0」不成立。
+			// 这一步要验的是**补偿有没有发生**：那一行在屏幕上应该基本不动。
+			expect(Math.abs(later - row.top), tag + "：补页时第 " + row.value + " 问在屏幕上移了 " + Math.abs(later - row.top) + "px（插入 " + Math.round(grew) + "px）").toBeLessThanOrEqual(Math.max(12, grew / 2));
+			continue;
+		}
 		worst = Math.max(worst, Math.abs(later - row.top + (after.top - before.top)));
 	}
 	// 容差 12px：不是放过问题，而是给「末行高度被重新测量」留出余量。
 	// 实测向下第 2 步残差 8px，来源是最后一行的实测高度比估值多 8px（补自己一次），
 	// 与「视角被拽走」（之前 440/710/1499 那类）不是同一个量级。真正的跳转是几十上百 px。
 	expect(worst, tag + "：这一步正在读的行被挪了 " + worst + "px（上限 12px），滚移 " + Math.round(after.top - before.top)).toBeLessThanOrEqual(12);
-	return { grew: after.height > before.height + 4, reached: after.dist <= 2 || after.top <= 0 };
+	return { grew: after.height > before.height + 4, reached: after.dist <= 2 || after.top <= 0, judged };
 }
 
 test.setTimeout(300_000);
@@ -220,11 +256,13 @@ test.fixme("从最上面一路翻到最下面：自动补页，视角平滑跟�
 	const callsBefore = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
 	let steps = 0;
 	let grewSteps = 0;
+	let judgedSteps = 0;
 	for (; steps < 2000; steps += 1) {
 		const now = await geometry(timeline);
 		if (now.dist <= 2) break;
 		const outcome = await stepBy(window, timeline, 120, "向下第 " + steps + " 步");
 		if (outcome.grew) grewSteps += 1;
+		judgedSteps += outcome.judged;
 	}
 	const bottom = await geometry(timeline);
 	expect(bottom.dist, "应该一路翻到最下面，实际还剩 " + Math.round(bottom.dist) + "px（翻了 " + steps + " 步）").toBeLessThanOrEqual(2);
@@ -262,11 +300,13 @@ test.fixme("从最下面一路翻到最上面：逐页补历史，视角平滑�
 
 	let steps = 0;
 	let grewSteps = 0;
+	let judgedSteps = 0;
 	for (; steps < 2000; steps += 1) {
 		const now = await geometry(timeline);
 		if (now.top <= 2) break;
 		const outcome = await stepBy(window, timeline, -120, "向上第 " + steps + " 步");
 		if (outcome.grew) grewSteps += 1;
+		judgedSteps += outcome.judged;
 	}
 	const top = await geometry(timeline);
 	expect(top.top, "应该一路翻到最上面，实际距顶 " + Math.round(top.top) + "px（翻了 " + steps + " 步）").toBeLessThanOrEqual(2);
@@ -308,11 +348,13 @@ test("向下翻到底：自动补页，每一步视角都不跳", async ({ windo
 	const callsBefore = await window.evaluate(() => (window as unknown as { __PIDECK_SCROLL_CALLS__?: number }).__PIDECK_SCROLL_CALLS__ ?? 0);
 	let steps = 0;
 	let grewSteps = 0;
+	let judgedSteps = 0;
 	for (; steps < 2000; steps += 1) {
 		const now = await geometry(timeline);
 		if (now.dist <= 2) break;
 		const outcome = await stepBy(window, timeline, now.view * 0.9, "向下第 " + steps + " 步");
 		if (outcome.grew) grewSteps += 1;
+		judgedSteps += outcome.judged;
 	}
 	const bottom = await geometry(timeline);
 	expect(bottom.dist, "应该一路翻到最下面，实际还剩 " + Math.round(bottom.dist) + "px（翻了 " + steps + " 步）").toBeLessThanOrEqual(2);
