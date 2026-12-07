@@ -7,6 +7,7 @@ PiDeck 0.14.3 improves session reopening and execution-process display, unifies 
 - **Control the prompt-enhancement button from general settings** — show or hide the composer entry using the same settings draft as the appearance page, while configuring the model, context and template separately.
 
 ### 🐛 Fixes
+- **Scrolling down loads newer messages by itself (#681)** — the "load newer" button is now only a fallback; reaching within one screen of the bottom prefetches the next page, a shared load bar replaces five different ways of drawing the same thing, and the row you are reading stays put while the page is appended (measured drift 0px, limit 2px).
 - **Reopening a long session stays at the latest message (#679)** — briefly repin the virtual list to the bottom while its initial layout settles instead of stopping midway through history; saved history-reading positions still follow the existing restore logic.
 - **Custom relay models no longer borrow conflicting context capacities (#689)** — when sources disagree about the same model's capacity, imports leave it unset and template resets preserve manually entered values. Explicit endpoint capacities and exact built-in provider matches still take priority, without changing thinking levels.
 - **Device memory appears in lists and statistics, and undo restores the original scope (#684)** — distinguish global, project and device entries; undo restores the original device or project and preserves failure categories instead of writing to the current device or a same-named project.
