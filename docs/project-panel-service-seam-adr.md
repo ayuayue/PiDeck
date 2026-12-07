@@ -1,6 +1,12 @@
 # 工作区面板服务缝（Phase A：契约草案 + 迁移对照）
 
-Status: **Active plan（2026-10-31 更新）**。Phase A 已落地，尚未接 UI；A0 纯 stat 修复已在工作树验证，文本令牌等契约仍待校准。并行实施与前置门禁见 [remote-project-parallel-handoff.md](remote-project-parallel-handoff.md)。
+Status: **Active plan（2026-10-31 更新）**。Phase A 已落地，尚未接 UI；A0 纯 stat 修复已在工作树验证，文本令牌等契约仍待校准。
+
+并行实施与前置门禁见 [remote-project-parallel-handoff.md](remote-project-parallel-handoff.md)。
+
+本文里的缩写先说明一次，后面直接用：
+
+- IPC（进程间通信）
 
 ## 1. 问题
 
@@ -12,7 +18,7 @@ Status: **Active plan（2026-10-31 更新）**。Phase A 已落地，尚未接 U
 | Git | `GitPanel`（1811 行，全量） | `RemoteGitPanel`（628 行，子集） |
 | 会话/终端 | ✅ 同一套 `SessionView` / `TerminalDock` | 同左（靠 `SessionLocator` 分支） |
 
-后果不是“代码多”，而是**同一事实有两个读取点**：这轮修掉的侧栏 rootStatus badge（一个读取点按 Op 信封、一个按扁平）就是这类漂移；每加一个本地面板功能，远端要再实现一遍。
+后果不是“代码多”，而是**同一事实有两个读取点**：2026-10 修掉的侧栏 rootStatus badge（一个读取点按 Op 信封、一个按扁平）就是这类漂移；每加一个本地面板功能，远端要再实现一遍。
 
 ## 2. 同类实现怎么做（静态调研，未运行）
 
@@ -50,7 +56,9 @@ Status: **Active plan（2026-10-31 更新）**。Phase A 已落地，尚未接 U
 
 - `src/renderer/src/services/projectServiceContracts.ts`：`ProjectFileService` / `ProjectGitService` 接口、能力表、`ProjectServiceError`（稳定码 + outcome）、`unwrapOp`。
 - `src/renderer/src/services/projectFileService.ts`：本机 provider（`files.*`）与远端 provider（`remoteHosts.*`，保存必须带 version；改名/删除缺省时先取 entry 令牌）。
-- `src/renderer/src/services/projectGitService.ts`：两个 provider 共用同一份读面（`git.status/historyPage/repositoryList/refs/compareRefs`）；本机写面委派 `git.*`，远端写面显式 `PROJECT_SERVICE_UNSUPPORTED`（Phase C 的令牌经纪）。
+- `src/renderer/src/services/projectGitService.ts`：两个 provider 共用同一份读面
+  （`git.status/historyPage/repositoryList/refs/compareRefs`）；本机写面委派 `git.*`，
+  远端写面显式 `PROJECT_SERVICE_UNSUPPORTED`（Phase C 的令牌经纪）。
 - `src/renderer/src/services/projectServices.ts`：`createProjectServices(project, api)` —— **UI 唯一允许判断位置的地方**；能力表区分本机/远端。
 - `src/renderer/src/hooks/useProjectServices.ts`：Phase B 起面板使用的 React 入口（当前无人调用）。
 - `tests/projectServiceSeam.test.mjs`：8 条行为测试（读面同通道、远端写带 version、entry 令牌复用、系统打开 unsupported、Git 读统一、远端 Git 写 unsupported、能力表）。
@@ -63,7 +71,7 @@ Status: **Active plan（2026-10-31 更新）**。Phase A 已落地，尚未接 U
 - 待处理：文本保存缺 version 时误取 entry token；旧 `projectServiceSeam` 用例还要求这种行为。两张令牌表不兼容，按并行交接 T 同步纠正实现和错误旧预期，补真实边界测试并说明覆盖变化；无需仅因修改旧用例另行确认，验证通过后再接文本写 UI。
 - 待处理：当前删除等 provider 丢弃写入收据，能力表是静态值，`refresh` 仍读缓存 status。复用 `shared/projectCapabilities.ts` 的已有纯判定，补项目事实与动作能力，不新建第二事实 owner。
 - 公共 stat 当前有远端失败折为不存在的行为，接 UI 前须明确错误契约；A0 不代表全部读写语义已就绪。
-- §5 是目标 parity 与 Phase A 历史交付对照，不能据其勾选认定上述待处理项已经完成。§6 的 B/C 先过并行交接的 S/T 门禁。
+- §5 是目标 parity 与 Phase A 历史交付对照，不能据其勾选认定第 4.1 节列的待处理项已经完成。§6 的 B/C 先过并行交接的 S/T 门禁。
 
 ## 5. Parity 矩阵
 
@@ -86,16 +94,21 @@ Status: **Active plan（2026-10-31 更新）**。Phase A 已落地，尚未接 U
 ## 6. 迁移计划（每步可独立回滚）
 
 **Phase B（文件抽屉，3–5 天）**
+
 1. `FileTree` 与 `RemoteProjectPanel` 的数据入口改为 `useProjectServices(project).files`；删除远端专用读 hooks 的重复实现（保留上传限制、回收站、能力提示等 UI 差异）。
 2. 组件只读 `capabilities.files` 决定“系统打开/内容搜索/降级提示”等差异，不再 `isRemoteProject` 分支。
 3. 门禁：`npm test`（相关）、文件管理 e2e、内容搜索 e2e、`RemoteProjectPanel ≤ 440 行` 保持。
 
 **Phase C（Git 面板，5–8 天）**
+
 1. `RemoteGitPanel` 并回 `GitPanel`，用 `capabilities.git` 控制 Worktree/图谱/同步等不可用项（置灰 + 说明，不是隐藏实现）。
-2. 远端写面在 provider 内实现令牌经纪：`remoteSnapshot` 取 `mutationToken/commitToken/...` → 对应 `mutateRemoteIndex/commitRemote/discardRemote/fetchRemote/...`；`outcome=unknown` 只读回核对、绝不重放。
+2. 远端写面在 provider 内实现令牌经纪：`remoteSnapshot` 取 `mutationToken/commitToken/...`
+   → 对应 `mutateRemoteIndex/commitRemote/discardRemote/fetchRemote/...`；
+   `outcome=unknown` 只读回核对、绝不重放。
 3. 门禁：G1–G5e e2e 与 parity 用例验证当前契约；过时预期可同步更新，保留仍有效的行为与安全覆盖，不为消红弱化验证。
 
 **Phase D（契约完整性）**
+
 - 契约完整性：为 `ProjectFileService/ProjectGitService` 建方法清单，两个 provider 必须实现或显式 unsupported；缺一个单测红。
 - 把 §5 矩阵变成测试数据，防“本地加了功能、远端忘了”。
 - 其中方法/能力一致性与结果语义检查前移到 S、B/C 各片门禁，不能等所有 UI 接完才验证。
