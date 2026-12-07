@@ -172,15 +172,9 @@ export function planRailTicks<T>(items: readonly T[], availableHeight: number): 
 	};
 }
 
-export type OutlineRailItem = {
-	id: string;
-	role: string;
-	title: string;
-	time: string;
-	entryId?: string;
-	pending?: boolean;
-	persistedTimestamp?: number;
-};
+/** 类型与 railKeyOf 搬到了 outlineRailKeys（打断与 dateMatch 的循环依赖），这里再导出保持既有引用不变。 */
+import { railKeyOf, type OutlineRailItem } from "./outlineRailKeys";
+export { railKeyOf, type OutlineRailItem };
 
 /**
  * 合并「已加载消息大纲」与「索引目录」（计划 §6 S4）。
@@ -221,9 +215,7 @@ export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory
  * 用 `entryId ?? id` 当键时两条被判同一条，少一条刻度。少比多难发现：多了看得见，少要数。
  * 加空间前缀后两个空间永不相等。判据：tests/outlineRailDuplicate.test.mjs。
  */
-export function railKeyOf(item: { entryId?: string; id: string }): string {
-	return item.entryId ? "e:" + item.entryId : "m:" + item.id;
-}
+
 export function mergeOutlineRailItems(
 	loaded: readonly OutlineRailItem[],
 	directory: readonly (OutlineDirectoryIdentity & {

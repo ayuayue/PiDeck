@@ -33,10 +33,29 @@ export type OutlineItem = {
  * 无提问的后台唤醒回合（groupToolMessages 的 hasFinishedTurnInRun）同样不再单独成刻度：
  * 定位轴回答的是「用户问过什么」，没有提问就没有落点。
  */
+/**
+ * 纯斜杠命令不是提问：`/goal`、`/goal resume`、`/compact` 只有指令、没有正文，
+ * 却各占一根刻度——真机 2026-12-07 截图里 311~318 连续 8 根全是 `/goal*`，
+ * 整列刻度看起来「又乱了」。判据只看「整段只有一行，且以 /命令 开头」；
+ * 带正文的 `/goal 任务：…` 仍然保留（它有内容可作标题）。
+ */
+export function isCommandOnlyMessage(text: string): boolean {
+	const nonEmpty = text
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter((line) => line.length > 0);
+	if (nonEmpty.length !== 1) return false;
+	// 命令名之后只能跟 ASCII 参数（resume / advance / on / off 这类）：出现别的字符说明它带了正文，
+	// 例如「/goal 任务：证明考拉兹猜想」——那一条有内容可作标题，必须留在刻度里。
+	return /^\/[A-Za-z][\w-]*(?:\s+[A-Za-z0-9_.:-]+)*\s*$/.test(nonEmpty[0]!);
+}
+
 export function buildOutline(messages: ChatMessage[]): OutlineItem[] {
 	const items: OutlineItem[] = [];
 	for (const message of messages) {
 		if (message.role !== "user") continue;
+		// 纯命令没有可读内容，不该占刻度（见 isCommandOnlyMessage）。
+		if (isCommandOnlyMessage(message.text ?? "")) continue;
 		// 定位轴标题是纯文本出口：先折叠自包含引用块，否则标题就是 <quoted_context …>
 		const title = summarizeMessage(replaceExpandedRefBlocksWithLabels(message.text));
 		if (!title) continue;

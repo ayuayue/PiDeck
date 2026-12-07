@@ -1,5 +1,5 @@
-import type { OutlineRailItem } from "./outlineRailTicks";
-import { railKeyOf } from "./outlineRailTicks";
+import type { OutlineRailItem } from "./outlineRailKeys";
+import { railKeyOf } from "./outlineRailKeys";
 
 /**
  * 目录项与 live 提问的补配窗口（毫秒）。
