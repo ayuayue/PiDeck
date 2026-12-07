@@ -95,8 +95,12 @@ test.use({
 // 实测时间线盒子从 810 涨到 1020（窗口高 962），落位反而落进空白（top -2091）。
 // 正确做法是在虚拟列表内部加尾部 spacer（进 getTotalSize），不是改滚动容器的 padding。
 //
-// D4（2026-12-06 复核，仍是 fixme）：这条判据卡在**前置条件**而不是落位——本机样本经
-// seedSessionFiles 截断后，活动分支只剩 1 根刻度（toBeGreaterThan(1) 超时），量不到落位。
+// D4（2026-12-06 复核；2026-12-07 第 55 轮复测，仍是 fixme）：这条判据卡在**前置条件**
+// 而不是落位。两档样本实测：链上限 60（现状）→ 刻度不足，toBeGreaterThan(1) 超时；
+// 链上限放大到 300 并临时去掉 fixme → 日志「ticks=2 checked=0 unmounted=1」，
+// 唯一那根刻度指向「The user explicitly resumed the paused …」，点下去该轮不挂载
+// （mock 不启动真实 runtime，历史取页不生效）。要转正式，先让种子样本产生 3 根以上刻度，
+// 或改用真实 runtime 的 e2e 夹具。
 // 落位本身已由 e2e/session-find-jump.spec.ts 的「3000px 回答尾部命中」覆盖（2 passed）；
 // 要在真实 Ralph 会话上复核，得先让种子样本保留完整活动分支，否则数字没有意义。
 test.fixme("ralph-card turns land where the tick names them", async ({ window }) => {
