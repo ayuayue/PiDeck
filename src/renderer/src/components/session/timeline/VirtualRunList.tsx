@@ -1,6 +1,7 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { assertRangeIndexes, mergePinnedRange, resolveRunHeight, splitVirtualRunsByTail, VIRTUAL_ESTIMATED_RUN_HEIGHT } from "./virtualTimelinePolicy";
+import { useRunHeightEstimate } from "./useRunHeightEstimate";
 
 /**
  * 开发期自证开关。
@@ -322,27 +323,8 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	const getRunIdRef = useRef(getRunId);
 	getRunIdRef.current = getRunId;
 
-	/**
-	 * 未测量行的估值：取已测高度的中位数，缓存起来只在测量集变化时重算。
-	 *
-	 * 原来固定用 900：真实轮次常常 1000px 以上，一遇到「窗口里新旧混排」就会先按 900 估、
-	 * 再被实测替换，总高度整体抖动。用户能看见的就是「往上一滑，滚动条位置被拽一下」。
-	 * e2e 实测（timeline-scroll-sweep）第 4 步总高从 5000 掉到 4290，scrollTop 被 clamp 710px。
-	 */
-	const estimateMedianRef = useRef(VIRTUAL_ESTIMATED_RUN_HEIGHT);
-	const measuredSizeRef = useRef(-1);
-	const readEstimate = useCallback(() => {
-		const cache = resolvedHeightsRef.current;
-		if (cache.size === measuredSizeRef.current) return estimateMedianRef.current;
-		measuredSizeRef.current = cache.size;
-		if (cache.size === 0) {
-			estimateMedianRef.current = VIRTUAL_ESTIMATED_RUN_HEIGHT;
-			return estimateMedianRef.current;
-		}
-		const heights = Array.from(cache.values()).sort((left, right) => left - right);
-		estimateMedianRef.current = heights[Math.floor(heights.length / 2)] ?? VIRTUAL_ESTIMATED_RUN_HEIGHT;
-		return estimateMedianRef.current;
-	}, []);
+	// 未测量行用「已测高度中位数」估值（改动理由与实测数字见该文件头）。
+	const readEstimate = useRunHeightEstimate(resolvedHeightsRef);
 
 	/** 写一条实测高度（按宽度分桶），并同步当前宽度下的解算值。 */
 	const recordHeight = useCallback((id: string, width: number, height: number) => {
