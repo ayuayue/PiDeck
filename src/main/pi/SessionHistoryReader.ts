@@ -1,5 +1,6 @@
 import { open, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { isOutlineTurnEntry } from "./sessionReader/outlineTurnEntry";
 import type { ChatMessage, ImageContent, PiSubagentEntry, SessionBranchNode, SessionBranchTree, SessionMessagePage, SessionTodoSnapshot } from "../../shared/types";
 import { isSubagentDerivationInput } from "./derivedSubagents";
 import { scanJsonlLines } from "../sessions/jsonlLineStream";
@@ -386,7 +387,8 @@ export class SessionHistoryReader {
 		let ordinal = 0;
 		for (let messageIndex = 0; messageIndex < index.activeMessageEntries.length; messageIndex += 1) {
 			const entry = index.activeMessageEntries[messageIndex];
-			if (entry.type !== "message" || entry.role !== "user" || excluded.has(entry.id)) continue;
+			if (excluded.has(entry.id) || !isOutlineTurnEntry(entry)) continue;
+			if (!isOutlineTurnEntry(entry)) continue;
 			// 改写过的用户消息以改写文本为准（与时间线展示一致），否则用建索引时带走的预览。
 			const preview = index.contextEdits.replacementText.get(entry.id) ?? entry.preview;
 			all.push({
