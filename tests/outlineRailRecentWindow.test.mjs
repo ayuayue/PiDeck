@@ -77,5 +77,7 @@ test("源码级：切割后的索引表必须与被压缩集合同源", () => {
 	assert.match(source, /createOutlineItemIndex\(windowItems\)/, "索引表必须用 windowItems 建");
 	assert.doesNotMatch(source, /createOutlineItemIndex\(props\.items\)/, "不得再用全量 props.items 建索引表");
 	assert.match(source, /windowStart > 0 \? props\.items\.slice\(windowStart\) : props\.items/, "切片必须是尾部窗口");
-	assert.match(source, /if \(item\.id === OUTLINE_WINDOW_HEAD_ID\)/, "占位项必须被 onItemSelect 拦下");
+	// 拦截条件后来加上了「会话已全加载时的面板入口」OUTLINE_OPEN_PANEL_ID（同属占位项），
+	// 所以判据不能钉死成单条件；这里断「这个 if 里同时出现 WINDOW_HEAD 并直接 return」。
+	assert.match(source, /if \(item\.id === OUTLINE_WINDOW_HEAD_ID[^)]*\)\s*\{[^}]*setExpanded\(true\)/, "占位项必须被 onItemSelect 拦下并打开面板");
 });
