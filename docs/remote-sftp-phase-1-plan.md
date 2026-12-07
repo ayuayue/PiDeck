@@ -1,5 +1,11 @@
 # 远程 SFTP Phase 1：流式传输与安全提交
 
+本文用到的缩写先说明一次：
+
+- SFTP（SSH 文件传输协议）、IPC（进程间通信，渲染进程与主进程之间传消息的通道）、NDJSON（每行一个 JSON 的文本格式）、TTL（存活时间）；
+- WSL（Windows 上的 Linux 子系统）、POSIX（类 Unix 系统的接口标准）、E2E（端到端测试）、HEAD（git 的当前提交）、ADR（架构决策记录）、PID（进程号）；
+- ED25519（一种公钥签名算法）、SHA256 / SHA（哈希算法与它的家族）、RSS（进程占用的常驻内存大小）。
+
 > 状态：SFTP-1 历史核心真实 SSH / Electron 验收已通过；生产 root pooling 已通过真实主机签收并默认开启，2026-11-03 最终审计修复后再次复验，见 §11.5。
 > 基线：`c06d528fb`（SFTP-0 原生执行器原型）；验收实现与真机 harness 位于 `d904ae950`。
 > 范围：单文件/多选上传、单文件下载、任务进度、取消、稳定错误与能力探测。
@@ -40,7 +46,11 @@ IPC 只增加 start / cancel / event 三条。`jobId` 由 main 随机生成且�
 - `uploadFiles(target, source): Promise<RemoteProjectUploadResult>`
 - `downloadFile(target): Promise<RemoteProjectDownloadResult>`
 
-`source` 只有 `picker` 或经拖放解析出的本机绝对路径数组；本地路径仍由 main 校验常规文件、大小和控制字符。renderer 的传输 client 先订阅 event、再 start，按 `jobId + operation` 过滤 progress/终态，并把取消映射到现有 cancel IPC；组件只接收受控回调与本地 UI id，不接触 IPC/jobId。文件抽屉现在消费 progress/cancel，项目代变化或卸载时会 abort 在途任务并丢弃迟到结果。
+`source` 只有 `picker` 或经拖放解析出的本机绝对路径数组；本地路径仍由 main 校验常规文件、大小和控制字符。
+
+renderer 的传输 client 先订阅 event、再 start，按 `jobId + operation` 过滤 progress/终态，并把取消映射到现有 cancel IPC；组件只接收受控回调与本地 UI id，不接触 IPC/jobId。
+
+文件抽屉现在消费 progress/cancel，项目代变化或卸载时会 abort 在途任务并丢弃迟到结果。
 
 ## 3. 上传提交协议
 
@@ -87,7 +97,7 @@ helper 新增三个窄方法，沿用现有 NDJSON、能力协商、固定 root 
 - `start` 只在 host ready 且写能力可用时受理；成功后立即返回 opaqueness `jobId`。
 - progress 只接受与 job 的 operation 和 monotonically increasing bytes 相符的帧。
 - 每个 job 只 settle 一次；sender 销毁、项目关闭、连接代变化都撤销任务。
-- 取消是幂等请求。SFTP 阶段取消后必须等子进程真正退出并清理 spool 才 settle `cancelled`。
+- 取消是重复执行结果一致的请求。SFTP 阶段取消后必须等子进程真正退出并清理 spool 才 settle `cancelled`。
 - 一旦 helper commit 已发出，取消不能承诺撤回；settle `unknown`，不显示成功。
 - 取消 A 项目不得影响同主机 B 项目；任务不共享可变 cwd、token 或 spool 文件。
 
@@ -135,7 +145,7 @@ SFTP subsystem 不能由 helper capability 推断，首次传输必须独立 pro
 - 同主机两个项目并行上传/下载，关闭或重连一个不影响另一个；
 - Electron UI 进度、取消、部分失败与明确 unknown。
 
-没有真实主机授权时，上述真机项记录 `NOT RUN`，不得用 SFTP-0/离线全绿替代。
+没有真实主机授权时，前面列的真机项记录 `NOT RUN`，不得用 SFTP-0/离线全绿替代。
 
 ## 9. 当前边界
 
@@ -156,7 +166,7 @@ SFTP subsystem 不能由 helper capability 推断，首次传输必须独立 pro
   capability probe/cache、upload job 与 Go executor 的定向回归均通过。
 - 进度/取消 UI 接线新增纯状态机、hook 生命周期与静态渲染测试；覆盖进度单调/截断、
   错误 job/operation 丢弃、并行任务只取消当前 id、unknown 不冒充成功、项目换代/卸载后迟到结果隔离。
-- 进度/取消相关定向回归 122/122 通过；观察者只收到
+- 进度/取消相关定向回归 122/122 通过；订阅方只收到
   `{ operation, transferred, total }` 投影，不接触不透明 `jobId`。
 - `go test ./...`、`go vet ./...`、`npm run build:remote-sftp`（Windows amd64）通过。
 - 全量 `npm test`：15,941 tests / 15,652 pass / 2 fail / 287 skip，退出码 1。
@@ -171,7 +181,7 @@ SFTP subsystem 不能由 helper capability 推断，首次传输必须独立 pro
 ### 11.1 环境与授权范围
 
 - 主机：本机 SSH 别名 `serve`（`10.81.2.15:22`），用户 `zhadainian`。
-- 产品使用注入的 ED25519 SHA256 指纹完成 pin，落盘值在隔离 userData 中按字节断言。
+- 产品使用注入的 ED25519 SHA256 指纹完成 pin，写入磁盘的值在隔离 userData 中按字节校验。
 - 测试根：`/home/zhadainian/.pideck-acceptance/sftp-1-20261102/runs/<runId>`；
   每个 run 只创建 `a/`、`b/` 与权限拒绝子目录，finally 中先恢复权限，再校验 target
   等于该 run 根后删除。未使用 sudo、未改系统目录、未动既有 helper deploy bundle。
@@ -195,11 +205,11 @@ SFTP subsystem 不能由 helper capability 推断，首次传输必须独立 pro
 
 ### 11.3 池化边界与历史限制
 
-- 上述第 8、9 项需要同 host 多 root 的 helper 会话隔离。历史真机运行曾通过
+- 第 8、9 项需要同 host 多 root 的 helper 会话隔离。历史真机运行曾通过
   `PIDECK_E2E=1` 与 `PIDECK_E2E_REMOTE_ROOT_POOLING=1` 打开 **E2E-only** 的
   `{ rootPooling: {} }` 装配。该环境变量绕行已在本生产化工作树删除，不能再开启池化。
 - 历史默认单会话路径中，A 成功切到 B 再回 A 后，A 的新上传曾在约 240 秒内不可用。该问题已由
-  生产默认 root pooling 闭环：2026-11-02 最终真机热切回 A 的上传入口就绪为 **158 ms**，见 §11.5。
+  生产默认 root pooling 形成完整回路：2026-11-02 最终真机热切回 A 的上传入口就绪为 **158 ms**，见 §11.5。
 
 ### 11.4 仍未运行
 
@@ -213,28 +223,47 @@ SFTP subsystem 不能由 helper capability 推断，首次传输必须独立 pro
 
 起点 `01b4cf517`，独立分支 `codex/root-pooling-prod`。池资源预算与生命周期竞态、项目关闭、
 旧 generation 回包、watcher 保活、rootless config 均已补实现/回归，详见池化 ADR §8。
+
 **生产默认已开启**：`src/main/index.ts` 显式传 `ROOT_POOL_DEFAULT_POLICY`，策略为
-`idleCapacity=2`、`idleTtlMs=600000`、`maxEntries=6`、`acquireTimeoutMs=30000`。正常产品路径
+`idleCapacity=2`、`idleTtlMs=600000`、`maxEntries=6`、`acquireTimeoutMs=30000`。
+
+正常产品路径
 不需要 `PIDECK_E2E_REMOTE_ROOT_POOLING`。
 
 2026-11-02 在不设置该 E2E 变量、清除 `ELECTRON_RUN_AS_NODE` 的生产装配上，对真实 Linux SSH 主机
+
 运行 Windows Electron + OpenSSH helper 验收，测试根为
 `/home/zhadainian/.pideck-acceptance/root-pooling-prod-20261102`，最终 `1 passed (5.9m)`。
-通过项包括此前 §11.2 全部传输场景、A/B 并行取消隔离、关闭 A 不影响 B、重开 A、A/B/C 连续
+
+通过项包括此前 §11.2 全部传输场景、A/B 并行取消隔离、关闭 A 不影响 B、重开 A。
+
+A/B/C 连续
 `61,079 ms / 19 轮` 且同代同 PID、六 root 打开、显式断开全部退休、后台读不复活、重连后传输。
-A→B→A 上传入口恢复实测 `158 ms`，240 秒问题已闭环。
+
+A→B→A 上传入口恢复实测 `158 ms`，240 秒问题已形成完整回路。
 
 最终审计又修复并回归了“acquire 后、任务启动前取消仍会执行”和“未发布 root 冷开失败误降级 host
-ready”两个边界。2026-11-03 在同一生产装配、同一测试根、同样不设置 pooling env 的条件下复验，
+ready”两个边界。
+
+2026-11-03 在同一生产装配、同一测试根、同样不设置 pooling env 的条件下复验，
 `1 passed (4.6m)`；A→B→A 为 `153 ms`，A/B/C `60,632 ms / 22 轮`，传输、多项目、取消/关闭隔离、
-六槽位资源和断线/重连断言均通过。
+六槽位资源和断线/重连校验均通过。
 
 `maxEntries=6` 最终复验峰值 `6 helpers / 6 ssh.exe / peakEntries=6`；三 root 稳态
-`186,816 KiB` helper RSS，六 root 稳态 `348,652 KiB`（单条 `53,936–63,076 KiB`、7 线程），
-本机 SSH RSS `68,952,064 bytes`；显式断开后 helper/SSH 均为 0。测试结束只读复核 run 目录和匹配
-helper 均为 0，既有 bundle 未改动。初次运行的对应资源数字保留在 ADR §8.3 和验收报告 §12.2。
+`186,816 KiB` helper RSS，六 root 稳态 `348,652 KiB`（单条 `53,936–63,076 KiB`、7 线程）。
+
+本机 SSH RSS `68,952,064 bytes`；显式断开后 helper/SSH 均为 0。
+
+测试结束只读复核 run 目录和匹配
+helper 均为 0，既有 bundle 未改动。
+
+初次运行的对应资源数字保留在 ADR §8.3 和验收报告 §12.2。
 
 回滚只把 main 装配改回 `rootPooling: false` 并 `npm run build:fast`，下次启动生效；不改持久化
-schema、不热切换在途写、不重放 unknown 结果。未覆盖真实 TTL 到期、第七 root 满载等待/超时、
+schema、不热切换在途写、不重放 unknown 结果。
+
+未覆盖真实 TTL 到期、第七 root 满载等待/超时、
 多小时长稳、多 host 预算争用、硬断网/崩溃、ProxyJump/askpass、8 GiB/32 文件压力及 Linux 原生
-Electron。完整门禁与验收记录见 `remote-acceptance-55dd5b702.md` §12。
+Electron。
+
+完整门禁与验收记录见 `remote-acceptance-55dd5b702.md` §12。
