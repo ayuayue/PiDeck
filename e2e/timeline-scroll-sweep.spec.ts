@@ -10,7 +10,26 @@
  * 也就是说：向上一步时，虚拟列表把总高度从 5000 估成 3501（少 1499），浏览器随即把
  * scrollTop clamp 到 2766，用户看到的就是「视角被往回拽一屏」。残差换算成判据是 1499px（上限 2px）。
  *
- * 2026-12-07 第四轮（关键，找到了确切的机制）：
+ * 2026-12-07 第五轮（新增一条可直接复现的诊断 + 又排除三条路径）：
+ *
+ * 新判据：不看 scrollTop，直接看「视口里第一行的屏幕位置」。插入 80px 却没补偿时它会下移 80px。
+ * stepBy 里已埋好（PIDECK_TRACE_SCROLL=1 时打印 [rowtop]），实测输出：
+ *
+ *   [rowtop] 向上第 2 步 0 → 120   Δ120  h=2631→2631   （只是滚了 120，高度没变）
+ *   [rowtop] 向上第 3 步 120 → -61 Δ-181 h=2631→2711   （顶部插入 80px，却整体上移 181）
+ *   → 残差 79px，几乎等于插入量：**插入完全没被补偿**。
+ *
+ * 这一轮又排除的三条（都改过、都没效果、代码已全部回退）：
+ *  1. `pinBrowseRow` 的 `autoScrollRef.current` 早退改成「按实测位置判贴底」：仍 79px；
+ *  2. 两处补偿 effect 的 `autoScrollRef` 闸门同样改成按实测位置：仍 79px；
+ *  3. ResizeObserver 的目标从 `[role=log]` 改成滚动容器本身（虚拟区是它的子节点，
+ *     原来根本观测不到）：仍 79px。
+ *
+ * 实测证据要点：`pinBrowseRow` / 新增的 RO 回调在向上翻那几帧里一次都没有真正执行补偿
+ * （埋的窗口数组始终为空；改成观察滚动容器后仍为空）。
+ * 也就是说这条链路上还有第三处、尚未定位的早退，需要下轮用「在 pinBrowseRow 全部出口埋计数」
+ * 的方式一次定位，而不是继续猜。
+ * * 2026-12-07 第四轮（关键，找到了确切的机制）：
  *
  * 探针实测「向上翻时虚拟区容器高与可见行」：
  *
@@ -111,6 +130,8 @@ const geometry = (timeline: import("@playwright/test").Locator) =>
 async function stepBy(window: import("@playwright/test").Page, timeline: import("@playwright/test").Locator, delta: number, tag: string) {
 	const before = await geometry(timeline);
 	const rowsBefore = await rowsInView(timeline);
+	// 「插入却没补偿」的直接判据：视口里第一行的屏幕位置会下移，位移量等于插入量。
+	const firstRowTopBefore = rowsBefore.length ? Math.min(...rowsBefore.map((row) => row.top)) : null;
 	const target = Math.max(0, Math.min(before.height - before.view, before.top + delta));
 	// 真机滚轮是先派发 wheel（引擎据此判定「用户在动」并脱离吸底），再产生滚动位移。
 	// 只改 scrollTop 等于「内容自己动了」，引擎会当成仍在贴底，随后把你吸到底部——
@@ -138,6 +159,10 @@ async function stepBy(window: import("@playwright/test").Page, timeline: import(
 	const after = await geometry(timeline);
 	if (process.env.PIDECK_TRACE_SCROLL === "1") console.log("[trace] " + tag + " before=" + Math.round(before.top) + "/" + Math.round(before.height) + "/" + (await timeline.evaluate((n) => n.querySelectorAll("article.user-turn").length)) + " target=" + target + " samples=" + trace.join(" "));
 	const rowsAfter = await rowsInView(timeline);
+	const firstRowTopAfter = rowsAfter.length ? Math.min(...rowsAfter.map((row) => row.top)) : null;
+	if (process.env.PIDECK_TRACE_SCROLL === "1" && firstRowTopBefore !== null && firstRowTopAfter !== null) {
+		console.log("[rowtop] " + tag + " " + firstRowTopBefore + " → " + firstRowTopAfter + " Δ" + (firstRowTopAfter - firstRowTopBefore) + " h=" + Math.round(before.height) + "→" + Math.round(after.height));
+	}
 	const afterTopByTurn = new Map(rowsAfter.map((row) => [row.value, row.top]));
 	let worst = 0;
 	for (const row of rowsBefore) {
