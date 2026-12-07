@@ -30,6 +30,7 @@ import { deriveTimelineRunActivity } from "./timeline/timelineRunActivity";
 import { deriveRetryProgress } from "./timeline/retryProgress";
 import { deriveSessionSurfaceRuntime, type SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import { t } from "../../i18n";
+import { TimelineLoadBar } from "./timeline/TimelineLoadBar";
 import { cn } from "../../lib/utils";
 import { Loader2, LoaderCircle, Power } from "lucide-react";
 import { showNotice } from "../../utils/notice";
@@ -749,12 +750,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		if (item.kind === "gap") {
 			// 历史段与当前窗口之间有一段没加载：明确画出来，别让两截直接相接。
 			return (
-				<div key={item.id} className="my-3 flex items-center justify-center gap-2 text-xs text-text-secondary" data-run-kind="gap">
-					<span className="h-px w-8 bg-[var(--color-border)]" aria-hidden="true" />
-					<button type="button" className="rounded border border-[var(--color-border)] px-2 py-0.5 text-xs text-text-secondary hover:text-text-primary" onClick={() => controller.loadNewerMessages()}>
-						加载中间的历史
-					</button>
-					<span className="h-px w-8 bg-[var(--color-border)]" aria-hidden="true" />
+				<div key={item.id} data-run-kind="gap">
+					<TimelineLoadBar tone="divider" testId="timeline-gap-load" label={t("timeline.loadGap")} onClick={() => controller.loadNewerMessages()} />
 				</div>
 			);
 		}
@@ -894,17 +891,9 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onScroll: controller.handleTimelineScroll,
 			}}
 		>
-			{controller.hasNewerMessages && (
-				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
-					{t("timeline.loadNewer")}
-				</Button>
-			)}
-			{isLoadingMoreMessages && (
-				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
-					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
-					{t("timeline.loadingMore")}
-				</div>
-			)}
+			{/* 向下补页：自动预取接管主路径（离底不足一屏就拉），按钮只在预取没赶上时兜底。 */}
+			{controller.hasNewerMessages && !isLoadingMoreMessages && <TimelineLoadBar testId="timeline-load-newer" label={t("timeline.loadNewer")} onClick={controller.loadNewerMessages} />}
+			{isLoadingMoreMessages && <TimelineLoadBar tone="loading" label={t("timeline.loadingMore")} />}
 
 			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
 			    这里出失败行（原始 IPC 文案放 title），按钮仍在，可直接再点重试。 */}

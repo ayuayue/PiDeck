@@ -6787,6 +6787,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"common.retry": "重試",
 	"timeline.loadingMore": "載入中…",
 	"timeline.loadNewer": "讀取更新的對話",
+	"timeline.loadGap": "載入中間的歷史",
 	"timeline.loadEarlierTurns": "顯示更早的 {count} 輪對話",
 	"timeline.showEarlierSteps": "顯示更早的 {count} 條步驟",
 	"timeline.loadMoreHistory": "載入更多歷史訊息 ({count} 條)",
