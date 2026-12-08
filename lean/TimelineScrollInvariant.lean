@@ -56,7 +56,7 @@ theorem screenPos_scroll_then_insert (a : Anchor) (delta grown scrollTop : Int) 
   simp only [screenPos, growAbove]
   omega
 
-/-- e2e 判据的残差：实测屏幕位移减去理论屏幕位移。-/
+/-- e2e 判据的残差：屏幕位移减去理论屏幕位移。-/
 def residual (observed expected : Int) : Int := observed - expected
 
 /-- **残差为零**：补偿量等于插入量时，e2e 那条判据恰好为 0。-/
@@ -66,7 +66,7 @@ theorem residual_eq_zero (a : Anchor) (grown delta scrollTop : Int) :
   simp only [residual, screenPos, growAbove]
   omega
 
-/-- 反过来：**不补偿**时残差恰为插入量 —— 这正是第 73 轮实测到的 120px/79px。
+/-- 反过来：**不补偿**时残差恰为插入量 —— 残差就是这段时间线跳动的像素数。
     这条给出了「跳多少」与「插入多少」的定量关系，而不只是「有跳」。-/
 theorem residual_eq_grown_when_uncompensated
     (a : Anchor) (grown delta scrollTop : Int) :

@@ -1,7 +1,7 @@
 /-
-  刻度窗口与状态栏轮数的关系（PiDeck，2026-12）
+  刻度窗口与状态栏轮数的关系（PiDeck）
 
-  两条被 e2e 实测钉住的事实，这里把它们的算术内核写死，避免以后
+  两条由 e2e 守住的算术事实写死在这里，避免以后
   "改成看起来更整齐的写法" 又把窗口机制弄丢。
 
   背景：SiteMap 那种"两处各算一遍"的 bug（78 轮 / 79 条）根因是同一真值
@@ -46,7 +46,7 @@ theorem windowed_capped_when_large (total : Nat) (h : 30 ≤ total) :
   unfold windowed windowStart tailWindow
   omega
 
-/-- e2e 实测形态：40 轮 → 30 + 1 = 31 根刻度。 -/
+/-- e2e 覆盖的形态：40 轮 → 30 + 1 = 31 根刻度。 -/
 theorem observed_40 : railTicks 40 = 31 := by
   unfold railTicks windowed windowStart headEntry tailWindow
   decide

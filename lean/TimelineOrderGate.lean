@@ -1,5 +1,5 @@
 /-
-  向上翻时的序号单调性（PiDeck，2026-12）
+  向上翻时的序号单调性（PiDeck）
 
   对应 `src/shared/timelineOrderGate.ts` 的 `detectBackwardsJump`。
 
@@ -47,7 +47,7 @@ theorem equal_counts_as_backwards (p : Pair) (h : p.currentFirst = p.previousFir
   unfold looksBackwards
   omega
 
-/-- e2e 实测形态：1198 → 1192 是正常的向上翻。 -/
+/-- e2e 覆盖的形态：1198 → 1192 是正常的向上翻。 -/
 theorem observed_ok : ¬ looksBackwards ⟨1198, 1192⟩ := by
   unfold looksBackwards
   decide
