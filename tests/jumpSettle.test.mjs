@@ -83,3 +83,26 @@ test("等命中片段有预算：超过上限就按轮次行顶落位，不许�
 		delta: 1140,
 	});
 });
+
+test("废止是终态：同一帧里别的条件怎么变，都回不到继续补", () => {
+	// 可废止推理的要害在于「旧结论被撤回」而不是「这一帧先跳过」。
+	// 若 interrupted 只影响单帧判定，下一帧漂移归零就会返回 settled，
+	// 用户会看到视角先被拽回目标行再停下——正是「想滚不让滚」。
+	const maxFrames = settle.JUMP_SETTLE_MAX_FRAMES;
+	const maxMs = settle.JUMP_SETTLE_MAX_MS;
+	const tolerance = settle.JUMP_SETTLE_TOLERANCE_PX;
+	const cases = [
+		{ driftPx: 0, frames: 0, elapsedMs: 0 },
+		{ driftPx: tolerance, frames: 0, elapsedMs: 0 },
+		{ driftPx: 900, frames: 1, elapsedMs: 1 },
+		{ driftPx: 900, frames: maxFrames - 1, elapsedMs: maxMs - 1 },
+		{ driftPx: null, frames: 0, elapsedMs: 0 },
+	];
+	for (const c of cases) {
+		assert.deepEqual(
+			step({ ...c, interrupted: true }),
+			{ kind: "give-up", reason: "interrupted" },
+			"interrupted 为真时，任何输入都必须给出 interrupted：" + JSON.stringify(c),
+		);
+	}
+});
