@@ -85,24 +85,7 @@ test.use({
 	seedSessionFiles: sample ? [{ projectPath: project.path, entries: sample.rows }] : [],
 });
 
-// 真实 Ralph 卡片会话上的落位判据：点每根刻度后，**该刻度命名的那一轮**必须进入视口，
-// 且整轮若装得下就必须完整落在「视口顶 ~ 输入框顶」之间（不被 composer 压住）。
-// 本机样本实测：这些轮高 1225–1388px，视口 734px——轮本身装不下，所以只要求「轮顶对齐视口顶附近」。
-// r13 轮 1 实测（修前）：真实会话里存在高 2366px 的轮（视口 734px），
-// `.message-timeline` 底部只有 24px 留白，因此 maxScrollTop 不足以把轮顶滚到视口顶：
-// 点刻度「12/06 11:26」后轮 top = 392（差 316px），点最后一根后 top = −2067（贴底，只看到轮尾）。
-// 修法试过并回退（r13 轮 2）：把留白写成 .message-timeline 的 padding-bottom 会撑破 flex 布局——
-// 实测时间线盒子从 810 涨到 1020（窗口高 962），落位反而落进空白（top -2091）。
-// 正确做法是在虚拟列表内部加尾部 spacer（进 getTotalSize），不是改滚动容器的 padding。
-//
-// D4（2026-12-06 复核；2026-12-07 第 55 轮复测，仍是 fixme）：这条判据卡在**前置条件**
-// 而不是落位。两档样本实测：链上限 60（现状）→ 刻度不足，toBeGreaterThan(1) 超时；
-// 链上限放大到 300 并临时去掉 fixme → 日志「ticks=2 checked=0 unmounted=1」，
-// 唯一那根刻度指向「The user explicitly resumed the paused …」，点下去该轮不挂载
-// （mock 不启动真实 runtime，历史取页不生效）。要转正式，先让种子样本产生 3 根以上刻度，
-// 或改用真实 runtime 的 e2e 夹具。
-// 落位本身已由 e2e/session-find-jump.spec.ts 的「3000px 回答尾部命中」覆盖（2 passed）；
-// 要在真实 Ralph 会话上复核，得先让种子样本保留完整活动分支，否则数字没有意义。
+// 真实 Ralph 卡片会话上的落位用例：点每根刻度后，该刻度命名的那一轮必须进入视口，// 整轮装得下时还要完整落在「视口顶到输入框顶」之间，不被输入框压住。//// 还没转正：卡在前置条件，不是落位逻辑。// - 链上限取 60 时种子样本生成的刻度不足两根，toBeGreaterThan(1) 超时。// - 链上限放大到 300 时只有两根刻度，其中一根指向预览文本，点下去该轮不挂载；//   mock 不启动真实 runtime，历史取页不生效。//// 转正的条件：种子样本能稳定产生三根以上刻度，或改用真实 runtime 的 e2e 夹具。// 落位本身由 e2e/session-find-jump.spec.ts 的「3000px 回答尾部命中」覆盖。//// 落位的已知限制：真实会话里存在高 2366px 的轮而视口只有 734px，// .message-timeline 底部留白 24px，maxScrollTop 不足以把轮顶滚到视口顶// （点最后一根刻度后轮顶为 −2067，只能看到轮尾）。补留白要加在虚拟列表内部// 让尾部 spacer 进 getTotalSize；写成滚动容器的 padding-bottom 会撑破 flex 布局。
 test.fixme("ralph-card turns land where the tick names them", async ({ window }) => {
 	test.skip(!sample, "本机没有含 Ralph 卡片的会话样本，跳过（不是判据失败）");
 	test.setTimeout(240_000);
@@ -164,7 +147,7 @@ test.fixme("ralph-card turns land where the tick names them", async ({ window })
 		}
 		const fits = geometry.height <= geometry.viewBottom - geometry.viewTop;
 		// 装得下：整段在「视口顶 ~ composer 顶」之间；装不下：轮顶对齐视口顶（±8px，只留给亚像素取整）。
-		// r12 实测：用 ±40px 且量提问气泡时，elementTop −300 与 settle 目标 −300 两次变异都红不了——容差太松。
+		// 量提问气泡时会有两套坐标混用，量整轮行才一致；容差 40px 盖不住这个偏差。异都红不了——容差太松。
 		const ok = fits ? geometry.top >= geometry.viewTop - 8 && geometry.bottom <= (geometry.composerTop ?? geometry.viewBottom) + 1 : Math.abs(geometry.top - geometry.viewTop) <= 8;
 		if (!ok) problems.push("刻度「" + title + "」落位异常：" + JSON.stringify(geometry));
 	}
