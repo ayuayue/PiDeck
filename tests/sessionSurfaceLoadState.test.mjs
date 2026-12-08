@@ -241,3 +241,30 @@ test("stickyEmptySessionIds 必须有 LRU 上限（会话删除后条目永不�
 	assert.match(controllerSource, /stickyEmptySessionIds\.size <= STICKY_EMPTY_SESSION_LRU_LIMIT\) return/, "add 路径必须走上限裁剪");
 	assert.match(controllerSource, /stickyEmptySessionIds\.keys\(\)\.next\(\)\.value/, "超限必须删最早插入的键（Set 迭代序 = 插入序）");
 });
+
+test("判空决策：六个条件的所有 64 种组合都符合优先级", () => {
+	// 这条用布尔格上的莫比乌斯反演来想：六个二值条件张成 2^6 = 64 个组合，
+	// 每个组合是一条「哪些特征同时成立」的顶点。要证明优先级正确，
+	// 就要在每个顶点上都对一次答案——只测单条件成立的情形会漏掉交叉，
+	// 而交叉正是废止发生的地方（draft 与「有消息」同时成立时，draft 先赢）。
+	//
+	// 旧测试的问题：所有 draft 用例都是 messageCount: 0，
+	// 从没验证过「draft 且有消息」时 draft 仍然优先。
+	const { isKnownEmptySessionRecord } = timeline;
+	const names = ["draft", "hasMessages", "hasFile", "sshIdentity", "dshId", "mediaBackend"];
+	const failures = [];
+	for (let mask = 0; mask < 64; mask += 1) {
+		const bit = (i) => (mask & (1 << i)) !== 0;
+		const record = { status: bit(0) ? "draft" : "active", messageCount: bit(1) ? 3 : 0 };
+		if (bit(2)) record.filePath = "/tmp/session.jsonl";
+		if (bit(3)) record.locator = { kind: "ssh", remoteSessionId: "rid" };
+		if (bit(4)) (record.backend = "dsh"), (record.dshSessionId = "sid");
+		if (bit(5)) record.backend = "imagegen";
+		// 优先级：draft 先赢；有消息 > 有文件 > 远端身份 > dsh id > 生图后端。
+		const expected = bit(0) ? true : bit(1) || bit(2) || bit(3) || bit(4) || bit(5) ? false : true;
+		const got = isKnownEmptySessionRecord(record);
+		const label = names.filter((_, i) => bit(i)).join("+") || "(无特征)";
+		if (got !== expected) failures.push(label + ": 期望 " + expected + "，实得 " + got);
+	}
+	assert.deepEqual(failures, [], "64 个组合里每个都必须符合优先级");
+});
