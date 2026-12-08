@@ -5,6 +5,7 @@ import test from "node:test";
 import { createStore } from "jotai/vanilla";
 import { selectAtom } from "jotai/utils";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 /**
  * 模块图：session-atoms / composer-atoms / 时间线控制器（同一沙箱实例共享模块缓存，
@@ -267,4 +268,43 @@ test("判空决策：六个条件的所有 64 种组合都符合优先级", () =
 		if (got !== expected) failures.push(label + ": 期望 " + expected + "，实得 " + got);
 	}
 	assert.deepEqual(failures, [], "64 个组合里每个都必须符合优先级");
+});
+
+test("跳过读盘：优先级顺序本身是安全关键（防 48 次/秒死循环）", () => {
+	const { shouldSkipInitialDiskRead, shouldSkipInitialDiskLoad } = loadTsCommonJs("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts");
+	const diskEmpty = { source: "disk", messages: [] };
+	const diskHas = { source: "disk", messages: [1] };
+	const rtEmpty = { source: "runtime", messages: [] };
+	const rtHist = { source: "runtime", messages: [], history: { messages: [1] } };
+
+	// 规则一：knownEmpty 最优先，压过一切。
+	for (const entry of [undefined, diskEmpty, diskHas, rtEmpty, rtHist]) {
+		assert.equal(shouldSkipInitialDiskLoad(entry, true), true, "knownEmpty 必须压过任何缓存形态");
+	}
+
+	// 规则二：没有缓存条目就得读盘；空 runtime 投影也必须读盘核实。
+	assert.equal(shouldSkipInitialDiskLoad(undefined, false), false);
+	assert.equal(shouldSkipInitialDiskLoad(rtEmpty, false), false);
+	// 规则三：有内容或磁盘亲口说空，才算终态。
+	assert.equal(shouldSkipInitialDiskLoad(diskHas, false), true);
+	assert.equal(shouldSkipInitialDiskLoad(rtHist, false), true);
+	assert.equal(shouldSkipInitialDiskLoad(diskEmpty, false), true);
+
+	// 上层去重：首次挂载时 previouslyLoaded 为假，按缓存权威性决定。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: false, cachedEntry: diskHas, knownEmpty: false, loadStateStatus: undefined }), true, "首次挂载 + 磁盘有内容：不必再读");
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: false, cachedEntry: rtEmpty, knownEmpty: false, loadStateStatus: undefined }), false, "首次挂载 + 空 runtime 投影：必须读盘核实（Issue #350）");
+
+	// 死循环防护：错误态在「本次挂载已经读过」之后必须跳过。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "error" }), true, "错误态不得自动重读：否则 effect 依赖 loadStateStatus 会形成 loading↔error 死循环");
+	// 首次挂载撞上 error（previouslyLoaded 为假）时确实会读一次——
+	// 这不是缺陷：ref 在首帧就记住 sessionId，后续重跑全部转成 true。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: false, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "error" }), false, "首帧还会读一次，靠 ref 保证只读一次");
+
+	// loading 在途不重复发起。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "loading" }), true);
+	// 从未读盘：必须读。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: undefined }), false);
+	// 已 settled：条目被 LRU 淘汰则重读自愈，条目还在就以磁盘结论为准。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "ready" }), false, "条目消失（LRU 淘汰）必须重读自愈");
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: diskEmpty, knownEmpty: false, loadStateStatus: "ready" }), true);
 });
