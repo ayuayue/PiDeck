@@ -99,10 +99,6 @@ test("废止是终态：同一帧里别的条件怎么变，都回不到继续�
 		{ driftPx: null, frames: 0, elapsedMs: 0 },
 	];
 	for (const c of cases) {
-		assert.deepEqual(
-			step({ ...c, interrupted: true }),
-			{ kind: "give-up", reason: "interrupted" },
-			"interrupted 为真时，任何输入都必须给出 interrupted：" + JSON.stringify(c),
-		);
+		assert.deepEqual(step({ ...c, interrupted: true }), { kind: "give-up", reason: "interrupted" }, "interrupted 为真时，任何输入都必须给出 interrupted：" + JSON.stringify(c));
 	}
 });
