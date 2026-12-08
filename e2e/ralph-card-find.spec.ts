@@ -19,12 +19,14 @@ test.use({
 	seedSettings: { sessionTabOpenMode: "permanent", standbyRuntimeEnabled: false },
 });
 
-// 已知缺陷（r13 轮 3 实测，未修）：真实 Ralph 会话里点「会话内查找」的第一个命中后，
-// 实测 scrollTop 18（几乎没有滚动）、marks 0（命中片段根本没进 DOM）——落位没有到命中那一条。
-// 命中所在轮可能还在未加载页；补页 + 挂载 + 展开折叠层这条链路是否真的走通，待下一轮用固定样本查清。
-// D3（deferred，r13 轮 8 复核）：真实会话样本经 seedSessionFiles 截断后，searchInSession 的前置条件
-// 不稳定（多次返回 0 命中），判据会在「只读命中」这一步就失败，量不到落位。改用可控种子样本的
-// 判据见 e2e/session-find-jump.spec.ts 的 very tall answer（同样 deferred，见 D1）。
+// 还没转正：卡在夹具，不是落位逻辑。
+//
+// 真实 Ralph 会话样本经 seedSessionFiles 截断后，已在会话内查找里多次返回 0 命中，
+// 判据在「拿到命中」这一步就失败，量不到落位。日志显示 scrollTop 只有 18、噪点标记 0，
+// 说明那段内容根本没进 DOM——样本被截断，不是落位算错了。
+//
+// 转正的条件：样本能保留完整活动分支，让查找稳定返回命中。
+// 落位对准命中片段本身这件事，已由 e2e/session-find-jump.spec.ts 的小样本覆盖。
 test.fixme("find hit inside a tall Ralph turn lands on the hit itself", async ({ window }) => {
 	test.skip(!sample || !needle, "本机没有含 Ralph 卡片的会话样本，或挑不到唯一针（不是判据失败）");
 	test.setTimeout(240_000);

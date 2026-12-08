@@ -82,7 +82,7 @@ test.describe("in-session find jumps to hits", () => {
 	});
 });
 /**
- * 超高回答里的命中（r13 轮 5 新增）：真实会话里 Ralph 卡片那种一轮高 2000–3000px，
+ * 超高回答里的命中：真实会话里 Ralph 卡片那种一轮高 2000–3000px，
  * 命中往往落在轮的中后段。若落位只对齐「轮顶」，用户点完命中看到的是轮首，搜到的词在屏幕外。
  *
  * 判据：命中片段所在的 mark 元素必须整体落在「视口顶 ~ 视口底」之间（±8px 只留给亚像素取整）。
@@ -114,7 +114,7 @@ test.describe("in-session find lands on the hit inside a very tall answer", () =
 	}
 	test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", standbyRuntimeEnabled: false } });
 
-	// 已知缺陷（r13 轮 5 实测，可控样本、可复现）：第 31 轮回答高约 3000px、针在回答末尾。
+	// 已知缺陷（可控样本、可复现）：第 31 轮回答高约 3000px、针在回答末尾。
 	// 点击会话内查找的命中前 scrollTop 6226/max 6227（底部），点击后变成 44888/max 48183 并稳定不动；
 	// 60 秒内针始终在视口下方 3943px。即跳转落到了别处，没有落到命中那一条。
 	test("hit in the tail of a 3000px answer is inside the viewport", async ({ window }) => {

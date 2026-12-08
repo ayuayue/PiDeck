@@ -279,7 +279,7 @@ export function pickJumpFocusRect(row: HTMLElement, focusText: string, viewportH
 	const leafRect = leaf?.getBoundingClientRect();
 	const leafFits = leafRect && leafRect.height > 0 && leafRect.height <= Math.max(0, viewportHeight) * 0.8;
 	// 诊断走 window 全局而不是 console.log：Playwright 的行输出会把渲染层日志折叠掉，
-	// e2e 里 evaluate 直接读才是可靠证据（r13 轮 7 就栽在这里，白跑一轮）。
+	// e2e 里 evaluate 直接读才是可靠证据（曾经栽在这里：必须靠 evaluate 读回来的数字）。
 	const diag: Record<string, unknown> = {
 		focusText: String(focusText ?? "").slice(0, 60),
 		viewportHeight,
@@ -291,7 +291,7 @@ export function pickJumpFocusRect(row: HTMLElement, focusText: string, viewportH
 	const publish = (result: { top: number; height: number } | null) => {
 		diag.result = result ? { top: Math.round(result.top), height: Math.round(result.height) } : null;
 		// 累积数组而不是「每次覆盖」：settle 每帧都会调用，最后一次可能是收尾的兜底调用，
-		// 覆盖写法会把它当成「唯一一次」，导致把「找到了」误读成「找不到」（r14 轮 2 白猜一轮）。
+		// 覆盖写法会把它当成「唯一一次」，导致把「找到了」误读成「找不到」。一轮）。
 		const store = globalThis as { __focusRectDiags?: Array<Record<string, unknown>> };
 		const list = store.__focusRectDiags ?? [];
 		list.push({ t: Math.round(performance.now()), ...diag });
