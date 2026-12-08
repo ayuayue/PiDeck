@@ -79,13 +79,28 @@ test.describe("in-session find hit inside a collapsed process group", () => {
 		// 落位对准「命中的那一行」，不是整轮。
 		// 命中所在的执行过程组是独立的 ARTICLE.turn-row，与同一轮的提问行
 		//（article.user-turn）并列，二者互不包含：要求提问行同时可见等于要求跳到上一行。
-		const landed = await timeline.evaluate((node) => {
-			const view = node.getBoundingClientRect();
-			const row = node.querySelector("[data-message-id$='entry-60']") as HTMLElement | null;
-			if (!row) return { found: false, inView: false, offset: null as number | null };
-			const box = row.getBoundingClientRect();
-			return { found: true, inView: box.height > 0 && box.bottom > view.top && box.top < view.bottom, offset: Math.round(box.top - view.top) };
-		});
+		// 点击之后落位要逐帧纠偏（最多 150 帧），立刻测量会读到中途位置；
+		// 用 poll 等到偏移稳定再断言，否则偶发读到差几像素的中间态。
+		let landed: { found: boolean; inView: boolean; offset: number | null } = {
+			found: false,
+			inView: false,
+			offset: null,
+		};
+		await expect
+			.poll(
+				async () => {
+					landed = await timeline.evaluate((node) => {
+						const view = node.getBoundingClientRect();
+						const row = node.querySelector("[data-message-id$='entry-60']") as HTMLElement | null;
+						if (!row) return { found: false, inView: false, offset: null as number | null };
+						const box = row.getBoundingClientRect();
+						return { found: true, inView: box.height > 0 && box.bottom > view.top && box.top < view.bottom, offset: Math.round(box.top - view.top) };
+					});
+					return landed.inView;
+				},
+				{ timeout: 20_000, intervals: [200, 400] },
+			)
+			.toBe(true);
 		process.stdout.write("[landed] " + JSON.stringify(landed) + String.fromCharCode(10));
 		expect(landed.found, "命中的那一行应在 DOM 里（折叠组要展开）").toBe(true);
 		expect(landed.inView, "落位必须让命中那一行进入视口，实际偏移 " + landed.offset + "px").toBe(true);
