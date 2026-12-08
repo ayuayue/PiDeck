@@ -108,7 +108,7 @@
 
 ### 3.1 方案 A（强烈推荐）：本地文件夹适配器（Local Folder Provider）
 
-> 状态：**已实现**（2026-08 随统一 provider 模型落地）：`"local"` 已并入 `BUILTIN_CLOUD_PROVIDERS`，适配器见 `src/main/cloudSync/adapters/LocalFolderObjectStorage.ts`，
+> 状态：**已实现**（随统一 provider 模型落地）：`"local"` 已并入 `BUILTIN_CLOUD_PROVIDERS`，适配器见 `src/main/cloudSync/adapters/LocalFolderObjectStorage.ts`，
 > 设置页提供「本地同步文件夹」卡片（文件夹选择器复用 `dialog:pick-files`）。
 
 **原理**：用户选择一个本地文件夹（任何路径，推荐选其网盘客户端的同步目录），PiDeck 把 `pideck-index.json` 与 `pideck-sessions/*.enc` 作为普通文件写进该文件夹；
@@ -270,7 +270,7 @@ PIDECKBACKUP 容器
 
 ## 6. 建议实施优先级（并入 cloud-sync-plan.md）
 
-> 状态：P0 两项与 P1 两项均已在 2026-08 落地（详见 `cloud-sync-plan.md` §6.4/§6.5）。分块上传经评估**不做通用分块层**：唯一需要"大文件上传机制"的 OneDrive 已用 Graph 原生 resumable upload session 覆盖（>4MB 自动启用，
+> 状态：P0 两项与 P1 两项均已落地（详见 `cloud-sync-plan.md` §6.4/§6.5）。分块上传经评估**不做通用分块层**：唯一需要"大文件上传机制"的 OneDrive 已用 Graph 原生 resumable upload session 覆盖（>4MB 自动启用，
 > 上限 250GB），其余 provider 原生支持大对象或硬限制无解（Gist 1MB）。
 
 | 优先级 | 事项 | 说明 | 状态 |
