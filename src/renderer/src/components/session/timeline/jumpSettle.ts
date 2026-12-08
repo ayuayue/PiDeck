@@ -18,6 +18,9 @@
 
 /** 帧数上限：24 帧 ≈ 400ms（60Hz）。够覆盖「扩窗分帧 + 估值替换 + 一次浏览器截断回弹」。 */
 export const JUMP_SETTLE_MAX_FRAMES = 150;
+
+/** 等「命中片段」渲染出来的帧数上限（6 帧约 100ms）。超了就按轮次行顶落位。 */
+export const JUMP_SETTLE_FOCUS_WAIT_FRAMES = 6;
 /** 时间上限：低帧率设备（滚动卡顿时 20fps）用时间兜底，避免帧数上限被拖成两秒。 */
 export const JUMP_SETTLE_MAX_MS = 2500;
 /** 收敛容差（px）：亚像素对齐误差不算漂移。 */
@@ -48,7 +51,10 @@ export function planJumpSettleStep(input: { driftPx: number | null; frames: numb
 	if (input.driftPx === null) return { kind: "give-up", reason: "target-missing" };
 	// 有命中片段却量不到它的矩形：目标轮是长 Markdown，底部段落还在分段渲染。
 	// 这时按行顶收敛会让视口停在轮首（用户看不到命中），所以宁可等。
-	if (input.waitingForFocus) return { kind: "wait" };
+	// 等命中片段的预算：长 Markdown 分段渲染要几帧，但不能无限等。
+	// 实测（2026-12）：命中在折叠过程组里时 pickJumpFocusRect 永远量不到，
+	// 漂移恒为一千多像素；超预算后按轮次行顶落位，命中那行至少落在眼前。
+	if (input.waitingForFocus && input.frames < JUMP_SETTLE_FOCUS_WAIT_FRAMES) return { kind: "wait" };
 	if (Math.abs(input.driftPx) <= JUMP_SETTLE_TOLERANCE_PX) return { kind: "settled" };
 	return { kind: "scroll", delta: input.driftPx };
 }

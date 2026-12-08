@@ -70,3 +70,17 @@ test("漂移很小时收敛而不是给 up：3 帧内不会无限循环", () => 
 	}
 	assert.deepEqual(trace, ["scroll", "settled"]);
 });
+
+test("等命中片段有预算：超过上限就按轮次行顶落位，不许无限等", () => {
+	// 实测（2026-12）：会话内查找命中折叠过程组内部时，pickJumpFocusRect 永远量不到，
+	// 漂移恒为一千多像素。此前 planJumpSettleStep 见到 waitingForFocus 就无条件返回 wait，
+	// 收敛循环每帧都 wait、既不滚也不放弃，视口停在原地——用户看到的是「点了没反应」。
+	const budget = settle.JUMP_SETTLE_FOCUS_WAIT_FRAMES;
+	assert.equal(step({ driftPx: 1140, waitingForFocus: true, frames: 0 }).kind, "wait");
+	assert.equal(step({ driftPx: 1140, waitingForFocus: true, frames: budget - 1 }).kind, "wait");
+	// 到预算就按实测漂移去滚，而不是继续等。
+	assert.deepEqual(step({ driftPx: 1140, waitingForFocus: true, frames: budget }), {
+		kind: "scroll",
+		delta: 1140,
+	});
+});

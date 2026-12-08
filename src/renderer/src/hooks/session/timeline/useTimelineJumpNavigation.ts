@@ -108,13 +108,22 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 		(timeline: HTMLElement, element: HTMLElement) => {
 			revealInNestedScrollers(element, timeline);
 			const elementTop = element.getBoundingClientRect().top - timeline.getBoundingClientRect().top + timeline.scrollTop;
+			// 目标可能落在「执行过程」组里：组头对齐视口顶，同一轮的提问行就被切到视口上方
+			//（2026-12 实测：组头在 0px，question-30 在 -111px，用户看到的是「跳到下一轮去了」）。
+			// 落位时把所属提问行一起带进视口：目标在组内就向上让出提问行，使它落在视口内。
+			// entry-60 这类「执行过程」组头没有 .user-turn 祖先：提问行是它的兄弟节点，
+			// 挂在同一个 .turn-row 下。所以先找所属轮，再在那一轮里取提问行。
+			const ownerRow = element.closest<HTMLElement>(".turn-row");
+			const ownerTurn = ownerRow?.querySelector<HTMLElement>(".user-turn") ?? element.closest<HTMLElement>(".user-turn");
+			const ownerTop = ownerTurn && ownerTurn !== element ? ownerTurn.getBoundingClientRect().top - timeline.getBoundingClientRect().top + timeline.scrollTop : null;
+			const anchorTop = ownerTop !== null && ownerTop < elementTop ? ownerTop : elementTop;
 			markProgrammaticScroll();
 			const api = scrollerScrollApiRef.current;
 			if (api?.restoreAt) {
-				api.restoreAt(Math.max(0, elementTop));
+				api.restoreAt(Math.max(0, anchorTop));
 			} else {
 				// 引擎尚未挂上（会话切换首帧等）时回退原生定位
-				timeline.scrollTop = Math.max(0, elementTop);
+				timeline.scrollTop = Math.max(0, anchorTop);
 			}
 		},
 		[markProgrammaticScroll],
@@ -189,6 +198,14 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 					interrupted: jumpSettleInterruptedRef.current,
 					waitingForFocus: Boolean(focusText) && !focusRect,
 				});
+				// wait 是「这一帧还量不准，下一帧再试」，不是终止条件。
+				// 此前把它并进终止分支，wait 一次就把循环停了：实测（2026-12）
+				// 命中在折叠过程组里时 pickJumpFocusRect 永远量不到，收敛循环跑 1 帧就收手。
+				if (decision.kind === "wait") {
+					frames += 1;
+					frame = requestAnimationFrame(step);
+					return;
+				}
 				if (decision.kind !== "scroll") {
 					if (jumpSettleCancelRef.current === stop) jumpSettleCancelRef.current = null;
 					stop();
@@ -211,12 +228,6 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 					return;
 				}
 				frames += 1;
-				if (decision.kind !== "scroll") {
-					// wait：命中片段还没渲染出来，什么都不写，下一帧再量（不推进 frames 上限判定之外的状态）。
-					frames += 1;
-					frame = requestAnimationFrame(step);
-					return;
-				}
 				markProgrammaticScroll();
 				const apiAfter = scrollerScrollApiRef.current;
 				const next = Math.max(0, timeline.scrollTop + decision.delta);
