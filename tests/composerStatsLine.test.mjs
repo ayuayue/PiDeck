@@ -260,3 +260,30 @@ test("pi stats line displays session average tps when available", () => {
 	);
 	assert.equal(e2eGroups[0], "首 token 210ms · 回复 4300ms · 端到端 21 tok/s · 端到端均速 28 tok/s");
 });
+
+/**
+ * 冷会话（runtime 还没预热）也要写出轮数。
+ *
+ * 真机形态：打开一个历史会话，时间线已经把消息渲染出来了（刻度也在），
+ * 但 runtime 快照还没到，此时 `state` 是 undefined。原先 buildComposerStatsSegments
+ * 直接 `if (!state) return []`，于是状态栏元素照样占着 32px 高度，却一个字都不写
+ * （ComposerStatsLine 把它设成 visibility:hidden）——用户看不到「N 轮」。
+ *
+ * 轮次来自时间线的 railItems，与 runtime 无关，是此刻唯一可靠的信号，必须显示。
+ */
+test("cold session: turn count is shown before the runtime snapshot arrives", () => {
+	const { buildComposerStatsSegments } = loadStats();
+	const segments = buildComposerStatsSegments(undefined, 40);
+	const text = segments
+		.flat()
+		.map((part) => part.text)
+		.join(" · ");
+	assert.equal(text, "40 轮", "state 缺失时也要写出轮数，实际 " + JSON.stringify(text));
+});
+
+/** 没有任何轮次时才真的不写：新会话不该凭空多一行。 */
+test("cold session without turns writes nothing", () => {
+	const { buildComposerStatsSegments } = loadStats();
+	assert.equal(buildComposerStatsSegments(undefined, 0).length, 0);
+	assert.equal(buildComposerStatsSegments(undefined, undefined).length, 0);
+});

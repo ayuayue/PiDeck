@@ -26,7 +26,10 @@ export function buildComposerStatsSegments(
 	turnCount = 0,
 	tpsMode: TpsDisplayMode = "streaming",
 ): ComposerStatPart[][] {
-	if (!state) return [];
+	// 冷会话（runtime 还没预热）也要能看到轮数：轮次来自时间线的 railItems，
+	// 与 runtime 快照无关，是此刻唯一可靠的信号。此前这里直接 return []，
+	// 于是状态栏占着 32px 位置却一个字都不写（visibility:hidden），用户看不到轮数。
+	if (!state) return turnCount > 0 ? [[{ text: t("composerStats.turns", { turns: turnCount }), hint: t("composerStats.turnsHint") }]] : [];
 	const groups: ComposerStatPart[][] = [];
 	const sessionStats = state.dshSessionStats;
 	// 门控用 turns（完成对话轮）而非 steps：纯工具执行轮没有投影出的 assistant 消息，
