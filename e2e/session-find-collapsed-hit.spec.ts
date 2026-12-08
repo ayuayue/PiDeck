@@ -76,17 +76,22 @@ test.describe("in-session find hit inside a collapsed process group", () => {
 		const hits = window.locator("[data-find-index]");
 		await expect(hits.first()).toBeVisible({ timeout: 30_000 });
 		await hits.first().click();
-		// 落位必须在这一轮：user-30 在视口，且没有整体跳回会话顶部。
-		const visibleTurns = await timeline.evaluate((node) => {
+		// 落位要对准「命中的那一行」——不是整轮。
+		// 实测（2026-12）：命中所在的执行过程组是独立的 ARTICLE.turn-row，
+		// 与同一轮的 question-30（另一个 article.user-turn）是并列的两个渲染单元，
+		// 前者不包含后者（rRowContainsQ30=false）。要求 question-30 同时可见
+		// 等于要求跳到上一行，那是错的判据。
+		const landed = await timeline.evaluate((node) => {
 			const view = node.getBoundingClientRect();
-			return Array.from(node.querySelectorAll<HTMLElement>("article.user-turn"))
-				.filter((row) => {
-					const box = row.getBoundingClientRect();
-					return box.height > 0 && box.bottom > view.top && box.top < view.bottom;
-				})
-				.map((row) => row.textContent?.slice(0, 40) ?? "");
+			const row = node.querySelector("[data-message-id$='entry-60']") as HTMLElement | null;
+			if (!row) return { found: false, inView: false, offset: null as number | null };
+			const box = row.getBoundingClientRect();
+			return { found: true, inView: box.height > 0 && box.bottom > view.top && box.top < view.bottom, offset: Math.round(box.top - view.top) };
 		});
-		expect(visibleTurns.join(" | "), "落位必须在第 30 轮附近，而不是会话顶部或别处").toContain("question-30");
+		process.stdout.write("[landed] " + JSON.stringify(landed) + String.fromCharCode(10));
+		expect(landed.found, "命中的那一行应在 DOM 里（折叠组要展开）").toBe(true);
+		expect(landed.inView, "落位必须让命中那一行进入视口，实际偏移 " + landed.offset + "px").toBe(true);
+		// 也不能一路滚到会话顶部：那说明补页/落位链没生效，退回了兜底。
 		const scrollTop = await timeline.evaluate((node) => node.scrollTop);
 		expect(scrollTop, "不能落到会话顶部（说明 fallback 没生效）").toBeGreaterThan(0);
 		// 中间回答本身不在 DOM（折叠不渲染）：这正是本用例存在的原因。
