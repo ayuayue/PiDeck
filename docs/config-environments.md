@@ -1,6 +1,6 @@
 # Pi 配置管理：环境（本机 / SSH / WSL）
 
-> **Status: Current（2026-11-18；SSH 与本机共用配置及全局资源编辑器）**
+> **Status: Current**
 >
 > 读者：改「配置管理」弹窗、`config:*` IPC、远端 helper 配置域的人。
 > 相关：`docs/architecture.md`（分层）、`docs/maintenance-domains.md`（改到哪读哪）、`docs/unified-api.md`（IPC 快照）。

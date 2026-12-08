@@ -1,6 +1,6 @@
 # DSH Typert Remote 集成契约
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+> **Status: Current**
 
 
 本文用到的缩写先说明一次：DSH（PiDeck 内置的会话后端）、RPC（远程过程调用）、BFF（后端聚合层，把多个服务的接口拼成前端要的形状）、MCP（模型上下文协议）。

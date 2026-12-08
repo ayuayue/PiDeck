@@ -16,7 +16,7 @@
 - DSH（PiDeck 内置的会话后端）
 - ACP（外部命令行后端）
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+> **Status: Current**
 
 > 第一阶段独立插件系统：不依赖 pi 进程，向 PiDeck 桌面壳（而非 pi RPC）注册 UI 面板与受限 API。
 

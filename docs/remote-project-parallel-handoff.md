@@ -199,7 +199,7 @@ node --test tests/remoteGitFactsBoundary.test.mjs tests/remoteGitSnapshotFacts.t
 
 ## 8. I0 集成结果（2026-10-31）
 
-> 本节是 **I0（24529c394）历史快照**；2026-10-31 更新：后续检查点 09aca4203、55dd5b702 与修复提交 a905d4d7d 已改变文件计数、基线清单与 root 退休语义，当前验收状态见 [remote-acceptance-55dd5b702.md](remote-acceptance-55dd5b702.md)。本文其余小节若与源码冲突，以源码为准。
+> 本节是 **I0（24529c394）历史快照**；2026-10-31 更新：后续检查点 09aca4203、55dd5b702 与修复提交 a905d4d7d 已改变文件计数、基线清单与 root 退休语义，当前验收状态见 [remote-acceptance-55dd5b702.md](archive/remote/remote-acceptance-55dd5b702.md)。本文其余小节若与源码冲突，以源码为准。
 
 ### 8.1 集成工作区、落点与接线
 

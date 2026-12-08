@@ -37,8 +37,8 @@
 | [host-plugin-dev-guide.md](host-plugin-dev-guide.md) | 宿主插件开发指南 |
 | [project-location-architecture.md](project-location-architecture.md) | 本地/SSH/WSL 位置模型 ADR（**Proposed**，未实现部分未定） |
 | [remote-host-root-pooling-adr.md](remote-host-root-pooling-adr.md) | 同主机多 root 池化 ADR（测量 + 方案；默认关闭的池化路径已实现，真机验收未做） |
-| [remote-wsl-verification-log.md](remote-wsl-verification-log.md) | SSH/WSL 功能收敛的验证证据（现行台账） |
-| [remote-acceptance-55dd5b702.md](remote-acceptance-55dd5b702.md) | 检查点 55dd5b702 独立验收：四焦点复核、Linux 证据、真实 SSH 方案、旧文档同步 |
+| [remote-wsl-verification-log.md](archive/remote/remote-wsl-verification-log.md) | SSH/WSL 功能收敛的验证证据（现行台账） |
+| [remote-acceptance-55dd5b702.md](archive/remote/remote-acceptance-55dd5b702.md) | 检查点 55dd5b702 独立验收：四焦点复核、Linux 证据、真实 SSH 方案、旧文档同步 |
 | [ci-linux-known-failures.md](ci-linux-known-failures.md) | Linux CI remote/SSH 清零记录、21 文件硬门禁与跟踪边界 |
 | [process-group-implementation-contract.md](process-group-implementation-contract.md) | 过程组冻结契约（已实现） |
 | [release-process.md](release-process.md) | 发版流程 |

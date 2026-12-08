@@ -1,5 +1,5 @@
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+> **Status: Current**
 
 ---
 title: 宿主插件开发指南

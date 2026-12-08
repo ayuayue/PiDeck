@@ -1,6 +1,6 @@
 # 社区 PR 合并门禁与回归复盘
 
-> **Status: Current（2026-11-07 建立；规则以本文件和 `scripts/prGate.mjs` 为准）**
+> **Status: Current**
 
 
 > 读它的时机：审查 / 合并任何社区 PR，或回答「这个 PR 能不能自动合并」。

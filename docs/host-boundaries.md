@@ -1,6 +1,6 @@
 # 宿主边界与例外通道
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+> **Status: Current**
 
 
 > 改 `src/main/pi/**`、`resources/*.mjs`、`resources/extensions/**`、MCP host、spawn 侧车或新增「宿主 ↔ pi」能力前读本文。

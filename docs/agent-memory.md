@@ -1,6 +1,6 @@
 # 智能体记忆（agent-memory）
 
-> **Status: Current（2026-11-02 核对；以代码与测试为准）**
+> **Status: Current**
 
 本文的缩写先说清：ACP（外部 CLI 接进来的后端）、FTS5（SQLite 的全文检索扩展，下文简称 FTS）、CJK（中日韩字符）、JSONL（按行分隔的 JSON）、LIKE（SQL 的模糊匹配）。
 

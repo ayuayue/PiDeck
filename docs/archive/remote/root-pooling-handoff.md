@@ -1,6 +1,6 @@
 # 会话交接：root 池化生产实现（B0–B4）
 
-> **Status: Historical（2026-10-31 更新：B0–B4 的默认关闭实现已合入 dev，生产装配仍未开启，真机验收未做；当前验收见 [remote-acceptance-55dd5b702.md](../../remote-acceptance-55dd5b702.md)）**
+> **Status: Historical（2026-10-31 更新：B0–B4 的默认关闭实现已合入 dev，生产装配仍未开启，真机验收未做；当前验收见 [remote-acceptance-55dd5b702.md](../..//remote-acceptance-55dd5b702.md)）**
 
 
 > 用途：把「同主机多项目 root 池化」的生产实现交给新会话。设计权威是

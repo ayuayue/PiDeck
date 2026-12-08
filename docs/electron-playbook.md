@@ -6,7 +6,7 @@
 - ICO（Windows 图标格式）、ICNS（macOS 图标格式）、SVG（矢量图格式）、WSL（Windows 上的 Linux 子系统）、UNC（Windows 上的网络共享路径写法）；
 - GNOME（Linux 的桌面环境）、xapp（Linux 上给托盘图标用的宿主程序）。
 
-> **Status: Current（2026-11-11 核对；以代码与测试为准）**
+> **Status: Current**
 
 
 > 改 `main/index.ts`、窗口创建、preload、webview、打包配置、原生模块或跨平台路径前读本文。每条都是踩坑结论。

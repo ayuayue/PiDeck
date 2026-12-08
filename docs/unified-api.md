@@ -1,6 +1,6 @@
 # PiDeck 统一接口（unified API）
 
-> **Status: Current（2026-11-04 核对；以代码与测试为准）**
+> **Status: Current**
 
 PiDeck 桌面能力面统一门面 `piDeckApi` 的契约文档。三层结构：`src/shared/api/`（纯契约目录与组合函数）、`src/main/api/`（主进程域注册表装配）、`src/renderer/src/unifiedApi.ts`（渲染层门面入口）。
 
