@@ -75,8 +75,10 @@ test("the dev workspace toolbar persists for inactive agents and the empty state
 	// 轨迹浮层已下沉到每个会话表面，空会话与非聚焦会话都由同一挂载点承载。
 	assert.match(sessionSurfaceSource, /<ConversationOutline[\s\S]*items=\{railItems\}/);
 	// 导轨条目来自「已加载大纲 + 索引目录」的合并结果（S4），不再直接用 outlineItems。
-	// 目录项先把索引 preview 归一成展示标题（directoryRailItems），再交给合并函数。
-	assert.match(sessionSurfaceSource, /mergeOutlineRailItems\(\s*outlineItems\s*,\s*directoryRailItems\s*\)/);
+	// 2026-12 起合并点在 SessionView 里且只算一次（判据 outlineDirectorySingleSource）：
+	// 刻度数与状态栏「N 轮」同源，否则会出现「78 轮 / 79 条」。断言跟着看唯一计算点。
+	assert.match(sessionViewSource, /const railItems = useMemo\(\(\) => mergeOutlineRailItems\(outlineItemsForCount, directoryRailItems\)/);
+	assert.match(sessionViewSource, /const sessionTurnCount = railItems\.length/);
 	assert.doesNotMatch(sessionSurfaceSource, /hasActiveConversation/);
 	// 工具开关统一由 SessionTabsBar 接收，终端目标可由 agent 或项目提供。
 	assert.match(appSource, /const sessionToolActions: SessionToolAction\[\] = \[/);

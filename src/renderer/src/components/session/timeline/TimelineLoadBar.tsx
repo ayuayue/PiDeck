@@ -15,7 +15,7 @@ import { cn } from "../../../lib/utils";
  */
 export type TimelineLoadBarTone = "action" | "loading" | "divider";
 
-export function TimelineLoadBar({ tone = "action", label, onClick, disabled = false, testId, children }: { tone?: TimelineLoadBarTone; label?: ReactNode; onClick?: () => void; disabled?: boolean; testId?: string; children?: ReactNode }) {
+export function TimelineLoadBar({ tone = "action", label, onClick, disabled = false, testId, hint, children }: { tone?: TimelineLoadBarTone; label?: ReactNode; hint?: string; onClick?: () => void; disabled?: boolean; testId?: string; children?: ReactNode }) {
 	return (
 		<div data-slot="timeline-load-bar" data-tone={tone} className="flex h-9 items-center justify-center gap-3 text-xs text-text-secondary">
 			{tone === "divider" && <span className="h-px w-8 shrink-0 bg-[var(--color-border)]" aria-hidden="true" />}
@@ -30,6 +30,9 @@ export function TimelineLoadBar({ tone = "action", label, onClick, disabled = fa
 					type="button"
 					data-testid={testId}
 					disabled={disabled}
+					// 说明性文案（例如失败原因）挂在按钮 title 上：摆成按钮右侧的一段文字
+					// 会让整行重心偏左，与其余状态不是同一风格。
+					title={hint}
 					onClick={onClick}
 					// 断层占位读屏时要说清「这里缺了一段」，而不是只念一个按钮名。
 					aria-label={tone === "divider" ? (typeof label === "string" ? label : undefined) : undefined}

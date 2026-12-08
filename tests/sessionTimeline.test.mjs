@@ -227,8 +227,12 @@ test("auto history load consumes engine intent without a competing scroll listen
 	// stick 引擎逐次上报真实用户输入；controller 下一帧读取最终位置后直接决策。
 	// 普通 scroll 仅保存锚点，resize/clamp/动画不能凭 scrollTop 变化取得扩窗权限。
 	assert.match(source, /const setUserScrollIntent = useCallback/);
-	assert.match(source, /if \(intent !== "up"\) \{/);
-	assert.match(source, /nextAfterEntryId[\s\S]*loadNewerMessages\(\)/);
+	// 2026-12 之后这条判断改成早退（guard clause）：语义不变，写法从 if (...) { ... }
+	// 改成 if (...) return;。断言跟着改，否则代码对、测试红。
+	assert.match(source, /if \(intent !== "up"\) return;/);
+	// 向下补页的具体拉取已搬进 useTimelineHistoryPaging 的 loadNewerMessages 定义体，
+	// 不再由调用点穿参。断言改成守那条真正的规则：用 nextAfterEntryId 当锚点去读下一页。
+	assert.match(source, /const afterEntryId = diskPage\?\.nextAfterEntryId \?\? runtimeHistory\?\.nextAfterEntryId/);
 	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
 	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
 	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);

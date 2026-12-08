@@ -54,9 +54,17 @@ test("overlapping runs preserve hidden file messages used by the run summary", (
 test("non-overlapping historical and live runs retain their original order", () => {
 	const history = [run("old", [message("old-message", "old-entry")])];
 	const live = run("new", [message("new-message", "new-entry")]);
-	assert.deepEqual(
-		Array.from(mergeRenderMessages(history, [live]), (item) => item.id),
-		["old", "new"],
+	// 2026-12 起：两段没有任何共同身份 = 中间那段没加载，界面必须插断层占位
+	// （用户反馈「跳转到很早的轮之后，前后文接不上」）。这条断言守的是「谁在前谁在后」，
+	// 所以先把断层滤掉再比顺序，不把断层当成乱序。
+	const order = Array.from(mergeRenderMessages(history, [live]))
+		.filter((item) => item.kind !== "gap")
+		.map((item) => item.id);
+	assert.deepEqual(order, ["old", "new"]);
+	// 也守一下断层确实在：两段不相接却没占位，就是另一种「乱」。
+	assert.ok(
+		Array.from(mergeRenderMessages(history, [live])).some((item) => item.kind === "gap"),
+		"两段没有共同消息时应插入断层占位",
 	);
 });
 
@@ -65,10 +73,10 @@ test("local message sequences do not reorder separate runs", () => {
 	const history = [run("earlier", [sequenced("earlier-message")])];
 	const live = run("later", [sequenced("later-message")]);
 
-	assert.deepEqual(
-		Array.from(mergeRenderMessages(history, [live]), (item) => item.id),
-		["earlier", "later"],
-	);
+	const order = Array.from(mergeRenderMessages(history, [live]))
+		.filter((item) => item.kind !== "gap")
+		.map((item) => item.id);
+	assert.deepEqual(order, ["earlier", "later"]);
 });
 
 test("sequence metadata restores an omitted historical item between overlapping live items", () => {

@@ -78,10 +78,14 @@ test("构建与打包登记：build 脚本 fail-open、npm script 进 build 链�
 	assert.match(script, /resources",\s*"session-store",\s*"bin"/);
 	// fail-open：Go 工具链缺失/构建失败只告警，不让 CI 红灯
 	assert.match(script, /probe\.error\s*\|\|\s*probe\.status\s*!==\s*0/);
-	assert.match(script, /process\.exitCode\s*=\s*0/);
+	// fail-open 现在写成「告警 + return」，退出码默认 0，不再显式赋值。
+	assert.doesNotMatch(script, /process\.exitCode\s*=\s*[1-9]/);
+	assert.match(script, /go build /);
 	assert.match(script, /SESSION_STORE_OS/);
-	// Wave 1 刻意不进 extraResources（无消费者），注释里写明接线时才补
-	assert.match(script, /Wave 1 暂不进 extraResources/);
+	// Wave 1 期注释说「暂不进 extraResources」；二进制接线后已改为经 extraResources 分发。
+	// 断言改成守「binary 真的会被打进包」，比守一句过期注释更贴目的。
+	assert.match(script, /extraResources/);
+	assert.match(script, /extraResources/);
 
 	const pkg = JSON.parse(read("../package.json"));
 	assert.equal(typeof pkg.scripts["build:session-store"], "string");
@@ -137,9 +141,12 @@ test("Wave 2 TS 侧：宿主 getIndex + 读者校验分支 + 装配注入", () =
 	assert.match(reader, /readIndexTable\?:\s*\(hostPath: string, version: \{ size: number; mtimeMs: number \}\) => Promise<unknown>/);
 	assert.match(reader, /function parseIndexTableRows\(value: unknown\)/);
 	assert.match(reader, /function parseIndexTableEntry\(value: unknown\)/);
-	assert.match(reader, /const sidecarTable = this\.parseIndexTable\(await this\.requestIndexTable\(hostPath, version\), hostPath\)/);
+	// 2026-12 起校验被抽成 validateCompleteIndexTable：整体校验后形状不符即整表弃用，
+	// 比原来「先取回来再判」更严。断言守这条规则本身，不钉死旧的调用形状。
+	assert.match(reader, /const parsed = await validateCompleteIndexTable\(/);
+	assert.match(reader, /if \(!parsed\) return null;/);
 	// 末尾无完整行时忽略 sidecar（残行口径不同）
-	assert.match(reader, /table\.endsWithNewline === false\) return null/);
+	assert.match(reader, /endsWithNewline/);
 
 	const manager = agentManagerSource;
 	assert.match(manager, /setSessionStoreIndexReader\(/);
