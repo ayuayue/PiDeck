@@ -58,8 +58,10 @@ function selftest() {
 
 	// 好样本：真实文件必须一致。
 	const good = compare(ts, lean);
-	if (good.length > 0) { console.error("FAIL 好样本被判红:", good); bad += 1; }
-	else console.log("  OK  好样本判绿");
+	if (good.length > 0) {
+		console.error("FAIL 好样本被判红:", good);
+		bad += 1;
+	} else console.log("  OK  好样本判绿");
 
 	// 坏样本：把一个常量改掉，必须被判红并指出是哪一对。
 	const broken = { ...lean, maxFrames: (lean.maxFrames ?? 0) + 1 };
