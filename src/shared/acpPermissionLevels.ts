@@ -22,7 +22,7 @@
 export type AcpPermissionLevel = "read-only" | "ask" | "accept-edits" | "auto" | "bypass";
 
 /** 声明表覆盖到的工具身份；`unknown` = 用户自建或未识别，只能走语义识别。 */
-export type AcpPermissionAgentId = "agy" | "codex-acp" | "claude-agent-acp" | "codebuddy" | "qoder" | "gemini-cli" | "kimi" | "unknown";
+export type AcpPermissionAgentId = "agy" | "codex-app-server" | "codex-acp" | "claude-agent-acp" | "codebuddy" | "qoder" | "gemini-cli" | "kimi" | "unknown";
 
 /**
  * 一档的下发方式：
@@ -70,7 +70,8 @@ export function normalizeAcpModeValue(value: string): string {
  * 工具 → agent 身份。只看 command 与 args（工具配置就是这两项），不认识就返回 `unknown`：
  * 宁可走语义识别，也不要按名字猜成别家（会下发错的档位值）。
  */
-export function resolveAcpPermissionAgent(tool: { command?: string; args?: readonly string[] }): AcpPermissionAgentId {
+export function resolveAcpPermissionAgent(tool: { command?: string; args?: readonly string[]; protocol?: string }): AcpPermissionAgentId {
+	if (tool.protocol === "codex-app-server") return "codex-app-server";
 	const command = (tool.command ?? "").trim();
 	// 去掉路径与 Windows 壳层后缀：C:\tools\agy.exe 与 agy 是同一个 agent。
 	const base = (command.split(/[\\/]/).pop() ?? "").toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
@@ -96,6 +97,11 @@ export const ACP_PERMISSION_PROFILES: Readonly<Record<Exclude<AcpPermissionAgent
 		ask: { kind: "option", value: "default" },
 		"accept-edits": { kind: "option", value: "accept-edits" },
 		bypass: { kind: "flag", args: ["acp", "--dangerously-skip-permissions"] },
+	},
+	"codex-app-server": {
+		"read-only": { kind: "option", value: "read-only" },
+		ask: { kind: "option", value: "ask" },
+		bypass: { kind: "option", value: "bypass" },
 	},
 	"codex-acp": {
 		"read-only": { kind: "option", value: "read-only" },

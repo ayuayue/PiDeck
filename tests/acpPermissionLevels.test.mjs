@@ -34,6 +34,19 @@ test("按 agent 声明表识别真实枚举值", () => {
 	}
 });
 
+test("native Codex identity is explicit and only advertises supported permission levels", () => {
+	const native = resolveAcpPermissionAgent({ command: "C:/tools/codex.cmd", args: ["app-server"], protocol: "codex-app-server" });
+	assert.equal(native, "codex-app-server");
+	for (const level of ["read-only", "ask", "bypass"]) {
+		assert.equal(acpPermissionRoute(native, level)?.value, level);
+		assert.equal(identifyAcpModeLevel(native, level), level);
+	}
+	assert.equal(acpPermissionRoute(native, "auto"), undefined);
+	assert.equal(acpPermissionRoute(native, "accept-edits"), undefined);
+	assert.equal(resolveAcpPermissionAgent({ command: "codex", args: ["app-server"] }), "unknown", "command names must not silently opt into a native protocol");
+	assert.equal(resolveAcpPermissionAgent({ command: "npx", args: ["-y", "@agentclientprotocol/codex-acp"] }), "codex-acp");
+});
+
 test("同一个值名在不同 agent 上语义不同：codex 的 agent=Auto review，cursor 的 agent=全工具（未声明就不认）", () => {
 	assert.equal(identifyAcpModeLevel("codex-acp", "agent"), "auto");
 	// Cursor 的 agent 是「工具集全开」而非审批档，未进声明表 → 落回通用值表（agent→auto），

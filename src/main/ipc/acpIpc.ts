@@ -53,6 +53,7 @@ export function registerAcpIpc(deps: {
 				name: record.name,
 				command: record.command,
 				args: record.args,
+				protocol: record.protocol,
 				env: record.env,
 				permissionLevel: record.permissionLevel,
 				bypassPermissions: record.bypassPermissions,

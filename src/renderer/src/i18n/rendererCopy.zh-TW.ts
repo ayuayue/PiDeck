@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 4eae2c8becd2f0e07b754b967b97fe5af412fc6bd94cf29d7e788c4244f6f0b6（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: a3557cef6e6806590b3cebabf9944470d4109f35dfca29da97e95ad5123e8d87（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -376,6 +376,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.toolCommandRequired": "命令必填",
 	"acp.toolDuplicateName": "名稱與現有工具重複",
 	"acp.toolInvalidCharacters": "名稱或命令包含非法字元",
+	"acp.toolInvalidProtocol": "不支援的工具協議，請重新選擇預設",
 	"acp.toolsTitle": "ACP 工具",
 	"acp.experimentalBadge": "實驗性",
 	"acp.experimentalHint": "該功能尚未經過完整的使用測試，可能存在問題；遇到異常歡迎通過左下角「問題反饋」反饋。",
@@ -436,6 +437,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.presetDesc.antigravity": "Google Antigravity CLI（agy acp；需手動安裝，並先在終端執行 agy acp --login）",
 	"acp.presetDesc.claude-agent": "Claude Agent SDK 介面卡（npx 拉取，需 ANTHROPIC_API_KEY 或已登入 Claude）",
 	"acp.presetDesc.codex": "OpenAI Codex CLI 介面卡（npx 拉取，需 ChatGPT 登入或 API key）",
+	"acp.presetDesc.codex-app-server": "原生呼叫本機已安裝的 codex app-server，沿用 Codex 自己的登入和配置，不下載介面卡",
 	"acp.presetDesc.kimi": "Moonshot Kimi CLI（kimi acp，需先在終端 kimi 裡 /login）",
 	"acp.presetDesc.qwen": "阿里 Qwen Code（qwen --acp，需 qwen 已安裝並登入）",
 	"acp.presetDesc.opencode": "OpenCode（opencode acp，需先 opencode auth login）",

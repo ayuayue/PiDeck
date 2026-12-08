@@ -39,6 +39,18 @@ test("Antigravity 预设使用官方 ACP 子命令并保留手动安装边界", 
 	assert.equal(preset.homepage, "https://antigravity.google/docs/ide/extensions/acp/");
 });
 
+test("native Codex reuses the installed CLI, with no npm adapter or managed install", () => {
+	const native = ACP_TOOL_PRESETS.find((preset) => preset.id === "codex-app-server");
+	assert.ok(native);
+	assert.equal(native.protocol, "codex-app-server");
+	assert.equal(native.command, "codex");
+	assert.equal(JSON.stringify(native.args), JSON.stringify(["app-server"]));
+	assert.equal(native.install?.kind, "manual");
+	const legacy = ACP_TOOL_PRESETS.find((preset) => preset.id === "codex");
+	assert.equal(legacy.protocol, undefined);
+	assert.ok(legacy.args.includes("@agentclientprotocol/codex-acp"));
+});
+
 test("Qoder 预设默认带 --permission-mode bypass_permissions(运行期切不进去)", () => {
 	// Qoder ACP 适配器把 yolo(Bypass Permissions)列进 configOptions 却拒绝 set_config_option
 	// （1.1.80 实测 -32603 unknown permission_mode: yolo），只能在启动时用 CLI flag 定档；

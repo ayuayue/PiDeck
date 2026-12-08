@@ -13,7 +13,7 @@ const { AcpConnection, ACP_DEFER_RESPONSE, LARGE_ACP_LINE_PARSE_CHARS, MAX_ACP_L
 
 /** 回环:stdout 是伪造的 agent 输出流;writeLine 模拟 agent 发帧。afterEach 销毁流,
  * 否则 PassThrough 的 data 监听会挂住 node --test 进程不退出。 */
-function harness(t) {
+function harness(t, options) {
 	const stdin = new PassThrough();
 	const stdout = new PassThrough();
 	const written = [];
@@ -22,7 +22,7 @@ function harness(t) {
 			if (line.trim()) written.push(JSON.parse(line));
 		}
 	});
-	const conn = new AcpConnection(stdin, stdout);
+	const conn = new AcpConnection(stdin, stdout, options);
 	t.after(() => {
 		conn.close();
 		stdin.destroy();
@@ -117,6 +117,27 @@ test("agent→client requests dispatch to handlers; defer answers later via resp
 	await sleep(10);
 	const errFrame = written.find((frame) => frame.id === 42);
 	assert.equal(errFrame.error.code, -32601);
+});
+
+test("Codex wire omits jsonrpc in both directions without relaxing normal ACP", async (t) => {
+	const native = harness(t, { omitJsonRpcVersion: true });
+	const request = native.conn.request("initialize", { clientInfo: { name: "pideck" } });
+	assert.equal("jsonrpc" in native.written[0], false);
+	native.sendFromAgent({ id: 1, result: { userAgent: "codex" } });
+	assert.equal((await request).userAgent, "codex");
+	native.conn.handleRequest("approve", () => ({ decision: "decline" }));
+	native.sendFromAgent({ id: "approval-1", method: "approve", params: {} });
+	await sleep(5);
+	const response = native.written.find((frame) => frame.id === "approval-1");
+	assert.equal(response.result.decision, "decline");
+	assert.equal("jsonrpc" in response, false);
+
+	const acp = harness(t);
+	const pending = acp.conn.request("initialize", undefined, 50);
+	assert.equal(acp.written[0].jsonrpc, "2.0");
+	acp.sendFromAgent({ id: 1, result: { ignored: true } });
+	acp.sendFromAgent({ jsonrpc: "2.0", id: 1, result: { accepted: true } });
+	assert.equal((await pending).accepted, true);
 });
 
 test("request timeout rejects after timeoutMs", async (t) => {

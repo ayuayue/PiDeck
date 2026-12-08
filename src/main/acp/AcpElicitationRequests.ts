@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentUiBatchQuestion, AgentUiResponse } from "../../shared/types/agent";
 import type { AcpElicitationResult, AcpRpcId } from "./acpProtocol";
-import { ACP_DEFER_RESPONSE, type AcpConnection } from "./AcpConnection";
+import { ACP_DEFER_RESPONSE, type AcpSessionConnection } from "./AcpConnection";
 import { type AcpElicitationForm, compileAcpElicitationForm, elicitationFormResponse, isElicitationRecord } from "./acpElicitationForm";
 
 export type AcpElicitationUiEvent = { requestId: string } & ({ method: "batch_ask"; title: string; batchQuestions: AgentUiBatchQuestion[]; batchReview: true } | { method: "confirm"; title: string } | { completed: true });
@@ -12,7 +12,7 @@ export class AcpElicitationRequests {
 	private readonly pending = new Map<string, PendingForm>();
 
 	constructor(
-		private readonly conn: AcpConnection,
+		private readonly conn: AcpSessionConnection,
 		private readonly emit: (event: AcpElicitationUiEvent) => void,
 		private readonly timeoutMs: number,
 	) {}
@@ -44,12 +44,16 @@ export class AcpElicitationRequests {
 		return this.pending.size > 0;
 	}
 
-	private finish(requestId: string, result: AcpElicitationResult): void {
+	withdraw(rpcId: AcpRpcId): void {
+		for (const [requestId, pending] of this.pending) if (pending.rpcId === rpcId) this.finish(requestId, { action: "cancel" }, false);
+	}
+
+	private finish(requestId: string, result: AcpElicitationResult, respond = true): void {
 		const pending = this.pending.get(requestId);
 		if (!pending) return;
 		this.pending.delete(requestId);
 		clearTimeout(pending.timer);
-		this.conn.respond(pending.rpcId, result);
+		if (respond) this.conn.respond(pending.rpcId, result);
 		this.emit({ requestId, completed: true });
 	}
 }

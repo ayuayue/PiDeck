@@ -10,7 +10,7 @@ import type { AgentTab } from "../../shared/types/agent";
 import type { ChatMessage } from "../../shared/types/session";
 import type { PiLocator } from "../pi/PiLocator";
 import type { AcpProxyEnvSettings } from "../sessions/sessionProxyPolicy";
-import type { AcpConnection } from "./AcpConnection";
+import type { AcpSessionConnection } from "./AcpConnection";
 import type { AcpConfigOption, AcpMcpServer, AcpRpcNotification } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import { initialAcpProjection, settleAcpTurn } from "./AcpEventProjector";
@@ -26,7 +26,7 @@ export type AcpRuntimeLifecycleHost = {
 	/** 立即强杀（重连前替旧进程 / 握手失败收口）。 */
 	killProcess(runtime: AcpAgentRuntime): void;
 	/** 换连接后重建审批入口：弹窗回包不得写向死连接。 */
-	recreatePermissions(runtime: AcpAgentRuntime, conn: AcpConnection): void;
+	recreatePermissions(runtime: AcpAgentRuntime, conn: AcpSessionConnection): void;
 	/** 归档回灌（必须在握手之前，握手的 seedMessages 依赖它）。 */
 	restoreArchivedSnapshot(acpSessionId: string | undefined): Promise<void>;
 	persistArchive(runtime: AcpAgentRuntime): Promise<void>;
@@ -73,6 +73,17 @@ export class AcpRuntimeLifecycle {
 				return request(params, rpcId, runtime.acpSessionId, runtime.cancelling || runtime.status === "closed");
 			});
 		}
+		conn.on("server-request-resolved", (id: unknown) => {
+			if (runtime.conn === conn && (typeof id === "string" || typeof id === "number")) runtime.permissions.withdraw(id);
+		});
+		conn.on("turn-uncertain", () => {
+			if (runtime.conn !== conn) return;
+			// A deadline without turn/completed leaves execution uncertain: never reconnect/replay it.
+			runtime.turnSawActivity = true;
+			runtime.cancelling = true;
+			runtime.escalatedStop = "abort_no_response";
+			this.host.killProcess(runtime);
+		});
 		// fs/read_text_file 等未声明能力,规范约定回 method not found(AcpConnection 默认行为)。
 		conn.on("closed", (error: Error | null) => {
 			if (runtime.conn && runtime.conn.isClosed() && runtime.status === "closed") return;

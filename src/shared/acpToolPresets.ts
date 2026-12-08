@@ -38,7 +38,9 @@
  * install 元数据只被设置页的「检测/安装/卸载」消费:安装命令来自内置表而非用户输入,
  * IPC 层按 presetId 枚举收口,不接受任意命令串。
  */
-export type AcpToolPresetId = "gemini" | "antigravity" | "claude-agent" | "codex" | "kimi" | "qwen" | "opencode" | "cursor-agent" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "qoder" | "qoder-cn";
+import type { AcpToolProtocol } from "./types/acp";
+
+export type AcpToolPresetId = "gemini" | "antigravity" | "claude-agent" | "codex" | "codex-app-server" | "kimi" | "qwen" | "opencode" | "cursor-agent" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "qoder" | "qoder-cn";
 
 /** 安装来源:npm 全局包(可经 PiDeck 一键安装/卸载)或手动(官网脚本,只检测与引导)。 */
 export type AcpToolInstall = { kind: "npm"; package: string } | { kind: "manual" };
@@ -52,6 +54,8 @@ export interface AcpToolPreset {
 	command: string;
 	/** 启动参数(数组语义,与 AcpToolConfig.args 一致)。 */
 	args: string[];
+	/** Omitted for ACP; native transports are selected explicitly, never guessed from command text. */
+	protocol?: AcpToolProtocol;
 	/** 项目主页(设置页可跳转的文档链接)。 */
 	homepage: string;
 	/** 版本探测参数:追加到命令后取版本(空格拆分);缺省 ["--version"]。 */
@@ -64,6 +68,7 @@ export const ACP_TOOL_PRESETS: readonly AcpToolPreset[] = [
 	{ id: "gemini", name: "Gemini CLI", command: "gemini", args: ["--acp"], homepage: "https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/acp-mode.md", install: { kind: "npm", package: "@google/gemini-cli" } },
 	{ id: "antigravity", name: "Google Antigravity", command: "agy", args: ["acp"], homepage: "https://antigravity.google/docs/ide/extensions/acp/", install: { kind: "manual" } },
 	{ id: "claude-agent", name: "Claude Agent", command: "npx", args: ["-y", "@agentclientprotocol/claude-agent-acp"], homepage: "https://github.com/agentclientprotocol/claude-agent-acp" },
+	{ id: "codex-app-server", name: "Codex App Server", command: "codex", args: ["app-server"], protocol: "codex-app-server", homepage: "https://developers.openai.com/codex/app-server", install: { kind: "manual" } },
 	{ id: "codex", name: "Codex CLI", command: "npx", args: ["-y", "@agentclientprotocol/codex-acp"], homepage: "https://github.com/agentclientprotocol/codex-acp" },
 	{ id: "kimi", name: "Kimi CLI", command: "kimi", args: ["acp"], homepage: "https://github.com/moonshotai/kimi-code", install: { kind: "npm", package: "@moonshot-ai/kimi-code" } },
 	{ id: "qwen", name: "Qwen Code", command: "qwen", args: ["--acp"], homepage: "https://github.com/QwenLM/qwen-code", install: { kind: "npm", package: "@qwen-code/qwen-code" } },

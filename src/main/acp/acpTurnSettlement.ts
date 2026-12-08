@@ -9,10 +9,10 @@
  */
 import type { ChatMessage, SendPromptInput, SendPromptResult } from "../../shared/types/session";
 import type { AcpAgentRuntime, AcpAbortEscalationReason } from "./acpAgentRuntime";
-import type { AcpConnection } from "./AcpConnection";
+import type { AcpSessionConnection } from "./AcpConnection";
 
 /** 派发前置校验：返回收窄后的存活连接；任一拒因命中则返回 rejection（渲染层回填草稿）。 */
-export function resolvePromptDispatch(input: SendPromptInput, runtime: AcpAgentRuntime): { conn: AcpConnection } | { rejection: SendPromptResult } {
+export function resolvePromptDispatch(input: SendPromptInput, runtime: AcpAgentRuntime): { conn: AcpSessionConnection } | { rejection: SendPromptResult } {
 	const conn = runtime.conn;
 	if (!conn || conn.isClosed()) {
 		return { rejection: { accepted: false, error: "ACP agent process is not running", delivery: "rejected", i18nKey: "acp.processNotRunning", i18nParams: { tool: runtime.tool.name } } };

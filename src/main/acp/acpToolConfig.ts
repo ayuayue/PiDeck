@@ -46,7 +46,8 @@ function sanitizeEnv(value: unknown): Record<string, string> | undefined {
  * 新建/编辑单条工具的表单校验:返回 ok=false 时 reasonKey 供渲染层本地化。
  * duplicateAgainst 用于查重(编辑时排除自身 id)。
  */
-export function validateAcpTool(input: { id?: string; name?: unknown; command?: unknown; args?: unknown; env?: unknown; permissionLevel?: unknown; bypassPermissions?: unknown }, existing: AcpToolConfig[] = []): AcpToolValidation & { tool?: AcpToolConfig } {
+export function validateAcpTool(input: { id?: string; name?: unknown; command?: unknown; args?: unknown; protocol?: unknown; env?: unknown; permissionLevel?: unknown; bypassPermissions?: unknown }, existing: AcpToolConfig[] = []): AcpToolValidation & { tool?: AcpToolConfig } {
+	if (input.protocol !== undefined && input.protocol !== "acp" && input.protocol !== "codex-app-server") return { ok: false, reasonKey: "acp.toolInvalidProtocol" };
 	const name = cleanString(input.name, NAME_MAX_CHARS);
 	const command = cleanString(input.command, COMMAND_MAX_CHARS);
 	const args = Array.isArray(input.args) ? input.args.filter((arg): arg is string => typeof arg === "string" && arg.trim().length > 0).slice(0, ARGS_LIMIT) : [];
@@ -64,6 +65,7 @@ export function validateAcpTool(input: { id?: string; name?: unknown; command?: 
 			name,
 			command,
 			args,
+			...(input.protocol ? { protocol: input.protocol } : {}),
 			...(env ? { env } : {}),
 			// 缺省不写字段 = 跟随 agent 自己的默认档（与升级前「不勾 bypass」等价）
 			...acpToolPermissionFields(permissionLevel),
@@ -286,6 +288,7 @@ export function sanitizeAcpTools(value: unknown): AcpToolConfig[] {
 	for (const raw of value.slice(0, TOOLS_LIMIT)) {
 		if (!raw || typeof raw !== "object") continue;
 		const record = raw as Record<string, unknown>;
+		if (record.protocol !== undefined && record.protocol !== "acp" && record.protocol !== "codex-app-server") continue;
 		const id = typeof record.id === "string" && record.id.trim() ? record.id : createAcpToolId();
 		if (seenIds.has(id)) continue;
 		const name = cleanString(record.name, NAME_MAX_CHARS);
@@ -297,7 +300,7 @@ export function sanitizeAcpTools(value: unknown): AcpToolConfig[] {
 		const permissionLevel = resolveAcpToolPermissionLevel({ permissionLevel: record.permissionLevel, bypassPermissions: record.bypassPermissions });
 		seenIds.add(id);
 		seenNames.add(name);
-		tools.push({ id, name, command, args, ...(env ? { env } : {}), ...acpToolPermissionFields(permissionLevel), enabled: record.enabled !== false });
+		tools.push({ id, name, command, args, ...(record.protocol ? { protocol: record.protocol } : {}), ...(env ? { env } : {}), ...acpToolPermissionFields(permissionLevel), enabled: record.enabled !== false });
 	}
 	return tools;
 }
