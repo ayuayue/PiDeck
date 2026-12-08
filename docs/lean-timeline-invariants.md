@@ -8,6 +8,7 @@
 lean lean/TimelineMerge.lean             # 合并规矩：无输出即通过
 lean lean/TimelineSettleDefeasible.lean  # 落位裁决：会打印 8 行 #eval 结果
 node scripts/checkLeanLimits.mjs         # 两处阈值是否一致
+node scripts/checkJumpIntentOrder.mjs    # 废止顺序是否一致
 ```
 
 第二个文件会打印 8 行，那是在核对判决结果，不是报错。判断通过要看退出码。
@@ -92,3 +93,30 @@ Lean 文件 `TimelineSettleDefeasible.lean` 把这条性质证了 10 条定理�
 **阈值只写一处**。四个数字（150 帧、6 帧、2500 毫秒、1 像素）的唯一出处是
 `jumpSettle.ts`。Lean 里那份是镜像，由 `scripts/checkLeanLimits.mjs` 比对，不一致就报错。
 同一份数字写两处而没人比对，改一处忘另一处，那些定理证的就是别的东西了。
+
+## 七、跳转的许愿与承诺：BDI 的落点
+
+点一根刻度，就是许下一个愿望：把那一轮送到视口顶。这个愿望会变成一条**挂起的意图**
+（`pendingJump`），意图要占资源——补页、扩窗、逐帧纠偏。落位成功后变成**承诺**
+（`browsePin`），此后内容长高也不许把目标行推走。
+
+为什么要显式建模「撤回」：意图一旦成立就可能永远成立。用户点了刻度 A，随即切到另一个
+会话，再点刻度 B。若 A 的意图不被撤回，它会在 B 的会话里接着补页纠偏——用户看到
+「点了 B 却跳到 A」。
+
+四条撤回条件，按优先级从高到低：
+
+| 条件 | 为什么排这个位置 |
+|---|---|
+| 属主变了（切了会话） | 别人的会话不该被上一个意图动 |
+| 代数变了（重新浏览过） | 属主相同也算失效，用户已经换过目标 |
+| 目标行挂不出来 | 钉一条永远挂不出来的行没有意义 |
+| 用户接管（滚轮/触摸） | 他一旦动手，任何自动补位都是跟他抢 |
+
+`lean/JumpIntent.lean` 把这条性质证了 7 条定理，其中 `drop_is_nonmonotonic` 是要害：
+同一属主、同一代数、行挂着时结论是「继续」；把属主改掉，结论直接换成「撤回」，
+而不是变成更强的「继续」。加前提在这里是撤回，不是加强。
+
+**顺序必须与代码一致**。`scripts/checkJumpIntentOrder.mjs` 比对 Lean 的 `judge` 与 TypeScript 的 `isRequestCurrent`，顺序不同就报错。
+
+带 `--selftest` 时先验检查本身有判别力：把 Lean 的属主与代数对调，它应判红并指出是哪两条被换。已挂进 `check:all`。
