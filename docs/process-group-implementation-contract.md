@@ -208,7 +208,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 - **组内跟底与展开定位**：视口限高后外层 ResizeObserver 收不到增高通知，所以组体复用会话同一个跟底引擎（`lib/stick-to-bottom`，`{ initial: "instant", resize: "instant" }`），**不传** `reportUserIntent`（组内滚动不改外层跟随态）。展开定位只在「关 → 开」沿执行一次：自动通道（流式最新组）`scrollToBottom({animation:"instant"})` 落底并继续跟随；手动通道 `restoreAt(0)` 从头读。
 - **暂停跟底只挂在「会当场长高」的动作上（2026-11 修正）**：不在组体/折叠栏根节点挂 `onClickCapture`——整块捕获等于「点一下就永久停掉实时跟随」，点外链、划选、复制都被误伤。现在的暂停点是：组体「显示更早的 N 条步骤」（`usePauseGroupFollow`）、大折叠栏「显示更早」（停会话跟随）、以及成员展开（`ToolCard` / `ThinkingBlock` / `ExtensionEntryRow`）。三处都调各自的 `restoreAt`（定位 + 解锁 + 取消在途动画），不裸写 `scrollTop`。
 - **可发现性（滚动条隐藏后）**：组体左侧竖线上带上下两条渐隐提示（`data-process-group-overflow="up|down"`，只有方向、没有文字/计数、不占高度），由 `useProcessGroupBodyOverflow` 从组体既有几何订阅派生；仅当确有可滚内容时组体进入 Tab 顺序（隐藏滚动条的键盘入口）。
-- **跳转落位要先露出组内目标（2026-11）**：会话跳转只移动会话这一层，组内成员可能被组体裁掉（Chromium 实测可见高度 0px，`getClientRects()` 非空所以不会退到轮次行 → 「跳到一条空白」）。因此 `scrollJumpTargetIntoView` 在算会话偏移**之前**调 `revealInNestedScrollers`（nearest 对齐、由内向外），收敛帧也每帧重露一次；内层必须走组体注册的 `restoreAt`（`registerNestedScrollerRestore`），裸写 `scrollTop` 不解锁锁底、下一帧增长又会拽回底部。
+- **跳转落位要先露出组内目标**：会话跳转只移动会话这一层，组内成员可能被组体裁掉（Chromium 实测可见高度 0px，`getClientRects()` 非空所以不会退到轮次行 → 「跳到一条空白」）。因此 `scrollJumpTargetIntoView` 在算会话偏移**之前**调 `revealInNestedScrollers`（nearest 对齐、由内向外），收敛帧也每帧重露一次；内层必须走组体注册的 `restoreAt`（`registerNestedScrollerRestore`），裸写 `scrollTop` 不解锁锁底、下一帧增长又会拽回底部。
 - **DOM 预算**：一级节点默认仅挂最近 16 个，组内成员 32 个；各自提供按批显示更早内容的入口。`ProcessFold` 保持自然高度、不设内部虚拟栈。会话轮次的外层虚拟化保留。
 - **验证**：`tests/processFoldScroll.test.mjs` 验证自然布局、顺序、live 去重及分批挂载；`e2e/process-fold-scroll.spec.ts` 验证滚轮穿过长输出时只滚会话、流式增长跟随与上滚阅读保持。
 - **组体内容 = 复用现有组件**：`thinking-entry` → `<ThinkingStep hidden={false} .../>`；`tool-entry` → `<ToolStep stopped={!running} hidden={false} .../>`。
@@ -317,8 +317,8 @@ i18n 键见 §2b（zh-CN + en-US 手改，zh-TW 由 `node scripts/genZhTwCopy.mj
 
 | 缺陷 | 现象 | 修法 | 守卫 |
 |---|---|---|---|
-| 双层滚动条（2026-08） | 组体一层 + 组内工具卡/差分各一层，内层到边后像卡死 | 组内内层让位（`ProcessGroupBodyScrollContext` → `maxHeight=null`），整组只留组体一条滚轮 | `tests/processGroupNestedScroll.test.mjs`、`e2e/process-fold-scroll.spec.ts` |
-| 到边死区（2026-11） | 组体写 `overscroll-contain`，到底后谁都不滚 | 去掉 `contain`，到边交还会话；外层按 `resolveGestureOwner` 判定归属 | `tests/processGroupNestedScroll.test.mjs`（禁 contain）、`e2e/process-fold-scroll.spec.ts` |
+| 双层滚动条 | 组体一层 + 组内工具卡/差分各一层，内层到边后像卡死 | 组内内层让位（`ProcessGroupBodyScrollContext` → `maxHeight=null`），整组只留组体一条滚轮 | `tests/processGroupNestedScroll.test.mjs`、`e2e/process-fold-scroll.spec.ts` |
+| 到边死区 | 组体写 `overscroll-contain`，到底后谁都不滚 | 去掉 `contain`，到边交还会话；外层按 `resolveGestureOwner` 判定归属 | `tests/processGroupNestedScroll.test.mjs`（禁 contain）、`e2e/process-fold-scroll.spec.ts` |
 | 组体跟底（2026-11 回归） | 限高后外层收不到增高通知，新成员不再自动可见 | 组体复用同一跟底引擎（instant）；点击成员先 `restoreAt(当前)` | `e2e/process-fold-scroll.spec.ts` 的运行中贴底、展开不拽底用例 |
 | 吸顶几何（2026-11 回归） | 组体有视口后，标题还按会话视口算就会错位 | 组内几何（`ProcessGroupScrollControlsContext`）优先于会话几何 | `tests/processGroupNestedScroll.test.mjs`、`e2e/process-fold-scroll.spec.ts` |
 | 滚轮归属（D1） | 组内滚轮被误当成会话手势 | 组体只认领有余量的手势，到边后续由会话处理；宽 diff 仅保留横向滚动 | `e2e/process-fold-scroll.spec.ts` 的长输出、长 diff 用例 |

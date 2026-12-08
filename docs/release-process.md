@@ -82,7 +82,7 @@ Release 若是先建成 draft/预发布暂存、之后由 build 矩阵补资产�
 
 latest 会静默停在上一个版本——存量客户端（Windows electron-updater、macOS/Linux 手动更新都读 `/releases/latest`）就完全收不到这次更新，而 CI 全绿。
 
-2026-10-31 的 v0.9.9 正是这样漏出去的。
+v0.9.9 正是这样漏出去的。
 
 手工补修（历史 tag 已发但 latest 没跟上）：
 

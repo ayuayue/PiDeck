@@ -52,14 +52,14 @@
 - Wave 3：assistant 消息装配域（handleAssistantMessageEvent/upsert* 家族，~900 行，依赖最深）
 - Wave 4：启动诊断队列、UI 请求/信任域、进程生命周期挂接（attachPiProcessLifecycle ~450 行）
 
-> **Wave 2 已于同会话提前完成**（2027-02）：`src/main/pi/messageEmitBatcher.ts`（165 行）把 flush 节流、脏标记、
+> **Wave 2 已于同会话提前完成**：`src/main/pi/messageEmitBatcher.ts`（165 行）把 flush 节流、脏标记、
 > 窗口游标、待发滑出、增量 payload 构造收拢到一处；AgentManager 6756→6185 行，提前达成 ≤6200 门禁。
 > 薄包装（schedule/flush/cancel/markDirtyFrom + trimRuntimeCache 调 enqueueSlideOut/displayWindowStartByAgent）保持调用点与契约测试形态。
 >
-> **Wave 3 已于同会话完成**（2027-02）：`src/main/pi/liveStreamChannel.ts`（267 行）把 thinking 与正文双通道缓冲、
+> **Wave 3 已于同会话完成**：`src/main/pi/liveStreamChannel.ts`（267 行）把 thinking 与正文双通道缓冲、
 > LatestByKeyEmitter 节流推送、增量基准与思考段生命周期收拢到一处；AgentManager 保留装配与终态写入。
 >
-> **Wave 4 已于同会话完成**（2027-02）：`src/main/pi/startupDiagnosticsQueue.ts`（151 行，启动期诊断暂存、首 run 写盘、扩展禁用与白名单跳过提示）、
+> **Wave 4 已于同会话完成**：`src/main/pi/startupDiagnosticsQueue.ts`（151 行，启动期诊断暂存、首 run 写盘、扩展禁用与白名单跳过提示）、
 > `src/main/pi/projectTrustGate.ts`（151 行，trust.json 决策、弹窗、60s 超时）、
 > `src/main/pi/extensionUiGate.ts`（349 行，提问分发、ANSI 净化、pending 跟踪、30min 超时兜底、ask 等待结算、auto-title marker）。
 > attachPiProcessLifecycle 保留在 AgentManager：它是事件到编排的接线层，抽出去只会造就大而空的转发接口，

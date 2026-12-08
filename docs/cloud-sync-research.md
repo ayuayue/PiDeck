@@ -193,7 +193,7 @@
 
 ## 5. 本地一键导入/导出（第二部分）
 
-> 状态：**已实现**（2026-08 落地）。格式 `.pideckbackup` 单文件容器，实现见 `src/main/cloudSync/exportImport.ts`，
+> 状态：**已实现**。格式 `.pideckbackup` 单文件容器，实现见 `src/main/cloudSync/exportImport.ts`，
 > 设置页「备份与恢复」Tab 提供导出/导入入口；三种导入模式（智能合并/覆盖/仅恢复缺失），路径重映射与待映射区与云端 pull 完全一致。详见 `cloud-sync-plan.md` §6.5。
 
 ### 5.1 可行性结论
@@ -328,5 +328,5 @@ PIDECKBACKUP 容器
 - [百度网盘“工作空间”上线报道：免费用户每月 1GB 同步流量，容量共享网盘总容量（站长之家/快科技，2021-05）](https://www.chinaz.com/2021/0519/1252250.shtml)
 - [百度网盘“同步空间”实测（今日头条，2024-12，确认功能现行）](https://m.toutiao.com/article/7444175098375897615/?upstream_biz=toutiao_pc)
 - [WPS 官方社区：同步文件夹限制文件总数与单个文件大小（大会员：<20,000 个文件、单文件 ≤2GB）](http://bbs.wps.cn/topic/37967)
-- [WPS 官方社区：同步文件夹是否有文件数量限制（2024-12）](http://bbs.wps.cn/topic/45996)
+- [WPS 官方社区：同步文件夹是否有文件数量限制](http://bbs.wps.cn/topic/45996)
 - [WPS 会员特权：同步文件夹文件数权益页](https://vip.wps.cn/privilege_page/privilege_detail?id=filenum_in_sync_folder)
