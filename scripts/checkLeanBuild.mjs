@@ -48,20 +48,32 @@ if (process.argv.includes("--selftest")) {
 	let bad = 0;
 	const clean = "theorem ok : 1 = 1 := rfl\n";
 	if (scan(clean).length === 0) console.log("  OK  好样本判绿");
-	else { console.error("FAIL 好样本被判红"); bad += 1; }
+	else {
+		console.error("FAIL 好样本被判红");
+		bad += 1;
+	}
 
 	const withSorry = "theorem bad : 1 = 1 := by sorry\n";
 	if (scan(withSorry).some((p) => p.includes("sorry"))) console.log("  OK  坏样本 sorry 判红");
-	else { console.error("FAIL sorry 没被抓到"); bad += 1; }
+	else {
+		console.error("FAIL sorry 没被抓到");
+		bad += 1;
+	}
 
 	const withAxiom = "axiom cheat : False\n";
 	if (scan(withAxiom).some((p) => p.includes("axiom"))) console.log("  OK  坏样本 axiom 判红");
-	else { console.error("FAIL axiom 没被抓到"); bad += 1; }
+	else {
+		console.error("FAIL axiom 没被抓到");
+		bad += 1;
+	}
 
 	// 注释里的 sorry 不该判红。
 	const commented = "/- 这里说明为什么不用 sorry -/\ntheorem ok2 : 1 = 1 := rfl\n";
 	if (scan(commented).length === 0) console.log("  OK  注释里的 sorry 不误判");
-	else { console.error("FAIL 注释里的 sorry 被误判"); bad += 1; }
+	else {
+		console.error("FAIL 注释里的 sorry 被误判");
+		bad += 1;
+	}
 
 	if (bad > 0) process.exit(1);
 	console.log("PASS: 检查本身有判别力");
