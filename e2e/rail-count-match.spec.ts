@@ -14,7 +14,7 @@ import { makeSeedProject } from "./open-session";
  *
  * 任何一侧算错、快照不一致，这个等式就会破。
  *
- * 附带守住第二个真缺陷：冷会话（runtime 未预热）时状态栏此前一个字都不写，
+ * 附带守住：冷会话（runtime 未预热）时状态栏也要写出轮数——
  * 元素占着高度却空白。现在 state 缺失也要写出轮数。
  */
 const project = makeSeedProject("rail-count-match");

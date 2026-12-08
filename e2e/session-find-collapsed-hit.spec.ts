@@ -76,11 +76,9 @@ test.describe("in-session find hit inside a collapsed process group", () => {
 		const hits = window.locator("[data-find-index]");
 		await expect(hits.first()).toBeVisible({ timeout: 30_000 });
 		await hits.first().click();
-		// 落位要对准「命中的那一行」——不是整轮。
-		// 实测（2026-12）：命中所在的执行过程组是独立的 ARTICLE.turn-row，
-		// 与同一轮的 question-30（另一个 article.user-turn）是并列的两个渲染单元，
-		// 前者不包含后者（rRowContainsQ30=false）。要求 question-30 同时可见
-		// 等于要求跳到上一行，那是错的判据。
+		// 落位对准「命中的那一行」，不是整轮。
+		// 命中所在的执行过程组是独立的 ARTICLE.turn-row，与同一轮的提问行
+		//（article.user-turn）并列，二者互不包含：要求提问行同时可见等于要求跳到上一行。
 		const landed = await timeline.evaluate((node) => {
 			const view = node.getBoundingClientRect();
 			const row = node.querySelector("[data-message-id$='entry-60']") as HTMLElement | null;

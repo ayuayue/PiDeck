@@ -198,9 +198,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 					interrupted: jumpSettleInterruptedRef.current,
 					waitingForFocus: Boolean(focusText) && !focusRect,
 				});
-				// wait 是「这一帧还量不准，下一帧再试」，不是终止条件。
-				// 此前把它并进终止分支，wait 一次就把循环停了：实测（2026-12）
-				// 命中在折叠过程组里时 pickJumpFocusRect 永远量不到，收敛循环跑 1 帧就收手。
+				// wait 表示「这一帧还量不准」，不是终止条件：终止会让循环在目标挂上前就收手。
 				if (decision.kind === "wait") {
 					frames += 1;
 					frame = requestAnimationFrame(step);
