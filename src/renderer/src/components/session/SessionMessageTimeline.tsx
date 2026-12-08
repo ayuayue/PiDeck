@@ -896,15 +896,11 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			{isLoadingMoreMessages && <TimelineLoadBar tone="loading" label={t("timeline.loadingMore")} />}
 
 			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
-			    统一走 TimelineLoadBar 的 action 态：文案与按钮同一行，点一下就重试；
-			    原始 IPC 文案放 title 里备查。 */}
-			{controller.loadMoreError && (
-				<TimelineLoadBar testId="timeline-load-retry" label={t("timeline.loadMoreFailed")} onClick={controller.loadNewerMessages}>
-					<span className="max-w-[420px] truncate text-micro text-muted-foreground" title={controller.loadMoreError}>
-						{t("timeline.loadMoreFailedHint")}
-					</span>
-				</TimelineLoadBar>
-			)}
+			    与上面两种状态同一行、同一重心：只有一颗居中的胶囊按钮，
+			    说明文字收进 title。此前把说明当 children 摆在按钮右侧，
+			    整行重心偏向左边，四种状态并排看就不是一个风格。
+			    原始 IPC 文案也放 title 里备查。 */}
+			{controller.loadMoreError && <TimelineLoadBar testId="timeline-load-retry" label={t("timeline.loadMoreFailed")} hint={controller.loadMoreError || t("timeline.loadMoreFailedHint")} onClick={controller.loadNewerMessages} />}
 
 			{isConversationLoading && (
 				<div className="history-loading">

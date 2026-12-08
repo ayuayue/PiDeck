@@ -135,3 +135,80 @@ test("a gap marker sits exactly between two non adjacent stretches", async ({ wi
 		).toBe(true);
 	}
 });
+
+/**
+ * 用户原话「时间线又乱了」的最直接判据：**从最上面一路翻到最下面，每一屏的轮次序号必须单调递增**。
+ *
+ * 与上面那条的区别：
+ * - 上面那条只验「跳号时必须画占位」，且只看三屏；
+ * - 这条全程遍历（不点任何按钮，纯滚轮），逐屏验两件事：
+ *   1. 屏内序号严格递增（不许出现 12 在 11 上面）；
+ *   2. 与前一次采样的最后一轮相比不倒退（不许翻着翻着回到更早的轮）。
+ *
+ * 跳号本身不算乱——历史是按页补的，中间确实可能缺一段；缺一段时必须有占位，
+ * 这是上面那条守的。这条守的是「顺序」本身。
+ */
+test("从最上面一路翻到最下面：全程序号单调递增、不倒退", async ({ window }) => {
+	test.setTimeout(420_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 60_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
+	await expect(projectRow).toBeVisible({ timeout: 20_000 });
+	const sessionButton = window.getByRole("button", { name: /^gap marker/ }).first();
+	if (!(await sessionButton.isVisible().catch(() => false))) await projectRow.click();
+	await sessionButton.click();
+	const timeline = window.locator(".message-timeline").first();
+	await expect(timeline).toBeVisible({ timeout: 60_000 });
+	await window.waitForTimeout(1500);
+
+	// 先到顶：可能是补页推进的，所以按「不再往上走且高度也不变」判停。
+	let prevTop = Number.POSITIVE_INFINITY;
+	let prevHeight = 0;
+	for (let step = 0; step < 300; step += 1) {
+		const now = await timeline.evaluate((node) => ({ top: node.scrollTop, height: node.scrollHeight }));
+		if (now.top <= 2) break;
+		if (step > 0 && now.top >= prevTop && now.height <= prevHeight + 4) break;
+		prevTop = now.top;
+		prevHeight = now.height;
+		await timeline.evaluate((node) => {
+			node.scrollTop = Math.max(0, node.scrollTop - node.clientHeight * 1.5);
+		});
+		await window.waitForTimeout(120);
+	}
+
+	// 再一路往下，逐屏采样。
+	let lastSeen = -1;
+	const violations: string[] = [];
+	for (let step = 0; step < 300; step += 1) {
+		const shot = await snapshot(timeline);
+		if (shot.turns.length > 1) {
+			for (let index = 1; index < shot.turns.length; index += 1) {
+				if (shot.turns[index] <= shot.turns[index - 1]) {
+					violations.push("屏内序号不是递增：" + shot.turns.join(","));
+					break;
+				}
+			}
+		}
+		const first = shot.turns[0];
+		if (first !== undefined && first < lastSeen) {
+			violations.push("往回退了：上一屏见到第 " + lastSeen + " 问，这一屏从第 " + first + " 问开始");
+		}
+		const greatest = shot.turns[shot.turns.length - 1];
+		if (greatest !== undefined) lastSeen = Math.max(lastSeen, greatest);
+
+		const geometry = await timeline.evaluate((node) => ({
+			top: node.scrollTop,
+			dist: node.scrollHeight - node.scrollTop - node.clientHeight,
+			view: node.clientHeight,
+		}));
+		if (geometry.dist <= 2) break;
+		await timeline.evaluate((node) => {
+			node.scrollTop = Math.min(node.scrollHeight - node.clientHeight, node.scrollTop + node.clientHeight * 0.9);
+		});
+		await window.waitForTimeout(140);
+	}
+
+	process.stdout.write("[monotonic] 最后见到第 " + lastSeen + " 问；违规 " + violations.length + " 条\n");
+	expect(violations, "顺序乱了：" + JSON.stringify(violations.slice(0, 5))).toHaveLength(0);
+	expect(lastSeen, "一路翻下来应至少见到较后的轮次").toBeGreaterThan(1);
+});

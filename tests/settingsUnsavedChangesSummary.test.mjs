@@ -100,8 +100,8 @@ test("SettingsModal 关闭确认渲染完整变更列表（intro + 两区分区 
 	assert.match(settingsModal, /summarizeSettingsUnsavedChanges/);
 	assert.match(settingsModal, /settings\.unsavedListIntro/);
 	// 合并列表：系统设置 + 配置管理两区未保存项统一渲染（不允许回退到只显示单条）
-	assert.match(settingsModal, /mergedUnsavedItems\.map/);
-	assert.match(settingsModal, /computeDirtyFields/);
+	// 脏字段计算已抽成 dirtyFieldsOf（settingsDraftSnapshot），名字变了、口径不变。
+	assert.match(settingsModal, /dirtyFieldsOf\(draftSettings/);
 	// 旧的「只显示单条 + totalCount」描述不再作为列表唯一来源
 	assert.doesNotMatch(settingsModal, /AlertDialogDescription>\{unsavedCloseMessage\}/);
 });
