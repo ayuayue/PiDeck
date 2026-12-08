@@ -21,9 +21,7 @@ import { makeSeedProject } from "./open-session";
  */
 const ROUNDS = 400;
 const project = makeSeedProject("jump-drag-race");
-const entries: unknown[] = [
-	{ type: "session", version: 3, id: "header", parentId: null, name: "jump drag race", cwd: project.path, timestamp: "2026-12-05T00:00:00.000Z" },
-];
+const entries: unknown[] = [{ type: "session", version: 3, id: "header", parentId: null, name: "jump drag race", cwd: project.path, timestamp: "2026-12-05T00:00:00.000Z" }];
 let parent = "header";
 let seq = 0;
 for (let i = 1; i <= ROUNDS; i += 1) {
@@ -59,29 +57,29 @@ test("刻度跳转途中拖滑条：跳转让出控制权，不把视角拽回�
 	test.skip(tickCount < 2, "刻度不足两根，无法构造跳转，跳过（不是判据失败）");
 
 	// 点最远的那根刻度：制造长距离跳转，纠偏要跑很多帧，才有机会被滚轮打断。
-// 点最近的一根常常一帧就收敛，没有在途纠偏，测不到中断逻辑。
-const last = tickCount - 1;
-await ticks.nth(last).click({ noWaitAfter: true });
-await window.mouse.move(400, 400);
+	// 点最近的一根常常一帧就收敛，没有在途纠偏，测不到中断逻辑。
+	const last = tickCount - 1;
+	await ticks.nth(last).click({ noWaitAfter: true });
+	await window.mouse.move(400, 400);
 
-const samples: number[] = [];
-for (let step = 0; step < 8; step += 1) {
-	await window.mouse.wheel(0, -120);
-	await window.waitForTimeout(50);
-	samples.push(await timeline.evaluate((node) => (node as HTMLElement).scrollTop));
-}
+	const samples: number[] = [];
+	for (let step = 0; step < 8; step += 1) {
+		await window.mouse.wheel(0, -120);
+		await window.waitForTimeout(50);
+		samples.push(await timeline.evaluate((node) => (node as HTMLElement).scrollTop));
+	}
 
-const backward: string[] = [];
-for (let i = 1; i < samples.length; i += 1) {
-	const delta = samples[i] - samples[i - 1];
-	// 往上滚就是 scrollTop 减小，反向即增大。
-	if (delta > 8) backward.push("第" + i + "帧反向 " + delta.toFixed(1) + "px");
-}
-expect(backward, "滚轮期间视角不得被跳转拽回").toEqual([]);
+	const backward: string[] = [];
+	for (let i = 1; i < samples.length; i += 1) {
+		const delta = samples[i] - samples[i - 1];
+		// 往上滚就是 scrollTop 减小，反向即增大。
+		if (delta > 8) backward.push("第" + i + "帧反向 " + delta.toFixed(1) + "px");
+	}
+	expect(backward, "滚轮期间视角不得被跳转拽回").toEqual([]);
 
-// 松手后也要停住：等两秒，位置不能再被拉走。
-const landed = samples[samples.length - 1];
-await window.waitForTimeout(2000);
-const settled = await timeline.evaluate((node) => (node as HTMLElement).scrollTop);
-expect(Math.abs(settled - landed), "松手后视角必须停在用户滚到的位置").toBeLessThan(40);
+	// 松手后也要停住：等两秒，位置不能再被拉走。
+	const landed = samples[samples.length - 1];
+	await window.waitForTimeout(2000);
+	const settled = await timeline.evaluate((node) => (node as HTMLElement).scrollTop);
+	expect(Math.abs(settled - landed), "松手后视角必须停在用户滚到的位置").toBeLessThan(40);
 });
