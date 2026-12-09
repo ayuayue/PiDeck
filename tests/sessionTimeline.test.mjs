@@ -172,6 +172,8 @@ test("bottom-settle history clear invalidates in-flight runtime history pages", 
 	assert.match(source, /trackLatestLoad\(sessionId, sequence\)/);
 	// 逻辑跟底不等于物理到底：平滑回底途中不会立刻清历史。
 	assert.match(source, /isTimelineAtBottom\(timeline\.scrollTop/);
+	// 延迟复核必须再次检查视口；不能直接调用清理回调。
+	assert.match(source, /setTimeout\(clearWhenAtBottom, 500\)/);
 });
 
 test("prepend scroll compensation is skipped while following bottom and pins the visible row", () => {

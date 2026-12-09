@@ -404,16 +404,17 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				trackLatestLoad(sessionId, sequence);
 				setIsLoadingMessagePage(false);
 			};
-			historyClearTimerRef.current = window.setTimeout(() => {
+			const clearWhenAtBottom = () => {
 				const timeline = timelineRef.current;
 				// autoScroll 只是「逻辑跟随」，可能还在平滑回底/弹簧动画途中；
-				// 物理上没到底就清历史会把用户正在看的页摘掉，延后 500ms 再确认。
+				// 物理上没到底就只延后复核，绝不能在未确认视角到底时清掉历史页。
 				if (timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight)) {
-					historyClearTimerRef.current = window.setTimeout(clearNow, 500);
+					historyClearTimerRef.current = window.setTimeout(clearWhenAtBottom, 500);
 					return;
 				}
 				clearNow();
-			}, 1500);
+			};
+			historyClearTimerRef.current = window.setTimeout(clearWhenAtBottom, 1500);
 			return () => {
 				if (historyClearTimerRef.current != null) {
 					window.clearTimeout(historyClearTimerRef.current);
