@@ -207,18 +207,25 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				if (decision.kind !== "scroll") {
 					if (jumpSettleCancelRef.current === stop) jumpSettleCancelRef.current = null;
 					stop();
+					// 跳转收敛结束即接管完成：必须清掉入口设下的 skip 标记。
+					// 它只有「目标当时就在 DOM」那条分支才会复位；走 pendingJump 补页路径时不复位，
+					// 于是从那一刻起 pinBrowseRow 的每条出口都被跳过 —— 钉在、补偿全不做。
+					// 实测：跳转第 100 轮后上方插入 4302px，视口停在第 144 轮再也回不来。
+					skipBrowsePinRef.current = false;
 					// 收敛：钉留在目标行（偏移 0）——漂移修正期间行在动，钉若还指着旧偏移，
 					// 下一次布局增高就会按旧值把视口拽走。
 					if (decision.kind === "settled" && row) {
 						browsePinRef.current = { messageId, expectedViewportTop: 0 };
 						browsePinFrozenRef.current = true;
-					} else if (decision.kind === "give-up" && (decision.reason === "interrupted" || decision.reason === "target-missing")) {
+					} else if (decision.kind === "give-up" && decision.reason === "interrupted") {
 						// 两条出口都要交还钉行：
 						// - interrupted：用户自己动手停了这次跳转，钉着会把他在下一次布局增高时
 						//   （流式 token、图片加载）拽回目标行，变成「想滚不让滚」。
-						// - target-missing：落位后目标行还是从 DOM 消失，说明它挂不出来（context_edit
-						//   移出展示 / 折叠区收起）。钉一条永远挂不出来的行没有意义，反而会让
-						//   pinBrowseRow 的「按容器高度差兜底」在下次增高时把视口挪一下。
+						// target-missing 不再交还钉行：它多数是虚拟器在流式/补页期间把目标行回收出
+						// 视口（只挂视口上下各一行），行本身是挂得出来的，下一帧就会回来。此时清钉
+						// 等于放弃位置——实测跳转第 100 轮后一次布局变化把视口推到 44 轮之后（-4302px），
+						// 再没人把它拉回来。钉一条暂时不在 DOM 的行，由 pinBrowseRow 的高度差兜底补位移，
+						// 行回来后按真实几何对齐即可。
 						browsePinRef.current = null;
 						browsePinFrozenRef.current = false;
 					}

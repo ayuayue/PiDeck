@@ -1,5 +1,5 @@
 import { type Atom } from "jotai";
-import { type RefObject, useCallback, useEffect, useLayoutEffect } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import { type SessionScrollAnchor, type SessionSendState } from "../../../atoms";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
@@ -189,6 +189,15 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * 浏览态钉行：上方长高后把冻住的那一轮拉回 expectedViewportTop。
 	 * 必须走 restoreAt。人手滚动不走这里（只更新 expected，见 handleTimelineScroll）。
 	 */
+	/**
+	 * 钉住的行在文档里的坐标（相对内容顶）。用来分辨两种大漂移：用户滚动不改它，
+	 * 上方插入内容会把它整体推走。每帧更新，没有上一帧时是 null。
+	 */
+	const pinRowDocTopRef = useRef<number | null>(null);
+	/** 当前钉住的行是否被测到过：区分「虚拟器回收」与「永远挂不出来」。 */
+	const pinRowSeenRef = useRef(false);
+	/** 上面两个状态属于哪一行：换行就重置。 */
+	const pinRowIdRef = useRef<string | null>(null);
 	const pinBrowseRow = useCallback(() => {
 		// 消费式读取放在最前面：本函数任何一条出口都算结算了这一帧的插入标记。
 		// 标记由 consumeExpandBatch 每帧置 true（只要有 pending），所以这里清掉不会
@@ -218,10 +227,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		if (!pin || !timeline) return;
 		const currentTop = measurePinnedRowTop(timeline, pin.messageId);
 		const nextHeight = timeline.scrollHeight;
-		{
-			const log = (window as unknown as { __pinLog?: unknown[] }).__pinLog ?? ((window as unknown as { __pinLog?: unknown[] }).__pinLog = []);
-			log.push({ id: pin.messageId.slice(-6), exp: Math.round(pin.expectedViewportTop), cur: currentTop === null ? null : Math.round(currentTop), from: Math.round(pinFallbackHeightRef.current), to: Math.round(nextHeight), n: log.length });
-			if (log.length > 40) log.shift();
+		// 钉换到另一行：那个目标还没被测到过，不能沿用上一行的「见过」结论，
+		// 否则一条永远挂不出来的行也会被当成「虚拟器回收」而持续补偿。
+		if (pinRowIdRef.current !== pin.messageId) {
+			pinRowIdRef.current = pin.messageId;
+			pinRowSeenRef.current = false;
+			pinRowDocTopRef.current = null;
 		}
 		// 钉行不在 DOM（虚拟区外的行不渲染，扩窗分帧期间常见）：按容器高度差兜底。
 		// 必须放在 shouldCompensateBrowsePin 之前 —— 它在 currentViewportTop === null
@@ -232,6 +243,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				previousHeight: pinFallbackHeightRef.current,
 				nextHeight,
 				viewportHeight: timeline.clientHeight,
+				rowSeenBefore: pinRowSeenRef.current,
 			});
 			// 更新点必须在所有出口之前，否则 shouldCompensate 早退后高度基准停在很早的值，
 			// 下一次 null 会把已经补过的量再补一遍。
@@ -240,6 +252,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			return;
 		}
 		pinFallbackHeightRef.current = nextHeight;
+		pinRowSeenRef.current = true;
 		if (
 			!shouldCompensateBrowsePin({
 				following: autoScrollRef.current,
@@ -249,14 +262,17 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		) {
 			return;
 		}
-		// 大漂移要靠「容器有没有长高」分辨成因：用户自己滚过要放弃旧偏移，上方插入内容则是
-		// 行被动被推走、必须补。只看漂移量的旧闸门会把后者也当成前者，把期望偏移改写成
-		// 错位后的值（实测 exp 0 → -4302，跳转后被推走 44 轮）。
+		// 大漂移要能分清成因：用户自己滚过要放弃旧偏移，上方插入内容则是行被动被推走、必须补。
+		// 只看漂移量的旧闸门会把后者也当成前者，把期望偏移改写成错位后的值（实测 exp 0 →
+		// -4302，跳转后被推走 44 轮）。容器高度不能当判据：估值换实测会让总高先增后减，
+		// 实测失败帧的基准 20251 比当前 20213 还大 38px，4302px 的被动位移就被漏掉了。
+		const rowDocTop = currentTop + timeline.scrollTop;
+		const prevDocTop = pinRowDocTopRef.current;
+		pinRowDocTopRef.current = rowDocTop;
 		if (
 			isStaleBrowsePin({
 				driftPx: currentTop - pin.expectedViewportTop,
-				// 基准高度为 0 表示还没建立过（首次回调），此时「长高」无从判断，按旧规则看漂移量。
-				heightGrew: pinFallbackHeightRef.current > 0 && nextHeight > pinFallbackHeightRef.current,
+				rowDocShiftPx: prevDocTop === null ? null : rowDocTop - prevDocTop,
 				viewportHeight: timeline.clientHeight,
 			})
 		) {
