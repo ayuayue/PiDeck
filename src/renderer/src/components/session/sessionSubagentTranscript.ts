@@ -15,10 +15,15 @@ import { sessionHistoryUnavailableState } from "../../utils/sessionHistoryAvaila
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import { countUserTurns } from "./timeline/turnRenderWindow";
 
-/** 历史会话（disk 路径）首开数据页的轮数：与运行时窗口 DISPLAY_WINDOW_TURNS(9) 对齐，
- *  首次上滚 9 轮内零延迟；翻页与 runtime 同用 3 轮 cohort。
- *  2026-09 统一轮次协议：废除旧的「按消息条数(100)」页大小，页大小只以轮次计。 */
-export const DISK_INITIAL_TURN_PAGE_SIZE = 9;
+/** 历史会话（disk 路径）首开数据页的轮数。
+ *
+ *  取 12：与主进程 runtime 缓存窗口（MAX_RUNTIME_CACHE_TURNS = 12）对齐，首屏读到的
+ *  就是缓存能留住的那一段，来回切换不重复读盘。页大小只以轮次计（2026-09 废除旧的
+ *  「按消息条数(100)」口径）。
+ *
+ *  不能再往后放大：首屏整表高度决定滚动条与刻度分布，读得越多首帧越重；更早历史由
+ *  上滚自动翻页（HISTORY_SCROLL_TURN_PAGE_SIZE）在用户真滚到时补，而不是一次读满。 */
+export const DISK_INITIAL_TURN_PAGE_SIZE = 12;
 
 /** 子代理子会话首开数据页的轮数预算：点进子会话只看到尾部一小段的观感来源，
  *  沿游标补页把数据窗口读满；DOM 挂载窗口治理口径不变。 */
