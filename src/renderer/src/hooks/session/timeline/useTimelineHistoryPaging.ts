@@ -384,22 +384,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			.finally(() => {
 				if (isCurrent()) setIsLoadingMessagePage(false);
 			});
-	}, [
-		appendMessagePage,
-		allocateLoadSequence,
-		cachedEntry?.revision,
-		diskPage?.nextAfterEntryId,
-		runtimeHistory?.nextAfterEntryId,
-		getLatestLoad,
-		isLoadingMessagePage,
-		readRecordMessagePage,
-		sessionId,
-		t,
-		trackLatestLoad,
-		ownerKey,
-		ownerKeyRef,
-		setLoadMoreError,
-	]);
+	}, [appendMessagePage, allocateLoadSequence, cachedEntry?.revision, diskPage?.nextAfterEntryId, runtimeHistory?.nextAfterEntryId, getLatestLoad, isLoadingMessagePage, readRecordMessagePage, sessionId, t, trackLatestLoad, ownerKey, ownerKeyRef, setLoadMoreError]);
 
 	// ── 回底清理临时历史（2026-11 轮次模型）──
 	// 贴底稳定 1.5s 后清掉翻过的历史前缀（atom 只留运行时窗口段），渲染层内存回到最小；

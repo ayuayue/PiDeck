@@ -262,7 +262,9 @@ test("向上自动补页失败后，点击重试保留阅读位置", async ({ ap
 		if (!original) throw new Error("Missing history handler");
 		const requests: { before: unknown; options: unknown }[] = [];
 		let release = () => {};
-		const pending = new Promise<void>((resolve) => { release = resolve; });
+		const pending = new Promise<void>((resolve) => {
+			release = resolve;
+		});
 		ipcMain.removeHandler(channel);
 		ipcMain.handle(channel, async (...args) => {
 			const [, , before, , options] = args;
@@ -398,27 +400,32 @@ test("近底滚动保持输入指定的位置，不自动吸附", async ({ windo
 
 test("向下自动补页，不出按钮也不挪动正在阅读的消息", async ({ app, window }) => {
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 60_000 });
-	const paging = await app.evaluateHandle(({ ipcMain }, firstBefore) => {
-		const channel = "sessions:catalog-read-message-page";
-		const handlers = (ipcMain as typeof ipcMain & { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
-		const original = handlers.get(channel);
-		if (!original) throw new Error("Missing history handler");
-		const state = { requests: [] as string[], release: () => {} };
-		const wait = new Promise<void>((resolve) => { state.release = resolve; });
-		ipcMain.removeHandler(channel);
-		ipcMain.handle(channel, async (...args) => {
-			const [, , before, , options] = args;
-			const afterEntryId = (options as { afterEntryId?: string } | undefined)?.afterEntryId;
-			if (afterEntryId) {
-				state.requests.push(afterEntryId);
-				await wait;
+	const paging = await app.evaluateHandle(
+		({ ipcMain }, firstBefore) => {
+			const channel = "sessions:catalog-read-message-page";
+			const handlers = (ipcMain as typeof ipcMain & { _invokeHandlers: Map<string, (...args: unknown[]) => unknown> })._invokeHandlers;
+			const original = handlers.get(channel);
+			if (!original) throw new Error("Missing history handler");
+			const state = { requests: [] as string[], release: () => {} };
+			const wait = new Promise<void>((resolve) => {
+				state.release = resolve;
+			});
+			ipcMain.removeHandler(channel);
+			ipcMain.handle(channel, async (...args) => {
+				const [, , before, , options] = args;
+				const afterEntryId = (options as { afterEntryId?: string } | undefined)?.afterEntryId;
+				if (afterEntryId) {
+					state.requests.push(afterEntryId);
+					await wait;
+					return original(...args);
+				}
+				if (before === undefined && options === undefined) args[2] = firstBefore;
 				return original(...args);
-			}
-			if (before === undefined && options === undefined) args[2] = firstBefore;
-			return original(...args);
-		});
-		return state;
-	}, (ROUNDS - 4) * 2);
+			});
+			return state;
+		},
+		(ROUNDS - 4) * 2,
+	);
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
 	await expect(projectRow).toBeVisible();
@@ -433,8 +440,13 @@ test("向下自动补页，不出按钮也不挪动正在阅读的消息", async
 	await expect.poll(async () => (await geometry(timeline)).dist).toBeGreaterThan(120);
 	await window.mouse.wheel(0, 70);
 	await expect.poll(() => paging.evaluate((state) => state.requests.length)).toBe(1);
-	const requestPosition = (await geometry(timeline)).top;
-	await window.mouse.wheel(0, -150);
+	const requestPosition = await timeline.evaluate((node) => {
+		// Inject the scroll while the reply is paused, independent of native wheel coalescing.
+		const previous = node.scrollTop;
+		node.dispatchEvent(new WheelEvent("wheel", { deltaY: -150, bubbles: true, cancelable: true }));
+		node.scrollTop = Math.max(0, previous - 150);
+		return previous;
+	});
 	await expect.poll(async () => (await geometry(timeline)).top).toBeLessThan(requestPosition - 60);
 	await expect(window.getByTestId("timeline-load-retry")).toHaveCount(0);
 	const before = await rowsInView(timeline);
@@ -443,13 +455,17 @@ test("向下自动补页，不出按钮也不挪动正在阅读的消息", async
 	const watch = await watchPagingFrames(timeline, before);
 	await paging.evaluate((state) => state.release());
 	await expect.poll(async () => (await geometry(timeline)).height).toBeGreaterThan(oldHeight);
-	await expect.poll(async () => {
-		const after = new Map((await rowsInView(timeline)).map((row) => [row.value, row.top]));
-		const shared = before.filter((row) => after.has(row.value));
-		return shared.length ? Math.max(...shared.map((row) => Math.abs(after.get(row.value)! - row.top))) : Infinity;
-	}).toBeLessThanOrEqual(20);
+	await expect
+		.poll(async () => {
+			const after = new Map((await rowsInView(timeline)).map((row) => [row.value, row.top]));
+			const shared = before.filter((row) => after.has(row.value));
+			return shared.length ? Math.max(...shared.map((row) => Math.abs(after.get(row.value)! - row.top))) : Infinity;
+		})
+		.toBeLessThanOrEqual(20);
 	await expectContinuousPaging(watch);
-	await timeline.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+	await timeline.evaluate((node) => {
+		node.scrollTop = node.scrollHeight;
+	});
 	await expect(timeline).toContainText("第 " + ROUNDS + " 轮回答");
 	await expect(window.getByTestId("timeline-load-retry")).toHaveCount(0);
 	await paging.dispose();
