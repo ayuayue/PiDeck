@@ -32,23 +32,23 @@ export type JumpSettleDecision =
 	| { kind: "scroll"; delta: number }
 	/** 命中片段还没渲染出来：不滚动也不收敛，等下一帧（长 Markdown 是分段渲染的）。 */
 	| { kind: "wait" }
-	| { kind: "give-up"; reason: "interrupted" | "target-missing" | "frames" | "timeout" };
+	| { kind: "give-up"; reason: "interrupted" | "frames" | "timeout" };
 
 /**
  * 每帧一次的判定。
  *
- * 顺序有意为之：用户动手 > 帧/时间上限 > 目标消失 > 已收敛 > 继续补。
+ * 顺序：用户动手 > 帧/时间上限 > 等待行挂载 > 已对齐 > 继续补位。
  * 用户动手排第一：他一旦滚轮/触摸，任何自动补位都是「跟你抢」；
  * 上限排在收敛之前：到点就收手，宁可留 2px 偏差，也不让一次跳转变成 600ms 的自动滚动。
  *
  * driftPx 为 null 表示目标行此刻不在 DOM（虚拟化把它卸载了 / 折叠区收起）：
- * 此时无从测量，继续空转只会白烧帧，直接放弃并交给 pendingJump 的重试循环。
+ * 虚拟列表可能下一帧才挂回目标行；在同一个预算内等待，不用估算坐标继续滚。
  */
 export function planJumpSettleStep(input: { driftPx: number | null; frames: number; elapsedMs: number; interrupted: boolean; waitingForFocus?: boolean }): JumpSettleDecision {
 	if (input.interrupted) return { kind: "give-up", reason: "interrupted" };
 	if (input.frames >= JUMP_SETTLE_MAX_FRAMES) return { kind: "give-up", reason: "frames" };
 	if (input.elapsedMs >= JUMP_SETTLE_MAX_MS) return { kind: "give-up", reason: "timeout" };
-	if (input.driftPx === null) return { kind: "give-up", reason: "target-missing" };
+	if (input.driftPx === null) return { kind: "wait" };
 	// 有命中片段却量不到它的矩形：目标轮是长 Markdown，底部段落还在分段渲染。
 	// 这时按行顶收敛会让视口停在轮首（用户看不到命中），所以宁可等。
 	// 等命中片段的预算：长 Markdown 分段渲染需要几帧，但折叠组内的命中永远量不到，

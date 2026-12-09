@@ -24,7 +24,7 @@ export function TimelineLoadBar({ tone = "action", label, onClick, disabled = fa
 					<Loader2 className="size-3.5 animate-pideck-spin motion-reduce:animate-none" aria-hidden="true" />
 					{label}
 				</span>
-			) : (
+			) : onClick ? (
 				<button
 					type="button"
 					data-testid={testId}
@@ -39,6 +39,8 @@ export function TimelineLoadBar({ tone = "action", label, onClick, disabled = fa
 				>
 					{label}
 				</button>
+			) : (
+				<span>{label}</span>
 			)}
 			{tone === "divider" && <span className="h-px w-8 shrink-0 bg-[var(--color-border)]" aria-hidden="true" />}
 			{children}

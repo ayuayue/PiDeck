@@ -218,14 +218,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 						browsePinRef.current = { messageId, expectedViewportTop: 0 };
 						browsePinFrozenRef.current = true;
 					} else if (decision.kind === "give-up" && decision.reason === "interrupted") {
-						// 两条出口都要交还钉行：
-						// - interrupted：用户自己动手停了这次跳转，钉着会把他在下一次布局增高时
-						//   （流式 token、图片加载）拽回目标行，变成「想滚不让滚」。
-						// target-missing 不再交还钉行：它多数是虚拟器在流式/补页期间把目标行回收出
-						// 视口（只挂视口上下各一行），行本身是挂得出来的，下一帧就会回来。此时清钉
-						// 等于放弃位置——实测跳转第 100 轮后一次布局变化把视口推到 44 轮之后（-4302px），
-						// 再没人把它拉回来。钉一条暂时不在 DOM 的行，由 pinBrowseRow 的高度差兜底补位移，
-						// 行回来后按真实几何对齐即可。
+						// 用户主动滚动后，后续布局变化不应再把视口拉回跳转目标。
 						browsePinRef.current = null;
 						browsePinFrozenRef.current = false;
 					}

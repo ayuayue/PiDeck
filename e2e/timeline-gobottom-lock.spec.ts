@@ -208,9 +208,14 @@ test("go-bottom relocks after shrink; real browsing still expands the tail windo
 
 	await wheel(window, 160, 20, 160);
 	await window.waitForTimeout(200);
+	await expect(bottomButton(window)).toHaveCount(1);
+	expect(Math.abs((await geometry(window)).dist), "manual scrolling reaches the physical bottom without relocking").toBeLessThanOrEqual(2);
+	await expect.poll(() => window.locator("[data-virtual-run-id]").count()).toBeGreaterThan(0);
+
+	await bottomButton(window).click();
 	await expect(bottomButton(window)).toHaveCount(0);
-	expect((await geometry(window)).dist, "after scrolling down to the bottom viewport must be at the physical bottom").toBeLessThanOrEqual(2);
-	expect(await window.locator("[data-solid-run-id] .turn-row").count(), "re-lock must reset the solid tail window to 3 turns").toBe(3);
+	// 缓冲行可以继续存在；主动回底必须恢复物理底部和后续跟随。
+	await expect.poll(async () => Math.abs((await geometry(window)).dist)).toBeLessThanOrEqual(2);
 });
 
 test("go-bottom survives a shrink clamp when the viewport is smaller than the content", async ({ app, window }) => {
@@ -265,9 +270,11 @@ test("go-bottom survives a shrink clamp when the viewport is smaller than the co
 	expect((await geometry(window)).dist, "active shrink clamp must stay pinned to the bottom").toBeLessThanOrEqual(2);
 	await expect(bottomButton(window), "active shrink clamp must not escape follow").toHaveCount(0);
 
-	const jitter = await onePixelNudgeDuringLag(window, 36);
-	expect(jitter.buttonVisible, "1px up-nudge during stream lag must not escape follow").toBe(false);
-	await expect(window.getByRole("button", { name: "停止", exact: true }).first()).toBeVisible();
+	const nudge = await onePixelNudgeDuringLag(window, 36);
+	expect(nudge.buttonVisible, "even a small explicit upward wheel input releases follow").toBe(true);
+	await bottomButton(window).click();
+	await expect(bottomButton(window)).toHaveCount(0);
+	await expect.poll(async () => Math.abs((await geometry(window)).dist)).toBeLessThanOrEqual(2);
 	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", { timeout: 15_000 });
 	await window.waitForTimeout(400);
 	expect((await geometry(window)).dist, "live-to-settled handoff must stay pinned to the bottom").toBeLessThanOrEqual(2);

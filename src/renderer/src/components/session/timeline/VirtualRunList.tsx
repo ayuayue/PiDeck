@@ -121,6 +121,7 @@ function settleScrollAnchor(scroller: HTMLElement, anchor: ViewportAnchor): bool
 
 type LayoutSnapshotProps = {
 	layoutKey: string;
+	cacheKey?: string;
 	scrollRef: RefObject<HTMLElement | null>;
 	onBeforeScrollCorrection?: () => void;
 	children: ReactNode;
@@ -132,7 +133,7 @@ class RunListLayoutSnapshot extends Component<LayoutSnapshotProps, Record<string
 
 	override getSnapshotBeforeUpdate(previous: Readonly<LayoutSnapshotProps>): ViewportAnchor | null {
 		const scroller = this.props.scrollRef.current;
-		return previous.layoutKey !== this.props.layoutKey && scroller ? readViewportAnchor(scroller) : null;
+		return previous.cacheKey === this.props.cacheKey && previous.layoutKey !== this.props.layoutKey && scroller ? readViewportAnchor(scroller) : null;
 	}
 
 	override componentDidUpdate(_previous: Readonly<LayoutSnapshotProps>, _state: Readonly<Record<string, never>>, anchor: ViewportAnchor | null): void {
@@ -145,9 +146,14 @@ class RunListLayoutSnapshot extends Component<LayoutSnapshotProps, Record<string
 			settleScrollAnchor(scroller, anchor);
 		};
 		correct();
-		// 子虚拟器的 layout 测量可能再提交一次；仅补一帧，不保留会拽回读者的陈旧锚点。
+		const settledViewport = this.props.scrollRef.current;
+		const settledTop = settledViewport?.scrollTop;
+		const { cacheKey, layoutKey } = this.props;
+		// 只校准仍停在提交位置的视口。滚轮、拖动和显式跳转优先。
 		this.frame = requestAnimationFrame(() => {
 			this.frame = undefined;
+			const current = this.props.scrollRef.current;
+			if (!current || current !== settledViewport || current.scrollTop !== settledTop || this.props.cacheKey !== cacheKey || this.props.layoutKey !== layoutKey) return;
 			correct();
 		});
 	}
@@ -299,13 +305,9 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	// 就会每帧读 scrollHeight / getBoundingClientRect 而触发强制布局。这里只认标量。
 	const firstRunId = entries.length > 0 ? getRunId(entries[0].run) : "";
 	const runsLength = entries.length;
-	// solid 与「不虚拟化」渲染同一套真实行，切换补偿只在两种 DOM 结构之间需要。
-	// 但条目数变化也要算：补页把新行追加到列表里，读者正在看的那一行会被撑下去
-	// （浏览器只对「插入点在它上方」的变化做锚定）。原先 layoutKey 只有 solid/virtual
-	// 两种值，追加时不变，快照不记录锚点，补偿也就不会跑——用户看到的就是
-	// 「点一下按钮，页面跳了」。把条数并进来即可。
 	const layoutMode = solid || !virtualize ? "solid" : "virtual";
-	const layoutKey = layoutMode;
+	const lastRunId = runsLength > 0 ? getRunId(entries[runsLength - 1].run) : "";
+	const layoutKey = JSON.stringify([layoutMode, firstRunId, lastRunId, runsLength]);
 
 	// virtualizer 的 estimateSize / getItemKey 必须是稳定引用：它们的引用参与 virtual-core 的
 	// measurements memo（getMeasurementOptions 的 deps 含 getItemKey），内联箭头会让每个渲染
@@ -405,14 +407,12 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		estimateSize,
 		getItemKey,
 		rangeExtractor,
-		// overscan 是**行数**不是像素。这里的「行」是一整轮，单轮高度从几百 px 到数万 px 不等
-		// （见 virtualTimelinePolicy 的估算说明：长任务会话每轮数万 px）。overscan: 3 意味着视口外
-		// 恒定多挂 3 整轮的**完整子树**（执行过程折叠里的全部 ToolStep / MarkdownStream 都在里面），
-		// 长任务会话里一轮几千个节点 → 这一项就能把挂载量放大 3~7 倍，而这些节点全部参与样式、
-		// 布局与合成。滚动卡顿的直接观感就来自这里，而不是虚拟器的 JS。
-		// 取 1：视口上下各留一行，足够覆盖滚动惯性；也不会露白 —— 行集合变化时 onChange 走
-		// flushSync 同步补挂，且虚拟区容器有 overflow: clip 兜住估值误差那一帧。
-		overscan: 1,
+		// 按稳定轮次键保留前插前的可见区。混合列表的虚拟区末尾不等于会话末尾，禁止在此跟尾。
+		anchorTo: "end",
+		followOnAppend: false,
+		scrollEndThreshold: -1,
+		// 围绕视窗双向预渲染；不把历史窗口内的所有轮次挂到 DOM。
+		overscan: 2,
 		scrollMargin,
 		// 库自己测到的尺寸才是「内容后增高」的最新真值：ref 初测只发生在挂载那一帧，
 		// ResizeObserver 的后续重测不会经过 ref 回调。onChange 每次几何变化触发，只回写
@@ -430,6 +430,16 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			}
 		},
 	});
+
+	// resizeItem 可能在浏览器派发 scroll 之前运行。此时用库内旧坐标补偿会撤销刚完成的跳转。
+	virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+		const top = instance.scrollElement?.scrollTop;
+		const offset = instance.scrollOffset;
+		if (top === undefined || offset === null || Math.abs(top - offset) > 1) return false;
+		// 与锁定版本的默认规则一致：初测看行首，重测只补视口上方的整行。
+		if (!instance.itemSizeCache.has(item.key)) return item.start < offset;
+		return item.end <= offset && instance.scrollDirection !== "backward";
+	};
 
 	// 每 id 一个稳定 ref 回调：内联箭头每帧换引用 → React 对每行 detach/attach → 逐帧强制布局。
 	const measureRefs = useMemo(() => new Map<string, (node: HTMLDivElement | null) => void>(), [virtualizer]);
@@ -554,7 +564,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	if (solid || !virtualize) {
 		// 与真实区同构：每轮一个 div（统一测量基准见 RUN_WRAP_STYLE）
 		return (
-			<RunListLayoutSnapshot layoutKey={layoutKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
+			<RunListLayoutSnapshot layoutKey={layoutKey} cacheKey={cacheKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
 				{entries.map((entry) => (
 					<div key={getRunId(entry.run) || entry.index} className="min-w-0" data-solid-run-id={getRunId(entry.run)} ref={measure(getRunId(entry.run))} style={RUN_WRAP_STYLE}>
 						{renderRun(entry.run, entry.index)}
@@ -565,7 +575,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	}
 
 	return (
-		<RunListLayoutSnapshot layoutKey={layoutKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
+		<RunListLayoutSnapshot layoutKey={layoutKey} cacheKey={cacheKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
 			{virtualEntries.length > 0 && (
 				// 高度直接取 getTotalSize()：virtual-core 的 _getLayoutTotalSize 已经减掉 scrollMargin
 				// （measurements 的 start 从 paddingStart + scrollMargin 起算），再减一次会让虚拟区

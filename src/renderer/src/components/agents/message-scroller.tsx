@@ -29,6 +29,8 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	followOutput?: boolean;
 	/** Distance from the end that still counts as following the output. */
 	followThreshold?: number;
+	/** Only an explicit follow action may re-enable following. */
+	explicitFollowOnly?: boolean;
 	/** Smoothly follow growing content. */
 	smooth?: boolean;
 	/** Reports when the reader leaves or returns to the live edge. */
@@ -40,6 +42,8 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	label?: string;
 	/** Marks the transcript as waiting for more streamed content. */
 	busy?: boolean;
+	/** 滚动视口外的浮层，不参与正文布局。 */
+	viewportOverlay?: React.ReactNode;
 	viewportClassName?: string;
 	contentClassName?: string;
 	viewportRef?: Ref<HTMLElement>;
@@ -55,11 +59,13 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 export function MessageScroller({
 	followOutput = true,
 	followThreshold = 56,
+	explicitFollowOnly,
 	smooth = true,
 	onFollowChange,
 	onUserScrollIntent,
 	label = "Conversation",
 	busy,
+	viewportOverlay,
 	viewportClassName,
 	contentClassName,
 	viewportRef: externalViewportRef,
@@ -91,6 +97,7 @@ export function MessageScroller({
 		resize: busyEnding || reduce || !smooth ? "instant" : "smooth",
 		instantResizeThreshold: 28,
 		onUserIntent: onUserScrollIntent,
+		explicitFollowOnly,
 	});
 	// 解构出稳定引用：stick 每次渲染是新对象，effect 依赖不能直接用它。
 	const engineScrollRef = stick.scrollRef;
@@ -242,6 +249,7 @@ export function MessageScroller({
 	return (
 		<div data-slot="message-scroller" className={cn("min-h-0", className)} {...props}>
 			<MessageScrollerGeometryContext.Provider value={geometry}>{viewport}</MessageScrollerGeometryContext.Provider>
+			{viewportOverlay}
 		</div>
 	);
 }

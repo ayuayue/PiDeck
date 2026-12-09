@@ -204,6 +204,32 @@ test("layout switching restores the pre-mutation anchor, not the replacement geo
 	}
 });
 
+test("virtual prepend preserves the visible run before paint and does not rewind subsequent scrolling", () => {
+	const h = listHarness();
+	let boundary;
+	try {
+		const runs = Array.from({ length: 14 }, (_, index) => ({ id: "run-" + index }));
+		const first = h.render({ runs, cacheKey: "session" });
+		boundary = new first.type(first.props);
+		const previous = boundary.props;
+		h.render({ runs: [{ id: "older" }, ...runs], cacheKey: "session" }, (next) => {
+			boundary.props = next.props;
+			const snapshot = boundary.getSnapshotBeforeUpdate(previous);
+			assert.equal(snapshot?.id, "run-0");
+			h.shift(240);
+			boundary.componentDidUpdate(previous, {}, snapshot);
+			assert.equal(h.viewport.scrollTop, 740);
+		});
+		assert.equal(h.options.overscan, 2);
+		h.viewport.scrollTop = 799;
+		h.flushFrames();
+		assert.equal(h.viewport.scrollTop, 799);
+	} finally {
+		boundary?.componentWillUnmount?.();
+		h.unmount();
+	}
+});
+
 test("same-count page replacement invalidates TanStack's keyed measurements", () => {
 	const h = listHarness();
 	try {

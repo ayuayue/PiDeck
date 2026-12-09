@@ -151,7 +151,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	useGapAutoLoad({
 		gapElementRef,
 		viewportRef: timelineRef,
-		hasNewer: controller.hasNewerMessages,
+		hasNewer: controller.hasNewerMessages && controller.loadMoreError === null,
 		loading: isLoadingMoreMessages,
 		load: controller.loadNewerMessages,
 	});
@@ -769,7 +769,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						gapElementRef.current = node;
 					}}
 				>
-					<TimelineLoadBar tone="divider" testId="timeline-gap-load" label={t("timeline.loadGap")} onClick={() => controller.loadNewerMessages()} />
+					<TimelineLoadBar tone="divider" label={t("timeline.historyGap")} />
 				</div>
 			);
 		}
@@ -889,14 +889,24 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 	return (
 		<MessageScroller
-			className={cn("message-timeline-host h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
+			className={cn("message-timeline-host relative h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
 			viewportClassName="message-timeline"
+			viewportOverlay={
+				(isLoadingMoreMessages || controller.loadMoreError) && (
+					<div className="pointer-events-none absolute inset-x-0 top-0 z-10 flex justify-center">
+						<div className="pointer-events-auto rounded-b-lg bg-background px-3">
+							{isLoadingMoreMessages ? <TimelineLoadBar tone="loading" label={t("timeline.loadingMore")} /> : <TimelineLoadBar testId="timeline-load-retry" label={t("timeline.loadMoreFailed")} hint={controller.loadMoreError ?? undefined} onClick={controller.retryHistoryPage} />}
+						</div>
+					</div>
+				)
+			}
 			// 宽度约束落在内层 [role=log] 而非 scroller 宿主：视口撑满整个面板，
 			// 原生滚动条贴面板最右侧；内容列仍与 composer 同宽居中（见 chatContentWidth）。
 			contentProps={showSurfaceEmptyState ? undefined : { style: chatContentWidthStyle }}
 			viewportRef={timelineRef}
 			scrollApiRef={controller.scrollerScrollApiRef}
 			followOutput={controller.autoScroll}
+			explicitFollowOnly
 			followThreshold={56}
 			smooth
 			// busy 只驱动 aria-busy 和结束后的 150ms instant 窗口；流式增高是否弹簧
@@ -909,17 +919,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onScroll: controller.handleTimelineScroll,
 			}}
 		>
-			{/* 向下补页：自动预取接管主路径（离底不足一屏就拉），按钮只在预取没赶上时兜底。 */}
-			{controller.hasNewerMessages && !isLoadingMoreMessages && <TimelineLoadBar testId="timeline-load-newer" label={t("timeline.loadNewer")} onClick={controller.loadNewerMessages} />}
-			{isLoadingMoreMessages && <TimelineLoadBar tone="loading" label={t("timeline.loadingMore")} />}
-
-			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
-			    与上面两种状态同一行、同一重心：只有一颗居中的胶囊按钮，
-			    说明文字收进 title。此前把说明当 children 摆在按钮右侧，
-			    整行重心偏向左边，四种状态并排看就不是一个风格。
-			    原始 IPC 文案也放 title 里备查。 */}
-			{controller.loadMoreError && <TimelineLoadBar testId="timeline-load-retry" label={t("timeline.loadMoreFailed")} hint={controller.loadMoreError || t("timeline.loadMoreFailedHint")} onClick={controller.loadNewerMessages} />}
-
 			{isConversationLoading && (
 				<div className="history-loading">
 					<div className="history-loading-placeholder">

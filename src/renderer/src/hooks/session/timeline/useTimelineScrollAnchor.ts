@@ -379,6 +379,10 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			const frame = requestAnimationFrame(() => {
 				const timeline = timelineRef.current;
 				if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
+				if (!autoScrollRef.current) {
+					setRestorePhase("complete");
+					return;
+				}
 				const pinToBottom = () => {
 					markProgrammaticScroll();
 					const api = scrollerScrollApiRef.current;

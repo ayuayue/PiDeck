@@ -50,8 +50,11 @@ test("用户动手优先于一切：哪怕已经对齐也不再补", () => {
 	assert.deepEqual(step({ driftPx: 500, frames: 99, elapsedMs: 9999, interrupted: true }), { kind: "give-up", reason: "interrupted" }, "动手判断必须排在上限判断之前，否则 600ms 后会先报 timeout，用户看到的提示就错了");
 });
 
-test("目标行不在 DOM（null）→ 放弃，不空转", () => {
-	assert.deepEqual(step({ driftPx: null }), { kind: "give-up", reason: "target-missing" });
+test("目标行暂时卸载时等待，恢复后按实际坐标对齐", () => {
+	assert.deepEqual(step({ driftPx: null }), { kind: "wait" });
+	assert.deepEqual(step({ driftPx: 4200, frames: 1 }), { kind: "scroll", delta: 4200 });
+	assert.deepEqual(step({ driftPx: null, frames: settle.JUMP_SETTLE_MAX_FRAMES }), { kind: "give-up", reason: "frames" });
+	assert.deepEqual(step({ driftPx: null, interrupted: true }), { kind: "give-up", reason: "interrupted" });
 });
 
 test("漂移很小时收敛而不是给 up：3 帧内不会无限循环", () => {

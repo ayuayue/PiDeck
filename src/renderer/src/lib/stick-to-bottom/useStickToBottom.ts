@@ -111,6 +111,8 @@ export interface StickToBottomOptions extends SpringAnimation {
 	 * @default 28
 	 */
 	instantResizeThreshold?: number;
+	/** Any upward movement leaves follow mode; scrolling never re-enables it. */
+	explicitFollowOnly?: boolean;
 	/**
 	 * 用户滚动意图回调（上滚/下滚/重锁）。只有引擎确认已到或将到近底带时才上报重锁；
 	 * resize、引擎动画和通过原子 API 的程序化定位不会上报。
@@ -499,6 +501,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 				readerDisplacementPx: next.readerUpPx,
 				distanceFromBottom,
 				ignoreEscapes: Boolean(state.animation?.ignoreEscapes),
+				explicitFollowOnly: optionsRef.current?.explicitFollowOnly,
 				canScroll,
 			});
 			if (decision.action === "none") return;

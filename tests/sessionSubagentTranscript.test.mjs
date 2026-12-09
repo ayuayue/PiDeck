@@ -108,12 +108,12 @@ test("renderer: empty older page collapses hasMore so the load-older button stop
 	assert.equal(merged.hasMore, false);
 });
 
-test("renderer: plain sessions read exactly one disk page", async () => {
-	const { readPage, calls } = scriptedReader([page({ messages: turns(9, 0), total: 18, nextBefore: null })]);
+test("renderer: plain sessions read exactly one disk page of 12 turns", async () => {
+	const { readPage, calls } = scriptedReader([page({ messages: turns(12, 0), total: 24, nextBefore: null })]);
 	const result = await renderer.readSessionFirstScreenPage(readPage, "s1", undefined);
 	assert.equal(calls.length, 1);
-	assert.equal(result.messages.length, 18);
-	assert.deepEqual(calls[0], { sessionId: "s1", before: undefined, pageSize: renderer.DISK_INITIAL_TURN_PAGE_SIZE });
+	assert.equal(result.messages.length, 24);
+	assert.deepEqual(calls[0], { sessionId: "s1", before: undefined, pageSize: 12 });
 });
 
 test("renderer: child sessions backfill pages along nextBefore until the turn budget", async () => {

@@ -15,12 +15,9 @@ import { sessionHistoryUnavailableState } from "../../utils/sessionHistoryAvaila
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import { countUserTurns } from "./timeline/turnRenderWindow";
 
-/** 历史会话（disk 路径）首开数据页的轮数。
- *
- *  取 9：首屏整表高度决定滚动条与刻度分布，读得越多首帧越重。要「多加载几轮」应落在
- *  用户真的往上滚的时刻（TIMELINE_SCROLLED_TURN_LIMIT / 上滚翻页），而不是把首屏
- *  一次读满：实测把它从 9 提到 12，刻度全遍历用例从整组通过变成偶发落位失败。
- *  页大小只以轮次计（2026-09 废除旧的「按消息条数(100)」口径）。 */
+/** 普通历史会话首开读 12 轮；只多读一小段历史，不增加实时跟随的渲染窗口。 */
+const SESSION_INITIAL_TURN_PAGE_SIZE = 12;
+/** 子会话仍按 9 轮分页，直到达到独立的首开预算。 */
 export const DISK_INITIAL_TURN_PAGE_SIZE = 9;
 
 /** 子代理子会话首开数据页的轮数预算：点进子会话只看到尾部一小段的观感来源，
@@ -60,14 +57,15 @@ export function mergeOlderDshTranscriptPage(existing: readonly DshTranscriptRow[
 type ReadSessionMessagePage = (sessionId: string, before?: number, pageSize?: number) => Promise<SessionMessagePage>;
 
 /**
- * 历史会话首开数据页：普通会话一页（9 轮）即返；子代理子会话（parentSessionPath
+ * 历史会话首开数据页：普通会话一页（12 轮）即返；子代理子会话（parentSessionPath
  * 存在）沿 nextBefore 游标连读补页，直到凑满轮数预算或到顶。任何一页带
  * unavailable（如 DSH host 手动停止）时原样返回该页，交给调用方既有的
  * sessionHistoryUnavailableState 闸门进专态——不能把半截数据与「暂时读不了」
  * 混在一起写缓存。
  */
 export async function readSessionFirstScreenPage(readPage: ReadSessionMessagePage, sessionId: string, parentSessionPath: string | undefined): Promise<SessionMessagePage> {
-	let merged = await readPage(sessionId, undefined, DISK_INITIAL_TURN_PAGE_SIZE);
+	const firstPageSize = parentSessionPath ? DISK_INITIAL_TURN_PAGE_SIZE : SESSION_INITIAL_TURN_PAGE_SIZE;
+	let merged = await readPage(sessionId, undefined, firstPageSize);
 	if (!parentSessionPath || sessionHistoryUnavailableState(merged)) return merged;
 	// 元数据以首读（最新切片）为准：model/thinkingLevel 描述会话当前状态，
 	// total 是全会话消息数，indexVersion 供缓存做外部改写比对
