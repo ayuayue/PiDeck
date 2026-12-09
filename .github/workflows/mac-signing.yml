@@ -50,7 +50,9 @@ permissions:
 jobs:
   signing:
     name: Signing policy and native identity regression
-    runs-on: macos-latest
+    # These regression tests use the macOS SDK tools only, not Apple Silicon binaries.
+    # Prefer the supported Intel runner to avoid the documented ARM64 runner-capacity cancellations.
+    runs-on: macos-15-intel
     timeout-minutes: 10
 
     steps:
