@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: a3557cef6e6806590b3cebabf9944470d4109f35dfca29da97e95ad5123e8d87（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 3bc2b8952c2334da3e2079ebbf50bbd6cc94fd07157d347aec94048a9126d3f8（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6595,6 +6595,12 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agent.loading.starting1": "正在啟動",
 	"agent.loading.starting2": "預熱環境",
 	"agent.loading.starting3": "載入配置",
+	"agent.loading.activating": "正在準備會話",
+	"agent.loading.startingProcess": "正在啟動 Agent 程序",
+	"agent.loading.initializing": "程序已啟動，正在完成握手",
+	"agent.loading.processingRequest": "Pi 已接收請求，正在準備模型呼叫",
+	"agent.loading.waitingResponse": "模型請求已發出，正在等待服務響應",
+	"agent.loading.waitingOutput": "模型已響應，正在處理結果",
 	"agent.loading.executing1": "執行工具",
 	"agent.loading.executing2": "讀取檔案",
 	"agent.loading.executing3": "應用改動",
@@ -6607,10 +6613,16 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agent.loading.retryIn": "{seconds} 秒後",
 	"agent.loading.contextUsage": "上下文 {percent}%",
 	"agent.loading.elapsed": "已執行 {duration}",
+	"agent.loading.totalElapsed": "本次共 {duration}",
+	"agent.loading.phaseElapsed": "當前階段 {duration}",
+	"agent.loading.stallNotice": "等待較久",
 	// 状态条尾部指标的行内解释（悬停 title）：用户不知道数字数的是什么
 	"agent.loading.hint.retryIn": "{seconds} 秒後：下一次自動重試的倒計時，到點自動發起",
 	"agent.loading.hint.contextUsage": "上下文 {percent}%：本輪對話已佔用的上下文視窗比例，到 80% 起提示",
 	"agent.loading.hint.elapsed": "已執行：本輪開始到現在的時長，不含等待你回答的時長",
+	"agent.loading.hint.totalElapsed": "從本次會話啟用或當前請求開始計時",
+	"agent.loading.hint.phaseElapsed": "當前階段的持續時間；階段變化時重新計時",
+	"agent.loading.hint.stallNotice": "此階段已超過 {seconds} 秒沒有新的進度訊號。這只是等待提示，不代表失敗，也不會自動重發。",
 	"agent.loading.waiting": "正在處理",
 	"agent.loading.aria": "Agent 執行中",
 	// 流式状态条右侧的功能提示（sessionFeatureTips.ts，逐条按代码核实过入口）

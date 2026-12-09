@@ -362,6 +362,7 @@ import { SessionCatalog, canAttachRuntimeMetadata } from "./sessions/SessionCata
 import { waitForSessionRunEnd } from "./sessions/sessionRunWaiter";
 import { aggregateDshProxyMode, buildHostProxyEnvPatch, resolveAcpProxySettings, resolveDshHostProxyMode, resolveEffectiveSessionProxyMode } from "./sessions/sessionProxyPolicy";
 import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "./sessions/SessionRuntimeCoordinator";
+import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "./sessions/runtime/activationRuntimeEvents";
 import { migrateMergedSessionPinnedIds } from "./sessions/sessionPinnedIdsMigration";
 import { IdleAgentReleaser } from "./sessions/IdleAgentReleaser";
 import { VisibleSessionRegistry, shouldDeliverLiveStreamToMainWindow } from "./sessions/visibleSessionRegistry";
@@ -1606,14 +1607,7 @@ function emitReplacementState(binding: SessionRuntimeBinding, includeMessages: b
  * 合成模式；不经过 observeRuntimeEvent/automation，避免合成状态驱动运行编排。
  */
 function emitSessionActivating(sessionId: string): void {
-	sendSessionRuntimeEnvelope({
-		kind: "event",
-		sessionId,
-		agentId: "",
-		runtimeGeneration: sessionRuntimeCoordinator.currentRuntimeGeneration(sessionId),
-		sourceChannel: agentEventTags.agentsState,
-		payload: { status: "starting" },
-	});
+	sendSessionRuntimeEnvelope(createActivationStartingEvent(sessionId, sessionRuntimeCoordinator, agentEventTags.agentsState, Date.now()));
 }
 
 async function readCatalogSessionReferenceMessages(sessionId: string) {
@@ -4410,8 +4404,12 @@ app
 		compositeAgentGateway.onOutput((sourceChannel, payload) => {
 			if (sourceChannel === agentEventTags.agentsState && Array.isArray(payload)) {
 				for (const tab of payload) {
-					if (tab && typeof tab === "object" && typeof tab.id === "string") {
-						emitSessionRuntimeEvent(tab.id, sourceChannel, tab);
+					if (!tab || typeof tab !== "object" || typeof tab.id !== "string") continue;
+					const forwarded = emitSessionRuntimeEvent(tab.id, sourceChannel, tab);
+					const sessionId = typeof tab.deckSessionId === "string" ? tab.deckSessionId : undefined;
+					if (!forwarded) {
+						const activationEvent = createUnboundActivationRuntimeEvent(sessionRuntimeCoordinator, sessionId, sourceChannel, tab);
+						if (activationEvent) sendSessionRuntimeEnvelope(activationEvent);
 					}
 				}
 				return;

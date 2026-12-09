@@ -55,6 +55,15 @@ export type DshTeamState = {
 
 export type AgentStatus = "starting" | "idle" | "running" | "error" | "closed";
 
+/** 当前运行阶段的事实快照；不包含 prompt、工具参数或模型响应内容。 */
+export type AgentActivityPhase = "activating" | "starting_process" | "initializing" | "processing_request" | "waiting_response" | "waiting_output" | "thinking" | "responding" | "executing_tool" | "retrying" | "compacting";
+
+export type AgentActivity = {
+	phase: AgentActivityPhase;
+	totalStartedAt: number;
+	phaseStartedAt: number;
+};
+
 /**
  * 运行时后端：pi（stdio JSON-RPC，现有）、dsh（DeepSeek Harness，无 web 内嵌形态）、
  * imagegen（生图，无 LLM agent、无 pi/DSH 会话文件，历史独立存 ImageSessionStore）
@@ -108,6 +117,8 @@ export type AgentTab = {
 	cwd: string;
 	title: string;
 	status: AgentStatus;
+	/** Factual stage and timers for activation or the current prompt; no request content. */
+	activity?: AgentActivity;
 	sessionId?: string;
 	/** PiDeck 会话身份（与 CreateAgentInput.deckSessionId 同源），用于安全门 PIDECK_SESSION_ID 注入。 */
 	deckSessionId?: string;

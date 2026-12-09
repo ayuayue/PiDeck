@@ -33,6 +33,25 @@ test("预热只在还没有字和工具时成立", () => {
 	assert.equal(deriveRespondingKind({ isStarting: true }), "starting");
 });
 
+test("Pi activity 阶段优先于旧 live 槽，且把启动与首响应等待分开", () => {
+	const phases = [
+		["activating", "starting"],
+		["starting_process", "starting"],
+		["initializing", "starting"],
+		["processing_request", "waiting"],
+		["waiting_response", "waiting"],
+		["waiting_output", "waiting"],
+		["thinking", "thinking"],
+		["responding", "responding"],
+		["executing_tool", "executing"],
+		["retrying", "retrying"],
+		["compacting", "compacting"],
+	];
+	for (const [phase, expected] of phases) {
+		assert.equal(deriveRespondingKind({ activity: { phase, totalStartedAt: 1, phaseStartedAt: 1 }, liveTextStreaming: true }), expected, `${phase} must be the displayed fact even if an old live slot remains`);
+	}
+});
+
 test("自动重试退避期报 retrying：优先级高于预热/等待，但低于任何推流", () => {
 	assert.equal(deriveRespondingKind({ isRetrying: true }), "retrying");
 	assert.equal(deriveRespondingKind({ isRetrying: true, isStarting: true }), "retrying");
