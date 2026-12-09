@@ -3,7 +3,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import { type SessionScrollAnchor, type SessionSendState } from "../../../atoms";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
-import { browsePinScrollTop, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
+import { browsePinScrollTop, isStaleBrowsePin, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
 import { latestUserMessage, type SendScrollPositioner } from "../../timeline/sendScroll";
 import { shouldIgnoreFollowReport } from "../../timelineJumpGuard";
 import type { VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
@@ -199,12 +199,30 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 贴底（autoScroll）与 skip 本来就不该补偿，清标记正是结算这件事的写法。
 		const expanding = expandInsertedRef.current;
 		expandInsertedRef.current = false;
+		{
+			const tl = timelineRef.current;
+			const pinDbg = browsePinRef.current;
+			const rowTopDbg = pinDbg && tl ? measurePinnedRowTop(tl, pinDbg.messageId) : null;
+			(window as unknown as { __pinDbg?: unknown }).__pinDbg = {
+				pin: pinDbg ? { id: pinDbg.messageId.slice(-6), exp: Math.round(pinDbg.expectedViewportTop) } : null,
+				rowTop: rowTopDbg === null ? null : Math.round(rowTopDbg),
+				auto: autoScrollRef.current,
+				skip: skipBrowsePinRef.current,
+				expanding,
+				h: tl ? tl.scrollHeight : -1,
+			};
+		}
 		if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
 		const pin = browsePinRef.current;
 		const timeline = timelineRef.current;
 		if (!pin || !timeline) return;
 		const currentTop = measurePinnedRowTop(timeline, pin.messageId);
 		const nextHeight = timeline.scrollHeight;
+		{
+			const log = (window as unknown as { __pinLog?: unknown[] }).__pinLog ?? ((window as unknown as { __pinLog?: unknown[] }).__pinLog = []);
+			log.push({ id: pin.messageId.slice(-6), exp: Math.round(pin.expectedViewportTop), cur: currentTop === null ? null : Math.round(currentTop), from: Math.round(pinFallbackHeightRef.current), to: Math.round(nextHeight), n: log.length });
+			if (log.length > 40) log.shift();
+		}
 		// 钉行不在 DOM（虚拟区外的行不渲染，扩窗分帧期间常见）：按容器高度差兜底。
 		// 必须放在 shouldCompensateBrowsePin 之前 —— 它在 currentViewportTop === null
 		// 时返回 false（browsePin.ts:shouldCompensateBrowsePin），放在后面就是死代码。
@@ -231,10 +249,17 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		) {
 			return;
 		}
-		// 漂移超过「一屏半」就当成过期钉：用户已经自己滚过了，那条旧偏移不再代表他在读哪一行。
-		// 不设这道闸，补页期间的一次滚动会被累计成两千多像素的「漂移」再一次性补回来 ——
-		// e2e 实测：cur=186 时把 scrollTop 推到 2486（历史只插了 1648）。
-		if (Math.abs(currentTop - pin.expectedViewportTop) > 1.5 * timeline.clientHeight) {
+		// 大漂移要靠「容器有没有长高」分辨成因：用户自己滚过要放弃旧偏移，上方插入内容则是
+		// 行被动被推走、必须补。只看漂移量的旧闸门会把后者也当成前者，把期望偏移改写成
+		// 错位后的值（实测 exp 0 → -4302，跳转后被推走 44 轮）。
+		if (
+			isStaleBrowsePin({
+				driftPx: currentTop - pin.expectedViewportTop,
+				// 基准高度为 0 表示还没建立过（首次回调），此时「长高」无从判断，按旧规则看漂移量。
+				heightGrew: pinFallbackHeightRef.current > 0 && nextHeight > pinFallbackHeightRef.current,
+				viewportHeight: timeline.clientHeight,
+			})
+		) {
 			browsePinRef.current = { messageId: pin.messageId, expectedViewportTop: currentTop };
 			return;
 		}

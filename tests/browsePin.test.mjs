@@ -74,3 +74,29 @@ test("container height-delta is not the browse-pin contract", () => {
 	assert.match(source, /expectedViewportTop/);
 	assert.doesNotMatch(source, /function browsePin[\s\S]*scrollHeight/);
 });
+
+test("上方插入内容把钉住的行推走时要补，不能当成过期钉", () => {
+	// 实测场景：跳转到第 100 轮后，上方加载/换实测高度让容器 17997 → 20213，
+	// 钉住的行被推走 4302px（远超声称的一屏半）。旧闸门只看漂移量就判过期，
+	// 把期望偏移改写成 -4302，等于承认错位是对的，跳转位置再也拉不回来。
+	assert.equal(pin.isStaleBrowsePin({ driftPx: -4302, heightGrew: true, viewportHeight: 422 }), false);
+});
+
+test("容器没长高却离得很远，才判过期钉（用户自己滚过）", () => {
+	// 补页期间用户自己滚了一次：高度不变，漂移是用户造成的，放弃旧偏移。
+	assert.equal(pin.isStaleBrowsePin({ driftPx: 2486, heightGrew: false, viewportHeight: 422 }), true);
+	assert.equal(pin.isStaleBrowsePin({ driftPx: -2486, heightGrew: false, viewportHeight: 422 }), true);
+});
+
+test("小漂移永远不算过期钉", () => {
+	assert.equal(pin.isStaleBrowsePin({ driftPx: 12, heightGrew: false, viewportHeight: 422 }), false);
+	assert.equal(pin.isStaleBrowsePin({ driftPx: -300, heightGrew: false, viewportHeight: 422 }), false);
+});
+
+test("基准高度还没建立时（0）不采信「长高」，按漂移量走旧规则", () => {
+	// 调用方用 pinFallbackHeightRef > 0 作为「基准有效」的前置条件：
+	// 首帧 from=0 → to=18567 不是真的插入内容，不能据此认定必须补。
+	const from = 0;
+	assert.equal(from > 0, false);
+	assert.equal(pin.isStaleBrowsePin({ driftPx: 3000, heightGrew: from > 0 && 18567 > from, viewportHeight: 422 }), true);
+});

@@ -39,6 +39,28 @@ export function browsePinScrollTop(scrollTop: number, currentViewportTop: number
 	return scrollTop + browsePinDrift(currentViewportTop, expectedViewportTop);
 }
 
+/**
+ * 大漂移是否该判为「过期钉」（用户已经自己滚过，那条旧偏移不再代表他在读哪一行）。
+ *
+ * 这道闸防的是：补页期间用户自己滚了一次，漂移被累计成两千多像素，下一次布局变化
+ * 把它一次性补回来 —— 实测 cur=186 时把 scrollTop 推到 2486（历史只插了 1648）。
+ *
+ * 但它必须能分清两种大漂移：
+ * - 用户自己滚了 → 放弃旧偏移；
+ * - 上方插入了内容（补页、扩窗、长 Markdown 换实测高度）→ 行是被动被推走的，必须补。
+ *
+ * 判据用容器高度：长高了说明上方确实插入了新内容。只看 abs(漂移) 会把第二种当成
+ * 第一种，把期望偏移改写成错位后的值（实测 exp 0 → -4302，跳转后被推走 44 轮）。
+ */
+export function isStaleBrowsePin(input: {
+	driftPx: number;
+	heightGrew: boolean;
+	viewportHeight: number;
+}): boolean {
+	if (input.heightGrew) return false;
+	return Math.abs(input.driftPx) > 1.5 * input.viewportHeight;
+}
+
 export function shouldCompensateBrowsePin(input: { following: boolean; currentViewportTop: number | null; expectedViewportTop: number; epsilon?: number }): boolean {
 	if (input.following) return false;
 	if (input.currentViewportTop === null) return false;
