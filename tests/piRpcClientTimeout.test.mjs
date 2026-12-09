@@ -69,3 +69,27 @@ test("large JSONL lines parse after the stdout data callback returns", async () 
 	assert.equal(response.success, true);
 	assert.equal(response.command, "get_entries");
 });
+
+test("small lines that follow a deferred large line are dispatched after it", async () => {
+	const { PiRpcClient, LARGE_RPC_LINE_PARSE_CHARS } = loadTsCommonJs("src/main/pi/PiRpcClient.ts");
+	const stdin = new Writable({ write: (_chunk, _enc, cb) => cb() });
+	const stdout = new PassThrough();
+	const client = new PiRpcClient(stdin, stdout);
+	const seen = [];
+	client.on("event", (event) => seen.push(event.index));
+	const pending = client.request({ type: "prompt", id: "turn" }, 2000);
+	const settled = pending.then(() => [...seen]);
+	// 同一 chunk 里：大 message_end 后紧跟小事件；再单独一个 chunk 带回请求的 response。
+	const big = JSON.stringify({ type: "message_end", index: 1, pad: "x".repeat(LARGE_RPC_LINE_PARSE_CHARS) });
+	stdout.write(`${big}\n${JSON.stringify({ type: "agent_end", index: 2 })}\n`);
+	stdout.write(`${JSON.stringify({ id: "turn", type: "response", command: "prompt", success: true })}\n`);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(await settled, [1, 2], "the response must not settle before the events that preceded it");
+	assert.deepEqual(seen, [1, 2]);
+	// 队列排空后计数归零：之后的小行重新走同步快路径，不会永久排队。
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.equal(client.queuedLines, 0);
+	stdout.write(`${JSON.stringify({ type: "turn_start", index: 3 })}\n`);
+	await new Promise((resolve) => setImmediate(resolve));
+	assert.deepEqual(seen, [1, 2, 3]);
+});
