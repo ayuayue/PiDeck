@@ -30,6 +30,7 @@ import { deriveTimelineRunActivity } from "./timeline/timelineRunActivity";
 import { deriveRetryProgress } from "./timeline/retryProgress";
 import { deriveSessionSurfaceRuntime, type SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import { t } from "../../i18n";
+import { useGapAutoLoad } from "../../hooks/session/timeline/useGapAutoLoad";
 import { TimelineLoadBar } from "./timeline/TimelineLoadBar";
 import { cn } from "../../lib/utils";
 import { Loader2, LoaderCircle, Power } from "lucide-react";
@@ -143,6 +144,17 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const activeMessages = controller.messages;
 	const paginatedMessages = controller.visibleMessages;
 	const isLoadingMoreMessages = controller.isLoadingMoreMessages;
+
+	// 断层占位的自动补页：缺口在页面中间时离底部很远，向下预取的判据永远不成立。
+	// 按钮留作兜底，自动加载靠这个 hook：缺口进视口就补。
+	const gapElementRef = useRef<HTMLElement | null>(null);
+	useGapAutoLoad({
+		gapElementRef,
+		viewportRef: timelineRef,
+		hasNewer: controller.hasNewerMessages,
+		loading: isLoadingMoreMessages,
+		load: controller.loadNewerMessages,
+	});
 	const hasActiveConversation = Boolean(session);
 	// ACP 激活重放窗口期：历史还没投影进来但一定会来。此时不挂居中起始页——输入框已经
 	// 钉在列底（shouldMountBottomComposer 的 isHistoryRestorePending），两处都挂会在重放
@@ -750,7 +762,13 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		if (item.kind === "gap") {
 			// 历史段与当前窗口之间有一段没加载：明确画出来，别让两截直接相接。
 			return (
-				<div key={item.id} data-run-kind="gap">
+				<div
+					key={item.id}
+					data-run-kind="gap"
+					ref={(node) => {
+						gapElementRef.current = node;
+					}}
+				>
 					<TimelineLoadBar tone="divider" testId="timeline-gap-load" label={t("timeline.loadGap")} onClick={() => controller.loadNewerMessages()} />
 				</div>
 			);

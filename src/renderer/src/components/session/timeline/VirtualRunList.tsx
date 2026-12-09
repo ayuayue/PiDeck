@@ -300,7 +300,12 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	const firstRunId = entries.length > 0 ? getRunId(entries[0].run) : "";
 	const runsLength = entries.length;
 	// solid 与「不虚拟化」渲染同一套真实行，切换补偿只在两种 DOM 结构之间需要。
-	const layoutKey = solid || !virtualize ? "solid" : "virtual";
+	// 但条目数变化也要算：补页把新行追加到列表里，读者正在看的那一行会被撑下去
+	// （浏览器只对「插入点在它上方」的变化做锚定）。原先 layoutKey 只有 solid/virtual
+	// 两种值，追加时不变，快照不记录锚点，补偿也就不会跑——用户看到的就是
+	// 「点一下按钮，页面跳了」。把条数并进来即可。
+	const layoutMode = solid || !virtualize ? "solid" : "virtual";
+	const layoutKey = layoutMode;
 
 	// virtualizer 的 estimateSize / getItemKey 必须是稳定引用：它们的引用参与 virtual-core 的
 	// measurements memo（getMeasurementOptions 的 deps 含 getItemKey），内联箭头会让每个渲染
