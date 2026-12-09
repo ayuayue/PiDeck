@@ -22,7 +22,7 @@
 ### 外部 CLI 的原生协议
 
 - `AcpToolConfig.protocol` 缺省为 `acp`；`codex-app-server` 明确选择 `src/main/codex/`，不按命令名猜协议，不经过 `codex-acp`。两者复用 `AcpSessionConnection` 窄接口、进程生命周期和会话投影，catalog 仍保存 `backend=acp` 与工具 id。
-- Codex 预设只运行用户安装的 `codex app-server`；不打包、下载或托管升级 CLI，不读取/改写其凭据、`CODEX_HOME` 或全局配置。模型目录从原生 `model/list` 读取；未主动选择时保留 CLI 的模型、思考与审批默认值。
+- Codex 预设只运行用户安装的 `codex app-server`；不打包、下载或托管升级 CLI，不读取/改写其凭据、`CODEX_HOME` 或全局配置。握手使用上游 Codex CLI 客户端标识 `codex_cli_rs`（标题 `Codex CLI`），不发送 PiDeck 标识。模型目录从原生 `model/list` 读取；未主动选择时保留 CLI 的模型、思考与审批默认值。
 - Codex 线上帧不带 `jsonrpc` 字段：`initialize → initialized → thread/start|resume → turn/start`；回合只由匹配的 `turn/completed` 收口，停止发送 `turn/interrupt` 请求。原生审批按线程/回合隔离并复用现有审批 UI，未知请求不自动授权。
 - Codex 只声明已实现的流式消息、思考/工具投影、线程恢复、模型/思考档及只读/询问/全放行档位；不伪装支持 ACP 的任意命令、热重载或宿主 MCP 注入，MCP 仍由用户自己的 Codex 配置管理。
 

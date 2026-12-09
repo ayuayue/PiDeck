@@ -61,7 +61,8 @@ test("native initialize/discovery/new session never sends ACP or changes CLI con
 		["initialize", "initialized", "model/list", "thread/start"],
 	);
 	for (const frame of h.sent) assert.equal("jsonrpc" in frame, false);
-	assert.equal(h.sent[0].params.clientInfo.name, "pideck");
+	assert.deepEqual(h.sent[0].params.clientInfo, { name: "codex_cli_rs", title: "Codex CLI", version: "unknown" });
+	assert.equal(JSON.stringify(h.sent[0].params.clientInfo).toLowerCase().includes("pideck"), false);
 	assert.equal("protocolVersion" in h.sent[0].params, false);
 	assert.deepEqual(h.sent.at(-1).params, { cwd: "/workspace" });
 	assert.equal(session.configOptions.find((option) => option.id === "model").options[0].value, model.model);

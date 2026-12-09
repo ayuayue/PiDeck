@@ -71,7 +71,7 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 
 	async request(method: string, params: Record<string, unknown> = {}, timeoutMs = 60_000, onArm?: (refresh: () => void) => void): Promise<unknown> {
 		if (method === "initialize") {
-			await this.wire.request("initialize", { clientInfo: { name: "pideck", title: "PiDeck", version: "1.0.0" } }, timeoutMs);
+			await this.wire.request("initialize", { clientInfo: { name: "codex_cli_rs", title: "Codex CLI", version: "unknown" } }, timeoutMs);
 			this.wire.notify("initialized");
 			let cursor: string | undefined;
 			const seen = new Set<string>();
