@@ -394,6 +394,11 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		const sequence = allocateLoadSequence();
 		trackLatestLoad(sessionId, sequence);
 		const expectedRevision = cachedEntry?.revision ?? 0;
+		// 记账：补页往列表里插内容，读者正在看的那一行会被撑下去，
+		// 表现为「点一下按钮，页面跳了」。补完按高度差补回去。
+		const timelineBefore = timelineRef.current;
+		const heightBefore = timelineBefore?.scrollHeight ?? 0;
+		const scrollTopBefore = timelineBefore?.scrollTop ?? 0;
 		setIsLoadingMessagePage(true);
 		setLoadMoreError(null);
 		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), { afterEntryId })
@@ -409,7 +414,20 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				if (getLatestLoad(sessionId) === sequence) setLoadMoreError(error instanceof Error ? error.message : String(error));
 			})
 			.finally(() => {
-				if (getLatestLoad(sessionId) === sequence) setIsLoadingMessagePage(false);
+				if (getLatestLoad(sessionId) === sequence) {
+					setIsLoadingMessagePage(false);
+					// 落地了：等一帧再按高度差把读者补回原位。
+					requestAnimationFrame(() => {
+						const timeline = timelineRef.current;
+						if (!timeline || heightBefore === 0) return;
+						const grew = timeline.scrollHeight - heightBefore;
+						if (grew <= 0) return;
+						// 浏览器没帮忙挪过说明插入点在读者上方，这时才补；已原生锚定就别补第二次。
+						if (Math.abs(timeline.scrollTop - scrollTopBefore) < 2) {
+							timeline.scrollTop = scrollTopBefore + grew;
+						}
+					});
+				}
 			});
 	}, [appendMessagePage, allocateLoadSequence, cachedEntry?.revision, diskPage?.nextAfterEntryId, runtimeHistory?.nextAfterEntryId, getLatestLoad, isLoadingMessagePage, readRecordMessagePage, sessionId, t, trackLatestLoad]);
 
