@@ -638,6 +638,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		cachedEntry,
 		parentSessionPath: sessionRecord?.parentSessionPath,
 		timelineRef,
+		programmaticScrollGuardRef,
 		ownerKey,
 		ownerKeyRef,
 		autoScroll,

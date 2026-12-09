@@ -6,6 +6,8 @@ import type { ChatMessage, SessionMessagePage } from "../../../../../shared/type
 import type { SessionLoadState, SessionMessageCacheEntry } from "../../../atoms";
 import type { TranslationKey } from "../../../i18n";
 import { sessionHistoryUnavailableState } from "../../../utils/sessionHistoryAvailability";
+import { compensateAfterAppend } from "./useGapAutoLoad";
+import { isProgrammaticScrollActive, type ProgrammaticScrollGuard } from "../../timeline/programmaticScrollGuard";
 import { sessionDiskPageCursor } from "../../../utils/sessionDiskPageCursor";
 import { planLoadMorePinSteps, shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPolicy";
 /** 顶部插入锚点（数据翻页 / turn 窗口展开共用）：主 hook 的消费 effect 读它补位移。 */
@@ -46,6 +48,8 @@ export interface TimelineHistoryPagingOptions {
 	cachedEntry: SessionMessageCacheEntry | undefined;
 	parentSessionPath: string | undefined;
 	timelineRef: RefObject<HTMLElement | null>;
+	/** 程序化滚动闸门：跳转落位期间它处于活跃态，此时不许做补页补偿。 */
+	programmaticScrollGuardRef: RefObject<ProgrammaticScrollGuard>;
 	ownerKey: string;
 	ownerKeyRef: RefObject<string>;
 	autoScroll: boolean;
@@ -95,6 +99,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		cachedEntry,
 		parentSessionPath,
 		timelineRef,
+		programmaticScrollGuardRef,
 		ownerKey,
 		ownerKeyRef,
 		autoScroll,
@@ -420,12 +425,17 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					requestAnimationFrame(() => {
 						const timeline = timelineRef.current;
 						if (!timeline || heightBefore === 0) return;
-						const grew = timeline.scrollHeight - heightBefore;
-						if (grew <= 0) return;
-						// 浏览器没帮忙挪过说明插入点在读者上方，这时才补；已原生锚定就别补第二次。
-						if (Math.abs(timeline.scrollTop - scrollTopBefore) < 2) {
-							timeline.scrollTop = scrollTopBefore + grew;
-						}
+						// 跳转落位在逐帧纠偏期间会持续写 scrollTop；此刻按高度差补一次，
+						// 会把纠偏结果拽回中途位置（e2e 表现：刻度 5 落不进视口）。让位。
+						if (isProgrammaticScrollActive(programmaticScrollGuardRef.current, performance.now())) return;
+						// 判据与缺口补页共用一份：别人已原生锚定挪过就别补第二次。
+						const next = compensateAfterAppend({
+							scrollHeightBefore: heightBefore,
+							scrollHeightAfter: timeline.scrollHeight,
+							scrollTopBefore: scrollTopBefore,
+							scrollTopAfter: timeline.scrollTop,
+						});
+						if (next !== null) timeline.scrollTop = next;
 					});
 				}
 			});

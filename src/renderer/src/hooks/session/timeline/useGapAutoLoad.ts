@@ -31,6 +31,21 @@ export function gapScrollCompensation(input: { scrollHeightBefore: number; scrol
 }
 
 /**
+ * 追加内容后该把滚动位置放到哪。两个来源共用这份判据：
+ * 缺口补页（useGapAutoLoad）与向下补页（useTimelineHistoryPaging）。
+ *
+ * 判据：浏览器没帮忙挪过（scrollTop 变化 < 2px）说明插入点在读者上方，
+ * 按高度差补回去；已原生锚定就别补第二次，一补一挪反而跳。
+ * 返回 null 表示不动。
+ */
+export function compensateAfterAppend(input: { scrollHeightBefore: number; scrollHeightAfter: number; scrollTopBefore: number; scrollTopAfter: number }): number | null {
+	const grew = input.scrollHeightAfter - input.scrollHeightBefore;
+	if (grew <= 0) return null;
+	if (Math.abs(input.scrollTopAfter - input.scrollTopBefore) >= 2) return null;
+	return input.scrollTopBefore + grew;
+}
+
+/**
  * 断层占位出现在视口里时自动补页，并在补页后把读者钉在原地。
  *
  * 为什么需要自动补页：向下补页的判据是「离底部不足一屏」，缺口在页面中间时
