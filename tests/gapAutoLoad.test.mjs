@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { shouldAutoLoadGap, gapScrollCompensation, compensateAfterAppend } = loadTsCommonJs("src/renderer/src/hooks/session/timeline/useGapAutoLoad.ts");
+const { shouldAutoLoadGap, compensateAfterAppend } = loadTsCommonJs("src/renderer/src/hooks/session/timeline/useGapAutoLoad.ts");
 
 /**
  * 断层占位该不该自动补页。
@@ -36,18 +36,6 @@ test("三个闸各自都能挡住", () => {
 	assert.equal(shouldAutoLoadGap({ ...base, loading: true }), false);
 	// 这个缺口已经补过一次（失败重试交给人）
 	assert.equal(shouldAutoLoadGap({ ...base, alreadyFired: true }), false);
-});
-
-test("补页后把读者钉回原位：内容长多少，scrollTop 就加多少", () => {
-	// 缺口在读者上方，新内容插在那里，读者正在看的那一行被撑下去。
-	// 补偿量必须恰好等于长高的部分，多补会把读者往下推，少补就留在被推开的位置。
-	assert.equal(gapScrollCompensation({ scrollHeightBefore: 2000, scrollHeightAfter: 2600, scrollTop: 500 }), 1100);
-});
-
-test("内容没长高时不补", () => {
-	// 补页失败或返回空页：高度不变，动 scrollTop 就是无缘无故跳一下。
-	assert.equal(gapScrollCompensation({ scrollHeightBefore: 2000, scrollHeightAfter: 2000, scrollTop: 500 }), null);
-	assert.equal(gapScrollCompensation({ scrollHeightBefore: 2000, scrollHeightAfter: 1900, scrollTop: 500 }), null);
 });
 
 test("追加后补偿：浏览器没挪过就按高度差补回原位", () => {
