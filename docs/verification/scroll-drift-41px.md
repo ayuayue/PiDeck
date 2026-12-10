@@ -242,3 +242,22 @@ spy: { hasOwn: true, writers: [] }
 
 下一步很具体：在差额补足分支上加一行日志，确认那一帧 `expanding / grew / moved` 的实际值，
 判断是「分支没进」还是「进了但被后续覆盖」。这条路径已经有实物证据（41px 的 load bar），不需要再猜。
+
+## 第八轮补充：三种「补足差额」的实现都被判据否掉
+
+| 实现 | 结果 |
+| --- | --- |
+| ResizeObserver 回调延后一帧再钉（合并同事务两次高度变化） | 仍 41px |
+| 「总高增量 − scrollTop 增量」补差额（以上一帧为基线，放在 `!pin` 检查之前） | 仍 41px |
+| 同上，但基线改为「上次结算时」的值（跨帧累积那 41） | **回归**：3 failed（另有两条用例变红） |
+
+三次都撤回，当前保持 `timeline-scroll-sweep.spec.ts` **4 passed / 1 failed**（唯一红 = 41px），
+`mid-gap-paging`+`session-scroll-anchor`+`rail-count-match` 9 passed。
+
+## 下一步（换思路，不再做补偿算术）
+
+根因是「41px 的 `TimelineLoadBar` 占位参与布局」。补偿式的三种写法都被否掉，
+那就从布局本身解决：让缺口条**不占布局高度**（绝对定位/`position: sticky` 叠加在内容之上），
+或让它在补页前不插入（用 `hasMoreMessages` 之外的时机渲染）。
+后者更小：补页事务进行中（`isLoadingMoreMessages`）不渲染缺口条，等事务结束再渲染——
+这样就不会出现「+41 占位先插、随后被历史行顶走」的两段式增长。
