@@ -543,9 +543,8 @@ export class SessionHistoryReader {
 			if (text) previews.set(previewTargets[i].id, text);
 		}
 
-		// 扁平投递（#553）：退化链的嵌套深度 = 条目数（实测 2467 层），嵌套对象过 IPC 时
-		// 结构化克隆栈溢出，回复发不出去、面板永久 loading。这里只发节点表，children 由
-		// 渲染层按 parentId 重组。全局按文件追加顺序排一次，兄弟顺序与父子归属都不会变。
+		// 扁平投递（#553）：退化链嵌套深度 = 条目数（实测 2467 层），过 IPC 时结构化克隆栈溢出、回复发不出去。
+		// 这里只发节点表，children 由渲染层按 parentId 重组；全局按文件追加顺序排一次，兄弟顺序与父子归属都不会变。
 		const nodes: SessionBranchNode[] = [...index.entries.values()].sort(byOffset).map((entry) => ({
 			id: entry.id,
 			parentId: entry.parentId,
@@ -737,7 +736,7 @@ export class SessionHistoryReader {
 		// 条目表在 Go 侧解析一次即落快照，重复打开不必再逐行 JSON.parse（大会话实测全量重建
 		// 87–165ms，快照命中降到个位数 ms）。行数据来自外部进程，形状不符即整体弃用，下面照旧
 		// 回退 TS 逐行重建；末尾无完整行的文件也走 TS 路径（残行口径两侧不同，见 requestIndexTable）。
-		const sidecarTable = await this.requestIndexTable(hostPath, version);
+		const sidecarTable = this.parseIndexTable(await this.requestIndexTable(hostPath, version), hostPath);
 		if (sidecarTable) {
 			const sidecarEntries = new Map<string, SessionDisplayEntry>();
 			let sidecarLastEntryId: string | undefined;
@@ -819,6 +818,7 @@ export class SessionHistoryReader {
 		if (!read) return null;
 		try {
 			const table = await read(hostPath, version);
+			if (isRecord(table) && table.endsWithNewline === false) return null; // 残行口径不同：末尾缺完整行时忽略 sidecar
 			const parsed = await validateCompleteIndexTable(
 				table,
 				hostPath,
@@ -827,8 +827,8 @@ export class SessionHistoryReader {
 				(value, path) => this.parseIndexTable(value, path),
 				(actual) => this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: actual.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: actual.mtimeMs }),
 			);
-			if (!parsed) return null;
-			return parsed;
+			// 校验通过返回原始表：解析交给调用处（parseIndexTable），与域内其他读取路径同一形状。
+			return parsed ? table : null;
 		} catch (error) {
 			this.deps.logger?.warn("session-history", "Sidecar index table unavailable", { hostPath, error: error instanceof Error ? error.message : String(error) });
 			return null;
