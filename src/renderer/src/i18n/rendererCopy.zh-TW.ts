@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 552c34270b261e0309a1919b7f2cf569d72139003cc86ddc163826b16b04dbd0（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 43df26206b35a4d213ef58a15f745d0d961f09866e938d6f986ae6fae077f982（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5386,6 +5386,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.reduceMotionDesc": "停掉掃光、脈衝、入場等裝飾性動畫與過渡，介面直接呈現終態。系統「減弱動態效果」不一定能傳到應用內，需要降耗時直接開這個開關（回合進行中尤其明顯）。",
 	"settings.sidebarStickyGroupHeadersDesc": "開啟後，側欄「聊天」「專案」分組標題欄在列表滾動時固定在頂部，不隨內容滾走。",
 	"settings.sidebarShowScrollbar": "側欄顯示捲軸",
+	"settings.chatPerSessionWorkspace": "聊天會話使用獨立工作目錄",
+	"settings.chatPerSessionWorkspaceDesc": "開啟後，新建的聊天會話各自使用 chat-workspace/<會話ID>/ 作為工作目錄，互不干擾；已有會話不受影響。關閉則所有聊天共用一個目錄（歷史行為）。",
 	"settings.sidebarShowScrollbarDesc": "開啟後側欄（聊天 / 專案）列表顯示可拖動的細捲軸，長列表不用一格一格滾輪；關閉則回到舊觀感。",
 	"settings.sidebarSessionPageSize": "會話列表展開步長",
 	"settings.sidebarSessionPageSizeDesc": "點「檢視更多」時每次多顯示多少條會話，0 = 一次展開全部。側欄不會虛擬滾動，步長越大一次渲染的行越多，會話很多時可能變卡。",
