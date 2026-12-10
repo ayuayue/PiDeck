@@ -13,6 +13,7 @@ import type { createDshSessionSkillLoader } from "../../dsh/dshSessionSkillLoade
 import { importForeignSession } from "../../dsh/dshForeignSync";
 import { registerSessionIpc } from "../../ipc/sessionIpc";
 import { registerGtdIpc } from "../../ipc/gtdIpc";
+import { createAcpCatalogRefresh } from "../../sessions/catalog/catalogAcpRefresh";
 import type { SessionIndexService } from "../../sessions/SessionIndexService";
 import type { SessionScanner } from "../../sessions/SessionScanner";
 import type { SshSessionLocator } from "../../../shared/projectLocation";
@@ -30,7 +31,7 @@ type SessionIpcDeps = Parameters<typeof registerSessionIpc>[0];
  * 走 getter，保证闭包里读到的是当前值。调用顺序与搬迁前完全一致。
  */
 // `emitLiveSnapshot` 由本段就地组合（pi / DSH 各发一次），其余 deps 一律由 ctx 提供。
-export interface SessionsStackContext extends Omit<SessionIpcDeps, "emitLiveSnapshot"> {
+export interface SessionsStackContext extends Omit<SessionIpcDeps, "emitLiveSnapshot" | "scheduleAcpCatalogRefresh"> {
 	readonly acpAgentManager: AcpAgentManager;
 	readonly agentProfileStore: AgentProfileStore | null;
 	readonly dshAgentManager: DshAgentManager;
@@ -59,7 +60,7 @@ export interface SessionsStackContext extends Omit<SessionIpcDeps, "emitLiveSnap
 	readonly wslSessionScannerFor: (identity: { distro: string; user: string }) => Promise<SessionScanner>;
 }
 
-export function registerSessionsStack(ctx: SessionsStackContext): void {
+export function registerSessionsStack(ctx: SessionsStackContext): (projectId: string) => void {
 	const {
 		acpAgentManager,
 		agentManager,
@@ -125,7 +126,9 @@ export function registerSessionsStack(ctx: SessionsStackContext): void {
 		zcodeSessionImporter,
 	} = ctx;
 
+	const scheduleAcpCatalogRefresh = createAcpCatalogRefresh(ctx);
 	registerSessionIpc({
+		scheduleAcpCatalogRefresh,
 		projectStore,
 		settingsStore,
 		sessionScanner,
@@ -383,4 +386,5 @@ export function registerSessionsStack(ctx: SessionsStackContext): void {
 	});
 	// GTD 分诊账本（#546）：与会话文件无关的本地意图账本，通道独立于会话 IPC。
 	registerGtdIpc();
+	return scheduleAcpCatalogRefresh;
 }

@@ -1814,6 +1814,8 @@ export const zhCN = {
 	"common.show": "显示",
 	"common.showMore": "查看更多",
 	"common.untitled": "未命名",
+	"sessionSource.acpHasImportedCopy": "原生 ACP 会话（已有 Pi 导入副本）",
+	"sessionSource.acpImportedCopy": "Pi 导入副本（有对应的原生 ACP 会话）",
 	"sessionSource.pi": "Pi",
 	"sessionSource.codex": "Codex",
 	"sessionSource.claude": "Claude",

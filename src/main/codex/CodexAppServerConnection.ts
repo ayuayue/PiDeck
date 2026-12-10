@@ -25,7 +25,11 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 	private threadId?: string;
 	private active?: ActiveTurn;
 
-	constructor(stdin: NodeJS.WritableStream, stdout: NodeJS.ReadableStream) {
+	constructor(
+		stdin: NodeJS.WritableStream,
+		stdout: NodeJS.ReadableStream,
+		private readonly options: { discoveryOnly?: boolean } = {},
+	) {
 		super();
 		this.wire = new AcpConnection(stdin, stdout, { omitJsonRpcVersion: true });
 		this.requests = new CodexServerRequests(this.wire, (params, allowUncorrelated) => {
@@ -73,16 +77,32 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 		if (method === "initialize") {
 			await this.wire.request("initialize", { clientInfo: { name: "codex_cli_rs", title: "Codex CLI", version: "unknown" } }, timeoutMs);
 			this.wire.notify("initialized");
-			let cursor: string | undefined;
-			const seen = new Set<string>();
-			do {
-				const result = codexRecord(await this.wire.request("model/list", { limit: 100, ...(cursor ? { cursor } : {}) }, timeoutMs));
-				this.config.addModels(result.data);
-				cursor = codexString(result.nextCursor);
-				if (cursor && seen.has(cursor)) throw new Error("Codex model/list returned a repeated cursor");
-				if (cursor) seen.add(cursor);
-			} while (cursor);
-			return { protocolVersion: 1, agentInfo: { name: "Codex App Server" }, agentCapabilities: { loadSession: true, promptCapabilities: { image: true } } };
+			if (!this.options.discoveryOnly) {
+				let cursor: string | undefined;
+				const seen = new Set<string>();
+				do {
+					const result = codexRecord(await this.wire.request("model/list", { limit: 100, ...(cursor ? { cursor } : {}) }, timeoutMs));
+					this.config.addModels(result.data);
+					cursor = codexString(result.nextCursor);
+					if (cursor && seen.has(cursor)) throw new Error("Codex model/list returned a repeated cursor");
+					if (cursor) seen.add(cursor);
+				} while (cursor);
+			}
+			return { protocolVersion: 1, agentInfo: { name: "Codex App Server" }, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} }, promptCapabilities: { image: true } } };
+		}
+		if (method === "session/list") {
+			const cursor = codexString(params.cursor);
+			// List active user threads only; discovery must not unarchive or load anything.
+			const result = codexRecord(await this.wire.request("thread/list", { limit: 100, sortKey: "updated_at", archived: false, modelProviders: [], sourceKinds: ["cli", "vscode", "exec", "appServer"], ...(cursor ? { cursor } : {}) }, timeoutMs));
+			if (!Array.isArray(result.data)) throw new Error("Invalid Codex thread/list page");
+			return {
+				sessions: result.data.flatMap((raw) => {
+					const thread = codexRecord(raw);
+					if (thread.ephemeral === true || typeof thread.id !== "string" || typeof thread.cwd !== "string") return [];
+					return [{ sessionId: thread.id, cwd: thread.cwd, title: codexString(thread.name)?.trim() || codexString(thread.preview), createdAt: typeof thread.createdAt === "number" ? thread.createdAt * 1000 : undefined, updatedAt: typeof thread.updatedAt === "number" ? thread.updatedAt * 1000 : undefined }];
+				}),
+				nextCursor: result.nextCursor,
+			};
 		}
 		if (method === "session/new" || method === "session/load") return this.openSession(params, method === "session/load", timeoutMs);
 		if (method === "session/set_config_option") return this.config.set(params.configId, params.value);

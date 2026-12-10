@@ -1819,6 +1819,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"common.show": "Show",
 	"common.showMore": "Show More",
 	"common.untitled": "Untitled",
+	"sessionSource.acpHasImportedCopy": "Native ACP session with an imported Pi copy",
+	"sessionSource.acpImportedCopy": "Imported Pi copy of a native ACP session",
 	"sessionSource.pi": "Pi",
 	"sessionSource.codex": "Codex",
 	"sessionSource.claude": "Claude",

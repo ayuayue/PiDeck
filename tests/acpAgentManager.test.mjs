@@ -223,6 +223,56 @@ test("恢复:load 失败回退 session/new(拿新 sessionId 继续工作)", asyn
 	void manager;
 });
 
+test("发现的原生会话始终按原预设、ID 和子目录恢复；重启失败不能回退 session/new", async (t) => {
+	let failLoad = false;
+	const { manager, createAgent, spawnCalls, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (frame.method === "session/load") return failLoad ? { __error: true, message: "session unavailable" } : {};
+			if (frame.method === "session/new") return { sessionId: "unexpected-new" };
+		},
+	});
+	const cwd = "D:/proj-p1/subdirectory";
+	const tab = await createAgent("gemini", { acpSessionId: "source-id", acpResumeCwd: cwd, acpResumeRequired: true });
+	assert.equal(tab.sessionId, "source-id");
+	assert.equal(lastProc().methodFrames("session/new").length, 0);
+	assert.deepEqual(lastProc().methodFrames("session/load")[0].params, { sessionId: "source-id", cwd, mcpServers: [] });
+	failLoad = true;
+	await assert.rejects(manager.restart(tab.id), /session unavailable/);
+	assert.deepEqual(
+		spawnCalls.map(({ command, options }) => [command, options.cwd]),
+		[
+			["gemini", cwd],
+			["gemini", cwd],
+		],
+	);
+	assert.equal(lastProc().methodFrames("session/load")[0].params.sessionId, "source-id");
+	assert.equal(lastProc().methodFrames("session/new").length, 0);
+});
+
+test("发现的原生会话拒绝不支持 session/load 的工具或不同的会话 ID", async (t) => {
+	let loadSession = false;
+	const { createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession } };
+			if (frame.method === "session/load") return { sessionId: "different-id" };
+			if (frame.method === "session/new") return { sessionId: "unexpected-new" };
+		},
+	});
+	const resume = () => createAgent("gemini", { acpSessionId: "source-id", acpResumeRequired: true });
+	await assert.rejects(resume(), /cannot resume the original session/);
+	assert.deepEqual(
+		lastProc().frames.map(({ method }) => method),
+		["initialize"],
+	);
+	loadSession = true;
+	await assert.rejects(resume(), /resumed a different session ID/);
+	assert.deepEqual(
+		lastProc().frames.map(({ method }) => method),
+		["initialize", "session/load"],
+	);
+});
+
 test("未声明 loadSession 时直接 session/new(不带旧 sessionId)", async (t) => {
 	const { manager, lastProc } = harness(t, {
 		handler: (frame) => {

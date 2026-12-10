@@ -266,6 +266,7 @@ export type DshBackendIpcDeps = {
 };
 
 export type SessionIpcDeps = {
+	scheduleAcpCatalogRefresh?: (projectId: string) => void;
 	projectStore: ProjectStore;
 	settingsStore: SettingsStore;
 	sessionScanner: SessionScanner;
@@ -433,6 +434,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 
 	// 会话列表与查找域（sessions:list / 跨会话与会话内查找 / catalog 缓存回显 + 后台扫描）在独立模块注册，位置保持原位。
 	registerSessionListIpc({
+		scheduleAcpCatalogRefresh: deps.scheduleAcpCatalogRefresh,
 		projectStore,
 		settingsStore,
 		sessionScanner,

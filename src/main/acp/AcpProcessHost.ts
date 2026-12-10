@@ -23,6 +23,7 @@ export type AcpSpawnedProcess = {
 };
 
 export type AcpProcessHostDeps = {
+	discoveryOnly?: boolean;
 	piLocator: PiLocator;
 	/** ACP 代理（settings.acpProxy*）：undefined = 不注入，进程继承系统环境变量。 */
 	proxy?: AcpProxyEnvSettings;
@@ -49,7 +50,7 @@ export function spawnAcpProcess(tool: AcpToolConfig, cwd: string, deps: AcpProce
 	const spawnFailure = new Promise<never>((_, reject) => {
 		proc.once("error", (error) => reject(error));
 	});
-	const conn = tool.protocol === "codex-app-server" ? new CodexAppServerConnection(proc.stdin, proc.stdout) : new AcpConnection(proc.stdin, proc.stdout);
+	const conn = tool.protocol === "codex-app-server" ? new CodexAppServerConnection(proc.stdin, proc.stdout, { discoveryOnly: deps.discoveryOnly }) : new AcpConnection(proc.stdin, proc.stdout);
 	proc.on("error", (error) => conn.close(error));
 	proc.stderr?.on("data", (chunk: Buffer) => {
 		// CLI 诊断日志(stderr)只进主进程日志,不上时间线。

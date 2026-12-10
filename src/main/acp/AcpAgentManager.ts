@@ -24,7 +24,7 @@ import { AcpTimeoutError } from "./AcpConnection";
 import { AcpSessionPolicy } from "./AcpSessionPolicy";
 import { acpPromptBlocks, appendAcpCommandReceipt, appendAcpUserPrompt, rollbackAcpUserPrompt, settleAcpTurn, upsertAcpRetryStatus } from "./AcpEventProjector";
 import { authRequiredDescriptor, localizeCreateFailure, promptTurnTimeoutDescriptor } from "./acpFailureDescriptors";
-import { buildAcpAgentRuntime, buildAgentRuntimeState, type AcpAgentRuntime } from "./acpAgentRuntime";
+import { buildAcpAgentRuntime, buildAgentRuntimeState, buildAcpRestartInput, type AcpAgentRuntime } from "./acpAgentRuntime";
 import { AcpConfigOptions } from "./AcpConfigOptions";
 import { AcpRuntimeLifecycle } from "./AcpRuntimeLifecycle";
 import { accumulateAcpUsage, acpReplyPerf, readAcpTurnUsage } from "./acpUsageMetrics";
@@ -32,6 +32,7 @@ import { AcpTurnWatchdog } from "./acpTurnWatchdog";
 import { AcpMessageSnapshotStore } from "./AcpMessageSnapshotStore";
 import type { AcpSessionArchive } from "./AcpSessionArchive";
 import { spawnAcpProcess } from "./AcpProcessHost";
+import { AcpSessionDiscovery, isAcpCwdInsideProject, type AcpDiscoveryBatchHandler } from "./AcpSessionDiscovery";
 import { clearAcpRuntimeTimers, killAcpRuntimeProcess, shutdownAcpRuntimeProcess } from "./acpRuntimeTeardown";
 import type { AcpProxyEnvSettings } from "../sessions/sessionProxyPolicy";
 import { AcpUpdatePipeline } from "./AcpUpdatePipeline";
@@ -151,7 +152,10 @@ export class AcpAgentManager implements SessionAgentGateway {
 	/** runtime 生命周期：会话期接线 / 就绪握手链 / 断线重连。 */
 	private readonly lifecycle: AcpRuntimeLifecycle;
 
+	private readonly sessionDiscovery: AcpSessionDiscovery;
+
 	constructor(private readonly deps: AcpManagerDeps) {
+		this.sessionDiscovery = new AcpSessionDiscovery({ piLocator: deps.piLocator, logger: deps.logger });
 		this.turnWatchdog = new AcpTurnWatchdog({
 			ownsRuntime: (runtime) => this.runtimes.get(runtime.tab.id) === runtime,
 			forceStop: (runtime, reason) => this.forceStopRuntime(runtime, reason),
@@ -303,6 +307,10 @@ export class AcpAgentManager implements SessionAgentGateway {
 
 	// ── SessionAgentGateway ────────────────────────────────────────────────
 
+	discoverSessions(cwd: string, onBatch: AcpDiscoveryBatchHandler): Promise<void> {
+		return this.sessionDiscovery.discover(cwd, this.deps, onBatch);
+	}
+
 	async create(input: CreateAgentInput): Promise<AgentTab> {
 		// 开关运行时判定:关闭时拒绝 spawn(渲染层已隐藏 ACP 入口,这里是边界防御;
 		// 也覆盖「从历史恢复 ACP 会话」这类不经过后端下拉的启动路径)。
@@ -314,7 +322,8 @@ export class AcpAgentManager implements SessionAgentGateway {
 		const tool = this.deps.getTools().find((candidate) => candidate.id === toolId && candidate.enabled);
 		// 工具被删/禁用：会话绑定还在（acpToolId 落 catalog），给明确引导而不是裸 id 报错。
 		if (!tool) throw Object.assign(new Error(`ACP tool not found or disabled: ${toolId || "(none)"}`), { i18nKey: "acp.toolMissing", i18nParams: { tool: toolId || "(none)" } });
-		const cwd = project.path;
+		const cwd = input.acpResumeCwd ?? project.path;
+		if (input.acpResumeCwd && !isAcpCwdInsideProject(project.path, cwd)) throw new Error("Native ACP working directory is outside this project");
 		const { proc, conn, spawnFailure } = spawnAcpProcess(tool, cwd, { piLocator: this.deps.piLocator, proxy: this.deps.getProxySettings?.(), logger: this.deps.logger });
 
 		const agentId = `acp:${randomUUID()}`;
@@ -781,24 +790,14 @@ export class AcpAgentManager implements SessionAgentGateway {
 	}
 
 	async stopAll(): Promise<void> {
-		// 并发而非串行：退出路径 before-quit 只有 5s 总预算，串行宽限会按 agent 数累加。
-		await Promise.all([...this.runtimes.keys()].map((agentId) => this.stop(agentId)));
+		// 并发而非串行：退出路径 before-quit 只有 5s 总预算。
+		await Promise.all([this.sessionDiscovery.stop(), ...[...this.runtimes.keys()].map((agentId) => this.stop(agentId))]);
 	}
 
 	async restart(agentId: string): Promise<AgentTab> {
 		const runtime = this.runtimes.get(agentId);
 		if (!runtime) throw new Error(`No ACP runtime: ${agentId}`);
-		const input: CreateAgentInput = {
-			projectId: runtime.tab.projectId,
-			title: runtime.tab.title,
-			deckSessionId: runtime.tab.deckSessionId,
-			backend: "acp",
-			agentPreset: runtime.tool.id,
-			// 无 loadSession 能力也要传 acpSessionId:握手制用本进程内快照播种投影保住显示连续性
-			// (agent 侧仍是新会话);传 undefined 会让 create 末尾的全量 flush 把可见历史抹空。
-			acpSessionId: runtime.acpSessionId || undefined,
-			noSession: runtime.tab.noSession,
-		};
+		const input = buildAcpRestartInput(runtime);
 		await this.stop(agentId);
 		return this.create(input);
 	}

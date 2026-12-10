@@ -17,6 +17,21 @@ import { acpSessionTps, type AcpUsageTotals } from "./acpUsageMetrics";
 /** cancel 发起方:user_stop=用户主动停止(空白收口属正常);stall=看门狗代发(按失败收口)。 */
 export type AcpCancelSource = "user_stop" | "stall";
 
+export function buildAcpRestartInput(runtime: AcpAgentRuntime): CreateAgentInput {
+	return {
+		projectId: runtime.tab.projectId,
+		title: runtime.tab.title,
+		deckSessionId: runtime.tab.deckSessionId,
+		backend: "acp",
+		agentPreset: runtime.tool.id,
+		// 即使不支持 loadSession，也保留原 ID，让握手能从投影快照恢复可见历史。
+		acpSessionId: runtime.acpSessionId || undefined,
+		acpResumeRequired: runtime.resumeRequired,
+		acpResumeCwd: runtime.resumeRequired ? runtime.tab.cwd : undefined,
+		noSession: runtime.tab.noSession,
+	};
+}
+
 /** 升级强杀原因;sendPrompt catch 依此定向结算(delivery=unknown + 本地化文案)。 */
 export type AcpAbortEscalationReason = "abort_repeat" | "abort_no_response" | "stall";
 
@@ -24,6 +39,7 @@ export type AcpAgentRuntime = {
 	tab: AgentTab;
 	/** agent 侧 sessionId(ACP 会话身份,catalog 持久化为 acpSessionId)。 */
 	acpSessionId: string;
+	resumeRequired?: boolean;
 	/** 使用的工具配置快照(会话期工具被删/改不影响运行中进程)。 */
 	tool: AcpToolConfig;
 	/** 会话级附加根目录（#560）：握手时按工具能力下发给 session/new 与 session/load。 */
@@ -147,6 +163,7 @@ export function buildAcpAgentRuntime(args: { agentId: string; input: CreateAgent
 			createdAt: Date.now(),
 		},
 		acpSessionId: "",
+		resumeRequired: input.acpResumeRequired,
 		tool,
 		additionalDirectories: input.additionalDirectories,
 		proc,

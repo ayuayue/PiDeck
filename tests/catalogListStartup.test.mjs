@@ -11,11 +11,11 @@ test("first catalog list returns disk cache instead of awaiting a full scan", ()
 	// 打包正式 userData 里历史 JSONL 远多于 dev。首次 listCatalog 若 await
 	// runScanAndMerge()，侧栏「正在加载历史会话」会卡住整窗（主进程扫盘 + 大 IPC）。
 	const handler = sessionIpc.slice(sessionIpc.indexOf("ipcChannels.sessionsCatalogList"), sessionIpc.indexOf("ipcChannels.sessionsCatalogCreateDraft"));
-	assert.match(handler, /if \(options\?\.scan === false\) return cachedRecords;/);
+	assert.match(handler, /if \(options\?\.scan === false\) return linkAcpImportedCopies\(cachedRecords\);/);
 	// 有磁盘 catalog 或空列表都先回缓存，扫描只走 coordinator 后台。
 	assert.doesNotMatch(handler, /if \(!scannedProjects\.has\(projectId\)\) \{[\s\S]*return runScanAndMerge\(\);/);
 	assert.match(handler, /catalogScanCoordinator\.schedule\(projectId,/);
-	assert.match(handler, /return cachedRecords;/);
+	assert.match(handler, /return linkAcpImportedCopies\(cachedRecords\);/);
 });
 
 test("cached catalog branch is sorted by recency and filters dead file links", () => {

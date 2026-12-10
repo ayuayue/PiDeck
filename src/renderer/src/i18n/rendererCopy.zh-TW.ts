@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 74699bc75ed7170a2fbc9c28ed07666043e4e7d0af8a6ef0ebd3ec4e95d4de6c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: abd3b418c377f6824d36c24c050058fcf58f826412837704677b4fe91f4c3616（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1821,6 +1821,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"common.show": "顯示",
 	"common.showMore": "檢視更多",
 	"common.untitled": "未命名",
+	"sessionSource.acpHasImportedCopy": "原生 ACP 會話（已有 Pi 匯入副本）",
+	"sessionSource.acpImportedCopy": "Pi 匯入副本（有對應的原生 ACP 會話）",
 	"sessionSource.pi": "Pi",
 	"sessionSource.codex": "Codex",
 	"sessionSource.claude": "Claude",
