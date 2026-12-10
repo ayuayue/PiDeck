@@ -96,14 +96,13 @@ export function buildLanes({ testConcurrency, e2e }) {
 		{
 			id: "unit-tests",
 			label: `单元测试（--test-concurrency=${testConcurrency}）`,
-			// 多 agent 并行开发时机器可能同时胞多个测试进程，全量套件会显著变慢；
-			// 实测空闲机 ~4min，抢资源时 >20min，这里放宽到 30min 减少误杀。
-			timeoutMs: 30 * MIN,
+			// Windows 全量串行超过 30 分钟；单测试文件仍沿用 CI 的 2 分钟超时。
+			timeoutMs: (testConcurrency <= 2 ? 60 : 30) * MIN,
 			steps: [
 				{
 					label: "node --test tests/**",
 					file: process.execPath,
-					args: ["--test", `--test-concurrency=${testConcurrency}`, "tests/*.test.mjs", "tests/cua/*.test.mjs"],
+					args: ["--test", `--test-concurrency=${testConcurrency}`, "--test-timeout=120000", "tests/*.test.mjs", "tests/cua/*.test.mjs"],
 				},
 			],
 		},

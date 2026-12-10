@@ -99,6 +99,8 @@ const isE2E = process.env.PIDECK_E2E === "1";
 // PIDECK_E2E_WINDOW_MODE=visible 给 window-memory / quick-task 这类需要真实几何的用例回退。
 const e2eWindowPlacement = resolveE2EWindowPlacement(isE2E, process.env.PIDECK_E2E_WINDOW_MODE);
 if (isE2E) {
+	const e2eHomeDir = process.env.PIDECK_E2E_HOME_DIR?.trim();
+	if (e2eHomeDir && isAbsolute(e2eHomeDir)) app.setPath("home", e2eHomeDir);
 	// 屏幕外窗口会被 Windows 原生遮挡判定当成不可见 → 渲染/定时器节流，Playwright 点击与截图会卡住。
 	for (const switchName of E2E_RENDERING_SWITCHES) app.commandLine.appendSwitch(switchName);
 }

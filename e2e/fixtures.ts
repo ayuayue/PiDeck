@@ -105,6 +105,7 @@ export const test = base.extend<AppFixture & { seedProjects: SeedProject[] | und
 			// it. Keep an E2E-only copy so packaged startup can set Electron storage
 			// paths before reading settings and acquiring its version lock.
 			PIDECK_E2E_USER_DATA_DIR: profileDir,
+			PIDECK_E2E_HOME_DIR: userDataRoot,
 			// 隔离 userData；同时清掉 dev 注入，防止指到 dev server
 			ELECTRON_RENDERER_URL: "",
 			// APPDATA isolates Electron's userData, while USERPROFILE/HOME isolate APIs
