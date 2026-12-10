@@ -10,7 +10,7 @@ import type { AgentTab } from "../../shared/types/agent";
 import type { AcpConfigOption, AcpAgentCapabilities, AcpMcpServer, AcpRpcNotification, AcpSessionLoadResult, AcpSessionSetupResult } from "./acpProtocol";
 import { ACP_PROTOCOL_VERSION, readAcpSessionModes } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
-import type { AcpConnection } from "./AcpConnection";
+import type { AcpSessionConnection } from "./AcpConnection";
 import { initialAcpProjection, settleAcpTurn } from "./AcpEventProjector";
 
 /** initialize/session-new/load 握手超时:CLI 冷启动(npm 包)可能要十几秒。 */

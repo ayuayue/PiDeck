@@ -16,6 +16,7 @@ import { preloadSource } from "./helpers/preloadSources.mjs";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 import { agentManagerSource } from "./helpers/agentManagerSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const viewer = readFileSync("src/renderer/src/components/workspace/RpcLogPanel.tsx", "utf8");
 const agentManager = agentManagerSource;
@@ -309,15 +310,75 @@ test("viewer exposes a model filter and lazily loads full request bodies", () =>
 	assert.match(viewer, /traceRequestedRef\.current\.delete\(log\.id\)/);
 });
 
-test("AgentManager gates model traces behind the same rpc-logging toggle", () => {
-	// 与 stdio 日志同一闸门：未开启记录的 agent 直接丢弃（不落盘、不广播）
-	assert.match(agentManager, /private handleModelTrace\(agentId: string, trace: ModelTraceInput\): void \{[\s\S]{0,200}if \(!this\.rpcLiveTap\.isLogging\(agentId\)\) return;/);
-	// 完整请求体落盘（request 才有）+ 紧凑条目走常规链路（落盘/实时广播）
-	assert.match(agentManager, /if \(trace\.kind === "request"\) \{[\s\S]{0,200}this\.rpcLogger\?\.writeModelTrace\(agentId, trace\)/);
-	assert.match(agentManager, /buildModelTraceLogEntry\(agentId, trace\)/);
-	assert.match(agentManager, /this\.rpcLiveTap\.enqueue\(this\.rpcLogger\?\.push\(entry\) \?\? entry\);/);
-	// 桥注册第三参把快照路由到 handler（token 与 UI 桥同生共死）
-	assert.match(agentManager, /\(trace\) => this\.handleModelTrace\(agentId, trace\)/);
+test("model progress remains available with logging disabled, without persisting or broadcasting payloads", () => {
+	let onTrace;
+	const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts", {
+		stubs: {
+			"./modelTrace/ModelTraceServer": {
+				getModelTraceServer: () => ({
+					ready: true,
+					registerAgent: (_agentId, callback) => {
+						onTrace = callback;
+						return { url: "http://127.0.0.1/trace/test", token: "test-token" };
+					},
+				}),
+			},
+		},
+	});
+	const bodies = [];
+	const entries = [];
+	const broadcasts = [];
+	const manager = new AgentManager(
+		() => undefined,
+		() => null,
+		{ get: () => ({}) },
+		{},
+		{
+			writeModelTrace: async (agentId, trace) => {
+				bodies.push({ agentId, trace });
+			},
+			push: (entry) => {
+				entries.push(entry);
+				return entry;
+			},
+		},
+	);
+	manager.emitState = () => {};
+	manager.rpcLiveTap.enqueue = (entry) => broadcasts.push(entry);
+	const tab = { id: "trace-agent", status: "running" };
+	manager.agents.set(tab.id, { tab });
+	manager.advanceActivity(tab.id, "processing_request", true);
+	manager.registerModelTraceSession(tab.id);
+	assert.equal(typeof onTrace, "function");
+	const ts = Date.now() + 1_000;
+	const request = { kind: "request", traceId: "trace-off", ts, payloadJson: "{}", payloadBytes: 2, truncated: false };
+	const response = { kind: "response", traceId: request.traceId, ts: ts + 1, status: 200 };
+
+	onTrace(request);
+	assert.equal(tab.activity.phase, "waiting_response");
+	onTrace(response);
+	assert.equal(tab.activity.phase, "waiting_output");
+	assert.equal(bodies.length, 0);
+	assert.equal(entries.length, 0);
+	assert.equal(broadcasts.length, 0);
+
+	manager.setRpcLogging(tab.id, true);
+	onTrace({ ...request, traceId: "trace-on" });
+	onTrace({ ...response, traceId: "trace-on" });
+	assert.equal(bodies.length, 1, "only the request body is persisted");
+	assert.equal(bodies[0].agentId, tab.id);
+	assert.equal(bodies[0].trace.traceId, "trace-on");
+	assert.deepEqual(
+		entries.map((entry) => entry.direction),
+		["model", "model"],
+	);
+	assert.deepEqual(broadcasts, entries, "enabled traces use the regular logging/broadcast path");
+
+	manager.setRpcLogging(tab.id, false);
+	onTrace({ ...request, traceId: "trace-off-again" });
+	assert.equal(bodies.length, 1);
+	assert.equal(entries.length, 2);
+	assert.equal(broadcasts.length, 2);
 });
 
 test("RpcLogger keeps full request bodies outside the ring buffer", () => {

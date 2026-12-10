@@ -18,7 +18,7 @@
 import { isAcpAutoApproveLevel, resolveAcpToolPermissionLevel } from "../../shared/acpPermissionLevels";
 import { agentEventTags } from "../../shared/ipc";
 import type { AcpConfigOptions } from "./AcpConfigOptions";
-import type { AcpConnection } from "./AcpConnection";
+import type { AcpSessionConnection } from "./AcpConnection";
 import type { AcpUpdatePipeline } from "./AcpUpdatePipeline";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import { AcpPermissionRequests } from "./AcpPermissionRequests";
@@ -43,7 +43,7 @@ export class AcpSessionPolicy {
 	constructor(private readonly deps: AcpSessionPolicyDeps) {}
 
 	/** 审批入口（新建会话与断线重连共用）。 */
-	permissionRequests(agentId: string, conn: AcpConnection): AcpPermissionRequests {
+	permissionRequests(agentId: string, conn: AcpSessionConnection): AcpPermissionRequests {
 		return new AcpPermissionRequests(conn, (event) => this.deps.emit(agentEventTags.agentsUiRequest, { agentId, ...event }), this.deps.getTimeoutMs?.(), {
 			shouldAutoApprove: () => {
 				const runtime = this.deps.getRuntime(agentId);

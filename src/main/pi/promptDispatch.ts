@@ -1,6 +1,7 @@
 import { parseBusySendDelivery } from "../../shared/busySendDelivery";
 import { PI_DECK_MODE_MARKER_EXTENSIONS } from "../../shared/composerModeMarkers";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
+import type { AgentActivityPhase } from "../../shared/types/agent";
 import type { AgentTab, ChatMessage, I18nParams, ImageContent, SendPromptInput, SendPromptResult } from "../../shared/types";
 import type { AppLogger } from "../logging/AppLogger";
 import type { SettingsStore } from "../settings/SettingsStore";
@@ -35,6 +36,8 @@ export interface PromptDispatchHost {
 	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): void;
 	addLocalizedMessage(agentId: string, role: ChatMessage["role"], i18nKey: string, fallbackText: string, options?: { params?: I18nParams; debugDetails?: string; meta?: Record<string, unknown> }): void;
 	executeBashCommand(agentId: string, command: string, excludeFromContext: boolean): Promise<SendPromptResult>;
+	advanceActivity(agentId: string, phase: AgentActivityPhase, startNewCycle?: boolean): void;
+	clearActivity(agentId: string): void;
 	emitState(): void;
 }
 
@@ -241,7 +244,8 @@ export class PromptDispatch {
 		}
 
 		runtime.tab.status = "running";
-		this.emitState();
+		if (!alreadyBusy) this.host.advanceActivity(input.agentId, "processing_request", true);
+		else this.emitState();
 
 		// 用户未回答挂起的 Ask 提问却直接发送新消息：先取消所有挂起 UI 请求（见
 		// cancelPendingUIRequests）。否则 pi 事件循环仍阻塞在 extension_ui_response 上，
@@ -332,6 +336,7 @@ export class PromptDispatch {
 				// 忙碌拒收的重发也失败时，用重发的错误原文（更能反映 pi 当前状态）。
 				const errorMessage = busyRetryBehavior ? (busyRetryResponse?.error ?? rejectionText) : rejectionText;
 				runtime.tab.status = statusBeforePrompt === "running" ? "running" : "idle";
+				if (statusBeforePrompt !== "running") this.host.clearActivity(input.agentId);
 				this.addLocalizedMessage(input.agentId, "error", "diagnostic.promptRejected", "消息发送失败。", { debugDetails: errorMessage });
 				// pi 侧前置校验拒绝（模型不支持图片/队列参数缺失等）：气泡只展示给用户，
 				// 记一条 warn 便于核对「同一消息反复被拒」是否与 RPC 参数/模型能力相关。
@@ -357,6 +362,7 @@ export class PromptDispatch {
 			// preflight 响应未到达，无法证明 pi 没有接收。返回 unknown，renderer 会永久禁用
 			// 该快照的重试/编辑/取消，防止用户把同一条消息提交两次。
 			runtime.tab.status = statusBeforePrompt === "running" ? "running" : "error";
+			if (statusBeforePrompt !== "running") this.host.clearActivity(input.agentId);
 			this.addLocalizedMessage(input.agentId, "error", "diagnostic.promptDeliveryUnknown", "消息接收结果未知。请先检查当前会话，避免重复发送；必要时重启 Agent。", { debugDetails: errorMessage });
 			// prompt RPC 抛异常（超时/连接断开/响应丢失）：状态可能被置 error，必须留痕，
 			// 与 session-perf 的 request started 配对才能还原「请求发出→无响应」链路。

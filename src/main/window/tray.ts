@@ -1,11 +1,11 @@
-import { app, type BrowserWindow, Menu, nativeImage, Notification, Tray } from "electron";
+import { app, type BrowserWindow, Menu, nativeImage, nativeTheme, Notification, Tray } from "electron";
 import { join } from "node:path";
 import type { AppSettings } from "../../shared/types";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
 import { isLocalProject } from "../../shared/projectLocation";
-import iconPath from "../../../build/icon.png?asset";
+import iconPath from "../../../build/icon-classic-tray.png?asset";
 import { openSystemPath } from "../fs/openPath";
-import { resolveLogoImage } from "../appWindowLogo";
+import { applyTrayLogoStyle, resolveLogoImage } from "../appWindowLogo";
 import { startTrayRegistrationVerify, type TrayRegistrationVerify } from "../tray/trayRegistrationVerify";
 import { buildTrayMenuTemplate, TRAY_RECENT_PROJECTS_LIMIT } from "../tray/trayMenuTemplate";
 import type { FloatingController } from "../floating/FloatingController";
@@ -125,11 +125,10 @@ export function notifyFromTray(deps: TrayDeps, title: string, body: string): voi
 }
 
 export function setupTray(deps: TrayDeps): void {
-	// 托盘图标跟随设置里的「Logo 风格」；resolveLogoImage 按风格选 build/icon.png 或 icon-pi-tui.png
-	// （均由 electron-vite 的 ?asset 后缀解析，打包后也能正确定位）；custom 风格读设置里的自定义图。
-	// 资源缺失时降级回 classic iconPath：托盘必须建得出来——closeToTray 开启时它是唯一的唤回入口。
+	// 托盘按风格使用透明底专用素材；custom 风格保留用户原图，不带入窗口图标的白底和阴影。
+	// 资源缺失时降级回透明底 classic iconPath：closeToTray 开启时托盘是唯一的唤回入口。
 	const trayLogoSettings = deps.settings();
-	const icon = resolveLogoImage(trayLogoSettings.logoStyle, trayLogoSettings.logoCustomImage)?.image ?? nativeImage.createFromPath(iconPath);
+	const icon = resolveLogoImage(trayLogoSettings.logoStyle, trayLogoSettings.logoCustomImage, "tray")?.image ?? nativeImage.createFromPath(iconPath);
 
 	/** 创建托盘实例；首次创建与自愈重建共用同一条路径，避免两处行为漂移。 */
 	const createTrayInstance = (): Tray => {
@@ -147,11 +146,17 @@ export function setupTray(deps: TrayDeps): void {
 	refreshTrayContextMenu(deps);
 	// 项目集变化（增删/重命名/最近打开排序）经 ProjectStore.onChanged 统一派发，重建托盘「最近项目」区。
 	const stopTrayProjectListener = deps.projectStore().onChanged(() => refreshTrayContextMenu(deps));
+	const refreshTrayContrast = () => {
+		const settings = deps.settings();
+		if (settings.logoStyle === "classic") applyTrayLogoStyle(settings.logoStyle, getTray, settings.logoCustomImage);
+	};
+	nativeTheme.on("updated", refreshTrayContrast);
 
 	// C12：退出清理登记（before-quit 统一 runAll）——验收器必须一起停，
 	// 否则退出阶段还会把已销毁的 tray 再重建一次。
 	deps.quitCleanup().register("tray", () => {
 		stopTrayProjectListener();
+		nativeTheme.removeListener("updated", refreshTrayContrast);
 		trayRegistrationVerify?.stop();
 		trayRegistrationVerify = null;
 		tray?.destroy();

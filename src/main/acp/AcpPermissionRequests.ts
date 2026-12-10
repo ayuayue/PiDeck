@@ -2,7 +2,7 @@
 import type { AgentUiResponse } from "../../shared/types/agent";
 import type { AcpElicitationResult, AcpPermissionOption, AcpPermissionOutcome, AcpPermissionResult, AcpRpcId } from "./acpProtocol";
 import { AcpElicitationRequests, type AcpElicitationUiEvent } from "./AcpElicitationRequests";
-import { ACP_DEFER_RESPONSE, type AcpConnection } from "./AcpConnection";
+import { ACP_DEFER_RESPONSE, type AcpSessionConnection } from "./AcpConnection";
 
 const PERMISSION_TIMEOUT_MS = 10 * 60_000;
 const CANCELLED: AcpPermissionResult = { outcome: { outcome: "cancelled" } };
@@ -63,7 +63,7 @@ export class AcpPermissionRequests {
 	private readonly elicitations: AcpElicitationRequests;
 
 	constructor(
-		private readonly conn: AcpConnection,
+		private readonly conn: AcpSessionConnection,
 		private readonly emit: (event: PermissionUiEvent) => void,
 		private readonly timeoutMs = PERMISSION_TIMEOUT_MS,
 		private readonly autoApprove?: AcpPermissionAutoApprove,
@@ -117,12 +117,18 @@ export class AcpPermissionRequests {
 		return this.pending.size > 0 || this.elicitations.hasPending();
 	}
 
-	private finish(requestId: string, outcome: AcpPermissionOutcome): void {
+	/** A server-resolved request is no longer answerable; withdraw only its card and expiry. */
+	withdraw(rpcId: AcpRpcId): void {
+		for (const [requestId, pending] of this.pending) if (pending.rpcId === rpcId) this.finish(requestId, { outcome: "cancelled" }, false);
+		this.elicitations.withdraw(rpcId);
+	}
+
+	private finish(requestId: string, outcome: AcpPermissionOutcome, respond = true): void {
 		const pending = this.pending.get(requestId);
 		if (!pending) return;
 		this.pending.delete(requestId);
 		clearTimeout(pending.timer);
-		this.conn.respond(pending.rpcId, { outcome });
+		if (respond) this.conn.respond(pending.rpcId, { outcome });
 		this.emit({ requestId, completed: true });
 	}
 }

@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { app, shell } from "electron";
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
-import { appendFile, mkdir, open as openFile, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, mkdtemp, open as openFile, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve } from "node:path";
 import { basename as posixBasename, dirname as posixDirname, isAbsolute as posixIsAbsolute, join as posixJoin } from "node:path/posix";
@@ -12,6 +12,7 @@ import { getCodexSessionThreadInfo } from "../../shared/codexSessionMeta";
 import { sessionLocatorFromLegacy } from "../../shared/locationAdapters";
 import { extractMessageText, extractThinkingRaw } from "../pi/messageContent";
 import { isRoleMessageRole } from "../pi/sessionEntryIds";
+import { commitSessionTempFile } from "../pi/sessionFileStream";
 import { replaceExpandedRefBlocksWithLabels } from "../../shared/expandedRefBlocks";
 import { extractReferenceMessageText } from "../../shared/sessionReferenceContext";
 import { toWindowsHostPath, toWslLinuxPath, type WslEnvironment } from "../wsl/WslPaths";
@@ -787,33 +788,29 @@ export class SessionScanner {
 		const hostPath = this.hostPathFor(filePath);
 		const head = await this.readFileHeadNative(hostPath, 4096);
 
-		// 模式 1：旧版私有头行（只会出现在文件头部区域；中后段同类行不阻塞 pi 加载，
-		// 留待重命名时一并清理，与既有行为一致）
-		if (hasLegacySessionNameLine(head)) {
-			// 修复需要整文件重写：先过体量护栏，超限抛可读错误（大会话整读会 abort 主进程）
-			await this.assertInMemoryReadSafe(hostPath);
-			const raw = await readFile(hostPath, "utf8");
-			const stripped = stripLegacySessionNameLine(raw);
-			if (stripped === raw) return false;
-			await writeFile(hostPath, stripped, "utf8");
-			return true;
-		}
-
-		// 模式 2：首行路径粘连（.jsonl{ + 合法 session header，见 tryRestorePathGluedHeader）
 		const restoredFirstLine = tryRestorePathGluedHeader(head);
-		if (restoredFirstLine !== null) {
-			await this.assertInMemoryReadSafe(hostPath);
-			const raw = await readFile(hostPath, "utf8");
-			// 只重写第一行；其余行原样保留（含空行与末尾结构）
-			const lines = raw.split(/\r?\n/);
-			if (lines[0] === restoredFirstLine) return false;
-			lines[0] = restoredFirstLine;
-			const output = lines.join("\n");
-			await writeFile(hostPath, output, "utf8");
-			return true;
-		}
+		if (restoredFirstLine === null && !hasLegacySessionNameLine(head)) return false;
 
-		return false;
+		const target = await realpath(hostPath);
+		await this.assertInMemoryReadSafe(target);
+		// 与原先的就地修复一样要求目标可写，但在替换前只读取原始字节。
+		const original = await readFile(target, { flag: "r+" });
+		if (original.subarray(0, 4096).toString("utf8") !== head) throw new Error("Session header changed during repair");
+		const raw = original.toString("utf8");
+		const output = restoredFirstLine === null ? stripLegacySessionNameLine(raw) : raw.replace(/^[^\n]*/, () => restoredFirstLine);
+		if (output === raw) return false;
+
+		// 私有临时目录与会话同卷；完整写入后才替换，提交前复查原文件以保留并发追加。
+		const staging = await mkdtemp(join(dirname(target), ".pideck-repair-"));
+		try {
+			const staged = join(staging, "session.tmp");
+			await writeFile(staged, output, { mode: 0o600, flush: true });
+			await chmod(staged, (await stat(target)).mode & 0o777);
+			await commitSessionTempFile(staged, target, createHash("sha256").update(original).digest("hex"));
+			return true;
+		} finally {
+			await rm(staging, { recursive: true, force: true });
+		}
 	}
 
 	/** 读取本地文件前 maxBytes 字节（用于会话文件头部快速探测，避免大文件全量读）。 */

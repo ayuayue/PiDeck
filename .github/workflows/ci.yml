@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - dev
   pull_request:
     branches:
       - main
@@ -13,6 +14,7 @@ permissions:
 
 jobs:
   windows-unit:
+    if: github.ref != 'refs/heads/dev'
     uses: ./.github/workflows/windows-unit-tests.yml
 
   build:
@@ -130,6 +132,7 @@ jobs:
 
   pet-linux-smoke:
     name: Pet Linux smoke (xvfb)
+    if: github.ref != 'refs/heads/dev'
     runs-on: ubuntu-latest
 
     steps:
@@ -251,6 +254,7 @@ jobs:
         # docs/ci-linux-known-failures.md 对照；当前已知红已清零，任何新红按缺陷处理。
         # glob 用引号包住交给 node 自己展开（与 package.json 的 test 脚本同写法），
         # 不依赖 runner 的 shell 行为。
+        if: github.ref != 'refs/heads/dev'
         continue-on-error: true
         timeout-minutes: 25
         run: node --test --test-concurrency=1 --test-timeout=120000 --test-force-exit "tests/remote*.test.mjs" "tests/ssh*.test.mjs"

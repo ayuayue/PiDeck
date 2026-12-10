@@ -360,7 +360,9 @@ description: …
 
 ## ACP 会话链路（backend=acp 的第三方 CLI 接入）
 
-> 硬边界：ACP 是与 pi 并列的会话后端（`src/main/acp/`），不走 pi SDK/RPC；协议字段以 Agent Client Protocol v1 为准，类型收口在 `src/main/acp/acpProtocol.ts`，禁止为兼容单一 CLI 把非标准字段写回出站协议。
+> 硬边界：ACP 是与 pi 并列的会话后端（`src/main/acp/`），不走 pi SDK/RPC；默认协议以 Agent Client Protocol v1 为准，类型收口在 `src/main/acp/acpProtocol.ts`，禁止为兼容单一 CLI 把非标准字段写回 ACP 出站协议。显式的 `protocol=codex-app-server` 由 `src/main/codex/` 独立处理原生线上协议，只在进程内部归一到同一会话接口。
+
+- **Codex App Server 原生预设**：设置 → ACP 工具 → Codex App Server，保存后在会话后端选择该工具；需要用户自己安装并在终端登录支持 `app-server` 的 Codex CLI，预设为 `codex app-server`，可编辑为本机绝对路径。PiDeck 不安装/卸载该 CLI，不读取凭据或改写 Codex 配置，原来的 Codex CLI（`codex-acp`）预设继续保留。模型/思考档来自原生模型目录；未主动选择时跟随 CLI。审批与停止复用会话生命周期，恢复保存原生 thread id；原生 MCP 使用用户的 Codex 配置，不注入 ACP 的 `mcpServers`。协议/manager 接线回归见 `tests/codexAppServer{,Manager}.test.mjs`；协议基线为本机 Codex CLI 0.172.0 的稳定生成类型，不把未知或实验能力宣称为已支持。
 
 - **Google Antigravity 预设**：设置 → ACP 工具选择 Google Antigravity，预填 `agy acp`；按[官方 ACP 文档](https://antigravity.google/docs/ide/extensions/acp/)手动安装 CLI，并先在终端执行 `agy acp --login`。检测仅运行 `agy --version`，不启动 ACP 或登录，不提供 npm 安装/卸载；预设复用现有 ACP 链路与能力门控，不能据此宣称所有 Antigravity 扩展能力已完整支持。
 - **原生表单提问（`elicitation/create`）**：initialize 仅声明 `clientCapabilities.elicitation.form={}`。当前会话的字符串、数值、布尔及枚举多选表单复用 `batch_ask` 与提交前复核，空表单走确认卡；回答按原属性名和类型回传，枚举回传值而非显示标签，并校验字段约束。跳过必填项返回 `decline`，关闭/取消、超时、停止及进程退出统一清理挂起请求，不提交部分答案；等待作答期间沿用审批的超时顺延与禁止失败重放规则。跨会话及 request-scoped 提问返回 `cancel`，URL 模式、嵌套对象与无效 schema 返回 `-32602`，不宣称支持 URL/鉴权提问。所有权在 `AcpElicitationRequests`，schema/UI 转换在 `acpElicitationForm.ts`，由 `AcpPermissionRequests` 组合接入既有收口路径；行为回归见 `tests/acpElicitation.test.mjs`。

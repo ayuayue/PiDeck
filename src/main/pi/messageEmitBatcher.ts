@@ -15,6 +15,13 @@ export interface MessageEmitHost {
 	emitMessageFlush(payload: ReturnType<typeof buildMessageFlushPayload>): void;
 	/** flush 后同步本地流式标志（isStreaming 等，无 RPC 的轻量 patch）。 */
 	emitStreamingStatePatch(agentId: string): void;
+	/**
+	 * 显示窗口游标越界（旧游标 >= 数组长度）时的上报钩子。
+	 *
+	 * 这是「状态在跑但会话流不加载」的现场：游标照更长的数组算出来，截断/fork 换代后
+	 * 数组变短，`slice` 切空。留这条上报是为了下次能从日志直接确认，而不是靠肉眼。
+	 */
+	reportStaleWindowCursor?(agentId: string, windowStart: number, length: number): void;
 }
 
 /**
@@ -82,10 +89,21 @@ export class MessageEmitBatcher {
 		const currentWindowStart = this.displayWindowStartByAgent.get(agentId) ?? 0;
 		const lastComputedLength = this.displayWindowComputedLengthByAgent.get(agentId) ?? -1;
 		let nextWindowStart = currentWindowStart;
-		if (all.length !== lastComputedLength) {
+		// 游标可能比数组还靠后：编辑重发会先截断再重新追加，长度会来回跳（实测 946↔1072），
+		// 一旦长度恰好回到上次缓存值就不会触发重算，而旧游标是照更长的数组算的——
+		// `all.slice(windowStart)` 切出空数组，界面就是「状态在跑、下面什么都没有」。
+		// fork 换代（编辑重发的 mutationFork 会换 agentId）同样会让旧游标失效。
+		// 所以除了长度变化，游标越界也必须重算；越界时绝不能再把旧值写回去。
+		const cursorOutOfRange = all.length > 0 && nextWindowStart >= all.length;
+		if (all.length !== lastComputedLength || cursorOutOfRange) {
+			if (cursorOutOfRange) {
+				this.host.reportStaleWindowCursor?.(agentId, currentWindowStart, all.length);
+			}
 			nextWindowStart = this.host.computeDisplayWindowStart(all);
 			this.displayWindowComputedLengthByAgent.set(agentId, all.length);
 		}
+		// 兵底：即使上面的重算仍给出越界值（例如投影异常），也不能发出空快照。
+		if (all.length > 0 && nextWindowStart >= all.length) nextWindowStart = 0;
 		if (nextWindowStart > currentWindowStart) {
 			const slideOut = all.slice(currentWindowStart, nextWindowStart);
 			if (slideOut.length > 0) {

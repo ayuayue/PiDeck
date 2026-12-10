@@ -154,6 +154,7 @@ const PRESET_DESC_KEYS: Record<AcpToolPreset["id"], Parameters<typeof t>[0]> = {
 	antigravity: "acp.presetDesc.antigravity",
 	"claude-agent": "acp.presetDesc.claude-agent",
 	codex: "acp.presetDesc.codex",
+	"codex-app-server": "acp.presetDesc.codex-app-server",
 	kimi: "acp.presetDesc.kimi",
 	qwen: "acp.presetDesc.qwen",
 	opencode: "acp.presetDesc.opencode",

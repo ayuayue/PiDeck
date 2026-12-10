@@ -7,7 +7,10 @@
  */
 import type { AcpPermissionLevel } from "../acpPermissionLevels";
 
-/** 用户登记的一个 ACP agent CLI 工具。 */
+/** Missing protocol preserves existing ACP registrations. Native Codex still uses the external-tool lifecycle. */
+export type AcpToolProtocol = "acp" | "codex-app-server";
+
+/** 用户登记的一个外部 agent CLI 工具。 */
 export type AcpToolConfig = {
 	/** 稳定 id（randomUUID）；会话记录 acpToolId 引用它，删除工具后旧会话只读降级。 */
 	id: string;
@@ -17,6 +20,7 @@ export type AcpToolConfig = {
 	command: string;
 	/** 启动参数（如 ["--acp"]）。 */
 	args: string[];
+	protocol?: AcpToolProtocol;
 	/** 追加注入子进程的环境变量（如 codex-acp 需要 ZAI_CODING_KEY）；键名限 [A-Za-z0-9_]，值不落日志。 */
 	env?: Record<string, string>;
 	/**
@@ -44,6 +48,7 @@ export type AcpToolInput = {
 	name: string;
 	command: string;
 	args: string[];
+	protocol?: AcpToolProtocol;
 	/** 归一权限档（缺省 = 跟随 agent）；旧布尔 `bypassPermissions` 仍被读兼容。 */
 	permissionLevel?: AcpPermissionLevel;
 	bypassPermissions?: boolean;
@@ -59,7 +64,7 @@ export type AcpToolsSettings = {
 export type AcpToolValidation = {
 	ok: boolean;
 	/** 拒绝时的 i18n key（渲染层本地化）。 */
-	reasonKey?: "acp.toolNameRequired" | "acp.toolCommandRequired" | "acp.toolDuplicateName" | "acp.toolInvalidCharacters";
+	reasonKey?: "acp.toolNameRequired" | "acp.toolCommandRequired" | "acp.toolDuplicateName" | "acp.toolInvalidCharacters" | "acp.toolInvalidProtocol";
 };
 
 /** 预设工具的安装状态（设置页徽章数据源；主/渲染共享契约）。 */

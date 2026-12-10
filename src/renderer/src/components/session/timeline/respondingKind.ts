@@ -1,3 +1,5 @@
+import type { AgentActivity } from "../../../../../shared/types/agent";
+
 /**
  * 会话进行态指示器判定（pi / DSH 共用）。
  *
@@ -22,7 +24,28 @@
  */
 export type RespondingKind = "starting" | "executing" | "thinking" | "responding" | "compacting" | "retrying" | "waiting";
 
-export function deriveRespondingKind(input: { isCompacting?: boolean; isStarting?: boolean; isExecutingTool?: boolean; liveTextStreaming?: boolean; liveThinkingStreaming?: boolean; isRetrying?: boolean }): RespondingKind {
+export function deriveRespondingKind(input: { activity?: AgentActivity; isCompacting?: boolean; isStarting?: boolean; isExecutingTool?: boolean; liveTextStreaming?: boolean; liveThinkingStreaming?: boolean; isRetrying?: boolean }): RespondingKind {
+	// 新阶段快照是当前事实；live 槽可能还保留上一段输出，不能盖住下一次请求/重试。
+	if (input.activity) {
+		switch (input.activity.phase) {
+			case "activating":
+			case "starting_process":
+			case "initializing":
+				return "starting";
+			case "thinking":
+				return "thinking";
+			case "responding":
+				return "responding";
+			case "executing_tool":
+				return "executing";
+			case "retrying":
+				return "retrying";
+			case "compacting":
+				return "compacting";
+			default:
+				return "waiting";
+		}
+	}
 	if (input.isCompacting) return "compacting";
 	if (input.isExecutingTool) return "executing";
 	// 正文优先于思考：思考收尾与正文首字可能落在同一批更新里，正文是更外层、更靠后的

@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.3-blue)
+![Version](https://img.shields.io/badge/version-0.14.4-blue)
 
 <!-- star-history:start -->
 <picture>
@@ -83,15 +83,14 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.14.3** (2026-12-06)
+> **Latest: v0.14.4** (2026-12-10)
 
-### v0.14.3 Release Highlights
-- 🚀 **Unified permission levels for ACP tools**
-- 🚀 **Control the prompt-enhancement button from general settings**
-- ✨ **Reopening a long session stays at the latest message (#679)**
-- ✨ **Custom relay models no longer borrow conflicting context capacities (#689)**
-- ✨ **Device memory appears in lists and statistics, and undo restores the original scope (#684)**
-- ✨ **Apply runtime settings only after a successful write**
+### v0.14.4 Release Highlights
+- 🚀 **Native Codex App Server sessions**
+- ✨ **Session-header repair preserves the original file**
+- ✨ **Pi RPC events retain input order**
+- ✨ **Waiting for a subagent no longer appears as a new task**
+- ✨ **Out-of-range session cursors are recalculated**
 
 [View Full Changelog →](CHANGELOG.md)
 

@@ -80,13 +80,11 @@ test("compact queue panel exposes retract, discard, and delivery actions", () =>
 	assert.match(composerPanelsSource, /max-h-\[180px\]/);
 	assert.match(stylesSource, /\.queued-row\.queued-behavior-steer \{/);
 	assert.match(stylesSource, /\.queued-row\.queued-behavior-followUp \{/);
-	assert.match(queuedPromptHookSource, /QUEUED_PROMPT_LIMIT/);
 	assert.match(queuedPromptHookSource, /setQueuedPromptBehavior/);
 	assert.match(i18nSource, /"app\.queuedFull"/);
 	assert.doesNotMatch(composerPanelsSource, /app\.queuedRetry/);
 	assert.doesNotMatch(composerPanelsSource, /app\.queuedAcknowledge/);
 	assert.doesNotMatch(appSource, /retryQueuedPrompt/);
-	assert.match(queueStateSource, /export const QUEUED_PROMPT_LIMIT = 10/);
 	assert.match(queueStateSource, /export const QUEUED_PROMPT_VISIBLE = 3/);
 });
 

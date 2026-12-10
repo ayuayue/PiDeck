@@ -333,14 +333,28 @@ test("激活窗口合成 starting 事件（agentId 空占位）能推进发送�
 	});
 	// 审计发现 A：coordinator bind() 之前 emitSessionRuntimeEvent 丢弃一切状态事件，
 	// 主进程在激活 IPC 入口发 session 级合成 starting（agentId=""、代数取 bind 前值）。
-	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("deck-act-1", "", 0, "agents:state", { status: "starting" }));
+	store.set(
+		atoms.applySessionRuntimeEventAtom,
+		runtimeEvent("deck-act-1", "", 0, "agents:state", {
+			status: "starting",
+			activity: { phase: "activating", totalStartedAt: 10, phaseStartedAt: 10 },
+		}),
+	);
 	let runtimeEntry = store.get(atoms.sessionRuntimeByIdAtom)["deck-act-1"];
 	assert.equal(runtimeEntry.status, "starting", "合成事件必须立即可见（加载动画数据源）");
+	assert.deepEqual({ ...runtimeEntry.activity }, { phase: "activating", totalStartedAt: 10, phaseStartedAt: 10 });
 
 	// 激活进行中发送：activating 的发送态必须被 starting 推进到 sending（首回合卡 activating 修复）
 	store.set(atoms.setSessionSendStateAtom, { sessionId: "deck-act-1", state: { status: "activating", requestId: "req-1" } });
-	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("deck-act-1", "", 0, "agents:state", { status: "starting" }));
+	store.set(
+		atoms.applySessionRuntimeEventAtom,
+		runtimeEvent("deck-act-1", "", 0, "agents:state", {
+			status: "starting",
+			activity: { phase: "initializing", totalStartedAt: 10, phaseStartedAt: 25 },
+		}),
+	);
 	assert.equal(store.get(atoms.sessionSendStateByIdAtom)["deck-act-1"].status, "sending");
+	assert.deepEqual({ ...store.get(atoms.sessionRuntimeByIdAtom)["deck-act-1"].activity }, { phase: "initializing", totalStartedAt: 10, phaseStartedAt: 25 });
 
 	// 激活完成：真实 agent 的同代 agents:state 事件不被空 agentId 挡住，deckSessionId/backend 落地
 	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("deck-act-1", "agent-real", 1, "agents:state", { id: "agent-real", projectId: "project-a", cwd: "C:/project-a", title: "ACP 激活", status: "idle", createdAt: 2, deckSessionId: "deck-act-1", backend: "acp" }));
@@ -349,6 +363,34 @@ test("激活窗口合成 starting 事件（agentId 空占位）能推进发送�
 	assert.equal(runtimeEntry.status, "idle");
 	assert.equal(runtimeEntry.deckSessionId, "deck-act-1", "侧栏 ACP 配对身份必须随激活完成立即落地");
 	assert.equal(runtimeEntry.backend, "acp");
+	assert.equal(runtimeEntry.activity, undefined, "激活绑定完成后不得保留旧启动计时");
+});
+
+test("同状态内 phase/计时变化必须更新，相同活动快照保持引用，空闲或无阶段必须清理", () => {
+	const store = createStore();
+	store.set(atoms.replaceProjectSessionsAtom, { projectId: "project-a", sessions: [session("stage-session", "project-a")] });
+	store.set(atoms.replaceSessionRuntimesAtom, [{ ...runtime("stage-session", "stage-agent", "project-a", 1, "running"), activity: { phase: "processing_request", totalStartedAt: 10, phaseStartedAt: 10 } }]);
+	const readRuntime = () => store.get(atoms.sessionRuntimeByIdAtom)["stage-session"];
+	const push = (status, activity) => store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("stage-session", "stage-agent", 1, "agents:state", { status, activity }));
+
+	push("running", { phase: "waiting_response", totalStartedAt: 10, phaseStartedAt: 30 });
+	assert.deepEqual({ ...readRuntime().activity }, { phase: "waiting_response", totalStartedAt: 10, phaseStartedAt: 30 });
+	const waiting = readRuntime();
+	push("running", { phase: "waiting_response", totalStartedAt: 10, phaseStartedAt: 30 });
+	assert.equal(readRuntime(), waiting, "重复活动快照不能触发时间线重绘");
+
+	push("running", { phase: "waiting_response", totalStartedAt: 50, phaseStartedAt: 50 });
+	assert.equal(readRuntime().activity.totalStartedAt, 50, "新请求即使同阶段也必须重置计时");
+	push("idle", { phase: "waiting_response", totalStartedAt: 50, phaseStartedAt: 50 });
+	assert.equal(readRuntime().activity, undefined, "空闲状态不能保留活动阶段");
+	push("running", { phase: "thinking", totalStartedAt: 80, phaseStartedAt: 90 });
+	push("running", undefined);
+	assert.equal(readRuntime().activity, undefined, "完整状态快照缺阶段时清除旧值");
+	push("running", { phase: "not-a-phase", totalStartedAt: 80, phaseStartedAt: 90 });
+	assert.equal(readRuntime().activity, undefined, "拒绝未知阶段");
+	push("running", { phase: "thinking", totalStartedAt: 80, phaseStartedAt: 90 });
+	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("stage-session", "stage-agent", 1, "sessions:runtime-detach", null, "detach"));
+	assert.equal(readRuntime().activity, undefined, "解绑不能保留旧阶段");
 });
 
 test("runtimeUnchanged 守卫覆盖 backend/deckSessionId：仅身份字段变化不得吞写", () => {

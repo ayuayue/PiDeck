@@ -78,6 +78,12 @@ async function renderPng(size, target, sourceSvg = piTuiSvg, contentRatio = icon
 	return png;
 }
 
+/** 托盘沿用同一份主体几何，但不应把窗口的圆角白底和阴影带进 16px 图标。 */
+async function renderTrayPng(sourceSvg, target) {
+	const traySvg = sourceSvg.replace('<rect width="1024" height="1024" rx="228" fill="#ffffff"/>', "").replace(' filter="url(#logo-shadow)"', "");
+	return renderPng(256, target, traySvg, 1);
+}
+
 async function writeIcns(target) {
 	const icns = new Icns();
 	for (const [size, osType] of icnsSources) {
@@ -114,14 +120,17 @@ async function main() {
 	await renderPng(512, path.join(out, "icon.png"), svg);
 	await renderPng(256, path.join(out, "icon-classic-windows.png"), svg, 1);
 	await renderPng(256, path.join(out, "icon-pi-tui.png"), piTuiSvg);
-	// Windows 运行时窗口/任务栏/托盘同样取消外层留白，避免启动后又缩回 Dock 尺寸。
+	// Windows 运行时窗口/任务栏同样取消外层留白，避免启动后又缩回 Dock 尺寸。
 	await renderPng(256, path.join(out, "icon-pi-tui-windows.png"), piTuiSvg, 1);
+	await renderTrayPng(svg, path.join(out, "icon-classic-tray.png"));
+	await renderTrayPng(svg.replaceAll("#18181b", "#ffffff"), path.join(out, "icon-classic-tray-dark.png"));
+	await renderTrayPng(piTuiSvg, path.join(out, "icon-pi-tui-tray.png"));
 
 	// 应用内侧栏/空态用同一枚正式标；不要直接拷系统 512（含 Dock 留白），按 SVG 铺满导出。
 	const rendererMark = path.join(__dirname, "..", "src", "renderer", "src", "assets", "brand-mark.png");
 	await sharp(Buffer.from(svg)).resize(256, 256).png().toFile(rendererMark);
 
-	console.log("wrote white classic/pi-tui PNGs (Dock/Windows), icon.ico + icon.icns + icons/*.png and src/renderer/src/assets/brand-mark.png");
+	console.log("wrote white classic/pi-tui PNGs (Dock/Windows), transparent tray PNGs, icon.ico + icon.icns + icons/*.png and src/renderer/src/assets/brand-mark.png");
 }
 
 main().catch((error) => {

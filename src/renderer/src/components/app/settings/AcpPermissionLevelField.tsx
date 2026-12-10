@@ -22,7 +22,7 @@ const PERMISSION_LEVEL_LABEL_KEYS: Record<AcpPermissionLevel, "acp.permissionLev
 };
 
 /** 一档在该工具上的下发方式说明。 */
-function permissionDeliveryText(tool: { command: string; args: string[] }, level: AcpPermissionLevel): string {
+function permissionDeliveryText(tool: { command: string; args: string[]; protocol?: string }, level: AcpPermissionLevel): string {
 	const agent = resolveAcpPermissionAgent(tool);
 	const delivery = acpPermissionDelivery(agent, level);
 	if (delivery.kind === "option") return t("acp.permissionLevelDeliveryOption", { value: delivery.value });
@@ -36,7 +36,7 @@ function permissionDeliveryText(tool: { command: string; args: string[] }, level
 	return agent === "unknown" ? t("acp.permissionLevelDeliveryUnverified") : t("acp.permissionLevelDeliveryUnsupported");
 }
 
-export function AcpPermissionLevelField(props: { tool: { command: string; args: string[] }; value?: AcpPermissionLevel; onChange: (level: AcpPermissionLevel | undefined) => void }) {
+export function AcpPermissionLevelField(props: { tool: { command: string; args: string[]; protocol?: string }; value?: AcpPermissionLevel; onChange: (level: AcpPermissionLevel | undefined) => void }) {
 	return (
 		<div className="flex min-w-0 flex-col gap-1">
 			<span className="text-micro text-muted-foreground">{t("acp.permissionLevelLabel")}</span>

@@ -23,6 +23,24 @@ test("sanitizeAcpTools keeps valid entries and fills defaults", () => {
 	assert.equal(JSON.stringify(tools[1].args), "[]");
 });
 
+test("native Codex protocol survives validation and settings reload without changing legacy ACP tools", () => {
+	for (const protocol of [undefined, "acp", "codex-app-server"]) {
+		const input = { id: "native", name: "Codex App Server", command: "codex", args: ["app-server"], ...(protocol ? { protocol } : {}) };
+		const result = validateAcpTool(input);
+		assert.equal(result.ok, true);
+		assert.equal(result.tool.protocol, protocol);
+		assert.equal(sanitizeAcpTools([result.tool])[0].protocol, protocol);
+	}
+	assert.equal(sanitizeAcpTools([validTool])[0].protocol, undefined);
+});
+
+test("unknown protocols are rejected rather than silently launching as ACP", () => {
+	for (const protocol of ["codex", "", false, 1, {}]) {
+		assert.equal(validateAcpTool({ ...validTool, protocol }).reasonKey, "acp.toolInvalidProtocol");
+		assert.equal(sanitizeAcpTools([{ ...validTool, protocol }]).length, 0);
+	}
+});
+
 test("sanitizeAcpTools drops non-array / non-object / empty-field entries instead of rejecting the table", () => {
 	assert.equal(sanitizeAcpTools(undefined).length, 0);
 	assert.equal(sanitizeAcpTools("nope").length, 0);

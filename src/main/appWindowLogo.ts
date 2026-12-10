@@ -1,4 +1,4 @@
-import { app, nativeImage, type BrowserWindow, type NativeImage, type Tray } from "electron";
+import { app, nativeImage, nativeTheme, type BrowserWindow, type NativeImage, type Tray } from "electron";
 import { getAppLogger } from "./logging/sharedLogger";
 import { resolveLogoStyle, type LogoStyle } from "../shared/types/settings";
 // electron-vite ?asset：构建时复制到输出目录并返回运行时路径（与 index.ts 的 iconPath 同模式）
@@ -6,10 +6,17 @@ import classicIconPath from "../../build/icon.png?asset";
 import classicWindowsIconPath from "../../build/icon-classic-windows.png?asset";
 import piTuiIconPath from "../../build/icon-pi-tui.png?asset";
 import piTuiWindowsIconPath from "../../build/icon-pi-tui-windows.png?asset";
+import classicTrayIconPath from "../../build/icon-classic-tray.png?asset";
+import classicTrayDarkIconPath from "../../build/icon-classic-tray-dark.png?asset";
+import piTuiTrayIconPath from "../../build/icon-pi-tui-tray.png?asset";
 
 // Dock 需要外层留白，Windows 则使用与 exe 同占比的图标；自定义图片始终保持用户提供的比例。
 const classicPlatformIconPath = process.platform === "win32" ? classicWindowsIconPath : classicIconPath;
 const piTuiPlatformIconPath = process.platform === "win32" ? piTuiWindowsIconPath : piTuiIconPath;
+const logoPaths = {
+	window: { classic: classicPlatformIconPath, "pi-tui": piTuiPlatformIconPath },
+	tray: { classic: classicTrayIconPath, "pi-tui": piTuiTrayIconPath },
+};
 
 /** 托盘图标渲染尺寸：源图是 256/512，直接塞给 Tray 在 Windows 上糊、在 Linux 上撑爆面板行高。 */
 const TRAY_ICON_SIZE = 16;
@@ -17,10 +24,10 @@ const TRAY_ICON_SIZE = 16;
 /**
  * 解析 logo 风格对应的图标位图；资源缺失（打包漏带/清理工具误删）返回 null，由调用方保持当前图标。
  *
- * 窗口与托盘共用这一条解析路径：两处各自 createFromPath 会在新增风格时漏改其中一处。
+ * 窗口与托盘共用风格解析与自定义图片回落；托盘单独取透明底素材，不缩入窗口的圆角底板和阴影。
  * custom 风格读 logoCustomImage（data URL）；图缺失/解不开时回落默认位图，不出现「无图标」。
  */
-export function resolveLogoImage(style: LogoStyle | string | null | undefined, customLogoDataUrl?: string | null): { resolved: LogoStyle; image: NativeImage } | null {
+export function resolveLogoImage(style: LogoStyle | string | null | undefined, customLogoDataUrl?: string | null, target: "window" | "tray" = "window"): { resolved: LogoStyle; image: NativeImage } | null {
 	let resolved = resolveLogoStyle(style);
 	let image: NativeImage | null = null;
 	if (resolved === "custom") {
@@ -28,7 +35,14 @@ export function resolveLogoImage(style: LogoStyle | string | null | undefined, c
 		// 回落档与渲染层 LogoMark 保持一致（都走默认标），否则同一设置下窗口图标与界面会各显一个标
 		if (!image) resolved = "pi-tui";
 	}
-	if (!image) image = nativeImage.createFromPath(resolved === "pi-tui" ? piTuiPlatformIconPath : classicPlatformIconPath);
+	if (!image) {
+		let iconPath = logoPaths[target][resolved === "classic" ? "classic" : "pi-tui"];
+		// Windows 的任务栏明暗可以与应用主题不同；透明经典标必须跟随系统托盘以保持对比。
+		if (target === "tray" && resolved === "classic" && (process.platform === "linux" ? nativeTheme.shouldUseDarkColors : nativeTheme.shouldUseDarkColorsForSystemIntegratedUI)) {
+			iconPath = classicTrayDarkIconPath;
+		}
+		image = nativeImage.createFromPath(iconPath);
+	}
 	if (image.isEmpty()) {
 		// 图标资源缺失只影响本风格图标不生效，降级日志不抛
 		void getAppLogger()?.warn("app-logo", "Logo style icon image is empty, keeping current icon", { resolved });
@@ -85,7 +99,7 @@ export function applyWindowLogoStyle(style: LogoStyle | string | null | undefine
  * 下次 setupTray 会按当时的设置值重新建出正确风格。
  */
 export function applyTrayLogoStyle(style: LogoStyle | string | null | undefined, getTray: () => Tray | null, customLogoDataUrl?: string | null): void {
-	const entry = resolveLogoImage(style, customLogoDataUrl);
+	const entry = resolveLogoImage(style, customLogoDataUrl, "tray");
 	if (!entry) return;
 	const { resolved, image } = entry;
 	const tray = getTray();

@@ -8,7 +8,8 @@ import type { ChatMessage, ImageContent } from "../../../../shared/types";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import { Button } from "../ui-shadcn/button";
 import { DiagnosticMessageCard, EmptyState, MultiSelectModal, RespondingIndicator, TurnRow, UserBubble, stripMarkdown } from "./SurfaceParts";
-import { getMultiSelectImageCaptureIds, groupToolMessagesCached, mergeRenderMessages, reconcileRuns, type RenderMessage } from "../app/AppUtils";
+import { resolveActivityIndicatorPlacement } from "./timeline/activityIndicatorPlacement";
+import { getMultiSelectImageCaptureIds, groupToolMessages, groupToolMessagesCached, mergeRenderMessages, reconcileRuns, type RenderMessage } from "../app/AppUtils";
 import {
 	liveThinkingIdBySessionIdAtomFamily,
 	liveTextStreamingBySessionAtom,
@@ -887,6 +888,29 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return null;
 	};
 
+	const activityIndicatorPlacement = resolveActivityIndicatorPlacement({
+		hasActiveConversation,
+		cancelling: cancellingUi,
+		isRuntimeBusy,
+		activity: runtime?.activity,
+		messageCount: paginatedMessages.length,
+	});
+	const respondingIndicator = activityIndicatorPlacement ? (
+		<RespondingIndicator
+			activity={runtime?.activity}
+			isCompacting={isCompacting}
+			isStarting={activeConversationStatus === "starting"}
+			isExecutingTool={activeRuntimeState?.isExecutingTool}
+			executingToolName={activeRuntimeState?.executingToolName}
+			liveTextStreaming={liveTextStreaming}
+			liveThinkingStreaming={liveThinkingStreaming}
+			retry={retryProgress}
+			contextPercent={activeRuntimeState?.contextPercent}
+			runStartedAt={liveRunTiming?.startedAt}
+			runFrozenAt={liveRunTiming?.frozenAt}
+		/>
+	) : null;
+
 	return (
 		<MessageScroller
 			className={cn("message-timeline-host relative h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
@@ -919,6 +943,33 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onScroll: controller.handleTimelineScroll,
 			}}
 		>
+
+			{controller.hasNewerMessages && (
+				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
+					{t("timeline.loadNewer")}
+				</Button>
+			)}
+			{isLoadingMoreMessages && (
+				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
+					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
+					{t("timeline.loadingMore")}
+				</div>
+			)}
+
+			{activityIndicatorPlacement === "empty" && respondingIndicator && <div className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast">{respondingIndicator}</div>}
+
+			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
+			    这里出失败行（原始 IPC 文案放 title），按钮仍在，可直接再点重试。 */}
+			{controller.loadMoreError && (
+				<div className="flex flex-col items-center gap-1 px-6 pb-3 text-center">
+					<p className="text-xs font-medium text-destructive">{t("timeline.loadMoreFailed")}</p>
+					<p className="max-w-[560px] text-micro text-muted-foreground" title={controller.loadMoreError}>
+						{t("timeline.loadMoreFailedHint")}
+					</p>
+				</div>
+			)}
+
+
 			{isConversationLoading && (
 				<div className="history-loading">
 					<div className="history-loading-placeholder">
@@ -1036,20 +1087,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						onBeforeScrollCorrection={controller.markProgrammaticScroll}
 					/>
 
-					{hasActiveConversation && !cancellingUi && isRuntimeBusy && (
-						<RespondingIndicator
-							isCompacting={isCompacting}
-							isStarting={activeConversationStatus === "starting"}
-							isExecutingTool={activeRuntimeState?.isExecutingTool}
-							executingToolName={activeRuntimeState?.executingToolName}
-							liveTextStreaming={liveTextStreaming}
-							liveThinkingStreaming={liveThinkingStreaming}
-							retry={retryProgress}
-							contextPercent={activeRuntimeState?.contextPercent}
-							runStartedAt={liveRunTiming?.startedAt}
-							runFrozenAt={liveRunTiming?.frozenAt}
-						/>
-					)}
+					{activityIndicatorPlacement === "messages" && respondingIndicator}
 					{props.replyActionsRef ? <div key={sessionId} ref={props.replyActionsRef} data-session-id={sessionId} data-testid="session-reply-actions-target" className="min-w-0 empty:hidden" /> : null}
 				</div>
 			)}

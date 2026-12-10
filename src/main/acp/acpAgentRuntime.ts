@@ -9,7 +9,7 @@ import type { ChildProcess } from "node:child_process";
 import type { AcpAgentInfo, AcpToolConfig } from "../../shared/types/acp";
 import type { AgentRuntimeState, AgentStatus, AgentTab, CreateAgentInput } from "../../shared/types/agent";
 import { ACP_PROTOCOL_VERSION, type AcpConfigOption, type AcpSessionModeState } from "./acpProtocol";
-import type { AcpConnection } from "./AcpConnection";
+import type { AcpSessionConnection } from "./AcpConnection";
 import type { AcpPermissionRequests } from "./AcpPermissionRequests";
 import { initialAcpProjection, type AcpProjectionState } from "./AcpEventProjector";
 import { acpSessionTps, type AcpUsageTotals } from "./acpUsageMetrics";
@@ -29,7 +29,7 @@ export type AcpAgentRuntime = {
 	/** 会话级附加根目录（#560）：握手时按工具能力下发给 session/new 与 session/load。 */
 	additionalDirectories?: string[];
 	proc: ChildProcess | null;
-	conn: AcpConnection | null;
+	conn: AcpSessionConnection | null;
 	projection: AcpProjectionState;
 	agentInfo: AcpAgentInfo;
 	status: AgentStatus;
@@ -131,7 +131,7 @@ export type AcpManagerLogger = { info(channel: string, message: string, meta?: R
  * 审批对象由 manager 构造并传入（弹窗回包走 agents:ui-request 通道），
  * 其余字段全是初始值；字段顺序与原字面量一致，无隐式默认。
  */
-export function buildAcpAgentRuntime(args: { agentId: string; input: CreateAgentInput; tool: AcpToolConfig; cwd: string; proc: ChildProcess | null; conn: AcpConnection; permissions: AcpPermissionRequests }): AcpAgentRuntime {
+export function buildAcpAgentRuntime(args: { agentId: string; input: CreateAgentInput; tool: AcpToolConfig; cwd: string; proc: ChildProcess | null; conn: AcpSessionConnection; permissions: AcpPermissionRequests }): AcpAgentRuntime {
 	const { agentId, input, tool, cwd, proc, conn, permissions } = args;
 	return {
 		tab: {

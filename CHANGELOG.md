@@ -1,3 +1,22 @@
+## v0.14.4 (2026-12-10)
+
+PiDeck 0.14.4 adds native Codex App Server sessions, improves ACP tasks and queued prompts, and fixes session reads, RPC event ordering and subagent status display.
+
+### 🚀 New Features
+- **Native Codex App Server sessions** — configure an installed and authenticated Codex CLI as an ACP tool. Sessions support resume, model and reasoning-level selection, streaming, approvals and stop requests; PiDeck does not install the CLI or manage its credentials.
+
+### 🐛 Fixes
+- **Session-header repair preserves the original file** — write to a same-volume temporary file before replacement; interruptions and write failures leave the original intact and allow retry (#697).
+- **Pi RPC events retain input order** — small messages wait behind a large message that is still being parsed, so responses and turn-end events cannot overtake it (#701).
+- **Waiting for a subagent no longer appears as a new task** — `acp_delegate_wait` is no longer inferred as a dispatch, preventing an extra in-progress entry after completion (#694).
+- **Out-of-range session cursors are recalculated** — the UI no longer receives an empty message snapshot (#691).
+- **Tray icons no longer include the window frame**.
+
+### ✨ Improvements
+- **The pending prompt queue no longer stops at 10 items** — continue queuing until the session ends or the queue is cleared (#695).
+- **Google Antigravity steps populate the task list** — convert ACP `update_steps` into session todos (#696).
+- **More accurate startup activity** — distinguish agent startup, execution and waiting states to keep the UI aligned with the process.
+
 ## v0.14.3 (2026-12-06)
 
 PiDeck 0.14.3 improves session reopening and execution-process display, unifies ACP permission levels, strengthens settings and cloud-sync data protection, and fixes custom-model capacity, device memory and release resource checks.
@@ -7,7 +26,6 @@ PiDeck 0.14.3 improves session reopening and execution-process display, unifies 
 - **Control the prompt-enhancement button from general settings** — show or hide the composer entry using the same settings draft as the appearance page, while configuring the model, context and template separately.
 
 ### 🐛 Fixes
-- **Scrolling down loads newer messages by itself (#681)** — the "load newer" button is now only a fallback; reaching within one screen of the bottom prefetches the next page, a shared load bar replaces five different ways of drawing the same thing, and the row you are reading stays put while the page is appended (measured drift 0px, limit 2px).
 - **Reopening a long session stays at the latest message (#679)** — briefly repin the virtual list to the bottom while its initial layout settles instead of stopping midway through history; saved history-reading positions still follow the existing restore logic.
 - **Custom relay models no longer borrow conflicting context capacities (#689)** — when sources disagree about the same model's capacity, imports leave it unset and template resets preserve manually entered values. Explicit endpoint capacities and exact built-in provider matches still take priority, without changing thinking levels.
 - **Device memory appears in lists and statistics, and undo restores the original scope (#684)** — distinguish global, project and device entries; undo restores the original device or project and preserves failure categories instead of writing to the current device or a same-named project.

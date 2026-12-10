@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createElement } from "react";
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 /**
  * 低成本体验包（借鉴 Vercel AI Elements）：
@@ -14,6 +18,42 @@ const webTimeline = readFileSync("src/renderer/src/web/WebTimeline.tsx", "utf8")
 const timelineCss = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
 const zhCN = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
 const enUS = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8");
+
+function loadRespondingIndicator() {
+	return createTsSandbox({
+		stubs: {
+			react: { memo: (component) => component, useCallback: (callback) => callback, useEffect: () => {}, useMemo: (factory) => factory(), useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}] },
+			"../../lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
+			"./turn/ProcessEntryReturnToStart": { ProcessEntryReturnToStart: () => null },
+			"./turn/useProcessEntryStickyHeader": { useProcessEntryStickyHeader: () => {} },
+			"lucide-react": { AlertTriangle: () => null, Brain: () => null, ChevronDown: () => null, ChevronRight: () => null, ChevronUp: () => null, RefreshCw: () => null },
+			"../../i18n": { t: (key) => key, translateI18nDescriptor: (_meta, text) => text },
+			"./TimelineFormat": { formatDuration: () => "", formatTime: () => "", stripAnsi: (text) => text },
+			"../ui-shadcn/textarea": { Textarea: () => null },
+			"../ui-shadcn/stack-trace": { StackTrace: () => null },
+			"../ui-shadcn/approval-card": { ApprovalCard: () => null },
+			"./TimelineMarker": { TimelineMarker: () => null },
+			"./LiveDuration": { LiveDuration: () => null },
+			"./MarkdownStream": { MarkdownStream: () => null },
+			"./ShimmerText": { ShimmerText: () => null },
+			"../agents/loading-states/reasoning-text": { ReasoningText: ({ phrases }) => createElement("span", null, phrases[0]) },
+			"../motion/loader": { Loader: () => null },
+			"./RespondingTips": { RespondingTips: () => null },
+			"../../utils/useSmoothStream": { useSmoothStream: (text) => text },
+			"./SingleLinePreview": { SingleLinePreview: () => null },
+			"./RowText": { RowText: () => null },
+			"./timeline/statusFacts": { CONTEXT_PRESSURE_PERCENT: 80, elapsedRunMs: () => undefined, formatElapsed: (ms) => `${Math.floor(ms / 1000)}s`, retryCountdownSeconds: () => undefined },
+			"./timeline/toolPhrase": { getToolPhrase: () => ({ loadingLabel: "" }) },
+			"./timelineFailureNotice": { isRetryStatusMessage: () => false },
+		},
+	});
+}
+
+const RespondingIndicator = loadRespondingIndicator()("src/renderer/src/components/session/TimelineEventCards.tsx").RespondingIndicator;
+
+function renderRespondingIndicator(activity) {
+	return renderToStaticMarkup(createElement(RespondingIndicator, { activity }));
+}
 
 test("ShimmerText 零依赖 CSS 实现：bg-clip-text + Tailwind 动画，不新增手写 CSS class", () => {
 	assert.match(shimmerSource, /export function ShimmerText/);
@@ -30,6 +70,31 @@ test("ShimmerText 零依赖 CSS 实现：bg-clip-text + Tailwind 动画，不新
 
 test("shimmer-sweep keyframes 定义在 timeline.css（规则允许 keyframes）", () => {
 	assert.match(timelineCss, /@keyframes shimmer-sweep/);
+});
+
+test("RespondingIndicator 使用真实阶段短语和分段计时，久等仅作提示", () => {
+	const now = Date.now();
+	const html = renderRespondingIndicator({ phase: "waiting_response", totalStartedAt: now - 40_000, phaseStartedAt: now - 25_000 });
+	assert.match(html, /agent\.loading\.waitingResponse/);
+	assert.match(html, /agent\.loading\.totalElapsed/);
+	assert.match(html, /agent\.loading\.phaseElapsed/);
+	assert.match(html, /agent\.loading\.stallNotice/);
+	assert.match(html, /agent\.loading\.hint\.stallNotice/);
+	assert.match(html, /data-kind="waiting"/);
+
+	const responding = renderRespondingIndicator({ phase: "responding", totalStartedAt: now - 40_000, phaseStartedAt: now - 25_000 });
+	assert.match(responding, /agent\.loading\.responding3/);
+	assert.doesNotMatch(responding, /agent\.loading\.stallNotice/);
+});
+
+test("activity indicator placement covers empty startup, active history, and terminal states", () => {
+	const { resolveActivityIndicatorPlacement } = loadTsCommonJs("src/renderer/src/components/session/timeline/activityIndicatorPlacement.ts");
+	const activity = { phase: "initializing", totalStartedAt: 10, phaseStartedAt: 20 };
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: true, activity, messageCount: 0 }), "empty");
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: true, activity, messageCount: 3 }), "messages");
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: false, cancelling: false, isRuntimeBusy: true, activity, messageCount: 0 }), undefined);
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: true, isRuntimeBusy: true, activity, messageCount: 0 }), undefined);
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, messageCount: 0 }), undefined);
 });
 
 test("RespondingIndicator 使用 beUI ReasoningText（swap）轮播状态短语", () => {

@@ -11,12 +11,13 @@ import { spawn } from "node:child_process";
 import type { AcpToolConfig } from "../../shared/types/acp";
 import type { PiLocator } from "../pi/PiLocator";
 import type { AcpProxyEnvSettings } from "../sessions/sessionProxyPolicy";
-import { AcpConnection } from "./AcpConnection";
+import { AcpConnection, type AcpSessionConnection } from "./AcpConnection";
+import { CodexAppServerConnection } from "../codex/CodexAppServerConnection";
 import { managedProcessEnv } from "../process/managedProcessOwner";
 
 export type AcpSpawnedProcess = {
 	proc: import("node:child_process").ChildProcess;
-	conn: AcpConnection;
+	conn: AcpSessionConnection;
 	/** spawn 失败/被杀的拒绝信号（proc error 事件）；create 的握手期与它 race。 */
 	spawnFailure: Promise<never>;
 };
@@ -40,7 +41,7 @@ export function spawnAcpProcess(tool: AcpToolConfig, cwd: string, deps: AcpProce
 	// 代理只影响新启动的进程（HTTP_PROXY/NO_PROXY 在 spawn 时定格）：
 	// 设置页改完后需重启会话才生效；工具级 env 仍可显式覆盖。
 	// 工具级 env 叠加在基础进程 env 之上；值可能含密钥，绝不进日志。
-	const env = managedProcessEnv({ ...deps.piLocator.createProcessEnv(deps.proxy), ...(tool.env ?? {}) });
+	const env = managedProcessEnv({ ...deps.piLocator.createProcessEnv(deps.proxy, invocation.pathPrefix), ...(tool.env ?? {}) });
 	deps.logger?.info("acp", "Spawning ACP agent", { tool: tool.name, command: invocation.command, args: invocation.args });
 	// ACP 规范:client 透传 stdio 的其余输出(日志走 stderr);windowsHide 对齐全项目惯例。
 	const proc = spawn(invocation.command, invocation.args, { cwd, stdio: ["pipe", "pipe", "pipe"], shell: invocation.shell, env, windowsHide: true });
@@ -48,7 +49,7 @@ export function spawnAcpProcess(tool: AcpToolConfig, cwd: string, deps: AcpProce
 	const spawnFailure = new Promise<never>((_, reject) => {
 		proc.once("error", (error) => reject(error));
 	});
-	const conn = new AcpConnection(proc.stdin, proc.stdout);
+	const conn = tool.protocol === "codex-app-server" ? new CodexAppServerConnection(proc.stdin, proc.stdout) : new AcpConnection(proc.stdin, proc.stdout);
 	proc.on("error", (error) => conn.close(error));
 	proc.stderr?.on("data", (chunk: Buffer) => {
 		// CLI 诊断日志(stderr)只进主进程日志,不上时间线。

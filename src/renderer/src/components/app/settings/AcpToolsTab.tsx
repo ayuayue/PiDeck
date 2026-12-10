@@ -4,7 +4,7 @@ import { ChevronDown, Plus, Trash2 } from "lucide-react";
 import { desktopApi } from "../../../desktopApi";
 import { acpEnabledAtom, acpToolsAtom } from "../../../atoms";
 import { t } from "../../../i18n";
-import type { AcpToolConfig } from "../../../../../shared/types/acp";
+import type { AcpToolConfig, AcpToolProtocol } from "../../../../../shared/types/acp";
 import type { AcpToolPreset } from "../../../../../shared/acpToolPresets";
 import { Switch } from "../../ui-shadcn/switch";
 import { Badge } from "../../ui-shadcn/badge";
@@ -25,7 +25,7 @@ import { AcpPermissionLevelField } from "./AcpPermissionLevelField";
  * 草稿行 = IPC 输入形态:id 空表示新增行,保存时由主进程分配并返回;draftKey 是纯渲染用本地标识(React key/折叠态跟踪),不入盘。
  * permissionLevel 缺省 = 跟随 agent 自己的默认档(不写字段)。
  */
-type AcpToolRow = { draftKey: string; id?: string; name: string; command: string; args: string[]; envText: string; permissionLevel?: AcpPermissionLevel };
+type AcpToolRow = { draftKey: string; id?: string; name: string; command: string; args: string[]; protocol?: AcpToolProtocol; envText: string; permissionLevel?: AcpPermissionLevel };
 
 /** env 序列化:Record → 「KEY=VALUE」每行一条的编辑文本;顺序稳定保证脏标记确定。 */
 function envToText(env: Record<string, string> | undefined): string {
@@ -116,13 +116,13 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 	// 挂载时以 atom 快照为初值;之后只经保存回写,弹窗开关不重复拉 IPC
 	useEffect(() => {
 		if (!hydrated) {
-			setRows(saved.map((tool) => ({ draftKey: makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) })));
+			setRows(saved.map((tool) => ({ draftKey: makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], protocol: tool.protocol, envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) })));
 			setHydrated(true);
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- 一次性初值同步,后续以保存回写为准
 	}, [hydrated]);
 
-	const dirty = useMemo(() => serializeRows(rows) !== serializeRows(saved.map((tool) => ({ id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) }))), [rows, saved]);
+	const dirty = useMemo(() => serializeRows(rows) !== serializeRows(saved.map((tool) => ({ id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], protocol: tool.protocol, envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) }))), [rows, saved]);
 	useEffect(() => {
 		props.onDirtyChange?.(dirty);
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- onDirtyChange 由弹框稳定传入,不参与比较
@@ -160,7 +160,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 	// 预设只是预填草稿行(名称/命令/参数可改),保存仍走统一校验链;同命令同参的行已存在时提示避免重复堆行。
 	const addFromPreset = useCallback(
 		(preset: AcpToolPreset) => {
-			const already = rows.some((row) => row.command === preset.command && row.args.join(" ") === preset.args.join(" "));
+			const already = rows.some((row) => (row.protocol ?? "acp") === (preset.protocol ?? "acp") && row.command === preset.command && row.args.join(" ") === preset.args.join(" "));
 			if (already) {
 				setError(t("acp.presetAlreadyAdded", { name: preset.name }));
 				return;
@@ -168,7 +168,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 			setError(undefined);
 			const draftKey = makeRowKey();
 			// qoder 预设把 bypass 写进了启动参数，档位不重复表达（留空 = 跟随 agent 当前枚举）
-			setRows((current) => [...current, { draftKey, name: preset.name, command: preset.command, args: [...preset.args], envText: "" }]);
+			setRows((current) => [...current, { draftKey, name: preset.name, command: preset.command, args: [...preset.args], protocol: preset.protocol, envText: "" }]);
 			expandKey(draftKey);
 		},
 		[rows, makeRowKey, expandKey],
@@ -199,8 +199,8 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 			}
 			// id 缺省 = 新增行,由主进程分配;返回的规范化表同步回 atom(菜单立即可见)。
 			// draftKey 按位沿用:normalize 保序,收起态不因保存而重置。
-			const normalized = await desktopApi.acp.saveTools(rows.map((row) => ({ id: row.id, name: row.name, command: row.command, args: row.args, env: envFromText(row.envText), permissionLevel: row.permissionLevel })));
-			setRows(normalized.map((tool: AcpToolConfig, index: number) => ({ draftKey: rows[index]?.draftKey ?? makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) })));
+			const normalized = await desktopApi.acp.saveTools(rows.map((row) => ({ id: row.id, name: row.name, command: row.command, args: row.args, protocol: row.protocol, env: envFromText(row.envText), permissionLevel: row.permissionLevel })));
+			setRows(normalized.map((tool: AcpToolConfig, index: number) => ({ draftKey: rows[index]?.draftKey ?? makeRowKey(), id: tool.id, name: tool.name, command: tool.command, args: [...tool.args], protocol: tool.protocol, envText: envToText(tool.env), permissionLevel: resolveAcpToolPermissionLevel(tool) })));
 			setSaved(normalized);
 			return true;
 		} catch (cause) {
@@ -313,8 +313,8 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 });
 
 /** 脏标记投影:参数顺序无关(重排行不算脏),字段稳定序列化即可;入参放宽到字段子集,已存表投影无需补 draftKey。 */
-function serializeRows(rows: Array<Pick<AcpToolRow, "id" | "name" | "command" | "args" | "envText" | "permissionLevel">>): string {
-	return JSON.stringify(rows.map((row) => ({ id: row.id ?? "", name: row.name, command: row.command, args: [...row.args].sort(), envText: row.envText, permissionLevel: row.permissionLevel ?? "" })));
+function serializeRows(rows: Array<Pick<AcpToolRow, "id" | "name" | "command" | "args" | "protocol" | "envText" | "permissionLevel">>): string {
+	return JSON.stringify(rows.map((row) => ({ id: row.id ?? "", name: row.name, command: row.command, args: [...row.args].sort(), protocol: row.protocol ?? "acp", envText: row.envText, permissionLevel: row.permissionLevel ?? "" })));
 }
 
 /**
