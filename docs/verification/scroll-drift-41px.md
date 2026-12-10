@@ -215,3 +215,30 @@ spy: { hasOwn: true, writers: [] }
 
 这一轮没有改动产品代码；上一轮修掉的 72px（`settleScrollAnchor` 叠加）仍生效，
 `timeline-scroll-sweep.spec.ts` 保持 **4 passed / 1 failed**（唯一红 = 41px）。
+
+## 第八轮：41px 的实物抓到了——`TimelineLoadBar` 占位
+
+用逐帧采样 + DOM MutationObserver 对齐，一次补页事务的实际形状是：
+
+```
+8827 +41px  flex items-center ju  st=209  h=3743    // 先插入 41px 的缺口条占位
+8859 +190px DIV                   st=2448 h=5981    // 再插入历史行，scrollTop 跳 +2239
+```
+
+也就是：
+
+- 总高 +2280（41 + 2239）；
+- scrollTop 只 +2239（引擎/浏览器只补了第二段）；
+- **少的 41px 正好是那条 `[data-slot="timeline-load-bar"]` 占位**（`flex h-9 items-center justify-center` 实测 41px 高）。
+
+它插在钉行下方，行级判据（钉行相对视口位置）完全看不见它，所以此前所有「补钉行」的方案都少这 41。
+
+### 针对它试过并撤回的
+
+| 方案 | 结果 |
+| --- | --- |
+| ResizeObserver 回调延后一帧再钉（合并同事务两次变化） | 仍 41px |
+| 按「总高增量 − scrollTop 增量」补足差额（只在 `expanding` 帧） | 仍 41px（未生效，原因未查明：该帧 `expanding` 或 pin 前置闸门可能已提前 return） |
+
+下一步很具体：在差额补足分支上加一行日志，确认那一帧 `expanding / grew / moved` 的实际值，
+判断是「分支没进」还是「进了但被后续覆盖」。这条路径已经有实物证据（41px 的 load bar），不需要再猜。
