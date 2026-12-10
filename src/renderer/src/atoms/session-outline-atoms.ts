@@ -109,6 +109,14 @@ type OutlineEntrySource = {
 };
 const EMPTY_OUTLINE_ITEMS: OutlineItems = [];
 
+/** 按消息 id 去重（保留较新的一份，顺序按首次出现）：history 与窗口重叠时目录才能一轮一项。 */
+function dedupeMessagesById<T extends { id: string }>(messages: T[]): T[] {
+	if (messages.length < 2) return messages;
+	const byId = new Map<string, T>();
+	for (const message of messages) byId.set(message.id, message);
+	return byId.size === messages.length ? messages : [...byId.values()];
+}
+
 function createOutlineItemsAtom(readEntry: (get: Getter) => OutlineEntrySource | undefined) {
 	return atom((get) => {
 		const source = readEntry(get);
@@ -123,7 +131,9 @@ function createOutlineItemsAtom(readEntry: (get: Getter) => OutlineEntrySource |
 			if (cached) return cached;
 		}
 
-		const messages = entry.history ? [...entry.history.messages, ...entry.messages] : entry.messages;
+		// 历史页与当前窗口可能重叠（分页 / 跳转 replace 后同一轮既在 history 也在 messages）：
+		// 按消息 id 去重并保留较新的一份，否则同一轮在目录里算两次、轮次号整体漂移。
+		const messages = entry.history ? dedupeMessagesById([...entry.history.messages, ...entry.messages]) : entry.messages;
 		const items = buildOutline(messages);
 		if (entry.outlineRevision !== undefined) {
 			setSessionOutlineProjection(sessionId, entry.outlineRevision, items);

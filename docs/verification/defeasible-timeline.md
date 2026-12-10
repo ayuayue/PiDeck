@@ -87,3 +87,18 @@ node scripts/bench-timeline-index.mjs 20000
 
 **已知失败（非本轮引入）**：`e2e/agent-flow.spec.ts:208 queued prompt can be discarded` —— 把本轮改动全部
 `git stash` 后在改动前的提交上重新构建，同一用例仍失败。
+
+
+## 7 行为缺陷的候选解释与修复（本轮）
+
+用户可见的缺陷按「原话 → 候选解释 → 判据 → 结论」处理，判据一律是 e2e/单测里的可执行断言。
+
+| 原话（证据） | 候选解释 | 判据 | 结论 |
+| --- | --- | --- | --- |
+| 「没有自动加载，也没有按钮」（截图：时间线中间只有一条「还有未加载的历史」） | H1 缺口自动加载接错方向（接了更新方向的 hasNewerMessages/loadNewerMessages） | 滚到缺口 → 触发一次更早方向补页；`mid-gap-paging` 两条走真滚轮 | H1 IN：改接 `hasMoreMessages` + `loadMoreMessages("scroll")`，`mid-gap-paging` 2/2 |
+| 同上 | H2 缺口条没有动作，只是纯文本 | 缺口条必须是可点按钮（保底），文案复用 `timeline.loadMoreTurns` | H2 IN：`TimelineLoadBar` 传 `onClick`（复用其按钮分支）+ `testId=timeline-gap-load` |
+| 同上 | H3 没有更多可拉时仍显示这条占位 | 无更多页时不渲染该占位 | H3 IN |
+| 「跳转过去上下文不连续」 | H4 跳转只做落位，不补上下文 | 落位后若还有更早历史，自动补一页，且视口保持 | H4 IN：`backfillEarlier` → `loadMoreMessages("backfill")`；`jump-far-unloaded` 1/1、`session-scroll-anchor` 6/6 |
+| 「加载未加载的轮次时页面乱跳」 | H5 插入补偿时机早于 DOM 更新 | 尺寸变化帧按实测补（复用 MessageScroller 几何订阅） | H5 部分成立：`timeline-scroll-sweep` 由 3 失败降到 1-2，仍有 41px 未解 |
+| 「轮次不连续」 | H6 目录拼接 history + messages 未去重，重叠区把同一轮算两次 | 刻度数与轮数同源（`rail-count-match`、`outlineTurnCountParity`） | H6 未验证：现有判据全绿，但缺「433 轮真实会话」的重叠复现样本，不凭猜改代码 |
+
