@@ -179,7 +179,7 @@ test("Antigravity ACP 标记显示独立离线官方 SVG，不随 pi Logo 设置
 	assert.equal(renderLogo(AcpBackendMark, { acpToolId: "agy-tool", className: "size-4" }, store), branded);
 });
 
-test("全部 16 个 ACP 预设均有独立离线官方 SVG（不回退终端图标、品牌互不撞车）", () => {
+test("全部 17 个 ACP 预设均有独立离线官方 SVG（不回退终端图标、品牌互不撞车）", () => {
 	const store = createStore();
 	const normalizedMarks = new Set();
 	for (const preset of ACP_TOOL_PRESETS) {
@@ -190,8 +190,8 @@ test("全部 16 个 ACP 预设均有独立离线官方 SVG（不回退终端图�
 		// useId() 每次调用会生成不同的递增编号，对比不同品牌是否撞车前先归一化 id 与引用。
 		normalizedMarks.add(html.replace(/\bid="[^"]+"/gu, 'id="_"').replace(/url\(#[^)]+\)/gu, "url(#_)"));
 	}
-	// 仅 qoder 与 qoder-cn 共用同一份 Qoder 官方图标，其余 14 项各有独立字形（共 15 份）。
-	assert.equal(normalizedMarks.size, ACP_TOOL_PRESETS.length - 1);
+	// 两组共用官方字形：qoder / qoder-cn 共用 Qoder，codex / codex-app-server 共用 Codex；其余 13 项各自独立（共 15 份）。
+	assert.equal(normalizedMarks.size, ACP_TOOL_PRESETS.length - 2);
 });
 
 test("含渐变/遮罩的 ACP 品牌标并发渲染时 ID 互不冲突（useId 隔离）", () => {

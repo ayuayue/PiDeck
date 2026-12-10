@@ -16,6 +16,8 @@ const entryPath = "src/renderer/src/atoms/session-atoms.ts";
  */
 const domainPaths = [
 	"src/renderer/src/atoms/session-atoms-types.ts",
+	"src/renderer/src/atoms/sessionRuntimeEquality.ts", // 运行态视图相等判据（2027-02 拆出）。
+	"src/shared/agentActivity.ts", // 活动文案派生的纯函数（atoms 直接读）。
 	"src/renderer/src/atoms/session-cache-policy.ts",
 	"src/renderer/src/atoms/session-message-cache-atoms.ts",
 	"src/renderer/src/atoms/session-history-atoms.ts",

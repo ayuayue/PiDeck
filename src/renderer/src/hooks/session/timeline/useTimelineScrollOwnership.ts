@@ -62,6 +62,11 @@ export interface TimelineScrollOwnership {
 	pinBrowseRow: () => void;
 	/** 标记「这一帧刚插入过内容」：钉行可能已被虚拟器回收，此时按容器高度差补偿一次。 */
 	markViewportInsert: () => void;
+	/**
+	 * 「这一帧内容几何变了」（ResizeObserver / scroll）：复用 MessageScroller 的几何订阅，
+	 * 让补偿发生在 DOM 已更新的那一帧，而不是早一帧量到旧位置。
+	 */
+	notifyGeometryChange: () => void;
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
 }
 
@@ -198,6 +203,11 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	const pinRowDocTopRef = useRef<number | null>(null);
 	/** 当前钉住的行是否被测到过：区分「虚拟器回收」与「永远挂不出来」。 */
 	const pinRowSeenRef = useRef(false);
+	/**
+	 * 插入前的可见行文档坐标：钉行被虚拟器回收时，按这条行的真实位移补偿。
+	 * 为什么不用高度差：顶部插入的同时下方可能正在裁剪，scrollHeight 净增量会比可见行实际位移小。
+	 */
+	const insertRowAnchorRef = useRef<{ id: string; docTop: number } | null>(null);
 	/** 上面两个状态属于哪一行：换行就重置。 */
 	const pinRowIdRef = useRef<string | null>(null);
 	const pinBrowseRow = useCallback(() => {
@@ -229,7 +239,11 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 用户连续上滚期间：新补进来的历史必须从视口上方进入。保位会把这整段内容顶到
 		// 视口上方，真机上表现为「滚上去又跳回来」（3000px 输入只前进 1460px，其中一帧 +1595px）。
 		// 用户向下滚或回底后立即恢复保位；跳转/搜索/按钮补页仍然保位。
-		if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
+		const geometryTick = geometryTickRef.current;
+		geometryTickRef.current = false;
+		if (autoScrollRef.current || sendScrollRef.current.isAnimating) return;
+		// 用户上滚期间不整段早退：尺寸变化的那一帧必须按实测补，否则正在读的行会被推走。
+		if (skipBrowsePinRef.current && !geometryTick) return;
 		const pin = browsePinRef.current;
 		const timeline = timelineRef.current;
 		if (!pin || !timeline) return;
@@ -261,6 +275,8 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		}
 		pinFallbackHeightRef.current = nextHeight;
 		pinRowSeenRef.current = true;
+		// 钉行仍可见：锚点补偿不再需要，避免下一帧拿旧坐标重复补一次。
+		insertRowAnchorRef.current = null;
 		if (
 			!shouldCompensateBrowsePin({
 				following: autoScrollRef.current,
@@ -278,6 +294,8 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		const prevDocTop = pinRowDocTopRef.current;
 		pinRowDocTopRef.current = rowDocTop;
 		if (
+			// 插入帧（expanding）：这一帧的位移是插入造成的，必须补；只有非插入帧才判「用户滚过」。
+			!expanding &&
 			isStaleBrowsePin({
 				driftPx: currentTop - pin.expectedViewportTop,
 				rowDocShiftPx: prevDocTop === null ? null : rowDocTop - prevDocTop,
@@ -416,11 +434,32 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[],
 	);
 
+	/**
+	 * 尺寸变化帧：几何订阅方（MessageScroller geometry）在内容高度/位置变化时置位。
+	 * 只允许这一帧越过「用户上滚就不补」的早退——此刻 DOM 已更新，实测补偿不会多推。
+	 */
+	const geometryTickRef = useRef(false);
+	const notifyGeometryChange = useCallback(() => {
+		geometryTickRef.current = true;
+	}, []);
 	const markViewportInsert = useCallback(() => {
 		// 插入（补页/扩窗）当帧：钉行可能已被虚拟器回收，measure 拿不到位置。
 		// 置上 insert 标记，pinBrowseRow 的 fallback 分支才会按容器高度差补一次 ——
 		// 否则那一帧没人补，可见行先掉一页高度再被下一帧补回来（实测 120px 台阶）。
 		expandInsertedRef.current = true;
+		// 钉行可能已被虚拟器回收：先记下一条可见行的文档坐标，插入后按它的真实位移精确补。
+		const timeline = timelineRef.current;
+		if (timeline && insertRowAnchorRef.current === null) {
+			const box = timeline.getBoundingClientRect();
+			for (const row of timeline.querySelectorAll<HTMLElement>("[data-message-id]")) {
+				const rect = row.getBoundingClientRect();
+				if (rect.bottom <= box.top || rect.top >= box.bottom) continue;
+				const id = row.dataset.messageId;
+				if (!id) continue;
+				insertRowAnchorRef.current = { id, docTop: rect.top - box.top + timeline.scrollTop };
+				break;
+			}
+		}
 	}, []);
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, setAutoScrollFromScroller };
+	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller };
 }

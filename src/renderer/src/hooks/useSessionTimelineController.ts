@@ -589,7 +589,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, []);
 
 	// ── 滚动所有权（子 hook：回底 / 顶部插入钉行 / 引擎跟底上报 / 发送置顶）──
-	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, setAutoScrollFromScroller } = useTimelineScrollOwnership({
+	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller } = useTimelineScrollOwnership({
 		ownerKey,
 		ownerKeyRef,
 		timelineRef,
@@ -1018,6 +1018,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		markProgrammaticScroll,
 		pinViewportAfterPrepend,
 		pinBrowseRow,
+		notifyGeometryChange,
 		jumpToMessage,
 		scrollToBottom,
 		scrollTimelineBy,

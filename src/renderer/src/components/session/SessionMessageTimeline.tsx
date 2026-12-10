@@ -1,7 +1,7 @@
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
 import { useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ComponentProps, ReactNode, Ref, RefObject } from "react";
 import type { ChatMessage, ImageContent } from "../../../../shared/types";
@@ -42,6 +42,7 @@ import { SessionStartSurface } from "./SessionStartSurface";
 import { NotifyMessageCard, shouldRenderNotifyCard } from "./NotifyMessageCard";
 import { ExtensionEntryCard } from "./ExtensionEntryCard";
 import { MessageScroller } from "../agents/message-scroller";
+import { MessageScrollerGeometryContext } from "../agents/message-scroller-context";
 import { askEchoBySessionIdAtomFamily } from "../../atoms/ask-echo-atoms";
 import { injectAskEchoMessage } from "../../utils/askUi";
 import { resolveFreshTailIds } from "../../lib/pinTurnScroll";
@@ -110,6 +111,17 @@ export type SessionMessageTimelineProps = TimelineInteractionProps & {
 	controller: SessionTimelineController;
 	timelineRef?: RefObject<HTMLElement | null>;
 };
+
+/**
+ * 复用 MessageScroller 已有的几何订阅（ResizeObserver 观察滚动容器与内容）：
+ * 内容高度/位置一变就通知 controller，让钉行补偿在 DOM 已更新的这一帧量取。
+ * 不自己再造 ResizeObserver，避免两套观察器互相打断。
+ */
+function TimelineGeometryBridge({ onChange }: { onChange: () => void }) {
+	const geometry = useContext(MessageScrollerGeometryContext);
+	useEffect(() => geometry?.subscribeGeometry(onChange), [geometry, onChange]);
+	return null;
+}
 
 export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const sessionId = props.sessionId;
@@ -944,6 +956,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			}}
 		>
 
+			<TimelineGeometryBridge onChange={controller.notifyGeometryChange} />
 			{controller.hasNewerMessages && (
 				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
 					{t("timeline.loadNewer")}
@@ -968,7 +981,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					</p>
 				</div>
 			)}
-
 
 			{isConversationLoading && (
 				<div className="history-loading">
