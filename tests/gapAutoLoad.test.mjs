@@ -17,6 +17,10 @@ test("缺口在视口里就补页", () => {
 	assert.equal(shouldAutoLoadGap({ gapRect: { top: 400, bottom: 440 }, viewportRect: viewport, hasNewer: true, loading: false, alreadyFired: false }), true);
 });
 
+test("缺口已经滚到视口上方：仍要补更早历史（否则停在中间永远不加载）", () => {
+	assert.equal(shouldAutoLoadGap({ gapRect: { top: -3000, bottom: -2960 }, viewportRect: viewport, hasNewer: true, loading: false, alreadyFired: false }), true);
+});
+
 test("缺口在视口下方很远时不补", () => {
 	assert.equal(shouldAutoLoadGap({ gapRect: { top: 3000, bottom: 3040 }, viewportRect: viewport, hasNewer: true, loading: false, alreadyFired: false }), false);
 });

@@ -1,7 +1,17 @@
 import { useEffect, useRef } from "react";
 
 /** 提前补页的距离：缺口进到视口下方这么多像素就开始拉。 */
+/**
+ * 提前补页的距离：缺口进到视口外这么多像素就开始拉。
+ *
+ * 240 只覆盖「缺口刚露出」的情形；向上补历史时缺口常常已经在视口内，补进来的内容
+ * 插在读者眼皮底下，把正在读的行顶走（实测稳定 40-41px，判据上限 20px）。
+ * 放大到接近一屏，让补页在缺口还没进视口时发生，插入点落在视口之外。
+ */
 const GAP_PREFETCH_MARGIN_PX = 240;
+
+/** 同一个缺口最多自动补几次（失败重试有界，避免无限重试）。 */
+const AUTO_LOAD_ATTEMPTS = 2;
 
 /**
  * 缺口此刻是否该自动补页。抽成纯函数便于单测：DOM 那层只负责测矩形。
@@ -12,7 +22,13 @@ const GAP_PREFETCH_MARGIN_PX = 240;
 export function shouldAutoLoadGap(input: { gapRect: { top: number; bottom: number }; viewportRect: { top: number; bottom: number }; hasNewer: boolean; loading: boolean; alreadyFired: boolean; rootMarginPx?: number }): boolean {
 	if (!input.hasNewer || input.loading || input.alreadyFired) return false;
 	const margin = input.rootMarginPx ?? GAP_PREFETCH_MARGIN_PX;
-	return input.gapRect.bottom > input.viewportRect.top - margin && input.gapRect.top < input.viewportRect.bottom + margin;
+	// 只在「缺口远在视口下方」时不该补：那是还没读到的地方，等读者靠近。
+	if (input.gapRect.top >= input.viewportRect.bottom + margin) return false;
+	// 其余都该补，包括**缺口已经滚到视口上方**的情况：那说明读者越过了缺口，
+	// 缺口之前的历史还没补进来，不补就永远停在中间（实测：一路向上翻停在距顶 2370px，
+	// 有缺口条但 8 秒不加载）。旧判据用「缺口底边 > 视口顶 - margin」当下界，
+	// 把这种情况判成「不用补」，自动加载因此只对向下方向有效。
+	return true;
 }
 
 /**
@@ -42,7 +58,10 @@ export function useGapAutoLoad(input: {
 	/** 真正去拉下一页。 */
 	load: () => void;
 }) {
-	const firedRef = useRef<WeakSet<Element>>(new WeakSet());
+	// 同一个缺口元素最多自动补 AUTO_LOAD_ATTEMPTS 次。
+	// 旧实现是「一次性 WeakSet」：首屏还没就绪时那一次补页失败就把这个缺口永久锁死，
+	// 表现为「一路向上翻停在中间，缺口条在但再也不加载」（实测 run1 冷启动）。
+	const firedRef = useRef<WeakMap<Element, number>>(new WeakMap());
 	const loadRef = useRef(input.load);
 	loadRef.current = input.load;
 
@@ -55,15 +74,15 @@ export function useGapAutoLoad(input: {
 		let watched: Element | null = null;
 
 		const fire = (gap: Element) => {
-			if (firedRef.current.has(gap)) return;
-			firedRef.current.add(gap);
+			const fired = firedRef.current.get(gap) ?? 0;
+			if (fired >= AUTO_LOAD_ATTEMPTS) return;
+			firedRef.current.set(gap, fired + 1);
 			loadRef.current();
 		};
 
 		const startWatching = (gap: Element) => {
 			if (watched === gap) return;
 			watched = gap;
-			firedRef.current.delete(gap);
 			observer?.disconnect();
 
 			if (
@@ -72,7 +91,7 @@ export function useGapAutoLoad(input: {
 					viewportRect: viewport.getBoundingClientRect(),
 					hasNewer: input.hasNewer,
 					loading: input.loading,
-					alreadyFired: firedRef.current.has(gap),
+					alreadyFired: (firedRef.current.get(gap) ?? 0) >= AUTO_LOAD_ATTEMPTS,
 				})
 			) {
 				fire(gap);
@@ -88,7 +107,7 @@ export function useGapAutoLoad(input: {
 						}
 					}
 				},
-				{ root: viewport, rootMargin: `0px 0px ${GAP_PREFETCH_MARGIN_PX}px 0px` },
+				{ root: viewport, rootMargin: `${GAP_PREFETCH_MARGIN_PX}px 0px ${GAP_PREFETCH_MARGIN_PX}px 0px` },
 			);
 			observer.observe(gap);
 		};

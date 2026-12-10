@@ -184,7 +184,20 @@ test("从最上面一路翻到最下面：自动补页，视角平滑跟随", as
 	await sessionButton.click();
 	const timeline = window.locator(".message-timeline").first();
 	await expect(timeline).toBeVisible({ timeout: 60_000 });
-	await window.waitForTimeout(1500);
+	// 等首屏历史真的落地：固定 sleep 在冷启动（首次运行、磁盘缓存冷）时不够，
+	// 实测首轮会带着未就绪的窗口一路滚，最后停在中间报「翻不到顶」。
+	// 判据：视口总高在一段时间内不再变化，且已经有内容。
+	await expect
+		.poll(
+			async () => {
+				const a = await geometry(timeline);
+				await window.waitForTimeout(400);
+				const b = await geometry(timeline);
+				return Math.abs(a.height - b.height) < 4 && b.height > b.view * 1.5;
+			},
+			{ timeout: 30_000, intervals: [200] },
+		)
+		.toBe(true);
 
 	// 先到最上面：这一路是向上补页，可到达第一问。
 	await timeline.evaluate((node) => {
@@ -196,16 +209,30 @@ test("从最上面一路翻到最下面：自动补页，视角平滑跟随", as
 	let reachTop = false;
 	let previousTop = Number.POSITIVE_INFINITY;
 	let previousHeight = 0;
+	// 补页是异步的：一帧里 scrollTop 不再下降、高度也没变，可能只是「还在加载」。
+	// 旧判据一步不增就早退，实测会把「加载慢」误判成「到顶」（reach=false top=2395）。
+	// 现在要求连续多次、每次都额外给加载时间，仍无进展才算真的到顶。
+	let stall = 0;
 	for (let step = 0; step < 400; step += 1) {
 		const now = await geometry(timeline);
 		if (now.top <= now.view) {
 			reachTop = true;
 			break;
 		}
-		if (process.env.PIDECK_TRACE_SCROLL === "1") console.log("[step] " + step + " top=" + Math.round(now.top) + " h=" + Math.round(now.height) + " prev=" + Math.round(previousTop));
+		if (process.env.PIDECK_TRACE_SCROLL === "1") console.log("[step] " + step + " top=" + Math.round(now.top) + " h=" + Math.round(now.height) + " prev=" + Math.round(previousTop) + " stall=" + stall);
 		// 补页会在顶部插入历史，scrollTop 因此被推高——那不是「翻不上去」。
 		// 只有「没在补页 且 scrollTop 不再下降」才算真的到顶。
-		if (step > 0 && now.top >= previousTop && now.height <= previousHeight + 4) break;
+		const grew = now.height > previousHeight + 4;
+		if (step > 0 && !grew && now.top >= previousTop - 1) {
+			// 还有缺口条 = 仍有未加载历史：这不是到顶，是加载没回来，继续等。
+			// 没有缺口条且无进展，才是真的停在顶端（或真的卡住，交给下面断言报出来）。
+			const hasLoadBar = (await timeline.locator('[data-slot="timeline-load-bar"]').count()) > 0;
+			stall += 1;
+			if (!hasLoadBar || stall >= 20) break;
+			await window.waitForTimeout(400);
+			continue;
+		}
+		stall = 0;
 		previousTop = now.top;
 		previousHeight = now.height;
 		await timeline.evaluate((node) => {
