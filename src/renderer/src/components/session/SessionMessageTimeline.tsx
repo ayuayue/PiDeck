@@ -954,11 +954,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onScroll: controller.handleTimelineScroll,
 			}}
 		>
-			{controller.hasNewerMessages && (
-				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
-					{t("timeline.loadNewer")}
-				</Button>
-			)}
 			{isLoadingMoreMessages && (
 				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
 					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
@@ -1108,6 +1103,11 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 			{/* 发送定位垫片：让长历史下的新消息即使尚未有足够自然内容，也能平滑到视口顶部。 */}
 			<div aria-hidden="true" data-send-scroll-spacer="true" className="shrink-0" />
+			{controller.hasNewerMessages && (
+				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
+					{t("timeline.loadNewer")}
+				</Button>
+			)}
 
 			{multiSelectOpen && <MultiSelectModal renderedRuns={reconciledRuns} onClose={() => setMultiSelectOpen(false)} onCopy={copySelectedMessages} />}
 

@@ -43,6 +43,7 @@ export type SessionDisplayPagingHost = {
 };
 
 export class SessionDisplayPaging {
+	private static readonly MAX_FORWARD_PAGE_BYTES = 4 * 1024 * 1024;
 	/** 轮次分页预取缓存上限（页数）。 */
 	private static readonly PREFETCH_CACHE_LIMIT = 2;
 	/**
@@ -243,8 +244,16 @@ export class SessionDisplayPaging {
 			if (start === undefined) return { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			const turnStarts = collectTurnStartIndices(index.activeMessageEntries, total).filter((position) => position > start);
-			const end = turnStarts[Math.min(turnStarts.length, boundedTurnCount - 1)] ?? total;
-			return this.readTurnPageAfterCore(index, agentId, start, Math.max(start + 1, end), options.entryRendererTypes ?? []);
+			const turnEnd = turnStarts[Math.min(turnStarts.length, boundedTurnCount - 1)] ?? total;
+			const entryEnd = Math.min(turnEnd, start + this.host.maxPageWindowEntries);
+			let end = start + 1;
+			let bytes = index.activeMessageEntries[start].byteLength;
+			while (end < entryEnd) {
+				bytes += index.activeMessageEntries[end].byteLength;
+				if (bytes > SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) break;
+				end += 1;
+			}
+			return this.readTurnPageAfterCore(index, agentId, start, end, options.entryRendererTypes ?? []);
 		}
 		// 包含锚点的跳转保留完整目标轮次，使提问和回答一起返回。
 		const jumpTurnEnd = options?.includeBeforeEntry && targetPosition !== undefined ? (collectTurnStartIndices(index.activeMessageEntries, total).find((position) => position > targetPosition) ?? total) : undefined;

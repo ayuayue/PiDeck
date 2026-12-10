@@ -59,7 +59,7 @@ export interface TimelineScrollOwnership {
 	scrollTimelineBy: (deltaY: number) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
 	captureBrowsePin: (freeze: boolean) => void;
-	pinBrowseRow: () => void;
+	pinBrowseRow: (direction?: "newer") => void;
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
 }
 
@@ -189,54 +189,65 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * 浏览态钉行：上方长高后把冻住的那一轮拉回 expectedViewportTop。
 	 * 必须走 restoreAt。人手滚动不走这里（只更新 expected，见 handleTimelineScroll）。
 	 */
-	const pinBrowseRow = useCallback(() => {
-		// 消费式读取放在最前面：本函数任何一条出口都算结算了这一帧的插入标记。
-		// 标记由 consumeExpandBatch 每帧置 true（只要有 pending），所以这里清掉不会
-		// 永久丢信号 —— 下一帧还在扩窗就会重新置上。
-		// 清在出口之外是必须的：只清某几条分支，正常路径（扩窗帧最常见）和
-		// skip/autoScroll 提前 return 都会把 true 留到下一帧，那一帧若因 Markdown 异步
-		// 长高把钉行挤出虚拟区，就会把「内容自己长高」误判成「正在扩窗插入」并补一次。
-		// 贴底（autoScroll）与 skip 本来就不该补偿，清标记正是结算这件事的写法。
-		const expanding = expandInsertedRef.current;
-		expandInsertedRef.current = false;
-		if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
-		const pin = browsePinRef.current;
-		const timeline = timelineRef.current;
-		if (!pin || !timeline) return;
-		const currentTop = measurePinnedRowTop(timeline, pin.messageId);
-		const nextHeight = timeline.scrollHeight;
-		// 钉行不在 DOM（虚拟区外的行不渲染，扩窗分帧期间常见）：按容器高度差兜底。
-		// 必须放在 shouldCompensateBrowsePin 之前 —— 它在 currentViewportTop === null
-		// 时返回 false（browsePin.ts:shouldCompensateBrowsePin），放在后面就是死代码。
-		if (currentTop === null) {
-			const delta = resolvePinnedRowFallback({
-				expanding,
-				previousHeight: pinFallbackHeightRef.current,
-				nextHeight,
-				viewportHeight: timeline.clientHeight,
-			});
-			// 更新点必须在所有出口之前，否则 shouldCompensate 早退后高度基准停在很早的值，
-			// 下一次 null 会把已经补过的量再补一遍。
+	const pinBrowseRow = useCallback(
+		(direction?: "newer") => {
+			// 消费式读取放在最前面：本函数任何一条出口都算结算了这一帧的插入标记。
+			// 标记由 consumeExpandBatch 每帧置 true（只要有 pending），所以这里清掉不会
+			// 永久丢信号 —— 下一帧还在扩窗就会重新置上。
+			// 清在出口之外是必须的：只清某几条分支，正常路径（扩窗帧最常见）和
+			// skip/autoScroll 提前 return 都会把 true 留到下一帧，那一帧若因 Markdown 异步
+			// 长高把钉行挤出虚拟区，就会把「内容自己长高」误判成「正在扩窗插入」并补一次。
+			// 贴底（autoScroll）与 skip 本来就不该补偿，清标记正是结算这件事的写法。
+			const expanding = expandInsertedRef.current;
+			expandInsertedRef.current = false;
+			if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
+			const pin = browsePinRef.current;
+			const timeline = timelineRef.current;
+			if (!timeline) return;
+			const currentTop = pin ? measurePinnedRowTop(timeline, pin.messageId) : null;
+			if (direction === "newer" && currentTop === null) {
+				pinViewportAfterPrepend(0);
+				browsePinRef.current = findBrowsePin(timeline);
+				browsePinFrozenRef.current = browsePinRef.current !== null;
+				pinFallbackHeightRef.current = timeline.scrollHeight;
+				return;
+			}
+			if (!pin) return;
+			const nextHeight = timeline.scrollHeight;
+			// 钉行不在 DOM（虚拟区外的行不渲染，扩窗分帧期间常见）：按容器高度差兜底。
+			// 必须放在 shouldCompensateBrowsePin 之前 —— 它在 currentViewportTop === null
+			// 时返回 false（browsePin.ts:shouldCompensateBrowsePin），放在后面就是死代码。
+			if (currentTop === null) {
+				const delta = resolvePinnedRowFallback({
+					expanding,
+					previousHeight: pinFallbackHeightRef.current,
+					nextHeight,
+					viewportHeight: timeline.clientHeight,
+				});
+				// 更新点必须在所有出口之前，否则 shouldCompensate 早退后高度基准停在很早的值，
+				// 下一次 null 会把已经补过的量再补一遍。
+				pinFallbackHeightRef.current = nextHeight;
+				if (delta !== null) pinViewportAfterPrepend(timeline.scrollTop + delta);
+				return;
+			}
 			pinFallbackHeightRef.current = nextHeight;
-			if (delta !== null) pinViewportAfterPrepend(timeline.scrollTop + delta);
-			return;
-		}
-		pinFallbackHeightRef.current = nextHeight;
-		if (
-			!shouldCompensateBrowsePin({
-				following: autoScrollRef.current,
-				currentViewportTop: currentTop,
-				expectedViewportTop: pin.expectedViewportTop,
-			})
-		) {
-			return;
-		}
-		pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, pin.expectedViewportTop));
-		const after = measurePinnedRowTop(timeline, pin.messageId);
-		if (after !== null) {
-			browsePinRef.current = { messageId: pin.messageId, expectedViewportTop: after };
-		}
-	}, [pinViewportAfterPrepend]);
+			if (
+				!shouldCompensateBrowsePin({
+					following: autoScrollRef.current,
+					currentViewportTop: currentTop,
+					expectedViewportTop: pin.expectedViewportTop,
+				})
+			) {
+				return;
+			}
+			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, pin.expectedViewportTop));
+			const after = measurePinnedRowTop(timeline, pin.messageId);
+			if (after !== null) {
+				browsePinRef.current = { messageId: pin.messageId, expectedViewportTop: after };
+			}
+		},
+		[pinViewportAfterPrepend],
+	);
 
 	const setAutoScrollFromScroller = useCallback(
 		(following: boolean, userRelock = false) => {

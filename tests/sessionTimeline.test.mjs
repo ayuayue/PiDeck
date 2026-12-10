@@ -7,6 +7,7 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { sessionTimelineControllerSource as source } from "./helpers/sessionTimelineControllerSources.mjs";
 
 const visibleRowsSource = readFileSync("src/renderer/src/hooks/timeline/useVisibleTimelineRows.ts", "utf8");
+const scrollOwnershipSource = readFileSync("src/renderer/src/hooks/session/timeline/useTimelineScrollOwnership.ts", "utf8");
 
 /**
  * 时间线控制器模块图。
@@ -179,7 +180,7 @@ test("prepend scroll compensation is skipped while following bottom and pins the
 	// 贴底引擎负责生长补偿，迟到分页也不得把刚回底的视口重新插页；
 	// 滚动翻页钉正在看的那一轮（pinBrowseRow），禁止按整页 scrollHeight 差写原生 scrollTop。
 	// 过期页可以写入缓存，但不得恢复上一会话的视口。
-	assert.match(source, /if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) \{\n\s*loadMoreAnchorRef\.current = undefined;\n\s*return;\n\s*\}/);
+	assert.match(source, /loadMoreAnchorRef\.current = undefined;\n\s*if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) return;/);
 	assert.doesNotMatch(source, /endPrependSolid/);
 	assert.match(source, /if \(anchor\.value\.preserveAtTop\) \{\n\s*pinBrowseRow\(\);/);
 	assert.doesNotMatch(source, /timeline\.scrollTop = nextScrollTop/);
@@ -205,7 +206,7 @@ test("prepend pin uses restoreAt so ResizeObserver cannot re-lock to the bottom"
 test("history expand pins the visible turn row instead of container height delta", () => {
 	// 上滑跳到更早 1~2 轮的根因：整页 scrollHeight 差把后排版也算进去，且只补一次。
 	assert.match(source, /browsePinScrollTop\(timeline\.scrollTop, currentTop, pin\.expectedViewportTop\)/);
-	assert.match(source, /const pinBrowseRow = useCallback\(\(\) => \{/);
+	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "newer"\) =>/);
 	assert.match(source, /new ResizeObserver\(\(\) => \{/);
 	assert.match(source, /browsePinFrozenRef/);
 	assert.doesNotMatch(source, /restoreTimelineAnchor\(timeline\.scrollTop, heightDelta\)/);
@@ -228,7 +229,7 @@ test("auto history load consumes engine intent without a competing scroll listen
 	// 普通 scroll 仅保存锚点，resize/clamp/动画不能凭 scrollTop 变化取得扩窗权限。
 	assert.match(source, /const setUserScrollIntent = useCallback/);
 	assert.match(source, /if \(intent !== "up"\) \{/);
-	assert.match(source, /nextAfterEntryId[\s\S]*loadNewerMessages\(\)/);
+	assert.match(source, /hasNewerPages && !loadMoreError && isTimelineAtBottom\(timeline\.scrollTop, timeline\.scrollHeight, timeline\.clientHeight\)\) loadNewerMessages\(\)/);
 	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
 	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
 	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);
