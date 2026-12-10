@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 552c34270b261e0309a1919b7f2cf569d72139003cc86ddc163826b16b04dbd0（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 74699bc75ed7170a2fbc9c28ed07666043e4e7d0af8a6ef0ebd3ec4e95d4de6c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6599,9 +6599,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agent.loading.activating": "正在準備會話",
 	"agent.loading.startingProcess": "正在啟動 Agent 程序",
 	"agent.loading.initializing": "程序已啟動，正在完成握手",
-	"agent.loading.processingRequest": "Pi 已接收請求，正在準備模型呼叫",
-	"agent.loading.waitingResponse": "模型請求已發出，正在等待服務響應",
-	"agent.loading.waitingOutput": "模型已響應，正在處理結果",
+	"agent.loading.processingRequest": "請求已接收，正在準備傳送給 Agent",
+	"agent.loading.waitingResponse": "請求已發給 Agent，正在等待響應",
+	"agent.loading.waitingOutput": "Agent 已返回響應，正在處理結果",
 	"agent.loading.executing1": "執行工具",
 	"agent.loading.executing2": "讀取檔案",
 	"agent.loading.executing3": "應用改動",

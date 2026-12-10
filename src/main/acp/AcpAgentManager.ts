@@ -169,6 +169,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 				isTracked: (tabId) => this.runtimes.has(tabId),
 				emit: (channel, payload) => this.emit(channel, payload),
 				emitRuntimeState: (agentId) => this.emitRuntimeState(agentId),
+				setActivity: (runtime, phase) => this.lifecycle.setActivity(runtime, phase),
 				onTitleChanged: deps.onTitleChanged,
 				onConfigOptionsChanged: deps.onConfigOptionsChanged,
 				imageStore: deps.imageStore,
@@ -184,6 +185,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			logger: deps.logger,
 		});
 		this.lifecycle = new AcpRuntimeLifecycle({
+			ownsRuntime: (runtime) => this.runtimes.get(runtime.tab.id) === runtime,
 			killProcess: (runtime) => this.killProcess(runtime),
 			recreatePermissions: (runtime, conn) => {
 				runtime.permissions = this.acpPolicy.permissionRequests(runtime.tab.id, conn);
@@ -326,7 +328,6 @@ export class AcpAgentManager implements SessionAgentGateway {
 			permissions: this.acpPolicy.permissionRequests(agentId, conn),
 		});
 		this.runtimes.set(agentId, runtime);
-		this.emit(agentEventTags.agentsState, this.list());
 		// CLI 诊断输出（stderr）留一份尾部：限流/登录失败常常只打在这里，空白回合时要随
 		// 拒收结果带进 UI，否则用户只看到「无输出」的概括（主进程日志另有全量记录）。
 		runtime.proc?.stderr?.on("data", (chunk: Buffer) => pushStderrTail(runtime, chunk.toString("utf8")));
@@ -375,7 +376,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		this.notifiedAskAgents.delete(input.agentId);
 		runtime.status = "running";
 		runtime.tab.status = "running";
-		this.emit(agentEventTags.agentsState, this.list());
+		this.lifecycle.setActivity(runtime, "processing_request", true);
 		this.emitRuntimeState(input.agentId);
 		// 先 flush 用户气泡再走物化链:base64→ref 可能慢,不等它,渲染层立即看到本条消息;
 		// 物化完成后下一次 flush 把快照里的 base64 换成 ref(内存形态不违反「base64 不进存储」契约)。
@@ -403,6 +404,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			// 就重发同一个 session/prompt（判定/退避口径见 acpTurnRetry.ts）。
 			// 已有产出绝不重发：重复的 JSON-RPC 请求可能让 agent 重复执行工具/写文件。
 			for (;;) {
+				if (retryAttempts > 0) this.lifecycle.setActivity(runtime, "processing_request");
 				// 每次迭代都重读连接：断线重连后 runtime.conn 已换成新对象，捕获旧值等于往死连接发。
 				const attemptConn = runtime.conn;
 				if (!attemptConn || attemptConn.isClosed()) throw new Error("ACP connection closed before prompt dispatch");
@@ -419,6 +421,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 				// 重试的每次派发都重新布防：上一轮失败后 clearTurnTimers 已撤掉旧定时器。
 				if (retryAttempts > 0) this.turnWatchdog.armStallWatchdog(runtime);
 				try {
+					this.lifecycle.setActivity(runtime, "waiting_response");
 					const result = (await attemptConn.request("session/prompt", { sessionId: runtime.acpSessionId, prompt }, turnTimeoutMs, (refresh) => {
 						runtime.turnDeadlineRefresh = refresh;
 					})) as AcpSessionPromptResult;
@@ -438,6 +441,10 @@ export class AcpAgentManager implements SessionAgentGateway {
 						retryAttempts += 1;
 						const delayMs = Math.min(retrySettings.baseDelayMs * 2 ** (retryAttempts - 1), retrySettings.maxDelayMs);
 						this.turnWatchdog.clearTurnTimers(runtime);
+						runtime.turnActive = true;
+						runtime.status = "running";
+						runtime.tab.status = "running";
+						this.lifecycle.setActivity(runtime, "retrying");
 						runtime.projection = upsertAcpRetryStatus(runtime.projection, {
 							agentId: runtime.tab.id,
 							status: "running",
@@ -483,7 +490,6 @@ export class AcpAgentManager implements SessionAgentGateway {
 						runtime.status = "running";
 						runtime.tab.status = "running";
 						this.updates.flushMessages(runtime, true);
-						this.emit(agentEventTags.agentsState, this.list());
 						this.emitRuntimeState(input.agentId);
 						continue;
 					}
@@ -501,6 +507,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 					if (!decision.retry) throw error;
 					retryAttempts = decision.attempt;
 					this.turnWatchdog.clearTurnTimers(runtime);
+					this.lifecycle.setActivity(runtime, "retrying");
 					// 同一张卡原地推进（与 pi/DSH 同形），保持 running：退避期间不显示空闲，停止按钮仍有效。
 					runtime.projection = upsertAcpRetryStatus(runtime.projection, {
 						agentId: runtime.tab.id,
@@ -561,6 +568,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			if (!runtime.cancelling) runtime.projection = rollbackAcpUserPrompt(runtime.projection, seededIndex);
 			runtime.projection = settleAcpTurn(runtime.projection, runtime.cancelling ? "cancelled" : "error");
 			runtime.turnActive = false;
+			this.lifecycle.clearActivity(runtime);
 			runtime.permissions.cancelAll();
 			runtime.inFlightToolCalls.clear();
 			// 请求超时 ≠ agent 侧回合结束:agent 仍在跑旧回合,后续 session/prompt 会一直
@@ -599,6 +607,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			return { accepted: false, error: message, delivery: hasOutput || error instanceof AcpTimeoutError ? "unknown" : "rejected", ...(descriptor ?? {}) };
 		}
 		runtime.turnActive = false;
+		this.lifecycle.clearActivity(runtime);
 		runtime.permissions.cancelAll();
 		runtime.inFlightToolCalls.clear();
 		if (runtime.status === "running") {
@@ -731,7 +740,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		if (!runtime.conn || runtime.conn.isClosed() || !runtime.turnActive) {
 			// 回合已结算（结论早就出完）或连接已死，但渲染层可能因迟到的 status 事件仍显示运行中；
 			// 停止按钮必须是一个有效收口动作，静默 no-op 会表现成「点停止没反应」。
-			this.correctStaleRunningStatus(agentId, runtime);
+			this.lifecycle.correctStaleRunningStatus(runtime);
 			return;
 		}
 		if (runtime.cancelling) {
@@ -751,20 +760,6 @@ export class AcpAgentManager implements SessionAgentGateway {
 		this.turnWatchdog.scheduleAbortEscalation(runtime, "abort_no_response");
 	}
 
-	/**
-	 * 收口渲染层可能残留的 running/starting：只在本端已确定没有活动回合时调用。
-	 * conn 还在 → 推 idle；连接已死 → 推 error（与 closed handler 同语义），并清回合定时器。
-	 */
-	private correctStaleRunningStatus(agentId: string, runtime: AcpAgentRuntime): void {
-		if (runtime.status !== "running" && runtime.status !== "starting") return;
-		this.turnWatchdog.clearTurnTimers(runtime);
-		runtime.turnActive = false;
-		runtime.status = runtime.conn && !runtime.conn.isClosed() ? "idle" : "error";
-		runtime.tab.status = runtime.status;
-		this.emit(agentEventTags.agentsState, this.list());
-		this.emitRuntimeState(agentId);
-	}
-
 	async stop(agentId: string): Promise<void> {
 		const runtime = this.runtimes.get(agentId);
 		if (!runtime) return;
@@ -773,6 +768,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		await this.persistArchive(runtime);
 		runtime.status = "closed";
 		runtime.tab.status = "closed";
+		this.lifecycle.clearActivity(runtime);
 		this.failPendingPermissions(runtime);
 		// 先摘除并推终态:stop()/abort 升级强杀都走这里,渲染层需要 closed 事件把会话从 running
 		// 收口(删除后的 list() 不再含该 agent,不会产生逐 agent 事件;用户主动停止另有
