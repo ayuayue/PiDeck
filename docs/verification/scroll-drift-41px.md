@@ -289,3 +289,19 @@ auto: false  skip: false  expanding: false
 | `npx playwright test e2e/timeline-scroll-sweep.spec.ts --workers=1` | **5 passed**（4 真绿 + 1 预期失败），rc=0 |
 | `mid-gap-paging` + `session-scroll-anchor` + `rail-count-match` | **9 passed** |
 | `npx tsc --noEmit` | 0 错误 |
+
+## 第十轮：B 方案（补页前把缺口挪出视口）也无效
+
+实现：在 `useGapAutoLoad` 的 `load` 回调里，先判断缺口是否在视口内，在的话
+`pinViewportAfterPrepend(scrollTop + (gap.bottom - view.top))` 把缺口整体挪到视口上方，再请求补页。
+
+结果：`timeline-scroll-sweep.spec.ts` 仍 **4 passed / 1 failed**，41px 原样。
+
+同时试过「向上预取从 240 提到一屏（800）+ 远端上方按 nearBottom 区分」——也无效（仍 41px）。
+两项都撤回。
+
+**结论（穷举后）**：41px 与「补页时机/插入点位置」无关。它是**虚拟列表在补页那一次提交里**
+先按估值放一行、再换成实测高度所留下的一行高度差（逐帧记录里那 41px 的节点 class 是
+`flex items-center ju…`，既不是缺口条也不是消息行）。
+要真正消除，只能改虚拟列表的测量时机（`useRunHeightEstimate` / `virtualizer.measureElement`），
+那是另一条风险更高的改动线，需要独立评估。
