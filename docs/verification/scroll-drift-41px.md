@@ -109,3 +109,34 @@ frame3@8651 {"st":2468,"h":5966}
 
 1. 那笔把 `247` 改成 `2466`（≈ 一页历史高度）的写入是谁（MessageScroller 恢复 / 原生锚定 / 虚拟列表测量）；
 2. 为什么漂移值会落在 `41` 或 `72`（两者都与「缺口条高度 + 行间距」的组合吻合）。
+
+## 第四轮：把「谁写回 scrollTop」缩小到引擎的三处写入（静态定位）
+
+`trace.zip` 里只有 83 个 action 的 before/after，没有滚动时间线（`kind: before/after`），
+离线拿不到写入者；改用源码定位，滚动引擎 `src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts`
+里只有这三处会写 `state.scrollTop`（其余都是 `restoreAt`）：
+
+| 位置 | 条件 | 会不会在我们补偿后再写一次 |
+| --- | --- | --- |
+| `useStickToBottom.ts:412` | 贴底动画 | 浏览态不该触发 |
+| `useStickToBottom.ts:679`（`contentRef` 的 ResizeObserver） | `animation === "instant" && state.isAtBottom` | 只在贴底时 |
+| `useStickToBottom.ts:757` | 同一 RO、非 instant 分支 → `scrollToBottom` | 浏览态不该触发 |
+
+还有一个**无条件回拉**：
+
+```
+if (state.scrollTop > state.targetScrollTop) state.scrollTop = state.targetScrollTop;
+```
+
+它在 RO 回调里、在判断分支之前执行。我们的补偿把 `state.scrollTop` 调小（247），不触发回拉；
+所以 `247 → 2466` 那一笔只能来自 `contentRef` 之外的路径（`virtual-stack` 或 controller 侧），
+范围已经缩到「`virtualizeRunList` / `sessionTimelineController` 里对 `scrollTop` 的写入」。
+
+## 结论（当前可交付的判断）
+
+1. `pinBrowseRow` 的补偿计算与执行都正确（写 247 读回 247）；
+2. 补偿之后有且只有一次大写入（≈ 插入页高度 2219）把位置改成 2466；
+3. 这 41/72px 是**两次补偿叠加的净残差**（我们的 pin + 引擎/虚拟列表各自的保位），
+   不是单点算术错误；
+4. 因此正确修法不是再加一次补偿，而是**指定唯一写入者**：补页期间冻结其它保位路径，
+   由 `pinBrowseRow` 单独负责（`skipBrowsePin` 的反面：`freezeEnginePreserve`）。
