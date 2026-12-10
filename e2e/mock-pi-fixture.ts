@@ -1,5 +1,5 @@
 import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, chmodSync, cpSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, chmodSync, cpSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ImageGenConfigFile } from "../src/shared/types/imagegen";
@@ -320,16 +320,30 @@ export const test = base.extend<
 				// seedSessionFiles 全写进临时目录但应用不读，表现为「种子项目凭空消失」
 				// （layout.spec 等依赖项目行的用例因此失败）。
 				PIDECK_E2E_USER_DATA_DIR: join(userDataRoot, "profile"),
+				PIDECK_E2E_HOME_DIR: userDataRoot,
+				PI_CODING_AGENT_DIR: trustDir,
 				...(process.platform === "win32" ? { APPDATA: userDataRoot, USERPROFILE: userDataRoot } : process.platform === "darwin" ? { HOME: userDataRoot } : { XDG_CONFIG_HOME: userDataRoot, HOME: userDataRoot }),
 			};
 			delete env.ELECTRON_RENDERER_URL;
 			delete env.ELECTRON_RUN_AS_NODE;
+			delete env.PI_CODING_AGENT_SESSION_DIR;
+			const packagedExecutablePath = process.env.PIDEK_E2E_EXECUTABLE_PATH ? resolve(process.env.PIDEK_E2E_EXECUTABLE_PATH) : undefined;
+			if (packagedExecutablePath && !existsSync(packagedExecutablePath)) throw new Error(`Packaged E2E executable does not exist: ${packagedExecutablePath}`);
+			const profileArg = `--user-data-dir=${join(userDataRoot, "profile")}`;
 			const app = await electron.launch({
-				args: [repoRoot, `--user-data-dir=${join(userDataRoot, "profile")}`, ...launchArgs],
+				...(packagedExecutablePath ? { executablePath: packagedExecutablePath } : {}),
+				args: packagedExecutablePath ? [profileArg, ...launchArgs] : [repoRoot, profileArg, ...launchArgs],
 				env,
 			});
-			await use(app);
-			await app.close();
+			try {
+				if (packagedExecutablePath) {
+					const expectedVersion = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version;
+					expect(await app.evaluate(({ app }) => ({ packaged: app.isPackaged, version: app.getVersion() }))).toEqual({ packaged: true, version: expectedVersion });
+				}
+				await use(app);
+			} finally {
+				await app.close();
+			}
 		} finally {
 			// 调试可用 PIDECK_E2E_KEEP=1 保留 userData（含主进程日志），排查 spawn/状态问题
 			if (!process.env.PIDECK_E2E_KEEP) {

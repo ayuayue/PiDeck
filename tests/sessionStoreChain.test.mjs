@@ -1,7 +1,6 @@
 /**
- * 会话数据面（Wave 1：Go session-store sidecar 骨架）的链路契约测试。
+ * Go session-store sidecar 的链路契约测试。
  *
- * Wave 1 没有 IPC、没有消费者，价值全在「骨架正确 + 接线登记齐全」：
  * - Go 侧协议常量/命令集/忽略目录/行上限与 TS 宿主一一对应（两边手写镜像，靠这些断言钉住）；
  * - 宿主服务的 spawn 形态（argv 只带 statePath，roots 逐请求）与生命周期入口存在；
  * - 装配（二进制定位 + quitCleanup 登记）与构建/CI/打包登记齐全——漏一处就是「装了但拉不起来」。
@@ -76,16 +75,9 @@ test("构建与打包登记：build 脚本 fail-open、npm script 进 build 链�
 	const script = read("../scripts/build-session-store.mjs");
 	assert.match(script, /native",\s*"session-store"/);
 	assert.match(script, /resources",\s*"session-store",\s*"bin"/);
-	// fail-open：Go 工具链缺失/构建失败只告警，不让 CI 红灯
 	assert.match(script, /probe\.error\s*\|\|\s*probe\.status\s*!==\s*0/);
-	// fail-open 现在写成「告警 + return」，退出码默认 0，不再显式赋值。
-	assert.doesNotMatch(script, /process\.exitCode\s*=\s*[1-9]/);
-	assert.match(script, /go build /);
+	assert.match(script, /reportBuildFailure\("session-store", message\)/);
 	assert.match(script, /SESSION_STORE_OS/);
-	// Wave 1 期注释说「暂不进 extraResources」；二进制接线后已改为经 extraResources 分发。
-	// 断言改成守「binary 真的会被打进包」，比守一句过期注释更贴目的。
-	assert.match(script, /extraResources/);
-	assert.match(script, /extraResources/);
 
 	const pkg = JSON.parse(read("../package.json"));
 	assert.equal(typeof pkg.scripts["build:session-store"], "string");
@@ -141,12 +133,9 @@ test("Wave 2 TS 侧：宿主 getIndex + 读者校验分支 + 装配注入", () =
 	assert.match(reader, /readIndexTable\?:\s*\(hostPath: string, version: \{ size: number; mtimeMs: number \}\) => Promise<unknown>/);
 	assert.match(reader, /function parseIndexTableRows\(value: unknown\)/);
 	assert.match(reader, /function parseIndexTableEntry\(value: unknown\)/);
-	// 2026-12 起校验被抽成 validateCompleteIndexTable：整体校验后形状不符即整表弃用，
-	// 比原来「先取回来再判」更严。断言守这条规则本身，不钉死旧的调用形状。
-	assert.match(reader, /const parsed = await validateCompleteIndexTable\(/);
-	assert.match(reader, /if \(!parsed\) return null;/);
+	assert.match(reader, /const sidecarTable = this\.parseIndexTable\(await this\.requestIndexTable\(hostPath, version\), hostPath\)/);
 	// 末尾无完整行时忽略 sidecar（残行口径不同）
-	assert.match(reader, /endsWithNewline/);
+	assert.match(reader, /table\.endsWithNewline === false\) return null/);
 
 	const manager = agentManagerSource;
 	assert.match(manager, /setSessionStoreIndexReader\(/);
@@ -205,6 +194,7 @@ test("Wave 2b：条目表落盘默认开启（可闸），落盘目录与 extraR
 	const pkg = JSON.parse(read("../package.json"));
 	const entry = (pkg.build.extraResources ?? []).find((item) => item.to === "session-store");
 	assert.ok(entry, "session-store 必须进 extraResources");
+	assert.equal(entry.from, "resources/session-store/bin");
 	assert.deepEqual(entry.filter, ["session-store", "session-store.exe"]);
 	assert.match(String(pkg.scripts.build), /npm run build:session-store/);
 	// 收益结论必须留档，否则默认值没人知道为什么开

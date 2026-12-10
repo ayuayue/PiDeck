@@ -2313,6 +2313,32 @@ test("bidirectional disk page merge advances only the entry anchor and preserves
 	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId: "session-a", afterEntryId: "e2", expectedRevision: entry().revision, page: { total: 6, nextBefore: 2, messages: [{ id: "duplicate", role: "user", text: "q2", meta: { entryId: "e3" } }] } }), false);
 });
 
+test("an oversized newer page cannot skip its unseen prefix or consume a stalled cursor", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	const message = (index, text) => ({ id: `m${index}`, role: "assistant", text, meta: { entryId: `e${index}` } });
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", source: "disk", messages: [message(1, "old")], page: { total: 4, nextBefore: null, nextAfterEntryId: "e1" } });
+	const largeText = "x".repeat(3 * 1024 * 1024);
+	const append = (page) => store.set(atoms.appendSessionMessagePageAtom, { sessionId: "session-a", expectedRevision: entry().revision, afterEntryId: entry().page.nextAfterEntryId, page });
+	const before = entry();
+	assert.equal(append({ total: 4, nextBefore: 1, nextAfterEntryId: "e1", messages: [] }), false);
+	assert.strictEqual(entry(), before);
+	assert.equal(append({ total: 4, nextBefore: 1, messages: [message(2, largeText), message(3, largeText), message(4, "tail")] }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (item) => item.id),
+		["m1", "m2"],
+	);
+	assert.equal(entry().page.nextAfterEntryId, "e2");
+	assert.equal(append({ total: 4, nextBefore: 2, messages: [message(3, largeText), message(4, "tail")] }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (item) => item.id),
+		["m3", "m4"],
+	);
+	assert.equal(entry().page.nextBeforeEntryId, "e3");
+	assert.equal(entry().page.nextAfterEntryId, undefined);
+});
+
 test("prependSessionMessagePageAtom dedupes overlapping pages by entryId", () => {
 	const atoms = loadAtoms();
 	const store = createStore();

@@ -1,30 +1,27 @@
-# v0.14.4 Release Preparation
+# v0.14.4 Release Readiness
 
-> Status: metadata prepared only; no tag or Release has been created.
-> Preparation date: 2026-12-10. Recheck the date and contents before publishing.
+> 2026-12-10: Electron `dev` candidate `97a7ae144c6c894a579c8ae91e901819ded6ba31`. It is not merged to `main`, tagged, or published.
 
 ## Scope
 
-- Candidate base: `69d92b169aaf30ef20fc21d713e553980517ff4a` (`dev`).
-- Target version `0.14.4` follows the corrected version request. No `v0.14.4` release or tag exists yet.
-- Candidate notes cover native Codex App Server sessions, startup activity, ACP todo derivation, queued prompt capacity, RPC ordering, atomic session-header repair, subagent projection, session cursor recovery and tray icons.
-- This is not a narrow maintenance-only patch: native Codex App Server support adds a new protocol implementation. Review its platform and CLI prerequisites before describing the release as a small update.
+- `0.14.4` version, lockfile, changelogs, README and release choices are synchronized.
+- Windows release-gate regressions, Codex app-server branding, session atoms sandbox resolution and sidecar contracts are covered.
+- #700 forward history paging, anchor restoration and large-session regression are fixed. The issue's separate 32 MiB RPC frame limit remains outside this fix and must not be closed as fully resolved.
+- #681 remains unmerged and is not part of this release.
 
-## Preparation Checks
+## Evidence
 
-- `package.json` and `package-lock.json` are set to `0.14.4`.
-- English and Chinese CHANGELOG sections and the README highlights are synchronized.
-- Five release workflows include `v0.14.4` in their tag choices.
-- The candidate base passed Dev Guard, native icon decoding and macOS signing policy checks before metadata changes.
-- `npm run preflight -- --only release` passed, including release consistency, catalog and runtime archive checks.
-- `node --test tests/syncWorkflowChoices.test.mjs` passed (9/9); `check-package-json`, release-note sync, workflow-choice sync and `git diff --check` passed.
-- Full `npm run preflight`: typecheck, format and release-consistency lanes passed; unit tests failed in the current local dependency state (`Cannot find ./sessionRuntimeEquality`, followed by a stale source-shape assertion in `tests/sessionStoreChain.test.mjs`). Preflight suggests reinstalling with npm 11.6.2; this was not run because the worktree has a pre-existing lockfile edit. No test failures were waived.
+| Gate | Result |
+| --- | --- |
+| Full preflight | Candidate `97a7ae144` passed typecheck, all 18,505 tests (18,137 passed, 368 skipped, zero failed), format and release consistency; report `release-preflight/report-2026-12-10T08-31-58-048Z.json`. The worktree had one unrelated untracked user file, `.tmp-startup-plan.md`; no tracked files were dirty. |
+| Core E2E and timeline regression | Release-core plus dense timeline 12/12; long-jump/settle 5/5; real-scale timeline 19/19; temporary timeline acceptance 4/4. |
+| Linux remote/SSH | GitHub CI run `48505610258` succeeded for the candidate. |
+| Windows installer smoke | Build Windows run `48500413546` installed and smoke-tested x64; revised-candidate Windows full shards run `48505722918` both succeeded. |
+| macOS signing/notarization | Build macOS run `48500418625` passed strict arm64 and x64 signing/notarization and uploaded artifacts. |
+| Dev Guard and format | Dev Guard run `48505610553`, documentation-only candidate Dev Guard run `48511626274`, and local `npm run check:format` succeeded. |
 
-## Release Blockers
+## Remaining external checks
 
-1. Open issue [#700](https://github.com/ayuayue/PiDeck/issues/700) reports an unresolved 35 MB session timeline loading and viewport problem. Verify whether the candidate is acceptable with this known issue or wait for a fix and real viewport regression evidence.
-2. PR [#681](https://github.com/ayuayue/PiDeck/pull/681) remains open with unresolved timeline feedback. It is not included in this candidate; do not imply it is fixed.
-3. The candidate has no passing `CI / Linux unit tests (remote/SSH)` evidence yet. This is required by `docs/release-process.md` for the final candidate commit.
-4. Rerun full release preflight from a clean dependency install, then run release-core E2E, timeline manual QA, and target-platform installer smoke on the final candidate.
+Automated release gates and candidate artifacts are green. Before publishing, still perform the documented manual checks that require external state: installation on target platforms, real provider credentials, SSH/WSL, and first-launch macOS TCC behavior. These cannot be truthfully replaced by local automation.
 
-No release tag, GitHub Release, AtomGit Release sync, or deployment was performed during preparation.
+If application code changes, generate a new candidate SHA and repeat the evidence collection. No tag or Release has been created in this task.

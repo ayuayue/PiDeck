@@ -18,6 +18,10 @@ on:
           - both
           - x64
           - arm64
+      require_notarization:
+        description: 使用正式发布的 Developer ID、Team ID 和公证门禁
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +38,7 @@ jobs:
     # npm ci and electron-builder both use the Electron mirror.
     env:
       ELECTRON_MIRROR: https://npmmirror.com/mirrors/electron/
+      PIDECK_MAC_REQUIRE_NOTARIZATION: ${{ inputs.require_notarization && '1' || '' }}
 
     steps:
       - name: Checkout repository

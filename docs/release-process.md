@@ -112,6 +112,16 @@ npm run e2e -- e2e/release-core.spec.ts e2e/smoke.spec.ts e2e/session-bootstrap-
 
 `npm run pack`（--dir 快速验证）→ `dist:win/mac/linux`；发版前至少跑过一次目标平台完整安装包的人工 smoke，不依赖 CI 构建成功即发布。
 
+候选提交可在未打 tag 时先验证安装与签名。以下工作流只上传 Actions 制品，不创建 Release。用候选完整 SHA 固定打包 checkout：
+
+```bash
+gh workflow run build-windows.yml --ref dev -f ref=<候选SHA> -f arch=x64 -f smoke=true
+gh workflow run build-macos.yml --ref dev -f ref=<候选SHA> -f arch=both -f require_notarization=true
+gh workflow run windows-unit-tests.yml --ref dev
+```
+
+Windows 的 smoke 在一次性 runner 安装 NSIS，检查实际安装的版本、Go sidecar 和 Pi / ACP / DSH 两轮对话，并回归大会话分页。macOS 走固定 Team 的 Developer ID 和公证门禁，不以 ad-hoc 制品替代。这两项不替代人工验收、真实供应商登录或 macOS 的局域网/TCC 检查。Windows 单测以 dispatch 当时的 `dev` 为准，需核对运行的 `headSha`。
+
 Linux 的 stable 与 Dev 发布流水线均须在 `npm ci` 后、打包前按目标架构执行 `node scripts/linux-native-baseline.js rebuild --platform linux-<x64|arm64>`，在 Debian 10 基线上重建 node-pty。原生 runner 只保证架构匹配，不能保证 glibc 2.28 兼容；不得跳过成品原生模块的基线门禁。
 
 构建来源标记：本机脚本一律不注入 `PIDECK_RELEASE_BUILD`，产物因此在设置页显示「本地构建」徽章；

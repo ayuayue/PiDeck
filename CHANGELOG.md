@@ -10,6 +10,7 @@ PiDeck 0.14.4 adds native Codex App Server sessions, improves ACP tasks and queu
 - **Pi RPC events retain input order** — small messages wait behind a large message that is still being parsed, so responses and turn-end events cannot overtake it (#701).
 - **Waiting for a subagent no longer appears as a new task** — `acp_delegate_wait` is no longer inferred as a dispatch, preventing an extra in-progress entry after completion (#694).
 - **Out-of-range session cursors are recalculated** — the UI no longer receives an empty message snapshot (#691).
+- **Large timelines load newer history in smaller pages** — advancing through a dense conversation no longer skips unseen messages or jumps straight to the latest turn (#700, timeline pagination).
 - **Tray icons no longer include the window frame**.
 
 ### ✨ Improvements
