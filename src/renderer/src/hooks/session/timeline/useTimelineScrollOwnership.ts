@@ -241,8 +241,8 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 用户向下滚或回底后立即恢复保位；跳转/搜索/按钮补页仍然保位。
 		const geometryTick = geometryTickRef.current;
 		geometryTickRef.current = false;
+		// 贴底与发送动画期间一律不补；跳转中不补，除非是尺寸变化帧（geometryTick）。
 		if (autoScrollRef.current || sendScrollRef.current.isAnimating) return;
-		// 用户上滚期间不整段早退：尺寸变化的那一帧必须按实测补，否则正在读的行会被推走。
 		if (skipBrowsePinRef.current && !geometryTick) return;
 		const pin = browsePinRef.current;
 		const timeline = timelineRef.current;

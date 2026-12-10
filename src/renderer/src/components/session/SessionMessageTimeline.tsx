@@ -955,7 +955,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onScroll: controller.handleTimelineScroll,
 			}}
 		>
-
 			<TimelineGeometryBridge onChange={controller.notifyGeometryChange} />
 			{controller.hasNewerMessages && (
 				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>

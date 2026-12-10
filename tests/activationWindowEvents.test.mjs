@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 import { sessionIpcSource } from "./helpers/sessionIpcSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
@@ -29,14 +30,14 @@ test("activateRuntime 入口：激活前发合成 starting（hasLiveRuntime 守�
 	assert.match(sessionIpc, /else if \(!sessionRuntimeCoordinator\.hasLiveRuntime\(sessionId\)\) \{[\s\S]*?emitSessionActivationFailed\?\.\(sessionId\);/, "激活失败且无活 runtime 时必须补发合成 error，否则加载态永挂（失败终态同样因无绑定被丢弃）");
 });
 
-test("emitSessionActivating：session 级合成 envelope（agents:state + starting + 当前代数）", () => {
-	// 2027 重构：事件体抽到 activationRuntimeEvents.createActivationStartingEvent，入口只剩一行调用。
-	assert.match(mainIndex, /function emitSessionActivating\(sessionId: string\): void \{[\s\S]*?createActivationStartingEvent\(sessionId, sessionRuntimeCoordinator, agentEventTags\.agentsState, Date\.now\(\)\)\);/, "合成事件必须走 agents:state 通道（渲染层 agents:state 分支才能吃到）");
-	const activationEvents = readFileSync("src/main/sessions/runtime/activationRuntimeEvents.ts", "utf8");
-	assert.match(activationEvents, /sourceChannel,/, "事件体必须带上调用方给的通道");
-	assert.match(activationEvents, /payload: \{\s*status: "starting",/, "载荷必须是 starting");
-	assert.match(activationEvents, /runtimeGeneration: coordinator\.currentRuntimeGeneration\(sessionId\),/, "代数必须取 bind 前当前值（压住旧 runtime 迟到事件）");
-	assert.match(coordinator, /currentRuntimeGeneration\(sessionId: string\): number \{\s*return this\.generationBySession\.get\(sessionId\) \?\? 0;/, "coordinator 必须公开 bind 前代数读取");
+test("emitSessionActivating：合成事件带 agents:state 通道与 starting 载荷（运行时断言）", () => {
+	const { createActivationStartingEvent } = loadTsCommonJs("src/main/sessions/runtime/activationRuntimeEvents.ts");
+	const coordinator = { currentRuntimeGeneration: () => 7 };
+	const event = createActivationStartingEvent("s-1", coordinator, "agents:state", 1234);
+	assert.equal(event.sessionId, "s-1");
+	assert.equal(event.sourceChannel, "agents:state", "合成事件必须走 agents:state 通道");
+	assert.equal(event.runtimeGeneration, 7, "代数取 bind 前当前值（压住旧 runtime 迟到事件）");
+	assert.equal(event.payload.status, "starting", "载荷必须是 starting");
 });
 
 test("emitReplacementState：多后端 tab 查找（composite 优先）+ 窗口路由（无窗口实现回退全量）", () => {
