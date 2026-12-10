@@ -165,3 +165,31 @@ if (state.scrollTop > state.targetScrollTop) state.scrollTop = state.targetScrol
 同一手法再跑一次拦截器（把 41px 那条单独跑），看**除了 `settleScrollAnchor` 之外**还有谁写；
 已知线索：41 这个值同时等于「缺口条高度 41px」，而补偿时 DOM 里已经没有 gap（`gap:false`），
 所以嫌疑集中在「gap 被移除那一刻的布局替换」而不是滚动补偿本身。
+
+## 第六轮：排除法——41px 既不是 JS 写入，也不是原生锚定
+
+把拦截器扩到 `scrollTop` setter + `scrollTo`/`scrollBy`/`scrollIntoView`（实例级，e2e 注入），
+只记录**产品代码**来源（过滤掉用例自己的 `evaluate`）：
+
+```
+tag: '向上第 127 步'  scrollBefore: 362.4  scrollAfter: 2481.6  writers: []
+```
+
+`writers` 为空。也就是：
+
+| 候选写入途径 | 是否被排除 | 依据 |
+| --- | --- | --- |
+| 产品 JS 写 `element.scrollTop` | 排除 | setter 拦截无记录 |
+| `scrollTo` / `scrollBy` / `scrollIntoView` | 排除 | 三个方法拦截均无记录 |
+| 浏览器原生滚动锚定 | 排除 | `.message-timeline` 自身就是滚动容器，CSS 里 `overflow-anchor: none`（foundation.css:2910） |
+| 用户/合成滚轮 | 只有 −120 | `appliedInput: -120`，解释不了 +2119 |
+
+只剩两种可能，都需要更强的仪器才能区分：
+
+1. **元素被替换**：向上补页重建列表时 `.message-timeline`（或其滚动宿主）被 React 换成新节点，拦截器随之消失，
+   于是后续写入看不到（新节点没有 hook）。验证方式：每步检查 `Object.getOwnPropertyDescriptor(timeline, "scrollTop")` 是否还在。
+2. **滚动宿主不是 `.message-timeline`**：用例读的是内层元素，而真正被滚动的是外层宿主，
+   内层的 `scrollTop` 变化另有来源（例如 CSSOM 对滚动宿主的设置不会反映到内层 setter 上）。
+   验证方式：同时给父级链上每一层都装拦截器，并比较哪一层的 `scrollTop` 真在变。
+
+下一步就按这两种验证做，不需要再猜。
