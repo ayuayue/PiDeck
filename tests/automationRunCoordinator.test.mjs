@@ -486,99 +486,68 @@ test("AutomationRunCoordinator supports manual abortRun", async () => {
 	}
 });
 
-/**
- * 回归：定时任务必须把用户配置的 prompt 真正送进 pi。
- *
- * 曾现 bug：dispatch 时 agentMessage 被硬编码成「[Automation: 名称] + 请自主完成」，
- * 而 AgentManager.sendPrompt 里 agentMessage 非空会**整体替换** message —— 于是
- * task.prompt 被整个丢掉，AI 只看到任务名和一句系统话术，只能反问用户「要做什么」。
- * （用户可见症状：任务叫「时间」、提示词「输出当前时间」，但 AI 回「我看不到具体任务」。）
- *
- * 契约：agentMessage 必须包含 task.prompt 原文；message 仍保留用户可见原文。
- */
-test("dispatch carries the task prompt into agentMessage (not just the automation banner)", async () => {
+async function captureAutomationPrompt(t, task) {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-coord-prompt-"));
-	const storePath = join(dir, "automation.json");
-	try {
-		const store = new AutomationStore(storePath);
-		await store.load(1_000);
-		const { deps, coordinator } = await createStartedCoordinator(store, {
-			name: "时间",
-			prompt: "输出当前时间",
-			schedule: { type: "cron", expression: "*/1 * * * *" },
+	t.after(() => removeFixtureDir(dir));
+	const store = new AutomationStore(join(dir, "automation.json"));
+	await store.load(1_000);
+	const { deps, coordinator } = await createStartedCoordinator(store, task);
+	coordinator.dispose();
+	assert.equal(deps.sentPrompts.length, 1);
+	return deps.sentPrompts[0];
+}
+
+// 未设置模式的旧任务与斜线命令都沿用普通自动化载荷。
+for (const [mode, prompt] of [
+	[undefined, "输出当前时间"],
+	["normal", "列出项目文件"],
+	["plan", "/plan off"],
+	["goal", "/goal pause"],
+]) {
+	test(`pi automation keeps the unmarked payload for ${mode ?? "legacy"} task: ${prompt}`, async (t) => {
+		const sent = await captureAutomationPrompt(t, { name: "时间", prompt, mode });
+		assert.equal(sent.message, prompt);
+		assert.equal(sent.agentMessage, `[Automation: 时间] Please complete this task autonomously without waiting for follow-up inputs.\n\n${prompt}`);
+	});
+}
+
+for (const mode of ["plan", "goal"]) {
+	test(`pi automation activates the ${mode} input extension`, async (t) => {
+		const prompt = "列出项目中的文档\n按目录分组";
+		const sent = await captureAutomationPrompt(t, { name: "文档清单", prompt, mode });
+
+		const handlers = new Map();
+		let activeTools = ["read", "edit", "write"];
+		let modeState;
+		const extension = loadTsCommonJs(`resources/extensions/pi-deck-${mode}-mode.ts`).default;
+		extension({
+			on: (event, handler) => handlers.set(event, handler),
+			registerCommand() {},
+			getActiveTools: () => activeTools,
+			setActiveTools: (tools) => {
+				activeTools = tools;
+			},
+			appendEntry: (_type, state) => {
+				modeState = state;
+			},
 		});
 
-		assert.equal(deps.sentPrompts.length, 1);
-		const sent = deps.sentPrompts[0];
-		// message 是用户可见原文（会话气泡）
-		assert.equal(sent.message, "输出当前时间");
-		// 关键：prompt 必须出现在实际发给 pi 的载荷里，否则 AI 收不到指令
-		assert.ok(sent.agentMessage.includes("输出当前时间"), `agentMessage 必须包含 prompt 原文，实际为: ${JSON.stringify(sent.agentMessage)}`);
-		// 宿主上下文（任务名与自主完成约定）仍要保留
-		assert.ok(sent.agentMessage.includes("时间"));
-		assert.match(sent.agentMessage, /autonomously/);
-
-		coordinator.dispose();
-	} finally {
-		await removeFixtureDir(dir);
-	}
-});
-
-/**
- * 工作模式回归：定时任务可以配置普通/计划/目标，dispatch 时把模式标记带进 agentMessage。
- *
- * 契约：
- * - 普通模式（含旧任务未设置 mode）不得出现任何隐藏标记，行为与改动前逐字节一致；
- * - 计划/目标模式必须复用 composer 的标记常量（__PI_DECK_PLAN_MODE__ / __PI_DECK_GOAL_MODE__），
- *   否则 pi 内置扩展识别不到，任务会退化成普通模式静默跑错；
- * - 无论哪种模式，任务提示词原文与宿主指令都必须保留（上一个 bug 的回归防线）。
- */
-test("dispatch applies the task working mode marker and always keeps the prompt", async () => {
-	const dir = await mkdtemp(join(tmpdir(), "pideck-coord-mode-"));
-	const storePath = join(dir, "automation.json");
-	try {
-		const store = new AutomationStore(storePath);
-		await store.load(1_000);
-
-		// 普通模式：不应出现任何模式标记
-		const { deps: normalDeps, coordinator: normalCoordinator } = await createStartedCoordinator(store, {
-			name: "普通任务",
-			prompt: "检查仓库状态",
-		});
-		const normalSent = normalDeps.sentPrompts[0];
-		assert.equal(normalSent.message, "检查仓库状态");
-		assert.doesNotMatch(normalSent.agentMessage, /__PI_DECK_/);
-		assert.ok(normalSent.agentMessage.includes("检查仓库状态"));
-		normalCoordinator.dispose();
-
-		// 计划模式：带计划标记，且提示词与指令都在
-		const { deps: planDeps, coordinator: planCoordinator } = await createStartedCoordinator(store, {
-			name: "计划任务",
-			prompt: "重构订单模块",
-			mode: "plan",
-		});
-		const planSent = planDeps.sentPrompts[0];
-		assert.equal(planSent.message, "重构订单模块");
-		assert.ok(planSent.agentMessage.includes("__PI_DECK_PLAN_MODE__"), `plan 模式必须带计划标记，实际为: ${JSON.stringify(planSent.agentMessage)}`);
-		assert.ok(planSent.agentMessage.includes("重构订单模块"));
-		assert.match(planSent.agentMessage, /autonomously/);
-		planCoordinator.dispose();
-
-		// 目标模式：带目标标记
-		const { deps: goalDeps, coordinator: goalCoordinator } = await createStartedCoordinator(store, {
-			name: "目标任务",
-			prompt: "把这个功能做到测试全绿",
-			mode: "goal",
-		});
-		const goalSent = goalDeps.sentPrompts[0];
-		assert.equal(goalSent.message, "把这个功能做到测试全绿");
-		assert.ok(goalSent.agentMessage.includes("__PI_DECK_GOAL_MODE__"), `goal 模式必须带目标标记，实际为: ${JSON.stringify(goalSent.agentMessage)}`);
-		assert.ok(goalSent.agentMessage.includes("把这个功能做到测试全绿"));
-		goalCoordinator.dispose();
-	} finally {
-		await removeFixtureDir(dir);
-	}
-});
+		assert.equal(sent.message, prompt);
+		const result = await handlers.get("input")({ text: sent.agentMessage }, { ui: { setWidget() {} } });
+		assert.equal(result?.action, "transform");
+		assert.ok(result.text.includes(prompt));
+		assert.match(result.text, /\[Automation: 文档清单\] Please complete this task autonomously/);
+		assert.doesNotMatch(result.text, /__PI_DECK_(PLAN|GOAL)_MODE__/);
+		assert.equal(modeState.enabled, true);
+		if (mode === "plan") {
+			assert.ok(activeTools.includes("read"));
+			assert.ok(!activeTools.includes("edit") && !activeTools.includes("write"));
+		} else {
+			assert.equal(modeState.phase, "active");
+			assert.ok(modeState.objective.startsWith(prompt));
+		}
+	});
+}
 
 /**
  * DSH 后端 dispatch：DSH 任务与 pi 任务共享 send 链路，但载荷不同。
