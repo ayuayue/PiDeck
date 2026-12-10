@@ -85,7 +85,7 @@ function resultText(meta: Record<string, unknown>): string | undefined {
 /* ------------------------------------------------------------------ */
 
 /** 整表工具：一次调用给全量清单（last-wins）。 */
-const TODO_LIST_TOOLS: ReadonlySet<string> = new Set(["todowrite", "todo", "todos", "todolist", "updateplan", "writetodos", "settodos", "planwrite"]);
+const TODO_LIST_TOOLS: ReadonlySet<string> = new Set(["todowrite", "todo", "todos", "todolist", "updateplan", "writetodos", "settodos", "planwrite", "updatesteps", "runupdatesteps"]);
 /** 增量工具：一次调用只增/改一条（CodeBuddy / Claude TaskCreate·TaskUpdate）。 */
 const TODO_CREATE_TOOLS: ReadonlySet<string> = new Set(["taskcreate", "createtask", "taskadd", "addtask"]);
 const TODO_UPDATE_TOOLS: ReadonlySet<string> = new Set(["taskupdate", "updatetask", "taskedit", "edittask"]);
@@ -93,7 +93,7 @@ const TODO_UPDATE_TOOLS: ReadonlySet<string> = new Set(["taskupdate", "updatetas
 /** 整表条目里承载正文的键（update_plan 用 step，TodoWrite 用 content，Task 系用 subject）。 */
 const TODO_TEXT_KEYS = ["content", "subject", "title", "text", "task", "step", "description"] as const;
 /** 整表清单可能的容器键。 */
-const TODO_LIST_KEYS = ["todos", "plan", "items", "tasks", "entries"] as const;
+const TODO_LIST_KEYS = ["todos", "plan", "items", "tasks", "entries", "steps"] as const;
 
 /** 状态词表：容错各家拼写；"deleted" 单独标记为删除。 */
 function parseTodoStatus(value: unknown): TodoStatus | "deleted" | undefined {
