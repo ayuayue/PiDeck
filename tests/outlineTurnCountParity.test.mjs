@@ -19,7 +19,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const railModule = () => loadTsCommonJs("src/renderer/src/components/session/timeline/outlineRailTicks.ts");
 
-test("导轨每条 user 一条；折段的 countUserTurns 在连发时少 1（差就是那个「多出来的刻度」）", () => {
+test("导轨与折段同口径：每条 user 都算一轮（连发的指令消息不再被并入上一轮）", () => {
 	const { mergeOutlineRailItems } = railModule();
 	const { countUserTurns } = loadTsCommonJs("src/renderer/src/components/session/timeline/turnRenderWindow.ts");
 	const burst = [
@@ -27,7 +27,7 @@ test("导轨每条 user 一条；折段的 countUserTurns 在连发时少 1（�
 		{ id: "b", role: "user", title: "用 /skill:mobius 合作", time: "" },
 	];
 	assert.equal(mergeOutlineRailItems(burst, []).length, 2, "导轨：连发两条算两条");
-	assert.equal(countUserTurns([{ role: "user" }, { role: "user" }]), 1, "折段：连发只算一轮");
+	assert.equal(countUserTurns([{ role: "user" }, { role: "user" }]), 2, "折段：连发两条同样算两轮");
 });
 
 test("状态栏口径在每种消息形态下都等于导轨的并集大小", () => {

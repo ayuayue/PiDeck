@@ -4,18 +4,20 @@ import type { SessionCardProjector } from "./sessionCardProjection";
 import type { SessionDisplayReadOptions } from "./sessionEntryParsing";
 import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryIds } from "./sessionMessageProjection";
 import { boundTurnWindowStart, clampTurnWindowStart, collectTurnStartIndices, resolveTurnPageBefore } from "./sessionTurnWindow";
-
+import { SkipListIndex } from "../../../shared/indexing/skipList";
+import { sessionPositionIndexes } from "../../indexing/sessionPositionIndex";
 export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById"> {
 	const activeMessageEntries = entries.filter((entry) => entry.type === "message" && entry.hasMessage);
 	// 同一个位置记两把键："e:" + entry.id（jsonl 行）与 "m:" + message.id（渲染层的消息 id）。
 	// 两种 id 属于不同空间，真机里 meta.entryId 常常为空，渲染层补历史只能传 message.id——
 	// 只认 entry.id 时游标解析失败会退回文件头附近，实测跳到第 31-33 轮后向上加载拿到 [2,3,4]。
-	const activeMessagePositionById = new Map<string, number>();
+	const positions = new SkipListIndex();
 	for (const [position, entry] of activeMessageEntries.entries()) {
-		activeMessagePositionById.set("e:" + entry.id, position);
+		positions.add("e:" + entry.id, position);
 		const messageId = entry.messageId;
-		if (typeof messageId === "string" && messageId.length > 0) activeMessagePositionById.set("m:" + messageId, position);
+		if (typeof messageId === "string" && messageId.length > 0) positions.add("m:" + messageId, position);
 	}
+	const activeMessagePositionById = positions.asLookup();
 	return { activeMessageEntries, activeMessagePositionById };
 }
 
@@ -52,6 +54,12 @@ export type SessionDisplayPagingHost = {
 };
 
 export class SessionDisplayPaging {
+	/** 取显示索引，同时把顺序表写穿到跳表镜像（Redis）；缓存命中时发布是空操作。 */
+	private async loadDisplayIndex(sessionPath: string): Promise<SessionDisplayIndex> {
+		const index = await this.host.getDisplayIndex(sessionPath);
+		sessionPositionIndexes.publish(sessionPath, index.activeMessagePositionById);
+		return index;
+	}
 	/** 轮次分页预取缓存上限（页数）。 */
 	private static readonly PREFETCH_CACHE_LIMIT = 2;
 	/**
@@ -99,7 +107,7 @@ export class SessionDisplayPaging {
 		// 调用方未把全文放进内存时必须走会 yield 的索引 + offset 读，
 		// 否则离线 Viewer 打开大会话会整文件 split+JSON.parse，主进程照样卡死。
 		if (sessionContent === undefined) {
-			const index = await this.host.getDisplayIndex(sessionPath);
+			const index = await this.loadDisplayIndex(sessionPath);
 			const entries = index.activeMessageEntries;
 			const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
 			// 投影器的 entryId 槽位只对应角色消息：0.86 的 role:"system" 条目不能进 id 列表，
@@ -210,7 +218,7 @@ export class SessionDisplayPaging {
 	 * 同口径的尾部窗口 + total/windowStart，让调用方知道是否被截断、从哪继续翻。
 	 */
 	async readLoadWindow(sessionPath: string, agentId: string, turnCount: number, maxEntries: number, options?: SessionDisplayReadOptions): Promise<{ messages: ChatMessage[]; total: number; windowStart: number }> {
-		const index = await this.host.getDisplayIndex(sessionPath);
+		const index = await this.loadDisplayIndex(sessionPath);
 		const total = index.activeMessageEntries.length;
 		const windowStart = boundTurnWindowStart(index.activeMessageEntries, total, turnCount, maxEntries);
 		const entries = index.activeMessageEntries.slice(windowStart);
@@ -241,7 +249,7 @@ export class SessionDisplayPaging {
 	 * 连续上滚时命中缓存零磁盘 IO；pi 持续追加消息时键版本失效自动重建。
 	 */
 	async readSessionDisplayTurnPage(sessionPath: string, agentId: string, before: number | undefined, turnCount: number, beforeEntryId: string | undefined, options?: SessionDisplayReadOptions): Promise<SessionMessagePage> {
-		const index = await this.host.getDisplayIndex(sessionPath);
+		const index = await this.loadDisplayIndex(sessionPath);
 		const total = index.activeMessageEntries.length;
 		// beforeEntryId：渲染层以「运行时窗口首条消息的 entryId」作为首次补历史的游标，
 		// 解析为该 entry 在活跃分支的绝对下标（运行时窗口与 JSONL 是两个下标空间，

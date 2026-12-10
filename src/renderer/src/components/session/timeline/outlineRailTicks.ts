@@ -23,6 +23,8 @@
 import { matchDirectoryToLive } from "./outlineRailDateMatch";
 
 /** 刻度间距上限（px）：与既有观感一致（每格 14px）。 */
+import { SkipListIndex } from "../../../../../shared/indexing/skipList";
+
 export const RAIL_TICK_MAX_SIZE = 14;
 /**
  * 刻度间距下限（px）= **可点准的密度目标**，不是「能塞多密」的极限。
@@ -281,7 +283,35 @@ export function mergeOutlineRailItems(
 						}),
 		);
 	}
-	return merged.concat([...loadedByKey.values()]);
+	// 未匹配目录的 live 项（还没写盘 / 目录还没刷新）不能一律追加到末尾：
+	// 用户刚发的那条会排到最后一根，看起来就是「顺序乱了」——2026-12 真机反馈
+	// 「Goal 模式的消息一直是最后一条，不符合我发送消息的顺序」。
+	// 用时间跳表定位：merged 里时间 <= ts 的项数就是插入位置（名次查询 O(log n)）。
+	const rest = [...loadedByKey.values()];
+	if (rest.length === 0) return merged;
+	const timestampOf = (item: OutlineRailItem): number | undefined => {
+		if (typeof item.persistedTimestamp === "number" && Number.isFinite(item.persistedTimestamp)) return item.persistedTimestamp;
+		const entryId = item.entryId;
+		const entry = entryId ? directoryById.get(entryId) : undefined;
+		const stamp = entry?.messageTimestamp;
+		return typeof stamp === "number" && Number.isFinite(stamp) ? stamp : undefined;
+	};
+	const timeIndex = new SkipListIndex();
+	for (const item of merged) {
+		const stamp = timestampOf(item);
+		if (stamp !== undefined) timeIndex.add(railKeyOf(item), stamp);
+	}
+	for (const item of rest) {
+		const stamp = timestampOf(item);
+		if (stamp === undefined) {
+			merged.push(item);
+			continue;
+		}
+		const position = Math.min(merged.length, timeIndex.rangeByScore(Number.NEGATIVE_INFINITY, stamp).length);
+		merged.splice(position, 0, item);
+		timeIndex.add(railKeyOf(item), stamp);
+	}
+	return merged;
 }
 
 /** 是否为「目录里有、消息还没加载」的占位刻度。 */

@@ -102,7 +102,10 @@ export interface VirtualRunListProps<T> {
 	 * 要把这类写入标记成程序化滚动，否则它的 scroll 监听会把补偿当成用户滚动去改写浏览钉
 	 * （#401 复审）。传 controller.markProgrammaticScroll 即可。
 	 */
-	onBeforeScrollCorrection?: () => void;
+	/** 返回 false 表示这一帧不做布局校正（用户正在向上浏览，内容应从上方进入）。 */
+	onBeforeScrollCorrection?: () => boolean | void;
+	/** 返回 true 表示用户正在向上浏览：虚拟器不得按项尺寸变化自行改写 scrollTop。 */
+	shouldKeepViewportOnInsert?: () => boolean;
 }
 
 /**
@@ -136,7 +139,7 @@ export interface VirtualRunListProps<T> {
  *    在两种分支同在 .message-list 顶层、同 type 同 key，React 会复用。
  */
 export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
-	const { runs, scrollRef, renderRun, getRunId, isAgentRun, isRenderable, solidTailCount, solid = false, onBeforeScrollCorrection, pinnedRunKeys, cacheKey } = props;
+	const { runs, scrollRef, renderRun, getRunId, isAgentRun, isRenderable, solidTailCount, solid = false, onBeforeScrollCorrection, pinnedRunKeys, cacheKey, shouldKeepViewportOnInsert } = props;
 	/** 按宽度分桶的实测高度（唯一真值，来自 ref 初测 + 库的后续重测）。 */
 	const heightBucketsRef = useRef<HeightBuckets>(new Map());
 	/** 当前宽度下解算好的高度，供 estimateSize 直接查（避免每帧遍历分桶）。 */
@@ -414,7 +417,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			if (settleFrame !== undefined) cancelAnimationFrame(settleFrame);
 			settleFrame = requestAnimationFrame(() => {
 				settleFrame = undefined;
-				onBeforeScrollCorrection?.();
+				if (onBeforeScrollCorrection?.() === false) return;
 				settleScrollAnchor(scroller, anchor);
 			});
 		};

@@ -60,6 +60,8 @@ export interface TimelineScrollOwnership {
 	pinViewportAfterPrepend: (nextTop: number) => void;
 	captureBrowsePin: (freeze: boolean) => void;
 	pinBrowseRow: () => void;
+	/** 标记「这一帧刚插入过内容」：钉行可能已被虚拟器回收，此时按容器高度差补偿一次。 */
+	markViewportInsert: () => void;
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
 }
 
@@ -221,6 +223,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				h: tl ? tl.scrollHeight : -1,
 			};
 		}
+		// 用户主动上滚时插入的历史必须从视口上方进入：保位会把刚补进来的内容整段顶到视口上方，
+		// 真机上表现为「滚上去又跳回来」（3000px 滚动只前进 1460px，其中一帧 +1595px）。
+		// 只在上滚意图后 800ms 内、且只消费一次；跳转/搜索/按钮补页仍走保位。
+		// 用户连续上滚期间：新补进来的历史必须从视口上方进入。保位会把这整段内容顶到
+		// 视口上方，真机上表现为「滚上去又跳回来」（3000px 输入只前进 1460px，其中一帧 +1595px）。
+		// 用户向下滚或回底后立即恢复保位；跳转/搜索/按钮补页仍然保位。
 		if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
 		const pin = browsePinRef.current;
 		const timeline = timelineRef.current;
@@ -408,5 +416,11 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[],
 	);
 
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, setAutoScrollFromScroller };
+	const markViewportInsert = useCallback(() => {
+		// 插入（补页/扩窗）当帧：钉行可能已被虚拟器回收，measure 拿不到位置。
+		// 置上 insert 标记，pinBrowseRow 的 fallback 分支才会按容器高度差补一次 ——
+		// 否则那一帧没人补，可见行先掉一页高度再被下一帧补回来（实测 120px 台阶）。
+		expandInsertedRef.current = true;
+	}, []);
+	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, setAutoScrollFromScroller };
 }

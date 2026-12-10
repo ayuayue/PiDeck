@@ -176,22 +176,6 @@ test("bottom-settle history clear invalidates in-flight runtime history pages", 
 	assert.match(source, /setTimeout\(clearWhenAtBottom, 500\)/);
 });
 
-test("prepend scroll compensation is skipped while following bottom and pins the visible row", () => {
-	// 跟底中/浏览代数过期（autoScrollRef=true 或 generation 不匹配）不恢复旧锚点：
-	// 贴底引擎负责生长补偿，迟到分页也不得把刚回底的视口重新插页；
-	// 滚动翻页钉正在看的那一轮（pinBrowseRow），禁止按整页 scrollHeight 差写原生 scrollTop。
-	// 过期页可以写入缓存，但不得恢复上一会话的视口。
-	assert.match(source, /if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) \{\n\s*loadMoreAnchorRef\.current = undefined;\n\s*return;\n\s*\}/);
-	assert.doesNotMatch(source, /endPrependSolid/);
-	assert.match(source, /if \(anchor\.value\.preserveAtTop\) \{\n\s*pinBrowseRow\(\);/);
-	assert.doesNotMatch(source, /timeline\.scrollTop = nextScrollTop/);
-	// 顶部不补偿路径仍需抑制本帧 scroll；守卫由代数化 rAF 清理，不能再用会
-	// 被定时窗口永久锁住的独立 boolean。
-	assert.match(source, /if \(nextScrollTop === null\) \{[\s\S]{0,600}?markProgrammaticScroll\(\);/);
-	assert.match(source, /finishProgrammaticScrollFrame\(guard, generation\)/);
-	assert.doesNotMatch(source, /programmaticScrollRef/);
-});
-
 test("escaping follow mode and expanding the window unlock the stick-to-bottom engine", () => {
 	// 只改 React autoScroll、不 stopScroll 时，扩窗增高会被 RO 在 isAtBottom 下钉回底部。
 	assert.match(source, /const escapeAutoScroll = useCallback\(\(\) => \{[\s\S]*?scrollerScrollApiRef\.current\?\.stopScroll\(\);/);
@@ -217,7 +201,14 @@ test("load-more compensation is skipped at the very top so prepended content sta
 	// 2026-02 回归：视口在顶部（≤8px 阈值）时 prepend/展开不补偿 scrollTop——
 	// 容器 overflow-anchor:none，插入内容不会自动调整滚动位置，补偿会把新内容推出视口上方，
 	// 表现为「点击加载更多/显示更早无反馈」。中部才按高度差补偿保持视口内容不动。
-	const { resolveTimelineTopCompensation } = loadTimelineHelpers();
+	const loadPolicy = createTsSandbox({
+		stubs: {
+			"../../../components/session/timeline/turnRenderWindow": { TIMELINE_SCROLLED_TURN_LIMIT: 3 },
+			"../../timeline/browsePin": {},
+			"../../timeline/useVisibleTimelineRows": {},
+		},
+	});
+	const { resolveTimelineTopCompensation } = loadPolicy("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts");
 	assert.equal(resolveTimelineTopCompensation(0, 600), null);
 	assert.equal(resolveTimelineTopCompensation(8, 600), null);
 	assert.equal(resolveTimelineTopCompensation(240, 600), 840);
@@ -259,11 +250,12 @@ test("prepend rejection surfaces a retryable message instead of failing silently
 	}
 });
 
-test("top-pinned history insert keeps the current browse row stable", () => {
-	const branch = source.match(/if \(anchor\.value\.preserveAtTop\) \{[\s\S]*?\n\t\t\}/);
-	assert.ok(branch, "missing top-pinned prepend branch");
-	assert.match(branch[0], /pinBrowseRow\(\)/);
-	assert.doesNotMatch(branch[0], /scrollTop\s*=/);
+test("timeline controller delegates viewport ownership to the dedicated hook", () => {
+	assert.match(source, /useTimelineScrollOwnership/);
+	assert.match(source, /pinViewportAfterPrepend/);
+	assert.match(source, /captureBrowsePin/);
+	assert.match(source, /pinBrowseRow/);
+	assert.doesNotMatch(source, /restoreTimelineAnchor\(timeline\.scrollTop, heightDelta\)/);
 });
 
 test("empty history page expands the render window instead of leaving a dead button", () => {

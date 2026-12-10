@@ -27,6 +27,8 @@ export interface TimelineHistoryPagingPorts {
 }
 
 export interface TimelineHistoryPagingOptions {
+	/** 插入落地通知（补页成功后立即调用）：让滚动所有权同帧补偿一次。 */
+	onPageInserted?: () => void;
 	sessionId: string | undefined;
 	controllerEnabled: boolean;
 	messages: ChatMessage[];
@@ -61,6 +63,8 @@ export interface TimelineHistoryPagingState {
 	loadMoreError: string | null;
 	retryHistoryPage: () => void;
 	setLoadMoreError: () => void;
+	/** 其它链路（跳转取页等）失败时把错误挂到同一行：用户看得到，也能点重试。 */
+	reportLoadMoreError: (message: string) => void;
 	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
 	loadNewerMessages: () => void;
 	reloadFromDisk: () => Promise<void>;
@@ -183,6 +187,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	const currentFailure = failure?.owner === ownerKey ? failure : null;
 	const loadMoreError = currentFailure?.message ?? null;
 	const clearLoadMoreError = useCallback(() => setFailure(null), []);
+	/** 插入落地通知：让滚动所有权在**同一帧**按高度差补偿一次（避免一帧台阶）。 */
+	const reportPageInserted = useCallback(() => options.onPageInserted?.(), [options]);
 	const setLoadMoreError = useCallback(
 		(message: string | null, direction: "earlier" | "newer" = "earlier") => {
 			if (ownerKeyRef.current === ownerKey) setFailure(message === null ? null : { owner: ownerKey, direction, message });
@@ -227,6 +233,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							return;
 						}
 						if (prependMessagePage({ sessionId, before, expectedRevision, page })) {
+							reportPageInserted();
+							reportPageInserted();
 							// 历史消息页最多只开放一个 3 轮 cohort；数据页可能按消息数返回很多轮，
 							// 不能再固定 +10 把 DOM 一次性解锁，剩余已加载数据交给本地扩窗。
 							// 回底/切会话后到达（跟随或代数过期）只写缓存，不得扩窗——否则
@@ -296,6 +304,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							return;
 						}
 						if (prependHistoryPage({ sessionId, expectedRevision, before, page })) {
+							reportPageInserted();
+							reportPageInserted();
 							// runtime history 页与 DOM 使用同一 3 轮 cohort；缓存命中和文件回退
 							// 都只开放实际带回的轮数，避免数据 +3、窗口却 +10。
 							// 回底/切会话后到达（跟随或代数过期）只写缓存，不得扩窗。
@@ -439,6 +449,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		setIsLoadingMessagePage,
 		loadMoreError,
 		setLoadMoreError: clearLoadMoreError,
+		reportLoadMoreError: useCallback((message: string) => setLoadMoreError(message), [setLoadMoreError]),
 		retryHistoryPage: () => {
 			if (currentFailure?.direction === "earlier") loadMoreMessages("button");
 			else if (currentFailure?.direction === "newer") loadNewerMessages();

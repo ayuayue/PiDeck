@@ -10,6 +10,7 @@ import type { SessionOutlineEntry, SessionOutlineSnapshot } from "../../shared/t
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
 import type { RpcResponse } from "./PiRpcClient";
 import type { AppLogger } from "../logging/AppLogger";
+import type { PositionLookup, SkipListIndex } from "../../shared/indexing/skipList";
 import { stoppedMessageFingerprint, type StoppedMessageIdentity } from "./stoppedMessageIdentity";
 import { isRoleMessageRole } from "./sessionEntryIds";
 import { applySessionContextEdits, collectSessionContextEdits, deriveSessionHistoryMetadata, extractResendContent, messageIndexFromEntryOffset, type SessionContextEditsDetail, type SessionContextEditsSummary, syntheticHistoryEntryId } from "./sessionReader/sessionMessageProjection";
@@ -119,7 +120,7 @@ export type SessionDisplayIndex = {
 	activeBranch: SessionDisplayEntry[];
 	/** 活动分支中的消息条目（分页/轮次计算用，派生自 activeBranch） */
 	activeMessageEntries: SessionDisplayEntry[];
-	activeMessagePositionById: Map<string, number>;
+	activeMessagePositionById: PositionLookup;
 	/** 活动分支模型与思考档位；与索引一起生成，避免历史页读取后再次扫描摘要 */
 	metadata: SessionHistoryMetadata;
 	/** 活动分支上生效的 context_edit（pi 原生移除/改写记录）汇总（含改写文本，供展示替换正文）。 */
@@ -520,9 +521,8 @@ export class SessionHistoryReader {
 	 * 移动了 leaf 而未追加新条目，此处不会反映（PiDeck 内的 fork/重发都靠追加，不受影响）。
 	 */
 	async readBranchTree(sessionPath: string): Promise<SessionBranchTree> {
-		// 这条链路此前全无日志：面板卡在 loading 时无法区分「main 卡住」「IPC 没注册」
-		// 「promise 没 settle」（issue #553）。起止两行足以把区间夹出来；正文计数给的是
-		// 「索引/预览各读到多少」，不打印树内容。
+		// 这条链路此前全无日志：面板卡在 loading 时无法区分「main 卡住」「IPC 没注册」「promise 没 settle」（issue #553）。
+		// 起止两行足以把区间夹出来；正文计数给的是「索引/预览各读到多少」，不打印树内容。
 		const startedAt = Date.now();
 		this.deps.logger?.info("session-history", "Branch tree read started", { sessionPath });
 		const index = await this.getSessionDisplayIndex(sessionPath);

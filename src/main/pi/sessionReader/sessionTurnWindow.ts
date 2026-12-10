@@ -1,3 +1,4 @@
+import type { PositionLookup } from "../../../shared/indexing/skipList";
 /**
  * 轮次分页的窗口算术：轮起点识别、空页不变量、游标解析与条目预算叠加。
  *
@@ -50,23 +51,14 @@ function userCountPrefix(entries: ReadonlyArray<RoleEntry>): Int32Array {
 export function findTurnPageStart(entries: ReadonlyArray<RoleEntry>, before: number, turnCount: number): number {
 	if (before <= 0 || turnCount < 1) return 0;
 	const limit = Math.min(before, entries.length);
-	// 后向扫描：一轮的起点是「user 连发里最早的那条」，它上面第一条真实角色必须是
-	// assistant（或没有）—— 与前向的 prevUserOrAssistantRole !== "user" 等价。
+	// 后向扫描：每条 user 都是一轮的起点。连发的指令消息（/goal resume 等）
+	// 以前会被并进上一轮，刻度与轮次因此对不上；现在各算各的。
 	let turnsSeen = 0;
 	let start = 0;
-	let pendingRunStart = -1;
 	for (let i = limit - 1; i >= 0; i -= 1) {
-		const role = entries[i]?.role;
-		if (role === "user") {
-			// 反向往上走，更早的 user 覆盖它，于是 pendingRunStart 停在连发的最早一条。
-			pendingRunStart = i;
-			continue;
-		}
-		// system/error/toolResult 等其他 role：不改变边界（发言权仍归上一方）。
-		if (role !== "assistant" || pendingRunStart < 0) continue;
+		if (entries[i]?.role !== "user") continue;
 		turnsSeen += 1;
-		start = pendingRunStart;
-		pendingRunStart = -1;
+		start = i;
 		if (turnsSeen === turnCount) break;
 	}
 	// 不足 turnCount 轮：从会话头起（开头的 system/碎片消息归入首轮）
@@ -95,7 +87,7 @@ export function clampTurnWindowStart(start: number, before: number): number {
  * 且没有数值游标时，旧写法让游标落回 total（文件尾部），表现是「点加载更多反而跳回最新」，
  * 比原地踏步更糟（#474 记录）。这里改成显式失败，让界面停下来而不是反向跳。
  */
-export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: ReadonlyMap<string, number>): number | null {
+export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: ReadonlyMap<string, number> | PositionLookup): number | null {
 	let resolved = before;
 	if (beforeEntryId) {
 		const position = entryPositions ? (entryPositions.get(beforeEntryId) ?? -1) : entries.findIndex((entry) => entry.id === beforeEntryId);
@@ -114,7 +106,7 @@ export function collectTurnStartIndices(entries: ReadonlyArray<RoleEntry>, befor
 		const role = entries[i].role;
 		if (role === "user") {
 			// 连发 user：只有前一条是 assistant（或无实质消息）时才算新轮起点。
-			if (prevUserOrAssistantRole !== "user") starts.push(i);
+			starts.push(i); // 每条 user 都是轮起点（与渲染层 countUserTurns 同口径）
 			prevUserOrAssistantRole = "user";
 		} else if (role === "assistant") {
 			prevUserOrAssistantRole = "assistant";

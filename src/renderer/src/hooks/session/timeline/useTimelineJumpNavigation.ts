@@ -23,6 +23,8 @@ export type TimelineJumpRequest = {
 	domWaitFrames?: number;
 	/** 已经按 entryId 取过一次页：失败也不再取，交给扩窗与放弃（否则每次 effect 重跑都发一次 IPC）。 */
 	pageFetched?: boolean;
+	/** 已经真正发起的取页次数（被拒/失败也算一次，但允许再试到上限）。 */
+	pageAttempts?: number;
 	/** 精确条目 IPC 持有请求，直至响应提交或失败。 */
 	pageFetching?: boolean;
 };

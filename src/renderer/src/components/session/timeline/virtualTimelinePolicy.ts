@@ -9,6 +9,7 @@
 import { isNotifiableCustomType } from "../notifySummary";
 import { isRetryStatusMessage } from "../timelineFailureNotice";
 import type { ChatMessage } from "../../../../../shared/types";
+import { TimelineStore } from "../../../../../shared/timeline/timelineStore";
 
 /** 轮数不超过这个值时不虚拟化：固定开销（测量 + 两层 div）不值得。 */
 export const VIRTUAL_MIN_TURNS = 8;
@@ -35,27 +36,34 @@ export interface VirtualTurnSplit {
  * 这样整轮（提问 + 回复）一起留在真实渲染区，不会出现「只剩回复、找不到提问」。
  * 找不到足够 run 时全部真实渲染。
  */
+/**
+ * 按「轮」切分（渲染列表里 user 气泡与 agent-run 混排，所以不能按条目数切）。
+ *
+ * 2026-12 重构：不再自己从尾部数 run，而是把条目喂给 TimelineStore（跳表索引），
+ * 由索引给出「最后 N 轮」的窗口，再把切点前移到该轮前面最近的 user 条目
+ * （整轮一起留在真实渲染区，否则提问被切进虚拟区、只剩回复）。
+ * 语义与旧的「从尾数 run」完全一致，但窗口口径从此只有一份：startRun + turns。
+ */
+const storeCache = new WeakMap<readonly unknown[], TimelineStore<{ kind: string; id: string }>>();
+
 export function splitVirtualRunsByTail<T>(items: readonly T[], isAgentRun: (item: T) => boolean, solidTailRuns: number = VIRTUAL_SOLID_TAIL_TURNS, minTurns: number = VIRTUAL_MIN_TURNS): VirtualTurnSplit {
-	// 阈值按「总轮数」判断：尾部数到的 run 数不能与总量混用（否则 20 轮会被判成 2 轮）。
 	const totalRuns = items.reduce((count, item) => (isAgentRun(item) ? count + 1 : count), 0);
 	if (totalRuns <= minTurns) return { virtualCount: 0, solidStart: 0 };
-	const wanted = Math.max(1, Math.trunc(solidTailRuns) || 1);
-	let runs = 0;
-	for (let index = items.length - 1; index >= 0; index -= 1) {
-		if (!isAgentRun(items[index] as T)) continue;
-		runs += 1;
-		if (runs >= wanted) {
-			// 切点前移到该 run 前最近的 user 条目：整轮（user 气泡 + 回复）一起留在真实渲染区，
-			// 否则提问会被切进虚拟区，只剩回复。
-			let start = index;
-			for (let j = index - 1; j >= 0; j -= 1) {
-				if (isAgentRun(items[j] as T)) break;
-				start = j;
-			}
-			return { virtualCount: start, solidStart: start };
-		}
+	let store = storeCache.get(items as readonly unknown[]);
+	if (!store) {
+		store = new TimelineStore(items.map((item, index) => ({ kind: isAgentRun(item) ? "agent-run" : "item", id: String(index) })));
+		storeCache.set(items as readonly unknown[], store);
 	}
-	return { virtualCount: 0, solidStart: 0 };
+	const wanted = Math.max(1, Math.trunc(solidTailRuns) || 1);
+	const window = store.tailWindow(wanted);
+	const firstRun = store.runs[window.startRun];
+	if (!firstRun) return { virtualCount: 0, solidStart: 0 };
+	let start = firstRun.start;
+	for (let index = start - 1; index >= 0; index -= 1) {
+		if (isAgentRun(items[index] as T)) break;
+		start = index;
+	}
+	return { virtualCount: start, solidStart: start };
 }
 
 /** 某轮的高度：优先用实测缓存，未测量或非法值回落到估值。 */

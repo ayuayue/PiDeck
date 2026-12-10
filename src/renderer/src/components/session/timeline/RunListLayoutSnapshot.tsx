@@ -92,7 +92,8 @@ type LayoutSnapshotProps = {
 	layoutKey: string;
 	cacheKey?: string;
 	scrollRef: RefObject<HTMLElement | null>;
-	onBeforeScrollCorrection?: () => void;
+	/** 返回 false 表示这一帧不做布局校正（用户正在向上浏览，内容应从上方进入）。 */
+	onBeforeScrollCorrection?: () => boolean | void;
 	children: ReactNode;
 };
 
@@ -111,7 +112,7 @@ export class RunListLayoutSnapshot extends Component<LayoutSnapshotProps, Record
 		const correct = () => {
 			const scroller = this.props.scrollRef.current;
 			if (!scroller) return;
-			this.props.onBeforeScrollCorrection?.();
+			if (this.props.onBeforeScrollCorrection?.() === false) return;
 			settleScrollAnchor(scroller, anchor);
 		};
 		correct();

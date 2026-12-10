@@ -6,19 +6,12 @@ const { findTurnPageStart, boundTurnWindowStart } = loadTsCommonJs("src/main/pi/
 
 const ROLES = ["user", "assistant", "toolResult", "system", "error"];
 
-/** 旧的实现（前向预建布尔表 + 全量扫）：只作差分参照，不进产线。 */
+/** 差分参照：前向预建布尔表 + 全量扫。轮起点口径 = 每条 user 一轮（与产线一致）。 */
 function referenceTurnPageStart(entries, before, turnCount) {
 	if (before <= 0 || turnCount < 1) return 0;
 	const turnStartFlags = new Array(before).fill(false);
-	let prev;
 	for (let i = 0; i < before; i += 1) {
-		const role = entries[i]?.role;
-		if (role === "user") {
-			if (prev !== "user") turnStartFlags[i] = true;
-			prev = "user";
-		} else if (role === "assistant") {
-			prev = "assistant";
-		}
+		if (entries[i]?.role === "user") turnStartFlags[i] = true;
 	}
 	let turnsSeen = 0;
 	let start = 0;

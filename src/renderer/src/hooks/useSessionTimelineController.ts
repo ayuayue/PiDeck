@@ -589,7 +589,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, []);
 
 	// ── 滚动所有权（子 hook：回底 / 顶部插入钉行 / 引擎跟底上报 / 发送置顶）──
-	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, setAutoScrollFromScroller } = useTimelineScrollOwnership({
+	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, setAutoScrollFromScroller } = useTimelineScrollOwnership({
 		ownerKey,
 		ownerKeyRef,
 		timelineRef,
@@ -624,7 +624,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	});
 
 	// ── 历史窗口加载与分页（子 hook：请求编排 + 游标 + 失败文案）──
-	const { diskPage, historyHasMore, hasEarlierPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, retryHistoryPage, loadMoreMessages, loadNewerMessages, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
+	const { diskPage, historyHasMore, hasEarlierPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, reportLoadMoreError, retryHistoryPage, loadMoreMessages, loadNewerMessages, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
 		sessionId: options.sessionId,
 		controllerEnabled,
 		messages,
@@ -655,6 +655,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			clearHistory,
 			translate: t,
 		},
+		onPageInserted: markViewportInsert,
 	});
 
 	/** 用户在跳转收敛期间真动手了（引擎上报的真实输入），循环下一帧就收手。 */
@@ -886,6 +887,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
 		prependHistoryPage,
 		setPendingJump,
+		onFetchError: reportLoadMoreError,
 	});
 	useEffect(() => {
 		if (!controllerEnabled || !pendingJump) return;
@@ -1005,8 +1007,14 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		isLoadingMoreMessages: diskPage || historyHasMore ? isLoadingMessagePage : false,
 		/** 上一次「加载更多」失败原因（原始 IPC 文案，渲染层错误行 title）；null = 无错误。 */
 		loadMoreError,
-		retryHistoryPage,
-		loadMoreMessages,
+		// 点按钮 = 用户停在原地要求补页：清掉「正在上滚」标记，插入后必须保位，
+		// 否则重试会把正在读的那一行顶走（e2e：向上自动补页失败后点击重试保留阅读位置）。
+		retryHistoryPage: () => {
+			retryHistoryPage();
+		},
+		loadMoreMessages: (source: "scroll" | "button" | "backfill" = "scroll") => {
+			loadMoreMessages(source);
+		},
 		markProgrammaticScroll,
 		pinViewportAfterPrepend,
 		pinBrowseRow,

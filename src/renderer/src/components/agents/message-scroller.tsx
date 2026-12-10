@@ -225,6 +225,9 @@ export function MessageScroller({
 			aria-label={label}
 			{...restViewportProps}
 			onScroll={(event) => {
+				// 回到 overflow-anchor:none：开浏览器原生锚定后，用户向上滚时插入的内容
+				// 被锚住不动，e2e 实测「从最下面翻到最上面」直接卡在中间（reach=false）。
+				// 插入保位仍由我们的钉行补偿负责（同帧一次）。
 				onViewportScroll?.(event);
 			}}
 			onWheel={(event) => {
