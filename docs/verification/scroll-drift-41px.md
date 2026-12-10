@@ -193,3 +193,25 @@ tag: '向上第 127 步'  scrollBefore: 362.4  scrollAfter: 2481.6  writers: []
    验证方式：同时给父级链上每一层都装拦截器，并比较哪一层的 `scrollTop` 真在变。
 
 下一步就按这两种验证做，不需要再猜。
+
+## 第七轮：把「元素被替换」与「宿主在外层」也排除
+
+给 timeline **及其每一层祖先**都装了 `scrollTop` 拦截，并在漂移帧检查拦截器是否还在：
+
+```
+向上第 82 步  before: 273  after: 434  scrollBefore: 348  scrollAfter: 2481
+spy: { hasOwn: true, writers: [] }
+```
+
+- `hasOwn: true` → 拦截器还在，**不是元素被替换**；
+- `writers: []`（含所有祖先层）→ **不是外层宿主被滚**，也不是任何 JS `scrollTop` 写入；
+- `scrollTo/scrollBy/scrollIntoView` 上一轮已排除；
+- `overflow-anchor: none` 已在滚动容器上，原生锚定也排除。
+
+结论：这 +2119 既不是本元素、也不是祖先的 JS 写入。剩下的定案手段只有 CDP 级：
+用 `Debugger.setBreakpointOnFunctionCall` 或 `Runtime.addBinding` 在滚动宿主上挂钩，
+把「谁在什么调用栈下改了 scrollTop」直接截住；或者给 `getBoundingClientRect`/
+`scrollHeight` 也加读取追踪，判断这是不是「浏览器在布局时对 scrollTop 的 clamp 修正」。
+
+这一轮没有改动产品代码；上一轮修掉的 72px（`settleScrollAnchor` 叠加）仍生效，
+`timeline-scroll-sweep.spec.ts` 保持 **4 passed / 1 failed**（唯一红 = 41px）。
