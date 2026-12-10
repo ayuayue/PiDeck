@@ -574,6 +574,11 @@ export class AgentManager {
 			// 这一路作为 ACP 的对照基线。
 			emitMessageFlush: (payload) => emitAgentMessageMeasured("pi", payload.agentId, payload, (measured) => this.emit(agentEventTags.agentsMessage, measured)),
 			emitStreamingStatePatch: (agentId) => this.emitStreamingStatePatch(agentId),
+			// 游标越界：只记录不修正（修正已在 batcher 内），供下次从日志确认
+			// 「状态在跑但会话流不加载」是否走的就是这条路径。
+			reportStaleWindowCursor: (agentId, windowStart, length) => {
+				void this.appLogger?.warn("agent", "Stale display window cursor; recomputing", { agentId, windowStart, length });
+			},
 		});
 		// 启动期诊断队列（Wave 4A）：宿主回调只暴露时间线写入/toast/设置读取/warn 日志。
 		this.startupDiagnostics = new StartupDiagnosticsQueue({

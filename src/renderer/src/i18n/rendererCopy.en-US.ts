@@ -569,6 +569,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"app.scrollToBottom": "Scroll to bottom",
 	"app.search": "Search",
 	"app.searchSessions": "Search sessions",
+	"app.searchSessionContentUnavailable": "Full-text search is unavailable. Only the project and session list is being searched.",
 	"app.searchNoResults": "No results found",
 	"app.searchResults": "Search results",
 	"app.closeSearch": "Close",

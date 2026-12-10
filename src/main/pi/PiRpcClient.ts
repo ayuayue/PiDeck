@@ -55,8 +55,10 @@ export class PiRpcClient extends EventEmitter {
 		return true;
 	});
 	private readonly pending = new Map<string, PendingRequest>();
-	/** 大行按到达顺序排队，保证同一 client 的 response/event 不乱序。 */
+	/** 延后分发的行按到达顺序排队，保证同一 client 的 response/event 不乱序。 */
 	private parseQueue: Promise<void> = Promise.resolve();
+	/** parseQueue 里尚未分发的行数；非 0 时后到的小行也必须排队，不能越过前面的大行。 */
+	private queuedLines = 0;
 	/**
 	 * close() 后 client 为终态：pi 已死/从未起来，再写 stdin 只会拿到
 	 * ERR_STREAM_DESTROYED（未监听的 stream error 会变成 uncaughtException），
@@ -154,21 +156,33 @@ export class PiRpcClient extends EventEmitter {
 
 	private handleLine(line: string) {
 		if (!line.trim()) return;
-		// 小行仍同步解析，保持流式 token 低延迟；大行（get_entries / 巨型事件）让出事件循环，
-		// 关窗/设置 IPC 才能在 JSON.parse 完成前被处理。
-		if (line.length > LARGE_RPC_LINE_PARSE_CHARS) {
-			this.parseQueue = this.parseQueue.then(
-				() =>
-					new Promise<void>((resolve) => {
-						setImmediate(() => {
-							this.dispatchParsedLine(line);
-							resolve();
-						});
-					}),
-			);
+		// 小行在队列空闲时仍同步解析，保持流式 token 低延迟；大行（get_entries / 巨型事件）
+		// 让出事件循环，关窗/设置 IPC 才能在 JSON.parse 完成前被处理。
+		// 队列非空时小行也要排队：否则大行后紧跟的 agent_end / response 会先于大行分发
+		// （与 AcpConnection.handleLine 同一不变式）。
+		const large = line.length > LARGE_RPC_LINE_PARSE_CHARS;
+		if (!large && this.queuedLines === 0) {
+			this.dispatchParsedLine(line);
 			return;
 		}
-		this.dispatchParsedLine(line);
+		this.queuedLines += 1;
+		this.parseQueue = this.parseQueue.then(
+			() =>
+				new Promise<void>((resolve) => {
+					const run = () => {
+						// 监听器抛错时也要推进队列，否则其后所有行永久卡住；异常本身不在这里吞掉，
+						// 仍从 setImmediate / microtask 冒成未捕获异常，与同步分发路径一样可见。
+						try {
+							this.dispatchParsedLine(line);
+						} finally {
+							this.queuedLines -= 1;
+							resolve();
+						}
+					};
+					if (large) setImmediate(run);
+					else queueMicrotask(run);
+				}),
+		);
 	}
 
 	private dispatchParsedLine(line: string) {

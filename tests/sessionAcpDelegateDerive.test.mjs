@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { deriveAcpDelegateEntries, mergeSubagentSources, downgradeStaleRunning } = loadTsCommonJs("src/main/pi/derivedSubagents.ts");
+const { deriveAcpDelegateEntries, deriveToolSubagentEntries, mergeSubagentSources, downgradeStaleRunning } = loadTsCommonJs("src/main/pi/derivedSubagents.ts");
 
 let seq = 0;
 function entryId() {
@@ -152,6 +152,27 @@ test("derive: 非 acp 工具与重复派发不产生重复/无关条目", () => 
 	]);
 	assert.equal(entries.length, 1);
 	assert.equal(entries[0].description, "Generate a markdown file");
+});
+
+test("derive: acp_delegate_wait 超时返回不产生额外的子代理条目（#694）", () => {
+	const WAIT = "acp_delegate_wait_222";
+	const entries = deriveToolSubagentEntries([
+		...dispatchFixture(),
+		toolCallEntry({ toolCallId: WAIT, name: "acp_delegate_wait", args: { runId: RUN_ID, timeoutSeconds: 12 }, timestamp: T0 }),
+		toolResultEntry({
+			toolCallId: WAIT,
+			toolName: "acp_delegate_wait",
+			text: `Wait timed out after 12s; delegate \`${RUN_ID}\` is still running in the background.`,
+			timestamp: T0,
+		}),
+		userEntry({
+			timestamp: T1,
+			text: `[acp_delegate completed] **worker** (runId \`${RUN_ID}\`, exit 0) No delegates are currently running.\n\nTask: Generate a markdown file\n\nFull result: \`C:/tmp/${RUN_ID}.out\``,
+		}),
+	]);
+	assert.equal(entries.length, 1);
+	assert.equal(entries[0].id, DISPATCH);
+	assert.equal(entries[0].status, "completed");
 });
 
 test("derive: 损坏条目被跳过", () => {
