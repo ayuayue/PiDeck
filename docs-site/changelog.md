@@ -10,6 +10,16 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.14.4
+
+发布时间：2026-12-10
+
+- 🚀 **原生 Codex App Server 会话**
+- ✨ **启动前修复会话头时保留原始文件**
+- ✨ **pi RPC 事件保持输入顺序**
+- ✨ **等待子代理不再显示为新的运行任务**
+- ✨ **会话窗口游标越界时重新计算**
+
 ## v0.14.3
 
 发布时间：2026-12-06

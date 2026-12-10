@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.3-blue)
+![Version](https://img.shields.io/badge/version-0.14.4-blue)
 
 国内 AtomGit 托管：https://atomgit.com/ayuayue/PiDeck
 <!-- 预留 AtomGit G-Star 徽章位（替换占位链接后启用）
@@ -92,15 +92,14 @@
 
 ## 📋 更新日志
 
-> **最新版本 v0.14.3**（2026-12-06）
+> **最新版本 v0.14.4**（2026-12-10）
 
-### v0.14.3 更新亮点
-- 🚀 **统一 ACP 工具权限档位**
-- 🚀 **在通用设置控制提示词增强按钮**
-- ✨ **重开长会话时稳定停在最新消息（#679）**
-- ✨ **自定义中转模型不再借用冲突的上下文容量（#689）**
-- ✨ **设备记忆进入列表和统计，撤销回到原作用域（#684）**
-- ✨ **设置写入成功后才应用运行时变更**
+### v0.14.4 更新亮点
+- 🚀 **原生 Codex App Server 会话**
+- ✨ **启动前修复会话头时保留原始文件**
+- ✨ **pi RPC 事件保持输入顺序**
+- ✨ **等待子代理不再显示为新的运行任务**
+- ✨ **会话窗口游标越界时重新计算**
 
 [查看完整更新日志 →](CHANGELOG.zh-CN.md)
 
