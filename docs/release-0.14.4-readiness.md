@@ -13,12 +13,12 @@
 
 | Gate | Result |
 | --- | --- |
-| Clean dependency preflight | Clean detached worktree passed typecheck, 18,505 unit tests, format and release consistency; report `release-preflight/report-2026-12-10T08-31-58-048Z.json`. |
+| Full preflight | Candidate `97a7ae144` passed typecheck, all 18,505 tests (18,137 passed, 368 skipped, zero failed), format and release consistency; report `release-preflight/report-2026-12-10T08-31-58-048Z.json`. The worktree had one unrelated untracked user file, `.tmp-startup-plan.md`; no tracked files were dirty. |
 | Core E2E and timeline regression | Release-core plus dense timeline 12/12; long-jump/settle 5/5; real-scale timeline 19/19; temporary timeline acceptance 4/4. |
 | Linux remote/SSH | GitHub CI run `48505610258` succeeded for the candidate. |
 | Windows installer smoke | Build Windows run `48500413546` installed and smoke-tested x64; revised-candidate Windows full shards run `48505722918` both succeeded. |
 | macOS signing/notarization | Build macOS run `48500418625` passed strict arm64 and x64 signing/notarization and uploaded artifacts. |
-| Dev Guard and format | Dev Guard run `48505610553` and local `npm run check:format` succeeded. |
+| Dev Guard and format | Dev Guard run `48505610553`, documentation-only candidate Dev Guard run `48511626274`, and local `npm run check:format` succeeded. |
 
 ## Remaining external checks
 
