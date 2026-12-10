@@ -793,6 +793,11 @@ export type AppSettings = WebRemoteSettings & {
 	 * 关闭 = 超长行横向滚动（历史行为）；缺省/脏值回落 false。
 	 */
 	codeBlockWordWrap?: boolean;
+	/**
+	 * 内置聊天项目是否给每个新会话分配独立工作目录（`<chat-workspace>/<sessionId>/`）。
+	 * 默认 false = 历史行为：所有聊天会话共用同一个 cwd。可选以兼容旧 settings.json。
+	 */
+	chatPerSessionWorkspace?: boolean;
 
 	/**
 	 * 减弱动效（应用内开关）：开启后全局停掉装饰性动画/过渡。

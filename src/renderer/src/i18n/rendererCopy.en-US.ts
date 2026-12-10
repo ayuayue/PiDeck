@@ -5401,6 +5401,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.reduceMotionDesc": "Stops decorative animations and transitions (shimmer, pulse, enter effects) so the UI shows the end state immediately. The system Reduce Motion setting does not always reach the app — turn this on to cut the cost directly, especially while a turn is running.",
 	"settings.sidebarStickyGroupHeadersDesc": "When on, the Chats and Projects group headers in the sidebar stay pinned to the top while the list scrolls.",
 	"settings.sidebarShowScrollbar": "Show sidebar scrollbar",
+	"settings.chatPerSessionWorkspace": "Give each chat session its own workspace folder",
+	"settings.chatPerSessionWorkspaceDesc": "When on, each new chat session uses chat-workspace/<sessionId>/ as its working directory so files stay separated. Existing sessions are untouched. When off, all chats share one folder (previous behavior).",
 	"settings.sidebarShowScrollbarDesc": "When on, the sidebar chat and project lists show a draggable thin scrollbar so long lists no longer require wheeling line by line. Turn it off for the previous look.",
 	"settings.sidebarSessionPageSize": "Session list expansion step",
 	"settings.sidebarSessionPageSizeDesc": "How many extra sessions each “Show more” click reveals; 0 expands everything at once. The sidebar is not virtualized, so larger steps render more rows and may feel slower on very long lists.",

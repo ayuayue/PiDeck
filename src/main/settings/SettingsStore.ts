@@ -421,6 +421,8 @@ Gitmoji 对应关系：
 	fontFamilyMonoCustom: "",
 	// 会话内 Markdown 代码块默认横向滚动（历史观感）
 	codeBlockWordWrap: false,
+	// 聊天会话默认共用 chat-workspace：保持历史行为，开启后新会话才用独立子目录
+	chatPerSessionWorkspace: false,
 	// 减弱动效默认关闭（保留历史观感）
 	reduceMotion: false,
 
@@ -587,6 +589,10 @@ export class SettingsStore {
 			// 代码块换行开关同理：旧配置缺字段/脏值回落 false（默认横滚 = 历史行为）。
 			if (typeof this.settings.codeBlockWordWrap !== "boolean") {
 				this.settings.codeBlockWordWrap = defaultSettings.codeBlockWordWrap;
+			}
+			// 每会话独立聊天工作区：缺字段/脏值回落 false（= 所有聊天共用一个目录）。
+			if (typeof this.settings.chatPerSessionWorkspace !== "boolean") {
+				this.settings.chatPerSessionWorkspace = defaultSettings.chatPerSessionWorkspace;
 			}
 			// 减弱动效开关同理：旧配置缺字段/脏值回落 false（默认不降级 = 历史观感）。
 			if (typeof this.settings.reduceMotion !== "boolean") {
@@ -908,6 +914,10 @@ export class SettingsStore {
 		// 侧栏滚动条开关同理：只接受布尔值，脏值不落盘（“false”字符串会被误判为开）。
 		if ("sidebarShowScrollbar" in safePatch && typeof safePatch.sidebarShowScrollbar !== "boolean") {
 			delete safePatch.sidebarShowScrollbar;
+		}
+		// 每会话独立聊天工作区：只接受布尔值。
+		if ("chatPerSessionWorkspace" in safePatch && typeof safePatch.chatPerSessionWorkspace !== "boolean") {
+			delete safePatch.chatPerSessionWorkspace;
 		}
 		// 会话列表展开步长：只接受有限数字并夹到 0…500（0 = 全部）；其余脏值不落盘。
 		if ("sidebarSessionPageSize" in safePatch) {

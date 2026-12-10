@@ -5379,6 +5379,8 @@ export const zhCN = {
 	"settings.reduceMotionDesc": "停掉扫光、脉冲、入场等装饰性动画与过渡，界面直接呈现终态。系统「减弱动态效果」不一定能传到应用内，需要降耗时直接开这个开关（回合进行中尤其明显）。",
 	"settings.sidebarStickyGroupHeadersDesc": "开启后，侧栏「聊天」「项目」分组标题栏在列表滚动时固定在顶部，不随内容滚走。",
 	"settings.sidebarShowScrollbar": "侧栏显示滚动条",
+	"settings.chatPerSessionWorkspace": "聊天会话使用独立工作目录",
+	"settings.chatPerSessionWorkspaceDesc": "开启后，新建的聊天会话各自使用 chat-workspace/<会话ID>/ 作为工作目录，互不干扰；已有会话不受影响。关闭则所有聊天共用一个目录（历史行为）。",
 	"settings.sidebarShowScrollbarDesc": "开启后侧栏（聊天 / 项目）列表显示可拖动的细滚动条，长列表不用一格一格滚轮；关闭则回到旧观感。",
 	"settings.sidebarSessionPageSize": "会话列表展开步长",
 	"settings.sidebarSessionPageSizeDesc": "点「查看更多」时每次多显示多少条会话，0 = 一次展开全部。侧栏不会虚拟滚动，步长越大一次渲染的行越多，会话很多时可能变卡。",

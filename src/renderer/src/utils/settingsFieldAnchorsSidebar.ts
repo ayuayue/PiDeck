@@ -15,6 +15,12 @@ export const SIDEBAR_FIELD_ANCHORS = [
 	},
 	{
 		tab: "appearance",
+		slug: "appearance-chat-per-session-workspace",
+		labelKey: "settings.chatPerSessionWorkspace",
+		keywords: ["聊天", "工作目录", "工作区", "隔离", "会话目录", "chat", "workspace", "session folder", "isolate"],
+	},
+	{
+		tab: "appearance",
 		slug: "appearance-sidebar-scrollbar",
 		labelKey: "settings.sidebarShowScrollbar",
 		keywords: ["侧栏", "滚动条", "拖动", "滚轮", "scrollbar", "scroll", "sidebar", "drag"],
