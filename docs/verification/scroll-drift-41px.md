@@ -140,3 +140,28 @@ if (state.scrollTop > state.targetScrollTop) state.scrollTop = state.targetScrol
    不是单点算术错误；
 4. 因此正确修法不是再加一次补偿，而是**指定唯一写入者**：补页期间冻结其它保位路径，
    由 `pinBrowseRow` 单独负责（`skipBrowsePin` 的反面：`freezeEnginePreserve`）。
+
+## 第五轮：抓到并修掉一个真正的写入者（`settleScrollAnchor`）
+
+用**实例级 `scrollTop` setter 拦截 + 调用栈**（在 e2e 里 `evaluate` 注入，不改产品代码）拿到写入者：
+
+```
+2503 <= ... settleScrollAnchor (out/renderer/assets/...)
+```
+
+那是 `VirtualRunList` 的宽度/挂载重排恢复：它记住「插入前的视口顶部行」，rAF 里再写一次 scrollTop，
+和 `pinBrowseRow` 的钉行补偿叠加 → 净残差。
+
+**修复（复用既有钩子）**：`VirtualRunList` 本来就有 `onBeforeScrollCorrection`（返回 `false` 就跳过写入），
+原来接的是 `markProgrammaticScroll`（返回 void，永远不拦）。现在 controller 提供
+`shouldSkipViewportAnchorCorrection`：浏览态返回 true，钩子据此跳过。
+
+**结果**：`timeline-scroll-sweep.spec.ts` 从「偶发 2-3 红」变成 **4 passed / 1 failed**，
+72px 那条（向下自动补页）已绿；只剩「从最下面一路翻到最上面」的 **41px**。
+`mid-gap-paging` + `session-scroll-anchor` + `rail-count-match` **9 passed** 无回归。
+
+## 41px 还剩什么（下一步唯一要做的事）
+
+同一手法再跑一次拦截器（把 41px 那条单独跑），看**除了 `settleScrollAnchor` 之外**还有谁写；
+已知线索：41 这个值同时等于「缺口条高度 41px」，而补偿时 DOM 里已经没有 gap（`gap:false`），
+所以嫌疑集中在「gap 被移除那一刻的布局替换」而不是滚动补偿本身。
