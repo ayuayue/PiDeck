@@ -164,9 +164,11 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	useGapAutoLoad({
 		gapElementRef,
 		viewportRef: timelineRef,
-		hasNewer: controller.hasNewerMessages && controller.loadMoreError === null,
+		// 缺口在「历史段与当前窗口」之间：要补的是更早的方向，不是更新方向。
+		// 接错方向时这条占位既不会自动加载、也没有按钮（用户报「死条」）。
+		hasNewer: controller.hasMoreMessages && controller.loadMoreError === null,
 		loading: isLoadingMoreMessages,
-		load: controller.loadNewerMessages,
+		load: () => controller.loadMoreMessages("scroll"),
 	});
 	const hasActiveConversation = Boolean(session);
 	// ACP 激活重放窗口期：历史还没投影进来但一定会来。此时不挂居中起始页——输入框已经
@@ -773,6 +775,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		// 虚拟区只为可渲染条目建包装 div，两边口径必须一致。
 		if (!isRenderableItem(item)) return null;
 		if (item.kind === "gap") {
+			// 没有更多页可拉时不画这条占位：它没有动作，只会让用户以为「点一下能加载」。
+			if (!controller.hasMoreMessages) return null;
 			// 历史段与当前窗口之间有一段没加载：明确画出来，别让两截直接相接。
 			return (
 				<div
@@ -782,7 +786,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						gapElementRef.current = node;
 					}}
 				>
-					<TimelineLoadBar tone="divider" label={t("timeline.historyGap")} />
+					<TimelineLoadBar tone="divider" label={t("timeline.loadMoreTurns")} testId="timeline-gap-load" hint={controller.loadMoreError ?? undefined} onClick={() => controller.loadMoreMessages("button")} />
 				</div>
 			);
 		}

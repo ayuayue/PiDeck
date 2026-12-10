@@ -673,6 +673,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		jumpSettleInterruptedRef,
 		jumpNonceRef,
 		hasEarlierPages,
+		backfillEarlier: () => loadMoreMessages("backfill"),
 		hasNewerPages: Boolean(diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId),
 		isSurfaceLoading,
 		escapeAutoScroll,

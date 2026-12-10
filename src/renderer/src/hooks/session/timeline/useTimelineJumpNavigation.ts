@@ -45,6 +45,8 @@ export interface TimelineJumpNavigationOptions {
 	jumpNonceRef: RefObject<number>;
 	hasEarlierPages: boolean;
 	hasNewerPages?: boolean;
+	/** 跳转落位后补齐上方一页（复用分页入口，保持当前视口）；命中前后的上下文才连续。 */
+	backfillEarlier?: () => void;
 	isSurfaceLoading: boolean;
 	escapeAutoScroll: () => void;
 	markProgrammaticScroll: (durationMs?: number) => void;
@@ -281,6 +283,8 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 				const focusElement = focusText ? pickJumpFocusElement(target, focusText) : null;
 				scrollJumpTargetIntoView(timeline, focusElement ?? target);
 				settleJumpTarget(timeline, target.dataset.messageId ?? targetNodeId, focusText);
+				// 落位后若还有更早历史，补一页让命中前后的对话连续（按钮/自动加载同一入口）。
+				if (hasEarlierPages) options.backfillEarlier?.();
 				highlightMessage(target, requestOwnerKey);
 				// 不在这里 clearTimelineReveal：请求刚写进 atom，清掉就等于没请求（TurnRow 的 effect
 				// 还没跑）。展开后 settle 每帧按 focusText 重测漂移，会把视口再对到命中的那句上；
