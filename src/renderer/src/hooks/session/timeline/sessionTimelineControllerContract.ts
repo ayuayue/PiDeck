@@ -31,6 +31,13 @@ export type SessionTimelineController = {
 	 *  durationMs > 0 时按时间窗口抑制（连续 smooth scroll 会派发多个 scroll 事件）。 */
 	markProgrammaticScroll: (durationMs?: number) => void;
 	/**
+	 * 浏览钉在途时就该由 pinBrowseRow 单独决定位置：此时返回 true，
+	 * VirtualRunList 的宽度/挂载锚点恢复（settleScrollAnchor）会跳过写入。
+	 * 实测：这条恢复会把补页刚钉好的位置改成它自己的目标（2503），与钉行补偿叠加，
+	 * 净残差稳定 40-41px / 72px。
+	 */
+	shouldSkipViewportAnchorCorrection: () => boolean;
+	/**
 	 * 顶部插入（扩窗/翻页）后钉住当前视口：走引擎 restoreAt（定位 + 解锁 + ignoreScrollToTop）。
 	 * 引擎未挂上时回退原生 scrollTop。
 	 */

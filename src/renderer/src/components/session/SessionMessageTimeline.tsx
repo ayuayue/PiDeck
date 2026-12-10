@@ -1099,7 +1099,10 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						isRenderable={isRenderableItem}
 						solid={navBlocked || multiSelectExporting}
 						pinnedRunKeys={pinnedRunKeys}
-						onBeforeScrollCorrection={controller.markProgrammaticScroll}
+						onBeforeScrollCorrection={() => {
+							controller.markProgrammaticScroll();
+							return !controller.shouldSkipViewportAnchorCorrection();
+						}}
 					/>
 
 					{activityIndicatorPlacement === "messages" && respondingIndicator}

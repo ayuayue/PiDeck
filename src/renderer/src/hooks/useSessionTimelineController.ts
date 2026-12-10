@@ -1017,6 +1017,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			loadMoreMessages(source);
 		},
 		markProgrammaticScroll,
+		shouldSkipViewportAnchorCorrection: () => !autoScrollRef.current,
 		pinViewportAfterPrepend,
 		pinBrowseRow,
 		notifyGeometryChange,
