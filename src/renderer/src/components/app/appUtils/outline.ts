@@ -35,6 +35,20 @@ export type OutlineItem = {
  * 定位轴回答的是「用户问过什么」，没有提问就没有落点。
  */
 
+/**
+ * 按消息 id 去重（保留较新的一份，顺序按首次出现）。
+ *
+ * 为什么需要：目录由 history 页与当前窗口拼接而成，分页 / 跳转 replace 之后同一轮
+ * 可能同时出现在两侧；直接拼接会让同一轮在目录里算两次，轮次号整体漂移
+ * （用户实测：第 90 项标题与内容错位）。
+ */
+export function dedupeMessagesById<T extends { id: string }>(messages: T[]): T[] {
+	if (messages.length < 2) return messages;
+	const byId = new Map<string, T>();
+	for (const message of messages) byId.set(message.id, message);
+	return byId.size === messages.length ? messages : [...byId.values()];
+}
+
 export function buildOutline(messages: ChatMessage[]): OutlineItem[] {
 	const items: OutlineItem[] = [];
 	for (const message of messages) {

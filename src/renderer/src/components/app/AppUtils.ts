@@ -35,7 +35,7 @@ export { reconcileRuns } from "./appUtils/reconcileRuns";
 export { groupToolMessages, groupToolMessagesCached, messageEndedAt } from "./appUtils/groupMessages";
 
 /* ── 会话大纲 ── */
-export { buildOutline } from "./appUtils/outline";
+export { buildOutline, dedupeMessagesById } from "./appUtils/outline";
 export type { OutlineItem } from "./appUtils/outline";
 
 /* ── 输入框建议 ── */

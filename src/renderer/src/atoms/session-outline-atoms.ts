@@ -18,7 +18,7 @@ import { atomFamily } from "jotai/utils";
 import { registerSessionFamilyForDisposal } from "./session-family-registry";
 import type { ChatMessage } from "../../../shared/types";
 import type { SessionModifiedFile } from "../components/app/AppParts";
-import { buildOutline, getToolChangedLineCount, getToolFilePath, getToolNewContent } from "../components/app/AppUtils";
+import { buildOutline, dedupeMessagesById, getToolChangedLineCount, getToolFilePath, getToolNewContent } from "../components/app/AppUtils";
 import { getSessionOutlineProjection, releaseSessionOutlineProjection, setSessionOutlineProjection, type SessionOutlineItems } from "./outlineProjectionCache";
 
 import { currentSessionIdAtom, sessionMessagesCacheAtom, type SessionMessageCacheEntry } from "./session-atoms";
@@ -108,14 +108,6 @@ type OutlineEntrySource = {
 	entry: SessionMessageCacheEntry | undefined;
 };
 const EMPTY_OUTLINE_ITEMS: OutlineItems = [];
-
-/** 按消息 id 去重（保留较新的一份，顺序按首次出现）：history 与窗口重叠时目录才能一轮一项。 */
-function dedupeMessagesById<T extends { id: string }>(messages: T[]): T[] {
-	if (messages.length < 2) return messages;
-	const byId = new Map<string, T>();
-	for (const message of messages) byId.set(message.id, message);
-	return byId.size === messages.length ? messages : [...byId.values()];
-}
 
 function createOutlineItemsAtom(readEntry: (get: Getter) => OutlineEntrySource | undefined) {
 	return atom((get) => {
