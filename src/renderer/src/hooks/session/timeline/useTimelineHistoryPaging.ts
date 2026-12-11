@@ -319,7 +319,10 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							// runtime history 页与 DOM 使用同一 3 轮 cohort；缓存命中和文件回退
 							// 都只开放实际带回的轮数，避免数据 +3、窗口却 +10。
 							// 回底/切会话后到达（跟随或代数过期）只写缓存，不得扩窗。
+							// 按名次跳转也不扩窗：扩窗以当前窗口为基准重新取一段，会把刚 prepend 的
+							// 目标段挤出去（实测跳第 1 条后窗口起点变成第 32 轮）。
 							if (
+								atRank === undefined &&
 								shouldApplyDelayedHistoryResult({
 									following: autoScrollRef.current,
 									generationAtRequest: browseGeneration,
