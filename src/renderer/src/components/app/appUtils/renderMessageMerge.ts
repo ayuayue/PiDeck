@@ -243,6 +243,30 @@ export function mergeRenderMessages(history: readonly RenderMessage[], window: r
  */
 export function hasSegmentGap(earlier: readonly RenderMessage[], later: readonly RenderMessage[]): boolean {
 	if (earlier.length === 0 || later.length === 0) return false;
+	// 先用**区间**判：两段各自覆盖的消息序号范围若不相接（later.min > earlier.max + 1），
+	// 中间一定有没加载的轮次。这比「身份集合有没有交集」精确——
+	// 实测 487 轮真实会话（bug组0）：向上滚到 12/11 09:54 后直接跳到 13:43，
+	// 中间近 4 小时缺失，但两段仍有交集（窗口里含着补页页尾），旧判据因此返回 false，
+	// 界面上既不插占位也不提示，用户看到的就是「轮次不连续」。
+	const earlierRange = sequenceRangeOf(earlier);
+	const laterRange = sequenceRangeOf(later);
+	if (earlierRange && laterRange) return laterRange.min > earlierRange.max + 1;
+	// 序号不可用时退回身份交集判据。
 	const earlierKeys = new Set(earlier.flatMap(renderMessageIdentity));
 	return !later.some((item) => renderMessageIdentity(item).some((key) => earlierKeys.has(key)));
+}
+
+/** 一段条目覆盖的消息序号范围（取每轮最后一条消息的序号；取不到就返回 undefined）。 */
+function sequenceRangeOf(items: readonly RenderMessage[]): { min: number; max: number } | undefined {
+	let min = Number.POSITIVE_INFINITY;
+	let max = Number.NEGATIVE_INFINITY;
+	for (const item of items) {
+		for (const message of itemMessages(item)) {
+			const seq = messageSequence(message);
+			if (seq === undefined) continue;
+			if (seq < min) min = seq;
+			if (seq > max) max = seq;
+		}
+	}
+	return Number.isFinite(min) && Number.isFinite(max) ? { min, max } : undefined;
 }

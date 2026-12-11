@@ -775,8 +775,10 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		// 虚拟区只为可渲染条目建包装 div，两边口径必须一致。
 		if (!isRenderableItem(item)) return null;
 		if (item.kind === "gap") {
-			// 没有更多页可拉时不画这条占位：它没有动作，只会让用户以为「点一下能加载」。
-			if (!controller.hasMoreMessages) return null;
+			// 两段之间有空隙就必须画出来，不管还能不能补页：
+			// 实测 487 轮真实会话（bug组0）向上滚到 12/11 09:54 后直接跳到 13:43，中间近 4 小时
+			// 的轮次缺失且没有任何提示 —— 用户看到的就是「轮次不连续」。
+			// 能补页时这条是「加载更多对话」；补不动时它是「这里缺一段」的显式说明。
 			// 历史段与当前窗口之间有一段没加载：明确画出来，别让两截直接相接。
 			return (
 				<div
