@@ -76,6 +76,21 @@
 
 复核补充：运行 `node --test tests/sessionCacheTrimPolicy.test.mjs tests/sessionSummariesCache.test.mjs` 共 5 项通过，`npm run typecheck`、相关 Biome 检查与 `git diff --check` 通过。两次独立九轮交错复测中，128 条 LRU 压力场景的耗时中位数分别为 402.48→233.71ms（-41.9%）、461.95→252.95ms（-45.2%）。脚本另用不参与计时的 Proxy 实测 LRU 元素读取次数：128 条从每次调用 8,384 次降至 256 次；8 条仍为 44→44 次，128 条缓存但仅 8 条 LRU 的对照仍为 1,004→1,004 次。后两类短路径的计时变化分别为 +0.7% / +3.6%、+1.7% / -3.0%，不将其视作收益，也未通过这些少量测量证明常态耗时严格不变。读取次数包含顺序对齐的一次遍历；计数证明重复扫描确实减少，不等于整个应用提速。可复现脚本保留在 `scripts/benchmark-session-cache-trim.mjs`，不加入默认测试计时门禁。
 
+## 本轮延续（VirtualStack 测量 ref 生命周期）
+
+初查 `virtual-stack.tsx`：现有 `measureRefs` 在 ref(null) 时已删除对应 key，因此普通长滚动并不是「所有历史 callback key 永久驻留」。`getItemKey` / `estimateSize` 也已有稳定 callback，virtual-core 的 `getMeasurementOptions` 确实依赖 getItemKey 引用；本轮保持这两个 callback 及测量 options 的稳定性，没有通过逐帧更换 callback、清空测量或缩减列表来回收。
+
+真实 React 19 + 本地 `@tanstack/react-virtual` 的 headless Chromium 隔离 fixture 复现了两个具体问题（先红后绿）：
+
+- StrictMode 的 ref(node) → ref(null) → ref(node) 重放删除缓存后，第二次 attach 未恢复原 callback；后续 render 新建 callback，旧 callback 的 detach 又删除新缓存项。200 条、首屏 12 行、10 次无关父组件更新：改前 **120 次 attach + 120 次 detach**，callback 缓存为 0；改后 **0 + 0**，缓存为 12。非 StrictMode 同一工作负载原本就是 0 + 0，改后仍然如此。改后 getKey 调用为 240 / 120 次（StrictMode 双 render / 普通模式），仅覆盖可见 JSX 行，没有逐次重算 200 条测量。
+- 同 count 替换 item key 时，稳定 getItemKey 允许 virtual-core 的 measurement memo 暂存旧 `virtualItem.key`。React 若用这个旧 key、ref 却用当前 item key，就会复用本应随旧 item 卸载的 DOM；`elementsCache` 的旧 key 因仍指向 connected 节点而无法通过 null 清理。前 10 轮交替滚动、随后原位继续替换的复现里，两种模式在第 14 轮都测到 **72 个 elementsCache 条目，实际仅 12 个 DOM 行**；这些是历史 key 对同一批节点的重复引用，不是 72 个不同 DOM。改后 React 与 ref 均用当前 getKey 结果，30 轮替换两种模式的 callback / elementsCache 峰值均为 **17**（滚动中最多 17 行），结束时均为 **12**；callback 中没有旧代 key。删除旧 item 会走正常卸载，仍存在的 keyed 行重排保留原 DOM、callback 身份、局部选择状态和焦点。
+
+生产改动仅三处：attach 时恢复自身 callback；null 只删除仍属于自己的缓存项（迟到旧 null 不淘汰同 key 的新 callback）；React 行 key 与当前 item/ref key 对齐。没有新增生产缓存，没有直接操纵 virtual-core 内部表，也未改估高、overscan、translateY、滚动或选择策略。
+
+可复现：`npx playwright test e2e/virtual-stack-lifecycle.spec.ts`，6 个运行式用例，fixture 为 `e2e/fixtures/virtual-stack-lifecycle.{html,tsx}`。除上述计数外，还验证离屏 key 回收/返回、旧 ref 的迟到 null、重放已移除节点的真实 ResizeObserver entry 后缓存及调用数不变、虚拟→短列表及直接卸载时 callback 缓存归零。重排用例直接比较 ref 函数与 DOM 身份，并验证焦点/局部状态/scrollTop/scrollHeight；React 可对移动的 host 节点正常重放 ref，因此不将重排时所有生命周期调用强求为零。42 项相关单测（`node --test tests/rendererVirtualization.test.mjs tests/scrollContainerGuard.test.mjs`）、项目 typecheck（Windows 使用 `npm.cmd run typecheck`）、相关 Biome 检查及新增 E2E/fixture 单独 tsc 检查通过。最终标准单轮 6/6 通过、退出码 0；此前两次较长 repeat-each 尝试均在已完成 12 个断言通过的用例后触及工具 60 秒上限，未算作完整通过轮次。测试只启动/关闭自身隔离 Vite server，不依赖应用构建或运行中的应用服务，未跑全量 build。临时 Vite cache 使用系统临时目录并在 afterAll 删除。
+
+局限：计数只对应 200 条固定行高的局部可重复工作负载，不是整 App 内存、heap、RSS 或耗时基准，也未证明所有可变高度/并发渲染场景。StrictMode 重放收益限开发模式；同 count 替换后的历史 key 回收也在关闭 StrictMode 的真实 React 模式验证。fixture 为观察私有 Map 和迟到测量会主动持有 callback/RO entry，只用于测表内条目数与调用次数，不能用它的 heap 读数推算 GC/真实节点释放量。稳定 getItemKey 下 measurement memo 本身的 key 失效策略不在本轮更改范围；本轮对齐 React item 生命周期以消除 connected DOM 的重复历史引用，未宣称重写 virtual-core 的测量缓存策略。
+
 ## 下一步
 
 若要继续追求启动/内存收益，应先对启动阶段 CPU/主进程与 renderer 时间线、启动加载的同步 IO/模块图和动态 chunk 做采样；再针对真实热点优化，而非全局 minify。高内存阶段应调查 settled-usage 的 utility process 数量从 1 增至 3、语音/用量等后台服务及其驻留生命周期。优化须使用交错、重复、冷/热启动分层的 packaged 测量，并把 `Function.name`、错误堆栈、按名反射组件列入回归验证。
