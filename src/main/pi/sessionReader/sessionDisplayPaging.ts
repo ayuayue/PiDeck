@@ -6,7 +6,30 @@ import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryI
 import { boundTurnWindowStart, clampTurnWindowStart, collectTurnStartIndices, resolveTurnPageBefore } from "./sessionTurnWindow";
 import { SkipListIndex } from "../../../shared/indexing/skipList";
 import { sessionPositionIndexes } from "../../indexing/sessionPositionIndex";
-export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById"> {
+/**
+ * 从位置跳表取 [start, end) 这一段条目。
+ *
+ * 这是「分页切片」的替代：跳表按 score 有序，rangeByRank 给出的就是相邻一段，
+ * 不需要调用方再判断两段前后与中间有没有洞。取不到位置（旧索引/无跳表）时退回数组，
+ * 保持向后兼容，但正常路径一律走跳表。
+ */
+function sliceActiveEntries(index: SessionDisplayIndex, start: number, end: number): SessionDisplayEntry[] {
+	const total = index.activeMessageEntries.length;
+	const from = Math.max(0, Math.min(start, total));
+	const to = Math.max(from, Math.min(end, total));
+	if (to <= from) return [];
+	const list = index.activeMessageList;
+	if (!list) return index.activeMessageEntries.slice(from, to);
+	const out: SessionDisplayEntry[] = [];
+	for (const ordered of list.rangeByRank(from, to - 1)) {
+		const entry = index.entries.get(ordered.member);
+		if (entry) out.push(entry);
+	}
+	// 跳表与条目表来自同一次索引构建；数量不符说明索引过期，退回数组以免少渲染。
+	return out.length === to - from ? out : index.activeMessageEntries.slice(from, to);
+}
+
+export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById"> & { activeMessageList: SkipListIndex } {
 	const activeMessageEntries = entries.filter((entry) => entry.type === "message" && entry.hasMessage);
 	// 同一个位置记两把键："e:" + entry.id（jsonl 行）与 "m:" + message.id（渲染层的消息 id）。
 	// 两种 id 属于不同空间，真机里 meta.entryId 常常为空，渲染层补历史只能传 message.id——
@@ -18,7 +41,11 @@ export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<Sessio
 		if (typeof messageId === "string" && messageId.length > 0) positions.add("m:" + messageId, position);
 	}
 	const activeMessagePositionById = positions.asLookup();
-	return { activeMessageEntries, activeMessagePositionById };
+	// 位置跳表：score = 位置序号、member = entry.id。取连续片段走 rangeByRank，
+	// 这样「第 k 条起的 n 条」是跳表的有序区间，不是数组切片后靠渲染层猜拼接。
+	const activeMessageList = new SkipListIndex();
+	for (const [position, entry] of activeMessageEntries.entries()) activeMessageList.add(entry.id, position);
+	return { activeMessageEntries, activeMessagePositionById, activeMessageList };
 }
 
 /**
@@ -85,25 +112,56 @@ export class SessionDisplayPaging {
 	}
 	private async readTurnPageAfterCore(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[]): Promise<SessionMessagePage> {
 		const total = index.activeMessageEntries.length;
-		const entries = index.activeMessageEntries.slice(start, end);
+		const entries = sliceActiveEntries(index, start, end);
 		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
 		const messages = index.hasCompaction ? await this.host.cards.convertCompactionPageMessages(index, agentId, rawMessages, roleMessageEntryIds(entries), start, entries) : this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries), start);
 		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, { start, end, isTailWindow: end >= total, entryRendererTypes });
 		const projected = this.host.cards.applyCustomMessageCards(messages, cards, entries, start, index.hasCompaction ? this.host.cards.resolveCompactionInsertOffset(index) : undefined);
 		const nextAfterEntryId = end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
+		// 名次游标：下一段从 end 开始（跳表 rangeByRank 的下标），与 entryId 解析无关。
+		const nextAfterRank = end < total ? end : undefined;
 		// 给分页消息打上会话内序号：渲染层合并「历史段 + 窗口段」时要用序号区间判断两段是否相接，
 		// 之前只有内存消息（AgentMessageProjector）带 _piDeckMsgSeq，磁盘分页出来的没有，
 		// 于是渲染层只能退回「身份集合有没有交集」来猜缺口——实测 487 轮会话因此看不出
 		// 09:54 到 13:43 之间缺了近 4 小时（用户报「轮次不连续」）。
 		// 位置本来就在跳表索引里（activeMessagePositionById），这里直接复用，不新增结构。
+
+		// 全局轮次号 = 该位置在「全量轮起点表」里的序号 + 1。全量起点表来自整份活动分支，
+		// 所以跨页、跨跳转都连续——这正是侧边栏（会话目录）第 N 条的口径。
+		// 过去这里用「本页第几条 user 消息」计数，换页就从 1 重来，界面上表现为轮次跳变。
+		const allTurnStarts = collectTurnStartIndices(index.activeMessageEntries, total);
+		const globalTurnIndex = (position: number | undefined): number | undefined => {
+			if (position === undefined) return undefined;
+			let low = 0;
+			let high = allTurnStarts.length - 1;
+			let found = -1;
+			while (low <= high) {
+				const mid = (low + high) >> 1;
+				if ((allTurnStarts[mid] as number) <= position) {
+					found = mid;
+					low = mid + 1;
+				} else high = mid - 1;
+			}
+			return found >= 0 ? found + 1 : undefined;
+		};
 		const withSequence = applySessionContextEdits(projected, index.contextEdits).map((message) => {
 			const key = index.activeMessagePositionById.get("m:" + message.id);
 			const entryId = typeof message.meta?.entryId === "string" ? message.meta.entryId : undefined;
 			const position = key ?? (entryId ? index.activeMessagePositionById.get("e:" + entryId) : undefined);
-			if (position === undefined) return message;
-			return { ...message, meta: { ...message.meta, _piDeckMsgSeq: position } };
+			const isUser = message.role === "user";
+			// 优先用位置精确算全局轮号；位置缺失（旧消息/改写后的 id 与索引对不上）时
+			// 用「页首轮号 + 本页内递增」兜底，保证页内连续、页间以 start 为锚，不再整体丢成 0。
+			const exactTurn = globalTurnIndex(position);
+			if (isUser) {
+				if (exactTurn !== undefined) pageTurnCursor = exactTurn;
+				else pageTurnCursor = pageTurnBase + (pageTurnCursor - pageTurnBase) + 1;
+				if (pageTurnBase === 0 && pageTurnCursor === 0) pageTurnCursor = 1;
+			}
+			const turnIndex = isUser ? (exactTurn ?? pageTurnCursor) : undefined;
+			const nextMeta = { ...message.meta, ...(position === undefined ? {} : { _piDeckMsgSeq: position }), ...(turnIndex === undefined ? {} : { _piDeckTurnIndex: turnIndex }) };
+			return { ...message, meta: nextMeta };
 		});
-		return { messages: withSequence, total, nextBefore: start > 0 ? start : null, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+		return { messages: withSequence, total, nextBefore: start > 0 ? start : null, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), ...(nextAfterRank ? { nextAfterRank } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 	}
 
 	constructor(private readonly host: SessionDisplayPagingHost) {}
@@ -235,7 +293,7 @@ export class SessionDisplayPaging {
 		const index = await this.loadDisplayIndex(sessionPath);
 		const total = index.activeMessageEntries.length;
 		const windowStart = boundTurnWindowStart(index.activeMessageEntries, total, turnCount, maxEntries);
-		const entries = index.activeMessageEntries.slice(windowStart);
+		const entries = sliceActiveEntries(index, windowStart, index.activeMessageEntries.length);
 		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
 		// 窗口 = 条目切片：压缩插入点（绝对下标）必须换算成本窗口内下标，
 		// 否则压缩卡片会插进窗口内部靠前处/被挤到窗口末尾（readLoadWindow 是 Web 整量读入口）。
@@ -270,6 +328,22 @@ export class SessionDisplayPaging {
 		// entryId 是唯一的对齐锚点）。解析失败回退为 undefined（= 从尾部起页）。
 		const targetPosition = beforeEntryId ? this.resolveMessageBoundary(index, beforeEntryId, false) : undefined;
 		const boundedTurnCount = Number.isFinite(turnCount) ? Math.min(Math.max(1, Math.floor(turnCount)), this.host.maxTurnPageSize) : this.host.defaultTurnPageSize;
+		if (typeof options?.afterRank === "number" && Number.isInteger(options.afterRank) && options.afterRank >= 0) {
+			// 跳表名次游标：直接就是下一段的起点下标，不需要 entryId 解析。
+			const start = Math.min(options.afterRank, total);
+			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+			const turnStarts = collectTurnStartIndices(index.activeMessageEntries, total).filter((position) => position > start);
+			const turnEnd = turnStarts[Math.min(turnStarts.length, boundedTurnCount - 1)] ?? total;
+			const entryEnd = Math.min(turnEnd, start + this.host.maxPageWindowEntries);
+			let end = start + 1;
+			let bytes = index.activeMessageEntries[start].byteLength;
+			while (end < entryEnd) {
+				bytes += index.activeMessageEntries[end].byteLength;
+				if (bytes > SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) break;
+				end += 1;
+			}
+			return this.readTurnPageAfterCore(index, agentId, start, end, options.entryRendererTypes ?? []);
+		}
 		if (options?.afterEntryId) {
 			const start = this.resolveMessageBoundary(index, options.afterEntryId, true);
 			if (start === undefined) return { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
@@ -289,7 +363,11 @@ export class SessionDisplayPaging {
 		}
 		// 包含锚点的跳转保留完整目标轮次，使提问和回答一起返回。
 		const jumpTurnEnd = options?.includeBeforeEntry && targetPosition !== undefined ? (collectTurnStartIndices(index.activeMessageEntries, total).find((position) => position > targetPosition) ?? total) : undefined;
-		const boundedBefore = jumpTurnEnd ?? (beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById));
+		// 数值游标 before 是**跳表名次**，它就是权威：给定后不再用 entryId 二次解析。
+		// 过去 entryId 优先，跳转后 entryId 与当前窗口不同源、解析失败会退回文件头，
+		// 表现为「向上滚一层从第 493 轮跳到第 18 轮」（实测 bug组0 真实会话）。
+		const numericBefore = typeof before === "number" && Number.isFinite(before) ? Math.max(0, Math.min(total, Math.floor(before))) : undefined;
+		const boundedBefore = jumpTurnEnd ?? (numericBefore !== undefined ? numericBefore : beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById));
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。
 		if (boundedBefore === null) {
 			return { messages: [], total, nextBefore: null, nextBeforeEntryId: undefined, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
@@ -326,7 +404,7 @@ export class SessionDisplayPaging {
 		// 与普通轮次页一致：压缩会话的归档语义未游标化前走索引切片
 		if (index.hasCompaction) {
 			// 同一索引空间：索引切片 + 转换 + 页内卡片。
-			const entries = index.activeMessageEntries.slice(start, boundedBefore);
+			const entries = sliceActiveEntries(index, start, boundedBefore);
 			const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
 			const messages = await this.host.cards.convertCompactionPageMessages(index, agentId, rawMessages, roleMessageEntryIds(entries), start, entries);
 			// 压缩页里已有一张压缩卡片占了槽位，通知卡片按同一插入点做 +1 补偿
@@ -348,7 +426,7 @@ export class SessionDisplayPaging {
 			};
 		}
 
-		const entries = index.activeMessageEntries.slice(start, boundedBefore);
+		const entries = sliceActiveEntries(index, start, boundedBefore);
 		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
 		// 通知卡片归属唯一一页：半开区间 [start, end) 不含 offset === end（那是下一页的开头）；
 		// 末页例外——它后面没有更新的页，offset === total 的尾部通知属于它。

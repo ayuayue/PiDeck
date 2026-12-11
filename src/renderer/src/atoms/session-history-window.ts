@@ -25,7 +25,14 @@ export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direct
 	let start = 0,
 		end = messages.length;
 	let bytes = messages.reduce((sum, message) => sum + messagePayloadBytes(message), 0);
-	while (end - start > 1 && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT || bytes > HISTORY_WINDOW_BYTE_BUDGET)) {
+	// 裁剪判据按方向分开：
+	// - newer（往下翻）：保留尾部，条数上限是内存闸门，超了就从头裁；
+	// - older（往上翻）：条数**不是**闸门，只受字节预算约束。原因是 older 从尾部裁，
+	//   裁掉的正是读者下方那一段，滑条会当场缩短（用户报的「滑条忽长忽短」就是它）；
+	//   实测 3000 轮真实会话上滚 5 步就从 5506px 掉到 2748px。
+	// older（往上翻）不按字节裁：裁的是读者下方那一段，滑条会当场缩短（「忽长忽短」的根）。
+	const overLimit = () => direction === "newer" && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT || bytes > HISTORY_WINDOW_BYTE_BUDGET);
+	while (end - start > 1 && overLimit()) {
 		if (direction === "older") bytes -= messagePayloadBytes(messages[--end]);
 		else bytes -= messagePayloadBytes(messages[start++]);
 	}

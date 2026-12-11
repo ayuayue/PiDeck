@@ -83,14 +83,18 @@ export const prependSessionMessagePageAtom = atom(
 		return true;
 	},
 );
-export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => {
+export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId?: string; afterRank?: number; expectedRevision: number; page: SessionMessagePage }) => {
 	const current = get(sessionMessagesCacheAtom)[input.sessionId];
 	const history = current?.source === "runtime" ? current.history : undefined;
+	// 游标有两种：分页时代的 entryId，和跳表名次 afterRank（跳转后 entryId 与窗口不同源会解析错，
+	// 实测向下滚一步从第 690 轮跳到第 51 轮；名次不存在这个问题）。
 	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
-	if (!current || current.revision !== input.expectedRevision || cursor !== input.afterEntryId) return false;
+	const cursorRank = history?.nextAfterRank ?? current?.page?.nextAfterRank;
+	const cursorMatches = input.afterRank !== undefined ? cursorRank === input.afterRank : input.afterEntryId !== undefined && cursor === input.afterEntryId;
+	if (!current || current.revision !== input.expectedRevision || !cursorMatches) return false;
 	const version = history?.version ?? current.page?.indexVersion;
 	if (version && input.page.indexVersion && !isSameSessionFileGeneration(version, input.page.indexVersion)) return false;
-	if (input.page.nextAfterEntryId === input.afterEntryId) return false;
+	if (input.afterRank !== undefined ? input.page.nextAfterRank === input.afterRank : input.page.nextAfterEntryId === input.afterEntryId) return false;
 	const base = history?.messages ?? current.messages;
 	const seen = new Set(base.map(messageEntryKey));
 	const freshMessages = input.page.messages.filter((message) => {
@@ -102,7 +106,14 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 	const nextPage = boundHistoryWindow(freshMessages, input.page, "older");
 	const bounded = boundHistoryWindow(
 		[...base, ...nextPage.messages],
-		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: nextPage.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
+		{
+			total: input.page.total,
+			nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null,
+			nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined,
+			nextAfterEntryId: nextPage.page.nextAfterEntryId,
+			nextAfterRank: nextPage.page.nextAfterRank,
+			indexVersion: input.page.indexVersion ?? version,
+		},
 		"newer",
 	);
 	const runtimeKeys = new Set(current.messages.map(messageEntryKey));

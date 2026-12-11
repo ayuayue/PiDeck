@@ -135,6 +135,9 @@ export function parseIndexTableEntry(value: unknown): SessionDisplayEntry | null
 	if (typeof value.offset !== "number" || typeof value.byteLength !== "number") return null;
 	if (typeof value.hasMessage !== "boolean") return null;
 	if (value.parentId !== null && typeof value.parentId !== "string") return null;
+	// 角色消息的 role 写在 message.role 里（真实会话的 JSONL 行没有顶层 role），
+	// 只读顶层会让 collectTurnStartIndices 拿到空表：轮次起点算不出来，全局轮次号整体丢失。
+	const nestedRole = isRecord(value.message) && typeof value.message.role === "string" ? value.message.role : undefined;
 	const entry: SessionDisplayEntry = {
 		id: value.id,
 		parentId: value.parentId === null ? null : ((value.parentId as string | undefined) ?? null),
@@ -153,12 +156,14 @@ export function parseIndexTableEntry(value: unknown): SessionDisplayEntry | null
 		entry.oversized = true;
 	}
 	const optionalStrings = ["modelChangeProvider", "modelChangeId", "thinkingLevel", "customType", "role", "toolName", "messageId", "summary", "firstKeptEntryId", "timestamp", "parentSession", "contextEditTargetId", "contextEditText", "preview"] as const;
+	let sawTopLevelRole = false;
 	for (const key of optionalStrings) {
 		const field = value[key];
 		if (field === undefined) continue;
 		if (typeof field !== "string") return null;
 		entry[key] = field;
 	}
+	if (!sawTopLevelRole && nestedRole !== undefined) entry.role = nestedRole;
 	const optionalBooleans = ["customDisplay", "contextEditExcludes", "subagentCandidate"] as const;
 	for (const key of optionalBooleans) {
 		const field = value[key];

@@ -28,14 +28,20 @@ function parseSessionPageSize(value: unknown): number | undefined {
 	return value;
 }
 
-function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string } | undefined {
+function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number } | undefined {
 	if (value === undefined) return undefined;
-	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "afterRank")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.beforeEntryId !== undefined && (typeof value.beforeEntryId !== "string" || !value.beforeEntryId.trim() || value.beforeEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (typeof value.afterEntryId !== "string" || !value.afterEntryId.trim() || value.afterEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.includeBeforeEntry !== undefined && typeof value.includeBeforeEntry !== "boolean") throw new Error("INVALID_SESSION_PAGE_OPTIONS");
-	if (value.afterEntryId !== undefined && (value.beforeEntryId !== undefined || value.includeBeforeEntry === true)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
-	return { ...(typeof value.beforeEntryId === "string" ? { beforeEntryId: value.beforeEntryId } : {}), ...(value.includeBeforeEntry === true ? { includeBeforeEntry: true } : {}), ...(typeof value.afterEntryId === "string" ? { afterEntryId: value.afterEntryId } : {}) };
+	if (value.afterRank !== undefined && (typeof value.afterRank !== "number" || !Number.isInteger(value.afterRank) || value.afterRank < 0)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if ((value.afterEntryId !== undefined || value.afterRank !== undefined) && (value.beforeEntryId !== undefined || value.includeBeforeEntry === true)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	return {
+		...(typeof value.beforeEntryId === "string" ? { beforeEntryId: value.beforeEntryId } : {}),
+		...(value.includeBeforeEntry === true ? { includeBeforeEntry: true } : {}),
+		...(typeof value.afterEntryId === "string" ? { afterEntryId: value.afterEntryId } : {}),
+		...(typeof value.afterRank === "number" ? { afterRank: value.afterRank } : {}),
+	};
 }
 
 export type SessionMessageReadIpcDeps = Pick<SessionIpcDeps, "sessionCatalog" | "sessionRuntimeCoordinator" | "agentManager" | "appLogger" | "getMainWindow" | "readImageSessionMessages" | "readRemoteSessionHistoryPage" | "readVideoSessionMessages"> & {

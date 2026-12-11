@@ -109,6 +109,8 @@ export type SessionMessageTimelineProps = TimelineInteractionProps & {
 	sessionId: string;
 	/** The only controller that may own this timeline's scroll and lifecycle state. */
 	controller: SessionTimelineController;
+	/** 会话目录（SessionView 取一次后下传）：全局轮次号的唯一来源，跨页连续。 */
+	outlineDirectory?: readonly SessionOutlineEntry[];
 	timelineRef?: RefObject<HTMLElement | null>;
 };
 
@@ -123,8 +125,26 @@ function TimelineGeometryBridge({ onChange }: { onChange: () => void }) {
 	return null;
 }
 
+/** 用户的全局轮次号：先按 entryId，再按消息位置序号兜底。 */
+function turnIndexOfUserMessage(message: ChatMessage, index: Map<string, number>): number | undefined {
+	const entryId = typeof message.meta?.entryId === "string" ? (message.meta.entryId as string) : undefined;
+	const fromEntry = entryId === undefined ? undefined : index.get(entryId);
+	if (fromEntry !== undefined) return fromEntry;
+	const seq = message.meta?._piDeckMsgSeq;
+	return typeof seq === "number" ? index.get(String(seq)) : undefined;
+}
 export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const sessionId = props.sessionId;
+	// 全局轮次号 = 会话目录里的第几条（侧边栏同源）。目录由 SessionView 取一次后下传，
+	// 所以跨页、跨跳转都连续；这里只建索引，不再发起第二次 readOutline。
+	const turnIndexByEntryId = useMemo(() => {
+		const map = new Map<string, number>();
+		for (const entry of props.outlineDirectory ?? []) {
+			map.set(entry.entryId, entry.turnOrdinal + 1);
+			map.set(String(entry.messageIndex), entry.turnOrdinal + 1);
+		}
+		return map;
+	}, [props.outlineDirectory]);
 	const session = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const runtime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(sessionId));
 	const hasLiveRuntime = Boolean(runtime?.agentId) && isLiveRuntimeStatus(runtime?.status);
@@ -842,6 +862,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				<UserBubble
 					key={message.id}
 					message={message}
+					turnIndex={turnIndexOfUserMessage(message, turnIndexByEntryId)}
 					onRemoveMessageImage={props.onRemoveMessageImage}
 					fresh={freshMessageIds.has(message.id)}
 					topFresh={topFreshIds.has(message.id)}

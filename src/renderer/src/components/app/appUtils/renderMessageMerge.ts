@@ -199,61 +199,33 @@ function mergeOrdered(history: readonly RenderMessage[], window: readonly Render
 	return merged.filter((item): item is RenderMessage => item !== undefined);
 }
 
-/** 一段条目的中位时间：用来判断两段谁整体更早，而不看单条。 */
-function medianTimeOf(items: readonly RenderMessage[]): number | undefined {
-	const times = items.map(renderMessageTime).filter((time): time is number => time !== undefined);
-	if (times.length === 0) return undefined;
-	const sorted = [...times].sort((left, right) => left - right);
-	return sorted[Math.floor(sorted.length / 2)];
-}
-
-/**
- * 合并历史分页与当前窗口。
- *
- * 只决定「整段在前还是在后」，段内顺序原样保留。
- *
- * 为什么不逐条按时间重排：真实会话里 message.timestamp 不随发送顺序递增。实测同一个会话里
- * 第 117 条 /goal 是 23:56，第 118 条 /goal resume 是 23:55，第 119 条又是 23:56——命令注入
- * 的时刻与用户输入的时刻不同源。逐条按时间排会把 23:55 那条提到 23:56 前面，反而制造乱序。
- *
- * 段内不动、只比整段中位时间，这个判断不受个别倒挂影响：两段若真是一段更早、一段更新，
- * 中位时间能分开；分不开（都取不到时间）就保持调用方给的顺序，不猜。
- */
 export function mergeRenderMessages(history: readonly RenderMessage[], window: readonly RenderMessage[]): RenderMessage[] {
-	const historyMedian = medianTimeOf(history);
-	const windowMedian = medianTimeOf(window);
-	// history 整体比 window 更晚 = 调用方把新旧顺序给反了（加载更早的历史时会发生），换回来。
-	// 千分之一秒级的中位差没有顺序意义：同一批消息的写盘时间与渲染时间不同源，
-	// 实测「补进 512 条历史」后 history 中位只比 window 晚 279ms，若据此翻转，
-	// 512 条历史会被整段排到 18 条窗口之后（e2e 里表现为「顶部是最新一轮」）。
-	// 取 1 秒容差：真实倒挂（/goal 23:56 与 23:55）差在分钟级，不受影响。
-	const REVERSED_TOLERANCE_MS = 1000;
-	const reversed = historyMedian !== undefined && windowMedian !== undefined && historyMedian > windowMedian + REVERSED_TOLERANCE_MS;
-	const [earlier, later] = reversed ? [window, history] : [history, window];
-	const out = mergeOrdered(earlier, later, hasSegmentGap(earlier, later));
-	return out;
+	// 顺序**只**由消息位置（链表序号 _piDeckMsgSeq）决定：两段各自有序，按区间归并即可。
+	// 这里不再比较时间中位数、不再按身份集合猜前后——时间戳来自写盘与渲染两个来源，
+	// 用它判「哪段更早」会把整段排反（历史上就出过「顶部是最新一轮」）。
+	const historyRange = sequenceRangeOf(history);
+	const windowRange = sequenceRangeOf(window);
+	if (!historyRange || !windowRange) {
+		// 没有位置信息就无法判断先后：保持调用方顺序，不猜。
+		return mergeOrdered(history, window, false);
+	}
+	const historyFirst = historyRange.max <= windowRange.min;
+	const [earlier, later] = historyFirst ? [history, window] : [window, history];
+	return mergeOrdered(earlier, later, hasSegmentGap(earlier, later));
 }
 
 /**
- * 两段之间是否有没加载的消息。
+ * 两段之间是否有没加载的消息 —— 纯位置判据。
  *
- * 判据：两段的身份集合没有交集。有交集说明两段接得上（同一批消息的两份快照）；
- * 没交集说明它们是会话里分开的两截——中间那段没加载，界面要插占位，
- * 否则看起来就是「上下文不连续」（用户 2026-12-06 反馈：跳转到很早的轮之后，前后文接不上）。
+ * earlier 覆盖 [min, max]、later 覆盖 [min, max]，若 later.min > earlier.max + 1，
+ * 中间那段位置没有任何消息被加载，界面必须插占位。这是链表的连通性事实，不是猜测。
  */
 export function hasSegmentGap(earlier: readonly RenderMessage[], later: readonly RenderMessage[]): boolean {
 	if (earlier.length === 0 || later.length === 0) return false;
-	// 先用**区间**判：两段各自覆盖的消息序号范围若不相接（later.min > earlier.max + 1），
-	// 中间一定有没加载的轮次。这比「身份集合有没有交集」精确——
-	// 实测 487 轮真实会话（bug组0）：向上滚到 12/11 09:54 后直接跳到 13:43，
-	// 中间近 4 小时缺失，但两段仍有交集（窗口里含着补页页尾），旧判据因此返回 false，
-	// 界面上既不插占位也不提示，用户看到的就是「轮次不连续」。
 	const earlierRange = sequenceRangeOf(earlier);
 	const laterRange = sequenceRangeOf(later);
-	if (earlierRange && laterRange) return laterRange.min > earlierRange.max + 1;
-	// 序号不可用时退回身份交集判据。
-	const earlierKeys = new Set(earlier.flatMap(renderMessageIdentity));
-	return !later.some((item) => renderMessageIdentity(item).some((key) => earlierKeys.has(key)));
+	if (!earlierRange || !laterRange) return false;
+	return laterRange.min > earlierRange.max + 1;
 }
 
 /** 一段条目覆盖的消息序号范围（取每轮最后一条消息的序号；取不到就返回 undefined）。 */

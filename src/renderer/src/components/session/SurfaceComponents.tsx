@@ -643,6 +643,8 @@ function VisionBridgeDetail(props: { events: VisionEventsInfo | null; loading: b
  * 编辑分两种：原地编辑（修改 JSONL + 重载会话）和修改输入框（放回 composer 不自动发送）。 */
 export const UserBubble = memo(function UserBubble(props: {
 	message: ChatMessage;
+	/** 全局轮次号（1 起）：来自会话目录，跨页连续，侧边栏第 N 条即此值 */
+	turnIndex?: number;
 	/** 新消息入场动画：发送后乐观上屏的用户消息播放一次 */
 	fresh?: boolean;
 	/** 上滚窗口扩展时顶部新增的用户消息：播放「从顶部淡入」过渡 */
@@ -864,6 +866,7 @@ export const UserBubble = memo(function UserBubble(props: {
 			// 会话内**消息位置**（来自跳表位置索引 activeMessagePositionById）。
 			// 注意：它是消息序号，不是轮次序——相邻两条 user-turn 的差 = 中间夹的回答/工具消息数，
 			// 所以「差 3~21」是正常的，不能据此判断轮次断档；要判轮次得看轮次序号。
+			data-turn-index={props.turnIndex ?? (typeof (message.meta as { _piDeckTurnIndex?: unknown } | undefined)?._piDeckTurnIndex === "number" ? (message.meta as { _piDeckTurnIndex: number })._piDeckTurnIndex : undefined)}
 			data-msg-seq={typeof (message.meta as { _piDeckMsgSeq?: unknown } | undefined)?._piDeckMsgSeq === "number" ? (message.meta as { _piDeckMsgSeq: number })._piDeckMsgSeq : undefined}
 		>
 			{message.images && message.images.length > 0 && (

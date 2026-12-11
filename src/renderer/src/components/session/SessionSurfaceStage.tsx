@@ -88,7 +88,7 @@ export function SessionSurfaceStage(props: {
 	return (
 		<div className="relative h-full min-h-0">
 			<ConversationOutline className="session-outline-pane" timelineRef={sessionTimeline.timelineRef} onTimelineWheel={sessionTimeline.scrollTimelineBy} items={railItems} onJump={pendingRailJump} />
-			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} />
+			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} outlineDirectory={outlineDirectory} {...timelineProps} />
 
 			{sessionTimeline.showScrollToBottom && (
 				// 右下角小圆形按钮，跟随消息列/输入框列宽（chatContentWidthStyle 同一基准），

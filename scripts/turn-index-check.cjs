@@ -21,10 +21,19 @@ const path = require("path");
 	await win.waitForTimeout(2200);
 	const rail = win.locator(".outline-hover [data-slot='preview-rail-item']");
 	const n = await rail.count();
+	// 第 0 根刻度 = 展开完整目录面板（不是普通跳转）。
 	await rail
-		.nth(Math.min(9, n - 1))
+		.nth(0)
 		.click({ force: true })
 		.catch(() => {});
+	await win.waitForTimeout(1200);
+	const panelInput = win.locator(".session-outline-panel input").first();
+	const panelOpen = await panelInput.count();
+	console.log("[T] panelInput=" + panelOpen);
+	if (panelOpen) {
+		await panelInput.fill("50");
+		await panelInput.press("Enter");
+	}
 	await win.waitForTimeout(3000);
 	const read = () =>
 		win.evaluate(() => {
@@ -34,12 +43,12 @@ const path = require("path");
 				const b = el.getBoundingClientRect();
 				return b.bottom > view.top && b.top < view.bottom;
 			});
-			const seqs = rows.map((el) => Number(el.getAttribute("data-turn-seq"))).filter((v) => Number.isFinite(v));
+			const turns = rows.map((el) => Number(el.getAttribute("data-turn-index"))).filter((v) => Number.isFinite(v));
 			const gaps = [];
-			for (let i = 1; i < seqs.length; i += 1) if (seqs[i] - seqs[i - 1] !== 1) gaps.push([seqs[i - 1], seqs[i]]);
-			return { h: Math.round(tlEl.scrollHeight), top: Math.round(tlEl.scrollTop), seqs, gaps };
+			for (let i = 1; i < turns.length; i += 1) if (turns[i] - turns[i - 1] !== 1) gaps.push([turns[i - 1], turns[i]]);
+			return { h: Math.round(tlEl.scrollHeight), turns, gaps };
 		});
-	console.log("[seq] afterRail " + JSON.stringify(await read()));
+	console.log("[T] afterRail " + JSON.stringify(await read()));
 	const steps = [];
 	for (let i = 0; i < 6; i++) {
 		await tl.evaluate((n2) => {
@@ -48,7 +57,7 @@ const path = require("path");
 		});
 		await win.waitForTimeout(900);
 		const r = await read();
-		steps.push({ d: "up", h: r.h, seqs: r.seqs, gaps: r.gaps });
+		steps.push({ d: "up", h: r.h, t: r.turns, g: r.gaps });
 	}
 	for (let i = 0; i < 6; i++) {
 		await tl.evaluate((n2) => {
@@ -57,9 +66,9 @@ const path = require("path");
 		});
 		await win.waitForTimeout(900);
 		const r = await read();
-		steps.push({ d: "dn", h: r.h, seqs: r.seqs, gaps: r.gaps });
+		steps.push({ d: "dn", h: r.h, t: r.turns, g: r.gaps });
 	}
-	console.log("[seq] steps=" + JSON.stringify(steps));
-	await win.screenshot({ path: "test-results/real/seq-check.png", timeout: 90000 }).catch(() => {});
+	console.log("[T] steps=" + JSON.stringify(steps));
+	await win.screenshot({ path: "test-results/real/turn-index.png", timeout: 90000 }).catch(() => {});
 	await app.close();
-})().catch((e) => console.log("[seq] ERR " + e.message));
+})().catch((e) => console.log("[T] ERR " + e.message));

@@ -15,7 +15,7 @@ import { shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPol
  * 是「滚动所有权 + 分页 + 跳转」的单一装配点，注入让依赖面在签名上可见，也让模块本身保持无状态可测。
  */
 export interface TimelineHistoryPagingPorts {
-	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }) => Promise<SessionMessagePage>;
+	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number }) => Promise<SessionMessagePage>;
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
@@ -370,22 +370,24 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	);
 
 	const loadNewerMessages = useCallback(() => {
-		const afterEntryId = diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId;
-		if (!sessionId || !afterEntryId || isLoadingMessagePage) return;
+		// 游标用跳表名次（下一段起点下标）：跳转后 entryId 与窗口不同源，解析会把窗口接到会话开头。
+		const afterRank = diskPage?.nextAfterRank ?? runtimeHistory?.nextAfterRank;
+		const afterEntryId = afterRank === undefined ? (diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId) : undefined;
+		if (!sessionId || (afterRank === undefined && !afterEntryId) || isLoadingMessagePage) return;
 		const sequence = allocateLoadSequence();
 		trackLatestLoad(sessionId, sequence);
 		const expectedRevision = cachedEntry?.revision ?? 0;
 		const isCurrent = () => ownerKeyRef.current === ownerKey && getLatestLoad(sessionId) === sequence;
 		setIsLoadingMessagePage(true);
 		setLoadMoreError(null);
-		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), { afterEntryId })
+		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), afterRank !== undefined ? { afterRank } : { afterEntryId })
 			.then((page) => {
 				if (!isCurrent()) return;
 				if (sessionHistoryUnavailableState(page)) {
 					setLoadMoreError(t("timeline.loadMoreFailed"), "newer");
 					return;
 				}
-				const applied = appendMessagePage({ sessionId, afterEntryId, expectedRevision, page });
+				const applied = appendMessagePage(afterRank !== undefined ? { sessionId, afterRank, expectedRevision, page } : { sessionId, afterEntryId, expectedRevision, page });
 				if (!applied) setLoadMoreError(t("timeline.loadMoreRetryable"), "newer");
 			})
 			.catch((error: unknown) => {

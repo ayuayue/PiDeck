@@ -52,8 +52,10 @@ test("overlapping runs preserve hidden file messages used by the run summary", (
 });
 
 test("non-overlapping historical and live runs retain their original order", () => {
-	const history = [run("old", [message("old-message", "old-entry")])];
-	const live = run("new", [message("new-message", "new-entry")]);
+	// 位置判据：history 覆盖位置 0，live 覆盖位置 5 —— 2..4 没加载，必须插断层。
+	const at = (id, seq) => ({ ...message(id + "-message", id + "-entry"), meta: { entryId: id + "-entry", _piDeckMsgSeq: seq } });
+	const history = [run("old", [at("old", 0)])];
+	const live = run("new", [at("new", 5)]);
 	// 2026-12 起：两段没有任何共同身份 = 中间那段没加载，界面必须插断层占位
 	// （用户反馈「跳转到很早的轮之后，前后文接不上」）。这条断言守的是「谁在前谁在后」，
 	// 所以先把断层滤掉再比顺序，不把断层当成乱序。
