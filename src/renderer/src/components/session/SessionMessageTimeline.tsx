@@ -960,7 +960,9 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			}}
 		>
 			<TimelineGeometryBridge onChange={controller.notifyGeometryChange} />
-			{isLoadingMoreMessages && (
+			{/* 贴底时不画「加载中」：用户在末尾，看到这个只会以为「一直加载、加载完又被撤回」
+			    （真实 154 轮会话实测：贴底静置时 spinner 仍为 1）。 */}
+			{isLoadingMoreMessages && controller.showScrollToBottom && (
 				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
 					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 					{t("timeline.loadingMore")}

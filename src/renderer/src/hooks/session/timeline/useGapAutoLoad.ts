@@ -17,7 +17,10 @@ const GAP_PREFETCH_MARGIN_PX = 240;
 // 「上面一段历史 → 加载更多对话 → 下面直接是最新的」，像两个会话拼在一起（实测截图）。
 // 用户要的是「滚到哪就连续补到哪」，所以放到 40 页；真正的停止条件是缺口离开视口
 // 或没有更多页，这个数字只是防失控的上限。
-const AUTO_LOAD_ATTEMPTS = 40;
+// 一次滚到缺口最多自动补 6 页。
+// 原来 2 页不够（缺口停视口中间）；放到 40 又会把「补页 → 总高变 → 滑动条变长变短 → 再补」
+// 的循环放大，用户看到的是「一直在加载，加载完像被撤回」。6 页是够翻过一屏、又不会失控的量。
+const AUTO_LOAD_ATTEMPTS = 6;
 
 /**
  * 缺口此刻是否该自动补页。抽成纯函数便于单测：DOM 那层只负责测矩形。
@@ -25,8 +28,11 @@ const AUTO_LOAD_ATTEMPTS = 40;
  * 三种情况不该补：没有可拉的下页、已经在加载、这个缺口已经补过一次
  * （失败重试交给人，避免无限重试）。
  */
-export function shouldAutoLoadGap(input: { gapRect: { top: number; bottom: number }; viewportRect: { top: number; bottom: number }; hasNewer: boolean; loading: boolean; alreadyFired: boolean; rootMarginPx?: number }): boolean {
+export function shouldAutoLoadGap(input: { gapRect: { top: number; bottom: number }; viewportRect: { top: number; bottom: number }; hasNewer: boolean; loading: boolean; alreadyFired: boolean; rootMarginPx?: number; atBottom?: boolean }): boolean {
 	if (!input.hasNewer || input.loading || input.alreadyFired) return false;
+	// 视口已经贴底：读者在末尾，不该继续补更早的历史——那会让总高反复变化、
+	// 滑动条忽长忽短，看起来像「一直加载又被撤回」（真机截图）。
+	if (input.atBottom) return false;
 	const margin = input.rootMarginPx ?? GAP_PREFETCH_MARGIN_PX;
 	// 只在「缺口远在视口下方」时不该补：那是还没读到的地方，等读者靠近。
 	if (input.gapRect.top >= input.viewportRect.bottom + margin) return false;
@@ -98,6 +104,7 @@ export function useGapAutoLoad(input: {
 					hasNewer: input.hasNewer,
 					loading: input.loading,
 					alreadyFired: (firedRef.current.get(gap) ?? 0) >= AUTO_LOAD_ATTEMPTS,
+					atBottom: viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 8,
 				})
 			) {
 				fire(gap);

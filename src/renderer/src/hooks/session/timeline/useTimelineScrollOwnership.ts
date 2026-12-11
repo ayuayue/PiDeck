@@ -473,8 +473,10 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	}, []);
 	const markUserInput = useCallback(() => {
 		lastUserInputAtRef.current = performance.now();
-		// 用户接管视口：旧钉行不再代表他在读哪一行，放弃它（否则下一次补偿会把他拉回旧位置）。
-		browsePinRef.current = null;
+		// 注意：这里**不能**清 browsePinRef。
+		// 实测（真实 154 轮会话）：清掉钉行会让 shouldResetExpandBudget 判定「该重置窗口」，
+		// 渲染窗口被裁回 6 轮 → scrollHeight 从 4652 崩到 841（整屏空白），随后又扩回来，
+		// 滑动条因此反复变长变短、界面乱跳。让路只靠时间戳，钉行保留。
 	}, []);
 	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller, markUserInput };
 }
