@@ -518,3 +518,50 @@ test("真实生成 catalog：1.8.0 的上下架模型、生图协议改名与分
 	// cloudflare-workers-ai 的 clef 分类模型输入能力不变（1.4.0 起锁定的行为在 1.8.0 仍成立）
 	assert.deepEqual(JSON.parse(JSON.stringify(lookupPiAiCatalogEntry(index, "cloudflare-workers-ai", "@cf/cloudflare/clef")?.input)), ["text", "image"]);
 });
+
+/**
+ * 1.9.1 目录变化（pi-ai 1.8.0 → 1.9.1）：条目 1845 → 1896（chat 1666→1703 /
+ * classifier 104 不变 / image 75→89），新增 91 / 移除 40，`baseUrl` 与 host 集合零变化。
+ * 锁的是「PiDeck 会读到的那部分事实」：新 provider 与新协议、谁上下架、订阅模型零价格。
+ */
+test("真实生成 catalog：1.9.0/1.9.1 的新 provider、新协议与上下架已随目录同步", () => {
+	const index = getPiAiCatalogIndex();
+	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
+
+	// 新 provider `google-ai-ultra`（1.9.0 Google AI Ultra 订阅）：4 条 chat 模型全部走 1.9.0
+	// 新增协议 `google-interactions`，baseUrl 带 /v1beta，订阅额度内成本记 0。
+	// 认证面见 AuthTab 预设测试（只有 OAuth，没有 API key 环境变量）。
+	const ultra = rawEntries.filter((entry) => entry.provider === "google-ai-ultra");
+	assert.deepEqual(ultra.map((entry) => entry.id).sort(), ["gemini-3.5-flash-lite", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-neon"]);
+	for (const entry of ultra) {
+		assert.equal(entry.api, "google-interactions", `${entry.id} 应走 google-interactions`);
+		assert.equal(entry.baseUrl, "https://generativelanguage.googleapis.com/v1beta");
+		assert.equal(entry.cost?.input, 0, "订阅额度内模型成本为 0");
+	}
+	// 新协议只服务这个 provider：混进其它 provider 时 baseUrl 策略与 UA 覆盖都会失准
+	// （sessionBaseUrlVersionPolicy 把 google-interactions 归入 google 策略，见 baseUrlPath 测试）。
+	const googleInteractions = rawEntries.filter((entry) => entry.api === "google-interactions");
+	assert.equal(
+		googleInteractions.every((entry) => entry.provider === "google-ai-ultra"),
+		true,
+		"google-interactions 目前只服务 google-ai-ultra",
+	);
+
+	// radius 虚拟模型 `balanced` 退役（1.9.1 CHANGELOG）；同时新增 4 条生图 + 1 条 pi-messages 聊天。
+	// 查具体 provider，避免 lookup 的跨 provider 尾段兜底。
+	assert.equal(index.byProviderId.get("radius")?.has("balanced"), false, "radius balanced 已退役");
+	assert.ok(lookupPiAiCatalogEntry(index, "radius", "gemini-4-carbon"), "radius gemini-4-carbon 应上线");
+	assert.ok(
+		rawEntries.find((entry) => entry.provider === "radius" && entry.id === "flux-3-1-image" && entry.type === "image"),
+		"radius 新增生图模型应随目录透传",
+	);
+
+	// opencode / github-copilot 的上下架：claude-sonnet-4-5 在 opencode 也下线（anthropic 侧 1.8.0 已下线），
+	// github-copilot 的 plan 模型收窄 5 条（fable-5 / gemini-3.8-flash / kimi-k3 等）。
+	assert.equal(index.byProviderId.get("opencode")?.has("claude-sonnet-4-5"), false);
+	assert.equal(index.byProviderId.get("github-copilot")?.has("kimi-k3"), false);
+	assert.ok(lookupPiAiCatalogEntry(index, "opencode", "deepseek-v4.1-flash-ultra-fast"), "opencode 新上线快档模型");
+
+	// 分类模型条数不变（104）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
+	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 104);
+});

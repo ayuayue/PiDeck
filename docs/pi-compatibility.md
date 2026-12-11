@@ -1,6 +1,6 @@
 # Pi CLI 兼容性记录
 
-> **Status: Current**
+> **Status: Current（2026-12-10 核对；以代码与测试为准）**
 
 
 > 这是一份**兼容账本**，不是 PiDeck 的功能设计文档。每次升级 Pi CLI 时，先把上游行为、PiDeck 处理方式和兼容代码的移除条件记在这里。
@@ -9,8 +9,8 @@
 
 ## 当前基线
 
-- 最近核对版本：`pi 1.8.0`（2026-12-03 发布；依据：npm 包 CHANGELOG + `npm pack` 完整包与 `1.7.0` 的 `dist` 逐文件 diff + 本机 pi 1.8.0 零成本探针）
-- 核对方式：静态 diff + 源码核对（`npm pack @earendil-works/pi-coding-agent@1.7.0` 与 `@1.8.0`，另加 `@earendil-works/pi-ai@1.7.0`/`1.8.0` 与 `@earendil-works/pi-mcp@1.7.0`/`1.8.0`，排除 `bundle/` 的 chunk 哈希噪声）。RPC 面（`rpc-types.js`/`rpc-types.d.ts`/`rpc-mode.js`/`rpc-mode.d.ts`）、settings 面（`settings-schema.js`/`settings-manager.js`/`settings-defaults.js`）、`package-manager.js`、`prompt-templates.js`、`resource-loader.js`、`core/compaction/compaction.js`、`cli/list-models.js`、`core/model-registry.js`、`core/provider-composer.js`、`core/slash-commands.js`、`core/messages.js`、`extensions/mcp/cli.js` 与 1.7.0 **逐字节相同**；`CURRENT_SESSION_VERSION` 仍为 **3**。有差异的契约面是**MCP `protocol` 字段 + `2026-07-28` 无状态协议**、**`pi.appendUsage()`**、`getShellConfig()` 的 Windows `commandTransport: "env"`（Breaking）、`SessionManager.open(path)` 的 `/new`/`/fork`/`/clone` 落点（Breaking）、**OpenRouter 生图协议 `openrouter-images` → `openrouter-chat-images`**（Breaking）、Windows 上内嵌参数的 MCP `command` 失效（cross-spawn 7.1.2），逐条记在 1.8.0 矩阵。**真机跑过：`scripts/probe-pi-1.4-regression.mjs` 对 pi 1.8.0 → 5 通过 / 0 失败 / 2 跳过；`pi mcp list --json` 对带 `protocol`/`$schema` 的 mcp.json 正常解析、非法 `protocol` 报 `protocol must be "auto" or "2026-07-28"`、输出形状未变；`"command": "node -e 0"` 在 Windows 上真失败（`'"node -e 0"' 不是内部或外部命令`）；`buildContextEntries` 与 pi 1.8.0 官方实现逐例一致**；真实模型会话（真 provider、真 AK）仍未跑
+- 最近核对版本：`pi 1.9.1`（2026-12-10 发布；依据：npm 包 CHANGELOG + `npm pack` 完整包与 `1.8.0` 的 `dist` 逐文件 diff + 本机 pi 1.9.1 零成本探针）
+- 核对方式：静态 diff + 源码核对（`npm pack @earendil-works/pi-coding-agent@1.8.0` 与 `@1.9.1`，另加 `@earendil-works/pi-ai@1.8.0`/`1.9.1`，排除 `bundle/` 的 chunk 哈希噪声）。RPC 面（`rpc-types.js`/`rpc-types.d.ts`/`rpc-mode.js`/`rpc-mode.d.ts`）、`core/session-manager.js`（`CURRENT_SESSION_VERSION` 仍 **3**）、`core/mcp-servers.js`、`extensions/mcp/cli.js` 与 `extensions/mcp/config.js`、`core/model-config.js`、`core/provider-composer.js`（实现）、`core/skills.js`、`core/resource-loader.js`、`core/prompt-templates.js`、`core/compaction/compaction.js`、`core/slash-commands.js`、`core/messages.js`、`dist/index.js` 与 1.8.0 **逐字节相同**。有差异的契约面是**settings 新增 `radiusIntroShown` + `codemode.inlineBudget` 默认 3000→0**、**扩展 API 新增 `outputSchema`/`SystemPromptModel` + `ProviderModelConfig` 迁到 `provider-composer.d.ts` 再导出（零删除）**、**系统提示词新增 `model` 段**、**`--list-models` 排序改按 `rank`**、**models.json 新增可选 `label`/`rank`**、**MCP `codemode` exposure 不再映射成 `deferred`**、**pi-ai 新增聊天协议 `google-interactions` 与 provider `google-ai-ultra`**，逐条记在 1.9.1 矩阵。**真机跑过：`scripts/probe-pi-1.4-regression.mjs` 对 pi 1.9.1 → 5 通过 / 0 失败 / 2 跳过；`pi --list-models --offline` 输出仍是同一套 6 列表头与行格式**；真实模型会话（真 provider、真 AK）仍未跑
 - PiDeck 通信方式：`pi --mode rpc`，stdio JSON-RPC
 - 本记录范围：Pi 后端（`src/main/pi/`）以及 PiDeck 对 Pi 配置/事件的适配
 - 不包含：DSH 后端工具（原持久 pwsh 工具已于 0.2.1 下线）、Electron 自带终端、PiDeck 自己的应用更新器
@@ -36,6 +36,44 @@
 真实冒烟证据（`scripts/smoke-pi-native-resources.mjs`，对 pi 0.99.2 与 1.0.0 各 19/19）：
 无白名单启动下，原生 `+/-` 规则真实控制技能/扩展加载、`-builtin:mcp` 生效、项目层覆盖生效、
 未信任项目不读项目配置、旧禁用记录迁移后 pi 真的不加载该资源。
+
+## 1.9.1 审计矩阵（1.9.0 2026-12-09 / 1.9.1 2026-12-10 发布；npm 包完整 dist 与 1.8.0 逐文件 diff）
+
+核对方式：`npm pack @earendil-works/pi-coding-agent@1.8.0` 与 `@1.9.1`（另加 `@earendil-works/pi-ai@1.8.0`/`1.9.1`），解包后对契约面逐个 `cmp`（先按契约面清单逐文件比，再用 `diff -rq` 看非 chunk 差异，排除 `bundle/` 的 chunk 哈希噪声），有差异的再读源码与 `CHANGELOG` 确认语义；然后对 pi-ai 目录做条目级 diff，最后跑本机 pi 1.9.1 的零成本探针（见本节末）。
+
+| 上游变化 | PiDeck 处理 | 状态 | 代码/验证 | 移除条件 |
+|---|---|---|---|---|
+| RPC 命令面与事件面 | `rpc-types.js` / `rpc-types.d.ts` / `rpc-mode.js` / `rpc-mode.d.ts` 与 1.8.0 **逐字节相同**；`bundle/rpc-entry.js` 只差 chunk 内容哈希；无新增命令、无事件形状变化 | **已核对无变化** | 逐文件 `cmp` | — |
+| settings 面：`settings-schema.js` 新增 `radiusIntroShown`（boolean，pi 自己的 Radius 启动动画标记，`settings-manager.js` 加 `getRadiusIntroShown()`/`setRadiusIntroShown()`）；`settings-defaults.js` 把 `codemode.inlineBudget` 默认值 **3000 → 0**；`schemas/settings.schema.json` 同步 | `radiusIntroShown` **不加控件**（设置文件整份快照往返，未知顶层键原样保留，随「其他设置项」展示）；`codemode.inlineBudget` 常驻控件按新语义更新：占位符 `3000 → 0`、三语文案改成「1.9.0 起默认 0＝只列命名空间，预算作用在 codemode 系统提示词段、放不下的工具只报名字或命名空间、脚本用 `api()` 查找」 | **本轮已适配**（仅文案/占位符；校验与写回逻辑不变，`normalizeCodemodeInlineBudget` 本来就接受 0） | `src/renderer/src/config/SettingsTab.tsx`、`src/renderer/src/i18n/rendererCopy.{zh-CN,en-US}.ts`（zh-TW 由 `genZhTwCopy.mjs` 生成） | — |
+| 扩展 API（`core/extensions/types.d.ts`）：`ToolInfo` 新增 `outputSchema`（`pi.getAllTools()` 也报出）；新增导出 `SystemPromptModel`；`ProviderModelConfig` / `ProviderChatModelConfig` / `ProviderImageModelConfig` / `ProviderClassifierModelConfig` 改由 `core/provider-composer.d.ts` 定义并再导出（**名字集合不变、零删除**，修的是 1.9.0 CHANGELOG 里「导出的类型缺 `samplingParamsByThinkingLevel` 与 classifier 的 `compat`」，运行时本来已生效） | PiDeck 四个内置扩展不读这些字段：`getAllTools()` 只用 `name`/`sourceInfo`（`resources/extensions/pi-deck-todo.ts`），`ProviderModelConfig` 系列 PiDeck 侧零引用 | 无需改动 | `core/extensions/types.d.ts` diff；`grep -rn "outputSchema\|ProviderChatModelConfig" src resources` 零命中 | — |
+| SDK 入口（`dist/index.js` / `index.d.ts`）：`index.js` **逐字节相同**；`index.d.ts` 导出集合只增 `SystemPromptModel`（新增 1、删除 0）→ `pi-auth-host` / `pi-enhance-host` 两个侧车入口安全 | 无需改动 | **已核对无变化** | `cmp` + 导出集合 diff（新增集：`SystemPromptModel`） | — |
+| **系统提示词新增 `model` 段**（1.9.1：prompt 里点名当前模型，随 `set_model`/`cycle_model` 更新；`agent-session.js` 的 `systemPrompt` 与增量 `sections` 都带 `{id,name,provider}`） | PiDeck 不构造 pi 的系统提示词，也不生成 `sections`；会话上下文投影只认 message / custom_message / branch_summary / compaction 白名单，`sections` 型 system 条目天然不进上下文与时间线 | 无需改动（写入时机列入待真实回归） | `core/agent-session.js`、`core/system-prompt.js` diff；`sessionContextProjection.ts` 条目白名单 | — |
+| `pi --list-models`：1.9.0 改为「provider → `rank` → id」排序，模糊过滤把 `label` 也算进匹配文本；**输出列与行格式未变**（`cli/list-models.js` 只改 sort 与 fuzzy 目标串） | PiDeck 的 `modelListCache` 按表头/列解析，不依赖 provider 内的旧顺序；本机 1.9.1 `--list-models --offline` 实测列头与 6 列形状一致 | 无需改动 | `cli/list-models.js` diff；本机实测（见本节末） | — |
+| models.json 新增可选 `label`（列表备注 + 可被搜索）与 `rank`（同 provider 内排序位次，扩展 provider 也能设） | PiDeck 的 models.json 保存路径按 `{...model}` 透传未知字段（`ConfigManager.normalizeModelsForPi`），自定义字段原样 round-trip；不为此加常驻控件（低频 + 结构化编辑走 `RawTab`） | 无需改动 | `core/provider-composer.d.ts` diff；`normalizeModelsForPi` 的透传写法 | 若 `label`/`rank` 成为高频需求再加表单字段（需三语词条 + 契约测试） |
+| MCP：`extensions/mcp/tools.js` 不再把 `codemode` exposure 映射成 `deferred`（`exposure: options.exposure` 直传；`codemode` 与 `deferred` 在工具定义层正式分家）；`core/mcp-servers.js` 的 `MCP_EXPOSURES`、`extensions/mcp/config.js` 的 `OVERRIDE_KEYS` **逐字节相同**（合法值名单未变） | mcp.json 的校验名单与 MCP 页下拉无需改；只更新 exposure 提示文案（「1.9.0 起在 codemode 提示词段只列命名空间，脚本用 `api()`/`searchTools`/`describeNamespace` 查找」） | **本轮已适配**（仅文案） | `src/main/config/mcpServerValidation.ts`（未改）、`src/renderer/src/i18n/rendererCopy.{zh-CN,en-US}.ts`、`tests/mcpConfig.test.mjs` | — |
+| `core/package-manager.js`：`pi update` 不再把「只过滤用户包的 project 层 delta」当成独立安装去更新/检查（新增 `findAutoloadDeltaBase`），修的是更新目标错误 | 只影响 `pi update` 的更新集合，不影响加载规则；PiDeck 的资源投影只读「会加载哪些资源」 | 无需改动 | `core/package-manager.js` diff | — |
+| **pi-ai 新增聊天协议 `google-interactions` 与 provider `google-ai-ultra`**（1.9.0 Google AI Ultra 订阅：`POST <baseUrl>/interactions:createPerUserQuota`，baseUrl `…/v1beta`，4 条 Gemini 模型成本 0；认证只有 OAuth `/login google-ai-ultra`，客户端凭据硬编码在 pi 的 `client-identity.js`） | ① `PROVIDER_API_OPTIONS` / `API_TYPE_LABELS` / API 描述三语加 `google-interactions`（BUILTIN_APIS 的聊天协议全集，1.8.0 时该协议尚不存在）；② `baseUrlPath.sessionBaseUrlVersionPolicy` 把它归入 `google` 策略（适配器直接拼 `/interactions:*`，baseUrl 必须带 `/v1beta`，与 google-generative-ai 同形）；③ `NO_MODEL_LIST_APIS` 加它（只有 `/interactions:*`，没有列举模型端点，避免「获取模型」拿 OpenAI 形状打错路径）；④ 认证页加 OAuth 预设卡（与 radius 同形态：`env: "oauth"` + pi 文档章节），因为 provider 名要能被用户看到 | **本轮已适配** | `src/renderer/src/config/providerHeaders.ts`、`src/main/config/baseUrlPath.ts`、`src/main/config/ConfigManager.ts`、`src/renderer/src/config/AuthTab.tsx`、`tests/modelUserAgentOverride.test.mjs`、`tests/baseUrlPath.test.mjs`、`tests/authPresetProviders.test.mjs` | 协议或 provider 下线时同步删除四处；若上游改为可 API key 直连，再评估 `KNOWN_PROVIDER_ENDPOINTS` |
+| **pi-ai 1.8.0 → 1.9.1**：1845 → **1896** 条（chat 1666→1703 / classifier 104 不变 / image 75→**89**），新增 91 / 移除 40 / 字段变更 107（`cost` 88、`maxTokens` 22、`thinkingLevelMap` 16、`contextWindow` 9、`name` 1、`input` 1、`inputLimits` 1）；**`baseUrl` 零变化、新增/下线 host 各 0**（用量探针 host 白名单与 `KNOWN_PROVIDER_ENDPOINTS` 无需改）；新 provider `google-ai-ultra`（4 条 chat，`google-interactions`）；`radius` 退役虚拟模型 `balanced`/`cheap`/`precise` 并新增 4 条生图 + `gemini-4-carbon`；`opencode` 下架 `claude-sonnet-4-5`/`flint-40b-free`、新增 `deepseek-v4.1-flash-ultra-fast` 等 6 条；`github-copilot` 收窄 5 条（`claude-fable-5`/`gemini-3.8-flash`/`kimi-k3`/`grok-4.6`/`gemini-4-argon`）；`fireworks` 新增 19 条 spot 路由 | 重锁 pi-ai 1.9.1（连带 `pi-schema` / `pi-telemetry` 1.9.1，lock 只留这三个包的 hunk，npm 顺手加的 `“peer”: true` 与无关条目已手工剔除）、重生成 catalog、更新 packaging pin 与目录事实断言 | **本轮已适配** | `package.json`/`package-lock.json`、`resources/pi-ai-catalog*.json`、`tests/piAiCatalogPackaging.test.mjs`（pin 1.9.1）、`tests/piAiBuiltinCatalog.test.mjs`（新 provider/新协议/上下架/分类不变）；`npm run check:pi-ai-catalog` → up to date（1896 条） | 无 |
+| 其余 1.9.0/1.9.1 变更：codemode 新增 `api()` 查找、描述瘦身 1/3 并把可调工具移进 `codemode` 系统提示词段、`inlineBudget` 默认 0、脚本名大小写/标点容错；`/model` 与 `/scoped-models` 显示并搜索 `label`、按 `rank` 排序、llama.cpp 模型标注 `preset`/`hf cache`/`draft`；Google AI Ultra 登录；MCP `direct` 工具参数名被 provider 拒（`$vectorSearch`）不再让整个请求失败、改从 codemode 达；`/export`/`/share` 的 token/cost 统计补上工具结果、cache warming、压缩与分支摘要；stdio MCP 包装进程与 Windows 下的伴随进程回收；无效 `keybindings.json` 启动/ `/reload` 时告警并回退；`pi update` 保留 Bun shebang、不再更新只用过滤的 project 包；Radius 默认模型 `deepseek-v4.1-flash` | 均为 pi 进程内 / TUI / 安装器 / 提示词内容行为；RPC 事件形状与会话 JSONL 格式不变（`CURRENT_SESSION_VERSION` 仍 3，`session-manager.js` 逐字节相同）；PiDeck 不生成 `codemode` 段与系统提示词 | 无需改动 | `diff -rq` 文件清单；`core/session-manager.js` `cmp` | — |
+
+**本机实测（2026-12-10，pi 1.9.1，零模型调用）**
+
+- `node scripts/probe-pi-1.4-regression.mjs --pi D:/nodejs/npm-global/pi.cmd` → **5 通过 / 0 失败 / 2 跳过**（`--live` 项为真实模型调用，本轮未跑）：扩展工具恢复、截断响应成对排除、恢复会话工具集合一致、`/share` 目标三种取值、opencode 端点仍为 `opencode.ai/inference`。
+- `pi --list-models --offline`：表头仍是 `provider / model / context / max-out / thinking / images`，行格式与本机 1.8.0 一致（排序在 provider 内改按 `rank`，PiDeck 解析不依赖顺序）。
+- `npm run check:pi-ai-catalog` → up to date，**1896 条**（chat 1703 / classifier 104 / image 89），manifest `source.packageVersion=1.9.1`、`fileCount=44`。
+
+**仍未验证/不适用（1.9.1）**：
+
+- 真实模型会话（真 provider、真 AK）上的流式/工具/压缩全链路仍未跑——与 1.8.0 一致，属长期缺口；
+- DSH host 带 pi-ai 1.9.1 的会话启动与流式（根 `pi-ai` 被 DSH 共用，见「pi-ai 依赖边界」）。
+
+**待真实回归（1.9.1）**：
+
+- **系统提示词 `model` 段**：真实 1.9.1 会话里 `sections` 增量条目（含 `model`）写入会话 JSONL 的时机与条数——确认 PiDeck 时间线不因此多出空 system 卡片、上下文投影条数不变；切模型后应只有一次增量而不是每轮一次；
+- **Google AI Ultra OAuth**：走 PiDeck 的登录流程（`/login google-ai-ultra` 式授权）后 `auth.json` 的 oauth 凭据能被 PiDeck 认证页正确显示为 `oauth`，模型列表出现 4 条 Gemini，7 天后过期时 pi 的重登提示不会被 PiDeck 当作崩溃；
+- **`codemode` 提示词段**：开 `codemode` 的会话里，MCP server 的命名空间只出现在 `codemode` 段、`mcp_servers` 段只剩未连接的 server（PiDeck 不生成这两段，只需确认时间线/上下文条数无新增）；
+- **MCP `codemode`/`deferred` 分家**：同一 server 分别配 `codemode` 与 `deferred` 时，PiDeck MCP 页显示的工具数与模型实际可见工具是否仍与文案一致；
+- **`label`/`rank`**：用户在 models.json 手写 `label`/`rank` 后，PiDeck 保存表单/供应商卡片时不清丢这两个键（透传路径已按 `{...model}` 实现，需真实文件验证）。
 
 ## 1.8.0 审计矩阵（2026-12-03 发布；npm 包完整 dist 与 1.7.0 逐文件 diff）
 
@@ -566,10 +604,10 @@ PiDeck 曾内置 DSH 持久 pwsh 工具（`pwsh_persistent`，本地 file: 包 `
 - [ ] 评估消费 pi 1.5.0 的扩展更新 changelog（`extensionChangelogVersions` + `collapseChangelog`）：PiDeck 商店/扩展页是否展示包内 `changelogPath`，先定 GUI 呈现再动手。
 - [x] Pi 后端调用 `get_available_thinking_levels`，按 sessionId + agentId + runtimeGeneration 读取，旧 Pi 回退静态列表。
 - [x] 统一 PiDeck JSON 读取入口，兼容 UTF-8 BOM（2026-10 随 pi 1.4.0 同步收口：`ConfigManager.readJsonFile` / `mcp.json` / `managed-install.json` 三处，见 1.4.0 矩阵）。
-- [x] PiDeck 主进程 catalog 已从精确锁定的构建期 `@earendil-works/pi-ai`（现 1.8.0）提取为静态资源；DSH adapter 共用的就是根 `pi-ai`（dedupe），不再有嵌套副本，也不通过 overrides 单独钉版本。
+- [x] PiDeck 主进程 catalog 已从精确锁定的构建期 `@earendil-works/pi-ai`（现 1.9.1）提取为静态资源；DSH adapter 共用的就是根 `pi-ai`（dedupe），不再有嵌套副本，也不通过 overrides 单独钉版本。
 - [ ] 评估消费 pi 1.6.0 RPC 模式新增的 stderr 诊断（模型回退 `Could not restore model … Using …`、启用模型模式无匹配、项目扩展加载失败）：目前只进日志面板，是否提升为用户可见提示（与 PiDeck 自己的运行时状态怎么去重）先定方案再改。
 - [ ] 评估消费 pi 1.7.0 的 models.json 诊断（`Warning: models.json error: <原因>`，print/JSON/RPC 统一走 stderr；PiDeck 实测 stdout 无污染）：现在只进日志面板，若要变成设置页可见提示，先用这条前缀做匹配并定去重口径。
-- [ ] pi 1.8.0 的 DSH host smoke：PiDeck 与 `dsh-llm-pi-ai` 共用根 `pi-ai`（现 1.8.0），下次 runtime 打包后需跑一次 host 起会话 + 流式 + thinking effort，确认 `createModels`/catalog 在 1.8.0 下无回归。
+- [ ] pi 1.9.1 的 DSH host smoke：PiDeck 与 `dsh-llm-pi-ai` 共用根 `pi-ai`（现 1.9.1），下次 runtime 打包后需跑一次 host 起会话 + 流式 + thinking effort，确认 `createModels`/catalog 在 1.9.1 下无回归（1.8.0 那一轮同样未跑，合并到这一次）。
 - [ ] 评估把 MCP 的 `protocol` 提升为常驻控件（或至少在校验失败时把「支持 2026-07-28 无状态服务」告诉用户）：目前只做校验 + `RawTab` 源文件编辑；要加控件需三语词条 + 契约测试，先确认真有用户踩到再动。
 - [ ] 评估在 `mcp.json` 写入时提示加顶层 `$schema`（`https://pi.dev/schemas/mcp.schema.json`）：现在只保证 round-trip，不主动写；写了会让编辑器的字段拼写错误可见，但会改用户文件形状，需先定「新建文件才写 vs 永不写」。
 - [ ] 评估消费 RPC `entry_appended`（pi 1.6.0 起 `session_start` 处理器发出的事件也会送达客户端）：现在按未知类型忽略；若要让它进时间线，需要与 `SessionHistoryReader` 的 custom-entry 投影闸口（`registerEntryRenderer` 扫描）对齐。
@@ -581,8 +619,8 @@ PiDeck 当前有三条不同的 pi-ai 使用路径，不能混为一谈：
 | 路径 | 实际使用 | 当前版本/职责 |
 |---|---|---|
 | Pi 后端运行时 | 外部 `pi --mode rpc` 进程内部使用用户安装的 Pi 自己携带的 pi-ai | PiDeck 不打包 Pi CLI，也不把自己的 pi-ai 注入 Pi 子进程；Pi 0.85.0 的 provider/thinking 逻辑由外部 Pi 自己负责 |
-| PiDeck 主进程 | 只读构建期生成的 `resources/pi-ai-catalog.json` 与 manifest | `@earendil-works/pi-ai@1.8.0` 是精确锁定的 `devDependency` 输入；构建脚本只提取 context/maxTokens/reasoning/input/name/thinkingLevelMap 等规格字段，运行时不加载 SDK |
-| DSH host | `dsh-llm-pi-ai` 动态调用 `createModels`、catalog、`getSupportedThinkingLevels` 和 provider API | `dsh-llm-pi-ai@0.2.1-rc.5` 声明 `^1.1.0`，lock **去重到 PiDeck 根的那个 `@earendil-works/pi-ai`**（现 1.8.0）；不再有嵌套的 `0.82.1` 副本 |
+| PiDeck 主进程 | 只读构建期生成的 `resources/pi-ai-catalog.json` 与 manifest | `@earendil-works/pi-ai@1.9.1` 是精确锁定的 `devDependency` 输入；构建脚本只提取 context/maxTokens/reasoning/input/name/thinkingLevelMap 等规格字段，运行时不加载 SDK |
+| DSH host | `dsh-llm-pi-ai` 动态调用 `createModels`、catalog、`getSupportedThinkingLevels` 和 provider API | `dsh-llm-pi-ai@0.2.1-rc.5` 声明 `^1.1.0`，lock **去重到 PiDeck 根的那个 `@earendil-works/pi-ai`**（现 1.9.1）；不再有嵌套的 `0.82.1` 副本 |
 
 因此：
 
@@ -592,7 +630,7 @@ PiDeck 当前有三条不同的 pi-ai 使用路径，不能混为一谈：
 
 ### 是否打包进 PiDeck
 
-**PiDeck 主进程不再打包完整的 `@earendil-works/pi-ai@1.8.0` SDK；安装包只带静态 catalog artifact**：
+**PiDeck 主进程不再打包完整的 `@earendil-works/pi-ai@1.9.1` SDK；安装包只带静态 catalog artifact**：
 
 - `@earendil-works/pi-ai` 位于精确锁定的 `devDependencies`，`npm run build` 先运行 `scripts/generate-pi-ai-catalog.mjs`；
 - 生成器在使用默认来源目录（`node_modules`）时会校验本地安装版本与 `package.json` 精确锁定一致，不一致直接失败并提示 `npm ci`（防陈旧安装静默降级目录）；确需从未锁定来源生成时显式传 `--source-dir`；
@@ -601,11 +639,11 @@ PiDeck 当前有三条不同的 pi-ai 使用路径，不能混为一谈：
 - 查询入口（能力补全、内置 provider 快照）只取 chat 条目；官方存在 3 组同 provider+id 的 chat/image 重名（openrouter），此时 chat 优先，生图条目不得抢占（否则容量列为空）；
 - electron-builder 通过 `extraResources` 将这两个文件放进 `resources/`；`piAiBuiltinCatalog.ts` 运行时校验 manifest 的 catalog SHA-256 与条目数，失败则回退 endpoint `/models` 或用户手填；
 - `scripts/verify-asar-runtime.js` 守护 app 的两份 catalog 资源；`scripts/check-dsh-asar.mjs` 与 `scripts/check-dsh-boot.mjs` 继续守护 DSH runtime 的依赖闭包（含去重后从根来的 `pi-ai`，判定粒度是「至少一个入口可解析」）；
-- DSH 的完整 `pi-ai`（根包，现 1.8.0）仍是其独立运行时闭包的一部分，不能为瘦身主进程而删除。
+- DSH 的完整 `pi-ai`（根包，现 1.9.1）仍是其独立运行时闭包的一部分，不能为瘦身主进程而删除。
 
 这份 catalog artifact **不是 Pi 后端 runtime 使用的那一份**。PiDeck 通过 `PiLocator` 执行用户已经安装的 `pi` CLI；Pi CLI 自己携带/解析自己的 pi-ai。PiDeck 不打包 `pi-coding-agent`，也不把 catalog 来源版本注入外部 Pi 进程。
 
-升级记录：PiDeck 主进程 catalog artifact 的来源从 `0.84.4` 起，随上游 pi-ai 发布逐版跟进：`0.85.0` → `0.85.1` → `0.86.0` → `0.86.1` → `0.99.1`（2026-09；0.99.1 对应 42 个源 JSON、1592 条模型，含 OpenAI Codex 默认模型 gpt-6.1-sol）→ `1.0.4` → `1.2.0`（1649 条）→ `1.3.0`（2026-10-15，1714 条，chat 1614 / image 60 / classifier 40；随目录带入 MiMo 档位、Claude `off`、gpt-6.1-sol 500K 与 OpenCode 新端点）→ `1.4.0`（2026-10-26，**1713 条**，chat 1599 / image 63 / classifier 51；相对 1.3.0 新增 59、移除 60、字段变更 185，**`baseUrl` 与 `api` 零变化**；带入 MiniMax-M3.1-Flash、xai `xhigh` 档、classifier 图像输入（`input` 含 `image`）、grok-4.3/4.5 `xhigh`，并移除 `openai-codex` 的 gpt-5.5 / gpt-5.3-codex-spark 与 copilot 的 claude-opus-4.7 / gemini-3.5/3.6-flash）→ `1.5.0`（2026-11-02，1712 条；见 1.5.0 矩阵）→ `1.5.1`（2026-11-09，**1768 条**，chat 1639 / classifier 63 / image 66；新增 77 / 移除 21，新 provider `qwen-token-plan-individual-cn`；**`baseUrl` 与 `api` 零变化**）→ `1.5.2`（2026-11-12，1773 条；见 1.5.1 矩阵补记）→ `1.6.0`（2026-11-20，**1853 条**，chat 1698 / classifier 81 / image 74；新增 129 / 移除 49；**`baseUrl` 变更 58 条**＝Qwen Token Plan 四个 provider 换网关（`token-plan.maas.qwencloudapi.com` / `token-plan.maas.qianwenaiapi.com`，旧 aliyuncs host 仍可用）；带入 gpt-6.2-sol（openai/azure/openai-codex 新默认）/gpt-6.2-astra、gemini-4 系列、`qwen4-max-preview`、`deepseek-v4.1-flash*`）→ `1.6.1`（2026-11-25，**1851 条**，chat 1696 / classifier 81 / image 74；新增 54 / 移除 55 / 字段变更 188；`baseUrl`/`api` 变更 11 条全在 HF↔Together、Cloudflare AI Gateway、opencode 路径与 typesafe-system-one，新增/下线 host 各 0；pi-ai 依赖 `@google/genai` 2.32.0 → 3.6.1、新增 `@aws-sdk/credential-provider-node@3.972.82`）→ `1.7.0`（2026-11-27，**1858 条**，chat 1701 / classifier 83 / image 74；新增 45 / 移除 38 / 字段变更 136；**`baseUrl` 与 `api` 零变化、新增/下线 host 各 0**；带入 `promptCache` / `cost.imageOutput` / `supportsReasoningReplay` 字段，默认模型换血到 `@cf/zai-org/glm-5.3`、`Ling-3.1-flash`、`qwen4-max`）→ `1.8.0`（2026-12-03，**1845 条**，chat 1666 / classifier **104** / image 75；新增 72 / 移除 85 / 字段变更 173；**`baseUrl` 与 host 集合零变化**，`api` 变更 12 条全是 OpenRouter 生图协议改名 `openrouter-images` → `openrouter-chat-images`（同名 `openrouter-images` 改指新增的 `POST /images` 专属生图模型 56 条）；`opencode` 默认模型 `kimi-k2.7-code`（已下架）→ `kimi-k3.1-pro`；下架 anthropic `claude-sonnet-4-5` 与 google-vertex `gemini-2.5-*`；classifier 扩面到 Baseten / OpenCode Zen-Go / Radius 决策模型）。catalog 与运行时的 Pi 版本解耦——补的是能力字段（contextWindow/maxTokens/thinkingLevelMap），权威闸门仍是 `pi --list-models` 与 RPC `set_model`。
+升级记录：PiDeck 主进程 catalog artifact 的来源从 `0.84.4` 起，随上游 pi-ai 发布逐版跟进：`0.85.0` → `0.85.1` → `0.86.0` → `0.86.1` → `0.99.1`（2026-09；0.99.1 对应 42 个源 JSON、1592 条模型，含 OpenAI Codex 默认模型 gpt-6.1-sol）→ `1.0.4` → `1.2.0`（1649 条）→ `1.3.0`（2026-10-15，1714 条，chat 1614 / image 60 / classifier 40；随目录带入 MiMo 档位、Claude `off`、gpt-6.1-sol 500K 与 OpenCode 新端点）→ `1.4.0`（2026-10-26，**1713 条**，chat 1599 / image 63 / classifier 51；相对 1.3.0 新增 59、移除 60、字段变更 185，**`baseUrl` 与 `api` 零变化**；带入 MiniMax-M3.1-Flash、xai `xhigh` 档、classifier 图像输入（`input` 含 `image`）、grok-4.3/4.5 `xhigh`，并移除 `openai-codex` 的 gpt-5.5 / gpt-5.3-codex-spark 与 copilot 的 claude-opus-4.7 / gemini-3.5/3.6-flash）→ `1.5.0`（2026-11-02，1712 条；见 1.5.0 矩阵）→ `1.5.1`（2026-11-09，**1768 条**，chat 1639 / classifier 63 / image 66；新增 77 / 移除 21，新 provider `qwen-token-plan-individual-cn`；**`baseUrl` 与 `api` 零变化**）→ `1.5.2`（2026-11-12，1773 条；见 1.5.1 矩阵补记）→ `1.6.0`（2026-11-20，**1853 条**，chat 1698 / classifier 81 / image 74；新增 129 / 移除 49；**`baseUrl` 变更 58 条**＝Qwen Token Plan 四个 provider 换网关（`token-plan.maas.qwencloudapi.com` / `token-plan.maas.qianwenaiapi.com`，旧 aliyuncs host 仍可用）；带入 gpt-6.2-sol（openai/azure/openai-codex 新默认）/gpt-6.2-astra、gemini-4 系列、`qwen4-max-preview`、`deepseek-v4.1-flash*`）→ `1.6.1`（2026-11-25，**1851 条**，chat 1696 / classifier 81 / image 74；新增 54 / 移除 55 / 字段变更 188；`baseUrl`/`api` 变更 11 条全在 HF↔Together、Cloudflare AI Gateway、opencode 路径与 typesafe-system-one，新增/下线 host 各 0；pi-ai 依赖 `@google/genai` 2.32.0 → 3.6.1、新增 `@aws-sdk/credential-provider-node@3.972.82`）→ `1.7.0`（2026-11-27，**1858 条**，chat 1701 / classifier 83 / image 74；新增 45 / 移除 38 / 字段变更 136；**`baseUrl` 与 `api` 零变化、新增/下线 host 各 0**；带入 `promptCache` / `cost.imageOutput` / `supportsReasoningReplay` 字段，默认模型换血到 `@cf/zai-org/glm-5.3`、`Ling-3.1-flash`、`qwen4-max`）→ `1.8.0`（2026-12-03，**1845 条**，chat 1666 / classifier **104** / image 75；新增 72 / 移除 85 / 字段变更 173；**`baseUrl` 与 host 集合零变化**，`api` 变更 12 条全是 OpenRouter 生图协议改名 `openrouter-images` → `openrouter-chat-images`（同名 `openrouter-images` 改指新增的 `POST /images` 专属生图模型 56 条）；`opencode` 默认模型 `kimi-k2.7-code`（已下架）→ `kimi-k3.1-pro`；下架 anthropic `claude-sonnet-4-5` 与 google-vertex `gemini-2.5-*`；classifier 扩面到 Baseten / OpenCode Zen-Go / Radius 决策模型） → `1.9.1`（2026-12-10，**1896 条**，chat 1703 / classifier 104 / image 89；新增 91 / 移除 40 / 字段变更 107；**`baseUrl` 与 host 集合零变化**，`api` 只新增 `google-interactions`（仅服务新 provider `google-ai-ultra` 的 4 条 Gemini）；`radius` 退役 `balanced`/`cheap`/`precise` 并加 4 条生图，`opencode` 下架 `claude-sonnet-4-5`/`flint-40b-free`，`github-copilot` 收窄 5 条，`fireworks` 新增 19 条 spot 路由；pi-ai 依赖 `@earendil-works/pi-schema`/`pi-telemetry` 同步到 1.9.1，其余第三方依赖版本未变）。catalog 与运行时的 Pi 版本解耦——补的是能力字段（contextWindow/maxTokens/thinkingLevelMap），权威闸门仍是 `pi --list-models` 与 RPC `set_model`。
 
 ## 兼容代码移除规则
 

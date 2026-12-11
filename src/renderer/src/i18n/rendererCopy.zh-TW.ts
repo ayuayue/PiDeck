@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: abd3b418c377f6824d36c24c050058fcf58f826412837704677b4fe91f4c3616（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 1eda8631b8a73e593fa4a06f1550da1070a35d6a86781460b2ffea7f729f3bde（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2697,7 +2697,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.field.exposure": "工具暴露方式",
 	"config.mcp.field.timeout": "呼叫超時（秒）",
 	"config.mcp.exposureHint":
-		"codemode：MCP 工具只在 codemode 腳本裡可呼叫（預設，0.99.2 起不在工具描述裡列出，指令碼用 searchTools/describeNamespace 查詢）。deferred：模型經 tool_search 載入後直接呼叫。direct：像普通工具直接給模型（首輪會等待這類伺服器連線）。hidden：註冊但模型不可見。單個工具可用 toolExposure 覆蓋；舊值 codemode-deferred 等同於 codemode。",
+		"codemode：MCP 工具只在 codemode 腳本裡可呼叫（預設，0.99.2 起不內聯到工具描述，1.9.0 起在 codemode 提示詞段只列命名空間，指令碼用 api()/searchTools/describeNamespace 查詢）。deferred：模型經 tool_search 載入後直接呼叫。direct：像普通工具直接給模型（首輪會等待這類伺服器連線）。hidden：註冊但模型不可見。單個工具可用 toolExposure 覆蓋；舊值 codemode-deferred 等同於 codemode。",
 	"config.mcp.timeoutHint": "單次工具呼叫超時；留空用 Pi 預設 60 秒。",
 	"config.mcp.exposure.codemode": "codemode（預設）",
 	"config.mcp.exposure.codemodeDeferred": "codemode-deferred（指令碼檢索）",
@@ -2806,7 +2806,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.tools.codemodeModeHint": "on=指令碼與直調並存（預設）；only=模型只能經 codemode 指令碼調工具。擴充套件可用且工具被手動或 MCP 自動啟用後生效。",
 	"config.tools.codemodeModePlaceholder": "on",
 	"config.tools.codemodeBudget": "Codemode 宣告預算",
-	"config.tools.codemodeBudgetHint": "codemode 描述裡內聯工具宣告的 token 預算（預設 3000，0=只列命名空間）。0.99.2 起預設 codemode 的 MCP 名稱不內聯，本項不保證列出全部 MCP 工具。",
+	"config.tools.codemodeBudgetHint": "codemode 系統提示詞段裡內聯工具宣告的 token 預算（1.9.0 起預設 0＝只列命名空間，指令碼用 api() 查詢）。放不下的工具只報名字或命名空間，不再內聯宣告。",
 	"config.tools.codemodeBuiltinDisabled": "內建擴充套件 codemode 已在「擴充套件」中關閉（-builtin:codemode）；子設定仍可預配置，重新啟用後生效。",
 	"config.import.button": "匯入",
 	"config.import.mcpTitle": "匯入外部 MCP",
@@ -4025,6 +4025,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.apiTypeDescription.anthropicMessages": "Anthropic Messages API — Claude 系列模型專用",
 	"config.apiTypeDescription.googleGenerativeAi": "Google Generative AI API — Gemini 系列模型",
 	"config.apiTypeDescription.googleVertex": "Google Vertex AI — Gemini 企業版（Vertex 端點，需 GCP 憑據或 GOOGLE_CLOUD_API_KEY）",
+	"config.apiTypeDescription.googleInteractions": "Google Interactions API — Google AI Ultra 訂閱用的 Gemini 協議（POST /interactions:*，baseUrl 帶 /v1beta）。只能靠 OAuth（pi 的 /login google-ai-ultra），API key 走不通",
 	"config.apiTypeDescription.mistralConversations": "Mistral Conversations API — Mistral 模型原生介面",
 	"config.apiTypeDescription.bedrockConverseStream": "Amazon Bedrock Converse — AWS 託管模型（走 AWS 憑據或 Bearer Token，無通用 /models 端點）",
 	"config.apiTypeDescription.piMessages": "Pi Messages — pi 自有訊息協議（Radius 閘道器），直連 <baseUrl>/messages",

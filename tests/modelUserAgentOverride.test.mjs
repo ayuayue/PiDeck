@@ -12,8 +12,9 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const { getModelUserAgentOverride, getProviderHeaders, setModelUserAgentOverride, setHeaderValue, pruneModelOverrides, PROVIDER_API_OPTIONS, DSH_PROVIDER_API_OPTIONS, API_TYPE_LABELS, getApiTypeDescription } = loadTsCommonJs("src/renderer/src/config/providerHeaders.ts");
 
 /**
- * API 类型下拉必须覆盖 pi 1.0.4 pi-ai 的聊天协议全集（BUILTIN_APIS 里的非 image/
- * classifier 项），否则用户配 Azure / Vertex / Bedrock / Radius 时无从选择，只能手改 JSON。
+ * API 类型下拉必须覆盖 pi 1.9.1 pi-ai 的聊天协议全集（BUILTIN_APIS 里的非 image/
+ * classifier 项），否则用户配 Azure / Vertex / Bedrock / Radius / Google AI Ultra 时无从选择，
+ * 只能手改 JSON。1.9.0 新增 `google-interactions`（Google AI Ultra 订阅协议）。
  *
  * 同时锁定「不把生图与分类协议混进聊天下拉」：openrouter-chat-images / openrouter-images
  * 是图片生成协议（pi-ai 1.8.0 把 chat-completions 生图协议由 openrouter-images 改名为
@@ -21,8 +22,8 @@ const { getModelUserAgentOverride, getProviderHeaders, setModelUserAgentOverride
  * typesafe-system-one / cloudflare-workers-ai-system-one 是分类器协议，选到它们
  * 会让聊天 provider 拿到一个不会聊天的协议。
  */
-test("API 类型下拉覆盖 pi 1.0.4 聊天协议全集", () => {
-	const chatProtocols = ["openai-completions", "openai-responses", "openai-codex-responses", "azure-openai-responses", "anthropic-messages", "google-generative-ai", "google-vertex", "mistral-conversations", "bedrock-converse-stream", "pi-messages"];
+test("API 类型下拉覆盖 pi 1.9.1 聊天协议全集", () => {
+	const chatProtocols = ["openai-completions", "openai-responses", "openai-codex-responses", "azure-openai-responses", "anthropic-messages", "google-generative-ai", "google-vertex", "google-interactions", "mistral-conversations", "bedrock-converse-stream", "pi-messages"];
 	assert.deepEqual([...PROVIDER_API_OPTIONS].sort(), [...chatProtocols].sort());
 });
 
@@ -34,7 +35,7 @@ test("API 类型下拉不含生图 / 分类器协议", () => {
 
 /**
  * DSH（llm-pi-ai 适配器）与 pi 共用 ApiTypeInput，但它的设置 schema 只注册了三种协议。
- * 若 DSH 表单沿用 pi 的十项列表，用户会选到一个写不进 DSH 配置的值。
+ * 若 DSH 表单沿用 pi 的十一项列表，用户会选到一个写不进 DSH 配置的值。
  */
 test("DSH 表单只列 DSH 适配器注册的三种协议", () => {
 	assert.deepEqual([...DSH_PROVIDER_API_OPTIONS].sort(), ["anthropic-messages", "openai-completions", "openai-responses"].sort());

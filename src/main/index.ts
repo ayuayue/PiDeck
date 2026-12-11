@@ -21,7 +21,7 @@ import { AgentProfileStore } from "./agents/AgentProfileStore";
 import { FavoritesStore } from "./favorites/FavoritesStore";
 import { SessionGroupStore } from "./sessionGroups/sessionGroupStore";
 import { LinkedSessionServer } from "./linkedSessions/LinkedSessionServer";
-import { LinkedSessionService, lastAssistantTextSince } from "./linkedSessions/LinkedSessionService";
+import { LinkedSessionService, lastAssistantTextSince, linkedSessionDraftPreferences, linkedSessionInfoFromEntry } from "./linkedSessions/LinkedSessionService";
 import { LinkedSessionStore } from "./linkedSessions/LinkedSessionStore";
 import { registerLinkedSessionsIpc } from "./ipc/linkedSessionsIpc";
 import { AgentInvokeService } from "./agents/AgentInvokeService";
@@ -1268,15 +1268,7 @@ function setupLinkedSessions(): void {
 		getSession: (sessionId) => {
 			const entry = sessionCatalog.get(sessionId);
 			if (!entry) return undefined;
-			return {
-				id: entry.id,
-				projectId: entry.projectId,
-				title: entry.title,
-				backend: entry.backend ?? "pi",
-				environment: entry.environment,
-				...(entry.wslDistro ? { wslDistro: entry.wslDistro } : {}),
-				...(entry.wslUser ? { wslUser: entry.wslUser } : {}),
-			};
+			return linkedSessionInfoFromEntry(entry);
 		},
 		createDraft: async ({ parent, title }) => {
 			const draft = await sessionCatalog.createDraft({
@@ -1285,6 +1277,7 @@ function setupLinkedSessions(): void {
 				environment: parent.environment,
 				...(parent.wslDistro ? { wslDistro: parent.wslDistro } : {}),
 				...(parent.wslUser ? { wslUser: parent.wslUser } : {}),
+				...linkedSessionDraftPreferences(parent),
 				source: "pi",
 				// 标题是开会话的 agent 起的终态名，不让自动标题覆盖（子会话靠标题在侧栏里被认出来）。
 				titleOrigin: "manual",
