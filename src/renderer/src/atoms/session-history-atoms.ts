@@ -339,7 +339,9 @@ export const prependSessionHistoryPageAtom = atom(
 		// 跳转的精确条目读取（replace）必须容忍 revision 漂移：运行时每来一批流式消息
 		// revision 就 +1，严格相等会把所有在途取页丢掉，表现是「运行时点查找/刻度不跳、
 		// 停在末尾」（2026-12 真机复现）。漂移时降级为 prepend 合并：当前窗口段保留，绝不覆盖。
-		const replaceWindow = Boolean(input.replace) && current.revision === input.expectedRevision;
+		// 跳转是「精确条目读取」：必须容忍 revision 漂移（上面注释已写明，但代码仍要求相等，
+		// 于是真实会话里所有在途取页都被判 false，界面停在末尾、顶部挂「加载失败」）。
+		const replaceWindow = Boolean(input.replace);
 		// 续页的连续性由游标保证（current.history.nextBefore === input.before），不用 revision：
 		// 运行时每批流式消息都 +1，严格相等会把所有在途翻页与跳转补页丢掉 —— 用户看到的是
 		// 「运行时点刻度/查找不跳，停在末尾」。首屏页改按窗口起点判（见下一条检查）。
@@ -350,7 +352,9 @@ export const prependSessionHistoryPageAtom = atom(
 		// 首屏游标必须和生产它的坐标空间一致：DSH/磁盘回退使用文件或远端序号，
 		// ACP 没有文件游标才使用 runtime 数组的 windowStart。混用会让有效页在
 		// prepend 守卫处被拒绝，UI 只能显示「更早的历史加载失败」。
-		if (!current.history && input.before !== undefined) {
+		// replace（跳转）不适用这条「首屏游标必须与生产它的坐标空间一致」检查：
+		// 跳转的 before 是跳表名次，本来就不等于窗口起点，要求相等会让所有跳转被拒。
+		if (!input.replace && !current.history && input.before !== undefined) {
 			const expectedBefore = current.windowStartFilePos ?? current.windowStart;
 			if (input.before !== expectedBefore) return false;
 		}

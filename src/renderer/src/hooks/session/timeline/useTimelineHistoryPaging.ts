@@ -21,7 +21,7 @@ export interface TimelineHistoryPagingPorts {
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
 	prependMessagePage: (input: { sessionId: string; before: number; expectedRevision: number; page: SessionMessagePage }) => boolean;
 	appendMessagePage: (input: { sessionId: string; afterEntryId?: string; afterRank?: number; expectedRevision: number; page: SessionMessagePage }) => boolean;
-	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; byPosition?: boolean; page: SessionMessagePage }) => boolean;
+	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; byPosition?: boolean; replace?: boolean; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
 }
@@ -203,9 +203,14 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			// atRank 单独放行：刚打开会话时 diskPage 可能还没建立（首屏走运行时历史），
 			// 但目录跳转必须能直接按名次取页，否则「输入第 1 条」永远没反应（实测 h 不变）。
 			if (atRank !== undefined || diskPage) {
-				// atRank：按跳表名次直接取页（侧边栏输入第 N 条的跳转）。逐页逼近远目标要补上百页，
-				// 名次一次到位；0 是合法目标（第 1 条），所以不能用 before<=0 拦。
-				const before = atRank ?? diskPage?.nextBefore;
+				// atRank = **页首名次**（目录第 N 条应出现在视口顶部）。
+				// 取页游标 before 是页底边界，所以页首 + 页大小才是 before。
+				// 直接拿 atRank 当 before 会让整页往上错一页大小：实测请求第 50 条落到第 10 条、
+				// 请求第 500 条落到第 450 条，系统性差 40 轮。
+				// 上界必须收口：atRank + pageSize 可能超过会话总条数，主进程会回空页，
+				// 界面上就表现为「加载失败」一直挂在顶部（实测）。
+				const rankCeiling = typeof diskPage?.total === "number" && diskPage.total > 0 ? diskPage.total : Number.POSITIVE_INFINITY;
+				const before = atRank !== undefined ? Math.min(rankCeiling, atRank + pageSize) : diskPage?.nextBefore;
 				// 0 是文件头而不是「还有更早」：放过会发出一次空页请求，界面毫无变化。
 				if (!sessionId || typeof before !== "number" || (before <= 0 && atRank === undefined) || isLoadingMessagePage) {
 					console.log("[loadMore] skip", { sessionId: Boolean(sessionId), before, atRank, loading: isLoadingMessagePage });
@@ -214,6 +219,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				const browseGeneration = historyBrowseGenerationRef.current;
 				const sequence = allocateLoadSequence();
 				trackLatestLoad(sessionId, sequence);
+				// 每次取页都先清上一轮的失败提示：否则它会一直挂在消息区顶部（用户看到的「加载失败」常驻）。
+				setLoadMoreError(null);
 				const expectedRevision = cachedEntry?.revision ?? 0;
 				// 读取历史时保持虚拟列表，通过钉住的可见行和虚拟占位稳定补偿滚动，无需挂载旧行。
 				setIsLoadingMessagePage(true);
@@ -235,7 +242,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				const pageOptions = atRank !== undefined ? { beforeRank: atRank } : beforeEntryId === undefined ? undefined : { beforeEntryId };
 				void readRecordMessagePage(sessionId, before, pageSize, pageOptions)
 					.then((page: SessionMessagePage) => {
-						if (ownerKeyRef.current !== requestOwnerKey || getLatestLoad(sessionId) !== sequence) return;
+						// 显式跳转（atRank）是用户动作，不能被序列表决丢掉：它会落地为窗口替换。
+						if (ownerKeyRef.current !== requestOwnerKey || (atRank === undefined && getLatestLoad(sessionId) !== sequence)) return;
 						// 翻页期间 host 被停：保留已加载内容，出可辨识的失败行（静默丢弃这一页
 						// 会让「加载更多」看起来没反应），下次点击仍可重试。
 						if (sessionHistoryUnavailableState(page)) {
@@ -276,7 +284,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					})
 					.catch((error: unknown) => {
 						// 失败必须可见：没有 catch 时 IPC 抛错被吞掉，按钮弹回但页面无提示（2026-09 反馈）。
-						if (ownerKeyRef.current !== requestOwnerKey || getLatestLoad(sessionId) !== sequence) return;
+						// 显式跳转（atRank）是用户动作，不能被序列表决丢掉：它会落地为窗口替换。
+						if (ownerKeyRef.current !== requestOwnerKey || (atRank === undefined && getLatestLoad(sessionId) !== sequence)) return;
 						setLoadMoreError(error instanceof Error ? error.message : String(error));
 					})
 					.finally(() => {
@@ -313,7 +322,10 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							setLoadMoreError(t("timeline.dshHostStopped"));
 							return;
 						}
-						if (prependHistoryPage({ sessionId, expectedRevision, before, byPosition: atRank !== undefined, page })) {
+						// 按名次跳转 = 把窗口整体换成这一段（replace），不是往前拼一页。
+						// 不传 replace 时 atom 会按「增量 prepend」的游标守卫判，真实会话里几乎总是 false，
+						// 界面表现为「跳了但没变、顶部一直挂着加载失败」。
+						if (prependHistoryPage({ sessionId, expectedRevision, before, byPosition: atRank !== undefined, replace: atRank !== undefined, page })) {
 							reportPageInserted();
 							reportPageInserted();
 							// runtime history 页与 DOM 使用同一 3 轮 cohort；缓存命中和文件回退

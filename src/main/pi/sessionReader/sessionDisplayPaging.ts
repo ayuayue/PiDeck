@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
 import type { SessionArchiveData, SessionDisplayEntry, SessionDisplayIndex } from "../SessionHistoryReader";
 import type { SessionCardProjector } from "./sessionCardProjection";
@@ -132,7 +133,12 @@ export class SessionDisplayPaging {
 		// 全局轮次号 = 该位置在「全量轮起点表」里的序号 + 1。全量起点表来自整份活动分支，
 		// 所以跨页、跨跳转都连续——这正是侧边栏（会话目录）第 N 条的口径。
 		// 过去这里用「本页第几条 user 消息」计数，换页就从 1 重来，界面上表现为轮次跳变。
-		const allTurnStarts = collectTurnStartIndices(index.activeMessageEntries, total);
+		// 轮起点表需要 role；但索引里 role 可能为空（旧索引 / 只存了 message.role）。
+		// preview 只有 user 消息才有（SessionHistoryReader 建索引时只给用户消息留预览），
+		// 用它兜底比「整表退回从 1 递增」准确得多——后者会让跳第 500 条后 DOM 显示 1、2。
+		const roleOf = (entry: { role?: string; preview?: string }): string | undefined => entry.role ?? (entry.preview !== undefined ? "user" : undefined);
+		const roleEntries = index.activeMessageEntries.every((entry) => entry.role !== undefined) ? index.activeMessageEntries : index.activeMessageEntries.map((entry) => ({ ...entry, role: roleOf(entry) }));
+		const allTurnStarts = collectTurnStartIndices(roleEntries, total);
 		const globalTurnIndex = (position: number | undefined): number | undefined => {
 			if (position === undefined) return undefined;
 			let low = 0;
@@ -374,6 +380,7 @@ export class SessionDisplayPaging {
 		// 表现为「向上滚一层从第 493 轮跳到第 18 轮」（实测 bug组0 真实会话）。
 		const rankBefore = typeof options?.beforeRank === "number" ? Math.max(1, Math.min(total, Math.floor(options.beforeRank))) : undefined;
 		const numericBefore = rankBefore ?? (typeof before === "number" && Number.isFinite(before) ? Math.max(0, Math.min(total, Math.floor(before))) : undefined);
+		appendFileSync("C:/tmp/probe.log", "[before] raw=" + String(before) + " rankBefore=" + String(rankBefore) + " bounded=" + String(jumpTurnEnd ?? numericBefore) + " turnCount=" + String(boundedTurnCount) + " total=" + String(total) + "\n");
 		const boundedBefore = jumpTurnEnd ?? (numericBefore !== undefined ? numericBefore : beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById));
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。
 		if (boundedBefore === null) {
