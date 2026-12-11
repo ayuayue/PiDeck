@@ -13,8 +13,10 @@
 export class BackgroundScanCoordinator {
 	/** 正在扫描（含冷却等待期）的项目。 */
 	private readonly scanningProjects = new Set<string>();
-	/** 扫描进行中收到的新触发：扫描结束后补跑一次。 */
-	private readonly pendingProjects = new Set<string>();
+	/** 扫描进行中收到的最新任务：结束后补跑一次，不能丢掉新环境/IPC 通知闭包。 */
+	private readonly pendingProjects = new Map<string, () => Promise<void>>();
+	/** dispose 后的旧任务只能自行结束，不能改写新一代调度状态。 */
+	private generation = 0;
 	/** 最近一次扫描完成时间（冷却计时起点）。 */
 	private readonly lastScanAtByProject = new Map<string, number>();
 	/** 冷却期内的延迟定时器（测试需要可观测/可清理）。 */
@@ -29,15 +31,16 @@ export class BackgroundScanCoordinator {
 	 */
 	schedule(projectId: string, task: () => Promise<void>): boolean {
 		if (this.scanningProjects.has(projectId)) {
-			this.pendingProjects.add(projectId);
+			this.pendingProjects.set(projectId, task);
 			return false;
 		}
 		this.scanningProjects.add(projectId);
 		const lastScanAt = this.lastScanAtByProject.get(projectId) ?? 0;
 		const waitMs = Math.max(0, this.cooldownMs - (Date.now() - lastScanAt));
+		const generation = this.generation;
 		const timer = setTimeout(() => {
 			this.delayTimers.delete(projectId);
-			void this.run(projectId, task);
+			void this.run(projectId, task, generation);
 		}, waitMs);
 		// 定时器不应阻止进程退出
 		(timer as { unref?: () => void }).unref?.();
@@ -45,27 +48,32 @@ export class BackgroundScanCoordinator {
 		return true;
 	}
 
-	private async run(projectId: string, task: () => Promise<void>): Promise<void> {
+	private async run(projectId: string, task: () => Promise<void>, generation: number): Promise<void> {
 		try {
 			await task();
 		} finally {
-			this.lastScanAtByProject.set(projectId, Date.now());
-			this.scanningProjects.delete(projectId);
-			// 扫描期间积累的新触发补跑一次（新一轮仍受冷却约束）
-			if (this.pendingProjects.delete(projectId)) {
-				this.schedule(projectId, task);
+			if (generation === this.generation) {
+				this.lastScanAtByProject.set(projectId, Date.now());
+				this.scanningProjects.delete(projectId);
+				// 扫描期间积累的新触发补跑一次（新一轮仍受冷却约束），使用最新任务闭包。
+				const pendingTask = this.pendingProjects.get(projectId);
+				if (pendingTask !== undefined) {
+					this.pendingProjects.delete(projectId);
+					this.schedule(projectId, pendingTask);
+				}
 			}
 		}
 	}
 
 	/** 测试与退出清理：取消冷却期内的延迟定时器（扫描中的任务不可取消）。 */
 	dispose(): void {
+		this.generation += 1;
 		for (const timer of this.delayTimers.values()) clearTimeout(timer);
 		this.delayTimers.clear();
 		this.pendingProjects.clear();
 		// 清掉冷却等待期的 scanning 占坑：否则 dispose 后两 schedule 同项目
 		// 会被合并进 pending，而已没有在跑循环会补跑它——项目永久卡在“扫描中”。
-		// 正在执行的扫描任务不受影响：run() 的 finally 仍会 delete（no-op）。
+		// 正在执行的任务不能强制中断；其 finally 由 generation 隔离，不改写新调度。
 		this.scanningProjects.clear();
 	}
 }

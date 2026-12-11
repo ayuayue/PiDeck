@@ -1103,7 +1103,7 @@ export class SessionCatalog implements HostRebindStorePort {
 	async applyAgentTitle(id: string, title: string): Promise<SessionRecord | undefined> {
 		this.assertLoaded();
 		const nextTitle = title.replace(/\s+/g, " ").trim();
-		if (!nextTitle || looksLikeToolMarkerTitle(nextTitle)) return undefined;
+		if (!nextTitle || isPlaceholderCatalogTitle(nextTitle)) return undefined;
 		const sessionId = this.resolveSessionId(id);
 		const transient = this.transientEntries.get(sessionId);
 		if (transient) {

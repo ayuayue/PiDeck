@@ -365,6 +365,7 @@ import { waitForSessionRunEnd } from "./sessions/sessionRunWaiter";
 import { aggregateDshProxyMode, buildHostProxyEnvPatch, resolveAcpProxySettings, resolveDshHostProxyMode, resolveEffectiveSessionProxyMode } from "./sessions/sessionProxyPolicy";
 import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "./sessions/SessionRuntimeCoordinator";
 import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "./sessions/runtime/activationRuntimeEvents";
+import { emitReplacementSnapshot } from "./sessions/runtime/replacementRuntimeSnapshot";
 import { migrateMergedSessionPinnedIds } from "./sessions/sessionPinnedIdsMigration";
 import { IdleAgentReleaser } from "./sessions/IdleAgentReleaser";
 import { VisibleSessionRegistry, shouldDeliverLiveStreamToMainWindow } from "./sessions/visibleSessionRegistry";
@@ -1571,23 +1572,11 @@ function findRuntimeTab(agentId: string): AgentTab | undefined {
 }
 
 function emitReplacementState(binding: SessionRuntimeBinding, includeMessages: boolean): void {
-	// 多后端查找：ACP/DSH 的 tab 不在 pi AgentManager 里。此前只查 agentManager，
-	// 查不到直接 return，导致换绑/重启后的状态+消息窗口重下发对 ACP/DSH 全部静默失效
-	//（渲染层停在旧 runtime 的窗口/live 身份，重启后编辑/删除/重发定位失败）。
-	// 2027-03 审计发现 B；`findRuntimeTab` 里保留了 composite 未装配时的 pi 回退。
-	const tab = findRuntimeTab(binding.agentId);
-	if (!tab) return;
-	emitSessionRuntimeEvent(binding.agentId, agentEventTags.agentsState, tab);
-	if (includeMessages) {
-		// 与 flush 同一窗口协议：只下发显示窗口段 + windowStart/totalLength/fileVersion，
-		// 渲染层合并逻辑一处生效（窗口前历史由 disk 轮次分页 prepend）；
-		// ACP/DSH 无窗口实现时为全量（live 列表有界，协议兼容：无 windowStart = 全窗口）。
-		const messageWindow = compositeAgentGateway?.getMessageWindow(binding.agentId) ?? agentManager.getMessageWindow(binding.agentId);
-		emitSessionRuntimeEvent(binding.agentId, agentEventTags.agentsMessage, {
-			agentId: binding.agentId,
-			...messageWindow,
-		});
-	}
+	emitReplacementSnapshot(binding.agentId, includeMessages, {
+		findTab: findRuntimeTab,
+		getMessageWindow: (agentId) => compositeAgentGateway?.getMessageWindow(agentId) ?? agentManager.getMessageWindow(agentId),
+		emit: emitSessionRuntimeEvent,
+	});
 }
 
 /**

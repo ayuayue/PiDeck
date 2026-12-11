@@ -11,7 +11,7 @@ for (let index = 1; index <= 12; index += 1) {
 	);
 }
 
-test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true } });
+test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true }, e2eWindowMode: "visible" });
 
 for (const delayHistory of [false, true])
 	test(`typing to prewarm loaded history preserves rows, the composer and settled animations${delayHistory ? " during an empty runtime window" : ""}`, async ({ app, window }) => {
@@ -19,6 +19,9 @@ for (const delayHistory of [false, true])
 			const win = BrowserWindow.getAllWindows().find((candidate) => !candidate.webContents.getURL().includes("selection-tool"));
 			if (win?.isMaximized()) win.unmaximize();
 			win?.setBounds({ width: 1000, height: 650 });
+			// Native ArrowLeft defaults require an active Electron window on Windows.
+			// Focus once before observation, never while prewarming or typing.
+			win?.focus();
 		});
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 		await window.getByRole("tab", { name: "项目", exact: true }).click();
@@ -72,7 +75,9 @@ for (const delayHistory of [false, true])
 			const observer = new MutationObserver(observe);
 			observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "contenteditable"] });
 			const onAnimation = (event: AnimationEvent) => {
-				if (event.target instanceof Element && event.target.closest(".message-timeline-host")) animations.push(event.animationName);
+				// Startup feedback is intentionally animated; settled rows and the enclosing surface
+				// must still never replay their entrance animations during prewarm.
+				if (event.target instanceof Element && event.target.closest(".message-timeline-host") && !event.target.closest(".responding-indicator")) animations.push(event.animationName);
 			};
 			document.addEventListener("animationstart", onAnimation, true);
 			let emptyFlushes = 0;
@@ -145,6 +150,9 @@ for (const delayHistory of [false, true])
 			expect(trace.selection).toEqual({ anchor: 5 + inserted.length, focus: 5 + inserted.length, collapsed: true });
 			await expect(composer).toHaveText(`draft${inserted} tail`);
 			await expect(window.locator(".message-timeline")).toContainText("history-answer-12");
+		} catch (error) {
+			console.log("CARET_TRACE", JSON.stringify(await probe.evaluate((handle) => handle.read())));
+			throw error;
 		} finally {
 			await probe.evaluate((handle) => handle.dispose());
 			await probe.dispose();

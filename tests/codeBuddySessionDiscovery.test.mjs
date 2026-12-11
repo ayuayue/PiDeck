@@ -55,6 +55,19 @@ test("CodeBuddy metadata skips incomplete or malformed envelopes and honours can
 	assert.deepEqual(Array.from(await listCodeBuddySessionHeaders(join(root, "missing"), project, acceptsCwd)), []);
 });
 
+test("CodeBuddy discovery reads explicit titles from bounded head/tail metadata, never message text", async (t) => {
+	const { root, file } = await fixture(t);
+	await file("head-title", project, { tail: `${JSON.stringify({ type: "ai-title", aiTitle: "  排查构建失败  " })}\n` });
+	await file("tail-title", project, { tail: `${JSON.stringify({ type: "ai-title", aiTitle: "旧标题" })}\n${"x".repeat(256 * 1024)}\n${JSON.stringify({ type: "ai-title", aiTitle: "尾部新标题" })}\n{"type":"ai-title","aiTitle":` });
+	await file("untitled", project);
+	await file("foreign-title", project, { tail: `${JSON.stringify({ type: "ai-title", sessionId: "other", aiTitle: "其他会话" })}\n` });
+	const found = plain(await listCodeBuddySessionHeaders(root, project, acceptsCwd));
+	assert.equal(found.find((entry) => entry.sessionId === "head-title").title, "排查构建失败");
+	assert.equal(found.find((entry) => entry.sessionId === "tail-title").title, "尾部新标题");
+	assert.equal(found.find((entry) => entry.sessionId === "untitled").title, undefined);
+	assert.equal(found.find((entry) => entry.sessionId === "foreign-title").title, undefined);
+});
+
 test("CodeBuddy metadata discards an incomplete directory scan at its budget", async () => {
 	const { listCodeBuddySessionHeaders: limited } = loadTsCommonJs("src/main/acp/codeBuddySessionDiscovery.ts", {
 		stubs: {

@@ -37,6 +37,7 @@ import { showNotice } from "../../utils/notice";
 import { isLiveRuntimeStatus } from "../../utils/sessionCommands";
 import { composeFailureNotice, isRetryStatusMessage, reduceFailureNoticePass, type FailureNoticePassState } from "./timelineFailureNotice";
 import { SessionStartSurface } from "./SessionStartSurface";
+import { SessionTimelineOpeningState } from "./SessionTimelineOpeningState";
 import { NotifyMessageCard, shouldRenderNotifyCard } from "./NotifyMessageCard";
 import { ExtensionEntryCard } from "./ExtensionEntryCard";
 import { MessageScroller } from "../agents/message-scroller";
@@ -909,10 +910,14 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return null;
 	};
 
+	// ACP 在 activate IPC 开始前就保留恢复反馈；error/detached 等终态不能伪装成仍在加载。
+	const isOpening = activeConversationStatus === "starting" || (acpRestorePending && !runtime);
 	const activityIndicatorPlacement = resolveActivityIndicatorPlacement({
 		hasActiveConversation,
 		cancelling: cancellingUi,
 		isRuntimeBusy,
+		// bind 前只有 session 级 starting，不能依赖 activity/agentId 才展示恢复反馈。
+		isStarting: isOpening,
 		activity: runtime?.activity,
 		messageCount: paginatedMessages.length,
 	});
@@ -920,7 +925,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		<RespondingIndicator
 			activity={runtime?.activity}
 			isCompacting={isCompacting}
-			isStarting={activeConversationStatus === "starting"}
+			isStarting={isOpening}
 			isExecutingTool={activeRuntimeState?.isExecutingTool}
 			executingToolName={activeRuntimeState?.executingToolName}
 			liveTextStreaming={liveTextStreaming}
@@ -961,7 +966,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				</div>
 			)}
 
-			{activityIndicatorPlacement === "empty" && respondingIndicator && <div className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast">{respondingIndicator}</div>}
+			{(isConversationLoading || activityIndicatorPlacement === "empty") && <SessionTimelineOpeningState loading={isConversationLoading}>{respondingIndicator}</SessionTimelineOpeningState>}
 
 			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
 			    这里出失败行（原始 IPC 文案放 title），按钮仍在，可直接再点重试。 */}
@@ -971,35 +976,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					<p className="max-w-[560px] text-micro text-muted-foreground" title={controller.loadMoreError}>
 						{t("timeline.loadMoreFailedHint")}
 					</p>
-				</div>
-			)}
-
-			{isConversationLoading && (
-				<div className="history-loading">
-					<div className="history-loading-placeholder">
-						<div className="skeleton-bubble" />
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-					</div>
-					<div className="history-loading-placeholder">
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-					</div>
-					<div className="history-loading-placeholder">
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-					</div>
-					<span
-						style={{
-							paddingTop: "16px",
-							alignSelf: "center",
-							fontSize: "var(--font-size-small)",
-						}}
-					>
-						{t("app.historyLoading")}
-					</span>
 				</div>
 			)}
 

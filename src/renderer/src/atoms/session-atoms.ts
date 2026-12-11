@@ -327,10 +327,10 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 		...(bindingChanged
 			? {
 					runtimeGeneration: event.runtimeGeneration,
-					status: "detached" as const,
+					status: !currentRuntime.agentId && currentRuntime.status === "starting" ? ("starting" as const) : ("detached" as const),
 					updatedAt: 0,
-					// 新绑定不能继承旧 agent 的运行时状态：清掉残留 state，
-					// 否则底栏 state?.modelName 优先于 record 显示旧模型（模型切换后显示旧）。
+					// 无 agent 的合成 starting 跨 bind 保留到真实 status 到达，避免 runtime-state 先到卸载输入框。
+					// 新绑定不继承旧 agent 的 state，否则底栏优先显示旧模型；保留的只是 session 级激活意图。
 					// 真实值由后续 agents:runtime-state 事件（含 applyPreferences 后的主动推送）填充。
 					// 但**会话级事实必须留**：`remoteTrustUnhandled` 只随 `agents:state` 的 tab 快照下发，
 					// `agents:runtime-state` 载荷里没有它——在这里丢掉就再没人补，远端会话的

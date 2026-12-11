@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { createActivationStartingEvent } from "../src/main/sessions/runtime/activationRuntimeEvents.ts";
+import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "../src/main/sessions/runtime/activationRuntimeEvents.ts";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+const { emitReplacementSnapshot } = loadTsCommonJs("src/main/sessions/runtime/replacementRuntimeSnapshot.ts");
 
 import { sessionIpcSource } from "./helpers/sessionIpcSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
@@ -45,12 +47,41 @@ test("emitSessionActivating：session 级合成 envelope（agents:state + starti
 	assert.match(coordinator, /currentRuntimeGeneration\(sessionId: string\): number \{\s*return this\.generationBySession\.get\(sessionId\) \?\? 0;/, "coordinator 必须公开 bind 前代数读取");
 });
 
+test("unbound activation forwards progress, not ready state ahead of the restored snapshot", () => {
+	const coordinator = { isActivating: () => true, currentRuntimeGeneration: () => 4 };
+	const payload = { status: "starting", activity: { phase: "initializing", totalStartedAt: 1, phaseStartedAt: 2 } };
+	assert.equal(createUnboundActivationRuntimeEvent(coordinator, "session", "agents:state", payload)?.payload, payload);
+	for (const status of ["idle", "running", "error", "closed"]) {
+		assert.equal(createUnboundActivationRuntimeEvent(coordinator, "session", "agents:state", { status }), undefined, status);
+	}
+	assert.equal(createUnboundActivationRuntimeEvent(coordinator, undefined, "agents:state", payload), undefined);
+	assert.equal(createUnboundActivationRuntimeEvent({ ...coordinator, isActivating: () => false }, "session", "agents:state", payload), undefined);
+});
+
 test("emitReplacementState：多后端 tab 查找（composite 优先）+ 窗口路由（无窗口实现回退全量）", () => {
 	// 2027-03 重构：内联查找提成 findRuntimeTab（activateRuntime / findRuntimeAgent 共用），
 	// 不变量不变——必须先问 composite（ACP/DSH 不在 pi manager 列表）。
 	assert.match(mainIndex, /function findRuntimeTab\(agentId: string\): AgentTab \| undefined \{\s*return compositeAgentGateway\?\.list\(\)\.find\(\(([a-z]+)\) => \1\.id === agentId\) \?\? agentManager\.list\(\)\.find\(/, "tab 查找必须先走 composite（ACP/DSH 不在 pi manager 列表）");
-	assert.match(mainIndex, /function emitReplacementState\([\s\S]*?const tab = findRuntimeTab\(binding\.agentId\);/, "emitReplacementState 必须走统一的多后端 tab 查找");
-	assert.match(mainIndex, /compositeAgentGateway\?\.getMessageWindow\(binding\.agentId\) \?\? agentManager\.getMessageWindow\(binding\.agentId\)/, "消息窗口必须按后端路由");
+	for (const backend of ["pi", "acp", "dsh"]) {
+		const tab = { id: `agent-${backend}`, backend, status: "idle" };
+		const snapshot = { messages: [{ id: "history", role: "user", text: "history" }], totalLength: 17, windowStart: 16, fileVersion: "v1" };
+		const events = [];
+		const deps = { findTab: (id) => (id === tab.id ? tab : undefined), getMessageWindow: () => snapshot, emit: (id, channel, payload) => events.push({ id, channel, payload }) };
+		emitReplacementSnapshot(tab.id, true, deps);
+		assert.deepEqual(
+			events.map(({ channel }) => channel),
+			["agents:message", "agents:state"],
+			"history must precede idle",
+		);
+		assert.deepEqual({ ...events[0].payload }, { agentId: tab.id, ...snapshot }, "window metadata must survive resync");
+		assert.equal(events[1].payload, tab);
+		events.length = 0;
+		emitReplacementSnapshot(tab.id, false, deps);
+		assert.deepEqual(events, [{ id: tab.id, channel: "agents:state", payload: tab }]);
+		events.length = 0;
+		emitReplacementSnapshot("missing", true, deps);
+		assert.deepEqual(events, []);
+	}
 	assert.match(gateway, /getMessageWindow\(agentId: string\)/, "composite 网关必须提供 getMessageWindow 路由");
 	assert.match(gateway, /if \(typeof ownerWindow === "function"\) return ownerWindow\.call\(gateway, agentId\);/, "有窗口实现（pi）透传窗口协议；无实现回退 getMessages 全量");
 });

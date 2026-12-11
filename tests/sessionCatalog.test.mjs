@@ -70,6 +70,10 @@ test("native ACP discovery upserts a stable persisted identity without replacing
 	const row = records.find((record) => record.backend === "acp");
 	assert.equal(row.acpToolId, original.toolId);
 	assert.equal(row.acpSessionId, original.sessionId);
+	assert.equal(row.title, original.title, "discovery title must be available before activation");
+	assert.equal(await catalog.mergeDiscoveredAcpSessions("project-1", [{ ...original, title: "Untitled" }], namespaces), false);
+	assert.equal(await catalog.applyAgentTitle(row.id, "Untitled"), undefined);
+	assert.equal(catalog.getRecord(row.id).title, original.title, "placeholder setup/replay titles must not replace discovered metadata");
 	await assert.rejects(catalog.update(row.id, { acpToolId: alternate.toolId }), /bound to its original tool/);
 	assert.equal(row.filePath, undefined);
 	assert.equal(catalog.getRecord(copy.id).acpImportedSessionId, original.sessionId);

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { CreateAgentInput } from "../../../shared/types/agent";
 import type { DiscoveredAcpSession } from "../../acp/AcpSessionDiscovery";
 import type { SessionCatalogEntry } from "../SessionCatalog";
-import { catalogDisplayTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
+import { catalogDisplayTitle, isPlaceholderCatalogTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
 
 export function acpAgentCreateFields(entry: SessionCatalogEntry): Partial<CreateAgentInput> {
 	if (entry.backend !== "acp") return {};
@@ -67,7 +67,7 @@ export function mergeAcpSessions(entries: SessionCatalogEntry[], projectId: stri
 			entry.acpToolId ??= entry.agentPreset;
 			changed = true;
 		}
-		if (title && title !== entry.title && resolveTitleOrigin(entry) === "fallback") {
+		if (title && !isPlaceholderCatalogTitle(title) && title !== entry.title && resolveTitleOrigin(entry) === "fallback") {
 			entry.title = title;
 			changed = true;
 		}
