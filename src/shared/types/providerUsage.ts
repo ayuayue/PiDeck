@@ -34,14 +34,20 @@ export type ProviderUsageCredits = {
 	 */
 	windows?: {
 		key: string;
+		/** 所属模型分组名（如 Antigravity 的 "Gemini Models" / "Claude and GPT models"）；存在时详情面板按组分块展示。 */
+		group?: string;
+		/** 所属分组说明（如组内包含的模型列表），供详情面板分组标题悬停提示与统计条活跃组匹配。 */
+		groupDescription?: string;
 		total?: number;
 		used?: number;
 		remaining?: number;
 		/**
 		 * 服务端直接给的已用百分比（0-100）：部分套餐只回 percentage，不给 usage/currentValue
-		 * （如智谱老套餐的 5h token 窗）。展示层优先用 used/total 计算，percent 仅作兜底。
+		 * （如智谱老套餐的 5h token 窗，或 Antigravity 剩余比例换算后的已用占比）。展示层优先用 used/total 计算，percent 仅作兜底。
 		 */
 		percent?: number;
+		/** 该窗口重置时间（ISO UTC 字符串，如 "2026-12-13T10:55:47Z"）；详情面板与统计条据此展示重置倒计时。 */
+		resetsAt?: string;
 	}[];
 };
 
@@ -99,6 +105,9 @@ export type UsageProbeRecognition = {
 
 /** 用量查询的配置宿主：pi（~/.pi/agent/usage-probes.json）或 dsh（$DSH_HOME/usage-probes.json）。 */
 export type UsageProbeBackend = "pi" | "dsh";
+
+/** 渲染层用量消费来源：pi/dsh 走 usage-probes.json HTTP 探针；acp 走已登记外部 CLI 的只读配额命令（如 agy usage --json）。 */
+export type ProviderUsageSource = UsageProbeBackend | "acp";
 
 /**
  * 单 provider 的用量查询配置（~/.pi/agent/usage-probes.json 的 providers 映射条目）。

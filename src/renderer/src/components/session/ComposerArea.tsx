@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { ComposerBottomBar, ImagePreviewModal, PromptSuggestions } from "./ComposerParts";
 import { TipTapComposer } from "./composer";
@@ -12,7 +12,7 @@ import { ComposerPickerHost } from "./ComposerPickerHost";
 import { SecurityControl } from "./SecurityControl";
 import { QuickMessageMenu } from "./QuickMessageMenu";
 import { modelPendingByIdAtom } from "../../atoms/composer-atoms";
-import { replaceSessionRuntimesAtom, sessionRecordsAtom } from "../../atoms";
+import { acpToolsAtom, replaceSessionRuntimesAtom, sessionRecordsAtom } from "../../atoms";
 import { ComposerRuntimeIntegrations } from "./ComposerRuntimeIntegrations";
 import { useSessionPaneServices } from "./SessionPaneServices";
 import { desktopApi } from "../../desktopApi";
@@ -28,6 +28,8 @@ import type { EnqueuePromptSnapshot } from "../../hooks/useSessionSend";
 import { VoiceTranscriptionControls } from "./VoiceTranscriptionControls";
 import { SessionReplyActions } from "./SessionReplyActions";
 import { SessionContextMeter } from "./SessionContextMeter";
+import { flattenAcpConfigOptions, resolveAcpConfigSelect } from "./acpConfigSelect";
+import { supportsAcpToolUsage } from "../../../../shared/acpToolPresets";
 import { isComposerFeatureHidden, type HideableComposerFeatureId } from "../../../../shared/composerFeatures";
 
 /** 无规则时的稳定空数组（避免每渲染新引用让下游 memo 失效）。 */
@@ -156,6 +158,21 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 
 	const modelPendingMap = useAtomValue(modelPendingByIdAtom);
 	const sessionRecords = useAtomValue(sessionRecordsAtom);
+	const acpTools = useAtomValue(acpToolsAtom);
+	const acpUsageToolId = useMemo(() => {
+		if (composer.backend !== "acp" || !composer.acpTool?.toolId) return undefined;
+		const tool = acpTools.find((candidate) => candidate.id === composer.acpTool?.toolId);
+		return supportsAcpToolUsage(tool) ? tool?.id : undefined;
+	}, [acpTools, composer.acpTool?.toolId, composer.backend]);
+	const usageBackend = composer.backend === "acp" ? "acp" : composer.backend === "dsh" ? "dsh" : "pi";
+	const activeAcpModelHint = useMemo(() => {
+		if (!acpUsageToolId || !acpConfig.options?.length) return undefined;
+		const entries = flattenAcpConfigOptions(acpConfig.options);
+		const modelEntry = entries.find((entry) => entry.option.category === "model" || entry.option.id === "model");
+		if (!modelEntry) return undefined;
+		const resolved = resolveAcpConfigSelect(modelEntry.option, modelEntry.values);
+		return { value: resolved.value, label: resolved.label };
+	}, [acpConfig.options, acpUsageToolId]);
 	// 输入框功能显示开关（外观设置）：只隐藏底栏入口，不停功能与快捷键（shared/composerFeatures.ts）
 	const hiddenComposerFeatures = paneServices.hiddenComposerFeatures;
 	const composerFeatureVisible = (feature: HideableComposerFeatureId): boolean => !isComposerFeatureHidden(hiddenComposerFeatures, feature);
@@ -274,8 +291,9 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 										<ComposerStatsLine
 											state={composer.runtime?.state}
 											turnCount={props.turnCount}
-											provider={resolveComposerUsageProvider(composer.backend, composer.runtime?.state, composer.dshDefaultModel?.provider, composer.bootstrapDefaultModel?.provider)}
-											usageBackend={composer.backend === "dsh" ? "dsh" : "pi"}
+											provider={resolveComposerUsageProvider(composer.backend, composer.runtime?.state, composer.dshDefaultModel?.provider, composer.bootstrapDefaultModel?.provider, acpUsageToolId)}
+											usageBackend={usageBackend}
+											activeModelHint={activeAcpModelHint}
 											contextMeter={
 												composer.mode === "imagegen" ? null : (
 													<SessionContextMeter
@@ -285,10 +303,9 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 														onCompact={composer.backend === "acp" ? undefined : composer.delivery.compact}
 														overflowRecoveryTarget={composer.backend === "acp" ? undefined : composer.delivery.overflowRecoveryTarget}
 														onOverflowRecovery={composer.backend === "acp" ? undefined : composer.delivery.onOverflowRecovery}
-														backend={composer.backend === "dsh" ? "dsh" : "pi"}
-														// ACP 用量来自 agent 侧 usage_update，与 pi 供应商配额无关：不传
-														// fallbackProvider，点击圆环只展示本地计算百分比，不误导查询 pi 配额。
-														fallbackProvider={composer.backend === "acp" ? undefined : (composer.dshDefaultModel?.provider ?? composer.bootstrapDefaultModel?.provider)}
+														backend={usageBackend}
+														// ACP 仅对支持 CLI 配额探测的工具（如 Antigravity）传入 toolId；其余工具留空，不误查 pi 配额。
+														fallbackProvider={composer.backend === "acp" ? acpUsageToolId : (composer.dshDefaultModel?.provider ?? composer.bootstrapDefaultModel?.provider)}
 													/>
 												)
 											}

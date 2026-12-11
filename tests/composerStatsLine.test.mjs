@@ -26,18 +26,24 @@ function loadStats() {
 	};
 	return loadTsCommonJs("src/renderer/src/components/session/ComposerStatsLine.tsx", {
 		stubs: {
-			react: { Fragment: "Fragment", memo: (fn) => fn, useLayoutEffect: () => undefined, useRef: () => ({ current: null }), useState: (v) => [v, () => undefined] },
+			react: { Fragment: "Fragment", memo: (fn) => fn, useEffect: () => undefined, useLayoutEffect: () => undefined, useRef: () => ({ current: null }), useState: (v) => [typeof v === "function" ? v() : v, () => undefined] },
 			"../../i18n": { t },
 			"../i18n": { t },
 			"./TimelineFormat": { formatDuration: (ms) => `${ms}ms` },
 			"./SessionContextMeter": { formatTokens: (n) => String(n) },
 			"../../hooks/useProviderUsage": { useProviderUsageEntry: () => ({ result: null }) },
-			"../../utils/providerUsageDisplay": { usageBadgeSegments: () => null, USAGE_TONE_TEXT_CLASS: {} },
+			"../../utils/providerUsageDisplay": {
+				usageBadgeSegments: () => null,
+				formatUsageResetCountdown: () => null,
+				formatUsageResetTooltip: () => undefined,
+				shortUsageGroupLabel: () => undefined,
+				USAGE_TONE_TEXT_CLASS: {},
+			},
 		},
 	});
 }
 
-function loadStatsForRender(usageResult) {
+function loadStatsForRender(usageResult, customDisplay) {
 	return loadTsCommonJs("src/renderer/src/components/session/ComposerStatsLine.tsx", {
 		stubs: {
 			jotai: { useAtomValue: () => "streaming" },
@@ -47,8 +53,11 @@ function loadStatsForRender(usageResult) {
 			"./TimelineFormat": { formatDuration: (ms) => `${ms}ms` },
 			"./SessionContextMeter": { formatTokens: (n) => String(n) },
 			"../../hooks/useProviderUsage": { useProviderUsageEntry: () => ({ result: usageResult }) },
-			"../../utils/providerUsageDisplay": {
+			"../../utils/providerUsageDisplay": customDisplay ?? {
 				usageBadgeSegments: (result) => (result?.success ? [{ labelKey: "config.usage.balanceShort", text: "$12.50", tone: "ok" }] : null),
+				formatUsageResetCountdown: () => null,
+				formatUsageResetTooltip: () => undefined,
+				shortUsageGroupLabel: () => undefined,
 				USAGE_TONE_TEXT_CLASS: { ok: "text-ok" },
 			},
 			"../../utils/tpsDisplay": { buildTpsDisplay: () => 42 },
@@ -162,7 +171,7 @@ test("composer area mounts the stats strip under the input card", () => {
 	assert.match(area, /import \{ ComposerStatsLine, resolveComposerUsageProvider \} from "\.\/ComposerStatsLine"/);
 	assert.match(
 		area,
-		/statsLine=\{\s*<ComposerStatsLine\s+state=\{composer\.runtime\?\.state\}\s+turnCount=\{props\.turnCount\}\s+provider=\{resolveComposerUsageProvider\(composer\.backend, composer\.runtime\?\.state, composer\.dshDefaultModel\?\.provider, composer\.bootstrapDefaultModel\?\.provider\)\}\s+usageBackend=\{composer\.backend === "dsh" \? "dsh" : "pi"\}\s+contextMeter=/,
+		/statsLine=\{\s*<ComposerStatsLine\s+state=\{composer\.runtime\?\.state\}\s+turnCount=\{props\.turnCount\}\s+provider=\{resolveComposerUsageProvider\(composer\.backend, composer\.runtime\?\.state, composer\.dshDefaultModel\?\.provider, composer\.bootstrapDefaultModel\?\.provider, acpUsageToolId\)\}\s+usageBackend=\{usageBackend\}\s+activeModelHint=\{activeAcpModelHint\}\s+contextMeter=/,
 	);
 	assert.match(area, /\{props\.statsLine\}/);
 	// footer 固定保留 8px 底部留白；ComposerMeasuredExtras 会把它计入总高度，
@@ -185,8 +194,9 @@ test("usage provider prefers the live runtime provider so real sessions can prob
 	assert.equal(resolveComposerUsageProvider("dsh", undefined, "deepseek"), "deepseek");
 	// 引导页（无 record/runtime）才用启动默认模型
 	assert.equal(resolveComposerUsageProvider("pi", undefined, undefined, "openai"), "openai");
-	// ACP 用量来自 agent 侧 usage_update，不查供应商配额
+	// 普通 ACP 工具不查供应商配额；支持配额查询的 ACP 工具（如 Antigravity）返回 toolId
 	assert.equal(resolveComposerUsageProvider("acp", { provider: "codex" }, "deepseek", "openai"), undefined);
+	assert.equal(resolveComposerUsageProvider("acp", { provider: "acp" }, undefined, undefined, "tool-agy-1"), "tool-agy-1");
 	assert.equal(resolveComposerUsageProvider("pi", undefined), undefined);
 	assert.equal(resolveComposerUsageProvider("pi", { provider: "  " }, " "), undefined);
 });
@@ -210,6 +220,32 @@ test("stats line keeps its original shape when usage is unavailable", () => {
 	const html = renderToStaticMarkup(createElement(ComposerStatsLine, { state: { ttftMs: 210, totalMs: 4300, tps: 31 } }));
 	assert.match(html, /composer-stats-line/);
 	assert.equal(html.includes("composer-provider-usage"), false);
+});
+
+test("stats line renders ACP Antigravity group prefix and reset countdown even on fresh drafts", () => {
+	const { ComposerStatsLine } = loadStatsForRender(
+		{ success: true, kind: "credits" },
+		{
+			usageBadgeSegments: () => [
+				{ labelKey: "sessionContext.usageWindowFiveHour", text: "6%", tone: "ok", group: "Gemini Models", resetsAt: "2026-12-11T19:07:17Z" },
+				{ labelKey: "sessionContext.usageWindowWeekly", text: "29%", tone: "ok", group: "Gemini Models", resetsAt: "2026-12-13T10:55:47Z" },
+			],
+			formatUsageResetCountdown: (resetsAt) => (resetsAt?.includes("19:07") ? "4时47分后" : "1天20时后"),
+			formatUsageResetTooltip: (resetsAt) => `重置时间：${resetsAt}`,
+			shortUsageGroupLabel: () => "Gemini",
+			USAGE_TONE_TEXT_CLASS: { ok: "text-ok" },
+		},
+	);
+	const html = renderToStaticMarkup(createElement(ComposerStatsLine, { provider: "tool-agy-1", usageBackend: "acp", turnCount: 0 }));
+	assert.match(html, /composer-stats-line/);
+	assert.match(html, /composer-provider-usage/);
+	assert.match(html, /Gemini/);
+	assert.match(html, /6%/);
+	assert.match(html, /4时47分后/);
+	assert.match(html, /29%/);
+	assert.match(html, /1天20时后/);
+	// 左侧无统计文本时不出现多余的左分割线
+	assert.equal(html.includes("border-l border-border-strong"), false);
 });
 
 test("stats copy exists in both locales", () => {

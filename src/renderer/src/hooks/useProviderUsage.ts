@@ -14,7 +14,7 @@
  */
 import { useCallback, useEffect, useRef } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
-import type { ProviderUsageResult, UsageProbeBackend, UsageProbeProviderState, UsageProbeStatesResult } from "../../../shared/types/providerUsage";
+import type { ProviderUsageResult, ProviderUsageSource, UsageProbeBackend, UsageProbeProviderState, UsageProbeStatesResult } from "../../../shared/types/providerUsage";
 import { normalizeDshDeepseekProvider } from "../../../shared/dshProviderNames";
 import { desktopApi } from "../desktopApi";
 import {
@@ -46,8 +46,9 @@ export {
  * key 只用于渲染层 atom 缓存；主进程按**原始 provider 名**解析端点/配置（主进程侧
  * 再做同一归一化，两条链路各自幂等）。
  */
-export function usageCacheKey(provider: string, backend: UsageProbeBackend): string {
+export function usageCacheKey(provider: string, backend: ProviderUsageSource): string {
 	if (backend === "dsh") return `dsh:${normalizeDshDeepseekProvider(provider)}`;
+	if (backend === "acp") return `acp:${provider}`;
 	return provider;
 }
 
@@ -56,13 +57,13 @@ const inFlight = new Map<string, Promise<void>>();
 
 /**
  * 发起一次查询并写入 atoms（in-flight 去重；结果无论成败都 resolve 进缓存）。
- * @param provider 原始 provider 名（主进程按它解析端点/配置）
- * @param cacheKey 渲染层缓存 key（与 provider 相同；DSH 链路为 `dsh:<provider>`）
+ * @param provider 原始 provider 名（pi/dsh）或 ACP toolId（acp）
+ * @param cacheKey 渲染层缓存 key（pi = provider；dsh = `dsh:<provider>`；acp = `acp:<toolId>`）
  */
-function startFetch(provider: string, cacheKey: string, resolve: (key: string, result: ProviderUsageResult) => void, backend: UsageProbeBackend = "pi"): void {
+function startFetch(provider: string, cacheKey: string, resolve: (key: string, result: ProviderUsageResult) => void, backend: ProviderUsageSource = "pi"): void {
 	if (inFlight.has(cacheKey)) return;
-	const promise = desktopApi.config
-		.fetchUsage(provider, backend)
+	const request = backend === "acp" ? desktopApi.acp.fetchToolUsage(provider) : desktopApi.config.fetchUsage(provider, backend);
+	const promise = request
 		.then((result) => resolve(cacheKey, result))
 		.catch(() => {
 			// 网络异常/IPC 失败：写一条结构化失败结果，与主进程返回失败同路径展示。
@@ -75,7 +76,7 @@ function startFetch(provider: string, cacheKey: string, resolve: (key: string, r
 }
 
 /** 订阅单个 provider 的用量查询状态（徽章只读展示用）：未加载到 = undefined。 */
-export function useProviderUsageState(provider: string | undefined, backend: UsageProbeBackend = "pi"): UsageProbeProviderState | undefined {
+export function useProviderUsageState(provider: string | undefined, backend: ProviderUsageSource = "pi"): UsageProbeProviderState | undefined {
 	const cacheKey = provider ? usageCacheKey(provider, backend) : "";
 	return useAtomValue(providerUsageStateAtomFamily(cacheKey));
 }
@@ -88,15 +89,17 @@ const statesInFlight = new Map<string, Promise<UsageProbeStatesResult>>();
  *
  * - pi 链路 providers 传空数组 = 主进程按 models.json + auth.json + 已配置项枚举；
  * - dsh 链路必须显式传卡片 provider 名（主进程不枚举 DSH settings.yaml）；
+ * - acp 链路无 usage-probes.json 状态表，直接跳过 IPC；
  * - 结果按 usageCacheKey 写入 atom，同一签名并发挂载共享一次 IPC；
  * - 拉取期间把 backend 标为 loading，避免卡片在「状态未知」时抢发一轮白请求。
  */
-export function useProviderUsageStatesLoader(providers: string[], backend: UsageProbeBackend = "pi"): void {
+export function useProviderUsageStatesLoader(providers: string[], backend: ProviderUsageSource = "pi"): void {
 	const merge = useSetAtom(mergeProviderUsageStatesAtom);
 	const markStatus = useSetAtom(markProviderUsageStatesStatusAtom);
 	// 用字符串签名做依赖：调用方每次渲染传新数组也不会重跑 effect。
 	const providerKey = providers.join("\n");
 	useEffect(() => {
+		if (backend === "acp") return;
 		// pi 链路一律请求「全量」（主进程按 models.json + auth.json + 已配置项枚举）：
 		// 签名与 backend 同名，多张卡片/多个消费点共享同一次 IPC，不会按卡片扇出。
 		// dsh 链路必须带卡片 provider 名（主进程不枚举 DSH settings.yaml），按列表签名去重。
@@ -150,7 +153,7 @@ export function useRefreshProviderUsageState(): (provider: string, backend?: Usa
  * 自动查询前置条件 = 该 provider 的开关为真（徽章开关/弹窗「是否启用」，默认关）；
  * 本 hook 自己拉一次该 provider 的状态（pi 全量/单条同一次 IPC，dsh 按名字）。
  * 开关打开后按 intervalMinutes 排下一次自动刷新（0 = 不轮询；默认 5 分钟）。 */
-export function useProviderUsageEntry(provider: string | undefined, backend: UsageProbeBackend = "pi"): ProviderUsageEntry {
+export function useProviderUsageEntry(provider: string | undefined, backend: ProviderUsageSource = "pi"): ProviderUsageEntry {
 	const cacheKey = provider ? usageCacheKey(provider, backend) : undefined;
 	// 自己拉状态：调用方（卡片/圆球/选择器）不必各自记着先加载状态表。
 	useProviderUsageStatesLoader(provider ? [provider] : [], backend);
@@ -158,10 +161,11 @@ export function useProviderUsageEntry(provider: string | undefined, backend: Usa
 	const state = useAtomValue(providerUsageStateAtomFamily(cacheKey ?? ""));
 	const begin = useSetAtom(beginProviderUsageAtom);
 	const resolve = useSetAtom(resolveProviderUsageAtom);
-	// provider 级开关：未显式开启（状态未到或 enabled=false）一律不自动查。
-	const queryEnabled = state?.enabled === true;
+	// provider 级开关：pi/dsh 未显式开启（状态未到或 enabled=false）一律不自动查；
+	// acp 工具仅在支持用量查询（如 Antigravity）时才传入 toolId，传入即允许查询。
+	const queryEnabled = backend === "acp" ? Boolean(provider) : state?.enabled === true;
 	// 生效间隔：已查到结果用配置值（0 = 该 provider 不轮询）；未查到用状态表/默认值。
-	const intervalMinutes = entry.result?.intervalMinutes ?? state?.intervalMinutes ?? USAGE_PROBE_DEFAULT_INTERVAL_MINUTES;
+	const intervalMinutes = entry.result?.intervalMinutes ?? (backend === "acp" ? USAGE_PROBE_DEFAULT_INTERVAL_MINUTES : (state?.intervalMinutes ?? USAGE_PROBE_DEFAULT_INTERVAL_MINUTES));
 	useEffect(() => {
 		if (!provider || !cacheKey || !queryEnabled) return;
 		// 走新鲜期（从未查过或已过 interval 才发）。
@@ -236,11 +240,11 @@ export function useProviderUsageStartupWarmup(): void {
 }
 
 /** 手动刷新单个 provider（详情面板刷新按钮 / 保存探针后重查）：不看开关、不走新鲜期。 */
-export function useProviderUsageRefresh(): (provider: string, backend?: UsageProbeBackend) => void {
+export function useProviderUsageRefresh(): (provider: string, backend?: ProviderUsageSource) => void {
 	const begin = useSetAtom(beginProviderUsageAtom);
 	const resolve = useSetAtom(resolveProviderUsageAtom);
 	return useCallback(
-		(provider: string, backend: UsageProbeBackend = "pi") => {
+		(provider: string, backend: ProviderUsageSource = "pi") => {
 			if (!provider) return;
 			const cacheKey = usageCacheKey(provider, backend);
 			begin(cacheKey);
@@ -253,12 +257,12 @@ export function useProviderUsageRefresh(): (provider: string, backend?: UsagePro
 /** 批量刷新（模型选择器打开时）：只查「从未查过或已超过各自间隔」的 provider。
  * 调用方为模型选择器（provider 即缓存 key）；DSH 会话的选择器传 backend="dsh"，
  * 与 pi 侧同名 provider（如 deepseek）互不串缓存、也不误读对方链路的配置。 */
-export function useProviderUsageBatchRefresh(): (providers: string[], backend?: UsageProbeBackend) => void {
+export function useProviderUsageBatchRefresh(): (providers: string[], backend?: ProviderUsageSource) => void {
 	const records = useAtomValue(providerUsageRecordsReadAtom);
 	const begin = useSetAtom(beginProviderUsageAtom);
 	const resolve = useSetAtom(resolveProviderUsageAtom);
 	return useCallback(
-		(providers: string[], backend: UsageProbeBackend = "pi") => {
+		(providers: string[], backend: ProviderUsageSource = "pi") => {
 			for (const provider of providers) {
 				if (!provider) continue;
 				const cacheKey = usageCacheKey(provider, backend);

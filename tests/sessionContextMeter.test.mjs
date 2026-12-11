@@ -231,7 +231,7 @@ test("bottom bar keeps model and thinking together with independent one-click en
 	assert.match(areaSource, /import \{ SessionContextMeter \} from "\.\/SessionContextMeter"/);
 	// 装配点契约是「contextMeter prop 注入 SessionContextMeter 且带 backend」，不绑字数：
 	// 组件长出的新 prop / 注释（ACP 分支）会不断撑大这一段，限额只会定期红一次。
-	assert.match(areaSource, /contextMeter=\{[\s\S]*?<SessionContextMeter[\s\S]*?backend=\{composer\.backend === "dsh" \? "dsh" : "pi"\}/);
+	assert.match(areaSource, /contextMeter=\{[\s\S]*?<SessionContextMeter[\s\S]*?backend=\{usageBackend\}/);
 	// 2027-02 底栏密度统一：右区与左区同一间距（gap-1 = 4px，原 gap-2 = 8px）
 	assert.match(source, /composer-bottom-right ml-auto flex shrink-0 items-center gap-1/);
 	const chip = readFileSync("src/renderer/src/components/session/ModelThinkingChip.tsx", "utf8");
@@ -296,7 +296,7 @@ test("usage block is delegated to the shared ProviderUsageDetails with settings 
 	// 圆球面板用量区块 = 共享 ProviderUsageDetails（与模型选择器展开区同一份数据源与视觉，
 	// 本组件只决定「是否渲染」与「失败跳转」，不再自持 fetch/缓存/展示逻辑）
 	assert.match(source, /import \{ ProviderUsageDetails \} from "\.\.\/app\/ProviderUsageDetails"/);
-	assert.match(source, /<ProviderUsageDetails provider=\{provider\} backend=\{props\.backend\} onConfigureUsage=\{onConfigureUsage\} \/>/);
+	assert.match(source, /<ProviderUsageDetails provider=\{provider\} backend=\{props\.backend\} onConfigureUsage=\{props\.backend === "acp" \? undefined : onConfigureUsage\} \/>/);
 	// 失败态入口 = 跳「设置 → 配置管理 → 模型」并定位该供应商（openSettingsAtom 深链）
 	assert.match(source, /openSettingsAtom/);
 	assert.match(source, /configTab: "models", provider \}/);
@@ -455,9 +455,69 @@ test("placeholder copy is present in both locale dictionaries", () => {
 
 test("usage provider falls back to session/default model so idle sessions can still probe usage", () => {
 	const meterSource = readFileSync(meterPath, "utf8");
-	// 非激活会话没有 runtime state，组件用会话记录/默认 model 推导的 provider 兜底查用量
+	// 非激活会话没有 runtime state，组件用会话记录/默认 model 推导的 provider 兜底查用量；
+	// ACP 链路只认 fallbackProvider（由 ComposerArea 传入支持配额探测的工具 id），不把 state.provider="acp" 当 pi 供应商查。
 	assert.match(meterSource, /fallbackProvider\?: string/);
-	assert.match(meterSource, /const provider = props\.state\?\.provider\?\.trim\(\) \|\| props\.fallbackProvider\?\.trim\(\) \|\| undefined;/);
+	assert.match(meterSource, /const provider = props\.backend === "acp" \? props\.fallbackProvider\?\.trim\(\) \|\| undefined : props\.state\?\.provider\?\.trim\(\) \|\| props\.fallbackProvider\?\.trim\(\) \|\| undefined;/);
 	// 用量查询不依赖 agent 运行（注释里明示设计意图）
 	assert.match(meterSource, /用量查询不依赖 agent 运行/);
+});
+
+test("ProviderUsageDetails renders grouped Antigravity windows with progress bars and reset countdowns", async () => {
+	const { createElement } = await import("react");
+	const { renderToStaticMarkup } = await import("react-dom/server");
+	const display = loadTsCommonJs("src/renderer/src/utils/providerUsageDisplay.ts");
+	const dict = {
+		"sessionContext.usageHeader": "用量",
+		"sessionContext.usageWindowFiveHour": "5小时",
+		"sessionContext.usageWindowWeekly": "周",
+		"sessionContext.usageResetSoon": "即将重置",
+		"sessionContext.usageResetMinutes": "{m}分后",
+		"sessionContext.usageResetHours": "{h}时后",
+		"sessionContext.usageResetHoursMinutes": "{h}时{m}分后",
+		"sessionContext.usageResetDays": "{d}天后",
+		"sessionContext.usageResetDaysHours": "{d}天{h}时后",
+		"sessionContext.usageResetAtHint": "重置时间：{time}",
+		"config.usage.refresh": "刷新",
+		"config.usage.timeJustNow": "刚刚",
+	};
+	const t = (key, params = {}) => (dict[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => String(params[k] ?? ""));
+	const future5h = new Date(Date.now() + 4 * 3_600_000 + 30 * 60_000 + 30_000).toISOString();
+	const futureWeek = new Date(Date.now() + 36 * 3_600_000 + 30_000).toISOString();
+	const { ProviderUsageDetails } = loadTsCommonJs("src/renderer/src/components/app/ProviderUsageDetails.tsx", {
+		stubs: {
+			"../../i18n": { t },
+			"../../utils/providerUsageDisplay": display,
+			"../../hooks/useProviderUsage": {
+				useProviderUsageEntry: () => ({
+					status: "ready",
+					fetchedAt: Date.now(),
+					result: {
+						success: true,
+						kind: "credits",
+						credits: {
+							windows: [
+								{ key: "fiveHour", group: "Gemini Models", groupDescription: "Gemini 4 Neon", percent: 94, resetsAt: future5h },
+								{ key: "weekly", group: "Gemini Models", groupDescription: "Gemini 4 Neon", percent: 29, resetsAt: futureWeek },
+								{ key: "fiveHour", group: "Claude and GPT models", groupDescription: "Claude Opus 5.5", percent: 0 },
+							],
+						},
+					},
+				}),
+				useProviderUsageState: () => undefined,
+				useProviderUsageRefresh: () => () => undefined,
+			},
+		},
+	});
+	const html = renderToStaticMarkup(createElement(ProviderUsageDetails, { provider: "tool-agy-1", backend: "acp" }));
+	assert.match(html, /Gemini Models/);
+	assert.match(html, /Claude and GPT models/);
+	// 即使 ≥90%（94% 告警态）重置倒计时仍展示
+	assert.match(html, /94%/);
+	assert.match(html, /4时30分后/);
+	assert.match(html, /29%/);
+	assert.match(html, /1天12时后/);
+	assert.match(html, /0%/);
+	// ACP 不出现「用量查询未开启」
+	assert.equal(html.includes("config.usage.notEnabled"), false);
 });
