@@ -6,7 +6,7 @@ import type { ChatMessage, SessionMessagePage } from "../../../shared/types";
  */
 export const HISTORY_WINDOW_MESSAGE_LIMIT = 512;
 export const HISTORY_WINDOW_BYTE_BUDGET = 8 * 1024 * 1024;
-type Cursor = Pick<SessionMessagePage, "total" | "nextBefore" | "nextBeforeEntryId" | "nextAfterEntryId" | "indexVersion">;
+type Cursor = Pick<SessionMessagePage, "total" | "nextBefore" | "nextBeforeEntryId" | "nextAfterEntryId" | "nextAfterRank" | "indexVersion">;
 export function entryIdOf(message: ChatMessage | undefined): string | undefined {
 	const id = message?.meta?.entryId;
 	return typeof id === "string" && id.length > 0 ? id : undefined;

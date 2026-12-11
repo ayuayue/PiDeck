@@ -20,8 +20,8 @@ export interface TimelineHistoryPagingPorts {
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
 	prependMessagePage: (input: { sessionId: string; before: number; expectedRevision: number; page: SessionMessagePage }) => boolean;
-	appendMessagePage: (input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => boolean;
-	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage }) => boolean;
+	appendMessagePage: (input: { sessionId: string; afterEntryId?: string; afterRank?: number; expectedRevision: number; page: SessionMessagePage }) => boolean;
+	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; byPosition?: boolean; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
 }
@@ -65,7 +65,7 @@ export interface TimelineHistoryPagingState {
 	setLoadMoreError: () => void;
 	/** 其它链路（跳转取页等）失败时把错误挂到同一行：用户看得到，也能点重试。 */
 	reportLoadMoreError: (message: string) => void;
-	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
+	loadMoreMessages: (source?: "scroll" | "button" | "backfill", atRank?: number) => void;
 	loadNewerMessages: () => void;
 	reloadFromDisk: () => Promise<void>;
 	startDshHostAndReload: () => Promise<boolean>;
@@ -228,7 +228,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				// 实测：跳到第 31-33 轮后向上加载，得到 [2,3,4] + [31,32,33]，跳号 4→31。
 				const earliestWindowMessage = messages[0];
 				const earliestWindowEntryId = earliestWindowMessage === undefined ? undefined : typeof earliestWindowMessage.meta?.entryId === "string" && earliestWindowMessage.meta.entryId.length > 0 ? earliestWindowMessage.meta.entryId : earliestWindowMessage.id;
-				const beforeEntryId = earliestWindowEntryId ?? diskPage.nextBeforeEntryId;
+				const beforeEntryId = earliestWindowEntryId ?? diskPage?.nextBeforeEntryId;
 				const pageOptions = beforeEntryId === undefined ? undefined : { beforeEntryId };
 				void readRecordMessagePage(sessionId, before, pageSize, pageOptions)
 					.then((page: SessionMessagePage) => {
@@ -378,7 +378,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 
 	const loadNewerMessages = useCallback(() => {
 		// 游标用跳表名次（下一段起点下标）：跳转后 entryId 与窗口不同源，解析会把窗口接到会话开头。
-		const afterRank = diskPage?.nextAfterRank ?? runtimeHistory?.nextAfterRank;
+		const afterRank = (diskPage as { nextAfterRank?: number } | undefined)?.nextAfterRank ?? (runtimeHistory as { nextAfterRank?: number } | undefined)?.nextAfterRank;
 		const afterEntryId = afterRank === undefined ? (diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId) : undefined;
 		if (!sessionId || (afterRank === undefined && !afterEntryId) || isLoadingMessagePage) return;
 		const sequence = allocateLoadSequence();

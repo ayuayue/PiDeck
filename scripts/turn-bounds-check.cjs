@@ -5,6 +5,10 @@ const path = require("path");
 	for (const k of ["PIDECK_E2E", "PIDECK_E2E_USER_DATA_DIR", "PIDECK_E2E_HOME_DIR", "PIDECK_E2E_WINDOW_MODE", "ELECTRON_RENDERER_URL", "ELECTRON_RUN_AS_NODE"]) delete env[k];
 	const app = await _electron.launch({ executablePath: path.resolve("node_modules/electron/dist/electron.exe"), args: ["out/main/index.js", "--user-data-dir=C:/tmp/pideck-copy"], env, timeout: 180000 });
 	const win = await app.firstWindow({ timeout: 180000 });
+	win.on("console", (m) => {
+		const tx = m.text();
+		if (/loadMore|jumpToRank|rank=/.test(tx)) console.log("[C] " + tx);
+	});
 	await win.waitForTimeout(8000);
 	const more = win.getByText("查看更多", { exact: false }).first();
 	if (await more.count()) {

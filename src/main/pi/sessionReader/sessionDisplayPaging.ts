@@ -13,7 +13,7 @@ import { sessionPositionIndexes } from "../../indexing/sessionPositionIndex";
  * 不需要调用方再判断两段前后与中间有没有洞。取不到位置（旧索引/无跳表）时退回数组，
  * 保持向后兼容，但正常路径一律走跳表。
  */
-function sliceActiveEntries(index: SessionDisplayIndex, start: number, end: number): SessionDisplayEntry[] {
+function sliceActiveEntries(index: SessionDisplayIndex & { activeMessageList?: SkipListIndex }, start: number, end: number): SessionDisplayEntry[] {
 	const total = index.activeMessageEntries.length;
 	const from = Math.max(0, Math.min(start, total));
 	const to = Math.max(from, Math.min(end, total));
@@ -144,6 +144,9 @@ export class SessionDisplayPaging {
 			}
 			return found >= 0 ? found + 1 : undefined;
 		};
+		// 页首锚点：start 位置的全局轮号（拿不到就从 0 起）
+		const pageTurnBase = globalTurnIndex(start) ?? 0;
+		let pageTurnCursor = pageTurnBase;
 		const withSequence = applySessionContextEdits(projected, index.contextEdits).map((message) => {
 			const key = index.activeMessagePositionById.get("m:" + message.id);
 			const entryId = typeof message.meta?.entryId === "string" ? message.meta.entryId : undefined;

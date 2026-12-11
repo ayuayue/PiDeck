@@ -1799,6 +1799,10 @@ export class AgentManager {
 		});
 	}
 
+	/** 模型/思考元数据与分支树：都从同一份历史显示索引读，不走 get_tree RPC（冻窗风险）。 */
+	readSessionDisplayMetadata = (p: string): Promise<Pick<SessionMessagePage, "model" | "thinkingLevel">> => this.sessionHistoryReader.readSessionMetadata(p);
+	readSessionBranchTree = (p: string): Promise<SessionBranchTree> => this.sessionHistoryReader.readBranchTree(p);
+
 	async tryReadRuntimeTurnPage(sessionPath: string, agentId: string, options: { beforeEntryId?: string; before?: number; turnCount?: number }): Promise<SessionMessagePage | null> {
 		return this.historyLoader.tryReadRuntimeTurnPage(sessionPath, agentId, options);
 	}

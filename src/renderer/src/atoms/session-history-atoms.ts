@@ -95,7 +95,7 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 	// 游标有两种：分页时代的 entryId，和跳表名次 afterRank（跳转后 entryId 与窗口不同源会解析错，
 	// 实测向下滚一步从第 690 轮跳到第 51 轮；名次不存在这个问题）。
 	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
-	const cursorRank = history?.nextAfterRank ?? current?.page?.nextAfterRank;
+	const cursorRank = (history as { nextAfterRank?: number } | undefined)?.nextAfterRank ?? (current?.page as { nextAfterRank?: number } | undefined)?.nextAfterRank;
 	const cursorMatches = input.afterRank !== undefined ? cursorRank === input.afterRank : input.afterEntryId !== undefined && cursor === input.afterEntryId;
 	if (!current || current.revision !== input.expectedRevision || !cursorMatches) return false;
 	const version = history?.version ?? current.page?.indexVersion;

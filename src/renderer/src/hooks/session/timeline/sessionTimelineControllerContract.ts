@@ -23,7 +23,9 @@ export type SessionTimelineController = {
 	loadMoreError: string | null;
 	retryHistoryPage: () => void;
 	/** 补页后保持当前视口（新历史只出现在上方）。所有入口统一，不再有「新页直接出现」的跳动。 */
-	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
+	loadMoreMessages: (source?: "scroll" | "button" | "backfill", atRank?: number) => void;
+	/** 按会话内名次直接跳转（目录输入第 N 条）：一次取页，不逐页逼近。 */
+	jumpToRank: (rank: number) => void;
 	/** 有界窗口的更新方向续页状态；仅在文件仍有更新行时为真。 */
 	hasNewerMessages: boolean;
 	loadNewerMessages: () => void;
