@@ -7,7 +7,7 @@ const path = require("path");
 	const win = await app.firstWindow({ timeout: 180000 });
 	win.on("console", (m) => {
 		const tx = m.text();
-		if (/loadMore|jumpToRank|rank=/.test(tx)) console.log("[C] " + tx);
+		if (/loadMore|jumpToRank|rank=|prepend/.test(tx)) console.log("[C] " + tx);
 	});
 	await win.waitForTimeout(8000);
 	const more = win.getByText("查看更多", { exact: false }).first();
@@ -81,6 +81,8 @@ const path = require("path");
 	await panel2.press("Control+a");
 	await panel2.pressSequentially("1", { delay: 40 });
 	await panel2.press("Enter");
+	console.log("[T] skipLog=" + JSON.stringify(await win.evaluate(() => globalThis.__skipLog ?? [])));
+	console.log("[T] prependLog=" + JSON.stringify(await win.evaluate(() => globalThis.__prependLog ?? [])));
 	for (const wait of [1000, 2000, 3000]) {
 		await win.waitForTimeout(wait);
 		console.log("[T] after+" + wait + "=" + JSON.stringify(await all()));

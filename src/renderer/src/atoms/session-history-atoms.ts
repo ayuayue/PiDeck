@@ -42,7 +42,9 @@ export const prependSessionMessagePageAtom = atom(
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
-		if (!current || (current.source !== "disk" && current.source !== "remote") || current.revision !== input.expectedRevision) {
+		// byPosition（目录按名次跳转）允许 runtime 快照也接收：刚打开会话时首屏走运行时历史，
+		// source 还是 "runtime"，此时拒绝会让「跳第 1 条」永远没反应（实测 atom 在第一道校验就 return）。
+		if (!current || (!input.byPosition && current.source !== "disk" && current.source !== "remote") || current.revision !== input.expectedRevision) {
 			return false;
 		}
 		// 连续翻页要求游标相等；按位置插入只要求同一代文件——否则「跳到第 1 条」永远被拒（实测 h 不变）。
@@ -62,6 +64,9 @@ export const prependSessionMessagePageAtom = atom(
 		const bounded = boundHistoryWindow(merged, { ...input.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older");
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
+		console.log(
+			"[prepend] page=" + input.page.messages.length + " fresh=" + freshMessages.length + " merged=" + merged.length + " bounded=" + messages.length + " headTurn=" + (messages[0]?.meta as { _piDeckTurnIndex?: number } | undefined)?._piDeckTurnIndex + " before=" + input.before + " byPos=" + String(input.byPosition),
+		);
 		const nextBefore = bounded.page.nextBefore;
 		releaseSessionOutlineProjection(input.sessionId);
 		// 沿用预算裁剪后的稳定边界游标，避免将渲染层条数误当作文件下标。
