@@ -960,11 +960,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			}}
 		>
 			<TimelineGeometryBridge onChange={controller.notifyGeometryChange} />
-			{controller.hasNewerMessages && (
-				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
-					{t("timeline.loadNewer")}
-				</Button>
-			)}
 			{isLoadingMoreMessages && (
 				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
 					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
@@ -1108,6 +1103,15 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					{activityIndicatorPlacement === "messages" && respondingIndicator}
 					{props.replyActionsRef ? <div key={sessionId} ref={props.replyActionsRef} data-session-id={sessionId} data-testid="session-reply-actions-target" className="min-w-0 empty:hidden" /> : null}
 				</div>
+			)}
+
+			{/* 「加载更新」= 下方还有更新的内容，必须贴在 .message-list 之后（同级兄弟）。
+			    此前渲染在列表之前，用户会误以为是「加载更早的历史」；
+			    e2e（timeline-dense-history）也一直在断言这个位置。 */}
+			{controller.hasNewerMessages && (
+				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
+					{t("timeline.loadNewer")}
+				</Button>
 			)}
 
 			{/* 时间线内的 Ask 通道只服务于并行问询浮层（AskPanelOverlay / OwnedSessionMessageTimeline）；
