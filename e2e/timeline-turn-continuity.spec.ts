@@ -12,7 +12,12 @@ for (let i = 1; i <= ROUNDS; i += 1) {
 	entries.push({ type: "message", id: uid, parentId: parent, timestamp: new Date(Date.UTC(2026, 1, 1, 0, i)).toISOString(), message: { role: "user", content: [{ type: "text", text: "第 " + i + " 问：这是第 " + i + " 个问题。" }] } });
 	seq += 1;
 	const aid = "a" + seq;
-	entries.push({ type: "message", id: aid, parentId: uid, timestamp: new Date(Date.UTC(2026, 1, 1, 0, i, 30)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "第 " + i + " 答：回答内容。" }] } });
+	// 混入真实形态：长 Markdown、代码块、表格、多段落，高度差异大。
+	// 全是等长短句的话，虚拟列表的估算永远命中，测不出断档。
+	const code = ["```ts", "const answer = " + i + ";", ...Array.from({ length: 12 }, () => "console.log(answer);"), "```"].join("\n");
+	const table = ["| 列 | 值 |", "| --- | --- |", "| 轮次 | " + i + " |"].join("\n");
+	const body = i % 7 === 0 ? "第 " + i + " 答：\n\n" + code + "\n\n" + table : i % 5 === 0 ? "第 " + i + " 答：" + "\n\n这是一段较长的说明。".repeat(9) : "第 " + i + " 答：回答内容。";
+	entries.push({ type: "message", id: aid, parentId: uid, timestamp: new Date(Date.UTC(2026, 1, 1, 0, i, 30)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: body }] } });
 	parent = aid;
 }
 
