@@ -1,5 +1,7 @@
 # v0.14.4 Release Readiness
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > 2026-12-10: Electron `dev` candidate `97a7ae144c6c894a579c8ae91e901819ded6ba31`. It is not merged to `main`, tagged, or published.
 
 ## Scope

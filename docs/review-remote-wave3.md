@@ -1,5 +1,7 @@
 # 第三批（远端/文件/Git 链路）只读审查
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > 范围：`55f3e93c8..62b24815c`（12 个提交，HEAD `62b24815c`，分支 `dev`）中 `src/main/ipc/**`、`src/main/files/**`、
 > `src/main/git/**`、`src/main/remote/**`、`src/renderer/src/services/**`、`src/renderer/src/utils/**`、`src/preload/index.ts`。
 > 方法：纯只读（`read`/`ffgrep`/`fffind` + 只读 `git`/`grep`）；**未**跑 `typecheck`/`node --test`/`playwright`（同一工作区有并行 agent 在编译），

@@ -1,5 +1,7 @@
 # 远程 SFTP（SSH 文件传输协议）Phase 2：有界目录读取迁移
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > 状态：代码接线与离线验证完成，待最终集成 Agent 做真实 SSH/Electron 验收。2026-11-03。
 > 基线：`eca70c60d`；分支：`codex/sftp-cleanup-sftp2`。
 > 范围：普通远端目录列表及其公共目录页，附带 `files.stat` 的 present / missing / unavailable 三态。

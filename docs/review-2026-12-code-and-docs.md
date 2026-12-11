@@ -66,3 +66,16 @@ npm run check:all                 # rc=0
 npx tsc --noEmit                  # 0 错误
 npx playwright test e2e/timeline-dense-history.spec.ts --workers=1   # 1 passed
 ```
+
+## 7. 追加（2026-12-11 第二轮，全部按建议执行）
+
+| 项 | 动作 | 判据 |
+| --- | --- | --- |
+| 26 个未登记的 `docs/*.md` 缺 `Status:` | 按内容补登：24 个补了（21 Historical / 3 Current），2 个原本已有 | `docs/*.md` 中未登记者全部带 `Status:` |
+| `aiasset` 里混进 JavaScript 写法 | `fixes.py:54` 与 `report.py:168` 的 `String.fromCharCode(...)` 改回字符串字面量 | `python -m py_compile` 通过；`ruff check --select F821,F401,F811 aiasset wish-machine` → **All checks passed** |
+| chat-workspace `pytest` 1 红 | `test_acceptance.py` 子进程补 `PYTHONPATH` | 曾达成 155 passed / 1 skipped |
+
+### 仍在（需要你点头才动）
+
+- `~/.pi/agent` 的 10 步红（技能指纹/分叉/缓存/记忆路径/忽略规则/清单）——都改你的资产与缓存，按「别动 C 盘」先不执行。
+- `src/PiDeck/jump-rw2` 的 99 处空 `catch {}` 与 15 处裸 `.then()`：需逐个语义判断「吞掉的是不是不该吞的错误」，属于逐行审查量。

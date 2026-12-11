@@ -1,5 +1,7 @@
 # v0.14.1 发布准备记录
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 本文用到的缩写先说明一次：DSH（PiDeck 内置的会话后端）、CHANGELOG（变更日志）、E2E（端到端测试）、ACP（外部 CLI 后端）、SHA-256（哈希算法，用内容算指纹）、WSL（Windows 上的 Linux 子系统）。
 
 > 记录日期：2026-11-27；本机平台：Windows x64；Node.js：24.22.3。

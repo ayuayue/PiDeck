@@ -1,5 +1,7 @@
 # 巨文件拆分方案（2026-11）
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > 状态：**方案 + Wave 0 门禁已落地**，W1–W11 未开工。基线数据 2026-11-12。
 > 前三次拆分（`main-index-split-plan.md` / `app-tsx-split-plan.md` / `agent-manager-split-plan.md`）的波次已并入本文排期，那三份保留作历史勘界图，不再单独排期。
 > 门禁：`npm run check:file-size`（`scripts/check-file-size.mjs` + `scripts/fileSizeBaseline.json`）。

@@ -1,5 +1,7 @@
 # 0.14.0 发版准备
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 本文用到的缩写先说明一次：CHANGELOG（变更日志，随版本发布的说明文件）、WSL（Windows 上的 Linux 子系统）、E2E（端到端测试）、SFTP（SSH 文件传输协议）、MCP（模型上下文协议，给 AI 工具接外部能力的接口）、ACP（外部 CLI 后端）、DSH（PiDeck 内置的会话后端）。
 
 状态：`0.14.0` 版本号、双语 CHANGELOG、README 与 docs-site 亮点已在 `dev` 上对齐，2026-11-23 复核；发版核心 E2E 与四泳道 preflight 在最终树上通过。本文不代表已经发布（未建 tag、未公开 Release）。

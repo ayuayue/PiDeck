@@ -1,5 +1,7 @@
 # Web API：pi Prompt Templates
 
+Status: Current · 最后更新 2026-12-11（本次审查补登）
+
 本文用到的缩写先说明一次：WSL（Windows 上的 Linux 子系统，Desktop 里可以直接跑 Linux 项目和命令）、CORS（跨域资源共享，浏览器判断一段网页脚本能否读取另一个服务返回内容的规则）。
 
 移动端或其他 Web 客户端读取桌面端 pi 文件模板时，使用 `/api/prompt-templates`，不要使用 `/api/prompts`。

@@ -1,5 +1,7 @@
 # WSL 项目 IO 走发行版内执行（对照计划）
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > 状态：**Wave 0 已合入；Wave 1a 代码完成（未提交，待真机验证）**。本文是实现对照表与合并门禁，不是已完成的能力清单；
 > 每 wave 合入后更新顶部状态行与该 wave 的「已合入」标记。相关既有规划：
 > `docs/project-location-architecture.md`（Proposed，位置模型，第 11 步已落、第 14 步未落）、
