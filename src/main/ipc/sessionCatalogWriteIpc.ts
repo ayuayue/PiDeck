@@ -207,84 +207,85 @@ export function registerSessionCatalogWriteIpc(deps: SessionCatalogWriteIpcDeps)
 		if (patch.additionalDirectories !== undefined) {
 			patch = { ...patch, additionalDirectories: normalizeAcpAdditionalDirectories(patch.additionalDirectories) ?? [] };
 		}
-		const entry = sessionCatalog.get(sessionId);
-		if (!entry) throw new Error(mainCopy("session.notFound"));
-		// 后端锁定（草稿期可改，激活后禁止）：pi 会话文件（JSONL）与 DSH 会话
-		// （host session log）格式不同，中途切换会导致消息同步渲染不可靠。
-		// 已 active 的会话拒绝 backend 变更（渲染层已隐藏入口，这里是边界防御）。
-		// 未 active 但在预热激活中的会话**不**拒绝：旧实现在这里用 getTarget 当闸门，而预热期间
-		// 绑定尚未建立（ACP 握手在 bind 之前），target 为空→闸门放行，旧激活随后才把旧后端进程
-		// 绑到已经切走的会话上。现在改为主动作废旧激活（停进程 + 禁 bind），用户不用等握手。
-		if (patch.backend !== undefined && patch.backend !== entry.backend) {
-			if (entry.status === "active") throw new Error(mainCopy("session.backendLocked"));
-			await sessionRuntimeCoordinator.cancelActivation(sessionId);
-		}
-		// ACP 换工具同理：激活链按工具表 spawn，旧工具的握手不得绑到已换工具的会话。
-		if (patch.acpToolId !== undefined && patch.acpToolId !== entry.acpToolId && entry.status !== "active") {
-			await sessionRuntimeCoordinator.cancelActivation(sessionId);
-		}
-		// 草稿会话切到非 pi 后端时回收本项目的 standby 预热进程：它服务不了这个会话，
-		// 不主动丢就只能等 10min TTL 自然到期（用户反馈的「没用到还占着内存」）。
-		// 放在锁定判定之后：已锁定的会话会先报错，不改状态也不回收进程。
-		if (patch.backend !== undefined && patch.backend !== entry.backend && patch.backend !== "pi") {
-			agentManager.releaseStandbyAgent(entry.projectId);
-		}
-		// DSH agent 预设同样创建即固定：激活会话的 preset 由 host 会话 header 权威持有，
-		// 渲染层只读展示，拒绝任何运行时改写（未激活、还没有 host 会话的草稿才放行）。
-		// 判据与渲染层胶囊共用 shared/dshAgentPresetLock：两边同源才不会出现
-		// 「界面能点、主进程拒绝」的原始 IPC 报错。
-		if (
-			patch.agentPreset !== undefined &&
-			patch.agentPreset !== entry.agentPreset &&
-			isDshAgentPresetLocked({
-				backend: entry.backend,
-				status: entry.status,
-				dshSessionId: entry.dshSessionId,
-				hasRuntime: Boolean(sessionRuntimeCoordinator.getTarget(sessionId)),
-			})
-		) {
-			throw new Error(mainCopy("session.agentPresetLocked"));
-		}
-		const title = patch.title?.trim();
-		if (title && title !== entry.title) {
-			// Reserve the catalog before the asynchronous pi rename. A late automatic-title
-			// result must observe manual ownership even while set_session_name is in flight.
-			await sessionCatalog.claimTitleOwnership(sessionId);
-			const target = sessionRuntimeCoordinator.getTarget(sessionId);
-			if (target) {
-				const renamed = await sessionRuntimeCoordinator.renameRuntime(target, title);
-				if (!renamed.ok) throw sessionCommandIpcError(renamed.error, appLogger, mainCopy);
-			} else if (sessionCatalog.getLocator(sessionId)?.kind === "ssh") {
-				// 远端会话改名是**纯 catalog 记录操作**：PiDeck 的显示名就是 catalog 标题，上面已经用
-				// claimTitleOwnership 占成 manual 终态（登记/自动标题都不会再覆盖它），因此不需要任何文件操作。
-				// 这里刻意不走 localSessionFilePath：它对 ssh locator 抛稳定码，会让一次只改记录的改名失败。
-				// 代价（已记录）：远端 JSONL 里的 name 行不变，pi 在远端的原生标题仍是旧名——远端文件写入
-				// 属尚未交付的远端写面，不能在这里顺手补。有运行实例时改名走上面的 RPC 分支，与本分支无关。
-				void appLogger.info("session", "Remote session renamed (catalog title only)", {
-					sessionId,
-					oldTitle: entry.title,
-					newTitle: title,
-				});
-			} else {
-				const sessionFilePath = localSessionFilePath(sessionId);
-				if (sessionFilePath) {
-					await sessionScanner.rename(sessionFilePath, title);
-					void appLogger.info("session", "Session renamed (file)", {
+		const updateRecord = async () => {
+			const entry = sessionCatalog.get(sessionId);
+			if (!entry) throw new Error(mainCopy("session.notFound"));
+			const backendChanged = patch.backend !== undefined && patch.backend !== entry.backend;
+			const toolChanged = patch.acpToolId !== undefined && patch.acpToolId !== entry.acpToolId;
+			const contextChanged = backendChanged || toolChanged;
+			if (contextChanged) {
+				// Validate after queued writes and before stopping any existing conversation.
+				if (entry.status === "active") throw new Error(mainCopy("session.backendLocked"));
+				if (entry.acpOrigin) throw new Error(mainCopy("session.backendLocked"));
+				await sessionRuntimeCoordinator.cancelActivation(sessionId);
+			}
+			// 草稿会话切到非 pi 后端时回收本项目的 standby 预热进程：它服务不了这个会话，
+			// 不主动丢就只能等 10min TTL 自然到期（用户反馈的「没用到还占着内存」）。
+			// 放在锁定判定之后：已锁定的会话会先报错，不改状态也不回收进程。
+			if (patch.backend !== undefined && patch.backend !== entry.backend && patch.backend !== "pi") {
+				agentManager.releaseStandbyAgent(entry.projectId);
+			}
+			// DSH agent 预设同样创建即固定：激活会话的 preset 由 host 会话 header 权威持有，
+			// 渲染层只读展示，拒绝任何运行时改写（未激活、还没有 host 会话的草稿才放行）。
+			// 判据与渲染层胶囊共用 shared/dshAgentPresetLock：两边同源才不会出现
+			// 「界面能点、主进程拒绝」的原始 IPC 报错。
+			if (
+				patch.agentPreset !== undefined &&
+				patch.agentPreset !== entry.agentPreset &&
+				isDshAgentPresetLocked({
+					backend: entry.backend,
+					status: entry.status,
+					dshSessionId: entry.dshSessionId,
+					hasRuntime: Boolean(sessionRuntimeCoordinator.getTarget(sessionId)),
+				})
+			) {
+				throw new Error(mainCopy("session.agentPresetLocked"));
+			}
+			const title = patch.title?.trim();
+			if (title && title !== entry.title) {
+				// Reserve the catalog before the asynchronous pi rename. A late automatic-title
+				// result must observe manual ownership even while set_session_name is in flight.
+				await sessionCatalog.claimTitleOwnership(sessionId);
+				const target = sessionRuntimeCoordinator.getTarget(sessionId);
+				if (target) {
+					const renamed = await sessionRuntimeCoordinator.renameRuntime(target, title);
+					if (!renamed.ok) throw sessionCommandIpcError(renamed.error, appLogger, mainCopy);
+				} else if (sessionCatalog.getLocator(sessionId)?.kind === "ssh") {
+					// 远端会话改名是**纯 catalog 记录操作**：PiDeck 的显示名就是 catalog 标题，上面已经用
+					// claimTitleOwnership 占成 manual 终态（登记/自动标题都不会再覆盖它），因此不需要任何文件操作。
+					// 这里刻意不走 localSessionFilePath：它对 ssh locator 抛稳定码，会让一次只改记录的改名失败。
+					// 代价（已记录）：远端 JSONL 里的 name 行不变，pi 在远端的原生标题仍是旧名——远端文件写入
+					// 属尚未交付的远端写面，不能在这里顺手补。有运行实例时改名走上面的 RPC 分支，与本分支无关。
+					void appLogger.info("session", "Remote session renamed (catalog title only)", {
 						sessionId,
 						oldTitle: entry.title,
 						newTitle: title,
 					});
+				} else {
+					const sessionFilePath = localSessionFilePath(sessionId);
+					if (sessionFilePath) {
+						await sessionScanner.rename(sessionFilePath, title);
+						void appLogger.info("session", "Session renamed (file)", {
+							sessionId,
+							oldTitle: entry.title,
+							newTitle: title,
+						});
+					}
 				}
 			}
-		}
-		return sessionCatalog.update(sessionId, {
-			...patch,
-			title: title || undefined,
-			// 切到生图/生视频/ACP 后端时甩开 pi 会话文件引用：生图历史独立存 ImageSessionStore，
-			// 生视频独立存 VideoSessionStore，ACP 会话由 agent CLI 自持（session/new 在远端）；
-			// 残留 filePath 会让历史加载误落到不存在的 pi 文件（ENOENT 根因，imagegen 同款）。
-			...(patch.backend === "imagegen" || patch.backend === "videogen" || patch.backend === "acp" ? { filePath: null, piSessionId: null } : {}),
-		});
+			return sessionCatalog.update(sessionId, {
+				...patch,
+				// Prewarmed draft IDs belong to the previous CLI and must never reach session/load on the next tool.
+				...(contextChanged && entry.backend === "acp" ? { acpSessionId: null, ...(patch.agentPreset === undefined ? { agentPreset: null } : {}) } : {}),
+				title: title || undefined,
+				// 切到生图/生视频/ACP 后端时甩开 pi 会话文件引用：生图历史独立存 ImageSessionStore，
+				// 生视频独立存 VideoSessionStore，ACP 会话由 agent CLI 自持（session/new 在远端）；
+				// 残留 filePath 会让历史加载误落到不存在的 pi 文件（ENOENT 根因，imagegen 同款）。
+				...(patch.backend === "imagegen" || patch.backend === "videogen" || patch.backend === "acp" ? { filePath: null, piSessionId: null } : {}),
+			});
+		};
+		// Install the gate before cancellation emits events; release only after catalog commit.
+		return patch.backend !== undefined || patch.acpToolId !== undefined ? sessionRuntimeCoordinator.withRuntimeContextUpdate(sessionId, updateRecord) : updateRecord();
 	});
 	ipcMain.handle(ipcChannels.sessionsCatalogDelete, async (event, rawSessionId: unknown) => {
 		const sessionId = parseSessionId(rawSessionId);
