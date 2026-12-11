@@ -79,6 +79,9 @@ export async function createCatalogDraft(host: DraftCreateHost, input: CreateDra
 			}
 			const forgotten = input.restoreDismissed ? host.dismissedDshSessionIds().delete(input.dshSessionId) : false;
 			if (existing) {
+				// 自动同步也能发现预热刚建的 host 会话；已知草稿只有真实
+				// 投递或显式手动导入才结束，不能被发现元数据抬成 active。
+				const nextStatus = existing.status === "draft" && !input.restoreDismissed ? "draft" : "active";
 				const nextTitle = input.keepExistingTitle ? existing.title : input.title;
 				const agentPresetChanged = input.agentPreset !== undefined && existing.agentPreset !== input.agentPreset;
 				const changed =
@@ -88,13 +91,13 @@ export async function createCatalogDraft(host: DraftCreateHost, input: CreateDra
 					existing.backend !== input.backend ||
 					agentPresetChanged ||
 					(input.forked === true && existing.forked !== true) ||
-					existing.status !== "active" ||
+					existing.status !== nextStatus ||
 					// mtime 变化也落盘：修正历史被顶高的 updatedAt，否则排序永远错
 					existing.updatedAt !== (input.updatedAt ?? now);
 				existing.projectId = input.projectId;
 				existing.title = nextTitle;
 				existing.backend = input.backend;
-				existing.status = "active";
+				existing.status = nextStatus;
 				// 外部会话 header 携带的 preset 变化（host 会话 header 是权威）随导入同步
 				if (input.agentPreset !== undefined) existing.agentPreset = input.agentPreset;
 				// fork 产物可能是外部同步先导入、fork 命令后到：标记只增补不清空。

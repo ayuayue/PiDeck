@@ -220,8 +220,13 @@ export function registerSessionCatalogWriteIpc(deps: SessionCatalogWriteIpcDeps)
 			await sessionRuntimeCoordinator.cancelActivation(sessionId);
 		}
 		// ACP 换工具同理：激活链按工具表 spawn，旧工具的握手不得绑到已换工具的会话。
-		if (patch.acpToolId !== undefined && patch.acpToolId !== entry.acpToolId && entry.status !== "active") {
+		if (patch.acpToolId !== undefined && patch.acpToolId !== entry.acpToolId) {
+			if (entry.status === "active") throw new Error(mainCopy("session.backendLocked"));
 			await sessionRuntimeCoordinator.cancelActivation(sessionId);
+		}
+		// 取消握手期间也可能完成投递；不能按 await 前的草稿快照改已有历史。
+		if (((patch.backend !== undefined && patch.backend !== entry.backend) || (patch.acpToolId !== undefined && patch.acpToolId !== entry.acpToolId)) && sessionCatalog.get(sessionId)?.status === "active") {
+			throw new Error(mainCopy("session.backendLocked"));
 		}
 		// 草稿会话切到非 pi 后端时回收本项目的 standby 预热进程：它服务不了这个会话，
 		// 不主动丢就只能等 10min TTL 自然到期（用户反馈的「没用到还占着内存」）。

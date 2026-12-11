@@ -1424,7 +1424,7 @@ export class SessionRuntimeCoordinator {
 			// C9：attach patch 收拢 backend 特判（DSH 文件配对分支同时回写 dshSessionId）。
 			const dispatchEntry = this.catalog.get(input.sessionId);
 			const dispatchPatch = dispatchEntry ? this.buildAttachPatch(input.sessionId, currentTab, dispatchEntry) : null;
-			if (dispatchPatch) {
+			if (dispatchPatch && result.accepted) {
 				// Prompt acceptance is the latency-sensitive boundary. Catalog persistence is
 				// recovery metadata and must not keep the composer in a sending state; failures
 				// are intentionally isolated from the already accepted prompt.

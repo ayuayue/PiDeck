@@ -293,6 +293,18 @@ function prompt(overrides = {}) {
 	};
 }
 
+test("only accepted prompts promote the runtime identity to active", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	for (const sendResult of [{ accepted: false, delivery: "rejected", error: "not sent" }, { accepted: false, delivery: "unknown", error: "timeout" }, { accepted: true }]) {
+		const harness = createHarness({ sendResult });
+		const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+		const result = await coordinator.send(prompt());
+		assert.equal(result.accepted, sendResult.accepted);
+		const promotions = harness.calls.attachInputs.filter((input) => input.promoteToActive === true);
+		assert.equal(promotions.length, sendResult.accepted ? 1 : 0, "prewarm/failed dispatch must not end the draft phase");
+	}
+});
+
 test("rejects an empty prompt before activating a runtime", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness();
