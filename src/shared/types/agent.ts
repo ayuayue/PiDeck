@@ -406,6 +406,8 @@ export type CreateAgentInput = {
 	 * （session/load 恢复，agent 重放历史）而非新建。与 dshSessionId 语义平行。
 	 */
 	acpSessionId?: string;
+	acpResumeRequired?: boolean;
+	acpResumeCwd?: string;
 	/**
 	 * ACP 附加根目录（#560）：会话级完整列表，经 session/new 与 session/load 下发。
 	 * 只有该工具在 initialize 里声明了 `sessionCapabilities.additionalDirectories` 时才携带。

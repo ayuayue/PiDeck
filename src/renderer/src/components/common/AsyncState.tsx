@@ -1,8 +1,9 @@
-import type { LucideIcon } from "lucide-react";
 import { Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import type { ComponentType, ReactNode, SVGProps } from "react";
 import { cn } from "../../lib/utils";
 import { t } from "../../i18n";
+
+type AsyncEmptyIcon = ComponentType<Pick<SVGProps<SVGSVGElement>, "aria-hidden" | "className"> & { size?: number | string }>;
 
 /**
  * 列表/面板的共享异步状态模式（Wave 2 §5.1 AsyncState）：
@@ -27,8 +28,8 @@ export function AsyncLoadingBlock(props: { className?: string; label?: string })
 }
 
 export function AsyncEmptyBlock(props: {
-	/** 领域图标；缺省渲染无图标的紧凑空态。 */
-	icon?: LucideIcon;
+	/** 领域 SVG 图标；组件需接受 className、size、aria-hidden。缺省渲染无图标的紧凑空态。 */
+	icon?: AsyncEmptyIcon;
 	/** 图标容器类：默认 size-12 色块底（Agent 市场/自动化），收藏传 size-8 裸色。 */
 	iconClassName?: string;
 	title: ReactNode;

@@ -5,6 +5,7 @@
  */
 import { ipcMain } from "electron";
 import { agentEventTags, ipcChannels } from "../../shared/ipc";
+import { linkAcpImportedCopies } from "../../shared/acpSessionIdentity";
 import { isLocalProject } from "../../shared/projectLocation";
 import { resolveProjectWslIdentity } from "../wsl/WslProjectEnvironment";
 import { sessionFileExistsCached } from "../sessions/sessionFileLiveness";
@@ -35,7 +36,7 @@ export function scheduleCatalogBackgroundScan(projectId: string, task: () => Pro
 
 export type SessionListIpcDeps = Pick<
 	SessionIpcDeps,
-	"projectStore" | "settingsStore" | "sessionScanner" | "resolveWslSessionScanner" | "sessionCatalog" | "sessionRuntimeCoordinator" | "agentManager" | "appLogger" | "mainCopy" | "getMainWindow" | "emitSessionRuntimeEvent" | "sessionContentSearch" | "sessionMessageSearch"
+	"scheduleAcpCatalogRefresh" | "projectStore" | "settingsStore" | "sessionScanner" | "resolveWslSessionScanner" | "sessionCatalog" | "sessionRuntimeCoordinator" | "agentManager" | "appLogger" | "mainCopy" | "getMainWindow" | "emitSessionRuntimeEvent" | "sessionContentSearch" | "sessionMessageSearch"
 > & {
 	/** 本组用到的 DSH 后端读口（未装配 = 无 DSH 后端）。 */
 	dshBackend?: Pick<DshBackendIpcDeps, "searchDshSessionMessages" | "resolveDshSessionFilePath" | "readAcpMessages">;
@@ -266,6 +267,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 				// 只隐藏不清理：翻回 WSL 时条目原样复现（保 pinned / 手工标题），不做破坏性归并。
 				// 反方向（WSL 项目里的本机记录）不隐藏：盘符路径本机能读，时间线可正常打开。
 				if (record.environment === "wsl" && projectWsl === undefined) return false;
+				if (record.acpOrigin && projectWsl !== undefined) return false;
 				if (!record.filePath || record.backend === "dsh" || record.backend === "acp" || record.filePath.startsWith("\\\\")) return true;
 				// WSL 条目豁免：catalog 存的是 Linux 侧路径（/home/...），宿主 existsSync 恒
 				// false，按死链滤掉会把 WSL 用户的全部会话从列表里抹掉（2026-10-07 升级
@@ -280,7 +282,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 			});
 
 		// 纯读路径：事件回调/订阅刷新专用，不再触发扫描（防止推送-拉取循环触发）
-		if (options?.scan === false) return cachedRecords;
+		if (options?.scan === false) return linkAcpImportedCopies(cachedRecords);
 
 		// 一律先回磁盘 catalog：打包正式 userData 的历史 JSONL 远多于 dev，
 		// 首次 await 全量扫描会让侧栏「正在加载历史会话」卡住整窗。
@@ -302,6 +304,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 				}
 			}
 		});
-		return cachedRecords;
+		deps.scheduleAcpCatalogRefresh?.(projectId);
+		return linkAcpImportedCopies(cachedRecords);
 	});
 }

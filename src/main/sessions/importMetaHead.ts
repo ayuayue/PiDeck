@@ -27,14 +27,14 @@ export const IMPORT_META_HEAD_BYTES = 256 * 1024;
 const IMPORT_META_MAX_LINES = 16;
 
 /**
- * 从导入产物头部找出指定 type 的 import 标记，返回其 sourceMtime / sourceSize。
+ * 从导入产物头部找出指定 type 的 import 标记。
  *
  * 语义与旧的「整读 + 逐行 parse」一致：
  * - 文件不存在 / 不可读 / 没有该标记 → 返回 undefined（调用方据此判定为「未导入」）；
  * - 坏行跳过（头部截断可能切在行中间或多字节字符上，不影响在前几行找到标记）；
  * - 只读头部，**不 materialize 整个文件**。
  */
-export async function readImportMetaHead(targetPath: string, type: string): Promise<{ sourceMtime: number; sourceSize: number; version: number } | undefined> {
+export async function readImportMetaHead(targetPath: string, type: string, maxBytes = IMPORT_META_HEAD_BYTES): Promise<{ sourceMtime: number; sourceSize: number; version: number; sourceSessionId?: string } | undefined> {
 	let handle;
 	try {
 		handle = await open(targetPath, "r");
@@ -43,17 +43,19 @@ export async function readImportMetaHead(targetPath: string, type: string): Prom
 		return undefined;
 	}
 	try {
-		const buffer = Buffer.alloc(IMPORT_META_HEAD_BYTES);
-		const { bytesRead } = await handle.read(buffer, 0, IMPORT_META_HEAD_BYTES, 0);
+		const buffer = Buffer.alloc(Math.min(maxBytes, IMPORT_META_HEAD_BYTES));
+		const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
 		if (bytesRead <= 0) return undefined;
 		const head = buffer.subarray(0, bytesRead).toString("utf8");
 
-		for (const line of head.split(/\r?\n/)) {
+		for (const line of head.split(/\r?\n/, IMPORT_META_MAX_LINES)) {
 			if (!line) continue;
 			try {
 				const entry = JSON.parse(line) as Record<string, unknown>;
 				if (entry.type !== type) continue;
+				const id = type === "codex_import" ? entry.codexSessionId : type === "codebuddy_import" ? entry.codebuddySessionId : entry.sourceSessionId;
 				return {
+					...(typeof id === "string" && id.trim() ? { sourceSessionId: id } : {}),
 					sourceMtime: Number(entry.sourceMtime),
 					sourceSize: Number(entry.sourceSize),
 					// 转换器版本（缺省 0 = 老版本产物）：导入器据此把旧转换产物标 outdated 引导重导

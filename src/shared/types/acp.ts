@@ -10,6 +10,20 @@ import type { AcpPermissionLevel } from "../acpPermissionLevels";
 /** Missing protocol preserves existing ACP registrations. Native Codex still uses the external-tool lifecycle. */
 export type AcpToolProtocol = "acp" | "codex-app-server";
 
+/** 会话目录和侧栏摘要共用的 ACP 身份；Pi 导入副本只保留精确的源 ID。 */
+export type AcpSessionMetadata = {
+	/** 原 agent 会话 ID，供 session/load 使用。 */
+	acpSessionId?: string;
+	/** 原生历史的工作目录；恢复失败不得回退新建。 */
+	acpOrigin?: import("../acpSessionIdentity").AcpSessionOrigin;
+	/** 精确关联的原生/导入副本，只在展示时派生，不合并历史。 */
+	linkedSessionIds?: string[];
+	/** 直接来自导入标记的原始 ID，不从文件名推断。 */
+	acpImportedSessionId?: string;
+	/** AcpToolConfig.id；恢复预设及侧栏品牌徽标共用。 */
+	acpToolId?: string;
+};
+
 /** 用户登记的一个外部 agent CLI 工具。 */
 export type AcpToolConfig = {
 	/** 稳定 id（randomUUID）；会话记录 acpToolId 引用它，删除工具后旧会话只读降级。 */

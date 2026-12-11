@@ -19,6 +19,7 @@ export interface SessionCatalogPrewarmContext {
 	readonly getExtensionManager: () => ExtensionManager;
 	readonly getSessionScanner: () => SessionScanner;
 	readonly projectStore: ProjectStore;
+	readonly scheduleAcpCatalogRefresh: (projectId: string) => void;
 	readonly sessionCatalog: SessionCatalog;
 	readonly settingsStore: SettingsStore;
 	readonly wslSessionScannerFor: (identity: { distro: string; user: string }) => Promise<SessionScanner>;
@@ -35,6 +36,7 @@ export function startPrewarm(ctx: SessionCatalogPrewarmContext): void {
 		const projects = projectStore.list();
 		projects.forEach((project, index) => {
 			const timer = setTimeout(() => {
+				ctx.scheduleAcpCatalogRefresh(project.id);
 				scheduleCatalogBackgroundScan(project.id, async () => {
 					// 本机 scanner 不能扫远端项目（远端会话扫描属 Phase 4）。
 					if (!isLocalProject(project)) return;

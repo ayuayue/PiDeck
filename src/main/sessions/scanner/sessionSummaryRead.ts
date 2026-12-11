@@ -6,6 +6,7 @@ import { getCodexSessionThreadInfo } from "../../../shared/codexSessionMeta";
 import { replaceExpandedRefBlocksWithLabels } from "../../../shared/expandedRefBlocks";
 import { canonicalizeSessionPath } from "../../../shared/sessionIdentity";
 import { isRoleMessageRole } from "../../pi/sessionEntryIds";
+import { readImportMetaHead } from "../importMetaHead";
 import type { SessionFileVersion, SessionSummaryCache } from "../sessionSummaryCache";
 import { extractTextFromContent, inferSessionTitleFromLines, isSessionScanLine, type SessionScanMessage } from "../sessionNameLine";
 import { inferProjectPathFromFile, normalizeSessionPath } from "./sessionPathDerivation";
@@ -99,8 +100,8 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 	// 先读取轻量文件指纹；未变化时复用摘要，避免周期扫描反复读取和解析全部 JSONL。
 	const isWsl = host.isWslPath(filePath);
 	const info = isWsl ? await host.readWslFileVersion(filePath, signal) : await stat(filePath);
-	// schema v2：摘要新增 hasImageGen；不带 tag 的旧缓存缺字段，会一直不显示角标
-	const version = { mtimeMs: info.mtimeMs, size: info.size, schema: 2 };
+	// schema v3：保留导入标记中的原生会话 ID。
+	const version = { mtimeMs: info.mtimeMs, size: info.size, schema: 3 };
 	const cached = host.summaryCache.get(filePath, version);
 	if (cached !== undefined) return cached ? host.withSessionLocator(cached) : cached;
 
@@ -120,6 +121,7 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 	let messageCount = 0;
 	/** 会话来源：扫描前几行检测导入标记 */
 	let source: SessionSummary["source"] = "pi";
+	let acpImportedSessionId: string | undefined;
 	let codexSessionId: string | undefined;
 	let codexThreadSource: SessionSummary["codexThreadSource"];
 	let codexParentThreadId: string | undefined;
@@ -168,18 +170,23 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 			if (entry.type === "codex_import") {
 				source = "codex";
 				codexSessionId = optionalString(entry.codexSessionId);
+				if (typeof entry.codexSessionId === "string" && entry.codexSessionId.trim()) acpImportedSessionId = entry.codexSessionId;
 				codexSourcePath = optionalString(entry.sourcePath);
 				codexThreadSource = entry.threadSource === "subagent" ? "subagent" : "user";
 				codexParentThreadId = optionalString(entry.parentThreadId);
 				codexAgentRole = optionalString(entry.agentRole);
 				codexAgentNickname = optionalString(entry.agentNickname);
-			} else if (entry.type === "claude_import") source = "claude";
-			else if (entry.type === "qoder_import") source = "qoder";
+			} else if (entry.type === "claude_import") {
+				source = "claude";
+				if (typeof entry.sourceSessionId === "string" && entry.sourceSessionId.trim()) acpImportedSessionId = entry.sourceSessionId;
+			} else if (entry.type === "qoder_import") source = "qoder";
 			else if (entry.type === "opencode_import") source = "opencode";
 			else if (entry.type === "zcode_import") source = "zcode";
 			else if (entry.type === "workbuddy_import") source = "workbuddy";
-			else if (entry.type === "codebuddy_import") source = "codebuddy";
-			else if (entry.type === "cursor_import") source = "cursor";
+			else if (entry.type === "codebuddy_import") {
+				source = "codebuddy";
+				if (typeof entry.codebuddySessionId === "string" && entry.codebuddySessionId.trim()) acpImportedSessionId = entry.codebuddySessionId;
+			} else if (entry.type === "cursor_import") source = "cursor";
 			else if (entry.type === "kimi_import") source = "kimi";
 			else if (entry.type === "minimax_import") source = "minimax";
 		}
@@ -297,6 +304,7 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 		updatedAt: info.mtimeMs,
 		messageCount,
 		source,
+		acpImportedSessionId,
 		codexSessionId,
 		codexThreadSource,
 		codexParentThreadId,
@@ -336,7 +344,7 @@ export function hasSessionHeader(raw: string): boolean {
 }
 
 /**
- * 侧栏 list() 专用：只 stat + 路径推断，不读 JSONL 正文。
+ * 侧栏 list() 专用：stat + 路径推断；已知导入文件只探测头部标记，不解析消息。
  * 标题/预览留给 catalog；模型/思考在历史读取完成后回填；点开会话走轮次历史页。
  * 不写入 summaryCache——空标题一旦进缓存，会把后续真正的 readSummary 结果冻住。
  */
@@ -344,6 +352,8 @@ export async function listPathSummary(host: SessionSummaryReadHost, filePath: st
 	const isWsl = host.isWslPath(filePath);
 	const info = isWsl ? await host.readWslFileVersion(filePath, signal) : await stat(filePath);
 	const source = inferSourceFromFileName(filePath);
+	// 导入文件名经过清洗，只有原始标记能证明与原生会话身份相同。
+	const importMeta = !isWsl && (source === "codex" || source === "claude" || source === "codebuddy") ? await readImportMetaHead(filePath, `${source}_import`, 8 * 1024).catch(() => undefined) : undefined;
 	// 只对明显嵌套的路径查父会话，避免每个顶层 JSONL 都走 exists/wsl.exe。
 	const nested = host.looksLikeNestedSessionPath(filePath);
 	const parentSessionPath = source === "pi" && nested ? (isWsl ? await host.inferWslParentSessionFromPath(filePath, signal) : host.inferParentSessionFromPath(filePath)) : undefined;
@@ -358,6 +368,7 @@ export async function listPathSummary(host: SessionSummaryReadHost, filePath: st
 		source,
 		parentSessionPath,
 		wsl: isWsl || undefined,
+		acpImportedSessionId: importMeta?.sourceSessionId,
 		// originKey 对 Codex 导入含 importedSourceId；从文件名 codex_<id>.jsonl 还原，避免扫描后变成另一条记录。
 		codexSessionId: source === "codex" ? inferImportedIdFromFileName(filePath, "codex_") : undefined,
 	};

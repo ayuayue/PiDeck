@@ -40,6 +40,7 @@ export function sessionRecordToSummary(session: SessionRecord): SessionSummary |
 		sideTask: session.sideTask,
 		dshSessionId: session.dshSessionId,
 		acpToolId: session.acpToolId,
+		linkedSessionIds: session.linkedSessionIds,
 		wsl: session.environment === "wsl" || session.wsl || undefined,
 		codexSessionId: session.codexSessionId,
 		codexThreadSource: session.codexThreadSource,

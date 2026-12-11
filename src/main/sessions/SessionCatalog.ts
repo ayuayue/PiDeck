@@ -44,6 +44,9 @@ import {
 	setLocalSessionFilePath,
 } from "./catalog/catalogEntryProjection";
 import { createCatalogDraft, type CreateDraftInput } from "./catalog/catalogDraftCreate";
+import { applyPersistedCatalogPatch, type SessionCatalogPatch } from "./catalog/catalogEntryUpdate";
+import { mergeAcpSessions } from "./catalog/catalogAcpDiscovery";
+import type { DiscoveredAcpSession } from "../acp/AcpSessionDiscovery";
 import { migrateLoadedCatalogEntries } from "./catalog/catalogLoadMigration";
 import { mergeScannedIntoCatalog, type ScannedMergeOptions } from "./catalog/catalogScannedMerge";
 import { assignTitleOrigin, catalogDisplayTitle, claimAutomaticTitle, isPlaceholderCatalogTitle, isTitleLocked, resolveTitleOrigin } from "./catalog/catalogTitleOwnership";
@@ -123,6 +126,8 @@ export type SessionCatalogEntry = {
 	dshSessionId?: string;
 	/** ACP 会话身份（agent 侧 sessionId）；backend=acp 时由 AcpAgentManager attach 回写，重启后 session/load 恢复。 */
 	acpSessionId?: string;
+	acpOrigin?: import("../../shared/acpSessionIdentity").AcpSessionOrigin;
+	acpImportedSessionId?: string;
 	/** DSH 权限预设（read-only/workspace-write/danger-full-access）：草稿期预选，激活时应用。 */
 	permissionPreset?: string;
 	/** DSH agent 预设（会话「模式」）：草稿期预选；激活新建时随 sessions.create 应用，attach 时从 host 回写。 */
@@ -1026,28 +1031,7 @@ export class SessionCatalog implements HostRebindStorePort {
 		return recordFromEntry(entry);
 	}
 
-	async update(
-		id: string,
-		patch: Partial<Pick<SessionCatalogEntry, "title" | "backend" | "updatedAt" | "additionalDirectories">> & {
-			model?: SessionModelPreference | null;
-			thinkingLevel?: string | null;
-			permissionPreset?: string | null;
-			/** DSH agent 预设（会话「模式」）：草稿期预选；null = 清除预选。 */
-			agentPreset?: string | null;
-			/** ACP 工具预选（AcpToolConfig.id）：草稿期切换；null = 清除预选。 */
-			acpToolId?: string | null;
-			/** ACP 会话身份：激活回写/清理（null = 清空）。 */
-			acpSessionId?: string | null;
-			proxy?: SessionProxyOverride | null;
-			/** 切到生图后端时甩开 pi 会话文件引用（null = 清空）。 */
-			filePath?: string | null;
-			piSessionId?: string | null;
-			/** fork 标记：仅显式 true 时置位（fork 身份元数据；(fork) 后缀已物理写入标题）。 */
-			forked?: boolean | null;
-			/** 侧边任务标记：true = 收进侧边任务面板，null = 释放回普通会话（会话本身保留）。 */
-			sideTask?: boolean | null;
-		},
-	): Promise<SessionRecord> {
+	async update(id: string, patch: SessionCatalogPatch): Promise<SessionRecord> {
 		this.assertLoaded();
 		const sessionId = this.resolveSessionId(id);
 		const transient = this.transientEntries.get(sessionId);
@@ -1076,27 +1060,7 @@ export class SessionCatalog implements HostRebindStorePort {
 		}
 		const entry = await this.enqueueMutation((entries) => {
 			const nextEntry = this.requireEntry(entries, sessionId);
-			if (patch.title !== undefined) {
-				nextEntry.title = patch.title;
-				assignTitleOrigin(nextEntry, "manual");
-			}
-			if (patch.model !== undefined) nextEntry.model = cloneModelPreference(patch.model ?? undefined);
-			if (patch.thinkingLevel !== undefined) nextEntry.thinkingLevel = patch.thinkingLevel ?? undefined;
-			if (patch.permissionPreset !== undefined) nextEntry.permissionPreset = patch.permissionPreset ?? undefined;
-			if (patch.agentPreset !== undefined) nextEntry.agentPreset = patch.agentPreset ?? undefined;
-			if (patch.acpToolId !== undefined) nextEntry.acpToolId = patch.acpToolId ?? undefined;
-			if (patch.additionalDirectories !== undefined) nextEntry.additionalDirectories = patch.additionalDirectories.length > 0 ? [...patch.additionalDirectories] : undefined;
-			if (patch.acpSessionId !== undefined) nextEntry.acpSessionId = patch.acpSessionId ?? undefined;
-			if (patch.backend !== undefined) nextEntry.backend = patch.backend;
-			if (patch.filePath !== undefined || patch.backend === "dsh" || patch.backend === "imagegen") {
-				setLocalSessionFilePath(nextEntry, patch.filePath ?? undefined);
-			}
-			if (patch.piSessionId !== undefined) nextEntry.piSessionId = patch.piSessionId ?? undefined;
-			if (patch.forked === true) nextEntry.forked = true;
-			if (patch.sideTask !== undefined) nextEntry.sideTask = patch.sideTask ? true : undefined;
-			// null = 清除覆盖恢复跟随全局
-			if (patch.proxy !== undefined) nextEntry.proxy = patch.proxy ?? undefined;
-			nextEntry.updatedAt = patch.updatedAt ?? Date.now();
+			applyPersistedCatalogPatch(nextEntry, patch);
 			return { value: cloneEntry(nextEntry), changed: true };
 		});
 		return recordFromEntry(entry);
@@ -1558,6 +1522,16 @@ export class SessionCatalog implements HostRebindStorePort {
 			};
 			entries.push(entry);
 			return { value: { record: recordFromEntry(entry), created: true }, changed: true };
+		});
+	}
+
+	async mergeDiscoveredAcpSessions(projectId: string, sessions: readonly DiscoveredAcpSession[], namespaces: ReadonlyMap<string, string>, isCurrent?: () => boolean): Promise<boolean> {
+		this.assertLoaded();
+		if (sessions.length === 0) return false;
+		return this.enqueueMutation((entries) => {
+			if (isCurrent && !isCurrent()) return { value: false, changed: false };
+			const changed = mergeAcpSessions(entries, projectId, sessions, namespaces, (id) => this.sessionLivenessProbe?.(id) ?? false);
+			return { value: changed, changed };
 		});
 	}
 

@@ -1,9 +1,8 @@
 import { useId } from "react";
 import { useAtomValue } from "jotai";
-import { PanelRight } from "lucide-react";
-import type { AgentBackend, SessionChannel, SessionSource } from "../../../../shared/types";
+import { Copy, ImageIcon, PanelRight, Terminal as TerminalIcon } from "lucide-react";
+import type { AgentBackend, SessionChannel, SessionSource, SessionSummary } from "../../../../shared/types";
 import type { AcpToolConfig } from "../../../../shared/types/acp";
-import { ImageIcon, Terminal as TerminalIcon } from "lucide-react";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { acpToolsAtom } from "../../atoms/acp-atoms";
@@ -11,6 +10,16 @@ import { Badge } from "../ui-shadcn/badge";
 import { PiTuiLogoMark, useBrandGlyph } from "../app/PiTuiLogo";
 import { resolveAcpToolBrand, type AcpToolBrand } from "./acpToolBrand";
 import { AcpBrandLogo } from "./acpBrandLogos";
+
+export function AcpImportedCopyMark({ session }: { session?: Pick<SessionSummary, "backend" | "linkedSessionIds"> }) {
+	if (!session?.linkedSessionIds?.length) return null;
+	const label = t(session.backend === "acp" ? "sessionSource.acpHasImportedCopy" : "sessionSource.acpImportedCopy");
+	return (
+		<span title={label} role="img" aria-label={label} className="shrink-0 text-muted-foreground">
+			<Copy className="size-3" aria-hidden="true" />
+		</span>
+	);
+}
 
 const SOURCE_LABELS: Record<SessionSource, string> = {
 	pi: t("sessionSource.pi"),

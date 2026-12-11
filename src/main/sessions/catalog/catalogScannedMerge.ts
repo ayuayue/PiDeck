@@ -177,6 +177,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						wslDistro: summary.wsl ? context.wslDistro : undefined,
 						wslUser: summary.wsl ? context.wslUser : undefined,
 						importedSourceId,
+						acpImportedSessionId: summary.acpImportedSessionId,
 						status: "active",
 						parentSessionPath: summary.parentSessionPath ?? fetchedParent,
 						forked: (summary.parentSessionPath ?? fetchedParent) ? undefined : fetchedForkedFlag,
@@ -240,6 +241,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						entry.wslDistro !== (summary.wsl ? context.wslDistro : undefined) ||
 						entry.wslUser !== (summary.wsl ? context.wslUser : undefined) ||
 						entry.importedSourceId !== importedSourceId ||
+						entry.acpImportedSessionId !== summary.acpImportedSessionId ||
 						entry.status !== "active" ||
 						entry.parentSessionPath !== nextParent ||
 						entry.forked !== nextForked ||
@@ -256,6 +258,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						entry.wslUser = summary.wsl ? context.wslUser : undefined;
 						setLocalSessionFilePath(entry, summary.filePath);
 						entry.importedSourceId = importedSourceId;
+						entry.acpImportedSessionId = summary.acpImportedSessionId;
 						entry.status = "active";
 						// 子会话的父子关系可能随后续扫描才被识别（parent 文件出现/路径推断补全），
 						// 变化必须计入 changed 才会落盘，否则重拉后仍以孤儿平铺。

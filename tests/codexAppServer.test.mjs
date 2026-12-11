@@ -8,12 +8,12 @@ const transport = loadTsCommonJs("src/main/acp/AcpConnection.ts");
 const { CodexAppServerConnection } = loadTsCommonJs("src/main/codex/CodexAppServerConnection.ts", { stubs: { "../acp/AcpConnection": transport } });
 const model = { id: "native-id", model: "native-model", displayName: "Native Model", supportedReasoningEfforts: [{ reasoningEffort: "low" }, { reasoningEffort: "high" }], defaultReasoningEffort: "low", isDefault: true };
 
-function harness(t, overrides = {}) {
+function harness(t, overrides = {}, options) {
 	const stdin = new PassThrough();
 	const stdout = new PassThrough();
 	const sent = [];
 	const updates = [];
-	const conn = new CodexAppServerConnection(stdin, stdout);
+	const conn = new CodexAppServerConnection(stdin, stdout, options);
 	const send = (value) => stdout.write(`${JSON.stringify(value)}\n`);
 	const reply = (request, result) => send({ id: request.id, result });
 	const handlers = {
@@ -66,6 +66,42 @@ test("native initialize/discovery/new session never sends ACP or changes CLI con
 	assert.equal("protocolVersion" in h.sent[0].params, false);
 	assert.deepEqual(h.sent.at(-1).params, { cwd: "/workspace" });
 	assert.equal(session.configOptions.find((option) => option.id === "model").options[0].value, model.model);
+});
+
+test("native discovery sends only initialize and paginated thread/list, and projects metadata", async (t) => {
+	const h = harness(
+		t,
+		{
+			"thread/list": (request, reply) =>
+				reply(
+					request,
+					request.params.cursor
+						? { data: [], nextCursor: null }
+						: {
+								data: [
+									{ id: "original-thread", cwd: "/workspace/repo/sub", name: "Original title", createdAt: 10, updatedAt: 20, turns: [{ id: "not-projected" }] },
+									{ id: "ephemeral", cwd: "/workspace/repo", ephemeral: true },
+								],
+								nextCursor: "native-cursor",
+							},
+				),
+		},
+		{ discoveryOnly: true },
+	);
+	const init = await h.conn.request("initialize", { protocolVersion: 1 });
+	assert.ok(init.agentCapabilities.loadSession && init.agentCapabilities.sessionCapabilities.list);
+	const firstPage = await h.conn.request("session/list");
+	const secondPage = await h.conn.request("session/list", { cursor: firstPage.nextCursor });
+	assert.deepEqual(JSON.parse(JSON.stringify(firstPage)), { sessions: [{ sessionId: "original-thread", cwd: "/workspace/repo/sub", title: "Original title", createdAt: 10_000, updatedAt: 20_000 }], nextCursor: "native-cursor" });
+	assert.equal(secondPage.sessions.length, 0);
+	assert.equal(secondPage.nextCursor, null);
+	assert.deepEqual(
+		h.sent.map(({ method }) => method),
+		["initialize", "initialized", "thread/list", "thread/list"],
+	);
+	const requestParams = { limit: 100, sortKey: "updated_at", archived: false, modelProviders: [], sourceKinds: ["cli", "vscode", "exec", "appServer"] };
+	assert.deepEqual(h.sent[2].params, requestParams);
+	assert.deepEqual(h.sent[3].params, { ...requestParams, cursor: "native-cursor" });
 });
 
 test("turn/start acknowledgement is not completion; streaming is deduplicated and stale turns ignored", async (t) => {

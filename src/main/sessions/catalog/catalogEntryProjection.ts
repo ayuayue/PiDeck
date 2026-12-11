@@ -178,6 +178,8 @@ export function recordFromEntry(entry: SessionCatalogEntry, summary?: SessionSum
 		additionalDirectories: entry.additionalDirectories ? [...entry.additionalDirectories] : undefined,
 		dshSessionId: entry.dshSessionId,
 		acpSessionId: entry.acpSessionId,
+		acpOrigin: entry.acpOrigin ? { ...entry.acpOrigin } : undefined,
+		acpImportedSessionId: entry.acpImportedSessionId,
 		proxy: entry.proxy ? { ...entry.proxy } : undefined,
 		createdAt: entry.createdAt,
 		// 返回记录与持久化活动时间同口径，不能让旧扫描摘要把刚保住的排序时间又投影回去。

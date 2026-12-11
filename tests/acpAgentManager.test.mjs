@@ -82,7 +82,7 @@ function fakeAgentProcess(t, { handler = () => undefined, spawnError = undefined
 }
 
 function harness(t, cliOptions, depsExtra = {}) {
-	const events = { uiRequests: [], messages: [], runtimeStates: [], notices: [] };
+	const events = { uiRequests: [], messages: [], runtimeStates: [], notices: [], states: [] };
 	const procs = [];
 	const spawnCalls = [];
 	const { AcpAgentManager } = loadTsCommonJs("src/main/acp/AcpAgentManager.ts", {
@@ -117,6 +117,7 @@ function harness(t, cliOptions, depsExtra = {}) {
 		if (channel === "agents:ui-request") events.uiRequests.push(payload);
 		if (channel === "agents:message") events.messages.push(payload);
 		if (channel === "agents:runtime-state") events.runtimeStates.push(payload);
+		if (channel === "agents:state") events.states.push(payload);
 		if (channel === "agents:notice") events.notices.push(payload);
 	});
 	t.after(() => {
@@ -220,6 +221,56 @@ test("恢复:load 失败回退 session/new(拿新 sessionId 继续工作)", asyn
 	const news = lastProc().methodFrames("session/new");
 	assert.equal(news.length, 1);
 	void manager;
+});
+
+test("发现的原生会话始终按原预设、ID 和子目录恢复；重启失败不能回退 session/new", async (t) => {
+	let failLoad = false;
+	const { manager, createAgent, spawnCalls, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (frame.method === "session/load") return failLoad ? { __error: true, message: "session unavailable" } : {};
+			if (frame.method === "session/new") return { sessionId: "unexpected-new" };
+		},
+	});
+	const cwd = "D:/proj-p1/subdirectory";
+	const tab = await createAgent("gemini", { acpSessionId: "source-id", acpResumeCwd: cwd, acpResumeRequired: true });
+	assert.equal(tab.sessionId, "source-id");
+	assert.equal(lastProc().methodFrames("session/new").length, 0);
+	assert.deepEqual(lastProc().methodFrames("session/load")[0].params, { sessionId: "source-id", cwd, mcpServers: [] });
+	failLoad = true;
+	await assert.rejects(manager.restart(tab.id), /session unavailable/);
+	assert.deepEqual(
+		spawnCalls.map(({ command, options }) => [command, options.cwd]),
+		[
+			["gemini", cwd],
+			["gemini", cwd],
+		],
+	);
+	assert.equal(lastProc().methodFrames("session/load")[0].params.sessionId, "source-id");
+	assert.equal(lastProc().methodFrames("session/new").length, 0);
+});
+
+test("发现的原生会话拒绝不支持 session/load 的工具或不同的会话 ID", async (t) => {
+	let loadSession = false;
+	const { createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession } };
+			if (frame.method === "session/load") return { sessionId: "different-id" };
+			if (frame.method === "session/new") return { sessionId: "unexpected-new" };
+		},
+	});
+	const resume = () => createAgent("gemini", { acpSessionId: "source-id", acpResumeRequired: true });
+	await assert.rejects(resume(), /cannot resume the original session/);
+	assert.deepEqual(
+		lastProc().frames.map(({ method }) => method),
+		["initialize"],
+	);
+	loadSession = true;
+	await assert.rejects(resume(), /resumed a different session ID/);
+	assert.deepEqual(
+		lastProc().frames.map(({ method }) => method),
+		["initialize", "session/load"],
+	);
 });
 
 test("未声明 loadSession 时直接 session/new(不带旧 sessionId)", async (t) => {
@@ -326,6 +377,71 @@ test("sendPrompt:流式 update 投影为消息,stopReason 结算后回 idle", as
 	assert.equal(assistant.text ?? assistant.content, "hello world");
 });
 
+test("activity projects ACP request, thinking, tool, and response phases to state snapshots", async (t) => {
+	let promptRpcId = null;
+	const { manager, events, createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+			if (frame.method === "session/new") return { sessionId: "sess-activity" };
+			if (frame.method === "session/prompt") {
+				promptRpcId = frame.id;
+				return undefined;
+			}
+			return {};
+		},
+	});
+	const tab = await createAgent();
+	const phaseSnapshots = () => events.states.flatMap((payload) => payload).filter((entry) => entry.id === tab.id);
+	const phase = () => phaseSnapshots().at(-1)?.activity?.phase;
+	const startupPhases = phaseSnapshots().map((entry) => entry.activity?.phase);
+	assert.ok(startupPhases.includes("starting_process"), "process startup phase published");
+	assert.ok(startupPhases.includes("initializing"), "handshake phase published");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "show progress" });
+	await waitFor(() => promptRpcId !== null, "session/prompt dispatched");
+	await waitFor(() => phase() === "waiting_response", "waiting response published");
+	assert.ok(
+		phaseSnapshots().some((entry) => entry.activity?.phase === "processing_request"),
+		"request preparation phase published",
+	);
+
+	const cli = lastProc();
+	const update = (value) => cli.writeFromCli({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-activity", update: value } });
+	update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
+	await waitFor(() => phase() === "thinking", "thinking phase published");
+	const thinkingStates = events.states.length;
+	update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: " more" } });
+	await waitFor(() => events.messages.at(-1)?.messages.some((message) => message.thinking === "thinking more"), "second thinking chunk flushed");
+	assert.equal(events.states.length, thinkingStates, "same-phase chunks do not republish state");
+	update({ sessionUpdate: "tool_call", toolCallId: "tc-activity", title: "Read", kind: "read", status: "in_progress" });
+	await waitFor(() => phase() === "executing_tool", "tool phase published");
+	update({ sessionUpdate: "tool_call", toolCallId: "tc-parallel", title: "Search", kind: "search", status: "in_progress" });
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-activity", status: "completed" });
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-parallel", title: "Search progress" });
+	await waitFor(() => events.messages.at(-1)?.messages.some((message) => message.role === "tool" && message.meta?.toolName === "Search progress"), "parallel tool patch flushed");
+	assert.equal(phase(), "executing_tool", "one completed tool and status-less patches must not end the batch");
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-parallel", status: "completed" });
+	await waitFor(() => phase() === "waiting_response", "response wait resumed after last tool completion");
+	update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } });
+	await waitFor(() => phase() === "responding", "response phase published");
+	const respondingStates = events.states.length;
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-parallel", status: "completed", title: "Search finished" });
+	await waitFor(() => events.messages.at(-1)?.messages.some((message) => message.role === "tool" && message.meta?.toolName === "Search finished"), "duplicate tool completion flushed");
+	assert.equal(phase(), "responding", "duplicate tool completion must not regress response phase");
+	assert.equal(events.states.length, respondingStates);
+
+	cli.writeFromCli({ jsonrpc: "2.0", id: promptRpcId, result: { stopReason: "end_turn" } });
+	await sendPromise;
+	await waitFor(() => manager.list().find((entry) => entry.id === tab.id)?.status === "idle", "turn settled");
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.activity, undefined, "settled turn clears activity");
+	const stateCount = events.states.length;
+	const messageCount = events.messages.length;
+	update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "late thought" } });
+	await waitFor(() => events.messages.length > messageCount, "late update flushed");
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.activity, undefined, "late updates do not restore activity after settlement");
+	assert.equal(phase(), undefined);
+	assert.equal(events.states.length, stateCount, "late update does not publish stale activity state");
+});
+
 test("abort:进行中的回合发 session/cancel 通知(prompt 挂起不拒绝)", async (t) => {
 	let promptSeen = false;
 	const { manager, createAgent, lastProc } = harness(t, {
@@ -354,6 +470,7 @@ test("abort:进行中的回合发 session/cancel 通知(prompt 挂起不拒绝)"
 	}
 	const result = await sendPromise;
 	assert.equal(result.accepted, true);
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.activity, undefined, "cancelled turn clears activity");
 });
 
 test("abort 升级:首次 cancel 后 CLI 无响应,宽限超时强杀进程并按 unknown 结算", async (t) => {
@@ -2549,6 +2666,7 @@ test("自动重试:重试用尽后卡片收口为失败态，用户气泡撤回�
 test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 agentId)、用原 session 续历史并重派同一 prompt", async (t) => {
 	let promptCalls = 0;
 	let initializeCalls = 0;
+	let originalConnection;
 	const { manager, events, createAgent, lastProc, procs } = harness(
 		t,
 		{
@@ -2571,6 +2689,7 @@ test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 age
 						});
 						return undefined;
 					}
+					originalConnection.emit("closed", new Error("late old connection close"));
 					writeFromCli({
 						jsonrpc: "2.0",
 						method: "session/update",
@@ -2584,6 +2703,7 @@ test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 age
 		{ readAcpTurnRetrySettings: () => ({ baseDelayMs: 200, maxRetries: 2 }) },
 	);
 	const tab = await createAgent();
+	originalConnection = manager.runtimes.get(tab.id).conn;
 	const result = await manager.sendPrompt({ agentId: tab.id, message: "long task" });
 	assert.equal(result.accepted, true, "重连成功后应重派并完成回合");
 	assert.equal(promptCalls, 2, "第一次派发随进程死亡，重连后重派一次");
@@ -2592,12 +2712,26 @@ test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 age
 	const listed = manager.list();
 	assert.equal(listed.length, 1, "原地重连：不得多出一个 agent");
 	assert.equal(listed[0].id, tab.id, "agentId 保持不变（catalog/会话绑定不需要迁移）");
+	assert.equal(listed[0].status, "idle", "旧连接的迟到 closed 事件不得污染新连接状态");
 	const respawned = lastProc();
 	assert.equal(respawned.methodFrames("session/load").length, 1, "重连要用原 acpSessionId 走 session/load");
 	assert.equal(respawned.methodFrames("session/load")[0].params.sessionId, "sess-live");
 	const prompts = respawned.methodFrames("session/prompt");
 	assert.equal(prompts.length, 1);
 	assert.equal(prompts[0].params.sessionId, "sess-live", "重派必须落在同一个 agent 侧会话上");
+	const activitySnapshots = events.states
+		.flatMap((payload) => (Array.isArray(payload) ? payload : []))
+		.filter((entry) => entry.id === tab.id && entry.activity)
+		.map((entry) => entry.activity);
+	const phases = activitySnapshots.map((activity) => activity.phase);
+	const cycleStart = phases.indexOf("processing_request");
+	assert.notEqual(cycleStart, -1, "prompt activity cycle started");
+	const reconnectStart = phases.lastIndexOf("retrying");
+	assert.notEqual(reconnectStart, -1, "retry phase published before reconnect");
+	for (const expectedPhase of ["starting_process", "initializing", "processing_request"]) {
+		assert.ok(phases.slice(reconnectStart + 1).includes(expectedPhase), `${expectedPhase} phase published after retry`);
+	}
+	assert.equal(new Set(activitySnapshots.slice(cycleStart).map((activity) => activity.totalStartedAt)).size, 1, "reconnect preserves the prompt activity cycle start");
 	await waitFor(() => (events.messages.at(-1)?.messages ?? []).some((message) => message.meta?.i18nKey === "diagnostic.retrySucceeded"), "retry card settled");
 	const messages = events.messages.at(-1).messages;
 	assert.equal(messages.filter((message) => message.role === "user").length, 1, "重连不得重复落用户气泡");
