@@ -49,7 +49,28 @@ export function SessionSurfaceStage(props: {
 			const target = isPendingRailItemId(id) ? pendingEntryIdOf(id) : id;
 			// 目录里的数字跳转：目标可能远在窗口外（第 1 轮与当前第 300 轮之间隔几百页）。
 			// 逐页逼近要补上百页，直接按跳表名次取一页，再落位到目标消息。
-			if (rank !== undefined) sessionTimeline.jumpToRank(rank);
+			if (target && rank === undefined) {
+				sessionTimeline.jumpToMessage(target);
+				return;
+			}
+			if (rank !== undefined) {
+				// 先按名次把那段取回来，落位要等这一页渲染完：同一帧里调 jumpToMessage，
+				// 目标节点还没挂上，会静默放弃（实测跳第 1 条时视口纹丝不动）。
+				sessionTimeline.jumpToRank(rank);
+				if (target) {
+					let tries = 0;
+					const tick = () => {
+						tries += 1;
+						if (document.querySelector(`[data-message-id="${CSS.escape(target)}"]`) || tries > 20) {
+							sessionTimeline.jumpToMessage(target);
+							return;
+						}
+						setTimeout(tick, 150);
+					};
+					setTimeout(tick, 150);
+				}
+				return;
+			}
 			if (target) sessionTimeline.jumpToMessage(target);
 		},
 		[sessionTimeline],

@@ -1459,9 +1459,10 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 				<SessionOutlinePanel
 					items={props.items}
 					activeId={railActiveId}
-					onJump={(id) => {
+					onJump={(id, rank) => {
 						setRailActiveId(id);
-						props.onJump(id);
+						// rank：目录里的第几条（0 起）。远目标要按名次一次取页，不能逐页逼近。
+						props.onJump(id, rank);
 						// 面板是浮层，会盖住右边近 300px —— 用户跳过去要看的正是被盖住的那一块。
 						// 收起是「用完就走」，不是「关掉偏好」。
 						setExpanded(false);

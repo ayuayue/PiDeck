@@ -48,9 +48,10 @@ const path = require("path");
 			for (let i = 1; i < turns.length; i += 1) if (turns[i] - turns[i - 1] !== 1) gaps.push([turns[i - 1], turns[i]]);
 			return { h: Math.round(tlEl.scrollHeight), turns, gaps };
 		});
+	console.log("[T] afterRail " + JSON.stringify(await read()));
 
-	const bounds = [];
 	const panel = win.locator(".session-outline-panel input").first();
+	const bounds = [];
 	const totalText = await win
 		.locator(".session-outline-panel")
 		.first()
@@ -60,24 +61,19 @@ const path = require("path");
 	const lastTurn = totalMatch ? Number(totalMatch[1]) : undefined;
 	for (const target of [1, lastTurn]) {
 		if (!target) continue;
-		// 面板会自动收起：每次跳转前重新 hover 右缘并点第 0 根刻度展开。
 		await win.mouse.move(box.x + box.width - 8, box.y + box.height / 2);
-		await win.waitForTimeout(700);
+		await win.waitForTimeout(600);
 		await rail
 			.nth(0)
 			.click({ force: true })
 			.catch(() => {});
-		await win.waitForTimeout(900);
+		await win.waitForTimeout(800);
 		await panel.click();
 		await panel.press("Control+a");
-		await panel.pressSequentially(String(target), { delay: 40 });
+		await panel.pressSequentially(String(target), { delay: 30 });
 		await panel.press("Enter");
-		await win.waitForTimeout(5000);
-		let r = await read();
-		for (let k = 0; k < 2 && !r.turns.includes(target); k += 1) {
-			await win.waitForTimeout(2500);
-			r = await read();
-		}
+		await win.waitForTimeout(4000);
+		const r = await read();
 		bounds.push({ target, turns: r.turns, ok: r.turns.includes(target), h: r.h });
 	}
 	console.log("[T] bounds=" + JSON.stringify(bounds));
