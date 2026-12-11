@@ -82,3 +82,39 @@ test("700 轮：打开耗时、滚动 30 步的帧耗时、滑动条能到底", 
 	console.log("[perf700] bottom=" + JSON.stringify(bottom2));
 	expect(Math.abs(bottom2.top - bottom2.max), "滚到底时滑动条必须真的在底部").toBeLessThanOrEqual(2);
 });
+
+test("700 轮：跳到最新一条后，滑动条必须在最底部", async ({ window }) => {
+	test.setTimeout(300_000);
+	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 90_000 });
+	await window.getByRole("tab", { name: "项目", exact: true }).click();
+	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
+	await expect(projectRow).toBeVisible({ timeout: 30_000 });
+	const sessionButton = window.getByRole("button", { name: /^perf 700/ }).first();
+	if (!(await sessionButton.isVisible().catch(() => false))) await projectRow.click();
+	await sessionButton.click();
+	const timeline = window.locator(".message-timeline").first();
+	await expect(timeline).toBeVisible({ timeout: 90_000 });
+	await expect(timeline).toContainText("第 " + ROUNDS + " 答", { timeout: 90_000 });
+
+	const sessionId = await window.locator('[role="tab"][data-session-id][aria-selected="true"]').getAttribute("data-session-id");
+	expect(sessionId).toBeTruthy();
+	// 先滚到很上面，制造「用户不在底部」的前提
+	await timeline.evaluate((node) => {
+		node.scrollTop = 0;
+	});
+	await window.waitForTimeout(800);
+
+	// 用会话内查找跳到最新一问
+	await window.getByRole("button", { name: "在当前会话中查找", exact: true }).first().click();
+	const overlay = window.locator('[aria-label="在当前会话中查找"]').last();
+	await expect(overlay).toBeVisible({ timeout: 20_000 });
+	await window.keyboard.type("第 " + ROUNDS + " 问");
+	const hit = overlay.getByText("第 " + ROUNDS + " 问", { exact: false }).first();
+	await expect(hit).toBeVisible({ timeout: 60_000 });
+	await hit.click();
+	await window.waitForTimeout(3000);
+
+	const geo = await timeline.evaluate((node) => ({ top: Math.round(node.scrollTop), max: Math.round(node.scrollHeight - node.clientHeight) }));
+	console.log("[jump-last] " + JSON.stringify(geo));
+	expect(geo.max - geo.top, "跳到最新一条后滑动条必须贴底（差 <= 4px）").toBeLessThanOrEqual(4);
+});
