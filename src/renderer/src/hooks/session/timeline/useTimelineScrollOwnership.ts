@@ -68,6 +68,11 @@ export interface TimelineScrollOwnership {
 	 */
 	notifyGeometryChange: () => void;
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
+	/**
+	 * 「用户刚接管了视口」（键盘输入 / 主动滚动）：记下时刻，并放弃当前钉行——
+	 * 旧钉行不再代表他在读哪一行，留着会让下一次补偿把他拉回去。
+	 */
+	markUserInput: () => void;
 }
 
 /**
@@ -201,6 +206,9 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * 上方插入内容会把它整体推走。每帧更新，没有上一帧时是 null。
 	 */
 	const pinRowDocTopRef = useRef<number | null>(null);
+	/** 最近一次真实 wheel/touch 输入的时间：用户自己在滚时，任何位置补偿都要让路。
+	 *  否则「加载中 + 用户滚动」同时发生，补偿会把人拽回去——实测就是「一滚动界面乱跳，看不到内容」。 */
+	const lastUserInputAtRef = useRef(0);
 	/** 当前钉住的行是否被测到过：区分「虚拟器回收」与「永远挂不出来」。 */
 	const pinRowSeenRef = useRef(false);
 	/**
@@ -220,6 +228,8 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 贴底（autoScroll）与 skip 本来就不该补偿，清标记正是结算这件事的写法。
 		const expanding = expandInsertedRef.current;
 		expandInsertedRef.current = false;
+		// 用户刚动过滚轮/触摸（300ms 内）：这时屏幕上发生的是他自己在滚，任何补偿都会变成「乱跳」。
+		if (performance.now() - lastUserInputAtRef.current < 300) return;
 		{
 			const tl = timelineRef.current;
 			const pinDbg = browsePinRef.current;
@@ -461,5 +471,10 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			}
 		}
 	}, []);
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller };
+	const markUserInput = useCallback(() => {
+		lastUserInputAtRef.current = performance.now();
+		// 用户接管视口：旧钉行不再代表他在读哪一行，放弃它（否则下一次补偿会把他拉回旧位置）。
+		browsePinRef.current = null;
+	}, []);
+	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller, markUserInput };
 }
