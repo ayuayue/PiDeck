@@ -144,7 +144,7 @@ if (!current || current.source !== "runtime") return false;   // atoms/session-h
 ```bash
 npx tsx tests/renderMessageMerge.test.mjs      # 6/6  合并顺序（不猜，只按位置）
 npx tsx tests/skipList.test.mjs                # 6/6  跳表与原语对照
-npx tsx tests/sessionPageCache.test.mjs        # 4/4  进程内 Redis 页缓存（仅在后来的提交里；已随回滚消失）
+npx tsx tests/sessionPageCache.test.mjs        # 4/4  进程内 Redis 页缓存（存在、已跟踪、sessionDisplayPaging 正在用）
 npx tsx tests/turnPageRankWindow.test.mjs      # 4/4  按名次取页的条数口径（本轮新增，仍在）
 npx tsx tests/turnPageRankPosition.test.mjs    # 2 失败，mock host 不完整，尚未跑通（本轮新增）
 npm run typecheck                              # 必须 0 error
@@ -161,10 +161,10 @@ npm run check:all                              # rc=0
 | PR | 主题 | 留下的东西 |
 | --- | --- | --- |
 | #473 | 时间线翻页与刻度导航重做：贴底翻页、按条跳转、历史预算、死循环 | `#474` 空页不变量（`clampTurnWindowStart` 必须严格小于 before） |
-| #612 | 按分支快照定位、完整回合取页、跨页按文件顺序合并 | `docs/session-jump.md`（270 行）、`scripts/jumpReplay.probe.ts` |
-| #620 | 按 entryId 一次取页 | `sessionEntryLookup.ts`、`historyPageCursor.ts` |
-| #622 | 取页通道：按 entryId 一次定位与取页 | IPC `beforeEntryId` |
-| #623 | 渲染层落位链与锚点接线 | `pendingJump` 状态机 |
+| #612 | 按分支快照定位、完整回合取页、跨页按文件顺序合并 | **未合并（CLOSED）**，产物不在主线 |
+| #620 | 按 entryId 一次取页 | **未合并（CLOSED）**，产物不在主线 |
+| #622 | 取页通道：按 entryId 一次定位与取页 | **未合并（CLOSED）**；主线只有后来独立加上的 IPC `beforeEntryId` |
+| #623 | 渲染层落位链与锚点接线 | **未合并（CLOSED）**；主线里的 `pendingJump` 是后来另外实现的 |
 | #625 | **有界历史滑动窗口与双向恢复** | `session-history-window.ts`（512 条/8MB）、`docs/jump-window-anchor.md` |
 | #681 | 本分支（跳表名次通道） | 名次通道 + 探针 + 验收脚本 |
 
@@ -172,6 +172,30 @@ npm run check:all                              # rc=0
 
 ---
 
+
+### 7.1 路径存在性核对（2026-12-11 实测，别去主线找不存在的东西）
+
+```
+exists  docs/jump-window-anchor.md                 （PR #625，已合并）
+exists  src/renderer/src/atoms/session-history-window.ts   （PR #625，已合并，512 条/8MB 有界窗口）
+exists  src/main/pi/sessionReader/sessionPageCache.ts      （4475a550a，进程内 Redis，正在被 sessionDisplayPaging 使用）
+exists  tests/sessionPageCache.test.mjs                    （4/4 通过）
+
+MISSING docs/session-jump.md                      （PR #612 未合并）
+MISSING docs/session-jump-identity.md             （PR #612 未合并）
+MISSING scripts/jumpReplay.probe.ts               （PR #612/#620 未合并）
+MISSING src/main/pi/sessionReader/sessionEntryLookup.ts    （PR #620/#622 未合并）
+MISSING src/renderer/src/atoms/historyPageCursor.ts        （PR #620 未合并）
+```
+
+上面 5 个 MISSING 的产物**只存在于已关闭未合并的 PR 分支里**。要看它们：
+
+```
+gh pr diff 612 --repo ayuayue/PiDeck | less
+gh api repos/ayuayue/PiDeck/pulls/620/files --jq '.[].filename'
+```
+
+不要在主线里搜索它们——搜不到不是"被人删了"，是从来没合进来。
 ## 8. 下一步（按顺序，每步都要有证据）
 
 1. **放开第 4 道守卫**：`session-history-atoms.ts` 里 `if (!current || current.source !== "runtime") return false;`
