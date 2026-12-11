@@ -197,13 +197,15 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	);
 
 	const loadMoreMessages = useCallback(
-		(source: "scroll" | "button" | "backfill" = "scroll") => {
+		(source: "scroll" | "button" | "backfill" = "scroll", atRank?: number) => {
 			const pageSize = resolveHistoryPageSize(source);
 			const requestOwnerKey = ownerKey;
 			if (diskPage) {
-				const before = diskPage.nextBefore;
+				// atRank：按跳表名次直接取页（侧边栏输入第 N 条的跳转）。逐页逼近远目标要补上百页，
+				// 名次一次到位；0 是合法目标（第 1 条），所以不能用 before<=0 拦。
+				const before = atRank ?? diskPage.nextBefore;
 				// 0 是文件头而不是「还有更早」：放过会发出一次空页请求，界面毫无变化。
-				if (!sessionId || typeof before !== "number" || before <= 0 || isLoadingMessagePage) return;
+				if (!sessionId || typeof before !== "number" || (before <= 0 && atRank === undefined) || isLoadingMessagePage) return;
 				const browseGeneration = historyBrowseGenerationRef.current;
 				const sequence = allocateLoadSequence();
 				trackLatestLoad(sessionId, sequence);

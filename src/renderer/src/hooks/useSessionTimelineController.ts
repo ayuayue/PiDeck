@@ -674,6 +674,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		jumpNonceRef,
 		hasEarlierPages,
 		backfillEarlier: () => loadMoreMessages("backfill"),
+		/** 按会话内名次直接跳转（侧边栏输入条数）：一次取页，不逐页逼近。 */
+		jumpToRank: (rank: number) => loadMoreMessages("button", rank),
 		hasNewerPages: Boolean(diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId),
 		isSurfaceLoading,
 		escapeAutoScroll,

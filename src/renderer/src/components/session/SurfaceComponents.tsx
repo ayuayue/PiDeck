@@ -1321,7 +1321,7 @@ type ConversationOutlineProps = {
 	timelineRef?: RefObject<HTMLElement | null>;
 	onTimelineWheel?: (deltaY: number) => void;
 	items: Array<{ id: string; role: string; title: string; time: string; pending?: boolean }>;
-	onJump: (id: string) => void;
+	onJump: (id: string, rank?: number) => void;
 };
 
 function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, next: ConversationOutlineProps): boolean {

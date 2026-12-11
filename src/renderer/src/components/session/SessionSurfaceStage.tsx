@@ -45,8 +45,11 @@ export function SessionSurfaceStage(props: {
 	// 会在两个组件里各算一遍，输入快照不同就会再次出现「78 轮 / 79 条」。
 	// 由同一控制器处理双向精确条目读取，导轨仅解析目标身份。
 	const pendingRailJump = useCallback(
-		(id: string) => {
+		(id: string, rank?: number) => {
 			const target = isPendingRailItemId(id) ? pendingEntryIdOf(id) : id;
+			// 目录里的数字跳转：目标可能远在窗口外（第 1 轮与当前第 300 轮之间隔几百页）。
+			// 逐页逼近要补上百页，直接按跳表名次取一页，再落位到目标消息。
+			if (rank !== undefined) sessionTimeline.jumpToRank(rank);
 			if (target) sessionTimeline.jumpToMessage(target);
 		},
 		[sessionTimeline],
