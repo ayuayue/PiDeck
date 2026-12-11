@@ -354,7 +354,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 					if (cached) return cached;
 				}
 			}
-			page = await agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, options?.beforeEntryId, { projectId: entry.projectId, includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
+			page = await agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, options?.beforeEntryId, { projectId: entry.projectId, includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId, afterRank: options?.afterRank, beforeRank: options?.beforeRank });
 			await backfillHistoricalSessionMetadata(sessionId, page);
 			return page;
 		} catch (error) {
