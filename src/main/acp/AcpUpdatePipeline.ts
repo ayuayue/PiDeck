@@ -130,8 +130,8 @@ export class AcpUpdatePipeline {
 			runtime.title = runtime.projection.title ?? runtime.title;
 			return;
 		}
-		// plan/todos 与 usage 变更不走 messages 通道，主动 emit 才能让待办列表/上下文仪表即时刷新。
-		if (runtime.projection.todos || update.sessionUpdate === "usage_update") this.host.emitRuntimeState(runtime.tab.id);
+		// 待办、用量与 CLI 命令公告通过 runtime state 更新上下文仪表。
+		if (runtime.projection.todos || update.sessionUpdate === "usage_update" || update.sessionUpdate === "available_commands_update") this.host.emitRuntimeState(runtime.tab.id);
 		this.applyProjectionTitle(runtime);
 		this.scheduleFlush(runtime);
 	}

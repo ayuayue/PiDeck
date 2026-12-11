@@ -4,6 +4,7 @@ import test from "node:test";
 
 import { classifyComposerSlashCommand } from "../src/renderer/src/utils/composerSlashCommand.ts";
 import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
+import { SESSION_ID, createSendHarness } from "./helpers/sessionSendHarness.mjs";
 
 /**
  * 输入框斜杠命令分类。
@@ -20,6 +21,54 @@ test("识别 /new：桌面新建会话，不发给 pi", () => {
 test("识别 /compact：提示词按 pi 语义剥离", () => {
 	assert.deepEqual(classifyComposerSlashCommand("/compact"), { kind: "compact", prompt: "" });
 	assert.deepEqual(classifyComposerSlashCommand("/compact 只保留结论"), { kind: "compact", prompt: "只保留结论" });
+});
+
+test("活跃 ACP 会话将 /compact 原文（包括附加说明）发给 CLI", async () => {
+	for (const draft of ["/compact", "/compact  保留结论\n和待办"]) {
+		const harness = createSendHarness({
+			sessionId: SESSION_ID,
+			backend: "acp",
+			draft,
+			templates: [{ name: "compact", path: "", description: "", content: "本地模板" }],
+			compact: async () => assert.fail("ACP 原生命令不能调用桌面压缩"),
+		});
+		harness.store.set(harness.atoms.bindSessionRuntimeAtom, { sessionId: SESSION_ID, agentId: "acp-agent", runtimeGeneration: 1 });
+		await harness.send();
+		assert.equal(harness.submissions.length, 1);
+		assert.equal(harness.submissions[0].message, draft);
+		assert.equal(harness.submissions[0].agentMessage, undefined);
+	}
+});
+
+test("引导页提升为 ACP 会话后仍透传 /compact，避开同名模板", async () => {
+	const draft = "/compact 保留结论";
+	const harness = createSendHarness({ backend: "acp", draft, templates: [{ name: "compact", path: "", description: "", content: "本地模板" }] });
+	await harness.send();
+	assert.equal(harness.submissions[0]?.sessionId, SESSION_ID);
+	assert.equal(harness.submissions[0]?.message, draft);
+});
+
+test("ACP 圆环发出 /compact 时保留当前草稿", async () => {
+	const draft = "尚未写完的消息";
+	const harness = createSendHarness({ sessionId: SESSION_ID, backend: "acp", draft });
+	harness.store.set(harness.atoms.bindSessionRuntimeAtom, { sessionId: SESSION_ID, agentId: "acp-agent", runtimeGeneration: 1 });
+	await harness.send(undefined, "/compact");
+	assert.equal(harness.submissions[0]?.message, "/compact");
+	assert.equal(harness.store.get(harness.atoms.sessionDraftByIdAtom)[SESSION_ID], draft);
+});
+
+test("活跃 pi 和 DSH 会话仍通过桌面压缩回调处理 /compact", async () => {
+	for (const backend of ["pi", "dsh"]) {
+		const calls = [];
+		const harness = createSendHarness({ sessionId: SESSION_ID, backend, draft: "/compact 保留结论", compact: async (target, prompt) => calls.push([target.agentId, prompt]) });
+		harness.store.set(harness.atoms.bindSessionRuntimeAtom, { sessionId: SESSION_ID, agentId: "local-agent", runtimeGeneration: 1 });
+		await harness.send();
+		assert.deepEqual(calls, [["local-agent", "保留结论"]]);
+		assert.deepEqual(harness.submissions, []);
+		const drafts = harness.store.get(harness.atoms.sessionDraftByIdAtom);
+		assert.equal(drafts[SESSION_ID] ?? "", "");
+		assert.equal(drafts["unrelated-session"], "leave this draft alone");
+	}
 });
 
 test("识别 /login 并接受可选供应商参数", () => {

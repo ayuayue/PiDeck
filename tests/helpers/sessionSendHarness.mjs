@@ -22,9 +22,9 @@ export function sessionRecord(id = SESSION_ID, overrides = {}) {
 }
 
 /** 用真实 composer/cache atoms 提升、移除会话，避免测试桩遗漏发送状态迁移。 */
-export function createSendHarness({ sessionId = BOOTSTRAP_ID, draft = "read &reference", attachments = [], quotes = {}, templates = [], beforePromotion, prepareMessage, sendPrompt, enqueue, ensureTemplates, reservedCommandNames } = {}) {
+export function createSendHarness({ sessionId = BOOTSTRAP_ID, backend, draft = "read &reference", attachments = [], quotes = {}, templates = [], beforePromotion, prepareMessage, sendPrompt, enqueue, ensureTemplates, reservedCommandNames, compact = async () => {} } = {}) {
 	const store = createStore();
-	const atoms = {};
+	const atoms = { dshRuntimeStatusAtom: atom({ state: "installed" }) };
 	const errors = [];
 	const unknowns = [];
 	const history = [];
@@ -61,7 +61,7 @@ export function createSendHarness({ sessionId = BOOTSTRAP_ID, draft = "read &ref
 	});
 	Object.assign(atoms, load("src/renderer/src/atoms/session-atoms.ts"), load("src/renderer/src/atoms/composer-atoms.ts"));
 	const { useSessionSend } = load("src/renderer/src/hooks/useSessionSend.ts");
-	if (sessionId !== BOOTSTRAP_ID) store.set(atoms.upsertSessionAtom, sessionRecord(sessionId));
+	if (sessionId !== BOOTSTRAP_ID) store.set(atoms.upsertSessionAtom, sessionRecord(sessionId, { backend }));
 	store.set(atoms.setSessionDraftAtom, { sessionId, value: draft });
 	store.set(atoms.setSessionAttachmentsAtom, { sessionId, value: attachments });
 	store.set(atoms.setSessionQuotesAtom, { sessionId, value: quotes });
@@ -75,11 +75,11 @@ export function createSendHarness({ sessionId = BOOTSTRAP_ID, draft = "read &ref
 		getReservedCommandNames: () => reservedCommandNames ?? EMPTY_RESERVED,
 		prepareMessage,
 		enqueue,
-		compact: async () => {},
+		compact,
 		ensureSessionId: async (sourceSessionId) => {
 			await beforePromotion?.(sourceSessionId);
 			if (sourceSessionId !== BOOTSTRAP_ID) return sourceSessionId;
-			store.set(atoms.upsertSessionAtom, sessionRecord());
+			store.set(atoms.upsertSessionAtom, sessionRecord(SESSION_ID, { backend }));
 			store.set(atoms.promoteSessionMessagesCacheAtom, { fromSessionId: sourceSessionId, toSessionId: SESSION_ID });
 			store.set(atoms.promoteSessionComposerStateAtom, { fromSessionId: sourceSessionId, toSessionId: SESSION_ID });
 			store.set(atoms.currentSessionIdAtom, SESSION_ID);

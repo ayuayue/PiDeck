@@ -51,6 +51,8 @@ export type AcpAgentRuntime = {
 	status: AgentStatus;
 	/** 是否有进行中的 prompt 回合(session/prompt 尚未返回)。 */
 	turnActive: boolean;
+	/** 当前 prompt 是否在执行 CLI 原生上下文压缩。 */
+	compactTurn?: boolean;
 	permissions: AcpPermissionRequests;
 	/** cancel 后到 prompt 结算前仍允许尾部 update，但不再接受新审批。 */
 	cancelling: boolean;
@@ -204,6 +206,8 @@ export function buildAgentRuntimeState(runtime: AcpAgentRuntime): AgentRuntimeSt
 	return {
 		isStreaming: runtime.turnActive,
 		isTurnActive: runtime.turnActive,
+		isCompacting: runtime.turnActive && runtime.compactTurn === true,
+		supportsCompaction: runtime.projection.commands.some((command) => command.name === "compact"),
 		// 工具名作展示模型位：让底栏显示当前 CLI（如 "Gemini CLI"）。
 		modelName: runtime.tool.name,
 		provider: "acp",

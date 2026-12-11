@@ -266,7 +266,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 	}
 
 	async compact(): Promise<AgentRuntimeState> {
-		// capabilities 不含 compact,UI 已禁用入口;此实现仅兑现接口契约。
+		// ACP 通过 session/prompt 执行原生 /compact，桌面 compactRuntime 仍不可用。
 		throw new Error("ACP backend does not support compaction");
 	}
 
@@ -377,6 +377,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		// 断线重连会重建投影并重落本回合条目，索引必须可重算。
 		let seededIndex = runtime.projection.messages.length > messagesBeforeSeed ? messagesBeforeSeed : -1;
 		this.updates.applyProjectionTitle(runtime);
+		runtime.compactTurn = input.message.trimStart().split(/\s/, 1)[0] === "/compact";
 		runtime.turnActive = true;
 		runtime.cancelling = false;
 		runtime.cancelReason = null;

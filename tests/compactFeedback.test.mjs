@@ -141,7 +141,7 @@ test("context overflow keeps a visible recovery compact action even without usag
 	assert.match(overflow, /context_length_exceeded/);
 	assert.match(meter, /overflowRecovery/);
 	assert.match(meter, /compactOverflow/);
-	assert.match(meter, /!compactUi\.ready && !overflowRecovery/);
+	assert.match(meter, /!compactReady\s*&&\s*!overflowRecovery/);
 });
 
 test("meter compact button uses shared ui state and e2e testid", () => {
@@ -152,7 +152,8 @@ test("meter compact button uses shared ui state and e2e testid", () => {
 	assert.match(meter, /data-testid="session-context-compact"/);
 	assert.match(meter, /sessionContext\.compactNotReady/);
 	assert.match(meter, /sessionContext\.compactNotReadyHint/);
-	assert.match(meter, /compactDisabled = compactUi\.compacting \|\| \(!compactUi\.ready && !overflowRecovery\)/);
+	assert.match(meter, /compactReady\s*=\s*compactUi\.ready\s*\|\|\s*props\.state\?\.supportsCompaction\s*===\s*true/);
+	assert.match(meter, /compactDisabled\s*=\s*props\.compactBusy\s*\|\|\s*compactUi\.compacting\s*\|\|\s*\(!compactReady\s*&&\s*!overflowRecovery\)/);
 });
 
 test("composer compact path toasts done and maps inProgress", () => {

@@ -212,6 +212,8 @@ export type AgentRuntimeState = {
 	 */
 	isTurnActive?: boolean;
 	isCompacting?: boolean;
+	/** ACP CLI 是否通过命令列表公告了原生 /compact。 */
+	supportsCompaction?: boolean;
 	/** 是否正在执行工具调用（read/write/bash 等） */
 	isExecutingTool?: boolean;
 	/** 当前正在执行的工具名称，如 read、write、bash */

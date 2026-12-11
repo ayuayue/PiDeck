@@ -1954,6 +1954,41 @@ test("sendPrompt:CLI 原生命令零输出按已执行收口并留回执(#512)",
 	assert.match(receipt.text, /\/clear/);
 });
 
+test("ACP 发布并撤回压缩能力，且 /compact 回合结束后清除压缩状态", async (t) => {
+	const { manager, events, createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+			if (frame.method === "session/new") return { sessionId: "sess-compact" };
+		},
+	});
+	const tab = await createAgent();
+	const cli = lastProc();
+	const command = "/compact 保留结论";
+	const updateCommands = (commands) => cli.writeFromCli({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-compact", update: { sessionUpdate: "available_commands_update", commands } } });
+
+	assert.equal((await manager.getRuntimeState(tab.id)).supportsCompaction, false);
+	const advertised = events.runtimeStates.length;
+	updateCommands([{ name: "compact" }]);
+	await waitFor(() => events.runtimeStates.length > advertised, "公布 compact 能力");
+	assert.equal(events.runtimeStates.at(-1).state.supportsCompaction, true);
+
+	const sending = manager.sendPrompt({ agentId: tab.id, message: command });
+	await waitFor(() => cli.methodFrames("session/prompt").length === 1, "派发 /compact");
+	const [request] = cli.methodFrames("session/prompt");
+	assert.deepEqual(request.params.prompt, [{ type: "text", text: command }]);
+	assert.equal(events.runtimeStates.at(-1).state.isCompacting, true);
+
+	cli.writeFromCli({ jsonrpc: "2.0", id: request.id, result: { stopReason: "end_turn" } });
+	assert.equal((await sending).accepted, true);
+	assert.equal(events.runtimeStates.at(-1).state.isCompacting, false);
+	assert.ok(events.messages.at(-1).messages.some((entry) => entry.meta?.i18nKey === "acp.commandReceiptNoOutput"));
+
+	const withdrawn = events.runtimeStates.length;
+	updateCommands([]);
+	await waitFor(() => events.runtimeStates.length > withdrawn, "撤回 compact 能力");
+	assert.equal(events.runtimeStates.at(-1).state.supportsCompaction, false);
+});
+
 test("sendPrompt:普通 prompt 零输出仍按空回合拒绝(不收宽 #512 的豁免)", async (t) => {
 	const { manager, events, createAgent } = harness(t, {
 		handler: (frame) => {

@@ -151,6 +151,7 @@ export function SessionContextMeter(props: {
 		| "inputTokens"
 		| "outputTokens"
 		| "isCompacting"
+		| "supportsCompaction"
 		| "cost"
 		| "modelCalls"
 		| "ttftMs"
@@ -167,6 +168,7 @@ export function SessionContextMeter(props: {
 	>;
 	/** 压缩上下文（原右上角紧凑徽章动作，迁入面板底部） */
 	onCompact?: () => void;
+	compactBusy?: boolean;
 	/** 超限错误时的恢复动作：压缩入口必须能在占用快照缺失时直接触发。 */
 	overflowRecoveryTarget?: SessionRuntimeTarget;
 	onOverflowRecovery?: (target: SessionRuntimeTarget) => void;
@@ -313,11 +315,12 @@ export function SessionContextMeter(props: {
 				})()
 			: undefined;
 	const showCompact = props.onCompact !== undefined || (overflowRecovery && props.overflowRecoveryTarget !== undefined && props.onOverflowRecovery !== undefined);
-	// 压缩按钮态走共享策略：无占用数据（percent 未上报）禁用；压缩中禁用。
+	// pi / DSH 以占用快照为准，ACP 公告了原生压缩命令即可发送。
 	// 传 context?.percent 而非 ?? 0 后的 percent：占位环需要 0，但未就绪判定
 	// 必须以「是否有真实数据」为准（percent=0 的真实数据也允许压缩）。
 	const compactUi = compactUiState(context?.percent, compacting);
-	const compactDisabled = compactUi.compacting || (!compactUi.ready && !overflowRecovery);
+	const compactReady = compactUi.ready || props.state?.supportsCompaction === true;
+	const compactDisabled = props.compactBusy || compactUi.compacting || (!compactReady && !overflowRecovery);
 	const compactUrgency = overflowRecovery
 		? "text-destructive border-destructive/40 bg-destructive/5 hover:bg-destructive/10"
 		: compactUi.urgency === "danger"
@@ -488,7 +491,7 @@ export function SessionContextMeter(props: {
 								type="button"
 								data-testid="session-context-compact"
 								disabled={compactDisabled}
-								title={compactUi.compacting ? t("sessionContext.compacting") : overflowRecovery ? t("sessionContext.compactOverflowHint") : compactUi.ready ? t("sessionContext.compact") : t("sessionContext.compactNotReadyHint")}
+								title={compactUi.compacting ? t("sessionContext.compacting") : overflowRecovery ? t("sessionContext.compactOverflowHint") : compactReady ? t("sessionContext.compact") : t("sessionContext.compactNotReadyHint")}
 								onClick={() => {
 									if (overflowRecovery && props.overflowRecoveryTarget && props.onOverflowRecovery) {
 										props.onOverflowRecovery(props.overflowRecoveryTarget);
@@ -499,7 +502,7 @@ export function SessionContextMeter(props: {
 								className={`mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border bg-transparent text-xs font-medium transition-colors disabled:cursor-default disabled:opacity-60 ${compactUrgency}`}
 							>
 								<FoldVertical size={13} className={compactUi.compacting ? "animate-pideck-spin" : undefined} />
-								{compactUi.compacting ? t("sessionContext.compacting") : overflowRecovery ? t("sessionContext.compactOverflow") : compactUi.ready ? t("sessionContext.compact") : t("sessionContext.compactNotReady")}
+								{compactUi.compacting ? t("sessionContext.compacting") : overflowRecovery ? t("sessionContext.compactOverflow") : compactReady ? t("sessionContext.compact") : t("sessionContext.compactNotReady")}
 							</button>
 						)}
 					</div>,

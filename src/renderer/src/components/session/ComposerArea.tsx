@@ -280,9 +280,8 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 												composer.mode === "imagegen" ? null : (
 													<SessionContextMeter
 														state={composer.runtime?.state}
-														// ACP 无 compaction/溢出恢复（主进程直接抛不支持），不注入回调 → 入口隐藏；
-														// 圆环仍由 usage_update 的 contextPercent 驱动。
-														onCompact={composer.backend === "acp" ? undefined : composer.delivery.compact}
+														onCompact={composer.backend !== "acp" || composer.runtime?.state?.supportsCompaction ? composer.delivery.compact : undefined}
+														compactBusy={composer.backend === "acp" && composer.isBusy}
 														overflowRecoveryTarget={composer.backend === "acp" ? undefined : composer.delivery.overflowRecoveryTarget}
 														onOverflowRecovery={composer.backend === "acp" ? undefined : composer.delivery.onOverflowRecovery}
 														backend={composer.backend === "dsh" ? "dsh" : "pi"}

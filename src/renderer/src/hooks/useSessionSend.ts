@@ -346,7 +346,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			return;
 		}
 		const isNewCommand = slashCommand.kind === "new";
-		const isCompactCommand = slashCommand.kind === "compact";
+		const isDesktopCompactAtEntry = slashCommand.kind === "compact" && (runtimeAtEntry?.backend ?? recordAtEntry?.backend) !== "acp";
 		if (isNewCommand) {
 			// 不写乐观用户气泡、不 ensureSessionId：/new 是桌面 chrome，不是发给模型的消息。
 			clearComposerSnapshot(sourceSessionId, keepDraft);
@@ -406,9 +406,9 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			});
 		};
 
-		const publishBeforeActivation = !usesLocalQueue && !isCompactCommand;
+		const publishBeforeActivation = !usesLocalQueue && !isDesktopCompactAtEntry;
 		if (publishBeforeActivation) publishOptimisticSubmission(sourceSessionId);
-		else if (usesLocalQueue && !isCompactCommand) consumeSnapshot(sourceSessionId);
+		else if (usesLocalQueue && !isDesktopCompactAtEntry) consumeSnapshot(sourceSessionId);
 
 		let sessionId = sourceSessionId;
 		let trackedRecord = recordAtEntry;
@@ -462,43 +462,40 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				source: "runtime",
 			});
 		}
-		if (isCompactCommand) {
-			if (!runtimeAgentId) {
-				// No Agent yet — let normal send path start Agent first;
-				// pi will handle /compact command once active.
-			} else {
-				// 提示词由分类器统一剥离（`/compact` 后的内容按 pi 语义是自定义提示词）。
-				const compactPrompt = slashCommand.kind === "compact" ? slashCommand.prompt : "";
-				clearComposerSnapshot(sessionId, keepDraft);
-				resetComposerEphemeralUi(keepDraft);
-				try {
-					await options.compact(runtimeTarget, compactPrompt || undefined);
-				} finally {
-					// /compact 是 chrome 命令，不能占用 sending 锁；否则后续消息被静默丢掉。
-					releaseSendLock();
-				}
-				return;
+		// 引导页提升后才有 catalog 后端。ACP 的 /compact 是 CLI 命令，走普通回合投递。
+		const isAcpCompact = slashCommand.kind === "compact" && (runtime?.backend ?? trackedRecord?.backend) === "acp";
+		if (slashCommand.kind === "compact" && !isAcpCompact && runtimeTarget) {
+			consumeSnapshot(sessionId);
+			try {
+				await options.compact(runtimeTarget, slashCommand.prompt || undefined);
+			} finally {
+				// 桌面压缩完成后释放发送锁，避免后续消息被静默丢掉。
+				releaseSendLock();
 			}
+			return;
 		}
 
 		consumeSnapshot(sessionId);
 		let expandedMessage = message;
 		let description: string | undefined;
 		try {
-			// 入队与直发共用准备管线，会话引用必须在进入队列前展开为自包含正文。
-			if (usesLocalQueue) await options.ensureTemplates?.(message).catch(() => undefined);
-			const preparedMessage = options.prepareMessage ? await options.prepareMessage(message) : message;
-			if (releaseIfRetired()) return;
-			const expanded = expandPromptTemplates(preparedMessage, options.getTemplates(), { reservedNames: options.getReservedCommandNames?.() });
-			if (expanded.emptyTemplateName) {
-				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
-				dropPendingUserMessage(sessionId, requestId);
-				rejectEmptyTemplate(sessionId, expanded.emptyTemplateName);
-				releaseSendLock();
-				return;
+			// ACP CLI 解释 /compact 的参数，本地模板不得改写命令或附加说明。
+			if (!isAcpCompact) {
+				// 入队与直发共用准备管线，会话引用必须在进入队列前展开为自包含正文。
+				if (usesLocalQueue) await options.ensureTemplates?.(message).catch(() => undefined);
+				const preparedMessage = options.prepareMessage ? await options.prepareMessage(message) : message;
+				if (releaseIfRetired()) return;
+				const expanded = expandPromptTemplates(preparedMessage, options.getTemplates(), { reservedNames: options.getReservedCommandNames?.() });
+				if (expanded.emptyTemplateName) {
+					restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
+					dropPendingUserMessage(sessionId, requestId);
+					rejectEmptyTemplate(sessionId, expanded.emptyTemplateName);
+					releaseSendLock();
+					return;
+				}
+				expandedMessage = expanded.message;
+				description = expanded.description;
 			}
-			expandedMessage = expanded.message;
-			description = expanded.description;
 			if (usesLocalQueue && options.enqueue) {
 				const runtimeBeforeQueue = store.get(sessionRuntimeByIdAtom)[sessionId];
 				logFromRenderer("debug", "session", "Prompt queued", {

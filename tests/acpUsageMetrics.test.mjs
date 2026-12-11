@@ -74,7 +74,7 @@ test("buildAgentRuntimeState: usageTotals/lastReplyPerf 映射到渲染层字段
 		tab: { id: "acp-1" },
 		tool: { id: "qoder", name: "Qoder CLI CN" },
 		turnActive: false,
-		projection: { usage: { used: 12_000, size: 200_000, costAmount: 0.02 }, messages: [] },
+		projection: { usage: { used: 12_000, size: 200_000, costAmount: 0.02 }, messages: [], commands: [] },
 		usageTotals: totals,
 		lastReplyPerf: { ttftMs: 500, totalMs: 2000, tps: 33.3, endToEndTps: 25, at: 1 },
 	});
@@ -102,7 +102,7 @@ test("buildAgentRuntimeState: CLI 不报 usage 时 token/缓存整组缺省（�
 		tab: { id: "acp-2" },
 		tool: { id: "gemini", name: "Gemini CLI" },
 		turnActive: false,
-		projection: { usage: { used: 500, size: 100_000 }, messages: [] },
+		projection: { usage: { used: 500, size: 100_000 }, messages: [], commands: [] },
 		lastReplyPerf: { totalMs: 800, at: 1 },
 	});
 	assert.equal(state.inputTokens, undefined);

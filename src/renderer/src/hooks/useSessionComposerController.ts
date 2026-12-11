@@ -1134,7 +1134,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	);
 
 	/**
-	 * 手动压缩唯一入口：圆环按钮与 /compact 共用。
+	 * pi / DSH 的手动压缩入口：圆环按钮与 /compact 共用。
 	 * 不再设占用门槛（数据可用即可压，低占用时 pi 自行判定 nothing-to-do/too-small）；
 	 * 压缩中拒绝重复点击；成功弹完成。
 	 */
@@ -1477,6 +1477,10 @@ export function useSessionComposerController(options: UseSessionComposerControll
 	);
 
 	const compact = useCallback(async () => {
+		if (isAcpBackend) {
+			if (runtime?.state?.supportsCompaction) void promoteAndSend(undefined, "/compact");
+			return;
+		}
 		const target = toSessionRuntimeTarget(sessionId, runtime);
 		if (!target) {
 			// No Agent yet: write /compact to draft and send → starts Agent + compacts
@@ -1486,7 +1490,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 			return;
 		}
 		await runManualCompact(target);
-	}, [runtime?.agentId, runtime?.runtimeGeneration, sessionId, setDraft, promoteAndSend, runManualCompact]);
+	}, [isAcpBackend, runtime?.state?.supportsCompaction, runtime?.agentId, runtime?.runtimeGeneration, sessionId, setDraft, promoteAndSend, runManualCompact]);
 
 	const openPicker = useCallback(
 		(kind: ComposerPickerKind) => {
