@@ -346,7 +346,6 @@ test("向上自动补页失败后，点击重试保留阅读位置", async ({ ap
  * 在此之前这条用例用 test.fail() 记为「预期失败」，修好后它会变成 unexpected pass 提醒移除。
  */
 test("从最下面一路翻到最上面：逐页补历史，视角平滑跟随", async ({ window }) => {
-	test.fail(); // 已知偏差，见上方注释的解除条件
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 60_000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	const projectRow = window.locator(".conversation", { hasText: project.name }).first();

@@ -589,7 +589,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, []);
 
 	// ── 滚动所有权（子 hook：回底 / 顶部插入钉行 / 引擎跟底上报 / 发送置顶）──
-	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller } = useTimelineScrollOwnership({
+	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller, markUserInput } = useTimelineScrollOwnership({
 		ownerKey,
 		ownerKeyRef,
 		timelineRef,
@@ -787,6 +787,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// ResizeObserver、动画和程序化定位因此不能借 scrollTop 变化触发历史呈现。
 	const setUserScrollIntent = useCallback<SessionTimelineController["setUserScrollIntent"]>(
 		(intent, source) => {
+			// 真实滚轮/触摸：用户接管视口，立刻放弃浏览钉并进入 300ms 让路窗口。
+			// 否则「补页 + 用户滚动」同时发生时会互相拉扯，表现为「一滚就乱跳、看不到内容」。
+			if (source === "input") markUserInput();
 			if (userScrollIntentFrameRef.current !== undefined) {
 				window.cancelAnimationFrame(userScrollIntentFrameRef.current);
 				userScrollIntentFrameRef.current = undefined;
