@@ -15,7 +15,7 @@ import { shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPol
  * 是「滚动所有权 + 分页 + 跳转」的单一装配点，注入让依赖面在签名上可见，也让模块本身保持无状态可测。
  */
 export interface TimelineHistoryPagingPorts {
-	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number }) => Promise<SessionMessagePage>;
+	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number; beforeRank?: number }) => Promise<SessionMessagePage>;
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
@@ -229,7 +229,10 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				const earliestWindowMessage = messages[0];
 				const earliestWindowEntryId = earliestWindowMessage === undefined ? undefined : typeof earliestWindowMessage.meta?.entryId === "string" && earliestWindowMessage.meta.entryId.length > 0 ? earliestWindowMessage.meta.entryId : earliestWindowMessage.id;
 				const beforeEntryId = earliestWindowEntryId ?? diskPage?.nextBeforeEntryId;
-				const pageOptions = beforeEntryId === undefined ? undefined : { beforeEntryId };
+				// 按名次跳转时**不能**带 beforeEntryId：主进程的运行时缓存会优先按 entryId 解析，
+				// 把名次请求导到窗口附近那一段（实测传 before=1 却回第 32-50 轮）。
+				// 按名次跳转只传 beforeRank：before 会被运行时缓存按窗口理解，beforeEntryId 会被按窗口条解析。
+				const pageOptions = atRank !== undefined ? { beforeRank: atRank } : beforeEntryId === undefined ? undefined : { beforeEntryId };
 				void readRecordMessagePage(sessionId, before, pageSize, pageOptions)
 					.then((page: SessionMessagePage) => {
 						if (ownerKeyRef.current !== requestOwnerKey || getLatestLoad(sessionId) !== sequence) return;

@@ -6,4 +6,6 @@ export type SessionTurnPageOptions = {
 	afterEntryId?: string;
 	/** 跳表名次游标：下一段的起点下标，跳转后不会解析错 */
 	afterRank?: number;
+	/** 按名次取「读到第 N 条为止」的一页（目录跳转），绕过运行时缓存 */
+	beforeRank?: number;
 };

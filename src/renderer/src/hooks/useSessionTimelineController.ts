@@ -1008,7 +1008,10 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	return {
 		timelineRef,
 		/** 按会话内名次直接跳转（侧边栏输入第 N 条）：一次取页，不逐页逼近。 */
-		jumpToRank: (rank: number) => loadMoreMessages("button", rank),
+		// 目录第 N 条（0 起）对应的游标是「读到第 N+1 条为止」：before 是向上方向的游标，
+		// 语义是页底边界，不是页首下标。直接传 rank 会读到 [rank-3, rank) 那一段，
+		// 视口停在第 32 轮而不是第 1 轮（实测）。
+		jumpToRank: (rank: number) => loadMoreMessages("button", Math.max(1, Math.floor(rank) + 1)),
 		messages,
 		visibleMessages: diskPage ? messages : visibleMessages,
 		totalMessageCount: diskPage ? diskPage.total : combinedMessages.length,

@@ -28,19 +28,21 @@ function parseSessionPageSize(value: unknown): number | undefined {
 	return value;
 }
 
-function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number } | undefined {
+function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number; beforeRank?: number } | undefined {
 	if (value === undefined) return undefined;
-	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "afterRank")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "afterRank" && key !== "beforeRank")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.beforeEntryId !== undefined && (typeof value.beforeEntryId !== "string" || !value.beforeEntryId.trim() || value.beforeEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (typeof value.afterEntryId !== "string" || !value.afterEntryId.trim() || value.afterEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.includeBeforeEntry !== undefined && typeof value.includeBeforeEntry !== "boolean") throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterRank !== undefined && (typeof value.afterRank !== "number" || !Number.isInteger(value.afterRank) || value.afterRank < 0)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (value.beforeRank !== undefined && (typeof value.beforeRank !== "number" || !Number.isInteger(value.beforeRank) || value.beforeRank < 0)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if ((value.afterEntryId !== undefined || value.afterRank !== undefined) && (value.beforeEntryId !== undefined || value.includeBeforeEntry === true)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	return {
 		...(typeof value.beforeEntryId === "string" ? { beforeEntryId: value.beforeEntryId } : {}),
 		...(value.includeBeforeEntry === true ? { includeBeforeEntry: true } : {}),
 		...(typeof value.afterEntryId === "string" ? { afterEntryId: value.afterEntryId } : {}),
 		...(typeof value.afterRank === "number" ? { afterRank: value.afterRank } : {}),
+		...(typeof value.beforeRank === "number" ? { beforeRank: value.beforeRank } : {}),
 	};
 }
 
@@ -338,7 +340,8 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 未命中（缓存未覆盖/非活跃会话）回退 SessionHistoryReader 读文件。
 			// 注意：缓存按 transient agentId 键控，必须经 coordinator 把稳定 sessionId
 			// 解析成当前运行时 agentId；解析不到（非活跃/终端绑定）直接走文件路径。
-			if ((options?.beforeEntryId || typeof before === "number") && !options?.includeBeforeEntry && !options?.afterEntryId) {
+			// beforeRank：目录按名次取页。运行时缓存按窗口/entryId 解析，会把名次导到窗口附近（实测 before=1 回第 32-50 轮），所以名次请求直接走文件。
+			if ((options?.beforeEntryId || typeof before === "number") && options?.beforeRank === undefined && !options?.includeBeforeEntry && !options?.afterEntryId) {
 				const target = sessionRuntimeCoordinator.getTarget(sessionId);
 				if (target) {
 					const cached = await agentManager

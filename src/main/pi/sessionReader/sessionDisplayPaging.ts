@@ -5,6 +5,7 @@ import type { SessionDisplayReadOptions } from "./sessionEntryParsing";
 import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryIds } from "./sessionMessageProjection";
 import { boundTurnWindowStart, clampTurnWindowStart, collectTurnStartIndices, resolveTurnPageBefore } from "./sessionTurnWindow";
 import { SkipListIndex } from "../../../shared/indexing/skipList";
+import { SessionPageCache } from "./sessionPageCache";
 import { sessionPositionIndexes } from "../../indexing/sessionPositionIndex";
 /**
  * 从位置跳表取 [start, end) 这一段条目。
@@ -96,7 +97,9 @@ export class SessionDisplayPaging {
 	 * 并暂存（键含文件版本/游标/页大小，pi 追加消息后自动失效），用户继续上滚时
 	 * 命中缓存免磁盘 IO。只在「上一页已返回且还有下一页」时预取一页，不连锁递归。
 	 */
-	private readonly prefetchCache = new Map<string, SessionMessagePage>();
+	// 预取页缓存：进程内 Redis（ioredis-mock），LRU 由 ZSET 使用序维护。
+	// 原来是 Map + 手工 trim，淘汰与刷新要自己维护两处，容易和读路径走岔。
+	private readonly prefetchCache = new SessionPageCache({ capacity: 6 });
 
 	/** 稳定的卡片 id 表示原始消息之间的边界，不占消息索引位置。 */
 	private resolveMessageBoundary(index: SessionDisplayIndex, id: string, after: boolean): number | undefined {
@@ -369,7 +372,8 @@ export class SessionDisplayPaging {
 		// 数值游标 before 是**跳表名次**，它就是权威：给定后不再用 entryId 二次解析。
 		// 过去 entryId 优先，跳转后 entryId 与当前窗口不同源、解析失败会退回文件头，
 		// 表现为「向上滚一层从第 493 轮跳到第 18 轮」（实测 bug组0 真实会话）。
-		const numericBefore = typeof before === "number" && Number.isFinite(before) ? Math.max(0, Math.min(total, Math.floor(before))) : undefined;
+		const rankBefore = typeof options?.beforeRank === "number" ? Math.max(1, Math.min(total, Math.floor(options.beforeRank))) : undefined;
+		const numericBefore = rankBefore ?? (typeof before === "number" && Number.isFinite(before) ? Math.max(0, Math.min(total, Math.floor(before))) : undefined);
 		const boundedBefore = jumpTurnEnd ?? (numericBefore !== undefined ? numericBefore : beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById));
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。
 		if (boundedBefore === null) {
@@ -380,13 +384,9 @@ export class SessionDisplayPaging {
 		const entryRendererTypes = options?.entryRendererTypes ?? [];
 		const prefetchKey = this.buildPrefetchKey(sessionPath, index, boundedBefore, boundedTurnCount, entryRendererTypes);
 		if (prefetchKey) {
-			const cached = this.prefetchCache.get(prefetchKey);
-			if (cached) {
-				// LRU 刷新：先删后插保持 Map 迭代序 = 最近使用序。
-				this.prefetchCache.delete(prefetchKey);
-				this.prefetchCache.set(prefetchKey, cached);
-				return cached;
-			}
+			const cached = await this.prefetchCache.get(prefetchKey);
+			// 命中即刷新使用序，由缓存内部维护。
+			if (cached) return cached;
 		}
 
 		const page = await this.readTurnPageCore(index, agentId, boundedBefore, boundedTurnCount, entryRendererTypes);
@@ -465,25 +465,18 @@ export class SessionDisplayPaging {
 	 * 并存入 LRU（上限 PREFETCH_CACHE_LIMIT 页）。失败静默——预取是优化不是功能。
 	 * 只预取一页不连锁（下一页到达时不再次触发预取），避免无限递归读盘。
 	 */
-	private enqueuePrefetch(page: SessionMessagePage, sessionPath: string, index: SessionDisplayIndex, turnCount: number, entryRendererTypes: readonly string[]): void {
+	private async enqueuePrefetch(page: SessionMessagePage, sessionPath: string, index: SessionDisplayIndex, turnCount: number, entryRendererTypes: readonly string[]): Promise<void> {
 		if (page.nextBefore === null || page.nextBefore <= 0) return;
 		const nextKey = this.buildPrefetchKey(sessionPath, index, page.nextBefore, turnCount, entryRendererTypes);
-		if (!nextKey || this.prefetchCache.has(nextKey)) return;
+		if (!nextKey || (await this.prefetchCache.has(nextKey))) return;
 		// 后台读，不阻塞当前请求；单错不传播（预取失败下次点击仍可正常读盘）。
 		// 走 readTurnPageCore 而不是公共分页方法：预取不再触发预取（无连锁递归）。
 		void this.readTurnPageCore(index, "_prefetch", page.nextBefore, turnCount, entryRendererTypes)
-			.then((nextPage) => {
-				this.prefetchCache.delete(nextKey);
-				this.prefetchCache.set(nextKey, nextPage);
-				this.trimPrefetchCache();
+			.then(async (nextPage) => {
+				await this.prefetchCache.set(nextKey, nextPage);
 			})
 			.catch(() => undefined);
 	}
 
 	/** 预取缓存 LRU 裁剪：超出上限丢最旧（Map 迭代序 = 插入序）。 */
-	private trimPrefetchCache(): void {
-		while (this.prefetchCache.size > SessionDisplayPaging.PREFETCH_CACHE_LIMIT) {
-			this.prefetchCache.delete(this.prefetchCache.keys().next().value!);
-		}
-	}
 }
