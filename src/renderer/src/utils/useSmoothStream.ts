@@ -91,6 +91,8 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 
 	// 待显示字符队列（已按 grapheme 切开）
 	const chunkQueueRef = useRef<string[]>([]);
+	// 读游标避免每帧 splice 搬移整个未读尾部；定期压缩以释放已消费的引用。
+	const chunkQueueHeadRef = useRef(0);
 	// rAF ID
 	const rafRef = useRef<number | null>(null);
 	// 已提交给 UI 的文本
@@ -137,6 +139,7 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 		// 不做逐字动画、不建队列。既能看到进度，又不让 delta 驱动整栏逐帧重排。
 		if (background) {
 			chunkQueueRef.current = [];
+			chunkQueueHeadRef.current = 0;
 			prevContentRef.current = newContent;
 			displayedRef.current = newContent;
 			lastChunkAtRef.current = performance.now();
@@ -164,10 +167,12 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 		} else if (change.kind === "rewind") {
 			// 权威文本真回退：钳到更短前缀，不清已显示的无关尾巴以外的字。
 			chunkQueueRef.current = [];
+			chunkQueueHeadRef.current = 0;
 			displayedRef.current = change.text;
 			setDisplayedContent(change.text);
 		} else if (change.kind === "replace") {
 			chunkQueueRef.current = [];
+			chunkQueueHeadRef.current = 0;
 			displayedRef.current = change.text;
 			setDisplayedContent(change.text);
 		} else if (change.kind === "ignore") {
@@ -192,6 +197,7 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 			rafRef.current = null;
 		}
 		chunkQueueRef.current = [];
+		chunkQueueHeadRef.current = 0;
 		displayedRef.current = content;
 		prevContentRef.current = content;
 		setDisplayedContent(content);
@@ -206,6 +212,7 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 		if (disabled || paused) return;
 		const latest = contentRef.current;
 		chunkQueueRef.current = [];
+		chunkQueueHeadRef.current = 0;
 		prevContentRef.current = latest;
 		displayedRef.current = latest;
 		lastChunkAtRef.current = performance.now();
@@ -222,7 +229,9 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 				return;
 			}
 			const queue = chunkQueueRef.current;
-			if (queue.length === 0) {
+			const head = chunkQueueHeadRef.current;
+			const remaining = queue.length - head;
+			if (remaining === 0) {
 				if (streamDoneRef.current) {
 					// 队列空 + 流已结束：与权威文本对齐后停帧
 					if (displayedRef.current !== prevContentRef.current) {
@@ -256,12 +265,22 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 			// （否则队列越积越长，显示永远滞后）
 			const divisor = streamDoneRef.current ? drainDivisor : streamingDivisor;
 			const maxStep = streamDoneRef.current ? maxDrainStepPerFrame : effectiveMaxStepPerFrame;
-			const count = Math.min(Math.max(1, Math.floor(queue.length / divisor)), maxStep);
-			const chars = queue.splice(0, count);
+			const count = Math.min(Math.max(1, Math.floor(remaining / divisor)), maxStep);
+			const chars = queue.slice(head, head + Math.max(0, count));
+			const nextHead = head + chars.length;
+			chunkQueueHeadRef.current = nextHead;
+			if (nextHead === queue.length) {
+				chunkQueueRef.current = [];
+				chunkQueueHeadRef.current = 0;
+			} else if (nextHead >= 4096 && nextHead * 2 >= queue.length) {
+				// 消费过半才压缩，尾部搬移总量摊销为线性；不裁剪任何未显示内容。
+				chunkQueueRef.current = queue.slice(nextHead);
+				chunkQueueHeadRef.current = 0;
+			}
 			displayedRef.current += chars.join("");
 			setDisplayedContent(displayedRef.current);
 
-			if (queue.length > 0 || !streamDoneRef.current) {
+			if (nextHead < queue.length || !streamDoneRef.current) {
 				rafRef.current = requestAnimationFrame(renderLoop);
 			} else {
 				// 队列空 + 流已结束：与权威文本对齐后停帧
