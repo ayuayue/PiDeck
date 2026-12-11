@@ -16,7 +16,12 @@ const path = require("path");
 		await win.waitForTimeout(2000);
 	}
 	const convs = await win.evaluate(() => Array.from(document.querySelectorAll(".conversation")).map((el, i) => ({ i, name: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 10) })));
-	const t = convs.find((c) => c.name.includes("bug组0"));
+	const t = convs.find((c) => c.name.includes("bug组0")) ?? convs.find((c) => /\d/.test(c.name)) ?? convs[0];
+	if (!t) {
+		console.log("[T] no conversation");
+		await app.close();
+		return;
+	}
 	await win.locator(".conversation").nth(t.i).click();
 	await win.waitForTimeout(12000);
 	const tl = win.locator(".message-timeline").first();
