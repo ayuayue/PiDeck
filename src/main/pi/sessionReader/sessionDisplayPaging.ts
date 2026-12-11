@@ -91,7 +91,19 @@ export class SessionDisplayPaging {
 		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, { start, end, isTailWindow: end >= total, entryRendererTypes });
 		const projected = this.host.cards.applyCustomMessageCards(messages, cards, entries, start, index.hasCompaction ? this.host.cards.resolveCompactionInsertOffset(index) : undefined);
 		const nextAfterEntryId = end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
-		return { messages: applySessionContextEdits(projected, index.contextEdits), total, nextBefore: start > 0 ? start : null, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+		// 给分页消息打上会话内序号：渲染层合并「历史段 + 窗口段」时要用序号区间判断两段是否相接，
+		// 之前只有内存消息（AgentMessageProjector）带 _piDeckMsgSeq，磁盘分页出来的没有，
+		// 于是渲染层只能退回「身份集合有没有交集」来猜缺口——实测 487 轮会话因此看不出
+		// 09:54 到 13:43 之间缺了近 4 小时（用户报「轮次不连续」）。
+		// 位置本来就在跳表索引里（activeMessagePositionById），这里直接复用，不新增结构。
+		const withSequence = applySessionContextEdits(projected, index.contextEdits).map((message) => {
+			const key = index.activeMessagePositionById.get("m:" + message.id);
+			const entryId = typeof message.meta?.entryId === "string" ? message.meta.entryId : undefined;
+			const position = key ?? (entryId ? index.activeMessagePositionById.get("e:" + entryId) : undefined);
+			if (position === undefined) return message;
+			return { ...message, meta: { ...message.meta, _piDeckMsgSeq: position } };
+		});
+		return { messages: withSequence, total, nextBefore: start > 0 ? start : null, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 	}
 
 	constructor(private readonly host: SessionDisplayPagingHost) {}

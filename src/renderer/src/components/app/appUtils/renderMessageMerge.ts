@@ -261,7 +261,10 @@ function sequenceRangeOf(items: readonly RenderMessage[]): { min: number; max: n
 	let min = Number.POSITIVE_INFINITY;
 	let max = Number.NEGATIVE_INFINITY;
 	for (const item of items) {
-		for (const message of itemMessages(item)) {
+		if (item.kind === "gap") continue;
+		// agent-run 里是 run 内的子条目，其余 kind 本身就是一条子条目。
+		const parts = item.kind === "agent-run" ? item.items : [item];
+		for (const message of parts.flatMap((part) => itemMessages(part))) {
 			const seq = messageSequence(message);
 			if (seq === undefined) continue;
 			if (seq < min) min = seq;
