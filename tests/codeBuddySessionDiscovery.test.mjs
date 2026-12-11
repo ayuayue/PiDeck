@@ -39,6 +39,22 @@ test("CodeBuddy metadata finds root and descendant histories, rejecting slug col
 	assert.ok(found.every((entry) => !Object.hasOwn(entry, "preview") && !Object.hasOwn(entry, "messages")));
 });
 
+test("CodeBuddy Windows verbatim cwd metadata matches canonical directory slugs without admitting siblings", async (t) => {
+	const { root, file } = await fixture(t);
+	for (const [canonical, verbatim] of [
+		["C:/Work/Repo", "\\\\?\\C:\\Work\\Repo"],
+		["//server/share/Repo", "\\\\?\\UNC\\server\\share\\Repo"],
+	]) {
+		await file("verbatim", verbatim, { directory: getFamilyProjectDir(root, canonical) });
+		await file("sibling", `${canonical}-other`);
+		const accept = (cwd) => isAcpCwdInsideProject(canonical, cwd);
+		for (const projectPath of [canonical, verbatim]) {
+			const found = await listCodeBuddySessionHeaders(root, projectPath, accept);
+			assert.deepEqual(Array.from(found, ({ sessionId }) => sessionId), ["verbatim"]);
+		}
+	}
+});
+
 test("CodeBuddy metadata skips incomplete or malformed envelopes and honours cancellation", async (t) => {
 	const { root, file } = await fixture(t);
 	await file("valid", project);

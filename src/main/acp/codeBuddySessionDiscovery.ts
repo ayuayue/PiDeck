@@ -48,7 +48,9 @@ async function openDirectory(path: string) {
 /** Older CodeBuddy ACP tools can load but cannot enumerate their default local store. */
 export async function listCodeBuddySessionHeaders(root: string, projectPath: string, acceptsCwd: (cwd: string) => boolean, signal?: AbortSignal): Promise<CodeBuddyHeader[]> {
 	const normalize = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
-	const slug = normalize(basename(getFamilyProjectDir(root, projectPath)));
+	// The CLI's directory slugs are canonical even when cwd metadata uses Windows verbatim paths.
+	const projectDirectory = (cwd: string) => getFamilyProjectDir(root, cwd.replace(/\\/g, "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\/(?=[a-z]:\/)/i, ""));
+	const slug = normalize(basename(projectDirectory(projectPath)));
 	const projects = await openDirectory(root);
 	if (!projects) return [];
 	const sessions = new Map<string, CodeBuddyHeader>();
@@ -79,7 +81,7 @@ export async function listCodeBuddySessionHeaders(root: string, projectPath: str
 			if (meta.type !== "session-meta" || meta.sessionId !== sessionId) continue;
 			for (const line of lines) {
 				const { sessionId: id, cwd, isSidechain } = parseEnvelope(line);
-				if (id !== sessionId || isSidechain === true || typeof cwd !== "string" || !acceptsCwd(cwd) || normalize(getFamilyProjectDir(root, cwd)) !== normalize(directory)) continue;
+				if (id !== sessionId || isSidechain === true || typeof cwd !== "string" || !acceptsCwd(cwd) || normalize(projectDirectory(cwd)) !== normalize(directory)) continue;
 				const createdAt = typeof meta.timestamp === "string" ? Date.parse(meta.timestamp) : meta.timestamp;
 				// 新标题可追加在尾部：复用同一 size 快照的 64KiB 尾窗，绝不为找名全量扫历史。
 				const tail = truncated ? await readLocalFileSuffix(filePath, HEAD_BYTES, size) : "";

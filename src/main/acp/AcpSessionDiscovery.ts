@@ -38,25 +38,24 @@ function record(value: unknown): Record<string, unknown> {
 export function acpSessionNamespace(tool: AcpToolConfig): string {
 	const isolated = `tool:${tool.id}`;
 	if (Object.keys(tool.env ?? {}).some((key) => /^(HOME|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR)$/i.test(key))) return isolated;
-	if (tool.protocol === "codex-app-server") return "codex";
 	const command = win32
 		.basename(tool.command)
 		.toLowerCase()
 		.replace(/\.(?:exe|cmd|bat|ps1)$/, "");
+	if (tool.protocol === "codex-app-server") {
+		return command === "codex" && tool.args.length === 1 && tool.args[0] === "app-server" && !process.env.CODEX_HOME ? "codex" : isolated;
+	}
 	const isCodeBuddy = (command === "codebuddy" && tool.args.length === 1 && tool.args[0] === "--acp") || (command === "npx" && tool.args.length === 3 && tool.args[0] === "-y" && /^@tencent-ai\/codebuddy-code(?:@[^\s]+)?$/.test(tool.args[1]) && tool.args[2] === "--acp");
 	if (isCodeBuddy) {
 		const customHome = Object.keys(tool.env ?? {}).some((key) => /^CODEBUDDY_(?:HOME|CONFIG_DIR)$/i.test(key)) || process.env.CODEBUDDY_HOME || process.env.CODEBUDDY_CONFIG_DIR;
 		return customHome ? isolated : "codebuddy";
 	}
-	const adapter =
-		command === "npx"
-			? tool.args
-					.find((arg) => /^@agentclientprotocol\/(?:codex-acp|claude-agent-acp)(?:@[^\s]+)?$/.test(arg))
-					?.split("/")[1]
-					?.split("@")[0]
-			: command;
-	if (adapter === "codex-acp") return "codex";
-	if (adapter === "claude-agent-acp") return "claude";
+	// Extra arguments or wrappers may redirect storage; only default invocations share import identities.
+	const adapter = command === "npx" && tool.args.length === 2 && tool.args[0] === "-y" && /^@agentclientprotocol\/(?:codex-acp|claude-agent-acp)(?:@[^\s]+)?$/.test(tool.args[1])
+		? tool.args[1].split("/")[1].split("@")[0]
+		: tool.args.length === 0 ? command : undefined;
+	if (adapter === "codex-acp" && !process.env.CODEX_HOME) return "codex";
+	if (adapter === "claude-agent-acp" && !process.env.CLAUDE_CONFIG_DIR) return "claude";
 	return isolated;
 }
 
