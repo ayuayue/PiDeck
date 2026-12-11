@@ -41,6 +41,7 @@ import { decideAcpTurnRetry, resolveAcpTurnRetrySettings, type AcpTurnRetrySetti
 import { failureMessage } from "../../shared/retry/transientFailure";
 import { pushStderrTail } from "./acpRuntimeDiagnostics";
 import { persistAcpArchive, readAcpMessagesBySessionId, readAcpMessagesWithArchive, restoreAcpArchivedSnapshot } from "./acpSessionMessages";
+import { compactAcpAgent } from "./acpCompactCommand";
 
 /** session/prompt 回合兑底超时：口径是「无进展静默上限」——回合内每有 session/update 或挂起审批
  *  就顺延截止（见 runtime.turnDeadlineRefresh），所以这里只约束「完全没动静」的时长。
@@ -126,12 +127,8 @@ type AcpManagerDeps = {
 
 export class AcpAgentManager implements SessionAgentGateway {
 	readonly backend = "acp" as const;
-	/**
-	 * 首版能力:仅 getCommands(available_commands_update 投影)。
-	 * fork/compact/exportHtml 等待 ACP 生态补齐对应方法后再开(能力门控是硬规则,
-	 * UI 按能力禁用,缺失项不得硬造等价物)。
-	 */
-	readonly capabilities: ReadonlySet<AgentGatewayCapability> = new Set<AgentGatewayCapability>(["getCommands"]);
+	/** ACP 没有标准 compact RPC；复用 CLI 原生 /compact 命令通过 session/prompt 执行。 */
+	readonly capabilities: ReadonlySet<AgentGatewayCapability> = new Set<AgentGatewayCapability>(["compact", "getCommands"]);
 
 	private readonly runtimes = new Map<string, AcpAgentRuntime>();
 	private readonly acpPolicy = new AcpSessionPolicy({ getTimeoutMs: () => this.deps.permissionTimeoutMs, getLogger: () => this.deps.logger, getRuntime: (id) => this.runtimes.get(id), emit: (channel, payload) => this.emit(channel, payload) });
@@ -265,9 +262,9 @@ export class AcpAgentManager implements SessionAgentGateway {
 		return { ...runtime.tab };
 	}
 
-	async compact(): Promise<AgentRuntimeState> {
-		// capabilities 不含 compact,UI 已禁用入口;此实现仅兑现接口契约。
-		throw new Error("ACP backend does not support compaction");
+	async compact(agentId: string, prompt?: string): Promise<AgentRuntimeState> {
+		const runtime = this.requireRuntime(agentId);
+		return compactAcpAgent({ runtime, commands: runtime.projection.commands, toolName: runtime.tool.name, prompt, send: (message) => this.sendPrompt({ agentId, message }), state: () => buildAgentRuntimeState(runtime), emit: () => this.emitRuntimeState(agentId) });
 	}
 
 	async prepareResendFromMessage(): Promise<{ text: string; images?: ChatMessage["images"] }> {
