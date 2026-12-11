@@ -1,11 +1,15 @@
-## v0.14.4 (2026-12-10)
+## v0.14.4 (2026-12-11)
 
 PiDeck 0.14.4 adds native Codex App Server sessions, improves ACP tasks and queued prompts, and fixes session reads, RPC event ordering and subagent status display.
 
 ### 🚀 New Features
 - **Native Codex App Server sessions** — configure an installed and authenticated Codex CLI as an ACP tool. Sessions support resume, model and reasoning-level selection, streaming, approvals and stop requests; PiDeck does not install the CLI or manage its credentials.
 
+- **Discover and resume native ACP sessions** — supported configured tools can list their existing sessions in the project sidebar and resume them through their original backend, without importing a second conversation copy.
+
 ### 🐛 Fixes
+- **Linked sessions inherit the parent session's model and reasoning level** — `start_session` inherits explicitly configured parent model and reasoning-level fields; absent parent fields still use the existing default fallback (#650).
+- **Local pi scheduled tasks activate the selected mode** — activate the selected plan/goal mode when running a task instead of leaving the mode selection unapplied (#704, fix merged via #705).
 - **Session-header repair preserves the original file** — write to a same-volume temporary file before replacement; interruptions and write failures leave the original intact and allow retry (#697).
 - **Pi RPC events retain input order** — small messages wait behind a large message that is still being parsed, so responses and turn-end events cannot overtake it (#701).
 - **Waiting for a subagent no longer appears as a new task** — `acp_delegate_wait` is no longer inferred as a dispatch, preventing an extra in-progress entry after completion (#694).
@@ -17,6 +21,8 @@ PiDeck 0.14.4 adds native Codex App Server sessions, improves ACP tasks and queu
 - **The pending prompt queue no longer stops at 10 items** — continue queuing until the session ends or the queue is cleared (#695).
 - **Google Antigravity steps populate the task list** — convert ACP `update_steps` into session todos (#696).
 - **More accurate startup activity** — distinguish agent startup, execution and waiting states to keep the UI aligned with the process.
+- **Pi compatibility and model catalog aligned with 1.9.1** — update the pi-ai catalog to 1,896 entries, add Google Interactions protocol selection and a Google AI Ultra OAuth preset, and align MCP codemode budget descriptions with the upstream semantics. Pi CLI remains separately installed and updated.
+- **Less unnecessary background work** — avoid idle microphone capture in voice settings, reduce redundant session-cache scans, and release stale virtual-list measurement references.
 
 ## v0.14.3 (2026-12-06)
 
