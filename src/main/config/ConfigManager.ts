@@ -51,7 +51,7 @@ const MODEL_ID_MAX_LENGTH = 256;
  * 若继续用 openai-completions 的形状发 /v1/models，用户看到的是 404 / TLS 类的误导性
  * 报错，而正确动作是「手填模型 ID」。
  */
-const NO_MODEL_LIST_APIS = new Set(["azure-openai-responses", "google-vertex", "bedrock-converse-stream", "pi-messages"]);
+const NO_MODEL_LIST_APIS = new Set(["azure-openai-responses", "google-vertex", "google-interactions", "bedrock-converse-stream", "pi-messages"]);
 
 /** 判断字符串是否含控制字符（换行/tab 等），防止配置被注入换行破坏 JSON 语义。 */
 function hasControlChar(value: string): boolean {
@@ -621,7 +621,7 @@ export class ConfigManager {
 	 * | Anthropic Messages | /v1/models | /models |
 	 * | Google Gemini | /v1beta/models | - |
 	 * | Mistral Conversations | /v1/models | /models |
-	 * | Azure / Vertex / Bedrock / Pi Messages | 无（调用方已提前拦截，见 NO_MODEL_LIST_APIS）| - |
+	 * | Azure / Vertex / Bedrock / Pi Messages / google-interactions（1.9.0 Google AI Ultra，只有 `/interactions:*`）| 无（调用方已提前拦截，见 NO_MODEL_LIST_APIS）| - |
 	 *
 	 * OpenAI 生态（Chat Completions / Responses / Codex / Mistral）统一通过
 	 * GET /v1/models 获取模型列表。

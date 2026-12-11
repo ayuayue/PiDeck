@@ -7,7 +7,7 @@ import test from "node:test";
  *
  * 为什么要有：预设是纯数据表，漏项/重复项都不会在运行时报错——漏了用户在网格里
  * 找不到 provider（只能手输名字），重复 value 会让 React key 撞车、点选行为混乱。
- * 这里锁定 0.86/0.86.1 新增的 provider（radius / meta）与全表 value 唯一。
+ * 这里锁定 0.86/0.86.1 新增的 provider（radius / meta）、1.9.0 的 google-ai-ultra 与全表 value 唯一。
  *
  * 扫描使用空白容忍正则：预设条目允许被格式化成多行（AGENTS.md 的格式化约束）。
  */
@@ -36,6 +36,17 @@ test("预设列表覆盖 pi 0.86/0.86.1 新增 provider（radius / meta）", () 
 	const radius = presetBlock("radius");
 	assert.match(radius, /env:\s*"oauth"/, "Radius 没有 API key 环境变量，env 列标 oauth");
 	assert.match(radius, /url:\s*"https:\/\/pi\.dev\/docs\/latest\/providers#radius"/, "Radius 需要指向 pi 文档的 Radius 章节");
+});
+
+/**
+ * pi 1.9.0 新增 google-ai-ultra（Google AI Ultra 订阅）：同样只有 OAuth（/login google-ai-ultra），
+ * 没有 API key 环境变量，因此按 radius 同形态（env 列标 oauth + 指向 pi 的订阅章节）。
+ * 拼错 provider 名会让 oauth 凭据挂不回这个 provider（auth.json 以 provider 名为键）。
+ */
+test("预设列表覆盖 pi 1.9.0 新增 provider（google-ai-ultra）", () => {
+	const ultra = presetBlock("google-ai-ultra");
+	assert.match(ultra, /env:\s*"oauth"/, "Google AI Ultra 没有 API key 环境变量，env 列标 oauth");
+	assert.match(ultra, /url:\s*"https:\/\/pi\.dev\/docs\/latest\/providers#google-ai-ultra-plan"/, "Google AI Ultra 需要指向 pi 文档的订阅章节");
 });
 
 /**

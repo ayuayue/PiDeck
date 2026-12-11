@@ -14,7 +14,7 @@ export type McpServerTransport = "stdio" | "http";
 /**
  * pi 0.99.2 内置 MCP 的工具暴露方式（exposure 取值）：
  * - codemode：仅 codemode 脚本可调用（默认）；0.99.2 起不进工具描述，
- *   由系统的 mcp_servers 提示词段告知存在，脚本用 searchTools/describeNamespace 发现
+ *   1.9.0 起在 codemode 系统提示词段只列命名空间，脚本用 api()/searchTools/describeNamespace 发现
  * - deferred：模型经 tool_search 加载后直接调用
  * - direct：像普通工具一样直接声明给模型（首轮会等待这类服务器连接）
  * - hidden：注册但模型不可见（仅手动/调试用途）

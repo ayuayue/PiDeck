@@ -110,9 +110,10 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 // pi provider 的 api 字段必须使用官方 registry 名称；openai-completions 实际对应 Chat Completions。
 // 不再把历史别名 openai-chat-completions 作为预设暴露，避免测试通过但 pi 会话启动失败。
-// 列表对齐 pi 1.0.4 pi-ai 的 BUILTIN_APIS（不含 image/classifier 专用协议：那些不是聊天协议，
-// 混进下拉会让用户给聊天 provider 选到不能聊天的协议）。
-export const PROVIDER_API_OPTIONS = ["openai-completions", "openai-responses", "openai-codex-responses", "azure-openai-responses", "anthropic-messages", "google-generative-ai", "google-vertex", "mistral-conversations", "bedrock-converse-stream", "pi-messages"];
+// 列表对齐 pi 1.9.1 pi-ai 的 BUILTIN_APIS（不含 image/classifier 专用协议：那些不是聊天协议，
+// 混进下拉会让用户给聊天 provider 选到不能聊天的协议）。google-interactions 是 1.9.0 新增的
+// 聊天协议（Google AI Ultra 订阅用它走 `/interactions`，baseUrl 带 /v1beta，与 google-generative-ai 同策略）。
+export const PROVIDER_API_OPTIONS = ["openai-completions", "openai-responses", "openai-codex-responses", "azure-openai-responses", "anthropic-messages", "google-generative-ai", "google-vertex", "google-interactions", "mistral-conversations", "bedrock-converse-stream", "pi-messages"];
 
 /**
  * DSH（llm-pi-ai 适配器）只注册了三种协议（见 dsh 设置 schema 的 llm-pi-ai.api 联合：
@@ -129,6 +130,7 @@ export const API_TYPE_LABELS: Record<string, string> = {
 	"anthropic-messages": "Anthropic Messages",
 	"google-generative-ai": "Google Generative AI",
 	"google-vertex": "Google Vertex AI",
+	"google-interactions": "Google Interactions",
 	"mistral-conversations": "Mistral Conversations",
 	"bedrock-converse-stream": "Amazon Bedrock Converse",
 	"pi-messages": "Pi Messages",
@@ -142,6 +144,7 @@ const API_TYPE_DESCRIPTION_KEYS: Record<string, TranslationKey> = {
 	"anthropic-messages": "config.apiTypeDescription.anthropicMessages",
 	"google-generative-ai": "config.apiTypeDescription.googleGenerativeAi",
 	"google-vertex": "config.apiTypeDescription.googleVertex",
+	"google-interactions": "config.apiTypeDescription.googleInteractions",
 	"mistral-conversations": "config.apiTypeDescription.mistralConversations",
 	"bedrock-converse-stream": "config.apiTypeDescription.bedrockConverseStream",
 	"pi-messages": "config.apiTypeDescription.piMessages",
