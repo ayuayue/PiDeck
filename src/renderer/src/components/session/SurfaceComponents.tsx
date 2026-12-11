@@ -861,6 +861,10 @@ export const UserBubble = memo(function UserBubble(props: {
 			ref={rowRef}
 			className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}${props.topFresh ? " user-turn--top-fresh motion-safe:animate-[top-enter_280ms_var(--ease-out-quint)_both]" : ""}`}
 			data-message-id={message.id}
+			// 会话内**消息位置**（来自跳表位置索引 activeMessagePositionById）。
+			// 注意：它是消息序号，不是轮次序——相邻两条 user-turn 的差 = 中间夹的回答/工具消息数，
+			// 所以「差 3~21」是正常的，不能据此判断轮次断档；要判轮次得看轮次序号。
+			data-msg-seq={typeof (message.meta as { _piDeckMsgSeq?: unknown } | undefined)?._piDeckMsgSeq === "number" ? (message.meta as { _piDeckMsgSeq: number })._piDeckMsgSeq : undefined}
 		>
 			{message.images && message.images.length > 0 && (
 				<div className="mb-2 flex max-w-[min(82%,64ch)] flex-wrap justify-end gap-2">

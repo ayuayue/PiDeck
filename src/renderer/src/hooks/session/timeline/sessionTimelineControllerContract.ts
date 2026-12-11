@@ -37,6 +37,9 @@ export type SessionTimelineController = {
 	 * 净残差稳定 40-41px / 72px。
 	 */
 	shouldSkipViewportAnchorCorrection: () => boolean;
+	/** 加载事务期间锁住视口（记忆行位置，每帧对齐），结束再解锁。 */
+	lockViewport: () => void;
+	unlockViewport: () => void;
 	/**
 	 * 顶部插入（扩窗/翻页）后钉住当前视口：走引擎 restoreAt（定位 + 解锁 + ignoreScrollToTop）。
 	 * 引擎未挂上时回退原生 scrollTop。

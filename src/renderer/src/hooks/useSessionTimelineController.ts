@@ -589,7 +589,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, []);
 
 	// ── 滚动所有权（子 hook：回底 / 顶部插入钉行 / 引擎跟底上报 / 发送置顶）──
-	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller, markUserInput } = useTimelineScrollOwnership({
+	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller, markUserInput, lockViewport, unlockViewport } = useTimelineScrollOwnership({
 		ownerKey,
 		ownerKeyRef,
 		timelineRef,
@@ -863,6 +863,14 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		[captureBrowsePin, controllerEnabled, escapeAutoScroll, expandWindowBatched, hasEarlierPages, isLoadingMessagePage, loadMoreError, loadMoreMessages, loadNewerMessages, diskPage?.nextAfterEntryId, runtimeHistory?.nextAfterEntryId, ownerKey],
 	);
 
+	// 加载事务锁视口：加载开始锁住（记下正在看的那一行），结束解锁。
+	// 加载会分多帧插入/测量，靠「漂移超阈值才补」总能看到跳；锁住后每帧对齐，视角不动。
+	useLayoutEffect(() => {
+		if (!controllerEnabled) return;
+		if (isLoadingMessagePage) lockViewport();
+		else unlockViewport();
+	}, [controllerEnabled, isLoadingMessagePage, lockViewport, unlockViewport]);
+
 	// 自动补页、重试和本地扩窗使用同一份可见行锚点，在绘制前保持位置。
 	useLayoutEffect(() => {
 		if (controllerEnabled) pinBrowseRow();
@@ -1021,6 +1029,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		},
 		markProgrammaticScroll,
 		shouldSkipViewportAnchorCorrection: () => !autoScrollRef.current,
+		lockViewport,
+		unlockViewport,
 		pinViewportAfterPrepend,
 		pinBrowseRow,
 		notifyGeometryChange,

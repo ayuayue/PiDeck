@@ -68,6 +68,9 @@ export interface TimelineScrollOwnership {
 	 */
 	notifyGeometryChange: () => void;
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
+	/** 加载事务期间锁住视口：记下读者正在看的那一行，每帧无条件对齐回去，结束再解锁。 */
+	lockViewport: () => void;
+	unlockViewport: () => void;
 	/**
 	 * 「用户刚接管了视口」（键盘输入 / 主动滚动）：记下时刻，并放弃当前钉行——
 	 * 旧钉行不再代表他在读哪一行，留着会让下一次补偿把他拉回去。
@@ -206,6 +209,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * 上方插入内容会把它整体推走。每帧更新，没有上一帧时是 null。
 	 */
 	const pinRowDocTopRef = useRef<number | null>(null);
+	/**
+	 * 加载事务期间锁住视口：记下读者正在看的那一行和它相对视口的位置，
+	 * 每帧无条件把它对齐回去。加载会分多帧插入/测量，靠「漂移超阈值才补」永远会看到跳；
+	 * 锁定后视角不动，等到加载结束再解锁（用户报「一加载页面就乱跳」）。
+	 */
+	const viewportLockRef = useRef<{ messageId: string; expectTop: number } | null>(null);
 	/** 最近一次真实 wheel/touch 输入的时间：用户自己在滚时，任何位置补偿都要让路。
 	 *  否则「加载中 + 用户滚动」同时发生，补偿会把人拽回去——实测就是「一滚动界面乱跳，看不到内容」。 */
 	const lastUserInputAtRef = useRef(0);
@@ -228,6 +237,24 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 贴底（autoScroll）与 skip 本来就不该补偿，清标记正是结算这件事的写法。
 		const expanding = expandInsertedRef.current;
 		expandInsertedRef.current = false;
+		{
+			// 加载事务锁：无条件把读者正在看的那一行对齐回原位，然后结束这一帧。
+			const lock = viewportLockRef.current;
+			const tl = timelineRef.current;
+			if (lock && tl) {
+				const current = measurePinnedRowTop(tl, lock.messageId);
+				if (current !== null && Math.abs(current - lock.expectTop) > 0.5) {
+					pinViewportAfterPrepend(tl.scrollTop + (current - lock.expectTop));
+				} else if (current === null) {
+					// 钉住的行被虚拟器回收：退回按容器高度差对齐。
+					const previous = pinFallbackHeightRef.current;
+					const next = tl.scrollHeight;
+					if (previous > 0 && Math.abs(next - previous) > 0.5) pinViewportAfterPrepend(tl.scrollTop + (next - previous));
+					pinFallbackHeightRef.current = next;
+				}
+				return;
+			}
+		}
 		// 用户刚动过滚轮/触摸（300ms 内）：这时屏幕上发生的是他自己在滚，任何补偿都会变成「乱跳」。
 		if (performance.now() - lastUserInputAtRef.current < 300) return;
 		{
@@ -478,5 +505,16 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		// 渲染窗口被裁回 6 轮 → scrollHeight 从 4652 崩到 841（整屏空白），随后又扩回来，
 		// 滑动条因此反复变长变短、界面乱跳。让路只靠时间戳，钉行保留。
 	}, []);
-	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller, markUserInput };
+	const lockViewport = useCallback(() => {
+		const tl = timelineRef.current;
+		const pin = browsePinRef.current;
+		if (!tl) return;
+		const target = pin ?? findBrowsePin(tl, readVisibleRowsRef.current());
+		if (!target) return;
+		viewportLockRef.current = { messageId: target.messageId, expectTop: target.expectedViewportTop };
+	}, []);
+	const unlockViewport = useCallback(() => {
+		viewportLockRef.current = null;
+	}, []);
+	return { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, markViewportInsert, notifyGeometryChange, setAutoScrollFromScroller, markUserInput, lockViewport, unlockViewport };
 }
