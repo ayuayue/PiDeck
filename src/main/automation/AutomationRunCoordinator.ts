@@ -20,6 +20,13 @@ import type { AutomationStore } from "./AutomationStore";
 
 const RUNTIME_METRIC_THROTTLE_MS = 1_000;
 
+function buildAutomationAgentMessage(task: AutomationTask): string {
+	const instruction = `[Automation: ${task.name}] Please complete this task autonomously without waiting for follow-up inputs.`;
+	const { message, agentMessage } = buildComposerPromptSubmission(task.prompt, task.mode ?? "normal");
+	// pi 扩展从首字符识别模式标记。普通提示词和斜线命令沿用宿主指令在前的格式。
+	return agentMessage ? `${agentMessage}\n\n${instruction}` : `${instruction}\n\n${message}`;
+}
+
 type ActiveRunTracker = {
 	runId: string;
 	taskId: string;
@@ -329,35 +336,13 @@ export class AutomationRunCoordinator {
 
 		const requestId = randomUUID();
 		try {
-			// message 是用户可见原文（会话气泡），agentMessage 是实际发给 pi 的载荷。
-			// AgentManager.sendPrompt 里 agentMessage 非空时会**整体替换** message，
-			// 所以宿主指令必须与任务提示词拼接，不能只放指令——否则定时任务的提示词
-			// 会被整个丢掉，AI 只看到任务名和一句「请自主完成」而无从下手。
-			// 与飞书（FeishuBridge）和 index.ts 的 agentInstruction 拼接写法保持一致。
-			const agentInstruction = `[Automation: ${task.name}] Please complete this task autonomously without waiting for follow-up inputs.`;
-
-			// 工作模式复用渲染层发送链路的同一个纯函数，产出 plan/goal 的隐藏标记，
-			// 不在主进程复刻第二套标记格式（标记由 pi-deck-plan-mode / pi-deck-goal-mode
-			// 内置扩展在 pi 的 input 事件里识别）。normal 时该函数原样返回 message。
-			const mode = task.mode ?? "normal";
-			const submission = buildComposerPromptSubmission(task.prompt, mode);
-			// DSH 显式拒绝 agentMessage（DshAgentManager.sendPrompt →
-			// session.sendDshUnsupportedPayload），且宿主指令/模式标记都是 pi 扩展，
-			// DSH 无等价物——DSH 任务直接发任务提示词原文（时间线即所见）。
-			const isDsh = task.backend === "dsh";
-
 			const result = await this.sessionRuntimeCoordinator.send({
 				sessionId,
 				requestId,
 				message: task.prompt,
 				description: `Automation: ${task.name}`,
-				// 顺序即优先级：宿主指令置顶（模式标记不能在首行，否则被指令挡住），
-				// 其次是对应模式的隐藏载荷，最后是任务提示词原文。
-				...(isDsh
-					? {}
-					: {
-							agentMessage: `${agentInstruction}\n\n${submission.agentMessage ?? submission.message}`,
-						}),
+				// DSH 只接受用户原文。
+				...(task.backend === "dsh" ? {} : { agentMessage: buildAutomationAgentMessage(task) }),
 			});
 
 			if (this.disposed) return;
