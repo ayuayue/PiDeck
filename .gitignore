@@ -147,3 +147,4 @@ docs-site/guide/host-plugins.md
 # impeccable（设计审阅工具）的产物：critique 里是本机绝对路径与用户名，design.json 是生成快照
 .impeccable/critique/
 .impeccable/design.json
+.alma-snapshots

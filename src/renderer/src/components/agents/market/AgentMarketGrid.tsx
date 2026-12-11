@@ -1,4 +1,6 @@
-import { Bot, Plus, SearchX } from "lucide-react";
+import { Plus } from "lucide-react";
+import KubaiBinoculars from "kubai-icons-react/icons/binoculars";
+import KubaiBot from "kubai-icons-react/icons/bot";
 import type { AgentProfile } from "../../../../../shared/types/agentProfile";
 import { useListReorder } from "../../../hooks/useListReorder";
 import { t } from "../../../i18n";
@@ -44,26 +46,22 @@ export function AgentMarketGrid({ agents, orderIds, totalCount, selectionDefault
 	const reorder = useListReorder({ keys: orderIds, visibleKeys: agents.map((agent) => agent.id), orientation: "grid", onReorder });
 
 	if (agents.length === 0) {
-		if (totalCount === 0) {
-			return (
-				<AsyncEmptyBlock
-					icon={Bot}
-					title={t("agentMarket.empty")}
-					description={t("agentMarket.emptyDesc")}
-					action={
+		const emptyMarket = totalCount === 0;
+		return (
+			<AsyncEmptyBlock
+				icon={emptyMarket ? KubaiBot : KubaiBinoculars}
+				iconClassName="mb-2 size-24 rounded-3xl border border-info/20 bg-linear-to-b from-info/15 to-info/5 text-info [&>svg]:size-16"
+				title={emptyMarket ? t("agentMarket.empty") : t("agentMarket.noResults")}
+				description={emptyMarket ? t("agentMarket.emptyDesc") : undefined}
+				action={
+					emptyMarket ? (
 						<Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={onCreate}>
 							<Plus className="size-3.5" aria-hidden="true" />
 							{t("agentMarket.create")}
 						</Button>
-					}
-				/>
-			);
-		}
-		return (
-			<div className="flex flex-col items-center justify-center gap-2 py-16 text-center">
-				<SearchX className="size-6 text-muted-foreground" aria-hidden="true" />
-				<p className="text-sm text-muted-foreground">{t("agentMarket.noResults")}</p>
-			</div>
+					) : undefined
+				}
+			/>
 		);
 	}
 

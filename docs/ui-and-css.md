@@ -8,7 +8,7 @@
 ## 基本约定
 
 - 新增 UI 复用 `src/renderer/src/components/ui-shadcn/` 共享原语；不用原生 `<select>`、不裸写 `<input>`。
-- 图标统一 `lucide-react`；品牌 Logo 用 `LogoMark`。
+- 普通图标默认使用 `lucide-react`，品牌 Logo 用 `LogoMark`。Kubai 试点限于智能体市场空态（机器人 / 望远镜，64px）。Kubai 均按单图标深路径导入，MIT 许可随 renderer 产物发布；扩大范围前先做实际尺寸与主题视觉回归。
 - 颜色/圆角/字号复用 `styles/` 语义 token，暗色模式自然适配。
 - 布局保持桌面工作台结构：左列表 / 中会话 / 右抽屉 / 底终端。
 - 跨组件状态只用 Jotai（`atoms/` 按域建 atom）；副作用放 hook，视图放 component；禁止引入第二种全局状态方案。
