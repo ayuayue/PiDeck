@@ -200,12 +200,17 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		(source: "scroll" | "button" | "backfill" = "scroll", atRank?: number) => {
 			const pageSize = resolveHistoryPageSize(source);
 			const requestOwnerKey = ownerKey;
-			if (diskPage) {
+			// atRank 单独放行：刚打开会话时 diskPage 可能还没建立（首屏走运行时历史），
+			// 但目录跳转必须能直接按名次取页，否则「输入第 1 条」永远没反应（实测 h 不变）。
+			if (atRank !== undefined || diskPage) {
 				// atRank：按跳表名次直接取页（侧边栏输入第 N 条的跳转）。逐页逼近远目标要补上百页，
 				// 名次一次到位；0 是合法目标（第 1 条），所以不能用 before<=0 拦。
-				const before = atRank ?? diskPage.nextBefore;
+				const before = atRank ?? diskPage?.nextBefore;
 				// 0 是文件头而不是「还有更早」：放过会发出一次空页请求，界面毫无变化。
-				if (!sessionId || typeof before !== "number" || (before <= 0 && atRank === undefined) || isLoadingMessagePage) return;
+				if (!sessionId || typeof before !== "number" || (before <= 0 && atRank === undefined) || isLoadingMessagePage) {
+					console.log("[loadMore] skip", { sessionId: Boolean(sessionId), before, atRank, loading: isLoadingMessagePage });
+					return;
+				}
 				const browseGeneration = historyBrowseGenerationRef.current;
 				const sequence = allocateLoadSequence();
 				trackLatestLoad(sessionId, sequence);
@@ -305,7 +310,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							setLoadMoreError(t("timeline.dshHostStopped"));
 							return;
 						}
-						if (prependHistoryPage({ sessionId, expectedRevision, before, page })) {
+						if (prependHistoryPage({ sessionId, expectedRevision, before, byPosition: atRank !== undefined, page })) {
 							reportPageInserted();
 							reportPageInserted();
 							// runtime history 页与 DOM 使用同一 3 轮 cohort；缓存命中和文件回退

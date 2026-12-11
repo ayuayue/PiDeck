@@ -36,11 +36,17 @@ export const prependSessionMessagePageAtom = atom(
 			sessionId: string;
 			before: number;
 			expectedRevision: number;
+			/** 按位置插入：目录跳转按名次取页，插入点由 before 决定，不要求与当前游标相等。 */
+			byPosition?: boolean;
 			page: SessionMessagePage;
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
-		if (!current || (current.source !== "disk" && current.source !== "remote") || current.revision !== input.expectedRevision || current.page?.nextBefore !== input.before) {
+		if (!current || (current.source !== "disk" && current.source !== "remote") || current.revision !== input.expectedRevision) {
+			return false;
+		}
+		// 连续翻页要求游标相等；按位置插入只要求同一代文件——否则「跳到第 1 条」永远被拒（实测 h 不变）。
+		if (!input.byPosition && current.page?.nextBefore !== input.before) {
 			return false;
 		}
 		const remotePage = current.source === "remote";
