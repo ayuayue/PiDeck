@@ -102,12 +102,14 @@ export const sessionSummariesByProjectIdAtomFamily = atomFamily((projectId: stri
 	atom((get) => {
 		const records = get(sessionRecordsAtom);
 		const ids = get(sessionIdsByProjectAtom)[projectId];
-		const projectRecords = (ids ?? []).map((sessionId) => records[sessionId]).filter((session): session is SessionRecord => Boolean(session));
 		const cached = summariesCacheByProject.get(projectId);
-		// 命中判据：顺序数组同一引用 + 每个记录对象同一引用（记录不可变，引用相同即内容相同）
-		if (cached && cached.ids === ids && cached.records.length === projectRecords.length && cached.records.every((record, index) => record === projectRecords[index])) {
+		const sessionIds = ids ?? [];
+		// 缓存命中时直接核验 id → record 引用，避免每次读取都 map/filter 分配临时数组。
+		// 记录为不可变对象；id 列表顺序及每个引用相同即摘要内容不变。
+		if (cached && cached.ids === ids && cached.records.length === sessionIds.length && cached.records.every((record, index) => record === records[sessionIds[index]])) {
 			return cached.result;
 		}
+		const projectRecords = sessionIds.map((sessionId) => records[sessionId]).filter((session): session is SessionRecord => Boolean(session));
 		const computed = projectRecords
 			.map(sessionRecordToSummaryCached)
 			.filter((session): session is SessionSummary => Boolean(session))
