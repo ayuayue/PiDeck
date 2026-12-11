@@ -131,6 +131,25 @@ function harness(t, cliOptions, depsExtra = {}) {
 
 const TOOL = { id: "gemini", name: "Gemini CLI", command: "gemini", args: ["--experimental-acp"], enabled: true };
 
+test("手动压缩通过 ACP session/prompt 执行 CLI 原生 /compact", async (t) => {
+	const { manager, createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+			if (frame.method === "session/new") return { sessionId: "sess-compact" };
+			if (frame.method === "session/prompt") return { stopReason: "end_turn" };
+			return {};
+		},
+	});
+	const tab = await createAgent();
+	assert.equal(manager.capabilities.has("compact"), true, "ACP exposes its implemented compact flow");
+	await manager.compact(tab.id, "keep recent decisions");
+	const prompt = lastProc().methodFrames("session/prompt")[0];
+	assert.equal(prompt.params.sessionId, "sess-compact");
+	assert.deepEqual(prompt.params.prompt, [{ type: "text", text: "/compact keep recent decisions" }]);
+	const state = await manager.getRuntimeState(tab.id);
+	assert.equal(state.isCompacting, undefined, "compacting state is cleared after command settlement");
+});
+
 test("总开关运行时判定:关闭时拒绝 spawn,打开后同一实例立即可用(不必重启应用)", async (t) => {
 	let enabled = false;
 	const { createAgent, spawnCalls, lastProc } = harness(
