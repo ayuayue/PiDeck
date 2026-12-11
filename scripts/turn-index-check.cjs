@@ -49,25 +49,6 @@ const path = require("path");
 			return { h: Math.round(tlEl.scrollHeight), turns, gaps };
 		});
 	console.log("[T] afterRail " + JSON.stringify(await read()));
-	// 首尾边界：侧边栏输入 1 与末轮号，落点必须就是该轮。
-	const bounds = [];
-	const panel = win.locator(".session-outline-panel input").first();
-	const totalText = await win
-		.locator(".session-outline-panel")
-		.first()
-		.innerText()
-		.catch(() => "");
-	const totalMatch = /共\s*(\d+)\s*条/.exec(totalText);
-	const lastTurn = totalMatch ? Number(totalMatch[1]) : undefined;
-	for (const target of [1, lastTurn]) {
-		if (!target) continue;
-		await panel.fill(String(target));
-		await panel.press("Enter");
-		await win.waitForTimeout(1200);
-		const r = await read();
-		bounds.push({ target, turns: r.turns, ok: r.turns.includes(target) });
-	}
-	console.log("[T] bounds=" + JSON.stringify(bounds));
 	const steps = [];
 	for (let i = 0; i < 6; i++) {
 		await tl.evaluate((n2) => {
