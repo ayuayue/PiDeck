@@ -245,6 +245,13 @@ export function filterAgentsForSidebarDisplay({
 	/** 过滤类别（来源 + DSH 后端）；DSH agent 按 backend 归属（source 恒为 pi）。 */
 	sources: ReadonlySet<SessionFilterPill> | null;
 }): AgentTab[] {
+	const childSessions = allSessions.filter((session) => session.parentSessionPath || session.codexThreadSource === "subagent");
+	const childIds = new Set(childSessions.map((session) => session.id));
+	const childByKey = new Map(childSessions.flatMap((session) => {
+		const key = getSummaryKey(session);
+		return key ? [[key, session] as const] : [];
+	}));
+	agents = agents.filter((agent) => !childIds.has(agent.deckSessionId ?? "") && !findSessionKeyForAgent(agent.sessionPath, childByKey));
 	if (sources === null) return agents;
 	const allSessionsByKey = new Map<string, SessionSummary>();
 	for (const session of allSessions) {
@@ -275,6 +282,9 @@ export function getProjectAgentSessionDisplay({
 	/** 排序模式（settings.sessionSortMode）；缺省维持历史「最近活跃」行为。 */
 	sortMode?: SessionSortModeId;
 }): ProjectAgentSessionDisplay {
+	// Child identity is metadata-owned, not conditional on the parent's visibility.
+	const childSessionIds = new Set(sessions.filter((session) => session.parentSessionPath || session.codexThreadSource === "subagent").map((session) => session.id));
+	agents = agents.filter((agent) => !agent.deckSessionId || !childSessionIds.has(agent.deckSessionId));
 	const runtimeBySessionId = new Map<string, AgentTab>();
 	for (const agent of agents) {
 		if (!agent.deckSessionId) continue;
@@ -289,13 +299,14 @@ export function getProjectAgentSessionDisplay({
 	const piSubagentsByParent = new Map<string, SessionSummary[]>();
 
 	const parentCandidateSessions = sessions.filter((session) => session.codexThreadSource !== "subagent");
-	const parentCodexIds = new Set(parentCandidateSessions.map(getCodexParentKey).filter(Boolean));
 	for (const session of sessions) {
 		// Codex 子会话：按 codexParentThreadId 分组
-		if (session.codexThreadSource === "subagent" && session.codexParentThreadId && parentCodexIds.has(session.codexParentThreadId)) {
-			const children = codexSubagentsByParent.get(session.codexParentThreadId) ?? [];
-			children.push(session);
-			codexSubagentsByParent.set(session.codexParentThreadId, children);
+		if (session.codexThreadSource === "subagent") {
+			if (session.codexParentThreadId) {
+				const children = codexSubagentsByParent.get(session.codexParentThreadId) ?? [];
+				children.push(session);
+				codexSubagentsByParent.set(session.codexParentThreadId, children);
+			}
 			continue;
 		}
 
@@ -370,21 +381,8 @@ export function getProjectAgentSessionDisplay({
 	}
 
 	// 子会话启动后也会产生 Agent，但它的唯一视觉入口仍应留在父会话下面。
-	// 仅当父条目确实可见时隐藏对应顶层 Agent；父会话缺失/被搜索过滤时仍允许孤儿 Agent 平铺，避免入口消失。
-	const nestedAgentSessionKeys = new Set<string>();
-	for (const [parentKey, subagents] of piSubagentsByParent) {
-		if (!sessionByKey.has(parentKey) && !agentBySessionKey.has(parentKey)) continue;
-		for (const subagent of subagents) {
-			const sessionKey = getSummaryKey(subagent);
-			if (sessionKey) nestedAgentSessionKeys.add(sessionKey);
-		}
-	}
-	for (const subagents of codexSubagentsByParent.values()) {
-		for (const subagent of subagents) {
-			const sessionKey = getSummaryKey(subagent);
-			if (sessionKey) nestedAgentSessionKeys.add(sessionKey);
-		}
-	}
+	// 父会话缺失或被过滤也不能把子代理运行时提升到顶层。
+	const nestedAgentSessionKeys = new Set(sessions.filter((session) => childSessionIds.has(session.id)).map(getSummaryKey).filter((key): key is string => Boolean(key)));
 
 	/** 根据父条目的 filePath（归一化）查找其 pi 原生子会话 */
 	const getPiSubagents = (parentFilePath?: string, environment: SessionEnvironment = "native"): SessionSummary[] => {
@@ -455,46 +453,6 @@ export function getProjectAgentSessionDisplay({
 			};
 		}),
 	];
-
-	// 孤儿恢复：父会话缺失（被删除/过滤/搜索排除）时，将子会话降级回顶层。
-	// 先收集已被嵌套展示的子会话路径，避免孤儿恢复与嵌套展示同时命中导致重复显示。
-	const nestedSubagentPaths = new Set<string>();
-	for (const child of children) {
-		for (const sa of child.piSubagents) {
-			nestedSubagentPaths.add(getSummaryKey(sa) ?? sa.filePath);
-		}
-		for (const sa of child.codexSubagents) {
-			nestedSubagentPaths.add(getSummaryKey(sa) ?? sa.filePath);
-		}
-	}
-
-	const visibleParentKeys = new Set<string>();
-	for (const child of children) {
-		if (child.type === "agent") {
-			const sessionPath = child.agent.sessionPath;
-			const key = findSessionKeyForAgent(sessionPath, sessionByKey) ?? getSessionKey(sessionPath, "native");
-			if (key) visibleParentKeys.add(key);
-		} else {
-			visibleParentKeys.add(getSummaryKey(child.session) ?? child.session.filePath);
-		}
-	}
-	for (const [parentKey, orphanSubagents] of piSubagentsByParent) {
-		if (!visibleParentKeys.has(parentKey) && orphanSubagents.length > 0) {
-			for (const orphan of orphanSubagents) {
-				const orphanKey = getSummaryKey(orphan) ?? orphan.filePath;
-				// 防御性去重：已嵌套展示，或已有同 sessionPath 的孤儿 Agent 顶层入口时，不再追加第二行。
-				if (nestedSubagentPaths.has(orphanKey) || visibleParentKeys.has(orphanKey)) continue;
-				children.push({
-					type: "session",
-					key: getSessionRowKey(orphan),
-					session: orphan,
-					sortAt: orphan.updatedAt,
-					codexSubagents: [],
-					piSubagents: [],
-				});
-			}
-		}
-	}
 
 	children.sort((left, right) => compareProjectChildren(left, right, pinnedSessionIds, sortMode));
 

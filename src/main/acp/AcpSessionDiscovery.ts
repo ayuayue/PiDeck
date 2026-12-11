@@ -5,6 +5,7 @@ import type { AcpSessionConnection } from "./AcpConnection";
 import { spawnAcpProcess, shutdownAcpProcess, type AcpProcessHostDeps } from "./AcpProcessHost";
 import { ACP_PROTOCOL_VERSION } from "./acpProtocol";
 import { listCodeBuddySessionHeaders } from "./codeBuddySessionDiscovery";
+import { listCodexSessionHeaders } from "./codexSessionDiscovery";
 
 export type DiscoveredAcpSession = {
 	namespace: string;
@@ -67,6 +68,11 @@ export function selectAcpDiscoveryTools(tools: readonly AcpToolConfig[]): AcpToo
 }
 
 export function isAcpCwdInsideProject(projectPath: string, cwd: string): boolean {
+	const normalizeVerbatim = (path: string) => path.replace(/\\/g, "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\/(?=[a-z]:\/)/i, "");
+	if (WINDOWS_ABSOLUTE.test(projectPath)) {
+		projectPath = normalizeVerbatim(projectPath);
+		cwd = normalizeVerbatim(cwd);
+	}
 	const windows = WINDOWS_ABSOLUTE.test(projectPath);
 	const paths = windows ? win32 : posix;
 	if (windows !== WINDOWS_ABSOLUTE.test(cwd) || !paths.isAbsolute(projectPath) || !paths.isAbsolute(cwd) || projectPath.includes("\0") || cwd.includes("\0")) return false;
@@ -126,6 +132,24 @@ export class AcpSessionDiscovery {
 			const namespaces = new Map(tools.map((tool) => [tool.id, acpSessionNamespace(tool)]));
 			const enabled = (toolId: string) => !this.stopped && config.isEnabled() && config.getTools().some((tool) => tool.id === toolId && tool.enabled);
 			for (const tool of selectAcpDiscoveryTools(tools)) {
+				if (!enabled(tool.id)) continue;
+				// Publish durable native identities before CLI listing: old adapters may lack
+				// session/list, and a failed handshake must not hide existing or newly written threads.
+				if (acpSessionNamespace(tool) === "codex" && !process.env.CODEX_HOME) {
+					const abort = new AbortController();
+					this.cancelActiveScan = (reason) => abort.abort(reason);
+					const timer = setTimeout(() => abort.abort(new Error("Native Codex metadata discovery timed out")), TOOL_TIMEOUT_MS);
+					try {
+						const headers = await listCodexSessionHeaders(join(homedir(), ".codex", "sessions"), (cwd) => isAcpCwdInsideProject(projectPath, cwd), abort.signal);
+						abort.signal.throwIfAborted();
+						if (headers.length && enabled(tool.id)) await onBatch(headers.map((header) => ({ ...header, namespace: "codex", toolId: tool.id })), namespaces);
+					} catch {
+						if (!this.stopped) this.deps.logger?.warn("acp", "Native Codex metadata discovery failed; continuing CLI listing", { toolId: tool.id });
+					} finally {
+						clearTimeout(timer);
+						this.cancelActiveScan = undefined;
+					}
+				}
 				if (!enabled(tool.id)) continue;
 				let found: DiscoveredAcpSession[];
 				try {

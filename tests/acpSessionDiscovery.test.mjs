@@ -10,7 +10,12 @@ const codexAcp = { id: "codex-acp", command: "npx", args: ["-y", "@agentclientpr
 const codexNative = { id: "codex-native", command: "codex", args: ["app-server"], enabled: true, protocol: "codex-app-server" };
 const capabilities = { protocolVersion: 1, agentCapabilities: { loadSession: true, sessionCapabilities: { list: {} } } };
 const discoveryPath = "src/main/acp/AcpSessionDiscovery.ts";
-const { acpSessionNamespace, isAcpCwdInsideProject, listAcpSessionMetadata, selectAcpDiscoveryTools } = loadTsCommonJs(discoveryPath, { stubs: { "./AcpProcessHost": {} } });
+const emptyCodexStore = {
+	async listCodexSessionHeaders() {
+		return [];
+	},
+};
+const { acpSessionNamespace, isAcpCwdInsideProject, listAcpSessionMetadata, selectAcpDiscoveryTools } = loadTsCommonJs(discoveryPath, { stubs: { "./AcpProcessHost": {}, "./codexSessionDiscovery": emptyCodexStore } });
 const { linkAcpImportedCopies } = loadTsCommonJs("src/shared/acpSessionIdentity.ts");
 
 function connection(pages, init = capabilities) {
@@ -105,6 +110,7 @@ test("discovery retires the metadata process on success and error, and does not 
 	const shutdown = [];
 	const { AcpSessionDiscovery } = loadTsCommonJs(discoveryPath, {
 		stubs: {
+			"./codexSessionDiscovery": emptyCodexStore,
 			"./AcpProcessHost": {
 				spawnAcpProcess(tool, cwd, deps) {
 					assert.equal(cwd, "/work/repo");
@@ -140,6 +146,7 @@ test("native Codex batches publish before a slower tool finishes", async () => {
 	const started = new Promise((resolve) => (slowStarted = resolve));
 	const { AcpSessionDiscovery } = loadTsCommonJs(discoveryPath, {
 		stubs: {
+			"./codexSessionDiscovery": emptyCodexStore,
 			"./AcpProcessHost": {
 				spawnAcpProcess(tool, cwd) {
 					return {
@@ -186,6 +193,7 @@ test("CodeBuddy fallback is restricted to loadable default-store known ACP comma
 	const fallback = [];
 	const api = loadTsCommonJs(discoveryPath, {
 		stubs: {
+			"./codexSessionDiscovery": emptyCodexStore,
 			"./AcpProcessHost": {},
 			"./codeBuddySessionDiscovery": {
 				async listCodeBuddySessionHeaders(root, projectPath, acceptsCwd) {
