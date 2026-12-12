@@ -9,7 +9,9 @@ const component =
 	(tag) =>
 	({ children, className, role, ...props }) =>
 		React.createElement(tag, { className, role, ...(tag === "button" ? { type: props.type, disabled: props.disabled, "aria-label": props["aria-label"] } : {}) }, children);
-const icons = Object.fromEntries(["X", "Minus", "Plus", "Clock", "History", "ListFilter", "PlayCircle", "Sliders", "Home", "ListTodo", "MessageSquare", "ArrowLeft", "ArrowRight", "ChevronDown", "MoreHorizontal", "PawPrint"].map((name) => [name, component("svg")]));
+const icons = Object.fromEntries(
+	["X", "Minus", "Plus", "Clock", "History", "ListFilter", "PlayCircle", "Sliders", "Home", "ListTodo", "MessageSquare", "ArrowLeft", "ArrowRight", "ChevronDown", "MoreHorizontal", "PawPrint", "CornerUpLeft", "GitFork", "ChevronLeft", "ChevronRight"].map((name) => [name, component("svg")]),
+);
 
 function renderLightbox() {
 	const load = createTsSandbox({
@@ -102,6 +104,32 @@ test("AutomationWorkspace runtime tabs render the shared entry motion without ch
 	assert.equal((html.match(/animate-pideck-surface-in/g) ?? []).length, 4);
 	assert.match(html, /automation\.tasksTab/);
 	assert.match(html, /automation\.historyTab/);
+});
+
+test("SessionBranchBar runtime controls expose tactile states while preserving disabled navigation", () => {
+	const family = {
+		parent: { id: "parent", title: "Parent", forked: false },
+		siblings: [{ id: "older" }, { id: "current" }, { id: "newer" }],
+		currentIndex: 0,
+		children: [{ id: "child", title: "Child", forked: true }],
+	};
+	const load = createTsSandbox({
+		stubs: {
+			jotai: { useAtomValue: () => ({}) },
+			"../../atoms/session-atoms": { sessionRecordsAtom: {} },
+			"../../i18n": { t: (key) => key },
+			"../../utils/sessionDisplayName": { sessionDisplayName: (title) => title },
+			"../ui-shadcn/popover": { Popover: component("div"), PopoverContent: component("div"), PopoverTrigger: component("div") },
+			"./branchFamily": { deriveBranchFamily: () => family },
+			"lucide-react": icons,
+		},
+	});
+	const { SessionBranchBar } = load("src/renderer/src/components/session/SessionBranchBar.tsx");
+	const html = renderToStaticMarkup(React.createElement(SessionBranchBar, { sessionId: "current", onOpenSession: noop }));
+	assert.ok(html.includes("active:scale-90"));
+	assert.ok(html.includes("active:scale-[0.98]"));
+	assert.ok(html.includes("transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-accent active:opacity-80"));
+	assert.match(html, /disabled=""/);
 });
 
 test("MiniOverlaySurface runtime route content animates while retaining the hidden session subtree", () => {
