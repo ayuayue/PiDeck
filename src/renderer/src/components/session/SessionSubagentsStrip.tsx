@@ -150,7 +150,7 @@ export const PiSubagentEntryRow = (props: {
 
 	return (
 		<RowTag className={`rounded ${isActive ? "bg-muted/40" : ""}`}>
-			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-control leading-5 transition-colors hover:bg-muted/60" aria-expanded={!collapsed} onClick={toggleCollapsed}>
+			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-control leading-5 transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={toggleCollapsed}>
 				<span className="grid size-5 shrink-0 place-items-center">
 					<SubagentStatusIcon status={effectiveStatus} />
 				</span>
@@ -158,7 +158,7 @@ export const PiSubagentEntryRow = (props: {
 				<span className="min-w-0 flex-1 truncate text-text-secondary">{entry.description}</span>
 				{duration && <span className="shrink-0 tabular-nums text-text-tertiary">{duration}</span>}
 				{entry.tokens != null && entry.tokens > 0 && <span className="shrink-0 tabular-nums text-xs text-text-tertiary">{entry.tokens.toLocaleString()} tk</span>}
-				<ChevronDown size={13} className={`shrink-0 text-text-tertiary transition-transform ${collapsed ? "" : "rotate-180"}`} aria-hidden="true" />
+				<ChevronDown size={13} className={`shrink-0 text-text-tertiary transition-transform duration-fast ease-out-quint ${collapsed ? "" : "rotate-180"}`} aria-hidden="true" />
 			</button>
 			<Collapsible open={!collapsed}>
 				<CollapsibleContent>
@@ -351,7 +351,7 @@ export const DshSubagentEntryRow = (props: { agentId: string; entry: DshSubagent
 
 	return (
 		<RowTag className="rounded hover:bg-muted/40">
-			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-control leading-5 transition-colors hover:bg-muted/60" aria-expanded={!collapsed} onClick={() => void toggle()}>
+			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-control leading-5 transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={() => void toggle()}>
 				<span className="grid size-5 shrink-0 place-items-center">{entry.activity === "running" ? <Loader2 size={14} className="animate-pideck-spin text-[var(--color-accent)]" /> : <span className="size-2 rounded-full bg-muted-foreground/60" aria-hidden="true" />}</span>
 				<span className="min-w-0 flex-1 truncate font-medium text-foreground">{entry.label ?? entry.id}</span>
 				{entry.activity === "running" && (
@@ -362,7 +362,7 @@ export const DshSubagentEntryRow = (props: { agentId: string; entry: DshSubagent
 				)}
 				{entry.kind === "diagnostic" && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1.5 py-0.5 text-micro font-medium text-warning">{t("dshTools.subagentDiagnostic")}</span>}
 				<span className="shrink-0 text-micro text-text-tertiary">{entry.mode === "continuable" ? t("dshTools.subagentContinuable") : t("dshTools.subagentOneShot")}</span>
-				<ChevronDown size={13} className={`shrink-0 text-text-tertiary transition-transform ${collapsed ? "" : "rotate-180"}`} aria-hidden="true" />
+				<ChevronDown size={13} className={`shrink-0 text-text-tertiary transition-transform duration-fast ease-out-quint ${collapsed ? "" : "rotate-180"}`} aria-hidden="true" />
 			</button>
 			<Collapsible open={!collapsed}>
 				<CollapsibleContent>

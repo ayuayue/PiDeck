@@ -290,7 +290,7 @@ export function SessionTodoStrip(props: { sessionId: string }) {
 			    它变成嵌套交互元素；aria-expanded/onClick 按既有契约显式接在按钮上。 */}
 			<Collapsible open={!collapsed}>
 				<div className="flex h-9 w-full items-center gap-2.5 px-3">
-					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-expanded={!collapsed} onClick={toggleCollapsed}>
+					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={toggleCollapsed}>
 						<ListChecks size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 						<span className="shrink-0 text-control font-medium leading-6 text-foreground">{t("sessionTodo.title")}</span>
 						<span className="min-w-0 flex-1 truncate text-control leading-5 text-text-tertiary">{progressLabel(items)}</span>

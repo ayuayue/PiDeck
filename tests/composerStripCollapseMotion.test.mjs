@@ -34,6 +34,20 @@ for (const file of STRIPS) {
 	});
 }
 
+test("三个折叠条标题提供统一 hover/press 反馈，且不触碰内容高度动画", () => {
+	const todo = stripCodeComments(sessionComponent("SessionTodoStrip.tsx"));
+	const team = stripCodeComments(sessionComponent("SessionTeamStrip.tsx"));
+	const subagents = stripCodeComments(sessionComponent("SessionSubagentsStrip.tsx"));
+	for (const [name, source] of [
+		["todo", todo],
+		["team", team],
+		["subagents", subagents],
+	]) {
+		assert.match(source, /transition-\[color,background-color,opacity\] duration-fast ease-out-quint hover:bg-muted\/60 active:opacity-80/, `${name} header needs tactile feedback`);
+	}
+	assert.match(subagents, /transition-transform duration-fast ease-out-quint \$\{collapsed \? "" : "rotate-180"\}/);
+});
+
 test("composer 条不再手写瞬时折叠与自绘入场动画", () => {
 	for (const file of STRIPS) {
 		const source = stripCodeComments(sessionComponent(file));
