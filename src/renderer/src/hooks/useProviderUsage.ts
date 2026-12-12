@@ -29,7 +29,7 @@ import {
 	resolveProviderUsageAtom,
 	type ProviderUsageEntry,
 } from "../atoms/provider-usage-atoms";
-import { USAGE_PROBE_DEFAULT_INTERVAL_MINUTES, shouldAutoFetchProviderUsage } from "./providerUsageAutoQuery";
+import { USAGE_PROBE_DEFAULT_INTERVAL_MINUTES, nextProviderUsagePollDelayMs, shouldAutoFetchProviderUsage } from "./providerUsageAutoQuery";
 import { selectWarmupProviders, warmupDelayMs } from "./providerUsageWarmup";
 
 export {
@@ -57,11 +57,13 @@ const inFlight = new Map<string, Promise<void>>();
 
 /**
  * 发起一次查询并写入 atoms（in-flight 去重；结果无论成败都 resolve 进缓存）。
+ * 返回共享的在途 Promise，供轮询调度在查询完成后可靠续排下一轮。
  * @param provider 原始 provider 名（pi/dsh）或 ACP toolId（acp）
  * @param cacheKey 渲染层缓存 key（pi = provider；dsh = `dsh:<provider>`；acp = `acp:<toolId>`）
  */
-function startFetch(provider: string, cacheKey: string, resolve: (key: string, result: ProviderUsageResult) => void, backend: ProviderUsageSource = "pi"): void {
-	if (inFlight.has(cacheKey)) return;
+function startFetch(provider: string, cacheKey: string, resolve: (key: string, result: ProviderUsageResult) => void, backend: ProviderUsageSource = "pi"): Promise<void> {
+	const existing = inFlight.get(cacheKey);
+	if (existing) return existing;
 	const request = backend === "acp" ? desktopApi.acp.fetchToolUsage(provider) : desktopApi.config.fetchUsage(provider, backend);
 	const promise = request
 		.then((result) => resolve(cacheKey, result))
@@ -73,6 +75,7 @@ function startFetch(provider: string, cacheKey: string, resolve: (key: string, r
 			inFlight.delete(cacheKey);
 		});
 	inFlight.set(cacheKey, promise);
+	return promise;
 }
 
 /** 订阅单个 provider 的用量查询状态（徽章只读展示用）：未加载到 = undefined。 */
@@ -183,25 +186,43 @@ export function useProviderUsageEntry(provider: string | undefined, backend: Pro
 		// 若订整个对象会在首查发出后立刻重跑 effect（inFlight 能挡住 HTTP，但仍多一次 begin）。
 	}, [provider, cacheKey, entry.fetchedAt, intervalMinutes, queryEnabled, begin, resolve, backend]);
 
-	// 自动轮询：开关开 + 间隔 > 0 才排下一次刷新。
+	// 自动轮询：开关开 + 间隔 > 0 时按最新 fetchedAt 续排下一轮。
 	// 挂载在哪个消费面板就轮询哪个（圆球面板/模型选择器展开区/配置卡片），不后台刷全部供应商。
+	// 依赖包含 entry.fetchedAt（手动刷新/自动查询完成都会重置倒计时，避免刚刷完又撞点），
+	// 且在 startFetch 结束后兜底续排（即使同毫秒结算导致 fetchedAt 值未变也不会断链）；
+	// 清理函数置 cancelled=true 并 clearTimeout，卸载或在途取消时绝不遗留孤儿定时器。
 	useEffect(() => {
 		if (!provider || !cacheKey || !queryEnabled) return;
 		if (
 			!shouldAutoFetchProviderUsage({
 				reason: "poll",
-				entry,
+				entry: { fetchedAt: entry.fetchedAt },
 				intervalMinutes,
 			})
 		) {
 			return;
 		}
-		const timer = window.setTimeout(() => {
-			begin(cacheKey);
-			startFetch(provider, cacheKey, resolve, backend);
-		}, intervalMinutes * 60_000);
-		return () => window.clearTimeout(timer);
-	}, [provider, cacheKey, intervalMinutes, queryEnabled, begin, resolve, backend]);
+		const initialDelayMs = nextProviderUsagePollDelayMs(entry.fetchedAt, intervalMinutes);
+		if (initialDelayMs == null) return;
+		let cancelled = false;
+		let timer: number | undefined;
+		const schedule = (delayMs: number): void => {
+			if (cancelled) return;
+			timer = window.setTimeout(() => {
+				timer = undefined;
+				if (cancelled) return;
+				begin(cacheKey);
+				void startFetch(provider, cacheKey, resolve, backend).finally(() => {
+					schedule(intervalMinutes * 60_000);
+				});
+			}, delayMs);
+		};
+		schedule(initialDelayMs);
+		return () => {
+			cancelled = true;
+			if (timer !== undefined) window.clearTimeout(timer);
+		};
+	}, [provider, cacheKey, entry.fetchedAt, intervalMinutes, queryEnabled, begin, resolve, backend]);
 
 	return entry;
 }
