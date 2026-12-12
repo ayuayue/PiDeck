@@ -123,6 +123,7 @@ function viewerHarness(initialProps = {}) {
 		stubs: {
 			react: { ...host.react, lazy: () => "L" + ++lazyId, Suspense: "suspense" },
 			jotai: { useSetAtom: () => setPreflight },
+			"../../i18n": { t: (key) => key },
 			"../../atoms/update-install-preflight": { updateInstallPreflightTasksAtom: {} },
 			"../ui-shadcn/button": { Button: "button" },
 			"../ui-shadcn/ConfirmDialog": { ConfirmDialog: "confirm" },
@@ -323,7 +324,49 @@ test("CRLF 编辑成单行后自动保存：保留编辑器实例和撤销历史
 	}
 });
 
-test("重读失败取消旧防抖，Ctrl+S/过期timer不得保存旧缓冲，脏状态保留", async () => {
+test("调整文件大小上限不打断待保存的编辑", async () => {
+	const viewer = viewerHarness();
+	try {
+		viewer.render();
+		await viewer.settle();
+		viewer.editor().props.onChange("pending edit");
+		viewer.render({ maxFileSizeMB: 10 });
+		await viewer.settle();
+		assert.equal(viewer.editor().props.value, "pending edit");
+		await viewer.advance();
+		assert.equal(viewer.writes.length, 1);
+		assert.equal(viewer.writes[0][1], "pending edit");
+		assert.deepEqual(viewer.dirtyChanges, [true, false]);
+	} finally {
+		viewer.unmount();
+	}
+});
+
+test("提高文件大小上限会重试之前被上限拦下的文件", async () => {
+	const limits = [];
+	const viewer = viewerHarness({
+		maxFileSizeMB: 1,
+		readContent: async (_path, limit) => {
+			limits.push(limit);
+			if (limit < 2 * 1024 * 1024) throw new Error("FILE_TOO_LARGE:2097152:1048576");
+			return "loaded";
+		},
+	});
+	try {
+		viewer.render();
+		await viewer.settle();
+		assert.equal(viewer.editor(), undefined);
+		viewer.render({ maxFileSizeMB: 2 });
+		await viewer.settle();
+		await viewer.settle();
+		assert.equal(viewer.editor().props.value, "loaded");
+		assert.deepEqual(limits, [1024 * 1024, 2 * 1024 * 1024]);
+	} finally {
+		viewer.unmount();
+	}
+});
+
+test("确认重读失败取消旧防抖，Ctrl+S/过期timer不得保存旧缓冲，脏状态保留", async () => {
 	const viewer = viewerHarness();
 	try {
 		viewer.render();
@@ -331,12 +374,15 @@ test("重读失败取消旧防抖，Ctrl+S/过期timer不得保存旧缓冲，�
 		viewer.editor().props.onChange("unsaved edit");
 		viewer.render();
 		const staleTimer = [...viewer.timers.values()][0];
-		viewer.render({
+		const tree = viewer.render({
 			maxFileSizeMB: 1,
 			readContent: async () => {
 				throw new Error("FILE_ACCESS_DENIED:EACCES");
 			},
 		});
+		findElement(tree, (element) => element.props?.["aria-label"] === "editor.reload").props.onClick();
+		findElement(viewer.render(), (element) => element.type === "confirm").props.onConfirm();
+		viewer.render();
 		assert.equal(viewer.timers.size, 0);
 		await viewer.settle();
 		assert.equal(viewer.editor(), undefined);
@@ -388,6 +434,11 @@ test("保存被拒绝后展示可读错误并保留编辑内容和dirty，显式
 		assert.deepEqual(viewer.dirtyChanges, [true]);
 		assert.ok(viewer.alert());
 		assert.equal(JSON.stringify(viewer.alert()).includes("FILE_ACCESS_DENIED"), false);
+		viewer.render({ maxFileSizeMB: 10 });
+		await viewer.settle();
+		assert.equal(viewer.editor().props.value, "keep unsaved content");
+		assert.deepEqual(viewer.dirtyChanges, [true]);
+		assert.ok(viewer.alert());
 		viewer.listeners.get("keydown")({ key: "s", ctrlKey: true, preventDefault() {} });
 		await viewer.settle();
 		assert.equal(attempts, 2);
