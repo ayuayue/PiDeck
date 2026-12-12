@@ -311,3 +311,29 @@ test("probePiModel 主动给子进程 stdin 发送 EOF，避免 pi 阻塞等待�
 	assert.equal(result.success, true);
 	assert.equal(endsCalled, 1, "探针必须对子进程 stdin 显式发送 EOF");
 });
+
+test("probePiModel 覆盖环境变量时移除大小写冲突的旧键，避免 Windows 上 PI_CODING_AGENT_DIR 被旧值遮蔽 (#578)", async () => {
+	let capturedEnv;
+	const loaded = compile((_cmd, _args, opts, cb) => {
+		capturedEnv = opts.env;
+		cb(null, agentEndLine({ role: "assistant", content: [{ type: "text", text: "Hi" }], model: "m", stopReason: "stop" }), "");
+	});
+	const piLocator = {
+		resolveCommand: () => "/usr/bin/pi",
+		createInvocation: (command, args) => ({
+			command,
+			args,
+			pathPrefix: "",
+			wsl: false,
+			shell: false,
+			windowsVerbatimArguments: false,
+		}),
+		createProcessEnv: () => ({ pi_coding_agent_dir: "C:\\old-dir", OTHER: "1" }),
+	};
+	const result = await loaded.probePiModel(piLocator, { get: () => ({}) }, "apikey", "m", undefined, { PI_CODING_AGENT_DIR: "C:\\temp-probe" });
+
+	assert.equal(result.success, true);
+	assert.equal(capturedEnv.PI_CODING_AGENT_DIR, "C:\\temp-probe");
+	assert.equal("pi_coding_agent_dir" in capturedEnv, false);
+	assert.equal(capturedEnv.OTHER, "1");
+});

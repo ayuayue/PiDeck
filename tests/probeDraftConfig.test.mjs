@@ -69,3 +69,93 @@ test("toWslAccessiblePath: 非 Windows 形式路径原样返回", () => {
 	assert.equal(toWslAccessiblePath("/tmp/dir"), "/tmp/dir");
 	assert.equal(toWslAccessiblePath("relative/path"), "relative/path");
 });
+
+test("buildProbeDraftFiles: 传入 modelId 且 models 为空时补最小条目，避免自定义 provider 报 Unknown provider (#578)", () => {
+	const provider = {
+		api: "openai-completions",
+		baseUrl: "https://relay.example.com/v1",
+		apiKey: "sk-test",
+		models: [],
+	};
+	const { modelsJson } = buildProbeDraftFiles("apikey", provider, "sk-test", undefined, "gpt-4o");
+	const parsed = JSON.parse(modelsJson);
+	assert.deepEqual(parsed.providers.apikey.models, [{ id: "gpt-4o" }]);
+	// 不修改调用方传入的原对象
+	assert.deepEqual(provider.models, []);
+});
+
+test("buildProbeDraftFiles: 清洗未保存草稿中的空模型行、空 name、非法容量/计费/input 与历史 api 别名 (#578)", () => {
+	const provider = {
+		name: "   ",
+		api: "openai-chat-completions",
+		baseUrl: "  https://relay.example.com/v1  ",
+		apiKey: "  sk-test  ",
+		models: [
+			{
+				id: "gpt-4o",
+				name: "",
+				api: "anthropic",
+				baseUrl: "  ",
+				contextWindow: 0,
+				maxTokens: -1,
+				cost: { input: 2.5 },
+				input: ["text", "audio", "image"],
+			},
+			{ id: "", name: "" },
+			{
+				id: "empty-cost",
+				name: "Valid",
+				cost: {},
+				input: ["audio"],
+			},
+		],
+		modelOverrides: {
+			"gpt-4o": {
+				name: "",
+				contextWindow: 0,
+				input: ["audio"],
+				headers: { "User-Agent": "custom-ua" },
+			},
+		},
+	};
+	const { modelsJson, authJson } = buildProbeDraftFiles("apikey", provider, "  sk-test  ", undefined, "gpt-4o");
+	const parsed = JSON.parse(modelsJson);
+	const out = parsed.providers.apikey;
+	assert.equal("name" in out, false);
+	assert.equal(out.api, "openai-completions");
+	assert.equal(out.baseUrl, "https://relay.example.com/v1");
+	assert.equal(out.apiKey, "sk-test");
+	assert.deepEqual(out.models, [
+		{
+			id: "gpt-4o",
+			api: "anthropic-messages",
+			cost: { input: 2.5, output: 0, cacheRead: 0, cacheWrite: 0 },
+			input: ["text", "image"],
+		},
+		{
+			id: "empty-cost",
+			name: "Valid",
+		},
+	]);
+	assert.deepEqual(out.modelOverrides, {
+		"gpt-4o": {
+			headers: { "User-Agent": "custom-ua" },
+		},
+	});
+	assert.deepEqual(JSON.parse(authJson), { apikey: { type: "api_key", key: "sk-test" } });
+});
+
+test("buildProbeDraftFiles: 传入不在列表中的 testModelId 时追加待测条目，缺 provider.api 时沿用模型级 api (#578)", () => {
+	const provider = {
+		api: "",
+		baseUrl: "https://relay.example.com/v1",
+		models: [{ id: "existing-model", api: "anthropic-messages" }],
+	};
+	const { modelsJson } = buildProbeDraftFiles("apikey", provider, "sk-test", undefined, "custom-probe-model");
+	const parsed = JSON.parse(modelsJson);
+	assert.equal("api" in parsed.providers.apikey, false);
+	assert.deepEqual(parsed.providers.apikey.models, [
+		{ id: "existing-model", api: "anthropic-messages" },
+		{ id: "custom-probe-model", api: "anthropic-messages" },
+	]);
+});
