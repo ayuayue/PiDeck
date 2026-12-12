@@ -164,7 +164,7 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 								type="button"
 								onClick={() => onJump(row.item.id)}
 								style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
-								className={`flex w-full items-start gap-2 px-2 py-1.5 text-left text-xs transition-colors duration-fast hover:bg-muted/60 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
+								className={`flex w-full items-start gap-2 px-2 py-1.5 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
 							>
 								<span className="w-7 shrink-0 text-right tabular-nums opacity-60">{row.index + 1}</span>
 								<span className="min-w-0 flex-1">
