@@ -37,7 +37,14 @@ export function SecretInput(props: { placeholder?: string; value: string; onChan
 	return (
 		<div className="relative">
 			<Input type={visible ? "text" : "password"} placeholder={props.placeholder} value={props.value} onChange={(event) => props.onChange(event.target.value)} className="pr-9" />
-			<button type="button" tabIndex={-1} aria-label={t("cloudSync.provider.showSecret")} title={t("cloudSync.provider.showSecret")} onClick={() => setVisible((prev) => !prev)} className="absolute right-2 top-1/2 -translate-y-1/2 text-text-tertiary hover:text-foreground">
+			<button
+				type="button"
+				tabIndex={-1}
+				aria-label={t("cloudSync.provider.showSecret")}
+				title={t("cloudSync.provider.showSecret")}
+				onClick={() => setVisible((prev) => !prev)}
+				className="absolute right-2 top-1/2 -translate-y-1/2 text-text-tertiary transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90"
+			>
 				{visible ? <EyeOff size={15} /> : <Eye size={15} />}
 			</button>
 		</div>
@@ -66,7 +73,7 @@ export function ProviderCardShell(props: { icon: React.ReactNode; title: string;
 	return (
 		<div className="overflow-hidden rounded-lg border border-border-subtle">
 			<div
-				className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 hover:bg-accent/40"
+				className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 transition-[background-color,opacity] duration-fast ease-out-quint hover:bg-accent/40 active:opacity-90"
 				role="button"
 				tabIndex={0}
 				onClick={() => setEditing((prev) => !prev)}

@@ -34,12 +34,12 @@ import { PendingAskBadge } from "./PendingAskBadge";
 import { Button } from "../ui-shadcn/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { cn } from "../../lib/utils";
+import { SIDEBAR_ICON_ACTION_CLASS } from "./sidebarRowStyles";
 import { ProjectSortMenu } from "./ProjectSortMenu";
 import { sortSidebarProjects } from "../../projectSortModes";
 import { sessionActivityAnchorByIdAtom } from "../../atoms/sessionActivityAtoms";
 import { useCachedProjectActivity } from "../../hooks/sidebar/useCachedProjectActivity";
 import { showNotice } from "../../utils/notice";
-
 /** 项目行只做容器：hover 浅灰，永不挂选中底。
  * 选中态只给叶子会话（对标 dsh-web：.sessionRow.selected = hover 灰，项目行无 selected）。 */
 // 根项目行保留折叠层级，但收窄左右留白，给窄侧栏中的目录名多留出可用宽度。
@@ -292,7 +292,7 @@ export function ProjectTree(props: {
 						{/* 过滤历史记录入口：hover 常驻（右键菜单同款功能），筛选生效时高亮提示 */}
 						<button
 							type="button"
-							className={cn("grid size-6 place-items-center rounded-md hover:bg-background/80", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
+							className={cn("grid size-6 place-items-center rounded-md transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-background/80 active:scale-90", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
 							title={t("menu.filterSessions")}
 							aria-label={t("menu.filterSessions")}
 							onClick={(event) => props.controller.openSourceFilter(project.id, event.clientX, event.clientY)}
@@ -406,7 +406,7 @@ export function ProjectTree(props: {
 						{/* 过滤历史记录：与工作区项目行 hover 按钮同款功能，聊天区标题栏常驻（用户反馈补齐） */}
 						<button
 							type="button"
-							className={cn("grid size-6 place-items-center rounded-md hover:bg-bg-hover", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
+							className={cn("grid size-6 place-items-center rounded-md transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-90", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
 							title={t("menu.filterSessions")}
 							aria-label={t("menu.filterSessions")}
 							onClick={(event) => props.controller.openSourceFilter(project.id, event.clientX, event.clientY)}
@@ -417,7 +417,7 @@ export function ProjectTree(props: {
 							type="button"
 							variant="ghost"
 							size="icon-xs"
-							className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+							className={SIDEBAR_ICON_ACTION_CLASS}
 							aria-label={t("app.newNormalSession")}
 							title={t("app.newNormalSession")}
 							onClick={() => {
@@ -433,7 +433,7 @@ export function ProjectTree(props: {
 							type="button"
 							variant="ghost"
 							size="icon-xs"
-							className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+							className={SIDEBAR_ICON_ACTION_CLASS}
 							title={collapsed ? t("app.projectExpand") : t("app.projectCollapse")}
 							aria-label={collapsed ? t("app.projectExpand") : t("app.projectCollapse")}
 							aria-expanded={!collapsed}
@@ -450,7 +450,7 @@ export function ProjectTree(props: {
 							type="button"
 							variant="ghost"
 							size="icon-xs"
-							className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+							className={SIDEBAR_ICON_ACTION_CLASS}
 							aria-label={t("sidebar.moreActions")}
 							title={t("sidebar.moreActions")}
 							onClick={(event) => {
@@ -514,7 +514,7 @@ export function ProjectTree(props: {
 								type="button"
 								variant="ghost"
 								size="icon-xs"
-								className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+								className={SIDEBAR_ICON_ACTION_CLASS}
 								title={anyWorkspaceExpanded ? t("app.projectCollapseAll") : t("app.projectExpandAll")}
 								aria-label={anyWorkspaceExpanded ? t("app.projectCollapseAll") : t("app.projectExpandAll")}
 								onClick={() => props.controller.toggleCollapseAllProjects()}
@@ -523,7 +523,7 @@ export function ProjectTree(props: {
 							</Button>
 							<DropdownMenu>
 								<DropdownMenuTrigger asChild>
-									<Button type="button" variant="ghost" size="icon-xs" className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground" aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
+									<Button type="button" variant="ghost" size="icon-xs" className={SIDEBAR_ICON_ACTION_CLASS} aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
 										<Ellipsis size={14} aria-hidden="true" />
 									</Button>
 								</DropdownMenuTrigger>
@@ -557,7 +557,7 @@ export function ProjectTree(props: {
 						<span className="text-caption font-medium text-muted-foreground">{t("app.sidebarProjects")}</span>
 						<DropdownMenu>
 							<DropdownMenuTrigger asChild>
-								<Button type="button" variant="ghost" size="icon-xs" className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground" aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
+								<Button type="button" variant="ghost" size="icon-xs" className={SIDEBAR_ICON_ACTION_CLASS} aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
 									<Ellipsis size={14} aria-hidden="true" />
 								</Button>
 							</DropdownMenuTrigger>
