@@ -25,7 +25,7 @@ interface BulkSelectionBarProps {
  */
 export function BulkSelectionBar({ count, allSelected, onToggleAll, onExit, onRequestDelete, className }: BulkSelectionBarProps) {
 	return (
-		<div className={cn("flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/40 bg-primary/5 px-5 py-2", className)} role="group" aria-label={t("common.bulkSelection")}>
+		<div className={cn("flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/40 bg-primary/5 px-5 py-2 animate-pideck-tree-in", className)} role="group" aria-label={t("common.bulkSelection")}>
 			<span className="text-xs font-medium text-foreground tabular-nums">{t("common.selectedCount", { count })}</span>
 			<Button type="button" variant="ghost" size="xs" className="h-6 text-xs" onClick={onToggleAll}>
 				{allSelected ? t("common.clearSelection") : t("common.selectAll")}

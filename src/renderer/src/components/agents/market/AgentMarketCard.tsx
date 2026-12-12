@@ -48,7 +48,8 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 		<article
 			ref={reorder.register}
 			className={cn(
-				"group relative flex h-full flex-col gap-2 rounded-xl border border-border/50 bg-bg-panel/40 p-3 transition-colors hover:border-border hover:bg-bg-panel/70",
+				"group relative flex h-full flex-col gap-2 rounded-xl border border-border/50 bg-bg-panel/40 p-3 transition-[background-color,border-color,box-shadow,transform,opacity] duration-base ease-out-quint hover:border-border hover:bg-bg-panel/80 hover:shadow-sm",
+				!reorder.dragging && "hover:-translate-y-0.5",
 				active && "border-primary/40 bg-primary/5 hover:border-primary/40",
 				selectionMode && checked && "border-primary/50 bg-primary/10 hover:border-primary/50",
 				selectionMode && "cursor-pointer",
@@ -71,7 +72,7 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 				aria-pressed={selectionMode ? checked : undefined}
 				onClick={() => (selectionMode ? onToggleSelect(agent) : onOpen(agent))}
 			>
-				<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-muted text-lg leading-none" aria-hidden="true">
+				<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-muted text-lg leading-none transition-transform duration-base ease-out-quint group-hover:scale-105" aria-hidden="true">
 					<AgentIcon icon={agent.icon} />
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -98,13 +99,13 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 
 			{/* mt-auto 把使用量/操作行吸到卡片底部：简介行数不同的卡片也在同一基线上对齐。 */}
 			<div className="relative mt-auto flex h-7 shrink-0 items-center">
-				<span className={cn("absolute inset-y-0 left-0 flex max-w-full items-center truncate text-micro text-text-tertiary transition-opacity", !selectionMode && "group-hover:opacity-0 group-focus-within:opacity-0")}>{usage}</span>
+				<span className={cn("absolute inset-y-0 left-0 flex max-w-full items-center truncate text-micro text-text-tertiary transition-opacity duration-fast", !selectionMode && "group-hover:opacity-0 group-focus-within:opacity-0")}>{usage}</span>
 				{/* 手柄与操作行同处一条底行：悬停时使用量淡出、手柄在左侧显形，标题行与正文保持干净。 */}
 				<Button
 					type="button"
 					variant="ghost"
 					size="icon-xs"
-					className={cn("absolute inset-y-0 left-0 h-6 cursor-grab text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing", selectionMode && "hidden")}
+					className={cn("absolute inset-y-0 left-0 h-6 cursor-grab text-muted-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing", selectionMode && "hidden")}
 					title={t("common.dragReorder")}
 					aria-label={t("common.dragReorder")}
 					{...reorder.gripProps}
@@ -112,7 +113,7 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 				>
 					<GripVertical className="size-3.5" aria-hidden="true" />
 				</Button>
-				<div className={cn("absolute inset-y-0 right-0 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100", selectionMode && "hidden")}>
+				<div className={cn("absolute inset-y-0 right-0 flex items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100", selectionMode && "hidden")}>
 					{/* 「使用」不建会话：带着该智能体打开新会话页（目录在输入框上方换），发送时才创建并绑定。 */}
 					<Button type="button" size="xs" className="mr-0.5 h-6 px-2 text-xs" title={t("agentMarket.useInSessionHint")} loading={usePending} onClick={() => onUse(agent)}>
 						{t("agentMarket.use")}

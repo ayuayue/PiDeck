@@ -122,7 +122,7 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 
 	return (
 		<div
-			className="session-outline-panel pointer-events-auto flex flex-col overflow-hidden rounded-xl border border-border bg-bg-panel shadow-lg"
+			className="session-outline-panel pointer-events-auto flex flex-col overflow-hidden rounded-xl border border-border bg-bg-panel shadow-[var(--shadow-popover)] animate-pideck-pop-in"
 			style={{ width: SESSION_OUTLINE_PANEL_WIDTH_PX }}
 			role="dialog"
 			aria-label={t("outline.panel")}
@@ -144,9 +144,9 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 					}}
 					placeholder={t("outline.searchPlaceholder")}
 					aria-label={t("outline.searchAria")}
-					className="min-w-0 flex-1 rounded-md bg-muted/60 px-2 py-1 text-xs outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-accent"
+					className="min-w-0 flex-1 rounded-md bg-muted/60 px-2 py-1 text-xs transition-[background-color,box-shadow] duration-fast outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-accent"
 				/>
-				<button type="button" onClick={onClose} aria-label={t("outline.collapse")} className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground">
+				<button type="button" onClick={onClose} aria-label={t("outline.collapse")} className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-muted/60 hover:text-foreground active:scale-95">
 					×
 				</button>
 			</div>
@@ -164,7 +164,7 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 								type="button"
 								onClick={() => onJump(row.item.id)}
 								style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
-								className={`flex w-full items-start gap-2 px-2 py-1.5 text-left text-xs hover:bg-muted/60 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
+								className={`flex w-full items-start gap-2 px-2 py-1.5 text-left text-xs transition-colors duration-fast hover:bg-muted/60 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
 							>
 								<span className="w-7 shrink-0 text-right tabular-nums opacity-60">{row.index + 1}</span>
 								<span className="min-w-0 flex-1">

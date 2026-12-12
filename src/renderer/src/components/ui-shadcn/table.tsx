@@ -22,7 +22,7 @@ function TableBody({ className, ...props }: ComponentProps<"tbody">) {
 }
 
 function TableRow({ className, ...props }: ComponentProps<"tr">) {
-	return <tr data-slot="table-row" className={cn("border-b transition-colors hover:bg-bg-hover data-[state=selected]:bg-[color:color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-panel))]", className)} {...props} />;
+	return <tr data-slot="table-row" className={cn("border-b transition-colors duration-fast hover:bg-bg-hover data-[state=selected]:bg-[color:color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-panel))]", className)} {...props} />;
 }
 
 function TableHead({ className, ...props }: ComponentProps<"th">) {

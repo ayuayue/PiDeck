@@ -85,3 +85,71 @@ test("WorkspaceDrawerHost 运行时对打开面板同步渲染并保持稳定容
 	assert.match(html, /data-open="true"/);
 	assert.match(html, /data-panel-body="files"/);
 });
+
+test("第二波 BulkSelectionBar / AgentMarketCategoryChips / TableRow / WorkbenchContent 运行时渲染合成层动效与按压类", () => {
+	const utilsModule = loadTsCommonJs("src/renderer/src/lib/utils.ts");
+	const load = createTsSandbox({
+		stubs: {
+			"../../i18n": { t: (key) => key },
+			"../../../i18n": { t: (key) => key },
+			"../ui-shadcn/button": { Button: (props) => React.createElement("button", props, props.children) },
+			"../app/FileDiffViewer": { FileDiffViewer: (props) => React.createElement("div", { "data-viewer": props.filePath }) },
+		},
+		resolve(specifier) {
+			if (specifier === "@/lib/utils" || specifier.endsWith("/lib/utils")) {
+				return utilsModule;
+			}
+			return undefined;
+		},
+	});
+
+	const { BulkSelectionBar } = load("src/renderer/src/components/common/BulkSelectionBar.tsx");
+	const { AgentMarketCategoryChips } = load("src/renderer/src/components/agents/market/AgentMarketCategoryChips.tsx");
+	const { Table, TableBody, TableRow, TableCell } = load("src/renderer/src/components/ui-shadcn/table.tsx");
+	const { WorkbenchContent } = load("src/renderer/src/components/workspace/WorkbenchContent.tsx");
+
+	const bulkHtml = renderToStaticMarkup(
+		React.createElement(BulkSelectionBar, {
+			count: 2,
+			allSelected: false,
+			onToggleAll: () => undefined,
+			onExit: () => undefined,
+			onRequestDelete: () => undefined,
+		}),
+	);
+	assert.match(bulkHtml, /animate-pideck-tree-in/);
+
+	const chipsHtml = renderToStaticMarkup(
+		React.createElement(AgentMarketCategoryChips, {
+			value: "all",
+			onChange: () => undefined,
+		}),
+	);
+	assert.match(chipsHtml, /active:scale-95/);
+	assert.match(chipsHtml, /duration-fast/);
+
+	const tableHtml = renderToStaticMarkup(React.createElement(Table, null, React.createElement(TableBody, null, React.createElement(TableRow, null, React.createElement(TableCell, null, "Row")))));
+	assert.match(tableHtml, /transition-colors duration-fast/);
+
+	const tab = { id: "t1", filePath: "a.ts", mode: "view", originalContent: "", allowSave: false };
+	const workbenchHtml = renderToStaticMarkup(
+		React.createElement(WorkbenchContent, {
+			theme: "light",
+			maxFileSizeMB: 5,
+			gitDiff: null,
+			gitDiffDisplayMode: "split",
+			onToggleGitDiffMode: () => undefined,
+			onCloseGitDiff: () => undefined,
+			editorTabs: [tab],
+			activeTab: tab,
+			onDirty: () => undefined,
+			onDirtyChange: () => undefined,
+			editorMode: "split",
+			onCloseEditor: () => undefined,
+			readContent: async () => "",
+			readOriginalContent: async () => "",
+			saveContent: async () => undefined,
+		}),
+	);
+	assert.match(workbenchHtml, /animate-pideck-drawer-switch/);
+});

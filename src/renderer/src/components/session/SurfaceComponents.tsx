@@ -1055,9 +1055,9 @@ export const UserBubble = memo(function UserBubble(props: {
 					<span>{props.pendingKind === "resend" ? t("web.msgResending") : props.pendingKind === "delete" ? t("web.msgDeleting") : props.pendingKind === "fork" ? t("message.historyOverlay.forking") : t("web.msgSaving")}</span>
 				</div>
 			) : (
-				<div className="user-turn-actions flex min-h-6 items-center gap-0.5 opacity-0 transition-opacity group-hover/user:opacity-100 focus-within:opacity-100">
+				<div className="user-turn-actions flex min-h-6 items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover/user:opacity-100 focus-within:opacity-100">
 					<CopyMenu resolveText={resolvePlain} resolveMarkdown={resolveMarkdown} targetRef={rowRef} />
-					<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
+					<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
 						<Share size={14} />
 					</Button>
 					{/* fork 忙碌时也不隐藏、仅禁用：入口稳定可见，避免用户误以为「时有时无」 */}
@@ -1066,7 +1066,7 @@ export const UserBubble = memo(function UserBubble(props: {
 							type="button"
 							variant="ghost"
 							size="icon-sm"
-							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
 							disabled={props.agentRunning || props.forking}
 							onClick={() => props.onForkMessage?.(message)}
 							title={props.agentRunning ? t("app.forkBusyTitle") : t("app.forkFromMessageTitle")}
@@ -1081,7 +1081,7 @@ export const UserBubble = memo(function UserBubble(props: {
 							type="button"
 							variant="ghost"
 							size="icon-sm"
-							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+							className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
 							disabled={props.agentRunning}
 							onClick={() => props.onRewindToMessage?.(message)}
 							title={props.agentRunning ? t("app.forkBusyTitle") : t("rewind.restoreTitle")}
@@ -1097,7 +1097,7 @@ export const UserBubble = memo(function UserBubble(props: {
 									type="button"
 									variant="ghost"
 									size="icon-sm"
-									className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+									className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
 									onClick={() => {
 										setEditText(cleanText);
 										setEditing(true);
@@ -1107,16 +1107,16 @@ export const UserBubble = memo(function UserBubble(props: {
 									<SquarePen size={14} />
 								</Button>
 							)}
-							<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={handleEditAndResend} title={t("app.editAndResendTitle")}>
+							<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={handleEditAndResend} title={t("app.editAndResendTitle")}>
 								<UserPen size={14} />
 							</Button>
 							{props.onDeleteMessage && (
-								<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => props.onDeleteMessage?.(message.id, messageEntryId(message))} title={t("common.delete")}>
+								<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={() => props.onDeleteMessage?.(message.id, messageEntryId(message))} title={t("common.delete")}>
 									<Trash size={14} />
 								</Button>
 							)}
 							{(props.isLastUserMessage || props.showResendButton) && props.onResendUserMessage && (
-								<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => props.onResendUserMessage?.(message)} title={t("app.resendTitle")}>
+								<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={() => props.onResendUserMessage?.(message)} title={t("app.resendTitle")}>
 									<Send size={14} />
 								</Button>
 							)}

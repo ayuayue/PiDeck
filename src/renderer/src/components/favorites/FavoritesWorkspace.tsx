@@ -197,7 +197,10 @@ export function FavoritesWorkspace() {
 							type="button"
 							aria-pressed={filter === item.value}
 							onClick={() => setFilter(item.value)}
-							className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs transition-colors", filter === item.value ? "border-primary/40 bg-primary/10 font-medium text-primary" : "border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground")}
+							className={cn(
+								"inline-flex h-6 items-center rounded-full border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
+								filter === item.value ? "border-primary/40 bg-primary/10 font-medium text-primary" : "border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+							)}
 						>
 							{t(item.labelKey)}
 						</button>
@@ -314,8 +317,8 @@ function FavoriteCard(props: {
 				activate();
 			}}
 			className={cn(
-				"group relative flex cursor-pointer items-start gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors",
-				props.selectionMode && props.checked ? "border-primary/50 bg-primary/10" : props.active ? "border-primary/40 bg-primary/5" : "border-border/50 hover:border-border hover:bg-muted/30",
+				"group relative flex cursor-pointer items-start gap-2.5 rounded-md border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow,opacity] duration-fast ease-out-quint",
+				props.selectionMode && props.checked ? "border-primary/50 bg-primary/10" : props.active ? "border-primary/40 bg-primary/5" : "border-border/50 hover:border-border hover:bg-muted/35 hover:shadow-xs",
 				// 拖拽中的卡片半透明：插入位置由指示线表达，不在拖拽影像里重复。
 				props.reorder.dragging && "opacity-40",
 			)}
@@ -328,7 +331,7 @@ function FavoriteCard(props: {
 					type="button"
 					variant="ghost"
 					size="icon-sm"
-					className="absolute top-2 left-2.5 size-6 cursor-grab rounded-sm text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing"
+					className="absolute top-2 left-2.5 size-6 cursor-grab rounded-sm text-muted-foreground opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100 active:cursor-grabbing"
 					title={t("common.dragReorder")}
 					aria-label={t("common.dragReorder")}
 					{...props.reorder.gripProps}
@@ -367,7 +370,7 @@ function FavoriteCard(props: {
 				)}
 			</div>
 			{!props.selectionMode && (
-				<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+				<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100">
 					{/* 会话收藏没有正文可复制：只留打开（整行点击）与删除。 */}
 					{!isSession && (
 						<Button
