@@ -221,13 +221,38 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 									<TableCell>
 										<div className="flex items-center justify-end gap-1">
 											<Switch checked={task.enabled} onCheckedChange={(checked) => handleToggleEnable(task, checked)} aria-label={task.enabled ? t("automation.enabled") : t("automation.disabled")} />
-											<Button type="button" variant="ghost" size="icon-sm" className="size-7 text-success hover:bg-success/10 hover:text-success" disabled={isRunning || isTriggering} title={t("automation.runNow")} aria-label={t("automation.runNow")} onClick={() => handleRunNow(task)}>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-sm"
+												className="size-7 text-success transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-success/10 hover:text-success active:scale-90"
+												disabled={isRunning || isTriggering}
+												title={t("automation.runNow")}
+												aria-label={t("automation.runNow")}
+												onClick={() => handleRunNow(task)}
+											>
 												<Play className="size-3.5" />
 											</Button>
-											<Button type="button" variant="ghost" size="icon-sm" className="size-7 text-muted-foreground hover:bg-muted hover:text-foreground" title={t("automation.editTask")} aria-label={t("automation.editTask")} onClick={() => onEditTask(task)}>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-sm"
+												className="size-7 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted hover:text-foreground active:scale-90"
+												title={t("automation.editTask")}
+												aria-label={t("automation.editTask")}
+												onClick={() => onEditTask(task)}
+											>
 												<Edit className="size-3.5" />
 											</Button>
-											<Button type="button" variant="ghost" size="icon-sm" className="size-7 text-muted-foreground hover:bg-destructive/10 hover:text-destructive" title={t("automation.deleteTask")} aria-label={t("automation.deleteTask")} onClick={() => setDeletingTask(task)}>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-sm"
+												className="size-7 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-destructive/10 hover:text-destructive active:scale-90"
+												title={t("automation.deleteTask")}
+												aria-label={t("automation.deleteTask")}
+												onClick={() => setDeletingTask(task)}
+											>
 												<Trash2 className="size-3.5" />
 											</Button>
 										</div>

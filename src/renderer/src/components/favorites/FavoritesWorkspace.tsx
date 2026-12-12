@@ -377,7 +377,7 @@ function FavoriteCard(props: {
 							type="button"
 							variant="ghost"
 							size="icon-sm"
-							className="size-6 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+							className="size-6 rounded-sm text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted hover:text-foreground active:scale-90"
 							title={t("favorites.copy")}
 							aria-label={t("favorites.copy")}
 							onClick={(event) => {
@@ -392,7 +392,7 @@ function FavoriteCard(props: {
 						type="button"
 						variant="ghost"
 						size="icon-sm"
-						className="size-6 rounded-sm text-muted-foreground hover:bg-muted hover:text-[var(--color-danger)]"
+						className="size-6 rounded-sm text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted hover:text-[var(--color-danger)] active:scale-90"
 						title={t("favorites.delete")}
 						aria-label={t("favorites.delete")}
 						onClick={(event) => {
@@ -438,7 +438,16 @@ function FavoriteDetailDrawer(props: { entry: FavoriteEntry | null; onClose: () 
 							<Star className="size-3.5" aria-hidden="true" />
 						</span>
 						<span className="min-w-0 truncate text-sm font-semibold text-foreground">{t("favorites.detailTitle")}</span>
-						<Button data-close-action="true" type="button" variant="ghost" size="icon-sm" className="ml-auto size-7 rounded-sm text-muted-foreground" title={t("common.close")} aria-label={t("common.close")} onClick={props.onClose}>
+						<Button
+							data-close-action="true"
+							type="button"
+							variant="ghost"
+							size="icon-sm"
+							className="ml-auto size-7 rounded-sm text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted hover:text-foreground active:scale-90"
+							title={t("common.close")}
+							aria-label={t("common.close")}
+							onClick={props.onClose}
+						>
 							<X size={14} />
 						</Button>
 					</div>
@@ -473,7 +482,7 @@ function FavoriteDetailDrawer(props: { entry: FavoriteEntry | null; onClose: () 
 							<Copy size={14} />
 							{t("favorites.copy")}
 						</Button>
-						<Button type="button" variant="ghost" size="sm" className="ml-auto h-7 gap-1.5 text-xs text-muted-foreground hover:text-[var(--color-danger)]" onClick={() => props.onRequestDelete(entry)}>
+						<Button type="button" variant="ghost" size="sm" className="ml-auto h-7 gap-1.5 text-xs text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-[var(--color-danger)] active:scale-[0.98]" onClick={() => props.onRequestDelete(entry)}>
 							<Trash2 size={14} />
 							{t("favorites.delete")}
 						</Button>
