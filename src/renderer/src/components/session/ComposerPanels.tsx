@@ -38,7 +38,13 @@ export function ComposerStartPrompts(props: { prompts: readonly string[]; onPick
 	return (
 		<div className="flex flex-wrap items-center justify-center gap-2 pt-4">
 			{props.prompts.map((prompt) => (
-				<Button key={prompt} variant="ghost" size="sm" className="h-8 rounded-lg border border-border-default/70 bg-transparent px-3.5 text-caption font-normal text-text-secondary shadow-none hover:border-border-default hover:bg-muted/50 hover:text-text-primary" onClick={() => props.onPick(prompt)}>
+				<Button
+					key={prompt}
+					variant="ghost"
+					size="sm"
+					className="h-8 rounded-lg border border-border-default/70 bg-transparent px-3.5 text-caption font-normal text-text-secondary shadow-none transition-[color,background-color,border-color,transform] duration-fast ease-out-quint hover:-translate-y-px hover:border-border-strong hover:bg-muted/60 hover:text-text-primary active:translate-y-0 active:scale-[0.98]"
+					onClick={() => props.onPick(prompt)}
+				>
 					{prompt}
 				</Button>
 			))}
@@ -468,7 +474,7 @@ export function ComposerSendControls(props: {
 			    ACP 没有 steer 通道，回合中想停就只能清空输入框。这里补一个独立停止钮，
 			    与主钮并列，不改变发送语义。 */}
 			{showInlineStop ? (
-				<Button variant="ghost" size="icon-sm" className="size-7 rounded-l-md text-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_15%,transparent)] hover:text-[var(--color-danger)]" aria-label={t("app.stop")} title={t("app.stop")} onClick={props.onStop}>
+				<Button variant="ghost" size="icon-sm" className="size-7 rounded-l-md text-[var(--color-danger)] animate-pideck-icon-pop hover:bg-[color:color-mix(in_srgb,var(--color-danger)_15%,transparent)] hover:text-[var(--color-danger)]" aria-label={t("app.stop")} title={t("app.stop")} onClick={props.onStop}>
 					<Square size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" />
 				</Button>
 			) : null}
@@ -485,7 +491,13 @@ export function ComposerSendControls(props: {
 				disabled={disabled}
 				onClick={primaryStops ? props.onStop : props.onSend}
 			>
-				{props.isGeneratingImage ? <LoaderCircle size={15} strokeWidth={2.4} className="animate-pideck-spin" aria-hidden="true" /> : primaryStops ? <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={15} strokeWidth={2.4} aria-hidden="true" />}
+				{props.isGeneratingImage ? (
+					<LoaderCircle key="loading" size={15} strokeWidth={2.4} className="animate-pideck-spin" aria-hidden="true" />
+				) : primaryStops ? (
+					<Square key="stop" size={12} strokeWidth={0} fill="currentColor" className="animate-pideck-icon-pop" aria-hidden="true" />
+				) : (
+					<ArrowUp key="send" size={15} strokeWidth={2.4} className="animate-pideck-icon-pop" aria-hidden="true" />
+				)}
 			</Button>
 			{hasSplitMenu ? (
 				<DropdownMenu>

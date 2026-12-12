@@ -381,7 +381,7 @@ test("keeps a started Pi child session nested under its parent without a duplica
 	assert.equal(getAgentForSessionPath([pendingChildAgent], childSession.filePath).id, "pending-child");
 });
 
-test("does not duplicate an orphan Pi child when its Agent is already the top-level fallback", () => {
+test("does not promote an orphan Pi child or its runtime to a top-level fallback", () => {
 	const { getProjectAgentSessionDisplay } = loadModule();
 	const childPath = "/sessions/missing-parent/run/run-0/session.jsonl";
 	const display = getProjectAgentSessionDisplay({
@@ -408,8 +408,8 @@ test("does not duplicate an orphan Pi child when its Agent is already the top-le
 		visibleChildCount: 5,
 	});
 
-	assert.equal(display.children.length, 1);
-	assert.equal(display.children[0].type, "agent");
+	assert.equal(display.children.length, 0);
+	assert.equal(display.hiddenChildCount, 0);
 });
 
 test("groups Pi child sessions under an agent whose linked session was filtered out", () => {
@@ -442,6 +442,31 @@ test("groups Pi child sessions under an agent whose linked session was filtered 
 	assert.equal(display.children[0].type, "agent");
 	assert.equal(display.children[0].piSubagents.length, 1);
 	assert.equal(display.children[0].piSubagents[0].name, "Worker");
+});
+
+test("metadata-owned children disappear when parents are filtered, without hiding title-shaped root sessions", () => {
+	const { getProjectAgentSessionDisplay, filterAgentsForSidebarDisplay } = loadModule();
+	const parent = session({ id: "parent", filePath: "C:/sessions/parent.jsonl", source: "pi", name: "Parent" });
+	const child = session({ id: "child", filePath: "C:/sessions/child.jsonl", source: "pi", name: "Worker", parentSessionPath: parent.filePath });
+	const root = session({ id: "root", filePath: "C:/sessions/root.jsonl", source: "pi", name: "general-purpose#12345678" });
+	const codexChild = session({ id: "codex-child", filePath: "C:/sessions/codex-child.jsonl", codexThreadSource: "subagent", codexParentThreadId: "absent" });
+	const runtime = { id: "runtime-child", deckSessionId: child.id, backend: "pi", title: "Worker", status: "running", createdAt: 2 };
+	for (const visible of [
+		[child, root, codexChild],
+		[child, root],
+		[codexChild, root],
+	]) {
+		const agents = filterAgentsForSidebarDisplay({ agents: [runtime], allSessions: [parent, child, root, codexChild], visibleSessions: visible, sources: new Set(["pi", "codex"]) });
+		const display = getProjectAgentSessionDisplay({ agents, sessions: visible, visibleChildCount: 100 });
+		assert.deepEqual(
+			Array.from(display.children, (row) => row.session?.id),
+			["root"],
+		);
+		assert.equal(display.hiddenChildCount, 0);
+	}
+	const nested = getProjectAgentSessionDisplay({ agents: [runtime], sessions: [parent, child, root], visibleChildCount: 100 });
+	assert.equal(nested.children.length, 2);
+	assert.equal(nested.children.find((row) => row.session.id === parent.id).piSubagents[0].id, child.id);
 });
 
 test("collectDisplayedSessionIds excludes drafts already shown as agent or session rows", () => {

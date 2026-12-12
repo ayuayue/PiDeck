@@ -28,6 +28,8 @@ import { ipcChannels } from "../../../shared/ipc";
 import { openSystemPath } from "../../fs/openPath";
 import type { AcpAgentManager } from "../../acp/AcpAgentManager";
 import { registerAcpIpc } from "../../ipc/acpIpc";
+import { managedProcessEnv } from "../../process/managedProcessOwner";
+import { resolveAcpProxySettings } from "../../sessions/sessionProxyPolicy";
 import type { PiLocator } from "../../pi/PiLocator";
 import type { PiAuthService } from "../../pi/auth/PiAuthService";
 import type { EnhancePromptService } from "../../pi/enhance/EnhancePromptService";
@@ -177,6 +179,12 @@ export function registerAgentsStack(ctx: AgentsStackContext): void {
 		getLifecycleDeps: () => ({
 			createInvocation: (command, args) => piLocator.createInvocation(command, args),
 			spawn: (command, args, options) => spawn(command, args, { timeout: options.timeout, windowsHide: true }),
+		}),
+		// 用量探针复用 ACP 进程同款 env（全局/ACP 代理 + 工具级 env），值不进日志。
+		getUsageDeps: () => ({
+			createInvocation: (command, args) => piLocator.createInvocation(command, args),
+			createEnv: (tool) => managedProcessEnv({ ...piLocator.createProcessEnv(resolveAcpProxySettings(settingsStore.get())), ...(tool.env ?? {}) }),
+			spawn: (command, args, options) => spawn(command, args, options),
 		}),
 	});
 	registerDataEnvIpc({

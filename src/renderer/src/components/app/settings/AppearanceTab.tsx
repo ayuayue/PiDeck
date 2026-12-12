@@ -520,7 +520,7 @@ export const AppearanceTab = memo(function AppearanceTab(props: AppearanceTabPro
 const AppearanceStylePicker = memo(function AppearanceStylePicker(props: { value: AppStyleId; onPick: (id: AppStyleId) => void }) {
 	const { value, onPick } = props;
 	return (
-		<div className="grid w-full grid-cols-2 gap-2 md:grid-cols-4" role="radiogroup" aria-label={t("settings.appearanceStyle")}>
+		<div className="grid w-full grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-2" role="radiogroup" aria-label={t("settings.appearanceStyle")}>
 			{STYLE_PRESETS.map((preset) => {
 				const selected = preset.id === value;
 				const isTerminal = preset.id === "terminal";
@@ -571,8 +571,9 @@ const AppearanceStylePicker = memo(function AppearanceStylePicker(props: { value
  */
 const AppearancePalettePicker = memo(function AppearancePalettePicker(props: { value: AppPaletteId; onPick: (id: AppPaletteId) => void }) {
 	const { value, onPick } = props;
+	// 列宽用 auto-fill/minmax(200px)：卡片窄一些（宽窗一排能放下全部预设），而不是把每张卡拉满整行。
 	return (
-		<div className="grid w-full grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-4" role="radiogroup" aria-label={t("settings.appearancePalette")}>
+		<div className="grid w-full grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2" role="radiogroup" aria-label={t("settings.appearancePalette")}>
 			{PALETTE_PRESETS.filter((preset) => preset.id !== "custom" || preset.id === value).map((preset) => {
 				const selected = preset.id === value;
 				const surface = preset.previewSurfaces;
@@ -587,7 +588,7 @@ const AppearancePalettePicker = memo(function AppearancePalettePicker(props: { v
 						className={cn("group relative flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors duration-fast", selected ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-border-subtle bg-bg-panel hover:border-border-default")}
 					>
 						{/* 色板迷你预览：左=侧栏，右=应用区（边框线/主色/面板块） */}
-						<span className="flex h-12 w-full overflow-hidden rounded-sm border border-border-subtle" style={{ background: surface.background }} aria-hidden="true">
+						<span className="flex h-10 w-full overflow-hidden rounded-sm border border-border-subtle" style={{ background: surface.background }} aria-hidden="true">
 							<span className="h-full w-[32%] border-r border-border-subtle" style={{ background: surface.sidebar }} />
 							<span className="flex-1 p-1.5">
 								<span className="mb-1 block h-1.5 w-3/4 rounded-sm" style={{ background: surface.border }} />

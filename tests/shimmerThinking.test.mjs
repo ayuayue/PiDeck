@@ -95,6 +95,9 @@ test("activity indicator placement covers empty startup, active history, and ter
 	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: false, cancelling: false, isRuntimeBusy: true, activity, messageCount: 0 }), undefined);
 	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: true, isRuntimeBusy: true, activity, messageCount: 0 }), undefined);
 	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, messageCount: 0 }), undefined);
+	// 恢复期先收到无 agent/activity 的 session 级 starting；不能等 bind 后才有动画。
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, isStarting: true, messageCount: 0 }), "empty");
+	assert.equal(resolveActivityIndicatorPlacement({ hasActiveConversation: true, cancelling: false, isRuntimeBusy: false, isStarting: true, messageCount: 3 }), "messages");
 });
 
 test("RespondingIndicator 使用 beUI ReasoningText（swap）轮播状态短语", () => {

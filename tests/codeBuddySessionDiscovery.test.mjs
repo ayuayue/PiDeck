@@ -39,6 +39,25 @@ test("CodeBuddy metadata finds root and descendant histories, rejecting slug col
 	assert.ok(found.every((entry) => !Object.hasOwn(entry, "preview") && !Object.hasOwn(entry, "messages")));
 });
 
+test("CodeBuddy Windows verbatim cwd metadata matches canonical directory slugs without admitting siblings", async (t) => {
+	const { root, file } = await fixture(t);
+	for (const [canonical, verbatim] of [
+		["C:/Work/Repo", "\\\\?\\C:\\Work\\Repo"],
+		["//server/share/Repo", "\\\\?\\UNC\\server\\share\\Repo"],
+	]) {
+		await file("verbatim", verbatim, { directory: getFamilyProjectDir(root, canonical) });
+		await file("sibling", `${canonical}-other`);
+		const accept = (cwd) => isAcpCwdInsideProject(canonical, cwd);
+		for (const projectPath of [canonical, verbatim]) {
+			const found = await listCodeBuddySessionHeaders(root, projectPath, accept);
+			assert.deepEqual(
+				Array.from(found, ({ sessionId }) => sessionId),
+				["verbatim"],
+			);
+		}
+	}
+});
+
 test("CodeBuddy metadata skips incomplete or malformed envelopes and honours cancellation", async (t) => {
 	const { root, file } = await fixture(t);
 	await file("valid", project);
@@ -53,6 +72,19 @@ test("CodeBuddy metadata skips incomplete or malformed envelopes and honours can
 	controller.abort(new Error("scan cancelled"));
 	await assert.rejects(listCodeBuddySessionHeaders(root, project, acceptsCwd, controller.signal), /scan cancelled/);
 	assert.deepEqual(Array.from(await listCodeBuddySessionHeaders(join(root, "missing"), project, acceptsCwd)), []);
+});
+
+test("CodeBuddy discovery reads explicit titles from bounded head/tail metadata, never message text", async (t) => {
+	const { root, file } = await fixture(t);
+	await file("head-title", project, { tail: `${JSON.stringify({ type: "ai-title", aiTitle: "  排查构建失败  " })}\n` });
+	await file("tail-title", project, { tail: `${JSON.stringify({ type: "ai-title", aiTitle: "旧标题" })}\n${"x".repeat(256 * 1024)}\n${JSON.stringify({ type: "ai-title", aiTitle: "尾部新标题" })}\n{"type":"ai-title","aiTitle":` });
+	await file("untitled", project);
+	await file("foreign-title", project, { tail: `${JSON.stringify({ type: "ai-title", sessionId: "other", aiTitle: "其他会话" })}\n` });
+	const found = plain(await listCodeBuddySessionHeaders(root, project, acceptsCwd));
+	assert.equal(found.find((entry) => entry.sessionId === "head-title").title, "排查构建失败");
+	assert.equal(found.find((entry) => entry.sessionId === "tail-title").title, "尾部新标题");
+	assert.equal(found.find((entry) => entry.sessionId === "untitled").title, undefined);
+	assert.equal(found.find((entry) => entry.sessionId === "foreign-title").title, undefined);
 });
 
 test("CodeBuddy metadata discards an incomplete directory scan at its budget", async () => {

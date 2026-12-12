@@ -19,8 +19,9 @@ export function createActivationStartingEvent(sessionId: string, coordinator: Ac
 	};
 }
 
+/** Only startup progress may precede bind; ready/failure is published by the activation outcome after its snapshot. */
 export function createUnboundActivationRuntimeEvent(coordinator: ActivationRuntimeCoordinator, sessionId: string | undefined, sourceChannel: string, payload: unknown): SessionRuntimeEvent | undefined {
-	if (!sessionId || !coordinator.isActivating(sessionId)) return undefined;
+	if (!sessionId || !coordinator.isActivating(sessionId) || !payload || typeof payload !== "object" || !("status" in payload) || payload.status !== "starting") return undefined;
 	return {
 		kind: "event",
 		sessionId,

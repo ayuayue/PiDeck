@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 1eda8631b8a73e593fa4a06f1550da1070a35d6a86781460b2ffea7f729f3bde（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 699ecf4f09042fac2dc8844fd318e0d01563d59ae32ecabb42e303af42b0e5de（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1313,6 +1313,13 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sessionContext.usageWindowIncluded": "套餐內",
 	"sessionContext.usageWindowOnDemand": "按需",
 	"sessionContext.usageWindowRemaining": "剩{n}",
+	"sessionContext.usageResetSoon": "即將重置",
+	"sessionContext.usageResetMinutes": "{m}分後",
+	"sessionContext.usageResetHours": "{h}時後",
+	"sessionContext.usageResetHoursMinutes": "{h}時{m}分後",
+	"sessionContext.usageResetDays": "{d}天后",
+	"sessionContext.usageResetDaysHours": "{d}天{h}時後",
+	"sessionContext.usageResetAtHint": "重置時間：{time}",
 	"sessionContext.usageBoosterBalance": "Boost 餘額",
 	"sessionContext.usageBoosterMonthlyUsed": "本月已用",
 	"sessionContext.usageBoosterMonthlyLimit": "月限額",

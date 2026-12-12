@@ -1,8 +1,8 @@
 # v0.14.4 Release Readiness
 
-Status: Historical · 最后更新 2026-12-11（本次审查补登）
-
-> 2026-12-10: Electron `dev` candidate `97a7ae144c6c894a579c8ae91e901819ded6ba31`. It is not merged to `main`, tagged, or published.
+> 2026-12-11 progress update: the committed `dev` baseline is `a4e686f38` (including #650 and #704). Local ACP/session-startup changes remain uncommitted and are not included in this baseline. No new tag or Release was created by this documentation update.
+>
+> Historical verification candidate: `97a7ae144c6c894a579c8ae91e901819ded6ba31` (2026-12-10). The evidence below applies to that candidate, not automatically to the newer application code.
 
 ## Scope
 
@@ -11,7 +11,14 @@ Status: Historical · 最后更新 2026-12-11（本次审查补登）
 - #700 forward history paging, anchor restoration and large-session regression are fixed. The issue's separate 32 MiB RPC frame limit remains outside this fix and must not be closed as fully resolved.
 - #681 remains unmerged and is not part of this release.
 
-## Evidence
+## Progress since the verified candidate
+
+- #650: linked sessions inherit the parent's explicit model and thinking level (`c898894f9`, included in `a4e686f38`). Targeted linked-session tests passed 23/23, typecheck and preCommitGate passed. Installer verification is still pending; the issue remains open.
+- #704 / #705: local pi automation preserves the leading plan/goal mode marker (`4b5a1246e`). The PR's Dev Guard passed before merge. This does not establish current-candidate installer or full-preflight results.
+- Additional committed changes include native ACP session discovery/resume, runtime activity phases, pi-ai 1.9.1 alignment, and renderer/cache/virtual-list lifecycle improvements. These application-code changes require fresh release evidence.
+- Uncommitted ACP/session-startup work must be reviewed and either included in a newly verified candidate or left out of the release. It is not recorded as shipped functionality here.
+
+## Historical candidate evidence
 
 | Gate | Result |
 | --- | --- |
@@ -24,6 +31,6 @@ Status: Historical · 最后更新 2026-12-11（本次审查补登）
 
 ## Remaining external checks
 
-Automated release gates and candidate artifacts are green. Before publishing, still perform the documented manual checks that require external state: installation on target platforms, real provider credentials, SSH/WSL, and first-launch macOS TCC behavior. These cannot be truthfully replaced by local automation.
+The historical candidate's automated gates and artifacts were green. **The current `dev` code has changed since that candidate and is not yet certified by those results.** Before publishing, freeze the intended application changes at a new candidate SHA and rerun full preflight, release-core/timeline checks, Linux remote/SSH CI and target-platform installer/signing checks against that SHA.
 
-If application code changes, generate a new candidate SHA and repeat the evidence collection. No tag or Release has been created in this task.
+Also perform the documented manual checks that require external state: installation on target platforms, real provider credentials, SSH/WSL, and first-launch macOS TCC behavior. These cannot be truthfully replaced by local automation. No new full-preflight, installer, signing, tag or Release result is claimed by this progress update.

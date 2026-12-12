@@ -306,3 +306,53 @@ test("relativeTimeParts：刚刚/分钟/小时/天/过期 五档", () => {
 	// 时钟倒挂（未来时间戳）按刚刚处理
 	assert.equal(display.relativeTimeParts(now + 60_000, now).key, "config.usage.timeJustNow");
 });
+
+test("usageResetCountdownParts：倒计时分档（即将重置/分钟/小时/天+小时）与非法时间容错", () => {
+	const now = Date.parse("2026-12-11T14:20:00Z");
+	const json = (value) => JSON.stringify(value);
+	assert.equal(display.usageResetCountdownParts(undefined, now), null);
+	assert.equal(display.usageResetCountdownParts("not-a-date", now), null);
+	// 已过期或不足 1 分钟 → 即将重置（不出负数）
+	assert.equal(display.usageResetCountdownParts("2026-12-11T14:19:00Z", now).key, "sessionContext.usageResetSoon");
+	assert.equal(display.usageResetCountdownParts("2026-12-11T14:20:45Z", now).key, "sessionContext.usageResetSoon");
+	// 分钟档
+	assert.equal(json(display.usageResetCountdownParts("2026-12-11T15:05:30Z", now)), json({ key: "sessionContext.usageResetMinutes", params: { m: 45 } }));
+	// 整小时 & 小时+分钟
+	assert.equal(json(display.usageResetCountdownParts("2026-12-11T18:20:00Z", now)), json({ key: "sessionContext.usageResetHours", params: { h: 4 } }));
+	assert.equal(json(display.usageResetCountdownParts("2026-12-11T19:07:17Z", now)), json({ key: "sessionContext.usageResetHoursMinutes", params: { h: 4, m: 47 } }));
+	// 整天 & 天+小时
+	assert.equal(json(display.usageResetCountdownParts("2026-12-13T14:20:00Z", now)), json({ key: "sessionContext.usageResetDays", params: { d: 2 } }));
+	assert.equal(json(display.usageResetCountdownParts("2026-12-13T10:55:47Z", now)), json({ key: "sessionContext.usageResetDaysHours", params: { d: 1, h: 20 } }));
+});
+
+test("selectUsageWindowsForStatsLine 与 usageBadgeSegments：多分组按活跃模型筛选并保留重置时间", () => {
+	const t = (key) => `#${key}`;
+	const windows = [
+		{ key: "fiveHour", group: "Gemini Models", groupDescription: "Models within this group: Gemini 4 Neon, Gemini 4 Carbon", percent: 6, resetsAt: "2026-12-11T19:07:17Z" },
+		{ key: "weekly", group: "Gemini Models", groupDescription: "Models within this group: Gemini 4 Neon, Gemini 4 Carbon", percent: 29, resetsAt: "2026-12-13T10:55:47Z" },
+		{ key: "fiveHour", group: "Claude and GPT models", groupDescription: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5", percent: 0 },
+		{ key: "weekly", group: "Claude and GPT models", groupDescription: "Models within this group: Claude Opus 5.5, Claude Sonnet 5.5", percent: 2, resetsAt: "2026-12-13T11:25:02Z" },
+	];
+	assert.equal(display.shortUsageGroupLabel("Gemini Models"), "Gemini");
+	assert.equal(display.shortUsageGroupLabel("Claude and GPT models"), "Claude/GPT");
+	// 活跃模型为 Claude Opus 5.5 (High) → 命中 Claude/GPT 分组
+	const claudeSelected = display.selectUsageWindowsForStatsLine(windows, { value: "claude-opus-5-5-high", label: "Claude Opus 5.5 (High)" });
+	assert.equal(claudeSelected.length, 2);
+	assert.equal(claudeSelected[0].group, "Claude and GPT models");
+	// 活跃模型为 Gemini 4 Neon (XHigh) → 命中 Gemini 分组
+	const geminiSelected = display.selectUsageWindowsForStatsLine(windows, { value: "gemini-4-neon-xhigh", label: "Gemini 4 Neon (XHigh)" });
+	assert.equal(geminiSelected.length, 2);
+	assert.equal(geminiSelected[0].group, "Gemini Models");
+	// 未提供模型 → 回退第一组
+	const fallback = display.selectUsageWindowsForStatsLine(windows);
+	assert.equal(fallback.length, 2);
+	assert.equal(fallback[0].group, "Gemini Models");
+	// usageBadgeSegments 带 preferActiveGroup 时透传 group 与 resetsAt
+	const segs = display.usageBadgeSegments(creditsResult({ windows }), t, { preferActiveGroup: true, activeModel: { label: "Gemini 4 Neon (XHigh)" } });
+	assert.equal(segs.length, 2);
+	assert.equal(segs[0].group, "Gemini Models");
+	assert.equal(segs[0].text, "6%");
+	assert.equal(segs[0].resetsAt, "2026-12-11T19:07:17Z");
+	assert.equal(segs[1].text, "29%");
+	assert.equal(segs[1].resetsAt, "2026-12-13T10:55:47Z");
+});

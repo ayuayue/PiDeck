@@ -220,8 +220,8 @@ export function CustomThemeSection({ draft, updateDraft }: CustomThemeSectionPro
 			</div>
 			{dir ? <div className="font-mono text-micro leading-relaxed text-text-tertiary break-all">{dir}</div> : null}
 
-			{/* 主题卡片列表 */}
-			<div className="flex flex-col gap-1.5">
+			{/* 主题卡片列表：与配色/样式卡片同一套自适应列宽（窄窗自动减列）；行内有双色样 + 多个按钮，最小列宽取 460px */}
+			<div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-1.5">
 				{themes.length === 0 ? <div className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{t("settings.customThemesEmpty")}</div> : null}
 				{themes.map((item) => {
 					const rowKey = themeRowKey(item);
@@ -242,7 +242,7 @@ export function CustomThemeSection({ draft, updateDraft }: CustomThemeSectionPro
 									<SchemeSwatch tokens={item.tokens.light} dark={false} />
 									<SchemeSwatch tokens={item.tokens.dark} dark />
 									<div className="min-w-0 flex-1">
-										<div className="flex items-center gap-1.5">
+										<div className="flex flex-wrap items-center gap-1.5">
 											<span className="truncate text-sm">{item.name}</span>
 											<Badge variant="secondary" className="shrink-0">
 												{item.source === "builtin" ? t("settings.customThemesBuiltin") : t("settings.customThemesUser")}

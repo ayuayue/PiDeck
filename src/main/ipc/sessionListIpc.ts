@@ -8,29 +8,20 @@ import { agentEventTags, ipcChannels } from "../../shared/ipc";
 import { linkAcpImportedCopies } from "../../shared/acpSessionIdentity";
 import { isLocalProject } from "../../shared/projectLocation";
 import { resolveProjectWslIdentity } from "../wsl/WslProjectEnvironment";
-import { sessionFileExistsCached } from "../sessions/sessionFileLiveness";
 import type { SessionRecord, SessionSearchResult } from "../../shared/types";
 import { isSessionSearchFilePath } from "../sessions/sessionSearchPath";
 import { findSessionMatches } from "../sessions/sessionFindMatches";
 import { BackgroundScanCoordinator } from "../sessions/BackgroundScanCoordinator";
+import { recordFromEntry } from "../sessions/catalog/catalogEntryProjection";
+import { filterLiveSessionRecords } from "../sessions/sessionFileLiveness";
 import type { SessionCatalogEntry } from "../sessions/SessionCatalog";
 import type { SessionIpcDeps, DshBackendIpcDeps } from "./sessionIpc";
-
-/**
- * 已扫描过项目的集合（模块级）：决定 catalogList 走「首次同步扫描」还是
- * 「缓存先回显 + 后台扫描推送」。进程生命周期内单调增长，无需清理。
- */
-const scannedProjects = new Set<string>();
 
 /** 后台目录扫描协调器：同项目触发去重 + 冷却合并（3 秒轮询不会演变成并发重扫）。 */
 const catalogScanCoordinator = new BackgroundScanCoordinator(5000);
 
-/**
- * 供主进程装配层（启动预扫描）触发的后台扫描调度入口。
- * 标记项目为已扫描，保证预热后首次展开项目走缓存回显路径。
- */
+/** 供主进程装配层（启动预扫描）触发后台扫描，和列表请求共享同一去重/冷却门禁。 */
 export function scheduleCatalogBackgroundScan(projectId: string, task: () => Promise<void>): boolean {
-	scannedProjects.add(projectId);
 	return catalogScanCoordinator.schedule(projectId, task);
 }
 
@@ -199,8 +190,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 			const remoteCachedRecords = sessionCatalog
 				.listEntries()
 				.filter((entry) => entry.projectId === projectId)
-				.map((entry) => sessionCatalog.getRecord(entry.id))
-				.filter((record): record is SessionRecord => Boolean(record));
+				.map((entry) => recordFromEntry(entry));
 			// 远端项目只有目录缓存可读，没有本机扫描可调度。渲染层靠「catalog 已刷新」推送揭开 loading，
 			// 所以这里必须主动补一次推送，否则空缓存的远端项目会一直停在「正在加载历史会话…」直到看门狗兜底。
 			// scan:false 是渲染层收到推送后的静默回拉（见 useProjectSync 的 onCatalogRefreshed），
@@ -222,7 +212,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 		if (projectWsl !== undefined) {
 			projectPath = projectPath.replace(/^([A-Za-z]):\\/, (_: string, drive: string) => `/mnt/${drive.toLowerCase()}/`).replace(/\\/g, "/");
 		}
-		// 扫描 + 合并 + 运行时绑定（首次同步路径与后台路径共用）
+		// 后台扫描、合并与运行时绑定共用这条路径。
 		const runScanAndMerge = async (): Promise<SessionRecord[]> => {
 			const scanner = projectWsl !== undefined && resolveWslSessionScanner !== undefined ? await resolveWslSessionScanner(projectWsl) : sessionScanner;
 			const summaries = await scanner.list(projectPath);
@@ -238,48 +228,21 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 			return visibleRecords;
 		};
 
-		// 目录缓存中的现有记录（上次扫描/运行时创建的合并结果，启动时从磁盘加载）
-		const cachedRecords = sessionCatalog
-			.listEntries()
-			// 与扫描路径同口径：替换标记记录直接跳过（都不必走 getRecord）
-			.filter((entry) => entry.projectId === projectId && !entry.supersededBy)
-			.map((entry) => sessionCatalog.getRecord(entry.id))
-			.filter((record): record is SessionRecord => Boolean(record))
-			// 与 mergeScanned 同口径排序：小窗项目选择器直接取 sessions[0]，
-			// 乱序会把陈旧记录顶到最前（陈旧子代理记录曾因此在小窗报 ENOENT）。
-			.sort((left, right) => right.updatedAt - left.updatedAt)
-			// 死链过滤：文件已删但清理闸还没跑到（mergeScanned 在后台异步调度）时，
-			// 别让「最近会话」落到一个必然 ENOENT 的记录上。
-			// 豁免：无文件记录（imagegen/草稿）、dsh（filePath 由 host 侧解析，
-			// 本地路径可能不存在）、UNC/WSL 路径（发行版停机时 existsSync
-			// 恒 false，不能误藏整组会话）、活绑定运行时（standby 预分配的
-			// sessionPath 在 pi 首条消息前不落盘，existsSync 恒 false；若按死链
-			// 隐藏，catalog 刷新会把当前选中的草稿剔出列表 → 渲染层
-			// replaceProjectSessionsAtom 清空焦点 → 闪回引导页、输入丢失、
-			// 引导页重发另建会话留下孤儿空闲 Agent——2026-10-06 事故，与
-			// mergeScanned 的 liveness 豁免同口径）。
-			.filter((record) => {
-				// 跨环境记录不进本机项目的列表（2026-11-05 反馈）：项目在本机模式下运行，条目却
-				// 记在 WSL 执行上下文里（filePath 是 /mnt/c/... 这类 Linux 侧路径）。这些路径宿主
-				// existsSync 恒 false，读历史必然 ENOENT，豁免死链过滤后就是成片的「点开永远是
-				// 空会话」幽灵行——执行环境来回切换一次，同一批会话会各自再抄一份。
-				// 与 docs/project-location-architecture.md 同口径：本机与 WSL 是两套执行作用域。
-				// 只隐藏不清理：翻回 WSL 时条目原样复现（保 pinned / 手工标题），不做破坏性归并。
-				// 反方向（WSL 项目里的本机记录）不隐藏：盘符路径本机能读，时间线可正常打开。
-				if (record.environment === "wsl" && projectWsl === undefined) return false;
-				if (record.acpOrigin && projectWsl !== undefined) return false;
-				if (!record.filePath || record.backend === "dsh" || record.backend === "acp" || record.filePath.startsWith("\\\\")) return true;
-				// WSL 条目豁免：catalog 存的是 Linux 侧路径（/home/...），宿主 existsSync 恒
-				// false，按死链滤掉会把 WSL 用户的全部会话从列表里抹掉（2026-10-07 升级
-				// 0.7.9 反馈：58 条会话一条不少躺在 catalog，列表却全空）。
-				// 与 mergeScanned 清理闸（environment=wsl 跳过）同口径。
-				if (record.environment === "wsl") return true;
-				if (sessionRuntimeCoordinator.hasLiveRuntime(record.id)) return true;
-				// TTL 缓存（2027-02 性能审计）：几百条记录逐条同步 stat 是每次 5-30ms 的
-				// 固定税（切项目/catalog 刷新都会重拉这条 handler）；存在性 2s 陈旧无害，
-				// 清理闸（mergeScanned）仍是权威。
-				return sessionFileExistsCached(record.filePath);
-			});
+		// 一次投影，避免逐条 getRecord 线性查找导致 O(n²)。本地死链仍需过滤，
+		// 但探测用有界异步 I/O，不再以逐条 existsSync 阻塞主进程。
+		const cachedRecords = await filterLiveSessionRecords(
+			sessionCatalog
+				.listEntries()
+				.filter((entry) => entry.projectId === projectId && !entry.supersededBy)
+				.map((entry) => recordFromEntry(entry))
+				.sort((left, right) => right.updatedAt - left.updatedAt)
+				.filter((record) => {
+					if (record.environment === "wsl" && projectWsl === undefined) return false;
+					if (record.acpOrigin && projectWsl !== undefined) return false;
+					return true;
+				}),
+			(id) => sessionRuntimeCoordinator.hasLiveRuntime(id),
+		);
 
 		// 纯读路径：事件回调/订阅刷新专用，不再触发扫描（防止推送-拉取循环触发）
 		if (options?.scan === false) return linkAcpImportedCopies(cachedRecords);
@@ -287,7 +250,6 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 		// 一律先回磁盘 catalog：打包正式 userData 的历史 JSONL 远多于 dev，
 		// 首次 await 全量扫描会让侧栏「正在加载历史会话」卡住整窗。
 		// 无缓存时回 []，渲染层保持 loading，等 catalog-refreshed 再揭开。
-		scannedProjects.add(projectId);
 		catalogScanCoordinator.schedule(projectId, async () => {
 			try {
 				await runScanAndMerge();

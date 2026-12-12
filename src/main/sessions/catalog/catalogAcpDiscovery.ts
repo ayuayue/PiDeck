@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { CreateAgentInput } from "../../../shared/types/agent";
 import type { DiscoveredAcpSession } from "../../acp/AcpSessionDiscovery";
 import type { SessionCatalogEntry } from "../SessionCatalog";
-import { catalogDisplayTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
+import { catalogDisplayTitle, isPlaceholderCatalogTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
 
 export function acpAgentCreateFields(entry: SessionCatalogEntry): Partial<CreateAgentInput> {
 	if (entry.backend !== "acp") return {};
@@ -61,13 +61,15 @@ export function mergeAcpSessions(entries: SessionCatalogEntry[], projectId: stri
 			continue;
 		}
 		// Keep the existing project and preset, even if another tool can list the same history.
-		if (entry.projectId !== projectId || isLive(entry.id)) continue;
+		// session/new 的空 runtime 也可能被 CLI 列出来；已知草稿不能因此
+		// 获得原生历史的不可迁移身份（acpOrigin），首发接受后才按历史同步。
+		if (entry.projectId !== projectId || entry.status === "draft" || isLive(entry.id)) continue;
 		if (!entry.acpOrigin || ((entry.acpToolId ?? entry.agentPreset) === session.toolId && entry.acpOrigin.cwd !== session.cwd)) {
 			entry.acpOrigin = origin;
 			entry.acpToolId ??= entry.agentPreset;
 			changed = true;
 		}
-		if (title && title !== entry.title && resolveTitleOrigin(entry) === "fallback") {
+		if (title && !isPlaceholderCatalogTitle(title) && title !== entry.title && resolveTitleOrigin(entry) === "fallback") {
 			entry.title = title;
 			changed = true;
 		}

@@ -35,6 +35,89 @@ function loadCoordinator() {
 	return module.exports.BackgroundScanCoordinator;
 }
 
+test("a pending catalog request supersedes the prewarm callback instead of losing its completion notification", async () => {
+	const coordinator = new BackgroundScanCoordinator(0);
+	let release;
+	let started = false;
+	let prewarmRuns = 0;
+	let notifications = 0;
+	const gate = new Promise((resolve) => {
+		release = resolve;
+	});
+	try {
+		coordinator.schedule("project", async () => {
+			prewarmRuns += 1;
+			started = true;
+			await gate;
+		});
+		await waitFor(() => started);
+		coordinator.schedule("project", async () => {
+			throw new Error("superseded pending callback must not run");
+		});
+		coordinator.schedule("project", async () => {
+			notifications += 1;
+		});
+		release();
+		await waitFor(() => notifications > 0);
+		assert.equal(prewarmRuns, 1, "prewarm must not be repeated in place of the IPC refresh");
+		assert.equal(notifications, 1);
+	} finally {
+		release();
+		coordinator.dispose();
+	}
+});
+
+test("a disposed in-flight task cannot clear or rerun a newly scheduled generation", async () => {
+	const coordinator = new BackgroundScanCoordinator(0);
+	let releaseOld;
+	let releaseNew;
+	let oldStarted = false;
+	let newStarted = false;
+	let unexpected = 0;
+	let completed = 0;
+	const oldGate = new Promise((resolve) => {
+		releaseOld = resolve;
+	});
+	const newGate = new Promise((resolve) => {
+		releaseNew = resolve;
+	});
+	try {
+		coordinator.schedule("project", async () => {
+			oldStarted = true;
+			await oldGate;
+		});
+		await waitFor(() => oldStarted);
+		coordinator.dispose();
+		assert.equal(
+			coordinator.schedule("project", async () => {
+				newStarted = true;
+				await newGate;
+				completed += 1;
+			}),
+			true,
+		);
+		await waitFor(() => newStarted);
+		releaseOld();
+		await sleep(10);
+		assert.equal(
+			coordinator.schedule("project", async () => {
+				unexpected += 1;
+			}),
+			false,
+			"old finally must not remove the new in-flight marker",
+		);
+		coordinator.dispose();
+		releaseNew();
+		await waitFor(() => completed > 0);
+		await sleep(10);
+		assert.equal(unexpected, 0, "dispose drops all pending callbacks, even if old work settles later");
+	} finally {
+		releaseOld();
+		releaseNew();
+		coordinator.dispose();
+	}
+});
+
 const BackgroundScanCoordinator = loadCoordinator();
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

@@ -41,6 +41,18 @@ function runtimeEvent(sessionId, agentId, generation, sourceChannel, payload, ki
 	};
 }
 
+test("activation handoff keeps synthetic starting until the bound runtime publishes status", () => {
+	const store = createStore();
+	store.set(atoms.replaceProjectSessionsAtom, { projectId: "project-a", sessions: [session("session-a", "project-a")] });
+	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("session-a", "", 0, "agents:state", { status: "starting" }));
+	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("session-a", "agent-a", 1, "agents:runtime-state", { state: { modelName: "Model A" } }));
+	assert.equal(store.get(atoms.sessionRuntimeByIdAtom)["session-a"].status, "starting");
+	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("session-a", "agent-a", 1, "agents:message", { messages: [] }));
+	assert.equal(store.get(atoms.sessionRuntimeByIdAtom)["session-a"].status, "starting");
+	store.set(atoms.applySessionRuntimeEventAtom, runtimeEvent("session-a", "agent-a", 1, "agents:state", { status: "idle" }));
+	assert.equal(store.get(atoms.sessionRuntimeByIdAtom)["session-a"].status, "idle");
+});
+
 test("agent inventory is a read-only projection of canonical Session runtimes", () => {
 	const store = createStore();
 	store.set(atoms.replaceProjectSessionsAtom, {

@@ -1,7 +1,7 @@
-import { Fragment, memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { t } from "../../i18n";
 import type { AgentBackend, AgentRuntimeState, TpsDisplayMode } from "../../../../shared/types";
-import type { UsageProbeBackend } from "../../../../shared/types/providerUsage";
+import type { ProviderUsageSource } from "../../../../shared/types/providerUsage";
 import { useAtomValue } from "jotai";
 import { tpsDisplayModeAtom } from "../../atoms/tps-atoms";
 import { buildTpsDisplay } from "../../utils/tpsDisplay";
@@ -9,7 +9,7 @@ import { cn } from "../../lib/utils";
 import { formatDuration } from "./TimelineFormat";
 import { formatTokens } from "./SessionContextMeter";
 import { useProviderUsageEntry } from "../../hooks/useProviderUsage";
-import { USAGE_TONE_TEXT_CLASS, usageBadgeSegments } from "../../utils/providerUsageDisplay";
+import { formatUsageResetCountdown, formatUsageResetTooltip, shortUsageGroupLabel, USAGE_TONE_TEXT_CLASS, usageBadgeSegments, type UsageActiveModelHint } from "../../utils/providerUsageDisplay";
 
 /**
  * 输入卡正下方的会话指标条（dsh-web StatsLine / conversation.composer.dock）。
@@ -114,18 +114,27 @@ export function buildComposerStatsGroups(state: Pick<AgentRuntimeState, "dshSess
  * 统计行用量徽章的 provider 解析。真实 pi 会话只有 runtime 快照带 provider；
  * bootstrapDefaults 只在无 record 的引导页解析，dshDefaultModel 只在 DSH 后端有值，
  * 因此必须先取 state.provider，否则徽章在真实会话里永远不出现。
- * ACP 的用量来自 agent 侧 usage_update，与供应商配额无关，不查。
+ * ACP 仅在当前工具支持 CLI 配额探测（如 Antigravity `agy usage --json`）时返回该工具 id，
+ * 其余 ACP 工具返回 undefined 不查。
  */
-export function resolveComposerUsageProvider(backend: AgentBackend | undefined, state: Pick<AgentRuntimeState, "provider"> | undefined, dshProvider?: string, bootstrapProvider?: string): string | undefined {
-	if (backend === "acp") return undefined;
+export function resolveComposerUsageProvider(backend: AgentBackend | undefined, state: Pick<AgentRuntimeState, "provider"> | undefined, dshProvider?: string, bootstrapProvider?: string, acpUsageToolId?: string): string | undefined {
+	if (backend === "acp") return acpUsageToolId?.trim() || undefined;
 	return state?.provider?.trim() || dshProvider?.trim() || bootstrapProvider?.trim() || undefined;
 }
 
-export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?: AgentRuntimeState; turnCount?: number; contextMeter?: ReactNode; provider?: string; usageBackend?: UsageProbeBackend }) {
+export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?: AgentRuntimeState; turnCount?: number; contextMeter?: ReactNode; provider?: string; usageBackend?: ProviderUsageSource; activeModelHint?: UsageActiveModelHint }) {
 	const tpsMode = useAtomValue(tpsDisplayModeAtom);
 	const usageEntry = useProviderUsageEntry(props.provider, props.usageBackend);
 	const segments = buildComposerStatsSegments(props.state, props.turnCount, tpsMode);
-	const usageSegments = usageEntry.result?.success ? usageBadgeSegments(usageEntry.result, t) : null;
+	const usageSegments = usageEntry.result?.success ? usageBadgeSegments(usageEntry.result, t, { preferActiveGroup: true, activeModel: props.activeModelHint }) : null;
+	const hasResetCountdown = Boolean(usageSegments?.some((segment) => Boolean(segment.resetsAt)));
+	const [now, setNow] = useState(() => Date.now());
+	useEffect(() => {
+		if (!hasResetCountdown) return;
+		setNow(Date.now());
+		const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+		return () => window.clearInterval(timer);
+	}, [hasResetCountdown]);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const [truncated, setTruncated] = useState(false);
 	const line = segments.map((parts) => parts.map((part) => part.text).join(" · ")).join(" | ");
@@ -149,10 +158,14 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 	// 合成期，会打断 preedit（issue #455 根因 A）。
 	// 有空档可能时就按同样高度预留（visibility:hidden 仍占布局，圆环本来就常驻渲染）：
 	// 数据到达只换内容不换高度。turnCount 来自时间线、与 runtime 无关，是最早的可靠信号。
-	const reserved = segments.length === 0;
+	// 支持配额查询的 ACP 工具（如 Antigravity）在草稿期即常驻渲染统计行与圆环，
+	// 既让用户发首条消息前即可看配额/点开圆环，又避免异步查询回来时高度跳动。
+	const keepForAcpUsage = props.usageBackend === "acp" && Boolean(props.provider);
+	const reserved = segments.length === 0 && !keepForAcpUsage;
 	const placeholder = reserved && (props.turnCount ?? 0) > 0;
 	// 首轮尚未产生统计数据、且没有任何轮次时才整条不渲染：新会话不该凭空多出 32px 空档。
 	if (reserved && !placeholder) return null;
+	const usageGroupShort = shortUsageGroupLabel(usageSegments?.[0]?.group);
 	return (
 		<div
 			ref={rootRef}
@@ -162,38 +175,55 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 			data-testid="composer-stats-line"
 			data-placeholder={placeholder ? "true" : undefined}
 		>
-			<div className="min-w-0 truncate text-center">
-				{segments.map((parts, i) => (
-					<Fragment key={parts.map((part) => part.text).join("|") + i}>
-						{i > 0 && (
-							<>
-								<span className="mx-2.5 text-border-strong" aria-hidden>
-									|
-								</span>{" "}
-							</>
-						)}
-						{parts.map((part, j) => (
-							<Fragment key={part.text + j}>
-								{j > 0 && <span aria-hidden> · </span>}
-								{/* 每个数字悬停可看计算口径（title 不改变布局，缺 hint 时不渲染属性） */}
-								<span title={part.hint}>{part.text}</span>
-							</Fragment>
-						))}
-					</Fragment>
-				))}
-			</div>
+			{segments.length > 0 && (
+				<div className="min-w-0 truncate text-center">
+					{segments.map((parts, i) => (
+						<Fragment key={parts.map((part) => part.text).join("|") + i}>
+							{i > 0 && (
+								<>
+									<span className="mx-2.5 text-border-strong" aria-hidden>
+										|
+									</span>{" "}
+								</>
+							)}
+							{parts.map((part, j) => (
+								<Fragment key={part.text + j}>
+									{j > 0 && <span aria-hidden> · </span>}
+									{/* 每个数字悬停可看计算口径（title 不改变布局，缺 hint 时不渲染属性） */}
+									<span title={part.hint}>{part.text}</span>
+								</Fragment>
+							))}
+						</Fragment>
+					))}
+				</div>
+			)}
 			{/* 用量徽章放在 truncate 容器外：放在里面时长行会把它先截掉。
 			    与上下文圆环同列（shrink-0），只让左侧统计文本自身省略。 */}
 			{usageSegments && usageSegments.length > 0 && (
-				<span className="inline-flex shrink-0 items-baseline gap-1.5 whitespace-nowrap border-l border-border-strong pl-2.5" data-testid="composer-provider-usage">
-					{usageSegments.map((segment, index) => (
-						<Fragment key={`${segment.labelKey ?? segment.labelText ?? "usage"}-${index}`}>
-							<span title={t("sessionContext.usageBalance")}>{segment.labelKey != null ? t(segment.labelKey) : segment.labelText}</span>
-							<span className={`font-mono font-semibold tabular-nums ${USAGE_TONE_TEXT_CLASS[segment.tone]}`} title={t("sessionContext.usageBalance")}>
-								{segment.text}
-							</span>
-						</Fragment>
-					))}
+				<span className={cn("inline-flex shrink-0 items-baseline gap-1.5 whitespace-nowrap", segments.length > 0 && "border-l border-border-strong pl-2.5")} data-testid="composer-provider-usage">
+					{usageGroupShort && (
+						<span className="font-medium text-text-secondary" title={usageSegments[0]?.group}>
+							{usageGroupShort}
+						</span>
+					)}
+					{usageSegments.map((segment, index) => {
+						const resetText = formatUsageResetCountdown(segment.resetsAt, t, now);
+						const resetTitle = formatUsageResetTooltip(segment.resetsAt, t);
+						const itemTitle = resetTitle ?? t("sessionContext.usageBalance");
+						return (
+							<Fragment key={`${segment.labelKey ?? segment.labelText ?? "usage"}-${index}`}>
+								<span title={itemTitle}>{segment.labelKey != null ? t(segment.labelKey) : segment.labelText}</span>
+								<span className={`font-mono font-semibold tabular-nums ${USAGE_TONE_TEXT_CLASS[segment.tone]}`} title={itemTitle}>
+									{segment.text}
+								</span>
+								{resetText && (
+									<span className="font-mono text-micro text-text-tertiary" title={resetTitle}>
+										{resetText}
+									</span>
+								)}
+							</Fragment>
+						);
+					})}
 				</span>
 			)}
 			<span className="shrink-0">{props.contextMeter}</span>

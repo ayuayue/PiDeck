@@ -83,14 +83,15 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.14.4** (2026-12-10)
+> **Latest: v0.14.4** (2026-12-11)
 
 ### v0.14.4 Release Highlights
 - 🚀 **Native Codex App Server sessions**
+- 🚀 **Discover and resume native ACP sessions**
+- ✨ **Linked sessions inherit the parent session's model and reasoning level**
+- ✨ **Local pi scheduled tasks activate the selected mode**
 - ✨ **Session-header repair preserves the original file**
 - ✨ **Pi RPC events retain input order**
-- ✨ **Waiting for a subagent no longer appears as a new task**
-- ✨ **Out-of-range session cursors are recalculated**
 
 [View Full Changelog →](CHANGELOG.md)
 

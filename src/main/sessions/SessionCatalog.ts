@@ -1103,7 +1103,7 @@ export class SessionCatalog implements HostRebindStorePort {
 	async applyAgentTitle(id: string, title: string): Promise<SessionRecord | undefined> {
 		this.assertLoaded();
 		const nextTitle = title.replace(/\s+/g, " ").trim();
-		if (!nextTitle || looksLikeToolMarkerTitle(nextTitle)) return undefined;
+		if (!nextTitle || isPlaceholderCatalogTitle(nextTitle)) return undefined;
 		const sessionId = this.resolveSessionId(id);
 		const transient = this.transientEntries.get(sessionId);
 		if (transient) {
@@ -1265,7 +1265,8 @@ export class SessionCatalog implements HostRebindStorePort {
 					canMerge = arbitration.merge;
 					titleOwner = arbitration.titleOwner;
 				}
-				entry.status = "active";
+				// 文件身份可由预热产生；只有实际投递才结束草稿期。
+				if (input.promoteToActive) entry.status = "active";
 				if (canMerge && nextOriginKey) {
 					entry.originKey = nextOriginKey;
 					if (group.length > 1) {

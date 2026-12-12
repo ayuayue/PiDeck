@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { USAGE_PROBE_DEFAULT_INTERVAL_MINUTES, providerUsageEntryStale, shouldAutoFetchProviderUsage } = loadTsCommonJs("src/renderer/src/hooks/providerUsageAutoQuery.ts");
+const { USAGE_PROBE_DEFAULT_INTERVAL_MINUTES, nextProviderUsagePollDelayMs, providerUsageEntryStale, shouldAutoFetchProviderUsage } = loadTsCommonJs("src/renderer/src/hooks/providerUsageAutoQuery.ts");
 
 const MINUTE = 60_000;
 const NOW = 1_700_000_000_000;
@@ -108,4 +108,18 @@ test("poll only fires when the interval is positive", () => {
 		}),
 		true,
 	);
+});
+
+test("nextProviderUsagePollDelayMs computes remaining freshness window and handles edge cases", () => {
+	assert.equal(nextProviderUsagePollDelayMs(NOW, 0, NOW), null);
+	assert.equal(nextProviderUsagePollDelayMs(NOW, -1, NOW), null);
+	// 从未查过 → 等一个完整周期（首查由 mount effect 负责）
+	assert.equal(nextProviderUsagePollDelayMs(null, 5, NOW), 5 * MINUTE);
+	// 刚查完 → 完整周期
+	assert.equal(nextProviderUsagePollDelayMs(NOW, 5, NOW), 5 * MINUTE);
+	// 缓存 2 分钟前查过（仍新鲜）→ 只需等剩余 3 分钟
+	assert.equal(nextProviderUsagePollDelayMs(NOW - 2 * MINUTE, 5, NOW), 3 * MINUTE);
+	// 已过期或时钟倒挂 → 回退完整周期（不排 0ms 惊群或超长等待）
+	assert.equal(nextProviderUsagePollDelayMs(NOW - 6 * MINUTE, 5, NOW), 5 * MINUTE);
+	assert.equal(nextProviderUsagePollDelayMs(NOW + 10 * MINUTE, 5, NOW), 5 * MINUTE);
 });

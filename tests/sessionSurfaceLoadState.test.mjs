@@ -5,7 +5,8 @@ import test from "node:test";
 import { createStore } from "jotai/vanilla";
 import { selectAtom } from "jotai/utils";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
-import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 /**
  * 模块图：session-atoms / composer-atoms / 时间线控制器（同一沙箱实例共享模块缓存，
@@ -90,11 +91,15 @@ test("timeline controller exposes surface loading for the bottom composer gate",
 });
 
 test("timeline skeleton copy is history loading, not agent starting", () => {
-	const timelineSource = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+	const load = createTsSandbox({ stubs: { "../../i18n": { t: (key) => key } } });
+	const { SessionTimelineOpeningState } = load("src/renderer/src/components/session/SessionTimelineOpeningState.tsx");
+	const html = renderToStaticMarkup(createElement(SessionTimelineOpeningState, { loading: true }));
 	const zh = readFileSync("src/renderer/src/i18n/rendererCopy.zh-CN.ts", "utf8");
 	const en = readFileSync("src/renderer/src/i18n/rendererCopy.en-US.ts", "utf8");
-	assert.match(timelineSource, /t\("app\.historyLoading"\)/);
-	assert.doesNotMatch(timelineSource.slice(timelineSource.indexOf("{isConversationLoading && (")), /t\("app\.agentStarting"\)/);
+	assert.match(html, /app\.historyLoading/);
+	assert.doesNotMatch(html, /app\.agentStarting/);
+	assert.match(html, /role="status"/);
+	assert.match(html, /skeleton-bubble/);
 	assert.match(zh, /"app\.historyLoading": "正在加载历史…"/);
 	assert.match(en, /"app\.historyLoading": "Loading history…"/);
 });

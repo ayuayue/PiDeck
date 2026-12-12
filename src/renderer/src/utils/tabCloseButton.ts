@@ -12,4 +12,4 @@
  * 尺寸取 20px（size-5）而非 16px：16px 圈在 1080p 下几乎点不中也看不清，
  * VS Code / Chrome 的关闭钮命中区都在 20px 量级，12px 图标居中即可。
  */
-export const TAB_CLOSE_BUTTON_CLASS = "inline-grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground transition-[color,background-color,opacity] hover:bg-foreground/15 hover:text-foreground";
+export const TAB_CLOSE_BUTTON_CLASS = "inline-grid size-5 shrink-0 place-items-center rounded-full text-muted-foreground transition-[color,background-color,opacity,transform] duration-fast ease-out-quint hover:bg-foreground/15 hover:text-foreground active:scale-90";
