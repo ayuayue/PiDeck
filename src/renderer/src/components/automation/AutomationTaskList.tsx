@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
-import { Edit, Play, Plus, Trash2 } from "lucide-react";
+import { Edit, Loader2, Play, Plus, Trash2 } from "lucide-react";
 import { automationRunningTaskIdsAtom, automationRunsAtom, automationTasksAtom } from "../../atoms/automation-atoms";
 import { projectInventoryAtom } from "../../atoms/project-atoms";
 import { desktopApi } from "../../desktopApi";
@@ -9,7 +9,7 @@ import { showNotice } from "../../utils/notice";
 import { Badge } from "../ui-shadcn/badge";
 import { AsyncEmptyBlock } from "../common/AsyncState";
 import { Button } from "../ui-shadcn/button";
-import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "../ui-shadcn/alert-dialog";
 import { Switch } from "../ui-shadcn/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui-shadcn/table";
 import type { AutomationRun, AutomationTask, AutomationTaskSummary } from "../../../../shared/types";
@@ -76,7 +76,15 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 	const tasks = useMemo(() => (projectId ? allTasks.filter((task) => task.projectId === projectId) : allTasks), [allTasks, projectId]);
 
 	const [deletingTask, setDeletingTask] = useState<AutomationTaskSummary | null>(null);
+	const [deletingTaskId, setDeletingTaskId] = useState<string | null>(null);
 	const [triggeringTaskIds, setTriggeringTaskIds] = useState<Set<string>>(new Set());
+	const [queuedRunsByTaskId, setQueuedRunsByTaskId] = useState<Map<string, AutomationRun>>(new Map());
+	const [updatingTaskIds, setUpdatingTaskIds] = useState<Set<string>>(new Set());
+	const [isDeleting, setIsDeleting] = useState(false);
+	// Synchronous guards also cover repeated events before React renders disabled controls.
+	const pendingDelete = useRef(false);
+	const pendingTriggers = useRef(new Set<string>());
+	const pendingUpdates = useRef(new Set<string>());
 
 	const projectMap = useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
 	const latestRunByTaskId = useMemo(() => {
@@ -88,15 +96,27 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 	}, [runs]);
 
 	const handleToggleEnable = async (task: AutomationTaskSummary, enabled: boolean) => {
+		if (pendingUpdates.current.has(task.id)) return;
+		pendingUpdates.current.add(task.id);
+		setUpdatingTaskIds((current) => new Set(current).add(task.id));
 		try {
 			await desktopApi.automation.updateTask(task.id, { enabled });
 			showNotice(t("automation.taskSaved"), 2000);
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3000);
+		} finally {
+			pendingUpdates.current.delete(task.id);
+			setUpdatingTaskIds((current) => {
+				const next = new Set(current);
+				next.delete(task.id);
+				return next;
+			});
 		}
 	};
 
 	const handleRunNow = async (task: AutomationTaskSummary) => {
+		if (runningTaskIds.has(task.id) || pendingTriggers.current.has(task.id)) return;
+		pendingTriggers.current.add(task.id);
 		setTriggeringTaskIds((current) => new Set(current).add(task.id));
 		try {
 			await desktopApi.automation.runNow(task.id);
@@ -104,6 +124,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
+			pendingTriggers.current.delete(task.id);
 			setTriggeringTaskIds((current) => {
 				const next = new Set(current);
 				next.delete(task.id);
@@ -113,13 +134,20 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 	};
 
 	const handleConfirmDelete = async () => {
-		if (!deletingTask) return;
+		if (!deletingTask || pendingDelete.current) return;
+		pendingDelete.current = true;
+		setDeletingTaskId(deletingTask.id);
+		setIsDeleting(true);
 		try {
 			await desktopApi.automation.deleteTask(deletingTask.id);
 			showNotice(t("automation.taskDeleted"), 2000);
 			setDeletingTask(null);
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3500);
+		} finally {
+			pendingDelete.current = false;
+			setDeletingTaskId(null);
+			setIsDeleting(false);
 		}
 	};
 
@@ -165,6 +193,8 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 						{tasks.map((task) => {
 							const isRunning = runningTaskIds.has(task.id);
 							const isTriggering = triggeringTaskIds.has(task.id);
+							const isUpdating = updatingTaskIds.has(task.id);
+							const isDeleting = deletingTaskId === task.id;
 							const latestRun = latestRunByTaskId.get(task.id);
 							const schedule = task.schedule.type === "cron" ? task.schedule.expression : t("automation.manualTrigger");
 
@@ -220,18 +250,19 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 									</TableCell>
 									<TableCell>
 										<div className="flex items-center justify-end gap-1">
-											<Switch checked={task.enabled} onCheckedChange={(checked) => handleToggleEnable(task, checked)} aria-label={task.enabled ? t("automation.enabled") : t("automation.disabled")} />
+											<Switch checked={task.enabled} disabled={isUpdating} aria-busy={isUpdating} onCheckedChange={(checked) => handleToggleEnable(task, checked)} aria-label={task.enabled ? t("automation.enabled") : t("automation.disabled")} />
 											<Button
 												type="button"
 												variant="ghost"
 												size="icon-sm"
 												className="size-7 text-success transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-success/10 hover:text-success active:scale-90"
 												disabled={isRunning || isTriggering}
+												aria-busy={isTriggering}
 												title={t("automation.runNow")}
 												aria-label={t("automation.runNow")}
 												onClick={() => handleRunNow(task)}
 											>
-												<Play className="size-3.5" />
+												{isTriggering ? <Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" /> : <Play className="size-3.5" />}
 											</Button>
 											<Button
 												type="button"
@@ -249,6 +280,9 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 												variant="ghost"
 												size="icon-sm"
 												className="size-7 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-destructive/10 hover:text-destructive active:scale-90"
+												disabled={deletingTaskId !== null}
+												loading={isDeleting}
+												aria-busy={isDeleting}
 												title={t("automation.deleteTask")}
 												aria-label={t("automation.deleteTask")}
 												onClick={() => setDeletingTask(task)}
@@ -264,7 +298,28 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 				</Table>
 			</div>
 
-			{deletingTask && <ConfirmDialog title={t("automation.deleteTask")} message={t("automation.deleteConfirm", { name: deletingTask.name })} confirmLabel={t("automation.delete")} danger onConfirm={handleConfirmDelete} onCancel={() => setDeletingTask(null)} />}
+			{/* ConfirmDialog has no busy API; use the same primitives for async confirmation. */}
+			{deletingTask && (
+				<AlertDialog
+					open
+					onOpenChange={(open) => {
+						if (!open && !pendingDelete.current) setDeletingTask(null);
+					}}
+				>
+					<AlertDialogContent aria-busy={isDeleting}>
+						<AlertDialogHeader>
+							<AlertDialogTitle>{t("automation.deleteTask")}</AlertDialogTitle>
+							<AlertDialogDescription>{t("automation.deleteConfirm", { name: deletingTask.name })}</AlertDialogDescription>
+						</AlertDialogHeader>
+						<AlertDialogFooter>
+							<AlertDialogCancel disabled={isDeleting}>{t("common.cancel")}</AlertDialogCancel>
+							<Button type="button" variant="destructive" loading={isDeleting} aria-busy={isDeleting} disabled={isDeleting} onClick={handleConfirmDelete}>
+								{t("automation.delete")}
+							</Button>
+						</AlertDialogFooter>
+					</AlertDialogContent>
+				</AlertDialog>
+			)}
 		</div>
 	);
 }

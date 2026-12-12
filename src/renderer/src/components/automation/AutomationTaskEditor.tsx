@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
 import { ChevronDown, Sparkles, X } from "lucide-react";
 import { projectInventoryAtom } from "../../atoms/project-atoms";
@@ -91,6 +91,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 	const [cronPreviews, setCronPreviews] = useState<number[]>([]);
 	const [cronError, setCronError] = useState<string | null>(null);
 	const [isSubmitting, setIsSubmitting] = useState(false);
+	const submittingRef = useRef(false);
 
 	// Project inventory may arrive after the editor mounts. Project-scoped creation
 	// must retain its explicit owner rather than falling back to the first project.
@@ -190,6 +191,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 
 	const handleSubmit = async (e: React.FormEvent) => {
 		e.preventDefault();
+		if (submittingRef.current) return;
 		if (!name.trim()) {
 			showNotice(t("automation.namePlaceholder"), 2000);
 			return;
@@ -207,6 +209,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 			return;
 		}
 
+		submittingRef.current = true;
 		setIsSubmitting(true);
 		try {
 			const timeoutMinNum = timeoutMinutes.trim() ? Number(timeoutMinutes) : undefined;
@@ -269,6 +272,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 		} catch (error) {
 			showNotice(error instanceof Error ? error.message : String(error), 3500);
 		} finally {
+			submittingRef.current = false;
 			setIsSubmitting(false);
 		}
 	};
@@ -452,7 +456,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 					<Button type="button" variant="ghost" size="sm" className="h-8 text-xs" onClick={onCancel} disabled={isSubmitting}>
 						{t("automation.cancel")}
 					</Button>
-					<Button type="submit" size="sm" className="h-8 text-xs" disabled={isSubmitting || !!cronError}>
+					<Button type="submit" size="sm" className="h-8 text-xs" loading={isSubmitting} aria-busy={isSubmitting} disabled={isSubmitting || !!cronError}>
 						{t("automation.saveTask")}
 					</Button>
 				</div>
