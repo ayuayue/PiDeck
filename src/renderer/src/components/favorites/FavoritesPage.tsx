@@ -33,7 +33,7 @@ export function FavoritesPage(props: { active: boolean }) {
 	if (!open) return null;
 
 	return (
-		<div ref={pageRef} tabIndex={-1} data-close-scope="page" data-close-id="favorites" className={cn("absolute inset-0 z-30 flex flex-col bg-background", !props.active && "hidden")} role="region" aria-label={t("favorites.title")}>
+		<div ref={pageRef} tabIndex={-1} data-close-scope="page" data-close-id="favorites" className={cn("absolute inset-0 z-30 flex flex-col bg-background", props.active && "animate-pideck-surface-in", !props.active && "hidden")} role="region" aria-label={t("favorites.title")}>
 			<FavoritesWorkspace />
 		</div>
 	);

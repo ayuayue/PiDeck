@@ -126,7 +126,7 @@ export function SessionSurfaceStage(props: {
 							data-scroll-to-bottom=""
 							// 浮动提问卡压住列底中线时由 FloatingAskLayer 下发抬高量，按钮停在卡片上方而不是被盖住。
 							style={{ bottom: "calc(0.375rem + var(--ask-float-scroll-lift, 0px))" }}
-							className="pointer-events-auto absolute left-1/2 size-8 -translate-x-1/2 border border-border-strong bg-bg-panel text-text-secondary shadow-md backdrop-blur-sm transition-[background-color,color,border-color,box-shadow] hover:border-accent hover:bg-bg-hover hover:text-foreground"
+							className="pointer-events-auto absolute left-1/2 size-8 -translate-x-1/2 border border-border-strong bg-bg-panel text-text-secondary shadow-md backdrop-blur-sm animate-in fade-in-0 zoom-in-90 slide-in-from-bottom-2 transition-[background-color,color,border-color,box-shadow,transform] duration-fast ease-out-quint hover:-translate-y-0.5 hover:border-accent hover:bg-bg-hover hover:text-foreground active:translate-y-0 active:scale-95"
 							onClick={sessionTimeline.scrollToBottom}
 							title={t("app.scrollToBottom")}
 							aria-label={t("app.scrollToBottom")}

@@ -67,6 +67,21 @@ export function WorkspaceDrawerHost(props: WorkspaceDrawerHostProps) {
 	// compositor uses the previous rendered panel as its delayed fallback.
 	const visiblePanel = getVisibleDrawerPanel(open, props.panel, renderedDrawer);
 	const rendered = visiblePanel ? props.renderPanel(visiblePanel) : null;
+	// 抽屉已打开时切换内部 Tab（files ↔ git ↔ trajectory 等）补一次 160ms 合成层微浮切入；
+	// browser 面板含 Electron <webview>，跳过 transform 动画避免原生嵌入视图合成闪烁。
+	const prevOpenPanelRef = useRef<WorkspaceDrawerPanel | null>(null);
+	const [switchingPanel, setSwitchingPanel] = useState(false);
+	useEffect(() => {
+		if (!open || !visiblePanel) {
+			prevOpenPanelRef.current = null;
+			setSwitchingPanel(false);
+			return;
+		}
+		if (prevOpenPanelRef.current !== null && prevOpenPanelRef.current !== visiblePanel && visiblePanel !== "browser") {
+			setSwitchingPanel(true);
+		}
+		prevOpenPanelRef.current = visiblePanel;
+	}, [open, visiblePanel]);
 	return (
 		<>
 			<aside data-close-scope={open ? "panel" : undefined} className={props.className ?? "detail-drawer flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg-page-raised"} data-open={open} data-rendered={Boolean(visiblePanel)} data-pinned={Boolean(props.pinned)} style={props.style}>
@@ -106,7 +121,14 @@ export function WorkspaceDrawerHost(props: WorkspaceDrawerHostProps) {
 						</div>
 						<div className="drawer-content-frame flex min-h-0 flex-1 flex-col overflow-hidden">
 							{open && props.rail}
-							{rendered}
+							<div
+								className={switchingPanel && visiblePanel !== "browser" ? "flex min-h-0 flex-1 flex-col overflow-hidden animate-pideck-drawer-switch" : "flex min-h-0 flex-1 flex-col overflow-hidden"}
+								onAnimationEnd={(event) => {
+									if (event.target === event.currentTarget) setSwitchingPanel(false);
+								}}
+							>
+								{rendered}
+							</div>
 						</div>
 					</>
 				)}

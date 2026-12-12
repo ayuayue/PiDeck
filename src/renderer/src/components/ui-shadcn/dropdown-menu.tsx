@@ -78,7 +78,7 @@ function DropdownMenuCheckboxItem({ className, children, checked, ...props }: Re
 			{...props}
 		>
 			<span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-				<DropdownMenuPrimitive.ItemIndicator>
+				<DropdownMenuPrimitive.ItemIndicator className="animate-in fade-in-0 zoom-in-75 duration-fast ease-out-quint">
 					<CheckIcon className="size-4" />
 				</DropdownMenuPrimitive.ItemIndicator>
 			</span>

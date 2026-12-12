@@ -440,7 +440,7 @@ export const ToolCard = memo(function ToolCard(props: {
 						</div>
 						{props.message.images && props.message.images.length > 0 && <ToolResultImages images={props.message.images} />}
 						{expanded && (
-							<div className="relative ml-5 mt-1 mb-2 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 animate-in fade-in duration-fast motion-reduce:animate-none">
+							<div className="relative ml-5 mt-1 mb-2 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
 								{isAskCard && askCard ? (
 									<div className="ask-question-card-tool-inner">
 										<div className="ask-question-card-title">
