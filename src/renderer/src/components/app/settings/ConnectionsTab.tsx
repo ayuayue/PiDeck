@@ -296,14 +296,23 @@ export function ConnectionsTab() {
 											{pending || tone === "connecting" ? <LoaderCircle className="size-3 animate-pideck-spin" aria-hidden="true" /> : null}
 											{connected ? t("settings.connections.disconnect") : t("settings.connections.connect")}
 										</Button>
-										<Button type="button" variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-foreground" title={t("settings.connections.edit.title")} aria-label={t("settings.connections.edit.title")} disabled={pending || editLoading === host.id} onClick={() => void openEditor(host.id)}>
+										<Button
+											type="button"
+											variant="ghost"
+											size="icon-sm"
+											className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90"
+											title={t("settings.connections.edit.title")}
+											aria-label={t("settings.connections.edit.title")}
+											disabled={pending || editLoading === host.id}
+											onClick={() => void openEditor(host.id)}
+										>
 											<Pencil className="size-3.5" aria-hidden="true" />
 										</Button>
 										<Button
 											type="button"
 											variant="ghost"
 											size="icon-sm"
-											className="shrink-0 text-muted-foreground hover:text-destructive"
+											className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-destructive active:scale-90"
 											title={t("settings.connections.remove")}
 											aria-label={t("settings.connections.remove")}
 											onClick={() => {

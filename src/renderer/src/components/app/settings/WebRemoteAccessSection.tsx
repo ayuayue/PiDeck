@@ -44,7 +44,14 @@ function AccessUrlBlock({ url, showQr, hint }: { url: string; showQr?: boolean; 
 			<div className="min-w-0 flex-1">
 				<div className="flex items-start gap-2 rounded-md border border-border-subtle/70 bg-bg-muted/40 p-2">
 					<code className="block flex-1 break-all font-mono text-caption text-text-primary">{url}</code>
-					<Button variant="ghost" size="icon-xs" className="size-7 shrink-0 rounded-sm text-text-tertiary hover:bg-bg-hover hover:text-text-secondary" title={copied ? t("settings.webCopied") : t("settings.webCopyUrl")} aria-label={copied ? t("settings.webCopied") : t("settings.webCopyUrl")} onClick={handleCopy}>
+					<Button
+						variant="ghost"
+						size="icon-xs"
+						className="size-7 shrink-0 rounded-sm text-text-tertiary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-text-secondary active:scale-90"
+						title={copied ? t("settings.webCopied") : t("settings.webCopyUrl")}
+						aria-label={copied ? t("settings.webCopied") : t("settings.webCopyUrl")}
+						onClick={handleCopy}
+					>
 						{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
 					</Button>
 				</div>
