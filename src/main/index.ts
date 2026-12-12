@@ -4257,9 +4257,9 @@ app
 		compositeAgentGateway = sessionRuntimeHandle.compositeAgentGateway;
 		sessionRuntimeCoordinator = sessionRuntimeHandle.sessionRuntimeCoordinator;
 
-		// 定时任务调度器与执行编排器装配
 		automationRunCoordinator = new AutomationRunCoordinator({
 			store: automationStore,
+			getLocale: currentMainProcessLocale,
 			catalog: sessionCatalog,
 			sessionRuntimeCoordinator,
 			projectStore,

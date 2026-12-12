@@ -668,6 +668,40 @@ test("AutomationRunCoordinator 预算全留空（不限）不误杀：run 正常
 	}
 });
 
+for (const trigger of ["manual", "schedule"]) {
+	test(`queued ${trigger} run cannot follow a task to a different project`, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-coord-project-"));
+		const store = new AutomationStore(join(dir, "automation.json"));
+		const deps = createMockDeps(store);
+		const coordinator = new AutomationRunCoordinator({ ...deps, getLocale: () => "zh-CN" });
+		t.after(async () => {
+			coordinator.dispose();
+			await removeFixtureDir(dir);
+		});
+		await store.load();
+		const task = await store.createTask({ name: "Weekly", projectId: "p1", prompt: "Check repo", schedule: { type: "cron", expression: "0 9 * * 1" } });
+		const queued = await store.createRun({ task, trigger });
+		await store.updateTask(task.id, { projectId: "p2" });
+		await coordinator.drainQueue();
+
+		const run = () => store.getRun(queued.id);
+		assert.ok(await waitFor(() => run().status === "failed" || run().status === "running"));
+		assert.equal(run().projectId, "p1");
+		assert.deepEqual(deps.createdSessions, []);
+		assert.deepEqual(deps.sentPrompts, []);
+		assert.equal(run().status, "failed");
+		assert.equal(run().sessionId, undefined);
+		assert.match(run().error, /排队.*项目/);
+
+		const next = await coordinator.runNow(task.id);
+		assert.ok(await waitFor(() => store.getRun(next.id).status === "running"));
+		assert.equal(next.projectId, "p2");
+		assert.equal(deps.createdSessions[0].projectId, "p2");
+		assert.equal(deps.sentPrompts.length, 1);
+		await coordinator.abortRun(next.id);
+	});
+}
+
 test("each automation run creates a fresh session while retaining task linkage", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-coord-fresh-session-"));
 	const storePath = join(dir, "automation.json");
