@@ -67,10 +67,19 @@ export const AnswerOutput = memo(function AnswerOutput(props: {
 	}
 	const cleanText = cleanAnswerText(props.text ?? "");
 	if (!cleanText) return null;
+	const streaming = Boolean(props.isStreaming);
 	// 兜底（issue #315）：服务端漏出的工具调用协议原文不走 markdown，折叠展示。
+	// 非 live 通道但仍在流式追加的片段（如 ACP 的 pending interim）：走 MarkdownStream
+	// 流式模式（逐字平滑 + 出字淡入 + 轻量插件），避免每 80ms flush 跑全量 settled 插件。
 	return (
-		<div className={answerOutputClassName(props.variant ?? "process")} data-message-id={props.messageId} data-is-streaming="0" data-variant={props.variant ?? "process"} data-settle={props.settle ? "1" : undefined} style={{ display: props.hidden ? "none" : undefined }}>
-			{detectLeakedToolCallXml(cleanText) ? <RawToolCallFallback text={cleanText} messageId={props.messageId} /> : <SettledLongAnswer text={cleanText} paused={renderMode === "hidden"} background={renderMode === "background"} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />}
+		<div className={answerOutputClassName(props.variant ?? "process")} data-message-id={props.messageId} data-is-streaming={streaming ? "1" : "0"} data-variant={props.variant ?? "process"} data-settle={props.settle ? "1" : undefined} style={{ display: props.hidden ? "none" : undefined }}>
+			{detectLeakedToolCallXml(cleanText) ? (
+				<RawToolCallFallback text={cleanText} messageId={props.messageId} />
+			) : streaming ? (
+				<MarkdownStream text={cleanText} isStreaming paused={renderMode === "hidden"} background={renderMode === "background"} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+			) : (
+				<SettledLongAnswer text={cleanText} paused={renderMode === "hidden"} background={renderMode === "background"} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+			)}
 		</div>
 	);
 });
