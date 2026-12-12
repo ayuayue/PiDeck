@@ -398,7 +398,7 @@ export function ResourceRow(props: {
 			{props.onOpen ? (
 				<button
 					type="button"
-					className="git-resource-open flex h-full min-w-0 flex-1 cursor-pointer appearance-none items-center gap-1.5 border-0 bg-transparent p-0 text-left font-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70"
+					className="git-resource-open flex h-full min-w-0 flex-1 cursor-pointer appearance-none items-center gap-1.5 border-0 bg-transparent p-0 text-left font-inherit transition-[color,background-color,opacity] duration-fast ease-out-quint focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70 active:opacity-90"
 					style={rowPadding}
 					aria-label={t("git.openWorkspaceDiff", { path: props.path })}
 					aria-busy={opening}
@@ -434,7 +434,7 @@ export function ResourceRow(props: {
 							variant="ghost"
 							size="icon-sm"
 							key={action.kind}
-							className={`size-6 rounded-xs text-text-tertiary hover:bg-[var(--git-panel-hover)] hover:text-text-primary${action.kind === "discard" ? " hover:text-[var(--color-danger)]" : ""}`}
+							className={`size-6 rounded-xs text-text-tertiary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-[var(--git-panel-hover)] hover:text-text-primary active:scale-90${action.kind === "discard" ? " hover:text-[var(--color-danger)]" : ""}`}
 							aria-label={action.label}
 							title={action.label}
 							disabled={action.disabled}

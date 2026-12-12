@@ -236,7 +236,7 @@ function CommitFileRow(props: { file: GitChangedFile; row: GraphRow; onOpen: () 
 	return (
 		<button
 			type="button"
-			className={`git-history-file-row grid min-h-[26px] w-full cursor-pointer appearance-none grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 border-0 bg-transparent p-0 pr-2.5 pl-0.5 text-control leading-[26px] text-left text-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70 hover:bg-[var(--git-panel-hover)] active:bg-[var(--git-panel-selection)] ${statusTone(file.status, true)}`}
+			className={`git-history-file-row grid min-h-[26px] w-full cursor-pointer appearance-none grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 border-0 bg-transparent p-0 pr-2.5 pl-0.5 text-control leading-[26px] text-left text-inherit transition-[color,background-color,opacity] duration-fast ease-out-quint focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70 hover:bg-[var(--git-panel-hover)] active:bg-[var(--git-panel-selection)] active:opacity-90 ${statusTone(file.status, true)}`}
 			title={file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
 			aria-label={t("git.openFileDiff", { path: file.path })}
 			aria-busy={opening}
@@ -780,7 +780,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 									type="button"
 									variant="ghost"
 									size="sm"
-									className="w-full border border-dashed border-border-subtle py-2 text-xs text-text-secondary transition-colors duration-fast hover:bg-bg-hover hover:text-text-primary"
+									className="w-full border border-dashed border-border-subtle py-2 text-xs text-text-secondary transition-[color,background-color,border-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-text-primary active:scale-[0.995]"
 									onClick={() => {
 										setLoadCount((prev) => prev + 30);
 									}}
