@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Eye, EyeOff } from "lucide-react";
 import { t } from "../../../i18n";
 import { Input } from "../../ui-shadcn/input";
@@ -60,6 +60,7 @@ export function StatusDot(props: { status: string }) {
 function providerStatusLabel(status: string, configured: boolean): string {
 	if (status === "connected") return t("cloudSync.provider.connected");
 	if (status === "connecting") return t("cloudSync.provider.connecting");
+	if (status === "error") return t("common.error");
 	if (status === "disconnected" && configured) return t("cloudSync.provider.configured");
 	return t("cloudSync.provider.disconnected");
 }
@@ -104,37 +105,79 @@ export function ProviderCardShell(props: { icon: React.ReactNode; title: string;
 /** 底部操作按钮组：主操作（保存并连接/浏览器授权）+ 可选取消/重连/移除。 */
 export function ProviderActionBar(props: {
 	primaryLabel: string;
-	onPrimary: () => void;
+	onPrimary: () => void | Promise<unknown>;
 	primaryDisabled?: boolean;
+	primaryLoading?: boolean;
 	/** 配置型卡片（WebDAV/S3/本地文件夹）的「取消」收起编辑区。 */
 	onCancel?: () => void;
 	configured: boolean;
 	status: string;
 	/** 已配置但未连接时的「连接」重试按钮。 */
-	onReconnect?: () => void;
-	onDisconnect?: () => void;
+	onReconnect?: () => void | Promise<unknown>;
+	reconnectLoading?: boolean;
+	onDisconnect?: () => void | Promise<unknown>;
+	disconnectLoading?: boolean;
 	/** 移除按钮样式：配置型卡片为 destructive ghost，OAuth 卡片为 outline（保持既有观感）。 */
 	removeVariant?: "ghost" | "outline";
 }) {
+	const inFlight = useRef(false);
+	const [pending, setPending] = useState<"primary" | "reconnect" | "disconnect" | null>(null);
+	const [actionError, setActionError] = useState<string | null>(null);
+	const [actionSuccess, setActionSuccess] = useState<string | null>(null);
+	const perform = async (action: "primary" | "reconnect" | "disconnect", callback: () => void | Promise<unknown>) => {
+		if (inFlight.current || props.primaryLoading || props.reconnectLoading || props.disconnectLoading) return;
+		inFlight.current = true;
+		setPending(action);
+		setActionError(null);
+		setActionSuccess(null);
+		try {
+			const result = await callback();
+			// 只有调用方验证真实结果后返回的文案才算成功；OAuth start 的 void 仅代表已发起授权。
+			if (typeof result === "string") setActionSuccess(result);
+		} catch (caught) {
+			setActionError(caught instanceof Error ? caught.message : String(caught));
+		} finally {
+			inFlight.current = false;
+			setPending(null);
+		}
+	};
+	const disabled = pending !== null || props.primaryLoading || props.reconnectLoading || props.disconnectLoading;
 	return (
 		<div className="flex flex-wrap items-center gap-2 pt-1">
-			<Button size="sm" onClick={props.onPrimary} disabled={props.primaryDisabled}>
+			<Button size="sm" onClick={() => perform("primary", props.onPrimary)} disabled={disabled || props.primaryDisabled} loading={pending === "primary" || props.primaryLoading} aria-busy={pending === "primary" || props.primaryLoading || undefined}>
 				{props.primaryLabel}
 			</Button>
 			{props.onCancel ? (
-				<Button size="sm" variant="outline" onClick={props.onCancel}>
+				<Button size="sm" variant="outline" onClick={props.onCancel} disabled={disabled}>
 					{t("common.cancel")}
 				</Button>
 			) : null}
-			{props.configured && props.status === "disconnected" && props.onReconnect ? (
-				<Button size="sm" variant="outline" onClick={props.onReconnect}>
+			{props.configured && (props.status === "disconnected" || props.status === "error") && props.onReconnect ? (
+				<Button size="sm" variant="outline" onClick={() => perform("reconnect", props.onReconnect!)} disabled={disabled} loading={pending === "reconnect" || props.reconnectLoading} aria-busy={pending === "reconnect" || props.reconnectLoading || undefined}>
 					{t("cloudSync.provider.connect")}
 				</Button>
 			) : null}
 			{props.configured && props.onDisconnect ? (
-				<Button size="sm" variant={props.removeVariant ?? "ghost"} className={props.removeVariant === "outline" ? undefined : "text-destructive hover:text-destructive"} onClick={props.onDisconnect}>
+				<Button
+					size="sm"
+					variant={props.removeVariant ?? "ghost"}
+					className={props.removeVariant === "outline" ? undefined : "text-destructive hover:text-destructive"}
+					onClick={() => perform("disconnect", props.onDisconnect!)}
+					disabled={disabled}
+					loading={pending === "disconnect" || props.disconnectLoading}
+					aria-busy={pending === "disconnect" || props.disconnectLoading || undefined}
+				>
 					{t("cloudSync.provider.remove")}
 				</Button>
+			) : null}
+			{actionError ? (
+				<div role="alert" className="w-full text-sm text-destructive">
+					{actionError}
+				</div>
+			) : actionSuccess ? (
+				<div role="status" className="w-full text-sm text-success">
+					{actionSuccess}
+				</div>
 			) : null}
 		</div>
 	);

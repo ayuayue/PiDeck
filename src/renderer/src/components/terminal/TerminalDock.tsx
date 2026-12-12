@@ -13,7 +13,7 @@ import { openInSystemBrowser } from "../../utils/openExternal";
 import { remoteTerminalErrorMessage } from "../../utils/remoteTerminalErrors";
 import { showNotice } from "../../utils/notice";
 import { writeClipboard } from "../../utils/clipboard";
-import { ChevronDown, ChevronUp, MoreHorizontal, Plus, RotateCcw, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, MoreHorizontal, Plus, RotateCcw, X } from "lucide-react";
 import { ConfirmDialog } from "../ui-shadcn/ConfirmDialog";
 import { Button } from "../ui-shadcn/button";
 import { RemovalList, RemovalRow } from "../removal/RemovalList";
@@ -115,7 +115,7 @@ export function TerminalDock(props: {
 	/** 可用 shell 列表 */
 	const [shells, setShells] = useState<{ shell: string; label: string; available: boolean }[]>([]);
 	const [shellMenuOpen, setShellMenuOpen] = useState(false);
-	const { tabs, activeTab, loading, pendingCloseTab, confirmCloseAllOpen, setActiveTabId, setPendingCloseTab, markExited, addTab, closeTab, performCloseTab, requestCloseAllTabs, closeAllTabs, cancelCloseAll, ownsTab, acceptsTabEvent } = useTerminalDockTabs({
+	const { tabs, activeTab, loading, pendingCreates, pendingReopenTabIds, pendingCloseTab, confirmCloseAllOpen, setActiveTabId, setPendingCloseTab, markExited, addTab, reopenTab, closeTab, performCloseTab, requestCloseAllTabs, closeAllTabs, cancelCloseAll, ownsTab, acceptsTabEvent } = useTerminalDockTabs({
 		target: props.target,
 		terminal: props.terminal,
 		enabled: open && contentReady && Boolean(sessionKey) && !sessionKey.startsWith("pending-"),
@@ -500,7 +500,6 @@ export function TerminalDock(props: {
 		return () => disposable.dispose();
 		// 必须与 xterm 创建条件同步；折叠、退出或重挂都会换实例，不只是换 tab id。
 	}, [props.terminalSettings.copyOnSelect, activeTab, collapsed, contentReady, props.terminal]);
-
 	useEffect(() => {
 		fitRef.current?.fit();
 		if (xtermRef.current) ioRef.current?.resize(xtermRef.current.cols, xtermRef.current.rows);
@@ -515,7 +514,6 @@ export function TerminalDock(props: {
 	}, [activeTab?.id, activeTab?.exited, collapsed, contentReady]);
 
 	/* copyNotice cleanup 已禁用（改为 toast sonner） */
-
 	async function addTabWithShell(shell: string) {
 		setShellMenuOpen(false);
 		await addTab(shell as TerminalShell);
@@ -570,22 +568,24 @@ export function TerminalDock(props: {
 														    span 而非 button，避免 button 嵌套；键盘 Enter/Space 触发。 */}
 												<span
 													role="button"
-													tabIndex={0}
+													tabIndex={pendingReopenTabIds.has(tab.id) ? -1 : 0}
+													aria-busy={pendingReopenTabIds.has(tab.id)}
+													aria-disabled={pendingCreates > 0 || pendingReopenTabIds.has(tab.id)}
 													className="ml-1 inline-flex items-center gap-0.5 rounded px-1 text-micro text-muted-foreground underline-offset-2 transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground hover:underline active:scale-[0.98] focus-visible:ring-1 focus-visible:ring-ring"
 													title={t("terminal.reopenTitle")}
 													onClick={(event) => {
 														event.stopPropagation();
-														void addTab(tab.shell).then(() => void closeTab(tab));
+														void reopenTab(tab);
 													}}
 													onKeyDown={(event) => {
 														if (event.key === "Enter" || event.key === " ") {
 															event.preventDefault();
 															event.stopPropagation();
-															void addTab(tab.shell).then(() => void closeTab(tab));
+															void reopenTab(tab);
 														}
 													}}
 												>
-													<RotateCcw size={10} aria-hidden="true" />
+													{pendingReopenTabIds.has(tab.id) ? <Loader2 size={10} className="animate-pideck-spin" aria-hidden="true" /> : <RotateCcw size={10} aria-hidden="true" />}
 													{t("terminal.reopen")}
 												</span>
 											</>
@@ -607,16 +607,16 @@ export function TerminalDock(props: {
 								</RemovalRow>
 							))}
 						</RemovalList>
-						<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 shrink-0 place-items-center rounded-md" onClick={() => void addTab()} title={t("terminal.new")} disabled={loading || !contentReady}>
-							<Plus size={14} />
+						<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 shrink-0 place-items-center rounded-md" onClick={() => void addTab()} title={t("terminal.new")} disabled={loading || !contentReady || pendingCreates > 0} aria-busy={pendingCreates > 0}>
+							{pendingCreates > 0 ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : <Plus size={14} />}
 						</Button>
 					</div>
 					{/* Portal keeps the shell menu outside the clipped tab strip. */}
 					{!remoteTerminal && (
 						<Popover open={shellMenuOpen} onOpenChange={setShellMenuOpen}>
 							<PopoverTrigger asChild>
-								<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 place-items-center rounded-md" title={t("terminal.selectShell")} disabled={loading || !contentReady}>
-									<ChevronDown size={12} />
+								<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 place-items-center rounded-md" title={t("terminal.selectShell")} disabled={loading || !contentReady || pendingCreates > 0} aria-busy={pendingCreates > 0}>
+									{pendingCreates > 0 ? <Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" /> : <ChevronDown size={12} />}
 								</Button>
 							</PopoverTrigger>
 							<PopoverContent side="top" align="start" className="w-44 gap-0.5 p-1.5">
@@ -629,6 +629,7 @@ export function TerminalDock(props: {
 										variant="ghost"
 										size="sm"
 										className={`h-auto w-full justify-start rounded-md px-2 py-1 text-left text-xs hover:bg-accent${s.available ? "" : " unavailable opacity-50"}`}
+										disabled={!s.available || pendingCreates > 0}
 										onClick={() => {
 											if (!s.available) return;
 											void addTabWithShell(s.shell);
