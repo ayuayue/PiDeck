@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { AutomationRun, AutomationRunStatus, AutomationTask, SessionRuntimeEvent, SessionRuntimeTarget } from "../../shared/types";
 import { isAutomationRunTerminal } from "../../shared/types";
 import { isLocalProject } from "../../shared/projectLocation";
+import { mainProcessT, type MainProcessLocale } from "../../shared/i18n/mainProcessCopy";
 /**
  * 复用渲染层发送链路的模式标记构造函数，让「普通/计划/目标」的隐藏标记格式只有一份
  * 定义，避免主进程与渲染进程各写一套后悄悄漂移。
@@ -62,6 +63,7 @@ export type AutomationRunCoordinatorDeps = {
 	catalog: SessionCatalog;
 	sessionRuntimeCoordinator: SessionRuntimeCoordinator;
 	projectStore: ProjectStore;
+	getLocale?: () => MainProcessLocale;
 	gitService?: GitService;
 	logger?: AppLogger;
 	notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
@@ -78,6 +80,7 @@ export class AutomationRunCoordinator {
 	private readonly catalog: SessionCatalog;
 	private readonly sessionRuntimeCoordinator: SessionRuntimeCoordinator;
 	private readonly projectStore: ProjectStore;
+	private readonly getLocale?: () => MainProcessLocale;
 	private readonly gitService?: GitService;
 	private readonly logger?: AppLogger;
 	private readonly notifyRunFinished?: (run: AutomationRun, task: AutomationTask) => void;
@@ -106,6 +109,7 @@ export class AutomationRunCoordinator {
 		this.catalog = deps.catalog;
 		this.sessionRuntimeCoordinator = deps.sessionRuntimeCoordinator;
 		this.projectStore = deps.projectStore;
+		this.getLocale = deps.getLocale;
 		this.gitService = deps.gitService;
 		this.logger = deps.logger;
 		this.notifyRunFinished = deps.notifyRunFinished;
@@ -185,19 +189,14 @@ export class AutomationRunCoordinator {
 		if (this.draining || this.disposed) return;
 		this.draining = true;
 		try {
-			const snapshot = this.store.getSnapshot();
-			const maxConcurrent = snapshot.settings.maxConcurrentRuns;
-			const runningCount = Array.from(this.activeTrackers.values()).length;
-			const availableSlots = Math.max(0, maxConcurrent - runningCount);
-			if (availableSlots <= 0) return;
-
-			const queuedRuns = snapshot.runs.filter((r) => r.status === "queued").sort(compareQueuedAutomationRuns);
+			const { runs, settings } = this.store.getSnapshot();
+			if (this.activeTrackers.size >= settings.maxConcurrentRuns) return;
+			const queuedRuns = runs.filter((r) => r.status === "queued").sort(compareQueuedAutomationRuns);
 
 			for (const run of queuedRuns) {
-				if (this.activeTrackers.size >= maxConcurrent) break;
+				if (this.activeTrackers.size >= settings.maxConcurrentRuns) break;
 				// Single-flight check: ensure no other run for this task is running
-				const isTaskRunning = Array.from(this.activeTrackers.values()).some((t) => t.taskId === run.taskId);
-				if (isTaskRunning) continue;
+				if (Array.from(this.activeTrackers.values()).some((t) => t.taskId === run.taskId)) continue;
 
 				const task = this.store.getTask(run.taskId);
 				if (!task) {
@@ -206,10 +205,11 @@ export class AutomationRunCoordinator {
 				}
 
 				if (!task.enabled && run.trigger !== "manual") {
-					await this.finalizeRun(run.id, "skipped", "Task is disabled", {
-						at: Date.now(),
-						skippedReason: "task-disabled",
-					});
+					await this.finalizeRun(run.id, "skipped", "Task is disabled", { at: Date.now(), skippedReason: "task-disabled" });
+					continue;
+				}
+				if (task.projectId !== run.projectId) {
+					await this.finalizeRun(run.id, "failed", mainProcessT(this.getLocale?.() ?? "en-US", "automation.queuedProjectChanged"));
 					continue;
 				}
 

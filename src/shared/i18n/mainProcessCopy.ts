@@ -316,6 +316,7 @@ export const mainProcessZhCN = {
 	"mainNotification.askQuestion": "「{title}」正在询问：{question}",
 	"mainNotification.automationDone": "定时任务「{name}」执行完成",
 	"mainNotification.automationFailed": "定时任务「{name}」执行失败：{error}",
+	"automation.queuedProjectChanged": "任务在排队期间更换了关联项目，本次未执行。请确认项目后重新运行。",
 	"shellMenu.openWithPiDeck": "用 PiDeck 打开",
 	"shellMenu.quickTask": "使用 PiDeck 发起任务",
 } as const;
@@ -630,6 +631,7 @@ export const mainProcessEnUS: Record<MainProcessTranslationKey, string> = {
 	"mainNotification.askQuestion": "\u201c{title}\u201d is asking: {question}",
 	"mainNotification.automationDone": "Automation \u201c{name}\u201d completed",
 	"mainNotification.automationFailed": "Automation \u201c{name}\u201d failed: {error}",
+	"automation.queuedProjectChanged": "The task changed projects while queued and did not run. Confirm the project and run the task again.",
 	"shellMenu.openWithPiDeck": "Open with PiDeck",
 	"shellMenu.quickTask": "Start a task with PiDeck",
 };
