@@ -187,13 +187,13 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 					}}
 				/>
 				<span className="shrink-0 text-xs tabular-nums text-muted-foreground">{hasQuery ? t("sessionFind.count", { index: matches.length === 0 ? 0 : activeIndex + 1, total: Math.max(hitCount, matches.length) }) : ""}</span>
-				<Button variant="ghost" size="icon" className="shrink-0" style={{ width: 24, height: 24 }} title={t("sessionFind.prev")} aria-label={t("sessionFind.prev")} disabled={matches.length === 0} onClick={() => step(-1)}>
+				<Button variant="ghost" size="icon" className="shrink-0 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-90" style={{ width: 24, height: 24 }} title={t("sessionFind.prev")} aria-label={t("sessionFind.prev")} disabled={matches.length === 0} onClick={() => step(-1)}>
 					<ChevronUp size={14} aria-hidden="true" />
 				</Button>
-				<Button variant="ghost" size="icon" className="shrink-0" style={{ width: 24, height: 24 }} title={t("sessionFind.next")} aria-label={t("sessionFind.next")} disabled={matches.length === 0} onClick={() => step(1)}>
+				<Button variant="ghost" size="icon" className="shrink-0 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-90" style={{ width: 24, height: 24 }} title={t("sessionFind.next")} aria-label={t("sessionFind.next")} disabled={matches.length === 0} onClick={() => step(1)}>
 					<ChevronDown size={14} aria-hidden="true" />
 				</Button>
-				<Button variant="ghost" size="icon" className="shrink-0" style={{ width: 24, height: 24 }} title={t("sessionFind.close")} aria-label={t("sessionFind.close")} data-close-action="true" onClick={close}>
+				<Button variant="ghost" size="icon" className="shrink-0 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-90" style={{ width: 24, height: 24 }} title={t("sessionFind.close")} aria-label={t("sessionFind.close")} data-close-action="true" onClick={close}>
 					<X size={14} aria-hidden="true" />
 				</Button>
 			</div>
@@ -215,7 +215,12 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 							getKey={(match, index) => `${match.messageId}-${index}`}
 							renderItem={(match, index) => (
 								// key 不能只用 messageId：同一条消息的多个文本块各算一次命中，会撞 key
-								<button type="button" data-find-index={index} className={`flex w-full shrink-0 flex-col gap-0.5 border-b border-border/20 px-3 py-1.5 text-left text-xs transition-colors duration-fast hover:bg-accent/40${index === activeIndex ? " bg-accent/60" : ""}`} onClick={() => jumpTo(index)}>
+								<button
+									type="button"
+									data-find-index={index}
+									className={`flex w-full shrink-0 flex-col gap-0.5 border-b border-border/20 px-3 py-1.5 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-accent/40 active:opacity-80${index === activeIndex ? " bg-accent/60" : ""}`}
+									onClick={() => jumpTo(index)}
+								>
 									<span className="flex items-center gap-1.5 text-micro text-muted-foreground">
 										<span className="shrink-0">{match.role === "user" ? t("sessionFind.roleUser") : t("sessionFind.roleAssistant")}</span>
 										{/* 时间是用户定位「哪一轮」的线索；条目 id 是内部标识，露出来只是噪音 */}

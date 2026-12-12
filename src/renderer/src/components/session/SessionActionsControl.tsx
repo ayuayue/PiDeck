@@ -60,7 +60,7 @@ export function SessionActionsControl(props: { runControl?: SessionMenuRunContro
 					type="button"
 					variant="ghost"
 					size="icon-sm"
-					className="h-7 w-7 min-w-0 rounded-md rounded-r-none border-0 bg-transparent px-0 text-destructive hover:bg-destructive/10 hover:text-destructive"
+					className="h-7 w-7 min-w-0 rounded-md rounded-r-none border-0 bg-transparent px-0 text-destructive transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-destructive/10 hover:text-destructive active:scale-90"
 					disabled={primaryDisabled}
 					title={primaryLabel}
 					aria-label={primaryLabel}
@@ -74,7 +74,7 @@ export function SessionActionsControl(props: { runControl?: SessionMenuRunContro
 					type="button"
 					variant="ghost"
 					size="icon-sm"
-					className="h-7 w-7 min-w-0 rounded-none border-0 bg-transparent px-0 text-muted-foreground hover:bg-accent hover:text-foreground"
+					className="h-7 w-7 min-w-0 rounded-none border-0 bg-transparent px-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground active:scale-90"
 					disabled={reloadDisabled}
 					// 悬停提示只用短文案「重载」：长句说明放在菜单项里，工具条上不铺一长串。
 					title={reloadLabel}
@@ -90,7 +90,7 @@ export function SessionActionsControl(props: { runControl?: SessionMenuRunContro
 						type="button"
 						variant="ghost"
 						size="icon-sm"
-						className={cn("h-7 min-w-0 border-0 bg-transparent px-0 text-muted-foreground hover:bg-accent hover:text-foreground", isPiRuntime ? "w-5 rounded-md rounded-l-none" : "w-7 rounded-md")}
+						className={cn("h-7 min-w-0 border-0 bg-transparent px-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground active:scale-90", isPiRuntime ? "w-5 rounded-md rounded-l-none" : "w-7 rounded-md")}
 						aria-label={t("runControl.moreActions")}
 						title={t("runControl.moreActions")}
 					>
