@@ -38,6 +38,7 @@ async function fixture(t) {
 			cancellations++;
 		},
 		getTarget: () => undefined,
+		withRuntimeContextUpdate: (_id, task) => task(),
 	};
 	registerSessionCatalogWriteIpc({
 		sessionCatalog: catalog,

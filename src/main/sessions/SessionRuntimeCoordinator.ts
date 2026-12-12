@@ -1,3 +1,4 @@
+import { SessionContextUpdateGate } from "./SessionContextUpdateGate";
 import type {
 	AgentBackend,
 	AgentGatewayCapability,
@@ -126,6 +127,7 @@ function isInteractiveUiMethod(method: unknown): boolean {
 }
 
 export class SessionRuntimeCoordinator {
+	private readonly contextUpdates = new SessionContextUpdateGate();
 	private readonly activationBySession = new Map<string, Promise<AgentTab>>();
 	/** SSH live ID 不能在远端文件中直接定位；停止前只留受限摘要（32 会话 × 256 消息），不留正文。 */
 	private readonly remoteStoppedMessageIdentities = new StoppedMessageIdentityCache();
@@ -423,16 +425,12 @@ export class SessionRuntimeCoordinator {
 		return this.cancelledActivationReports.has(this.canonicalSessionId(sessionId));
 	}
 
-	/**
-	 * 作废这条会话进行中的激活（换后端 / 换 ACP 工具的专用出口）。
-	 *
-	 * 为什么不能交给「改完 catalog 再让激活自己发现」：ACP 预热是一次完整握手（npx 拉包 + 会话
-	 * 创建，秒级），用户改完后端后既不想等它握手完、也不该收下它的迟到绑定。所以这里主动做四件事：
-	 * 1. 标记取消，`activate` 的 bind 检查点据此拒绑（否则记录已切走，运行时还挂在旧后端进程上）；
-	 * 2. 停掉已 spawn 的启动中进程——只等它自然结束的话用户仍要等握手超时；
-	 * 3. 等激活 promise 收敛，保证本方法返回时不会再有后续副作用；
-	 * 4. 收尾：激活在信号之前已越过检查点时会留下绑定，解绑并停掉（迟到绑定不得存活）。
-	 */
+	/** Hold new activations through cancellation, detach events and the catalog commit. */
+	withRuntimeContextUpdate<T>(sessionId: string, update: () => Promise<T>): Promise<T> {
+		return this.contextUpdates.run(this.canonicalSessionId(sessionId), update);
+	}
+
+	/** Cancel old handshakes and drop late bindings; context writes hold the outer activation gate. */
 	async cancelActivation(sessionId: string): Promise<void> {
 		const canonicalSessionId = this.canonicalSessionId(sessionId);
 		this.cancelledActivations.add(canonicalSessionId);
@@ -1457,6 +1455,8 @@ export class SessionRuntimeCoordinator {
 		// 迟到请求）。先进原有激活/绑定状态机前统一归一化，否则同一会话会在旧 ID 上另起一个
 		// runtime（两个进程、两份历史，且旧 ID 在 catalog 里已经不存在）。
 		const canonicalSessionId = this.canonicalSessionId(sessionId);
+		const updating = this.contextUpdates.wait(canonicalSessionId);
+		if (updating) return updating.then(() => this.ensureRuntime(canonicalSessionId));
 		const existing = this.activationBySession.get(canonicalSessionId);
 		if (existing) return existing;
 		const activation = this.activate(canonicalSessionId).finally(() => {
