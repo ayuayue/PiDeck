@@ -247,3 +247,69 @@ test("stickyEmptySessionIds 必须有 LRU 上限（会话删除后条目永不�
 	assert.match(controllerSource, /stickyEmptySessionIds\.size <= STICKY_EMPTY_SESSION_LRU_LIMIT\) return/, "add 路径必须走上限裁剪");
 	assert.match(controllerSource, /stickyEmptySessionIds\.keys\(\)\.next\(\)\.value/, "超限必须删最早插入的键（Set 迭代序 = 插入序）");
 });
+
+test("判空决策：六个条件的所有 64 种组合都符合优先级", () => {
+	// 这条用布尔格上的莫比乌斯反演来想：六个二值条件张成 2^6 = 64 个组合，
+	// 每个组合是一条「哪些特征同时成立」的顶点。要证明优先级正确，
+	// 就要在每个顶点上都对一次答案——只测单条件成立的情形会漏掉交叉，
+	// 而交叉正是废止发生的地方（draft 与「有消息」同时成立时，draft 先赢）。
+	//
+	// 旧测试的问题：所有 draft 用例都是 messageCount: 0，
+	// 从没验证过「draft 且有消息」时 draft 仍然优先。
+	const { isKnownEmptySessionRecord } = timeline;
+	const names = ["draft", "hasMessages", "hasFile", "sshIdentity", "dshId", "mediaBackend"];
+	const failures = [];
+	for (let mask = 0; mask < 64; mask += 1) {
+		const bit = (i) => (mask & (1 << i)) !== 0;
+		const record = { status: bit(0) ? "draft" : "active", messageCount: bit(1) ? 3 : 0 };
+		if (bit(2)) record.filePath = "/tmp/session.jsonl";
+		if (bit(3)) record.locator = { kind: "ssh", remoteSessionId: "rid" };
+		if (bit(4)) (record.backend = "dsh"), (record.dshSessionId = "sid");
+		if (bit(5)) record.backend = "imagegen";
+		// 优先级：draft 先赢；有消息 > 有文件 > 远端身份 > dsh id > 生图后端。
+		const expected = bit(0) ? true : bit(1) || bit(2) || bit(3) || bit(4) || bit(5) ? false : true;
+		const got = isKnownEmptySessionRecord(record);
+		const label = names.filter((_, i) => bit(i)).join("+") || "(无特征)";
+		if (got !== expected) failures.push(label + ": 期望 " + expected + "，实得 " + got);
+	}
+	assert.deepEqual(failures, [], "64 个组合里每个都必须符合优先级");
+});
+
+test("跳过读盘：优先级顺序本身是安全关键（防 48 次/秒死循环）", () => {
+	const { shouldSkipInitialDiskRead, shouldSkipInitialDiskLoad } = loadTsCommonJs("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts");
+	const diskEmpty = { source: "disk", messages: [] };
+	const diskHas = { source: "disk", messages: [1] };
+	const rtEmpty = { source: "runtime", messages: [] };
+	const rtHist = { source: "runtime", messages: [], history: { messages: [1] } };
+
+	// 规则一：knownEmpty 最优先，压过一切。
+	for (const entry of [undefined, diskEmpty, diskHas, rtEmpty, rtHist]) {
+		assert.equal(shouldSkipInitialDiskLoad(entry, true), true, "knownEmpty 必须压过任何缓存形态");
+	}
+
+	// 规则二：没有缓存条目就得读盘；空 runtime 投影也必须读盘核实。
+	assert.equal(shouldSkipInitialDiskLoad(undefined, false), false);
+	assert.equal(shouldSkipInitialDiskLoad(rtEmpty, false), false);
+	// 规则三：有内容或磁盘亲口说空，才算终态。
+	assert.equal(shouldSkipInitialDiskLoad(diskHas, false), true);
+	assert.equal(shouldSkipInitialDiskLoad(rtHist, false), true);
+	assert.equal(shouldSkipInitialDiskLoad(diskEmpty, false), true);
+
+	// 上层去重：首次挂载时 previouslyLoaded 为假，按缓存权威性决定。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: false, cachedEntry: diskHas, knownEmpty: false, loadStateStatus: undefined }), true, "首次挂载 + 磁盘有内容：不必再读");
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: false, cachedEntry: rtEmpty, knownEmpty: false, loadStateStatus: undefined }), false, "首次挂载 + 空 runtime 投影：必须读盘核实（Issue #350）");
+
+	// 死循环防护：错误态在「本次挂载已经读过」之后必须跳过。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "error" }), true, "错误态不得自动重读：否则 effect 依赖 loadStateStatus 会形成 loading↔error 死循环");
+	// 首次挂载撞上 error（previouslyLoaded 为假）时确实会读一次——
+	// 这不是缺陷：ref 在首帧就记住 sessionId，后续重跑全部转成 true。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: false, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "error" }), false, "首帧还会读一次，靠 ref 保证只读一次");
+
+	// loading 在途不重复发起。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "loading" }), true);
+	// 从未读盘：必须读。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: undefined }), false);
+	// 已 settled：条目被 LRU 淘汰则重读自愈，条目还在就以磁盘结论为准。
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: undefined, knownEmpty: false, loadStateStatus: "ready" }), false, "条目消失（LRU 淘汰）必须重读自愈");
+	assert.equal(shouldSkipInitialDiskRead({ previouslyLoaded: true, cachedEntry: diskEmpty, knownEmpty: false, loadStateStatus: "ready" }), true);
+});

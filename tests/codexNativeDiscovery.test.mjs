@@ -41,12 +41,19 @@ test("existing and newly written native Codex identities reach the sidebar even 
 	const { AcpSessionDiscovery } = loadTsCommonJs("src/main/acp/AcpSessionDiscovery.ts", {
 		stubs: {
 			"./codexSessionDiscovery": { listCodexSessionHeaders: (_root, acceptsCwd, signal) => listCodexSessionHeaders(root, acceptsCwd, signal) },
-			"./AcpProcessHost": { spawnAcpProcess() { calls++; throw new Error("CLI unavailable"); } },
+			"./AcpProcessHost": {
+				spawnAcpProcess() {
+					calls++;
+					throw new Error("CLI unavailable");
+				},
+			},
 		},
 	});
 	const discovery = new AcpSessionDiscovery({});
 	const config = { isEnabled: () => true, getTools: () => [tool] };
-	const publish = async (sessions, namespaces) => { mergeAcpSessions(entries, "p1", sessions, namespaces, () => false); };
+	const publish = async (sessions, namespaces) => {
+		mergeAcpSessions(entries, "p1", sessions, namespaces, () => false);
+	};
 	await discovery.discover("c:/users/dev/repo", config, publish);
 	assert.deepEqual(sidebarIds(entries), ["existing"]);
 	assert.equal(entries[0].backend, "acp");
@@ -72,12 +79,33 @@ test("Windows verbatim drive and UNC paths match without admitting siblings or P
 
 test("disabled or isolated Codex tools never scan the default user store", async () => {
 	let reads = 0;
-	const { AcpSessionDiscovery } = loadTsCommonJs("src/main/acp/AcpSessionDiscovery.ts", { stubs: {
-		"./codexSessionDiscovery": { async listCodexSessionHeaders() { reads++; return []; } },
-		"./AcpProcessHost": { spawnAcpProcess() { throw new Error("unavailable"); } },
-	} });
+	const { AcpSessionDiscovery } = loadTsCommonJs("src/main/acp/AcpSessionDiscovery.ts", {
+		stubs: {
+			"./codexSessionDiscovery": {
+				async listCodexSessionHeaders() {
+					reads++;
+					return [];
+				},
+			},
+			"./AcpProcessHost": {
+				spawnAcpProcess() {
+					throw new Error("unavailable");
+				},
+			},
+		},
+	});
 	const discovery = new AcpSessionDiscovery({});
-	await discovery.discover("C:/repo", { isEnabled: () => true, getTools: () => [{ ...tool, enabled: false }, { ...tool, id: "isolated", env: { CODEX_HOME: "C:/separate" } }] }, async () => assert.fail("no batch expected"));
+	await discovery.discover(
+		"C:/repo",
+		{
+			isEnabled: () => true,
+			getTools: () => [
+				{ ...tool, enabled: false },
+				{ ...tool, id: "isolated", env: { CODEX_HOME: "C:/separate" } },
+			],
+		},
+		async () => assert.fail("no batch expected"),
+	);
 	assert.equal(reads, 0);
 	await discovery.stop();
 });

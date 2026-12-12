@@ -37,8 +37,8 @@
 | [host-plugin-dev-guide.md](host-plugin-dev-guide.md) | 宿主插件开发指南 |
 | [project-location-architecture.md](project-location-architecture.md) | 本地/SSH/WSL 位置模型 ADR（**Proposed**，未实现部分未定） |
 | [remote-host-root-pooling-adr.md](remote-host-root-pooling-adr.md) | 同主机多 root 池化 ADR（测量 + 方案；默认关闭的池化路径已实现，真机验收未做） |
-| [remote-wsl-verification-log.md](remote-wsl-verification-log.md) | SSH/WSL 功能收敛的验证证据（现行台账） |
-| [remote-acceptance-55dd5b702.md](remote-acceptance-55dd5b702.md) | 检查点 55dd5b702 独立验收：四焦点复核、Linux 证据、真实 SSH 方案、旧文档同步 |
+| [remote-wsl-verification-log.md](archive/remote/remote-wsl-verification-log.md) | SSH/WSL 功能收敛的验证证据（现行台账） |
+| [remote-acceptance-55dd5b702.md](archive/remote/remote-acceptance-55dd5b702.md) | 检查点 55dd5b702 独立验收：四焦点复核、Linux 证据、真实 SSH 方案、旧文档同步 |
 | [ci-linux-known-failures.md](ci-linux-known-failures.md) | Linux CI remote/SSH 清零记录、21 文件硬门禁与跟踪边界 |
 | [process-group-implementation-contract.md](process-group-implementation-contract.md) | 过程组冻结契约（已实现） |
 | [release-process.md](release-process.md) | 发版流程 |
@@ -78,15 +78,45 @@
 
 如果以后要移动这两份，必须同时改测试路径；改完可一起归档。
 
-**2026-11-02 归档**（状态行已过期、内容已交付或被取代）：`ui-unification-plan.md`（Wave 0–4 全部完成，标准已进 DESIGN.md）、`root-pooling-handoff.md`、`v-review-2026-10-31.md`。`git-panel-phase-c-plan.md` 同为历史检查点，但工作区还有并行任务未提交的改动，待其落地后再归档。
+**2026-11-02 归档**（状态行已过期、内容已交付或被取代）：`ui-unification-plan.md`（Wave 0–4 全部完成，标准已进设计说明（DESIGN.md））、`root-pooling-handoff.md`、`v-review-2026-10-31.md`。
+
+`git-panel-phase-c-plan.md` 同为历史检查点，但工作区还有并行任务未提交的改动，待其落地后再归档。
 
 ## 5. 归档（Historical）
 
 - 归档清单与旧路径映射：[archive/README.md](archive/README.md)
 - 已删除（无引用、内容已覆盖）：`remote-merge-to-dev-plan.md`、`mcp-page-refresh-plan.md`
-- 2026-11-02 清理零引用素材（全仓库含 docs-site / archive / e2e / scripts 均无引用）：`docs/images/` 下 7 张旧截图、`docs/prototypes/` 2 个 HTML 稿、`docs/mockups/` 5 个效果稿（`process-group-scroll.html` 被过程组契约引用，保留）
+- 2026-11-02 清理零引用素材（全仓库含 docs-site / archive / e2e / scripts 均无引用）：
+  `docs/images/` 下 7 张旧截图、`docs/prototypes/` 2 个 HTML 稿、`docs/mockups/` 5 个效果稿（`process-group-scroll.html` 被过程组契约引用，保留）
 
-## 6. 关于“文档是怎么来的”
+## 6. 哪些文档已按说人话改过
+
+**一句话：65 篇里有 38 篇六条规则全过，没有需要靠「技术手册例外条款」的篇目，剩下 27 篇还没做（2026-12-07 实跑）。** 判定可以自己跑，不看谁说的：
+
+- 最严的判法：`node <plain-chinese skill>/verify.js docs/<文件>`，六条规则全过才是 6/6；
+- 手册放宽的判法：同上加 `--doc-terms`，缩写只在首次出现处解释即可（技术名词密集的文档用这个）；
+- 两个数字都写进本节与 PR 正文，不混着说。本轮实跑：放宽判法 38 篇六条全过；最严判法 12 篇六条全过，另有 26 篇只差缩写那一项、按例外条款算通过，合计也是 38 篇。
+
+已经通过的 38 篇（清单逐篇跑出来的，不是估的）：
+
+- `README.md`、`agent-manager-split-plan.md`、`agent-memory.md`、`ai-assist.md`、`app-tsx-split-plan.md`；
+- `architecture.md`、`cloud-sync-research.md`、`cloud-sync-testing-guide.md`、`config-environments.md`；
+- `dsh-0.2.0-migration.md`、`dsh-remote-contract.md`、`electron-playbook.md`、`engineering-standards.md`；
+- `gtd-inbox-plan.md`、`host-boundaries.md`、`host-plugins.md`、`jump-window-anchor.md`、`lean-timeline-invariants.md`；
+- `mac-isolated-upgrade-test.md`、`main-index-split-plan.md`；
+- `release-0.13-readiness.md`、`release-0.14-readiness.md`、`release-0.14.1-readiness.md`；
+- `project-location-architecture.md`、`project-panel-service-seam-adr.md`、`release-test-shape-exceptions.md`；
+- `remote-sftp-phase-1-plan.md`、`remote-sftp-phase-2-plan.md`、`remote-release-readiness.md`；
+- `remote-text-and-session-io-plan.md`、`ssh-config-management-plan.md`、`timeline-manual-qa.md`；
+- `timeline-rail-dedup-and-perf-2026-12-06.md`、`ui-and-css.md`、`unified-api.md`、`virtualization-audit.md`、`web-prompt-templates.md`。
+
+剩下 30 篇为什么慢，两条实话：
+
+- 剩下的多是历史计划与审查报告，长段落集中在表格单元格里（一行一个案例加一长串原因）。压到 150 字只能删信息，
+  要么把表格整表重排成分条小节，要么保持原样——两种都要逐篇人工判断。
+- 超长段落有两种成因，只有一种能靠拆行解决：句子太长可以拆；一行列举三四个测试文件名则拆不动，
+  只能把列举挪进代码块，这一步要逐段手工重排。
+## 7. 关于“文档是怎么来的”
 
 这些文档多数由历代 AI 会话按“读代码 → 写计划 → 执行 → 再写交接”的节奏生成，**计划/意图/现状常常混在一起**，且执行后没有回写状态。治理原则：
 

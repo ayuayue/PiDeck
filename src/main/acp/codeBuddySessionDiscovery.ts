@@ -49,7 +49,14 @@ async function openDirectory(path: string) {
 export async function listCodeBuddySessionHeaders(root: string, projectPath: string, acceptsCwd: (cwd: string) => boolean, signal?: AbortSignal): Promise<CodeBuddyHeader[]> {
 	const normalize = (value: string) => (process.platform === "win32" ? value.toLowerCase() : value);
 	// The CLI's directory slugs are canonical even when cwd metadata uses Windows verbatim paths.
-	const projectDirectory = (cwd: string) => getFamilyProjectDir(root, cwd.replace(/\\/g, "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\/(?=[a-z]:\/)/i, ""));
+	const projectDirectory = (cwd: string) =>
+		getFamilyProjectDir(
+			root,
+			cwd
+				.replace(/\\/g, "/")
+				.replace(/^\/\/\?\/UNC\//i, "//")
+				.replace(/^\/\/\?\/(?=[a-z]:\/)/i, ""),
+		);
 	const slug = normalize(basename(projectDirectory(projectPath)));
 	const projects = await openDirectory(root);
 	if (!projects) return [];

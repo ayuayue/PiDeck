@@ -17,7 +17,7 @@ import { deepClone } from "../../utils/deepEqual";
 import { buttonVariants } from "../ui-shadcn/button";
 import { useVisionBridgeDraft } from "./settings/visionDraft.ts";
 import { dirtySettingsTabIds, type SettingsUnsavedTabId } from "./settings/unsavedChangesSummary";
-import { computeDirtyFields } from "./settings/settingsDirtyFields.ts";
+import { dirtyFieldsOf, useSettingsDraftSnapshot } from "./settings/settingsDraftSnapshot";
 import { SETTINGS_TAB_IDS, SETTINGS_TAB_LABEL_KEYS, SETTINGS_TAB_LAYOUT } from "./settings/settingsTabLayout";
 import { SettingsSearchBox } from "./settings/SettingsSearchBox";
 import { buildSettingsSearchEntries } from "./settings/settingsSearchEntries";
@@ -279,6 +279,14 @@ const TAB_META: Record<SettingsTabId, { labelKey: TranslationKey; icon: ReactNod
  * 各 tab 内容拆为独立 memo 组件（settings/*Tab.tsx），切换 tab 只挂载目标 tab。
  */
 function SettingsModalContent(props: SettingsModalProps) {
+	// 首开设置页耗时归属：本函数首次执行 → effect 提交。e2e 读 window.__settingsMountMs。
+	const mountStarted = useRef(performance.now());
+	const mountReported = useRef(false);
+	useEffect(() => {
+		if (mountReported.current) return;
+		mountReported.current = true;
+		(window as unknown as Record<string, unknown>).__settingsMountMs = Math.round(performance.now() - mountStarted.current);
+	}, []);
 	// 弹窗每次打开都会重新挂载（Radix Dialog 关闭即卸载内容）。
 	// 深链（如 Git「去设置」）优先于上次记住的 tab，否则会停在外观/开发等其它页。
 	const hasPendingUpdate = useAtomValue(hasPendingUpdateAtom);
@@ -327,19 +335,13 @@ function SettingsModalContent(props: SettingsModalProps) {
 	}, [focusPaneTarget]);
 	useSettingsFocus(activeTab, setActiveTab, persistTab);
 	// ── 全局设置草稿：进入弹框时快照 props.settings，所有修改在 draft 上操作，保存时统一提交 ──
-	const [draftSettings, setDraftSettings] = useState<AppSettings>(() => deepClone(props.settings));
-	/** 打开弹框时的原始设置快照（磁盘基准），用于取消回退与脏检测对比。 */
-	const baseSnapshotRef = useRef<AppSettings>(deepClone(props.settings));
+	const { draft: draftSettings, setDraft: setDraftSettings, base: baseSnapshotRef } = useSettingsDraftSnapshot(props.settings);
 	// baseSnapshotRef 是 ref（lint 规范不入 useMemo 依赖），saveAll 推进基准后 draftSettings
 	// 引用不变，dirtyFields useMemo 会返回缓存的旧非空集合 → 保存后关闭仍误报"有未保存"。
 	// baselineToken 在基准被推进时 bump，让 useMemo 重算为空集。
 	const [baselineToken, setBaselineToken] = useState(0);
-	/**
-	 * 脏字段 = 草稿与基准快照的真实差异（deepEqual），不再用「touched 集合」记录。
-	 * 好处：改回原值即自动摘掉脏标记，关闭确认 / 左侧黄点 / 保存按钮只反映真实未保存改动。
-	 * 遍历键并集（computeDirtyFields）而非仅草稿键，避免漏掉「字段被删除」的差异。
-	 */
-	const dirtyFields = useMemo(() => computeDirtyFields(draftSettings as Record<string, unknown>, baseSnapshotRef.current as Record<string, unknown>), [draftSettings, baselineToken]);
+	/** 脏字段 = 草稿与基准的真实差异（深比较）：改回原值即自动摘掉标记；两者是同一棵树时短路。 */
+	const dirtyFields = useMemo(() => dirtyFieldsOf(draftSettings, baseSnapshotRef.current), [draftSettings, baselineToken]);
 	// ── 视觉桥草稿：独立于全局设置（写 pi-deck-vision.json，走独立 IPC），脏标记/保存/取消由弹框统一管理 ──
 	const visionDraft = useVisionBridgeDraft();
 	// ── 生图草稿：独立文件 userData/imagegen.json，不属于 pi/dsh，放在设置页统一管理 ──

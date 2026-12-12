@@ -1,5 +1,7 @@
 # 远端/本地 UI 统一 · 第三批重构计划（T4 / T5 / W5）
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > Status: **已执行（2026-11-07）**。基线：`dev`（9161f0519，87 个提交领先 origin/dev）。
 > 前置阅读：`docs/remote-file-tree-and-git-unification-plan.md`（§4.1 波次进度、§10.7 任务卡、§10.8 兼容壳清点）、`docs/engineering-standards.md`、`AGENTS.md`。
 > 本文件只写**第三批**（T4 收口、T5 路径语义、W5 共用状态机）的现状、验收与执行结果，不重复前两批已完成的结论。

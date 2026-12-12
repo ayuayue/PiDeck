@@ -7,18 +7,7 @@ import type { SessionLoadState, SessionMessageCacheEntry } from "../../../atoms"
 import type { TranslationKey } from "../../../i18n";
 import { sessionHistoryUnavailableState } from "../../../utils/sessionHistoryAvailability";
 import { sessionDiskPageCursor } from "../../../utils/sessionDiskPageCursor";
-import { planLoadMorePinSteps, shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPolicy";
-/** 顶部插入锚点（数据翻页 / turn 窗口展开共用）：主 hook 的消费 effect 读它补位移。 */
-export type TimelinePrependAnchor = {
-	height: number;
-	top: number;
-	/** 发起请求时的历史浏览代数：回底/切会话后到达的响应不得恢复旧锚点。 */
-	generation: number;
-	/** 保持旧视口：即使原视口在顶部也只让新历史出现在上方。 */
-	preserveAtTop?: boolean;
-};
-export type TaggedTimelinePrependAnchor = { ownerKey: string; value: TimelinePrependAnchor | { direction: "newer"; generation: number } };
-
+import { shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPolicy";
 /**
  * 历史窗口加载与分页所需的域外能力。
  *
@@ -26,18 +15,20 @@ export type TaggedTimelinePrependAnchor = { ownerKey: string; value: TimelinePre
  * 是「滚动所有权 + 分页 + 跳转」的单一装配点，注入让依赖面在签名上可见，也让模块本身保持无状态可测。
  */
 export interface TimelineHistoryPagingPorts {
-	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }) => Promise<SessionMessagePage>;
+	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number; beforeRank?: number; beforeTurnRank?: number }) => Promise<SessionMessagePage>;
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
 	prependMessagePage: (input: { sessionId: string; before: number; expectedRevision: number; page: SessionMessagePage }) => boolean;
-	appendMessagePage: (input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => boolean;
-	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage }) => boolean;
+	appendMessagePage: (input: { sessionId: string; afterEntryId?: string; afterRank?: number; expectedRevision: number; page: SessionMessagePage }) => boolean;
+	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; byPosition?: boolean; replace?: boolean; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
 }
 
 export interface TimelineHistoryPagingOptions {
+	/** 插入落地通知（补页成功后立即调用）：让滚动所有权同帧补偿一次。 */
+	onPageInserted?: () => void;
 	sessionId: string | undefined;
 	controllerEnabled: boolean;
 	messages: ChatMessage[];
@@ -51,10 +42,7 @@ export interface TimelineHistoryPagingOptions {
 	autoScroll: boolean;
 	autoScrollRef: RefObject<boolean>;
 	historyBrowseGenerationRef: RefObject<number>;
-	loadMoreAnchorRef: RefObject<TaggedTimelinePrependAnchor | undefined>;
 	windowExpandableRef: RefObject<boolean>;
-	escapeAutoScroll: () => void;
-	captureBrowsePin: (freeze: boolean) => void;
 	expandWindowBatched: (turns?: number) => void;
 	allocateLoadSequence: () => number;
 	trackLatestLoad: (sessionId: string, sequence: number) => void;
@@ -69,13 +57,15 @@ export interface TimelineHistoryPagingState {
 	earlierHistoryCursor: ReturnType<typeof resolveEarlierHistoryCursor>;
 	historyHasMore: boolean;
 	hasEarlierPages: boolean;
-	hasNewerPages: boolean;
 	visibleMessages: ChatMessage[];
 	isLoadingMessagePage: boolean;
 	setIsLoadingMessagePage: (loading: boolean) => void;
 	loadMoreError: string | null;
-	setLoadMoreError: (error: string | null) => void;
-	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
+	retryHistoryPage: () => void;
+	setLoadMoreError: () => void;
+	/** 其它链路（跳转取页等）失败时把错误挂到同一行：用户看得到，也能点重试。 */
+	reportLoadMoreError: (message: string) => void;
+	loadMoreMessages: (source?: "scroll" | "button" | "backfill", atRank?: number) => void;
 	loadNewerMessages: () => void;
 	reloadFromDisk: () => Promise<void>;
 	startDshHostAndReload: () => Promise<boolean>;
@@ -101,10 +91,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		autoScroll,
 		autoScrollRef,
 		historyBrowseGenerationRef,
-		loadMoreAnchorRef,
 		windowExpandableRef,
-		escapeAutoScroll,
-		captureBrowsePin,
 		expandWindowBatched,
 		allocateLoadSequence,
 		trackLatestLoad,
@@ -188,7 +175,6 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	const historyHasMore = controllerEnabled && cachedEntry?.source === "runtime" ? earlierHistoryCursor !== null : false;
 	// disk 页与窗口页的统一口径：游标必须是 >0 的实下标（0 = 文件头，不是「还有」。）
 	const hasEarlierPages = diskPage ? typeof diskPage.nextBefore === "number" && diskPage.nextBefore > 0 : historyHasMore;
-	const newerEntryId = diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId;
 	// 2026-11 轮次模型：不再按 100 条分页器切片，显示数组 = 已加载全部（历史前缀 + 运行时窗口段）。
 	// 内存预算由主进程 12 轮缓存 + 回底临时历史清理承担，渲染层不再有第二道条数窗口。
 	const visibleMessages = combinedMessages;
@@ -197,39 +183,43 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	 * 「加载更多对话」失败态：IPC 抛错（DSH host 不可用 / 会话文件失效）原先没人接，
 	 * finally 只复位 loading，表现为「点了没反应」。这里留原始文案给时间线出错误行。
 	 */
-	const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+	const [failure, setFailure] = useState<{ owner: string; direction: "earlier" | "newer"; message: string } | null>(null);
+	const currentFailure = failure?.owner === ownerKey ? failure : null;
+	const loadMoreError = currentFailure?.message ?? null;
+	const clearLoadMoreError = useCallback(() => setFailure(null), []);
+	/** 插入落地通知：让滚动所有权在**同一帧**按高度差补偿一次（避免一帧台阶）。 */
+	const reportPageInserted = useCallback(() => options.onPageInserted?.(), [options]);
+	const setLoadMoreError = useCallback(
+		(message: string | null, direction: "earlier" | "newer" = "earlier") => {
+			if (ownerKeyRef.current === ownerKey) setFailure(message === null ? null : { owner: ownerKey, direction, message });
+		},
+		[ownerKey, ownerKeyRef],
+	);
 
 	const loadMoreMessages = useCallback(
-		(source: "scroll" | "button" | "backfill" = "scroll") => {
+		(source: "scroll" | "button" | "backfill" = "scroll", atRank?: number) => {
 			const pageSize = resolveHistoryPageSize(source);
 			const requestOwnerKey = ownerKey;
-			const timeline = timelineRef.current;
-			// 前置动作的顺序是承重结构，写在 planLoadMorePinSteps 里并由单测钉住：
-			// captureBrowsePin 在 autoScrollRef 为真时直接 return（贴底态一直是真），所以必须
-			// 先脱离跟随再抓钉行，否则贴底点按钮一个钉行都抓不到。
-			for (const step of planLoadMorePinSteps(source)) {
-				if (step === "escapeFollow") escapeAutoScroll();
-				else captureBrowsePin(true);
-			}
-			// 同上：翻页会在顶部插入，期间必须能按行测到 pin（整表渲染）。
-			if (timeline && ownerKeyRef.current === requestOwnerKey) {
-				loadMoreAnchorRef.current = {
-					ownerKey: requestOwnerKey,
-					value: {
-						height: timeline.scrollHeight,
-						top: timeline.scrollTop,
-						generation: historyBrowseGenerationRef.current,
-						...(source === "scroll" ? { preserveAtTop: true } : {}),
-					},
-				};
-			}
-			if (diskPage) {
-				const before = diskPage.nextBefore;
+			// atRank 单独放行：刚打开会话时 diskPage 可能还没建立（首屏走运行时历史），
+			// 但目录跳转必须能直接按名次取页，否则「输入第 1 条」永远没反应（实测 h 不变）。
+			if (atRank !== undefined || diskPage) {
+				// atRank = **页首名次**（目录第 N 条应出现在视口顶部）。
+				// 取页游标 before 是页底边界，所以页首 + 页大小才是 before。
+				// 直接拿 atRank 当 before 会让整页往上错一页大小：实测请求第 50 条落到第 10 条、
+				// 请求第 500 条落到第 450 条，系统性差 40 轮。
+				// 上界必须收口：atRank + pageSize 可能超过会话总条数，主进程会回空页，
+				// 界面上就表现为「加载失败」一直挂在顶部（实测）。
+				const rankCeiling = typeof diskPage?.total === "number" && diskPage.total > 0 ? diskPage.total : Number.POSITIVE_INFINITY;
+				const before = atRank !== undefined ? Math.min(rankCeiling, atRank + pageSize) : diskPage?.nextBefore;
 				// 0 是文件头而不是「还有更早」：放过会发出一次空页请求，界面毫无变化。
-				if (!sessionId || typeof before !== "number" || before <= 0 || isLoadingMessagePage) return;
+				if (!sessionId || typeof before !== "number" || (before <= 0 && atRank === undefined) || isLoadingMessagePage) {
+					return;
+				}
 				const browseGeneration = historyBrowseGenerationRef.current;
 				const sequence = allocateLoadSequence();
 				trackLatestLoad(sessionId, sequence);
+				// 每次取页都先清上一轮的失败提示：否则它会一直挂在消息区顶部（用户看到的「加载失败」常驻）。
+				setLoadMoreError(null);
 				const expectedRevision = cachedEntry?.revision ?? 0;
 				// 读取历史时保持虚拟列表，通过钉住的可见行和虚拟占位稳定补偿滚动，无需挂载旧行。
 				setIsLoadingMessagePage(true);
@@ -238,10 +228,21 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				// 续页锚点：`nextBeforeEntryId` 跨下标空间稳定（主进程缓存命中路径靠它），远端页还用它
 				// 作为**跨页活动链的叶子种子**（远端窗口尾行未必在活动链上，只传字节游标会让那一页
 				// 把旧分支当正文）。本地路径同义于 nextBefore 指向的条目。
-				const pageOptions = diskPage.nextBeforeEntryId === undefined ? undefined : { beforeEntryId: diskPage.nextBeforeEntryId };
+				// 游标优先用「当前窗口最早的那条消息」：跳转到很旧的轮之后，diskPage 可能还停在
+				// 首页那条链上（跳转走的是运行时历史，不重写磁盘分页缓存）。用错了就会把**最开头**
+				// 的一页拼到目标轮上面，中间那几十轮没加载 —— 用户看到的就是「上下文根本不连续」。
+				// 实测：跳到第 31-33 轮后向上加载，得到 [2,3,4] + [31,32,33]，跳号 4→31。
+				const earliestWindowMessage = messages[0];
+				const earliestWindowEntryId = earliestWindowMessage === undefined ? undefined : typeof earliestWindowMessage.meta?.entryId === "string" && earliestWindowMessage.meta.entryId.length > 0 ? earliestWindowMessage.meta.entryId : earliestWindowMessage.id;
+				const beforeEntryId = diskPage?.nextBeforeEntryId ?? earliestWindowEntryId;
+				// 按名次跳转时**不能**带 beforeEntryId：主进程的运行时缓存会优先按 entryId 解析，
+				// 把名次请求导到窗口附近那一段（实测传 before=1 却回第 32-50 轮）。
+				// 按名次跳转只传 beforeRank：before 会被运行时缓存按窗口理解，beforeEntryId 会被按窗口条解析。
+				const pageOptions = atRank !== undefined ? { beforeRank: atRank } : beforeEntryId === undefined ? undefined : { beforeEntryId };
 				void readRecordMessagePage(sessionId, before, pageSize, pageOptions)
 					.then((page: SessionMessagePage) => {
-						if (getLatestLoad(sessionId) !== sequence) return;
+						// 显式跳转（atRank）是用户动作，不能被序列表决丢掉：它会落地为窗口替换。
+						if (ownerKeyRef.current !== requestOwnerKey || (atRank === undefined && getLatestLoad(sessionId) !== sequence)) return;
 						// 翻页期间 host 被停：保留已加载内容，出可辨识的失败行（静默丢弃这一页
 						// 会让「加载更多」看起来没反应），下次点击仍可重试。
 						if (sessionHistoryUnavailableState(page)) {
@@ -249,6 +250,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							return;
 						}
 						if (prependMessagePage({ sessionId, before, expectedRevision, page })) {
+							reportPageInserted();
 							// 历史消息页最多只开放一个 3 轮 cohort；数据页可能按消息数返回很多轮，
 							// 不能再固定 +10 把 DOM 一次性解锁，剩余已加载数据交给本地扩窗。
 							// 回底/切会话后到达（跟随或代数过期）只写缓存，不得扩窗——否则
@@ -280,11 +282,12 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					})
 					.catch((error: unknown) => {
 						// 失败必须可见：没有 catch 时 IPC 抛错被吞掉，按钮弹回但页面无提示（2026-09 反馈）。
-						if (getLatestLoad(sessionId) !== sequence) return;
+						// 显式跳转（atRank）是用户动作，不能被序列表决丢掉：它会落地为窗口替换。
+						if (ownerKeyRef.current !== requestOwnerKey || (atRank === undefined && getLatestLoad(sessionId) !== sequence)) return;
 						setLoadMoreError(error instanceof Error ? error.message : String(error));
 					})
 					.finally(() => {
-						if (getLatestLoad(sessionId) === sequence) setIsLoadingMessagePage(false);
+						if (ownerKeyRef.current === requestOwnerKey && getLatestLoad(sessionId) === sequence) setIsLoadingMessagePage(false);
 						// 插入没落地（早退 / 失败 / 空页 / prepend 被拒）：useLayoutEffect 依赖 visibleMessages.length，
 						// 没插入就不跑，也就没人关整表渲染 —— 它只能等 1.5s 兜底，超时那刻虚拟化接管、
 						// 未挂载行从实测高度回退估算、总高度突变 -> 重排 -> 抖。点几次就种几次跳。
@@ -311,17 +314,25 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				setLoadMoreError(null);
 				void readRecordMessagePage(sessionId, before ?? undefined, pageSize, { beforeEntryId })
 					.then((page: SessionMessagePage) => {
-						if (getLatestLoad(sessionId) !== sequence) return;
+						if (ownerKeyRef.current !== requestOwnerKey || getLatestLoad(sessionId) !== sequence) return;
 						// 与 disk 翻页同一语义：host 被停时不把空页当新历史，出失败行
 						if (sessionHistoryUnavailableState(page)) {
 							setLoadMoreError(t("timeline.dshHostStopped"));
 							return;
 						}
-						if (prependHistoryPage({ sessionId, expectedRevision, before, page })) {
+						// 按名次跳转 = 把窗口整体换成这一段（replace），不是往前拼一页。
+						// 不传 replace 时 atom 会按「增量 prepend」的游标守卫判，真实会话里几乎总是 false，
+						// 界面表现为「跳了但没变、顶部一直挂着加载失败」。
+						if (prependHistoryPage({ sessionId, expectedRevision, before, byPosition: atRank !== undefined, replace: atRank !== undefined, page })) {
+							reportPageInserted();
+							reportPageInserted();
 							// runtime history 页与 DOM 使用同一 3 轮 cohort；缓存命中和文件回退
 							// 都只开放实际带回的轮数，避免数据 +3、窗口却 +10。
 							// 回底/切会话后到达（跟随或代数过期）只写缓存，不得扩窗。
+							// 按名次跳转也不扩窗：扩窗以当前窗口为基准重新取一段，会把刚 prepend 的
+							// 目标段挤出去（实测跳第 1 条后窗口起点变成第 32 轮）。
 							if (
+								atRank === undefined &&
 								shouldApplyDelayedHistoryResult({
 									following: autoScrollRef.current,
 									generationAtRequest: browseGeneration,
@@ -348,11 +359,11 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					})
 					.catch((error: unknown) => {
 						// 失败必须可见：没有 catch 时 IPC 抛错被吞掉，按钮弹回但页面无提示（2026-09 反馈）。
-						if (getLatestLoad(sessionId) !== sequence) return;
+						if (ownerKeyRef.current !== requestOwnerKey || getLatestLoad(sessionId) !== sequence) return;
 						setLoadMoreError(error instanceof Error ? error.message : String(error));
 					})
 					.finally(() => {
-						if (getLatestLoad(sessionId) === sequence) setIsLoadingMessagePage(false);
+						if (ownerKeyRef.current === requestOwnerKey && getLatestLoad(sessionId) === sequence) setIsLoadingMessagePage(false);
 					});
 				return;
 			}
@@ -361,15 +372,12 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			allocateLoadSequence,
 			autoScrollRef,
 			cachedEntry?.revision,
-			captureBrowsePin,
 			diskPage,
 			earlierHistoryCursor,
-			escapeAutoScroll,
 			expandWindowBatched,
 			getLatestLoad,
 			historyBrowseGenerationRef,
 			isLoadingMessagePage,
-			loadMoreAnchorRef,
 			ownerKey,
 			ownerKeyRef,
 			prependHistoryPage,
@@ -379,44 +387,39 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			t,
 			timelineRef,
 			trackLatestLoad,
+			setLoadMoreError,
 			windowExpandableRef,
 		],
 	);
 
 	const loadNewerMessages = useCallback(() => {
-		if (!sessionId || !newerEntryId || isLoadingMessagePage) return;
-		const generation = historyBrowseGenerationRef.current;
+		// 游标用跳表名次（下一段起点下标）：跳转后 entryId 与窗口不同源，解析会把窗口接到会话开头。
+		const afterRank = (diskPage as { nextAfterRank?: number } | undefined)?.nextAfterRank ?? (runtimeHistory as { nextAfterRank?: number } | undefined)?.nextAfterRank;
+		const afterEntryId = afterRank === undefined ? (diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId) : undefined;
+		if (!sessionId || (afterRank === undefined && !afterEntryId) || isLoadingMessagePage) return;
 		const sequence = allocateLoadSequence();
 		trackLatestLoad(sessionId, sequence);
 		const expectedRevision = cachedEntry?.revision ?? 0;
+		const isCurrent = () => ownerKeyRef.current === ownerKey && getLatestLoad(sessionId) === sequence;
 		setIsLoadingMessagePage(true);
 		setLoadMoreError(null);
-		const isCurrentRequest = () => getLatestLoad(sessionId) === sequence && ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === generation;
-		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), { afterEntryId: newerEntryId })
+		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), afterRank !== undefined ? { afterRank } : { afterEntryId })
 			.then((page) => {
-				if (!isCurrentRequest()) return;
-				if (sessionHistoryUnavailableState(page) || page.nextAfterEntryId === newerEntryId) {
-					setLoadMoreError(t("timeline.loadMoreFailed"));
+				if (!isCurrent()) return;
+				if (sessionHistoryUnavailableState(page)) {
+					setLoadMoreError(t("timeline.loadMoreFailed"), "newer");
 					return;
 				}
-				const previousAnchor = loadMoreAnchorRef.current;
-				if (page.messages.length > 0) {
-					escapeAutoScroll();
-					captureBrowsePin(true);
-					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
-				}
-				if (!appendMessagePage({ sessionId, afterEntryId: newerEntryId, expectedRevision, page })) {
-					loadMoreAnchorRef.current = previousAnchor;
-					setLoadMoreError(t("timeline.loadMoreRetryable"));
-				}
+				const applied = appendMessagePage(afterRank !== undefined ? { sessionId, afterRank, expectedRevision, page } : { sessionId, afterEntryId, expectedRevision, page });
+				if (!applied) setLoadMoreError(t("timeline.loadMoreRetryable"), "newer");
 			})
 			.catch((error: unknown) => {
-				if (isCurrentRequest()) setLoadMoreError(error instanceof Error ? error.message : String(error));
+				if (isCurrent()) setLoadMoreError(error instanceof Error ? error.message : String(error), "newer");
 			})
 			.finally(() => {
-				if (getLatestLoad(sessionId) === sequence) setIsLoadingMessagePage(false);
+				if (isCurrent()) setIsLoadingMessagePage(false);
 			});
-	}, [allocateLoadSequence, appendMessagePage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, getLatestLoad, historyBrowseGenerationRef, isLoadingMessagePage, loadMoreAnchorRef, newerEntryId, ownerKey, ownerKeyRef, readRecordMessagePage, sessionId, t, trackLatestLoad]);
+	}, [appendMessagePage, allocateLoadSequence, cachedEntry?.revision, diskPage?.nextAfterEntryId, runtimeHistory?.nextAfterEntryId, getLatestLoad, isLoadingMessagePage, readRecordMessagePage, sessionId, t, trackLatestLoad, ownerKey, ownerKeyRef, setLoadMoreError]);
 
 	// ── 回底清理临时历史（2026-11 轮次模型）──
 	// 贴底稳定 1.5s 后清掉翻过的历史前缀（atom 只留运行时窗口段），渲染层内存回到最小；
@@ -436,16 +439,17 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				trackLatestLoad(sessionId, sequence);
 				setIsLoadingMessagePage(false);
 			};
-			historyClearTimerRef.current = window.setTimeout(() => {
+			const clearWhenAtBottom = () => {
 				const timeline = timelineRef.current;
 				// autoScroll 只是「逻辑跟随」，可能还在平滑回底/弹簧动画途中；
-				// 物理上没到底就清历史会把用户正在看的页摘掉，延后 500ms 再确认。
+				// 物理上没到底就只延后复核，绝不能在未确认视角到底时清掉历史页。
 				if (timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight)) {
-					historyClearTimerRef.current = window.setTimeout(clearNow, 500);
+					historyClearTimerRef.current = window.setTimeout(clearWhenAtBottom, 500);
 					return;
 				}
 				clearNow();
-			}, 1500);
+			};
+			historyClearTimerRef.current = window.setTimeout(clearWhenAtBottom, 1500);
 			return () => {
 				if (historyClearTimerRef.current != null) {
 					window.clearTimeout(historyClearTimerRef.current);
@@ -465,12 +469,16 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		earlierHistoryCursor,
 		historyHasMore,
 		hasEarlierPages,
-		hasNewerPages: Boolean(newerEntryId),
 		visibleMessages,
 		isLoadingMessagePage,
 		setIsLoadingMessagePage,
 		loadMoreError,
-		setLoadMoreError,
+		setLoadMoreError: clearLoadMoreError,
+		reportLoadMoreError: useCallback((message: string) => setLoadMoreError(message), [setLoadMoreError]),
+		retryHistoryPage: () => {
+			if (currentFailure?.direction === "earlier") loadMoreMessages("button");
+			else if (currentFailure?.direction === "newer") loadNewerMessages();
+		},
 		loadMoreMessages,
 		loadNewerMessages,
 		reloadFromDisk,

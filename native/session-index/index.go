@@ -318,11 +318,28 @@ func (ix *Indexer) hasEntriesLocked(fileId int32) bool {
 func (ix *Indexer) reindexFileLocked(fs *fileState, mtimeNs, size int64) error {
 	incremental := fs.ParsedBytes > 0 && size >= fs.ParsedBytes && mtimeNs >= fs.MtimeNs
 	startOffset := int64(0)
+	edits := contextEdits{}
 	if incremental {
 		startOffset = fs.ParsedBytes
-	} else {
+		// 增量尾部一旦出现 context_edit，之前入库的条目可能已被移出或改写：
+		// 语料是追加写的，无法就地删改，只能整文件重建（编辑是低频动作）。
+		appendedEdit, editErr := hasContextEditAfter(fs.Path, startOffset)
+		if editErr != nil {
+			return editErr
+		}
+		if appendedEdit {
+			incremental = false
+		}
+	}
+	if !incremental {
 		ix.dropFileLocked(fs)
 		fs.ParsedBytes = 0
+		startOffset = 0
+		collected, editErr := collectContextEdits(fs.Path)
+		if editErr != nil {
+			return editErr
+		}
+		edits = collected
 	}
 	fs.MtimeNs = mtimeNs
 	fs.Size = size
@@ -355,7 +372,7 @@ func (ix *Indexer) reindexFileLocked(fs *fileState, mtimeNs, size int64) error {
 		}
 		trimmed := bytes.TrimRight(line, "\r\n")
 		if len(bytes.TrimSpace(trimmed)) > 0 {
-			for _, m := range parseMessageLine(trimmed) {
+			for _, m := range parseMessageLine(trimmed, edits.excluded, edits.replaced) {
 				text := m.text
 				if len(text) > maxEntryTextBytes {
 					text = text[:maxEntryTextBytes]
@@ -591,8 +608,13 @@ type rawMessage struct {
 type rawLine struct {
 	Type      string      `json:"type"`
 	ID        string      `json:"id"`
+	TargetID  string      `json:"targetId"`
 	Timestamp string      `json:"timestamp"`
 	Message   *rawMessage `json:"message"`
+	// context_edit 专用：replacement 为 null 表示把 TargetID 移出上下文。
+	// 旧版/嵌套写入会把这两个字段放在 data 里，解析时一并兜底。
+	Replacement json.RawMessage `json:"replacement"`
+	Data        json.RawMessage `json:"data"`
 }
 
 type parsedText struct {
@@ -612,13 +634,188 @@ func parseTimestampMs(s string) int64 {
 	return 0
 }
 
-func parseMessageLine(line []byte) []parsedText {
+// textOfContent：把消息 content（字符串或 [{type:"text",text}] 块数组）拼成纯文本。
+// 只取 text 块，与渲染层一致：图片/工具块不产生可搜正文。
+func textOfContent(content json.RawMessage) []byte {
+	if len(content) == 0 {
+		return nil
+	}
+	switch content[0] {
+	case '"':
+		var s string
+		if err := json.Unmarshal(content, &s); err == nil {
+			return []byte(s)
+		}
+	case '[':
+		var blocks []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		}
+		if err := json.Unmarshal(content, &blocks); err == nil {
+			var buf bytes.Buffer
+			for _, b := range blocks {
+				if b.Type == "text" && b.Text != "" {
+					if buf.Len() > 0 {
+						buf.WriteByte('\n')
+					}
+					buf.WriteString(b.Text)
+				}
+			}
+			if buf.Len() > 0 {
+				return buf.Bytes()
+			}
+		}
+	}
+	return nil
+}
+
+// contextEdits：一个会话文件里最终生效的 context_edit。
+//
+// 为什么索引侧必须处理：侧栏搜索是「按正文找会话」的入口，命中后要跳到时间线。
+// 渲染层时间线已经应用了 context_edit（移除的条目不显示、改写的显示新正文）。
+// 索引不应用就会出现两种假命中：搜到已被删除的消息（点进去时间线上没有这条）、
+// 搜到已被改写的旧句子（点进去界面显示的是新正文，找不到那个词）。
+type contextEdits struct {
+	excluded map[string]struct{}
+	replaced map[string][]byte
+}
+
+type contextEditEffect struct {
+	targetID string
+	excluded bool
+	text     []byte
+}
+
+// parseContextEditLine：读一行 context_edit 的效果。非该行返回 ok=false。
+//
+// 缺字段时按「无编辑」处理而不是「移除」：宁可显示原文，也不凭空把内容移出
+// 上下文（与渲染层 sessionMessageProjection 的判据同一口径）。
+func parseContextEditLine(line []byte) (contextEditEffect, bool) {
+	if !bytes.Contains(line, []byte(`"context_edit"`)) {
+		return contextEditEffect{}, false
+	}
+	var rl rawLine
+	if err := json.Unmarshal(line, &rl); err != nil || rl.Type != "context_edit" {
+		return contextEditEffect{}, false
+	}
+	effect := contextEditEffect{targetID: rl.TargetID}
+	replacement := rl.Replacement
+	if len(rl.Data) > 0 {
+		var data struct {
+			TargetID    string          `json:"targetId"`
+			Replacement json.RawMessage `json:"replacement"`
+		}
+		if err := json.Unmarshal(rl.Data, &data); err == nil {
+			if effect.targetID == "" {
+				effect.targetID = data.TargetID
+			}
+			if len(bytes.TrimSpace(replacement)) == 0 {
+				replacement = data.Replacement
+			}
+		}
+	}
+	if effect.targetID == "" {
+		return contextEditEffect{}, false
+	}
+	trimmedReplacement := bytes.TrimSpace(replacement)
+	if len(trimmedReplacement) == 0 {
+		return contextEditEffect{}, false
+	}
+	if string(trimmedReplacement) == "null" {
+		effect.excluded = true
+		return effect, true
+	}
+	var wrapper struct {
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(trimmedReplacement, &wrapper); err == nil {
+		effect.text = textOfContent(wrapper.Content)
+	}
+	return effect, true
+}
+
+// collectContextEdits：整读一遍文件，收集所有编辑的最终效果（同一 targetId 后者覆盖前者）。
+// 非 context_edit 行用子串预筛，避免每行都做 JSON 解析。
+func collectContextEdits(path string) (contextEdits, error) {
+	out := contextEdits{excluded: map[string]struct{}{}, replaced: map[string][]byte{}}
+	f, err := os.Open(path)
+	if err != nil {
+		return out, err
+	}
+	defer f.Close()
+	reader := bufio.NewReaderSize(f, 256*1024)
+	effective := map[string]contextEditEffect{}
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		trimmed := bytes.TrimRight(line, "\r\n")
+		if len(bytes.TrimSpace(trimmed)) > 0 {
+			if effect, ok := parseContextEditLine(trimmed); ok {
+				effective[effect.targetID] = effect
+			}
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				break
+			}
+			return out, readErr
+		}
+	}
+	for targetID, effect := range effective {
+		if effect.excluded {
+			out.excluded[targetID] = struct{}{}
+			continue
+		}
+		if len(effect.text) > 0 {
+			out.replaced[targetID] = effect.text
+		}
+	}
+	return out, nil
+}
+
+// hasContextEditAfter：从 from 起是否出现 context_edit 行（增量续读前的判据）。
+func hasContextEditAfter(path string, from int64) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer f.Close()
+	if from > 0 {
+		if _, err := f.Seek(from, io.SeekStart); err != nil {
+			return false, err
+		}
+	}
+	reader := bufio.NewReaderSize(f, 256*1024)
+	for {
+		line, readErr := reader.ReadBytes('\n')
+		if bytes.Contains(line, []byte(`"context_edit"`)) {
+			return true, nil
+		}
+		if readErr != nil {
+			if errors.Is(readErr, io.EOF) {
+				return false, nil
+			}
+			return false, readErr
+		}
+	}
+}
+
+// parseMessageLine：把一行 message 变成待入语料的文本段。
+//
+// excluded / replaced 来自同一文件里生效的 context_edit：被移出上下文的条目不
+// 入语料（否则侧栏能搜到、点进去时间线上却没有这条），被改写的条目按改写后的
+// 正文入语料（否则搜到的是界面上已经不存在的旧句子）。
+func parseMessageLine(line []byte, excluded map[string]struct{}, replaced map[string][]byte) []parsedText {
 	var rl rawLine
 	if err := json.Unmarshal(line, &rl); err != nil {
 		return nil
 	}
 	if rl.Type != "message" || rl.Message == nil {
 		return nil
+	}
+	if len(excluded) > 0 {
+		if _, gone := excluded[rl.ID]; gone {
+			return nil
+		}
 	}
 	var role byte
 	switch rl.Message.Role {
@@ -630,24 +827,10 @@ func parseMessageLine(line []byte) []parsedText {
 		return nil
 	}
 	var texts [][]byte
-	content := rl.Message.Content
-	if len(content) > 0 && content[0] == '"' {
-		var s string
-		if err := json.Unmarshal(content, &s); err == nil && s != "" {
-			texts = append(texts, []byte(s))
-		}
-	} else if len(content) > 0 && content[0] == '[' {
-		var blocks []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		}
-		if err := json.Unmarshal(content, &blocks); err == nil {
-			for _, b := range blocks {
-				if b.Type == "text" && b.Text != "" {
-					texts = append(texts, []byte(b.Text))
-				}
-			}
-		}
+	if rewritten, ok := replaced[rl.ID]; ok && len(rewritten) > 0 {
+		texts = append(texts, rewritten)
+	} else if text := textOfContent(rl.Message.Content); len(text) > 0 {
+		texts = append(texts, text)
 	}
 	if len(texts) == 0 {
 		return nil

@@ -32,6 +32,7 @@ const EXPECTED_BY_PRESET = {
 	cline: "cline",
 	qoder: "qoder",
 	"qoder-cn": "qoder",
+	"codex-app-server": "codex",
 };
 
 test("每个内置预设都能推断出品牌（不会退化成通用终端图标）", () => {

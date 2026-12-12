@@ -1,6 +1,8 @@
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
-import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { assertRangeIndexes, mergePinnedRange, resolveRunHeight, splitVirtualRunsByTail, VIRTUAL_ESTIMATED_RUN_HEIGHT } from "./virtualTimelinePolicy";
+import { useRunHeightEstimate } from "./useRunHeightEstimate";
+import { readViewportAnchor, RunListLayoutSnapshot, settleScrollAnchor } from "./RunListLayoutSnapshot";
 
 /**
  * 开发期自证开关。
@@ -29,136 +31,6 @@ const RUN_WRAP_STYLE = { display: "flow-root", marginTop: 0 } as const;
  * overscan 行 —— 它们在视口外，本来就不可见。
  */
 const VIRTUAL_LIST_STYLE = { position: "relative", width: "100%", overflow: "clip" } as const;
-
-/** 视口顶部那一行：id + 相对滚动容器顶的偏移。solid/虚拟切换与宽度重排都用它换算 scrollTop。 */
-interface ViewportAnchor {
-	id: string;
-	offset: number;
-}
-
-function rowIdOf(element: HTMLElement): string {
-	return element.dataset.virtualRunId ?? element.dataset.solidRunId ?? "";
-}
-
-function queryRunRow(scroller: HTMLElement, id: string): HTMLElement | null {
-	const escaped = typeof CSS !== "undefined" && typeof CSS.escape === "function" ? CSS.escape(id) : id;
-	return scroller.querySelector<HTMLElement>(['[data-virtual-run-id="', escaped, '"], [data-solid-run-id="', escaped, '"]'].join(""));
-}
-
-/**
- * 读「视口顶部正在看的那一行」。跨视口顶边的行优先（用户视线落点），否则取最靠上的一条。
- * 只遍历已挂载行（虚拟区之外的轮本就不在 DOM 里，也没有几何可读）。
- *
- * 只在提交快照 / ResizeObserver / rAF 中调用，绝不在 render 体里跑：
- * 它做一次全量 getBoundingClientRect，放 render 里会变成 render 期的强制布局，且 StrictMode
- * 双渲染会读两遍。
- */
-function readViewportAnchor(scroller: HTMLElement): ViewportAnchor | null {
-	const viewportTop = scroller.getBoundingClientRect().top;
-	let fallback: ViewportAnchor | null = null;
-	let fallbackOffset = Number.POSITIVE_INFINITY;
-	for (const row of Array.from(scroller.querySelectorAll<HTMLElement>("[data-virtual-run-id], [data-solid-run-id]"))) {
-		const id = rowIdOf(row);
-		if (!id) continue;
-		const rect = row.getBoundingClientRect();
-		if (rect.bottom <= viewportTop + 1) continue;
-		const offset = rect.top - viewportTop;
-		if (rect.top <= viewportTop + 1) return { id, offset };
-		if (offset < fallbackOffset) {
-			fallbackOffset = offset;
-			fallback = { id, offset };
-		}
-	}
-	return fallback;
-}
-
-/** 滚动容器的 scrollTop 上限（负值截成 0）。 */
-function maxScrollTop(scroller: HTMLElement): number {
-	return Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-}
-
-/**
- * 按锚点补齐 scrollTop：让 anchor.id 那一行回到切换前的视口偏移。
- * 直接写 scrollTop（不用 smooth）：补偿必须发生在同一帧的绘制之前，带过渡反而会看到位移过程。
- *
- * 三种结局都算「本轮结束」：
- * - 对齐（残差 <= 0.5px）；
- * - 目标行已被虚拟器回收（没有几何可测，保留锚点会反复重试）；
- * - scrollTop 被文档边界 clamp（贴顶 / 贴底）：此时残差不可能消掉，视口已经停在用户能到达的
- *   最近位置，视为已对齐并留一条 debug 日志 —— 早先的实现在这里静默返回 false，两次尝试后
- *   丢掉锚点，表现为切换后位置轻微错位且无任何痕迹。
- */
-function settleScrollAnchor(scroller: HTMLElement, anchor: ViewportAnchor): boolean {
-	const row = queryRunRow(scroller, anchor.id);
-	if (!row) return false;
-	const viewportTop = scroller.getBoundingClientRect().top;
-	const delta = row.getBoundingClientRect().top - viewportTop - anchor.offset;
-	if (Math.abs(delta) <= 0.5) return true;
-	const before = scroller.scrollTop;
-	const desired = before + delta;
-	const limit = maxScrollTop(scroller);
-	scroller.scrollTop = desired;
-	const applied = scroller.scrollTop;
-	const clamped = Math.abs(applied - desired) > 0.5;
-	const after = queryRunRow(scroller, anchor.id);
-	// 行已被回收（视口外）：没有几何可测，按本轮处理结束，避免保留锚点反复重试。
-	if (!after) return true;
-	const residual = after.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.offset;
-	if (Math.abs(residual) <= 0.5) return true;
-	if (clamped || applied <= 0.5 || applied >= limit - 0.5) {
-		console.debug("[VirtualRunList] scroll anchor clamped at document edge", {
-			id: anchor.id,
-			desired,
-			applied,
-			limit,
-			residual,
-		});
-		return true;
-	}
-	return false;
-}
-
-type LayoutSnapshotProps = {
-	layoutKey: string;
-	scrollRef: RefObject<HTMLElement | null>;
-	onBeforeScrollCorrection?: () => void;
-	children: ReactNode;
-};
-
-/** insertion/layout effect 都可能晚于子树 mutation；只有提交快照能读到切换前的几何。 */
-class RunListLayoutSnapshot extends Component<LayoutSnapshotProps, Record<string, never>, ViewportAnchor | null> {
-	private frame: number | undefined;
-
-	override getSnapshotBeforeUpdate(previous: Readonly<LayoutSnapshotProps>): ViewportAnchor | null {
-		const scroller = this.props.scrollRef.current;
-		return previous.layoutKey !== this.props.layoutKey && scroller ? readViewportAnchor(scroller) : null;
-	}
-
-	override componentDidUpdate(_previous: Readonly<LayoutSnapshotProps>, _state: Readonly<Record<string, never>>, anchor: ViewportAnchor | null): void {
-		if (!anchor) return;
-		if (this.frame !== undefined) cancelAnimationFrame(this.frame);
-		const correct = () => {
-			const scroller = this.props.scrollRef.current;
-			if (!scroller) return;
-			this.props.onBeforeScrollCorrection?.();
-			settleScrollAnchor(scroller, anchor);
-		};
-		correct();
-		// 子虚拟器的 layout 测量可能再提交一次；仅补一帧，不保留会拽回读者的陈旧锚点。
-		this.frame = requestAnimationFrame(() => {
-			this.frame = undefined;
-			correct();
-		});
-	}
-
-	override componentWillUnmount(): void {
-		if (this.frame !== undefined) cancelAnimationFrame(this.frame);
-	}
-
-	override render(): ReactNode {
-		return this.props.children;
-	}
-}
 
 /**
  * 宽度分桶的高度缓存：id -> (宽度 -> 实测高度)。
@@ -230,7 +102,10 @@ export interface VirtualRunListProps<T> {
 	 * 要把这类写入标记成程序化滚动，否则它的 scroll 监听会把补偿当成用户滚动去改写浏览钉
 	 * （#401 复审）。传 controller.markProgrammaticScroll 即可。
 	 */
-	onBeforeScrollCorrection?: () => void;
+	/** 返回 false 表示这一帧不做布局校正（用户正在向上浏览，内容应从上方进入）。 */
+	onBeforeScrollCorrection?: () => boolean | void;
+	/** 返回 true 表示用户正在向上浏览：虚拟器不得按项尺寸变化自行改写 scrollTop。 */
+	shouldKeepViewportOnInsert?: () => boolean;
 }
 
 /**
@@ -264,7 +139,7 @@ export interface VirtualRunListProps<T> {
  *    在两种分支同在 .message-list 顶层、同 type 同 key，React 会复用。
  */
 export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
-	const { runs, scrollRef, renderRun, getRunId, isAgentRun, isRenderable, solidTailCount, solid = false, onBeforeScrollCorrection, pinnedRunKeys, cacheKey } = props;
+	const { runs, scrollRef, renderRun, getRunId, isAgentRun, isRenderable, solidTailCount, solid = false, onBeforeScrollCorrection, pinnedRunKeys, cacheKey, shouldKeepViewportOnInsert } = props;
 	/** 按宽度分桶的实测高度（唯一真值，来自 ref 初测 + 库的后续重测）。 */
 	const heightBucketsRef = useRef<HeightBuckets>(new Map());
 	/** 当前宽度下解算好的高度，供 estimateSize 直接查（避免每帧遍历分桶）。 */
@@ -298,8 +173,9 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	// 就会每帧读 scrollHeight / getBoundingClientRect 而触发强制布局。这里只认标量。
 	const firstRunId = entries.length > 0 ? getRunId(entries[0].run) : "";
 	const runsLength = entries.length;
-	// solid 与「不虚拟化」渲染同一套真实行，切换补偿只在两种 DOM 结构之间需要。
-	const layoutKey = solid || !virtualize ? "solid" : "virtual";
+	const layoutMode = solid || !virtualize ? "solid" : "virtual";
+	const lastRunId = runsLength > 0 ? getRunId(entries[runsLength - 1].run) : "";
+	const layoutKey = JSON.stringify([layoutMode, firstRunId, lastRunId, runsLength]);
 
 	// virtualizer 的 estimateSize / getItemKey 必须是稳定引用：它们的引用参与 virtual-core 的
 	// measurements memo（getMeasurementOptions 的 deps 含 getItemKey），内联箭头会让每个渲染
@@ -322,6 +198,13 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	const getRunIdRef = useRef(getRunId);
 	getRunIdRef.current = getRunId;
 
+	// 未测量行用「已测高度中位数」估值（改动理由与实测数字见该文件头）。
+	const readEstimate = useRunHeightEstimate(resolvedHeightsRef);
+	// 用户短气泡与回答长行分别取样。混用一个中位数会让所有未测气泡同时被估成整轮回答。
+	const byKind = useRef([new Map<string, number>(), new Map<string, number>()]);
+	const readShort = useRunHeightEstimate(byKind.current[0]);
+	const readLong = useRunHeightEstimate(byKind.current[1]);
+
 	/** 写一条实测高度（按宽度分桶），并同步当前宽度下的解算值。 */
 	const recordHeight = useCallback((id: string, width: number, height: number) => {
 		if (!id || !Number.isFinite(height) || height <= 0) return;
@@ -334,7 +217,11 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		}
 		const previous = buckets.get(bucketWidth);
 		if (previous === undefined || Math.abs(previous - height) > 1) buckets.set(bucketWidth, height);
-		if (bucketWidth === widthRef.current) resolvedHeightsRef.current.set(id, height);
+		if (buckets.size > 3) buckets.delete(buckets.keys().next().value!);
+		if (bucketWidth === widthRef.current) {
+			resolvedHeightsRef.current.set(id, height);
+			byKind.current[kindRef.current.get(id) ?? 0].set(id, height);
+		}
 	}, []);
 
 	/** 按当前宽度重建「id -> 高度」快照，未挂载行也跟着换到新宽度的估值。 */
@@ -353,10 +240,29 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		resolvedHeightsRef.current.clear();
 	}, [cacheKey]);
 
-	const estimateSize = useCallback((index: number) => {
-		const entry = entriesRef.current[index];
-		return resolveRunHeight(resolvedHeightsRef.current, entry ? getRunIdRef.current(entry.run) : "", VIRTUAL_ESTIMATED_RUN_HEIGHT);
-	}, []);
+	const kindById = useMemo(() => new Map(entries.map(({ run }) => [getRunId(run), Number(isAgentRun(run))] as const)), [entries, getRunId, isAgentRun]);
+	const kindRef = useRef(kindById);
+	kindRef.current = kindById;
+	useLayoutEffect(() => {
+		for (const id of heightBucketsRef.current.keys())
+			if (!kindById.has(id)) {
+				heightBucketsRef.current.delete(id);
+				resolvedHeightsRef.current.delete(id);
+			}
+		for (const samples of byKind.current) samples.clear();
+		for (const [id, h] of resolvedHeightsRef.current) byKind.current[kindById.get(id) ?? 0].set(id, h);
+	}, [kindById, cacheKey]);
+	const estimateSize = useCallback(
+		(index: number) => {
+			const entry = entriesRef.current[index];
+			if (!entry) return readEstimate();
+			const id = getRunIdRef.current(entry.run);
+			const kind = kindRef.current.get(id) ?? 0;
+			const samples = byKind.current[kind];
+			return resolveRunHeight(resolvedHeightsRef.current, id, samples.size ? (kind ? readLong() : readShort()) : kind ? readEstimate() : 96);
+		},
+		[readEstimate, readShort, readLong],
+	);
 	// TanStack 按回调身份缓存测量结果，不读取可变 ref 内容。
 	// 键顺序变化时才更新回调，包含条数相同的换页。
 	const itemOrderKey = JSON.stringify(virtualEntries.map((entry) => getRunId(entry.run)));
@@ -393,14 +299,12 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		estimateSize,
 		getItemKey,
 		rangeExtractor,
-		// overscan 是**行数**不是像素。这里的「行」是一整轮，单轮高度从几百 px 到数万 px 不等
-		// （见 virtualTimelinePolicy 的估算说明：长任务会话每轮数万 px）。overscan: 3 意味着视口外
-		// 恒定多挂 3 整轮的**完整子树**（执行过程折叠里的全部 ToolStep / MarkdownStream 都在里面），
-		// 长任务会话里一轮几千个节点 → 这一项就能把挂载量放大 3~7 倍，而这些节点全部参与样式、
-		// 布局与合成。滚动卡顿的直接观感就来自这里，而不是虚拟器的 JS。
-		// 取 1：视口上下各留一行，足够覆盖滚动惯性；也不会露白 —— 行集合变化时 onChange 走
-		// flushSync 同步补挂，且虚拟区容器有 overflow: clip 兜住估值误差那一帧。
-		overscan: 1,
+		// 按稳定轮次键保留前插前的可见区。混合列表的虚拟区末尾不等于会话末尾，禁止在此跟尾。
+		anchorTo: "end",
+		followOnAppend: false,
+		scrollEndThreshold: -1,
+		// 围绕视窗双向预渲染；不把历史窗口内的所有轮次挂到 DOM。
+		overscan: 2,
 		scrollMargin,
 		// 库自己测到的尺寸才是「内容后增高」的最新真值：ref 初测只发生在挂载那一帧，
 		// ResizeObserver 的后续重测不会经过 ref 回调。onChange 每次几何变化触发，只回写
@@ -418,6 +322,16 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			}
 		},
 	});
+
+	// resizeItem 可能在浏览器派发 scroll 之前运行。此时用库内旧坐标补偿会撤销刚完成的跳转。
+	virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+		const top = instance.scrollElement?.scrollTop;
+		const offset = instance.scrollOffset;
+		if (top === undefined || offset === null || Math.abs(top - offset) > 1) return false;
+		// 与锁定版本的默认规则一致：初测看行首，重测只补视口上方的整行。
+		if (!instance.itemSizeCache.has(item.key)) return item.start < offset;
+		return item.end <= offset && instance.scrollDirection !== "backward";
+	};
 
 	// 每 id 一个稳定 ref 回调：内联箭头每帧换引用 → React 对每行 detach/attach → 逐帧强制布局。
 	const measureRefs = useMemo(() => new Map<string, (node: HTMLDivElement | null) => void>(), [virtualizer]);
@@ -527,7 +441,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			if (settleFrame !== undefined) cancelAnimationFrame(settleFrame);
 			settleFrame = requestAnimationFrame(() => {
 				settleFrame = undefined;
-				onBeforeScrollCorrection?.();
+				if (onBeforeScrollCorrection?.() === false) return;
 				settleScrollAnchor(scroller, anchor);
 			});
 		};
@@ -542,7 +456,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	if (solid || !virtualize) {
 		// 与真实区同构：每轮一个 div（统一测量基准见 RUN_WRAP_STYLE）
 		return (
-			<RunListLayoutSnapshot layoutKey={layoutKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
+			<RunListLayoutSnapshot layoutKey={layoutKey} cacheKey={cacheKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
 				{entries.map((entry) => (
 					<div key={getRunId(entry.run) || entry.index} className="min-w-0" data-solid-run-id={getRunId(entry.run)} ref={measure(getRunId(entry.run))} style={RUN_WRAP_STYLE}>
 						{renderRun(entry.run, entry.index)}
@@ -553,7 +467,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	}
 
 	return (
-		<RunListLayoutSnapshot layoutKey={layoutKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
+		<RunListLayoutSnapshot layoutKey={layoutKey} cacheKey={cacheKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
 			{virtualEntries.length > 0 && (
 				// 高度直接取 getTotalSize()：virtual-core 的 _getLayoutTotalSize 已经减掉 scrollMargin
 				// （measurements 的 start 从 paddingStart + scrollMargin 起算），再减一次会让虚拟区

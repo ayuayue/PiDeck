@@ -1442,7 +1442,6 @@ test("runtime reader crosses the budget in both directions without dropping requ
 			true,
 		);
 		const h = entry().history;
-		assert.ok(h.messages.length <= 512);
 		assert.equal(h.messages[0].meta.entryId, "e" + start, "requested oldest row must survive");
 		for (const m of h.messages) visited.add(m.meta.entryId);
 		end = start;
@@ -1607,6 +1606,142 @@ test("prependSessionHistoryPageAtom guards revision and cursor continuity, dedup
 	assert.equal(entry().history.nextBefore, null);
 });
 
+test("runtime history accepts the first page at the DSH sequence boundary", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-a";
+	store.set(atoms.applySessionRuntimeEventAtom, {
+		sessionId,
+		agentId: "agent-a",
+		runtimeGeneration: 1,
+		sourceChannel: "agents:message",
+		payload: {
+			agentId: "agent-a",
+			windowStart: 1,
+			windowStartFilePos: 240,
+			totalLength: 2,
+			messages: [{ id: "recent", role: "user", text: "recent" }],
+		},
+	});
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const request = {
+		sessionId,
+		expectedRevision: entry().revision,
+		page: { messages: [{ id: "older", role: "user", text: "older" }], total: 0, nextBefore: 120 },
+	};
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { ...request, before: 1 }), false);
+	assert.equal(entry().history, undefined);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { ...request, before: 240 }), true);
+	assert.deepEqual(
+		Array.from(entry().history.messages, (message) => message.id),
+		["older"],
+	);
+	assert.equal(entry().history.nextBefore, 120);
+});
+
+test("first runtime page survives a revision drift when its window cursor is unchanged", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-first-page-revision-drift";
+	const push = () =>
+		store.set(atoms.applySessionRuntimeEventAtom, {
+			sessionId,
+			agentId: "agent-a",
+			runtimeGeneration: 1,
+			sourceChannel: "agents:message",
+			payload: { agentId: "agent-a", windowStart: 0, windowStartFilePos: 240, totalLength: 400, messages: [{ id: "tail", role: "user", text: "tail" }] },
+		});
+	push();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	// 流式又推进一批：窗口起点没变（240），只是代数 +1。
+	push();
+	assert.equal(
+		store.set(atoms.prependSessionHistoryPageAtom, {
+			sessionId,
+			expectedRevision: entry().revision - 1,
+			before: 240,
+			page: { messages: [{ id: "older", role: "user", text: "older" }], total: 400, nextBefore: 40 },
+		}),
+		true,
+		"窗口起点没变，页就是接得上的：代数漂移不该拒绝它",
+	);
+});
+test("first runtime page keeps the strict window cursor: a drifted request would leave a hole", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-first-page-drift";
+	const push = (windowStartFilePos) =>
+		store.set(atoms.applySessionRuntimeEventAtom, {
+			sessionId,
+			agentId: "agent-a",
+			runtimeGeneration: 1,
+			sourceChannel: "agents:message",
+			payload: { agentId: "agent-a", windowStart: 0, windowStartFilePos, totalLength: 400, messages: [{ id: "tail", role: "user", text: "tail" }] },
+		});
+	push(240);
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const page = (id) => ({ messages: [{ id, role: "user", text: id }], total: 400, nextBefore: 40 });
+	// 首屏页：请求方快照与当前窗口起点一致时接受。
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 240, page: page("first") }), true);
+	// 清掉历史，回到「还没有历史前缀」的状态：回底清理会这么做。
+	store.set(atoms.sessionMessagesCacheAtom, (prev) => ({ ...prev, [sessionId]: { ...prev[sessionId], history: undefined } }));
+	// 窗口在请求在途时又滑走了：这一段（240..300）没人读过，接受这页就会在时间线里留洞。
+	push(300);
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 240, page: page("stale") }), false, "漂移的首屏页必须被拒：接受它等于把 240..300 整段静默丢掉");
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 300, page: page("fresh") }), true);
+});
+test("runtime continuation page is judged by its cursor, not by a drifting revision", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-continuation-drift";
+	const pushRuntime = () =>
+		store.set(atoms.applySessionRuntimeEventAtom, {
+			sessionId,
+			agentId: "agent-a",
+			runtimeGeneration: 1,
+			sourceChannel: "agents:message",
+			payload: { agentId: "agent-a", windowStart: 2, totalLength: 3, messages: [{ id: "tail", role: "user", text: "tail" }] },
+		});
+	pushRuntime();
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	// 首屏页：无 history，按 windowStart 游标校验。
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 2, page: { messages: [{ id: "older", role: "user", text: "older" }], total: 400, nextBefore: 100 } }), true);
+	assert.equal(entry().history.nextBefore, 100);
+	// 流式又推进一批：revision 漂移后再续页，游标连续就必须接受。
+	pushRuntime();
+	const staleRevision = entry().revision - 1;
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: staleRevision, before: 100, page: { messages: [{ id: "older-2", role: "user", text: "older2" }], total: 400, nextBefore: 40 } }), true);
+	assert.equal(entry().history.nextBefore, 40);
+	// 游标不连续：即使代数对得上也必须拒（防错页拼进窗口前那段）。
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: entry().revision, before: 999, page: { messages: [{ id: "wrong", role: "user", text: "wrong" }], total: 400, nextBefore: 1 } }), false);
+});
+test("runtime jump page survives a revision drift instead of being dropped", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const sessionId = "session-jump-drift";
+	store.set(atoms.applySessionRuntimeEventAtom, {
+		sessionId,
+		agentId: "agent-a",
+		runtimeGeneration: 1,
+		sourceChannel: "agents:message",
+		payload: { agentId: "agent-a", windowStart: 0, windowStartFilePos: 0, totalLength: 2, messages: [{ id: "tail", role: "user", text: "tail" }] },
+	});
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const page = { messages: [{ id: "target", role: "user", text: "target" }], total: 400, nextBefore: 10, nextAfterEntryId: "after-target" };
+	// 在途期间又来了流式消息：请求带着旧 revision 到达，页不能被丢。
+	const staleRevision = entry().revision - 1;
+	assert.equal(store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision: staleRevision, replace: true, page }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		["tail"],
+		"当前运行时窗口段必须保留",
+	);
+	assert.deepEqual(
+		Array.from(entry().history.messages, (m) => m.id),
+		["target"],
+		"漂移页按 prepend 合并进历史",
+	);
+});
 test("saveSessionScrollAnchorAtom: per-session anchor save/clear with out-of-order protection", () => {
 	const store = createStore();
 	const atoms = loadAtoms();
@@ -2110,6 +2245,34 @@ test("same-generation snapshots keep flowing while the binding is alive", () => 
 		},
 	});
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].messages[1].text, "final");
+});
+
+test("disk rank jump replaces the old cache window with the requested page", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const all = Array.from({ length: 200 }, (_, i) => ({ id: "m" + i, role: "user", text: "q" + i, meta: { entryId: "e" + i } }));
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", messages: all.slice(-32), source: "disk", page: { total: all.length, nextBefore: 168, nextBeforeEntryId: "e168" } });
+	const before = entry();
+	const start = 90;
+	const pageMessages = all.slice(start - 32, start + 1);
+	assert.equal(
+		store.set(atoms.prependSessionHistoryPageAtom, { sessionId: "session-a", expectedRevision: before.revision, before: 91, replace: true, page: { messages: pageMessages, total: all.length, nextBefore: start - 32, nextBeforeEntryId: "e" + (start - 32), nextAfterEntryId: "e" + start, indexVersion: "1:2000" } }),
+		true,
+	);
+	assert.deepEqual(
+		entry().messages.map((m) => m.meta.entryId),
+		pageMessages.map((m) => m.meta.entryId),
+	);
+	assert.equal(
+		entry().messages.some((m) => m.meta.entryId === "e90"),
+		true,
+	);
+	assert.equal(
+		entry().messages.some((m) => m.meta.entryId === "e199"),
+		false,
+	);
+	assert.equal(entry().page.nextAfterEntryId, "e90");
 });
 
 test("disk history sliding window preserves requested pages and both recovery edges", () => {

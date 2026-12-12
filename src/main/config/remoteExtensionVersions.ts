@@ -23,7 +23,10 @@ async function worker() {
           const version = JSON.parse(await fs.readFile(file, "utf8")).version;
           if (typeof version === "string" && /^[0-9A-Za-z.+_-]{1,128}$/.test(version)) results[index].currentVersion = version;
         }
-      } catch {}
+      } catch {
+        // 版本探测是尽力而为：文件不在、不是 JSON、version 字段不合规都只意味着
+        // 「这次拿不到版本」，不能因此让整轮远端扩展检查失败——上层按 currentVersion 缺失处理。
+      }
     }
     if (entry.packageName && Date.now() < deadline) {
       const timeout = Math.min(25000, deadline - Date.now());

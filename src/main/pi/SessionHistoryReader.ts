@@ -1,5 +1,6 @@
 import { open, stat } from "node:fs/promises";
 import { dirname } from "node:path";
+import { isOutlineTurnEntry } from "./sessionReader/outlineTurnEntry";
 import type { ChatMessage, ImageContent, PiSubagentEntry, SessionBranchNode, SessionBranchTree, SessionMessagePage, SessionTodoSnapshot } from "../../shared/types";
 import { isSubagentDerivationInput } from "./derivedSubagents";
 import { scanJsonlLines } from "../sessions/jsonlLineStream";
@@ -9,6 +10,7 @@ import type { SessionOutlineEntry, SessionOutlineSnapshot } from "../../shared/t
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
 import type { RpcResponse } from "./PiRpcClient";
 import type { AppLogger } from "../logging/AppLogger";
+import type { PositionLookup, SkipListIndex } from "../../shared/indexing/skipList";
 import { stoppedMessageFingerprint, type StoppedMessageIdentity } from "./stoppedMessageIdentity";
 import { isRoleMessageRole } from "./sessionEntryIds";
 import { applySessionContextEdits, collectSessionContextEdits, deriveSessionHistoryMetadata, extractResendContent, messageIndexFromEntryOffset, type SessionContextEditsDetail, type SessionContextEditsSummary, syntheticHistoryEntryId } from "./sessionReader/sessionMessageProjection";
@@ -16,6 +18,7 @@ import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extrac
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
 import { SessionCardProjector } from "./sessionReader/sessionCardProjection";
+import { validateCompleteIndexTable } from "./sessionIndexTableValidation";
 import { SessionDisplayPaging, indexActiveMessages } from "./sessionReader/sessionDisplayPaging";
 
 export {
@@ -115,9 +118,9 @@ export type SessionDisplayIndex = {
 	entries: Map<string, SessionDisplayEntry>;
 	/** 活动分支（含 compaction 等非消息条目）：从最后 entry 沿 parentId 回溯 */
 	activeBranch: SessionDisplayEntry[];
-	/** 活动分支中的消息条目（分页/轮次计算用，派生自 activeBranch） */
+	activeMessageList?: SkipListIndex;
 	activeMessageEntries: SessionDisplayEntry[];
-	activeMessagePositionById: Map<string, number>;
+	activeMessagePositionById: PositionLookup;
 	/** 活动分支模型与思考档位；与索引一起生成，避免历史页读取后再次扫描摘要 */
 	metadata: SessionHistoryMetadata;
 	/** 活动分支上生效的 context_edit（pi 原生移除/改写记录）汇总（含改写文本，供展示替换正文）。 */
@@ -146,7 +149,7 @@ export type SessionArchiveData = {
 
 export type SessionHistoryReaderDeps = {
 	toHostPath: (sessionPath: string) => string;
-	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[]) => ChatMessage[];
+	convertMessages: (agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset?: number) => ChatMessage[];
 	trimMessages: (rawMessages: unknown[], maxTurns?: number) => unknown[];
 	translate: (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string;
 	logger?: Pick<AppLogger, "info" | "warn">;
@@ -315,12 +318,12 @@ export class SessionHistoryReader {
 	constructor(private readonly deps: SessionHistoryReaderDeps) {
 		this.cards = new SessionCardProjector({
 			readRawLines: (hostPath, entries) => this.readIndexedRawLines(hostPath, entries),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			translate: (key, params) => this.deps.translate(key, params),
 		});
 		this.paging = new SessionDisplayPaging({
 			getDisplayIndex: (sessionPath) => this.getSessionDisplayIndex(sessionPath),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.deps.convertMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			readSessionMessages: (hostPath, entries) => this.readIndexedSessionMessages(hostPath, entries),
 			scanCompactions: (sessionPath, sessionContent) => this.scanCompactions(sessionPath, sessionContent),
 			cards: this.cards,
@@ -385,7 +388,8 @@ export class SessionHistoryReader {
 		let ordinal = 0;
 		for (let messageIndex = 0; messageIndex < index.activeMessageEntries.length; messageIndex += 1) {
 			const entry = index.activeMessageEntries[messageIndex];
-			if (entry.type !== "message" || entry.role !== "user" || excluded.has(entry.id)) continue;
+			if (excluded.has(entry.id) || !isOutlineTurnEntry(entry)) continue;
+			if (!isOutlineTurnEntry(entry)) continue;
 			// 改写过的用户消息以改写文本为准（与时间线展示一致），否则用建索引时带走的预览。
 			const preview = index.contextEdits.replacementText.get(entry.id) ?? entry.preview;
 			all.push({
@@ -393,6 +397,7 @@ export class SessionHistoryReader {
 				messageIndex,
 				turnOrdinal: ordinal,
 				...(entry.timestamp ? { timestamp: entry.timestamp } : {}),
+				messageTimestamp: entry.messageTimestamp,
 				...(preview ? { preview: clipOutlinePreview(preview) } : {}),
 			});
 			ordinal += 1;
@@ -469,7 +474,7 @@ export class SessionHistoryReader {
 
 	async resolveEntryPosition(sessionPath: string, entryId: string): Promise<number | undefined> {
 		if (!entryId) return undefined;
-		return (await this.getSessionDisplayIndex(sessionPath)).activeMessagePositionById.get(entryId);
+		return (await this.getSessionDisplayIndex(sessionPath)).activeMessagePositionById.get("e:" + entryId);
 	}
 
 	/** 绝对下标（文件下标空间）→ entryId；越界/无条目返回 undefined。 */
@@ -516,9 +521,8 @@ export class SessionHistoryReader {
 	 * 移动了 leaf 而未追加新条目，此处不会反映（PiDeck 内的 fork/重发都靠追加，不受影响）。
 	 */
 	async readBranchTree(sessionPath: string): Promise<SessionBranchTree> {
-		// 这条链路此前全无日志：面板卡在 loading 时无法区分「main 卡住」「IPC 没注册」
-		// 「promise 没 settle」（issue #553）。起止两行足以把区间夹出来；正文计数给的是
-		// 「索引/预览各读到多少」，不打印树内容。
+		// 这条链路此前全无日志：面板卡在 loading 时无法区分「main 卡住」「IPC 没注册」「promise 没 settle」（issue #553）。
+		// 起止两行足以把区间夹出来；正文计数给的是「索引/预览各读到多少」，不打印树内容。
 		const startedAt = Date.now();
 		this.deps.logger?.info("session-history", "Branch tree read started", { sessionPath });
 		const index = await this.getSessionDisplayIndex(sessionPath);
@@ -539,9 +543,8 @@ export class SessionHistoryReader {
 			if (text) previews.set(previewTargets[i].id, text);
 		}
 
-		// 扁平投递（#553）：退化链的嵌套深度 = 条目数（实测 2467 层），嵌套对象过 IPC 时
-		// 结构化克隆栈溢出，回复发不出去、面板永久 loading。这里只发节点表，children 由
-		// 渲染层按 parentId 重组。全局按文件追加顺序排一次，兄弟顺序与父子归属都不会变。
+		// 扁平投递（#553）：退化链嵌套深度 = 条目数（实测 2467 层），过 IPC 时结构化克隆栈溢出、回复发不出去。
+		// 这里只发节点表，children 由渲染层按 parentId 重组；全局按文件追加顺序排一次，兄弟顺序与父子归属都不会变。
 		const nodes: SessionBranchNode[] = [...index.entries.values()].sort(byOffset).map((entry) => ({
 			id: entry.id,
 			parentId: entry.parentId,
@@ -810,23 +813,22 @@ export class SessionHistoryReader {
 	 * 末尾没有换行的文件不用 sidecar 的表：TS 的逐行流会把末尾残行也交给 parseIndexLine
 	 * （jsonlLineStream 的尾块语义），而 sidecar 只提交完整行，两侧条目集合会差最后一条。
 	 */
-	private async requestIndexTable(hostPath: string, version: { size: number; mtimeMs: number }): Promise<unknown> {
+	private async requestIndexTable(hostPath: string, version: { size: number; mtimeMs: number }) {
 		const read = this.deps.readIndexTable;
 		if (!read) return null;
 		try {
 			const table = await read(hostPath, version);
-			if (!isRecord(table)) return null;
-			if (table.endsWithNewline === false) return null;
-			// 版本键必须与本次 stat 一致：sidecar 可能返回上一版文件（stat 与扫描之间文件又增长、
-			// 或 sidecar 自己的缓存新鲜度误判）。旧表会让分支树/历史少条目，而本函数的结果按
-			// 外层 stat 版本缓存，之后不再自愈；所以整份弃用，回退 TS 逐行重建（issue #553）。
-			// mtime 用 1ms 容差：两侧时间戳都来自同一次文件系统记录，但 Go float64 与 Node
-			// mtimeMs 的浮点换算不保证逐位相等；size 才是增长/截断的强判据。
-			if (table.size !== version.size || typeof table.mtimeMs !== "number" || Math.abs(table.mtimeMs - version.mtimeMs) >= 1) {
-				this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: table.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: table.mtimeMs });
-				return null;
-			}
-			return table;
+			if (isRecord(table) && table.endsWithNewline === false) return null; // 残行口径不同：末尾缺完整行时忽略 sidecar
+			const parsed = await validateCompleteIndexTable(
+				table,
+				hostPath,
+				version,
+				SessionHistoryReader.BRANCH_PREVIEW_MAX_LINE_BYTES,
+				(value, path) => this.parseIndexTable(value, path),
+				(actual) => this.deps.logger?.warn("session-history", "Sidecar index table does not match the requested file version", { hostPath, expectedSize: version.size, actualSize: actual.size, expectedMtimeMs: version.mtimeMs, actualMtimeMs: actual.mtimeMs }),
+			);
+			// 校验通过返回原始表：解析交给调用处（parseIndexTable），与域内其他读取路径同一形状。
+			return parsed ? table : null;
 		} catch (error) {
 			this.deps.logger?.warn("session-history", "Sidecar index table unavailable", { hostPath, error: error instanceof Error ? error.message : String(error) });
 			return null;
@@ -888,7 +890,7 @@ export class SessionHistoryReader {
 		for (const entry of inherited) entries.set(entry.id, entry);
 		for (const entry of own.entries.values()) entries.set(entry.id, entry);
 		const activeBranch = [...inherited, ...own.activeBranch];
-		const { activeMessageEntries, activeMessagePositionById } = indexActiveMessages(activeBranch);
+		const windowIndex = indexActiveMessages(activeBranch);
 		return {
 			hostPath: own.hostPath,
 			size: version.size,
@@ -896,8 +898,7 @@ export class SessionHistoryReader {
 			hasCompaction: activeBranch.some((entry) => entry.type === "compaction"),
 			entries,
 			activeBranch,
-			activeMessageEntries,
-			activeMessagePositionById,
+			...windowIndex,
 			metadata: deriveSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline: own.endsWithNewline,
@@ -1042,7 +1043,7 @@ export class SessionHistoryReader {
 
 	/** 由分支 + 全量条目表组装最终索引（消息条目派生 + 压缩标记）。 */
 	private finishIndex(hostPath: string, version: { size: number; mtimeMs: number }, entries: Map<string, SessionDisplayEntry>, activeBranch: SessionDisplayEntry[], endsWithNewline: boolean): SessionDisplayIndex {
-		const { activeMessageEntries, activeMessagePositionById } = indexActiveMessages(activeBranch);
+		const windowIndex = indexActiveMessages(activeBranch);
 		return {
 			hostPath,
 			size: version.size,
@@ -1052,8 +1053,7 @@ export class SessionHistoryReader {
 			hasCompaction: activeBranch.some((entry) => entry.type === "compaction"),
 			entries,
 			activeBranch,
-			activeMessageEntries,
-			activeMessagePositionById,
+			...windowIndex,
 			metadata: deriveSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline,

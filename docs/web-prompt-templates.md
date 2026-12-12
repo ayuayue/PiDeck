@@ -1,5 +1,9 @@
 # Web API：pi Prompt Templates
 
+Status: Current · 最后更新 2026-12-11（本次审查补登）
+
+本文用到的缩写先说明一次：WSL（Windows 上的 Linux 子系统，Desktop 里可以直接跑 Linux 项目和命令）、CORS（跨域资源共享，浏览器判断一段网页脚本能否读取另一个服务返回内容的规则）。
+
 移动端或其他 Web 客户端读取桌面端 pi 文件模板时，使用 `/api/prompt-templates`，不要使用 `/api/prompts`。
 
 - `/api/prompt-templates`：由桌面端 `PromptManager` 管理的全局 / 项目 Markdown 模板。
@@ -41,7 +45,8 @@ Authorization: Bearer <web-service-token>
 - 列表仅返回 `name`、`description`、`scope`、`enabled`，**不返回正文或单个文件的绝对路径**；正文按需通过详情接口取得。
 - `projectDir` 只在指定有效项目时返回。`globalDir` 跟随桌面端实际配置；WSL 环境使用已配置的 `windowsHome`。
 - 项目模板与全局模板同名时，**项目模板覆盖全局模板**，列表按名称排序且不重复。搜索在覆盖之后进行，详情使用相同的优先级。
-- 扫描、描述和启用状态复用 `PromptManager`：仅扫描相应目录中的 Markdown 模板，跳过 `.d.md`、空文件、不可读项及越过规范路径边界的项；描述取 frontmatter 的 `description` 或首个非空行。启用状态优先采用 pi 原生资源规则，否则读取相应作用域的 `disabledPrompts`，项目与全局状态互不干扰。
+- 扫描、描述和启用状态复用 `PromptManager`：仅扫描相应目录中的 Markdown 模板，跳过 `.d.md`、空文件、不可读项及越过规范路径边界的项；
+  描述取 frontmatter 的 `description` 或首个非空行。启用状态优先采用 pi 原生资源规则，否则读取相应作用域的 `disabledPrompts`，项目与全局状态互不干扰。
 - 禁用的模板仍可查看；此接口不会改变它们是否由 pi 加载。
 
 ## 详情
@@ -81,4 +86,4 @@ Authorization: Bearer <web-service-token>
 
 模板路由的错误响应形如 `{"code":"webError.promptNotFound","error":"prompt template not found"}`，带有已有 Web 服务的 CORS 与 `Cache-Control: no-store` 响应头。不支持的写入方法不会命中这两个只读路由。
 
-现有客户端仍可继续使用 `/api/prompts` 查询云端提示词库。要显示桌面端 pi 模板，客户端需要切换到上述新接口；本改动不迁移云端数据，也不修改外部移动端客户端。
+现有客户端仍可继续使用 `/api/prompts` 查询云端提示词库。要显示桌面端 pi 模板，客户端需要切换到本文开头列出的两个新接口；本改动不迁移云端数据，也不修改外部移动端客户端。

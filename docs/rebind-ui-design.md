@@ -1,5 +1,7 @@
 # 重新绑定主机（rebind）UI 设计
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > 状态：**设计稿，未实现**。基线 `dev / 62b24815c`（只读核对，未改任何产品代码）。
 > 范围：渲染层交互形态 + 它需要的 main 侧只读/编排面的**形状**（不含实现）。
 > 关联：[跨 store 事务设计](archive/remote/remote-host-cross-store-design.md)（§4.2 协调器 / §4.3 journal / §5.4 收敛 / §6 修复 / §8 待确认）、[位置模型 ADR](project-location-architecture.md)、[文件树与 Git 统一计划](remote-file-tree-and-git-unification-plan.md)（§1.2 R1–R3、§1.2.1）、[UI 统一批次三](remote-ui-unification-wave-3-plan.md)（§4「rebind UI 未做」、§6 D）、`AGENTS.md`、[工程标准](engineering-standards.md)。

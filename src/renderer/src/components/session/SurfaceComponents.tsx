@@ -6,7 +6,7 @@ import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
-import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
+import { OUTLINE_OPEN_PANEL_ID, OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, cleanOutlineTickTitle, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
 import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailActiveId } from "./timeline/outlineRailActive";
 import { useTimelineOutlineActiveId } from "./timeline/useTimelineOutlineActiveId";
@@ -103,6 +103,7 @@ import {
 	MessageSquare,
 	Quote,
 	EyeOff,
+	List,
 } from "lucide-react";
 import { getFileIconSeti, getFileIconColor, getFileTypeLabel } from "../../fileIcons";
 import { normalizeSessionPathForCompare } from "../../agentListDisplay";
@@ -642,6 +643,8 @@ function VisionBridgeDetail(props: { events: VisionEventsInfo | null; loading: b
  * 编辑分两种：原地编辑（修改 JSONL + 重载会话）和修改输入框（放回 composer 不自动发送）。 */
 export const UserBubble = memo(function UserBubble(props: {
 	message: ChatMessage;
+	/** 全局轮次号（1 起）：来自会话目录，跨页连续，侧边栏第 N 条即此值 */
+	turnIndex?: number;
 	/** 新消息入场动画：发送后乐观上屏的用户消息播放一次 */
 	fresh?: boolean;
 	/** 上滚窗口扩展时顶部新增的用户消息：播放「从顶部淡入」过渡 */
@@ -860,6 +863,11 @@ export const UserBubble = memo(function UserBubble(props: {
 			ref={rowRef}
 			className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}${props.topFresh ? " user-turn--top-fresh motion-safe:animate-[top-enter_280ms_var(--ease-out-quint)_both]" : ""}`}
 			data-message-id={message.id}
+			// 会话内**消息位置**（来自跳表位置索引 activeMessagePositionById）。
+			// 注意：它是消息序号，不是轮次序——相邻两条 user-turn 的差 = 中间夹的回答/工具消息数，
+			// 所以「差 3~21」是正常的，不能据此判断轮次断档；要判轮次得看轮次序号。
+			data-turn-index={props.turnIndex ?? (typeof (message.meta as { _piDeckTurnIndex?: unknown } | undefined)?._piDeckTurnIndex === "number" ? (message.meta as { _piDeckTurnIndex: number })._piDeckTurnIndex : undefined)}
+			data-msg-seq={typeof (message.meta as { _piDeckMsgSeq?: unknown } | undefined)?._piDeckMsgSeq === "number" ? (message.meta as { _piDeckMsgSeq: number })._piDeckMsgSeq : undefined}
 		>
 			{message.images && message.images.length > 0 && (
 				<div className="mb-2 flex max-w-[min(82%,64ch)] flex-wrap justify-end gap-2">
@@ -1313,7 +1321,7 @@ type ConversationOutlineProps = {
 	timelineRef?: RefObject<HTMLElement | null>;
 	onTimelineWheel?: (deltaY: number) => void;
 	items: Array<{ id: string; role: string; title: string; time: string; pending?: boolean }>;
-	onJump: (id: string) => void;
+	onJump: (id: string, rank?: number) => void;
 };
 
 function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, next: ConversationOutlineProps): boolean {
@@ -1373,9 +1381,11 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 	// 扣除后 total <= floor(h/12)，planRailItemSize 的 12px 下限才一定落得下。
 	const railLimit = useMemo(() => {
 		const capacity = railCapacity(availableHeight);
-		const hasHead = props.items.length > RAIL_RECENT_TICK_ITEMS;
-		return Math.max(1, capacity - (hasHead ? 1 : 0));
-	}, [availableHeight, props.items.length]);
+		// 顶端那一项永远是「入口项」（有更早的消息 = 面板入口，没有 = 大纲入口），
+		// 所以容量恒扣一格。以前这里只在「有更早」时扣，导致短会话没有入口项也没扣格，
+		// 判定与实际条数错开一格。
+		return Math.max(1, capacity - 1);
+	}, [availableHeight]);
 	// 刻度条只覆盖最近 N 条用户提问，更早的交给展开态面板。
 	// 真正的好处不是「变短」，是恢复定位精度：railCapacity 约 66 根（800px 屏），
 	// 147 条 > 66 只能均分、每根代表 2.2 条，点一根只落到段首；60 <= 66 就回到
@@ -1390,7 +1400,10 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 	const windowItemIndex = useMemo(() => createOutlineItemIndex(windowItems), [windowItems]);
 	const visibleItems = useMemo(() => railBuckets(windowItems, railLimit), [windowItems, railLimit]);
 	const plan = useMemo(() => planRailTicks(visibleItems, availableHeight), [visibleItems, availableHeight]);
-	// 顶端占位项标出「上面还有更早的」；点击它打开面板，不走消息跳转。
+	// 顶端入口项：有更早的消息时它标出「上面还有 N 条」并打开面板；会话已经全加载
+	// （windowStart === 0）时它同样打开面板——否则短/中会话**根本没有打开大纲的入口**
+	// （2026-12 实测：真实会话 267 行、用户提问 15 条 ≤ RAIL_RECENT_TICK_ITEMS，首根刻度
+	// 是消息、点它只跳转，面板无法打开）。
 	const railItems = useMemo<PreviewRailItem[]>(
 		() => [
 			...(windowStart > 0
@@ -1403,13 +1416,22 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 							muted: true,
 						},
 					]
-				: []),
+				: [
+						// 会话已全部加载：没有「更早」可标，但面板入口必须存在。
+						{
+							id: OUTLINE_OPEN_PANEL_ID,
+							label: t("outline.title"),
+							ariaLabel: t("outline.title"),
+							description: "",
+							muted: true,
+						},
+					]),
 			...plan.items.map((item) => {
 				return {
 					id: item.id,
 					role: "user" as const,
-					label: item.title,
-					ariaLabel: item.title,
+					label: cleanOutlineTickTitle(item.title, item.time),
+					ariaLabel: cleanOutlineTickTitle(item.title, item.time),
 					description: item.time,
 					// 目录里有、还没加载的检查点：画淡一档，点之前就知道要补页
 					muted: item.pending === true,
@@ -1437,9 +1459,10 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 				<SessionOutlinePanel
 					items={props.items}
 					activeId={railActiveId}
-					onJump={(id) => {
+					onJump={(id, rank) => {
 						setRailActiveId(id);
-						props.onJump(id);
+						// rank：目录里的第几条（0 起）。远目标要按名次一次取页，不能逐页逼近。
+						props.onJump(id, rank);
 						// 面板是浮层，会盖住右边近 300px —— 用户跳过去要看的正是被盖住的那一块。
 						// 收起是「用完就走」，不是「关掉偏好」。
 						setExpanded(false);
@@ -1460,7 +1483,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 							onItemSelect={(item) => {
 								// 顶端占位项不是消息：交给 pendingRailJump 会走 jumpToMessage 查不到节点、
 								// 弹「跳转失败」。它代表「更早的那 N 条」，点了就打开面板。
-								if (item.id === OUTLINE_WINDOW_HEAD_ID) {
+								if (item.id === OUTLINE_WINDOW_HEAD_ID || item.id === OUTLINE_OPEN_PANEL_ID) {
 									setExpanded(true);
 									return;
 								}

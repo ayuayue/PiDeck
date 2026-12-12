@@ -1,5 +1,7 @@
 # PiDeck 云同步调研报告（服务商评估 + 本地导入导出）
 
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
 > 状态：**调研完成**。本文回答两个问题：
 > 1. 现有云同步服务商能否满足需求？有没有更适合小白/普通用户的方法？
 > 2. 本地一键导入/导出（不依赖云服务器）能否实现？
@@ -7,6 +9,8 @@
 > 配套文档：实现方案见 `docs/cloud-sync-plan.md`；本文是它的前置调研，结论可直接并入计划。
 
 ---
+
+本文的缩写先说清：WPS（WPS Office 客户端）、AES（对称加密算法）、GCM（AES 的一种认证加密模式）、DR（灾难恢复，即用备份重建）。
 
 ## 0. 结论摘要（TL;DR）
 
@@ -37,7 +41,8 @@
 
 架构核心（与本次调研直接相关）：
 
-- `PiDeckCloudObjectStorage` 统一接口（`objectStorage.ts`）：`connect / readObject / writeObject / deleteObject / getCapabilities`，适配器只处理“加密字节的对象读写”，与业务无关 → **新增 provider 的成本极低**。
+- `PiDeckCloudObjectStorage` 统一接口（`objectStorage.ts`）：
+  接口共 5 个方法：`connect / readObject / writeObject / deleteObject / getCapabilities`，适配器只处理“加密字节的对象读写”，与业务无关 → **新增 provider 的成本极低**。
 - 加密（`EncryptionService.ts`）：PBKDF2（60 万次）+ AES-256-GCM，主密码/派生 key 只存主进程。
 - 索引/对象分离（`payload.ts`）：小索引（`pideck-index.json`）+ 大会话对象（`pideck-sessions/<id>.jsonl.enc`）。
 - 三路合并 + 缩水保护（`merge.ts`、`CloudSyncManager.ts`）。
@@ -105,9 +110,12 @@
 
 ### 3.1 方案 A（强烈推荐）：本地文件夹适配器（Local Folder Provider）
 
-> 状态：**已实现**（2026-08 随统一 provider 模型落地）：`"local"` 已并入 `BUILTIN_CLOUD_PROVIDERS`，适配器见 `src/main/cloudSync/adapters/LocalFolderObjectStorage.ts`，设置页提供「本地同步文件夹」卡片（文件夹选择器复用 `dialog:pick-files`）。
+> 状态：**已实现**（随统一 provider 模型落地）：`"local"` 已并入 `BUILTIN_CLOUD_PROVIDERS`，适配器见 `src/main/cloudSync/adapters/LocalFolderObjectStorage.ts`，
+> 设置页提供「本地同步文件夹」卡片（文件夹选择器复用 `dialog:pick-files`）。
 
-**原理**：用户选择一个本地文件夹（任何路径，推荐选其网盘客户端的同步目录），PiDeck 把 `pideck-index.json` 与 `pideck-sessions/*.enc` 作为普通文件写进该文件夹；**上云这件事交给用户已有的网盘客户端**（OneDrive / 坚果云 / 百度网盘 / 阿里云盘 / iCloud…）。
+**原理**：用户选择一个本地文件夹（任何路径，推荐选其网盘客户端的同步目录），PiDeck 把 `pideck-index.json` 与 `pideck-sessions/*.enc` 作为普通文件写进该文件夹；
+
+**上云这件事交给用户已有的网盘客户端**（OneDrive / 坚果云 / 百度网盘 / 阿里云盘 / iCloud…）。
 
 **为什么这是“普通人能用”的最优解**：
 
@@ -187,7 +195,8 @@
 
 ## 5. 本地一键导入/导出（第二部分）
 
-> 状态：**已实现**（2026-08 落地）。格式 `.pideckbackup` 单文件容器，实现见 `src/main/cloudSync/exportImport.ts`，设置页「备份与恢复」Tab 提供导出/导入入口；三种导入模式（智能合并/覆盖/仅恢复缺失），路径重映射与待映射区与云端 pull 完全一致。详见 `cloud-sync-plan.md` §6.5。
+> 状态：**已实现**。格式 `.pideckbackup` 单文件容器，实现见 `src/main/cloudSync/exportImport.ts`，
+> 设置页「备份与恢复」Tab 提供导出/导入入口；三种导入模式（智能合并/覆盖/仅恢复缺失），路径重映射与待映射区与云端 pull 完全一致。详见 `cloud-sync-plan.md` §6.5。
 
 ### 5.1 可行性结论
 
@@ -263,7 +272,8 @@ PIDECKBACKUP 容器
 
 ## 6. 建议实施优先级（并入 cloud-sync-plan.md）
 
-> 状态：P0 两项与 P1 两项均已在 2026-08 落地（详见 `cloud-sync-plan.md` §6.4/§6.5）。分块上传经评估**不做通用分块层**：唯一需要"大文件上传机制"的 OneDrive 已用 Graph 原生 resumable upload session 覆盖（>4MB 自动启用，上限 250GB），其余 provider 原生支持大对象或硬限制无解（Gist 1MB）。
+> 状态：P0 两项与 P1 两项均已落地（详见 `cloud-sync-plan.md` §6.4/§6.5）。分块上传经评估**不做通用分块层**：唯一需要"大文件上传机制"的 OneDrive 已用 Graph 原生 resumable upload session 覆盖（>4MB 自动启用，
+> 上限 250GB），其余 provider 原生支持大对象或硬限制无解（Gist 1MB）。
 
 | 优先级 | 事项 | 说明 | 状态 |
 |---|---|---|---|
@@ -303,7 +313,7 @@ PIDECKBACKUP 容器
 **OAuth / 生态参考：**
 
 - [Python 快速入门 | Google Drive API（OAuth 门槛参考）](https://developers.google.com/drive/api/quickstart/python?authuser=7&hl=zh-cn)
-- [How do I create a free app with a OneDrive API？（Microsoft Q&A）](https://learn.microsoft.com/en-ie/answers/questions/5421338/how-do-i-create-a-free-and-open-source-app-with-a#1)
+- [OneDrive 免费应用问答（Microsoft Q&A）](https://learn.microsoft.com/en-ie/answers/questions/5421338/how-do-i-create-a-free-and-open-source-app-with-a#1)
 
 **导入导出 / 本地同步参考：**
 
@@ -320,5 +330,5 @@ PIDECKBACKUP 容器
 - [百度网盘“工作空间”上线报道：免费用户每月 1GB 同步流量，容量共享网盘总容量（站长之家/快科技，2021-05）](https://www.chinaz.com/2021/0519/1252250.shtml)
 - [百度网盘“同步空间”实测（今日头条，2024-12，确认功能现行）](https://m.toutiao.com/article/7444175098375897615/?upstream_biz=toutiao_pc)
 - [WPS 官方社区：同步文件夹限制文件总数与单个文件大小（大会员：<20,000 个文件、单文件 ≤2GB）](http://bbs.wps.cn/topic/37967)
-- [WPS 官方社区：同步文件夹是否有文件数量限制（2024-12）](http://bbs.wps.cn/topic/45996)
+- [WPS 官方社区：同步文件夹是否有文件数量限制](http://bbs.wps.cn/topic/45996)
 - [WPS 会员特权：同步文件夹文件数权益页](https://vip.wps.cn/privilege_page/privilege_detail?id=filenum_in_sync_folder)

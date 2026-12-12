@@ -247,10 +247,12 @@ export function filterAgentsForSidebarDisplay({
 }): AgentTab[] {
 	const childSessions = allSessions.filter((session) => session.parentSessionPath || session.codexThreadSource === "subagent");
 	const childIds = new Set(childSessions.map((session) => session.id));
-	const childByKey = new Map(childSessions.flatMap((session) => {
-		const key = getSummaryKey(session);
-		return key ? [[key, session] as const] : [];
-	}));
+	const childByKey = new Map(
+		childSessions.flatMap((session) => {
+			const key = getSummaryKey(session);
+			return key ? [[key, session] as const] : [];
+		}),
+	);
 	agents = agents.filter((agent) => !childIds.has(agent.deckSessionId ?? "") && !findSessionKeyForAgent(agent.sessionPath, childByKey));
 	if (sources === null) return agents;
 	const allSessionsByKey = new Map<string, SessionSummary>();
@@ -382,7 +384,12 @@ export function getProjectAgentSessionDisplay({
 
 	// 子会话启动后也会产生 Agent，但它的唯一视觉入口仍应留在父会话下面。
 	// 父会话缺失或被过滤也不能把子代理运行时提升到顶层。
-	const nestedAgentSessionKeys = new Set(sessions.filter((session) => childSessionIds.has(session.id)).map(getSummaryKey).filter((key): key is string => Boolean(key)));
+	const nestedAgentSessionKeys = new Set(
+		sessions
+			.filter((session) => childSessionIds.has(session.id))
+			.map(getSummaryKey)
+			.filter((key): key is string => Boolean(key)),
+	);
 
 	/** 根据父条目的 filePath（归一化）查找其 pi 原生子会话 */
 	const getPiSubagents = (parentFilePath?: string, environment: SessionEnvironment = "native"): SessionSummary[] => {

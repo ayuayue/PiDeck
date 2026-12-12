@@ -29,6 +29,8 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	followOutput?: boolean;
 	/** Distance from the end that still counts as following the output. */
 	followThreshold?: number;
+	/** Only an explicit follow action may re-enable following. */
+	explicitFollowOnly?: boolean;
 	/** Smoothly follow growing content. */
 	smooth?: boolean;
 	/** Reports when the reader leaves or returns to the live edge. */
@@ -40,6 +42,8 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	label?: string;
 	/** Marks the transcript as waiting for more streamed content. */
 	busy?: boolean;
+	/** 滚动视口外的浮层，不参与正文布局。 */
+	viewportOverlay?: React.ReactNode;
 	viewportClassName?: string;
 	contentClassName?: string;
 	viewportRef?: Ref<HTMLElement>;
@@ -55,11 +59,13 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 export function MessageScroller({
 	followOutput = true,
 	followThreshold = 56,
+	explicitFollowOnly,
 	smooth = true,
 	onFollowChange,
 	onUserScrollIntent,
 	label = "Conversation",
 	busy,
+	viewportOverlay,
 	viewportClassName,
 	contentClassName,
 	viewportRef: externalViewportRef,
@@ -91,6 +97,7 @@ export function MessageScroller({
 		resize: busyEnding || reduce || !smooth ? "instant" : "smooth",
 		instantResizeThreshold: 28,
 		onUserIntent: onUserScrollIntent,
+		explicitFollowOnly,
 	});
 	// 解构出稳定引用：stick 每次渲染是新对象，effect 依赖不能直接用它。
 	const engineScrollRef = stick.scrollRef;
@@ -218,6 +225,9 @@ export function MessageScroller({
 			aria-label={label}
 			{...restViewportProps}
 			onScroll={(event) => {
+				// 回到 overflow-anchor:none：开浏览器原生锚定后，用户向上滚时插入的内容
+				// 被锚住不动，e2e 实测「从最下面翻到最上面」直接卡在中间（reach=false）。
+				// 插入保位仍由我们的钉行补偿负责（同帧一次）。
 				onViewportScroll?.(event);
 			}}
 			onWheel={(event) => {
@@ -242,6 +252,7 @@ export function MessageScroller({
 	return (
 		<div data-slot="message-scroller" className={cn("min-h-0", className)} {...props}>
 			<MessageScrollerGeometryContext.Provider value={geometry}>{viewport}</MessageScrollerGeometryContext.Provider>
+			{viewportOverlay}
 		</div>
 	);
 }

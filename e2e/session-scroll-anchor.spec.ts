@@ -343,53 +343,57 @@ test("session switch restores an anchor older than the first screen page", async
 	expect(Math.abs(afterOffset - beforeOffset)).toBeLessThanOrEqual(28);
 });
 
-test("session switch keeps go-bottom available when the restored tail is tool calls", async ({ app, window }) => {
-	test.setTimeout(180_000);
-	await constrainTimelineViewport(app);
-	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
+test.describe("尾部恢复为工具卡（展开最新过程组）", () => {
+	test.use({ seedSettings: { expandLatestProcessGroup: true } });
 
-	await openChatSession(window);
-	for (const prompt of SOURCE_TURNS) {
-		await sendTurn(window, prompt);
-	}
+	test("session switch keeps go-bottom available when the restored tail is tool calls", async ({ app, window }) => {
+		test.setTimeout(180_000);
+		await constrainTimelineViewport(app);
+		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 
-	const timeline = window.locator(".message-timeline");
-	const anchorRow = timeline.locator("article.user-turn", { hasText: TAIL_WINDOW_ANCHOR_TEXT }).first();
-	await expect(anchorRow).toBeVisible({ timeout: 10_000 });
-	const composer = window.locator(".composer .rich-input");
-	await composer.fill("SLOW TOOLMANY 40 工具尾部恢复");
-	await window.getByRole("button", { name: "发送", exact: true }).click();
-	await expect(timeline.locator(".tool-card").first()).toBeVisible({ timeout: 10_000 });
+		await openChatSession(window);
+		for (const prompt of SOURCE_TURNS) {
+			await sendTurn(window, prompt);
+		}
 
-	// TOOLMANY 是 40×250ms 的连续增长，跟底期间直接用 scrollTop 放锚点会被贴底引擎
-	// 立刻拉回（实测保存成 -236.9，测试自己就没有可比较的期望位置）。这里走真实语义：
-	// 先向时间线派发一次 wheel，引擎按「读者位移」解锁跟底，再把锚点放到视口 96px。
-	// 恢复时尾部仍然是这一组工具卡（流式期间工具行保持展开）。
-	const beforeOffset = await window.evaluate(
-		({ targetText, requestedOffset }) => {
-			const timeline = document.querySelector<HTMLElement>(".message-timeline");
-			const anchor = Array.from(document.querySelectorAll<HTMLElement>("article.user-turn")).find((element) => element.textContent?.includes(targetText));
-			if (!timeline || !anchor) throw new Error("scroll anchor is not mounted");
-			timeline.dispatchEvent(new WheelEvent("wheel", { deltaY: -240, bubbles: true, cancelable: true }));
-			const currentOffset = anchor.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
-			timeline.scrollTo({ top: timeline.scrollTop + currentOffset - requestedOffset, behavior: "instant" });
-			timeline.dispatchEvent(new Event("scroll", { bubbles: true }));
-			return anchor.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
-		},
-		{ targetText: TAIL_WINDOW_ANCHOR_TEXT, requestedOffset: 96 },
-	);
-	await window.waitForTimeout(350);
-	expect(beforeOffset).toBeGreaterThanOrEqual(40);
-	expect(beforeOffset).toBeLessThanOrEqual(150);
+		const timeline = window.locator(".message-timeline");
+		const anchorRow = timeline.locator("article.user-turn", { hasText: TAIL_WINDOW_ANCHOR_TEXT }).first();
+		await expect(anchorRow).toBeVisible({ timeout: 10_000 });
+		const composer = window.locator(".composer .rich-input");
+		await composer.fill("SLOW TOOLMANY 40 工具尾部恢复");
+		await window.getByRole("button", { name: "发送", exact: true }).click();
+		await expect(timeline.locator(".tool-card").first()).toBeVisible({ timeout: 10_000 });
 
-	await openChatSession(window);
-	const sourceTab = window.locator('.session-tab[aria-selected="false"]').first();
-	await expect(sourceTab).toBeVisible({ timeout: 10_000 });
-	await sourceTab.click();
-	await expect(anchorRow).toBeVisible({ timeout: 15_000 });
-	await waitForAnchorRestore(window, TAIL_WINDOW_ANCHOR_TEXT, beforeOffset);
+		// TOOLMANY 是 40×250ms 的连续增长，跟底期间直接用 scrollTop 放锚点会被贴底引擎
+		// 立刻拉回（实测保存成 -236.9，测试自己就没有可比较的期望位置）。这里走真实语义：
+		// 先向时间线派发一次 wheel，引擎按「读者位移」解锁跟底，再把锚点放到视口 96px。
+		// 恢复时尾部仍然是这一组工具卡（流式期间工具行保持展开）。
+		const beforeOffset = await window.evaluate(
+			({ targetText, requestedOffset }) => {
+				const timeline = document.querySelector<HTMLElement>(".message-timeline");
+				const anchor = Array.from(document.querySelectorAll<HTMLElement>("article.user-turn")).find((element) => element.textContent?.includes(targetText));
+				if (!timeline || !anchor) throw new Error("scroll anchor is not mounted");
+				timeline.dispatchEvent(new WheelEvent("wheel", { deltaY: -240, bubbles: true, cancelable: true }));
+				const currentOffset = anchor.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+				timeline.scrollTo({ top: timeline.scrollTop + currentOffset - requestedOffset, behavior: "instant" });
+				timeline.dispatchEvent(new Event("scroll", { bubbles: true }));
+				return anchor.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
+			},
+			{ targetText: TAIL_WINDOW_ANCHOR_TEXT, requestedOffset: 96 },
+		);
+		await window.waitForTimeout(350);
+		expect(beforeOffset).toBeGreaterThanOrEqual(40);
+		expect(beforeOffset).toBeLessThanOrEqual(150);
 
-	await expect(timeline.locator(".tool-card").last()).toBeVisible();
-	await expect.poll(() => timeline.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeGreaterThan(16);
-	await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
+		await openChatSession(window);
+		const sourceTab = window.locator('.session-tab[aria-selected="false"]').first();
+		await expect(sourceTab).toBeVisible({ timeout: 10_000 });
+		await sourceTab.click();
+		await expect(anchorRow).toBeVisible({ timeout: 15_000 });
+		await waitForAnchorRestore(window, TAIL_WINDOW_ANCHOR_TEXT, beforeOffset);
+
+		await expect(timeline.locator(".tool-card").last()).toBeVisible();
+		await expect.poll(() => timeline.evaluate((element) => element.scrollHeight - element.scrollTop - element.clientHeight)).toBeGreaterThan(16);
+		await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
+	});
 });

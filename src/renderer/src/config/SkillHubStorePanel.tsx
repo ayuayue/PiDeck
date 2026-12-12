@@ -1,4 +1,4 @@
-// @ts-nocheck - SkillHub store panel, new feature
+import type { PiDesktopApi } from "../../../preload";
 import { Button } from "../components/ui-shadcn/button";
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Download, ArrowLeft, Check, AlertCircle, X, Trash2, BadgeCheck } from "lucide-react";
@@ -48,9 +48,11 @@ function persistInstall(prev: PersistedInstall[], slug: string, name: string, pr
 }
 
 /** 获取本地已安装 skill 名称集合 */
-async function getInstalledNames(api, projectId?: string): Promise<Set<string>> {
+async function getInstalledNames(api: PiDesktopApi, projectId?: string): Promise<Set<string>> {
 	try {
-		const list: PiSkillListResult = projectId ? await api.projectResources.list(projectId) : await api.skills.list();
+		// 两个来源的返回类型不同（项目资源 / 全局 skills），但都有 skills: { name }[]，
+		// 这里只需要名字，取交集形状即可（原文件靠 @ts-nocheck 掩盖了这个分歧）。
+		const list: { skills: ReadonlyArray<{ name: string }> } = projectId ? await api.projectResources.list(projectId) : await api.skills.list();
 		return new Set(list.skills.map((s) => s.name.toLowerCase()));
 	} catch {
 		return new Set();
@@ -58,7 +60,7 @@ async function getInstalledNames(api, projectId?: string): Promise<Set<string>> 
 }
 
 /** 获取本地已安装 skill 名称 → slugs 映射（同名取唯一匹配的 skills.sh slug） */
-async function getInstalledSlugsSet(api, searchItems: SkillHubItem[], projectId?: string): Promise<Set<string>> {
+async function getInstalledSlugsSet(api: PiDesktopApi, searchItems: SkillHubItem[], projectId?: string): Promise<Set<string>> {
 	try {
 		const installed = await getInstalledNames(api, projectId);
 

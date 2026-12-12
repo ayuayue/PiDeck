@@ -60,7 +60,6 @@ export interface TimelineScrollAnchorOptions {
 	timelineViewportTop: (timeline: HTMLElement) => number;
 	/** 贴底判定与「跟流滞后」阈值：判定归主 hook 所有，子 hook 不复制字面量。 */
 	bottomThreshold: number;
-	followingAnchorSkipPx: number;
 	saveScrollAnchor: (input: { sessionId: string; anchor: SessionScrollAnchor | null }) => void;
 }
 
@@ -114,7 +113,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		isTimelineAtBottom,
 		timelineViewportTop,
 		bottomThreshold,
-		followingAnchorSkipPx,
 		saveScrollAnchor,
 	} = options;
 
@@ -173,7 +171,18 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			const distanceFromBottom = timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight;
 			if (distanceFromBottom < bottomThreshold) return null;
 			// 跟流中的动画滞后（几十 px）不是阅读位置；真实上滚阅读的距离远大于此。
-			if (autoScrollRef.current && distanceFromBottom <= followingAnchorSkipPx) return null;
+			// 跟随状态和发送动画都不代表用户在读历史：布局变动可以让距底暂时很大。
+			//
+			// 但「跟随」只是一个可能过期的标志：滚轮上翻在跟随态下由浏览器默认行为直接
+			// 改变 scrollTop，标志要等上层下一帧才翻。若在此处按标志直接返回 null，用户
+			// 明明停在历史上，锚点却被写成空，切回会话只能按无锚点回底 —— 实测 25 次写入
+			// 全是 null，视口跳 649px。滚轮不改视口，按几何事实（距底远超阈值）认这次上滚。
+			// 这里只决定「要不要记锚点」，绝不翻转跟随态：翻转会改渲染窗口
+			// （贴底 3 轮 ↔ 阅读 6 轮），DOM 重排会打断跳转落位与恢复落位。
+			if (autoScrollRef.current) {
+				const userScrolledAway = distanceFromBottom > Math.max(bottomThreshold, timeline.clientHeight * 0.5);
+				if (!userScrolledAway || scrollVisibleRowsRef.current.length === 0) return null;
+			}
 			// 快路径：只对视口内的行取布局（O(视口)）。原来这里要跑两轮 querySelectorAll +
 			// 每行 getBoundingClientRect，窗口越大越慢——「越滚越慢」的直接来源。
 			const visibleRows = visibleRowsArg ?? readVisibleRowsRef.current();
@@ -218,7 +227,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			// 诊断卡等没有稳定轮根节点时仍可恢复，避免空会话/特殊事件完全失去锚点。
 			return findAnchor(timeline.querySelectorAll<HTMLElement>("[data-message-id]"));
 		},
-		[autoScrollRef, bottomThreshold, followingAnchorSkipPx, readVisibleRowsRef, renderedWindowTurnsRef, sendScrollRef, timelineRef, timelineViewportTop],
+		[autoScrollRef, bottomThreshold, readVisibleRowsRef, renderedWindowTurnsRef, scrollVisibleRowsRef, sendScrollRef, setAutoScroll, setShowScrollToBottom, timelineRef, timelineViewportTop],
 	);
 
 	/** 把当前锚点写入 atom（节流）。内容未变化由 atom 侧跳过，引用保持稳定。 */
@@ -370,6 +379,10 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			const frame = requestAnimationFrame(() => {
 				const timeline = timelineRef.current;
 				if (!timeline || ownerKeyRef.current !== requestOwnerKey) return;
+				if (!autoScrollRef.current) {
+					setRestorePhase("complete");
+					return;
+				}
 				const pinToBottom = () => {
 					markProgrammaticScroll();
 					const api = scrollerScrollApiRef.current;
@@ -395,6 +408,9 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 				// 根本没生效（不是「布局还在收」），按旧契约立刻退出跟底并露出回底按钮。
 				let pinnedTop = timelineRef.current?.scrollTop ?? 0;
 				let pinnedHeight = timelineRef.current?.scrollHeight ?? 0;
+				// 贴底写完却完全没动时，先补一次：滚动 API 可能只是当帧还没生效。
+				// 补完仍无变化才判定失效，交给用户看「回到底部」按钮——静默停在历史位置更难懂。
+				let retriedStalledRestore = false;
 				const settle = (() => {
 					let stableFrames = 0;
 					const deadline = Date.now() + BOTTOM_RESTORE_SETTLE_MS;
@@ -409,11 +425,19 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 							pinnedTop = current.scrollTop;
 							pinnedHeight = current.scrollHeight;
 						} else if (current.scrollTop === pinnedTop && current.scrollHeight === pinnedHeight) {
-							// 贴底写进去但完全没动：滚动能力失效，交给用户。
-							autoScrollRef.current = false;
-							setAutoScroll(false);
-							setShowScrollToBottom(true);
-							return;
+							// 贴底写进去但完全没动：先补一次，仍不动才判定滚动能力失效。
+							if (!retriedStalledRestore) {
+								retriedStalledRestore = true;
+								pinToBottom();
+								const after = timelineRef.current;
+								pinnedTop = after?.scrollTop ?? pinnedTop;
+								pinnedHeight = after?.scrollHeight ?? pinnedHeight;
+							} else {
+								autoScrollRef.current = false;
+								setAutoScroll(false);
+								setShowScrollToBottom(true);
+								return;
+							}
 						} else if (Date.now() > deadline) {
 							autoScrollRef.current = false;
 							setAutoScroll(false);

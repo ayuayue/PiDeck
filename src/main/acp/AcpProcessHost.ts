@@ -134,12 +134,18 @@ export function killAcpProcessTree(proc: import("node:child_process").ChildProce
 			killer.on("error", () => {
 				try {
 					proc.kill();
-				} catch {}
+				} catch {
+					// 兜底的兜底：taskkill 起不来、SIGTERM 也发不出去时，这里没有更强的办法。
+					// 不静默吞掉“进程可能还活着”这件事——上层靠 waitForExit 的超时判定收场。
+				}
 			});
 		} catch {
 			try {
 				proc.kill();
-			} catch {}
+			} catch {
+				// taskkill 拉不起来（缺命令/权限）时退回发信号；信号也失败只说明进程已不可控，
+				// 由调用方的退出等待超时把这条 ACP 宿主标记为死，而不是让这里静默成功。
+			}
 		}
 		return;
 	}

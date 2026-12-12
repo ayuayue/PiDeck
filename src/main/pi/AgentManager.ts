@@ -1,3 +1,5 @@
+import { readDisplayTurnPageStrip } from "./sessionTurnPageRead";
+import type { SessionTurnPageOptions } from "./sessionTurnPageOptions";
 import { app, shell, type BrowserWindow, Notification } from "electron";
 import { randomUUID } from "node:crypto";
 import { unlink, writeFile } from "node:fs/promises";
@@ -622,7 +624,7 @@ export class AgentManager {
 		});
 		this.sessionHistoryReader = new SessionHistoryReader({
 			toHostPath: (sessionPath) => this.toSessionHostPath(sessionPath),
-			convertMessages: (agentId, rawMessages, activeEntryIds) => this.convertAgentMessages(agentId, rawMessages, activeEntryIds),
+			convertMessages: (agentId, rawMessages, activeEntryIds, sequenceOffset) => this.convertAgentMessages(agentId, rawMessages, activeEntryIds, sequenceOffset),
 			trimMessages: (rawMessages, maxTurns) => trimHistoryMessages(rawMessages, maxTurns),
 			translate: this.translate,
 			logger: appLogger,
@@ -1783,23 +1785,24 @@ export class AgentManager {
 		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit);
 	}
 
-	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
-	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: { projectId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }): Promise<SessionMessagePage> {
-		const page = await this.sessionHistoryReader.readSessionDisplayTurnPage(sessionPath, agentId, before, turnCount, beforeEntryId, { entryRendererTypes: this.resolveEntryRendererTypesForProject(options?.projectId), includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId });
-		return { ...page, messages: stripToolResultForDelivery(page.messages) };
+	/** 轮次维度显示分页：pageSize 复用为轮次数（内部夹紧上限） */
+	async readSessionDisplayTurnPage(sessionPath: string, agentId = "_viewer", before?: number, turnCount?: number, beforeEntryId?: string, options?: SessionTurnPageOptions): Promise<SessionMessagePage> {
+		return readDisplayTurnPageStrip({
+			read: (p, a, b, t, e, o) => this.sessionHistoryReader.readSessionDisplayTurnPage(p, a, b, t, e, { ...o, entryRendererTypes: this.resolveEntryRendererTypesForProject(o.projectId) }),
+			strip: stripToolResultForDelivery,
+			sessionPath,
+			agentId,
+			before,
+			turnCount,
+			beforeEntryId,
+			options,
+		});
 	}
 
-	/** 从同一份历史显示索引读取模型/思考元数据，避免再次走 SessionScanner 摘要读取。 */
-	async readSessionDisplayMetadata(sessionPath: string): Promise<Pick<SessionMessagePage, "model" | "thinkingLevel">> {
-		return this.sessionHistoryReader.readSessionMetadata(sessionPath);
-	}
+	/** 模型/思考元数据与分支树：都从同一份历史显示索引读，不走 get_tree RPC（冻窗风险）。 */
+	readSessionDisplayMetadata = (p: string): Promise<Pick<SessionMessagePage, "model" | "thinkingLevel">> => this.sessionHistoryReader.readSessionMetadata(p);
+	readSessionBranchTree = (p: string): Promise<SessionBranchTree> => this.sessionHistoryReader.readBranchTree(p);
 
-	/** 会话分支树（右侧抽屉「分支」面板）：文件索引读取，不走 get_tree RPC（冻窗风险）。 */
-	async readSessionBranchTree(sessionPath: string): Promise<SessionBranchTree> {
-		return this.sessionHistoryReader.readBranchTree(sessionPath);
-	}
-
-	/** 缓存优先的历史翻页收口在 RuntimeHistoryLoader（游标/锚点规则随域迁出）；薄包装保持调用点不变。 */
 	async tryReadRuntimeTurnPage(sessionPath: string, agentId: string, options: { beforeEntryId?: string; before?: number; turnCount?: number }): Promise<SessionMessagePage | null> {
 		return this.historyLoader.tryReadRuntimeTurnPage(sessionPath, agentId, options);
 	}
@@ -3486,7 +3489,7 @@ export class AgentManager {
 		}
 
 		const startMessage = isRecord(typed.message) ? typed.message : undefined;
-		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime && this.isRemoteRuntime(runtime.tab.projectId)) {
+		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime) {
 			const messages = this.messages.get(agentId) ?? [];
 			const index = bindRemoteUserMessageTimestamp(messages, this.messageProjector.convert("_viewer", [startMessage])[0]);
 			if (index !== undefined) {
@@ -4296,8 +4299,8 @@ export class AgentManager {
 		return buildActiveBranchEntryIdsForDisplay(entries, leafId);
 	}
 
-	private convertAgentMessages(agentId: string, rawMessages: unknown[], activeEntryIds?: string[]): ChatMessage[] {
-		return this.messageProjector.convert(agentId, rawMessages, activeEntryIds);
+	private convertAgentMessages(agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset = 0): ChatMessage[] {
+		return this.messageProjector.convert(agentId, rawMessages, activeEntryIds, sequenceOffset);
 	}
 
 	/**

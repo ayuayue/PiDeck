@@ -1,4 +1,6 @@
-# 远程 SFTP Phase 2：有界目录读取迁移
+# 远程 SFTP（SSH 文件传输协议）Phase 2：有界目录读取迁移
+
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
 
 > 状态：代码接线与离线验证完成，待最终集成 Agent 做真实 SSH/Electron 验收。2026-11-03。
 > 基线：`eca70c60d`；分支：`codex/sftp-cleanup-sftp2`。
@@ -24,10 +26,11 @@
 | 权限不足 | 稳定失败 | `SFTP_PERMISSION_DENIED` | 不得伪装为空 |
 | 连接失败 | 稳定失败 | `SFTP_REMOTE_CONNECTION_LOST` 等 | 不得伪装为空 |
 
-原生 `pkg/sftp.Client.ReadDir` 会先收齐整目录再返回，不能直接用于生产目录页。SFTP-2
-在宿主持有 SFTP 包边界的读取器：最多保留 4096 条目；一旦观察到下一批 READDIR 仍含条目，
-结束本次一次性 SFTP job 并返回截断结果。内存上界是“4096 条目 + 一个受 4 MiB 帧上限约束的
-NAME 包”，不随远端目录总大小增长。
+原生 `pkg/sftp.Client.ReadDir` 会先收齐整目录再返回，不能直接用于生产目录页。
+
+SFTP-2 在宿主持有 SFTP 包边界的读取器：最多保留 4096 条目。一旦观察到下一次目录读取命令（READDIR）仍含条目，就结束本次一次性 SFTP 任务并返回截断结果。
+
+内存上界是「4096 条目 + 一个受 4 MiB 帧上限约束的 NAME 包（目录项名批次）」，不随远端目录总大小增长。
 
 ## 2. 分页与截断语义
 
@@ -108,5 +111,5 @@ helper `fs.stat` / `fs.statMany`，不顺手改写成 SFTP stat；这保证授�
 - TS：binary/probe/adapter 失败码、4001 条截断、无 helper 回退、generation/项目切换迟到结果、
   旧 `remoteProjectList` 与目录页共享事实。
 - 页面：2000/2001 截断、未知 children、展开目录刷新、目录事实通知与 watch 降级保持。
-- 门禁：`go test ./...`、`go vet ./...`、相关 Node 定向测试、`typecheck`、IPC wiring、
+- 门禁：`go test ./...`、`go vet ./...`、相关 Node 定向测试、`typecheck`、进程间通信接线、
   test-shape、format。真实 SSH 留给最终集成 Agent。

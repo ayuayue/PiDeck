@@ -1,6 +1,12 @@
 # macOS 签名、公证与自动升级隔离演练
 
-状态：2026-11-09 已在本机 x64 跑通 A（0.0.1）→ B（0.0.2），及修复后的 B → D（0.0.4）真实自动升级。各包及安装后的 D 均通过签名、公证、stapler 与 Gatekeeper；D 正常打开主窗口和版本设置，数据存活标记 SHA256 不变。实际记录见 `.tmp-mac-upgrade-lab/evidence/verification.json`，截图见 `evidence/upgrade-repaired.png`。
+Status: Historical · 最后更新 2026-12-11（本次审查补登）
+
+本文用到的缩写先说明一次：SHA256（哈希算法，用来给文件内容算指纹）、DSH（PiDeck 内置的会话后端）、ZIP（macOS 更新包用的压缩格式）、ARM64（Apple Silicon 芯片的 64 位架构）、ARM（泛指 ARM 架构的机器）。
+
+状态：2026-11-09 已在本机 x64 跑通 A（0.0.1）→ B（0.0.2），及修复后的 B → D（0.0.4）真实自动升级。各包及安装后的 D 均通过签名、公证、stapler 与 Gatekeeper；D 正常打开主窗口和版本设置，数据存活标记 SHA256 不变。
+
+这次演练的实际记录见 `.tmp-mac-upgrade-lab/evidence/verification.json`，截图见 `evidence/upgrade-repaired.png`。
 
 本工具可直接在 fork 的本地检出目录运行。不要求先提交 PR，不创建任何 GitHub Release，也不修改源仓库正式版。安装、构建、应用数据和 Node 更新缓存归属 `.tmp-mac-upgrade-lab/`。macOS 原生安装辅助进程可使用系统临时/缓存目录，其身份与正式包分离。
 
@@ -74,9 +80,13 @@ node scripts/mac-upgrade-lab.mjs serve --label E
 
 ## 本次修复的启动错误
 
-演练 C（0.0.3）虽通过签名、公证，也成功被 B 下载并替换，但启动时报 `__PIDECK_RELEASE_BUILD__ is not defined`。原因是快速构建配置 `electron.vite.main.mjs` 少了完整配置已有的 define；已补齐，并用两套实际构建配置执行构建来源判定的回归测试。失败 C 保留在隔离目录 `install/Failed-C.app`，测试数据不删除；恢复 B 后用 D（0.0.4）继续验证。
+演练 C（0.0.3）虽通过签名、公证，也成功被 B 下载并替换，但启动时报 `__PIDECK_RELEASE_BUILD__ is not defined`。
 
-D 已通过上述完整升级验证，截图与正常版本界面均为 0.0.4。当前测试安装是 D，不需要重新执行 `install-a`。验证结束停止本任务 feed 并退出测试应用；用户可运行 `serve --label D` 与 `launch` 自行打开体验。
+原因是快速构建配置 `electron.vite.main.mjs` 少了完整配置已有的 define；已补齐，并用两套实际构建配置执行构建来源判定的回归测试。
+
+失败 C 保留在隔离目录 `install/Failed-C.app`，测试数据不删除；恢复 B 后用 D（0.0.4）继续验证。
+
+D 已通过「验证后续修复版本」一节那五条检查，截图与正常版本界面均为 0.0.4。当前测试安装是 D，不需要重新执行 `install-a`。验证结束停止本任务 feed 并退出测试应用；用户可运行 `serve --label D` 与 `launch` 自行打开体验。
 
 这也说明仅有 Electron `ready` 日志不足以判定启动成功，验收需同时观察主窗口和版本界面。
 

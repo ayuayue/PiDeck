@@ -451,10 +451,17 @@ test("metadata-owned children disappear when parents are filtered, without hidin
 	const root = session({ id: "root", filePath: "C:/sessions/root.jsonl", source: "pi", name: "general-purpose#12345678" });
 	const codexChild = session({ id: "codex-child", filePath: "C:/sessions/codex-child.jsonl", codexThreadSource: "subagent", codexParentThreadId: "absent" });
 	const runtime = { id: "runtime-child", deckSessionId: child.id, backend: "pi", title: "Worker", status: "running", createdAt: 2 };
-	for (const visible of [[child, root, codexChild], [child, root], [codexChild, root]]) {
+	for (const visible of [
+		[child, root, codexChild],
+		[child, root],
+		[codexChild, root],
+	]) {
 		const agents = filterAgentsForSidebarDisplay({ agents: [runtime], allSessions: [parent, child, root, codexChild], visibleSessions: visible, sources: new Set(["pi", "codex"]) });
 		const display = getProjectAgentSessionDisplay({ agents, sessions: visible, visibleChildCount: 100 });
-		assert.deepEqual(Array.from(display.children, (row) => row.session?.id), ["root"]);
+		assert.deepEqual(
+			Array.from(display.children, (row) => row.session?.id),
+			["root"],
+		);
 		assert.equal(display.hiddenChildCount, 0);
 	}
 	const nested = getProjectAgentSessionDisplay({ agents: [runtime], sessions: [parent, child, root], visibleChildCount: 100 });

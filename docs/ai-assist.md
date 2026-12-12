@@ -1,6 +1,6 @@
 # AI 协助（issue / PR 自动应答与评审）
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+> **Status: Current**
 
 
 > 落地文件：`.github/workflows/ai-assist.yml`（唯一入口，规则改动都在这里和本文）。
@@ -14,7 +14,7 @@
 | 新 PR（非 draft）或标记 ready for review | 自动评审，固定四段输出：结论 / 违反 AGENTS.md 的项 / 风险点 / 该跑的门禁命令 |
 
 回答一律中文、先结论后依据、不写客套话——这些约束写在 workflow 的 `prompt` 里，
-改口径要改 workflow，不要只改本文。
+改约定要改 workflow，不要只改本文。
 
 ## 一次性配置（不做就一直跳过，不会失败）
 
@@ -26,7 +26,7 @@
    20 秒内应在 issue 下出现 👀 反应，随后一条中文回答。
 
 > 还没准备 key 也可以先合入 workflow：两个 job 的每个 step 都有 `ANTHROPIC_API_KEY == ''`
-> 判据，缺 key 时只打一条 notice 就结束。
+> 判定标准，缺 key 时只打一条 notice 就结束。
 
 ## 费用与关停
 
@@ -39,7 +39,7 @@
 
 1. **禁止 `pull_request_target`**。公开仓库上它会把写权限 token + secrets 交给 fork PR 的
    代码，等于把仓库交给陌生人。现在用 `pull_request`：同仓分支才有 secrets，
-   fork PR 天然拿不到 → step 判据直接跳过，评审只对自家分支生效。
+   fork PR 天然拿不到 → step 判定标准直接跳过，评审只对自家分支生效。
 2. **issue 正文/评论是不可信输入**（prompt injection 的标准投递口）。当前配置的兜底是
    「只能评论」：token 权限只有 `issues: write` / `pull-requests: write` / `contents: read`，
    即使模型被诱导也 push 不了、改不了 workflow。

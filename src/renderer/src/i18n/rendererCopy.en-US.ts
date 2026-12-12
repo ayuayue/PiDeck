@@ -6832,6 +6832,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"common.retry": "Retry",
 	"timeline.loadingMore": "Loading…",
 	"timeline.loadNewer": "Load newer messages",
+	"timeline.historyGap": "More history between these messages",
 	"timeline.loadEarlierTurns": "Show {count} earlier turns",
 	"timeline.showEarlierSteps": "Show {count} earlier steps",
 	"timeline.loadMoreHistory": "Load more history messages ({count})",

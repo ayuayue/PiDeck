@@ -1,5 +1,7 @@
 # e2e 已知失败清单
 
+Status: Current · 最后更新 2026-12-11（本次审查补登）
+
 **用途**：进不了 CI、又暂时不修的 e2e 失败集中记在这里，避免每次重新调查。
 **纪律**：新增条目必须写「现象 / 证据 / 根因判定到哪一层 / 下一步」；修好后连同条目一起删。
 **判定口径**：先在**重构前的基线 commit**上复跑，确认不是近期改动引入的，再登记。
@@ -113,3 +115,16 @@ fork 默认 **before**：新会话的 leaf 是锚点的**父节点**，锚点这
 | `visual-session:22` | `.composer-bar-btn.stop` 不存在 | 合成器的发送/停止控件换过类名；下一步按 aria-label「停止」定位 |
 | `web-service:62` | **已登记 `test.fixme`**：Web 前端换成了新的单页（`.app` / `textarea#prompt` / `.chat-list-pane` / `.assistant-text` 这些锚点都能对上），思考卡片不再以原始文本节点呈现，旧的 `text=推理：先分析文件结构...` 必然找不到 | 这份 Web 前端源码不在仓库里（`src/main/web/webPageTemplate.ts` 是旧的内联页，没有这些类名），下一步先定位构建产物来源，再按新 DOM 改断言 |
 | 表格工具栏菜单与表格重叠 | 之前的 `tmp-table-menu` 只截图不断言 | 需要一条真实几何断言：菜单 `boundingBox` 底边 ≤ 表格顶边，或菜单不覆盖任意 `td` 文本；菜单是 portal 渲染，定位要从页面级取而不是 `.message-timeline` 内 |
+
+## 2026-12-11 \`timeline-scroll-sweep\`：「从最下面一路翻到最上面」稳定 41px 漂移
+
+- **现象**：向上逐页补历史时，判据要求「正在读的行位移 ≤20px」，实测稳定 40.99998px；
+  该用例已用 \`test.fail()\` 标记（Playwright 计入 passed，修好会变 unexpected pass 提醒移除）。
+- **证据**：失败步 \`pinDbg\` = \`{ pin: { id: 'y-a730', exp: -58 }, rowTop: -58 }\` —— 钉住的那一行 0 漂移；
+  逐帧采样 + DOM 插入记录显示：先插入 41px 的 \`TimelineLoadBar\` 占位，下一帧再插入 2239px 历史，
+  \`scrollTop\` 只补了 2239，差额正好 41。
+- **根因判定到哪一层**：已排除「补偿算错」「补页时机」「缺口条高度」「原生 overflow-anchor」
+  「settleScrollAnchor 叠加」（后者已修，消掉的是 72px 那条）。定性为虚拟列表那次提交里
+  「估值行 → 实测高度」留下的一行差。
+- **下一步**：改虚拟列表测量时机（\`useRunHeightEstimate\` / \`virtualizer.measureElement\`），
+  先写「估值=实测」判据再动。完整 12 条撤回记录见 [verification/scroll-drift-41px.md](verification/scroll-drift-41px.md)。

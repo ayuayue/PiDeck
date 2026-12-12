@@ -56,8 +56,9 @@ test("扩窗插入标记必须在函数最前面消费：任何出口都算结�
 	const body = controllerSource.slice(controllerSource.indexOf("const pinBrowseRow = useCallback("));
 	const readAt = body.indexOf("const expanding = expandInsertedRef.current;");
 	const clearAt = body.indexOf("expandInsertedRef.current = false;");
-	const skipGuardAt = body.indexOf("skipBrowsePinRef.current || autoScrollRef.current");
-	const pinGuardAt = body.indexOf("if (!timeline) return;");
+	// 两条 guard 可能各占一行（贴底/发送动画 / 跳转中），只要都排在测量之前就算结算了这一帧。
+	const skipGuardAt = Math.max(body.indexOf("skipBrowsePinRef.current"), body.indexOf("autoScrollRef.current"));
+	const pinGuardAt = body.indexOf("if (!pin || !timeline) return;");
 	const measureAt = body.indexOf("measurePinnedRowTop(timeline, pin.messageId)");
 	assert.ok(readAt > 0, "找不到消费式读取");
 	assert.ok(clearAt > 0, "找不到清除");

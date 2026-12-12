@@ -227,20 +227,34 @@ for (const preset of ACP_TOOL_PRESETS) {
 		const tool = { ...preset, enabled: true };
 		const namespaces = new Map([[tool.id, acpSessionNamespace(tool)]]);
 		const entries = [];
-		const found = await listAcpSessionMetadata(connection([{ sessions: [
-			{ sessionId: "existing", cwd: "c:\\Work\\Repo\\src" },
-			{ sessionId: "sibling", cwd: "C:/Work/Repo-other" },
-			{ sessionId: "other-volume", cwd: "D:/Work/Repo" },
-		] }]), tool, "C:/Work/Repo");
+		const found = await listAcpSessionMetadata(
+			connection([
+				{
+					sessions: [
+						{ sessionId: "existing", cwd: "c:\\Work\\Repo\\src" },
+						{ sessionId: "sibling", cwd: "C:/Work/Repo-other" },
+						{ sessionId: "other-volume", cwd: "D:/Work/Repo" },
+					],
+				},
+			]),
+			tool,
+			"C:/Work/Repo",
+		);
 		mergeAcpSessions(entries, "p1", found, namespaces, () => false);
-		assert.deepEqual(Array.from(entries, (entry) => entry.acpSessionId), ["existing"]);
+		assert.deepEqual(
+			Array.from(entries, (entry) => entry.acpSessionId),
+			["existing"],
+		);
 		// Application-created identities do not depend on external history discovery.
 		entries.push({ id: "local-new", projectId: "p1", backend: "acp", environment: "native", acpSessionId: "new", acpToolId: tool.id, status: "active", updatedAt: 1 });
 		const before = plain(entries);
 		for (const agentCapabilities of [{}, { sessionCapabilities: { list: {} } }]) {
 			const conn = connection([], { protocolVersion: 1, agentCapabilities });
 			mergeAcpSessions(entries, "p1", await listAcpSessionMetadata(conn, tool, "C:/Work/Repo"), namespaces, () => false);
-			assert.deepEqual(Array.from(conn.calls, ({ method }) => method), ["initialize"]);
+			assert.deepEqual(
+				Array.from(conn.calls, ({ method }) => method),
+				["initialize"],
+			);
 		}
 		await assert.rejects(listAcpSessionMetadata(connection([new Error("CLI failed")]), tool, "C:/Work/Repo"), /CLI failed/);
 		assert.deepEqual(plain(entries), before);
@@ -251,25 +265,50 @@ for (const preset of ACP_TOOL_PRESETS) {
 
 test("load-only presets never trigger speculative store scans beyond the known CodeBuddy fallback", async () => {
 	const reads = [];
-	const api = loadTsCommonJs(discoveryPath, { stubs: {
-		"./AcpProcessHost": {},
-		"./codexSessionDiscovery": { async listCodexSessionHeaders() { assert.fail("native scans belong to the discovery coordinator"); } },
-		"./codeBuddySessionDiscovery": { async listCodeBuddySessionHeaders() { reads.push("codebuddy"); return []; } },
-	} });
+	const api = loadTsCommonJs(discoveryPath, {
+		stubs: {
+			"./AcpProcessHost": {},
+			"./codexSessionDiscovery": {
+				async listCodexSessionHeaders() {
+					assert.fail("native scans belong to the discovery coordinator");
+				},
+			},
+			"./codeBuddySessionDiscovery": {
+				async listCodeBuddySessionHeaders() {
+					reads.push("codebuddy");
+					return [];
+				},
+			},
+		},
+	});
 	for (const preset of ACP_TOOL_PRESETS) {
 		const conn = connection([], { protocolVersion: 1, agentCapabilities: { loadSession: true } });
 		assert.equal((await api.listAcpSessionMetadata(conn, { ...preset, enabled: true }, "C:/Work/Repo")).length, 0);
-		assert.deepEqual(Array.from(conn.calls, ({ method }) => method), ["initialize"]);
+		assert.deepEqual(
+			Array.from(conn.calls, ({ method }) => method),
+			["initialize"],
+		);
 	}
 	assert.deepEqual(reads, ["codebuddy"]);
 });
 
 test("non-default Codex invocations perform zero default-store reads even when CLI initialization fails", async () => {
 	let reads = 0;
-	const { AcpSessionDiscovery } = loadTsCommonJs(discoveryPath, { stubs: {
-		"./codexSessionDiscovery": { async listCodexSessionHeaders() { reads++; return []; } },
-		"./AcpProcessHost": { spawnAcpProcess() { throw new Error("CLI unavailable"); } },
-	} });
+	const { AcpSessionDiscovery } = loadTsCommonJs(discoveryPath, {
+		stubs: {
+			"./codexSessionDiscovery": {
+				async listCodexSessionHeaders() {
+					reads++;
+					return [];
+				},
+			},
+			"./AcpProcessHost": {
+				spawnAcpProcess() {
+					throw new Error("CLI unavailable");
+				},
+			},
+		},
+	});
 	const tools = [
 		{ ...codexAcp, args: [...codexAcp.args, "--config", "other"] },
 		{ ...codexNative, command: "custom-codex-wrapper" },
@@ -287,8 +326,13 @@ test("default-store identities reject wrappers, extra adapter arguments and inhe
 		{ ...claude, args: [...claude.args, "--config", "other"] },
 		{ ...codexNative, command: "custom-codex-wrapper" },
 		{ ...codexNative, args: ["app-server", "--config", "other"] },
-	]) assert.equal(acpSessionNamespace(tool), `tool:${tool.id}`);
-	for (const [key, tool] of [["CODEX_HOME", codexNative], ["CODEX_HOME", codexAcp], ["CLAUDE_CONFIG_DIR", claude]]) {
+	])
+		assert.equal(acpSessionNamespace(tool), `tool:${tool.id}`);
+	for (const [key, tool] of [
+		["CODEX_HOME", codexNative],
+		["CODEX_HOME", codexAcp],
+		["CLAUDE_CONFIG_DIR", claude],
+	]) {
 		const previous = process.env[key];
 		try {
 			process.env[key] = "C:/isolated-store";

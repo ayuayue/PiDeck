@@ -216,7 +216,7 @@ export function expandPromptTemplates(message: string, templates: PromptTemplate
 	let emptyTemplateName: string | undefined;
 
 	// 命令前边界用**后顾**（`(?<=^|\s)`）、后边界用**前瞻**（`(?=(\s|$))`）：
-	// 两边都不吃掉分隔符，相邻命令 `/a /b` 才能在同一遍扫描里各自被看到（2026-10 复核发现）。
+	// 两边都不吃掉分隔符，相邻命令 `/a /b` 才能在同一遍扫描里各自被看到。
 	const escapedNames = sorted.map((t) => t.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 	const regex = new RegExp(`(?<=^|\\s)/(${escapedNames.join("|")})(?=(\\s|$))`, "g");
 

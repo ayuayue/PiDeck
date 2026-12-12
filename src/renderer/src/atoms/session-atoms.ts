@@ -571,8 +571,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 					const incoming = stabilizeRuntimeMessageIds(current, messages as ChatMessage[]);
 					const merged = [...current.messages.slice(0, offset), ...incoming];
 					const outlineChanged = shouldRefreshOutlineForRuntimeUpsert(current.messages, current.outlineLastUserIndex, offset, incoming);
-					// 长度校验：合并后本地长度 = 卡片 + (totalLength − W)；不满足说明增量已失序
-					// （漏事件/trim 未校准），丢弃等待全量
+					// 长度不符说明增量已失序（漏事件/trim 未校准），丢弃等待全量。
 					if (merged.length === totalLength - W + cardCount) {
 						// 宿主快照不含「尚未写进会话日志的乐观用户消息」（模型解析失败等），
 						// 增量替换会把气泡挤掉——按公共前缀接回原位（见 pendingUserMessage）。
@@ -581,6 +580,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 							messages: carryPendingUserMessages(current.messages, merged),
 							source: "runtime",
 							windowStart: W,
+							windowStartFilePos: current.windowStartFilePos,
 							outlineChanged,
 							history: current.history,
 							cardCount,

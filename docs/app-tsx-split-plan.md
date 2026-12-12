@@ -1,5 +1,7 @@
 # App.tsx 拆分计划（P1）
 
+本文用到的缩写先说明一次：JSX（React 里写模板的语法）、IPC（进程间通信，渲染进程与主进程之间传消息的通道）、DOM（页面元素树）、E2E（端到端测试）、IIFE（立即执行一次的函数表达式）、DSH（PiDeck 内置的会话后端）、BUSY（忙线错误码，会话正被占用时返回）。
+
 > **已被 `docs/mega-file-split-plan.md` 接管**：本文只作历史勘界图（职责地图与 Wave 1–3 记录），新的波次排期按那份的 W7/W8 走。
 
 > 状态：**主体完成**（Wave 1–3 已落地）。基线 commit `a3da1d90c`，App.tsx 4297 → 3092 行。2026-10-26 核对：已回涨到 **3722 行**，剩 JSX 装配拆分仍未做；后续按 `docs/architecture.md`「存量巨文件不得净增长」执行。
@@ -11,7 +13,7 @@
 - 每波次：`npm run typecheck` + 改动涉及的 `node --test tests/<相关>.test.mjs`
 - 合并前：`npm test` 全量
 - 抽取不改行为；函数体逐字搬迁，仅补 hook 入参/返回
-- 源码契约测试（grep App.tsx 源）同步更新断言目标
+- 源码契约测试（grep App.tsx 源）同步更新校验条件的目标
 
 ## 职责地图（基线行号）
 
@@ -51,6 +53,7 @@
 ## 波次
 
 ### Wave 1（低耦合域，~630 行）
+
 1. `useAppAppearance`：systemPrefersDark/scheduleNow/resolvedTheme + 5 个外观 effect（671、1059-1246 块）→ `hooks/appearance/useAppAppearance.ts`
 2. `useAppBootstrapInfo`：appInfo/systemLanguage/webServiceChanging + app-info effect（1571-1673 部分）→ `hooks/app/useAppBootstrapInfo.ts`
 3. `useCommandPaletteActions`：palette 命令 IIFE + 快捷键/缩放 effect（3585-3662）→ `hooks/app/useCommandPaletteActions.ts`
@@ -58,10 +61,12 @@
 5. `useSettingsUpdater`：updateSettings/restartWebService/switchBranch/createBranch（2561-2678）→ `hooks/settings/useSettingsUpdater.ts`
 
 ### Wave 2（大域，~680 行）
+
 6. `useSessionRunControl`：1940-2415 运行控制族 → `hooks/session/useSessionRunControl.ts`
 7. `useProjectFileTreeController`：展开持久化 + 树操作（405-497、2679-2786、1914 effect）→ `hooks/files/`
 
 ### Wave 3（剩余，~400 行）
+
 8. `usePromptDispatch`（2415-2560 前半）
 9. `useSessionFileLinks`（1247-1345）
 10. sidebarActions 工厂函数化（2986-3111 → `components/sidebar/buildSidebarActions.ts`）
@@ -77,8 +82,14 @@
 ## 落地记录（验收时补充）
 
 - Wave 1（六个 hook，4274→3854）：appearance/app 两域 + commandPalette + sidebarArchive + settingsUpdater + useSidebarActions。
-- Wave 2.6：`useSessionRunControl`（运行控制域，3854→3506）；Wave 2.7：`useProjectSync` 收口 + `useProjectFileTreeController`（文件树域，3506→3306）。
-- Wave 3：#9 `useSessionFileLinks`（会话文件链接域 + useDrawerPorts 24 个 any 型化 + DrawerSurface 端口接口型化）、#11 `useSessionDurationTracking`、#8 `useSessionPromptDispatch`（提示词分发域：livePrompt 镜像/草稿写入/DSH 目标改写/unknown 不降级/busy 投递语义/BUSY 错误码本地化，3306→3092）。
-- 契约测试同步：约 20 个测试文件的 App.tsx 源码断言改指新 hook 文件（含 queuedPromptQueue/turnCollapsePolicy/busySendDelivery/editorAttachSelection/sessionComposer/userMessageEdit/fileTreeRequest/abortStreamRegression/dshManualStopWiring/gitPanelUi/tabBarFontSize/toolCallComponents/workspaceDrawer/externalPathOpenGate/sessionDraftRenameGate）。最后一项同时把 onRenameSession 旧契约更新为 onRename 工厂形态（闸门语义不变，形态随 ⋯ 菜单工厂早已演进）。
+- Wave 2.6：`useSessionRunControl`（运行控制域，3854→3506）；Wave 2.7：`useProjectSync` 收拢到一处 + `useProjectFileTreeController`（文件树域，3506→3306）。
+- Wave 3：#9 `useSessionFileLinks`（会话文件链接域，另把 useDrawerPorts 的 24 个 any 型化、DrawerSurface 的端口接口型化）、
+  #11 `useSessionDurationTracking`、#8 `useSessionPromptDispatch`（提示词分发域：livePrompt 镜像、草稿写入、
+  DSH 目标改写、unknown 不降级、busy 投递语义、BUSY 错误码本地化，3306→3092）。
+- 契约测试同步：约 20 个测试文件的 App.tsx 源码校验条件改指新 hook 文件，覆盖 15 个域：
+  `queuedPromptQueue` / `turnCollapsePolicy` / `busySendDelivery` / `editorAttachSelection` / `sessionComposer` /
+  `userMessageEdit` / `fileTreeRequest` / `abortStreamRegression` / `dshManualStopWiring` / `gitPanelUi` /
+  `tabBarFontSize` / `toolCallComponents` / `workspaceDrawer` / `externalPathOpenGate` / `sessionDraftRenameGate`。
+  最后一项同时把 `onRenameSession` 的旧约定更新成 `onRename` 工厂形态（强制检查的语义不变，形态随菜单工厂早已演进）。
 - 验证：typecheck 0 错；673 契约测试 672 绿（唯一失败 webLayout 为用户并行改动 src/renderer/src/web/*，与本拆分无关）。
 - [x] 全量 `npm test` 合并前通过（合并 `origin/dev` 后实测：16846 tests / 16555 pass / 0 fail）

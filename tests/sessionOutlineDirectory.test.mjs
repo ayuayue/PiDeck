@@ -57,6 +57,7 @@ test("目录只列用户检查点，messageIndex 是活动消息坐标", async (
 	// 索引预览随目录一起返回：导轨靠它显示真实提问，未加载时也不回读正文。
 	assert.equal(snapshot.entries[0].preview, "第一条提问");
 	assert.equal(snapshot.entries[1].preview, "第二条提问");
+	assert.equal(snapshot.entries[0].messageTimestamp, Date.parse(snapshot.entries[0].timestamp));
 });
 
 test("预览在建索引时带走：不读正文也有值，且压空白", async () => {

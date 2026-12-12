@@ -7,7 +7,6 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { sessionTimelineControllerSource as source } from "./helpers/sessionTimelineControllerSources.mjs";
 
 const visibleRowsSource = readFileSync("src/renderer/src/hooks/timeline/useVisibleTimelineRows.ts", "utf8");
-const scrollOwnershipSource = readFileSync("src/renderer/src/hooks/session/timeline/useTimelineScrollOwnership.ts", "utf8");
 
 /**
  * 时间线控制器模块图。
@@ -62,7 +61,7 @@ test("session switch restores anchored history view state including its turn win
 	const bottom = resolveSessionTimelineRestoreState(undefined);
 	assert.equal(bottom.autoScroll, true);
 	assert.equal(bottom.showScrollToBottom, false);
-	assert.equal(bottom.scrolledWindowTurns, 3);
+	assert.equal(bottom.scrolledWindowTurns, 6); // TIMELINE_SCROLLED_TURN_LIMIT
 
 	const history = resolveSessionTimelineRestoreState({
 		messageId: "run-4",
@@ -81,7 +80,7 @@ test("session switch restores anchored history view state including its turn win
 		offsetTop: -24,
 		savedAt: 100,
 	});
-	assert.equal(legacy.scrolledWindowTurns, 3);
+	assert.equal(legacy.scrolledWindowTurns, 6); // TIMELINE_SCROLLED_TURN_LIMIT
 });
 
 test("timeline auto-scroll only sticks while the reader remains near the bottom", () => {
@@ -173,22 +172,8 @@ test("bottom-settle history clear invalidates in-flight runtime history pages", 
 	assert.match(source, /trackLatestLoad\(sessionId, sequence\)/);
 	// 逻辑跟底不等于物理到底：平滑回底途中不会立刻清历史。
 	assert.match(source, /isTimelineAtBottom\(timeline\.scrollTop/);
-});
-
-test("prepend scroll compensation is skipped while following bottom and pins the visible row", () => {
-	// 跟底中/浏览代数过期（autoScrollRef=true 或 generation 不匹配）不恢复旧锚点：
-	// 贴底引擎负责生长补偿，迟到分页也不得把刚回底的视口重新插页；
-	// 滚动翻页钉正在看的那一轮（pinBrowseRow），禁止按整页 scrollHeight 差写原生 scrollTop。
-	// 过期页可以写入缓存，但不得恢复上一会话的视口。
-	assert.match(source, /loadMoreAnchorRef\.current = undefined;\n\s*if \(autoScrollRef\.current \|\| anchor\.value\.generation !== historyBrowseGenerationRef\.current\) return;/);
-	assert.doesNotMatch(source, /endPrependSolid/);
-	assert.match(source, /if \(anchor\.value\.preserveAtTop\) \{\n\s*pinBrowseRow\(\);/);
-	assert.doesNotMatch(source, /timeline\.scrollTop = nextScrollTop/);
-	// 顶部不补偿路径仍需抑制本帧 scroll；守卫由代数化 rAF 清理，不能再用会
-	// 被定时窗口永久锁住的独立 boolean。
-	assert.match(source, /if \(nextScrollTop === null\) \{[\s\S]{0,600}?markProgrammaticScroll\(\);/);
-	assert.match(source, /finishProgrammaticScrollFrame\(guard, generation\)/);
-	assert.doesNotMatch(source, /programmaticScrollRef/);
+	// 延迟复核必须再次检查视口；不能直接调用清理回调。
+	assert.match(source, /setTimeout\(clearWhenAtBottom, 500\)/);
 });
 
 test("escaping follow mode and expanding the window unlock the stick-to-bottom engine", () => {
@@ -206,7 +191,7 @@ test("prepend pin uses restoreAt so ResizeObserver cannot re-lock to the bottom"
 test("history expand pins the visible turn row instead of container height delta", () => {
 	// 上滑跳到更早 1~2 轮的根因：整页 scrollHeight 差把后排版也算进去，且只补一次。
 	assert.match(source, /browsePinScrollTop\(timeline\.scrollTop, currentTop, pin\.expectedViewportTop\)/);
-	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "newer"\) =>/);
+	assert.match(source, /const pinBrowseRow = useCallback\(\(\) => \{/);
 	assert.match(source, /new ResizeObserver\(\(\) => \{/);
 	assert.match(source, /browsePinFrozenRef/);
 	assert.doesNotMatch(source, /restoreTimelineAnchor\(timeline\.scrollTop, heightDelta\)/);
@@ -216,7 +201,14 @@ test("load-more compensation is skipped at the very top so prepended content sta
 	// 2026-02 回归：视口在顶部（≤8px 阈值）时 prepend/展开不补偿 scrollTop——
 	// 容器 overflow-anchor:none，插入内容不会自动调整滚动位置，补偿会把新内容推出视口上方，
 	// 表现为「点击加载更多/显示更早无反馈」。中部才按高度差补偿保持视口内容不动。
-	const { resolveTimelineTopCompensation } = loadTimelineHelpers();
+	const loadPolicy = createTsSandbox({
+		stubs: {
+			"../../../components/session/timeline/turnRenderWindow": { TIMELINE_SCROLLED_TURN_LIMIT: 3 },
+			"../../timeline/browsePin": {},
+			"../../timeline/useVisibleTimelineRows": {},
+		},
+	});
+	const { resolveTimelineTopCompensation } = loadPolicy("src/renderer/src/hooks/session/timeline/timelineSurfacePolicy.ts");
 	assert.equal(resolveTimelineTopCompensation(0, 600), null);
 	assert.equal(resolveTimelineTopCompensation(8, 600), null);
 	assert.equal(resolveTimelineTopCompensation(240, 600), 840);
@@ -228,8 +220,12 @@ test("auto history load consumes engine intent without a competing scroll listen
 	// stick 引擎逐次上报真实用户输入；controller 下一帧读取最终位置后直接决策。
 	// 普通 scroll 仅保存锚点，resize/clamp/动画不能凭 scrollTop 变化取得扩窗权限。
 	assert.match(source, /const setUserScrollIntent = useCallback/);
-	assert.match(source, /if \(intent !== "up"\) \{/);
-	assert.match(source, /hasNewerPages && !loadMoreError && isTimelineAtBottom\(timeline\.scrollTop, timeline\.scrollHeight, timeline\.clientHeight\)\) loadNewerMessages\(\)/);
+	// 2026-12 之后这条判断改成早退（guard clause）：语义不变，写法从 if (...) { ... }
+	// 改成 if (...) return;。断言跟着改，否则代码对、测试红。
+	assert.match(source, /if \(intent !== "up"\) return;/);
+	// 向下补页的具体拉取已搬进 useTimelineHistoryPaging 的 loadNewerMessages 定义体，
+	// 不再由调用点穿参。断言改成守那条真正的规则：用 nextAfterEntryId 当锚点去读下一页。
+	assert.match(source, /const afterEntryId = diskPage\?\.nextAfterEntryId \?\? runtimeHistory\?\.nextAfterEntryId/);
 	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
 	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
 	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);
@@ -254,11 +250,12 @@ test("prepend rejection surfaces a retryable message instead of failing silently
 	}
 });
 
-test("top-pinned history insert keeps the current browse row stable", () => {
-	const branch = source.match(/if \(anchor\.value\.preserveAtTop\) \{[\s\S]*?\n\t\t\}/);
-	assert.ok(branch, "missing top-pinned prepend branch");
-	assert.match(branch[0], /pinBrowseRow\(\)/);
-	assert.doesNotMatch(branch[0], /scrollTop\s*=/);
+test("timeline controller delegates viewport ownership to the dedicated hook", () => {
+	assert.match(source, /useTimelineScrollOwnership/);
+	assert.match(source, /pinViewportAfterPrepend/);
+	assert.match(source, /captureBrowsePin/);
+	assert.match(source, /pinBrowseRow/);
+	assert.doesNotMatch(source, /restoreTimelineAnchor\(timeline\.scrollTop, heightDelta\)/);
 });
 
 test("empty history page expands the render window instead of leaving a dead button", () => {

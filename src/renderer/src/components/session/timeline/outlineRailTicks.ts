@@ -20,8 +20,11 @@
  * 终端坞（消息列约 194px）就会被 30 × 12 = 360px 撑出边缘——那正是 2026-11 真机报的
  * 「长度快溢出了」。
  */
+import { matchDirectoryToLive } from "./outlineRailDateMatch";
 
 /** 刻度间距上限（px）：与既有观感一致（每格 14px）。 */
+import { SkipListIndex } from "../../../../../shared/indexing/skipList";
+
 export const RAIL_TICK_MAX_SIZE = 14;
 /**
  * 刻度间距下限（px）= **可点准的密度目标**，不是「能塞多密」的极限。
@@ -85,6 +88,10 @@ export function planRailItemSize(total: number, availableHeight: number, fallbac
 	return Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted));
 }
 
+/** 「打开大纲面板」入口项的 id：会话已全部加载（没有「更早」可标）时顶端的入口项。 */
+export const OUTLINE_OPEN_PANEL_ID = "outline-open-panel";
+
+/** 顶端「上面还有更早的」占位项 id：点击它打开面板，不走消息跳转。 */
 export const OUTLINE_WINDOW_HEAD_ID = "outline-window-head";
 
 /**
@@ -161,10 +168,15 @@ export function planRailTicks<T>(items: readonly T[], availableHeight: number): 
 	if (availableHeight <= 0) return { items: visible, itemSize: RAIL_TICK_MAX_SIZE };
 	// 放得下就按上限间距舒展，放不下就按条数收缩，但不低于可点击下限
 	const fitted = Math.floor(availableHeight / count);
-	return { items: visible, itemSize: Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted)) };
+	return {
+		items: visible,
+		itemSize: Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted)),
+	};
 }
 
-export type OutlineRailItem = { id: string; role: string; title: string; time: string; entryId?: string; pending?: boolean };
+/** 类型与 railKeyOf 搬到了 outlineRailKeys（打断与 dateMatch 的循环依赖），这里再导出保持既有引用不变。 */
+import { railKeyOf, type OutlineRailItem } from "./outlineRailKeys";
+export { railKeyOf, type OutlineRailItem };
 
 /**
  * 合并「已加载消息大纲」与「索引目录」（计划 §6 S4）。
@@ -192,12 +204,12 @@ export type OutlineRailItem = { id: string; role: string; title: string; time: s
  *
  * 判据：tests/outlineTurnCountParity.test.mjs。
  */
-export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directoryEntryIds: readonly string[]): number {
-	return mergeOutlineRailItems(
-		loaded,
-		directoryEntryIds.map((entryId) => ({ entryId, title: "", time: "" })),
-	).length;
+type OutlineDirectoryIdentity = { entryId: string; messageTimestamp?: number };
+
+export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory: readonly OutlineDirectoryIdentity[]): number {
+	return mergeOutlineRailItems(loaded, directory).length;
 }
+
 /**
  * 导轨去重键：**entryId 与 messageId 是两个空间，不能混成一个键。**
  *
@@ -205,61 +217,99 @@ export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory
  * 用 `entryId ?? id` 当键时两条被判同一条，少一条刻度。少比多难发现：多了看得见，少要数。
  * 加空间前缀后两个空间永不相等。判据：tests/outlineRailDuplicate.test.mjs。
  */
-function railKeyOf(item: { entryId?: string; id: string }): string {
-	return item.entryId ? "e:" + item.entryId : "m:" + item.id;
-}
-export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly { entryId: string; title: string; time?: string }[]): OutlineRailItem[] {
-	const loadedUsers = loaded.filter((item) => item.role === "user");
-	if (directory.length === 0) {
-		// 早退分支同样要去重：目录还没拉到（加载首帧、或索引未建）时走的就是这条路，
-		// 而「末尾多一条」正是在这种时刻出现的 —— 早退绕过去重等于判据只在有目录时成立。
-		const seen = new Set<string>();
-		const unique: OutlineRailItem[] = [];
-		for (const item of loadedUsers) {
-			const key = railKeyOf(item);
-			if (seen.has(key)) continue;
-			seen.add(key);
-			unique.push(item);
-		}
-		return unique;
+
+export function mergeOutlineRailItems(
+	loaded: readonly OutlineRailItem[],
+	directory: readonly (OutlineDirectoryIdentity & {
+		title?: string;
+		time?: string;
+	})[],
+): OutlineRailItem[] {
+	const loadedByKey = new Map<string, OutlineRailItem>();
+	for (const item of loaded) {
+		if (item.role === "user" && !loadedByKey.has(railKeyOf(item))) loadedByKey.set(railKeyOf(item), item);
+	}
+	if (directory.length === 0) return [...loadedByKey.values()];
+
+	// A live user bubble may have the Pi event timestamp before it gets an entry ID.
+	// Match exact timestamps only when both sides are unambiguous; never use display time or title.
+	const liveByTimestamp = new Map<number, OutlineRailItem | null>();
+	for (const item of loadedByKey.values()) {
+		const timestamp = item.persistedTimestamp;
+		if (item.entryId || timestamp === undefined || !Number.isFinite(timestamp)) continue;
+		liveByTimestamp.set(timestamp, liveByTimestamp.has(timestamp) ? null : item);
+	}
+	const directoryById = new Map<string, (typeof directory)[number]>();
+	const ambiguousTimestamps = new Set<number>();
+	const timestamps = new Set<number>();
+	for (const entry of directory) {
+		if (directoryById.has(entry.entryId)) continue;
+		directoryById.set(entry.entryId, entry);
+		const timestamp = entry.messageTimestamp;
+		if (timestamp === undefined || !liveByTimestamp.has(timestamp)) continue;
+		if (timestamps.has(timestamp)) ambiguousTimestamps.add(timestamp);
+		timestamps.add(timestamp);
 	}
 
-	const loadedByEntryId = new Map<string, OutlineRailItem>();
-	for (const item of loadedUsers) {
-		loadedByEntryId.set(railKeyOf(item), item);
-	}
+	/**
+	 * 补配：只在一侧明显更少时才做，且保序、一对一、标题必须一致。
+	 *
+	 * 「目录项少于 live 项」是这个场景的结构前提：目录 = 已写盘的消息，live = 已渲染的消息，
+	 * 写盘总是落后一步。数量相等时（两条同 prompt 的真实消息各在两侧）不做任何猜测，
+	 * 保持两条——判据见 outlineRailDuplicate 的 same prompt in two real sends。
+	 */
+	// 写盘目录项与 live 提问的补配：窗口、标题一致性与判据都在 outlineRailDateMatch.ts。
+	const windowMatches = matchDirectoryToLive([...directoryById.values()], [...loadedByKey.values()], (timestamp) => ambiguousTimestamps.has(timestamp));
 
 	const merged: OutlineRailItem[] = [];
-	const usedEntryIds = new Set<string>();
-	for (const entry of directory) {
-		// 目录里同一 entryId 出现两次时只留第一条：重复的刻度点下去落同一处，
-		// 用户看到的是「两条一样的」，而它们不是两条消息。
+	for (const entry of directoryById.values()) {
 		const key = "e:" + entry.entryId;
-		if (usedEntryIds.has(key)) continue;
-		// 读侧必须是同一个带前缀的键：Map 与 Set 共用一个键约定，否则跨空间撞键时
-		// 「目录那一格显示别的消息 + 真正那条消失 + 无关那条被追加」三件一起发生。
-		const loadedItem = loadedByEntryId.get(key);
-		if (loadedItem) {
-			merged.push(loadedItem);
-			usedEntryIds.add(key);
+		const loadedItem = loadedByKey.get(key);
+		const timestamp = entry.messageTimestamp;
+		const live = (timestamp !== undefined && !ambiguousTimestamps.has(timestamp) ? liveByTimestamp.get(timestamp) : undefined) ?? windowMatches.get(entry.entryId);
+		loadedByKey.delete(key);
+		if (live) loadedByKey.delete(railKeyOf(live));
+		merged.push(
+			loadedItem ??
+				(live
+					? { ...live, entryId: entry.entryId }
+					: {
+							id: `outline-pending:${entry.entryId}`,
+							entryId: entry.entryId,
+							role: "user",
+							title: entry.title ?? "",
+							time: entry.time ?? "",
+							pending: true,
+						}),
+		);
+	}
+	// 未匹配目录的 live 项（还没写盘 / 目录还没刷新）不能一律追加到末尾：
+	// 用户刚发的那条会排到最后一根，看起来就是「顺序乱了」——2026-12 真机反馈
+	// 「Goal 模式的消息一直是最后一条，不符合我发送消息的顺序」。
+	// 用时间跳表定位：merged 里时间 <= ts 的项数就是插入位置（名次查询 O(log n)）。
+	const rest = [...loadedByKey.values()];
+	if (rest.length === 0) return merged;
+	const timestampOf = (item: OutlineRailItem): number | undefined => {
+		if (typeof item.persistedTimestamp === "number" && Number.isFinite(item.persistedTimestamp)) return item.persistedTimestamp;
+		const entryId = item.entryId;
+		const entry = entryId ? directoryById.get(entryId) : undefined;
+		const stamp = entry?.messageTimestamp;
+		return typeof stamp === "number" && Number.isFinite(stamp) ? stamp : undefined;
+	};
+	const timeIndex = new SkipListIndex();
+	for (const item of merged) {
+		const stamp = timestampOf(item);
+		if (stamp !== undefined) timeIndex.add(railKeyOf(item), stamp);
+	}
+	for (const item of rest) {
+		const stamp = timestampOf(item);
+		if (stamp === undefined) {
+			merged.push(item);
 			continue;
 		}
-		usedEntryIds.add(key);
-		merged.push({ id: `outline-pending:${entry.entryId}`, entryId: entry.entryId, role: "user", title: entry.title, time: entry.time ?? "", pending: true });
-	}
-	for (const item of loadedUsers) {
-		// 追加前也去重，并把键记进同一个 Set。
-		//
-		// 事故（真机 2026-11-27，用户描述「末尾有两个的 bug，还是没修好」）：
-		// 面板末尾出现两条一模一样的条目。盘上只有一条、目录也 112 条无重复、buildOutline
-		// 单跑也正常 —— 因为重复发生在**追加分支**：旧代码只检查 usedEntryIds（只在
-		// 「已加载项匹配到目录项」时才写入），若 loadedUsers 里出现两条同键（同 entryId，
-		// 或都没 entryId 于是都用 messageId），两条都不在 Set 里，于是都被追加 → 末尾两条一样的。
-		// 同一个 Set 既管「目录命中」又管「追加去重」，一次判定只有一个答案。
-		const key = railKeyOf(item);
-		if (usedEntryIds.has(key)) continue;
-		usedEntryIds.add(key);
-		merged.push(item);
+		const position = Math.min(merged.length, timeIndex.rangeByScore(Number.NEGATIVE_INFINITY, stamp).length);
+		merged.splice(position, 0, item);
+		timeIndex.add(railKeyOf(item), stamp);
 	}
 	return merged;
 }
@@ -353,4 +403,27 @@ export function isRailLoadStalled(input: {
 	isLoadingMore: boolean;
 }): boolean {
 	return input.previousEntryId === input.targetEntryId && input.attempts > 0 && input.previousCount === input.loadedCount && !input.isLoadingMore;
+}
+
+/**
+ * 刻度条目标题：会话条目的 title 取的是消息首行，而首行常常是 Markdown 结构而不是内容
+ * （`---` 分隔线、`#` 标题符、`>` 引用符、代码块围栏）。原样显示就是一条横线，
+ * 用户看不出这根刻度指向哪一轮——2026-12 真实会话实测的 aria-label 就是
+ * 一串全角横线。
+ *
+ * 规则：逐行剥掉行首块级符号；含字母或数字才算内容行；整条都只有符号时退回时间戳。
+ */
+export function cleanOutlineTickTitle(title: string, fallback = ""): string {
+	const lines = String(title ?? "").split(/\r?\n/);
+	for (const line of lines) {
+		const stripped = line
+			.replace(/^[\s#>*-]+/, "")
+			.replace(/[\s*_`~>|]+$/, "")
+			.trim();
+		if (/[\p{L}\p{N}]/u.test(stripped)) {
+			return stripped.length > 40 ? stripped.slice(0, 39) + "…" : stripped;
+		}
+	}
+	const text = String(fallback ?? "").trim();
+	return text.length > 40 ? text.slice(0, 39) + "…" : text;
 }

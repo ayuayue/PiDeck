@@ -31,6 +31,12 @@ export type SessionMessagePage = {
 	nextBeforeEntryId?: string;
 	/** 从此条目 id 之后读取更新的一页；仅在仍有更新历史时提供。 */
 	nextAfterEntryId?: string;
+	/**
+	 * 向前（更晚）分页的跳表游标：下一段的**名次起点**。
+	 * 分页时代用 entryId 做游标，跳转后 entryId 与窗口不同源会解析失败、
+	 * 把窗口接到会话开头（实测向下滚一步从第 690 轮跳到第 51 轮）；名次没有这个问题。
+	 */
+	nextAfterRank?: number;
 	/** 会话文件版本标识：本机为 `mtime:size`，远端为 `remote:<inode>:<mtime>:<size>`，用于跨页拒绝异代历史。 */
 	indexVersion?: string;
 };

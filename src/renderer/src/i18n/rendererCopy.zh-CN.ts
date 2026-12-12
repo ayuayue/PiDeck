@@ -6804,6 +6804,7 @@ export const zhCN = {
 	"common.retry": "重试",
 	"timeline.loadingMore": "加载中…",
 	"timeline.loadNewer": "读取更新的对话",
+	"timeline.historyGap": "还有未加载的历史",
 	"timeline.loadEarlierTurns": "显示更早的 {count} 轮对话",
 	"timeline.showEarlierSteps": "显示更早的 {count} 条步骤",
 	"timeline.loadMoreHistory": "加载更多历史消息 ({count} 条)",

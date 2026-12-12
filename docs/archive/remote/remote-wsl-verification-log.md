@@ -600,7 +600,7 @@
 
 ## 15. 检查点 55dd5b702 独立验收（2026-10-31）
 
-> 本节登记 [remote-acceptance-55dd5b702.md](remote-acceptance-55dd5b702.md) 的验收结果，不改变上面各节的历史记录。
+> 本节登记 [remote-acceptance-55dd5b702.md](/remote-acceptance-55dd5b702.md) 的验收结果，不改变上面各节的历史记录。
 
 - 基线：`09aca4203..55dd5b702`；只读复核 + Windows 定向复跑 + WSL Linux 测试；未连接真实主机、未启动 Electron。
 - Linux（WSL Ubuntu 26.04，node v24.19.0）：本提交 6 个测试文件 61/61；POSIX/Linux-only 邻接 139 pass / 1 skip；根池化 51/51；`tests/remote*.test.mjs` + `tests/ssh*.test.mjs` 全扫 2361 pass / 7 fail / 11 skip；7 例在 `HEAD~1` 副本同失败，属既有问题（`remoteGitStability` 4 例等）。
