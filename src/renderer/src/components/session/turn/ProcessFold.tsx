@@ -67,6 +67,10 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 
 	const lastNode = props.nodes[props.nodes.length - 1];
 	const runningGroupId = props.agentRunning && lastNode?.kind === "group" ? lastNode.id : undefined;
+	// ACP 等不走 agents:text-stream 独立通道的后端会把流式正文直接投影到末条 pending
+	// interim；标为运行中后交给 AnswerOutput 走 MarkdownStream 流式路径（平滑出字 + 淡入 + 轻量插件），
+	// 不影响 pi/DSH（后者由外层 liveInterimId 接管，且已落盘中间段 stopReason 为 toolUse 而非 pending）。
+	const runningInterimId = props.agentRunning && lastNode?.kind === "interim" && lastNode.id !== props.liveInterimId && lastNode.message.stopReason === "pending" ? lastNode.id : undefined;
 
 	const renderNode = (node: TurnProcessNode): ReactNode => {
 		switch (node.kind) {
@@ -88,7 +92,7 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 				// live 那一条由 TurnRow 挂在大折叠栏外，这里跳过以免同一段正文出现两份
 				if (node.id === props.liveInterimId) return null;
 				// 中间回复引用锚点：settled 正文根节点带 data-message-id，划选可解析来源消息。
-				return <InterimAnswer mode="settled" text={node.message.text} hidden={false} isStreaming={false} variant="process" messageId={node.id} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
+				return <InterimAnswer mode="settled" text={node.message.text} hidden={false} isStreaming={node.id === runningInterimId} variant="process" messageId={node.id} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
 			case "entry": {
 				// 自动重试 / 错误诊断：与中间回复同级的一级行（状态色沿用现状，不做改动）。
 				// `TurnStandaloneEntry` 的联合只有这两种，用局部常量收窄即可，不需要兜底分支。
