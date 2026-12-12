@@ -44,10 +44,7 @@ type ActiveRunTracker = {
 	wasExecutingTool: boolean;
 	lastMetricUpdate: number;
 	completed: boolean;
-	/**
-	 * 完成收尾进行中（completeRun 已接管）：阻断 timeout/budget 竞态，
-	 * 防止指标采集 await 期间被并发置为 timed-out/budget-exhausted。
-	 */
+	/** 已有终态接管收尾，等待指标或中止运行时期间不再接受其他终态。 */
 	settling?: boolean;
 	/**
 	 * 回合确实开始过的证据（agent_start 边沿 isTurnActive=true 或工具调用边沿）。
@@ -151,13 +148,21 @@ export class AutomationRunCoordinator {
 	async abortRun(runId: string, reason = "Manual abort"): Promise<boolean> {
 		const run = this.store.getRun(runId);
 		if (!run || isAutomationRunTerminal(run.status)) return false;
+		return this.interruptRun(runId, "aborted", reason);
+	}
 
+	private async interruptRun(runId: string, status: "aborted" | "timed-out" | "budget-exhausted", message: string, budgetReason?: AutomationRun["budgetReason"]): Promise<boolean> {
 		const tracker = this.activeTrackers.get(runId);
-		if (tracker?.timeoutHandle) clearTimeout(tracker.timeoutHandle);
-
-		if (tracker?.target) await this.abortRunTarget(runId, tracker.target);
-
-		await this.finalizeRun(runId, "aborted", reason, { at: Date.now() });
+		if (this.disposed || this.finalizing.has(runId) || tracker?.completed || tracker?.settling) return false;
+		// 排队中的运行尚无 tracker，仍允许手动取消。
+		if (!tracker && status !== "aborted") return false;
+		if (tracker) {
+			// DSH 在 abortRuntime 返回前就会发出 idle；先接管收尾，避免它被当作正常完成。
+			tracker.settling = true;
+			if (tracker.timeoutHandle) clearTimeout(tracker.timeoutHandle);
+			if (tracker.target) await this.abortRunTarget(runId, tracker.target);
+		}
+		await this.finalizeRun(runId, status, message, { budgetReason });
 		return true;
 	}
 
@@ -327,7 +332,7 @@ export class AutomationRunCoordinator {
 		// 若对 undefined 直接 setTimeout，事件循环按 0ms 立即触发，会把运行误杀成 timed-out。
 		if (tracker.timeoutMs !== undefined && tracker.timeoutMs > 0) {
 			tracker.timeoutHandle = setTimeout(() => {
-				this.detach("handleTimeout", this.handleTimeout(runId));
+				this.detach("handleTimeout", this.interruptRun(runId, "timed-out", `Execution timed out after ${tracker.timeoutMs}ms`));
 			}, tracker.timeoutMs);
 			if (typeof tracker.timeoutHandle.unref === "function") {
 				tracker.timeoutHandle.unref();
@@ -452,15 +457,15 @@ export class AutomationRunCoordinator {
 		// 预算校验：仅在有真实值时评估，避免 0 值误触发。
 		const totalTokens = (inputTokens ?? 0) + (outputTokens ?? 0);
 		if (tracker.maxTokens && inputTokens !== undefined && outputTokens !== undefined && totalTokens >= tracker.maxTokens) {
-			this.detach("handleBudgetExhausted:tokens", this.handleBudgetExhausted(runId, "tokens", `Exceeded token budget (${totalTokens} >= ${tracker.maxTokens})`));
+			this.detach("handleBudgetExhausted:tokens", this.interruptRun(runId, "budget-exhausted", `Exceeded token budget (${totalTokens} >= ${tracker.maxTokens})`, "tokens"));
 			return;
 		}
 		if (tracker.maxCostUsd && costUsd !== undefined && costUsd >= tracker.maxCostUsd) {
-			this.detach("handleBudgetExhausted:cost", this.handleBudgetExhausted(runId, "cost", `Exceeded cost budget ($${costUsd} >= $${tracker.maxCostUsd})`));
+			this.detach("handleBudgetExhausted:cost", this.interruptRun(runId, "budget-exhausted", `Exceeded cost budget ($${costUsd} >= $${tracker.maxCostUsd})`, "cost"));
 			return;
 		}
 		if (tracker.maxSteps && tracker.stepCount >= tracker.maxSteps) {
-			this.detach("handleBudgetExhausted:steps", this.handleBudgetExhausted(runId, "steps", `Exceeded tool step budget (${tracker.stepCount} >= ${tracker.maxSteps})`));
+			this.detach("handleBudgetExhausted:steps", this.interruptRun(runId, "budget-exhausted", `Exceeded tool step budget (${tracker.stepCount} >= ${tracker.maxSteps})`, "steps"));
 			return;
 		}
 
@@ -521,36 +526,6 @@ export class AutomationRunCoordinator {
 			// 收尾链路异常不允许抛成 unhandled rejection；
 			// 若 finalizeRun 未完成，timeoutHandle 仍在走，超时兜底会接管
 		}
-	}
-
-	private async handleTimeout(runId: string): Promise<void> {
-		const tracker = this.activeTrackers.get(runId);
-		// settling：completeRun 正在收尾（终态已定），不能被 timeout 抢杀成 timed-out
-		if (!tracker || tracker.completed || tracker.settling) return;
-		if (tracker.target) {
-			try {
-				await this.sessionRuntimeCoordinator.abortRuntime(tracker.target);
-			} catch {
-				// Ignore abort errors on timeout
-			}
-		}
-		await this.finalizeRun(runId, "timed-out", `Execution timed out after ${tracker.timeoutMs}ms`, { at: Date.now() });
-	}
-
-	private async handleBudgetExhausted(runId: string, reason: "tokens" | "cost" | "steps", message: string): Promise<void> {
-		const tracker = this.activeTrackers.get(runId);
-		if (!tracker || tracker.completed || tracker.settling) return;
-		if (tracker.target) {
-			try {
-				await this.sessionRuntimeCoordinator.abortRuntime(tracker.target);
-			} catch {
-				// Ignore abort errors
-			}
-		}
-		await this.finalizeRun(runId, "budget-exhausted", message, {
-			at: Date.now(),
-			budgetReason: reason,
-		});
 	}
 
 	private async finalizeRun(
