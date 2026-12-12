@@ -5,7 +5,7 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { tpsDisplayModeAtom } from "../../atoms/tps-atoms";
 import { t } from "../../i18n";
 import type { AgentRuntimeState } from "../../../../shared/types";
-import type { UsageProbeBackend } from "../../../../shared/types/providerUsage";
+import type { ProviderUsageSource } from "../../../../shared/types/providerUsage";
 import { compactUiState, resolveCompactUsagePercent } from "../../../../shared/compactFeedback";
 import type { SessionRuntimeTarget } from "../../../../shared/types";
 import { openSettingsAtom } from "../../atoms/app-ui-atoms";
@@ -176,11 +176,10 @@ export function SessionContextMeter(props: {
 	 */
 	fallbackProvider?: string;
 	/**
-	 * 用量查询链路：DSH 会话传 "dsh"（$DSH_HOME 配置 + DSH 凭据库），缺省 pi。
-	 * 圆球面板与 pi/DSH 各自的 usage-probes.json 同链查询——DSH 侧配的探针
-	 * 不会因误走 pi 链路而查不到（pi/DSH 配置目录与凭据互不相通）。
+	 * 用量查询链路：DSH 会话传 "dsh"（$DSH_HOME 配置 + DSH 凭据库），ACP 工具传 "acp"（CLI 只读配额命令），缺省 pi。
+	 * 圆球面板与 pi/DSH/ACP 各自的用量链路对齐——DSH 侧配的探针不会因误走 pi 链路而查不到。
 	 */
-	backend?: UsageProbeBackend;
+	backend?: ProviderUsageSource;
 }) {
 	const tpsMode = useAtomValue(tpsDisplayModeAtom);
 	const [open, setOpen] = useState(false);
@@ -205,7 +204,8 @@ export function SessionContextMeter(props: {
 	// provider-usage-atoms 缓存，本组件只决定「是否渲染」与「失败跳转」）。
 	// 用量查询不依赖 agent 运行：未激活/未启动会话用会话记录/默认 model 推导的
 	// provider 兜底（ComposerComponents 已按 liveState → record → defaultModel 顺序解析）。
-	const provider = props.state?.provider?.trim() || props.fallbackProvider?.trim() || undefined;
+	// ACP 会话的 state.provider 固定是字面量 "acp"，只有支持 CLI 配额查询的工具才经 fallbackProvider 传入 toolId。
+	const provider = props.backend === "acp" ? props.fallbackProvider?.trim() || undefined : props.state?.provider?.trim() || props.fallbackProvider?.trim() || undefined;
 	const openModelsSettings = useSetAtom(openSettingsAtom);
 	// 查不到用量 → 一键跳「设置 → 配置管理 → 模型」并定位该供应商（唯一配置入口）。
 	const onConfigureUsage = useCallback(() => {
@@ -244,6 +244,15 @@ export function SessionContextMeter(props: {
 		// 依赖只用原始值（对象引用每次渲染都变，会导致定位循环）：
 		// 数据更新（占用/费用/压缩态变化）或尺寸变化时重新测量定位
 	}, [open, context?.percent, context?.usedTokens, context?.contextWindow, props.state?.cost, props.state?.cacheHitPercent, props.state?.cacheHitAveragePercent, props.state?.isCompacting, positionPanel]);
+
+	useEffect(() => {
+		if (!open) return;
+		const panel = panelRef.current;
+		if (!panel || typeof ResizeObserver === "undefined") return;
+		const observer = new ResizeObserver(() => positionPanel());
+		observer.observe(panel);
+		return () => observer.disconnect();
+	}, [open, positionPanel]);
 
 	// 外点 / Escape 关闭（open 期间挂一个 document 监听，dsh Menu 同款模式）
 	useEffect(() => {
@@ -480,7 +489,7 @@ export function SessionContextMeter(props: {
 							// backend 按会话后端透传（DSH 会话走 dsh 链路，pi 会话走 pi 链路）；
 							// 失败态「配置用量查询」按钮跳设置模型页并定位供应商。
 							<div className="mt-2.5" data-testid="session-context-usage">
-								<ProviderUsageDetails provider={provider} backend={props.backend} onConfigureUsage={onConfigureUsage} />
+								<ProviderUsageDetails provider={provider} backend={props.backend} onConfigureUsage={props.backend === "acp" ? undefined : onConfigureUsage} />
 							</div>
 						)}
 						{showCompact && (
