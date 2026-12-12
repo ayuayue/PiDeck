@@ -695,6 +695,7 @@
   .turn-row--fresh .assistant-text,
   .execution-interim[data-settle="1"],
   .assistant-text[data-settle="1"],
+  [data-sd-animate],
   .user-turn-bubble {
     animation: none !important;
     transition: none !important;
