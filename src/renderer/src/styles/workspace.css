@@ -878,3 +878,29 @@ body.is-git-pane-resizing, body.is-git-pane-resizing * { cursor: row-resize !imp
 .detail-drawer:has(.drawer-activity-rail) .drawer-content-frame {
   min-width: 0;
 }
+
+/* PiDeck 工作台的极浅纸面：只覆盖三栏，不影响设置弹框、暗色或壁纸模式。 */
+:root:is(:not([data-palette]), [data-palette="classic-green"]):not([data-theme="dark"]):not([data-bg-image="on"]) .shell-panel-group {
+  --color-bg-page: #ffffff;
+  --color-bg-page-raised: #fdfdfd;
+  --color-border-subtle: #eeeeee;
+  --color-border: #e8e8e8;
+  --color-border-default: #e8e8e8;
+  background: #ffffff;
+}
+:root:is(:not([data-palette]), [data-palette="classic-green"]):not([data-theme="dark"]):not([data-bg-image="on"]) .shell-panel-list {
+  --color-bg-sidebar: #fcfcfc;
+  --sidebar: #fcfcfc;
+  --simple-shell-surface: #fcfcfc;
+  background: #fcfcfc;
+}
+:root:is(:not([data-palette]), [data-palette="classic-green"]):not([data-theme="dark"]):not([data-bg-image="on"]) .shell-panel-chat {
+  --color-bg-panel: #ffffff;
+  background: #ffffff;
+}
+:root[data-palette="classic-green"]:not([data-theme="dark"]):not([data-bg-image="on"]) .shell-panel-drawer {
+  --color-bg-page: #fdfdfd;
+  --color-bg-panel: #fdfdfd;
+  --color-bg-sidebar: #fdfdfd;
+  background: #fdfdfd;
+}
