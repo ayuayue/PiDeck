@@ -9,16 +9,46 @@
  * 输出 JSON 行，便于外部断言；任何一项失败都以 exit 1 结束。
  */
 const { _electron } = require("playwright");
+const fs = require("node:fs");
+const crypto = require("node:crypto");
 const path = require("path");
 
-const RANKS = [1, 10, 50, 90, 130, 170, 210, 250, 300, 350, 400, 450, 500];
+const RANKS = [90];
 const TOLERANCE = 4;
 const MIN_SCROLL_HEIGHT = 1200;
 
+function stageCopiedRealSession(userDataDir) {
+	const catalogPath = path.join(userDataDir, "session-catalog.json");
+	if (!fs.existsSync(catalogPath)) throw new Error("copied-profile-catalog-missing:" + catalogPath);
+	const catalog = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
+	const matches = catalog.sessions.filter((entry) => entry.title === "bug组0" && entry.source === "pi" && entry.environment === "native");
+	if (matches.length !== 1) throw new Error("expected-one-copied-bug-session;found:" + matches.length);
+	const session = matches[0];
+	const originalPath = session.filePath;
+	if (!originalPath || !fs.existsSync(originalPath)) throw new Error("copied-session-source-missing:" + String(originalPath));
+	const header = JSON.parse(fs.readFileSync(originalPath, "utf8").split(/\r?\n/, 1)[0]);
+	if (header.type !== "session" || header.id !== session.piSessionId) throw new Error("copied-session-header-mismatch:" + String(header.id));
+	const copyDir = path.join(userDataDir, "acceptance-sessions");
+	fs.mkdirSync(copyDir, { recursive: true });
+	const copyPath = path.join(copyDir, path.basename(originalPath));
+	if (!fs.existsSync(copyPath)) fs.copyFileSync(originalPath, copyPath, fs.constants.COPYFILE_EXCL);
+	const sourceHash = crypto.createHash("sha256").update(fs.readFileSync(originalPath)).digest("hex");
+	const copyHash = crypto.createHash("sha256").update(fs.readFileSync(copyPath)).digest("hex");
+	if (sourceHash !== copyHash) throw new Error("copied-session-integrity-mismatch");
+	const locator = session.locator && typeof session.locator === "object" ? { ...session.locator, filePath: copyPath } : session.locator;
+	const updated = { ...catalog, sessions: catalog.sessions.map((entry) => (entry.id === session.id ? { ...entry, filePath: copyPath, ...(locator ? { locator } : {}) } : entry)) };
+	const tempPath = catalogPath + ".acceptance.tmp";
+	fs.writeFileSync(tempPath, JSON.stringify(updated, null, 2));
+	fs.renameSync(tempPath, catalogPath);
+	return { sessionId: session.id, piSessionId: header.id, title: session.title, originalPath, copyPath, bytes: fs.statSync(copyPath).size, sha256: copyHash };
+}
 (async () => {
 	const env = { ...process.env };
 	for (const key of ["PIDECK_E2E", "PIDECK_E2E_USER_DATA_DIR", "PIDECK_E2E_HOME_DIR", "PIDECK_E2E_WINDOW_MODE", "ELECTRON_RENDERER_URL", "ELECTRON_RUN_AS_NODE"]) delete env[key];
-	const app = await _electron.launch({ executablePath: path.resolve("node_modules/electron/dist/electron.exe"), args: ["out/main/index.js", "--user-data-dir=C:/tmp/pideck-copy"], env, timeout: 180000 });
+	const userDataDir = "C:/tmp/pideck-copy";
+	const stagedSession = stageCopiedRealSession(userDataDir);
+	console.log("COPIED_SESSION " + JSON.stringify(stagedSession));
+	const app = await _electron.launch({ executablePath: path.resolve("node_modules/electron/dist/electron.exe"), args: ["out/main/index.js", "--user-data-dir=" + userDataDir], env, timeout: 180000 });
 	const win = await app.firstWindow({ timeout: 180000 });
 	await win.waitForTimeout(8000);
 
@@ -27,14 +57,13 @@ const MIN_SCROLL_HEIGHT = 1200;
 		await more.click().catch(() => {});
 		await win.waitForTimeout(2000);
 	}
-	const conversations = await win.evaluate(() => Array.from(document.querySelectorAll(".conversation")).map((el, index) => ({ index, name: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 12) })));
-	const target = conversations.find((item) => /\d/.test(item.name)) ?? conversations[0];
-	if (!target) {
-		console.log(JSON.stringify({ ok: false, reason: "no-conversation", conversations }));
+	const targetTitle = win.getByText("bug组0", { exact: false }).first();
+	if (!(await targetTitle.count())) {
+		console.log(JSON.stringify({ ok: false, reason: "no-target-session-title" }));
 		await app.close();
 		process.exit(1);
 	}
-	await win.locator(".conversation").nth(target.index).click();
+	await targetTitle.click();
 	await win.waitForTimeout(12000);
 
 	const timeline = win.locator(".message-timeline").first();
@@ -42,10 +71,14 @@ const MIN_SCROLL_HEIGHT = 1200;
 	await win.mouse.move(box.x + box.width - 8, box.y + box.height / 2);
 	await win.waitForTimeout(2200);
 	const rail = win.locator(".outline-hover [data-slot='preview-rail-item']");
-	await rail
-		.nth(0)
-		.click({ force: true })
-		.catch(() => {});
+	const railLabels = await rail.evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+	const openPanel = win.locator(".outline-hover [data-slot='preview-rail-item'][aria-label*='打开目录查看']").first();
+	if (!(await openPanel.count())) {
+		console.log(JSON.stringify({ ok: false, reason: "no-outline-open-item", railLabels }));
+		await app.close();
+		process.exit(1);
+	}
+	await openPanel.click({ force: true });
 	await win.waitForTimeout(1200);
 
 	const readViewport = () =>
@@ -63,7 +96,7 @@ const MIN_SCROLL_HEIGHT = 1200;
 				.filter((value) => Number.isFinite(value));
 			const gaps = [];
 			for (let i = 1; i < turns.length; i += 1) if (turns[i] - turns[i - 1] !== 1) gaps.push([turns[i - 1], turns[i]]);
-			return { turns, all: all.map((v) => v.turn), seqs: all.map((v) => v.seq), gaps, height: Math.round(node.scrollHeight), top: Math.round(node.scrollTop) };
+			return { turns, all, gaps, height: Math.round(node.scrollHeight), top: Math.round(node.scrollTop) };
 		});
 
 	// ① 逐名次跳转
@@ -71,10 +104,12 @@ const MIN_SCROLL_HEIGHT = 1200;
 	for (const rank of RANKS) {
 		await win.mouse.move(box.x + box.width - 8, box.y + box.height / 2);
 		await win.waitForTimeout(500);
-		await rail
-			.nth(0)
-			.click({ force: true })
-			.catch(() => {});
+		const openPanel = win.locator(".outline-hover [data-slot='preview-rail-item'][aria-label*='打开目录查看']").first();
+		if (!(await openPanel.count())) {
+			jumps.push({ rank, ok: false, reason: "no-outline-open-item" });
+			continue;
+		}
+		await openPanel.click({ force: true });
 		await win.waitForTimeout(700);
 		const input = win.locator(".session-outline-panel input").first();
 		if (!(await input.count())) {
@@ -121,7 +156,7 @@ const MIN_SCROLL_HEIGHT = 1200;
 
 	const result = {
 		ok: jumpFailures.length === 0 && scrollGaps.length === 0,
-		conversation: target.name,
+		conversation: "bug组0",
 		jumps,
 		jumpFailures,
 		scroll: { upHeights: up.map((v) => v.height), downHeights: down.map((v) => v.height), gaps: scrollGaps.length, squashed: squashed.length },

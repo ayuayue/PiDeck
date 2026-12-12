@@ -58,7 +58,7 @@ export type SessionTimelineController = {
 	 */
 	notifyGeometryChange: () => void;
 	/** focusText 是会话内查找给的命中摘要：有它就把落位对准备命中的那句，而不是消息行顶。 */
-	jumpToMessage: (messageId: string, focusText?: string) => void;
+	jumpToMessage: (messageId: string, focusText?: string, jumpRank?: number) => void;
 	scrollToBottom: () => void;
 	/** Receives wheel input from the sibling outline rail without bypassing timeline scroll ownership. */
 	scrollTimelineBy: (deltaY: number) => void;

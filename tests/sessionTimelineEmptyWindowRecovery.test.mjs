@@ -52,7 +52,7 @@ function harness() {
 			},
 		},
 	};
-	const load = createTsSandbox({ stubs, globals: { window: {} } });
+	const load = createTsSandbox({ stubs, globals: { window: {}, performance: globalThis.performance } });
 	const atoms = load("src/renderer/src/atoms/session-atoms.ts");
 	const selectors = load("src/renderer/src/atoms/session-selectors.ts");
 	stubs["../atoms"] = { ...atoms, ...selectors };

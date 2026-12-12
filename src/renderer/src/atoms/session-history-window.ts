@@ -20,26 +20,27 @@ export function messagePayloadBytes(message: ChatMessage): number {
 	}
 	return value;
 }
-/** 保留读者刚请求的一端；仅在保留区间两端都有稳定身份、可重新取页时允许淘汰。 */
-export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer"): { messages: ChatMessage[]; page: Cursor } {
-	let start = 0,
-		end = messages.length;
-	let bytes = messages.reduce((sum, message) => sum + messagePayloadBytes(message), 0);
-	// 裁剪判据按方向分开：
-	// - newer（往下翻）：保留尾部，条数上限是内存闸门，超了就从头裁；
-	// - older（往上翻）：条数**不是**闸门，只受字节预算约束。原因是 older 从尾部裁，
-	//   裁掉的正是读者下方那一段，滑条会当场缩短（用户报的「滑条忽长忽短」就是它）；
-	//   实测 3000 轮真实会话上滚 5 步就从 5506px 掉到 2748px。
-	// older（往上翻）不按字节裁：裁的是读者下方那一段，滑条会当场缩短（「忽长忽短」的根）。
-	const overLimit = () => direction === "newer" && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT || bytes > HISTORY_WINDOW_BYTE_BUDGET);
-	while (end - start > 1 && overLimit()) {
-		if (direction === "older") bytes -= messagePayloadBytes(messages[--end]);
-		else bytes -= messagePayloadBytes(messages[start++]);
+/** 合并前只取紧邻已读边界的一段；另一端保留游标。将批次限制在窗口的四分之一，避免一次冲掉整个视口。 */
+export function adjacentHistory(messages: ChatMessage[], page: Cursor, direction: "older" | "newer") {
+	return boundHistoryWindow(messages, page, direction === "older" ? "newer" : "older", HISTORY_WINDOW_MESSAGE_LIMIT / 4, HISTORY_WINDOW_BYTE_BUDGET);
+}
+/** 从阅读方向往回累积预算，首次超限即停止（超大的单条仍可见）。 */
+export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer", count = HISTORY_WINDOW_MESSAGE_LIMIT, budget = HISTORY_WINDOW_BYTE_BUDGET): { messages: ChatMessage[]; page: Cursor } {
+	const fromHead = direction === "older";
+	let kept = 0,
+		bytes = 0;
+	while (kept < messages.length && kept < count) {
+		const message = messages[fromHead ? kept : messages.length - 1 - kept];
+		bytes += messagePayloadBytes(message);
+		if (kept && bytes > budget) break;
+		kept++;
 	}
-	if (start === 0 && end === messages.length) return { messages, page };
-	const retained = messages.slice(start, end);
+	if (kept === messages.length) return { messages, page };
+	const retained = fromHead ? messages.slice(0, kept) : messages.slice(-kept);
 	const first = entryIdOf(retained[0]),
 		last = entryIdOf(retained.at(-1));
 	if (!first || !last) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
-	return { messages: retained, page: { ...page, ...(start > 0 ? { nextBefore: Math.max(1, page.nextBefore ?? 1), nextBeforeEntryId: first } : {}), ...(end < messages.length ? { nextAfterEntryId: last } : {}) } };
+	const offset = retained[0]?.meta?._piDeckMsgSeq;
+	const previous = typeof offset === "number" ? offset : Math.max(1, page.nextBefore ?? 1);
+	return { messages: retained, page: fromHead ? { ...page, nextAfterEntryId: last, nextAfterRank: undefined } : { ...page, nextBefore: previous || null, nextBeforeEntryId: first } };
 }

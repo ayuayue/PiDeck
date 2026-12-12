@@ -8,4 +8,6 @@ export type SessionTurnPageOptions = {
 	afterRank?: number;
 	/** 按名次取「读到第 N 条为止」的一页（目录跳转），绕过运行时缓存 */
 	beforeRank?: number;
+	/** UI 目录的 0 起用户轮次 rank；转换为活动分支消息边界。 */
+	beforeTurnRank?: number;
 };

@@ -15,7 +15,7 @@ import { shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPol
  * 是「滚动所有权 + 分页 + 跳转」的单一装配点，注入让依赖面在签名上可见，也让模块本身保持无状态可测。
  */
 export interface TimelineHistoryPagingPorts {
-	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number; beforeRank?: number }) => Promise<SessionMessagePage>;
+	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number; beforeRank?: number; beforeTurnRank?: number }) => Promise<SessionMessagePage>;
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
@@ -213,7 +213,6 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				const before = atRank !== undefined ? Math.min(rankCeiling, atRank + pageSize) : diskPage?.nextBefore;
 				// 0 是文件头而不是「还有更早」：放过会发出一次空页请求，界面毫无变化。
 				if (!sessionId || typeof before !== "number" || (before <= 0 && atRank === undefined) || isLoadingMessagePage) {
-					console.log("[loadMore] skip", { sessionId: Boolean(sessionId), before, atRank, loading: isLoadingMessagePage });
 					return;
 				}
 				const browseGeneration = historyBrowseGenerationRef.current;
@@ -235,7 +234,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				// 实测：跳到第 31-33 轮后向上加载，得到 [2,3,4] + [31,32,33]，跳号 4→31。
 				const earliestWindowMessage = messages[0];
 				const earliestWindowEntryId = earliestWindowMessage === undefined ? undefined : typeof earliestWindowMessage.meta?.entryId === "string" && earliestWindowMessage.meta.entryId.length > 0 ? earliestWindowMessage.meta.entryId : earliestWindowMessage.id;
-				const beforeEntryId = earliestWindowEntryId ?? diskPage?.nextBeforeEntryId;
+				const beforeEntryId = diskPage?.nextBeforeEntryId ?? earliestWindowEntryId;
 				// 按名次跳转时**不能**带 beforeEntryId：主进程的运行时缓存会优先按 entryId 解析，
 				// 把名次请求导到窗口附近那一段（实测传 before=1 却回第 32-50 轮）。
 				// 按名次跳转只传 beforeRank：before 会被运行时缓存按窗口理解，beforeEntryId 会被按窗口条解析。
@@ -251,7 +250,6 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 							return;
 						}
 						if (prependMessagePage({ sessionId, before, expectedRevision, page })) {
-							reportPageInserted();
 							reportPageInserted();
 							// 历史消息页最多只开放一个 3 轮 cohort；数据页可能按消息数返回很多轮，
 							// 不能再固定 +10 把 DOM 一次性解锁，剩余已加载数据交给本地扩窗。

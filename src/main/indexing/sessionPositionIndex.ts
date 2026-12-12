@@ -33,13 +33,17 @@ class SessionPositionIndexRegistry {
 	/** 把会话当前的顺序表发布到镜像；缓存命中时重复调用是空操作。 */
 	publish(sessionPath: string, positions: PositionLookup): void {
 		if (this.lastPublished.get(sessionPath) === positions) return;
-		this.indexFor(sessionPath).replaceAll(positions.toEntries());
+		if (this.redisUrl) this.indexFor(sessionPath).replaceAll(positions.toEntries());
+		else if (!this.lastPublished.has(sessionPath) && this.lastPublished.size >= MAX_MIRRORED_SESSIONS) {
+			const oldest = this.lastPublished.keys().next();
+			if (!oldest.done) this.lastPublished.delete(oldest.value);
+		}
 		this.lastPublished.set(sessionPath, positions);
 	}
 
 	/** 镜像里某条目的序号（诊断与跨进程读取用）；没发布过就是 undefined。 */
 	positionOf(sessionPath: string, member: string): number | undefined {
-		return this.bySession.get(sessionPath)?.scoreOf(member);
+		return this.lastPublished.get(sessionPath)?.get(member);
 	}
 
 	summary(): SessionPositionMirrorSummary {
@@ -59,7 +63,7 @@ class SessionPositionIndexRegistry {
 				redis = "connected";
 			}
 		}
-		return { sessions: this.bySession.size, redis, ...(reason ? { reason } : {}), mirroredWrites, mirrorFailures };
+		return { sessions: this.lastPublished.size, redis, ...(reason ? { reason } : {}), mirroredWrites, mirrorFailures };
 	}
 
 	private indexFor(sessionPath: string): OrderedIndex {

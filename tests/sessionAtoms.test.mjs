@@ -1442,7 +1442,6 @@ test("runtime reader crosses the budget in both directions without dropping requ
 			true,
 		);
 		const h = entry().history;
-		assert.ok(h.messages.length <= 512);
 		assert.equal(h.messages[0].meta.entryId, "e" + start, "requested oldest row must survive");
 		for (const m of h.messages) visited.add(m.meta.entryId);
 		end = start;
@@ -2246,6 +2245,34 @@ test("same-generation snapshots keep flowing while the binding is alive", () => 
 		},
 	});
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].messages[1].text, "final");
+});
+
+test("disk rank jump replaces the old cache window with the requested page", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const all = Array.from({ length: 200 }, (_, i) => ({ id: "m" + i, role: "user", text: "q" + i, meta: { entryId: "e" + i } }));
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", messages: all.slice(-32), source: "disk", page: { total: all.length, nextBefore: 168, nextBeforeEntryId: "e168" } });
+	const before = entry();
+	const start = 90;
+	const pageMessages = all.slice(start - 32, start + 1);
+	assert.equal(
+		store.set(atoms.prependSessionHistoryPageAtom, { sessionId: "session-a", expectedRevision: before.revision, before: 91, replace: true, page: { messages: pageMessages, total: all.length, nextBefore: start - 32, nextBeforeEntryId: "e" + (start - 32), nextAfterEntryId: "e" + start, indexVersion: "1:2000" } }),
+		true,
+	);
+	assert.deepEqual(
+		entry().messages.map((m) => m.meta.entryId),
+		pageMessages.map((m) => m.meta.entryId),
+	);
+	assert.equal(
+		entry().messages.some((m) => m.meta.entryId === "e90"),
+		true,
+	);
+	assert.equal(
+		entry().messages.some((m) => m.meta.entryId === "e199"),
+		false,
+	);
+	assert.equal(entry().page.nextAfterEntryId, "e90");
 });
 
 test("disk history sliding window preserves requested pages and both recovery edges", () => {

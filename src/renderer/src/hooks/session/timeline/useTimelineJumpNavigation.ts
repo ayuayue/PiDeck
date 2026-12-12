@@ -27,6 +27,9 @@ export type TimelineJumpRequest = {
 	pageAttempts?: number;
 	/** 精确条目 IPC 持有请求，直至响应提交或失败。 */
 	pageFetching?: boolean;
+	/** 目录第 N 条给出的名次（0 起）。有它就走跳表名次通道，不再依赖 entryId 解析。 */
+	/** 目录中的 0 起名次，交给跳表分页器做绝对定位。 */
+	jumpRank?: number;
 };
 export type TaggedTimelineJumpRequest = { ownerKey: string; value: TimelineJumpRequest };
 
@@ -58,7 +61,7 @@ export interface TimelineJumpNavigationOptions {
 }
 
 export interface TimelineJumpNavigation {
-	jumpToMessage: (messageId: string, focusText?: string) => void;
+	jumpToMessage: (messageId: string, focusText?: string, jumpRank?: number) => void;
 	/** 落位到目标行（定位 + 交给收敛循环），pendingJump effect 与刻度点击共用。 */
 	scrollJumpTargetIntoView: (timeline: HTMLElement, element: HTMLElement) => void;
 	settleJumpTarget: (timeline: HTMLElement, messageId: string, focusText?: string) => void;
@@ -246,7 +249,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 	useEffect(() => cancelJumpSettle, [ownerKey, cancelJumpSettle]);
 
 	const jumpToMessage = useCallback(
-		(messageId: string, focusText?: string) => {
+		(messageId: string, focusText?: string, jumpRank?: number) => {
 			// 大纲里的占位刻度给的是 outline-pending:<entryId>（轮次还没加载、没有投影消息 id）。
 			// 不剥前缀，取页会把 "outline-pending:user-1" 当成 entryId 传给主进程，查不到 → 跳转放弃、视口留在原处。
 			const targetMessageId = isPendingRailItemId(messageId) ? (pendingEntryIdOf(messageId) ?? messageId) : messageId;
@@ -310,7 +313,7 @@ export function useTimelineJumpNavigation(options: TimelineJumpNavigationOptions
 			jumpNonceRef.current += 1;
 			setPendingJump({
 				ownerKey: requestOwnerKey,
-				value: { messageId: targetMessageId, focusText, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
+				value: { messageId: targetMessageId, focusText, jumpRank, expandAttempts: 0, loadAttempts: 0, nonce: jumpNonceRef.current },
 			});
 		},
 		[clearTimelineReveal, combinedMessages, escapeAutoScroll, hasEarlierPages, hasNewerPages, highlightMessage, isSurfaceLoading, ownerKey, requestTimelineReveal, scrollJumpTargetIntoView, settleJumpTarget],

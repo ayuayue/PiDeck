@@ -28,14 +28,16 @@ function parseSessionPageSize(value: unknown): number | undefined {
 	return value;
 }
 
-function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number; beforeRank?: number } | undefined {
+export function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; afterRank?: number; beforeRank?: number; beforeTurnRank?: number } | undefined {
 	if (value === undefined) return undefined;
-	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "afterRank" && key !== "beforeRank")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (!isRecord(value) || Object.keys(value).some((key) => key !== "beforeEntryId" && key !== "includeBeforeEntry" && key !== "afterEntryId" && key !== "afterRank" && key !== "beforeRank" && key !== "beforeTurnRank")) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.beforeEntryId !== undefined && (typeof value.beforeEntryId !== "string" || !value.beforeEntryId.trim() || value.beforeEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterEntryId !== undefined && (typeof value.afterEntryId !== "string" || !value.afterEntryId.trim() || value.afterEntryId.length > 256)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.includeBeforeEntry !== undefined && typeof value.includeBeforeEntry !== "boolean") throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.afterRank !== undefined && (typeof value.afterRank !== "number" || !Number.isInteger(value.afterRank) || value.afterRank < 0)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if (value.beforeRank !== undefined && (typeof value.beforeRank !== "number" || !Number.isInteger(value.beforeRank) || value.beforeRank < 0)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (value.beforeTurnRank !== undefined && (typeof value.beforeTurnRank !== "number" || !Number.isInteger(value.beforeTurnRank) || value.beforeTurnRank < 0)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
+	if (value.beforeRank !== undefined && value.beforeTurnRank !== undefined) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	if ((value.afterEntryId !== undefined || value.afterRank !== undefined) && (value.beforeEntryId !== undefined || value.includeBeforeEntry === true)) throw new Error("INVALID_SESSION_PAGE_OPTIONS");
 	return {
 		...(typeof value.beforeEntryId === "string" ? { beforeEntryId: value.beforeEntryId } : {}),
@@ -43,6 +45,7 @@ function parseSessionPageOptions(value: unknown): { beforeEntryId?: string; incl
 		...(typeof value.afterEntryId === "string" ? { afterEntryId: value.afterEntryId } : {}),
 		...(typeof value.afterRank === "number" ? { afterRank: value.afterRank } : {}),
 		...(typeof value.beforeRank === "number" ? { beforeRank: value.beforeRank } : {}),
+		...(typeof value.beforeTurnRank === "number" ? { beforeTurnRank: value.beforeTurnRank } : {}),
 	};
 }
 
@@ -257,6 +260,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 		const before = parseSessionPageCursor(rawBefore);
 		const pageSize = parseSessionPageSize(rawPageSize);
 		const options = parseSessionPageOptions(rawOptions);
+		if (process.env.PIDECK_E2E === "1") console.info("[rank-trace]", JSON.stringify({ before, pageSize, options }));
 		const entry = sessionCatalog.get(sessionId);
 		// 顺序要求（2026-10 修复）：远端分流必须在 `localSessionFilePath(sessionId)` **之前**——那一步对 ssh locator
 		// 抛稳定码，放在前面会让整个远端分支变成不可达的死代码（重启后打开远端会话读不到历史的真因；运行中会话走
@@ -341,7 +345,7 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 			// 注意：缓存按 transient agentId 键控，必须经 coordinator 把稳定 sessionId
 			// 解析成当前运行时 agentId；解析不到（非活跃/终端绑定）直接走文件路径。
 			// beforeRank：目录按名次取页。运行时缓存按窗口/entryId 解析，会把名次导到窗口附近（实测 before=1 回第 32-50 轮），所以名次请求直接走文件。
-			if ((options?.beforeEntryId || typeof before === "number") && options?.beforeRank === undefined && !options?.includeBeforeEntry && !options?.afterEntryId) {
+			if ((options?.beforeEntryId || typeof before === "number") && options?.beforeRank === undefined && options?.beforeTurnRank === undefined && !options?.includeBeforeEntry && !options?.afterEntryId) {
 				const target = sessionRuntimeCoordinator.getTarget(sessionId);
 				if (target) {
 					const cached = await agentManager
@@ -354,7 +358,14 @@ export function registerSessionMessageReadIpc(deps: SessionMessageReadIpcDeps): 
 					if (cached) return cached;
 				}
 			}
-			page = await agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, options?.beforeEntryId, { projectId: entry.projectId, includeBeforeEntry: options?.includeBeforeEntry, afterEntryId: options?.afterEntryId, afterRank: options?.afterRank, beforeRank: options?.beforeRank });
+			page = await agentManager.readSessionDisplayTurnPage(entry.filePath, sessionId, before, pageSize, options?.beforeEntryId, {
+				projectId: entry.projectId,
+				includeBeforeEntry: options?.includeBeforeEntry,
+				afterEntryId: options?.afterEntryId,
+				afterRank: options?.afterRank,
+				beforeRank: options?.beforeRank,
+				beforeTurnRank: options?.beforeTurnRank,
+			});
 			await backfillHistoricalSessionMetadata(sessionId, page);
 			return page;
 		} catch (error) {

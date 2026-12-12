@@ -755,6 +755,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// 于是向下常常一次都不触发——e2e 实测滚到最底仍停着「读取更新的对话」按钮。
 	// 挂到真正的 scroll 回调上，两条通道都覆盖；离底足够远时只多读一次几何，不预热、不翻页。
 	const newerPrefetchRef = useRef<{ enabled: boolean; hasNewer: boolean; load: () => void }>({ enabled: false, hasNewer: false, load: () => undefined });
+	const readingOlder = useRef(false);
 	const handleTimelineScrollWithNewerPrefetch = useCallback(() => {
 		// 调用计数：e2e 用它区分「没接上 onScroll」和「判据没满足」，别把两件事混成一个红。
 		const counterWindow = window as { __PIDECK_SCROLL_CALLS__?: number };
@@ -762,10 +763,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		handleTimelineScroll();
 		const prefetch = newerPrefetchRef.current;
 		if (!prefetch.enabled || !prefetch.hasNewer) return;
-		// 不按「程序化滚动」设闸：吸底引擎每次贴底都会派发程序化 scroll，按它设闸就等于
-		// 「用户滚到底也不加载」，正好是这次要修的 bug 的翻版。
-		// （曾试过在非跟随时按程序化闸跳过，随后对 session-scroll-anchor 做了因果检验：
-		// 关掉预取后那条用例仍 3 次里 2 次失败，说明它的偏移与本预取无关，闸门没必要。）
+		// 精确跳转引发的 scroll 不是读者向下翻阅。用户输入解除定位后才允许移动窗口。
+		if (readingOlder.current || pendingJumpRef.current || (browsePinFrozenRef.current && !jumpSettleInterruptedRef.current)) return;
 		const node = timelineRef.current;
 		if (!node) return;
 		const distanceToBottom = node.scrollHeight - node.scrollTop - node.clientHeight;
@@ -779,7 +778,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		if (fired) prefetch.load();
 	}, [handleTimelineScroll]);
 	// 每次渲染刷新一次：ref 让回调身份保持稳定（onScroll 换身份会重建监听、丢掉合并中的帧）。
-	newerPrefetchRef.current = { enabled: controllerEnabled && loadMoreError === null, hasNewer: hasNewerPage, load: loadNewerMessages };
+	newerPrefetchRef.current = { enabled: controllerEnabled && loadMoreError === null && !pendingJump, hasNewer: hasNewerPage, load: loadNewerMessages };
 
 	// ── 用户上滚接近顶部时自动加载历史（2026-11 轮次模型）──
 	// 历史扩窗只消费 stick 引擎确认的用户意图。普通 scroll 事件仍由
@@ -787,6 +786,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// ResizeObserver、动画和程序化定位因此不能借 scrollTop 变化触发历史呈现。
 	const setUserScrollIntent = useCallback<SessionTimelineController["setUserScrollIntent"]>(
 		(intent, source) => {
+			if (source === "input" || !isProgrammaticScrollActive(programmaticScrollGuardRef.current, performance.now())) {
+				readingOlder.current = intent === "up";
+			}
 			// 真实滚轮/触摸：用户接管视口，立刻放弃浏览钉并进入 300ms 让路窗口。
 			// 否则「补页 + 用户滚动」同时发生时会互相拉扯，表现为「一滚就乱跳、看不到内容」。
 			if (source === "input") markUserInput();
@@ -1033,7 +1035,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			loadMoreMessages(source);
 		},
 		markProgrammaticScroll,
-		shouldSkipViewportAnchorCorrection: () => !autoScrollRef.current,
+		shouldSkipViewportAnchorCorrection: () => Boolean(pendingJumpRef.current),
 		lockViewport,
 		unlockViewport,
 		pinViewportAfterPrepend,

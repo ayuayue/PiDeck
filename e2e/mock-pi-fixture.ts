@@ -39,7 +39,9 @@ export type SeedSessionFile = {
 	/** 同一项目多个历史文件时显式区分，默认名称保持 mock-pi 的单文件会话约定。 */
 	fileName?: string;
 	/** JSONL 行（header + message entries），格式与 mock-pi.cjs appendSessionMessages 一致 */
-	entries: unknown[];
+	entries?: unknown[];
+	/** 原样复制的私人真实会话，永不提交正文。 */
+	sourceFile?: string;
 };
 
 /** 把 cwd 编码成 pi sessions 目录名（与 mock-pi.cjs encodeSessionDir / SessionScanner.decodeSessionDir 对偶） */
@@ -290,7 +292,12 @@ export const test = base.extend<
 				for (const seedFile of sessionFiles) {
 					const sessionsDir = join(seedFile.projectPath, ".pi", "sessions");
 					mkdirSync(sessionsDir, { recursive: true });
-					writeFileSync(join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl"), seedFile.entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+					const destination = join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl");
+					if (seedFile.sourceFile) {
+						const source = readFileSync(seedFile.sourceFile);
+						writeFileSync(destination, source, { flag: "wx" });
+						expect(readFileSync(destination).equals(source), "real session copy is byte-for-byte identical").toBe(true);
+					} else writeFileSync(destination, seedFile.entries!.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 					writeFileSync(join(seedFile.projectPath, ".pi", "settings.json"), JSON.stringify({ sessionDir: ".pi/sessions" }, null, 2));
 				}
 			}

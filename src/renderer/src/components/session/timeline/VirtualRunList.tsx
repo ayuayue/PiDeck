@@ -200,6 +200,10 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 
 	// 未测量行用「已测高度中位数」估值（改动理由与实测数字见该文件头）。
 	const readEstimate = useRunHeightEstimate(resolvedHeightsRef);
+	// 用户短气泡与回答长行分别取样。混用一个中位数会让所有未测气泡同时被估成整轮回答。
+	const byKind = useRef([new Map<string, number>(), new Map<string, number>()]);
+	const readShort = useRunHeightEstimate(byKind.current[0]);
+	const readLong = useRunHeightEstimate(byKind.current[1]);
 
 	/** 写一条实测高度（按宽度分桶），并同步当前宽度下的解算值。 */
 	const recordHeight = useCallback((id: string, width: number, height: number) => {
@@ -213,7 +217,11 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		}
 		const previous = buckets.get(bucketWidth);
 		if (previous === undefined || Math.abs(previous - height) > 1) buckets.set(bucketWidth, height);
-		if (bucketWidth === widthRef.current) resolvedHeightsRef.current.set(id, height);
+		if (buckets.size > 3) buckets.delete(buckets.keys().next().value!);
+		if (bucketWidth === widthRef.current) {
+			resolvedHeightsRef.current.set(id, height);
+			byKind.current[kindRef.current.get(id) ?? 0].set(id, height);
+		}
 	}, []);
 
 	/** 按当前宽度重建「id -> 高度」快照，未挂载行也跟着换到新宽度的估值。 */
@@ -232,12 +240,28 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		resolvedHeightsRef.current.clear();
 	}, [cacheKey]);
 
+	const kindById = useMemo(() => new Map(entries.map(({ run }) => [getRunId(run), Number(isAgentRun(run))] as const)), [entries, getRunId, isAgentRun]);
+	const kindRef = useRef(kindById);
+	kindRef.current = kindById;
+	useLayoutEffect(() => {
+		for (const id of heightBucketsRef.current.keys())
+			if (!kindById.has(id)) {
+				heightBucketsRef.current.delete(id);
+				resolvedHeightsRef.current.delete(id);
+			}
+		for (const samples of byKind.current) samples.clear();
+		for (const [id, h] of resolvedHeightsRef.current) byKind.current[kindById.get(id) ?? 0].set(id, h);
+	}, [kindById, cacheKey]);
 	const estimateSize = useCallback(
 		(index: number) => {
 			const entry = entriesRef.current[index];
-			return resolveRunHeight(resolvedHeightsRef.current, entry ? getRunIdRef.current(entry.run) : "", readEstimate());
+			if (!entry) return readEstimate();
+			const id = getRunIdRef.current(entry.run);
+			const kind = kindRef.current.get(id) ?? 0;
+			const samples = byKind.current[kind];
+			return resolveRunHeight(resolvedHeightsRef.current, id, samples.size ? (kind ? readLong() : readShort()) : kind ? readEstimate() : 96);
 		},
-		[readEstimate],
+		[readEstimate, readShort, readLong],
 	);
 	// TanStack 按回调身份缓存测量结果，不读取可变 ref 内容。
 	// 键顺序变化时才更新回调，包含条数相同的换页。

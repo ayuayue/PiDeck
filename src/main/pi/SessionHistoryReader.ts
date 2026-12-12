@@ -118,7 +118,7 @@ export type SessionDisplayIndex = {
 	entries: Map<string, SessionDisplayEntry>;
 	/** 活动分支（含 compaction 等非消息条目）：从最后 entry 沿 parentId 回溯 */
 	activeBranch: SessionDisplayEntry[];
-	/** 活动分支中的消息条目（分页/轮次计算用，派生自 activeBranch） */
+	activeMessageList?: SkipListIndex;
 	activeMessageEntries: SessionDisplayEntry[];
 	activeMessagePositionById: PositionLookup;
 	/** 活动分支模型与思考档位；与索引一起生成，避免历史页读取后再次扫描摘要 */
@@ -890,7 +890,7 @@ export class SessionHistoryReader {
 		for (const entry of inherited) entries.set(entry.id, entry);
 		for (const entry of own.entries.values()) entries.set(entry.id, entry);
 		const activeBranch = [...inherited, ...own.activeBranch];
-		const { activeMessageEntries, activeMessagePositionById } = indexActiveMessages(activeBranch);
+		const windowIndex = indexActiveMessages(activeBranch);
 		return {
 			hostPath: own.hostPath,
 			size: version.size,
@@ -898,8 +898,7 @@ export class SessionHistoryReader {
 			hasCompaction: activeBranch.some((entry) => entry.type === "compaction"),
 			entries,
 			activeBranch,
-			activeMessageEntries,
-			activeMessagePositionById,
+			...windowIndex,
 			metadata: deriveSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline: own.endsWithNewline,
@@ -1044,7 +1043,7 @@ export class SessionHistoryReader {
 
 	/** 由分支 + 全量条目表组装最终索引（消息条目派生 + 压缩标记）。 */
 	private finishIndex(hostPath: string, version: { size: number; mtimeMs: number }, entries: Map<string, SessionDisplayEntry>, activeBranch: SessionDisplayEntry[], endsWithNewline: boolean): SessionDisplayIndex {
-		const { activeMessageEntries, activeMessagePositionById } = indexActiveMessages(activeBranch);
+		const windowIndex = indexActiveMessages(activeBranch);
 		return {
 			hostPath,
 			size: version.size,
@@ -1054,8 +1053,7 @@ export class SessionHistoryReader {
 			hasCompaction: activeBranch.some((entry) => entry.type === "compaction"),
 			entries,
 			activeBranch,
-			activeMessageEntries,
-			activeMessagePositionById,
+			...windowIndex,
 			metadata: deriveSessionHistoryMetadata(activeBranch),
 			contextEdits: collectSessionContextEdits(activeBranch),
 			endsWithNewline,

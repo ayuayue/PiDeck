@@ -18,7 +18,7 @@ export interface JumpPageFetchPorts {
 	sessionId: string | undefined;
 	revision: number | undefined;
 	isRequestCurrent: (request: TaggedTimelineJumpRequest) => boolean;
-	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }) => Promise<SessionMessagePage>;
+	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string; beforeRank?: number; beforeTurnRank?: number }) => Promise<SessionMessagePage>;
 	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage; replace?: boolean }) => boolean;
 	setPendingJump: Dispatch<SetStateAction<TaggedTimelineJumpRequest | undefined>>;
 	/** 取页失败要能在界面上看见并重试；静默吞掉就等于「点了没反应」。 */
@@ -33,12 +33,16 @@ export function useJumpPageFetch(ports: JumpPageFetchPorts) {
 		// 导致精确条目响应被拒，使阅读位置偏到无关轮次。
 		if (pendingJump.value.pageFetching) return true;
 		if (pendingJump.value.pageFetched || targetInLoadedData) return false;
-		const plan = planJumpPageRequest({
-			entryId: jumpEntryIdOf(pendingJump.value.messageId),
-			pageFetched: false,
-			pageAttempts: pendingJump.value.pageAttempts ?? 0,
-			expandAttempts: pendingJump.value.expandAttempts,
-		});
+		const jumpRank = pendingJump.value.jumpRank;
+		const plan =
+			jumpRank === undefined
+				? planJumpPageRequest({
+						entryId: jumpEntryIdOf(pendingJump.value.messageId),
+						pageFetched: false,
+						pageAttempts: pendingJump.value.pageAttempts ?? 0,
+						expandAttempts: pendingJump.value.expandAttempts,
+					})
+				: { kind: "fetch-page" as const, beforeEntryId: jumpEntryIdOf(pendingJump.value.messageId) };
 		if (plan.kind !== "fetch-page") return false;
 		const request = {
 			ownerKey: pendingJump.ownerKey,
@@ -51,16 +55,15 @@ export function useJumpPageFetch(ports: JumpPageFetchPorts) {
 			},
 		};
 		setPendingJump(request);
-		void readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: plan.beforeEntryId, includeBeforeEntry: true })
+		const pageRequest = { before: jumpRank === undefined ? undefined : jumpRank + 1, pageSize: JUMP_PAGE_TURN_SIZE, options: { beforeEntryId: plan.beforeEntryId, includeBeforeEntry: true, ...(jumpRank === undefined ? {} : { beforeTurnRank: jumpRank }) } };
+		void readRecordMessagePage(sessionId, pageRequest.before, pageRequest.pageSize, pageRequest.options)
 			.then((page) => {
 				if (!isRequestCurrent(request)) return;
 				const applied = prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, before: undefined, page, replace: true });
 				if (applied) return;
-				// 被拒（翻页期间缓存被写、revision 被抬高）：这一页没落地，允许下一次 effect 再取。
 				setPendingJump((current) => (current === request ? { ...current, value: { ...current.value, pageFetched: false, pageFetching: false, nonce: current.value.nonce + 1 } } : current));
 			})
 			.catch((error: unknown) => {
-				// 失败必须可见：吞掉错误时用户点目录毫无反应（2026-12 真机「跳转不过去」）。
 				onFetchError?.(error instanceof Error ? error.message : String(error));
 				setPendingJump((current) => (current === request ? { ...current, value: { ...current.value, pageFetched: false, pageFetching: false, nonce: current.value.nonce + 1 } } : current));
 			})

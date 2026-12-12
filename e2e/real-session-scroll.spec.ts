@@ -12,29 +12,45 @@ import { makeSeedProject } from "./open-session";
  *  3) 一滚动界面乱跳、轮次不连续。
  */
 const project = makeSeedProject("real-session");
+const sourceFile = process.env.PIDECK_REAL_SESSION_FILE;
 const file = path.join(__dirname, "fixtures", "real-session.jsonl");
-const entries: unknown[] = [
-	{ type: "session", version: 3, id: "header", parentId: null, name: "real session", cwd: project.path, timestamp: "2026-11-27T02:00:00.000Z" },
-	...fs
-		.readFileSync(file, "utf8")
-		.split(/\r?\n/)
-		.filter(Boolean)
-		.map((line) => JSON.parse(line) as unknown),
-];
+const entries: unknown[] = sourceFile
+	? []
+	: [
+			{ type: "session", version: 3, id: "header", parentId: null, name: "real session", cwd: project.path, timestamp: "2026-11-27T02:00:00.000Z" },
+			...fs
+				.readFileSync(file, "utf8")
+				.split(/\r?\n/)
+				.filter(Boolean)
+				.map((line) => JSON.parse(line) as unknown),
+		];
 
-test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", standbyRuntimeEnabled: false } });
+test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries, sourceFile }], seedSettings: { sessionTabOpenMode: "permanent", standbyRuntimeEnabled: false } });
 
-test("真实 3000 轮：贴底不加载、滑动条长度稳定、上下滚动不跳", async ({ window }) => {
+test("真实会话：贴底不加载、滑动条长度稳定、上下滚动不跳", async ({ window, app }) => {
 	test.setTimeout(600_000);
+	const main = await app.browserWindow(window);
+	await main.evaluate((win) => win.hide());
+	const capture = async (name: string) => {
+		const bytes = await main.evaluate(async (win) => (await win.webContents.capturePage(undefined, { stayHidden: true })).toPNG().toString("base64"));
+		expect(bytes.length).toBeGreaterThan(500);
+		fs.writeFileSync(test.info().outputPath(name + ".png"), Buffer.from(bytes, "base64"));
+	};
 	await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 120_000 });
 	await window.getByRole("tab", { name: "项目", exact: true }).click();
 	const projectRow = window.locator(".conversation", { hasText: project.name }).first();
 	await expect(projectRow).toBeVisible({ timeout: 30_000 });
-	const sessionButton = window.getByRole("button", { name: /^real session/ }).first();
+	const sessionButton = sourceFile
+		? window
+				.getByRole("button")
+				.filter({ has: window.locator("strong"), hasNotText: project.name })
+				.last()
+		: window.getByRole("button", { name: /^real session/ }).first();
 	if (!(await sessionButton.isVisible().catch(() => false))) await projectRow.click();
-	await sessionButton.click();
+	await sessionButton.evaluate((el: HTMLElement) => el.click());
 	const timeline = window.locator(".message-timeline").first();
 	await expect(timeline).toBeVisible({ timeout: 120_000 });
+	await expect(timeline.locator("article.user-turn").last()).toBeAttached({ timeout: 60_000 });
 	const opened = Date.now();
 
 	// 记录每次 scrollHeight 变化（滑动条长度的变化源）
@@ -70,7 +86,7 @@ test("真实 3000 轮：贴底不加载、滑动条长度稳定、上下滚动�
 	});
 	const spinner = await window.locator("text=加载中").count();
 	console.log("[real] idle before=" + JSON.stringify(beforeIdle) + " after=" + JSON.stringify(afterIdle) + " heights=" + loaders.heights + " loaders=" + loaders.loaders + " spinner=" + spinner);
-	await window.screenshot({ path: "test-results/real/at-bottom.png" });
+	await capture("at-bottom");
 
 	expect(Math.abs(afterIdle.top - afterIdle.max), "贴底时滑动条必须真的在底部").toBeLessThanOrEqual(4);
 	expect(Math.abs(afterIdle.h - beforeIdle.h), "贴底静置 4 秒，内容高度不该变（滑条长度乱变的根源）").toBeLessThanOrEqual(8);
@@ -78,6 +94,7 @@ test("真实 3000 轮：贴底不加载、滑动条长度稳定、上下滚动�
 
 	// 2) 从底往上滚 25 步：轮次行必须连续覆盖视口（无大空白），且高度不反复抖动
 	const worstBlanks: number[] = [];
+	const originalTail = Number(await timeline.locator("article.user-turn").last().getAttribute("data-turn-index"));
 	const heights: number[] = [];
 	for (let i = 0; i < 25; i += 1) {
 		const scan = await timeline.evaluate((node) => {
@@ -93,8 +110,15 @@ test("真实 3000 轮：贴底不加载、滑动条长度稳定、上下滚动�
 				cursor = Math.max(cursor, b.bottom);
 			}
 			if (cursor < view.bottom) worst = Math.max(worst, Math.round(view.bottom - cursor));
-			return { worst, h: Math.round(node.scrollHeight) };
+			return {
+				worst,
+				h: Math.round(node.scrollHeight),
+				top: Math.round(node.scrollTop),
+				ids: Array.from(node.querySelectorAll("article.user-turn"), (x) => x.getAttribute("data-turn-index")),
+				heights: Array.from(node.querySelectorAll("[data-virtual-run-id],[data-solid-run-id]"), (x) => Math.round(x.getBoundingClientRect().height)),
+			};
 		});
+		console.log("geometry", i, JSON.stringify(scan));
 		worstBlanks.push(scan.worst);
 		heights.push(scan.h);
 		await timeline.evaluate((node) => {
@@ -104,15 +128,40 @@ test("真实 3000 轮：贴底不加载、滑动条长度稳定、上下滚动�
 		await window.waitForTimeout(500);
 	}
 	console.log("[real] up25 blanks=" + JSON.stringify(worstBlanks) + " heights=" + JSON.stringify(heights));
-	await window.screenshot({ path: "test-results/real/after-up-25.png" });
+	await capture("after-up-25");
+	const tail = Number(await timeline.locator("article.user-turn").last().getAttribute("data-turn-index"));
+	expect(tail).toBeLessThan(originalTail);
+	let returned = false;
+	for (let i = 0; i < 60; i++) {
+		const view = await timeline.evaluate((node) => {
+			const box = node.getBoundingClientRect();
+			const turns = Array.from(node.querySelectorAll("article.user-turn"))
+				.filter((el) => {
+					const r = el.getBoundingClientRect();
+					return r.bottom > box.top && r.top < box.bottom;
+				})
+				.map((el) => Number(el.getAttribute("data-turn-index")));
+			const bottom = node.scrollHeight - node.scrollTop - node.clientHeight < 4;
+			const latest = Number(Array.from(node.querySelectorAll("article.user-turn")).at(-1)?.getAttribute("data-turn-index"));
+			node.dispatchEvent(new WheelEvent("wheel", { deltaY: 600, bubbles: true }));
+			node.scrollTop += 600;
+			return { turns, latest, bottom, height: node.scrollHeight };
+		});
+		expect(view.height).toBeGreaterThanOrEqual(1200);
+		expect(view.turns.every((v, j, a) => !j || v === a[j - 1] + 1)).toBe(true);
+		if (view.latest === originalTail && view.bottom) {
+			returned = true;
+			break;
+		}
+		if (i % 5 === 0) console.log("down", i, JSON.stringify(view));
+		await window.waitForTimeout(350);
+	}
+	expect(returned, "反向滚动必须能返回末轮 " + originalTail).toBe(true);
+	await capture("after-return");
 
 	const worstBlank = Math.max(...worstBlanks);
 	expect(worstBlank, "向上滚动时视口内不许出现大片空白（轮次断档）").toBeLessThanOrEqual(150);
-	// 高度只该在补页时单调增长，不该来回跳
-	let drops = 0;
-	// 只把「明显变短」算作抖动：页面测量本身有几十像素的波动（虚拟列表重排），
-	// 那不是用户看到的「滑条忽长忽短」；整段掉一半才是。
-	for (let i = 1; i < heights.length; i += 1) if (heights[i] < heights[i - 1] - 400) drops += 1;
-	expect(drops, "滚动过程中内容高度不该变小（那正是滑条忽长忽短的表现）").toBeLessThanOrEqual(2);
+	// 有界滑窗会淘汰远端正文，滚动总高度随窗口平移。贴底静置高度已在上面单独验收。
+	expect(Math.min(...heights), "滑窗不能塌缩为空白").toBeGreaterThanOrEqual(1200);
 	console.log("[real] open_ms=" + (Date.now() - opened));
 });

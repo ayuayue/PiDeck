@@ -44,53 +44,10 @@ export function SessionSurfaceStage(props: {
 	// mergeOutlineRailItems，也不再读 outlineItems atom —— 否则「状态栏 N 轮」与「导轨条数」
 	// 会在两个组件里各算一遍，输入快照不同就会再次出现「78 轮 / 79 条」。
 	// 由同一控制器处理双向精确条目读取，导轨仅解析目标身份。
-	/** 名次很小时把时间线置顶：翻页后容器位置未必跟着走，直接置顶最稳。 */
-	const timelineTop = useCallback(() => {
-		const node = sessionTimeline.timelineRef.current ?? document.querySelector<HTMLElement>(".message-timeline");
-		if (!node) return;
-		// 先发一次滚轮让引擎解除贴底/锚定，再置顶：只改 scrollTop 会被锚点校正拉回。
-		node.dispatchEvent(new WheelEvent("wheel", { deltaY: -1e6, bubbles: true }));
-		node.scrollTop = 0;
-	}, [sessionTimeline.timelineRef]);
 	const pendingRailJump = useCallback(
 		(id: string, rank?: number) => {
 			const target = isPendingRailItemId(id) ? pendingEntryIdOf(id) : id;
-			// 目录里的数字跳转：目标可能远在窗口外（第 1 轮与当前第 300 轮之间隔几百页）。
-			// 逐页逼近要补上百页，直接按跳表名次取一页，再落位到目标消息。
-			if (target && rank === undefined) {
-				sessionTimeline.jumpToMessage(target);
-				return;
-			}
-			if (rank !== undefined) {
-				// 先按名次把那段取回来，落位要等这一页渲染完：同一帧里调 jumpToMessage，
-				// 目标节点还没挂上，会静默放弃（实测跳第 1 条时视口纹丝不动）。
-				sessionTimeline.jumpToRank(rank);
-				// 名次很小 = 目标就是会话开头：翻页落地后置顶即可，不必再按 id 找节点
-				// （节点可能还没挂上，jumpToMessage 会放弃，视口留在原处）。
-				if (rank <= 1) {
-					// 贴底/锚定会把 scrollTop 拉回：先解除跟随态，再置顶。
-					setTimeout(timelineTop, 900);
-					setTimeout(timelineTop, 1800);
-					return;
-				}
-				if (target) {
-					let tries = 0;
-					const tick = () => {
-						tries += 1;
-						if (document.querySelector(`[data-message-id="${CSS.escape(target)}"]`) || tries > 20) {
-							sessionTimeline.jumpToMessage(target);
-							// 目标在最前面时（名次很小），视口应落到顶部：翻页后容器位置未必跟着走，
-							// 直接置顶最稳（页首就是会话开头，不存在再往上补的可能）。
-							if (rank <= 1) timelineTop();
-							return;
-						}
-						setTimeout(tick, 150);
-					};
-					setTimeout(tick, 150);
-				}
-				return;
-			}
-			if (target) sessionTimeline.jumpToMessage(target);
+			if (target) sessionTimeline.jumpToMessage(target, undefined, rank);
 		},
 		[sessionTimeline],
 	);

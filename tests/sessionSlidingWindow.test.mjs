@@ -39,7 +39,8 @@ async function traverse(path, t) {
 		page = await host.readSessionDisplayTurnPage(path, "test", before, 32, anchor);
 		assert.ok(page.nextBefore === null || page.nextBefore < before, "older cursor strictly advances");
 		reversePages.push(ids(page.messages));
-		const merged = [...page.messages, ...window.messages.filter((m) => !new Set(ids(page.messages)).has(m.meta.entryId))];
+		const loadedIds = new Set(ids(page.messages));
+		const merged = [...page.messages, ...window.messages.filter((m) => !loadedIds.has(m.meta?.entryId ?? m.id))];
 		window = boundHistoryWindow(merged, { ...page, nextAfterEntryId: window.page.nextAfterEntryId }, "older");
 		if (window.messages.length < merged.length) evictions++;
 		check();

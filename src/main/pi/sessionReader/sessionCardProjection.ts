@@ -242,6 +242,7 @@ export class SessionCardProjector {
 			timestamp: lastCompaction.timestamp ? Date.parse(lastCompaction.timestamp) : Date.now(),
 			meta: {
 				type: "compaction",
+				entryId: lastCompaction.id,
 				tokensBefore: lastCompaction.tokensBefore,
 				...(compactions.length > 0 ? { compactionCount: compactions.length } : {}),
 			},
