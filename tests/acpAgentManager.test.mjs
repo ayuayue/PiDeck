@@ -132,7 +132,8 @@ function harness(t, cliOptions, depsExtra = {}) {
 const TOOL = { id: "gemini", name: "Gemini CLI", command: "gemini", args: ["--experimental-acp"], enabled: true };
 
 test("手动压缩通过 ACP session/prompt 执行 CLI 原生 /compact", async (t) => {
-	const { manager, createAgent, lastProc } = harness(t, {
+	const { mergeAgentRuntimeState } = loadTsCommonJs("src/renderer/src/utils/agentRuntimeState.ts");
+	const { manager, events, createAgent, lastProc } = harness(t, {
 		handler: (frame) => {
 			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
 			if (frame.method === "session/new") return { sessionId: "sess-compact" };
@@ -147,7 +148,16 @@ test("手动压缩通过 ACP session/prompt 执行 CLI 原生 /compact", async (
 	assert.equal(prompt.params.sessionId, "sess-compact");
 	assert.deepEqual(prompt.params.prompt, [{ type: "text", text: "/compact keep recent decisions" }]);
 	const state = await manager.getRuntimeState(tab.id);
-	assert.equal(state.isCompacting, undefined, "compacting state is cleared after command settlement");
+	assert.equal(state.isCompacting, false, "compacting state must explicitly emit false after command settlement");
+	let merged;
+	let sawCompacting = false;
+	for (const entry of events.runtimeStates) {
+		if (entry.agentId !== tab.id) continue;
+		merged = mergeAgentRuntimeState(merged, entry.state);
+		if (merged.isCompacting === true) sawCompacting = true;
+	}
+	assert.equal(sawCompacting, true, "compacting flag is emitted as true while compact runs");
+	assert.equal(merged?.isCompacting, false, "renderer shallow merge must clear isCompacting after compact settles");
 });
 
 test("总开关运行时判定:关闭时拒绝 spawn,打开后同一实例立即可用(不必重启应用)", async (t) => {

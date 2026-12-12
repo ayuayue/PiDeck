@@ -206,7 +206,9 @@ export function buildAgentRuntimeState(runtime: AcpAgentRuntime): AgentRuntimeSt
 	return {
 		isStreaming: runtime.turnActive,
 		isTurnActive: runtime.turnActive,
-		...(runtime.isCompacting ? { isCompacting: true } : {}),
+		// 必须显式下发 false：渲染层 mergeAgentRuntimeState 是浅合并，省略该键会让
+		// 压缩结束后的 isCompacting=true 永久残留（导致「正在压缩」不消失且后续轮次失去流式态）。
+		isCompacting: runtime.isCompacting === true,
 		// 工具名作展示模型位：让底栏显示当前 CLI（如 "Gemini CLI"）。
 		modelName: runtime.tool.name,
 		provider: "acp",
