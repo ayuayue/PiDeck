@@ -571,7 +571,7 @@ export function TerminalDock(props: {
 												<span
 													role="button"
 													tabIndex={0}
-													className="ml-1 inline-flex items-center gap-0.5 rounded px-1 text-micro text-muted-foreground underline-offset-2 hover:bg-accent hover:text-foreground hover:underline focus-visible:ring-1 focus-visible:ring-ring"
+													className="ml-1 inline-flex items-center gap-0.5 rounded px-1 text-micro text-muted-foreground underline-offset-2 transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground hover:underline active:scale-[0.98] focus-visible:ring-1 focus-visible:ring-ring"
 													title={t("terminal.reopenTitle")}
 													onClick={(event) => {
 														event.stopPropagation();

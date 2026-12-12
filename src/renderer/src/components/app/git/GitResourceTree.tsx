@@ -161,7 +161,7 @@ function renderChangeDirRow(dir: string, label: string, dirResources: GitResourc
 	return (
 		<div
 			key={dir || "root"}
-			className="group/dir flex h-7 cursor-pointer items-center gap-1.5 rounded-sm pr-2 text-body select-none transition-[background-color,border-color,box-shadow] duration-base hover:bg-muted focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none"
+			className="group/dir flex h-7 cursor-pointer items-center gap-1.5 rounded-sm pr-2 text-body select-none transition-[background-color,border-color,box-shadow,transform] duration-base ease-out-quint hover:bg-muted active:scale-[0.998] focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none"
 			style={{ paddingLeft: CHANGE_ROW_BASE_PADDING + depth * CHANGE_TREE_INDENT_PX }}
 			/* 折叠是目录展开的唯一入口，键盘必须可达（GitGraph 行同款 inset 焦点环） */
 			role="button"
@@ -177,7 +177,7 @@ function renderChangeDirRow(dir: string, label: string, dirResources: GitResourc
 		>
 			{/* twistie 槽宽 16px + 3px 视觉偏移：与文件抽屉的目录行同一列 */}
 			<span aria-hidden="true" className="inline-flex h-full w-4 shrink-0 translate-x-[3px] items-center justify-center">
-				<ChevronDown size={14} strokeWidth={2} className={`shrink-0 text-text-tertiary transition-transform duration-fast${ctx.collapsedDirs.has(dir) ? " -rotate-90" : " rotate-0"}`} />
+				<ChevronDown size={14} strokeWidth={2} className={`shrink-0 text-text-tertiary transition-transform duration-fast ease-out-quint${ctx.collapsedDirs.has(dir) ? " -rotate-90" : " rotate-0"}`} />
 			</span>
 			<span className="min-w-0 flex-1 truncate font-normal text-[var(--git-panel-fg)]" title={dir || "/"}>
 				{label}

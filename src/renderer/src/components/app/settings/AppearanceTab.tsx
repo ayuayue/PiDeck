@@ -532,7 +532,10 @@ const AppearanceStylePicker = memo(function AppearanceStylePicker(props: { value
 						aria-checked={selected}
 						title={t(preset.descKey)}
 						onClick={() => onPick(preset.id)}
-						className={cn("group relative flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors duration-fast", selected ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-border-subtle bg-bg-panel hover:border-border-default")}
+						className={cn(
+							"group relative flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99]",
+							selected ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-border-subtle bg-bg-panel hover:border-border-default",
+						)}
 					>
 						<span className={cn("flex h-12 w-full flex-col justify-center gap-1 overflow-hidden border border-border-subtle bg-bg-page px-2", isTerminal ? "rounded-none" : "rounded-sm")} aria-hidden="true">
 							{isTerminal ? (
@@ -585,7 +588,10 @@ const AppearancePalettePicker = memo(function AppearancePalettePicker(props: { v
 						aria-checked={selected}
 						title={t(preset.descKey)}
 						onClick={() => onPick(preset.id)}
-						className={cn("group relative flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-colors duration-fast", selected ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-border-subtle bg-bg-panel hover:border-border-default")}
+						className={cn(
+							"group relative flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99]",
+							selected ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-border-subtle bg-bg-panel hover:border-border-default",
+						)}
 					>
 						{/* 色板迷你预览：左=侧栏，右=应用区（边框线/主色/面板块） */}
 						<span className="flex h-10 w-full overflow-hidden rounded-sm border border-border-subtle" style={{ background: surface.background }} aria-hidden="true">
