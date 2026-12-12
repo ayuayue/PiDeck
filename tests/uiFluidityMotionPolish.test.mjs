@@ -153,3 +153,29 @@ test("第二波 BulkSelectionBar / AgentMarketCategoryChips / TableRow / Workben
 	);
 	assert.match(workbenchHtml, /animate-pideck-drawer-switch/);
 });
+
+test("PromptSuggestions 运行时渲染五次缓出弹入与候选条目微反馈过渡", () => {
+	const load = createTsSandbox({
+		stubs: {
+			"../../i18n": { t: (key) => key },
+			"../../hooks/useMenuFocusReturn": { useMenuFocusReturn: () => () => undefined },
+			"../ui-shadcn/button": { Button: (props) => React.createElement("button", props, props.children) },
+			"../ui-shadcn/dropdown-menu": {},
+		},
+	});
+
+	const { PromptSuggestions } = load("src/renderer/src/components/session/ComposerOverlayComponents.tsx");
+	const html = renderToStaticMarkup(
+		React.createElement(PromptSuggestions, {
+			prompt: "/re",
+			items: [{ key: "1", value: "/reload", label: "/reload", description: "reload" }],
+			selectedIndex: 0,
+			onSelectedIndexChange: () => undefined,
+			onClose: () => undefined,
+			onPick: () => undefined,
+		}),
+	);
+	assert.match(html, /zoom-in-95/);
+	assert.match(html, /ease-out-quint/);
+	assert.match(html, /active:scale-\[0\.995\]/);
+});
