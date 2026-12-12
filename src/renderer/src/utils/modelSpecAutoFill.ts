@@ -135,6 +135,28 @@ export function applyModelPatches(model: ModelItem, updates: Array<[string, unkn
 
 export type ModelSpecLookup = (providerName: string, modelId: string, modelName?: string) => Promise<ModelSpec | null>;
 
+/** Renderer IPC has a per-model lookup contract today; cap fan-out while retaining result order. */
+const MODEL_SPEC_LOOKUP_CONCURRENCY = 8;
+
+async function lookupModelSpecs(entries: readonly { providerName: string; model: ModelItem }[], lookup: ModelSpecLookup): Promise<Array<ModelSpec | null>> {
+	const results: Array<ModelSpec | null> = Array.from({ length: entries.length }, () => null);
+	let next = 0;
+	const worker = async () => {
+		while (next < entries.length) {
+			const index = next++;
+			const { providerName, model } = entries[index];
+			if (!model.id) continue;
+			try {
+				results[index] = await lookup(providerName, model.id, model.name);
+			} catch {
+				// A broken lookup for one row must not abort saving the other model specs.
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(MODEL_SPEC_LOOKUP_CONCURRENCY, entries.length) }, () => worker()));
+	return results;
+}
+
 /**
  * 批量补全整个 ModelsFile：空字段才填，未命中时仅补默认思考开放（reasoning/map），
  * 其余容量/模态字段不猜。
@@ -147,8 +169,8 @@ export async function collectModelSpecPatches(models: ModelsFile, lookup: ModelS
 		providers[providerName] = { ...provider, models: [...provider.models] };
 	}
 	let filledCount = 0;
-	const entries = Object.entries(models.providers).flatMap(([providerName, provider]) => provider.models.map((model, index) => ({ providerName, provider, model, index })));
-	const results = await Promise.all(entries.map(({ providerName, model }) => (model.id ? lookup(providerName, model.id, model.name).catch(() => null) : Promise.resolve(null))));
+	const entries = Object.entries(models.providers).flatMap(([providerName, provider]) => provider.models.map((model, index) => ({ providerName, model, index })));
+	const results = await lookupModelSpecs(entries, lookup);
 	for (let i = 0; i < entries.length; i++) {
 		const { providerName, model, index } = entries[i];
 		if (!model.id) continue;

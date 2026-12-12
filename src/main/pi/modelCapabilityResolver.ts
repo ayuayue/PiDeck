@@ -1,5 +1,5 @@
 import type { ModelSpec } from "../../shared/types/modelSpecs";
-import { findModelCapabilityMatch, modelCapabilityMatchToSpec, plausibleContextWindow, plausibleMaxTokens, type ModelCapabilityCandidate, type ModelCapabilityLookupInput } from "./modelCapabilityMatch";
+import { findModelCapabilityMatch, findModelCapabilityMatchPrepared, modelCapabilityMatchToSpec, plausibleContextWindow, plausibleMaxTokens, prepareModelCapabilityCandidates, type ModelCapabilityCandidate, type ModelCapabilityLookupInput, type PreparedModelCapabilityCandidates } from "./modelCapabilityMatch";
 import { getPiAiCatalogEntries, piAiCatalogEntryType, type PiAiCatalogIndex } from "./piAiBuiltinCatalog";
 
 function asInput(values: readonly string[] | undefined): Array<"text" | "image"> | undefined {
@@ -54,7 +54,20 @@ function piAiCandidates(index: PiAiCatalogIndex): ModelCapabilityCandidate[] {
  * 自己的实报值，属于第一手信息）；目录落后于 pi 的问题交给「模型目录更新」功能解决，
  * 不靠读取解析后视图兜。
  */
-export function resolveModelSpecFromCatalogs(input: ModelCapabilityLookupInput, index: PiAiCatalogIndex): ModelSpec | null {
+const preparedByCatalog = new WeakMap<PiAiCatalogIndex, PreparedModelCapabilityCandidates>();
+
+/** Uncached reference path retained for benchmarks and differential testing. */
+export function resolveModelSpecFromCatalogsUncached(input: ModelCapabilityLookupInput, index: PiAiCatalogIndex): ModelSpec | null {
 	const match = findModelCapabilityMatch(input, piAiCandidates(index));
+	return match ? modelCapabilityMatchToSpec(match) : null;
+}
+
+export function resolveModelSpecFromCatalogs(input: ModelCapabilityLookupInput, index: PiAiCatalogIndex): ModelSpec | null {
+	let prepared = preparedByCatalog.get(index);
+	if (!prepared) {
+		prepared = prepareModelCapabilityCandidates(piAiCandidates(index));
+		preparedByCatalog.set(index, prepared);
+	}
+	const match = findModelCapabilityMatchPrepared(input, prepared);
 	return match ? modelCapabilityMatchToSpec(match) : null;
 }
