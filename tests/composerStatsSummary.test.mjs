@@ -7,17 +7,20 @@ const { composerSummaryCandidates, fitComposerSummary } = loadTsCommonJs("src/re
 });
 const metrics = (...ids) => ids.map((metric) => ({ metric, text: metric }));
 
-test("summary selects turns, measured duration and only one enabled speed", () => {
+test("summary keeps every enabled metric eligible in its original priority order", () => {
 	const all = metrics("tokens", "ttft", "cacheHit", "turns", "replyDuration", "tps", "sessionTps", "cost");
 	assert.deepEqual(
 		Array.from(composerSummaryCandidates(all), (part) => part.metric),
-		["turns", "replyDuration", "tps"],
+		["tokens", "ttft", "cacheHit", "turns", "replyDuration", "tps", "sessionTps", "cost"],
 	);
 	assert.deepEqual(
 		Array.from(composerSummaryCandidates(metrics("turns", "llmDuration", "toolDuration", "sessionTps")), (part) => part.metric),
-		["turns", "llmDuration", "sessionTps"],
+		["turns", "llmDuration", "toolDuration", "sessionTps"],
 	);
-	assert.deepEqual(Array.from(composerSummaryCandidates(metrics("ttft", "tokens"))), []);
+	assert.deepEqual(
+		Array.from(composerSummaryCandidates(metrics("ttft", "tokens")), (part) => part.metric),
+		["ttft", "tokens"],
+	);
 	assert.deepEqual(
 		all.map((part) => part.metric),
 		["tokens", "ttft", "cacheHit", "turns", "replyDuration", "tps", "sessionTps", "cost"],
@@ -25,9 +28,10 @@ test("summary selects turns, measured duration and only one enabled speed", () =
 	);
 });
 
-test("summary fits whole labels by priority without truncation, scroll or preference writes", () => {
+test("summary fits as many whole labels as possible by priority", () => {
 	assert.deepEqual(Array.from(fitComposerSummary([36, 90, 110], 264)), [0, 1, 2]);
-	assert.deepEqual(Array.from(fitComposerSummary([36, 90, 110], 180)), [0, 1]);
+	assert.deepEqual(Array.from(fitComposerSummary([36, 90, 110, 40], 320)), [0, 1, 2, 3]);
+	assert.deepEqual(Array.from(fitComposerSummary([36, 90, 110], 140)), [0, 1]);
 	assert.deepEqual(Array.from(fitComposerSummary([36, 90, 110], 100)), [0]);
 	assert.deepEqual(Array.from(fitComposerSummary([36, 90, 110], 20)), []);
 	assert.deepEqual(Array.from(fitComposerSummary([400, 90, 110], 100)), [1], "a long translated label must not displace every smaller candidate");

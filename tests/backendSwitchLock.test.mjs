@@ -3,8 +3,7 @@
  * 1. 首发投递中或会话已有真实内容时锁定，不能是「runtime 已绑定」——
  *    预热/认领出来的 pi 进程还没产生任何消息，按 runtime 锁会让
  *    「新建会话 → 切生图/生视频」永久锁死（连生视频模式都退不出来）；
- * 2. 未开始对话的会话换后端前必须停掉已绑定 runtime：主进程边界防御要求「无绑定 runtime」
- *    才接受 backend 变更，且没人用的预热进程必须回收（否则挂到会话被删）。
+ * 2. 主进程在同一事务中取消旧 runtime 并更新记录；渲染层拆成两次 IPC 会让旧工具在中间被重新预热。
  * 源码正则契约（空白容忍），与 tests/acpBackendSwitch.test.mjs 同风格。
  */
 import assert from "node:assert/strict";
@@ -23,17 +22,9 @@ test("后端和目录共用锁定状态，操作入口读取实时状态以挡�
 	assert.ok(guard > resolved && update > guard, "异步解析默认值之后、写后端之前必须重新检查首发状态");
 });
 
-test("changeBackend 在改 record 前回收未使用的 runtime", () => {
-	const start = controller.indexOf("const changeBackend = useCallback");
-	const end = controller.indexOf("const changeAcpTool");
-	assert.ok(start >= 0 && end > start, "必须能定位 changeBackend");
-	const change = controller.slice(start, end);
-	assert.match(change, /const boundAgentId = runtime\?\.agentId;/, "必须取当前绑定的 agentId");
-	const stop = change.indexOf("await desktopApi.system.stopAgent(boundAgentId)");
-	const update = change.indexOf("desktopApi.sessions.updateRecord(sessionId,");
-	assert.ok(stop >= 0, "切换前必须停掉已绑定 runtime（回收预热进程）");
-	assert.ok(update > stop, "必须先停进程再改 record：主进程要求无绑定 runtime 才接受 backend 变更");
-	// 停不掉不拦：交给主进程守卫给出明确报错
-	assert.match(change, /await desktopApi\.system\.stopAgent\(boundAgentId\);\s*\n\s*\} catch \{/, "stopAgent 必须自带兜底，失败不阻断切换链");
-	assert.match(change, /\[backendLocked, isGuideBootstrapSession, isRemoteProjectSession, record, runtime\?\.agentId, sessionId, store, upsertSession\]/, "deps 必须带 runtime?.agentId 与远端固定 pi 守卫");
+test("changeBackend 交由主进程统一回收 runtime 并更新记录", () => {
+	const change = controller.slice(controller.indexOf("const changeBackend = useCallback"), controller.indexOf("const changeAcpTool"));
+	assert.match(change, /if \(isRemoteProjectSession\) return;/);
+	assert.doesNotMatch(change, /\bstopAgent\s*\(/, "禁止在更新事务前单独停进程");
+	assert.match(change, /await desktopApi\.sessions\.updateRecord\(sessionId, \{\s*backend: next,/);
 });

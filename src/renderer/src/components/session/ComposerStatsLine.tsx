@@ -101,9 +101,18 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 		}
 	}
 	const usageGroupShort = shortUsageGroupLabel(usageSegments?.[0]?.group);
+	const usageParts: ComposerStatPart[] = (usageSegments ?? []).map((segment) => {
+		const label = segment.labelKey != null ? t(segment.labelKey) : segment.labelText;
+		const resetText = formatUsageResetCountdown(segment.resetsAt, t, now);
+		return {
+			metric: "providerUsage",
+			text: `${label} ${segment.text}${resetText ? ` ${resetText}` : ""}`,
+			hint: formatUsageResetTooltip(segment.resetsAt, t) ?? t("sessionContext.usageBalance"),
+		};
+	});
 	return (
 		<div className={cn("flex min-h-7 w-full min-w-0 items-center gap-1 text-caption leading-5 text-text-tertiary", props.compact ? "justify-end" : "justify-center px-1 pt-1")} data-testid="composer-stats-line">
-			<ComposerStatsSummary parts={segments.flat()} onDetails={() => setDetailsOpen(true)} detailsOpen={detailsOpen} />
+			<ComposerStatsSummary parts={[...segments.flat(), ...usageParts]} onDetails={() => setDetailsOpen(true)} detailsOpen={detailsOpen} />
 			{!hidden.includes("context") && <span className="shrink-0">{props.contextMeter}</span>}
 			<Popover open={detailsOpen} onOpenChange={setDetailsOpen}>
 				<PopoverTrigger asChild>
@@ -111,7 +120,7 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 						<Ellipsis size={16} aria-hidden="true" />
 					</Button>
 				</PopoverTrigger>
-				{/* scroll-ok: transient 仅打开详情浮层时展示当前会话的统计和额度。 */}
+				{/* scroll-ok: transient — details exist only while this bounded popover is open. */}
 				<PopoverContent align="end" side="top" className="max-h-[min(70vh,32rem)] w-80 max-w-[calc(100vw-32px)] overflow-y-auto p-3" aria-label={t("composerStats.details")} data-testid="composer-stats-details">
 					<h3 className="mb-2 text-sm font-medium text-foreground">{t("composerStats.details")}</h3>
 					<p className="mb-3 text-caption text-muted-foreground">{t("composerStats.summaryHint")}</p>
@@ -161,7 +170,7 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 						<Settings2 size={14} aria-hidden="true" />
 					</Button>
 				</DropdownMenuTrigger>
-				{/* scroll-ok: bounded 菜单只列出固定的 COMPOSER_METRIC_IDS。 */}
+				{/* scroll-ok: bounded — the menu contains the fixed COMPOSER_METRIC_IDS set. */}
 				<DropdownMenuContent align="end" side="top" className="max-h-80 overflow-y-auto">
 					<DropdownMenuLabel>{t("composerStats.configure")}</DropdownMenuLabel>
 					<p className="max-w-60 px-2 py-1 text-caption text-muted-foreground">{t("composerStats.availableHint")}</p>

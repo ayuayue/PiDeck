@@ -95,7 +95,7 @@ async function assertFooterGeometry(row: Locator, width: number) {
 	expect(geometry.rowOverflow, `footer row must not clip at ${width}px`).toBeLessThanOrEqual(1);
 	expect(geometry.rightOverflow, `right group must not clip at ${width}px`).toBeLessThanOrEqual(1);
 	expect(geometry.metrics.length, `summary count at ${width}px`).toBeGreaterThanOrEqual(1);
-	expect(geometry.metrics.length, `summary count at ${width}px`).toBeLessThanOrEqual(3);
+	expect(geometry.metrics.length, `summary count at ${width}px`).toBeLessThanOrEqual(9);
 	expect(geometry.metrics.filter((metric) => metric.right > geometry.summary.right + 1 || metric.left < geometry.summary.left - 1).length, `summary labels stay inside their slot at ${width}px`).toBe(0);
 	expect(geometry.metrics.filter((metric) => metric.width <= 0).length, `summary labels are not collapsed at ${width}px`).toBe(0);
 }
@@ -141,8 +141,7 @@ test("external footer omits directory context and keeps a compact, configurable 
 	const summary = stats.getByTestId("composer-stats-summary");
 	await expect.poll(async () => summary.locator("[data-metric]").count()).toBeGreaterThan(0);
 	const summaryMetrics = await summary.locator("[data-metric]").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-metric")));
-	expect(summaryMetrics.length).toBeLessThanOrEqual(3);
-	expect(summaryMetrics.filter((metric) => metric === "tps" || metric === "sessionTps").length).toBeLessThanOrEqual(1);
+	expect(summaryMetrics.length).toBeLessThanOrEqual(9);
 
 	for (const width of [1024, 760, 560]) {
 		await sizeComposer(app, composer, width);
