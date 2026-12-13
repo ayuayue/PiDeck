@@ -15,6 +15,7 @@ import { SettingBox, SettingRow, SettingSwitchRow } from "./SettingRows";
 import { buildWebAccessUrl, previewHostFromBinding, webAddressesForBinding } from "./webAccessUrl";
 import { useQrDataUrl } from "./useQrDataUrl";
 import { WebRemoteAccessSection } from "./WebRemoteAccessSection";
+import { MobilePairingSection } from "./MobilePairingSection";
 
 type WebTabProps = {
 	draft: AppSettings;
@@ -395,6 +396,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 			</SettingRow>
 
 			{/* 外网访问（内网穿透）：cloudflare 隧道 + tailscale + EasyTier，独立卡片不侵入局域网设置 */}
+			<MobilePairingSection port={webStatus?.port || draft.webServicePort} changing={webServiceChanging} />
 			<WebRemoteAccessSection webServiceChanging={webServiceChanging} draft={draft} updateDraft={updateDraft} networkAddresses={availableWebAddresses} />
 		</SettingsSection>
 	);

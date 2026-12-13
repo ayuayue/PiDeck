@@ -95,25 +95,18 @@
    * 默认 accent=neutral（黑白灰）；绿色等主题由 :root[data-accent="…"] 覆盖，
    * 自定义主题=新增一个 data-accent 值 + 设置页色板预设条目（见 SettingsModal 的 ACCENT_PRESETS）。
    */
-  /* 默认浅色外观以纯白为基底；灰色只用于控件表面、hover 和选中层级。 */
+  /* 默认浅色外观以纯白画布为中心；两侧 chrome 仅退半档，保留轻盈的区域边界。 */
   --color-bg-app: #ffffff;
-  /* 主次分明：chrome 退一档——侧栏 #f0f0f0，正文面板保持纯白，
-     内容浮在 chrome 之上，焦点自然落在会话区。
-     右抽屉曾试过同步退 chrome 档，用户裁决回退白面板（2026-10，docs §八）：
-     抽屉是内容型工具面，白底 + 轻灰 pill 更符合预期，灰底别太深。
-     皮肤（fresh-green 等）各自定制更深的 sidebar 分层，不受此处影响。 */
-  --color-bg-sidebar: #f0f0f0;
+  /* 项目栏保持接近白纸的极浅灰，与白色画布靠细墨线和微小色差分区；
+     右抽屉是内容工具面，提亮感接近白色，但仍比画布浅灰一档。
+     皮肤（fresh-green 等）各自定制 sidebar 分层，不受此处影响。 */
+  --color-bg-sidebar: #f7f7f7;
   --color-bg-panel: #ffffff;
-  /* 会话内容画布（ZCode 页面档 page #f8f8f8）：介于 sidebar 与 panel 之间的「纸面」，
-     会话时间线/输入区铺这一档，白卡（用户气泡/代码块/表格/输入框）浮在其上——
-     解决「正文面板纯白太刺眼」与「灰块直接贴在白底上碎成小块」两个问题。
-     由 panel/sidebar 派生而非写死 hex：皮肤与自定义主题不覆盖它时，自动落在
-     自己的 panel 与 sidebar 之间，方向永远正确（经典浅色 = #f8f8f8，恰为 ZCode 同值）。 */
-  --color-bg-page: color-mix(in srgb, var(--color-bg-panel) 55%, var(--color-bg-sidebar));
-  /* 画布提亮半档（右抽屉用）：比正文画布稍白一点做区域区分，又不至于纯白刺眼
-     （经典值 #fbfbfb，正文 Δ3 / 纯白 Δ4）。由 page/panel 派生：暗色 page=panel
-     时自动坍缩为同值（暗色无需区分），皮肤自动落在自身两档之间。 */
-  --color-bg-page-raised: color-mix(in srgb, var(--color-bg-page) 55%, var(--color-bg-panel));
+  /* 绘画/会话渲染画布使用 panel 面；默认 panel 为纯白，同时保留自定义配色的表面继承。 */
+  --color-bg-page: var(--color-bg-panel);
+  /* 右抽屉在 sidebar 与画布之间取一档近白 raised 面：默认为 #fafafa，
+     通过 token 派生以保留 fresh-green/graphite/warm-beige/custom 的表面层次。 */
+  --color-bg-page-raised: color-mix(in srgb, var(--color-bg-sidebar) 62.5%, var(--color-bg-panel));
   /* 浮层与普通面板分离：壁纸模式下普通面板可透图，但菜单必须保持稳定的不透明底。 */
   --color-bg-popover: #ffffff;
   --color-bg-input: #ffffff;
@@ -309,8 +302,12 @@
   --shadow-modal: 0 10px 15px -3px rgba(9, 9, 11, 0.1), 0 4px 6px -4px rgba(9, 9, 11, 0.1);
   --shadow-composer: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
   /* 输入框默认浮起阴影（参考 dsh-web composer 的 shadow-lv2）：比 shadow-composer 更柔和的
-     双层扩散，让输入卡片与消息区拉开层级；focus 时叠加 focus-ring 使用。 */
+     双层扩散，让输入卡片与消息区拉开层级；聚焦态用内嵌微光 + 适度加深柔影，零水平外溢不触发父层裁切。 */
   --shadow-composer-lifted: 0 2px 12px rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
+  --shadow-composer-focused:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 22%, transparent),
+    0 4px 18px rgba(9, 9, 11, 0.08),
+    0 1px 4px rgba(9, 9, 11, 0.05);
   --shadow-drawer: -4px 0 12px rgba(9, 9, 11, 0.06);
   /* 尺寸档阴影（sm/md/lg/xl/2xl）：浅色值对齐 Tailwind 默认刻度（迁移时视觉零变化），
      暗色侧在下方深色块同档加深——修复 Tailwind 默认阴影不响应暗色模式的问题
@@ -607,6 +604,7 @@
   /* 暗色画布 = panel：暗色一体性本就成立（整页同底、卡片提亮浮起），
      画布不单独退档；var 引用让皮肤暗色块的 panel 覆盖自动传导进来。 */
   --color-bg-page: var(--color-bg-panel);
+  --color-bg-page-raised: var(--color-bg-panel);
   /* 浮层提一档（ZCode 深度阶梯同构：panel #202020 → card/menu #2b2b2b）：popover 相对
      panel 提亮 5%，菜单/弹窗永远浮在内容之上。用相对色而非写死 hex：graphite/sea-blue/
      warm-beige 皮肤不覆盖 popover/input，继承此处的相对派生可自动获得正确的浮层方向
@@ -703,6 +701,10 @@
   --shadow-modal: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.35);
   --shadow-composer: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
   --shadow-composer-lifted: 0 2px 16px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-composer-focused:
+    inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 28%, transparent),
+    0 6px 22px rgba(0, 0, 0, 0.46),
+    0 2px 5px rgba(0, 0, 0, 0.32);
   --shadow-drawer: -4px 0 12px rgba(0, 0, 0, 0.35);
   /* 尺寸档阴影暗色侧：与 --shadow-popover/modal 的暗色深度（0.4/0.45/0.35）同家族，
      按档位递增，避免暗色下浮层「发飘」 */
@@ -1482,12 +1484,22 @@ select:focus-visible {
   animation: drawer-content-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .list-content-enter {
-  animation: drawer-content-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: list-content-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes drawer-content-enter {
   from {
     opacity: 0;
-    transform: translateX(8px);
+    transform: translateX(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes list-content-enter {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
   }
   to {
     opacity: 1;

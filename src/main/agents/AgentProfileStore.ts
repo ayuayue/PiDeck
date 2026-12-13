@@ -71,6 +71,10 @@ export class AgentProfileStore {
 		return this.getSnapshot();
 	}
 
+	get revision(): number {
+		return this.state.revision;
+	}
+
 	getSnapshot(): AgentProfileSnapshot {
 		return cloneSerializable({ revision: this.state.revision, agents: this.state.agents, settings: this.state.settings, agentOrder: this.state.agentOrder });
 	}

@@ -46,6 +46,9 @@ import type { AgentChannelEventSource, PiEvent } from "./WebEventStream";
 export type WebAcpToolInfo = { id: string; name: string };
 
 export type WebServiceDependencies = {
+	mobilePairing?: import("./MobilePairing").MobilePairing;
+	mobileArchives?: import("./MobileArchives").MobileArchives;
+	getAgentStore?: () => Pick<import("../agents/AgentProfileStore").AgentProfileStore, "create" | "update" | "delete" | "revision"> | null;
 	/**
 	 * dev 模式渲染层 dev server 基址（如 http://localhost:5181）。
 	 * 设置后静态资源请求全部代理到该地址，保证外部 Web 端在开发模式下

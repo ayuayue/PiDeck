@@ -62,7 +62,7 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 	return (
 		<>
 			{props.editorTabs.map((tab) => (
-				<div key={tab.id} className={props.activeTab?.id === tab.id && !props.gitDiff ? "flex h-full min-h-0 flex-col" : "hidden"}>
+				<div key={tab.id} className={props.activeTab?.id === tab.id && !props.gitDiff ? "flex h-full min-h-0 flex-col animate-pideck-drawer-switch" : "hidden"}>
 					<FileDiffViewer
 						active={props.activeTab?.id === tab.id && !props.gitDiff}
 						onDirty={() => props.onDirty(tab.id)}
@@ -90,21 +90,23 @@ export function WorkbenchContent(props: WorkbenchContentProps) {
 				</div>
 			))}
 			{props.gitDiff && (
-				<FileDiffViewer
-					key="git-diff"
-					displayMode={props.gitDiffDisplayMode}
-					fileTarget={props.gitDiff.target}
-					filePath={props.gitDiff.filePath}
-					mode="diff"
-					onToggleMode={props.onToggleGitDiffMode}
-					originalContent={props.gitDiff.originalContent}
-					modifiedContent={props.gitDiff.modifiedContent}
-					onClose={props.onCloseGitDiff}
-					readContent={props.readContent}
-					theme={props.theme}
-					maxFileSizeMB={props.maxFileSizeMB}
-					chromeTabsExternal
-				/>
+				<div key={`git-diff-host:${props.gitDiff.filePath}`} className="flex h-full min-h-0 flex-col animate-pideck-drawer-switch">
+					<FileDiffViewer
+						key="git-diff"
+						displayMode={props.gitDiffDisplayMode}
+						fileTarget={props.gitDiff.target}
+						filePath={props.gitDiff.filePath}
+						mode="diff"
+						onToggleMode={props.onToggleGitDiffMode}
+						originalContent={props.gitDiff.originalContent}
+						modifiedContent={props.gitDiff.modifiedContent}
+						onClose={props.onCloseGitDiff}
+						readContent={props.readContent}
+						theme={props.theme}
+						maxFileSizeMB={props.maxFileSizeMB}
+						chromeTabsExternal
+					/>
+				</div>
 			)}
 		</>
 	);

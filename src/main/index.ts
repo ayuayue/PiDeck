@@ -147,16 +147,14 @@ const devDataMode: DataEnvMode | null = updateChannel === "dev" ? (readDataEnvDe
 // 此处只迁移正式根；调试态与 Dev 独立环境在读取决策指针前由 migrateDevUserData 迁移。
 const packagedAppDataDir = app.getPath("appData");
 const fallbackSharedDataDir = resolvePackagedUserDataDir({ appData: packagedAppDataDir });
-if (app.isPackaged && !gatedExplicitUserDataDir) {
-	// 必须在通道决策分流之前迁移：迁移结果本身决定共用目录的最终落点
-	// （改名成功 → PiDeck，失败 → 留在旧根，两者都喂给 resolveAppUserDataDir）。
-	userDataNameMigrationResult = runUserDataNameMigration({
-		appDataDir: packagedAppDataDir,
-		homeDir: app.getPath("home"),
-		portableOrExplicit: isPortablePackagedEnv(),
-	});
-	recordUserDataNameMigrationNotice(userDataNameMigrationResult);
-}
+userDataNameMigrationResult = migratePackagedUserData({
+	appDataDir: packagedAppDataDir,
+	homeDir: app.getPath("home"),
+	isPackaged: app.isPackaged,
+	explicitDir: gatedExplicitUserDataDir,
+	portableOrExplicit: isPortablePackagedEnv(),
+});
+if (userDataNameMigrationResult) recordUserDataNameMigrationNotice(userDataNameMigrationResult);
 app.setPath(
 	"userData",
 	resolveAppUserDataDir({
@@ -305,7 +303,8 @@ import type {
 } from "../shared/types";
 import { msUntilNextThemeBoundary, resolveAppColorScheme } from "../shared/themeSchedule";
 import { ProjectStore } from "./projects/ProjectStore";
-import { runUserDataNameMigration, recordUserDataNameMigrationNotice, type UserDataNameMigration } from "./projects/userDataNameMigration";
+import { recordUserDataNameMigrationNotice, type UserDataNameMigration } from "./projects/userDataNameMigration";
+import { migratePackagedUserData } from "./projects/packagedUserDataMigration";
 import { shouldAutoRegisterForeignCwd } from "./projects/projectPathPolicy";
 import { defaultPathCheck } from "./projects/projectPresence";
 import { FileSystemService } from "./fs/FileSystemService";
@@ -3112,6 +3111,7 @@ function registerIpc() {
 		runPinnedRemoteCommand,
 	});
 	const scheduleAcpCatalogRefresh = registerSessionsStack({
+		bindMobileArchives: (actions) => webServiceManager.bindMobileArchives(actions),
 		// 会话 ↔ 智能体绑定：绑定的会话每次发送注入角色设定（pi 隐藏 agentMessage，
 		// dsh/acp 退化为可见前缀，由 sessionIpc 的 composeAgentInstruction 统一组合）。
 		acpAgentManager,

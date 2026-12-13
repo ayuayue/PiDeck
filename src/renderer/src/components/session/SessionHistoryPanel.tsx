@@ -142,7 +142,7 @@ export function SessionsPanel(props: {
 							) : (
 								<div className="session-card-display">
 									<PathTooltip content={`${session.name || t("common.untitled")}\n${session.filePath}`}>
-										<button className="session-card-inner" onClick={() => props.onOpen(session)}>
+										<button className="session-card-inner transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-[0.998]" onClick={() => props.onOpen(session)}>
 											<div className="session-card-title">
 												<strong>{session.name || t("common.untitled")}</strong>
 												{session.source && session.source !== "pi" && <SessionSourceBadge source={session.source} />}
@@ -181,7 +181,7 @@ export function SessionsPanel(props: {
 						</div>
 						{children && children.length > 0 && (
 							<div className="session-card-children-header">
-								<button className="session-card-expand-btn" title={isExpanded ? t("drawer.collapseSubagentSessions") : t("drawer.expandSubagentSessions")} onClick={() => toggleParent(session.filePath)}>
+								<button className="session-card-expand-btn transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-[0.99]" title={isExpanded ? t("drawer.collapseSubagentSessions") : t("drawer.expandSubagentSessions")} onClick={() => toggleParent(session.filePath)}>
 									{isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
 									<span>{t("drawer.subagentSessionCount", { count: children.length })}</span>
 								</button>
@@ -195,7 +195,7 @@ export function SessionsPanel(props: {
 									<div key={child.filePath} className="session-card session-card-child">
 										<div className="session-card-display">
 											<PathTooltip content={`${child.name || t("common.untitled")}\n${child.filePath}`}>
-												<button className="session-card-inner" onClick={() => props.onOpen(child)}>
+												<button className="session-card-inner transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-[0.998]" onClick={() => props.onOpen(child)}>
 													<div className="session-card-title">
 														<strong>{child.name || t("common.untitled")}</strong>
 														<SessionSourceBadge label={t("drawer.subagentSession")} source="codex" />

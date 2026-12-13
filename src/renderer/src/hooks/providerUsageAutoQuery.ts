@@ -49,3 +49,20 @@ export function shouldAutoFetchProviderUsage(input: ShouldAutoFetchProviderUsage
 	if (input.reason === "poll") return input.intervalMinutes > 0;
 	return providerUsageEntryStale(input.entry, input.intervalMinutes, input.now ?? Date.now());
 }
+
+/**
+ * 计算距离下一次自动轮询的等待毫秒数：
+ * - intervalMinutes <= 0 → null（不轮询）；
+ * - 从未查过（fetchedAt=null）→ 整周期 intervalMs（首查由 mount effect 负责）；
+ * - 缓存仍新鲜（0 < fetchedAt + intervalMs - now <= intervalMs）→ 仅等剩余新鲜时长，
+ *   避免切页回来或组件晚挂载时多等一整轮；
+ * - 缓存已过期（<=0，此时 mount effect 正在重查）或时钟倒挂（>intervalMs）→ 回退整周期 intervalMs。
+ */
+export function nextProviderUsagePollDelayMs(fetchedAt: number | null | undefined, intervalMinutes: number = USAGE_PROBE_DEFAULT_INTERVAL_MINUTES, now: number = Date.now()): number | null {
+	if (!Number.isFinite(intervalMinutes) || intervalMinutes <= 0) return null;
+	const intervalMs = intervalMinutes * 60_000;
+	if (fetchedAt == null || !Number.isFinite(fetchedAt)) return intervalMs;
+	const remaining = fetchedAt + intervalMs - now;
+	if (remaining <= 0 || remaining > intervalMs) return intervalMs;
+	return remaining;
+}

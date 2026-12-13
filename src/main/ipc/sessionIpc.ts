@@ -266,6 +266,7 @@ export type DshBackendIpcDeps = {
 };
 
 export type SessionIpcDeps = {
+	bindMobileArchives?: (actions: import("../web/MobileArchives").ArchiveActions) => void;
 	scheduleAcpCatalogRefresh?: (projectId: string) => void;
 	projectStore: ProjectStore;
 	settingsStore: SettingsStore;
@@ -466,7 +467,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		dshBackend,
 	});
 	/** 归档 / 远端归档删除（含一步式确认 broker）在独立模块注册，位置保持原位。 */
-	registerSessionCatalogArchiveIpc({
+	const archiveActions = registerSessionCatalogArchiveIpc({
 		sessionCatalog,
 		sessionRuntimeCoordinator,
 		projectStore,
@@ -500,7 +501,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		...dshBackend,
 	});
 	// DSH 会话域（目标 / 子代理 / 技能 / 外部会话 / 归档 / 插件）在独立模块注册，位置保持原位。
-	registerSessionDshIpc({ sessionCatalog, projectStore, mainCopy, getMainWindow, appLogger, ...dshBackend });
+	const dshArchiveActions = registerSessionDshIpc({ sessionCatalog, projectStore, mainCopy, getMainWindow, appLogger, ...dshBackend });
+	deps.bindMobileArchives?.({ ...archiveActions, ...dshArchiveActions });
 	// 会话消息改写域（复制 / HTML 导出 / 图片移除 / 编辑、删除、重发准备）在独立模块注册，位置保持原位。
 	registerSessionMessageMutationIpc({
 		sessionCatalog,

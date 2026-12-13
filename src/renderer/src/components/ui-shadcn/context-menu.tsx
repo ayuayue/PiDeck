@@ -35,7 +35,7 @@ function ContextMenuContent({ className, collisionPadding, ...props }: React.Com
 					// 出场节奏与 dropdown-menu 完全一致（同族交互：右键 vs 点击）：base 200ms + ease-out-quint 进、ease-in 出
 					"data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 ease-out-quint",
 					"data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:ease-in",
-					"data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2",
+					"data-[side=bottom]:slide-in-from-top-2 data-[side=top]:slide-in-from-bottom-2 dropdown-stagger",
 					className,
 				)}
 				{...props}
@@ -84,7 +84,7 @@ function ContextMenuCheckboxItem({ className, children, checked, ...props }: Rea
 			{...props}
 		>
 			<span className="pointer-events-none absolute left-2 flex size-3.5 items-center justify-center">
-				<ContextMenuPrimitive.ItemIndicator>
+				<ContextMenuPrimitive.ItemIndicator className="animate-in fade-in-0 zoom-in-75 duration-fast ease-out-quint">
 					<CheckIcon className="size-4" />
 				</ContextMenuPrimitive.ItemIndicator>
 			</span>

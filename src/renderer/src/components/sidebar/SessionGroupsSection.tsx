@@ -85,19 +85,19 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 				</button>
 			</div>
 			{!sectionCollapsed && (
-				<div className="space-y-0.5">
+				<div className="space-y-0.5 animate-pideck-tree-in">
 					{props.nodes.map(({ group, total, projectCount, sessions }) => {
 						const collapsed = collapsedGroups.has(group.id);
 						return (
 							<div key={group.id}>
 								<button type="button" className={groupRowClass} aria-expanded={!collapsed} onClick={() => toggleGroup(group.id)}>
-									<ChevronRight size={12} className={cn("shrink-0 text-muted-foreground transition-transform", !collapsed && "rotate-90")} aria-hidden="true" />
+									<ChevronRight size={12} className={cn("shrink-0 text-muted-foreground transition-transform duration-fast ease-out-quint", !collapsed && "rotate-90")} aria-hidden="true" />
 									<span className="size-2 shrink-0 rounded-full" style={{ background: GROUP_COLOR_HEX[group.color] }} aria-hidden="true" />
 									<span className="min-w-0 flex-1 truncate">{group.name}</span>
 									<span className="shrink-0 text-muted-foreground/70">{total}</span>
 								</button>
 								{!collapsed && (
-									<div className="ml-3 space-y-0.5 border-l border-border-subtle pl-2">
+									<div className="ml-3 space-y-0.5 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong animate-pideck-tree-in">
 										{sessions.length === 0 && <div className="px-2 py-0.5 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
 										{sessions.map((session) => {
 											const projectLabel = projectDirectoryLabel(props.projectsById[session.projectId], session.projectId);

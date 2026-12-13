@@ -8,55 +8,300 @@
  * 现行规格（全底栏唯一一套）：图标控件一律 28×28 盒子（size-7）、字形 15px、控件间距 4px（gap-1）。
  */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
+import { createElement, Fragment } from "react";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const composer = readFileSync("src/renderer/src/components/session/ComposerComponents.tsx", "utf8");
-const security = readFileSync("src/renderer/src/components/session/SecurityLevelMenu.tsx", "utf8");
-const dshPermission = readFileSync("src/renderer/src/components/session/DshPermissionMenu.tsx", "utf8");
-const quickMessages = readFileSync("src/renderer/src/components/session/QuickMessageMenu.tsx", "utf8");
-const integrations = readFileSync("src/renderer/src/styles/integrations.css", "utf8");
+function loadFooter(loader = loadTsCommonJs) {
+	const pass = ({ children }) => createElement(Fragment, null, children);
+	const ui = new Proxy({}, { get: (_, name) => (name === "__esModule" ? true : String(name)) });
+	const state = [];
+	let cursor = 0;
+	const module = loader("src/renderer/src/components/session/ComposerComponents.tsx", {
+		stubs: {
+			react: {
+				useState: (initial) => {
+					const index = cursor++;
+					if (!(index in state)) state[index] = initial;
+					return [
+						state[index],
+						(value) => {
+							state[index] = value;
+						},
+					];
+				},
+				useEffect: () => undefined,
+			},
+			"motion/react": { AnimatePresence: pass },
+			jotai: { useAtomValue: () => [] },
+			"../../atoms": { sessionIsRemoteAtomFamily: () => false, sessionRemoteExtensionsAtomFamily: () => [] },
+			"lucide-react": ui,
+			"../../i18n": { t: (key) => key },
+			"../../lib/utils": { cn: (...args) => args.filter(Boolean).join(" ") },
+			"../../utils/notice": { showNotice: () => undefined },
+			"../../hooks/useComposerModeAvailability": { useComposerModeAvailability: () => ({ visibleModes: [], refreshAvailability: () => undefined }) },
+			"../../hooks/useBackendModelCatalog": { useBackendModelCatalog: () => ({ models: [] }) },
+			"../../hooks/useProviderUsage": { useProviderUsageBatchRefresh: () => ({}) },
+			"./PromptEnhanceControls": ui,
+			"./ModelThinkingChip": ui,
+			"../app/AppParts": ui,
+			"./ComposerImageGenOptions": ui,
+			"./ComposerVideoGenOptions": ui,
+			"../app/ProviderUsageInline": ui,
+			"./SessionSourceBadge": ui,
+			"../ui-shadcn/button": { Button: "button" },
+			"../ui-shadcn/collapsible": ui,
+			"../ui-shadcn/command": ui,
+			"../ui-shadcn/dialog": ui,
+			"../ui-shadcn/dropdown-menu": ui,
+			"../ui-shadcn/select": ui,
+			"../ui-shadcn/command-picker": ui,
+			"./sessionPickerOptions": ui,
+			"./composer/ComposerModeChip": ui,
+			"./AcpConfigControls": ui,
+			"./ModelPriceTagBadge": ui,
+		},
+	});
+	return {
+		...module,
+		reset: () => {
+			cursor = 0;
+		},
+	};
+}
 
-test("会话级控制组与左/右区共用同一间距（gap-1），底栏不再摆竖线分界", () => {
-	assert.match(composer, /composer-bottom-left[^"]*gap-1/, "左区图标间距 4px");
-	assert.match(composer, /composer-bottom-right[^"]*gap-1/, "右区图标间距 4px");
-	assert.match(composer, /<div className="flex shrink-0 items-center gap-1">/, "会话级控制组间距 4px");
-	// 竖线分界整体移除（2026-10 用户反馈「回到最初的样子，没有也行」）：
-	// 历史那条线因 Separator 竖向 h-full 被压掉一直是不可见的 1px 空列，修好后露出来反而多余。
-	// 契约：不再 import 也不再渲染竖向 Separator，左区只靠间距分组。
-	assert.doesNotMatch(composer, /ui-shadcn\/separator/);
-	assert.doesNotMatch(composer, /<Separator orientation="vertical"/);
+function elements(tree) {
+	if (tree == null || typeof tree !== "object") return [];
+	if (Array.isArray(tree)) return tree.flatMap(elements);
+	return [tree, ...elements(tree.props?.children)];
+}
+
+test("footer keeps only backend and branch left, metrics right, and model inside the card", () => {
+	const { ComposerBottomBar } = loadFooter();
+	const stats = createElement("span", { "data-testid": "test-stats" }, "stats");
+	const directory = createElement("span", { "data-testid": "test-directory" }, "project");
+	const props = {
+		renderLayout: ({ toolbar, statusBar }) => createElement(Fragment, null, toolbar, statusBar),
+		additionalMenuItems: directory,
+		sessionId: "s",
+		record: {},
+		backend: "pi",
+		composerAgentMode: "normal",
+		statsLine: stats,
+		gitInfo: { current: "dev", branches: ["dev", "main"] },
+		onSwitchBranch: () => undefined,
+	};
+	const tree = ComposerBottomBar({ ...props, cwd: "/real/runtime" });
+	const footer = elements(tree).find((node) => node.props?.["data-testid"] === "composer-footer-row");
+	const [context, right] = footer.props.children;
+	assert.equal(context.props["data-testid"], "composer-footer-context");
+	const leftNodes = elements(context);
+	const directoryIndex = leftNodes.findIndex((node) => node.props?.["data-testid"] === "test-directory");
+	const backendIndex = leftNodes.findIndex((node) => node.type?.name === "ComposerBackendPicker" || (node.type === "button" && node.props.className?.includes(" backend ")));
+	const branchIndex = leftNodes.findIndex((node) => node.type?.name === "ComposerBranchSwitcher");
+	assert.equal(directoryIndex, -1, "legacy directory slots must not render in the footer");
+	assert.ok(elements(tree).includes(directory), "project selection remains available in the add menu");
+	assert.ok(backendIndex >= 0 && backendIndex < branchIndex, "left controls follow backend → Git branch");
+	assert.equal(
+		leftNodes.some((node) => node.props?.["data-testid"] === "composer-cwd"),
+		false,
+	);
+	assert.equal(
+		elements(right).some((node) => node.type === "ModelThinkingChip" || node.type?.name === "ModelThinkingChip"),
+		false,
+		"model and thinking controls stay inside the input card",
+	);
+	assert.ok(
+		elements(tree).some((node) => node.type === "ModelThinkingChip" || node.type?.name === "ModelThinkingChip"),
+		"model and thinking controls render in the input-card toolbar",
+	);
+	assert.ok(elements(right).includes(stats));
+	const pathOnly = ComposerBottomBar({ ...props, additionalMenuItems: undefined, cwd: "C:\\work\\project\\nested" });
+	const pathLabel = elements(pathOnly).find((node) => node.props?.["data-testid"] === "composer-cwd");
+	assert.equal(pathLabel, undefined, "no path label or tooltip is rendered in the footer");
+	assert.equal(elements(tree).filter((node) => node.type === "button" && node.props.className?.includes(" backend ")).length, 1);
+	const lockedHistory = ComposerBottomBar({ ...props, onChangeBackend: undefined });
+	const historyLeft = elements(lockedHistory).find((node) => node.props?.["data-testid"] === "composer-footer-context");
+	assert.ok(
+		elements(historyLeft).some((node) => node.type === "button" && node.props.className?.includes(" backend ")),
+		"history shows backend read-only",
+	);
+	assert.ok(
+		elements(historyLeft).some((node) => node.type?.name === "ComposerBranchSwitcher"),
+		"history retains the Git switcher",
+	);
+	const selectable = ComposerBottomBar({ ...props, onChangeBackend: () => undefined });
+	assert.equal(elements(selectable).filter((node) => node.type?.name === "ComposerBackendPicker").length, 1);
+	assert.equal(elements(selectable).filter((node) => node.type === "button" && node.props.className?.includes(" backend ")).length, 0);
 });
 
-test("图标按钮统一 28×28（size-7）：+ / 安全等级 / DSH 权限 / 快捷消息", () => {
-	assert.match(composer, /composer-bar-btn icon size-7 rounded-md/);
-	assert.match(security, /composer-bar-btn security size-7 rounded-md/, "pi 安全等级触发按钮");
-	assert.match(dshPermission, /composer-bar-btn security dsh size-7 rounded-md/, "DSH 权限触发按钮");
-	assert.match(quickMessages, /composer-bar-btn quick-messages icon size-7 rounded-md/, "快捷消息触发按钮");
-	// 回归：24px 盒子不再出现（与右区 28px 混排就是「大小不统一」的直接来源）
-	assert.doesNotMatch(security, /security size-6/);
-	assert.doesNotMatch(dshPermission, /security dsh size-6/);
-	assert.doesNotMatch(quickMessages, /quick-messages icon size-6/);
-	assert.doesNotMatch(composer, /composer-bar-btn icon size-6/);
+test("draft, sent and history footer states lock directory/backend as needed but keep Git branch selectable", () => {
+	const { ComposerBottomBar } = loadFooter();
+	const stats = createElement("span", { "data-testid": "test-stats" }, "stats");
+	const shared = {
+		renderLayout: ({ toolbar, statusBar }) => createElement(Fragment, null, toolbar, statusBar),
+		sessionId: "s",
+		composerAgentMode: "normal",
+		voiceControls: null,
+		sendControls: null,
+		statsLine: stats,
+		gitInfo: { current: "dev", branches: ["dev", "main"] },
+		branchDisabled: false,
+		onSwitchBranch: () => undefined,
+		onPickModel: () => undefined,
+		onPickPromptTemplate: () => undefined,
+		onPickSkill: () => undefined,
+		onCompact: () => undefined,
+		onChangeMode: () => undefined,
+		onCancelPlan: () => undefined,
+		onAttachFile: () => undefined,
+		onAttachReferenceImage: () => undefined,
+	};
+	for (const state of [
+		{ name: "draft", record: { status: "draft" }, onChangeBackend: () => undefined },
+		{ name: "sent", record: { status: "active" } },
+		{ name: "history", record: { status: "active", messageCount: 3 } },
+	]) {
+		const tree = ComposerBottomBar({ ...shared, ...state, backend: "pi" });
+		const row = elements(tree).find((node) => node.props?.["data-testid"] === "composer-footer-row");
+		const context = row.props.children[0];
+		const branch = elements(context).find((node) => node.type?.name === "ComposerBranchSwitcher");
+		assert.ok(branch, `${state.name}: Git switcher remains present`);
+		assert.equal(branch.props.disabled, false, `${state.name}: Git switcher is not coupled to the conversation lock`);
+		assert.equal(
+			elements(context).some((node) => node.type?.name === "ComposerBackendPicker"),
+			state.name === "draft",
+			`${state.name}: only a draft exposes the backend picker`,
+		);
+		assert.equal(
+			elements(context).some((node) => node.type === "button" && node.props.className?.includes(" backend ")),
+			state.name !== "draft",
+			`${state.name}: current backend remains visible as a read-only marker when locked`,
+		);
+		assert.ok(elements(row.props.children[1]).includes(stats), `${state.name}: round metrics remain in the right-hand group`);
+	}
 });
 
-test("字形统一 15px：「+」用 LayoutGrid，其余触发器同为 15px 图标", () => {
-	// 用户明确要求「+」换成 layout-grid（四宫格），不是加号
-	assert.match(composer, /<LayoutGrid size=\{15\} strokeWidth=\{2\}/);
-	assert.doesNotMatch(composer, /<Plus\b/, "「+」图标已替换，不应再有 Plus");
-	assert.match(security, /<Icon size=\{15\} strokeWidth=\{2\}/, "安全等级图标 15px");
-	assert.match(quickMessages, /<MessageSquareText size=\{15\} strokeWidth=\{2\}/, "快捷消息图标 15px");
-	// 右区字形原本 14px，与左区 15px 并排差一档
-	assert.doesNotMatch(composer, /<GitBranch size=\{14\}/, "分支图标 15px");
+test("branch switching confirms first and respects a busy lock even while confirmation is pending", () => {
+	const runtimeSource = loadTsCommonJs("src/shared/composerMetrics.ts");
+	assert.ok(runtimeSource.COMPOSER_METRIC_IDS.includes("providerUsage"));
+	const loaded = loadFooter();
+	const calls = [];
+	const props = { gitInfo: { current: "dev", branches: ["dev", "main"] }, onSwitchBranch: (branch) => calls.push(branch) };
+	const render = (disabled = false) => {
+		loaded.reset();
+		return loaded.ComposerBranchSwitcher({ ...props, disabled });
+	};
+	let tree = render();
+	elements(tree)
+		.find((node) => node.type === "DropdownMenuItem" && !node.props.disabled)
+		.props.onSelect();
+	assert.deepEqual(calls, []);
+	tree = render();
+	const confirm = elements(tree).find((node) => node.type === "ConfirmDialog");
+	assert.ok(confirm);
+	confirm.props.onConfirm();
+	assert.deepEqual(calls, ["main"]);
+	tree = render();
+	elements(tree)
+		.find((node) => node.type === "DropdownMenuItem" && !node.props.disabled)
+		.props.onSelect();
+	tree = render(true);
+	assert.equal(elements(tree).find((node) => node.type === "button").props.disabled, true);
+	elements(tree)
+		.find((node) => node.type === "ConfirmDialog")
+		.props.onConfirm();
+	assert.deepEqual(calls, ["main"]);
 });
 
-test("飞书触发器收敛到 28×28：无横向内边距、与邻居同圆角", () => {
-	const trigger = integrations.match(/\.composer-bottom-left \.feishu-link-trigger \{[\s\S]*?\n\}/)?.[0] ?? "";
-	assert.ok(trigger, "必须能找到飞书触发器规则");
-	assert.match(trigger, /width: var\(--control-height-sm\)/, "28px 宽，不再靠 padding 撑成 30px");
-	assert.match(trigger, /height: var\(--control-height-sm\)/);
-	assert.match(trigger, /padding: 0;/, "横向内边距收掉，否则 28px 盒子会变宽");
-	assert.match(trigger, /justify-content: center/);
-	assert.match(trigger, /border-radius: var\(--radius-md\)/, "圆角对齐 composer-bar-btn 的 rounded-md");
-	assert.doesNotMatch(trigger, /padding: 0 8px/);
+test("ACP model and routing controls stay in the input-card toolbar", () => {
+	const { ComposerBottomBar } = loadFooter((...args) => loadTsCommonJs(...args));
+	const tree = ComposerBottomBar({
+		renderLayout: ({ toolbar, statusBar }) => createElement(Fragment, null, toolbar, statusBar),
+		sessionId: "s",
+		backend: "acp",
+		composerAgentMode: "normal",
+		voiceControls: null,
+		sendControls: null,
+		acpConfig: { options: [], onSet: () => undefined },
+		onPickModel: () => undefined,
+		onPickPromptTemplate: () => undefined,
+		onPickSkill: () => undefined,
+		onCompact: () => undefined,
+		onChangeMode: () => undefined,
+		onCancelPlan: () => undefined,
+		onAttachFile: () => undefined,
+		onAttachReferenceImage: () => undefined,
+		onInsertMention: () => undefined,
+		onPaste: () => undefined,
+		onSubmit: () => undefined,
+	});
+	const row = elements(tree).find((node) => node.props?.["data-testid"] === "composer-footer-row");
+	const [, right] = row.props.children;
+	assert.equal(
+		elements(right).some((node) => node.type === "AcpConfigControls" || node.type?.name === "AcpConfigControls"),
+		false,
+		"ACP controls stay out of the external metrics group",
+	);
+	assert.equal(elements(tree).filter((node) => node.type === "AcpConfigControls" || node.type?.name === "AcpConfigControls").length, 1, "ACP controls render inside the input-card toolbar");
+});
+
+test("底栏把会话控制放在左侧工具组，并将状态与发送控件放在右侧", () => {
+	const { ComposerBottomBar } = loadFooter();
+	const feishu = createElement("button", { "data-testid": "feishu-trigger" });
+	const security = createElement("button", { "data-testid": "security-trigger" });
+	const quickMessages = createElement("button", { "data-testid": "quick-messages-trigger" });
+	const send = createElement("button", { "data-testid": "send-trigger" });
+	const tree = ComposerBottomBar({
+		renderLayout: ({ toolbar, statusBar }) => createElement(Fragment, null, toolbar, statusBar),
+		composerAgentMode: "normal",
+		feishuIndicator: feishu,
+		securityControl: security,
+		quickMessagesControl: quickMessages,
+		voiceControls: null,
+		sendControls: send,
+		onPickModel: () => undefined,
+		onPickPromptTemplate: () => undefined,
+		onPickSkill: () => undefined,
+		onCompact: () => undefined,
+		onChangeMode: () => undefined,
+		onCancelPlan: () => undefined,
+		onAttachFile: () => undefined,
+		onAttachReferenceImage: () => undefined,
+	});
+	const nodes = elements(tree);
+	const left = nodes.find((node) => node.props?.className?.includes("composer-bottom-left"));
+	const right = nodes.find((node) => node.props?.className?.includes("composer-bottom-right"));
+	assert.ok(left, "left toolbar is rendered");
+	assert.ok(right, "right toolbar is rendered");
+	for (const control of [feishu, security, quickMessages]) {
+		assert.ok(elements(left).includes(control), "session controls remain in the left toolbar group");
+	}
+	assert.ok(elements(right).includes(send), "send control remains in the right toolbar group");
+});
+
+test("添加入口运行时呈现可访问的网格图标按钮", () => {
+	const { ComposerBottomBar } = loadFooter();
+	const tree = ComposerBottomBar({
+		renderLayout: ({ toolbar }) => toolbar,
+		composerAgentMode: "normal",
+		voiceControls: null,
+		sendControls: null,
+		onPickModel: () => undefined,
+		onPickPromptTemplate: () => undefined,
+		onPickSkill: () => undefined,
+		onCompact: () => undefined,
+		onChangeMode: () => undefined,
+		onCancelPlan: () => undefined,
+		onAttachFile: () => undefined,
+		onAttachReferenceImage: () => undefined,
+	});
+	const nodes = elements(tree);
+	const button = nodes.find((node) => node.props?.["data-testid"] === "composer-add-menu");
+	assert.ok(button, "the add-menu trigger is rendered");
+	assert.equal(button.props["aria-label"], "app.composerAddTitle");
+	assert.ok(
+		nodes.some((node) => node.type === "LayoutGrid" && node.props.size === 15),
+		"the rendered trigger uses a 15px grid glyph",
+	);
 });

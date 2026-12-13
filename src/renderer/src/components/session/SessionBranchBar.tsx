@@ -32,7 +32,7 @@ export function SessionBranchBar(props: { sessionId: string; onOpenSession?: (se
 	return (
 		<div className="flex min-w-0 items-center gap-2 border-b border-border-subtle px-3 py-1 text-xs text-muted-foreground">
 			{parent && (
-				<button type="button" className="inline-flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 transition-colors hover:bg-accent hover:text-foreground" title={displayName(parent)} onClick={() => open(parent.id)}>
+				<button type="button" className="inline-flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground active:scale-[0.98]" title={displayName(parent)} onClick={() => open(parent.id)}>
 					<CornerUpLeft size={12} className="shrink-0" aria-hidden="true" />
 					<span className="truncate">{t("branch.parent", { title: parent.title })}</span>
 				</button>
@@ -41,7 +41,7 @@ export function SessionBranchBar(props: { sessionId: string; onOpenSession?: (se
 				<span className="inline-flex shrink-0 items-center gap-0.5">
 					<button
 						type="button"
-						className="inline-flex size-5 items-center justify-center rounded-sm transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+						className="inline-flex size-5 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground active:scale-90 disabled:opacity-40 disabled:hover:bg-transparent"
 						disabled={currentIndex <= 0}
 						title={t("branch.prev")}
 						aria-label={t("branch.prev")}
@@ -52,7 +52,7 @@ export function SessionBranchBar(props: { sessionId: string; onOpenSession?: (se
 					<span className="min-w-8 text-center tabular-nums">{t("branch.pager", { index: currentIndex + 1, total: siblings.length })}</span>
 					<button
 						type="button"
-						className="inline-flex size-5 items-center justify-center rounded-sm transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent"
+						className="inline-flex size-5 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground active:scale-90 disabled:opacity-40 disabled:hover:bg-transparent"
 						disabled={currentIndex >= siblings.length - 1}
 						title={t("branch.next")}
 						aria-label={t("branch.next")}
@@ -65,14 +65,14 @@ export function SessionBranchBar(props: { sessionId: string; onOpenSession?: (se
 			{children.length > 0 && (
 				<Popover>
 					<PopoverTrigger asChild>
-						<button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-0.5 transition-colors hover:bg-accent hover:text-foreground" title={t("branch.childrenTitle")}>
+						<button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-0.5 transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground active:scale-[0.98]" title={t("branch.childrenTitle")}>
 							<GitFork size={12} aria-hidden="true" />
 							<span className="tabular-nums">{t("branch.children", { count: children.length })}</span>
 						</button>
 					</PopoverTrigger>
 					<PopoverContent align="start" className="w-64 p-1">
 						{children.map((child) => (
-							<button key={child.id} type="button" className="flex w-full min-w-0 items-center rounded-sm px-2 py-1.5 text-left text-body text-foreground transition-colors hover:bg-accent" title={child.title} onClick={() => open(child.id)}>
+							<button key={child.id} type="button" className="flex w-full min-w-0 items-center rounded-sm px-2 py-1.5 text-left text-body text-foreground transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-accent active:opacity-80" title={child.title} onClick={() => open(child.id)}>
 								<span className="truncate">{displayName(child)}</span>
 							</button>
 						))}

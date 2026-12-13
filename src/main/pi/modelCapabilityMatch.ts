@@ -91,10 +91,6 @@ function identityVariants(value: string | undefined): string[] {
 	return [...variants];
 }
 
-function sameIdentity(left: string, right: string): boolean {
-	return identityVariants(left).some((variant) => identityVariants(right).includes(variant));
-}
-
 // ── 家族键 ────────────────────────────────────────────────────────
 
 /**
@@ -149,7 +145,16 @@ function completeness(candidate: ModelCapabilityCandidate): number {
 
 /** 同一 provider 的多个候选：完整度优先，其后只用 provider/id 保证确定性。 */
 function choosePreferred(candidates: readonly ModelCapabilityCandidate[]): ModelCapabilityCandidate | undefined {
-	return sortedCandidates(candidates).sort((left, right) => completeness(right) - completeness(left))[0];
+	let best: ModelCapabilityCandidate | undefined;
+	for (const candidate of candidates) {
+		if (!best) {
+			best = candidate;
+			continue;
+		}
+		const score = completeness(candidate) - completeness(best);
+		if (score > 0 || (score === 0 && (candidate.provider.localeCompare(best.provider) || candidate.id.localeCompare(best.id)) < 0)) best = candidate;
+	}
+	return best;
 }
 
 /** 确定性基线顺序：任何「众数/首个」取值都基于它，避免结果随候选顺序漂移。 */
@@ -354,6 +359,63 @@ function uniqueCandidates(candidates: readonly ModelCapabilityCandidate[]): Mode
 	});
 }
 
+/** Immutable query preparation for a stable candidate catalog. Candidate objects are copied so
+ * callers cannot mutate the index through either the input array or a returned match. */
+export type PreparedModelCapabilityCandidates = {
+	readonly candidates: readonly ModelCapabilityCandidate[];
+	readonly byProvider: ReadonlyMap<string, readonly ModelCapabilityCandidate[]>;
+	readonly byFamily: ReadonlyMap<string, readonly ModelCapabilityCandidate[]>;
+	readonly identities: ReadonlyMap<string, readonly ModelCapabilityCandidate[]>;
+	readonly familiesByToken: ReadonlyMap<string, readonly string[]>;
+	readonly representativeByFamily: Map<string, ModelCapabilityCandidate>;
+};
+
+function cloneCapabilityCandidate(candidate: ModelCapabilityCandidate): ModelCapabilityCandidate {
+	return {
+		...candidate,
+		...(candidate.input ? { input: [...candidate.input] } : {}),
+		...(candidate.thinkingLevelMap ? { thinkingLevelMap: { ...candidate.thinkingLevelMap } } : {}),
+		...(candidate.compat ? { compat: { ...candidate.compat } } : {}),
+	};
+}
+
+export function prepareModelCapabilityCandidates(rawCandidates: readonly ModelCapabilityCandidate[]): PreparedModelCapabilityCandidates {
+	const candidates = uniqueCandidates(rawCandidates.filter((candidate) => candidate.id.trim()).map(cloneCapabilityCandidate));
+	const byProvider = new Map<string, ModelCapabilityCandidate[]>();
+	const byFamily = new Map<string, ModelCapabilityCandidate[]>();
+	const identities = new Map<string, ModelCapabilityCandidate[]>();
+	const familiesByToken = new Map<string, string[]>();
+	const add = (map: Map<string, ModelCapabilityCandidate[]>, key: string, candidate: ModelCapabilityCandidate) => {
+		const group = map.get(key);
+		if (group) group.push(candidate);
+		else map.set(key, [candidate]);
+	};
+	for (const candidate of candidates) {
+		add(byProvider, candidate.provider, candidate);
+		const family = modelFamilyKey(candidate.id);
+		const isNewFamily = !byFamily.has(family);
+		add(byFamily, family, candidate);
+		if (isNewFamily) {
+			for (const token of new Set(tokenize(family))) {
+				const families = familiesByToken.get(token);
+				if (families) families.push(family);
+				else familiesByToken.set(token, [family]);
+			}
+		}
+		for (const variant of identityVariants(candidate.id)) add(identities, variant, candidate);
+	}
+	return { candidates, byProvider, byFamily, identities, familiesByToken, representativeByFamily: new Map() };
+}
+
+function cachedFamilyRepresentative(prepared: PreparedModelCapabilityCandidates, family: string, group: readonly ModelCapabilityCandidate[]): ModelCapabilityCandidate {
+	let representative = prepared.representativeByFamily.get(family);
+	if (!representative) {
+		representative = chooseFamilyRepresentative(group);
+		prepared.representativeByFamily.set(family, representative);
+	}
+	return representative;
+}
+
 /**
  * Resolve the model's canonical capability template from the official catalog.
  *
@@ -363,44 +425,69 @@ function uniqueCandidates(candidates: readonly ModelCapabilityCandidate[]): Mode
  * 3. 名称/别名（双向 token 包含，最长家族必须唯一）。
  * 不做全局子串模糊匹配：命不中就返回 undefined，让调用方留空而不是猜。
  */
-export function findModelCapabilityMatch(input: ModelCapabilityLookupInput, rawCandidates: readonly ModelCapabilityCandidate[]): ModelCapabilityMatch | undefined {
+export function findModelCapabilityMatchPrepared(input: ModelCapabilityLookupInput, prepared: PreparedModelCapabilityCandidates): ModelCapabilityMatch | undefined {
 	const modelId = input.modelId.trim();
 	if (!modelId) return undefined;
-	const candidates = uniqueCandidates(rawCandidates.filter((candidate) => candidate.id.trim()));
-
-	const providerMatches = candidates.filter((candidate) => candidate.provider === input.providerName && sameIdentity(candidate.id, modelId));
-	const providerMatch = choosePreferred(providerMatches);
-	if (providerMatch) return { candidate: providerMatch, matchKind: "provider-id" };
+	const idVariants = identityVariants(modelId);
+	const idVariantSet = new Set(idVariants);
+	const providerMatches = new Set<ModelCapabilityCandidate>();
+	for (const variant of idVariants) {
+		for (const candidate of prepared.identities.get(variant) ?? []) {
+			if (candidate.provider === input.providerName) providerMatches.add(candidate);
+		}
+	}
+	const providerMatch = choosePreferred([...providerMatches]);
+	if (providerMatch) return { candidate: cloneCapabilityCandidate(providerMatch), matchKind: "provider-id" };
 
 	const idFamilyKey = modelFamilyKey(modelId);
 	const nameFamilyKey = input.modelName ? modelFamilyKey(input.modelName) : "";
 	const targetFamilies = new Set([idFamilyKey, nameFamilyKey].filter(Boolean));
-	const familyMatches = candidates.filter((candidate) => targetFamilies.has(modelFamilyKey(candidate.id)) || sameIdentity(candidate.id, modelId));
+	const familyCandidates = new Set<ModelCapabilityCandidate>();
+	for (const family of targetFamilies) for (const candidate of prepared.byFamily.get(family) ?? []) familyCandidates.add(candidate);
+	for (const variant of idVariants) for (const candidate of prepared.identities.get(variant) ?? []) familyCandidates.add(candidate);
+	const familyMatches = [...familyCandidates];
 	if (familyMatches.length > 0) {
 		const representative = chooseFamilyRepresentative(familyMatches);
-		if (modelFamilyKey(representative.id) === idFamilyKey || sameIdentity(representative.id, modelId)) {
-			const usesTail = !identityVariants(modelId).includes(normalizeModelIdentity(representative.id));
-			return { candidate: representative, matchKind: usesTail ? "id-tail" : "model-id" };
+		if (modelFamilyKey(representative.id) === idFamilyKey || identityVariants(representative.id).some((variant) => idVariantSet.has(variant))) {
+			const usesTail = !idVariants.includes(normalizeModelIdentity(representative.id));
+			return { candidate: cloneCapabilityCandidate(representative), matchKind: usesTail ? "id-tail" : "model-id" };
 		}
-		return { candidate: representative, matchKind: "name-alias" };
+		return { candidate: cloneCapabilityCandidate(representative), matchKind: "name-alias" };
 	}
 
-	const targetVariants = [...identityVariants(modelId), ...identityVariants(input.modelName)];
-	const aliasesByFamily = new Map<string, ModelCapabilityCandidate[]>();
-	for (const candidate of candidates) {
-		const familyKey = modelFamilyKey(candidate.id);
-		if (!targetVariants.some((target) => aliasAccepts(target, familyKey))) continue;
-		const group = aliasesByFamily.get(familyKey);
-		if (group) group.push(candidate);
-		else aliasesByFamily.set(familyKey, [candidate]);
+	const targetVariants = [...idVariants, ...identityVariants(input.modelName)];
+	const maybeFamilies = new Set<string>();
+	for (const target of targetVariants) {
+		for (const token of tokenize(target)) {
+			for (const family of prepared.familiesByToken.get(token) ?? []) maybeFamilies.add(family);
+		}
+	}
+	const aliasesByFamily = new Map<string, readonly ModelCapabilityCandidate[]>();
+	for (const familyKey of maybeFamilies) {
+		const group = prepared.byFamily.get(familyKey);
+		if (group && targetVariants.some((target) => aliasAccepts(target, familyKey))) aliasesByFamily.set(familyKey, group);
 	}
 	if (aliasesByFamily.size === 0) return undefined;
 
 	// 取最长家族；并列说明无法判断（alpha-1 / beta-22 之类），宁可不匹配
-	const longest = Math.max(...[...aliasesByFamily.keys()].map(aliasWeight));
-	const winners = [...aliasesByFamily.keys()].filter((key) => aliasWeight(key) === longest);
-	if (winners.length !== 1) return undefined;
-	return { candidate: chooseFamilyRepresentative(aliasesByFamily.get(winners[0]) ?? []), matchKind: "name-alias" };
+	let longest = -1;
+	let winner: string | undefined;
+	let ambiguous = false;
+	for (const key of aliasesByFamily.keys()) {
+		const weight = aliasWeight(key);
+		if (weight > longest) {
+			longest = weight;
+			winner = key;
+			ambiguous = false;
+		} else if (weight === longest) ambiguous = true;
+	}
+	if (ambiguous || winner === undefined) return undefined;
+	return { candidate: cloneCapabilityCandidate(cachedFamilyRepresentative(prepared, winner, aliasesByFamily.get(winner) ?? [])), matchKind: "name-alias" };
+}
+
+/** Existing API: prepare for this call and preserve snapshot-at-call semantics. */
+export function findModelCapabilityMatch(input: ModelCapabilityLookupInput, rawCandidates: readonly ModelCapabilityCandidate[]): ModelCapabilityMatch | undefined {
+	return findModelCapabilityMatchPrepared(input, prepareModelCapabilityCandidates(rawCandidates));
 }
 
 /** Convert a trusted candidate to a patch-only model specification. */

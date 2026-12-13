@@ -83,3 +83,17 @@ export const ACP_TOOL_PRESETS: readonly AcpToolPreset[] = [
 	{ id: "qoder", name: "Qoder CLI", command: "qodercli", args: ["--acp", "--permission-mode", "bypass_permissions"], homepage: "https://docs.qoder.com/cli/acp", install: { kind: "manual" } },
 	{ id: "qoder-cn", name: "Qoder CLI CN", command: "qoderclicn", args: ["--acp", "--permission-mode", "bypass_permissions"], homepage: "https://docs.qoder.cn/cli/acp", install: { kind: "manual" } },
 ];
+
+/**
+ * 判断命令是否为 Google Antigravity CLI（`agy`）：主进程用量探测与渲染层品牌/入口判断共用唯一规则。
+ */
+export function isAntigravityAcpCommand(command: string): boolean {
+	return /(?:^|[/\\])agy(?:\.(?:exe|cmd|bat))?$/i.test(command.trim());
+}
+
+/**
+ * 判断已登记的 ACP 工具是否支持 CLI 配额用量查询（当前支持 Google Antigravity `agy usage --json`）。
+ */
+export function supportsAcpToolUsage(tool: { command: string } | null | undefined): boolean {
+	return tool != null && isAntigravityAcpCommand(tool.command);
+}

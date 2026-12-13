@@ -15,7 +15,16 @@ export function ImageZoomControls(props: { zoom: number; canZoomIn: boolean; can
 	const resetLabel = t("app.imageZoomReset", { percent });
 	return (
 		<div className="flex items-center overflow-hidden rounded-full border border-border/70 bg-background/85 shadow-sm backdrop-blur-sm">
-			<Button variant="ghost" size="icon-sm" className="rounded-none text-muted-foreground hover:bg-muted hover:text-foreground" type="button" disabled={!props.canZoomOut} onClick={props.onZoomOut} title={t("app.imageZoomOut")} aria-label={t("app.imageZoomOut")}>
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				className="rounded-none text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted hover:text-foreground active:scale-95"
+				type="button"
+				disabled={!props.canZoomOut}
+				onClick={props.onZoomOut}
+				title={t("app.imageZoomOut")}
+				aria-label={t("app.imageZoomOut")}
+			>
 				<Minus size={14} aria-hidden="true" />
 			</Button>
 			<button
@@ -30,7 +39,16 @@ export function ImageZoomControls(props: { zoom: number; canZoomIn: boolean; can
 			>
 				{percent}%
 			</button>
-			<Button variant="ghost" size="icon-sm" className="rounded-none text-muted-foreground hover:bg-muted hover:text-foreground" type="button" disabled={!props.canZoomIn} onClick={props.onZoomIn} title={t("app.imageZoomIn")} aria-label={t("app.imageZoomIn")}>
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				className="rounded-none text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted hover:text-foreground active:scale-95"
+				type="button"
+				disabled={!props.canZoomIn}
+				onClick={props.onZoomIn}
+				title={t("app.imageZoomIn")}
+				aria-label={t("app.imageZoomIn")}
+			>
 				<Plus size={14} aria-hidden="true" />
 			</Button>
 		</div>

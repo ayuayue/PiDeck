@@ -63,13 +63,11 @@ test("image attachment bar stays glued to the input box", () => {
 	// Tailwind 类名顺序/位置可能被 formatter 调整：用更宽的特征串定位 widgets 槽。
 	const widgetsSlot = Math.max(composerArea.indexOf("overflow-y-auto overscroll-contain", extrasReturn), composerArea.indexOf("overscroll-contain", extrasReturn));
 	const attachmentSlot = composerArea.indexOf("{props.attachmentBar}", extrasReturn);
-	const measuredCall = composerArea.indexOf("<ComposerMeasuredExtras");
-	// composer-box 现在是 cn([...]) 的数组元素（不再是 className={["composer-box）：
-	// 用类名字面量定位，保持「测量包装出现在输入框之前」的语义检查。
-	const composerBoxSlot = composerArea.indexOf('"composer-box');
+	const composerBoxSlot = composerArea.indexOf("{props.composerBox}", extrasReturn);
 	// 附件条现在包在 hasAttachmentBar 三元里（仍紧跟 widgets 槽之后、输入框之前）。
 	assert.ok(widgetsSlot !== -1 && attachmentSlot !== -1 && widgetsSlot < attachmentSlot);
-	assert.ok(measuredCall !== -1 && measuredCall < composerBoxSlot);
+	assert.ok(attachmentSlot < composerBoxSlot);
+	assert.match(composerArea, /<ComposerMeasuredExtras\s[\s\S]*?composerBox=\{\s*<ComposerBottomBar\s+renderLayout=\{renderComposerLayout\}/);
 	// 附件条的渲染条件可被格式化换行：只锁「有图片或有粘贴文件」的判定语义。
 	assert.match(composerArea, /composer\.attachments\.length > 0 \|\|[\s\S]{0,60}?composer\.pasteFiles\.files\.length > 0/);
 });

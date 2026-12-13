@@ -171,6 +171,32 @@ test("parseProviderModelsResponse: 荒唐容量不回传给配置页（实测有
 	assert.deepEqual(JSON.parse(JSON.stringify(models)), [{ id: "junk-ctx" }, { id: "junk-max", contextWindow: 1000000 }, { id: "max-over-ctx", contextWindow: 1000000 }]);
 });
 
+test("parseProviderModelsResponse: maps OpenAI completion and Google output token-limit fields", () => {
+	const openAiModels = parseProviderModelsResponse({ data: [{ id: "gpt-5.6", context_window: 272000, max_completion_tokens: 128000 }] });
+	assert.deepEqual(JSON.parse(JSON.stringify(openAiModels)), [{ id: "gpt-5.6", contextWindow: 272000, maxTokens: 128000 }]);
+	// 若优先字段超出已知 contextWindow，仍应继续尝试后续 OpenAI 字段，而非丢弃整个输出上限。
+	const openAiFallback = parseProviderModelsResponse({ data: [{ id: "gpt-5.6-fallback", context_window: 272000, max_output_tokens: 400000, max_completion_tokens: 128000 }] });
+	assert.deepEqual(JSON.parse(JSON.stringify(openAiFallback)), [{ id: "gpt-5.6-fallback", contextWindow: 272000, maxTokens: 128000 }]);
+
+	const googleModels = parseProviderModelsResponse(
+		{
+			models: [
+				{ name: "models/gemini-3.1-pro-preview", displayName: "Gemini 3.1 Pro Preview", inputTokenLimit: 1048576, outputTokenLimit: 65536 },
+				{ name: "models/gemini-latest-snake", input_token_limit: 2097152, output_token_limit: 131072 },
+				{ name: "models/gemini-latest-fallback", inputTokenLimit: 131072, outputTokenLimit: 262144, output_token_limit: 32768 },
+				{ name: "models/gemini-latest-camel", maxOutputTokens: 32768, contextWindow: 131072 },
+			],
+		},
+		"google-generative-ai",
+	);
+	assert.deepEqual(JSON.parse(JSON.stringify(googleModels)), [
+		{ id: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro Preview", contextWindow: 1048576, maxTokens: 65536 },
+		{ id: "gemini-latest-camel", name: "gemini-latest-camel", contextWindow: 131072, maxTokens: 32768 },
+		{ id: "gemini-latest-fallback", name: "gemini-latest-fallback", contextWindow: 131072, maxTokens: 32768 },
+		{ id: "gemini-latest-snake", name: "gemini-latest-snake", contextWindow: 2097152, maxTokens: 131072 },
+	]);
+});
+
 test("parseProviderModelsResponse: Gemini models/ 前缀与 inputTokenLimit", () => {
 	const models = parseProviderModelsResponse(
 		{
@@ -561,6 +587,73 @@ test("真实生成 catalog：1.9.0/1.9.1 的新 provider、新协议与上下架
 	assert.equal(index.byProviderId.get("opencode")?.has("claude-sonnet-4-5"), false);
 	assert.equal(index.byProviderId.get("github-copilot")?.has("kimi-k3"), false);
 	assert.ok(lookupPiAiCatalogEntry(index, "opencode", "deepseek-v4.1-flash-ultra-fast"), "opencode 新上线快档模型");
+
+	// 分类模型条数不变（104）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
+	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 104);
+});
+
+/**
+ * 1.10.0 目录变化（pi-ai 1.9.1 → 1.10.0）：条目 1896 → 1885（chat 1703→1693 /
+ * classifier 104 不变 / image 89→88），新增 10 / 移除 21 / 字段变更 75，
+ * **`baseUrl` 与 `api` 零变化、新增/下线 host 各 0**。
+ * 锁的是「PiDeck 会读到的那部分事实」：新模型的能力字段、思考档位收敛、非布尔 compat 的丢弃口径。
+ */
+test("真实生成 catalog：1.10.0 的 GPT-6.3 Astra 与思考档位收敛已随目录同步", () => {
+	const index = getPiAiCatalogIndex();
+	const rawEntries = JSON.parse(readFileSync(join("resources", "pi-ai-catalog.json"), "utf8")).entries;
+
+	// GPT-6.3 Astra（1.10.0 新模型）：6 个 provider 各一条，全是 chat；
+	// 只 rejection `none`/`minimal`，故 thinkingLevelMap.off 为 null（= 不提供该档，思考不能关）。
+	// 查具体 provider，避免 lookup 的跨 provider 尾段兜底。
+	const astraProviders = ["openai", "openai-codex", "azure", "opencode", "openrouter", "vercel-ai-gateway"];
+	// vercel-ai-gateway 那条走 anthropic-messages 网关，档位只声明 xhigh（上游目录如此），
+	// 其余五个都显式给了完整 7 档映射。
+	const astraNoOff = astraProviders.filter((provider) => provider !== "vercel-ai-gateway");
+	for (const provider of astraProviders) {
+		const id = provider === "openrouter" || provider === "vercel-ai-gateway" ? "openai/gpt-6.3-astra" : "gpt-6.3-astra";
+		const entry = rawEntries.find((item) => item.provider === provider && item.id === id && (item.type ?? "chat") === "chat");
+		assert.ok(entry, `${provider} 应带 gpt-6.3-astra`);
+		assert.equal(entry.reasoning, true);
+		if (astraNoOff.includes(provider)) assert.equal(entry.thinkingLevelMap?.off, null, `${provider} 的 gpt-6.3-astra 不提供 off 档`);
+	}
+	// openai 的 Astra 走 openai-responses、272K 上下文 / 128K 输出；azure 的 baseUrl 留空（部署名自填）。
+	const astra = lookupPiAiCatalogEntry(index, "openai", "gpt-6.3-astra");
+	assert.equal(astra?.api, "openai-responses");
+	assert.equal(astra?.baseUrl, "https://api.openai.com/v1");
+	assert.equal(astra?.contextWindow, 272000);
+	assert.equal(astra?.maxTokens, 128000);
+	assert.equal(lookupPiAiCatalogEntry(index, "openai-codex", "gpt-6.3-astra")?.api, "openai-codex-responses");
+	assert.equal(lookupPiAiCatalogEntry(index, "azure", "gpt-6.3-astra")?.baseUrl, undefined, "azure 的 baseUrl 为空串，运行期条目按缺省丢弃（部署名自填）");
+	assert.equal(rawEntries.find((item) => item.provider === "azure" && item.id === "gpt-6.3-astra")?.baseUrl, "", "artifact 原文保留空 baseUrl");
+
+	// Qwen Token Plan 的 thinking toggle 模型（1.10.0 修「off 被当成 low」）：四个 provider 的
+	// deepseek-v4.1-flash / deepseek-v4-pro 等整条删掉 off 键（不是映射成 null），
+	// 于是 PiDeck 的档位选择器不再给出 off，也不会把它转成 low。
+	for (const provider of ["qwen-token-plan", "qwen-token-plan-cn", "qwen-token-plan-individual", "qwen-token-plan-individual-cn"]) {
+		const entry = index.byProviderId.get(provider)?.get("deepseek-v4.1-flash");
+		assert.ok(entry, `${provider} 应有 deepseek-v4.1-flash`);
+		assert.equal(entry.thinkingLevelMap?.off, undefined, `${provider} 的 off 键已整条移除`);
+		assert.equal(entry.thinkingLevelMap?.low, "low", "low 档仍映射为 low");
+		assert.equal(entry.compat?.supportsReasoningEffort, true, "思考开关仍走 reasoning_effort");
+	}
+	// 只 toggle 的 qwen3.6/qwen3.7 新增 thinking_budget 预算字段（string）：PiDeck 的 compat
+	// 只收布尔键，artfact 原文保留、运行期条目丢弃 —— 这是 1.9.1 起既有口径，此处锁住不回退。
+	const tokenPlanQwen = index.byProviderId.get("qwen-token-plan")?.get("qwen3.6-flash");
+	assert.equal(tokenPlanQwen?.compat?.supportsReasoningEffort, false, "只 toggle 的模型不发 reasoning_effort");
+	assert.equal(tokenPlanQwen?.compat?.thinkingTokenBudgetField, undefined, "非布尔 compat 键不进运行期条目");
+	assert.ok(rawEntries.find((entry) => entry.provider === "qwen-token-plan" && entry.id === "qwen3.6-flash")?.compat?.thinkingTokenBudgetField === "thinking_budget", "artifact 原文仍保留上游 compat");
+	assert.deepEqual(
+		{ low: index.byProviderId.get("qwen-token-plan")?.get("qwen3.8-max")?.thinkingLevelMap?.low, medium: index.byProviderId.get("qwen-token-plan")?.get("qwen3.8-max")?.thinkingLevelMap?.medium, high: index.byProviderId.get("qwen-token-plan")?.get("qwen3.8-max")?.thinkingLevelMap?.high },
+		{ low: "low", medium: "medium", high: null },
+		"qwen3.8-max 仍是 low/medium/xhigh（high 不提供）",
+	);
+
+	// 下架：OpenRouter / Vercel AI Gateway 的老 OpenAI 模型（gpt-5-pro、o3 系列及其 batch 变体）
+	// 已从目录移出；openrouter 的 gpt-5-image 生图条目也一并下线（image 89 → 88）。
+	assert.equal(index.byProviderId.get("openrouter")?.has("openai/gpt-5-pro"), false, "openrouter gpt-5-pro 已下线");
+	assert.equal(index.byProviderId.get("openrouter")?.has("openai/o3"), false, "openrouter o3 已下线");
+	assert.equal(index.byProviderId.get("vercel-ai-gateway")?.has("openai/o3"), false, "vercel o3 已下线");
+	assert.equal(index.entries.filter((entry) => entry.type === "image").length, 88, "生图条目 89 → 88");
 
 	// 分类模型条数不变（104）：PiDeck 只按 type 区分身份，不把分类模型伪装成聊天模型。
 	assert.equal(index.entries.filter((entry) => entry.type === "classifier").length, 104);

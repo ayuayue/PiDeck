@@ -28,15 +28,16 @@ test("start surface reuses the session bottom composer, not a second input imple
 	assert.doesNotMatch(surface, /waitRuntimeReady|sendPrompt|getComposerEnterIntent/);
 });
 
-test("start surface centers the composer", () => {
-	// DeepSeek 式居中：flex 列 + 重心下移；2027-02 起两屏共用 StartSurfaceShell 骨架，
-	// 布局值只在这一处定义（无项目卡天然对齐）：860px 列 / pt-[23vh] 重心 / 15.5px 输入字号。
-	assert.match(surface, /pt-\[23vh\]/);
+test("start surface keeps the brand and composer in a centered, bounded flow", () => {
+	assert.match(surface, /flex-col justify-center gap-\[clamp\(/);
+	assert.match(surface, /font-normal italic/);
+	assert.match(surface, /\[container-type:size\]/);
+	assert.doesNotMatch(surface, /absolute|\d+vh/);
 	assert.match(surface, /max-w-\[860px\]/);
 	assert.match(surface, /\[--chat-content-pct-set:100%\]/);
 	assert.doesNotMatch(surface, /defaultHeight=/);
 	assert.match(surface, /session-start-surface/);
-	// 起步提示只填草稿不直接发送；不存在一键直发残留
+	// 起始页不再提供快捷建议；共享快捷消息与输入联想仍由 ComposerArea 负责。
 	assert.doesNotMatch(surface, /QUICK_ACTIONS/);
 	assert.doesNotMatch(surface, /insertQuickPrompt/);
 });

@@ -1413,18 +1413,8 @@ export function useSessionComposerController(options: UseSessionComposerControll
 				if (guideToolId) setGuideAcpToolOverride(guideToolId);
 				return;
 			}
-			// 未开始对话的会话允许换后端：先把预热/认领出来的 runtime 停掉再改 record。
-			// 停掉没人用的进程正是用户诉求——否则预热出来的 pi 进程会一直挂到会话被删。
-			// 预热中的 ACP 握手在这拿不到 agentId（合成 starting 事件不带），靠主进程的
-			// cancelActivation 作废（停进程 + 禁 bind），所以这里停不掉也不拦。
-			const boundAgentId = runtime?.agentId;
-			if (boundAgentId) {
-				try {
-					await desktopApi.system.stopAgent(boundAgentId);
-				} catch {
-					// 忽略：主进程仍会以「后端已锁定」拒绝本次变更，用户能看到明确原因
-				}
-			}
+			// The main-process context transaction owns stop/cancel and the catalog write;
+			// stopping here would let a remounted composer prewarm the old tool between IPCs.
 			try {
 				// ACP：切换时必须带上工具预选（激活链 spawn 按工具表取命令行），
 				// 默认沿用会话已选或登记表第一项；工具表为空（开关刚被关）不切换。
@@ -1456,7 +1446,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 				showNotice(error instanceof Error ? error.message : String(error), 4000);
 			}
 		},
-		[backendLocked, isGuideBootstrapSession, isRemoteProjectSession, record, runtime?.agentId, sessionId, store, upsertSession],
+		[backendLocked, isGuideBootstrapSession, isRemoteProjectSession, record, sessionId, store, upsertSession],
 	);
 
 	/**

@@ -843,6 +843,7 @@ test("recovers a damaged primary catalog from its atomic backup", async () => {
 			sessionId: first.id,
 			filePath: "C:/sessions/first.jsonl",
 			piSessionId: "pi-first",
+			promoteToActive: true,
 		});
 		const second = await catalog.createDraft({
 			projectId: "project-1",
@@ -853,6 +854,7 @@ test("recovers a damaged primary catalog from its atomic backup", async () => {
 			sessionId: second.id,
 			filePath: "C:/sessions/second.jsonl",
 			piSessionId: "pi-second",
+			promoteToActive: true,
 		});
 		await writeFile(filePath, "{truncated", "utf8");
 
@@ -1921,7 +1923,7 @@ test("flushPendingWrites drains in-flight writes and seals the catalog for shutd
 		await catalog.load();
 		// draft 会在重启时被清理，要验证落盘必须先抬成 active。
 		const draft = await catalog.createDraft({ projectId: "project-1", title: "Seed", environment: "native" });
-		await catalog.attachRuntime({ sessionId: draft.id, filePath: join(dir, "seed.jsonl") });
+		await catalog.attachRuntime({ sessionId: draft.id, filePath: join(dir, "seed.jsonl"), promoteToActive: true });
 
 		// 不 await：模拟退出时还排在 writeQueue 里的写事务（每个事务各占一次锁文件）。
 		const queued = ["A", "B", "C"].map((title) => catalog.update(draft.id, { title }));

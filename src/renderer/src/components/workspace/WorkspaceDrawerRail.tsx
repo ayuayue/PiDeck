@@ -1,6 +1,8 @@
 import { Fragment, useState } from "react";
 import type { ReactNode } from "react";
 import { PanelRight, Plus, X } from "lucide-react";
+import { motion, useReducedMotion } from "motion/react";
+import { SPRING_LAYOUT } from "../../lib/ease";
 import { Button } from "../ui-shadcn/button";
 import { t } from "../../i18n";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
@@ -33,6 +35,7 @@ export type WorkspaceDrawerRailAction = {
  */
 export function WorkspaceDrawerRail(props: { actions: WorkspaceDrawerRailAction[]; addLabel: string; onClose?: () => void }) {
 	const [focusedId, setFocusedId] = useState<string | null>(null);
+	const reduceMotion = useReducedMotion();
 	if (props.actions.length === 0) return null;
 	const optionalActions = props.actions.filter((action) => action.canRemove && action.onTogglePinned);
 	// 活动面板必须在 rail 里可见：外部入口（消息里的「在浏览器打开」、插件打开本地服务 UI）只切内容
@@ -88,7 +91,13 @@ export function WorkspaceDrawerRail(props: { actions: WorkspaceDrawerRailAction[
 								}}
 							>
 								{action.icon}
-								{action.active ? <span className="pointer-events-none absolute inset-x-1.5 -bottom-1 h-0.5 rounded-full bg-foreground" aria-hidden="true" /> : null}
+								{action.active ? (
+									reduceMotion ? (
+										<span className="pointer-events-none absolute inset-x-1.5 -bottom-1 h-0.5 rounded-full bg-foreground" aria-hidden="true" />
+									) : (
+										<motion.span layoutId="drawer-rail-active-indicator" transition={SPRING_LAYOUT} className="pointer-events-none absolute inset-x-1.5 -bottom-1 h-0.5 rounded-full bg-foreground" aria-hidden="true" />
+									)
+								) : null}
 							</Button>
 							{action.canRemove && action.pinned && action.onTogglePinned ? (
 								<Button
@@ -96,7 +105,7 @@ export function WorkspaceDrawerRail(props: { actions: WorkspaceDrawerRailAction[
 									variant="ghost"
 									size="icon"
 									className={cn(
-										"drawer-rail-remove absolute -top-1 -right-1 z-10 size-4 rounded-full border border-border/60 bg-bg-page-raised p-0 text-muted-foreground shadow-sm transition-opacity hover:bg-bg-hover hover:text-text-primary focus-visible:opacity-100",
+										"drawer-rail-remove absolute -top-1 -right-1 z-10 size-4 rounded-full border border-border/60 bg-bg-page-raised p-0 text-muted-foreground shadow-sm transition-[opacity,transform,background-color,color] duration-fast ease-out-quint hover:scale-110 hover:bg-bg-hover hover:text-text-primary focus-visible:opacity-100",
 										action.active ? "opacity-100" : "opacity-0 group-hover:opacity-100",
 									)}
 									title={t("drawer.removePanel", { label: action.label })}

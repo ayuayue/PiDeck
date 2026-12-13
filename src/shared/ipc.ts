@@ -551,6 +551,7 @@ export const ipcChannels = {
 	settingsRestartWebService: "settings:restart-web-service",
 	/** 查询 Web 服务运行状态（端口 / 本次启动的访问令牌 / 是否要求鉴权） */
 	webServiceStatus: "web:status",
+	webMobilePairing: "web:mobile-pairing",
 	/** 轮换 Web 服务访问令牌：旧令牌立即失效（泄露自救），返回新状态 */
 	webServiceRotateToken: "web:rotate-token",
 	/** 手动设置 Web 服务令牌/过期策略（热生效不重启），返回新状态 */
@@ -1455,6 +1456,8 @@ export const ipcChannels = {
 	acpSessionConfigSet: "acp:session-config-set",
 	/** 主→渲染：configOptions 变更（set 响应/config_option_update 通知）。 */
 	acpSessionConfigChanged: "acp:session-config-changed",
+	/** 查询已登记 ACP 工具的账户配额用量（只读；目前支持 Antigravity `agy usage --json`）。 */
+	acpToolUsage: "acp:tool-usage",
 } as const;
 
 /**

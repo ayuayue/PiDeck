@@ -7,7 +7,7 @@
  */
 import type { TranslationKey } from "../i18n";
 import type { I18nParams } from "../../../shared/types";
-import type { ProviderUsageResult } from "../../../shared/types/providerUsage";
+import type { ProviderUsageCredits, ProviderUsageResult } from "../../../shared/types/providerUsage";
 
 /** 用量状态档位（ok / low / empty / neutral）。 */
 export type UsageTone = "ok" | "low" | "empty" | "neutral";
@@ -218,7 +218,69 @@ export type UsageBadgeSegment = {
 	labelText?: string;
 	text: string;
 	tone: UsageTone;
+	/** 所属模型分组名（多组配额如 Antigravity 时提供，单组/无组省略）。 */
+	group?: string;
+	/** 该窗口重置时间（ISO UTC 字符串）；存在时统计条可附紧凑重置倒计时。 */
+	resetsAt?: string;
 };
+
+/** 统计条用于匹配活跃配额分组的当前模型线索（来自 ACP configOptions 的当前模型项）。 */
+export type UsageActiveModelHint = {
+	value?: string;
+	label?: string;
+};
+
+/** 模型分组短标签（统计条空间紧凑，去尾部 "Models" 并压缩常见双品牌名）。 */
+export function shortUsageGroupLabel(group: string | undefined): string | undefined {
+	const trimmed = group?.trim();
+	if (!trimmed) return undefined;
+	if (/^gemini\b/i.test(trimmed)) return "Gemini";
+	if (/\bclaude\b/i.test(trimmed) && /\bgpt\b/i.test(trimmed)) return "Claude/GPT";
+	if (/^claude\b/i.test(trimmed)) return "Claude";
+	return trimmed.replace(/\s+models$/i, "").trim() || trimmed;
+}
+
+/**
+ * 统计条窗口筛选：单组或无组原样返回；多组配额（如 Antigravity 的 Gemini 与 Claude/GPT）
+ * 按当前活跃模型挑出正在消耗的那一组，避免把四条窗加倒计时全挤进一行统计条（完整全组留在圆环弹层）。
+ * 活跃模型未就绪或无法匹配时回退第一组，保证宽度稳定。
+ */
+export function selectUsageWindowsForStatsLine(windows: NonNullable<ProviderUsageCredits["windows"]>, activeModel?: UsageActiveModelHint): NonNullable<ProviderUsageCredits["windows"]> {
+	const groupOrder: string[] = [];
+	const groupDesc = new Map<string, string>();
+	for (const window of windows) {
+		const group = window.group?.trim();
+		if (!group) continue;
+		if (!groupOrder.includes(group)) groupOrder.push(group);
+		if (window.groupDescription && !groupDesc.has(group)) groupDesc.set(group, window.groupDescription);
+	}
+	if (groupOrder.length <= 1) return windows;
+
+	const rawLabel = activeModel?.label?.trim() ?? "";
+	const rawValue = activeModel?.value?.trim() ?? "";
+	const strippedLabel = rawLabel
+		.replace(/\s*\((?:none|low|medium|high|xhigh|max)\)\s*$/i, "")
+		.trim()
+		.toLowerCase();
+	const combined = `${rawLabel} ${rawValue}`.trim().toLowerCase();
+
+	let matchedGroup: string | undefined;
+	if (strippedLabel) {
+		matchedGroup = groupOrder.find((group) => (groupDesc.get(group) ?? "").toLowerCase().includes(strippedLabel));
+	}
+	if (!matchedGroup && combined) {
+		const isThirdParty = /\b(claude|gpt|opus|sonnet|haiku|o1|o3|o4)\b/.test(combined);
+		const isGemini = /\b(gemini|orchestrator)\b/.test(combined);
+		if (isThirdParty) {
+			matchedGroup = groupOrder.find((group) => /\b(claude|gpt|3p)\b/i.test(`${group} ${groupDesc.get(group) ?? ""}`));
+		} else if (isGemini) {
+			matchedGroup = groupOrder.find((group) => /\b(gemini|orchestrator)\b/i.test(`${group} ${groupDesc.get(group) ?? ""}`));
+		}
+	}
+
+	const chosen = matchedGroup ?? groupOrder[0];
+	return windows.filter((window) => window.group?.trim() === chosen);
+}
 
 /** 档位严重度（主段挑选用）：红 > 橙 > 绿 > 灰——选择器行只放一段时优先示警。 */
 const TONE_SEVERITY: Record<UsageTone, number> = { empty: 3, low: 2, ok: 1, neutral: 0 };
@@ -243,7 +305,7 @@ export function usageWindowPercent(window: { total?: number; used?: number; rema
  * booster 不进 inline（点数明细在详情面板展示，inline 保持单行紧凑）。
  * 返回 null = 无可展示数值（调用方不渲染）。
  */
-export function usageBadgeSegments(result: ProviderUsageResult, translate: UsageTranslate): UsageBadgeSegment[] | null {
+export function usageBadgeSegments(result: ProviderUsageResult, translate: UsageTranslate, options?: { preferActiveGroup?: boolean; activeModel?: UsageActiveModelHint }): UsageBadgeSegment[] | null {
 	if (!result.success) return null;
 	if (result.kind === "periods" && result.periods) {
 		const segments: UsageBadgeSegment[] = [];
@@ -254,6 +316,7 @@ export function usageBadgeSegments(result: ProviderUsageResult, translate: Usage
 				labelKey: PERIOD_LABEL_KEYS[key],
 				text: `${Math.round(Math.min(100, period.percent))}%`,
 				tone: usageToneForPercent(period.percent),
+				...(period.resetsAt ? { resetsAt: period.resetsAt } : {}),
 			});
 		}
 		return segments.length > 0 ? segments : null;
@@ -267,20 +330,26 @@ export function usageBadgeSegments(result: ProviderUsageResult, translate: Usage
 		// 余额>0 绿、≤0 灰（余额无「百分比」语义，不参与档位计算）。
 		const panelBalance = result.balance;
 		const balanceSegment: UsageBadgeSegment[] = panelBalance ? [{ labelKey: "config.usage.balanceShort", text: formatBalance(panelBalance), tone: panelBalance.value > 0 ? "ok" : "neutral" }] : [];
+		const sourceWindows = credits.windows ?? [];
+		const visibleWindows = options?.preferActiveGroup ? selectUsageWindowsForStatsLine(sourceWindows, options.activeModel) : sourceWindows;
 		// 逐窗口段：算得出百分比出「窗口名+百分比」；无总额但有剩余量退化为「窗口名+剩余」；
 		// 两者都算不出的窗口直接跳过（展示「窗口名 —」是噪音）。
-		const windowSegments = (credits.windows ?? []).flatMap((window): UsageBadgeSegment[] => {
+		const windowSegments = visibleWindows.flatMap((window): UsageBadgeSegment[] => {
 			const label = usageWindowLabel(window.key);
 			const labelField = "key" in label ? { labelKey: label.key } : { labelText: label.text };
+			const extra = {
+				...(window.group ? { group: window.group } : {}),
+				...(window.resetsAt ? { resetsAt: window.resetsAt } : {}),
+			};
 			const percent = usageWindowPercent(window);
 			if (percent != null) {
-				return [{ ...labelField, text: `${Math.round(percent)}%`, tone: usageToneForPercent(percent) }];
+				return [{ ...labelField, text: `${Math.round(percent)}%`, tone: usageToneForPercent(percent), ...extra }];
 			}
 			if (window.remaining == null) return [];
 			// 无总额（算不出百分比）但有剩余量：退化为剩余数值（灰），不臆造百分比。
-			return [{ ...labelField, text: formatAmount(window.remaining), tone: "neutral" }];
+			return [{ ...labelField, text: formatAmount(window.remaining), tone: "neutral", ...extra }];
 		});
-		if ((credits.windows?.length ?? 0) > 0) {
+		if (sourceWindows.length > 0) {
 			// 窗口全跳过时落到主值分支（有剩余/已用就别整行消失）。
 			if (windowSegments.length > 0) return [...balanceSegment, ...windowSegments];
 		}
@@ -340,4 +409,45 @@ export function relativeTimeParts(timestamp: number, now: number = Date.now()): 
 	if (unit === "minutes") return { key: "config.usage.timeMinutesAgo", params: { n } };
 	if (unit === "hours") return { key: "config.usage.timeHoursAgo", params: { n } };
 	return { key: "config.usage.timeDaysAgo", params: { n } };
+}
+
+/** 重置倒计时 i18n key 集合（与 rendererCopy 中 sessionContext.usageReset* 一一对应）。 */
+export type UsageResetCountdownKey = "sessionContext.usageResetSoon" | "sessionContext.usageResetMinutes" | "sessionContext.usageResetHours" | "sessionContext.usageResetHoursMinutes" | "sessionContext.usageResetDays" | "sessionContext.usageResetDaysHours";
+
+/**
+ * 重置时间戳 → 紧凑倒计时（i18n key + 参数）：
+ * - <1 分钟或已到点 → 即将重置 / <1m（不出负数）；
+ * - <1 小时 → N 分后；<24 小时 → H 时 M 分后；≥24 小时 → D 天 H 时后。
+ * 非法时间返回 null（调用方不渲染）。
+ */
+export function usageResetCountdownParts(resetsAt: string | undefined, now: number = Date.now()): { key: UsageResetCountdownKey; params?: Record<string, number> } | null {
+	if (!resetsAt) return null;
+	const targetMs = Date.parse(resetsAt);
+	if (!Number.isFinite(targetMs)) return null;
+	const diffMs = targetMs - now;
+	if (diffMs < 60_000) return { key: "sessionContext.usageResetSoon" };
+	const totalMinutes = Math.floor(diffMs / 60_000);
+	if (totalMinutes < 60) return { key: "sessionContext.usageResetMinutes", params: { m: totalMinutes } };
+	const totalHours = Math.floor(totalMinutes / 60);
+	if (totalHours < 24) {
+		const m = totalMinutes % 60;
+		return m > 0 ? { key: "sessionContext.usageResetHoursMinutes", params: { h: totalHours, m } } : { key: "sessionContext.usageResetHours", params: { h: totalHours } };
+	}
+	const d = Math.floor(totalHours / 24);
+	const h = totalHours % 24;
+	return h > 0 ? { key: "sessionContext.usageResetDaysHours", params: { d, h } } : { key: "sessionContext.usageResetDays", params: { d } };
+}
+
+/** 格式化重置倒计时为已翻译文本（非法或缺失返回 null）。 */
+export function formatUsageResetCountdown(resetsAt: string | undefined, translate: UsageTranslate, now: number = Date.now()): string | null {
+	const parts = usageResetCountdownParts(resetsAt, now);
+	return parts ? translate(parts.key, parts.params) : null;
+}
+
+/** 重置倒计时悬停提示：本地精确重置时间（无法解析时省略）。 */
+export function formatUsageResetTooltip(resetsAt: string | undefined, translate: UsageTranslate): string | undefined {
+	if (!resetsAt) return undefined;
+	const targetMs = Date.parse(resetsAt);
+	if (!Number.isFinite(targetMs)) return undefined;
+	return translate("sessionContext.usageResetAtHint", { time: new Date(targetMs).toLocaleString() });
 }

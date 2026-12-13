@@ -61,7 +61,9 @@ export function mergeAcpSessions(entries: SessionCatalogEntry[], projectId: stri
 			continue;
 		}
 		// Keep the existing project and preset, even if another tool can list the same history.
-		if (entry.projectId !== projectId || isLive(entry.id)) continue;
+		// session/new 的空 runtime 也可能被 CLI 列出来；已知草稿不能因此
+		// 获得原生历史的不可迁移身份（acpOrigin），首发接受后才按历史同步。
+		if (entry.projectId !== projectId || entry.status === "draft" || isLive(entry.id)) continue;
 		if (!entry.acpOrigin || ((entry.acpToolId ?? entry.agentPreset) === session.toolId && entry.acpOrigin.cwd !== session.cwd)) {
 			entry.acpOrigin = origin;
 			entry.acpToolId ??= entry.agentPreset;

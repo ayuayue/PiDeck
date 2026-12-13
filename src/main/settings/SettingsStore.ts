@@ -12,6 +12,7 @@ import { normalizeSessionSortMode } from "../../shared/sessionSort";
 import { normalizeProjectSortMode } from "../../shared/projectSort";
 import { normalizeHiddenModules } from "../../shared/hiddenModules";
 import { normalizeHiddenComposerFeatures } from "../../shared/composerFeatures";
+import { normalizeHiddenComposerMetrics } from "../../shared/composerMetrics";
 import { parseBusySendDelivery } from "../../shared/busySendDelivery";
 import { parseSessionStatusPlacement } from "../../shared/sessionStatusPlacement";
 import { normalizeTpsDisplayMode } from "../../shared/tps";
@@ -329,6 +330,7 @@ Gitmoji 对应关系：
 	hiddenModules: [],
 	// 输入框功能入口默认全显示（清单见 shared/composerFeatures.ts）
 	hiddenComposerFeatures: [],
+	hiddenComposerMetrics: [],
 	// 供应商卡片自定义顺序：空数组 = 未自定义，按配置原序展示
 	providerOrder: [],
 	dshProviderOrder: [],
@@ -732,6 +734,7 @@ export class SettingsStore {
 			this.settings.hiddenModules = normalizeHiddenModules(parsed.hiddenModules);
 			// 输入框功能入口同规则清洗（与 hiddenModules 共用实现）。
 			this.settings.hiddenComposerFeatures = normalizeHiddenComposerFeatures(parsed.hiddenComposerFeatures);
+			this.settings.hiddenComposerMetrics = normalizeHiddenComposerMetrics(parsed.hiddenComposerMetrics);
 			// 合并基准（#433/#501）：只取「磁盘原文里、内存当前有有效值」的键——归一化把某个键
 			// 判成 undefined 时它不进基准，磁盘上的手工值就不会被当成「用户清空」而删掉；
 			// 内存里新增的默认键也不进基准，于是首个写盘仍会把它们补进文件。后面的迁移
@@ -1128,6 +1131,9 @@ export class SettingsStore {
 		// 输入框功能入口清单同规则消毒（与 hiddenModules 共用实现）。
 		if ("hiddenComposerFeatures" in safePatch) {
 			safePatch.hiddenComposerFeatures = normalizeHiddenComposerFeatures(safePatch.hiddenComposerFeatures);
+		}
+		if ("hiddenComposerMetrics" in safePatch) {
+			safePatch.hiddenComposerMetrics = normalizeHiddenComposerMetrics(safePatch.hiddenComposerMetrics);
 		}
 		// 声音提醒来自渲染层，入参不可信：缺字段/非法引用/越界音量一律回落默认。
 		if ("soundAlert" in safePatch) {

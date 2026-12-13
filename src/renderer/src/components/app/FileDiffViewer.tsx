@@ -143,8 +143,7 @@ export function FileDiffViewer(props: {
 	});
 	// 「转为可编辑」二次确认：解锁后本 tab 就能自动保存/Ctrl+S，所以把后果（直接写这个路径）先摆给用户。
 	const [unlockConfirmOpen, setUnlockConfirmOpen] = useState(false);
-	// 重新加载（重读磁盘）：内容只在打开/切 Tab 时读一次，AI 或外部工具改完磁盘后
-	// 面板仍是旧快照。自增这个序号触发加载 effect 重跑，等价于「关掉重开」。
+	const lastReadLimit = useRef(maxFileSize);
 	const [reloadNonce, setReloadNonce] = useState(0);
 	const [reloadConfirmOpen, setReloadConfirmOpen] = useState(false);
 	// diff 模式为只读对比视图（第三方渲染库），无需编辑态切换
@@ -154,6 +153,7 @@ export function FileDiffViewer(props: {
 	const reportDirty = (next: boolean) => {
 		if (dirtyRef.current === next) return;
 		dirtyRef.current = next;
+		setDirty(next);
 		props.onDirtyChange?.(next);
 	};
 	const [saving, setSaving] = useState(false);
@@ -215,7 +215,6 @@ export function FileDiffViewer(props: {
 
 	useEffect(() => {
 		// 每个 tab 重置编辑状态：view 可编辑（源码即编辑），diff 只读对比无编辑态。
-		setDirty(false);
 		reportDirty(false);
 		setPreview(defaultPreview);
 		// 清掉上一个文件的 Blob URL（媒体预览随 tab 切换失效）
@@ -225,7 +224,8 @@ export function FileDiffViewer(props: {
 
 	useEffect(() => {
 		let cancelled = false;
-		// 每次重载（含大小上限变化）都失效旧 timer；读取失败时绝不能把旧缓冲写回。
+		lastReadLimit.current = maxFileSize;
+		// 每次重载都失效旧 timer；读取失败时绝不能把旧缓冲写回。
 		saveGenerationRef.current += 1;
 		savePendingRef.current = null;
 		saveReadyRef.current = false;
@@ -301,7 +301,6 @@ export function FileDiffViewer(props: {
 					}
 					if (!cancelled && !missing) {
 						saveReadyRef.current = true;
-						setDirty(false);
 						reportDirty(false);
 					}
 				}
@@ -347,10 +346,12 @@ export function FileDiffViewer(props: {
 			cancelled = true;
 			saveReadyRef.current = false;
 		};
-		// readContent/readOriginalContent 是稳定的 API 回调（上层已 useCallback），
-		// 不参与 effect deps，避免父组件因其他状态变化重渲染时反复加载文件导致编辑器重置到顶部。
-		// 两侧缓存内容都需要监听：同一路径可在多个历史提交 Diff tab 之间切换。
-	}, [props.filePath, props.fileTarget?.projectId, props.fileTarget?.relativePath, props.activeTabId, props.originalContent, props.modifiedContent, props.fileAccessScope?.projectId, isDiffMode, maxFileSize, reloadNonce]);
+		// 监听历史 Diff 的两侧缓存；大小上限由下方 effect 单独处理，避免清理掉未保存编辑。
+	}, [props.filePath, props.fileTarget?.projectId, props.fileTarget?.relativePath, props.activeTabId, props.originalContent, props.modifiedContent, props.fileAccessScope?.projectId, isDiffMode, reloadNonce]);
+
+	useEffect(() => {
+		if (maxFileSize !== lastReadLimit.current && !dirtyRef.current) setReloadNonce((current) => current + 1);
+	}, [maxFileSize]);
 
 	const handleClose = useCallback(() => {
 		props.onClose();
@@ -393,7 +394,6 @@ export function FileDiffViewer(props: {
 				while (saveGeneration === saveGenerationRef.current) {
 					const latest = contentRef.current;
 					if (latest === lastSavedRef.current) {
-						setDirty(false);
 						reportDirty(false);
 						setSaveError(null);
 						return true;
@@ -491,7 +491,6 @@ export function FileDiffViewer(props: {
 			// 先写 ref 再触发 React 更新，保证 debounce timer 不会保存上一个 render 的值。
 			contentRef.current = value;
 			setContent(value);
-			setDirty(true);
 			reportDirty(true);
 			props.onDirty?.();
 			scheduleAutoSave();

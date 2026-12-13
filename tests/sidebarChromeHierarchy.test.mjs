@@ -7,9 +7,9 @@ import path from "node:path";
 /**
  * 主次分明守卫（2026-10 排版收口）：左右两侧 chrome 与正文面板必须有底色层次。
  *
- * - 经典浅色：sidebar 极浅灰退一档，正文面板保持纯白（白卡浮在 chrome 上）。
+ * - 经典浅色：sidebar 与抽屉用相邻近白层级，中央画布保持纯白。
  * - 经典暗色：方向相反，sidebar 更暗、正文面板更亮。
- * - 右抽屉 .detail-drawer 必须与左侧栏共用 --color-bg-sidebar，两侧 chrome 对称。
+ * - 右抽屉 .detail-drawer 使用独立的 raised surface token，与左侧栏和画布区分。
  * - 暗色浮层阶梯：popover 必须比 panel 亮一档（含皮肤继承链），菜单不能像「暗洞」。
  *
  * 皮肤（fresh-green 等）自带更深分层，不在本测试断言范围。
@@ -18,6 +18,7 @@ import path from "node:path";
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const foundation = readFileSync(path.join(root, "src/renderer/src/styles/foundation.css"), "utf8");
 const timeline = readFileSync(path.join(root, "src/renderer/src/styles/timeline.css"), "utf8");
+const workspace = readFileSync(path.join(root, "src/renderer/src/styles/workspace.css"), "utf8");
 
 function tokenFrom(block, name) {
 	return block.match(new RegExp(`--${name}:\\s*([^;]+);`))?.[1]?.trim();
@@ -40,6 +41,35 @@ test("classic light keeps sidebar recessed below the pure-white content panel", 
 	assert.notEqual(sidebar, panel, "浅色侧栏必须与正文面板拉开底色层次");
 });
 
+test("classic light keeps three distinct near-white workbench surfaces", () => {
+	const tokens = tokensOf(rootBlock());
+	assert.deepEqual(resolveSurface(tokens, "color-bg-sidebar"), [247, 247, 247]);
+	assert.deepEqual(resolveSurface(tokens, "color-bg-page-raised"), [250, 250, 250]);
+	assert.deepEqual(resolveSurface(tokens, "color-bg-page"), [255, 255, 255]);
+});
+
+test("light palettes inherit their own surfaces for the page and drawer", () => {
+	// tui declares its own page/raised surfaces; these palettes inherit the base expressions.
+	const palettes = ["fresh-green", "graphite", "sea-blue", "warm-beige", "parchment"];
+	const base = tokensOf(rootBlock());
+	for (const palette of palettes) {
+		const pattern = ':root\\[data-palette="' + palette + '"\\] \\{([\\s\\S]*?)\\n\\}';
+		const block = foundation.match(new RegExp(pattern))?.[1] ?? "";
+		const tokens = new Map(base);
+		for (const [name, value] of tokensOf(block)) tokens.set(name, value);
+		assert.deepEqual(resolveSurface(tokens, "color-bg-page"), resolveSurface(tokens, "color-bg-panel"), `${palette} page must inherit its panel surface`);
+		assert.deepEqual(
+			resolveSurface(tokens, "color-bg-page-raised"),
+			resolveSurface(tokens, "color-bg-sidebar").map((side, i) => Math.round(side * 0.625 + resolveSurface(tokens, "color-bg-panel")[i] * 0.375)),
+			`${palette} drawer must inherit its palette surfaces`,
+		);
+	}
+});
+
+test("classic dark raised surface follows the panel instead of inheriting light gray", () => {
+	assert.equal(tokenFrom(darkBlock(), "color-bg-page-raised"), "var(--color-bg-panel)");
+});
+
 test("classic dark keeps sidebar darker than the content panel", () => {
 	const block = darkBlock();
 	const sidebar = tokenFrom(block, "color-bg-sidebar");
@@ -48,9 +78,13 @@ test("classic dark keeps sidebar darker than the content panel", () => {
 	assert.notEqual(sidebar, panel, "暗色侧栏必须与正文面板拉开底色层次");
 });
 
-test("right drawer shares the sidebar chrome tone", () => {
+test("right drawer uses its near-white raised surface", () => {
 	const rule = timeline.match(/(?:^|\n)\.detail-drawer \{([\s\S]*?)\n\}/)?.[1] ?? "";
-	assert.match(rule, /background:\s*var\(--color-bg-sidebar\)/, ".detail-drawer 底色必须走 --color-bg-sidebar（与左栏同档 chrome）");
+	assert.match(rule, /background:\s*var\(--color-bg-page-raised\)/, ".detail-drawer 底色必须走独立的 raised surface token");
+});
+
+test("workbench surfaces use shared palette tokens without local hardcoded overrides", () => {
+	assert.doesNotMatch(workspace, /:root[^{}]*\.shell-panel-(?:group|list|chat|drawer)\s*\{[^}]*--color-bg-(?:page|page-raised|sidebar|panel)\s*:/s);
 });
 
 /* ===== 暗色浮层阶梯守卫（2026-10 深度阶梯） ===== */
@@ -83,10 +117,10 @@ function tokensOf(block) {
 function resolveSurface(tokens, name) {
 	const raw = tokens.get(name);
 	if (!raw) throw new Error(`token missing: --${name}`);
-	const mix = raw.match(/^color-mix\(in (?:srgb|oklab),\s*var\(--([a-z0-9-]+)\)\s*([\d.]+)%,\s*(#[0-9a-fA-F]{3,8}|white|black)\)$/);
+	const mix = raw.match(/^color-mix\(in (?:srgb|oklab),\s*var\(--([a-z0-9-]+)\)\s*([\d.]+)%,\s*(#[0-9a-fA-F]{3,8}|white|black|var\(--[a-z0-9-]+\))\)$/);
 	if (mix) {
 		const base = resolveSurface(tokens, mix[1]);
-		const tint = mix[3] === "white" ? [255, 255, 255] : mix[3] === "black" ? [0, 0, 0] : hexToRgb(mix[3]);
+		const tint = mix[3] === "white" ? [255, 255, 255] : mix[3] === "black" ? [0, 0, 0] : mix[3].startsWith("var(") ? resolveSurface(tokens, mix[3].slice(6, -1)) : hexToRgb(mix[3]);
 		const alpha = Number(mix[2]) / 100;
 		return base.map((c, i) => Math.round(c * alpha + tint[i] * (1 - alpha)));
 	}
