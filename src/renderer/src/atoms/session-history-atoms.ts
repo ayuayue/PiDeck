@@ -52,8 +52,9 @@ export const prependSessionMessagePageAtom = atom(
 		// （正常路径无重叠，过滤是幂等保险）。
 		const existingKeys = new Set(current.messages.map(messageEntryKey));
 		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
-		const merged = [...freshMessages, ...current.messages];
-		const bounded = boundHistoryWindow(merged, { ...input.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older");
+		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
+		const merged = [...incoming.messages, ...current.messages];
+		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older");
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;
@@ -99,7 +100,7 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		seen.add(key);
 		return true;
 	});
-	const nextPage = boundHistoryWindow(freshMessages, input.page, "older");
+	const nextPage = boundHistoryWindow(freshMessages, input.page, "older", undefined, base.length > 0);
 	const bounded = boundHistoryWindow(
 		[...base, ...nextPage.messages],
 		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: nextPage.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
@@ -302,6 +303,7 @@ export const prependSessionHistoryPageAtom = atom(
 			sessionId: string;
 			expectedRevision: number;
 			replace?: boolean;
+			targetEntryId?: string;
 			/** Continuation cursor; undefined denotes the first history page. */
 			before?: number | null;
 			page: SessionMessagePage;
@@ -309,7 +311,7 @@ export const prependSessionHistoryPageAtom = atom(
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
 		if (input.replace && current && current.source === "disk" && current.revision === input.expectedRevision) {
-			const bounded = boundHistoryWindow(input.page.messages, input.page, "newer");
+			const bounded = boundHistoryWindow(input.page.messages, input.page, "newer", input.targetEntryId);
 			set(sessionMessagesCacheAtom, { ...get(sessionMessagesCacheAtom), [input.sessionId]: { ...current, ...bounded, revision: current.revision + 1, updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(bounded.messages) } });
 			return true;
 		}
@@ -328,11 +330,13 @@ export const prependSessionHistoryPageAtom = atom(
 		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
 		const baseKeys = new Set(baseMessages.map(messageEntryKey));
 		const freshMessages = pageMessages.filter((message) => !baseKeys.has(messageEntryKey(message)));
-		const merged = [...freshMessages, ...baseMessages];
+		const incoming = boundHistoryWindow(freshMessages, input.page, "newer", input.targetEntryId, baseMessages.length > 0);
+		const merged = [...incoming.messages, ...baseMessages];
 		const window = boundHistoryWindow(
 			merged,
-			{ total: input.page.total, nextBefore: input.page.nextBefore, nextBeforeEntryId: input.page.nextBeforeEntryId, nextAfterEntryId: input.replace ? input.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
+			{ total: input.page.total, nextBefore: incoming.page.nextBefore, nextBeforeEntryId: incoming.page.nextBeforeEntryId, nextAfterEntryId: input.replace ? incoming.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
 			input.replace ? "newer" : "older",
+			input.replace ? input.targetEntryId : undefined,
 		);
 		const bounded = { messages: window.messages, nextBefore: window.page.nextBefore, nextBeforeEntryId: window.page.nextBeforeEntryId, nextAfterEntryId: window.page.nextAfterEntryId, version: window.page.indexVersion };
 		releaseSessionOutlineProjection(input.sessionId);

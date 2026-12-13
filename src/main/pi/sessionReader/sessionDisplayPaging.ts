@@ -3,7 +3,7 @@ import type { SessionArchiveData, SessionDisplayEntry, SessionDisplayIndex } fro
 import type { SessionCardProjector } from "./sessionCardProjection";
 import type { SessionDisplayReadOptions } from "./sessionEntryParsing";
 import { applySessionContextEdits, collectSessionContextEdits, roleMessageEntryIds } from "./sessionMessageProjection";
-import { boundTurnWindowStart, clampTurnWindowStart, collectTurnStartIndices, resolveTurnPageBefore } from "./sessionTurnWindow";
+import { boundTurnWindowStart, clampTurnWindowStart, turnIndex, resolveTurnPageBefore } from "./sessionTurnWindow";
 
 export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById"> {
 	const activeMessageEntries = entries.filter((entry) => entry.type === "message" && entry.hasMessage);
@@ -64,15 +64,15 @@ export class SessionDisplayPaging {
 		const branchPosition = index.activeBranch.indexOf(card);
 		return index.activeBranch.slice(0, branchPosition).filter((entry) => entry.type === "message" && entry.hasMessage).length;
 	}
-	private async readTurnPageAfterCore(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[]): Promise<SessionMessagePage> {
+	private async readRange(index: SessionDisplayIndex, agentId: string, start: number, end: number, entryRendererTypes: readonly string[]): Promise<SessionMessagePage> {
 		const total = index.activeMessageEntries.length;
 		const entries = index.activeMessageEntries.slice(start, end);
 		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
 		const messages = index.hasCompaction ? await this.host.cards.convertCompactionPageMessages(index, agentId, rawMessages, roleMessageEntryIds(entries), start, entries) : this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries));
 		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, { start, end, isTailWindow: end >= total, entryRendererTypes });
 		const projected = this.host.cards.applyCustomMessageCards(messages, cards, entries, start, index.hasCompaction ? this.host.cards.resolveCompactionInsertOffset(index) : undefined);
-		const nextAfterEntryId = end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
-		return { messages: applySessionContextEdits(projected, index.contextEdits), total, nextBefore: start > 0 ? start : null, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+		const nextAfterEntryId = end > start && end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
+		return { messages: applySessionContextEdits(projected, index.contextEdits), total, nextBefore: start > 0 ? start : null, nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 	}
 
 	constructor(private readonly host: SessionDisplayPagingHost) {}
@@ -243,8 +243,8 @@ export class SessionDisplayPaging {
 			const start = this.resolveMessageBoundary(index, options.afterEntryId, true);
 			if (start === undefined) return { messages: [], total, nextBefore: null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
 			if (start >= total) return { messages: [], total, nextBefore: start > 0 ? start : null, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
-			const turnStarts = collectTurnStartIndices(index.activeMessageEntries, total).filter((position) => position > start);
-			const turnEnd = turnStarts[Math.min(turnStarts.length, boundedTurnCount - 1)] ?? total;
+			const turns = turnIndex(index.activeMessageEntries);
+			const turnEnd = turns.at(turns.rankBefore(start + 1) + boundedTurnCount);
 			const entryEnd = Math.min(turnEnd, start + this.host.maxPageWindowEntries);
 			let end = start + 1;
 			let bytes = index.activeMessageEntries[start].byteLength;
@@ -253,11 +253,23 @@ export class SessionDisplayPaging {
 				if (bytes > SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) break;
 				end += 1;
 			}
-			return this.readTurnPageAfterCore(index, agentId, start, end, options.entryRendererTypes ?? []);
+			return this.readRange(index, agentId, start, end, options.entryRendererTypes ?? []);
 		}
-		// 包含锚点的跳转保留完整目标轮次，使提问和回答一起返回。
-		const jumpTurnEnd = options?.includeBeforeEntry && targetPosition !== undefined ? (collectTurnStartIndices(index.activeMessageEntries, total).find((position) => position > targetPosition) ?? total) : undefined;
-		const boundedBefore = jumpTurnEnd ?? (beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById));
+		// 目标优先，超出预算的回答由稳定的消息游标续读。
+		if (options?.includeBeforeEntry && targetPosition !== undefined && targetPosition < total) {
+			const entries = index.activeMessageEntries;
+			const turns = turnIndex(entries);
+			const limit = Math.min(turns.at(turns.rankBefore(targetPosition + 1) + 1), targetPosition + this.host.maxPageWindowEntries);
+			// 先给目标留位置，再补前文。超长回复的剩余部分通过后向游标继续读。
+			let end = targetPosition + 1;
+			let bytes = entries[targetPosition].byteLength;
+			while (end < limit && (bytes += entries[end].byteLength) <= SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) end++;
+			const earliest = boundTurnWindowStart(entries, end, boundedTurnCount, this.host.maxPageWindowEntries);
+			let start = targetPosition;
+			while (start > earliest && (bytes += entries[start - 1].byteLength) <= SessionDisplayPaging.MAX_FORWARD_PAGE_BYTES) start--;
+			return this.readRange(index, agentId, start, end, options.entryRendererTypes ?? []);
+		}
+		const boundedBefore = beforeEntryId && targetPosition !== undefined ? Math.min(total, targetPosition) : resolveTurnPageBefore(before, beforeEntryId, index.activeMessageEntries, total, index.activeMessagePositionById);
 		// 锚点解析失败且没有数值游标：明确回「没有更早历史」，不能静默回退到尾部（#474）。
 		if (boundedBefore === null) {
 			return { messages: [], total, nextBefore: null, nextBeforeEntryId: undefined, indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
@@ -287,54 +299,8 @@ export class SessionDisplayPaging {
 	 * 保证「预取不再触发预取」，避免连锁递归读盘。
 	 */
 	private async readTurnPageCore(index: SessionDisplayIndex, agentId: string, boundedBefore: number, boundedTurnCount: number, entryRendererTypes: readonly string[]): Promise<SessionMessagePage> {
-		const total = index.activeMessageEntries.length;
-		// 起点必须严格小于 boundedBefore，否则 slice 得空页而 nextBefore 仍等于它（#474 死循环）。
 		const start = clampTurnWindowStart(boundTurnWindowStart(index.activeMessageEntries, boundedBefore, boundedTurnCount, this.host.maxPageWindowEntries), boundedBefore);
-
-		// 与普通轮次页一致：压缩会话的归档语义未游标化前走索引切片
-		if (index.hasCompaction) {
-			// 同一索引空间：索引切片 + 转换 + 页内卡片。
-			const entries = index.activeMessageEntries.slice(start, boundedBefore);
-			const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
-			const messages = await this.host.cards.convertCompactionPageMessages(index, agentId, rawMessages, roleMessageEntryIds(entries), start, entries);
-			// 压缩页里已有一张压缩卡片占了槽位，通知卡片按同一插入点做 +1 补偿
-			const cards = await this.host.cards.buildCustomMessageCards(index, agentId, {
-				start,
-				end: boundedBefore,
-				// 只有末页（游标已到文件尾部）才包含 offset === total 的尾部通知
-				isTailWindow: boundedBefore >= total,
-				entryRendererTypes,
-			});
-			return {
-				messages: applySessionContextEdits(this.host.cards.applyCustomMessageCards(messages, cards, entries, start, this.host.cards.resolveCompactionInsertOffset(index)), index.contextEdits),
-				total,
-				nextBefore: start > 0 ? start : null,
-				nextBeforeEntryId: start > 0 ? index.activeMessageEntries[start]?.id : undefined,
-				...(boundedBefore < total && entries.length > 0 ? { nextAfterEntryId: entries.at(-1)?.id } : {}),
-				indexVersion: `${index.mtimeMs}:${index.size}`,
-				...index.metadata,
-			};
-		}
-
-		const entries = index.activeMessageEntries.slice(start, boundedBefore);
-		const rawMessages = await this.host.readSessionMessages(index.hostPath, entries);
-		// 通知卡片归属唯一一页：半开区间 [start, end) 不含 offset === end（那是下一页的开头）；
-		// 末页例外——它后面没有更新的页，offset === total 的尾部通知属于它。
-		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, {
-			start,
-			end: boundedBefore,
-			isTailWindow: boundedBefore >= total,
-			entryRendererTypes,
-		});
-		return {
-			messages: applySessionContextEdits(this.host.cards.applyCustomMessageCards(this.host.convertMessages(agentId, rawMessages, roleMessageEntryIds(entries)), cards, entries, start), index.contextEdits),
-			total,
-			nextBefore: start > 0 ? start : null,
-			nextBeforeEntryId: start > 0 ? index.activeMessageEntries[start]?.id : undefined,
-			...(boundedBefore < total && entries.length > 0 ? { nextAfterEntryId: entries.at(-1)?.id } : {}),
-			indexVersion: `${index.mtimeMs}:${index.size}`,
-			...index.metadata,
-		};
+		return this.readRange(index, agentId, start, boundedBefore, entryRendererTypes);
 	}
 
 	/**

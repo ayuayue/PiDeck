@@ -988,7 +988,7 @@ export const UserBubble = memo(function UserBubble(props: {
 				</div>
 			)}
 			{cleanText && !editing && (
-				<div className="user-turn-bubble w-fit min-w-0 max-w-[min(82%,64ch)] rounded-[14px] border px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere] break-words">
+				<div className="user-turn-bubble relative w-fit min-w-0 max-w-[min(82%,64ch)] rounded-[14px] border px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere] break-words">
 					<div
 						ref={userTextRef}
 						// user-turn-text 是气泡 chip 样式的唯一作用域锚点：timeline.css 的
@@ -998,8 +998,9 @@ export const UserBubble = memo(function UserBubble(props: {
 					>
 						{renderBubbleSegments(bubbleSegments, { ...props, onFileContextMenu: openFileChipMenu })}
 					</div>
+					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度。 */}
 					{messageOverflowing && (
-						<div className="relative mt-1 flex justify-end">
+						<div className={messageExpanded ? "relative mt-1 flex justify-end" : "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1"}>
 							{/* 折叠态底部渐变提示还有内容；展开态不需要 */}
 							{!messageExpanded && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
 							<button

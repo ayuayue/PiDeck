@@ -21,12 +21,17 @@ export function messagePayloadBytes(message: ChatMessage): number {
 	return value;
 }
 /** 取页锚点必须能在会话文件中定位。压缩摘要是插入正文之间的展示卡片。 */
-export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer"): { messages: ChatMessage[]; page: Cursor } {
+export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false): { messages: ChatMessage[]; page: Cursor } {
+	const divisor = reserveOverlap ? 2 : 1;
 	let start = 0,
 		end = messages.length;
 	let bytes = messages.reduce((sum, message) => sum + messagePayloadBytes(message), 0);
-	while (end - start > 1 && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT || bytes > HISTORY_WINDOW_BYTE_BUDGET)) {
-		if (direction === "older") bytes -= messagePayloadBytes(messages[--end]);
+	const target = targetEntryId ? messages.findIndex((message) => entryIdOf(message) === targetEntryId) : -1;
+	// 单条消息已经占去半个窗口时，允许同行的短消息用完剩余空间。
+	const edge = messages[direction === "older" ? start : end - 1];
+	const byteLimit = reserveOverlap && edge && messagePayloadBytes(edge) <= HISTORY_WINDOW_BYTE_BUDGET / 2 ? HISTORY_WINDOW_BYTE_BUDGET / 2 : HISTORY_WINDOW_BYTE_BUDGET;
+	while (end - start > 1 && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT / divisor || bytes > byteLimit)) {
+		if (direction === "older" || start === target) bytes -= messagePayloadBytes(messages[--end]);
 		else bytes -= messagePayloadBytes(messages[start++]);
 	}
 	if (start === 0 && end === messages.length) return { messages, page };

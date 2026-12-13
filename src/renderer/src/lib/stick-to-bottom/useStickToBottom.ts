@@ -760,9 +760,10 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 						duration: RETAIN_ANIMATION_DURATION_MS,
 					});
 				}
+			} else if (state.isAtBottom && !state.animation) {
+				// 尾页排版收缩时维持已有跟随。浏览历史时不得借近底距离重新锁底。
+				state.scrollTop = state.calculatedTargetScrollTop;
 			}
-			// 内容收缩只记录几何，不改跟随态。浏览中的用户即使被 clamp 到近底圈，
-			// 也必须自己下滚或点回底才能重新跟随。
 			previousHeight = height;
 			/**
 			 * Reset the resize difference after the scroll event has fired.

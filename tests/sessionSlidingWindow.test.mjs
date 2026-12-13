@@ -67,6 +67,27 @@ async function traverse(path, t) {
 	assert.ok(evictions > 0, "fixture actually exceeded residency budget");
 	t.diagnostic(JSON.stringify({ path, messages: expected.length, reads, evictions, peakCount, peakUtf16JsonBytes: peakBytes }));
 }
+test("jump retains the first message of an oversized turn and can resume after eviction", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-long-turn-"));
+	try {
+		const path = join(dir, "history.jsonl");
+		const entries = [{ type: "session", id: "header", version: 3 }];
+		for (let i = 0; i < 840; i++) {
+			entries.push({ type: "message", id: "e" + i, parentId: i ? "e" + (i - 1) : "header", message: { role: i === 0 || i === 838 ? "user" : "assistant", content: [{ type: "text", text: "body " + i }] } });
+		}
+		await writeFile(path, entries.map((entry) => JSON.stringify(entry)).join("\n"));
+		const host = reader();
+		const page = await host.readSessionDisplayTurnPage(path, "test", undefined, 32, "e0", { includeBeforeEntry: true });
+		const retained = boundHistoryWindow(page.messages, sessionDiskPageCursor(page), "newer", "e0");
+		assert.equal(ids(retained.messages)[0], "e0");
+		assert.ok(retained.messages.length <= HISTORY_WINDOW_MESSAGE_LIMIT);
+		assert.equal(retained.page.nextAfterEntryId, ids(retained.messages).at(-1));
+		const next = await host.readSessionDisplayTurnPage(path, "test", undefined, 32, undefined, { afterEntryId: retained.page.nextAfterEntryId });
+		assert.equal(ids(next.messages)[0], "e" + retained.messages.length);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
 test("file reader and renderer budget traverse 1500 turns in both directions", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-slide-")),
 		path = join(dir, "history.jsonl");
@@ -86,6 +107,16 @@ test("file reader and renderer budget traverse 1500 turns in both directions", a
 test("window budget rejects three broken implementations", () => {
 	const all = Array.from({ length: 1024 }, (_, i) => ({ id: "e" + i, role: "user", text: "x", meta: { entryId: "e" + i } }));
 	const cursor = { total: 1024, nextBefore: null };
+	const previous = all.slice(256, 768);
+	for (const direction of ["older", "newer"]) {
+		const older = direction === "older";
+		const incoming = boundHistoryWindow(older ? all.slice(0, 768) : all.slice(256), cursor, older ? "newer" : "older", undefined, true);
+		assert.equal(incoming.messages.length, HISTORY_WINDOW_MESSAGE_LIMIT / 2);
+		assert.equal(older ? incoming.page.nextBeforeEntryId : incoming.page.nextAfterEntryId, older ? "e512" : "e511");
+	}
+	const pinned = boundHistoryWindow(all, cursor, "newer", previous[0].meta.entryId);
+	assert.equal(pinned.messages[0], previous[0]);
+	assert.equal(pinned.messages.at(-1), previous.at(-1));
 	const verify = (result) => {
 		assert.ok(result.messages.length <= 512, "unbounded cache");
 		assert.equal(result.page.nextAfterEntryId, result.messages.at(-1).meta.entryId, "nonadvancing recovery edge");
