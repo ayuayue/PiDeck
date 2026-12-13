@@ -78,6 +78,9 @@ type Client struct {
 	http        *http.Client
 	mu          sync.Mutex
 	active      map[string]bool
+	watchID     string
+	sendEpoch   uint64
+	settled     chan struct{}
 	revoked     context.Context
 	revoke      context.CancelFunc
 }
@@ -118,6 +121,15 @@ func validToken(token string) bool {
 type Object = map[string]any
 
 func (client *Client) open(ctx context.Context, path string, body Object, stream bool) (*http.Response, error) {
+	parsed, parseErr := url.ParseRequestURI(path)
+	if parseErr != nil || !strings.HasPrefix(path, "/api/") || strings.Contains(parsed.Path, "//") || strings.HasSuffix(parsed.Path, "/") || strings.ContainsAny(parsed.Path, `\#`) {
+		return nil, ErrInvalid
+	}
+	for _, part := range strings.Split(parsed.Path, "/") {
+		if part == "." || part == ".." {
+			return nil, ErrInvalid
+		}
+	}
 	base, err := endpoint(client.credentials.BaseURL)
 	if err != nil {
 		return nil, err
@@ -146,7 +158,7 @@ func (client *Client) open(ctx context.Context, path string, body Object, stream
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	pairing := path == "/api/pair/exchange"
+	pairing := path == "/api/pair/exchange" && client.credentials.Token == ""
 	if !pairing {
 		if !validToken(client.credentials.Token) {
 			return nil, ErrInvalid
