@@ -3872,7 +3872,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"config.apiKeyPlaceholder": "sk-...",
 	"config.skillNamePlaceholder": "my-skill",
 	"config.skillUseWhenPlaceholder": "Use when...",
-	"config.maxTokens": "Max tokens",
+	"config.maxTokens": "Max output tokens",
 	"config.name": "Name",
 	"config.needsFix": "Needs fix",
 	"config.openFolder": "Open folder",

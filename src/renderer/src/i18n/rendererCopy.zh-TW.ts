@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 85239eab964a5232c39c5bbc111441b995c39fe844d660778cee891290910e75（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: bff59ff8caa891e64283cbc51a8204ab3f1db2812a96ef1d6ad713f4a74bcba1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -3859,7 +3859,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.apiKeyPlaceholder": "sk-...",
 	"config.skillNamePlaceholder": "my-skill",
 	"config.skillUseWhenPlaceholder": "Use when...",
-	"config.maxTokens": "最大 Token",
+	"config.maxTokens": "最大輸出 Token",
 	"config.name": "名稱",
 	"config.needsFix": "需修復",
 	"config.openFolder": "開啟目錄",

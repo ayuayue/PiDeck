@@ -3852,7 +3852,7 @@ export const zhCN = {
 	"config.apiKeyPlaceholder": "sk-...",
 	"config.skillNamePlaceholder": "my-skill",
 	"config.skillUseWhenPlaceholder": "Use when...",
-	"config.maxTokens": "最大 Token",
+	"config.maxTokens": "最大输出 Token",
 	"config.name": "名称",
 	"config.needsFix": "需修复",
 	"config.openFolder": "打开目录",
