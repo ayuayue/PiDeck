@@ -62,7 +62,7 @@ export class MobileArchives {
 			const changed = action === "archive" ? await this.actions.archive(id) : await row?.restore();
 			if (!changed) return false;
 			if (projectId) this.ctx.notifyCatalogRefreshed([projectId]);
-			return true;
+			return { ok: true, leftoverCount: typeof changed === "object" ? changed.leftoverCount : 0 };
 		} finally {
 			this.busy = false;
 		}

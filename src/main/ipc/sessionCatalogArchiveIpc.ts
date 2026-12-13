@@ -66,7 +66,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		return senderId;
 	}
 	const localSessionFilePath = (sessionId: string) => sessionCatalog.getLocalFilePath(sessionId);
-	ipcMain.handle(ipcChannels.sessionsCatalogArchive, (event, rawSessionId: unknown) => archive(rawSessionId, event.sender));
+	ipcMain.handle(ipcChannels.sessionsCatalogArchive, async (event, rawSessionId: unknown) => Boolean(await archive(rawSessionId, event.sender)));
 	async function archive(rawSessionId: unknown, sender?: WebContents) {
 		const sessionId = parseSessionId(rawSessionId);
 		const entry = sessionCatalog.get(sessionId);
@@ -89,7 +89,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 				archivedPath,
 			});
 			revision++;
-			return true;
+			return { leftoverCount: 0 };
 		}
 		// 远端会话归档（P4.5b）：远端文件 `mv` 进同目录旁的 `.pideck-archive/` + 本机归档索引 + 移出 catalog。
 		// 必须插在 localSessionFilePath() **之前**：那个入口对 ssh locator 抛稳定码，放后面就是死代码
@@ -123,7 +123,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 			// 只记身份与稳定码，不记远端路径、不记命令（与读取侧同一股敏纪律）。
 			void appLogger.info("session", "Remote session archived (remote file moved into .pideck-archive)", { sessionId, hostId: remoteLocator.hostId });
 			revision++;
-			return true;
+			return { leftoverCount: 0 };
 		}
 		const sessionFilePath = localSessionFilePath(sessionId);
 		if (!entry || !sessionFilePath) return false;
@@ -157,7 +157,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		await sessionCatalog.removeWithDescendants(sessionId);
 		void appLogger.info("session", "Session archived", { sessionId, archivedPath });
 		revision++;
-		return true;
+		return { leftoverCount: leftover.length };
 	}
 	ipcMain.handle(ipcChannels.sessionsCatalogUnarchive, (_event, archivedPath: string) => restore(archivedPath));
 	async function restore(archivedPath: string) {

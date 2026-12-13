@@ -79,7 +79,7 @@ const NS_LIST_SHA256 = "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79
 // Cmd/Ctrl+W 新增 terminal.liveCount，统计当前工作区实例的存活终端；其余暴露面不变。
 // 2026-12-02：app 新增 isWindowFullScreen / onWindowFullScreenChange（32→34），
 // 对应原生全屏查询/推送；剔除这两方法后的摘要与旧快照一致，其余暴露面不变。
-const FULL_METHODS_SHA256 = "8e6842ade74c18ef52847c599779e6e7b6419c7cfc7b6add58f87947ab8a21f9";
+const FULL_METHODS_SHA256 = "64708bd51ccae8720122bde3c3ee476ea560048a028fba295a6b184cc8163709";
 const NAMESPACE_COUNT = 86;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -130,6 +130,21 @@ test("F8-1 preload 顶层命名空间数 === 86 且排序清单摘要零漂移",
 
 test("F8-2 每命名空间排序方法清单摘要零漂移", () => {
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
+	assert.equal(typeof api.acp.fetchToolUsage, "function");
+	assert.equal(typeof api.settings.mobilePairing, "function");
+	const previousDigest = (exclude) =>
+		sha256(
+			namespaces
+				.map(
+					(ns) =>
+						`${ns}=${sortedKeys(api[ns])
+							.filter((method) => !exclude.includes(`${ns}.${method}`))
+							.join(",")}`,
+				)
+				.join(";"),
+		);
+	assert.equal(previousDigest(["settings.mobilePairing"]), "270505c9c042cfce97c92c36edcd9aaa8b78feb9f512a000300dd27304801fa2");
+	assert.equal(previousDigest(["settings.mobilePairing", "acp.fetchToolUsage"]), "8e6842ade74c18ef52847c599779e6e7b6419c7cfc7b6add58f87947ab8a21f9");
 });
 
 test("F8-3 数量锚点：sessions 122 / config 55 / git 71 / app 34", () => {

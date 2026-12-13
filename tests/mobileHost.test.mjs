@@ -14,7 +14,7 @@ const { WebServiceManager } = loadTsCommonJs("src/main/web/WebServiceManager.ts"
 const { AgentProfileStore } = loadTsCommonJs("src/main/agents/AgentProfileStore.ts");
 const endpoint = "https://desktop.example.ts.net";
 
-async function host(context) {
+async function host(context, assemble = () => ({})) {
 	const folder = await mkdtemp(join(tmpdir(), "pideck-mobile-host-"));
 	const file = join(folder, "devices.json");
 	let now = Date.now();
@@ -26,12 +26,6 @@ async function host(context) {
 	let origin;
 	async function start() {
 		manager = new WebServiceManager({
-			mobilePairing: new MobilePairing(
-				file,
-				async () => endpoint,
-				() => now,
-			),
-			mobileArchives: archives,
 			getAgentStore: () => agents,
 			listAgentProfiles: () => agents.list(),
 			listCatalogSessions: async () => [],
@@ -39,6 +33,13 @@ async function host(context) {
 			listPendingUiRequests: () => [],
 			listSessionRuntimes: () => [],
 			getSessionIdForAgent: () => undefined,
+			...assemble(folder, agents),
+			mobilePairing: new MobilePairing(
+				file,
+				async () => endpoint,
+				() => now,
+			),
+			mobileArchives: archives,
 		});
 		await manager.start("127.0.0.1", 0, true, { token: "web-only" });
 		manager.liteCompatEnabled = true;
@@ -158,9 +159,9 @@ test("paired phone edits real agent store and archives by opaque ID", async (con
 	await scanner.list();
 	const handlers = new Map();
 	const { registerSessionCatalogArchiveIpc } = loadTsCommonJs("src/main/ipc/sessionCatalogArchiveIpc.ts", { stubs: { electron: { ipcMain: { handle: (channel, handler) => handlers.set(channel, handler) } } } });
-	const catalog = { get: () => ({ projectId: "p", environment: "windows" }), getLocalFilePath: () => file, listSubtreeEntries: () => [], removeWithDescendants: async () => {}, listArchivedRemoteSessions: () => [], mergeScanned: async () => {} };
+	const catalog = { get: () => ({ projectId: "p", environment: "windows" }), getLocalFilePath: (id) => (id === "s" ? file : join(root, "missing.jsonl")), listSubtreeEntries: () => [{ id: "missing" }], removeWithDescendants: async () => {}, listArchivedRemoteSessions: () => [], mergeScanned: async () => {} };
 	const projectStore = { findByPath: () => ({ id: "p", path: folder }) };
-	const actions = registerSessionCatalogArchiveIpc({ sessionCatalog: catalog, projectStore, sessionScanner: scanner, sessionRuntimeCoordinator: { getTarget: () => undefined, isActivating: () => false }, appLogger: { info: () => {} } });
+	const actions = registerSessionCatalogArchiveIpc({ sessionCatalog: catalog, projectStore, sessionScanner: scanner, sessionRuntimeCoordinator: { getTarget: () => undefined, isActivating: () => false }, appLogger: { info: () => {}, warn: () => {} } });
 	Object.assign(archives.ctx, { getSessionCatalog: () => catalog, projectStore, sessionScannerForProject: async () => scanner });
 	archives.bind({ ...actions, dshArchiveRevision: () => 0 });
 	const { token, deviceId } = await pair();
@@ -175,19 +176,164 @@ test("paired phone edits real agent store and archives by opaque ID", async (con
 	const update = await api(`/api/agents/${agent.id}/update`, token, { name: "Edited" });
 	assert.equal((await update.json()).agent.name, "Edited");
 	assert.equal((await api(`/api/agents/${agent.id}/delete`, token, {})).status, 200);
-	assert.equal((await api("/api/sessions/s/archive", token, {})).status, 200);
+	const archived = await api("/api/sessions/s/archive", token, {});
+	assert.equal(archived.status, 200);
+	assert.deepEqual(await archived.json(), { ok: true, leftoverCount: 1 });
 	await assert.rejects(readFile(file), { code: "ENOENT" });
 	const { sessions } = await (await api("/api/sessions/archived", token)).json();
 	assert.equal(JSON.stringify(sessions).includes("jsonl"), false);
 	assert.equal((await api("/api/sessions/invalid/restore", token, {})).status, 409);
-	assert.equal((await api(`/api/sessions/${sessions[0].archiveId}/restore`, token, {})).status, 200);
+	const restored = await api(`/api/sessions/${sessions[0].archiveId}/restore`, token, {});
+	assert.equal(restored.status, 200);
+	assert.deepEqual(await restored.json(), { ok: true, leftoverCount: 0 });
 	assert.equal(await readFile(file, "utf8"), sample);
 	const { ipcChannels } = loadTsCommonJs("src/shared/ipc.ts");
-	await handlers.get(ipcChannels.sessionsCatalogArchive)({ sender: {} }, "s");
+	await handlers.get(ipcChannels.sessionsCatalogArchive)({ sender: { isDestroyed: () => true } }, "s");
 	assert.equal((await (await api("/api/state", token)).json()).archiveRevision, 3);
 	assert.deepEqual(notified, ["p", "p"]);
 	await manager.manageMobile({ action: "revoke", deviceId });
 	assert.equal((await api("/api/state", token)).status, 401);
+});
+
+test("paired HTTP uses desktop bindings, coordinator approvals, model selection, prompt dispatch and mid-turn SSE", async (context) => {
+	const { SessionRuntimeCoordinator } = loadTsCommonJs("src/main/sessions/SessionRuntimeCoordinator.ts");
+	const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts");
+	const { createWebRuntimeDeps } = loadTsCommonJs("src/main/startup/webServiceDepsRuntime.ts");
+	const answers = [];
+	const models = [];
+	const published = [];
+	const messages = [];
+	const events = [];
+	const refreshed = [];
+	const tab = { id: "runtime", projectId: "p", status: "idle", createdAt: 1, deckSessionId: "s", title: "Test", cwd: "C:/test", sessionEnvironment: "native", sessionSource: "pi" };
+	const desktop = new AgentManager(
+		() => ({ id: "p", name: "Test", path: tab.cwd }),
+		() => null,
+		{ get: () => ({ rpcTimeout: 30000 }) },
+		{},
+	);
+	const desktopMessages = [];
+	const rpc = async (input) => {
+		if (input.type === "prompt") messages.push(input);
+		return { success: true, data: { disposition: "started" } };
+	};
+	desktop.agents.set(tab.id, { tab, process: { isRunning: () => true, getDiagnostics: () => null, client: { request: rpc } } });
+	context.after(
+		desktop.onOutput((channel, payload) => {
+			if (channel === "agents:message" && payload.agentId === tab.id) desktopMessages.push(...payload.messages);
+		}),
+	);
+	const session = { id: "s", projectId: "p", status: "draft", createdAt: 1, updatedAt: 1 };
+	const catalog = {
+		get: () => session,
+		getRecord: () => session,
+		getLocator: () => ({ kind: "local", path: "C:/test/session.jsonl" }),
+		listEntries: () => [session],
+		createDraft: async (input) => Object.assign(session, input),
+		update: async (id, patch) => Object.assign(session, patch),
+		attachRuntime: async () => {},
+	};
+	let output;
+	const gateway = {
+		list: () => [tab],
+		ensureStandbyAgent() {},
+		notifyAskPending() {},
+		addLocalEventListener(handler) {
+			output = handler;
+			return () => {};
+		},
+		sendUIResponse: async (id, requestId, response) => answers.push([id, requestId, response.confirmed]),
+		setModel: async (...args) => models.push(args),
+		publishRuntimeState: async (id) => published.push(id),
+	};
+	const coordinator = new SessionRuntimeCoordinator(catalog, gateway, (input) => desktop.sendPrompt(input));
+	const model = { provider: "test-provider", modelId: "test-model" };
+	const { pair, api } = await host(context, (folder, store) => {
+		const { createWebSurfaceDeps } = loadTsCommonJs("src/main/startup/webServiceDepsWeb.ts", { stubs: { electron: { app: { getPath: () => folder, getVersion: () => "test" } } } });
+		const project = { id: "p", name: "Test", path: folder };
+		const deps = {
+			agentManager: gateway,
+			dshAgentManager: { onOutput: () => () => {} },
+			settingsStore: { get: () => ({}), update: async () => {} },
+			securityStore: { getConfig: () => ({ levels: [] }) },
+			projectStore: { get: () => project, list: () => [project] },
+			appLogger: { debug() {} },
+			getAgentProfileStore: () => store,
+			getSessionCatalog: () => catalog,
+			getSessionRuntimeCoordinator: () => coordinator,
+			getPiModelCapabilityCache: () => ({ refresh: async () => ({ models: [model] }) }),
+			getAcpAgentManager: () => undefined,
+			shouldUseDevRendererUrl: () => false,
+			notifyCatalogRefreshed: (ids) => refreshed.push(...ids),
+			emitSessionRuntimeEvent: (...args) => events.push(args),
+		};
+		return { ...createWebSurfaceDeps(deps), ...createWebRuntimeDeps(deps) };
+	});
+	const { token } = await pair();
+	const request = async (path, body) => {
+		const response = await api(path, token, body);
+		assert.equal(response.status, 200, path);
+		return response.json();
+	};
+	const { agent } = await request("/api/agents", { name: "Assistant", systemPrompt: "Mobile persona", backend: "pi" });
+	const draft = await request(`/api/agents/${agent.id}/use`, { projectId: "p" });
+	assert.equal(draft.session.id, "s");
+	assert.deepEqual(refreshed, ["p"]);
+	assert.equal((await request("/api/state")).sessionAgentBindings.s, agent.id);
+	const target = { sessionId: "s", agentId: tab.id, runtimeGeneration: coordinator.bindExistingAgent("s", tab.id) };
+	for (const confirmed of [true, false]) {
+		const requestId = confirmed ? "allow" : "deny";
+		coordinator.observeRuntimeEvent({ ...target, sourceChannel: "agents:ui-request", payload: { requestId, method: "confirm", title: "Continue?" } });
+		assert.equal((await request("/api/state")).pendingUiRequests[0].requestId, requestId);
+		const answer = { ...target, requestId, response: { confirmed } };
+		assert.equal((await api("/api/ui-response", token, { ...answer, runtimeGeneration: 0 })).status, 409);
+		assert.deepEqual(await request("/api/ui-response", answer), { ok: true });
+		assert.equal((await api("/api/ui-response", token, answer)).status, 409);
+		assert.deepEqual((await request("/api/state")).pendingUiRequests, []);
+	}
+	assert.deepEqual(answers, [
+		[tab.id, "allow", true],
+		[tab.id, "deny", false],
+	]);
+	assert.deepEqual((await request("/api/models?force=1")).models, [model]);
+	assert.equal((await request("/api/sessions/s/runtime/model", { target, ...model })).result.ok, true);
+	assert.deepEqual(models, [[tab.id, model.provider, model.modelId]]);
+	assert.deepEqual(published, [tab.id]);
+	assert.equal(session.model.modelId, model.modelId);
+	const chat = await api("/api/chat", token, { id: "s", messageId: "phone-turn", messages: [{ role: "user", content: "Hello" }] });
+	assert.equal(chat.status, 200);
+	const delta = (text) => output(tab.id, { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: text } });
+	output(tab.id, { type: "message_start", message: { role: "assistant", id: "answer" } });
+	delta("first");
+	const reader = (await api("/api/sessions/s/stream", token)).body.getReader();
+	delta("second");
+	output(tab.id, { type: "agent_settled" });
+	const chatWire = await chat.text();
+	let replay = "";
+	while (!replay.includes("[DONE]")) {
+		const chunk = await reader.read();
+		assert.equal(chunk.done, false);
+		replay += Buffer.from(chunk.value).toString();
+	}
+	await reader.cancel();
+	assert.equal(messages.length, 1, chatWire);
+	assert.match(messages[0].message, /Mobile persona/);
+	assert.match(messages[0].message, /Hello/);
+	assert.deepEqual(
+		desktopMessages.map(({ id, role, text }) => ({ id, role, text })),
+		[{ id: "phone-turn", role: "user", text: "Hello" }],
+	);
+	assert.ok(events.some(([id, channel, payload]) => id === tab.id && channel === "agents:state" && payload === tab));
+	for (const wire of [chatWire, replay]) {
+		assert.deepEqual(
+			wire
+				.split("\n")
+				.filter((line) => line.includes('"type":"text-delta"'))
+				.map((line) => JSON.parse(line.slice(5)).delta),
+			["first", "second"],
+		);
+		assert.match(wire, /\[DONE\]/);
+	}
 });
 
 test("Go pairing, state and self-revocation through a local TLS proxy", async (context) => {

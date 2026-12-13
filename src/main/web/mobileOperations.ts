@@ -18,8 +18,9 @@ export async function handleMobileOperation(deps: WebServiceDependencies, url: U
 	try {
 		if ((request.destroyed && !request.complete) || response.destroyed) return true;
 		if (session && archives) {
-			if (!(await archives.change(session[2] === "archive" ? "archive" : "restore", decodeURIComponent(session[1])))) throw new Error();
-			sendJson(response, { ok: true });
+			const result = await archives.change(session[2] === "archive" ? "archive" : "restore", decodeURIComponent(session[1]));
+			if (!result) throw new Error();
+			sendJson(response, result);
 		} else if (agent) {
 			const store = deps.getAgentStore?.();
 			if (!store || !body || typeof body !== "object" || Array.isArray(body) || (body.backend != null && body.backend !== "pi" && body.backend !== "dsh")) throw new Error();
