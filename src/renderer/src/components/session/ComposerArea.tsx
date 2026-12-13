@@ -7,7 +7,7 @@ import { ConfirmDialog } from "../app/AppParts";
 import { t } from "../../i18n";
 import { useSessionComposerController } from "../../hooks/useSessionComposerController";
 import { useAcpSessionConfig } from "../../hooks/useAcpSessionConfig";
-import { ComposerAttachmentBar, ComposerSendControls, ComposerStartPrompts, SessionDeliveryNotice } from "./ComposerPanels";
+import { ComposerAttachmentBar, ComposerSendControls, SessionDeliveryNotice } from "./ComposerPanels";
 import { ComposerPickerHost } from "./ComposerPickerHost";
 import { SecurityControl } from "./SecurityControl";
 import { QuickMessageMenu } from "./QuickMessageMenu";
@@ -58,11 +58,8 @@ export type ComposerAreaProps = {
 	turnCount?: number;
 	/** 引导页虚拟会话没有 SessionRecord，用它兑底确定文件树/模型目录所属项目。 */
 	bootstrapProjectId?: string;
-	/**
-	 * 起始页快捷提示：仅在草稿为空且未启动时显示在输入框下方，点击把整句插入草稿。
-	 * 只由起始页传入；会话底栏不传，不改变日常输入框的行为。
-	 */
-	starterPrompts?: readonly string[];
+	/** 起始页必要业务入口收进现有添加菜单，普通会话不传。 */
+	additionalMenuItems?: ReactNode;
 	/** 起始页项目上下文，用于区分起始页布局；不在外部状态行渲染。 */
 	contextBar?: ReactNode;
 };
@@ -85,8 +82,6 @@ type ComposerExtrasProps = {
 	/** 绑定智能体的会话：角色设定卡（与 todo/goal 同列，随其余 composer widget 滚动）。 */
 	agentBar: ReactNode;
 	composerBox: ReactNode;
-	/** 起始页快捷提示行；只在草稿为空时由 ComposerArea 传入。 */
-	starterRow?: ReactNode;
 };
 
 /**
@@ -118,10 +113,7 @@ function ComposerMeasuredExtras(props: ComposerExtrasProps) {
 					{props.deliveryNotice}
 				</div>
 				{hasAttachmentBar ? <div className="shrink-0">{props.attachmentBar}</div> : null}
-				<div className="flex w-full min-w-0 shrink-0 flex-col">
-					{props.composerBox}
-					{props.starterRow}
-				</div>
+				<div className="flex w-full min-w-0 shrink-0 flex-col">{props.composerBox}</div>
 			</>
 		</ComposerWidgetLayoutProvider>
 	);
@@ -349,11 +341,10 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 											<ComposerAttachmentBar images={composer.attachments} onPreview={composer.images.preview} onRemove={composer.images.remove} onClear={composer.images.clear} pasteFiles={composer.pasteFiles.files} onRemovePasteFile={composer.pasteFiles.remove} onClearPasteFiles={composer.pasteFiles.clear} />
 										) : null
 									}
-									starterRow={props.starterPrompts !== undefined && props.starterPrompts.length > 0 && composer.draft.trim().length === 0 && !composer.isStarting ? <ComposerStartPrompts prompts={props.starterPrompts} onPick={composer.pickers.insertQuickMessage} /> : null}
 									composerBox={
 										<ComposerBottomBar
 											renderLayout={renderComposerLayout}
-											additionalMenuItems={props.contextBar}
+											additionalMenuItems={props.additionalMenuItems}
 											sessionId={props.sessionId}
 											catalogProjectId={composer.catalogProjectId}
 											state={composer.runtime?.state}
