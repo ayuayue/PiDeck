@@ -5,8 +5,7 @@ build_number: 1
 
 # PiDeck mobile talks to a PiDeck desktop over its HTTPS endpoints: Tailscale
 # Serve, a LAN address the desktop serves itself, or a reverse proxy. The app
-# never enables cleartext HTTP; pairing accepts http://127.0.0.1 and
-# http://localhost only, for local debugging.
+# never enables cleartext HTTP; the shared client accepts only https:// endpoints.
 icon:
   png: assets/Icon.png
 

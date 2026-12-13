@@ -63,7 +63,7 @@ POST {baseURL}/api/pair/exchange
 凭据（`BaseURL` / `DeviceID` / `Token` / `HostName`）写入系统安全存储（Android Keystore / iOS Keychain），
 重启免配对；设置页可解绑本地凭据。桌面端当前基线没有设备撤销路由，撤销入口会明确提示
 “请在 PiDeck 设置里移除这台设备”，不会伪造成功。
-除 `localhost`/`127.0.0.1` 外只接受 `https://`，避免明文传输令牌。
+只接受 `https://`（共享客户端不放开 localhost 例外），避免明文传输令牌。
 
 其余接口按 Delta 的 `internal/client` 契约：`GET /api/state`、`GET /api/sessions/:id/messages/page`、
 `POST /api/chat`、`POST /api/sessions/:id/runtime/{activate,abort,restart,compact,model,thinking,permission,models}`、
