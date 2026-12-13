@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import type { AppSettings, Project, SessionRecord } from "../../shared/types.ts";
 import type {
 	CloudProvider,
@@ -38,7 +38,6 @@ import type {
 	S3Config,
 } from "../../shared/types/cloudSync.ts";
 import { CLOUD_SYNC_CONSTANTS } from "../../shared/types/cloudSync.ts";
-import { localProjectPath } from "../../shared/projectLocation.ts";
 import { createMasterKeyConfig, changeMasterPassword, decrypt, decryptPayload, deriveKey, encrypt, encryptPayload, isCloudSyncMasterKeyConfig, unlockMasterKey, verifyPassword } from "./EncryptionService.ts";
 import type { GithubDeviceFlowStart, GithubDeviceFlowToken } from "./adapters/GithubGistObjectStorage.ts";
 import { CloudSyncScanner, type CloudSyncInternalResource, type CloudSyncInternalSession, type CloudSyncScanOptions, type CloudSyncScanSnapshot } from "./CloudSyncScanner.ts";
@@ -47,9 +46,9 @@ import { createCloudSyncObjectStorage } from "./adapters/index.ts";
 import { normalizeGithubGistConfig, normalizeGoogleDriveConfig, normalizeLocalFolderConfig, normalizeOneDriveConfig, normalizeS3Config, normalizeWebDAVConfig } from "./providerConfig.ts";
 import { createMountRegistry } from "./cloudSyncMounts.ts";
 import { OAUTH_BUILTIN_CREDENTIALS, type OAuthBuiltinCredentials } from "./oauthCredentials.ts";
-import { filterSyncableDesktopSettings, GLOBAL_SYNC_PROJECT_ID } from "./payload.ts";
-import { hasLocalSyncFileChanges, mergeSyncIndexes, type CloudSyncMergeResult } from "./merge.ts";
-import { decodeBase64, decryptObjectWith, encodeBase64, ensureNoSymlinkEscape, writeFileAtomic } from "./manager/objectIo.ts";
+import { filterSyncableDesktopSettings, piSettingsRelativePath, resourceSelectionId } from "./payload.ts";
+import { hasLocalSyncFileChanges, mergeSyncIndexes, transferDirections, type CloudSyncMergeResult } from "./merge.ts";
+import { decodeBase64, decryptObjectWith, encodeBase64, writeFileAtomic } from "./manager/objectIo.ts";
 import { CloudSyncGithubDeviceFlow } from "./manager/githubDeviceFlow.ts";
 import { CloudSyncProviderOAuthFlows } from "./manager/providerOAuthFlows.ts";
 import { CloudSyncLocalIndexBuilder } from "./manager/localIndexBuilder.ts";
@@ -252,6 +251,7 @@ export class CloudSyncManager {
 				deviceId: () => this.state.deviceId,
 				deviceName: () => this.state.deviceName,
 				mountEntry: (remoteProjectId) => this.mounts?.get(remoteProjectId),
+				isPiSettingsSelected: (id) => this.isPiSettingsSelected(id),
 			},
 			options,
 		);
@@ -268,7 +268,7 @@ export class CloudSyncManager {
 				encryptObject: (content) => this.encryptObject(content),
 				decryptObject: (bytes) => this.decryptObject(bytes),
 				decryptObjectWith,
-				checkAndRestoreExtensions: (index) => this.checkAndRestoreExtensions(index),
+				checkAndRestoreExtensions: (index) => this.checkAndRestoreExtensions(index, true),
 				restoreSensitiveContent: (merged, remote) => this.restoreSensitiveContent(merged, remote),
 				resolveSessionTarget: (sessionRef) => this.resolveSessionTarget(sessionRef),
 				sessionTargetRoot: (sessionRef) => this.sessionTargetRoot(sessionRef),
@@ -653,7 +653,7 @@ export class CloudSyncManager {
 
 			const remote = await this.readRemoteIndex();
 			const base = this.state.lastSyncedIndex;
-			// 文件内容可以在不改勾选的情况下变化。用同步基线的哈希比较，避免仅因 mtime 变化而上传。
+			// 文件内容可以在不改勾选的情况下变化。与同步基线比较文件哈希和结构化配置，避免仅因 mtime 变化而上传。
 			const scannedIndex = base && !this.pendingLocalSync ? await this.indexBuilder.build(scan, selectedSessions, selectedResources) : undefined;
 			const localFileDirty = base !== null && scannedIndex !== undefined && hasLocalSyncFileChanges(base, scannedIndex);
 			const localDirty = this.pendingLocalSync || localFileDirty;
@@ -710,10 +710,7 @@ export class CloudSyncManager {
 					return { pushed: false, pulled: false, reason: "conflicts" };
 				}
 				await this.applyMerged(scan, mergeResult, remoteIndex, remoteVersion, remote.revision);
-				return {
-					pushed: mergeResult.transfers.sessionUpload.length > 0 || mergeResult.transfers.resourceUpload.length > 0,
-					pulled: mergeResult.transfers.sessionDownload.length > 0 || mergeResult.transfers.resourceDownload.length > 0,
-				};
+				return transferDirections(mergeResult.transfers);
 			}
 
 			if (remoteAhead) {
@@ -753,16 +750,13 @@ export class CloudSyncManager {
 		if (choices.size !== conflictIds.size) {
 			throw new TypeError("All conflicts must be resolved before continuing");
 		}
-		const mergeResult = mergeSyncIndexes(context.base, context.local, context.remote, this.state.strategy, choices);
+		const mergeResult = mergeSyncIndexes(context.base, context.local, context.remote, this.state.strategy, choices, (id) => this.isPiSettingsSelected(id));
 		this.pendingConflictContext = null;
 		const scan = await this.scanner.scan(this.getSelectionPreferences(), this.scanOptions());
 		const remote = await this.readRemoteIndex();
 		const remoteVersion = remote.found ? remote.file.meta.version : this.state.remoteVersion;
 		await this.applyMerged(scan, mergeResult, context.remote, remoteVersion, remote.found ? remote.revision : undefined);
-		return {
-			pushed: mergeResult.transfers.sessionUpload.length > 0 || mergeResult.transfers.resourceUpload.length > 0,
-			pulled: mergeResult.transfers.sessionDownload.length > 0 || mergeResult.transfers.resourceDownload.length > 0,
-		};
+		return transferDirections(mergeResult.transfers);
 	}
 
 	// ── Internal helpers ─────────────────────────────────────────────
@@ -894,6 +888,9 @@ export class CloudSyncManager {
 			expectedRevision: conditionalRevision,
 		});
 
+		for (const { projectId, settings } of result.transfers.piSettingsDownload) {
+			await this.transfer.writePiSettings(projectId, settings);
+		}
 		if (result.settingsAdoptedFromRemote && result.merged.settings) {
 			const filtered = filterSyncableDesktopSettings(result.merged.settings);
 			if (Object.keys(filtered).length > 0) {
@@ -924,7 +921,7 @@ export class CloudSyncManager {
 	 * M5：按声明检查包扩展。缺失的尝试自动安装；失败记入 missingExtensions
 	 * （启动保护由 enabledExtensionResolver 白名单兜底，缺失扩展不阻断 pi 启动）。
 	 */
-	private async checkAndRestoreExtensions(index: PiDeckSyncIndexV1): Promise<void> {
+	private async checkAndRestoreExtensions(index: PiDeckSyncIndexV1, fromBackup = false): Promise<void> {
 		if (!this.options.installExtension || !this.options.listExtensions) {
 			// 未注入安装能力（如测试环境）：清空缺失清单，不产生虚假告警。
 			this.state.missingExtensions = [];
@@ -932,7 +929,7 @@ export class CloudSyncManager {
 			this.emitState();
 			return;
 		}
-		const declared = this.collectDeclaredExtensions(index);
+		const declared = this.collectDeclaredExtensions(index, fromBackup);
 		if (declared.length === 0) {
 			this.state.missingExtensions = [];
 			await this.persist();
@@ -963,17 +960,15 @@ export class CloudSyncManager {
 
 	/** 手动重试缺失扩展安装（设置页「重试安装」）。 */
 	async retryMissingExtensions(): Promise<CloudSyncMissingExtension[]> {
-		const index = this.state.lastSyncedIndex;
-		if (!index) return this.state.missingExtensions;
-		const declared = this.collectDeclaredExtensions(index);
-		if (declared.length === 0 || !this.options.installExtension) {
+		const pending = this.state.missingExtensions;
+		if (pending.length === 0 || !this.options.installExtension) {
 			this.state.missingExtensions = [];
 			await this.persist();
 			this.emitState();
 			return [];
 		}
 		const missing: CloudSyncMissingExtension[] = [];
-		for (const source of declared) {
+		for (const source of pending) {
 			try {
 				const result = await this.options.installExtension(source.source, source.scope);
 				if (!result.ok) missing.push({ source: source.source, scope: source.scope, error: result.error });
@@ -987,10 +982,16 @@ export class CloudSyncManager {
 		return missing;
 	}
 
-	private collectDeclaredExtensions(index: PiDeckSyncIndexV1): Array<{ source: string; scope: "user" | "project" }> {
+	private isPiSettingsSelected(projectId: string): boolean {
+		return this.state.selection.selectedResourceIds.includes(resourceSelectionId(projectId, "settings", piSettingsRelativePath(projectId)));
+	}
+
+	private collectDeclaredExtensions(index: PiDeckSyncIndexV1, fromBackup: boolean): Array<{ source: string; scope: "user" | "project" }> {
 		const result: Array<{ source: string; scope: "user" | "project" }> = [];
 		const seen = new Set<string>();
 		for (const project of index.projects ?? []) {
+			// 包安装也可能修改 settings.json。显式导入备份时按备份清单恢复。
+			if (!fromBackup && project.resources?.piSettings && !this.isPiSettingsSelected(project.projectId)) continue;
 			const sources = project.resources?.extensionSources ?? [];
 			for (const source of sources) {
 				const key = `${source.scope}:${source.source}`;
@@ -1057,15 +1058,7 @@ export class CloudSyncManager {
 			for (const bundle of [...(resources.prompts ?? []), ...(resources.skills ?? []), ...(resources.localExtensions ?? []), ...(resources.config ?? [])]) {
 				await this.downloadResourceBundle(project.projectId, bundle, provider);
 			}
-			if (resources.piSettings) {
-				const scopeRoot = project.projectId === GLOBAL_SYNC_PROJECT_ID ? join(this.options.homeDir, ".pi", "agent") : this.options.listProjects().find((candidate) => candidate.id === project.projectId)?.path;
-				if (scopeRoot) {
-					const target = project.projectId === GLOBAL_SYNC_PROJECT_ID ? join(scopeRoot, "settings.json") : join(scopeRoot, ".pi", "settings.json");
-					await mkdir(dirname(target), { recursive: true });
-					await ensureNoSymlinkEscape(scopeRoot, target);
-					await writeFileAtomic(target, JSON.stringify(resources.piSettings, null, 2));
-				}
-			}
+			if (resources.piSettings) await this.transfer.writePiSettings(project.projectId, resources.piSettings);
 		}
 
 		// Desktop settings are the only content applied automatically; other

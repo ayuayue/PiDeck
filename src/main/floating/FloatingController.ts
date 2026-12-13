@@ -239,8 +239,8 @@ export class FloatingController {
 
 	/** 设置页 toggle：enabled 变化时 show/hide 悬浮球，并立即保存设置。 */
 	async setEnabled(enabled: boolean): Promise<void> {
-		await this.deps.settingsStore.update({ floatingBallEnabled: enabled });
-		if (enabled) {
+		const saved = await this.deps.settingsStore.update({ floatingBallEnabled: enabled });
+		if (saved.floatingBallEnabled) {
 			await this.show();
 		} else {
 			this.hide();
@@ -248,9 +248,9 @@ export class FloatingController {
 	}
 
 	/** 设置页切换展开目标。 */
-	setExpandTarget(target: "mini" | "compact"): void {
-		this.state.expandTarget = target;
-		void this.deps.settingsStore.update({ floatingBallExpandTarget: target });
+	async setExpandTarget(target: "mini" | "compact"): Promise<void> {
+		const saved = await this.deps.settingsStore.update({ floatingBallExpandTarget: target });
+		this.state.expandTarget = saved.floatingBallExpandTarget;
 		this.pushState();
 	}
 
@@ -266,28 +266,23 @@ export class FloatingController {
 	/** 悬浮球右键菜单。 */
 	showContextMenu(): void {
 		const expandTarget = this.state.expandTarget;
+		const expand = (target: "mini" | "compact") => {
+			void this.setExpandTarget(target)
+				.then(() => this.handleClick())
+				.catch(() => undefined);
+		};
 		const template: MenuItemConstructorOptions[] = [
 			{
 				label: mainProcessT(this.state.locale, "floater.expandMini"),
 				type: "radio",
 				checked: expandTarget === "mini",
-				click: () => {
-					this.state.expandTarget = "mini";
-					void this.deps.settingsStore.update({ floatingBallExpandTarget: "mini" });
-					this.pushState();
-					this.deps.onExpandMini();
-				},
+				click: () => expand("mini"),
 			},
 			{
 				label: mainProcessT(this.state.locale, "floater.expandCompact"),
 				type: "radio",
 				checked: expandTarget === "compact",
-				click: () => {
-					this.state.expandTarget = "compact";
-					void this.deps.settingsStore.update({ floatingBallExpandTarget: "compact" });
-					this.pushState();
-					this.deps.onExpandCompact();
-				},
+				click: () => expand("compact"),
 			},
 			{ type: "separator" },
 			{

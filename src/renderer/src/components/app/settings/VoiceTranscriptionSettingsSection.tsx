@@ -125,9 +125,10 @@ export function VoiceTranscriptionSettingsSection() {
 		};
 	}, [refreshRuntime]);
 
-	// 枚举录音设备：labels 在授予麦克风权限前可能为空，用 deviceId 兜底显示。
-	// devicechange 让插拔耳机/麦克风后无需重开设置即可刷新。
+	// 设备选择器只在语音启用时可见；关闭时枚举设备仍会唤起 Chromium Video Capture 服务。
+	// 启用时重新枚举并监听热插拔，关闭/卸载时退订，不缓存跨生命周期的设备列表。
 	useEffect(() => {
+		if (!config.enabled) return;
 		let active = true;
 		const mediaDevices = navigator.mediaDevices;
 		const list = () => {
@@ -147,7 +148,7 @@ export function VoiceTranscriptionSettingsSection() {
 			active = false;
 			mediaDevices?.removeEventListener?.("devicechange", list);
 		};
-	}, []);
+	}, [config.enabled]);
 
 	// 安装进度：runtime 与 model 共用一条推送通道，卸载即退订。
 	useEffect(() => {

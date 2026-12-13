@@ -15,7 +15,7 @@ import { Button } from "../ui-shadcn/button";
 import type { SidebarActions } from "./SidebarContent";
 import { PendingAskBadge } from "./PendingAskBadge";
 import { SessionRuntimeStatusDot } from "./SidebarStatusDot";
-import { AcpBackendMark, SessionBackendMark, SessionChannelMark, SessionSourceBadge, SideTaskMark } from "../session/SessionSourceBadge";
+import { AcpBackendMark, AcpImportedCopyMark, SessionBackendMark, SessionChannelMark, SessionSourceBadge, SideTaskMark } from "../session/SessionSourceBadge";
 import { SessionActivityIndicator } from "../session/SessionActivityIndicator";
 import { SessionHoverCard } from "./SessionHoverCard";
 import { SidebarRowTime } from "./SidebarRowTime";
@@ -266,6 +266,7 @@ export function SessionTree(props: {
 										{/* 运行中 Agent 行：标题常被 truncate（如 "JZSSC40..."），悬浮展示完整标题；
                     选中背景仍保留，聚焦行也允许 hover 查看完整标题。 */}
 										<TitleScrollText text={displayTitle} className="font-medium" />
+										<AcpImportedCopyMark session={agentSession} />
 										{/* 待确认 ask：运行中 Agent 行同样按会话粒度标记，避免多会话同时等待时分不清。 */}
 										{hasPendingAskForSession(agentSession?.id, sessionRuntimeUiById) && <PendingAskBadge count={1} />}
 										{agentSession?.sideTask && <SideTaskMark />}
@@ -349,6 +350,7 @@ export function SessionTree(props: {
                   标题被截断时 hover 滚动展示全文（TitleScrollText，未溢出则静止）；
                   选中背景仍保留，聚焦行也允许 hover 查看完整标题。 */}
 									<TitleScrollText text={child.session.name || t("common.untitled")} className={cn(runtime ? "font-medium" : "font-normal text-muted-foreground/90")} />
+									<AcpImportedCopyMark session={child.session} />
 									{/* 待确认 ask：挂在会话行本身，用户一眼看出是哪个会话在等回答
                   （项目/标题栏徽章只给汇总数，多会话同时等待时分不清）。
                   与 ActiveSessionsTree、项目行共用 PendingAskBadge，语义与视觉一致。 */}

@@ -186,10 +186,25 @@ export type AcpConfigOption = {
 	_meta?: Record<string, unknown>;
 };
 
+/**
+ * 标准 `SessionMode`（`session/new|load` 的 `modes.availableModes`）：权限/会话模式枚举。
+ *
+ * 与 configOptions 里 `category:"mode"` 的项**不是同一通道**：置位前者要发 `session/set_mode`，
+ * 后者走 `session/set_config_option`。Gemini CLI 只有这一条（它的 `session/new` 不给
+ * configOptions），Kimi/MiMo 两条都给（PiDeck 优先 configOptions，见 resolveAcpModeChannel）。
+ */
+export type AcpSessionMode = { id: string; name?: string; description?: string; _meta?: Record<string, unknown> };
+
+export type AcpSessionModeState = {
+	/** 现档位；agent 没回传时缺失（不能凭空捏一个，否则「已是 bypass」的判定会误命中）。 */
+	currentModeId?: string;
+	availableModes: AcpSessionMode[];
+};
+
 export type AcpSessionSetupResult = {
 	sessionId: string;
-	/** 旧 API：会话模式；新 agent 应同时提供 configOptions。 */
-	modes?: Array<{ id: string; name: string }>;
+	/** 标准 modes（规范形态见 AcpSessionModeState）；裸数组老形态由 readAcpSessionModes 容忍。 */
+	modes?: AcpSessionModeState | null;
 	currentModeId?: string;
 	configOptions?: AcpConfigOption[];
 	/** 会话标题（部分 agent 在 new/load 时即返回）。 */
@@ -266,6 +281,32 @@ export type AcpPermissionResult = RequestPermissionResponse;
 
 /** load 保留请求中的身份，标准响应不要求 sessionId。 */
 export type AcpSessionLoadResult = Omit<AcpSessionSetupResult, "sessionId"> & { sessionId?: string };
+
+/**
+ * 读 `session/new|load` 回传的标准 modes。
+ *
+ * 容忍两种历史形态：规范的 `{ currentModeId, availableModes }` 与少数实现直接给裸数组
+ * （后者取同级的 `currentModeId`）。脏项丢弃、空枚举当作「没有 modes」——返回 undefined
+ * 表示该会话不走 `session/set_mode`，调用方据此保持既有 configOptions 路径。
+ */
+export function readAcpSessionModes(setup: { modes?: unknown; currentModeId?: unknown } | null | undefined): AcpSessionModeState | undefined {
+	const raw = setup?.modes;
+	const state = Array.isArray(raw) ? { availableModes: raw, currentModeId: setup?.currentModeId } : raw && typeof raw === "object" ? (raw as { availableModes?: unknown; currentModeId?: unknown }) : undefined;
+	if (!state) return undefined;
+	const list = Array.isArray(state.availableModes) ? state.availableModes : [];
+	const availableModes: AcpSessionMode[] = [];
+	for (const item of list) {
+		if (!item || typeof item !== "object") continue;
+		const id = (item as { id?: unknown }).id;
+		if (typeof id !== "string" || !id.trim()) continue;
+		const name = (item as { name?: unknown }).name;
+		const description = (item as { description?: unknown }).description;
+		availableModes.push({ id, ...(typeof name === "string" && name.trim() ? { name } : {}), ...(typeof description === "string" && description.trim() ? { description } : {}) });
+	}
+	if (availableModes.length === 0) return undefined;
+	const currentModeId = typeof state.currentModeId === "string" && state.currentModeId.trim() ? state.currentModeId : undefined;
+	return { availableModes, ...(currentModeId ? { currentModeId } : {}) };
+}
 
 // ── session/list（SDK 派生；会话列表消费方容忍额外可选字段）─────────────────
 

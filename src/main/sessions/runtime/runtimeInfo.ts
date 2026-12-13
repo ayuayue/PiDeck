@@ -19,6 +19,7 @@ export function buildRuntimeInfo(target: SessionRuntimeTarget, tab: AgentTab): S
 		projectId: tab.projectId,
 		cwd: tab.cwd,
 		status: tab.status,
+		...(tab.activity === undefined ? {} : { activity: tab.activity }),
 		sessionPath: tab.sessionPath,
 		createdAt: tab.createdAt,
 		compactionCount: tab.compactionCount,

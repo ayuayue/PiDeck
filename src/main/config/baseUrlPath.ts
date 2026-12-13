@@ -17,6 +17,8 @@
  *    openai 系 baseUrl 带 /v1（https://api.openai.com/v1）→ 需要补。
  *  - `google`：pi 把 baseUrl 直接交给 Google SDK 且 `apiVersion = ""`（源码注释
  *    "baseUrl already includes version path"），registry 里也是 .../v1beta → 需要补。
+ *    `google-interactions`（pi 1.9.0 新增，Google AI Ultra）同样直接接 `/interactions:*`，
+ *    registry baseUrl 也是 .../v1beta → 同策略。
  *  - `none`：会话侧自己拼版本段的协议 → **绝不能补**：
  *    anthropic-messages 走 Anthropic SDK，会把 `/v1/messages` 接到 baseURL 后
  *    （baseUrl 带 /v1 就变成 `.../v1/v1/messages`）；mistral-conversations 自拼
@@ -35,6 +37,7 @@ function sessionBaseUrlVersionPolicy(apiType?: string): "openai" | "google" | "n
 		case "openai-responses":
 			return "openai";
 		case "google-generative-ai":
+		case "google-interactions":
 		case "google":
 			return "google";
 		default:

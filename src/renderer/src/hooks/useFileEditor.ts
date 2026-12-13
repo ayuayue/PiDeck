@@ -135,7 +135,6 @@ export interface UseFileEditorOutput {
 	/** 中间栏展示一份 Git Diff（内容可由远端服务提供）；布局取设置内容打开方式。 */
 	showGitDiff: (diff: GitDrawerDiff) => void;
 	toggleGitDiffDisplayMode: () => void;
-	closeEditor: () => void;
 	prevDrawerPanelRef: React.MutableRefObject<DrawerPanel | null>;
 	clearEditorBack: () => DrawerPanel | null;
 	gitDiffRequestSequenceRef: React.MutableRefObject<number>;
@@ -395,14 +394,6 @@ export function useFileEditor(input: UseFileEditorInput): UseFileEditorOutput {
 		return prev;
 	}, []);
 
-	const closeEditor = useCallback(() => {
-		setActiveTabId(null);
-		setEditorTabs([]);
-		setPreviewEditorTabId(null);
-		editorModeRef.current = contentOpenModeRef.current;
-		setEditorMode(contentOpenModeRef.current);
-	}, []);
-
 	// 注意：不要在 tab 清空时自动 setDrawer(null)。编辑器 rail 仍是活动栏入口，
 	// 空 tab 时由 DrawerSurface 渲染空状态引导；阅读面已迁到中间栏 ContentHost。
 
@@ -553,6 +544,5 @@ export function useFileEditor(input: UseFileEditorInput): UseFileEditorOutput {
 		gitDiffRequestSequenceRef,
 		prevDrawerPanelRef,
 		clearEditorBack,
-		closeEditor,
 	};
 }

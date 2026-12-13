@@ -19,6 +19,7 @@ const EXPECTED_BY_PRESET = {
 	antigravity: "antigravity",
 	"claude-agent": "claude",
 	codex: "codex",
+	"codex-app-server": "codex",
 	kimi: "kimi",
 	qwen: "qwen",
 	opencode: "opencode",

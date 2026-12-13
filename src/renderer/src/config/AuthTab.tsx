@@ -53,6 +53,10 @@ const PRESET_PROVIDERS = [
 	// 让用户知道 provider 名与文档入口，env 列因此标 oauth 而不是具体环境变量名。
 	{ value: "meta", label: "Meta (Muse)", env: "META_API_KEY", url: "https://pi.dev/docs/latest/providers#meta-muse-subscription" },
 	{ value: "radius", label: "Radius (OAuth)", env: "oauth", url: "https://pi.dev/docs/latest/providers#radius" },
+	// 1.9.0 新增 provider：Google AI Ultra 只有 OAuth（在 pi 终端执行 /login google-ai-ultra，
+	// 写 auth.json 的 oauth 凭据），没有 API key 环境变量；保留卡片是为了让用户知道 provider
+	// 名与文档入口，env 列因此标 oauth（与上面的 radius 同形态）。
+	{ value: "google-ai-ultra", label: "Google AI Ultra (OAuth)", env: "oauth", url: "https://pi.dev/docs/latest/providers#google-ai-ultra-plan" },
 ];
 
 // 认证类型选项（auth.json credential.type）：pi 只识别 api_key 与 oauth。

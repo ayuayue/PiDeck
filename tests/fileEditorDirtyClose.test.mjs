@@ -51,8 +51,7 @@ test("App：三条关闭路径都过 requestCloseEditorTab gate（dirty → 确�
 	assert.match(closeWorkbench, /requestCloseEditorTab\(id\)/);
 	const editorTabClose = app.slice(app.indexOf("onCloseEditorTab="), app.indexOf("onCloseEditorTab=") + 300);
 	assert.match(editorTabClose, /requestCloseEditorTab\(tabId\)/);
-	const closeEditorBtn = app.slice(app.indexOf("onCloseEditor={() =>"), app.indexOf("onCloseEditor={() =>") + 300);
-	assert.match(closeEditorBtn, /requestCloseEditorTab\(activeTab\.id\)/);
+	assert.ok(app.includes("onCloseEditor={requestCloseEditorTab}"), "内容区关闭与标签关闭应共用同一确认入口");
 });
 
 test("WorkbenchContent：onDirtyChange 透传到每个 FileDiffViewer", () => {

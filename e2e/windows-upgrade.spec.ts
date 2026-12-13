@@ -104,7 +104,6 @@ test("Windows: official 0.12 data survives candidate upgrade, resume and second 
 			telemetryEnabled: false,
 			catalogAutoUpdate: false,
 			closeToTray: false,
-			processGroupDisplay: true,
 		}),
 	);
 	const evidence: Record<string, unknown> = { runRoot, startedAt: new Date().toISOString(), stages: [] };

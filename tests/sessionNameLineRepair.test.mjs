@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -11,14 +12,16 @@ import { readSessionScannerSources } from "./helpers/sessionScannerSources.mjs";
 const { extractBodyTextFromContent, inferSessionTitleFromLines, isLegacySessionNameEntry, isLegacySessionNameLine, stripLegacySessionNameLine, tryRestorePathGluedHeader } = loadTsCommonJs("src/main/sessions/sessionNameLine.ts");
 
 // SessionScanner 依赖 electron（仅 app.getPath / shell），构造期需要桩
-const { SessionScanner } = loadTsCommonJs("src/main/sessions/SessionScanner.ts", {
-	stubs: {
-		electron: {
-			app: { getPath: () => tmpdir() },
-			shell: {},
+function loadScanner(stubs = {}) {
+	return loadTsCommonJs("src/main/sessions/SessionScanner.ts", {
+		stubs: {
+			electron: { app: { getPath: () => tmpdir() }, shell: {} },
+			...stubs,
 		},
-	},
-});
+	}).SessionScanner;
+}
+
+const SessionScanner = loadScanner();
 
 const SESSION_HEADER = JSON.stringify({
 	type: "session",
@@ -203,6 +206,61 @@ test("repairCorruptSessionHeader 修复首行路径粘连文件", async () => {
 		const { rmSync } = await import("node:fs");
 		rmSync(dir, { recursive: true, force: true });
 	}
+});
+
+test("两种会话头修复在部分写入失败后均保留原始字节，并可重试", async (t) => {
+	const failure = Object.assign(new Error("simulated short write"), { code: "ENOSPC" });
+	const FailingScanner = loadScanner({
+		"node:fs/promises": {
+			...fs,
+			async writeFile(path, data, options) {
+				await fs.writeFile(path, data.slice(0, 8), options);
+				throw failure;
+			},
+		},
+	});
+	for (const content of [damagedSessionText(), gluedFirstLineSessionText()]) {
+		const { dir, filePath } = withTempSessionFile(content);
+		t.after(() => rmSync(dir, { recursive: true, force: true }));
+		await assert.rejects(new FailingScanner().repairCorruptSessionHeader(filePath), { code: "ENOSPC" });
+		assert.deepEqual(readFileSync(filePath), Buffer.from(content));
+		assert.deepEqual(readdirSync(dir), ["session.jsonl"]);
+		const scanner = new SessionScanner();
+		assert.equal(await scanner.repairCorruptSessionHeader(filePath), true);
+		assert.equal(readFileSync(filePath, "utf8"), healthySessionText());
+		assert.equal(await scanner.repairCorruptSessionHeader(filePath), false);
+	}
+});
+
+test("通过符号链接修复时保留链接及目标文件权限", { skip: process.platform === "win32" }, async (t) => {
+	const { dir, filePath } = withTempSessionFile(damagedSessionText());
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const alias = join(dir, "alias.jsonl");
+	symlinkSync(filePath, alias);
+	chmodSync(filePath, 0o640);
+	assert.equal(await new SessionScanner().repairCorruptSessionHeader(alias), true);
+	assert.equal(lstatSync(alias).isSymbolicLink(), true);
+	assert.equal(statSync(filePath).mode & 0o777, 0o640);
+	assert.equal(readFileSync(filePath, "utf8"), healthySessionText());
+});
+
+test("准备好修复内容后若会话又有追加，保留原文件和新消息", async (t) => {
+	const original = gluedFirstLineSessionText();
+	const { dir, filePath } = withTempSessionFile(original);
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const appended = messageLine("assistant", "刚追加的回复") + "\n";
+	const ConcurrentScanner = loadScanner({
+		"node:fs/promises": {
+			...fs,
+			async writeFile(...args) {
+				await fs.writeFile(...args);
+				await fs.appendFile(filePath, appended);
+			},
+		},
+	});
+	await assert.rejects(new ConcurrentScanner().repairCorruptSessionHeader(filePath), { code: "SESSION_FILE_CHANGED" });
+	assert.equal(readFileSync(filePath, "utf8"), original + appended);
+	assert.deepEqual(readdirSync(dir), ["session.jsonl"]);
 });
 
 // ── 装配链路（源码契约）─────────────────────────────────────────

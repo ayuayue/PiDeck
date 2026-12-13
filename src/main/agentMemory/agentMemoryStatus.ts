@@ -44,7 +44,7 @@ export interface AgentMemoryStatus {
 /**
  * 枚举根目录下的记忆文件。
  *
- * 只认 `TARGET_FILES` 里的四个文件名 + `projects/<key>/` 下同样的四个，
+ * 只认 `TARGET_FILES` 里的四个文件名，以及 `projects/<key>/`、`devices/<key>/` 下同样的四个，
  * 别的文件（用户自己放的笔记、备份）不参与统计，避免把无关文件算成记忆体积。
  */
 function collectFiles(root: string): AgentMemoryFileStat[] {
@@ -65,11 +65,12 @@ function collectFiles(root: string): AgentMemoryFileStat[] {
 		}
 	};
 	for (const fileName of Object.values(TARGET_FILES)) push(fileName, join(root, fileName));
-	const projectsDir = join(root, "projects");
-	if (existsSync(projectsDir)) {
-		for (const entry of readdirSync(projectsDir, { withFileTypes: true })) {
+	for (const scope of ["projects", "devices"]) {
+		const scopeDir = join(root, scope);
+		if (!existsSync(scopeDir)) continue;
+		for (const entry of readdirSync(scopeDir, { withFileTypes: true })) {
 			if (!entry.isDirectory()) continue;
-			for (const fileName of Object.values(TARGET_FILES)) push(`projects/${entry.name}/${fileName}`, join(projectsDir, entry.name, fileName));
+			for (const fileName of Object.values(TARGET_FILES)) push(`${scope}/${entry.name}/${fileName}`, join(scopeDir, entry.name, fileName));
 		}
 	}
 	return result;

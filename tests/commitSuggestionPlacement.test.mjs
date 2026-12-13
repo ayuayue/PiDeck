@@ -57,7 +57,7 @@ function renderComposer(run, options = {}) {
 					...options.composer,
 				}),
 			},
-			"./ComposerParts": { ComposerBottomBar: hidden, ImagePreviewModal: hidden, PromptSuggestions: hidden },
+			"./ComposerParts": { ComposerBottomBar: ({ renderLayout }) => renderLayout({ toolbar: null, statusBar: null }), ImagePreviewModal: hidden, PromptSuggestions: hidden },
 			"./composer": { TipTapComposer: () => createElement("textarea", { "data-testid": "composer-editor", defaultValue: "保留的草稿" }) },
 			"../app/SessionReferenceModal": { SessionReferenceModal: hidden },
 			// ComposerComponents → ../app/AppParts → ConfirmDialog → ui-shadcn/alert-dialog 会 require

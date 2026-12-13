@@ -98,6 +98,20 @@ test("empty drafts remain switchable for every backend, regardless of prewarm", 
 	}
 });
 
+test("unsent composer text survives repeated backend changes and a rejected first send", () => {
+	const h = createHarness();
+	const { sessionComposerContextLockedAtomFamily: context } = h.load("src/renderer/src/atoms/session-composer-context-atoms.ts");
+	h.store.set(h.composerAtoms.sessionDraftByIdAtom, { [h.sessionId]: "unsent draft" });
+	for (const backend of ["pi", "acp", "dsh", "pi", "acp", "pi"]) {
+		h.store.set(h.sessionAtoms.sessionRecordsAtom, { [h.sessionId]: { id: h.sessionId, status: "draft", backend, messageCount: 0 } });
+		assert.equal(h.store.get(context(h.sessionId)), false);
+		assert.equal(h.store.get(h.composerAtoms.sessionDraftBySessionIdAtomFamily(h.sessionId)), "unsent draft");
+	}
+	h.setSendStatus("error");
+	assert.equal(h.store.get(context(h.sessionId)), false);
+	assert.equal(h.store.get(h.composerAtoms.sessionDraftBySessionIdAtomFamily(h.sessionId)), "unsent draft");
+});
+
 test("guide selection stays controlled by the chosen project and preserves idle switching", () => {
 	const h = createHarness();
 	const menu = h.render();

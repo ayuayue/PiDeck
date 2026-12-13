@@ -17,7 +17,7 @@ export type TimelinePrependAnchor = {
 	/** 保持旧视口：即使原视口在顶部也只让新历史出现在上方。 */
 	preserveAtTop?: boolean;
 };
-export type TaggedTimelinePrependAnchor = { ownerKey: string; value: TimelinePrependAnchor };
+export type TaggedTimelinePrependAnchor = { ownerKey: string; value: TimelinePrependAnchor | { direction: "newer"; generation: number } };
 
 /**
  * 历史窗口加载与分页所需的域外能力。
@@ -69,6 +69,7 @@ export interface TimelineHistoryPagingState {
 	earlierHistoryCursor: ReturnType<typeof resolveEarlierHistoryCursor>;
 	historyHasMore: boolean;
 	hasEarlierPages: boolean;
+	hasNewerPages: boolean;
 	visibleMessages: ChatMessage[];
 	isLoadingMessagePage: boolean;
 	setIsLoadingMessagePage: (loading: boolean) => void;
@@ -187,6 +188,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	const historyHasMore = controllerEnabled && cachedEntry?.source === "runtime" ? earlierHistoryCursor !== null : false;
 	// disk 页与窗口页的统一口径：游标必须是 >0 的实下标（0 = 文件头，不是「还有」。）
 	const hasEarlierPages = diskPage ? typeof diskPage.nextBefore === "number" && diskPage.nextBefore > 0 : historyHasMore;
+	const newerEntryId = diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId;
 	// 2026-11 轮次模型：不再按 100 条分页器切片，显示数组 = 已加载全部（历史前缀 + 运行时窗口段）。
 	// 内存预算由主进程 12 轮缓存 + 回底临时历史清理承担，渲染层不再有第二道条数窗口。
 	const visibleMessages = combinedMessages;
@@ -382,29 +384,39 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	);
 
 	const loadNewerMessages = useCallback(() => {
-		const afterEntryId = diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId;
-		if (!sessionId || !afterEntryId || isLoadingMessagePage) return;
+		if (!sessionId || !newerEntryId || isLoadingMessagePage) return;
+		const generation = historyBrowseGenerationRef.current;
 		const sequence = allocateLoadSequence();
 		trackLatestLoad(sessionId, sequence);
 		const expectedRevision = cachedEntry?.revision ?? 0;
 		setIsLoadingMessagePage(true);
 		setLoadMoreError(null);
-		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), { afterEntryId })
+		const isCurrentRequest = () => getLatestLoad(sessionId) === sequence && ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === generation;
+		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), { afterEntryId: newerEntryId })
 			.then((page) => {
-				if (getLatestLoad(sessionId) !== sequence) return;
-				if (sessionHistoryUnavailableState(page)) {
+				if (!isCurrentRequest()) return;
+				if (sessionHistoryUnavailableState(page) || page.nextAfterEntryId === newerEntryId) {
 					setLoadMoreError(t("timeline.loadMoreFailed"));
 					return;
 				}
-				if (!appendMessagePage({ sessionId, afterEntryId, expectedRevision, page })) setLoadMoreError(t("timeline.loadMoreRetryable"));
+				const previousAnchor = loadMoreAnchorRef.current;
+				if (page.messages.length > 0) {
+					escapeAutoScroll();
+					captureBrowsePin(true);
+					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
+				}
+				if (!appendMessagePage({ sessionId, afterEntryId: newerEntryId, expectedRevision, page })) {
+					loadMoreAnchorRef.current = previousAnchor;
+					setLoadMoreError(t("timeline.loadMoreRetryable"));
+				}
 			})
 			.catch((error: unknown) => {
-				if (getLatestLoad(sessionId) === sequence) setLoadMoreError(error instanceof Error ? error.message : String(error));
+				if (isCurrentRequest()) setLoadMoreError(error instanceof Error ? error.message : String(error));
 			})
 			.finally(() => {
 				if (getLatestLoad(sessionId) === sequence) setIsLoadingMessagePage(false);
 			});
-	}, [appendMessagePage, allocateLoadSequence, cachedEntry?.revision, diskPage?.nextAfterEntryId, runtimeHistory?.nextAfterEntryId, getLatestLoad, isLoadingMessagePage, readRecordMessagePage, sessionId, t, trackLatestLoad]);
+	}, [allocateLoadSequence, appendMessagePage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, getLatestLoad, historyBrowseGenerationRef, isLoadingMessagePage, loadMoreAnchorRef, newerEntryId, ownerKey, ownerKeyRef, readRecordMessagePage, sessionId, t, trackLatestLoad]);
 
 	// ── 回底清理临时历史（2026-11 轮次模型）──
 	// 贴底稳定 1.5s 后清掉翻过的历史前缀（atom 只留运行时窗口段），渲染层内存回到最小；
@@ -453,6 +465,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		earlierHistoryCursor,
 		historyHasMore,
 		hasEarlierPages,
+		hasNewerPages: Boolean(newerEntryId),
 		visibleMessages,
 		isLoadingMessagePage,
 		setIsLoadingMessagePage,

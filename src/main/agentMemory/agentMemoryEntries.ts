@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { entryCategory, normalizeKey, parseEntries, parseFailureEntry, renderEntries } from "../../../resources/agent-memory/format.mjs";
 import { readRaw, writeAtomic } from "../../../resources/agent-memory/files.mjs";
 import { entryTimes } from "../../../resources/agent-memory/db.mjs";
-import { FILE_BUDGETS, TARGET_FILES, projectKeyFromPath, resolveMemoryRoot, targetFilePath } from "../../../resources/agent-memory/paths.mjs";
+import { FILE_BUDGETS, TARGET_FILES, deviceKeyFromScope, projectKeyFromPath, resolveMemoryRoot, targetFilePath } from "../../../resources/agent-memory/paths.mjs";
 import { addTombstone, exportEntryId, removeTombstone } from "../../../resources/agent-memory/sync.mjs";
 import { addMemory, syncTarget } from "../../../resources/agent-memory/tools.mjs";
 import type { AgentMemoryDeleteOutcome, AgentMemoryEntry, AgentMemoryEntryGroup, AgentMemoryEntryList, AgentMemoryEntryRef } from "../../shared/types/agentMemory";
@@ -64,7 +64,7 @@ function buildGroup(root: string, target: AgentMemoryTarget, scope: AgentMemoryS
 			target,
 			exportId,
 			source: sources?.[exportId],
-			file: scope === "global" ? TARGET_FILES[target] : `${scope === "device" ? "devices" : "projects"}/${projectId}/${TARGET_FILES[target]}`,
+			file: scope === "global" ? TARGET_FILES[target] : `${scope === "device" ? "devices" : "projects"}/${scope === "device" ? deviceKeyFromScope(projectId) : projectId}/${TARGET_FILES[target]}`,
 			scope,
 			projectId,
 			projectName,
@@ -120,7 +120,7 @@ export function readAgentMemoryEntries(input: { root?: string; projects?: () => 
 		for (const target of TARGET_ORDER) push(target, "project", key, nameByKey.get(key) ?? key);
 	}
 	for (const key of readDirKeys(join(root, "devices"))) {
-		for (const target of TARGET_ORDER) push(target, "device", key, key.slice(0, 8));
+		for (const target of TARGET_ORDER) push(target, "device", `device:${key}`, key.slice(0, 8));
 	}
 
 	return { root, total: groups.reduce((sum, group) => sum + group.entries.length, 0), groups };
@@ -217,14 +217,14 @@ export function restoreAgentMemoryEntry(root: string | undefined, input: { targe
 	}
 	const isDevice = projectId.startsWith("device:");
 	// deleteEntry 的定位键视角（target + projectId）映射回 addMemory 的写入视角：
-	// 项目作用域的 memory → target=project；设备作用域 → target=device（键由机器档案派生，不传 projectId）。
-	const toolTarget = isDevice ? "device" : target === "memory" && projectId ? "project" : target;
+	// 带作用域的 memory → target=project，并保留原定位键；target=device 会重新选择本机设备。
+	const toolTarget = target === "memory" && projectId ? "project" : target;
 	const failure = target === "failure" ? parseFailureEntry(content) : undefined;
 	addMemory(root ?? resolveMemoryRoot(), {
 		target: toolTarget,
 		content: failure ? failure.content : content,
 		...(target === "failure" ? { category: failure?.category ?? (typeof input.category === "string" && input.category ? input.category : undefined) } : {}),
-		projectId: isDevice || target !== "memory" ? "" : projectId,
+		projectId,
 	});
 	if (!isDevice) {
 		removeTombstone(root ?? resolveMemoryRoot(), {

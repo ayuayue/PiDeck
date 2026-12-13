@@ -40,7 +40,7 @@ for (const turns of [150, 700])
 				{ type: "message", id: "user-" + i, parentId: i === 1 ? "header" : "answer-" + (i - 1), timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2)).toISOString(), message: { role: "user", content: [{ type: "text", text: "checkpoint-" + i + ": unique question" }] } },
 				{ type: "message", id: "answer-" + i, parentId: "user-" + i, timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2 + 1)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "answer-" + i + "\n" + "persisted variable height context\n".repeat(3 + (i % 7) * 8) }], stopReason: "stop" } },
 			);
-		test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", processGroupDisplay: true, standbyRuntimeEnabled: false } });
+		test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true, standbyRuntimeEnabled: false } });
 		test("outline 100 -> 20 -> tail -> 100 stays on the requested user row", async ({ app, window }) => {
 			test.setTimeout(120_000);
 			await app.evaluate(({ BrowserWindow }) => {

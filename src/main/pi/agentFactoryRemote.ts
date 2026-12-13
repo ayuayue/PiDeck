@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { advanceAgentActivity } from "../../shared/agentActivity";
 import type { AgentTab, CreateAgentInput, RemoteProject, SessionEnvironment } from "../../shared/types";
 import { remotePiDiscoveryCopyKey } from "../remote/remotePiDiscoveryCopy";
 import { remoteSessionCodeCopyKey } from "../remote/remoteSessionCopy";
@@ -166,6 +167,7 @@ export class AgentFactoryRemote {
 			cwd: remoteCwd,
 			title: input.title || `${project.name} agent`,
 			status: "starting",
+			activity: advanceAgentActivity(undefined, "activating", Date.now()),
 			deckSessionId: input.deckSessionId,
 			sessionPath: input.sessionPath,
 			sessionEnvironment,
@@ -210,6 +212,7 @@ export class AgentFactoryRemote {
 			// 准备失败走**与本地「pi 起不来」同一条**错误卡路径：调用方（协调器/渲染层）看到的是会话
 			// 启动失败 + 稳定码，而不是「会话正常起来了但什么都没发生」——更绝不允许回退本机 pi。
 			tab.status = "error";
+			tab.activity = undefined;
 			const rawMessage = error instanceof Error ? error.message : String(error);
 			void this.appLogger?.error("agent", "Remote agent prepare failed", {
 				agentId: id,
@@ -232,6 +235,7 @@ export class AgentFactoryRemote {
 		}
 		this.remoteLaunchByAgent.set(id, launch);
 		const t2 = Date.now();
+		tab.activity = advanceAgentActivity(tab.activity, "starting_process", t2);
 
 		void this.appLogger?.info("agent", "Agent pi process start", { agentId: id, location: "remote", hostId });
 		// 与本地一致：spawn 前异步刷新模型列表缓存。它是本机 pi 目录的刷新，不吃本次的远端 cwd；
@@ -255,6 +259,7 @@ export class AgentFactoryRemote {
 			});
 		} catch (error) {
 			tab.status = "error";
+			tab.activity = undefined;
 			const rawMessage = error instanceof Error ? error.message : String(error);
 			const failedProcess = this.agents.get(id)?.process;
 			void this.appLogger?.error("agent", "Agent pi process start threw", {
@@ -319,6 +324,7 @@ export class AgentFactoryRemote {
 			const piSessionName = data?.sessionName && !looksLikePiSessionFileStem(data.sessionName) ? data.sessionName : undefined;
 			tab.title = input.title || piSessionName || (input.sessionPath ? this.translate("session.historyTitle", { project: project.name }) : `${project.name} agent`);
 			tab.status = "idle";
+			tab.activity = undefined;
 			// 远端历史不在本机（本批）：**不加载**。本机 reader 读不到远端文件；pi 的 get_messages
 			// 会把整段历史打成单行 JSON 冻住主进程（见 loadMessages 的注释），也不是退路。
 			// 远端历史窗口读取属下一批（`RemoteWorkspaceReader` 有界窗口）。
@@ -337,6 +343,7 @@ export class AgentFactoryRemote {
 			});
 		} catch (error) {
 			tab.status = "error";
+			tab.activity = undefined;
 			const rawMessage = error instanceof Error ? error.message : String(error);
 			const failedProcess = this.agents.get(id)?.process;
 			void this.appLogger?.error("agent", "Agent create failed", {

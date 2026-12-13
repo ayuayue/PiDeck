@@ -1,3 +1,85 @@
+## v0.14.5 (2026-12-14)
+
+PiDeck 0.14.5 lets you resume native Codex and CodeBuddy sessions, check Antigravity quotas, and choose which metrics appear below the composer.
+
+### 🚀 New Features
+- **Discover and resume durable Codex and CodeBuddy sessions** — find existing sessions from configured ACP tools and reopen them through their original backend. Child sessions stay nested under their parent.
+- **Antigravity usage quotas and reset countdowns** — show available quota and when it resets for the configured Antigravity tool.
+- **A more capable session-start composer** — use the same responsive composer for welcome and empty sessions, with project selection, remote-file access, and clearer no-project actions.
+- **Customizable composer metrics** — hide or show context and usage metrics, save your selection, and inspect provider usage details. The status bar fits as many complete metrics as the window allows.
+- **Clearer action feedback across the workbench** — show lifecycle and completion feedback for cloud sync, terminal, automation, Git, settings, favorites, plugins and session search actions.
+
+### 🐛 Fixes
+- **ACP session discovery and switching are more reliable** — isolate discovery from active ACP sessions, normalize CodeBuddy session data, serialize CLI changes with runtime activation, and keep unsent sessions switchable across backend previews.
+- **ACP tool usage and streaming state stay accurate** — preserve compaction state, stream ACP peer markdown correctly, and avoid misreporting discovery-only child intent as a dispatched task.
+- **Automation cancellation preserves its terminal state** — ignore cancellation-triggered idle events so a stopped run is not shown as active again.
+- **Editor limits preserve unsaved work** — retain dirty editor contents when changing the file-size limit.
+- **Portable startup preserves the portable data root** — avoid redirecting portable installs to the standard user-data directory.
+- **External GUI editors remain visible** — keep launched editor windows available instead of hiding them behind PiDeck.
+- **Provider model discovery handles larger catalogs and output limits** — paginate model requests and read output limits more accurately. Model settings now label the maximum output token count explicitly.
+- **Provider usage polling recovers across refresh boundaries** — keep automatic usage updates running after provider references change.
+- **Session navigation and response rendering remain stable** — preserve send-scroll ownership, improve timeline transitions, and animate streamed Markdown without moving work onto per-frame JavaScript.
+- **Cloud authorization reports its actual state** — show busy and failure feedback consistently for GitHub, OneDrive and Google sign-in.
+- **Workspace colors and scaling adapt correctly** — unify the three-column surfaces across light and dark palettes and retain Chromium resources needed by Windows display scaling.
+
+### ✨ Improvements
+- **Pi compatibility follows pi 1.10.0** — refresh the built-in model catalog and compatibility notes; Pi CLI remains separately installed and updated.
+- **More responsive workspace interactions** — refine transitions, overlays, prompt suggestions, attachment layout, sidebar controls and session widgets.
+
+Thanks to **ayuayue**, **bfzha**, **CMSMortal-chen**, **hetingyi** and **ZedingZhang** for contributing to this release.
+
+Thanks also to **橘子** and **微时** for providing model services.
+
+## v0.14.4 (2026-12-11)
+
+PiDeck 0.14.4 adds native Codex App Server sessions, improves ACP tasks and queued prompts, and fixes session reads, RPC event ordering and subagent status display.
+
+### 🚀 New Features
+- **Native Codex App Server sessions** — configure an installed and authenticated Codex CLI as an ACP tool. Sessions support resume, model and reasoning-level selection, streaming, approvals and stop requests; PiDeck does not install the CLI or manage its credentials.
+
+- **Discover and resume native ACP sessions** — supported configured tools can list their existing sessions in the project sidebar and resume them through their original backend, without importing a second conversation copy.
+
+### 🐛 Fixes
+- **Linked sessions inherit the parent session's model and reasoning level** — `start_session` inherits explicitly configured parent model and reasoning-level fields; absent parent fields still use the existing default fallback (#650).
+- **Local pi scheduled tasks activate the selected mode** — activate the selected plan/goal mode when running a task instead of leaving the mode selection unapplied (#704, fix merged via #705).
+- **Session-header repair preserves the original file** — write to a same-volume temporary file before replacement; interruptions and write failures leave the original intact and allow retry (#697).
+- **Pi RPC events retain input order** — small messages wait behind a large message that is still being parsed, so responses and turn-end events cannot overtake it (#701).
+- **Waiting for a subagent no longer appears as a new task** — `acp_delegate_wait` is no longer inferred as a dispatch, preventing an extra in-progress entry after completion (#694).
+- **Out-of-range session cursors are recalculated** — the UI no longer receives an empty message snapshot (#691).
+- **Large timelines load newer history in smaller pages** — advancing through a dense conversation no longer skips unseen messages or jumps straight to the latest turn (#700, timeline pagination).
+- **Tray icons no longer include the window frame**.
+
+### ✨ Improvements
+- **The pending prompt queue no longer stops at 10 items** — continue queuing until the session ends or the queue is cleared (#695).
+- **Google Antigravity steps populate the task list** — convert ACP `update_steps` into session todos (#696).
+- **More accurate startup activity** — distinguish agent startup, execution and waiting states to keep the UI aligned with the process.
+- **Pi compatibility and model catalog aligned with 1.9.1** — update the pi-ai catalog to 1,896 entries, add Google Interactions protocol selection and a Google AI Ultra OAuth preset, and align MCP codemode budget descriptions with the upstream semantics. Pi CLI remains separately installed and updated.
+- **Less unnecessary background work** — avoid idle microphone capture in voice settings, reduce redundant session-cache scans, and release stale virtual-list measurement references.
+
+## v0.14.3 (2026-12-06)
+
+PiDeck 0.14.3 improves session reopening and execution-process display, unifies ACP permission levels, strengthens settings and cloud-sync data protection, and fixes custom-model capacity, device memory and release resource checks.
+
+### 🚀 New Features
+- **Unified permission levels for ACP tools** — distinguish read-only, ask, accept-edits, auto review and bypass in settings, adapting to each tool's native levels and delivery methods. PiDeck only answers permission requests automatically when the user explicitly selects bypass and the native level has not taken effect; requests without an allow option still require manual approval.
+- **Control the prompt-enhancement button from general settings** — show or hide the composer entry using the same settings draft as the appearance page, while configuring the model, context and template separately.
+
+### 🐛 Fixes
+- **Reopening a long session stays at the latest message (#679)** — briefly repin the virtual list to the bottom while its initial layout settles instead of stopping midway through history; saved history-reading positions still follow the existing restore logic.
+- **Custom relay models no longer borrow conflicting context capacities (#689)** — when sources disagree about the same model's capacity, imports leave it unset and template resets preserve manually entered values. Explicit endpoint capacities and exact built-in provider matches still take priority, without changing thinking levels.
+- **Device memory appears in lists and statistics, and undo restores the original scope (#684)** — distinguish global, project and device entries; undo restores the original device or project and preserves failure categories instead of writing to the current device or a same-named project.
+- **Apply runtime settings only after a successful write** — failed saves no longer change in-memory settings or start and stop related features prematurely, and the same change can be retried once writing is possible again.
+- **Cloud sync merges pi settings by selected resource (#651)** — include pi settings in content-change detection and three-way merges, recheck local contents before writing, and preserve unselected resources and concurrent edits instead of silently overwriting conflicts.
+- **Confirm unsaved edits before closing the file content pane** — close shortcuts and pane-close actions share the editor's confirmation flow; cancelling preserves the contents, and only the current target is closed.
+- **Check Go sidecar completeness during release builds** — stop formal packaging on build failures, missing modules or platform and architecture mismatches; show an explicit fallback notice when content search is unavailable instead of treating it as no matches.
+- **Keep Chromium scaling resources required by Windows packages** — retain necessary resource files during package cleanup instead of omitting resources used at different scale factors.
+
+### ✨ Improvements
+- **Execution processes use groups and stay collapsed by default** — remove the flat display option and add an off-by-default switch to automatically expand the latest group. Turning it off does not collapse manually opened groups.
+- **The Pi model catalog follows pi-ai 1.8.0** — refresh available models and capability metadata, with an updated Pi compatibility record.
+
+Thanks to **ZedingZhang**, **bfzha** and the other contributors to this release.
+
 ## v0.14.2 (2026-12-02)
 
 PiDeck 0.14.2 protects local files and unsaved work, adds a Google Antigravity ACP preset and native form questions, fixes missed cloud-sync edits and scheduled runs, and improves sidebar controls and HTML previews.

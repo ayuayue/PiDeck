@@ -127,8 +127,11 @@ export function selectSessionCacheProtectedIds(input: { tabIds: readonly string[
  */
 export function planSessionCacheTrim(input: { lruIds: readonly string[]; cacheIds: readonly string[]; protectedIds: ReadonlySet<string>; limit: number; bytesById: ReadonlyMap<string, number>; closedByteBudget: number }): { retained: string[]; evicted: string[] } {
 	const cacheIds = new Set(input.cacheIds);
+	// 常规 LRU 很短（写入上限 8），原生 includes 对短数组比建 Set 更便宜；异常膨胀时用 Set 避免二次全扫描。
+	const lruIds = input.lruIds.length > 16 ? new Set(input.lruIds) : undefined;
 	// 缺 LRU 记录的条目（历史写入路径 / 旧缓存）按最旧处理：顺序表漏项不能让条目永久驻留。
-	const ordered = [...input.lruIds.filter((id) => cacheIds.has(id)), ...input.cacheIds.filter((id) => !input.lruIds.includes(id))];
+	// 只切换成员查询实现，不去重或重排任一输入。
+	const ordered = [...input.lruIds.filter((id) => cacheIds.has(id)), ...(lruIds ? input.cacheIds.filter((id) => !lruIds.has(id)) : input.cacheIds.filter((id) => !input.lruIds.includes(id)))];
 	const retainedIds = selectRetainedCacheEntryIds(ordered, input.protectedIds, input.limit);
 	const trimmed = selectByteBudgetEvictions(retainedIds, input.bytesById, input.protectedIds, input.closedByteBudget);
 	const retained = new Set(trimmed.retained);

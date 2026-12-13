@@ -91,3 +91,40 @@ test("无内部虚拟视口后仍限制初始 DOM，按批展开的旧内容不�
 	assert.equal(appended.at(-1).props.text, "appended");
 	h.unmount();
 });
+
+test("ACP 等无独立 text-stream 后端：仅运行中末尾 pending 中间回答启用流式模式", () => {
+	const h = foldHarness(2);
+	const pendingNodes = [
+		{ kind: "interim", id: "prev", message: { text: "已完成段落", stopReason: "toolUse" } },
+		{ kind: "interim", id: "active", message: { text: "正在流式输出", stopReason: "pending" } },
+	];
+	const runningRows = descendants(h.render({ nodes: pendingNodes, agentRunning: true })).filter((node) => node.type === "interim");
+	assert.deepEqual(
+		runningRows.map((node) => [node.props.messageId, node.props.isStreaming]),
+		[
+			["prev", false],
+			["active", true],
+		],
+	);
+	const idleRows = descendants(h.render({ nodes: pendingNodes, agentRunning: false })).filter((node) => node.type === "interim");
+	assert.deepEqual(
+		idleRows.map((node) => [node.props.messageId, node.props.isStreaming]),
+		[
+			["prev", false],
+			["active", false],
+		],
+	);
+	const settledTailNodes = [
+		{ kind: "interim", id: "prev", message: { text: "已完成段落", stopReason: "toolUse" } },
+		{ kind: "interim", id: "done", message: { text: "已收口中间段", stopReason: "toolUse" } },
+	];
+	const settledTailRows = descendants(h.render({ nodes: settledTailNodes, agentRunning: true })).filter((node) => node.type === "interim");
+	assert.deepEqual(
+		settledTailRows.map((node) => [node.props.messageId, node.props.isStreaming]),
+		[
+			["prev", false],
+			["done", false],
+		],
+	);
+	h.unmount();
+});

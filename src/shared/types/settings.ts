@@ -2,6 +2,7 @@ import type { AgentBackend } from "./agent";
 import type { AcpToolConfig } from "./acp";
 import type { SessionSortModeId } from "./session";
 import type { BusySendDelivery } from "../busySendDelivery";
+import type { ComposerMetricId } from "../composerMetrics";
 import type { SessionStatusPlacement } from "../sessionStatusPlacement";
 import { SESSION_TAB_MAX_WIDTH_DEFAULT } from "../sessionTabWidth";
 import { createDefaultExternalEditorSettings, type ExternalEditorSettings, type ProjectSortModeId } from "./project";
@@ -247,6 +248,7 @@ export type AppSettings = WebRemoteSettings & {
 	busySendDelivery: BusySendDelivery;
 	/** TPS 默认流式；仅切换展示，两个数值都由运行时计算，无需重启。 */
 	tpsDisplayMode: TpsDisplayMode;
+	hiddenComposerMetrics?: ComposerMetricId[];
 	/**
 	 * **遗留字段**：输入框底栏「快捷消息」的条目曾存在这里。
 	 * 现已改为独立配置文件 userData/quick-messages.json（主进程 QuickMessageStore，读写都操作该文件），
@@ -327,11 +329,12 @@ export type AppSettings = WebRemoteSettings & {
 	 */
 	expandInterimDuringStream: boolean;
 	/**
-	 * 时间线是否按「过程组」显示（实验特性）。
-	 * true（默认）：一轮里连续的思考与工具调用合并成过程组，点开组头才展开明细；
-	 * false：保持平铺显示（连续思考/工具调用逐条铺开）。
+	 * 展开执行过程后是否自动展开「最新过程组」（时间线唯一展示方式，平铺显示已下线）。
+	 * false（默认）：所有过程组保持折叠，点开哪个看哪个；
+	 * true：自动打开最新组，新组出现时自动跟进（旧自动组随之收起）。
+	 * 手动开合的优先级始终高于本设置。
 	 */
-	processGroupDisplay: boolean;
+	expandLatestProcessGroup: boolean;
 	/** 是否开启开发者控制台（DevTools） */
 	showDevTools: boolean;
 	/**
@@ -965,6 +968,10 @@ export type AppSettings = WebRemoteSettings & {
 	 * 新建会话握手成功后自动重放；session/load 恢复的会话不覆盖（agent 自己会恢复）。
 	 * **不含模型**（category=model/model_config 一律不记）：模型仍随 CLI/会话默认。
 	 * 删除工具时由 acp:tools-save 链路清理对应条目；值来自 agent 回传，入参仍按不可信消毒。
+	 *
+	 * **语义键 `permissionLevel`**（可选）：值为归一权限档（`read-only`/`ask`/`accept-edits`/`auto`/`bypass`），
+	 * 与 `toolId → optionId → 原始值` 并存——原始值表达「这家 CLI 上次选了哪个值」，语义键表达
+	 * 「我习惯哪一档」，换一家 agent 时后者仍可沿用。非法值在加载/更新边界丢弃（不拒绝整表）。
 	 */
 	acpToolConfigDefaults?: Record<string, Record<string, string | boolean>>;
 	/**
@@ -1174,6 +1181,7 @@ export function createDefaultAppSettings(): AppSettings {
 		// 与 main SettingsStore 默认一致：忙碌时发送默认「插入当前回合」
 		busySendDelivery: "steer",
 		tpsDisplayMode: "streaming",
+		hiddenComposerMetrics: [],
 		// 遗留字段：快捷消息已改存独立配置文件 userData/quick-messages.json（见 useQuickMessages），
 		// 这里保留字段只为满足 AppSettings 类型，内容不再被读取。
 		quickMessages: [],
@@ -1200,8 +1208,9 @@ export function createDefaultAppSettings(): AppSettings {
 		showThinking: true,
 		// 流式对话行为：默认自动展开中间过程（与 SettingsStore 一致）
 		expandInterimDuringStream: true,
-		// 过程组显示默认开启：与主进程 SettingsStore 默认一致，首屏即按过程组渲染
-		processGroupDisplay: true,
+		// 最新过程组默认不自动展开（与主进程 SettingsStore 一致）：组头已报「正在…」与实时详情，
+		// 组体收起时才不会让长过程把结论顶出屏幕
+		expandLatestProcessGroup: false,
 		showDevTools: false,
 		developerDiagnostics: false,
 		// Electron Chromium 沙箱默认关，与主进程历史兼容策略一致

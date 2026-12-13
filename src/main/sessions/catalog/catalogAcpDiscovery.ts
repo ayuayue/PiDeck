@@ -1,0 +1,82 @@
+import { randomUUID } from "node:crypto";
+import type { CreateAgentInput } from "../../../shared/types/agent";
+import type { DiscoveredAcpSession } from "../../acp/AcpSessionDiscovery";
+import type { SessionCatalogEntry } from "../SessionCatalog";
+import { catalogDisplayTitle, isPlaceholderCatalogTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
+
+export function acpAgentCreateFields(entry: SessionCatalogEntry): Partial<CreateAgentInput> {
+	if (entry.backend !== "acp") return {};
+	return {
+		acpSessionId: entry.acpSessionId,
+		acpResumeRequired: entry.acpOrigin !== undefined,
+		acpResumeCwd: entry.acpOrigin?.cwd,
+		agentPreset: entry.acpToolId ?? entry.agentPreset,
+		additionalDirectories: entry.additionalDirectories,
+	};
+}
+
+function identity(namespace: string, sessionId: string): string {
+	return JSON.stringify([namespace, sessionId]);
+}
+
+/** Native identity is independent of the imported Pi file identity and its originKey. */
+export function mergeAcpSessions(entries: SessionCatalogEntry[], projectId: string, sessions: readonly DiscoveredAcpSession[], namespaces: ReadonlyMap<string, string>, isLive: (id: string) => boolean): boolean {
+	const known = new Map<string, SessionCatalogEntry>();
+	for (const entry of entries) {
+		if (entry.backend !== "acp" || entry.environment !== "native" || entry.locator?.kind === "ssh" || !entry.acpSessionId) continue;
+		const namespace = entry.acpOrigin?.namespace ?? namespaces.get(entry.acpToolId ?? entry.agentPreset ?? "");
+		if (!namespace) continue;
+		const key = identity(namespace, entry.acpSessionId);
+		if (!known.has(key)) known.set(key, entry);
+	}
+
+	let changed = false;
+	const seen = new Set<string>();
+	for (const session of sessions) {
+		const key = identity(session.namespace, session.sessionId);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		const entry = known.get(key);
+		const origin = { namespace: session.namespace, cwd: session.cwd };
+		const title = catalogDisplayTitle(session.title);
+		if (!entry) {
+			entries.push({
+				id: randomUUID(),
+				projectId,
+				source: "pi",
+				environment: "native",
+				backend: "acp",
+				status: "active",
+				title: title || "Untitled",
+				titleLocked: true,
+				titleOrigin: "fallback",
+				acpSessionId: session.sessionId,
+				acpToolId: session.toolId,
+				agentPreset: session.toolId,
+				acpOrigin: origin,
+				createdAt: session.createdAt ?? session.updatedAt ?? 0,
+				updatedAt: session.updatedAt ?? session.createdAt ?? 0,
+			});
+			changed = true;
+			continue;
+		}
+		// Keep the existing project and preset, even if another tool can list the same history.
+		// session/new 的空 runtime 也可能被 CLI 列出来；已知草稿不能因此
+		// 获得原生历史的不可迁移身份（acpOrigin），首发接受后才按历史同步。
+		if (entry.projectId !== projectId || entry.status === "draft" || isLive(entry.id)) continue;
+		if (!entry.acpOrigin || ((entry.acpToolId ?? entry.agentPreset) === session.toolId && entry.acpOrigin.cwd !== session.cwd)) {
+			entry.acpOrigin = origin;
+			entry.acpToolId ??= entry.agentPreset;
+			changed = true;
+		}
+		if (title && !isPlaceholderCatalogTitle(title) && title !== entry.title && resolveTitleOrigin(entry) === "fallback") {
+			entry.title = title;
+			changed = true;
+		}
+		if (session.updatedAt !== undefined && session.updatedAt > entry.updatedAt) {
+			entry.updatedAt = session.updatedAt;
+			changed = true;
+		}
+	}
+	return changed;
+}

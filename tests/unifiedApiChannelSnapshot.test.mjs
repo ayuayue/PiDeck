@@ -95,9 +95,10 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // browser:stage-html-preview 接收已读取的 HTML 内容，返回隔离浏览器的快照地址。
 // 2026-12-02：原生全屏查询与状态推送入场（868→870）；撤掉全屏标题栏拖拽区，避免 Tab 点击丢失。
 // 仅新增 appWindowIsFullScreen / appWindowFullScreenChanged，无旧通道删除或改值，前缀数不变。
-const CHANNEL_TOTAL = 870;
+// 2026-12-13 Antigravity quota lookup adds acp:tool-usage (870→871); existing tool capabilities are unchanged.
+const CHANNEL_TOTAL = 871;
 const PREFIX_COUNT = 96;
-const CHANNEL_DIGEST = "26c060507b2955bec09ac59628e612c6af369105382efd67fcbc4a6f243d2c3c";
+const CHANNEL_DIGEST = "21fe5914ce494cdd8b2bfb08dbb65a7080c96eb6b460628be9f4291783d117b4";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";

@@ -12,6 +12,7 @@ import type { AgentManager } from "../pi/AgentManager";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { createSoundAlertTrackerState, resolveSoundPlayback, trackAgentSettled, trackAgentTabs, trackUiRequest, type SoundAlertTrackerState } from "./soundAlertTracker";
 import { shouldAlertNow } from "../notifications/alertFocusGate";
+import { shouldSuppressDesktopAlerts } from "../notifications/agentToast";
 
 export type SoundAlertServiceDeps = {
 	agentManager: AgentManager;
@@ -72,6 +73,8 @@ export class SoundAlertService {
 	 */
 	private maybePlay(kind: SoundAlertKind, title: string): void {
 		try {
+			// 测试态不播：E2E 的 mock 后端每轮都结算一次，真播会把跑回归的人“打”一遍。
+			if (shouldSuppressDesktopAlerts()) return;
 			const snapshot = this.deps.settingsStore.get();
 			// 仅失焦提醒：窗口在前台时不播提示音（同一开关也门控系统通知，见 notifications/alertFocusGate）
 			if (!shouldAlertNow(snapshot.alertOnlyWhenUnfocused, this.deps.isWindowFocused())) return;

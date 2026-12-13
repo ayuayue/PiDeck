@@ -15,9 +15,9 @@
  * （窄屏底部滑出 / 宽屏居中卡片，复用跨端基石组件）。
  */
 import { useState } from "react";
-import { Bot, Check, ChevronsUpDown, Image as ImageIcon, SquareTerminal } from "lucide-react";
+import { Check, ChevronsUpDown, Image as ImageIcon, SquareTerminal } from "lucide-react";
 import type { AgentBackend } from "../../../shared/types";
-import { AgentPresetLogo } from "@/components/session/SessionSourceBadge";
+import { AcpToolLogo, AgentPresetLogo } from "@/components/session/SessionSourceBadge";
 import { Button } from "@/components/ui-shadcn/button";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -130,7 +130,7 @@ export function WebBackendSelector(props: {
 											}}
 										>
 											<span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
-												<Bot className="size-4" aria-hidden="true" />
+												<AcpToolLogo tool={{ command: "", args: [], name: tool.name }} className="size-4" />
 											</span>
 											<span className="min-w-0 flex-1">
 												{/* 工具名由用户配置（AcpToolConfig.name），可能是 Codex CLI / Claude Agent 等 */}

@@ -16,6 +16,12 @@ function step(state, update) {
 	return projectAcpSessionUpdate(state, update, AGENT);
 }
 
+/** 注入时钟的变体：ACP wire 不带每帧时间戳，思考区间由投影器本地计时，
+ * 断言区间必须显式控制到达时刻（否则同毫秒内的两个 chunk 仍然是 0ms）。 */
+function stepAt(state, update, now) {
+	return projectAcpSessionUpdate(state, update, AGENT, now);
+}
+
 test("user_message_chunk merges the blocks of one replayed prompt into a single message", () => {
 	// 规范一次只携带一个 content block;同一 prompt 的文本+图片分多条 update 回放,
 	// 必须并回同一条消息,否则图文 prompt 恢复后被拆成多个气泡。
@@ -86,6 +92,53 @@ test("thought chunks stream into thinking field, not message text", () => {
 	assert.equal(state.messages.length, 1);
 	assert.equal(state.messages[0].text, "answer");
 	assert.equal(state.messages[0].thinking, "thinking...");
+});
+
+test("thought → text closes the thinking interval at the first non-thought chunk", () => {
+	// 回归：ACP 曾只写 thinkingStartedAt 不写 thinkingEndedAt，渲染层回落到 message.timestamp
+	// 与起点同值 → 用户看到「思考了 0ms」（Antigravity / Codex CLI 实测）。
+	let state = stepAt(initialAcpProjection(), { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "想" } }, 1_000);
+	state = stepAt(state, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "一下" } }, 1_400);
+	assert.equal(state.messages[0].thinkingStartedAt, 1_000, "起点是首帧 thought 到达时刻");
+	assert.equal(state.messages[0].thinkingEndedAt, undefined, "思考仍在进行时不得封口");
+	state = stepAt(state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "答案" } }, 3_500);
+	assert.equal(state.messages[0].thinkingStartedAt, 1_000);
+	assert.equal(state.messages[0].thinkingEndedAt, 3_500, "正文到达 = 思考终点");
+});
+
+test("thought → tool_call closes the interval at the tool card arrival", () => {
+	// 工具调用之间没有正文时，终点只能由工具卡封口（思考行与工具行之交错的实际顺序）。
+	let state = stepAt(initialAcpProjection(), { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "先看文件" } }, 2_000);
+	state = stepAt(state, { sessionUpdate: "tool_call", toolCallId: "tc1", title: "Read", kind: "read", status: "in_progress" }, 2_800);
+	assert.equal(state.messages[0].thinkingEndedAt, 2_800);
+	// 下一段思考另起一条 assistant，起点是新段首帧而不是沿用上段
+	state = stepAt(state, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "再看一处" } }, 3_000);
+	const second = state.messages[state.messages.length - 1];
+	assert.equal(second.thinkingStartedAt, 3_000);
+	assert.equal(second.thinkingEndedAt, undefined);
+	assert.equal(state.messages[0].thinkingEndedAt, 2_800, "封口后不再被新段改写");
+});
+
+test("settle closes a still-running thinking interval (abort included)", () => {
+	let state = stepAt(initialAcpProjection(), { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "思考中被打断" } }, 5_000);
+	assert.equal(state.messages[0].thinkingEndedAt, undefined);
+	state = settleAcpTurn(state, "cancelled", 5_700);
+	assert.equal(state.messages[0].thinkingEndedAt, 5_700);
+	assert.equal(state.messages[0].stopReason, "aborted");
+	// 已封口的回合再结算不重叠改写
+	const again = settleAcpTurn(state, "end_turn", 9_999);
+	assert.equal(again.messages[0].thinkingEndedAt, 5_700);
+});
+
+test("thinking start is the first thought arrival, not the message timestamp", () => {
+	// 正文先到、思考后到（部分 agent 先吐 preamble）：起点不能回落到 message.timestamp，
+	// 否则区间被拉长到「正文开始 → 思考结束」。
+	let state = stepAt(initialAcpProjection(), { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "先说明一句" } }, 1_000);
+	state = stepAt(state, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "然后思考" } }, 2_200);
+	assert.equal(state.messages[0].timestamp, 1_000);
+	assert.equal(state.messages[0].thinkingStartedAt, 2_200);
+	state = stepAt(state, { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "继续" } }, 2_900);
+	assert.equal(state.messages[0].thinkingEndedAt, 2_900);
 });
 
 test("tool_call updates the same card by toolCallId across status transitions", () => {

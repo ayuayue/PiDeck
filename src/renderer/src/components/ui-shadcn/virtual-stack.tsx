@@ -153,6 +153,8 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 			if (cached) return cached;
 			const callback = (node: HTMLDivElement | null) => {
 				if (node) {
+					// StrictMode 会以同一 callback 重放 node → null → node；恢复缓存，避免下次 render 换 ref。
+					measureRefs.set(key, callback);
 					virtualizer.measureElement(node);
 					return;
 				}
@@ -163,7 +165,8 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 				// 触发 RO 回调，所以那条兜底分支基本不会走到。同时淘汰回调缓存，避免键数随
 				// 「曾经挂载过的行数」无限增长（轨迹视图可达数千行）。
 				virtualizer.measureElement(null);
-				measureRefs.delete(key);
+				// 迟到的旧 ref(null) 不得淘汰同 key 新挂载的 callback。
+				if (measureRefs.get(key) === callback) measureRefs.delete(key);
 			};
 			measureRefs.set(key, callback);
 			return callback;
@@ -197,9 +200,11 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	const rows = virtualizer.getVirtualItems().map((virtualItem) => {
 		const item = items[virtualItem.index];
 		if (item === undefined) return null;
+		// getItemKey 引用稳定且 count 未变时，virtualItem.key 可能仍是旧条目的 key。
+		// React 与测量 ref 必须使用同一个当前 key，否则旧节点被复用，elementsCache 会累积指向它的历史 key。
 		const key = getKey(item, virtualItem.index);
 		return (
-			<div key={virtualItem.key} data-index={virtualItem.index} {...(rowProps?.(item, virtualItem.index) ?? {})} ref={measure(key)} className={rowClass} style={{ transform: `translateY(${virtualItem.start}px)` }}>
+			<div key={key} data-index={virtualItem.index} {...(rowProps?.(item, virtualItem.index) ?? {})} ref={measure(key)} className={rowClass} style={{ transform: `translateY(${virtualItem.start}px)` }}>
 				{renderItem(item, virtualItem.index)}
 			</div>
 		);

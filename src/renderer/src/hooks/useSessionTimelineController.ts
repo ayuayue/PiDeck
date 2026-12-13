@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { atom, useAtomValue, useSetAtom, useStore } from "jotai";
 import { showNotice } from "../utils/notice";
-import { SendScrollPositioner } from "./timeline/sendScroll";
+import { SendScrollPositioner, type SendMessageBaseline } from "./timeline/sendScroll";
 import { useVisibleTimelineRows, type VisibleTimelineRow } from "./timeline/useVisibleTimelineRows";
 import { capWindowTurns, planWindowExpandBatch } from "../components/session/timeline/windowExpandPlan";
 import { useTimelineHistoryPaging, type TaggedTimelinePrependAnchor } from "./session/timeline/useTimelineHistoryPaging";
@@ -296,7 +296,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	/** 发送定位只比较 user 身份变化；首帧/切会话取基线，不重播历史消息。
 	 * entryId 随基线记录：预热重投影把同一消息换 id 时，靠它判等避免误触发定位。 */
 	const sendScrollRef = useRef(new SendScrollPositioner());
-	const sendMessageBaselineRef = useRef<{ ownerKey: string; messageId: string | undefined; entryId: string | undefined } | undefined>(undefined);
+	const sendMessageBaselineRef = useRef<SendMessageBaseline | undefined>(undefined);
 	/**
 	 * 恢复阶段收到的用户提交：先挂起，等 restorePhase 完成再补一次发送定位。
 	 *
@@ -632,7 +632,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	});
 
 	// ── 历史窗口加载与分页（子 hook：请求编排 + 游标 + 失败文案）──
-	const { diskPage, historyHasMore, hasEarlierPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
+	const { diskPage, historyHasMore, hasEarlierPages, hasNewerPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
 		sessionId: options.sessionId,
 		controllerEnabled,
 		messages,
@@ -683,7 +683,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		jumpSettleInterruptedRef,
 		jumpNonceRef,
 		hasEarlierPages,
-		hasNewerPages: Boolean(diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId),
+		hasNewerPages,
 		isSurfaceLoading,
 		escapeAutoScroll,
 		markProgrammaticScroll,
@@ -791,7 +791,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			}
 			if (intent !== "up") {
 				const timeline = timelineRef.current;
-				if (timeline && (diskPage?.nextAfterEntryId || runtimeHistory?.nextAfterEntryId) && timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 600) loadNewerMessages();
+				if (timeline && hasNewerPages && !loadMoreError && isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight)) loadNewerMessages();
 				return;
 			}
 
@@ -839,7 +839,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				}
 			});
 		},
-		[captureBrowsePin, controllerEnabled, escapeAutoScroll, expandWindowBatched, hasEarlierPages, isLoadingMessagePage, loadMoreMessages, loadNewerMessages, diskPage?.nextAfterEntryId, runtimeHistory?.nextAfterEntryId, ownerKey, setAutoScrollFromScroller],
+		[captureBrowsePin, controllerEnabled, escapeAutoScroll, expandWindowBatched, hasEarlierPages, hasNewerPages, isLoadingMessagePage, loadMoreError, loadMoreMessages, loadNewerMessages, ownerKey, setAutoScrollFromScroller],
 	);
 
 	useLayoutEffect(() => {
@@ -847,19 +847,19 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		const anchor = loadMoreAnchorRef.current;
 		const timeline = timelineRef.current;
 		if (!anchor || !timeline || !matchesTimelineOwner(anchor.ownerKey, ownerKey)) return;
-		if (autoScrollRef.current || anchor.value.generation !== historyBrowseGenerationRef.current) {
-			loadMoreAnchorRef.current = undefined;
+		loadMoreAnchorRef.current = undefined;
+		if (autoScrollRef.current || anchor.value.generation !== historyBrowseGenerationRef.current) return;
+		if ("direction" in anchor.value) {
+			pinBrowseRow(anchor.value.direction);
 			return;
 		}
 		if (anchor.value.preserveAtTop) {
 			pinBrowseRow();
-			loadMoreAnchorRef.current = undefined;
 			return;
 		}
 		const heightDelta = timeline.scrollHeight - anchor.value.height;
 		const nextScrollTop = resolveTimelineTopCompensation(anchor.value.top, heightDelta);
 		if (nextScrollTop === null) {
-			loadMoreAnchorRef.current = undefined;
 			markProgrammaticScroll();
 			return;
 		}
@@ -872,7 +872,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				afterTop: timeline.scrollTop,
 			});
 		}
-		loadMoreAnchorRef.current = undefined;
 	}, [controllerEnabled, markProgrammaticScroll, ownerKey, pinBrowseRow, pinViewportAfterPrepend, visibleMessages]);
 
 	// 浏览态内容后增高（历史 Markdown 轻量→全量、图片、mermaid）：扩窗那一帧的补偿不够，
@@ -1008,7 +1007,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		visibleMessages: diskPage ? messages : visibleMessages,
 		totalMessageCount: diskPage ? diskPage.total : combinedMessages.length,
 		hasMoreMessages: hasEarlierPages,
-		hasNewerMessages: Boolean(diskPage?.nextAfterEntryId ?? runtimeHistory?.nextAfterEntryId),
+		hasNewerMessages: hasNewerPages,
 		loadNewerMessages,
 		// 下一次「加载更多」是否触发 disk 轮次分页（窗口前还有历史）：
 		// 2026-11 轮次模型：runtime 会话一律按轮补页（无内存扩窗阶段），文案恒为「加载更多对话」

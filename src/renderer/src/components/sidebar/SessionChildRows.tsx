@@ -7,6 +7,7 @@ import { sessionRecordToSummary } from "../../atoms";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { hasPendingAskForSession } from "../../utils/askUi";
+import { AcpImportedCopyMark } from "../session/SessionSourceBadge";
 import { Button } from "../ui-shadcn/button";
 import { PendingAskBadge } from "./PendingAskBadge";
 import { SessionHoverCard } from "./SessionHoverCard";
@@ -152,6 +153,7 @@ function ChildRow(props: {
 					<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
 						<div className="conversation-title flex min-w-0 items-center gap-1.5">
 							<TitleScrollText text={props.title} className={props.titleClassName} />
+							<AcpImportedCopyMark session={props.session} />
 							{props.pendingAsk && <PendingAskBadge count={1} />}
 							<SidebarRowTime at={props.timeAt} />
 						</div>

@@ -15,11 +15,15 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { addMemory } from "../resources/agent-memory/tools.mjs";
-import { projectKeyFromPath } from "../resources/agent-memory/paths.mjs";
+import { projectKeyFromPath, targetFilePath } from "../resources/agent-memory/paths.mjs";
+import { readDeviceProfile } from "../resources/agent-memory/sync.mjs";
+import { writeAtomic } from "../resources/agent-memory/files.mjs";
+import { formatFailureEntry, renderEntries } from "../resources/agent-memory/format.mjs";
 import { searchEntries } from "../resources/agent-memory/db.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const entries = loadTsCommonJs("src/main/agentMemory/agentMemoryEntries.ts");
+const { readAgentMemoryStatus } = loadTsCommonJs("src/main/agentMemory/agentMemoryStatus.ts");
 
 function makeRoot() {
 	return mkdtempSync(join(tmpdir(), "pideck-memory-entries-"));
@@ -54,6 +58,92 @@ test("列表：按作用域分组、带规范化 key 与字数，项目键能翻
 	assert.equal(project.projectName, "Alpha", "项目键应翻成用户认得的项目名");
 	assert.equal(project.budget.maxEntries, 400, "项目/设备与全局同一套写入闸门，分组头要能显示预算与超限");
 	assert.equal(project.overBudget, false);
+});
+
+test("设备记忆单独存在时，列表与用量都包含实际设备文件", () => {
+	const root = makeRoot();
+	addMemory(root, { target: "device", content: "设备记忆显示测试" });
+	const { id } = readDeviceProfile(root);
+	const relative = `devices/${id}/MEMORY.md`;
+	const list = entries.readAgentMemoryEntries({ root });
+	assert.equal(list.total, 1);
+	assert.equal(list.groups[0].scope, "device");
+	assert.equal(list.groups[0].projectId, `device:${id}`);
+	assert.equal(list.groups[0].file, relative);
+	assert.equal(list.groups[0].entries[0].file, relative);
+
+	const status = readAgentMemoryStatus(root);
+	assert.equal(status.files.length, 1);
+	assert.equal(status.files[0].name, relative);
+	assert.equal(status.files[0].entries, 1);
+	assert.equal(status.files[0].budget.maxEntries, 400);
+	assert.equal(status.totalBytes, Buffer.byteLength(readFileSync(join(root, relative), "utf8")));
+	assert.equal(status.files[0].bytes, status.totalBytes);
+});
+
+test("全局、同名项目与设备并存时，列表、统计和批量删除不串作用域", () => {
+	const root = makeRoot();
+	const { id } = readDeviceProfile(root);
+	for (const scopeId of ["", id, `device:${id}`]) {
+		writeAtomic(targetFilePath(root, "memory", scopeId), renderEntries(["共同条目", "保留条目"]));
+	}
+	const before = entries.readAgentMemoryEntries({ root });
+	assert.equal(before.total, 6);
+	assert.deepEqual(
+		Array.from(before.groups, (group) => group.projectId),
+		["", id, `device:${id}`],
+	);
+	assert.deepEqual(
+		Array.from(before.groups, (group) => group.file),
+		["MEMORY.md", `projects/${id}/MEMORY.md`, `devices/${id}/MEMORY.md`],
+	);
+	const status = readAgentMemoryStatus(root);
+	assert.equal(
+		status.files.reduce((sum, file) => sum + file.entries, 0),
+		6,
+	);
+	assert.equal(
+		status.totalBytes,
+		before.groups.reduce((sum, group) => sum + group.bytes, 0),
+	);
+
+	const selected = before.groups.map((group) => group.entries[0]);
+	const result = entries.deleteAgentMemoryEntries(root, selected);
+	assert.equal(result.removed, 3);
+	assert.equal(result.missing, 0);
+	const after = entries.readAgentMemoryEntries({ root });
+	assert.equal(after.total, 3);
+	assert.ok(after.groups.every((group) => group.entries[0].content === "保留条目"));
+	const tombstones = JSON.parse(readFileSync(join(root, "tombstones.json"), "utf8"));
+	assert.deepEqual(tombstones.map((item) => item.scope).sort(), ["global", "project"]);
+});
+
+test("其他设备的记忆与失败记录删除后撤销，仍写回原设备并保留分类", () => {
+	const root = makeRoot();
+	const device = readDeviceProfile(root);
+	const otherId = "other-device";
+	const scopeId = `device:${otherId}`;
+	for (const [target, content] of [
+		["memory", "其他设备的运行环境"],
+		["failure", formatFailureEntry("tool-quirk", "其他设备的路径教训")],
+	]) {
+		const file = targetFilePath(root, target, scopeId);
+		const raw = renderEntries([content]);
+		writeAtomic(file, raw);
+		const row = entries.readAgentMemoryEntries({ root }).groups.find((group) => group.projectId === scopeId && group.target === target)?.entries[0];
+		assert.ok(row, target);
+		assert.equal(entries.deleteAgentMemoryEntry(root, row).removed, 1);
+		assert.equal(entries.restoreAgentMemoryEntry(root, row).restored, true);
+		assert.equal(readFileSync(file, "utf8"), raw);
+		assert.equal(entries.restoreAgentMemoryEntry(root, row).restored, false);
+		assert.equal(existsSync(targetFilePath(root, target, `device:${device.id}`)), false, "撤销不能写入当前设备");
+		assert.equal(existsSync(targetFilePath(root, target, otherId)), false, "撤销不能写入同名项目");
+		assert.equal(existsSync(targetFilePath(root, target, "")), false, "撤销不能写入全局记录");
+	}
+	assert.deepEqual(readDeviceProfile(root), device);
+	assert.equal(existsSync(join(root, "tombstones.json")), false);
+	const restoredFailure = entries.readAgentMemoryEntries({ root }).groups.find((group) => group.target === "failure");
+	assert.equal(restoredFailure.entries[0].category, "tool-quirk");
 });
 
 test("列表：删除用的 key 与列表给的 key 一致，删掉一条只影响它自己", () => {

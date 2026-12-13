@@ -79,7 +79,8 @@ const NS_LIST_SHA256 = "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79
 // Cmd/Ctrl+W 新增 terminal.liveCount，统计当前工作区实例的存活终端；其余暴露面不变。
 // 2026-12-02：app 新增 isWindowFullScreen / onWindowFullScreenChange（32→34），
 // 对应原生全屏查询/推送；剔除这两方法后的摘要与旧快照一致，其余暴露面不变。
-const FULL_METHODS_SHA256 = "8e6842ade74c18ef52847c599779e6e7b6419c7cfc7b6add58f87947ab8a21f9";
+// 2026-12-13 runtime.fetchToolUsage (Antigravity account quota lookup) adds one method; all namespace and other count anchors remain unchanged.
+const FULL_METHODS_SHA256 = "270505c9c042cfce97c92c36edcd9aaa8b78feb9f512a000300dd27304801fa2";
 const NAMESPACE_COUNT = 86;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */

@@ -1455,6 +1455,8 @@ export const ipcChannels = {
 	acpSessionConfigSet: "acp:session-config-set",
 	/** 主→渲染：configOptions 变更（set 响应/config_option_update 通知）。 */
 	acpSessionConfigChanged: "acp:session-config-changed",
+	/** 查询已登记 ACP 工具的账户配额用量（只读；目前支持 Antigravity `agy usage --json`）。 */
+	acpToolUsage: "acp:tool-usage",
 } as const;
 
 /**

@@ -8,7 +8,7 @@
  * 这里锁三件事：
  *  1. 设置类型/Store/UI/i18n 不再有全局开关（否则旧 UI 会继续读一个没人写的字段）；
  *  2. Store 启动时把旧字段从磁盘清掉（整体持久化会让它永远留在文件里）；
- *  3. 自动查询门控只认 provider 级开关，不再读 settings。
+ *  3. pi/dsh 自动查询只认 provider 级开关；支持用量查询的 ACP 工具按 toolId 查询，不读全局 settings。
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -57,10 +57,10 @@ test("SettingsStore 启动时清理旧字段并落盘一次（否则永远写回
 	assert.match(store, /void this\.save\(\)\.catch\(\(\) => undefined\)/);
 });
 
-test("自动查询门控只认 provider 级开关（不再读 settings）", () => {
+test("自动查询按 provider 开关或 ACP 工具能力门控（不读全局 settings）", () => {
 	const hook = read("src/renderer/src/hooks/useProviderUsage.ts");
-	// 开关来自状态表（usage-probes.json 的 enabled），而不是任何全局设置。
-	assert.match(hook, /const queryEnabled = state\?\.enabled === true;/);
+	// pi/dsh use the provider state table's enabled flag. ACP usage-capable tools (currently Antigravity) pass their toolId directly.
+	assert.match(hook, /const queryEnabled = backend === "acp" \? Boolean\(provider\) : state\?\.enabled === true;/);
 	assert.match(hook, /if \(!provider \|\| !cacheKey \|\| !queryEnabled\) return;/);
 	assert.doesNotMatch(hook, /useAtomValue\(providerUsageAutoQueryEnabledAtom\)/);
 

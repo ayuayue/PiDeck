@@ -26,26 +26,6 @@ import { isSessionRuntimeBusy } from "../../hooks/useSessionTimelineController";
 import { isLiveRuntimeStatus } from "../../utils/sessionCommands";
 import { ComposerWidgetFrame, useComposerWidgetCollapsed } from "./ComposerWidgetLayout";
 
-/**
- * 起始页的快捷提示行（输入框正下方）。
- *
- * 只做「把整句插入草稿」——不直接发送：起始页用户还没确认上下文和模型，
- * 一键发送比一键填充更容易造成误操作。细边框提供可点击边界，
- * 不加阴影或彩色图标，保持输入卡是唯一视觉主角。
- */
-export function ComposerStartPrompts(props: { prompts: readonly string[]; onPick: (text: string) => void }) {
-	if (props.prompts.length === 0) return null;
-	return (
-		<div className="flex flex-wrap items-center justify-center gap-2 pt-4">
-			{props.prompts.map((prompt) => (
-				<Button key={prompt} variant="ghost" size="sm" className="h-8 rounded-lg border border-border-default/70 bg-transparent px-3.5 text-caption font-normal text-text-secondary shadow-none hover:border-border-default hover:bg-muted/50 hover:text-text-primary" onClick={() => props.onPick(prompt)}>
-					{prompt}
-				</Button>
-			))}
-		</div>
-	);
-}
-
 export function ComposerAttachmentBar(props: {
 	images: ImageContent[];
 	onPreview: (image: ImageContent) => void;
@@ -60,13 +40,13 @@ export function ComposerAttachmentBar(props: {
 	const hasPasteFiles = Boolean(props.pasteFiles?.length);
 	if (!hasImages && !hasPasteFiles) return null;
 	return (
-		<div className="image-preview-area w-full">
+		<div className="image-preview-area w-full animate-pideck-tree-in">
 			{props.images.map((image, index) => {
 				// 附件栏图片来自内存（内联 base64）；重发历史生图时是落盘引用，统一解析
 				const src = imageContentSrc(image);
 				if (!src) return null;
 				return (
-					<div key={index} className="image-preview-item">
+					<div key={index} className="image-preview-item animate-pideck-pop-in">
 						<img src={src} alt={t("app.imageAlt", { index: index + 1 })} onClick={() => props.onPreview(image)} style={{ cursor: "pointer" }} />
 						{/* 缩略图只有 64px：删除钮用 20px 圆点（size-5 + 12px 字形），
 						   size="icon" 的 size-9 会盖掉 legacy 宽度，必须在这里用 utility 收窄 */}
@@ -77,7 +57,7 @@ export function ComposerAttachmentBar(props: {
 				);
 			})}
 			{props.pasteFiles?.map((file, index) => (
-				<div key={file.id} className="paste-file-chip" title={file.path}>
+				<div key={file.id} className="paste-file-chip animate-pideck-pop-in" title={file.path}>
 					<FileText size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
 					<span className="paste-file-chip-name">{file.fileName}</span>
 					<span className="paste-file-chip-size">{formatBytes(file.bytes)}</span>
@@ -468,7 +448,7 @@ export function ComposerSendControls(props: {
 			    ACP 没有 steer 通道，回合中想停就只能清空输入框。这里补一个独立停止钮，
 			    与主钮并列，不改变发送语义。 */}
 			{showInlineStop ? (
-				<Button variant="ghost" size="icon-sm" className="size-7 rounded-l-md text-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_15%,transparent)] hover:text-[var(--color-danger)]" aria-label={t("app.stop")} title={t("app.stop")} onClick={props.onStop}>
+				<Button variant="ghost" size="icon-sm" className="size-7 rounded-l-md text-[var(--color-danger)] animate-pideck-icon-pop hover:bg-[color:color-mix(in_srgb,var(--color-danger)_15%,transparent)] hover:text-[var(--color-danger)]" aria-label={t("app.stop")} title={t("app.stop")} onClick={props.onStop}>
 					<Square size={11} strokeWidth={0} fill="currentColor" aria-hidden="true" />
 				</Button>
 			) : null}
@@ -485,7 +465,13 @@ export function ComposerSendControls(props: {
 				disabled={disabled}
 				onClick={primaryStops ? props.onStop : props.onSend}
 			>
-				{props.isGeneratingImage ? <LoaderCircle size={15} strokeWidth={2.4} className="animate-pideck-spin" aria-hidden="true" /> : primaryStops ? <Square size={12} strokeWidth={0} fill="currentColor" aria-hidden="true" /> : <ArrowUp size={15} strokeWidth={2.4} aria-hidden="true" />}
+				{props.isGeneratingImage ? (
+					<LoaderCircle key="loading" size={15} strokeWidth={2.4} className="animate-pideck-spin" aria-hidden="true" />
+				) : primaryStops ? (
+					<Square key="stop" size={12} strokeWidth={0} fill="currentColor" className="animate-pideck-icon-pop" aria-hidden="true" />
+				) : (
+					<ArrowUp key="send" size={15} strokeWidth={2.4} className="animate-pideck-icon-pop" aria-hidden="true" />
+				)}
 			</Button>
 			{hasSplitMenu ? (
 				<DropdownMenu>

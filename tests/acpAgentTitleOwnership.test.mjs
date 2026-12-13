@@ -68,6 +68,7 @@ test("applyAgentTitle on transient draft: last-wins and marker/blank rejection",
 		// 标记形态脏名（上下文代理确认行）不写
 		assert.equal(await catalog.applyAgentTitle(draft.id, "[ACP] acp_status result: 1"), undefined);
 		assert.equal(await catalog.applyAgentTitle(draft.id, "📦 [ACP] Compression FAILED: none resolved"), undefined);
+		assert.equal(await catalog.applyAgentTitle(draft.id, "Untitled"), undefined);
 		assert.equal(catalog.get(draft.id)?.title, "修复登录会话过期");
 		// 空白标题不写
 		assert.equal(await catalog.applyAgentTitle(draft.id, "   "), undefined);

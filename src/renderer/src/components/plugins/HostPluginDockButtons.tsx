@@ -37,7 +37,7 @@ export function HostPluginDockButtons({ projectId, sessionId }: { projectId?: st
 				const trigger = (
 					<button
 						type="button"
-						className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-body text-foreground transition-colors hover:bg-muted/60"
+						className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-body text-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted/60 active:scale-[0.99]"
 						aria-label={row.title}
 						title={row.title}
 						// popover 面板由 PopoverTrigger 接管点击（asChild 会合并 onClick），这里不再自己开面板。

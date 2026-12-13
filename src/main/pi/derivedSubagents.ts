@@ -36,11 +36,13 @@ import { isOrchestratorResultEntry, parseOrchestratorRunResult } from "./orchest
 
 const ACP_DELEGATE_TOOL = "acp_delegate";
 const ACP_CANCEL_TOOL = "acp_delegate_cancel";
+// 等待已有派发（带 runId），本身不是派发：不能落进通用 delegate 推断，否则超时返回会多出一条一直「进行中」的条目（#694）
+const ACP_WAIT_TOOL = "acp_delegate_wait";
 const SUBAGENT_TOOL = "subagent";
-const SUBAGENT_TOOL_NAMES = new Set([ACP_DELEGATE_TOOL, ACP_CANCEL_TOOL, SUBAGENT_TOOL]);
+const SUBAGENT_TOOL_NAMES = new Set([ACP_DELEGATE_TOOL, ACP_CANCEL_TOOL, ACP_WAIT_TOOL, SUBAGENT_TOOL]);
 
 /**
- * 裸 `delegate` / 其它编排插件的委托工具（#598）：不属于上面三个白名单，但名字里
+ * 裸 `delegate` / 其它编排插件的委托工具（#598）：不属于上面四个白名单，但名字里
  * 带 delegate 且参数看得出委托形态（agent / tasks[] / runId）。
  *
  * 为什么不用白名单：编排插件的工具名不统一（`delegate`、`orchestrator_delegate`、

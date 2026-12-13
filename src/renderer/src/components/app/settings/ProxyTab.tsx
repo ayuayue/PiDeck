@@ -228,7 +228,10 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
             留空则跟随全局/会话设置。默认折叠成一行摘要，避免模型表格淹没三段代理设置。 */}
 				<Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen} className="mt-1 border-t border-border-subtle/60 pt-2">
 					<CollapsibleTrigger asChild>
-						<button type="button" className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-1 py-2 text-left transition-colors hover:bg-bg-hover/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
+						<button
+							type="button"
+							className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-1 py-2 text-left transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-bg-hover/50 active:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+						>
 							<span className="min-w-0">
 								<span className="flex items-center gap-1.5 text-control font-medium text-foreground">
 									{t("settings.piProxyModels")}
@@ -255,7 +258,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 								<Button
 									variant="ghost"
 									size="icon-sm"
-									className="shrink-0 text-muted-foreground hover:text-foreground"
+									className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90"
 									aria-label={t("app.modelPickerRefresh")}
 									title={proxyListRefreshing ? t("app.modelPickerRefreshing") : t("app.modelPickerRefresh")}
 									disabled={proxyListRefreshing || proxyListLoading}
@@ -264,10 +267,26 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 									<RefreshCw size={14} className={proxyListRefreshing ? "animate-pideck-spin" : ""} aria-hidden="true" />
 								</Button>
 								{/* 展开/折叠所有提供商分组：与模型选择器头部按钮同源能力 */}
-								<Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t("app.modelExpandAllProviders")} title={t("app.modelExpandAllProviders")} disabled={proxyListLoading} onClick={() => setAllProviderGroups("expandAll")}>
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90"
+									aria-label={t("app.modelExpandAllProviders")}
+									title={t("app.modelExpandAllProviders")}
+									disabled={proxyListLoading}
+									onClick={() => setAllProviderGroups("expandAll")}
+								>
 									<ChevronsUpDown size={14} aria-hidden="true" />
 								</Button>
-								<Button variant="ghost" size="icon-sm" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t("app.modelCollapseAllProviders")} title={t("app.modelCollapseAllProviders")} disabled={proxyListLoading} onClick={() => setAllProviderGroups("collapseAll")}>
+								<Button
+									variant="ghost"
+									size="icon-sm"
+									className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90"
+									aria-label={t("app.modelCollapseAllProviders")}
+									title={t("app.modelCollapseAllProviders")}
+									disabled={proxyListLoading}
+									onClick={() => setAllProviderGroups("collapseAll")}
+								>
 									<ChevronsDownUp size={14} aria-hidden="true" />
 								</Button>
 								<div className="flex shrink-0 items-center gap-2 whitespace-nowrap text-micro text-muted-foreground/80">

@@ -8,9 +8,9 @@
 import type { ChatMessage } from "../../shared/types/session";
 import type { AgentTab } from "../../shared/types/agent";
 import type { AcpConfigOption, AcpAgentCapabilities, AcpMcpServer, AcpRpcNotification, AcpSessionLoadResult, AcpSessionSetupResult } from "./acpProtocol";
-import { ACP_PROTOCOL_VERSION } from "./acpProtocol";
+import { ACP_PROTOCOL_VERSION, readAcpSessionModes } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
-import type { AcpConnection } from "./AcpConnection";
+import type { AcpSessionConnection } from "./AcpConnection";
 import { initialAcpProjection, settleAcpTurn } from "./AcpEventProjector";
 
 /** initialize/session-new/load 握手超时:CLI 冷启动(npm 包)可能要十几秒。 */
@@ -47,6 +47,7 @@ function seedProjectionFromSnapshot(runtime: AcpAgentRuntime, deps: Pick<AcpHand
 
 /** initialize + session/new(或 load);失败由调用方清理进程。 */
 export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessionId: string | undefined, cwd: string, spawnFailure: Promise<never>, deps: AcpHandshakeDeps): Promise<void> {
+	if (runtime.resumeRequired && !resumeSessionId) throw new Error("Native ACP history requires its original session ID");
 	const conn = runtime.conn;
 	if (!conn) throw new Error("ACP connection missing");
 	const timeoutMs = deps.handshakeTimeoutMs ?? HANDSHAKE_TIMEOUT_MS;
@@ -106,9 +107,10 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 		protocolVersion: ACP_PROTOCOL_VERSION,
 	};
 
-	// session/new 或 session/load。load 失败(id 在 agent 侧已不存在)回退新建。
+	// 普通 ACP 会话可回退新建；发现的原生历史只能恢复到原会话。
 	// mcpServers 必传(哪怕是空数组): ACP v1 规范该字段必填, opencode 的 zod 校验缺它直接
 	// -32602 Invalid params(实测), 会话创建即失败冒泡成首条消息发送失败。
+	if (runtime.resumeRequired && !runtime.agentInfo.capabilities.loadSession) throw new Error("This ACP tool cannot resume the original session");
 	const mcpServers = deps.mcpServers?.(cwd) ?? [];
 	// 附加根目录（#560）：只有 agent 声明了 sessionCapabilities.additionalDirectories 才能带
 	// （未声明时多带一个字段会被 zod 拒成 -32602）；声明了不传 = 没有额外根目录。
@@ -126,11 +128,13 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 		try {
 			const loaded = (await conn.request("session/load", { sessionId: resumeSessionId, cwd, mcpServers, ...directoryParams }, timeoutMs)) as AcpSessionLoadResult;
 			await runtime.updateChain;
+			if (runtime.resumeRequired && loaded?.sessionId && loaded.sessionId !== resumeSessionId) throw new Error("ACP resumed a different session ID");
 			// 标准 load 响应无 sessionId；保留请求身份。兼容明确回传身份的旧 CLI。
 			setup = { ...loaded, sessionId: typeof loaded?.sessionId === "string" && loaded.sessionId ? loaded.sessionId : resumeSessionId };
 			// 成功的 load 才标记：失败回退 session/new 时仍要重放工具级默认配置。
 			runtime.loadedSession = true;
 		} catch (error) {
+			if (runtime.resumeRequired) throw error;
 			// 排空已经开始的物化再丢弃；否则在途旧快照能污染 session/new。
 			runtime.acpSessionId = "";
 			await runtime.updateChain;
@@ -147,7 +151,7 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 		// 回灌进快照存储(#415),所以这里通常已经有内容,不再是「重启后必然空白」。
 		seedProjectionFromSnapshot(runtime, deps, resumeSessionId);
 	}
-	if (!setup?.sessionId) {
+	if (!setup?.sessionId && !runtime.resumeRequired) {
 		setup = (await conn.request("session/new", { cwd, mcpServers, ...directoryParams }, timeoutMs)) as AcpSessionSetupResult;
 	}
 	if (!setup?.sessionId || typeof setup.sessionId !== "string") throw new Error("ACP session/new returned no sessionId");
@@ -160,6 +164,10 @@ export async function performAcpHandshake(runtime: AcpAgentRuntime, resumeSessio
 	if (typeof setup.title === "string" && setup.title.trim()) runtime.title = setup.title.trim();
 	// configOptions 规范路径(取代旧 modes):模型/思考档/模式枚举,渲染层选择器数据源
 	runtime.configOptions = Array.isArray(setup.configOptions) ? setup.configOptions : runtime.configOptions;
+	// 标准 modes 单独存一份：Gemini CLI 只经它暴露权限档，改档必须走 session/set_mode
+	// （configOptions 里没有 mode 项时由 acpToolConfig.resolveAcpModeChannel 选中该通道）。
+	// 空枚举/脏帧当作没有：留着会让改档走错通道。
+	runtime.sessionModes = readAcpSessionModes(setup) ?? runtime.sessionModes;
 	await runtime.updateChain;
 	runtime.projection = settleAcpTurn(runtime.projection, "end_turn");
 }

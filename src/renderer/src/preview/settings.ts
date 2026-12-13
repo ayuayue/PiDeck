@@ -69,8 +69,8 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 		showThinking: true,
 		// 流式对话行为：与主进程 SettingsStore 默认一致（预览窗口保持相同观感）
 		expandInterimDuringStream: true,
-		// 过程组显示默认开启：与主进程 SettingsStore 默认一致（预览窗口按过程组渲染）
-		processGroupDisplay: true,
+		// 最新过程组默认不自动展开：与主进程 SettingsStore 默认一致（预览窗口同样保持折叠）
+		expandLatestProcessGroup: false,
 		showDevTools: false,
 		developerDiagnostics: false,
 		electronChromiumSandbox: false,

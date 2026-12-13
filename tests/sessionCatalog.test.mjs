@@ -48,6 +48,49 @@ async function realSessionFile(dir, relativePath) {
 	return absolute.replace(/\\/g, "/");
 }
 
+test("native ACP discovery upserts a stable persisted identity without replacing the Pi copy or switching presets", async (t) => {
+	const { SessionCatalog } = loadCatalog();
+	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-acp-discovery-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const catalogPath = join(dir, "sessions.json");
+	const catalog = new SessionCatalog(catalogPath);
+	await catalog.load();
+	const original = { namespace: "codex", toolId: "native-preset", sessionId: "same-source-id", cwd: "/repo/sub", title: "Native title", createdAt: 1, updatedAt: 2 };
+	const alternate = { ...original, toolId: "another-preset" };
+	const namespaces = new Map([
+		[original.toolId, "codex"],
+		[alternate.toolId, "codex"],
+	]);
+	const copyPath = await realSessionFile(dir, "codex_same-source-id.jsonl");
+	const [copy] = await catalog.mergeScanned("project-1", [summary({ id: copyPath, filePath: copyPath, source: "codex", acpImportedSessionId: original.sessionId, codexSessionId: original.sessionId })]);
+	assert.equal(await catalog.mergeDiscoveredAcpSessions("project-1", [original, alternate], namespaces, () => false), false);
+	assert.equal(await catalog.mergeDiscoveredAcpSessions("project-1", [original, alternate], namespaces), true);
+	const records = catalog.listEntries();
+	assert.equal(records.length, 2);
+	const row = records.find((record) => record.backend === "acp");
+	assert.equal(row.acpToolId, original.toolId);
+	assert.equal(row.acpSessionId, original.sessionId);
+	assert.equal(row.title, original.title, "discovery title must be available before activation");
+	assert.equal(await catalog.mergeDiscoveredAcpSessions("project-1", [{ ...original, title: "Untitled" }], namespaces), false);
+	assert.equal(await catalog.applyAgentTitle(row.id, "Untitled"), undefined);
+	assert.equal(catalog.getRecord(row.id).title, original.title, "placeholder setup/replay titles must not replace discovered metadata");
+	await assert.rejects(catalog.update(row.id, { acpToolId: alternate.toolId }), /bound to its original tool/);
+	assert.equal(row.filePath, undefined);
+	assert.equal(catalog.getRecord(copy.id).acpImportedSessionId, original.sessionId);
+	assert.equal(catalog.getRecord(copy.id).filePath, copyPath);
+	assert.equal(await catalog.mergeDiscoveredAcpSessions("project-1", [alternate, original], namespaces), false);
+	assert.equal(await catalog.mergeDiscoveredAcpSessions("overlapping-project", [original], namespaces), false);
+	assert.equal(await catalog.mergeDiscoveredAcpSessions("project-1", [], namespaces), false);
+	const afterRestart = new SessionCatalog(catalogPath);
+	await afterRestart.load();
+	const restored = afterRestart.getRecord(row.id);
+	assert.equal(restored.acpOrigin.cwd, original.cwd);
+	assert.equal(restored.acpOrigin.namespace, original.namespace);
+	assert.equal(restored.acpToolId, original.toolId);
+	assert.equal(restored.acpSessionId, original.sessionId);
+	assert.equal(afterRestart.getRecord(copy.id).backend ?? "pi", "pi");
+});
+
 test("catalog records expose canonical SSH locators without a stale local file path", async () => {
 	const { SessionCatalog } = loadCatalog();
 	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-session-locator-"));
@@ -800,6 +843,7 @@ test("recovers a damaged primary catalog from its atomic backup", async () => {
 			sessionId: first.id,
 			filePath: "C:/sessions/first.jsonl",
 			piSessionId: "pi-first",
+			promoteToActive: true,
 		});
 		const second = await catalog.createDraft({
 			projectId: "project-1",
@@ -810,6 +854,7 @@ test("recovers a damaged primary catalog from its atomic backup", async () => {
 			sessionId: second.id,
 			filePath: "C:/sessions/second.jsonl",
 			piSessionId: "pi-second",
+			promoteToActive: true,
 		});
 		await writeFile(filePath, "{truncated", "utf8");
 
@@ -1878,7 +1923,7 @@ test("flushPendingWrites drains in-flight writes and seals the catalog for shutd
 		await catalog.load();
 		// draft 会在重启时被清理，要验证落盘必须先抬成 active。
 		const draft = await catalog.createDraft({ projectId: "project-1", title: "Seed", environment: "native" });
-		await catalog.attachRuntime({ sessionId: draft.id, filePath: join(dir, "seed.jsonl") });
+		await catalog.attachRuntime({ sessionId: draft.id, filePath: join(dir, "seed.jsonl"), promoteToActive: true });
 
 		// 不 await：模拟退出时还排在 writeQueue 里的写事务（每个事务各占一次锁文件）。
 		const queued = ["A", "B", "C"].map((title) => catalog.update(draft.id, { title }));

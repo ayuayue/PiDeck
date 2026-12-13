@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { acknowledgeUnknownPrompt, claimIdleHead, claimNextSteerPrompt, claimPrompt, enqueuePrompt, getQueuedPromptView, QUEUED_PROMPT_LIMIT, replaceSessionQueue, resolveClaimedPrompt, retractPrompt, retryFailedPrompt } from "../src/renderer/src/utils/queuedPromptQueue.ts";
+import { acknowledgeUnknownPrompt, claimIdleHead, claimNextSteerPrompt, claimPrompt, enqueuePrompt, getQueuedPromptView, replaceSessionQueue, resolveClaimedPrompt, retractPrompt, retryFailedPrompt } from "../src/renderer/src/utils/queuedPromptQueue.ts";
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -86,12 +86,12 @@ test("enqueuePrompt respects a custom limit lower than the default", () => {
 	);
 });
 
-test("enqueuePrompt returns identical map when limit is reached", () => {
+test("enqueuePrompt returns identical map when an explicit limit is reached", () => {
 	let queues = {};
-	for (let i = 0; i < QUEUED_PROMPT_LIMIT; i += 1) {
-		queues = enqueuePrompt(queues, "a", prompt(`p${i}`));
+	for (let i = 0; i < 3; i += 1) {
+		queues = enqueuePrompt(queues, "a", prompt(`p${i}`), 3);
 	}
-	const blocked = enqueuePrompt(queues, "a", prompt("overflow"));
+	const blocked = enqueuePrompt(queues, "a", prompt("overflow"), 3);
 	// Must be the same object reference — no unnecessary copy.
 	assert.strictEqual(blocked, queues);
 });

@@ -12,7 +12,7 @@ import type { SidebarController } from "../../hooks/useSidebarController";
 import type { SidebarActions } from "./SidebarContent";
 import { Button } from "../ui-shadcn/button";
 import { PendingAskBadge } from "./PendingAskBadge";
-import { AcpBackendMark, SessionBackendMark, SideTaskMark } from "../session/SessionSourceBadge";
+import { AcpBackendMark, AcpImportedCopyMark, SessionBackendMark, SideTaskMark } from "../session/SessionSourceBadge";
 import { SessionHoverCard } from "./SessionHoverCard";
 import { TitleScrollText } from "./TitleScrollText";
 import { SESSION_TAB_DRAG_MIME } from "../../utils/sessionSplitEdge";
@@ -232,6 +232,7 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 												{agent.backend === "acp" ? <AcpBackendMark acpToolId={record?.acpToolId} /> : <SessionBackendMark backend={agent.backend} />}
 												{/* 选中背景仍保留，聚焦行也允许 hover 查看完整标题 */}
 												<TitleScrollText text={displayTitle} className="font-medium" />
+												<AcpImportedCopyMark session={record ?? summary} />
 												{/* 待确认标记：该会话正在等用户回答 ask，与项目行徽章共用同一组件 */}
 												{pendingAsk && <PendingAskBadge count={1} />}
 												{record?.sideTask && <SideTaskMark />}

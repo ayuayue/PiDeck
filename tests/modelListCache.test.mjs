@@ -176,28 +176,33 @@ test("modelsFromPiConfig derives thinking levels from thinkingLevelMap (#545)", 
 	assert.deepEqual({ ...byId["with-xhigh"].thinkingLevelMap }, { xhigh: "xhigh" }, "映射原样保留给配置补全");
 });
 
-test("fetchModelList uses cache; refreshModelList forces reload", () => {
-	// 缓存命中短路
-	assert.match(cacheSource, /if \(cachedListModels\) return Promise\.resolve/);
-	// 强制刷新绕过缓存
-	assert.match(cacheSource, /export function refreshModelList/);
-	// 加速参数传入 execFile
-	assert.match(cacheSource, /MODEL_LIST_FAST_ARGS/);
-	// 空结果不写缓存（避免永久「没有匹配的模型」）+ 自动重试
-	assert.match(cacheSource, /if \(models\.length > 0 && !configInvalidated\) cachedListModels/);
-	assert.match(cacheSource, /重试一次|setTimeout\(resolve, 500\)/);
-});
-
-test("config save must not let stale in-flight list overwrite new cache", () => {
-	// 保存 models.json 时若存在旧的在途 fork（启动预取/此前打开过选择器），
-	// 旧结果会覆盖新配置缓存 → 「新模型有时候没有」。修复：
-	// 1) invalidate 置 configInvalidated，在途结果不再写缓存
-	assert.match(cacheSource, /configInvalidated = true/);
-	assert.match(cacheSource, /if \(models\.length > 0 && !configInvalidated\) cachedListModels/);
-	// 2) refreshModelList 不直接复用旧在途请求：链式等它结束后重新 fork
-	assert.match(cacheSource, /const pending = cachedListModelsPending/);
-	assert.match(cacheSource, /pending[\s\S]*?\.catch\(\(\) => undefined\)/);
-	assert.match(cacheSource, /configInvalidated = false/);
+test("fetchModelList caches non-empty results and refreshModelList bypasses that cache", async () => {
+	const calls = [];
+	const cache = loadTsCommonJs("src/main/pi/modelListCache.ts", {
+		stubs: {
+			"node:child_process": {
+				execFile: (_command, _args, _options, callback) => calls.push(callback),
+			},
+		},
+	});
+	const locator = {
+		resolveCommand: () => "pi",
+		createInvocation: (command, args) => ({ command, args }),
+		createProcessEnv: () => ({}),
+	};
+	const settings = { get: () => ({}) };
+	const finish = (callback, id) => callback(null, `custom ${id} 128K 4K no no`, "");
+	const first = cache.fetchModelList(locator, settings);
+	await new Promise((resolve) => setImmediate(resolve));
+	finish(calls[0], "cached");
+	assert.equal((await first)[0].id, "cached");
+	assert.equal((await cache.fetchModelList(locator, settings))[0].id, "cached");
+	assert.equal(calls.length, 1);
+	const refreshed = cache.refreshModelList(locator, settings);
+	await new Promise((resolve) => setImmediate(resolve));
+	finish(calls[1], "refreshed");
+	assert.equal((await refreshed)[0].id, "refreshed");
+	assert.equal(calls.length, 2);
 });
 
 test("config save (models/auth) refreshes capability and CLI fallback caches", () => {

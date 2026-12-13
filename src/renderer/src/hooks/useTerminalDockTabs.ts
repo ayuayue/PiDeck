@@ -58,6 +58,9 @@ export function useTerminalDockTabs(options: TerminalDockTabsOptions) {
 	const stateRef = useRef(state);
 	const scopeRef = useRef<TabScope | null>(null);
 	const [loading, setLoading] = useState(false);
+	const [pendingCreates, setPendingCreates] = useState(0);
+	const [pendingReopenTabIds, setPendingReopenTabIds] = useState<Set<string>>(() => new Set());
+	const pendingReopenTabIdsRef = useRef(new Set<string>());
 	const [pendingCloseTab, setPendingCloseTab] = useState<TerminalTab | null>(null);
 	const [confirmCloseAllOpen, setConfirmCloseAllOpen] = useState(false);
 	const pendingCloseAllRef = useRef<TerminalTab[] | null>(null);
@@ -80,6 +83,9 @@ export function useTerminalDockTabs(options: TerminalDockTabsOptions) {
 		pendingCloseAllRef.current = null;
 		setPendingCloseTab(null);
 		setConfirmCloseAllOpen(false);
+		setPendingCreates(0);
+		pendingReopenTabIdsRef.current = new Set();
+		setPendingReopenTabIds(pendingReopenTabIdsRef.current);
 		if (!enabled) {
 			setLoading(false);
 			return;
@@ -174,27 +180,43 @@ export function useTerminalDockTabs(options: TerminalDockTabsOptions) {
 		[commit],
 	);
 
-	async function addTab(shell?: TerminalShell) {
+	async function addTab(shell?: TerminalShell): Promise<boolean> {
 		const scope = scopeRef.current;
-		if (!scope?.active) return;
+		if (!scope?.active) return false;
 		scope.pendingCreates++;
+		setPendingCreates(scope.pendingCreates);
 		try {
 			const snapshot = await scope.terminal.create(scope.target, shell);
-			if (!scope.active) return;
+			if (!scope.active) return false;
 			const next = applyPendingExit(scope, snapshot);
 			latest.current.onCreated(next);
 			commit({ tabs: [...stateRef.current.tabs, stripReplayBuffer(next)], activeTabId: next.id });
 			scope.closeWhenEmpty = false;
 			latest.current.onExpand();
+			return true;
 		} catch (error) {
 			if (scope.active) reportFailure("terminal.createFailed", error);
+			return false;
 		} finally {
 			scope.pendingCreates--;
+			if (scope.active) setPendingCreates(scope.pendingCreates);
 			if (scope.active && !scope.hydrating && scope.pendingCreates === 0) {
 				scope.pendingExits.clear();
 				latest.current.onHydrate(stateRef.current.tabs);
 			}
 			closeIfEmpty(scope);
+		}
+	}
+
+	async function reopenTab(tab: TerminalTab): Promise<void> {
+		if (pendingReopenTabIdsRef.current.size > 0 || pendingCreates > 0) return;
+		pendingReopenTabIdsRef.current = new Set([tab.id]);
+		setPendingReopenTabIds(pendingReopenTabIdsRef.current);
+		try {
+			if (await addTab(tab.shell)) await closeTab(tab);
+		} finally {
+			pendingReopenTabIdsRef.current = new Set();
+			setPendingReopenTabIds(pendingReopenTabIdsRef.current);
 		}
 	}
 
@@ -281,12 +303,15 @@ export function useTerminalDockTabs(options: TerminalDockTabsOptions) {
 		tabs: state.tabs,
 		activeTab: state.tabs.find((tab) => tab.id === state.activeTabId) ?? state.tabs[0],
 		loading,
+		pendingCreates,
+		pendingReopenTabIds,
 		pendingCloseTab,
 		confirmCloseAllOpen,
 		setActiveTabId,
 		setPendingCloseTab,
 		markExited,
 		addTab,
+		reopenTab,
 		closeTab,
 		performCloseTab,
 		requestCloseAllTabs,

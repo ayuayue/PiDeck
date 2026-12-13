@@ -41,7 +41,7 @@ function TabsTrigger({ className, variant = "default", ...props }: TabsTriggerPr
 		<TabsPrimitive.Trigger
 			data-slot="tabs-trigger"
 			className={cn(
-				"inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent bg-transparent px-4 py-1.5 text-control whitespace-nowrap !text-[color:var(--color-text-secondary)] shadow-none transition-colors hover:!text-[color:var(--color-text-primary)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=active]:border-border-subtle data-[state=active]:bg-bg-panel data-[state=active]:!text-[color:var(--color-text-primary)] data-[state=active]:shadow-sm [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+				"inline-flex items-center justify-center gap-1.5 rounded-sm border border-transparent bg-transparent px-4 py-1.5 text-control whitespace-nowrap !text-[color:var(--color-text-secondary)] shadow-none transition-[color,background-color,border-color,box-shadow,transform] duration-fast ease-out-quint active:scale-[0.985] hover:!text-[color:var(--color-text-primary)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:outline-hidden disabled:pointer-events-none disabled:opacity-50 data-[state=active]:border-border-subtle data-[state=active]:bg-bg-panel data-[state=active]:!text-[color:var(--color-text-primary)] data-[state=active]:shadow-sm [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
 				// line：无盒子，仅下划线选中态（border-b-2），选中颜色用主题 primary
 				variant === "line" &&
 					"rounded-none border-0 border-b-2 border-transparent bg-transparent px-3 py-2 !text-[color:var(--color-text-secondary)] shadow-none hover:border-border/60 hover:!text-[color:var(--color-text-primary)] data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:!text-[color:var(--color-text-primary)] data-[state=active]:shadow-none",
@@ -53,7 +53,7 @@ function TabsTrigger({ className, variant = "default", ...props }: TabsTriggerPr
 }
 
 function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
-	return <TabsPrimitive.Content data-slot="tabs-content" className={cn("flex-1 outline-hidden", className)} {...props} />;
+	return <TabsPrimitive.Content data-slot="tabs-content" className={cn("flex-1 outline-hidden animate-pideck-surface-in", className)} {...props} />;
 }
 
 export { Tabs, TabsList, TabsTrigger, TabsContent };

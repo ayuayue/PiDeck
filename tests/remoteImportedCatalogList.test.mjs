@@ -37,6 +37,7 @@ async function setup(t) {
 		projectStore: { get: (id) => [A, B].find((p) => p.id === id) },
 		sessionCatalog: catalog,
 		sessionScanner: { list: forbid("scan"), readRecordMessagePage: forbid("body") },
+		scheduleAcpCatalogRefresh: forbid("local ACP discovery"),
 		settingsStore: { get: forbid("local settings") },
 		sessionRuntimeCoordinator: { attachCatalogRuntimes: forbid("runtime attachment") },
 		mainCopy: (key) => key,

@@ -293,6 +293,18 @@ function prompt(overrides = {}) {
 	};
 }
 
+test("only accepted prompts promote the runtime identity to active", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	for (const sendResult of [{ accepted: false, delivery: "rejected", error: "not sent" }, { accepted: false, delivery: "unknown", error: "timeout" }, { accepted: true }]) {
+		const harness = createHarness({ sendResult });
+		const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+		const result = await coordinator.send(prompt());
+		assert.equal(result.accepted, sendResult.accepted);
+		const promotions = harness.calls.attachInputs.filter((input) => input.promoteToActive === true);
+		assert.equal(promotions.length, sendResult.accepted ? 1 : 0, "prewarm/failed dispatch must not end the draft phase");
+	}
+});
+
 test("rejects an empty prompt before activating a runtime", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness();
@@ -2610,4 +2622,72 @@ test("cancelActivation 直接停掉启动中的进程（不必等握手超时）
 	const activated = await coordinator.activateRuntime("session-1");
 	assert.equal(activated.ok, true);
 	assert.equal(coordinator.isActivationCancelled("session-1"), false);
+});
+
+test("context update blocks remount prewarm until the new tool is persisted", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const harness = createHarness({ entry: { backend: "acp", acpToolId: "tool-a" } });
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	const writing = deferred();
+	const commit = deferred();
+	const update = coordinator.withRuntimeContextUpdate("session-1", async () => {
+		await coordinator.cancelActivation("session-1");
+		writing.resolve();
+		await commit.promise;
+		harness.entry.acpToolId = "tool-b";
+	});
+	await writing.promise;
+	const remountPrewarm = coordinator.activateRuntime("session-1");
+	await Promise.resolve();
+	assert.equal(harness.calls.create, 0, "no old-tool spawn while catalog is being written");
+	commit.resolve();
+	await update;
+	const targetPrewarm = coordinator.activateRuntime("session-1");
+	assert.equal((await remountPrewarm).ok, true);
+	assert.equal((await targetPrewarm).ok, true);
+	assert.equal(harness.calls.create, 1, "both requests must share the target-tool activation");
+	assert.equal(harness.calls.createInputs[0].agentPreset, "tool-b");
+});
+
+test("queued context updates finish before a waiting prewarm and recover after failure", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const harness = createHarness({ entry: { backend: "acp", acpToolId: "tool-a" } });
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	const release = deferred();
+	const first = coordinator.withRuntimeContextUpdate("session-1", async () => {
+		await release.promise;
+		throw new Error("catalog write failed");
+	});
+	const failed = assert.rejects(first, /catalog write failed/);
+	const second = coordinator.withRuntimeContextUpdate("session-1", async () => {
+		await coordinator.cancelActivation("session-1");
+		harness.entry.acpToolId = "tool-c";
+	});
+	const prewarm = coordinator.activateRuntime("session-1");
+	release.resolve();
+	await failed;
+	await second;
+	assert.equal((await prewarm).ok, true);
+	assert.equal(harness.calls.create, 1);
+	assert.equal(harness.calls.createInputs[0].agentPreset, "tool-c");
+});
+
+test("context update cancels an in-flight old handshake before launching the target tool", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const handshake = deferred();
+	const harness = createHarness({ entry: { backend: "acp", acpToolId: "tool-a" }, createHold: handshake });
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	const oldPrewarm = coordinator.activateRuntime("session-1");
+	const update = coordinator.withRuntimeContextUpdate("session-1", async () => {
+		await coordinator.cancelActivation("session-1");
+		harness.entry.acpToolId = "tool-b";
+	});
+	const targetPrewarm = coordinator.activateRuntime("session-1");
+	handshake.resolve();
+	await update;
+	assert.equal((await oldPrewarm).ok, false);
+	assert.equal((await targetPrewarm).ok, true);
+	assert.equal(harness.calls.create, 2);
+	assert.equal(harness.calls.stop, 1);
+	assert.equal(harness.calls.createInputs[1].agentPreset, "tool-b");
 });

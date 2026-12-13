@@ -35,6 +35,19 @@ test("google root base suggests v1beta when request used it", () => {
 	assert.equal(suggestNormalizedBaseUrl("https://generativelanguage.googleapis.com", "https://generativelanguage.googleapis.com/v1beta/models/gemini:generateContent", "google-generative-ai"), "https://generativelanguage.googleapis.com/v1beta");
 });
 
+/**
+ * pi 1.9.0 新增的 `google-interactions`（Google AI Ultra）与 google-generative-ai 同策略：
+ * 适配器直接拼 `<baseUrl>/interactions:createPerUserQuota`，registry baseUrl 带 /v1beta，
+ * 所以会话侧同样吃版本段，检测走通 /v1beta 时必须能建议补全。
+ */
+test("google-interactions（1.9.0）按 google 策略补 /v1beta", () => {
+	const root = "https://generativelanguage.googleapis.com";
+	assert.equal(needsSessionBaseUrlVersionHint(root, `${root}/v1beta/interactions:createPerUserQuota`, "google-interactions"), true);
+	assert.equal(suggestNormalizedBaseUrl(root, `${root}/v1beta/interactions:createPerUserQuota`, "google-interactions"), `${root}/v1beta`);
+	// 已带版本段 → 不改写
+	assert.equal(suggestNormalizedBaseUrl(`${root}/v1beta`, `${root}/v1beta/interactions:createPerUserQuota`, "google-interactions"), null);
+});
+
 test("会话侧自拼版本段的协议不改写 baseUrl（issue #337：Anthropic 会话全 404）", () => {
 	// 真根因：探测对任何协议都用 OpenAI 形状先试探（anthropic 的实际请求固定是
 	// `<base>/v1/models`，见 ConfigManager.buildModelsRequest），走通 /v1 不代表会话端点也要

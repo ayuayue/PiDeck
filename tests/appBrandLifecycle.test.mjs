@@ -36,5 +36,5 @@ test("品牌初始化在 ready/窗口装配前，Dev 目录迁移在读取决策
 	const source = mainIpcSource;
 	assert.ok(source.indexOf("initializeAppBrand(app,") < source.indexOf("app.whenReady()"));
 	assert.ok(source.indexOf("const devDirectoryMigration = migrateDevUserData(") < source.indexOf("readDataEnvDecision(channelDevDataDir)"));
-	assert.ok(source.indexOf("const devDirectoryMigration = migrateDevUserData(") < source.indexOf("app.setPath("));
+	assert.ok(source.indexOf("const devDirectoryMigration = migrateDevUserData(") < source.indexOf('app.setPath(\n\t"userData"'));
 });

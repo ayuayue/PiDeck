@@ -23,6 +23,7 @@ import { STREAM_LIGHT_MAX_CHARS, STREAM_UNFREEZABLE_MIN_CHARS, SETTLE_FULL_MAX_C
 export { STREAM_LIGHT_MAX_CHARS } from "./markdownStreamPolicy";
 import { PI_TUI_SHIKI_THEMES } from "./markdown/piTuiShikiThemes";
 import { IncrementalMarkdownFrontier, splitMarkdownChunks, UNSTABLE_TAIL_BLOCKS } from "./markdown/incrementalMarkdown";
+import { createStreamFadeTracker, type StreamFadeTracker } from "./markdown/streamFadePlugin";
 
 /**
  * 数学公式插件（KaTeX）。@streamdown/math 默认 singleDollarTextMath: false，
@@ -341,6 +342,12 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 		}),
 		[components, props.isStreaming, effectiveLight, resolvedRemarkPlugins, resolvedRehypePlugins, urlTransform, isDark, palette],
 	);
+	// 仅在活跃流式尾部启用出字淡入（冻结 prefix 与 settled 保持 0 span，不破坏 memo 与 TPS）。
+	const streamFadeActive = isStreamingNow && !streamPlain && !props.paused && !props.background && !props.light && !props.rehypePlugins;
+	const streamFadeRef = useRef<StreamFadeTracker | undefined>(undefined);
+	if (streamFadeActive && !streamFadeRef.current) streamFadeRef.current = createStreamFadeTracker();
+	const streamFadePlugins = streamFadeRef.current?.sync(streamFadeActive, frozenSplit ? `${frozenSplit.generation}:${frozenSplit.prefixEnd}` : "0:0", displayText.length > 24);
+	const tailPipe = useMemo(() => (streamFadePlugins ? { ...pipe, rehypePlugins: streamFadePlugins as unknown as Parameters<typeof Streamdown>[0]["rehypePlugins"] } : pipe), [pipe, streamFadePlugins]);
 	// 冻结切分与 streamPlain 已在上面（settle effect 之后）先行计算，
 	// 此处直接消费 frozenSplit：节流窗口内 displayText 不变时 useMemo 返回
 	// 同一 element 引用，React 直接 bailout，Streamdown 子树（含 marked 解析）完全跳过。
@@ -365,7 +372,7 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 		// settle 后整篇一次渲染：自愈跨冻结边界的链接/脚注/表格，并恢复高亮插件。
 		if (!frozenSplit || frozenSplit.prefixEnd === 0) {
 			return (
-				<Streamdown mode="static" isAnimating={pipe.isAnimating} remarkPlugins={pipe.remarkPlugins} rehypePlugins={pipe.rehypePlugins} urlTransform={pipe.urlTransform} plugins={pipe.plugins} mermaid={pipe.mermaid} components={pipe.components}>
+				<Streamdown mode="static" isAnimating={tailPipe.isAnimating} remarkPlugins={tailPipe.remarkPlugins} rehypePlugins={tailPipe.rehypePlugins} urlTransform={tailPipe.urlTransform} plugins={tailPipe.plugins} mermaid={tailPipe.mermaid} components={tailPipe.components}>
 					{displayText}
 				</Streamdown>
 			);
@@ -374,10 +381,10 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 		return (
 			<Fragment>
 				<FrozenMarkdownChunk key={`${frozenSplit.generation}:0`} text={frozenSplit.prefix} frozen pipe={pipe} />
-				<FrozenMarkdownChunk key={`${frozenSplit.generation}:${frozenSplit.prefixEnd}`} text={frozenSplit.tail} pipe={pipe} />
+				<FrozenMarkdownChunk key={`${frozenSplit.generation}:${frozenSplit.prefixEnd}`} text={frozenSplit.tail} pipe={tailPipe} />
 			</Fragment>
 		);
-	}, [displayText, frozenSplit, pipe, streamPlain, settledChunks, mountedChunkCount]);
+	}, [displayText, frozenSplit, pipe, streamPlain, tailPipe, settledChunks, mountedChunkCount]);
 	return (
 		<Fragment>
 			{streamElement}

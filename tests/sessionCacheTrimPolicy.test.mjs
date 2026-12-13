@@ -1,0 +1,95 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
+
+const loadPolicy = createTsSandbox();
+const { planSessionCacheTrim, selectRetainedCacheEntryIds, selectByteBudgetEvictions } = loadPolicy("src/renderer/src/atoms/session-cache-policy.ts");
+
+function oldPlan(input) {
+	const cacheIds = new Set(input.cacheIds);
+	const ordered = [...input.lruIds.filter((id) => cacheIds.has(id)), ...input.cacheIds.filter((id) => !input.lruIds.includes(id))];
+	const retainedIds = selectRetainedCacheEntryIds(ordered, input.protectedIds, input.limit);
+	const trimmed = selectByteBudgetEvictions(retainedIds, input.bytesById, input.protectedIds, input.closedByteBudget);
+	const retained = new Set(trimmed.retained);
+	return { retained: trimmed.retained, evicted: ordered.filter((id) => !retained.has(id)) };
+}
+
+function compare(input) {
+	const actual = planSessionCacheTrim(input);
+	const expected = oldPlan(input);
+	assert.deepEqual([...actual.retained], [...expected.retained]);
+	assert.deepEqual([...actual.evicted], [...expected.evicted]);
+}
+
+test("planSessionCacheTrim preserves ordering and duplicate/missing IDs", () => {
+	compare({
+		lruIds: ["b", "a", "b", "ghost", ""],
+		cacheIds: ["a", "c", "c", "b", "", "orphan"],
+		protectedIds: new Set(["b", "c"]),
+		limit: 2,
+		bytesById: new Map([
+			["a", 20],
+			["b", 50],
+			["c", 50],
+			["orphan", 20],
+		]),
+		closedByteBudget: 0,
+	});
+	compare({ lruIds: [], cacheIds: ["x", "x", "y"], protectedIds: new Set(), limit: -2, bytesById: new Map(), closedByteBudget: -1 });
+	const largeIds = Array.from({ length: 40 }, (_, index) => `id-${index}`);
+	compare({ lruIds: [...largeIds].reverse(), cacheIds: largeIds, protectedIds: new Set(largeIds), limit: 8, bytesById: new Map(), closedByteBudget: 0 });
+});
+
+test("planSessionCacheTrim preserves sparse inputs and numeric boundaries on both membership paths", () => {
+	for (const length of [0, 8, 16, 17, 64]) {
+		const lruIds = Array.from({ length }, (_, index) => `s-${index}`);
+		if (length > 0) delete lruIds[0];
+		const cacheIds = ["s-2", "s-1", "s-2", "unknown", ""];
+		const input = {
+			lruIds: Object.freeze(lruIds),
+			cacheIds: Object.freeze(cacheIds),
+			protectedIds: new Set(["s-2", "absent"]),
+			bytesById: new Map([
+				["s-1", 10],
+				["s-2", Infinity],
+				["unknown", NaN],
+			]),
+		};
+		for (const limit of [-1, 0, 1.5, 8, Infinity, NaN]) {
+			for (const closedByteBudget of [-1, 0, 10, Infinity, NaN]) compare({ ...input, limit, closedByteBudget });
+		}
+	}
+});
+
+test("planSessionCacheTrim has no stale membership after callers change the same arrays", () => {
+	const input = { lruIds: Array.from({ length: 32 }, (_, index) => `s-${index}`), cacheIds: ["s-0", "orphan"], protectedIds: new Set(), limit: 1, bytesById: new Map(), closedByteBudget: 100 };
+	assert.deepEqual([...planSessionCacheTrim(input).retained], ["s-0"]);
+	input.lruIds[0] = "orphan";
+	assert.deepEqual([...planSessionCacheTrim(input).retained], ["orphan"]);
+	const result = planSessionCacheTrim(input);
+	result.retained.push("poison");
+	assert.deepEqual([...planSessionCacheTrim(input).retained], ["orphan"]);
+});
+
+test("planSessionCacheTrim matches the previous algorithm for randomized inputs", () => {
+	let seed = 0x51c0ffee;
+	const random = () => {
+		seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+		return seed / 0x1_0000_0000;
+	};
+	const pick = (values) => values[Math.floor(random() * values.length)];
+	for (let run = 0; run < 1500; run += 1) {
+		const pool = ["a", "b", "c", "d", "", "missing"];
+		const ids = () => Array.from({ length: Math.floor(random() * 80) }, () => pick(pool));
+		const cacheIds = ids();
+		const bytesById = new Map(pool.filter(() => random() < 0.7).map((id) => [id, Math.floor(random() * 100)]));
+		compare({
+			lruIds: ids(),
+			cacheIds,
+			protectedIds: new Set(pool.filter(() => random() < 0.35)),
+			limit: Math.floor(random() * 12) - 2,
+			bytesById,
+			closedByteBudget: Math.floor(random() * 300) - 20,
+		});
+	}
+});

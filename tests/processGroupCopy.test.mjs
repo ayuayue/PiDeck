@@ -16,7 +16,7 @@ const CATEGORIES = ["read", "readImage", "search", "write", "edit", "commands", 
 const ASSEMBLY_KEYS = ["timeline.processGroup.analyzing", "timeline.processGroup.analyzed", "timeline.processGroup.separator", "timeline.processGroup.joinTwo", "timeline.processGroup.joinList", "timeline.processGroup.listSeparator", "timeline.processGroup.more", "timeline.processGroup.extension"];
 
 /** 契约 §2b：设置开关文案。 */
-const SETTINGS_KEYS = ["settings.processGroupDisplay", "settings.processGroupDisplayDesc"];
+const SETTINGS_KEYS = ["settings.expandLatestProcessGroup", "settings.expandLatestProcessGroupDesc"];
 
 const runningKeys = CATEGORIES.map((category) => `timeline.processGroup.running.${category}`);
 const doneKeys = CATEGORIES.map((category) => `timeline.processGroup.done.${category}`);
@@ -31,7 +31,7 @@ function extractProcessGroupKeys(source) {
 	for (const rawLine of source.split(/\r?\n/)) {
 		const line = rawLine.trim();
 		if (!line.startsWith('"')) continue;
-		if (!line.startsWith('"timeline.processGroup.') && !line.startsWith('"settings.processGroupDisplay')) continue;
+		if (!line.startsWith('"timeline.processGroup.') && !line.startsWith('"settings.expandLatestProcessGroup')) continue;
 		const end = line.indexOf('":');
 		assert.ok(end > 0, `无法解析键名所在行: ${line}`);
 		keys.add(line.slice(1, end));
@@ -81,8 +81,8 @@ const EXPECTED_ZH = {
 	"timeline.processGroup.listSeparator": "、",
 	"timeline.processGroup.more": "{title} 等",
 	"timeline.processGroup.extension": "扩展输出 ×{count}",
-	"settings.processGroupDisplay": "过程组显示",
-	"settings.processGroupDisplayDesc": "一轮内的连续思考与工具调用合并为「过程组」，点开组头展开明细。",
+	"settings.expandLatestProcessGroup": "自动展开最新过程组",
+	"settings.expandLatestProcessGroupDesc": "开启时，展开执行过程后自动打开最新的过程组，并跟随新组推进；关闭（默认）时全部保持折叠，点开哪个看哪个。手动展开的组不受此开关影响。",
 };
 
 const EXPECTED_EN = {
@@ -120,8 +120,8 @@ const EXPECTED_EN = {
 	"timeline.processGroup.listSeparator": ", ",
 	"timeline.processGroup.more": "{title}, and more",
 	"timeline.processGroup.extension": "Extensions ×{count}",
-	"settings.processGroupDisplay": "Grouped process display",
-	"settings.processGroupDisplayDesc": "Merges consecutive reasoning and tool calls in a turn into process groups; expand a group header for details.",
+	"settings.expandLatestProcessGroup": "Auto-expand the latest process group",
+	"settings.expandLatestProcessGroupDesc": "On: opening a turn's execution details auto-expands the newest process group and follows new ones. Off (default): every group stays collapsed until you open it. Manually opened groups are unaffected.",
 };
 
 test("两个 locale 的过程组键集合完全一致（缺失 / 多出都报出具体键名）", () => {

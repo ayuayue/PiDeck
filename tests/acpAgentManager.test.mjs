@@ -82,7 +82,7 @@ function fakeAgentProcess(t, { handler = () => undefined, spawnError = undefined
 }
 
 function harness(t, cliOptions, depsExtra = {}) {
-	const events = { uiRequests: [], messages: [], runtimeStates: [], notices: [] };
+	const events = { uiRequests: [], messages: [], runtimeStates: [], notices: [], states: [] };
 	const procs = [];
 	const spawnCalls = [];
 	const { AcpAgentManager } = loadTsCommonJs("src/main/acp/AcpAgentManager.ts", {
@@ -117,6 +117,7 @@ function harness(t, cliOptions, depsExtra = {}) {
 		if (channel === "agents:ui-request") events.uiRequests.push(payload);
 		if (channel === "agents:message") events.messages.push(payload);
 		if (channel === "agents:runtime-state") events.runtimeStates.push(payload);
+		if (channel === "agents:state") events.states.push(payload);
 		if (channel === "agents:notice") events.notices.push(payload);
 	});
 	t.after(() => {
@@ -129,6 +130,35 @@ function harness(t, cliOptions, depsExtra = {}) {
 }
 
 const TOOL = { id: "gemini", name: "Gemini CLI", command: "gemini", args: ["--experimental-acp"], enabled: true };
+
+test("手动压缩通过 ACP session/prompt 执行 CLI 原生 /compact", async (t) => {
+	const { mergeAgentRuntimeState } = loadTsCommonJs("src/renderer/src/utils/agentRuntimeState.ts");
+	const { manager, events, createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+			if (frame.method === "session/new") return { sessionId: "sess-compact" };
+			if (frame.method === "session/prompt") return { stopReason: "end_turn" };
+			return {};
+		},
+	});
+	const tab = await createAgent();
+	assert.equal(manager.capabilities.has("compact"), true, "ACP exposes its implemented compact flow");
+	await manager.compact(tab.id, "keep recent decisions");
+	const prompt = lastProc().methodFrames("session/prompt")[0];
+	assert.equal(prompt.params.sessionId, "sess-compact");
+	assert.deepEqual(prompt.params.prompt, [{ type: "text", text: "/compact keep recent decisions" }]);
+	const state = await manager.getRuntimeState(tab.id);
+	assert.equal(state.isCompacting, false, "compacting state must explicitly emit false after command settlement");
+	let merged;
+	let sawCompacting = false;
+	for (const entry of events.runtimeStates) {
+		if (entry.agentId !== tab.id) continue;
+		merged = mergeAgentRuntimeState(merged, entry.state);
+		if (merged.isCompacting === true) sawCompacting = true;
+	}
+	assert.equal(sawCompacting, true, "compacting flag is emitted as true while compact runs");
+	assert.equal(merged?.isCompacting, false, "renderer shallow merge must clear isCompacting after compact settles");
+});
 
 test("总开关运行时判定:关闭时拒绝 spawn,打开后同一实例立即可用(不必重启应用)", async (t) => {
 	let enabled = false;
@@ -220,6 +250,56 @@ test("恢复:load 失败回退 session/new(拿新 sessionId 继续工作)", asyn
 	const news = lastProc().methodFrames("session/new");
 	assert.equal(news.length, 1);
 	void manager;
+});
+
+test("发现的原生会话始终按原预设、ID 和子目录恢复；重启失败不能回退 session/new", async (t) => {
+	let failLoad = false;
+	const { manager, createAgent, spawnCalls, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: true } };
+			if (frame.method === "session/load") return failLoad ? { __error: true, message: "session unavailable" } : {};
+			if (frame.method === "session/new") return { sessionId: "unexpected-new" };
+		},
+	});
+	const cwd = "D:/proj-p1/subdirectory";
+	const tab = await createAgent("gemini", { acpSessionId: "source-id", acpResumeCwd: cwd, acpResumeRequired: true });
+	assert.equal(tab.sessionId, "source-id");
+	assert.equal(lastProc().methodFrames("session/new").length, 0);
+	assert.deepEqual(lastProc().methodFrames("session/load")[0].params, { sessionId: "source-id", cwd, mcpServers: [] });
+	failLoad = true;
+	await assert.rejects(manager.restart(tab.id), /session unavailable/);
+	assert.deepEqual(
+		spawnCalls.map(({ command, options }) => [command, options.cwd]),
+		[
+			["gemini", cwd],
+			["gemini", cwd],
+		],
+	);
+	assert.equal(lastProc().methodFrames("session/load")[0].params.sessionId, "source-id");
+	assert.equal(lastProc().methodFrames("session/new").length, 0);
+});
+
+test("发现的原生会话拒绝不支持 session/load 的工具或不同的会话 ID", async (t) => {
+	let loadSession = false;
+	const { createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession } };
+			if (frame.method === "session/load") return { sessionId: "different-id" };
+			if (frame.method === "session/new") return { sessionId: "unexpected-new" };
+		},
+	});
+	const resume = () => createAgent("gemini", { acpSessionId: "source-id", acpResumeRequired: true });
+	await assert.rejects(resume(), /cannot resume the original session/);
+	assert.deepEqual(
+		lastProc().frames.map(({ method }) => method),
+		["initialize"],
+	);
+	loadSession = true;
+	await assert.rejects(resume(), /resumed a different session ID/);
+	assert.deepEqual(
+		lastProc().frames.map(({ method }) => method),
+		["initialize", "session/load"],
+	);
 });
 
 test("未声明 loadSession 时直接 session/new(不带旧 sessionId)", async (t) => {
@@ -326,6 +406,71 @@ test("sendPrompt:流式 update 投影为消息,stopReason 结算后回 idle", as
 	assert.equal(assistant.text ?? assistant.content, "hello world");
 });
 
+test("activity projects ACP request, thinking, tool, and response phases to state snapshots", async (t) => {
+	let promptRpcId = null;
+	const { manager, events, createAgent, lastProc } = harness(t, {
+		handler: (frame) => {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+			if (frame.method === "session/new") return { sessionId: "sess-activity" };
+			if (frame.method === "session/prompt") {
+				promptRpcId = frame.id;
+				return undefined;
+			}
+			return {};
+		},
+	});
+	const tab = await createAgent();
+	const phaseSnapshots = () => events.states.flatMap((payload) => payload).filter((entry) => entry.id === tab.id);
+	const phase = () => phaseSnapshots().at(-1)?.activity?.phase;
+	const startupPhases = phaseSnapshots().map((entry) => entry.activity?.phase);
+	assert.ok(startupPhases.includes("starting_process"), "process startup phase published");
+	assert.ok(startupPhases.includes("initializing"), "handshake phase published");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "show progress" });
+	await waitFor(() => promptRpcId !== null, "session/prompt dispatched");
+	await waitFor(() => phase() === "waiting_response", "waiting response published");
+	assert.ok(
+		phaseSnapshots().some((entry) => entry.activity?.phase === "processing_request"),
+		"request preparation phase published",
+	);
+
+	const cli = lastProc();
+	const update = (value) => cli.writeFromCli({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-activity", update: value } });
+	update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "thinking" } });
+	await waitFor(() => phase() === "thinking", "thinking phase published");
+	const thinkingStates = events.states.length;
+	update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: " more" } });
+	await waitFor(() => events.messages.at(-1)?.messages.some((message) => message.thinking === "thinking more"), "second thinking chunk flushed");
+	assert.equal(events.states.length, thinkingStates, "same-phase chunks do not republish state");
+	update({ sessionUpdate: "tool_call", toolCallId: "tc-activity", title: "Read", kind: "read", status: "in_progress" });
+	await waitFor(() => phase() === "executing_tool", "tool phase published");
+	update({ sessionUpdate: "tool_call", toolCallId: "tc-parallel", title: "Search", kind: "search", status: "in_progress" });
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-activity", status: "completed" });
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-parallel", title: "Search progress" });
+	await waitFor(() => events.messages.at(-1)?.messages.some((message) => message.role === "tool" && message.meta?.toolName === "Search progress"), "parallel tool patch flushed");
+	assert.equal(phase(), "executing_tool", "one completed tool and status-less patches must not end the batch");
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-parallel", status: "completed" });
+	await waitFor(() => phase() === "waiting_response", "response wait resumed after last tool completion");
+	update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "done" } });
+	await waitFor(() => phase() === "responding", "response phase published");
+	const respondingStates = events.states.length;
+	update({ sessionUpdate: "tool_call_update", toolCallId: "tc-parallel", status: "completed", title: "Search finished" });
+	await waitFor(() => events.messages.at(-1)?.messages.some((message) => message.role === "tool" && message.meta?.toolName === "Search finished"), "duplicate tool completion flushed");
+	assert.equal(phase(), "responding", "duplicate tool completion must not regress response phase");
+	assert.equal(events.states.length, respondingStates);
+
+	cli.writeFromCli({ jsonrpc: "2.0", id: promptRpcId, result: { stopReason: "end_turn" } });
+	await sendPromise;
+	await waitFor(() => manager.list().find((entry) => entry.id === tab.id)?.status === "idle", "turn settled");
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.activity, undefined, "settled turn clears activity");
+	const stateCount = events.states.length;
+	const messageCount = events.messages.length;
+	update({ sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "late thought" } });
+	await waitFor(() => events.messages.length > messageCount, "late update flushed");
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.activity, undefined, "late updates do not restore activity after settlement");
+	assert.equal(phase(), undefined);
+	assert.equal(events.states.length, stateCount, "late update does not publish stale activity state");
+});
+
 test("abort:进行中的回合发 session/cancel 通知(prompt 挂起不拒绝)", async (t) => {
 	let promptSeen = false;
 	const { manager, createAgent, lastProc } = harness(t, {
@@ -354,6 +499,7 @@ test("abort:进行中的回合发 session/cancel 通知(prompt 挂起不拒绝)"
 	}
 	const result = await sendPromise;
 	assert.equal(result.accepted, true);
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.activity, undefined, "cancelled turn clears activity");
 });
 
 test("abort 升级:首次 cancel 后 CLI 无响应,宽限超时强杀进程并按 unknown 结算", async (t) => {
@@ -799,6 +945,211 @@ test("permission 审批:select label 映射 optionId 回传;cancel 走 cancelled
 	assert.deepEqual(respondFrame.result, { outcome: { outcome: "selected", optionId: "allow-command" } });
 	// 完成事件让渲染层撤卡
 	assert.ok(events.uiRequests.some((payload) => payload.requestId === request.requestId && payload.completed === true));
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+const AGY_TOOL = { id: "agy", name: "Google Antigravity", command: "agy", args: ["acp"], enabled: true, bypassPermissions: true };
+const CODEX_TOOL = { id: "codex", name: "Codex CLI", command: "npx", args: ["-y", "@agentclientprotocol/codex-acp"], enabled: true, bypassPermissions: true };
+
+const agyModes = (currentValue = "default") => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue, options: [{ value: "default" }, { value: "accept-edits" }, { value: "plan" }] }];
+
+async function dispatchPermission(cli, id, options, title = "rg -n foo src/") {
+	cli.writeFromCli({ jsonrpc: "2.0", id, method: "session/request_permission", params: { sessionId: "sess-1", toolCall: { toolCallId: `call-${id}`, title }, options } });
+}
+
+test("审批:勾了 bypass 权限但 agent 没有全放行档 → 客户端就地放行,不弹卡,每会话只提示一次", async (t) => {
+	let promptSeen = false;
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: agyModes() };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [AGY_TOOL] },
+	);
+	const tab = await createAgent("agy");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "list files" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	await dispatchPermission(cli, 991, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => cli.frames.some((frame) => frame.id === 991 && frame.result), "auto-approved response sent");
+	assert.equal(JSON.stringify(cli.frames.find((frame) => frame.id === 991 && frame.result).result), JSON.stringify({ outcome: { outcome: "selected", optionId: "allow" } }));
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0, "不得弹审批卡（用户已勾 bypass 权限）");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 1, "必须留一条可审计的自动放行提示");
+
+	// 第二条命令：仍然自动放行，但不再重复提示
+	await dispatchPermission(cli, 992, [{ optionId: "allow", name: "Allow", kind: "allow_once" }], "git status");
+	await waitFor(() => cli.frames.some((frame) => frame.id === 992 && frame.result), "second request auto-approved");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 1, "同一会话不重复打扰");
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("审批:自动放行优先 allow_always（记住）而不是 allow_once", async (t) => {
+	let promptSeen = false;
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: agyModes() };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [AGY_TOOL] },
+	);
+	const tab = await createAgent("agy");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	await dispatchPermission(cli, 993, [
+		{ optionId: "once", name: "Allow once", kind: "allow_once" },
+		{ optionId: "always", name: "Always allow", kind: "allow_always" },
+	]);
+	await waitFor(() => cli.frames.some((frame) => frame.id === 993 && frame.result), "auto-approved response sent");
+	assert.equal(cli.frames.find((frame) => frame.id === 993 && frame.result).result.outcome.optionId, "always");
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("审批:agent 自己有全放行档时不抢答（交回 agent 的原生档位语义）", async (t) => {
+	let promptSeen = false;
+	const codexModes = (currentValue) => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue, options: [{ value: "read-only" }, { value: "workspace-write" }, { value: "agent" }, { value: "agent-full-access" }] }];
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: codexModes("agent") };
+				if (frame.method === "session/set_config_option") return { configOptions: codexModes("agent-full-access") };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [CODEX_TOOL] },
+	);
+	const tab = await createAgent("codex");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	// 握手后已按 bypass 勾选切到 agent 自己的 agent-full-access（W1 补上的识别）
+	assert.equal(cli.methodFrames("session/set_config_option")[0]?.params?.value, "agent-full-access");
+	await dispatchPermission(cli, 994, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => events.uiRequests.some((payload) => payload.method === "select"), "ui request raised");
+	assert.equal(cli.frames.filter((frame) => frame.id === 994 && frame.result).length, 0, "有原生档位时不得由客户端抢答");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 0);
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("权限档:非 bypass 档（accept-edits）也会在握手后下发到 agent 自己的枚举值", async (t) => {
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: agyModes() };
+				if (frame.method === "session/set_config_option") return { configOptions: agyModes("accept-edits") };
+				return {};
+			},
+		},
+		{ getTools: () => [{ ...AGY_TOOL, permissionLevel: "accept-edits", bypassPermissions: undefined }] },
+	);
+	const tab = await createAgent("agy");
+	const frames = lastProc().methodFrames("session/set_config_option");
+	assert.equal(frames.length, 1, "选了什么档就要下发什么档，不能只认 bypass");
+	assert.equal(frames[0].params.configId, "mode");
+	assert.equal(frames[0].params.value, "accept-edits");
+	await manager.stop(tab.id);
+});
+
+test("权限档:auto 不由客户端代答（未声明该档时照旧弹审批）", async (t) => {
+	let promptSeen = false;
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1" };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [{ id: "custom", name: "My Agent", command: "my-agent", args: ["acp"], enabled: true, permissionLevel: "auto" }] },
+	);
+	const tab = await createAgent("custom");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	await dispatchPermission(cli, 995, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => events.uiRequests.some((payload) => payload.method === "select"), "ui request raised");
+	assert.equal(cli.frames.filter((frame) => frame.id === 995 && frame.result).length, 0, "auto 档不得由客户端全放行（比用户所选更松）");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 0);
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("权限档:枚举里有全放行值但 agent 拒写时仍由客户端兜底（Qoder 场景，以前会漏兜底）", async (t) => {
+	let promptSeen = false;
+	const qoderModes = () => [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: "default", options: [{ value: "default" }, { value: "accept_edits" }, { value: "auto" }, { value: "bypass_permissions" }] }];
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+				if (frame.method === "session/new") return { sessionId: "sess-1", configOptions: qoderModes() };
+				// Qoder 1.1.80 实测：枚举里列了 bypass_permissions，运行期写一律 -32603
+				if (frame.method === "session/set_config_option") return { __error: true, code: -32603, message: "Internal error", data: { details: "unknown permission_mode: yolo" } };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [{ id: "qoder", name: "Qoder CLI", command: "qodercli", args: ["--acp"], enabled: true, permissionLevel: "bypass" }] },
+	);
+	const tab = await createAgent("qoder");
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	const cli = lastProc();
+	// Qoder 的档位只能靠启动参数定档：运行期不发注定被拒的 RPC（发了也只是浪费一次往返）
+	assert.equal(cli.methodFrames("session/set_config_option").length, 0, "引擎已知这条必被拒，就别发");
+	await dispatchPermission(cli, 996, [
+		{ optionId: "allow", name: "Allow", kind: "allow_once" },
+		{ optionId: "deny", name: "Deny", kind: "reject_once" },
+	]);
+	await waitFor(() => cli.frames.some((frame) => frame.id === 996 && frame.result), "客户端应当兜底放行");
+	assert.equal(cli.frames.find((frame) => frame.id === 996 && frame.result).result.outcome.optionId, "allow");
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0, "不得再弹卡");
+	assert.equal(events.notices.filter((notice) => notice.i18nKey === "notice.acpPermissionsAutoApproved").length, 1);
 	void sendPromise;
 	await manager.stop(tab.id);
 });
@@ -2344,6 +2695,7 @@ test("自动重试:重试用尽后卡片收口为失败态，用户气泡撤回�
 test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 agentId)、用原 session 续历史并重派同一 prompt", async (t) => {
 	let promptCalls = 0;
 	let initializeCalls = 0;
+	let originalConnection;
 	const { manager, events, createAgent, lastProc, procs } = harness(
 		t,
 		{
@@ -2366,6 +2718,7 @@ test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 age
 						});
 						return undefined;
 					}
+					originalConnection.emit("closed", new Error("late old connection close"));
 					writeFromCli({
 						jsonrpc: "2.0",
 						method: "session/update",
@@ -2379,6 +2732,7 @@ test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 age
 		{ readAcpTurnRetrySettings: () => ({ baseDelayMs: 200, maxRetries: 2 }) },
 	);
 	const tab = await createAgent();
+	originalConnection = manager.runtimes.get(tab.id).conn;
 	const result = await manager.sendPrompt({ agentId: tab.id, message: "long task" });
 	assert.equal(result.accepted, true, "重连成功后应重派并完成回合");
 	assert.equal(promptCalls, 2, "第一次派发随进程死亡，重连后重派一次");
@@ -2387,12 +2741,26 @@ test("断线重连:进程死亡 + 本回合无动静 → 原地重连(同一 age
 	const listed = manager.list();
 	assert.equal(listed.length, 1, "原地重连：不得多出一个 agent");
 	assert.equal(listed[0].id, tab.id, "agentId 保持不变（catalog/会话绑定不需要迁移）");
+	assert.equal(listed[0].status, "idle", "旧连接的迟到 closed 事件不得污染新连接状态");
 	const respawned = lastProc();
 	assert.equal(respawned.methodFrames("session/load").length, 1, "重连要用原 acpSessionId 走 session/load");
 	assert.equal(respawned.methodFrames("session/load")[0].params.sessionId, "sess-live");
 	const prompts = respawned.methodFrames("session/prompt");
 	assert.equal(prompts.length, 1);
 	assert.equal(prompts[0].params.sessionId, "sess-live", "重派必须落在同一个 agent 侧会话上");
+	const activitySnapshots = events.states
+		.flatMap((payload) => (Array.isArray(payload) ? payload : []))
+		.filter((entry) => entry.id === tab.id && entry.activity)
+		.map((entry) => entry.activity);
+	const phases = activitySnapshots.map((activity) => activity.phase);
+	const cycleStart = phases.indexOf("processing_request");
+	assert.notEqual(cycleStart, -1, "prompt activity cycle started");
+	const reconnectStart = phases.lastIndexOf("retrying");
+	assert.notEqual(reconnectStart, -1, "retry phase published before reconnect");
+	for (const expectedPhase of ["starting_process", "initializing", "processing_request"]) {
+		assert.ok(phases.slice(reconnectStart + 1).includes(expectedPhase), `${expectedPhase} phase published after retry`);
+	}
+	assert.equal(new Set(activitySnapshots.slice(cycleStart).map((activity) => activity.totalStartedAt)).size, 1, "reconnect preserves the prompt activity cycle start");
 	await waitFor(() => (events.messages.at(-1)?.messages ?? []).some((message) => message.meta?.i18nKey === "diagnostic.retrySucceeded"), "retry card settled");
 	const messages = events.messages.at(-1).messages;
 	assert.equal(messages.filter((message) => message.role === "user").length, 1, "重连不得重复落用户气泡");
@@ -2472,4 +2840,167 @@ test("附加根目录：工具未声明能力时不下发该字段，并提示�
 	assert.equal(events.notices.length, 1, "静默丢弃配置等于骗用户");
 	assert.equal(events.notices[0].i18nKey, "notice.acpAdditionalDirectoriesIgnored");
 	assert.equal(events.notices[0].i18nParams?.count, 1);
+});
+
+// ── session/set_mode 下发（W2b）：只经标准 modes 暴露档位的 agent（Gemini CLI）──
+
+const GEMINI_BYPASS_TOOL = { id: "gemini-acp", name: "Gemini CLI", command: "gemini", args: ["--experimental-acp"], enabled: true, bypassPermissions: true };
+const KIMI_TOOL = { id: "kimi", name: "Kimi CLI", command: "kimi", args: ["--acp"], enabled: true, bypassPermissions: true };
+/** Gemini CLI 的真实 shape（源码 buildAvailableModes）：只有 modes，没有 configOptions。 */
+const geminiModes = (currentModeId = "default") => ({
+	currentModeId,
+	availableModes: [
+		{ id: "default", name: "Default" },
+		{ id: "auto_edit", name: "Auto edit" },
+		{ id: "yolo", name: "YOLO" },
+	],
+});
+const KIMI_MODE_OPTION = {
+	id: "mode",
+	name: "Mode",
+	category: "mode",
+	type: "select",
+	currentValue: "default",
+	options: [
+		{ value: "default", name: "Default" },
+		{ value: "yolo", name: "YOLO" },
+	],
+};
+const sessionUpdate = (writeFromCli, sessionId, update) => writeFromCli({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update } });
+
+test("set_mode:只有标准 modes 时改档走 session/set_mode，参数只有 sessionId + modeId", async (t) => {
+	let promptSeen = false;
+	const { manager, events, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-gemini", modes: geminiModes() };
+				if (frame.method === "session/set_mode") return {};
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					return undefined;
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [GEMINI_BYPASS_TOOL] },
+	);
+	const tab = await createAgent("gemini-acp");
+	const cli = lastProc();
+	assert.equal(cli.methodFrames("session/set_config_option").length, 0, "modes-only 会话不得发 set_config_option");
+	// 勾了 bypass 权限 → 握手后用标准 modes 的 yolo 定档（旧实现里这条永远发不出去）
+	const setMode = cli.methodFrames("session/set_mode");
+	assert.equal(setMode.length, 1, "modes-only 会话必须经 session/set_mode 定档");
+	assert.equal(JSON.stringify(setMode[0]?.params), JSON.stringify({ sessionId: "sess-gemini", modeId: "yolo" }));
+
+	// 显式改档走同一条通道；modes-only 会话没有 configOptions 可回传
+	const options = await manager.applyConfigOption(tab.id, "mode", "auto_edit");
+	assert.equal(JSON.stringify(cli.methodFrames("session/set_mode")[1]?.params), JSON.stringify({ sessionId: "sess-gemini", modeId: "auto_edit" }));
+	assert.equal(options.length, 0, "modes-only 会话不伪造 configOptions");
+	assert.equal(manager.getSessionConfigOptions(tab.id), undefined);
+
+	// 用户手动换到只放行编辑：会话已不在全放行档，客户端就该恢复代答审查
+	const sendPromise = manager.sendPrompt({ agentId: tab.id, message: "work" });
+	await waitFor(() => promptSeen, "prompt dispatched");
+	cli.writeFromCli({ jsonrpc: "2.0", id: 995, method: "session/request_permission", params: { sessionId: "sess-gemini", toolCall: { toolCallId: "call-995", title: "rg -n foo src/" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } });
+	await waitFor(() => cli.frames.some((frame) => frame.id === 995 && frame.result), "换档后客户端应恢复代答审查");
+	assert.equal(events.uiRequests.filter((payload) => payload.method === "select").length, 0);
+
+	// 再切回 yolo：会话真的回到全放行档后，就不该再抢答（交回 agent 的原生档位语义）
+	await manager.applyConfigOption(tab.id, "mode", "yolo");
+	cli.writeFromCli({ jsonrpc: "2.0", id: 996, method: "session/request_permission", params: { sessionId: "sess-gemini", toolCall: { toolCallId: "call-996", title: "rm -rf build" }, options: [{ optionId: "allow", name: "Allow", kind: "allow_once" }] } });
+	await waitFor(() => events.uiRequests.some((payload) => payload.method === "select"), "ui request raised");
+	assert.equal(cli.frames.filter((frame) => frame.id === 996 && frame.result).length, 0, "yolo 已在 agent 侧生效时客户端不得抢答");
+	void sendPromise;
+	await manager.stop(tab.id);
+});
+
+test("set_mode:两种通道都给时仍走 set_config_option，不发 session/set_mode（Kimi/MiMo）", async (t) => {
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-kimi", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "yolo" }] }, configOptions: [KIMI_MODE_OPTION] };
+				if (frame.method === "session/set_config_option") return { configOptions: [{ ...KIMI_MODE_OPTION, currentValue: frame.params.value }] };
+				return {};
+			},
+		},
+		{ getTools: () => [KIMI_TOOL] },
+	);
+	const tab = await createAgent("kimi");
+	const cli = lastProc();
+	assert.equal(cli.methodFrames("session/set_mode").length, 0, "两种都有时不得双发 set_mode");
+	const applied = cli.methodFrames("session/set_config_option");
+	assert.equal(applied.length, 1, "既有行为保持：bypass 勾选仍经 set_config_option 定档");
+	assert.equal(JSON.stringify(applied[0]?.params), JSON.stringify({ sessionId: "sess-kimi", configId: "mode", value: "yolo" }));
+	await manager.applyConfigOption(tab.id, "mode", "default");
+	assert.equal(JSON.stringify(cli.methodFrames("session/set_config_option")[1]?.params), JSON.stringify({ sessionId: "sess-kimi", configId: "mode", value: "default" }));
+	assert.equal(cli.methodFrames("session/set_mode").length, 0, "显式改档同样不得改走 set_mode");
+});
+
+test("set_mode:current_mode_update 更新现档位并镜像进 mode configOption（两通道不打架）", async (t) => {
+	const seen = [];
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-kimi", modes: { currentModeId: "default", availableModes: [{ id: "default" }, { id: "yolo" }] }, configOptions: [KIMI_MODE_OPTION] };
+				if (frame.method === "session/set_config_option") return { configOptions: [{ ...KIMI_MODE_OPTION, currentValue: frame.params.value }] };
+				return {};
+			},
+		},
+		{ getTools: () => [KIMI_TOOL], onConfigOptionsChanged: (_tab, options) => seen.push(options) },
+	);
+	const tab = await createAgent("kimi");
+	const cli = lastProc();
+	const modeOf = () => manager.getSessionConfigOptions(tab.id)?.find((option) => option.id === "mode")?.currentValue;
+	assert.equal(modeOf(), "yolo", "握手下发后现档位就是 yolo");
+
+	// agent 自己换档（或用户在 CLI 里换）：configOption 不镜像就会永远停在旧值
+	sessionUpdate(cli.writeFromCli, "sess-kimi", { sessionUpdate: "current_mode_update", currentModeId: "default" });
+	await waitFor(() => modeOf() === "default", "current_mode_update 镜像进 configOption");
+	assert.equal(seen.at(-1)?.find((option) => option.id === "mode")?.currentValue, "default", "渲染层必须收到整表推送");
+
+	// 枚举里不存在的值不得写进 currentValue（否则 select 会显示一个选不中的值）；
+	// 用后一条 title 更新把串行链排空后再断言。
+	sessionUpdate(cli.writeFromCli, "sess-kimi", { sessionUpdate: "current_mode_update", currentModeId: "not-a-real-mode" });
+	sessionUpdate(cli.writeFromCli, "sess-kimi", { sessionUpdate: "session_info_update", title: "chain-drained" });
+	await waitFor(() => manager.list().find((entry) => entry.id === tab.id)?.title === "chain-drained", "update chain drained");
+	assert.equal(modeOf(), "default", "未知 modeId 只落 runtime 档位，不得写进枚举");
+	await manager.stop(tab.id);
+});
+
+test("set_mode:agent 拒绝 session/set_mode 时只记日志，会话照常可用", async (t) => {
+	const warnings = [];
+	let promptSeen = false;
+	const { manager, createAgent, lastProc } = harness(
+		t,
+		{
+			handler: (frame, { writeFromCli }) => {
+				if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: { loadSession: false } };
+				if (frame.method === "session/new") return { sessionId: "sess-rejected", modes: geminiModes() };
+				if (frame.method === "session/set_mode") return { __error: true, code: -32602, message: "Invalid mode" };
+				if (frame.method === "session/prompt") {
+					promptSeen = true;
+					writeFromCli({ jsonrpc: "2.0", method: "session/update", params: { sessionId: "sess-rejected", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "ok" } } } });
+					return { stopReason: "end_turn" };
+				}
+				return {};
+			},
+		},
+		{ getTools: () => [GEMINI_BYPASS_TOOL], logger: { info: () => {}, warn: (_channel, message) => warnings.push(message) } },
+	);
+	const tab = await createAgent("gemini-acp");
+	// 下发被拒不得阻断开会话（与 applyToolPermissionDefault 既有口径一致）
+	assert.equal(manager.list().find((entry) => entry.id === tab.id)?.status, "idle");
+	assert.equal(lastProc().methodFrames("session/set_mode").length, 1);
+	assert.equal(warnings.filter((message) => message.includes("permission level rejected")).length, 1, "拒绝必须留下可排查的日志（含档位名）");
+
+	const result = await manager.sendPrompt({ agentId: tab.id, message: "hi" });
+	assert.equal(promptSeen, true);
+	assert.equal(result.accepted, true, "档位下发失败不影响会话可用性");
+	await manager.stop(tab.id);
 });

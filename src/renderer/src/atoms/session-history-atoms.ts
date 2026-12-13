@@ -93,22 +93,20 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 	if (input.page.nextAfterEntryId === input.afterEntryId) return false;
 	const base = history?.messages ?? current.messages;
 	const seen = new Set(base.map(messageEntryKey));
-	const merged = [
-		...base,
-		...input.page.messages.filter((message) => {
-			const key = messageEntryKey(message);
-			if (seen.has(key)) return false;
-			seen.add(key);
-			return true;
-		}),
-	];
+	const freshMessages = input.page.messages.filter((message) => {
+		const key = messageEntryKey(message);
+		if (seen.has(key)) return false;
+		seen.add(key);
+		return true;
+	});
+	const nextPage = boundHistoryWindow(freshMessages, input.page, "older");
 	const bounded = boundHistoryWindow(
-		merged,
-		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: input.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
+		[...base, ...nextPage.messages],
+		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: nextPage.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
 		"newer",
 	);
 	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
-	const joined = Boolean(history && input.page.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
+	const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
 	const updatedHistory = history
 		? { messages: bounded.messages.filter((message) => !joined || !runtimeKeys.has(messageEntryKey(message))), nextBefore: bounded.page.nextBefore, nextBeforeEntryId: bounded.page.nextBeforeEntryId, nextAfterEntryId: joined ? undefined : bounded.page.nextAfterEntryId, version: bounded.page.indexVersion }
 		: undefined;

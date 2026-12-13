@@ -52,6 +52,9 @@ export const MAX_ACP_LINE_BYTES = MAX_NDJSON_LINE_BYTES;
 
 const JSON_RPC_INTERNAL_ERROR = -32603;
 
+/** Session operations consumed by the manager; native protocols can normalize into this port. */
+export type AcpSessionConnection = Pick<EventEmitter, "on"> & Pick<AcpConnection, "handleRequest" | "handleRequestDisappear" | "request" | "notify" | "respond" | "respondError" | "close" | "finish" | "isClosed">;
+
 /**
  * ACP stdio transport：NDJSON 上的 JSON-RPC 2.0 双向连接。
  *
@@ -85,6 +88,7 @@ export class AcpConnection extends EventEmitter {
 	constructor(
 		private readonly stdin: NodeJS.WritableStream,
 		stdout: NodeJS.ReadableStream,
+		private readonly options: { omitJsonRpcVersion?: boolean } = {},
 	) {
 		super();
 		// 断管是连接终态，立即结算请求；不能让用户再等完整的 prompt 超时。
@@ -185,9 +189,12 @@ export class AcpConnection extends EventEmitter {
 
 	private write(payload: Record<string, unknown>): void {
 		if (this.closed) return;
-		this.emit("log", { direction: "send", data: payload });
+		// Codex app-server uses the same bidirectional framing but omits this envelope field.
+		const { jsonrpc: _version, ...withoutVersion } = payload;
+		const wirePayload = this.options.omitJsonRpcVersion ? withoutVersion : payload;
+		this.emit("log", { direction: "send", data: wirePayload });
 		try {
-			this.stdin.write(`${JSON.stringify(payload)}\n`);
+			this.stdin.write(`${JSON.stringify(wirePayload)}\n`);
 		} catch (error) {
 			this.close(error instanceof Error ? error : new Error(String(error)));
 		}
@@ -248,7 +255,7 @@ export class AcpConnection extends EventEmitter {
 		}
 		this.emit("log", { direction: "recv", data: message });
 
-		if (!message || typeof message !== "object" || !("jsonrpc" in message)) return;
+		if (!message || typeof message !== "object" || (!this.options.omitJsonRpcVersion && !("jsonrpc" in message))) return;
 
 		// 响应（有 id 无 method）：结算 pending。
 		if (!("method" in message)) {

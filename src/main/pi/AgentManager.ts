@@ -38,6 +38,7 @@ import type {
 } from "../../shared/types";
 import { agentEventTags, ipcChannels } from "../../shared/ipc";
 import { isLocalProject, isRemoteProject } from "../../shared/projectLocation";
+import { AgentActivityRuntime } from "./agentActivityRuntime";
 import { collectSessionFileChanges } from "../../shared/fileChanges";
 import { COMPACT_CANCELLED_BY_OWNER, COMPACT_CANCELLED_BY_USER_ABORT, COMPACT_HOOK_REJECT_MAX_MS, COMPACT_OBSERVATION_MAX_AGE_MS, COMPACT_USER_ABORT_WINDOW_MS } from "../../shared/compactFeedback";
 import { SessionLocatorRouter } from "../sessions/SessionLocatorRouter";
@@ -70,7 +71,6 @@ import { getModelTraceServer } from "./modelTrace/ModelTraceServer";
 import { StandbyAgentPool, STANDBY_TTL_MS } from "./StandbyAgentPool";
 import { computeStandbyFingerprint } from "./standbyFingerprint";
 import { STANDBY_CLAIM_WAIT_MS, StandbyWarmupTracker } from "./standbyWarmup";
-import type { ModelTraceInput } from "../../shared/types/modelTrace";
 import { describeExtensionFallbackSkip, formatExtensionFallbackDebug, resolveDisabledExtensionsCopy, resolveDisabledExtensionsReason, shouldRetryWithoutExtensions } from "./extensionStartupFallback";
 import type { DisabledExtensionsReason } from "./extensionStartupFallback";
 import { StartupDiagnosticsQueue } from "./startupDiagnosticsQueue";
@@ -135,7 +135,6 @@ import type { SettingsStore } from "../settings/SettingsStore";
 import type { SecurityStore } from "../security/SecurityStore";
 import type { ConfigManager } from "../config/ConfigManager";
 import type { RpcLogger } from "../logging/RpcLogger";
-import { buildModelTraceLogEntry } from "../logging/ModelTrace";
 import type { RpcLogEntry } from "../../shared/types/rpcLog";
 import type { AppLogger } from "../logging/AppLogger";
 import { toWindowsHostPath, toWslLinuxPath, type WslEnvironment } from "../wsl/WslPaths";
@@ -185,6 +184,7 @@ export class AgentManager {
 	/** pi 后端支持全部可选能力。 */
 	readonly capabilities: ReadonlySet<AgentGatewayCapability> = new Set(["compact", "fork", "getForkMessages", "editMessage", "deleteMessage", "getCommands", "reloadResources", "exportHtml"]);
 	private readonly agents = new Map<string, AgentRuntime>();
+	private readonly activityRuntime: AgentActivityRuntime;
 	private readonly messages = new Map<string, ChatMessage[]>();
 	/** 当前正在流式更新文本的 agent（message_start/text_delta/thinking_delta 置位，
 	 *  message_end/done/error/agent_end/agent_settled/abort 清除）。
@@ -552,6 +552,15 @@ export class AgentManager {
 		 */
 		private readonly listThirdPartyMcpExtensions?: () => Promise<import("../../shared/mcpThirdParty").ThirdPartyMcpExtension[]>,
 	) {
+		this.activityRuntime = new AgentActivityRuntime({
+			agents: this.agents,
+			isAgentStreamSealed: (agentId) => this.isAgentStreamSealed(agentId),
+			emitState: () => this.emitState(),
+			rpcLiveTap: this.rpcLiveTap,
+			rpcLogger: this.rpcLogger,
+			appLogger: this.appLogger,
+			getLinkedSessionsHost: () => this.linkedSessionsHost,
+		});
 		// 「最近一次回复指标」的供应商/模型：结算（message_end）在流式热路径上不能等 get_state RPC，
 		// 只读最近一次完整快照；快照缺失（刚启动/尚未轮询）时 settle 退回 assistant 消息自带的 model。
 		this.messagePerf.bindRuntimeModelSource((agentId) => this.lastRuntimeStateByAgent.get(agentId));
@@ -565,6 +574,11 @@ export class AgentManager {
 			// 这一路作为 ACP 的对照基线。
 			emitMessageFlush: (payload) => emitAgentMessageMeasured("pi", payload.agentId, payload, (measured) => this.emit(agentEventTags.agentsMessage, measured)),
 			emitStreamingStatePatch: (agentId) => this.emitStreamingStatePatch(agentId),
+			// 游标越界：只记录不修正（修正已在 batcher 内），供下次从日志确认
+			// 「状态在跑但会话流不加载」是否走的就是这条路径。
+			reportStaleWindowCursor: (agentId, windowStart, length) => {
+				void this.appLogger?.warn("agent", "Stale display window cursor; recomputing", { agentId, windowStart, length });
+			},
 		});
 		// 启动期诊断队列（Wave 4A）：宿主回调只暴露时间线写入/toast/设置读取/warn 日志。
 		this.startupDiagnostics = new StartupDiagnosticsQueue({
@@ -797,6 +811,8 @@ export class AgentManager {
 			addMessage: (agentId, role, text, meta, images) => this.addMessage(agentId, role, text, meta, images),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),
 			executeBashCommand: (agentId, command, excludeFromContext) => this.executeBashCommand(agentId, command, excludeFromContext),
+			advanceActivity: (agentId, phase, startNewCycle) => this.advanceActivity(agentId, phase, startNewCycle),
+			clearActivity: (agentId) => this.clearActivity(agentId),
 			emitState: () => this.emitState(),
 		});
 
@@ -962,65 +978,14 @@ export class AgentManager {
 	 * pi 与 PiDeck 都照常（fail-safe）。
 	 */
 	private registerModelTraceSession(agentId: string): Record<string, string> | undefined {
-		try {
-			const server = getModelTraceServer();
-			if (!server.ready) return undefined;
-			const { url, token } = server.registerAgent(agentId, (trace) => this.handleModelTrace(agentId, trace));
-			return { PIDECK_MODEL_TRACE_URL: url, PIDECK_MODEL_TRACE_TOKEN: token };
-		} catch (error) {
-			void this.appLogger?.warn("agent", "Model trace session registration failed; tracing stays idle", {
-				agentId,
-				error: error instanceof Error ? error.message : String(error),
-			});
-			return undefined;
-		}
-	}
-
-	/**
-	 * 处理 pi 推来的一条模型请求快照（pi-deck-model-trace）。
-	 *
-	 * 与 RPC 日志**同一开关**：未开启记录的 agent 直接丢弃（不落盘、不广播）。
-	 * 完整请求体写 model-traces 目录并在时间线里只留紧凑条目 —— 上百 KB 的
-	 * 请求体进环形缓冲/IPC 批次会把主进程与渲染层都拖垮。
-	 */
-	private handleModelTrace(agentId: string, trace: ModelTraceInput): void {
-		try {
-			if (!this.rpcLiveTap.isLogging(agentId)) return;
-			const entry = buildModelTraceLogEntry(agentId, trace);
-			// 请求体只在 request 快照里；response 只有状态码与耗时（紧凑条目已含）
-			if (trace.kind === "request") {
-				void this.rpcLogger?.writeModelTrace(agentId, trace).catch((error) => {
-					void this.appLogger?.warn("agent", "Model trace write failed", {
-						agentId,
-						traceId: trace.traceId,
-						error: error instanceof Error ? error.message : String(error),
-					});
-				});
-			}
-			this.rpcLiveTap.enqueue(this.rpcLogger?.push(entry) ?? entry);
-		} catch (error) {
-			// 日志功能任何故障都不影响会话
-			void this.appLogger?.warn("agent", "model-trace handler failed", {
-				agentId,
-				error: error instanceof Error ? error.message : String(error),
-			});
-		}
+		return this.activityRuntime.registerModelTraceSession(agentId);
 	}
 
 	/**
 	 * 注销某 agent 的快照会话（agent 停止 / 会话删除时调用）。
 	 */
 	unregisterModelTraceSession(agentId: string): void {
-		try {
-			getModelTraceServer().unregisterAgent(agentId);
-		} catch {
-			// 注销失败无副作用（token 会随端点关闭一起清掉）
-		}
-		try {
-			this.linkedSessionsHost?.unregisterAgent(agentId);
-		} catch {
-			// 同上
-		}
+		this.activityRuntime.unregisterModelTraceSession(agentId);
 	}
 
 	/** 关联会话端点（例外九）；index.ts 在端点就绪后注入，缺省时不给 pi 注入 env。 */
@@ -1135,6 +1100,7 @@ export class AgentManager {
 		state: RpcResponse;
 	}> {
 		const runtime = this.agents.get(agentId);
+		this.activityRuntime.startProcess(agentId);
 		const existing = runtime?.process;
 		// 只复用 createUnlocked 预置、从未 start 的占位进程（diagnostics 仍为 null）。
 		// 已退出的旧进程不能复用：再 attach 会叠监听，reattach 必须换新实例。
@@ -1163,6 +1129,7 @@ export class AgentManager {
 			onExit: options.onExit,
 		});
 		const client = await process.start(options.sessionPath, options.trustOverride, options.noSession);
+		this.advanceActivity(agentId, "initializing");
 		void this.appLogger?.info("agent", "Agent get_state request start", {
 			agentId,
 			timeoutMs: this.startupHandshakeTimeoutMs,
@@ -1171,6 +1138,7 @@ export class AgentManager {
 		// 否则「进程活着但不就绪」要静默等满 10 分钟才报错（见 startupHandshakeTimeoutMs）。
 		// 真正的启动失败（spawn 失败 / 进程 exit）由 PiProcess 立即终结 client，毫秒级返回，不等超时。
 		const state = await client.request({ type: "get_state" }, this.startupHandshakeTimeoutMs);
+		if (this.agents.get(agentId)?.process === process) this.clearActivity(agentId);
 		return { client, process, state };
 	}
 
@@ -2057,6 +2025,7 @@ export class AgentManager {
 		// 封印当前 stream generation：比 recentlyAborted 更硬，不依赖 activeAssistantMessageIds 例外条件，
 		// 残留 thinking/text/tool 事件在 abort settled 前一律丢弃。
 		this.sealAgentStream(agentId);
+		this.clearActivity(agentId);
 		this.messagePerf.discardInFlight(agentId);
 		this.scheduleAbortSettledFallback(agentId);
 
@@ -2566,6 +2535,7 @@ export class AgentManager {
 	 * （stop 后由退出处理器消费删除）、pendingTrustRequests（启动流程 await 中，删键会挂死 create）。
 	 */
 	private clearAgentState(agentId: string) {
+		this.clearActivity(agentId);
 		// 双通道缓冲/基准/思考段随生命周期整体清理（stop/restart/closed 等非 done 终止路径，防键残留慢泄漏）
 		this.liveStream.clearAll(agentId);
 		// 工具边沿去抖在途定时器随生命周期取消（迟到触发会打到已清空的 runtime，虽然
@@ -3486,6 +3456,7 @@ export class AgentManager {
 				this.rewindCheckpoints.pruneOldSessionsFor(this.rewindHostRoot(runtime.tab.cwd, runtime.tab.wslDistro), runtime.tab.sessionId);
 			}
 			runtime.tab.status = "running";
+			this.advanceActivity(agentId, "processing_request");
 			this.activeAssistantMessageIds.delete(agentId);
 			this.toolMessageIds.delete(agentId);
 			this.activeToolCallsByAgent.delete(agentId);
@@ -3507,6 +3478,7 @@ export class AgentManager {
 		}
 
 		if (typed.type === "turn_start" && runtime && !this.isAgentStreamSealed(agentId)) {
+			this.advanceActivity(agentId, "processing_request");
 			// Pi 在工具执行后、准备下一次模型调用前发 turn_start；message_start
 			// 可能等到 provider 首个事件才到，无法覆盖工具续答的首 token 等待。
 			this.messagePerf.ensureTimer(agentId);
@@ -3530,6 +3502,7 @@ export class AgentManager {
 			if (!runtime || this.isAgentStreamSealed(agentId)) {
 				return;
 			}
+			this.advanceActivity(agentId, "waiting_output");
 			this.beginAssistantMessage(agentId);
 			this.streamingAgents.add(agentId);
 			// 性能计时起表（幂等：message_update start 先到则不重置）。
@@ -3543,22 +3516,35 @@ export class AgentManager {
 		}
 
 		if (typed.type === "auto_retry_start") {
+			// 停止/本轮结算后的迟到重试事件不能再创建状态卡或复活活动阶段。
+			if (!runtime || runtime.tab.status !== "running" || this.recentlyAborted.has(agentId) || this.isAgentStreamSealed(agentId)) return;
 			this.upsertRetryStatusMessage(agentId, typed, "running");
-			// 用户已主动中止时不重新激活 running 状态，避免 abort 后 auto-retry 事件误覆盖 state
-			if (runtime && !this.recentlyAborted.has(agentId)) {
-				// pi 在等待指数退避期间可能短暂结束一轮 agent run；桌面端保持 running，
-				// 让用户明确知道当前不是最终失败，而是在等待下一次自动重试。
-				runtime.tab.status = "running";
-				this.emitState();
-			}
+			// pi 在等待指数退避期间可能短暂结束一轮 agent run；桌面端保持 running，
+			// 让用户明确知道当前不是最终失败，而是在等待下一次自动重试。
+			runtime.tab.status = "running";
+			this.advanceActivity(agentId, "retrying");
+			this.emitState();
 		}
 
 		if (typed.type === "auto_retry_end") {
+			// stop/settled 之后到达的事件不是当前请求的结果，尤其不能把新请求标成失败。
+			if (!runtime || runtime.tab.status !== "running" || this.recentlyAborted.has(agentId) || this.isAgentStreamSealed(agentId)) return;
+			// 失败结束可能在最后一次尝试已经进入 waiting_response 后才到；用仍在运行的卡片与
+			// attempt 配对，而不是要求 activity.phase 仍是 retrying。后续周期的迟到结束会被拒绝。
+			const activeRetryId = this.activeRetryStatusMessageId(agentId);
+			const activeRetry = activeRetryId && (this.messages.get(agentId) ?? []).find((message) => message.id === activeRetryId);
+			if (!activeRetry) return;
+			const reportedAttempt = typeof typed.attempt === "number" ? typed.attempt : undefined;
+			const activeAttempt = typeof activeRetry.meta?.attempt === "number" ? activeRetry.meta.attempt : undefined;
+			if (reportedAttempt !== undefined && activeAttempt !== undefined && reportedAttempt !== activeAttempt) return;
+			// retry_end 可能晚于新尝试的首字；只收口仍处于退避的阶段。
+			if (typed.success && runtime.tab.activity?.phase === "retrying") this.advanceActivity(agentId, "processing_request");
 			this.upsertRetryStatusMessage(agentId, typed, typed.success ? "success" : "error");
 			// 自动重试最终失败：如果用户没有主动中止，则保持 agent 的 error 状态
 			// 不被后续 agent_settled 覆盖，确保侧边栏状态显示失败标记。
 			if (!typed.success && runtime && !this.recentlyAborted.has(agentId)) {
 				runtime.tab.status = "error";
+				this.clearActivity(agentId);
 				const reason = typed.finalError ?? typed.errorMessage ?? "API 请求失败";
 				this.addMessage(agentId, "error", `请求失败：${String(reason)}`);
 				// 自动重试最终失败：原因只写会话气泡无法离线排查，这里同步留痕 applog。
@@ -3576,6 +3562,8 @@ export class AgentManager {
 		// 自动/手动压缩事件（pi 在自动或手动压缩完成后会发出这些事件），
 		// 用于记录压缩耗时和结果，便于排查压缩性能问题。
 		if (typed.type === "compaction_start") {
+			// agent_settled 后的迟到自动压缩不能复活 idle 状态；手动 compact() 已先占位，仍允许启动。
+			if (!runtime || this.recentlyAborted.has(agentId) || (runtime.tab.status !== "running" && !this.compactingAgents.has(agentId))) return;
 			this.rpcCompactingAgents.add(agentId);
 			// 记开始时间：结束后算耗时，用于判定「钩子在总结前拒绝」（见
 			// resolveCompactCancelMessage）。start 可能连发（自动重试多段压缩），
@@ -3586,6 +3574,7 @@ export class AgentManager {
 				// 自动压缩在 agent_end 之后触发：Pi 仍在改写上下文，但不会再发 agent_start。
 				// 因此桌面端必须主动保持 running，阻止用户误以为空闲并继续发送消息。
 				runtime.tab.status = "running";
+				this.advanceActivity(agentId, "compacting");
 				this.emitState();
 				void this.emitRuntimeState(agentId);
 			}
@@ -3596,6 +3585,7 @@ export class AgentManager {
 		}
 		if (typed.type === "compaction_end") {
 			this.rpcCompactingAgents.delete(agentId);
+			if (runtime?.tab.activity?.phase === "compacting") this.advanceActivity(agentId, "processing_request");
 			// compact() 等待超时分支故意不删 compactingAgents（保持 isCompacting 让按钮
 			// 禁用直到后台压缩结束），在这里统一收尾；正常路径 RPC 成功时已删过，重复 delete 无害。
 			this.compactingAgents.delete(agentId);
@@ -3773,6 +3763,7 @@ export class AgentManager {
 			this.noteAgentAbortSettled(agentId);
 			this.recentlyAborted.delete(agentId);
 			if (runtime && runtime.tab.status !== "error" && runtime.tab.status !== "closed") {
+				this.clearActivity(agentId);
 				// agent_settled 是 Pi 的最终稳定点：没有自动重试、自动压缩、压缩 retry
 				// 或 queued follow-up 会继续执行，此时才允许恢复 idle 并通知用户完成。
 				runtime.tab.status = "idle";
@@ -3852,6 +3843,8 @@ export class AgentManager {
 			if (!runtime || this.isAgentStreamSealed(agentId)) {
 				return;
 			}
+			runtime.tab.status = "running";
+			this.advanceActivity(agentId, "executing_tool");
 			// 新工具轮次开始：上一个 ask 的等待累计若未被其 end 事件消耗（如 abort 封印），
 			// 在此清空，防止把旧等待算进后续工具耗时。
 			this.uiGate.clearAskWait(agentId);
@@ -3908,6 +3901,7 @@ export class AgentManager {
 				toolName: endedToolName || undefined,
 			});
 			this.applyActiveToolCallState(agentId, toolState);
+			if (toolState.completedBatch) this.advanceActivity(agentId, "processing_request");
 			// 工具调用完成后保持 agent 状态为 running，等待后续的 agent_end 事件
 			// 这样在工具完成到 agent 生成回复之间，thinking bubble 仍然会显示
 			if (runtime) {
@@ -3986,6 +3980,7 @@ export class AgentManager {
 		}
 
 		if (eventType === "text_delta") {
+			this.advanceActivity(agentId, "responding");
 			this.streamingAgents.add(agentId);
 			const delta = String(assistantEvent.delta ?? "");
 			if (delta.length > 0) {
@@ -4004,6 +3999,7 @@ export class AgentManager {
 		}
 
 		if (eventType === "thinking_delta") {
+			this.advanceActivity(agentId, "thinking");
 			this.liveStream.ensureThinkingSegment(agentId);
 			const delta = String(assistantEvent.delta ?? "");
 			if (delta.length > 0) this.messagePerf.noteDelta(agentId);
@@ -4014,6 +4010,7 @@ export class AgentManager {
 		}
 
 		if (eventType === "thinking_end") {
+			this.advanceActivity(agentId, "waiting_output");
 			const finalThinking = String(assistantEvent.content ?? this.liveStream.getThinking(agentId) ?? "");
 			if (finalThinking) {
 				this.liveStream.ensureThinkingSegment(agentId);
@@ -4593,6 +4590,14 @@ export class AgentManager {
 		});
 	}
 
+	private advanceActivity(agentId: string, phase: import("../../shared/types").AgentActivityPhase, startNewCycle = false): void {
+		this.activityRuntime.advanceActivity(agentId, phase, startNewCycle);
+	}
+
+	private clearActivity(agentId: string): void {
+		this.activityRuntime.clearActivity(agentId);
+	}
+
 	private setAgentTurnActive(agentId: string, isTurnActive: boolean) {
 		this.runtimeState.setAgentTurnActive(agentId, isTurnActive);
 	}
@@ -4718,6 +4723,7 @@ export class AgentManager {
 	}
 
 	private emitStateNow() {
+		this.activityRuntime.clearNonActiveActivities();
 		const tabs = this.list();
 		this.emit(agentEventTags.agentsState, tabs);
 		// 同步通知主进程内部状态订阅者（PetStateBridge），使宠物窗能拿到聚合状态。

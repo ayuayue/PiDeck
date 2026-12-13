@@ -39,6 +39,18 @@ test("Antigravity 预设使用官方 ACP 子命令并保留手动安装边界", 
 	assert.equal(preset.homepage, "https://antigravity.google/docs/ide/extensions/acp/");
 });
 
+test("native Codex reuses the installed CLI, with no npm adapter or managed install", () => {
+	const native = ACP_TOOL_PRESETS.find((preset) => preset.id === "codex-app-server");
+	assert.ok(native);
+	assert.equal(native.protocol, "codex-app-server");
+	assert.equal(native.command, "codex");
+	assert.equal(JSON.stringify(native.args), JSON.stringify(["app-server"]));
+	assert.equal(native.install?.kind, "manual");
+	const legacy = ACP_TOOL_PRESETS.find((preset) => preset.id === "codex");
+	assert.equal(legacy.protocol, undefined);
+	assert.ok(legacy.args.includes("@agentclientprotocol/codex-acp"));
+});
+
 test("Qoder 预设默认带 --permission-mode bypass_permissions(运行期切不进去)", () => {
 	// Qoder ACP 适配器把 yolo(Bypass Permissions)列进 configOptions 却拒绝 set_config_option
 	// （1.1.80 实测 -32603 unknown permission_mode: yolo），只能在启动时用 CLI flag 定档；
@@ -83,4 +95,8 @@ test("UI:AcpPresetChips 引用共享预设表(加预设无需改 UI)", () => {
 	// 用户设成 internal 就被塞回 BrowserPanel（本次就是这个反馈）。
 	assert.match(source, /openInSystemBrowser\(preset\.homepage\)/, "预设官网链接应用 openInSystemBrowser 强制系统浏览器");
 	assert.doesNotMatch(source, /href=\{preset\.homepage\}/, "预设官网链接不应再用 href（会被内置浏览器接管）");
+	assert.match(source, /<AcpToolLogo\s+tool=\{preset\}/, "AcpPresetChips 每个预设卡片都应渲染对应 AI Logo");
+
+	const toolsTab = readFileSync(join(repoRoot, "src", "renderer", "src", "components", "app", "settings", "AcpToolsTab.tsx"), "utf8");
+	assert.match(toolsTab, /<AcpToolLogo\s+tool=\{row\}/, "AcpToolsTab 已登记工具行头部也应渲染对应 AI Logo");
 });

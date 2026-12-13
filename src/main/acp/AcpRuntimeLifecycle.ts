@@ -6,11 +6,12 @@
  * 「改了一条路径漏了另一条」。协议细节（握手超时、load 回退、旧投影丢弃）保持原样，
  * 本模块只按 host 出口动作，会话成败判定仍由 manager 的 sendPrompt 收口。
  */
-import type { AgentTab } from "../../shared/types/agent";
+import { advanceAgentActivity } from "../../shared/agentActivity";
+import type { AgentActivityPhase, AgentTab } from "../../shared/types/agent";
 import type { ChatMessage } from "../../shared/types/session";
 import type { PiLocator } from "../pi/PiLocator";
 import type { AcpProxyEnvSettings } from "../sessions/sessionProxyPolicy";
-import type { AcpConnection } from "./AcpConnection";
+import type { AcpSessionConnection } from "./AcpConnection";
 import type { AcpConfigOption, AcpMcpServer, AcpRpcNotification } from "./acpProtocol";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import { initialAcpProjection, settleAcpTurn } from "./AcpEventProjector";
@@ -23,17 +24,20 @@ import { failureMessage } from "../../shared/retry/transientFailure";
 const RESPAWN_HANDSHAKE_TIMEOUT_MS = 20_000;
 
 export type AcpRuntimeLifecycleHost = {
+	/** runtime 归属校验，避免替换后的旧连接阶段污染当前 runtime。 */
+	ownsRuntime(runtime: AcpAgentRuntime): boolean;
 	/** 立即强杀（重连前替旧进程 / 握手失败收口）。 */
 	killProcess(runtime: AcpAgentRuntime): void;
 	/** 换连接后重建审批入口：弹窗回包不得写向死连接。 */
-	recreatePermissions(runtime: AcpAgentRuntime, conn: AcpConnection): void;
+	recreatePermissions(runtime: AcpAgentRuntime, conn: AcpSessionConnection): void;
 	/** 归档回灌（必须在握手之前，握手的 seedMessages 依赖它）。 */
 	restoreArchivedSnapshot(acpSessionId: string | undefined): Promise<void>;
 	persistArchive(runtime: AcpAgentRuntime): Promise<void>;
 	/** 握手播种用的内存快照读取口。 */
 	seedMessages(sessionId: string): ChatMessage[];
 	replayToolConfigDefaults(runtime: AcpAgentRuntime): Promise<void>;
-	applyBypassPermissionDefault(runtime: AcpAgentRuntime): Promise<void>;
+	/** 握手后下发工具级归一权限档（按声明表：option → 运行期写入；flag / 客户端放行 → 不在此层）。 */
+	applyToolPermissionDefault(runtime: AcpAgentRuntime): Promise<void>;
 	/** 会话期请求处理注册(session/request_permission 等)与连接关闭结算。 */
 	wireConnection(runtime: AcpAgentRuntime): void;
 	enqueueSessionUpdate(runtime: AcpAgentRuntime, notification: AcpRpcNotification): void;
@@ -58,6 +62,30 @@ export type AcpRuntimeLifecycleHost = {
 export class AcpRuntimeLifecycle {
 	constructor(private readonly host: AcpRuntimeLifecycleHost) {}
 
+	setActivity(runtime: AcpAgentRuntime, phase: AgentActivityPhase, startNewCycle = false): void {
+		if (!this.host.ownsRuntime(runtime) || (runtime.status !== "starting" && runtime.status !== "running")) return;
+		const current = runtime.tab.activity;
+		const next = advanceAgentActivity(current, phase, Date.now(), startNewCycle);
+		if (next === current) return;
+		runtime.tab.activity = next;
+		this.host.emitAgentsState();
+	}
+
+	clearActivity(runtime: AcpAgentRuntime): void {
+		runtime.tab.activity = undefined;
+	}
+
+	correctStaleRunningStatus(runtime: AcpAgentRuntime): void {
+		if (runtime.status !== "running" && runtime.status !== "starting") return;
+		this.host.clearTurnTimers(runtime);
+		runtime.turnActive = false;
+		this.clearActivity(runtime);
+		runtime.status = runtime.conn && !runtime.conn.isClosed() ? "idle" : "error";
+		runtime.tab.status = runtime.status;
+		this.host.emitAgentsState();
+		this.host.emitRuntimeState(runtime.tab.id);
+	}
+
 	/** 会话期请求处理注册(session/request_permission 等)。 */
 	wireConnection(runtime: AcpAgentRuntime): void {
 		const conn = runtime.conn;
@@ -72,13 +100,27 @@ export class AcpRuntimeLifecycle {
 				return request(params, rpcId, runtime.acpSessionId, runtime.cancelling || runtime.status === "closed");
 			});
 		}
+		conn.on("server-request-resolved", (id: unknown) => {
+			if (runtime.conn === conn && (typeof id === "string" || typeof id === "number")) runtime.permissions.withdraw(id);
+		});
+		conn.on("turn-uncertain", () => {
+			if (runtime.conn !== conn) return;
+			// A deadline without turn/completed leaves execution uncertain: never reconnect/replay it.
+			runtime.turnSawActivity = true;
+			runtime.cancelling = true;
+			runtime.escalatedStop = "abort_no_response";
+			this.host.killProcess(runtime);
+		});
 		// fs/read_text_file 等未声明能力,规范约定回 method not found(AcpConnection 默认行为)。
 		conn.on("closed", (error: Error | null) => {
+			if (runtime.conn !== conn) return;
 			if (runtime.conn && runtime.conn.isClosed() && runtime.status === "closed") return;
+			const wasTurnActive = runtime.turnActive;
 			this.host.clearTurnTimers(runtime);
 			runtime.status = "error";
 			runtime.tab.status = "error";
 			runtime.turnActive = false;
+			if (!wasTurnActive) this.clearActivity(runtime);
 			// 进程死掉:结束流式消息、结算 pending 审批为 cancelled、推终态。
 			// 结算排到 update 链尾:死亡前最后一批 update 可能还在链上物化,
 			// 直接 settle 会把未消费的流式块拆成新回合。
@@ -105,7 +147,9 @@ export class AcpRuntimeLifecycle {
 		// 归档回灌必须在 performAcpHandshake **之前**：握手的 seedMessages 读的是快照存储
 		// （load 失败回退 session/new、CLI 无 loadSession 能力这两条路径都靠它播种投影），
 		// 晚一步播种就是空数组 —— 重启/换机后历史仍然空白，正是本功能要解决的那件事。
+		this.setActivity(runtime, "starting_process");
 		await this.host.restoreArchivedSnapshot(acpSessionId);
+		this.setActivity(runtime, "initializing");
 		await performAcpHandshake(runtime, acpSessionId, runtime.tab.cwd, spawnFailure, {
 			handshakeTimeoutMs: handshakeTimeoutMs ?? this.host.handshakeTimeoutMs,
 			logger: this.host.logger,
@@ -126,13 +170,14 @@ export class AcpRuntimeLifecycle {
 		// 模型不在记忆范围(见 acpToolConfig.isRememberedAcpConfigOption)。单条失败只跳过,
 		// 不影响开会话。session/load 成功的恢复会话交给 agent 自己恢复状态。
 		await this.host.replayToolConfigDefaults(runtime);
-		// 放记忆重放之后：工具级开关是「明确配置」，优先级高于学来的上次选择
-		await this.host.applyBypassPermissionDefault(runtime);
+		// 放记忆重放之后：工具级权限档是「明确配置」，优先级高于学来的上次选择
+		await this.host.applyToolPermissionDefault(runtime);
 
 		this.host.wireConnection(runtime);
 		if (runtime.title && runtime.tab.deckSessionId) this.host.onTitleChanged?.(runtime.tab.deckSessionId, runtime.title);
 		runtime.status = "idle";
 		runtime.tab.status = "idle";
+		if (!runtime.turnActive) this.clearActivity(runtime);
 		this.host.emitAgentsState();
 		this.host.emitRuntimeState(runtime.tab.id);
 		// load 重放/新建即回显:attach 会话历史立即可见。
@@ -178,6 +223,7 @@ export class AcpRuntimeLifecycle {
 		runtime.reloading = false;
 		runtime.status = "starting";
 		runtime.tab.status = "starting";
+		this.setActivity(runtime, "starting_process");
 		try {
 			// 重连不给人等 60s：CLI 起不来就按原失败收口，用户还能手动重启。
 			await this.bootstrapRuntime(runtime, resumingSessionId, spawnFailure, RESPAWN_HANDSHAKE_TIMEOUT_MS);

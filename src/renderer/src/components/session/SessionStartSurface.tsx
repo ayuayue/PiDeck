@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { useAtomValue } from "jotai";
 import { FolderGit2, Plus, Server } from "lucide-react";
 import { useSessionPaneServices } from "./SessionPaneServices";
@@ -10,6 +10,7 @@ import { SessionSubagentsStrip } from "./SessionSubagentsStrip";
 import { SessionTodoStrip } from "./SessionTodoStrip";
 import { LogoMark } from "./SurfaceParts";
 import { Button } from "../ui-shadcn/button";
+import { DropdownMenuItem, DropdownMenuSeparator } from "../ui-shadcn/dropdown-menu";
 import { t } from "../../i18n";
 import { sessionRecordByIdAtomFamily } from "../../atoms/session-selectors";
 import { sessionStatusInSidebarAtom } from "../../atoms/right-sidebar-atoms";
@@ -38,7 +39,7 @@ type SessionStartProps = {
 	sessionId: string;
 	/** 可选项目切换器：引导页（无会话空态）传入，标明并可切换下一次发送将会话创建到哪个项目 */
 	projectSwitcher?: ReactNode;
-	/** 项目切换器下方的次级入口（远端空态的「浏览远端文件」）；本机引导页不传。 */
+	/** 添加菜单里的远端文件入口；本机引导页不传。 */
 	secondaryAction?: ReactNode;
 	/** 引导页虚拟会话没有 SessionRecord，用选中项目兑底加载 @ 引用文件树。 */
 	bootstrapProjectId?: string;
@@ -55,23 +56,42 @@ type NoProjectStartProps = {
 export type SessionStartSurfaceProps = SessionStartProps | NoProjectStartProps;
 
 /**
- * 两屏共用的骨架：Logo → 内容列。宽度、重心、间距只在这里定义一次，
- * 无项目卡与输入框因此天然对齐（同一 860px 列、同一垂直重心）。
+ * 两屏共用内容列。高度按起始页可用区分区，紧凑窗口或输入增高时由滚动容器接管。
  */
-function StartSurfaceShell(props: { slogan?: string; children: ReactNode }) {
+function StartSurfaceShell(props: { children: ReactNode }) {
+	const surfaceRef = useRef<HTMLDivElement>(null);
+	useLayoutEffect(() => {
+		const surface = surfaceRef.current;
+		let host = surface?.parentElement ?? null;
+		while (host !== null && (host.clientHeight === 0 || getComputedStyle(host).overflowY === "visible")) host = host.parentElement;
+		if (!surface || !host) return;
+		const observer = new ResizeObserver(([entry]) => {
+			const height = entry?.contentRect.height;
+			if (height !== undefined && height > 0) surface.style.setProperty("--start-surface-height", `${height}px`);
+		});
+		observer.observe(host);
+		return () => observer.disconnect();
+	}, []);
+	// scroll-ok: transient — this fixed welcome/empty-session composer disappears when a message is sent; compact windows need this viewport.
 	return (
 		// session-start-surface 保留类名供壁纸模式契约（bg-transparent 透出下层壁纸）；
-		// pt-[23vh] 把输入框重心压向视口中上部，Logo 与正文按视觉节奏留白；
 		// [--font-size-input] 在容器作用域放大输入框字号（14→15.5px），
 		// 只影响本页，不改全局 token（会话页输入框保持原尺寸）。
-		<div className="session-start-surface flex min-h-full w-full flex-col items-center bg-transparent px-6 pb-10 pt-[23vh] [--font-size-input:15.5px] [--line-height-input:25px]">
-			<div className="flex w-full max-w-[860px] flex-col items-center gap-12">
-				{/* 品牌块：Logo 与一句话标语同属一个视觉单元；
-				    标语只在会话模式出现，无项目卡自己带标题，不叠加第二行文案。 */}
-				<div className="flex flex-col items-center gap-5">
+		<div
+			ref={surfaceRef}
+			className="session-start-surface h-full min-h-full w-full overflow-x-hidden overflow-y-auto bg-transparent px-4 sm:px-6 [container-type:size] [--font-size-input:15.5px] [--line-height-input:25px] animate-pideck-surface-in"
+			style={{ height: "var(--start-surface-height, 100%)", minHeight: "var(--start-surface-height, 100%)" }}
+		>
+			<div className="mx-auto flex min-h-full w-full max-w-[860px] flex-col justify-center gap-[clamp(24px,23cqh_-_96px,112px)] pb-3">
+				<header className="flex flex-col items-center gap-3 text-center">
 					<LogoMark size={72} />
-					{props.slogan !== undefined ? <p className="text-balance text-heading font-medium tracking-[-0.01em] text-text-primary">{props.slogan}</p> : null}
-				</div>
+					<h1 lang="en" className="px-2 text-[clamp(24px,5cqw,34px)] font-normal italic leading-[1.18] tracking-[-0.01em] text-foreground [font-family:Georgia,'Times_New_Roman',serif]">
+						<span className="block">{t("session.start.headline")}</span>
+						<span className="block">
+							{t("session.start.subtitle")} <span className="text-[#4d91b1] dark:text-[#80bad4]">{t("session.start.yours")}</span>
+						</span>
+					</h1>
+				</header>
 				{props.children}
 			</div>
 		</div>
@@ -85,17 +105,17 @@ function StartSurfaceShell(props: { slogan?: string; children: ReactNode }) {
  */
 function NoProjectStart(props: { onAddProject: () => void; onOpenRemote?: () => void }) {
 	return (
-		<div className="w-full max-w-3xl rounded-[20px] border border-border bg-card shadow-[var(--shadow-composer-lifted)]">
-			<div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between">
+		<div className="mx-auto w-[calc(100%_-_48px)] rounded-[20px] border border-border bg-card shadow-[var(--shadow-composer-lifted)]" aria-labelledby="session-start-no-project">
+			<div className="flex min-h-36 flex-col justify-center gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
 				<div className="flex min-w-0 items-center gap-3">
 					<span className="grid size-10 shrink-0 place-items-center rounded-lg bg-muted text-text-secondary" aria-hidden="true">
 						<FolderGit2 size={18} />
 					</span>
 					<div className="min-w-0">
-						<h2 id="session-start-no-project" className="text-sm font-medium text-foreground">
+						<h2 id="session-start-no-project" className="text-title font-semibold text-foreground">
 							{t("app.emptyNoProjectTitle")}
 						</h2>
-						<p className="mt-0.5 text-caption text-muted-foreground">{t("app.emptyNoProject")}</p>
+						<p className="mt-1.5 text-pretty text-body text-muted-foreground">{t("app.emptyNoProject")}</p>
 					</div>
 				</div>
 				{/* 主从顺序与输入框底栏一致：低频动作用 ghost，主操作用实心，落在右侧。 */}
@@ -164,16 +184,14 @@ function SessionStartBody(props: SessionStartProps) {
 	const activeQueuedPrompts = services.queuedPromptsBySession[props.sessionId] ?? [];
 	// 设置里选了「右侧边栏」就始终让位：面板收起时信息由 tab 栏计数兜底，横栏不再回插
 	const statusInSidebar = useAtomValue(sessionStatusInSidebarAtom);
-	// 起步提示：只填草稿、不直接发送；用户仍要自己确认模型/上下文后按发送。
-	const starterPrompts = [t("session.start.promptExplain"), t("session.start.promptFindBug"), t("session.start.promptTests")];
 
 	return (
-		<StartSurfaceShell slogan={t("session.start.slogan")}>
-			{props.secondaryAction !== undefined ? <div className="flex w-full justify-center">{props.secondaryAction}</div> : null}
+		<StartSurfaceShell>
 			{/* 复用会话页底部输入框组件：高度随内容撑开，底部栏（模型/思考/模式/安全级别/git）与发送按钮全保留。
 				[--chat-content-pct-set:100%] 只在本页生效，抵消内容宽度设置（默认 80%）在引导页的二次收窄——
 				引导页没有消息列要对其，输入框直接用满容器（composer 实际宽 = 容器 - 48px 两侧安全空隙）。 */}
-			<div className="w-full [--chat-content-pct-set:100%]">
+			{/* 只缩小框外元信息，保留点击区与 portal 菜单原尺寸；不缩放整条 footer，也不影响普通聊天页。 */}
+			<div className="w-full [--chat-content-pct-set:100%] [&_[data-testid=composer-footer-row]]:text-micro [&_[data-testid=composer-footer-row]_span]:text-micro [&_[data-testid=composer-footer-row]_button]:text-micro [&_[data-testid=composer-footer-row]_.composer-bar-btn]:font-normal [&_[data-testid=composer-stats-line]]:text-micro [&_[data-testid=composer-footer-row]_svg]:size-3 [&_[data-testid=composer-footer-row]_img]:size-3 [&_[data-testid=composer-footer-row]_.backend]:text-text-tertiary [&_[data-testid=composer-footer-row]_.branch]:text-text-tertiary">
 				<ComposerArea
 					sessionId={props.sessionId}
 					contextBar={contextBar}
@@ -183,7 +201,19 @@ function SessionStartBody(props: SessionStartProps) {
 					enqueue={services.enqueueSessionPrompt}
 					ensureSessionId={services.ensureSessionId}
 					bootstrapProjectId={props.bootstrapProjectId}
-					starterPrompts={starterPrompts}
+					additionalMenuItems={
+						contextBar !== undefined || props.secondaryAction !== undefined ? (
+							<>
+								<DropdownMenuSeparator />
+								{contextBar !== undefined ? (
+									<div className="px-1 py-1" data-testid="start-project-context">
+										{contextBar}
+									</div>
+								) : null}
+								{props.secondaryAction !== undefined ? <DropdownMenuItem asChild>{props.secondaryAction}</DropdownMenuItem> : null}
+							</>
+						) : undefined
+					}
 					widgets={
 						<>
 							{/* 未激活 ACP 会话：历史存 agent CLI 侧，时间线暂空（非新会话）。 */ <SessionAcpRestoreStrip sessionId={props.sessionId} />}

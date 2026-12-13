@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { AppSettings, Project, SessionRecord } from "../../shared/types.ts";
-import type { CloudSyncFileBundle, CloudSyncExtensionSource, CloudSyncProject, CloudSyncProjectResources, CloudSyncSessionRef, PiDeckSyncIndexV1 } from "../../shared/types/cloudSync.ts";
+import type { CloudSyncFileBundle, CloudSyncExtensionSource, CloudSyncProject, CloudSyncProjectResources, CloudSyncResourceCategory, CloudSyncSessionRef, PiDeckSyncIndexV1 } from "../../shared/types/cloudSync.ts";
 
 export const GLOBAL_SYNC_PROJECT_ID = "__global__";
 export const GLOBAL_SYNC_PROJECT_NAME = "Global";
@@ -11,6 +11,15 @@ export const DSH_SESSION_OBJECT_KEY_PREFIX = "pideck-dsh-sessions";
 export const SESSION_OBJECT_KEY_PREFIX = "pideck-sessions";
 export const FILE_OBJECT_KEY_PREFIX = "pideck-files";
 export const DEFAULT_INLINE_FILE_BYTES = 256 * 1024;
+
+/** 选择树和配置写回以同一个作用域、类别和相对路径识别资源。 */
+export function resourceSelectionId(projectId: string, category: CloudSyncResourceCategory, relativePath: string): string {
+	return `resource:${projectId}:${category}:${relativePath}`;
+}
+
+export function piSettingsRelativePath(projectId: string): string {
+	return projectId === GLOBAL_SYNC_PROJECT_ID ? "settings.json" : ".pi/settings.json";
+}
 
 /** DSH 会话对象 key：内容始终以解压后的文本 JSONL 形式加密上传。 */
 export function dshSessionObjectKey(sessionId: string): string {

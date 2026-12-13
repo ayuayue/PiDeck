@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
 const useCloseShortcutPath = "src/renderer/src/hooks/useCloseSessionTabShortcut.ts";
@@ -172,12 +174,42 @@ test("window chrome minimizes an idle workspace without a prompt", async () => {
 	assert.deepEqual(h.interactions, ["minimize"]);
 });
 
-test("a dirty editor closes only after confirmation, while a clean editor closes directly", () => {
+test("closing an editor pane confirms its own unsaved tab and keeps the other tab open", () => {
 	const h = setup();
-	const close = (id) => h.interactions.push(`editor:${id}`);
-	h.closeEditorWithConfirmation({ id: "dirty", filePath: "/project/dirty" }, () => true, close, h.deps.overlays);
-	assert.deepEqual(h.interactions, ["confirm"]);
+	const tabs = [
+		{ id: "clean", filePath: "/project/clean" },
+		{ id: "dirty", filePath: "/project/dirty" },
+	];
+	const open = new Set(tabs.map((tab) => tab.id));
+	const closeButtons = new Map();
+	const load = createTsSandbox({
+		stubs: {
+			"../app/FileDiffViewer": {
+				FileDiffViewer({ activeTabId, onClose }) {
+					closeButtons.set(activeTabId, onClose);
+					return null;
+				},
+			},
+		},
+	});
+	const { WorkbenchContent } = load("src/renderer/src/components/workspace/WorkbenchContent.tsx");
+	const requestClose = (id) =>
+		h.closeEditorWithConfirmation(
+			tabs.find((tab) => tab.id === id),
+			(tabId) => tabId === "dirty",
+			(tabId) => open.delete(tabId),
+			h.deps.overlays,
+		);
+	renderToStaticMarkup(createElement(WorkbenchContent, { editorTabs: tabs, activeTab: tabs[1], onCloseEditor: requestClose }));
+
+	closeButtons.get("dirty")();
+	assert.ok(h.dialog, "the dirty pane must ask before closing");
+	h.deps.overlays.clearConfirm();
+	assert.deepEqual([...open], ["clean", "dirty"]);
+	closeButtons.get("dirty")();
 	h.dialog.onConfirm();
-	h.closeEditorWithConfirmation({ id: "clean", filePath: "/project/clean" }, () => false, close, h.deps.overlays);
-	assert.deepEqual(h.interactions, ["confirm", "editor:dirty", "editor:clean"]);
+	assert.deepEqual([...open], ["clean"]);
+	closeButtons.get("clean")();
+	assert.equal(h.dialog, null);
+	assert.equal(open.size, 0);
 });

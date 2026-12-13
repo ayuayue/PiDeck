@@ -180,14 +180,32 @@ function sendScrollHarness({ height = 2800, viewportHeight = 600, latestTop = he
 			viewport.scrollTop = value;
 			render();
 		},
-		send(id = "d04a3300-3147-42fb-b8bc-9f0a587ece3b", { reply = false, submission = true } = {}) {
+		send(id = "d04a3300-3147-42fb-b8bc-9f0a587ece3b", { reply = false, submission = true, pending = false } = {}) {
 			sendStatus = submission ? { status: "sending", requestId: id } : { status: "idle" };
 			rowTops.set(id, naturalHeight - 20);
 			naturalHeight += 100;
-			messages = [...messages, { id, role: "user", text: "new question", timestamp: now, agentId: "agent" }];
+			messages = [...messages, { id, role: "user", text: "new question", timestamp: now, agentId: "agent", ...(pending ? { meta: { pendingUserMessage: true, requestId: id } } : {}) }];
 			if (reply) messages.push({ id: "assistant-new", role: "assistant", text: "reply", timestamp: now, agentId: "agent" });
 			render();
 			return id;
+		},
+		/** 模拟宿主（ACP/Pi/DSH）确认乐观气泡：用后端真实 id 替换乐观 requestId（不带 entryId 也能迁移）。 */
+		confirmPending(pendingId, confirmedId, { entryId } = {}) {
+			const topPos = rowTops.get(pendingId);
+			rowTops.delete(pendingId);
+			if (topPos !== undefined) rowTops.set(confirmedId, topPos);
+			sendStatus = { status: "idle" };
+			messages = messages.map((message) => (message.id === pendingId ? { ...message, id: confirmedId, meta: entryId ? { entryId } : undefined } : message));
+			render();
+			for (const observer of observers) observer.fn();
+		},
+		/** 模拟投递被拒/回滚：撤掉乐观气泡，退回上一条已确认消息。 */
+		dropPending(pendingId) {
+			rowTops.delete(pendingId);
+			naturalHeight = Math.max(height, naturalHeight - 100);
+			sendStatus = { status: "idle" };
+			messages = messages.filter((message) => message.id !== pendingId);
+			render();
 		},
 		stream() {
 			naturalHeight += 20;
@@ -577,6 +595,68 @@ test("replacing a historical page never impersonates a newly submitted user turn
 		assert.equal(h.viewport.scrollTop, before, "file paging must not run the send animation");
 		assert.equal(h.spacer.offsetHeight, 0);
 		assert.ok(!h.calls.includes("bottom"), "history is not permission to relock live following");
+	} finally {
+		h.unmount();
+	}
+});
+
+test("后端确认替换乐观用户气泡 id 后，垫片继续随流式回复收缩至 0 而不冻结留白", () => {
+	const h = sendScrollHarness();
+	try {
+		const pendingId = h.send("optimistic-req-9", { pending: true });
+		h.advance();
+		h.finish();
+		assert.ok(h.spacer.offsetHeight > 400, "发送后应撑起底部留白垫片");
+		assert.ok(Math.abs(h.rowGap(pendingId) - 24) <= 1);
+
+		// 模拟 ACP/Pi/DSH 用后端真实 id 替换乐观气泡（无 entryId）
+		h.confirmPending(pendingId, "acp-msg-9");
+		const spaceAfterConfirm = h.spacer.offsetHeight;
+		assert.ok(spaceAfterConfirm > 400);
+
+		// 助手流式输出 300px：垫片必须等量收缩，用户消息仍钉在视口顶 24px（不能被顶出屏外）
+		for (let i = 0; i < 15; i += 1) h.stream();
+		assert.equal(h.spacer.offsetHeight, Math.max(0, spaceAfterConfirm - 300), "换 id 后垫片必须随流式增高等量收缩");
+		assert.ok(Math.abs(h.rowGap("acp-msg-9") - 24) <= 1, `用户气泡被顶偏到 ${h.rowGap("acp-msg-9")}px`);
+
+		// 流式继续直到撑满视口：垫片彻底归零
+		for (let i = 0; i < 20; i += 1) h.stream();
+		assert.equal(h.spacer.offsetHeight, 0, "正文撑满视口后垫片必须归零");
+	} finally {
+		h.unmount();
+	}
+});
+
+test("乐观用户气泡被拒绝回滚时立即清掉发送定位垫片", () => {
+	const h = sendScrollHarness();
+	try {
+		const pendingId = h.send("optimistic-rejected", { pending: true });
+		h.advance();
+		assert.ok(h.spacer.offsetHeight > 0);
+		h.dropPending(pendingId);
+		assert.equal(h.spacer.offsetHeight, 0, "乐观气泡回滚后不得遗留底部空白垫片");
+	} finally {
+		h.unmount();
+	}
+});
+
+test("点击回到底部按钮清掉残留发送垫片并滚到真实对话末尾", () => {
+	const h = sendScrollHarness();
+	try {
+		const pendingId = h.send("optimistic-req-10", { pending: true });
+		h.advance();
+		h.finish();
+		h.confirmPending(pendingId, "acp-msg-10");
+		assert.ok(h.spacer.offsetHeight > 400, "短回复期间仍有残留垫片");
+
+		// 用户上滚浏览历史后点击回底按钮
+		h.browse(400);
+		h.controller.scrollToBottom();
+		h.render();
+		assert.equal(h.spacer.offsetHeight, 0, "显式点回底按钮必须清掉残留垫片");
+		assert.equal(h.viewport.scrollTop, h.viewport.scrollHeight - h.viewport.clientHeight, "必须落在真实末尾而非空白垫片");
+		assert.equal(h.controller.showScrollToBottom, false);
+		assert.equal(h.controller.autoScroll, true);
 	} finally {
 		h.unmount();
 	}

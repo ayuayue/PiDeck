@@ -7,7 +7,7 @@ import type { CloudSyncCustomPath, CloudSyncProjectSelectionNode, CloudSyncResou
 import { scanDshSessionHeaders } from "../dsh/dshForeignSessionScan.ts";
 import { readSessionProjectionTitles } from "../dsh/dshProjectionCache.ts";
 import { workspaceDirFor } from "../dsh/dshSessionPath.ts";
-import { GLOBAL_SYNC_PROJECT_ID, DSH_SYNC_PROJECT_ID } from "./payload.ts";
+import { GLOBAL_SYNC_PROJECT_ID, DSH_SYNC_PROJECT_ID, piSettingsRelativePath, resourceSelectionId } from "./payload.ts";
 
 const SESSION_ROOT_RELATIVE = join(".pi", "agent", "sessions");
 const MAX_FILES_PER_ROOT = 5_000;
@@ -95,10 +95,6 @@ function stableOrphanSessionId(scope: "global" | "project" | "dsh", projectId: s
 
 function selectionId(scope: "global" | "project" | "dsh", projectId: string, sessionId: string): string {
 	return `session:${scope}:${projectId}:${sessionId}`;
-}
-
-function resourceSelectionId(projectId: string, category: CloudSyncResourceCategory, relativePath: string): string {
-	return `resource:${projectId}:${category}:${relativePath}`;
 }
 
 function recordByPath(records: SessionRecord[]): Map<string, SessionRecord> {
@@ -305,7 +301,7 @@ export class CloudSyncScanner {
 				}
 				continue;
 			}
-			if (project.environment === "wsl" || projectPath.startsWith("/")) {
+			if (project.environment === "wsl" || (process.platform === "win32" && projectPath.startsWith("/"))) {
 				roots.push({
 					id: `project-sessions:${project.id}`,
 					label: `${project.name} sessions`,
@@ -610,7 +606,7 @@ export class CloudSyncScanner {
 			const isSingleFile = root.category === "settings" || root.category === "config";
 			const files = isSingleFile ? await this.listSingleFile(root.rootPath, root.relativeBase) : await this.listFiles(root.rootPath);
 			for (const file of files.items) {
-				const relativePath = root.category === "settings" ? (projectId === GLOBAL_SYNC_PROJECT_ID ? "settings.json" : ".pi/settings.json") : root.category === "config" ? file.relativePath : normalizeRelativePath(join(root.relativeBase, file.relativePath));
+				const relativePath = root.category === "settings" ? piSettingsRelativePath(projectId) : root.category === "config" ? file.relativePath : normalizeRelativePath(join(root.relativeBase, file.relativePath));
 				const id = resourceSelectionId(projectId, root.category, relativePath);
 				const unavailable = file.size > MAX_RESOURCE_BYTES;
 				const candidate: CloudSyncResourceCandidate = {

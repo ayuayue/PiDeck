@@ -19,8 +19,6 @@ export interface QueuedPromptSnapshot {
 
 export type QueuedPromptMap = Record<string, QueuedPromptSnapshot[]>;
 
-/** 单会话待发送队列上限；超出时拒绝入队，保留输入框内容。 */
-export const QUEUED_PROMPT_LIMIT = 10;
 /** 队列面板默认最多展示的行数，超出以 +N 提示。 */
 export const QUEUED_PROMPT_VISIBLE = 3;
 
@@ -33,10 +31,10 @@ export function replaceSessionQueue(current: QueuedPromptMap, sessionId: string,
 }
 
 /**
- * 入队；已达 QUEUED_PROMPT_LIMIT 时返回原 map 且不追加。
+ * 入队；默认不限制数量，显式传入 limit 时满员返回原 map。
  * 调用方应检查返回值 length 是否增加，以决定是否 toast / 保留输入。
  */
-export function enqueuePrompt(current: QueuedPromptMap, sessionId: string, prompt: QueuedPromptSnapshot, limit: number = QUEUED_PROMPT_LIMIT): QueuedPromptMap {
+export function enqueuePrompt(current: QueuedPromptMap, sessionId: string, prompt: QueuedPromptSnapshot, limit: number = Infinity): QueuedPromptMap {
 	const existing = current[sessionId] ?? [];
 	if (existing.length >= limit) return current;
 	return replaceSessionQueue(current, sessionId, (queue) => [...queue, { ...prompt, status: "pending", error: undefined }]);

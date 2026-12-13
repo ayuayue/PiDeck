@@ -3,13 +3,13 @@
  * Build the native remote-sftp executor into resources/remote-sftp/bin/.
  *
  * Target selection mirrors the other Go sidecars: --os/--arch, then
- * REMOTE_SFTP_OS/REMOTE_SFTP_ARCH, then the host. Go failures stay fail-open:
- * SFTP remains an unavailable capability rather than blocking the whole app.
+ * REMOTE_SFTP_OS/REMOTE_SFTP_ARCH, then the host. Local builds can skip SFTP; release builds require it.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { reportBuildFailure } from "./go-sidecars.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const goSourceDir = path.join(repoRoot, "native", "remote-sftp");
@@ -44,9 +44,7 @@ function hostTarget() {
 	};
 }
 
-function warn(message) {
-	console.warn(`[build:remote-sftp] ${message}`);
-}
+const warn = (message) => reportBuildFailure("remote-sftp", message);
 
 function main() {
 	const requested = parseArgs(process.argv.slice(2));
@@ -76,7 +74,6 @@ function main() {
 	if (build.error || build.status !== 0) {
 		warn(`go build 失败（${goos}/${goarch}），SFTP 能力不可用`);
 		if (build.error) warn(build.error.message);
-		process.exitCode = 0;
 		return;
 	}
 	const sizeMiB = (statSync(outputPath).size / (1024 * 1024)).toFixed(1);

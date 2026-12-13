@@ -1,13 +1,11 @@
 import { messageEntryId } from "../../../utils/sessionCommands";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronUp } from "lucide-react";
 import { atom, useAtomValue, useSetAtom } from "jotai";
 import { selectAtom } from "jotai/utils";
 import type { AgentBackend, ChatMessage, ImageContent } from "../../../../../shared/types";
 import { liveTextActiveBySessionAtom, newTurnCollapseTickBySessionIdAtomFamily, runStepsVisibleMemoryBySessionIdAtomFamily, sendPinAnimatingBySessionIdAtomFamily, type PendingHistoryMutation, type RunStepsVisibleMemoryEntry } from "../../../atoms/session-atoms";
 import { timelineRevealRequestsAtom, type TimelineRevealRequest } from "../../../atoms/timeline-reveal-atoms";
 import { turnFlowSettingsAtom } from "../../../atoms/app-ui-atoms";
-import { t } from "../../../i18n";
 import { useStreamSelectionPreserve } from "../../../hooks/useStreamSelectionPreserve";
 import { usePauseSessionFollow } from "../../agents/message-scroller-context";
 import { Collapsible, CollapsibleContent } from "../../ui-shadcn/collapsible";
@@ -17,7 +15,6 @@ import { buildTurnDisplay, hasFoldableContent } from "../timeline/buildTurnDispl
 import { groupTurnProcess, lastProcessGroup } from "../timeline/groupTurnProcess";
 import { sameTurnDisplayItem, sameTurnProcessNode } from "../timeline/structureReuse";
 import { useLazyValue, useReusedList } from "../../../lib/hooks/use-render-reuse";
-import { boundMountedSteps, TIMELINE_MOUNTED_STEP_LIMIT } from "../timeline/turnMountBudget";
 import { resolveLiveInterimId } from "../timeline/liveMount";
 import { buildProcessSummary } from "../timeline/segmentSummary";
 import { pickEditableAssistantMessage, visibleAssistantText } from "../timeline/editableAnswerTarget";
@@ -28,7 +25,6 @@ import { FinalAnswer } from "./FinalAnswer";
 import { InterimAnswer } from "./InterimAnswer";
 import { ProcessFold } from "./ProcessFold";
 import { ProcessSummaryToggle } from "./ProcessSummaryToggle";
-import { TurnStepRow } from "./TurnStepRow";
 import { TurnRowActions } from "./TurnRowActions";
 import { useProcessGroupOpenState } from "./useProcessGroupState";
 import { TurnAuthorHeader } from "./TurnAuthorHeader";
@@ -266,7 +262,6 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 中间内容（思考/工具/中间回答）与最终回答分组：
 	// 中间内容统一收进执行过程折叠容器（stepsVisible 整体控制显隐），
 	// 最终回答留在容器外常驻、永不折叠。
-	const foldableItems = useMemo(() => displayItems.filter((item) => item.kind !== "final-answer"), [displayItems]);
 	const finalItems = useMemo(() => displayItems.filter((item) => item.kind === "final-answer"), [displayItems]);
 	// 复制/收藏的正文口径只取最终回答（#601）：整轮聚合会把阶段性回复（「我先看一下…」）拼到
 	// 结论前面，用户复制出来的是过程而不是回答。没有最终回答的轮（中断/纯工具轮）回退整轮聚合，
@@ -279,34 +274,31 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 				.join("\n\n"),
 		[finalItems],
 	);
-	// 单轮步骤挂载预算（2026-08 #213）：极端轮次（单轮上百个工具/思考条目）默认只挂尾部
-	// LIMIT 条，顶部给「显示更早 N 条步骤」入口——每点一次把挂载下界向前挪一批（batches +1）。
-	// 下界锚在首次点击时的条目总数上：之后尾部追加新步骤不会把已展开的旧条目挤回去。
-	// 用 run.id 判定「已展开」状态：换 run 自然重置，不需要额外 effect。
-	const [expandedSteps, setExpandedSteps] = useState<{ runId: string; anchor: number; batches: number } | undefined>(undefined);
-	const stepExpansion = expandedSteps?.runId === run.id ? expandedSteps : undefined;
-	const mountedSteps = useMemo(() => boundMountedSteps(foldableItems, TIMELINE_MOUNTED_STEP_LIMIT, stepExpansion), [foldableItems, stepExpansion]);
-
-	/* ── 过程组模式（processGroupDisplay；关闭时走下面原有的扁平渲染） ──
+	/* ── 过程组（唯一展示方式；平铺渲染已于 2027-02 下线） ──
 	 * 纯函数把扁平序列切成「中间回复 / 过程组 / 一级行」交替序列（见 timeline/groupTurnProcess.ts）。
 	 * 手风琴语义（与用户确认）：
-	 * - 大折叠栏展开时，自动槽指向**最新**的那个过程组；
+	 * - 开关「自动展开最新过程组」开启时，自动槽指向**最新**的那个过程组；
 	 * - 出现新组 → 槽位推进 → 上一个自动组随之关闭；用户手动打开的组不受影响；
+	 * - 开关关闭（默认）→ 自动槽永远为空，所有组保持折叠，只能手动点开；
 	 * - 大折叠栏关闭 → 两通道一起清空。组内卡片的展开态不需要额外代码：Radix 折叠时
 	 *   子树整体卸载（children: isOpen && children），组件内部 state 随之销毁。
 	 */
 	// 同上一层的道理：`groupTurnProcess` 每次新建过程组节点对象，成员引用相同时也一样。
 	const processNodes = useReusedList(() => groupTurnProcess(displayItems), [displayItems], sameTurnProcessNode);
 	const latestProcessGroupId = useMemo(() => lastProcessGroup(processNodes)?.id, [processNodes]);
-	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, run.id);
+	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, run.id);
 	useEffect(() => {
-		if (!flowSettings.processGroupDisplay) return;
 		if (!stepsVisible) {
 			resetProcessGroups();
 			return;
 		}
+		// 关闭自动展开：只清掉自动槽（已亲手点开的组保持打开），之后新组也不再自动弹开。
+		if (!flowSettings.expandLatestProcessGroup) {
+			clearAutoProcessGroup();
+			return;
+		}
 		syncLatestProcessGroup(latestProcessGroupId);
-	}, [flowSettings.processGroupDisplay, stepsVisible, latestProcessGroupId, resetProcessGroups, syncLatestProcessGroup]);
+	}, [flowSettings.expandLatestProcessGroup, stepsVisible, latestProcessGroupId, clearAutoProcessGroup, resetProcessGroups, syncLatestProcessGroup]);
 
 	// 收集本轮所有 assistant 消息（按 run.items 的时序保持原始顺序）
 	const { assistantMessages, allImages, mergedText, containsImageGen, editableMessage, turnModel } = useMemo(() => {
@@ -405,66 +397,20 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 							}}
 						/>
 						<CollapsibleContent className="execution-summary-details data-[state=open]:overflow-visible">
-							{flowSettings.processGroupDisplay ? (
-								<ProcessFold
-									nodes={processNodes}
-									stepsVisible={stepsVisible}
-									agentRunning={props.agentRunning}
-									showThinking={props.showThinking}
-									sessionId={props.sessionId}
-									liveInterimId={liveInterimId}
-									groupState={processGroupState}
-									onToggleGroup={toggleProcessGroup}
-									onOpenFile={props.onOpenFile}
-									onOpenExternal={props.onOpenExternal}
-									onCollapse={toggleSteps}
-								/>
-							) : (
-								<>
-									{/* 折叠挂载策略（2026-09 主流实践，按轮状态分场景）：
-							    1. 非流式轮（agentRunning=false，含历史已结束轮）折叠时**完全卸载**内容——
-							       历史默认折叠，滚动经过几十轮只携带折叠头 + 最终回答，
-							       单轮 500 条工具调用时省下海量 DOM；展开时全量挂载。
-							    2. live 流式轮（agentRunning=true）折叠时仍保持挂载（display:none）——
-							       卸载会重置打字机动画状态，恢复展开时思考/工具重播。
-							    代价：Radix 高度渐变动画在历史轮退化为瞬时展开/收起。 */}
-									{(stepsVisible || props.agentRunning === true) && mountedSteps.hiddenCount > 0 && (
-										// 超出挂载预算的早期步骤入口：与 execution-summary-toggle 同款观感，
-										// 用 Tailwind utility 对齐旧 CSS 的 token（不新增手写 class）。
-										<button
-											type="button"
-											className="mt-1 inline-flex h-[26px] items-center gap-2 self-start rounded-[var(--radius-md)] border border-border-subtle bg-[var(--color-chat-card-bg)] px-3 text-chat-detail font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-hover hover:text-text-primary"
-											onClick={() => setExpandedSteps((prev) => (prev?.runId === run.id ? { ...prev, batches: prev.batches + 1 } : { runId: run.id, anchor: foldableItems.length, batches: 1 }))}
-											title={t("timeline.showEarlierSteps", { count: Math.min(TIMELINE_MOUNTED_STEP_LIMIT, mountedSteps.hiddenCount) })}
-										>
-											<ChevronUp size={12} aria-hidden="true" />
-											<span>{t("timeline.showEarlierSteps", { count: Math.min(TIMELINE_MOUNTED_STEP_LIMIT, mountedSteps.hiddenCount) })}</span>
-										</button>
-									)}
-									{(stepsVisible || props.agentRunning === true) &&
-										mountedSteps.items.map((item) => (
-											<TurnStepRow
-												key={item.kind === "process-entry" ? item.entry.id : item.id}
-												item={item}
-												stepsVisible={stepsVisible}
-												liveInterimId={liveInterimId}
-												settleId={settleId}
-												showThinking={props.showThinking}
-												agentRunning={props.agentRunning}
-												sessionId={props.sessionId}
-												onOpenExternal={props.onOpenExternal}
-												onOpenFile={props.onOpenFile}
-											/>
-										))}
-									{/* 收起按钮：固定在折叠容器末尾（不再是动态跟随） */}
-									{stepsVisible && (
-										<button type="button" className="execution-summary-collapse" onClick={toggleSteps} title={t("common.collapse")}>
-											<ChevronUp size={12} aria-hidden="true" />
-											<span>{t("common.collapse")}</span>
-										</button>
-									)}
-								</>
-							)}
+							{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
+							<ProcessFold
+								nodes={processNodes}
+								stepsVisible={stepsVisible}
+								agentRunning={props.agentRunning}
+								showThinking={props.showThinking}
+								sessionId={props.sessionId}
+								liveInterimId={liveInterimId}
+								groupState={processGroupState}
+								onToggleGroup={toggleProcessGroup}
+								onOpenFile={props.onOpenFile}
+								onOpenExternal={props.onOpenExternal}
+								onCollapse={toggleSteps}
+							/>
 						</CollapsibleContent>
 					</Collapsible>
 				)}

@@ -490,6 +490,45 @@ test("flushMessageEmit slides the 9-turn window and carries slideOut, keeping an
 	}
 });
 
+test("stale window cursor beyond array length is recomputed instead of emitting an empty snapshot", async () => {
+	// 回归（用户反馈「编辑回退后显示正在执行，但会话流不加载」）：
+	// 编辑重发会先截断会话文件再重新追加，消息数组长度来回跳（实测 946↔1072）；
+	// 游标只在长度变化时重算，一旦长度恰好回到上次缓存值，旧游标（照更长数组算的）
+	// 就被沿用，all.slice(windowStart) 切出空数组 —— 界面表现为「在跑但什么都没有」。
+	// fork 换代（mutationFork 会换 agentId）也会让旧游标越界。
+	const { manager, directory } = await createHarness();
+	try {
+		const many = [];
+		for (let i = 1; i <= 4; i += 1) {
+			many.push({ id: `m-u${i}`, agentId: "agent-1", role: "user", text: `q${i}`, timestamp: 1, meta: { entryId: `u${i}` } });
+			many.push({ id: `m-a${i}`, agentId: "agent-1", role: "assistant", text: `a${i}`, timestamp: 1, meta: { entryId: `a${i}` } });
+		}
+		manager.messages.set("agent-1", many);
+		// 模拟截断后残留的旧游标：比当前数组还靠后，且「长度」缓存值刻意写成当前长度，
+		// 让 old 逻辑跳过重算（这正是真实缺陷的触发条件）。
+		manager.messageEmit.displayWindowStartByAgent.set("agent-1", many.length + 20);
+		manager.messageEmit.displayWindowComputedLengthByAgent.set("agent-1", many.length);
+
+		const payloads = [];
+		manager.onOutput((channel, payload) => {
+			if (channel === "agents:message") payloads.push(payload);
+		});
+		manager.flushMessageEmit("agent-1");
+
+		// 越界游标重算后可能落到 0：此时 payload 不带 windowStart 字段（全量），
+		// 判定标准是「下发内容非空」而不是字段是否存在。
+		assert.ok(payloads.length > 0, "必须发出快照");
+		const last = payloads.at(-1);
+		assert.ok(last.messages.length > 0, "游标越界时不能下发空快照");
+		assert.equal(last.messages.at(-1).meta.entryId, "a4", "尾部内容必须可见");
+		assert.ok((last.windowStart ?? 0) < many.length, "游标必须落回数组范围内");
+		// 游标已修正并写回，后续 flush 不会再次越界
+		assert.ok(manager.messageEmit.displayWindowStartByAgent.get("agent-1") < many.length);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
 test("trimRuntimeCache increments headOffset for file-backed sessions only (M2 regression)", async () => {
 	const { manager, sessionPath, directory } = await createHarness();
 	try {

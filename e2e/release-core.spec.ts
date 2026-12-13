@@ -22,8 +22,11 @@ async function sendAndExpect(window: Page, prompt: string, reply: string) {
 test.describe("release core: pi", () => {
 	test.use({ seedSettings: { defaultAgentBackend: "pi", defaultAgentBackendManual: true, agentMemoryEnabled: false, checkUpdateOnStartup: false } });
 
-	test("pi: 首发与续发均完成，真实 mock CLI 返回不同回复", async ({ window }) => {
+	test("pi: 首发与续发均完成，真实 mock CLI 返回不同回复", async ({ app, window }) => {
 		test.setTimeout(120_000);
+		const paths = await app.evaluate(({ app }) => ({ home: app.getPath("home"), isolatedHome: process.env.PIDECK_E2E_HOME_DIR }));
+		expect(paths.isolatedHome).toBeTruthy();
+		expect(paths.home).toBe(paths.isolatedHome);
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 		await sendAndExpect(window, "pi 冒烟第一轮", "Mock 回复：「pi 冒烟第一轮」流式渲染验证完成");
 		await sendAndExpect(window, "pi 冒烟第二轮", "Mock 回复：「pi 冒烟第二轮」流式渲染验证完成");

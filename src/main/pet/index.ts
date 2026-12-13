@@ -200,13 +200,16 @@ export class PetSystem {
 		ipcMain.handle(C.petList, () => this.packageManager.list());
 		ipcMain.handle(C.petGetCurrent, () => this.packageManager.get(settingsStore.get().petId));
 
+		const updatePetSettings = async (patch: Partial<AppSettings>) => {
+			const { previous, settings } = await settingsStore.updateWithPrevious(patch);
+			await this.reactToSettings(previous, settings);
+			return settings;
+		};
 		ipcMain.handle(C.petSetEnabled, async (_e, v: boolean) => {
-			const prev = settingsStore.get();
-			await this.reactToSettings(prev, await settingsStore.update({ petEnabled: !!v }));
+			await updatePetSettings({ petEnabled: !!v });
 		});
 		ipcMain.handle(C.petSetId, async (_e, id: string) => {
-			const prev = settingsStore.get();
-			await this.reactToSettings(prev, await settingsStore.update({ petId: id }));
+			await updatePetSettings({ petId: id });
 		});
 		// 渲染层入参一律不可信：NaN/缺字段会让 setBounds 抛 TypeError（unhandledRejection），边界处拦掉
 		ipcMain.handle(C.petMoveWindow, async (_e, pos: { x: number; y: number }) => {
@@ -307,11 +310,7 @@ export class PetSystem {
 						label: p.displayName ?? p.id,
 						type: "radio" as const,
 						checked: p.id === currentId,
-						click: async () => {
-							const prev = settingsStore.get();
-							const next = await settingsStore.update({ petId: p.id });
-							await this.reactToSettings(prev, next);
-						},
+						click: () => void updatePetSettings({ petId: p.id }).catch(() => undefined),
 					})),
 				});
 				template.push({ type: "separator" });
@@ -320,15 +319,14 @@ export class PetSystem {
 			// 关闭宠物
 			template.push({
 				label: this.translate("pet.close"),
-				click: async () => {
-					const prev = settingsStore.get();
-					const next = await settingsStore.update({ petEnabled: false });
-					await this.reactToSettings(prev, next);
-					// 通知主窗口刷新设置状态（如设置页已打开，同步显示 toggle 关闭）
-					const main = this.deps.getMainWindow();
-					if (main && !main.isDestroyed()) {
-						main.webContents.send(C.settingsApplyWindow, next);
-					}
+				click: () => {
+					void updatePetSettings({ petEnabled: false })
+						.then((next) => {
+							// 持久化成功后通知主窗口刷新设置页。
+							const main = getMainWindow();
+							if (main && !main.isDestroyed()) main.webContents.send(C.settingsApplyWindow, next);
+						})
+						.catch(() => undefined);
 				},
 			});
 

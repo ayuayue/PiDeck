@@ -8,14 +8,29 @@
 import type { ChildProcess } from "node:child_process";
 import type { AcpAgentInfo, AcpToolConfig } from "../../shared/types/acp";
 import type { AgentRuntimeState, AgentStatus, AgentTab, CreateAgentInput } from "../../shared/types/agent";
-import { ACP_PROTOCOL_VERSION, type AcpConfigOption } from "./acpProtocol";
-import type { AcpConnection } from "./AcpConnection";
+import { ACP_PROTOCOL_VERSION, type AcpConfigOption, type AcpSessionModeState } from "./acpProtocol";
+import type { AcpSessionConnection } from "./AcpConnection";
 import type { AcpPermissionRequests } from "./AcpPermissionRequests";
 import { initialAcpProjection, type AcpProjectionState } from "./AcpEventProjector";
 import { acpSessionTps, type AcpUsageTotals } from "./acpUsageMetrics";
 
 /** cancel 发起方:user_stop=用户主动停止(空白收口属正常);stall=看门狗代发(按失败收口)。 */
 export type AcpCancelSource = "user_stop" | "stall";
+
+export function buildAcpRestartInput(runtime: AcpAgentRuntime): CreateAgentInput {
+	return {
+		projectId: runtime.tab.projectId,
+		title: runtime.tab.title,
+		deckSessionId: runtime.tab.deckSessionId,
+		backend: "acp",
+		agentPreset: runtime.tool.id,
+		// 即使不支持 loadSession，也保留原 ID，让握手能从投影快照恢复可见历史。
+		acpSessionId: runtime.acpSessionId || undefined,
+		acpResumeRequired: runtime.resumeRequired,
+		acpResumeCwd: runtime.resumeRequired ? runtime.tab.cwd : undefined,
+		noSession: runtime.tab.noSession,
+	};
+}
 
 /** 升级强杀原因;sendPrompt catch 依此定向结算(delivery=unknown + 本地化文案)。 */
 export type AcpAbortEscalationReason = "abort_repeat" | "abort_no_response" | "stall";
@@ -24,17 +39,20 @@ export type AcpAgentRuntime = {
 	tab: AgentTab;
 	/** agent 侧 sessionId(ACP 会话身份,catalog 持久化为 acpSessionId)。 */
 	acpSessionId: string;
+	resumeRequired?: boolean;
 	/** 使用的工具配置快照(会话期工具被删/改不影响运行中进程)。 */
 	tool: AcpToolConfig;
 	/** 会话级附加根目录（#560）：握手时按工具能力下发给 session/new 与 session/load。 */
 	additionalDirectories?: string[];
 	proc: ChildProcess | null;
-	conn: AcpConnection | null;
+	conn: AcpSessionConnection | null;
 	projection: AcpProjectionState;
 	agentInfo: AcpAgentInfo;
 	status: AgentStatus;
 	/** 是否有进行中的 prompt 回合(session/prompt 尚未返回)。 */
 	turnActive: boolean;
+	/** PiDeck 发起的手动 /compact 命令正在执行。 */
+	isCompacting?: boolean;
 	permissions: AcpPermissionRequests;
 	/** cancel 后到 prompt 结算前仍允许尾部 update，但不再接受新审批。 */
 	cancelling: boolean;
@@ -100,12 +118,27 @@ export type AcpAgentRuntime = {
 	/** session/new|load 与 set_config_option 返回的会话级配置(模型/思考档/模式)。
 	 *  渲染层按 category 渲染选择器;agent 不提供时恒 undefined(回退隐藏)。 */
 	configOptions?: AcpConfigOption[];
+	/**
+	 * session/new|load 回传的标准 `modes`（Gemini CLI 这类只经它暴露权限档的 agent）。
+	 * 只做两件事：给 `session/set_mode` 提供 modeId 枚举、存 agent 自报的 currentModeId。
+	 * 下发通道选择见 acpToolConfig.resolveAcpModeChannel：configOptions 里有 mode 项时优先它，
+	 * 本字段不参与渲染（无 UI，见 docs/acp-permission-levels-plan.md W2b）。
+	 */
+	sessionModes?: AcpSessionModeState;
 	/** session/update 串行链:投影→物化(异步落盘)→flush 必须按序完成,
 	 * 否则并发的物化回写会用旧 messages 快照覆盖后到的投影结果(图片/流式块丢失)。 */
 	updateChain: Promise<void>;
 	/** session/set_config_option 串行链:并发的响应可能乱序,迟到的旧整表会回退
 	 *  configOptions 并推过期通知;排队发送使应用顺序=请求顺序。失败不阻塞后续。 */
 	configChain?: Promise<void>;
+	/**
+	 * 本次会话是否真的处在于工具级权限档上（undefined = 工具没配档位或尚未尝试）。
+	 *
+	 * 审批兜底只认这个事实，不认「agent 枚举里有没有这一档」：Qoder 的 bypass_permissions
+	 * 就在枚举里，运行期 set_config_option 却一律 -32603；按枚举判会把「其实没切过去」当成
+	 * 已放行，结果每次还是弹卡、又不给提示。
+	 */
+	permissionLevelReached?: boolean;
 };
 
 /** AcpAgentManager 的注入依赖（超时类字段供测试注入短值验证定时器路径）。 */
@@ -116,7 +149,7 @@ export type AcpManagerLogger = { info(channel: string, message: string, meta?: R
  * 审批对象由 manager 构造并传入（弹窗回包走 agents:ui-request 通道），
  * 其余字段全是初始值；字段顺序与原字面量一致，无隐式默认。
  */
-export function buildAcpAgentRuntime(args: { agentId: string; input: CreateAgentInput; tool: AcpToolConfig; cwd: string; proc: ChildProcess | null; conn: AcpConnection; permissions: AcpPermissionRequests }): AcpAgentRuntime {
+export function buildAcpAgentRuntime(args: { agentId: string; input: CreateAgentInput; tool: AcpToolConfig; cwd: string; proc: ChildProcess | null; conn: AcpSessionConnection; permissions: AcpPermissionRequests }): AcpAgentRuntime {
 	const { agentId, input, tool, cwd, proc, conn, permissions } = args;
 	return {
 		tab: {
@@ -132,6 +165,7 @@ export function buildAcpAgentRuntime(args: { agentId: string; input: CreateAgent
 			createdAt: Date.now(),
 		},
 		acpSessionId: "",
+		resumeRequired: input.acpResumeRequired,
 		tool,
 		additionalDirectories: input.additionalDirectories,
 		proc,
@@ -172,6 +206,9 @@ export function buildAgentRuntimeState(runtime: AcpAgentRuntime): AgentRuntimeSt
 	return {
 		isStreaming: runtime.turnActive,
 		isTurnActive: runtime.turnActive,
+		// 必须显式下发 false：渲染层 mergeAgentRuntimeState 是浅合并，省略该键会让
+		// 压缩结束后的 isCompacting=true 永久残留（导致「正在压缩」不消失且后续轮次失去流式态）。
+		isCompacting: runtime.isCompacting === true,
 		// 工具名作展示模型位：让底栏显示当前 CLI（如 "Gemini CLI"）。
 		modelName: runtime.tool.name,
 		provider: "acp",

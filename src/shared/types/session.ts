@@ -1,4 +1,5 @@
 import type { ProjectFileTarget } from "./project";
+import type { AcpSessionMetadata } from "./acp";
 
 export type ChatRole = "user" | "assistant" | "tool" | "system" | "error";
 
@@ -169,7 +170,7 @@ export type SessionRuntimeModelSelection = SessionModelPreference & {
  */
 export type SessionSortModeId = "updatedAt" | "createdAt" | "title";
 
-export type SessionSummary = {
+export type SessionSummary = AcpSessionMetadata & {
 	id: string;
 	/** Local scanner identity; session consumers should use locator and catalog ID. */
 	filePath: string;
@@ -226,8 +227,6 @@ export type SessionSummary = {
 	hasImageGen?: boolean;
 	/** DSH 会话身份（DSH host 的 sessionId）；backend=dsh 的会话用来重启后 attach 旧会话。 */
 	dshSessionId?: string;
-	/** ACP 工具 id；backend=acp 的会话用来解析侧栏/tab 品牌徽标（与 TurnAuthorHeader 同源）。 */
-	acpToolId?: string;
 	codexSessionId?: string;
 	codexThreadSource?: "user" | "subagent";
 	codexParentThreadId?: string;
@@ -283,7 +282,7 @@ export type RemoteArchivedSessionDeleteAnswerResult =
 	| { ok: false; code: string };
 
 /** PiDeck-owned session identity, independent from a running Pi process. */
-export type SessionRecord = {
+export type SessionRecord = AcpSessionMetadata & {
 	id: string;
 	projectId: string;
 	title: string;
@@ -339,10 +338,6 @@ export type SessionRecord = {
 	agentPreset?: string;
 	/** DSH 会话身份（DSH host 的 sessionId）；backend=dsh 的会话用来重启后 attach 旧会话。 */
 	dshSessionId?: string;
-	/** ACP 会话身份（agent 侧 sessionId）；backend=acp 的会话用来重启后 session/load 恢复。 */
-	acpSessionId?: string;
-	/** ACP 工具预选（AcpToolConfig.id）：backend=acp 草稿期选哪个 CLI；激活后回写实际工具。 */
-	acpToolId?: string;
 	/** 会话级代理覆盖（缺省 = 跟随全局）；沿用全局代理 URL，仅生效于下次 spawn。 */
 	proxy?: SessionProxyOverride;
 	createdAt: number;
@@ -487,7 +482,6 @@ export type SendPromptInput = {
 
 /** 主进程完成 pi prompt 预检后的明确接收结果。deferral = 宿主判定「此刻不可投递」（目前只有 pi 压缩上下文：prompt() 会无条件拒收，与 streamingBehavior 无关，见 dist/core/agent-session.js 的守卫）：消息确定没送到但也不是失败，渲染层据此退回本地队列、压缩结束后补发。 */
 export type SendPromptResult = { accepted: true } | ({ accepted: false; error: string; delivery?: "rejected"; deferral?: "compaction-in-progress" } & I18nDescriptor) | ({ accepted: false; error: string; delivery: "unknown" } & I18nDescriptor);
-
 export type SendSessionPromptInput = Omit<SendPromptInput, "agentId"> & {
 	sessionId: string;
 	requestId: string;
@@ -508,7 +502,7 @@ export type SendSessionPromptResult = SendPromptResult & {
 	runtimeGeneration?: number;
 };
 
-import type { AgentStatus, AgentUiResponse } from "./agent";
+import type { AgentStatus, AgentTab, AgentUiResponse } from "./agent";
 
 export type SessionRuntimeEvent = {
 	kind?: "event" | "detach";
@@ -539,29 +533,30 @@ export type RemoteSessionExtensions = {
 	detail?: string;
 };
 
-export type SessionRuntimeInfo = SessionRuntimeTarget & {
-	projectId: string;
-	cwd: string;
-	status: AgentStatus;
-	sessionPath?: string;
-	createdAt: number;
-	compactionCount?: number;
-	noSession?: boolean;
-	/**
-	 * 远端会话标记（P4.2 的字段名；P4.4b 后它不再表示「资源未加载」，而是「远端项目 trust 由 PiDeck 的
-	 * 决策表管理」）。渲染层用它决定**是否**显示 trust 条；四种展示态（未决策 / 已信任 / 已拒绝 /
-	 * 因 endpoint 变更作废）来自决策表，不依赖任何 pi 事件（目标远端版本没有 `project_trust` 事件）。
-	 * 本机会话不带它；预览层按它显示常驻提示（缺失 ⇒ 不显示）。
-	 *
-	 * 放在 runtime info 里而不只走 `agents:state`：那个推送只在该会话发生状态变化时才来，
-	 * 而 runtime 快照（`sessions:runtime-info`）是渲染层重载/首次渲染时就能拿到的。
-	 */
-	remoteTrustUnhandled?: boolean;
-	/** 远端会话实际注入的内置扩展（见 `RemoteSessionExtensions`）；本机会话不带。 */
-	remoteExtensions?: RemoteSessionExtensions;
-	/** PiDeck 会话身份（AgentTab.deckSessionId 透传）：渲染层侧栏 ACP「agent↔会话」配对用，缺它会把同一会话画成两行。 */
-	deckSessionId?: string;
-};
+export type SessionRuntimeInfo = SessionRuntimeTarget &
+	Pick<AgentTab, "activity"> & {
+		projectId: string;
+		cwd: string;
+		status: AgentStatus;
+		sessionPath?: string;
+		createdAt: number;
+		compactionCount?: number;
+		noSession?: boolean;
+		/**
+		 * 远端会话标记（P4.2 的字段名；P4.4b 后它不再表示「资源未加载」，而是「远端项目 trust 由 PiDeck 的
+		 * 决策表管理」）。渲染层用它决定**是否**显示 trust 条；四种展示态（未决策 / 已信任 / 已拒绝 /
+		 * 因 endpoint 变更作废）来自决策表，不依赖任何 pi 事件（目标远端版本没有 `project_trust` 事件）。
+		 * 本机会话不带它；预览层按它显示常驻提示（缺失 ⇒ 不显示）。
+		 *
+		 * 放在 runtime info 里而不只走 `agents:state`：那个推送只在该会话发生状态变化时才来，
+		 * 而 runtime 快照（`sessions:runtime-info`）是渲染层重载/首次渲染时就能拿到的。
+		 */
+		remoteTrustUnhandled?: boolean;
+		/** 远端会话实际注入的内置扩展（见 `RemoteSessionExtensions`）；本机会话不带。 */
+		remoteExtensions?: RemoteSessionExtensions;
+		/** PiDeck 会话身份（AgentTab.deckSessionId 透传）：渲染层侧栏 ACP「agent↔会话」配对用，缺它会把同一会话画成两行。 */
+		deckSessionId?: string;
+	};
 
 export type SessionCommandErrorCode =
 	| "SESSION_NOT_FOUND"

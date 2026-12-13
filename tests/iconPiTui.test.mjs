@@ -252,6 +252,58 @@ test("经典资源同样使用白底、深灰 65% 主体及各平台对应留白
 	}
 });
 
+test("托盘专用位图只保留主体，四角与边缘没有白底或阴影", async () => {
+	for (const [file, classic] of [
+		["icon-classic-tray.png", true],
+		["icon-pi-tui-tray.png", false],
+	]) {
+		const decoded = await sharp(path.join(root, "build", file))
+			.ensureAlpha()
+			.raw()
+			.toBuffer({ resolveWithObject: true });
+		assert.equal(decoded.info.width, 256);
+		assert.equal(decoded.info.height, 256);
+		assertCenteredGlyph(decoded, 256, classic);
+		const { data, info } = decoded;
+		for (let y = 0; y < info.height; y += 1) {
+			for (let x = 0; x < info.width; x += 1) {
+				const pixel = (y * info.width + x) * 4;
+				if (x < 32 || y < 32 || x >= info.width - 32 || y >= info.height - 32) {
+					assert.equal(data[pixel + 3], 0, `${file}: outer border must be transparent at (${x}, ${y})`);
+				}
+				if (data[pixel + 3] === 0) continue;
+				const rgb = [data[pixel], data[pixel + 1], data[pixel + 2]];
+				assert.ok(!rgb.every((channel) => channel >= 240), `${file} must not contain the white window plate`);
+				if (classic) {
+					assert.ok(Math.max(...rgb) < 80, `${file} must contain only the dark classic glyph`);
+				} else {
+					assert.ok(Math.max(...rgb) - Math.min(...rgb) > 45, `${file} must contain only the colored glyph, not a shadow`);
+				}
+			}
+		}
+	}
+});
+
+test("深色托盘的经典标只改变主体颜色，保持透明轮廓", async () => {
+	const normal = await sharp(path.join(root, "build", "icon-classic-tray.png"))
+		.ensureAlpha()
+		.raw()
+		.toBuffer();
+	const light = await sharp(path.join(root, "build", "icon-classic-tray-dark.png"))
+		.ensureAlpha()
+		.raw()
+		.toBuffer();
+	assert.equal(light.length, normal.length);
+	for (let pixel = 0; pixel < normal.length; pixel += 4) {
+		assert.equal(light[pixel + 3], normal[pixel + 3], "dark tray variant must preserve the same alpha silhouette");
+		if (light[pixel + 3] < 128) continue;
+		assert.ok(
+			[0, 1, 2].every((channel) => light[pixel + channel] >= 250),
+			"dark tray glyph must be white for contrast",
+		);
+	}
+});
+
 test("runtime classic icon stays the Pi lettermark, not a copy of the pi-tui packaging set", async () => {
 	// 回归门禁：icon.png 曾经是 icons/512x512.png 的拷贝；那套改成 pi-tui 之后若还拷贝，
 	// 设置里切到「PiDeck 经典」会显示成 pi-tui 标（两个选项看起来一模一样）。
@@ -269,14 +321,14 @@ test("tray icon follows logoStyle at creation and on settings change (source sca
 	const assembly = mainAssemblySource;
 	const systemIpc = fs.readFileSync(path.join(root, "src", "main", "ipc", "systemIpc.ts"), "utf8");
 
-	// 窗口与托盘共用一条图标解析路径，避免新增风格时漏改其中一处
+	// 窗口与托盘共用风格/自定义图片解析，托盘再选择透明底专用资源
 	assert.match(appWindowLogo, /export function resolveLogoImage\(/, "shared icon resolver must exist");
 	assert.match(appWindowLogo, /export function applyTrayLogoStyle\(/, "tray switcher must exist");
 	assert.match(appWindowLogo, /tray\.setImage\(image\.resize\(/, "tray must resize before setImage");
 
 	// setupTray 首建读设置值（风格 + 自定义图），资源缺失时降级回 iconPath（托盘必须建得出来）
 	const setupTray = assembly.slice(assembly.indexOf("function setupTray("));
-	assert.match(setupTray.slice(0, 600), /resolveLogoImage\(\s*trayLogoSettings\.logoStyle,\s*trayLogoSettings\.logoCustomImage\s*\)/, "setupTray must honor the saved logoStyle and custom logo");
+	assert.match(setupTray.slice(0, 600), /resolveLogoImage\(\s*trayLogoSettings\.logoStyle,\s*trayLogoSettings\.logoCustomImage,\s*"tray"\s*\)/, "setupTray must honor the saved logoStyle and custom logo");
 
 	// custom 风格：只收内联 data:image/*（挡路径/远程 URL），解不开时回落默认位图，不出现「无图标」
 	assert.match(appWindowLogo, /createFromDataURL\(/, "custom logo must decode the inline data URL");

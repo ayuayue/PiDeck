@@ -12,37 +12,38 @@
  */
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
-import type { AcpSessionConfigOption, AcpToolConfig } from "../../shared/types/acp";
+import type { AcpLifecycleEvent, AcpSessionConfigOption, AcpToolConfig, AcpToolStatus } from "../../shared/types/acp";
+import type { ProviderUsageResult } from "../../shared/types/providerUsage";
 import { sanitizeAcpTools, validateAcpTool } from "../acp/acpToolConfig";
 import { detectAcpPreset, findPresetById, runNpmGlobalAction, type AcpToolLifecycleDeps } from "../acp/acpToolLifecycle";
+import { fetchAcpToolUsage, type AcpToolUsageDeps } from "../acp/acpToolUsage";
 import { getAppLogger } from "../logging/sharedLogger";
 import { ensureWindowsPathFresh } from "../process/windowsPathRefresh";
-import type { AcpLifecycleEvent, AcpToolStatus } from "../../shared/types/acp";
 import type { SettingsStore } from "../settings/SettingsStore";
 
 export function registerAcpIpc(deps: {
 	settingsStore: SettingsStore;
 	getLifecycleDeps?: () => AcpToolLifecycleDeps;
+	getUsageDeps?: () => AcpToolUsageDeps;
 	getSessionManager?: () => { getSessionConfigOptions(agentId: string): AcpSessionConfigOption[] | undefined; applyConfigOption(agentId: string, optionId: string, value: string | boolean): Promise<AcpSessionConfigOption[]> } | undefined;
 }): void {
 	const { settingsStore } = deps;
 
 	ipcMain.handle(ipcChannels.acpToolsList, () => settingsStore.get().acpTools ?? []);
 
-	ipcMain.handle(ipcChannels.acpToolsSave, (_event, tools: unknown): AcpToolConfig[] => {
+	ipcMain.handle(ipcChannels.acpToolsSave, async (_event, tools: unknown): Promise<AcpToolConfig[]> => {
 		// 整表替换语义(渲染层持有完整列表):消毒在 SettingsStore.update 再做一次,
 		// 这里先粗校验形状,让非数组入参在 IPC 边界直接报错而不是静默清表。
 		if (!Array.isArray(tools)) throw new Error("acp:tools-save expects an array of tools");
 		const sanitized = sanitizeAcpTools(tools);
-		settingsStore.update({ acpTools: sanitized });
-		// 工具删除后清理其配置记忆：键是工具 id，孤儿条目只会在日后 id 复用时误重放。
-		const defaults = settingsStore.get().acpToolConfigDefaults;
-		if (defaults) {
+		const saved = await settingsStore.update(({ acpToolConfigDefaults: defaults }) => {
+			// 与工具表在同一批提交，避免并发记忆变更留下已删除工具的记录。
+			if (!defaults) return { acpTools: sanitized };
 			const ids = new Set(sanitized.map((tool) => tool.id));
 			const kept = Object.fromEntries(Object.entries(defaults).filter(([toolId]) => ids.has(toolId)));
-			if (Object.keys(kept).length !== Object.keys(defaults).length) settingsStore.update({ acpToolConfigDefaults: kept });
-		}
-		return settingsStore.get().acpTools ?? [];
+			return { acpTools: sanitized, acpToolConfigDefaults: kept };
+		});
+		return saved.acpTools ?? [];
 	});
 
 	ipcMain.handle(ipcChannels.acpToolValidate, (_event, input: unknown): ReturnType<typeof validateAcpTool> => {
@@ -54,7 +55,9 @@ export function registerAcpIpc(deps: {
 				name: record.name,
 				command: record.command,
 				args: record.args,
+				protocol: record.protocol,
 				env: record.env,
+				permissionLevel: record.permissionLevel,
 				bypassPermissions: record.bypassPermissions,
 			},
 			settingsStore.get().acpTools ?? [],
@@ -131,5 +134,27 @@ export function registerAcpIpc(deps: {
 		const value = record.value;
 		if (typeof value !== "boolean" && (typeof value !== "string" || value.length > 256 || /[\x00-\x1f]/.test(value))) throw new Error("acp: invalid config value");
 		return requireSessionManager().applyConfigOption(record.agentId, record.optionId, value);
+	});
+
+	// ── ACP 工具账户配额用量（只读；目前支持 Google Antigravity `agy usage --json`）──
+	// 边界校验：只接受 toolId 字符串，从 settingsStore.acpTools 查工具，绝不接收任意命令串。
+	ipcMain.handle(ipcChannels.acpToolUsage, async (_event, toolId: unknown): Promise<ProviderUsageResult> => {
+		const id = typeof toolId === "string" ? toolId.trim() : "";
+		if (!id || id.length > 128) return { success: false, error: "Invalid ACP tool id" };
+		const tool = (settingsStore.get().acpTools ?? []).find((candidate) => candidate.id === id);
+		if (!tool) return { success: false, provider: id, error: "ACP tool not found" };
+		const usageDeps = deps.getUsageDeps?.();
+		if (!usageDeps) return { success: false, provider: id, error: "ACP usage query not available" };
+		await ensureWindowsPathFresh({
+			onAdded: (directories) => void getAppLogger()?.info("acp", "Windows PATH refreshed before usage query", { toolId: id, added: directories }),
+		});
+		const result = await fetchAcpToolUsage(tool, usageDeps);
+		void getAppLogger()?.info("acp", "ACP tool usage fetched", {
+			toolId: id,
+			toolName: tool.name,
+			success: result.success,
+			error: result.error,
+		});
+		return result;
 	});
 }

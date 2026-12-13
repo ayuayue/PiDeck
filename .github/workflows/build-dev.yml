@@ -122,6 +122,12 @@ jobs:
           node-version: 24.13.0
           cache: npm
 
+      - name: Setup Go (sidecar builds)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: native/*/go.sum
+
       - name: Install dependencies
         run: npm ci
 

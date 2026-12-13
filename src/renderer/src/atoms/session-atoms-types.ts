@@ -6,12 +6,13 @@
  * 编译后不产生 require，不会给测试的手写 vm 加载器添依赖。
  * 入口 `session-atoms.ts` 用 `export *` 转出，所有既有 import 不变。
  */
-import type { AgentBackend, AgentRuntimeState, AgentStatus, AgentUiRequest, ChatMessage, RemoteSessionExtensions, SessionHistoryUnavailableReason, SessionMessagePage } from "../../../shared/types";
+import type { AgentActivity, AgentBackend, AgentRuntimeState, AgentStatus, AgentUiRequest, ChatMessage, RemoteSessionExtensions, SessionHistoryUnavailableReason, SessionMessagePage } from "../../../shared/types";
 
 export type SessionRuntimeViewState = {
 	agentId?: string;
 	runtimeGeneration: number;
 	status: AgentStatus | "detached";
+	activity?: AgentActivity;
 	state?: AgentRuntimeState;
 	updatedAt: number;
 	projectId?: string;

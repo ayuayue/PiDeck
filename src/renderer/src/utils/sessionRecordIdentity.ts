@@ -8,14 +8,18 @@ import type { SessionRecord } from "../../../shared/types";
  * 依赖这两个 atom 的 selector 与整棵侧栏都会重渲染。内容相同时必须跳过写入。
  */
 
-/** model 是 SessionRecord 里唯一的嵌套对象，按字段比较而非引用。 */
+/** 模型按字段比较而非引用。 */
 function sameModel(a: SessionRecord["model"], b: SessionRecord["model"]) {
 	if (a === b) return true;
 	if (!a || !b) return false;
 	return a.provider === b.provider && a.modelId === b.modelId;
 }
 
-/** 浅比较两条 SessionRecord 是否等效。 */
+function sameLinkedSessions(a: SessionRecord["linkedSessionIds"], b: SessionRecord["linkedSessionIds"]): boolean {
+	return a === b || (a !== undefined && b !== undefined && a.length === b.length && a.every((id, index) => id === b[index]));
+}
+
+/** 比较会话列表关心的字段。 */
 export function sameSessionRecord(a: SessionRecord, b: SessionRecord): boolean {
 	if (a === b) return true;
 	return (
@@ -39,6 +43,13 @@ export function sameSessionRecord(a: SessionRecord, b: SessionRecord): boolean {
 		a.createdAt === b.createdAt &&
 		a.updatedAt === b.updatedAt &&
 		a.wsl === b.wsl &&
+		a.backend === b.backend &&
+		a.acpToolId === b.acpToolId &&
+		a.acpSessionId === b.acpSessionId &&
+		a.acpOrigin?.namespace === b.acpOrigin?.namespace &&
+		a.acpOrigin?.cwd === b.acpOrigin?.cwd &&
+		a.acpImportedSessionId === b.acpImportedSessionId &&
+		sameLinkedSessions(a.linkedSessionIds, b.linkedSessionIds) &&
 		a.codexSessionId === b.codexSessionId &&
 		a.codexThreadSource === b.codexThreadSource &&
 		a.codexParentThreadId === b.codexParentThreadId &&

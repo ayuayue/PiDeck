@@ -105,6 +105,8 @@ export type SessionScanLine = {
 	modelId?: string;
 	thinkingLevel?: string;
 	codexSessionId?: string;
+	codebuddySessionId?: string;
+	sourceSessionId?: string;
 	sourcePath?: string;
 	threadSource?: string;
 	parentThreadId?: string;

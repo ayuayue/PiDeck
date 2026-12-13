@@ -14,7 +14,7 @@ export type McpServerTransport = "stdio" | "http";
 /**
  * pi 0.99.2 内置 MCP 的工具暴露方式（exposure 取值）：
  * - codemode：仅 codemode 脚本可调用（默认）；0.99.2 起不进工具描述，
- *   由系统的 mcp_servers 提示词段告知存在，脚本用 searchTools/describeNamespace 发现
+ *   1.9.0 起在 codemode 系统提示词段只列命名空间，脚本用 api()/searchTools/describeNamespace 发现
  * - deferred：模型经 tool_search 加载后直接调用
  * - direct：像普通工具一样直接声明给模型（首轮会等待这类服务器连接）
  * - hidden：注册但模型不可见（仅手动/调试用途）
@@ -22,6 +22,9 @@ export type McpServerTransport = "stdio" | "http";
  * 旧文件可读，但新建表单只提供四个 canonical 值。
  */
 export type McpExposure = "codemode" | "codemode-deferred" | "deferred" | "direct" | "hidden";
+
+/** `mcp.json` 的 `protocol` 取值（pi 1.8.0 起）：`auto` 或缺省 = 先握手再协商，`2026-07-28` = 强制无状态版。 */
+export type McpProtocolVersion = "auto" | "2026-07-28";
 
 /** HTTP server 的 OAuth 预注册客户端（不写时 pi 用动态客户端注册）。 */
 export type McpOAuth = {
@@ -65,6 +68,12 @@ export type McpServerDefinition = {
 	enabled?: boolean;
 	/** 单次工具调用超时（秒），默认 60；进度通知会重置计时。 */
 	timeout?: number;
+	/**
+	 * MCP 协议版本（pi 1.8.0 新增，stdio/HTTP 通用）：`auto`（默认，先 `initialize` 协商，
+	 * 被拒才退到无状态版）或 `2026-07-28`（无状态版，跳过 `initialize` 握手）。
+	 * 只描述 pi 认识的这两个值；其它值 pi 会判该 server 无效并跳过。
+	 */
+	protocol?: McpProtocolVersion;
 	/** 服务一句话描述：出现在系统提示词 mcp_servers 段，并参与 tool_search 排序。 */
 	description?: string;
 	// ---- 传输定义 ----

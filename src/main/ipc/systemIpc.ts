@@ -73,6 +73,7 @@ import type { McpConfigFile, McpServerDefinition } from "../../shared/types/mcp"
 import type { HealthExportResult, HealthReport } from "../../shared/types";
 import type { EnvironmentDoctor } from "../health/EnvironmentDoctor";
 import type { LogBundleExporter } from "../health/LogBundleExporter";
+import { createSettingsUpdateHandler } from "./settingsUpdateHandler";
 import { registerSystemAppIpc } from "./systemAppIpc";
 import { registerSystemConfigIpc } from "./systemConfigIpc";
 import { registerSystemConfigProviderIpc } from "./systemConfigProviderIpc";
@@ -874,9 +875,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 
 	ipcMain.handle(ipcChannels.settingsGet, () => settingsStore.get());
 
-	ipcMain.handle(ipcChannels.settingsUpdate, async (_event, patch: Partial<AppSettings>) => {
-		const prevSettings = settingsStore.get();
-		const settings = await settingsStore.update(patch);
+	const applySettingsUpdate = async (patch: Partial<AppSettings>, prevSettings: AppSettings, settings: AppSettings) => {
 		// 全局快捷键覆盖：保存后立即刷新主进程生效绑定，无需重启即可用新键（见 appShortcuts.ts）
 		if ("shortcuts" in patch) {
 			refreshShortcutBindings(settings);
@@ -987,7 +986,8 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 			}
 		}
 		return settings;
-	});
+	};
+	ipcMain.handle(ipcChannels.settingsUpdate, createSettingsUpdateHandler(settingsStore, applySettingsUpdate));
 
 	ipcMain.handle(ipcChannels.settingsRestartWebService, async () => {
 		if (!restartWebService) throw new Error("restartWebService not available");

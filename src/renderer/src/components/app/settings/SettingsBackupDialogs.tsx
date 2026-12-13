@@ -109,7 +109,11 @@ export function BackupDetailDialog(props: { detail: ConfigBackupDetail | null; o
 					<>
 						<div className="flex flex-wrap gap-1.5 pb-2">
 							{detail.files.map((entry) => (
-								<button key={entry.name} className={`rounded-md px-2 py-1 text-xs transition-colors ${entry.name === activeFile ? "bg-foreground/10 font-medium" : "text-muted-foreground hover:bg-foreground/5"}`} onClick={() => setActiveFile(entry.name)}>
+								<button
+									key={entry.name}
+									className={`rounded-md px-2 py-1 text-xs transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-[0.98] ${entry.name === activeFile ? "bg-foreground/10 font-medium" : "text-muted-foreground hover:bg-foreground/5"}`}
+									onClick={() => setActiveFile(entry.name)}
+								>
 									{entry.name}
 								</button>
 							))}

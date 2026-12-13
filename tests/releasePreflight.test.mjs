@@ -53,6 +53,13 @@ test("buildLanes：四条基础泳道 + e2e 开关 + 单测并发透传", () => 
 	assert.ok(unit.steps[0].args.includes("--test-concurrency=2"));
 });
 
+test("buildLanes：串行全量有独立总时限，测试文件仍有超时", () => {
+	const unitLane = (testConcurrency) => buildLanes({ testConcurrency, e2e: false }).find((lane) => lane.id === "unit-tests");
+	assert.equal(unitLane(1).timeoutMs, 60 * 60_000);
+	assert.equal(unitLane(4).timeoutMs, 30 * 60_000);
+	assert.ok(unitLane(1).steps[0].args.includes("--test-timeout=120000"));
+});
+
 test("buildLanes：全部步骤脚本真实存在（脚本改名/删除时这里先红）", () => {
 	for (const lane of buildLanes({ testConcurrency: 4, e2e: false })) {
 		for (const step of lane.steps) {

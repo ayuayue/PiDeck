@@ -1,8 +1,20 @@
 name: Build Windows
 
-# 仅手动触发，从最新的 main 分支构建 Windows 安装包
 on:
   workflow_dispatch:
+    inputs:
+      ref:
+        description: 构建分支、tag 或提交 SHA（留空构建 main）
+        type: string
+      arch:
+        description: 目标架构
+        default: both
+        type: choice
+        options: [both, x64, arm64]
+      smoke:
+        description: 在一次性 runner 安装 x64 NSIS 包并验证核心会话功能
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -14,13 +26,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [x64, arm64]
+        arch: ${{ fromJSON(inputs.arch == 'both' && '["x64", "arm64"]' || format('["{0}"]', inputs.arch)) }}
 
     steps:
-      - name: Checkout repository (main)
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: main
+          ref: ${{ inputs.ref || 'main' }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -73,6 +85,30 @@ jobs:
           REMOTE_SFTP_OS: win32
           REMOTE_SFTP_ARCH: ${{ matrix.arch }}
 
+      - name: Smoke test installed Windows x64 package
+        if: inputs.smoke && matrix.arch == 'x64'
+        timeout-minutes: 12
+        shell: pwsh
+        run: |
+          $version = node -p 'require("./package.json").version'
+          $setup = Get-Item -LiteralPath "release/PiDeck-$version-setup.exe"
+          $destination = Join-Path $env:RUNNER_TEMP 'pideck-candidate-install'
+          $installer = Start-Process -FilePath $setup.FullName -ArgumentList @('/S', "/D=$destination") -WindowStyle Hidden -Wait -PassThru
+          if ($installer.ExitCode -ne 0) { throw "NSIS installer failed: $($installer.ExitCode)" }
+          $env:PIDEK_E2E_EXECUTABLE_PATH = (Get-Item -LiteralPath (Join-Path $destination 'PiDeck.exe')).FullName
+          node -e 'require("./scripts/go-sidecars.js").verifyPackagedGoSidecars(process.argv[1], "win32-x64")' (Join-Path $destination 'resources')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run e2e -- e2e/smoke.spec.ts e2e/release-core.spec.ts e2e/timeline-dense-history.spec.ts
+          exit $LASTEXITCODE
+
+      - name: Upload installed smoke logs on failure
+        if: failure() && inputs.smoke && matrix.arch == 'x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PiDeck-windows-installed-smoke
+          path: test-results/
+          if-no-files-found: ignore
+
       - name: Upload Windows ${{ matrix.arch }} artifact
         uses: actions/upload-artifact@v4
         with:
@@ -82,4 +118,4 @@ jobs:
             release/*.exe
             release/*.zip
             release/*.blockmap
-            release/latest-win.yml
+            release/latest*.yml

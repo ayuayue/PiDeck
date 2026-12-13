@@ -1,5 +1,5 @@
 import { test as base, expect, _electron as electron, type ElectronApplication, type Page } from "@playwright/test";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, chmodSync, cpSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, chmodSync, cpSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { ImageGenConfigFile } from "../src/shared/types/imagegen";
@@ -177,6 +177,12 @@ export const test = base.extend<
 			if (process.platform !== "win32") chmodSync(shimPath, 0o755);
 			// 预置设置：customPiPath 指向 shim；piEnvironmentChecked=true 跳过启动
 			// 环境检测弹窗（否则会盖住欢迎页按钮造成点击竞态）。其余字段缺省。
+			//
+			// enableNotifications/askNotificationEnabled 必须在种子里关掉：本夹具拉起的是
+			// 真实 Electron 进程，系统通知会直接上开发者桌面；mock 后端每轮
+			// `agent_settled` 都会结算一次，一个 15 轮的用例就是 15 条
+			// 「Mock Agent 已完成响应」，关掉一条下一秒又弹一条（用户反馈的「疯狂弹」）。
+			// 主进程还有 PIDECK_E2E 总门禁兜底（见 notifications/agentToast.ts）。
 			// 注意：main/index.ts 在 isDevBuild（未打包）时会覆盖 userData 为
 			// %APPDATA%/pi-desktop-dev；但命令行显式传 --user-data-dir 时尊重该路径
 			// （见 main/index.ts「开发态与正式版隔离 userData」注释），
@@ -193,6 +199,8 @@ export const test = base.extend<
 					// 与 fixtures.ts 同一理由：缺省 system 会跟宿主语系变，中文文案断言在 en-US runner 必堵。
 					language: "zh-CN",
 					enableGitManagement: true,
+					enableNotifications: false,
+					askNotificationEnabled: false,
 					dshHomeDir: join(userDataRoot, "dsh-home"),
 					...(seedSettings ?? {}),
 				}),
@@ -312,16 +320,30 @@ export const test = base.extend<
 				// seedSessionFiles 全写进临时目录但应用不读，表现为「种子项目凭空消失」
 				// （layout.spec 等依赖项目行的用例因此失败）。
 				PIDECK_E2E_USER_DATA_DIR: join(userDataRoot, "profile"),
+				PIDECK_E2E_HOME_DIR: userDataRoot,
+				PI_CODING_AGENT_DIR: trustDir,
 				...(process.platform === "win32" ? { APPDATA: userDataRoot, USERPROFILE: userDataRoot } : process.platform === "darwin" ? { HOME: userDataRoot } : { XDG_CONFIG_HOME: userDataRoot, HOME: userDataRoot }),
 			};
 			delete env.ELECTRON_RENDERER_URL;
 			delete env.ELECTRON_RUN_AS_NODE;
+			delete env.PI_CODING_AGENT_SESSION_DIR;
+			const packagedExecutablePath = process.env.PIDEK_E2E_EXECUTABLE_PATH ? resolve(process.env.PIDEK_E2E_EXECUTABLE_PATH) : undefined;
+			if (packagedExecutablePath && !existsSync(packagedExecutablePath)) throw new Error(`Packaged E2E executable does not exist: ${packagedExecutablePath}`);
+			const profileArg = `--user-data-dir=${join(userDataRoot, "profile")}`;
 			const app = await electron.launch({
-				args: [repoRoot, `--user-data-dir=${join(userDataRoot, "profile")}`, ...launchArgs],
+				...(packagedExecutablePath ? { executablePath: packagedExecutablePath } : {}),
+				args: packagedExecutablePath ? [profileArg, ...launchArgs] : [repoRoot, profileArg, ...launchArgs],
 				env,
 			});
-			await use(app);
-			await app.close();
+			try {
+				if (packagedExecutablePath) {
+					const expectedVersion = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8")).version;
+					expect(await app.evaluate(({ app }) => ({ packaged: app.isPackaged, version: app.getVersion() }))).toEqual({ packaged: true, version: expectedVersion });
+				}
+				await use(app);
+			} finally {
+				await app.close();
+			}
 		} finally {
 			// 调试可用 PIDECK_E2E_KEEP=1 保留 userData（含主进程日志），排查 spawn/状态问题
 			if (!process.env.PIDECK_E2E_KEEP) {

@@ -11,7 +11,7 @@ import type { SidebarActions } from "./SidebarContent";
 import { Button } from "../ui-shadcn/button";
 import { RemovalList, RemovalRow } from "../removal/RemovalList";
 import { PendingAskBadge } from "./PendingAskBadge";
-import { AcpBackendMark, SessionBackendMark, SessionChannelMark, SessionSourceBadge, SideTaskMark } from "../session/SessionSourceBadge";
+import { AcpBackendMark, AcpImportedCopyMark, SessionBackendMark, SessionChannelMark, SessionSourceBadge, SideTaskMark } from "../session/SessionSourceBadge";
 import { SessionActivityIndicator } from "../session/SessionActivityIndicator";
 import { SidebarStatusDot } from "./SidebarStatusDot";
 import { SessionHoverCard } from "./SessionHoverCard";
@@ -199,6 +199,7 @@ function RecentSessionRowItem(props: { row: RecentSessionRow; depth: number; lin
 							{row.session.backend === "acp" ? <AcpBackendMark acpToolId={row.session.acpToolId} /> : (row.session.backend === "dsh" || row.session.backend === "imagegen") && <SessionBackendMark backend={row.session.backend} />}
 							{row.session.source && row.session.source !== "pi" && <SessionSourceBadge source={row.session.source} />}
 							<TitleScrollText text={displayTitle} className={runtime ? "font-medium" : "font-normal text-muted-foreground/90"} />
+							<AcpImportedCopyMark session={row.session} />
 							{pendingAsk && <PendingAskBadge count={1} />}
 							{row.session.channel && <SessionChannelMark channel={row.session.channel} />}
 							{row.session.sideTask && <SideTaskMark />}

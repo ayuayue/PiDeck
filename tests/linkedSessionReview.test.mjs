@@ -3,11 +3,28 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { LINKED_SESSION_MAX_AUTO_CONTINUE, LinkedSessionService, LinkedSessionStore, emit, flush, lastAssistantTextSince, makeRig, plain, runTurn, startOne } from "./helpers/linkedSessionRig.mjs";
+import { LINKED_SESSION_MAX_AUTO_CONTINUE, LinkedSessionService, LinkedSessionStore, emit, flush, lastAssistantTextSince, linkedSessionInfoFromEntry, makeRig, plain, runTurn, startOne } from "./helpers/linkedSessionRig.mjs";
 
 /**
  * PR 审查 B1-B4 与次要项的回归。每条用例在修复前都复现过原问题（见各用例的断言说明）。
  */
+
+test("关联 start_session 继承父会话的 model 与 thinkingLevel", async () => {
+	const model = { provider: "anthropic", modelId: "claude-sonnet", modelName: "Claude Sonnet" };
+	const parent = linkedSessionInfoFromEntry({ id: "parent", projectId: "p1", title: "父会话", backend: "pi", environment: "native", model, thinkingLevel: "high" });
+	const rig = makeRig({ parentInfo: parent });
+	await rig.service.handle("agent-parent", { op: "start", title: "子任务", prompt: "做事", initiation: "user_asked" });
+	assert.deepEqual(rig.createdDrafts[0].model, model);
+	assert.equal(rig.createdDrafts[0].thinkingLevel, "high");
+});
+
+test("关联 start_session 缺少父偏好时不传字段，保留既有运行时默认回退", async () => {
+	const parent = linkedSessionInfoFromEntry({ id: "parent", projectId: "p1", title: "父会话", backend: "pi", environment: "native" });
+	const rig = makeRig({ parentInfo: parent });
+	await rig.service.handle("agent-parent", { op: "start", title: "子任务", prompt: "做事", initiation: "user_asked" });
+	assert.equal(Object.hasOwn(rig.createdDrafts[0], "model"), false);
+	assert.equal(Object.hasOwn(rig.createdDrafts[0], "thinkingLevel"), false);
+});
 
 test("B1：本轮没有文本（纯工具轮 / 被中断）不会把上一轮的结论再报一次", async () => {
 	const rig = makeRig();

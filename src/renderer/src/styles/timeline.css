@@ -176,8 +176,12 @@
   border-color: var(--color-border-strong);
   background: var(--color-bg-hover);
 }
+.execution-summary-toggle[aria-expanded="true"] {
+  color: var(--color-text-primary);
+  border-color: var(--color-border-default);
+}
 .execution-summary-toggle:active {
-  transform: scale(0.99);
+  transform: scale(0.985);
 }
 .execution-summary-toggle:focus-visible {
   outline: 2px solid var(--focus-ring-color);
@@ -691,6 +695,7 @@
   .turn-row--fresh .assistant-text,
   .execution-interim[data-settle="1"],
   .assistant-text[data-settle="1"],
+  [data-sd-animate],
   .user-turn-bubble {
     animation: none !important;
     transition: none !important;
@@ -1368,6 +1373,23 @@
   border: 1px solid var(--color-border-default);
   background: var(--color-card);
   box-shadow: var(--shadow-composer-lifted);
+  transition:
+    border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 180ms ease;
+}
+.composer-box:not(.shell-mode):not(.shell-silent-mode):not(.plan-mode):not(.goal-mode):hover {
+  border-color: var(--color-border-strong);
+}
+/* 默认态聚焦微光：不用 3px 外扩环（外层 footer 的 overflow-hidden 会裁切左右弧边），
+   改用边框墨色加深 + 0.5px 内嵌强调微光 + 柔和加深投影，零外溢且赋予清晰的落笔聚光感。 */
+.composer-box:not(.shell-mode):not(.shell-silent-mode):not(.plan-mode):not(.goal-mode):focus-within {
+  border-color: color-mix(
+    in srgb,
+    var(--color-accent) 34%,
+    var(--color-border-default)
+  );
+  box-shadow: var(--shadow-composer-focused);
 }
 /* 特殊模式身份（2026-10 精简）：只用下方 .shell/.plan/.goal 的 1px 边框淡着色 + 淡辉光表达，
    不再画左侧 2px 竖条。模式 chip 已经写明当前模式；竖条还顺带把输入区左内边距
@@ -1893,9 +1915,8 @@
 .detail-drawer {
   position: relative;
   grid-column: 5;
-  /* 主次分明：右抽屉与左侧栏同一 chrome 底（--color-bg-sidebar），与正文面板拉开一档，
-     两侧 chrome 对称退后、会话区浮在最上层；皮肤色板里 sidebar 本就比 panel 深一档。 */
-  background: var(--color-bg-sidebar);
+  /* 右抽屉使用独立 raised surface：浅色近白（比画布略灰），与左右栏及画布轻微分层。 */
+  background: var(--color-bg-page-raised);
   min-width: 0;
   /* Grid item 默认 min-height:auto 会被深层文件树内容撑开，导致内部 .files-panel 的 overflow 无法形成滚动区。 */
   min-height: 0;

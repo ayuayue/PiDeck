@@ -314,17 +314,14 @@ test("enqueue is per-agent and accepted resolution removes only the claimed ID",
 	assert.equal(queues.b[0].id, "b1");
 });
 
-test("enqueue enforces the per-agent queue limit", () => {
+test("enqueue accepts more than ten prompts in order", () => {
 	let queues = {};
-	for (let i = 0; i < 10; i += 1) {
+	for (let i = 0; i < 25; i += 1) {
 		queues = enqueuePrompt(queues, "a", prompt(`p${i}`));
 	}
-	assert.equal(queues.a.length, 10);
-	const blocked = enqueuePrompt(queues, "a", prompt("overflow"));
-	assert.equal(blocked.a.length, 10);
-	assert.equal(
-		blocked.a.some((item) => item.id === "overflow"),
-		false,
+	assert.deepEqual(
+		queues.a.map((item) => item.id),
+		Array.from({ length: 25 }, (_, index) => `p${index}`),
 	);
 });
 

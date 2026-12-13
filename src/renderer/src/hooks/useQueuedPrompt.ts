@@ -3,7 +3,7 @@ import type { MutableRefObject } from "react";
 import type { createStore } from "jotai";
 import type { AgentTab, ComposerAgentMode, ImageContent, SessionRuntimeTarget } from "../../../shared/types";
 import { currentSessionIdAtom, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../atoms";
-import { acknowledgeUnknownPrompt, canChangeQueuedPromptBehavior, claimIdleHead, claimNextSteerPrompt, enqueuePrompt, promotePrompt, QUEUED_PROMPT_LIMIT, replaceSessionQueue, resolveClaimedPrompt, retractPrompt, updateQueuedPromptBehavior, type QueuedPromptSnapshot } from "../utils/queuedPromptQueue";
+import { acknowledgeUnknownPrompt, canChangeQueuedPromptBehavior, claimIdleHead, claimNextSteerPrompt, enqueuePrompt, promotePrompt, replaceSessionQueue, resolveClaimedPrompt, retractPrompt, updateQueuedPromptBehavior, type QueuedPromptSnapshot } from "../utils/queuedPromptQueue";
 import { queueDrainSuppressedByIdAtom, sessionDraftByIdAtom, setSessionDraftAtom, setSessionAttachmentsAtom, setSessionComposerModeAtom } from "../atoms/composer-atoms";
 import { PromptDeliveryUnknownError, PromptDeferralError } from "../utils/promptErrors";
 import { isLiveRuntimeStatus, toSessionRuntimeTarget } from "../utils/sessionCommands";
@@ -191,11 +191,10 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 		updateQueuedPrompts((current) => replaceSessionQueue(current, sessionId, updater));
 	}
 
-	/** 入队；满员时返回 false，调用方应保留输入框内容并 toast。 */
+	/** 入队；会话已移除时返回 false，调用方应保留输入框内容。 */
 	function enqueueQueuedPrompt(sessionId: string, queuedPrompt: QueuedPrompt): boolean {
 		if (!hasSession(sessionId)) return false;
 		const before = queuedPromptsRef.current[sessionId]?.length ?? 0;
-		if (before >= QUEUED_PROMPT_LIMIT) return false;
 		updateQueuedPrompts((current) => enqueuePrompt(current, sessionId, queuedPrompt));
 		const added = (queuedPromptsRef.current[sessionId]?.length ?? 0) > before;
 		// steer 入队即派发。此前只有「工具结束」「改投递方式」「点名发送」三处会叫醒
@@ -209,7 +208,6 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 
 	function appendUnknownQueuedPrompt(sessionId: string, queuedPrompt: QueuedPrompt, error?: string) {
 		setSessionQueuedPrompts(sessionId, (current) => {
-			if (current.length >= QUEUED_PROMPT_LIMIT) return current;
 			return [...current, { ...queuedPrompt, status: "unknown", error }];
 		});
 	}

@@ -6,7 +6,7 @@ import { loadTsCommonJs } from "./loadTsCommonJs.mjs";
  */
 
 export const { LinkedSessionStore, clipReport } = loadTsCommonJs("src/main/linkedSessions/LinkedSessionStore.ts");
-export const { LinkedSessionService, lastAssistantTextSince } = loadTsCommonJs("src/main/linkedSessions/LinkedSessionService.ts");
+export const { LinkedSessionService, lastAssistantTextSince, linkedSessionDraftPreferences, linkedSessionInfoFromEntry } = loadTsCommonJs("src/main/linkedSessions/LinkedSessionService.ts");
 export const { LINKED_SESSION_MAX_AUTO_CONTINUE } = loadTsCommonJs("src/shared/types/linkedSessions.ts");
 
 export const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -15,10 +15,21 @@ export const DEFAULT_TEXT = "完成了：改了 a.ts，测试 3/3 通过。";
 
 export const flush = () => new Promise((resolve) => setImmediate(resolve));
 
-export function makeRig({ liveParents = new Set(["parent"]) } = {}) {
+export function makeRig({ liveParents = new Set(["parent"]), parentModel, parentThinkingLevel, parentInfo } = {}) {
 	const store = new LinkedSessionStore(null);
 	const sessions = new Map([
-		["parent", { id: "parent", projectId: "p1", title: "父会话", backend: "pi", environment: "native" }],
+		[
+			"parent",
+			parentInfo ?? {
+				id: "parent",
+				projectId: "p1",
+				title: "父会话",
+				backend: "pi",
+				environment: "native",
+				...(parentModel ? { model: parentModel } : {}),
+				...(parentThinkingLevel !== undefined ? { thinkingLevel: parentThinkingLevel } : {}),
+			},
+		],
 		["other", { id: "other", projectId: "p1", title: "无关会话", backend: "pi", environment: "native" }],
 	]);
 	const agents = new Map([
@@ -31,15 +42,18 @@ export function makeRig({ liveParents = new Set(["parent"]) } = {}) {
 	/** 对这些会话的投递一律被拒绝（模拟 tab 处于 error）。 */
 	const rejectFor = new Set();
 	const discarded = [];
+	const createdDrafts = [];
 	let draftSeq = 0;
 	const service = new LinkedSessionService({
 		store,
 		getSessionIdForAgent: (agentId) => agents.get(agentId),
 		getSession: (id) => sessions.get(id),
 		createDraft: async ({ parent, title }) => {
+			const draft = { parent, title, ...linkedSessionDraftPreferences(parent) };
+			createdDrafts.push(draft);
 			draftSeq += 1;
 			const id = `child-${draftSeq}`;
-			sessions.set(id, { id, projectId: parent.projectId, title, backend: "pi", environment: "native" });
+			sessions.set(id, { id, projectId: parent.projectId, title, backend: "pi", environment: "native", ...linkedSessionDraftPreferences(parent) });
 			agents.set(`agent-${id}`, id);
 			return { id };
 		},
@@ -54,7 +68,7 @@ export function makeRig({ liveParents = new Set(["parent"]) } = {}) {
 			discarded.push(id);
 		},
 	});
-	return { store, service, sent, sessions, messages, rejectFor, discarded };
+	return { store, service, sent, sessions, messages, rejectFor, discarded, createdDrafts };
 }
 
 export function emit(service, sessionId, sourceChannel, payload) {

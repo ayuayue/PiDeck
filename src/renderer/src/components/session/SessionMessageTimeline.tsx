@@ -8,6 +8,7 @@ import type { ChatMessage, ImageContent } from "../../../../shared/types";
 import { replaceExpandedRefBlocksWithLabels } from "./composer/quoteChip";
 import { Button } from "../ui-shadcn/button";
 import { DiagnosticMessageCard, EmptyState, MultiSelectModal, RespondingIndicator, TurnRow, UserBubble, stripMarkdown } from "./SurfaceParts";
+import { resolveActivityIndicatorPlacement } from "./timeline/activityIndicatorPlacement";
 import { getMultiSelectImageCaptureIds, groupToolMessages, groupToolMessagesCached, reconcileRuns, type RenderMessage } from "../app/AppUtils";
 import {
 	liveThinkingIdBySessionIdAtomFamily,
@@ -36,6 +37,7 @@ import { showNotice } from "../../utils/notice";
 import { isLiveRuntimeStatus } from "../../utils/sessionCommands";
 import { composeFailureNotice, isRetryStatusMessage, reduceFailureNoticePass, type FailureNoticePassState } from "./timelineFailureNotice";
 import { SessionStartSurface } from "./SessionStartSurface";
+import { SessionTimelineOpeningState } from "./SessionTimelineOpeningState";
 import { NotifyMessageCard, shouldRenderNotifyCard } from "./NotifyMessageCard";
 import { ExtensionEntryCard } from "./ExtensionEntryCard";
 import { MessageScroller } from "../agents/message-scroller";
@@ -908,6 +910,33 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return null;
 	};
 
+	// ACP 在 activate IPC 开始前就保留恢复反馈；error/detached 等终态不能伪装成仍在加载。
+	const isOpening = activeConversationStatus === "starting" || (acpRestorePending && !runtime);
+	const activityIndicatorPlacement = resolveActivityIndicatorPlacement({
+		hasActiveConversation,
+		cancelling: cancellingUi,
+		isRuntimeBusy,
+		// bind 前只有 session 级 starting，不能依赖 activity/agentId 才展示恢复反馈。
+		isStarting: isOpening,
+		activity: runtime?.activity,
+		messageCount: paginatedMessages.length,
+	});
+	const respondingIndicator = activityIndicatorPlacement ? (
+		<RespondingIndicator
+			activity={runtime?.activity}
+			isCompacting={isCompacting}
+			isStarting={isOpening}
+			isExecutingTool={activeRuntimeState?.isExecutingTool}
+			executingToolName={activeRuntimeState?.executingToolName}
+			liveTextStreaming={liveTextStreaming}
+			liveThinkingStreaming={liveThinkingStreaming}
+			retry={retryProgress}
+			contextPercent={activeRuntimeState?.contextPercent}
+			runStartedAt={liveRunTiming?.startedAt}
+			runFrozenAt={liveRunTiming?.frozenAt}
+		/>
+	) : null;
+
 	return (
 		<MessageScroller
 			className={cn("message-timeline-host h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
@@ -930,17 +959,14 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onScroll: controller.handleTimelineScroll,
 			}}
 		>
-			{controller.hasNewerMessages && (
-				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
-					{t("timeline.loadNewer")}
-				</Button>
-			)}
 			{isLoadingMoreMessages && (
 				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
 					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 					{t("timeline.loadingMore")}
 				</div>
 			)}
+
+			{(isConversationLoading || activityIndicatorPlacement === "empty") && <SessionTimelineOpeningState loading={isConversationLoading}>{respondingIndicator}</SessionTimelineOpeningState>}
 
 			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
 			    这里出失败行（原始 IPC 文案放 title），按钮仍在，可直接再点重试。 */}
@@ -950,35 +976,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					<p className="max-w-[560px] text-micro text-muted-foreground" title={controller.loadMoreError}>
 						{t("timeline.loadMoreFailedHint")}
 					</p>
-				</div>
-			)}
-
-			{isConversationLoading && (
-				<div className="history-loading">
-					<div className="history-loading-placeholder">
-						<div className="skeleton-bubble" />
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-					</div>
-					<div className="history-loading-placeholder">
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-					</div>
-					<div className="history-loading-placeholder">
-						<div className="skeleton-line" />
-						<div className="skeleton-line" />
-					</div>
-					<span
-						style={{
-							paddingTop: "16px",
-							alignSelf: "center",
-							fontSize: "var(--font-size-small)",
-						}}
-					>
-						{t("app.historyLoading")}
-					</span>
 				</div>
 			)}
 
@@ -1070,20 +1067,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						onBeforeScrollCorrection={controller.markProgrammaticScroll}
 					/>
 
-					{hasActiveConversation && !cancellingUi && isRuntimeBusy && (
-						<RespondingIndicator
-							isCompacting={isCompacting}
-							isStarting={activeConversationStatus === "starting"}
-							isExecutingTool={activeRuntimeState?.isExecutingTool}
-							executingToolName={activeRuntimeState?.executingToolName}
-							liveTextStreaming={liveTextStreaming}
-							liveThinkingStreaming={liveThinkingStreaming}
-							retry={retryProgress}
-							contextPercent={activeRuntimeState?.contextPercent}
-							runStartedAt={liveRunTiming?.startedAt}
-							runFrozenAt={liveRunTiming?.frozenAt}
-						/>
-					)}
+					{activityIndicatorPlacement === "messages" && respondingIndicator}
 					{props.replyActionsRef ? <div key={sessionId} ref={props.replyActionsRef} data-session-id={sessionId} data-testid="session-reply-actions-target" className="min-w-0 empty:hidden" /> : null}
 				</div>
 			)}
@@ -1095,6 +1079,11 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 			{/* 发送定位垫片：让长历史下的新消息即使尚未有足够自然内容，也能平滑到视口顶部。 */}
 			<div aria-hidden="true" data-send-scroll-spacer="true" className="shrink-0" />
+			{controller.hasNewerMessages && (
+				<Button data-testid="timeline-load-newer" variant="outline" disabled={isLoadingMoreMessages} onClick={controller.loadNewerMessages}>
+					{t("timeline.loadNewer")}
+				</Button>
+			)}
 
 			{multiSelectOpen && <MultiSelectModal renderedRuns={reconciledRuns} onClose={() => setMultiSelectOpen(false)} onCopy={copySelectedMessages} />}
 

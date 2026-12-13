@@ -482,7 +482,7 @@ export function SettingsTab(props: {
 											props.onChange(withCodemode(data, codemode, { inlineBudget: raw === "" ? undefined : normalizeCodemodeInlineBudget(Number(raw)) }));
 										}}
 										className="h-8 w-24 rounded-sm border border-border-subtle bg-bg-panel px-3 text-control text-text-primary outline-none focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
-										placeholder="3000"
+										placeholder="0"
 									/>
 								</div>
 							</SettingRow>

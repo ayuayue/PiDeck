@@ -11,6 +11,34 @@ const { deriveTodoPlan, deriveSubagents, isSubagentToolCall, isSubagentToolName 
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
+test("Antigravity update_steps derives title/status and replaces the prior checklist", () => {
+	for (const toolName of ["update_steps", "Run update_steps"]) {
+		const messages = [
+			toolCard({ toolName: "TodoWrite", args: { todos: [{ content: "old", status: "pending" }] } }),
+			toolCard({
+				toolName,
+				args: {
+					steps: [
+						{ title: "done", status: "done" },
+						{ title: "active", status: "in_progress" },
+						{ title: "next", status: "pending" },
+						{ title: "skipped", status: "skipped" },
+						{ title: "failed", status: "failed" },
+					],
+				},
+			}),
+		];
+		assert.deepEqual(plain(deriveTodoPlan(messages)), [
+			{ content: "done", status: "completed" },
+			{ content: "active", status: "in_progress" },
+			{ content: "next", status: "pending" },
+			{ content: "skipped", status: "pending" },
+			{ content: "failed", status: "pending" },
+		]);
+		assert.deepEqual(plain(deriveTodoPlan([...messages, toolCard({ toolName, args: { steps: [] } })])), []);
+	}
+});
+
 /** 工具卡消息的最小形状（与 ACP 投影器产出的 meta 同构）。 */
 function toolCard(meta, extra = {}) {
 	return { id: meta.toolCallId ?? "m1", role: "tool", timestamp: 1_000, meta: { status: "completed", ...meta }, ...extra };

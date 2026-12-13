@@ -54,6 +54,7 @@ export interface MorphingSearchProps {
 	/** 面板结果区最大高度（px，默认 288）。 */
 	maxHeight?: number;
 	emptyMessage?: string;
+	resultsNotice?: string;
 	resultsLabel?: string;
 	closeLabel?: string;
 	/** 外部可见入口：受控打开时内部锚点可能不可见，关闭后焦点应回到这里。 */
@@ -85,6 +86,7 @@ export function MorphingSearch({
 	maxWidth = 448,
 	maxHeight = 288,
 	emptyMessage = "No results found.",
+	resultsNotice,
 	resultsLabel = "Search results",
 	closeLabel = "Close search",
 	returnFocusRef,
@@ -392,14 +394,15 @@ export function MorphingSearch({
 													opacity: SEARCH_MORPH,
 												}
 									}
-									className="pointer-events-auto fixed z-20 overflow-hidden rounded-xl"
+									className="pointer-events-auto fixed z-20 flex flex-col overflow-hidden rounded-xl"
 									style={{
 										top: geometry.top,
 										left: geometry.left,
 										width: geometry.width,
+										maxHeight: MORPHING_SEARCH_HEADER_HEIGHT + contentHeight,
 									}}
 								>
-									<div className={cn("flex h-12 items-center gap-2.5 border-b border-border", iconOnly ? "px-4" : "px-3.5")}>
+									<div className={cn("flex h-12 shrink-0 items-center gap-2.5 border-b border-border", iconOnly ? "px-4" : "px-3.5")}>
 										<span className="shrink-0">
 											<Search className="size-4 text-muted-foreground" />
 										</span>
@@ -420,6 +423,11 @@ export function MorphingSearch({
 										</div>
 										<kbd className="flex h-7 shrink-0 items-center rounded-md border border-border px-2 text-xs text-muted-foreground">Esc</kbd>
 									</div>
+									{resultsNotice && filteredItems.length > 0 ? (
+										<p role="status" className="shrink-0 px-4 pt-2 text-xs text-muted-foreground">
+											{resultsNotice}
+										</p>
+									) : null}
 									{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
 									<motion.div
 										ref={listRef}
@@ -499,7 +507,9 @@ export function MorphingSearch({
 												);
 											})
 										) : (
-											<p className="px-3 py-8 text-center text-sm text-muted-foreground">{emptyMessage}</p>
+											<p className="px-3 py-8 text-center text-sm text-muted-foreground" role="status">
+												{resultsNotice ?? emptyMessage}
+											</p>
 										)}
 									</motion.div>
 								</motion.div>

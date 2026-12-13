@@ -7,6 +7,8 @@ import type { Getter, Setter } from "jotai";
 import { selectAtom } from "jotai/utils";
 import type { AgentRuntimeState, AgentStatus, ChatMessage, RemoteSessionExtensions, SessionRuntimeEvent, SessionRuntimeInfo } from "../../../shared/types";
 import { mergeAgentRuntimeState } from "../utils/agentRuntimeState";
+import { areSessionRuntimeViewsEqual } from "./sessionRuntimeEquality";
+import { readAgentActivity } from "../../../shared/agentActivity";
 import { isSessionTurnRunning } from "../utils/sessionActivityClock";
 import { shouldRefreshOutlineForRuntimeUpsert } from "./outlineRevision";
 import { releaseSessionOutlineProjection } from "./outlineProjectionCache";
@@ -121,6 +123,7 @@ export const replaceSessionRuntimesAtom = atom(null, (get, set, runtimes: Sessio
 			agentId: runtime.agentId,
 			runtimeGeneration: runtime.runtimeGeneration,
 			status: runtime.status,
+			activity: runtime.status === "starting" || runtime.status === "running" ? readAgentActivity(runtime.activity) : undefined,
 			state: bindingChanged ? undefined : existing?.state,
 			updatedAt: Date.now(),
 			projectId: runtime.projectId,
@@ -324,10 +327,10 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 		...(bindingChanged
 			? {
 					runtimeGeneration: event.runtimeGeneration,
-					status: "detached" as const,
+					status: !currentRuntime.agentId && currentRuntime.status === "starting" ? ("starting" as const) : ("detached" as const),
 					updatedAt: 0,
-					// 新绑定不能继承旧 agent 的运行时状态：清掉残留 state，
-					// 否则底栏 state?.modelName 优先于 record 显示旧模型（模型切换后显示旧）。
+					// 无 agent 的合成 starting 跨 bind 保留到真实 status 到达，避免 runtime-state 先到卸载输入框。
+					// 新绑定不继承旧 agent 的 state，否则底栏优先显示旧模型；保留的只是 session 级激活意图。
 					// 真实值由后续 agents:runtime-state 事件（含 applyPreferences 后的主动推送）填充。
 					// 但**会话级事实必须留**：`remoteTrustUnhandled` 只随 `agents:state` 的 tab 快照下发，
 					// `agents:runtime-state` 载荷里没有它——在这里丢掉就再没人补，远端会话的
@@ -360,6 +363,8 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 			nextRuntime = {
 				...nextRuntime,
 				status,
+				// 快照是完整的当前阶段；无字段/空闲/终态必须清掉旧计时，不能 sticky。
+				activity: status === "starting" || status === "running" ? readAgentActivity(payload.activity) : undefined,
 				// 终态（error/closed）会话不再需要运行时状态（goal/todos/model 上下文等），
 				// 清空以释放渲染进程内存；但上下文超限是一个可操作的恢复态：
 				// 即使会话进入 error，圆环仍必须保留这个最小标记，才能提供「压缩后重试」入口。
@@ -639,32 +644,9 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 			[event.sessionId]: nextUi,
 		});
 	}
-	// 2026-08 治理：无实质变化的推送跳过 atom 写入（emitStreamingStatePatch 在
-	// 流式期间每 50ms 一推且状态相同）。sessionRuntimeByIdAtom 的订阅者含整个
-	// timeline，新对象写入 = 100/s 级全量重渲染（O(消息数) + 分配压力），
-	// 是渲染进程 CPU 满载与 V8 committed 只涨不缩的根源。updatedAt 不参与比较
-	// （始终变化），跳过更新时也不刷新它——真正的状态变化必然伴随上述字段变化。
-	const runtimeUnchanged =
-		!bindingChanged &&
-		currentRuntime.agentId === nextRuntime.agentId &&
-		currentRuntime.runtimeGeneration === nextRuntime.runtimeGeneration &&
-		currentRuntime.status === nextRuntime.status &&
-		currentRuntime.state === nextRuntime.state &&
-		currentRuntime.projectId === nextRuntime.projectId &&
-		currentRuntime.cwd === nextRuntime.cwd &&
-		currentRuntime.title === nextRuntime.title &&
-		currentRuntime.piSessionId === nextRuntime.piSessionId &&
-		currentRuntime.sessionPath === nextRuntime.sessionPath &&
-		currentRuntime.createdAt === nextRuntime.createdAt &&
-		currentRuntime.compactionCount === nextRuntime.compactionCount &&
-		currentRuntime.noSession === nextRuntime.noSession &&
-		currentRuntime.backend === nextRuntime.backend &&
-		currentRuntime.deckSessionId === nextRuntime.deckSessionId &&
-		// 远端 trust 标记参与「无变化」判定：它在同一绑定内首次出现时若被跳过写入，
-		// 本会话就永远看不到那条提示（本机会话两个值都是 undefined，不影响原行为）。
-		currentRuntime.remoteTrustUnhandled === nextRuntime.remoteTrustUnhandled &&
-		// 注入面同样参与：能力门晚到一步就会被旧值盖掉（只在 spawn/reattach 后出现）。
-		JSON.stringify(currentRuntime.remoteExtensions ?? null) === JSON.stringify(nextRuntime.remoteExtensions ?? null);
+	// Skip no-op snapshots: updatedAt changes every poll, but only meaningful runtime fields
+	// should replace the object subscribed to by the full timeline.
+	const runtimeUnchanged = areSessionRuntimeViewsEqual(currentRuntime, nextRuntime, bindingChanged);
 	if (!runtimeUnchanged) {
 		set(sessionRuntimeByIdAtom, {
 			...get(sessionRuntimeByIdAtom),

@@ -1,10 +1,8 @@
 /**
  * 提示词增强设置区（设置 → 通用 tab 内的 section）。
  *
- * 模型策略（跟随会话模型 / 指定固定模型）由 FixedModelSettingRows 承担——与输入预测共用
- * 同一套行与保存语义，两边各自写自己的 settings 字段与 atom；这里只保留本功能独有的
- * 「增强时携带会话上下文」开关。自管理保存（不进 CommonTab 草稿），
- * 与 VoiceTranscriptionSettingsSection 同模式。
+ * 按钮显示沿用 CommonTab 与外观页共用的草稿。模型策略由 FixedModelSettingRows 承担，
+ * 与上下文开关、模板一样独立即时保存。
  */
 import { useCallback, useId, useEffect, useRef, useState } from "react";
 import { useSetAtom } from "jotai";
@@ -16,11 +14,19 @@ import { Badge } from "../../ui-shadcn/badge";
 import { Button } from "../../ui-shadcn/button";
 import { Switch } from "../../ui-shadcn/switch";
 import { Textarea } from "../../ui-shadcn/textarea";
+import type { AppSettings } from "../../../../../shared/types";
+import { isComposerFeatureHidden, toggleHiddenComposerFeature } from "../../../../../shared/composerFeatures";
 import { ENHANCE_CONTEXT_MAX_CHARS, ENHANCE_CONTEXT_MAX_MESSAGES } from "../../../../../shared/types/enhance";
 import { DEFAULT_ENHANCE_SYSTEM_PROMPT, ENHANCE_SYSTEM_PROMPT_MAX_CHARS } from "../../../../../shared/enhanceSystemPrompt";
 import { FixedModelSettingRows } from "./FixedModelSettingRows";
 import { SettingsSection } from "./SettingsStorageTab";
-import { SettingRow } from "./SettingRows";
+import { DirtyMarker, SettingRow } from "./SettingRows";
+
+type PromptEnhanceSettingsSectionProps = {
+	draft: Pick<AppSettings, "hiddenComposerFeatures">;
+	updateDraft: (patch: Partial<AppSettings>) => void;
+	isDirty: (field: keyof AppSettings) => boolean;
+};
 
 /** 空白或与内置模板逐字相同都视为「未自定义」，避免把内置模板固化成自定义副本。 */
 function normalizeCustomTemplate(value: string | null | undefined): string | null {
@@ -28,7 +34,8 @@ function normalizeCustomTemplate(value: string | null | undefined): string | nul
 	return !trimmed || trimmed === DEFAULT_ENHANCE_SYSTEM_PROMPT ? null : trimmed;
 }
 
-export function PromptEnhanceSettingsSection() {
+export function PromptEnhanceSettingsSection({ draft, updateDraft, isDirty }: PromptEnhanceSettingsSectionProps) {
+	const hiddenFeatures = draft.hiddenComposerFeatures ?? [];
 	const setEnhanceModel = useSetAtom(enhanceModelAtom);
 	const setEnhanceIncludeContext = useSetAtom(enhanceIncludeContextAtom);
 	const contextSwitchId = useId();
@@ -107,6 +114,18 @@ export function PromptEnhanceSettingsSection() {
 
 	return (
 		<SettingsSection id="settings-section-common-prompt-enhance" title={t("settings.enhance.section")} description={t("settings.enhance.sectionDesc")}>
+			<SettingRow
+				title={
+					<>
+						<span>{t("settings.enhance.showButton")}</span>
+						<DirtyMarker dirty={isDirty("hiddenComposerFeatures")} label={t("settings.enhance.showButton")} />
+					</>
+				}
+				description={t("settings.enhance.showButtonDesc")}
+			>
+				<Switch checked={!isComposerFeatureHidden(hiddenFeatures, "enhance")} onCheckedChange={(checked) => updateDraft({ hiddenComposerFeatures: toggleHiddenComposerFeature(hiddenFeatures, "enhance", !checked) })} aria-label={t("settings.enhance.showButton")} />
+			</SettingRow>
+
 			<FixedModelSettingRows settingKey="enhanceModel" onSaved={setEnhanceModel} modeTitle={t("settings.enhance.modelMode")} modeDesc={t("settings.enhance.modelModeDesc")} savedNotice={t("settings.enhance.saved")} failedNotice={t("settings.enhance.saveFailed")} />
 
 			<SettingRow title={<label htmlFor={contextSwitchId}>{t("settings.enhance.includeContext")}</label>} description={t("settings.enhance.includeContextDesc", { messages: ENHANCE_CONTEXT_MAX_MESSAGES, chars: ENHANCE_CONTEXT_MAX_CHARS })}>

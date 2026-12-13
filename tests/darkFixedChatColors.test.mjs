@@ -13,7 +13,7 @@ function block(selector) {
 }
 
 test("fixed light chat/table colors are tokenized for dark mode", () => {
-	// 白卡模型（画布 #f8f8f8 + 白卡）：浅色会话卡一律纯白，靠浮在画布上分层；
+	// 白卡模型（白色画布 + 白卡）：浅色会话卡一律纯白，靠边框与内容层级分层；
 	// 暗色对齐暖黑系保持原有阶梯（card=panel 档、muted 提亮一档）。
 	assert.match(block(":root"), /--color-chat-card-bg:\s*#ffffff;/i);
 	assert.match(block(":root"), /--color-chat-muted-bg:\s*#ffffff;/i);
@@ -21,8 +21,8 @@ test("fixed light chat/table colors are tokenized for dark mode", () => {
 	assert.match(block(':root[data-theme="dark"]'), /--color-chat-card-bg:\s*#1a1a1a;/i);
 	assert.match(block(':root[data-theme="dark"]'), /--color-chat-muted-bg:\s*#202020;/i);
 	assert.match(block(':root[data-theme="dark"]'), /--color-chat-table-bg:\s*#1a1a1a;/i);
-	// 会话画布档：浅色由 panel/sidebar 派生（经典值 #f8f8f8），暗色=panel 维持整页同底
-	assert.match(block(":root"), /--color-bg-page:\s*color-mix\(in srgb, var\(--color-bg-panel\) 55%, var\(--color-bg-sidebar\)\);/);
+	// 浅色画布跟随 panel（默认 panel 为纯白），并保留配色继承能力。
+	assert.match(block(":root"), /--color-bg-page:\s*var\(--color-bg-panel\);/i);
 	assert.match(block(':root[data-theme="dark"]'), /--color-bg-page:\s*var\(--color-bg-panel\);/);
 	// 用户气泡走专属 token：浅色白卡 / 暗色 accent 4%+muted 提亮卡，禁止写死 hex
 	assert.match(block(":root"), /--color-chat-bubble-bg:\s*var\(--color-bg-panel\);/);

@@ -268,9 +268,9 @@ const SETTINGS_ROW_ANCHORS = [
 	},
 	{
 		tab: "common",
-		slug: "common-process-group-display",
-		labelKey: "settings.processGroupDisplay",
-		keywords: ["过程组", "分组显示", "process group", "平铺", "实验特性"],
+		slug: "common-expand-latest-process-group",
+		labelKey: "settings.expandLatestProcessGroup",
+		keywords: ["过程组", "自动展开", "最新过程组", "分组显示", "process group", "auto expand"],
 	},
 	{
 		tab: "common",

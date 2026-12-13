@@ -15,16 +15,15 @@ function block(selector) {
 }
 
 test("light theme background tokens are neutral (no green tint)", () => {
-	// 大面积背景为纯白基底（#113 中性化改版：灰只用于控件表面/hover/选中层级，均不得带色相）
-	// 质感约定：控件灰阶全部纯中性 R=G=B；sidebar 刻意退一档 #f0f0f0——
-	// 主次分明，正文白卡浮在 chrome 上（见 tests/sidebarChromeHierarchy.test.mjs）
+	// 浅色工作台三栏使用中性近白底：画布白色，项目栏和抽屉各退极浅灰一档。
+	// 所有灰阶保持 R=G=B；侧栏交互态继续使用更深的 hover/active token。
 	assert.match(block(":root"), /--color-bg-app:\s*#ffffff;/i);
-	assert.match(block(":root"), /--color-bg-sidebar:\s*#f0f0f0;/i);
+	assert.match(block(":root"), /--color-bg-sidebar:\s*#f7f7f7;/i);
 	assert.match(block(":root"), /--color-bg-panel:\s*#ffffff;/i);
 	assert.match(block(":root"), /--color-bg-muted:\s*#f4f4f4;/i);
-	// 交互阶梯：侧栏 #f0f0f0 上 hover Δ6 / 选中 Δ12（≈4.7% 墨量）。
+	// 交互阶梯：极浅灰侧栏上 hover/选中仍明显加深，保留交互反馈。
 	// 侧栏上的行/按钮 hover 必须用
-	// bg-bg-hover：bg-muted（#f4f4f4）比 sidebar 还亮一档，罩上去反向变亮、不可见
+	// bg-bg-hover：bg-muted（#f4f4f4）不足以承担明确 hover 状态，必须使用更深的 hover token
 	// （回归守卫见下方 sidebarHover test）。
 	assert.match(block(":root"), /--color-bg-hover:\s*#eaeaea;/i);
 	assert.match(block(":root"), /--color-bg-active:\s*#e4e4e4;/i);

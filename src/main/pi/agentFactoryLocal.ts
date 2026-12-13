@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isRemoteProject } from "../../shared/projectLocation";
+import { advanceAgentActivity } from "../../shared/agentActivity";
 import type { AgentTab, CreateAgentInput, RemoteProject } from "../../shared/types";
 import { looksLikePiSessionFileStem } from "./agentUtils";
 import type { AgentFactoryHost, CreateHandshake } from "./agentFactoryHost";
@@ -173,6 +174,7 @@ export class AgentFactoryLocal {
 			cwd: project.path,
 			title: input.title || `${project.name} agent`,
 			status: "starting",
+			activity: advanceAgentActivity(undefined, "activating", Date.now()),
 			deckSessionId: input.deckSessionId,
 			sessionPath: input.sessionPath,
 			sessionEnvironment,
@@ -188,6 +190,7 @@ export class AgentFactoryLocal {
 		const t1 = Date.now();
 		const trustOverride = await this.projectTrust.ensureProjectTrust(project);
 		const t2 = Date.now();
+		tab.activity = advanceAgentActivity(tab.activity, "starting_process", t2);
 
 		void this.appLogger?.info("agent", "Agent pi process start", { agentId: id });
 		// 每次 spawn 前异步刷新模型列表缓存（不等完成，避免阻塞 Agent 启动）：
@@ -213,6 +216,7 @@ export class AgentFactoryLocal {
 		} catch (error) {
 			// start() 同步失败（非法 cwd、spawn 抛错等）也要落到会话错误卡，而不是 IPC 裸抛。
 			tab.status = "error";
+			tab.activity = undefined;
 			const rawMessage = error instanceof Error ? error.message : String(error);
 			const failedProcess = this.agents.get(id)?.process;
 			void this.appLogger?.error("agent", "Agent pi process start threw", {
@@ -259,6 +263,8 @@ export class AgentFactoryLocal {
 			const piSessionName = data?.sessionName && !looksLikePiSessionFileStem(data.sessionName) ? data.sessionName : undefined;
 			tab.title = input.title || piSessionName || (input.sessionPath ? this.translate("session.historyTitle", { project: project.name }) : `${project.name} agent`);
 			tab.status = "idle";
+			tab.activity = undefined;
+			this.emitState();
 			// 历史一律从 JSONL 尾部读最近 N 轮，禁止 get_messages：
 			// pi 会把整段历史打成单行 JSON，主进程 JSON.parse 会冻住窗口按钮。
 			// Agent 可用只依赖 get_state；历史后台加载，加载期间新消息由 preserveMessagesAfter 保护。
@@ -315,6 +321,7 @@ export class AgentFactoryLocal {
 			});
 		} catch (error) {
 			tab.status = "error";
+			tab.activity = undefined;
 			const rawMessage = error instanceof Error ? error.message : String(error);
 			const failedProcess = this.agents.get(id)?.process;
 			void this.appLogger?.error("agent", "Agent create failed", {

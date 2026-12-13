@@ -20,6 +20,13 @@ import type { AutomationStore } from "./AutomationStore";
 
 const RUNTIME_METRIC_THROTTLE_MS = 1_000;
 
+function buildAutomationAgentMessage(task: AutomationTask): string {
+	const instruction = `[Automation: ${task.name}] Please complete this task autonomously without waiting for follow-up inputs.`;
+	const { message, agentMessage } = buildComposerPromptSubmission(task.prompt, task.mode ?? "normal");
+	// pi 扩展从首字符识别模式标记。普通提示词和斜线命令沿用宿主指令在前的格式。
+	return agentMessage ? `${agentMessage}\n\n${instruction}` : `${instruction}\n\n${message}`;
+}
+
 type ActiveRunTracker = {
 	runId: string;
 	taskId: string;
@@ -37,10 +44,7 @@ type ActiveRunTracker = {
 	wasExecutingTool: boolean;
 	lastMetricUpdate: number;
 	completed: boolean;
-	/**
-	 * 完成收尾进行中（completeRun 已接管）：阻断 timeout/budget 竞态，
-	 * 防止指标采集 await 期间被并发置为 timed-out/budget-exhausted。
-	 */
+	/** 已有终态接管收尾，等待指标或中止运行时期间不再接受其他终态。 */
 	settling?: boolean;
 	/**
 	 * 回合确实开始过的证据（agent_start 边沿 isTurnActive=true 或工具调用边沿）。
@@ -144,13 +148,21 @@ export class AutomationRunCoordinator {
 	async abortRun(runId: string, reason = "Manual abort"): Promise<boolean> {
 		const run = this.store.getRun(runId);
 		if (!run || isAutomationRunTerminal(run.status)) return false;
+		return this.interruptRun(runId, "aborted", reason);
+	}
 
+	private async interruptRun(runId: string, status: "aborted" | "timed-out" | "budget-exhausted", message: string, budgetReason?: AutomationRun["budgetReason"]): Promise<boolean> {
 		const tracker = this.activeTrackers.get(runId);
-		if (tracker?.timeoutHandle) clearTimeout(tracker.timeoutHandle);
-
-		if (tracker?.target) await this.abortRunTarget(runId, tracker.target);
-
-		await this.finalizeRun(runId, "aborted", reason, { at: Date.now() });
+		if (this.disposed || this.finalizing.has(runId) || tracker?.completed || tracker?.settling) return false;
+		// 排队中的运行尚无 tracker，仍允许手动取消。
+		if (!tracker && status !== "aborted") return false;
+		if (tracker) {
+			// DSH 在 abortRuntime 返回前就会发出 idle；先接管收尾，避免它被当作正常完成。
+			tracker.settling = true;
+			if (tracker.timeoutHandle) clearTimeout(tracker.timeoutHandle);
+			if (tracker.target) await this.abortRunTarget(runId, tracker.target);
+		}
+		await this.finalizeRun(runId, status, message, { budgetReason });
 		return true;
 	}
 
@@ -320,7 +332,7 @@ export class AutomationRunCoordinator {
 		// 若对 undefined 直接 setTimeout，事件循环按 0ms 立即触发，会把运行误杀成 timed-out。
 		if (tracker.timeoutMs !== undefined && tracker.timeoutMs > 0) {
 			tracker.timeoutHandle = setTimeout(() => {
-				this.detach("handleTimeout", this.handleTimeout(runId));
+				this.detach("handleTimeout", this.interruptRun(runId, "timed-out", `Execution timed out after ${tracker.timeoutMs}ms`));
 			}, tracker.timeoutMs);
 			if (typeof tracker.timeoutHandle.unref === "function") {
 				tracker.timeoutHandle.unref();
@@ -329,35 +341,13 @@ export class AutomationRunCoordinator {
 
 		const requestId = randomUUID();
 		try {
-			// message 是用户可见原文（会话气泡），agentMessage 是实际发给 pi 的载荷。
-			// AgentManager.sendPrompt 里 agentMessage 非空时会**整体替换** message，
-			// 所以宿主指令必须与任务提示词拼接，不能只放指令——否则定时任务的提示词
-			// 会被整个丢掉，AI 只看到任务名和一句「请自主完成」而无从下手。
-			// 与飞书（FeishuBridge）和 index.ts 的 agentInstruction 拼接写法保持一致。
-			const agentInstruction = `[Automation: ${task.name}] Please complete this task autonomously without waiting for follow-up inputs.`;
-
-			// 工作模式复用渲染层发送链路的同一个纯函数，产出 plan/goal 的隐藏标记，
-			// 不在主进程复刻第二套标记格式（标记由 pi-deck-plan-mode / pi-deck-goal-mode
-			// 内置扩展在 pi 的 input 事件里识别）。normal 时该函数原样返回 message。
-			const mode = task.mode ?? "normal";
-			const submission = buildComposerPromptSubmission(task.prompt, mode);
-			// DSH 显式拒绝 agentMessage（DshAgentManager.sendPrompt →
-			// session.sendDshUnsupportedPayload），且宿主指令/模式标记都是 pi 扩展，
-			// DSH 无等价物——DSH 任务直接发任务提示词原文（时间线即所见）。
-			const isDsh = task.backend === "dsh";
-
 			const result = await this.sessionRuntimeCoordinator.send({
 				sessionId,
 				requestId,
 				message: task.prompt,
 				description: `Automation: ${task.name}`,
-				// 顺序即优先级：宿主指令置顶（模式标记不能在首行，否则被指令挡住），
-				// 其次是对应模式的隐藏载荷，最后是任务提示词原文。
-				...(isDsh
-					? {}
-					: {
-							agentMessage: `${agentInstruction}\n\n${submission.agentMessage ?? submission.message}`,
-						}),
+				// DSH 只接受用户原文。
+				...(task.backend === "dsh" ? {} : { agentMessage: buildAutomationAgentMessage(task) }),
 			});
 
 			if (this.disposed) return;
@@ -467,15 +457,15 @@ export class AutomationRunCoordinator {
 		// 预算校验：仅在有真实值时评估，避免 0 值误触发。
 		const totalTokens = (inputTokens ?? 0) + (outputTokens ?? 0);
 		if (tracker.maxTokens && inputTokens !== undefined && outputTokens !== undefined && totalTokens >= tracker.maxTokens) {
-			this.detach("handleBudgetExhausted:tokens", this.handleBudgetExhausted(runId, "tokens", `Exceeded token budget (${totalTokens} >= ${tracker.maxTokens})`));
+			this.detach("handleBudgetExhausted:tokens", this.interruptRun(runId, "budget-exhausted", `Exceeded token budget (${totalTokens} >= ${tracker.maxTokens})`, "tokens"));
 			return;
 		}
 		if (tracker.maxCostUsd && costUsd !== undefined && costUsd >= tracker.maxCostUsd) {
-			this.detach("handleBudgetExhausted:cost", this.handleBudgetExhausted(runId, "cost", `Exceeded cost budget ($${costUsd} >= $${tracker.maxCostUsd})`));
+			this.detach("handleBudgetExhausted:cost", this.interruptRun(runId, "budget-exhausted", `Exceeded cost budget ($${costUsd} >= $${tracker.maxCostUsd})`, "cost"));
 			return;
 		}
 		if (tracker.maxSteps && tracker.stepCount >= tracker.maxSteps) {
-			this.detach("handleBudgetExhausted:steps", this.handleBudgetExhausted(runId, "steps", `Exceeded tool step budget (${tracker.stepCount} >= ${tracker.maxSteps})`));
+			this.detach("handleBudgetExhausted:steps", this.interruptRun(runId, "budget-exhausted", `Exceeded tool step budget (${tracker.stepCount} >= ${tracker.maxSteps})`, "steps"));
 			return;
 		}
 
@@ -536,36 +526,6 @@ export class AutomationRunCoordinator {
 			// 收尾链路异常不允许抛成 unhandled rejection；
 			// 若 finalizeRun 未完成，timeoutHandle 仍在走，超时兜底会接管
 		}
-	}
-
-	private async handleTimeout(runId: string): Promise<void> {
-		const tracker = this.activeTrackers.get(runId);
-		// settling：completeRun 正在收尾（终态已定），不能被 timeout 抢杀成 timed-out
-		if (!tracker || tracker.completed || tracker.settling) return;
-		if (tracker.target) {
-			try {
-				await this.sessionRuntimeCoordinator.abortRuntime(tracker.target);
-			} catch {
-				// Ignore abort errors on timeout
-			}
-		}
-		await this.finalizeRun(runId, "timed-out", `Execution timed out after ${tracker.timeoutMs}ms`, { at: Date.now() });
-	}
-
-	private async handleBudgetExhausted(runId: string, reason: "tokens" | "cost" | "steps", message: string): Promise<void> {
-		const tracker = this.activeTrackers.get(runId);
-		if (!tracker || tracker.completed || tracker.settling) return;
-		if (tracker.target) {
-			try {
-				await this.sessionRuntimeCoordinator.abortRuntime(tracker.target);
-			} catch {
-				// Ignore abort errors
-			}
-		}
-		await this.finalizeRun(runId, "budget-exhausted", message, {
-			at: Date.now(),
-			budgetReason: reason,
-		});
 	}
 
 	private async finalizeRun(

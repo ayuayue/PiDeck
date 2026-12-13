@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { LINKED_SESSION_OFFER_TIMEOUT_MS, type AnswerLinkedSessionProposalInput, type AnswerLinkedSessionProposalResult, type LinkedSessionLink, type LinkedSessionProposal, type LinkedSessionsRequest, type LinkedSessionsResponse, type LinkedSessionsStartRequest } from "../../shared/types/linkedSessions";
-import type { SessionRuntimeEvent } from "../../shared/types/session";
+import type { SessionModelPreference, SessionRuntimeEvent } from "../../shared/types/session";
 import { clipReport, type LinkedSessionStore } from "./LinkedSessionStore";
 
 /**
@@ -16,7 +16,32 @@ export type LinkedSessionInfo = {
 	environment: "native" | "wsl";
 	wslDistro?: string;
 	wslUser?: string;
+	model?: SessionModelPreference;
+	thinkingLevel?: string;
 };
+
+/** 将 catalog 的完整会话偏好投影到关联会话服务，缺省字段保持缺省以保留运行时默认回退。 */
+export function linkedSessionInfoFromEntry(entry: LinkedSessionInfo): LinkedSessionInfo {
+	return {
+		id: entry.id,
+		projectId: entry.projectId,
+		title: entry.title,
+		backend: entry.backend ?? "pi",
+		environment: entry.environment,
+		...(entry.wslDistro ? { wslDistro: entry.wslDistro } : {}),
+		...(entry.wslUser ? { wslUser: entry.wslUser } : {}),
+		...(entry.model ? { model: entry.model } : {}),
+		...(entry.thinkingLevel !== undefined ? { thinkingLevel: entry.thinkingLevel } : {}),
+	};
+}
+
+/** 草稿沿用父会话显式偏好；缺省时不覆盖 SessionCatalog 的默认解析。 */
+export function linkedSessionDraftPreferences(parent: LinkedSessionInfo): Pick<LinkedSessionInfo, "model" | "thinkingLevel"> {
+	return {
+		...(parent.model ? { model: parent.model } : {}),
+		...(parent.thinkingLevel !== undefined ? { thinkingLevel: parent.thinkingLevel } : {}),
+	};
+}
 
 export type LinkedSessionSendInput = {
 	sessionId: string;
