@@ -486,6 +486,56 @@ test("AutomationRunCoordinator supports manual abortRun", async () => {
 	}
 });
 
+for (const status of ["aborted", "timed-out", "budget-exhausted"]) {
+	test(`DSH idle emitted inside abortRuntime preserves ${status} and notifies once`, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-coord-dsh-cancel-"));
+		const store = new AutomationStore(join(dir, "automation.json"));
+		const deps = createMockDeps(store);
+		const notifications = [];
+		let fireTimeout;
+		const { AutomationRunCoordinator: Coordinator } = loadTsCommonJs("src/main/automation/AutomationRunCoordinator.ts", {
+			globals: {
+				setTimeout(callback) {
+					fireTimeout = callback;
+					return { unref() {} };
+				},
+				clearTimeout() {
+					fireTimeout = undefined;
+				},
+			},
+		});
+		const coordinator = new Coordinator({ ...deps, notifyRunFinished: (run) => notifications.push(run.status) });
+		t.after(async () => {
+			coordinator.dispose();
+			await removeFixtureDir(dir);
+		});
+		const { abortRuntime } = deps.sessionRuntimeCoordinator;
+		deps.sessionRuntimeCoordinator.abortRuntime = async (target) => {
+			// DSH 在等待 sessions.cancel 之前同步发出 idle 快照。
+			coordinator.observeRuntimeEvent(tabStateEvent(target.sessionId, "idle"));
+			return abortRuntime(target);
+		};
+		await store.load();
+		const task = await store.createTask({ name: "DSH", projectId: "p1", prompt: "Check repo", backend: "dsh", schedule: { type: "manual" }, budget: { timeoutMs: 60_000, maxTokens: 500 } });
+		const run = await coordinator.runNow(task.id);
+		assert.ok(await waitFor(() => store.getRun(run.id).status === "running"));
+		const { sessionId } = store.getRun(run.id);
+		coordinator.observeRuntimeEvent(tabStateEvent(sessionId, "running"));
+		if (status === "aborted") assert.equal(await coordinator.abortRun(run.id), true);
+		else if (status === "timed-out") fireTimeout();
+		else coordinator.observeRuntimeEvent(runtimeStateEvent(sessionId, { inputTokens: 350, outputTokens: 250 }));
+
+		assert.ok(await waitFor(() => notifications.length > 0));
+		assert.deepEqual(notifications, [status]);
+		assert.equal(deps.abortedTargets.length, 1);
+		assert.equal(deps.stoppedTargets.length, 0);
+		const finished = store.getRun(run.id);
+		assert.equal(finished.status, status);
+		assert.equal(finished.events.at(-1).type, status);
+		if (status === "budget-exhausted") assert.equal(finished.budgetReason, "tokens");
+	});
+}
+
 async function captureAutomationPrompt(t, task) {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-coord-prompt-"));
 	t.after(() => removeFixtureDir(dir));
