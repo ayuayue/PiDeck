@@ -1060,7 +1060,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		settleJumpTarget,
 	]);
 
-	const isReadingRowFrozen = useCallback(() => browsePinFrozenRef.current && !pendingJumpRef.current && !jumpAnchorMessageId, [jumpAnchorMessageId]);
+	const isReadingRowFrozen = useCallback(() => restorePhase === "complete" && browsePinFrozenRef.current && !pendingJumpRef.current && !jumpAnchorMessageId, [jumpAnchorMessageId, restorePhase]);
 	return {
 		timelineRef,
 		messages,
