@@ -63,10 +63,7 @@ export type ComposerAreaProps = {
 	 * 只由起始页传入；会话底栏不传，不改变日常输入框的行为。
 	 */
 	starterPrompts?: readonly string[];
-	/**
-	 * 输入卡顶部的上下文条（起始页的项目选择器）。放在卡内而不是卡外，
-	 * 是因为它描述的是「这条输入会落到哪个项目」，属于输入本身的元信息。
-	 */
+	/** 起始页项目上下文，用于区分起始页布局；不在外部状态行渲染。 */
 	contextBar?: ReactNode;
 };
 
@@ -90,8 +87,6 @@ type ComposerExtrasProps = {
 	composerBox: ReactNode;
 	/** 起始页快捷提示行；只在草稿为空时由 ComposerArea 传入。 */
 	starterRow?: ReactNode;
-	/** 输入卡正下方 StatsLine；与输入卡同一列，不吃剩余高度。 */
-	statsLine?: ReactNode;
 };
 
 /**
@@ -126,7 +121,6 @@ function ComposerMeasuredExtras(props: ComposerExtrasProps) {
 				<div className="flex w-full min-w-0 shrink-0 flex-col">
 					{props.composerBox}
 					{props.starterRow}
-					{props.statsLine}
 				</div>
 			</>
 		</ComposerWidgetLayoutProvider>
@@ -235,9 +229,78 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 			.catch(() => undefined);
 	}, [composer.acpTool?.toolId, composer.attachments.length, composer.backend, composer.draft, composer.pasteFiles.files.length, props.sessionId, sessionRecords]);
 
-	// 起始页项目上下文在卡内左上；后端、分支与安全等级统一归共用底栏。
+	// 外部状态行仅保留后端、工作区分支与靠右的指标摘要。
 	const contextMode = props.contextBar !== undefined;
 	const securityControl = composerFeatureVisible("security") ? <SecurityControl sessionId={props.sessionId} backend={composer.backend} disabled={composer.isStarting} /> : undefined;
+
+	// The status bar is a sibling of the input card, never part of its visual/focus boundary.
+	const renderComposerLayout = ({ toolbar, statusBar }: { toolbar: ReactNode; statusBar: ReactNode }) => (
+		<>
+			<div
+				// Legacy .composer-box owns border/bg/shadow, including mode and focus states.
+				className={[
+					"composer-box relative flex w-full min-w-0 shrink-0 flex-col overflow-visible rounded-[20px] text-card-foreground transition-[border-color,box-shadow,background-color]",
+					composer.bangMode === "bang-bang" ? "shell-silent-mode" : composer.bangMode === "bang" ? "shell-mode" : composer.mode === "plan" ? "plan-mode" : composer.mode === "goal" ? "goal-mode" : "",
+				]
+					.filter(Boolean)
+					.join(" ")}
+				aria-busy={composer.isAcpInitializing || undefined}
+			>
+				<TipTapComposer
+					ref={composer.editor.ref}
+					value={composer.draft}
+					className={composer.bangMode === "bang-bang" ? "bang-bang" : composer.bangMode === "bang" ? "bang" : ""}
+					disabled={composer.isStarting}
+					validCommandNames={composer.editor.validCommandNames}
+					validFilePaths={composer.editor.validFilePaths}
+					validSessionRefs={composer.editor.validSessionRefs}
+					validQuotes={composer.editor.validQuotes}
+					caretRef={composer.editor.caretRef}
+					placeholder={
+						composer.suggestion?.visible
+							? ""
+							: composer.isStarting
+								? t("app.agentStartingPlaceholder")
+								: composer.bangMode === "bang-bang"
+									? t("app.composerSilentPlaceholder")
+									: composer.bangMode === "bang"
+										? t("app.composerShellPlaceholder")
+										: composer.mode === "plan"
+											? t("app.composerPlanPlaceholder")
+											: composer.mode === "goal"
+												? t("app.composerGoalPlaceholder")
+												: composer.acpToolName
+													? t("app.composerAcpPlaceholder", { tool: composer.acpToolName })
+													: t("app.composerEnterPlaceholder")
+					}
+					onFocus={composer.editor.onFocus}
+					onChange={composer.editor.onChange}
+					onCursorChange={composer.editor.onCursorChange}
+					onKeyDown={composer.editor.onKeyDown}
+					onPaste={composer.editor.onPaste}
+					onPasteClipboard={composer.editor.onPasteClipboard}
+					onDrop={composer.editor.onDrop}
+					onDragOver={composer.editor.onDragOver}
+					onBlur={composer.editor.onBlur}
+					onChipClick={composer.editor.onChipClick}
+					suggestion={composer.suggestion?.visible ? composer.suggestion?.text : undefined}
+				/>
+				{composer.suggestions.open && !composer.isStarting ? (
+					<PromptSuggestions
+						prompt={composer.draft}
+						items={composer.suggestions.items}
+						selectedIndex={composer.suggestions.selectedIndex}
+						anchorStyle={composer.suggestions.anchorStyle}
+						onSelectedIndexChange={composer.suggestions.setSelectedIndex}
+						onClose={composer.suggestions.close}
+						onPick={composer.suggestions.pick}
+					/>
+				) : null}
+				{toolbar}
+			</div>
+			{statusBar}
+		</>
+	);
 
 	return (
 		<ComposerPickerHost
@@ -287,193 +350,124 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 										) : null
 									}
 									starterRow={props.starterPrompts !== undefined && props.starterPrompts.length > 0 && composer.draft.trim().length === 0 && !composer.isStarting ? <ComposerStartPrompts prompts={props.starterPrompts} onPick={composer.pickers.insertQuickMessage} /> : null}
-									statsLine={
-										<ComposerStatsLine
+									composerBox={
+										<ComposerBottomBar
+											renderLayout={renderComposerLayout}
+											additionalMenuItems={props.contextBar}
+											sessionId={props.sessionId}
+											catalogProjectId={composer.catalogProjectId}
 											state={composer.runtime?.state}
-											turnCount={props.turnCount}
-											provider={resolveComposerUsageProvider(composer.backend, composer.runtime?.state, composer.dshDefaultModel?.provider, composer.bootstrapDefaultModel?.provider, acpUsageToolId)}
-											usageBackend={usageBackend}
-											activeModelHint={activeAcpModelHint}
-											contextMeter={
-												composer.mode === "imagegen" ? null : (
-													<SessionContextMeter
-														state={composer.runtime?.state}
-														// ACP 无 compaction/溢出恢复（主进程直接抛不支持），不注入回调 → 入口隐藏；
-														// 圆环仍由 usage_update 的 contextPercent 驱动。
-														onCompact={composer.backend === "acp" ? undefined : composer.delivery.compact}
-														overflowRecoveryTarget={composer.backend === "acp" ? undefined : composer.delivery.overflowRecoveryTarget}
-														onOverflowRecovery={composer.backend === "acp" ? undefined : composer.delivery.onOverflowRecovery}
-														backend={usageBackend}
-														// ACP 仅对支持 CLI 配额探测的工具（如 Antigravity）传入 toolId；其余工具留空，不误查 pi 配额。
-														fallbackProvider={composer.backend === "acp" ? acpUsageToolId : (composer.dshDefaultModel?.provider ?? composer.bootstrapDefaultModel?.provider)}
-													/>
-												)
+											disabled={composer.isStarting}
+											branchDisabled={composer.isBusy || composer.isStarting}
+											statsLine={
+												<ComposerStatsLine
+													state={composer.runtime?.state}
+													turnCount={props.turnCount}
+													provider={resolveComposerUsageProvider(composer.backend, composer.runtime?.state, composer.dshDefaultModel?.provider, composer.bootstrapDefaultModel?.provider, acpUsageToolId)}
+													usageBackend={usageBackend}
+													activeModelHint={activeAcpModelHint}
+													compact
+													contextMeter={
+														composer.mode === "imagegen" ? null : (
+															<SessionContextMeter
+																state={composer.runtime?.state}
+																onCompact={composer.backend === "acp" ? undefined : composer.delivery.compact}
+																overflowRecoveryTarget={composer.backend === "acp" ? undefined : composer.delivery.overflowRecoveryTarget}
+																onOverflowRecovery={composer.backend === "acp" ? undefined : composer.delivery.onOverflowRecovery}
+																backend={usageBackend}
+																fallbackProvider={composer.backend === "acp" ? acpUsageToolId : (composer.dshDefaultModel?.provider ?? composer.bootstrapDefaultModel?.provider)}
+															/>
+														)
+													}
+												/>
+											}
+											thinkingControl={thinkingControl}
+											modelDisabled={composer.isStarting}
+											modelPending={modelPendingMap[props.sessionId]}
+											composerAgentMode={composer.mode}
+											gitInfo={composerFeatureVisible("gitBranch") ? props.gitInfo : undefined}
+											gitUnavailable={composerFeatureVisible("gitBranch") ? props.gitUnavailable : undefined}
+											onSwitchBranch={props.onSwitchBranch}
+											record={composer.record}
+											defaultModel={composer.dshDefaultModel ?? composer.bootstrapDefaultModel}
+											backend={composer.backend}
+											backendFixedToPi={composer.backendFixedToPi}
+											enhance={composerFeatureVisible("enhance") ? composer.enhance : undefined}
+											onChangeBackend={composer.changeBackend}
+											acpTool={composer.acpTool}
+											acpConfig={composer.backend === "acp" && acpConfig.options ? { options: acpConfig.options, onSet: (optionId, value) => void acpConfig.setOption(optionId, value) } : undefined}
+											acpInitializing={composer.isAcpInitializing}
+											feishuIndicator={feishuIndicator}
+											securityControl={securityControl}
+											startSurface={contextMode}
+											quickMessagesControl={
+												/* 快捷消息：点条目插入草稿，条目右侧按钮直发（正文不进草稿，见 useSessionSend 的 overrideText 契约）；
+											   sessionId 供全局快捷键（Ctrl/Cmd+Shift+M）按聚焦栏去重时使用。 */
+												composerFeatureVisible("quickMessages") ? <QuickMessageMenu sessionId={props.sessionId} disabled={composer.isStarting} sendDisabled={!composer.delivery.canSendQuickMessage} onInsert={composer.pickers.insertQuickMessage} onSend={composer.delivery.sendQuickMessage} /> : undefined
+											}
+											onPickModel={() => composer.pickers.open("model")}
+											onPickPromptTemplate={() => composer.pickers.open("template")}
+											onPickSkill={() => composer.pickers.open("skill")}
+											onCompact={composer.delivery.compact}
+											overflowRecoveryTarget={composer.delivery.overflowRecoveryTarget}
+											onOverflowRecovery={composer.delivery.onOverflowRecovery}
+											onChangeMode={composer.pickers.setMode}
+											imageGenLocked={composer.delivery.imageGenModeLocked}
+											onCancelPlan={() => composer.pickers.setMode("normal")}
+											onAttachFile={composer.editor.attachFile}
+											onAttachReferenceImage={composer.editor.attachReferenceImages}
+											imageGenOptions={
+												composer.mode === "imagegen"
+													? {
+															config: composer.delivery.imageGenConfig,
+															providerId: composer.delivery.imageGenProviderId,
+															modelId: composer.delivery.imageGenModelId,
+															size: composer.delivery.imageGenSize,
+															outputFormat: composer.delivery.imageGenOutputFormat,
+															watermark: composer.delivery.imageGenWatermark,
+															onSelectionChange: composer.delivery.setImageGenSelection,
+															onSizeChange: composer.delivery.setImageGenSize,
+															onOutputFormatChange: composer.delivery.setImageGenOutputFormat,
+															onWatermarkChange: composer.delivery.setImageGenWatermark,
+														}
+													: undefined
+											}
+											videoGenOptions={
+												composer.mode === "videogen"
+													? {
+															config: composer.delivery.videoGenConfig,
+															providerId: composer.delivery.videoGenConfig.activeProviderId,
+															modelId: composer.delivery.videoGenConfig.activeModel,
+															resolution: composer.delivery.videoGenConfig.activeParams?.resolution,
+															duration: composer.delivery.videoGenConfig.activeParams?.duration,
+															ratio: composer.delivery.videoGenConfig.activeParams?.ratio,
+															onSelectionChange: composer.delivery.setVideoGenSelection,
+															onParamChange: composer.delivery.setVideoGenParam,
+														}
+													: undefined
+											}
+											voiceControls={
+												// 总开关开启即显示录音入口；引擎未就绪时点击才提示去设置补全（见 useVoiceTranscription.start）；外观设置可隐藏入口
+												composerFeatureVisible("voice") && composer.voice.configured ? (
+													<VoiceTranscriptionControls state={composer.voice.state} busy={composer.voice.transcribingBusy} readLevel={composer.voice.readLevel} disabled={composer.isStarting} onStart={() => void composer.voice.start()} onStop={composer.voice.stop} onCancel={composer.voice.cancel} />
+												) : undefined
+											}
+											sendControls={
+												<ComposerSendControls
+													isAgentBusy={composer.isBusy}
+													isAgentStarting={composer.isStarting}
+													hasContent={composer.hasContent}
+													canSend={composer.delivery.canSend}
+													isGeneratingImage={composer.delivery.generatingImage}
+													onSend={composer.delivery.send}
+													onStop={composer.delivery.abort}
+													onSendSteer={composer.delivery.sendSteer}
+													onSendFollowUp={composer.delivery.sendFollowUp}
+													onSendParallel={composer.delivery.sendParallel}
+													canSendParallel={composer.delivery.canSendParallel}
+												/>
 											}
 										/>
-									}
-									composerBox={
-										<div
-											// overflow-visible：保留命令面板/建议浮层；面板 minSize 已保证底栏不被裁切
-											// 外壳视觉（border/bg/shadow）由 legacy .composer-box 统一持有（含 mode/focus 状态），
-											// 这里只留布局/圆角/过渡，避免 utilities 层压死状态样式
-											className={[
-												"composer-box relative flex w-full min-w-0 shrink-0 flex-col overflow-visible rounded-[20px] text-card-foreground transition-[border-color,box-shadow,background-color]",
-												composer.bangMode === "bang-bang" ? "shell-silent-mode" : composer.bangMode === "bang" ? "shell-mode" : composer.mode === "plan" ? "plan-mode" : composer.mode === "goal" ? "goal-mode" : "",
-											]
-												.filter(Boolean)
-												.join(" ")}
-											aria-busy={composer.isAcpInitializing || undefined}
-										>
-											{contextMode ? <div className="flex min-w-0 shrink-0 items-center px-3 pt-2">{props.contextBar}</div> : null}
-											{/* 扩展 widget（Todo/Plan）由统一会话组件卡展示。 */}
-											<TipTapComposer
-												ref={composer.editor.ref}
-												value={composer.draft}
-												className={composer.bangMode === "bang-bang" ? "bang-bang" : composer.bangMode === "bang" ? "bang" : ""}
-												disabled={composer.isStarting}
-												validCommandNames={composer.editor.validCommandNames}
-												validFilePaths={composer.editor.validFilePaths}
-												validSessionRefs={composer.editor.validSessionRefs}
-												validQuotes={composer.editor.validQuotes}
-												caretRef={composer.editor.caretRef}
-												placeholder={
-													composer.suggestion?.visible
-														? ""
-														: composer.isStarting
-															? t("app.agentStartingPlaceholder")
-															: composer.bangMode === "bang-bang"
-																? t("app.composerSilentPlaceholder")
-																: composer.bangMode === "bang"
-																	? t("app.composerShellPlaceholder")
-																	: composer.mode === "plan"
-																		? t("app.composerPlanPlaceholder")
-																		: composer.mode === "goal"
-																			? t("app.composerGoalPlaceholder")
-																			: composer.acpToolName
-																				? t("app.composerAcpPlaceholder", { tool: composer.acpToolName })
-																				: t("app.composerEnterPlaceholder")
-												}
-												onFocus={composer.editor.onFocus}
-												onChange={composer.editor.onChange}
-												onCursorChange={composer.editor.onCursorChange}
-												onKeyDown={composer.editor.onKeyDown}
-												onPaste={composer.editor.onPaste}
-												onPasteClipboard={composer.editor.onPasteClipboard}
-												onDrop={composer.editor.onDrop}
-												onDragOver={composer.editor.onDragOver}
-												onBlur={composer.editor.onBlur}
-												onChipClick={composer.editor.onChipClick}
-												// 输入预测：ghost 文案只做视觉层，不进入草稿/撤销；Tab / → 采纳。
-												suggestion={composer.suggestion?.visible ? composer.suggestion?.text : undefined}
-											/>
-											{composer.suggestions.open && !composer.isStarting ? (
-												<PromptSuggestions
-													prompt={composer.draft}
-													items={composer.suggestions.items}
-													selectedIndex={composer.suggestions.selectedIndex}
-													anchorStyle={composer.suggestions.anchorStyle}
-													onSelectedIndexChange={composer.suggestions.setSelectedIndex}
-													onClose={composer.suggestions.close}
-													onPick={composer.suggestions.pick}
-												/>
-											) : null}
-											{/* 运行中只锁「会话启动瞬间」（isStarting）：「+」菜单（附件/技能/提示词/模式）
-									    与模式退出×都是改草稿或下一轮生效的配置，busy 时开放；
-									    分支切换会动工作区文件，用 branchDisabled 单独保留 busy 锁。 */}
-											<ComposerBottomBar
-												sessionId={props.sessionId}
-												catalogProjectId={composer.catalogProjectId}
-												state={composer.runtime?.state}
-												disabled={composer.isStarting}
-												branchDisabled={composer.isBusy || composer.isStarting}
-												thinkingControl={thinkingControl}
-												modelDisabled={composer.isStarting}
-												modelPending={modelPendingMap[props.sessionId]}
-												composerAgentMode={composer.mode}
-												gitInfo={composerFeatureVisible("gitBranch") ? props.gitInfo : undefined}
-												gitUnavailable={composerFeatureVisible("gitBranch") ? props.gitUnavailable : undefined}
-												onSwitchBranch={props.onSwitchBranch}
-												record={composer.record}
-												defaultModel={composer.dshDefaultModel ?? composer.bootstrapDefaultModel}
-												backend={composer.backend}
-												backendFixedToPi={composer.backendFixedToPi}
-												enhance={composerFeatureVisible("enhance") ? composer.enhance : undefined}
-												onChangeBackend={composer.changeBackend}
-												acpTool={composer.acpTool}
-												acpConfig={composer.backend === "acp" && acpConfig.options ? { options: acpConfig.options, onSet: (optionId, value) => void acpConfig.setOption(optionId, value) } : undefined}
-												acpInitializing={composer.isAcpInitializing}
-												feishuIndicator={feishuIndicator}
-												securityControl={securityControl}
-												startSurface={contextMode}
-												quickMessagesControl={
-													/* 快捷消息：点条目插入草稿，条目右侧按钮直发（正文不进草稿，见 useSessionSend 的 overrideText 契约）；
-											   sessionId 供全局快捷键（Ctrl/Cmd+Shift+M）按聚焦栏去重时使用。 */
-													composerFeatureVisible("quickMessages") ? <QuickMessageMenu sessionId={props.sessionId} disabled={composer.isStarting} sendDisabled={!composer.delivery.canSendQuickMessage} onInsert={composer.pickers.insertQuickMessage} onSend={composer.delivery.sendQuickMessage} /> : undefined
-												}
-												onPickModel={() => composer.pickers.open("model")}
-												onPickPromptTemplate={() => composer.pickers.open("template")}
-												onPickSkill={() => composer.pickers.open("skill")}
-												onCompact={composer.delivery.compact}
-												overflowRecoveryTarget={composer.delivery.overflowRecoveryTarget}
-												onOverflowRecovery={composer.delivery.onOverflowRecovery}
-												onChangeMode={composer.pickers.setMode}
-												imageGenLocked={composer.delivery.imageGenModeLocked}
-												onCancelPlan={() => composer.pickers.setMode("normal")}
-												onAttachFile={composer.editor.attachFile}
-												onAttachReferenceImage={composer.editor.attachReferenceImages}
-												imageGenOptions={
-													composer.mode === "imagegen"
-														? {
-																config: composer.delivery.imageGenConfig,
-																providerId: composer.delivery.imageGenProviderId,
-																modelId: composer.delivery.imageGenModelId,
-																size: composer.delivery.imageGenSize,
-																outputFormat: composer.delivery.imageGenOutputFormat,
-																watermark: composer.delivery.imageGenWatermark,
-																onSelectionChange: composer.delivery.setImageGenSelection,
-																onSizeChange: composer.delivery.setImageGenSize,
-																onOutputFormatChange: composer.delivery.setImageGenOutputFormat,
-																onWatermarkChange: composer.delivery.setImageGenWatermark,
-															}
-														: undefined
-												}
-												videoGenOptions={
-													composer.mode === "videogen"
-														? {
-																config: composer.delivery.videoGenConfig,
-																providerId: composer.delivery.videoGenConfig.activeProviderId,
-																modelId: composer.delivery.videoGenConfig.activeModel,
-																resolution: composer.delivery.videoGenConfig.activeParams?.resolution,
-																duration: composer.delivery.videoGenConfig.activeParams?.duration,
-																ratio: composer.delivery.videoGenConfig.activeParams?.ratio,
-																onSelectionChange: composer.delivery.setVideoGenSelection,
-																onParamChange: composer.delivery.setVideoGenParam,
-															}
-														: undefined
-												}
-												voiceControls={
-													// 总开关开启即显示录音入口；引擎未就绪时点击才提示去设置补全（见 useVoiceTranscription.start）；外观设置可隐藏入口
-													composerFeatureVisible("voice") && composer.voice.configured ? (
-														<VoiceTranscriptionControls state={composer.voice.state} busy={composer.voice.transcribingBusy} readLevel={composer.voice.readLevel} disabled={composer.isStarting} onStart={() => void composer.voice.start()} onStop={composer.voice.stop} onCancel={composer.voice.cancel} />
-													) : undefined
-												}
-												sendControls={
-													<ComposerSendControls
-														isAgentBusy={composer.isBusy}
-														isAgentStarting={composer.isStarting}
-														hasContent={composer.hasContent}
-														canSend={composer.delivery.canSend}
-														isGeneratingImage={composer.delivery.generatingImage}
-														onSend={composer.delivery.send}
-														onStop={composer.delivery.abort}
-														onSendSteer={composer.delivery.sendSteer}
-														onSendFollowUp={composer.delivery.sendFollowUp}
-														onSendParallel={composer.delivery.sendParallel}
-														canSendParallel={composer.delivery.canSendParallel}
-													/>
-												}
-											/>
-										</div>
 									}
 								/>
 							</footer>

@@ -947,7 +947,7 @@ export function App() {
 	});
 	// 激活 Agent 数量告警：受设置 agentCountReminderEnabled 控制（默认开启），每个启动周期提示一次
 	useAgentLoadNotice(settings.agentCountReminderEnabled);
-	useTpsDisplayMode(settings.tpsDisplayMode);
+	useTpsDisplayMode(settings.tpsDisplayMode, settings.hiddenComposerMetrics);
 	useSendShortcut(settings.sendShortcut);
 
 	// 架构错包检测：x64 包跑在 Apple Silicon（Rosetta）下时提示换装 arm64 原生包（可永久关闭）

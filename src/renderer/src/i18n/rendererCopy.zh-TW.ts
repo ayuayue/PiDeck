@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 699ecf4f09042fac2dc8844fd318e0d01563d59ae32ecabb42e303af42b0e5de（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 0e7413fe4dcce8f3d2a98f0875b4d00dd73672bb300c767aaa8551d25f7e0694（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1339,6 +1339,27 @@ export const zhTW: Record<TranslationKey, string> = {
 	"composerStats.ttft": "首 token {duration}",
 	"composerStats.reply": "回覆 {duration}",
 	"composerStats.turnsHint": "Pi 會話：按使用者發言輪計數（含恢復的歷史），與內部分頁/快取協議同口徑；DSH 會話的回合/步驟見「回合/步驟」說明",
+	"composerStats.configure": "配置統計指標",
+	"composerStats.availableHint": "僅顯示當前會話已有的資料；未產生的資料不會顯示。",
+	"composerStats.details": "統計詳情",
+	"composerStats.summaryHint": "摘要按優先順序適配可用寬度；其餘已啟用資料在此檢視。",
+	"composerStats.cacheTokens": "快取讀 {read} · 寫 {write} tok",
+	"composerStats.cost": "費用 {cost} USD",
+	"composerStats.modelCalls": "模型呼叫 {count}",
+	"composerStats.metric.turns": "輪次",
+	"composerStats.metric.llmDuration": "模型耗時",
+	"composerStats.metric.toolDuration": "工具耗時",
+	"composerStats.metric.ttft": "首 token 延遲",
+	"composerStats.metric.replyDuration": "回覆耗時",
+	"composerStats.metric.tps": "生成速度",
+	"composerStats.metric.sessionTps": "會話平均速度",
+	"composerStats.metric.tokens": "Token 數",
+	"composerStats.metric.cacheHit": "快取命中率",
+	"composerStats.metric.cacheTokens": "快取 Token",
+	"composerStats.metric.context": "上下文",
+	"composerStats.metric.cost": "費用",
+	"composerStats.metric.modelCalls": "模型呼叫",
+	"composerStats.metric.providerUsage": "供應商用量",
 	// composer 上方 todo 常驻条（借鉴 dsh-web TodoPanel）：进度文案零计数省略，
 	// 段间用 en-space 连接（HTML 折叠连续 ASCII 空格，需字面宽空格）
 	"sessionTodo.title": "待辦",

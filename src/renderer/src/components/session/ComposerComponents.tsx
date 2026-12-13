@@ -289,7 +289,7 @@ export function ComposerBackendPicker(props: { backend: AgentBackend; acpToolId?
  * gitInfo/branchByProject），让右侧 Git 面板与底栏分支保持同步，不在此组件内
  * 再开一条 git 通道。无分支数据时回退为只读 span（由调用方兜底）。
  */
-function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled?: boolean; onSwitchBranch: (branch: string) => void }) {
+export function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled?: boolean; onSwitchBranch: (branch: string) => void }) {
 	const [pendingBranch, setPendingBranch] = useState<string | null>(null);
 	return (
 		<>
@@ -300,6 +300,7 @@ function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled?: bool
 						variant="ghost"
 						size="sm"
 						className="composer-bar-btn branch h-7 max-w-[12rem] gap-1 rounded-md px-1.5 text-control font-medium text-muted-foreground hover:bg-muted/60"
+						disabled={props.disabled}
 						title={t("app.branchCurrent", {
 							branch: props.gitInfo.current,
 							count: props.gitInfo.branches.length,
@@ -336,6 +337,7 @@ function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled?: bool
 					message={t("git.branchSwitcherConfirmMessage", { branch: pendingBranch })}
 					confirmLabel={t("git.branchSwitcherConfirmLabel")}
 					onConfirm={() => {
+						if (props.disabled) return;
 						props.onSwitchBranch(pendingBranch);
 						setPendingBranch(null);
 					}}
@@ -346,7 +348,9 @@ function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled?: bool
 	);
 }
 
+/** Share session controls while letting ComposerArea place toolbar and status outside/inside the card explicitly. */
 export function ComposerBottomBar(props: {
+	renderLayout: (slots: { toolbar: ReactNode; statusBar: ReactNode }) => ReactNode;
 	sessionId: string;
 	/**
 	 * 底栏目录归属的项目（有 record 用 record.projectId，引导页/草稿用选中项目）。
@@ -398,6 +402,9 @@ export function ComposerBottomBar(props: {
 	quickMessagesControl?: ReactNode;
 	voiceControls: ReactNode;
 	sendControls: ReactNode;
+	statsLine?: ReactNode;
+	/** 起始页必要业务入口，复用添加菜单而非新增首屏按钮。 */
+	additionalMenuItems?: ReactNode;
 	onPickModel: () => void;
 	onPickPromptTemplate: () => void;
 	onPickSkill: () => void;
@@ -556,44 +563,13 @@ export function ComposerBottomBar(props: {
 		: undefined;
 	// 底栏只承载当前状态和直接操作，快捷键说明留给设置页，避免再次挤压编辑器。
 	// shrink-0：面板缩到最小时底栏不被输入区挤扁/挤出滚动条
-	return (
+	const toolbar = (
 		<div className="composer-bottom-bar min-h-10 shrink-0 border-t border-transparent px-2.5 py-2">
 			<div className="composer-bottom-layout flex min-w-0 items-center gap-2">
 				{/* 底栏统一节奏（2027-02 用户反馈「logo 大小、间隙不统一」）：所有图标控件 28×28 盒子（size-7）、
 				图标字形 15px、控件间距 4px（gap-1）——左区、会话级开关组、右区共用同一套数值，
 				不再出现「24px 盒子 + 2px 间距」与「28px 盒子 + 8px 间距」两种密度并存。 */}
 				<div className="composer-bottom-left flex min-w-0 flex-nowrap items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none]">
-					{props.onChangeBackend ? (
-						<>
-							{/* picker 组内高亮当前工具（acpToolId），工具改选也走同一条后端切换链 */}
-							<ComposerBackendPicker backend={props.backend ?? "pi"} acpToolId={props.acpTool?.toolId} disabled={props.disabled} onChangeBackend={props.onChangeBackend} />
-						</>
-					) : props.backend ? (
-						/* 后端已锁定（已发出第一条消息：pi 文件、DSH session log 与生图/生视频历史格式互不相同，
-						   中途切换会导致消息同步渲染不可靠）：只读标识，只显示官方 logo 不重复文字。
-						   inline-flex 居中：span 默认 inline，svg 按 baseline 排会偏上，
-						   与底栏其它按钮（flex 居中 15px 图标）水平不平齐。
-						   点击时弹提示说明锁定原因与换后端的途径（新建会话）。 */
-						<button
-							type="button"
-							className="composer-bar-btn backend inline-flex size-7 cursor-pointer items-center justify-center rounded-md p-0 text-control font-semibold text-foreground hover:bg-muted/60"
-							title={lockedAcpTool ? `${lockedAcpTool.name} · ${t(backendLockCopy.hint)}` : t(backendLockCopy.hint)}
-							aria-label={lockedAcpTool ? `${lockedAcpTool.name} · ${t(backendLockCopy.hint)}` : t(backendLockCopy.hint)}
-							onClick={() => showNotice(t(backendLockCopy.notice), 5000)}
-						>
-							{props.backend === "dsh" ? (
-								<DshLogo className="size-[15px] shrink-0" />
-							) : props.backend === "imagegen" ? (
-								<ImageIcon className="size-[15px] shrink-0 text-muted-foreground" />
-							) : props.backend === "videogen" ? (
-								<Clapperboard className="size-[15px] shrink-0 text-muted-foreground" />
-							) : props.backend === "acp" ? (
-								<AcpToolMark acpToolId={props.acpTool?.toolId} className="size-[15px] shrink-0" />
-							) : (
-								<PiLogo className="size-[15px] shrink-0" />
-							)}
-						</button>
-					) : null}
 					{/* 竖线分界已按用户反馈整体去掉（历史那条线因 Separator 竖向 h-full 被压掉一直不可见，
 					    修复后露出来反而多余）：左区只靠间距分组，不再摆分隔线。 */}
 					{/* 特殊模式 chip（计划/目标）：底栏唯一的模式身份控件，同时就是退出按钮。
@@ -668,6 +644,7 @@ export function ComposerBottomBar(props: {
 									})}
 								</>
 							) : null}
+							{props.additionalMenuItems}
 						</DropdownMenuContent>
 					</DropdownMenu>
 					{/* 生图/生视频后端无 pi/DSH runtime：安全等级（pi 安全门）与 DSH 权限预设都对图片/视频生成无意义，
@@ -686,6 +663,27 @@ export function ComposerBottomBar(props: {
 					)}
 				</div>
 				<div className={`composer-bottom-center flex min-w-0 flex-1 items-center justify-center gap-4${isImageGenMode || isVideoGenMode ? " overflow-x-auto overflow-y-hidden [scrollbar-width:none]" : " overflow-hidden"}`}>
+					{/* Model/thinking controls stay inside the input card, not the external context row. */}
+					{isMediaComposer || props.backend === "acp" ? null : (
+						<ModelThinkingChip
+							modelLabel={modelLabel}
+							modelTitle={modelTitle}
+							startSurface={props.startSurface}
+							modelPendingTo={modelDisplay.pending && modelTo ? modelTo.modelName || modelTo.modelId : undefined}
+							modelPendingTitle={modelPendingTitle}
+							disabled={props.modelDisabled ?? props.disabled}
+							onPickModel={props.onPickModel}
+							thinkingControl={props.thinkingControl}
+						/>
+					)}
+					{props.backend === "acp" && props.acpConfig ? (
+						<AcpConfigControls options={props.acpConfig.options} disabled={props.disabled} onSet={props.acpConfig.onSet} />
+					) : props.backend === "acp" && props.acpInitializing ? (
+						<span className="inline-flex h-7 min-w-0 max-w-56 items-center gap-1.5 px-1.5 text-control text-muted-foreground" role="status" aria-live="polite" title={t("app.agentStartingPlaceholder")}>
+							<Loader2 size={15} className="shrink-0 animate-pideck-spin" aria-hidden="true" />
+							<span className="truncate">{t("app.agentStartingPlaceholder")}</span>
+						</span>
+					) : null}
 					{isImageGenMode && props.imageGenOptions ? (
 						<ComposerImageGenOptions
 							config={props.imageGenOptions.config}
@@ -714,62 +712,10 @@ export function ComposerBottomBar(props: {
 							onParamChange={props.videoGenOptions.onParamChange}
 						/>
 					) : null}
-					{/* 生图/生视频模式用独立供应商/模型下拉，不展示会话 LLM chip，避免两套配置混用。
-					    ACP 同理：模型/思考由 agent CLI 自持（session/config options 或各自 /model 命令），
-					    PiDeck 维护的 models.json 对 agent CLI 无意义，隐藏 chip 防止两套语义混用。 */}
-					{isMediaComposer || props.backend === "acp" ? null : (
-						<ModelThinkingChip
-							modelLabel={modelLabel}
-							modelTitle={modelTitle}
-							startSurface={props.startSurface}
-							modelPendingTo={modelDisplay.pending && modelTo ? modelTo.modelName || modelTo.modelId : undefined}
-							modelPendingTitle={modelPendingTitle}
-							disabled={props.modelDisabled ?? props.disabled}
-							onPickModel={props.onPickModel}
-							thinkingControl={props.thinkingControl}
-						/>
-					)}
-					{/* ACP：模型/思考档/模式选择器,枚举来自 agent 回传的 configOptions
-					    （本尊清单,不手写防漂移）;agent 未提供时不渲染。
-					    握手期（runtime starting）选项还没到：在原位置显示启动指示，让「选中会话 → 加载选项」
-					    在输入框内有连续反馈；发送按钮由 controller 同源置灰。 */}
-					{props.backend === "acp" && props.acpConfig ? (
-						<AcpConfigControls options={props.acpConfig.options} disabled={props.disabled} onSet={props.acpConfig.onSet} />
-					) : props.backend === "acp" && props.acpInitializing ? (
-						<span className="inline-flex h-7 min-w-0 max-w-56 items-center gap-1.5 px-1.5 text-control text-muted-foreground" role="status" aria-live="polite" title={t("app.agentStartingPlaceholder")}>
-							<Loader2 size={15} className="shrink-0 animate-pideck-spin" aria-hidden="true" />
-							<span className="truncate">{t("app.agentStartingPlaceholder")}</span>
-						</span>
-					) : null}
-					{/* DSH 压缩入口与 pi 统一：上下文圆环（右侧）常驻并带压缩按钮。
-					    2026-12 兼容期：dsh runtime state 已由主进程提供 contextPercent 兜底
-					    （request/context 的 contextWindow + 消息估算），圆环不再因缺数据隐藏，
-					    原独立 compact 按钮移除，避免双入口。 */}
 				</div>
 				<div className="composer-bottom-right ml-auto flex shrink-0 items-center gap-1">
 					{/* 分支只读 chip 升级为可切换下拉：当前分支即触发器，展开列表选目标分支后
 					    先弹确认（切换会携带未提交更改），确认后才调栏级 switchBranch（绑定本栏项目）。 */}
-					{props.gitInfo?.current && props.onSwitchBranch ? (
-						<ComposerBranchSwitcher gitInfo={props.gitInfo} disabled={props.branchDisabled ?? props.disabled} onSwitchBranch={props.onSwitchBranch} />
-					) : props.gitInfo?.current ? (
-						<span
-							className="composer-bar-branch inline-flex max-w-[12rem] items-center gap-1.5 truncate px-1.5 text-control font-medium text-muted-foreground"
-							title={t("app.branchCurrent", {
-								branch: props.gitInfo.current,
-								count: props.gitInfo.branches.length,
-							})}
-						>
-							<GitBranch size={15} strokeWidth={1.8} aria-hidden="true" />
-							<span className="composer-bar-branch-name truncate">{props.gitInfo.current}</span>
-						</span>
-					) : props.gitUnavailable ? (
-						// Wave 4 §5：本地项目但 Git 信息拉不到（非仓库/磁盘不可用）——
-						// 此前控件静默消失，用户无从分辨「还没加载」与「这个项目没有 Git」。
-						<span className="inline-flex items-center gap-1.5 px-1.5 text-control text-muted-foreground/70" title={t("app.branchUnavailable")}>
-							<GitBranch size={15} strokeWidth={1.8} aria-hidden="true" />
-							<span className="truncate">{t("app.branchUnavailable")}</span>
-						</span>
-					) : null}
 					{props.enhance ? <PromptEnhanceControls disabled={props.disabled} view={props.enhance.view} modelLabel={props.enhance.view.modelLabel} onStart={props.enhance.start} onCancel={props.enhance.cancel} /> : null}
 					{props.voiceControls}
 					{props.sendControls}
@@ -777,6 +723,49 @@ export function ComposerBottomBar(props: {
 			</div>
 		</div>
 	);
+	const statusBar = (
+		<div className="flex min-h-7 min-w-0 shrink-0 items-center justify-between gap-12 px-2.5 pt-1" data-testid="composer-footer-row">
+			<div className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1" data-testid="composer-footer-context">
+				{props.onChangeBackend ? (
+					<ComposerBackendPicker backend={props.backend ?? "pi"} acpToolId={props.acpTool?.toolId} disabled={props.disabled} onChangeBackend={props.onChangeBackend} />
+				) : props.backend ? (
+					<button
+						type="button"
+						className="composer-bar-btn backend inline-flex size-7 shrink-0 items-center justify-center rounded-md p-0 hover:bg-muted/60"
+						title={lockedAcpTool ? `${lockedAcpTool.name} · ${t(backendLockCopy.hint)}` : t(backendLockCopy.hint)}
+						aria-label={lockedAcpTool ? `${lockedAcpTool.name} · ${t(backendLockCopy.hint)}` : t(backendLockCopy.hint)}
+						onClick={() => showNotice(t(backendLockCopy.notice), 5000)}
+					>
+						{props.backend === "dsh" ? (
+							<DshLogo className="size-[15px]" />
+						) : props.backend === "imagegen" ? (
+							<ImageIcon size={15} />
+						) : props.backend === "videogen" ? (
+							<Clapperboard size={15} />
+						) : props.backend === "acp" ? (
+							<AcpToolMark acpToolId={props.acpTool?.toolId} className="size-[15px]" />
+						) : (
+							<PiLogo className="size-[15px]" />
+						)}
+					</button>
+				) : null}
+				{props.gitInfo?.current && props.onSwitchBranch ? (
+					<ComposerBranchSwitcher gitInfo={props.gitInfo} disabled={props.branchDisabled ?? props.disabled} onSwitchBranch={props.onSwitchBranch} />
+				) : props.gitInfo?.current ? (
+					<span className="inline-flex min-w-0 max-w-36 items-center gap-1 text-caption text-muted-foreground" title={t("app.branchCurrent", { branch: props.gitInfo.current, count: props.gitInfo.branches.length })}>
+						<GitBranch size={15} className="shrink-0" />
+						<span className="truncate">{props.gitInfo.current}</span>
+					</span>
+				) : props.gitUnavailable ? (
+					<span className="truncate text-caption text-muted-foreground" title={t("app.branchUnavailable")}>
+						{t("app.branchUnavailable")}
+					</span>
+				) : null}
+			</div>
+			<div className="ml-auto flex w-[55%] min-w-0 shrink items-center justify-end gap-1">{props.statsLine}</div>
+		</div>
+	);
+	return props.renderLayout({ toolbar, statusBar });
 }
 
 /**

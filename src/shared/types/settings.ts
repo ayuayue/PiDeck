@@ -2,6 +2,7 @@ import type { AgentBackend } from "./agent";
 import type { AcpToolConfig } from "./acp";
 import type { SessionSortModeId } from "./session";
 import type { BusySendDelivery } from "../busySendDelivery";
+import type { ComposerMetricId } from "../composerMetrics";
 import type { SessionStatusPlacement } from "../sessionStatusPlacement";
 import { SESSION_TAB_MAX_WIDTH_DEFAULT } from "../sessionTabWidth";
 import { createDefaultExternalEditorSettings, type ExternalEditorSettings, type ProjectSortModeId } from "./project";
@@ -247,6 +248,7 @@ export type AppSettings = WebRemoteSettings & {
 	busySendDelivery: BusySendDelivery;
 	/** TPS 默认流式；仅切换展示，两个数值都由运行时计算，无需重启。 */
 	tpsDisplayMode: TpsDisplayMode;
+	hiddenComposerMetrics?: ComposerMetricId[];
 	/**
 	 * **遗留字段**：输入框底栏「快捷消息」的条目曾存在这里。
 	 * 现已改为独立配置文件 userData/quick-messages.json（主进程 QuickMessageStore，读写都操作该文件），
@@ -1179,6 +1181,7 @@ export function createDefaultAppSettings(): AppSettings {
 		// 与 main SettingsStore 默认一致：忙碌时发送默认「插入当前回合」
 		busySendDelivery: "steer",
 		tpsDisplayMode: "streaming",
+		hiddenComposerMetrics: [],
 		// 遗留字段：快捷消息已改存独立配置文件 userData/quick-messages.json（见 useQuickMessages），
 		// 这里保留字段只为满足 AppSettings 类型，内容不再被读取。
 		quickMessages: [],
