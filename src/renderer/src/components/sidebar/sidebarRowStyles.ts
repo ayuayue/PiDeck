@@ -25,5 +25,8 @@ export const SESSION_ROW_SELECTED_CLASS = "active bg-bg-active text-foreground";
  *  标题用 conversation-body 上的 pr-7 让位（一个按钮宽），见 SessionTree 注释。 */
 export const ROW_MORE_ACTIONS_CLASS = "row-more-actions pointer-events-none absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity duration-fast group-hover/row:pointer-events-auto group-hover/row:opacity-100 group-focus-within/row:pointer-events-auto group-focus-within/row:opacity-100";
 
+/** 侧栏项目树图标动作：紧凑按钮提供统一的 hover 与按压反馈。 */
+export const SIDEBAR_ICON_ACTION_CLASS = "grid size-6 place-items-center rounded-md text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-foreground active:scale-90";
+
 /** 行容器：内容行占满 + 按钮浮层（button 不能嵌 button，且浮层不占位）。 */
 export const ROW_CONTAINER_CLASS = "group/row relative mt-0.5 flex min-h-8 items-center";

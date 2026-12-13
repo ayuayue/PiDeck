@@ -141,15 +141,23 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 				{hasActions ? (
 					<div className="mt-2 flex items-center justify-end gap-2">
 						{actions?.cancel ? (
-							<button type="button" onClick={() => runAction(actions.cancel?.onClick)} className="inline-flex h-7 items-center rounded-md border border-border-subtle bg-bg-muted px-2.5 text-xs font-medium text-text-secondary transition-colors hover:bg-bg-hover hover:text-text-primary">
+							<button
+								type="button"
+								onClick={() => runAction(actions.cancel?.onClick)}
+								className="inline-flex h-7 items-center rounded-md border border-border-subtle bg-bg-muted px-2.5 text-xs font-medium text-text-secondary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-text-primary active:scale-[0.98]"
+							>
 								{actions.cancel.label}
 							</button>
 						) : null}
 						{actions?.action ? (
-							<button type="button" onClick={() => runAction(actions.action?.onClick)} className="inline-flex h-7 items-center gap-1 rounded-md bg-primary pl-2.5 pr-2 text-xs font-medium text-primary-foreground transition-colors hover:opacity-90">
+							<button
+								type="button"
+								onClick={() => runAction(actions.action?.onClick)}
+								className="group/toast-action inline-flex h-7 items-center gap-1 rounded-md bg-primary pl-2.5 pr-2 text-xs font-medium text-primary-foreground transition-[opacity,transform] duration-fast ease-out-quint hover:opacity-90 active:scale-[0.98]"
+							>
 								{actions.action.label}
 								{/* 箭头强化「前往/跳转」语义，让长标题 toast 里的操作一眼可识别 */}
-								<ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+								<ArrowRight className="h-3.5 w-3.5 transition-transform duration-fast ease-out-quint group-hover/toast-action:translate-x-0.5" aria-hidden="true" />
 							</button>
 						) : null}
 					</div>
@@ -157,10 +165,22 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 			</div>
 
 			<div className="flex shrink-0 items-center gap-0.5">
-				<button type="button" onClick={handleCopy} aria-label={copied ? t("copy.success") : t("common.copy")} title={copied ? t("copy.success") : t("common.copy")} className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text-tertiary transition-colors hover:bg-bg-hover hover:text-text-primary">
-					{copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+				<button
+					type="button"
+					onClick={handleCopy}
+					aria-label={copied ? t("copy.success") : t("common.copy")}
+					title={copied ? t("copy.success") : t("common.copy")}
+					className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text-tertiary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-text-primary active:scale-95"
+				>
+					{copied ? <Check className="h-3.5 w-3.5 text-success animate-pideck-icon-pop" /> : <Copy className="h-3.5 w-3.5" />}
 				</button>
-				<button type="button" onClick={closeToast} aria-label={t("common.close")} title={t("common.close")} className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text-tertiary transition-colors hover:bg-bg-hover hover:text-text-primary">
+				<button
+					type="button"
+					onClick={closeToast}
+					aria-label={t("common.close")}
+					title={t("common.close")}
+					className="inline-flex h-6 w-6 items-center justify-center rounded-md text-text-tertiary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-text-primary active:scale-95"
+				>
 					<X className="h-3.5 w-3.5" />
 				</button>
 			</div>

@@ -50,6 +50,7 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 	const exitListeners = new Set();
 	let nextId = 0;
 	let closeCount = 0;
+	const closeCalls = [];
 	let clipboardOk = true;
 	let tree;
 	// 首次 render 的 target 就是「初始归属」：主进程按 owner 分桶，换 owner 后 ensure/list
@@ -116,7 +117,10 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 		ensure: (...args) => ensure(...args),
 		list: async (target) => (sameOwner(target, homeTarget) ? initialTabs : []),
 		create: (...args) => create(...args),
-		close: (...args) => close(...args),
+		close: (...args) => {
+			closeCalls.push(args[0]);
+			return close(...args);
+		},
 		input: async (...args) => {
 			inputs.push(args);
 			await input(...args);
@@ -178,7 +182,7 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 					return clipboardOk;
 				},
 			},
-			"lucide-react": { ChevronDown: "icon", ChevronUp: "icon", MoreHorizontal: "icon", Plus: "icon", X: "icon" },
+			"lucide-react": { ChevronDown: "icon", ChevronUp: "icon", Loader2: "loader", MoreHorizontal: "icon", Plus: "icon", RotateCcw: "icon", X: "icon" },
 			"../ui-shadcn/ConfirmDialog": { ConfirmDialog: "confirm" },
 			"../ui-shadcn/button": { Button: "button" },
 			"../ui-shadcn/popover": { Popover: "popover", PopoverContent: "popover-content", PopoverTrigger: "popover-trigger" },
@@ -343,6 +347,16 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 		setClose(fn) {
 			close = fn;
 		},
+		get closeCalls() {
+			return closeCalls;
+		},
+		findControl(predicate) {
+			return find(predicate);
+		},
+		reopenTab() {
+			const tab = find((node) => node.type === "span" && node.props.role === "button" && node.props.children?.[1] === "terminal.reopen");
+			tab.props.onClick({ stopPropagation() {} });
+		},
 		setCreate(fn) {
 			create = fn;
 		},
@@ -378,7 +392,8 @@ export function dockHarness(initialTabs = [tab("A"), tab("B")], settings = {}) {
 			container.props.children[1].props.onClick({ stopPropagation() {} });
 		},
 		addTab() {
-			find((node) => node.props.title === "terminal.new").props.onClick();
+			const button = find((node) => node.props.title === "terminal.new");
+			if (!button.props.disabled) button.props.onClick();
 		},
 		closeAll() {
 			find((node) => node.props.title === "terminal.closeAll").props.onClick();

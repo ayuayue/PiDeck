@@ -171,6 +171,32 @@ test("parseProviderModelsResponse: 荒唐容量不回传给配置页（实测有
 	assert.deepEqual(JSON.parse(JSON.stringify(models)), [{ id: "junk-ctx" }, { id: "junk-max", contextWindow: 1000000 }, { id: "max-over-ctx", contextWindow: 1000000 }]);
 });
 
+test("parseProviderModelsResponse: maps OpenAI completion and Google output token-limit fields", () => {
+	const openAiModels = parseProviderModelsResponse({ data: [{ id: "gpt-5.6", context_window: 272000, max_completion_tokens: 128000 }] });
+	assert.deepEqual(JSON.parse(JSON.stringify(openAiModels)), [{ id: "gpt-5.6", contextWindow: 272000, maxTokens: 128000 }]);
+	// 若优先字段超出已知 contextWindow，仍应继续尝试后续 OpenAI 字段，而非丢弃整个输出上限。
+	const openAiFallback = parseProviderModelsResponse({ data: [{ id: "gpt-5.6-fallback", context_window: 272000, max_output_tokens: 400000, max_completion_tokens: 128000 }] });
+	assert.deepEqual(JSON.parse(JSON.stringify(openAiFallback)), [{ id: "gpt-5.6-fallback", contextWindow: 272000, maxTokens: 128000 }]);
+
+	const googleModels = parseProviderModelsResponse(
+		{
+			models: [
+				{ name: "models/gemini-3.1-pro-preview", displayName: "Gemini 3.1 Pro Preview", inputTokenLimit: 1048576, outputTokenLimit: 65536 },
+				{ name: "models/gemini-latest-snake", input_token_limit: 2097152, output_token_limit: 131072 },
+				{ name: "models/gemini-latest-fallback", inputTokenLimit: 131072, outputTokenLimit: 262144, output_token_limit: 32768 },
+				{ name: "models/gemini-latest-camel", maxOutputTokens: 32768, contextWindow: 131072 },
+			],
+		},
+		"google-generative-ai",
+	);
+	assert.deepEqual(JSON.parse(JSON.stringify(googleModels)), [
+		{ id: "gemini-3.1-pro-preview", name: "Gemini 3.1 Pro Preview", contextWindow: 1048576, maxTokens: 65536 },
+		{ id: "gemini-latest-camel", name: "gemini-latest-camel", contextWindow: 131072, maxTokens: 32768 },
+		{ id: "gemini-latest-fallback", name: "gemini-latest-fallback", contextWindow: 131072, maxTokens: 32768 },
+		{ id: "gemini-latest-snake", name: "gemini-latest-snake", contextWindow: 2097152, maxTokens: 131072 },
+	]);
+});
+
 test("parseProviderModelsResponse: Gemini models/ 前缀与 inputTokenLimit", () => {
 	const models = parseProviderModelsResponse(
 		{

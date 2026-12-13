@@ -111,17 +111,17 @@ export function AutomationWorkspace(props: AutomationWorkspaceProps) {
 
 				{/* scroll-ok: nested —— 这个滚动窗里挂的是四个互斥 TabsContent（任务列表 / 编辑器 / 历史 / 设置），行由各自子组件渲染，本文件没有可交给 VirtualStack 的数组。 */}
 				<div className="min-h-0 flex-1 overflow-y-auto pr-1">
-					<TabsContent value="tasks" className="m-0 focus-visible:outline-none">
+					<TabsContent value="tasks" className="m-0 animate-pideck-surface-in focus-visible:outline-none">
 						<AutomationTaskList projectId={props.projectId} onEditTask={openEdit} onCreateTask={openCreate} />
 					</TabsContent>
-					<TabsContent value="editor" className="m-0 focus-visible:outline-none">
+					<TabsContent value="editor" className="m-0 animate-pideck-surface-in focus-visible:outline-none">
 						<AutomationTaskEditor key={editingTask?.id ?? "new"} task={editingTask} defaultProjectId={props.projectId} lockProject={Boolean(props.projectId)} onSave={returnToTasks} onCancel={returnToTasks} />
 					</TabsContent>
-					<TabsContent value="history" className="m-0 focus-visible:outline-none">
+					<TabsContent value="history" className="m-0 animate-pideck-surface-in focus-visible:outline-none">
 						<AutomationHistoryList projectId={props.projectId} onViewSession={props.onViewSession} />
 					</TabsContent>
 					{!props.projectId && (
-						<TabsContent value="settings" className="m-0 focus-visible:outline-none">
+						<TabsContent value="settings" className="m-0 animate-pideck-surface-in focus-visible:outline-none">
 							<AutomationSettingsTab />
 						</TabsContent>
 					)}

@@ -306,6 +306,57 @@ test("failed create reports the error without changing existing tabs", async () 
 	h.unmount();
 });
 
+test("create stays visibly busy and repeated create clicks are single-flight", async () => {
+	const h = dockHarness([tab("A")]);
+	await h.ready();
+	const creating = deferred();
+	let calls = 0;
+	h.setCreate(() => {
+		calls++;
+		return creating.promise;
+	});
+	h.addTab();
+	h.render();
+	const createButton = h.findControl((node) => node.props.title === "terminal.new");
+	assert.equal(createButton.props["aria-busy"], true);
+	assert.equal(createButton.props.disabled, true);
+	h.addTab();
+	assert.equal(calls, 1);
+	creating.resolve(tab("C"));
+	await h.settle();
+	assert.equal(h.findControl((node) => node.props.title === "terminal.new").props["aria-busy"], false);
+	h.unmount();
+});
+
+test("reopen keeps the exited tab on create failure and closes it only after success", async () => {
+	const h = dockHarness([{ ...tab("A"), exited: true }]);
+	await h.ready();
+	const creating = deferred();
+	let calls = 0;
+	h.setCreate(() => {
+		calls++;
+		return creating.promise;
+	});
+	h.reopenTab();
+	h.reopenTab();
+	h.render();
+	const reopen = h.findControl((node) => node.type === "span" && node.props.role === "button");
+	assert.equal(reopen.props["aria-busy"], true);
+	assert.equal(calls, 1);
+	assert.deepEqual(h.closeCalls, []);
+	creating.reject(new Error("spawn failed"));
+	await h.settle();
+	assert.deepEqual(h.ids, ["A"]);
+	assert.deepEqual(h.closeCalls, []);
+	assert.ok(h.notices.some(([message]) => message.includes("spawn failed")));
+	h.setCreate(async () => tab("C"));
+	h.reopenTab();
+	await h.settle();
+	assert.deepEqual(h.closeCalls, ["A"]);
+	assert.deepEqual(h.ids, ["C"]);
+	h.unmount();
+});
+
 test("partial close-all failure keeps failed tabs and reports it", async () => {
 	const h = dockHarness();
 	await h.ready();

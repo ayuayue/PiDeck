@@ -66,13 +66,13 @@ export function ComposerAttachmentBar(props: {
 	const hasPasteFiles = Boolean(props.pasteFiles?.length);
 	if (!hasImages && !hasPasteFiles) return null;
 	return (
-		<div className="image-preview-area w-full">
+		<div className="image-preview-area w-full animate-pideck-tree-in">
 			{props.images.map((image, index) => {
 				// 附件栏图片来自内存（内联 base64）；重发历史生图时是落盘引用，统一解析
 				const src = imageContentSrc(image);
 				if (!src) return null;
 				return (
-					<div key={index} className="image-preview-item">
+					<div key={index} className="image-preview-item animate-pideck-pop-in">
 						<img src={src} alt={t("app.imageAlt", { index: index + 1 })} onClick={() => props.onPreview(image)} style={{ cursor: "pointer" }} />
 						{/* 缩略图只有 64px：删除钮用 20px 圆点（size-5 + 12px 字形），
 						   size="icon" 的 size-9 会盖掉 legacy 宽度，必须在这里用 utility 收窄 */}
@@ -83,7 +83,7 @@ export function ComposerAttachmentBar(props: {
 				);
 			})}
 			{props.pasteFiles?.map((file, index) => (
-				<div key={file.id} className="paste-file-chip" title={file.path}>
+				<div key={file.id} className="paste-file-chip animate-pideck-pop-in" title={file.path}>
 					<FileText size={14} strokeWidth={2} className="shrink-0" aria-hidden="true" />
 					<span className="paste-file-chip-name">{file.fileName}</span>
 					<span className="paste-file-chip-size">{formatBytes(file.bytes)}</span>

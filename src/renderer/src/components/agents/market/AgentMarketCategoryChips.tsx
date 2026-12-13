@@ -40,7 +40,15 @@ interface AgentMarketCategoryChipProps {
 
 function AgentMarketCategoryChip({ label, active, onClick }: AgentMarketCategoryChipProps) {
 	return (
-		<button type="button" aria-pressed={active} onClick={onClick} className={cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs transition-colors", active ? "border-primary/40 bg-primary/10 font-medium text-primary" : "border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground")}>
+		<button
+			type="button"
+			aria-pressed={active}
+			onClick={onClick}
+			className={cn(
+				"inline-flex h-6 items-center rounded-full border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
+				active ? "border-primary/40 bg-primary/10 font-medium text-primary" : "border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+			)}
+		>
 			{label}
 		</button>
 	);
