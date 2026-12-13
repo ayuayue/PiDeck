@@ -11,8 +11,8 @@ const { resolveLiveInterimId } = loadTsCommonJs("src/renderer/src/components/ses
 const { AnswerOutput } = loadTsCommonJs("src/renderer/src/components/session/AnswerOutput.tsx", {
 	stubs: {
 		"../../atoms/session-atoms": {},
-		// 验证真实正文出口的清理/空值判定；Markdown 插件不是本次计数差异的来源。
-		"./MarkdownStream": { MarkdownStream: ({ text }) => createElement("p", null, text) },
+		// 验证真实正文出口的清理/空值与流式透传判定；Markdown 插件不是本单测关注点。
+		"./MarkdownStream": { MarkdownStream: ({ text, isStreaming }) => createElement("p", { "data-md-streaming": isStreaming ? "1" : "0" }, text) },
 	},
 });
 
@@ -82,4 +82,13 @@ test("不计数的空骨架仍可挂载实时正文", () => {
 	const [item] = displayMessages([interimMessage("live-a", "")]);
 	assert.equal(buildProcessSummary([item]).interimCount, 0);
 	assert.equal(resolveLiveInterimId({ sessionId: "session-a", lastInterimId: item.id, lastMessageText: item.message.text, liveTextActive: true, agentRunning: true, isStreaming: true, isLastAgentRun: true }), "live-a");
+});
+
+test("非 live 通道的流式中间回答（如 ACP pending）透传 isStreaming 到 MarkdownStream", () => {
+	const streamingHtml = renderToStaticMarkup(createElement(AnswerOutput, { mode: "settled", text: "正在流式回复", isStreaming: true, messageId: "acp-1", onOpenExternal: () => {} }));
+	assert.match(streamingHtml, /data-is-streaming="1"/);
+	assert.match(streamingHtml, /data-md-streaming="1"/);
+	const settledHtml = renderToStaticMarkup(createElement(AnswerOutput, { mode: "settled", text: "已完成回复", isStreaming: false, messageId: "acp-1", onOpenExternal: () => {} }));
+	assert.match(settledHtml, /data-is-streaming="0"/);
+	assert.match(settledHtml, /data-md-streaming="0"/);
 });
