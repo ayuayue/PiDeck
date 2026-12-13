@@ -161,7 +161,7 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 			// （40 连 --z-sticky:100 都不如，sticky 头部/抽屉里会被压在下面）；② 非 Radix 的
 			// createPortal 浮层不在 `[data-radix-popper-content-wrapper] *` 的 no-drag 规则内，
 			// 而本浮层贴的是消息区右上角＝窗口顶部 40px 拖拽热区，不显式退出热区就点不动。
-			className="fixed z-(--z-popover) flex max-w-[calc(100vw-24px)] shrink-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-popover shadow-md [-webkit-app-region:no-drag]"
+			className="fixed z-(--z-popover) flex max-w-[calc(100vw-24px)] shrink-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-popover shadow-[var(--shadow-popover)] animate-pideck-pop-in [-webkit-app-region:no-drag]"
 			style={positionStyle}
 			role="dialog"
 			aria-label={t("sessionFind.open")}
@@ -187,18 +187,18 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 					}}
 				/>
 				<span className="shrink-0 text-xs tabular-nums text-muted-foreground">{hasQuery ? t("sessionFind.count", { index: matches.length === 0 ? 0 : activeIndex + 1, total: Math.max(hitCount, matches.length) }) : ""}</span>
-				<Button variant="ghost" size="icon" className="shrink-0" style={{ width: 24, height: 24 }} title={t("sessionFind.prev")} aria-label={t("sessionFind.prev")} disabled={matches.length === 0} onClick={() => step(-1)}>
+				<Button variant="ghost" size="icon" className="shrink-0 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-90" style={{ width: 24, height: 24 }} title={t("sessionFind.prev")} aria-label={t("sessionFind.prev")} disabled={matches.length === 0} onClick={() => step(-1)}>
 					<ChevronUp size={14} aria-hidden="true" />
 				</Button>
-				<Button variant="ghost" size="icon" className="shrink-0" style={{ width: 24, height: 24 }} title={t("sessionFind.next")} aria-label={t("sessionFind.next")} disabled={matches.length === 0} onClick={() => step(1)}>
+				<Button variant="ghost" size="icon" className="shrink-0 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-90" style={{ width: 24, height: 24 }} title={t("sessionFind.next")} aria-label={t("sessionFind.next")} disabled={matches.length === 0} onClick={() => step(1)}>
 					<ChevronDown size={14} aria-hidden="true" />
 				</Button>
-				<Button variant="ghost" size="icon" className="shrink-0" style={{ width: 24, height: 24 }} title={t("sessionFind.close")} aria-label={t("sessionFind.close")} data-close-action="true" onClick={close}>
+				<Button variant="ghost" size="icon" className="shrink-0 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-90" style={{ width: 24, height: 24 }} title={t("sessionFind.close")} aria-label={t("sessionFind.close")} data-close-action="true" onClick={close}>
 					<X size={14} aria-hidden="true" />
 				</Button>
 			</div>
 			{hasQuery && (
-				<div ref={listRef} className="flex min-h-0 shrink-0 flex-col overflow-y-auto" style={{ maxHeight: FIND_LIST_MAX_HEIGHT }}>
+				<div ref={listRef} className="flex min-h-0 shrink-0 flex-col overflow-y-auto animate-pideck-tree-in" style={{ maxHeight: FIND_LIST_MAX_HEIGHT }}>
 					{matches.length === 0 ? (
 						<p className="shrink-0 px-3 py-2 text-xs text-muted-foreground">{isSearching ? t("sessionFind.searching") : unavailable ? t("sessionFind.unavailable") : t("sessionFind.noResults")}</p>
 					) : (
@@ -215,7 +215,12 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 							getKey={(match, index) => `${match.messageId}-${index}`}
 							renderItem={(match, index) => (
 								// key 不能只用 messageId：同一条消息的多个文本块各算一次命中，会撞 key
-								<button type="button" data-find-index={index} className={`flex w-full shrink-0 flex-col gap-0.5 border-b border-border/20 px-3 py-1.5 text-left text-xs hover:bg-accent/40${index === activeIndex ? " bg-accent/60" : ""}`} onClick={() => jumpTo(index)}>
+								<button
+									type="button"
+									data-find-index={index}
+									className={`flex w-full shrink-0 flex-col gap-0.5 border-b border-border/20 px-3 py-1.5 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-accent/40 active:opacity-80${index === activeIndex ? " bg-accent/60" : ""}`}
+									onClick={() => jumpTo(index)}
+								>
 									<span className="flex items-center gap-1.5 text-micro text-muted-foreground">
 										<span className="shrink-0">{match.role === "user" ? t("sessionFind.roleUser") : t("sessionFind.roleAssistant")}</span>
 										{/* 时间是用户定位「哪一轮」的线索；条目 id 是内部标识，露出来只是噪音 */}

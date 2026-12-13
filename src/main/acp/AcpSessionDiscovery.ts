@@ -51,9 +51,7 @@ export function acpSessionNamespace(tool: AcpToolConfig): string {
 		return customHome ? isolated : "codebuddy";
 	}
 	// Extra arguments or wrappers may redirect storage; only default invocations share import identities.
-	const adapter = command === "npx" && tool.args.length === 2 && tool.args[0] === "-y" && /^@agentclientprotocol\/(?:codex-acp|claude-agent-acp)(?:@[^\s]+)?$/.test(tool.args[1])
-		? tool.args[1].split("/")[1].split("@")[0]
-		: tool.args.length === 0 ? command : undefined;
+	const adapter = command === "npx" && tool.args.length === 2 && tool.args[0] === "-y" && /^@agentclientprotocol\/(?:codex-acp|claude-agent-acp)(?:@[^\s]+)?$/.test(tool.args[1]) ? tool.args[1].split("/")[1].split("@")[0] : tool.args.length === 0 ? command : undefined;
 	if (adapter === "codex-acp" && !process.env.CODEX_HOME) return "codex";
 	if (adapter === "claude-agent-acp" && !process.env.CLAUDE_CONFIG_DIR) return "claude";
 	return isolated;
@@ -67,7 +65,11 @@ export function selectAcpDiscoveryTools(tools: readonly AcpToolConfig[]): AcpToo
 }
 
 export function isAcpCwdInsideProject(projectPath: string, cwd: string): boolean {
-	const normalizeVerbatim = (path: string) => path.replace(/\\/g, "/").replace(/^\/\/\?\/UNC\//i, "//").replace(/^\/\/\?\/(?=[a-z]:\/)/i, "");
+	const normalizeVerbatim = (path: string) =>
+		path
+			.replace(/\\/g, "/")
+			.replace(/^\/\/\?\/UNC\//i, "//")
+			.replace(/^\/\/\?\/(?=[a-z]:\/)/i, "");
 	if (WINDOWS_ABSOLUTE.test(projectPath)) {
 		projectPath = normalizeVerbatim(projectPath);
 		cwd = normalizeVerbatim(cwd);
@@ -141,7 +143,11 @@ export class AcpSessionDiscovery {
 					try {
 						const headers = await listCodexSessionHeaders(join(homedir(), ".codex", "sessions"), (cwd) => isAcpCwdInsideProject(projectPath, cwd), abort.signal);
 						abort.signal.throwIfAborted();
-						if (headers.length && enabled(tool.id)) await onBatch(headers.map((header) => ({ ...header, namespace: "codex", toolId: tool.id })), namespaces);
+						if (headers.length && enabled(tool.id))
+							await onBatch(
+								headers.map((header) => ({ ...header, namespace: "codex", toolId: tool.id })),
+								namespaces,
+							);
 					} catch {
 						if (!this.stopped) this.deps.logger?.warn("acp", "Native Codex metadata discovery failed; continuing CLI listing", { toolId: tool.id });
 					} finally {

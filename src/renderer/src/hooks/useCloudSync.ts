@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAtom } from "jotai";
 import { desktopApi } from "../desktopApi";
 import { cloudSyncStateAtom, cloudSyncTreeAtom } from "../atoms/cloudSyncAtoms";
-import type { CloudSyncImportInput, CloudSyncProviderConfigInput, CloudSyncSelectionTree, CloudSyncSelectionUpdate } from "../../../shared/types";
+import type { CloudSyncImportInput, CloudSyncProviderConfigInput, CloudSyncSelectionUpdate } from "../../../shared/types";
 
 /**
  * 云同步状态/操作 Hook（渲染层唯一入口）。
@@ -11,7 +11,7 @@ import type { CloudSyncImportInput, CloudSyncProviderConfigInput, CloudSyncSelec
 export function useCloudSync() {
 	const [state, setState] = useAtom(cloudSyncStateAtom);
 	const [tree, setTree] = useAtom(cloudSyncTreeAtom);
-	const [busy, setBusy] = useState(false);
+	const [actionBusy, setActionBusy] = useState<ReadonlySet<string>>(new Set());
 	const [error, setError] = useState<string | null>(null);
 
 	useEffect(() => {
@@ -34,28 +34,38 @@ export function useCloudSync() {
 		};
 	}, [setState]);
 
-	const run = useCallback(async <T>(action: () => Promise<T>): Promise<T | undefined> => {
-		setBusy(true);
+	const pendingCounts = useRef(new Map<string, number>());
+	const run = useCallback(async <T>(action: () => Promise<T>, key?: string, rethrow = false): Promise<T | undefined> => {
+		if (key) {
+			pendingCounts.current.set(key, (pendingCounts.current.get(key) ?? 0) + 1);
+			setActionBusy(new Set(pendingCounts.current.keys()));
+		}
 		setError(null);
 		try {
 			return await action();
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : String(caught));
+			if (rethrow) throw caught;
 			return undefined;
 		} finally {
-			setBusy(false);
+			if (key) {
+				const count = (pendingCounts.current.get(key) ?? 1) - 1;
+				if (count > 0) pendingCounts.current.set(key, count);
+				else pendingCounts.current.delete(key);
+				setActionBusy(new Set(pendingCounts.current.keys()));
+			}
 		}
 	}, []);
 
 	const scan = useCallback(async () => {
-		const next = await run(() => desktopApi.cloudSync.scan());
+		const next = await run(() => desktopApi.cloudSync.scan(), "scan");
 		if (next) setTree(next);
 		return next;
 	}, [run, setTree]);
 
 	const updateSelection = useCallback(
 		async (update: CloudSyncSelectionUpdate) => {
-			const next = await run(() => desktopApi.cloudSync.updateSelection(update));
+			const next = await run(() => desktopApi.cloudSync.updateSelection(update), "selection");
 			if (next) setTree(next);
 			return next;
 		},
@@ -65,26 +75,27 @@ export function useCloudSync() {
 	return {
 		state,
 		tree,
-		busy,
+		actionBusy,
 		error,
 		setupMasterKey: (password: string) => run(() => desktopApi.cloudSync.setupMasterKey(password)),
 		unlock: (password: string) => run(() => desktopApi.cloudSync.unlock(password)),
 		lock: () => run(() => desktopApi.cloudSync.lock()),
 		changePassword: (oldPassword: string, newPassword: string) => run(() => desktopApi.cloudSync.changePassword(oldPassword, newPassword)),
-		configureProvider: (input: CloudSyncProviderConfigInput) => run(() => desktopApi.cloudSync.configureProvider(input)),
-		disconnectProvider: (provider: string) => run(() => desktopApi.cloudSync.disconnectProvider(provider)),
-		connect: (provider: string) => run(() => desktopApi.cloudSync.connect(provider)),
+		// 仅卡片显式选择抛错；其他消费者继续得到原有的 undefined 失败结果，disconnect 成功仍为 void。
+		configureProvider: (input: CloudSyncProviderConfigInput, options?: { throwOnError?: boolean }) => run(() => desktopApi.cloudSync.configureProvider(input), `provider:${input.provider}:primary`, options?.throwOnError),
+		disconnectProvider: (provider: string, options?: { throwOnError?: boolean }) => run(() => desktopApi.cloudSync.disconnectProvider(provider), `provider:${provider}:disconnect`, options?.throwOnError),
+		connect: (provider: string, options?: { throwOnError?: boolean }) => run(() => desktopApi.cloudSync.connect(provider), `provider:${provider}:reconnect`, options?.throwOnError),
 		githubDeviceStart: (clientId: string) => run(() => desktopApi.cloudSync.githubDeviceStart(clientId)),
 		githubDevicePoll: () => run(() => desktopApi.cloudSync.githubDevicePoll()),
 		scan,
 		updateSelection,
-		syncNow: (allowShrink?: boolean) => run(() => desktopApi.cloudSync.syncNow({ allowShrink })),
-		resolveConflicts: (resolutions: Array<{ id: string; choice: "local" | "remote" }>) => run(() => desktopApi.cloudSync.resolveConflicts(resolutions)),
-		restoreExtensions: () => run(() => desktopApi.cloudSync.restoreExtensions()),
+		syncNow: (allowShrink?: boolean) => run(() => desktopApi.cloudSync.syncNow({ allowShrink }), "syncNow"),
+		resolveConflicts: (resolutions: Array<{ id: string; choice: "local" | "remote" }>) => run(() => desktopApi.cloudSync.resolveConflicts(resolutions), "resolveConflicts"),
+		restoreExtensions: () => run(() => desktopApi.cloudSync.restoreExtensions(), "restoreExtensions"),
 		setAutoSync: (enabled: boolean, intervalMinutes?: number) => run(() => desktopApi.cloudSync.setAutoSync(enabled, intervalMinutes)),
 		setStrategy: (strategy: string) => run(() => desktopApi.cloudSync.setStrategy(strategy)),
-		exportBackup: (options?: { outputPath?: string; title?: string }) => run(() => desktopApi.cloudSync.exportBackup(options)),
-		importBackup: (input: CloudSyncImportInput) => run(() => desktopApi.cloudSync.importBackup(input)),
+		exportBackup: (options?: { outputPath?: string; title?: string }) => run(() => desktopApi.cloudSync.exportBackup(options), "exportBackup"),
+		importBackup: (input: CloudSyncImportInput) => run(() => desktopApi.cloudSync.importBackup(input), "importBackup"),
 		oneDriveStart: (clientId: string) => run(() => desktopApi.cloudSync.oneDriveStart(clientId)),
 		oneDrivePoll: () => run(() => desktopApi.cloudSync.oneDrivePoll()),
 		googleStart: (clientId: string, clientSecret?: string) => run(() => desktopApi.cloudSync.googleStart(clientId, clientSecret)),

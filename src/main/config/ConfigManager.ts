@@ -6,17 +6,17 @@ import { homedir } from "node:os";
 import type { ConfigFileDiagnostic, ConfigFileReadResult } from "../../shared/types";
 import type { McpConfigFile, McpConfigSnapshot, McpProbeResult, McpServerDefinition } from "../../shared/types/mcp";
 import { loadMcpConfigSnapshot, mcpDocsUrl, probeMcpServer, saveMcpConfigFile, validateMcpConfigFile } from "./mcpConfig";
-import { ensureOpenAiVersionPath, needsSessionBaseUrlVersionHint, suggestNormalizedBaseUrl } from "./baseUrlPath";
-import { mainProcessT, type MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
+import { ensureOpenAiVersionPath } from "./baseUrlPath";
+import { mainProcessT } from "../../shared/i18n/mainProcessCopy";
 import type { FetchedModel } from "../../shared/types/fetchedModel";
 import type { ProviderUsageResult, UsageProbeBackend, UsageProbeRecognition, UsageProbeSettingsResult, UsageProbeStatesResult, UsageProbeTestInput } from "../../shared/types/providerUsage";
 import { parseProviderModelsResponse } from "./parseProviderModels";
+import { fetchProviderModelListing } from "./providerModelPagination";
 import { isSafeProviderName } from "./providerMigration";
 import { stripBom, writePiConfigFile } from "./piConfigFileStore";
 import { mergeSettingsFormPayload } from "./settingsFormPayload";
 import { ensureTokendanceAttribution } from "./tokendanceAttribution";
 import { getAppLogger } from "../logging/sharedLogger";
-import { modelHttpRequest } from "../modelHttp/request";
 import { getPiAiCatalogIndex, lookupPiAiCatalogProviderApi } from "../pi/piAiBuiltinCatalog";
 import type { ConfigProxyTarget } from "../sessions/sessionProxyPolicy";
 import type { WslEnvironment } from "../wsl/WslPaths";
@@ -33,51 +33,16 @@ const PI_AGENT_DIR = join(homedir(), ".pi", "agent");
 // Provider 用量/连接探测面对的是第三方网关，首包可能慢于普通模型；放宽超时避免误判。
 const PROVIDER_TEST_TIMEOUT_MS = 45_000;
 
-// 模型列表请求超时：网络不通时避免长时间卡住。
-const MODEL_LIST_TIMEOUT_MS = 10_000;
-// 模型列表响应体上界：正常 listing 远小于此值，超限按异常响应处理而不是整段进内存。
-const MODEL_LIST_MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
 // 用量查询默认超时（10 秒；可被 per-provider 配置覆盖）。
 const USAGE_PROBE_DEFAULT_TIMEOUT_MS = 10_000;
 
 // 模型 id 长度上限：过长 id 往往是误填，且可能撑爆某些网关/日志。
 const MODEL_ID_MAX_LENGTH = 256;
 
-/**
- * 没有通用「列举模型/部署」端点的协议：它们的模型清单只能从各自控制台或文档手填。
- *
- * 为什么必须显式拦：这些协议在 pi 里是合法的聊天协议（所以能出现在 API 类型下拉），
- * 但它们的 baseUrl 不是 OpenAI 兼容根（如 Bedrock 是 bedrock-runtime.<region>.amazonaws.com）。
- * 若继续用 openai-completions 的形状发 /v1/models，用户看到的是 404 / TLS 类的误导性
- * 报错，而正确动作是「手填模型 ID」。
- */
-const NO_MODEL_LIST_APIS = new Set(["azure-openai-responses", "google-vertex", "google-interactions", "bedrock-converse-stream", "pi-messages"]);
-
 /** 判断字符串是否含控制字符（换行/tab 等），防止配置被注入换行破坏 JSON 语义。 */
 function hasControlChar(value: string): boolean {
 	// eslint-disable-next-line no-control-regex
 	return /[\x00-\x1f\x7f]/.test(value);
-}
-
-/**
- * 网络层失败文本 → 可操作提示。
- *
- * 为什么要按错误码分类，而不是统一报「获取模型失败」：
- *  - `ERR_SSL_*` / `ERR_CERT_*` 说明链路被中间设备（防火墙 / 代理 / 运营商）改动过，
- *    直连必然失败但**开代理能通**——实测 anyrouter.top 在国内直连就报
- *    ERR_SSL_VERSION_OR_CIPHER_MISMATCH，经代理正常。
- *  - `ERR_CONNECTION_*` / `ENOTFOUND` 是压根连不上，提示检查网络与代理开关。
- * 这两类都不是「配置写错」，笼统文案会把用户引到改 baseUrl / API Key 的错方向。
- * 没有命中已知模式时返回 undefined，由调用方用默认文案兜底。
- */
-function describeNetworkFailure(detail: string, translate: (key: MainProcessTranslationKey) => string): string | undefined {
-	if (/ERR_SSL|ERR_CERT|SSL_ERROR/i.test(detail)) {
-		return translate("mainConfig.fetchTlsBlocked");
-	}
-	if (/ERR_CONNECTION_TIMED_OUT|ERR_TIMED_OUT|ETIMEDOUT|ERR_CONNECTION_REFUSED|ERR_CONNECTION_RESET|ENOTFOUND|EAI_AGAIN|ERR_NAME_NOT_RESOLVED/i.test(detail)) {
-		return translate("mainConfig.fetchUnreachable");
-	}
-	return undefined;
 }
 
 /**
@@ -488,118 +453,16 @@ export class ConfigManager {
 		/** 建议写入配置的 baseUrl（含 /v1 等）；UI 可自动改写 */
 		suggestedBaseUrl?: string;
 	}> {
-		// 没有通用模型列表接口的协议：Azure 部署列表只能从门户复制，Bedrock / Vertex /
-		// Pi Messages 都没有公开的「列举全部部署/模型」端点。这里直接给出可操作提示，
-		// 不用 openai-completions 的形状去试探：那会把请求打到错误路径并掩盖真实原因。
-		const requestedApi = typeof apiType === "string" ? apiType.trim() : "";
-		if (NO_MODEL_LIST_APIS.has(requestedApi)) {
-			return {
-				success: false,
-				error: this.translate("mainConfig.fetchModelsUnsupportedApi", { api: requestedApi }),
-				debugDetails: `api "${requestedApi}" has no generic model listing endpoint`,
-			};
-		}
-		const requests = this.buildModelsRequest(baseUrl, apiKey, apiType, headers);
-		let lastError: string | undefined;
-		let lastDebugDetails: string | undefined;
-		let lastRequestUrl: string | undefined;
-
-		for (const request of requests) {
-			lastRequestUrl = this.redactSecret(request.url, apiKey);
-			// 桌面端配置检测属于 Electron 主进程自身请求：走 net（Chromium 网络栈）才会跟随
-			// defaultSession 的代理配置。显式选择了代理时由 proxyTarget 走独立 session，
-			// 避免动全局代理开关（见 src/main/modelHttp/request.ts）。
-			const result = await modelHttpRequest(request.url, {
-				method: request.method ?? "GET",
-				headers: request.headers,
-				timeoutMs: MODEL_LIST_TIMEOUT_MS,
-				maxBytes: MODEL_LIST_MAX_RESPONSE_BYTES,
-				...(proxyTarget ? { proxyTarget } : {}),
-			});
-			if ("error" in result) {
-				if (result.error === "timeout") {
-					lastError = this.translate("mainConfig.fetchTimeout");
-					continue;
-				}
-				// 网络层异常需分类提示：这些站点常见失败形态是 TLS 被中间设备干扰
-				// （ERR_SSL_VERSION_OR_CIPHER_MISMATCH）或连不上（ERR_CONNECTION_TIMED_OUT /
-				// ENOTFOUND），分类后给出「开代理 / 换域名」的可操作文案。
-				// 注意：原始异常文本只进日志，**不得**回传渲染层——异常 message 可能裹挟
-				// 请求 URL（Gemini 的 key 在 query 上）或网关回显的正文，返回值会跨 IPC
-				// 序列化到渲染进程；可操作指引已由下面的专用文案承载，无需原始文本。
-				const detail = result.detail ?? "";
-				void getAppLogger()?.error("config", "Provider model list request failed", { error: detail });
-				lastError = describeNetworkFailure(detail, (key) => this.translate(key)) ?? this.translate("mainConfig.fetchModelsFailed");
-				continue;
-			}
-			if (result.status < 200 || result.status >= 300) {
-				lastDebugDetails = `HTTP ${result.status}: ${result.statusText}`;
-				void getAppLogger()?.warn("config", "Provider model list request failed", { status: result.status, requestUrl: lastRequestUrl });
-				lastError = this.translate("mainConfig.fetchModelsFailed");
-				continue;
-			}
-
-			// WAF / 反爬拦截：网关（如 Cloudflare / 阿里云 WAF）会返回 HTTP 200，
-			// 但正文是 JS 挑战页 HTML 而非 JSON。若不识别，`JSON.parse` 报出的是
-			// `Unexpected token '<'` 这类无关堆栈，用户只会看到笼统的「获取失败」。
-			// 这里先看 content-type，再拿正文做判定，给出可操作的提示：
-			// 切换代理 / 配置能过白名单的 User-Agent（如 claude-cli/...）。
-			const contentType = result.header("content-type") ?? "";
-			if (/text\/html/i.test(contentType)) {
-				lastDebugDetails = `HTTP ${result.status} text/html (WAF/anti-bot page)`;
-				void getAppLogger()?.warn("config", "Provider returned an HTML page instead of JSON", { requestUrl: lastRequestUrl, contentType });
-				lastError = this.translate("mainConfig.fetchBlockedByHtml");
-				continue;
-			}
-
-			// 正文超过上界：截断的 JSON 无法解析，按异常响应处理（不去猜是不是被拦截）。
-			if (result.truncated) {
-				lastDebugDetails = `HTTP ${result.status} body exceeds ${MODEL_LIST_MAX_RESPONSE_BYTES} bytes`;
-				void getAppLogger()?.warn("config", "Provider model list response exceeds cap", { requestUrl: lastRequestUrl });
-				lastError = this.translate("mainConfig.fetchModelsFailed");
-				continue;
-			}
-
-			let body: Record<string, unknown>;
-			try {
-				body = JSON.parse(result.raw) as Record<string, unknown>;
-			} catch {
-				// content-type 撒谎（声称 JSON 实则 HTML）或返回截断/非 JSON 正文：
-				// 同样归入「被拦截」而非笼统失败，引导用户排查网络出口与 UA。
-				lastDebugDetails = `HTTP ${result.status} non-JSON body`;
-				lastError = this.translate("mainConfig.fetchBlockedByHtml");
-				continue;
-			}
-			// listing 有容量就用；缺的再按 pi-ai 内置目录精确匹配，仍缺则空着
-			const models = this.parseModelsResponse(body, apiType);
-
-			if (models.length === 0) {
-				lastError = this.translate("mainConfig.emptyModelList");
-				continue;
-			}
-
-			// 成功路径若依赖检测侧自动补 /v1，而用户配置仍是根路径，
-			// 会话侧会原样用 baseUrl → 返回建议 baseUrl 供 UI 自动改写。
-			// apiType 必须传：Anthropic 系探测走 /v1/models 但会话侧 SDK 自拼 /v1/messages，
-			// 这种协议补版本段反而会让会话 404（issue #337）。
-			const sessionBaseUrlNeedsVersion = needsSessionBaseUrlVersionHint(baseUrl, request.url, apiType);
-			const suggestedBaseUrl = suggestNormalizedBaseUrl(baseUrl, request.url, apiType) ?? undefined;
-			return {
-				success: true,
-				models,
-				requestUrl: lastRequestUrl,
-				sessionBaseUrlNeedsVersion,
-				suggestedBaseUrl,
-			};
-		}
-
-		return {
-			success: false,
-			error: lastError ?? this.translate("mainConfig.fetchModelsFailed"),
-			...(lastDebugDetails ? { debugDetails: lastDebugDetails } : {}),
-			requestUrl: lastRequestUrl,
-			sessionBaseUrlNeedsVersion: needsSessionBaseUrlVersionHint(baseUrl, lastRequestUrl, apiType),
-		};
+		return fetchProviderModelListing({
+			baseUrl,
+			apiType,
+			normalizedApi: this.normalizeApiType(apiType),
+			proxyTarget,
+			buildRequests: () => this.buildModelsRequest(baseUrl, apiKey, apiType, headers),
+			parseModels: (body) => this.parseModelsResponse(body, apiType),
+			redactUrl: (url) => this.redactSecret(url, apiKey),
+			translate: (key, params) => this.translate(key, params),
+		});
 	}
 
 	// ── 快速测试连接 ─────────────────────────────────────
@@ -621,12 +484,11 @@ export class ConfigManager {
 	 * | Anthropic Messages | /v1/models | /models |
 	 * | Google Gemini | /v1beta/models | - |
 	 * | Mistral Conversations | /v1/models | /models |
-	 * | Azure / Vertex / Bedrock / Pi Messages / google-interactions（1.9.0 Google AI Ultra，只有 `/interactions:*`）| 无（调用方已提前拦截，见 NO_MODEL_LIST_APIS）| - |
+	 * | Azure / Vertex / Bedrock / Pi Messages / google-interactions（1.9.0 Google AI Ultra，只有 `/interactions:*`）| 无（调用方已提前拦截，见 providerModelPagination.ts）| - |
 	 *
 	 * OpenAI 生态（Chat Completions / Responses / Codex / Mistral）统一通过
 	 * GET /v1/models 获取模型列表。
-	 * 虽然 Anthropic 官方未公开 models 端点，但大部分兼容 Anthropic 协议的
-	 * 第三方网关同样支持 /v1/models。优先尝试 /v1/models，再回退到 /models。
+	 * Anthropic 官方提供 /v1/models；兼容第三方网关时再回退到 /models。
 	 * Google Gemini 使用独立的 /v1beta/models。
 	 */
 	private buildModelsRequest(baseUrl: string, apiKey: string, apiType?: string, requestHeaders?: Record<string, string>): TestRequest[] {
@@ -686,7 +548,7 @@ export class ConfigManager {
 				];
 	}
 
-	private parseModelsResponse(body: Record<string, unknown>, apiType?: string): FetchedModel[] {
+	private parseModelsResponse(body: unknown, apiType?: string): FetchedModel[] {
 		const listing = parseProviderModelsResponse(body, this.normalizeApiType(apiType));
 		// 只返回 endpoint 实报字段，不做 bundled catalog 预填：
 		// 预填会让「拉取后新增」与「手动新增」走两套模板优先级，且用户手改字段难以区分来源。
@@ -843,7 +705,8 @@ export class ConfigManager {
 
 	private redactSecret(value: string, apiKey: string) {
 		if (!apiKey) return value;
-		return value.split(apiKey).join("***");
+		const formEncodedKey = new URLSearchParams({ key: apiKey }).toString().slice(4);
+		return value.split(apiKey).join("***").split(encodeURIComponent(apiKey)).join("***").split(formEncodedKey).join("***");
 	}
 
 	// ── 导出 / 导入 ───────────────────────────────────────

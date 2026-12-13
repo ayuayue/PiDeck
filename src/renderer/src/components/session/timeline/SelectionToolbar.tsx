@@ -107,24 +107,24 @@ export function SelectionToolbar(props: { quote: TimelineSelectionQuote | null; 
 			// 避免先收起导致随后的 click 拿不到 quote。改名前先同步两处。
 			data-quote-toolbar="true"
 			// 紧凑工具条（Codex 同款形态）：悬浮卡片 + 毛玻璃，hover 微亮；两个动作共用一个 pill。
-			className="fixed z-[80] inline-flex h-7 items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-panel/90 p-0.5 text-caption font-medium text-text-primary shadow-[var(--shadow-popover)] backdrop-blur-md"
+			className="fixed z-[80] inline-flex h-7 items-center gap-0.5 rounded-lg border border-border-subtle bg-bg-panel/90 p-0.5 text-caption font-medium text-text-primary shadow-[var(--shadow-popover)] backdrop-blur-md animate-pideck-pop-in"
 			style={{ top: position.top, left: position.left }}
 			onClick={(event) => {
 				// 兜底：点在容器留白/按钮间隙时仍执行「引用并提问」；按钮自身点击由按钮处理，不重复。
 				if (event.target === event.currentTarget) handleInsert();
 			}}
 		>
-			<button type="button" data-quote-action="quote" onClick={handleInsert} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-colors duration-fast hover:bg-bg-hover">
+			<button type="button" data-quote-action="quote" onClick={handleInsert} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">
 				<Quote size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
 				<span className="whitespace-nowrap">{t("app.quoteAddToPrompt")}</span>
 			</button>
 			<span className="h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" />
-			<button type="button" data-quote-action="translate" onClick={handleTranslate} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-colors duration-fast hover:bg-bg-hover">
+			<button type="button" data-quote-action="translate" onClick={handleTranslate} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">
 				<Languages size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
 				<span className="whitespace-nowrap">{t("selectionTool.translate")}</span>
 			</button>
 			<span className="h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" />
-			<button type="button" data-quote-action="favorite" onClick={handleFavorite} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-colors duration-fast hover:bg-bg-hover">
+			<button type="button" data-quote-action="favorite" onClick={handleFavorite} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">
 				<Star size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
 				<span className="whitespace-nowrap">{t("favorites.saveSelection")}</span>
 			</button>

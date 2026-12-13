@@ -28,6 +28,7 @@
 
 import { join } from "node:path";
 import { stat } from "node:fs/promises";
+import { setTimeout } from "node:timers";
 import type { AvailableModel, ModelListFailReason, ModelListReport } from "../../shared/types";
 import { modelFromPiConfigEntry } from "./modelConfigEntry";
 import type { PiLocator } from "./PiLocator";
@@ -67,16 +68,10 @@ export type ModelListConfigDiagnostic = {
 	column?: number;
 };
 
-/** 全局缓存：模型列表（null = 未加载/已失效） */
+/** 缓存与在途操作共享代数；旧操作只能结算自己的调用，不能发布或清掉新操作。 */
 let cachedListModels: AvailableModel[] | null = null;
-/** 在途请求去重：并发调用只 fork 一次 */
-let cachedListModelsPending: Promise<AvailableModel[]> | null = null;
-/**
- * 配置变更标记：invalidate 后在途请求的结果不得写缓存（其数据对应失效前的配置），
- * 否则保存 models.json 时若存在旧的在途 fork，旧结果会覆盖新缓存——
- * 表现为「新模型添加后下拉列表有时候没有」。refreshModelList 重取时复位。
- */
-let configInvalidated = false;
+let modelListGeneration = 0;
+let cachedListModelsPending: { generation: number; promise: Promise<ModelListResolveDetail>; models: Promise<AvailableModel[]> } | null = null;
 
 /** pi --list-models 第一档参数：带扩展（默认发现扩展，含扩展贡献的模型）。
  * 与 CLI 默认行为一致；不使用 --no-extensions，让 pi.registerProvider 类插件
@@ -443,72 +438,46 @@ async function resolveModelsDetailed(piLocator: PiLocator, settingsStore: Settin
 	};
 }
 
-async function resolveModels(piLocator: PiLocator, settingsStore: SettingsStore, configSource?: ModelListConfigSource): Promise<AvailableModel[]> {
-	return (await resolveModelsDetailed(piLocator, settingsStore, configSource)).models;
+/** fetch / refresh / report 共用一份详细请求，保留 fallback 与诊断；强刷等待前驱后重取。 */
+function requestModelList(piLocator: PiLocator, settingsStore: SettingsStore, configSource?: ModelListConfigSource, force = false, options?: ResolveModelsOptions) {
+	if (!force && cachedListModelsPending?.generation === modelListGeneration) return cachedListModelsPending;
+	const previous = force ? cachedListModelsPending?.promise : undefined;
+	if (force) {
+		cachedListModels = null;
+		modelListGeneration++;
+	}
+	const generation = modelListGeneration;
+	const resolve = () => resolveModelsDetailed(piLocator, settingsStore, configSource, options);
+	const promise = (previous ? previous.catch(() => undefined).then(resolve) : resolve())
+		.then((detail) => {
+			if (detail.models.length > 0 && generation === modelListGeneration) cachedListModels = detail.models;
+			return detail;
+		})
+		.finally(() => {
+			if (cachedListModelsPending === request) cachedListModelsPending = null;
+		});
+	const request = { generation, promise, models: promise.then((detail) => detail.models) };
+	// detailed 消费者未订阅 models 投影时，也不能留下无处理的拒绝。
+	void request.models.catch(() => undefined);
+	cachedListModelsPending = request;
+	return request;
 }
 
-/**
- * 获取模型列表（读缓存；无缓存时 fork 一次）。
- * 关键：空结果不写缓存——启动早期 pi 可能尚未就绪导致 fork 返回空，
- * 若把空数组缓存下来会永久显示「没有匹配的模型」。
- * 首次 fork 返回空时自动重试一次（间隔 500ms），覆盖 pi 冷启动慢的场景。
- * 返回的数组由调用方消费，不应修改。
- */
+/** 获取模型列表（读缓存；在途的 fetch / refresh / report 统一去重）。空结果不缓存。 */
 export function fetchModelList(piLocator: PiLocator, settingsStore: SettingsStore, configSource?: ModelListConfigSource): Promise<AvailableModel[]> {
 	if (cachedListModels) return Promise.resolve(cachedListModels);
-	if (cachedListModelsPending) return cachedListModelsPending;
-
-	cachedListModelsPending = resolveModels(piLocator, settingsStore, configSource)
-		.then((models) => {
-			if (models.length > 0 && !configInvalidated) cachedListModels = models;
-			return models;
-		})
-		.finally(() => {
-			cachedListModelsPending = null;
-		});
-	return cachedListModelsPending;
+	return requestModelList(piLocator, settingsStore, configSource).models;
 }
 
-/**
- * 强制刷新模型列表（绕过缓存）：配置变更 / 启动 Agent 时调用。
- * 若存在在途请求（可能对应保存前的旧配置），不直接复用其结果——
- * 链式等它结束后重新 fork，保证返回的是新配置的列表。
- */
+/** 强制重取：按调用顺序等待当前请求，然后读取最新配置；每个强刷都作为新的缓存世代。 */
 export function refreshModelList(piLocator: PiLocator, settingsStore: SettingsStore, configSource?: ModelListConfigSource): Promise<AvailableModel[]> {
-	const pending = cachedListModelsPending;
-	if (pending) {
-		cachedListModelsPending = pending
-			.catch(() => undefined)
-			.then(() => {
-				configInvalidated = false;
-				return resolveModels(piLocator, settingsStore, configSource);
-			})
-			.then((models) => {
-				if (models.length > 0 && !configInvalidated) cachedListModels = models;
-				return models;
-			})
-			.finally(() => {
-				cachedListModelsPending = null;
-			});
-		return cachedListModelsPending;
-	}
-	configInvalidated = false;
-	cachedListModelsPending = resolveModels(piLocator, settingsStore, configSource)
-		.then((models) => {
-			if (models.length > 0 && !configInvalidated) cachedListModels = models;
-			return models;
-		})
-		.finally(() => {
-			cachedListModelsPending = null;
-		});
-	return cachedListModelsPending;
+	return requestModelList(piLocator, settingsStore, configSource, true).models;
 }
 
-/** 清空模型列表缓存（配置变更后调用；后续 fetch 会重新 fork）。 */
+/** 清空模型列表缓存；递增代数使在途旧结果失去缓存发布权，后续 fetch 独立重取。 */
 export function invalidateModelListCache(): void {
 	cachedListModels = null;
-	// 在途请求让其自然完成；其结果不得写缓存（对应失效前配置），由 refreshModelList 重取。
-	configInvalidated = true;
+	modelListGeneration++;
 }
 
 /** 获取当前缓存的模型列表（不触发新的 fork）。 */
@@ -594,25 +563,8 @@ export async function resolveModelListReport(piLocator: PiLocator, settingsStore
 			at: now,
 		};
 	}
-	// 已有在途请求（启动预取等）：先等它；结果非空就复用，避免重复 fork。
-	if (!force && cachedListModelsPending) {
-		const models = await cachedListModelsPending.catch(() => [] as AvailableModel[]);
-		if (models.length > 0) {
-			return {
-				models,
-				ok: true,
-				reason: null,
-				version: null,
-				detail: "",
-				source: "cache",
-				at: now,
-			};
-		}
-	}
-	const detail = await resolveModelsDetailed(piLocator, settingsStore, configSource, options);
+	const detail = await requestModelList(piLocator, settingsStore, configSource, force, options).promise;
 	if (detail.models.length > 0) {
-		// 与 fetchModelList 相同：空结果不写缓存；配置失效期间也不写（避免旧结果覆盖新配置）。
-		if (!configInvalidated) cachedListModels = detail.models;
 		return {
 			models: detail.models,
 			ok: true,
