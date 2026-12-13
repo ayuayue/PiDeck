@@ -50,7 +50,10 @@ test("CodeBuddy Windows verbatim cwd metadata matches canonical directory slugs 
 		const accept = (cwd) => isAcpCwdInsideProject(canonical, cwd);
 		for (const projectPath of [canonical, verbatim]) {
 			const found = await listCodeBuddySessionHeaders(root, projectPath, accept);
-			assert.deepEqual(Array.from(found, ({ sessionId }) => sessionId), ["verbatim"]);
+			assert.deepEqual(
+				Array.from(found, ({ sessionId }) => sessionId),
+				["verbatim"],
+			);
 		}
 	}
 });
