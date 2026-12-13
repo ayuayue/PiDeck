@@ -948,9 +948,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			scrollApiRef={controller.scrollerScrollApiRef}
 			followOutput={controller.autoScroll}
 			followThreshold={56}
-			smooth
-			// busy 只驱动 aria-busy 和结束后的 150ms instant 窗口；流式增高是否弹簧
-			// 由 MessageScroller 的 resize + 28px 阈值决定，不再整段忙碌硬贴底。
+			// 历史页测量修正需要同步贴底，只有流式增高使用弹簧动画。
+			smooth={isRuntimeBusy || isAwaitingAssistant}
 			busy={isRuntimeBusy || isAwaitingAssistant}
 			onFollowChange={controller.setAutoScrollFromScroller}
 			onUserScrollIntent={controller.setUserScrollIntent}
