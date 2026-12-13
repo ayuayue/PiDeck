@@ -9,7 +9,8 @@ export const sessionComposerContextLockedAtomFamily = registerSessionFamilyForDi
 	atomFamily((sessionId: string) =>
 		atom((get) => {
 			const { status } = get(sessionSendStateBySessionIdAtomFamily(sessionId));
-			return status === "activating" || status === "sending" || status === "unknown" || get(sessionRecordsAtom)[sessionId]?.status === "active" || get(sessionMessagesCacheAtom)[sessionId]?.messages.some((message) => message.role === "user") === true;
+			const record = get(sessionRecordsAtom)[sessionId];
+			return status === "activating" || status === "sending" || status === "unknown" || record?.status === "active" || (record?.messageCount ?? 0) > 0 || get(sessionMessagesCacheAtom)[sessionId]?.messages.some((message) => message.role === "user") === true;
 		}),
 	),
 );

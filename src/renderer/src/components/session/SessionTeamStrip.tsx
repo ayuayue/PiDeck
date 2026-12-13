@@ -104,7 +104,7 @@ export function SessionTeamStrip(props: { sessionId: string }) {
 			    Radix 只承载高度动画，故不用 CollapsibleTrigger/onOpenChange 另持一份状态。 */}
 			<Collapsible open={!collapsed}>
 				<div className="flex h-9 w-full items-center gap-2.5 px-3">
-					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-expanded={!collapsed} onClick={handleToggleCollapsed}>
+					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={handleToggleCollapsed}>
 						<Users size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 						<span className="shrink-0 text-control font-medium leading-6 text-foreground">{t("sessionTeam.title")}</span>
 						<span className="min-w-0 flex-1 truncate text-control leading-5 text-text-tertiary">{teamSummaryLabel(team)}</span>

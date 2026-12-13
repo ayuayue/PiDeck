@@ -274,7 +274,7 @@ export function FloatingAskLayer(props: { children: ReactNode }) {
 			aria-live="polite"
 		>
 			<div
-				className="ask-float-grip flex h-3.5 shrink-0 cursor-grab touch-none items-center justify-center rounded-t-lg border border-b-0 border-border bg-muted/60 text-muted-foreground hover:text-foreground active:cursor-grabbing"
+				className="ask-float-grip flex h-3.5 shrink-0 cursor-grab touch-none items-center justify-center rounded-t-lg border border-b-0 border-border bg-muted/60 text-muted-foreground transition-colors duration-fast hover:bg-muted hover:text-foreground active:cursor-grabbing"
 				title={t("ask.floatDragHint")}
 				aria-label={t("ask.floatDragHint")}
 				role="separator"
@@ -287,7 +287,7 @@ export function FloatingAskLayer(props: { children: ReactNode }) {
 				<GripHorizontal size={12} aria-hidden="true" />
 			</div>
 			{/* scroll-ok: bounded —— 单张提问卡，高度受列高约束，超出时卡片内滚动。 */}
-			<div className="min-h-0 overflow-y-auto overscroll-contain [&_.ask-inline-bar]:rounded-t-none">{props.children}</div>
+			<div className="min-h-0 overflow-y-auto overscroll-contain animate-pideck-pop-in [&_.ask-inline-bar]:rounded-t-none">{props.children}</div>
 		</div>
 	);
 }

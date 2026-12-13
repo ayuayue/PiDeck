@@ -342,7 +342,7 @@ export function SessionContextMeter(props: {
 					<button
 						ref={triggerRef}
 						type="button"
-						className="grid size-7 flex-none place-items-center rounded-full text-text-tertiary transition-colors hover:bg-muted/60"
+						className="grid size-7 flex-none place-items-center rounded-full text-text-tertiary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted/60 active:scale-90"
 						aria-label={reading}
 						aria-haspopup="dialog"
 						aria-expanded={open}
@@ -505,7 +505,7 @@ export function SessionContextMeter(props: {
 									}
 									props.onCompact?.();
 								}}
-								className={`mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border bg-transparent text-xs font-medium transition-colors disabled:cursor-default disabled:opacity-60 ${compactUrgency}`}
+								className={`mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border bg-transparent text-xs font-medium transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99] disabled:cursor-default disabled:opacity-60 ${compactUrgency}`}
 							>
 								<FoldVertical size={13} className={compactUi.compacting ? "animate-pideck-spin" : undefined} />
 								{compactUi.compacting ? t("sessionContext.compacting") : overflowRecovery ? t("sessionContext.compactOverflow") : compactUi.ready ? t("sessionContext.compact") : t("sessionContext.compactNotReady")}

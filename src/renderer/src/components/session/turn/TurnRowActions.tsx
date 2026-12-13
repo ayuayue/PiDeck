@@ -3,6 +3,7 @@ import type { RefObject } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import type { PendingHistoryMutationKind } from "../../../atoms/session-atoms";
 import { t } from "../../../i18n";
+import { cn } from "../../../lib/utils";
 import { Button } from "../../ui-shadcn/button";
 import { CopyMenu } from "../SurfaceComponents";
 import { formatDuration } from "../TimelineFormat";
@@ -73,7 +74,7 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 	}
 	if (!showActions && !props.showDuration && !props.showTurnModel) return null;
 	return (
-		<div className={`flex min-h-6 items-center gap-1${showActions ? " opacity-55 transition-opacity hover:opacity-100 focus-within:opacity-100" : ""}`}>
+		<div className={`flex min-h-6 items-center gap-1${showActions ? " opacity-55 transition-opacity duration-fast hover:opacity-100 focus-within:opacity-100" : ""}`}>
 			{showActions && (
 				<>
 					{!props.containsImageGen && <CopyMenu resolveText={props.resolvePlainText} markdown={props.replyText} targetRef={props.targetRef} />}
@@ -84,25 +85,25 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 							type="button"
 							variant="ghost"
 							size="icon-sm"
-							className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+							className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95"
 							aria-pressed={props.replyFavorited}
 							onClick={() => props.onFavoriteReply?.(props.replyText, props.replyMessageId)}
 							title={props.replyFavorited ? t("favorites.unsaveMessage") : t("favorites.saveMessage")}
 							aria-label={props.replyFavorited ? t("favorites.unsaveMessage") : t("favorites.saveMessage")}
 						>
-							<Star size={14} className={props.replyFavorited ? "fill-current" : undefined} />
+							<Star size={14} className={cn(props.replyFavorited && "fill-current animate-pideck-icon-pop")} />
 						</Button>
 					)}
-					<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
+					<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
 						<Share size={14} />
 					</Button>
 					{props.onStartEdit && (
-						<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={props.onStartEdit} title={t("common.edit")}>
+						<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onStartEdit} title={t("common.edit")}>
 							<SquarePen size={14} />
 						</Button>
 					)}
 					{props.onDeleteReply && (
-						<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground" onClick={props.onDeleteReply} title={t("common.delete")}>
+						<Button type="button" variant="ghost" size="icon-sm" className="turn-row-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onDeleteReply} title={t("common.delete")}>
 							<Trash size={14} />
 						</Button>
 					)}

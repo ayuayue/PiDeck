@@ -27,6 +27,15 @@ export type SessionCatalogPatch = Partial<Pick<SessionCatalogEntry, "title" | "b
 export function applyPersistedCatalogPatch(entry: SessionCatalogEntry, patch: SessionCatalogPatch): void {
 	if (entry.acpOrigin && ((patch.backend !== undefined && patch.backend !== "acp") || (patch.acpToolId !== undefined && patch.acpToolId !== entry.acpToolId) || (patch.acpSessionId !== undefined && patch.acpSessionId !== entry.acpSessionId)))
 		throw new Error("Native ACP history is bound to its original tool and session");
+	// 空草稿换后端/ACP 工具时，旧预热身份不能用于下一次恢复。
+	// 只解除草稿的 runtime 引用，不删除任何后端历史文件或会话。
+	if (entry.status === "draft" && ((patch.backend !== undefined && patch.backend !== entry.backend) || (entry.backend === "acp" && patch.acpToolId !== undefined && patch.acpToolId !== entry.acpToolId))) {
+		setLocalSessionFilePath(entry, undefined);
+		entry.originKey = undefined;
+		entry.piSessionId = undefined;
+		entry.dshSessionId = undefined;
+		entry.acpSessionId = undefined;
+	}
 	if (patch.title !== undefined) {
 		entry.title = patch.title;
 		assignTitleOrigin(entry, "manual");

@@ -14,7 +14,21 @@ import { Field, GithubMarkIcon, ProviderActionBar, ProviderCardShell, SecretInpu
  */
 
 /** WebDAV / S3 通用服务卡：展开后为配置表单（保存并连接/取消/重连/移除）。 */
-export function ProviderCard(props: { provider: "webdav" | "s3"; icon: React.ReactNode; title: string; description?: string; configured: boolean; status: string; account?: string; onConnect: (config: Record<string, unknown>) => void; onDisconnect: () => void; onReconnect?: () => void }) {
+export function ProviderCard(props: {
+	provider: "webdav" | "s3";
+	icon: React.ReactNode;
+	title: string;
+	description?: string;
+	configured: boolean;
+	status: string;
+	account?: string;
+	onConnect: (config: Record<string, unknown>) => void | Promise<unknown>;
+	onDisconnect: () => void | Promise<unknown>;
+	onReconnect?: () => void | Promise<unknown>;
+	primaryLoading?: boolean;
+	disconnectLoading?: boolean;
+	reconnectLoading?: boolean;
+}) {
 	const [config, setConfig] = useState<Record<string, unknown>>({ authType: "basic", allowInsecure: false });
 	const [webdavPresetHint, setWebdavPresetHint] = useState<"nutstore" | "infinicloud" | null>(null);
 
@@ -108,7 +122,18 @@ export function ProviderCard(props: { provider: "webdav" | "s3"; icon: React.Rea
 			{(close) => (
 				<>
 					{fields}
-					<ProviderActionBar primaryLabel={t("cloudSync.provider.saveAndConnect")} onPrimary={() => props.onConnect({ ...config, provider: props.provider })} onCancel={close} configured={props.configured} status={props.status} onReconnect={props.onReconnect} onDisconnect={props.onDisconnect} />
+					<ProviderActionBar
+						primaryLabel={t("cloudSync.provider.saveAndConnect")}
+						onPrimary={() => props.onConnect({ ...config, provider: props.provider })}
+						primaryLoading={props.primaryLoading}
+						disconnectLoading={props.disconnectLoading}
+						reconnectLoading={props.reconnectLoading}
+						onCancel={close}
+						configured={props.configured}
+						status={props.status}
+						onReconnect={props.onReconnect}
+						onDisconnect={props.onDisconnect}
+					/>
 				</>
 			)}
 		</ProviderCardShell>
@@ -123,12 +148,15 @@ export function GithubProviderCard(props: {
 	builtin?: boolean;
 	clientId: string;
 	onClientIdChange: (value: string) => void;
-	onConnect: () => void;
-	onDisconnect: () => void;
-	onReconnect?: () => void;
+	onConnect: () => void | Promise<unknown>;
+	onDisconnect: () => void | Promise<unknown>;
+	onReconnect?: () => void | Promise<unknown>;
 	flow: { userCode: string; verificationUrl: string; interval: number } | null;
 	/** 设备流轮询失败的可展示错误（IPC 失败或主进程返回 error 时给出）。 */
 	flowError?: string | null;
+	primaryLoading?: boolean;
+	disconnectLoading?: boolean;
+	reconnectLoading?: boolean;
 }) {
 	return (
 		<ProviderCardShell icon={<GithubMarkIcon className="size-5" />} title={t("cloudSync.provider.githubTitle")} description={t("cloudSync.provider.githubDesc")} status={props.status} configured={props.configured}>
@@ -142,7 +170,19 @@ export function GithubProviderCard(props: {
 							</div>
 						</Field>
 					) : null}
-					<ProviderActionBar primaryLabel={t("cloudSync.provider.githubConnect")} onPrimary={props.onConnect} primaryDisabled={!props.builtin && !props.clientId.trim()} configured={props.configured} status={props.status} onReconnect={props.onReconnect} onDisconnect={props.onDisconnect} removeVariant="outline" />
+					<ProviderActionBar
+						primaryLabel={t("cloudSync.provider.githubConnect")}
+						onPrimary={props.onConnect}
+						primaryDisabled={!props.builtin && !props.clientId.trim()}
+						configured={props.configured}
+						status={props.status}
+						onReconnect={props.onReconnect}
+						onDisconnect={props.onDisconnect}
+						primaryLoading={props.primaryLoading}
+						disconnectLoading={props.disconnectLoading}
+						reconnectLoading={props.reconnectLoading}
+						removeVariant="outline"
+					/>
 					{props.flow ? (
 						<div className="space-y-1 rounded-md bg-accent/40 px-3 py-2 text-sm">
 							<div className="break-all">
@@ -165,7 +205,16 @@ export function GithubProviderCard(props: {
 }
 
 /** 本地同步文件夹服务卡：选一个已被网盘客户端同步的本地文件夹，上传交给网盘客户端。 */
-export function LocalFolderProviderCard(props: { status: string; configured: boolean; onConnect: (folderPath: string) => void; onDisconnect: () => void; onReconnect?: () => void }) {
+export function LocalFolderProviderCard(props: {
+	status: string;
+	configured: boolean;
+	onConnect: (folderPath: string) => void | Promise<unknown>;
+	onDisconnect: () => void | Promise<unknown>;
+	onReconnect?: () => void | Promise<unknown>;
+	primaryLoading?: boolean;
+	disconnectLoading?: boolean;
+	reconnectLoading?: boolean;
+}) {
 	const [folderPath, setFolderPath] = useState("");
 
 	const browse = async () => {
@@ -186,7 +235,19 @@ export function LocalFolderProviderCard(props: { status: string; configured: boo
 						</div>
 						<p className="text-caption text-text-tertiary">{t("cloudSync.provider.kind.folderHint")}</p>
 					</Field>
-					<ProviderActionBar primaryLabel={t("cloudSync.provider.saveAndConnect")} onPrimary={() => props.onConnect(folderPath.trim())} primaryDisabled={!folderPath.trim()} onCancel={close} configured={props.configured} status={props.status} onReconnect={props.onReconnect} onDisconnect={props.onDisconnect} />
+					<ProviderActionBar
+						primaryLabel={t("cloudSync.provider.saveAndConnect")}
+						onPrimary={() => props.onConnect(folderPath.trim())}
+						primaryDisabled={!folderPath.trim()}
+						onCancel={close}
+						configured={props.configured}
+						status={props.status}
+						onReconnect={props.onReconnect}
+						onDisconnect={props.onDisconnect}
+						primaryLoading={props.primaryLoading}
+						disconnectLoading={props.disconnectLoading}
+						reconnectLoading={props.reconnectLoading}
+					/>
 				</>
 			)}
 		</ProviderCardShell>
@@ -207,22 +268,37 @@ function BrowserAuthProviderCard(props: {
 	/** 已内置应用凭据（构建期注入）：隐藏凭据输入，直接浏览器授权（对齐 Netcatty）。 */
 	builtin?: boolean;
 	connectLabel: string;
-	onStart: () => void;
+	onStart: () => void | Promise<unknown>;
 	startDisabled: boolean;
-	onDisconnect: () => void;
-	onReconnect?: () => void;
+	onDisconnect: () => void | Promise<unknown>;
+	onReconnect?: () => void | Promise<unknown>;
 	credentials?: React.ReactNode;
 	flow: { verificationUrl: string } | null;
 	openUrlKey: Parameters<typeof t>[0];
 	waitingKey: Parameters<typeof t>[0];
 	flowError?: string | null;
+	primaryLoading?: boolean;
+	disconnectLoading?: boolean;
+	reconnectLoading?: boolean;
 }) {
 	return (
 		<ProviderCardShell icon={props.icon} title={props.title} description={props.description} status={props.status} configured={props.configured}>
 			{() => (
 				<>
 					{props.credentials}
-					<ProviderActionBar primaryLabel={props.connectLabel} onPrimary={props.onStart} primaryDisabled={props.startDisabled} configured={props.configured} status={props.status} onReconnect={props.onReconnect} onDisconnect={props.onDisconnect} removeVariant="outline" />
+					<ProviderActionBar
+						primaryLabel={props.connectLabel}
+						onPrimary={props.onStart}
+						primaryDisabled={props.startDisabled}
+						configured={props.configured}
+						status={props.status}
+						onReconnect={props.onReconnect}
+						onDisconnect={props.onDisconnect}
+						primaryLoading={props.primaryLoading}
+						disconnectLoading={props.disconnectLoading}
+						reconnectLoading={props.reconnectLoading}
+						removeVariant="outline"
+					/>
 					{props.flow ? (
 						<div className="space-y-1 rounded-md bg-accent/40 px-3 py-2 text-sm">
 							<div className="break-all">
@@ -242,7 +318,21 @@ function BrowserAuthProviderCard(props: {
 }
 
 /** OneDrive 服务卡：PKCE 浏览器授权（token 只在主进程流转）。 */
-export function OneDriveProviderCard(props: { status: string; configured: boolean; builtin?: boolean; clientId: string; onClientIdChange: (value: string) => void; onStart: () => void; onDisconnect: () => void; onReconnect?: () => void; flow: { verificationUrl: string } | null; flowError?: string | null }) {
+export function OneDriveProviderCard(props: {
+	status: string;
+	configured: boolean;
+	builtin?: boolean;
+	clientId: string;
+	onClientIdChange: (value: string) => void;
+	onStart: () => void | Promise<unknown>;
+	onDisconnect: () => void | Promise<unknown>;
+	onReconnect?: () => void | Promise<unknown>;
+	flow: { verificationUrl: string } | null;
+	flowError?: string | null;
+	primaryLoading?: boolean;
+	disconnectLoading?: boolean;
+	reconnectLoading?: boolean;
+}) {
 	return (
 		<BrowserAuthProviderCard
 			icon={<Cloud size={16} />}
@@ -253,6 +343,9 @@ export function OneDriveProviderCard(props: { status: string; configured: boolea
 			builtin={props.builtin}
 			connectLabel={t("cloudSync.provider.onedriveConnect")}
 			onStart={props.onStart}
+			primaryLoading={props.primaryLoading}
+			disconnectLoading={props.disconnectLoading}
+			reconnectLoading={props.reconnectLoading}
 			startDisabled={!props.builtin && !props.clientId.trim()}
 			onDisconnect={props.onDisconnect}
 			onReconnect={props.onReconnect}
@@ -283,11 +376,14 @@ export function GoogleProviderCard(props: {
 	clientSecret: string;
 	onClientIdChange: (value: string) => void;
 	onClientSecretChange: (value: string) => void;
-	onStart: () => void;
-	onDisconnect: () => void;
-	onReconnect?: () => void;
+	onStart: () => void | Promise<unknown>;
+	onDisconnect: () => void | Promise<unknown>;
+	onReconnect?: () => void | Promise<unknown>;
 	flow: { verificationUrl: string } | null;
 	flowError?: string | null;
+	primaryLoading?: boolean;
+	disconnectLoading?: boolean;
+	reconnectLoading?: boolean;
 }) {
 	return (
 		<BrowserAuthProviderCard
@@ -299,6 +395,9 @@ export function GoogleProviderCard(props: {
 			builtin={props.builtin}
 			connectLabel={t("cloudSync.provider.googleConnect")}
 			onStart={props.onStart}
+			primaryLoading={props.primaryLoading}
+			disconnectLoading={props.disconnectLoading}
+			reconnectLoading={props.reconnectLoading}
 			startDisabled={!props.builtin && !props.clientId.trim()}
 			onDisconnect={props.onDisconnect}
 			onReconnect={props.onReconnect}

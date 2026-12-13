@@ -64,7 +64,7 @@ function StartSurfaceShell(props: { slogan?: string; children: ReactNode }) {
 		// pt-[23vh] 把输入框重心压向视口中上部，Logo 与正文按视觉节奏留白；
 		// [--font-size-input] 在容器作用域放大输入框字号（14→15.5px），
 		// 只影响本页，不改全局 token（会话页输入框保持原尺寸）。
-		<div className="session-start-surface flex min-h-full w-full flex-col items-center bg-transparent px-6 pb-10 pt-[23vh] [--font-size-input:15.5px] [--line-height-input:25px]">
+		<div className="session-start-surface flex min-h-full w-full flex-col items-center bg-transparent px-6 pb-10 pt-[23vh] [--font-size-input:15.5px] [--line-height-input:25px] animate-pideck-surface-in">
 			<div className="flex w-full max-w-[860px] flex-col items-center gap-12">
 				{/* 品牌块：Logo 与一句话标语同属一个视觉单元；
 				    标语只在会话模式出现，无项目卡自己带标题，不叠加第二行文案。 */}

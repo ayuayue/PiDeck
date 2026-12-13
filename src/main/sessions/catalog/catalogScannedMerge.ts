@@ -230,6 +230,9 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 					const nextProjectId = entry.manualProjectAssignment && !options?.manualAssignment && entry.projectId !== projectId ? entry.projectId : projectId;
 					// 扫描快照可能早于排队期间完成的改名或新一轮活动；保留较新时间，但不因标题锁定挡住后续文件活动。
 					const nextUpdatedAt = Math.max(entry.updatedAt, summary.updatedAt);
+					// 已知草稿的空文件可能只是 runtime 预热元数据，不代表开聊。
+					// 新发现/既有 active 历史仍保持锁定，绝不因空扫描降级。
+					const nextStatus = entry.status === "draft" && summary.messageCount === 0 ? "draft" : "active";
 					if (
 						entry.projectId !== nextProjectId ||
 						entry.filePath !== summary.filePath ||
@@ -242,7 +245,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						entry.wslUser !== (summary.wsl ? context.wslUser : undefined) ||
 						entry.importedSourceId !== importedSourceId ||
 						entry.acpImportedSessionId !== summary.acpImportedSessionId ||
-						entry.status !== "active" ||
+						entry.status !== nextStatus ||
 						entry.parentSessionPath !== nextParent ||
 						entry.forked !== nextForked ||
 						entry.updatedAt !== nextUpdatedAt
@@ -259,7 +262,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						setLocalSessionFilePath(entry, summary.filePath);
 						entry.importedSourceId = importedSourceId;
 						entry.acpImportedSessionId = summary.acpImportedSessionId;
-						entry.status = "active";
+						entry.status = nextStatus;
 						// 子会话的父子关系可能随后续扫描才被识别（parent 文件出现/路径推断补全），
 						// 变化必须计入 changed 才会落盘，否则重拉后仍以孤儿平铺。
 						// 平铺子代理（tintinweb 形态）的父来自头部探测（fetchedParent，见上方）。

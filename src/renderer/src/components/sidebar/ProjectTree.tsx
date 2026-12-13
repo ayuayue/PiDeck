@@ -34,12 +34,12 @@ import { PendingAskBadge } from "./PendingAskBadge";
 import { Button } from "../ui-shadcn/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { cn } from "../../lib/utils";
+import { SIDEBAR_ICON_ACTION_CLASS } from "./sidebarRowStyles";
 import { ProjectSortMenu } from "./ProjectSortMenu";
 import { sortSidebarProjects } from "../../projectSortModes";
 import { sessionActivityAnchorByIdAtom } from "../../atoms/sessionActivityAtoms";
 import { useCachedProjectActivity } from "../../hooks/sidebar/useCachedProjectActivity";
 import { showNotice } from "../../utils/notice";
-
 /** 项目行只做容器：hover 浅灰，永不挂选中底。
  * 选中态只给叶子会话（对标 dsh-web：.sessionRow.selected = hover 灰，项目行无 selected）。 */
 // 根项目行保留折叠层级，但收窄左右留白，给窄侧栏中的目录名多留出可用宽度。
@@ -54,7 +54,7 @@ const treeRowClass = "group conversation relative flex min-h-8 w-full items-cent
  * （中等宽度下长项目名同样会延伸到按钮下方，表现为 + / ⋯ 叠在项目名文字上）。
  * 2027-01 用户反馈：整行淡出到透明会导致标题不可读，必须点击激活才能看到文字；
  * 压缩+截断只损失尾部文字，不影响辨认。 */
-const dimmedActionsClass = "pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100";
+const dimmedActionsClass = "pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity duration-fast group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100";
 
 /** 分组标题栏冻结（settings.sidebarStickyGroupHeaders）：列表滚动时标题粘在滚动区顶部
  * （滚动容器是 SidebarContent 的 .conversation-list）。行从标题下方穿过时用 bg-sidebar
@@ -230,7 +230,7 @@ export function ProjectTree(props: {
 						{isRemoteProject(project) ? (
 							<RemoteProjectFolderIcon collapsed={collapsed} />
 						) : (
-							<span className="grid size-5 shrink-0 place-items-center text-muted-foreground" aria-hidden="true">
+							<span className="grid size-5 shrink-0 place-items-center text-muted-foreground transition-transform duration-fast ease-out-quint group-hover:scale-105" aria-hidden="true">
 								{collapsed ? <Folder size={14} /> : <FolderOpen size={14} />}
 							</span>
 						)}
@@ -292,7 +292,7 @@ export function ProjectTree(props: {
 						{/* 过滤历史记录入口：hover 常驻（右键菜单同款功能），筛选生效时高亮提示 */}
 						<button
 							type="button"
-							className={cn("grid size-6 place-items-center rounded-md hover:bg-background/80", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
+							className={cn("grid size-6 place-items-center rounded-md transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-background/80 active:scale-90", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
 							title={t("menu.filterSessions")}
 							aria-label={t("menu.filterSessions")}
 							onClick={(event) => props.controller.openSourceFilter(project.id, event.clientX, event.clientY)}
@@ -317,7 +317,7 @@ export function ProjectTree(props: {
 					</div>
 				</div>
 				{!collapsed && (
-					<div className="relative ml-3 mt-1 mr-1 space-y-0.5 pl-2 pb-1">
+					<div className="relative ml-3 mt-1 mr-1 space-y-0.5 pl-2 pb-1 animate-pideck-tree-in">
 						{/* 展开内容不依赖当前选中项，项目切换只改变高亮，避免两棵会话树同时伸缩造成布局抖动。 */}
 						{project.worktreeEnabled ? (
 							<WorktreeTree
@@ -406,7 +406,7 @@ export function ProjectTree(props: {
 						{/* 过滤历史记录：与工作区项目行 hover 按钮同款功能，聊天区标题栏常驻（用户反馈补齐） */}
 						<button
 							type="button"
-							className={cn("grid size-6 place-items-center rounded-md hover:bg-bg-hover", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
+							className={cn("grid size-6 place-items-center rounded-md transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-90", sourceFilter !== null ? "text-primary" : "text-muted-foreground hover:text-foreground")}
 							title={t("menu.filterSessions")}
 							aria-label={t("menu.filterSessions")}
 							onClick={(event) => props.controller.openSourceFilter(project.id, event.clientX, event.clientY)}
@@ -417,7 +417,7 @@ export function ProjectTree(props: {
 							type="button"
 							variant="ghost"
 							size="icon-xs"
-							className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+							className={SIDEBAR_ICON_ACTION_CLASS}
 							aria-label={t("app.newNormalSession")}
 							title={t("app.newNormalSession")}
 							onClick={() => {
@@ -433,7 +433,7 @@ export function ProjectTree(props: {
 							type="button"
 							variant="ghost"
 							size="icon-xs"
-							className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+							className={SIDEBAR_ICON_ACTION_CLASS}
 							title={collapsed ? t("app.projectExpand") : t("app.projectCollapse")}
 							aria-label={collapsed ? t("app.projectExpand") : t("app.projectCollapse")}
 							aria-expanded={!collapsed}
@@ -450,7 +450,7 @@ export function ProjectTree(props: {
 							type="button"
 							variant="ghost"
 							size="icon-xs"
-							className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+							className={SIDEBAR_ICON_ACTION_CLASS}
 							aria-label={t("sidebar.moreActions")}
 							title={t("sidebar.moreActions")}
 							onClick={(event) => {
@@ -464,7 +464,7 @@ export function ProjectTree(props: {
 					</div>
 				</div>
 				{!collapsed && (
-					<div className="relative ml-3 space-y-0.5 pl-2">
+					<div className="relative ml-3 space-y-0.5 pl-2 animate-pideck-tree-in">
 						<SessionTree
 							project={project}
 							sessions={sessions}
@@ -514,7 +514,7 @@ export function ProjectTree(props: {
 								type="button"
 								variant="ghost"
 								size="icon-xs"
-								className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground"
+								className={SIDEBAR_ICON_ACTION_CLASS}
 								title={anyWorkspaceExpanded ? t("app.projectCollapseAll") : t("app.projectExpandAll")}
 								aria-label={anyWorkspaceExpanded ? t("app.projectCollapseAll") : t("app.projectExpandAll")}
 								onClick={() => props.controller.toggleCollapseAllProjects()}
@@ -523,7 +523,7 @@ export function ProjectTree(props: {
 							</Button>
 							<DropdownMenu>
 								<DropdownMenuTrigger asChild>
-									<Button type="button" variant="ghost" size="icon-xs" className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground" aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
+									<Button type="button" variant="ghost" size="icon-xs" className={SIDEBAR_ICON_ACTION_CLASS} aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
 										<Ellipsis size={14} aria-hidden="true" />
 									</Button>
 								</DropdownMenuTrigger>
@@ -557,7 +557,7 @@ export function ProjectTree(props: {
 						<span className="text-caption font-medium text-muted-foreground">{t("app.sidebarProjects")}</span>
 						<DropdownMenu>
 							<DropdownMenuTrigger asChild>
-								<Button type="button" variant="ghost" size="icon-xs" className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-bg-hover hover:text-foreground" aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
+								<Button type="button" variant="ghost" size="icon-xs" className={SIDEBAR_ICON_ACTION_CLASS} aria-label={t("sidebar.moreActions")} title={t("sidebar.moreActions")}>
 									<Ellipsis size={14} aria-hidden="true" />
 								</Button>
 							</DropdownMenuTrigger>

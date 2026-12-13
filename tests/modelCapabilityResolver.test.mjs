@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { resolveModelSpecFromCatalogs } = loadTsCommonJs("src/main/pi/modelCapabilityResolver.ts");
+const { resolveModelSpecFromCatalogs, resolveModelSpecFromCatalogsUncached } = loadTsCommonJs("src/main/pi/modelCapabilityResolver.ts");
 const { buildPiAiCatalogIndex } = loadTsCommonJs("src/main/pi/piAiBuiltinCatalog.ts");
 const { applyAdaptiveTemplateReset, applyModelPatches, computeModelSpecPatches, mergeAdaptiveModelTemplate } = loadTsCommonJs("src/renderer/src/utils/modelSpecAutoFill.ts");
 
@@ -55,6 +55,27 @@ test("exact model id resolves across a third-party provider from bundled catalog
 	assert.equal(spec?.matchKind, "model-id");
 	assert.equal(spec?.matchedId, "gpt-5.6");
 	assert.equal(spec?.contextWindow, 400000);
+});
+
+test("cached and uncached resolver paths agree, and caller mutation cannot poison cache", () => {
+	const index = indexOf([
+		{ provider: "openai", id: "gpt-5.6", contextWindow: 400000, maxTokens: 128000, input: ["text", "image"], compat: { supportsTemperature: false } },
+		{ provider: "openrouter", id: "openai/gpt-5.6", contextWindow: 500000, maxTokens: 128000, input: ["text", "image"] },
+	]);
+	for (const input of [
+		{ providerName: "openai", modelId: "gpt-5.6" },
+		{ providerName: "relay", modelId: "gateway/gpt-5.6" },
+		{ providerName: "relay", modelId: "GPT-5.6 Luna" },
+		{ providerName: "relay", modelId: "no-such-model-9283" },
+	]) {
+		assert.deepEqual(resolveModelSpecFromCatalogs(input, index), resolveModelSpecFromCatalogsUncached(input, index));
+	}
+	const result = resolveModelSpecFromCatalogs({ providerName: "relay", modelId: "gpt-5.6" }, index);
+	if (result) {
+		result.input?.push("text");
+		if (result.compat) result.compat.supportsTemperature = true;
+	}
+	assert.deepEqual(resolveModelSpecFromCatalogs({ providerName: "relay", modelId: "gpt-5.6" }, index), resolveModelSpecFromCatalogsUncached({ providerName: "relay", modelId: "gpt-5.6" }, index));
 });
 
 test("unknown model resolves to null instead of guessing", () => {

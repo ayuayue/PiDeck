@@ -218,6 +218,10 @@ export function registerSessionCatalogWriteIpc(deps: SessionCatalogWriteIpcDeps)
 				if (entry.status === "active") throw new Error(mainCopy("session.backendLocked"));
 				if (entry.acpOrigin) throw new Error(mainCopy("session.backendLocked"));
 				await sessionRuntimeCoordinator.cancelActivation(sessionId);
+				// 取消握手期间也可能完成投递；不能按 await 前的草稿快照改已有历史。
+				if (sessionCatalog.get(sessionId)?.status === "active") {
+					throw new Error(mainCopy("session.backendLocked"));
+				}
 			}
 			// 草稿会话切到非 pi 后端时回收本项目的 standby 预热进程：它服务不了这个会话，
 			// 不主动丢就只能等 10min TTL 自然到期（用户反馈的「没用到还占着内存」）。

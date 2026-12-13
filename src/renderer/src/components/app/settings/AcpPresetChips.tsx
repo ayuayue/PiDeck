@@ -30,7 +30,7 @@ function PresetChip(props: { preset: AcpToolPreset; status?: AcpToolStatus; runn
 	const badgeVariant = !status || status.state === "unknown" ? "neutral" : status.state === "missing" ? "warning" : "success";
 	return (
 		<div className="flex min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2.5 py-1.5">
-			<button type="button" className="hover:bg-accent flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left" title={t(PRESET_DESC_KEYS[preset.id])} onClick={() => onAdd(preset)}>
+			<button type="button" className="flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent active:scale-[0.98]" title={t(PRESET_DESC_KEYS[preset.id])} onClick={() => onAdd(preset)}>
 				<Plus size={12} aria-hidden="true" className="shrink-0" />
 				<AcpToolLogo tool={preset} className="size-3.5 shrink-0" />
 				<span className="truncate text-control">{preset.name}</span>
@@ -57,7 +57,7 @@ function PresetChip(props: { preset: AcpToolPreset; status?: AcpToolStatus; runn
 				{/* 官方文档/安装页强制走系统浏览器：那是照着敲安装命令、下载安装包的页面，
 				    塞进内置浏览器既没有下载能力也没有终端，用户还得再复制一遍 URL 出去。
 				    与更新页的发行说明同一口径（openExternal(url, forceSystem)），不受「链接打开方式」设置影响。 */}
-				<button type="button" className="text-muted-foreground hover:text-foreground" title={t("acp.presetHome")} onClick={() => void openInSystemBrowser(preset.homepage)}>
+				<button type="button" className="text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90" title={t("acp.presetHome")} onClick={() => void openInSystemBrowser(preset.homepage)}>
 					<ExternalLink size={11} aria-hidden="true" />
 				</button>
 			</div>
