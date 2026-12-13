@@ -58,7 +58,7 @@ test("主进程正式版先跑 userData 更名迁移，再走 resolveAppUserData
 	const src = mainIpcSource;
 	assert.match(src, /from "\.\/portableUserData"/);
 	// 契约：改名必须发生在 setPath 之前，且迁移结果参与共用目录落点
-	assert.match(src, /runUserDataNameMigration\(\{/);
+	assert.match(src, /migratePackagedUserData\(\{/);
 	assert.match(src, /portableOrExplicit:\s*isPortablePackagedEnv\(\)/);
 	assert.match(src, /recordUserDataNameMigrationNotice\(userDataNameMigrationResult\)/);
 	assert.match(src, /fallbackSharedDir:\s*userDataNameMigrationResult\?\.userDataPath\s*\?\?\s*fallbackSharedDataDir/);
