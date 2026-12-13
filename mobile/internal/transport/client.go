@@ -51,11 +51,12 @@ func Pair(ctx context.Context, baseURL, code, deviceName string) (app.Credential
 	}, nil
 }
 
-// RevokeDevice is honest about the baseline contract: the desktop has no
-// active revoke route yet, so revocation happens on the desktop and the phone
-// can only clear its own credential.
+// RevokeDevice asks the desktop to delete this device's pairing. The desktop
+// revokes the token before answering, so callers must drop their credentials
+// as soon as the request succeeds.
 func (c *Client) RevokeDevice(ctx context.Context) error {
-	return errors.New("桌面端暂不支持远程撤销，请在 PiDeck 设置里移除这台设备")
+	_, err := c.c.Post(ctx, "/api/pair/revoke", client.Object{})
+	return translate(err)
 }
 
 func (c *Client) Close() error { return nil }
@@ -266,10 +267,43 @@ func (c *Client) UpdateSession(ctx context.Context, sessionID string, patch app.
 	if patch.Backend != nil {
 		body["backend"] = *patch.Backend
 	}
-	if patch.Archived != nil {
-		body["archived"] = *patch.Archived
-	}
 	_, err := c.c.UpdateSession(ctx, sessionID, body)
+	return translate(err)
+}
+
+// ArchiveSession moves a conversation out of the catalog through the archive
+// route, which also flushes the desktop catalog and runtime.
+func (c *Client) ArchiveSession(ctx context.Context, sessionID string) error {
+	_, err := c.c.Post(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/archive", client.Object{})
+	return translate(err)
+}
+
+func (c *Client) Archived(ctx context.Context) ([]app.ArchivedSession, error) {
+	obj, err := c.c.Get(ctx, "/api/sessions/archived")
+	if err != nil {
+		return nil, translate(err)
+	}
+	var raw struct {
+		Sessions []struct {
+			ArchiveID string `json:"archiveId"`
+			Title     string `json:"title"`
+			ProjectID string `json:"projectId"`
+			Backend   string `json:"backend"`
+			UpdatedAt int64  `json:"updatedAt"`
+		} `json:"sessions"`
+	}
+	if err := decode(obj, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]app.ArchivedSession, 0, len(raw.Sessions))
+	for _, s := range raw.Sessions {
+		out = append(out, app.ArchivedSession{ArchiveID: s.ArchiveID, Title: s.Title, ProjectID: s.ProjectID, Backend: s.Backend, UpdatedAt: millis(s.UpdatedAt)})
+	}
+	return out, nil
+}
+
+func (c *Client) RestoreArchived(ctx context.Context, archiveID string) error {
+	_, err := c.c.Post(ctx, "/api/sessions/"+url.PathEscape(archiveID)+"/restore", client.Object{})
 	return translate(err)
 }
 
@@ -318,16 +352,24 @@ func (c *Client) Agents(ctx context.Context) ([]app.AgentPreset, error) {
 	}
 	var raw struct {
 		Agents []struct {
-			ID          string `json:"id"`
-			Name        string `json:"name"`
-			Description string `json:"description"`
-			Backend     string `json:"backend"`
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Description  string `json:"description"`
+			Icon         string `json:"icon"`
+			SystemPrompt string `json:"systemPrompt"`
+			Category     string `json:"category"`
+			Backend      string `json:"backend"`
+			Builtin      bool   `json:"builtin"`
 		} `json:"agents"`
 		Profiles []struct {
-			ID          string `json:"id"`
-			Name        string `json:"name"`
-			Description string `json:"description"`
-			Backend     string `json:"backend"`
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Description  string `json:"description"`
+			Icon         string `json:"icon"`
+			SystemPrompt string `json:"systemPrompt"`
+			Category     string `json:"category"`
+			Backend      string `json:"backend"`
+			Builtin      bool   `json:"builtin"`
 		} `json:"profiles"`
 	}
 	if err := decode(obj, &raw); err != nil {
@@ -335,12 +377,75 @@ func (c *Client) Agents(ctx context.Context) ([]app.AgentPreset, error) {
 	}
 	out := make([]app.AgentPreset, 0, len(raw.Agents)+len(raw.Profiles))
 	for _, a := range raw.Agents {
-		out = append(out, app.AgentPreset{ID: a.ID, Name: a.Name, Description: a.Description, Backend: a.Backend})
+		out = append(out, app.AgentPreset{ID: a.ID, Name: a.Name, Description: a.Description, Icon: a.Icon, SystemPrompt: a.SystemPrompt, Category: a.Category, Backend: a.Backend, Builtin: a.Builtin})
 	}
 	for _, a := range raw.Profiles {
-		out = append(out, app.AgentPreset{ID: a.ID, Name: a.Name, Description: a.Description, Backend: a.Backend})
+		out = append(out, app.AgentPreset{ID: a.ID, Name: a.Name, Description: a.Description, Icon: a.Icon, SystemPrompt: a.SystemPrompt, Category: a.Category, Backend: a.Backend, Builtin: a.Builtin})
 	}
 	return out, nil
+}
+
+func (c *Client) CreateAgent(ctx context.Context, in app.AgentPatch) (app.AgentPreset, error) {
+	obj, err := c.c.Post(ctx, "/api/agents", agentBody(in))
+	if err != nil {
+		return app.AgentPreset{}, translate(err)
+	}
+	return projectAgent(obj)
+}
+
+func (c *Client) UpdateAgent(ctx context.Context, id string, in app.AgentPatch) (app.AgentPreset, error) {
+	obj, err := c.c.Post(ctx, "/api/agents/"+url.PathEscape(id)+"/update", agentBody(in))
+	if err != nil {
+		return app.AgentPreset{}, translate(err)
+	}
+	return projectAgent(obj)
+}
+
+func (c *Client) DeleteAgent(ctx context.Context, id string) error {
+	obj, err := c.c.Post(ctx, "/api/agents/"+url.PathEscape(id)+"/delete", client.Object{})
+	if err != nil {
+		return translate(err)
+	}
+	if deleted, _ := obj["deleted"].(bool); !deleted {
+		return errors.New("桌面没有删除这个 Agent")
+	}
+	return nil
+}
+
+func agentBody(in app.AgentPatch) client.Object {
+	body := client.Object{}
+	for key, value := range map[string]string{
+		"name": in.Name, "description": in.Description, "icon": in.Icon,
+		"systemPrompt": in.SystemPrompt, "category": in.Category, "backend": in.Backend,
+	} {
+		if value != "" {
+			body[key] = value
+		}
+	}
+	return body
+}
+
+func projectAgent(obj client.Object) (app.AgentPreset, error) {
+	var out struct {
+		Agent *struct {
+			ID           string `json:"id"`
+			Name         string `json:"name"`
+			Description  string `json:"description"`
+			Icon         string `json:"icon"`
+			SystemPrompt string `json:"systemPrompt"`
+			Category     string `json:"category"`
+			Backend      string `json:"backend"`
+			Builtin      bool   `json:"builtin"`
+		} `json:"agent"`
+	}
+	if err := decode(obj, &out); err != nil {
+		return app.AgentPreset{}, err
+	}
+	if out.Agent == nil {
+		return app.AgentPreset{}, errors.New("桌面没有返回 Agent")
+	}
+	a := out.Agent
+	return app.AgentPreset{ID: a.ID, Name: a.Name, Description: a.Description, Icon: a.Icon, SystemPrompt: a.SystemPrompt, Category: a.Category, Backend: a.Backend, Builtin: a.Builtin}, nil
 }
 
 func (c *Client) runtime(ctx context.Context, t app.Target, action string, params client.Object) error {

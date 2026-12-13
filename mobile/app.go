@@ -639,12 +639,38 @@ func (a *mobileApp) deleteSession(sessionID string, done func(error)) {
 }
 
 func (a *mobileApp) archiveSession(sessionID string) {
-	archived := true
 	a.withBusy("archive:"+sessionID, requestTimeout, func(ctx context.Context, svc app.Service) error {
-		return svc.UpdateSession(ctx, sessionID, app.SessionPatch{Archived: &archived})
+		return svc.ArchiveSession(ctx, sessionID)
 	}, func(err error) {
 		if err == nil {
-			a.toast(ui.ToastSuccess, "已归档会话", "可在桌面端的归档列表里恢复")
+			a.toast(ui.ToastSuccess, "已归档会话", "在“会话 → 已归档”里可以恢复")
+		}
+	})
+}
+
+func (a *mobileApp) fetchArchived(reply func([]app.ArchivedSession, error)) {
+	svc := a.service()
+	if svc == nil {
+		reply(nil, app.ErrNotPaired)
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, requestTimeout)
+		list, err := svc.Archived(ctx)
+		cancel()
+		a.cx.Post(func() { reply(list, err) })
+	}()
+}
+
+func (a *mobileApp) restoreArchived(archiveID string, done func(error)) {
+	a.withBusy("restore:"+archiveID, requestTimeout, func(ctx context.Context, svc app.Service) error {
+		return svc.RestoreArchived(ctx, archiveID)
+	}, func(err error) {
+		if err == nil {
+			a.toast(ui.ToastSuccess, "已恢复会话", "它回到了原来的项目")
+		}
+		if done != nil {
+			done(err)
 		}
 	})
 }
@@ -700,6 +726,54 @@ func (a *mobileApp) fetchAgents(reply func([]app.AgentPreset, error)) {
 		cancel()
 		a.cx.Post(func() { reply(agents, err) })
 	}()
+}
+
+func (a *mobileApp) saveAgent(id string, patch app.AgentPatch, done func(app.AgentPreset, error)) {
+	a.withBusy("agent:"+id, requestTimeout, func(ctx context.Context, svc app.Service) error {
+		var agent app.AgentPreset
+		var err error
+		if id == "" {
+			agent, err = svc.CreateAgent(ctx, patch)
+		} else {
+			agent, err = svc.UpdateAgent(ctx, id, patch)
+		}
+		if err == nil && done != nil {
+			a.cx.Post(func() { done(agent, nil) })
+		}
+		return err
+	}, func(err error) {
+		if err == nil {
+			a.toast(ui.ToastSuccess, "Agent 已保存", patch.Name)
+		} else if done != nil {
+			done(app.AgentPreset{}, err)
+		}
+	})
+}
+
+func (a *mobileApp) deleteAgent(id string, done func(error)) {
+	a.withBusy("agent-delete:"+id, requestTimeout, func(ctx context.Context, svc app.Service) error {
+		return svc.DeleteAgent(ctx, id)
+	}, func(err error) {
+		if err == nil {
+			a.toast(ui.ToastSuccess, "Agent 已删除", "")
+		}
+		if done != nil {
+			done(err)
+		}
+	})
+}
+
+// revokeDevice asks the desktop to delete this pairing. The desktop answers
+// after the token stops working, so the local credential is cleared too.
+func (a *mobileApp) revokeDevice() {
+	a.withBusy("revoke", requestTimeout, func(ctx context.Context, svc app.Service) error {
+		return svc.RevokeDevice(ctx)
+	}, func(err error) {
+		if err == nil {
+			a.unbind()
+			a.toast(ui.ToastSuccess, "已撤销这台设备", "桌面上不再保留本机凭据")
+		}
+	})
 }
 
 // applyModel sets the model on a live runtime, else on the stored record.

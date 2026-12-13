@@ -249,7 +249,22 @@ func (a *mobileApp) projectPage(cx *core.Scope, nav *base.Nav[route], projectID 
 
 func (a *mobileApp) sessionsPage(cx *core.Scope, nav *base.Nav[route]) base.NavPage {
 	query := core.NewSignal(cx, "")
-	body := core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
+	archivedOpen := core.NewSignal(cx, false)
+	archived := core.NewSignalFunc(cx, []app.ArchivedSession(nil), nil)
+	archivedLoaded := core.NewSignal(cx, false)
+	archivedErr := core.NewSignal(cx, "")
+	loadArchived := func() {
+		archivedErr.Set("")
+		a.fetchArchived(func(list []app.ArchivedSession, err error) {
+			if err != nil {
+				archivedErr.Set(err.Error())
+				return
+			}
+			archived.Set(list)
+			archivedLoaded.Set(true)
+		})
+	}
+	scroll := core.Scroll{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 		core.View{Style: core.Style{Padding: core.All(16), Gap: 12, PaddingEnv: core.EnvEdges{Bottom: core.EnvSafeArea}}, Children: []core.Node{
 			searchField(cx, query, "搜索全部会话"),
 			core.Dynamic(func(cx *core.Scope) core.Node {
@@ -271,13 +286,54 @@ func (a *mobileApp) sessionsPage(cx *core.Scope, nav *base.Nav[route]) base.NavP
 			}),
 		}},
 	}}
-	return a.page(cx, "会话", nil, nil, body)
+	sheet := ui.Sheet{Open: func() bool { return archivedOpen.Get() }, OnClose: func() { archivedOpen.Set(false) }, Label: "已归档会话", Children: []core.Node{
+		core.Dynamic(func(cx *core.Scope) core.Node {
+			c := ui.ColorsOf(cx)
+			out := []core.Node{
+				ui.Text("已归档", 17, ui.Semibold, c.Text),
+				body(cx, "归档的会话不占工作台，恢复后会回到原来的项目。"),
+			}
+			if !archivedLoaded.Get() {
+				out = append(out, ui.Text("正在读取…", 13, ui.Regular, c.Muted))
+			}
+			if msg := archivedErr.Get(); msg != "" {
+				out = append(out, body(cx, msg), ui.Button{Text: "重试", Variant: ui.ButtonOutline, OnPress: loadArchived})
+			}
+			if archivedLoaded.Get() && len(archived.Get()) == 0 {
+				out = append(out, ui.Text("没有已归档的会话", 13, ui.Regular, c.Muted))
+			}
+			for _, item := range archived.Get() {
+				item := item
+				meta := firstNonEmpty(item.Backend, "会话")
+				out = append(out, core.View{Style: core.Style{Gap: 8}, Children: []core.Node{
+					ui.Text(firstNonEmpty(item.Title, "未命名会话"), 14, ui.Semibold, c.Text),
+					ui.Text(meta, 11, ui.Regular, c.Muted),
+					ui.Button{Text: "恢复", Variant: ui.ButtonOutline, OnPress: func() {
+						a.restoreArchived(item.ArchiveID, func(err error) {
+							if err == nil {
+								loadArchived()
+							}
+						})
+					}},
+				}})
+			}
+			return core.View{Style: core.Style{Gap: 12}, Children: out}
+		}),
+	}}
+	return a.page(cx, "会话", nil, []core.Node{
+		ui.IconButton{Icon: lucide.Archive, Label: "已归档", OnPress: func() {
+			archivedLoaded.Set(false)
+			archivedOpen.Set(true)
+			loadArchived()
+		}},
+	}, core.Stack{Style: core.Style{FlexGrow: 1}, Children: []core.Node{scroll, sheet}})
 }
 
 // --- settings --------------------------------------------------------------
 
 func (a *mobileApp) settingsPage(cx *core.Scope) core.Node {
 	confirm := core.NewSignal(cx, "")
+	agents := a.newAgentManager(cx)
 	c := ui.ColorsOf(cx)
 	creds := a.creds.Get()
 
@@ -315,6 +371,9 @@ func (a *mobileApp) settingsPage(cx *core.Scope) core.Node {
 		pressRow(cx, "重新连接", []core.Node{ui.Icon(lucide.RefreshCw, 17, c.Accent), grow(), body(cx, "重新连接"), chevron(cx)},
 			func() { a.kick() }),
 		divider(cx),
+		pressRow(cx, "Agent 管理", []core.Node{ui.Icon(lucide.Bot, 17, c.Accent), grow(), body(cx, "新建、编辑或删除 Agent"), chevron(cx)},
+			func() { agents.show() }),
+		divider(cx),
 		pressRow(cx, "重新配对", []core.Node{ui.Icon(lucide.QrCode, 17, c.Text), grow(), body(cx, "换一台电脑或重新扫码"), chevron(cx)},
 			func() { confirm.Set("repair") }),
 		divider(cx),
@@ -351,7 +410,7 @@ func (a *mobileApp) settingsPage(cx *core.Scope) core.Node {
 				return core.View{Style: core.Style{Gap: 12}, Children: []core.Node{
 					ui.Text("撤销这台设备", 17, ui.Semibold, c.Text),
 					body(cx, "桌面会删除本机凭据，之后这台设备无法再连接，直到重新配对。"),
-					ui.Button{Text: "先在本机清除（撤销需在桌面完成）", Variant: ui.ButtonOutline, OnPress: func() { confirm.Set(""); a.unbind() }},
+					ui.Button{Text: "撤销这台设备", Variant: ui.ButtonDanger, OnPress: func() { confirm.Set(""); a.revokeDevice() }},
 					ui.Button{Text: "取消", Variant: ui.ButtonGhost, OnPress: func() { confirm.Set("") }},
 				}}
 			case "unbind":
@@ -369,6 +428,7 @@ func (a *mobileApp) settingsPage(cx *core.Scope) core.Node {
 	return core.Stack{Style: core.Style{FlexGrow: 1}, Children: []core.Node{
 		a.page(cx, "设置", nil, nil, content),
 		sheet,
+		agents.node,
 	}}
 }
 

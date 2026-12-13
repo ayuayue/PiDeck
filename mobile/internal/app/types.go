@@ -112,10 +112,34 @@ type ModelGroup struct {
 
 // AgentPreset is one selectable agent definition.
 type AgentPreset struct {
-	ID          string
-	Name        string
-	Description string
-	Backend     string
+	ID           string
+	Name         string
+	Description  string
+	Icon         string
+	SystemPrompt string
+	Category     string
+	Backend      string
+	Builtin      bool
+}
+
+// AgentPatch creates or edits an agent preset. Empty fields keep an existing
+// value on edit; the desktop validates names and the system prompt length.
+type AgentPatch struct {
+	Name         string
+	Description  string
+	Icon         string
+	SystemPrompt string
+	Category     string
+	Backend      string
+}
+
+// ArchivedSession is a conversation in the desktop archive.
+type ArchivedSession struct {
+	ArchiveID string
+	Title     string
+	ProjectID string
+	Backend   string
+	UpdatedAt time.Time
 }
 
 // State is one consistent look at the desktop.
@@ -149,7 +173,6 @@ type SessionPatch struct {
 	Permission *string
 	AgentID    *string
 	Backend    *string
-	Archived   *bool
 }
 
 // CreateSessionInput creates a conversation in a project.
@@ -207,6 +230,19 @@ type Service interface {
 	SetPermission(ctx context.Context, target Target, preset string) error
 	// Agents lists agent presets.
 	Agents(ctx context.Context) ([]AgentPreset, error)
+	// CreateAgent adds an agent preset.
+	CreateAgent(ctx context.Context, in AgentPatch) (AgentPreset, error)
+	// UpdateAgent edits an agent preset; empty fields stay as they are.
+	UpdateAgent(ctx context.Context, id string, in AgentPatch) (AgentPreset, error)
+	// DeleteAgent removes an agent preset.
+	DeleteAgent(ctx context.Context, id string) error
+
+	// Archived lists restorable conversations.
+	Archived(ctx context.Context) ([]ArchivedSession, error)
+	// ArchiveSession moves a conversation into the desktop archive.
+	ArchiveSession(ctx context.Context, sessionID string) error
+	// RestoreArchived puts an archived conversation back in its project.
+	RestoreArchived(ctx context.Context, archiveID string) error
 
 	// RevokeDevice forgets this device on the desktop.
 	RevokeDevice(ctx context.Context) error
