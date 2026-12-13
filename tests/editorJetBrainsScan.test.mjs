@@ -73,13 +73,14 @@ function loadEditorDetector(fsStub, platform = "win32") {
 
 // ── matchProgramsDirName：目录名前缀匹配规则 ─────────────────────────
 
-test("editorLaunchSpawnOptions：win32 带 windowsHide，避免 cmd /c start 闪控制台", () => {
+test("editorLaunchSpawnOptions：只隐藏 cmd 启动器，GUI 主程序保持可见", () => {
 	const { editorLaunchSpawnOptions } = loadEditorDetector({});
 	const options = editorLaunchSpawnOptions();
 	assert.equal(options.detached, true);
 	assert.equal(options.stdio, "ignore");
 	assert.equal(options.shell, false);
-	assert.equal(options.windowsHide, true);
+	assert.equal(options.windowsHide, false);
+	assert.equal(editorLaunchSpawnOptions(true).windowsHide, true);
 });
 
 test("matchProgramsDirName matches versioned and unversioned JetBrains dirs", () => {
