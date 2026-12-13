@@ -1,3 +1,35 @@
+## v0.14.5 (2026-12-14)
+
+PiDeck 0.14.5 lets you resume native Codex and CodeBuddy sessions, check Antigravity quotas, and choose which metrics appear below the composer.
+
+### 🚀 New Features
+- **Discover and resume durable Codex and CodeBuddy sessions** — find existing sessions from configured ACP tools and reopen them through their original backend. Child sessions stay nested under their parent.
+- **Antigravity usage quotas and reset countdowns** — show available quota and when it resets for the configured Antigravity tool.
+- **A more capable session-start composer** — use the same responsive composer for welcome and empty sessions, with project selection, remote-file access, and clearer no-project actions.
+- **Customizable composer metrics** — hide or show context and usage metrics, save your selection, and inspect provider usage details. The status bar fits as many complete metrics as the window allows.
+- **Clearer action feedback across the workbench** — show lifecycle and completion feedback for cloud sync, terminal, automation, Git, settings, favorites, plugins and session search actions.
+
+### 🐛 Fixes
+- **ACP session discovery and switching are more reliable** — isolate discovery from active ACP sessions, normalize CodeBuddy session data, serialize CLI changes with runtime activation, and keep unsent sessions switchable across backend previews.
+- **ACP tool usage and streaming state stay accurate** — preserve compaction state, stream ACP peer markdown correctly, and avoid misreporting discovery-only child intent as a dispatched task.
+- **Automation cancellation preserves its terminal state** — ignore cancellation-triggered idle events so a stopped run is not shown as active again.
+- **Editor limits preserve unsaved work** — retain dirty editor contents when changing the file-size limit.
+- **Portable startup preserves the portable data root** — avoid redirecting portable installs to the standard user-data directory.
+- **External GUI editors remain visible** — keep launched editor windows available instead of hiding them behind PiDeck.
+- **Provider model discovery handles larger catalogs and output limits** — paginate model requests and read output limits more accurately. Model settings now label the maximum output token count explicitly.
+- **Provider usage polling recovers across refresh boundaries** — keep automatic usage updates running after provider references change.
+- **Session navigation and response rendering remain stable** — preserve send-scroll ownership, improve timeline transitions, and animate streamed Markdown without moving work onto per-frame JavaScript.
+- **Cloud authorization reports its actual state** — show busy and failure feedback consistently for GitHub, OneDrive and Google sign-in.
+- **Workspace colors and scaling adapt correctly** — unify the three-column surfaces across light and dark palettes and retain Chromium resources needed by Windows display scaling.
+
+### ✨ Improvements
+- **Pi compatibility follows pi 1.10.0** — refresh the built-in model catalog and compatibility notes; Pi CLI remains separately installed and updated.
+- **More responsive workspace interactions** — refine transitions, overlays, prompt suggestions, attachment layout, sidebar controls and session widgets.
+
+Thanks to **ayuayue**, **bfzha**, **CMSMortal-chen**, **hetingyi** and **ZedingZhang** for contributing to this release.
+
+Thanks also to **橘子** and **微时** for providing model services.
+
 ## v0.14.4 (2026-12-11)
 
 PiDeck 0.14.4 adds native Codex App Server sessions, improves ACP tasks and queued prompts, and fixes session reads, RPC event ordering and subagent status display.

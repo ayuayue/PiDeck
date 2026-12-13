@@ -50,6 +50,7 @@ function loadConfigManager() {
 				};
 			}
 			if (id === "../../shared/i18n/mainProcessCopy") return { mainProcessT: () => "" };
+			if (id === "./providerModelPagination") return { fetchProviderModelListing: assert.fail };
 			if (id === "./parseProviderModels") return { parseProviderModelsResponse: () => [] };
 			if (id === "./providerMigration") {
 				return { isSafeProviderName: () => true };

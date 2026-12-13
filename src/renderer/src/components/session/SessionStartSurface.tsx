@@ -72,6 +72,7 @@ function StartSurfaceShell(props: { children: ReactNode }) {
 		observer.observe(host);
 		return () => observer.disconnect();
 	}, []);
+	// scroll-ok: transient — this fixed welcome/empty-session composer disappears when a message is sent; compact windows need this viewport.
 	return (
 		// session-start-surface 保留类名供壁纸模式契约（bg-transparent 透出下层壁纸）；
 		// [--font-size-input] 在容器作用域放大输入框字号（14→15.5px），

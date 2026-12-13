@@ -75,7 +75,11 @@ test("ACP draft tool change clears the old native session identity and mode on d
 test("ACP draft backend change clears its old native identity", async (t) => {
 	const h = await setup(t);
 	const id = await h.createDraft();
-	const updated = await h.update(id, { backend: "pi", acpToolId: null });
+	h.onCancel(async () => {
+		assert.ok(h.gate.wait(id), "backend switch must block remounts before cancellation");
+		assert.equal(h.catalog.get(id).backend, "acp", "cancel the old runtime before changing the backend");
+	});
+	const updated = await h.update(id, { backend: "pi" });
 	assert.equal(updated.backend, "pi");
 	assert.equal(updated.acpSessionId, undefined);
 	assert.deepEqual(h.cancellations, [id]);

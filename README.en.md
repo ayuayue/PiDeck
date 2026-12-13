@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.4-blue)
+![Version](https://img.shields.io/badge/version-0.14.5-blue)
 
 <!-- star-history:start -->
 <picture>
@@ -83,15 +83,18 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.14.4** (2026-12-11)
+> **Latest: v0.14.5** (2026-12-14)
 
-### v0.14.4 Release Highlights
-- 🚀 **Native Codex App Server sessions**
-- 🚀 **Discover and resume native ACP sessions**
-- ✨ **Linked sessions inherit the parent session's model and reasoning level**
-- ✨ **Local pi scheduled tasks activate the selected mode**
-- ✨ **Session-header repair preserves the original file**
-- ✨ **Pi RPC events retain input order**
+### v0.14.5 Release Highlights
+- 🚀 **Discover and resume durable Codex and CodeBuddy sessions**
+- 🚀 **Antigravity usage quotas and reset countdowns**
+- 🚀 **A more capable session-start composer**
+- 🚀 **Customizable composer metrics**
+- 🚀 **Clearer action feedback across the workbench**
+- ✨ **ACP session discovery and switching are more reliable**
+- ✨ **ACP tool usage and streaming state stay accurate**
+- ✨ **Automation cancellation preserves its terminal state**
+- ✨ **Editor limits preserve unsaved work**
 
 [View Full Changelog →](CHANGELOG.md)
 

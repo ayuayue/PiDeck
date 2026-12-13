@@ -196,9 +196,11 @@ test("usage provider prefers the live runtime provider so real sessions can prob
 	assert.equal(resolveComposerUsageProvider("pi", { provider: "  " }, " "), undefined);
 });
 
-test("provider usage and detailed values are inside the details panel, not the summary", () => {
+test("provider usage appears in the responsive summary and full details panel", () => {
 	const { ComposerStatsLine } = loadStatsForRender({ success: true, kind: "balance" });
 	const tree = ComposerStatsLine({ state: { ttftMs: 210, totalMs: 4300, tps: 31, inputTokens: 800, outputTokens: 90 } });
+	const summary = nodes(tree).find((node) => node.type === "composer-summary");
+	assert.ok(summary.props.parts.some((part) => part.metric === "providerUsage" && part.text.includes("$12.50")));
 	const panel = nodes(tree).find((node) => node.props?.["data-testid"] === "composer-stats-details");
 	assert.ok(panel);
 	assert.ok(nodes(panel).some((node) => node.props?.["data-testid"] === "composer-provider-usage"));

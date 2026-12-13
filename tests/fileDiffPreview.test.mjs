@@ -70,7 +70,7 @@ test("CSV 单元格编辑只在可保存的文件上开放，且走统一的脏/
 	assert.match(source, /<CsvPreview[^>]*onChange=\{readOnlyView \? undefined : handleEditorChange\}/);
 	// 单元格提交必须走 handleEditorChange（dirty 上报 + 500ms 防抖落盘 + Ctrl+S 前置），
 	// 不能自己 setContent，否则保存链路与编辑器不一致。
-	assert.match(source, /contentRef\.current = value;\n\t\t\tsetContent\(value\);\n\t\t\tsetDirty\(true\);/);
+	assert.match(source, /contentRef\.current = value;\n\t\t\tsetContent\(value\);\n\t\t\treportDirty\(true\);/);
 });
 
 test("docx/xlsx 提供「用系统程序编辑」入口（预览本身只读）", () => {

@@ -10,6 +10,20 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.14.5
+
+发布时间：2026-12-14
+
+- 🚀 **发现并恢复 Codex 与 CodeBuddy 原生会话**
+- 🚀 **Antigravity 配额与重置倒计时**
+- 🚀 **更完整的会话起始输入框**
+- 🚀 **可自定义输入框用量指标**
+- 🚀 **工作台操作反馈更明确**
+- ✨ **ACP 会话发现与切换更可靠**
+- ✨ **ACP 工具使用与流式状态保持准确**
+- ✨ **取消自动化任务后保持终态**
+- ✨ **编辑器调整文件大小限制时保留未保存修改**
+
 ## v0.14.4
 
 发布时间：2026-12-11

@@ -2,19 +2,18 @@ import { useLayoutEffect, useRef, useState } from "react";
 import type { ComposerStatPart } from "./ComposerStatsLine";
 import { t } from "../../i18n";
 
-/** Summary is a priority projection, not another persisted preference. At most one speed is shown. */
+/** Keep every enabled metric eligible; width only affects this temporary projection. */
 export function composerSummaryCandidates(parts: readonly ComposerStatPart[]): ComposerStatPart[] {
-	const find = (metric: ComposerStatPart["metric"]) => parts.find((part) => part.metric === metric);
-	return [find("turns"), find("replyDuration") ?? find("llmDuration"), find("tps") ?? find("sessionTps")].filter((part): part is ComposerStatPart => part !== undefined);
+	return [...parts];
 }
 
 /** Fit whole labels in priority order; never truncate a value or shrink its font to make it fit. */
 export function fitComposerSummary(widths: readonly number[], availableWidth: number): number[] {
 	const selected: number[] = [];
 	let used = 0;
-	for (let index = 0; index < widths.length && selected.length < 3; index++) {
+	for (let index = 0; index < widths.length; index++) {
 		const width = widths[index];
-		const next = used + (selected.length ? 12 : 0) + width;
+		const next = used + (selected.length ? 8 : 0) + width;
 		if (width > 0 && next <= availableWidth - 2) {
 			selected.push(index);
 			used = next;
@@ -51,7 +50,7 @@ export function ComposerStatsSummary(props: { parts: readonly ComposerStatPart[]
 		<div ref={slotRef} className="relative flex min-w-0 flex-1 justify-end" data-testid="composer-stats-summary">
 			{/* Intrinsic-size probes are out of flow and excluded from the accessibility tree. */}
 			<div className="pointer-events-none invisible absolute size-0 overflow-hidden" aria-hidden="true">
-				<div ref={measureRef} className="flex w-max gap-3 whitespace-nowrap">
+				<div ref={measureRef} className="flex w-max gap-2 whitespace-nowrap">
 					{candidates.map((part) => (
 						<span key={part.metric}>{part.text}</span>
 					))}
@@ -60,14 +59,14 @@ export function ComposerStatsSummary(props: { parts: readonly ComposerStatPart[]
 			{visible.length > 0 && (
 				<button
 					type="button"
-					className="inline-flex shrink-0 items-center gap-3 whitespace-nowrap rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+					className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 					onClick={props.onDetails}
 					aria-haspopup="dialog"
 					aria-expanded={props.detailsOpen}
 					aria-label={t("composerStats.details")}
 				>
 					{visible.map((index) => (
-						<span key={candidates[index].metric} data-metric={candidates[index].metric} title={candidates[index].hint}>
+						<span key={`${candidates[index].metric}-${index}`} data-metric={candidates[index].metric} title={candidates[index].hint}>
 							{candidates[index].text}
 						</span>
 					))}
