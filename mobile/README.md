@@ -14,7 +14,8 @@ mobile/
   chat.go            会话页：消息流、思考/工具折叠、审批、输入区、底部操作面板
   internal/app/      纯数据契约（Session/Message/Tool/Approval/Model…）
   internal/model/    邀请解析、筛选、折叠、相对时间等纯函数
-  internal/transport HTTP 客户端（配对、快照、消息、发送、中止、审批、模型、Agent、会话管理）
+  internal/client/   与桌面端共用的 HTTP 客户端（Delta 分支提交 9812adadf 原样引入）
+  internal/transport 适配层：把 client 映射到 app.Service，并做错误归类
   nsgo.yaml          NSGo 构建配置（包名 com.pideck.mobile，权限 CAMERA/INTERNET）
   assets/Icon.png    应用图标
 ```
@@ -49,25 +50,29 @@ nsgo build -target android_x64     # x86_64 模拟器
 2. 手输入口地址 + 8 位短码（地址可带或不带 scheme，默认 https）。
 
 ```
-POST {baseURL}/api/pair
+POST {baseURL}/api/pair/exchange
 {"code":"12345678","deviceName":"Pixel 9"}
 
 200 {"deviceId":"...","token":"...","hostName":"工作室 Mac mini"}
 401/403/404  → 短码无效或过期
 ```
 
-凭据（BaseURL / DeviceID / Token / HostName）写入系统安全存储（Android Keystore / iOS Keychain），
-重启免配对；设置页可撤销设备（`POST /api/devices/{id}/revoke`）或解绑本地凭据。
+配对解析与请求由 `internal/client` 提供（`client.ParseInvite` / `client.Pair`），
+传输层只做适配，不再保留第二套实现。
+
+凭据（`BaseURL` / `DeviceID` / `Token` / `HostName`）写入系统安全存储（Android Keystore / iOS Keychain），
+重启免配对；设置页可解绑本地凭据。桌面端当前基线没有设备撤销路由，撤销入口会明确提示
+“请在 PiDeck 设置里移除这台设备”，不会伪造成功。
 除 `localhost`/`127.0.0.1` 外只接受 `https://`，避免明文传输令牌。
 
-其余接口按 PiDeck Web API：`GET /api/state`、`GET /api/sessions/:id/messages`、`POST /api/chat`、
-`POST /api/sessions/:id/runtime/{activate,abort,restart,compact,model,thinking,permission,models}`、
-`POST /api/ui-response`、`GET /api/agents`、`POST /api/sessions`、`POST /api/sessions/:id/runtime/clone`
-等；鉴权头为 `Authorization: Bearer <Token>`。
+其余接口按 Delta 的 `internal/client` 契约：`GET /api/state`、`GET /api/sessions/:id/messages/page`、
+`POST /api/chat`、`POST /api/sessions/:id/runtime/{activate,abort,restart,compact,model,thinking,permission,models}`、
+`POST /api/ui-response`、`GET /api/agents`、`POST /api/sessions`、`POST /api/sessions/:id/{update,copy,delete}` 等；
+鉴权头为 `Authorization: Bearer <Token>`。
 
-> 截至本次开发，`pi-desktop-dev` 的 dev 分支上尚未合并 `/api/pair` 服务端路由（桌面 Web 服务目前是
-> 单令牌鉴权），Delta 分支也还没有 `mobile/internal/client`。手机端已按上述契约实现并接入
-> `transport.Pair / transport.New`，桌面配对路由落地后即可端到端联调；联调前用 mock 验证了 UI 流程。
+> PiDeck 桌面端 `e89aaffcb` 基线尚未提供 `/api/pair/exchange` 与设备撤销路由（Web 服务目前是单令牌鉴权）。
+> 手机端已按 Delta 客户端契约接入，并用本地 HTTPS mock 跑通配对、工作台、会话、发送与审批链路；
+> 桌面路由合并后即可对真实主机联调。
 
 ## 已实现
 
@@ -76,13 +81,13 @@ POST {baseURL}/api/pair
 - 会话：消息流（用户气泡、助手回合、思考折叠、工具调用折叠与输出、代码块、图片）、审批卡片、
   发送/中止、长按或底部面板切换模型、思考级别、权限、Agent，更多菜单支持改名、复制、重启、压缩、删除。
 - 会话列表：全部会话搜索、运行状态、一键进入。
-- 设置：宿主信息、在线状态、撤销设备、解绑、Tailscale/安全说明、版本。
+- 设置：宿主信息、在线状态、撤销设备提示、解绑、Tailscale/安全说明、版本。
 - 断线/前后台：健康检查轮询 + 前台恢复主动探测，横幅与状态徽标提示重连。
 - 深浅色跟随系统、窄屏自适应、输入法类型（URL/数字）与安全区处理。
 
 ## 未验证 / 待接入
 
-- 桌面端 `/api/pair`、设备撤销与 SSE/轮询事件流尚未在该分支提供，配对链路只对 mock 验证过。
+- 桌面端 `/api/pair/exchange`、设备撤销与事件流尚未在该基线提供，配对链路只对本地 HTTPS mock 验证过。
 - iOS 需要 macOS + Xcode 构建，本机未验证；共用代码已按 NSGo 跨平台 API 编写。
 - 发布签名、真机安装包、Tailscale 真实网络下的扫码配对未验证。
 - Agent 预设的创建/编辑/删除依赖桌面接口语义，当前只覆盖会话级 Agent 切换与会话创建。

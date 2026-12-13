@@ -13,6 +13,7 @@ import (
 	"github.com/nsgo-dev/nsgo/ui"
 
 	"pideck/mobile/internal/app"
+	"pideck/mobile/internal/client"
 	"pideck/mobile/internal/model"
 	"pideck/mobile/internal/transport"
 )
@@ -439,15 +440,17 @@ func (a *mobileApp) pair(raw, entry, code string) {
 	var short string
 	var err error
 	raw = strings.TrimSpace(raw)
-	var inv model.Invite
 	if raw != "" {
-		inv, err = model.ParseInvite(raw)
+		base, short, err = client.ParseInvite(raw)
 	} else {
-		inv, err = model.ManualInvite(entry, code)
+		entry = strings.TrimSpace(entry)
+		if entry != "" && !strings.Contains(entry, "://") {
+			entry = "https://" + entry
+		}
+		base, short, err = client.ParseInvite(entry + " " + strings.TrimSpace(code))
 	}
-	base, short = inv.BaseURL, inv.Code
 	if err != nil {
-		a.toast(ui.ToastWarning, "连接信息不完整", err.Error())
+		a.toast(ui.ToastWarning, "连接信息不完整", "需要 https 地址和 8 位数字短码")
 		return
 	}
 	device := "PiDeck Mobile"
@@ -631,6 +634,17 @@ func (a *mobileApp) deleteSession(sessionID string, done func(error)) {
 		}
 		if done != nil {
 			done(err)
+		}
+	})
+}
+
+func (a *mobileApp) archiveSession(sessionID string) {
+	archived := true
+	a.withBusy("archive:"+sessionID, requestTimeout, func(ctx context.Context, svc app.Service) error {
+		return svc.UpdateSession(ctx, sessionID, app.SessionPatch{Archived: &archived})
+	}, func(err error) {
+		if err == nil {
+			a.toast(ui.ToastSuccess, "已归档会话", "可在桌面端的归档列表里恢复")
 		}
 	})
 }

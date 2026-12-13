@@ -1,133 +1,71 @@
-// Package transport talks to a PiDeck desktop over its web API. It is the one
-// place HTTP lives: screens call app.Service, never this package directly.
-//
-// Authentication is a device token minted by pairing (POST /api/pair with the
-// eight digit code) and sent as "Authorization: Bearer <token>". Every request
-// carries a timeout; failures are classified for the reconnect ladder.
+// Package transport adapts the shared mobile client (internal/client) to the
+// app.Service interface used by the UI. HTTP, invite parsing, pairing, SSE and
+// auth live in internal/client; this package only projects the desktop's JSON
+// into UI models and keeps the app's error contract.
 package transport
 
 import (
-	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"pideck/mobile/internal/app"
+	"pideck/mobile/internal/client"
 )
-
-const userAgent = "PiDeckMobile/0.1"
 
 // Client implements app.Service against one desktop.
 type Client struct {
-	base     string
-	token    string
-	deviceID string
-	hostName string
-	hc       *http.Client
+	c    *client.Client
+	name string
 }
 
 // New builds a service for stored credentials.
 func New(c app.Credentials) *Client {
 	return &Client{
-		base:     strings.TrimRight(c.BaseURL, "/"),
-		token:    c.Token,
-		deviceID: c.DeviceID,
-		hostName: c.HostName,
-		hc:       &http.Client{Timeout: 25 * time.Second},
+		c: client.New(client.Credentials{
+			BaseURL: c.BaseURL, DeviceID: c.DeviceID, Token: c.Token, HostName: c.HostName,
+		}),
+		name: c.HostName,
 	}
 }
 
 // HostName is the desktop name learned at pairing, for the connect screen.
-func (c *Client) HostName() string { return c.hostName }
+func (c *Client) HostName() string { return c.name }
 
 // Pair exchanges a one-time code for this device's credentials.
 func Pair(ctx context.Context, baseURL, code, deviceName string) (app.Credentials, error) {
-	base := strings.TrimRight(baseURL, "/")
-	if base == "" || code == "" {
-		return app.Credentials{}, errors.New("缺少入口地址或配对码")
-	}
-	body := map[string]any{
-		"code":       code,
-		"deviceName": deviceName,
-		"platform":   "mobile",
-		"client":     userAgent,
-	}
-	payload, err := json.Marshal(body)
+	creds, err := client.Pair(ctx, baseURL, code, deviceName)
 	if err != nil {
-		return app.Credentials{}, err
+		return app.Credentials{}, translate(err)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/pair", bytes.NewReader(payload))
-	if err != nil {
-		return app.Credentials{}, err
-	}
-	req.Header.Set("content-type", "application/json")
-	req.Header.Set("user-agent", userAgent)
-	hc := &http.Client{Timeout: 20 * time.Second}
-	res, err := hc.Do(req)
-	if err != nil {
-		return app.Credentials{}, err
-	}
-	defer res.Body.Close()
-	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden || res.StatusCode == http.StatusNotFound {
-		return app.Credentials{}, fmt.Errorf("配对码无效或已过期（HTTP %d）", res.StatusCode)
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return app.Credentials{}, serverError(res.StatusCode, data)
-	}
-	var out struct {
-		DeviceID string `json:"deviceId"`
-		Token    string `json:"token"`
-		HostName string `json:"hostName"`
-		Device   *struct {
-			ID    string `json:"id"`
-			Token string `json:"token"`
-		} `json:"device"`
-		Error string `json:"error"`
-	}
-	if err := json.Unmarshal(data, &out); err != nil {
-		return app.Credentials{}, fmt.Errorf("配对响应无法解析: %w", err)
-	}
-	if out.Error != "" {
-		return app.Credentials{}, errors.New(out.Error)
-	}
-	creds := app.Credentials{BaseURL: base}
-	if out.Device != nil {
-		creds.DeviceID, creds.Token = out.Device.ID, out.Device.Token
-	}
-	if creds.DeviceID == "" {
-		creds.DeviceID = out.DeviceID
-	}
-	if creds.Token == "" {
-		creds.Token = out.Token
-	}
-	if creds.DeviceID == "" || creds.Token == "" {
-		return app.Credentials{}, errors.New("配对响应缺少设备凭据")
-	}
-	creds.HostName = out.HostName
-	return creds, nil
+	return app.Credentials{
+		BaseURL: creds.BaseURL, DeviceID: creds.DeviceID,
+		Token: creds.Token, HostName: creds.HostName,
+	}, nil
 }
 
-// Revoke asks the desktop to forget this device.
+// RevokeDevice is honest about the baseline contract: the desktop has no
+// active revoke route yet, so revocation happens on the desktop and the phone
+// can only clear its own credential.
 func (c *Client) RevokeDevice(ctx context.Context) error {
-	return c.post(ctx, "/api/devices/"+url.PathEscape(c.deviceID)+"/revoke", nil, nil)
+	return errors.New("桌面端暂不支持远程撤销，请在 PiDeck 设置里移除这台设备")
 }
 
-// Close releases idle connections.
-func (c *Client) Close() error {
-	c.hc.CloseIdleConnections()
-	return nil
-}
+func (c *Client) Close() error { return nil }
 
 // State fetches one dashboard snapshot.
 func (c *Client) State(ctx context.Context) (app.State, error) {
+	obj, err := c.c.State(ctx)
+	if err != nil {
+		return app.State{}, translate(err)
+	}
 	var raw struct {
 		HostName          string             `json:"hostName"`
 		Projects          []wireProject      `json:"projects"`
@@ -135,7 +73,7 @@ func (c *Client) State(ctx context.Context) (app.State, error) {
 		Runtimes          []wireRuntime      `json:"runtimes"`
 		PendingUIRequests []wirePendingUIReq `json:"pendingUiRequests"`
 	}
-	if err := c.get(ctx, "/api/state", &raw); err != nil {
+	if err := decode(obj, &raw); err != nil {
 		return app.State{}, err
 	}
 	st := app.State{HostName: raw.HostName, ServerTime: time.Now()}
@@ -170,7 +108,10 @@ func (c *Client) State(ctx context.Context) (app.State, error) {
 	for _, p := range raw.PendingUIRequests {
 		a := app.Approval{
 			SessionID: p.SessionID, RequestID: p.RequestID, AgentID: p.AgentID,
-			RuntimeGeneration: p.RuntimeGeneration, Title: p.Title, Detail: p.Placeholder,
+			RuntimeGeneration: p.RuntimeGeneration, Title: p.Title, Detail: p.Detail,
+		}
+		if a.Detail == "" {
+			a.Detail = p.Placeholder
 		}
 		for _, o := range p.Options {
 			a.Options = append(a.Options, app.ApprovalOption{Label: o, Value: o})
@@ -180,12 +121,23 @@ func (c *Client) State(ctx context.Context) (app.State, error) {
 	return st, nil
 }
 
-// Messages fetches a conversation's visible history.
+// Messages fetches a conversation's visible history. The client serves the
+// same tail page as the host's first stream snapshot.
 func (c *Client) Messages(ctx context.Context, sessionID string) ([]app.Message, error) {
+	page, err := c.c.History(ctx, sessionID, nil, 40)
+	if err != nil {
+		return nil, translate(err)
+	}
+	return projectMessages(page.Messages)
+}
+
+// projectMessages folds tool rows into their assistant turn and maps the
+// desktop's history objects onto the UI's messages.
+func projectMessages(messages []client.Object) ([]app.Message, error) {
 	var raw struct {
 		Messages []wireMessage `json:"messages"`
 	}
-	if err := c.get(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/messages", &raw); err != nil {
+	if err := decode(client.Object{"messages": messages}, &raw); err != nil {
 		return nil, err
 	}
 	out := make([]app.Message, 0, len(raw.Messages))
@@ -227,37 +179,27 @@ func (c *Client) Messages(ctx context.Context, sessionID string) ([]app.Message,
 }
 
 func (c *Client) SendPrompt(ctx context.Context, in app.SendInput) error {
-	body := map[string]any{
-		"message":   in.Prompt,
-		"requestId": fmt.Sprintf("mobile-%d", time.Now().UnixNano()),
-	}
-	if _, err := c.runtimeCommand(ctx, in.Target, "", body, false); err != nil {
-		return err
-	}
-	return nil
+	return translate(c.c.Send(ctx, in.Target.SessionID, messageID(), in.Prompt, nil, nil))
 }
 
 func (c *Client) Abort(ctx context.Context, t app.Target) error {
-	_, err := c.runtimeCommand(ctx, t, "abort", nil, false)
-	return err
+	return c.runtime(ctx, t, "abort", nil)
 }
 
 func (c *Client) Restart(ctx context.Context, t app.Target) error {
-	_, err := c.runtimeCommand(ctx, t, "restart", nil, false)
-	return err
+	return c.runtime(ctx, t, "restart", nil)
 }
 
 func (c *Client) Compact(ctx context.Context, t app.Target, prompt string) error {
-	body := map[string]any{}
+	params := client.Object{}
 	if prompt != "" {
-		body["prompt"] = prompt
+		params["prompt"] = prompt
 	}
-	_, err := c.runtimeCommand(ctx, t, "compact", body, false)
-	return err
+	return c.runtime(ctx, t, "compact", params)
 }
 
 func (c *Client) Respond(ctx context.Context, sessionID string, a app.Approval, value string) error {
-	resp := map[string]any{}
+	resp := client.Object{}
 	switch {
 	case strings.EqualFold(value, "__cancel__"):
 		resp["cancelled"] = true
@@ -266,52 +208,51 @@ func (c *Client) Respond(ctx context.Context, sessionID string, a app.Approval, 
 	default:
 		resp["value"] = value
 	}
-	return c.post(ctx, "/api/ui-response", map[string]any{
-		"sessionId": sessionID, "requestId": a.RequestID,
-		"agentId": a.AgentID, "runtimeGeneration": a.RuntimeGeneration,
-		"response": resp,
-	}, nil)
+	return translate(c.c.Respond(ctx, client.Target{
+		SessionID: sessionID, AgentID: a.AgentID, RuntimeGeneration: int64(a.RuntimeGeneration),
+	}, a.RequestID, resp))
 }
 
 func (c *Client) CreateSession(ctx context.Context, in app.CreateSessionInput) (app.Session, error) {
-	body := map[string]any{"projectId": in.ProjectID}
+	prefs := client.Object{"projectId": in.ProjectID}
 	if in.Title != "" {
-		body["title"] = in.Title
+		prefs["title"] = in.Title
 	}
 	if in.ModelID != "" {
-		body["model"] = in.ModelID
+		prefs["model"] = in.ModelID
 	}
 	if in.Thinking != "" {
-		body["thinkingLevel"] = in.Thinking
+		prefs["thinkingLevel"] = in.Thinking
 	}
 	if in.Permission != "" {
-		body["permissionPreset"] = in.Permission
+		prefs["permissionPreset"] = in.Permission
 	}
 	if in.AgentID != "" {
-		body["agentPreset"] = in.AgentID
+		prefs["agentPreset"] = in.AgentID
 	}
 	if in.Backend != "" {
-		body["backend"] = in.Backend
+		prefs["backend"] = in.Backend
+	}
+	obj, err := c.c.CreateSession(ctx, in.ProjectID, prefs)
+	if err != nil {
+		return app.Session{}, translate(err)
 	}
 	var out struct {
 		Session *wireSession `json:"session"`
 	}
-	if err := c.post(ctx, "/api/sessions", body, &out); err != nil {
-		return app.Session{}, err
-	}
-	if out.Session == nil {
+	if err := decode(obj, &out); err != nil || out.Session == nil {
 		return app.Session{ProjectID: in.ProjectID, Title: in.Title, Status: "draft"}, nil
 	}
 	return app.Session{ID: out.Session.ID, ProjectID: out.Session.ProjectID, Title: out.Session.Title, Status: out.Session.Status}, nil
 }
 
 func (c *Client) UpdateSession(ctx context.Context, sessionID string, patch app.SessionPatch) error {
-	body := map[string]any{}
+	body := client.Object{}
 	if patch.Title != nil {
 		body["title"] = *patch.Title
 	}
 	if patch.Model != nil {
-		body["model"] = map[string]string{"provider": patch.Model.Provider, "modelId": patch.Model.ID, "modelName": patch.Model.Name}
+		body["model"] = client.Object{"provider": patch.Model.Provider, "modelId": patch.Model.ID, "modelName": patch.Model.Name}
 	}
 	if patch.Thinking != nil {
 		body["thinkingLevel"] = *patch.Thinking
@@ -325,52 +266,56 @@ func (c *Client) UpdateSession(ctx context.Context, sessionID string, patch app.
 	if patch.Backend != nil {
 		body["backend"] = *patch.Backend
 	}
-	return c.post(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/update", body, nil)
+	if patch.Archived != nil {
+		body["archived"] = *patch.Archived
+	}
+	_, err := c.c.UpdateSession(ctx, sessionID, body)
+	return translate(err)
 }
 
 func (c *Client) CopySession(ctx context.Context, sessionID string) (app.Session, error) {
+	obj, err := c.c.CopySession(ctx, sessionID)
+	if err != nil {
+		return app.Session{}, translate(err)
+	}
 	var out struct {
 		Session *wireSession `json:"session"`
 	}
-	if err := c.post(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/copy", nil, &out); err != nil {
-		return app.Session{}, err
-	}
-	if out.Session == nil {
+	if err := decode(obj, &out); err != nil || out.Session == nil {
 		return app.Session{}, errors.New("复制成功但未返回新会话")
 	}
 	return app.Session{ID: out.Session.ID, ProjectID: out.Session.ProjectID, Title: out.Session.Title}, nil
 }
 
 func (c *Client) DeleteSession(ctx context.Context, sessionID string) error {
-	return c.post(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/delete", nil, nil)
+	return translate(c.c.DeleteSession(ctx, sessionID))
 }
 
 func (c *Client) Models(ctx context.Context, sessionID string) ([]app.ModelGroup, error) {
-	raw, err := c.runtimeCommand(ctx, app.Target{SessionID: sessionID}, "models", nil, false)
+	obj, err := c.c.Post(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/runtime/models", client.Object{})
 	if err != nil {
-		return nil, err
+		return nil, translate(err)
 	}
-	return normalizeModels(raw), nil
+	return normalizeModels(anyObject(obj)), nil
 }
 
 func (c *Client) SetModel(ctx context.Context, t app.Target, provider, modelID, modelName string) error {
-	_, err := c.runtimeCommand(ctx, t, "model", map[string]any{
-		"provider": provider, "modelId": modelID, "modelName": modelName,
-	}, false)
-	return err
+	return c.runtime(ctx, t, "model", client.Object{"provider": provider, "modelId": modelID, "modelName": modelName})
 }
 
 func (c *Client) SetThinking(ctx context.Context, t app.Target, level string) error {
-	_, err := c.runtimeCommand(ctx, t, "thinking", map[string]any{"level": level}, false)
-	return err
+	return c.runtime(ctx, t, "thinking", client.Object{"level": level})
 }
 
 func (c *Client) SetPermission(ctx context.Context, t app.Target, preset string) error {
-	_, err := c.runtimeCommand(ctx, t, "permission", map[string]any{"preset": preset}, false)
-	return err
+	return c.runtime(ctx, t, "permission", client.Object{"preset": preset})
 }
 
 func (c *Client) Agents(ctx context.Context) ([]app.AgentPreset, error) {
+	obj, err := c.c.Agents(ctx)
+	if err != nil {
+		return nil, translate(err)
+	}
 	var raw struct {
 		Agents []struct {
 			ID          string `json:"id"`
@@ -385,7 +330,7 @@ func (c *Client) Agents(ctx context.Context) ([]app.AgentPreset, error) {
 			Backend     string `json:"backend"`
 		} `json:"profiles"`
 	}
-	if err := c.get(ctx, "/api/agents", &raw); err != nil {
+	if err := decode(obj, &raw); err != nil {
 		return nil, err
 	}
 	out := make([]app.AgentPreset, 0, len(raw.Agents)+len(raw.Profiles))
@@ -398,103 +343,53 @@ func (c *Client) Agents(ctx context.Context) ([]app.AgentPreset, error) {
 	return out, nil
 }
 
-// runtimeCommand posts /api/sessions/<id>/runtime/<action> and unwraps the
-// desktop's SessionCommandResult envelope. action "" means the prompt endpoint.
-func (c *Client) runtimeCommand(ctx context.Context, t app.Target, action string, extra map[string]any, _ bool) (any, error) {
-	body := map[string]any{}
-	if t.SessionID != "" {
-		body["target"] = map[string]any{
-			"sessionId": t.SessionID, "agentId": t.AgentID,
-			"runtimeGeneration": t.RuntimeGeneration,
-		}
-	}
-	for k, v := range extra {
-		body[k] = v
-	}
-	path := "/api/sessions/" + url.PathEscape(t.SessionID) + "/prompt"
-	if action != "" {
-		path = "/api/sessions/" + url.PathEscape(t.SessionID) + "/runtime/" + action
-	}
-	var out struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if err := c.post(ctx, path, body, &out); err != nil {
-		return nil, err
-	}
-	if len(out.Result) == 0 || string(out.Result) == "null" {
-		return nil, nil
-	}
-	var envelope struct {
-		OK    bool            `json:"ok"`
-		Value json.RawMessage `json:"value"`
-		Error *struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(out.Result, &envelope); err == nil {
-		if !envelope.OK && envelope.Error != nil {
-			msg := envelope.Error.Message
-			if msg == "" {
-				msg = envelope.Error.Code
-			}
-			return nil, errors.New(msg)
-		}
-		var value any
-		_ = json.Unmarshal(envelope.Value, &value)
-		return value, nil
-	}
-	var value any
-	_ = json.Unmarshal(out.Result, &value)
-	return value, nil
+func (c *Client) runtime(ctx context.Context, t app.Target, action string, params client.Object) error {
+	_, err := c.c.Runtime(ctx, client.Target{
+		SessionID: t.SessionID, AgentID: t.AgentID, RuntimeGeneration: int64(t.RuntimeGeneration),
+	}, action, params)
+	return translate(err)
 }
 
-func (c *Client) get(ctx context.Context, path string, out any) error {
-	return c.do(ctx, http.MethodGet, path, nil, out)
-}
-
-func (c *Client) post(ctx context.Context, path string, body any, out any) error {
-	return c.do(ctx, http.MethodPost, path, body, out)
-}
-
-func (c *Client) do(ctx context.Context, method, path string, body, out any) error {
-	var reader io.Reader
-	if body != nil {
-		payload, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		reader = bytes.NewReader(payload)
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, reader)
-	if err != nil {
-		return err
-	}
-	req.Header.Set("accept", "application/json")
-	req.Header.Set("user-agent", userAgent)
-	if body != nil {
-		req.Header.Set("content-type", "application/json")
-	}
-	if c.token != "" {
-		req.Header.Set("authorization", "Bearer "+c.token)
-	}
-	res, err := c.hc.Do(req)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
-	if err != nil {
-		return err
-	}
-	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
-		return fmt.Errorf("%w（HTTP %d）", app.ErrRevoked, res.StatusCode)
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return serverError(res.StatusCode, data)
-	}
-	if out == nil || len(bytes.TrimSpace(data)) == 0 {
+// translate keeps the app's sentinel errors and turns client errors into text
+// a phone screen can show.
+func translate(err error) error {
+	if err == nil {
 		return nil
+	}
+	switch {
+	case errors.Is(err, client.ErrRevoked):
+		return fmt.Errorf("%w：配对已失效（HTTP 401），请重新配对", app.ErrRevoked)
+	case errors.Is(err, client.ErrProtocol):
+		return errors.New("桌面返回了无法识别的响应，请确认 PiDeck 版本")
+	case errors.Is(err, client.ErrInvalid):
+		return errors.New("配对链接或地址无效：需要 https 地址和 8 位短码")
+	case errors.Is(err, client.ErrBusy):
+		return errors.New("上一条消息还在发送，请稍候")
+	case errors.Is(err, client.ErrRejected):
+		return errors.New("桌面拒绝了这次操作")
+	case errors.Is(err, client.ErrNetwork):
+		return errors.New("连不上桌面：检查地址、网络或 Tailscale 状态")
+	}
+	var status client.HTTPError
+	if errors.As(err, &status) {
+		return fmt.Errorf("桌面返回 HTTP %d", int(status))
+	}
+	return err
+}
+
+// messageID is unique per turn and reused only by the client's retry path.
+func messageID() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("mobile-%d", time.Now().UnixNano())
+	}
+	return "mobile-" + hex.EncodeToString(b[:])
+}
+
+func decode(obj client.Object, out any) error {
+	data, err := json.Marshal(obj)
+	if err != nil {
+		return fmt.Errorf("响应无法解析: %w", err)
 	}
 	if err := json.Unmarshal(data, out); err != nil {
 		return fmt.Errorf("响应无法解析: %w", err)
@@ -502,31 +397,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
-func serverError(status int, data []byte) error {
-	var payload struct {
-		Message string `json:"message"`
-		Error   string `json:"error"`
-		Code    string `json:"code"`
-	}
-	msg := ""
-	if json.Unmarshal(data, &payload) == nil {
-		msg = firstNonEmpty(payload.Message, payload.Error, payload.Code)
-	}
-	msg = strings.TrimSpace(msg)
-	if len(msg) > 200 {
-		msg = msg[:200]
-	}
-	if msg == "" {
-		msg = strings.TrimSpace(string(data))
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
-	}
-	if msg == "" {
-		return fmt.Errorf("桌面返回 HTTP %d", status)
-	}
-	return fmt.Errorf("桌面返回 HTTP %d：%s", status, msg)
-}
+func anyObject(obj client.Object) any { return map[string]any(obj) }
 
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {

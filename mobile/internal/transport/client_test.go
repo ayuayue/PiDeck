@@ -1,32 +1,24 @@
 package transport
 
 import (
-	"context"
-	"net/http"
-	"net/http/httptest"
+	"encoding/json"
 	"testing"
 
-	"pideck/mobile/internal/app"
+	"pideck/mobile/internal/client"
 )
 
 func TestMessagesAttachesToolRows(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/sessions/s1/messages" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("content-type", "application/json")
-		_, _ = w.Write([]byte(`{"messages":[
-			{"id":"u1","role":"user","text":"查一下"},
-			{"id":"a1","role":"assistant","text":"先读文件","thinking":"需要看实现","timestamp":1},
-			{"id":"t1","role":"tool","text":"read_file","meta":{"toolName":"read_file","status":"ok","args":{"path":"a.go","line":3},"fullText":"package a"}},
-			{"id":"a2","role":"assistant","text":"读完了","stopReason":"stop"}
-		]}`))
-	}))
-	defer srv.Close()
-
-	c := New(app.Credentials{BaseURL: srv.URL, DeviceID: "d", Token: "t"})
-	msgs, err := c.Messages(context.Background(), "s1")
+	const fixture = `[
+		{"id":"u1","role":"user","text":"查一下"},
+		{"id":"a1","role":"assistant","text":"先读文件","thinking":"需要看实现","timestamp":1},
+		{"id":"t1","role":"tool","text":"read_file","meta":{"toolName":"read_file","status":"ok","args":{"path":"a.go","line":3},"fullText":"package a"}},
+		{"id":"a2","role":"assistant","text":"读完了","stopReason":"stop"}
+	]`
+	var objects []client.Object
+	if err := json.Unmarshal([]byte(fixture), &objects); err != nil {
+		t.Fatal(err)
+	}
+	msgs, err := projectMessages(objects)
 	if err != nil {
 		t.Fatal(err)
 	}

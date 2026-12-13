@@ -277,7 +277,11 @@ func (a *mobileApp) sessionRow(cx *core.Scope, nav *base.Nav[route], s app.Sessi
 	running := s.Running
 	line := projectName
 	if sub := model.SessionSubtitle(s); sub != "" {
-		line = strings.TrimSpace(line + " · " + sub)
+		if line == "" {
+			line = sub
+		} else {
+			line = line + " · " + sub
+		}
 	}
 	if rel := model.RelativeTime(time.Now(), s.UpdatedAt); rel != "" {
 		line = strings.TrimSpace(line + " · " + rel)

@@ -473,6 +473,7 @@ func (a *mobileApp) menuSheet(cx *core.Scope, menu *core.Signal[bool], id string
 			rows = append(rows,
 				row(lucide.Pencil, "重命名", c.Text, onRename),
 				row(lucide.Copy, "复制会话", c.Text, func() { menu.Set(false); a.copySession(id) }),
+				row(lucide.Archive, "归档会话", c.Text, func() { menu.Set(false); a.archiveSession(id) }),
 				row(lucide.RotateCw, "重启 Agent", c.Text, func() { menu.Set(false); a.restart(id) }),
 				row(lucide.Archive, "压缩上下文", c.Text, func() { menu.Set(false); a.compact(id) }),
 				row(lucide.Trash, "删除会话", c.Danger, onDelete),

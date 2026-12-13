@@ -8,64 +8,15 @@ import (
 	"pideck/mobile/internal/app"
 )
 
-func TestParseInvite(t *testing.T) {
-	cases := []struct {
-		name string
-		raw  string
-		url  string
-		code string
-		err  error
-	}{
-		{"scheme+encoded", "pideck://pair?url=https%3A%2F%2Fbox.tailnet.ts.net&code=12345678", "https://box.tailnet.ts.net", "12345678", nil},
-		{"trailing slash", "pideck://pair?url=https%3A%2F%2Fbox.tailnet.ts.net%2F&code=87654321", "https://box.tailnet.ts.net", "87654321", nil},
-		{"spaced code and zero width", "\u200b pideck://pair?url=https://box.example.com&code=1234 5678 ", "https://box.example.com", "12345678", nil},
-		{"missing url", "pideck://pair?code=12345678", "", "", ErrInviteURL},
-		{"short code", "pideck://pair?url=https://box.example.com&code=1234567", "", "", ErrInviteCode},
-		{"letters in code", "pideck://pair?url=https://box.example.com&code=1234abcd", "", "", ErrInviteCode},
-		{"wrong scheme", "https://box.example.com/?code=12345678", "", "", ErrInviteScheme},
-		{"plain http remote", "pideck://pair?url=http%3A%2F%2Fbox.example.com&code=12345678", "", "", ErrInviteInsecure},
-		{"loopback http ok", "pideck://pair?url=http%3A%2F%2F127.0.0.1%3A8787&code=12345678", "http://127.0.0.1:8787", "12345678", nil},
-		{"empty", "   ", "", "", ErrInviteEmpty},
-		{"userinfo rejected", "pideck://pair?url=https%3A%2F%2Fu%3Ap%40box.example.com&code=12345678", "", "", ErrInviteURLForm},
-		{"port rejected", "pideck://pair?url=https%3A%2F%2Fbox.example.com%3Aabc&code=12345678", "", "", ErrInviteURLForm},
+func TestNormalizeCode(t *testing.T) {
+	for in, want := range map[string]string{"1234 5678": "12345678", "123-456-78": "12345678", " 12345678 ": "12345678"} {
+		got, err := NormalizeCode(in)
+		if err != nil || got != want {
+			t.Fatalf("%q: got %q err=%v", in, got, err)
+		}
 	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			got, err := ParseInvite(c.raw)
-			if c.err != nil {
-				if !errors.Is(err, c.err) {
-					t.Fatalf("want %v, got %v", c.err, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected error: %v", err)
-			}
-			if got.BaseURL != c.url || got.Code != c.code {
-				t.Fatalf("got %+v, want url=%q code=%q", got, c.url, c.code)
-			}
-		})
-	}
-}
-
-func TestManualInvite(t *testing.T) {
-	got, err := ManualInvite("box.tailnet.ts.net/", "12345678")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got.BaseURL != "https://box.tailnet.ts.net" || got.Code != "12345678" {
-		t.Fatalf("got %+v", got)
-	}
-	if _, err := ManualInvite("", "12345678"); !errors.Is(err, ErrInviteURL) {
-		t.Fatalf("want ErrInviteURL, got %v", err)
-	}
-	if _, err := ManualInvite("https://host", "1234"); !errors.Is(err, ErrInviteCode) {
-		t.Fatalf("want ErrInviteCode, got %v", err)
-	}
-	// A pasted full invite wins over the code field.
-	got, err = ManualInvite("pideck://pair?url=https%3A%2F%2Fa.example.com&code=11112222", "99999999")
-	if err != nil || got.Code != "11112222" {
-		t.Fatalf("got %+v err=%v", got, err)
+	if _, err := NormalizeCode("1234"); err == nil {
+		t.Fatal("short code accepted")
 	}
 }
 

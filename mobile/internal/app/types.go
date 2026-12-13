@@ -149,6 +149,7 @@ type SessionPatch struct {
 	Permission *string
 	AgentID    *string
 	Backend    *string
+	Archived   *bool
 }
 
 // CreateSessionInput creates a conversation in a project.
