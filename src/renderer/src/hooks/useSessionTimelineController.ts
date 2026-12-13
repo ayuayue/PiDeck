@@ -133,9 +133,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	ownerKeyRef.current = ownerKey;
 	// 切换恢复时读滚动锚点快照用（不订阅：恢复后滚动写 atom 不打扰已恢复的视口）
 	const store = useStore();
-	const cacheSliceAtom = useMemo(() => selectAtom(sessionMessagesCacheAtom, (cache) => (options.sessionId ? cache[options.sessionId]?.messages : undefined), Object.is), [options.sessionId]);
-	const cachedMessages = useAtomValue(cacheSliceAtom);
-	const messages = options.messages ?? cachedMessages ?? [];
+	// 从同一份缓存快照读取消息和游标，避免跳转提交时混用新旧两页。
+	const cachedEntry = useAtomValue(options.sessionId ? sessionMessageCacheBySessionIdAtomFamily(options.sessionId) : NO_CACHE_ENTRY_ATOM);
+	const messages = options.messages ?? cachedEntry?.messages ?? [];
 	const controllerEnabled = options.sessionId !== undefined && options.messages === undefined;
 
 	/** 与锚点一起保存：DOM 裁剪窗口是阅读位置的一部分，而非瞬时 UI 状态。 */
@@ -173,8 +173,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, [readVisibleRows]);
 
 	// ── Load messages from disk when sessionId changes ──
-	// 只订本会话缓存条目（family selectAtom 隔离）：其它会话的消息到达/分页不拖着重渲染本栏。
-	const cachedEntry = useAtomValue(options.sessionId ? sessionMessageCacheBySessionIdAtomFamily(options.sessionId) : NO_CACHE_ENTRY_ATOM);
 	// 预热空窗口期间历史仍在前缀；加载/空态必须看完整显示数组，不能只看 runtime 窗口。
 	const runtimeHistory = controllerEnabled && cachedEntry?.source === "runtime" ? cachedEntry.history : undefined;
 	const combinedMessages = useMemo(() => (runtimeHistory?.nextAfterEntryId ? runtimeHistory.messages : runtimeHistory ? [...runtimeHistory.messages, ...messages] : messages), [runtimeHistory, messages]);
@@ -281,11 +279,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	// 首次 effect 前让 ref 与初始跟随状态一致，避免按旧值处理滚动。
 	const autoScrollRef = useRef(autoScroll);
 	const programmaticScrollGuardRef = useRef(createProgrammaticScrollGuard());
-	/**
-	 * 历史浏览代数：回底/切会话时递增。在途历史分页与扩窗任务捕获发起时代数，
-	 * 返回时若已过期只允许写缓存，不得再驱动 DOM 扩窗/锚点恢复（迟到结果
-	 * 把刚回底的视口重新拉回历史模式的根因防护）。
-	 */
+	/** 新跳转、回底或切换会话使之前的翻页和定位失效。 */
 	const historyBrowseGenerationRef = useRef(0);
 	/**
 	 * 已确认的向上输入在下一帧消费：wheel 回调早于浏览器默认滚动，而
@@ -453,6 +447,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		loadMoreAnchorRef.current = undefined;
 		setJumpAnchorMessageId(null);
 		setPendingJump(undefined);
+		pendingJumpRef.current = undefined;
 		lastWindowExpandAtRef.current = 0;
 		lastHistoryLoadAtRef.current = 0;
 	}, []);
@@ -597,7 +592,14 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, []);
 
 	// ── 滚动所有权（子 hook：回底 / 顶部插入钉行 / 引擎跟底上报 / 发送置顶）──
-	const { scrollToBottom, scrollTimelineBy, pinViewportAfterPrepend, captureBrowsePin, pinBrowseRow, setAutoScrollFromScroller } = useTimelineScrollOwnership({
+	const {
+		scrollToBottom: followBottom,
+		scrollTimelineBy,
+		pinViewportAfterPrepend,
+		captureBrowsePin,
+		pinBrowseRow,
+		setAutoScrollFromScroller: reportFollow,
+	} = useTimelineScrollOwnership({
 		ownerKey,
 		ownerKeyRef,
 		timelineRef,
@@ -632,7 +634,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	});
 
 	// ── 历史窗口加载与分页（子 hook：请求编排 + 游标 + 失败文案）──
-	const { diskPage, historyHasMore, hasEarlierPages, hasNewerPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
+	const { diskPage, historyHasMore, hasEarlierPages, hasNewerPages, visibleMessages, isLoadingMessagePage, setIsLoadingMessagePage, loadMoreError, setLoadMoreError, loadMoreMessages, loadNewerMessages, returnToLatest, reloadFromDisk, startDshHostAndReload } = useTimelineHistoryPaging({
 		sessionId: options.sessionId,
 		controllerEnabled,
 		messages,
@@ -656,6 +658,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		getLatestLoad,
 		isTimelineAtBottom,
 		ports: {
+			getRevision: (id) => store.get(sessionMessagesCacheAtom)[id]?.revision,
 			readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
 			startDshHost: () => desktopApi.sessions.startDshHost(),
 			setLoadState,
@@ -671,7 +674,12 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	/** 用户在跳转收敛期间真动手了（引擎上报的真实输入），循环下一帧就收手。 */
 	const jumpSettleInterruptedRef = useRef(false);
 	// ── 跳转落位与收敛（子 hook：定位 → 逐帧纠偏 → 兜底落点）──
-	const { jumpToMessage, scrollJumpTargetIntoView, settleJumpTarget, findFallbackJumpRow } = useTimelineJumpNavigation({
+	const {
+		jumpToMessage: navigateToMessage,
+		scrollJumpTargetIntoView,
+		settleJumpTarget,
+		findFallbackJumpRow,
+	} = useTimelineJumpNavigation({
 		ownerKey,
 		ownerKeyRef,
 		timelineRef,
@@ -694,6 +702,45 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		setPendingJump,
 		setJumpAnchorMessageId,
 	});
+
+	const jumpToMessage = useCallback(
+		(messageId: string) => {
+			if (!timelineRef.current || ownerKeyRef.current !== ownerKey) return;
+			invalidateHistoryBrowsing();
+			setIsLoadingMessagePage(false);
+			setLoadMoreError(null);
+			navigateToMessage(messageId);
+		},
+		[invalidateHistoryBrowsing, navigateToMessage, ownerKey, setIsLoadingMessagePage, setLoadMoreError],
+	);
+
+	const returningToLatest = useRef<number | null>(null);
+	const scrollToBottom = useCallback(() => {
+		if (ownerKeyRef.current !== ownerKey) return;
+		followBottom();
+		if (hasNewerPages) {
+			returningToLatest.current = historyBrowseGenerationRef.current;
+			returnToLatest();
+		}
+	}, [followBottom, hasNewerPages, ownerKey, returnToLatest]);
+
+	// 尾页替换后由已有跟随引擎接管新高度。只在显式回底时执行，滚轮续页仍保留阅读位置。
+	useLayoutEffect(() => {
+		if (returningToLatest.current === null || (hasNewerPages && !loadMoreError)) return;
+		const generation = returningToLatest.current;
+		returningToLatest.current = null;
+		if (!hasNewerPages && generation === historyBrowseGenerationRef.current && autoScrollRef.current) {
+			void scrollerScrollApiRef.current?.scrollToBottom({ animation: "instant", duration: 500 });
+		}
+	}, [hasNewerPages, loadMoreError]);
+
+	const setAutoScrollFromScroller = useCallback(
+		(following: boolean, userRelock = false) => {
+			if (following && hasNewerPages) return;
+			reportFollow(following, userRelock);
+		},
+		[hasNewerPages, reportFollow],
+	);
 
 	useEffect(() => {
 		loadMoreAnchorRef.current = undefined;
@@ -775,8 +822,10 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			// 「最终回答安静定位」动画——动画自激发的 scroll 派生意图带 source="scroll"，
 			// 且被 programmaticScroll 窗口抑制，不会把自己取消掉（状态驱动取消）。
 			if (source === "input") {
+				returningToLatest.current = null;
 				cancelJumpDomWait();
 				setPendingJump(undefined);
+				pendingJumpRef.current = undefined;
 				setJumpAnchorMessageId(null);
 				browsePinRef.current = null;
 				browsePinFrozenRef.current = false;
@@ -791,7 +840,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			}
 			if (intent !== "up") {
 				const timeline = timelineRef.current;
-				if (timeline && hasNewerPages && !loadMoreError && isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight)) loadNewerMessages();
+				if (timeline && hasNewerPages && !loadMoreError && (intent === "relock" || isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight))) loadNewerMessages();
 				return;
 			}
 
@@ -830,8 +879,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 					return;
 				}
 
-				// 本地 cohort 已耗尽后，在近顶部预取一页；真正触顶同样只翻一页。
-				if (timeline.scrollTop <= expandThreshold && hasMore && !isLoadingMessagePage) {
+				// 目录定位期间和程序化滚动不发起自动翻页。
+				if (timeline.scrollTop <= expandThreshold && hasMore && !isLoadingMessagePage && !loadMoreError && !pendingJumpRef.current && !autoScrollRef.current) {
 					if (now - lastHistoryLoadAtRef.current < HISTORY_AUTO_LOAD_COOLDOWN_MS) return;
 					lastHistoryLoadAtRef.current = now;
 					escapeAutoScroll();
@@ -893,7 +942,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	const fetchJumpPageOnce = useJumpPageFetch({
 		sessionId: options.sessionId,
 		revision: cachedEntry?.revision,
-		isRequestCurrent: (request) => ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === jumpRequestGeneration && pendingJumpRef.current === request,
+		isRequestCurrent: (request) => ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === jumpRequestGeneration && (pendingJumpRef.current === request || (pendingJump !== undefined && pendingJumpRef.current === pendingJump)),
 		readRecordMessagePage: desktopApi.sessions.readRecordMessagePage,
 		prependHistoryPage,
 		setPendingJump,
@@ -949,6 +998,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		}
 		// 目标未挂载：按策略兜底扩窗（指数步长）/ 跳转驱动补页 / 放弃（防呆上限）。
 		// give-up 保留旧行为兜底：目标已不在数据（压缩清理/删除）时不无限扩窗（2026-08 黑屏治理）。
+		// 精确页已写入缓存时等待 React 订阅提交，不能拿旧游标再发一次大范围补页。
+		if (pendingJump.value.pageFetched && options.sessionId && store.get(sessionMessagesCacheAtom)[options.sessionId] !== cachedEntry) return;
 		const hasMorePages = hasEarlierPages;
 		// 冷会话等待：目标还没进数据、消息尚未上屏时 give-up 会误报「跳转失败」并丢掉插件导航（#401 复审 P0）；effect 依赖 combinedMessages，数据到达后自动重跑并落位。
 		if (!stillInData && shouldDeferJumpUntilLoaded({ targetIndex, messageCount: combinedMessages.length, surfaceLoading: isSurfaceLoading })) return;
@@ -999,7 +1050,27 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			return;
 		}
 		expandWindow(action.turns);
-	}, [clearTimelineReveal, combinedMessages, controllerEnabled, expandWindow, findFallbackJumpRow, hasEarlierPages, highlightMessage, isLoadingMessagePage, isSurfaceLoading, loadMoreError, loadMoreMessages, ownerKey, pendingJump, scrollJumpTargetIntoView, scrolledWindowTurns, settleJumpTarget]);
+	}, [
+		cachedEntry,
+		options.sessionId,
+		store,
+		clearTimelineReveal,
+		combinedMessages,
+		controllerEnabled,
+		expandWindow,
+		findFallbackJumpRow,
+		hasEarlierPages,
+		highlightMessage,
+		isLoadingMessagePage,
+		isSurfaceLoading,
+		loadMoreError,
+		loadMoreMessages,
+		ownerKey,
+		pendingJump,
+		scrollJumpTargetIntoView,
+		scrolledWindowTurns,
+		settleJumpTarget,
+	]);
 
 	return {
 		timelineRef,
@@ -1012,7 +1083,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		// 下一次「加载更多」是否触发 disk 轮次分页（窗口前还有历史）：
 		// 2026-11 轮次模型：runtime 会话一律按轮补页（无内存扩窗阶段），文案恒为「加载更多对话」
 		nextLoadIsHistory: controllerEnabled && !diskPage && historyHasMore,
-		isLoadingMoreMessages: diskPage || historyHasMore ? isLoadingMessagePage : false,
+		isLoadingMoreMessages: isLoadingMessagePage,
 		/** 上一次「加载更多」失败原因（原始 IPC 文案，渲染层错误行 title）；null = 无错误。 */
 		loadMoreError,
 		loadMoreMessages,
@@ -1028,7 +1099,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		/** 滚动回调：维护会话切换用的滚动锚点（rAF 合并，不触发渲染） */
 		handleTimelineScroll,
 		autoScroll,
-		showScrollToBottom,
+		showScrollToBottom: showScrollToBottom || hasNewerPages,
 		setAutoScrollFromScroller,
 		setUserScrollIntent,
 		scrollerScrollApiRef,

@@ -1,4 +1,4 @@
-import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, elementScroll, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { assertRangeIndexes, mergePinnedRange, resolveRunHeight, splitVirtualRunsByTail, VIRTUAL_ESTIMATED_RUN_HEIGHT } from "./virtualTimelinePolicy";
 
@@ -231,6 +231,8 @@ export interface VirtualRunListProps<T> {
 	 * （#401 复审）。传 controller.markProgrammaticScroll 即可。
 	 */
 	onBeforeScrollCorrection?: () => void;
+	/** 贴底时由消息滚动器独占位置，虚拟器仍测量行高。 */
+	following?: boolean;
 }
 
 /**
@@ -390,6 +392,9 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		// solid 期虚拟器不应工作：否则它按 scrollTop 变化 flushSync 重渲染整表（#401 终审 P2）。
 		count: solid || !virtualize ? 0 : virtualEntries.length,
 		getScrollElement: () => scrollRef.current,
+		scrollToFn: (offset, options, instance) => {
+			if (!props.following) elementScroll(offset, options, instance);
+		},
 		estimateSize,
 		getItemKey,
 		rangeExtractor,

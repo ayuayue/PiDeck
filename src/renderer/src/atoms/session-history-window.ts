@@ -20,7 +20,7 @@ export function messagePayloadBytes(message: ChatMessage): number {
 	}
 	return value;
 }
-/** 保留读者刚请求的一端；仅在保留区间两端都有稳定身份、可重新取页时允许淘汰。 */
+/** 取页锚点必须能在会话文件中定位。压缩摘要是插入正文之间的展示卡片。 */
 export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer"): { messages: ChatMessage[]; page: Cursor } {
 	let start = 0,
 		end = messages.length;
@@ -31,8 +31,8 @@ export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direct
 	}
 	if (start === 0 && end === messages.length) return { messages, page };
 	const retained = messages.slice(start, end);
-	const first = entryIdOf(retained[0]),
-		last = entryIdOf(retained.at(-1));
+	const first = entryIdOf(retained[0]?.meta?.type === "compaction" ? retained[1] : retained[0]);
+	const last = entryIdOf(retained.at(-1)?.meta?.type === "compaction" ? retained.at(-2) : retained.at(-1));
 	if (!first || !last) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
 	return { messages: retained, page: { ...page, ...(start > 0 ? { nextBefore: Math.max(1, page.nextBefore ?? 1), nextBeforeEntryId: first } : {}), ...(end < messages.length ? { nextAfterEntryId: last } : {}) } };
 }

@@ -939,7 +939,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 	return (
 		<MessageScroller
-			className={cn("message-timeline-host h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
+			className={cn("message-timeline-host relative h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
 			viewportClassName="message-timeline"
 			// 宽度约束落在内层 [role=log] 而非 scroller 宿主：视口撑满整个面板，
 			// 原生滚动条贴面板最右侧；内容列仍与 composer 同宽居中（见 chatContentWidth）。
@@ -958,14 +958,15 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				// 会话切换滚动位置保持：滚动时维护 per-session 锚点（rAF 合并，不触发渲染）
 				onScroll: controller.handleTimelineScroll,
 			}}
+			viewportOverlay={
+				isLoadingMoreMessages && (
+					<div role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center gap-2 bg-bg-panel/90 py-3 text-xs text-muted-foreground">
+						<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
+						{t("timeline.loadingMore")}
+					</div>
+				)
+			}
 		>
-			{isLoadingMoreMessages && (
-				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
-					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
-					{t("timeline.loadingMore")}
-				</div>
-			)}
-
 			{(isConversationLoading || activityIndicatorPlacement === "empty") && <SessionTimelineOpeningState loading={isConversationLoading}>{respondingIndicator}</SessionTimelineOpeningState>}
 
 			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
@@ -1057,6 +1058,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					<VirtualRunList
 						runs={multiSelectOpen || retainFullRuns ? reconciledRuns : displayRuns}
 						scrollRef={timelineRef}
+						following={controller.autoScroll}
 						cacheKey={sessionId}
 						renderRun={renderRunItem}
 						getRunId={virtualRunId}

@@ -15,6 +15,15 @@ function compile(filePath) {
 
 const railTicks = compile("src/renderer/src/components/session/timeline/outlineRailTicks.ts");
 
+test("目录项挂载和淘汰时保留同一个会话时间与跳转身份", () => {
+	const directory = [{ entryId: "queued", title: "queued", time: "19:01" }];
+	const loaded = { id: "rendered", entryId: "queued", role: "user", time: "18:45", title: "full" };
+	const [pending] = railTicks.mergeOutlineRailItems([], directory);
+	const [visible] = railTicks.mergeOutlineRailItems([loaded], directory);
+	assert.equal(visible.time, pending.time);
+	assert.equal(visible.id, loaded.id);
+	assert.equal(loaded.time, "18:45");
+});
 const makeItems = (count) => Array.from({ length: count }, (_, index) => ({ id: `msg-${index}` }));
 const idsOf = (items) => [...items].map((item) => item.id);
 const indexOfId = (id) => Number(id.slice(4));

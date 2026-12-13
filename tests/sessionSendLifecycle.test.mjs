@@ -2,6 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { SESSION_ID, createDeferred, createSendHarness } from "./helpers/sessionSendHarness.mjs";
 
+test("乐观发送和运行时确认保留历史分页位置", async () => {
+	const harness = createSendHarness({ sessionId: SESSION_ID, sendPrompt: async () => ({ accepted: true }) });
+	const { store, atoms } = harness;
+	const history = { messages: [], nextBefore: 27, nextBeforeEntryId: "old", version: "1:400" };
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: SESSION_ID, source: "runtime", messages: [{ id: "now", role: "user", text: "previous" }], windowStart: 13, windowStartFilePos: 41, cardCount: 1, history });
+	await harness.send();
+	const entry = store.get(atoms.sessionMessagesCacheAtom)[SESSION_ID];
+	assert.equal(harness.submissions.length, 1);
+	assert.equal(entry.windowStartFilePos, 41);
+	assert.equal(entry.windowStart, 13);
+	assert.equal(entry.cardCount, 1);
+	assert.equal(entry.history, history);
+});
 /** 用真实删除 atoms 退休来源会话，同时确认其他会话完全不受影响。 */
 function removeSession(harness) {
 	const { store, atoms } = harness;
