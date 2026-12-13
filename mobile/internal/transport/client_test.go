@@ -1,9 +1,13 @@
 package transport
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
+	"pideck/mobile/internal/app"
 	"pideck/mobile/internal/client"
 )
 
@@ -34,5 +38,32 @@ func TestMessagesAttachesToolRows(t *testing.T) {
 	}
 	if msgs[1].Thinking != "需要看实现" {
 		t.Fatalf("thinking not parsed: %q", msgs[1].Thinking)
+	}
+}
+
+func TestUpdateSessionSendsArchivePatch(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/sessions/s1/update" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		if r.Header.Get("Authorization") != "Bearer test-token" {
+			t.Errorf("missing bearer token")
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer server.Close()
+	previous := http.DefaultTransport
+	http.DefaultTransport = server.Client().Transport
+	defer func() { http.DefaultTransport = previous }()
+
+	c := New(app.Credentials{BaseURL: server.URL, DeviceID: "dev", Token: "test-token", HostName: "host"})
+	archived := true
+	if err := c.UpdateSession(context.Background(), "s1", app.SessionPatch{Archived: &archived}); err != nil {
+		t.Fatal(err)
+	}
+	if body["archived"] != true {
+		t.Fatalf("archive patch not sent: %+v", body)
 	}
 }
