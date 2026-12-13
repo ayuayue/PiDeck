@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: bff59ff8caa891e64283cbc51a8204ab3f1db2812a96ef1d6ad713f4a74bcba1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: fda60fc64a3f42b73a92944cd9eb4284e6d34bd1f3a2a31d198a6e6c76ba6463（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6346,6 +6346,16 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.enableWebServiceDesc": "開啟後會在本機啟動 HTTP 服務，區域網內其他裝置可通過你的電腦 IP 和埠訪問",
 	"settings.openWebService": "開啟 Web 服務",
 	"settings.webLocalService": "區域網 Web 服務",
+	"settings.mobile.title": "連線手機 · Tailscale Serve",
+	"settings.mobile.disabled": "啟用 Web 服務和令牌鑑權，監聽地址設為 127.0.0.1，儲存並重啟服務後重新整理。",
+	"settings.mobile.unavailable": "未能讀取 Tailscale 狀態。請在電腦和手機安裝並登入同一 Tailscale 網路，確認電腦可執行 tailscale serve status --json，然後重新整理。",
+	"settings.mobile.unconfigured": "未檢測到指向本機 Web 埠的私有 HTTPS 入口。確認兩端已加入同一 Tailscale 網路，在電腦終端檢查現有轉發，再按需執行下方命令並重新整理。請勿啟用 Funnel。",
+	"settings.mobile.ready": "已檢測到私有 HTTPS 轉發配置。手機需加入同一 Tailscale 網路。配對後可讀寫會話和操作智慧體，只邀請可信裝置。",
+	"settings.mobile.create": "生成一次性邀請",
+	"settings.mobile.invite": "手機掃碼、貼上整串，或輸入上方地址和八位碼。還剩 {seconds} 秒，最多嘗試五次。請勿轉發。",
+	"settings.mobile.revoke": "撤銷裝置",
+	"settings.mobile.confirm": "確認撤銷並斷開連線",
+	"settings.mobile.error": "手機管理操作失敗，請重新整理後重試。",
 	"settings.webLocalServiceDesc": "開啟後會在本機啟動 HTTP 服務，區域網內其他裝置可通過你的電腦 IP 和埠訪問",
 	"settings.webQrTitle": "掃碼訪問",
 	"settings.webQrDesc": "用手機掃描二維碼，直接開啟 PiDeck Web 服務",

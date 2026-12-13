@@ -41,6 +41,7 @@ import type { SessionForkResult } from "../sessions/sessionForkCommands";
 import { WebBodyTooLargeError, WebInvalidJsonError, readJson as readJsonBody, sendError as writeError, sendJson as writeJson, sendNoContent as writeNoContent } from "./WebHttpResponders";
 import { WebStaticAssets } from "./WebStaticAssets";
 import { WebApiRoutes } from "./WebApiRoutes";
+import { handleMobileOperation } from "./mobileOperations";
 import { LiteCompatRoutes } from "./LiteCompatRoutes";
 import { WebStateEventHub } from "./WebStateEventHub";
 import { toPublicSessions } from "./WebSessionProjection";
@@ -215,7 +216,17 @@ export class WebServiceManager {
 		return { running: false, host: "", port: 0, token: "", requiresAuth: false, tokenExpiresAt: null };
 	}
 
+	bindMobileArchives(actions: import("./MobileArchives").ArchiveActions) {
+		this.deps.mobileArchives?.bind(actions);
+	}
+
+	async manageMobile(input: import("../../shared/types/mobilePairing").MobileAction) {
+		if (!this.deps.mobilePairing) throw new Error("Mobile service unavailable");
+		return this.deps.mobilePairing.manage(input, this.current);
+	}
+
 	async stop() {
+		this.deps.mobilePairing?.stop();
 		// 解绑 pi 事件源与 DSH 等非 pi 后端的通道事件源，避免服务关闭后仍在转发事件到已失效的 SSE 连接。
 		this.eventStreamRouter.unbindPiSource();
 		this.eventStreamRouter.unbindChannelSource();
@@ -360,12 +371,27 @@ export class WebServiceManager {
 
 		// webServiceRequiresAuth 为 true 时强制令牌；/api/health 保持免鉴权以便健康检查。
 		// GET 与 SSE 允许 ?token= 查询参数（浏览器 EventSource 无法携带 header），其余走 Authorization: Bearer。
-		if (this.requiresAuth && url.pathname.startsWith("/api/") && !this.tokenAuth.isAuthorized(request, url)) {
+		const mobile = this.deps.mobilePairing;
+		if (mobile && url.pathname === "/api/pair/exchange" && request.method === "POST") {
+			const result = await mobile.exchange(request, this.current, await this.readJson<{ code?: unknown; deviceName?: unknown }>(request, 2048));
+			if (result) this.sendJson(response, result, { "cache-control": "no-store" });
+			else this.sendError(response, 401, "webError.unauthorized", "Invalid or expired invitation");
+			return;
+		}
+		const deviceId = url.pathname.startsWith("/api/") ? await mobile?.authorize(request, response, this.current) : undefined;
+		if (!deviceId && url.pathname.startsWith("/api/") && ((this.requiresAuth && !this.tokenAuth.isAuthorized(request, url)) || (!this.requiresAuth && request.headers.authorization?.startsWith("Bearer pdm_")))) {
 			this.sendError(response, 401, "webError.unauthorized", "A valid web service token is required");
 			return;
 		}
 		// PiDeck Lite 移动端兼容（只读）：仅开关打开时接管；/api/state 只对 Go 默认 UA 分流。
-		if (this.liteCompatEnabled && (await this.liteCompat.handle(url, request, response))) return;
+		if (deviceId && mobile) {
+			if (url.pathname === "/api/pair/revoke" && request.method === "POST") {
+				await mobile.revoke(deviceId, response);
+				this.sendJson(response, { ok: true });
+				return;
+			}
+			if (await handleMobileOperation(this.deps, url, request, response, () => this.notifySecurityChanged())) return;
+		} else if (this.liteCompatEnabled && (await this.liteCompat.handle(url, request, response))) return;
 		if (url.pathname === "/api/events" && request.method === "GET") {
 			this.stateHub.handle(request, response);
 			return;
@@ -463,6 +489,8 @@ export class WebServiceManager {
 			sessions: toPublicSessions(sessions),
 			runtimes,
 			pendingUiRequests: this.deps.listPendingUiRequests(),
+			...(this.deps.getAgentStore ? { agentRevision: this.deps.getAgentStore()?.revision } : {}),
+			...(this.deps.mobileArchives ? { archiveRevision: this.deps.mobileArchives.revision } : {}),
 			// ACP 工具清单（id/name，已按 acpEnabled + enabled 门控）：Web 端后端选择器的 ACP 入口。
 			// 空数组 = 不提供 ACP 选项——本机未开启 ACP 时不能把入口抛给手机端。
 			acpTools: this.deps.listAcpTools?.() ?? [],
