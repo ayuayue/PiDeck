@@ -1,0 +1,27 @@
+/* 保留原生滚动槽的宽度，避免切换时间线时正文换行。 */
+.turn-scrollbar + .message-timeline-host .message-timeline {
+  scrollbar-color: transparent transparent;
+}
+.turn-scrollbar {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 12;
+  width: var(--rail-inset, 12px);
+  height: 100%;
+  margin: 0;
+  writing-mode: vertical-lr;
+  direction: ltr;
+  appearance: none;
+  touch-action: none;
+  background: transparent;
+}
+.turn-scrollbar::-webkit-slider-thumb {
+  appearance: none;
+  width: 7px;
+  height: 32px;
+  border-radius: 4px;
+  background: var(--color-border-strong);
+}
+.turn-scrollbar:is(:hover, :focus-visible)::-webkit-slider-thumb {
+  background: var(--color-text-tertiary);
+}

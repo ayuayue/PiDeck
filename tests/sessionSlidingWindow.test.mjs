@@ -107,6 +107,11 @@ test("file reader and renderer budget traverse 1500 turns in both directions", a
 test("window budget rejects three broken implementations", () => {
 	const all = Array.from({ length: 1024 }, (_, i) => ({ id: "e" + i, role: "user", text: "x", meta: { entryId: "e" + i } }));
 	const cursor = { total: 1024, nextBefore: null };
+	const fragment = [{ ...all[0], role: "assistant" }, ...all.slice(1, 5)];
+	const located = boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e3");
+	assert.equal(located.messages[0].id, "e1");
+	assert.equal(located.page.nextBeforeEntryId, "e1");
+	assert.equal(boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e0").messages[0].id, "e0");
 	const previous = all.slice(256, 768);
 	for (const direction of ["older", "newer"]) {
 		const older = direction === "older";

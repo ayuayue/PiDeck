@@ -253,6 +253,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 						setLoadMoreError(t("timeline.dshHostStopped"));
 						return;
 					}
+					if (source === "scroll") captureBrowsePin(true);
 					const applied = diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, expectedRevision, page }) : prependHistoryPage({ sessionId, before, expectedRevision, page });
 					if (!applied) {
 						loadMoreAnchorRef.current = undefined;

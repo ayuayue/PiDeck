@@ -1044,10 +1044,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			    isHistoryRestorePending），这里再挂一个会在重放落地时换宿主、丢焦点。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length === 0 && !sessionFileMissing && !acpRestorePending && <SessionStartSurface sessionId={sessionId} />}
 
-			{/* 长会话渲染治理：
-          - 不再使用 content-visibility 估算高度（展开工具会抖）。
-          - 总折叠压缩单行 DOM；另在贴底时只挂尾部 N 个 agent-run
-            （见 turnRenderWindow），上滚放开。分页仍做数据窗口治理。 */}
+			{/* 浏览时保留当前阅读行，跟底时由滚动器控制位置。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length > 0 && (
 				<div className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast" onContextMenu={messageContextMenu.handleContextMenu}>
 					{/* 阈值在 VirtualRunList 内部判：父层切组件类型会在 8→9 轮时整表卸载（#401 评审） */}
@@ -1066,6 +1063,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						solid={navBlocked || multiSelectExporting}
 						pinnedRunKeys={pinnedRunKeys}
 						onBeforeScrollCorrection={controller.markProgrammaticScroll}
+						onLayout={controller.settleFrozenRow}
 					/>
 
 					{activityIndicatorPlacement === "messages" && respondingIndicator}

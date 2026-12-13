@@ -182,7 +182,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 
 	const captureBrowsePin = useCallback((freeze: boolean) => {
 		if (skipBrowsePinRef.current || autoScrollRef.current) return;
-		const next = findBrowsePin(timelineRef.current, readVisibleRowsRef.current());
+		const next = findBrowsePin(timelineRef.current, freeze ? undefined : readVisibleRowsRef.current());
 		if (!next) return;
 		browsePinRef.current = next;
 		if (freeze) browsePinFrozenRef.current = true;
@@ -244,10 +244,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				return;
 			}
 			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, pin.expectedViewportTop));
-			const after = measurePinnedRowTop(timeline, pin.messageId);
-			if (after !== null) {
-				browsePinRef.current = { messageId: pin.messageId, expectedViewportTop: after };
-			}
+			// 临时高度不足导致的位置截断不应改写用户选定的偏移。
 		},
 		[pinViewportAfterPrepend],
 	);

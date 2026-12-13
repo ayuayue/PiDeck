@@ -38,7 +38,7 @@ export function measureOutlineItemPositions(timeline: HTMLElement, ids: Readonly
 	// 环境（Node 测试）跳过，不因此报错。
 	if (seen.size < ids.size && typeof CSS !== "undefined" && typeof CSS.escape === "function") {
 		for (const id of ids) {
-			if (seen.has(id)) continue;
+			if (seen.has(id) || id.startsWith("outline-pending:")) continue;
 			const element = timeline.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
 			if (!element) continue;
 			const top = element.getBoundingClientRect().top - contentOrigin;
@@ -53,7 +53,9 @@ export function measureOutlineItemPositions(timeline: HTMLElement, ids: Readonly
  * the timeline. Message geometry is measured only after layout changes; scroll
  * frames use cached content offsets and a binary search.
  */
-export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | null> | undefined, items: readonly TimelineOutlineItem[]): readonly [string | undefined, Dispatch<SetStateAction<string | undefined>>] {
+export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | null> | undefined, items: readonly TimelineOutlineItem[], isReadingRowFrozen?: () => boolean): readonly [string | undefined, Dispatch<SetStateAction<string | undefined>>] {
+	const frozenRef = useRef(isReadingRowFrozen);
+	frozenRef.current = isReadingRowFrozen;
 	const [activeId, setActiveId] = useState<string | undefined>(undefined);
 	const activeIdRef = useRef(activeId);
 	activeIdRef.current = activeId;
@@ -95,6 +97,8 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 			return;
 		}
 		if (!timeline) return;
+		// 读盘时正文行和滚动条必须共享同一位置，不能先发布尚未补偿的旧坐标。
+		if (frozenRef.current?.() && activeIdRef.current) return;
 
 		updateActiveId(resolveActiveOutlineItemId(positionsRef.current, timeline.scrollTop + OUTLINE_VIEWPORT_ANCHOR_OFFSET));
 	}, [timelineRef, updateActiveId]);

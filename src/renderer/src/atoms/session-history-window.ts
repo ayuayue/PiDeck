@@ -34,6 +34,14 @@ export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direct
 		if (direction === "older" || start === target) bytes -= messagePayloadBytes(messages[--end]);
 		else bytes -= messagePayloadBytes(messages[start++]);
 	}
+	// 定位窗口从完整提问开始，避免前一轮的半段回答在上翻合并时更换行编号。
+	if (direction === "newer" && target >= start && (start > 0 || page.nextBefore != null)) {
+		for (let i = start; i <= target; i++) {
+			if (messages[i].role !== "user") continue;
+			start = i;
+			break;
+		}
+	}
 	if (start === 0 && end === messages.length) return { messages, page };
 	const retained = messages.slice(start, end);
 	const first = entryIdOf(retained[0]?.meta?.type === "compaction" ? retained[1] : retained[0]);

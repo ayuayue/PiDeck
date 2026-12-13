@@ -5,7 +5,7 @@ import { TIMELINE_WINDOW_EXPAND_STEP } from "../../../components/session/timelin
 import type { ChatMessage } from "../../../../../shared/types";
 import type { SessionScrollAnchor } from "../../../atoms";
 import { ROOT_ROW_SELECTOR, type VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
-import { followBrowsePinAfterUserScroll, pickVisibleRootRow, type BrowsePin } from "../../timeline/browsePin";
+import { canCaptureBrowsePin, pickVisibleRootRow, type BrowsePin } from "../../timeline/browsePin";
 import { isProgrammaticScrollActive, type ProgrammaticScrollGuard } from "../../timeline/programmaticScrollGuard";
 import type { SendScrollPositioner } from "../../timeline/sendScroll";
 
@@ -53,7 +53,6 @@ export interface TimelineScrollAnchorOptions {
 	windowExpandableRef: RefObject<boolean>;
 	/** 视口内行快照的读取器（主 hook 与浏览钉共用同一份）。 */
 	readVisibleRowsRef: RefObject<() => VisibleTimelineRow[]>;
-	measurePinnedRowTop: (timeline: HTMLElement, messageId: string) => number | null;
 	/** 浏览钉行查找归主 hook（它也用同一份实现处理扩窗/翻页）。 */
 	findBrowsePin: (timeline: HTMLElement | null, visibleRows?: readonly VisibleTimelineRow[]) => BrowsePin | null;
 	isTimelineAtBottom: (scrollTop: number, scrollHeight: number, clientHeight: number) => boolean;
@@ -109,7 +108,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		settleScrollCancelRef,
 		windowExpandableRef,
 		readVisibleRowsRef,
-		measurePinnedRowTop,
 		findBrowsePin,
 		isTimelineAtBottom,
 		timelineViewportTop,
@@ -248,15 +246,9 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 		const visibleRows = timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight) ? readVisibleRowsRef.current() : [];
 		scrollVisibleRowsRef.current = visibleRows;
 		currentAnchorRef.current = computeCurrentAnchor(visibleRows);
-		// restoreAt / 扩窗补偿派发的 scroll：只更新冻住那一行的 expected，不改钉到新的第一可见行。
-		if (!isProgrammaticScrollActive(programmaticScrollGuardRef.current, performance.now()) && !autoScrollRef.current) {
-			if (browsePinFrozenRef.current && browsePinRef.current) {
-				const pinnedTimeline = timelineRef.current;
-				const top = pinnedTimeline ? measurePinnedRowTop(pinnedTimeline, browsePinRef.current.messageId) : null;
-				browsePinRef.current = followBrowsePinAfterUserScroll(browsePinRef.current, top);
-			} else {
-				browsePinRef.current = findBrowsePin(timelineRef.current, visibleRows);
-			}
+		// 加载期间的布局补偿同样会发 scroll。只有真实输入解除冻结，才能改写阅读位置。
+		if (canCaptureBrowsePin(browsePinFrozenRef.current, autoScrollRef.current, isProgrammaticScrollActive(programmaticScrollGuardRef.current, performance.now()))) {
+			browsePinRef.current = findBrowsePin(timeline, visibleRows);
 		}
 		if (scrollAnchorFrameRef.current != null) return;
 		scrollAnchorFrameRef.current = requestAnimationFrame(() => {
@@ -275,7 +267,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 				persistCurrentAnchor(sessionId);
 			}, 250);
 		});
-	}, [autoScrollRef, browsePinFrozenRef, browsePinRef, computeCurrentAnchor, findBrowsePin, isTimelineAtBottom, legacyOwnerKey, measurePinnedRowTop, ownerKeyRef, persistCurrentAnchor, programmaticScrollGuardRef, readVisibleRowsRef, timelineRef]);
+	}, [autoScrollRef, browsePinFrozenRef, browsePinRef, computeCurrentAnchor, findBrowsePin, isTimelineAtBottom, legacyOwnerKey, ownerKeyRef, persistCurrentAnchor, programmaticScrollGuardRef, readVisibleRowsRef, timelineRef]);
 
 	/** 旧实现中新增 run 开始的「取消完结动画并立即跟随」逻辑已随服务完结定位一起删除。
 	 *  保留同名为 no-op，防调用处崩溃；所有自动滚动只在发送那一刻。 */

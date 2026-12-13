@@ -465,26 +465,25 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		setAutoScroll(false);
 		setShowScrollToBottom(true);
 	}, []);
+	const prepareWindowExpansion = useCallback(() => {
+		escapeAutoScroll();
+		if (browsePinFrozenRef.current || skipBrowsePinRef.current || autoScrollRef.current) return;
+		const next = findBrowsePin(timelineRef.current, readVisibleRowsRef.current());
+		if (!next) return;
+		browsePinRef.current = next;
+		browsePinFrozenRef.current = true;
+	}, [escapeAutoScroll]);
 	const expandWindowBatched = useCallback(
 		(turns = TIMELINE_WINDOW_EXPAND_STEP) => {
-			escapeAutoScroll();
-			if (!skipBrowsePinRef.current && !autoScrollRef.current) {
-				const next = findBrowsePin(timelineRef.current, readVisibleRowsRef.current());
-				if (next) {
-					browsePinRef.current = next;
-					browsePinFrozenRef.current = true;
-				}
-			}
+			prepareWindowExpansion();
 			if (turns <= 0) return;
 			pendingExpandTurnsRef.current += turns;
-			// 不再打开整表渲染：钉住的行由 VirtualRunList 的 pinnedRunKeys + rangeExtractor
-			// 强制挂载，插入后那一行仍在 DOM 里，pinBrowseRow 查得到。原来这里 begin 是
-			// 「为了能查到行」，代价是扩窗期间全部已加载轮次真实挂载（用户 137 轮时必然掉帧）。
+			// 只挂载阅读行，避免扩窗时重绘整份历史。
 			if (expandBatchFrameRef.current === undefined) {
 				expandBatchFrameRef.current = window.requestAnimationFrame(consumeExpandBatch);
 			}
 		},
-		[consumeExpandBatch, escapeAutoScroll],
+		[consumeExpandBatch, prepareWindowExpansion],
 	);
 	// 单栏无 key 复用：切会话时取消上一会话未完成的扩窗任务。窗口值本身由
 	// restoreAnchor 的快照在 render 阶段初始化，不能在此处无条件重置为 3 轮。
@@ -501,20 +500,10 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 	}, [ownerKey]);
 	const expandWindow = useCallback(
 		(turns = TIMELINE_WINDOW_EXPAND_STEP) => {
-			// 跟底状态（内容短于视口、按钮可见）下点击「显示更早」：先解锁跟随，
-			// 否则 turnWindowTurns 恒取贴底窗口 3 轮，扩大 scrolledWindowTurns 不生效，
-			// 按钮点击表现为无反应（2026-02 修复）。escapeAutoScroll 同时 stopScroll。
-			escapeAutoScroll();
-			if (!skipBrowsePinRef.current && !autoScrollRef.current) {
-				const next = findBrowsePin(timelineRef.current, readVisibleRowsRef.current());
-				if (next) {
-					browsePinRef.current = next;
-					browsePinFrozenRef.current = true;
-				}
-			}
+			prepareWindowExpansion();
 			setScrolledWindowTurns((prev) => prev + Math.max(1, turns));
 		},
-		[escapeAutoScroll],
+		[prepareWindowExpansion],
 	);
 	// 回底/卸载时取消未消费的分批扩展（窗口重置回基础大小，pending 作废）。
 	// 跳转在途时**不执行**：流式输出期间贴底引擎每帧把 autoScroll 设回 true，这里一跑就
@@ -799,7 +788,6 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		settleScrollCancelRef,
 		windowExpandableRef,
 		readVisibleRowsRef,
-		measurePinnedRowTop,
 		findBrowsePin,
 		isTimelineAtBottom,
 		timelineViewportTop,
@@ -1072,6 +1060,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		settleJumpTarget,
 	]);
 
+	const isReadingRowFrozen = useCallback(() => browsePinFrozenRef.current && !pendingJumpRef.current && !jumpAnchorMessageId, [jumpAnchorMessageId]);
 	return {
 		timelineRef,
 		messages,
@@ -1108,10 +1097,12 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		windowExpandableRef,
 		isSurfaceLoading,
 		navBlockingVirtualization: restorePhase !== "complete",
-		/** 当前钉住的行（浏览态）。渲染层用它把所在 run 交给 VirtualRunList 的
-		 *  pinnedRunKeys，让 rangeExtractor 强制挂载 —— 扩窗/翻页在顶部插入后这一行会
-		 *  被推出 overscan，查不到就补不了位移。读 ref，不触发渲染。 */
+		// 虚拟列表必须保留正在阅读的行，即使它已落到预渲染区域之外。
 		readPinnedMessageId: () => browsePinRef.current?.messageId ?? null,
+		isReadingRowFrozen,
+		settleFrozenRow: () => {
+			if (browsePinFrozenRef.current && !pendingJumpRef.current) pinBrowseRow();
+		},
 		jumpAnchorMessageId,
 		/** 跳转在途：渲染层据此暂停贴底窗口压缩（流式期间点刻度时目标轮必须能挂上）。 */
 		jumpPending: pendingJump !== undefined,

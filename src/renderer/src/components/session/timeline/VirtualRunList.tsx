@@ -231,6 +231,7 @@ export interface VirtualRunListProps<T> {
 	 * （#401 复审）。传 controller.markProgrammaticScroll 即可。
 	 */
 	onBeforeScrollCorrection?: () => void;
+	onLayout?: () => void;
 	/** 贴底时由消息滚动器独占位置，虚拟器仍测量行高。 */
 	following?: boolean;
 }
@@ -393,7 +394,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		count: solid || !virtualize ? 0 : virtualEntries.length,
 		getScrollElement: () => scrollRef.current,
 		scrollToFn: (offset, options, instance) => {
-			if (!props.following) elementScroll(offset, options, instance);
+			if (!props.following && !pinnedIndexesRef.current.length) elementScroll(offset, options, instance);
 		},
 		estimateSize,
 		getItemKey,
@@ -423,7 +424,10 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			}
 		},
 	});
-
+	// 虚拟器会独立提交新的行高与位移。浏览时在绘制前对齐，不能等下一次容器缩放。
+	useLayoutEffect(() => {
+		if (!props.following && pinnedRunKeys?.length) props.onLayout?.();
+	});
 	// 每 id 一个稳定 ref 回调：内联箭头每帧换引用 → React 对每行 detach/attach → 逐帧强制布局。
 	const measureRefs = useMemo(() => new Map<string, (node: HTMLDivElement | null) => void>(), [virtualizer]);
 	const measure = useCallback(

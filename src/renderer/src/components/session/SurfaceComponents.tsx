@@ -6,6 +6,7 @@ import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
+import { TurnScrollbar } from "./timeline/TurnScrollbar";
 import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
 import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailActiveId } from "./timeline/outlineRailActive";
@@ -1311,6 +1312,8 @@ export { MultiSelectModal };
  */
 type ConversationOutlineProps = {
 	className?: string;
+	directoryKey?: string;
+	isReadingRowFrozen?: () => boolean;
 	timelineRef?: RefObject<HTMLElement | null>;
 	onTimelineWheel?: (deltaY: number) => void;
 	items: Array<{ id: string; role: string; title: string; time: string; pending?: boolean }>;
@@ -1318,12 +1321,20 @@ type ConversationOutlineProps = {
 };
 
 function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, next: ConversationOutlineProps): boolean {
-	return previous.className === next.className && previous.timelineRef === next.timelineRef && previous.onTimelineWheel === next.onTimelineWheel && previous.onJump === next.onJump && areOutlineRailItemsEqual(previous.items, next.items);
+	return (
+		previous.isReadingRowFrozen === next.isReadingRowFrozen &&
+		previous.directoryKey === next.directoryKey &&
+		previous.className === next.className &&
+		previous.timelineRef === next.timelineRef &&
+		previous.onTimelineWheel === next.onTimelineWheel &&
+		previous.onJump === next.onJump &&
+		areOutlineRailItemsEqual(previous.items, next.items)
+	);
 }
 
 function ConversationOutlineView(props: ConversationOutlineProps) {
 	// The visible timeline checkpoint owns rail feedback; clicking a tick updates it immediately.
-	const [railActiveId, setRailActiveId] = useTimelineOutlineActiveId(props.timelineRef, props.items);
+	const [railActiveId, setRailActiveId] = useTimelineOutlineActiveId(props.timelineRef, props.items, props.isReadingRowFrozen);
 	// 展开态是临时查看行为，不做持久化：每次开应用都弹一个 288px 面板挡正文，
 	// 用户第一反应是「我没点它」。收起即回到刻度条。
 	const [expanded, setExpanded] = useState(false);
@@ -1341,11 +1352,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 		const onWheel = (event: WheelEvent) => {
 			const forward = forwardWheelRef.current;
 			if (!forward || event.deltaY === 0) return;
-			// 展开态目录面板是本容器的子节点：它要自己滚。这里无条件 preventDefault 加转发，
-			// 用户在面板里滚 = 动的是背后的时间线、面板纹丝不动，还会以为面板坏了。
-			// 不能用 stopPropagation 修：本监听挂在这层原生节点上，冒泡阶段先于 React 合成事件，
-			// 在 onWheel 里拦已经晚了。只能在源头判归属。
-			// [耦合点] 这个 class 名与 SessionOutlinePanel 根节点同源，那边也写了反向注释。
+			// 展开的目录面板独立滚动。
 			if ((event.target as Element | null)?.closest(".session-outline-panel")) return;
 			event.preventDefault();
 			forward(event.deltaY);
@@ -1364,14 +1371,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 		observer.observe(element);
 		return () => observer.disconnect();
 	}, []);
-	// 条数与取哪几条：railBuckets —— 段数按可用高度算（railCapacity），**能一条一根就
-	// 一条一根**，放不下才均分、每段只画段首。固定 30 段时一根代表好几条消息，点下去只能
-	// 落到段首，看起来就是「定位到别的地方」（2026-11 真机，85 轮会话）。
-	// 早先还试过「以阅读位置为中心的滑动窗口」：纵向位置不等于会话进度、翻上翻下整列平移。
-	// 先按源下标定位 active（高亮用），再分段、再规划间距。
-	// 顶端占位项要从容量里扣掉一格：PreviewRail 的总高 = 条数 x 间距，而间距有 12px 硬下限。
-	// 不扣的话 h=792（capacity=66）时 67 根 x 12 = 804 > 792，导轨溢出。
-	// 扣除后 total <= floor(h/12)，planRailItemSize 的 12px 下限才一定落得下。
+	// 更早消息入口占一格。其余刻度按可用高度分配，完整目录供跨窗口滚动。
 	const railLimit = useMemo(() => {
 		const capacity = railCapacity(availableHeight);
 		const hasHead = props.items.length > RAIL_RECENT_TICK_ITEMS;
@@ -1432,7 +1432,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 	}, [railItems.length, availableHeight, plan.itemSize]);
 	const visibleRailActiveId = useMemo(() => resolveVisibleRailActiveId(railActiveId, windowItemIndex, plan.items), [railActiveId, windowItemIndex, plan.items]);
 
-	return (
+	const outline = (
 		<div ref={containerRef} className={cn("outline-hover pointer-events-none", props.className)}>
 			{expanded ? (
 				<SessionOutlinePanel
@@ -1478,6 +1478,13 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 				</>
 			)}
 		</div>
+	);
+	if (!props.directoryKey || !windowStart) return outline;
+	return (
+		<>
+			{outline}
+			<TurnScrollbar key={props.directoryKey} items={props.items} activeId={railActiveId} label={t("outline.title")} onJump={props.onJump} onWheel={props.onTimelineWheel} />
+		</>
 	);
 }
 
