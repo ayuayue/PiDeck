@@ -564,8 +564,7 @@ export function TerminalDock(props: {
 										{tab.exited && (
 											<>
 												{` · ${t("terminal.exited")}`}
-												{/* 退出态重开（Wave 5）：同归属/同 cwd/同 shell 新建一个 tab 再关掉旧壳。
-														    span 而非 button，避免 button 嵌套；键盘 Enter/Space 触发。 */}
+												{/* 先创建替代 tab，成功后再关闭退出 tab。 */}
 												<span
 													role="button"
 													tabIndex={pendingReopenTabIds.has(tab.id) ? -1 : 0}
