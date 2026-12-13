@@ -28,13 +28,14 @@ export type { AgentRunItem, ErrorGroupItem, ExtensionEntryGroupItem, MessageItem
 
 /* ── 渲染等价 / 列表复用 ── */
 export { getMultiSelectImageCaptureIds, sameAgentRunForRender, sameChatMessageForRender } from "./appUtils/renderEquality";
+export { mergeRenderMessages } from "./appUtils/renderMessageMerge";
 export { reconcileRuns } from "./appUtils/reconcileRuns";
 
 /* ── 消息分组 ── */
 export { groupToolMessages, groupToolMessagesCached, messageEndedAt } from "./appUtils/groupMessages";
 
 /* ── 会话大纲 ── */
-export { buildOutline } from "./appUtils/outline";
+export { buildOutline, dedupeMessagesById } from "./appUtils/outline";
 export type { OutlineItem } from "./appUtils/outline";
 
 /* ── 输入框建议 ── */

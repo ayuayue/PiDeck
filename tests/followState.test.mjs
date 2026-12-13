@@ -95,6 +95,13 @@ test("down input relocks only inside the physical bottom band", () => {
 	);
 });
 
+test("explicit-only following leaves on a small up gesture and never relocks from scrolling", () => {
+	assertDecision(follow.decideFollowFromUserInput({ direction: "up", readerDisplacementPx: 4, distanceFromBottom: 4, explicitFollowOnly: true }), "escape", "up");
+	for (const distanceFromBottom of [0, 4, 25, 80]) {
+		assertDecision(follow.decideFollowFromUserInput({ direction: "down", readerDisplacementPx: 0, distanceFromBottom, explicitFollowOnly: true }), "intent", "down");
+	}
+});
+
 test("forced follow animations ignore user escapes", () => {
 	assertDecision(
 		follow.decideFollowFromUserInput({

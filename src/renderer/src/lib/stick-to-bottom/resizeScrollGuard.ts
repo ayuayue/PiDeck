@@ -1,3 +1,9 @@
+/** 读历史时不接管位置；仅小幅增高沿用调用方的动画。 */
+export function resizeFollowMode(following: boolean, delta: number, threshold: number, instant: boolean) {
+	if (!following) return "keep";
+	return instant || delta <= 0 || delta >= threshold ? "instant" : "animate";
+}
+
 /**
  * Resize-induced scroll events must not be treated as reader scroll intent.
  *

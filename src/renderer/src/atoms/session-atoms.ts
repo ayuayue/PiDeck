@@ -571,8 +571,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 					const incoming = stabilizeRuntimeMessageIds(current, messages as ChatMessage[]);
 					const merged = [...current.messages.slice(0, offset), ...incoming];
 					const outlineChanged = shouldRefreshOutlineForRuntimeUpsert(current.messages, current.outlineLastUserIndex, offset, incoming);
-					// 长度校验：合并后本地长度 = 卡片 + (totalLength − W)；不满足说明增量已失序
-					// （漏事件/trim 未校准），丢弃等待全量
+					// 长度不符说明增量已失序（漏事件/trim 未校准），丢弃等待全量。
 					if (merged.length === totalLength - W + cardCount) {
 						// 宿主快照不含「尚未写进会话日志的乐观用户消息」（模型解析失败等），
 						// 增量替换会把气泡挤掉——按公共前缀接回原位（见 pendingUserMessage）。
@@ -581,6 +580,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 							messages: carryPendingUserMessages(current.messages, merged),
 							source: "runtime",
 							windowStart: W,
+							windowStartFilePos: current.windowStartFilePos,
 							outlineChanged,
 							history: current.history,
 							cardCount,
@@ -788,10 +788,11 @@ export const removeSessionStateAtom = atom(null, (get, set, sessionId: string) =
 
 /**
  * 待消费的消息跳转（跨会话正文搜索点击后）：侧栏搜索结果点击时写入
- * {sessionId, messageId}，目标会话 pane 聚焦挂载 jumpToMessageRef 后消费并清空。
+ * {sessionId, messageId, focusText?}：正文全文搜索可带命中上下文，精确落到命中行。
+ * 目标 pane 聚焦挂载 jumpToMessageRef 后消费并清空；普通跳转不提供 focusText。
  * 生命周期短暂（点击→pane 挂载），切走即由消费方/写入方覆盖。
  */
-export const pendingMessageJumpAtom = atom<{ sessionId: string; messageId: string } | null>(null);
+export const pendingMessageJumpAtom = atom<{ sessionId: string; messageId: string; focusText?: string } | null>(null);
 
 /**
  * 发送期「乐观用户消息」接管规则（纯函数，可单测）。

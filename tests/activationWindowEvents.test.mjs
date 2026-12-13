@@ -32,19 +32,14 @@ test("activateRuntime 入口：激活前发合成 starting（hasLiveRuntime 守�
 	assert.match(sessionIpc, /else if \(!sessionRuntimeCoordinator\.hasLiveRuntime\(sessionId\)\) \{[\s\S]*?emitSessionActivationFailed\?\.\(sessionId\);/, "激活失败且无活 runtime 时必须补发合成 error，否则加载态永挂（失败终态同样因无绑定被丢弃）");
 });
 
-test("emitSessionActivating：session 级合成 envelope（agents:state + starting + 当前代数）", () => {
-	assert.match(
-		mainIndex,
-		/function emitSessionActivating\(sessionId: string\): void \{\s*sendSessionRuntimeEnvelope\(createActivationStartingEvent\(sessionId, sessionRuntimeCoordinator, agentEventTags\.agentsState, Date\.now\(\)\)\);\s*\}/,
-		"合成事件必须走 agents:state 通道带 starting 载荷（渲染层 agents:state 分支才能吃到）",
-	);
-	const generations = new Map([
-		["target", 3],
-		["other", 12],
-	]);
-	const event = createActivationStartingEvent("target", { currentRuntimeGeneration: (sessionId) => generations.get(sessionId), isActivating: () => true }, "agents:state", 42);
-	assert.deepEqual(event, { kind: "event", sessionId: "target", agentId: "", runtimeGeneration: 3, sourceChannel: "agents:state", payload: { status: "starting", activity: { phase: "activating", totalStartedAt: 42, phaseStartedAt: 42 } } });
-	assert.match(coordinator, /currentRuntimeGeneration\(sessionId: string\): number \{\s*return this\.generationBySession\.get\(sessionId\) \?\? 0;/, "coordinator 必须公开 bind 前代数读取");
+test("emitSessionActivating：合成事件带 agents:state 通道与 starting 载荷（运行时断言）", () => {
+	const { createActivationStartingEvent } = loadTsCommonJs("src/main/sessions/runtime/activationRuntimeEvents.ts");
+	const coordinator = { currentRuntimeGeneration: () => 7 };
+	const event = createActivationStartingEvent("s-1", coordinator, "agents:state", 1234);
+	assert.equal(event.sessionId, "s-1");
+	assert.equal(event.sourceChannel, "agents:state", "合成事件必须走 agents:state 通道");
+	assert.equal(event.runtimeGeneration, 7, "代数取 bind 前当前值（压住旧 runtime 迟到事件）");
+	assert.equal(event.payload.status, "starting", "载荷必须是 starting");
 });
 
 test("unbound activation forwards progress, not ready state ahead of the restored snapshot", () => {

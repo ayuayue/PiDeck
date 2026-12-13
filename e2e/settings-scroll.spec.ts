@@ -59,6 +59,12 @@ test("设置弹窗内容区可滚动（pane Tabs 高度链回归）", async ({ w
 	const box = await panel.boundingBox();
 	expect(box).not.toBeNull();
 	await window.mouse.move(box!.x + box!.width / 2, box!.y + Math.min(120, box!.height / 2));
+	// 上面那段探测把内容区滚到了 maxScroll（scrolledTo），不先复位的话滚轮已经无处可滚：
+	// 实测 beforeWheel = afterWheel = 424.79998779296875，失败原因是用例自身把位置占满了。
+	await panel.evaluate((el) => {
+		(el as HTMLElement).scrollTop = 0;
+	});
+	await window.waitForTimeout(50);
 	const beforeWheel = await panel.evaluate((el) => (el as HTMLElement).scrollTop);
 	await window.mouse.wheel(0, 600);
 	await window.waitForTimeout(200);

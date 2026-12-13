@@ -72,4 +72,10 @@ test("空标题的用户消息不产生刻度，entryId 供目录对齐", () => 
 	assert.equal(items.length, 1);
 	assert.equal(items[0].title, "有内容");
 	assert.equal(items[0].entryId, "e1");
+
+	test("纯斜杠命令不占刻度，带正文的命令仍保留", () => {
+		const items = buildOutline([message("user", "正常提问"), message("user", "/goal"), message("user", "/goal resume"), message("user", "/compact"), message("user", "  /goal clear  "), message("user", "/goal 任务：证明考拉兹猜想"), message("user", "/goal\n第二行有正文")]);
+
+		assert.deepEqual(titles(items), ["正常提问", "/goal 任务：证明考拉兹猜想", "/goal"]);
+	});
 });

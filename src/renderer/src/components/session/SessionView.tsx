@@ -29,7 +29,10 @@ import { COMPOSER_MAX_HEIGHT, COMPOSER_MIN_HEIGHT, TIMELINE_MIN_HEIGHT, displayP
 import { outlineItemsBySessionIdAtomFamily, projectByIdAtomFamily, sessionRecordByIdAtomFamily, sessionStatusInSidebarAtom, type PendingHistoryMutation } from "../../atoms";
 import type { EnqueuePromptSnapshot } from "../../hooks/useSessionSend";
 import { countUserTurns } from "./timeline/turnRenderWindow";
-import { sessionTurnCountOf } from "./timeline/outlineRailTicks";
+import { mergeOutlineRailItems } from "./timeline/outlineRailTicks";
+import { formatTime, summarizeMessage } from "../app/AppUtils";
+import { replaceExpandedRefBlocksWithLabels } from "../../../../shared/expandedRefBlocks";
+import { getI18nLocale, t } from "../../i18n";
 import { areOutlineRailItemsEqual } from "./timeline/outlineRailActive";
 import { useSessionOutlineDirectory } from "../../hooks/useSessionOutlineDirectory";
 import { useAcpHistoryRestorePending } from "../../hooks/useAcpRestoreHint";
@@ -207,8 +210,23 @@ export function SessionView({
 	// 判据：tests/outlineTurnCountParity.test.mjs。
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
 	const outlineItemsForCount = useAtomValue(outlineItemsAtom);
-	const directoryEntryIds = useMemo(() => outlineDirectory.map((entry) => entry.entryId), [outlineDirectory]);
-	const sessionTurnCount = useMemo(() => sessionTurnCountOf(outlineItemsForCount, directoryEntryIds), [outlineItemsForCount, directoryEntryIds]);
+	// 导轨项与状态栏「N 轮」是同一个值：**只在这里算一次**，下传给 SessionSurfaceStage 渲染。
+	// 事故面（真机 2026-11-27「78 轮 / 79 条」）：两处各算一遍、输入快照不同，过渡期就会不一致。
+	// 现在 mergeOutlineRailItems 在渲染层只有这一个调用点（判据：tests/outlineDirectorySingleSource.test.mjs）。
+	const directoryRailItems = useMemo(
+		() =>
+			outlineDirectory.map((entry) => ({
+				entryId: entry.entryId,
+				messageTimestamp: entry.messageTimestamp,
+				// 标题兜底走 t()：它读模块级 locale 且不订阅变化，所以 locale 必须进依赖，
+				// 否则切语言后未加载项的标题会停在旧语言。
+				title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
+				time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
+			})),
+		[outlineDirectory, getI18nLocale()],
+	);
+	const railItems = useMemo(() => mergeOutlineRailItems(outlineItemsForCount, directoryRailItems), [outlineItemsForCount, directoryRailItems]);
+	const sessionTurnCount = railItems.length;
 	const paneServices = useSessionPaneServices();
 	// 落点随本栏时间线挂载/卸载更新；发送控制器仍只有 ComposerArea 内的一份。
 	const [replyActionsTarget, setReplyActionsTarget] = useState<HTMLDivElement | null>(null);
@@ -368,7 +386,7 @@ export function SessionView({
 			>
 				<ResizablePanel id="timeline" minSize={timelineColumnMinSize} className="session-v-timeline relative flex min-h-0 flex-col" style={timelineColumnStyle}>
 					<div className="session-v-timeline-stage min-h-[var(--session-timeline-min,160px)] flex-1 overflow-hidden">
-						<SessionSurfaceStage sessionId={sessionId} sessionTimeline={sessionTimeline} isRestarting={isRestarting} isReloading={Boolean(runControl?.isReloading)} outlineDirectory={outlineDirectory} timelineProps={timelineInteractionProps} />
+						<SessionSurfaceStage sessionId={sessionId} sessionTimeline={sessionTimeline} isRestarting={isRestarting} isReloading={Boolean(runControl?.isReloading)} outlineDirectory={outlineDirectory} railItems={railItems} timelineProps={timelineInteractionProps} />
 					</div>
 					{/* 阻塞式 Ask 浮层：浮在时间线之上而不是钉在列底占高，时间线保持整列高度，
 					    用户能先读完回复再作答（可折叠、可拖动，见 FloatingAskLayer）。

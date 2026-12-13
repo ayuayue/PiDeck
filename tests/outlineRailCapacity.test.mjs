@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { RAIL_TICK_LIMIT, RAIL_TICK_MIN_SIZE, railBuckets, railCapacity } from "../src/renderer/src/components/session/timeline/outlineRailTicks.ts";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+
+// 生产代码里的 import 不带扩展名（打包器负责解析），Node 原生加载器解析不了；
+// 所以用仓库统一的助手在 vm 里跑整条依赖图，与其它 outline 测试一致。
+const { RAIL_TICK_LIMIT, RAIL_TICK_MIN_SIZE, railBuckets, railCapacity } = loadTsCommonJs("src/renderer/src/components/session/timeline/outlineRailTicks.ts");
+
+// vm 里返回的数组/对象原型与本进程不同，deepEqual 会报 not reference-equal；
+// 先经 JSON 摊平到本 realm 再比（仓库其它用该助手的测试同一做法）。
+const plain = (value) => JSON.parse(JSON.stringify(value));
 
 /**
  * 刻度条数按可用高度自适应（2026-11 真机：85 轮会话点刻度「定位到别的地方」）。
@@ -18,7 +26,7 @@ test("85 条提问在 1100px 里一条一根，不合并", () => {
 	const items = Array.from({ length: 85 }, (_, index) => ({ id: "m" + index }));
 	const capacity = railCapacity(1100);
 	assert.equal(capacity >= 85, true);
-	assert.deepEqual(railBuckets(items, capacity), items);
+	assert.deepEqual(plain(railBuckets(items, capacity)), items);
 });
 
 test("条数超过容量才均分，且段首递增不重复", () => {

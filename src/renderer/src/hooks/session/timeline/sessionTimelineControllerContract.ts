@@ -21,14 +21,27 @@ export type SessionTimelineController = {
 	isLoadingMoreMessages: boolean;
 	/** 上一次「加载更多」失败原因（原始 IPC 文案）；null = 无错误。时间线在按钮下方出失败行并允许直接重试。 */
 	loadMoreError: string | null;
+	retryHistoryPage: () => void;
 	/** 补页后保持当前视口（新历史只出现在上方）。所有入口统一，不再有「新页直接出现」的跳动。 */
-	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
+	loadMoreMessages: (source?: "scroll" | "button" | "backfill", atRank?: number) => void;
+	/** 按会话内名次直接跳转（目录输入第 N 条）：一次取页，不逐页逼近。 */
+	jumpToRank: (rank: number) => void;
 	/** 有界窗口的更新方向续页状态；仅在文件仍有更新行时为真。 */
 	hasNewerMessages: boolean;
 	loadNewerMessages: () => void;
 	/** 标记一次程序化滚动（turn 窗口展开补偿等组件内补偿用），抑制历史意图消费。
 	 *  durationMs > 0 时按时间窗口抑制（连续 smooth scroll 会派发多个 scroll 事件）。 */
 	markProgrammaticScroll: (durationMs?: number) => void;
+	/**
+	 * 浏览钉在途时就该由 pinBrowseRow 单独决定位置：此时返回 true，
+	 * VirtualRunList 的宽度/挂载锚点恢复（settleScrollAnchor）会跳过写入。
+	 * 实测：这条恢复会把补页刚钉好的位置改成它自己的目标（2503），与钉行补偿叠加，
+	 * 净残差稳定 40-41px / 72px。
+	 */
+	shouldSkipViewportAnchorCorrection: () => boolean;
+	/** 加载事务期间锁住视口（记忆行位置，每帧对齐），结束再解锁。 */
+	lockViewport: () => void;
+	unlockViewport: () => void;
 	/**
 	 * 顶部插入（扩窗/翻页）后钉住当前视口：走引擎 restoreAt（定位 + 解锁 + ignoreScrollToTop）。
 	 * 引擎未挂上时回退原生 scrollTop。
@@ -39,7 +52,13 @@ export type SessionTimelineController = {
 	 * 扩窗 / 翻页 / Markdown 后排版共用；跟随时无操作。人手滚动不会走这条。
 	 */
 	pinBrowseRow: () => void;
-	jumpToMessage: (messageId: string) => void;
+	/**
+	 * 内容几何变化帧（ResizeObserver / scroll）：钉行补偿要等 DOM 更新后再量，
+	 * 由 MessageScroller 的几何订阅转发到这里。
+	 */
+	notifyGeometryChange: () => void;
+	/** focusText 是会话内查找给的命中摘要：有它就把落位对准备命中的那句，而不是消息行顶。 */
+	jumpToMessage: (messageId: string, focusText?: string, jumpRank?: number) => void;
 	scrollToBottom: () => void;
 	/** Receives wheel input from the sibling outline rail without bypassing timeline scroll ownership. */
 	scrollTimelineBy: (deltaY: number) => void;
@@ -85,8 +104,6 @@ export type SessionTimelineController = {
 	navBlockingVirtualization: boolean;
 	/** 当前钉住行的 messageId（浏览态）；无钉行时为 null。读 ref，不触发渲染。 */
 	readPinnedMessageId: () => string | null;
-	/** 跳转锚点（state）：窗口依它切到目标轮，ref 变化不会触发渲染。 */
-	jumpAnchorMessageId: string | null;
 	/** 跳转在途：贴底跟随的窗口压缩要让位，否则流式期间目标轮挂不上。 */
 	jumpPending: boolean;
 	/** 本栏粘住的空会话：预热写 filePath/dshSessionId 后仍不闪历史骨架。 */

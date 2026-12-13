@@ -17,6 +17,9 @@ export const JUMP_EXPAND_MAX_MULTIPLIER = 8;
  *  时最多再扩 8 轮，然后放弃——否则 effect 每轮都在扩窗且窗口已够大，形成空转。 */
 export const JUMP_MAX_EXPAND_ATTEMPTS = 8;
 
+/** 同一个跳转最多读几次「包含目标的页」。一次被拒（revision 被抬高）不等于目标不存在。 */
+export const JUMP_MAX_PAGE_ATTEMPTS = 3;
+
 export type JumpPendingAction =
 	| { kind: "expand"; turns: number }
 	| { kind: "load-page" }
@@ -109,8 +112,12 @@ export function estimateJumpExpandTurns(messages: ReadonlyArray<{ role?: string 
  */
 export type JumpPagePlan = { kind: "fetch-page"; beforeEntryId: string } | { kind: "expand"; turns: number } | { kind: "give-up"; reason: "attempts" };
 
-export function planJumpPageRequest(input: { entryId: string | undefined; pageFetched: boolean; expandAttempts: number }): JumpPagePlan {
-	if (!input.pageFetched && input.entryId) return { kind: "fetch-page", beforeEntryId: input.entryId };
+export function planJumpPageRequest(input: { entryId: string | undefined; pageFetched: boolean; pageAttempts?: number; expandAttempts: number }): JumpPagePlan {
+	// 原判据「取页只做一次」是失真的：一次响应被拒（翻页期间 revision 被抬高）或一次 IPC 失败，
+	// 都会把 pageFetched 永久置成 true，之后这个跳转再也不会重取，用户点目录毫无反应
+	// （2026-12 真机：200 轮会话跳到第 1 问跳不过去）。改成「最多 N 次」而不是「只一次」。
+	const attempts = input.pageAttempts ?? (input.pageFetched ? 1 : 0);
+	if (attempts < JUMP_MAX_PAGE_ATTEMPTS && input.entryId) return { kind: "fetch-page", beforeEntryId: input.entryId };
 	if (input.expandAttempts >= JUMP_MAX_EXPAND_ATTEMPTS) return { kind: "give-up", reason: "attempts" };
 	const multiplier = Math.min(2 ** input.expandAttempts, JUMP_EXPAND_MAX_MULTIPLIER);
 	return { kind: "expand", turns: TIMELINE_WINDOW_EXPAND_STEP * multiplier };

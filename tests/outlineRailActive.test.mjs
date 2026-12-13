@@ -79,6 +79,8 @@ test("equivalent outline values do not force a rail recomputation", () => {
 
 	assert.equal(railActive.areOutlineRailItemsEqual(previous, equivalent), true);
 	assert.equal(railActive.areOutlineRailItemsEqual(previous, changed), false);
+	assert.equal(railActive.areOutlineRailItemsEqual(previous, [{ ...previous[0], persistedTimestamp: 123 }]), false);
+	assert.equal(railActive.areOutlineRailItemsEqual(previous, [{ ...previous[0], entryId: "entry" }]), false);
 });
 test("outline hook caches content positions and rate-limits remeasurement", () => {
 	assert.match(activeHookSource, /const positionsRef = useRef/);

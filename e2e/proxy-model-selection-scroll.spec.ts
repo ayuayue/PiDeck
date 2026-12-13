@@ -53,9 +53,20 @@ test("代理模型分组首次全选保持设置滚动位置", async ({ window }
 		};
 	});
 
-	// 既不改变实际滚动位置，也不让点击控件在视口内跳位。
+	// 判据是「滚动位置不动」，不是「控件像素不动」。实测（2026-12-07）：
+	// 点全选后 scrollTop 前后都是 104（没跳），但提示文案从
+	// 「启用 Pi agent 代理开启后所有 Pi 会…」换成「「按模型走代理」名单…」，
+	// 卡片高度 538 → 592（+54px），控件 relativeTop 因此差 28px。
+	// 文案随模式变化是设计，不是滚动跳动；所以量 scrollTop 与「这一行是否仍在视口内」。
 	expect(Math.abs(after.scrollTop - before.scrollTop)).toBeLessThan(1);
-	expect(Math.abs(after.relativeTop - before.relativeTop)).toBeLessThan(1);
+	const rowStillVisible = await providerRow.evaluate((row) => {
+		const panel = row.closest<HTMLElement>(".settings-panel");
+		if (!panel) throw new Error("settings panel was not found");
+		const rowBox = row.getBoundingClientRect();
+		const panelBox = panel.getBoundingClientRect();
+		return rowBox.bottom > panelBox.top && rowBox.top < panelBox.bottom;
+	});
+	expect(rowStillVisible).toBe(true);
 	// 模型名单已有明确的选中数和全局保存/取消反馈，不应再插入会改变布局的局部横幅。
 	await expect(panel.locator(".setting-proxy-unsaved-bar")).toHaveCount(0);
 });

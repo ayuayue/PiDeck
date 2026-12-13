@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 699ecf4f09042fac2dc8844fd318e0d01563d59ae32ecabb42e303af42b0e5de（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: d1642f472e2d8a2950b2c23c2536b4594b917be6d49cc3f074f7ae61f64113e7（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6811,6 +6811,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"common.retry": "重試",
 	"timeline.loadingMore": "載入中…",
 	"timeline.loadNewer": "讀取更新的對話",
+	"timeline.historyGap": "這兩條訊息之間有未顯示的歷史訊息",
 	"timeline.loadEarlierTurns": "顯示更早的 {count} 輪對話",
 	"timeline.showEarlierSteps": "顯示更早的 {count} 條步驟",
 	"timeline.loadMoreHistory": "載入更多歷史訊息 ({count} 條)",

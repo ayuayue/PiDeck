@@ -38,7 +38,7 @@ import {
 	type ScrollChainLink,
 	type ScrollUserIntent,
 } from "./followState";
-import { clearResizeScrollGuard, markResizeScrollGuard } from "./resizeScrollGuard";
+import { clearResizeScrollGuard, markResizeScrollGuard, resizeFollowMode } from "./resizeScrollGuard";
 
 export type { Animation, SpringAnimation } from "./mergeAnimations";
 export {
@@ -111,6 +111,8 @@ export interface StickToBottomOptions extends SpringAnimation {
 	 * @default 28
 	 */
 	instantResizeThreshold?: number;
+	/** Any upward movement leaves follow mode; scrolling never re-enables it. */
+	explicitFollowOnly?: boolean;
 	/**
 	 * 用户滚动意图回调（上滚/下滚/重锁）。只有引擎确认已到或将到近底带时才上报重锁；
 	 * resize、引擎动画和通过原子 API 的程序化定位不会上报。
@@ -360,6 +362,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 			}
 			if (!scrollOptions.preserveScrollPosition) {
 				resetReaderUp();
+				setEscapedFromLock(false);
 				setIsAtBottom(true);
 			}
 			const waitElapsed = Date.now() + (Number(scrollOptions.wait) || 0);
@@ -451,7 +454,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 			};
 			return next();
 		},
-		[resetReaderUp, setIsAtBottom, isSelecting, state],
+		[resetReaderUp, setEscapedFromLock, setIsAtBottom, isSelecting, state],
 	);
 
 	const stopScroll = useCallback(() => {
@@ -499,6 +502,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 				readerDisplacementPx: next.readerUpPx,
 				distanceFromBottom,
 				ignoreEscapes: Boolean(state.animation?.ignoreEscapes),
+				explicitFollowOnly: optionsRef.current?.explicitFollowOnly,
 				canScroll,
 			});
 			if (decision.action === "none") return;
@@ -729,40 +733,17 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 				state.scrollTop = state.targetScrollTop;
 			}
 			setIsNearBottom(state.isNearBottom);
-			if (difference >= 0) {
-				// 内容增高只校正几何：已跟随则贴底，已浏览则不动。
-				// 这里不再自动恢复已逃逸的锁底（曾用 isNearBottom<=70px 判定）。
-				/**
-				 * If it's a positive resize, scroll to the bottom when
-				 * we're already at the bottom.
-				 * 大块离散增高（工具卡入场等）强制 instant，避免弹簧滞后造成砰抖；
-				 * 小幅增长保留配置的 resize 动画（逐字跟底）。
-				 *
-				 * instant 必须在本 RO 回调内同步写 scrollTop：
-				 * RO 在 paint 前触发，而 scrollToBottom 的 rAF 要等到下一帧——
-				 * 中间那一帧旧 scrollTop 就是工具卡「砰」一下的根因。
-				 */
-				const requested = mergeAnimations(optionsRef.current ?? {}, previousHeight ? optionsRef.current?.resize : optionsRef.current?.initial);
-				const threshold = optionsRef.current?.instantResizeThreshold ?? 28;
-				const animation = previousHeight && difference > threshold && requested !== "instant" ? "instant" : requested;
-				if (animation === "instant") {
-					// preserveScrollPosition：仅已锁底时跟随，不把用户上滚强拽回来
-					if (state.isAtBottom) {
-						state.scrollGeneration += 1;
-						state.animation = undefined;
-						state.scrollTop = state.calculatedTargetScrollTop;
-					}
-				} else {
-					scrollToBottom({
-						animation,
-						wait: true,
-						preserveScrollPosition: true,
-						duration: RETAIN_ANIMATION_DURATION_MS,
-					});
-				}
+			const options = optionsRef.current;
+			const animation = mergeAnimations(options ?? {}, previousHeight ? options?.resize : options?.initial);
+			const mode = resizeFollowMode(state.isAtBottom, difference, options?.instantResizeThreshold ?? 28, animation === "instant");
+			if (mode === "instant") {
+				// 在绘制前取消旧动画并对齐，避免先显示一帧旧位置。
+				state.scrollGeneration += 1;
+				state.animation = undefined;
+				state.scrollTop = state.calculatedTargetScrollTop;
+			} else if (mode === "animate") {
+				scrollToBottom({ animation, wait: true, preserveScrollPosition: true, duration: RETAIN_ANIMATION_DURATION_MS });
 			}
-			// 内容收缩只记录几何，不改跟随态。浏览中的用户即使被 clamp 到近底圈，
-			// 也必须自己下滚或点回底才能重新跟随。
 			previousHeight = height;
 			/**
 			 * Reset the resize difference after the scroll event has fired.

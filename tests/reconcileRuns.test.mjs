@@ -58,6 +58,7 @@ test("sameAgentRunForRender deep-compares content when references differ", () =>
 
 test("reconcileRuns reuses unchanged run references and keeps new runs", () => {
 	const { reconcileRuns } = loadAppUtils();
+
 	const run1 = makeRun("run-1", "first answer");
 	const run2 = makeRun("run-2", "second answer");
 
@@ -75,6 +76,24 @@ test("reconcileRuns reuses unchanged run references and keeps new runs", () => {
 	assert.equal(third, second, "all unchanged should return previous array itself");
 });
 
+test("reconcileRuns matches a paginated turn by unique overlapping message identity", () => {
+	const { reconcileRuns } = loadAppUtils();
+	const oldRun = makeRun("a2", "old page answer");
+	oldRun.items[0].message.id = "a2";
+	const prependedRun = makeRun("a1", "old page answer");
+	prependedRun.items[0].message.id = "a2";
+	prependedRun.items.push({ kind: "message", message: { id: "a1", agentId: "agent", role: "assistant", text: "newly loaded earlier answer", timestamp: 0 } });
+	const reconciled = reconcileRuns([oldRun], [prependedRun]);
+	assert.equal(reconciled[0].id, oldRun.id, "same turn keeps row identity when a page prepends an earlier assistant message");
+	assert.equal(reconciled[0].items.length, 2, "the newly loaded message is not discarded");
+	assert.notEqual(reconciled[0], oldRun, "updated run must use new content");
+	const unrelated = makeRun("other", "different turn");
+	assert.equal(reconcileRuns([oldRun], [unrelated])[0], unrelated, "non-overlapping turns are never matched");
+	const split = { ...oldRun, id: "split" };
+	assert.deepEqual(reconcileRuns([oldRun], [prependedRun, split]), [prependedRun, split]);
+	const merged = { ...prependedRun, items: [...oldRun.items, ...unrelated.items] };
+	assert.equal(reconcileRuns([oldRun, unrelated], [merged])[0], merged);
+});
 test("reconcileRuns detects content changes inside a run", () => {
 	const { reconcileRuns } = loadAppUtils();
 	const run1 = makeRun("run-1", "first answer");

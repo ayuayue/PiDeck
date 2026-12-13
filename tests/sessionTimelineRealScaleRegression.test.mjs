@@ -111,6 +111,13 @@ test("合成语料与实测会话同量级（约 59 MB / 171 轮）", async () =
 test("真实规模会话：连续上翻 60 页，游标严格递减且能翻到顶", async () => {
 	await withRealScaleSession(async ({ sessionPath, built }) => {
 		const reader = createReader();
+		const expected = built.jsonl
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line))
+			.filter((row) => row.type === "message")
+			.map((row) => row.id);
+		let end = expected.length;
 		let before;
 		let pages = 0;
 		const seenCursors = [];
@@ -120,6 +127,12 @@ test("真实规模会话：连续上翻 60 页，游标严格递减且能翻到�
 			const page = await reader.readSessionDisplayTurnPage(sessionPath, "_viewer", before);
 			assert.equal(page.total, built.totalMessages, "总条数应当稳定，不能随翻页变化");
 			assert.ok(page.messages.length > 0, `第 ${i + 1} 页拿到空页（真机上表现为一直转圈）`);
+			const start = end - page.messages.length;
+			assert.ok(start >= 0);
+			for (const [index, message] of page.messages.entries()) {
+				assert.equal(message.id, expected[start + index], "第 " + (pages + 1) + " 页，原文件消息位置 " + (start + index));
+			}
+			end = start;
 			pages += 1;
 			const next = page.nextBefore;
 			if (next === null || next === undefined) {
@@ -135,6 +148,9 @@ test("真实规模会话：连续上翻 60 页，游标严格递减且能翻到�
 		}
 
 		assert.ok(reachedTop, `翻了 ${pages} 页仍未到顶（171 轮 / 每页 3 轮应为 57 页左右）`);
+		assert.ok(pages >= 20, "样本必须覆盖至少 20 页");
+		assert.equal(end, 0, "首条消息之前不应有未读区间");
+		console.log("pages=" + pages + " entries=" + expected.length);
 		assert.ok(pages <= 60, `翻页数 ${pages} 超出预期上界`);
 	});
 });

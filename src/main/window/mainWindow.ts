@@ -86,7 +86,8 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
 	// 窗口首帧图标必须在这里定：启动阶段的 applyWindowLogoStyle 早于建窗执行（那时 mainWindow 还是 null），
 	// 只靠那一处会永远落回 build/icon.png —— 冷启动时任务栏/Alt-Tab 图标跟不住 logoStyle。
 	const initialWindowLogo = resolveLogoImage(deps.getSettings().logoStyle, deps.getSettings().logoCustomImage);
-	const showMainWindowImmediately = shouldShowMainWindowImmediately();
+	const hiddenTest = isE2E && process.env.PIDECK_E2E_HIDDEN === "1";
+	const showMainWindowImmediately = !hiddenTest && shouldShowMainWindowImmediately();
 	const sourcePreloadPath = join(__dirname, "../preload/index.js");
 	const mainPreloadPath = await prepareMainPreloadPath();
 	void deps.getAppLogger().info("app", "Main window preload configured", {
@@ -178,7 +179,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
 	configureBrowserPanelWebviewHost(createdWindow);
 	let hasShownMainWindow = false;
 	function showMainWindowOnce() {
-		if (createdWindow.isDestroyed() || hasShownMainWindow) return;
+		if (hiddenTest || createdWindow.isDestroyed() || hasShownMainWindow) return;
 		hasShownMainWindow = true;
 		if (isE2E) {
 			// E2E 静默：showInactive 显示但不激活，不抢用户焦点
@@ -198,7 +199,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
 
 	// 窗口保持隐藏时先按启动预设调整（maximize/fullscreen），再加载页面；
 	// 避免 ready-to-show 后再调整造成首帧布局跳变。
-	applyStartupWindowMode(mainWindow, effectiveStartupMode, showMainWindowImmediately);
+	if (!hiddenTest) applyStartupWindowMode(mainWindow, effectiveStartupMode, showMainWindowImmediately);
 	// 记住本窗口的呈现态：唤起（托盘/通知/宠物）时由 revealMainWindow 重新施加。
 	const mainWindowVisualIntent = effectiveStartupMode === "fullscreen" ? "fullscreen" : effectiveStartupMode === "maximized" ? "maximized" : "normal";
 	deps.setMainWindowVisualIntent(mainWindowVisualIntent);

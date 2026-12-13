@@ -33,7 +33,7 @@ const sandboxRequire = (spec) => (spec.includes("turnRenderWindow") ? turnRender
 	policy.estimateJumpExpandTurns = module.exports.estimateJumpExpandTurns;
 }
 
-const STEP = 3; // turnRenderWindow.TIMELINE_WINDOW_EXPAND_STEP
+const STEP = 6; // turnRenderWindow.TIMELINE_WINDOW_EXPAND_STEP
 
 test("目标已加载未挂载：兜底扩窗步长指数收敛并封顶（3→6→12→24）", () => {
 	const turns = [0, 1, 2, 3, 4].map((expandAttempts) =>

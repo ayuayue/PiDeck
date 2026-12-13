@@ -90,7 +90,7 @@ function listHarness() {
 		},
 	});
 	const { VirtualRunList } = load("src/renderer/src/components/session/timeline/VirtualRunList.tsx");
-	const runs = Array.from({ length: 14 }, (_, index) => ({ id: `run-${index}` }));
+	const runs = Array.from({ length: 48 }, (_, index) => ({ id: `run-${index}` }));
 	const props = { runs, scrollRef, renderRun: () => null, getRunId: (item) => item.id, isAgentRun: () => true, isRenderable: () => true };
 	let tree;
 	function render(extra = {}, beforeCommit = () => {}) {
@@ -138,6 +138,20 @@ function listHarness() {
 	};
 }
 
+test("短历史区连续挂载到末行，避免和常驻尾部之间出现估算空白", () => {
+	const h = listHarness();
+	try {
+		h.render({ runs: Array.from({ length: 26 }, (_, i) => ({ id: "run-" + i })) });
+		assert.ok(h.options.count > 18 && h.options.count <= 32);
+		assert.deepEqual(
+			Array.from(h.indexes),
+			Array.from({ length: h.options.count }, (_, i) => i),
+		);
+	} finally {
+		h.unmount();
+	}
+});
+
 test("changing only a pinned run invalidates the virtualizer range memo", () => {
 	const h = listHarness();
 	try {
@@ -145,6 +159,13 @@ test("changing only a pinned run invalidates the virtualizer range memo", () => 
 		assert.ok(!h.indexes.includes(10));
 		h.render({ pinnedRunKeys: ["run-10"] });
 		assert.ok(h.indexes.includes(10), "offscreen pin must be included without count or scroll changes");
+		const visible = h.options.rangeExtractor({ startIndex: 0, endIndex: 2, overscan: 2, count: h.options.count });
+		for (let i = 5; i <= 17; i++) assert.ok(visible.includes(i), "定位行附近不能留空：" + i);
+		assert.deepEqual(
+			Array.from(visible),
+			[...new Set(visible)].sort((a, b) => a - b),
+		);
+		assert.ok(visible.length < h.options.count, "不应为定位挂载全部历史");
 		const extractor = h.options.rangeExtractor;
 		h.render({ pinnedRunKeys: ["run-10"] });
 		assert.equal(h.options.rangeExtractor, extractor, "unchanged pin values must not invalidate every streamed render");
@@ -204,17 +225,43 @@ test("layout switching restores the pre-mutation anchor, not the replacement geo
 	}
 });
 
+test("virtual prepend preserves the visible run before paint and does not rewind subsequent scrolling", () => {
+	const h = listHarness();
+	let boundary;
+	try {
+		const runs = Array.from({ length: 48 }, (_, index) => ({ id: "run-" + index }));
+		const first = h.render({ runs, cacheKey: "session" });
+		boundary = new first.type(first.props);
+		const previous = boundary.props;
+		h.render({ runs: [{ id: "older" }, ...runs], cacheKey: "session" }, (next) => {
+			boundary.props = next.props;
+			const snapshot = boundary.getSnapshotBeforeUpdate(previous);
+			assert.equal(snapshot?.id, "run-0");
+			h.shift(240);
+			boundary.componentDidUpdate(previous, {}, snapshot);
+			assert.equal(h.viewport.scrollTop, 740);
+		});
+		assert.equal(h.options.overscan, 2);
+		h.viewport.scrollTop = 799;
+		h.flushFrames();
+		assert.equal(h.viewport.scrollTop, 799);
+	} finally {
+		boundary?.componentWillUnmount?.();
+		h.unmount();
+	}
+});
+
 test("same-count page replacement invalidates TanStack's keyed measurements", () => {
 	const h = listHarness();
 	try {
 		h.render();
 		assert.ok(h.keys.includes(":run-0"));
 		const previousKey = h.options.getItemKey;
-		h.render({ runs: Array.from({ length: 14 }, (_, index) => ({ id: "other-" + index })) });
+		h.render({ runs: Array.from({ length: 48 }, (_, index) => ({ id: "other-" + index })) });
 		assert.ok(h.keys.includes(":other-0"), "new data must not retain old measurements by index");
 		assert.notEqual(h.options.getItemKey, previousKey);
 		const nextKey = h.options.getItemKey;
-		h.render({ runs: Array.from({ length: 14 }, (_, index) => ({ id: "other-" + index })) });
+		h.render({ runs: Array.from({ length: 48 }, (_, index) => ({ id: "other-" + index })) });
 		assert.equal(h.options.getItemKey, nextKey, "unchanged identities during streaming preserve memoization");
 	} finally {
 		h.unmount();

@@ -45,7 +45,7 @@ const ROW_HEIGHT_PX = 68;
  *  （面板只剩头部和底部两行，第二帧才撑开）。给三行兜底。 */
 const MIN_LIST_HEIGHT_PX = ROW_HEIGHT_PX * 3;
 
-export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; activeId: string | undefined; onJump: (id: string) => void; onClose: () => void }) {
+export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; activeId: string | undefined; onJump: (id: string, rank?: number) => void; onClose: () => void }) {
 	const { items, activeId, onJump, onClose } = props;
 	const [query, setQuery] = useState("");
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -114,7 +114,7 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 	const commitJump = useCallback(() => {
 		if (jumpIndex === undefined) return;
 		const target = rowsRef.current.find((row) => row.index === jumpIndex);
-		if (target) onJump(target.item.id);
+		if (target) onJump(target.item.id, jumpIndex);
 	}, [jumpIndex, onJump]);
 
 	const hint = plan.kind === "invalid" ? t("outline.onlyRange", { count: items.length }) : plan.kind === "filter" ? t("outline.hits", { count: rows.length }) : "";

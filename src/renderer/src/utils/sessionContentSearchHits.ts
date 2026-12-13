@@ -71,13 +71,19 @@ export type SessionSearchItemFields = {
 	jumpMessageId?: string;
 };
 
-export function sessionSearchItemFields(preview: string | undefined, hit: SessionContentSearchHitView | undefined): SessionSearchItemFields {
-	if (!hit) return { description: preview, keywords: [] };
+export function sessionSearchItemFields(preview: string | undefined, hit: SessionContentSearchHitView | undefined, dshSnippet?: string): SessionSearchItemFields {
+	// DSH 命中没有 messageId（只有会话级片段）：它能做的只是「别让这个会话从面板里消失」，
+	// 打开后落在会话里由用户自己滚，不假装能定位到某条消息。
+	const dsh = dshSnippet?.trim() ?? "";
+	if (!hit) {
+		return { description: dsh || preview, keywords: dsh ? [dsh] : [] };
+	}
 	const snippet = hit.snippet.trim();
 	return {
-		description: snippet || preview,
-		// 片段单独进 keywords：标题不含查询词时，筛选项仍然留得下这个会话
-		keywords: snippet ? [snippet] : [],
+		description: snippet || dsh || preview,
+		// 片段单独进 keywords：标题不含查询词时，筛选项仍然留得下这个会话。
+		// 正文与 DSH 两个片段都进：任一路径命中都要留下这个会话。
+		keywords: [...(snippet ? [snippet] : []), ...(dsh && dsh !== snippet ? [dsh] : [])],
 		jumpMessageId: hit.firstMessageId,
 	};
 }

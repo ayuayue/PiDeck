@@ -13,6 +13,13 @@ const { AgentMessageProjector } = loadTsCommonJs("src/main/pi/AgentMessageProjec
 const projector = new AgentMessageProjector({ translate: (key) => key, isAskAborted: () => false });
 const reader = () => new SessionHistoryReader({ toHostPath: (path) => path, convertMessages: (agent, raw, ids) => projector.convert(agent, raw, ids), trimMessages: (m) => m, translate: () => "Summary" });
 const ids = (messages) => Array.from(messages, (m) => m.meta?.entryId ?? m.id);
+test("history cuts prefer a user boundary without stalling on long replies", () => {
+	const rows = ["user", "assistant", "assistant", "user", "user", "assistant"].map((role, i) => ({ role, meta: { entryId: String(i) } }));
+	const tail = boundHistoryWindow(rows, {}, "newer", 4);
+	assert.deepEqual(ids(tail.messages), ["3", "4", "5"]);
+	assert.equal(tail.page.nextBeforeEntryId, "3");
+	assert.deepEqual(ids(boundHistoryWindow(rows.slice(0, 3), {}, "newer", 2).messages), ["1", "2"]);
+});
 /** 每次读取后仅保留当前载荷窗口与轻量身份列表，验证驻留预算。 */
 async function traverse(path, t) {
 	const host = reader();
@@ -39,7 +46,8 @@ async function traverse(path, t) {
 		page = await host.readSessionDisplayTurnPage(path, "test", before, 32, anchor);
 		assert.ok(page.nextBefore === null || page.nextBefore < before, "older cursor strictly advances");
 		reversePages.push(ids(page.messages));
-		const merged = [...page.messages, ...window.messages.filter((m) => !new Set(ids(page.messages)).has(m.meta.entryId))];
+		const loadedIds = new Set(ids(page.messages));
+		const merged = [...page.messages, ...window.messages.filter((m) => !loadedIds.has(m.meta?.entryId ?? m.id))];
 		window = boundHistoryWindow(merged, { ...page, nextAfterEntryId: window.page.nextAfterEntryId }, "older");
 		if (window.messages.length < merged.length) evictions++;
 		check();

@@ -167,3 +167,16 @@ test("源码契约：customMessage 白名单在两侧共用 isNotifiableCustomTy
 	const policySource = readRepoFile("src/renderer/src/components/session/timeline/virtualTimelinePolicy.ts");
 	assert.match(policySource, /meta\?\.type === "customMessage"\) return isNotifiableCustomType\(meta\.customType\);/, "policy 的 customMessage 分支必须走同一白名单");
 });
+
+test("可渲染判定：断层占位 gap 要产出 DOM", () => {
+	// 占位不显示，两段历史就会直接相接，用户看到的是「上下文不连续」。
+	assert.equal(isRenderableRunItem({ kind: "gap" }), true);
+});
+
+test("断层占位不参与轮数：splitVirtualRunsByTail 只数 agent-run", () => {
+	const items = [{ kind: "gap" }, { kind: "agent-run" }, { kind: "gap" }, { kind: "agent-run" }];
+	const split = splitVirtualRunsByTail(items, (item) => item.kind === "agent-run", 1, 1);
+	// 只有 2 个 agent-run，按 solidTailRuns=1 切到最后一个 run 的起点。
+	assert.equal(split.solidStart, 2);
+	assert.equal(split.virtualCount, 2);
+});

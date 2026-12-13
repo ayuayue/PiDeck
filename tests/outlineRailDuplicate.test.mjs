@@ -93,3 +93,80 @@ test("目录里没有的 live 项仍要追加（否则刚发的提问从刻度�
 	assert.equal(merged.length, 2);
 	assert.equal(merged[1].title, "刚发的");
 });
+
+test("one streamed prompt and its indexed copy make one checkpoint with the live jump target", () => {
+	const { mergeOutlineRailItems } = rail();
+	const old = { entryId: "old", title: "same prompt", messageTimestamp: 1_000 };
+	const persisted = { entryId: "current", title: "same prompt", messageTimestamp: 2_000 };
+	const live = { id: "request-1", role: "user", title: "same prompt", time: "12/04 13:51", persistedTimestamp: 2_000 };
+	const merged = mergeOutlineRailItems([live], [old, persisted]);
+	assert.equal(rail().sessionTurnCountOf([live], [old, persisted]), 2);
+	assert.deepEqual(
+		Array.from(merged, (item) => [item.id, item.entryId]),
+		[
+			["outline-pending:old", "old"],
+			["request-1", "current"],
+		],
+	);
+});
+
+test("same prompt in two real sends stays two checkpoints, even in the same display minute", () => {
+	const { mergeOutlineRailItems } = rail();
+	const live = { id: "request-2", role: "user", title: "same prompt", time: "12/04 13:51", persistedTimestamp: 2_001 };
+	assert.equal(mergeOutlineRailItems([live], [{ entryId: "first", title: live.title, messageTimestamp: 2_000 }]).length, 2);
+});
+
+test("an ambiguous event timestamp never drops a checkpoint", () => {
+	const { mergeOutlineRailItems } = rail();
+	const live = { id: "request", role: "user", title: "same prompt", time: "", persistedTimestamp: 2_000 };
+	const directory = [
+		{ entryId: "first", title: live.title, messageTimestamp: 2_000 },
+		{ entryId: "second", title: live.title, messageTimestamp: 2_000 },
+	];
+	assert.equal(mergeOutlineRailItems([live], directory).length, 3);
+	assert.equal(mergeOutlineRailItems([live, { ...live, id: "other" }], directory.slice(0, 1)).length, 3);
+});
+
+test("写盘时间戳与 live 时间戳差几毫秒到一秒：同一条提问只画一根刻度", () => {
+	const { mergeOutlineRailItems } = rail();
+	// 数字取自 2026-12-06 e2e 实测（e2e/rail-tick-dedup.spec.ts 的 __railDiag）：
+	// live 8 条，目录前 3 条分别差 4ms / 643ms / 1469ms —— 写盘落后于渲染。
+	const liveTs = [1796556269626, 1796556269982, 1796556270176, 1796556270364, 1796556270529, 1796556270818, 1796556271095, 1796556271430];
+	const live = liveTs.map((ts, index) => ({ id: "request-" + (index + 1), role: "user", title: "去重第" + (index + 1) + "问：一句话回答", time: "", persistedTimestamp: ts }));
+	const directory = [
+		{ entryId: "e2", title: "去重第1问：一句话回答", time: "", messageTimestamp: 1796556269630 },
+		{ entryId: "e4", title: "去重第2问：一句话回答", time: "", messageTimestamp: 1796556270625 },
+		{ entryId: "e6", title: "去重第3问：一句话回答", time: "", messageTimestamp: 1796556271645 },
+	];
+	const merged = mergeOutlineRailItems(live, directory);
+	assert.equal(merged.length, 8, "8 条提问应得 8 根刻度，实际 " + merged.length + "：" + JSON.stringify(merged.map((item) => item.title)));
+	assert.equal(new Set(merged.map((item) => item.title)).size, 8, "刻度不能重复：" + JSON.stringify(merged.map((item) => item.title)));
+});
+
+test("长会话：目录远多于已加载项时，已加载的轮次仍要与目录项配对（否则刻度停在 pending）", () => {
+	const { mergeOutlineRailItems } = rail();
+	// 真实会话形态：目录 130 条（索引全量），页面只加载尾部 9 条，两侧时间戳相等。
+	const directory = Array.from({ length: 130 }, (_, index) => ({
+		entryId: "e" + (index + 1),
+		title: "第" + (index + 1) + "问：说明一下当前进展",
+		time: "",
+		messageTimestamp: 1_000_000 + index * 1000,
+	}));
+	const live = Array.from({ length: 9 }, (_, index) => ({
+		id: "msg-" + (index + 122),
+		role: "user",
+		title: "第" + (index + 122) + "问：说明一下当前进展",
+		time: "",
+		persistedTimestamp: 1_000_000 + (index + 121) * 1000,
+	}));
+	const merged = mergeOutlineRailItems(live, directory);
+	assert.equal(merged.length, 130, "刻度数应等于目录条数，实际 " + merged.length);
+	// 尾部 9 条必须已经和目录项合成一条（带 entryId，且 id 仍是 live 的 messageId，
+	// 这样点击刻度才能用 messageId 直接跳转，而不是走「补页找 entryId」的 pending 路径）。
+	for (let index = 0; index < 9; index += 1) {
+		const item = merged[121 + index];
+		assert.equal(item.entryId, "e" + (122 + index), "第 " + (122 + index) + " 问应配上目录项 e" + (122 + index) + "，实际 " + String(item.entryId));
+		assert.equal(item.pending, undefined, "已配对的刻度不该还是 pending：" + JSON.stringify(item));
+		assert.equal(item.id, "msg-" + (122 + index), "已配对刻度要保留 live 的 messageId，实际 " + item.id);
+	}
+});

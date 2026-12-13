@@ -107,7 +107,7 @@ export function ChatSessionPane(props: ChatSessionPaneProps) {
 	useEffect(() => {
 		if (!focused || !pendingJump || pendingJump.sessionId !== sessionId) return;
 		if (sessionTimeline.messages.length === 0 && !sessionTimeline.knownEmpty) return;
-		sessionTimeline.jumpToMessage(pendingJump.messageId);
+		sessionTimeline.jumpToMessage(pendingJump.messageId, pendingJump.focusText);
 		setPendingMessageJump(null);
 	}, [focused, pendingJump, sessionId, sessionTimeline.jumpToMessage, sessionTimeline.messages, sessionTimeline.knownEmpty, setPendingMessageJump]);
 
@@ -135,8 +135,8 @@ export function ChatSessionPane(props: ChatSessionPaneProps) {
 					// 单栏时也不会落到窗口控件那一行（理由见 sessionFindAnchor）。
 					anchorRef={sessionTimeline.timelineRef}
 					openSignal={findSignal}
-					onJump={(messageId) => {
-						sessionTimeline.jumpToMessage(messageId);
+					onJump={(messageId, focusText) => {
+						sessionTimeline.jumpToMessage(messageId, focusText);
 					}}
 				/>
 			)}

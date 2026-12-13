@@ -9,55 +9,25 @@ import test from "node:test";
 const scrollerSource = readFileSync("src/renderer/src/components/agents/message-scroller.tsx", "utf8");
 const engineSource = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
 
-// 用户反馈 bug：点击「收起思考」后视口突兀弹到最底端。
-// 根因（旧手写实现）：ResizeObserver 对内容「收缩」也触发跟随滚动（scrollToEnd smooth）。
-// 换用 use-stick-to-bottom 引擎后，该语义由引擎内置：只有内容「增长」才锁底跟随，
-// 收缩（negative resize）只保留当前视口，不主动滚动。
-//
-// 2026-08 补充守卫：收缩仅在「未逃逸」时维持锁底。流式中中间回复 message_end 时
-// live 挂载点（折叠外）先卸载、History 落库后 settled 再进折叠（折叠内），两帧高度
-// 往返；已上滚读历史的用户若在近底圈内，会被这个负增长误重锁，随后正增长帧
-// instant 拽底（「先上去再下来」抖动）。与 handleScroll 的重锁路径（已带
-// !escapedFromLock 守卫）对齐：逃逸用户不被任何 resize 拽回锁底。
-test("follow scroll only on content growth, not on shrink", () => {
-	// 引擎在 ResizeObserver 回调里区分正/负 resize：增长才 scrollToBottom
-	assert.match(engineSource, /const difference = height - \(previousHeight \?\? height\);/);
-	assert.match(engineSource, /if \(difference >= 0\) \{/);
-	// 收缩只记录几何，不得借负增长把已浏览用户拽回锁底。
-	assert.match(engineSource, /内容收缩只记录几何，不改跟随态/);
-	assert.doesNotMatch(engineSource, /if \(!state\.escapedFromLock && state\.isNearBottom\) \{\s*setEscapedFromLock\(false\);\s*setIsAtBottom\(true\);/);
-	// 增长时追底保留期（350ms）与弹簧物理由引擎管理，避免"收缩弹到底"的旧 bug
-	assert.match(engineSource, /RETAIN_ANIMATION_DURATION_MS/);
+const { resizeFollowMode } = loadTsCommonJs("src/renderer/src/lib/stick-to-bottom/resizeScrollGuard.ts");
+
+test("读历史时，内容收缩、增长和动画偏好都不能恢复跟随", () => {
+	for (const delta of [-50, 0, 1, 27, 28, 300]) {
+		for (const instant of [true, false]) assert.equal(resizeFollowMode(false, delta, 28, instant), "keep");
+	}
 });
 
-// needsInstant 过渡窗口（busy true→false 后 150ms）：期间追底用 instant，
-// 避免流式结束时最终文本长高触发平滑滚动动画造成跳屏。
-// 流式进行中不再因 busy 强制 instant——小增高走弹簧，大跳变交给 28px 阈值。
-test("needsInstant window forces instant resize after stream ends", () => {
-	// MessageScroller 用 state 跟踪 busy 结束窗口（必须 state，resize 需随渲染更新）
-	assert.match(scrollerSource, /const \[busyEnding, setBusyEnding\] = useState\(false\)/);
-	assert.match(scrollerSource, /resize: busyEnding \|\| reduce \|\| !smooth \? "instant" : "smooth"/);
-	// 忙碌期本身不得再一刀切 instant，否则逐行增高没有弹簧。
-	assert.doesNotMatch(scrollerSource, /resize: busy \|\| busyEnding \|\| reduce \|\| !smooth \? "instant" : "smooth"/);
-	// 150ms 后关闭窗口
-	assert.match(scrollerSource, /setTimeout\(\(\) => \{\s*setBusyEnding\(false\);\s*\}, 150\)/);
+test("已跟随时只有小幅增长允许动画，达到阈值或收缩立即对齐", () => {
+	for (const delta of [-50, 0, 28, 300]) assert.equal(resizeFollowMode(true, delta, 28, false), "instant");
+	for (const delta of [1, 27]) {
+		assert.equal(resizeFollowMode(true, delta, 28, false), "animate");
+		assert.equal(resizeFollowMode(true, delta, 28, true), "instant");
+	}
 });
 
-// 内容单次增高超过阈值时强制 instant，避免工具卡等离散跳变走弹簧造成「砰」抖。
-test("large positive resize forces instant follow", () => {
-	assert.match(engineSource, /instantResizeThreshold/);
-	assert.match(engineSource, /difference > threshold/);
-	assert.match(scrollerSource, /instantResizeThreshold:\s*28/);
-});
-
-// instant 增高必须在 ResizeObserver 回调内同步写 scrollTop，不能再丢进下一帧 rAF。
-test("instant positive resize corrects scrollTop synchronously in ResizeObserver", () => {
-	assert.match(engineSource, /if \(animation === "instant"\) \{/);
-	assert.match(engineSource, /state\.scrollTop = state\.calculatedTargetScrollTop;/);
-	// 同步路径会 bump generation 并清掉在途 animation，避免阶梯追赶
-	assert.match(engineSource, /state\.scrollGeneration \+= 1;/);
-	// 弹簧路径仍走 scrollToBottom；instant 不再经 wait:true 短路
-	assert.match(engineSource, /if \(animation === "instant"\) \{[\s\S]*?\} else \{\s*scrollToBottom\(/);
+test("静态内容不用延时器，滚动引擎在绘制前同步应用贴底决定", () => {
+	assert.match(scrollerSource, /resize: busy && smooth && !reduce/);
+	assert.match(engineSource, /if \(mode === "instant"\) \{[\s\S]*?state\.scrollGeneration \+= 1;[\s\S]*?state\.animation = undefined;[\s\S]*?state\.scrollTop = state\.calculatedTargetScrollTop;/);
 });
 
 // mergeAnimations 缓存 key 必须区分 instant / spring。

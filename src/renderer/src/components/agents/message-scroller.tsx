@@ -8,7 +8,7 @@
 // navigation="rail"，属死代码；如未来需要导航轴，用 `npx shadcn add @beui/...` 重装。
 
 import { useReducedMotion } from "motion/react";
-import { type ComponentPropsWithRef, type Ref, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentPropsWithRef, type Ref, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { isFollowEscapeEdge, isFollowSnapshotFresh, useStickToBottom, type ScrollToBottom, type ScrollByWheel, type ScrollIntentSource, type ScrollUserIntent, type StopScroll } from "@/lib/stick-to-bottom";
 import { MessageScrollerGeometryContext, useMessageScrollerGeometry } from "./message-scroller-context";
@@ -29,6 +29,8 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	followOutput?: boolean;
 	/** Distance from the end that still counts as following the output. */
 	followThreshold?: number;
+	/** Only an explicit follow action may re-enable following. */
+	explicitFollowOnly?: boolean;
 	/** Smoothly follow growing content. */
 	smooth?: boolean;
 	/** Reports when the reader leaves or returns to the live edge. */
@@ -40,12 +42,14 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	label?: string;
 	/** Marks the transcript as waiting for more streamed content. */
 	busy?: boolean;
+	/** 滚动视口外的浮层，不参与正文布局。 */
+	viewportOverlay?: React.ReactNode;
 	viewportClassName?: string;
 	contentClassName?: string;
 	viewportRef?: Ref<HTMLElement>;
 	/**
 	 * 向时间线 controller 暴露 stick-to-bottom 引擎 API。
-	 * 回底按钮应走弹簧 smooth，而不是原生 timeline.scrollTo。
+	 * 回底后由引擎跟随后续内容变化。
 	 */
 	scrollApiRef?: Ref<MessageScrollerScrollApi | null>;
 	viewportProps?: Omit<ComponentPropsWithRef<"section">, "children" | "className" | "ref">;
@@ -55,11 +59,13 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 export function MessageScroller({
 	followOutput = true,
 	followThreshold = 56,
+	explicitFollowOnly,
 	smooth = true,
 	onFollowChange,
 	onUserScrollIntent,
 	label = "Conversation",
 	busy,
+	viewportOverlay,
 	viewportClassName,
 	contentClassName,
 	viewportRef: externalViewportRef,
@@ -73,24 +79,16 @@ export function MessageScroller({
 	const reduce = useReducedMotion() ?? false;
 	const viewportRef = useRef<HTMLElement>(null);
 	const contentRef = useRef<HTMLDivElement>(null);
-	// 流式结束过渡（needsInstant）：busy（等待流式输出）true→false 后的窗口期内，
-	// 内容增长追底用 instant 而非 smooth，避免最终文本长高触发平滑滚动动画造成跳屏。
-	// 注意：busyEnding 必须是 state（不能用 ref）——useStickToBottom 每次渲染读 options，
-	// ref 变化不触发渲染，resize 不会随过渡窗口切换。
-	const [busyEnding, setBusyEnding] = useState(false);
-	const busyEndingTimerRef = useRef<number | undefined>(undefined);
 	const { onScroll: onViewportScroll, onWheel: onViewportWheel, onTouchStart: onViewportTouchStart, onKeyDown: onViewportKeyDown, ...restViewportProps } = viewportProps ?? {};
 
 	// ── 滚动引擎：use-stick-to-bottom（弹簧物理 + 锁底/逃逸 + 350ms 保留期）──
-	// smooth=false 或 reduced-motion 时 resize 用 instant（与旧手写逻辑等价）。
-	// 流式期间不再因 busy 一刀切 instant：逐行增高走弹簧，才有「流体上移」。
-	// 工具卡/折叠/插件切全量那种几百 px 跳变由 instantResizeThreshold（28）同步 instant，
-	// 避免弹簧「先撑上去再弹回」。busyEnding 只覆盖流结束 150ms，防收尾长高跳屏。
+	// 仅在逐字输出时平滑跟随。历史加载与回复结束直接对齐，不依赖定时器。
 	const stick = useStickToBottom({
 		initial: "instant",
-		resize: busyEnding || reduce || !smooth ? "instant" : "smooth",
+		resize: busy && smooth && !reduce ? "smooth" : "instant",
 		instantResizeThreshold: 28,
 		onUserIntent: onUserScrollIntent,
+		explicitFollowOnly,
 	});
 	// 解构出稳定引用：stick 每次渲染是新对象，effect 依赖不能直接用它。
 	const engineScrollRef = stick.scrollRef;
@@ -170,14 +168,22 @@ export function MessageScroller({
 			if (isFollowEscapeEdge(previousFollowOutput, followOutput)) engineStopScroll();
 			return;
 		}
-		// 回底按钮会先 setAutoScroll(true) 再发起弹簧；若这里无条件 instant，
-		// layout 阶段会抢跑把弹簧掐死，观感变成「唰」一下。
-		// 距底较远用弹簧滞空；已在近底则 instant 即可。
+		// 重新开启跟随时，远距离使用平滑滚动，近距离直接对齐。
 		const scroll = viewportRef.current;
 		const distance = scroll ? scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight : 0;
 		const animation = reduce || distance <= followThreshold ? "instant" : "smooth";
 		engineScrollToBottom({ animation });
 	}, [followOutput, followThreshold, reduce, engineScrollToBottom, engineStopScroll]);
+
+	// 回复结束时布局可能只改变滚动范围，不触发正文尺寸观察器。
+	const wasBusy = useRef(busy);
+	useLayoutEffect(() => {
+		const finished = wasBusy.current && !busy;
+		wasBusy.current = busy;
+		if (finished && followOutput && engineLiveState.isAtBottom) {
+			void engineScrollToBottom({ animation: "instant", preserveScrollPosition: true });
+		}
+	}, [busy, followOutput, engineLiveState, engineScrollToBottom]);
 
 	useEffect(() => {
 		// 新鲜度守卫（ACP 崩溃根因）：isFollowing 是本次渲染提交的快照，而 layout-effect
@@ -192,32 +198,15 @@ export function MessageScroller({
 		onFollowChange?.(isFollowing);
 	}, [isFollowing, onFollowChange, engineLiveState]);
 
-	// 流式结束瞬间：busy true→false，开启 150ms 过渡窗口（期间追底用 instant）。
-	useEffect(() => {
-		if (busy) return;
-		if (busyEndingTimerRef.current) window.clearTimeout(busyEndingTimerRef.current);
-		setBusyEnding(true);
-		busyEndingTimerRef.current = window.setTimeout(() => {
-			setBusyEnding(false);
-		}, 150);
-		return () => {
-			if (busyEndingTimerRef.current) window.clearTimeout(busyEndingTimerRef.current);
-		};
-	}, [busy]);
-
-	useEffect(
-		() => () => {
-			if (busyEndingTimerRef.current) window.clearTimeout(busyEndingTimerRef.current);
-		},
-		[],
-	);
-
 	const viewport = (
 		<section
 			ref={setViewportRef}
 			aria-label={label}
 			{...restViewportProps}
 			onScroll={(event) => {
+				// 回到 overflow-anchor:none：开浏览器原生锚定后，用户向上滚时插入的内容
+				// 被锚住不动，e2e 实测「从最下面翻到最上面」直接卡在中间（reach=false）。
+				// 插入保位仍由我们的钉行补偿负责（同帧一次）。
 				onViewportScroll?.(event);
 			}}
 			onWheel={(event) => {
@@ -242,6 +231,7 @@ export function MessageScroller({
 	return (
 		<div data-slot="message-scroller" className={cn("min-h-0", className)} {...props}>
 			<MessageScrollerGeometryContext.Provider value={geometry}>{viewport}</MessageScrollerGeometryContext.Provider>
+			{viewportOverlay}
 		</div>
 	);
 }

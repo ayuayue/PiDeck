@@ -1,3 +1,6 @@
+import { positionOfId } from "../../../../../shared/timeline/timelineIndex";
+import { TimelineStore } from "../../../../../shared/timeline/timelineStore";
+
 /**
  * 时间线 turn 挂载窗口：控制「画多少 TurnRow」。
  * - 贴底跟随：只挂尾部 N 轮（TIMELINE_MOUNTED_TURN_LIMIT），流式期间 DOM 最小。
@@ -15,10 +18,13 @@ export const TIMELINE_MOUNTED_TURN_LIMIT = 3;
 export const JUMP_WINDOW_RUNS_EACH_SIDE = 6;
 /** 锚点窗口的安全上限，防止错误身份把整份会话挂进 DOM。 */
 export const JUMP_WINDOW_RUNS_MAX = 40;
-/** 上滚查看历史时的基础渲染窗口轮数：与贴底同为 3，避免脱离贴底瞬间挂载隐藏历史。 */
-export const TIMELINE_SCROLLED_TURN_LIMIT = 3;
-/** 本地 DOM 扩窗 / 数据翻页的统一 cohort 大小；主进程 12 轮 = atom 9 轮 + 一页 3 轮。 */
-export const TIMELINE_WINDOW_EXPAND_STEP = 3;
+/** 上滚查看历史时的基础渲染窗口轮数。
+ *  取 6：用户要求「上下双向自动加载、多加载几轮」，一次脱离贴底就要多给一屏，
+ *  少一次往返（贴底仍用 TIMELINE_MOUNTED_TURN_LIMIT = 3 保持轻量）。 */
+export const TIMELINE_SCROLLED_TURN_LIMIT = 6;
+/** 本地 DOM 扩窗 / 数据翻页的统一 cohort 大小。
+ *  取 6：一次真实上滚就多挂 6 轮（原来 3 轮要滚两次才抵得上）。 */
+export const TIMELINE_WINDOW_EXPAND_STEP = 6;
 
 export function countAgentRunItems(items: ReadonlyArray<{ kind: string }>): number {
 	let count = 0;
@@ -42,7 +48,7 @@ export function countUserTurns(messages: ReadonlyArray<{ role?: string }>): numb
 	for (const message of messages) {
 		const role = message.role;
 		if (role === "user") {
-			if (prevUserOrAssistantRole !== "user") count += 1;
+			count += 1; // 每条 user 都是一轮：不再把连发的指令消息(/goal resume 等)并入上一轮
 			prevUserOrAssistantRole = "user";
 		} else if (role === "assistant") {
 			prevUserOrAssistantRole = "assistant";
@@ -146,39 +152,22 @@ export function shouldWindowTimelineTurns(agentRunCount: number, windowTurns: nu
  * 跳转目标的渲染身份索引。一次建立后，同一份 reconciledRuns 上的点击是 O(1) 查找；
  * 数组引用变化时自动失效。索引同时收录顶层消息、MessageItem、工具/思考组及其 messages。
  */
-const jumpRunIndexCache = new WeakMap<readonly unknown[], { message: Map<string, number>; entry: Map<string, number> }>();
-
-function readJumpEntryId(meta: unknown): string | undefined {
-	if (meta === null || typeof meta !== "object" || !("entryId" in meta)) return undefined;
-	const entryId = meta.entryId;
-	return typeof entryId === "string" && entryId.length > 0 ? entryId : undefined;
-}
-
-function collectJumpIds(value: unknown, itemIndex: number, index: { message: Map<string, number>; entry: Map<string, number> }): void {
-	if (value === null || typeof value !== "object") return;
-	const record = value as { id?: unknown; meta?: unknown; message?: unknown; items?: unknown; messages?: unknown };
-	if (typeof record.id === "string" && record.id.length > 0 && !index.message.has(record.id)) index.message.set(record.id, itemIndex);
-	const entryId = readJumpEntryId(record.meta);
-	if (entryId && !index.entry.has(entryId)) index.entry.set(entryId, itemIndex);
-	if (record.message !== undefined) collectJumpIds(record.message, itemIndex, index);
-	const nested = Array.isArray(record.items) ? record.items : record.messages;
-	if (Array.isArray(nested)) for (const child of nested) collectJumpIds(child, itemIndex, index);
-}
-
-function buildJumpRunIndex(items: readonly { kind: string; items?: readonly unknown[] }[]): { message: Map<string, number>; entry: Map<string, number> } {
-	const cached = jumpRunIndexCache.get(items);
-	if (cached) return cached;
-	const index = { message: new Map<string, number>(), entry: new Map<string, number>() };
-	for (let position = 0; position < items.length; position += 1) collectJumpIds(items[position], position, index);
-	jumpRunIndexCache.set(items, index);
-	return index;
-}
+/**
+ * 跳转目标索引（2026-12 重构）：不再自己维护两张 Map，统一走 TimelineStore 的跳表名次。
+ *
+ * entryId 与消息 id 是两个身份空间，跳表里用 e:/m: 前缀分开，互不顶掉。
+ * 语义保持：首次出现优先；返回值是**顶层条目的下标**（不是轮次号），调用方据此取窗。
+ */
+const jumpStoreCache = new WeakMap<readonly unknown[], TimelineStore<{ kind: string; items?: readonly unknown[] }>>();
 
 export function findAgentRunIndexByItemId(items: ReadonlyArray<{ kind: string; id?: string; items?: readonly unknown[] }>, itemId: string | null | undefined): number {
 	if (!itemId) return -1;
-	const index = buildJumpRunIndex(items);
-	// 文件条目身份跨重投影稳定；未知入口优先 entryId，和 jumpTarget.ts 同一契约。
-	return index.entry.get(itemId) ?? index.message.get(itemId) ?? -1;
+	let store = jumpStoreCache.get(items as readonly unknown[]);
+	if (!store) {
+		store = new TimelineStore(items as ReadonlyArray<{ kind: string; items?: readonly unknown[] }>, { deepIds: true });
+		jumpStoreCache.set(items as readonly unknown[], store);
+	}
+	return positionOfId(store.index, itemId);
 }
 
 /** 以锚点为中心取有界窗口；窗口外的 700 轮不会因跳转被复制进 DOM。 */

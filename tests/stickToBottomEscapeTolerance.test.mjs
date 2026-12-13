@@ -25,8 +25,14 @@ test("layout scroll and resize never change follow state", () => {
 });
 
 test("escaped scroll is never dragged back by content growth", () => {
-	assert.match(engineSource, /这里不再自动恢复已逃逸的锁底/);
-	assert.doesNotMatch(engineSource, /if \(difference >= 0\) \{[\s\S]*?setEscapedFromLock\(false\);[\s\S]*?const requested = mergeAnimations\(/);
+	const start = engineSource.indexOf("state.resizeObserver = new ResizeObserver");
+	const end = engineSource.indexOf("previousHeight = height;", start);
+	assert.ok(start >= 0 && end > start);
+	const resize = engineSource.slice(start, end);
+	assert.doesNotMatch(resize, /setEscapedFromLock\(false\)|setIsAtBottom\(true\)/);
+	assert.match(resize, /const mode = resizeFollowMode\(state\.isAtBottom, difference,/);
+	assert.match(resize, /if \(mode === "instant"\) \{[^}]*state\.scrollTop = state\.calculatedTargetScrollTop/);
+	assert.match(resize, /scrollToBottom\(\{[^}]*preserveScrollPosition: true/);
 });
 
 test("re-lock is only available from confirmed down input", () => {

@@ -164,3 +164,15 @@ test("sidecar 表版本与本次 stat 不一致时整份弃用，分支树回退
 	assert.equal(served, 1);
 	assert.deepEqual(actual, native);
 });
+
+test("sidecar 表版本正确但只覆盖文件前缀时回退 TS", async () => {
+	const entries = GOLDEN.entries.slice(0, Math.floor(GOLDEN.entries.length / 2));
+	const native = await createReader().readBranchTree(SESSION_PATH);
+	const stale = createReader(async (_hostPath, version) => ({
+		...GOLDEN,
+		...version,
+		entries,
+		lastEntryId: entries.at(-1).id,
+	}));
+	assert.deepEqual(await stale.readBranchTree(SESSION_PATH), native);
+});

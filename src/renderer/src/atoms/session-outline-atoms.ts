@@ -18,7 +18,7 @@ import { atomFamily } from "jotai/utils";
 import { registerSessionFamilyForDisposal } from "./session-family-registry";
 import type { ChatMessage } from "../../../shared/types";
 import type { SessionModifiedFile } from "../components/app/AppParts";
-import { buildOutline, getToolChangedLineCount, getToolFilePath, getToolNewContent } from "../components/app/AppUtils";
+import { buildOutline, dedupeMessagesById, getToolChangedLineCount, getToolFilePath, getToolNewContent } from "../components/app/AppUtils";
 import { getSessionOutlineProjection, releaseSessionOutlineProjection, setSessionOutlineProjection, type SessionOutlineItems } from "./outlineProjectionCache";
 
 import { currentSessionIdAtom, sessionMessagesCacheAtom, type SessionMessageCacheEntry } from "./session-atoms";
@@ -123,7 +123,9 @@ function createOutlineItemsAtom(readEntry: (get: Getter) => OutlineEntrySource |
 			if (cached) return cached;
 		}
 
-		const messages = entry.history ? [...entry.history.messages, ...entry.messages] : entry.messages;
+		// 历史页与当前窗口可能重叠（分页 / 跳转 replace 后同一轮既在 history 也在 messages）：
+		// 按消息 id 去重并保留较新的一份，否则同一轮在目录里算两次、轮次号整体漂移。
+		const messages = entry.history ? dedupeMessagesById([...entry.history.messages, ...entry.messages]) : entry.messages;
 		const items = buildOutline(messages);
 		if (entry.outlineRevision !== undefined) {
 			setSessionOutlineProjection(sessionId, entry.outlineRevision, items);

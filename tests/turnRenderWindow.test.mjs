@@ -82,11 +82,11 @@ test("resolveAutoExpandThreshold scales with viewport but floors at 120px", () =
 	assert.equal(threshold.resolveAutoExpandThreshold(1600), 640);
 });
 
-test("countUserTurns merges consecutive user messages into one turn (speaker-hold semantics)", () => {
-	// 连发 3 条 user 无回复 = 1 轮；assistant 回复后下一条 user 才开新轮。
-	assert.equal(windowing.countUserTurns([{ role: "user" }, { role: "user" }, { role: "user" }, { role: "assistant" }, { role: "user" }, { role: "assistant" }]), 2);
-	// system 诊断卡夹在连发 user 之间不拆轮。
-	assert.equal(windowing.countUserTurns([{ role: "user" }, { role: "system" }, { role: "user" }, { role: "assistant" }]), 1);
-	// 纯连发无任何回复：整段 1 轮（发言权未交还）。
-	assert.equal(windowing.countUserTurns([{ role: "user" }, { role: "user" }, { role: "user" }]), 1);
+test("countUserTurns counts every user message as a turn (command messages are not filtered)", () => {
+	// 每条 user 各算一轮：/goal resume 这类指令消息不再与上一条合并。
+	assert.equal(windowing.countUserTurns([{ role: "user" }, { role: "user" }, { role: "user" }, { role: "assistant" }, { role: "user" }, { role: "assistant" }]), 4);
+	// system 诊断卡夹在两条 user 之间：仍是 2 轮。
+	assert.equal(windowing.countUserTurns([{ role: "user" }, { role: "system" }, { role: "user" }, { role: "assistant" }]), 2);
+	// 纯连发无任何回复：3 条就是 3 轮。
+	assert.equal(windowing.countUserTurns([{ role: "user" }, { role: "user" }, { role: "user" }]), 3);
 });

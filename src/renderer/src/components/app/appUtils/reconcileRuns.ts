@@ -44,6 +44,8 @@ function sameRunItemReference(previous: AgentRunItem["items"][number], next: Age
  */
 function sameTopLevelEntryReference(previous: RenderMessage, next: RenderMessage): boolean {
 	if (previous === next) return true;
+	// 占位行没有内容，引用相同就是同一行（上面已经判过）。
+	if (previous.kind === "gap" || next.kind === "gap") return false;
 	if (previous.kind === "agent-run" || next.kind === "agent-run") {
 		return previous.kind === "agent-run" && next.kind === "agent-run" && sameAgentRunForRender(previous, next);
 	}
@@ -71,6 +73,36 @@ function reconcileRunItems(previous: readonly AgentRunItem["items"][number][], n
 	return allReused ? (previous as AgentRunItem["items"]) : merged;
 }
 
+// 分页改变首消息时，仅沿双向唯一的消息归属延续行标识。拆分、合并或已有同名行时放弃。
+function matchPagedRuns(previous: Map<string, AgentRunItem>, next: RenderMessage[]) {
+	const owners = new Map<string, Set<AgentRunItem>>();
+	function ids(run: AgentRunItem) {
+		return run.items.flatMap((item) => ("messages" in item ? item.messages.map((m) => m.id) : [item.message.id])).filter(Boolean);
+	}
+	for (const run of previous.values()) {
+		for (const id of ids(run)) {
+			const group = owners.get(id) ?? new Set<AgentRunItem>();
+			group.add(run);
+			owners.set(id, group);
+		}
+	}
+	const reserved = new Set<string>();
+	const matches = new Map<AgentRunItem, AgentRunItem>();
+	const counts = new Map<AgentRunItem, number>();
+	for (const run of next) {
+		if (run.kind !== "agent-run") continue;
+		reserved.add(run.id);
+		const candidates = new Set<AgentRunItem>();
+		for (const id of ids(run)) for (const owner of owners.get(id) ?? []) candidates.add(owner);
+		for (const owner of candidates) counts.set(owner, (counts.get(owner) ?? 0) + 1);
+		if (candidates.size === 1 && !previous.has(run.id)) matches.set(run, [...candidates][0]);
+	}
+	for (const [run, owner] of matches) {
+		if (reserved.has(owner.id) || counts.get(owner) !== 1) matches.delete(run);
+	}
+	return matches;
+}
+
 /**
  * 对比新旧渲染列表，对「内容未变化的 run」复用旧对象引用。
  *
@@ -93,6 +125,7 @@ export function reconcileRuns(previous: RenderMessage[] | undefined, next: Rende
 	for (const item of previous) {
 		if (item.kind === "agent-run") prevRuns.set(item.id, item);
 	}
+	const fallback = next.some((item) => item.kind === "agent-run" && !prevRuns.has(item.id)) ? matchPagedRuns(prevRuns, next) : undefined;
 	let changed = false;
 	const reconciled = next.map((item, index) => {
 		if (item.kind !== "agent-run") {
@@ -107,7 +140,7 @@ export function reconcileRuns(previous: RenderMessage[] | undefined, next: Rende
 			changed = true;
 			return item;
 		}
-		const prev = prevRuns.get(item.id);
+		const prev = prevRuns.get(item.id) ?? fallback?.get(item);
 		if (!prev) {
 			changed = true;
 			return item;
@@ -119,7 +152,7 @@ export function reconcileRuns(previous: RenderMessage[] | undefined, next: Rende
 		// groupTurnProcess 的 useMemo 才真正命中；若沿用 next 的 items（内容相同但引用是新的），
 		// 这一整层就白做了。
 		const items = reconcileRunItems(prev.items, item.items);
-		return { ...item, items };
+		return { ...item, id: prev.id, items };
 	});
 	// 只有「长度相同且全部未变化」才能整体复用 previous 数组本身；
 	// 否则（新增/删除/变化）必须返回 reconciled（其中未变化 run 已复用旧引用）。

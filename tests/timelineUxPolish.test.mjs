@@ -35,10 +35,10 @@ test("latest turn auto-collapses from the timeline idle signal after streaming",
 	assert.match(turnExecution, /setStepsVisibleFromUser/);
 });
 
-test("scrollToBottom uses stick-to-bottom spring via scrollerScrollApiRef", () => {
-	assert.match(controller, /scrollerScrollApiRef/);
-	assert.match(controller, /api\.scrollToBottom\(\{ animation \}\)/);
-	// 不再把回底按钮绑成裸 timeline.scrollTo 作为主路径（兜底除外）
+test("回底先对齐当前视口，再由滚动引擎跟随收窗后的底部", () => {
+	const align = controller.indexOf("timeline.scrollTop = timeline.scrollHeight;");
+	const follow = controller.indexOf('scrollerScrollApiRef.current?.scrollToBottom({ animation: "instant" })', align);
+	assert.ok(align >= 0 && follow > align, "不能只切换跟随状态而把视口留在顶部");
 	assert.match(scroller, /scrollApiRef/);
 	assert.match(scroller, /MessageScrollerScrollApi/);
 	assert.match(timeline, /scrollApiRef=\{controller\.scrollerScrollApiRef\}/);

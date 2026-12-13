@@ -201,7 +201,9 @@ test("渠道与契约接线：IPC 常量、preload 白名单、主进程 handler
 	assert.doesNotMatch(pane, /record\?\.filePath \?\? sessionId/);
 	// 点击命中必须真的跳得过去：命中 id 是会话文件条目 id（meta.entryId），时间线节点
 	// 用的是投影 id，controller 必须先归一（否则查不到 DOM，点击毫无反应——2027-02 用户反馈）。
-	assert.match(pane, /onJump=\{\(messageId\) => \{[\s\S]{0,80}?sessionTimeline\.jumpToMessage\(messageId\)/);
+	// 命中处摘要要能定位到行内那一段（focusText），所以回调已经带第二个参数；
+	// 这条断言守的是「点击会真的调到 jumpToMessage」，不要钉死参数个数。
+	assert.match(pane, /onJump=\{\(messageId[\s\S]{0,160}?sessionTimeline\.jumpToMessage\(messageId/);
 	const controller = sessionTimelineControllerSource;
 	assert.match(controller, /resolveJumpMessageIndex\(combinedMessages, \{ kind: "unknown", id: messageId \}\)/);
 	assert.match(controller, /resolveJumpMessageIndex\(combinedMessages, \{ kind: "unknown", id: pendingJump\.value\.messageId \}\)/);

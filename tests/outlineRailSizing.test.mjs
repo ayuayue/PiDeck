@@ -82,7 +82,10 @@ test("源码级：占位项必须从 railCapacity 里扣掉一格，间距必须
 	// 纯函数测试锁不住组件里这两个接线点：把 railLimit 改回 railCapacity(availableHeight)、
 	// 或把 itemSize 改回 plan.itemSize，上面几条纯函数测试照样全绿。
 	const source = readFileSync("src/renderer/src/components/session/SurfaceComponents.tsx", "utf8");
-	assert.match(source, /capacity - \(hasHead \? 1 : 0\)/, "占位项必须扣掉一格");
+	// 入口项现在恒存在（有更早的历史 = 面板入口，没有 = 大纲入口），所以实现从
+	// 「按 hasHead 条件扣」简化成「恒扣一格」；判据要锁的是「容量里扣掉一格」这件事本身。
+	assert.match(source, /capacity - 1/, "占位项必须扣掉一格");
+	assert.doesNotMatch(source, /capacity - \(hasHead/, "不得回退到按 hasHead 条件扣格");
 	assert.match(source, /planRailItemSize\(total, availableHeight, plan\.itemSize\)/, "间距必须走 planRailItemSize");
 	assert.doesNotMatch(source, /itemSize=\{plan\.itemSize\}/, "不得再用 plan.itemSize 当导轨间距");
 });

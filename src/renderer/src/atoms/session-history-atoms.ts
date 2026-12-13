@@ -17,7 +17,7 @@ import type { SessionMessageCacheEntry } from "./session-atoms-types";
 import { allocateSessionMessageOutlineRevision } from "./session-message-cache-atoms";
 import { sessionMessagesCacheAtom } from "./session-state-atoms";
 
-import { boundHistoryWindow, entryIdOf, HISTORY_WINDOW_MESSAGE_LIMIT, HISTORY_WINDOW_BYTE_BUDGET } from "./session-history-window";
+import { adjacentHistory, boundHistoryWindow, entryIdOf, HISTORY_WINDOW_MESSAGE_LIMIT, HISTORY_WINDOW_BYTE_BUDGET } from "./session-history-window";
 export const RUNTIME_HISTORY_MESSAGE_LIMIT = HISTORY_WINDOW_MESSAGE_LIMIT;
 export const RUNTIME_HISTORY_BYTE_BUDGET = HISTORY_WINDOW_BYTE_BUDGET;
 
@@ -36,11 +36,19 @@ export const prependSessionMessagePageAtom = atom(
 			sessionId: string;
 			before: number;
 			expectedRevision: number;
+			/** 按位置插入：目录跳转按名次取页，插入点由 before 决定，不要求与当前游标相等。 */
+			byPosition?: boolean;
 			page: SessionMessagePage;
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
-		if (!current || (current.source !== "disk" && current.source !== "remote") || current.revision !== input.expectedRevision || current.page?.nextBefore !== input.before) {
+		// byPosition（目录按名次跳转）允许 runtime 快照也接收：刚打开会话时首屏走运行时历史，
+		// source 还是 "runtime"，此时拒绝会让「跳第 1 条」永远没反应（实测 atom 在第一道校验就 return）。
+		if (!current || (!input.byPosition && current.source !== "disk" && current.source !== "remote") || current.revision !== input.expectedRevision) {
+			return false;
+		}
+		// 连续翻页要求游标相等；按位置插入只要求同一代文件——否则「跳到第 1 条」永远被拒（实测 h 不变）。
+		if (!input.byPosition && current.page?.nextBefore !== input.before) {
 			return false;
 		}
 		const remotePage = current.source === "remote";
@@ -52,8 +60,9 @@ export const prependSessionMessagePageAtom = atom(
 		// （正常路径无重叠，过滤是幂等保险）。
 		const existingKeys = new Set(current.messages.map(messageEntryKey));
 		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
-		const merged = [...freshMessages, ...current.messages];
-		const bounded = boundHistoryWindow(merged, { ...input.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older");
+		const incoming = remotePage || input.byPosition ? { messages: freshMessages, page: input.page } : adjacentHistory(freshMessages, input.page, "older");
+		const merged = [...incoming.messages, ...current.messages];
+		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId, nextAfterRank: undefined }, "older");
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;
@@ -83,14 +92,18 @@ export const prependSessionMessagePageAtom = atom(
 		return true;
 	},
 );
-export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => {
+export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId?: string; afterRank?: number; expectedRevision: number; page: SessionMessagePage }) => {
 	const current = get(sessionMessagesCacheAtom)[input.sessionId];
 	const history = current?.source === "runtime" ? current.history : undefined;
+	// 游标有两种：分页时代的 entryId，和跳表名次 afterRank（跳转后 entryId 与窗口不同源会解析错，
+	// 实测向下滚一步从第 690 轮跳到第 51 轮；名次不存在这个问题）。
 	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
-	if (!current || current.revision !== input.expectedRevision || cursor !== input.afterEntryId) return false;
+	const cursorRank = (history as { nextAfterRank?: number } | undefined)?.nextAfterRank ?? (current?.page as { nextAfterRank?: number } | undefined)?.nextAfterRank;
+	const cursorMatches = input.afterRank !== undefined ? cursorRank === input.afterRank : input.afterEntryId !== undefined && cursor === input.afterEntryId;
+	if (!current || current.revision !== input.expectedRevision || !cursorMatches) return false;
 	const version = history?.version ?? current.page?.indexVersion;
 	if (version && input.page.indexVersion && !isSameSessionFileGeneration(version, input.page.indexVersion)) return false;
-	if (input.page.nextAfterEntryId === input.afterEntryId) return false;
+	if (input.afterRank !== undefined ? input.page.nextAfterRank === input.afterRank : input.page.nextAfterEntryId === input.afterEntryId) return false;
 	const base = history?.messages ?? current.messages;
 	const seen = new Set(base.map(messageEntryKey));
 	const freshMessages = input.page.messages.filter((message) => {
@@ -99,22 +112,28 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		seen.add(key);
 		return true;
 	});
-	const nextPage = boundHistoryWindow(freshMessages, input.page, "older");
-	const bounded = boundHistoryWindow(
-		[...base, ...nextPage.messages],
-		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: nextPage.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
-		"newer",
-	);
+	const nextPage = adjacentHistory(freshMessages, input.page, "newer");
+	const mergedPage = {
+		total: input.page.total,
+		nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null,
+		nextBeforeEntryId: entryIdOf(base[0]) ?? history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId,
+		nextAfterEntryId: nextPage.page.nextAfterEntryId,
+		nextAfterRank: nextPage.page.nextAfterRank,
+		indexVersion: input.page.indexVersion ?? version,
+	};
+	const combined = [...base, ...nextPage.messages];
+	const bounded = boundHistoryWindow(combined, mergedPage, "newer");
 	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
 	const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
 	const updatedHistory = history
 		? { messages: bounded.messages.filter((message) => !joined || !runtimeKeys.has(messageEntryKey(message))), nextBefore: bounded.page.nextBefore, nextBeforeEntryId: bounded.page.nextBeforeEntryId, nextAfterEntryId: joined ? undefined : bounded.page.nextAfterEntryId, version: bounded.page.indexVersion }
 		: undefined;
+	const page = { ...bounded.page, ...(current.source === "disk" && bounded.page.nextBefore !== null && bounded.page.nextBefore !== undefined ? { nextBeforeEntryId: entryIdOf(bounded.messages[0]) } : {}) };
 	releaseSessionOutlineProjection(input.sessionId);
 	const messages = history ? current.messages : bounded.messages;
 	set(sessionMessagesCacheAtom, {
 		...get(sessionMessagesCacheAtom),
-		[input.sessionId]: { ...current, revision: current.revision + 1, bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
+		[input.sessionId]: { ...current, revision: current.revision + 1, bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
 	});
 	return true;
 });
@@ -308,31 +327,52 @@ export const prependSessionHistoryPageAtom = atom(
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
-		if (input.replace && current && current.source === "disk" && current.revision === input.expectedRevision) {
-			const bounded = boundHistoryWindow(input.page.messages, input.page, "newer");
-			set(sessionMessagesCacheAtom, { ...get(sessionMessagesCacheAtom), [input.sessionId]: { ...current, ...bounded, revision: current.revision + 1, updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(bounded.messages) } });
+		if (input.replace && current?.source === "disk") {
+			if (current.revision !== input.expectedRevision) return false;
+			const { messages, page } = boundHistoryWindow(input.page.messages, input.page, "newer");
+			releaseSessionOutlineProjection(input.sessionId);
+			set(sessionMessagesCacheAtom, {
+				...get(sessionMessagesCacheAtom),
+				[input.sessionId]: { ...current, messages, page, history: undefined, bytes: undefined, revision: current.revision + 1, updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
+			});
 			return true;
 		}
-		if (!current || current.source !== "runtime" || current.revision !== input.expectedRevision) {
-			return false;
-		}
+		if (!current || current.source !== "runtime") return false;
+		// 跳转的精确条目读取（replace）必须容忍 revision 漂移：运行时每来一批流式消息
+		// revision 就 +1，严格相等会把所有在途取页丢掉，表现是「运行时点查找/刻度不跳、
+		// 停在末尾」（2026-12 真机复现）。漂移时降级为 prepend 合并：当前窗口段保留，绝不覆盖。
+		// 跳转是「精确条目读取」：必须容忍 revision 漂移（上面注释已写明，但代码仍要求相等，
+		// 于是真实会话里所有在途取页都被判 false，界面停在末尾、顶部挂「加载失败」）。
+		const replaceWindow = Boolean(input.replace);
+		// 续页的连续性由游标保证（current.history.nextBefore === input.before），不用 revision：
+		// 运行时每批流式消息都 +1，严格相等会把所有在途翻页与跳转补页丢掉 —— 用户看到的是
+		// 「运行时点刻度/查找不跳，停在末尾」。首屏页改按窗口起点判（见下一条检查）。
+		// 没有历史前缀时：有游标可比就按游标判（后面那条 windowStart 相等检查），
+		// 只有「游标缺省」才退回代数判 —— 否则流式期间首屏页同样会被全丢掉。
+		if (!input.replace && !current.history && input.before === undefined && current.revision !== input.expectedRevision) return false;
 		if (!input.replace && current.history && current.history.nextBefore !== input.before) return false;
-		// 首屏历史页的游标：pi 是「文件头/entryId 锚点」（before 缺省），ACP 没有会话文件，
-		// 首屏游标就是投递窗口起点（数组下标）。两种都接受，其余数值一律拒绝，
-		// 否则一次错游标会把「窗口前那段」以外的消息拼进来。
-		if (!current.history && input.before !== undefined && input.before !== current.windowStart) return false;
+		// 首屏游标必须和生产它的坐标空间一致：DSH/磁盘回退使用文件或远端序号，
+		// ACP 没有文件游标才使用 runtime 数组的 windowStart。混用会让有效页在
+		// prepend 守卫处被拒绝，UI 只能显示「更早的历史加载失败」。
+		// replace（跳转）不适用这条「首屏游标必须与生产它的坐标空间一致」检查：
+		// 跳转的 before 是跳表名次，本来就不等于窗口起点，要求相等会让所有跳转被拒。
+		if (!input.replace && !current.history && input.before !== undefined) {
+			const expectedBefore = current.windowStartFilePos ?? current.windowStart;
+			if (input.before !== expectedBefore) return false;
+		}
 
 		const segmentKeys = new Set(current.messages.map(messageEntryKey));
 		const pageMessages = input.page.messages.filter((message) => !segmentKeys.has(messageEntryKey(message)));
 		const stalePrefix = Boolean(current.history?.version && input.page.indexVersion && !isSameSessionFileGeneration(current.history.version, input.page.indexVersion));
-		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
+		const baseMessages = stalePrefix || replaceWindow ? [] : (current.history?.messages ?? []);
 		const baseKeys = new Set(baseMessages.map(messageEntryKey));
 		const freshMessages = pageMessages.filter((message) => !baseKeys.has(messageEntryKey(message)));
-		const merged = [...freshMessages, ...baseMessages];
+		const incoming = replaceWindow ? { messages: freshMessages, page: input.page } : adjacentHistory(freshMessages, input.page, "older");
+		const merged = [...incoming.messages, ...baseMessages];
 		const window = boundHistoryWindow(
 			merged,
-			{ total: input.page.total, nextBefore: input.page.nextBefore, nextBeforeEntryId: input.page.nextBeforeEntryId, nextAfterEntryId: input.replace ? input.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
-			input.replace ? "newer" : "older",
+			{ total: input.page.total, nextBefore: incoming.page.nextBefore, nextBeforeEntryId: incoming.page.nextBeforeEntryId, nextAfterEntryId: replaceWindow ? input.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
+			replaceWindow ? "newer" : "older",
 		);
 		const bounded = { messages: window.messages, nextBefore: window.page.nextBefore, nextBeforeEntryId: window.page.nextBeforeEntryId, nextAfterEntryId: window.page.nextAfterEntryId, version: window.page.indexVersion };
 		releaseSessionOutlineProjection(input.sessionId);
@@ -343,8 +383,6 @@ export const prependSessionHistoryPageAtom = atom(
 				...current,
 				revision: current.revision + 1,
 				bytes: undefined,
-				// 即使第一页只有隐藏的 system 条目（投影后为空），也要保存 nextBefore:null，
-				// 否则窗口首条 entryId 在下一次渲染时仍会误报「还有更早历史」。
 				history: bounded,
 				updatedAt: Date.now(),
 				outlineRevision: allocateSessionMessageOutlineRevision(),

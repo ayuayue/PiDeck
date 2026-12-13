@@ -18,6 +18,8 @@ export type OutlineRailItem = OutlineItemWithId & {
 	role: string;
 	title: string;
 	time: string;
+	entryId?: string;
+	persistedTimestamp?: number;
 };
 
 export function areOutlineRailItemsEqual(previous: readonly OutlineRailItem[], next: readonly OutlineRailItem[]): boolean {
@@ -26,7 +28,7 @@ export function areOutlineRailItemsEqual(previous: readonly OutlineRailItem[], n
 	for (let index = 0; index < previous.length; index += 1) {
 		const left = previous[index]!;
 		const right = next[index]!;
-		if (left.id !== right.id || left.role !== right.role || left.title !== right.title || left.time !== right.time) return false;
+		if (left.id !== right.id || left.role !== right.role || left.title !== right.title || left.time !== right.time || left.entryId !== right.entryId || left.persistedTimestamp !== right.persistedTimestamp) return false;
 	}
 	return true;
 }

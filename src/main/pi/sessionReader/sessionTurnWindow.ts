@@ -1,3 +1,4 @@
+import type { PositionLookup } from "../../../shared/indexing/skipList";
 /**
  * 轮次分页的窗口算术：轮起点识别、空页不变量、游标解析与条目预算叠加。
  *
@@ -6,23 +7,9 @@
  * 都会让上滚翻页静默停住，所以规则集中在这一个模块里，别处不要另算一遍。
  */
 
-/**
- * 轮次分页起点计算（纯函数，2026-08 激活分页）。
- *
- * 业界 turn 定义（发言权周期）：一轮 = 用户连续发言（可连发多条 user）→
- * AI 回应周期（assistant/tool/thinking 任意组合，直到下一条用户发言）。
- * 因此 turn 起点 = role==="user" 且「跳过中间的杂项消息（system/error/卡片）后，
- * 前一条真实消息不是 user」——连发 user 只有第一条是起点，其余并入同一轮；
- * 纯 user 无回复的会话整体算一轮（用户还没拿到回应，发言权未交还）。
- * 页边界永远对齐完整轮（折叠不会被切成半个回答）。
- *
- * 2026-09 统一轮次协议：页大小只以轮数计，不做字节裁剪
- *（用户看历史就是要看完整一轮，不静默丢内容）。
- *
- * 注：轮数窗口无法限制单轮体量。需要「一次最多多少条」的硬上限时
- * 在本函数之上再叠 boundTurnWindowStart（#213）。
- */
-type RoleEntry = { role?: string };
+/** 目录与历史一致：每条用户消息都是一轮。旧索引仅在缺失 role 时用预览字段识别用户。 */
+type RoleEntry = { role?: string; preview?: string };
+const isUser = (entry: RoleEntry) => entry.role === "user" || (entry.role === undefined && entry.preview !== undefined);
 
 /**
  * user 前缀计数：只回答一个问题「start 之前还有 user 吗」（见下面的头部碎片合并）。
@@ -34,7 +21,7 @@ function userCountPrefix(entries: ReadonlyArray<RoleEntry>): Int32Array {
 	const cached = userCountPrefixCache.get(entries);
 	if (cached?.length === entries.length + 1) return cached;
 	const prefix = new Int32Array(entries.length + 1);
-	for (let i = 0; i < entries.length; i += 1) prefix[i + 1] = prefix[i] + (entries[i]?.role === "user" ? 1 : 0);
+	for (let i = 0; i < entries.length; i += 1) prefix[i + 1] = prefix[i] + (isUser(entries[i]) ? 1 : 0);
 	userCountPrefixCache.set(entries, prefix);
 	return prefix;
 }
@@ -50,23 +37,14 @@ function userCountPrefix(entries: ReadonlyArray<RoleEntry>): Int32Array {
 export function findTurnPageStart(entries: ReadonlyArray<RoleEntry>, before: number, turnCount: number): number {
 	if (before <= 0 || turnCount < 1) return 0;
 	const limit = Math.min(before, entries.length);
-	// 后向扫描：一轮的起点是「user 连发里最早的那条」，它上面第一条真实角色必须是
-	// assistant（或没有）—— 与前向的 prevUserOrAssistantRole !== "user" 等价。
+	// 后向扫描：每条 user 都是一轮的起点。连发的指令消息（/goal resume 等）
+	// 以前会被并进上一轮，刻度与轮次因此对不上；现在各算各的。
 	let turnsSeen = 0;
 	let start = 0;
-	let pendingRunStart = -1;
 	for (let i = limit - 1; i >= 0; i -= 1) {
-		const role = entries[i]?.role;
-		if (role === "user") {
-			// 反向往上走，更早的 user 覆盖它，于是 pendingRunStart 停在连发的最早一条。
-			pendingRunStart = i;
-			continue;
-		}
-		// system/error/toolResult 等其他 role：不改变边界（发言权仍归上一方）。
-		if (role !== "assistant" || pendingRunStart < 0) continue;
+		if (!isUser(entries[i])) continue;
 		turnsSeen += 1;
-		start = pendingRunStart;
-		pendingRunStart = -1;
+		start = i;
 		if (turnsSeen === turnCount) break;
 	}
 	// 不足 turnCount 轮：从会话头起（开头的 system/碎片消息归入首轮）
@@ -95,7 +73,7 @@ export function clampTurnWindowStart(start: number, before: number): number {
  * 且没有数值游标时，旧写法让游标落回 total（文件尾部），表现是「点加载更多反而跳回最新」，
  * 比原地踏步更糟（#474 记录）。这里改成显式失败，让界面停下来而不是反向跳。
  */
-export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: ReadonlyMap<string, number>): number | null {
+export function resolveTurnPageBefore(before: number | undefined, beforeEntryId: string | undefined, entries: ReadonlyArray<{ id: string }>, total: number, entryPositions?: ReadonlyMap<string, number> | PositionLookup): number | null {
 	let resolved = before;
 	if (beforeEntryId) {
 		const position = entryPositions ? (entryPositions.get(beforeEntryId) ?? -1) : entries.findIndex((entry) => entry.id === beforeEntryId);
@@ -109,17 +87,7 @@ export function resolveTurnPageBefore(before: number | undefined, beforeEntryId:
 /** 收集 [0, before) 内的 turn 起点下标（升序），规则与 findTurnPageStart 一致。 */
 export function collectTurnStartIndices(entries: ReadonlyArray<RoleEntry>, before: number): number[] {
 	const starts: number[] = [];
-	let prevUserOrAssistantRole: "user" | "assistant" | undefined;
-	for (let i = 0; i < before; i += 1) {
-		const role = entries[i].role;
-		if (role === "user") {
-			// 连发 user：只有前一条是 assistant（或无实质消息）时才算新轮起点。
-			if (prevUserOrAssistantRole !== "user") starts.push(i);
-			prevUserOrAssistantRole = "user";
-		} else if (role === "assistant") {
-			prevUserOrAssistantRole = "assistant";
-		}
-	}
+	for (let i = 0; i < Math.min(before, entries.length); i++) if (isUser(entries[i])) starts.push(i);
 	return starts;
 }
 

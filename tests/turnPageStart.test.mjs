@@ -63,23 +63,22 @@ test("degenerate inputs return session head", () => {
 	assert.equal(findTurnPageStart(e, 2, 0), 0);
 });
 
-test("consecutive user messages count as a single turn (speaker-hold semantics)", () => {
-	// 连发 3 条 user 无回复 → 1 轮；随后 assistant 回复。
-	// user@0 u1, user@1 u2, user@2 u3, assistant@3, user@4 (第二轮)
+test("consecutive user messages each count as their own turn (no filtering of command messages)", () => {
+	// 每条 user 都是一轮：/goal resume 这类指令消息不再被并入上一轮。
 	const e = entries(["user", "user", "user", "assistant", "user", "assistant"]);
-	// 整段只有 2 轮（u1+u2+u3 合并，u4 单独）：取 2 轮 = 全段头
-	assert.equal(findTurnPageStart(e, 6, 2), 0, "two speaker turns cover the whole session");
-	// 取 1 轮：只有第二轮（u4）——起点在下标 4
-	assert.equal(findTurnPageStart(e, 6, 1), 4, "last speaker turn starts at u4");
-	// 取 1 轮只看第一段（before=4，即 u1..assistant）：起点 0（连发三条作为一个轮）
-	assert.equal(findTurnPageStart(e, 4, 1), 0, "consecutive users merge into one turn");
+	// 全部 4 轮（0,1,2,4）：取 2 轮 → 起点在下标 2
+	assert.equal(findTurnPageStart(e, 6, 2), 2, "last two user messages are two turns");
+	// 取 1 轮：最后一轮从 u4 起
+	assert.equal(findTurnPageStart(e, 6, 1), 4, "last turn starts at u4");
+	// before=4 已知 u1..u3：取 1 轮 → 起点 2
+	assert.equal(findTurnPageStart(e, 4, 1), 2, "consecutive users are separate turns");
 });
 
-test("misc entries between consecutive users do not split the turn", () => {
-	// error/system 卡片夹在连发 user 之间：仍属同一发言权周期，不拆轮。
+test("misc entries between consecutive users do not hide a turn", () => {
+	// error/system 卡片夹在连发 user 之间：两条 user 仍各算一轮。
 	const e = entries(["user", "system", "user", "assistant", "user", "assistant"]);
-	// 起点 0 与 4：u2（下标 2）被 system 卡分隔后仍并入 u1 的轮
-	assert.equal(findTurnPageStart(e, 4, 1), 0);
-	assert.equal(findTurnPageStart(e, 6, 2), 0);
+	// 轮起点 0、2、4：取 1 轮（before=4）→ 2；取 2 轮（全部）→ 2；取最后 1 轮 → 4
+	assert.equal(findTurnPageStart(e, 4, 1), 2);
+	assert.equal(findTurnPageStart(e, 6, 2), 2);
 	assert.equal(findTurnPageStart(e, 6, 1), 4);
 });

@@ -21,6 +21,50 @@ function assertSessionAbsent(harness) {
 	assert.deepEqual(harness.history, []);
 }
 
+test("sending in a paged runtime preserves the window when the first delta replays its tail", async () => {
+	const activation = createDeferred();
+	const harness = createSendHarness({ sessionId: SESSION_ID, draft: "next", beforePromotion: () => activation.promise });
+	const { store, atoms } = harness;
+	const readEntry = () => store.get(atoms.sessionMessagesCacheAtom)[SESSION_ID];
+	const message = (id, role, text = id) => ({ id, agentId: "agent-a", role, text, timestamp: 1 });
+	const user = message("previous-question", "user");
+	const tail = message("previous-answer", "assistant");
+	const next = message("next-question", "user", "next");
+	store.set(atoms.cacheSessionMessagesAtom, {
+		sessionId: SESSION_ID,
+		source: "runtime",
+		messages: [user, tail],
+		windowStart: 1,
+		windowStartFilePos: 128,
+		history: { messages: [message("older-question", "user")], nextBefore: null },
+	});
+	const history = readEntry().history;
+	const send = harness.send();
+	try {
+		assert.equal(readEntry().messages.at(-1).meta.pendingUserMessage, true);
+		store.set(atoms.applySessionRuntimeEventAtom, {
+			sessionId: SESSION_ID,
+			agentId: "agent-a",
+			runtimeGeneration: 1,
+			sourceChannel: "agents:message",
+			// The host sends an absolute offset, not an index into the visible window.
+			payload: { agentId: "agent-a", upsertFrom: 2, totalLength: 4, messages: [{ ...tail, text: "final answer" }, next] },
+		});
+		const entry = readEntry();
+		assert.deepEqual(
+			Array.from(entry.messages, ({ id }) => id),
+			[user.id, tail.id, next.id],
+		);
+		assert.equal(entry.messages[1].text, "final answer");
+		assert.equal(entry.windowStart, 1);
+		assert.equal(entry.windowStartFilePos, 128);
+		assert.equal(entry.history, history);
+	} finally {
+		activation.resolve();
+		await send;
+	}
+});
+
 for (const remount of [false, true]) {
 	test(`promotion keeps the in-flight send exclusive across ${remount ? "remount" : "rerender"}`, async () => {
 		const delivery = createDeferred();

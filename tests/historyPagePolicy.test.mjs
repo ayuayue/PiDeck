@@ -20,9 +20,10 @@ test("按钮翻页取 host 上限 10 轮，不是旧的 3 轮", () => {
 	assert.equal(policy.resolveHistoryPageSize("button"), 10);
 });
 
-test("滚动仍走 3 轮小步，跳转补页取满 10", () => {
+test("滚动仍走 6 轮小步，按钮仍取 10", () => {
 	// 滚动是连续事件：一次 10 轮会把视口顶出去，所以按钮的 10 不能顺手给滚动用。
-	assert.equal(policy.resolveHistoryPageSize("scroll"), 3);
+	// 2026-12 用户要求「上下双向自动加载、多加载几轮」：滚动页从 3 提到 6。
+	assert.equal(policy.resolveHistoryPageSize("scroll"), 6);
 	assert.notEqual(policy.resolveHistoryPageSize("scroll"), policy.resolveHistoryPageSize("button"));
 });
 

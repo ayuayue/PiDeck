@@ -81,4 +81,15 @@ export type ExtensionEntryGroupItem = {
 	messages: ChatMessage[];
 };
 
-export type RenderMessage = MessageItem | ToolGroupItem | ThinkingGroupItem | RetryGroupItem | ErrorGroupItem | ExtensionEntryGroupItem | AgentRunItem;
+/**
+ * 断层占位：历史段与当前窗口段之间有一段没加载的消息。
+ *
+ * 为什么需要：跳转到很早的轮之后，时间线是「目标附近的一段」+「最新窗口的一段」拼起来的，
+ * 中间那段没加载。不显示占位时，人看到的是两段直接相接 —— 上下文看起来不连续。
+ */
+export type GapItem = {
+	kind: "gap";
+	id: string;
+};
+
+export type RenderMessage = MessageItem | ToolGroupItem | ThinkingGroupItem | RetryGroupItem | ErrorGroupItem | ExtensionEntryGroupItem | AgentRunItem | GapItem;

@@ -24,7 +24,8 @@ test("首次跳转使用与 pending/fallback 相同的 entryId 优先解析", ()
 	const source = readFileSync(SOURCE, "utf8");
 	const body = jumpToMessageBody(source);
 	assert.ok(body !== null, "jumpToMessage 函数没找到，判据前提不成立");
-	assert.match(body, /resolveJumpMessageIndex\(combinedMessages, \{ kind: "unknown", id: messageId \}\)/);
+	assert.match(body, /isPendingRailItemId\(messageId\)/, "占位刻度 id（outline-pending:）必须先剥成 entryId");
+	assert.match(body, /resolveJumpMessageIndex\(combinedMessages, \{ kind: "unknown", id: targetMessageId \}\)/);
 	assert.doesNotMatch(body, /findIndex\(\(message\) => message\.meta\?\.entryId === messageId \|\| message\.id === messageId\)/);
 
 	const { resolveJumpMessageIndex } = loadTsCommonJs("src/renderer/src/components/session/timeline/jumpTarget.ts");

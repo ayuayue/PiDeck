@@ -44,11 +44,22 @@ test("异常输入不抛：空 id / 没有 meta 的消息", () => {
  * 轮内中间回答（阶段正文）随「执行过程」折叠区一起 display:none：节点在 DOM 里，
  * 但几何矩形全为 0。对它算 scrollTop 等于跳到时间线顶部（用户看到的是「跳错位置」）。
  */
-function fakeElement({ visible, turnRow = null }) {
+function fakeElement({ visible, collapsed = false, turnRow = null }) {
+	// isHiddenByCollapse 会沿祖先链读 hidden / aria-hidden / computed style。
+	// 桩要提供这三样，否则测的是「桩缺字段」，不是跳转逻辑：
+	// hidden=false、没有 aria-hidden、ownerDocument 给不出 style → 循环第一轮就 break。
 	return {
+		// visible:false 有两种来源：被折叠隐藏（锚点退到轮次行），或只是没有几何
+		// （例如还没布局）。只有前者才该退，桩用 collapsed 区分。
+		hidden: collapsed,
+		getAttribute: () => null,
+		ownerDocument: { defaultView: null },
+		parentElement: null,
 		getClientRects: () => ({ length: visible ? 1 : 0 }),
 		closest: (selector) => {
-			assert.equal(selector, ".turn-row, .user-turn");
+			// 真实实现先找 .user-turn 再退 .turn-row（对齐提问行，避免落位偏低）。
+			// 桩对两者都如实返回：没有轮次行祖先时两个都为 null，实现才会退回元素本身。
+			assert.ok(selector === ".user-turn" || selector === ".turn-row", "意外选择器 " + selector);
 			return turnRow;
 		},
 	};
@@ -61,7 +72,7 @@ test("可见节点直接落位", () => {
 
 test("折叠隐藏的节点（display:none）退到所属轮次行", () => {
 	const turnRow = { marker: "turn-row" };
-	const hidden = fakeElement({ visible: false, turnRow });
+	const hidden = fakeElement({ visible: false, collapsed: true, turnRow });
 	assert.equal(resolveJumpScrollTarget(hidden), turnRow);
 });
 

@@ -21,6 +21,8 @@ export function buildSidebarSearchItems(input: {
 	sessionsByProject: Readonly<Record<string, readonly SessionRecord[] | undefined>>;
 	/** 会话 id → 首个正文命中（结构见 utils/sessionContentSearchHits）。 */
 	contentHits: Map<string, SessionContentSearchHitView>;
+	/** 会话 id -> DSH 全文命中片段；命中会话因此能在面板里被选中并打开。 */
+	dshSnippets?: ReadonlyMap<string, string>;
 	onSelectProject: (project: Project) => void;
 	/** 打开会话；给了 jumpMessageId 时调用方负责先挂跳转再打开。 */
 	onOpenSession: (projectId: string, sessionId: string, jumpMessageId?: string) => void;
@@ -40,7 +42,7 @@ export function buildSidebarSearchItems(input: {
 		});
 		for (const session of input.sessionsByProject[project.id] ?? []) {
 			const sessionTitle = sessionDisplayName(session.title, session.forked) ?? session.title;
-			const fields = sessionSearchItemFields(session.preview, input.contentHits.get(session.id));
+			const fields = sessionSearchItemFields(session.preview, input.contentHits.get(session.id), input.dshSnippets?.get(session.id));
 			items.push({
 				id: `session:${session.id}`,
 				title: sessionTitle,

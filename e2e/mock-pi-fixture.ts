@@ -39,7 +39,9 @@ export type SeedSessionFile = {
 	/** 同一项目多个历史文件时显式区分，默认名称保持 mock-pi 的单文件会话约定。 */
 	fileName?: string;
 	/** JSONL 行（header + message entries），格式与 mock-pi.cjs appendSessionMessages 一致 */
-	entries: unknown[];
+	entries?: unknown[];
+	/** 原样复制的私人真实会话，永不提交正文。 */
+	sourceFile?: string;
 };
 
 /** 把 cwd 编码成 pi sessions 目录名（与 mock-pi.cjs encodeSessionDir / SessionScanner.decodeSessionDir 对偶） */
@@ -123,8 +125,8 @@ function normalizeSeeds<T>(name: string, value: readonly T[] | T | undefined, re
 	throw new Error(`${name} 只收到单个对象（不是数组）——这几乎一定是 Playwright 把 >=2 元素的数组当成 [value, options] 元组截断了。${requirement} 多个种子请用函数式覆盖：test.use({ ${name}: async ({}, use) => use([a, b]) })`);
 }
 
-/** E2E 窗口摆放：默认 quiet（屏幕外，不遮挡用户桌面）；需要真实几何的用例切 visible。 */
-export type E2EWindowMode = "quiet" | "visible";
+/** quiet 在屏幕外显示，visible 使用正常位置，hidden 从创建起不显示窗口。 */
+export type E2EWindowMode = "quiet" | "visible" | "hidden";
 
 export const test = base.extend<
 	MockPiFixture & {
@@ -290,7 +292,17 @@ export const test = base.extend<
 				for (const seedFile of sessionFiles) {
 					const sessionsDir = join(seedFile.projectPath, ".pi", "sessions");
 					mkdirSync(sessionsDir, { recursive: true });
-					writeFileSync(join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl"), seedFile.entries.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
+					const destination = join(sessionsDir, seedFile.fileName ?? encodeSessionDir(seedFile.projectPath) + ".jsonl");
+					if (seedFile.sourceFile) {
+						const source = readFileSync(seedFile.sourceFile);
+						try {
+							writeFileSync(destination, source, { flag: "wx" });
+						} catch (error) {
+							// 同一 worker 的多个测试可复用模块级临时项目；只允许复用逐字节相同的只读副本。
+							if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !readFileSync(destination).equals(source)) throw error;
+						}
+						expect(readFileSync(destination).equals(source), "real session copy is byte-for-byte identical").toBe(true);
+					} else writeFileSync(destination, seedFile.entries!.map((entry) => JSON.stringify(entry)).join("\n") + "\n");
 					writeFileSync(join(seedFile.projectPath, ".pi", "settings.json"), JSON.stringify({ sessionDir: ".pi/sessions" }, null, 2));
 				}
 			}
@@ -314,6 +326,7 @@ export const test = base.extend<
 				PIDECK_E2E: "1",
 				// quiet（默认）= 窗口屏幕外，不遮挡用户桌面；visible 给需要真实窗口几何的用例回退。
 				PIDECK_E2E_WINDOW_MODE: e2eWindowMode,
+				...(e2eWindowMode === "hidden" ? { PIDECK_E2E_HIDDEN: "1" } : {}),
 				PIDECK_MOCK_SESSION_IN_PROJECT: mockSessionInProject ? "1" : "0",
 				// 主进程按 PIDECK_E2E_USER_DATA_DIR 覆写 userData（与 fixtures.ts 同源）。
 				// 缺了它 app.setPath("userData") 仍指向真实开发目录：seedProjects / seedSettings /

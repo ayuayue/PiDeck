@@ -17,7 +17,7 @@ function candidateTable(content, version) {
 		if (!line) continue;
 		const bytes = Buffer.byteLength(line);
 		const parsed = JSON.parse(line);
-		entries.push({ id: parsed.id, parentId: null, type: "message", offset, byteLength: bytes, hasMessage: true, subagentCandidate: line.includes("acp_delegate") || line.includes('"subagent"') });
+		entries.push({ id: parsed.id, parentId: parsed.parentId ?? null, type: "message", offset, byteLength: bytes, hasMessage: true, subagentCandidate: line.includes("acp_delegate") || line.includes('"subagent"') });
 		offset += bytes + 1;
 	}
 	// 读者只接受与本次 stat 版本一致的表（requestIndexTable）；测试注入也要带上版本字段，

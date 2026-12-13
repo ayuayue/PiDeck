@@ -77,7 +77,7 @@ export function normalizePiStopReason(stopReason: string | undefined, hasToolCal
 export class AgentMessageProjector {
 	constructor(private readonly deps: AgentMessageProjectorDeps) {}
 
-	convert(agentId: string, rawMessages: unknown[], activeEntryIds?: string[]): ChatMessage[] {
+	convert(agentId: string, rawMessages: unknown[], activeEntryIds?: string[], sequenceOffset = 0): ChatMessage[] {
 		const historicalToolCalls = this.collectHistoricalToolCalls(rawMessages);
 		const historicalOriginalContentByPath = this.collectHistoricalOriginalContentByPath(rawMessages, historicalToolCalls);
 		// 用于生成元消息 id（compaction/branchSummary）的计数器
@@ -116,7 +116,7 @@ export class AgentMessageProjector {
 								meta: {
 									...(currentEntryId ? { entryId: currentEntryId } : {}),
 									// 保留 _piDeckMsgSeq 作为旧版本回退兼容
-									_piDeckMsgSeq: index,
+									_piDeckMsgSeq: sequenceOffset + index,
 								},
 								...(images.length > 0 ? { images } : {}),
 							},
@@ -194,7 +194,7 @@ export class AgentMessageProjector {
 								timestamp: typeof typed.timestamp === "number" ? typed.timestamp : Date.now(),
 								meta: {
 									...(currentEntryId ? { entryId: currentEntryId } : {}),
-									_piDeckMsgSeq: index,
+									_piDeckMsgSeq: sequenceOffset + index,
 									...(recoveredImageGen && (recoveredImageGen.status === "complete" || recoveredImageGen.status === "generating" || recoveredImageGen.status === "error") ? { imageGen: recoveredImageGen } : {}),
 									...(usage ? { usage } : {}),
 									...(measuredDurationMs !== undefined ? { durationMs: measuredDurationMs } : {}),
@@ -281,7 +281,7 @@ export class AgentMessageProjector {
 								...(resultImages.length > 0 ? { images: resultImages } : {}),
 								meta: {
 									...(currentEntryId ? { entryId: currentEntryId } : {}),
-									_piDeckMsgSeq: index,
+									_piDeckMsgSeq: sequenceOffset + index,
 									status: isError ? "error" : "done",
 									toolName,
 									toolCallId,

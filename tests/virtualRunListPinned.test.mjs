@@ -61,7 +61,7 @@ test("rangeExtractor 自证：越界 / 乱序 / 重复都会抛，但只在开�
 	// 成错误页（用户丢全部会话），而不是时间线里少一行。mergePinnedRange 本身保证
 	// 升序/去重/不越界，所以自证一旦触发就是它坏了 —— 开发期炸、生产期忍。
 	const source = readFileSync("src/renderer/src/components/session/timeline/VirtualRunList.tsx", "utf8");
-	assert.match(source, /mergePinnedRange\(defaultRangeExtractor\(range\), pinnedIndexesRef\.current, count\)/, "必须把 count 传给 mergePinnedRange");
+	assert.match(source, /mergePinnedRange\(defaultRangeExtractor\(range\), context, count\)/, "必须把 count 传给 mergePinnedRange");
 	assert.match(source, /if \(IS_DEV_BUILD\) assertRangeIndexes\(merged, count\);/, "自证必须在开发期开关里调用");
 	// 反向判据：rangeExtractor 里不许出现裸 throw（改回无条件抛就必须让这条红）。
 	assert.doesNotMatch(source, /rangeExtractor = useCallback[\s\S]*?throw new Error/, "rangeExtractor 里不许裸 throw：生产环境会整页白屏");

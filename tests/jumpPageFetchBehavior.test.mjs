@@ -70,6 +70,16 @@ test("目录侧给投影消息 id：剥出后半段再当 entryId 用", async ()
 	assert.notEqual(calls.read[0].options?.beforeEntryId, "agent-1-history-e-real");
 });
 
+test("directory turn-rank jump uses the explicit turn-rank cursor", async () => {
+	const { ports, calls } = makePorts();
+	await useJumpPageFetch(ports)(pending("e-rank-target", { jumpRank: 90 }), "owner-A");
+	assert.equal(calls.read.length, 1);
+	assert.equal(calls.read[0].before, 91);
+	assert.equal(calls.read[0].options?.beforeTurnRank, 90);
+	assert.equal(calls.read[0].options?.beforeRank, undefined);
+	assert.equal(calls.read[0].options?.includeBeforeEntry, true);
+});
+
 test("只取一次：pageFetched 已置位的请求不再发 IPC", () => {
 	const { ports, calls } = makePorts();
 	const started = useJumpPageFetch(ports)(pending("e-target", { pageFetched: true }), "owner-A");
