@@ -1,0 +1,30 @@
+name: PiDeck
+id: com.pideck.mobile
+version: 0.1.0
+build_number: 1
+
+# PiDeck mobile talks to a PiDeck desktop over its HTTPS endpoints: Tailscale
+# Serve, a LAN address the desktop serves itself, or a reverse proxy. The app
+# never enables cleartext HTTP; pairing accepts http://127.0.0.1 and
+# http://localhost only, for local debugging.
+icon:
+  png: assets/Icon.png
+
+android:
+  permissions:
+    - INTERNET
+    - CAMERA
+
+apple:
+  info:
+    NSCameraUsageDescription: 扫描桌面端显示的配对二维码。
+    NSLocalNetworkUsageDescription: 连接同一局域网内的 PiDeck 桌面端。
+
+dev:
+  target: native
+  hot_reload: true
+
+build:
+  output: dist
+  open: false
+  targets: [android_arm64]
