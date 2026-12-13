@@ -15,6 +15,8 @@ import { AcpConnection, type AcpSessionConnection } from "./AcpConnection";
 import { CodexAppServerConnection } from "../codex/CodexAppServerConnection";
 import { managedProcessEnv } from "../process/managedProcessOwner";
 
+export const ACP_DISCOVERY_ONLY_ENV = "PIDECK_ACP_DISCOVERY_ONLY";
+
 export type AcpSpawnedProcess = {
 	proc: import("node:child_process").ChildProcess;
 	conn: AcpSessionConnection;
@@ -42,7 +44,10 @@ export function spawnAcpProcess(tool: AcpToolConfig, cwd: string, deps: AcpProce
 	// 代理只影响新启动的进程（HTTP_PROXY/NO_PROXY 在 spawn 时定格）：
 	// 设置页改完后需重启会话才生效；工具级 env 仍可显式覆盖。
 	// 工具级 env 叠加在基础进程 env 之上；值可能含密钥，绝不进日志。
-	const env = managedProcessEnv({ ...deps.piLocator.createProcessEnv(deps.proxy, invocation.pathPrefix), ...(tool.env ?? {}) });
+	const childEnv = { ...deps.piLocator.createProcessEnv(deps.proxy, invocation.pathPrefix), ...(tool.env ?? {}) };
+	delete childEnv[ACP_DISCOVERY_ONLY_ENV];
+	if (deps.discoveryOnly) childEnv[ACP_DISCOVERY_ONLY_ENV] = "1";
+	const env = managedProcessEnv(childEnv);
 	deps.logger?.info("acp", "Spawning ACP agent", { tool: tool.name, command: invocation.command, args: invocation.args });
 	// ACP 规范:client 透传 stdio 的其余输出(日志走 stderr);windowsHide 对齐全项目惯例。
 	const proc = spawn(invocation.command, invocation.args, { cwd, stdio: ["pipe", "pipe", "pipe"], shell: invocation.shell, env, windowsHide: true });
