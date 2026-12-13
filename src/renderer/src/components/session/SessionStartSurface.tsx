@@ -76,6 +76,7 @@ function StartSurfaceShell(props: { children: ReactNode }) {
 		// session-start-surface 保留类名供壁纸模式契约（bg-transparent 透出下层壁纸）；
 		// [--font-size-input] 在容器作用域放大输入框字号（14→15.5px），
 		// 只影响本页，不改全局 token（会话页输入框保持原尺寸）。
+		// scroll-ok: bounded 起始页只容纳欢迎区和输入区，小窗口允许纵向滚动。
 		<div
 			ref={surfaceRef}
 			className="session-start-surface h-full min-h-full w-full overflow-x-hidden overflow-y-auto bg-transparent px-4 sm:px-6 [container-type:size] [--font-size-input:15.5px] [--line-height-input:25px] animate-pideck-surface-in"

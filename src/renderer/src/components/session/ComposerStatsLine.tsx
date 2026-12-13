@@ -111,6 +111,7 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 						<Ellipsis size={16} aria-hidden="true" />
 					</Button>
 				</PopoverTrigger>
+				{/* scroll-ok: transient 仅打开详情浮层时展示当前会话的统计和额度。 */}
 				<PopoverContent align="end" side="top" className="max-h-[min(70vh,32rem)] w-80 max-w-[calc(100vw-32px)] overflow-y-auto p-3" aria-label={t("composerStats.details")} data-testid="composer-stats-details">
 					<h3 className="mb-2 text-sm font-medium text-foreground">{t("composerStats.details")}</h3>
 					<p className="mb-3 text-caption text-muted-foreground">{t("composerStats.summaryHint")}</p>
@@ -160,6 +161,7 @@ export const ComposerStatsLine = memo(function ComposerStatsLine(props: { state?
 						<Settings2 size={14} aria-hidden="true" />
 					</Button>
 				</DropdownMenuTrigger>
+				{/* scroll-ok: bounded 菜单只列出固定的 COMPOSER_METRIC_IDS。 */}
 				<DropdownMenuContent align="end" side="top" className="max-h-80 overflow-y-auto">
 					<DropdownMenuLabel>{t("composerStats.configure")}</DropdownMenuLabel>
 					<p className="max-w-60 px-2 py-1 text-caption text-muted-foreground">{t("composerStats.availableHint")}</p>
