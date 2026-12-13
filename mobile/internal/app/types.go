@@ -159,10 +159,35 @@ type Target struct {
 	RuntimeGeneration int
 }
 
-// SendInput is one user turn.
+// SendInput is one user turn. MessageID is the request idempotency key: a
+// retry must reuse it so a host that accepted the turn does not duplicate it.
 type SendInput struct {
 	Target
-	Prompt string
+	Prompt    string
+	MessageID string
+}
+
+// Approval values shared by the UI and the transport. The desktop wire format
+// uses these sentinels for confirmation cards.
+const (
+	ApprovalAllow  = "__yes__"
+	ApprovalDeny   = "__no__"
+	ApprovalCancel = "__cancel__"
+)
+
+// MessagePage is one history page. NextBefore is the cursor for older rows.
+type MessagePage struct {
+	Messages   []Message
+	Total      int
+	NextBefore *int
+}
+
+// ChatEvent is a live conversation signal from the desktop stream.
+type ChatEvent struct {
+	Kind       string
+	Messages   []Message
+	Total      int
+	NextBefore *int
 }
 
 // SessionPatch changes persisted session metadata; nil fields stay as they are.
@@ -197,8 +222,13 @@ var ErrRevoked = errors.New("桌面已撤销这台设备的配对")
 type Service interface {
 	// State returns the dashboard snapshot.
 	State(ctx context.Context) (State, error)
-	// Messages returns a conversation's full message list.
-	Messages(ctx context.Context, sessionID string) ([]Message, error)
+	// Messages returns the newest page of a conversation.
+	Messages(ctx context.Context, sessionID string) (MessagePage, error)
+	// Earlier returns the page before cursor before.
+	Earlier(ctx context.Context, sessionID string, before int) (MessagePage, error)
+	// Watch follows a conversation's SSE stream until ctx ends, including
+	// reconnect backoff. It emits "history" snapshots and live event kinds.
+	Watch(ctx context.Context, sessionID string, emit func(ChatEvent)) error
 
 	// SendPrompt starts a user turn.
 	SendPrompt(ctx context.Context, in SendInput) error
@@ -230,6 +260,9 @@ type Service interface {
 	SetPermission(ctx context.Context, target Target, preset string) error
 	// Agents lists agent presets.
 	Agents(ctx context.Context) ([]AgentPreset, error)
+	// UseAgent creates a session from an agent preset through the official
+	// /api/agents/:id/use route.
+	UseAgent(ctx context.Context, agentID, projectID string) (Session, error)
 	// CreateAgent adds an agent preset.
 	CreateAgent(ctx context.Context, in AgentPatch) (AgentPreset, error)
 	// UpdateAgent edits an agent preset; empty fields stay as they are.
@@ -239,8 +272,9 @@ type Service interface {
 
 	// Archived lists restorable conversations.
 	Archived(ctx context.Context) ([]ArchivedSession, error)
-	// ArchiveSession moves a conversation into the desktop archive.
-	ArchiveSession(ctx context.Context, sessionID string) error
+	// ArchiveSession moves a conversation into the desktop archive. It
+	// returns the host's leftoverCount (usually 0).
+	ArchiveSession(ctx context.Context, sessionID string) (int, error)
 	// RestoreArchived puts an archived conversation back in its project.
 	RestoreArchived(ctx context.Context, archiveID string) error
 

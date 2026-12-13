@@ -122,14 +122,45 @@ func (c *Client) State(ctx context.Context) (app.State, error) {
 	return st, nil
 }
 
-// Messages fetches a conversation's visible history. The client serves the
-// same tail page as the host's first stream snapshot.
-func (c *Client) Messages(ctx context.Context, sessionID string) ([]app.Message, error) {
-	page, err := c.c.History(ctx, sessionID, nil, 40)
+// Messages fetches a conversation's newest page and its older-page cursor.
+func (c *Client) Messages(ctx context.Context, sessionID string) (app.MessagePage, error) {
+	return c.history(ctx, sessionID, nil, 40)
+}
+
+// Earlier asks for the next older page using the host's cursor.
+func (c *Client) Earlier(ctx context.Context, sessionID string, before int) (app.MessagePage, error) {
+	cursor := before
+	return c.history(ctx, sessionID, &cursor, 40)
+}
+
+func (c *Client) history(ctx context.Context, sessionID string, before *int, size int) (app.MessagePage, error) {
+	page, err := c.c.History(ctx, sessionID, before, size)
 	if err != nil {
-		return nil, translate(err)
+		return app.MessagePage{}, translate(err)
 	}
-	return projectMessages(page.Messages)
+	msgs, err := projectMessages(page.Messages)
+	if err != nil {
+		return app.MessagePage{}, err
+	}
+	return app.MessagePage{Messages: msgs, Total: page.Total, NextBefore: page.NextBefore}, nil
+}
+
+// Watch relays the shared client's reconnecting SSE watcher. The library owns
+// reconnect backoff and refreshes a 40-row snapshot on (re)connect and after
+// every turn; this method only projects pages and event kinds.
+func (c *Client) Watch(ctx context.Context, sessionID string, emit func(app.ChatEvent)) error {
+	if emit == nil {
+		return translate(client.ErrInvalid)
+	}
+	return translate(c.c.Watch(ctx, sessionID, func(event client.Event) {
+		out := app.ChatEvent{Kind: event.Kind}
+		if event.Page != nil {
+			out.Messages, _ = projectMessages(event.Page.Messages)
+			out.Total = event.Page.Total
+			out.NextBefore = event.Page.NextBefore
+		}
+		emit(out)
+	}))
 }
 
 // projectMessages folds tool rows into their assistant turn and maps the
@@ -180,7 +211,11 @@ func projectMessages(messages []client.Object) ([]app.Message, error) {
 }
 
 func (c *Client) SendPrompt(ctx context.Context, in app.SendInput) error {
-	return translate(c.c.Send(ctx, in.Target.SessionID, messageID(), in.Prompt, nil, nil))
+	id := in.MessageID
+	if id == "" {
+		id = messageID()
+	}
+	return translate(c.c.Send(ctx, in.Target.SessionID, id, in.Prompt, nil, nil))
 }
 
 func (c *Client) Abort(ctx context.Context, t app.Target) error {
@@ -202,16 +237,30 @@ func (c *Client) Compact(ctx context.Context, t app.Target, prompt string) error
 func (c *Client) Respond(ctx context.Context, sessionID string, a app.Approval, value string) error {
 	resp := client.Object{}
 	switch {
-	case strings.EqualFold(value, "__cancel__"):
+	case value == app.ApprovalCancel || strings.EqualFold(value, "cancel"):
 		resp["cancelled"] = true
 	case a.Method == "confirm" || len(a.Options) == 0:
-		resp["confirmed"] = value == "__yes__"
+		confirmed := value == app.ApprovalAllow || strings.EqualFold(value, "allow") || strings.EqualFold(value, "yes")
+		if len(a.Options) > 0 {
+			confirmed = value == a.Options[0].Value
+		}
+		resp["confirmed"] = confirmed
 	default:
 		resp["value"] = value
 	}
 	return translate(c.c.Respond(ctx, client.Target{
 		SessionID: sessionID, AgentID: a.AgentID, RuntimeGeneration: int64(a.RuntimeGeneration),
 	}, a.RequestID, resp))
+}
+
+// UseAgent creates a draft through the official agent binding route, which
+// validates the preset and binds the new session before returning.
+func (c *Client) UseAgent(ctx context.Context, agentID, projectID string) (app.Session, error) {
+	obj, err := c.c.UseAgent(ctx, agentID, projectID)
+	if err != nil {
+		return app.Session{}, translate(err)
+	}
+	return projectSession(obj, projectID)
 }
 
 func (c *Client) CreateSession(ctx context.Context, in app.CreateSessionInput) (app.Session, error) {
@@ -238,11 +287,18 @@ func (c *Client) CreateSession(ctx context.Context, in app.CreateSessionInput) (
 	if err != nil {
 		return app.Session{}, translate(err)
 	}
+	return projectSession(obj, in.ProjectID)
+}
+
+func projectSession(obj client.Object, projectID string) (app.Session, error) {
 	var out struct {
 		Session *wireSession `json:"session"`
 	}
-	if err := decode(obj, &out); err != nil || out.Session == nil {
-		return app.Session{ProjectID: in.ProjectID, Title: in.Title, Status: "draft"}, nil
+	if err := decode(obj, &out); err != nil {
+		return app.Session{}, err
+	}
+	if out.Session == nil {
+		return app.Session{ProjectID: projectID, Status: "draft"}, nil
 	}
 	return app.Session{ID: out.Session.ID, ProjectID: out.Session.ProjectID, Title: out.Session.Title, Status: out.Session.Status}, nil
 }
@@ -273,9 +329,13 @@ func (c *Client) UpdateSession(ctx context.Context, sessionID string, patch app.
 
 // ArchiveSession moves a conversation out of the catalog through the archive
 // route, which also flushes the desktop catalog and runtime.
-func (c *Client) ArchiveSession(ctx context.Context, sessionID string) error {
-	_, err := c.c.Post(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/archive", client.Object{})
-	return translate(err)
+func (c *Client) ArchiveSession(ctx context.Context, sessionID string) (int, error) {
+	obj, err := c.c.Post(ctx, "/api/sessions/"+url.PathEscape(sessionID)+"/archive", client.Object{})
+	if err != nil {
+		return 0, translate(err)
+	}
+	leftover, _ := obj["leftoverCount"].(float64)
+	return int(leftover), nil
 }
 
 func (c *Client) Archived(ctx context.Context) ([]app.ArchivedSession, error) {
@@ -333,8 +393,47 @@ func (c *Client) Models(ctx context.Context, sessionID string) ([]app.ModelGroup
 	return normalizeModels(anyObject(obj)), nil
 }
 
+// SetModel activates a cold session first and uses the runtime target the
+// desktop returns; a cold target has no agentId/generation and would 400.
 func (c *Client) SetModel(ctx context.Context, t app.Target, provider, modelID, modelName string) error {
+	if t.AgentID == "" || t.RuntimeGeneration == 0 {
+		obj, err := c.c.Activate(ctx, t.SessionID)
+		if err != nil {
+			return translate(err)
+		}
+		actual, err := activatedTarget(obj, t.SessionID)
+		if err != nil {
+			return err
+		}
+		t = actual
+	}
 	return c.runtime(ctx, t, "model", client.Object{"provider": provider, "modelId": modelID, "modelName": modelName})
+}
+
+// activatedTarget reads the SessionRuntimeInfo wrapped in {result: ...} and
+// falls back to a {target: ...} envelope used by some host versions.
+func activatedTarget(obj client.Object, sessionID string) (app.Target, error) {
+	for _, key := range []string{"result", "runtime", "target"} {
+		if nested, ok := obj[key].(map[string]any); ok {
+			obj = nested
+			break
+		}
+	}
+	var raw struct {
+		SessionID         string `json:"sessionId"`
+		AgentID           string `json:"agentId"`
+		RuntimeGeneration int64  `json:"runtimeGeneration"`
+	}
+	if err := decode(obj, &raw); err != nil {
+		return app.Target{}, err
+	}
+	if raw.SessionID == "" {
+		raw.SessionID = sessionID
+	}
+	if raw.SessionID != sessionID || raw.AgentID == "" || raw.RuntimeGeneration < 0 {
+		return app.Target{}, errors.New("桌面激活会话后没有返回可用的 runtime target")
+	}
+	return app.Target{SessionID: raw.SessionID, AgentID: raw.AgentID, RuntimeGeneration: int(raw.RuntimeGeneration)}, nil
 }
 
 func (c *Client) SetThinking(ctx context.Context, t app.Target, level string) error {

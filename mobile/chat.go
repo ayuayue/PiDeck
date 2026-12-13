@@ -52,7 +52,7 @@ func (a *mobileApp) chatPage(cx *core.Scope, nav *base.Nav[route], id string) ba
 		if text == "" {
 			return
 		}
-		a.send(id, text, func() { draft.Set("") })
+		a.send(id, text, draft)
 	}
 
 	openPanel := func(kind string) {
@@ -91,7 +91,14 @@ func (a *mobileApp) chatPage(cx *core.Scope, nav *base.Nav[route], id string) ba
 		if len(cd.Messages) == 0 {
 			return core.View{Style: core.Style{Padding: core.All(6)}, Children: []core.Node{emptyState(cx, "还没有消息", "在下面输入第一条消息，开始这个会话。", nil)}}
 		}
-		turns := make([]core.Node, 0, len(cd.Messages))
+		turns := make([]core.Node, 0, len(cd.Messages)+1)
+		if cd.HasOlder || cd.Earlier {
+			if cd.Earlier {
+				turns = append(turns, core.View{Style: core.Style{Padding: core.All(10), AlignItems: core.AlignCenter}, Children: []core.Node{ui.Spinner{Size: 16}}})
+			} else {
+				turns = append(turns, ui.Button{Text: "加载更早消息", Variant: ui.ButtonGhost, Size: ui.SizeSmall, OnPress: func() { a.loadEarlier(id) }})
+			}
+		}
 		for _, m := range cd.Messages {
 			turns = append(turns, a.messageView(cx, conv, m))
 		}
@@ -162,7 +169,7 @@ func (a *mobileApp) chatPage(cx *core.Scope, nav *base.Nav[route], id string) ba
 			}
 			projectID := s.ProjectID
 			panel.Set("")
-			a.createSession(projectID, "", agentID, func(newID string, err error) {
+			a.useAgent(projectID, agentID, func(newID string, err error) {
 				if err != nil {
 					a.fail(err)
 					return
@@ -345,8 +352,8 @@ func (a *mobileApp) approvalCard(cx *core.Scope, ap app.Approval) core.Node {
 	}
 	if len(buttons) == 0 {
 		buttons = append(buttons,
-			ui.Button{Text: "允许", Variant: ui.ButtonPrimary, Flex: 1, OnPress: func() { a.answerApproval(ap, "allow") }},
-			ui.Button{Text: "拒绝", Variant: ui.ButtonOutline, Flex: 1, OnPress: func() { a.answerApproval(ap, "deny") }},
+			ui.Button{Text: "允许", Variant: ui.ButtonPrimary, Flex: 1, OnPress: func() { a.answerApproval(ap, app.ApprovalAllow) }},
+			ui.Button{Text: "拒绝", Variant: ui.ButtonOutline, Flex: 1, OnPress: func() { a.answerApproval(ap, app.ApprovalDeny) }},
 		)
 	}
 	children := []core.Node{
