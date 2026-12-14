@@ -1317,7 +1317,7 @@ type ConversationOutlineProps = {
 	directoryKey?: string;
 	isReadingRowFrozen?: () => boolean;
 	timelineRef?: RefObject<HTMLElement | null>;
-	onTimelineWheel?: (deltaY: number) => void;
+	onTimelineWheel?: (deltaY: number, precise?: boolean) => void;
 	items: Array<{ id: string; role: string; title: string; time: string; pending?: boolean }>;
 	onJump: (id: string) => void;
 };

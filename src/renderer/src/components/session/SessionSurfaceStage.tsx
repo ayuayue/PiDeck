@@ -41,6 +41,17 @@ export function SessionSurfaceStage(props: {
 	outlineDirectory: SessionOutlineEntry[];
 }) {
 	const { sessionId, sessionTimeline, timelineProps, isRestarting, isReloading = false, outlineDirectory } = props;
+	// 切换已缓存的会话时，目录可能先于正文挂载。按实际节点更新滑块与目录的订阅。
+	const [viewport, setViewport] = useState<HTMLElement | null>(null);
+	const timelineRef = timelineProps.timelineRef ?? sessionTimeline.timelineRef;
+	const attachViewport = useCallback(
+		(node: HTMLElement | null) => {
+			timelineRef.current = node;
+			setViewport(node);
+		},
+		[timelineRef],
+	);
+	const outlineViewport = useMemo(() => ({ current: viewport }), [viewport]);
 	// Assistant streaming rebuilds the derived array; equal user checkpoints should not rerender the rail.
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
 	const outlineItems = useAtomValue(outlineItemsAtom);
@@ -115,12 +126,12 @@ export function SessionSurfaceStage(props: {
 				isReadingRowFrozen={sessionTimeline.isReadingRowFrozen}
 				directoryKey={directory.length ? sessionId : undefined}
 				className="session-outline-pane"
-				timelineRef={sessionTimeline.timelineRef}
+				timelineRef={outlineViewport}
 				onTimelineWheel={sessionTimeline.scrollTimelineBy}
 				items={railItems}
 				onJump={pendingRailJump}
 			/>
-			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} />
+			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
 
 			{sessionTimeline.showScrollToBottom && (
 				// 右下角小圆形按钮，跟随消息列/输入框列宽（chatContentWidthStyle 同一基准），

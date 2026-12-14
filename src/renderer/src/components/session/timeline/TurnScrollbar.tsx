@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import "./turnScrollbar.css";
 
-type Props = { timelineRef?: RefObject<HTMLElement | null>; count: number; label: string; older?: boolean; newer?: boolean; onScrollBy?: (delta: number) => void };
+type Props = { timelineRef?: RefObject<HTMLElement | null>; count: number; label: string; older?: boolean; newer?: boolean; onScrollBy?: (delta: number, precise?: boolean) => void };
 
 // 目录负责远跳。按真实可滚距离定位；极长窗口分段，保留抓取精度。
 export function TurnScrollbar(props: Props) {
@@ -31,7 +31,7 @@ export function TurnScrollbar(props: Props) {
 		let origin = 0,
 			extent = 0;
 		const move = (dy: number) => {
-			if (dy) current.current.onScrollBy?.(dy);
+			if (dy) current.current.onScrollBy?.(dy, held || middle !== undefined);
 		};
 		const update = () => {
 			if (held) return;

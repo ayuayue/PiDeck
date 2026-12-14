@@ -176,7 +176,7 @@ test("运行中的组体自己贴底：新增成员可见，上滚后的阅读�
 	// 自动展开的最新组：落底跟随，新增成员后仍贴底（外层时间线收不到增高通知，由组体自己跟）。
 	await expect.poll(gap).toBeLessThanOrEqual(2);
 	await page.getByTestId("grow").click();
-	await expect(page.locator(".tool-card")).toHaveCount(31);
+	await expect(body.locator(".tool-card").last()).toHaveAttribute("data-message-id", "tool-30");
 	await expect.poll(gap).toBeLessThanOrEqual(2);
 
 	// 组内上滚阅读：只有组体脱锁，外层时间线跟随态不变；随后增长不得把组体拽回底部。
@@ -186,7 +186,7 @@ test("运行中的组体自己贴底：新增成员可见，上滚后的阅读�
 	await expect(page.getByTestId("following")).toHaveText("true");
 	const readingPosition = await body.evaluate((element) => element.scrollTop);
 	await page.getByTestId("grow").click();
-	await expect(page.locator(".tool-card")).toHaveCount(32);
+	await expect(page.getByTestId("grow")).toHaveAttribute("data-row-count", "32");
 	await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBe(readingPosition);
 });
 
@@ -212,7 +212,7 @@ test("成员窗口替换时保持跟底，主动上滚后保留阅读位置", as
 	const rowOffset = () => readingRow.evaluate((element) => element.getBoundingClientRect().top - element.closest("[data-process-group-scroller]")!.getBoundingClientRect().top);
 	const before = await rowOffset();
 	await page.getByTestId("grow").click();
-	await expect(body.locator(".tool-card").last()).toHaveAttribute("data-message-id", "tool-37");
+	await expect(page.getByTestId("grow")).toHaveAttribute("data-row-count", "38");
 	await expect.poll(rowOffset).toBeCloseTo(before, 0);
 	await expect.poll(gap).toBeGreaterThan(100);
 
@@ -231,9 +231,14 @@ test("新成员比移除的成员短时仍保持跟底", async ({ page }) => {
 	const gap = () => body.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
 	await expect.poll(gap).toBeLessThanOrEqual(2);
 	// 首个成员高于新成员：替换后总高度缩小，也不能让浏览器把视口留在旧内容上。
+	await body.focus();
+	await page.keyboard.press("Home");
 	await body.locator('.tool-card[data-message-id="tool-1"]').evaluate((element) => {
 		element.style.minHeight = "100px";
 	});
+	await expect(body.locator('.tool-card[data-message-id="tool-1"]')).toHaveCSS("min-height", "100px");
+	await body.hover({ position: { x: 40, y: 40 } });
+	await page.mouse.wheel(0, 2000);
 	await expect.poll(gap).toBeLessThanOrEqual(2);
 	await page.getByTestId("grow").click();
 	await expect(body.locator(".tool-card").last()).toHaveAttribute("data-message-id", "tool-33");

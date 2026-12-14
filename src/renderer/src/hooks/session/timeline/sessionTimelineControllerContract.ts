@@ -42,7 +42,7 @@ export type SessionTimelineController = {
 	jumpToMessage: (messageId: string) => void;
 	scrollToBottom: () => void;
 	/** Receives wheel input from the sibling outline rail without bypassing timeline scroll ownership. */
-	scrollTimelineBy: (deltaY: number) => void;
+	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	/** 最新轮自动收起后，不再自动调整滚动位置——历史滚动只发生在「发送那一刻」，
 	 *   保持这个 API 只是为兼容旧调用处；实现为空操作。 */
 	scrollFinalAnswerToUpperMiddle: (runId: string) => void;

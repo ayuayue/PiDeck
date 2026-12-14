@@ -126,6 +126,7 @@ export type SessionMessageTimelineProps = TimelineInteractionProps & {
 	/** The only controller that may own this timeline's scroll and lifecycle state. */
 	controller: SessionTimelineController;
 	timelineRef?: RefObject<HTMLElement | null>;
+	viewportRef?: Ref<HTMLElement>;
 };
 
 export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
@@ -944,7 +945,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			// 宽度约束落在内层 [role=log] 而非 scroller 宿主：视口撑满整个面板，
 			// 原生滚动条贴面板最右侧；内容列仍与 composer 同宽居中（见 chatContentWidth）。
 			contentProps={showSurfaceEmptyState ? undefined : { style: chatContentWidthStyle }}
-			viewportRef={timelineRef}
+			viewportRef={props.viewportRef ?? timelineRef}
 			scrollApiRef={controller.scrollerScrollApiRef}
 			followOutput={controller.autoScroll}
 			followThreshold={56}

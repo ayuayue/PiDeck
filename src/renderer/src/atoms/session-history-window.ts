@@ -22,6 +22,14 @@ export function messagePayloadBytes(message: ChatMessage): number {
 }
 /** 取页锚点必须能在会话文件中定位。压缩摘要是插入正文之间的展示卡片。 */
 export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18): { messages: ChatMessage[]; page: Cursor } {
+	// 大图不参与折叠历史的驻留；只给本地、能按文件条目重读的工具结果留下定位信息。
+	if (turnLimit !== Infinity && messages.some((m) => m.role === "tool" && m.images?.length) && messages.reduce((n, m) => n + messagePayloadBytes(m), 0) > HISTORY_WINDOW_BYTE_BUDGET / 2) {
+		messages = messages.map((message) => {
+			if (message.role !== "tool" || !message.images?.length || !entryIdOf(message)) return message;
+			const { images, ...rest } = message;
+			return { ...rest, meta: { ...rest.meta, deferredImageCount: images.length } };
+		});
+	}
 	const divisor = reserveOverlap ? 2 : 1;
 	// 短消息同样有渲染成本：以完整提问轮为界，滚动页最多占半窗，给原文留重叠。
 	let start = 0,

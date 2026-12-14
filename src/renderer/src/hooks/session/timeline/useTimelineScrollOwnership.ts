@@ -56,7 +56,7 @@ export interface TimelineScrollOwnershipOptions {
 
 export interface TimelineScrollOwnership {
 	scrollToBottom: () => void;
-	scrollTimelineBy: (deltaY: number) => void;
+	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
 	captureBrowsePin: (freeze: boolean) => void;
 	pinBrowseRow: (direction?: "newer") => void;
@@ -147,12 +147,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * needs to be forwarded here for the existing scroll lifecycle to observe it.
 	 */
 	const scrollTimelineBy = useCallback(
-		(deltaY: number) => {
+		(deltaY: number, precise?: boolean) => {
 			const requestOwnerKey = ownerKey;
 			if (!Number.isFinite(deltaY) || deltaY === 0 || ownerKeyRef.current !== requestOwnerKey) return;
 			const api = scrollerScrollApiRef.current;
 			if (api) {
-				api.scrollByWheel(deltaY);
+				api.scrollByWheel(deltaY, precise);
 				return;
 			}
 			const timeline = timelineRef.current;

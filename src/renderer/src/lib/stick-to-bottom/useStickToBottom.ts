@@ -161,7 +161,7 @@ export type ScrollToBottomOptions =
 export type ScrollToBottom = (scrollOptions?: ScrollToBottomOptions) => Promise<boolean> | boolean;
 
 export type StopScroll = () => void;
-export type ScrollByWheel = (deltaY: number) => void;
+export type ScrollByWheel = (deltaY: number, precise?: boolean) => void;
 /** 只根据滚轮 delta 更新跟随态，不改 scrollTop（浏览器 / 调用方负责位移）。 */
 export type NoteWheel = (deltaY: number, target?: EventTarget | null) => void;
 
@@ -693,23 +693,26 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 		(deltaY, target) => {
 			const scroll = scrollRef.current;
 			if (!scroll || !Number.isFinite(deltaY) || deltaY === 0) return;
-			if (target) {
-				applyWheelEscape(target, deltaY);
-				return;
-			}
-			applyWheelOnScroll(scroll, deltaY);
+			if (target) applyWheelEscape(target, deltaY);
+			else applyWheelOnScroll(scroll, deltaY);
 		},
 		[applyWheelEscape, applyWheelOnScroll],
 	);
 
 	const scrollByWheel = useCallback<ScrollByWheel>(
-		(deltaY) => {
+		(deltaY, precise) => {
 			const scroll = scrollRef.current;
 			if (!scroll || !Number.isFinite(deltaY) || deltaY === 0) return;
+			// 滑块已给定精确位移，不套用触控板的 25px 防抖/吸底区。
+			if (precise && (deltaY < 0 || scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop - deltaY > 1)) {
+				reportUserIntent(deltaY < 0 ? "up" : "down", "input");
+				restoreAt(scroll.scrollTop + deltaY);
+				return;
+			}
 			applyWheelOnScroll(scroll, deltaY);
 			scroll.scrollBy({ top: deltaY });
 		},
-		[applyWheelOnScroll],
+		[applyWheelOnScroll, reportUserIntent, restoreAt],
 	);
 	const contentRef = useRefCallback((content) => {
 		state.resizeObserver?.disconnect();

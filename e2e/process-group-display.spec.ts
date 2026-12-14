@@ -194,11 +194,14 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		});
 		await expect(window.locator("#boot-overlay")).toHaveCount(0, { timeout: 20_000 });
 		const composer = await startAgent(window);
-		await composer.fill("SLOW TOOLMANY 30 unified-scroll");
+		await composer.fill("SLOW TOOLMANY 45 unified-scroll");
 		await window.keyboard.press("Enter");
 		const timeline = window.locator(".message-timeline").first();
 		const body = window.locator("[data-process-group-scroller]").first();
-		await expect.poll(() => body.locator(".tool-card").count(), { timeout: 30_000 }).toBeGreaterThanOrEqual(20);
+		await expect(body).toContainText("step-29", { timeout: 45_000 });
+
+		await expect(body.locator("[data-virtual-stack]")).toHaveCount(1);
+		expect(await body.locator(".tool-card").count()).toBeLessThan(24);
 		const bottomGap = () => timeline.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
 		const innerGap = () => body.evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
 		// 运行中的最新组自动展开并贴底（外层时间线收不到增高通知，跟底在组体内部）。
@@ -217,6 +220,7 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		// ① 组内还有余量：上滚只动组体，会话一像素不动，跟随态不变（没有“幽灵解锁”）。
 		const inside = await pointInsideBody();
 		await window.mouse.move(inside.x, inside.y);
+		await expect.poll(bottomGap).toBeLessThan(3);
 		const timelineBefore = await timeline.evaluate((element) => element.scrollTop);
 		await window.mouse.wheel(0, -180);
 		await expect.poll(innerGap).toBeGreaterThan(80);
@@ -224,15 +228,27 @@ test.describe("自动展开最新过程组（seed expandLatestProcessGroup: true
 		expect(await bottomGap()).toBeLessThanOrEqual(28);
 
 		// ② 组体到顶后继续上滚：手势交还会话，回底入口出现。
-		await body.evaluate((element) => {
-			element.scrollTop = 0;
-		});
+		await window.mouse.wheel(0, -1250);
+		await expect.poll(() => body.evaluate((e) => e.scrollTop)).toBeLessThan(1);
+		await expect(body).toContainText("step-0");
+		await expect(body.getByText("echo step-29", { exact: true })).toHaveCount(0);
 		await body.hover({ position: { x: 60, y: 60 }, force: true });
 		await window.mouse.wheel(0, -200);
 		await expect.poll(bottomGap).toBeGreaterThan(80);
 		await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
 		await window.locator("[data-scroll-to-bottom]").click();
 		await expect.poll(bottomGap).toBeLessThanOrEqual(28);
+		const first = body.locator(".tool-card").filter({ hasText: "echo step-0" }).locator("button[aria-expanded]").first();
+		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "true");
+		await body.focus();
+		await window.keyboard.press("End");
+		await expect(body).toContainText("step-44", { timeout: 15000 });
+		await expect(first).toHaveAttribute("aria-expanded", "true");
+		await window.keyboard.press("Home");
+		await expect(first).toBeInViewport();
+		await first.click();
+		await expect(first).toHaveAttribute("aria-expanded", "false");
 	});
 });
 

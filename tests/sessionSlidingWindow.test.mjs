@@ -67,6 +67,20 @@ async function traverse(path, t) {
 	assert.ok(evictions > 0, "fixture actually exceeded residency budget");
 	t.diagnostic(JSON.stringify({ path, messages: expected.length, reads, evictions, peakCount, peakUtf16JsonBytes: peakBytes }));
 }
+test("large local tool images do not evict the turns around them; original payload remains available", () => {
+	const page = { total: 4, nextBefore: null };
+	const images = [{ type: "image", mimeType: "image/png", data: "x".repeat(HISTORY_WINDOW_BYTE_BUDGET / 4) }];
+	const messages = ["user", "tool", "tool", "user"].map((role, i) => ({ role, id: String(i), meta: { entryId: String(i) }, ...(role === "tool" ? { images } : {}) }));
+	for (const direction of ["older", "newer"]) {
+		const result = boundHistoryWindow(messages, page, direction);
+		assert.deepEqual(ids(result.messages), ["0", "1", "2", "3"]);
+		assert.equal(result.messages[1].images, undefined);
+		assert.equal(result.messages[1].meta.deferredImageCount, 1);
+		assert.equal(result.page, page);
+	}
+	assert.equal(messages[1].images, images);
+	assert.equal(boundHistoryWindow([messages[1]], page, "older", undefined, false, Infinity).messages[0].images, images);
+});
 test("jump retains the first message of an oversized turn and can resume after eviction", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-long-turn-"));
 	try {
