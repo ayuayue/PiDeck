@@ -18,7 +18,7 @@ function deferred() {
 	return { promise, resolve };
 }
 
-async function setup(t, { scan = async () => [], projectWsl, seed = async () => [], remote = false } = {}) {
+async function setup(t, { scan = async () => [], projectWsl, seed = async () => [], remote = false, chat = false, settings = {} } = {}) {
 	const directory = await mkdtemp(join(tmpdir(), "pideck-catalog-list-runtime-"));
 	const path = join(directory, "sessions.json");
 	await writeFile(path, JSON.stringify({ version: 1, sessions: await seed(directory) }));
@@ -36,7 +36,6 @@ async function setup(t, { scan = async () => [], projectWsl, seed = async () => 
 	const { registerSessionListIpc } = loadTsCommonJs("src/main/ipc/sessionListIpc.ts", {
 		stubs: {
 			electron: { ipcMain: { handle: (name, handler) => handlers.set(name, handler) } },
-			"../wsl/WslProjectEnvironment": { resolveProjectWslIdentity: () => projectWsl },
 			"../sessions/BackgroundScanCoordinator": {
 				BackgroundScanCoordinator: class extends BackgroundScanCoordinator {
 					constructor() {
@@ -53,15 +52,23 @@ async function setup(t, { scan = async () => [], projectWsl, seed = async () => 
 		await rm(directory, { recursive: true, force: true });
 	});
 	const project = remote ? { id: "project", locator: { kind: "ssh", hostId: "11111111-1111-4111-8111-111111111111", remotePath: "/repo" } } : { id: "project", path: "C:/repo" };
+	if (chat) Object.assign(project, { id: "builtin-chat", kind: "chat", path: "C:\\Chat", environment: "windows" });
+	if (projectWsl) Object.assign(project, { environment: "wsl", wslDistro: projectWsl.distro, wslUser: projectWsl.user });
+	const profiles = [];
+	const scanner = {
+		list: async (path) => {
+			scanCalls.push(path);
+			scanStarted.resolve();
+			return scan();
+		},
+	};
 	registerSessionListIpc({
-		projectStore: { get: (id) => (id === "project" ? project : undefined) },
-		settingsStore: { get: () => ({}) },
-		sessionScanner: {
-			list: async (path) => {
-				scanCalls.push(path);
-				scanStarted.resolve();
-				return scan();
-			},
+		projectStore: { get: (id) => (id === project.id ? project : undefined) },
+		settingsStore: { get: () => settings },
+		sessionScanner: scanner,
+		resolveWslSessionScanner: async (profile) => {
+			profiles.push({ ...profile });
+			return scanner;
 		},
 		sessionCatalog: catalog,
 		sessionRuntimeCoordinator: { attachCatalogRuntimes: () => [], hasLiveRuntime: (id) => live.has(id) },
@@ -89,7 +96,7 @@ async function setup(t, { scan = async () => [], projectWsl, seed = async () => 
 			return new Promise(() => {});
 		},
 	});
-	return { catalog, directory, live, pushes, warnings, scanCalls, acpCalls, scanStarted, refreshed, list: (options) => handlers.get(ipcChannels.sessionsCatalogList)({}, "project", options) };
+	return { catalog, directory, live, pushes, warnings, scanCalls, profiles, acpCalls, scanStarted, refreshed, list: (options) => handlers.get(ipcChannels.sessionsCatalogList)({}, project.id, options) };
 }
 
 const entry = (id, patch = {}) => ({ id, projectId: "project", title: id, source: "pi", backend: "pi", environment: "native", status: "active", createdAt: 1, updatedAt: 1, ...patch });
@@ -162,6 +169,80 @@ test("WSL cache does not probe Linux paths on the host or expose native ACP disc
 	assert.deepEqual(
 		Array.from(await h.list({ scan: false }), (row) => row.id),
 		["wsl"],
+	);
+});
+
+test("built-in Chat shows the current WSL history without a live runtime and scans in that profile", async (t) => {
+	const settings = { wslEnabled: true, wslDistro: "Debian", wslUser: "hmy" };
+	const location = { projectId: "builtin-chat", environment: "wsl", filePath: "/home/hmy/.pi/agent/sessions/chat.jsonl", wslDistro: "Debian", wslUser: "hmy" };
+	const harness = await setup(t, {
+		chat: true,
+		settings,
+		seed: async () => [entry("saved", location), entry("other-distro", { ...location, wslDistro: "Ubuntu" }), entry("other-user", { ...location, wslUser: "other" })],
+	});
+	assert.deepEqual(
+		Array.from(await harness.list(), (row) => row.id),
+		["saved"],
+	);
+	await harness.refreshed.promise;
+	assert.deepEqual(harness.profiles, [{ distro: "Debian", user: "hmy" }]);
+	assert.deepEqual(harness.scanCalls, ["/mnt/c/Chat"]);
+	settings.wslEnabled = false;
+	assert.equal((await harness.list({ scan: false })).length, 0);
+});
+
+test("a confirmed Chat WSL scan repairs legacy native and unidentified records in place across restarts", async (t) => {
+	const paths = ["native", "unidentified"].map((name) => `/home/hmy/.pi/agent/sessions/--mnt-c-Chat--/${name}.jsonl`);
+	const profile = { wslDistro: "Debian", wslUser: "hmy" };
+	const summaries = paths.map((filePath) => ({ id: filePath, filePath, name: "Scanned", wsl: true, source: "pi", updatedAt: 2, messageCount: 1, preview: "" }));
+	const harness = await setup(t, {
+		chat: true,
+		settings: { wslEnabled: true, ...profile },
+		seed: async () => paths.map((filePath, index) => entry(`old-${index}`, { projectId: "builtin-chat", filePath, environment: index ? "wsl" : "native", titleLocked: true, titleOrigin: "manual" })),
+		scan: async () => summaries,
+	});
+	await harness.list();
+	await harness.refreshed.promise;
+	assert.deepEqual(harness.warnings, []);
+	const rows = await harness.list({ scan: false });
+	assert.deepEqual(Array.from(rows, (row) => row.id).sort(), ["old-0", "old-1"]);
+	const restarted = new SessionCatalog(join(harness.directory, "sessions.json"));
+	await restarted.load();
+	for (const [index, filePath] of paths.entries()) {
+		const restored = restarted.get(`old-${index}`);
+		assert.equal(restored.title, `old-${index}`);
+		assert.equal(restored.environment, "wsl");
+		assert.equal(restored.originKey, `pi:wsl:Debian:hmy:${filePath}`);
+		assert.deepEqual({ ...restored.locator }, { kind: "local", environment: "wsl", filePath, ...profile });
+	}
+	await restarted.mergeScanned("builtin-chat", summaries, profile);
+	assert.equal(restarted.listEntries().length, 2);
+});
+
+test("empty and conflicting Chat scans preserve unverified entries and never move a different profile", async (t) => {
+	const profile = { wslDistro: "Debian", wslUser: "hmy" };
+	const filePath = "/home/hmy/chat.jsonl";
+	const chat = { projectId: "builtin-chat", filePath };
+	const harness = await setup(t, {
+		chat: true,
+		settings: { wslEnabled: true, ...profile },
+		seed: async () => [entry("unconfirmed", chat), entry("ubuntu", { ...chat, environment: "wsl", wslDistro: "Ubuntu", wslUser: "hmy" })],
+	});
+	await harness.catalog.mergeScanned(chat.projectId, [], profile);
+	assert.equal(harness.catalog.get("unconfirmed").environment, "native");
+	assert.equal((await harness.list({ scan: false })).length, 0);
+	harness.live.add("unconfirmed");
+	assert.deepEqual(
+		Array.from(await harness.list({ scan: false }), (row) => row.id),
+		["unconfirmed"],
+	);
+	harness.live.clear();
+	await harness.catalog.mergeScanned(chat.projectId, [{ id: filePath, filePath, name: "Debian history", source: "pi", wsl: true, updatedAt: 3, messageCount: 1, preview: "" }], profile);
+	assert.equal(harness.catalog.get("unconfirmed").environment, "native");
+	assert.equal(harness.catalog.get("ubuntu").wslDistro, "Ubuntu");
+	assert.deepEqual(
+		Array.from(await harness.list({ scan: false }), (row) => row.title),
+		["Debian history"],
 	);
 });
 

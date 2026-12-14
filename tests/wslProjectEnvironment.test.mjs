@@ -7,6 +7,22 @@ import { sessionIpcSource } from "./helpers/sessionIpcSources.mjs";
 const { resolveProjectWslIdentity } = loadTsCommonJs("src/main/wsl/WslProjectEnvironment.ts");
 const HOST = "0f1b2c3d-4e5f-4a6b-8c9d-0e1f2a3b4c5d";
 
+test("built-in Chat follows the enabled global WSL profile before and after project storage round trips", () => {
+	const { encodeProjectStoreSnapshot, decodeProjectStoreSnapshot } = loadTsCommonJs("src/main/projects/projectStoreCodec.ts");
+	const chat = { id: "builtin-chat", kind: "chat", path: "C:\\Chat", name: "Chat", lastOpenedAt: 1 };
+	const saved = decodeProjectStoreSnapshot(encodeProjectStoreSnapshot([chat], 1)).projects[0];
+	const settings = { wslEnabled: true, wslDistro: " Debian ", wslUser: " hmy " };
+	for (const project of [chat, saved]) {
+		assert.deepEqual({ ...resolveProjectWslIdentity(project, settings) }, { distro: "Debian", user: "hmy" });
+		assert.equal(resolveProjectWslIdentity(project, { ...settings, wslEnabled: false }), undefined);
+		assert.equal(resolveProjectWslIdentity(project, { ...settings, wslUser: " " }), undefined);
+	}
+	assert.equal(resolveProjectWslIdentity({ id: "local" }, settings), undefined);
+	assert.equal(resolveProjectWslIdentity({ id: "local", environment: "windows" }, settings), undefined);
+	assert.equal(resolveProjectWslIdentity({ id: "remote", locator: { kind: "ssh" } }, settings), undefined);
+	assert.equal(resolveProjectWslIdentity({ ...chat, environment: "wsl", wslDistro: "Ubuntu", wslUser: "ops" }, settings).distro, "Ubuntu");
+});
+
 test("project identity wins over the global settings", () => {
 	const identity = resolveProjectWslIdentity({ environment: "wsl", wslDistro: "Debian", wslUser: "ops", wslHostId: HOST }, { wslDistro: "Ubuntu", wslUser: "dev" });
 	assert.deepEqual({ ...identity }, { distro: "Debian", user: "ops", hostId: HOST });

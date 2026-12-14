@@ -1127,7 +1127,7 @@ async function wslSessionScannerFor(identity: { distro: string; user: string }):
 }
 
 async function sessionScannerForProject(project: Project | undefined): Promise<SessionScanner> {
-	if (project === undefined || !isLocalProject(project) || project.environment !== "wsl") return sessionScanner;
+	if (project === undefined || !isLocalProject(project)) return sessionScanner;
 	const identity = resolveProjectWslIdentity(project, settingsStore.get());
 	if (identity === undefined) return sessionScanner;
 	return wslSessionScannerFor(identity);
