@@ -8,7 +8,7 @@ import { canonicalizeSessionPath } from "../../../shared/sessionIdentity";
 import { isRoleMessageRole } from "../../pi/sessionEntryIds";
 import { readImportMetaHead } from "../importMetaHead";
 import type { SessionFileVersion, SessionSummaryCache } from "../sessionSummaryCache";
-import { extractTextFromContent, inferSessionTitleFromLines, isSessionScanLine, type SessionScanMessage } from "../sessionNameLine";
+import { extractTextFromContent, inferSessionTitleFromLines, isCopiedParentSessionInfo, isFlatSubagentName, isSessionScanLine, readForkHistoryBoundary, type SessionScanMessage } from "../sessionNameLine";
 import { inferProjectPathFromFile, normalizeSessionPath } from "./sessionPathDerivation";
 
 /** 摘要只读文件前缀：catalog 不需要整份历史，1MB 足够取 cwd/预览/模型。 */
@@ -128,6 +128,7 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 	let codexAgentRole: string | undefined;
 	let codexAgentNickname: string | undefined;
 	let codexSourcePath: string | undefined;
+	const forkBoundary = readForkHistoryBoundary(lines);
 	let latestSessionInfoName: string | undefined;
 	let forkParentSession: string | undefined;
 	// 会话 header 的 cwd：resolveForkParentPath 的第二解析基准（扩展写入相对 cwd 的 parentSession）。
@@ -152,8 +153,7 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 		}
 		if (!isSessionScanLine(parsed)) continue;
 		const entry = parsed;
-		if (entry.type === "session_info") {
-			// Forked sessions may contain an older copied name; only the latest marker is authoritative.
+		if (entry.type === "session_info" && !isCopiedParentSessionInfo(entry, forkBoundary)) {
 			latestSessionInfoName = optionalString(entry.name ?? entry.data?.name);
 		}
 		if (entry.type === "session") {
@@ -247,23 +247,17 @@ export async function readSessionSummary(host: SessionSummaryReadHost, filePath:
 	const subagentScore = {
 		pathInferred: 0, // 路径布局 ← 新泛化算法
 		customMarker: 0, // customType: "*.child-session"
-		namePattern: 0, // sessionName 以 "subagent-" 开头
+		namePattern: 0, // tintinweb 或显式 subagent 命名
 		parentHeader: 0, // session header 中的 parentSession
-		tintinwebMarker: 0, // tintinweb 平铺子代理：会话名 <agent>#<8hex> + parentSession header
 	};
 
 	const pathInferredParent = isWsl ? await host.inferWslParentSessionFromPath(filePath, signal) : host.inferParentSessionFromPath(filePath);
 	subagentScore.pathInferred = pathInferredParent ? 2 : 0;
 	subagentScore.customMarker = hasSubagentChildMarker ? 2 : 0;
-	subagentScore.namePattern = latestSessionInfoName?.startsWith("subagent-") ? 1 : 0;
+	subagentScore.namePattern = isFlatSubagentName(latestSessionInfoName) ? 1 : 0;
 	subagentScore.parentHeader = forkParentSession ? 1 : 0;
-	// @tintinweb/pi-subagents 持久化的子代理会话是 pi 原生平铺文件（与父同目录，
-	// 文件名 <timestamp>_<sessionId>.jsonl），路径推断与 subagent- 前缀都不命中；
-	// 它 setSessionName("<agent>#<id 前 8 位>")（UUID 片段，8 位 16 进制），
-	// 且 header 带 parentSession——该形态与 pi 原生 fork 同构，仅靠名字模式区分。
-	subagentScore.tintinwebMarker = Boolean(forkParentSession) && /^[^#]+#[0-9a-f]{8}$/i.test(latestSessionInfoName ?? "") ? 2 : 0;
 
-	const confidenceScore = subagentScore.pathInferred + subagentScore.customMarker + subagentScore.namePattern + subagentScore.parentHeader + subagentScore.tintinwebMarker;
+	const confidenceScore = subagentScore.pathInferred + subagentScore.customMarker + subagentScore.namePattern + subagentScore.parentHeader;
 
 	let parentSessionPath: string | undefined;
 	if (source === "pi" && confidenceScore >= 2) {

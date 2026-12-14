@@ -2,7 +2,7 @@ import type { SessionSummary } from "../../../shared/types";
 import { looksLikeExpandedRefBlockTitle } from "../../../shared/expandedRefBlocks";
 import { looksLikeCodexSessionFileStem, looksLikePiSessionFileStem, looksLikeToolMarkerTitle, buildSummaryOriginKey } from "../../../shared/sessionIdentity";
 import type { SessionCatalogContext, SessionCatalogEntry, SessionTitleFetcher, SessionTitleOrigin } from "../SessionCatalog";
-import type { SessionTitleFallbackKind } from "../sessionNameLine";
+import { isFlatSubagentName, type SessionTitleFallbackKind } from "../sessionNameLine";
 
 /** #488：存量的 fallback 标题只有「明显是正文摘录」才值得读盘自愈——人写的名字不会这么长。 */
 const FALLBACK_TITLE_PROBE_MIN_LENGTH = 120;
@@ -205,13 +205,14 @@ export async function collectScannedTitles(
 			// 例外：legacy 存量条目（#266 可能被误锁）读一次标题窗口，用「权威名 + 弱兜底候选」做指纹判定；
 			// 命中即修、不命中转终态，一次读取收口，之后与其他锁定条目一样不再读盘。
 			const legacy = existing.source === "pi" && resolveTitleOrigin(existing) === "legacy";
-			const tintinwebOrphan = existing.source === "pi" && !existing.parentSessionPath && /^[^#]+#[0-9a-f]{8}$/i.test(existing.title);
+			// #688：旧版可能把平铺子代理标为 fork。只按候选名重读头部，普通 fork 不参与；补回父路径后即停止。
+			const flatSubagentOrphan = existing.source === "pi" && !existing.parentSessionPath && isFlatSubagentName(existing.title);
 			// #488：旧版本把 thinking 原文锁成了 fallback 标题。只探「一眼是正文摘录」的长标题（FALLBACK_TITLE_PROBE_MIN_LENGTH），
 			// 每进程每条一次，且单次扫描限量（FALLBACK_TITLE_PROBE_MAX_PER_SCAN）——存量条目很多时
 			// 不能让启动退化成大批量 JSON 解析，剩下的留给后续扫描。
 			const thinkingFallback = existing.source === "pi" && resolveTitleOrigin(existing) === "fallback" && normalizeFingerprintTitle(existing.title).length > FALLBACK_TITLE_PROBE_MIN_LENGTH && !host.probedFallbackTitles.has(originKey) && fallbackProbesQueued < FALLBACK_TITLE_PROBE_MAX_PER_SCAN;
 			if (legacy) wanted.push({ originKey, filePath: summary.filePath, includeTitle: true, legacyProbe: true, lockedTitle: existing.title });
-			else if (tintinwebOrphan) wanted.push({ originKey, filePath: summary.filePath, includeTitle: false });
+			else if (flatSubagentOrphan) wanted.push({ originKey, filePath: summary.filePath, includeTitle: false });
 			else if (thinkingFallback) {
 				host.probedFallbackTitles.add(originKey);
 				fallbackProbesQueued += 1;
@@ -278,11 +279,10 @@ export async function collectScannedTitles(
 			}
 			// valid 显式为 false 才拒绝；缺省（读不到/未校验）保留原行为
 			if (result.valid === false) invalid.add(item.originKey);
-			// 平铺子代理（tintinweb 形态）回补父关系：来源只推断自 filename，
+			// 平铺子代理回补父关系：来源只推断自 filename，
 			// 不以 summary 的 source 过滤，避免引用文件与扫描来源不一致时漏补。
 			if (result.parentSessionPath) parents.set(item.originKey, result.parentSessionPath);
-			// pi fork/branch 会话标记（parentSession header + 非 tintinweb 形态）：只在探测到
-			// 才写 true，不写 false——普通会话/子代理不该反向清掉已持久化的标记。
+			// 只收集探测确认的 fork；合并时由已确认的父关系排除误标。
 			if (result.forked === true) forked.set(item.originKey, true);
 		}
 	});

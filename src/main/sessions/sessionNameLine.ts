@@ -139,6 +139,12 @@ export function cleanSessionTitleCandidate(value?: string): string | undefined {
 	return text;
 }
 
+/** 平铺子代理和普通 fork 都写 parentSession。名称只作候选信号，仍须校验父路径；PiDeck 显式 fork 的物理后缀优先。 */
+export function isFlatSubagentName(name: string | undefined): boolean {
+	if (!name || name.endsWith("(fork)")) return false;
+	return /^[^#]+#[0-9a-f]{8}$/i.test(name) || /^subagent[-: ]\s*\S/i.test(name);
+}
+
 /** fork/clone 产物头部边界：复制来的父历史行时间戳必然早于本文件头。 */
 export type ForkHistoryBoundary = { parentSession: boolean; headerTimestamp?: string };
 

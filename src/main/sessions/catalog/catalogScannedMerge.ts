@@ -163,12 +163,9 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 				const fetched = fetchedTitles.get(originKey);
 				const fetchedTitle = catalogDisplayTitle(fetched?.name);
 				const initialAuthoritative = summaryTitle ? summary.nameFromSessionInfo !== false : fetched?.fromSessionInfo === true;
-				// 平铺子代理（tintinweb 形态）父关系回补：轻量扫描不带 parentSessionPath，
-				// 标题回读时若探测到父（<agent>#<8hex> + parentSession header）则用拾取值；
-				// 普通会话/用户 fork 不探测到该值，保持 summary/旧值原样。
+				// 平铺子代理无法从目录推断父关系，复用标题探测时验证过的 parentSession。
 				const fetchedParent = fetchedParents.get(originKey);
-				// fork 标记回填：仅头部探测确认（parentSession + 非 tintinweb 形态）时置 true；
-				// 有父关系（子代理折叠）的会话不标记——fork 与子代理是两种形态。
+				// 有父关系的子代理与顶层 fork 互斥。
 				const fetchedForkedFlag = fetchedForked.get(originKey);
 				const importedSourceId = getImportedSessionSourceId(summary);
 				let entry = byOrigin.get(originKey) ?? (summary.wsl && (summary.source ?? "pi") === "pi" ? legacyChat?.get(summary.filePath) : undefined);
@@ -238,8 +235,8 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 					const nextTitleLocked = nextOrigin !== undefined;
 					// 父关系最终值：新探测值优先，缺失时保留旧值（轻量扫描恒缺省，不能清掉已持久化的父）。
 					const nextParent = summary.parentSessionPath ?? fetchedParent ?? entry.parentSessionPath;
-					// fork 标记同样只增补、不清空：未探测到（轻量扫描/普通会话）保留持久化值。
-					const nextForked = nextParent ? entry.forked : fetchedForkedFlag || entry.forked;
+					// #688：确认父关系才清掉旧版误标的 fork，探测失败或轻量扫描缺值时保留原标记。
+					const nextForked = nextParent ? undefined : fetchedForkedFlag || entry.forked;
 					// 手动导入钉住的归属：别的项目扫描不得改回去（见 SessionCatalogEntry 注释）；
 					// 用户再一次手动导入（manualAssignment）表示明确改主意，允许迁移到新项目。
 					const nextProjectId = entry.manualProjectAssignment && !options?.manualAssignment && entry.projectId !== projectId ? entry.projectId : projectId;
@@ -286,11 +283,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						entry.status = nextStatus;
 						// 子会话的父子关系可能随后续扫描才被识别（parent 文件出现/路径推断补全），
 						// 变化必须计入 changed 才会落盘，否则重拉后仍以孤儿平铺。
-						// 平铺子代理（tintinweb 形态）的父来自头部探测（fetchedParent，见上方）。
-						// 注意：轻量扫描（listPathSummary）不读正文、parentSessionPath 恒为缺省，
-						// 直接用缺省值覆盖会清掉上轮探测/持久化的父关系（重启后孤儿平铺）；
-						// 故此处只增补、不清空——新值优先，其次保留旧值。
-						entry.parentSessionPath = summary.parentSessionPath ?? fetchedParent ?? entry.parentSessionPath;
+						entry.parentSessionPath = nextParent;
 						entry.forked = nextForked;
 						entry.updatedAt = nextUpdatedAt;
 						changed = true;
