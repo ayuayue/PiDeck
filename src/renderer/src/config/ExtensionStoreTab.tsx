@@ -11,7 +11,7 @@ import { StoreSearchBar } from "./StoreSearchBar";
 /**
  * 扩展商店（pi.dev Package Catalog）视图。
  *
- * 数据源是主进程抓取的 pi.dev 目录页（无公开 JSON API），本组件只负责
+ * 主进程优先查询 pi.dev，目录不可用时改查 npm Registry。本组件只负责
  * 查询参数（搜索/类型/排序/页码）与展示；安装复用扩展管理的 install 链路
  * （`pi install npm:<name>`），安装成功后通过 onInstalled 通知父级刷新已安装列表。
  */
@@ -245,12 +245,12 @@ export function ExtensionStoreTab(props: {
 									>
 										<Copy size={14} strokeWidth={1.8} />
 									</Button>
-									{/* 打开 pi.dev 详情页（系统浏览器） */}
+									{/* 打开对应来源的详情页（系统浏览器） */}
 									<Button
 										variant="ghost"
 										size="icon-sm"
 										className="size-7"
-										title={t("config.extensionStoreOpenPage")}
+										title={item.pageUrl === item.npmUrl ? `npm · ${t("common.details")}` : t("config.extensionStoreOpenPage")}
 										onClick={(e) => {
 											e.stopPropagation();
 											handleOpenPage(item);

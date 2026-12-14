@@ -156,6 +156,10 @@
 - `~/.pi/agent/pideck-skills` 可能由 Electron、Lite 和 V2 共用。Electron 的 `SkillManager.getBundledSkillLoadPaths()` 与技能列表必须共同按 `BUNDLED_SKILLS` 中 `location: "pideck-global"` 的清单过滤，不能把目录下所有技能视为 Electron 内置技能；只排除退役名单也会串载其他版本。
 - 其他版本的技能目录原样保留；用户主动放进 `~/.pi/agent/skills` 或 `~/.agents/skills` 的技能仍按通用目录规则发现。共存、禁用、列表来源及文件保留回归见 `tests/bundledSkillIsolation.test.mjs`。
 
+## Pi 扩展商店搜索
+- `piPackageCatalog.ts` 优先读取 pi.dev。HTTP 错误、超时、Cloudflare 验证页（包括 200）或无法识别的空页会触发 `npmPackageCatalog.ts` 查询 npm 官方 Registry；两路都走注入的 `fetchImpl`，均失败时才用同条件旧缓存。
+- npm 的 `keywords:pi-package` 限定候选包，自由文本只影响相关度，不能把 `total` 当搜索命中数。浏览时每页 50 条、页内排序；搜索时在前 250 个候选中匹配、排序、分页。类型依据 npm 关键词，可能不如 pi.dev 完整；详情链接指向 npm，安装源仍为 `npm:<name>`。
+
 ## 技能商店安装链路（net.fetch 搜索 + spawn 进度 + 代理 env 注入）
 - **主进程联网一律走注入的 `fetchImpl`（= Electron `net.fetch`）**：裸全局 `fetch` 是 undici，既不读系统代理也不读 Electron 桌面 session 代理，代理环境下境外 API 挂到超时且只抛含糊 `AbortError`。`storeIpc.ts` 四个商店 handler（`skillHubSearch` / `skillStoreSearch` / `promptStoreSearch` / `promptStoreGet`）全部经 `deps.fetchImpl`；测试用 `createStoreIpc({ fetchImpl })` 注桩，未注入时才回退全局 fetch（测试沙箱无 fetch，故必须惰性取值）。
 - **搜索入参契约（preload ↔ 主进程）**：`skill-hub:search` 两侧共用 `shared/types` 的 `SkillHubSearchOptions`（`{ query, limit }`，limit 缺省 50）。preload 曾透传 api.skillhub.cn 时代的 `page/pageSize/sortBy/order`，主进程只读 `limit`——面板传的第二个参数落到 `page` 上被静默丢弃；`tests/skillHubSearchContract.test.mjs` 用「preload 捕获真实 payload → 主进程 handler」端到端锁住契约。

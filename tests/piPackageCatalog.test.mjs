@@ -1,44 +1,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import test from "node:test";
-import ts from "typescript";
-import vm from "node:vm";
-
-const require = createRequire(import.meta.url);
-
-/**
- * piPackageCatalog 单测：pi.dev 扩展商店（HTML 解析 + 缓存 fetch）。
- *
- * 与 importer 测试同款做法：TS 源转译成 CJS 后在 vm 沙箱运行，无 electron 依赖。
- * 解析用真实抓取的目录页 fixture（tests/fixtures/piDevPackagesPage1.html，type=extension&page=1），
- * 保证解析逻辑对真实页面结构可用；fetch 用注入的 mock 验证缓存/超时/回退行为。
- */
-
-function loadTranspiled(sourcePath, sandbox) {
-	const source = readFileSync(sourcePath, "utf8");
-	const { outputText } = ts.transpileModule(source, {
-		compilerOptions: {
-			module: ts.ModuleKind.CommonJS,
-			target: ts.ScriptTarget.ES2022,
-		},
-	});
-	vm.runInNewContext(outputText, sandbox, { filename: sourcePath });
-	return sandbox.exports;
-}
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 function loadModule() {
-	return loadTranspiled("src/main/extensions/piPackageCatalog.ts", {
-		exports: {},
-		require,
-		process,
-		console,
-		URL,
-		setTimeout,
-		clearTimeout,
-		AbortController,
-		URLSearchParams,
-	});
+	return loadTsCommonJs("src/main/extensions/piPackageCatalog.ts");
 }
 
 function fixtureHtml() {
@@ -186,7 +152,7 @@ test("getPiPackageCatalog 网络失败但有旧缓存 → 回退缓存", async (
 	};
 	await mod.getPiPackageCatalog({ page: 1, fetchImpl, now: () => 1_000_000 });
 	fail = true;
-	const fallback = await mod.getPiPackageCatalog({ page: 1, fetchImpl, now: () => 1_000_000 + 60_000 });
+	const fallback = await mod.getPiPackageCatalog({ page: 1, fetchImpl, now: () => 1_000_000 + 11 * 60_000 });
 	assert.equal(fallback.fromCache, true);
 	assert.equal(fallback.items.length, 50);
 });
@@ -209,9 +175,127 @@ test("getPiPackageCatalog 首屏 0 卡片视为目录不可用 → 抛错且不�
 		return { ok: true, status: 200, text: async () => "<html><body>empty</body></html>" };
 	};
 	await assert.rejects(mod.getPiPackageCatalog({ page: 1, fetchImpl, now: () => 1_000_000 }), /contained no packages/);
-	// 失败不写缓存：再次调用仍发网络
+	// 两个源都失败不写缓存：再次调用仍发网络
 	await assert.rejects(mod.getPiPackageCatalog({ page: 1, fetchImpl, now: () => 1_000_000 + 60_000 }), /contained no packages/);
-	assert.equal(called, 2);
+	assert.equal(called, 4);
+});
+
+function npmResult(name, keywords = ["pi-package", "extension"], monthly = 12) {
+	return { package: { name, keywords, description: "An example", publisher: { username: "tester" }, date: "2026-03-01T00:00:00Z" }, downloads: { monthly } };
+}
+
+function npmResponse(objects, total = objects.length) {
+	return { ok: true, status: 200, text: async () => JSON.stringify({ objects, total }) };
+}
+
+const challenge = { ok: true, status: 200, text: async () => "<html><title>Just a moment...</title><script src='/cdn-cgi/challenge-platform/test'></script></html>" };
+
+test("Cloudflare 200 验证页不能被缓存成空搜索；npm 只返回匹配的安全 Pi 包", async () => {
+	const mod = loadModule();
+	const calls = [];
+	const fetchImpl = async (url, init) => {
+		calls.push(new URL(url));
+		if (calls.length === 1) return challenge;
+		assert.equal(init.headers.accept, "application/json");
+		assert.ok(init.signal instanceof AbortSignal);
+		return npmResponse([npmResult("@test/pi-mcp"), npmResult("unrelated"), npmResult("other-mcp", ["extension"]), npmResult("pi-mcp;bad"), npmResult("pi-mcp-theme", ["pi-package", "theme"])], 15367);
+	};
+	const args = { query: " MCP ", type: "extension", fetchImpl };
+	const result = await mod.getPiPackageCatalog(args);
+	assert.equal(calls.length, 2);
+	assert.equal(calls[1].origin + calls[1].pathname, "https://registry.npmjs.org/-/v1/search");
+	assert.match(calls[1].searchParams.get("text"), /keywords:pi-package,extension/);
+	assert.match(calls[1].searchParams.get("text"), /mcp/i);
+	assert.equal(result.total, 1);
+	assert.equal(result.lastPage, 1);
+	assert.equal(result.items.length, 1);
+	const item = result.items[0];
+	assert.equal(item.installSource, "npm:@test/pi-mcp");
+	assert.equal(item.pageUrl, "https://www.npmjs.com/package/@test/pi-mcp");
+	assert.equal(item.author, "tester");
+	assert.equal(item.downloadsPerMonth, 12);
+	assert.equal(item.publishedAt, Date.parse("2026-03-01T00:00:00Z"));
+	assert.equal(item.types.join(), "extension");
+	assert.equal((await mod.getPiPackageCatalog(args)).fromCache, true);
+	assert.equal(calls.length, 2);
+});
+
+test("HTTP 403 首屏和翻页改走 npm，按 50 条分页；刷新时官网可恢复", async () => {
+	const mod = loadModule();
+	let recovered = false;
+	const fetchImpl = async (url) => {
+		if (url.startsWith("https://pi.dev/")) return recovered ? { ok: true, status: 200, text: fixtureHtml } : { ok: false, status: 403 };
+		const params = new URL(url).searchParams;
+		assert.equal(params.get("size"), "50");
+		return npmResponse([npmResult("pkg-" + params.get("from"))], 51);
+	};
+	const first = await mod.getPiPackageCatalog({ fetchImpl });
+	assert.equal(first.items[0].name, "pkg-0");
+	assert.equal(first.lastPage, 2);
+	const second = await mod.getPiPackageCatalog({ page: 2, fetchImpl });
+	assert.equal(second.items[0].name, "pkg-50");
+	assert.equal(second.lastPage, 2);
+	recovered = true;
+	assert.equal((await mod.getPiPackageCatalog({ refresh: true, fetchImpl })).items[0].name, "pi-mcp-adapter");
+});
+
+test("npm 搜索不把热门包当作命中；真正的 pi.dev 空结果不请求 npm", async () => {
+	const mod = loadModule();
+	let calls = 0;
+	const fetchImpl = async (url) => {
+		calls++;
+		if (url.includes("name=absent")) return { ok: true, status: 200, text: async () => '<div class="packages-count">0-0 / 0</div>' };
+		return url.startsWith("https://pi.dev/") ? challenge : npmResponse([npmResult("popular")], 15367);
+	};
+	for (const query of ["absent", "zzzznotfound"]) {
+		const result = await mod.getPiPackageCatalog({ query, fetchImpl });
+		assert.equal(result.total, 0);
+		assert.equal(result.items.length, 0);
+	}
+	assert.equal(calls, 3);
+});
+
+test("验证页后 npm 响应异常不缓存，已有缓存时保留旧结果", async () => {
+	const mod = loadModule();
+	let valid = false;
+	const fetchImpl = async (url) => {
+		if (url.startsWith("https://pi.dev/")) return challenge;
+		return valid ? npmResponse([npmResult("pi-mcp")]) : { ok: true, status: 200, text: async () => "{}" };
+	};
+	const args = { query: "mcp", fetchImpl };
+	await assert.rejects(mod.getPiPackageCatalog(args));
+	valid = true;
+	assert.equal((await mod.getPiPackageCatalog(args)).items.length, 1);
+	valid = false;
+	const stale = await mod.getPiPackageCatalog({ ...args, refresh: true });
+	assert.equal(stale.fromCache, true);
+	assert.equal(stale.items[0].name, "pi-mcp");
+});
+
+test("官网连接超时后 npm 使用独立的请求信号", async () => {
+	const mod = loadModule();
+	let primary;
+	const fetchImpl = async (url, { signal }) => {
+		if (url.startsWith("https://pi.dev/")) {
+			primary = signal;
+			throw new Error("connection timed out");
+		}
+		assert.notEqual(signal, primary);
+		return npmResponse([npmResult("pi-mcp")]);
+	};
+	const result = await mod.getPiPackageCatalog({ query: "mcp", fetchImpl });
+	assert.equal(result.items[0].name, "pi-mcp");
+});
+
+test("npm 搜索先排序再分页，末页不按剩余条数推算页数", async () => {
+	const mod = loadModule();
+	const objects = Array.from({ length: 51 }, (_, index) => npmResult(`pi-mcp-${index}`, ["pi-package"], index));
+	const fetchImpl = async (url) => (url.startsWith("https://pi.dev/") ? challenge : npmResponse(objects, 15367));
+	const result = await mod.getPiPackageCatalog({ query: "mcp", page: 2, fetchImpl });
+	assert.equal(result.lastPage, 2);
+	assert.equal(result.total, 51);
+	assert.equal(result.items.length, 1);
+	assert.equal(result.items[0].name, "pi-mcp-0");
 });
 
 test("getPiPackageCatalog HTTP 非 2xx 抛错", async () => {

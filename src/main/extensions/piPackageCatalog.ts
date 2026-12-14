@@ -4,16 +4,17 @@
  * pi.dev 无公开 JSON API（`/api/packages` 返回 501），但 `/packages` 目录页是 SSR HTML，
  * 每页 50 张卡片，卡片 `<article data-package-card="true">` 内嵌机器可读的 data-* 属性，
  * 支持 `?page=&name=&type=&sort=` 服务端过滤。本模块只做「fetch + 解析 + 内存缓存」，
- * 不依赖 electron，解析纯函数可单测；目录结构变动时只需改 parse 部分。
+ * 被 Cloudflare 拦截时改查 npm Registry 的 pi-package，不依赖 Electron。
  */
 
 import type { PiPackageCatalog, PiPackageCatalogItem, PiPackageCatalogQuery } from "../../shared/types";
+import { fetchNpmPackageCatalog } from "./npmPackageCatalog";
 
 const CATALOG_URL = "https://pi.dev/packages";
 /** 缓存有效期：目录数据变化不频繁，10 分钟内复用上次结果，避免每次切页都打官网。 */
 const CATALOG_TTL_MS = 10 * 60_000;
-/** 单次请求超时：官网 SSR 渲染较慢，15s 是合理上限（超过即视为网络异常）。 */
-const FETCH_TIMEOUT_MS = 15_000;
+/** 两个来源分别限时，官网超时后仍给 Registry 留出时间。 */
+const FETCH_TIMEOUT_MS = 7_500;
 /** 防御性上限：目录页结构异常时最多解析 200 张卡片，防止无限内存占用。 */
 const MAX_PAGE_CARDS = 200;
 /** 目录页已知的每页条数（官网分页固定 50；解析失败时作为兜底值）。 */
@@ -21,7 +22,7 @@ const DEFAULT_PAGE_SIZE = 50;
 
 export type CatalogSort = "downloads" | "recent";
 
-type CatalogFetcher = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{ ok: boolean; status: number; text: () => Promise<string> }>;
+export type CatalogFetcher = (url: string, init: { signal: AbortSignal; headers: Record<string, string> }) => Promise<{ ok: boolean; status: number; headers?: Pick<Headers, "get">; text: () => Promise<string> }>;
 
 /** 按查询参数缓存：同参数 10 分钟内不重复请求官网。 */
 const cache = new Map<string, { atMs: number; catalog: PiPackageCatalog }>();
@@ -168,16 +169,6 @@ function normalizeQuery(query: PiPackageCatalogQuery): Required<Pick<PiPackageCa
 	};
 }
 
-function createTimeoutSignal(ms: number): { signal: AbortSignal; dispose: () => void } {
-	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), ms);
-	timer.unref?.();
-	return {
-		signal: controller.signal,
-		dispose: () => clearTimeout(timer),
-	};
-}
-
 function buildCatalog(items: PiPackageCatalogItem[], query: PiPackageCatalogQuery, meta: ReturnType<typeof parseCatalogIndexMeta>, generatedAt: number, fromCache: boolean): PiPackageCatalog {
 	const inferredPageSize = meta.rangeEnd !== undefined && meta.rangeStart !== undefined ? meta.rangeEnd - meta.rangeStart + 1 : items.length;
 	const pageSize = inferredPageSize > 0 ? inferredPageSize : DEFAULT_PAGE_SIZE;
@@ -192,6 +183,19 @@ function buildCatalog(items: PiPackageCatalogItem[], query: PiPackageCatalogQuer
 		total,
 		lastPage,
 	};
+}
+
+async function fetchPiDevCatalog(query: PiPackageCatalogQuery, fetchImpl: CatalogFetcher, now: () => number): Promise<PiPackageCatalog> {
+	const response = await fetchImpl(catalogPageUrl(query), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: "text/html" } });
+	if (!response.ok || response.headers?.get("cf-mitigated") === "challenge") throw new Error(`Package catalog request failed with status ${response.status}`);
+	const html = await response.text();
+	const items = parsePackageCatalogHtml(html);
+	const meta = parseCatalogIndexMeta(html);
+	// Cloudflare 验证页也可能返回 200。只有目录本身明确标注空结果时才缓存空搜索。
+	const filtered = query.query || query.type || (query.page ?? 1) > 1;
+	const emptyResults = meta.total === 0 || html.includes('class="packages-empty"');
+	if (!items.length && !(filtered && emptyResults)) throw new Error("Package catalog page contained no packages");
+	return buildCatalog(items, query, meta, now(), false);
 }
 
 /**
@@ -221,29 +225,17 @@ export async function getPiPackageCatalog(
 		return { ...hit.catalog, fromCache: true };
 	}
 
-	const timeout = createTimeoutSignal(FETCH_TIMEOUT_MS);
+	let catalog: PiPackageCatalog;
 	try {
-		const response = await fetchImpl(catalogPageUrl(query), {
-			signal: timeout.signal,
-			headers: { accept: "text/html" },
-		});
-		if (!response.ok) {
-			throw new Error(`Package catalog request failed with status ${response.status}`);
+		catalog = await fetchPiDevCatalog(query, fetchImpl, now);
+	} catch (primaryError) {
+		try {
+			catalog = await fetchNpmPackageCatalog(query, fetchImpl, AbortSignal.timeout(FETCH_TIMEOUT_MS), now);
+		} catch (fallbackError) {
+			if (hit) return { ...hit.catalog, fromCache: true };
+			throw new Error(`pi.dev: ${String(primaryError)}; npm: ${String(fallbackError)}`);
 		}
-		const html = await response.text();
-		const items = parsePackageCatalogHtml(html);
-		const unfilteredFirstPage = query.page === 1 && !query.query && !query.type;
-		if (items.length === 0 && unfilteredFirstPage) {
-			throw new Error("Package catalog page contained no packages");
-		}
-		const catalog = buildCatalog(items, query, parseCatalogIndexMeta(html), now(), false);
-		cache.set(key, { atMs: now(), catalog });
-		return catalog;
-	} catch (error) {
-		// 官网抖动时回退到旧缓存，保证商店页仍可用（旧数据可能略陈旧）
-		if (hit) return { ...hit.catalog, fromCache: true };
-		throw error;
-	} finally {
-		timeout.dispose();
 	}
+	cache.set(key, { atMs: now(), catalog });
+	return catalog;
 }
