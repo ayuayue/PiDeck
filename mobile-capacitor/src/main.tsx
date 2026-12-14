@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
 import { bindMobileWeb, type MobileService } from "@renderer/mobile";
@@ -7,17 +7,33 @@ import { resolveLocale, setI18nLocale } from "@renderer/i18n";
 import { bootstrapWebTheme } from "@renderer/web/webTheme";
 import "@renderer/styles.css";
 import "@renderer/web/web.css";
-import { installNativeLifecycleBridge, scanPairingQr } from "./native";
-import { clearSavedOrigin, connectService, invitationOrigin, loadSavedOrigin, pairDesktop } from "./pairing";
+import { installNativeLifecycleBridge, installScanGuard, openCameraSettings, PairingScanError, scanPairingQr } from "./native";
+import { clearSavedOrigin, connectService, invitationCode, invitationOrigin, loadSavedOrigin, pairDesktop } from "./pairing";
 
 type PairingProps = { initialOrigin?: string; onPaired: () => void };
+
+/** The native camera preview is a view behind the WebView; paint the transparent overlay before attaching it. */
+function afterPaint(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+}
 
 function PairingPage({ initialOrigin, onPaired }: PairingProps) {
   const [origin, setOrigin] = useState(initialOrigin ?? "");
   const [code, setCode] = useState("");
   const [deviceName, setDeviceName] = useState(`${Capacitor.getPlatform()} device`);
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
+  const [cameraBlocked, setCameraBlocked] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const scanAbort = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("qr-scanning", scanning);
+    return () => document.documentElement.classList.remove("qr-scanning");
+  }, [scanning]);
+
+  useEffect(() => () => scanAbort.current?.abort(), []);
 
   async function pair(invitation: string, targetOrigin: string) {
     setBusy(true);
@@ -32,25 +48,41 @@ function PairingPage({ initialOrigin, onPaired }: PairingProps) {
     }
   }
 
+  // A scan only fills the candidate address and code. Nothing is sent to the desktop until
+  // the user reviews them and presses Pair device, so a wrong QR cannot reach an unconfirmed host.
   async function scan() {
-    setBusy(true);
+    if (scanning) return;
+    const controller = new AbortController();
+    scanAbort.current = controller;
     setError(null);
+    setNotice(null);
+    setCameraBlocked(false);
+    setScanning(true);
+    await afterPaint();
     try {
-      const invitation = await scanPairingQr();
+      const invitation = await scanPairingQr({ signal: controller.signal });
       if (!invitation) return;
       const targetOrigin = invitationOrigin(invitation);
+      const scannedCode = invitationCode(invitation);
       setOrigin(targetOrigin);
-      await pair(invitation, targetOrigin);
+      setCode(scannedCode);
+      setNotice("Invitation scanned. Check the desktop address and code, then confirm with Pair device.");
     } catch (reason) {
+      if (reason instanceof PairingScanError) setCameraBlocked(reason.failure === "permission-blocked");
       setError(reason instanceof Error ? reason.message : "QR scan failed.");
     } finally {
-      setBusy(false);
+      scanAbort.current = null;
+      setScanning(false);
     }
+  }
+
+  function cancelScan(): void {
+    scanAbort.current?.abort();
   }
 
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
-      <section className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
+      <section className="pairing-card w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-sm">
         <h1 className="text-xl font-semibold">Connect PiDeck Mobile</h1>
         <p className="mt-2 text-sm text-muted-foreground">Scan the invitation shown in PiDeck desktop, or enter its eight-digit code.</p>
         <label className="mt-4 block text-sm font-medium" htmlFor="server-origin">Desktop HTTPS address</label>
@@ -60,11 +92,20 @@ function PairingPage({ initialOrigin, onPaired }: PairingProps) {
         <label className="mt-4 block text-sm font-medium" htmlFor="pair-code">Pairing code</label>
         <input id="pair-code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} pattern="[0-9]{8}" className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 tracking-[0.35em]" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))} disabled={busy} />
         <div className="mt-5 flex gap-3">
-          <button type="button" className="flex-1 rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || code.length !== 8 || !origin.trim()} onClick={() => void pair(code, origin)}>Pair device</button>
-          <button type="button" className="flex-1 rounded-md border border-input px-4 py-2 disabled:opacity-50" disabled={busy} onClick={() => void scan()}>Scan QR</button>
+          <button type="button" className="flex-1 rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || scanning || code.length !== 8 || !origin.trim()} onClick={() => void pair(code, origin)}>Pair device</button>
+          <button type="button" className="flex-1 rounded-md border border-input px-4 py-2 disabled:opacity-50" disabled={busy || scanning} onClick={() => void scan()}>Scan QR</button>
         </div>
+        {notice ? <p className="mt-4 text-sm text-muted-foreground">{notice}</p> : null}
         {error ? <p role="alert" className="mt-4 text-sm text-destructive">{error}</p> : null}
+        {cameraBlocked ? <button type="button" className="mt-3 rounded-md border border-input px-4 py-2 text-sm" onClick={() => void openCameraSettings()}>Open settings</button> : null}
       </section>
+      {scanning ? (
+        <div className="qr-scan-overlay">
+          <div className="qr-scan-frame" aria-hidden="true" />
+          <p className="qr-scan-hint">Hold the invitation QR code inside the frame.</p>
+          <button type="button" className="qr-scan-cancel" onClick={cancelScan}>Cancel</button>
+        </div>
+      ) : null}
     </main>
   );
 }
@@ -159,6 +200,7 @@ async function start(): Promise<void> {
   if (!root) throw new Error("Missing application root.");
 
   if (!Capacitor.isNativePlatform()) throw new Error("The connected mobile client runs only on a native Capacitor platform.");
+  await installScanGuard((error: unknown) => console.error("PiDeck Mobile native guard", error));
   createRoot(root).render(<MobileShell />);
 }
 

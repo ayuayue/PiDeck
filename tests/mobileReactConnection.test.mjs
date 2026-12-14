@@ -328,6 +328,12 @@ test("Capacitor selects a desktop at runtime, repeatedly restores it and handles
 	}
 	assert.equal(first.calls.length + second.calls.length, 0);
 	assert.equal(pairing.desktopOrigin("192.168.1.2:9443"), "https://192.168.1.2:9443");
+	const invite = (query) => `pideck://pair?${query}`;
+	assert.equal(pairing.invitationCode(invite(`url=${encodeURIComponent("https://desktop.test")}&code=12345678`)), "12345678");
+	for (const query of [`url=${encodeURIComponent("https://desktop.test")}`, `url=${encodeURIComponent("https://desktop.test")}&code=1234567`, `url=${encodeURIComponent("https://desktop.test")}&code=1234567a`]) {
+		assert.throws(() => pairing.invitationCode(invite(query)), /Invalid mobile invitation/);
+	}
+	assert.throws(() => pairing.invitationCode("https://desktop.test/?code=12345678"), /Invalid mobile invitation/);
 	for (const host of [first, second]) {
 		const invitation = await host.invite();
 		const origin = host === first ? pairing.invitationOrigin(invitation.uri) : ` ${host.origin.slice("https://".length)}/ `;

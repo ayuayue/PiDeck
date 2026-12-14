@@ -58,9 +58,20 @@ export function clearSavedOrigin(): Promise<void> {
   return secureCredentials.remove(savedOriginKey);
 }
 
-/** Parse the origin without trusting or persisting a QR credential. The service validates the full invite. */
-export function invitationOrigin(invitation: string): string {
+function invitationUrl(invitation: string): URL {
   const invite = new URL(invitation);
   if (invite.protocol !== "pideck:" || invite.host !== "pair") throw new Error("Invalid mobile invitation");
-  return desktopOrigin(normalizeSecureOrigin(invite.searchParams.get("url") ?? ""));
+  return invite;
+}
+
+/** Parse the origin without trusting or persisting a QR credential. The service validates the full invite. */
+export function invitationOrigin(invitation: string): string {
+  return desktopOrigin(normalizeSecureOrigin(invitationUrl(invitation).searchParams.get("url") ?? ""));
+}
+
+/** The eight-digit code a scanned invitation carries, validated before it reaches the form as a candidate. */
+export function invitationCode(invitation: string): string {
+  const code = invitationUrl(invitation).searchParams.get("code") ?? "";
+  if (!/^\d{8}$/.test(code)) throw new Error("Invalid mobile invitation");
+  return code;
 }

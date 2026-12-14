@@ -5,6 +5,57 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#ffffff" />
     <title>PiDeck Mobile</title>
+    <!-- The native camera preview is a view behind the WebView; the scan overlay must let it show through. -->
+    <style>
+      html.qr-scanning,
+      html.qr-scanning body,
+      html.qr-scanning #root {
+        background: transparent !important;
+      }
+
+      html.qr-scanning .pairing-card {
+        visibility: hidden;
+      }
+
+      .qr-scan-overlay {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 24px;
+        pointer-events: none;
+      }
+
+      .qr-scan-frame {
+        width: min(62vw, 260px);
+        aspect-ratio: 1;
+        border: 2px solid #ffffff;
+        border-radius: 18px;
+        box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.45);
+      }
+
+      .qr-scan-hint {
+        margin: 0;
+        padding: 0 24px;
+        text-align: center;
+        font-size: 14px;
+        color: #ffffff;
+        text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+      }
+
+      .qr-scan-cancel {
+        pointer-events: auto;
+        min-width: 120px;
+        padding: 10px 20px;
+        border: 1px solid rgba(255, 255, 255, 0.7);
+        border-radius: 999px;
+        background: rgba(0, 0, 0, 0.35);
+        color: #ffffff;
+        font-size: 15px;
+      }
+    </style>
   </head>
   <body>
     <div id="root"></div>
