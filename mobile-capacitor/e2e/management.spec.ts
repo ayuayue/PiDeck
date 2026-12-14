@@ -47,6 +47,7 @@ function androidBridge() {
 
 const first = "https://first.test";
 const second = "https://second.test";
+const withPort = "https://first.test:18443";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
 async function fixture(page: Page, archives: { archiveId: string; title: string; backend: string }[] = []) {
@@ -66,7 +67,7 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
     }
     const method = request.method();
     requests.push(`${origin} ${method} ${pathname}`);
-    if (![first, second].includes(origin) || !pathname.startsWith("/api/")) {
+    if (![first, second, withPort].includes(origin) || !pathname.startsWith("/api/")) {
       errors.push(`Unexpected destination: ${origin} ${pathname}`);
       return route.abort();
     }
@@ -75,7 +76,7 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
     if (method === "OPTIONS") return reply({});
     const token = `pdm_${(origin === first ? "a" : "b").repeat(43)}`;
     if (pathname === "/api/pair/exchange") {
-      if (request.headers().authorization || request.postDataJSON().code !== "12345678") errors.push("Invalid exchange");
+      if (request.headers().authorization || request.postDataJSON().code !== (origin === withPort ? "00123456" : "12345678")) errors.push("Invalid exchange");
       return reply({ deviceId: "mock", token });
     }
     if (request.headers().authorization !== `Bearer ${token}`) errors.push(`Wrong credential: ${pathname}`);
@@ -107,7 +108,8 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
     return reply({}, 404);
   });
   await page.goto("http://localhost/");
-  await expect(page.locator("#pair-code")).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Scan QR|扫码)$/ })).toBeVisible();
+  await expect(page.locator("input")).toHaveCount(0);
   return { requests, errors, agents };
 }
 
@@ -130,8 +132,8 @@ async function scan(page: Page, rawValue?: string) {
 }
 
 async function pair(page: Page, origin: string) {
-  await page.locator("#server-origin").fill(origin);
-  await page.locator("#pair-code").fill("12345678");
+  await scan(page, `pideck://pair?url=${encodeURIComponent(origin)}&code=12345678`);
+  await expect(page.locator("#server-origin")).toHaveText(origin);
   await button(page, "Pair device").click();
   await expect(button(page, "More actions")).toBeVisible();
 }
@@ -256,27 +258,31 @@ test("agent editor keeps all three fields and actions reachable on a short touch
 
 test.describe("Chinese pairing on an older Android WebView", () => {
   test.use({ locale: "zh-CN" });
-  test("prefers the invitation to Web links and keeps leading zeroes without URLSearchParams.size", async ({ page }) => {
+  test("Chinese pairing has no address or code fields and scans an invite", async ({ page }) => {
     await page.addInitScript(() => Reflect.deleteProperty(URLSearchParams.prototype, "size"));
-    const { requests } = await fixture(page);
+    const { requests, errors } = await fixture(page);
     await expect(page.locator(".logo-mark")).toBeVisible();
     await expect(page.getByRole("heading")).toHaveText("连接 PiDeck 电脑端");
-    const invite = "pideck://pair?url=" + encodeURIComponent(first) + "&code=00123456";
+    const invite = "pideck://pair?url=" + encodeURIComponent(withPort) + "&code=00123456";
     for (const rawValues of [[first], [invite + "&code=12345678"], [first, invite]]) {
       await button(page, "扫码").click();
       await expect(page.locator("body")).toHaveAttribute("data-camera", "on");
       await emit(page, "BarcodeScanner:barcodesScanned", { barcodes: rawValues.map(rawValue => ({ rawValue })) });
       await expect(button(page, "扫码")).toBeVisible();
       if (rawValues.length === 1) {
-        await expect(page.getByRole("alert")).toContainText(rawValues[0] === first ? "网页访问码" : "有效邀请");
-        await expect(button(page, "确认配对")).toBeDisabled();
+        expect(await page.getByRole("alert").textContent()).toContain(rawValues[0] === first ? "网页访问码" : "未识别到有效邀请");
+        await expect(button(page, "确认配对")).toHaveCount(0);
       }
     }
-    await expect(page.locator("#pair-code")).toHaveValue("00123456");
-    await expect(page.locator("#server-origin")).toHaveValue(first);
+    await expect(page.locator("#pair-code")).toHaveCount(0);
+    await expect(page.locator("input")).toHaveCount(0);
+    expect(requests).toEqual([]);
+    await expect(page.locator("#server-origin")).toHaveText(withPort);
     await expect(button(page, "确认配对")).toBeEnabled();
     await capture(page, "pair-zh");
-    expect(requests).toEqual([]);
+    await button(page, "确认配对").click();
+    await expect.poll(() => requests).toContain(`${withPort} POST /api/pair/exchange`);
+    expect(errors).toEqual([]);
   });
 });
 
@@ -288,11 +294,11 @@ test("QR validation, cancellation and explicit confirmation before exchange", as
   for (const invalid of [invite.replace("pideck:", "https:"), invite.replace("pair?", "pair/path?"), `${invite}&code=87654321`, `${invite}#fragment`, invite.slice(0, -1), invite.replace("first.test", "127.0.0.1")]) {
     await scan(page, invalid);
     await expect(page.getByRole("alert")).toBeVisible();
-    await expect(button(page, "Pair device")).toBeDisabled();
+    await expect(button(page, "Pair device")).toHaveCount(0);
   }
   await scan(page, invite);
-  await expect(page.locator("#server-origin")).toHaveValue(first);
-  await expect(page.locator("#pair-code")).toHaveValue("12345678");
+  await expect(page.locator("#server-origin")).toHaveText(first);
+  await expect(page.locator("input")).toHaveCount(0);
   await capture(page, "invitation");
   expect(requests).toEqual([]);
   await button(page, "Pair device").click();
@@ -365,7 +371,8 @@ test("archive, restore by opaque id and switch desktops without old session traf
   await page.getByText("First conversation", { exact: true }).filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/s\/session-a$/);
   await menu(page, "Revoke access and change desktop");
-  await expect(page.locator("#server-origin")).toHaveValue("");
+  await expect(page.locator("#server-origin")).toHaveCount(0);
+  await expect(button(page, "Scan QR")).toBeVisible();
   await expect(page).toHaveURL("http://localhost/");
   expect(requests).toContain(`${first} POST /api/pair/revoke`);
   const boundary = requests.length;

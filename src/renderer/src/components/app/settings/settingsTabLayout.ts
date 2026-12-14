@@ -15,6 +15,7 @@ export type SettingsTabLayoutEntry = {
 
 export const SETTINGS_TAB_LAYOUT: readonly SettingsTabLayoutEntry[] = [
 	{ id: "common", groupLabel: "settings.group.basic" },
+	{ id: "phone" },
 	{ id: "shortcuts" },
 	{ id: "notification" },
 	{ id: "appearance" },
@@ -59,6 +60,7 @@ export const HIDDEN_SETTINGS_TAB_IDS: readonly SettingsTabId[] = ["cloudsync"];
  */
 export const SETTINGS_TAB_LABEL_KEYS: Record<SettingsTabId, TranslationKey> = {
 	common: "settings.tabs.common",
+	phone: "settings.tabs.phone",
 	shortcuts: "settings.tabs.shortcuts",
 	appearance: "settings.tabs.appearance",
 	terminal: "settings.tabs.terminal",
@@ -90,12 +92,13 @@ export const SETTINGS_TAB_LABEL_KEYS: Record<SettingsTabId, TranslationKey> = {
  */
 export const SETTINGS_TAB_KEYWORDS: Record<SettingsTabId, readonly string[]> = {
 	common: ["常用", "基础", "通用", "general", "基本设置"],
+	phone: ["手机", "移动端", "扫码", "配对", "tailscale", "mobile", "android", "phone", "pair"],
 	shortcuts: ["快捷键", "按键", "热键", "keybind", "hotkey", "shortcut"],
 	appearance: ["外观", "主题", "深色", "浅色", "字体", "theme", "appearance", "dark"],
 	terminal: ["终端", "配色", "字体", "光标", "terminal", "console", "font", "shell"],
 	proxy: ["代理", "网络", "proxy", "http proxy", "网络代理"],
 	connections: ["连接", "远程", "ssh", "远程连接", "主机", "connections", "remote", "host", "wsl"],
-	web: ["局域网", "web 服务", "远程", "手机访问", "lan", "webserver"],
+	web: ["局域网", "web 服务", "远程", "lan", "webserver"],
 	editors: ["外部编辑器", "vscode", "编辑器", "editor", "ide"],
 	git: ["git", "版本控制", "提交", "commit", "分支", "branch"],
 	dev: ["开发者", "调试", "dev", "developer", "debug"],

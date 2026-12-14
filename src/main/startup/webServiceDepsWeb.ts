@@ -1,6 +1,4 @@
 import { app } from "electron";
-import { join } from "node:path";
-import { MobilePairing } from "../web/MobilePairing";
 import { MobileArchives } from "../web/MobileArchives";
 import { isLocalProject } from "../../shared/projectLocation";
 import { agentEventTags } from "../../shared/ipc";
@@ -96,7 +94,6 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			return (settings.acpTools ?? []).filter((tool) => tool.enabled).map((tool) => ({ id: tool.id, name: tool.name }));
 		},
 		// 宿主版本号：/api/state 的 version 投影，Web 端侧栏底栏展示。
-		mobilePairing: new MobilePairing(join(app.getPath("userData"), "mobile-devices.json")),
 		mobileArchives: new MobileArchives(ctx),
 		getAgentStore: ctx.getAgentProfileStore,
 		getAppVersion: () => app.getVersion(),

@@ -46,6 +46,7 @@ import type { AgentChannelEventSource, PiEvent } from "./WebEventStream";
 export type WebAcpToolInfo = { id: string; name: string };
 
 export type WebServiceDependencies = {
+	mobileHost?: import("./MobileHost").MobileHost;
 	mobilePairing?: import("./MobilePairing").MobilePairing;
 	mobileArchives?: import("./MobileArchives").MobileArchives;
 	getAgentStore?: () => Pick<import("../agents/AgentProfileStore").AgentProfileStore, "create" | "update" | "delete" | "revision"> | null;

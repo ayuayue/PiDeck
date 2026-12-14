@@ -133,7 +133,7 @@ export function buildTailscaleChildEnv(baseEnv: NodeJS.ProcessEnv): NodeJS.Proce
 }
 
 /** 默认命令执行器：execFile 走数组参数；Windows 下 tailscale CLI 需要接收 UAC 提权标记的变体不存在，普通 exec 即可。 */
-function defaultCommandFn(binary: string): TailscaleCommandFn {
+export function defaultCommandFn(binary: string): TailscaleCommandFn {
 	return (args, options) =>
 		execFileAsync(binary, args, {
 			windowsHide: true,

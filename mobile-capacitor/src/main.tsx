@@ -22,7 +22,7 @@ function afterPaint(): Promise<void> {
 function PairingPage({ initialOrigin, onPaired }: PairingProps) {
   const [origin, setOrigin] = useState(initialOrigin ?? "");
   const [code, setCode] = useState("");
-  const [deviceName, setDeviceName] = useState(() => t("mobile.pairing.device", { platform: Capacitor.getPlatform() === "ios" ? "iOS" : "Android" }));
+  const [deviceName] = useState(() => t("mobile.pairing.device", { platform: Capacitor.getPlatform() === "ios" ? "iOS" : "Android" }));
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [cameraBlocked, setCameraBlocked] = useState(false);
@@ -41,7 +41,7 @@ function PairingPage({ initialOrigin, onPaired }: PairingProps) {
     setBusy(true);
     setError(null);
     try {
-      await pairDesktop(targetOrigin, invitation, deviceName.trim() || "PiDeck Mobile");
+      await pairDesktop(targetOrigin, invitation, deviceName);
       onPaired();
     } catch (reason) {
       setError(t(reason instanceof Error && reason.message === "Mobile exchange 401" ? "mobile.pairing.rejected" : "mobile.pairing.unreachable"));
@@ -51,7 +51,7 @@ function PairingPage({ initialOrigin, onPaired }: PairingProps) {
   }
 
   // A scan only fills the candidate address and code. Nothing is sent to the desktop until
-  // the user reviews them and presses Pair device, so a wrong QR cannot reach an unconfirmed host.
+  // the user reviews the address and presses Pair device, so a wrong QR cannot reach an unconfirmed host.
   async function scan() {
     if (scanning) return;
     const controller = new AbortController();
@@ -93,14 +93,12 @@ function PairingPage({ initialOrigin, onPaired }: PairingProps) {
           <h1 className="text-xl font-semibold">{t("mobile.pairing.title")}</h1>
         </div>
         <p className="mt-2 text-sm text-muted-foreground">{t("mobile.pairing.hint")}</p>
-        <label className="mt-4 block text-sm font-medium" htmlFor="server-origin">{t("mobile.pairing.address")}</label>
-        <input id="server-origin" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} required placeholder="https://desktop.example" className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2" value={origin} onChange={(event) => setOrigin(event.target.value)} disabled={busy} />
-        <label className="mt-5 block text-sm font-medium" htmlFor="device-name">{t("mobile.pairing.name")}</label>
-        <input id="device-name" className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2" value={deviceName} onChange={(event) => setDeviceName(event.target.value)} disabled={busy} />
-        <label className="mt-4 block text-sm font-medium" htmlFor="pair-code">{t("mobile.pairing.code")}</label>
-        <input id="pair-code" inputMode="numeric" autoComplete="one-time-code" maxLength={8} pattern="[0-9]{8}" className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2 tracking-[0.35em]" value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 8))} disabled={busy} />
+        {code.length === 8 ? <>
+          <label className="mt-5 block text-sm font-medium" htmlFor="server-origin">{t("mobile.pairing.address")}</label>
+          <output id="server-origin" className="mt-1 block w-full break-all rounded-md border border-input bg-muted px-3 py-2" aria-label={t("mobile.pairing.address")}>{origin}</output>
+        </> : null}
         <div className="mt-5 flex gap-3">
-          <button type="button" className="flex-1 rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || scanning || code.length !== 8 || !origin.trim()} onClick={() => void pair(code, origin)}>{t("mobile.pairing.pair")}</button>
+          {code.length === 8 ? <button type="button" className="flex-1 rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:opacity-50" disabled={busy || scanning} onClick={() => void pair(code, origin)}>{t("mobile.pairing.pair")}</button> : null}
           <button type="button" className="flex-1 rounded-md border border-input px-4 py-2 disabled:opacity-50" disabled={busy || scanning} onClick={() => void scan()}>{t("mobile.pairing.scan")}</button>
         </div>
         {notice ? <p className="mt-4 text-sm text-muted-foreground">{notice}</p> : null}

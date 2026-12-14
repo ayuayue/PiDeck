@@ -185,24 +185,14 @@ export class WebServiceManager {
 		await this.start(host, port, requiresAuth, { token: settings.webServiceToken, generatedAt: settings.webServiceTokenGeneratedAt, expiresIn: settings.webServiceTokenExpiresIn });
 	}
 
-	/** 令牌状态机已迁到 WebTokenAuth；以下薄包装保留原调用面（IPC / 生命周期）。 */
-	private applyTokenPolicy(policy: WebTokenPolicy): boolean {
-		return this.tokenAuth.applyPolicy(policy);
-	}
-
 	/** 运行中热应用令牌策略并广播（applySettings 保存路径用，不重启服务）；广播由 WebTokenAuth 的 onChange 统一触发。 */
 	private refreshTokenRuntime(policy: WebTokenPolicy) {
-		this.applyTokenPolicy(policy);
+		this.tokenAuth.applyPolicy(policy);
 	}
 
 	/** 设置页手动修改令牌 / 过期策略（web:set-token IPC）：立即热生效 + 持久化，不重启服务。 */
 	setTokenPolicy(input: { token?: string; expiresIn?: number }): void {
 		this.tokenAuth.setPolicy(input);
-	}
-
-	/** expiresIn > 0 时的绝对过期时刻；0/未设置 → null（永不过期）。 */
-	private computeTokenExpiresAt(): number | null {
-		return this.tokenAuth.expiresAt();
 	}
 
 	/** 轮换访问令牌（设置页「重新生成令牌」）：立即换新并广播状态。 */
@@ -222,8 +212,14 @@ export class WebServiceManager {
 	}
 
 	async manageMobile(input: import("../../shared/types/mobilePairing").MobileAction) {
+		if (this.deps.mobileHost) return this.deps.mobileHost.manage(input);
 		if (!this.deps.mobilePairing) throw new Error("Mobile service unavailable");
 		return this.deps.mobilePairing.manage(input, this.current);
+	}
+
+	async startMobileListener() {
+		await this.start("127.0.0.1", 0, true);
+		return this.getStatus().port;
 	}
 
 	async stop() {
@@ -342,19 +338,23 @@ export class WebServiceManager {
 		});
 		this.server = server;
 		// 令牌持久化固定：有持久值沿用（重启不换新，远程设备链接不失效）；缺省则生成并回写设置。
-		this.applyTokenPolicy(tokenPolicy);
+		this.tokenAuth.applyPolicy(tokenPolicy);
 		this.requiresAuth = requiresAuth;
 		this.current = {
 			host,
 			port: this.getPort(server, port),
 			token: this.tokenAuth.token,
 			requiresAuth: this.requiresAuth,
-			tokenExpiresAt: this.computeTokenExpiresAt(),
+			tokenExpiresAt: this.tokenAuth.expiresAt(),
 		};
 	}
 
 	private async handleRequest(request: IncomingMessage, response: ServerResponse, host: string, port: number, server: Server) {
 		const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+		if (this.deps.mobilePairing && !url.pathname.startsWith("/api/")) {
+			this.sendError(response, 404, "webError.apiNotFound", "API not found");
+			return;
+		}
 		if (handleMobileWebGate(request, response, url)) return;
 		if (request.method === "OPTIONS") {
 			this.sendNoContent(response);
