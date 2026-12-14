@@ -14,7 +14,8 @@ import type { AppLogger } from "../../logging/AppLogger";
 import type { RemoteAccessState, RemoteAccessChannelId, CloudflareTunnelState, TailscaleAccessState, EasyTierAccessState } from "../../../shared/types/remoteAccess";
 import type { WebServiceStatusInfo } from "../../../shared/types/settings";
 import { CloudflaredTunnelProcess, detectCloudflaredBinary, type CloudflaredTunnelOptions } from "./cloudflaredTunnel";
-import { TailscaleAccessReader, buildTailscaleServeUrl, detectTailscaleBinary } from "./tailscaleAccess";
+import { TailscaleAccessReader, detectTailscaleBinary } from "./tailscaleAccess";
+import { TailscaleServeSession } from "./TailscaleServeSession";
 import { EasyTierAccessReader, detectEasyTierBinary, detectEasyTierCore, normalizeEasyTierIpv4 } from "./easytierAccess";
 import { EasyTierServiceHost, buildEasyTierToml, isEasyTierConfigReady, type EasyTierManagedConfig, type EasyTierServiceInfo } from "./easytierService";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -63,9 +64,7 @@ export class RemoteAccessManager {
 
 	// ── tailscale 渠道 ──
 	private tailscale: TailscaleAccessState = { installed: false, binaryPath: "", loggedIn: false, backendState: "", ip: "", dnsName: "", serveActive: false, serveUrl: "", error: "" };
-	private reader: TailscaleAccessReader | null = null;
-	/** 用户/启动探测认定的 serve 意图（Web 服务换端口后据此重指）。 */
-	private serveDesired = false;
+	private readonly serve: TailscaleServeSession;
 
 	// ── easytier 渠道（托管或只读，取决于是否配置了网络名/密钥）──
 	private easytier: EasyTierAccessState = {
@@ -94,9 +93,14 @@ export class RemoteAccessManager {
 		this.push = deps.pushState;
 		// 生产用真实实现；测试可注入 stub。可选参数必须在此处兑付，避免每个调用点判空。
 		this.tunnelFactory = deps.tunnelFactory ?? ((d) => new CloudflaredTunnelProcess(d));
-		this.readerFactory = deps.readerFactory ?? ((d) => new TailscaleAccessReader(d));
+		const readerFactory = deps.readerFactory ?? ((options) => new TailscaleAccessReader(options));
+		this.serve = new TailscaleServeSession(this.tailscale, this.logger, this.getWebServiceStatus, () => {
+			const binary = (deps.detectTailscale ?? detectTailscaleBinary)();
+			this.tailscale.binaryPath = binary;
+			this.tailscale.installed = Boolean(binary);
+			return binary ? readerFactory({ logger: this.logger, binary }) : null;
+		});
 		this.detectCloudflared = deps.detectCloudflared ?? detectCloudflaredBinary;
-		this.detectTailscale = deps.detectTailscale ?? detectTailscaleBinary;
 		this.detectEasyTier = deps.detectEasyTier ?? detectEasyTierBinary;
 		this.easytierReaderFactory = deps.easytierReaderFactory ?? ((d) => new EasyTierAccessReader(d));
 		this.getTunnelOptions = deps.getTunnelOptions ?? (() => ({}));
@@ -108,10 +112,8 @@ export class RemoteAccessManager {
 	}
 
 	private readonly tunnelFactory: (deps: { logger: AppLogger; onEnded: (error: string) => void }) => CloudflaredTunnelProcess;
-	private readonly readerFactory: (deps: { logger: AppLogger; binary?: string }) => TailscaleAccessReader;
 	private readonly easytierReaderFactory: (deps: { logger: AppLogger; binary?: string; manualIp?: string }) => EasyTierAccessReader;
 	private readonly detectCloudflared: () => string;
-	private readonly detectTailscale: () => string;
 	private readonly detectEasyTier: (preferredPath?: string) => string | Promise<string>;
 	private readonly getTunnelOptions: () => CloudflaredTunnelOptions;
 	private readonly getEasyTierManualIp: () => string;
@@ -148,35 +150,7 @@ export class RemoteAccessManager {
 		this.cloudflare.binaryPath = binaryPath;
 		this.cloudflare.binaryAvailable = Boolean(binaryPath);
 
-		// tailscale：二进制定位 + status/serve 探测（探测失败只落 error 字段）
-		const tailscalePath = this.detectTailscale();
-		this.tailscale.binaryPath = tailscalePath;
-		this.tailscale.installed = Boolean(tailscalePath);
-		if (tailscalePath) {
-			this.reader = this.readerFactory({ logger: this.logger, binary: tailscalePath });
-			const status = await this.reader.probeStatus();
-			this.tailscale.loggedIn = status.loggedIn;
-			this.tailscale.backendState = status.backendState;
-			this.tailscale.ip = status.ip;
-			this.tailscale.dnsName = status.dnsName;
-			this.tailscale.error = status.error;
-			const web = this.getWebServiceStatus();
-			if (web.running && status.loggedIn) {
-				const serveActive = await this.reader.probeServe(web.port);
-				this.tailscale.serveActive = serveActive;
-				this.tailscale.serveUrl = serveActive ? buildTailscaleServeUrl(status.dnsName) : "";
-				// 认领既有 serve（上次会话留下的 tailscaled 配置），让换端口/重启能被正确管理
-				if (serveActive) this.serveDesired = true;
-			}
-		} else {
-			this.reader = null;
-			this.tailscale.loggedIn = false;
-			this.tailscale.ip = "";
-			this.tailscale.dnsName = "";
-			this.tailscale.serveActive = false;
-			this.tailscale.serveUrl = "";
-			this.tailscale.error = "";
-		}
+		await this.serve.run("refresh");
 		await this.refreshEasyTier();
 		this.emit();
 		return this.getState();
@@ -238,14 +212,18 @@ export class RemoteAccessManager {
 	async start(channel: RemoteAccessChannelId, override?: EasyTierManagedConfig | null): Promise<RemoteAccessState> {
 		if (channel === "cloudflare") return this.startCloudflare();
 		if (channel === "easytier") return this.startEasyTier(override);
-		return this.startTailscaleServe();
+		await this.serve.run("start");
+		this.emit();
+		return this.getState();
 	}
 
 	/** 停用指定渠道；幂等。 */
 	async stop(channel: RemoteAccessChannelId): Promise<RemoteAccessState> {
 		if (channel === "cloudflare") return this.stopCloudflare();
 		if (channel === "easytier") return this.stopEasyTier();
-		return this.stopTailscaleServe();
+		await this.serve.run("stop");
+		this.emit();
+		return this.getState();
 	}
 
 	/** 托管配置的 TOML 文本；未配置或路径未就绪时返回空串（Web 下载路由据此 404）。 */
@@ -395,60 +373,6 @@ export class RemoteAccessManager {
 		this.emit();
 	}
 
-	private async startTailscaleServe(): Promise<RemoteAccessState> {
-		const web = this.getWebServiceStatus();
-		if (!web.running) {
-			this.tailscale.error = "请先在上方开启 Web 服务";
-			this.emit();
-			return this.getState();
-		}
-		if (!this.reader) {
-			this.tailscale.error = "未找到 tailscale，请按操作指南安装后重新检测";
-			this.emit();
-			return this.getState();
-		}
-		if (!this.tailscale.loggedIn) {
-			this.tailscale.error = this.tailscale.installed ? "tailscale 尚未登录，请先在系统客户端登录" : "未找到 tailscale，请按操作指南安装后重新检测";
-			this.emit();
-			return this.getState();
-		}
-		try {
-			await this.reader.startServe(web.port);
-			this.serveDesired = true;
-			this.tailscale.serveActive = true;
-			this.tailscale.serveUrl = buildTailscaleServeUrl(this.tailscale.dnsName);
-			this.tailscale.error = "";
-			this.logger.info("web-remote", "tailscale serve enabled", { port: web.port, serveUrl: this.tailscale.serveUrl });
-		} catch (error) {
-			this.tailscale.serveActive = false;
-			this.tailscale.serveUrl = "";
-			this.tailscale.error = error instanceof Error ? error.message : String(error);
-			this.logger.warn("web-remote", "tailscale serve enable failed", { error: this.tailscale.error });
-		}
-		this.emit();
-		return this.getState();
-	}
-
-	private async stopTailscaleServe(): Promise<RemoteAccessState> {
-		this.serveDesired = false;
-		if (this.reader) {
-			try {
-				await this.reader.stopServe();
-				this.tailscale.serveActive = false;
-				this.tailscale.serveUrl = "";
-				this.tailscale.error = "";
-			} catch (error) {
-				this.tailscale.error = error instanceof Error ? error.message : String(error);
-				this.logger.warn("web-remote", "tailscale serve disable failed", { error: this.tailscale.error });
-			}
-		} else {
-			this.tailscale.serveActive = false;
-			this.tailscale.serveUrl = "";
-		}
-		this.emit();
-		return this.getState();
-	}
-
 	/**
 	 * Web 服务启停/重启后的收敛入口（装配层在 applySettings/restart/stop 后调用）：
 	 * - Web 服务停了：渠道全部收口（隧道杀掉；serve 摘掉，避免线上挂 502 入口）。
@@ -458,14 +382,10 @@ export class RemoteAccessManager {
 		if (this.disposed) return;
 		// 设置保存后（含 EasyTier 手动 IP 变更）顺带刷新只读渠道，UI 无需再点一次「重新检测」。
 		await this.refreshEasyTier();
+		await this.serve.run("sync");
 		const web = this.getWebServiceStatus();
 		if (!web.running) {
 			if (this.cloudflareDesired || this.cloudflare.running || this.cloudflare.starting) await this.stopCloudflare();
-			if (this.serveDesired) {
-				// 保留 desired：用户重新打开 Web 服务时自动恢复 serve
-				await this.stopTailscaleServeQuiet();
-				this.serveDesired = true;
-			}
 			this.emit();
 			return;
 		}
@@ -473,55 +393,15 @@ export class RemoteAccessManager {
 			// Web 服务重启后自动恢复隧道（域名会变，UI 会拿到新地址）
 			void this.startCloudflare();
 		}
-		if (this.serveDesired && this.tailscale.loggedIn && this.reader) {
-			const serveActive = await this.reader.probeServe(web.port);
-			if (!serveActive) {
-				// 端口变化或 serve 丢失：重指到当前端口
-				try {
-					await this.reader.startServe(web.port);
-					this.tailscale.serveActive = true;
-					this.tailscale.serveUrl = buildTailscaleServeUrl(this.tailscale.dnsName);
-				} catch (error) {
-					this.tailscale.serveActive = false;
-					this.tailscale.serveUrl = "";
-					this.tailscale.error = error instanceof Error ? error.message : String(error);
-				}
-			} else {
-				this.tailscale.serveActive = true;
-				this.tailscale.serveUrl = buildTailscaleServeUrl(this.tailscale.dnsName);
-			}
-		}
 		this.emit();
 	}
 
-	/** 停 serve 但保留 desired 标记（Web 服务临时关闭场景）。 */
-	private async stopTailscaleServeQuiet(): Promise<void> {
-		if (this.reader) {
-			try {
-				await this.reader.stopServe();
-			} catch (error) {
-				this.tailscale.error = error instanceof Error ? error.message : String(error);
-			}
-		}
-		this.tailscale.serveActive = false;
-		this.tailscale.serveUrl = "";
-	}
-
-	/** 应用退出收口：杀隧道子进程；serve 按需摘除（desired 时才动，避免误关用户自建的 serve）。 */
 	async dispose(): Promise<void> {
 		this.disposed = true;
 		this.cloudflareDesired = false;
 		this.cloudflareStopRequested = true;
 		const tunnel = this.tunnel;
 		this.tunnel = null;
-		if (tunnel) await tunnel.stop();
-		if (this.serveDesired && this.reader) {
-			try {
-				await this.reader.stopServe();
-			} catch (error) {
-				// 退出路径尽力而为，失败只记日志不阻断退出
-				this.logger.warn("web-remote", "tailscale serve stop failed on dispose", { error: error instanceof Error ? error.message : String(error) });
-			}
-		}
+		await Promise.all([this.serve.run("dispose"), tunnel?.stop()]);
 	}
 }
