@@ -138,22 +138,22 @@ test("window budget rejects three broken implementations", () => {
 	const makeMessage = (id, role) => ({ id, role, text: "x", meta: { entryId: id } });
 	const consecutiveUsers = Array.from({ length: 5 }, (_, i) => makeMessage("e" + i, "user"));
 	const turnMessages = Array.from({ length: 512 }, (_, i) => [makeMessage("e" + i * 2, "user"), makeMessage("e" + (i * 2 + 1), "assistant")]).flat();
-	const all = turnMessages;
+	const all = Array.from({ length: 1024 }, (_, i) => makeMessage("e" + i, i === 0 ? "user" : "assistant"));
 	const cursor = { total: 1024, nextBefore: null };
 	const fragment = [{ ...consecutiveUsers[0], role: "assistant" }, ...consecutiveUsers.slice(1, 5)];
 	const located = boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e3");
 	assert.equal(located.messages[0].id, "e1");
 	assert.equal(located.page.nextBeforeEntryId, "e1");
 	assert.equal(boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e0").messages[0].id, "e0");
-	const previous = all.slice(256, 292);
+	const previous = all.slice(256, 768);
 	for (const direction of ["older", "newer"]) {
 		const older = direction === "older";
 		const overlap = boundHistoryWindow(turnMessages, cursor, direction, undefined, true);
 		assert.equal(overlap.messages.length, 18);
 		assert.equal(older ? overlap.page.nextAfterEntryId : overlap.page.nextBeforeEntryId, older ? "e17" : "e1006");
 		const incoming = boundHistoryWindow(older ? all.slice(0, 768) : all.slice(256), cursor, older ? "newer" : "older", undefined, true);
-		assert.equal(incoming.messages.length, 18);
-		assert.equal(older ? incoming.page.nextBeforeEntryId : incoming.page.nextAfterEntryId, older ? "e750" : "e273");
+		assert.equal(incoming.messages.length, HISTORY_WINDOW_MESSAGE_LIMIT / 2);
+		assert.equal(older ? incoming.page.nextBeforeEntryId : incoming.page.nextAfterEntryId, older ? "e512" : "e511");
 	}
 	const pinned = boundHistoryWindow(all, cursor, "newer", previous[0].meta.entryId);
 	assert.equal(pinned.messages[0], previous[0]);
