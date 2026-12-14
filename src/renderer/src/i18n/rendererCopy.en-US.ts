@@ -3987,6 +3987,11 @@ export const enUS: Record<TranslationKey, string> = {
 	// Plugin development (third tab of the extensions page): guide/demo land in ~/.pi/agent/extensions
 	"config.extensionStoreSearchPlaceholder": "Search pi.dev packages…",
 	"config.extensionStoreLoadError": "Failed to load the extension store. Check your network.",
+	"config.extensionStoreNpm": "pi.dev is unavailable. Results from npm may be incomplete.",
+	"config.extensionStoreStale": "Could not refresh the catalog. Showing cached results.",
+	"config.extensionStoreVerifyHint": "If Cloudflare asks for verification, follow the prompts and close the window to retry.",
+	"config.extensionStoreVerify": "Verify pi.dev manually",
+	"config.extensionStoreVerifyError": "Could not open the pi.dev verification window. Try again later.",
 	"config.extensionStoreInstalled": "Installed {name}",
 	"config.extensionStoreInstallError": "Failed to install {name}. Try again later.",
 	"config.extensionStoreNoResults": "No matching packages",

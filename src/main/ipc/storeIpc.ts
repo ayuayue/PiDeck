@@ -17,12 +17,14 @@ import type { XuePromptDbStore } from "../prompts/XuePromptDbStore";
 import type { ExtensionManager } from "../extensions/ExtensionManager";
 import type { ProjectResourceManager } from "../projects/ProjectResourceManager";
 import type { ConfigManager } from "../config/ConfigManager";
-import { getPiPackageCatalog } from "../extensions/piPackageCatalog";
+import type { createPiCatalogSession } from "../extensions/piCatalogSession";
+import { registerPiCatalogIpc } from "./piCatalogIpc";
 import type { PiResourceManagerPool } from "../config/PiResourceManagerPool";
 import { readPiResourceOptions, requireLocalPiResourceTarget } from "../config/piResourceTarget";
 import { resolvePiResourceWriteManager } from "../config/piResourceWriteRouting";
 
 export type StoreIpcDeps = {
+	catalogSession: ReturnType<typeof createPiCatalogSession>;
 	promptManager: PromptManager;
 	skillManager: SkillManager;
 	xuePromptManager: XuePromptManager;
@@ -52,7 +54,7 @@ export type StoreIpcDeps = {
 	mainCopy: (key: string, params?: Record<string, string | number>) => string;
 };
 
-export function registerStoreIpc({ promptManager, skillManager, xuePromptManager, xuePromptDbStore, extensionManager, projectResourceManager, piResourcePool, configManager, projectTrustPath, netFetch, resolveInstallProxyEnv, sendSkillHubInstallProgress, appLogger, mainCopy }: StoreIpcDeps): void {
+export function registerStoreIpc({ catalogSession, promptManager, skillManager, xuePromptManager, xuePromptDbStore, extensionManager, projectResourceManager, piResourcePool, configManager, projectTrustPath, netFetch, resolveInstallProxyEnv, sendSkillHubInstallProgress, appLogger, mainCopy }: StoreIpcDeps): void {
 	// 商店网络请求统一走注入实现（Electron net.fetch，遵循桌面/系统代理规则）。
 	// 惰性取全局 fetch：测试沙箱没有 fetch 全局，注册阶段直接引用会 ReferenceError。
 	const fetchImpl = netFetch ?? ((url: string, init?: RequestInit) => globalThis.fetch(url, init));
@@ -654,20 +656,5 @@ export function registerStoreIpc({ promptManager, skillManager, xuePromptManager
 		void appLogger.info("extension", "Extension update-one command completed", { source, updated: result.updated, bytes: result.output.length });
 		return result;
 	});
-	// 扩展商店：pi.dev 目录页无公开 JSON API，主进程抓 SSR HTML 解析 + 缓存后返回。
-	// 渲染层只消费结构化结果，不感知 HTML 解析细节；失败时保留旧缓存或报用户可读错误。
-	// fetchImpl 必须显式传入：不传就回退模块内的全局 fetch（undici，不读代理），
-	// 代理环境下商店目录会直接挂到超时。
-	ipcMain.handle(ipcChannels.extensionsCatalog, async (_event, query: import("../../shared/types").PiPackageCatalogQuery) => {
-		try {
-			return await getPiPackageCatalog({ ...(query ?? {}), fetchImpl });
-		} catch (err) {
-			const message = err instanceof Error ? err.message : String(err);
-			void appLogger.warn("extension-store", "Catalog fetch failed", {
-				query: { page: query?.page, query: query?.query, type: query?.type, sort: query?.sort },
-				error: message,
-			});
-			throw new Error(mainCopy("store.packageCatalogFailed"));
-		}
-	});
+	registerPiCatalogIpc({ catalogSession, fetchImpl, appLogger, mainCopy });
 }

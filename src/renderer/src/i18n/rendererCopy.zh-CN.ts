@@ -3967,6 +3967,11 @@ export const zhCN = {
 	// 插件开发（扩展页第三个 tab）：指南/demo 落盘到 ~/.pi/agent/extensions
 	"config.extensionStoreSearchPlaceholder": "搜索 pi.dev 扩展包…",
 	"config.extensionStoreLoadError": "加载扩展商店失败，请检查网络后重试",
+	"config.extensionStoreNpm": "pi.dev 暂时不可用，当前显示 npm 结果，部分扩展可能未列出。",
+	"config.extensionStoreStale": "暂时无法更新目录，当前显示上次缓存的结果。",
+	"config.extensionStoreVerifyHint": "如果遇到 Cloudflare 验证，请按提示完成后关闭窗口，商店会自动重试。",
+	"config.extensionStoreVerify": "手动验证 pi.dev",
+	"config.extensionStoreVerifyError": "无法打开 pi.dev 验证窗口，请稍后重试。",
 	"config.extensionStoreInstalled": "已安装 {name}",
 	"config.extensionStoreInstallError": "安装 {name} 失败，请稍后重试",
 	"config.extensionStoreNoResults": "没有匹配的扩展包",

@@ -27,6 +27,14 @@ export type CatalogFetcher = (url: string, init: { signal: AbortSignal; headers:
 /** 按查询参数缓存：同参数 10 分钟内不重复请求官网。 */
 const cache = new Map<string, { atMs: number; catalog: PiPackageCatalog }>();
 
+let cacheGeneration = 0;
+
+/** 关闭验证窗口后，所有查询都应重新尝试官网，保留旧结果供断网回退。 */
+export function invalidatePiPackageCatalogCache(): void {
+	cacheGeneration++;
+	for (const entry of cache.values()) entry.atMs = -Infinity;
+}
+
 /** 测试钩子：清空内存缓存。 */
 export function resetPiPackageCatalogCache(): void {
 	cache.clear();
@@ -175,6 +183,7 @@ function buildCatalog(items: PiPackageCatalogItem[], query: PiPackageCatalogQuer
 	const total = meta.total ?? items.length;
 	const lastPage = Math.max(1, query.page ?? 1, meta.lastPage, pageSize > 0 && total > 0 ? Math.ceil(total / pageSize) : 1);
 	return {
+		source: "pi.dev",
 		generatedAt,
 		fromCache,
 		items,
@@ -207,9 +216,7 @@ async function fetchPiDevCatalog(query: PiPackageCatalogQuery, fetchImpl: Catalo
 export async function getPiPackageCatalog(
 	args: PiPackageCatalogQuery & {
 		/**
-		 * 网络实现**必填**：缺省回退全局 fetch 会让目录页在代理环境下挂到超时
-		 * （Node undici 既不读系统代理也不读 Chromium session 代理）。调用方注入
-		 * Electron net.fetch，测试注入替身。
+		 * 调用方按来源注入 Electron 会话或 net.fetch，避免全局 fetch 忽略桌面代理。
 		 */
 		fetchImpl: CatalogFetcher;
 		now?: () => number;
@@ -225,6 +232,7 @@ export async function getPiPackageCatalog(
 		return { ...hit.catalog, fromCache: true };
 	}
 
+	const generation = cacheGeneration;
 	let catalog: PiPackageCatalog;
 	try {
 		catalog = await fetchPiDevCatalog(query, fetchImpl, now);
@@ -232,10 +240,10 @@ export async function getPiPackageCatalog(
 		try {
 			catalog = await fetchNpmPackageCatalog(query, fetchImpl, AbortSignal.timeout(FETCH_TIMEOUT_MS), now);
 		} catch (fallbackError) {
-			if (hit) return { ...hit.catalog, fromCache: true };
+			if (hit) return { ...hit.catalog, fromCache: true, stale: true };
 			throw new Error(`pi.dev: ${String(primaryError)}; npm: ${String(fallbackError)}`);
 		}
 	}
-	cache.set(key, { atMs: now(), catalog });
+	if (generation === cacheGeneration) cache.set(key, { atMs: now(), catalog });
 	return catalog;
 }

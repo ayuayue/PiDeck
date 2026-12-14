@@ -69,6 +69,8 @@ export function ExtensionStoreTab(props: {
 	const [page, setPage] = useState(1);
 	const [catalog, setCatalog] = useState<PiPackageCatalog | null>(null);
 	const [loading, setLoading] = useState(false);
+	const [verifying, setVerifying] = useState(false);
+	const requestedQuery = useRef<PiPackageCatalogQuery>({});
 	const [error, setError] = useState<string | null>(null);
 	const [installing, setInstalling] = useState<string | null>(null);
 	// 请求竞态防护：只采纳最后一次发起的请求结果（切页/改筛选时旧响应丢弃）
@@ -82,14 +84,12 @@ export function ExtensionStoreTab(props: {
 	const load = useCallback(
 		async (opts: { page?: number; refresh?: boolean } = {}) => {
 			const seq = ++requestSeq.current;
+			requestedQuery.current = { page: opts.page ?? page, query: appliedQuery.trim(), type, sort };
 			setLoading(true);
 			setError(null);
 			try {
 				const data = await api.extensions.catalog({
-					page: opts.page ?? page,
-					query: appliedQuery.trim(),
-					type,
-					sort,
+					...requestedQuery.current,
 					...(opts.refresh ? { refresh: true } : {}),
 				});
 				if (seq !== requestSeq.current) return; // 已被更新的请求覆盖
@@ -98,6 +98,7 @@ export function ExtensionStoreTab(props: {
 			} catch (err) {
 				if (seq !== requestSeq.current) return;
 				console.error("[ExtensionStore] Catalog failed", err);
+				setCatalog(null);
 				setError(t("config.extensionStoreLoadError"));
 			} finally {
 				if (seq === requestSeq.current) setLoading(false);
@@ -152,6 +153,21 @@ export function ExtensionStoreTab(props: {
 		showNotice(t("app.codeCopied"), 1200);
 	};
 
+	const verifyCatalog = async () => {
+		const seq = requestSeq.current;
+		setVerifying(true);
+		try {
+			const closed = await api.extensions.verifyCatalog(requestedQuery.current);
+			if (!closed) showNotice(t("config.extensionStoreVerifyError"), 4500, "error");
+			else if (seq === requestSeq.current) await load({ page: requestedQuery.current.page, refresh: true });
+		} catch {
+			showNotice(t("config.extensionStoreVerifyError"), 4500, "error");
+		} finally {
+			setVerifying(false);
+		}
+	};
+
+	const fallback = catalog?.stale ? t("config.extensionStoreStale") : catalog?.source === "npm" ? t("config.extensionStoreNpm") : null;
 	const total = catalog?.total ?? 0;
 	const lastPage = catalog?.lastPage ?? 1;
 
@@ -196,7 +212,17 @@ export function ExtensionStoreTab(props: {
 				</Select>
 			</div>
 
-			{error && <div className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
+			{(error || fallback) && (
+				<div className="flex items-center justify-between gap-3 rounded-sm border px-3 py-2 text-control">
+					<div role="status">
+						<div className={error ? "text-danger" : "text-text-secondary"}>{error ?? fallback}</div>
+						<div className="text-text-tertiary">{t("config.extensionStoreVerifyHint")}</div>
+					</div>
+					<Button variant="outline" size="sm" disabled={verifying || loading} onClick={verifyCatalog}>
+						{t("config.extensionStoreVerify")}
+					</Button>
+				</div>
+			)}
 
 			{loading && !catalog && <div className="py-12 text-center text-control text-text-tertiary">{t("config.promptStoreSearching")}</div>}
 

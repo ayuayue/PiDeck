@@ -613,6 +613,7 @@ export const ipcChannels = {
 	extensionsUpdate: "extensions:update",
 	extensionsUpdateOne: "extensions:update-one",
 	extensionsCatalog: "extensions:catalog",
+	extensionsVerifyCatalog: "extensions:verify-catalog",
 	/** 内置扩展热更新：查询内置/覆盖层版本状态（不联网） */
 	extensionsBuiltInUpdateStatus: "extensions:builtin-update-status",
 	/** 内置扩展热更新：检查 AtomGit/GitHub 远端清单是否有更新（联网，逐文件 sha256 比对） */

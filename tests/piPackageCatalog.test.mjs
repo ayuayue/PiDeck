@@ -269,6 +269,8 @@ test("验证页后 npm 响应异常不缓存，已有缓存时保留旧结果", 
 	valid = false;
 	const stale = await mod.getPiPackageCatalog({ ...args, refresh: true });
 	assert.equal(stale.fromCache, true);
+	assert.equal(stale.stale, true);
+	assert.equal(stale.source, "npm");
 	assert.equal(stale.items[0].name, "pi-mcp");
 });
 

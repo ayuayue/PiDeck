@@ -28,12 +28,15 @@ export type PiPackageCatalogItem = {
 	searchText: string;
 	/** 可直接传给 pi install 的安装源，如 "npm:pi-web-access"。 */
 	installSource: string;
-	/** pi.dev 上的包详情页。 */
+	/** pi.dev 或 npm 上的包详情页。 */
 	pageUrl: string;
 };
 
 /** 商店某一页的完整响应。 */
 export type PiPackageCatalog = {
+	source: "pi.dev" | "npm";
+	/** 两个来源都不可用，当前展示上次的结果。 */
+	stale?: boolean;
 	/** 数据生成时间（epoch 毫秒）。 */
 	generatedAt: number;
 	/** 是否来自主进程内存缓存（true = 未发新请求）。 */

@@ -31,6 +31,7 @@ import type { ProjectResourceManager } from "../../projects/ProjectResourceManag
 import { toWslLinuxPath } from "../../wsl/WslPaths";
 import { createWslHelperSessionPool } from "../../wsl/WslHelperSession";
 import type { RemoteHostConnectionService } from "../../remote/RemoteHostConnectionService";
+import { createPiCatalogSession } from "../../extensions/piCatalogSession";
 import { registerStoreIpc } from "../../ipc/storeIpc";
 import { registerTerminalIpc } from "../../ipc/terminalIpc";
 import { registerCloudSyncIpc } from "../../ipc/cloudSyncIpc";
@@ -144,6 +145,7 @@ export function registerPlatformStack(ctx: PlatformStackContext): void {
 	} = ctx;
 
 	registerStoreIpc({
+		catalogSession: createPiCatalogSession(() => settingsStore.get(), ctx.getMainWindow),
 		promptManager,
 		skillManager,
 		xuePromptManager,

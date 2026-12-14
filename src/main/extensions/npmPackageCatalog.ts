@@ -67,5 +67,5 @@ export async function fetchNpmPackageCatalog(query: PiPackageCatalogQuery, fetch
 	// 浏览按 Registry 分页；有搜索词时只对本次候选中的真实命中分页。
 	const total = query.query ? matches.length : data.total;
 	const items = query.query ? matches.slice(offset, offset + PAGE_SIZE) : matches;
-	return { generatedAt: now(), fromCache: false, items, page, pageSize: PAGE_SIZE, total, lastPage: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
+	return { source: "npm", generatedAt: now(), fromCache: false, items, page, pageSize: PAGE_SIZE, total, lastPage: Math.max(1, Math.ceil(total / PAGE_SIZE)) };
 }

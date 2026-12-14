@@ -11,23 +11,22 @@ import { preloadSource } from "./helpers/preloadSources.mjs";
  */
 
 const ipcSource = readFileSync("src/shared/ipc.ts", "utf8");
-const storeIpc = readFileSync("src/main/ipc/storeIpc.ts", "utf8");
+const storeIpc = readFileSync("src/main/ipc/piCatalogIpc.ts", "utf8");
 const preload = preloadSource;
 
 test("extensionsCatalog 通道名定义为 extensions:catalog", () => {
 	assert.match(ipcSource, /extensionsCatalog: "extensions:catalog"/);
 });
 
-test("主进程 storeIpc 注册 extensionsCatalog handler 并转发到 getPiPackageCatalog", () => {
+test("主进程 piCatalogIpc 注册 extensionsCatalog handler 并转发到 getPiPackageCatalog", () => {
 	assert.match(storeIpc, /ipcChannels\.extensionsCatalog/);
 	assert.match(storeIpc, /getPiPackageCatalog/);
 	assert.match(storeIpc, /store\.packageCatalogFailed/);
 });
 
-test("目录页拉取必须注入 net.fetch：不传 fetchImpl 会回退全局 fetch（不读代理）", () => {
-	// getPiPackageCatalog 缺省 `args.fetchImpl ?? fetch`（=== 全局 fetch 走 undici），
-	// 代理环境下商店目录直接挂到超时。handler 必须把它已解析好的 fetchImpl 传下去。
-	assert.match(storeIpc, /getPiPackageCatalog\(\{ \.\.\.\(query \?\? \{\}\), fetchImpl \}\)/);
+test("目录页拉取注入区分官网会话和 npm 的网络实现", () => {
+	assert.match(storeIpc, /catalogSession\.fetch\(url, init\) : fetchImpl\(url, init\)/);
+	assert.match(storeIpc, /getPiPackageCatalog\(\{[^}]*fetchImpl: catalogFetch/);
 });
 
 test("preload 暴露 extensions.catalog（带类型查询参数）", () => {
@@ -54,6 +53,8 @@ test("共享类型同时从 shared/types 与 types.ts 出口", () => {
 test("渲染层 ExtensionStoreTab 使用 catalog 查询并复用 extensions.install", () => {
 	const tab = readFileSync("src/renderer/src/config/ExtensionStoreTab.tsx", "utf8");
 	assert.match(tab, /api\.extensions\.catalog/);
+	assert.match(tab, /api\.extensions\.verifyCatalog\(requestedQuery\.current\)/);
+	assert.match(tab, /load\(\{ page: requestedQuery\.current\.page, refresh: true \}\)/);
 	assert.match(tab, /api\.extensions\.install/);
 	assert.match(tab, /installSource/);
 	// 搜索触发改为显式提交（回车 / 搜索按钮）：appliedQuery 才是查询参数，
