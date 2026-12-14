@@ -17,6 +17,7 @@ import { ImageActionButtons } from "./imageActions";
 import { TimelineMarker } from "./TimelineMarker";
 import { RowText } from "./RowText";
 import { LiveDuration } from "./LiveDuration";
+import { SubagentProgress } from "./SubagentProgress";
 import { getToolKind, getToolKindLabel } from "./toolKind";
 import { getToolPhraseFromArgs } from "./timeline/toolPhrase";
 import { ToolResult, ToolResultOutput } from "../agents/tool-result";
@@ -259,6 +260,7 @@ export const ToolCard = memo(function ToolCard(props: {
 	};
 	const tone = subagentFailure ? "error" : status === "stopped" ? "ok" : getToolTone(props.message);
 	const subtitle = getToolSubtitle(props.message);
+	const subagentActivity = status === "running" && toolName === "subagent" ? props.message.meta?.subagentActivity : undefined;
 	const kindLabel = getToolKindLabel(toolName);
 	// write/edit/create/patch 工具：从参数直接取 diff 目标（写整文件新内容 /
 	// 编辑的 oldText→newText 变动区），展开区优先展示 diff 而不是原始结果文本。
@@ -404,6 +406,7 @@ export const ToolCard = memo(function ToolCard(props: {
 											)}
 										</span>
 									)}
+									{subagentActivity != null && <SubagentProgress activity={subagentActivity} />}
 									{expanded ? <ChevronDown size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" /> : <ChevronRight size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" />}
 									{!isSkillRead && kindLabel && <span className="tool-card-kind self-center">{kindLabel}</span>}
 									{statusBadge && <span className="inline-flex self-center">{statusBadge}</span>}
@@ -415,7 +418,7 @@ export const ToolCard = memo(function ToolCard(props: {
 										// 作用对象预览：裸等宽暗字，无底色——过程行每轮
 										// 都有命令/路径，成片的灰底 chip 会把时间线切成碎条（2026-10 去底）。
 										// 长命令/路径的完整内容在行 tooltip 里，文本只做扫读锚点。
-										<span className="min-w-0 flex-[0_1_auto] truncate font-mono text-chat-detail text-text-faint" title={phrase.object || subtitle}>
+										<span className={cn("min-w-0 flex-[0_1_auto] truncate font-mono text-chat-detail text-text-faint", subagentActivity != null && "flex-1")} title={phrase.object || subtitle}>
 											{phrase.object || subtitle}
 										</span>
 									) : null}

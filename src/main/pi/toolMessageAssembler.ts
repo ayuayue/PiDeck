@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ChatMessage, ImageContent } from "../../shared/types";
 import { extractPiToolTruncation } from "../../shared/formatToolDetail";
+import { parseSubagentActivity } from "../../shared/subagentActivity";
 import { hasPiToolCallBlock, normalizePiStopReason, type AgentMessageProjector } from "./AgentMessageProjector";
 import { chatUsageFromPiUsage } from "./messageUsage";
 import { asRecord, nonEmptyString } from "./agentUtils";
@@ -222,6 +223,8 @@ export class ToolMessageAssembler {
 		// pi 侧截断（bash/powershell >1 MiB）：存在时才写 meta.resultTruncation，
 		// 普通结果的 details 无 truncation 字段 → 不下发多余 meta。
 		const piTruncation = extractPiToolTruncation(result);
+		const progress = toolName === "subagent" && status === "running" ? asRecord(asRecord(result)?.details)?.progress : undefined;
+		const subagentActivity = Array.isArray(progress) ? parseSubagentActivity(progress[0]) : undefined;
 		const detailText = this.host.messageProjector.formatToolDetail(toolName, args, result, status);
 		// detailText 整体截断（拼接后可能超单段上限）并标记 truncated/fullLength；
 		// 完整结果文本缓存在 toolFullTextByMessageId（LRU），供「查看完整输出」按需读取。
@@ -348,6 +351,8 @@ export class ToolMessageAssembler {
 			// pi 0.99 起 bash/powershell 结果 >1 MiB 时 truncated/details.fullOutputPath 单独下发，
 			// 渲染层据此给出完整输出路径（不同于本文件上方的 truncated 展示层截断标记）。
 			...(piTruncation ? { resultTruncation: piTruncation } : {}),
+			// meta 以合并方式更新，空快照和终态也要覆盖上一帧的工具名。
+			...(toolName === "subagent" ? { subagentActivity } : {}),
 			detailText: detailDelivery.text,
 			...(detailDelivery.truncated ? { truncated: true, fullLength: detailDelivery.fullLength } : {}),
 			// originalContent 不再存储到消息中（full file 会使会话元数据体积过大）。

@@ -11,6 +11,7 @@ import { Button } from "../ui-shadcn/button";
 import { VirtualStack, VIRTUAL_STACK_MIN_ROWS } from "../ui-shadcn/virtual-stack";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui-shadcn/dialog";
 import { MarkdownStream } from "./MarkdownStream";
+import { SubagentProgress } from "./SubagentProgress";
 import { Collapsible, CollapsibleContent } from "../ui-shadcn/collapsible";
 import { ComposerWidgetFrame, useComposerWidgetCollapsed } from "./ComposerWidgetLayout";
 import { isFailureSubagentStatus, isSubagentRunLost, subagentIconKind, subagentStatusLabelSuffix } from "./subagentStatus";
@@ -155,6 +156,7 @@ export const PiSubagentEntryRow = (props: {
 					<SubagentStatusIcon status={effectiveStatus} />
 				</span>
 				<span className="shrink-0 font-medium text-foreground">{entry.type}</span>
+				{effectiveStatus === "running" && <SubagentProgress activity={entry.activity} />}
 				<span className="min-w-0 flex-1 truncate text-text-secondary">{entry.description}</span>
 				{duration && <span className="shrink-0 tabular-nums text-text-tertiary">{duration}</span>}
 				{entry.tokens != null && entry.tokens > 0 && <span className="shrink-0 tabular-nums text-xs text-text-tertiary">{entry.tokens.toLocaleString()} tk</span>}

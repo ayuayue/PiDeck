@@ -12,6 +12,7 @@
 import { useAtomValue } from "jotai";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PiSubagentEntry, PiSubagentStatus } from "../../../shared/types";
+import { parseSubagentActivity } from "../../../shared/subagentActivity";
 import { desktopApi } from "../desktopApi";
 import { sessionRuntimeUiBySessionIdAtomFamily } from "../atoms";
 import { isSubagentRunLost, isTerminalSubagentStatus } from "../components/session/subagentStatus";
@@ -172,6 +173,7 @@ export function parseSubagentAsyncSnapshot(lines: readonly string[] | undefined)
 				type: typeof run?.label === "string" && run.label ? run.label : "subagent",
 				description: "",
 				status: SNAPSHOT_STATE_TO_STATUS[state] ?? "running",
+				activity: state === "running" ? parseSubagentActivity(run.activity) : undefined,
 				startedAt: typeof run?.startedAt === "number" ? run.startedAt : undefined,
 				completedAt: typeof run?.endedAt === "number" ? run.endedAt : undefined,
 				source: "bridge",
