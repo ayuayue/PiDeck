@@ -209,3 +209,60 @@ test("right-arrow descends into the first child row only, not into siblings", ()
 	assert.equal(view.childRowId(rows, "a0"), undefined);
 	assert.equal(view.childRowId(rows, "missing"), undefined);
 });
+
+/** 递归参考实现（只用于小树对照）：生产实现改成显式栈后，结果必须与原来完全一致。 */
+function referenceCompact(node) {
+	const children = node.children.map(referenceCompact);
+	const isContentish = node.entryType === "message" || node.entryType === "compaction" || node.entryType === "branch_summary";
+	if (!isContentish && node.preview === "" && children.length === 1) return { ...children[0], parentId: node.parentId };
+	return { ...node, children };
+}
+
+function shape(node) {
+	return { id: node.id, parentId: node.parentId, children: node.children.map(shape) };
+}
+
+test("pass-through compaction matches the original recursion on a branched tree", () => {
+	const wrapper = node("wrap", { entryType: "custom", preview: "" });
+	const altA = chain(3, "a");
+	const altB = chain(2, "b");
+	const empty = node("empty", { entryType: "custom", preview: "" });
+	attach(empty, [altB[0]]);
+	attach(wrapper, [altA[0], empty]);
+	const raw = tree([wrapper], altA[2].id);
+	const prepared = view.prepareTree(raw);
+	// 生产实现运行在 vm 沙箱里，原型不同，deepStrictEqual 会误报，比较结构本身。
+	assert.equal(JSON.stringify(shape(prepared.tree.roots[0])), JSON.stringify(shape(referenceCompact(wrapper))));
+	assert.equal(prepared.nodeCount, 6);
+	// wrap 有预览（默认带），empty 无预览单孩子 → 由 b0 顶替
+	assert.equal(prepared.tree.roots[0].children[1].id, "b0");
+});
+
+test("a 4000-entry linear session no longer overflows the call stack", () => {
+	// 线上会话实测 4063 个条目：旧的递归 compactPassThrough 在这里抛 RangeError，
+	// 渲染错误边界显示「分支树加载失败」。深度必须覆盖真实规模。
+	const length = 4000;
+	const nodes = chain(length);
+	const prepared = view.prepareTree(tree([nodes[0]], nodes[length - 1].id));
+	assert.equal(prepared.nodeCount, length);
+	assert.equal(prepared.activeIds.size, length);
+	assert.equal(view.collectAllIds(prepared.tree).length, length);
+	assert.equal(view.defaultCollapsedIds(prepared.tree, prepared.activeIds).size, 0);
+	const rows = view.buildBranchRows(prepared.tree, { collapsedIds: new Set(), expandedRuns: new Set() });
+	assert.equal(rows.length, 1);
+	assert.equal(rows[0].steps, length - 1);
+	assert.equal(rows[0].isLeaf, true);
+});
+
+test("deep pass-through chains collapse to the real node without recursion", () => {
+	const length = 4000;
+	const wrappers = Array.from({ length }, (_, index) => node(`w${index}`, { entryType: "custom", preview: "" }));
+	const real = node("real");
+	attach(wrappers[length - 1], [real]);
+	for (let index = length - 2; index >= 0; index -= 1) attach(wrappers[index], [wrappers[index + 1]]);
+	const prepared = view.prepareTree(tree([wrappers[0]], "real"));
+	assert.equal(prepared.tree.roots.length, 1);
+	assert.equal(prepared.tree.roots[0].id, "real");
+	assert.equal(prepared.tree.roots[0].parentId, undefined);
+	assert.equal(prepared.nodeCount, 1);
+});
