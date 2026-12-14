@@ -856,7 +856,7 @@ function SettingsValueInput(props: { value: unknown; fieldKey: string; modelsDat
 		const currentModelValue = typeof value === "string" ? value : "";
 		return (
 			<ClearableSettingsInput empty={!currentModelValue} onClear={() => props.onChange("")}>
-				<ConfigComboboxInput value={currentModelValue} options={modelOptions} onChange={(v) => props.onChange(v)} placeholder={selectedProviderName ? t("config.settings.selectModelFor", { provider: selectedProviderName }) : t("config.settings.selectModelFirst")} />
+				<ConfigComboboxInput wrapOptions value={currentModelValue} options={modelOptions} onChange={(v) => props.onChange(v)} placeholder={selectedProviderName ? t("config.settings.selectModelFor", { provider: selectedProviderName }) : t("config.settings.selectModelFirst")} />
 			</ClearableSettingsInput>
 		);
 	}
