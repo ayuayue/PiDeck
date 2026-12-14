@@ -49,7 +49,7 @@ const first = "https://first.test";
 const second = "https://second.test";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-async function fixture(page: Page) {
+async function fixture(page: Page, archives: { archiveId: string; title: string; backend: string }[] = []) {
   const requests: string[] = [];
   const errors: string[] = [];
   const agents = new Map<string, object>();
@@ -92,7 +92,14 @@ async function fixture(page: Page) {
       return reply({ agent });
     }
     if (pathname === "/api/agents/custom/delete") return reply({ deleted: agents.delete("custom") });
-    if (pathname === "/api/sessions/archived") return reply({ sessions: archived ? [{ ...session, archiveId: "opaque" }] : [] });
+    if (pathname === "/api/sessions/archived") return reply({ sessions: archived ? [{ ...session, archiveId: "opaque" }] : archives });
+    if (method === "POST" && pathname.endsWith("/restore")) {
+      const index = archives.findIndex((row) => pathname === `/api/sessions/${encodeURIComponent(row.archiveId)}/restore`);
+      if (index >= 0) {
+        archives.splice(index, 1);
+        return reply({ ok: true });
+      }
+    }
     if (pathname === "/api/sessions/session-a/archive" || pathname === "/api/sessions/opaque/restore") {
       archived = pathname.endsWith("/archive");
       return reply({ ok: true });
@@ -138,6 +145,114 @@ async function capture(page: Page, name: string) {
   await expect(page.locator("body")).toHaveJSProperty("scrollWidth", 360);
   await page.screenshot({ path: test.info().outputPath(`${name}.png`), animations: "disabled" });
 }
+
+function archiveRows(count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    archiveId: `opaque-${index}`,
+    title: index % 7 === 1 ? `Archive ${index} ${"extended".repeat(12)}` : `Archive ${index}`,
+    backend: "pi",
+  }));
+}
+
+test("large archive limits mounted rows, filters and restores the last visible session at 360px", async ({ page }) => {
+  const { requests, errors } = await fixture(page, archiveRows(1201));
+  await pair(page, first);
+  await menu(page, "Session archive");
+  const dialog = page.getByRole("dialog");
+  const restore = button(page, "Restore");
+  const title = (index: number) => dialog.getByText(`Archive ${index}`, { exact: true });
+  await expect(title(0)).toBeInViewport();
+  const initialRows = await restore.count();
+  expect(initialRows).toBeLessThan(32);
+  await expect(title(1200)).toHaveCount(0);
+  const list = dialog.getByRole("list");
+  const scrollToEnd = () => list.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await scrollToEnd();
+  await expect(title(1200)).toBeInViewport();
+  const search = dialog.getByRole("searchbox");
+  await search.fill("archive 1200");
+  await expect(search).toBeFocused();
+  await expect(restore).toHaveCount(1);
+  await expect(title(1200)).toBeInViewport();
+  await search.fill("missing");
+  await expect(dialog.getByText("No results found")).toBeVisible();
+  await search.clear();
+  await expect(title(0)).toBeInViewport();
+  await expect(search).toBeFocused();
+  await scrollToEnd();
+  await expect(title(1200)).toBeInViewport();
+  await scrollToEnd();
+  await expect(restore.last()).toBeInViewport({ ratio: 1 });
+  const bottomRows = await restore.count();
+  const descendants = await list.locator("*").count();
+  await test.step(`1201 archives: ${initialRows} initial rows, ${bottomRows} bottom rows, ${descendants} bottom elements`, async () => {
+    expect(bottomRows).toBeLessThan(32);
+    expect(descendants).toBeLessThan(256);
+  });
+  for (const region of [dialog, list]) expect(await region.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await capture(page, "archive-bottom");
+  await list.getByRole("listitem").filter({ hasText: "Archive 1200" }).getByRole("button").tap();
+  await expect(dialog.getByText("Session restored")).toBeVisible();
+  await expect(title(1200)).toHaveCount(0);
+  await expect(title(1199)).toBeInViewport();
+  await expect(restore.last()).toBeFocused();
+  await expect(restore.last()).toBeInViewport({ ratio: 1 });
+  expect(requests.filter((entry) => entry.endsWith("/restore"))).toEqual([`${first} POST /api/sessions/opaque-1200/restore`]);
+  await back(page);
+  await expect(dialog).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test("short archive shows loading, failure, retry and every row without scrolling", async ({ page }) => {
+  const { errors } = await fixture(page, archiveRows(3));
+  await pair(page, first);
+  const pending = Promise.withResolvers<void>();
+  await page.route(`${first}/api/sessions/archived`, async (route) => {
+    await pending.promise;
+    await route.fulfill({ status: 503, headers: { "access-control-allow-origin": "http://localhost" }, json: {} });
+  }, { times: 1 });
+  await menu(page, "Session archive");
+  const dialog = page.getByRole("dialog");
+  try {
+    await expect(dialog.getByText("Loading…")).toBeVisible();
+  } finally {
+    pending.resolve();
+  }
+  await expect(dialog.getByRole("alert")).toHaveText("Failed to load archived sessions.");
+  await button(page, "Retry").click();
+  await expect(button(page, "Restore")).toHaveCount(3);
+  for (const restore of await button(page, "Restore").all()) await expect(restore).toBeInViewport({ ratio: 1 });
+  await expect(dialog.locator("[data-virtual-stack]")).toHaveCount(0);
+  for (const remaining of [2, 1, 0]) {
+    await button(page, "Restore").first().tap();
+    if (remaining) await expect(button(page, "Restore").first()).toBeFocused();
+    await expect(button(page, "Restore")).toHaveCount(remaining);
+  }
+  await expect(dialog.getByText("No archived sessions")).toBeVisible();
+  await expect(button(page, "Refresh")).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
+test("agent editor keeps all three fields and actions reachable on a short touch screen", async ({ page }) => {
+  const { errors } = await fixture(page);
+  await pair(page, first);
+  await menu(page, "Agents");
+  await button(page, "New agent").tap();
+  await page.setViewportSize({ width: 360, height: 380 });
+  const form = page.getByRole("dialog").locator("form");
+  await expect(form.getByRole("textbox")).toHaveCount(3);
+  await form.locator("input").first().fill("Mobile");
+  await form.locator("input").last().fill("Short screen");
+  await form.locator("textarea").tap();
+  await form.locator("textarea").fill("Review");
+  await expect(form.locator("textarea")).toBeFocused();
+  await expect(button(page, "Save")).toBeEnabled();
+  await expect(button(page, "Save")).toBeInViewport({ ratio: 1 });
+  await capture(page, "agent-short");
+  await button(page, "Cancel").tap();
+  await expect(button(page, "New agent")).toBeVisible();
+  expect(errors).toEqual([]);
+});
 
 test("QR validation, cancellation and explicit confirmation before exchange", async ({ page }) => {
   const { requests, errors } = await fixture(page);
