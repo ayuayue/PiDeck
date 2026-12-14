@@ -141,6 +141,7 @@ async function sample(context, hostname = "127.0.0.1") {
 			return () => {};
 		},
 		readSessionMessagePage: async () => ({ total: 1, nextBefore: null, messages: [{ id: "history", role: "assistant", text: "restored", timestamp: 1 }] }),
+		mobileDeliveryStatus: (_session, requestId) => (prompts.some((prompt) => prompt.requestId === requestId) ? "accepted" : "missing"),
 		sendSessionPrompt: async (body) => {
 			prompts.push(body);
 			emit({ type: "message_start", message: { role: "assistant", id: "answer" } });
@@ -292,6 +293,8 @@ test("TLS → desktop pairing, WebView Bearer, Web API, chat retry and revocatio
 	assert.equal(chunks.at(-1).type, "finish");
 	assert.equal(bodies.length, 2);
 	assert.equal(bodies[0], bodies[1]);
+	assert.ok(host.calls.some(({ url, bearer }) => url === "/api/chat/status" && bearer));
+	assert.ok(host.calls.some(({ url, bearer }) => url === "/api/sessions/session/messages/page" && bearer));
 	assert.equal(host.prompts[0].requestId, "user-1");
 	await (await service.fetch("/api/chat", { method: "POST", body: JSON.stringify({ id: "session", messageId: "explicit", messages: [{ id: "other", role: "user", content: "next" }] }) })).text();
 	assert.equal(host.prompts[1].requestId, "explicit");

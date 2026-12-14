@@ -39,6 +39,7 @@ export class MobilePairing {
 	private loaded = false;
 	private pending = Promise.resolve();
 	private readonly responses = new Map<string, Set<ServerResponse>>();
+	private readonly owners = new WeakMap<ServerResponse, string>();
 
 	constructor(
 		private readonly file: string,
@@ -136,9 +137,14 @@ export class MobilePairing {
 			const open = this.responses.get(device.deviceId) ?? new Set<ServerResponse>();
 			this.responses.set(device.deviceId, open);
 			open.add(response);
+			this.owners.set(response, device.deviceId);
 			response.once("close", () => open.delete(response));
 			return device.deviceId;
 		});
+	}
+
+	deviceFor(response: ServerResponse) {
+		return this.owners.get(response);
 	}
 
 	revoke(deviceId: string, except?: ServerResponse) {
