@@ -11,6 +11,18 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { getWebToken } from "./webApi";
+import type { WebState } from "./webTypes";
+
+export function fingerprintOf(state: WebState): string {
+	return JSON.stringify([
+		(state.projects ?? []).map(({ id, name, lastOpenedAt, pinned }) => [id, name, lastOpenedAt, pinned]).sort(),
+		(state.sessions ?? []).map(({ id, title, status, updatedAt, model, thinkingLevel, permissionPreset, parentSessionId }) => [id, title, status, updatedAt, model?.modelId, thinkingLevel, permissionPreset, parentSessionId]).sort(),
+		(state.runtimes ?? []).map(({ sessionId, agentId, status, runtimeGeneration }) => [sessionId, agentId, status, runtimeGeneration]).sort(),
+		(state.pendingUiRequests ?? []).map(({ sessionId, requestId }) => [sessionId, requestId]).sort(),
+		state.security,
+		state.sessionAgentBindings,
+	]);
+}
 
 /**
  * 状态推送订阅：onChange 在服务端确认状态变化时被调（已服务端去抖，客户端不再防抖）。

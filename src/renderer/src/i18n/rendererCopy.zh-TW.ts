@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: fda60fc64a3f42b73a92944cd9eb4284e6d34bd1f3a2a31d198a6e6c76ba6463（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 541f1ebc4f1e76333d52608b12de1071e8ba72b43e44a9a72e928650401ff63c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -7030,6 +7030,12 @@ export const zhTW: Record<TranslationKey, string> = {
 	"web.branchFamily": "分支",
 	"web.forkedBadge": "fork",
 	"web.agentsSubtitle": "與桌面端同一份智慧體目錄：這裡檢視角色設定並「使用」，建立與編輯請在桌面端進行",
+	"web.mobileAgentHint": "與桌面端同步。選擇專案後，點「使用」建立繫結該智慧體的會話。",
+	"web.mobileOperationFailed": "操作未完成。請檢查連線，重新整理列表核對結果後再試。",
+	"web.mobileArchives": "會話歸檔",
+	"web.mobileArchiveConfirm": "歸檔「{name}」及其子會話？可從已歸檔列表恢復。",
+	"web.mobileArchiveBusy": "會話或子會話仍有執行例項、待處理請求或排隊訊息。請先處理並停止執行例項。",
+	"web.mobileChangeDesktop": "撤銷授權並更換桌面",
 	"web.agentsUseHint": "立即在所選專案裡新建一條繫結該智慧體的會話；角色設定在首輪發送時注入，不顯示在對話正文裡",
 	"web.agentsTargetProject": "目標專案",
 	"web.agentsNoProject": "暫無專案",

@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { mobileManagement } from "@renderer/mobile/mobileManagement";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
 import { bindMobileWeb, type MobileService } from "@renderer/mobile";
@@ -71,6 +72,7 @@ function PairingPage({ initialOrigin, onPaired }: PairingProps) {
 
 function MobileShell() {
   const [service, setService] = useState<MobileService>();
+  const management = useMemo(() => service && mobileManagement(service), [service]);
   const [attempt, setAttempt] = useState(0);
   const [loading, setLoading] = useState(true);
   const [revoking, setRevoking] = useState(false);
@@ -143,10 +145,7 @@ function MobileShell() {
   return <>
     {error && <div role="alert" className="fixed bottom-4 left-4 right-4 z-[1001] bg-card p-3 text-destructive">{error} <button onClick={reload}>Retry</button></div>}
     {!loading && !service && <PairingPage initialOrigin={savedOrigin} onPaired={reload} />}
-    {service && <>
-      <button type="button" disabled={revoking} className="fixed right-3 top-3 z-[1000] rounded-md border border-border bg-card px-3 py-2 text-sm shadow" onClick={() => void changeDesktop()}>Revoke &amp; change desktop</button>
-      <WebChatApp />
-    </>}
+    {management && <WebChatApp management={management} onChangeDesktop={changeDesktop} revoking={revoking} />}
   </>;
 }
 

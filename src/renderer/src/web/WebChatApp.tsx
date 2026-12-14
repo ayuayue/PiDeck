@@ -49,6 +49,8 @@ import { WebFilePreview, type WebFilePreviewTarget } from "./WebFilePreview";
 import { WebSearchDialog } from "./WebSearchDialog";
 import { WebSkillsExtensionsDialog } from "./WebSkillsExtensionsDialog";
 import { WebAgentsDialog } from "./WebAgentsDialog";
+import { MobileArchivesDialog } from "../mobile/MobileArchivesDialog";
+import type { MobileManagement } from "../mobile/mobileManagement";
 import { WebAgentBar } from "./WebAgentBar";
 import { useWebAgents } from "./useWebAgents";
 import { resolveTargetProjectId } from "./webProjectLabel";
@@ -61,7 +63,7 @@ import { useWebHeaderAutoHide } from "./useWebHeaderAutoHide";
 import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
-import { useWebStateEvents } from "./webStateEvents";
+import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
 import { decideHistorySnapshotApplication, shouldActivateAcpHistory, shouldApplyHistorySnapshot, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
@@ -82,12 +84,8 @@ type WebQueuedPrompt = {
 	agentMessage?: string;
 };
 
-export function WebChatApp() {
-	const [state, setState] = useState<WebState>({
-		projects: [],
-		sessions: [],
-		runtimes: [],
-	});
+export function WebChatApp({ management, onChangeDesktop, revoking }: { management?: MobileManagement; onChangeDesktop?: () => void; revoking?: boolean } = {}) {
+	const [state, setState] = useState<WebState>({ projects: [], sessions: [], runtimes: [] });
 	const [activeSessionId, setActiveSessionId] = useState<string>("");
 	const [creatingProjectId, setCreatingProjectId] = useState<string>("");
 	const [connected, setConnected] = useState(false);
@@ -198,7 +196,7 @@ export function WebChatApp() {
 	const resolvedTheme: ResolvedWebTheme = resolveWebTheme(themePreference, systemDark);
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [assetsOpen, setAssetsOpen] = useState(false);
-	// 智能体面板（只读 + 使用）：与「技能与扩展」同层弹窗，入口在头部 ⋮ 菜单。
+	const [archivesOpen, setArchivesOpen] = useState(false);
 	const [agentsOpen, setAgentsOpen] = useState(false);
 	const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 	// 令牌失效兑底：服务端轮换 token 后所有请求 401，轮询层只会默默 setConnected(false)，
@@ -474,7 +472,7 @@ export function WebChatApp() {
 		setFilePreview({ kind: "file", projectId: project.id, projectRoot: project.root, path, line });
 	}, []);
 
-	const overlayOpen = mobileSidebarOpen || searchOpen || assetsOpen || agentsOpen || dshToolsOpen || workspaceOpen || filePreview != null || renameDraft != null || deleteConfirmId != null;
+	const overlayOpen = mobileSidebarOpen || searchOpen || assetsOpen || agentsOpen || archivesOpen || dshToolsOpen || workspaceOpen || filePreview != null || renameDraft != null || deleteConfirmId != null;
 	useEffect(() => {
 		overlayOpenRef.current = overlayOpen;
 		if (overlayOpen) revealHeader();
@@ -633,28 +631,6 @@ export function WebChatApp() {
 	// 低频轮询项目/会话/运行态（3s；useChat 负责消息流，不参与轮询）
 	useEffect(() => {
 		let disposed = false;
-		const fingerprintOf = (state: NonNullable<Awaited<ReturnType<typeof fetchState>>>): string =>
-			[
-				(state.projects ?? [])
-					.map((project) => project.id + ":" + project.name + ":" + (project.lastOpenedAt ?? 0) + ":" + (project.pinned ? 1 : 0))
-					.sort()
-					.join(","),
-				(state.sessions ?? [])
-					.map((session) => session.id + ":" + session.title + ":" + session.status + ":" + (session.updatedAt ?? 0) + ":" + (session.model?.modelId ?? "") + ":" + (session.thinkingLevel ?? "") + ":" + (session.permissionPreset ?? ""))
-					.sort()
-					.join(","),
-				(state.runtimes ?? [])
-					.map((runtime) => runtime.sessionId + ":" + runtime.agentId + ":" + runtime.status + ":" + (runtime.runtimeGeneration ?? ""))
-					.sort()
-					.join(","),
-				(state.pendingUiRequests ?? [])
-					.map((request) => request.sessionId + ":" + request.requestId)
-					.sort()
-					.join(","),
-				// 安全等级（全局默认/覆盖/等级表）不在会话/runtime 字段里，必须单独进指纹；
-				// 否则 SSE 只推安全变更时 setState 被跳过，菜单停在旧等级。
-				JSON.stringify(state.security ?? null),
-			].join("|");
 		// payload：SSE state 事件的现成载荷（/api/state 同构），有则免一次拉取。
 		// 形状由服务端 serializePublicWebPayload 保证；这里只做最小字段防御（缺 runtimes 视为畸形，回退拉取）。
 		const refresh = async (payload?: unknown) => {
@@ -990,8 +966,9 @@ export function WebChatApp() {
 			setMobileSidebarOpen(false);
 			// 绑定写进 agent-profiles.json，不在会话记录里：重拉 state 才会有 sessionAgentBindings。
 			await refreshNow();
-			agentDirectory.reload();
+			agentDirectory.onReload();
 		} catch (error) {
+			if (management) throw error;
 			setCommandError(error instanceof Error ? error.message : String(error));
 		} finally {
 			setCreatingProjectId("");
@@ -1173,8 +1150,6 @@ export function WebChatApp() {
 			}
 		: undefined;
 
-	// 智能体目录（只读 + 使用）：目录与会话绑定都来自桌面同一份 AgentProfileStore。
-	// 绑定写入后 /api/state 才带 sessionAgentBindings，提示条据此只读展示角色设定。
 	const agentDirectory = useWebAgents();
 	const activeBoundAgent = activeSessionId ? agentDirectory.agents.find((agent) => agent.id === (state.sessionAgentBindings ?? {})[activeSessionId]) : undefined;
 	// 首页（无会话）时 `/` 菜单与「智能体」按「将要建进哪个项目」取资源：与 sendFromHome 同一选择规则。
@@ -1339,6 +1314,12 @@ export function WebChatApp() {
 		}
 	};
 
+	const forgetSession = (sessionId: string) => {
+		delete messagesBySessionRef.current[sessionId];
+		delete historyMetaRef.current[sessionId];
+		loadedSessionsRef.current.delete(sessionId);
+		if (activeSessionIdRef.current === sessionId) setActiveSessionId("");
+	};
 	const confirmDeleteSession = async () => {
 		const sessionId = deleteConfirmId;
 		if (!sessionId) return;
@@ -1346,10 +1327,7 @@ export function WebChatApp() {
 		setCommandError(null);
 		try {
 			await deleteSession(sessionId);
-			delete messagesBySessionRef.current[sessionId];
-			delete historyMetaRef.current[sessionId];
-			loadedSessionsRef.current.delete(sessionId);
-			if (activeSessionIdRef.current === sessionId) setActiveSessionId("");
+			forgetSession(sessionId);
 			await refreshNow();
 		} catch (error) {
 			setCommandError(error instanceof Error ? error.message : String(error));
@@ -1676,6 +1654,9 @@ export function WebChatApp() {
 					onInstall={() => void install()}
 					onOpenAssets={() => setAssetsOpen(true)}
 					onOpenAgents={() => setAgentsOpen(true)}
+					onOpenArchives={management && (() => setArchivesOpen(true))}
+					onChangeDesktop={onChangeDesktop}
+					revoking={revoking}
 				/>
 				{/* P3：fork 家族分支导航（家族只有一条会话时自渲染为 null） */}
 				<WebBranchBar sessions={state.sessions} activeSessionId={activeSessionId} onSelect={(sessionId) => setActiveSessionId(sessionId)} />
@@ -1781,11 +1762,23 @@ export function WebChatApp() {
 					onResumeQueue={() => setQueuePausedBoth(false)}
 				/>
 			</main>
-			{/* S6.3：DSH 工具面板（仅 dsh 会话头部按钮触发） */}
-			{/* 第二批：会话内搜索（Ctrl+K）与技能/扩展面板 */}
 			<WebSearchDialog open={searchOpen} onOpenChange={setSearchOpen} sessionId={activeSessionId} messages={messages} onJump={jumpToSearchHit} />
 			<WebSkillsExtensionsDialog open={assetsOpen} onOpenChange={setAssetsOpen} />
-			<WebAgentsDialog open={agentsOpen} onOpenChange={setAgentsOpen} agents={agentDirectory.agents} phase={agentDirectory.phase} projects={state.projects} defaultProjectId={agentDefaultProjectId} onReload={agentDirectory.reload} useDisabled={Boolean(creatingProjectId)} onUse={handleUseAgent} />
+			<WebAgentsDialog {...agentDirectory} management={management} open={agentsOpen} onOpenChange={setAgentsOpen} projects={state.projects} defaultProjectId={agentDefaultProjectId} useDisabled={Boolean(creatingProjectId)} onUse={handleUseAgent} />
+			{management && archivesOpen && (
+				<MobileArchivesDialog
+					management={management}
+					state={state}
+					session={activeSession}
+					queued={queuedBySession}
+					streaming={combinedStreaming}
+					onClose={() => setArchivesOpen(false)}
+					onChanged={(id) => {
+						if (id) forgetSession(id);
+						void refreshNow();
+					}}
+				/>
+			)}
 			{dshToolsOpen && activeSessionId && <WebDshToolsPanel sessionId={activeSessionId} onClose={() => setDshToolsOpen(false)} />}
 			{/* P3：工作区抽屉（Git 状态/diff + 文件浏览，projectId 来自活跃会话） */}
 			{workspaceOpen && activeSession && <WebWorkspaceDrawer projectId={activeSession.projectId} open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} onOpenFile={openFilePreview} />}
