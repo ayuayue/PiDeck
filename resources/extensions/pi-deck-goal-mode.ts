@@ -151,7 +151,7 @@ export default function piDeckGoalModeExtension(pi: ExtensionAPI): void {
 	}
 
 	/**
-	 * 派发一轮目标续跑：agent_end 自动续轮与 /goal resume 手动恢复共用。
+	 * 派发一轮目标任务：/goal 首轮、手动恢复与 agent_end 自动续轮共用。
 	 * deliverAs "followUp"（流式中排队）/ triggerTurn（空闲时直接起一轮）
 	 * 让「恢复」真正驱动一轮模型，而不是只把 phase 标回 active 后空转。
 	 */
@@ -204,8 +204,9 @@ export default function piDeckGoalModeExtension(pi: ExtensionAPI): void {
 				return;
 			}
 			if (raw) {
-				state = { ...state, roundsStarted: 0 };
 				setActive(ctx, raw);
+				// 斜杠命令会消费输入，不像 composer 的 transform 会自然启动首轮。
+				kickOffContinuation();
 				return;
 			}
 			if (!state.objective) {
