@@ -55,6 +55,7 @@ test("References, scripts and diagnostic examples remain independently checkable
 test("Entrypoint keeps authority, correction and evidence boundaries", () => {
 	for (const signal of ["授权", "可废止推理", "独立支持", "撤回", "未验证", "未完成", "受阻"]) assert.ok(entry.includes(signal), signal);
 	assert.match(entry, /动态证据图/);
+	for (const reason of ["实现错误", "框架错误", "环境问题", "证据不足", "理论局限"]) assert.ok(entry.includes(reason), reason);
 	assert.match(entry, /验收失败.*推翻/);
 	assert.match(docs.get(web + "message.md"), /不能证明任务完成/);
 	assert.match(docs.get(web + "restart.md"), /身份不同/);
@@ -143,6 +144,13 @@ test("Goal drift, omitted criteria and invalidated evidence cannot masquerade as
 		return result.stdout.trim();
 	}
 	audit(0);
+	// A later finding can invalidate unchanged bytes. Independent proof still stands.
+	data.withdrawals = [{ sha256: hash("a"), at: 12, reason: "wrong instance" }];
+	assert.equal(audit(2), "unverified: delivery");
+	data.withdrawals.push({ sha256: hash("b"), at: 14, reason: "wrong version" });
+	assert.equal(audit(2), "unverified: routing, delivery");
+	// Separate run for changes to the files themselves.
+	delete data.withdrawals;
 	writeFileSync(join(dir, "a"), "changed");
 	assert.equal(audit(2), "unverified: delivery");
 	rmSync(join(dir, "b"));

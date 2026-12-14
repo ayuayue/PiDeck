@@ -25,9 +25,18 @@ function audit(goalPath, recordPath) {
 	const goalFile = realpathSync(goalPath);
 	const root = dirname(recordFile);
 	const hashes = new Map();
+	// A documented withdrawal takes precedence over an unchanged file digest.
+	const withdrawn = new Set();
+	if (record.withdrawals !== undefined) {
+		if (!Array.isArray(record.withdrawals)) throw Error();
+		for (const item of record.withdrawals) {
+			if (!id(item?.reason) || !Number.isSafeInteger(item.at) || item.at <= 0 || !id(item.sha256) || !/^[a-f0-9]{64}$/.test(item.sha256)) throw Error();
+			withdrawn.add(item.sha256);
+		}
+	}
 	function matches(ref) {
 		try {
-			if (!id(ref?.file) || isAbsolute(ref.file)) return false;
+			if (withdrawn.has(ref?.sha256) || !id(ref?.file) || isAbsolute(ref.file)) return false;
 			const path = realpathSync(resolve(root, ref.file));
 			const local = relative(root, path);
 			if (path === goalFile || path === recordFile || isAbsolute(local) || local.split(sep)[0] === ".." || !local) return false;

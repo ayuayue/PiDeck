@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.0",
-  "bundleSha256": "59aa95b117016d4090449e01ba4fa4d5b7f114ad80af1f32e688a5aecde81815",
+  "bundleSha256": "c13516885831df4597d581e1c7a64a752170688eca0803b7566d9a61766831ff",
   "fileCount": 15,
   "files": [
     {
@@ -26,8 +26,8 @@
     },
     {
       "name": "pideck/references/verify-result.mjs",
-      "sha256": "4956cc22124cafc642ca8ff81c03af4d82389658db7be4edb461a695a0dab1be",
-      "bytes": 5416
+      "sha256": "a31a47048bb5ae4f352018366baba6977628b0786f933c75ef6aae13ea5c87dc",
+      "bytes": 5881
     },
     {
       "name": "pideck/references/web-api/actions.md",
@@ -56,8 +56,8 @@
     },
     {
       "name": "pideck/references/web-api/maintenance.md",
-      "sha256": "c545ba0b6ea05c73543fb7873537609605dc433954f47757de25c9afd45ab494",
-      "bytes": 7788
+      "sha256": "2e6545cc13b4a4ae3fbd3507ec1527ab55cef24ac114ac089017aa1ea8ff4b13",
+      "bytes": 8225
     },
     {
       "name": "pideck/references/web-api/message.md",
@@ -76,8 +76,8 @@
     },
     {
       "name": "pideck/SKILL.md",
-      "sha256": "0533a6d2f143e80f47489eb5ec1e2fc17fe520275b209f8b16154fb989e1fdea",
-      "bytes": 6572
+      "sha256": "5efa267b69289711e0c901fd7afddd4da92103d1aec65e8a195e114c5d67f748",
+      "bytes": 7694
     }
   ]
 }
