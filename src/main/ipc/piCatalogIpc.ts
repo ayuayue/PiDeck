@@ -1,7 +1,7 @@
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
 import type { PiPackageCatalogQuery } from "../../shared/types";
-import { getPiPackageCatalog, invalidatePiPackageCatalogCache, type CatalogFetcher } from "../extensions/piPackageCatalog";
+import { applyCatalogVerification, getPiPackageCatalog, type CatalogFetcher } from "../extensions/piPackageCatalog";
 import type { StoreIpcDeps } from "./storeIpc";
 
 type CatalogIpcDeps = Pick<StoreIpcDeps, "catalogSession" | "appLogger" | "mainCopy"> & { fetchImpl: CatalogFetcher };
@@ -9,9 +9,10 @@ type CatalogIpcDeps = Pick<StoreIpcDeps, "catalogSession" | "appLogger" | "mainC
 export function registerPiCatalogIpc({ catalogSession, fetchImpl, appLogger, mainCopy }: CatalogIpcDeps): void {
 	ipcMain.handle(ipcChannels.extensionsVerifyCatalog, async (event, query: PiPackageCatalogQuery) => {
 		try {
-			const closed = await catalogSession.verify(event, query ?? {});
-			if (closed) invalidatePiPackageCatalogCache();
-			return closed;
+			const result = await catalogSession.verify(event, query ?? {});
+			if (!result) return false;
+			applyCatalogVerification(query ?? {}, result);
+			return true;
 		} catch {
 			void appLogger.warn("extension-store", "Could not open catalog verification window", {});
 			return false;

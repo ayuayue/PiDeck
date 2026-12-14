@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: ad77504507e70bfa09caff0e6b5873478ace14be6487056340ef160751501d38（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 612518c2f5de95d3adf3f420ec42a9b34bb183bde0c95fc409302adbc7f770e2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -3977,7 +3977,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.extensionStoreLoadError": "載入擴充套件商店失敗，請檢查網路後重試",
 	"config.extensionStoreNpm": "pi.dev 暫時不可用，當前顯示 npm 結果，部分擴充套件可能未列出。",
 	"config.extensionStoreStale": "暫時無法更新目錄，當前顯示上次快取的結果。",
-	"config.extensionStoreVerifyHint": "如果遇到 Cloudflare 驗證，請按提示完成後關閉視窗，商店會自動重試。",
+	"config.extensionStoreIdle": "輸入關鍵詞後按回車搜尋，或留空點選搜尋瀏覽全部擴充套件。",
+	"config.extensionStoreVerifyHint": "如需 Cloudflare 驗證，請在彈窗中完成，等擴充套件列表或搜尋結果出現後再關閉視窗。",
+	"config.extensionStoreRetryHint": "未能讀取 pi.dev 目錄，請稍後再試。",
 	"config.extensionStoreVerify": "手動驗證 pi.dev",
 	"config.extensionStoreVerifyError": "無法開啟 pi.dev 驗證視窗，請稍後重試。",
 	"config.extensionStoreInstalled": "已安裝 {name}",

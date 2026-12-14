@@ -29,10 +29,22 @@ const cache = new Map<string, { atMs: number; catalog: PiPackageCatalog }>();
 
 let cacheGeneration = 0;
 
-/** 关闭验证窗口后，所有查询都应重新尝试官网，保留旧结果供断网回退。 */
-export function invalidatePiPackageCatalogCache(): void {
+/** 只接收原查询对应的公开目录。没有可用页面时，下次读取仍会重试官网。 */
+export function applyCatalogVerification(query: PiPackageCatalogQuery, result: { destination: string; html?: string }): void {
+	const normalized = normalizeQuery(query);
+	if (catalogPageUrl(normalized) !== result.destination) return;
 	cacheGeneration++;
-	for (const entry of cache.values()) entry.atMs = -Infinity;
+	const key = cacheKey(normalized);
+	for (const [id, entry] of cache) {
+		if (id === key || entry.catalog.source === "npm") entry.atMs = -Infinity;
+	}
+	if (!result.html) return;
+	try {
+		const catalog = parsePiDevCatalog(normalized, result.html, Date.now);
+		cache.set(key, { atMs: catalog.generatedAt, catalog });
+	} catch {
+		// 不完整的页面不能作为验证成功的依据。
+	}
 }
 
 /** 测试钩子：清空内存缓存。 */
@@ -197,7 +209,10 @@ function buildCatalog(items: PiPackageCatalogItem[], query: PiPackageCatalogQuer
 async function fetchPiDevCatalog(query: PiPackageCatalogQuery, fetchImpl: CatalogFetcher, now: () => number): Promise<PiPackageCatalog> {
 	const response = await fetchImpl(catalogPageUrl(query), { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS), headers: { accept: "text/html" } });
 	if (!response.ok || response.headers?.get("cf-mitigated") === "challenge") throw new Error(`Package catalog request failed with status ${response.status}`);
-	const html = await response.text();
+	return parsePiDevCatalog(query, await response.text(), now);
+}
+
+function parsePiDevCatalog(query: PiPackageCatalogQuery, html: string, now: () => number): PiPackageCatalog {
 	const items = parsePackageCatalogHtml(html);
 	const meta = parseCatalogIndexMeta(html);
 	// Cloudflare 验证页也可能返回 200。只有目录本身明确标注空结果时才缓存空搜索。

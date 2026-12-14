@@ -63,13 +63,14 @@ export function ExtensionStoreTab(props: {
 	const { api } = useConfigEditor();
 	const [query, setQuery] = useState("");
 	/** 已提交的搜索词：只有回车/搜索按钮触发才更新，避免每敲一个字符就打一次 pi.dev 目录 */
-	const [appliedQuery, setAppliedQuery] = useState("");
+	const [appliedQuery, setAppliedQuery] = useState<string | null>(null);
 	const [type, setType] = useState("");
 	const [sort, setSort] = useState<"downloads" | "recent">("downloads");
 	const [page, setPage] = useState(1);
 	const [catalog, setCatalog] = useState<PiPackageCatalog | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [verifying, setVerifying] = useState(false);
+	const [retried, setRetried] = useState(false);
 	const requestedQuery = useRef<PiPackageCatalogQuery>({});
 	const [error, setError] = useState<string | null>(null);
 	const [installing, setInstalling] = useState<string | null>(null);
@@ -82,7 +83,9 @@ export function ExtensionStoreTab(props: {
 	}, []);
 
 	const load = useCallback(
-		async (opts: { page?: number; refresh?: boolean } = {}) => {
+		async (opts: { page?: number; refresh?: boolean; afterVerification?: boolean } = {}) => {
+			if (appliedQuery === null) return;
+			setRetried(!!opts.afterVerification);
 			const seq = ++requestSeq.current;
 			requestedQuery.current = { page: opts.page ?? page, query: appliedQuery.trim(), type, sort };
 			setLoading(true);
@@ -107,20 +110,20 @@ export function ExtensionStoreTab(props: {
 		[page, appliedQuery, type, sort],
 	);
 
-	// 搜索词不参与自动加载：只在 appliedQuery / 类型 / 排序 变化时回到第一页重新加载；
-	// 挂载时该 effect 同样执行，即为首次加载
+	// null 表示还未提交；主动提交空字符串才浏览全部。
 	useEffect(() => {
+		if (appliedQuery === null) return;
 		void load({ page: 1 });
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [appliedQuery, type, sort]);
 
 	/** 手动提交搜索（回车 / 搜索按钮）：词未变化时直接重载（按钮语义含 refresh，可绕过目录缓存） */
 	const submitSearch = (refresh = false) => {
-		if (query.trim() === appliedQuery.trim()) {
+		if (query.trim() === appliedQuery?.trim()) {
 			void load({ page: 1, ...(refresh ? { refresh: true } : {}) });
 		} else {
 			// appliedQuery 变化会命中上面的 effect，自动回到第一页
-			setAppliedQuery(query);
+			setAppliedQuery(query.trim());
 		}
 	};
 
@@ -159,7 +162,7 @@ export function ExtensionStoreTab(props: {
 		try {
 			const closed = await api.extensions.verifyCatalog(requestedQuery.current);
 			if (!closed) showNotice(t("config.extensionStoreVerifyError"), 4500, "error");
-			else if (seq === requestSeq.current) await load({ page: requestedQuery.current.page, refresh: true });
+			else if (seq === requestSeq.current) await load({ page: requestedQuery.current.page, afterVerification: true });
 		} catch {
 			showNotice(t("config.extensionStoreVerifyError"), 4500, "error");
 		} finally {
@@ -212,11 +215,13 @@ export function ExtensionStoreTab(props: {
 				</Select>
 			</div>
 
-			{(error || fallback) && (
+			{appliedQuery === null && <div className="py-12 text-center text-control text-text-tertiary">{t("config.extensionStoreIdle")}</div>}
+
+			{!loading && !verifying && (error || fallback) && (
 				<div className="flex items-center justify-between gap-3 rounded-sm border px-3 py-2 text-control">
 					<div role="status">
 						<div className={error ? "text-danger" : "text-text-secondary"}>{error ?? fallback}</div>
-						<div className="text-text-tertiary">{t("config.extensionStoreVerifyHint")}</div>
+						<div className="text-text-tertiary">{retried ? t("config.extensionStoreRetryHint") : t("config.extensionStoreVerifyHint")}</div>
 					</div>
 					<Button variant="outline" size="sm" disabled={verifying || loading} onClick={verifyCatalog}>
 						{t("config.extensionStoreVerify")}

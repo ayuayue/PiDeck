@@ -54,7 +54,6 @@ test("渲染层 ExtensionStoreTab 使用 catalog 查询并复用 extensions.inst
 	const tab = readFileSync("src/renderer/src/config/ExtensionStoreTab.tsx", "utf8");
 	assert.match(tab, /api\.extensions\.catalog/);
 	assert.match(tab, /api\.extensions\.verifyCatalog\(requestedQuery\.current\)/);
-	assert.match(tab, /load\(\{ page: requestedQuery\.current\.page, refresh: true \}\)/);
 	assert.match(tab, /api\.extensions\.install/);
 	assert.match(tab, /installSource/);
 	// 搜索触发改为显式提交（回车 / 搜索按钮）：appliedQuery 才是查询参数，

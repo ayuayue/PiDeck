@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 function harness() {
@@ -30,6 +32,12 @@ function harness() {
 			super();
 			this.options = options;
 			this.webContents = Object.assign(new EventEmitter(), {
+				getURL: () => this.url,
+				executeJavaScriptInIsolatedWorld: async (world, [{ code }]) => {
+					assert.ok(world > 0 && world !== 999);
+					const document = { querySelectorAll: () => (this.card ? [{ outerHTML: this.card }] : []) };
+					return runInNewContext(code, { document, location: new URL(this.url) });
+				},
 				setWindowOpenHandler: (handler) => {
 					this.popup = handler;
 				},
@@ -97,6 +105,130 @@ test("官网与验证窗口使用同一持久会话，npm 走原网络；关闭�
 	assert.equal((await extensions.catalog({ query: "a", refresh: true })).items[0].name, "pi-test");
 	assert.equal((await extensions.catalog({ query: "b" })).source, "pi.dev");
 	assert.equal(npm.length, 2);
+});
+
+function storeView(extensions) {
+	const host = quickMessageHookHost();
+	const { ExtensionStoreTab } = loadTsCommonJs("src/renderer/src/config/ExtensionStoreTab.tsx", {
+		stubs: {
+			react: host.react,
+			"./useConfigEditorApi": { useConfigEditor: () => ({ api: { extensions } }) },
+			"../i18n": { t: (key) => key },
+			"../components/ui-shadcn/button": { Button: "button" },
+			"../components/ui-shadcn/select": { Select: "select" },
+			"./StoreSearchBar": { StoreSearchBar: "search" },
+			"../utils/notice": { showNotice: assert.fail },
+			"../utils/clipboard": {},
+			"lucide-react": {},
+		},
+	});
+	function flatten(node) {
+		if (Array.isArray(node)) return node.flatMap(flatten);
+		return node?.props ? [node, ...flatten(node.props.children)] : [node];
+	}
+	return () => flatten(host.render(() => ExtensionStoreTab({ installedSources: new Set() })));
+}
+
+test("进商店、输入和首次筛选不联网；空词主动搜索仍可浏览目录", async () => {
+	const { extensions, calls } = harness();
+	const render = storeView(extensions);
+	const search = () => render().find((node) => node?.type === "search").props;
+	search().onChange("foo");
+	render()
+		.find((node) => node?.type === "select")
+		.props.onValueChange("skill");
+	search().onChange("");
+	const bar = search();
+	await new Promise(setImmediate);
+	assert.equal(calls.length, 0);
+	bar.onSearch();
+	render();
+	await new Promise(setImmediate);
+	assert.equal(calls.length, 1);
+	assert.equal(calls[0].url, "https://pi.dev/packages?type=skill");
+});
+
+test("窗口显示了正确结果但后台一直 403，关闭后显示并缓存官网结果，不再出现验证提示", async () => {
+	const { extensions, windows, calls } = harness();
+	const render = storeView(extensions);
+	const search = () => render().find((node) => node?.type === "search").props;
+	search().onChange("pi-live");
+	search().onKeyDown({ key: "Enter" });
+	render();
+	await new Promise(setImmediate);
+	const verify = render().find((node) => node?.props?.children === "config.extensionStoreVerify");
+	const pending = verify.props.onClick();
+	await new Promise(setImmediate);
+	const [win] = windows;
+	win.webContents.emit("dom-ready");
+	win.card = '<article data-package-card="true" data-package-name="pi-live"></article>';
+	win.webContents.emit("did-finish-load");
+	await new Promise(setImmediate);
+	const before = calls.length;
+	win.emit("closed");
+	await pending;
+	const result = render();
+	assert.ok(result.includes("pi-live"));
+	assert.ok(!result.includes("config.extensionStoreVerify"));
+	assert.equal((await extensions.catalog({ query: "pi-live" })).source, "pi.dev");
+	assert.equal(calls.length, before);
+});
+
+test("提前关闭未取得结果时仅重试一次，仍失败就说明读不到目录，不重复验证指引", async () => {
+	const { extensions, windows, calls } = harness();
+	const render = storeView(extensions);
+	const idle = render();
+	assert.ok(idle.includes("config.extensionStoreIdle"));
+	idle.find((node) => node?.type === "search").props.onSearch();
+	render();
+	await new Promise(setImmediate);
+	const fallback = render();
+	assert.ok(fallback.includes("config.extensionStoreVerifyHint"));
+	const verify = fallback.find((node) => node?.props?.children === "config.extensionStoreVerify");
+	const pending = verify.props.onClick();
+	await new Promise(setImmediate);
+	windows[0].emit("closed");
+	await pending;
+	const result = render();
+	assert.equal(calls.length, 2);
+	assert.ok(result.includes("config.extensionStoreNpm"));
+	assert.ok(result.includes("config.extensionStoreRetryHint"));
+	assert.ok(!result.includes("config.extensionStoreVerifyHint"));
+});
+
+test("验证后恢复原搜索地址时，官网明确的空结果也能取代 npm 回退", async () => {
+	const { extensions, windows, calls } = harness();
+	const query = { query: "not-found" };
+	const pending = extensions.verifyCatalog(query);
+	await new Promise(setImmediate);
+	const [win] = windows;
+	const destination = win.url;
+	win.url += "&temporary=1";
+	win.webContents.emit("did-finish-load");
+	win.card = '<div class="packages-empty">No results</div>';
+	win.url = destination;
+	win.webContents.emit("did-navigate-in-page");
+	await new Promise(setImmediate);
+	win.emit("closed");
+	await pending;
+	const result = await extensions.catalog(query);
+	assert.equal(result.source, "pi.dev");
+	assert.equal(result.items.length, 0);
+	assert.equal(calls.length, 0);
+});
+
+test("其他搜索页的卡片不能写进当前搜索缓存", async () => {
+	const { extensions, windows } = harness();
+	const pending = extensions.verifyCatalog({ query: "original" });
+	await new Promise(setImmediate);
+	const [win] = windows;
+	win.url = "https://pi.dev/packages?name=other";
+	win.card = '<article data-package-card="true" data-package-name="other"></article>';
+	win.webContents.emit("did-finish-load");
+	await new Promise(setImmediate);
+	win.emit("closed");
+	await pending;
+	assert.equal((await extensions.catalog({ query: "original" })).source, "npm");
 });
 
 test("验证仅限主窗口主框架；禁止弹窗、下载、越域导航和跨域重定向", async () => {

@@ -158,8 +158,9 @@
 - 其他版本的技能目录原样保留；用户主动放进 `~/.pi/agent/skills` 或 `~/.agents/skills` 的技能仍按通用目录规则发现。共存、禁用、列表来源及文件保留回归见 `tests/bundledSkillIsolation.test.mjs`。
 
 ## Pi 扩展商店搜索
+- 首次打开、输入和首次搜索前筛选不联网；回车或点击搜索提交，空词浏览全部。搜索后切换筛选或排序会自动重查。
 - `piPackageCatalog.ts` 优先读取 pi.dev。HTTP 错误、超时、Cloudflare 验证页（包括 200）或无法识别的空页会触发 `npmPackageCatalog.ts` 查询 npm 官方 Registry；均失败时才用同条件旧缓存。
-- 商店降级或加载失败时可手动验证 pi.dev。`piCatalogSession.ts` 为官网请求和用户主动打开的验证窗口复用独立的持久 Chromium 会话，按站点规则保存 Cookie，沿用桌面代理；npm 仍走普通网络。关闭窗口只触发重试，不代表验证成功；其他查询的旧缓存仅供失败回退。
+- 商店降级或加载失败时可手动验证 pi.dev。`piCatalogSession.ts` 为官网请求和用户主动打开的验证窗口复用独立的持久 Chromium 会话，按站点规则保存 Cookie，沿用桌面代理；npm 仍走普通网络。关闭窗口时，优先复用与本次查询匹配的公开目录卡片和分页信息，不再强制发起第二次请求；未取得有效目录时再重试。窗口关闭本身不代表验证成功。
 - npm 的 `keywords:pi-package` 限定候选包，自由文本只影响相关度，不能把 `total` 当搜索命中数。浏览时每页 50 条、页内排序；搜索时在前 250 个候选中匹配、排序、分页。类型依据 npm 关键词，可能不如 pi.dev 完整；详情链接指向 npm，安装源仍为 `npm:<name>`。
 
 ## 技能商店安装链路（net.fetch 搜索 + spawn 进度 + 代理 env 注入）
