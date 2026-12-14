@@ -1,3 +1,5 @@
+export { createMobileService, type MobileService, type MobileServiceOptions } from "./mobileService";
+export { bindMobileWeb } from "./mobileWeb";
 export {
 	forgetMobileDevice,
 	loadMobileCredential,

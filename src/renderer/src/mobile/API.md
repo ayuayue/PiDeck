@@ -1,21 +1,77 @@
-# Mobile React bridge API
+# Mobile React / Capacitor integration API
 
-This package is a TypeScript integration boundary for the React + Capacitor client. It intentionally has no React Native or Go networking runtime. Import from `src/renderer/src/mobile/index.ts`.
+Runtime imports: `src/renderer/src/mobile/index.ts`. Build-only import: `src/renderer/src/mobile/mobileWebPlugin.ts`. This connects the existing React WebChat to device-authenticated desktop routes; it does not implement a complete mobile UI or a native network plugin.
 
-## Pairing and credential storage
+## Charlie integration
 
-`createMobileReactBridge({ routes, pairing, storage })` is the integration entry point. `routes` implements `MobileDesktopRoutes`, a `Pick` of the existing `webApi.ts` functions for state, models, agents, sessions, history, approvals, model/thinking/permission changes, security level, and runtime activation. Implement that adapter with the paired device credential; do not directly use `webApi.ts`'s current global Web-token singleton. `MobilePairingInput` accepts a one-time QR payload or a manually entered code. `pairing` implements `MobilePairingExchange` against the desktop pairing route and `storage` implements platform-backed `MobileSecureStorage` (Capacitor Secure Storage / Keychain / Keystore). `pairMobileDevice()` validates and stores only the server-issued device credential. `loadMobileCredential()` validates stored data again; `forgetMobileDevice()` deletes local access.
+Add `mobileWebPlugin()` to the mobile Vite build's plugins. It injects mobile transport into the existing `webApi.ts`, `WebChatApp.tsx`, `webStateEvents.ts`, and `webExternalStream.ts` at build time. Desktop files and global fetch/EventSource are unchanged. Changed source anchors cause a build error rather than silently falling back to desktop transport.
 
-The pairing exchange must return `{ serverOrigin, deviceId, deviceToken, expiresAt }`. The origin must be HTTPS, and the token must be scoped to this device and revocable independently from the desktop Web token. Do not persist it in `localStorage`, place it in a URL, or report pairing success before the exchange and secure write both succeed. Expiry is an epoch millisecond timestamp or `null` when the server explicitly issues a non-expiring token. For SSE, use the Capacitor EventSource implementation that supports an Authorization header; the existing browser Web route accepts query tokens for EventSource, but that transport is not suitable for this credential.
+```ts
+import { bindMobileWeb, createMobileService } from "../../src/renderer/src/mobile";
 
-**Desktop route dependency:** the current desktop API has no one-time QR/manual pairing endpoint or device-token issuance/revocation contract. The existing Web token is a persistent shared service token. Therefore no concrete exchange implementation is exported yet; callers must fail closed until the desktop route implements this contract.
+const service = createMobileService({
+  origin: "https://desktop.example",
+  storage: secureCredentials,
+  nativeFetch,
+  onUnauthorized: showPairingScreen,
+});
+if (!(await service.restore())) {
+  await service.pair(invitationOrEightDigitCode, deviceName);
+}
+const release = bindMobileWeb(service);
+// Mount the existing WebChatApp after binding.
+// On teardown: unmount WebChatApp, then call release().
+```
 
-## Reused React/Web behavior
+`secureCredentials` is compatible with Charlie's existing `src/native.ts` adapter:
 
-`index.ts` re-exports the existing retrying chat fetch, historical message conversion, history snapshot calibration, stream recovery decision, and replay-safe external SSE message merger. State/session/model/agent/approval shapes are the actual `/api/state`, `/api/models`, `/api/agents`, and `/api/ui-response` contracts in `webTypes.ts` and `webApi.ts`. Session, model, permission, and approval actions must call those existing Web routes so their desktop Agent/runtime validation remains authoritative.
+```ts
+type Storage = {
+  get(key: string): Promise<string | null>;
+  set(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
+};
+type NativeFetch = typeof fetch;
+```
 
-The SSE routes are `/api/events` and `/api/sessions/:id/stream`; reconnect is EventSource-managed, while `decideStreamRecovery()` and `ExternalReplyMerger` retain the Web client’s catch-up and duplicate-frame behavior. Prompt retries must preserve the original `messageId` used by `/api/chat`; the existing `createRetryingChatFetch()` only retries replayable bodies and never regenerates that ID.
+Charlie must supply `nativeFetch(input, init): Promise<Response>` with these exact behaviors:
 
-## Desktop route evidence
+- Support the absolute HTTPS string URL and RequestInit used here: method, Headers, string JSON body, AbortSignal, `credentials: "omit"`, `redirect: "error"`, `cache: "no-store"`, and `referrerPolicy: "no-referrer"`.
+- Use native HTTP without browser Origin, cookies, or ambient authentication. Verify the server certificate and hostname normally. Reject redirects without following them or forwarding the Bearer token.
+- Resolve at response headers, preserving status and headers. Expose raw incremental bytes through `Response.body: ReadableStream<Uint8Array>`. This is required for both GET SSE routes and POST `/api/chat` streaming, not just completed JSON requests.
+- Reject network/TLS failures; return HTTP error responses with their real status. Do not add automatic retries or SSE reconnections: the TypeScript layer owns those policies.
+- Honor AbortSignal before headers and throughout body consumption. Cancelling the body must close native I/O and remove native listeners. Do not buffer the entire stream or leave native work running after cancellation.
 
-The route dispatcher is `src/main/web/WebApiRoutes.ts` and is composed by `WebServiceManager`. `tests/mobileReactRoutes.test.mjs` exercises that live dispatcher with in-memory dependencies and asserts state, model, agent, approval, and session/runtime route responses. No network listener is started by those tests.
+The native bridge's internal plugin/event method names are Charlie's implementation choice; only this fetch-compatible API is consumed. Buffered `CapacitorHttp.request()` alone is insufficient. A browser EventSource adapter alone is insufficient. Required Web APIs include ReadableStream, TransformStream, TextDecoder, AbortSignal.any/timeout, and crypto.randomUUID; the supported WebView must provide them or the shell must supply compatible polyfills.
+
+## Concrete service
+
+- `pair(invitation: string, deviceName: string): Promise<void>` accepts an eight-digit code or `pideck://pair?url=<encoded HTTPS origin>&code=<code>`. POST `/api/pair/exchange` uses `{code, deviceName}` and consumes the actual `{deviceId, token, hostName}` response. A successful secure write is required; a failed write attempts server-side revoke and propagates failure.
+- `restore(): Promise<boolean>` loads and validates the origin-scoped secure credential without a network request. It invalidates previous requests/streams; call it before mounting WebChat. It does not prove that a persisted token is still valid server-side.
+- `fetch: typeof fetch` accepts only relative `/api/...` string inputs. It injects the configured HTTPS origin and device Bearer token; foreign origins, URL query tokens, and direct pairing-route calls are rejected. It preserves HTTP statuses. A 401 invalidates the generation, removes the matching stored credential, invokes `onUnauthorized`, and rejects.
+- `openStream(path)` supports only `/api/events` and `/api/sessions/:id/stream`. Its EventSource-like interface provides `onopen`, `onmessage`, `onerror`, EventTarget listeners, `restart()`, and `close()`. It has no Last-Event-ID replay contract: Web history catch-up reconciles reconnects. Delay starts at 500 ms and doubles to 30 s, with 20 s header / 45 s inactivity watchdogs.
+- `resume(): Promise<void>` restarts active GET streams and fetches state. The bound Web external-stream hook loads session history on every stream open. Wire this method to Charlie's existing native lifecycle bridge. Resolution of resume does not mean asynchronous stream/history reconciliation has finished.
+- `revoke(): Promise<void>` aborts active requests/streams, POSTs `/api/pair/revoke`, and deletes the matching secure credential after success. A failed server revoke preserves the credential for explicit retry; closed streams must be remounted afterward.
+- `dispose(): void` aborts the connection without deleting or revoking the stored credential. The disposer returned by `bindMobileWeb` calls it. Unmount before unbinding/replacing a service; only one binding is active per module instance.
+
+Generation changes guard both delayed response headers and body consumption after headers have arrived. Chat retains explicit `messageId`, otherwise the last user message's ID, otherwise one generated UUID; `webChatFetch.ts` retries a replayable network failure once with the same serialized body. This preserves the desktop's request-ID deduplication contract; it is not a durable offline send queue.
+
+Device credentials are stored under `pideck.mobile.v1.${encodeURIComponent(origin)}`. Device tokens must match the actual `pdm_` format and never use localStorage or query strings. The older `createMobileReactBridge` and `MobileSecureStorage` exports remain low-level dependency-injection helpers; their read/write credential interface differs from the concrete service's get/set/remove storage and they do not connect WebChat themselves.
+
+## Desktop evidence and reuse
+
+The integration test loads actual `src/main/web` from host commit `fd4f0f87ae7246c4e556044d96bd65ec8e7ed2fc` when those files are absent locally (pairing introduced in `564a47bfd`). `legion/mobile-final` at `152a6ef9d` has the same web host sources. `PIDECK_MOBILE_HOST_ROOT` can select a host fixture checkout. No desktop commit is cherry-picked into this branch.
+
+The host accepts device Bearer authentication through its native/no-Origin, loopback-upstream path. Browser Origin device calls are rejected even though preflight is supported. Production HTTPS termination must preserve that topology (for example, the host's Tailscale serve setup); the TS layer does not change host CORS or authentication.
+
+Reused modules:
+
+- `web/webTypes.ts` and `web/webApi.ts`: real Agent/session/model/permission/approval routes, message history conversion, and shared types.
+- `web/webChatFetch.ts`: replayable chat network retry.
+- `web/webHistoryLoad.ts` and `web/webStreamRecovery.ts`: history calibration and recovery decisions.
+- `web/webExternalStream.ts`: replay-safe message merger and session history catch-up hook.
+- `web/webStateEvents.ts` and `web/WebChatApp.tsx`: existing React state stream and AI SDK chat flow.
+
+`tests/mobileReactRoutes.test.mjs` covers actual dispatcher state/model/Agent/session/approval/model-permission routes. `tests/mobileReactConnection.test.mjs` runs the actual WebServiceManager over loopback HTTP and a verified, ephemeral-certificate HTTPS proxy, exercising pairing replay rejection, Bearer/Origin/CORS, secure-write rollback, redirect/foreign-host rejection, chat request IDs, revoke, delayed headers/body generation isolation, both SSE streams, disconnect/reconnect, replay deduplication, and history catch-up. It uses the real WebChat AI SDK transport and transformed Web modules.
+
+Not verified: native Android/iOS transport, device WebView compatibility, Keychain/Keystore behavior on hardware, real Tailscale deployment, and every WebChat UI action. Charlie still owns native streaming fetch and shell wiring/build integration. These loopback tests establish the TS/desktop contract, not completion of the whole mobile client.

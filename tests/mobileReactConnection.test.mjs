@@ -1,0 +1,343 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { request } from "node:http";
+import { createServer } from "node:https";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import test from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { build, transform } from "esbuild";
+import { unzipSync } from "fflate";
+import { Agent } from "undici";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+
+async function loadDesktop() {
+	const root = process.env.PIDECK_MOBILE_HOST_ROOT ?? ".";
+	if (existsSync(resolve(root, "src/main/web/MobilePairing.ts"))) return { ...loadTsCommonJs(resolve(root, "src/main/web/WebServiceManager.ts")), ...loadTsCommonJs(resolve(root, "src/main/web/MobilePairing.ts")) };
+	const archive = execFileSync("git", ["archive", "--format=zip", "fd4f0f87ae7246c4e556044d96bd65ec8e7ed2fc", "src/main/web"], { maxBuffer: 4 * 1024 * 1024 });
+	const files = unzipSync(archive);
+	const result = await build({
+		stdin: { resolveDir: resolve("src/main/web"), contents: `export * from './WebServiceManager'; export * from './MobilePairing'` },
+		bundle: true,
+		write: false,
+		platform: "node",
+		packages: "external",
+		plugins: [
+			{
+				name: "desktop-sample",
+				setup(builder) {
+					builder.onResolve({ filter: /^\.\// }, ({ path, resolveDir }) => {
+						if (resolveDir !== resolve("src/main/web")) return;
+						return { path: `src/main/web/${path.slice(2)}.ts`, namespace: "desktop" };
+					});
+					builder.onLoad({ filter: /.*/, namespace: "desktop" }, ({ path }) => ({ contents: files[path], loader: "ts", resolveDir: resolve("src/main/web") }));
+				},
+			},
+		],
+	});
+	const module = { exports: {} };
+	new Function("module", "require", "__dirname", result.outputFiles[0].text)(module, createRequire(import.meta.url), resolve("src/main/web"));
+	return module.exports;
+}
+const { WebServiceManager, MobilePairing } = await loadDesktop();
+const { mobileWebPlugin } = loadTsCommonJs("src/renderer/src/mobile/mobileWebPlugin.ts");
+const mobile = mobileWebPlugin();
+
+async function renderer() {
+	const result = await build({
+		stdin: {
+			resolveDir: resolve("src/renderer/src"),
+			contents: `export * from './mobile'; export * from './mobile/mobileWeb'; export * as api from './web/webApi'; export * from './web/webStateEvents'; export * from './web/webExternalStream'`,
+		},
+		bundle: true,
+		write: false,
+		platform: "node",
+		packages: "external",
+		plugins: [
+			{
+				name: mobile.name,
+				setup(builder) {
+					builder.onLoad({ filter: /[\\/]web[\\/].+\.ts$/ }, async ({ path }) => {
+						const output = mobile.transform(await readFile(path, "utf8"), path);
+						if (output) return { contents: output.code, loader: "ts" };
+					});
+				},
+			},
+		],
+	});
+	const module = { exports: {} };
+	const require = createRequire(import.meta.url);
+	const effects = [];
+	const cleanups = [];
+	const hooks = {
+		useRef: (current) => ({ current }),
+		useState: (initial) => [typeof initial === "function" ? initial() : initial, () => {}],
+		useEffect: (callback) => effects.push(callback),
+	};
+	const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+	new Function("module", "require", "document", result.outputFiles[0].text)(module, (id) => (id === "react" ? hooks : require(id)), document);
+	const entry = resolve("src/renderer/src/web/WebChatApp.tsx");
+	const chat = await transform(mobile.transform(await readFile(entry, "utf8"), entry).code, { format: "cjs", loader: "tsx" });
+	const app = { exports: {} };
+	let transport;
+	const captured = new Error("Captured WebChat transport");
+	const imports = {
+		react: hooks,
+		ai: require("ai"),
+		"./webApi": module.exports.api,
+		"../mobile/mobileWeb": module.exports,
+		"./useWebHeaderAutoHide": { useWebHeaderAutoHide: () => ({}) },
+		"./useIsMobileViewport": { useIsMobileViewport: () => true },
+		"@ai-sdk/react": {
+			useChat(options) {
+				transport = options.transport;
+				throw captured;
+			},
+		},
+	};
+	new Function("module", "require", chat.code)(app, (id) => imports[id] ?? {});
+	assert.throws(
+		() => app.exports.WebChatApp(),
+		(error) => error === captured,
+	);
+	return {
+		...module.exports,
+		transport,
+		mount() {
+			for (const effect of effects) cleanups.push(effect());
+		},
+		unmount() {
+			for (const cleanup of cleanups) cleanup?.();
+		},
+	};
+}
+
+async function sample(context) {
+	const folder = await mkdtemp(join(tmpdir(), "pideck-react-"));
+	context.after(() => rm(folder, { recursive: true, force: true }));
+	const gitOpenSSL = "C:/Program Files/Git/usr/bin/openssl.exe";
+	execFileSync(existsSync(gitOpenSSL) ? gitOpenSSL : "openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", "key.pem", "-out", "cert.pem"], { cwd: folder, stdio: "pipe", windowsHide: true });
+	const cert = readFileSync(join(folder, "cert.pem"));
+	const dispatcher = new Agent({ connect: { ca: cert } });
+	let origin;
+	let emit;
+	const prompts = [];
+	const approvals = [];
+	const manager = new WebServiceManager({
+		mobilePairing: new MobilePairing(join(folder, "devices.json"), async () => origin),
+		listProjects: () => [{ id: "project" }],
+		listCatalogSessions: async () => [{ id: "session", projectId: "project", title: "test" }],
+		listSessionRuntimes: () => [],
+		listPendingUiRequests: () => [],
+		listAgentProfiles: () => [{ id: "profile", name: "test" }],
+		listModels: async () => [{ id: "model" }],
+		respondToUi: async (body) => approvals.push(body),
+		getSessionIdForAgent: () => "session",
+		subscribePiEvents(handler) {
+			emit = (event) => handler("agent", event);
+			return () => {};
+		},
+		readSessionMessagePage: async () => ({ total: 1, nextBefore: null, messages: [{ id: "history", role: "assistant", text: "restored", timestamp: 1 }] }),
+		sendSessionPrompt: async (body) => {
+			prompts.push(body);
+			emit({ type: "message_start", message: { role: "assistant", id: "answer" } });
+			emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "你好" } });
+			emit({ type: "agent_settled" });
+			return { accepted: true };
+		},
+	});
+	await manager.start("127.0.0.1", 0, true);
+	const calls = [];
+	const live = new Map();
+	const server = createServer({ key: readFileSync(join(folder, "key.pem")), cert }, (incoming, outgoing) => {
+		const { url, method, headers } = incoming;
+		calls.push({ url, method, bearer: /^Bearer pdm_[\w-]{43}$/.test(headers.authorization ?? ""), origin: headers.origin, time: Date.now() });
+		if (url === "/api/redirect") {
+			outgoing.writeHead(307, { location: `http://127.0.0.1:${manager.current.port}/api/unexpected` });
+			outgoing.end();
+			return;
+		}
+		const upstream = request({ hostname: "127.0.0.1", port: manager.current.port, path: url, method, headers }, (response) => {
+			live.set(url, outgoing);
+			outgoing.writeHead(response.statusCode, response.headers);
+			outgoing.flushHeaders();
+			response.on("error", () => outgoing.destroy());
+			response.pipe(outgoing);
+		});
+		upstream.on("error", () => outgoing.destroy());
+		outgoing.on("close", () => upstream.destroy());
+		incoming.pipe(upstream);
+	});
+	await new Promise((accept, reject) => server.once("error", reject).listen(0, "127.0.0.1", accept));
+	origin = `https://127.0.0.1:${server.address().port}`;
+	context.after(async () => {
+		await dispatcher.destroy();
+		server.closeAllConnections();
+		server.close();
+		await manager.stop();
+	});
+	const stored = new Map();
+	const storage = { get: async (key) => stored.get(key) ?? null, set: async (key, value) => stored.set(key, value), remove: async (key) => stored.delete(key) };
+	const nativeFetch = (url, init) => fetch(url, { ...init, dispatcher });
+	return { origin, calls, live, prompts, approvals, stored, storage, nativeFetch, emit, devices: async () => (await manager.manageMobile({ action: "status" })).devices, invite: async () => (await manager.manageMobile({ action: "invite" })).invite };
+}
+
+async function until(condition) {
+	const deadline = Date.now() + 5000;
+	while (!condition()) {
+		if (Date.now() > deadline) assert.fail(`Timed out waiting for ${condition}`);
+		await sleep(20);
+	}
+}
+
+test("TLS → desktop pairing, native Bearer, Web API, chat retry and revocation", { timeout: 20000 }, async (context) => {
+	const host = await sample(context);
+	const web = await renderer();
+	const invitation = await host.invite();
+	const browserHeaders = { origin: "https://localhost", "content-type": "application/json" };
+	const options = await host.nativeFetch(`${host.origin}/api/pair/exchange`, { method: "OPTIONS", headers: browserHeaders });
+	assert.equal(options.status, 204);
+	assert.match(options.headers.get("access-control-allow-headers"), /authorization/i);
+	assert.equal((await host.nativeFetch(`${host.origin}/api/pair/exchange`, { method: "POST", headers: browserHeaders, body: JSON.stringify({ code: invitation.code, deviceName: "phone" }) })).status, 401);
+	const bodies = [];
+	const service = web.createMobileService({
+		...host,
+		nativeFetch: async (url, init) => {
+			assert.equal(init.redirect, "error");
+			assert.equal(new URL(url).origin, host.origin);
+			if (url.endsWith("/api/chat")) {
+				bodies.push(init.body);
+				if (bodies.length === 1) throw new TypeError("interrupted before response");
+			}
+			return host.nativeFetch(url, init);
+		},
+	});
+	const release = web.bindMobileWeb(service);
+	context.after(release);
+	await assert.rejects(service.pair("pideck://pair?url=https%3A%2F%2Fother.invalid&code=12345678", "phone"));
+	await service.pair(invitation.uri, "phone");
+	assert.equal(host.stored.size, 1);
+	const replay = web.createMobileService({ ...host, storage: { ...host.storage, get: async () => null } });
+	await assert.rejects(replay.pair(invitation.code, "other"), /401/);
+	assert.equal((await web.api.fetchState()).projects[0].id, "project");
+	assert.equal((await web.api.fetchModels())[0].id, "model");
+	assert.equal((await web.api.fetchAgents())[0].id, "profile");
+	await web.api.respondToUi({ sessionId: "session", agentId: "agent", requestId: "ask", runtimeGeneration: 7, response: { confirmed: true } });
+	assert.equal(host.approvals[0].runtimeGeneration, 7);
+	for (const path of ["https://outside.invalid/api/state", "//outside.invalid/api/state", "/api/../other", "/api/state?token=bad"]) await assert.rejects(service.fetch(path));
+	await assert.rejects(service.fetch("/api/redirect"));
+	assert.equal(host.calls.at(-1).url, "/api/redirect");
+	const result = await web.transport.sendMessages({ chatId: "session", trigger: "submit-message", messages: [{ id: "user-1", role: "user", parts: [{ type: "text", text: "hello" }] }] });
+	const chunks = await Array.fromAsync(result);
+	assert.equal(chunks.find((chunk) => chunk.type === "text-delta").delta, "你好");
+	assert.equal(chunks.at(-1).type, "finish");
+	assert.equal(bodies.length, 2);
+	assert.equal(bodies[0], bodies[1]);
+	assert.equal(host.prompts[0].requestId, "user-1");
+	await (await service.fetch("/api/chat", { method: "POST", body: JSON.stringify({ id: "session", messageId: "explicit", messages: [{ id: "other", role: "user", content: "next" }] }) })).text();
+	assert.equal(host.prompts[1].requestId, "explicit");
+	const restored = web.createMobileService(host);
+	assert.equal(await restored.restore(), true);
+	await service.revoke();
+	assert.equal(host.stored.size, 0);
+	await assert.rejects(restored.fetch("/api/state"), /expired/);
+	assert.ok(host.calls.filter(({ url }) => !url.includes("exchange")).every(({ bearer, origin, url }) => bearer && !origin && !url.includes("token=")));
+});
+
+test("discard delayed generations and roll back an exchange when keychain storage fails", { timeout: 20000 }, async (context) => {
+	const host = await sample(context);
+	const web = await renderer();
+	const failed = web.createMobileService({
+		...host,
+		storage: {
+			...host.storage,
+			set: async () => {
+				throw new Error("keychain locked");
+			},
+		},
+	});
+	await assert.rejects(failed.pair((await host.invite()).code, "test"), /keychain locked/);
+	assert.equal((await host.devices()).length, 0);
+	const pending = Promise.withResolvers();
+	const delivered = Promise.withResolvers();
+	const service = web.createMobileService({
+		...host,
+		nativeFetch: async (url, init) => {
+			const response = await host.nativeFetch(url, init);
+			if (url.endsWith("/api/state")) return new Response(await response.text(), response);
+			if (url.endsWith("/api/models")) {
+				const buffered = new Response(await response.text(), response);
+				delivered.resolve();
+				await pending.promise;
+				return buffered;
+			}
+			return response;
+		},
+	});
+	await service.pair((await host.invite()).code, "phone");
+	const headersReceived = await service.fetch("/api/state");
+	const stale = service.fetch("/api/models");
+	await delivered.promise;
+	assert.equal(await service.restore(), true);
+	pending.resolve();
+	await assert.rejects(stale, { name: "AbortError" });
+	await assert.rejects(headersReceived.json(), { name: "AbortError" });
+	const wrongHost = web.createMobileService({ ...host, origin: "https://other.invalid", storage: { ...host.storage, get: async () => [...host.stored.values()][0] } });
+	await assert.rejects(wrongHost.restore(), /Invalid mobile credential/);
+	await assert.rejects(wrongHost.fetch("/api/state"));
+	const observer = web.createMobileService(host);
+	await observer.restore();
+	await observer.revoke();
+	await assert.rejects(service.fetch("/api/state"), /expired/);
+	await service.pair((await host.invite()).code, "phone");
+	await service.revoke();
+});
+
+test("desktop state and session SSE reconnect, replay and WebChat history catch-up", { timeout: 20000 }, async (context) => {
+	const host = await sample(context);
+	const web = await renderer();
+	const service = web.createMobileService(host);
+	await service.pair((await host.invite()).code, "phone");
+	const release = web.bindMobileWeb(service);
+	context.after(() => {
+		web.unmount();
+		release();
+	});
+	const states = [];
+	const history = [];
+	web.useWebStateEvents((state) => states.push(state));
+	web.useExternalSessionStream({ sessionId: "session", enabled: true, runtimeBusy: true, onSettled: async (id) => history.push(web.chatMessagesToUiMessages((await web.api.fetchMessagePage(id)).messages)) });
+	web.mount();
+	const path = "/api/sessions/session/stream";
+	await until(() => history.length === 1 && states.length === 1);
+	assert.equal(states[0].sessions[0].id, "session");
+	const merger = new web.ExternalReplyMerger();
+	const stream = service.openStream(path);
+	let opened = 0;
+	stream.onopen = () => {
+		opened++;
+		merger.reset();
+	};
+	stream.onmessage = ({ data }) => merger.applyFrame(JSON.parse(data));
+	await until(() => opened === 1);
+	host.emit({ type: "message_start", message: { role: "assistant", id: "live" } });
+	host.emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "first" } });
+	await until(() => merger.snapshot()?.message.parts[0]?.text === "first");
+	const lost = Date.now();
+	host.live.get(path).destroy();
+	host.live.get("/api/events").destroy();
+	await until(() => opened === 2 && states.length >= 2 && merger.snapshot()?.message.parts[0]?.text === "first");
+	assert.ok(Date.now() - lost >= 450);
+	stream.close();
+	await service.resume();
+	await until(() => history.length >= 2 && states.length >= 3);
+	assert.equal(history.at(-1)[0].parts[0].text, "restored");
+	assert.ok(host.calls.slice(1).every(({ bearer, origin, url }) => bearer && !origin && !url.includes("token=")));
+	await service.revoke();
+	const count = host.calls.length;
+	await sleep(600);
+	assert.equal(host.calls.length, count);
+});
