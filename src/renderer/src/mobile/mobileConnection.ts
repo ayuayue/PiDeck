@@ -1,0 +1,67 @@
+import type { WebPendingUiRequest, WebState } from "../web/webTypes";
+
+export type MobilePairingInput = { method: "qr"; payload: string } | { method: "manual"; code: string };
+
+export type MobileDeviceCredential = {
+	serverOrigin: string;
+	deviceId: string;
+	deviceToken: string;
+	expiresAt: number | null;
+};
+
+export interface MobileSecureStorage {
+	read(): Promise<MobileDeviceCredential | null>;
+	write(credential: MobileDeviceCredential): Promise<void>;
+	remove(): Promise<void>;
+}
+
+/** Implemented by the desktop one-time pairing route; there is no fallback exchange. */
+export interface MobilePairingExchange {
+	exchange(input: MobilePairingInput): Promise<MobileDeviceCredential>;
+}
+
+export type MobileRouteSnapshot = Pick<WebState, "projects" | "sessions" | "runtimes" | "pendingUiRequests">;
+export type MobileApproval = WebPendingUiRequest;
+export type MobileDesktopRoutes = Pick<typeof import("../web/webApi"), "fetchState" | "fetchModels" | "fetchAgents" | "createSession" | "fetchMessagePage" | "respondToUi" | "setRuntimeModel" | "setRuntimeThinking" | "setRuntimePermission" | "setSessionSecurityLevel" | "activateRuntime">;
+
+export function normalizeSecureOrigin(input: string): string {
+	const url = new URL(input);
+	if (url.protocol !== "https:" || url.username || url.password || url.pathname !== "/" || url.search || url.hash) {
+		throw new Error("Mobile pairing requires a clean HTTPS server origin");
+	}
+	return url.origin;
+}
+
+export function validateMobileCredential(input: MobileDeviceCredential): MobileDeviceCredential {
+	const serverOrigin = normalizeSecureOrigin(input.serverOrigin);
+	if (!input.deviceId.trim() || !input.deviceToken.trim()) throw new Error("Pairing response is missing a device identity or token");
+	if (input.expiresAt !== null && (!Number.isFinite(input.expiresAt) || input.expiresAt <= Date.now())) {
+		throw new Error("Pairing response contains an expired device token");
+	}
+	return { ...input, serverOrigin };
+}
+
+/** Persist only a successful server-issued, device-scoped credential in platform secure storage. */
+export async function pairMobileDevice(input: MobilePairingInput, exchange: MobilePairingExchange, storage: MobileSecureStorage): Promise<MobileDeviceCredential> {
+	const credential = validateMobileCredential(await exchange.exchange(input));
+	await storage.write(credential);
+	return credential;
+}
+
+export async function loadMobileCredential(storage: MobileSecureStorage): Promise<MobileDeviceCredential | null> {
+	const credential = await storage.read();
+	return credential ? validateMobileCredential(credential) : null;
+}
+
+export async function forgetMobileDevice(storage: MobileSecureStorage): Promise<void> {
+	await storage.remove();
+}
+
+export function createMobileReactBridge(dependencies: { routes: MobileDesktopRoutes; pairing: MobilePairingExchange; storage: MobileSecureStorage }) {
+	return {
+		routes: dependencies.routes,
+		pair: (input: MobilePairingInput) => pairMobileDevice(input, dependencies.pairing, dependencies.storage),
+		credential: () => loadMobileCredential(dependencies.storage),
+		disconnect: () => forgetMobileDevice(dependencies.storage),
+	};
+}
