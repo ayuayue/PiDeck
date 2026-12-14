@@ -19,6 +19,7 @@ import { performAcpHandshake } from "./AcpHandshake";
 import { spawnAcpProcess } from "./AcpProcessHost";
 import { pushStderrTail, rememberTurnNotification } from "./acpRuntimeDiagnostics";
 import { failureMessage } from "../../shared/retry/transientFailure";
+import { appendAcpTurnDiagnostic, describeAcpConnectionFailure } from "./acpTurnDiagnostics";
 
 /** 断线重连的握手上限：比冷启动 60s 短，重连失败要尽快让用户看到失败而不是干等。 */
 const RESPAWN_HANDSHAKE_TIMEOUT_MS = 20_000;
@@ -103,6 +104,15 @@ export class AcpRuntimeLifecycle {
 		conn.on("server-request-resolved", (id: unknown) => {
 			if (runtime.conn === conn && (typeof id === "string" || typeof id === "number")) runtime.permissions.withdraw(id);
 		});
+		conn.on("turn-progress", () => {
+			if (runtime.conn !== conn || !runtime.turnActive || runtime.cancelling) return;
+			runtime.turnSawActivity = true;
+			runtime.lastUpdateAt = Date.now();
+			if (runtime.tab.activity?.phase === "retrying") this.setActivity(runtime, "waiting_response");
+		});
+		conn.on("turn-retrying", () => {
+			if (runtime.conn === conn && runtime.turnActive && !runtime.cancelling) this.setActivity(runtime, "retrying");
+		});
 		conn.on("turn-uncertain", () => {
 			if (runtime.conn !== conn) return;
 			// A deadline without turn/completed leaves execution uncertain: never reconnect/replay it.
@@ -116,6 +126,7 @@ export class AcpRuntimeLifecycle {
 			if (runtime.conn !== conn) return;
 			if (runtime.conn && runtime.conn.isClosed() && runtime.status === "closed") return;
 			const wasTurnActive = runtime.turnActive;
+			const unexpectedIdleClose = !wasTurnActive && !runtime.cancelling && !runtime.escalatedStop;
 			this.host.clearTurnTimers(runtime);
 			runtime.status = "error";
 			runtime.tab.status = "error";
@@ -125,10 +136,22 @@ export class AcpRuntimeLifecycle {
 			// 结算排到 update 链尾:死亡前最后一批 update 可能还在链上物化,
 			// 直接 settle 会把未消费的流式块拆成新回合。
 			runtime.updateChain = runtime.updateChain
-				.then(() => {
+				.then(async () => {
 					runtime.projection = settleAcpTurn(runtime.projection, "error");
+					if (unexpectedIdleClose) {
+						runtime.projection = {
+							...runtime.projection,
+							messages: appendAcpTurnDiagnostic(runtime.projection.messages, {
+								agentId: runtime.tab.id,
+								tool: runtime.tool.name,
+								i18nKey: "acp.connectionLost",
+								details: describeAcpConnectionFailure(runtime.tool.name, error, runtime.stderrTail, false),
+							}),
+						};
+					}
 					this.host.failPendingPermissions(runtime);
 					this.host.flushMessages(runtime, true);
+					if (unexpectedIdleClose) await this.host.persistArchive(runtime);
 					this.host.emitAgentsState();
 					this.host.emitRuntimeState(runtime.tab.id);
 					if (error) this.host.logger?.warn("acp", `[${runtime.tool.name}] connection closed: ${error.message}`);

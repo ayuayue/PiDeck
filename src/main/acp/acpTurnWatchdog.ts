@@ -10,6 +10,7 @@
  * 在途 prompt 被拒 → sendPrompt catch 定向结算），本模块不直接杀进程。
  * runtime 归属校验（ownsRuntime）保证 stop/重建后的旧定时器不再作用于新 runtime。
  */
+import { resolveAcpPermissionAgent } from "../../shared/acpPermissionLevels";
 import type { AcpAbortEscalationReason, AcpAgentRuntime } from "./acpAgentRuntime";
 
 /** abort 后等 CLI 自行收口的宽限;超时回合仍未结算则升级强杀(CLI wedged 不处理 cancel 的实测兑底)。 */
@@ -19,6 +20,11 @@ const ABORT_ESCALATION_MS = 5_000;
  *  等用户输入），留 3 倍余量；审批与在途工具另有豁免（见 armStallWatchdog）。
  *  真卡死时多等 90s 只影响收口速度，不影响正确性。 */
 const PROMPT_STALL_TIMEOUT_MS = 180_000;
+
+export function isCodexRuntime(runtime: AcpAgentRuntime): boolean {
+	const agent = resolveAcpPermissionAgent(runtime.tool);
+	return agent === "codex-acp" || agent === "codex-app-server";
+}
 
 export type AcpTurnWatchdogHost = {
 	/** runtime 归属校验：stop/重建后旧定时器不得再作用于新 runtime。 */
@@ -78,10 +84,11 @@ export class AcpTurnWatchdog {
 	armStallWatchdog(runtime: AcpAgentRuntime): void {
 		this.clearStallWatchdog(runtime);
 		runtime.lastUpdateAt = Date.now();
-		const timeoutMs = this.host.promptStallTimeoutMs ?? PROMPT_STALL_TIMEOUT_MS;
-		const intervalMs = Math.max(50, Math.min(5_000, Math.floor(timeoutMs / 3)));
+		// Codex 深度推理可能不推任何可见内容。默认只用连接层的滚动截止，仍保留审批续时和用户显式设置的短阈值。
+		const timeoutMs = this.host.promptStallTimeoutMs ?? (isCodexRuntime(runtime) ? undefined : PROMPT_STALL_TIMEOUT_MS);
+		const intervalMs = timeoutMs === undefined ? 5_000 : Math.max(50, Math.min(5_000, Math.floor(timeoutMs / 3)));
 		runtime.stallTimer = setInterval(() => {
-			if (!this.host.ownsRuntime(runtime) || !runtime.turnActive) {
+			if (!this.host.ownsRuntime(runtime) || !runtime.turnActive || runtime.cancelling) {
 				this.clearStallWatchdog(runtime);
 				return;
 			}
@@ -93,6 +100,7 @@ export class AcpTurnWatchdog {
 				runtime.turnDeadlineRefresh?.();
 				return;
 			}
+			if (timeoutMs === undefined) return;
 			// 在途工具调用不算静默：那是 agent 合法等待工具结束（npm install/构建/测试等
 			// 长命令在 tool_call started→completed 之间可长时间无流式输出），与挂起审批同等
 			// 豁免。刷新静默基准=工具收口后重新起算；真悬死由回合兑底超时收口（#411）。

@@ -2029,6 +2029,26 @@ test("空白回合:debugDetails 带出 CLI stderr / 非标准通知 / update 统
 	assert.match(details, /session\/error/, "协议外通知同样要留下痕迹");
 });
 
+test("agent 自行返回 cancelled 时按意外中断处理并保留用户消息", async (t) => {
+	const { manager, createAgent, lastProc } = harness(t, {
+		handler(frame) {
+			if (frame.method === "initialize") return { protocolVersion: 1, agentCapabilities: {} };
+			if (frame.method === "session/new") return { sessionId: "session-1" };
+			if (frame.method === "session/prompt") return { stopReason: "cancelled" };
+			return undefined;
+		},
+	});
+	const tab = await createAgent();
+	const result = await manager.sendPrompt({ agentId: tab.id, message: "do not silently discard this turn" });
+	assert.equal(result.accepted, false);
+	assert.equal(result.delivery, "unknown");
+	assert.equal(result.i18nKey, "acp.turnInterrupted");
+	const messages = manager.readMessages(tab.id);
+	assert.ok(messages.some((message) => message.role === "user" && message.text === "do not silently discard this turn"));
+	assert.ok(messages.some((message) => message.meta?.i18nKey === "acp.turnInterrupted"));
+	assert.equal(lastProc().methodFrames("session/prompt").length, 1);
+});
+
 test("空白回合:非标准 update 类型在诊断里可见(区分「没发」与「发了我们没消费」)", async (t) => {
 	const { manager, createAgent } = harness(t, {
 		handler: (frame, { writeFromCli }) => {

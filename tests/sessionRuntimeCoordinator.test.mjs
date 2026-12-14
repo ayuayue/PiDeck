@@ -627,6 +627,24 @@ test("dispatch lease is released when sender throws", async () => {
 	assert.doesNotThrow(() => coordinator.bindExistingAgent("session-1", "agent-1"));
 });
 
+test("a stopped agent preserves its explicit timeout reason without returning a dead runtime handle", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const harness = createHarness({
+		sender: async () => {
+			harness.tabs[0].status = "error";
+			return { accepted: false, delivery: "unknown", error: "timeout", i18nKey: "acp.turnTimeout", i18nParams: { tool: "Codex CLI", minutes: "15" } };
+		},
+	});
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	const result = await coordinator.send(prompt());
+	assert.equal(result.delivery, "unknown");
+	assert.equal(result.i18nKey, "acp.turnTimeout");
+	assert.equal(result.i18nParams.minutes, "15");
+	assert.equal(result.agentId, undefined);
+	assert.equal(result.runtimeGeneration, undefined);
+	assert.equal(result.sessionPath, undefined);
+});
+
 test("stale send result fails closed without exposing a runtime handle", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const started = deferred();

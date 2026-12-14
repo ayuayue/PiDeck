@@ -1412,11 +1412,10 @@ export class SessionRuntimeCoordinator {
 					delivery: "unknown",
 				};
 			}
-			if (!this.isCurrentDispatchLease(lease)) {
-				return this.unknownDelivery(input, "Session runtime binding changed during prompt dispatch");
-			}
+			if (!this.isCurrentDispatchLease(lease)) return this.unknownDelivery(input, "Session runtime binding changed during prompt dispatch");
 			const currentTab = this.agents.list().find((candidate) => candidate.id === lease.agentId && !isTerminalAgent(candidate));
 			if (!currentTab) {
+				if (!result.accepted && result.delivery === "unknown" && result.i18nKey) return { ...result, sessionId: input.sessionId, requestId: input.requestId };
 				return this.unknownDelivery(input, "Session runtime stopped during prompt dispatch");
 			}
 			// C9：attach patch 收拢 backend 特判（DSH 文件配对分支同时回写 dshSessionId）。

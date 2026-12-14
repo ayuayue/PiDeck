@@ -28,7 +28,7 @@ import { buildAcpAgentRuntime, buildAgentRuntimeState, buildAcpRestartInput, typ
 import { AcpConfigOptions } from "./AcpConfigOptions";
 import { AcpRuntimeLifecycle } from "./AcpRuntimeLifecycle";
 import { accumulateAcpUsage, acpReplyPerf, readAcpTurnUsage } from "./acpUsageMetrics";
-import { AcpTurnWatchdog } from "./acpTurnWatchdog";
+import { AcpTurnWatchdog, isCodexRuntime } from "./acpTurnWatchdog";
 import { AcpMessageSnapshotStore } from "./AcpMessageSnapshotStore";
 import type { AcpSessionArchive } from "./AcpSessionArchive";
 import { spawnAcpProcess } from "./AcpProcessHost";
@@ -40,6 +40,7 @@ import { describeEmptyTurn, emptyTurnRejection, escalatedStopRejection, hasTurnO
 import { decideAcpTurnRetry, resolveAcpTurnRetrySettings, type AcpTurnRetrySettings } from "./acpTurnRetry";
 import { failureMessage } from "../../shared/retry/transientFailure";
 import { pushStderrTail } from "./acpRuntimeDiagnostics";
+import { AcpInterruptedError, recordAcpTurnFailure } from "./acpTurnDiagnostics";
 import { persistAcpArchive, readAcpMessagesBySessionId, readAcpMessagesWithArchive, restoreAcpArchivedSnapshot } from "./acpSessionMessages";
 import { compactAcpAgent } from "./acpCompactCommand";
 
@@ -395,16 +396,6 @@ export class AcpAgentManager implements SessionAgentGateway {
 			if (this.runtimes.get(runtime.tab.id) !== runtime || conn.isClosed()) throw new Error("ACP agent process stopped before prompt dispatch");
 			if (runtime.cancelling) throw new Error("ACP prompt cancelled before dispatch");
 			this.updates.flushMessages(runtime, true);
-			// 回合 stall 看门狗:全静默(无 update/无挂起审批)超阈值先 cancel 再升级强杀,
-			// 否则 CLI 侧流错误吞掉回合(opencode 实测)时 UI 只能等 10 分钟兑底超时。
-			this.turnWatchdog.armStallWatchdog(runtime);
-			// 长回合请求不套默认 60s 短超时:深思模型单回合可超分钟级,超时应由 abort/stop/连接死亡驱动;
-			// 10 分钟兑底防真悬死(实测 codex-acp 思考型回合 >60s,见 scripts/acpLiveSmoke.mjs)。
-			// 可注入 deps.promptTurnTimeoutMs 供测试缩短。
-			// 回合兑底超时三段解析：静态测试注入 → settings 读口（每次派发实时读，变更后
-			// 新回合生效）→ 代码内默认 10min。截止随进展顺延（onArm 拿到 refresh 句柄，
-			// 回合内每有 session/update 就 refresh）：口径是「无进展静默上限」，长但健康的
-			// 回合不会因为总时长到点被掐断。
 			const turnTimeoutMs = this.deps.promptTurnTimeoutMs ?? this.deps.readAcpTimeoutSettings?.().promptTurnTimeoutMs ?? PROMPT_TURN_TIMEOUT_MS;
 			// 自动重试：协议层兜底，与具体 CLI 无关——本轮还没任何产出、错误像瞬时故障，
 			// 就重发同一个 session/prompt（判定/退避口径见 acpTurnRetry.ts）。
@@ -424,8 +415,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 				runtime.turnStartedAt = Date.now();
 				runtime.turnFirstTextAt = undefined;
 				runtime.turnFirstThoughtAt = undefined;
-				// 重试的每次派发都重新布防：上一轮失败后 clearTurnTimers 已撤掉旧定时器。
-				if (retryAttempts > 0) this.turnWatchdog.armStallWatchdog(runtime);
+				this.turnWatchdog.armStallWatchdog(runtime);
 				try {
 					this.lifecycle.setActivity(runtime, "waiting_response");
 					const result = (await attemptConn.request("session/prompt", { sessionId: runtime.acpSessionId, prompt }, turnTimeoutMs, (refresh) => {
@@ -437,7 +427,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 					// 每次判定都重新算产出：失败尝试可能仍在推 update（CLI 未及时收口）。
 					// 待审批的工具请求同样算「已经开动」：CLI 已经决定要执行某个工具（可能已在写文件），
 					// 此时重发会让它再跑一遍；而且用户还在面对审批弹窗，撤回气泡只会更混乱。
-					const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex) || runtime.permissions.hasPending();
+					const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex) || runtime.permissions.hasPending() || (runtime.tool.protocol === "codex-app-server" && runtime.turnSawActivity);
 					const connectionDead = !runtime.conn || runtime.conn.isClosed();
 					// ① 连接死亡（进程退出/stdout 断）：这不是「重发」而是「重开进程再重发」，
 					// 只有本轮无产出、未取消、未强杀且在预算内才做；连接换了必然要重派同一个 prompt。
@@ -544,6 +534,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			// 但链上每步含异步物化,settle 提前会把在途流式块拆成新回合。
 			await runtime.updateChain;
 			settledStopReason = promptResult?.stopReason ?? "end_turn";
+			if (settledStopReason === "cancelled" && !runtime.cancelling) throw new AcpInterruptedError();
 			runtime.projection = settleAcpTurn(runtime.projection, settledStopReason);
 			// 重试成功：同一张卡原地改成功态（不新建，时间线只留一条推进记录）。
 			if (retryAttempts > 0) runtime.projection = upsertAcpRetryStatus(runtime.projection, { agentId: runtime.tab.id, status: "success", attempt: retryAttempts, maxAttempts: retrySettings.maxRetries, delayMs: 0 });
@@ -571,7 +562,9 @@ export class AcpAgentManager implements SessionAgentGateway {
 			// 否则时间线会留一条没有回复的「幽灵消息」，而渲染层已把草稿回填输入框（会重发）。
 			// 用户主动取消(cancelling)不撤回:语义同 pi 后端 abort,用户消息留在时间线。
 			// 结算用 cancelled,与 abort 语义一致，不算错误。
-			if (!runtime.cancelling) runtime.projection = rollbackAcpUserPrompt(runtime.projection, seededIndex);
+			const timedOut = error instanceof AcpTimeoutError;
+			const uncertain = timedOut || error instanceof AcpInterruptedError || (isCodexRuntime(runtime) && runtime.turnSawActivity) || (runtime.turnSawActivity && runtime.conn?.isClosed());
+			if (!runtime.cancelling && !uncertain) runtime.projection = rollbackAcpUserPrompt(runtime.projection, seededIndex);
 			runtime.projection = settleAcpTurn(runtime.projection, runtime.cancelling ? "cancelled" : "error");
 			runtime.turnActive = false;
 			this.lifecycle.clearActivity(runtime);
@@ -580,13 +573,13 @@ export class AcpAgentManager implements SessionAgentGateway {
 			// 请求超时 ≠ agent 侧回合结束:agent 仍在跑旧回合,后续 session/prompt 会一直
 			// 排在它后面反复超时(opencode 卡死实测);abort() 也因 turnActive 已清而 no-op。
 			// 超时必须补发 session/cancel 让 agent 收口旧回合,否则会话永久卡死。
-			if (error instanceof AcpTimeoutError && runtime.conn && !runtime.conn.isClosed()) {
-				runtime.cancelling = true;
-				try {
+			if (timedOut && runtime.conn && !runtime.conn.isClosed()) {
+				if (!runtime.cancelling) {
+					runtime.cancelling = true;
 					runtime.conn.notify("session/cancel", { sessionId: runtime.acpSessionId, reason: "turn_timeout" });
-				} catch {
-					// 通知失败只能放弃:连接层随后会自行死亡/关闭并结算。
 				}
+				// 取消通知没有回执，超时的 prompt 已不在 pending 中，不能再把同一连接交给下一轮。
+				if (isCodexRuntime(runtime)) await this.shutdownProcess(runtime);
 			}
 			// 连接死亡等外部终态(error/closed)由 closed handler 结算,不回 idle;
 			// 仅本回合请求失败(如 JSON-RPC 拒绝)从 running 回 idle。
@@ -594,23 +587,24 @@ export class AcpAgentManager implements SessionAgentGateway {
 				runtime.status = "idle";
 				runtime.tab.status = "idle";
 			}
+			const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex);
+			let descriptor: { i18nKey: string; i18nParams?: Record<string, string | number>; debugDetails?: string } | undefined = authRequiredDescriptor(error, runtime.tool) ?? promptTurnTimeoutDescriptor(error, runtime.tool);
+			if (runtime.cancelReason !== "user_stop") descriptor = recordAcpTurnFailure(runtime, error, descriptor);
 			this.updates.flushMessages(runtime, true);
 			this.emit(agentEventTags.agentsState, this.list());
 			this.emitRuntimeState(input.agentId);
 			// 回合结算（失败收口）后落盘：此时投影已 settle，是稳定快照；一次回合最多写一次，
 			// 不进 80ms flush。失败路径也要写 —— 已产生的部分输出同样是用户可见历史。
 			await this.persistArchive(runtime);
-			const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex);
 			// 升级强杀（abort 宽限超时/二次停止/stall）：用户消息已留在时间线（cancelling 不回滚），
 			// delivery=unknown（CLI 是否已处理不可知，不回填草稿避免重发重复），文案本地化并带原因。
-			if (runtime.escalatedStop) {
+			if (runtime.escalatedStop && !timedOut) {
 				return escalatedStopRejection(runtime.escalatedStop, message, runtime.tool.name);
 			}
 			// AUTH_REQUIRED（凭据过期等回合期失败）：描述符随拒收结果透出登录引导。
 			// 回合兑底超时同样挂描述符：渲染层弹「人性化时长 + acpPromptTurnTimeoutMs 指引」，
 			// 原文留在 debugDetails（#431）。
-			const descriptor = authRequiredDescriptor(error, runtime.tool) ?? promptTurnTimeoutDescriptor(error, runtime.tool);
-			return { accepted: false, error: message, delivery: hasOutput || error instanceof AcpTimeoutError ? "unknown" : "rejected", ...(descriptor ?? {}) };
+			return { accepted: false, error: message, delivery: hasOutput || uncertain ? "unknown" : "rejected", ...(descriptor ?? {}) };
 		}
 		runtime.turnActive = false;
 		this.lifecycle.clearActivity(runtime);
@@ -632,7 +626,9 @@ export class AcpAgentManager implements SessionAgentGateway {
 			if (retryAttempts > 0) {
 				runtime.projection = upsertAcpRetryStatus(runtime.projection, { agentId: runtime.tab.id, status: "error", attempt: retryAttempts, maxAttempts: retrySettings.maxRetries, delayMs: 0, errorMessage: "turn stalled and was cancelled" });
 			}
+			recordAcpTurnFailure(runtime, new Error("turn stalled and was cancelled"), { i18nKey: "acp.stallForceStopped", i18nParams: { tool: runtime.tool.name } });
 			this.updates.flushMessages(runtime, true);
+			this.emitRuntimeState(input.agentId);
 			const stalledDetails = describeEmptyTurn({
 				stopReason: settledStopReason,
 				updateKinds: runtime.turnUpdateKinds,

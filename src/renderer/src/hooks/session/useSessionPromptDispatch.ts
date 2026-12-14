@@ -7,6 +7,7 @@ import { resolveBusySendDelivery } from "../../../../shared/busySendDelivery";
 import { PromptDeliveryUnknownError, PromptDeferralError } from "../../utils/promptErrors";
 import { busySendDeliveryAtom, bumpNewTurnCollapseTickAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily } from "../../atoms";
 import { isSessionRuntimeBusy } from "./timeline/timelineSurfacePolicy";
+import { isInterruptedTurn } from "./composerSendGuards";
 import type { ImageContent, ComposerAgentMode } from "../../../../shared/types";
 
 export interface SessionPromptDispatchDeps {
@@ -98,7 +99,7 @@ export function useSessionPromptDispatch({ store, setSessionDraft, currentSessio
 			if (!result.accepted) {
 				const localizedError = translateI18nDescriptor(result, result.error);
 				if (result.delivery === "unknown") {
-					throw new PromptDeliveryUnknownError(localizedError);
+					throw new PromptDeliveryUnknownError(localizedError, isInterruptedTurn(result));
 				}
 				// 宿主判定「此刻不可投递」（压缩上下文）：消息确定没送到，不能当失败，
 				// 也不能当未知——调用方据此把快照留在队列里等下一次投递机会。
@@ -133,7 +134,7 @@ export function useSessionPromptDispatch({ store, setSessionDraft, currentSessio
 				return true;
 			} catch (error) {
 				if (error instanceof PromptDeliveryUnknownError) {
-					showToast(t("app.queuedUnknown"), 6000);
+					showToast(error.turnInterrupted ? error.message : t("app.queuedUnknown"), 6000);
 					return "unknown" as const;
 				}
 				if (error instanceof PromptDeferralError) {

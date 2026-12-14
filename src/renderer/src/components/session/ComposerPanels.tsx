@@ -166,7 +166,7 @@ function QueuedPromptRow(props: {
 	// 忙时必须前置一步停止——把「停 + 发」合成一次点击，用户不用再先停再撤回进输入框。
 	const stopsTurn = props.agentBusy && !props.steerSupported;
 	const sendNowTitle = !canChangeBehavior ? t("app.queuedBehaviorLocked") : !props.runtimeLive ? t("app.queuedSendNowUnavailable") : stopsTurn ? t("app.queuedSendNowStopTurn") : props.agentBusy ? t("app.queuedSendNowInsertTurn") : t("app.queuedSendNow");
-	const rowTitle = [t("app.queuedOrder", { n: props.index + 1 }), isSteer ? t("app.sendSteerTitle") : t("app.sendFollowUpTitle"), previewText, props.prompt.error, status === "unknown" ? t("app.queuedUnknown") : ""].filter(Boolean).join("\n");
+	const rowTitle = [t("app.queuedOrder", { n: props.index + 1 }), isSteer ? t("app.sendSteerTitle") : t("app.sendFollowUpTitle"), previewText, props.prompt.error, status === "unknown" && !props.prompt.turnInterrupted ? t("app.queuedUnknown") : ""].filter(Boolean).join("\n");
 	const actionClass = "size-7 rounded-full text-text-tertiary hover:bg-muted/70 hover:text-foreground";
 	/**
 	 * 立即发送（置顶 + 马上投递）：队列行唯一的即时投递入口。
@@ -203,7 +203,7 @@ function QueuedPromptRow(props: {
 			) : status === "failed" ? (
 				<span className="shrink-0 font-mono text-micro leading-none text-[var(--color-danger)]">{t("app.queuedFailed")}</span>
 			) : status === "unknown" ? (
-				<span className="shrink-0 font-mono text-micro leading-none text-[var(--color-warning)]">{t("app.queuedUnknownShort")}</span>
+				<span className="shrink-0 font-mono text-micro leading-none text-[var(--color-warning)]">{t(props.prompt.turnInterrupted ? "app.turnInterrupted" : "app.queuedUnknownShort")}</span>
 			) : (
 				<span className="shrink-0 font-mono text-micro leading-none text-text-tertiary">{isSteer ? t("app.queuedBehaviorSteerShort") : t("app.queuedBehaviorFollowUpShort")}</span>
 			)}
@@ -362,7 +362,7 @@ export function QueuedPromptPanel(props: {
 	);
 }
 
-export function SessionDeliveryNotice(props: { status: "unknown" | "idle" | "activating" | "sending" | "error"; message?: string; images?: ImageContent[]; error?: string; onAcknowledge: () => void }) {
+export function SessionDeliveryNotice(props: { status: "unknown" | "idle" | "activating" | "sending" | "error"; message?: string; images?: ImageContent[]; error?: string; turnInterrupted?: boolean; onAcknowledge: () => void }) {
 	// Wave 4 状态统一：unknown（投递结果未知，消息可能已发出）与 error（明确被拒/发送失败）
 	// 都渲染常驻可确认条——此前 error 只写 sendState + 4s toast，toast 一闪而过用户无从追溯。
 	// role=alert：错误/未知投递是需要立即注意的状态变化，与 App 其它处（RemoteGitPanel 等）对齐。
@@ -386,9 +386,9 @@ export function SessionDeliveryNotice(props: { status: "unknown" | "idle" | "act
 	return (
 		<div className="session-delivery-notice" role="alert">
 			<div className="session-delivery-notice-copy">
-				<strong>{t("app.queuedUnknownShort")}</strong>
+				<strong>{t(props.turnInterrupted ? "app.turnInterrupted" : "app.queuedUnknownShort")}</strong>
 				{preview ? <span title={preview}>{preview}</span> : null}
-				<small>{t("app.queuedUnknown")}</small>
+				{!props.turnInterrupted ? <small>{t("app.queuedUnknown")}</small> : null}
 				{props.error ? <small>{props.error}</small> : null}
 			</div>
 			<Button variant="secondary" size="sm" onClick={props.onAcknowledge}>

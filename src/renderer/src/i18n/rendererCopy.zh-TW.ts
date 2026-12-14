@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: bff59ff8caa891e64283cbc51a8204ab3f1db2812a96ef1d6ad713f4a74bcba1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 99c4db6af87af1fe0339165506a972c846810f3a8ff359f312208f6c421bbcdf（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -340,14 +340,17 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.toolNotInstalled": "「{tool}」啟動失敗：該 CLI 未安裝或不在 PATH 中（{command}），請先安裝後在設定裡檢測",
 	"acp.toolMissing": "會話繫結的 ACP 工具已被刪除或停用，請在設定 → ACP 工具裡重新登記後重試",
 	"acp.startupTimeout": "「{tool}」啟動超時（首次下載或冷啟動可能較慢），請重試",
-	"acp.turnTimeout": "「{tool}」回合超時（連續 {minutes} 分鐘沒有任何輸出）：可在 設定 → ACP 工具 → 超時保護 裡調大",
+	"acp.turnTimeout": "「{tool}」連續 {minutes} 分鐘未報告進展，本輪已超時。請先核對已執行的操作。可在設定 → ACP 工具 → 超時保護中調大回合無進展上限。",
+	"acp.turnInterrupted": "「{tool}」在沒有收到停止指令的情況下中斷了本輪，執行狀態可能不完整。請先核對已執行的操作，再決定是否繼續。",
+	"acp.turnFailed": "「{tool}」本輪意外失敗。請先核對已執行的操作，再決定是否繼續。",
+	"acp.connectionLost": "「{tool}」的連線意外斷開，會話已停止。請檢查診斷詳情後重新連線。",
 	"acp.restoreHint": "歷史儲存在 {tool} 側：傳送訊息後自動恢復最近的對話內容",
 	"acp.restoringHistory": "正在從 {tool} 恢復歷史訊息…",
 	"acp.restoreMissing": "該會話繫結的 ACP 工具已被刪除，請在設定 → ACP 工具裡重新登記後才能恢復與繼續",
 	"acp.hostInstructionsUnsupported": "ACP 後端不支援內部指令",
 	"acp.turnBusy": "{tool} 正在回覆中，請等待本輪結束或先停止當前回覆",
-	"acp.abortForceStopped": "「{tool}」長時間未響應停止請求，已強制結束本輪；重新發送即可繼續",
-	"acp.stallForceStopped": "「{tool}」長時間無任何輸出，已自動停止本輪；請檢查該 CLI 的模型/網路配置後重試",
+	"acp.abortForceStopped": "「{tool}」未響應停止請求，已強制結束本輪。重新發送前請核對已執行的操作。",
+	"acp.stallForceStopped": "「{tool}」超過靜默時限，PiDeck 已停止本輪。請先核對已執行的操作。可在設定 → ACP 工具 → 超時保護中調大靜默時限。",
 	"acp.emptyTurn": "「{tool}」本輪結束但沒有返回任何輸出（該 CLI 可能存在已知缺陷，如事件流丟失），請升級到最新版本後重試",
 	"acp.commandReceiptNoOutput": "「{tool}」已執行原生命令 {command}（本回合沒有返回內容）",
 	"acp.imagesNotSupported": "{tool} 不支援圖片輸入，請移除圖片後重試",
@@ -403,7 +406,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.timeoutTurnLabel": "回合無進展上限",
 	"acp.timeoutTurnDescription": "回合內連續這麼久沒有任何輸出才判定失敗。Agent 有產出時截止會自動順延，所以正常的長任務不會被這個值提前結束。",
 	"acp.timeoutStallLabel": "完全靜默判定",
-	"acp.timeoutStallDescription": "既無輸出、也沒有掛起審批和在途工具呼叫時的判定閾值；命中的通常是 CLI 真的卡死。",
+	"acp.timeoutStallDescription": "沒有輸出、待審批請求或執行中的工具時，超過此時限會自動停止。Codex 預設只用回合無進展上限；自定義此值後也適用於 Codex。",
 	"acp.timeoutUnitMinutes": "分鐘",
 	"acp.timeoutUnitSeconds": "秒",
 	"acp.timeoutInvalid": "請輸入 {min}–{max} 之間的整數",
@@ -1223,6 +1226,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.sendFailedShort": "傳送失敗",
 	"app.sendFailed": "訊息未能傳送，可修改後重試。",
 	"app.queuedUnknownShort": "未知",
+	"app.turnInterrupted": "本輪未完成",
 	"app.queuedUnknown": "訊息可能已提交但未收到確認，已停用撤回以免重複傳送。",
 	"app.queuedDeliveryUnknown": "訊息可能未送達",
 	"app.queuedDrainSuspendedAfterStop": "已停止響應：排隊訊息暫不自動傳送，待你再次傳送訊息後恢復。",

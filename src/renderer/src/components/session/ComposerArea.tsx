@@ -335,7 +335,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 									widgets={props.widgets ?? null}
 									queuePanel={props.queuePanel}
 									agentBar={<SessionAgentPromptBar sessionId={props.sessionId} />}
-									deliveryNotice={<SessionDeliveryNotice status={composer.sendState.status} message={composer.sendState.unknownSnapshot?.message} images={composer.sendState.unknownSnapshot?.images} error={composer.sendState.error} onAcknowledge={composer.delivery.acknowledgeUnknown} />}
+									deliveryNotice={<SessionDeliveryNotice status={composer.sendState.status} {...composer.sendState.unknownSnapshot} error={composer.sendState.error} turnInterrupted={composer.sendState.turnInterrupted} onAcknowledge={composer.delivery.acknowledgeUnknown} />}
 									attachmentBar={
 										composer.attachments.length > 0 || composer.pasteFiles.files.length > 0 ? (
 											<ComposerAttachmentBar images={composer.attachments} onPreview={composer.images.preview} onRemove={composer.images.remove} onClear={composer.images.clear} pasteFiles={composer.pasteFiles.files} onRemovePasteFile={composer.pasteFiles.remove} onClearPasteFiles={composer.pasteFiles.clear} />

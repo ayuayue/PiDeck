@@ -52,6 +52,30 @@ function complete(h, status = "completed", extra = {}) {
 	h.event("turn/completed", { turn: { id: "turn-1", status, ...extra } });
 }
 
+test("native error notifications retain the active turn until authoritative completion", async (t) => {
+	const h = harness(t);
+	await open(h);
+	const { pending } = await start(h);
+	let settled = false;
+	pending.then(
+		() => {
+			settled = true;
+		},
+		() => {
+			settled = true;
+		},
+	);
+	h.event("error", { willRetry: false, error: { message: "upstream disconnected", codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 502 } } } });
+	await tick();
+	assert.equal(settled, false, "an error notification must not release a still-active server turn");
+	await assert.rejects(h.conn.request("session/prompt", { sessionId: "thread-1", prompt: [] }), /already running/);
+	h.event("item/agentMessage/delta", { itemId: "partial", delta: "last partial output" });
+	const rejection = assert.rejects(pending, /upstream disconnected/);
+	complete(h, "failed");
+	await rejection;
+	assert.ok(h.updates.some((update) => update.content?.text === "last partial output"));
+});
+
 test("native initialize/discovery/new session never sends ACP or changes CLI config", async (t) => {
 	const h = harness(t);
 	const session = await open(h);
