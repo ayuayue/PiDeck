@@ -5,10 +5,7 @@ const bindings: Record<string, [string, string][]> = {
 	],
 	"WebChatApp.tsx": [["fetch: webChatFetch,", "fetch: mobileFetch,"]],
 	"webStateEvents.ts": [["new EventSource(url)", "mobileStream(url)"]],
-	"webExternalStream.ts": [
-		["new EventSource(externalStreamUrl(sessionId))", "mobileStream(externalStreamUrl(sessionId))"],
-		["es.onopen = () => {", "es.onopen = () => { void onSettledRef.current(sessionId);"],
-	],
+	"webExternalStream.ts": [["new EventSource(externalStreamUrl(sessionId))", "mobileStream(externalStreamUrl(sessionId))"]],
 };
 
 export function mobileWebPlugin() {
