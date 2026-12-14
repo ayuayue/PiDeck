@@ -34,10 +34,10 @@ type Storage = {
 type NativeFetch = typeof fetch;
 ```
 
-Charlie must supply `nativeFetch(input, init): Promise<Response>` with these exact behaviors:
+`mobile-capacitor/src/pairing.ts` supplies the WebView's original `fetch` as `nativeFetch(input, init): Promise<Response>`. The transport contract follows.
 
 - Support the absolute HTTPS string URL and RequestInit used here: method, Headers, string JSON body, AbortSignal, `credentials: "omit"`, `redirect: "error"`, `cache: "no-store"`, and `referrerPolicy: "no-referrer"`.
-- Use native HTTP without browser Origin, cookies, or ambient authentication. Verify the server certificate and hostname normally. Reject redirects without following them or forwarding the Bearer token.
+- The WebView supplies its own Origin. Omit cookies and ambient authentication, verify HTTPS normally, and reject redirects without forwarding the Bearer token.
 - Resolve at response headers, preserving status and headers. Expose raw incremental bytes through `Response.body: ReadableStream<Uint8Array>`. This is required for both GET SSE routes and POST `/api/chat` streaming, not just completed JSON requests.
 - Reject network/TLS failures; return HTTP error responses with their real status. Do not add automatic retries or SSE reconnections: the TypeScript layer owns those policies.
 - Honor AbortSignal before headers and throughout body consumption. Cancelling the body must close native I/O and remove native listeners. Do not buffer the entire stream or leave native work running after cancellation.
@@ -60,9 +60,9 @@ Device credentials are stored under `pideck.mobile.v1.${encodeURIComponent(origi
 
 ## Desktop evidence and reuse
 
-The integration test loads actual `src/main/web` from host commit `fd4f0f87ae7246c4e556044d96bd65ec8e7ed2fc` when those files are absent locally (pairing introduced in `564a47bfd`). `legion/mobile-final` at `152a6ef9d` has the same web host sources. `PIDECK_MOBILE_HOST_ROOT` can select a host fixture checkout. No desktop commit is cherry-picked into this branch.
+The integration test uses the current checkout's `src/main/web` by default. `PIDECK_MOBILE_HOST_ROOT` can select a matching host checkout. Older hosts without `MobileWebOrigin.ts` cannot serve the WebView transport.
 
-The host accepts device Bearer authentication through its native/no-Origin, loopback-upstream path. Browser Origin device calls are rejected even though preflight is supported. Production HTTPS termination must preserve that topology (for example, the host's Tailscale serve setup); the TS layer does not change host CORS or authentication.
+The host requires an authenticated loopback service behind HTTPS. Native requests without Origin remain supported. For device pairing and Bearer requests with an Origin, only `http://localhost` (Android) and `capacitor://localhost` (iOS) are accepted. Preflight checks method and header names. The Origin alone never grants device access.
 
 Reused modules:
 
@@ -74,4 +74,4 @@ Reused modules:
 
 `tests/mobileReactRoutes.test.mjs` covers actual dispatcher state/model/Agent/session/approval/model-permission routes. `tests/mobileReactConnection.test.mjs` runs the actual WebServiceManager over loopback HTTP and a verified, ephemeral-certificate HTTPS proxy, exercising pairing replay rejection, Bearer/Origin/CORS, secure-write rollback, redirect/foreign-host rejection, chat request IDs, revoke, delayed headers/body generation isolation, both SSE streams, disconnect/reconnect, replay deduplication, and history catch-up. It uses the real WebChat AI SDK transport and transformed Web modules.
 
-Not verified: native Android/iOS transport, device WebView compatibility, Keychain/Keystore behavior on hardware, real Tailscale deployment, and every WebChat UI action. Charlie still owns native streaming fetch and shell wiring/build integration. These loopback tests establish the TS/desktop contract, not completion of the whole mobile client.
+The loopback tests supply WebView Origin headers through Node fetch. Device WebView behavior, native QR scanning, Keychain/Keystore, real Tailscale deployment and full UI coverage remain unverified.

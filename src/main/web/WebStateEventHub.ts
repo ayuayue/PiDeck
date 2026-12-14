@@ -7,7 +7,7 @@
  * state 载荷几乎不变，靠 JSON 比对免推）。快照内容本身由宿主注入 loadState 提供。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { serializePublicWebPayload } from "./WebHttpResponders";
+import { serializePublicWebPayload, webCorsHeaders } from "./WebHttpResponders";
 
 type StateEventClient = { writeRaw: (wire: string) => boolean };
 
@@ -48,7 +48,7 @@ export class WebStateEventHub {
 			"cache-control": "no-cache, no-transform",
 			connection: "keep-alive",
 			"x-accel-buffering": "no",
-			"access-control-allow-origin": "*",
+			...webCorsHeaders(response),
 		});
 		response.flushHeaders?.();
 

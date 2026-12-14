@@ -38,10 +38,11 @@ import type {
 } from "../../shared/types";
 import type { PendingUiRequestSnapshot } from "../sessions/SessionRuntimeCoordinator";
 import type { SessionForkResult } from "../sessions/sessionForkCommands";
-import { WebBodyTooLargeError, WebInvalidJsonError, readJson as readJsonBody, sendError as writeError, sendJson as writeJson, sendNoContent as writeNoContent } from "./WebHttpResponders";
+import { WebBodyTooLargeError, WebInvalidJsonError, readJson as readJsonBody, sendError as writeError, sendJson as writeJson, sendNoContent as writeNoContent, webCorsHeaders } from "./WebHttpResponders";
 import { WebStaticAssets } from "./WebStaticAssets";
 import { WebApiRoutes } from "./WebApiRoutes";
 import { handleMobileOperation } from "./mobileOperations";
+import { handleMobileWebGate, isMobileWebOrigin } from "./MobileWebOrigin";
 import { LiteCompatRoutes } from "./LiteCompatRoutes";
 import { WebStateEventHub } from "./WebStateEventHub";
 import { toPublicSessions } from "./WebSessionProjection";
@@ -354,12 +355,13 @@ export class WebServiceManager {
 
 	private async handleRequest(request: IncomingMessage, response: ServerResponse, host: string, port: number, server: Server) {
 		const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+		if (handleMobileWebGate(request, response, url)) return;
 		if (request.method === "OPTIONS") {
 			this.sendNoContent(response);
 			return;
 		}
 
-		if (url.pathname === "/api/health") {
+		if (url.pathname === "/api/health" && !isMobileWebOrigin(request.headers.origin)) {
 			this.sendJson(response, {
 				ok: true,
 				service: "PiDeck",
@@ -418,7 +420,7 @@ export class WebServiceManager {
 			response.writeHead(200, {
 				"content-type": "application/json; charset=utf-8",
 				"cache-control": "no-store",
-				"access-control-allow-origin": "*",
+				...webCorsHeaders(response),
 			});
 		}
 		const heartbeat = setInterval(() => {

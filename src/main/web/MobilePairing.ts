@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { hostname } from "node:os";
 import { promisify } from "node:util";
 import type { MobileAction, MobileDevice, MobileInvite, MobileStatus } from "../../shared/types/mobilePairing";
+import { isMobileWebOrigin } from "./MobileWebOrigin";
 
 type StoredDevice = MobileDevice & { digest: string };
 type Service = { host: string; port: number; requiresAuth: boolean };
@@ -106,7 +107,7 @@ export class MobilePairing {
 	}
 
 	private local(request: IncomingMessage, service: Service | null) {
-		return this.enabled(service) && loopback.has(request.socket.remoteAddress ?? "") && !request.headers.origin;
+		return this.enabled(service) && loopback.has(request.socket.remoteAddress ?? "") && (!request.headers.origin || isMobileWebOrigin(request.headers.origin));
 	}
 
 	async exchange(request: IncomingMessage, service: Service | null, input: { code?: unknown; deviceName?: unknown } | null) {

@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { mobileWebPlugin } from "../src/renderer/src/mobile/mobileWebPlugin";
 import { resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
@@ -31,7 +32,7 @@ function sharedDependencyResolver(): Plugin {
 export default defineConfig({
   root: resolve(mobileRoot, "src"),
   envDir: mobileRoot,
-  plugins: [sharedDependencyResolver(), react(), tailwindcss()],
+  plugins: [mobileWebPlugin(), sharedDependencyResolver(), react(), tailwindcss()],
   resolve: {
     alias: [
       { find: "tw-animate-css", replacement: resolve(sharedModules, "tw-animate-css/dist/tw-animate.css") },

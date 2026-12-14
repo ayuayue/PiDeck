@@ -193,15 +193,71 @@ async function until(condition) {
 	}
 }
 
-test("TLS → desktop pairing, native Bearer, Web API, chat retry and revocation", { timeout: 20000 }, async (context) => {
+function webViewFetch(host, origin) {
+	return async (url, init) => {
+		const headers = new Headers(init.headers);
+		headers.set("origin", origin);
+		const response = await host.nativeFetch(url, { ...init, headers });
+		assert.equal(response.headers.get("access-control-allow-origin"), origin, url);
+		assert.match(response.headers.get("vary"), /\borigin\b/i);
+		assert.equal(response.headers.get("access-control-allow-credentials"), null);
+		return response;
+	};
+}
+
+test("TLS → exact WebView CORS preflights and device authorization", { timeout: 20000 }, async (context) => {
 	const host = await sample(context);
 	const web = await renderer();
 	const invitation = await host.invite();
-	const browserHeaders = { origin: "https://localhost", "content-type": "application/json" };
-	const options = await host.nativeFetch(`${host.origin}/api/pair/exchange`, { method: "OPTIONS", headers: browserHeaders });
-	assert.equal(options.status, 204);
-	assert.match(options.headers.get("access-control-allow-headers"), /authorization/i);
-	assert.equal((await host.nativeFetch(`${host.origin}/api/pair/exchange`, { method: "POST", headers: browserHeaders, body: JSON.stringify({ code: invitation.code, deviceName: "phone" }) })).status, 401);
+	const preflight = (origin, path, method, headers) => host.nativeFetch(host.origin + path, { method: "OPTIONS", headers: { origin, "access-control-request-method": method, "access-control-request-headers": headers } });
+	for (const origin of ["https://localhost", "http://localhost:4200", "capacitor://localhost.example", "null"]) {
+		const options = await preflight(origin, "/api/pair/exchange", "POST", "content-type");
+		assert.equal(options.status, 403);
+		assert.equal(options.headers.get("access-control-allow-origin"), null);
+		const denied = await host.nativeFetch(`${host.origin}/api/pair/exchange`, { method: "POST", headers: { origin, "content-type": "application/json" }, body: JSON.stringify({ code: invitation.code, deviceName: "phone" }) });
+		assert.equal(denied.status, 403);
+		assert.equal(denied.headers.get("access-control-allow-origin"), null);
+	}
+	for (const origin of ["capacitor://localhost", "http://localhost"]) {
+		for (const [path, method, headers] of [
+			["/api/pair/exchange", "POST", "content-type"],
+			["/api/events", "GET", "authorization"],
+			["/api/sessions/session/stream", "GET", "authorization"],
+			["/api/chat", "POST", "authorization,content-type"],
+		]) {
+			const options = await preflight(origin, path, method, headers);
+			assert.equal(options.status, 204);
+			assert.equal(options.headers.get("access-control-allow-origin"), origin);
+			assert.match(options.headers.get("access-control-allow-headers"), /authorization/i);
+		}
+		assert.equal((await preflight(origin, "/api/state", "GET", "authorization,x-other")).status, 403);
+		assert.equal((await preflight(origin, "/api/pair/exchange", "GET", "content-type")).status, 403);
+		const fetchView = webViewFetch(host, origin);
+		assert.equal((await fetchView(`${host.origin}/api/state`, {})).status, 401);
+		assert.equal((await fetchView(`${host.origin}/api/state?token=bad`, {})).status, 403);
+	}
+	const service = web.createMobileService({ ...host, nativeFetch: webViewFetch(host, "capacitor://localhost") });
+	await service.pair(invitation.uri, "phone");
+	const denied = web.createMobileService({
+		...host,
+		nativeFetch: async (url, init) => {
+			const headers = new Headers(init.headers);
+			headers.set("origin", "http://localhost:4200");
+			return host.nativeFetch(url, { ...init, headers });
+		},
+	});
+	await denied.restore();
+	const response = await denied.fetch("/api/state");
+	assert.equal(response.status, 403);
+	assert.equal(response.headers.get("access-control-allow-origin"), null);
+	await service.revoke();
+});
+
+test("TLS → desktop pairing, WebView Bearer, Web API, chat retry and revocation", { timeout: 20000 }, async (context) => {
+	const host = await sample(context);
+	const web = await renderer();
+	const invitation = await host.invite();
+	const fetchView = webViewFetch(host, "http://localhost");
 	const bodies = [];
 	const service = web.createMobileService({
 		...host,
@@ -212,7 +268,7 @@ test("TLS → desktop pairing, native Bearer, Web API, chat retry and revocation
 				bodies.push(init.body);
 				if (bodies.length === 1) throw new TypeError("interrupted before response");
 			}
-			return host.nativeFetch(url, init);
+			return fetchView(url, init);
 		},
 	});
 	const release = web.bindMobileWeb(service);
@@ -244,7 +300,7 @@ test("TLS → desktop pairing, native Bearer, Web API, chat retry and revocation
 	await service.revoke();
 	assert.equal(host.stored.size, 0);
 	await assert.rejects(restored.fetch("/api/state"), /expired/);
-	assert.ok(host.calls.filter(({ url }) => !url.includes("exchange")).every(({ bearer, origin, url }) => bearer && !origin && !url.includes("token=")));
+	assert.ok(host.calls.filter(({ url }) => !url.includes("exchange")).every(({ bearer, url }) => bearer && !url.includes("token=")));
 });
 
 test("discard delayed generations and roll back an exchange when keychain storage fails", { timeout: 20000 }, async (context) => {
@@ -299,7 +355,7 @@ test("discard delayed generations and roll back an exchange when keychain storag
 test("desktop state and session SSE reconnect, replay and WebChat history catch-up", { timeout: 20000 }, async (context) => {
 	const host = await sample(context);
 	const web = await renderer();
-	const service = web.createMobileService(host);
+	const service = web.createMobileService({ ...host, nativeFetch: webViewFetch(host, "capacitor://localhost") });
 	await service.pair((await host.invite()).code, "phone");
 	const release = web.bindMobileWeb(service);
 	context.after(() => {
@@ -335,7 +391,7 @@ test("desktop state and session SSE reconnect, replay and WebChat history catch-
 	await service.resume();
 	await until(() => history.length >= 2 && states.length >= 3);
 	assert.equal(history.at(-1)[0].parts[0].text, "restored");
-	assert.ok(host.calls.slice(1).every(({ bearer, origin, url }) => bearer && !origin && !url.includes("token=")));
+	assert.ok(host.calls.slice(1).every(({ bearer, origin, url }) => bearer && origin === "capacitor://localhost" && !url.includes("token=")));
 	await service.revoke();
 	const count = host.calls.length;
 	await sleep(600);

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
-import { readBoundedFile, WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { readBoundedFile, webCorsHeaders } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import type { WebServiceDependencies } from "./WebServiceManager";
@@ -243,7 +243,7 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 				"content-type": "text/html; charset=utf-8",
 				"content-disposition": `attachment; filename="pideck-session-${safeTitle}.html"`,
 				"cache-control": "no-store",
-				...WEB_CORS_HEADERS,
+				...webCorsHeaders(response),
 			});
 			response.end(html);
 		} catch (error) {

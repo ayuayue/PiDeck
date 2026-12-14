@@ -7,6 +7,7 @@
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { serializeSseFrame, type WebEventStreamRouter } from "./WebEventStream";
+import { webCorsHeaders } from "./WebHttpResponders";
 
 /**
  * 打开一条会话 SSE 连接：写协议头、注册到路由器、挂心跳与断开清理。
@@ -20,7 +21,7 @@ export function openSessionStream(eventStreamRouter: WebEventStreamRouter, sessi
 		"cache-control": "no-cache, no-transform",
 		connection: "keep-alive",
 		"x-accel-buffering": "no",
-		"access-control-allow-origin": "*",
+		...webCorsHeaders(response),
 		"x-vercel-ai-ui-message-stream": "v1",
 	});
 	response.flushHeaders?.();
