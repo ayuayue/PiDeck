@@ -4,9 +4,9 @@ An isolated React + Capacitor host for PiDeck's existing WebChat UI. It delibera
 
 ## Reuse boundary
 
-The Vite entry imports the existing `WebChatApp`, `web.css`, `styles.css`, i18n bootstrap, theme bootstrap, shared contracts, and component/library dependencies by aliasing the repository renderer source. No UI or REST/SSE business implementation is copied. The mobile Vite plugin binds the existing WebChat API, chat POST and SSE consumers to `createMobileService`; the origin is build-configured, and authenticated requests use the Capacitor WebView's original fetch/ReadableStream implementation (CapacitorHttp's buffered fetch patch remains disabled).
+The Vite entry imports the existing `WebChatApp`, `web.css`, `styles.css`, i18n bootstrap, theme bootstrap, shared contracts, and component/library dependencies by aliasing the repository renderer source. No UI or REST/SSE business implementation is copied. The mobile Vite plugin binds the existing WebChat API, chat POST and SSE consumers to `createMobileService`; pairing selects the HTTPS origin at runtime, and authenticated requests use the Capacitor WebView's original fetch/ReadableStream implementation (CapacitorHttp's buffered fetch patch remains disabled).
 
-Set `VITE_PIDECK_SERVER_ORIGIN` to the desktop's HTTPS origin before building. The invitation must match it. The local asset origins `http://localhost` (Android) and `capacitor://localhost` (iOS) are the only WebView origins allowed for device requests. The desktop must run the matching mobile CORS gate and authenticated loopback service behind HTTPS. The build does not contact the configured desktop.
+Enter the desktop's HTTPS origin during pairing or scan its invitation QR; the invitation's origin determines the host. The paired origin is stored in OS secure storage and may be changed after revoking the current device. The local asset origins `http://localhost` (Android) and `capacitor://localhost` (iOS) are the only WebView origins allowed for device requests. The desktop must run the matching mobile CORS gate and authenticated loopback service behind HTTPS. The build does not contact the desktop.
 
 ## Install and build
 
@@ -17,10 +17,9 @@ npm ci
 npm --prefix mobile-capacitor ci
 ```
 
-Set the service origin for the build (PowerShell example):
+Build assets without binding a host URL:
 
-```powershell
-$env:VITE_PIDECK_SERVER_ORIGIN = 'https://your-authorized-pideck-web-host'
+```sh
 ./mobile-capacitor/node_modules/.bin/tsc -p mobile-capacitor/tsconfig.json --noEmit
 npm --prefix mobile-capacitor run build
 ```
@@ -53,7 +52,7 @@ Android currently targets SDK 37 and uses Gradle 9.8.2. Set `JAVA_HOME` to a JDK
 - `secureCredentials` is a native-only Keychain/Keystore adapter with device-local accessibility. It refuses web fallback storage. The shared service implementation must own token injection for API and SSE, including the server's device-level revoke semantics.
 - WebChat mounts only after `createMobileService.restore()` confirms a secure stored device credential. A 401 discards the service binding and returns to pairing; server revoke remains available through the service API.
 
-Keep the service origin on HTTPS and do not put credentials in the build-time origin. The `pdm_` bearer token must be accepted only after the same-origin invitation exchange and remain in OS secure storage / process memory. On web preview, native operations intentionally refuse instead of using an insecure storage fallback.
+The service origin must use HTTPS and the `pdm_` bearer token remains in OS secure storage / process memory. Native operations refuse web fallback storage.
 
 ## UX notes
 

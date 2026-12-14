@@ -42,7 +42,7 @@ type NativeFetch = typeof fetch;
 - Reject network/TLS failures; return HTTP error responses with their real status. Do not add automatic retries or SSE reconnections: the TypeScript layer owns those policies.
 - Honor AbortSignal before headers and throughout body consumption. Cancelling the body must close native I/O and remove native listeners. Do not buffer the entire stream or leave native work running after cancellation.
 
-The native bridge's internal plugin/event method names are Charlie's implementation choice; only this fetch-compatible API is consumed. Buffered `CapacitorHttp.request()` alone is insufficient. A browser EventSource adapter alone is insufficient. Required Web APIs include ReadableStream, TransformStream, TextDecoder, AbortSignal.any/timeout, and crypto.randomUUID; the supported WebView must provide them or the shell must supply compatible polyfills.
+The host is selected at pairing time: scanning the desktop invitation supplies its HTTPS origin; entering a code uses the supplied HTTPS origin. The selected origin is stored in secure storage and can be changed only after revoking the current device. Buffered `CapacitorHttp.request()` alone is insufficient. A browser EventSource adapter alone is insufficient. Required Web APIs include ReadableStream, TransformStream, TextDecoder, AbortSignal.any/timeout, and crypto.randomUUID; the supported WebView must provide them or the shell must supply compatible polyfills.
 
 ## Concrete service
 
