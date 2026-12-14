@@ -300,8 +300,11 @@ test("paired HTTP uses desktop bindings, coordinator approvals, model selection,
 	assert.deepEqual(models, [[tab.id, model.provider, model.modelId]]);
 	assert.deepEqual(published, [tab.id]);
 	assert.equal(session.model.modelId, model.modelId);
-	const chat = await api("/api/chat", token, { id: "s", messageId: "phone-turn", messages: [{ role: "user", content: "Hello" }] });
+	const turn = { id: "s", messageId: "phone-turn", messages: [{ role: "user", content: "Hello" }] };
+	const chat = await api("/api/chat", token, turn);
 	assert.equal(chat.status, 200);
+	const retry = await api("/api/chat", token, turn);
+	assert.equal(retry.status, 200);
 	const delta = (text) => output(tab.id, { type: "message_update", assistantMessageEvent: { type: "text_delta", delta: text } });
 	output(tab.id, { type: "message_start", message: { role: "assistant", id: "answer" } });
 	delta("first");
@@ -309,6 +312,7 @@ test("paired HTTP uses desktop bindings, coordinator approvals, model selection,
 	delta("second");
 	output(tab.id, { type: "agent_settled" });
 	const chatWire = await chat.text();
+	const retryWire = await retry.text();
 	let replay = "";
 	while (!replay.includes("[DONE]")) {
 		const chunk = await reader.read();
@@ -324,7 +328,7 @@ test("paired HTTP uses desktop bindings, coordinator approvals, model selection,
 		[{ id: "phone-turn", role: "user", text: "Hello" }],
 	);
 	assert.ok(events.some(([id, channel, payload]) => id === tab.id && channel === "agents:state" && payload === tab));
-	for (const wire of [chatWire, replay]) {
+	for (const wire of [chatWire, retryWire, replay]) {
 		assert.deepEqual(
 			wire
 				.split("\n")

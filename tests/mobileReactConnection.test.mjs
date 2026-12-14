@@ -303,6 +303,48 @@ test("TLS → desktop pairing, WebView Bearer, Web API, chat retry and revocatio
 	assert.ok(host.calls.filter(({ url }) => !url.includes("exchange")).every(({ bearer, url }) => bearer && !url.includes("token=")));
 });
 
+test("Capacitor selects a desktop at runtime, repeatedly restores it and handles remote revoke", { timeout: 20000 }, async (context) => {
+	const first = await sample(context);
+	const second = await sample(context);
+	const web = await renderer();
+	const pairing = loadTsCommonJs("mobile-capacitor/src/pairing.ts", {
+		stubs: { "./native": { secureCredentials: first.storage }, "@renderer/mobile": web },
+		globals: {
+			fetch(url, init) {
+				const target = [first, second].find((host) => host.origin === new URL(url).origin);
+				assert.ok(target);
+				return webViewFetch(target, "http://localhost")(url, init);
+			},
+		},
+	});
+	assert.equal(await pairing.loadSavedOrigin(), null);
+	await assert.rejects(pairing.pairDesktop("http://localhost", "12345678", "phone"), /HTTPS/);
+	for (const host of [first, second]) {
+		const invitation = await host.invite();
+		const origin = host === first ? pairing.invitationOrigin(invitation.uri) : ` ${host.origin}/ `;
+		await pairing.pairDesktop(origin, host === first ? invitation.uri : invitation.code, "phone");
+		let expired = 0;
+		for (let attempt = 0; attempt < 2; attempt++) {
+			const saved = await pairing.loadSavedOrigin();
+			assert.equal(saved, host.origin);
+			const service = pairing.connectService(saved, () => expired++);
+			assert.equal(await service.restore(), true);
+			await service.resume();
+			if (attempt === 1) {
+				const remote = pairing.connectService(saved);
+				assert.equal(await remote.restore(), true);
+				await remote.revoke();
+				remote.dispose();
+				await assert.rejects(service.resume(), /expired/);
+				assert.equal(expired, 1);
+				await pairing.clearSavedOrigin();
+			}
+			service.dispose();
+		}
+		assert.equal(first.stored.size, 0);
+	}
+});
+
 test("discard delayed generations and roll back an exchange when keychain storage fails", { timeout: 20000 }, async (context) => {
 	const host = await sample(context);
 	const web = await renderer();
