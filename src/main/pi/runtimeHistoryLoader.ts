@@ -412,7 +412,11 @@ export class RuntimeHistoryLoader {
 	reloadMessagesAfterCompaction(agentId: string) {
 		if (this.compactionReloadInFlight.has(agentId)) return;
 		this.compactionReloadInFlight.add(agentId);
-		void this.loadMessages(agentId)
+		// 自动压缩可能早于当前提问写盘。仅接回本次请求和重读期间新增的消息。
+		const current = this.host.messages.get(agentId) ?? [];
+		const latest = current.findLast((message) => message.role === "user" || message.role === "assistant");
+		const preserveMessagesAfter = latest?.role === "user" && latest.meta?.requestId && !latest.meta.entryId ? latest.timestamp : Date.now();
+		void this.loadMessages(agentId, false, undefined, { preserveMessagesAfter })
 			.catch(() => undefined)
 			.finally(() => {
 				this.compactionReloadInFlight.delete(agentId);

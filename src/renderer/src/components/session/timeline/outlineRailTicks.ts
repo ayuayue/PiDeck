@@ -240,7 +240,8 @@ export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], direct
 		// 「目录那一格显示别的消息 + 真正那条消失 + 无关那条被追加」三件一起发生。
 		const loadedItem = loadedByEntryId.get(key);
 		if (loadedItem) {
-			merged.push(loadedItem);
+			// 排队消息的创建时间可能早于上一轮。加载正文前后，目录都沿用会话记录的时间。
+			merged.push(entry.time && entry.time !== loadedItem.time ? { ...loadedItem, time: entry.time } : loadedItem);
 			usedEntryIds.add(key);
 			continue;
 		}

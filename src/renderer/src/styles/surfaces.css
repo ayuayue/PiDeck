@@ -272,8 +272,8 @@
   /* 让开原生滚动条槽位（实测 12px，见 foundation.css 全局 scrollbar-width: thin 的注释）。
      这条列原来 right: 0，连同 pointer-events-auto 一起盖住了右缘整列 —— 滚动条就在这 12px 里，
      用户在边缘拖动会命中刻度而不是滚动条，观感就是「滑不上去 / 拖不动」（2026-11 真机）。
-     用变量而不是写死像素：换平台或改滚动条样式时只改这一处。 */
-  right: var(--rail-inset, 12px);
+     取平台槽宽与时间线滑块 16px 热区中的较大值，避免刻度抢走拖动。 */
+  right: max(16px, var(--rail-inset, 12px));
   top: 150px;
 }
 

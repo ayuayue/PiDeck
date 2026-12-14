@@ -126,6 +126,7 @@ export type SessionMessageTimelineProps = TimelineInteractionProps & {
 	/** The only controller that may own this timeline's scroll and lifecycle state. */
 	controller: SessionTimelineController;
 	timelineRef?: RefObject<HTMLElement | null>;
+	viewportRef?: Ref<HTMLElement>;
 };
 
 export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
@@ -939,18 +940,17 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 	return (
 		<MessageScroller
-			className={cn("message-timeline-host h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
+			className={cn("message-timeline-host relative h-full min-h-0", !props.instantSessionSwitch && contentEntering && "timeline-content-enter")}
 			viewportClassName="message-timeline"
 			// 宽度约束落在内层 [role=log] 而非 scroller 宿主：视口撑满整个面板，
 			// 原生滚动条贴面板最右侧；内容列仍与 composer 同宽居中（见 chatContentWidth）。
 			contentProps={showSurfaceEmptyState ? undefined : { style: chatContentWidthStyle }}
-			viewportRef={timelineRef}
+			viewportRef={props.viewportRef ?? timelineRef}
 			scrollApiRef={controller.scrollerScrollApiRef}
 			followOutput={controller.autoScroll}
 			followThreshold={56}
-			smooth
-			// busy 只驱动 aria-busy 和结束后的 150ms instant 窗口；流式增高是否弹簧
-			// 由 MessageScroller 的 resize + 28px 阈值决定，不再整段忙碌硬贴底。
+			// 历史页测量修正需要同步贴底，只有流式增高使用弹簧动画。
+			smooth={isRuntimeBusy || isAwaitingAssistant}
 			busy={isRuntimeBusy || isAwaitingAssistant}
 			onFollowChange={controller.setAutoScrollFromScroller}
 			onUserScrollIntent={controller.setUserScrollIntent}
@@ -958,14 +958,15 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				// 会话切换滚动位置保持：滚动时维护 per-session 锚点（rAF 合并，不触发渲染）
 				onScroll: controller.handleTimelineScroll,
 			}}
+			viewportOverlay={
+				isLoadingMoreMessages && (
+					<div role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center gap-2 bg-bg-panel/90 py-3 text-xs text-muted-foreground">
+						<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
+						{t("timeline.loadingMore")}
+					</div>
+				)
+			}
 		>
-			{isLoadingMoreMessages && (
-				<div role="status" aria-live="polite" className="flex items-center justify-center gap-2 border-b border-border py-3 text-xs text-muted-foreground">
-					<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
-					{t("timeline.loadingMore")}
-				</div>
-			)}
-
 			{(isConversationLoading || activityIndicatorPlacement === "empty") && <SessionTimelineOpeningState loading={isConversationLoading}>{respondingIndicator}</SessionTimelineOpeningState>}
 
 			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
@@ -1044,19 +1045,17 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			    isHistoryRestorePending），这里再挂一个会在重放落地时换宿主、丢焦点。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length === 0 && !sessionFileMissing && !acpRestorePending && <SessionStartSurface sessionId={sessionId} />}
 
-			{/* 长会话渲染治理：
-          - 不再使用 content-visibility 估算高度（展开工具会抖）。
-          - 总折叠压缩单行 DOM；另在贴底时只挂尾部 N 个 agent-run
-            （见 turnRenderWindow），上滚放开。分页仍做数据窗口治理。 */}
+			{/* 浏览时保留当前阅读行，跟底时由滚动器控制位置。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length > 0 && (
 				<div className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast" onContextMenu={messageContextMenu.handleContextMenu}>
-					{/* 阈值在 VirtualRunList 内部判：父层切组件类型会在 8→9 轮时整表卸载（#401 评审） */}
+					{/* 磁盘历史本身已按轮裁剪，使用真实行高；实时长列表再由 VirtualRunList 虚拟化。 */}
 					{/* 多选导出按 DOM 克隆整表，而 MultiSelectModal 的候选是全量 reconciledRuns：
 					    期间必须把「窗口裁剪后的 displayRuns」换成全量，否则窗口外选中的消息没有 DOM，
 					    clone 过滤会把它当未选中删掉（导出缺内容）。关闭后保留全量渲染，直到回底或重新开多选。 */}
 					<VirtualRunList
 						runs={multiSelectOpen || retainFullRuns ? reconciledRuns : displayRuns}
 						scrollRef={timelineRef}
+						following={controller.autoScroll}
 						cacheKey={sessionId}
 						renderRun={renderRunItem}
 						getRunId={virtualRunId}
@@ -1065,6 +1064,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						solid={navBlocked || multiSelectExporting}
 						pinnedRunKeys={pinnedRunKeys}
 						onBeforeScrollCorrection={controller.markProgrammaticScroll}
+						onLayout={controller.settleFrozenRow}
 					/>
 
 					{activityIndicatorPlacement === "messages" && respondingIndicator}

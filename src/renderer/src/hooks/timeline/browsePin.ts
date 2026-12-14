@@ -7,8 +7,7 @@ import type { VisibleTimelineRow } from "./useVisibleTimelineRows";
  * 的漂移补 scrollTop，而不是整页 scrollHeight 差——后者会把下方回复变高、
  * 组件后排版都算进「上方历史」，补多或补少都会跳。
  *
- * 人还在滚时不要调用补偿：只更新 expectedViewportTop（见 followBrowsePinAfterUserScroll），
- * 否则会把视口焊回扩窗前那一条，上滑失去跟手惯性。
+ * 用户输入时解除冻结，再根据实际滚动位置捕获新的阅读行。
  */
 
 export const BROWSE_PIN_DRIFT_EPSILON_PX = 0.5;
@@ -46,10 +45,9 @@ export function shouldCompensateBrowsePin(input: { following: boolean; currentVi
 	return Math.abs(input.currentViewportTop - input.expectedViewportTop) > epsilon;
 }
 
-/** 用户自己滚了：接受新的视口位置，不要把人焊回旧偏移。 */
-export function followBrowsePinAfterUserScroll(pin: BrowsePin, currentViewportTop: number | null): BrowsePin {
-	if (currentViewportTop === null) return pin;
-	return { messageId: pin.messageId, expectedViewportTop: currentViewportTop };
+/** 布局变化也能触发 scroll，只有用户重新接管后才允许换锚点。 */
+export function canCaptureBrowsePin(frozen: boolean, following: boolean, programmatic: boolean): boolean {
+	return !frozen && !following && !programmatic;
 }
 
 /**

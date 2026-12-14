@@ -581,6 +581,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 							messages: carryPendingUserMessages(current.messages, merged),
 							source: "runtime",
 							windowStart: W,
+							windowStartFilePos: payloadWindowStartFilePos ?? current.windowStartFilePos,
 							outlineChanged,
 							history: current.history,
 							cardCount,

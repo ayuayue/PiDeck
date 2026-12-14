@@ -1,3 +1,4 @@
+import { checkLocalSlider } from "./timeline-inputs";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
@@ -59,6 +60,8 @@ for (const turns of [150, 700])
 				.first()
 				.click();
 			await expect(window.locator(".message-timeline")).toContainText("answer-" + turns, { timeout: 20_000 });
+			// 等完整目录接管刻度，首屏只含最近几轮，首个刻度尚未变成展开入口。
+			await expect(window.locator(".turn-scrollbar")).toHaveAttribute("data-count", String(turns));
 			for (const turn of [100, 20, turns, 100]) {
 				// 点击首个刻度打开完整大纲，数字查询定位精确序号。
 				await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
@@ -90,46 +93,12 @@ for (const turns of [150, 700])
 			const activePanel = window.locator(".session-outline-panel");
 			await expect(activePanel.locator("button.bg-accent-soft").filter({ hasText: "checkpoint-100:" })).toHaveCount(1);
 			await activePanel.press("Escape");
+			await expect(activePanel).toBeHidden();
 			const afterSwitch = await geometry(window, 100);
 			expect(Math.abs((afterSwitch.offset ?? Infinity) - (beforeSwitch.offset ?? 0))).toBeLessThanOrEqual(28);
-
-			// 拖动浏览器原生滚动条，验证实际输入路径。
-			let previousVisibleTurn = 100;
-			for (const ratio of [0.5, 0, 1]) {
-				const track = await window.locator(".message-timeline").evaluate((timeline) => {
-					const rect = timeline.getBoundingClientRect();
-					const scale = rect.height / timeline.clientHeight;
-					// Windows 经典细滚动条两端各预留一个 gutter 宽度的箭头区域。
-					const gutter = timeline.offsetWidth - timeline.clientWidth;
-					const trackHeight = timeline.clientHeight - 2 * gutter;
-					const thumb = Math.max(gutter, (trackHeight * timeline.clientHeight) / timeline.scrollHeight);
-					const travel = trackHeight - thumb;
-					return { x: rect.right - 4, top: rect.top + gutter * scale, gutter, thumb: thumb * scale, travel: travel * scale, start: (travel * scale * timeline.scrollTop) / (timeline.scrollHeight - timeline.clientHeight), scrollTop: timeline.scrollTop };
-				});
-				expect(track.x, "native scrollbar must be inside the browser viewport").toBeLessThan(await window.evaluate(() => innerWidth));
-				console.log("scrollbar track", turns, ratio, track);
-				await window.mouse.move(track.x, track.top + track.start + track.thumb / 2);
-				await window.mouse.down();
-				const from = track.top + track.start + track.thumb / 2;
-				const to = track.top + track.travel * ratio + track.thumb / 2;
-				for (let step = 1; step <= 16; step++) {
-					await window.mouse.move(track.x, from + ((to - from) * step) / 16);
-					await window.waitForTimeout(30);
-				}
-				await window.waitForTimeout(200);
-				await window.mouse.up();
-				await window.waitForTimeout(900);
-				const moved = await geometry(window, 100);
-				console.log("scrollbar geometry", turns, ratio, moved);
-				expect(Math.abs(moved.scrollTop - track.scrollTop), "native drag must actually move the viewport").toBeGreaterThan(30);
-				if (ratio === 0) expect(moved.scrollTop, "dragging to the head must not scroll toward the tail").toBeLessThan(track.scrollTop);
-				expect(moved.visible.length, JSON.stringify(moved)).toBeGreaterThan(0);
-				const visibleTurn = Number(moved.visible[0]?.match(/(?:checkpoint-|answer-)(\d+)/)?.[1]);
-				expect(Number.isFinite(visibleTurn), "drag must expose a known turn identity").toBe(true);
-				if (ratio === 1) expect(visibleTurn).toBeGreaterThan(previousVisibleTurn);
-				else expect(visibleTurn).toBeLessThan(previousVisibleTurn);
-				previousVisibleTurn = visibleTurn;
-				expect(moved.coveredPixels, JSON.stringify(moved)).toBeGreaterThan(moved.viewport * 0.5);
-			}
+			const bar = window.locator(".turn-scrollbar"),
+				timeline = window.locator(".message-timeline");
+			await checkLocalSlider(window);
+			await expect(bar).toHaveAttribute("data-count", String(turns));
 		});
 	});

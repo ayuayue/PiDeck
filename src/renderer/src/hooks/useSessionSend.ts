@@ -1,6 +1,6 @@
 import { useSetAtom, useStore } from "jotai";
 import { useRef } from "react";
-import type { ComposerAgentMode, ImageContent, SendSessionPromptInput, SendSessionPromptResult, SessionRuntimeTarget } from "../../../shared/types";
+import type { ChatMessage, ComposerAgentMode, ImageContent, SendSessionPromptInput, SendSessionPromptResult, SessionRuntimeTarget } from "../../../shared/types";
 import { classifyComposerSlashCommand } from "../utils/composerSlashCommand";
 import {
 	bindSessionRuntimeAtom,
@@ -126,6 +126,15 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	const upsertSession = useSetAtom(upsertSessionAtom);
 	const sendingSessionIdsRef = useRef<Set<string>>(new Set());
 
+	// 本地发送只改消息内容，不替换宿主维护的分页窗口。
+	function updateLocalMessages(sessionId: string, update: (previous: ChatMessage[]) => ChatMessage[]) {
+		const entry = store.get(sessionMessagesCacheAtom)?.[sessionId];
+		const previous = entry?.messages ?? [];
+		const messages = update(previous);
+		if (messages === previous) return;
+		setCacheMessages({ sessionId, messages, source: "runtime", windowStart: entry?.windowStart, windowStartFilePos: entry?.windowStartFilePos, cardCount: entry?.cardCount, history: entry?.history });
+	}
+
 	function clearSnapshot(targetSessionId: string) {
 		options.onDraftMutation?.(targetSessionId);
 		setDraft({ sessionId: targetSessionId, value: "" });
@@ -160,18 +169,9 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	 * 回填草稿，用户可直接改完重发。
 	 */
 	function dropPendingUserMessage(targetSessionId: string, pendingRequestId: string) {
-		const entry = store.get(sessionMessagesCacheAtom)?.[targetSessionId];
-		if (!entry?.messages?.length) return;
-		const messages = removePendingUserMessages(entry.messages, pendingRequestId);
-		if (messages.length === entry.messages.length) return;
-		setCacheMessages({
-			sessionId: targetSessionId,
-			messages,
-			source: entry.source ?? "runtime",
-			windowStart: entry.windowStart,
-			cardCount: entry.cardCount,
-			history: entry.history,
-			windowStartFilePos: entry.windowStartFilePos,
+		updateLocalMessages(targetSessionId, (messages) => {
+			const remaining = removePendingUserMessages(messages, pendingRequestId);
+			return remaining.length === messages.length ? messages : remaining;
 		});
 	}
 
@@ -384,26 +384,20 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				state: { status: agentId ? "sending" : "activating", requestId },
 			});
 			consumeSnapshot(targetSessionId);
-			const cacheEntry = store.get(sessionMessagesCacheAtom)?.[targetSessionId];
-			const previousMessages = cacheEntry?.messages ?? [];
-			setCacheMessages({
-				sessionId: targetSessionId,
-				messages: [
-					...previousMessages,
-					{
-						id: requestId,
-						agentId: agentId ?? "",
-						role: "user" as const,
-						text: message,
-						timestamp: Date.now(),
-						images: imageSnapshot,
-						// 待宿主确认：DSH 模型解析失败时用户消息从未写入会话日志，
-						// 快照里没有它——带标记才能在快照合并时接回（见 pendingUserMessage）。
-						meta: { pendingUserMessage: true, requestId },
-					},
-				],
-				source: "runtime" as const,
-			});
+			updateLocalMessages(targetSessionId, (previous) => [
+				...previous,
+				{
+					id: requestId,
+					agentId: agentId ?? "",
+					role: "user" as const,
+					text: message,
+					timestamp: Date.now(),
+					images: imageSnapshot,
+					// 待宿主确认：DSH 模型解析失败时用户消息从未写入会话日志，
+					// 快照里没有它——带标记才能在快照合并时接回（见 pendingUserMessage）。
+					meta: { pendingUserMessage: true, requestId },
+				},
+			]);
 		};
 
 		const publishBeforeActivation = !usesLocalQueue && !isCompactCommand;
@@ -456,11 +450,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				sessionId,
 				state: { status: "sending", requestId },
 			});
-			setCacheMessages({
-				sessionId,
-				messages: (store.get(sessionMessagesCacheAtom)?.[sessionId]?.messages ?? []).map((item) => (item.id === requestId ? { ...item, agentId: runtimeAgentId } : item)),
-				source: "runtime",
-			});
+			updateLocalMessages(sessionId, (messages) => messages.map((item) => (item.id === requestId ? { ...item, agentId: runtimeAgentId } : item)));
 		}
 		if (isCompactCommand) {
 			if (!runtimeAgentId) {

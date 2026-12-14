@@ -19,7 +19,7 @@ export interface JumpPageFetchPorts {
 	revision: number | undefined;
 	isRequestCurrent: (request: TaggedTimelineJumpRequest) => boolean;
 	readRecordMessagePage: (sessionId: string, before?: number, pageSize?: number, options?: { beforeEntryId?: string; includeBeforeEntry?: boolean; afterEntryId?: string }) => Promise<SessionMessagePage>;
-	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage; replace?: boolean }) => boolean;
+	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; before?: number | null; page: SessionMessagePage; replace?: boolean; targetEntryId?: string }) => boolean;
 	setPendingJump: Dispatch<SetStateAction<TaggedTimelineJumpRequest | undefined>>;
 }
 /** 精确条目读取持有请求期间返回 true，包含 effect 重跑。 */
@@ -38,7 +38,7 @@ export function useJumpPageFetch(ports: JumpPageFetchPorts) {
 		void readRecordMessagePage(sessionId, undefined, JUMP_PAGE_TURN_SIZE, { beforeEntryId: plan.beforeEntryId, includeBeforeEntry: true })
 			.then((page) => {
 				if (!isRequestCurrent(request)) return;
-				prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, before: undefined, page, replace: true });
+				prependHistoryPage({ sessionId, expectedRevision: revision ?? 0, before: undefined, page, replace: true, targetEntryId: plan.beforeEntryId });
 			})
 			// 挂起跳转已有有界失败路径，此处不启动重试循环。
 			.catch(() => {})

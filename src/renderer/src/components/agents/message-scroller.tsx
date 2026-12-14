@@ -50,6 +50,7 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
 	scrollApiRef?: Ref<MessageScrollerScrollApi | null>;
 	viewportProps?: Omit<ComponentPropsWithRef<"section">, "children" | "className" | "ref">;
 	contentProps?: Omit<ComponentPropsWithRef<"div">, "children" | "className" | "ref">;
+	viewportOverlay?: MessageScrollerProps["children"];
 }
 
 export function MessageScroller({
@@ -67,6 +68,7 @@ export function MessageScroller({
 	viewportProps,
 	contentProps,
 	className,
+	viewportOverlay,
 	children,
 	...props
 }: MessageScrollerProps) {
@@ -242,6 +244,7 @@ export function MessageScroller({
 	return (
 		<div data-slot="message-scroller" className={cn("min-h-0", className)} {...props}>
 			<MessageScrollerGeometryContext.Provider value={geometry}>{viewport}</MessageScrollerGeometryContext.Provider>
+			{viewportOverlay}
 		</div>
 	);
 }

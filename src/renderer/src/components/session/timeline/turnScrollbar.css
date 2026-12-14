@@ -1,0 +1,37 @@
+/* 保留消息列表的滚动槽和滚轮行为；只替换局部页的滑块。 */
+input[type="range"].turn-scrollbar + .message-timeline-host .message-timeline { scrollbar-color: transparent transparent; }
+input[type="range"].turn-scrollbar {
+  --thumb-length: clamp(44px, 13%, 112px);
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 12;
+  width: 16px;
+  cursor: default;
+  height: 100%;
+  margin: 0;
+  writing-mode: vertical-lr;
+  direction: ltr;
+  appearance: none;
+  background: transparent;
+  touch-action: none;
+}
+input[type="range"].turn-scrollbar::-webkit-slider-thumb {
+  appearance: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: var(--thumb-length);
+  margin: 0;
+  box-shadow: none;
+  border: 0;
+  /* 16px 可抓取，6px 可见；悬停、拖动只变色。 */
+  border-block: 5px solid transparent;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-text-tertiary) 52%, transparent) padding-box;
+}
+input[type="range"].turn-scrollbar:is(:hover,:active,:focus-visible)::-webkit-slider-thumb { background-color: var(--color-text-secondary); }
+input[type="range"].turn-scrollbar::-webkit-slider-runnable-track {
+  height: 100%;
+  width: 100%;
+  background: transparent;
+}
+.message-timeline.timeline-pan, .message-timeline.timeline-pan * {cursor: ns-resize;user-select:none;}

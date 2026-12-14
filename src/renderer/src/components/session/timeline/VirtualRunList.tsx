@@ -1,4 +1,4 @@
-import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, elementScroll, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { assertRangeIndexes, mergePinnedRange, resolveRunHeight, splitVirtualRunsByTail, VIRTUAL_ESTIMATED_RUN_HEIGHT } from "./virtualTimelinePolicy";
 
@@ -231,6 +231,9 @@ export interface VirtualRunListProps<T> {
 	 * （#401 复审）。传 controller.markProgrammaticScroll 即可。
 	 */
 	onBeforeScrollCorrection?: () => void;
+	onLayout?: () => void;
+	/** 贴底时由消息滚动器独占位置，虚拟器仍测量行高。 */
+	following?: boolean;
 }
 
 /**
@@ -387,9 +390,15 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	);
 
 	const virtualizer = useVirtualizer({
+		// 文件窗口可在两端换页。使用稳定消息键维护视口，不让流式追加抢走阅读位置。
+		anchorTo: "end",
+		followOnAppend: false,
 		// solid 期虚拟器不应工作：否则它按 scrollTop 变化 flushSync 重渲染整表（#401 终审 P2）。
 		count: solid || !virtualize ? 0 : virtualEntries.length,
 		getScrollElement: () => scrollRef.current,
+		scrollToFn: (offset, options, instance) => {
+			if (!props.following && (!pinnedIndexesRef.current.length || options.adjustments !== undefined)) elementScroll(offset, options, instance);
+		},
 		estimateSize,
 		getItemKey,
 		rangeExtractor,
@@ -418,7 +427,10 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			}
 		},
 	});
-
+	// 虚拟器会独立提交新的行高与位移。浏览时在绘制前对齐，不能等下一次容器缩放。
+	useLayoutEffect(() => {
+		if (!props.following && pinnedRunKeys?.length) props.onLayout?.();
+	});
 	// 每 id 一个稳定 ref 回调：内联箭头每帧换引用 → React 对每行 detach/attach → 逐帧强制布局。
 	const measureRefs = useMemo(() => new Map<string, (node: HTMLDivElement | null) => void>(), [virtualizer]);
 	const measure = useCallback(
