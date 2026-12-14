@@ -39,6 +39,8 @@ import { planSidebarProjectReveal } from "./projectRevealModel";
 import { isLocalProject } from "../../../../shared/projectLocation";
 import { formatAccelerator } from "../../../../shared/shortcuts";
 import { desktopApi } from "../../desktopApi";
+import { shouldOpenSessionSearch } from "../../utils/editorFindBridge";
+import { isEditableTarget } from "../../utils/fileSearchTrigger";
 import { useShortcutBindings } from "../../hooks/useShortcutBindings";
 import { useFavorites } from "../../hooks/useFavorites";
 import { useRelativeTimeTicker } from "../../hooks/sidebar/useSessionActivityClock";
@@ -241,24 +243,13 @@ export function SidebarContent(props: SidebarContentProps) {
 	const newSessionKbd = shortcutBindings ? formatAccelerator(shortcutBindings.openNewSession, platform) : "Ctrl+N";
 	const searchKbd = shortcutBindings ? formatAccelerator(shortcutBindings.openSearch, platform) : "Ctrl+F";
 
-	// 全局快捷键：新建会话（打开引导页）与搜索（打开命令面板）由主进程
-	// before-input-event 匹配（键位可设置页自定义）后广播 appShortcutTriggered；
-	// 这里只负责执行 UI 动作。输入框/内容可编辑区域聚焦时跳过（广播已由主进程
-	// preventDefault，跳过只是不执行，不会误触发页面行为），避免打字时误开面板。
+	// 主进程 before-input-event 已吞键，Ctrl/Cmd+F 要先让文件视图处理。
 	useEffect(() => {
 		return desktopApi.app.onShortcutTriggered((id) => {
-			if (id !== "openNewSession" && id !== "openSearch") return;
-			const target = document.activeElement;
-			if (target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) {
-				return;
-			}
-			if (id === "openNewSession") {
-				props.onOpenNewSession?.();
-			} else {
-				setSearchOpen(true);
-			}
+			if (id === "openNewSession" && !isEditableTarget(document.activeElement)) props.onOpenNewSession?.();
+			if (id === "openSearch" && shouldOpenSessionSearch(shortcutBindings?.openSearch, platform)) setSearchOpen(true);
 		});
-	}, [props.onOpenNewSession]);
+	}, [props.onOpenNewSession, shortcutBindings?.openSearch, platform]);
 	const menuSessionRecord = menu?.kind === "session" ? controller.catalog.sessionsByProject[menu.projectId]?.find((session) => session.id === menu.sessionId) : undefined;
 	const menuDraft = menu?.kind === "draft" ? controller.catalog.sessionsByProject[menu.projectId]?.find((session) => session.id === menu.sessionId) : undefined;
 	const menuSession = menuSessionRecord ? sessionRecordToSummary(menuSessionRecord) : undefined;

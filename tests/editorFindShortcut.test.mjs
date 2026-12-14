@@ -3,10 +3,6 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-// 编辑器查找快捷键（Ctrl/Cmd+F）的兜底规则。
-// 背景：CM 的 searchKeymap 只在编辑器持有 DOM 焦点时才跑；从文件树/标签栏/会话链接打开
-// 文件后焦点还停在原处，按键既进不了编辑器 keymap，也没有别的监听者（窗口没有原生菜单，
-// Electron 不提供内置查找栏），用户看到的就是「Ctrl+F 完全没反应」。
 const { isEditorFindShortcut } = loadTsCommonJs("src/renderer/src/utils/editorFindShortcut.ts");
 
 test("ctrl/cmd+F is claimed regardless of letter case", () => {
@@ -15,43 +11,112 @@ test("ctrl/cmd+F is claimed regardless of letter case", () => {
 });
 
 test("other keys and modifier combos stay with their owners", () => {
-	assert.equal(isEditorFindShortcut({ key: "f" }), false); // 裸 f 是输入
-	assert.equal(isEditorFindShortcut({ key: "v", ctrlKey: true }), false); // Ctrl+V 粘贴
-	assert.equal(isEditorFindShortcut({ key: "f", ctrlKey: true, altKey: true }), false); // ⌘⌥F 交给系统
-	// 上游已经处理过（编辑器自身 keymap / 文件面板搜索）就不重复接管
-	assert.equal(isEditorFindShortcut({ key: "f", ctrlKey: true, defaultPrevented: true }), false);
+	assert.equal(isEditorFindShortcut({ key: "f" }), false);
+	for (const extra of [{ key: "v" }, { altKey: true }, { shiftKey: true }, { metaKey: true }, { isComposing: true }, { defaultPrevented: true }]) {
+		assert.equal(isEditorFindShortcut({ key: "f", ctrlKey: true, ...extra }), false);
+	}
 });
 
-test("editor module installs the global find fallback", () => {
-	const src = readFileSync("src/renderer/src/components/app/CodeMirrorEditor.tsx", "utf8");
-	// 必须挂窗口级监听并真正打开查找面板：只留 searchKeymap 时焦点不在编辑器里就彻底没入口
-	assert.match(src, /window\.addEventListener\("keydown", handleGlobalFindShortcut\)/);
-	assert.match(src, /openSearchPanel\(view\)/);
-	// 焦点在编辑器里 / 在输入框里时必须让位，不能抢上游的处理权
-	assert.match(src, /closest\("\.cm-editor"\)/);
-	assert.match(src, /isEditableTarget\(target\)/);
+/** 模拟不同焦点、标签可见性和事件，运行真实的快捷键注册与派发。 */
+function harness() {
+	class Element {
+		isConnected = true;
+		visible = true;
+		constructor(options) {
+			Object.assign(this, options);
+		}
+		checkVisibility() {
+			return this.visible;
+		}
+		contains(node) {
+			for (let current = node; current; current = current.parent) if (current === this) return true;
+			return false;
+		}
+		closest(selector) {
+			return this.selector && selector.includes(this.selector) ? this : null;
+		}
+	}
+	const body = new Element();
+	const document = { activeElement: body, body };
+	const window = new EventTarget();
+	const bridge = loadTsCommonJs("src/renderer/src/utils/editorFindBridge.ts", { globals: { document, window, Element } });
+	const root = new Element();
+	const editor = new Element({ parent: root });
+	const calls = [];
+	const native = (options = {}) => {
+		const event = Object.assign(new Event("keydown", { cancelable: true }), { key: "f", ctrlKey: true, ...options });
+		window.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	return { bridge, root, editor, document, window, Element, calls, native };
+}
+
+test("#667 host openSearch: focused .cm-content wins before editable guard and before later mounts", () => {
+	const { bridge, editor, document, Element, calls } = harness();
+	document.activeElement = new Element({ parent: editor, isContentEditable: true, selector: ".cm-content" });
+	const unregister = bridge.registerEditorFind(editor, () => calls.push("focused"));
+	bridge.registerEditorFind(new Element(), () => calls.push("unrelated"));
+	for (const [key, platform] of [
+		["Cmd+F", "darwin"],
+		["Ctrl+F", "win32"],
+		[undefined, "linux"],
+	])
+		assert.equal(bridge.shouldOpenSessionSearch(key, platform), false);
+	assert.deepEqual(calls, ["focused", "focused", "focused"]);
+	unregister();
+	assert.equal(bridge.requestEditorFind(), false);
 });
 
-// 文件面板与编辑器抢同一个 Ctrl+F（issue #215 让面板用它开文件名搜索）。用户从文件树点开
-// 文件后焦点仍在树行上，按 Ctrl+F 得到的是「按文件名搜文件」而不是「在当前文件里找」——
-// 反馈就是「编辑器里根本没有搜索」。仲裁规则：有编辑器可查时归编辑器，否则回落到面板搜索。
-const bridge = loadTsCommonJs("src/renderer/src/utils/editorFindBridge.ts");
+test("#667 inputs and composer keep their keys; another pane keeps session search", () => {
+	const { bridge, document, root, Element, native } = harness();
+	bridge.registerFileFind(root, () => assert.fail("file stole focus"));
+	for (const options of [{ tagName: "INPUT", parent: root }, { tagName: "TEXTAREA" }, { tagName: "SELECT" }, { isContentEditable: true }]) {
+		document.activeElement = new Element(options);
+		assert.equal(bridge.shouldOpenSessionSearch("Ctrl+F", "win32"), false);
+		assert.equal(native(), false);
+	}
+	document.activeElement = new Element({ tagName: "BUTTON" });
+	assert.equal(bridge.shouldOpenSessionSearch("Ctrl+F", "win32"), true);
+	assert.equal(native(), false);
+});
 
-test("editor find bridge reports whether an editor took the shortcut", () => {
-	assert.equal(bridge.requestEditorFind(), false); // 还没有编辑器登记
-	bridge.setEditorFindHandler(() => true);
+test("#667 file tree and body target only the active visible file; rebound search stays global", () => {
+	const { bridge, editor, document, root, Element, native, calls } = harness();
+	assert.equal(bridge.requestEditorFind(), false);
+	const unregister = bridge.registerFileFind(root, () => assert.fail("already in source"));
+	bridge.registerEditorFind(editor, () => calls.push("source"));
+	bridge.registerEditorFind(new Element({ visible: false }), () => calls.push("hidden"));
+	assert.equal(bridge.shouldOpenSessionSearch("Cmd+K", "darwin"), true);
+	assert.equal(native(), true);
+	document.activeElement = new Element({ selector: ".files-panel" });
 	assert.equal(bridge.requestEditorFind(), true);
-	bridge.setEditorFindHandler(() => false); // 编辑器在但实例已销毁
+	root.visible = false;
 	assert.equal(bridge.requestEditorFind(), false);
-	bridge.setEditorFindHandler(null);
-	assert.equal(bridge.requestEditorFind(), false);
+	unregister();
+	assert.equal(native(), false);
+	assert.deepEqual(calls, ["source", "source"]);
+});
+
+test("#667 clicking non-focusable text in another pane must not route body keydown to the file", () => {
+	const { bridge, root, window, Element, native } = harness();
+	bridge.registerFileFind(root, () => assert.fail("file stole focus"));
+	window.dispatchEvent(Object.defineProperty(new Event("pointerdown"), "target", { value: new Element() }));
+	assert.equal(native(), false);
+});
+
+test("#667 deferred preview find cannot steal focus after a tab or pane change", () => {
+	for (const switchTab of [true, false]) {
+		const { bridge, editor, document, root, Element, calls } = harness();
+		const unregister = bridge.registerFileFind(root, () => calls.push("source"));
+		assert.equal(bridge.shouldOpenSessionSearch("Cmd+F", "darwin"), false);
+		if (switchTab) unregister();
+		else document.activeElement = new Element({ tagName: "TEXTAREA" });
+		bridge.registerEditorFind(editor, () => calls.push("find"));
+		assert.deepEqual(calls, ["source"]);
+	}
 });
 
 test("file panel yields Ctrl+F to the editor before opening its own name search", () => {
 	const surface = readFileSync("src/renderer/src/components/session/WorkspaceSurface.tsx", "utf8");
-	// requestEditorFind 必须在 setSearchOpen 之前，且命中后直接 return（不能两个搜索都开）
 	assert.match(surface, /if \(requestEditorFind\(\)\) return;\s*setSearchOpen\(true\);/);
-	// 编辑器侧必须把入口登记进桥，否则面板永远收不到「有人在查」
-	const editor = readFileSync("src/renderer/src/components/app/CodeMirrorEditor.tsx", "utf8");
-	assert.match(editor, /setEditorFindHandler\(openActiveEditorFind\)/);
 });
