@@ -12,6 +12,50 @@
  * 永远不是「历史被清空」的权威信号。
  */
 import type { AgentBackend } from "../../../shared/types";
+import type { UIMessage } from "ai";
+
+export type HistoryMeta = { total: number; nextBefore: number | null; paged?: boolean };
+
+/** 只有主动翻页才保留旧前缀；最新窗口本身也会随回合增长向前移动。 */
+export function reconcileHistoryWindow(previous: UIMessage[], meta: HistoryMeta | undefined, incoming: UIMessage[], page: HistoryMeta, authoritative: boolean) {
+	const latest = { messages: incoming, meta: { total: page.total, nextBefore: page.nextBefore } };
+	if (!meta || authoritative) return latest;
+	if (meta.paged && page.nextBefore != null) {
+		const overlap = previous.findIndex((message) => message.id === incoming[0]?.id);
+		if (overlap >= 0) return { messages: [...previous.slice(0, overlap), ...incoming], meta: { ...meta, total: page.total } };
+		if (page.total <= meta.total) return null;
+	}
+	return latest;
+}
+
+function replyText(message: UIMessage) {
+	return message.parts
+		.flatMap((part) => (part.type === "text" ? [part.text] : []))
+		.join("")
+		.trim();
+}
+
+function timestamp(message: UIMessage) {
+	const meta = message.metadata;
+	return meta && typeof meta === "object" && "timestamp" in meta && typeof meta.timestamp === "number" ? meta.timestamp : 0;
+}
+
+/** SSE id 常与落盘 id 不同；仅核对本轮末段，避免把前一轮相同的回答算作已落盘。 */
+export function historyContainsReply(messages: UIMessage[], live: UIMessage, priorId?: string) {
+	const tail = messages.at(-1);
+	if (!tail || tail.role !== "assistant") return false;
+	if (tail.id !== live.id && tail.id === priorId && timestamp(tail) < timestamp(live)) return false;
+	const lastText = live.parts.findLast((part) => part.type === "text")?.text.trim();
+	if (!lastText) return tail.id === live.id || (tail.id !== priorId && tail.parts.length > 0);
+	return replyText(tail).startsWith(lastText);
+}
+
+export function withExternalReply(messages: UIMessage[], live: UIMessage | null, priorId?: string) {
+	if (!live || !live.parts.length || historyContainsReply(messages, live, priorId)) return messages;
+	const tail = messages.at(-1);
+	if (tail?.role === "assistant" && (tail.id === live.id || (tail.id !== priorId && replyText(tail) && replyText(live).startsWith(replyText(tail))))) return messages.with(-1, live);
+	return [...messages, live];
+}
 
 /** 时间线首屏阶段：loading 显示骨架，error 显示重试入口。 */
 export type WebHistoryPhase = "loading" | "error";
@@ -84,6 +128,7 @@ export function decideHistorySnapshotApplication(input: {
 	requestStartedWhileStreaming: boolean;
 	/** 本地是否已翻过更早一页（nextBefore 比最新窗口更靠前）。 */
 	hasOlderPagesLoaded: boolean;
+	windowAdvanced?: boolean;
 	/** 显式重载 / 权威快照：内容已变，按磁盘落地。 */
 	authoritative: boolean;
 }): "apply" | "skip" {
@@ -93,7 +138,7 @@ export function decideHistorySnapshotApplication(input: {
 	const previousCount = input.localMessages.length;
 	const incomingCount = input.incomingMessages.length;
 	if (isStaleAgainstLiveStream({ localStreamLive: input.localStreamLive, nextCount: incomingCount, previousCount })) return "skip";
-	if (incomingCount < previousCount) {
+	if (incomingCount < previousCount && !input.windowAdvanced) {
 		const incomingIds = new Set(input.incomingMessages.map((message) => message.id));
 		// 本地有快照里不存在的消息 = 快照比本地旧（乐观/流式尾巴、发送前取回的旧窗口）。
 		if (input.localMessages.some((message) => !incomingIds.has(message.id))) return "skip";
