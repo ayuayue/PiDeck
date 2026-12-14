@@ -1,6 +1,6 @@
 import { App } from "@capacitor/app";
-import { Capacitor } from "@capacitor/core";
-import { BarcodeFormat, BarcodeScanner } from "@capacitor-mlkit/barcode-scanning";
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
+import { BarcodeFormat, BarcodeScanner, LensFacing } from "@capacitor-mlkit/barcode-scanning";
 import { KeychainAccess, SecureStorage } from "@aparajita/capacitor-secure-storage";
 import type { MobileService } from "@renderer/mobile";
 
@@ -26,28 +26,154 @@ function requireNative(): void {
   if (!Capacitor.isNativePlatform()) throw new Error("This operation requires a native platform.");
 }
 
-/** Camera use is user-initiated; a cancelled scan is not a successful pairing. */
-export async function scanPairingQr(): Promise<string | undefined> {
-  requireNative();
-  if (Capacitor.getPlatform() === "android") {
-    const { available } = await BarcodeScanner.isGoogleBarcodeScannerModuleAvailable();
-    if (!available) throw new Error("The Google barcode scanner module is unavailable on this device.");
+/**
+ * Why a scan produced no invitation. The pairing page needs to tell a missing camera,
+ * a permission the user may still grant, a permission Android will no longer prompt for,
+ * and a timeout apart — they need different recovery steps.
+ */
+export type PairingScanFailure = "unsupported" | "permission-denied" | "permission-blocked" | "timeout" | "failed";
+
+export class PairingScanError extends Error {
+  constructor(readonly failure: PairingScanFailure, message: string) {
+    super(message);
+    this.name = "PairingScanError";
   }
-  const { barcodes } = await BarcodeScanner.scan({ formats: [BarcodeFormat.QrCode] });
-  return barcodes[0]?.rawValue;
 }
 
-/** The shared service owns stream restarts; WebChat keeps its existing overlay/back stack. */
-export async function installNativeLifecycleBridge(service: MobileService, onError: (error: unknown) => void): Promise<() => void> {
+const CAMERA_BLOCKED = "Camera access is blocked for this app. Enable it in Settings, then scan again.";
+const CAMERA_REQUIRED = "Camera access is required to scan the pairing QR code.";
+const SCAN_TIMEOUT_MS = 60_000;
+
+let activeScan: AbortController | undefined;
+
+/** A hardware back press cancels the running scan instead of leaving the pairing page. */
+export function cancelActiveScan(): boolean {
+  if (!activeScan) return false;
+  activeScan.abort();
+  return true;
+}
+
+/** Only reachable after Android reported "denied" (no further system prompt). */
+export async function openCameraSettings(): Promise<void> {
   requireNative();
+  await BarcodeScanner.openSettings();
+}
+
+async function requestCameraAccess(signal: AbortSignal): Promise<void> {
+  const current = await BarcodeScanner.checkPermissions();
+  if (signal.aborted || current.camera === "granted") return;
+  // "denied" is Capacitor's permanently-denied state: requestPermissions() would not prompt again.
+  if (current.camera === "denied") throw new PairingScanError("permission-blocked", CAMERA_BLOCKED);
+  const requested = await BarcodeScanner.requestPermissions();
+  if (requested.camera === "granted") return;
+  if (requested.camera === "denied") throw new PairingScanError("permission-blocked", CAMERA_BLOCKED);
+  throw new PairingScanError("permission-denied", CAMERA_REQUIRED);
+}
+
+type ScanOutcome = { status: "scanned"; value: string } | { status: "cancelled" } | { status: "failed"; error: Error };
+
+function firstRawValue(barcodes: { rawValue?: string | null }[]): string | undefined {
+  for (const barcode of barcodes) {
+    const value = barcode.rawValue?.trim();
+    if (value) return value;
+  }
+  return undefined;
+}
+
+/**
+ * Camera-based scan using the on-device ML Kit model that ships inside the APK.
+ *
+ * The plugin's `scan()` helper delegates to Google Play Services' downloadable code scanner,
+ * which never becomes available on devices without a signed-in Play account. `startScan()`
+ * binds CameraX and the bundled `com.google.mlkit:barcode-scanning` interpreter instead, so
+ * scanning works offline. The camera preview is a native view behind the WebView, so the page
+ * has to be transparent while this runs.
+ *
+ * Returns the raw invitation for the caller to validate; pairing is never started from here.
+ */
+export async function scanPairingQr(options: { signal?: AbortSignal; ready?: Promise<void> } = {}): Promise<string | undefined> {
+  requireNative();
+  if (activeScan || options.signal?.aborted) return undefined;
+
+  const session = new AbortController();
+  const abortSession = (): void => session.abort();
+  options.signal?.addEventListener("abort", abortSession, { once: true });
+  activeScan = session;
+
+  let settle: (outcome: ScanOutcome) => void = () => undefined;
+  const outcome = new Promise<ScanOutcome>((resolve) => {
+    let settled = false;
+    settle = (value) => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+  });
+
+  let scanned: PluginListenerHandle | undefined;
+  let failed: PluginListenerHandle | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let started = false;
+  session.signal.addEventListener("abort", () => settle({ status: "cancelled" }), { once: true });
+
+  try {
+    await options.ready;
+    if (session.signal.aborted) return undefined;
+    const { supported } = await BarcodeScanner.isSupported();
+    if (session.signal.aborted) return undefined;
+    if (!supported) throw new PairingScanError("unsupported", "This device has no camera, so the pairing QR code cannot be scanned.");
+    await requestCameraAccess(session.signal);
+    if (session.signal.aborted) return undefined;
+    scanned = await BarcodeScanner.addListener("barcodesScanned", ({ barcodes }) => {
+      const value = firstRawValue(barcodes);
+      if (value) settle({ status: "scanned", value });
+    });
+    if (session.signal.aborted) return undefined;
+    failed = await BarcodeScanner.addListener("scanError", ({ message }) => {
+      settle({ status: "failed", error: new PairingScanError("failed", message || "The QR code could not be scanned.") });
+    });
+    if (session.signal.aborted) return undefined;
+    timer = setTimeout(() => {
+      settle({ status: "failed", error: new PairingScanError("timeout", "No QR code was detected. Hold the code inside the frame and try again.") });
+    }, SCAN_TIMEOUT_MS);
+    started = true;
+    await BarcodeScanner.startScan({ formats: [BarcodeFormat.QrCode], lensFacing: LensFacing.Back });
+    const result = await outcome;
+    if (session.signal.aborted) return undefined;
+    if (result.status === "scanned") return result.value;
+    if (result.status === "cancelled") return undefined;
+    throw result.error;
+  } catch (error) {
+    if (session.signal.aborted) return undefined;
+    if (error instanceof PairingScanError) throw error;
+    throw new PairingScanError("failed", error instanceof Error ? error.message : "The QR code could not be scanned.");
+  } finally {
+    clearTimeout(timer);
+    // Release the camera and the native preview view on every path, including cancel.
+    await scanned?.remove().catch(() => undefined);
+    await failed?.remove().catch(() => undefined);
+    if (started) await BarcodeScanner.stopScan().catch(() => undefined);
+    if (activeScan === session) activeScan = undefined;
+    options.signal?.removeEventListener("abort", abortSession);
+  }
+}
+
+/**
+ * Owns the camera while a scan runs, so it must outlive any single page: the pairing page
+ * starts a scan before a service exists. Back cancels the scan instead of leaving the page,
+ * and backgrounding the app releases the camera.
+ */
+export async function installScanGuard(onError: (error: unknown) => void): Promise<() => void> {
+  if (!Capacitor.isNativePlatform()) return () => undefined;
   const appState = await App.addListener("appStateChange", ({ isActive }) => {
-    if (!isActive) return;
-    void service.resume().catch(onError);
-    document.dispatchEvent(new Event("visibilitychange"));
+    // Returning requires an explicit new scan; nothing else here waits for one.
+    if (!isActive) cancelActiveScan();
   });
   try {
     const back = await App.addListener("backButton", ({ canGoBack }) => {
-      if (canGoBack) history.back();
+      if (cancelActiveScan()) return;
+      if (!window.dispatchEvent(new Event("pideck:mobile-back", { cancelable: true }))) return;
+      if (history.state?.__pideckDismiss || (canGoBack && !history.state?.mobileRoot)) history.back();
       else void App.minimizeApp().catch(onError);
     });
     return () => {
@@ -58,4 +184,14 @@ export async function installNativeLifecycleBridge(service: MobileService, onErr
     await appState.remove();
     throw error;
   }
+}
+
+/** The shared service owns stream restarts; WebChat keeps its existing overlay/back stack. */
+export async function installNativeLifecycleBridge(service: MobileService, onError: (error: unknown) => void): Promise<() => void> {
+  requireNative();
+  return App.addListener("appStateChange", ({ isActive }) => {
+    if (!isActive) return;
+    void service.resume().catch(onError);
+    document.dispatchEvent(new Event("visibilitychange"));
+  }).then((appState) => () => void appState.remove().catch(onError));
 }

@@ -50,7 +50,7 @@ export function WebAgentsDialog(props: {
 }) {
 	const [action, setAction] = useState<AgentAction>();
 	const [useFailed, setUseFailed] = useState(false);
-	useDismissOnBack(() => props.onOpenChange(false), Boolean(props.management && props.open));
+	useDismissOnBack(() => (action ? setAction(undefined) : props.onOpenChange(false)), Boolean(props.management && props.open), true);
 	const [search, setSearch] = useState("");
 	const [category, setCategory] = useState<string | null>(null);
 	const [expandedId, setExpandedId] = useState<string | null>(null);

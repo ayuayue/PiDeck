@@ -266,8 +266,12 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 		if (!routeRestoredRef.current) return;
 		const desired = sessionPath(activeSessionId);
 		if (window.location.pathname === desired) return;
+		if (management && !activeSessionId) {
+			window.history.replaceState({ mobileRoot: true }, "", desired);
+			return;
+		}
 		window.history.pushState(null, "", desired);
-	}, [activeSessionId]);
+	}, [activeSessionId, management]);
 	// 浏览器回退/前进：按 URL 恢复选中
 	useEffect(() => {
 		const onPopState = () => {

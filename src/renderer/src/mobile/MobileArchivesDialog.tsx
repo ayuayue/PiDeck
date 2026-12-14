@@ -26,7 +26,7 @@ export function MobileArchivesDialog({ management, state, session, queued, strea
 	const [failed, setFailed] = useState(false);
 	const revision = useRef(0);
 	const blocked = session && archiveBlocked(state, session.id, queued, streaming);
-	useDismissOnBack(onClose, true);
+	useDismissOnBack(() => (confirmId ? setConfirmId(undefined) : onClose()), true, true);
 
 	const reload = useCallback(async () => {
 		const request = ++revision.current;

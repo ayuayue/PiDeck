@@ -10,13 +10,21 @@ const MARKER = "__pideckDismiss";
  *
  * 多层覆盖层（抽屉→预览）各压一条记录，系统返回按后进先出逐层关闭。
  */
-export function useDismissOnBack(onClose: () => void, active: boolean) {
+export function useDismissOnBack(onClose: () => void, active: boolean, nativeBack = false) {
 	// onClose 用 ref 快照，避免调用方传内联箭头函数导致 effect 重跑、重复压栈
 	const onCloseRef = useRef(onClose);
 	onCloseRef.current = onClose;
 
 	useEffect(() => {
 		if (!active) return;
+		if (nativeBack) {
+			const dismiss = (event: Event) => {
+				event.preventDefault();
+				onCloseRef.current();
+			};
+			window.addEventListener("pideck:mobile-back", dismiss);
+			return () => window.removeEventListener("pideck:mobile-back", dismiss);
+		}
 		history.pushState({ [MARKER]: true }, "");
 		const onPop = () => onCloseRef.current();
 		const onKey = (event: KeyboardEvent) => {
@@ -30,5 +38,5 @@ export function useDismissOnBack(onClose: () => void, active: boolean) {
 			// 浏览器已自行回退（popstate 路径）时 state 不再带 marker，避免二次 back 越过用户真实历史
 			if ((history.state as Record<string, unknown> | null)?.[MARKER]) history.back();
 		};
-	}, [active]);
+	}, [active, nativeBack]);
 }
