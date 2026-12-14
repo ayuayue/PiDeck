@@ -1371,10 +1371,8 @@ export class AgentManager {
 	ensureStandbyAgent(projectId: string): void {
 		if (!this.settingsStore.get().standbyRuntimeEnabled) return;
 		const project = this.getProject(projectId);
-		if (!project) return;
-		// 远端项目走远端运行时，没有本机 cwd 可池化（与 createStandbyAgent 同一判据）；
-		// 不在这里拦住的话，computeStandbyFingerprintFor 会拿到一个没有 path 的项目。
-		if (!isLocalProject(project)) return;
+		// 远端没有本地 cwd；独立聊天目录须等到绑定会话 id 才能确定，不能预热共享进程。
+		if (!project || !isLocalProject(project) || (project.kind === "chat" && this.settingsStore.get().chatPerSessionWorkspace)) return;
 		const fingerprint = this.computeStandbyFingerprintFor(project);
 		const pooled = this.standbyPool.peek(projectId);
 		if (pooled && pooled.fingerprint === fingerprint) return;
@@ -1442,8 +1440,8 @@ export class AgentManager {
 	async claimStandbyAgent(input: { projectId: string; sessionId?: string; noSession?: boolean }): Promise<AgentTab | null> {
 		if (!this.settingsStore.get().standbyRuntimeEnabled || input.noSession) return null;
 		const project = this.getProject(input.projectId);
-		if (!project) return null;
-		if (!isLocalProject(project)) return null;
+		// 用户可能在预热后才开启独立目录，认领时也必须检查。
+		if (!project || !isLocalProject(project) || (project.kind === "chat" && this.settingsStore.get().chatPerSessionWorkspace)) return null;
 		const proxyMode = this.resolveSessionProxy?.(input.sessionId);
 		if (proxyMode === "on" || proxyMode === "off") return null;
 		if (this.isFeishuSession?.(input.sessionId) === true) return null;
@@ -1474,8 +1472,8 @@ export class AgentManager {
 		}
 		if (!entry) return null;
 		const runtime = this.agents.get(entry.agentId);
-		if (!runtime || runtime.tab.status !== "idle") {
-			// 池条目与 agents map 不一致（已崩/被并发停掉）：回收残留，回退正常创建。
+		if (!runtime || runtime.tab.status !== "idle" || (project.kind === "chat" && this.settingsStore.get().chatPerSessionWorkspace)) {
+			// 等待预热期间可能停掉进程或切换目录策略：回收残留，回退正常创建。
 			if (runtime) void this.stop(entry.agentId);
 			return null;
 		}

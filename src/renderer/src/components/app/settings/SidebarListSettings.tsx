@@ -36,6 +36,16 @@ export function SidebarListSettings(props: { draft: AppSettings; updateDraft: (p
 				dirtyLabel={t("settings.sidebarShowScrollbar")}
 				onChange={(checked) => updateDraft({ sidebarShowScrollbar: checked })}
 			/>
+			{/* 聊天工作区隔离：默认关闭（所有聊天共用一个目录）；开启后新会话各用 chat-workspace/<sessionId>/ */}
+			<SettingSwitchRow
+				anchor="appearance-chat-per-session-workspace"
+				title={t("settings.chatPerSessionWorkspace")}
+				description={t("settings.chatPerSessionWorkspaceDesc")}
+				checked={draft.chatPerSessionWorkspace === true}
+				dirty={isDirty("chatPerSessionWorkspace")}
+				dirtyLabel={t("settings.chatPerSessionWorkspace")}
+				onChange={(checked) => updateDraft({ chatPerSessionWorkspace: checked })}
+			/>
 			{/* 会话列表「查看更多」步长：0 = 一次展开全部（侧栏无虚拟列表，步长过大时会长列表变慢） */}
 			<SettingRow
 				anchor="appearance-sidebar-session-page-size"
