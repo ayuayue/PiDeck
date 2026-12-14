@@ -120,6 +120,30 @@ function assistantMessage(text, stopReason = "stop") {
 	return { role: "assistant", content: [{ type: "text", text }], stopReason };
 }
 
+test("/goal <目标> 直接启动首轮，不必先暂停再恢复（#635）", async () => {
+	const harness = createHarness();
+	await harness.runCommand("把测试跑绿");
+	assert.equal(harness.sentMessages.length, 1);
+	const { message, options } = harness.sentMessages[0];
+	assert.equal(options.triggerTurn, true);
+	assert.equal(options.deliverAs, "followUp");
+	assert.equal(message.display, false);
+	assert.match(message.content, /Objective: 把测试跑绿/);
+	assert.match(message.content, /Rounds used: 0\/32/);
+	await harness.runAgentEnd([assistantMessage("GOAL_COMPLETE")]);
+	assert.equal(harness.sentMessages.length, 1);
+	assert.equal(harness.appendedEntries.at(-1).data.phase, "complete");
+});
+
+test("目标模式输入由正文启动，查询、暂停和清除不额外派发（#635）", async () => {
+	const harness = createHarness();
+	const input = await harness.runInput(`${marker}\n检查文档`);
+	assert.equal(input.action, "transform");
+	assert.equal(input.text, "检查文档");
+	for (const command of ["", "pause", "clear"]) await harness.runCommand(command);
+	assert.equal(harness.sentMessages.length, 0);
+});
+
 test("goal 模式把规则 + 目标全文放进 section，消息只留轮次（issue #365-10 / #366）", async () => {
 	const harness = createHarness();
 	await harness.runInput(`${marker}\n把测试跑绿`);

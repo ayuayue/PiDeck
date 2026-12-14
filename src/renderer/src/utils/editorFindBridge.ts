@@ -1,23 +1,84 @@
-/**
- * 文件面板 ↔ 编辑器的查找快捷键仲裁。
- *
- * 背景：抽屉文件面板自己占用了 Ctrl/Cmd+F（issue #215，打开文件名搜索），而用户从文件树点开
- * 一个文件后焦点仍停在树行上——此时按 Ctrl+F 得到的是「按文件名搜文件」，不是「在当前文件里
- * 查找」，用户感受就是「编辑器里根本没有搜索」。
- *
- * 规则：有文件在编辑器里打开时，Ctrl+F 归编辑器；没有编辑器可查时，面板保留自己的搜索语义。
- * 桥只做「有没有人接管」这一件事——不 import CodeMirror，避免把编辑器全家桶拉进主 chunk
- * （懒加载守卫见 tests/fileDiffPreview.test.mjs）。
- */
+import { parseAccelerator } from "../../../shared/shortcuts";
+import { isEditorFindShortcut } from "./editorFindShortcut";
+import { isEditableTarget } from "./fileSearchTrigger";
 
-let handler: (() => boolean) | null = null;
+// 桥不依赖 CodeMirror：预览态也能响应查找，编辑器仍由 Suspense 按需加载。
+const editors = new Map<HTMLElement, () => void>();
+type FileView = { showSource: () => void; pending: boolean };
+const files = new Map<HTMLElement, FileView>();
 
-/** 由 CodeMirrorEditor 在模块加载时登记；返回 false 表示当前没有可查找的编辑器实例。 */
-export function setEditorFindHandler(next: (() => boolean) | null): void {
-	handler = next;
+// 点击会话正文等不可聚焦区域后 activeElement 会退回 body。此时仍应尊重用户最后点击的栏。
+let lastPointerTarget: Element | null = null;
+function rememberPointerTarget(event: PointerEvent) {
+	lastPointerTarget = event.target instanceof Element ? event.target : null;
 }
 
-/** 请求在活动编辑器里打开查找面板；true = 已接管，调用方应让出快捷键。 */
+/** 文件树、文件标签打开文件后焦点可能还在原处。其他面板有焦点时不跨栏抢键。 */
+function ownsFind(root: HTMLElement, target: Element | null) {
+	if (!root.isConnected || !root.checkVisibility() || isEditableTarget(target)) return false;
+	if (target === document.body && lastPointerTarget?.isConnected) target = lastPointerTarget;
+	return !target || target === document.body || root.contains(target) || !!target.closest('.files-panel, [data-close-scope="editor"][data-close-id]');
+}
+
+/** 只有活动文本标签登记；切标签、重读或卸载会一并丢弃尚未兑现的查找。 */
+export function registerFileFind(root: HTMLElement, showSource: () => void) {
+	files.set(root, { showSource, pending: false });
+	lastPointerTarget = null;
+	window.addEventListener("pointerdown", rememberPointerTarget, true);
+	window.addEventListener("keydown", handleGlobalFindShortcut);
+	return () => {
+		files.delete(root);
+		if (files.size) return;
+		lastPointerTarget = null;
+		window.removeEventListener("pointerdown", rememberPointerTarget, true);
+		window.removeEventListener("keydown", handleGlobalFindShortcut);
+	};
+}
+
+/** 懒加载完成后只由请求所在文件的编辑器接单，不依赖挂载先后或定时器。 */
+export function registerEditorFind(dom: HTMLElement, open: () => void) {
+	editors.set(dom, open);
+	for (const [root, file] of files) {
+		if (!file.pending || !root.contains(dom)) continue;
+		file.pending = false;
+		if (ownsFind(root, document.activeElement)) open();
+	}
+	return () => {
+		editors.delete(dom);
+	};
+}
+
+/** 主进程已吞掉 keydown 时，必须先识别编辑器（.cm-content 本身也是 contenteditable）。 */
 export function requestEditorFind(): boolean {
-	return handler?.() ?? false;
+	const target = document.activeElement;
+	if (isEditableTarget(target) && !target?.closest(".cm-content")) return false;
+	for (const [dom, open] of editors) {
+		if (!dom.contains(target) || !dom.isConnected || !dom.checkVisibility()) continue;
+		open();
+		return true;
+	}
+	for (const [root, file] of files) {
+		if (!ownsFind(root, target)) continue;
+		for (const [dom, open] of editors) {
+			if (!root.contains(dom) || !dom.checkVisibility()) continue;
+			open();
+			return true;
+		}
+		file.pending = true;
+		file.showSource();
+		return true;
+	}
+	return false;
+}
+
+/** openSearch 广播只有动作 id；改绑到其他键时保留原会话搜索语义。 */
+export function shouldOpenSessionSearch(binding: string | undefined, platform: string): boolean {
+	const key = parseAccelerator(binding ?? "CmdOrCtrl+F", platform);
+	if (key && isEditorFindShortcut({ key: key.key, ctrlKey: key.ctrl, metaKey: key.meta, altKey: key.alt, shiftKey: key.shift }) && requestEditorFind()) return false;
+	return !isEditableTarget(document.activeElement);
+}
+
+/** 全局搜索改键后 Ctrl/Cmd+F 直接到达页面；已经由 CM 或文件树处理的不重复打开。 */
+function handleGlobalFindShortcut(event: KeyboardEvent) {
+	if (isEditorFindShortcut(event) && requestEditorFind()) event.preventDefault();
 }

@@ -61,6 +61,44 @@ test("mergeScanned marks a newly discovered fork file without folding it under i
 	}
 });
 
+test("#688 locked subagent misclassified as a fork recovers its parent once without changing its title", async (t) => {
+	const { SessionCatalog } = loadCatalog();
+	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-repair-fork-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const path = join(dir, "sessions.json");
+	const child = summary({ name: undefined });
+	const ordinary = summary({ id: "C:/sessions/ordinary.jsonl", filePath: "C:/sessions/ordinary.jsonl", name: undefined });
+	const title = "subagent: probe-a";
+	const parentSessionPath = "C:/sessions/parent.jsonl";
+	const old = new SessionCatalog(path, {}, undefined, async (file) => ({ name: file === child.filePath ? title : "Ordinary fork", nameFromSessionInfo: true, forked: true }));
+	await old.load();
+	const [orphan] = await old.mergeScanned("project-1", [child]);
+	await old.mergeScanned("project-1", [ordinary]);
+	assert.equal(old.get(orphan.id).titleLocked, true);
+	assert.equal(orphan.forked, true);
+	assert.equal(orphan.parentSessionPath, undefined);
+
+	const probes = [];
+	const fetcher = async (file, options) => {
+		probes.push([file, options.includeTitle]);
+		return { parentSessionPath, name: "subagent: changed externally", valid: true };
+	};
+	for (let scan = 0; scan < 2; scan++) {
+		const catalog = new SessionCatalog(path, {}, undefined, fetcher);
+		await catalog.load();
+		const records = await catalog.mergeScanned("project-1", [child, ordinary]);
+		const repaired = records.find((record) => record.id === orphan.id);
+		assert.equal(repaired.parentSessionPath, parentSessionPath);
+		assert.equal(repaired.forked, undefined);
+		assert.equal(repaired.title, title);
+		assert.equal(catalog.get(orphan.id).titleLocked, true);
+		const fork = records.find((record) => record.id !== orphan.id);
+		assert.equal(fork.forked, true);
+		assert.equal(fork.parentSessionPath, undefined);
+		assert.deepEqual(probes, [[child.filePath, false]]);
+	}
+});
+
 test("folded subagent sessions never get the fork marker even when the header probe matches", async () => {
 	const { SessionCatalog } = loadCatalog();
 	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-forked-subagent-"));

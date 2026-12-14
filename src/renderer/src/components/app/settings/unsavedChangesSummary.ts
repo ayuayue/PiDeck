@@ -122,6 +122,7 @@ const FIELD_CATALOG: readonly FieldCatalogEntry[] = [
 	{ field: "scrollToLatestOnSend", tab: "appearance", itemKey: "settings.scrollToLatestOnSend" },
 	{ field: "sidebarStickyGroupHeaders", tab: "appearance", itemKey: "settings.sidebarStickyGroupHeaders" },
 	{ field: "sidebarShowScrollbar", tab: "appearance", itemKey: "settings.sidebarShowScrollbar" },
+	{ field: "chatPerSessionWorkspace", tab: "appearance", itemKey: "settings.chatPerSessionWorkspace" },
 	{ field: "sidebarSessionPageSize", tab: "appearance", itemKey: "settings.sidebarSessionPageSize" },
 	{ field: "sidebarRecentPageSize", tab: "appearance", itemKey: "settings.sidebarRecentPageSize" },
 	{ field: "newProjectPosition", tab: "appearance", itemKey: "settings.newProjectPosition" },

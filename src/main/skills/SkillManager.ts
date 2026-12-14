@@ -8,7 +8,8 @@ import { trashPath } from "../fs/trash";
 import { openSystemPath } from "../fs/openPath";
 import type { AppSettings, CreatePiSkillInput, PiSkillListResult, PiSkillLocation, PiSkillSummary } from "../../shared/types";
 import type { WslEnvironment } from "../wsl/WslPaths";
-import { pideckBundledSkillsDir } from "./pideckSkillsPath";
+import { globalSkillLocations } from "./skillLocations";
+import { resolvePiAgentDirForHome } from "../config/localPiAgentDir";
 import { BUNDLED_SKILLS } from "./bundledSkills";
 import { installBundledSkillTemplate, retireBundledSkillDirs } from "./bundledSkillInstaller";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
@@ -71,7 +72,9 @@ type SkillCopy = (key: MainProcessTranslationKey, params?: Record<string, string
  */
 export class SkillManager {
 	private locations: PiSkillLocation[];
-	/** Canonical user home used to constrain global import destinations. */
+	private readonly localHome: string;
+	private readonly localAgentDir: string;
+	/** User home used to constrain global import destinations. */
 	private managedHome: string;
 	/** PiDeck 设置的读取/写入（禁用列表持久化）；未配置时开关仅写 frontmatter（旧行为）。 */
 	private settingsProvider: (() => AppSettings) | null = null;
@@ -89,8 +92,10 @@ export class SkillManager {
 		home?: string,
 		private readonly translate: SkillCopy = () => "Skill operation failed.",
 	) {
-		this.managedHome = home ?? homedir();
-		this.locations = this.buildLocations(this.managedHome);
+		this.localHome = home ?? homedir();
+		this.localAgentDir = resolvePiAgentDirForHome(home);
+		this.managedHome = this.localHome;
+		this.locations = globalSkillLocations(this.managedHome, this.localAgentDir);
 	}
 
 	/** 注入内置技能覆盖层目录提供器（启动装配时由 SkillStoreUpdater 提供）。 */
@@ -108,8 +113,8 @@ export class SkillManager {
 	configureWsl(environment: WslEnvironment | null) {
 		// 技能根整体换了一套目录：不清缓存的话，切换 WSL 用户后 1.5s 内仍返回旧环境的列表。
 		this.invalidateListCache();
-		this.managedHome = environment?.windowsHome ?? homedir();
-		this.locations = this.buildLocations(this.managedHome);
+		this.managedHome = environment?.windowsHome ?? this.localHome;
+		this.locations = globalSkillLocations(this.managedHome, environment ? resolvePiAgentDirForHome(environment.windowsHome) : this.localAgentDir);
 	}
 
 	/** 当前全局技能位置副本（WSL 配置后为主机路径），供读内容 IPC 的白名单校验。 */
@@ -142,31 +147,6 @@ export class SkillManager {
 			paths.push(dir);
 		}
 		return paths.sort();
-	}
-
-	private buildLocations(home: string): PiSkillLocation[] {
-		return [
-			{
-				id: "pi-global",
-				label: "~/.pi/agent/skills",
-				path: join(home, ".pi", "agent", "skills"),
-				rootMarkdownEnabled: true,
-			},
-			{
-				id: "agents-global",
-				label: "~/.agents/skills",
-				path: join(home, ".agents", "skills"),
-				rootMarkdownEnabled: false,
-			},
-			// PiDeck 自带技能：pi 不自动扫描这个目录，只有 PiDeck spawn 时用
-			// `--skill` 注入，避免终端里的 pi（TUI）也加载桌面端专用技能。
-			{
-				id: "pideck-global",
-				label: "~/.pi/agent/pideck-skills",
-				path: pideckBundledSkillsDir(home),
-				rootMarkdownEnabled: true,
-			},
-		];
 	}
 
 	/**
@@ -279,13 +259,17 @@ export class SkillManager {
 	}
 
 	private async resolveManagedImportLocation(location: PiSkillLocation): Promise<string> {
-		const home = resolve(this.managedHome);
 		const lexicalLocation = resolve(location.path);
-		if (!isManagedPathInside(home, lexicalLocation)) throw new Error(UNSAFE_IMPORT_TARGET);
+		let root = resolve(this.managedHome);
+		if (!isManagedPathInside(root, lexicalLocation)) {
+			// 显式指定在 HOME 外的本机 pi 目录本身就是导入边界。
+			if (location.id !== "pi-global" || lexicalLocation !== join(this.localAgentDir, "skills")) throw new Error(UNSAFE_IMPORT_TARGET);
+			root = this.localAgentDir;
+		}
 
 		let canonicalHome: string;
 		try {
-			canonicalHome = await realpath(home);
+			canonicalHome = await realpath(root);
 		} catch {
 			throw new Error(UNSAFE_IMPORT_TARGET);
 		}
