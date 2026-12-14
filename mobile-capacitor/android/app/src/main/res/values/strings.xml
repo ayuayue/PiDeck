@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">PiDeck Mobile</string>
+    <string name="title_activity_main">PiDeck Mobile</string>
+    <string name="package_name">com.pideck.mobile</string>
+    <string name="custom_url_scheme">com.pideck.mobile</string>
+</resources>
