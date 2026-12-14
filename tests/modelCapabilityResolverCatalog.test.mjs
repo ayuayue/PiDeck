@@ -3,8 +3,7 @@ import { createHash } from "node:crypto";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { resolveModelSpecFromCatalogs } = loadTsCommonJs("src/main/pi/modelCapabilityResolver.ts");
-const { resolveModelSpecFromCatalogs: resolveBaseline } = loadTsCommonJs("tests/fixtures/modelCapabilityBaseline/modelCapabilityResolver.ts");
+const { resolveModelSpecFromCatalogs, resolveModelSpecFromCatalogsUncached } = loadTsCommonJs("src/main/pi/modelCapabilityResolver.ts");
 const { buildPiAiCatalogIndex, loadPiAiCatalogEntries, piAiCatalogEntryType } = loadTsCommonJs("src/main/pi/piAiBuiltinCatalog.ts");
 
 const entries = loadPiAiCatalogEntries();
@@ -22,7 +21,7 @@ test("real catalog cached resolver matches uncached results for provider, relay,
 	}
 	inputs.push({ providerName: "relay", modelId: "deepseek-ai/DeepSeek-V4.1-Flash" }, { providerName: "relay", modelId: "deepseek-v4.1-flash-latest" }, { providerName: "relay", modelId: "unknown-model-never-in-catalog-78231" });
 	for (const input of inputs) {
-		assert.equal(JSON.stringify(resolveModelSpecFromCatalogs(input, index)), JSON.stringify(resolveBaseline(input, index)), `${input.providerName}/${input.modelId}`);
+		assert.equal(JSON.stringify(resolveModelSpecFromCatalogs(input, index)), JSON.stringify(resolveModelSpecFromCatalogsUncached(input, index)), `${input.providerName}/${input.modelId}`);
 	}
 });
 
