@@ -48,6 +48,7 @@ export function MobileAgentEditor({ action, management, onCancel, onSaved }: { a
 			<DialogHeader className="shrink-0 border-b border-border px-4 py-3 text-left">
 				<DialogTitle>{deleting ? t("agentMarket.deleteConfirmTitle") : kind === "create" ? t("agentMarket.create") : t("agentMarket.edit")}</DialogTitle>
 			</DialogHeader>
+			{/* scroll-ok: bounded 编辑表单固定为名称、描述和系统提示词三个字段，删除时仅显示确认文案。 */}
 			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 text-control">
 				{deleting ? (
 					<p className="break-words">{t("agentMarket.deleteConfirmBody", { name })}</p>
