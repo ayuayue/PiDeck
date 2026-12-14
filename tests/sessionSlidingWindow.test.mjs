@@ -98,16 +98,24 @@ test("file reader and renderer budget traverse 1500 turns in both directions", a
 		const targetPage = await reader().readSessionDisplayTurnPage(path, "test", undefined, 32, "e198", { includeBeforeEntry: true });
 		assert.ok(ids(targetPage.messages).includes("e198"), "jump page contains user turn 100");
 		assert.ok(ids(targetPage.messages).includes("e199"), "jump page must not cut off the requested answer");
-		assert.ok(!ids(targetPage.messages).includes("e200"), "next turn remains behind the newer cursor");
+		// 跳转保留下一轮填满短回答后的视口，后续游标须恰好接上。
+		assert.deepEqual(ids(targetPage.messages).slice(-4), ["e198", "e199", "e200", "e201"]);
+		assert.equal(targetPage.nextAfterEntryId, "e201");
+		const next = await reader().readSessionDisplayTurnPage(path, "test", undefined, 32, undefined, { afterEntryId: targetPage.nextAfterEntryId });
+		assert.equal(ids(next.messages)[0], "e202");
+		const single = await reader().readSessionDisplayTurnPage(path, "test", undefined, 1, "e198", { includeBeforeEntry: true });
+		assert.deepEqual(ids(single.messages), ["e198", "e199"]);
 		await traverse(path, t);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
 });
 test("window budget rejects three broken implementations", () => {
-	const all = Array.from({ length: 1024 }, (_, i) => ({ id: "e" + i, role: "user", text: "x", meta: { entryId: "e" + i } }));
+	// 多轮短消息先触发轮数限制；同一轮的大量消息仍须独立触发条数限制。
+	const turns = Array.from({ length: 1024 }, (_, i) => ({ id: "e" + i, role: "user", text: "x", meta: { entryId: "e" + i } }));
+	const all = turns.map((m, i) => (i === 0 ? m : { ...m, role: "assistant" }));
 	const cursor = { total: 1024, nextBefore: null };
-	const fragment = [{ ...all[0], role: "assistant" }, ...all.slice(1, 5)];
+	const fragment = [{ ...turns[0], role: "assistant" }, ...turns.slice(1, 5)];
 	const located = boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e3");
 	assert.equal(located.messages[0].id, "e1");
 	assert.equal(located.page.nextBeforeEntryId, "e1");
@@ -115,6 +123,9 @@ test("window budget rejects three broken implementations", () => {
 	const previous = all.slice(256, 768);
 	for (const direction of ["older", "newer"]) {
 		const older = direction === "older";
+		const overlap = boundHistoryWindow(turns, cursor, direction, undefined, true);
+		assert.equal(overlap.messages.length, 9);
+		assert.equal(older ? overlap.page.nextAfterEntryId : overlap.page.nextBeforeEntryId, older ? "e8" : "e1015");
 		const incoming = boundHistoryWindow(older ? all.slice(0, 768) : all.slice(256), cursor, older ? "newer" : "older", undefined, true);
 		assert.equal(incoming.messages.length, HISTORY_WINDOW_MESSAGE_LIMIT / 2);
 		assert.equal(older ? incoming.page.nextBeforeEntryId : incoming.page.nextAfterEntryId, older ? "e512" : "e511");
