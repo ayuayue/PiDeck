@@ -11,12 +11,14 @@
 
 | 环境 | 配置目录 | 读 | 写 |
 |---|---|---|---|
-| 本机 | Windows `~/.pi/agent` | 本机文件（ConfigManager） | 本机文件（文件锁 + 原子替换） |
+| 本机 | 启动 PiDeck 时设置的 `PI_CODING_AGENT_DIR`，缺省为 `~/.pi/agent` | 本机文件（ConfigManager） | 本机文件（文件锁 + 原子替换） |
 | SSH 主机 | 该主机 `$HOME/.pi/agent` | 远端 helper `config.read`（**脱敏**） | helper `config.replace`（完整文档 + `expectedVersion`）；兼容 `config.patch` |
 | WSL 发行版 | `\\wsl.localhost\<distro>\home\<user>\.pi\agent` | 本机 UNC | 发行版内 `sh` 原子替换（不经 UNC 写） |
 
 WSL 只有一个环境：发行版与 Linux 用户来自**开发设置**（`wslEnabled/wslDistro/wslUser`），
 不在「设置 → 连接」里登记、也没有可枚举的档案列表（设置 → 连接只列 SSH 主机）。
+
+本机 PiDeck 与它启动的本机 pi 共用同一配置目录，便携版也适用。相对目录以 PiDeck 启动时的工作目录为基准，跨项目使用同一份配置。
 
 整个 Pi 面板（配置组 + 资源组）**只服务一个环境**。环境不是页内字段，而是页面的作用域：
 切环境 = 整页按新环境重载。页内不再有第二、第三个目标选择器。

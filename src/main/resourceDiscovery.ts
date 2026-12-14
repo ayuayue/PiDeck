@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { readSettingsObject, readStringArray, resolveFromBase, splitResourceEntries, applyPatterns, SKILL_FILE } from "./resourceWhitelist";
 import { projectResourceEnabled } from "./config/piResourceRules";
+import { resolvePiAgentDirForHome } from "./config/localPiAgentDir";
 import { resolveConfiguredPackageResources } from "./packageResourceResolver";
 
 /**
@@ -93,7 +94,7 @@ function nativeResourceEnabled(options: { entries: readonly string[]; baseEntrie
 
 export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSkillResource[] {
 	const home = options.agentHomeDir?.trim() || homedir();
-	const agentDir = join(home, ".pi", "agent");
+	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
@@ -199,8 +200,7 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 }
 
 export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPromptResource[] {
-	const home = options.agentHomeDir?.trim() || homedir();
-	const agentDir = join(home, ".pi", "agent");
+	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
@@ -280,8 +280,7 @@ export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPr
 }
 
 export function discoverExtensions(options: ResourceDiscoveryOptions): DiscoveredExtensionResource[] {
-	const home = options.agentHomeDir?.trim() || homedir();
-	const agentDir = join(home, ".pi", "agent");
+	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
