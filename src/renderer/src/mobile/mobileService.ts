@@ -1,5 +1,5 @@
 import { MobileDelivery } from "./mobileDelivery";
-import { normalizeSecureOrigin, validateMobileCredential, type MobileDeviceCredential } from "./mobileConnection";
+import { normalizeSecureOrigin, parseMobileInvitation, validateMobileCredential, type MobileDeviceCredential } from "./mobileConnection";
 import { MobileEventSource } from "./mobileStreams";
 
 export type MobileServiceOptions = {
@@ -15,12 +15,9 @@ export type MobileServiceOptions = {
 
 function invitationCode(input: string, origin: string) {
 	if (/^\d{8}$/.test(input)) return input;
-	const invite = new URL(input);
-	const code = invite.searchParams.get("code") ?? "";
-	if (invite.protocol !== "pideck:" || invite.host !== "pair" || invite.username || invite.password || invite.hash || invite.pathname || invite.searchParams.size !== 2 || !/^\d{8}$/.test(code) || normalizeSecureOrigin(invite.searchParams.get("url") ?? "") !== origin) {
-		throw new Error("Invalid mobile invitation");
-	}
-	return code;
+	const invite = parseMobileInvitation(input);
+	if (invite.origin !== origin) throw new Error("Invalid mobile invitation");
+	return invite.code;
 }
 
 function checkedCredential(value: MobileDeviceCredential, origin: string) {

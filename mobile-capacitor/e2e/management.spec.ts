@@ -107,7 +107,7 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
     return reply({}, 404);
   });
   await page.goto("http://localhost/");
-  await expect(button(page, "Pair device")).toBeVisible();
+  await expect(page.locator("#pair-code")).toBeVisible();
   return { requests, errors, agents };
 }
 
@@ -252,6 +252,32 @@ test("agent editor keeps all three fields and actions reachable on a short touch
   await button(page, "Cancel").tap();
   await expect(button(page, "New agent")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test.describe("Chinese pairing on an older Android WebView", () => {
+  test.use({ locale: "zh-CN" });
+  test("prefers the invitation to Web links and keeps leading zeroes without URLSearchParams.size", async ({ page }) => {
+    await page.addInitScript(() => Reflect.deleteProperty(URLSearchParams.prototype, "size"));
+    const { requests } = await fixture(page);
+    await expect(page.locator(".logo-mark")).toBeVisible();
+    await expect(page.getByRole("heading")).toHaveText("连接 PiDeck 电脑端");
+    const invite = "pideck://pair?url=" + encodeURIComponent(first) + "&code=00123456";
+    for (const rawValues of [[first], [invite + "&code=12345678"], [first, invite]]) {
+      await button(page, "扫码").click();
+      await expect(page.locator("body")).toHaveAttribute("data-camera", "on");
+      await emit(page, "BarcodeScanner:barcodesScanned", { barcodes: rawValues.map(rawValue => ({ rawValue })) });
+      await expect(button(page, "扫码")).toBeVisible();
+      if (rawValues.length === 1) {
+        await expect(page.getByRole("alert")).toContainText(rawValues[0] === first ? "网页访问码" : "有效邀请");
+        await expect(button(page, "确认配对")).toBeDisabled();
+      }
+    }
+    await expect(page.locator("#pair-code")).toHaveValue("00123456");
+    await expect(page.locator("#server-origin")).toHaveValue(first);
+    await expect(button(page, "确认配对")).toBeEnabled();
+    await capture(page, "pair-zh");
+    expect(requests).toEqual([]);
+  });
 });
 
 test("QR validation, cancellation and explicit confirmation before exchange", async ({ page }) => {

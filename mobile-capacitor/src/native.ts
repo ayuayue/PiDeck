@@ -72,12 +72,16 @@ async function requestCameraAccess(signal: AbortSignal): Promise<void> {
 
 type ScanOutcome = { status: "scanned"; value: string } | { status: "cancelled" } | { status: "failed"; error: Error };
 
-function firstRawValue(barcodes: { rawValue?: string | null }[]): string | undefined {
+function pairingCandidate(barcodes: { rawValue?: string | null }[]): string | undefined {
+  // The desktop Web tab may show a browser QR next to the invitation.
+  let first: string | undefined;
   for (const barcode of barcodes) {
     const value = barcode.rawValue?.trim();
-    if (value) return value;
+    if (!value) continue;
+    if (/^pideck:\/\/pair\?/i.test(value)) return value;
+    first ??= value;
   }
-  return undefined;
+  return first;
 }
 
 /**
@@ -125,7 +129,7 @@ export async function scanPairingQr(options: { signal?: AbortSignal; ready?: Pro
     await requestCameraAccess(session.signal);
     if (session.signal.aborted) return undefined;
     scanned = await BarcodeScanner.addListener("barcodesScanned", ({ barcodes }) => {
-      const value = firstRawValue(barcodes);
+      const value = pairingCandidate(barcodes);
       if (value) settle({ status: "scanned", value });
     });
     if (session.signal.aborted) return undefined;

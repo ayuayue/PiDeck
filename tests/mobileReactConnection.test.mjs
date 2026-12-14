@@ -331,21 +331,21 @@ test("Capacitor selects a desktop at runtime, repeatedly restores it and handles
 	for (const address of ["127.0.0.1", "127.1", "127.123.4.5", "localhost", "phone.localhost.", "[::1]", "[::ffff:127.0.0.1]", "0.0.0.0", "[::]"]) {
 		const target = `https://${address}:9443`;
 		await assert.rejects(pairing.pairDesktop(target, "12345678", "phone"), /non-loopback/);
-		assert.throws(() => pairing.invitationOrigin(`pideck://pair?url=${encodeURIComponent(target)}`), /non-loopback/);
+		assert.throws(() => pairing.scannedInvitation(`pideck://pair?url=${encodeURIComponent(target)}&code=12345678`), /non-loopback/);
 		await first.storage.set(pairing.savedOriginKey, target);
 		assert.equal(await pairing.loadSavedOrigin(), null);
 	}
 	assert.equal(first.calls.length + second.calls.length, 0);
 	assert.equal(pairing.desktopOrigin("192.168.1.2:9443"), "https://192.168.1.2:9443");
 	const invite = (query) => `pideck://pair?${query}`;
-	assert.equal(pairing.invitationCode(invite(`url=${encodeURIComponent("https://desktop.test")}&code=12345678`)), "12345678");
+	assert.equal(pairing.scannedInvitation(invite(`url=${encodeURIComponent("https://desktop.test")}&code=00345678`)).code, "00345678");
 	for (const query of [`url=${encodeURIComponent("https://desktop.test")}`, `url=${encodeURIComponent("https://desktop.test")}&code=1234567`, `url=${encodeURIComponent("https://desktop.test")}&code=1234567a`]) {
-		assert.throws(() => pairing.invitationCode(invite(query)), /Invalid mobile invitation/);
+		assert.throws(() => pairing.scannedInvitation(invite(query)), /Invalid mobile invitation/);
 	}
-	assert.throws(() => pairing.invitationCode("https://desktop.test/?code=12345678"), /Invalid mobile invitation/);
+	assert.throws(() => pairing.scannedInvitation("https://desktop.test/?code=12345678"), /Invalid mobile invitation/);
 	for (const host of [first, second]) {
 		const invitation = await host.invite();
-		const origin = host === first ? pairing.invitationOrigin(invitation.uri) : ` ${host.origin.slice("https://".length)}/ `;
+		const origin = host === first ? pairing.scannedInvitation(invitation.uri).origin : ` ${host.origin.slice("https://".length)}/ `;
 		await pairing.pairDesktop(origin, host === first ? invitation.uri : invitation.code, "phone");
 		let expired = 0;
 		for (let attempt = 0; attempt < 2; attempt++) {

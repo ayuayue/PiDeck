@@ -32,6 +32,17 @@ export function normalizeSecureOrigin(input: string): string {
 	return url.origin;
 }
 
+export function parseMobileInvitation(input: string) {
+	const invite = new URL(input);
+	const params = invite.searchParams;
+	const code = params.get("code") ?? "";
+	// Older Android WebViews implement keys() but not URLSearchParams.size.
+	if (invite.protocol !== "pideck:" || invite.host !== "pair" || invite.username || invite.password || invite.pathname || invite.hash || Array.from(params.keys()).length !== 2 || !params.get("url") || !/^\d{8}$/.test(code)) {
+		throw new Error("Invalid mobile invitation");
+	}
+	return { origin: normalizeSecureOrigin(params.get("url") ?? ""), code };
+}
+
 export function validateMobileCredential(input: MobileDeviceCredential): MobileDeviceCredential {
 	const serverOrigin = normalizeSecureOrigin(input.serverOrigin);
 	if (!input.deviceId.trim() || !input.deviceToken.trim()) throw new Error("Pairing response is missing a device identity or token");
