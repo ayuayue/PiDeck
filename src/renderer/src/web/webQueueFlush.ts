@@ -7,6 +7,16 @@
  * 用户正回答提问时叠一条消息）。
  */
 
+/** 待发送队列项：回合进行中提交的消息暂存于此，本轮结束后按序投递。 */
+export type WebQueuedPrompt = {
+	id: string;
+	text: string;
+	/** 图片 data URL（已压缩）；投递时转 file parts。 */
+	images: string[];
+	/** 计划模式等隐藏指令，随 body 透传后端。 */
+	agentMessage?: string;
+};
+
 export type QueueFlushInput = {
 	/** 本端流式（useChat status submitted/streaming）。 */
 	streaming: boolean;

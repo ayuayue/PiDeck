@@ -151,7 +151,8 @@ export type WebServiceDependencies = {
 	 * agentId=null 表示解绑。
 	 */
 	bindSessionAgent?: (sessionId: string, agentId: string | null) => Promise<void>;
-	sendSessionPrompt: (input: SendSessionPromptInput) => Promise<SendSessionPromptResult>;
+	sendSessionPrompt: (input: SendSessionPromptInput, deviceId?: string) => Promise<SendSessionPromptResult>;
+	mobileDeliveryStatus?: (sessionId: string, requestId: string, deviceId: string, cancel: boolean) => "missing" | "pending" | "trust" | "accepted" | "rejected" | "unknown" | "cancelled";
 	listSessionRuntimes: () => SessionRuntimeInfo[];
 	listSessionRuntimeModels: (target: SessionRuntimeTarget) => Promise<SessionCommandResult<SessionTargetedValue<AvailableModel[]>>>;
 	stopSessionRuntime: (target: SessionRuntimeTarget) => Promise<SessionCommandResult<SessionRuntimeTarget>>;

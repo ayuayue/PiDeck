@@ -13,6 +13,7 @@ import { build, transform } from "esbuild";
 import { unzipSync } from "fflate";
 import { Agent } from "undici";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 
 async function loadDesktop() {
 	const root = process.env.PIDECK_MOBILE_HOST_ROOT ?? ".";
@@ -141,6 +142,7 @@ async function sample(context, hostname = "127.0.0.1") {
 			return () => {};
 		},
 		readSessionMessagePage: async () => ({ total: 1, nextBefore: null, messages: [{ id: "history", role: "assistant", text: "restored", timestamp: 1 }] }),
+		mobileDeliveryStatus: (_session, requestId) => (prompts.some((prompt) => prompt.requestId === requestId) ? "accepted" : "missing"),
 		sendSessionPrompt: async (body) => {
 			prompts.push(body);
 			emit({ type: "message_start", message: { role: "assistant", id: "answer" } });
@@ -167,18 +169,23 @@ async function sample(context, hostname = "127.0.0.1") {
 			response.on("error", () => outgoing.destroy());
 			response.pipe(outgoing);
 		});
-		upstream.on("error", () => outgoing.destroy());
+		upstream.on("error", (error) => {
+			if (!outgoing.destroyed) context.diagnostic(`HTTP upstream 127.0.0.1:${manager.current?.port} failed after readiness: ${error.syscall ?? "request"} ${error.code ?? "unknown"}`);
+			outgoing.destroy();
+		});
 		outgoing.on("close", () => upstream.destroy());
 		incoming.pipe(upstream);
 	});
-	await new Promise((accept, reject) => server.once("error", reject).listen(0, "127.0.0.1", accept));
-	origin = `https://${hostname}:${server.address().port}`;
 	context.after(async () => {
 		await dispatcher.destroy();
 		server.closeAllConnections();
-		server.close();
+		if (server.listening) await new Promise((resolve) => server.close(resolve));
 		await manager.stop();
 	});
+	await mobileLoopbackReady(context, manager.server);
+	await new Promise((accept, reject) => server.once("error", reject).listen(0, "127.0.0.1", accept));
+	await mobileLoopbackReady(context, server, cert);
+	origin = `https://${hostname}:${server.address().port}`;
 	const stored = new Map();
 	const storage = { get: async (key) => stored.get(key) ?? null, set: async (key, value) => stored.set(key, value), remove: async (key) => stored.delete(key) };
 	const nativeFetch = (url, init) => fetch(url, { ...init, dispatcher });
@@ -292,6 +299,8 @@ test("TLS → desktop pairing, WebView Bearer, Web API, chat retry and revocatio
 	assert.equal(chunks.at(-1).type, "finish");
 	assert.equal(bodies.length, 2);
 	assert.equal(bodies[0], bodies[1]);
+	assert.ok(host.calls.some(({ url, bearer }) => url === "/api/chat/status" && bearer));
+	assert.ok(host.calls.some(({ url, bearer }) => url === "/api/sessions/session/messages/page" && bearer));
 	assert.equal(host.prompts[0].requestId, "user-1");
 	await (await service.fetch("/api/chat", { method: "POST", body: JSON.stringify({ id: "session", messageId: "explicit", messages: [{ id: "other", role: "user", content: "next" }] }) })).text();
 	assert.equal(host.prompts[1].requestId, "explicit");

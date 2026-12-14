@@ -54,11 +54,7 @@ import { RuntimeBinding } from "./runtime/runtimeBinding";
 import { buildRuntimeInfo } from "./runtime/runtimeInfo";
 import { SessionRuntimeCommandError } from "./runtime/sessionRuntimeCommandError";
 
-type DeliveryCacheEntry = {
-	createdAt: number;
-	settled: boolean;
-	promise: Promise<SendSessionPromptResult>;
-};
+import { PromptDelivery, pruneDeliveryCache } from "./runtime/promptDelivery";
 
 export type PendingUiRequestSnapshot = {
 	sessionId: string;
@@ -98,8 +94,6 @@ type DispatchLease = SessionRuntimeBinding & {
 	leaseId: number;
 };
 
-const DELIVERY_CACHE_TTL_MS = 10 * 60_000;
-const DELIVERY_CACHE_MAX_ENTRIES = 500;
 const AGENT_READY_TIMEOUT_MS = 60_000;
 /** 删除前等 agent 进程退出的上限：超时也放行删除，由扫描层重试与结构化错误兜底。 */
 const DELETE_STOP_TIMEOUT_MS = 3000;
@@ -131,7 +125,7 @@ export class SessionRuntimeCoordinator {
 	private readonly activationBySession = new Map<string, Promise<AgentTab>>();
 	/** SSH live ID 不能在远端文件中直接定位；停止前只留受限摘要（32 会话 × 256 消息），不留正文。 */
 	private readonly remoteStoppedMessageIdentities = new StoppedMessageIdentityCache();
-	private readonly deliveryByRequest = new Map<string, DeliveryCacheEntry>();
+	private readonly deliveryByRequest = new Map<string, PromptDelivery>();
 	private readonly agentIdBySession = new Map<string, string>();
 	private readonly sessionIdByAgent = new Map<string, string>();
 	private readonly generationBySession = new Map<string, number>();
@@ -230,7 +224,15 @@ export class SessionRuntimeCoordinator {
 		};
 	}
 
-	send(input: SendSessionPromptInput): Promise<SendSessionPromptResult> {
+	mobileDeliveryStatus(sessionId: string, requestId: string, deviceId: string, cancel: boolean) {
+		pruneDeliveryCache(this.deliveryByRequest);
+		const entry = this.deliveryByRequest.get(`${this.canonicalSessionId(sessionId)}\u0000${requestId}`);
+		if (!entry || !deviceId || entry.deviceId !== deviceId) return "missing";
+		if (cancel) entry.cancel?.();
+		return entry.status;
+	}
+
+	send(input: SendSessionPromptInput, deviceId?: string): Promise<SendSessionPromptResult> {
 		const sessionId = input.sessionId.trim();
 		const requestId = input.requestId.trim();
 		if (!sessionId) return Promise.resolve(this.rejected(input, "Session ID is required"));
@@ -250,23 +252,17 @@ export class SessionRuntimeCoordinator {
 			}
 		}
 
-		this.pruneDeliveryCache();
+		pruneDeliveryCache(this.deliveryByRequest);
 		// #354：渲染层可能还抱着已被身份归并的历史会话 ID。投递去重与后续整个状态机
 		// （activation gate / dispatch lease / catalog attach）必须统一用现存 ID，否则同一
 		// requestId 经别名与现存 ID 各投递一次，且 acquireDispatchLease 会在旧 ID 上失败。
 		const canonicalSessionId = this.canonicalSessionId(sessionId);
 		const cacheKey = `${canonicalSessionId}\u0000${requestId}`;
 		const existing = this.deliveryByRequest.get(cacheKey);
+		if (existing && existing.deviceId !== deviceId) return Promise.resolve(this.rejected(input, "Request ID unavailable"));
 		if (existing) return existing.promise;
 
-		const cacheEntry: DeliveryCacheEntry = {
-			createdAt: Date.now(),
-			settled: false,
-			promise: Promise.resolve(this.rejected(input, "Request was not started")),
-		};
-		cacheEntry.promise = this.sendOnce({ ...input, sessionId: canonicalSessionId, requestId }).finally(() => {
-			cacheEntry.settled = true;
-		});
+		const cacheEntry = new PromptDelivery(deviceId, (delivery) => this.sendOnce({ ...input, sessionId: canonicalSessionId, requestId }, delivery));
 		this.deliveryByRequest.set(cacheKey, cacheEntry);
 		return cacheEntry.promise;
 	}
@@ -1319,7 +1315,7 @@ export class SessionRuntimeCoordinator {
 		return { expected: `${expected.provider}/${expected.modelId}`, actual: `${actual.provider}/${actual.modelId}` };
 	}
 
-	private async sendOnce(input: SendSessionPromptInput): Promise<SendSessionPromptResult> {
+	private async sendOnce(input: SendSessionPromptInput, delivery: PromptDelivery): Promise<SendSessionPromptResult> {
 		const pipelineStartedAt = Date.now();
 		void this.logger?.info("session-perf", "Prompt pipeline started", {
 			sessionId: input.sessionId,
@@ -1331,7 +1327,10 @@ export class SessionRuntimeCoordinator {
 				sessionId: input.sessionId,
 				requestId: input.requestId,
 			});
-			tab = await this.ensureRuntime(input.sessionId);
+			const activation = this.ensureRuntime(input.sessionId);
+			const ready = delivery.deviceId ? await delivery.waitForActivation(activation) : await activation;
+			if (!ready) return this.rejected(input, "Cancelled before dispatch");
+			tab = ready;
 			void this.logger?.info("session-perf", "Runtime activation completed", {
 				sessionId: input.sessionId,
 				requestId: input.requestId,
@@ -2110,21 +2109,6 @@ export class SessionRuntimeCoordinator {
 			if (pending.sessionId === sessionId && (!agentId || pending.agentId === agentId)) {
 				this.pendingUiRequests.delete(key);
 			}
-		}
-	}
-
-	private pruneDeliveryCache(): void {
-		const now = Date.now();
-		for (const [key, entry] of this.deliveryByRequest) {
-			if (entry.settled && now - entry.createdAt > DELIVERY_CACHE_TTL_MS) {
-				this.deliveryByRequest.delete(key);
-			}
-		}
-		if (this.deliveryByRequest.size <= DELIVERY_CACHE_MAX_ENTRIES) return;
-		for (const [key, entry] of this.deliveryByRequest) {
-			if (!entry.settled) continue;
-			this.deliveryByRequest.delete(key);
-			if (this.deliveryByRequest.size <= DELIVERY_CACHE_MAX_ENTRIES) break;
 		}
 	}
 

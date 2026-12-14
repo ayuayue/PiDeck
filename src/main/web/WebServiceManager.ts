@@ -387,6 +387,19 @@ export class WebServiceManager {
 		}
 		// PiDeck Lite 移动端兼容（只读）：仅开关打开时接管；/api/state 只对 Go 默认 UA 分流。
 		if (deviceId && mobile) {
+			if (url.pathname === "/api/chat/status" && request.method === "POST") {
+				const body = await this.readJson<{ id?: unknown; messageId?: unknown; cancel?: unknown }>(request, 4096);
+				const sessionId = typeof body?.id === "string" ? body.id.trim() : "";
+				const requestId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+				if (!sessionId || !requestId || sessionId.includes("\0") || requestId.includes("\0")) {
+					this.sendError(response, 400, "webError.requestIdRequired", "Session and message IDs are required");
+					return;
+				}
+				if (response.destroyed) return;
+				const status = this.deps.mobileDeliveryStatus?.(sessionId, requestId, deviceId, body.cancel === true) ?? "unknown";
+				this.sendJson(response, { status }, { "cache-control": "no-store" });
+				return;
+			}
 			if (url.pathname === "/api/pair/revoke" && request.method === "POST") {
 				await mobile.revoke(deviceId, response);
 				this.sendJson(response, { ok: true });

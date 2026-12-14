@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 import { loadSessionScanner } from "./helpers/loadSessionScanner.mjs";
 
 const { MobilePairing, serveEndpoint } = loadTsCommonJs("src/main/web/MobilePairing.ts");
@@ -42,6 +43,7 @@ async function host(context, assemble = () => ({})) {
 			mobileArchives: archives,
 		});
 		await manager.start("127.0.0.1", 0, true, { token: "web-only" });
+		await mobileLoopbackReady(context, manager.server);
 		manager.liteCompatEnabled = true;
 		origin = `http://127.0.0.1:${manager.current.port}`;
 	}
@@ -350,5 +352,6 @@ test("Go pairing, state and self-revocation through a local TLS proxy", async (c
 	}).catch((error) => {
 		throw new Error(error.stdout + error.stderr);
 	});
+	for (const [line] of stdout.matchAll(/TLS fixture 127\.0\.0\.1:\d+ ready; connect ETIMEDOUT count=\d+/g)) context.diagnostic(line);
 	assert.match(stdout, /PASS: TestDesktopExchange/);
 });

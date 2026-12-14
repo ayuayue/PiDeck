@@ -1,4 +1,4 @@
-import { createRetryingChatFetch } from "../web/webChatFetch";
+import { MobileDelivery } from "./mobileDelivery";
 import { normalizeSecureOrigin, validateMobileCredential, type MobileDeviceCredential } from "./mobileConnection";
 import { MobileEventSource } from "./mobileStreams";
 
@@ -64,6 +64,7 @@ export function createMobileService(options: MobileServiceOptions) {
 	function reset() {
 		credential = undefined;
 		generation.abort();
+		delivery.clear();
 		generation = new AbortController();
 		for (const stream of streams) stream.close();
 	}
@@ -106,9 +107,9 @@ export function createMobileService(options: MobileServiceOptions) {
 		if (init.signal) signals.push(init.signal);
 		if (!isChat && input !== "/api/events" && !input.endsWith("/stream")) signals.push(AbortSignal.timeout(30_000));
 		const signal = AbortSignal.any(signals);
-		const outgoing = { ...init, signal };
-		if (isChat) outgoing.body = chatBody(init.body);
-		const response = isChat ? await createRetryingChatFetch(() => send(input, outgoing, token))(input, outgoing) : await send(input, outgoing, token);
+		const body = isChat ? chatBody(init.body) : undefined;
+		const perform = () => send(input, { ...init, signal, body: body ?? init.body }, token);
+		const response = body ? await delivery.send(body, signal, perform) : await perform();
 		signal.throwIfAborted();
 		if (response.status === 401) {
 			await response.body?.cancel().catch(() => undefined);
@@ -127,7 +128,9 @@ export function createMobileService(options: MobileServiceOptions) {
 		return response;
 	};
 
+	const delivery = new MobileDelivery(request);
 	return {
+		delivery,
 		fetch: request,
 		pair(invitation: string, deviceName: string) {
 			return exclusive(async () => {

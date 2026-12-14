@@ -46,9 +46,14 @@ export class ProjectTrustGate {
 	/** 需要信任才能加载的项目级资源（复刻 pi 的 hasTrustRequiringProjectResources）。 */
 	private static readonly TRUST_REQUIRING_RESOURCE_FILES = ["settings.json", "extensions", "skills", "mcp.json", "themes", "SYSTEM.md", "APPEND_SYSTEM.md"] as const;
 
-	private readonly pendingTrustRequests = new Map<string, { resolve: (choice: ProjectTrustChoice) => void }>();
+	private readonly pendingTrustRequests = new Map<string, { sessionId?: string; resolve: (choice: ProjectTrustChoice) => void }>();
 
 	constructor(private readonly host: ProjectTrustHost) {}
+
+	isWaiting(sessionId: string): boolean {
+		for (const pending of this.pendingTrustRequests.values()) if (pending.sessionId === sessionId) return true;
+		return false;
+	}
 
 	/**
 	 * 复刻 pi 的 hasTrustRequiringProjectResources：检查项目目录或其父目录是否存在
@@ -87,7 +92,7 @@ export class ProjectTrustGate {
 	 *   - trust-session：用 --approve 本次覆盖，不落盘。
 	 *   - deny：用 --no-approve 本次以不信任模式启动，pi 不加载项目级资源，Agent 仍可创建。
 	 */
-	async ensureProjectTrust(project: LocalProject): Promise<"approve" | "no-approve" | undefined> {
+	async ensureProjectTrust(project: LocalProject, sessionId?: string): Promise<"approve" | "no-approve" | undefined> {
 		const wslEnvironment = this.host.getWslEnvironment();
 		const cwd = wslEnvironment ? toWslLinuxPath(project.path, wslEnvironment) : project.path;
 		const hostCwd = wslEnvironment ? toWindowsHostPath(project.path, wslEnvironment) : project.path;
@@ -102,7 +107,7 @@ export class ProjectTrustGate {
 		const decision = await configStore.getProjectTrustDecision(cwd);
 		if (decision === true) return undefined;
 		// 未记录或曾记 false：弹窗让用户选择信任策略。不写 false，确保下次打开仍可重新决策。
-		const choice = await this.requestProjectTrust(cwd, project.name);
+		const choice = await this.requestProjectTrust(cwd, project.name, sessionId);
 		if (choice === "trust-remember") {
 			await configStore.setProjectTrustDecision(cwd, true);
 			return undefined;
@@ -136,7 +141,7 @@ export class ProjectTrustGate {
 	 * 通过 IPC 请求渲染进程弹出项目信任确认窗，等待用户选择。
 	 * 无窗口可用（如 headless）或 60 秒未响应时默认拒绝（安全优先）。
 	 */
-	private requestProjectTrust(cwd: string, projectName: string): Promise<ProjectTrustChoice> {
+	private requestProjectTrust(cwd: string, projectName: string, sessionId?: string): Promise<ProjectTrustChoice> {
 		const requestId = randomUUID();
 		const win = this.host.getWindow();
 		if (!win || win.isDestroyed()) {
@@ -149,12 +154,19 @@ export class ProjectTrustGate {
 				}
 			}, 60_000);
 			this.pendingTrustRequests.set(requestId, {
+				sessionId,
 				resolve: (choice) => {
 					clearTimeout(timer);
 					resolve(choice);
 				},
 			});
-			win.webContents.send(ipcChannels.projectsTrustRequest, { requestId, cwd, projectName });
+			try {
+				win.webContents.send(ipcChannels.projectsTrustRequest, { requestId, cwd, projectName });
+			} catch (error) {
+				clearTimeout(timer);
+				this.pendingTrustRequests.delete(requestId);
+				throw error;
+			}
 		});
 	}
 

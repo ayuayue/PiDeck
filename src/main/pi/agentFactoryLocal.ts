@@ -188,7 +188,7 @@ export class AgentFactoryLocal {
 		};
 
 		const t1 = Date.now();
-		const trustOverride = await this.projectTrust.ensureProjectTrust(project);
+		const trustOverride = await this.projectTrust.ensureProjectTrust(project, input.deckSessionId);
 		const t2 = Date.now();
 		tab.activity = advanceAgentActivity(tab.activity, "starting_process", t2);
 

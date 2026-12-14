@@ -6,6 +6,7 @@ import ts from "typescript";
 import vm from "node:vm";
 
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 
 function loadWebServiceManager() {
 	return loadTsCommonJs("src/main/web/WebServiceManager.ts", {
@@ -227,20 +228,21 @@ function fixture(overrides = {}) {
 	return { session, runtime, calls, deps };
 }
 
-async function withServer(run, overrides = {}) {
+async function withServer(context, run, overrides = {}) {
 	const WebServiceManager = loadWebServiceManager();
 	const harness = fixture(overrides);
 	const manager = new WebServiceManager(harness.deps);
 	await manager.start("127.0.0.1", 0, false);
 	const baseUrl = `http://127.0.0.1:${manager.current.port}`;
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		await run({ ...harness, baseUrl });
 	} finally {
 		await manager.stop();
 	}
 }
 
-test("Web service restart rebinds the configured listener", async () => {
+test("Web service restart rebinds the configured listener", async (context) => {
 	const WebServiceManager = loadWebServiceManager();
 	const harness = fixture();
 	const manager = new WebServiceManager(harness.deps);
@@ -248,6 +250,7 @@ test("Web service restart rebinds the configured listener", async () => {
 	const port = manager.current.port;
 	try {
 		await manager.restart({ webServiceEnabled: true, webServiceHost: "127.0.0.1", webServicePort: port, webServiceRequiresAuth: false });
+		await mobileLoopbackReady(context, manager.server);
 		const response = await fetch(`http://127.0.0.1:${port}/api/health`);
 		assert.equal(response.status, 200);
 		assert.equal((await response.json()).ok, true);
@@ -256,8 +259,8 @@ test("Web service restart rebinds the configured listener", async () => {
 	}
 });
 
-test("native Session HTTP routes create drafts and send by stable Session identity", async () => {
-	await withServer(async ({ baseUrl, calls }) => {
+test("native Session HTTP routes create drafts and send by stable Session identity", async (context) => {
+	await withServer(context, async ({ baseUrl, calls }) => {
 		const createResponse = await fetch(`${baseUrl}/api/sessions`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -282,8 +285,8 @@ test("native Session HTTP routes create drafts and send by stable Session identi
 	});
 });
 
-test("web core routes create a project and expose the configured model list", async () => {
-	await withServer(async ({ baseUrl, calls }) => {
+test("web core routes create a project and expose the configured model list", async (context) => {
+	await withServer(context, async ({ baseUrl, calls }) => {
 		const projectResponse = await fetch(`${baseUrl}/api/projects`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -299,7 +302,7 @@ test("web core routes create a project and expose the configured model list", as
 	});
 });
 
-test("web state exposes pending UI requests and ui-response writes them back", async () => {
+test("web state exposes pending UI requests and ui-response writes them back", async (context) => {
 	const pending = [
 		{
 			sessionId: "session-1",
@@ -312,6 +315,7 @@ test("web state exposes pending UI requests and ui-response writes them back", a
 	];
 	const responses = [];
 	await withServer(
+		context,
 		async ({ baseUrl }) => {
 			const stateResponse = await fetch(`${baseUrl}/api/state`);
 			const state = await stateResponse.json();
@@ -341,15 +345,15 @@ test("web state exposes pending UI requests and ui-response writes them back", a
 	);
 });
 
-test("Web project route deletes a registered project but protects the built-in chat project", async () => {
-	await withServer(async ({ baseUrl, calls }) => {
+test("Web project route deletes a registered project but protects the built-in chat project", async (context) => {
+	await withServer(context, async ({ baseUrl, calls }) => {
 		const deleteResponse = await fetch(`${baseUrl}/api/projects/project-1/delete`, { method: "POST" });
 		const deleted = await deleteResponse.json();
 		assert.equal(deleted.deleted, true);
 		assert.deepEqual(calls.deleteProject, ["project-1"]);
 	});
 
-	await withServer(async ({ baseUrl, deps }) => {
+	await withServer(context, async ({ baseUrl, deps }) => {
 		deps.listProjects = () => [{ id: "builtin-chat", name: "Chat", path: "C:/chat", kind: "chat" }];
 		const response = await fetch(`${baseUrl}/api/projects/builtin-chat/delete`, { method: "POST" });
 		assert.equal(response.status, 400);
@@ -358,8 +362,8 @@ test("Web project route deletes a registered project but protects the built-in c
 	});
 });
 
-test("runtime model listing preserves the generation-validated Session target", async () => {
-	await withServer(async ({ baseUrl, runtime, calls }) => {
+test("runtime model listing preserves the generation-validated Session target", async (context) => {
+	await withServer(context, async ({ baseUrl, runtime, calls }) => {
 		const target = {
 			sessionId: runtime.sessionId,
 			agentId: runtime.agentId,
@@ -376,8 +380,8 @@ test("runtime model listing preserves the generation-validated Session target", 
 	});
 });
 
-test("anonymous Session HTTP route creates a runtime-only Session record", async () => {
-	await withServer(async ({ baseUrl, calls }) => {
+test("anonymous Session HTTP route creates a runtime-only Session record", async (context) => {
+	await withServer(context, async ({ baseUrl, calls }) => {
 		const response = await fetch(`${baseUrl}/api/sessions/anonymous`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -392,8 +396,8 @@ test("anonymous Session HTTP route creates a runtime-only Session record", async
 	});
 });
 
-test("runtime HTTP commands preserve the full generation-validated target", async () => {
-	await withServer(async ({ baseUrl, runtime, calls }) => {
+test("runtime HTTP commands preserve the full generation-validated target", async (context) => {
+	await withServer(context, async ({ baseUrl, runtime, calls }) => {
 		const target = {
 			sessionId: runtime.sessionId,
 			agentId: runtime.agentId,
@@ -417,12 +421,13 @@ test("runtime HTTP commands preserve the full generation-validated target", asyn
 	});
 });
 
-test("runtime restart streams heartbeat bytes while pending and still returns parseable JSON", async () => {
+test("runtime restart streams heartbeat bytes while pending and still returns parseable JSON", async (context) => {
 	let releaseRestart;
 	const restartGate = new Promise((resolve) => {
 		releaseRestart = resolve;
 	});
 	await withServer(
+		context,
 		async ({ baseUrl, runtime }) => {
 			const target = {
 				sessionId: runtime.sessionId,
@@ -463,8 +468,8 @@ test("runtime restart streams heartbeat bytes while pending and still returns pa
 	);
 });
 
-test("runtime rewind routes forward checkpointId/scope and keep the validated target", async () => {
-	await withServer(async ({ baseUrl, runtime, calls }) => {
+test("runtime rewind routes forward checkpointId/scope and keep the validated target", async (context) => {
+	await withServer(context, async ({ baseUrl, runtime, calls }) => {
 		const target = {
 			sessionId: runtime.sessionId,
 			agentId: runtime.agentId,
@@ -511,8 +516,8 @@ test("runtime rewind routes forward checkpointId/scope and keep the validated ta
 	});
 });
 
-test("catalog Session file operations are addressed only by stable Session ID", async () => {
-	await withServer(async ({ baseUrl }) => {
+test("catalog Session file operations are addressed only by stable Session ID", async (context) => {
+	await withServer(context, async ({ baseUrl }) => {
 		const copied = await (
 			await fetch(`${baseUrl}/api/sessions/session-1/copy`, {
 				method: "POST",
@@ -534,8 +539,9 @@ test("catalog Session file operations are addressed only by stable Session ID", 
 	});
 });
 
-test("historical message pages stay Session-addressed and bounded", async () => {
+test("historical message pages stay Session-addressed and bounded", async (context) => {
 	await withServer(
+		context,
 		async ({ baseUrl }) => {
 			const page = await (await fetch(`${baseUrl}/api/sessions/session-1/messages/page?before=3&pageSize=2`)).json();
 			assert.equal(page.total, 3);
@@ -551,10 +557,10 @@ test("historical message pages stay Session-addressed and bounded", async () => 
 	);
 });
 
-test("whole-history read endpoint returns a bounded window with truncation metadata", async () => {
+test("whole-history read endpoint returns a bounded window with truncation metadata", async (context) => {
 	// 大会话整量读会同时顶爆主进程与渲染层（#213）：/messages 必须是「加载窗口」，
 	// 并显式告诉客户端被截断、窗口起点在哪，翻更早历史走 /messages/page。
-	await withServer(async ({ baseUrl }) => {
+	await withServer(context, async ({ baseUrl }) => {
 		const body = await (await fetch(`${baseUrl}/api/sessions/session-1/messages`)).json();
 		assert.equal(body.messages[0].text, "window");
 		assert.equal(body.total, 42);
@@ -563,8 +569,8 @@ test("whole-history read endpoint returns a bounded window with truncation metad
 	});
 });
 
-test("web polling state carries sessions/runtimes but no per-session message payloads (P0 slim)", async () => {
-	await withServer(async ({ baseUrl }) => {
+test("web polling state carries sessions/runtimes but no per-session message payloads (P0 slim)", async (context) => {
+	await withServer(context, async ({ baseUrl }) => {
 		const response = await fetch(`${baseUrl}/api/state`);
 		const state = await response.json();
 		assert.equal(state.sessions[0].id, "session-1");
@@ -574,8 +580,8 @@ test("web polling state carries sessions/runtimes but no per-session message pay
 	});
 });
 
-test("the browser client accepts the real Session-first web-state contract", async () => {
-	await withServer(async ({ baseUrl }) => {
+test("the browser client accepts the real Session-first web-state contract", async (context) => {
+	await withServer(context, async ({ baseUrl }) => {
 		const createBrowserApi = loadBrowserApi((path, init) => fetch(new URL(path, baseUrl), init));
 		const api = createBrowserApi();
 		const events = [];
@@ -603,8 +609,8 @@ test("web polling no longer pulls per-runtime message snapshots", () => {
 	assert.doesNotMatch(source, /getMessages\(runtime\.agentId\)/);
 });
 
-test("embedded web client and HTTP surface are Session-first", async () => {
-	await withServer(async ({ baseUrl }) => {
+test("embedded web client and HTTP surface are Session-first", async (context) => {
+	await withServer(context, async ({ baseUrl }) => {
 		const page = await (await fetch(baseUrl)).text();
 		assert.match(page, /navigator\.languages/);
 		assert.match(page, /localizeDescriptor/);
@@ -624,8 +630,8 @@ test("embedded web client and HTTP surface are Session-first", async () => {
 	});
 });
 
-test("web errors expose stable codes without leaking unknown server exceptions", async () => {
-	await withServer(async ({ baseUrl, runtime }) => {
+test("web errors expose stable codes without leaking unknown server exceptions", async (context) => {
+	await withServer(context, async ({ baseUrl, runtime }) => {
 		const mismatch = await fetch(`${baseUrl}/api/sessions/other/runtime/state`, {
 			method: "POST",
 			headers: { "content-type": "application/json" },
@@ -638,6 +644,7 @@ test("web errors expose stable codes without leaking unknown server exceptions",
 	});
 
 	await withServer(
+		context,
 		async ({ baseUrl }) => {
 			const response = await fetch(`${baseUrl}/api/state`);
 			const body = await response.json();
@@ -655,8 +662,9 @@ test("web errors expose stable codes without leaking unknown server exceptions",
 	);
 });
 
-test("web responses strip desktop diagnostics and raw prompt errors recursively", async () => {
+test("web responses strip desktop diagnostics and raw prompt errors recursively", async (context) => {
 	await withServer(
+		context,
 		async ({ baseUrl, runtime }) => {
 			// P0 瘦身后诊断剥离从有界消息端点断言（/api/state 已无消息负载）
 			const messagesBody = await (await fetch(`${baseUrl}/api/sessions/session-1/messages`)).json();
@@ -723,10 +731,11 @@ test("web responses strip desktop diagnostics and raw prompt errors recursively"
 	);
 });
 
-test("SSE /stream endpoint forwards pi agent events as AI SDK UI message frames", async () => {
+test("SSE /stream endpoint forwards pi agent events as AI SDK UI message frames", async (context) => {
 	// 捕获 subscribe 的 handler，模拟主进程 pi 事件派发
 	let emitPiEvent = null;
 	await withServer(
+		context,
 		async ({ baseUrl }) => {
 			const controller = new AbortController();
 			const response = await fetch(`${baseUrl}/api/sessions/session-1/stream`, {
@@ -827,7 +836,7 @@ test("SSE /stream endpoint forwards pi agent events as AI SDK UI message frames"
  * 当成「同一请求的重试」，直接返回上一轮缓存的 accepted 结果 —— pi 永远收不到新
  * prompt，Web 端没有任何响应，桌面端也不落盘（用户现场：一个会话只能发第一条）。
  */
-test("chat endpoint mints a per-turn request idempotency key instead of reusing the chat id", async () => {
+test("chat endpoint mints a per-turn request idempotency key instead of reusing the chat id", async (context) => {
 	const submit = (baseUrl, messageId, text) =>
 		fetch(`${baseUrl}/api/chat`, {
 			method: "POST",
@@ -849,7 +858,7 @@ test("chat endpoint mints a per-turn request idempotency key instead of reusing 
 		throw new Error("condition was not met before the timeout");
 	};
 
-	await withServer(async ({ baseUrl, calls }) => {
+	await withServer(context, async ({ baseUrl, calls }) => {
 		const first = await submit(baseUrl, "turn-1", "first");
 		assert.equal(first.status, 200);
 		void first.body?.cancel().catch(() => undefined);
@@ -873,7 +882,7 @@ test("chat endpoint mints a per-turn request idempotency key instead of reusing 
  * 计划模式：/api/chat 必须把 body.agentMessage 原样透传给 sendSessionPrompt
  * （隐藏指令通道，由内置扩展 pi-deck-plan-mode 识别）；未携带时不得注入空字段。
  */
-test("chat endpoint forwards agentMessage hidden instruction when present", async () => {
+test("chat endpoint forwards agentMessage hidden instruction when present", async (context) => {
 	const submit = (baseUrl, messageId, extra) =>
 		fetch(`${baseUrl}/api/chat`, {
 			method: "POST",
@@ -894,7 +903,7 @@ test("chat endpoint forwards agentMessage hidden instruction when present", asyn
 		throw new Error("condition was not met before the timeout");
 	};
 
-	await withServer(async ({ baseUrl, calls }) => {
+	await withServer(context, async ({ baseUrl, calls }) => {
 		// 隐居指令透传：内容原样到达 sendSessionPrompt
 		const planned = await submit(baseUrl, "plan-1", { agentMessage: "__PI_DECK_PLAN_MODE__\n帮我重构" });
 		assert.equal(planned.status, 200);
@@ -938,6 +947,7 @@ async function startMockDevServer() {
 	await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 	const address = server.address();
 	return {
+		server,
 		hits,
 		baseUrl: `http://127.0.0.1:${address.port}`,
 		close: () => new Promise((resolve) => server.close(resolve)),
@@ -945,8 +955,8 @@ async function startMockDevServer() {
 }
 
 /** dev 模式（devRendererUrl 已注入）下，静态请求全部代理到 vite dev server。 */
-test("session activity strips routes expose subagents and todo snapshots", async () => {
-	await withServer(async ({ baseUrl }) => {
+test("session activity strips routes expose subagents and todo snapshots", async (context) => {
+	await withServer(context, async ({ baseUrl }) => {
 		// 与桌面 IPC 同源的监控路由：形状 + 按 sessionId 取数
 		const subs = await (await fetch(`${baseUrl}/api/sessions/session-1/subagents`)).json();
 		assert.equal(subs.subagents[0].id, "sub-1");
@@ -959,8 +969,8 @@ test("session activity strips routes expose subagents and todo snapshots", async
 	});
 });
 
-test("/api/sessions/:id/file-changes 已下线（2027-02）", async () => {
-	await withServer(async ({ baseUrl }) => {
+test("/api/sessions/:id/file-changes 已下线（2027-02）", async (context) => {
+	await withServer(context, async ({ baseUrl }) => {
 		// 会话级文件清单不再由 Web 端展示：桌面与 Web 都不再需要这条路由。
 		// 未命中路由即走兜底 404（而不是 503 或 200 空列表），确保它确实被移除。
 		const res = await fetch(`${baseUrl}/api/sessions/session-1/file-changes`);
@@ -968,10 +978,12 @@ test("/api/sessions/:id/file-changes 已下线（2027-02）", async () => {
 	});
 });
 
-test("web service dev mode proxies static assets to the renderer dev server", async () => {
+test("web service dev mode proxies static assets to the renderer dev server", async (context) => {
 	const devServer = await startMockDevServer();
 	try {
+		await mobileLoopbackReady(context, devServer.server);
 		await withServer(
+			context,
 			async ({ baseUrl }) => {
 				// 根路径 → 代理到 /web.html（外部端入口，而非桌面端 index.html）
 				const page = await fetch(baseUrl + "/");
@@ -1002,9 +1014,10 @@ test("web service dev mode proxies static assets to the renderer dev server", as
 });
 
 /** dev server 不可用（如只启动了主进程）时，回退 A1 内嵌页保证服务不白屏。 */
-test("web service dev mode falls back to the legacy page when dev server is down", async () => {
+test("web service dev mode falls back to the legacy page when dev server is down", async (context) => {
 	// 端口 1 通常无服务监听；fetch 连接拒绝后应回退内嵌页而非 500。
 	await withServer(
+		context,
 		async ({ baseUrl }) => {
 			const page = await fetch(baseUrl + "/");
 			assert.equal(page.status, 200);

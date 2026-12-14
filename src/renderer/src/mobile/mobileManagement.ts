@@ -5,13 +5,14 @@ import type { MobileService } from "./mobileService";
 export type ArchivedSession = { archiveId: string; title?: string; projectId?: string; backend: string; updatedAt?: number };
 export type AgentFields = Pick<CreateAgentProfileInput, "name" | "description" | "systemPrompt">;
 
-export function mobileManagement(service: Pick<MobileService, "fetch">) {
+export function mobileManagement(service: Pick<MobileService, "fetch"> & Partial<Pick<MobileService, "delivery">>) {
 	async function request(path: string, body?: object) {
 		const response = await service.fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
 		if (!response.ok) throw new Error(`Mobile management ${response.status}`);
 		return response.json();
 	}
 	return {
+		delivery: service.delivery,
 		async saveAgent(fields: AgentFields, id?: string): Promise<WebAgentProfile> {
 			const { agent } = await request(id ? `/api/agents/${encodeURIComponent(id)}/update` : "/api/agents", fields);
 			if (!agent?.id || (id && agent.id !== id) || !agent.name) throw new Error("Invalid agent response");

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 541f1ebc4f1e76333d52608b12de1071e8ba72b43e44a9a72e928650401ff63c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 81806f7e90225e493453bf01344e259bc08d08fee51b1a6a599cc6b5fc3a9eb0（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -7001,6 +7001,12 @@ export const zhTW: Record<TranslationKey, string> = {
 	"web.cloneSession": "克隆會話",
 	"web.copyMarkdown": "複製會話為 Markdown",
 	"web.refreshMessages": "重新整理會話訊息",
+	"web.deliveryTrust": "正在等待桌面確認專案目錄信任，請勿重複傳送。",
+	"web.deliveryUnconfirmed": "傳送結果待確認，請先重新整理，避免重複傳送。",
+	"web.deliveryAccepted": "桌面已接收訊息，重新整理可檢視最新回覆。",
+	"web.deliveryCancelled": "訊息已在投遞前取消。",
+	"web.deliveryRejected": "桌面未接收這條訊息。",
+	"web.deliveryRefresh": "重新整理結果",
 	"web.copied": "已複製",
 	"web.copyFailed": "複製失敗",
 	"web.actionFailed": "操作失敗",

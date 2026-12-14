@@ -38,7 +38,7 @@ import { chatMessagesToUiMessages, createProject, createSession, deleteProject, 
 import { abortRuntime, cloneRuntime, compactRuntime, copySession, deleteSession, downloadSessionHtml, editRuntimeMessage, deleteRuntimeMessage, prepareResend, renameSession, restartRuntime, activateRuntime, forkRuntimeSession, getForkMessages } from "./webApi";
 import { fetchRuntimeContextUsage, setRuntimePermission, setSessionSecurityLevel } from "./webApi";
 import { dataUrlToFilePart } from "./webMessageParts";
-import { shouldFlushQueuedPrompt } from "./webQueueFlush";
+import { shouldFlushQueuedPrompt, type WebQueuedPrompt } from "./webQueueFlush";
 import { sessionUiMessagesToMarkdown } from "./webMarkdown";
 import { removeMessageOptimistic, replaceMessageTextOptimistic } from "./webMessageOptimistic";
 import { WebSessionStrips } from "./WebSessionStrips";
@@ -51,6 +51,7 @@ import { WebSkillsExtensionsDialog } from "./WebSkillsExtensionsDialog";
 import { WebAgentsDialog } from "./WebAgentsDialog";
 import { MobileArchivesDialog } from "../mobile/MobileArchivesDialog";
 import type { MobileManagement } from "../mobile/mobileManagement";
+import { MobileDeliveryBanner, useMobileDelivery } from "../mobile/MobileDeliveryBanner";
 import { WebAgentBar } from "./WebAgentBar";
 import { useWebAgents } from "./useWebAgents";
 import { resolveTargetProjectId } from "./webProjectLabel";
@@ -67,16 +68,6 @@ import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
 import { decideHistorySnapshotApplication, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
-
-/** 待发送队列项：回合进行中提交的消息暂存于此，本轮结束后按序投递。 */
-type WebQueuedPrompt = {
-	id: string;
-	text: string;
-	/** 图片 data URL（已压缩）；投递时转 file parts。 */
-	images: string[];
-	/** 计划模式等隐藏指令，随 body 透传后端。 */
-	agentMessage?: string;
-};
 
 export function WebChatApp({ management, onChangeDesktop, revoking }: { management?: MobileManagement; onChangeDesktop?: () => void; revoking?: boolean } = {}) {
 	const [state, setState] = useState<WebState>({ projects: [], sessions: [], runtimes: [] });
@@ -183,6 +174,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 	});
 
 	const streaming = status === "submitted" || status === "streaming";
+	const delivery = useMobileDelivery(management?.delivery, activeSessionId);
 
 	// ── 第二批：主题 / PWA / 搜索 / SSE 断线恢复 ──
 	const [themePreference, setThemePreference] = useState<WebThemePreference>(() => readStoredWebTheme());
@@ -277,9 +269,9 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 
 	// SSE 断线恢复：手机锁屏/切网/后台节流断流后，回前台/网络恢复/error 态时
 	// 从磁盘拉最新消息窗口覆盖本地（pi 侧不受影响，见 webStreamRecovery.ts）
-	const recoverFromDisk = (notify: boolean) => {
+	const recoverFromDisk = async (notify: boolean) => {
 		const sessionId = activeSessionIdRef.current;
-		return refreshSessionMessages(sessionId, { fresh: true, recovery: true, notify });
+		await refreshSessionMessages(sessionId, { fresh: true, recovery: true, notify });
 	};
 	useEffect(() => {
 		const maybeRecover = (trigger: "poll" | "visibility" | "online" | "error") => {
@@ -706,6 +698,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 	// P0：停止 = 客户端断流 + 尽力打断 pi runtime（有 agent 时）。两者都发：
 	// stop() 只断 SSE，pi 会继续跑完；abortRuntime 才是真正的打断命令。
 	const handleStop = () => {
+		void management?.delivery?.refresh(activeSessionId, true);
 		// 停止后不再自动投递排队消息（否则打断的下一秒就发出下一条，用户以为没停住）；
 		// 队列条上标「已暂停」，用户再次发送即可恢复。
 		if ((queuedBySession[activeSessionId] ?? []).length > 0) setQueuePausedBoth(true);
@@ -791,7 +784,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 			runtimeStatus: activeRuntime?.status,
 			// 挂起 Ask 时不自动发：用户正在回答提问，再叠一条消息会打乱对话
 			hasPendingUiRequest: (state.pendingUiRequests ?? []).some((item) => item.sessionId === sessionId),
-			paused: queuePausedRef.current,
+			paused: queuePausedRef.current || delivery.pending,
 			queuedCount: queueForSession.length,
 			flushing: queueFlushingRef.current,
 		});
@@ -814,7 +807,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 				setCommandError(error instanceof Error ? error.message : String(error));
 			},
 		);
-	}, [activeSessionId, streaming, externalStreaming, activeRuntime?.status, state.pendingUiRequests, queuedBySession, sendMessage]);
+	}, [activeSessionId, streaming, externalStreaming, activeRuntime?.status, state.pendingUiRequests, queuedBySession, sendMessage, delivery.pending]);
 
 	// 草稿期后端切换：无会话 → 暂存随下次新建生效；有会话 → 仅「本页新建零消息草稿」可写
 	// catalog（历史/复制/克隆/fork 会话自带消息记录，切后端会让历史错位，一律拒绝）。
@@ -1546,7 +1539,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 	const timelineMessages = withExternalReply(messages, liveMessage, priorId);
 	// 外部流已在渲染同一轮时不挂传输层错误条：断流后由外部流回放接管，
 	// 两边同时显示会出现「Network error + 正文在输出」的错乱观感。
-	const transportError = error && !externalStreaming && !liveMessage ? error.message : null;
+	const transportError = error && !externalStreaming && !liveMessage && !delivery.notice ? error.message : null;
 	// composer 上方横幅的数据源：传输/命令错误 + 当前会话的待答请求。
 	// 时间线列表尾的 diagnostic-card / WebAskCard 保留（就近语境），横幅负责「滚离底部也看得见」。
 	const activeError = transportError ?? commandError;
@@ -1672,6 +1665,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking }: { manageme
 				/>
 				<WebAgentBar key={activeBoundAgent?.id ?? "no-agent"} agent={activeBoundAgent} />
 				<WebSessionStrips sessionId={activeSessionId} />
+				<MobileDeliveryBanner delivery={management?.delivery} id={activeSessionId} state={delivery} streaming={streaming} recover={recoverFromDisk} clearError={clearError} />
 				{/* 2026-10 评审 P1：错误/待答原本只出现在时间线列表尾，用户回读历史时完全不可见
 				    （composer 又可能已隐藏）。在 composer 上方放常驻横幅兜底，滚多远都在视口内。 */}
 				{(activeError && errorDismissed !== activeError) || (activePendingUi && !nearBottom) ? (

@@ -4,6 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 import vm from "node:vm";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 import { systemIpcSource } from "./helpers/systemIpcSources.mjs";
 import { preloadSource } from "./helpers/preloadSources.mjs";
 
@@ -13,7 +14,7 @@ function loadWebServiceModule() {
 	});
 }
 
-async function withManager(host, run, requiresAuth, startPolicy) {
+async function withManager(context, host, run, requiresAuth, startPolicy) {
 	const { WebServiceManager } = loadWebServiceModule();
 	const manager = new WebServiceManager({
 		subscribePiEvents: () => () => undefined,
@@ -21,6 +22,7 @@ async function withManager(host, run, requiresAuth, startPolicy) {
 	await manager.start(host, 0, requiresAuth, startPolicy);
 	const baseUrl = `http://127.0.0.1:${manager.current.port}`;
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		await run({ manager, baseUrl });
 	} finally {
 		await manager.stop();
@@ -37,8 +39,8 @@ test("normalizeWebHost trims whitespace and unwraps IPv6 brackets", () => {
 	assert.equal(normalizeWebHost("localhost"), "localhost");
 });
 
-test("non-loopback binding rejects /api without a valid token", async () => {
-	await withManager("0.0.0.0", async ({ manager, baseUrl }) => {
+test("non-loopback binding rejects /api without a valid token", async (context) => {
+	await withManager(context, "0.0.0.0", async ({ manager, baseUrl }) => {
 		const token = manager.current.token;
 		assert.equal(typeof token, "string");
 		assert.ok(token.length > 0, "token must be generated on start");
@@ -69,8 +71,9 @@ test("non-loopback binding rejects /api without a valid token", async () => {
 	});
 });
 
-test("loopback binding with auth disabled stays tokenless", async () => {
+test("loopback binding with auth disabled stays tokenless", async (context) => {
 	await withManager(
+		context,
 		"127.0.0.1",
 		async ({ manager, baseUrl }) => {
 			assert.equal(manager.current.requiresAuth, false);
@@ -81,8 +84,9 @@ test("loopback binding with auth disabled stays tokenless", async () => {
 	);
 });
 
-test("loopback binding with auth enabled requires a valid token", async () => {
+test("loopback binding with auth enabled requires a valid token", async (context) => {
 	await withManager(
+		context,
 		"127.0.0.1",
 		async ({ manager, baseUrl }) => {
 			const token = manager.current.token;
@@ -188,7 +192,7 @@ test("web client sends stored token as Bearer header on every request", async ()
 	);
 });
 
-test("IPv6 bracketed host is normalized and enforces auth when enabled", async () => {
+test("IPv6 bracketed host is normalized and enforces auth when enabled", async (context) => {
 	const { WebServiceManager } = loadWebServiceModule();
 	const manager = new WebServiceManager({
 		subscribePiEvents: () => () => undefined,
@@ -208,6 +212,7 @@ test("IPv6 bracketed host is normalized and enforces auth when enabled", async (
 		assert.equal(status.host, "::1");
 		assert.equal(status.requiresAuth, true);
 		const baseUrl = `http://[::1]:${status.port}`;
+		await mobileLoopbackReady(context, manager.server);
 		let response = await fetch(`${baseUrl}/api/nope`);
 		assert.equal(response.status, 401);
 		response = await fetch(`${baseUrl}/api/nope?token=${encodeURIComponent(status.token)}`);
@@ -219,7 +224,7 @@ test("IPv6 bracketed host is normalized and enforces auth when enabled", async (
 	}
 });
 
-test("toggling requiresAuth alone restarts the service", async () => {
+test("toggling requiresAuth alone restarts the service", async (context) => {
 	const { WebServiceManager } = loadWebServiceModule();
 	const manager = new WebServiceManager({
 		subscribePiEvents: () => () => undefined,
@@ -229,6 +234,7 @@ test("toggling requiresAuth alone restarts the service", async () => {
 	const port = manager.current.port;
 	const firstToken = manager.current.token;
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		let response = await fetch(`http://127.0.0.1:${port}/api/nope`);
 		assert.equal(response.status, 401);
 
@@ -240,6 +246,7 @@ test("toggling requiresAuth alone restarts the service", async () => {
 		});
 		assert.equal(manager.getStatus().requiresAuth, false);
 		assert.notEqual(manager.current.token, firstToken, "token must be regenerated after restart");
+		await mobileLoopbackReady(context, manager.server);
 		response = await fetch(`http://127.0.0.1:${port}/api/nope`);
 		assert.equal(response.status, 404);
 	} finally {
@@ -247,8 +254,9 @@ test("toggling requiresAuth alone restarts the service", async () => {
 	}
 });
 
-test("getStatus reports running shape and clears after stop", async () => {
+test("getStatus reports running shape and clears after stop", async (context) => {
 	await withManager(
+		context,
 		"0.0.0.0",
 		async ({ manager }) => {
 			const status = manager.getStatus();
@@ -407,8 +415,9 @@ test("web client persists token from ?token= URL parameter", async () => {
 	assert.deepEqual(stored, [["pideck-web-token", "from-url"]]);
 });
 
-test("rotateToken invalidates old token immediately and new token passes the gate", async () => {
+test("rotateToken invalidates old token immediately and new token passes the gate", async (context) => {
 	await withManager(
+		context,
 		"0.0.0.0",
 		async ({ manager, baseUrl }) => {
 			const oldToken = manager.current.token;
@@ -436,8 +445,9 @@ test("rotateToken invalidates old token immediately and new token passes the gat
 	);
 });
 
-test("rotateToken is a no-op-safe when auth is disabled (persists for next enable)", async () => {
+test("rotateToken is a no-op-safe when auth is disabled (persists for next enable)", async (context) => {
 	await withManager(
+		context,
 		"127.0.0.1",
 		async ({ manager }) => {
 			const before = manager.current.token;
@@ -476,10 +486,11 @@ test("persisted token survives restart (remote devices keep working)", async () 
 	await manager.stop();
 });
 
-test("expired token is rejected; expiresIn 0 never expires", async () => {
+test("expired token is rejected; expiresIn 0 never expires", async (context) => {
 	const twoHoursAgo = Date.now() - 7_200_000;
 	// 已过期（generatedAt 两小时前，有效期 1 小时）：即使令牌匹配也 401。
 	await withManager(
+		context,
 		"0.0.0.0",
 		async ({ manager, baseUrl }) => {
 			const token = manager.current.token;
@@ -495,6 +506,7 @@ test("expired token is rejected; expiresIn 0 never expires", async () => {
 
 	// 永不过期（expiresIn 0）：同样的古董 generatedAt 也照常可用。
 	await withManager(
+		context,
 		"0.0.0.0",
 		async ({ baseUrl }) => {
 			const response = await fetch(`${baseUrl}/api/nope?token=fixed-token-1234`);
@@ -505,8 +517,8 @@ test("expired token is rejected; expiresIn 0 never expires", async () => {
 	);
 });
 
-test("setTokenPolicy hot-swaps token without restart", async () => {
-	await withManager("0.0.0.0", async ({ manager, baseUrl }) => {
+test("setTokenPolicy hot-swaps token without restart", async (context) => {
+	await withManager(context, "0.0.0.0", async ({ manager, baseUrl }) => {
 		const oldToken = manager.current.token;
 
 		manager.setTokenPolicy({ token: "custom-fixed-token", expiresIn: 86_400_000 });
@@ -530,7 +542,7 @@ test("setTokenPolicy hot-swaps token without restart", async () => {
 // 禁止 `=== this.authToken` 这类早退比较构成时序侧信道（逐字节猜测令牌）。
 // 空白容忍正则：biome 重排格式不击穿断言（AGENTS.md 正则扫描契约）。
 // 鉴权实现已迁到 WebTokenAuth（Wave 3）。
-test("isAuthorized compares tokens with timingSafeEqual, never plain ===", async () => {
+test("isAuthorized compares tokens with timingSafeEqual, never plain ===", async (context) => {
 	const source = readFileSync("src/main/web/WebTokenAuth.ts", "utf8");
 	const isAuthorizedBlock = source.match(/\bisAuthorized\([\s\S]*?\n\t\}/);
 	assert.ok(isAuthorizedBlock, "isAuthorized method must exist in WebTokenAuth.ts");
@@ -541,6 +553,7 @@ test("isAuthorized compares tokens with timingSafeEqual, never plain ===", async
 
 	// 行为回归：错误令牌 401、正确令牌放行（含长度不等与长度相等但内容错误两种错法）。
 	await withManager(
+		context,
 		"0.0.0.0",
 		async ({ baseUrl }) => {
 			let response = await fetch(`${baseUrl}/api/nope?token=short`);
