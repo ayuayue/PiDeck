@@ -54,7 +54,7 @@ function PairingPage({ initialOrigin, onPaired }: PairingProps) {
         <h1 className="text-xl font-semibold">Connect PiDeck Mobile</h1>
         <p className="mt-2 text-sm text-muted-foreground">Scan the invitation shown in PiDeck desktop, or enter its eight-digit code.</p>
         <label className="mt-4 block text-sm font-medium" htmlFor="server-origin">Desktop HTTPS address</label>
-        <input id="server-origin" type="url" required placeholder="https://desktop.example" className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2" value={origin} onChange={(event) => setOrigin(event.target.value)} disabled={busy} />
+        <input id="server-origin" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} required placeholder="https://desktop.example" className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2" value={origin} onChange={(event) => setOrigin(event.target.value)} disabled={busy} />
         <label className="mt-5 block text-sm font-medium" htmlFor="device-name">Device name</label>
         <input id="device-name" className="mt-1 w-full rounded-md border border-input bg-background px-3 py-2" value={deviceName} onChange={(event) => setDeviceName(event.target.value)} disabled={busy} />
         <label className="mt-4 block text-sm font-medium" htmlFor="pair-code">Pairing code</label>

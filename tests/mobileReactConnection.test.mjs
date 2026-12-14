@@ -115,13 +115,13 @@ async function renderer() {
 	};
 }
 
-async function sample(context) {
+async function sample(context, hostname = "127.0.0.1") {
 	const folder = await mkdtemp(join(tmpdir(), "pideck-react-"));
 	context.after(() => rm(folder, { recursive: true, force: true }));
 	const gitOpenSSL = "C:/Program Files/Git/usr/bin/openssl.exe";
-	execFileSync(existsSync(gitOpenSSL) ? gitOpenSSL : "openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1", "-keyout", "key.pem", "-out", "cert.pem"], { cwd: folder, stdio: "pipe", windowsHide: true });
+	execFileSync(existsSync(gitOpenSSL) ? gitOpenSSL : "openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:desktop.test", "-keyout", "key.pem", "-out", "cert.pem"], { cwd: folder, stdio: "pipe", windowsHide: true });
 	const cert = readFileSync(join(folder, "cert.pem"));
-	const dispatcher = new Agent({ connect: { ca: cert } });
+	const dispatcher = new Agent({ connect: { ca: cert, lookup: (_hostname, options, callback) => callback(null, options.all ? [{ address: "127.0.0.1", family: 4 }] : "127.0.0.1", 4) } });
 	let origin;
 	let emit;
 	const prompts = [];
@@ -172,7 +172,7 @@ async function sample(context) {
 		incoming.pipe(upstream);
 	});
 	await new Promise((accept, reject) => server.once("error", reject).listen(0, "127.0.0.1", accept));
-	origin = `https://127.0.0.1:${server.address().port}`;
+	origin = `https://${hostname}:${server.address().port}`;
 	context.after(async () => {
 		await dispatcher.destroy();
 		server.closeAllConnections();
@@ -304,8 +304,8 @@ test("TLS → desktop pairing, WebView Bearer, Web API, chat retry and revocatio
 });
 
 test("Capacitor selects a desktop at runtime, repeatedly restores it and handles remote revoke", { timeout: 20000 }, async (context) => {
-	const first = await sample(context);
-	const second = await sample(context);
+	const first = await sample(context, "desktop.test");
+	const second = await sample(context, "desktop.test");
 	const web = await renderer();
 	const pairing = loadTsCommonJs("mobile-capacitor/src/pairing.ts", {
 		stubs: { "./native": { secureCredentials: first.storage }, "@renderer/mobile": web },
@@ -319,9 +319,18 @@ test("Capacitor selects a desktop at runtime, repeatedly restores it and handles
 	});
 	assert.equal(await pairing.loadSavedOrigin(), null);
 	await assert.rejects(pairing.pairDesktop("http://localhost", "12345678", "phone"), /HTTPS/);
+	for (const address of ["127.0.0.1", "127.1", "127.123.4.5", "localhost", "phone.localhost.", "[::1]", "[::ffff:127.0.0.1]", "0.0.0.0", "[::]"]) {
+		const target = `https://${address}:9443`;
+		await assert.rejects(pairing.pairDesktop(target, "12345678", "phone"), /non-loopback/);
+		assert.throws(() => pairing.invitationOrigin(`pideck://pair?url=${encodeURIComponent(target)}`), /non-loopback/);
+		await first.storage.set(pairing.savedOriginKey, target);
+		assert.equal(await pairing.loadSavedOrigin(), null);
+	}
+	assert.equal(first.calls.length + second.calls.length, 0);
+	assert.equal(pairing.desktopOrigin("192.168.1.2:9443"), "https://192.168.1.2:9443");
 	for (const host of [first, second]) {
 		const invitation = await host.invite();
-		const origin = host === first ? pairing.invitationOrigin(invitation.uri) : ` ${host.origin}/ `;
+		const origin = host === first ? pairing.invitationOrigin(invitation.uri) : ` ${host.origin.slice("https://".length)}/ `;
 		await pairing.pairDesktop(origin, host === first ? invitation.uri : invitation.code, "phone");
 		let expired = 0;
 		for (let attempt = 0; attempt < 2; attempt++) {
