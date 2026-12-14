@@ -58,6 +58,15 @@ type ActiveRunTracker = {
 	turnStarted: boolean;
 };
 
+type RunnableTaskCheck =
+	| { ok: true; task: AutomationTask }
+	| {
+			ok: false;
+			status: "failed" | "skipped";
+			error: string;
+			skippedReason?: "task-disabled";
+	  };
+
 export type AutomationRunCoordinatorDeps = {
 	store: AutomationStore;
 	catalog: SessionCatalog;
@@ -194,30 +203,41 @@ export class AutomationRunCoordinator {
 			const queuedRuns = runs.filter((r) => r.status === "queued").sort(compareQueuedAutomationRuns);
 
 			for (const run of queuedRuns) {
-				if (this.activeTrackers.size >= settings.maxConcurrentRuns) break;
+				if (this.disposed || this.activeTrackers.size >= settings.maxConcurrentRuns) break;
 				// Single-flight check: ensure no other run for this task is running
 				if (Array.from(this.activeTrackers.values()).some((t) => t.taskId === run.taskId)) continue;
 
-				const task = this.store.getTask(run.taskId);
-				if (!task) {
-					await this.finalizeRun(run.id, "failed", "Task definition was deleted", { at: Date.now() });
+				const check = this.checkRunnableTask(run);
+				if (!check.ok) {
+					await this.finalizeRun(run.id, check.status, check.error, {
+						at: Date.now(),
+						...(check.skippedReason ? { skippedReason: check.skippedReason } : {}),
+					});
 					continue;
 				}
 
-				if (!task.enabled && run.trigger !== "manual") {
-					await this.finalizeRun(run.id, "skipped", "Task is disabled", { at: Date.now(), skippedReason: "task-disabled" });
-					continue;
-				}
-				if (task.projectId !== run.projectId) {
-					await this.finalizeRun(run.id, "failed", mainProcessT(this.getLocale?.() ?? "en-US", "automation.queuedProjectChanged"));
-					continue;
-				}
-
-				this.detach("executeRun", this.executeRun(run, task));
+				this.detach("executeRun", this.executeRun(run, check.task));
 			}
 		} finally {
 			this.draining = false;
 		}
+	}
+
+	/**
+	 * 同步核对最新任务定义是否仍与入队记录一致；不在判定与创建草稿间留出 await 窗口。
+	 */
+	private checkRunnableTask(run: AutomationRun): RunnableTaskCheck {
+		const task = this.store.getTask(run.taskId);
+		if (!task) {
+			return { ok: false, status: "failed", error: "Task definition was deleted" };
+		}
+		if (!task.enabled && run.trigger !== "manual") {
+			return { ok: false, status: "skipped", error: "Task is disabled", skippedReason: "task-disabled" };
+		}
+		if (task.projectId !== run.projectId) {
+			return { ok: false, status: "failed", error: mainProcessT(this.getLocale?.() ?? "en-US", "automation.queuedProjectChanged") };
+		}
+		return { ok: true, task };
 	}
 
 	dispose(): void {
@@ -244,17 +264,17 @@ export class AutomationRunCoordinator {
 		});
 	}
 
-	private async executeRun(run: AutomationRun, task: AutomationTask): Promise<void> {
+	private async executeRun(run: AutomationRun, initialTask: AutomationTask): Promise<void> {
 		const runId = run.id;
 		const now = Date.now();
 		const tracker: ActiveRunTracker = {
 			runId,
-			taskId: task.id,
-			projectId: task.projectId,
-			timeoutMs: task.budget.timeoutMs,
-			maxTokens: task.budget.maxTokens,
-			maxCostUsd: task.budget.maxCostUsd,
-			maxSteps: task.budget.maxSteps,
+			taskId: initialTask.id,
+			projectId: run.projectId,
+			timeoutMs: initialTask.budget.timeoutMs,
+			maxTokens: initialTask.budget.maxTokens,
+			maxCostUsd: initialTask.budget.maxCostUsd,
+			maxSteps: initialTask.budget.maxSteps,
 			stepCount: 0,
 			persistedStepCount: 0,
 			wasExecutingTool: false,
@@ -277,7 +297,22 @@ export class AutomationRunCoordinator {
 			{ type: "starting", at: now },
 		);
 		// 创建草稿和发送都可能跨越一次取消；每个启动阶段在接手下一步前重查同一个 tracker。
-		if (this.disposed || tracker.completed) return;
+		if (this.disposed || tracker.completed || tracker.settling) return;
+
+		// updateRun 落盘期间任务可能改绑项目、被禁用或被删除，创建会话前同步重查一次。
+		const check = this.checkRunnableTask(run);
+		if (!check.ok) {
+			await this.finalizeRun(runId, check.status, check.error, {
+				at: Date.now(),
+				...(check.skippedReason ? { skippedReason: check.skippedReason } : {}),
+			});
+			return;
+		}
+		const task = check.task;
+		tracker.timeoutMs = task.budget.timeoutMs;
+		tracker.maxTokens = task.budget.maxTokens;
+		tracker.maxCostUsd = task.budget.maxCostUsd;
+		tracker.maxSteps = task.budget.maxSteps;
 
 		const project = this.projectStore.get(task.projectId);
 		if (!project) {
@@ -586,7 +621,7 @@ export class AutomationRunCoordinator {
 
 		try {
 			let changedFiles: number | undefined;
-			if (tracker && this.gitService) {
+			if (tracker?.target && this.gitService) {
 				const project = this.projectStore.get(tracker.projectId);
 				// 自动化 Git 变更统计只针对本机项目；远端项目不在此处扫本地 Git。
 				if (project && isLocalProject(project)) {
