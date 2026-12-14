@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
@@ -51,6 +52,7 @@ function makeRunner(PiSelfUpdateRunner, { currentVersion = "1.6.1", latestVersio
 			calls.resetVersionProbeCache += 1;
 		},
 		homeDir: () => process.cwd(),
+		agentDir: () => join(process.cwd(), ".pi", "agent"),
 	});
 	// 不碰网络：版本接口直接给出目标版本
 	runner.fetchLatestVersion = async () => ({ version: latestVersion });
