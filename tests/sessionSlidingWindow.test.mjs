@@ -124,25 +124,36 @@ test("file reader and renderer budget traverse 1500 turns in both directions", a
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+test("连续 user 消息（含夹在其中的系统项）在历史窗口中属于同一轮", () => {
+	const messages = Array.from({ length: 19 }, (_, i) => ({ id: "u" + i, role: "user", text: "question", meta: { entryId: "u" + i } }));
+	messages.splice(1, 0, { id: "system", role: "system", text: "marker", meta: { entryId: "system" } });
+	const page = { total: messages.length, nextBefore: null };
+	const result = boundHistoryWindow(messages, page, "newer");
+	assert.deepEqual(ids(result.messages), ids(messages));
+	assert.equal(result.page, page);
+});
+
 test("window budget rejects three broken implementations", () => {
 	// 多轮短消息先触发轮数限制；同一轮的大量消息仍须独立触发条数限制。
-	const turns = Array.from({ length: 1024 }, (_, i) => ({ id: "e" + i, role: "user", text: "x", meta: { entryId: "e" + i } }));
-	const all = turns.map((m, i) => (i === 0 ? m : { ...m, role: "assistant" }));
+	const makeMessage = (id, role) => ({ id, role, text: "x", meta: { entryId: id } });
+	const consecutiveUsers = Array.from({ length: 5 }, (_, i) => makeMessage("e" + i, "user"));
+	const turnMessages = Array.from({ length: 512 }, (_, i) => [makeMessage("e" + i * 2, "user"), makeMessage("e" + (i * 2 + 1), "assistant")]).flat();
+	const all = turnMessages;
 	const cursor = { total: 1024, nextBefore: null };
-	const fragment = [{ ...turns[0], role: "assistant" }, ...turns.slice(1, 5)];
+	const fragment = [{ ...consecutiveUsers[0], role: "assistant" }, ...consecutiveUsers.slice(1, 5)];
 	const located = boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e3");
 	assert.equal(located.messages[0].id, "e1");
 	assert.equal(located.page.nextBeforeEntryId, "e1");
 	assert.equal(boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e0").messages[0].id, "e0");
-	const previous = all.slice(256, 768);
+	const previous = all.slice(256, 292);
 	for (const direction of ["older", "newer"]) {
 		const older = direction === "older";
-		const overlap = boundHistoryWindow(turns, cursor, direction, undefined, true);
-		assert.equal(overlap.messages.length, 9);
-		assert.equal(older ? overlap.page.nextAfterEntryId : overlap.page.nextBeforeEntryId, older ? "e8" : "e1015");
+		const overlap = boundHistoryWindow(turnMessages, cursor, direction, undefined, true);
+		assert.equal(overlap.messages.length, 18);
+		assert.equal(older ? overlap.page.nextAfterEntryId : overlap.page.nextBeforeEntryId, older ? "e17" : "e1006");
 		const incoming = boundHistoryWindow(older ? all.slice(0, 768) : all.slice(256), cursor, older ? "newer" : "older", undefined, true);
-		assert.equal(incoming.messages.length, HISTORY_WINDOW_MESSAGE_LIMIT / 2);
-		assert.equal(older ? incoming.page.nextBeforeEntryId : incoming.page.nextAfterEntryId, older ? "e512" : "e511");
+		assert.equal(incoming.messages.length, 18);
+		assert.equal(older ? incoming.page.nextBeforeEntryId : incoming.page.nextAfterEntryId, older ? "e750" : "e273");
 	}
 	const pinned = boundHistoryWindow(all, cursor, "newer", previous[0].meta.entryId);
 	assert.equal(pinned.messages[0], previous[0]);

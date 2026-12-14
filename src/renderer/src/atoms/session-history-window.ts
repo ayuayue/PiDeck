@@ -40,7 +40,15 @@ export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direct
 	const edge = messages[direction === "older" ? start : end - 1];
 	const byteLimit = reserveOverlap && edge && messagePayloadBytes(edge) <= HISTORY_WINDOW_BYTE_BUDGET / 2 ? HISTORY_WINDOW_BYTE_BUDGET / 2 : HISTORY_WINDOW_BYTE_BUDGET;
 	const turns: number[] = [];
-	for (let i = 0; i < messages.length; i++) if (messages[i].role === "user") turns.push(i);
+	// 和 sessionTurnWindow 的 speaker-hold 语义一致：系统等杂项不拆分连续 user，assistant 才结束当前轮。
+	let userTurnOpen = false;
+	for (let i = 0; i < messages.length; i++) {
+		const role = messages[i].role;
+		if (role === "assistant") userTurnOpen = false;
+		if (role !== "user" || userTurnOpen) continue;
+		userTurnOpen = true;
+		turns.push(i);
+	}
 	const budget = Math.ceil(turnLimit / divisor);
 	if (turns.length > budget) {
 		const targetTurn = target < 0 ? -1 : turns.findLastIndex((i) => i <= target);
