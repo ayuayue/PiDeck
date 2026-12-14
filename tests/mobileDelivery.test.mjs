@@ -169,7 +169,7 @@ test("authenticated chat sends first bytes before trust, isolates status and sur
 	const other = await pair();
 	const target = { id: "session", messageId: "first" };
 	const body = { ...target, messages: [{ role: "user", content: "hello" }] };
-	const chat = post("/api/chat", body, owner.token);
+	const chat = post("/api/chat", { ...body, deviceId: other.deviceId }, owner.token);
 	await new Promise(setImmediate);
 	assert.equal(chat.res.code, 200);
 	assert.equal(chat.res.wire, ": connected\n\n");
@@ -186,6 +186,12 @@ test("authenticated chat sends first bytes before trust, isolates status and sur
 	await Promise.all([chat.finished, retry.finished]);
 	assert.deepEqual(host.sent, ["first"]);
 	assert.deepEqual(await check(owner), { status: "accepted" });
+	const collision = post("/api/chat", { ...body, deviceId: owner.deviceId }, other.token);
+	await collision.finished;
+	assert.match(collision.res.wire, /Request ID unavailable/);
+	assert.deepEqual(await check(other), { status: "missing" });
+	assert.deepEqual(await check(owner), { status: "accepted" });
+	assert.deepEqual(host.sent, ["first"]);
 });
 
 for (const outcome of ["deny", "expire", "cancel"]) {

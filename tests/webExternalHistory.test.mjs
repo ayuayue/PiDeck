@@ -130,15 +130,19 @@ test("finish overtakes a slow pre-turn refresh, whose late result cannot roll ba
 
 test("idle foreground and reconnect catch up even if the whole desktop turn was missed", async (context) => {
 	const app = await mount(context);
+	const original = app.stream;
 	app.document.visibilityState = "hidden";
 	app.document.hidden = true;
 	app.document.dispatchEvent(new Event("visibilitychange"));
 	await app.render();
+	assert.ok(original.closed);
+	assert.equal(app.stream, original);
 	app.page = page([...old, ...desktop]);
 	app.document.visibilityState = "visible";
 	app.document.hidden = false;
 	app.document.dispatchEvent(new Event("visibilitychange"));
 	assert.deepEqual(await app.render(), ids([...old, ...desktop]));
+	assert.notEqual(app.stream, original);
 	app.stream.onopen();
 	assert.deepEqual(await app.render(), ids([...old, ...desktop]));
 	const next = turn("another", 5);
@@ -177,10 +181,15 @@ test("an identical answer from a previous turn is not proof that the new turn ha
 
 test("a delayed settle cannot erase the next live turn on the same connection", async (context) => {
 	const app = await mount(context);
+	const original = app.stream;
 	const slow = Promise.withResolvers();
 	app.page = slow.promise;
 	app.start();
 	app.finish();
+	assert.deepEqual(await app.render(), [...ids(old), "live"]);
+	assert.equal(app.stream, original);
+	assert.ok(!original.closed);
+	original.emit({ type: "text-delta", delta: "late" });
 	app.start("next!", "live-next", 6);
 	slow.resolve(page([...old, ...desktop]));
 	assert.deepEqual(await app.render(), [...ids(old), ...ids(desktop), "live-next"]);
@@ -188,6 +197,35 @@ test("a delayed settle cannot erase the next live turn on the same connection", 
 	app.page = page([...old, ...desktop, ...next]);
 	app.finish();
 	assert.deepEqual(await app.render(), ids([...old, ...desktop, ...next]));
+	assert.equal(app.stream, original);
+	assert.ok(!original.closed);
+});
+
+test("a pending settle cannot replace the new session's live reply or restart the old stream", async (context) => {
+	const app = await mount(context);
+	const slow = Promise.withResolvers();
+	const first = app.stream;
+	app.page = slow.promise;
+	app.start();
+	app.finish();
+	assert.deepEqual(await app.render(), [...ids(old), "live"]);
+	const other = turn("other", 5);
+	app.page = page(other);
+	app.view.WebSidebar.onSelectSession("two");
+	assert.deepEqual(await app.render(), []);
+	assert.ok(first.closed);
+	const second = app.stream;
+	second.onopen();
+	assert.deepEqual(await app.render(), ids(other));
+	app.start("new!", "new-live", 8);
+	const writes = app.writes.length;
+	slow.resolve(page([...old, ...desktop]));
+	first.onopen();
+	first.emit("[DONE]");
+	assert.deepEqual(await app.render(), [...ids(other), "new-live"]);
+	assert.equal(app.writes.length, writes);
+	assert.equal(app.stream, second);
+	assert.ok(!second.closed);
 });
 
 test("manual older pages survive overlapping latest windows, including the first page", async (context) => {
