@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate as drain } from "node:timers/promises";
 import { harness, waitFor } from "./helpers/acpAgentHarness.mjs";
 
 const TOOL = { id: "native-codex", name: "Codex App Server", command: "codex", args: ["app-server"], protocol: "codex-app-server", enabled: true };
@@ -99,6 +100,7 @@ test("unconfirmed native turn timeout kills the owned process without reconnecti
 	const result = await manager.sendPrompt({ agentId: tab.id, message: "do not replay an uncertain request" });
 	assert.equal(result.accepted, false);
 	assert.equal(result.delivery, "unknown");
+	assert.equal(result.i18nKey, "acp.turnTimeout");
 	await waitFor(() => lastProc().proc.exitCode !== null, "owned CLI terminated");
 	assert.equal(manager.list()[0].status, "error");
 	assert.equal(spawnCalls.length, 1);
@@ -112,11 +114,90 @@ test("confirmed turn timeout also closes the CLI instead of replaying an uncerta
 	const result = await manager.sendPrompt({ agentId: tab.id, message: "execution may have started" });
 	assert.equal(result.accepted, false);
 	assert.equal(result.delivery, "unknown");
+	assert.equal(result.i18nKey, "acp.turnTimeout");
 	await waitFor(() => lastProc().proc.exitCode !== null, "uncertain CLI terminated");
 	assert.equal(manager.list()[0].status, "error");
 	assert.equal(spawnCalls.length, 1);
 	assert.equal(lastProc().methodFrames("turn/start").length, 1);
 	assert.equal(lastProc().methodFrames("turn/interrupt").length, 1);
+});
+
+test("native reasoning and retry events without timeline output refresh only the matching turn's stall clock", async (context) => {
+	context.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000_000 });
+	const { manager, createAgent, lastProc } = nativeHarness(context, {}, { promptStallTimeoutMs: 60_000 });
+	const tab = await createAgent(TOOL.id);
+	const pending = manager.sendPrompt({ agentId: tab.id, message: "think" });
+	await drain();
+	const cli = lastProc();
+	context.mock.timers.tick(50_000);
+	notify(cli, "item/started", { item: { type: "reasoning", id: "reason", summary: [] } });
+	context.mock.timers.tick(50_000);
+	notify(cli, "error", { willRetry: true, error: { message: "retrying" } });
+	context.mock.timers.tick(50_000);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 0);
+	assert.equal(manager.getMessages(tab.id).length, 1);
+	notify(cli, "item/started", { turnId: "old", item: { type: "reasoning", id: "old" } });
+	notify(cli, "error", { threadId: "other", willRetry: true });
+	notify(cli, "thread/tokenUsage/updated", { turnId: "old", tokenUsage: { last: { totalTokens: 123 } } });
+	await drain();
+	context.mock.timers.tick(10_000);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 1);
+	assert.equal((await pending).accepted, false);
+});
+
+test("native turn/start acknowledgement alone prevents reconnect and replay on disconnect", async (context) => {
+	const { manager, createAgent, lastProc, spawnCalls } = nativeHarness(context, {}, { readAcpTurnRetrySettings: () => ({ enabled: true, maxRetries: 1, baseDelayMs: 200 }), promptTurnTimeoutMs: 1000 });
+	const tab = await createAgent(TOOL.id);
+	const pending = manager.sendPrompt({ agentId: tab.id, message: "already submitted" });
+	await drain();
+	lastProc().proc.stdout.end();
+	const result = await pending;
+	assert.equal(spawnCalls.length, 1);
+	assert.equal(result.delivery, "unknown");
+	assert.equal(manager.getMessages(tab.id).find((message) => message.role === "user")?.text, "already submitted");
+});
+
+test("an unsolicited interrupted native turn stays visible as an unknown delivery failure", async (t) => {
+	const { manager, createAgent, lastProc } = nativeHarness(t);
+	const tab = await createAgent(TOOL.id);
+	const pending = manager.sendPrompt({ agentId: tab.id, message: "run a change" });
+	await waitFor(() => lastProc().methodFrames("turn/start").length === 1);
+	notify(lastProc(), "item/agentMessage/delta", { itemId: "answer", delta: "Partial work" });
+	notify(lastProc(), "turn/completed", { turn: { id: "turn-1", status: "interrupted", items: [] } });
+	const result = await pending;
+	assert.equal(result.accepted, false);
+	assert.equal(result.delivery, "unknown");
+	assert.equal(result.i18nKey, "acp.turnInterrupted");
+	const messages = manager.getMessages(tab.id);
+	assert.equal(messages.find((message) => message.role === "assistant")?.stopReason, "error");
+	assert.ok(messages.some((message) => message.meta?.i18nKey === "acp.turnInterrupted"));
+	assert.equal(lastProc().methodFrames("turn/start").length, 1, "an acknowledged request must never be replayed");
+});
+
+test("Codex failed-turn diagnostics retain structured upstream error evidence", async (t) => {
+	const { manager, createAgent, lastProc } = nativeHarness(t);
+	const tab = await createAgent(TOOL.id);
+	const pending = manager.sendPrompt({ agentId: tab.id, message: "check upstream failure" });
+	await waitFor(() => lastProc().methodFrames("turn/start").length === 1);
+	lastProc().proc.stderr.write("provider rejected request sk-secretcredential123456789\n");
+	notify(lastProc(), "turn/completed", { turn: { id: "turn-1", status: "failed", error: { code: "rate_limited", message: "quota exceeded", httpStatus: 429, requestId: "req-123" }, items: [] } });
+	const result = await pending;
+	assert.equal(result.accepted, false);
+	assert.equal(result.delivery, "unknown");
+	const diagnostic = manager.getMessages(tab.id).find((message) => message.meta?.i18nKey === "acp.turnFailed");
+	assert.match(diagnostic?.meta?.debugDetails ?? "", /rate_limited/);
+	assert.match(diagnostic?.meta?.debugDetails ?? "", /429/);
+	assert.match(diagnostic?.meta?.debugDetails ?? "", /req-123/);
+	assert.match(diagnostic?.meta?.debugDetails ?? "", /sk-\[redacted\]/);
+	assert.doesNotMatch(diagnostic?.meta?.debugDetails ?? "", /sk-secretcredential/);
+});
+
+test("unexpected idle disconnect leaves a persistent connection diagnostic", async (t) => {
+	const { manager, createAgent, lastProc } = nativeHarness(t);
+	const tab = await createAgent(TOOL.id);
+	lastProc().proc.stdout.end();
+	await waitFor(() => manager.getMessages(tab.id).some((message) => message.meta?.i18nKey === "acp.connectionLost"));
+	assert.equal(manager.list()[0].status, "error");
 });
 
 test("server-resolved native approvals and forms withdraw their own UI once without replying", async (t) => {

@@ -1127,7 +1127,7 @@ async function wslSessionScannerFor(identity: { distro: string; user: string }):
 }
 
 async function sessionScannerForProject(project: Project | undefined): Promise<SessionScanner> {
-	if (project === undefined || !isLocalProject(project) || project.environment !== "wsl") return sessionScanner;
+	if (project === undefined || !isLocalProject(project)) return sessionScanner;
 	const identity = resolveProjectWslIdentity(project, settingsStore.get());
 	if (identity === undefined) return sessionScanner;
 	return wslSessionScannerFor(identity);
@@ -4256,9 +4256,9 @@ app
 		compositeAgentGateway = sessionRuntimeHandle.compositeAgentGateway;
 		sessionRuntimeCoordinator = sessionRuntimeHandle.sessionRuntimeCoordinator;
 
-		// 定时任务调度器与执行编排器装配
 		automationRunCoordinator = new AutomationRunCoordinator({
 			store: automationStore,
+			getLocale: currentMainProcessLocale,
 			catalog: sessionCatalog,
 			sessionRuntimeCoordinator,
 			projectStore,
@@ -4829,7 +4829,7 @@ async function migrateLegacyBuiltInExtensions(): Promise<void> {
 }
 
 /**
- * 对当前环境和 WSL 环境（如果启用）都补齐 settings.json 默认项。
+ * 补齐本机 pi 配置目录里的 settings.json 默认项。
  * 具体边界（不覆盖不可解析文件、只补缺失键、锁内原子写）在 config/piSettingsDefaults.ts。
  */
 async function ensureAllPiSettingsDefaults(): Promise<void> {
@@ -4837,7 +4837,7 @@ async function ensureAllPiSettingsDefaults(): Promise<void> {
 	if (piLocator) {
 		piVersion = (await piLocator.check().catch(() => null))?.version ?? "";
 	}
-	await ensurePiSettingsDefaults(join(app.getPath("home"), ".pi", "agent"), piVersion).catch(() => undefined);
+	await ensurePiSettingsDefaults(configManager.getLocalConfigDir(), piVersion).catch(() => undefined);
 }
 
 // 子进程（含 GPU/utility）异常退出：Mac 上偶发“整窗闪一下”，需要留下 reason/exitCode。

@@ -9,6 +9,8 @@
 import type { LocalProject, Project, ProjectLocator, RemoteProject } from "./types/project";
 import type { SessionLocator } from "./types/session";
 
+export const CHAT_PROJECT_ID = "builtin-chat";
+
 /** 本机（含 WSL）项目：拥有 `path`，可交给 `node:fs`/Git/终端等本机实现。 */
 export function isLocalProject(project: Project): project is LocalProject {
 	return !("locator" in project) || project.locator.kind !== "ssh";

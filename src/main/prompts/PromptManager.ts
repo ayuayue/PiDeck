@@ -6,12 +6,12 @@ import { createProjectFileReadBoundary, resolveProjectFileReadPath, resolveProje
 /** 模板扫描只读文件头部该字节数：frontmatter 与首行描述都在头部，扫描不得全量读入超大 .md。 */
 const TEMPLATE_META_MAX_BYTES = 64 * 1024;
 const TEMPLATE_CONTENT_MAX_BYTES = 2 * 1024 * 1024;
-import { homedir } from "node:os";
 import { trashPath } from "../fs/trash";
 import { openSystemPath } from "../fs/openPath";
 import type { AppSettings, CreatePiPromptTemplateInput, PiPromptTemplateListResult, PiPromptTemplateSummary } from "../../shared/types";
 import { parseWslUncPath, toWindowsHostPath, type WslEnvironment } from "../wsl/WslPaths";
 import { projectResourceEnabled } from "../config/piResourceRules";
+import { resolvePiAgentDirForHome } from "../config/localPiAgentDir";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
 
 type PromptCopy = (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string;
@@ -35,6 +35,7 @@ function readDisabledPromptNames(settings: Record<string, unknown>): string[] {
  * frontmatter 支持 description、argument-hint 等元数据。
  */
 export class PromptManager {
+	private readonly localPromptsDir: string;
 	private promptsDir: string;
 	private wslEnvironment: WslEnvironment | null = null;
 	/** PiDeck 设置的读取/写入（禁用列表持久化）；未配置时开关不生效（旧行为）。 */
@@ -45,7 +46,8 @@ export class PromptManager {
 		home?: string,
 		private readonly translate: PromptCopy = () => "Prompt operation failed.",
 	) {
-		this.promptsDir = join(home ?? homedir(), ".pi", "agent", "prompts");
+		this.localPromptsDir = join(resolvePiAgentDirForHome(home), "prompts");
+		this.promptsDir = this.localPromptsDir;
 	}
 
 	/** 注入 PiDeck 设置读写：旧禁用列表的兼容通道（原生服务未装配时使用；迁移后为空）。 */
@@ -179,7 +181,7 @@ export class PromptManager {
 		// 提示词根整体换了一套目录：不清缓存的话，切换 WSL 用户后 1.5s 内仍返回旧环境的列表。
 		this.invalidateListCache();
 		this.wslEnvironment = environment;
-		this.promptsDir = join(environment?.windowsHome ?? homedir(), ".pi", "agent", "prompts");
+		this.promptsDir = environment ? join(environment.windowsHome, ".pi", "agent", "prompts") : this.localPromptsDir;
 	}
 
 	private async globalBoundary(): Promise<ProjectFileReadBoundary> {

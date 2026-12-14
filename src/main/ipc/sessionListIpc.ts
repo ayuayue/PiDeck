@@ -13,6 +13,7 @@ import { isSessionSearchFilePath } from "../sessions/sessionSearchPath";
 import { findSessionMatches } from "../sessions/sessionFindMatches";
 import { BackgroundScanCoordinator } from "../sessions/BackgroundScanCoordinator";
 import { recordFromEntry } from "../sessions/catalog/catalogEntryProjection";
+import { isChatLinuxSession } from "../sessions/sessionCatalogIdentityRepair";
 import { filterLiveSessionRecords } from "../sessions/sessionFileLiveness";
 import type { SessionCatalogEntry } from "../sessions/SessionCatalog";
 import type { SessionIpcDeps, DshBackendIpcDeps } from "./sessionIpc";
@@ -239,6 +240,10 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 				.filter((record) => {
 					if (record.environment === "wsl" && projectWsl === undefined) return false;
 					if (record.acpOrigin && projectWsl !== undefined) return false;
+					if (projectWsl && isChatLinuxSession(record)) {
+						if (record.environment === "native") return sessionRuntimeCoordinator.hasLiveRuntime(record.id);
+						return record.wslDistro === projectWsl.distro && record.wslUser === projectWsl.user;
+					}
 					return true;
 				}),
 			(id) => sessionRuntimeCoordinator.hasLiveRuntime(id),

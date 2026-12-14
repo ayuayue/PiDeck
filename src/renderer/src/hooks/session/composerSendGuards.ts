@@ -1,5 +1,9 @@
 import type { SendSessionPromptResult } from "../../../../shared/types";
 
+export function isInterruptedTurn(result: SendSessionPromptResult): boolean {
+	return !result.accepted && result.delivery === "unknown" && (result.i18nKey === "acp.stallForceStopped" || result.i18nKey === "acp.turnTimeout" || result.i18nKey === "acp.abortForceStopped" || result.i18nKey === "acp.turnInterrupted" || result.i18nKey === "acp.turnFailed");
+}
+
 /** 发送结果的四态投影：已投递 / 不可投递（压缩中，退回队列）/ 被拒 / 投递未知。 */
 export function classifySessionPromptResult(result: SendSessionPromptResult): "accepted" | "deferred" | "rejected" | "unknown" {
 	if (result.accepted) return "accepted";

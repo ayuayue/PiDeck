@@ -37,8 +37,10 @@ export type PiSelfUpdateRunnerDeps = {
 	runPi: (args: string[], timeout: number, options?: { offline?: boolean; cwd?: string; projectInstall?: boolean; settings?: AppSettings; version?: string }) => Promise<string>;
 	/** 清管理器的 pi 版本探测缓存（piVersion / piVersionPromise）；PiProcess 的全局缓存由本模块自己清。 */
 	resetVersionProbeCache: () => void;
-	/** pi settings.json 所在 home（读用户配置的 npmCommand；WSL 下是宿主 home）。 */
+	/** 查找用户安装的包管理器时使用的 home。 */
 	homeDir: () => string;
+	/** 读取用户配置的 npmCommand 时使用的 pi 配置目录。 */
+	agentDir: () => string;
 };
 
 /** pi 0.70.3 introduced self-update and the packages-only --extensions flag. */
@@ -97,6 +99,7 @@ export class PiSelfUpdateRunner {
 	private readonly runPi: (args: string[], timeout: number, options?: { offline?: boolean; cwd?: string; projectInstall?: boolean; settings?: AppSettings; version?: string }) => Promise<string>;
 	private readonly resetVersionProbeCache: () => void;
 	private readonly homeDir: () => string;
+	private readonly agentDir: () => string;
 
 	constructor(deps: PiSelfUpdateRunnerDeps) {
 		this.locator = deps.locator;
@@ -106,6 +109,7 @@ export class PiSelfUpdateRunner {
 		this.runPi = deps.runPi;
 		this.resetVersionProbeCache = deps.resetVersionProbeCache;
 		this.homeDir = deps.homeDir;
+		this.agentDir = deps.agentDir;
 	}
 
 	/** 用固定设置快照检查更新：检查、执行、结果核验共用同一份快照，期间用户切运行时也不串味。 */
@@ -328,7 +332,7 @@ export class PiSelfUpdateRunner {
 
 	/** 用户配置的 npm 命令（与包资源安装同源）：裸 npm 在 GUI PATH 里找不到时，配置的包装命令同样生效。 */
 	private configuredNpmCommand(): string[] {
-		return readConfiguredNpmCommand(join(this.homeDir(), ".pi", "agent", "settings.json"));
+		return readConfiguredNpmCommand(join(this.agentDir(), "settings.json"));
 	}
 
 	/**

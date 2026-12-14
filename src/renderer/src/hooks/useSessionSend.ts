@@ -33,7 +33,7 @@ import { sessionReloadingByIdAtom } from "../atoms/session-commands-atoms";
 import { logFromRenderer } from "../utils/rendererLog";
 import { shouldMarkRuntimeRunningAfterSend } from "../utils/sessionActivityClock";
 import { dshSendBlockReason } from "../../../shared/types/dshRuntime";
-import { classifySessionPromptResult, createSessionSendLock } from "./session/composerSendGuards";
+import { classifySessionPromptResult, createSessionSendLock, isInterruptedTurn } from "./session/composerSendGuards";
 
 export { classifySessionPromptResult, createSessionSendLock };
 
@@ -631,21 +631,21 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
 				options.showError?.(t("app.compactInProgress"), 4000);
 			} else if (outcome === "unknown") {
+				const turnInterrupted = isInterruptedTurn(result);
 				setSendState({
 					sessionId,
 					state: {
 						status: "unknown",
 						requestId,
 						error: deliveryError,
+						turnInterrupted,
 						unknownSnapshot: {
 							message,
 							...(imageSnapshot ? { images: imageSnapshot } : {}),
 						},
 					},
 				});
-				// 宿主给了具体原因（stall/升级强杀/回合超时）就弹它，否则严重降级成「可能已提交」——
-				// 对「被自动停止」这类语义，“已提交但未确认”会误导用户以为是网络问题（#500）。
-				options.showUnknown?.(toastMessage);
+				options.showUnknown?.(turnInterrupted ? deliveryError : toastMessage);
 			} else {
 				// 拒绝时回填原始草稿（含 token）保留 chip 形态；unknown 快照仍存展开后文本（已实际投递的内容）
 				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);

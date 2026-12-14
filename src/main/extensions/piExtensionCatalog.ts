@@ -154,8 +154,8 @@ export type PiExtensionCatalogDeps = {
 	/** PiDeck 桌面设置（removedBuiltInExtensions / disabledExtensions）。 */
 	getPiDeckSettings: () => AppSettings;
 	translate: PiExtensionCatalogTranslate;
-	/** 扩展目录所在 home（WSL 下是宿主 home；目录扫描走 Linux 侧时的映射见 toHostPath）。 */
-	homeDir: () => string;
+	/** 扩展和 settings.json 所在的 pi 配置目录（WSL 下为宿主机可读的 UNC 路径）。 */
+	agentDir: () => string;
 	/** 内置扩展磁盘根：提供后可为内置扩展补齐真实路径与包级版本。 */
 	builtInRoots?: BuiltInExtensionPathRoots;
 	/** GitHub 网络实现注入：生产环境省略；测试可用本地替身验证版本查询。 */
@@ -176,7 +176,7 @@ export class PiExtensionCatalog {
 	private readonly getSettings: () => AppSettings;
 	private readonly getPiDeckSettings: () => AppSettings;
 	private readonly translate: PiExtensionCatalogTranslate;
-	private readonly getHomeDir: () => string;
+	private readonly agentDir: () => string;
 	private readonly builtInRoots: BuiltInExtensionPathRoots | undefined;
 	private readonly gitHubVersionOptions: GitHubVersionOptions | undefined;
 	private readonly readNativeState: PiExtensionCatalogDeps["readNativeState"];
@@ -209,17 +209,13 @@ export class PiExtensionCatalog {
 		this.getSettings = deps.getSettings;
 		this.getPiDeckSettings = deps.getPiDeckSettings;
 		this.translate = deps.translate;
-		this.getHomeDir = deps.homeDir;
+		this.agentDir = deps.agentDir;
 		this.builtInRoots = deps.builtInRoots;
 		this.gitHubVersionOptions = deps.gitHubVersionOptions;
 		this.readNativeState = deps.readNativeState;
 		this.toHostPath = deps.toHostPath;
 		this.removeBuiltInFile = deps.removeBuiltInFile;
 		this.saveRemovedBuiltIn = deps.saveRemovedBuiltIn;
-	}
-
-	private get homeDir(): string {
-		return this.getHomeDir();
 	}
 
 	/**
@@ -418,7 +414,7 @@ export class PiExtensionCatalog {
 	 * 以及 package.json 的 pi.extensions 声明；同一目录声明多个入口仍只显示一行。
 	 */
 	private async scanLocalExtensions(): Promise<PiExtensionSummary[]> {
-		const extensionsDir = join(this.homeDir, ".pi", "agent", "extensions");
+		const extensionsDir = join(this.agentDir(), "extensions");
 		const roots = new Map<string, string>();
 		for (const entryPath of discoverExtensionEntries(extensionsDir)) {
 			const relativePath = relative(extensionsDir, entryPath);
@@ -517,7 +513,7 @@ export class PiExtensionCatalog {
 	private npmViewVersion(packageName: string) {
 		// 复用 pi settings.json 的 npmCommand（与包资源安装同源）：裸 npm 在 GUI PATH 里找不到时
 		// （fnm/nvm XDG 布局等），用户配置的包装命令在这里同样生效（#318/#263 遗留）。
-		const configured = readConfiguredNpmCommand(join(this.homeDir, ".pi", "agent", "settings.json"));
+		const configured = readConfiguredNpmCommand(join(this.agentDir(), "settings.json"));
 		const invocation = this.locator.createInvocation(configured[0], [...configured.slice(1), "view", packageName, "version"]);
 		return new Promise<string>((resolve, reject) => {
 			execFile(
@@ -553,7 +549,7 @@ export class PiExtensionCatalog {
 	 * http(s) 地址时返回 null，版本查询整轮回退 npm view 子进程（现状行为）。
 	 */
 	private resolveNpmRegistryBase(): Promise<string | null> {
-		const configured = readConfiguredNpmCommand(join(this.homeDir, ".pi", "agent", "settings.json"));
+		const configured = readConfiguredNpmCommand(join(this.agentDir(), "settings.json"));
 		const invocation = this.locator.createInvocation(configured[0], [...configured.slice(1), "config", "get", "registry"]);
 		return new Promise<string | null>((resolve) => {
 			execFile(

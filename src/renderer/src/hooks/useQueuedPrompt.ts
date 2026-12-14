@@ -3,7 +3,7 @@ import type { MutableRefObject } from "react";
 import type { createStore } from "jotai";
 import type { AgentTab, ComposerAgentMode, ImageContent, SessionRuntimeTarget } from "../../../shared/types";
 import { currentSessionIdAtom, sessionRecordsAtom, sessionRuntimeByIdAtom } from "../atoms";
-import { acknowledgeUnknownPrompt, canChangeQueuedPromptBehavior, claimIdleHead, claimNextSteerPrompt, enqueuePrompt, promotePrompt, replaceSessionQueue, resolveClaimedPrompt, retractPrompt, updateQueuedPromptBehavior, type QueuedPromptSnapshot } from "../utils/queuedPromptQueue";
+import { acknowledgeUnknownPrompt, canChangeQueuedPromptBehavior, claimIdleHead, claimNextSteerPrompt, enqueuePrompt, promotePrompt, replaceSessionQueue, resolveClaimedPrompt, retractPrompt, updateQueuedPromptBehavior, type QueuedPromptOutcome, type QueuedPromptSnapshot } from "../utils/queuedPromptQueue";
 import { queueDrainSuppressedByIdAtom, sessionDraftByIdAtom, setSessionDraftAtom, setSessionAttachmentsAtom, setSessionComposerModeAtom } from "../atoms/composer-atoms";
 import { PromptDeliveryUnknownError, PromptDeferralError } from "../utils/promptErrors";
 import { isLiveRuntimeStatus, toSessionRuntimeTarget } from "../utils/sessionCommands";
@@ -385,7 +385,7 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 	async function dispatchClaimedPrompt(sessionId: string, queuedPrompt: QueuedPrompt, flush: QueueFlush): Promise<boolean> {
 		const ownsClaim = () => hasSession(sessionId) && flushesRef.current.get(sessionId) === flush;
 		// 删除、换代或卸载后的回包不写回也不弹错；本地取消只结束等待，同样不改行状态。
-		const settle = (outcome: { type: "accepted" } | { type: "deferred" } | { type: "failed" | "unknown"; error: string }) => {
+		const settle = (outcome: QueuedPromptOutcome) => {
 			if (!mountedRef.current || !ownsClaim()) return;
 			updateQueuedPrompts((current) => resolveClaimedPrompt(current, sessionId, queuedPrompt.id, outcome));
 		};
@@ -409,8 +409,9 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 				return false;
 			}
 			const deliveryUnknown = error instanceof PromptDeliveryUnknownError;
-			settle({ type: deliveryUnknown ? "unknown" : "failed", error: errorMessage });
-			if (ownsClaim() && canContinueFlush(sessionId, flush)) showToast(deliveryUnknown ? unknownDeliveryMessage : errorMessage, deliveryUnknown ? 6000 : 4000);
+			const turnInterrupted = deliveryUnknown && error.turnInterrupted;
+			settle({ type: deliveryUnknown ? "unknown" : "failed", error: errorMessage, turnInterrupted });
+			if (ownsClaim() && canContinueFlush(sessionId, flush)) showToast(deliveryUnknown && !turnInterrupted ? unknownDeliveryMessage : errorMessage, deliveryUnknown ? 6000 : 4000);
 			return false;
 		}
 	}

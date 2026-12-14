@@ -93,8 +93,9 @@ test("process exit waits for trailing stdout frames instead of rejecting a compl
 	cli.writeFromCli({ jsonrpc: "2.0", id: cli.methodFrames("session/prompt")[0].id, result: { stopReason: "end_turn" } });
 	cli.proc.stdout.end();
 	assert.equal((await sending).accepted, true, "Node exit precedes stdout drain, so its final response is still deliverable");
-	assert.equal(manager.readMessages(tab.id).at(-1).text.length, 300_000);
-	assert.equal(manager.readMessages(tab.id).at(-1).stopReason, "stop");
+	const assistant = manager.readMessages(tab.id).find((message) => message.role === "assistant");
+	assert.equal(assistant.text.length, 300_000);
+	assert.equal(assistant.stopReason, "stop");
 });
 
 test("standard ACP state payload merges into the canonical session atoms without leaking to another session", async (t) => {

@@ -58,6 +58,7 @@ export type SessionSendState = {
 	status: "idle" | "activating" | "sending" | "error" | "unknown";
 	requestId?: string;
 	error?: string;
+	turnInterrupted?: boolean;
 	/** Snapshot kept visible when the transport result cannot prove delivery. */
 	unknownSnapshot?: {
 		message: string;

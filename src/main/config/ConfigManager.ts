@@ -2,7 +2,6 @@ import { readFile, writeFile, mkdir, rename, rm } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { normalize, join, dirname } from "node:path";
 import { dirname as posixDirname, normalize as posixNormalize } from "node:path/posix";
-import { homedir } from "node:os";
 import type { ConfigFileDiagnostic, ConfigFileReadResult } from "../../shared/types";
 import type { McpConfigFile, McpConfigSnapshot, McpProbeResult, McpServerDefinition } from "../../shared/types/mcp";
 import { loadMcpConfigSnapshot, mcpDocsUrl, probeMcpServer, saveMcpConfigFile, validateMcpConfigFile } from "./mcpConfig";
@@ -21,14 +20,12 @@ import { getPiAiCatalogIndex, lookupPiAiCatalogProviderApi } from "../pi/piAiBui
 import type { ConfigProxyTarget } from "../sessions/sessionProxyPolicy";
 import type { WslEnvironment } from "../wsl/WslPaths";
 import { ProviderUsageQueries } from "./providerUsageQueries";
+import { resolveLocalPiAgentDir } from "./localPiAgentDir";
 
 import type { ConfigCopy, ConfigValidationResult, DshUsageLookup, PiAuthFile, PiModelsFile, PiProviderConfig, PiModelItem, PiSettings, TestRequest } from "./configModelTypes";
 
 // 结构类型与公共契约搬到 configModelTypes.ts；此处保留原路径转发，既有 import 方无需改动。
 export type { ConfigValidationResult, DshUsageLookup, PiAuthFile, PiAuthItem, PiModelItem, PiModelsFile, PiProviderConfig, PiSettings } from "./configModelTypes";
-
-/** pi 全局配置目录：~/.pi/agent/ */
-const PI_AGENT_DIR = join(homedir(), ".pi", "agent");
 
 // Provider 用量/连接探测面对的是第三方网关，首包可能慢于普通模型；放宽超时避免误判。
 const PROVIDER_TEST_TIMEOUT_MS = 45_000;
@@ -75,10 +72,11 @@ function normalizeModelCostForPi(cost: NonNullable<PiModelItem["cost"]> & { tier
 }
 
 /**
- * 管理 pi 全局配置文件（~/.pi/agent/ 下的 models.json、auth.json、settings.json、mcp.json）。
+ * 管理 pi 全局配置目录中的 models.json、auth.json、settings.json、mcp.json。
  * 按照 pi 实际文件格式解析：models.json 是嵌套 providers 结构，auth.json 是对象映射。
  */
 export class ConfigManager {
+	private readonly localConfigDir: string;
 	private configDir: string;
 
 	constructor(
@@ -92,17 +90,23 @@ export class ConfigManager {
 		 */
 		private readonly dshUsage?: DshUsageLookup,
 	) {
-		this.configDir = configDir ?? PI_AGENT_DIR;
+		this.localConfigDir = configDir ?? resolveLocalPiAgentDir();
+		this.configDir = this.localConfigDir;
 	}
 
-	/** 将配置目录切换到统一解析出的 WSL HOME；null 恢复 Windows home。 */
+	/** 将配置目录切换到统一解析出的 WSL HOME；null 恢复本机 pi 配置目录。 */
 	configureWsl(environment: WslEnvironment | null) {
-		this.configDir = environment ? join(environment.windowsHome, ".pi", "agent") : PI_AGENT_DIR;
+		this.configDir = environment ? join(environment.windowsHome, ".pi", "agent") : this.localConfigDir;
 	}
 
 	/** 当前 pi 全局配置目录（WSL 环境为 windowsHome 映射），供渲染层展示源文件实际编辑位置。 */
 	getConfigDir(): string {
 		return this.configDir;
+	}
+
+	/** 本机配置目录。启动默认项只补到本机，即使当前运行目标已切到 WSL。 */
+	getLocalConfigDir(): string {
+		return this.localConfigDir;
 	}
 
 	// ── 读取 ──────────────────────────────────────────────

@@ -654,6 +654,54 @@ test("a wsl path scanned by two distributions keeps both records and never guess
 	});
 });
 
+for (const [field, partial] of [
+	["distribution", { wslDistro: "Ubuntu" }],
+	["user", { wslUser: "other" }],
+]) {
+	test(`a confirmed Chat WSL scan preserves a conflicting partial ${field} identity across restarts`, async () => {
+		const profile = { wslDistro: "Debian", wslUser: "debian" };
+		const projectId = "builtin-chat";
+		const legacy = entry({ id: "partial-id", projectId, environment: "wsl", filePath: WSL_SESSION_PATH, locator: wslLocator(partial.wslDistro, partial.wslUser), ...partial });
+		const scanned = [{ ...summary(), id: WSL_SESSION_PATH, filePath: WSL_SESSION_PATH, name: legacy.title, wsl: true }];
+		await withCatalog([legacy], async ({ catalog, createRestarted, catalogPath }) => {
+			await catalog.load();
+			await catalog.mergeScanned(projectId, scanned, profile);
+			assert.equal(catalog.listEntries().length, 2);
+			const identifiedId = catalog.listEntries().find((record) => record.id !== legacy.id).id;
+			const snapshot = await readFile(catalogPath, "utf8");
+			const restarted = createRestarted();
+			await restarted.load();
+			assert.equal(restarted.listEntries().length, 2, "restart must not reinterpret a conflicting partial identity as the only complete profile");
+			assert.equal(restarted.get(legacy.id).id, legacy.id);
+			assert.equal(restarted.get(legacy.id).wslDistro, partial.wslDistro);
+			assert.equal(restarted.get(legacy.id).wslUser, partial.wslUser);
+			assert.equal(restarted.get(legacy.id).originKey, legacy.originKey);
+			assert.equal(restarted.get(legacy.id).locator.wslDistro, partial.wslDistro);
+			assert.equal(restarted.get(legacy.id).locator.wslUser, partial.wslUser);
+			assert.equal(restarted.get(identifiedId).wslDistro, profile.wslDistro);
+			assert.equal(restarted.get(identifiedId).wslUser, profile.wslUser);
+			await restarted.mergeScanned(projectId, scanned, profile);
+			assert.equal(restarted.listEntries().length, 2);
+			assert.equal(await readFile(catalogPath, "utf8"), snapshot);
+		});
+	});
+}
+
+for (const partial of [{ wslDistro: "Debian" }, { wslUser: "debian" }]) {
+	test(`a compatible partial WSL ${Object.keys(partial)[0]} identity still adopts the unique complete profile`, async () => {
+		const profile = { wslDistro: "Debian", wslUser: "debian" };
+		const legacy = entry({ id: "partial-id", environment: "wsl", filePath: WSL_SESSION_PATH, locator: wslLocator(partial.wslDistro, partial.wslUser), ...partial });
+		const identified = entry({ id: "identified-id", environment: "wsl", filePath: WSL_SESSION_PATH, locator: wslLocator(profile.wslDistro, profile.wslUser), ...profile });
+		await withCatalog([legacy, identified], async ({ catalog }) => {
+			await catalog.load();
+			assert.equal(catalog.listEntries().length, 1);
+			assert.equal(catalog.get(legacy.id).id, catalog.get(identified.id).id);
+			assert.equal(catalog.get(legacy.id).wslDistro, profile.wslDistro);
+			assert.equal(catalog.get(legacy.id).wslUser, profile.wslUser);
+		});
+	});
+}
+
 test("wsl identity adoption never rewrites native records that happen to share the path", async () => {
 	const nativeRecord = entry({ id: "native-record", filePath: WSL_SESSION_PATH });
 	const wslRecord = entry({ id: "wsl-record", environment: "wsl", wslDistro: "Debian", wslUser: "debian", filePath: WSL_SESSION_PATH });

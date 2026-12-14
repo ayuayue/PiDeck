@@ -1,5 +1,8 @@
 class PromptDeliveryUnknownError extends Error {
-	constructor(message: string) {
+	constructor(
+		message: string,
+		readonly turnInterrupted = false,
+	) {
 		super(message);
 		this.name = "PromptDeliveryUnknownError";
 	}
