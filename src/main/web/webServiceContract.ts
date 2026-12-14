@@ -42,8 +42,7 @@ import type { PendingUiRequestSnapshot } from "../sessions/SessionRuntimeCoordin
 import type { SessionForkResult } from "../sessions/sessionForkCommands";
 import type { AgentChannelEventSource, PiEvent } from "./WebEventStream";
 
-/** Web 端可见的 ACP 工具条目：只下发渲染选择器需要的 id/name（command/args/env 不外发）。 */
-export type WebAcpToolInfo = { id: string; name: string };
+export type WebAcpToolInfo = Pick<import("../../shared/types/acp").AcpToolConfig, "id" | "name" | "protocol">;
 
 export type WebServiceDependencies = {
 	/**

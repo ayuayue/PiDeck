@@ -33,6 +33,7 @@ import { AcpMessageSnapshotStore } from "./AcpMessageSnapshotStore";
 import type { AcpSessionArchive } from "./AcpSessionArchive";
 import { spawnAcpProcess } from "./AcpProcessHost";
 import { AcpSessionDiscovery, isAcpCwdInsideProject, type AcpDiscoveryBatchHandler } from "./AcpSessionDiscovery";
+import { LocalAcpTools } from "./LocalAcpTools";
 import { clearAcpRuntimeTimers, killAcpRuntimeProcess, shutdownAcpRuntimeProcess } from "./acpRuntimeTeardown";
 import type { AcpProxyEnvSettings } from "../sessions/sessionProxyPolicy";
 import { AcpUpdatePipeline } from "./AcpUpdatePipeline";
@@ -149,10 +150,10 @@ export class AcpAgentManager implements SessionAgentGateway {
 	private readonly configOptions: AcpConfigOptions;
 	/** runtime 生命周期：会话期接线 / 就绪握手链 / 断线重连。 */
 	private readonly lifecycle: AcpRuntimeLifecycle;
-
+	readonly localTools: LocalAcpTools;
 	private readonly sessionDiscovery: AcpSessionDiscovery;
-
 	constructor(private readonly deps: AcpManagerDeps) {
+		this.localTools = new LocalAcpTools(deps);
 		this.sessionDiscovery = new AcpSessionDiscovery({ piLocator: deps.piLocator, logger: deps.logger });
 		this.turnWatchdog = new AcpTurnWatchdog({
 			ownsRuntime: (runtime) => this.runtimes.get(runtime.tab.id) === runtime,
@@ -310,15 +311,11 @@ export class AcpAgentManager implements SessionAgentGateway {
 	}
 
 	async create(input: CreateAgentInput): Promise<AgentTab> {
-		// 开关运行时判定:关闭时拒绝 spawn(渲染层已隐藏 ACP 入口,这里是边界防御;
-		// 也覆盖「从历史恢复 ACP 会话」这类不经过后端下拉的启动路径)。
+		const toolId = input.agentPreset ?? "";
+		const tool = await this.localTools.resolve(toolId);
 		if (!this.deps.isEnabled()) throw new Error("ACP backend is disabled (settings off or stable channel)");
 		const project = this.deps.getProject(input.projectId);
 		if (!project) throw new Error(`Project not found: ${input.projectId}`);
-		// 工具选择:agentPreset 字段承载 AcpToolConfig.id(coordinator 已归一传入)。
-		const toolId = input.agentPreset ?? "";
-		const tool = this.deps.getTools().find((candidate) => candidate.id === toolId && candidate.enabled);
-		// 工具被删/禁用：会话绑定还在（acpToolId 落 catalog），给明确引导而不是裸 id 报错。
 		if (!tool) throw Object.assign(new Error(`ACP tool not found or disabled: ${toolId || "(none)"}`), { i18nKey: "acp.toolMissing", i18nParams: { tool: toolId || "(none)" } });
 		const cwd = input.acpResumeCwd ?? project.path;
 		if (input.acpResumeCwd && !isAcpCwdInsideProject(project.path, cwd)) throw new Error("Native ACP working directory is outside this project");

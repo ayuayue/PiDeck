@@ -1,4 +1,5 @@
 import type { AgentBackend } from "../../../../../shared/types";
+import { findAcpTool } from "../../../../../shared/acpToolPresets";
 import { useAtomValue } from "jotai";
 import { t } from "../../../i18n";
 import { acpToolsAtom } from "../../../atoms";
@@ -25,7 +26,7 @@ export function TurnAuthorHeader(props: { backend?: AgentBackend; acpToolId?: st
 	const backend: AgentBackend = props.backend ?? "pi";
 	const isDsh = backend === "dsh";
 	const isAcp = backend === "acp";
-	const acpTool = useAtomValue(acpToolsAtom).find((tool) => tool.id === props.acpToolId);
+	const acpTool = findAcpTool(useAtomValue(acpToolsAtom), props.acpToolId);
 	const name = isDsh ? t("sessionBackend.dsh") : isAcp ? (acpTool?.name ?? t("sessionBackend.acp")) : t("sessionBackend.pi");
 
 	return (

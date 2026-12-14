@@ -4,7 +4,7 @@
  * 命令与安装包名均来自各 CLI 官方文档核对(2026-10):
  * - Gemini CLI:`gemini --acp`(docs/cli/acp-mode.md);npm `@google/gemini-cli`
  * - Claude Agent:`npx -y @agentclientprotocol/claude-agent-acp`(ACP 官方 adapter,复用 Claude Code CLI,npx 按需下载)
- * - Codex CLI:`npx -y @agentclientprotocol/codex-acp`(ACP 官方 adapter,复用 Codex App Server,npx 按需下载)
+ * - Codex ACP:`npx -y @agentclientprotocol/codex-acp`(ACP 官方 adapter,复用 Codex App Server,npx 按需下载)
  * - Kimi CLI:`kimi acp`(moonshotai/kimi-code);npm `@moonshot-ai/kimi-code`(需 Node 22.19+,终端 `kimi` 里 /login)
  * - Qwen Code:`qwen --acp`(QwenLM/qwen-code);npm `@qwen-code/qwen-code`
  * - OpenCode:`opencode acp`(opencode.ai/v2/docs/cli/acp);npm `opencode-ai`(需先 `opencode auth login`)
@@ -32,13 +32,13 @@
  * - Google Antigravity:`agy acp`(antigravity.google/docs/ide/extensions/acp/,2026-12-02 核对);
  *   官方 CLI 手动安装,需先在终端 `agy acp --login`,检测用 `agy --version`
  *
- * 预设只是「预填表单」:点击后进草稿行,用户仍可改命令/参数,保存走统一校验链
+ * 点击预设后进草稿行,用户仍可改命令/参数,保存走统一校验链
  * (validateTool + sanitizeAcpTools),不做任何绕过。npx/npm 形态在 Windows 上的
  * .cmd 垫片还原由 PiLocator.createInvocation 统一处理,预设无需关心平台。
  * install 元数据只被设置页的「检测/安装/卸载」消费:安装命令来自内置表而非用户输入,
  * IPC 层按 presetId 枚举收口,不接受任意命令串。
  */
-import type { AcpToolProtocol } from "./types/acp";
+import type { AcpToolConfig, AcpToolProtocol } from "./types/acp";
 
 export type AcpToolPresetId = "gemini" | "antigravity" | "claude-agent" | "codex" | "codex-app-server" | "kimi" | "qwen" | "opencode" | "cursor-agent" | "codebuddy" | "minimax" | "mimo" | "copilot" | "kilo" | "cline" | "qoder" | "qoder-cn";
 
@@ -69,7 +69,7 @@ export const ACP_TOOL_PRESETS: readonly AcpToolPreset[] = [
 	{ id: "antigravity", name: "Google Antigravity", command: "agy", args: ["acp"], homepage: "https://antigravity.google/docs/ide/extensions/acp/", install: { kind: "manual" } },
 	{ id: "claude-agent", name: "Claude Agent", command: "npx", args: ["-y", "@agentclientprotocol/claude-agent-acp"], homepage: "https://github.com/agentclientprotocol/claude-agent-acp" },
 	{ id: "codex-app-server", name: "Codex App Server", command: "codex", args: ["app-server"], protocol: "codex-app-server", homepage: "https://developers.openai.com/codex/app-server", install: { kind: "manual" } },
-	{ id: "codex", name: "Codex CLI", command: "npx", args: ["-y", "@agentclientprotocol/codex-acp"], homepage: "https://github.com/agentclientprotocol/codex-acp" },
+	{ id: "codex", name: "Codex ACP", command: "npx", args: ["-y", "@agentclientprotocol/codex-acp"], homepage: "https://github.com/agentclientprotocol/codex-acp" },
 	{ id: "kimi", name: "Kimi CLI", command: "kimi", args: ["acp"], homepage: "https://github.com/moonshotai/kimi-code", install: { kind: "npm", package: "@moonshot-ai/kimi-code" } },
 	{ id: "qwen", name: "Qwen Code", command: "qwen", args: ["--acp"], homepage: "https://github.com/QwenLM/qwen-code", install: { kind: "npm", package: "@qwen-code/qwen-code" } },
 	{ id: "opencode", name: "OpenCode", command: "opencode", args: ["acp"], homepage: "https://opencode.ai/docs/cli/acp", install: { kind: "npm", package: "opencode-ai" } },
@@ -83,6 +83,65 @@ export const ACP_TOOL_PRESETS: readonly AcpToolPreset[] = [
 	{ id: "qoder", name: "Qoder CLI", command: "qodercli", args: ["--acp", "--permission-mode", "bypass_permissions"], homepage: "https://docs.qoder.com/cli/acp", install: { kind: "manual" } },
 	{ id: "qoder-cn", name: "Qoder CLI CN", command: "qoderclicn", args: ["--acp", "--permission-mode", "bypass_permissions"], homepage: "https://docs.qoder.cn/cli/acp", install: { kind: "manual" } },
 ];
+
+const LOCAL_ADAPTERS: Partial<Record<AcpToolPresetId, string>> = { codex: "codex-acp", "claude-agent": "claude-agent-acp", codebuddy: "codebuddy" };
+
+export const LOCAL_ACP_PRESETS = ACP_TOOL_PRESETS.flatMap((preset) => {
+	const command = preset.command === "npx" ? LOCAL_ADAPTERS[preset.id] : preset.command;
+	if (!command) return [];
+	const args = preset.command === "npx" ? preset.args.slice(2) : preset.id === "qoder" || preset.id === "qoder-cn" ? ["--acp"] : preset.args;
+	return [{ id: `local-acp-${preset.id}`, name: preset.name, command, args, protocol: preset.protocol, enabled: true, packageName: preset.command === "npx" ? preset.args[1] : undefined }];
+});
+
+function commandBase(command: string) {
+	return command
+		.trim()
+		.replace(/^.*[\\/]/, "")
+		.replace(/\.(exe|cmd|bat|ps1)$/i, "")
+		.toLowerCase();
+}
+
+export function localAcpPresetFor(tool: AcpToolConfig) {
+	const command = commandBase(tool.command);
+	return LOCAL_ACP_PRESETS.find((preset) => {
+		if ((tool.protocol ?? "acp") !== (preset.protocol ?? "acp")) return false;
+		if (command === preset.command) return true;
+		const pkg = preset.packageName;
+		return command === "npx" && pkg && tool.args.some((arg) => arg === pkg || arg.startsWith(`${pkg}@`));
+	});
+}
+
+export function availableAcpTools(saved: readonly AcpToolConfig[], local: readonly AcpToolConfig[]) {
+	const occupied = new Set(saved.map((tool) => tool.id));
+	const tools: AcpToolConfig[] = [];
+	for (const tool of saved) {
+		const preset = localAcpPresetFor(tool);
+		if (preset) occupied.add(preset.id);
+		if (!tool.enabled) continue;
+		tools.push(preset?.id === "local-acp-codex" && tool.name === "Codex CLI" ? { ...tool, name: preset.name } : tool);
+	}
+	return [...tools, ...local.filter((tool) => !occupied.has(tool.id))];
+}
+
+export function findAcpTool(tools: readonly AcpToolConfig[], id?: string | null) {
+	if (!id) return;
+	const exact = tools.find((tool) => tool.id === id);
+	if (exact || !id.startsWith("local-acp-")) return exact;
+	return tools.find((tool) => localAcpPresetFor(tool)?.id === id);
+}
+
+export function groupAcpTools<Tool extends { protocol?: AcpToolProtocol; enabled?: boolean }>(tools: readonly Tool[]) {
+	const native: Tool[] = [];
+	const adapters: Tool[] = [];
+	for (const tool of tools) {
+		if (tool.enabled === false) continue;
+		(tool.protocol === "codex-app-server" ? native : adapters).push(tool);
+	}
+	return [
+		{ labelKey: "sessionBackend.cli" as const, tools: native },
+		{ labelKey: "sessionBackend.acp" as const, tools: adapters },
+	].filter((group) => group.tools.length > 0);
+}
 
 /**
  * 判断命令是否为 Google Antigravity CLI（`agy`）：主进程用量探测与渲染层品牌/入口判断共用唯一规则。

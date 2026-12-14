@@ -165,6 +165,7 @@ export function registerAgentsStack(ctx: AgentsStackContext): void {
 	// quitApp 先置 ctx.getIsQuitting()，与托盘「退出」菜单同一写法，避免 closeToTray 把退出吞成隐藏到托盘。
 	registerAcpIpc({
 		settingsStore,
+		localTools: acpAgentManager.localTools,
 		// 会话级配置桥惰性取 manager:注册时(此处)尚未实例化(4786 行 opt-in 段),
 		// 与生命周期依赖同一条惰性模式。查询/下发两个出口都补模型倍率注解。
 		getSessionManager: () =>

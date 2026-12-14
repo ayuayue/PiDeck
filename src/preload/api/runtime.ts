@@ -94,6 +94,7 @@ export const runtimeApi = {
 	acp: {
 		/** ACP agent CLI 工具登记表（settings.acpTools 只读快照）。 */
 		listTools: () => ipcRenderer.invoke(ipcChannels.acpToolsList) as Promise<AcpToolConfig[]>,
+		discoverTools: () => ipcRenderer.invoke(ipcChannels.acpToolsDiscover) as Promise<AcpToolConfig[]>,
 		/** 保存整表（逐条消毒后落盘），返回服务端规范化后的表。 */
 		saveTools: (tools: AcpToolInput[]) => ipcRenderer.invoke(ipcChannels.acpToolsSave, tools) as Promise<AcpToolConfig[]>,
 		/** 单条表单校验（不落盘；渲染层即时反馈）。 */

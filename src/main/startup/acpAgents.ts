@@ -1,5 +1,6 @@
 import { app, type BrowserWindow } from "electron";
 import { ipcChannels } from "../../shared/ipc";
+import { LOCAL_ACP_PRESETS } from "../../shared/acpToolPresets";
 import { isLocalProject } from "../../shared/projectLocation";
 import { AcpAgentManager } from "../acp/AcpAgentManager";
 import { AcpSessionArchive } from "../acp/AcpSessionArchive";
@@ -66,7 +67,7 @@ export function startAcpAgents(ctx: AcpAgentsContext): void {
 			void settingsStore
 				.update((settings) => {
 					// 在待提交的工具表上追加记忆，同一窗口里的连续选择不能互相覆盖。
-					if (!(settings.acpTools ?? []).some((tool) => tool.id === toolId)) return;
+					if (!(settings.acpTools ?? []).some((tool) => tool.id === toolId) && !LOCAL_ACP_PRESETS.some((tool) => tool.id === toolId)) return;
 					const next = withAcpConfigDefault(settings.acpToolConfigDefaults ?? {}, toolId, optionId, value);
 					return next ? { acpToolConfigDefaults: next } : undefined;
 				})

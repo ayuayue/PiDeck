@@ -6,6 +6,7 @@
  */
 
 import type { AgentUiBatchQuestion, SessionModelPreference, WebSecurityState } from "../../../shared/types";
+import type { AcpToolProtocol } from "../../../shared/types/acp";
 
 export type WebProject = {
 	id: string;
@@ -101,7 +102,7 @@ export type WebAgentProfile = {
 };
 
 /** /api/state 下发的 ACP 工具条目（command/args/env 不外发）。 */
-export type WebAcpTool = { id: string; name: string };
+export type WebAcpTool = { id: string; name: string; protocol?: AcpToolProtocol };
 
 /** 上下文用量环（P2）：来自 runtime state 轮询，字段与 AgentManager 聚合同名。 */
 export type WebContextUsage = {

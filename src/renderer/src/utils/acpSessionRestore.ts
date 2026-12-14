@@ -12,6 +12,7 @@
  * 冒出历史，观感像乱跳）。
  */
 import type { AcpToolConfig } from "../../../shared/types/acp";
+import { findAcpTool } from "../../../shared/acpToolPresets";
 
 export type AcpRestoreHint = { kind: "restore"; toolName: string; activating?: boolean } | { kind: "tool-missing" };
 
@@ -23,7 +24,7 @@ export function resolveAcpRestoreHint(record: { backend?: string; acpSessionId?:
 	// 合成 starting 事件（激活窗口主进程直发，agentId 为空占位）同样算激活中。
 	if (hasAgent && runtime?.status !== "starting") return undefined;
 	if (!record.acpSessionId) return undefined;
-	const tool = record.acpToolId ? tools.find((candidate) => candidate.id === record.acpToolId) : undefined;
+	const tool = findAcpTool(tools, record.acpToolId);
 	if (!tool) return { kind: "tool-missing" };
 	return { kind: "restore", toolName: tool.name, activating: runtime?.status === "starting" };
 }

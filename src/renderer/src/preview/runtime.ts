@@ -142,6 +142,7 @@ export function createRuntimePreview(): Pick<PiDesktopApi, "logs" | "rpcLogs" | 
 			// 预览模式：无 ACP 工具数据，返回空表/恒过校验保持 PiDesktopApi 形状完整；
 			// 生命周期接口返回固定缺省值（无安装检测、无事件流）
 			listTools: async () => [],
+			discoverTools: async () => [],
 			saveTools: async () => [],
 			validateTool: async () => ({ ok: true as const }),
 			detectTool: async () => ({ presetId: ACP_TOOL_PRESETS[0]?.id ?? "gemini", state: "unknown" as const }),

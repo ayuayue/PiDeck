@@ -83,14 +83,12 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 				if (typeof agentId !== "string") return;
 				handler(agentId, channel, payload);
 			}) ?? (() => {}),
-		// ACP 工具清单（只给 id/name，command/args/env 不外发）：Web 端后端选择器的 ACP 入口。
-		// 未开启 ACP 或没有启用的工具时返回空数组，Web 端就不展示 ACP 选项。
 		// EasyTier 托管配置下载：手机端「导入配置」用；未配置时返回空串（路由 404）
 		getEasyTierConfigToml: () => getRemoteAccessManager()?.buildEasyTierConfigToml() ?? "",
 		listAcpTools: () => {
 			const settings = settingsStore.get();
 			if (settings.acpEnabled !== true) return [];
-			return (settings.acpTools ?? []).filter((tool) => tool.enabled).map((tool) => ({ id: tool.id, name: tool.name }));
+			return (getAcpAgentManager()?.localTools.available() ?? settings.acpTools ?? []).filter((tool) => tool.enabled).map(({ id, name, protocol }) => ({ id, name, protocol }));
 		},
 		// 宿主版本号：/api/state 的 version 投影，Web 端侧栏底栏展示。
 		getAppVersion: () => app.getVersion(),

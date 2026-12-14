@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai";
 import { Copy, ImageIcon, PanelRight, Terminal as TerminalIcon } from "lucide-react";
 import type { AgentBackend, SessionChannel, SessionSource, SessionSummary } from "../../../../shared/types";
 import type { AcpToolConfig } from "../../../../shared/types/acp";
+import { findAcpTool } from "../../../../shared/acpToolPresets";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { acpToolsAtom } from "../../atoms/acp-atoms";
@@ -246,7 +247,7 @@ export function SessionBackendMark(props: { backend?: AgentBackend; className?: 
  */
 export function AcpBackendMark(props: { acpToolId?: string | null; className?: string }) {
 	const tools = useAtomValue(acpToolsAtom);
-	const tool = props.acpToolId ? tools.find((item) => item.id === props.acpToolId) : undefined;
+	const tool = findAcpTool(tools, props.acpToolId);
 	return <AcpToolLogo tool={tool} className={props.className} />;
 }
 

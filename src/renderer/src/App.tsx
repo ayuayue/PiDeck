@@ -2,6 +2,7 @@ import { Button } from "./components/ui-shadcn/button";
 import { WorkbenchFileTabs } from "./components/workspace/WorkbenchFileTabs";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
+import { useAcpToolDiscovery } from "./hooks/useAcpToolDiscovery";
 import { toggleThemeMode } from "./themeAppearance";
 import { DURATION_SLOW_MS, EASE_OUT_QUINT_CSS } from "./lib/motionTokens";
 import { configureNoticeDefaults, showNotice, type NoticeKind } from "./utils/notice";
@@ -139,8 +140,6 @@ import {
 	setSessionDraftAtom,
 	cacheSessionMessagesAtom,
 	upsertSessionAtom,
-	acpToolsAtom,
-	acpEnabledAtom,
 	sessionRuntimeByIdAtom,
 } from "./atoms";
 import { isSameSessionPath } from "./agentListDisplay";
@@ -386,28 +385,7 @@ export function App() {
 			})
 			.catch(() => undefined);
 	}, [showToast]);
-	// ACP 工具表（settings.acpTools 快照）：挂载时拉一次供新建会话菜单/设置页共享；
-	// 后续变更由设置页保存后整表回写 acpToolsAtom，不做事件订阅（改动频率极低）。
-	// 同一次拉取顺带同步 acpEnabled 快照：菜单组仅在开关开启时渲染（主进程在 create 边界同规则门控）。
-	// 开关的后续变更由设置页开关直接回写 acpEnabledAtom，无需重启应用。
-	useEffect(() => {
-		let cancelled = false;
-		void api.acp
-			.listTools()
-			.then((tools) => {
-				if (!cancelled) store.set(acpToolsAtom, tools);
-			})
-			.catch(() => undefined);
-		void api.settings
-			.get()
-			.then((settings) => {
-				if (!cancelled) store.set(acpEnabledAtom, settings.acpEnabled === true);
-			})
-			.catch(() => undefined);
-		return () => {
-			cancelled = true;
-		};
-	}, [store]);
+	useAcpToolDiscovery();
 	// 历史命令：按 agent 隔离，agent 关闭即清除（不持久化）
 	const promptHistoryRef = useRef<Record<string, string[]>>({});
 

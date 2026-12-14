@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import type { AgentBackend, ChatMessage, ComposerAgentMode, FileTreeNode, ImageContent, PiCommand, ResolvedLaunchDefaults, SessionRuntimeTarget, SessionSummary } from "../../../shared/types";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../../shared/imageGenParams";
 import { resolveBusySendDelivery } from "../../../shared/busySendDelivery";
+import { findAcpTool } from "../../../shared/acpToolPresets";
 import { isRemoteProject } from "../../../shared/projectLocation";
 import { classifyCompactError, compactOwnerReason, compactRoutedCommand, type CompactNoticeKind } from "../../../shared/compactFeedback";
 import { isRendererVirtualSessionId } from "../../../shared/rendererVirtualSessionId";
@@ -1579,14 +1580,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 					isGuideBootstrapSession && guideBackendOverride === "acp"
 					? { toolId: guideAcpToolOverride, onChange: backendLocked ? undefined : changeAcpTool }
 					: undefined,
-		// ACP 会话的 composer 占位符展示工具名（「发送给 Codex CLI…」）：激活后取 runtime 的
-		// modelName（即工具名），草稿期用 record.acpToolId 在已登记工具表里查；非 ACP 为空。
-		acpToolName:
-			record?.backend === "acp" && record.acpToolId
-				? (store.get(acpToolsAtom).find((candidate) => candidate.id === record.acpToolId)?.name ?? runtime?.state?.modelName)
-				: isGuideBootstrapSession && guideBackendOverride === "acp" && guideAcpToolOverride
-					? store.get(acpToolsAtom).find((candidate) => candidate.id === guideAcpToolOverride)?.name
-					: undefined,
+		acpToolName: record?.backend === "acp" && record.acpToolId ? (findAcpTool(store.get(acpToolsAtom), record.acpToolId)?.name ?? runtime?.state?.modelName) : isGuideBootstrapSession && guideBackendOverride === "acp" && guideAcpToolOverride ? findAcpTool(store.get(acpToolsAtom), guideAcpToolOverride)?.name : undefined,
 		/** DSH 部署默认模型（settings.yaml agent-default-model）；仅 dsh 后端时展示，
 		 *  离开 dsh 时清空（否则残留值会随 defaultModel 泄漏到 pi 会话底栏）。 */
 		dshDefaultModel: isDshBackend && dshDefault ? { provider: dshDefault.provider, modelId: dshDefault.model, modelName: dshDefault.model } : undefined,

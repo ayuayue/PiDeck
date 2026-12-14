@@ -1,4 +1,5 @@
 import { useAtomValue } from "jotai";
+import { groupAcpTools } from "../../../../shared/acpToolPresets";
 import { Check, ChevronDown, ChevronRight, CircleStop, CircleX, Copy, FileDown, FileText, Fingerprint, Folder, Globe, Link2, ListChecks, MessagesSquare, Pencil, PanelLeft, PanelRight, Pin, PinOff, ListRestart, Play, Plus, RefreshCcw, RotateCw, Star, StarOff, Target, X } from "lucide-react";
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { sessionRecordByIdAtomFamily, sessionRuntimeBySessionIdAtomFamily, sessionRecordsAtom, projectInventoryByIdAtom, projectByIdAtomFamily, acpEnabledAtom, acpToolsAtom } from "../../atoms";
@@ -15,7 +16,7 @@ import { canRunSessionAction, type SessionReloadMode, type SessionRunAction, typ
 import { sessionDisplayName } from "../../utils/sessionDisplayName";
 import { Button } from "../ui-shadcn/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../ui-shadcn/context-menu";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui-shadcn/popover";
 import { Tooltip, TooltipContent, TooltipTrigger, useHoverOnlyTooltip } from "../ui-shadcn/tooltip";
 import { cn } from "../../lib/utils";
@@ -1401,8 +1402,6 @@ function SessionTab(props: {
 function NewSessionMenu(props: { targets: readonly NewSessionTarget[]; onSelect: (projectId: string) => void; onNewAcpSession?: (projectId: string, toolId: string) => void }) {
 	const chatTargets = props.targets.filter((target) => target.isChat);
 	const projectTargets = props.targets.filter((target) => !target.isChat);
-	// ACP 入口是 opt-in：仅开关开启且登记了工具时出现；工具→项目二级选择，
-	// 只列真实项目（chat 区不是文件项目，作为 ACP 工作目录无意义）。
 	const acpEnabled = useAtomValue(acpEnabledAtom);
 	const acpTools = useAtomValue(acpToolsAtom);
 	const acpVisible = Boolean(props.onNewAcpSession) && acpEnabled && acpTools.length > 0 && projectTargets.length > 0;
@@ -1448,11 +1447,11 @@ function NewSessionMenu(props: { targets: readonly NewSessionTarget[]; onSelect:
 						</span>
 					</DropdownMenuItem>
 				))}
-				{acpVisible ? (
-					<>
+				{(acpVisible ? groupAcpTools(acpTools) : []).map(({ labelKey, tools }) => (
+					<DropdownMenuGroup key={labelKey}>
 						<DropdownMenuSeparator />
-						<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t("app.newAcpSession")}</DropdownMenuLabel>
-						{acpTools.map((tool) => (
+						<DropdownMenuLabel className="text-xs font-normal text-muted-foreground">{t(labelKey)}</DropdownMenuLabel>
+						{tools.map((tool) => (
 							<DropdownMenuSub key={tool.id}>
 								<DropdownMenuSubTrigger className="gap-2">
 									<AcpToolLogo tool={tool} className="size-3.5 shrink-0" />
@@ -1470,8 +1469,8 @@ function NewSessionMenu(props: { targets: readonly NewSessionTarget[]; onSelect:
 								</DropdownMenuSubContent>
 							</DropdownMenuSub>
 						))}
-					</>
-				) : null}
+					</DropdownMenuGroup>
+				))}
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

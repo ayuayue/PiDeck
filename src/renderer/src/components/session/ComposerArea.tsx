@@ -29,7 +29,7 @@ import { VoiceTranscriptionControls } from "./VoiceTranscriptionControls";
 import { SessionReplyActions } from "./SessionReplyActions";
 import { SessionContextMeter } from "./SessionContextMeter";
 import { flattenAcpConfigOptions, resolveAcpConfigSelect } from "./acpConfigSelect";
-import { supportsAcpToolUsage } from "../../../../shared/acpToolPresets";
+import { findAcpTool, supportsAcpToolUsage } from "../../../../shared/acpToolPresets";
 import { isComposerFeatureHidden, type HideableComposerFeatureId } from "../../../../shared/composerFeatures";
 
 /** 无规则时的稳定空数组（避免每渲染新引用让下游 memo 失效）。 */
@@ -147,7 +147,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 	const acpTools = useAtomValue(acpToolsAtom);
 	const acpUsageToolId = useMemo(() => {
 		if (composer.backend !== "acp" || !composer.acpTool?.toolId) return undefined;
-		const tool = acpTools.find((candidate) => candidate.id === composer.acpTool?.toolId);
+		const tool = findAcpTool(acpTools, composer.acpTool.toolId);
 		return supportsAcpToolUsage(tool) ? tool?.id : undefined;
 	}, [acpTools, composer.acpTool?.toolId, composer.backend]);
 	const usageBackend = composer.backend === "acp" ? "acp" : composer.backend === "dsh" ? "dsh" : "pi";

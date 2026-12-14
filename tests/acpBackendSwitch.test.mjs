@@ -1,7 +1,6 @@
 /**
- * ACP 输入框后端切换契约（源码正则，空白容忍）：
- * 1. picker 单入口 + 二级工具选择：ComposerBackendPicker 只加一个 acp SelectItem
- *    （不平铺工具列表），工具选择走独立的 AcpToolControl（仅 acp 后端渲染）；
+ * ACP 输入框后端切换契约：
+ * 1. 原生 CLI 和 ACP 适配器按协议分组，直接选择所需工具；
  * 2. 主进程甩文件引用：切到 acp 与 imagegen 同款 filePath/piSessionId 清空——
  *    ACP 会话由 agent CLI 自持（session/new 在远端），残留 pi 文件引用会让历史
  *    加载 ENOENT；
@@ -12,21 +11,107 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { Fragment } from "react";
 import { sessionIpcSource } from "./helpers/sessionIpcSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const read = (path) => readFileSync(path, "utf8");
 
-test("picker 选项组:Agent CLI 组内直接列工具,选中即切后端+工具", () => {
-	const source = read("src/renderer/src/components/session/ComposerComponents.tsx");
-	// 单层下拉 + SelectGroup:组标题下直接列工具项(value 携带工具 id),无两页式跳转
-	assert.match(source, /<SelectGroup>/, "Agent CLI 必须用选项组呈现");
-	assert.match(source, /<SelectLabel className="text-xs text-muted-foreground">\{t\("sessionBackend.acp"\)\}<\/SelectLabel>/, "组标题用 sessionBackend.acp");
-	assert.match(source, /value=\{`acp:\$\{tool\.id\}`\}/, "工具项 value 携带 acp: 前缀 id");
-	// 选中工具项 → onChangeBackend("acp", toolId);受控 value 映射让组内高亮当前工具
-	assert.match(source, /props\.onChangeBackend\("acp", next\.slice\("acp:"\.length\)\)/, "选工具必须带 toolId 走后端切换链");
-	assert.match(source, /props\.backend === "acp" && props\.acpToolId \? `acp:\$\{props\.acpToolId\}` : props\.backend/, "受控 value 必须映射到组内工具项(回显高亮)");
-	// 门控:开关开启且工具非空,或当前后端已是 acp
-	assert.match(source, /acpEnabled && acpTools\.length > 0\) \|\| props\.backend === "acp"/, "acp 入口按 opt-in 门控且保留当前后端");
+function elements(node) {
+	if (Array.isArray(node)) return node.flatMap(elements);
+	return node?.props ? [node, ...elements(node.props.children)] : [];
+}
+
+test("原生 CLI 与 ACP 按协议分组，保留组内顺序，禁用工具和空组不显示", () => {
+	const { groupAcpTools } = loadTsCommonJs("src/shared/acpToolPresets.ts");
+	const adapter = { id: "adapter", name: "Codex CLI" };
+	const native = { id: "native", name: "Local", protocol: "codex-app-server" };
+	const custom = { id: "custom", protocol: "acp", enabled: true };
+	const disabled = { ...native, id: "disabled", enabled: false };
+	const groups = groupAcpTools([adapter, native, disabled, custom]);
+	assert.deepEqual(Array.from(groups.find((group) => group.labelKey === "sessionBackend.acp").tools), [adapter, custom]);
+	assert.deepEqual(Array.from(groups.find((group) => group.labelKey === "sessionBackend.cli").tools), [native]);
+	assert.equal(groupAcpTools([disabled, adapter]).length, 1);
+	assert.equal(groupAcpTools([disabled]).length, 0);
+});
+
+test("Web 选择器展示协议对应的说明，点击原生 CLI 仍传递外部工具 id", () => {
+	const { WebBackendSelector } = loadTsCommonJs("src/renderer/src/web/WebBackendSelector.tsx", {
+		stubs: {
+			react: { Fragment, useState: () => [true, () => {}] },
+			"lucide-react": { Check: "check", ChevronsUpDown: "chevrons" },
+			"@/components/session/SessionSourceBadge": { AcpToolLogo: "logo" },
+			"@/components/ui-shadcn/button": { Button: "trigger" },
+			"@/i18n": { t: (key) => key },
+			"@/lib/utils": { cn: () => "" },
+			"./WebBottomSheet": { WebBottomSheet: "sheet" },
+		},
+	});
+	const acpTools = [
+		{ id: "native", name: "Native", protocol: "codex-app-server" },
+		{ id: "adapter", name: "Codex CLI" },
+	];
+	const calls = [];
+	const tree = WebBackendSelector({ backend: "acp", acpToolId: "adapter", acpTools, locked: false, onChange: (...args) => calls.push(args) });
+	const nodes = elements(tree);
+	for (const [id, label, description] of [
+		["native", "sessionBackend.cli", "web.backendCliToolDesc"],
+		["adapter", "sessionBackend.acp", "web.backendAcpToolDesc"],
+	]) {
+		assert.ok(nodes.some((node) => node.type === "p" && node.props.children === label));
+		const item = nodes.find((node) => node.type === "button" && node.key === id);
+		assert.ok(elements(item).some((node) => node.props.children === description));
+		assert.equal(item.props["aria-pressed"], id === "adapter");
+		item.props.onClick();
+	}
+	assert.deepEqual(calls, [["acp", "native"]]);
+});
+
+test("picker 选中即切后端和工具，回显当前工具", () => {
+	const atoms = {
+		acpEnabledAtom: false,
+		acpToolsAtom: [
+			{ id: "native", name: "Native", protocol: "codex-app-server" },
+			{ id: "adapter", name: "Codex CLI" },
+		],
+	};
+	const { ComposerBackendPicker } = loadTsCommonJs("src/renderer/src/components/session/ComposerComponents.tsx", {
+		stubs: {
+			jotai: { useAtomValue: (value) => value },
+			"../../atoms": atoms,
+			"../../i18n": { t: (key) => key },
+			"../ui-shadcn/select": { Select: "select", SelectTrigger: "trigger", SelectContent: "content", SelectGroup: "group", SelectLabel: "label", SelectItem: "item" },
+			"./SessionSourceBadge": { AcpToolLogo: "logo", PiLogo: "pi", DshLogo: "dsh" },
+			"../../hooks/useComposerModeAvailability": {},
+			"../../hooks/useProviderUsage": {},
+			"../../hooks/useBackendModelCatalog": {},
+			"../../utils/notice": {},
+			"./PromptEnhanceControls": {},
+			"./ModelThinkingChip": {},
+			"../app/AppParts": {},
+			"./ComposerImageGenOptions": {},
+			"./ComposerVideoGenOptions": {},
+			"../app/ProviderUsageInline": {},
+			"../ui-shadcn/command-picker": {},
+			"./sessionPickerOptions": {},
+			"./composer/ComposerModeChip": {},
+			"./AcpConfigControls": {},
+			"./ModelPriceTagBadge": {},
+		},
+	});
+	const calls = [];
+	const render = (backend) => ComposerBackendPicker({ backend, acpToolId: "adapter", onChangeBackend: (...args) => calls.push(args) });
+	const groups = (tree) => elements(tree).filter((node) => node.type === "group");
+	assert.equal(groups(render("pi")).length, 0);
+	const current = render("acp");
+	assert.equal(current.props.value, "acp:adapter");
+	assert.equal(groups(current).length, 2);
+	atoms.acpEnabledAtom = true;
+	const picker = render("pi");
+	const items = groups(picker).map((group) => [elements(group).find((node) => node.type === "label").props.children, elements(group).find((node) => node.type === "item").props.value]);
+	assert.deepEqual(Object.fromEntries(items), { "sessionBackend.cli": "acp:native", "sessionBackend.acp": "acp:adapter" });
+	picker.props.onValueChange("acp:native");
+	assert.deepEqual(calls, [["acp", "native"]]);
 });
 
 test("acp 后端隐藏 pi 模型/思考 chip(两套模型语义不混用)", () => {

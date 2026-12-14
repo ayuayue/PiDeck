@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from "react";
 import { AnimatePresence } from "motion/react";
 import { useAtomValue } from "jotai";
+import { findAcpTool, groupAcpTools } from "../../../../shared/acpToolPresets";
 import { dshModuleHiddenAtom, imageGenModuleHiddenAtom, videoGenModuleHiddenAtom, acpEnabledAtom, acpToolsAtom, sessionIsRemoteAtomFamily, sessionRemoteExtensionsAtomFamily } from "../../atoms";
 import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, CornerDownLeft, Eye, EyeOff, FileText, GitBranch, ImageIcon, ImagePlus, LayoutGrid, ListChecks, Loader2, Paperclip, RefreshCw, Sparkles, Star, Target, X, Zap } from "lucide-react";
 import { t, type TranslationKey } from "../../i18n";
@@ -180,31 +181,26 @@ export function ExtensionWidgetCard(props: {
  */
 function AcpToolMark(props: { acpToolId?: string; className: string }) {
 	const acpTools = useAtomValue(acpToolsAtom);
-	return <AcpToolLogo tool={acpTools.find((tool) => tool.id === props.acpToolId)} className={props.className} />;
+	return <AcpToolLogo tool={findAcpTool(acpTools, props.acpToolId)} className={props.className} />;
 }
 
 export function ComposerBackendPicker(props: { backend: AgentBackend; acpToolId?: string; disabled?: boolean; onChangeBackend: (backend: AgentBackend, acpToolId?: string) => void }) {
 	const dshHidden = useAtomValue(dshModuleHiddenAtom);
 	const imageGenHidden = useAtomValue(imageGenModuleHiddenAtom);
 	const videoGenHidden = useAtomValue(videoGenModuleHiddenAtom);
-	// ACP 是 opt-in：开关开启且登记了工具才列入口；已是 acp 会话时始终保留
-	//（同 dsh/imagegen 的「+当前后端」规则，避免切走后回不来）。
 	const acpEnabled = useAtomValue(acpEnabledAtom);
 	const acpTools = useAtomValue(acpToolsAtom);
 	const showAcp = (acpEnabled && acpTools.length > 0) || props.backend === "acp";
 	// 当前工具名：ACP 只显示图标，名称靠 title/aria-label 保留（用户反馈「看不出是 OpenCode
 	// 还是 Codex」）——logo 区分品牌，悬停/读屏再给具体名称。
-	const currentTool = props.backend === "acp" ? acpTools.find((tool) => tool.id === props.acpToolId) : undefined;
+	const currentTool = props.backend === "acp" ? findAcpTool(acpTools, props.acpToolId) : undefined;
 	const triggerLabel = currentTool?.name ?? t("sessionBackend.acp");
 	const displayLabel = props.backend === "acp" ? triggerLabel : props.backend === "dsh" ? t("sessionBackend.dsh") : props.backend === "imagegen" ? t("sessionBackend.imagegen") : props.backend === "videogen" ? t("sessionBackend.videogen") : t("sessionSource.pi");
 	const showDsh = !dshHidden || props.backend === "dsh";
 	const showImageGen = !imageGenHidden || props.backend === "imagegen";
 	const showVideoGen = !videoGenHidden || props.backend === "videogen";
-	// 单层下拉 + 选项组：Agent CLI 组下直接列工具项（value 携带工具 id），
-	// 选中即切换后端+工具，radix 正常关弹层——不做两页式跳转（radix 选中项
-	// 会强制关弹层，受控拦截在异步 setState 下时序不稳，实测点选后弹层闪退）。
 	// 受控 value：acp 会话映射到「acp:<toolId>」才能在组内高亮当前工具。
-	const value = props.backend === "acp" && props.acpToolId ? `acp:${props.acpToolId}` : props.backend;
+	const value = props.backend === "acp" && props.acpToolId ? `acp:${currentTool?.id ?? props.acpToolId}` : props.backend;
 	return (
 		<Select
 			value={value}
@@ -266,17 +262,17 @@ export function ComposerBackendPicker(props: { backend: AgentBackend; acpToolId?
 						{t("sessionBackend.imagegen")}
 					</SelectItem>
 				) : null}
-				{showAcp ? (
-					<SelectGroup>
-						<SelectLabel className="text-xs text-muted-foreground">{t("sessionBackend.acp")}</SelectLabel>
-						{acpTools.map((tool) => (
+				{(showAcp ? groupAcpTools(acpTools) : []).map(({ labelKey, tools }) => (
+					<SelectGroup key={labelKey}>
+						<SelectLabel className="text-xs text-muted-foreground">{t(labelKey)}</SelectLabel>
+						{tools.map((tool) => (
 							<SelectItem key={tool.id} value={`acp:${tool.id}`}>
 								<AcpToolLogo tool={tool} className="size-3.5 shrink-0" />
 								<span className="truncate">{tool.name}</span>
 							</SelectItem>
 						))}
 					</SelectGroup>
-				) : null}
+				))}
 			</SelectContent>
 		</Select>
 	);
@@ -553,7 +549,7 @@ export function ComposerBottomBar(props: {
 	// hook 必须无条件调用：写成 `props.backend === "acp" ? useAtomValue(...) : undefined` 会让
 	// 「切到 ACP 后端」这次渲染比上一次多一个 hook，直接抛 React #310（渲染的 hook 数多于上次）。
 	const acpTools = useAtomValue(acpToolsAtom);
-	const lockedAcpTool = props.backend === "acp" ? acpTools.find((tool) => tool.id === props.acpTool?.toolId) : undefined;
+	const lockedAcpTool = props.backend === "acp" ? findAcpTool(acpTools, props.acpTool?.toolId) : undefined;
 	const backendLockCopy = backendLockCopyKeys(props.backendFixedToPi === true);
 	const modelPendingTitle = props.modelPending
 		? t("app.modelPendingTitle", {
