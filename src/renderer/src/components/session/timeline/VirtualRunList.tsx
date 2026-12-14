@@ -390,11 +390,14 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	);
 
 	const virtualizer = useVirtualizer({
+		// 文件窗口可在两端换页。使用稳定消息键维护视口，不让流式追加抢走阅读位置。
+		anchorTo: "end",
+		followOnAppend: false,
 		// solid 期虚拟器不应工作：否则它按 scrollTop 变化 flushSync 重渲染整表（#401 终审 P2）。
 		count: solid || !virtualize ? 0 : virtualEntries.length,
 		getScrollElement: () => scrollRef.current,
 		scrollToFn: (offset, options, instance) => {
-			if (!props.following && !pinnedIndexesRef.current.length) elementScroll(offset, options, instance);
+			if (!props.following && (!pinnedIndexesRef.current.length || options.adjustments !== undefined)) elementScroll(offset, options, instance);
 		},
 		estimateSize,
 		getItemKey,

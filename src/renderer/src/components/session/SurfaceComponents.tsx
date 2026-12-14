@@ -1311,6 +1311,8 @@ export { MultiSelectModal };
  * 滚轮落在刻度上会转发给时间线（导轨是滚动视口的兄弟节点，不转发就滚不动）。
  */
 type ConversationOutlineProps = {
+	older?: boolean;
+	newer?: boolean;
 	className?: string;
 	directoryKey?: string;
 	isReadingRowFrozen?: () => boolean;
@@ -1324,6 +1326,8 @@ function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, ne
 	return (
 		previous.isReadingRowFrozen === next.isReadingRowFrozen &&
 		previous.directoryKey === next.directoryKey &&
+		previous.older === next.older &&
+		previous.newer === next.newer &&
 		previous.className === next.className &&
 		previous.timelineRef === next.timelineRef &&
 		previous.onTimelineWheel === next.onTimelineWheel &&
@@ -1479,11 +1483,11 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 			)}
 		</div>
 	);
-	if (!props.directoryKey || !windowStart) return outline;
+	if (!props.directoryKey) return outline;
 	return (
 		<>
 			{outline}
-			<TurnScrollbar key={props.directoryKey} items={props.items} activeId={railActiveId} label={t("outline.title")} onJump={props.onJump} onWheel={props.onTimelineWheel} />
+			<TurnScrollbar key={props.directoryKey} timelineRef={props.timelineRef} count={props.items.length} label={t("outline.title")} older={props.older} newer={props.newer} onScrollBy={props.onTimelineWheel} />
 		</>
 	);
 }

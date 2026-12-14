@@ -52,9 +52,9 @@ export const HISTORY_BACKFILL_TURN_PAGE_SIZE = 200;
  *    32 轮  命中 12/15  平均  28ms  平均 1202KB
  *    16 轮  命中 12/15  平均  17ms  平均  506KB
  * 命中率与轮数无关（miss 的 3 个都是 position 0：首条活动条目不可显示），所以轮数只影响载荷。
- * 取 32：载荷降到 1/5.6，仍留够往上翻的余量，再小就频繁触底加载。
+ * 拖动停顿时先读三轮，沿用滚动补页预算，避免大页解析阻塞下一次移动。
  */
-export const JUMP_PAGE_TURN_SIZE = 32;
+export const JUMP_PAGE_TURN_SIZE = 3;
 
 /**
  * 一次翻页最多把 DOM 窗口开大多少轮。

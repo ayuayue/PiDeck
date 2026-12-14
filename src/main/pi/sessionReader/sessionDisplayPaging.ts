@@ -259,7 +259,8 @@ export class SessionDisplayPaging {
 		if (options?.includeBeforeEntry && targetPosition !== undefined && targetPosition < total) {
 			const entries = index.activeMessageEntries;
 			const turns = turnIndex(entries);
-			const limit = Math.min(turns.at(turns.rankBefore(targetPosition + 1) + 1), targetPosition + this.host.maxPageWindowEntries);
+			// 定位时为短回答预留下一轮，避免每次换页都在视口下半部留下空洞。仍受轮数、条目、字节三重预算限制。
+			const limit = Math.min(turns.at(turns.rankBefore(targetPosition + 1) + Math.min(2, boundedTurnCount)), targetPosition + this.host.maxPageWindowEntries);
 			// 先给目标留位置，再补前文。超长回复的剩余部分通过后向游标继续读。
 			let end = targetPosition + 1;
 			let bytes = entries[targetPosition].byteLength;

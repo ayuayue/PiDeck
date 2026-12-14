@@ -815,8 +815,11 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				setPendingJump(undefined);
 				pendingJumpRef.current = undefined;
 				setJumpAnchorMessageId(null);
-				browsePinRef.current = null;
-				browsePinFrozenRef.current = false;
+				// 数据已到达而 DOM 还没提交时，连续输入不得清掉换页锚点。
+				if (!loadMoreAnchorRef.current) {
+					browsePinRef.current = null;
+					browsePinFrozenRef.current = false;
+				}
 				sendScrollRef.current.cancel();
 				settleScrollCancelRef.current?.();
 				settleScrollCancelRef.current = undefined;
@@ -828,7 +831,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			}
 			if (intent !== "up") {
 				const timeline = timelineRef.current;
-				if (timeline && hasNewerPages && !loadMoreError && (intent === "relock" || isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight))) loadNewerMessages();
+				if (timeline && hasNewerPages && !loadMoreError && (intent === "relock" || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight <= Math.min(240, timeline.clientHeight / 3))) loadNewerMessages();
 				return;
 			}
 
@@ -1096,7 +1099,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		expandWindow,
 		windowExpandableRef,
 		isSurfaceLoading,
-		navBlockingVirtualization: restorePhase !== "complete",
+		navBlockingVirtualization: Boolean(diskPage) || restorePhase !== "complete",
 		// 虚拟列表必须保留正在阅读的行，即使它已落到预渲染区域之外。
 		readPinnedMessageId: () => browsePinRef.current?.messageId ?? null,
 		isReadingRowFrozen,

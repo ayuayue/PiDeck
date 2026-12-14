@@ -81,7 +81,7 @@ export type SessionTimelineController = {
 	 * SessionView 用它在历史会话加载期仍挂底部 composer，避免 1 面板 Group 吃到 2 值布局缓存。
 	 */
 	isSurfaceLoading: boolean;
-	/** 仅初次恢复视口时阻止虚拟化；多选导出自行管理渲染策略。 */
+	/** 有界磁盘页与初次恢复使用真实行高；长实时列表仍启用虚拟化。 */
 	navBlockingVirtualization: boolean;
 	/** 当前钉住行的 messageId（浏览态）；无钉行时为 null。读 ref，不触发渲染。 */
 	readPinnedMessageId: () => string | null;

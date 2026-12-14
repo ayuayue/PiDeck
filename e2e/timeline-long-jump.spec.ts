@@ -1,3 +1,4 @@
+import { checkLocalSlider } from "./timeline-inputs";
 import type { Page } from "@playwright/test";
 import { test, expect } from "./mock-pi-fixture";
 import { makeSeedProject } from "./open-session";
@@ -59,6 +60,8 @@ for (const turns of [150, 700])
 				.first()
 				.click();
 			await expect(window.locator(".message-timeline")).toContainText("answer-" + turns, { timeout: 20_000 });
+			// 等完整目录接管刻度，首屏只含最近几轮，首个刻度尚未变成展开入口。
+			await expect(window.locator(".turn-scrollbar")).toHaveAttribute("data-count", String(turns));
 			for (const turn of [100, 20, turns, 100]) {
 				// 点击首个刻度打开完整大纲，数字查询定位精确序号。
 				await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
@@ -90,30 +93,12 @@ for (const turns of [150, 700])
 			const activePanel = window.locator(".session-outline-panel");
 			await expect(activePanel.locator("button.bg-accent-soft").filter({ hasText: "checkpoint-100:" })).toHaveCount(1);
 			await activePanel.press("Escape");
+			await expect(activePanel).toBeHidden();
 			const afterSwitch = await geometry(window, 100);
 			expect(Math.abs((afterSwitch.offset ?? Infinity) - (beforeSwitch.offset ?? 0))).toBeLessThanOrEqual(28);
-
-			// 滑块按完整目录取值。窗口裁剪会改变 scrollTop，验收以屏幕上的目标消息为准。
-			const bar = window.locator(".turn-scrollbar");
-			await expect(bar).toHaveAttribute("max", String(turns));
-			for (const ratio of [0.5, 0, 1]) {
-				const track = await bar.boundingBox();
-				if (!track) throw new Error("Missing turn scrollbar");
-				const x = track.x + track.width / 2;
-				await window.mouse.move(x, track.y + track.height * 0.3);
-				await window.mouse.down();
-				await window.mouse.move(x, track.y + track.height * ratio, { steps: 6 });
-				const target = Number(await bar.inputValue());
-				await window.mouse.up();
-				if (ratio === 0) expect(target).toBe(1);
-				else if (ratio === 1) expect(target).toBe(turns);
-				else expect(Math.abs(target / turns - ratio)).toBeLessThan(0.02);
-				await expect
-					.poll(async () => {
-						const moved = await geometry(window, target);
-						return moved.offset !== null && moved.offset < moved.viewport && moved.offset + moved.height > 0;
-					})
-					.toBe(true);
-			}
+			const bar = window.locator(".turn-scrollbar"),
+				timeline = window.locator(".message-timeline");
+			await checkLocalSlider(window);
+			await expect(bar).toHaveAttribute("data-count", String(turns));
 		});
 	});

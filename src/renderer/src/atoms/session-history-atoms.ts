@@ -54,7 +54,7 @@ export const prependSessionMessagePageAtom = atom(
 		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
 		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
 		const merged = [...incoming.messages, ...current.messages];
-		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older");
+		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older", undefined, false, remotePage ? Infinity : undefined);
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;

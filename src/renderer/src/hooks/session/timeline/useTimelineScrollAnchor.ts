@@ -395,6 +395,11 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 						const current = timelineRef.current;
 						if (restoreRequest !== bottomRestoreRequestRef.current || !current || ownerKeyRef.current !== requestOwnerKey || !autoScrollRef.current) return;
 						const atBottom = isTimelineAtBottom(current.scrollTop, current.scrollHeight, current.clientHeight);
+						// 滚轮重锁容差是 16px；首次恢复不能把尚未显示的最后几像素算作到底。
+						if (atBottom && current.scrollHeight - current.scrollTop - current.clientHeight > 2) {
+							markProgrammaticScroll();
+							current.scrollTo({ top: current.scrollHeight, behavior: "instant" });
+						}
 						if (atBottom) {
 							stableFrames += 1;
 							if (stableFrames >= BOTTOM_RESTORE_STABLE_FRAMES) return;

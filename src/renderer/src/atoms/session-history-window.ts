@@ -21,15 +21,26 @@ export function messagePayloadBytes(message: ChatMessage): number {
 	return value;
 }
 /** 取页锚点必须能在会话文件中定位。压缩摘要是插入正文之间的展示卡片。 */
-export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false): { messages: ChatMessage[]; page: Cursor } {
+export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18): { messages: ChatMessage[]; page: Cursor } {
 	const divisor = reserveOverlap ? 2 : 1;
+	// 短消息同样有渲染成本：以完整提问轮为界，滚动页最多占半窗，给原文留重叠。
 	let start = 0,
 		end = messages.length;
-	let bytes = messages.reduce((sum, message) => sum + messagePayloadBytes(message), 0);
+	let bytes = 0;
 	const target = targetEntryId ? messages.findIndex((message) => entryIdOf(message) === targetEntryId) : -1;
 	// 单条消息已经占去半个窗口时，允许同行的短消息用完剩余空间。
 	const edge = messages[direction === "older" ? start : end - 1];
 	const byteLimit = reserveOverlap && edge && messagePayloadBytes(edge) <= HISTORY_WINDOW_BYTE_BUDGET / 2 ? HISTORY_WINDOW_BYTE_BUDGET / 2 : HISTORY_WINDOW_BYTE_BUDGET;
+	const turns: number[] = [];
+	for (let i = 0; i < messages.length; i++) if (messages[i].role === "user") turns.push(i);
+	const budget = Math.ceil(turnLimit / divisor);
+	if (turns.length > budget) {
+		const targetTurn = target < 0 ? -1 : turns.findLastIndex((i) => i <= target);
+		const first = direction === "older" ? 0 : Math.min(turns.length - budget, target < 0 ? turns.length : Math.max(0, targetTurn));
+		start = first === 0 ? 0 : turns[first];
+		end = turns[first + budget] ?? messages.length;
+	}
+	for (let i = start; i < end; i++) bytes += messagePayloadBytes(messages[i]);
 	while (end - start > 1 && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT / divisor || bytes > byteLimit)) {
 		if (direction === "older" || start === target) bytes -= messagePayloadBytes(messages[--end]);
 		else bytes -= messagePayloadBytes(messages[start++]);

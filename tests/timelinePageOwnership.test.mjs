@@ -12,7 +12,7 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4 } 
 	const generation = { current: 0 };
 	const page = { nextBefore: 40, nextBeforeEntryId: "older", nextAfterEntryId: "newer", messages: [] };
 	const { useTimelineHistoryPaging } = loadTsCommonJs("src/renderer/src/hooks/session/timeline/useTimelineHistoryPaging.ts", {
-		stubs: { react: { useMemo: (fn) => fn(), useState: (x) => [x, (value) => updates.push(value)], useEffect: (fn) => fn(), useCallback: (fn) => fn, useRef: (current) => ({ current }) } },
+		stubs: { "react-dom": { flushSync: (fn) => fn() }, react: { useMemo: (fn) => fn(), useState: (x) => [x, (value) => updates.push(value)], useEffect: (fn) => fn(), useCallback: (fn) => fn, useRef: (current) => ({ current }) } },
 		globals: { window: { setTimeout: (fn) => timers.push(fn), clearTimeout: () => {} } },
 	});
 	let seq = 0;
@@ -115,4 +115,17 @@ test("压缩摘要落在窗口边缘时使用相邻正文定位，普通缺失�
 	assert.equal(boundHistoryWindow([card, ...messages], {}, "older").page.nextAfterEntryId, "510");
 	assert.equal(boundHistoryWindow([...messages, card], {}, "newer").page.nextBeforeEntryId, "1");
 	assert.throws(() => boundHistoryWindow([{}, ...messages], {}, "older"), /IDENTITY_MISSING/);
+});
+
+test("双向滑窗只保留 18 轮，跨页游标连续且定位不丢目标", () => {
+	const { boundHistoryWindow } = loadTsCommonJs("src/renderer/src/atoms/session-history-window.ts");
+	const messages = Array.from({ length: 1400 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", meta: { entryId: String(i) } }));
+	const older = boundHistoryWindow(messages, {}, "older");
+	const newer = boundHistoryWindow(messages, {}, "newer");
+	assert.equal(older.messages.length, 36);
+	assert.equal(older.page.nextAfterEntryId, "35");
+	assert.equal(newer.messages.length, 36);
+	assert.equal(newer.page.nextBeforeEntryId, "1364");
+	assert.equal(boundHistoryWindow(messages, {}, "older", undefined, true).messages.length, 18);
+	for (const id of ["0", "99", "700", "1399"]) assert.ok(boundHistoryWindow(messages, {}, "newer", id).messages.includes(messages[Number(id)]));
 });

@@ -34,7 +34,7 @@ function DialogOverlay({ className, ...props }: React.ComponentProps<typeof Dial
 				// stagger 开启时对直接子元素做轻量级联入场（见 dialog-stagger 样式）。
 				// 遮罩统一走 --overlay-backdrop token（亮/暗各一档）+ 2px 背景模糊，
 				// 与旧轨 modal-backdrop / prompts-editor-backdrop 同配方，避免同应用遮罩浓淡不一
-				"fixed inset-0 z-(--z-dialog) bg-[var(--overlay-backdrop)] backdrop-blur-[2px] duration-base data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
+				"fixed inset-0 z-(--z-dialog) bg-[var(--overlay-backdrop)] backdrop-blur-[2px] duration-base data-[state=closed]:pointer-events-none! data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:animate-in data-[state=open]:fade-in-0",
 				className,
 			)}
 			{...props}

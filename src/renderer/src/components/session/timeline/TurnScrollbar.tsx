@@ -1,57 +1,177 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createOutlineItemIndex } from "./outlineRailActive";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 import "./turnScrollbar.css";
 
-/** 原生滚动范围只包含内存窗口。用完整目录定位，拖动期间只预览，松手才读盘。 */
-export function TurnScrollbar({ items, activeId, label, onJump, onWheel }: { items: readonly { id: string }[]; activeId?: string; label: string; onJump: (id: string) => void; onWheel?: (delta: number) => void }) {
-	const input = useRef<HTMLInputElement>(null);
-	const positions = useMemo(() => createOutlineItemIndex(items), [items]);
-	const [drag, setDrag] = useState<number>();
-	const index = activeId ? positions.get(activeId) : undefined;
-	const [last, setLast] = useState(index ?? items.length - 1);
+type Props = { timelineRef?: RefObject<HTMLElement | null>; count: number; label: string; older?: boolean; newer?: boolean; onScrollBy?: (delta: number) => void };
+
+// 目录负责远跳。按真实可滚距离定位；极长窗口分段，保留抓取精度。
+export function TurnScrollbar(props: Props) {
+	const track = useRef<HTMLInputElement>(null);
+	const current = useRef(props);
+	const sync = useRef<() => void>(() => {});
 	useLayoutEffect(() => {
-		if (index !== undefined) setLast(index);
-	}, [index]);
+		current.current = props;
+		sync.current();
+	});
 	useLayoutEffect(() => {
-		const node = input.current;
-		if (!node || !onWheel) return;
-		const forward = (event: WheelEvent) => {
-			event.preventDefault();
-			onWheel(event.deltaY);
+		const viewport = props.timelineRef?.current,
+			slider = track.current;
+		if (!viewport || !slider) return;
+		const el = viewport,
+			node = slider;
+		const doc = el.ownerDocument,
+			win = doc.defaultView!;
+		let frame = 0,
+			held = false,
+			last = 0,
+			remainder = 0,
+			speed = 0,
+			stamp = 0,
+			scale = 1;
+		let middle: number | undefined;
+		let origin = 0,
+			extent = 0;
+		const move = (dy: number) => {
+			if (dy) current.current.onScrollBy?.(dy);
 		};
-		node.addEventListener("wheel", forward, { passive: false });
-		return () => node.removeEventListener("wheel", forward);
-	}, [onWheel]);
-	const current = Math.min(items.length - 1, drag ?? index ?? last);
-	const jump = (rank: number) => {
-		const item = items[rank];
-		if (item) onJump(item.id);
-	};
-	return (
-		<input
-			ref={input}
-			type="range"
-			className="turn-scrollbar"
-			aria-label={label}
-			aria-orientation="vertical"
-			aria-valuetext={[current + 1, items.length].join(" / ")}
-			min={1}
-			max={items.length}
-			value={current + 1}
-			onPointerDown={(event) => {
-				event.currentTarget.setPointerCapture(event.pointerId);
-				setDrag(current);
-			}}
-			onChange={(event) => {
-				const rank = event.currentTarget.valueAsNumber - 1;
-				if (drag === undefined) jump(rank);
-				else setDrag(rank);
-			}}
-			onPointerUp={(event) => {
-				setDrag(undefined);
-				jump(event.currentTarget.valueAsNumber - 1);
-			}}
-			onPointerCancel={() => setDrag(undefined)}
-		/>
-	);
+		const update = () => {
+			if (held) return;
+			const h = el.clientHeight;
+			if (!h) return;
+			const { older, newer } = current.current;
+			const max = Math.max(0, el.scrollHeight - h);
+			const top = Math.min(max, Math.max(0, el.scrollTop));
+			// 有后续页时留出跨页行程；没有时，两个端点严格对应正文首尾。
+			const low = older ? -h * 0.45 : 0,
+				high = max + (newer ? h * 0.45 : 0);
+			const span = Math.min(high - low, 7 * h);
+			node.style.visibility = span ? "visible" : "hidden";
+			if (!span) return;
+			// 只在超长单页快到行程边界时平移局部坐标，避免每次滚动都重置为中点。
+			if (extent !== span || top < origin || top > origin + span) origin = top - span / 2;
+			origin = Math.max(low, Math.min(high - span, origin));
+			extent = span;
+			scale = span / 10000;
+			node.value = String((top - origin) / scale);
+			last = node.valueAsNumber;
+		};
+		sync.current = update;
+		function step(now: number) {
+			frame = 0;
+			if (!speed) return;
+			move(speed * Math.min(32, now - stamp));
+			stamp = now;
+			if (speed) frame = requestAnimationFrame(step);
+		}
+		function drive(v: number) {
+			speed = v;
+			if (!v) {
+				cancelAnimationFrame(frame);
+				frame = 0;
+			} else if (!frame) {
+				stamp = performance.now();
+				frame = requestAnimationFrame(step);
+			}
+		}
+		function stop() {
+			held = false;
+			middle = undefined;
+			drive(0);
+			delete node.dataset.moving;
+			el.classList.remove("timeline-pan");
+			update();
+		}
+		function start(e: PointerEvent) {
+			if (e.button !== 0) return;
+			stop();
+			held = true;
+			last = node.valueAsNumber;
+			remainder = 0;
+			node.dataset.moving = "drag";
+		}
+		function input() {
+			const next = node.valueAsNumber;
+			// 保留 Chromium 按设备像素取整的余量；跨页时不携带撞到边界的位移。
+			const top = el.scrollTop;
+			const delta = (next - last) * scale + remainder;
+			move(delta);
+			const error = delta - (el.scrollTop - top);
+			remainder = Math.abs(error) < 1 ? error : 0;
+			last = next;
+			if (!held) {
+				update();
+				return;
+			}
+			const edge = next === 0 ? -1 : next === 10000 ? 1 : 0;
+			drive((edge * el.clientHeight) / 500);
+		}
+		function down(e: MouseEvent) {
+			if (middle !== undefined) {
+				stop();
+				e.preventDefault();
+				return;
+			}
+			if (e.button !== 1 || !(e.target instanceof Element) || !el.contains(e.target) || e.target.closest("a,button,textarea,input,select,[contenteditable=true]")) return;
+			e.preventDefault();
+			stop();
+			middle = e.clientY;
+			el.classList.add("timeline-pan");
+			node.dataset.moving = "middle";
+		}
+		function pan(e: MouseEvent) {
+			if (middle === undefined) return;
+			const dy = e.clientY - middle;
+			drive(Math.sign(dy) * Math.min(el.clientHeight / 400, Math.max(0, Math.abs(dy) - 6) / 85));
+		}
+		function up(e: MouseEvent) {
+			if (held || (middle !== undefined && e.button === 1 && Math.abs(e.clientY - middle) > 6)) stop();
+		}
+		function wheel(e: WheelEvent) {
+			if (middle !== undefined || held) stop();
+			if (e.target === node) {
+				e.preventDefault();
+				move(e.deltaY);
+			}
+		}
+		function key(e: KeyboardEvent) {
+			if (middle !== undefined) stop();
+			if (e.target !== node) return;
+			const h = el.clientHeight;
+			const steps: Record<string, number> = { ArrowDown: 48, ArrowUp: -48, PageDown: h * 0.85, PageUp: -h * 0.85, Home: -3 * h, End: 3 * h };
+			if (e.key in steps) {
+				e.preventDefault();
+				move(steps[e.key]);
+			}
+		}
+		const events = new AbortController(),
+			signal = events.signal;
+		node.addEventListener("pointerdown", start, { signal });
+		node.addEventListener("input", input, { signal });
+		node.addEventListener("pointercancel", stop, { signal });
+		node.addEventListener(
+			"lostpointercapture",
+			() => {
+				if (held) stop();
+			},
+			{ signal },
+		);
+		doc.addEventListener("mousedown", down, { signal, capture: true });
+		doc.addEventListener("mousemove", pan, { signal });
+		doc.addEventListener("mouseup", up, { signal, capture: true });
+		doc.addEventListener("keydown", key, { signal });
+		node.addEventListener("wheel", wheel, { signal, passive: false });
+		el.addEventListener("wheel", wheel, { signal, passive: true });
+		win.addEventListener("blur", stop, { signal });
+		el.addEventListener("scroll", update, { signal, passive: true });
+		const resize = new ResizeObserver(update);
+		resize.observe(el);
+		if (el.firstElementChild) resize.observe(el.firstElementChild);
+		update();
+		return () => {
+			events.abort();
+			resize.disconnect();
+			stop();
+			sync.current = () => {};
+		};
+	}, [props.timelineRef]);
+	return <input ref={track} type="range" className="turn-scrollbar" min={0} max={10000} defaultValue={5000} aria-label={props.label} aria-orientation="vertical" data-count={props.count} />;
 }

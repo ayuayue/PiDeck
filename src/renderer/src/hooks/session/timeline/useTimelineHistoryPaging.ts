@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
 import { readSessionFirstScreenPage } from "../../../components/session/sessionSubagentTranscript";
 import { resolveEarlierHistoryCursor, resolveHistoryPageSize, resolvePageWindowGrowth } from "../../../components/session/timeline/historyPagePolicy";
@@ -254,7 +255,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 						return;
 					}
 					if (source === "scroll") captureBrowsePin(true);
-					const applied = diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, expectedRevision, page }) : prependHistoryPage({ sessionId, before, expectedRevision, page });
+					// 锚点快照和窗口替换必须在同一帧完成，避免下一次拖动先移动旧页又被旧锚点拉回。
+					const applied = flushSync(() => (diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, expectedRevision, page }) : prependHistoryPage({ sessionId, before, expectedRevision, page })));
 					if (!applied) {
 						loadMoreAnchorRef.current = undefined;
 						const revisionMoved = ports.getRevision(sessionId) !== expectedRevision;
@@ -301,7 +303,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		const { generation } = request;
 		const expectedRevision = cachedEntry?.revision ?? 0;
 
-		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("button"), { afterEntryId: newerEntryId })
+		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("scroll"), { afterEntryId: newerEntryId })
 			.then((page) => {
 				if (!request.current()) return;
 				if (sessionHistoryUnavailableState(page) || page.nextAfterEntryId === newerEntryId) {
@@ -314,7 +316,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					captureBrowsePin(true);
 					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
 				}
-				if (!appendMessagePage({ sessionId, afterEntryId: newerEntryId, expectedRevision, page })) {
+				if (!flushSync(() => appendMessagePage({ sessionId, afterEntryId: newerEntryId, expectedRevision, page }))) {
 					loadMoreAnchorRef.current = previousAnchor;
 					setLoadMoreError(t("timeline.loadMoreRetryable"));
 				}

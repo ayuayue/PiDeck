@@ -109,7 +109,17 @@ export function SessionSurfaceStage(props: {
 	}, [liveOverlayVisible, liveOverlayLabel]);
 	return (
 		<div className="relative h-full min-h-0">
-			<ConversationOutline isReadingRowFrozen={sessionTimeline.isReadingRowFrozen} directoryKey={directory.length ? sessionId : undefined} className="session-outline-pane" timelineRef={sessionTimeline.timelineRef} onTimelineWheel={sessionTimeline.scrollTimelineBy} items={railItems} onJump={pendingRailJump} />
+			<ConversationOutline
+				older={sessionTimeline.hasMoreMessages}
+				newer={sessionTimeline.hasNewerMessages}
+				isReadingRowFrozen={sessionTimeline.isReadingRowFrozen}
+				directoryKey={directory.length ? sessionId : undefined}
+				className="session-outline-pane"
+				timelineRef={sessionTimeline.timelineRef}
+				onTimelineWheel={sessionTimeline.scrollTimelineBy}
+				items={railItems}
+				onJump={pendingRailJump}
+			/>
 			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} />
 
 			{sessionTimeline.showScrollToBottom && (

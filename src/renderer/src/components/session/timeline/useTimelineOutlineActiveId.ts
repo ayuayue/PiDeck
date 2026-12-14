@@ -54,6 +54,7 @@ export function measureOutlineItemPositions(timeline: HTMLElement, ids: Readonly
  * frames use cached content offsets and a binary search.
  */
 export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | null> | undefined, items: readonly TimelineOutlineItem[], isReadingRowFrozen?: () => boolean): readonly [string | undefined, Dispatch<SetStateAction<string | undefined>>] {
+	const selected = useRef<string | undefined>(undefined);
 	const frozenRef = useRef(isReadingRowFrozen);
 	frozenRef.current = isReadingRowFrozen;
 	const [activeId, setActiveId] = useState<string | undefined>(undefined);
@@ -73,7 +74,8 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 
 	const setTrackedActiveId = useCallback<Dispatch<SetStateAction<string | undefined>>>(
 		(next) => {
-			updateActiveId(typeof next === "function" ? next(activeIdRef.current) : next);
+			selected.current = typeof next === "function" ? next(activeIdRef.current) : next;
+			updateActiveId(selected.current);
 		},
 		[updateActiveId],
 	);
@@ -98,6 +100,15 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		}
 		if (!timeline) return;
 		// 读盘时正文行和滚动条必须共享同一位置，不能先发布尚未补偿的旧坐标。
+		if (selected.current && ids.has(selected.current)) {
+			const row = timeline.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(selected.current) + '"]');
+			if (row) {
+				const r = row.getBoundingClientRect(),
+					v = timeline.getBoundingClientRect();
+				if (r.bottom > v.top && r.top < v.bottom) return;
+			}
+		}
+		selected.current = undefined;
 		if (frozenRef.current?.() && activeIdRef.current) return;
 
 		updateActiveId(resolveActiveOutlineItemId(positionsRef.current, timeline.scrollTop + OUTLINE_VIEWPORT_ANCHOR_OFFSET));
@@ -147,6 +158,11 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		};
 
 		const handleScroll = () => scheduleSync();
+		const release = () => {
+			selected.current = undefined;
+		};
+		const intent = ["wheel", "pointerdown", "keydown"] as const;
+		for (const event of intent) timeline.addEventListener(event, release, { passive: true });
 		timeline.addEventListener("scroll", handleScroll, { passive: true });
 		const viewportResizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => scheduleSync(true));
 		viewportResizeObserver?.observe(timeline);
@@ -169,6 +185,7 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		scheduleSync(true);
 
 		return () => {
+			for (const event of intent) timeline.removeEventListener(event, release);
 			timeline.removeEventListener("scroll", handleScroll);
 			viewportResizeObserver?.disconnect();
 			contentResizeObserver?.disconnect();

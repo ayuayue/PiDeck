@@ -1,5 +1,11 @@
 # 时间线手动验收清单（历史翻页 / 刻度跳转 / 加载更多）
 
+## 长会话原生滚动条
+
+在隔离项目中载入长会话副本。滑块按当前正文实测高度移动，超长窗口最多七屏行程，短拖松手不应弹回中点，拖至端点按住继续滚动；远跳用目录。中键按下后上下移动，松开停；单击中键进入自动滚动，再点击或按 Esc 停。滚轮、中键、拖动均须上下跨页，不换摘要，不漏轮、倒退或白屏。680 像素视口短拖 10 像素应移动 1～100 像素。运行 timeline-bounded、timeline-real-drag 和 timeline-long-jump 三套界面用例。
+
+构建后将本地会话文件路径放入环境变量 `PIDECK_DRAG_FILE`，运行 `npx playwright test e2e/timeline-real-drag.spec.ts --workers=1 --trace=off`。可将 `PIDECK_DRAG_VIDEO` 设为本地录像目录。录像、截图和会话副本只保存在本机，不提交。
+
 > **Status: Current（2026-11-02；每次打包前的真机验收清单，见 release-process.md）**
 
 自动化只覆盖主进程的分页契约（`tests/sessionTimelineRealScaleRegression.test.mjs`：游标严格递减、
