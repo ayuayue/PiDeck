@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="pideck-ci-functional" content="1" />
+    <title>PiDeck iOS functional CI</title>
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; padding: 24px 18px 48px; background: #0b0f14; color: #e6edf3; font: 13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; }
+      h1 { font-size: 17px; margin: 0 0 4px; }
+      .sub { color: #8b98a5; margin-bottom: 14px; }
+      .phase { display: inline-block; padding: 3px 8px; border-radius: 5px; background: #1f6feb33; border: 1px solid #1f6feb88; margin-bottom: 12px; }
+      ol { list-style: none; padding: 0; margin: 0; }
+      li { padding: 5px 0; border-bottom: 1px solid #ffffff12; }
+      .ok { color: #3fb950; }
+      .bad { color: #f85149; }
+      .detail { display: block; color: #8b98a5; font-size: 11px; word-break: break-word; }
+      #verdict { margin-top: 16px; font-size: 15px; font-weight: 600; }
+      #boundary { margin-top: 18px; color: #8b98a5; font-size: 11px; }
+      .spin { color: #d29922; }
+    </style>
+  </head>
+  <body>
+    <h1>PiDeck mobile — iOS functional CI</h1>
+    <div class="sub" id="env">starting…</div>
+    <div class="phase" id="phase">phase: —</div>
+    <ol id="checks"></ol>
+    <div id="verdict" class="spin">running…</div>
+    <div id="boundary">Real WKWebView + real Capacitor Keychain plugin. Desktop is a runner-local fixture; pairing/revoke/origin-gate are the real production modules. No model calls, no public network.</div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
