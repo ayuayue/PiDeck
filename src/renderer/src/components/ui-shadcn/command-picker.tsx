@@ -161,6 +161,7 @@ export function CommandPickerPanel(props: {
 							</Button>
 							<Button
 								variant="ghost"
+								size="icon-xs"
 								className="text-muted-foreground hover:text-foreground"
 								aria-label={t("app.modelCollapseAllProviders")}
 								title={t("app.modelCollapseAllProviders")}

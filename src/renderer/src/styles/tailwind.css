@@ -488,8 +488,10 @@
     background-repeat: no-repeat;
   }
   .thinking-intensity-slider [data-slot="slider-thumb"] {
-    border: 2px solid #ffffff;
-    background-color: #ffffff;
+    /* 白填充 + accent 描边：off 档（未填充段）时白 thumb 浮在白弹层上原本只剩阴影几乎看不见；
+       描边用 accent，浅色（#18181b）与暗色（#fafafa）都读得出来。 */
+    border: 2px solid var(--color-accent);
+    background-color: var(--color-bg-panel);
     box-shadow: 0 1px 4px rgba(9, 9, 11, 0.28);
   }
 }
