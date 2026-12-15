@@ -5,6 +5,7 @@
 
 import StarterKit from "@tiptap/starter-kit";
 import { MentionChip } from "./mentionChip";
+import { SmoothTyping } from "./smoothTyping";
 
 export function createComposerExtensions() {
 	return [
@@ -25,5 +26,6 @@ export function createComposerExtensions() {
 			// 保留 document / paragraph / hardBreak / history
 		}),
 		MentionChip,
+		SmoothTyping,
 	];
 }

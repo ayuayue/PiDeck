@@ -1519,6 +1519,74 @@
 .composer .tiptap-composer-host.is-composing .composer-ghost {
   display: none;
 }
+/* ============ 打字机手感（composer/tiptap/smoothTyping.ts） ============
+   平滑光标：JS 在 EditorContent 容器里画 .composer-smooth-caret，按 coordsAtPos 平移；
+   接管期间 view.dom 带 data-smooth-caret="on"，原生 caret 透明。输入法合成 / 有选区 /
+   失焦 / 减弱动效时 JS 交还原生 caret。选择器不挂 .composer 前缀：插件在哪都会画光标，
+   隐藏原生 caret 的规则必须同样处处生效，否则出现双光标。 */
+.tiptap-composer-surface {
+  position: relative;
+}
+.ProseMirror[data-smooth-caret="on"] {
+  caret-color: transparent;
+}
+.composer-smooth-caret {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-text-primary);
+  pointer-events: none;
+  visibility: hidden;
+  will-change: transform;
+  transition:
+    transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1),
+    height 110ms ease;
+  animation: composer-caret-blink 1.1s ease-in-out infinite;
+}
+.composer-smooth-caret[data-visible="true"] {
+  visibility: visible;
+}
+/* 移动中常亮，停下 520ms 后重新开始闪（类摘掉时动画从头播）。 */
+.composer-smooth-caret.is-moving {
+  animation: none;
+}
+@keyframes composer-caret-blink {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  55%,
+  90% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+/* 新字墨迹淡入：时长须与 SMOOTH_TYPING_FADE_MS（180ms）一致，结束后装饰被摘掉。 */
+.composer-ink-fresh {
+  animation: composer-ink-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes composer-ink-in {
+  from {
+    opacity: 0.1;
+    filter: blur(1.5px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-smooth-caret,
+  .composer-ink-fresh {
+    animation: none;
+    transition: none;
+  }
+}
 /* ============ 行内引用 chip（输入框 + 消息气泡通用） ============
    2026-09 定稿外观：无边框、4px 圆角、13px/500、gap 2px、baseline 对齐，
    且底色与文字、图标同源（类型色浅底 + 同色文字），
