@@ -100,11 +100,14 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		seen.add(key);
 		return true;
 	});
-	const nextPage = boundHistoryWindow(freshMessages, input.page, "older", undefined, base.length > 0);
+	const nextPage = boundHistoryWindow(freshMessages, input.page, "older", undefined, base.length > 0, Infinity);
 	const bounded = boundHistoryWindow(
 		[...base, ...nextPage.messages],
 		{ total: input.page.total, nextBefore: history?.nextBefore ?? current.page?.nextBefore ?? null, nextBeforeEntryId: history?.nextBeforeEntryId ?? current.page?.nextBeforeEntryId ?? undefined, nextAfterEntryId: nextPage.page.nextAfterEntryId, indexVersion: input.page.indexVersion ?? version },
 		"newer",
+		undefined,
+		false,
+		Infinity,
 	);
 	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
 	const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
@@ -330,13 +333,16 @@ export const prependSessionHistoryPageAtom = atom(
 		const baseMessages = stalePrefix || input.replace ? [] : (current.history?.messages ?? []);
 		const baseKeys = new Set(baseMessages.map(messageEntryKey));
 		const freshMessages = pageMessages.filter((message) => !baseKeys.has(messageEntryKey(message)));
-		const incoming = boundHistoryWindow(freshMessages, input.page, "newer", input.targetEntryId, baseMessages.length > 0);
+		// 续读更早历史必须保留请求页的起点；仅定位替换从目标行向后取窗。
+		const incoming = boundHistoryWindow(freshMessages, input.page, input.replace ? "newer" : "older", input.targetEntryId, baseMessages.length > 0, input.replace ? 18 : Infinity);
 		const merged = [...incoming.messages, ...baseMessages];
 		const window = boundHistoryWindow(
 			merged,
 			{ total: input.page.total, nextBefore: incoming.page.nextBefore, nextBeforeEntryId: incoming.page.nextBeforeEntryId, nextAfterEntryId: input.replace ? incoming.page.nextAfterEntryId : current.history?.nextAfterEntryId, indexVersion: input.page.indexVersion ?? current.history?.version },
 			input.replace ? "newer" : "older",
 			input.replace ? input.targetEntryId : undefined,
+			false,
+			input.replace ? 18 : Infinity,
 		);
 		const bounded = { messages: window.messages, nextBefore: window.page.nextBefore, nextBeforeEntryId: window.page.nextBeforeEntryId, nextAfterEntryId: window.page.nextAfterEntryId, version: window.page.indexVersion };
 		releaseSessionOutlineProjection(input.sessionId);

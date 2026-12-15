@@ -315,7 +315,13 @@ async function loadModelsFromLocalConfig(configSource?: ModelListConfigSource): 
 	return (await loadModelsFromLocalConfigDetailed(configSource)).models;
 }
 
-/** 执行 pi CLI 命令并返回 stdout（WSL/customPath 解析与进程环境同 execPiListModels）。 */
+/** 执行 pi CLI 命令并返回 stdout（WSL/customPath 解析与进程环境同 execPiListModels）。
+ *
+ * 只用于一次性非交互命令（--list-models / update --models）：启动后立刻关闭子进程 stdin。
+ * execFile 默认替子进程开着不会关闭的输入管道；部分子命令/pi 版本在 stdin 不是 TTY 时
+ * 会把它当管道输入读到 EOF，于是命令干完活仍挂着，只能耗到下面 20s 的 timeout 才被杀，
+ * 表现为模型列表刷新超时、目录刷新失败。这是防御性处理，并非所有版本都必需 EOF；
+ * 交互式流程不走这里。与 PiModelProber.runProbeOnce 同一处理。 */
 async function runPiCliCommand(piLocator: PiLocator, settingsStore: SettingsStore, args: readonly string[]): Promise<string> {
 	const settings = settingsStore.get();
 	const command = piLocator.resolveCommand(settings.customPiPath);
@@ -323,7 +329,7 @@ async function runPiCliCommand(piLocator: PiLocator, settingsStore: SettingsStor
 	return new Promise((resolve, reject) => {
 		void import("node:child_process")
 			.then(({ execFile }) => {
-				execFile(
+				const child = execFile(
 					invocation.command,
 					invocation.args,
 					{
@@ -343,6 +349,8 @@ async function runPiCliCommand(piLocator: PiLocator, settingsStore: SettingsStor
 						}
 					},
 				);
+				// end() 只关管道不发命令；子进程已退出也不会抛（实测），故不需要额外的 error 监听。
+				child?.stdin?.end();
 			})
 			.catch(reject);
 	});

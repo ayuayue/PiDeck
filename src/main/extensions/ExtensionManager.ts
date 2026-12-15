@@ -536,7 +536,7 @@ export class ExtensionManager {
 		if (options.offline !== false) env.PI_OFFLINE = "1";
 		else delete env.PI_OFFLINE;
 		return new Promise<string>((resolve, reject) => {
-			execFile(
+			const child = execFile(
 				invocation.command,
 				invocation.args,
 				{
@@ -565,6 +565,11 @@ export class ExtensionManager {
 					resolve(args[0] === "update" && stderr.trim() ? `${stdout}\n${stderr}` : stdout);
 				},
 			);
+			// list/remove/install/update 都是一次性非交互命令：启动后立刻关闭 stdin 管道。
+			// execFile 默认替子进程开着不会关闭的输入管道；部分子命令/pi 版本在 stdin 不是
+			// TTY 时会读它直到 EOF，命令干完活仍挂着，只能耗到 timeout。这是防御性处理，
+			// 并非所有版本都必需 EOF；需要交互输入的流程没有走这里。
+			child?.stdin?.end();
 		});
 	}
 }

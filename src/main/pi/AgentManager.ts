@@ -1696,7 +1696,7 @@ export class AgentManager {
 		const summaryCards = leadingSummaryCards(all, windowStart);
 		const windowStartFilePos = this.computeWindowStartFilePos(agentId, all, windowStart);
 		return {
-			messages: stripToolResultForDelivery([...summaryCards, ...all.slice(windowStart)]),
+			messages: stripToolResultForDelivery([...summaryCards, ...all.slice(windowStart)], fileVersion),
 			totalLength: all.length,
 			...(windowStart > 0 ? { windowStart } : {}),
 			...(fileVersion ? { fileVersion } : {}),
@@ -3749,18 +3749,18 @@ export class AgentManager {
 		}
 
 		if (typed.type === "agent_settled") {
-			// agent_settled 是 Pi 的最终稳定点。
-			// 通知 stream gate：abort 对应的 settled 已到。
-			// 若 settled 前已有 agent_start（用户立刻重发），此处才真正解封；
-			// 若还没有新 start，则保持封印，防止 settled 后残留 delta 复活旧气泡。
+			// 若停止后已重发，旧 settled 只解封新回合，不能将它置空闲或触发历史重载。
 			// abort 的 settled（或 abort 后重发时迟到的旧 settled）不算成功完成：
 			// pi 1.1+ 的 aborted 标记也覆盖扩展发起的取消；旧版或迟到事件仍由本地状态兜底。
 			// recentlyAborted 被 agent_start 清除，但 settled 兜底定时器保留到 settled，
 			// 任一取消信号命中都不得触发「已完成」提醒。
 			const isAbortSettled = typed.aborted === true || this.recentlyAborted.has(agentId) || this.abortGate.hasSettledFallback(agentId);
-			this.noteAgentAbortSettled(agentId);
+			if (this.noteAgentAbortSettled(agentId)) return;
 			this.recentlyAborted.delete(agentId);
 			if (runtime && runtime.tab.status !== "error" && runtime.tab.status !== "closed") {
+				// 超过 RPC 行上限的 agent_end 会被丢弃；轻量的 settled 仍是可靠的回合终点。
+				this.setAgentTurnActive(agentId, false);
+				this.messagePerf.discardInFlight(agentId);
 				this.clearActivity(agentId);
 				// agent_settled 是 Pi 的最终稳定点：没有自动重试、自动压缩、压缩 retry
 				// 或 queued follow-up 会继续执行，此时才允许恢复 idle 并通知用户完成。
@@ -4489,7 +4489,7 @@ export class AgentManager {
 
 	/** abort 后的 agent_settled：结束 waiting，必要时解封 pending start。 */
 	private noteAgentAbortSettled(agentId: string) {
-		this.abortGate.noteAbortSettled(agentId);
+		return this.abortGate.noteAbortSettled(agentId);
 	}
 
 	/** abort settled 兜底（pi 漏发 settled 时超时解封并触发升级检查）。 */

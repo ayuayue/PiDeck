@@ -8,7 +8,7 @@
  */
 
 import { type BrowserWindow } from "electron";
-import type { VisibleSessionRegistry } from "../sessions/visibleSessionRegistry";
+import type { VisibleSessionRegistry, VisibleSessionUnion } from "../sessions/visibleSessionRegistry";
 import type { AvailableModel, CreateAnonymousSessionInput, CreateAnonymousSessionResult, SessionRuntimeTarget, SessionRuntimeInfo, DshModelDiscoveryInput, FetchedModel, ArchivedDshSession, SessionSearchMatch, SessionSearchResult } from "../../shared/types";
 import type { SessionForkCommands } from "../sessions/sessionForkCommands";
 import { getCachedModelList } from "../pi/modelListCache";
@@ -298,6 +298,8 @@ export type SessionIpcDeps = {
 	getMainWindow: () => BrowserWindow | null;
 	/** 主窗口可见会话登记（live 流裁剪，见 visibleSessionRegistry.ts）。 */
 	visibleSessions: VisibleSessionRegistry;
+	/** 跨窗口可见会话并集（自动回收豁免：主窗口之外还有极简浮窗等独立渲染进程）。 */
+	windowVisibleSessions: VisibleSessionUnion;
 	/** 可见性补帧：按 agentId 路由到对应后端（pi / dsh）的 live 通道。 */
 	emitLiveSnapshot: (agentId: string) => void;
 	emitSessionRuntimeEvent: (agentId: string, channel: string, payload: unknown) => boolean;
@@ -398,6 +400,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		mainCopy,
 		getMainWindow,
 		visibleSessions,
+		windowVisibleSessions,
 		emitLiveSnapshot,
 		emitSessionRuntimeEvent,
 		emitSessionRuntimeDetach,
@@ -519,6 +522,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		appLogger,
 		getMainWindow,
 		visibleSessions,
+		windowVisibleSessions,
 		emitLiveSnapshot,
 		emitSessionRuntimeEvent,
 		emitSessionActivating,

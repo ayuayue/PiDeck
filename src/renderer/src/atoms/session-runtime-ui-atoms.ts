@@ -11,6 +11,39 @@ import type { AgentUiBatchQuestion, AgentUiRequest, SessionRuntimeEvent } from "
 import type { SessionRuntimeUiState } from "./session-atoms-types";
 
 export const sessionRuntimeUiByIdAtom = atom<Record<string, SessionRuntimeUiState>>({});
+
+/**
+ * 每个会话保留的**已结束**请求条数（pending / responding 全留，不受限）。
+ *
+ * 长跑 agent 一晚可能问几百次（ask / confirm / batch），每次请求体都带着题干与选项；
+ * 旧实现把 completed / cancelled 条目永久挂在这个表里，直到 detach 才随整条会话清掉——
+ * 这是「agent 常驻不重启」场景下渲染端最确定的一条只增不减。已结束请求没有任何
+ * 消费者（`pickActiveAskRequest` 只取 pending/responding，回滚/占用也只认这两种），
+ * 留最近 20 条足够排障，不影响任何答题交互。
+ */
+export const SESSION_RUNTIME_UI_COMPLETED_LIMIT = 20;
+
+/**
+ * 截断已结束请求：保持对象键原顺序，只丢最旧的 completed / cancelled。
+ * 未超限时原引用返回（调用方此时已构造新对象，不额外拷贝）。
+ */
+export function capCompletedRuntimeUiRequests<T extends { status: string }>(requests: Record<string, T>): Record<string, T> {
+	let finished = 0;
+	for (const request of Object.values(requests)) {
+		if (request.status === "completed" || request.status === "cancelled") finished += 1;
+	}
+	if (finished <= SESSION_RUNTIME_UI_COMPLETED_LIMIT) return requests;
+	let dropRemaining = finished - SESSION_RUNTIME_UI_COMPLETED_LIMIT;
+	const next: Record<string, T> = {};
+	for (const [requestId, request] of Object.entries(requests)) {
+		if (dropRemaining > 0 && (request.status === "completed" || request.status === "cancelled")) {
+			dropRemaining -= 1;
+			continue;
+		}
+		next[requestId] = request;
+	}
+	return next;
+}
 function toAgentUiRequest(payload: Record<string, unknown>, agentId: string): AgentUiRequest | undefined {
 	const requestId = typeof payload.requestId === "string" ? payload.requestId : "";
 	if (!requestId) return undefined;
@@ -110,13 +143,13 @@ export function applySessionRuntimeUiEvent(current: SessionRuntimeUiState | unde
 		return {
 			...base,
 			revision,
-			requests: {
+			requests: capCompletedRuntimeUiRequests({
 				...base.requests,
 				[request.requestId]: {
 					request: { ...existing.request, ...request },
 					status: request.cancelled ? "cancelled" : "completed",
 				},
-			},
+			}),
 		};
 	}
 	if (request.method === "notify") {
@@ -157,10 +190,10 @@ export function applySessionRuntimeUiEvent(current: SessionRuntimeUiState | unde
 	return {
 		...base,
 		revision,
-		requests: {
+		requests: capCompletedRuntimeUiRequests({
 			...base.requests,
 			[request.requestId]: { request, status: "pending" },
-		},
+		}),
 	};
 }
 export const claimSessionRuntimeUiResponseAtom = atom(

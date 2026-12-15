@@ -1,10 +1,10 @@
-# endpoints · 其余端点（类型版）
+# endpoints · 其余端点
 
 > 索引：§0–§2 `connect.md` · §3–§4 `read.md` · §5 `message.md` · §5.6 `collaboration.md` · §6 `restart.md` · §7 `actions.md` · §9–§10 `boundaries.md` · §11 `maintenance.md` · 本文件
 
-## 0 类型
+## 0 如何判断调用结果
 
-`Γ ⊢ 调用成功 : 200 × 对象`。失败形状是 `{"code":"webError.xxx"}`。
+先看 HTTP 和响应体，再核对目标状态。常见错误形状是 `{"code":"webError.xxx"}`。
 **「不可用」常被设计成 200 加空值而不是 5xx**，因为前端据此降级而不是弹错——**看到空数组不等于端点坏了**。
 
 源码：会话在 `WebApiReadRoutes.ts`；插件写操作、`ui-response`、EasyTier 在 `WebApiSessionRoutes.ts`；文件与 git 在 `WebWorkspaceRoutes.ts`；提示词模板在 `WebPromptTemplateRoutes.ts`。最后两份挂在 `startup/webService.ts`，**不以 `WebApi` 开头**，按前缀扫源码会长期漏掉它们。
@@ -175,10 +175,10 @@
 - `check-paths.mjs` 验 `/api` 路径在源码里存在；`check-fields.mjs` 验反引号标识符在源码里出现。**两条只判「存在」，不判「用法对」。**
 - 60 条路由台账在 `scripts/skills/pideck/check-doc-routes.json`，生成物，不手改。
 
-## 规则（依赖类型理论：四件缺一不算规则）
+## 容易误判的地方
 
-| # | 命题 | 引入（命令 → 期望） | 消去（第二入口） | 反例 |
+| 编号 | 判断 | 观察 | 复核 | 易错点 |
 | --- | --- | --- | --- | --- |
 | E1 | 失败形状是 body 里的 code 字段，不是只看状态码 | 请求一个不存在的 id → body 里有 code | 同码在 `WebI18n.ts` 里能查到 | 只看 HTTP 状态码，不读 body |
 | E2 | 「不可用」常被设计成 200 加空值 | 请求未装配的服务 → 200 + 空数组 | 日志里对应一条 warn | 看到空数组就报端点坏了 |
-| E3 | 路由文件按后缀 `*Routes.ts` 扫，不按前缀 `WebApi*` | `ls src/main/web/*Routes.ts` → 含非 WebApi 开头那两份 | 台账条数与源码条数相等 → 75 = 75 | 按 `WebApi` 前缀扫，长期漏两份 |
+| E3 | 路由文件按后缀 `*Routes.ts` 扫，不按前缀 `WebApi*` | `ls src/main/web/*Routes.ts` → 含非 WebApi 开头那两份 | 逐项比对路由和方法，不能只比总数 | 按 `WebApi` 前缀扫，长期漏两份 |

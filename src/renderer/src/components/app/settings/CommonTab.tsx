@@ -372,7 +372,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 					anchor="common-standby-runtime-enabled"
 					title={t("settings.standbyRuntimeEnabled")}
 					description={t("settings.standbyRuntimeEnabledDesc")}
-					checked={draft.standbyRuntimeEnabled ?? true}
+					checked={draft.standbyRuntimeEnabled ?? false}
 					dirty={isDirty("standbyRuntimeEnabled")}
 					onChange={(checked) => updateDraft({ standbyRuntimeEnabled: checked })}
 				/>
@@ -393,10 +393,10 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 							max={20}
 							step={1}
 							className="w-24"
-							value={String(draft.idleAgentKeepCount ?? 5)}
+							value={String(draft.idleAgentKeepCount ?? 1)}
 							onChange={(event) => {
 								const n = parseInt(event.target.value, 10);
-								updateDraft({ idleAgentKeepCount: Number.isFinite(n) ? n : 5 });
+								updateDraft({ idleAgentKeepCount: Number.isFinite(n) ? n : 1 });
 							}}
 							aria-label={t("settings.idleAgentKeepCount")}
 						/>
@@ -420,10 +420,10 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 							max={1440}
 							step={5}
 							className="w-24"
-							value={String(draft.idleAgentTimeoutMin ?? 60)}
+							value={String(draft.idleAgentTimeoutMin ?? 5)}
 							onChange={(event) => {
 								const n = parseInt(event.target.value, 10);
-								updateDraft({ idleAgentTimeoutMin: Number.isFinite(n) ? n : 60 });
+								updateDraft({ idleAgentTimeoutMin: Number.isFinite(n) ? n : 5 });
 							}}
 							aria-label={t("settings.idleAgentTimeoutMin")}
 						/>

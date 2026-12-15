@@ -137,7 +137,7 @@ export function rendererProcessHeapMb(env: HeapEnv = process.env): number {
 
 /** 主进程要写入 `--js-flags` 的 V8 参数（由 app.commandLine 在 ready 前安装）。 */
 export function mainProcessJsFlags(env: HeapEnv = process.env): string {
-	return `--max-old-space-size=${mainProcessHeapMb(env)}`;
+	return `--max-old-space-size=${mainProcessHeapMb(env)} --optimize-for-size --max-semi-space-size=1`;
 }
 
 /**
@@ -145,5 +145,5 @@ export function mainProcessJsFlags(env: HeapEnv = process.env): string {
  * 返回数组形式，直接展开给 webPreferences 使用。
  */
 export function rendererHeapAdditionalArguments(env: HeapEnv = process.env): string[] {
-	return [`--js-flags=--max-old-space-size=${rendererProcessHeapMb(env)}`];
+	return [`--js-flags=--max-old-space-size=${rendererProcessHeapMb(env)} --optimize-for-size --max-semi-space-size=1`];
 }

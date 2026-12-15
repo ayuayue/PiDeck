@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { ComposerBottomBar, ImagePreviewModal, PromptSuggestions } from "./ComposerParts";
 import { TipTapComposer } from "./composer";
@@ -48,7 +48,11 @@ export type ComposerAreaProps = {
 	replyActionMessages?: readonly ChatMessage[];
 	/** 声明式规则（userData/reply-actions.json 快照），由 SessionView 注入以保持单点加载。 */
 	replyActionRules?: readonly ReplyActionRule[];
-	replyActionsTarget?: HTMLDivElement | null;
+	/**
+	 * 时间线内落点。**只传 ref，不要传节点**：节点一旦进 props，就会被本栏某次 render 的闭包
+	 * 上下文（draft flush → send → options → props）长期钉住，切换会话后整棵旧视图泄漏。
+	 */
+	replyActionsTargetRef?: RefObject<HTMLDivElement | null>;
 	replyActionsBlocked?: boolean;
 	/** 排队消息独立卡（与 todo/goal 同列同宽，不贴输入框、不右浮）。 */
 	queuePanel?: ReactNode;
@@ -322,7 +326,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 									sessionId={props.sessionId}
 									messages={props.replyActionMessages}
 									rules={props.replyActionRules ?? EMPTY_REPLY_RULES}
-									target={props.replyActionsTarget ?? null}
+									target={props.replyActionsTargetRef?.current ?? null}
 									hidden={Boolean(props.replyActionsBlocked || composer.isBusy || composer.isStarting || composer.sendState.status === "sending" || composer.sendState.status === "unknown" || composer.sendState.status === "error" || composer.mode === "imagegen" || composer.backend === "imagegen")}
 									sendDisabled={!composer.delivery.canSendQuickMessage}
 									onSend={composer.delivery.sendQuickMessage}

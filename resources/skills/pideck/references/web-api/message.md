@@ -1,17 +1,10 @@
-# message · 发消息与判定送达（类型版）
+# message · 发消息与判定送达
 
 > 索引：§0–§2 `connect.md` · 本文件 §5 · `collaboration.md` · `restart.md` · `actions.md` · `boundaries.md` · `maintenance.md` · `endpoints.md`
 
-## 5 类型
+## 5 先确认对象与授权
 
-`Γ ⊢ 送到 : Prop`
-
-| 件 | 形状 |
-| --- | --- |
-| 形成 | 目标 sessionId ≠ 自己；`$AUTH`/`$BASE` 已设 |
-| 引入 | §5.1 的 POST `/prompt` 返回 `accepted:true` |
-| 消去 | 对端 jsonl 里出现该消息，替换符 0 个 |
-| 反例 | `finish` 帧或 `total` 被当成送达证据 |
+发送需要用户明确授权。先确认实例、发送方、目标和消息范围。
 
 **发之前再认一次自己**：`echo $PIDECK_SESSION_ID`。目标 id 等于它 = 你在给自己发，然后自己等自己回。
 
@@ -33,13 +26,7 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json; charset=utf-8" \
   --data-binary @msg.json "$BASE/api/sessions/<目标>/prompt"
 ```
 
-判据：数对端 jsonl 里的替换符，期望 0。
-
-```bash
-node -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8");console.log((t.match(/\uFFFD/g)||[]).length)' "<对端 sessionPath>"
-```
-
-**收到乱码就直说**：回「读不懂，这是原文：<逐字粘贴>」并停下等它对。按上下文猜，猜错了在记录上看不出异常。
+编码复核只看目标新增的那条消息，比较原文和替换符；旧记录里的乱码与这次发送无关。不要为了验证再发一次。
 
 ### 5.2 `/api/chat`：要流式才用
 
@@ -52,34 +39,19 @@ curl -N -H "$AUTH" -H "Content-Type: application/json" \
 帧序：`start` →（有思考时 `reasoning-delta`）→ `text-start` → `text-delta` → `text-end` → `finish` → `[DONE]`；带工具还有 `tool-input-start`／`tool-output-available`。
 `-N` 必须加。不认识的帧按类型过滤，别等某个特定帧。
 
-### 5.3 判「送到没有」只有一条
+### 5.3 受理、送达和完成是三个结果
 
-**看 `error` 帧。** 没有 error 帧就是送到了（哪怕 0 个 data 帧、`total` 没变）；有就是没送到，原因在 `errorText`。
+| 证据 | 能报告什么 | 不足之处 |
+| --- | --- | --- |
+| 响应明确接受请求 | 已受理 | 还不能确认写入哪个会话 |
+| 目标会话新增了与请求相符的用户消息或独立回执 | 已送达 | 不能证明任务完成 |
+| 实际文件、状态或测试满足原目标 | 已核验对应结果 | 不推广到未检查项 |
 
-| 观察 | 含义 |
-| --- | --- |
-| 400 | 没进队列（缺 `id`／无 user 项／text 空） |
-| 200 + `error` 帧 | 进了但找不到会话 |
-| 200 + 无 `error` 帧 | 送到 |
-
-**`finish` 不是送达证据**：error 流里同样带 `finish` 与 `[DONE]`。
-
-```bash
-curl -sN --max-time 30 -H "$AUTH" -H "Content-Type: application/json" \
-  -d '{"id":"<目标 sessionId>","messages":[{"role":"user","parts":[{"type":"text","text":"ping"}]}]}' \
-  "$BASE/api/chat" > /tmp/chat.txt
-if grep -q '"type":"error"' /tmp/chat.txt; then
-  echo "FAIL 没送到：$(sed -n 's/.*"errorText":"\([^"]*\)".*/\1/p' /tmp/chat.txt | head -1)"; exit 1
-fi
-grep -Eq '"type":"(start|finish)"' /tmp/chat.txt || { echo "未验证：没有 start 也没有 finish"; exit 2; }
-echo "PASS 没有 error 帧，且收到 start 或 finish"
-```
-
-三态：1 没送到、0 送到、2 无法判定。
+400 等明确拒绝按错误原因处理。即使 HTTP 200，流里也可能有 `error`；检查对应请求的错误和目标记录。只有心跳、没有错误、出现结束帧、连接中断或超时，都不能独立证明送达或失败。可用入口页的离线比对工具检查前后消息窗口。结果不明先查目标新增记录，不自动重发。核对发送前后的消息标识、时间、角色和正文，排除同文旧消息。出现矛盾先查是否同一次请求；撤回无依据的判断，不抹掉已经核实的其他事实。
 
 ### 5.4 对方在 goal 模式时
 
-发完消息补一条 `/goal on`，**单独成一条，正文一个字都不带**。`/goal 新目标` 是覆盖，等于替用户改对方的目标。
+仅当用户另行授权恢复对方目标且确认目标未变，才发送 `/goal on`，**单独成一条，正文一个字都不带**。`/goal 新目标` 是覆盖，等于替用户改对方的目标。
 
 ```bash
 [ "$(wc -c < msg.txt)" -eq 8 ] || { echo "msg.txt 必须正好 8 字节：/goal on，无换行无正文"; exit 1; }
@@ -103,11 +75,7 @@ curl -sN --max-time 600 -H "$AUTH" "$BASE/api/sessions/<目标>/stream"
 
 判断它在不在动：`/api/state` 看 `isStreaming` 与 `isTurnActive`（见 `read.md`）。
 
-**复用还是新开，判据一条**：目标会话里有没有关于被审对象的结论。有 → 新开（它记得上次判断，会顺着找理由）；没有 → 复用。新开后旧会话不要停。
-
-多轮复核可复用，但守住三条（[人]，无机器判据）：每轮现跑判据不看上一轮 rc；重读本轮改动不看记忆；不把上一轮结论当依据。
-
-**算结束**：对方明确写出它那边也没有了，或逐条回应了你提的每一条。「收到」不算。
+是否需要独立复核由任务决定。已有上下文可能造成偏差时，让复核者基于同一版本重新验证。复核结论也要有证据；“收到”不是完成。新建、停止和追加消息都不因复核而自动获批。
 
 ## 8 动别的会话之前
 
