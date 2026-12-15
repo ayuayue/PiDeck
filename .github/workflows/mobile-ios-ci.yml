@@ -86,6 +86,11 @@ jobs:
           import re
           import subprocess
 
+          sdk = subprocess.check_output(
+              ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"],
+              text=True,
+          ).strip()
+          sdk_version = tuple(int(part) for part in sdk.split(".")[:2])
           raw = subprocess.check_output(
               ["xcrun", "simctl", "list", "devices", "available", "--json"],
               text=True,
@@ -101,8 +106,12 @@ jobs:
                       candidates.append((version, device["name"], runtime, device["udid"]))
           if not candidates:
               raise SystemExit("no available iPhone simulator in `simctl list devices available`")
-          version, name, runtime, udid = max(candidates, key=lambda item: (item[0], item[1]))
+          compatible = [item for item in candidates if item[0] <= sdk_version]
+          pool = compatible or candidates
+          version, name, runtime, udid = max(pool, key=lambda item: (item[0], item[1]))
           print(f"available_iphone_count={len(candidates)}")
+          print(f"simulator_sdk_version={sdk}")
+          print(f"selected_within_sdk={'yes' if compatible else 'no'}")
           print(f"selected_name={name}")
           print(f"selected_runtime={runtime}")
           print(f"selected_udid={udid}")
@@ -121,18 +130,20 @@ jobs:
       # The App target links Capacitor and its plugins through CocoaPods
       # (Podfile), so the workspace must be built: App.xcodeproj alone cannot
       # resolve Pods_App.framework. CODE_SIGNING_ALLOWED=NO keeps this job
-      # signing-free; nothing is archived or exported. The destination is the
-      # concrete simulator selected above, which makes xcodebuild use that
-      # device's architecture instead of the generic x86_64 simulator default.
+      # signing-free; nothing is archived or exported. `-sdk iphonesimulator`
+      # and `-arch arm64` are explicit because both generic and concrete
+      # destinations built this App target as x86_64 on the arm64 runner while
+      # the Pods were arm64 (module mismatch). There is no -destination here,
+      # so the explicit arch cannot conflict with a destination's arch.
       - name: Build App scheme for the iOS Simulator
         run: |
           set -o pipefail
-          : "${SIM_UDID:?SIM_UDID is exported by the previous step}"
           xcodebuild \
             -workspace mobile-capacitor/ios/App/App.xcworkspace \
             -scheme App \
             -configuration Debug \
-            -destination "id=$SIM_UDID" \
+            -sdk iphonesimulator \
+            -arch arm64 \
             -derivedDataPath mobile-capacitor/ios/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
