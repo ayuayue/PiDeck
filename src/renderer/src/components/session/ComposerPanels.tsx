@@ -457,8 +457,7 @@ export function ComposerSendControls(props: {
 				size="icon-sm"
 				/* 停止态切 danger 红（用户约定：停止是「打断」动作，红色可打断感）；
 				   发送态维持主题色 accent。hover 同一配方（88% 混黑加深），只换基色。 */
-				/* 禁用态不用 opacity 压主题色（40% 的深色底 + 白箭头对比不足 1.6:1）：换成中性灰底 + tertiary 图标，一眼「暂不可发」且读得清。 */
-				className={`composer-send-primary size-7 rounded-l-md px-0 text-[var(--color-text-inverse)] shadow-none disabled:bg-bg-active disabled:text-text-tertiary disabled:opacity-100 ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
+				className={`composer-send-primary size-7 rounded-l-md px-0 text-[var(--color-text-inverse)] shadow-none ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
 				/* 可访问名保持「发送」：键帽是鼠标悬停提示，塞进 aria-label 会让读屏念出 ↵/⇧ 符号，
 				   也会改掉 13 处 e2e 依赖的 aria-label。 */
 				aria-label={label}
@@ -481,7 +480,7 @@ export function ComposerSendControls(props: {
 							variant="default"
 							size="icon-sm"
 							/* caret 与主钮同色（停止态一起切红，按钮组不裂成红黑两截）；停止态下 caret 必 disabled */
-							className={`h-7 rounded-r-md px-1.5 text-[var(--color-text-inverse)] shadow-none disabled:bg-bg-active disabled:text-text-tertiary disabled:opacity-100 ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
+							className={`h-7 rounded-r-md px-1.5 text-[var(--color-text-inverse)] shadow-none ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
 							aria-label={t("app.sendBehaviorTitle")}
 							title={t("app.sendBehaviorTitle")}
 							disabled={splitDisabled}
