@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import ts from "typescript";
+import vm from "node:vm";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const engineSource = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
 
@@ -12,7 +15,7 @@ test("layout scroll and resize never change follow state", () => {
 	assert.match(engineSource, /decideFollowFromUserInput\(/);
 	assert.match(engineSource, /readerDisplacementPx/);
 	assert.match(engineSource, /nextReaderUpPx/);
-	assert.match(engineSource, /isScrollContainer: isScrollContainerOverflow\(style\.overflowY\)/);
+	assert.match(engineSource, /if [(]isScrollContainerOverflow[(]style[.]overflowY[)][)]/);
 	assert.doesNotMatch(engineSource, /getComputedStyle\(element\)\.overflow\)/);
 	// 逐环向上；不能只看第一个 overflow 容器（否则误判手势归属，见上一用例）
 	assert.match(engineSource, /element = element\.parentElement;/);
@@ -35,6 +38,46 @@ test("re-lock is only available from confirmed down input", () => {
 	assert.match(engineSource, /isScrollbarGutterHit/);
 	// 负增长不再偷偷重锁已浏览用户
 	assert.doesNotMatch(engineSource, /if \(!state\.escapedFromLock && state\.isNearBottom\) \{\s*setEscapedFromLock\(false\);\s*setIsAtBottom\(true\);/);
+});
+
+test("正文滚轮只收集实际容器，内层接管后不读外层布局", () => {
+	const follow = loadTsCommonJs("src/renderer/src/lib/stick-to-bottom/followState.ts");
+	const src = ts.transpileModule(engineSource + "\nexport {collectScrollChain};", { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+	class Box {
+		constructor(parent, overflowY = "visible") {
+			this.parentElement = parent;
+			this.overflowY = overflowY;
+			this.overscrollBehaviorY = "auto";
+			this.clientHeight = 100;
+			this.scrollHeight = 300;
+			this.scrollTop = 0;
+		}
+	}
+	const timeline = new Box(null, "auto"),
+		group = new Box(timeline, "auto"),
+		inner = new Box(group, "auto"),
+		text = new Box(inner);
+	const exports = {};
+	const reads = [];
+	vm.runInNewContext(src, {
+		exports,
+		require: () => follow,
+		HTMLElement: Box,
+		Node: Box,
+		getComputedStyle: (el) => {
+			reads.push(el);
+			return el;
+		},
+	});
+	const chain = exports.collectScrollChain(timeline, text, "down");
+	assert.deepEqual(reads, [text, inner]);
+	assert.equal(chain.length, 1);
+	assert.equal(follow.resolveGestureOwner(chain), "nested");
+	reads.length = 0;
+	assert.equal(follow.resolveGestureOwner(exports.collectScrollChain(timeline, text, "up")), "timeline");
+	assert.deepEqual(reads, [text, inner, group]);
+	inner.overscrollBehaviorY = "contain";
+	assert.equal(follow.resolveGestureOwner(exports.collectScrollChain(timeline, text, "up")), "nobody");
 });
 
 test("gesture ownership follows the real browser scroll chain, not the first overflow box", () => {

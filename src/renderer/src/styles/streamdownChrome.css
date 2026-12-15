@@ -423,16 +423,6 @@
   background: var(--color-md-table-head-bg);
 }
 
-[data-streamdown="table-wrapper"] [data-scroll-table-head] {
-  position: relative;
-  z-index: 1;
-  transform: translateY(var(--markdown-head-offset, 0px));
-}
-
-[data-streamdown="table-wrapper"] [data-scroll-table-head] th {
-  background: var(--color-md-table-head-bg);
-}
-
 [data-streamdown="table-wrapper"] th,
 [data-streamdown="table-wrapper"] td {
   padding: 0.45rem 0.75rem;

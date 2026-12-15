@@ -1,6 +1,5 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { Streamdown, defaultRemarkPlugins, type Components } from "streamdown";
-import { MarkdownTableHead } from "./MarkdownTableHead";
 import { code, createCodePlugin } from "@streamdown/code";
 import { mermaid } from "@streamdown/mermaid";
 import { createMathPlugin } from "@streamdown/math";
@@ -287,7 +286,6 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 	const components: Components = useMemo(
 		() =>
 			props.components ?? {
-				thead: ({ node: _node, ...headProps }) => <MarkdownTableHead {...headProps} />,
 				a: (linkProps) => <MarkdownLink {...(linkProps as unknown as React.AnchorHTMLAttributes<HTMLAnchorElement>)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />,
 				// 图片统一走 MarkdownImage（懒加载/限高/点击放大/失败降级），不要在组件里直接渲染 img
 				img: (imageProps) => <MarkdownImage destination={imageProps.src ?? ""} alt={imageProps.alt ?? ""} />,
