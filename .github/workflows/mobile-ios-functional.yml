@@ -95,8 +95,11 @@ jobs:
           test -d "$APP_PATH"
           codesign -dv "$APP_PATH" > "$EVIDENCE_DIR/codesign.txt" 2>&1 || true
           otool -X -s __TEXT __entitlements "$APP_PATH/App" > "$EVIDENCE_DIR/entitlements-hex.txt"
-          xxd -r -p "$EVIDENCE_DIR/entitlements-hex.txt" > "$EVIDENCE_DIR/entitlements.plist"
-          grep -q "application-identifier" "$EVIDENCE_DIR/entitlements.plist" || { echo "Simulated entitlements section missing"; exit 1; }
+          # otool prints an address column even with -X; keep only the two-character byte tokens.
+          tr -s '[:space:]' '\n' < "$EVIDENCE_DIR/entitlements-hex.txt" | grep -E '^[0-9a-f]{2}$' | tr -d '\n' | xxd -r -p > "$EVIDENCE_DIR/entitlements.plist"
+          plutil -lint "$EVIDENCE_DIR/entitlements.plist"
+          plutil -p "$EVIDENCE_DIR/entitlements.plist" | tee "$EVIDENCE_DIR/entitlements.txt"
+          grep -q "com.pideck.mobile" "$EVIDENCE_DIR/entitlements.plist" || { echo "Simulated entitlements section missing"; exit 1; }
 
           if grep -rq "pideck-ci-functional" "$APP_PATH/public"; then
             echo "CI test entry leaked into the built product"; exit 1
