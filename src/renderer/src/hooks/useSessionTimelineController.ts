@@ -43,8 +43,8 @@ import { useJumpPageFetch } from "../components/session/timeline/useJumpPageFetc
 import { shouldDeferJumpUntilLoaded } from "./timeline/timelineRevealChannel";
 import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../components/session/timeline/jumpTarget";
 import { shouldResetExpandBudget } from "./timelineJumpGuard";
-import * as surfacePolicy from "./session/timeline/timelineSurfacePolicy";
-const { BOTTOM_THRESHOLD, deriveSessionSurfaceRuntime, findBrowsePin, isKnownEmptySessionRecord, isTimelineAtBottom, matchesTimelineOwner, resolveSessionTimelineRestoreState, resolveTimelineTopCompensation, shouldSkipInitialDiskRead, timelineRestoreNeedsSolidMount, timelineViewportTop } = surfacePolicy;
+import { BOTTOM_THRESHOLD, deriveSessionSurfaceRuntime, findBrowsePin, isKnownEmptySessionRecord, isTimelineAtBottom, matchesTimelineOwner, resolveSessionTimelineRestoreState, resolveTimelineTopCompensation, shouldSkipInitialDiskRead, timelineViewportTop } from "./session/timeline/timelineSurfacePolicy";
+import { timelineRestoreNeedsSolidMount } from "./session/timeline/timelineSurfacePolicy";
 import type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 import { useTimelineJumpNavigation } from "./session/timeline/useTimelineJumpNavigation";
 import { JUMP_DOM_WAIT_MAX_FRAMES, useTimelineJumpState } from "./session/timeline/useTimelineJumpState";
@@ -56,7 +56,8 @@ import { useTimelineScrollOwnership } from "./session/timeline/useTimelineScroll
  * `session/timeline/timelineSurfacePolicy.ts` 与 `sessionTimelineControllerContract.ts`。
  */
 
-// 纯策略模块的对外导出面在拆分前就是本模块的导出面（组件与测试按此路径 import）。
+// 纯策略模块的对外导出面在拆分前就是本模块的导出面（组件与测试按此路径 import），
+// 原样再导出，避免拆文件改变调用方的 import 来源。
 export {
 	HISTORY_AUTO_LOAD_THRESHOLD,
 	canLoadSessionTimelineMore,

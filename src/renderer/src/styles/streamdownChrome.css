@@ -208,11 +208,12 @@
   font: 500 var(--text-micro) / 1.4 var(--font-family-sans);
 }
 
+/* 语言名只是标注，不是可点的标签：去掉胶囊底，留小号等宽字即可（胶囊在头部条里偏重）。 */
 [data-streamdown="code-block-header"] > span {
   margin-left: 0;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  background: var(--color-surface-ink);
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
   font-family: var(--font-family-mono);
   font-size: var(--text-micro);
   letter-spacing: 0.03em;
@@ -312,6 +313,9 @@
 
 [data-streamdown="code-block-body"] > pre {
   margin: 0;
+  /* 压掉 timeline.css（legacy）.markdown-body pre 的 var(--space-3)：否则与 body 自身
+     内边距叠成双倍，首行上方/末行下方各空出一大截。 */
+  padding: 0;
   overflow: visible;
   border: 0;
   border-radius: 0;
@@ -329,6 +333,81 @@
 [data-code-block-wrap="on"] [data-streamdown="code-block-body"] > pre > code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* ── mermaid（与代码块同一张卡皮） ─────────────────────── */
+/* streamdown 默认是「卡套卡」：外卡 p-2 + 独立标题行 + 内层 border 画布。收成与代码块一致的
+   单卡：34px 头部条 + 工具钮压在头部条右侧 + 画布无框。卡片不能 overflow:hidden——
+   下载按钮的格式菜单是 absolute 下拉，圆角裁剪交给头部条与画布各自负责。 */
+[data-streamdown="mermaid-block"] {
+  gap: 0;
+  margin: 0.85rem 0;
+  padding: 0;
+  border: 1px solid var(--color-md-frame);
+  border-radius: var(--radius-xl);
+  background: var(--color-chat-muted-bg);
+}
+
+[data-streamdown="mermaid-block"] > div:first-child {
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 0.85rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
+  background: var(--color-surface-ink-subtle);
+}
+
+[data-streamdown="mermaid-block"] > div:first-child > span {
+  margin-left: 0;
+  font-family: var(--font-family-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.03em;
+  color: var(--color-text-secondary);
+}
+
+/* 工具条官方用 -mt-10 对齐「h-8 标题 + gap-2」；改成 34px 头部条、gap 0 后对应收成 -34px。 */
+[data-streamdown="mermaid-block"] > div:has(> [data-streamdown="mermaid-block-actions"]) {
+  height: 34px;
+  margin-top: -34px;
+  padding: 0 0.45rem;
+}
+
+[data-streamdown="mermaid-block-actions"] {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+/* 只命中触发器（直接子级 button + 下载 div.relative 内的直接子级 button），不碰格式菜单项。 */
+[data-streamdown="mermaid-block-actions"] > button,
+[data-streamdown="mermaid-block-actions"] > div > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  color: var(--color-text-tertiary);
+  transition:
+    color 0.12s ease,
+    background-color 0.12s ease;
+}
+
+[data-streamdown="mermaid-block-actions"] > button:hover,
+[data-streamdown="mermaid-block-actions"] > div > button:hover,
+[data-streamdown="mermaid-block-actions"] > button:focus-visible,
+[data-streamdown="mermaid-block-actions"] > div > button:focus-visible {
+  background: var(--color-bg-hover);
+  color: var(--color-accent);
+}
+
+[data-streamdown="mermaid-block"] > div:last-child {
+  border: 0;
+  border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
+  background: transparent;
 }
 
 /* ── 表格（与代码块同属「单卡片」皮） ───────────────────── */
@@ -349,23 +428,23 @@
 
 [data-streamdown="table-wrapper"] > div:first-child {
   display: flex;
-  /* 顶栏参与定位：打开的下拉菜单（内部 z-20）才能盖住表格内容。否则它是
-     普通文档流块，按顺序画在表格容器之下 → 表格文字从菜单底下透出来（字重叠）。 */
-  position: relative;
+  /* 工具钮浮在右上角（压在表头行里），不再单独占一条 34px 的空白工具带。
+     absolute + z-index 同时保证打开的下拉菜单（内部 z-20）盖住表格内容（否则字重叠）。 */
+  position: absolute;
+  top: 0.35rem;
+  right: 0.35rem;
   z-index: 1;
   box-sizing: border-box;
-  height: 34px;
-  min-height: 34px;
+  height: auto;
+  min-height: 0;
   align-items: center;
   justify-content: flex-end;
   gap: 2px;
   margin: 0;
-  padding: 0 0.45rem;
+  padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--color-md-table-border);
-  border-radius: var(--radius-xl) var(--radius-xl) 0 0;
-  /* 与代码块头部条同档：墨水罩染弱表面（卡身白卡，头部轻退一档） */
-  background: var(--color-md-table-head-bg);
+  border-radius: var(--radius-sm);
+  background: transparent;
   /* 不用 opacity 做整条半隐：opacity<1 会建立层叠上下文，鼠标移出顶栏后
      打开的下拉菜单被压到表格内容下面（字重叠）；半隐改由按钮自身承担。 */
 }
@@ -388,9 +467,12 @@
   border-radius: var(--radius-xs);
   background: transparent;
   box-shadow: none;
+  /* 浮在表头上：用表头底色遮住身下的表头文字 */
+  background: var(--color-md-table-head-bg);
   color: var(--color-text-tertiary);
-  /* 默认半隐、hover 亮起：透明度只加在触发器上，打开中的下拉菜单不受影响。 */
-  opacity: 0.55;
+  /* 默认隐藏、表格 hover / 键盘聚焦才亮起：透明度只加在触发器上（仍可 Tab 聚焦），
+     打开中的下拉菜单不受影响。 */
+  opacity: 0;
   transition:
     opacity 0.15s ease,
     color 0.12s ease,
@@ -417,9 +499,9 @@
   margin: 0;
   overflow: auto;
   border: 0;
-  /* 顶栏已负责顶部圆角，表格容器负责底部圆角（裁剪斑马纹/表头底色，
-     卡片其余部分可视区域允许下拉菜单越界展示）。 */
-  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  /* 工具钮已浮起，表格容器负责整张卡的圆角（裁剪斑马纹/表头底色；
+     卡片本身 overflow:visible，下拉菜单仍可越界展示）。 */
+  border-radius: var(--radius-xl);
   background: transparent;
 }
 

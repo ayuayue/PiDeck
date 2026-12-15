@@ -10,6 +10,7 @@ import type { AcpAgentInfo, AcpToolConfig } from "../../shared/types/acp";
 import type { AgentRuntimeState, AgentStatus, AgentTab, CreateAgentInput } from "../../shared/types/agent";
 import { ACP_PROTOCOL_VERSION, type AcpConfigOption, type AcpSessionModeState } from "./acpProtocol";
 import type { AcpSessionConnection } from "./AcpConnection";
+import type { CodexTurnWait, CodexWaitFailure } from "../codex/CodexTurnWait";
 import type { AcpPermissionRequests } from "./AcpPermissionRequests";
 import { initialAcpProjection, type AcpProjectionState } from "./AcpEventProjector";
 import { acpSessionTps, type AcpUsageTotals } from "./acpUsageMetrics";
@@ -82,6 +83,9 @@ export type AcpAgentRuntime = {
 	 *  （session/update、挂起审批）就顺延截止——超时口径因此是「无进展静默上限」而非
 	 *  总时长硬上限，长但健康的回合不会被误杀；回合结算/stop/连接死亡统一置空。 */
 	turnDeadlineRefresh: (() => void) | null;
+	codexWait?: CodexTurnWait;
+	/** 先于取消/断连清理固定原因，供同步 completed 和异步拒绝共用。 */
+	codexWaitFailure?: CodexWaitFailure;
 	/** 在途工具调用 id 集：tool_call 开始入集，tool_call_update 终态出集（AcpUpdatePipeline 维护）。
 	 *  stall 看门狗把「有在途工具调用」视作合法等待（同挂起审批）：长命令 started→completed
 	 *  之间可长时间无流式输出，不算静默；回合各收口点清空，防跨回合泄漏成永久豁免。 */
@@ -206,6 +210,7 @@ export function buildAgentRuntimeState(runtime: AcpAgentRuntime): AgentRuntimeSt
 	return {
 		isStreaming: runtime.turnActive,
 		isTurnActive: runtime.turnActive,
+		...(runtime.tool.protocol === "codex-app-server" ? { codexWait: runtime.codexWait?.notice ?? null } : {}),
 		// 必须显式下发 false：渲染层 mergeAgentRuntimeState 是浅合并，省略该键会让
 		// 压缩结束后的 isCompacting=true 永久残留（导致「正在压缩」不消失且后续轮次失去流式态）。
 		isCompacting: runtime.isCompacting === true,

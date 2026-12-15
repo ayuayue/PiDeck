@@ -1,4 +1,4 @@
-import { ChevronRight, ChevronsDownUp, Ellipsis, Filter, Folder, FolderOpen, FolderPlus, Pin, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronRight, ChevronsDownUp, Ellipsis, Filter, Folder, FolderOpen, FolderPlus, MessageSquarePlus, Pin, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { useMemo, useState, type DragEvent } from "react";
 import { BatchRemoveProjectsDialog } from "./BatchRemoveProjectsDialog";
 import { SidebarRemovalList, SidebarRemovalRow } from "./SidebarRemovalRow";
@@ -439,8 +439,7 @@ export function ProjectTree(props: {
 							aria-expanded={!collapsed}
 							onClick={() => props.controller.toggleProject(project.id)}
 						>
-							{/* 箭头必须随折叠态改变方向（#387）：旧实现展开/折叠共用同一个静态图标，
-                  用户无法从界面判断「列表为空」还是「分组被收起」，误报成「新会话没有会话记录」。 */}
+							{/* 箭头必须随折叠态改变方向（#387）：旧实现展开/折叠共用静态图标，用户分不清「列表为空」还是「分组被收起」。 */}
 							<ChevronRight size={14} className={cn("transition-transform", !collapsed && "rotate-90")} aria-hidden="true" />
 						</Button>
 						{/* 三个点：与项目行同款完整菜单，不再单独维护精简版下拉；
@@ -476,8 +475,9 @@ export function ProjectTree(props: {
 							// 展开且为空时给明确空态（#387）：什么都不渲染会让用户把「空列表」当成「列表坏了」。
 							emptyState={
 								chatCatalogReady ? (
-									<div className="px-2 py-1 text-caption text-muted-foreground" data-testid="chat-empty-sessions">
-										{t("app.chatEmptySessions")}
+									<div className="mx-1 rounded-lg border border-dashed border-border-subtle bg-muted/20 px-3 py-4 text-center" data-testid="chat-empty-sessions">
+										<MessageSquarePlus className="mx-auto mb-2 size-5 text-muted-foreground" aria-hidden="true" />
+										<p className="text-balance text-caption leading-5 text-muted-foreground">{t("app.chatEmptySessions")}</p>
 									</div>
 								) : undefined
 							}

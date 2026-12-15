@@ -22,7 +22,7 @@ import { LINKED_NEST_MAX_DEPTH, collectActiveSessionRows, collectRecentActivityR
 import { canCollapseVisible, growVisibleCount, resolveVisibleCount } from "../../../../shared/sidebarPaging";
 import { RecentSessionsSection } from "./RecentSessionsSection";
 import { SidebarStatusDot } from "./SidebarStatusDot";
-import { SESSION_ROW_CLASS, ROW_MORE_ACTIONS_CLASS } from "./sidebarRowStyles";
+import { SESSION_ROW_CLASS, SESSION_ROW_SELECTED_CLASS, ROW_MORE_ACTIONS_CLASS } from "./sidebarRowStyles";
 import { RemovalList, RemovalRow } from "../removal/RemovalList";
 import { GtdInboxView } from "./GtdInboxView";
 import { readGtdMode, writeGtdMode } from "./gtdInboxModel";
@@ -210,7 +210,7 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 								<SessionHoverCard session={record ?? summary} title={displayTitle} projectName={project?.name} status={agent.status} disabled={Boolean(controller.menu)}>
 									<button
 										type="button"
-										className={cn(activeRowClass, selected && "bg-bg-active text-foreground")}
+										className={cn(activeRowClass, selected && SESSION_ROW_SELECTED_CLASS)}
 										onClick={() => openSession()}
 										onDoubleClick={props.actions.sessions.simpleNavigation ? undefined : () => openSession("permanent")}
 										draggable={Boolean(sessionId)}

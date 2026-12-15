@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 7a77a668f448563d63beea5d36af4acc802e3674772c44a287958894ec773a91（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 114e5e7bca8e507809368d6594fd6f87d89048821d202f52b8590fd8194c610b（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -344,6 +344,17 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.turnInterrupted": "「{tool}」在沒有收到停止指令的情況下中斷了本輪，執行狀態可能不完整。請先核對已執行的操作，再決定是否繼續。",
 	"acp.turnFailed": "「{tool}」本輪意外失敗。請先核對已執行的操作，再決定是否繼續。",
 	"acp.connectionLost": "「{tool}」的連線意外斷開，會話已停止。請檢查診斷詳情後重新連線。",
+	"acp.turnDisconnected": "「{tool}」在本輪執行期間斷開連線，結果未知。請先核對已執行的操作，再決定是否重發。",
+	"acp.wait.ack": "等待 Codex 確認啟動",
+	"acp.wait.approval": "等待審批",
+	"acp.wait.stopped": "{phase}，已 {seconds} 秒無新進展。{text}",
+	"acp.wait.model": "等待模型回覆",
+	"acp.wait.tool": "等待工具執行完成",
+	"acp.wait.subagent": "等待子任務完成",
+	"acp.wait.remaining": "已 {silent} 秒無新進展，距超時還有 {remaining} 秒",
+	"acp.wait.extend": "繼續等待",
+	"acp.wait.keep": "保持原時限",
+	"acp.wait.failed": "未能確認操作，請檢查本輪狀態。",
 	"acp.restoreHint": "歷史儲存在 {tool} 側：傳送訊息後自動恢復最近的對話內容",
 	"acp.restoringHistory": "正在從 {tool} 恢復歷史訊息…",
 	"acp.restoreMissing": "該會話繫結的 ACP 工具已被刪除，請在設定 → ACP 工具裡重新登記後才能恢復與繼續",
@@ -1567,6 +1578,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"command.groupSettingsFields": "具體設定項",
 	"command.groupConfig": "配置管理",
 	"command.openSettingsHint": "開啟設定頁",
+	"command.paletteHintNavigate": "選擇",
+	"command.paletteHintOpen": "開啟",
+	"command.paletteHintClose": "關閉",
 	"command.openHiddenSettingsHint": "已隱藏，點選顯示",
 	"command.openHiddenPageHint": "已隱藏，點選開啟",
 	"command.actionOpenAutomation": "開啟定時任務",

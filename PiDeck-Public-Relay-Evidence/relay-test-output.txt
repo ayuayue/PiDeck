@@ -1,0 +1,26 @@
+✔ health exposes only version/protocol and unknown/non-API routes are JSON 404s (1806.5765ms)
+✔ connect rejects wrong host secret, query token, origin, cookie and forged headers before DO (219.6526ms)
+✔ CORS preflight, exact origins, and no-store error responses (78.7078ms)
+✔ public API rejects forbidden tokens/query/paths/headers and supports finite poll transport (198.6866ms)
+✔ Cloudflare edge-forwarded headers are ignored and stripped while spoofing headers stay forbidden (142.5901ms)
+✔ two-tenant isolation, downstream device token isolation, header allowlist and CORS (34.1483ms)
+✔ pair exchange approval window is at least 65s and survives request timeout (1212.8586ms)
+✔ redirects, SSE/HTML responses and unknown upstream routes are rejected safely (36.6689ms)
+✔ POST bodies are preserved; 8MiB request and 8MiB response work; over-limit bodies are rejected (1554.4667ms)
+✔ relay timeout returns 504 and cancels the upstream request (714.7706ms)
+✔ client abort and streaming cancel send req-cancel and stop upstream work (865.8528ms)
+✔ per-host request slot limit rejects busy before reading request body (98.4292ms)
+✔ replacement isolates generations, disconnect fails pending requests, and POST is never replayed (644.7652ms)
+✔ per-host pair rate limit is enforced and DO storage never contains host secrets (246.8614ms)
+✔ credentials and protocol validation helpers stay local and strict (8.2481ms)
+✔ aggregate upload memory budget rejects excess slow uploads and timed-out bodies are cancelled (3187.785ms)
+✔ RelayHost defers SQL until connect and releases slots on aborted/disconnected/timed-out body reads (343.2997ms)
+✔ smoke harness runs against real wrangler dev with synthetic loopback tenants and hides credentials (265.7088ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 16802.4193

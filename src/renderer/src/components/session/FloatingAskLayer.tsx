@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
-import { GripHorizontal } from "lucide-react";
 import { t } from "../../i18n";
 
 /**
@@ -274,7 +273,7 @@ export function FloatingAskLayer(props: { children: ReactNode }) {
 			aria-live="polite"
 		>
 			<div
-				className="ask-float-grip flex h-3.5 shrink-0 cursor-grab touch-none items-center justify-center rounded-t-lg border border-b-0 border-border bg-muted/60 text-muted-foreground transition-colors duration-fast hover:bg-muted hover:text-foreground active:cursor-grabbing"
+				className="ask-float-grip group flex h-3.5 shrink-0 cursor-grab touch-none items-center justify-center rounded-t-lg border border-b-0 border-border bg-muted/60 text-muted-foreground transition-colors duration-fast hover:bg-muted hover:text-foreground active:cursor-grabbing"
 				title={t("ask.floatDragHint")}
 				aria-label={t("ask.floatDragHint")}
 				role="separator"
@@ -284,7 +283,7 @@ export function FloatingAskLayer(props: { children: ReactNode }) {
 				onPointerCancel={endDrag}
 				onDoubleClick={resetPosition}
 			>
-				<GripHorizontal size={12} aria-hidden="true" />
+				<span className="h-1 w-7 rounded-full bg-current opacity-40 transition-opacity duration-fast group-hover:opacity-70" aria-hidden="true" />
 			</div>
 			{/* scroll-ok: bounded —— 单张提问卡，高度受列高约束，超出时卡片内滚动。 */}
 			<div className="min-h-0 overflow-y-auto overscroll-contain animate-pideck-pop-in [&_.ask-inline-bar]:rounded-t-none">{props.children}</div>

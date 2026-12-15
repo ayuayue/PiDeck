@@ -38,15 +38,13 @@ import { ApprovalCard } from "../ui-shadcn/approval-card";
 import { PromptTooltip } from "../ui-shadcn/prompt-tooltip";
 
 /**
- * ask 选项选中态的 utility 表达（锚点类 `selected` 保留，供测试与 DOM 查询使用）。
- *
- * 为什么不再依赖 legacy 的 `.ask-inline-bar-option.selected`：选项是 shadcn
- * Button variant="outline"，其 `bg-background` / `dark:bg-input/30` /
- * `dark:border-input` 位于 utilities 层，按层序（legacy < utilities）稳压 legacy 声明——
- * 亮色下只剩边框变色，夜间模式下选中与未选中完全同色（用户反馈「夜间模式 ask
- * 选中样式不明显」的根因）。移到这里后用 utility 表达，twMerge 会丢掉冲突的 variant
- * 类，两种主题都生效；暗色取更高比例的 accent 混色，保证一档可辨的底色差。
+ * 选中态必须用 utility 表达：outline 的 bg-background / dark:bg-input/30 会覆盖 legacy CSS。
+ * 亮色只变边框、暗色完全同色的问题（用户反馈）由 twMerge 的冲突类移除修复，暗色 accent 比例更高。
+ * 锚点类 `selected` 保留给测试与 DOM 查询。
  */
+/** 区分未选中 hover 与选中态：bg-hover 比 outline 默认的 bg-accent 更浅。 */
+const ASK_OPTION_HOVER_CLASS = "hover:border-border-strong hover:bg-bg-hover";
+
 const ASK_OPTION_SELECTED_CLASS =
 	"selected border-[var(--color-accent)] bg-[color:color-mix(in_srgb,var(--color-accent)_12%,var(--color-bg-panel))] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_16%,var(--color-bg-panel))] dark:border-[var(--color-accent)] dark:bg-[color:color-mix(in_srgb,var(--color-accent)_22%,var(--color-bg-panel))] dark:hover:bg-[color:color-mix(in_srgb,var(--color-accent)_28%,var(--color-bg-panel))]";
 
@@ -514,7 +512,7 @@ function BatchQuestion(props: {
 				{question.type === "confirm" ? (
 					<div className="flex gap-2">
 						<Button
-							className={`ask-inline-bar-option ask-inline-bar-option-yes flex-none items-center justify-center gap-1 whitespace-nowrap${props.answer === true ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+							className={`ask-inline-bar-option ask-inline-bar-option-yes flex-none items-center justify-center gap-1 whitespace-nowrap ${ASK_OPTION_HOVER_CLASS}${props.answer === true ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 							variant="outline"
 							disabled={props.responding}
 							onClick={() => {
@@ -529,7 +527,7 @@ function BatchQuestion(props: {
 							{t("common.true")}
 						</Button>
 						<Button
-							className={`ask-inline-bar-option ask-inline-bar-option-no flex-none items-center justify-center gap-1 whitespace-nowrap${props.answer === false ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+							className={`ask-inline-bar-option ask-inline-bar-option-no flex-none items-center justify-center gap-1 whitespace-nowrap ${ASK_OPTION_HOVER_CLASS}${props.answer === false ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 							variant="outline"
 							disabled={props.responding}
 							onClick={() => {
@@ -555,7 +553,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1.5 px-2.5 py-1.5 text-left break-words whitespace-normal${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1.5 px-2.5 py-1.5 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {
@@ -612,7 +610,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1.5 px-2.5 py-1.5 text-left break-words whitespace-normal${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1.5 px-2.5 py-1.5 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {
@@ -826,7 +824,7 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 									key={`${request.requestId}:${option}`}
 									// 单行选项（2026-12 用户反馈：上下两行文本对不齐）：标签+说明同行，
 									// 固定高度 + 说明 truncate（title 兔底全文），等宽等高实现光学对齐。
-									className={`ask-inline-bar-option h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2.5 py-0 text-left${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+									className={`ask-inline-bar-option h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2.5 py-0 text-left ${ASK_OPTION_HOVER_CLASS}${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 									variant="outline"
 									disabled={responding}
 									onClick={() => {
@@ -872,10 +870,10 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 				) : null}
 				{request.method === "confirm" ? (
 					<div className="flex gap-2">
-						<Button className="ask-inline-bar-option ask-inline-bar-option-yes" variant="outline" disabled={responding} onClick={() => submitValue(true, true)}>
+						<Button className={`ask-inline-bar-option ask-inline-bar-option-yes ${ASK_OPTION_HOVER_CLASS}`} variant="outline" disabled={responding} onClick={() => submitValue(true, true)}>
 							{t("common.confirm")}
 						</Button>
-						<Button className="ask-inline-bar-option ask-inline-bar-option-no" variant="outline" disabled={responding} onClick={() => submitValue(false, false)}>
+						<Button className={`ask-inline-bar-option ask-inline-bar-option-no ${ASK_OPTION_HOVER_CLASS}`} variant="outline" disabled={responding} onClick={() => submitValue(false, false)}>
 							{t("common.cancel")}
 						</Button>
 					</div>

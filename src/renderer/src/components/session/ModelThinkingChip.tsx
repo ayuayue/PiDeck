@@ -1,3 +1,4 @@
+import { Brain } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { t } from "../../i18n";
@@ -152,7 +153,16 @@ export function ThinkingLevelDropdown(props: { current?: string; levels?: Thinki
 	return (
 		<Popover open={props.open} onOpenChange={handleOpenChange}>
 			<PopoverTrigger asChild>
-				<Button variant="ghost" size="sm" className="h-7 min-w-0 shrink-0 rounded-md px-2 text-control font-medium text-muted-foreground hover:bg-muted/60" disabled={props.disabled} title={t("app.thinkingPickerTitle")} aria-label={t("app.thinkingPickerTitle")}>
+				<Button
+					variant="ghost"
+					size="sm"
+					className={`h-7 min-w-0 shrink-0 gap-1 rounded-md px-1.5 text-control font-medium hover:bg-muted/60 ${effectiveLevel === "off" ? "text-text-tertiary" : "text-muted-foreground"}`}
+					disabled={props.disabled}
+					title={t("app.thinkingPickerTitle")}
+					aria-label={t("app.thinkingPickerTitle")}
+				>
+					{/* 档位值沿用 pi 的英文术语（off/low/high…），单看一个「off」不知道关的是什么；脑形图标点明这是思考档位，关闭时整体再退一档。 */}
+					<Brain className="size-3.5 shrink-0" aria-hidden="true" />
 					<span className="max-w-[16ch] truncate">{thinkingText}</span>
 				</Button>
 			</PopoverTrigger>

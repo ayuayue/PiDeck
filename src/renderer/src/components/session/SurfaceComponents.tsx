@@ -1468,7 +1468,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 								props.onJump(item.id);
 							}}
 							/* 刻度轴固定 30px 宽；min-h-0 抵消组件自带的演示高度 */
-							className="pointer-events-auto min-h-0 w-[30px]"
+							className="pointer-events-auto min-h-0 w-[30px] opacity-45 transition-opacity duration-base hover:opacity-100 focus-within:opacity-100"
 							railClassName="w-full content-center [&_[data-slot=preview-rail-item]]:w-full [&_[data-slot=preview-rail-item]]:justify-center"
 							previewContainerClassName="inset-y-0 right-7 left-auto w-64"
 							previewClassName="[&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-1 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"

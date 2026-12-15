@@ -9,6 +9,7 @@ import { isLanWeb, desktopApi as api } from "../../desktopApi";
 import { SessionHeader } from "./SessionHeader";
 import { SessionBranchBar } from "./SessionBranchBar";
 import { RemoteSessionConnectionNotice } from "./RemoteSessionConnectionNotice";
+import { CodexWaitBanner } from "./CodexWaitBanner";
 import { RemoteSessionTrustNotice } from "./RemoteSessionTrustNotice";
 import { SessionGoalStrip } from "./SessionGoalStrip";
 import { SessionSubagentsStrip } from "./SessionSubagentsStrip";
@@ -385,6 +386,7 @@ export function SessionView({
 					    必须用 askPanelVisible 而不是仅 runtimeUi 门控：overlay 无 pending 时返回 null，
 					    只看 runtimeUi 会留下一个空浮层。 */}
 					{runtimeUi && askPanelVisible ? <FloatingAskLayer>{runtimeUi}</FloatingAskLayer> : null}
+					{!askPanelVisible && <CodexWaitBanner sessionId={sessionId} sessionTitle={sessionTitle} />}
 					{/* 有消息或仍在加载：列底固有高度输入栏。空会话就绪后卸掉，改由起始页居中输入。
               max-height 相对本列：窗口放大后上限抬起，待办/改文件条随内容恢复，不锁死像素。 */}
 					{bottomComposerVisible && (

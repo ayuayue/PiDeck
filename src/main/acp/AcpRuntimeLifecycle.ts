@@ -93,10 +93,12 @@ export class AcpRuntimeLifecycle {
 		if (!conn) return;
 		for (const method of ["session/request_permission", "elicitation/create"]) {
 			conn.handleRequest(method, (params, rpcId) => {
+				if (runtime.conn !== conn) throw new Error("Superseded ACP connection");
 				// 审批/提问都是已发生的交互：断线后不得重跑回合，等用户时顺延截止。
 				runtime.turnSawActivity = true;
 				runtime.lastUpdateAt = Date.now();
 				runtime.turnDeadlineRefresh?.();
+				runtime.codexWait?.progress();
 				const request = method === "elicitation/create" ? runtime.permissions.requestElicitation.bind(runtime.permissions) : runtime.permissions.request.bind(runtime.permissions);
 				return request(params, rpcId, runtime.acpSessionId, runtime.cancelling || runtime.status === "closed");
 			});
@@ -104,10 +106,14 @@ export class AcpRuntimeLifecycle {
 		conn.on("server-request-resolved", (id: unknown) => {
 			if (runtime.conn === conn && (typeof id === "string" || typeof id === "number")) runtime.permissions.withdraw(id);
 		});
-		conn.on("turn-progress", () => {
+		conn.on("turn-deadline", () => {
+			if (runtime.conn === conn && runtime.turnActive) runtime.codexWait?.fail("deadline");
+		});
+		conn.on("turn-progress", (method?: string, item?: unknown) => {
 			if (runtime.conn !== conn || !runtime.turnActive || runtime.cancelling) return;
 			runtime.turnSawActivity = true;
 			runtime.lastUpdateAt = Date.now();
+			runtime.codexWait?.progress(method, item);
 			if (runtime.tab.activity?.phase === "retrying") this.setActivity(runtime, "waiting_response");
 		});
 		conn.on("turn-retrying", () => {
@@ -126,6 +132,7 @@ export class AcpRuntimeLifecycle {
 			if (runtime.conn !== conn) return;
 			if (runtime.conn && runtime.conn.isClosed() && runtime.status === "closed") return;
 			const wasTurnActive = runtime.turnActive;
+			if (wasTurnActive) runtime.codexWait?.fail("disconnect");
 			const unexpectedIdleClose = !wasTurnActive && !runtime.cancelling && !runtime.escalatedStop;
 			this.host.clearTurnTimers(runtime);
 			runtime.status = "error";

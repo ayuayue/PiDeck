@@ -44,26 +44,35 @@ export class AcpSessionPolicy {
 
 	/** 审批入口（新建会话与断线重连共用）。 */
 	permissionRequests(agentId: string, conn: AcpSessionConnection): AcpPermissionRequests {
-		return new AcpPermissionRequests(conn, (event) => this.deps.emit(agentEventTags.agentsUiRequest, { agentId, ...event }), this.deps.getTimeoutMs?.(), {
-			shouldAutoApprove: () => {
+		return new AcpPermissionRequests(
+			conn,
+			(event) => {
 				const runtime = this.deps.getRuntime(agentId);
-				if (!runtime) return false;
-				const level = resolveAcpToolPermissionLevel(runtime.tool);
-				if (!level || !isAcpAutoApproveLevel(level)) return false;
-				// 只认事实：本会话是否真的停在所选档。枚举里有值 ≠ 能写进去（Qoder 运行期一律拒），
-				// 而真切过去了就不该抢答（agent 自己会拦的危险命令不能被当成已批准）。
-				return runtime.permissionLevelReached !== true;
+				if (runtime?.conn === conn) runtime.codexWait?.approvalChanged();
+				this.deps.emit(agentEventTags.agentsUiRequest, { agentId, ...event });
 			},
-			onAutoApproved: ({ title }) => {
-				const runtime = this.deps.getRuntime(agentId);
-				if (!runtime) return;
-				// 日志每次都记（审计），toast 每会话只弹一次。
-				this.deps.getLogger?.()?.info("acp", `[${runtime.tool.name}] permission auto-approved (client-side): ${title}`);
-				if (autoApproveNoticeShown.has(runtime)) return;
-				autoApproveNoticeShown.add(runtime);
-				this.deps.emit(agentEventTags.agentsNotice, acpPermissionAutoApprovedNotice(runtime.tool.name));
+			this.deps.getTimeoutMs?.(),
+			{
+				shouldAutoApprove: () => {
+					const runtime = this.deps.getRuntime(agentId);
+					if (!runtime) return false;
+					const level = resolveAcpToolPermissionLevel(runtime.tool);
+					if (!level || !isAcpAutoApproveLevel(level)) return false;
+					// 只认事实：本会话是否真的停在所选档。枚举里有值 ≠ 能写进去（Qoder 运行期一律拒），
+					// 而真切过去了就不该抢答（agent 自己会拦的危险命令不能被当成已批准）。
+					return runtime.permissionLevelReached !== true;
+				},
+				onAutoApproved: ({ title }) => {
+					const runtime = this.deps.getRuntime(agentId);
+					if (!runtime) return;
+					// 日志每次都记（审计），toast 每会话只弹一次。
+					this.deps.getLogger?.()?.info("acp", `[${runtime.tool.name}] permission auto-approved (client-side): ${title}`);
+					if (autoApproveNoticeShown.has(runtime)) return;
+					autoApproveNoticeShown.add(runtime);
+					this.deps.emit(agentEventTags.agentsNotice, acpPermissionAutoApprovedNotice(runtime.tool.name));
+				},
 			},
-		});
+		);
 	}
 
 	/** 会话通知入口：现档位先落状态，再进投影链。 */

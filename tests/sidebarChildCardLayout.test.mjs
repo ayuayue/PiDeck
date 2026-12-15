@@ -25,8 +25,9 @@ const sourceBadge = readFileSync("src/renderer/src/components/session/SessionSou
 test("sidebar child rows use shared official hover/active classes", () => {
 	// 62b741a1e：浅色下 muted/60 反向变亮不可见，hover 底改用 --color-bg-hover。
 	assert.match(rowStyles, /hover:border-border-subtle hover:bg-bg-hover hover:text-foreground/);
-	// 选中态对标 dsh-web：只有叶子会话灰底，无 accent / 描边 / 阴影。
-	assert.match(rowStyles, /SESSION_ROW_SELECTED_CLASS = "active bg-bg-active text-foreground"/);
+	// 选中态对标 dsh-web：只有叶子会话灰底，无 accent / 描边 / 阴影；
+	// hover/focus 保持 bg-active，避免悬停已选中行时掉回更浅的 bg-hover。
+	assert.match(rowStyles, /SESSION_ROW_SELECTED_CLASS = "active bg-bg-active text-foreground hover:bg-bg-active focus-visible:bg-bg-active"/);
 	assert.doesNotMatch(sessionTree, /bg-accent\/20/);
 	assert.match(sessionTree, /sessionRowClass/);
 	assert.match(projectTree, /treeRowClass/);

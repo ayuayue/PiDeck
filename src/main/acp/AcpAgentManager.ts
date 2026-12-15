@@ -156,6 +156,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		this.localTools = new LocalAcpTools(deps);
 		this.sessionDiscovery = new AcpSessionDiscovery({ piLocator: deps.piLocator, logger: deps.logger });
 		this.turnWatchdog = new AcpTurnWatchdog({
+			emitRuntimeState: (agentId) => this.emitRuntimeState(agentId),
 			ownsRuntime: (runtime) => this.runtimes.get(runtime.tab.id) === runtime,
 			forceStop: (runtime, reason) => this.forceStopRuntime(runtime, reason),
 			logger: deps.logger,
@@ -375,6 +376,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		runtime.turnActive = true;
 		runtime.cancelling = false;
 		runtime.cancelReason = null;
+		runtime.codexWaitFailure = undefined;
 		runtime.escalatedStop = null;
 		// 新一轮开始：Ask 提醒去重复位（同一轮多次提问只提醒一次，跨轮重新提醒）。
 		this.notifiedAskAgents.delete(input.agentId);
@@ -402,25 +404,25 @@ export class AcpAgentManager implements SessionAgentGateway {
 				// 每次迭代都重读连接：断线重连后 runtime.conn 已换成新对象，捕获旧值等于往死连接发。
 				const attemptConn = runtime.conn;
 				if (!attemptConn || attemptConn.isClosed()) throw new Error("ACP connection closed before prompt dispatch");
-				// 本回合诊断清零:update 类型计数/非标准通知只统计这一回合。
-				// 重试同样清零：TTFT 与总耗时以本次派发为基准，不把退避等待算进去。
+				// 诊断与计时按本次派发重置，不计入退避时间。
 				runtime.turnSawActivity = false;
 				runtime.turnUpdateKinds.clear();
 				runtime.turnForeignNotification = undefined;
-				// 回合计时基准：TTFT（首个正文 chunk）与总耗时（结算）都以派发时刻为起点，
-				// 不含本地 seed/物化耗时；上一回合的残留值在这里清掉。
 				runtime.turnStartedAt = Date.now();
 				runtime.turnFirstTextAt = undefined;
 				runtime.turnFirstThoughtAt = undefined;
-				this.turnWatchdog.armStallWatchdog(runtime);
+				this.turnWatchdog.armStallWatchdog(runtime, turnTimeoutMs);
 				try {
 					this.lifecycle.setActivity(runtime, "waiting_response");
 					const result = (await attemptConn.request("session/prompt", { sessionId: runtime.acpSessionId, prompt }, turnTimeoutMs, (refresh) => {
 						runtime.turnDeadlineRefresh = refresh;
 					})) as AcpSessionPromptResult;
+					// 原生中断可能立即以成功 RPC 返回。即使尚无正文，也不能回填并重发。
+					if (runtime.codexWaitFailure) throw new Error("Codex turn stopped by timeout guard");
 					promptResult = result;
 					break;
 				} catch (error) {
+					if (runtime.codexWaitFailure) throw error;
 					// 每次判定都重新算产出：失败尝试可能仍在推 update（CLI 未及时收口）。
 					// 待审批的工具请求同样算「已经开动」：CLI 已经决定要执行某个工具（可能已在写文件），
 					// 此时重发会让它再跑一遍；而且用户还在面对审批弹窗，撤回气泡只会更混乱。
@@ -595,7 +597,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			await this.persistArchive(runtime);
 			// 升级强杀（abort 宽限超时/二次停止/stall）：用户消息已留在时间线（cancelling 不回滚），
 			// delivery=unknown（CLI 是否已处理不可知，不回填草稿避免重发重复），文案本地化并带原因。
-			if (runtime.escalatedStop && !timedOut) {
+			if (runtime.escalatedStop && !timedOut && !runtime.codexWaitFailure) {
 				return escalatedStopRejection(runtime.escalatedStop, message, runtime.tool.name);
 			}
 			// AUTH_REQUIRED（凭据过期等回合期失败）：描述符随拒收结果透出登录引导。
@@ -613,12 +615,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		}
 		// 产出判定提前算：记账只对真有可见输出的回合做（空白回合稍后会被回滚并报错）。
 		const hasOutput = hasTurnOutput(runtime.projection.messages, seededIndex);
-		// 看门狗 stall 代发 cancel 的回合按失败收口（#500）：CLI 按协议正常回 stopReason="cancelled"，
-		// session/prompt 是 resolve 而不是 reject ⇒ 进不了 catch 里的 escalatedStop 分支，回合会被
-		// 谎报 accepted:true，用户在 UI 上只看到「说着说着就停了」且没有任何提示。
-		// 有可见产出时用户消息留在时间线（cancelling 不回滚），因此 delivery=unknown 不回填草稿，
-		// 只把「被自动停止」的原因弹出来；零产出的 stall 仍走下面的空白回合守卫（回滚 + 回填草稿，
-		// 用户能直接重发）。
+		// 普通 ACP 的静默取消有输出时按失败收口，零产出仍由空白回合守卫处理（#500）。
 		if (runtime.cancelReason === "stall" && hasOutput) {
 			if (retryAttempts > 0) {
 				runtime.projection = upsertAcpRetryStatus(runtime.projection, { agentId: runtime.tab.id, status: "error", attempt: retryAttempts, maxAttempts: retrySettings.maxRetries, delayMs: 0, errorMessage: "turn stalled and was cancelled" });
@@ -751,6 +748,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 		// session/cancel 后仍接收尾部 update，原 prompt 返回才收口；审批则立即全部结算。
 		runtime.cancelling = true;
 		runtime.cancelReason = "user_stop";
+		runtime.codexWait?.clear();
 		runtime.permissions.cancelAll();
 		runtime.inFlightToolCalls.clear();
 		runtime.conn.notify("session/cancel", { sessionId: runtime.acpSessionId, reason: "user_stop" });
@@ -762,6 +760,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 	async stop(agentId: string): Promise<void> {
 		const runtime = this.runtimes.get(agentId);
 		if (!runtime) return;
+		if (runtime.codexWait) this.turnWatchdog.clearTurnTimers(runtime);
 		// 停止是最后一个写盘窗口：进程即将被杀、runtime 即将删除，之后没有投影可写。
 		// 必须 await（退出路径 before-quit 会 await stopAll），否则最后一次写盘可能没落地。
 		await this.persistArchive(runtime);
@@ -794,8 +793,8 @@ export class AcpAgentManager implements SessionAgentGateway {
 
 	async sendUIResponse(agentId: string, requestId: string, response: SessionUiResponseInput["response"]): Promise<unknown> {
 		const runtime = this.runtimes.get(agentId);
-		if (!runtime?.permissions.respond(requestId, response)) return { accepted: false, reason: "no-pending-request" };
-		return { accepted: true };
+		const accepted = requestId.startsWith("codex-wait-") ? typeof response.confirmed === "boolean" && runtime?.codexWait?.respond(requestId, response.confirmed) : runtime?.permissions.respond(requestId, response);
+		return accepted ? { accepted: true } : { accepted: false, reason: "no-pending-request" };
 	}
 
 	notifyAskPending(agentId: string, sessionId: string, sessionTitle: string, question: string): void {

@@ -12,6 +12,7 @@
  */
 import { resolveAcpPermissionAgent } from "../../shared/acpPermissionLevels";
 import type { AcpAbortEscalationReason, AcpAgentRuntime } from "./acpAgentRuntime";
+import { CodexTurnWait } from "../codex/CodexTurnWait";
 
 /** abort 后等 CLI 自行收口的宽限;超时回合仍未结算则升级强杀(CLI wedged 不处理 cancel 的实测兑底)。 */
 const ABORT_ESCALATION_MS = 5_000;
@@ -31,6 +32,7 @@ export type AcpTurnWatchdogHost = {
 	ownsRuntime(runtime: AcpAgentRuntime): boolean;
 	/** 升级强杀出口（cancel 宽限超时/stall 两级收口）：由 manager 提供，走 stop() 同一路径。 */
 	forceStop(runtime: AcpAgentRuntime, reason: AcpAbortEscalationReason): void;
+	emitRuntimeState(agentId: string): void;
 	logger?: { info(channel: string, message: string, meta?: Record<string, unknown>): void; warn(channel: string, message: string, meta?: Record<string, unknown>): void };
 	/** abort 升级强杀宽限(默认 5s)。测试注入短值验证升级路径。 */
 	abortEscalationMs?: number;
@@ -43,6 +45,8 @@ export class AcpTurnWatchdog {
 
 	/** 清回合辅助定时器（abort 升级宽限/stall 看门狗）与滚动超时句柄；回合结算、stop、连接死亡共用。 */
 	clearTurnTimers(runtime: AcpAgentRuntime): void {
+		runtime.codexWait?.clear();
+		runtime.codexWait = undefined;
 		// 连接层的超时定时器随之在 pending 条目上自然失效（已结算/已关闭），
 		// 这里只撤引用，防旧回合的 refresh 被下一个回合复用。
 		runtime.turnDeadlineRefresh = null;
@@ -81,9 +85,21 @@ export class AcpTurnWatchdog {
 	 * 再经 abort 升级宽限强杀——两级都由 host.forceStop 收口。
 	 * 挂起审批与在途工具调用不算静默：那都是 agent 合法等待（用户输入/工具执行）。
 	 */
-	armStallWatchdog(runtime: AcpAgentRuntime): void {
+	armStallWatchdog(runtime: AcpAgentRuntime, rollingMs: number): void {
 		this.clearStallWatchdog(runtime);
 		runtime.lastUpdateAt = Date.now();
+		runtime.codexWaitFailure = undefined;
+		if (runtime.tool.protocol === "codex-app-server") {
+			runtime.codexWait = new CodexTurnWait(
+				runtime,
+				rollingMs,
+				this.host.promptStallTimeoutMs,
+				() => this.host.emitRuntimeState(runtime.tab.id),
+				() => this.cancelStalled(runtime),
+			);
+			runtime.codexWait.schedule();
+			return;
+		}
 		// Codex 深度推理可能不推任何可见内容。默认只用连接层的滚动截止，仍保留审批续时和用户显式设置的短阈值。
 		const timeoutMs = this.host.promptStallTimeoutMs ?? (isCodexRuntime(runtime) ? undefined : PROMPT_STALL_TIMEOUT_MS);
 		const intervalMs = timeoutMs === undefined ? 5_000 : Math.max(50, Math.min(5_000, Math.floor(timeoutMs / 3)));
@@ -110,26 +126,31 @@ export class AcpTurnWatchdog {
 				return;
 			}
 			if (Date.now() - runtime.lastUpdateAt < timeoutMs) return;
-			this.clearStallWatchdog(runtime);
-			// 报障时 deck 侧必须有证据：CodeBuddy PTC 这类「慢而不死」的后端只会静默，
-			// CLI 日志现场靠不住（#500 只能拿日志时戳反推）。
-			this.host.logger?.warn("acp", "turn stalled: no session/update, sending cancel", {
-				tool: runtime.tool.name,
-				sessionId: runtime.acpSessionId,
-				silentMs: Date.now() - runtime.lastUpdateAt,
-				timeoutMs,
-				updateKinds: Object.fromEntries(runtime.turnUpdateKinds),
-			});
-			runtime.cancelling = true;
-			runtime.cancelReason = "stall";
-			runtime.permissions.cancelAll();
-			try {
-				runtime.conn?.notify("session/cancel", { sessionId: runtime.acpSessionId, reason: "stall" });
-			} catch {
-				// 连接已死:closed handler 会结算,这里不再补刀。
-			}
-			this.scheduleAbortEscalation(runtime, "stall");
+			this.cancelStalled(runtime);
 		}, intervalMs);
 		runtime.stallTimer.unref?.();
+	}
+
+	private cancelStalled(runtime: AcpAgentRuntime): void {
+		if (!this.host.ownsRuntime(runtime) || !runtime.turnActive || runtime.cancelling) return;
+		this.clearStallWatchdog(runtime);
+		// 报障时 deck 侧必须有证据：CodeBuddy PTC 这类「慢而不死」的后端只会静默，
+		// CLI 日志现场靠不住（#500 只能拿日志时戳反推）。
+		this.host.logger?.warn("acp", "turn stalled: no session/update, sending cancel", {
+			tool: runtime.tool.name,
+			sessionId: runtime.acpSessionId,
+			silentMs: runtime.codexWaitFailure?.silentMs ?? Date.now() - runtime.lastUpdateAt,
+			timeoutMs: runtime.codexWaitFailure?.timeoutMs ?? this.host.promptStallTimeoutMs ?? PROMPT_STALL_TIMEOUT_MS,
+			updateKinds: Object.fromEntries(runtime.turnUpdateKinds),
+		});
+		runtime.cancelling = true;
+		runtime.cancelReason = "stall";
+		runtime.permissions.cancelAll();
+		try {
+			runtime.conn?.notify("session/cancel", { sessionId: runtime.acpSessionId, reason: "stall" });
+		} catch {
+			// 连接已死:closed handler 会结算,这里不再补刀。
+		}
+		this.scheduleAbortEscalation(runtime, "stall");
 	}
 }
