@@ -1,4 +1,5 @@
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, webFrame } from "electron";
+import { watchIdleResourceCache } from "./idleResourceCache";
 import { ipcChannels } from "../shared/ipc";
 import type { GitReadSnapshotResult } from "../shared/types";
 import { appApi } from "./api/app";
@@ -47,6 +48,8 @@ try {
 	console.error("[PiDeck preload] Failed to expose desktop API", detail);
 	ipcRenderer.send(ipcChannels.preloadError, detail);
 }
+
+if (process.isMainFrame) window.addEventListener("pagehide", watchIdleResourceCache(webFrame, document), { once: true });
 
 /**
  * 纯事实强刷是渐进能力：真实 preload 提供实现，Web / 预览模式的 PiDesktopApi 桩不需要为一个它们用不到的

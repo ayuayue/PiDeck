@@ -10,6 +10,7 @@ import { isLiveRuntimeStatus } from "../utils/sessionCommands";
 import { isSessionTurnRunning } from "../utils/sessionActivityClock";
 import type { TrajectoryModelTraceSummary } from "../components/session/trajectory/buildTrajectory";
 import { resolveEarlierHistoryCursor } from "../components/session/timeline/historyPagePolicy";
+import { getCachedProcessFacts, rememberProcessFacts } from "./session/sessionProcessFactsCache";
 
 /** 与时间线 runtime 翻页对齐：一次补 3 轮，复用同一份消息缓存。 */
 const RUNTIME_HISTORY_TURN_PAGE_SIZE = 3;
@@ -19,28 +20,20 @@ const EMPTY_RECORD_ATOM = atom<SessionRecord | undefined>(undefined);
 const EMPTY_RUNTIME_ATOM = atom<SessionRuntimeViewState | undefined>(undefined);
 
 /**
- * 轨迹事实预热缓存（模块级，按会话 id，LRU 限量）。
+ * 轨迹事实预热（缓存本体在 session/sessionProcessFactsCache：条目数 + 估算字节双预算、
+ * LRU、惰性 TTL）。
  *
  * 为什么要有：面板挂载后才发 IPC，抽屉打开的第一帧必然只有消息、没有过程轨
  * （用户看到的就是「过程又空着」）。会话聚焦时先读一次存进来，抽屉一打开就能直接画。
  * 只存成功结果（暂时读不到 / 读取失败不入缓存），命中后仍由面板自己的 effect 刷新。
+ * 这里只保留「预热在途」去重集合：IPC 去重不属于缓存淘汰策略。
  */
-const PROCESS_FACTS_CACHE_LIMIT = 8;
-const processFactsCache = new Map<string, { events: SessionProcessEvent[]; coverage: SessionFactsCoverage }>();
 const processFactsInflight = new Set<string>();
-
-function rememberProcessFacts(sessionId: string, events: SessionProcessEvent[], coverage: SessionFactsCoverage): void {
-	processFactsCache.delete(sessionId);
-	processFactsCache.set(sessionId, { events, coverage });
-	for (const key of processFactsCache.keys()) {
-		if (processFactsCache.size <= PROCESS_FACTS_CACHE_LIMIT) break;
-		processFactsCache.delete(key);
-	}
-}
 
 /** 预热一次会话事实：已有缓存或已在路上直接返回（不重复发 IPC）。 */
 export function prefetchSessionProcessFacts(sessionId: string | undefined): void {
-	if (!sessionId || processFactsCache.has(sessionId) || processFactsInflight.has(sessionId)) return;
+	// getCachedProcessFacts 会顺带惰性清掉过期条目：过期后重新预热，不让旧缓存挡住刷新。
+	if (!sessionId || getCachedProcessFacts(sessionId) || processFactsInflight.has(sessionId)) return;
 	processFactsInflight.add(sessionId);
 	void desktopApi.sessions
 		.readProcessEvents(sessionId)
@@ -80,9 +73,9 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 	const prependHistoryPage = useSetAtom(prependSessionHistoryPageAtom);
 	const [isLoadingMore, setIsLoadingMore] = useState(false);
 	// 初值取预热缓存：抽屉第一次渲染就带过程轨，不在挂载后的往返里空一帧。
-	const [processEvents, setProcessEvents] = useState<SessionProcessEvent[]>(() => (sessionId ? (processFactsCache.get(sessionId)?.events ?? []) : []));
+	const [processEvents, setProcessEvents] = useState<SessionProcessEvent[]>(() => (sessionId ? (getCachedProcessFacts(sessionId)?.events ?? []) : []));
 	// 事实覆盖范围：预算/祖先/窗口缺失时账本要能说明「没读到」而不是「没有」。
-	const [processCoverage, setProcessCoverage] = useState<SessionFactsCoverage | undefined>(() => (sessionId ? processFactsCache.get(sessionId)?.coverage : undefined));
+	const [processCoverage, setProcessCoverage] = useState<SessionFactsCoverage | undefined>(() => (sessionId ? getCachedProcessFacts(sessionId)?.coverage : undefined));
 	const [modelTraces, setModelTraces] = useState<TrajectoryModelTraceSummary[]>([]);
 	const loadSequenceRef = useRef(0);
 	const processSequenceRef = useRef(0);
@@ -111,7 +104,7 @@ export function useSessionTrajectorySource(sessionId: string | undefined) {
 		// 切会话：先用预热缓存同步铺底，再发真实请求刷新。
 		if (seededSessionRef.current !== sessionId) {
 			seededSessionRef.current = sessionId;
-			const cached = processFactsCache.get(sessionId);
+			const cached = getCachedProcessFacts(sessionId);
 			setProcessEvents(cached?.events ?? []);
 			setProcessCoverage(cached?.coverage);
 			lastGoodProcessEventsRef.current = cached ? { sessionId, events: cached.events } : undefined;

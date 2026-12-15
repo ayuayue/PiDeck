@@ -43,7 +43,19 @@ import { useJumpPageFetch } from "../components/session/timeline/useJumpPageFetc
 import { shouldDeferJumpUntilLoaded } from "./timeline/timelineRevealChannel";
 import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../components/session/timeline/jumpTarget";
 import { shouldResetExpandBudget } from "./timelineJumpGuard";
-import { BOTTOM_THRESHOLD, deriveSessionSurfaceRuntime, findBrowsePin, isKnownEmptySessionRecord, isTimelineAtBottom, matchesTimelineOwner, resolveSessionTimelineRestoreState, resolveTimelineTopCompensation, shouldSkipInitialDiskRead, timelineViewportTop } from "./session/timeline/timelineSurfacePolicy";
+import {
+	BOTTOM_THRESHOLD,
+	deriveSessionSurfaceRuntime,
+	findBrowsePin,
+	isKnownEmptySessionRecord,
+	isTimelineAtBottom,
+	matchesTimelineOwner,
+	resolveSessionTimelineRestoreState,
+	resolveTimelineTopCompensation,
+	shouldSkipInitialDiskRead,
+	timelineRestoreNeedsSolidMount,
+	timelineViewportTop,
+} from "./session/timeline/timelineSurfacePolicy";
 import type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 import { useTimelineJumpNavigation } from "./session/timeline/useTimelineJumpNavigation";
 import { JUMP_DOM_WAIT_MAX_FRAMES, useTimelineJumpState } from "./session/timeline/useTimelineJumpState";
@@ -74,6 +86,7 @@ export {
 	restoreTimelineAnchor,
 	shouldSkipInitialDiskLoad,
 	shouldSkipInitialDiskRead,
+	timelineRestoreNeedsSolidMount,
 } from "./session/timeline/timelineSurfacePolicy";
 export type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 /** 翻页冷却（ms）：加载完成后立即再滚到顶不连翻，需停顿后重新触发（防惯性滚动连翻多页）。 */
@@ -1036,7 +1049,9 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		expandWindow,
 		windowExpandableRef,
 		isSurfaceLoading,
-		navBlockingVirtualization: restorePhase !== "complete",
+		// 只有带锚点的恢复需要按 id 查 DOM 行（退回 solid 整表挂载）；
+		// 无锚点走贴底恢复，虚拟化保持开启 —— 否则每次切会话整表挂载一遍再卸载。
+		navBlockingVirtualization: timelineRestoreNeedsSolidMount(restorePhase, restoreAnchor),
 		/** 当前钉住的行（浏览态）。渲染层用它把所在 run 交给 VirtualRunList 的
 		 *  pinnedRunKeys，让 rangeExtractor 强制挂载 —— 扩窗/翻页在顶部插入后这一行会
 		 *  被推出 overscan，查不到就补不了位移。读 ref，不触发渲染。 */
