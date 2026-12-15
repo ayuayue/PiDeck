@@ -1,8 +1,12 @@
 name: Mobile iOS build
 
-# Compile-only check for the Capacitor iOS shell. It does not sign, publish or
-# touch a device; a green run only proves that the Swift sources compile and
-# link for the iOS Simulator.
+# Compile and launch smoke for the Capacitor iOS shell. It builds the App for
+# the iOS Simulator and for the generic iOS device SDK (arm64), then boots an
+# iPhone simulator chosen from the runner's own `simctl list` output and
+# launches the simulator app. Nothing is signed, archived, exported or
+# installed on a physical device, and no pairing/cloud/model call is made.
+# A green run proves compilation/linking and that the launched process survives
+# first paint; it is not an end-to-end or functional test.
 # This workflow lives only on the isolated mobile CI branch. It must never
 # fire from main/dev before those branches carry the same file and a reviewed
 # policy; the exact branch below is the only automatic trigger.
@@ -24,7 +28,7 @@ concurrency:
 
 jobs:
   ios-build:
-    name: iOS Simulator build (no signing)
+    name: iOS Simulator + arm64 device build (no signing)
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -71,7 +75,10 @@ jobs:
       # The App target links Capacitor and its plugins through CocoaPods
       # (Podfile), so the workspace must be built: App.xcodeproj alone cannot
       # resolve Pods_App.framework. CODE_SIGNING_ALLOWED=NO keeps this job
-      # signing-free; nothing is archived or exported.
+      # signing-free; nothing is archived or exported. ONLY_ACTIVE_ARCH=NO is
+      # required because a generic simulator destination otherwise selects a
+      # single architecture that may not match the arm64 runner, and this
+      # App.app is installed on that runner in the launch smoke below.
       - name: Build App scheme for the iOS Simulator
         run: |
           set -o pipefail
@@ -81,5 +88,155 @@ jobs:
             -configuration Debug \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath mobile-capacitor/ios/DerivedData \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
+
+      # Build the real iphoneos device SDK product for arm64 without signing.
+      # A separate derived-data tree is mandatory: the simulator App.app is
+      # still needed by the launch smoke, so this build must not overwrite it.
+      # This is not a physical-device, signed, archived or exportable build.
+      - name: Build arm64 App for the iPhoneOS device SDK (no signing)
+        run: |
+          set -o pipefail
+          evidence=mobile-capacitor/ios/ci-evidence
+          mkdir -p "$evidence"
+          {
+            echo "host_arch=$(uname -m)"
+            echo "device_sdk_version=$(xcrun --sdk iphoneos --show-sdk-version)"
+            echo "device_sdk_path=$(xcrun --sdk iphoneos --show-sdk-path)"
+            xcodebuild -version
+          } | tee "$evidence/device-build.txt"
+
+          xcodebuild \
+            -workspace mobile-capacitor/ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath mobile-capacitor/ios/DerivedData-device \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build 2>&1 | tee -a "$evidence/device-build.txt"
+
+          app=mobile-capacitor/ios/DerivedData-device/Build/Products/Debug-iphoneos/App.app
+          test -d "$app"
+          archs=$(lipo -archs "$app/App")
+          echo "device_app_archs=$archs" | tee -a "$evidence/device-build.txt"
+          echo "$archs" | grep -qw arm64
+
+          # `codesign -dv` must fail for the unsigned product; keep both the
+          # tool output and the verdict as evidence instead of assuming it.
+          if codesign -dv --verbose=2 "$app" > "$evidence/device-codesign.txt" 2>&1; then
+            echo "device_app_signed=unexpected" | tee -a "$evidence/device-build.txt"
+            exit 1
+          else
+            echo "device_app_signed=no" | tee -a "$evidence/device-build.txt"
+          fi
+
+          xcodebuild \
+            -workspace mobile-capacitor/ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS' \
+            -sdk iphoneos \
+            -arch arm64 \
+            -derivedDataPath mobile-capacitor/ios/DerivedData-device \
+            -showBuildSettings 2>/dev/null \
+            | grep -E '^ +(SDKROOT|PLATFORM_NAME|ARCHS|EFFECTIVE_PLATFORM_NAME|TARGET_BUILD_DIR|FULL_PRODUCT_NAME) = ' \
+            | tee -a "$evidence/device-build.txt"
+
+      # Reuse the simulator App.app from this run, pick an available iPhone
+      # simulator from the runner's actual inventory (no hardcoded UDID or
+      # runtime), boot it, install, launch and prove the process is alive
+      # after first paint. The screenshot is the WebView-render evidence; the
+      # PID check is only a launch smoke, not interaction coverage.
+      - name: Launch simulator smoke (existing Simulator build)
+        timeout-minutes: 20
+        run: |
+          set -o pipefail
+          evidence=mobile-capacitor/ios/ci-evidence
+          mkdir -p "$evidence"
+          app=mobile-capacitor/ios/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+          test -d "$app"
+
+          host_arch=$(uname -m)
+          sim_archs=$(lipo -archs "$app/App")
+          printf 'host_arch=%s\nsimulator_app_archs=%s\n' "$host_arch" "$sim_archs" | tee "$evidence/simulator-smoke.txt"
+          echo "$sim_archs" | grep -qw "$host_arch"
+
+          python3 - > "$evidence/simulator-selection.txt" <<'PY'
+          import json
+          import re
+          import subprocess
+
+          raw = subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"],
+              text=True,
+          )
+          candidates = []
+          for runtime, devices in json.loads(raw)["devices"].items():
+              if "iOS" not in runtime:
+                  continue
+              match = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              version = tuple(int(part) for part in match.groups()) if match else (0, 0)
+              for device in devices:
+                  if device.get("isAvailable", True) and device.get("name", "").startswith("iPhone"):
+                      candidates.append((version, device["name"], runtime, device["udid"]))
+          if not candidates:
+              raise SystemExit("no available iPhone simulator in `simctl list devices available`")
+          version, name, runtime, udid = max(candidates, key=lambda item: (item[0], item[1]))
+          print(f"available_iphone_count={len(candidates)}")
+          print(f"selected_name={name}")
+          print(f"selected_runtime={runtime}")
+          print(f"selected_udid={udid}")
+          PY
+          cat "$evidence/simulator-selection.txt"
+          sim_udid=$(sed -n 's/^selected_udid=//p' "$evidence/simulator-selection.txt")
+          test -n "$sim_udid"
+
+          xcrun simctl bootstatus "$sim_udid" -b
+          xcrun simctl install "$sim_udid" "$app"
+          xcrun simctl launch "$sim_udid" com.pideck.mobile | tee "$evidence/simulator-launch.txt"
+          sleep 8
+
+          xcrun simctl spawn "$sim_udid" launchctl list > "$evidence/simulator-launchctl-8s.txt"
+          grep -F "com.pideck.mobile" "$evidence/simulator-launchctl-8s.txt" \
+            | tee "$evidence/simulator-process-8s.txt"
+          app_pid=$(awk '/com\.pideck\.mobile/ {print $1; exit}' "$evidence/simulator-process-8s.txt")
+          case "$app_pid" in
+            ''|*[!0-9]*) echo "::error::App process has no numeric PID 8s after launch"; exit 1 ;;
+          esac
+          test "$app_pid" -gt 0
+
+          xcrun simctl io "$sim_udid" screenshot "$evidence/simulator-launch.png"
+          sips -g pixelWidth -g pixelHeight "$evidence/simulator-launch.png" \
+            | tee -a "$evidence/simulator-smoke.txt"
+          test -s "$evidence/simulator-launch.png"
+
+          # Console logs are supporting evidence. Record a `log show` failure
+          # explicitly; the PID and screenshot checks above remain the gate.
+          if ! xcrun simctl spawn "$sim_udid" log show --last 2m --info --style compact \
+              --predicate 'process == "App" OR process == "WebContent"' \
+              > "$evidence/simulator-console.log" 2>&1; then
+            echo "log_show=failed" | tee -a "$evidence/simulator-smoke.txt"
+          fi
+
+          sleep 5
+          xcrun simctl spawn "$sim_udid" launchctl list > "$evidence/simulator-launchctl-13s.txt"
+          grep -F "com.pideck.mobile" "$evidence/simulator-launchctl-13s.txt" \
+            | tee "$evidence/simulator-process-13s.txt"
+          app_pid_13s=$(awk '/com\.pideck\.mobile/ {print $1; exit}' "$evidence/simulator-process-13s.txt")
+          test "$app_pid_13s" = "$app_pid"
+
+      # Evidence only: screenshot and text logs. Never upload App.app, an IPA
+      # or any signed/unsigned installable product from this workflow.
+      - name: Upload simulator launch evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-ci-simulator-launch-${{ github.run_id }}-${{ github.run_attempt }}
+          path: mobile-capacitor/ios/ci-evidence/
+          if-no-files-found: warn
+          retention-days: 14
