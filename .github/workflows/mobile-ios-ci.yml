@@ -108,13 +108,13 @@ jobs:
             xcodebuild -version
           } | tee "$evidence/device-build.txt"
 
+          # `generic/platform=iOS` already selects the iphoneos SDK and arm64;
+          # adding -sdk/-arch makes xcodebuild reject the destination.
           xcodebuild \
             -workspace mobile-capacitor/ios/App/App.xcworkspace \
             -scheme App \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
-            -sdk iphoneos \
-            -arch arm64 \
             -derivedDataPath mobile-capacitor/ios/DerivedData-device \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
@@ -140,8 +140,6 @@ jobs:
             -scheme App \
             -configuration Debug \
             -destination 'generic/platform=iOS' \
-            -sdk iphoneos \
-            -arch arm64 \
             -derivedDataPath mobile-capacitor/ios/DerivedData-device \
             -showBuildSettings 2>/dev/null \
             | grep -E '^ +(SDKROOT|PLATFORM_NAME|ARCHS|EFFECTIVE_PLATFORM_NAME|TARGET_BUILD_DIR|FULL_PRODUCT_NAME) = ' \
