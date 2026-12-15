@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { mkdtempSync } from "./helpers/tempDir.mjs";
 
 const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts");
 
@@ -75,4 +79,59 @@ test("pi cancellation does not overwrite an existing error state", async (t) => 
 
 	assert.equal(runtime.tab.status, "error");
 	assert.equal(completions.length, 0);
+});
+
+test("#726: settled closes the turn even if the oversized agent_end frame was dropped", async (context) => {
+	const { manager, runtime, completions } = createManager();
+	context.after(() => manager.stopAll());
+	manager.handlePiEvent("agent-1", { type: "agent_start" });
+	assert.equal((await manager.getRuntimeState("agent-1")).isTurnActive, true);
+	manager.handlePiEvent("agent-1", { type: "agent_settled" });
+	assert.equal(runtime.tab.status, "idle");
+	assert.equal((await manager.getRuntimeState("agent-1")).isTurnActive, false);
+	assert.equal(completions.length, 1);
+});
+
+test("#726: a late abort settlement releases the new turn without ending it", async (context) => {
+	const { manager, runtime, completions } = createManager();
+	context.after(() => manager.stopAll());
+	manager.handlePiEvent("agent-1", { type: "agent_start" });
+	await manager.abort("agent-1");
+	manager.handlePiEvent("agent-1", { type: "agent_start" });
+	manager.handlePiEvent("agent-1", { type: "agent_settled", aborted: true });
+	assert.equal(runtime.tab.status, "running");
+	assert.equal((await manager.getRuntimeState("agent-1")).isTurnActive, true);
+	assert.equal(manager.isAgentStreamSealed("agent-1"), false);
+	assert.equal(completions.length, 0);
+	manager.handlePiEvent("agent-1", { type: "agent_settled" });
+	assert.equal(runtime.tab.status, "idle");
+	assert.equal((await manager.getRuntimeState("agent-1")).isTurnActive, false);
+	assert.equal(completions.length, 1);
+});
+
+test("#726: large persisted tool images are retrievable without resending them in every runtime window", async (context) => {
+	const { manager, runtime } = createManager();
+	context.after(() => manager.stopAll());
+	const path = join(mkdtempSync(join(tmpdir(), "pideck-tool-window-")), "session.jsonl");
+	runtime.tab.sessionPath = path;
+	const image = { type: "image", mimeType: "image/png", data: "A".repeat(1024 * 1024) };
+	const results = [1, 2, 3].map((number) => ({ role: "toolResult", toolName: "read", toolCallId: `read-${number}`, content: [{ type: "text", text: `result ${number}` }, image] }));
+	const rows = [{ role: "user", content: [{ type: "text", text: "inspect" }] }, ...results, { role: "assistant", content: [{ type: "text", text: "finished" }] }];
+	await writeFile(path, rows.map((message, index) => JSON.stringify({ type: "message", id: `entry-${index}`, parentId: index ? `entry-${index - 1}` : null, message })).join("\n") + "\n");
+	const snapshots = [];
+	manager.onOutput((channel, payload) => {
+		if (channel === "agents:message") snapshots.push(payload);
+	});
+	await manager.loadMessages("agent-1");
+	manager.flushMessageEmit("agent-1");
+	assert.equal(snapshots.length, 2);
+	for (const snapshot of [...snapshots, manager.getMessageWindow("agent-1")]) {
+		const tools = snapshot.messages.filter((message) => message.role === "tool");
+		assert.equal(tools.length, 3);
+		assert.ok(tools.every((tool) => !tool.images && tool.meta.deferredImageCount === 1));
+		assert.equal(snapshot.messages.at(-1).text, "finished");
+	}
+	assert.equal(manager.getMessages("agent-1")[2].images[0].data.length, image.data.length);
+	const page = await manager.readSessionDisplayTurnPage(path, "session-1", undefined, 1, "entry-2", { includeBeforeEntry: true });
+	assert.equal(page.messages.find((message) => message.meta?.entryId === "entry-2").images[0].data.length, image.data.length);
 });
