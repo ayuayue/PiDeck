@@ -123,7 +123,7 @@ function createOutlineItemsAtom(readEntry: (get: Getter) => OutlineEntrySource |
 			if (cached) return cached;
 		}
 
-		const messages = entry.history ? [...entry.history.messages, ...entry.messages] : entry.messages;
+		const messages = entry.history?.nextAfterEntryId ? entry.history.messages : entry.history ? [...entry.history.messages, ...entry.messages] : entry.messages;
 		const items = buildOutline(messages);
 		if (entry.outlineRevision !== undefined) {
 			setSessionOutlineProjection(sessionId, entry.outlineRevision, items);

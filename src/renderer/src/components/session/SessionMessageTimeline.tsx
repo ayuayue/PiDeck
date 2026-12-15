@@ -393,7 +393,8 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	// 流式期渲染优化：runtime 会话把「历史前缀」和「窗口段」分开分组。
 	// history 是 prepend-only、低频变化；流式 50ms 增量只影响窗口段，
 	// 若每次都对全部已加载历史跑 groupToolMessages，上翻很多页后打字机仍会全量重建。
-	const runtimeHistoryMessages = surfaceCachedEntry?.source === "runtime" ? surfaceCachedEntry.history?.messages : undefined;
+	// The controller hides the live tail until all intervening pages are joined.
+	const runtimeHistoryMessages = surfaceCachedEntry?.source === "runtime" && !surfaceCachedEntry.history?.nextAfterEntryId ? surfaceCachedEntry.history?.messages : undefined;
 	// runtime history 变化只有三种：头部补页（prepend）、尾部并入 slideOut（append）、
 	// 版本失效重建。前两种保留旧消息引用，可增量 group，避免每次补页都全量重建历史。
 	const historyGroupStateRef = useRef<{

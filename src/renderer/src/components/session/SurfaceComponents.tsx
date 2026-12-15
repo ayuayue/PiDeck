@@ -1441,6 +1441,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 			{expanded ? (
 				<SessionOutlinePanel
 					items={props.items}
+					sessionId={props.directoryKey}
 					activeId={railActiveId}
 					onJump={(id) => {
 						setRailActiveId(id);

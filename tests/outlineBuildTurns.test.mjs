@@ -66,10 +66,10 @@ test("长会话的刻度条数 = 用户提问数", () => {
 	assert.equal(items[19].title, "第 19 个问题");
 });
 
-test("空标题的用户消息不产生刻度，entryId 供目录对齐", () => {
+test("空标题的用户消息保留跳转入口，entryId 供目录对齐", () => {
 	const items = buildOutline([message("user", "   "), message("user", "有内容", { meta: { entryId: "e1" } })]);
 
-	assert.equal(items.length, 1);
-	assert.equal(items[0].title, "有内容");
-	assert.equal(items[0].entryId, "e1");
+	assert.equal(items.length, 2);
+	assert.equal(items[0].title, "…");
+	assert.equal(items[1].entryId, "e1");
 });

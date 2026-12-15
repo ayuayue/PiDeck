@@ -298,7 +298,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 			readAcpMessages: (acpSessionId) => acpAgentManager.readMessagesWithArchive(acpSessionId),
 			readDshProcessEvents: (agentId, dshSessionId) => dshAgentManager.readProcessEvents(agentId, dshSessionId),
 			readSessionFacts: (sessionPath) => agentManager.readSessionFacts(sessionPath),
-			readSessionOutline: (sessionPath, limit) => agentManager.readSessionOutline(sessionPath, limit),
+			readSessionOutline: (sessionPath, limit, search) => agentManager.readSessionOutline(sessionPath, limit, search),
 			readDshMessageFullText: (agentId, messageId) => dshAgentManager.readMessageFullText(agentId, messageId),
 			resolveDshSessionFilePath: async (sessionId) => {
 				// F5：DSH 会话没有 pi 会话文件，「复制会话文件路径」按 catalog 的

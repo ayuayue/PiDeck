@@ -207,8 +207,7 @@ export function SessionView({
 	// 判据：tests/outlineTurnCountParity.test.mjs。
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
 	const outlineItemsForCount = useAtomValue(outlineItemsAtom);
-	const directoryEntryIds = useMemo(() => outlineDirectory.map((entry) => entry.entryId), [outlineDirectory]);
-	const sessionTurnCount = useMemo(() => sessionTurnCountOf(outlineItemsForCount, directoryEntryIds), [outlineItemsForCount, directoryEntryIds]);
+	const sessionTurnCount = useMemo(() => sessionTurnCountOf(outlineItemsForCount, outlineDirectory), [outlineItemsForCount, outlineDirectory]);
 	const paneServices = useSessionPaneServices();
 	// 落点随本栏时间线挂载/卸载更新；发送控制器仍只有 ComposerArea 内的一份。
 	const [replyActionsTarget, setReplyActionsTarget] = useState<HTMLDivElement | null>(null);

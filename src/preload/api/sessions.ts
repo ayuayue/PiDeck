@@ -239,7 +239,7 @@ export const sessionsApi = {
 		prepareCatalogResend: (sessionId: string, messageId: string, entryId?: string) => ipcRenderer.invoke(ipcChannels.sessionsCatalogPrepareResend, sessionId, messageId, entryId) as Promise<SessionCommandResult<{ text: string; images?: ImageContent[] }>>,
 		/** 会话 JSONL 过程事件（session/model/thinking/custom），轨迹复盘用。 */
 		readProcessEvents: (sessionId: string) => ipcRenderer.invoke(ipcChannels.sessionsCatalogReadProcessEvents, sessionId) as Promise<SessionFactsResult>,
-		readOutline: (sessionId: string, limit?: number) => ipcRenderer.invoke(ipcChannels.sessionsCatalogReadOutline, sessionId, limit) as Promise<SessionOutlineSnapshot>,
+		readOutline: (sessionId: string, limit?: number, search?: boolean) => ipcRenderer.invoke(ipcChannels.sessionsCatalogReadOutline, sessionId, limit, search) as Promise<SessionOutlineSnapshot>,
 		/** DSH 会话轨迹系统提示（request/header 的 EpochHeader.system；非 DSH/无数据返回 undefined）。 */
 		/** 按需读取单条消息完整文本（工具结果截断后的「查看完整输出」）。
 		 *  sessionId 用于运行期绑定不可用时的历史会话文件回退（_viewer 投影）。 */
