@@ -1,29 +1,16 @@
-/**
- * 输入框「打字机」手感：平滑光标 + 新字墨迹淡入。
- *
- * - 平滑光标：隐藏原生 caret（view.dom 上的 data-smooth-caret，不走 class——class 归
- *   editorProps.attributes 管，会被 updateAttrs 覆盖），在 EditorContent 容器里画一根绝对定位的
- *   光标，按 coordsAtPos 平移、CSS transition 滑过去；移动期间暂停闪烁。
- * - 墨迹淡入：普通键入插入的文本挂短命 inline decoration（CSS 动画），动画结束后统一摘掉。
- *
- * 输入法合成是红线（issue #455）：合成期间不加/不摘装饰、不接管光标（回退原生 caret），
- * 合成产出的文本在 compositionend 之后才补一次淡入。
- * 系统「减弱动态效果」或设置里的「减弱动效」（:root[data-motion="reduced"]）下整体停用。
- */
-
 import { Extension } from "@tiptap/core";
+import { isHistoryTransaction } from "@tiptap/pm/history";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, type Transaction } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
-/** 新字淡入时长（ms），须与 CSS `composer-ink-in` 动画一致。 */
-export const SMOOTH_TYPING_FADE_MS = 180;
-/** 单笔事务插入超过这么多字符就不算「打字」（粘贴 / 整体替换草稿），不做淡入。 */
+const GLYPH_DURATION_MS = 145;
+const MAX_STAGGER_MS = 160;
+const SETTLE_MS = 50;
+const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 export const SMOOTH_TYPING_MAX_INSERT = 24;
 /** 光标停止移动多久后恢复闪烁（ms）。 */
 const CARET_IDLE_BLINK_MS = 520;
-/** compositionend 后等 ProseMirror 收尾 flush 完再补淡入（ms）。 */
-const COMPOSITION_COMMIT_DELAY_MS = 40;
 const INK_CLASS = "composer-ink-fresh";
 
 export type SmoothTypingRange = { from: number; to: number };
@@ -53,7 +40,7 @@ export function collectInsertedRanges(tr: Transaction): SmoothTypingRange[] {
 	return ranges;
 }
 
-/** 只给文本节点挂淡入：chip 等原子节点自带样式，包一层 span 会破坏其 DOM。 */
+/** 只拆文本字素，chip 等原子节点不包装饰。 */
 export function textRangesWithin(doc: ProseMirrorNode, ranges: SmoothTypingRange[]): SmoothTypingRange[] {
 	const out: SmoothTypingRange[] = [];
 	for (const range of ranges) {
@@ -64,7 +51,8 @@ export function textRangesWithin(doc: ProseMirrorNode, ranges: SmoothTypingRange
 			if (!node.isText) return true;
 			const start = Math.max(from, pos);
 			const end = Math.min(to, pos + node.nodeSize);
-			if (end > start) out.push({ from: start, to: end });
+			const text = node.text?.slice(start - pos, end - pos) ?? "";
+			for (const { index, segment } of segmenter.segment(text)) out.push({ from: start + index, to: start + index + segment.length });
 			return false;
 		});
 	}
@@ -83,8 +71,13 @@ function unionRange(a: SmoothTypingRange | null, ranges: SmoothTypingRange[]): S
 
 function addInk(decos: DecorationSet, doc: ProseMirrorNode, ranges: SmoothTypingRange[]): DecorationSet {
 	if (ranges.length === 0 || rangeSize(ranges) > SMOOTH_TYPING_MAX_INSERT) return decos;
-	const born = typeof performance !== "undefined" ? performance.now() : Date.now();
-	const added = textRangesWithin(doc, ranges).map((range) => Decoration.inline(range.from, range.to, { class: INK_CLASS }, { born }));
+	const glyphs = textRangesWithin(doc, ranges);
+	const stagger = Math.min(42, MAX_STAGGER_MS / Math.max(1, glyphs.length - 1));
+	const start = performance.now();
+	const added = glyphs.map(({ from, to }, index) => {
+		const delay = Math.round(index * stagger);
+		return Decoration.inline(from, to, { class: INK_CLASS }, { start, delay });
+	});
 	return added.length > 0 ? decos.add(doc, added) : decos;
 }
 
@@ -92,18 +85,19 @@ function addInk(decos: DecorationSet, doc: ProseMirrorNode, ranges: SmoothTyping
 export function applySmoothTyping(tr: Transaction, prev: InkState): InkState {
 	const meta = tr.getMeta(smoothTypingKey) as InkMeta | undefined;
 	let decos = prev.decos.map(tr.mapping, tr.doc);
+	const composing = tr.getMeta("composition") !== undefined;
 	let pending: SmoothTypingRange | null = null;
 	if (prev.pending) {
-		const from = tr.mapping.map(prev.pending.from, -1);
-		const to = tr.mapping.map(prev.pending.to, 1);
+		const from = tr.mapping.map(prev.pending.from, composing ? -1 : 1);
+		const to = tr.mapping.map(prev.pending.to, composing ? 1 : -1);
 		pending = to > from ? { from, to } : null;
 	}
 	if (meta?.type === "expire") {
-		const stale = decos.find(undefined, undefined, (spec: { born?: number }) => (spec.born ?? 0) <= meta.before);
+		const stale = decos.find(undefined, undefined, (spec: { start: number; delay: number }) => spec.start + spec.delay + GLYPH_DURATION_MS <= meta.before);
 		if (stale.length > 0) decos = decos.remove(stale);
 	}
 	const inserted = tr.docChanged ? collectInsertedRanges(tr) : [];
-	if (tr.getMeta("composition")) {
+	if (composing) {
 		// 合成中只记账，不碰 DOM 装饰：给合成中的文本节点包 span 会打断输入法。
 		return { decos, pending: unionRange(pending, inserted) };
 	}
@@ -112,7 +106,7 @@ export function applySmoothTyping(tr: Transaction, prev: InkState): InkState {
 		pending = null;
 	}
 	const uiEvent = tr.getMeta("uiEvent");
-	if (inserted.length > 0 && uiEvent !== "paste" && uiEvent !== "drop" && motionAllowed()) decos = addInk(decos, tr.doc, inserted);
+	if (inserted.length > 0 && uiEvent !== "paste" && uiEvent !== "drop" && !tr.getMeta("preventUpdate") && !isHistoryTransaction(tr) && motionAllowed()) decos = addInk(decos, tr.doc, inserted);
 	return { decos, pending };
 }
 
@@ -121,7 +115,9 @@ class SmoothCaretView {
 	private frame = 0;
 	private idleTimer: ReturnType<typeof setTimeout> | null = null;
 	private expireTimer: ReturnType<typeof setTimeout> | null = null;
-	private commitTimer: ReturnType<typeof setTimeout> | null = null;
+	private trackingUntil = 0;
+	private settledThrough = -1;
+	private readonly animations = new WeakMap<HTMLElement, Animation>();
 	private visible = false;
 	private lastX = Number.NaN;
 	private lastY = Number.NaN;
@@ -136,7 +132,7 @@ class SmoothCaretView {
 		dom.addEventListener("scroll", this.schedule, { passive: true });
 		dom.addEventListener("focus", this.schedule);
 		dom.addEventListener("blur", this.schedule);
-		dom.addEventListener("compositionstart", this.schedule);
+		dom.addEventListener("compositionstart", this.onCompositionStart);
 		dom.addEventListener("compositionend", this.onCompositionEnd);
 		window.addEventListener("resize", this.schedule);
 		window.addEventListener("focus", this.schedule);
@@ -149,6 +145,36 @@ class SmoothCaretView {
 	update(view: EditorView): void {
 		this.view = view;
 		this.schedule();
+		if (!view.composing) this.syncGlyphs();
+	}
+
+	private syncGlyphs(): void {
+		const view = this.view;
+		const glyphs = smoothTypingKey.getState(view.state)?.decos.find() ?? [];
+		this.trackingUntil = 0;
+		if (!glyphs.length) return;
+		const animate = motionAllowed();
+		for (const glyph of glyphs) {
+			const { start, delay }: { start: number; delay: number } = glyph.spec;
+			if (start <= this.settledThrough) continue;
+			const startAt = start + delay;
+			this.trackingUntil = Math.max(this.trackingUntil, startAt + GLYPH_DURATION_MS);
+			const element = view.domAtPos(glyph.from, 1).node.parentElement;
+			if (!element?.classList.contains(INK_CLASS)) continue;
+			const previous = this.animations.get(element);
+			if (previous?.startTime === startAt && animate) continue;
+			previous?.cancel();
+			if (!animate || startAt + GLYPH_DURATION_MS <= performance.now()) continue;
+			const animation = element.animate(
+				[
+					{ width: "0px", textIndent: "-0.2em" },
+					{ width: "max-content", textIndent: "0px" },
+				],
+				{ duration: GLYPH_DURATION_MS, easing: "cubic-bezier(0.22, 0.7, 0.26, 1)", fill: "backwards" },
+			);
+			animation.startTime = startAt;
+			this.animations.set(element, animation);
+		}
 		this.scheduleExpire();
 	}
 
@@ -157,17 +183,35 @@ class SmoothCaretView {
 		dom.removeEventListener("scroll", this.schedule);
 		dom.removeEventListener("focus", this.schedule);
 		dom.removeEventListener("blur", this.schedule);
-		dom.removeEventListener("compositionstart", this.schedule);
+		dom.removeEventListener("compositionstart", this.onCompositionStart);
 		dom.removeEventListener("compositionend", this.onCompositionEnd);
 		window.removeEventListener("resize", this.schedule);
 		window.removeEventListener("focus", this.schedule);
 		window.removeEventListener("blur", this.schedule);
 		this.resizeObserver?.disconnect();
 		if (this.frame) cancelAnimationFrame(this.frame);
-		for (const timer of [this.idleTimer, this.expireTimer, this.commitTimer]) if (timer) clearTimeout(timer);
+		for (const timer of [this.idleTimer, this.expireTimer]) if (timer) clearTimeout(timer);
 		delete dom.dataset.smoothCaret;
 		this.caret.remove();
 	}
+
+	private readonly onCompositionStart = (): void => {
+		this.hide();
+		if (!this.trackingUntil) return;
+		this.settledThrough = performance.now();
+		this.trackingUntil = 0;
+		for (const glyph of this.view.dom.querySelectorAll<HTMLElement>(`.${INK_CLASS}`)) this.animations.get(glyph)?.cancel();
+	};
+
+	private readonly onCompositionEnd = (): void => {
+		queueMicrotask(() => {
+			const view = this.view;
+			if (view.isDestroyed || view.composing) return;
+			if (smoothTypingKey.getState(view.state)?.pending) view.dispatch(view.state.tr.setMeta(smoothTypingKey, { type: "commit" } satisfies InkMeta).setMeta("addToHistory", false));
+			else this.syncGlyphs();
+			this.schedule();
+		});
+	};
 
 	private readonly schedule = (): void => {
 		if (this.frame) return;
@@ -177,37 +221,24 @@ class SmoothCaretView {
 		});
 	};
 
-	private readonly onCompositionEnd = (): void => {
-		this.schedule();
-		if (this.commitTimer) clearTimeout(this.commitTimer);
-		this.commitTimer = setTimeout(() => {
-			this.commitTimer = null;
-			const view = this.view;
-			// 紧接着又开始合成：pending 留着，与下一段一起在其收尾时淡入。
-			if (view.isDestroyed || view.composing || !smoothTypingKey.getState(view.state)?.pending) return;
-			view.dispatch(view.state.tr.setMeta(smoothTypingKey, { type: "commit" } satisfies InkMeta).setMeta("addToHistory", false));
-		}, COMPOSITION_COMMIT_DELAY_MS);
-	};
-
 	private scheduleExpire(): void {
 		if (this.expireTimer) return;
-		const state = smoothTypingKey.getState(this.view.state);
-		if (!state || state.decos.find().length === 0) return;
+		const delay = Math.max(SETTLE_MS, this.trackingUntil + SETTLE_MS - performance.now());
 		this.expireTimer = setTimeout(() => {
 			this.expireTimer = null;
 			const view = this.view;
 			if (view.isDestroyed) return;
 			// 合成中摘装饰会重绘相邻文本节点，推迟到合成结束。
-			if (view.composing) return this.scheduleExpire();
+			if (view.composing) return;
 			view.dispatch(
 				view.state.tr
 					.setMeta(smoothTypingKey, {
 						type: "expire",
-						before: performance.now() - SMOOTH_TYPING_FADE_MS,
+						before: performance.now() - SETTLE_MS,
 					} satisfies InkMeta)
 					.setMeta("addToHistory", false),
 			);
-		}, SMOOTH_TYPING_FADE_MS + 60);
+		}, delay);
 	}
 
 	private hide(): void {
@@ -227,9 +258,15 @@ class SmoothCaretView {
 		const { selection } = view.state;
 		const focused = view.hasFocus() && (typeof document.hasFocus !== "function" || document.hasFocus());
 		if (!motionAllowed() || !view.editable || !focused || view.composing || !selection.empty) return this.hide();
+		const tracking = this.trackingUntil > 0 && this.trackingUntil + SETTLE_MS > performance.now();
+		if (tracking) this.schedule();
 		let coords: { left: number; top: number; bottom: number };
 		try {
-			coords = view.coordsAtPos(selection.head);
+			const glyph = tracking ? view.domAtPos(selection.head, -1).node.parentElement : null;
+			if (glyph?.classList.contains(INK_CLASS)) {
+				const { top, bottom } = view.coordsAtPos(selection.head, -1);
+				coords = { top, bottom, left: glyph.getBoundingClientRect().right };
+			} else coords = view.coordsAtPos(selection.head);
 		} catch {
 			return this.hide();
 		}
@@ -241,13 +278,12 @@ class SmoothCaretView {
 		const y = Math.round((coords.top - hostRect.top - host.clientTop + host.scrollTop) * 2) / 2;
 		const height = Math.max(1, coords.bottom - coords.top);
 		const appearing = !this.visible;
-		if (appearing) this.caret.style.transition = "none";
+		this.caret.style.transition = appearing || tracking ? "none" : "";
 		this.caret.style.transform = `translate3d(${x}px, ${y}px, 0)`;
 		this.caret.style.height = `${height}px`;
 		if (appearing) {
 			// 首次出现直接落位，不从上一次的位置滑过来。
 			void this.caret.offsetWidth;
-			this.caret.style.transition = "";
 			this.visible = true;
 			this.caret.dataset.visible = "true";
 			view.dom.dataset.smoothCaret = "on";

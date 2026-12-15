@@ -3,6 +3,7 @@ import { useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from
 import type { AgentBackend, AgentTab, AppThemeMode, ArchivedDshSession, ArchivedPiSession, Project, SessionRecord, SessionSummary, WorktreeEntry } from "../../../../shared/types";
 import { AgentContextMenu, DraftSessionContextMenu, ProjectContextMenu, SessionContextMenu, SessionManagerModal, SessionSourceFilterMenu, WorktreeCreateDialog } from "./SidebarParts";
 import { automationModuleHiddenAtom, pendingMessageJumpAtom, sessionRecordToSummary, sessionRecordsAtom, sidebarRevealProjectRequestAtom } from "../../atoms";
+import { connectedWorkbenchOpenAtom } from "../../atoms/connected-workbench-atoms";
 import { hasPendingUpdateAtom, pendingAppUpdateAtom, pendingCatalogUpdateAtom, pendingPiUpdateAtom, updateStatusAtom } from "../../atoms/update-atoms";
 import { useAtomValue, useSetAtom } from "jotai";
 import { isManagerSessionSummary, worktreeFamilyProjects } from "../../sessionManagerModel";
@@ -335,6 +336,7 @@ export function SidebarContent(props: SidebarContentProps) {
 	// 把正文命中变成可跳转的会话项（#610）。hook 自带 300ms debounce，只能一处调用，否则双倍 IPC。
 	const sessionRecords = useAtomValue(sessionRecordsAtom);
 	const setPendingMessageJump = useSetAtom(pendingMessageJumpAtom);
+	const setConnectedWorkbenchOpen = useSetAtom(connectedWorkbenchOpenAtom);
 	const contentSearchResult = useSessionContentSearch(controller.search);
 	const contentHits = useMemo(() => buildSessionContentSearchHits(contentSearchResult ?? null, sessionRecords), [contentSearchResult, sessionRecords]);
 	const contentHitBySessionId = useMemo(() => new Map(contentHits.map((hit) => [hit.record.id, hit])), [contentHits]);
@@ -385,6 +387,10 @@ export function SidebarContent(props: SidebarContentProps) {
 						<Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span className="min-w-0 flex-1 truncate">{t("app.searchSessions")}</span>
 						<kbd className={ACTION_KBD_CLASS}>{searchKbd}</kbd>
+					</button>
+					<button type="button" data-testid="connected-workbench-open" className={ACTION_ROW_CLASS} aria-label={t("connectedWorkbench.open")} title={t("connectedWorkbench.open")} onClick={() => setConnectedWorkbenchOpen(true)}>
+						<Monitor className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+						<span className="min-w-0 flex-1 truncate">{t("connectedWorkbench.open")}</span>
 					</button>
 					{/* 宿主插件面板入口：插件贡献的行是用户自己装的模块入口，固定排在「更多」之上——
 					    否则「更多」展开的三件套会夹在插件行之前，越展开越乱。无已启用面板时组件自身不渲染。 */}

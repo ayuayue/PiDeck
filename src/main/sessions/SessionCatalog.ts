@@ -126,6 +126,7 @@ export type SessionCatalogEntry = {
 	dshSessionId?: string;
 	/** ACP 会话身份（agent 侧 sessionId）；backend=acp 时由 AcpAgentManager attach 回写，重启后 session/load 恢复。 */
 	acpSessionId?: string;
+	acpProvenance?: "pideck" | "discovered";
 	acpOrigin?: import("../../shared/acpSessionIdentity").AcpSessionOrigin;
 	acpImportedSessionId?: string;
 	/** DSH 权限预设（read-only/workspace-write/danger-full-access）：草稿期预选，激活时应用。 */
@@ -1045,6 +1046,7 @@ export class SessionCatalog implements HostRebindStorePort {
 			if (patch.permissionPreset !== undefined) transient.permissionPreset = patch.permissionPreset ?? undefined;
 			if (patch.agentPreset !== undefined) transient.agentPreset = patch.agentPreset ?? undefined;
 			if (patch.acpToolId !== undefined) transient.acpToolId = patch.acpToolId ?? undefined;
+			if (patch.acpProvenance === "pideck") transient.acpProvenance = "pideck";
 			if (patch.backend !== undefined) transient.backend = patch.backend;
 			// 切到生图/DSH 后端时需甩开 Pi 文件定位；路径变更时同步规范 locator。
 			if (patch.filePath !== undefined || patch.backend === "dsh" || patch.backend === "imagegen") {

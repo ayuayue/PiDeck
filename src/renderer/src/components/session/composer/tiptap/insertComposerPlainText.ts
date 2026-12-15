@@ -40,7 +40,7 @@ export function insertComposerPlainText(view: EditorView, text: string): void {
 		tr = tr.insertText(step.text, pos);
 		pos += step.text.length;
 	}
-	view.dispatch(tr.scrollIntoView());
+	view.dispatch(tr.setMeta("uiEvent", "paste").scrollIntoView());
 }
 
 /** 右键菜单等只有 Editor 实例时的入口。 */

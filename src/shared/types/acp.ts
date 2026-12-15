@@ -12,6 +12,8 @@ export type AcpToolProtocol = "acp" | "codex-app-server";
 
 /** 会话目录和侧栏摘要共用的 ACP 身份；Pi 导入副本只保留精确的源 ID。 */
 export type AcpSessionMetadata = {
+	/** PiDeck 创建或用户主动打开过的会话；discovered 仅表示后台发现。 */
+	acpProvenance?: "pideck" | "discovered";
 	/** 原 agent 会话 ID，供 session/load 使用。 */
 	acpSessionId?: string;
 	/** 原生历史的工作目录；恢复失败不得回退新建。 */

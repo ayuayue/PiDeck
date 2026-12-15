@@ -77,6 +77,14 @@ export async function migrateLoadedCatalogEntries(loaded: SessionCatalogEntry[],
 		migrated = true;
 	}
 
+	// ACP 来源标记兼容迁移：有恢复身份的旧记录通常来自后台发现；没有身份的
+	// 草稿/已创建记录归 PiDeck 所有。该判断只运行一次且幂等，后续扫描不会改回。
+	const unmarkedAcp = entries.filter((entry) => entry.backend === "acp" && entry.acpProvenance === undefined);
+	if (unmarkedAcp.length > 0) {
+		for (const entry of unmarkedAcp) entry.acpProvenance = entry.acpOrigin ? "discovered" : "pideck";
+		migrated = true;
+	}
+
 	// 兼容旧数据：早期版本把 DSH 会话当 pi 会话 attach（filePath=host zstd 文件、
 	// piSessionId=host 会话 id 落盘）。pi 侧逻辑会把 zstd 文件当 pi 会话文件
 	// 处理（启动 pi exited code=1、导出/删除误判等）。dsh 条目只保留 dshSessionId，

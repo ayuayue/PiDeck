@@ -6,6 +6,9 @@ import { spawnAcpProcess, shutdownAcpProcess, type AcpProcessHostDeps } from "./
 import { ACP_PROTOCOL_VERSION } from "./acpProtocol";
 import { listCodeBuddySessionHeaders } from "./codeBuddySessionDiscovery";
 import { listCodexSessionHeaders } from "./codexSessionDiscovery";
+import { acpSessionNamespace, acpSessionNamespaces } from "./acpSessionNamespace";
+
+export { acpSessionNamespace };
 
 export type DiscoveredAcpSession = {
 	namespace: string;
@@ -32,29 +35,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function record(value: unknown): Record<string, unknown> {
 	return isRecord(value) ? value : {};
-}
-
-/** Only known adapters in the default data directory share an identity with the Pi importers. */
-export function acpSessionNamespace(tool: AcpToolConfig): string {
-	const isolated = `tool:${tool.id}`;
-	if (Object.keys(tool.env ?? {}).some((key) => /^(HOME|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR)$/i.test(key))) return isolated;
-	const command = win32
-		.basename(tool.command)
-		.toLowerCase()
-		.replace(/\.(?:exe|cmd|bat|ps1)$/, "");
-	if (tool.protocol === "codex-app-server") {
-		return command === "codex" && tool.args.length === 1 && tool.args[0] === "app-server" && !process.env.CODEX_HOME ? "codex" : isolated;
-	}
-	const isCodeBuddy = (command === "codebuddy" && tool.args.length === 1 && tool.args[0] === "--acp") || (command === "npx" && tool.args.length === 3 && tool.args[0] === "-y" && /^@tencent-ai\/codebuddy-code(?:@[^\s]+)?$/.test(tool.args[1]) && tool.args[2] === "--acp");
-	if (isCodeBuddy) {
-		const customHome = Object.keys(tool.env ?? {}).some((key) => /^CODEBUDDY_(?:HOME|CONFIG_DIR)$/i.test(key)) || process.env.CODEBUDDY_HOME || process.env.CODEBUDDY_CONFIG_DIR;
-		return customHome ? isolated : "codebuddy";
-	}
-	// Extra arguments or wrappers may redirect storage; only default invocations share import identities.
-	const adapter = command === "npx" && tool.args.length === 2 && tool.args[0] === "-y" && /^@agentclientprotocol\/(?:codex-acp|claude-agent-acp)(?:@[^\s]+)?$/.test(tool.args[1]) ? tool.args[1].split("/")[1].split("@")[0] : tool.args.length === 0 ? command : undefined;
-	if (adapter === "codex-acp" && !process.env.CODEX_HOME) return "codex";
-	if (adapter === "claude-agent-acp" && !process.env.CLAUDE_CONFIG_DIR) return "claude";
-	return isolated;
 }
 
 export function selectAcpDiscoveryTools(tools: readonly AcpToolConfig[]): AcpToolConfig[] {
@@ -130,7 +110,7 @@ export class AcpSessionDiscovery {
 	discover(projectPath: string, config: DiscoveryConfig, onBatch: AcpDiscoveryBatchHandler): Promise<void> {
 		const task = this.queue.then(async () => {
 			const tools = config.getTools();
-			const namespaces = new Map(tools.map((tool) => [tool.id, acpSessionNamespace(tool)]));
+			const namespaces = acpSessionNamespaces(tools);
 			const enabled = (toolId: string) => !this.stopped && config.isEnabled() && config.getTools().some((tool) => tool.id === toolId && tool.enabled);
 			for (const tool of selectAcpDiscoveryTools(tools)) {
 				if (!enabled(tool.id)) continue;

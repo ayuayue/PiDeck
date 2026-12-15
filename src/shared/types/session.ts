@@ -428,6 +428,8 @@ export type UpdateSessionRecordInput = {
 	backend?: import("./agent").AgentBackend;
 	/** ACP 工具预选（AcpToolConfig.id）：与 backend:"acp" 配套，仅草稿期可改；null = 清除预选。 */
 	acpToolId?: string | null;
+	/** 用户主动打开外部 ACP 历史后提升为 PiDeck 来源。 */
+	acpProvenance?: "pideck";
 	additionalDirectories?: string[]; // ACP 附加根目录（#560）：缺省 = 不改；[] = 清空
 	/** 会话级代理覆盖；null = 恢复跟随全局（清除已保存覆盖）。 */
 	proxy?: SessionProxyOverride | null;

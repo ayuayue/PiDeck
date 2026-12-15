@@ -15,7 +15,8 @@ const globals = {
 	document: { documentElement: { dataset: rootDataset } },
 	performance,
 };
-const { createSmoothTypingPlugin, smoothTypingKey, SMOOTH_TYPING_MAX_INSERT, SMOOTH_TYPING_FADE_MS } = loadTsCommonJs(`${base}smoothTyping.ts`, { globals });
+const { createSmoothTypingPlugin, smoothTypingKey, SMOOTH_TYPING_MAX_INSERT } = loadTsCommonJs(`${base}smoothTyping.ts`, { globals });
+const { insertComposerPlainText } = loadTsCommonJs(`${base}insertComposerPlainText.ts`);
 const { createComposerExtensions } = loadTsCommonJs(`${base}createComposerExtensions.ts`);
 const schema = core.getSchema(createComposerExtensions());
 
@@ -40,32 +41,59 @@ function reset() {
 	delete rootDataset.motion;
 }
 
-test("普通键入的新字挂上淡入装饰", () => {
+test("普通键入只展开新字，连续输入不重置前一个字", () => {
 	reset();
 	let state = freshState("ab");
 	state = state.apply(state.tr.insertText("c"));
 	assert.deepEqual(inkRanges(state), [[3, 4]]);
 	assert.equal(state.doc.textContent, "abc");
+	const first = smoothTypingKey.getState(state).decos.find()[0].spec;
+	state = state.apply(state.tr.insertText("d"));
+	assert.deepEqual(inkRanges(state), [
+		[3, 4],
+		[4, 5],
+	]);
+	assert.equal(smoothTypingKey.getState(state).decos.find()[0].spec, first);
 });
 
-test("输入法合成中只记账不加装饰，commit 后一次性淡入", () => {
+test("输入法合成期间不动 DOM，整词确认后按字素逐个展开", () => {
 	reset();
 	let state = freshState();
 	state = state.apply(state.tr.insertText("ni").setMeta("composition", 1));
-	state = state.apply(state.tr.insertText("你", 1, 3).setMeta("composition", 1));
+	state = state.apply(state.tr.insertText("你好👩‍💻e\u0301", 1, 3).setMeta("composition", 1));
 	assert.deepEqual(inkRanges(state), []);
 	assert.ok(smoothTypingKey.getState(state).pending);
 	state = state.apply(state.tr.setMeta(smoothTypingKey, { type: "commit" }));
-	assert.deepEqual(inkRanges(state), [[1, 2]]);
+	assert.deepEqual(inkRanges(state), [
+		[1, 2],
+		[2, 3],
+		[3, 8],
+		[8, 10],
+	]);
 	assert.equal(smoothTypingKey.getState(state).pending, null);
 });
 
-test("粘贴和大段插入不做淡入", () => {
+test("合成确认后紧接下一次输入，不得把新字符重复包进前一个词", () => {
+	reset();
+	let state = freshState();
+	state = state.apply(state.tr.insertText("你").setMeta("composition", 1));
+	state = state.apply(state.tr.insertText("!"));
+	assert.deepEqual(inkRanges(state), [
+		[1, 2],
+		[2, 3],
+	]);
+});
+
+test("粘贴、草稿回填和大段插入立即显示", () => {
 	reset();
 	let state = freshState();
 	state = state.apply(state.tr.insertText("x".repeat(SMOOTH_TYPING_MAX_INSERT + 1)));
 	assert.deepEqual(inkRanges(state), []);
 	state = state.apply(state.tr.insertText("y").setMeta("uiEvent", "paste"));
+	assert.deepEqual(inkRanges(state), []);
+	state = state.apply(state.tr.insertText("草稿").setMeta("preventUpdate", true));
+	assert.deepEqual(inkRanges(state), []);
+	insertComposerPlainText({ state, dispatch: (transaction) => (state = state.apply(transaction)) }, "短粘贴");
 	assert.deepEqual(inkRanges(state), []);
 });
 
@@ -89,7 +117,7 @@ test("expire 摘掉过期装饰", () => {
 	state = state.apply(
 		state.tr.setMeta(smoothTypingKey, {
 			type: "expire",
-			before: performance.now() + SMOOTH_TYPING_FADE_MS,
+			before: performance.now() + 1000,
 		}),
 	);
 	assert.deepEqual(inkRanges(state), []);

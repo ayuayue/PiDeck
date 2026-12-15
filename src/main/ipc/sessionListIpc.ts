@@ -6,6 +6,8 @@
 import { ipcMain } from "electron";
 import { agentEventTags, ipcChannels } from "../../shared/ipc";
 import { linkAcpImportedCopies } from "../../shared/acpSessionIdentity";
+import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
+import { distinctAcpSessions } from "../sessions/catalog/catalogAcpDiscovery";
 import { isLocalProject } from "../../shared/projectLocation";
 import { resolveProjectWslIdentity } from "../wsl/WslProjectEnvironment";
 import type { SessionRecord, SessionSearchResult } from "../../shared/types";
@@ -191,6 +193,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 			const remoteCachedRecords = sessionCatalog
 				.listEntries()
 				.filter((entry) => entry.projectId === projectId)
+				.filter((entry) => settingsStore.get().acpShowDiscoveredSessions === true || entry.backend !== "acp" || entry.acpProvenance !== "discovered")
 				.map((entry) => recordFromEntry(entry));
 			// 远端项目只有目录缓存可读，没有本机扫描可调度。渲染层靠「catalog 已刷新」推送揭开 loading，
 			// 所以这里必须主动补一次推送，否则空缓存的远端项目会一直停在「正在加载历史会话…」直到看门狗兜底。
@@ -231,10 +234,13 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 
 		// 一次投影，避免逐条 getRecord 线性查找导致 O(n²)。本地死链仍需过滤，
 		// 但探测用有界异步 I/O，不再以逐条 existsSync 阻塞主进程。
+		const projectEntries = sessionCatalog.listEntries().filter((entry) => entry.projectId === projectId && !entry.supersededBy);
+		const isLive = (id: string) => sessionRuntimeCoordinator.hasLiveRuntime(id);
+		const entries = projectWsl === undefined ? distinctAcpSessions(projectEntries, acpSessionNamespaces(settings.acpTools ?? []), isLive) : projectEntries;
+		const showDiscoveredAcp = settings.acpShowDiscoveredSessions === true;
 		const cachedRecords = await filterLiveSessionRecords(
-			sessionCatalog
-				.listEntries()
-				.filter((entry) => entry.projectId === projectId && !entry.supersededBy)
+			entries
+				.filter((entry) => showDiscoveredAcp || entry.backend !== "acp" || entry.acpProvenance !== "discovered")
 				.map((entry) => recordFromEntry(entry))
 				.sort((left, right) => right.updatedAt - left.updatedAt)
 				.filter((record) => {
@@ -246,7 +252,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 					}
 					return true;
 				}),
-			(id) => sessionRuntimeCoordinator.hasLiveRuntime(id),
+			isLive,
 		);
 
 		// 纯读路径：事件回调/订阅刷新专用，不再触发扫描（防止推送-拉取循环触发）

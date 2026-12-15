@@ -161,6 +161,20 @@ test("native cache keeps dead-link protection and runtime, DSH, ACP and UNC exem
 	);
 });
 
+test("cached list folds duplicate native Codex threads without touching the catalog or unrelated histories", async (t) => {
+	const local = { backend: "acp", acpToolId: "local-acp-codex-app-server", acpSessionId: "thread", title: "Same", titleOrigin: "auto" };
+	const scanned = { ...local, acpToolId: "adapter", acpOrigin: { namespace: "codex", cwd: "C:/repo" }, titleOrigin: "fallback", updatedAt: 5 };
+	const h = await setup(t, {
+		settings: { acpTools: [{ id: "adapter", command: "codex-acp", args: [], enabled: true }] },
+		seed: async () => [entry("scan", scanned), entry("original", local), entry("same-title", { ...local, acpSessionId: "other" }), entry("isolated", { ...scanned, acpOrigin: { namespace: "tool:other", cwd: "C:/repo" } })],
+	});
+	const ids = async () => Array.from(await h.list({ scan: false }), (row) => row.id).sort();
+	assert.deepEqual(await ids(), ["isolated", "original", "same-title"]);
+	h.live.add("scan");
+	assert.deepEqual(await ids(), ["isolated", "same-title", "scan"]);
+	assert.equal(h.catalog.listEntries().length, 4);
+});
+
 test("WSL cache does not probe Linux paths on the host or expose native ACP discoveries", async (t) => {
 	const h = await setup(t, {
 		projectWsl: { distro: "Ubuntu", user: "u" },
