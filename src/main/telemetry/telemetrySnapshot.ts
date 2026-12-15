@@ -59,7 +59,7 @@ export function collectTelemetrySnapshot(deps: TelemetrySnapshotDeps): Telemetry
 		feature_floating_ball: settings.floatingBallEnabled,
 		feature_web_service: settings.webServiceEnabled,
 		feature_cua: settings.cuaEnabled,
-		feature_standby: settings.standbyRuntimeEnabled ?? true,
+		feature_standby: settings.standbyRuntimeEnabled ?? false,
 		feature_wsl: settings.wslEnabled,
 		feature_desktop_proxy: settings.desktopProxyEnabled,
 		feature_pi_proxy: settings.piProxyEnabled,

@@ -485,13 +485,13 @@ export type AppSettings = WebRemoteSettings & {
 	// ── 闲置 Agent 内存优化：自动释放长时间闲置的 agent 进程，降低多会话内存占用 ──
 	/** 是否自动释放闲置 agent，默认 true：开关关闭后闲置 agent 常驻内存不释放 */
 	idleAgentAutoRelease: boolean;
-	/** 保留的闲置 agent 数量，默认 5：超出该数量的闲置 agent（且满足闲置时长）按闲置最久优先释放 */
+	/** 保留的闲置 agent 数量，默认 1：超出该数量的闲置 agent（且满足闲置时长）按闲置最久优先释放 */
 	idleAgentKeepCount: number;
-	/** 闲置判定时长（分钟），默认 60：agent 连续闲置超过该时长才可被释放 */
+	/** 闲置判定时长（分钟），默认 5：agent 连续闲置超过该时长才可被释放 */
 	idleAgentTimeoutMin: number;
 
 	// ── standby 预热池：空闲时预先启动一个已握手的 pi 进程，新建/草稿会话激活近即时 ──
-	/** 是否启用 standby 预热（默认 true）：每项目最多一个，约 300MB 内存，10 分钟未使用自动回收。
+	/** 是否启用 standby 预热（默认 false）：单槽位，约 300MB 内存，3 分钟未使用自动回收。
 	 *  修改后只影响下一次预热/认领（进程 spawn 参数无法热更，指纹不匹配自动回退正常创建）。 */
 	standbyRuntimeEnabled?: boolean;
 
@@ -1269,9 +1269,9 @@ export function createDefaultAppSettings(): AppSettings {
 		floatingBallSnapToEdge: true,
 		// 闲置 agent 自动释放：与 main SettingsStore 默认值保持一致，避免启动时闪烁
 		idleAgentAutoRelease: true,
-		idleAgentKeepCount: 5,
-		idleAgentTimeoutMin: 60,
-		standbyRuntimeEnabled: true,
+		idleAgentKeepCount: 1,
+		idleAgentTimeoutMin: 5,
+		standbyRuntimeEnabled: false,
 		// session-store 读取路径默认开启（条目表落盘后收益已证明，见 docs/archive/plans/session-data-plane-plan.md §8.11）：
 		// 渲染层不展示这个开关，但默认值必须与 main SettingsStore 一致，避免读到 undefined 而误判为关闭。
 		sessionStoreEnabled: true,

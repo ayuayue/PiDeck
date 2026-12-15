@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: d76229e5839b47c3a82cb679b182123ef5423c75414a2b93a8160f6c896c79db（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 114e5e7bca8e507809368d6594fd6f87d89048821d202f52b8590fd8194c610b（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -344,6 +344,17 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.turnInterrupted": "「{tool}」在沒有收到停止指令的情況下中斷了本輪，執行狀態可能不完整。請先核對已執行的操作，再決定是否繼續。",
 	"acp.turnFailed": "「{tool}」本輪意外失敗。請先核對已執行的操作，再決定是否繼續。",
 	"acp.connectionLost": "「{tool}」的連線意外斷開，會話已停止。請檢查診斷詳情後重新連線。",
+	"acp.turnDisconnected": "「{tool}」在本輪執行期間斷開連線，結果未知。請先核對已執行的操作，再決定是否重發。",
+	"acp.wait.ack": "等待 Codex 確認啟動",
+	"acp.wait.approval": "等待審批",
+	"acp.wait.stopped": "{phase}，已 {seconds} 秒無新進展。{text}",
+	"acp.wait.model": "等待模型回覆",
+	"acp.wait.tool": "等待工具執行完成",
+	"acp.wait.subagent": "等待子任務完成",
+	"acp.wait.remaining": "已 {silent} 秒無新進展，距超時還有 {remaining} 秒",
+	"acp.wait.extend": "繼續等待",
+	"acp.wait.keep": "保持原時限",
+	"acp.wait.failed": "未能確認操作，請檢查本輪狀態。",
 	"acp.restoreHint": "歷史儲存在 {tool} 側：傳送訊息後自動恢復最近的對話內容",
 	"acp.restoringHistory": "正在從 {tool} 恢復歷史訊息…",
 	"acp.restoreMissing": "該會話繫結的 ACP 工具已被刪除，請在設定 → ACP 工具裡重新登記後才能恢復與繼續",
@@ -5866,7 +5877,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.idleAgentTimeoutMinDesc": "Agent 連續閒置超過該時長才可被釋放；當前正在檢視的會話即使閒置超時也不會釋放（範圍 1-1440 分鐘）",
 	"settings.idleAgentTimeoutUnit": "分鐘",
 	"settings.standbyRuntimeEnabled": "新會話預熱（standby 程序池）",
-	"settings.standbyRuntimeEnabledDesc": "空閒時預先啟動一個已就緒的 Pi 程序（約 300MB 記憶體，10 分鐘未使用自動回收），新建會話啟用近即時；關閉可省記憶體，但新建會話需等待數秒啟動",
+	"settings.standbyRuntimeEnabledDesc": "空閒時預先啟動一個已就緒的 Pi 程序（約 300MB 記憶體，3 分鐘未使用自動回收），新建會話啟用近即時；關閉可省記憶體，但新建會話需等待數秒啟動",
 	"cua.approval.title": "CUA 操作審批",
 	"cua.approval.waiting": "等待審批",
 	"cua.approval.action": "操作",

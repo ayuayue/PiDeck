@@ -604,6 +604,55 @@ test("stopRuntime 不被在途 prompt 回合的 dispatch lease 挡住：关闭�
 	assert.throws(() => coordinator.bindExistingAgent("session-1", "agent-1"), /prompt dispatch is in progress/);
 });
 
+test("stopAgentIfIdle 尊重在途 dispatch lease：自动回收跳过，手动 stopRuntime 仍可强停", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const started = deferred();
+	const release = deferred();
+	const harness = createHarness({
+		sender: async () => {
+			started.resolve();
+			await release.promise;
+			return { accepted: true };
+		},
+	});
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	const sending = coordinator.send(prompt());
+	await started.promise;
+	const target = coordinator.getTarget("session-1");
+	assert.ok(target);
+	// 状态仍是 idle（agent 侧还没推 running），但 lease 覆盖整个回合：自动回收必须跳过。
+	const skipped = await coordinator.stopAgentIfIdle(target.agentId);
+	assert.equal(skipped.ok, false);
+	assert.equal(skipped.error.code, "SESSION_RUNTIME_BUSY");
+	assert.equal(harness.calls.stop, 0);
+	// 手动强停语义不变：卡死回合的唯一恢复出口不被 lease 挡住。
+	const forced = await coordinator.stopRuntime(target);
+	assert.equal(forced.ok, true);
+	assert.equal(harness.calls.stop, 1);
+	assert.equal(coordinator.getTarget("session-1"), undefined);
+	release.resolve();
+	await sending;
+});
+
+test("stopAgentIfIdle 只回收空闲 agent：running 即使无 lease 也不动，未绑定的空闲 agent 幂等直停", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const runningTab = { id: "agent-1", projectId: "project-1", cwd: "C:/project", title: "Session 1", status: "running", sessionId: "pi-session-1", createdAt: 1 };
+	const harness = createHarness({ tabs: [runningTab] });
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	coordinator.bindExistingAgent("session-1", "agent-1");
+	const busy = await coordinator.stopAgentIfIdle("agent-1");
+	assert.equal(busy.ok, false);
+	assert.equal(busy.error.code, "SESSION_RUNTIME_BUSY");
+	assert.equal(harness.calls.stop, 0);
+	assert.ok(coordinator.getTarget("session-1"));
+	// 未绑定的空闲 agent：没有会话绑定也要能停（轮询可能先于绑定清理看到它）。
+	harness.tabs.push({ id: "orphan-1", projectId: "project-1", cwd: "C:/project", title: "Orphan", status: "idle", createdAt: 1 });
+	const orphan = await coordinator.stopAgentIfIdle("orphan-1");
+	assert.equal(orphan.ok, true);
+	assert.equal(orphan.value, undefined);
+	assert.equal(harness.calls.stop, 1);
+});
+
 test("dispatch lease is released when sender throws", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const started = deferred();
@@ -1045,6 +1094,26 @@ test("attaches catalog runtimes by full origin identity", () => {
 	assert.equal(bindings.length, 1);
 	assert.equal(bindings[0].agentId, "agent-existing");
 	assert.deepEqual({ ...coordinator.getRuntimeBinding("agent-existing") }, { sessionId: "session-1", runtimeGeneration: 1 });
+});
+
+test("a Codex wait response needs a current ACP binding and a live choice, without occupying the Ask queue", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const harness = createHarness({ tabs: [{ id: "agent-a", status: "running", backend: "acp", createdAt: 1 }] });
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
+	const input = { sessionId: "session-1", agentId: "agent-a", runtimeGeneration, requestId: "codex-wait-current", response: { confirmed: true } };
+	const calls = [];
+	harness.agents.sendUIResponse = async (...args) => {
+		calls.push(args);
+		return { accepted: args[1] === "codex-wait-current" };
+	};
+	await assert.rejects(coordinator.respondToUi({ ...input, runtimeGeneration: runtimeGeneration + 1 }), /binding changed/);
+	await assert.rejects(coordinator.respondToUi({ ...input, sessionId: "session-2" }), /binding changed/);
+	assert.equal(calls.length, 0);
+	await coordinator.respondToUi(input);
+	assert.deepEqual(calls, [[input.agentId, input.requestId, input.response]]);
+	await assert.rejects(coordinator.respondToUi({ ...input, requestId: "codex-wait-stale" }), /expired/);
+	assert.equal(coordinator.listPendingUiRequests().length, 0);
 });
 
 test("Session UI response requires the current binding, generation, and pending request", async () => {
@@ -2528,6 +2597,51 @@ test("live runtime 与「复活成功」的 error runtime 都不推 detach", () 
 	const revivedDetached = collectDetachedBindings(revived.coordinator);
 	assert.equal(revived.coordinator.getTarget("session-1").agentId, "agent-a");
 	assert.deepEqual(revivedDetached, []);
+});
+
+test("闲置复原只接受「已绑定 + 无待答请求 + 进程存活」的 error agent", () => {
+	// 回复级错误（Issue #218）的进程仍活着，但 error 终态永不进入 idle，闲置释放器永远回收
+	// 不到它的进程。复原是不丢状态又能回到闲置生命周期的唯一入口，所以放行条件必须严格。
+	const unbound = bindTerminalHarness([{ id: "agent-a", status: "error", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]);
+	unbound.harness.agents.reviveIfProcessAlive = () => true;
+	// 未绑定的 agentId（启动阶段就失败）：不复活
+	assert.equal(unbound.coordinator.reviveIdleErrorAgent("agent-other"), false);
+
+	const { harness, coordinator, runtimeGeneration } = bindTerminalHarness([{ id: "agent-a", status: "error", sessionPath: "C:/sessions/session-1.jsonl", createdAt: 1 }]);
+	let revived = 0;
+	harness.agents.reviveIfProcessAlive = (agentId) => {
+		const tab = harness.tabs.find((candidate) => candidate.id === agentId);
+		if (!tab || tab.status !== "error") return false;
+		tab.status = "idle";
+		revived += 1;
+		return true;
+	};
+
+	// error + 待答请求：任务仍在等用户回答（在用任务）→ 拒绝复原
+	coordinator.observeRuntimeEvent({
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration,
+		sourceChannel: "agents:ui-request",
+		payload: { agentId: "agent-a", requestId: "request-ui", method: "confirm", title: "Continue?" },
+	});
+	assert.equal(coordinator.hasLiveRuntime("session-1"), true);
+	assert.equal(coordinator.reviveIdleErrorAgent("agent-a"), false);
+	assert.equal(revived, 0);
+	assert.equal(harness.tabs[0].status, "error");
+
+	// 请求结束（已答/取消）后才允许复原：状态回 idle，绑定与消息保持不变
+	coordinator.observeRuntimeEvent({
+		sessionId: "session-1",
+		agentId: "agent-a",
+		runtimeGeneration,
+		sourceChannel: "agents:ui-request",
+		payload: { agentId: "agent-a", requestId: "request-ui", completed: true },
+	});
+	assert.equal(coordinator.reviveIdleErrorAgent("agent-a"), true);
+	assert.equal(revived, 1);
+	assert.equal(harness.tabs[0].status, "idle");
+	assert.equal(coordinator.getAgentId("session-1"), "agent-a");
 });
 
 test("detach 推送抛错不连带让查询失败（解绑发生在读写盘 IPC 路径里）", () => {

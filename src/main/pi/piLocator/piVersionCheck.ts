@@ -51,7 +51,7 @@ export async function runPiVersionCheck(host: PiVersionCheckHost, translate: Tra
 		const invocation = host.createInvocation(command, ["--version"]);
 		// 子进程 PATH 与「pi 垫片自己看到的 PATH」必须同源：失败时靠它反查 shebang 的 `env node`。
 		const env = host.createProcessEnv(undefined, invocation.pathPrefix, invocation.wsl);
-		execFile(
+		const child = execFile(
 			invocation.command,
 			invocation.args,
 			{
@@ -97,6 +97,10 @@ export async function runPiVersionCheck(host: PiVersionCheckHost, translate: Tra
 				resolve({ installed: true, command, searchedDirs, version });
 			},
 		);
+		// 一次性非交互探测：立刻给 stdin 发 EOF。execFile 默认开着不会关闭的输入管道，
+		// 部分子命令/pi 版本在 stdin 非 TTY 时会读它等待输入，只能耗到 8s timeout；
+		// 这是防御性处理，并非所有版本都依赖 EOF。
+		child?.stdin?.end();
 	});
 }
 

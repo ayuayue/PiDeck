@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { IdleAgentReleaser, planIdleAgentRelease } from "../src/main/sessions/IdleAgentReleaser.ts";
+import { IdleAgentReleaser, planErrorAgentRevival, planIdleAgentRelease } from "../src/main/sessions/IdleAgentReleaser.ts";
 
 /** 构造最小 AgentTab（按 shared/types/agent.ts 必填字段）。 */
 function tab(id, status, extra = {}) {
@@ -156,21 +156,73 @@ test("坏配置兜底：0/负数/NaN 被钳制，不会误释放或崩溃", () =
 	assert.deepEqual([...plan2.toRelease], ["a"]);
 });
 
+// ── 纯函数：planErrorAgentRevival ────────────────────────────────────────
+
+test("error 复原：首轮只记录错误起点，连续 error 超时才进入复原候选", () => {
+	const tabs = [tab("a", "error")];
+	const first = planErrorAgentRevival(tabs, new Map(), NOW, { autoRelease: true, keepCount: 5, timeoutMs: MIN });
+	assert.equal(first.errorSinceById.get("a"), NOW);
+	assert.deepEqual([...first.toRevive], []);
+
+	const later = planErrorAgentRevival(tabs, first.errorSinceById, NOW + 2 * MIN, { autoRelease: true, keepCount: 5, timeoutMs: MIN });
+	assert.deepEqual([...later.toRevive], ["a"]);
+});
+
+test("error 复原：开关关闭、聚焦会话、可见豁免都不复原", () => {
+	const tabs = [tab("a", "error")];
+	const prev = new Map([["a", NOW - 10 * MIN]]);
+	assert.deepEqual([...planErrorAgentRevival(tabs, prev, NOW, { autoRelease: false, keepCount: 1, timeoutMs: MIN }).toRevive], []);
+	assert.deepEqual([...planErrorAgentRevival(tabs, prev, NOW, { autoRelease: true, keepCount: 1, timeoutMs: MIN, focusedAgentId: "a" }).toRevive], []);
+	assert.deepEqual([...planErrorAgentRevival(tabs, prev, NOW, { autoRelease: true, keepCount: 1, timeoutMs: MIN, protectedAgentIds: new Set(["a"]) }).toRevive], []);
+});
+
+test("error 复原：非 error 状态重置计时，已退出 agent 被清理", () => {
+	const running = planErrorAgentRevival([tab("a", "running")], new Map([["a", NOW - 10 * MIN]]), NOW, { autoRelease: true, keepCount: 1, timeoutMs: MIN });
+	assert.equal(running.errorSinceById.has("a"), false);
+	// 再次 error 从新时刻起算（不继承错误前的旧计时）
+	const again = planErrorAgentRevival([tab("a", "error")], running.errorSinceById, NOW, { autoRelease: true, keepCount: 1, timeoutMs: MIN });
+	assert.equal(again.errorSinceById.get("a"), NOW);
+	assert.deepEqual([...again.toRevive], []);
+	const ghost = planErrorAgentRevival([tab("b", "error")], new Map([["ghost", NOW - 10 * MIN]]), NOW, { autoRelease: true, keepCount: 1, timeoutMs: MIN });
+	assert.equal(ghost.errorSinceById.has("ghost"), false);
+});
+
 // ── IdleAgentReleaser：轮询器行为（mock 依赖 + mock 时钟） ──────────────
 
-/** 构造带 mock 的 releaser。stopAgentById 默认 ok；命中 failAgents 返回失败。 */
-function makeReleaser() {
+/**
+ * 构造带 mock 的 releaser。stopAgentIfIdle 默认 ok；命中 failAgents 返回失败，
+ * 命中 busyAgents 返回 SESSION_RUNTIME_BUSY（模拟在途 dispatch lease）。
+ * reviveOk 默认 false：模拟 coordinator 拒绝复原（进程已死 / 未绑定 / 待答请求）。
+ * 故意不提供 stopAgentById：自动回收必须走尊重 lease 的专用入口（写错会直接 TypeError）。
+ */
+function makeReleaser(hooks) {
 	const state = {
 		settings: { idleAgentAutoRelease: true, idleAgentKeepCount: 5, idleAgentTimeoutMin: 1 },
 		tabs: [],
 		focusedSessionId: undefined,
 		failAgents: new Set(),
+		busyAgents: new Set(),
+		stopIfIdleCalls: [],
 		stopped: [],
+		warns: [],
+		revived: [],
+		reviveOk: false,
 	};
 	const coordinator = {
 		getFocusedSession: () => state.focusedSessionId,
 		getAgentId: () => (state.focusedSessionId ? "agent-focus" : undefined),
-		stopAgentById: async (agentId) => {
+		reviveIdleErrorAgent: (agentId) => {
+			if (!state.reviveOk) return false;
+			const target = state.tabs.find((candidate) => candidate.id === agentId);
+			if (!target || target.status !== "error") return false;
+			// 与 AgentManager.reviveIfProcessAlive 同语义：原地翻状态（list() 返回同一引用）
+			target.status = "idle";
+			state.revived.push(agentId);
+			return true;
+		},
+		stopAgentIfIdle: async (agentId) => {
+			state.stopIfIdleCalls.push(agentId);
+			if (state.busyAgents.has(agentId)) return { ok: false, error: { code: "SESSION_RUNTIME_BUSY" } };
 			if (state.failAgents.has(agentId)) {
 				return { ok: false, error: { code: "mock-fail" } };
 			}
@@ -179,7 +231,11 @@ function makeReleaser() {
 		},
 	};
 	const agents = { list: () => state.tabs };
-	const releaser = new IdleAgentReleaser(coordinator, agents, () => state.settings, undefined, 60_000);
+	const logger = {
+		warn: (...args) => state.warns.push(args),
+		info: () => {},
+	};
+	const releaser = new IdleAgentReleaser(coordinator, agents, () => state.settings, logger, 60_000, undefined, hooks);
 	return { releaser, state };
 }
 
@@ -222,7 +278,7 @@ test("releaser.sweep：聚焦会话豁免释放", async (t) => {
 	assert.equal(state.stopped.includes("agent-focus"), false);
 });
 
-test("releaser.sweep：stopAgentById 失败不抛出，其余照常释放", async (t) => {
+test("releaser.sweep：stopAgentIfIdle 失败不抛出，其余照常释放", async (t) => {
 	t.mock.timers.enable({ apis: ["Date"] });
 	const { releaser, state } = makeReleaser();
 	state.settings.idleAgentKeepCount = 1;
@@ -233,6 +289,23 @@ test("releaser.sweep：stopAgentById 失败不抛出，其余照常释放", asyn
 	await releaser.sweep();
 	// a 释放失败（不抛异常），b 释放成功；c 是保留项
 	assert.deepEqual([...state.stopped].sort(), ["b"]);
+	assert.equal(state.warns.length, 1);
+	assert.deepEqual([...state.stopIfIdleCalls].sort(), ["a", "b"]);
+});
+
+test("releaser.sweep：在途 dispatch lease（SESSION_RUNTIME_BUSY）按正常跳过处理，不当失败告警", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const { releaser, state } = makeReleaser();
+	state.settings.idleAgentKeepCount = 1;
+	state.busyAgents.add("a");
+	state.tabs = [tab("a", "idle"), tab("b", "idle"), tab("c", "idle")];
+	await releaser.sweep();
+	t.mock.timers.tick(2 * MIN);
+	await releaser.sweep();
+	// a 有在途回合：跳过且不告警；b 照常释放，c 保留。
+	assert.deepEqual([...state.stopped].sort(), ["b"]);
+	assert.equal(state.warns.length, 0);
+	assert.deepEqual([...state.stopIfIdleCalls].sort(), ["a", "b"]);
 });
 
 test("releaser.sweep：释放成功后触发 onAgentReleased 收尾回调", async (t) => {
@@ -243,7 +316,7 @@ test("releaser.sweep：释放成功后触发 onAgentReleased 收尾回调", asyn
 		{
 			getFocusedSession: () => state.focusedSessionId,
 			getAgentId: () => undefined,
-			stopAgentById: async (agentId) => {
+			stopAgentIfIdle: async (agentId) => {
 				state.stopped.push(agentId);
 				return { ok: true, value: { sessionId: "s", agentId, runtimeGeneration: 1 } };
 			},
@@ -262,6 +335,74 @@ test("releaser.sweep：释放成功后触发 onAgentReleased 收尾回调", asyn
 	assert.equal(released.length, 1);
 	assert.equal(released[0].agentId, "a");
 	assert.deepEqual(released[0].target, { sessionId: "s", agentId: "a", runtimeGeneration: 1 });
+});
+
+test("releaser.sweep：error 超时后复原为 idle，且不在同一轮释放", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const { releaser, state } = makeReleaser();
+	state.reviveOk = true;
+	state.settings.idleAgentKeepCount = 1;
+	state.tabs = [tab("a", "error")];
+	await releaser.sweep(); // t0：记录错误起点
+	assert.deepEqual(state.revived, []);
+	t.mock.timers.tick(2 * MIN);
+	await releaser.sweep(); // t+2：复原（进程、消息、错误卡片都不动）
+	assert.deepEqual(state.revived, ["a"]);
+	assert.deepEqual(state.stopped, [], "复原当轮不释放：从复原时刻重新计闲置");
+});
+
+test("releaser.sweep：复原后的 agent 回到普通闲置回收流程", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const { releaser, state } = makeReleaser();
+	state.reviveOk = true;
+	state.settings.idleAgentKeepCount = 1;
+	state.tabs = [tab("a", "error")];
+	await releaser.sweep();
+	t.mock.timers.tick(2 * MIN);
+	await releaser.sweep(); // a 复原成 idle（idleSince = t+2）
+	assert.deepEqual(state.revived, ["a"]);
+
+	t.mock.timers.tick(3 * MIN);
+	state.tabs.push(tab("b", "idle")); // t+5：更晚出现的闲置 agent
+	await releaser.sweep();
+	assert.deepEqual(state.stopped, [], "只有 a 到期，保留数内不释放");
+
+	t.mock.timers.tick(3 * MIN);
+	await releaser.sweep(); // t+8：a 闲置 6 分钟、b 3 分钟 → 释放最久的 a
+	assert.deepEqual(state.stopped, ["a"]);
+});
+
+test("releaser.sweep：coordinator 拒绝复原时不动 error agent，且下轮继续重试", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const { releaser, state } = makeReleaser(); // reviveOk 默认 false：进程已死/未绑定/待答请求
+	state.settings.idleAgentKeepCount = 1;
+	state.tabs = [tab("a", "error"), tab("b", "idle")];
+	await releaser.sweep();
+	t.mock.timers.tick(2 * MIN);
+	await releaser.sweep();
+	assert.deepEqual(state.revived, []);
+	assert.equal(state.tabs.find((candidate) => candidate.id === "a").status, "error");
+	assert.deepEqual(state.stopped, []);
+
+	// 计时不因拒绝而清空：下一轮仍在候选里重试（进程恢复/用户答完请求后即可收敛）
+	state.reviveOk = true;
+	await releaser.sweep();
+	assert.deepEqual(state.revived, ["a"]);
+});
+
+test("releaser.sweep：注入可见性探针后，可见会话既不释放也不复原", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const { releaser, state } = makeReleaser({ isAgentVisible: (agentId) => agentId === "visible" || agentId === "err-visible" });
+	state.reviveOk = true;
+	state.settings.idleAgentKeepCount = 1;
+	state.tabs = [tab("visible", "idle"), tab("hidden-a", "idle"), tab("hidden-b", "idle"), tab("err-visible", "error")];
+	await releaser.sweep();
+	t.mock.timers.tick(2 * MIN);
+	await releaser.sweep();
+	// visible 闲置最久但正在分栏展示：豁免且不占保留名额 → 释放 hidden-a
+	assert.deepEqual(state.stopped, ["hidden-a"]);
+	assert.deepEqual(state.revived, [], "可见会话的 error 状态不在后台被翻转");
+	assert.equal(state.tabs.find((candidate) => candidate.id === "err-visible").status, "error");
 });
 
 test("releaser.start/stop：幂等，stop 后不再轮询", async () => {

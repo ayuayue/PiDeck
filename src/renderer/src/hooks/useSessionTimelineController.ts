@@ -44,6 +44,7 @@ import { shouldDeferJumpUntilLoaded } from "./timeline/timelineRevealChannel";
 import { resolveJumpMessageIndex, resolveJumpScrollTarget } from "../components/session/timeline/jumpTarget";
 import { shouldResetExpandBudget } from "./timelineJumpGuard";
 import { BOTTOM_THRESHOLD, deriveSessionSurfaceRuntime, findBrowsePin, isKnownEmptySessionRecord, isTimelineAtBottom, matchesTimelineOwner, resolveSessionTimelineRestoreState, resolveTimelineTopCompensation, shouldSkipInitialDiskRead, timelineViewportTop } from "./session/timeline/timelineSurfacePolicy";
+import { timelineRestoreNeedsSolidMount } from "./session/timeline/timelineSurfacePolicy";
 import type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 import { useTimelineJumpNavigation } from "./session/timeline/useTimelineJumpNavigation";
 import { JUMP_DOM_WAIT_MAX_FRAMES, useTimelineJumpState } from "./session/timeline/useTimelineJumpState";
@@ -74,6 +75,7 @@ export {
 	restoreTimelineAnchor,
 	shouldSkipInitialDiskLoad,
 	shouldSkipInitialDiskRead,
+	timelineRestoreNeedsSolidMount,
 } from "./session/timeline/timelineSurfacePolicy";
 export type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
 /** 翻页冷却（ms）：加载完成后立即再滚到顶不连翻，需停顿后重新触发（防惯性滚动连翻多页）。 */
@@ -1099,8 +1101,12 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		expandWindow,
 		windowExpandableRef,
 		isSurfaceLoading,
-		navBlockingVirtualization: Boolean(diskPage) || restorePhase !== "complete",
-		// 虚拟列表必须保留正在阅读的行，即使它已落到预渲染区域之外。
+		// diskPage 路径需要整表挂载；恢复期只有带锚点的路径按 id 查 DOM 行，
+		// 无锚点走贴底恢复保持虚拟化，避免每次切会话整表挂载一遍再卸载。
+		navBlockingVirtualization: Boolean(diskPage) || timelineRestoreNeedsSolidMount(restorePhase, restoreAnchor),
+		/** 当前钉住的行（浏览态）。渲染层用它把所在 run 交给 VirtualRunList 的
+		 *  pinnedRunKeys，让 rangeExtractor 强制挂载 —— 扩窗/翻页在顶部插入后这一行会
+		 *  被推出 overscan，查不到就补不了位移。读 ref，不触发渲染。 */
 		readPinnedMessageId: () => browsePinRef.current?.messageId ?? null,
 		isReadingRowFrozen,
 		settleFrozenRow: () => {

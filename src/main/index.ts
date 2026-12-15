@@ -193,6 +193,7 @@ if (!electronChromiumSandboxEnabled) {
 // V8 总 55MB → 210MB 不回落，RSS 基线随每次操作抬升）。
 // 这里的 384MB 是**主进程**档位；渲染进程不能跟着吃这个值（会被 msg 体量打爆 V8，
 // #213），所以每个窗口额外用 additionalArguments 抬到 RENDERER_MAX_OLD_SPACE_MB。
+if (process.platform === "linux" && process.env.PIDECK_SOFTWARE_RENDERING === "1") app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 
 // Windows 系统通知必须设置 AppUserModelID，否则通知不显示、点击事件不触发。
@@ -366,8 +367,9 @@ import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "./session
 import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "./sessions/runtime/activationRuntimeEvents";
 import { emitReplacementSnapshot } from "./sessions/runtime/replacementRuntimeSnapshot";
 import { migrateMergedSessionPinnedIds } from "./sessions/sessionPinnedIdsMigration";
+import { startIdleMemoryTrim } from "./memory/idleMemoryTrim";
 import { IdleAgentReleaser } from "./sessions/IdleAgentReleaser";
-import { VisibleSessionRegistry, shouldDeliverLiveStreamToMainWindow } from "./sessions/visibleSessionRegistry";
+import { VisibleSessionRegistry, VisibleSessionUnion, shouldDeliverLiveStreamToMainWindow } from "./sessions/visibleSessionRegistry";
 import { StaleDraftReaper } from "./sessions/StaleDraftReaper";
 import { SessionCommandIpcError } from "./sessions/SessionCommandIpcError";
 import { appendSessionForkSuffix } from "./sessions/sessionForkTitle";
@@ -635,6 +637,8 @@ const trayDeps: TrayDeps = {
 let mainWindowVisualIntent: MainWindowVisualIntent = "normal";
 /** 主窗口实际挂载的会话（当前 + 分屏）：live 流只发这些会话，见 visibleSessionRegistry.ts。 */
 const visibleSessions = new VisibleSessionRegistry();
+/** 所有窗口（主窗口 + 极简浮窗）可见会话的并集：自动回收靠它避免杀掉浮窗里正在看的空闲会话。 */
+const windowVisibleSessions = new VisibleSessionUnion();
 /**
  * 草稿 DSH 会话的技能目录入口（懒装配）：sessionCatalog/dshAgentManager 都是
  * whenReady 之后才赋值，构造必须延迟到首次 IPC 调用，避免启动顺序耦合。
@@ -3176,6 +3180,7 @@ function registerIpc() {
 		validationCatalogModels,
 		videoSessionStore,
 		visibleSessions,
+		windowVisibleSessions,
 		workbuddySessionImporter,
 		wslSessionScannerFor,
 		zcodeSessionImporter,
@@ -4318,7 +4323,8 @@ app
 		});
 		setupLinkedSessions();
 		// 闲置 agent 自动释放（内存优化）：轮询 agents.list() 自记 idle 时长，释放走
-		// coordinator.stopAgentById（解绑 + agents.stop + agents:state 推送，会话状态自动同步）。
+		// coordinator.stopAgentIfIdle（尊重在途 dispatch lease，解绑 + agents.stop +
+		// agents:state 推送，会话状态自动同步）。
 		// 设置项（开关/保留数/闲置时长）每次扫描时读取，改设置后下一轮自动生效。
 		idleAgentReleaser = new IdleAgentReleaser(
 			sessionRuntimeCoordinator,
@@ -4332,8 +4338,20 @@ app
 				terminalManager.closeAgent(agentId);
 				if (target) emitSessionRuntimeDetach(target);
 			},
+			{
+				isAgentVisible: (id) => {
+					const sessionId = sessionRuntimeCoordinator.getSessionId(id);
+					// 任一窗口（主窗 / 极简浮窗）正在展示该会话都算可见：浮窗是独立渲染进程，
+					// 只问主窗口登记会把浮窗里正在看的空闲会话误回收。
+					return !!sessionId && (windowVisibleSessions.isVisible(sessionId) || sessionRuntimeCoordinator.getFocusedSession() === sessionId || sessionRuntimeCoordinator.hasPendingUiRequest(sessionId, id));
+				},
+			},
 		);
 		idleAgentReleaser.start();
+		if (["win32", "linux", "darwin"].includes(process.platform)) {
+			const stopTrim = startIdleMemoryTrim({ listAgentStatuses: () => compositeAgentGateway?.list().map((tab) => tab.status) });
+			quitCleanup.register("background-memory-trim", stopTrim);
+		}
 		quitCleanup.register("idle-agent-releaser", () => idleAgentReleaser?.stop());
 		// 零内容草稿自动清理：小窗/主窗「新建后不用」的空草稿在运行期间定期剔除
 		// （语义对齐 SessionCatalog.load 的启动清理，但豁免用户投入信号：命名/选模型/预选配置）。

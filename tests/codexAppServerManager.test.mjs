@@ -36,6 +36,228 @@ function complete(cli) {
 	notify(cli, "turn/completed", { turn: { id: "turn-1", status: "completed", items: [] } });
 }
 
+/** 复用真实连接、管理器和内存管道，模拟原生 Codex 长回合，不启动用户 CLI。 */
+async function waitingTurn(t, deps = {}, overrides = {}) {
+	t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1_000_000 });
+	t.after(() => setup.procs.forEach((cli) => cli.proc.kill()));
+	const setup = nativeHarness(t, overrides, { promptTurnTimeoutMs: 100_000, ...deps });
+	const tab = await setup.createAgent(TOOL.id);
+	const cli = setup.lastProc();
+	const send = () => setup.manager.sendPrompt({ agentId: tab.id, message: "keep this turn" });
+	const pending = send();
+	await drain();
+	const notice = async () => (await setup.manager.getRuntimeState(tab.id)).codexWait;
+	const reply = async (notice, confirmed = true) => (await setup.manager.sendUIResponse(tab.id, notice.requestId, { confirmed })).accepted;
+	return { ...setup, tab, cli, pending, send, notice, reply, advance: (ms) => t.mock.timers.tick(ms) };
+}
+
+test("native wait: tool completion, default silence, 60s warning cap and repeated extensions never resend", async (t) => {
+	const { cli, pending, notice, reply, advance } = await waitingTurn(t, { promptTurnTimeoutMs: undefined });
+	const item = { type: "commandExecution", id: "tool", command: "git status" };
+	notify(cli, "item/started", { item });
+	advance(12_000);
+	notify(cli, "item/completed", { item: { ...item, exitCode: 0 } });
+	const progress = Date.now();
+	advance(182_800);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 0);
+	advance(267_200);
+	const half = await notice();
+	assert.equal(half.phase, "model");
+	assert.equal(half.actionable, false);
+	assert.equal(await reply(half), false);
+	advance(389_999);
+	assert.equal((await notice()).actionable, false);
+	advance(1);
+	for (let i = 0; i < 2; i++) {
+		const choice = await notice();
+		assert.equal(choice.deadline - Date.now(), 60_000);
+		assert.equal(choice.lastProgressAt, progress);
+		assert.equal(await reply(choice), true);
+		assert.equal(await reply(choice), false);
+		assert.equal(await notice(), null);
+		advance(840_000);
+	}
+	const old = await notice();
+	notify(cli, "item/agentMessage/delta", { itemId: "a", delta: "done" });
+	assert.equal(await notice(), null);
+	assert.equal(await reply(old), false);
+	complete(cli);
+	assert.equal((await pending).accepted, true);
+	assert.equal(cli.methodFrames("turn/start").length, 1);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 0);
+});
+
+test("native wait: extension before ACK renews the start RPC too; late ACK invalidates its prompt", async (t) => {
+	const { cli, advance, reply, notice, pending } = await waitingTurn(t, {}, { "turn/start": () => undefined });
+	advance(90_000);
+	const ack = await notice();
+	assert.equal(ack.phase, "ack");
+	assert.equal(await reply(ack), true);
+	advance(90_000);
+	await drain();
+	const second = await notice();
+	assert.equal(second.phase, "ack");
+	cli.writeFromCli({ id: cli.methodFrames("turn/start")[0].id, result: { turn: { id: "turn-1" } } });
+	await drain();
+	assert.equal(await reply(second), false);
+	advance(50_000);
+	assert.equal((await notice()).phase, "model");
+	notify(cli, "item/agentMessage/delta", { itemId: "a", delta: "ok" });
+	complete(cli);
+	assert.equal((await pending).accepted, true);
+	assert.equal(cli.methodFrames("turn/start").length, 1);
+});
+
+test("native wait: keeping the original deadline survives immediate interrupt completion, even with no output", async (t) => {
+	const { advance, notice, reply, cli, pending, manager, tab } = await waitingTurn(t);
+	advance(90_000);
+	const choice = await notice();
+	notify(cli, "ping", {});
+	notify(cli, "thread/name/updated", { threadName: "renamed" });
+	notify(cli, "thread/tokenUsage/updated", { turnId: "other", tokenUsage: {} });
+	await drain();
+	assert.equal((await notice()).requestId, choice.requestId);
+	assert.equal(await reply(choice, false), true);
+	assert.equal(await notice(), null);
+	assert.equal(await reply(choice), false);
+	advance(10_000);
+	await drain();
+	advance(5); // Windows 模拟进程的有序退出宽限。
+	const result = await pending;
+	assert.equal(result.i18nKey, "acp.turnTimeout");
+	assert.equal(result.delivery, "unknown");
+	assert.equal(JSON.parse(result.debugDetails).reason, "deadline");
+	assert.equal(cli.methodFrames("turn/interrupt").length, 1);
+	assert.equal(manager.getMessages(tab.id)[0].text, "keep this turn");
+});
+
+test("native wait: shorter silence budget refreshes independently of real progress; no empty-turn fallback", async (t) => {
+	const { cli, advance, notice, reply, pending } = await waitingTurn(t, { promptStallTimeoutMs: 20_000 });
+	advance(18_000);
+	assert.equal(await reply(await notice()), true);
+	advance(19_999);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 0);
+	advance(1);
+	const result = await pending;
+	assert.equal(result.i18nKey, "acp.stallForceStopped");
+	assert.equal(result.delivery, "unknown");
+	const details = JSON.parse(result.debugDetails);
+	assert.equal(details.silentMs, 38_000);
+	assert.equal(details.budgetUsedMs, 20_000);
+	assert.equal(details.extensions, 1);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 1);
+});
+
+test("native wait: overlapping tools and confirmed children suppress only short silence, never unrelated thread updates", async (t) => {
+	const { cli, advance, notice, reply, pending } = await waitingTurn(t, { promptStallTimeoutMs: 20_000 });
+	const item = (type, id, data = {}, method = "item/completed") => notify(cli, method, { item: { type, id, ...data } });
+	item("commandExecution", "cmd", { command: "git status" }, "item/started");
+	advance(50_000);
+	assert.equal((await notice()).phase, "tool");
+	item("collabAgentToolCall", "call", {}, "item/started");
+	item("commandExecution", "cmd", { exitCode: 0 });
+	advance(50_000);
+	assert.equal((await notice()).phase, "subagent");
+	item("collabAgentToolCall", "call", { agentsStates: { a: { status: "pendingInit" }, b: { status: "running" } } });
+	item("subAgentActivity", "act", { agentThreadId: "c", kind: "started" });
+	item("subAgentActivity", "act2", { agentThreadId: "c", kind: "interacted" });
+	item("collabAgentToolCall", "poll", { agentsStates: { a: { status: "errored" }, b: { status: "completed" } } });
+	advance(90_000);
+	const child = await notice();
+	assert.equal(child.phase, "subagent");
+	assert.equal(child.deadline - Date.now(), 10_000);
+	notify(cli, "item/completed", { threadId: "other", item: { type: "subAgentActivity", agentThreadId: "c", kind: "completed" } });
+	assert.equal((await notice()).requestId, child.requestId);
+	item("subAgentActivity", "act3", { agentThreadId: "c", kind: "interrupted" });
+	assert.equal(await reply(child), false);
+	advance(10_000);
+	assert.equal((await notice()).phase, "model");
+	assert.equal(cli.methodFrames("turn/interrupt").length, 0);
+	notify(cli, "item/agentMessage/delta", { itemId: "a", delta: "done" });
+	complete(cli);
+	assert.equal((await pending).accepted, true);
+});
+
+test("native wait: pending approval withdraws reminders, then stop invalidates the next one", async (t) => {
+	const { cli, advance, notice, reply, pending, manager, tab, events } = await waitingTurn(t);
+	advance(90_000);
+	const old = await notice();
+	cli.writeFromCli({ id: "approval", method: "item/commandExecution/requestApproval", params: { threadId: "thread-1", turnId: "turn-1", itemId: "cmd", command: "git status" } });
+	await drain();
+	assert.equal(await notice(), null);
+	assert.equal(await reply(old), false);
+	for (let i = 0; i < 25; i++) advance(5000);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 0);
+	const request = events.uiRequests.find((event) => event.method === "select");
+	await manager.sendUIResponse(tab.id, request.requestId, { value: "Allow once" });
+	advance(90_000);
+	const current = await notice();
+	assert.equal(current.actionable, true);
+	await manager.abort(tab.id);
+	assert.equal(await reply(current), false);
+	assert.equal((await pending).accepted, true);
+	assert.equal(await notice(), null);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 1);
+});
+
+test("native wait: disconnect before ACK is unknown and never retried", async (t) => {
+	const { cli, advance, notice, reply, pending, spawnCalls, manager, tab } = await waitingTurn(t, { readAcpTurnRetrySettings: () => ({ enabled: true, maxRetries: 2 }) }, { "turn/start": () => undefined });
+	advance(90_000);
+	const old = await notice();
+	cli.proc.stdout.end();
+	const result = await pending;
+	assert.equal(await reply(old), false);
+	assert.equal(result.i18nKey, "acp.turnDisconnected");
+	assert.equal(result.delivery, "unknown");
+	assert.equal(JSON.parse(result.debugDetails).phase, "ack");
+	assert.equal(manager.getMessages(tab.id)[0].text, "keep this turn");
+	assert.equal(spawnCalls.length, 1);
+});
+
+test("native wait: unresponsive silence cancellation still escalates after five seconds", async (t) => {
+	const { advance, pending, cli } = await waitingTurn(t, { promptStallTimeoutMs: 20_000 }, { "turn/interrupt": () => ({}) });
+	advance(20_000);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 1);
+	advance(4999);
+	assert.equal(cli.proc.exitCode, null);
+	advance(1);
+	await drain();
+	advance(5);
+	const result = await pending;
+	assert.equal(result.i18nKey, "acp.stallForceStopped");
+	assert.equal(result.delivery, "unknown");
+	assert.equal(JSON.parse(result.debugDetails).escalated, true);
+	assert.equal(cli.methodFrames("turn/interrupt").length, 1);
+	assert.notEqual(cli.proc.exitCode, null);
+});
+
+test("native wait: concurrent sessions and later turns cannot reuse a choice", async (t) => {
+	const { advance, pending, cli, manager, tab, notice, reply, send, createAgent, lastProc } = await waitingTurn(t);
+	const other = await createAgent(TOOL.id);
+	const otherCli = lastProc();
+	const second = manager.sendPrompt({ agentId: other.id, message: "second" });
+	await drain();
+	advance(90_000);
+	const choice = await notice();
+	const otherNotice = (await manager.getRuntimeState(other.id)).codexWait;
+	assert.equal((await manager.sendUIResponse(other.id, choice.requestId, { confirmed: true })).accepted, false);
+	assert.equal(await reply(choice), true);
+	assert.equal((await manager.getRuntimeState(other.id)).codexWait.requestId, otherNotice.requestId);
+	for (const proc of [cli, otherCli]) {
+		notify(proc, "item/agentMessage/delta", { itemId: "a", delta: "done" });
+		complete(proc);
+	}
+	assert.equal((await pending).accepted, true);
+	assert.equal((await second).accepted, true);
+	const next = send();
+	await drain();
+	advance(90_000);
+	assert.equal(await reply(choice), false);
+	assert.equal((await notice()).actionable, true);
+	await manager.abort(tab.id);
+	await next;
+});
+
 test("manager launches the user's native CLI and projects the native turn through the existing session lifecycle", async (t) => {
 	const envPrefixes = [];
 	const { manager, createAgent, spawnCalls, lastProc } = nativeHarness(
@@ -123,7 +345,8 @@ test("confirmed turn timeout also closes the CLI instead of replaying an uncerta
 });
 
 test("native reasoning and retry events without timeline output refresh only the matching turn's stall clock", async (context) => {
-	context.mock.timers.enable({ apis: ["Date", "setInterval"], now: 1_000_000 });
+	context.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: 1_000_000 });
+	context.after(() => lastProc().proc.kill());
 	const { manager, createAgent, lastProc } = nativeHarness(context, {}, { promptStallTimeoutMs: 60_000 });
 	const tab = await createAgent(TOOL.id);
 	const pending = manager.sendPrompt({ agentId: tab.id, message: "think" });

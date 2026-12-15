@@ -1,6 +1,6 @@
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type RefObject, type ReactNode } from "react";
 import { type GroupImperativeHandle, type PanelImperativeHandle } from "react-resizable-panels";
 import { ResizablePanel, ResizablePanelGroup } from "../ui-shadcn/resizable";
 import type { ChatMessage, GitBranchInfo, ImageContent, Project, TerminalTarget, TerminalThemeId } from "../../../../shared/types";
@@ -9,6 +9,7 @@ import { isLanWeb, desktopApi as api } from "../../desktopApi";
 import { SessionHeader } from "./SessionHeader";
 import { SessionBranchBar } from "./SessionBranchBar";
 import { RemoteSessionConnectionNotice } from "./RemoteSessionConnectionNotice";
+import { CodexWaitBanner } from "./CodexWaitBanner";
 import { RemoteSessionTrustNotice } from "./RemoteSessionTrustNotice";
 import { SessionGoalStrip } from "./SessionGoalStrip";
 import { SessionSubagentsStrip } from "./SessionSubagentsStrip";
@@ -211,7 +212,18 @@ export function SessionView({
 	const sessionTurnCount = useMemo(() => sessionTurnCountOf(outlineItemsForCount, directoryEntryIds), [outlineItemsForCount, directoryEntryIds]);
 	const paneServices = useSessionPaneServices();
 	// 落点随本栏时间线挂载/卸载更新；发送控制器仍只有 ComposerArea 内的一份。
-	const [replyActionsTarget, setReplyActionsTarget] = useState<HTMLDivElement | null>(null);
+	//
+	// 落点只存 ref，不进 state/props：DOM 节点一旦成为 props 字段，就会被 ComposerArea 某次
+	// render 的闭包上下文长期钉住（实测链：flushDraft → send → options → props → 已卸载的落点），
+	// 切走后整棵历史会话视图都回收不了（5 轮切换 detached 节点 +5.2 万）。ref 对象的生命周期
+	// 与本栏实例一致，切走/卸载后 current 即为 null，陈旧引用只能钉住一个空壳对象。
+	const replyActionsTargetRef = useRef<HTMLDivElement | null>(null);
+	const [, bumpReplyActionsTarget] = useReducer((n: number) => n + 1, 0);
+	const setReplyActionsTarget = useCallback((node: HTMLDivElement | null) => {
+		if (replyActionsTargetRef.current === node) return;
+		replyActionsTargetRef.current = node;
+		bumpReplyActionsTarget();
+	}, []);
 	// 回复快捷操作规则：全局一份快照（主进程读 userData/reply-actions.json），
 	// SessionReplyActions 只读；保存入口在设置页，保存后整份替换 atom。
 	// 只取 items（规则数组），避免整个 hook 返回值每渲染变引用拖累下游 memo。
@@ -375,6 +387,7 @@ export function SessionView({
 					    必须用 askPanelVisible 而不是仅 runtimeUi 门控：overlay 无 pending 时返回 null，
 					    只看 runtimeUi 会留下一个空浮层。 */}
 					{runtimeUi && askPanelVisible ? <FloatingAskLayer>{runtimeUi}</FloatingAskLayer> : null}
+					{!askPanelVisible && <CodexWaitBanner sessionId={sessionId} sessionTitle={sessionTitle} />}
 					{/* 有消息或仍在加载：列底固有高度输入栏。空会话就绪后卸掉，改由起始页居中输入。
               max-height 相对本列：窗口放大后上限抬起，待办/改文件条随内容恢复，不锁死像素。 */}
 					{bottomComposerVisible && (
@@ -414,7 +427,7 @@ export function SessionView({
 								}
 								replyActionMessages={sessionTimeline.messages}
 								replyActionRules={replyActionRuleItems}
-								replyActionsTarget={replyActionsTarget}
+								replyActionsTargetRef={replyActionsTargetRef}
 								replyActionsBlocked={askPanelVisible || isRestarting || isAgentStarting || sessionTimeline.isSurfaceLoading}
 							/>
 						</div>

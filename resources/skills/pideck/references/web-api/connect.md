@@ -1,40 +1,36 @@
-# connect · 连接与身份（类型版）
+# connect · 连接与身份
 
 > 索引：§0–§2 本文件 · `read.md` · `message.md` · `collaboration.md` · `restart.md` · `actions.md` · `boundaries.md` · `maintenance.md` · `endpoints.md`
 
-## 0 类型
+## 0 连接范围
 
-`Γ ⊢ 连上 : Bearer × Base`
-
-Γ = ①「设置 → Web 服务」已开；② `%APPDATA%/PiDeck/settings.json` 可读；③ shell 是 Git Bash（`echo $APPDATA` 有值）。
-
-| 件 | 形状 |
-| --- | --- |
-| 形成 | Γ 三项各一条命令可查 |
-| 引入 | §1 命令，期望 `port=8765 token长度=36` |
-| 消去 | §3 四条自检全绿 |
-| 反例 | health 非 200 仍去发消息；令牌长度 0 仍去请求 |
-
-**每段 bash 独立 shell，变量不跨段。** 下面各节都假设 `$AUTH`、`$BASE` 在同一次调用里设好。
+只有使用本机 Web API 才需要连接。核对当前通道、服务和授权，不把另一个实例的响应算作当前实例的证据。下面以 Windows Git Bash 为例，同一 shell 内设置变量；隐藏命令跟踪，不记录鉴权头。
 
 ## 1 取令牌与端口
 
+使用已授权的本机配置或安全注入。先在「设置 → Web 服务」核对实际实例。标准通道示例只读当前配置，Dev 或自定义目录需改为已核实的路径。不要遍历多个配置拿第一个令牌；设置文件内容不得作为 shell 代码执行。
+
 ```bash
-eval "$(node -e 'const fs=require("fs"),p=require("path");const base=process.env.APPDATA;for(const d of ["PiDeck","PiDeck Dev"]){try{const s=JSON.parse(fs.readFileSync(p.join(base,d,"settings.json"),"utf8"));if(s.webServiceToken){console.log("export TOKEN="+s.webServiceToken);console.log("export PORT="+(s.webServicePort||8765));break}}catch{}}')"
-[ -n "$TOKEN" ] || echo "令牌为空：服务没开，或设置文件不在预期位置"
+set +x
+unset TOKEN PORT AUTH BASE
+CONFIG="${APPDATA:?}/PiDeck/settings.json"
+read -r PORT TOKEN < <(node -e '
+  let s;
+  try { s = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")); } catch { process.exit(1); }
+  const p = s.webServicePort ?? 8765;
+  if (!Number.isInteger(p) || p < 1 || p > 65535 || typeof s.webServiceToken !== "string" || !/^\S+$/.test(s.webServiceToken)) process.exit(1);
+  console.log(p, s.webServiceToken);
+' "$CONFIG") || exit 1
 export AUTH="Authorization: Bearer $TOKEN"
 export BASE="http://127.0.0.1:$PORT"
-echo "port=$PORT token长度=${#TOKEN}"
+unset TOKEN
 ```
 
-| 反例 | 后果 |
-| --- | --- |
-| 拿 `settings.json` 的哈希或字节数当判据 | 该文件运行时被改写，字节数可能不变；红了也不代表配置被改 |
-| 每段脚本不重读令牌 | 令牌重置后旧值全 401，与「服务没开」同形，分不清 |
+端口默认值不是实测结果。令牌重置、通道变化或连接失败时，停用旧鉴权和基于旧实例的判断，重新核对；不要输出令牌或把它写入 URL。
 
 ## 2 自己的身份
 
-`echo $PIDECK_SESSION_ID` —— 唯一判据。空 = 不在 PiDeck 里跑（终端 TUI 不适用后面各节）。
+`echo $PIDECK_SESSION_ID` 是首选线索。为空不能推出目标一定是别人。
 
 | 反例 | 为什么错 |
 | --- | --- |
@@ -42,15 +38,14 @@ echo "port=$PORT token长度=${#TOKEN}"
 | `grep ^PI_` 筛选 | `PIDECK_SESSION_ID` 不以 `PI_` 开头，整条漏掉 |
 | 用标题／`updatedAt`／`model` 当身份 | 三者都不是身份 |
 
-兜底（`$PIDECK_SESSION_ID` 为空时）：按 `sessionPath` 匹配 `$PI_SESSION_FILE`。
+仅当本地文件路径非空且为普通持久化会话时，才可用路径交叉核对；不把路径当作跨会话写入的身份凭据。
 
 ```bash
 curl -s -H "$AUTH" "$BASE/api/sessions/runtimes" |
-  node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));const s=j.runtimes.find(r=>r.sessionPath===process.env.PI_SESSION_FILE);console.log(s?s.sessionId:"没找到")'
+  node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));const f=process.env.PI_SESSION_FILE;const a=j.runtimes.filter(r=>f && r.sessionPath===f);console.log(a.length===1?a[0].sessionId:"身份未确认")'
 ```
 
-打印 uuid 就是你；「没找到」= 你不在这台 PiDeck 里。匹配区分大小写。
-**查不到就当它不存在**——拿查不到的 id 去判断「目标是不是我自己」，结论必然「不是我」，于是停掉自己。
+没有唯一匹配、身份冲突或无法排除自操作时，不向目标发消息或执行停止、重启。只读检查可以继续。
 
 ## 3 连通性自检（四条，必须在同一次调用里）
 
@@ -64,12 +59,12 @@ curl -s -H "$AUTH" "$BASE/api/sessions/runtimes" | head -c 300                  
 | 观察 | 结论 |
 | --- | --- |
 | health ≠ 200 | 服务没开或端口不对（与令牌无关） |
-| 无令牌 ≠ 401 | 服务开着但鉴权没生效 |
+| 无令牌 ≠ 401 | 核对状态码、通道和实际鉴权配置，不能单凭这一项判断 |
 | 有令牌 401 | 令牌错（或已重置） |
 
 ## 4 子非鱼：对方不知道你知道什么
 
-`Γ ⊢ 消息 : 可执行`。 Γ = 接收方没有读过任何技能、可能是旧版、可能刚重启、上下文可能被压缩过。
+假设接收方没有读过技能，也可能刚刚重启。给足完成任务所需的上下文，不要附上凭据。
 
 | 判据 | 谁判 | 怎么验 |
 | --- | --- | --- |

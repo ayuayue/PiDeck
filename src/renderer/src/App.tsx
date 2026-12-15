@@ -71,6 +71,7 @@ import { useDirectoryImport } from "./hooks/useDirectoryImport";
 import { useQueuedPrompt } from "./hooks/useQueuedPrompt";
 import { useComposerStateSessionPrune } from "./hooks/useComposerStateSessionPrune";
 import { useStoppedSessionCacheTrim } from "./hooks/useStoppedSessionCacheTrim";
+import { useIdleSessionReclaim } from "./hooks/useIdleSessionReclaim";
 import { activeAgentIdAtom } from "./hooks/useSessionRuntimeController";
 import { useUserMessageEditReplay } from "./hooks/useUserMessageEditReplay";
 import { isLiveRuntimeStatus } from "./utils/sessionCommands";
@@ -892,6 +893,8 @@ export function App() {
 	useComposerStateSessionPrune(store);
 	// 运行时已停止的会话离开视野（切走 / 关 Tab）后立刻回收消息缓存（#519）。
 	useStoppedSessionCacheTrim(store);
+	// 空闲会话（关掉的 Tab、已 detach）按时间兜底回收，补 LRU 名额不下沉的缺口。
+	useIdleSessionReclaim(store);
 	useSessionRuntimeBridge({
 		// 「停止响应较慢」→ 重启会话：会杀掉当前 pi 进程重建（丢正在跑的那一轮），
 		// 因此走 overlays 确认框，和 Tab ⋯ 菜单的「重启进程」同一份文案与判定。
