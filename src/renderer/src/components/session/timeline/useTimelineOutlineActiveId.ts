@@ -173,7 +173,7 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		// 不会随行内工具卡数量线性增长。
 		const messageListObserver = typeof MutationObserver === "undefined" || !messageList ? undefined : new MutationObserver(scheduleContentMeasurement);
 		const handleMessageAnimationEnd = (event: AnimationEvent) => {
-			if (event.animationName === "message-enter" || event.animationName === "top-enter") {
+			if (event.animationName === "message-enter") {
 				scheduleSync(true);
 			}
 		};

@@ -198,7 +198,8 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 	// 常是正在流式渲染的会话：小文档立即全量无可感卡顿；大文档（>40K）同样走 idle
 	// 调度，避免 shiki 全量高亮与会话流式渲染抢主线程（2027-02 分屏卡顿修复）。
 	const wasStreamingRef = useRef(false);
-	const [settleFull, setSettleFull] = useState(false);
+	// 已完成的历史正文直接进入最终渲染，避免翻页时先挂冻结树再整棵替换，导致公式重复排版和锚点漂移。
+	const [settleFull, setSettleFull] = useState(() => !isStreamingNow && !props.paused && !props.background && displayText.length <= STREAM_LIGHT_MAX_CHARS);
 	const effectiveLight = props.light || isStreamingNow || !settleFull || Boolean(props.paused) || Boolean(props.background) || shouldKeepLightOnSettle(props.text.length);
 	useEffect(() => {
 		// 暂停/后台不调度 settle 全量：非激活栏做 shiki/mermaid 同步长任务只会和

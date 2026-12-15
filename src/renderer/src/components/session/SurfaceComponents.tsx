@@ -645,8 +645,6 @@ export const UserBubble = memo(function UserBubble(props: {
 	message: ChatMessage;
 	/** 新消息入场动画：发送后乐观上屏的用户消息播放一次 */
 	fresh?: boolean;
-	/** 上滚窗口扩展时顶部新增的用户消息：播放「从顶部淡入」过渡 */
-	topFresh?: boolean;
 	onPreviewImage: (image: ImageContent) => void;
 	onOpenFile?: (path: string) => void;
 	onResendUserMessage?: (message: ChatMessage) => void;
@@ -857,11 +855,7 @@ export const UserBubble = memo(function UserBubble(props: {
 		window.dispatchEvent(new CustomEvent("user-message-edit", { detail: { text: message.text, images: message.images } }));
 	};
 	return (
-		<article /* user-turn 为 e2e 选择器锚点 */
-			ref={rowRef}
-			className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}${props.topFresh ? " user-turn--top-fresh motion-safe:animate-[top-enter_280ms_var(--ease-out-quint)_both]" : ""}`}
-			data-message-id={message.id}
-		>
+		<article /* user-turn 为 e2e 选择器锚点 */ ref={rowRef} className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}`} data-message-id={message.id}>
 			{message.images && message.images.length > 0 && (
 				<div className="mb-2 flex max-w-[min(82%,64ch)] flex-wrap justify-end gap-2">
 					{message.images.map((img, index) => {

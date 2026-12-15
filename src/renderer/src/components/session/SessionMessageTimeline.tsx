@@ -1,6 +1,5 @@
 import { useAtomValue } from "jotai";
 import { selectAtom } from "jotai/utils";
-import { useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { ComponentProps, ReactNode, Ref, RefObject } from "react";
@@ -259,19 +258,11 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const [freshMessageIds, setFreshMessageIds] = useState<ReadonlySet<string>>(() => new Set());
 	const seenTailMessageIdRef = useRef<string | undefined>(undefined);
 	const freshTimersRef = useRef<Map<string, number>>(new Map());
-	// ── 上滚窗口扩展的「顶部新增」入场动画（2026-12 体验优化）──
-	// 窗口扩展（上滚 3→N 轮 / 翻页 prepend）会在 displayRuns 顶部插入新轮次；
-	// 对比前后 id 序列找出「顶部新增段」，给它们播从上方淡入的过渡，
-	// 让「内容挂载那一下」不是硬切而是流进来。动画播完（约 300ms）后清理标记。
-	const reduceMotion = useReducedMotion() ?? false;
-	const [topFreshIds, setTopFreshIds] = useState<ReadonlySet<string>>(() => new Set());
 	// 「安静收起」时刻（epoch ms）：1.5s idle 计时后写入，传给时间线上所有 agent 轮。
 	// 用时刻而不是计数器：run 会因终态 flush 换 id 重挂载，计数器在重挂载时会被当成
 	// 旧信号吞掉（2026 用户反馈「最后一轮有时候不折叠」），时刻可以和记忆写入时刻比较。
 	const [latestTurnSettledAt, setLatestTurnSettledAt] = useState(0);
 	const lastSessionIdRef = useRef(sessionId);
-	const prevDisplayRunsIdsRef = useRef<string[] | undefined>(undefined);
-	const topFreshTimersRef = useRef<Map<string, number>>(new Map());
 	// 最新轮结束后的「阅读停顿 → 布局稳定 → 最终回答定位」流水线：
 	// 定时器只由状态边界取消（会话切换/新一轮/离开跟随），不监听任何输入事件。
 	const turnSettleIdleTimerRef = useRef<number | undefined>(undefined);
@@ -300,8 +291,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 	useLayoutEffect(() => {
 		// 会话切换时重置：新会话的首帧（历史加载）不播动画。
-		// 用 layout effect：必须在上滚窗口 layout effect 之前清掉 prevDisplayRunsIdsRef，
-		// 否则切会话后新旧 id 序列会被拿去比较，可能误播顶部入场动画。
 		if (lastSessionIdRef.current === sessionId) return;
 		lastSessionIdRef.current = sessionId;
 		wasRuntimeBusyRef.current = isRuntimeBusy;
@@ -316,10 +305,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		setMultiSelectExporting(false);
 		for (const timer of freshTimersRef.current.values()) window.clearTimeout(timer);
 		freshTimersRef.current.clear();
-		prevDisplayRunsIdsRef.current = undefined;
-		setTopFreshIds(new Set());
-		for (const timer of topFreshTimersRef.current.values()) window.clearTimeout(timer);
-		topFreshTimersRef.current.clear();
 		if (turnSettleIdleTimerRef.current !== undefined) {
 			window.clearTimeout(turnSettleIdleTimerRef.current);
 			turnSettleIdleTimerRef.current = undefined;
@@ -499,50 +484,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		}
 		return undefined;
 	}, [displayRuns]);
-	// 上滚窗口扩展：对比前后 displayRuns 的 id 序列，找出顶部新增段
-	// （窗口扩展 / 数据翻页都在顶部插入内容）。只标记「前缀新增」——
-	// 尾部追加（流式新轮）走 freshMessageIds，不在此处处理。
-	// 用 useLayoutEffect 而不是 useEffect：被动 effect 在浏览器 paint 后才补动画类，
-	// 新内容会先以正常透明度画出一帧再跳回 opacity:0，视觉上闪一下。
-	useLayoutEffect(() => {
-		const nextIds = displayRuns.map((item) => (item.kind === "message" ? item.message.id : item.id));
-		const prevIds = prevDisplayRunsIdsRef.current;
-		prevDisplayRunsIdsRef.current = nextIds;
-		if (!prevIds || prevIds.length === 0 || reduceMotion) return; // 首帧/减少动态不播
-		// 找顶部新增段：从头部逐个对比，遇到第一个旧序列中存在的 id 为止
-		const prevSet = new Set(prevIds);
-		let added: string[] = [];
-		for (const id of nextIds) {
-			if (prevSet.has(id)) break;
-			added.push(id);
-		}
-		// 新增段为空（纯尾部变化/无变化）或过大（会话切换整段替换）时不播
-		if (added.length === 0 || added.length >= nextIds.length) return;
-		setTopFreshIds((current) => {
-			const next = new Set(current);
-			for (const id of added) next.add(id);
-			return next;
-		});
-		for (const id of added) {
-			const timer = window.setTimeout(() => {
-				topFreshTimersRef.current.delete(id);
-				setTopFreshIds((current) => {
-					if (!current.has(id)) return current;
-					const next = new Set(current);
-					next.delete(id);
-					return next;
-				});
-			}, 400); // 动画约 280-300ms，保留 400ms 后清理
-			topFreshTimersRef.current.set(id, timer);
-		}
-	}, [displayRuns, reduceMotion]);
-	useEffect(
-		() => () => {
-			for (const timer of topFreshTimersRef.current.values()) window.clearTimeout(timer);
-			topFreshTimersRef.current.clear();
-		},
-		[],
-	);
 	// 「最后一个 agent-run」：live 挂载门的判定基准。不能按最后一条显示条目判定：
 	// steer 排队期显示数组以用户消息结尾（新轮尚未产生首条消息），最后一条 agent-run
 	// 才是真正的流式轮；反过来若门控放宽到任意轮，被 steer 打断的旧轮（尾部是空文本
@@ -815,7 +756,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					// ACP 会话的回复行头用工具自己的品牌 logo（分不清是哪个 CLI 就失去署名意义）
 					acpToolId={session?.acpToolId}
 					fresh={freshMessageIds.has(item.id)}
-					topFresh={topFreshIds.has(item.id)}
 					onPreviewImage={props.onPreviewImage}
 					showThinking={props.showThinking}
 					isStreaming={isRunStreaming}
@@ -850,7 +790,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					message={message}
 					onRemoveMessageImage={props.onRemoveMessageImage}
 					fresh={freshMessageIds.has(message.id)}
-					topFresh={topFreshIds.has(message.id)}
 					onPreviewImage={props.onPreviewImage}
 					onOpenFile={props.onOpenFile}
 					onResendUserMessage={props.onResendUserMessage}
