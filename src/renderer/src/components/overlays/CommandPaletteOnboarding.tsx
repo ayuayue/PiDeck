@@ -87,6 +87,8 @@ export function CommandPaletteOnboarding(props: {
 		let timer: number;
 		const schedule = () => {
 			timer = window.setTimeout(() => {
+				// 等待期间其他窗口可能已确认引导。不要在正在阅读的页面上重新抢焦点。
+				if (hasSeenOnboarding()) return;
 				const active = document.activeElement;
 				const isEditing = active instanceof HTMLElement && (active.isContentEditable || active.tagName === "INPUT" || active.tagName === "TEXTAREA");
 				const hasOpenDialog = document.querySelector('[role="dialog"][data-state="open"]') !== null;

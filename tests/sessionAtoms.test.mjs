@@ -2112,6 +2112,27 @@ test("same-generation snapshots keep flowing while the binding is alive", () => 
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].messages[1].text, "final");
 });
 
+test("scroll pages retain nine turns and can reverse direction at either edge", () => {
+	const atoms = loadAtoms();
+	const store = createStore();
+	const all = Array.from({ length: 40 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", text: "body", meta: { entryId: "e" + i } }));
+	const sessionId = "session-a";
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId, source: "disk", messages: all.slice(22), page: { total: 40, nextBefore: 22, nextBeforeEntryId: "e22" } });
+	assert.equal(store.set(atoms.prependSessionMessagePageAtom, { sessionId, before: 22, expectedRevision: entry().revision, scrolling: true, page: { total: 40, messages: all.slice(18, 22), nextBefore: 18, nextBeforeEntryId: "e18" } }), true);
+	assert.equal(entry().page.nextAfterEntryId, "e35");
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		all.slice(18, 36).map((m) => m.id),
+	);
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId, afterEntryId: "e35", expectedRevision: entry().revision, scrolling: true, page: { total: 40, messages: all.slice(36), nextBefore: 36 } }), true);
+	assert.equal(entry().page.nextBeforeEntryId, "e22");
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		all.slice(22).map((m) => m.id),
+	);
+});
+
 test("forward disk paging evicts complete turns and retains the previous cursor", () => {
 	const atoms = loadAtoms(),
 		store = createStore();

@@ -298,7 +298,8 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 				if (!scrollRef.current || !contentRef.current) {
 					return 0;
 				}
-				return scrollRef.current.scrollHeight - 1 - scrollRef.current.clientHeight;
+				// 目标用物理底部；亚像素舍入容差只用于判断是否还需要下一帧。
+				return Math.max(0, scrollRef.current.scrollHeight - scrollRef.current.clientHeight);
 			},
 			get calculatedTargetScrollTop() {
 				if (!scrollRef.current || !contentRef.current) {
@@ -400,7 +401,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 					if (waitElapsed > Date.now()) {
 						return next();
 					}
-					if (scrollTop < Math.min(startTarget, state.calculatedTargetScrollTop)) {
+					if (scrollTop + 1 < Math.min(startTarget, state.calculatedTargetScrollTop)) {
 						if (state.animation?.behavior === behavior) {
 							if (behavior === "instant") {
 								state.scrollTop = state.calculatedTargetScrollTop;
@@ -425,7 +426,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 					 * up another scroll to the bottom with the last
 					 * requested animation.
 					 */
-					if (state.scrollTop < state.calculatedTargetScrollTop) {
+					if (state.scrollTop + 1 < state.calculatedTargetScrollTop) {
 						return scrollToBottom({
 							animation: mergeAnimations(optionsRef.current ?? {}, optionsRef.current?.resize),
 							ignoreEscapes,

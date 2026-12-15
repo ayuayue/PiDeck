@@ -321,13 +321,17 @@ test("session switch restores an anchor older than the first screen page", async
 	const anchorRow = window.locator(".message-timeline").locator("article.user-turn", { hasText: anchorText }).first();
 	const timeline = window.locator(".message-timeline");
 	await timeline.hover();
+	// 虚拟列表的 overscan 会让屏外节点也通过 isVisible；不能把“已挂载”当作“已能定位”。
+	// 使用真实滚轮解除上轮的浏览钉，位置落稳后再测量，不直接写 scrollTop 与补偿争用。
 	for (let attempt = 0; attempt < 24; attempt += 1) {
-		if (await anchorRow.isVisible().catch(() => false)) break;
-		await window.mouse.wheel(0, -1200);
+		const offset = (await anchorRow.count()) ? await readAnchorOffset(window, anchorText) : Number.NaN;
+		if (Number.isFinite(offset) && Math.abs(offset - 96) < 2) break;
+		const delta = Number.isFinite(offset) ? Math.max(-1200, Math.min(1200, offset - 96)) : -1200;
+		await window.mouse.wheel(0, delta);
 		await window.waitForTimeout(450);
 	}
-	await expect(anchorRow).toBeVisible({ timeout: 10_000 });
-	const beforeOffset = await placeAnchorInViewport(window, 96, anchorText);
+	await expect(anchorRow).toBeInViewport({ timeout: 10_000 });
+	const beforeOffset = await readAnchorOffset(window, anchorText);
 	expect(beforeOffset).toBeGreaterThanOrEqual(40);
 	expect(beforeOffset).toBeLessThanOrEqual(150);
 

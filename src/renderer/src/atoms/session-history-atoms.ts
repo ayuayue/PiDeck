@@ -21,6 +21,9 @@ import { boundHistoryWindow, entryIdOf, HISTORY_WINDOW_MESSAGE_LIMIT, HISTORY_WI
 export const RUNTIME_HISTORY_MESSAGE_LIMIT = HISTORY_WINDOW_MESSAGE_LIMIT;
 export const RUNTIME_HISTORY_BYTE_BUDGET = HISTORY_WINDOW_BYTE_BUDGET;
 
+// 连续滚动仅保留相邻九轮；按钮、跳转和实时窗口继续使用各自的预算。
+const SCROLL_WINDOW_TURNS = 9;
+
 /** 实时 slideOut 保留最新前缀；用户翻页另行保留请求方向的一端。 */
 export function boundHistoryPrefix(input: NonNullable<SessionMessageCacheEntry["history"]>): NonNullable<SessionMessageCacheEntry["history"]> {
 	const result = boundHistoryWindow(input.messages, { total: input.messages.length, nextBefore: input.nextBefore, nextBeforeEntryId: input.nextBeforeEntryId ?? undefined, indexVersion: input.version }, "newer");
@@ -37,6 +40,7 @@ export const prependSessionMessagePageAtom = atom(
 			before: number;
 			expectedRevision: number;
 			page: SessionMessagePage;
+			scrolling?: boolean;
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
@@ -54,7 +58,7 @@ export const prependSessionMessagePageAtom = atom(
 		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
 		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
 		const merged = [...incoming.messages, ...current.messages];
-		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older", undefined, false, remotePage ? Infinity : undefined);
+		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older", undefined, false, remotePage ? Infinity : input.scrolling ? SCROLL_WINDOW_TURNS : undefined);
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;
@@ -84,7 +88,7 @@ export const prependSessionMessagePageAtom = atom(
 		return true;
 	},
 );
-export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => {
+export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage }) => {
 	const current = get(sessionMessagesCacheAtom)[input.sessionId];
 	const history = current?.source === "runtime" ? current.history : undefined;
 	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
@@ -107,7 +111,7 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		"newer",
 		undefined,
 		false,
-		current.source === "disk" ? undefined : Infinity,
+		current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
 	);
 	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
 	const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));

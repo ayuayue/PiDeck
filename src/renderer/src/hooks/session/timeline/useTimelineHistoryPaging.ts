@@ -32,8 +32,8 @@ export interface TimelineHistoryPagingPorts {
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
-	prependMessagePage: (input: { sessionId: string; before: number; expectedRevision: number; page: SessionMessagePage }) => boolean;
-	appendMessagePage: (input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => boolean;
+	prependMessagePage: (input: { sessionId: string; before: number; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage }) => boolean;
+	appendMessagePage: (input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage }) => boolean;
 	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; replace?: boolean; before?: number | null; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
@@ -267,7 +267,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					}
 					if (source === "scroll") captureBrowsePin(true);
 					// 锚点快照和窗口替换必须在同一帧完成，避免下一次拖动先移动旧页又被旧锚点拉回。
-					const applied = flushSync(() => (diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, expectedRevision, page }) : prependHistoryPage({ sessionId, before, expectedRevision, page })));
+					const applied = flushSync(() => (diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", expectedRevision, page }) : prependHistoryPage({ sessionId, before, expectedRevision, page })));
 					if (!applied) {
 						loadMoreAnchorRef.current = undefined;
 						const revisionMoved = ports.getRevision(sessionId) !== expectedRevision;
@@ -331,7 +331,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					captureBrowsePin(true);
 					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
 				}
-				if (!flushSync(() => appendMessagePage({ sessionId, afterEntryId: newerEntryId, expectedRevision, page }))) {
+				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, afterEntryId: newerEntryId, expectedRevision, page }))) {
 					loadMoreAnchorRef.current = previousAnchor;
 					if (ports.getRevision(sessionId) !== expectedRevision) return;
 					setLoadMoreError(t("timeline.loadMoreRetryable"));
