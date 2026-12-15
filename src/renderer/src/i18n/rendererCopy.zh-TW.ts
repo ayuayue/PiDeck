@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 612518c2f5de95d3adf3f420ec42a9b34bb183bde0c95fc409302adbc7f770e2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: d76229e5839b47c3a82cb679b182123ef5423c75414a2b93a8160f6c896c79db（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -1567,6 +1567,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"command.groupSettingsFields": "具體設定項",
 	"command.groupConfig": "配置管理",
 	"command.openSettingsHint": "開啟設定頁",
+	"command.paletteHintNavigate": "選擇",
+	"command.paletteHintOpen": "開啟",
+	"command.paletteHintClose": "關閉",
 	"command.openHiddenSettingsHint": "已隱藏，點選顯示",
 	"command.openHiddenPageHint": "已隱藏，點選開啟",
 	"command.actionOpenAutomation": "開啟定時任務",

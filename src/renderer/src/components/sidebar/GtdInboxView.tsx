@@ -17,7 +17,7 @@ import type { ActiveSessionRow } from "./activitySessionsModel";
 import { GTD_ROW_DRAG_MIME, bucketGtdRows, gtdDropIntent, shouldHandleGtdUndoKey, undoSettleTarget } from "./gtdInboxModel";
 import { SidebarStatusDot } from "./SidebarStatusDot";
 import { Button } from "../ui-shadcn/button";
-import { SESSION_ROW_CLASS } from "./sidebarRowStyles";
+import { SESSION_ROW_CLASS, SESSION_ROW_SELECTED_CLASS } from "./sidebarRowStyles";
 
 /** 桶标题：needs-you 用强调色，其余用三级文字（克制，不堆彩色标签墙）。 */
 const BUCKET_LABEL_KEY = {
@@ -171,7 +171,7 @@ export function GtdInboxView(props: { controller: SidebarController; actions: Si
 										<div key={row.agent.id} className="group/row relative flex min-h-8 items-center">
 											<button
 												type="button"
-												className={cn(SESSION_ROW_CLASS, "pr-7", selected && "bg-bg-active text-foreground")}
+												className={cn(SESSION_ROW_CLASS, "pr-7", selected && SESSION_ROW_SELECTED_CLASS)}
 												onClick={() => open(row)}
 												title={title}
 												draggable={Boolean(sessionId)}

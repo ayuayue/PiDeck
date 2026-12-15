@@ -90,15 +90,21 @@ export function buildSettingsCommands(openSettings: (target: SettingsFocusTarget
 	const subtitle = t("command.openSettingsHint");
 	const hiddenSubtitle = t("command.openHiddenSettingsHint");
 
-	const commands: PaletteCommand[] = SETTINGS_TAB_LAYOUT.map((entry) => ({
-		id: `settings:${entry.id}`,
-		group,
-		title: t(SETTINGS_TAB_LABEL_KEYS[entry.id]),
-		subtitle: isSettingsTabHidden(hiddenModules, entry.id) ? hiddenSubtitle : subtitle,
-		keywords: SETTINGS_TAB_KEYWORDS[entry.id],
-		icon: Settings2,
-		run: () => openSettings({ tab: entry.id }),
-	}));
+	// 副标题显示所属分组（基础设置/扩展与集成/…），而不是每行都重复「打开设置页」：
+	// 一行同样的字对扫读没有信息量；hiddenModules 隐藏的页仍显式提示「已隐藏」。
+	let clusterLabel = subtitle;
+	const commands: PaletteCommand[] = SETTINGS_TAB_LAYOUT.map((entry) => {
+		if (entry.groupLabel) clusterLabel = t(entry.groupLabel);
+		return {
+			id: `settings:${entry.id}`,
+			group,
+			title: t(SETTINGS_TAB_LABEL_KEYS[entry.id]),
+			subtitle: isSettingsTabHidden(hiddenModules, entry.id) ? hiddenSubtitle : clusterLabel,
+			keywords: SETTINGS_TAB_KEYWORDS[entry.id],
+			icon: Settings2,
+			run: () => openSettings({ tab: entry.id }),
+		};
+	});
 
 	const configGroup = t("command.groupConfig");
 	for (const page of CONFIG_PAGE_COMMANDS) {
