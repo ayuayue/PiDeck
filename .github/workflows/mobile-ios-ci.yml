@@ -130,20 +130,19 @@ jobs:
       # The App target links Capacitor and its plugins through CocoaPods
       # (Podfile), so the workspace must be built: App.xcodeproj alone cannot
       # resolve Pods_App.framework. CODE_SIGNING_ALLOWED=NO keeps this job
-      # signing-free; nothing is archived or exported. `-sdk iphonesimulator`
-      # and `-arch arm64` are explicit because both generic and concrete
-      # destinations built this App target as x86_64 on the arm64 runner while
-      # the Pods were arm64 (module mismatch). There is no -destination here,
-      # so the explicit arch cannot conflict with a destination's arch.
+      # signing-free; nothing is archived or exported. The selected simulator
+      # appears twice in xcodebuild's destination list (arm64 and x86_64), so
+      # pin `arch=arm64`; an unqualified id picked x86_64 and failed to link
+      # the arm64 Pods frameworks.
       - name: Build App scheme for the iOS Simulator
         run: |
           set -o pipefail
+          : "${SIM_UDID:?SIM_UDID is exported by the previous step}"
           xcodebuild \
             -workspace mobile-capacitor/ios/App/App.xcworkspace \
             -scheme App \
             -configuration Debug \
-            -sdk iphonesimulator \
-            -arch arm64 \
+            -destination "id=$SIM_UDID,arch=arm64" \
             -derivedDataPath mobile-capacitor/ios/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             build
