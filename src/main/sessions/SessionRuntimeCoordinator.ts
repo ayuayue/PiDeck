@@ -121,10 +121,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function isInteractiveUiMethod(method: unknown): boolean {
-	return method === "select" || method === "confirm" || method === "input" || method === "editor" || method === "batch_ask";
-}
-
 export class SessionRuntimeCoordinator {
 	private readonly contextUpdates = new SessionContextUpdateGate();
 	private readonly activationBySession = new Map<string, Promise<AgentTab>>();
@@ -1062,7 +1058,7 @@ export class SessionRuntimeCoordinator {
 			this.pendingUiRequests.delete(key);
 			return;
 		}
-		if (!isInteractiveUiMethod(event.payload.method)) return;
+		if (typeof event.payload.method !== "string" || !["select", "confirm", "input", "editor", "batch_ask"].includes(event.payload.method)) return;
 		const options = Array.isArray(event.payload.options) ? event.payload.options.filter((option): option is string => typeof option === "string") : undefined;
 		const batchQuestions = Array.isArray(event.payload.batchQuestions) ? (event.payload.batchQuestions as AgentUiBatchQuestion[]) : undefined;
 		const batchReview = event.payload.batchReview === true;
@@ -1102,14 +1098,18 @@ export class SessionRuntimeCoordinator {
 	}
 
 	async respondToUi(input: SessionUiResponseInput): Promise<void> {
-		// 回答只经 `agents.sendUIResponse` 写回该 runtime 的 stdin（AgentManager 侧是纯 stdio 写，
-		// 没有本机路径参与）：远端 runtime 与本地走同一条链路，所以不再按 ssh locator 拒绝。
 		const binding = this.getRuntimeBinding(input.agentId);
 		if (!binding || binding.sessionId !== input.sessionId || binding.runtimeGeneration !== input.runtimeGeneration || this.agentIdBySession.get(input.sessionId) !== input.agentId) {
 			throw new Error("Session runtime binding changed before UI response");
 		}
 		const key = this.uiRequestKey(input.sessionId, input.requestId);
 		const pending = this.pendingUiRequests.get(key);
+		// 等待提示不占用审批队列。仅 ACP 可接收，由该次派发的计时器同步核验并消费 ID。
+		if (!pending && input.requestId.startsWith("codex-wait-") && this.agents.list().some((tab) => tab.id === input.agentId && tab.backend === "acp")) {
+			const result = await this.agents.sendUIResponse(input.agentId, input.requestId, input.response);
+			if (!isRecord(result) || result.accepted !== true) throw new Error("Codex wait request expired");
+			return;
+		}
 		if (!pending || pending.agentId !== input.agentId || pending.runtimeGeneration !== input.runtimeGeneration) {
 			throw new Error("Session UI request is not pending");
 		}

@@ -14,6 +14,8 @@ type ActiveTurn = {
 	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
 	timer?: NodeJS.Timeout;
+	refreshAck?: () => void;
+	deadlineError?: AcpTimeoutError;
 	refresh: () => void;
 };
 
@@ -191,38 +193,49 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 				resolve,
 				reject,
 				refresh: () => {
-					if (this.active !== turn) return;
+					if (this.active !== turn || turn.cancelled) return;
 					if (turn.timer) clearTimeout(turn.timer);
+					turn.refreshAck?.();
 					turn.timer = setTimeout(() => {
+						if (this.active !== turn || turn.cancelled) return;
+						// interrupt 可能同步收到 completed，先固定失败原因，不能被当成用户停止。
+						turn.deadlineError = new AcpTimeoutError("session/prompt", timeoutMs);
+						this.emit("turn-deadline");
 						turn.cancelled = true;
 						this.interrupt(turn);
-						const error = new AcpTimeoutError("session/prompt", timeoutMs);
-						this.failUnconfirmedTurn(turn, error);
+						this.failUnconfirmedTurn(turn, turn.deadlineError);
 					}, timeoutMs);
 				},
 			};
 			this.active = turn;
 			turn.refresh();
 			onArm?.(turn.refresh);
-			void this.wire.request("turn/start", { threadId: this.threadId, input, ...this.config.turnOverrides() }, timeoutMs).then(
-				(value) => {
-					turn.id = codexString(codexRecord(codexRecord(value).turn).id);
-					if (!turn.id) {
-						this.failUnconfirmedTurn(turn, new Error("Codex turn/start did not return a turn ID"));
-						return;
-					}
-					if (turn.cancelled) this.interrupt(turn);
-					if (this.active !== turn) return;
-					this.turnProgress(turn);
-					for (const event of turn.queued.splice(0)) this.turnNotification(turn, event.method, event.params);
-					if (this.active === turn) this.requests.flushWaiting();
-				},
-				(error: unknown) => {
-					const failure = error instanceof Error ? error : new Error(String(error));
-					if (failure instanceof AcpTimeoutError) this.failUnconfirmedTurn(turn, failure);
-					else this.settle(turn, failure);
-				},
-			);
+			void this.wire
+				.request("turn/start", { threadId: this.threadId, input, ...this.config.turnOverrides() }, timeoutMs, (refresh) => {
+					turn.refreshAck = refresh;
+				})
+				.then(
+					(value) => {
+						turn.refreshAck = undefined;
+						turn.id = codexString(codexRecord(codexRecord(value).turn).id);
+						if (!turn.id) {
+							this.failUnconfirmedTurn(turn, new Error("Codex turn/start did not return a turn ID"));
+							return;
+						}
+						if (turn.cancelled) this.interrupt(turn);
+						if (this.active !== turn) return;
+						this.turnProgress(turn);
+						for (const event of turn.queued.splice(0)) this.turnNotification(turn, event.method, event.params);
+						if (this.active === turn) this.requests.flushWaiting();
+					},
+					(error: unknown) => {
+						const failure = error instanceof Error ? error : new Error(String(error));
+						if (failure instanceof AcpTimeoutError && this.active === turn) {
+							this.emit("turn-deadline");
+							this.failUnconfirmedTurn(turn, failure);
+						} else this.settle(turn, failure);
+					},
+				);
 		});
 	}
 
@@ -245,7 +258,8 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 		if (turn.timer) clearTimeout(turn.timer);
 		turn.queued.length = 0;
 		this.requests.cancelWaiting();
-		if (error) turn.reject(error);
+		const failure = turn.deadlineError ?? error;
+		if (failure) turn.reject(failure);
 		else turn.resolve({ stopReason });
 	}
 
@@ -272,15 +286,18 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 		this.turnNotification(turn, method, params);
 	}
 
-	private turnProgress(turn: ActiveTurn): void {
+	private turnProgress(turn: ActiveTurn, method?: string, item?: unknown): void {
+		if (turn.cancelled) return;
 		turn.refresh();
-		this.emit("turn-progress");
+		this.emit("turn-progress", method, item);
 	}
 
 	private turnNotification(turn: ActiveTurn, method: string, params: Record<string, unknown>): void {
 		const id = method === "turn/completed" || method === "turn/started" ? codexRecord(params.turn).id : params.turnId;
 		if (id !== turn.id || this.active !== turn) return;
-		this.turnProgress(turn);
+		// 线程元数据和传输保活即使带有 turnId，也不能让一轮停滞的请求无限续期。
+		if (!method.startsWith("item/") && !method.startsWith("turn/") && !method.startsWith("hook/") && !["error", "thread/tokenUsage/updated", "rawResponseItem/completed", "rawResponse/completed", "thread/compacted", "model/rerouted"].includes(method)) return;
+		this.turnProgress(turn, method, params.item);
 		if (method === "turn/completed") {
 			const completed = codexRecord(params.turn);
 			if (completed.status === "failed") this.settle(turn, turn.lastError ?? codexTurnError(completed.error));

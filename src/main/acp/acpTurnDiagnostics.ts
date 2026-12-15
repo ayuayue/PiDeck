@@ -4,6 +4,7 @@ import type { ChatMessage } from "../../shared/types/session";
 import { createPathMasker, redactSecrets } from "../health/redact";
 import type { AcpAgentRuntime } from "./acpAgentRuntime";
 import { describeEmptyTurn } from "./acpTurnSettlement";
+import { formatTurnTimeoutMinutes } from "./acpFailureDescriptors";
 
 export class AcpInterruptedError extends Error {
 	constructor() {
@@ -19,6 +20,14 @@ function sanitizeDiagnosticDetails(value: string): string {
 }
 
 export function recordAcpTurnFailure(runtime: AcpAgentRuntime, error: unknown, descriptor?: AcpFailureDescriptor): AcpFailureDescriptor {
+	const wait = runtime.codexWaitFailure;
+	if (wait) {
+		const i18nKey = wait.reason === "disconnect" ? "acp.turnDisconnected" : wait.reason === "stall" ? "acp.stallForceStopped" : "acp.turnTimeout";
+		const i18nParams = { tool: runtime.tool.name, minutes: formatTurnTimeoutMinutes(wait.rollingMs), seconds: Math.floor(wait.silentMs / 1000), waitPhase: wait.phase };
+		const debugDetails = JSON.stringify({ ...wait, escalated: runtime.escalatedStop === "stall" });
+		runtime.projection = { ...runtime.projection, messages: appendAcpTurnDiagnostic(runtime.projection.messages, { agentId: runtime.tab.id, tool: runtime.tool.name, i18nKey, i18nParams, details: debugDetails }) };
+		return { i18nKey, i18nParams, debugDetails };
+	}
 	const message = error instanceof Error ? error.message : String(error);
 	const nativeDetails = error && typeof error === "object" && "debugDetails" in error && typeof error.debugDetails === "string" ? error.debugDetails : undefined;
 	const i18nKey = descriptor?.i18nKey ?? (error instanceof AcpInterruptedError ? "acp.turnInterrupted" : runtime.escalatedStop === "stall" ? "acp.stallForceStopped" : runtime.escalatedStop ? "acp.abortForceStopped" : "acp.turnFailed");

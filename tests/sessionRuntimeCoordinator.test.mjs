@@ -1096,6 +1096,26 @@ test("attaches catalog runtimes by full origin identity", () => {
 	assert.deepEqual({ ...coordinator.getRuntimeBinding("agent-existing") }, { sessionId: "session-1", runtimeGeneration: 1 });
 });
 
+test("a Codex wait response needs a current ACP binding and a live choice, without occupying the Ask queue", async () => {
+	const { SessionRuntimeCoordinator } = loadCoordinator();
+	const harness = createHarness({ tabs: [{ id: "agent-a", status: "running", backend: "acp", createdAt: 1 }] });
+	const coordinator = new SessionRuntimeCoordinator(harness.catalog, harness.agents, harness.sender);
+	const runtimeGeneration = coordinator.bindExistingAgent("session-1", "agent-a");
+	const input = { sessionId: "session-1", agentId: "agent-a", runtimeGeneration, requestId: "codex-wait-current", response: { confirmed: true } };
+	const calls = [];
+	harness.agents.sendUIResponse = async (...args) => {
+		calls.push(args);
+		return { accepted: args[1] === "codex-wait-current" };
+	};
+	await assert.rejects(coordinator.respondToUi({ ...input, runtimeGeneration: runtimeGeneration + 1 }), /binding changed/);
+	await assert.rejects(coordinator.respondToUi({ ...input, sessionId: "session-2" }), /binding changed/);
+	assert.equal(calls.length, 0);
+	await coordinator.respondToUi(input);
+	assert.deepEqual(calls, [[input.agentId, input.requestId, input.response]]);
+	await assert.rejects(coordinator.respondToUi({ ...input, requestId: "codex-wait-stale" }), /expired/);
+	assert.equal(coordinator.listPendingUiRequests().length, 0);
+});
+
 test("Session UI response requires the current binding, generation, and pending request", async () => {
 	const { SessionRuntimeCoordinator } = loadCoordinator();
 	const harness = createHarness({

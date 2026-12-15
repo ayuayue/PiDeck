@@ -110,5 +110,11 @@ export function formatI18nDateTime(value: Date | number | string): string {
 export function translateI18nDescriptor(descriptor: I18nDescriptor | null | undefined, fallback: string): string {
 	const key = descriptor?.i18nKey;
 	if (!key || !Object.prototype.hasOwnProperty.call(zhCN, key)) return fallback;
-	return t(key as TranslationKey, descriptor.i18nParams);
+	const text = t(key as TranslationKey, descriptor.i18nParams);
+	const phase = descriptor.i18nParams?.waitPhase;
+	const seconds = descriptor.i18nParams?.seconds;
+	if (typeof seconds === "number" && (phase === "ack" || phase === "model" || phase === "tool" || phase === "subagent" || phase === "approval")) {
+		return t("acp.wait.stopped", { phase: t(`acp.wait.${phase}`), seconds, text });
+	}
+	return text;
 }
