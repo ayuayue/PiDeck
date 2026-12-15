@@ -88,6 +88,7 @@ jobs:
             -derivedDataPath mobile-capacitor/ios/DerivedData \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
+            ENABLE_DEBUG_DYLIB=NO \
             OTHER_LDFLAGS="\$(inherited) -Wl,-sectcreate,__TEXT,__entitlements,$PWD/$CI_FUNCTIONAL_DIR/sim.xcent" \
             build | tee "$EVIDENCE_DIR/xcodebuild-simulator.log"
 
@@ -177,8 +178,8 @@ jobs:
             echo "run_attempt=${{ github.run_attempt }}"
             echo "sha=${{ github.sha }}"
             echo "ref=${{ github.ref }}"
-            echo "sim_udid=$SIM_UDID"
-            echo "sim_runtime=$SIM_RUNTIME"
+            echo "sim_udid=${SIM_UDID:-}"
+            echo "sim_runtime=${SIM_RUNTIME:-}"
             echo "sim_base_url=$SIM_BASE_URL"
             echo "app_path=$APP_PATH"
             sha256sum "$APP_PATH/App" 2>/dev/null || true
