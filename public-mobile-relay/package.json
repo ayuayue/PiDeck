@@ -1,0 +1,23 @@
+{
+  "name": "pideck-mobile-relay",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "PiDeck public mobile relay: Workers + SQLite Durable Objects reverse tunnel for the desktop MobileHost API.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "test": "node --test tests/relay.test.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "host:init": "node scripts/init-host.mjs",
+    "connector": "node src/node/desktop-connector.mjs"
+  },
+  "dependencies": {
+    "ws": "8.18.3"
+  },
+  "devDependencies": {
+    "wrangler": "4.173.1"
+  }
+}
