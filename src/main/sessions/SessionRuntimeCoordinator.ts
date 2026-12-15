@@ -53,6 +53,7 @@ import { RemoteMessageMutation } from "./runtime/remoteMessageMutation";
 import { RuntimeBinding } from "./runtime/runtimeBinding";
 import { buildRuntimeInfo } from "./runtime/runtimeInfo";
 import { SessionRuntimeCommandError } from "./runtime/sessionRuntimeCommandError";
+import { RuntimeStopReclaim, type StopReservation } from "./runtime/runtimeStopReclaim";
 
 type DeliveryCacheEntry = {
 	createdAt: number;
@@ -90,9 +91,7 @@ export type SessionRuntimeBinding = {
  */
 export type SessionRuntimeDetachNotifier = (binding: SessionRuntimeBinding) => void;
 
-type RuntimeReplacement = SessionRuntimeBinding & {
-	replacementId: number;
-};
+type RuntimeReplacement = StopReservation;
 
 type DispatchLease = SessionRuntimeBinding & {
 	leaseId: number;
@@ -179,6 +178,8 @@ export class SessionRuntimeCoordinator {
 	private readonly messageMutation: RemoteMessageMutation;
 	/** 绑定表读取与代数（stale 拒绝）判定的协作对象；见 `runtime/runtimeBinding.ts`。 */
 	private readonly bindings: RuntimeBinding;
+	/** 停止收尾与闲置回收准入判定的协作对象；见 `runtime/runtimeStopReclaim.ts`。 */
+	private readonly stopReclaim: RuntimeStopReclaim;
 	private detachedNotifier: SessionRuntimeDetachNotifier | undefined;
 
 	constructor(
@@ -201,6 +202,25 @@ export class SessionRuntimeCoordinator {
 			(sessionId) => this.isActivating(sessionId),
 		);
 		this.bindings = new RuntimeBinding(this.catalog, this.sessionIdByAgent, this.agentIdBySession, this.generationBySession);
+		this.stopReclaim = new RuntimeStopReclaim({
+			catalog: this.catalog,
+			agents: this.agents,
+			logger: this.logger,
+			messageMutation: this.messageMutation,
+			stoppedMessageIdentities: this.remoteStoppedMessageIdentities,
+			replacementByAgent: this.replacementByAgent,
+			getRuntimeBinding: (agentId) => this.getRuntimeBinding(agentId),
+			getSessionId: (agentId) => this.getSessionId(agentId),
+			hasLiveRuntime: (sessionId) => this.hasLiveRuntime(sessionId),
+			hasDispatchLease: (sessionId, agentId) => this.hasDispatchLease(sessionId, agentId),
+			hasReplacement: (sessionId, agentId) => this.replacementByAgent.has(agentId) || this.replacementBySession.has(sessionId),
+			reserveBoundRuntime: (sessionId, agentId) => this.reserveBoundRuntime(sessionId, agentId),
+			requireCurrentReservation: (reservation) => this.requireCurrentReservation(reservation),
+			releaseRuntimeReplacement: (reservation) => this.releaseRuntimeReplacement(reservation),
+			unbindAgentUnchecked: (agentId) => this.unbindAgentUnchecked(agentId),
+			reviveTerminalAgent: (agentId) => this.reviveTerminalAgent(agentId),
+			stopRuntime: (target) => this.stopRuntime(target),
+		});
 	}
 
 	/** 偏好重放留在宿主：调用点（激活/重启/换绑）只认这个方法名，实现见协作对象。 */
@@ -921,7 +941,6 @@ export class SessionRuntimeCoordinator {
 	}
 
 	async stopRuntime(target: SessionRuntimeTarget): Promise<SessionCommandResult<SessionRuntimeTarget>> {
-		let reservation: RuntimeReplacement | undefined;
 		try {
 			// 停止以「活着的进程」为准：定时任务草稿会话被扫描合并 remap 后，渲染层可能
 			// 仍持有旧 sessionId/generation。只要 agentId 仍有 live 绑定，就用 live 绑定
@@ -932,56 +951,24 @@ export class SessionRuntimeCoordinator {
 			// 的恢复出口。跳过 lease 等待与断言，直接占 replacement 槽（新 dispatch 会被
 			// acquireDispatchLease 的 replacement 检查拒绝），dispatch 侧对「stop 期间回合死亡」
 			// 已有 unknownDelivery 收尾路径。
-			reservation = this.reserveBoundRuntime(stopTarget.sessionId, stopTarget.agentId, { ignoreDispatchLease: true });
-			const locator = this.catalog.getLocator(stopTarget.sessionId);
-			if (locator?.kind === "ssh") {
-				// stop 会销毁 gateway 消息缓存；必须在它之前捕获，且不能把远端路径交给本机 fs。
-				this.remoteStoppedMessageIdentities.capture(this.remoteMessageIdentityKey(locator), this.agents.getMessages(stopTarget.agentId));
-			}
-			await this.agents.stop(stopTarget.agentId);
-			this.requireCurrentReservation(reservation);
-			this.releaseRuntimeReplacement(reservation);
-			reservation = undefined;
-			this.unbindAgentUnchecked(stopTarget.agentId);
-			void this.logger?.info("session-runtime", "Runtime stopped", {
-				sessionId: stopTarget.sessionId,
-				agentId: stopTarget.agentId,
-				runtimeGeneration: stopTarget.runtimeGeneration,
-				// 渲染层原始目标仅入日志，便于排查「停止报会话不存在」类反馈。
-				requestedSessionId: target.sessionId,
-			});
-			return { ok: true, value: stopTarget };
+			const reservation = this.reserveBoundRuntime(stopTarget.sessionId, stopTarget.agentId, { ignoreDispatchLease: true });
+			return await this.stopReclaim.finishStop(stopTarget, reservation, target.sessionId);
 		} catch (error) {
 			return this.commandFailure(error);
-		} finally {
-			if (reservation && this.replacementByAgent.get(target.agentId) === reservation) {
-				this.releaseRuntimeReplacement(reservation);
-			}
 		}
 	}
 
+	/** 按 agentId 停止 agent（进程监控「停止」入口用）；实现见 `runtime/runtimeStopReclaim.ts`。 */
+	stopAgentById(agentId: string): Promise<SessionCommandResult<SessionRuntimeTarget | undefined>> {
+		return this.stopReclaim.stopAgentById(agentId);
+	}
+
 	/**
-	 * 按 agentId 停止 agent（进程监控「停止」入口用，调用方只有 agentId）。
-	 * 通过 sessionIdByAgent 反查会话并构造完整 target，复用 stopRuntime 的
-	 * 保留/解绑收尾，确保会话运行时状态同步；无会话绑定（游离 agent）时幂等直停。
+	 * 自动回收入口（IdleAgentReleaser 专用）：只停「确实空闲且不在发送」的 agent。
+	 * 判定与收尾见 `runtime/runtimeStopReclaim.ts`（尊重在途 dispatch lease）。
 	 */
-	async stopAgentById(agentId: string): Promise<SessionCommandResult<SessionRuntimeTarget | undefined>> {
-		try {
-			const binding = this.getRuntimeBinding(agentId);
-			if (!binding) {
-				await this.agents.stop(agentId);
-				void this.logger?.info("session-runtime", "Agent stopped (unbound)", { agentId });
-				return { ok: true, value: undefined };
-			}
-			const target: SessionRuntimeTarget = {
-				sessionId: binding.sessionId,
-				agentId,
-				runtimeGeneration: binding.runtimeGeneration,
-			};
-			return await this.stopRuntime(target);
-		} catch (error) {
-			return this.commandFailure(error);
-		}
+	stopAgentIfIdle(agentId: string): Promise<SessionCommandResult<SessionRuntimeTarget | undefined>> {
+		return this.stopReclaim.stopIfIdle(agentId);
 	}
 
 	async restartRuntime(target: SessionRuntimeTarget): Promise<SessionCommandResult<SessionRuntimeReplacement>> {
@@ -1733,6 +1720,11 @@ export class SessionRuntimeCoordinator {
 		return revived;
 	}
 
+	/** 闲置释放器专用的 error → idle 复原；准入判定见 `runtime/runtimeStopReclaim.ts`。 */
+	reviveIdleErrorAgent(agentId: string): boolean {
+		return this.stopReclaim.reviveErrorAgent(agentId);
+	}
+
 	private async waitUntilReady(initialTab: AgentTab): Promise<AgentTab> {
 		const startedAt = Date.now();
 		let tab = initialTab;
@@ -2097,7 +2089,7 @@ export class SessionRuntimeCoordinator {
 		return `${sessionId}\u0000${requestId}`;
 	}
 
-	private hasPendingUiRequest(sessionId: string, agentId: string): boolean {
+	hasPendingUiRequest(sessionId: string, agentId: string): boolean {
 		for (const pending of this.pendingUiRequests.values()) {
 			if (pending.sessionId === sessionId && pending.agentId === agentId) return true;
 		}

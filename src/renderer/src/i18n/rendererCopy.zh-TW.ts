@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 612518c2f5de95d3adf3f420ec42a9b34bb183bde0c95fc409302adbc7f770e2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 7a77a668f448563d63beea5d36af4acc802e3674772c44a287958894ec773a91（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5863,7 +5863,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.idleAgentTimeoutMinDesc": "Agent 連續閒置超過該時長才可被釋放；當前正在檢視的會話即使閒置超時也不會釋放（範圍 1-1440 分鐘）",
 	"settings.idleAgentTimeoutUnit": "分鐘",
 	"settings.standbyRuntimeEnabled": "新會話預熱（standby 程序池）",
-	"settings.standbyRuntimeEnabledDesc": "空閒時預先啟動一個已就緒的 Pi 程序（約 300MB 記憶體，10 分鐘未使用自動回收），新建會話啟用近即時；關閉可省記憶體，但新建會話需等待數秒啟動",
+	"settings.standbyRuntimeEnabledDesc": "空閒時預先啟動一個已就緒的 Pi 程序（約 300MB 記憶體，3 分鐘未使用自動回收），新建會話啟用近即時；關閉可省記憶體，但新建會話需等待數秒啟動",
 	"cua.approval.title": "CUA 操作審批",
 	"cua.approval.waiting": "等待審批",
 	"cua.approval.action": "操作",

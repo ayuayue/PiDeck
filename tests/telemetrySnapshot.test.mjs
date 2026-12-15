@@ -72,12 +72,12 @@ test("portable builds report install_mode=portable", () => {
 	assert.equal(snapshot.install_mode, "portable");
 });
 
-test("standby defaults to enabled and feishu adoption derives from bot count", () => {
+test("standby defaults to disabled and feishu adoption derives from bot count", () => {
 	const deps = createDeps({ feishuBotsTotal: 0 });
 	delete deps.settings.standbyRuntimeEnabled;
 	const snapshot = collectTelemetrySnapshot(deps);
 
-	assert.equal(snapshot.feature_standby, true);
+	assert.equal(snapshot.feature_standby, false);
 	assert.equal(snapshot.feature_feishu, false);
 	assert.equal(snapshot.feishu_bots_total, 0);
 });

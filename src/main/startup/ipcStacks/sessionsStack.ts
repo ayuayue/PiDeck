@@ -121,6 +121,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		validationCatalogModels,
 		videoSessionStore,
 		visibleSessions,
+		windowVisibleSessions,
 		workbuddySessionImporter,
 		wslSessionScannerFor,
 		zcodeSessionImporter,
@@ -157,6 +158,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		mainCopy: mainCopy as (key: string, params?: Record<string, string | number>) => string,
 		getMainWindow,
 		visibleSessions,
+		windowVisibleSessions,
 		// live 补帧按 agentId 路由：pi 与 DSH 各有自己的流式缓冲，未知 id 各自 no-op。
 		emitLiveSnapshot: (agentId) => {
 			agentManager.emitLiveSnapshot(agentId);
