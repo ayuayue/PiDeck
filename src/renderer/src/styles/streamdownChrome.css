@@ -301,6 +301,9 @@
 
 [data-streamdown="code-block-body"] > pre {
   margin: 0;
+  /* 压掉 timeline.css（legacy）.markdown-body pre 的 var(--space-3)：否则与 body 自身
+     内边距叠成双倍，首行上方/末行下方各空出一大截。 */
+  padding: 0;
   overflow: visible;
   border: 0;
   border-radius: 0;
@@ -318,6 +321,81 @@
 [data-code-block-wrap="on"] [data-streamdown="code-block-body"] > pre > code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* ── mermaid（与代码块同一张卡皮） ─────────────────────── */
+/* streamdown 默认是「卡套卡」：外卡 p-2 + 独立标题行 + 内层 border 画布。收成与代码块一致的
+   单卡：34px 头部条 + 工具钮压在头部条右侧 + 画布无框。卡片不能 overflow:hidden——
+   下载按钮的格式菜单是 absolute 下拉，圆角裁剪交给头部条与画布各自负责。 */
+[data-streamdown="mermaid-block"] {
+  gap: 0;
+  margin: 0.85rem 0;
+  padding: 0;
+  border: 1px solid var(--color-md-frame);
+  border-radius: var(--radius-xl);
+  background: var(--color-chat-muted-bg);
+}
+
+[data-streamdown="mermaid-block"] > div:first-child {
+  box-sizing: border-box;
+  height: 34px;
+  padding: 0 0.85rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  border-radius: calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px) 0 0;
+  background: var(--color-surface-ink-subtle);
+}
+
+[data-streamdown="mermaid-block"] > div:first-child > span {
+  margin-left: 0;
+  font-family: var(--font-family-mono);
+  font-size: var(--text-micro);
+  letter-spacing: 0.03em;
+  color: var(--color-text-secondary);
+}
+
+/* 工具条官方用 -mt-10 对齐「h-8 标题 + gap-2」；改成 34px 头部条、gap 0 后对应收成 -34px。 */
+[data-streamdown="mermaid-block"] > div:has(> [data-streamdown="mermaid-block-actions"]) {
+  height: 34px;
+  margin-top: -34px;
+  padding: 0 0.45rem;
+}
+
+[data-streamdown="mermaid-block-actions"] {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+/* 只命中触发器（直接子级 button + 下载 div.relative 内的直接子级 button），不碰格式菜单项。 */
+[data-streamdown="mermaid-block-actions"] > button,
+[data-streamdown="mermaid-block-actions"] > div > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border-radius: var(--radius-xs);
+  color: var(--color-text-tertiary);
+  transition:
+    color 0.12s ease,
+    background-color 0.12s ease;
+}
+
+[data-streamdown="mermaid-block-actions"] > button:hover,
+[data-streamdown="mermaid-block-actions"] > div > button:hover,
+[data-streamdown="mermaid-block-actions"] > button:focus-visible,
+[data-streamdown="mermaid-block-actions"] > div > button:focus-visible {
+  background: var(--color-bg-hover);
+  color: var(--color-accent);
+}
+
+[data-streamdown="mermaid-block"] > div:last-child {
+  border: 0;
+  border-radius: 0 0 calc(var(--radius-xl) - 1px) calc(var(--radius-xl) - 1px);
+  background: transparent;
 }
 
 /* ── 表格（与代码块同属「单卡片」皮） ───────────────────── */

@@ -727,7 +727,8 @@ export function ComposerBottomBar(props: {
 				) : props.backend ? (
 					<button
 						type="button"
-						className="composer-bar-btn backend inline-flex size-7 shrink-0 items-center justify-center rounded-md p-0 hover:bg-muted/60"
+						/* 锁定态只是只读标识：静息时灰阶半透明，不让彩色 logo 在灰色指标行里抢眼；hover/聚焦恢复原色。 */
+						className="composer-bar-btn backend inline-flex size-7 shrink-0 items-center justify-center rounded-md p-0 opacity-60 grayscale transition-[opacity,filter] hover:bg-muted/60 hover:opacity-100 hover:grayscale-0 focus-visible:opacity-100 focus-visible:grayscale-0"
 						title={lockedAcpTool ? `${lockedAcpTool.name} · ${t(backendLockCopy.hint)}` : t(backendLockCopy.hint)}
 						aria-label={lockedAcpTool ? `${lockedAcpTool.name} · ${t(backendLockCopy.hint)}` : t(backendLockCopy.hint)}
 						onClick={() => showNotice(t(backendLockCopy.notice), 5000)}
