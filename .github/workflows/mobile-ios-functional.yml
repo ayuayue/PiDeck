@@ -34,10 +34,12 @@ jobs:
     env:
       CI_FUNCTIONAL_DIR: ci/ios-functional
       SIM_BASE_URL: https://pideck-ci.test:8443
-      EVIDENCE_DIR: ${{ runner.temp }}/ios-functional-evidence
       APP_PATH: ${{ github.workspace }}/mobile-capacitor/ios/DerivedData/Build/Products/Debug-iphonesimulator/App.app
     steps:
       - uses: actions/checkout@v4
+
+      - name: Prepare evidence directory
+        run: echo "EVIDENCE_DIR=$RUNNER_TEMP/ios-functional-evidence" >> "$GITHUB_ENV"
 
       - name: Toolchain metadata
         run: |
