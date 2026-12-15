@@ -818,6 +818,22 @@ export function WebTimeline(props: {
 		scrollToBottom();
 	}, [props.jumpToLatestNonce]);
 
+	// 键盘/可视区变化（原生壳弹出键盘、浏览器地址栏收起、横竖屏切换）：
+	// 只要用户本来就贴着底部，就把视口重新钉回最新一条，否则刚打出的那一行被顶到键盘后面。
+	// 不贴底时不干预（不抢用户回读历史的位置）。
+	useEffect(() => {
+		const viewport = window.visualViewport;
+		if (!viewport) return;
+		const repin = () => {
+			const el = timelineRef.current;
+			if (!el || !stickToBottomRef.current) return;
+			programmaticScrollRef.current = true;
+			el.scrollTo({ top: el.scrollHeight });
+		};
+		viewport.addEventListener("resize", repin);
+		return () => viewport.removeEventListener("resize", repin);
+	}, []);
+
 	// 回合聚合：连续 assistant 消息合并成「过程组 + 常驻正文」（桌面 TurnRow 语义）。
 	// 流式中的末尾回合不提升 final（对齐桌面 isRunTail 门控，见 groupTimelineEntries 注释）。
 	// streaming 仅指「正在收流」，与 useChat 的 status 无关，由调用方在收流期间置真。

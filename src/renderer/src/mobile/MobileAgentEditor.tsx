@@ -39,6 +39,7 @@ export function MobileAgentEditor({ action, management, onCancel, onSaved }: { a
 
 	return (
 		<form
+			data-mobile-editor
 			className="flex min-h-0 flex-1 flex-col"
 			onSubmit={(event) => {
 				event.preventDefault();
@@ -49,7 +50,7 @@ export function MobileAgentEditor({ action, management, onCancel, onSaved }: { a
 				<DialogTitle>{deleting ? t("agentMarket.deleteConfirmTitle") : kind === "create" ? t("agentMarket.create") : t("agentMarket.edit")}</DialogTitle>
 			</DialogHeader>
 			{/* scroll-ok: bounded 编辑表单固定为名称、描述和系统提示词三个字段，删除时仅显示确认文案。 */}
-			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 text-control">
+			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-4 text-control [&>label]:shrink-0">
 				{deleting ? (
 					<p className="break-words">{t("agentMarket.deleteConfirmBody", { name })}</p>
 				) : (
@@ -74,7 +75,7 @@ export function MobileAgentEditor({ action, management, onCancel, onSaved }: { a
 					{t("web.mobileOperationFailed")}
 				</p>
 			)}
-			<div className="flex shrink-0 justify-end gap-2 border-t border-border p-3">
+			<div className="flex shrink-0 justify-end gap-3 border-t border-border p-3 [&>button]:flex-1">
 				<Button type="button" size="lg" variant="outline" disabled={busy} onClick={onCancel}>
 					{t("common.cancel")}
 				</Button>

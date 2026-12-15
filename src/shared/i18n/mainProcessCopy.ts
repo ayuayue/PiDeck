@@ -2,6 +2,10 @@ import { isTraditionalChineseLanguageTag } from "../types/settings";
 import { mainProcessZhTW } from "./mainProcessCopy.zh-TW";
 
 export const mainProcessZhCN = {
+	"mobile.request": "允许新手机连接 PiDeck？",
+	"mobile.verify": "{device}\n\n请核对手机上显示的设备和编号。允许后，该设备可以查看会话、操作智能体和访问项目。不是你发起的请求，请拒绝。",
+	"mobile.deny": "拒绝",
+	"mobile.allow": "允许连接",
 	"diagnostic.historyLoadFailed": "历史会话加载失败，可继续使用当前 Agent 或重新打开会话重试。",
 	"diagnostic.compactReconnected": "会话压缩完成，Agent 已自动重连",
 	"diagnostic.compactionFailed": "会话压缩失败，上下文可能已接近上限；可稍后手动重试压缩，或重启会话。",
@@ -323,6 +327,10 @@ export const mainProcessZhCN = {
 export type MainProcessTranslationKey = keyof typeof mainProcessZhCN;
 
 export const mainProcessEnUS: Record<MainProcessTranslationKey, string> = {
+	"mobile.request": "Allow a new phone to connect to PiDeck?",
+	"mobile.verify": "{device}\n\nCheck the device and number on your phone. This grants access to sessions, agents and projects. Deny unexpected requests.",
+	"mobile.deny": "Deny",
+	"mobile.allow": "Allow connection",
 	"diagnostic.historyLoadFailed": "Failed to load session history. You can keep using this Agent or reopen the session to retry.",
 	"diagnostic.compactReconnected": "Session compacted and the Agent reconnected automatically",
 	"diagnostic.compactionFailed": "Session compaction failed and the context may be near its limit. Retry compaction later or restart the session.",

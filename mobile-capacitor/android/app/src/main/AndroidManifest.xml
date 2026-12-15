@@ -44,4 +44,7 @@
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- In-app updates: PiDeck hands a verified APK to the system installer. The user still
+         confirms the install, and Android requires this permission before the app may ask. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 </manifest>

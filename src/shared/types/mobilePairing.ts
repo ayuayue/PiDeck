@@ -1,10 +1,42 @@
 export type MobileDevice = { deviceId: string; deviceName: string; createdAt: number };
 export type MobileInvite = { baseURL: string; code: string; uri: string; expiresAt: number };
-export type MobileAction = { action: "status" | "enable" | "disable" | "invite" | "cancel" } | { action: "revoke"; deviceId: string };
+export type MobileChannel = "cloudflare" | "cloudflareRelay" | "tailscale";
+
+/** 自有 Cloudflare 固定隧道预置的本机端口；首次保存后以持久化配置为准。 */
+export const MOBILE_RELAY_PORT = 18444;
+
+/** 自有 Cloudflare 固定隧道配置；token 只留在主进程，状态里只报告是否已配置。 */
+export type MobileRelayConfig = {
+	origin: string;
+	port: number;
+	/** 缺省表示隧道由用户自己的外部进程运行，PiDeck 只监听本机端口。 */
+	token?: string;
+};
+
+export type MobileRelayInfo = {
+	configured: boolean;
+	hasToken: boolean;
+	source?: "saved" | "default";
+	origin?: string;
+	port?: number;
+};
+
+export type MobileRelaySaveInput = {
+	origin?: unknown;
+	port?: unknown;
+	token?: unknown;
+	/** 明确声明外部隧道，保存时丢弃旧 token。 */
+	external?: unknown;
+};
+
+export type MobileAction = { action: "enable"; channel?: MobileChannel; retryLocalProxy?: boolean } | { action: "relay-save"; relay: MobileRelaySaveInput } | { action: "status" | "disable" | "invite" | "cancel" } | { action: "revoke"; deviceId: string };
+
 export type MobileStatus = {
 	state: "disabled" | "unavailable" | "unconfigured" | "ready";
-	issue?: "missing" | "offline" | "occupied" | "serve";
+	channel?: MobileChannel;
+	issue?: "missing" | "offline" | "occupied" | "serve" | "cloudMissing" | "cloudFailed" | "cloudLimited" | "cloudLimitedLocal" | "cloudProxyFailed" | "relayUnconfigured" | "relayInvalid" | "relayTokenRequired" | "relayMissing" | "relayAuth" | "relayFailed" | "relayPortBusy";
 	baseURL?: string;
 	devices: MobileDevice[];
 	invite?: MobileInvite;
+	relay?: MobileRelayInfo;
 };

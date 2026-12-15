@@ -2,11 +2,15 @@ import type { WebPendingUiRequest, WebState } from "../web/webTypes";
 
 export type MobilePairingInput = { method: "qr"; payload: string } | { method: "manual"; code: string };
 
+/** Cloudflare channels buffer streaming responses, so those clients must poll. */
+export type MobileTransport = "sse" | "poll";
+
 export type MobileDeviceCredential = {
 	serverOrigin: string;
 	deviceId: string;
 	deviceToken: string;
 	expiresAt: number | null;
+	transport?: MobileTransport;
 };
 
 export interface MobileSecureStorage {
@@ -32,12 +36,16 @@ export function normalizeSecureOrigin(input: string): string {
 	return url.origin;
 }
 
+export function isInvitationCode(value: string) {
+	return /^(?:[0-9]{8}|[A-Za-z0-9_-]{43})$/.test(value);
+}
+
 export function parseMobileInvitation(input: string) {
 	const invite = new URL(input);
 	const params = invite.searchParams;
 	const code = params.get("code") ?? "";
 	// Older Android WebViews implement keys() but not URLSearchParams.size.
-	if (invite.protocol !== "pideck:" || invite.host !== "pair" || invite.username || invite.password || invite.pathname || invite.hash || Array.from(params.keys()).length !== 2 || !params.get("url") || !/^\d{8}$/.test(code)) {
+	if (invite.protocol !== "pideck:" || invite.host !== "pair" || invite.username || invite.password || invite.pathname || invite.hash || Array.from(params.keys()).length !== 2 || !params.get("url") || !isInvitationCode(code)) {
 		throw new Error("Invalid mobile invitation");
 	}
 	return { origin: normalizeSecureOrigin(params.get("url") ?? ""), code };
@@ -49,6 +57,7 @@ export function validateMobileCredential(input: MobileDeviceCredential): MobileD
 	if (input.expiresAt !== null && (!Number.isFinite(input.expiresAt) || input.expiresAt <= Date.now())) {
 		throw new Error("Pairing response contains an expired device token");
 	}
+	if (input.transport !== undefined && input.transport !== "sse" && input.transport !== "poll") throw new Error("Pairing response contains an unknown transport");
 	return { ...input, serverOrigin };
 }
 

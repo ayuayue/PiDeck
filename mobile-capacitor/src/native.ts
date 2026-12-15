@@ -3,6 +3,7 @@ import { Capacitor, type PluginListenerHandle } from "@capacitor/core";
 import { BarcodeFormat, BarcodeScanner, LensFacing } from "@capacitor-mlkit/barcode-scanning";
 import { KeychainAccess, SecureStorage } from "@aparajita/capacitor-secure-storage";
 import type { MobileService } from "@renderer/mobile";
+export { androidRelayFetch } from "./relayFetch";
 
 /** Native-only storage: never fall back to localStorage or the plugin's web implementation. */
 export const secureCredentials = {
@@ -190,12 +191,71 @@ export async function installScanGuard(onError: (error: unknown) => void): Promi
   }
 }
 
+/** DOMException is not an Error subclass in browsers, so abort/timeout reasons need a name lookup. */
+function errorName(reason: unknown): string | undefined {
+  const name = (reason as { name?: unknown } | null)?.name;
+  return typeof name === "string" ? name : undefined;
+}
+
 /** The shared service owns stream restarts; WebChat keeps its existing overlay/back stack. */
 export async function installNativeLifecycleBridge(service: MobileService, onError: (error: unknown) => void): Promise<() => void> {
   requireNative();
-  return App.addListener("appStateChange", ({ isActive }) => {
-    if (!isActive) return;
-    void service.resume().catch(onError);
-    document.dispatchEvent(new Event("visibilitychange"));
-  }).then((appState) => () => void appState.remove().catch(onError));
+  // Android may report foreground/online before DNS and the tunnel recover. Never unmount
+  // an existing chat for a transient refresh failure: the composer owns unsent text.
+  let generation = 0;
+  let foreground = true;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function cancel() {
+    clearTimeout(timer);
+    generation++;
+    // The stale attempt may be waiting on a socket the network switch or backgrounding already
+    // killed; abort it so the next refresh starts now instead of inheriting its 5 s timeout.
+    service.cancelResume();
+  }
+  function resume() {
+    if (!foreground) return;
+    cancel();
+    const ticket = generation;
+    let delay = 750;
+    let restarted = false;
+    async function refresh() {
+      if (ticket !== generation) return;
+      try {
+        // Only this burst's first attempt restarts the live subscriptions; a retry must not interrupt
+        // the ones that already reconnected, and the service still merges concurrent refreshes.
+        const attempt = service.resume({ streams: !restarted });
+        restarted = true;
+        await attempt;
+        if (ticket === generation) document.dispatchEvent(new Event("visibilitychange"));
+      } catch (reason) {
+        if (ticket !== generation) return;
+        const message = reason instanceof Error ? reason.message : "";
+        // 401 is owned by the credential invalidation callback. Never retry a revoked identity.
+        if (message === "Mobile authentication expired" || message === "Mobile connection unavailable") return;
+        // A cancelled attempt (backgrounded, or superseded by a newer event) is not a failure.
+        if (errorName(reason) === "AbortError") return;
+        const status = Number(/^Mobile resume (\d{3})$/.exec(message)?.[1]);
+        if (!(reason instanceof TypeError || errorName(reason) === "TimeoutError" ||
+              status === 408 || status === 429 || status >= 500)) {
+          onError(reason);
+          return;
+        }
+        timer = setTimeout(refresh, delay);
+        delay = Math.min(15000, delay * 2);
+      }
+    }
+    void refresh();
+  }
+  const appState = await App.addListener("appStateChange", ({ isActive }) => {
+    foreground = isActive;
+    if (isActive) resume();
+    else cancel();
+  });
+  window.addEventListener("online", resume);
+  return () => {
+    foreground = false;
+    cancel();
+    window.removeEventListener("online", resume);
+    void appState.remove().catch(onError);
+  };
 }

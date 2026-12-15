@@ -1,6 +1,6 @@
 import { createMobileService } from "@renderer/mobile";
 import { normalizeSecureOrigin, parseMobileInvitation } from "@renderer/mobile/mobileConnection";
-import { secureCredentials } from "./native";
+import { androidRelayFetch, secureCredentials } from "./native";
 
 export const savedOriginKey = "pideck.mobile.origin.v1";
 
@@ -20,8 +20,10 @@ export function desktopOrigin(input: string): string {
 
 /** Use the WebView's unpatched fetch so both GET SSE and POST chat stream bytes. */
 export function connectService(origin: string, onUnauthorized?: () => void) {
+  const target = desktopOrigin(origin);
   return createMobileService({
-    origin: desktopOrigin(origin),
+    origin: target,
+    relayFetch: androidRelayFetch?.(target),
     storage: secureCredentials,
     nativeFetch: (input, init) => globalThis.fetch(input, init),
     onUnauthorized,
@@ -46,7 +48,9 @@ export async function pairDesktop(origin: string, invitation: string, deviceName
     try {
       await secureCredentials.set(savedOriginKey, target);
     } catch (error) {
-      await service.revoke();
+      // The desktop already issued a credential. Drop it locally as well so a failed origin write
+      // cannot leave an orphaned device that blocks the next scan; forget() is the offline fallback.
+      await service.revoke().catch(() => service.forget().catch(() => undefined));
       throw error;
     }
   } finally {

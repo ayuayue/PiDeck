@@ -1,0 +1,85 @@
+name: Mobile iOS build
+
+# Compile-only check for the Capacitor iOS shell. It does not sign, publish or
+# touch a device; a green run only proves that the Swift sources compile and
+# link for the iOS Simulator.
+# This workflow lives only on the isolated mobile CI branch. It must never
+# fire from main/dev before those branches carry the same file and a reviewed
+# policy; the exact branch below is the only automatic trigger.
+on:
+  push:
+    branches:
+      - mobile/ios-ci-20261215-0920
+    paths:
+      - "mobile-capacitor/**"
+      - ".github/workflows/mobile-ios-ci.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ios-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios-build:
+    name: iOS Simulator build (no signing)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # macos-14 was retired on 2026-11-02, so this pins the still-supported
+      # macOS 15 image (default Xcode 16.4, CocoaPods 1.17). /Applications/
+      # Xcode.app points at the image's stable default; fall back to whatever
+      # xcode-select already points at if the image ever drops that symlink.
+      - name: Select the installed Xcode
+        run: |
+          if [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            sudo xcode-select --switch /Applications/Xcode.app/Contents/Developer
+          fi
+          xcode-select -p
+          xcodebuild -version
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile-capacitor/package-lock.json
+
+      # The mobile Vite build aliases renderer/shared sources and resolves
+      # packages from the repository node_modules, so the root install is
+      # required before building the web assets.
+      - name: Install repository dependencies
+        run: npm ci
+
+      - name: Install mobile dependencies
+        run: npm ci --prefix mobile-capacitor
+
+      - name: Build mobile web assets
+        run: npm --prefix mobile-capacitor run build
+
+      - name: Sync Capacitor iOS project (pod install)
+        working-directory: mobile-capacitor
+        run: npx cap sync ios
+
+      # The App target links Capacitor and its plugins through CocoaPods
+      # (Podfile), so the workspace must be built: App.xcodeproj alone cannot
+      # resolve Pods_App.framework. CODE_SIGNING_ALLOWED=NO keeps this job
+      # signing-free; nothing is archived or exported.
+      - name: Build App scheme for the iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace mobile-capacitor/ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath mobile-capacitor/ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            build
