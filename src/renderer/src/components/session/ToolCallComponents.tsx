@@ -1,7 +1,6 @@
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
-import { ProcessEntryReturnToStart } from "./turn/ProcessEntryReturnToStart";
-import { useProcessEntryStickyHeader } from "./turn/useProcessEntryStickyHeader";
+import { usePauseProcessFollow } from "./turn/useProcessEntryStickyHeader";
 import { Brain, Check, ChevronDown, ChevronRight, CircleX, FileText, Folder, Globe2, Loader2, MessageCircle, Network, Scissors, Search, Square, SquarePen, Terminal, Wrench } from "lucide-react";
 import { countTextLines, getToolEditDiff, getToolFilePath, parseToolArgs, type ToolGroupItem } from "../app/AppUtils";
 import { t } from "../../i18n";
@@ -193,11 +192,11 @@ export const ToolCard = memo(function ToolCard(props: {
 	// 组内长输出随会话自然展开。
 	const insideProcessGroupBody = useInsideProcessGroupBody();
 	const [expanded, setExpanded] = useState(props.defaultOpen ?? false);
-	const sticky = useProcessEntryStickyHeader(expanded);
+	const pauseFollow = usePauseProcessFollow();
 	const toggleExpanded = useCallback(() => {
-		sticky.prepareToggle(!expanded);
+		if (!expanded) pauseFollow();
 		setExpanded((value) => !value);
-	}, [expanded, sticky.prepareToggle]);
+	}, [expanded, pauseFollow]);
 	const messageStatus = getToolStatus(props.message);
 	const status = props.stopped && messageStatus === "running" ? "stopped" : messageStatus;
 	const toolName = getToolName(props.message);
@@ -322,21 +321,11 @@ export const ToolCard = memo(function ToolCard(props: {
 						// 无框过程行（与 ThinkingBlock 同一语言）：边框/面板底由 timeline.css 的
 						// .tool-card 保证为 0/transparent，这里不再叠 border / bg-bg-panel。
 						className={`tool-card group/tool w-full min-w-0 tone-${tone}${isSkillRead ? " tool-card--skill" : ""}${isAskCard ? " tool-card--ask" : ""}${status === "running" ? " tool-card--running" : ""}`}
-						ref={sticky.entryRef}
 						data-status={status}
 						data-tool-kind={isSkillRead ? "skill" : getToolKind(toolName)}
 						data-message-id={props.message.id}
 					>
-						<div
-							ref={sticky.headerRef}
-							data-process-entry-header=""
-							data-process-entry-pinned={sticky.pinned}
-							className={cn(
-								"relative flex min-h-7 items-center overflow-hidden rounded-md transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)]",
-								sticky.sticky && "sticky top-0 z-10",
-								sticky.pinned && "rounded-none bg-bg-app shadow-[0_1px_0_var(--color-border-subtle)] hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,var(--color-bg-app))]",
-							)}
-						>
+						<div data-process-entry-header="" className="relative flex min-h-7 items-center overflow-hidden rounded-md transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)]">
 							{/* 工具运行中整行扫光（dsh-web command-row-sweep 同款，与思考扫光同 keyframes）。
 					    status === "running" 才挂载：stopped/error/done 立即消失（stopped 由 props.stopped 短路）；
 					    pointer-events-none 不挡 trigger 点击展开 */}
@@ -410,7 +399,6 @@ export const ToolCard = memo(function ToolCard(props: {
 									<FileText size={12} aria-hidden="true" />
 								</Button>
 							)}
-							{sticky.pinned && <ProcessEntryReturnToStart onClick={sticky.returnToStart} />}
 						</div>
 						{props.message.images && props.message.images.length > 0 && <ToolResultImages images={props.message.images} />}
 						{expanded && props.sessionId && typeof props.message.meta?.deferredImageCount === "number" && typeof props.message.meta.entryId === "string" && <DeferredToolImages key={props.message.meta.entryId} sessionId={props.sessionId} entryId={props.message.meta.entryId} />}
