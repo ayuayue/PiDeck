@@ -534,6 +534,19 @@ test("customMessage 卡片落在两轮之间，并断开当前 run", () => {
 	assert.equal(JSON.stringify(outlineRuns(rendered)), JSON.stringify(["card:user", "run[assistant:上一轮回答]", "card:customMessage", "run[assistant:唤醒后的回答]"]));
 });
 
+test("自动续跑通知不能把上一轮工具移动到新问题之后", () => {
+	const { groupToolMessages } = loadAppUtils();
+	const user = { id: "u", role: "user", text: "first", timestamp: 1 };
+	const tool = { id: "t", role: "tool", text: "read", timestamp: 2, meta: { toolName: "read" } };
+	const notice = { id: "n", role: "system", text: "continue", timestamp: 3, meta: { type: "customMessage" } };
+	const next = { ...user, id: "next", timestamp: 4 };
+	const rows = groupToolMessages([user, tool, notice, { ...tool, id: "t2" }, next, { ...tool, id: "t3" }]);
+	assert.deepEqual(
+		Array.from(rows, (row) => (row.kind === "message" ? row.message.id : row.id)),
+		["u", "n", "t", "next", "t3"],
+	);
+});
+
 test("askQuestion 卡片仍不打断 run（自定义通知卡的边界规则不误伤既有语义）", () => {
 	const { groupToolMessages } = loadAppUtils();
 	const ask = {

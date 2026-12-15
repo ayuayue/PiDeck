@@ -78,8 +78,8 @@ export {
 	timelineRestoreNeedsSolidMount,
 } from "./session/timeline/timelineSurfacePolicy";
 export type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
-/** 翻页冷却（ms）：加载完成后立即再滚到顶不连翻，需停顿后重新触发（防惯性滚动连翻多页）。 */
-const HISTORY_AUTO_LOAD_COOLDOWN_MS = 300;
+/** 合并同帧的重复输入，连续滚动不必在页边等待 300ms。 */
+const HISTORY_AUTO_LOAD_COOLDOWN_MS = 32;
 /** 自动扩窗口冷却（ms）：防惯性滚动接近顶部时连扩多轮（与翻页冷却同量级）。 */
 const TURN_WINDOW_AUTO_EXPAND_COOLDOWN_MS = 300;
 /** 分批扩窗的轮数预算与封顶算法在 windowExpandPlan（纯函数，便于行为测试）。 */

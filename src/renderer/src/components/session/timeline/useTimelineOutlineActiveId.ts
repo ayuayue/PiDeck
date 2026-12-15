@@ -114,10 +114,11 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		updateActiveId(resolveActiveOutlineItemId(positionsRef.current, timeline.scrollTop + OUTLINE_VIEWPORT_ANCHOR_OFFSET));
 	}, [timelineRef, updateActiveId]);
 
+	// 只在首屏同步测量。换页时先让正文锚点结算，后续由下方观察器在帧内合并测量。
 	useLayoutEffect(() => {
 		measurePositions();
 		syncActiveId();
-	}, [itemIdKey, measurePositions, syncActiveId]);
+	}, [measurePositions, syncActiveId]);
 
 	useEffect(() => {
 		const timeline = timelineRef?.current;

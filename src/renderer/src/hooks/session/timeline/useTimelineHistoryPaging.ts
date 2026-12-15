@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { useCallback, useEffect, useMemo, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { readSessionFirstScreenPage } from "../../../components/session/sessionSubagentTranscript";
 import { resolveEarlierHistoryCursor, resolveHistoryPageSize, resolvePageWindowGrowth } from "../../../components/session/timeline/historyPagePolicy";
 import { TIMELINE_WINDOW_EXPAND_STEP } from "../../../components/session/timeline/turnRenderWindow";
@@ -196,16 +196,25 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	 */
 	const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
+	const pendingPage = useRef<(() => boolean) | undefined>(undefined);
 	// 翻页只对发起它的会话和浏览操作有效。迟到的结果也不能覆盖新操作的错误或加载状态。
 	const beginPage = useCallback(
-		(id: string) => {
+		(id: string, scrolling = false) => {
 			const generation = historyBrowseGenerationRef.current;
 			const sequence = allocateLoadSequence();
 			trackLatestLoad(id, sequence);
-			setIsLoadingMessagePage(true);
 			setLoadMoreError(null);
 			const current = () => getLatestLoad(id) === sequence && ownerKeyRef.current === ownerKey && historyBrowseGenerationRef.current === generation;
+			// 同步锁负责去重。缓存命中不闪加载条，也不为它重绘整棵会话树。
+			pendingPage.current = current;
+			const show = () => {
+				if (pendingPage.current === current && current()) setIsLoadingMessagePage(true);
+			};
+			const timer = scrolling ? window.setTimeout(show, 160) : undefined;
+			if (!scrolling) show();
 			const finish = () => {
+				if (timer !== undefined) window.clearTimeout(timer);
+				if (pendingPage.current === current) pendingPage.current = undefined;
 				if (getLatestLoad(id) === sequence && ownerKeyRef.current === ownerKey) setIsLoadingMessagePage(false);
 			};
 			const fail = (error: unknown) => {
@@ -218,11 +227,13 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 
 	const loadMoreMessages = useCallback(
 		(source: "scroll" | "button" | "backfill" = "scroll") => {
-			if (!sessionId || isLoadingMessagePage || !hasEarlierPages) return;
+			if (!sessionId || isLoadingMessagePage || pendingPage.current?.() || !hasEarlierPages) return;
 			const before = diskPage ? diskPage.nextBefore : earlierHistoryCursor?.before;
 			const beforeEntryId = diskPage ? diskPage.nextBeforeEntryId : earlierHistoryCursor?.beforeEntryId;
 			if (ownerKeyRef.current !== ownerKey) return;
 			const expectedRevision = cachedEntry?.revision ?? 0;
+			// 连续手势可能早于 React 提交拿到上一页闭包。等新快照接管，不重复读旧游标。
+			if (source === "scroll" && ports.getRevision(sessionId) !== expectedRevision) return;
 			const pageSize = resolveHistoryPageSize(source);
 			const requestOwnerKey = ownerKey;
 			const timeline = timelineRef.current;
@@ -245,7 +256,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					},
 				};
 			}
-			const request = beginPage(sessionId);
+			const request = beginPage(sessionId, source === "scroll");
 			const pageOptions = beforeEntryId === undefined && diskPage ? undefined : { beforeEntryId };
 			void readRecordMessagePage(sessionId, before ?? undefined, pageSize, pageOptions)
 				.then((page) => {
@@ -260,9 +271,12 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					if (!applied) {
 						loadMoreAnchorRef.current = undefined;
 						const revisionMoved = ports.getRevision(sessionId) !== expectedRevision;
+						if (source === "scroll" && revisionMoved) return;
 						setLoadMoreError(revisionMoved ? t("timeline.loadMoreRetryable") : t("timeline.loadMoreFailed"));
 						return;
 					}
+					// 已提交的磁盘页直接渲染完整窗口；再排扩窗帧会重复钉住旧位置并重绘。
+					if (source === "scroll" && !windowExpandableRef.current) return;
 					if (!shouldApplyDelayedHistoryResult({ following: autoScrollRef.current, generationAtRequest: request.generation, currentGeneration: historyBrowseGenerationRef.current, explicit: source !== "scroll" })) return;
 					const growth = resolvePageWindowGrowth(page.messages, pageSize);
 					if (growth > 0) expandWindowBatched(growth);
@@ -298,8 +312,9 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	);
 
 	const loadNewerMessages = useCallback(() => {
-		if (!sessionId || !newerEntryId || isLoadingMessagePage) return;
-		const request = beginPage(sessionId);
+		if (!sessionId || !newerEntryId || isLoadingMessagePage || pendingPage.current?.()) return;
+		if (ports.getRevision(sessionId) !== cachedEntry?.revision) return;
+		const request = beginPage(sessionId, true);
 		const { generation } = request;
 		const expectedRevision = cachedEntry?.revision ?? 0;
 
@@ -318,12 +333,13 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				}
 				if (!flushSync(() => appendMessagePage({ sessionId, afterEntryId: newerEntryId, expectedRevision, page }))) {
 					loadMoreAnchorRef.current = previousAnchor;
+					if (ports.getRevision(sessionId) !== expectedRevision) return;
 					setLoadMoreError(t("timeline.loadMoreRetryable"));
 				}
 			})
 			.catch(request.fail)
 			.finally(request.finish);
-	}, [appendMessagePage, beginPage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, isLoadingMessagePage, loadMoreAnchorRef, newerEntryId, ownerKey, readRecordMessagePage, sessionId, t]);
+	}, [ports.getRevision, appendMessagePage, beginPage, cachedEntry?.revision, captureBrowsePin, escapeAutoScroll, isLoadingMessagePage, loadMoreAnchorRef, newerEntryId, ownerKey, readRecordMessagePage, sessionId, t]);
 
 	// 旧页的末尾不是会话末尾。运行中的会话已有尾窗，磁盘会话只读一次最新页。
 	const returnToLatest = useCallback(() => {

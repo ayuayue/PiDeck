@@ -231,6 +231,7 @@ test("auto history load consumes engine intent without a competing scroll listen
 	assert.match(source, /const setUserScrollIntent = useCallback/);
 	assert.match(source, /if \(intent !== "up"\) \{/);
 	assert.match(source, /hasNewerPages && !loadMoreError && \(intent === "relock" \|\| timeline\.scrollHeight - timeline\.scrollTop - timeline\.clientHeight <= Math\.min\(240, timeline\.clientHeight \/ 3\)\)\) loadNewerMessages\(\)/);
+	assert.match(source, /timeline\.scrollTop <= expandThreshold && hasMore/);
 	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
 	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
 	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);

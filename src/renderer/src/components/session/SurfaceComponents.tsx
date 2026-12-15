@@ -591,7 +591,7 @@ export const AssistantText = memo(
 				{!props.isStreaming && shouldCollapseSettledText(cleanText.length) ? (
 					<SettledLongAnswer text={cleanText} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				) : (
-					<MarkdownStream text={cleanText} isStreaming={Boolean(props.isStreaming)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+					<MarkdownStream answer text={cleanText} isStreaming={Boolean(props.isStreaming)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				)}
 			</div>
 		);

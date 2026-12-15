@@ -2112,6 +2112,20 @@ test("same-generation snapshots keep flowing while the binding is alive", () => 
 	assert.equal(store.get(atoms.sessionMessagesCacheAtom)["session-a"].messages[1].text, "final");
 });
 
+test("forward disk paging evicts complete turns and retains the previous cursor", () => {
+	const atoms = loadAtoms(),
+		store = createStore();
+	const all = Array.from({ length: 40 }, (_, i) => ({ id: "m" + i, role: i % 2 ? "assistant" : "user", text: "body", meta: { entryId: "e" + i } }));
+	store.set(atoms.cacheSessionMessagesAtom, { sessionId: "session-a", messages: all.slice(0, 36), source: "disk", page: { total: 40, nextBefore: null, nextAfterEntryId: "e35" } });
+	const entry = () => store.get(atoms.sessionMessagesCacheAtom)["session-a"];
+	assert.equal(store.set(atoms.appendSessionMessagePageAtom, { sessionId: "session-a", expectedRevision: entry().revision, afterEntryId: "e35", page: { messages: all.slice(36), total: 40, nextBefore: 36 } }), true);
+	assert.deepEqual(
+		Array.from(entry().messages, (m) => m.id),
+		all.slice(4).map((m) => m.id),
+	);
+	assert.equal(entry().page.nextBeforeEntryId, "e4");
+});
+
 test("disk history sliding window preserves requested pages and both recovery edges", () => {
 	const atoms = loadAtoms(),
 		store = createStore();

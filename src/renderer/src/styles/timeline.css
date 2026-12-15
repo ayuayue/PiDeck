@@ -1279,6 +1279,21 @@
   font-size: 0.95em;
   color: var(--color-text-secondary);
 }
+/* 隔离时间线和每个已挂载行的排版，不对屏外行估高或裁剪浮层。 */
+.message-timeline {
+  contain: size layout;
+}
+.message-list,
+.message-list [data-solid-run-id],
+.message-list .answer-section {
+  contain: layout inline-size;
+}
+
+/* 完整回答分节后按正文的块间距衔接，工具、列表行与公式不使用整行估高。 */
+.answer-section + .answer-section {
+  margin-top: 1rem;
+}
+
 /* 消息以标题开头时去掉顶部留白，避免气泡顶部出现多余空隙 */
 .markdown-body > :is(h1, h2, h3, h4, h5, h6):first-child {
   margin-top: 0;

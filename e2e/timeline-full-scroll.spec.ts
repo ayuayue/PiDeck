@@ -73,6 +73,7 @@ if (file) {
 					await window.mouse.move(x - 130, y);
 					await window.mouse.down({ button });
 					await window.mouse.move(x - 130, y + dir * 260, { steps: 6 });
+					await expect(bar).toHaveAttribute("data-moving", "middle");
 				} else if (mode === "wheel" || mode === "rail") await window.mouse.move(mode === "rail" ? x : x - 130, y);
 				else await bar.focus();
 				try {

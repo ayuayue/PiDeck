@@ -3,7 +3,7 @@ import { setImmediate as flush } from "node:timers/promises";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function setup(runtime = false, { reject = false, empty = false, revision = 4 } = {}) {
+function setup(runtime = false, { reject = false, empty = false, revision = 4, expandable = true, following = true } = {}) {
 	const updates = [],
 		expansions = [];
 	const writes = [],
@@ -32,11 +32,11 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4 } 
 		messages,
 		combinedMessages: messages,
 		timelineRef: { current: timeline },
-		autoScroll: true,
-		autoScrollRef: { current: true },
+		autoScroll: following,
+		autoScrollRef: { current: following },
 		historyBrowseGenerationRef: generation,
 		loadMoreAnchorRef: {},
-		windowExpandableRef: { current: true },
+		windowExpandableRef: { current: expandable },
 		escapeAutoScroll() {},
 		captureBrowsePin() {},
 		expandWindowBatched: (amount) => expansions.push(amount),
@@ -59,6 +59,44 @@ function setup(runtime = false, { reject = false, empty = false, revision = 4 } 
 	});
 	return { view, generation, writes, reads, timeline, timers, updates, expansions };
 }
+test("旧版本滚动意图不读旧游标，也不锁死后续滚动", async () => {
+	for (const newer of [false, true]) {
+		const stale = setup(false, { revision: 5 });
+		const fresh = setup();
+		for (const { view } of [stale, fresh]) {
+			if (newer) view.loadNewerMessages();
+			else view.loadMoreMessages("scroll");
+		}
+		await flush();
+		assert.equal(stale.reads.length, 0);
+		assert.equal(fresh.writes.length, 1);
+	}
+});
+
+test("完整窗口提交滚动页后不再扩窗，裁剪窗口仍按需扩展", async () => {
+	for (const expandable of [false, true]) {
+		const { view, writes, expansions } = setup(false, { expandable, following: false });
+		view.loadMoreMessages("scroll");
+		await flush();
+		assert.equal(writes.length, 1);
+		assert.equal(expansions.length, Number(expandable));
+	}
+});
+
+test("滚动读页立即去重，快速返回不闪加载条，慢请求仍有反馈", async () => {
+	const { view, reads, timers, updates } = setup();
+	view.loadMoreMessages("scroll");
+	view.loadMoreMessages("scroll");
+	assert.equal(reads.length, 1);
+	await flush();
+	timers.at(-1)();
+	assert.ok(!updates.includes(true));
+	view.loadNewerMessages();
+	timers.at(-1)();
+	assert.equal(updates.at(-1), true);
+	await flush();
+	assert.equal(updates.at(-1), false);
+});
 
 for (const runtime of [false, true]) {
 	test((runtime ? "运行时" : "磁盘") + "翻页拒绝按当前版本提示，空页仍能扩窗", async () => {

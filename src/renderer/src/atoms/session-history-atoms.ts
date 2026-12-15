@@ -107,7 +107,7 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		"newer",
 		undefined,
 		false,
-		Infinity,
+		current.source === "disk" ? undefined : Infinity,
 	);
 	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
 	const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));

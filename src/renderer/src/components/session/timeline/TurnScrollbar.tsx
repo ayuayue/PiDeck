@@ -9,8 +9,10 @@ export function TurnScrollbar(props: Props) {
 	const current = useRef(props);
 	const sync = useRef<() => void>(() => {});
 	useLayoutEffect(() => {
+		const { older, newer } = current.current;
 		current.current = props;
-		sync.current();
+		// 滚动与尺寸已由事件处理，普通 React 提交不读布局。
+		if (older !== props.older || newer !== props.newer) sync.current();
 	});
 	useLayoutEffect(() => {
 		const viewport = props.timelineRef?.current,
@@ -44,21 +46,24 @@ export function TurnScrollbar(props: Props) {
 			const low = older ? -h * 0.45 : 0,
 				high = max + (newer ? h * 0.45 : 0);
 			const span = Math.min(high - low, 7 * h);
-			node.style.visibility = span ? "visible" : "hidden";
+			const visibility = span ? "visible" : "hidden";
+			if (node.style.visibility !== visibility) node.style.visibility = visibility;
 			if (!span) return;
 			// 只在超长单页快到行程边界时平移局部坐标，避免每次滚动都重置为中点。
 			if (extent !== span || top < origin || top > origin + span) origin = top - span / 2;
 			origin = Math.max(low, Math.min(high - span, origin));
 			extent = span;
 			scale = span / 10000;
-			node.value = String((top - origin) / scale);
+			const next = Math.round((top - origin) / scale);
+			if (node.valueAsNumber !== next) node.valueAsNumber = next;
 			last = node.valueAsNumber;
 		};
 		sync.current = update;
 		function step(now: number) {
 			frame = 0;
 			if (!speed) return;
-			move(speed * Math.min(32, now - stamp));
+			// 同一帧内收到按键/鼠标事件时，帧时间戳可能早于启动时刻，不能反向走一步。
+			move(speed * Math.max(0, Math.min(100, now - stamp)));
 			stamp = now;
 			if (speed) frame = requestAnimationFrame(step);
 		}

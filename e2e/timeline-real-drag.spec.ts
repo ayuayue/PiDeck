@@ -72,6 +72,7 @@ if (file) {
 				const frames = (await read()).slice(index);
 				const visible = frames.map((f) => f[4]).filter(Boolean);
 				const reverse = visible.slice(1).filter((v, i) => (v - visible[i]) * dir < 0);
+				if (reverse.length) console.log("reverse frames", JSON.stringify(frames.flatMap((f, i) => (i && (f[4] - frames[i - 1][4]) * dir < 0 ? frames.slice(Math.max(0, i - 2), i + 2) : []))));
 				console.log("view", mode, dir, visible[0], visible.at(-1), "reverse", reverse, "mounted", Math.max(...frames.map((f) => f[1])));
 				expect(frames.filter((f) => !f[3])).toHaveLength(0);
 				expect(Math.max(...frames.map((f) => f[1]))).toBeLessThanOrEqual(512);

@@ -6,7 +6,18 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const CHUNKER = "src/renderer/src/components/session/markdown/incrementalMarkdown.ts";
 const POLICY = "src/renderer/src/components/session/markdownStreamPolicy.ts";
 const STREAM = "src/renderer/src/components/session/MarkdownStream.tsx";
-const { splitMarkdownChunks } = loadTsCommonJs(CHUNKER);
+const { splitAnswerSections, splitMarkdownChunks } = loadTsCommonJs(CHUNKER);
+
+test("answer sections preserve source and avoid splitting math, fences or references", () => {
+	const prefix = "正文".repeat(640);
+	const text = [prefix, "", "$$", "# math", "$$", "", "~~~md", "# code", "~~~", "", "## next", prefix].join("\n");
+	const sections = splitAnswerSections(text);
+	assert.equal(sections.length, 2);
+	assert.equal(sections.map((section) => section.text).join(""), text);
+	assert.equal(sections[1].start, text.indexOf("## next"));
+	assert.equal(splitAnswerSections(text + "\n[ref]: https://example.org"), undefined);
+	assert.equal(splitAnswerSections(text + "\n\n$$\n"), undefined);
+});
 const { SETTLED_CHUNK_CHARS } = loadTsCommonJs(POLICY);
 
 /**

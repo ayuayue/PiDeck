@@ -22,7 +22,7 @@ import { STREAM_LIGHT_MAX_CHARS, STREAM_UNFREEZABLE_MIN_CHARS, SETTLE_FULL_MAX_C
 // 兼容导出：既有引用与源码契约测试从 MarkdownStream 读阈值常量
 export { STREAM_LIGHT_MAX_CHARS } from "./markdownStreamPolicy";
 import { PI_TUI_SHIKI_THEMES } from "./markdown/piTuiShikiThemes";
-import { IncrementalMarkdownFrontier, splitMarkdownChunks, UNSTABLE_TAIL_BLOCKS } from "./markdown/incrementalMarkdown";
+import { IncrementalMarkdownFrontier, splitAnswerSections, splitMarkdownChunks, UNSTABLE_TAIL_BLOCKS } from "./markdown/incrementalMarkdown";
 import { createStreamFadeTracker, type StreamFadeTracker } from "./markdown/streamFadePlugin";
 
 /**
@@ -141,8 +141,41 @@ const FrozenMarkdownChunk = memo(function FrozenMarkdownChunk(props: { text: str
 		</div>
 	);
 });
+/** 先保留原文，按与视口的距离逐节排版。进入后不卸载，避免来回滚动重复解析。 */
+const AnswerSection = memo(function AnswerSection(props: { text: string; pipe: StreamdownPipe }) {
+	const ref = useRef<HTMLDivElement>(null);
+	const [ready, setReady] = useState(false);
+	useEffect(() => {
+		const node = ref.current;
+		if (!node || ready) return;
+		const root = node.closest(".message-timeline");
+		if (!root || typeof IntersectionObserver === "undefined") {
+			setReady(true);
+			return;
+		}
+		const observer = new IntersectionObserver(
+			(entries) => {
+				if (entries.some((entry) => entry.isIntersecting)) setReady(true);
+			},
+			{ root, rootMargin: "1000px 0px" },
+		);
+		const reveal = () => setReady(true);
+		node.addEventListener("pideck:render-answer", reveal);
+		observer.observe(node);
+		return () => {
+			node.removeEventListener("pideck:render-answer", reveal);
+			observer.disconnect();
+		};
+	}, [ready]);
+	return (
+		<div ref={ref} className="answer-section" data-answer-pending={ready ? undefined : ""}>
+			{ready ? <FrozenMarkdownChunk {...props} /> : <div className="whitespace-pre-wrap">{props.text}</div>}
+		</div>
+	);
+});
 
 export const MarkdownStream = memo(function MarkdownStream(props: {
+	answer?: boolean;
 	text: string;
 	isStreaming?: boolean;
 	/**
@@ -350,10 +383,12 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 	if (streamFadeActive && !streamFadeRef.current) streamFadeRef.current = createStreamFadeTracker();
 	const streamFadePlugins = streamFadeRef.current?.sync(streamFadeActive, frozenSplit ? `${frozenSplit.generation}:${frozenSplit.prefixEnd}` : "0:0", displayText.length > 24);
 	const tailPipe = useMemo(() => (streamFadePlugins ? { ...pipe, rehypePlugins: streamFadePlugins as unknown as Parameters<typeof Streamdown>[0]["rehypePlugins"] } : pipe), [pipe, streamFadePlugins]);
+	const sections = useMemo(() => (props.answer && !isStreamingNow && !settledChunks ? splitAnswerSections(displayText) : undefined), [props.answer, isStreamingNow, settledChunks, displayText]);
 	// 冻结切分与 streamPlain 已在上面（settle effect 之后）先行计算，
 	// 此处直接消费 frozenSplit：节流窗口内 displayText 不变时 useMemo 返回
 	// 同一 element 引用，React 直接 bailout，Streamdown 子树（含 marked 解析）完全跳过。
 	const streamElement = useMemo(() => {
+		if (sections) return sections.map((section) => <AnswerSection key={section.start} text={section.text} pipe={pipe} />);
 		if (streamPlain) {
 			// 超长兜底：流式期间纯文本节点（主线程只做字符串切片），
 			// 排版交给容器 markdown-body（pre-wrap 语义由此处补上）。
@@ -386,7 +421,7 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 				<FrozenMarkdownChunk key={`${frozenSplit.generation}:${frozenSplit.prefixEnd}`} text={frozenSplit.tail} pipe={tailPipe} />
 			</Fragment>
 		);
-	}, [displayText, frozenSplit, pipe, streamPlain, tailPipe, settledChunks, mountedChunkCount]);
+	}, [displayText, frozenSplit, pipe, streamPlain, tailPipe, settledChunks, mountedChunkCount, sections]);
 	return (
 		<Fragment>
 			{streamElement}
