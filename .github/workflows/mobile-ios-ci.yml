@@ -1,10 +1,10 @@
 name: Mobile iOS build
 
 # Compile and launch smoke for the Capacitor iOS shell. It builds the App for
-# the iOS Simulator and for the generic iOS device SDK (arm64), then boots an
-# iPhone simulator chosen from the runner's own `simctl list` output and
-# launches the simulator app. Nothing is signed, archived, exported or
-# installed on a physical device, and no pairing/cloud/model call is made.
+# the iOS Simulator and for the generic iOS device SDK (arm64), then uses a
+# simulator selected from the runner's own `simctl list` output to boot,
+# install and launch that Simulator App. Nothing is signed, archived, exported
+# or installed on a physical device, and no pairing/cloud/model call is made.
 # A green run proves compilation/linking and that the launched process survives
 # first paint; it is not an end-to-end or functional test.
 # This workflow lives only on the isolated mobile CI branch. It must never
@@ -72,23 +72,68 @@ jobs:
         working-directory: mobile-capacitor
         run: npx cap sync ios
 
+      # Pick the simulator from the runner's actual inventory before building,
+      # so the Simulator App.app targets that device's architecture. No UDID or
+      # runtime is hardcoded; the launch smoke later reuses the same UDID and
+      # the product built here.
+      - name: Select an available iPhone simulator
+        run: |
+          set -o pipefail
+          evidence=mobile-capacitor/ios/ci-evidence
+          mkdir -p "$evidence"
+          python3 - > "$evidence/simulator-selection.txt" <<'PY'
+          import json
+          import re
+          import subprocess
+
+          raw = subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"],
+              text=True,
+          )
+          candidates = []
+          for runtime, devices in json.loads(raw)["devices"].items():
+              if "iOS" not in runtime:
+                  continue
+              match = re.search(r"iOS-(\d+)-(\d+)", runtime)
+              version = tuple(int(part) for part in match.groups()) if match else (0, 0)
+              for device in devices:
+                  if device.get("isAvailable", True) and device.get("name", "").startswith("iPhone"):
+                      candidates.append((version, device["name"], runtime, device["udid"]))
+          if not candidates:
+              raise SystemExit("no available iPhone simulator in `simctl list devices available`")
+          version, name, runtime, udid = max(candidates, key=lambda item: (item[0], item[1]))
+          print(f"available_iphone_count={len(candidates)}")
+          print(f"selected_name={name}")
+          print(f"selected_runtime={runtime}")
+          print(f"selected_udid={udid}")
+          PY
+          cat "$evidence/simulator-selection.txt"
+          sim_udid=$(sed -n 's/^selected_udid=//p' "$evidence/simulator-selection.txt")
+          sim_name=$(sed -n 's/^selected_name=//p' "$evidence/simulator-selection.txt")
+          sim_runtime=$(sed -n 's/^selected_runtime=//p' "$evidence/simulator-selection.txt")
+          test -n "$sim_udid"
+          {
+            echo "SIM_UDID=$sim_udid"
+            echo "SIM_NAME=$sim_name"
+            echo "SIM_RUNTIME=$sim_runtime"
+          } >> "$GITHUB_ENV"
+
       # The App target links Capacitor and its plugins through CocoaPods
       # (Podfile), so the workspace must be built: App.xcodeproj alone cannot
       # resolve Pods_App.framework. CODE_SIGNING_ALLOWED=NO keeps this job
-      # signing-free; nothing is archived or exported. ONLY_ACTIVE_ARCH=NO is
-      # required because a generic simulator destination otherwise selects a
-      # single architecture that may not match the arm64 runner, and this
-      # App.app is installed on that runner in the launch smoke below.
+      # signing-free; nothing is archived or exported. The destination is the
+      # concrete simulator selected above, which makes xcodebuild use that
+      # device's architecture instead of the generic x86_64 simulator default.
       - name: Build App scheme for the iOS Simulator
         run: |
           set -o pipefail
+          : "${SIM_UDID:?SIM_UDID is exported by the previous step}"
           xcodebuild \
             -workspace mobile-capacitor/ios/App/App.xcworkspace \
             -scheme App \
             -configuration Debug \
-            -destination 'generic/platform=iOS Simulator' \
+            -destination "id=$SIM_UDID" \
             -derivedDataPath mobile-capacitor/ios/DerivedData \
-            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             build
 
@@ -145,11 +190,10 @@ jobs:
             | grep -E '^ +(SDKROOT|PLATFORM_NAME|ARCHS|EFFECTIVE_PLATFORM_NAME|TARGET_BUILD_DIR|FULL_PRODUCT_NAME) = ' \
             | tee -a "$evidence/device-build.txt"
 
-      # Reuse the simulator App.app from this run, pick an available iPhone
-      # simulator from the runner's actual inventory (no hardcoded UDID or
-      # runtime), boot it, install, launch and prove the process is alive
-      # after first paint. The screenshot is the WebView-render evidence; the
-      # PID check is only a launch smoke, not interaction coverage.
+      # Reuse the simulator App.app from this run and the simulator selected
+      # above, boot it, install, launch and prove the process is alive after
+      # first paint. The screenshot is the WebView-render evidence; the PID
+      # check is only a launch smoke, not interaction coverage.
       - name: Launch simulator smoke (existing Simulator build)
         timeout-minutes: 20
         run: |
@@ -164,36 +208,7 @@ jobs:
           printf 'host_arch=%s\nsimulator_app_archs=%s\n' "$host_arch" "$sim_archs" | tee "$evidence/simulator-smoke.txt"
           echo "$sim_archs" | grep -qw "$host_arch"
 
-          python3 - > "$evidence/simulator-selection.txt" <<'PY'
-          import json
-          import re
-          import subprocess
-
-          raw = subprocess.check_output(
-              ["xcrun", "simctl", "list", "devices", "available", "--json"],
-              text=True,
-          )
-          candidates = []
-          for runtime, devices in json.loads(raw)["devices"].items():
-              if "iOS" not in runtime:
-                  continue
-              match = re.search(r"iOS-(\d+)-(\d+)", runtime)
-              version = tuple(int(part) for part in match.groups()) if match else (0, 0)
-              for device in devices:
-                  if device.get("isAvailable", True) and device.get("name", "").startswith("iPhone"):
-                      candidates.append((version, device["name"], runtime, device["udid"]))
-          if not candidates:
-              raise SystemExit("no available iPhone simulator in `simctl list devices available`")
-          version, name, runtime, udid = max(candidates, key=lambda item: (item[0], item[1]))
-          print(f"available_iphone_count={len(candidates)}")
-          print(f"selected_name={name}")
-          print(f"selected_runtime={runtime}")
-          print(f"selected_udid={udid}")
-          PY
-          cat "$evidence/simulator-selection.txt"
-          sim_udid=$(sed -n 's/^selected_udid=//p' "$evidence/simulator-selection.txt")
-          test -n "$sim_udid"
-
+          sim_udid="${SIM_UDID:?SIM_UDID is exported by the previous step}"
           xcrun simctl bootstatus "$sim_udid" -b
           xcrun simctl install "$sim_udid" "$app"
           xcrun simctl launch "$sim_udid" com.pideck.mobile | tee "$evidence/simulator-launch.txt"
