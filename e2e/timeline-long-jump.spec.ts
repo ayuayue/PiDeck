@@ -83,16 +83,18 @@ for (const turns of [150, 700])
 			await expect.poll(async () => (await geometry(window, 20)).offset).toBe(0);
 			const head = window.locator(".message-timeline thead").filter({ hasText: "Column name" });
 			await expect(head).toBeVisible();
-			const scrollPastHeader = (offset: number) =>
-				head.evaluate((el, offset) => {
-					const viewport = el.closest<HTMLElement>(".message-timeline")!;
-					const table = el.closest("table")!;
-					viewport.scrollTop += table.getBoundingClientRect().top - viewport.getBoundingClientRect().top + offset;
-				}, offset);
-			await scrollPastHeader(90);
-			await expect.poll(() => head.evaluate((el) => el.getBoundingClientRect().bottom - el.closest(".message-timeline")!.getBoundingClientRect().top)).toBeLessThan(0);
+			// 使用真实滚轮解除跳转锚定，直接写 scrollTop 可能被仍在补页的控制器补偿。
+			const viewport = window.locator(".message-timeline");
+			const box = (await viewport.boundingBox())!;
+			await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+			const headOffset = () => head.evaluate((el) => el.getBoundingClientRect().bottom - el.closest(".message-timeline")!.getBoundingClientRect().top);
+			await expect.poll(headOffset).toBeGreaterThan(50);
+			const distance = Math.ceil(await headOffset()) + 120;
+			await window.mouse.wheel(0, distance);
+			await expect.poll(headOffset).toBeLessThan(0);
 			await expect(head.locator("th").first()).not.toBeInViewport();
-			await scrollPastHeader(-70);
+			await window.mouse.wheel(0, -distance);
+			await expect.poll(headOffset).toBeGreaterThan(50);
 			await expect.poll(() => head.evaluate((el) => el.getBoundingClientRect().top - el.closest(".message-timeline")!.getBoundingClientRect().top)).toBeGreaterThan(50);
 			for (const turn of [100, 20, turns, 100]) {
 				// 点击首个刻度打开完整大纲，数字查询定位精确序号。
