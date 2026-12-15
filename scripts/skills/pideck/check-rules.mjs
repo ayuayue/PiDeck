@@ -2,7 +2,7 @@
 // check-rules.mjs —— 判据脚本自己的规则也要能被判。
 // 问题：check-doc / check-paths / check-fields 各自用散文注释解释「我在判什么」，机器读不出来。
 // 于是「这个判据还在判它该判的东西吗」只能靠人看；判据坏了和判据不存在，后果相同。
-// 做法：规则写成数据（rules.mjs），四件齐——命题 · 引入（命令 + 期望）· 消去（第二入口）· 反例。
+// 维护检查项、验证命令、复核方法和负样本。这里只校验清单，不代表检查已执行。
 // rc: 0 全齐｜1 有缺口｜2 规则文件缺失
 import fs from "node:fs";
 import path from "node:path";
@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { RULES } from "./rules.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const FIELDS = ["claim", "intro", "second", "counter"];
+const FIELDS = ["claim", "check", "review", "example"];
 
 export function checkRules(rules, dir) {
 	const problems = [];
@@ -23,7 +23,7 @@ export function checkRules(rules, dir) {
 		if (ids.has(r.id)) problems.push(r.id + "：id 重复");
 		ids.add(r.id);
 		for (const f of FIELDS) if (!r[f] || !String(r[f]).trim()) problems.push(r.id + "：缺 " + f);
-		if (r.script && !fs.existsSync(path.join(dir, r.script))) problems.push(r.id + "：点名的脚本不在盘上 " + r.script);
+		if (!r.script || !fs.existsSync(path.join(dir, r.script))) problems.push(r.id + "：点名的脚本不在盘上 " + r.script);
 	}
 	// 每个判据脚本都要至少一条规则：否则那个脚本的规则仍然只活在散文里。
 	const scripts = new Set(rules.map((r) => r.script).filter(Boolean));
@@ -35,15 +35,15 @@ export function checkRules(rules, dir) {
 
 if (process.argv.includes("--selftest")) {
 	const cases = [
-		["缺 claim", [{ id: "X1", intro: "i", second: "s", counter: "c" }], 1],
-		["缺 intro", [{ id: "X1", claim: "p", second: "s", counter: "c" }], 1],
-		["缺 second", [{ id: "X1", claim: "p", intro: "i", counter: "c" }], 1],
-		["缺 counter", [{ id: "X1", claim: "p", intro: "i", second: "s" }], 1],
+		["缺 claim", [{ id: "X1", script: "check-doc.mjs", check: "i", review: "s", example: "c" }], 1],
+		["缺 check", [{ id: "X1", script: "check-doc.mjs", claim: "p", review: "s", example: "c" }], 1],
+		["缺 review", [{ id: "X1", script: "check-doc.mjs", claim: "p", check: "i", example: "c" }], 1],
+		["缺 example", [{ id: "X1", script: "check-doc.mjs", claim: "p", check: "i", review: "s" }], 1],
 		[
 			"id 重复",
 			[
-				{ id: "X1", claim: "p", intro: "i", second: "s", counter: "c" },
-				{ id: "X1", claim: "p", intro: "i", second: "s", counter: "c" },
+				{ id: "X1", script: "check-doc.mjs", claim: "p", check: "i", review: "s", example: "c" },
+				{ id: "X1", script: "check-doc.mjs", claim: "p", check: "i", review: "s", example: "c" },
 			],
 			1,
 		],

@@ -1,21 +1,14 @@
-# restart · 重启（类型版）
+# restart · 重启
 
 > 索引：§0–§2 `connect.md` · §3–§4 `read.md` · §5 `message.md` · §5.6 `collaboration.md` · §6 本文件 · §7 `actions.md` · §9–§10 `boundaries.md` · §11 `maintenance.md` · 其余 `endpoints.md`
 
-## 6 类型
+## 6 重启的授权与证据
 
-`Γ ⊢ 重启成功 : runtimeGeneration = N + 1`
+只有明确授权重启该目标且有独立执行者能恢复它时才操作。先排除自操作、核对正在执行的任务和恢复路径。若只是诊断，不要顺手停进程。读取失败不等于目标没运行。停止结果不明时先读回状态，不能重复停止。
 
-| 件 | 形状 |
-| --- | --- |
-| 形成 | 执行者 ≠ 目标；目标当前 `agentId` 与代号 N 已取到（或目标没在跑） |
-| 引入 | stop 返回 `ok:true`，activate 返回新 `agentId` 与 `runtimeGeneration` |
-| 消去 | 第 4 步比对：新代号 = N+1；否则看「返回有 `agentId` 且 `status: running`」 |
-| 反例 | HTTP 200 就报「重启完成」——200 有三种 body |
+### 6.1 选择执行者
 
-**重启 = stop + activate。你自己发不出这两个请求**：stop 杀掉的就是发请求的进程，没有进程去发 activate。让别人做。
-
-### 6.1 造执行者
+优先复用已确认可执行的另一会话；只有获准创建时才使用以下示例。
 
 ```bash
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
@@ -26,12 +19,10 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 
 **别用 `/api/sessions/anonymous` 建执行者**：`noSession: true`、没有自己的 `sessionPath`，认「我是谁」时拿到目标的路径，结论必然「目标就是我」；stop 之后记录被删，activate 返回 `SESSION_NOT_FOUND`（HTTP 仍 200）。
 
-### 6.2 任务书（整段贴给执行者，不要改写）
+### 6.2 核对同一目标
 
-> 用 `/skill:pideck`，读 `references/web-api/connect.md`（第 2 节）与 `references/web-api/restart.md`（第 6 节）。把会话 `<目标 sessionId>` 重启，先跑完第 2 节，再按第 6 节的第 0 步到第 5 步做，每步把输出贴回来。
->
-> 0. **先认自己是谁**：`echo $PIDECK_SESSION_ID`。为空就走第 2 节两条兜底。拿到之后比对：等于 `<目标>` 就停下——停掉的是你自己。三条路都拿不到也停下，别赌。
-> 1. **取 target**：`curl -s -H "$AUTH" "$BASE/api/sessions/runtimes"`，找 `sessionId` 等于目标那项，记下 `agentId` 与 `runtimeGeneration`（记作 N）。找不到说明目标没在跑，跳到第 3 步。
+> 0. 确认执行者与目标身份不同。不确定就停止写操作，不能用路径或标题推定身份。
+> 1. **取 target**：`curl -s -H "$AUTH" "$BASE/api/sessions/runtimes"`，找 `sessionId` 等于目标那项，记下 `agentId` 与 `runtimeGeneration`（记作 N）。仅当已确认实例、目标记录及完整列表，且确无活进程时才跳到第 3 步。
 > 2. **停**：
 >    ```bash
 >    curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
@@ -39,21 +30,22 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 >      "$BASE/api/sessions/<目标>/runtime/stop"
 >    ```
 >    `<N>` 连尖括号一起换成真实数字。URL 里的 `<目标>` 与 body 里的 `sessionId` 必须同一个值。
+>    先核对响应正文和目标状态。出现身份、代号冲突或旧实例仍在运行时，停用旧判断，重新定位。
 > 3. **启**：
 >    ```bash
 >    curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" -d '{}' \
 >      "$BASE/api/sessions/<目标>/runtime/activate"
 >    ```
-> 4. **验**：activate 返回里直接有 `runtimeGeneration` 与 `agentId`。第 1 步找到 target 时新代号必须 = N+1（等于 N 说明没换进程）。第 1 步没找到时改看「有 `agentId` 且 `status: running`」。
-> 5. **发一条消息证明能接活**：
+> 4. **验**：重新读取同一目标的运行状态，比对返回的进程标识和代号。存在旧代号 N 时，正常单次重启预期为 N+1；未变不能报换代，跳代需排查并发。原来没有进程时只报告已启动。可用入口页的离线比对工具比对两份运行时列表。
+> 5. **可选**：只有用户还授权发送验证消息时才执行。
 >    ```bash
 >    curl -s -H "$AUTH" -H "Content-Type: application/json" \
 >      -d '{"id":"<目标>","messages":[{"role":"user","parts":[{"type":"text","text":"重启结束，这条用来验证你能接活"}]}]}' \
 >      "$BASE/api/chat"
 >    ```
->    送达看 HTTP 200 且流里没有 `error` 帧。**别把「没吐帧」当成「没送到」**——这条异步入队，回 200 后一帧不吐是正常的，重发会真的入队多条。
+>    按消息页核对目标新增记录。HTTP 200 或没有错误帧不证明送达，不自动重发。
 
-**第 0 步不能省，也不能换判法。** 别拿 `sessionPath` 或磁盘写入时间推断自己是谁——匿名会话没有 `sessionPath`，会拿目标的路径认自己，结论正好反过来。
+**判定依据是能独立核实的会话身份。** 别拿 `sessionPath` 或磁盘写入时间推断自己是谁——匿名会话没有 `sessionPath`，会拿目标的路径认自己，结论正好反过来。
 
 ### 6.3 反例表
 
@@ -81,6 +73,8 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" \
 **重启之后你是新进程**，不记得上一个进程在干什么。会话历史仍在同一份 jsonl，上下文不丢，但「成没成」只能由重启后的一方重读 `runtimes[]` 确认。
 
 ### 6.5 清理
+
+默认保留会话。下例仅限用户另行批准删除的临时执行者，确认目标和备份后再做。
 
 ```bash
 curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" -d '{}' \
