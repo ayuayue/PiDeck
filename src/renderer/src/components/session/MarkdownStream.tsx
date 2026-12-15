@@ -334,7 +334,8 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 					}) as Parameters<typeof Streamdown>[0]["plugins"],
 			mermaid: {
 				config: {
-					theme: isDark ? "dark" : "default",
+					// 亮色用 neutral（灰阶）而非 default（紫色节点）：默认紫与界面中性色系格格不入。
+					theme: isDark ? "dark" : "neutral",
 					securityLevel: "strict",
 				},
 			},

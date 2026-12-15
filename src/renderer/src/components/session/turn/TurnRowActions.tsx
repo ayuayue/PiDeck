@@ -34,6 +34,8 @@ export type TurnRowActionsProps = {
 	turnModel?: ChatMessage["model"];
 	/** 本轮回复正在编辑/删除：按钮整组替换为 spinner 行（与用户气泡 pending 同口径）。 */
 	pendingKind?: PendingHistoryMutationKind | null;
+	/** 历史轮：按钮组默认隐藏，整轮（`group/turn`）hover/聚焦时才显；最新一轮常显。 */
+	revealOnHover?: boolean;
 };
 
 /**
@@ -76,7 +78,9 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 	return (
 		<div className={`flex min-h-6 items-center gap-1${showActions ? " opacity-55 transition-opacity duration-fast hover:opacity-100 focus-within:opacity-100" : ""}`}>
 			{showActions && (
-				<>
+				/* 历史轮的按钮组默认隐藏、整轮 hover/聚焦才显（最新一轮常显）：长对话里每轮 5 颗常驻图标是时间线
+				   最大的噪音源。用 opacity 而非卸载，保留占位避免 hover 时耗时/模型左右跳。 */
+				<span className={cn("flex items-center gap-1", props.revealOnHover && "opacity-0 transition-opacity duration-fast group-hover/turn:opacity-100 group-focus-within/turn:opacity-100")}>
 					{!props.containsImageGen && <CopyMenu resolveText={props.resolvePlainText} markdown={props.replyText} targetRef={props.targetRef} />}
 					{/* 收藏整轮回复：与复制同源（最终回答的 Markdown 源码），快照落本机收藏页；入口不依赖编辑权限。
 						    已收藏显示实心星（与右键菜单同一身份），再点即取消。 */}
@@ -107,7 +111,7 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 							<Trash size={14} />
 						</Button>
 					)}
-				</>
+				</span>
 			)}
 			{showActions && (props.showDuration || (props.showTurnModel && props.turnModel)) && <ZoneDivider />}
 			{props.showDuration && (

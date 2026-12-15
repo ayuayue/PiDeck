@@ -49,8 +49,8 @@ test("streamdown pipeline delegates to official plugins (code/mermaid/math) and 
 	// 流式也走 static：streaming 模式的 useTransition 会合并帧导致蹦字
 	assert.match(stream, /mode="static"/);
 	assert.doesNotMatch(stream, /mode=\{props\.isStreaming \? "streaming" : "static"\}/);
-	// mermaid 主题跟随明暗
-	assert.match(stream, /theme: isDark \? "dark" : "default"/);
+	// mermaid 主题跟随明暗；亮色用灰阶 neutral，不用与界面色系冲突的默认紫
+	assert.match(stream, /theme: isDark \? "dark" : "neutral"/);
 });
 
 test("streamdown chat prose density overrides official space-y-4 / heading scale", () => {

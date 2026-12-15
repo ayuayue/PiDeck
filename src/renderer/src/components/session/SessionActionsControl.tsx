@@ -60,7 +60,11 @@ export function SessionActionsControl(props: { runControl?: SessionMenuRunContro
 					type="button"
 					variant="ghost"
 					size="icon-sm"
-					className="h-7 w-7 min-w-0 rounded-md rounded-r-none border-0 bg-transparent px-0 text-destructive transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-destructive/10 hover:text-destructive active:scale-90"
+					// 红色只留给「停止回答」这个打断动作；启动/重启是常规操作，红色会被读成「出错了」。
+					className={cn(
+						"h-7 w-7 min-w-0 rounded-md rounded-r-none border-0 bg-transparent px-0 transition-[color,background-color,transform] duration-fast ease-out-quint active:scale-90",
+						primaryAction === "abort" ? "text-destructive hover:bg-destructive/10 hover:text-destructive" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+					)}
 					disabled={primaryDisabled}
 					title={primaryLabel}
 					aria-label={primaryLabel}

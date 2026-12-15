@@ -16,9 +16,9 @@ export function AgentMarketDockButton() {
 	if (hidden) return null;
 
 	return (
-		<button type="button" className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-body text-foreground transition-colors hover:bg-muted/60" aria-label={t("agentMarket.title")} title={t("agentMarket.title")} onClick={() => openAgentMarketPage()}>
+		<button type="button" className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-control text-text-secondary hover:text-foreground transition-colors hover:bg-muted/60" aria-label={t("agentMarket.title")} title={t("agentMarket.title")} onClick={() => openAgentMarketPage()}>
 			<Bot className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-			<span className="min-w-0 flex-1 truncate font-medium">{t("agentMarket.title")}</span>
+			<span className="min-w-0 flex-1 truncate">{t("agentMarket.title")}</span>
 		</button>
 	);
 }
