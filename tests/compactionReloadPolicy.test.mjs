@@ -72,3 +72,24 @@ test("result 缺失（旧版 pi 不上报结果）按不重载处理（未知成
 	assert.equal(shouldReloadMessagesAfterCompaction({}), false);
 	assert.equal(shouldReloadMessagesAfterCompaction({ result: undefined }), false);
 });
+
+test("自动压缩抢先落盘时，重载保留未写入的提问，写入后只显示一次", async () => {
+	const { loadTsCommonJs } = await import("./helpers/loadTsCommonJs.mjs");
+	const { RuntimeHistoryLoader } = loadTsCommonJs("src/main/pi/runtimeHistoryLoader.ts");
+	const { mergeHistoryWithPreservedMessages } = loadTsCommonJs("src/main/pi/historyMessages.ts");
+	const prompt = { id: "req", role: "user", text: "new", timestamp: 100, meta: { requestId: "req" } };
+	const messages = new Map([["a", [{ ...prompt, id: "old", text: "old", timestamp: 50 }, prompt]]]);
+	const loader = new RuntimeHistoryLoader({ messages });
+	let cutoff;
+	loader.loadMessages = async (_id, _skip, _early, options) => {
+		cutoff = options.preserveMessagesAfter;
+	};
+	loader.reloadMessagesAfterCompaction("a");
+	assert.equal(cutoff, 100);
+	assert.deepEqual(
+		Array.from(mergeHistoryWithPreservedMessages([], messages.get("a"), cutoff), (item) => item.id),
+		["req"],
+	);
+	const saved = { ...prompt, id: "disk", meta: { entryId: "disk" } };
+	assert.equal(mergeHistoryWithPreservedMessages([saved], messages.get("a"), cutoff).length, 1);
+});

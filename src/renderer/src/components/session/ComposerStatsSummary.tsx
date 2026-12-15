@@ -28,13 +28,13 @@ export function ComposerStatsSummary(props: { parts: readonly ComposerStatPart[]
 	const measureRef = useRef<HTMLDivElement>(null);
 	const [selection, setSelection] = useState<{ key: string; indexes: number[] }>({ key: "", indexes: [] });
 	const candidates = composerSummaryCandidates(props.parts);
-	const key = candidates.map((part) => `${part.metric}:${part.text}`).join("|");
+	const key = candidates.map((part) => `${part.metric}\u0000${part.text}`).join("\u0001");
 	useLayoutEffect(() => {
 		const slot = slotRef.current;
 		const labels = measureRef.current;
 		if (!slot || !labels) return;
 		const measure = () => {
-			const widths = Array.from(labels.children, (node) => node.getBoundingClientRect().width);
+			const widths = Array.from(labels.children, (node) => node.getBoundingClientRect().width).slice(0, candidates.length);
 			const indexes = fitComposerSummary(widths, slot.getBoundingClientRect().width);
 			setSelection((previous) => (previous.key === key && previous.indexes.join() === indexes.join() ? previous : { key, indexes }));
 		};
@@ -44,15 +44,16 @@ export function ComposerStatsSummary(props: { parts: readonly ComposerStatPart[]
 		observer.observe(slot);
 		observer.observe(labels);
 		return () => observer.disconnect();
-	}, [key]);
-	const visible = selection.key === key ? selection.indexes : [];
+	}, [key, candidates.length]);
+	const visible = (selection.key === key ? selection.indexes : []).filter((index) => index >= 0 && index < candidates.length);
 	return (
 		<div ref={slotRef} className="relative flex min-w-0 flex-1 justify-end" data-testid="composer-stats-summary">
 			{/* Intrinsic-size probes are out of flow and excluded from the accessibility tree. */}
 			<div className="pointer-events-none invisible absolute size-0 overflow-hidden" aria-hidden="true">
 				<div ref={measureRef} className="flex w-max gap-2 whitespace-nowrap">
-					{candidates.map((part) => (
-						<span key={part.metric}>{part.text}</span>
+					{/* 多窗口配额（如 5h + 周）共享 metric="providerUsage"，探针必须带下标防 React 重复 key 遗留孤儿 DOM。 */}
+					{candidates.map((part, index) => (
+						<span key={`${part.metric}-${index}`}>{part.text}</span>
 					))}
 				</div>
 			</div>
@@ -65,11 +66,14 @@ export function ComposerStatsSummary(props: { parts: readonly ComposerStatPart[]
 					aria-expanded={props.detailsOpen}
 					aria-label={t("composerStats.details")}
 				>
-					{visible.map((index) => (
-						<span key={`${candidates[index].metric}-${index}`} data-metric={candidates[index].metric} title={candidates[index].hint}>
-							{candidates[index].text}
-						</span>
-					))}
+					{visible.map((index) => {
+						const part = candidates[index];
+						return (
+							<span key={`${part.metric}-${index}`} data-metric={part.metric} title={part.hint}>
+								{part.text}
+							</span>
+						);
+					})}
 				</button>
 			)}
 		</div>

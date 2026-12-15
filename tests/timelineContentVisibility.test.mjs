@@ -24,8 +24,9 @@ test("long-session window governance stays via turn-based history loading", () =
 	const controller = sessionTimelineControllerSource;
 	assert.doesNotMatch(controller, /useMessagePagination/);
 	assert.match(controller, /resolveHistoryPageSize\(source\)/);
-	assert.match(controller, /const \{ before, beforeEntryId \} = earlierHistoryCursor;/);
-	assert.match(controller, /readRecordMessagePage\(sessionId, before \?\? undefined, pageSize, \{ beforeEntryId \}\)/);
+	assert.match(controller, /const before = diskPage \? diskPage.nextBefore : earlierHistoryCursor\?\.before;/);
+	assert.match(controller, /const beforeEntryId = diskPage \? diskPage.nextBeforeEntryId : earlierHistoryCursor\?\.beforeEntryId;/);
+	assert.match(controller, /readRecordMessagePage\(sessionId, before \?\? undefined, pageSize, pageOptions\)/);
 });
 
 test("single-turn DOM stays light via default-collapsed process group", () => {

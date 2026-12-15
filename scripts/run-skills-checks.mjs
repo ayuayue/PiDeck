@@ -77,6 +77,9 @@ ${readFileSync(path.join(ROOT, file), "utf8")}`,
 	const sections = [...new Set([...webApiText.matchAll(/^##+\s+([0-9]+(?:\.[0-9]+)?)/gm)].map((match) => match[1]))].sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
 	const sectionsArg = "--sections=" + sections.join(",");
 	STEPS = [
+		["维护检查项自检", [CHECK_DIR + "/check-rules.mjs", "--selftest"]],
+		["维护检查项覆盖", [CHECK_DIR + "/check-rules.mjs"]],
+		["技能入口与结果复核", ["--test", CHECK_DIR + "/evidence.test.mjs"]],
 		["判据自检 fields", [CHECK_DIR + "/check-fields.mjs", "--selftest"]],
 		["判据自检 format", [CHECK_DIR + "/check-format.mjs", "--selftest"]],
 		["判据自检 paths", [CHECK_DIR + "/check-paths.mjs", "--selftest"]],

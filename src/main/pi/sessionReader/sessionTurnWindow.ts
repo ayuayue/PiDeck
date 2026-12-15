@@ -1,79 +1,56 @@
-/**
- * 轮次分页的窗口算术：轮起点识别、空页不变量、游标解析与条目预算叠加。
- *
- * 全是纯函数（只依赖条目切片本身），宿主 `SessionHistoryReader` 用它把「最近 N 轮」
- * 落成文件下标区间。页边界对齐完整轮次是这里的核心不变量：切半个回答、返回空页
- * 都会让上滚翻页静默停住，所以规则集中在这一个模块里，别处不要另算一遍。
- */
-
-/**
- * 轮次分页起点计算（纯函数，2026-08 激活分页）。
- *
- * 业界 turn 定义（发言权周期）：一轮 = 用户连续发言（可连发多条 user）→
- * AI 回应周期（assistant/tool/thinking 任意组合，直到下一条用户发言）。
- * 因此 turn 起点 = role==="user" 且「跳过中间的杂项消息（system/error/卡片）后，
- * 前一条真实消息不是 user」——连发 user 只有第一条是起点，其余并入同一轮；
- * 纯 user 无回复的会话整体算一轮（用户还没拿到回应，发言权未交还）。
- * 页边界永远对齐完整轮（折叠不会被切成半个回答）。
- *
- * 2026-09 统一轮次协议：页大小只以轮数计，不做字节裁剪
- *（用户看历史就是要看完整一轮，不静默丢内容）。
- *
- * 注：轮数窗口无法限制单轮体量。需要「一次最多多少条」的硬上限时
- * 在本函数之上再叠 boundTurnWindowStart（#213）。
- */
 type RoleEntry = { role?: string };
 
-/**
- * user 前缀计数：只回答一个问题「start 之前还有 user 吗」（见下面的头部碎片合并）。
- * 按数组引用和长度复用；同一数组追加或裁剪后重建，避免把后续轮次误判为首轮。
- */
-const userCountPrefixCache = new WeakMap<ReadonlyArray<RoleEntry>, Int32Array>();
+/** 静态可索引跳表。第 k 层每 2^k 轮连接一次，跨度由层级确定。第 0 个节点是哨兵。 */
+class TurnSkipList {
+	private readonly starts = [-1];
+	private readonly next: number[][] = [[]];
+	readonly length: number;
 
-function userCountPrefix(entries: ReadonlyArray<RoleEntry>): Int32Array {
-	const cached = userCountPrefixCache.get(entries);
-	if (cached?.length === entries.length + 1) return cached;
-	const prefix = new Int32Array(entries.length + 1);
-	for (let i = 0; i < entries.length; i += 1) prefix[i + 1] = prefix[i] + (entries[i]?.role === "user" ? 1 : 0);
-	userCountPrefixCache.set(entries, prefix);
-	return prefix;
+	constructor(entries: ReadonlyArray<RoleEntry>) {
+		this.length = entries.length;
+		let user = false;
+		for (let i = 0; i < entries.length; i++) {
+			const role = entries[i].role;
+			if (role === "assistant") user = false;
+			if (role !== "user" || user) continue;
+			user = true;
+			const rank = this.starts.length;
+			this.starts.push(i);
+			this.next.push([]);
+			for (let level = 0, span = 1; rank % span === 0; level++, span *= 2) this.next[rank - span][level] = rank;
+		}
+	}
+
+	rankBefore(position: number): number {
+		let rank = 0;
+		for (let level = this.next[0].length - 1; level >= 0; level--) {
+			const candidate = this.next[rank][level];
+			if (candidate !== undefined && this.starts[candidate] < position) rank = candidate;
+		}
+		return rank;
+	}
+
+	at(rank: number): number {
+		return this.starts[rank] ?? this.length;
+	}
 }
 
-/**
- * 轮次分页起点计算（纯函数，2026-08 激活分页），语义见上方注释。
- *
- * 代价：后向扫描，只读到「最近 turnCount 轮」为止 —— 一次翻页/跳转的读数与被翻过的
- * 轮内条目同阶，不再随 before 线性上涨。旧实现预建 `new Array(before)` 布尔表并从 0
- * 扫到 before，在 700 轮会话里跳一次就是数万次读；语义由
- * tests/turnPageStartBackwardScan.test.mjs 差分对齐（随机 role 序列 × 全部 before/turnCount）。
- */
+// 每个活动分支快照独立持有索引，追加或裁短后重新建立。
+const indices = new WeakMap<ReadonlyArray<RoleEntry>, TurnSkipList>();
+export function turnIndex(entries: ReadonlyArray<RoleEntry>): TurnSkipList {
+	let index = indices.get(entries);
+	if (index?.length !== entries.length) {
+		index = new TurnSkipList(entries);
+		indices.set(entries, index);
+	}
+	return index;
+}
+
 export function findTurnPageStart(entries: ReadonlyArray<RoleEntry>, before: number, turnCount: number): number {
 	if (before <= 0 || turnCount < 1) return 0;
-	const limit = Math.min(before, entries.length);
-	// 后向扫描：一轮的起点是「user 连发里最早的那条」，它上面第一条真实角色必须是
-	// assistant（或没有）—— 与前向的 prevUserOrAssistantRole !== "user" 等价。
-	let turnsSeen = 0;
-	let start = 0;
-	let pendingRunStart = -1;
-	for (let i = limit - 1; i >= 0; i -= 1) {
-		const role = entries[i]?.role;
-		if (role === "user") {
-			// 反向往上走，更早的 user 覆盖它，于是 pendingRunStart 停在连发的最早一条。
-			pendingRunStart = i;
-			continue;
-		}
-		// system/error/toolResult 等其他 role：不改变边界（发言权仍归上一方）。
-		if (role !== "assistant" || pendingRunStart < 0) continue;
-		turnsSeen += 1;
-		start = pendingRunStart;
-		pendingRunStart = -1;
-		if (turnsSeen === turnCount) break;
-	}
-	// 不足 turnCount 轮：从会话头起（开头的 system/碎片消息归入首轮）
-	if (turnsSeen < turnCount) return 0;
-	// 起点之前已无 user 消息（落在首个轮次起点）：开头碎片并入本页，避免碎片单独成页
-	if (start > 0 && userCountPrefix(entries)[start] === 0) return 0;
-	return start;
+	const turns = turnIndex(entries);
+	const rank = turns.rankBefore(before) - turnCount + 1;
+	return rank <= 1 ? 0 : turns.at(rank);
 }
 
 /**
@@ -105,54 +82,12 @@ export function resolveTurnPageBefore(before: number | undefined, beforeEntryId:
 	if (!Number.isSafeInteger(resolved)) return total;
 	return Math.min(Math.max(0, resolved as number), total);
 }
-
-/** 收集 [0, before) 内的 turn 起点下标（升序），规则与 findTurnPageStart 一致。 */
-export function collectTurnStartIndices(entries: ReadonlyArray<RoleEntry>, before: number): number[] {
-	const starts: number[] = [];
-	let prevUserOrAssistantRole: "user" | "assistant" | undefined;
-	for (let i = 0; i < before; i += 1) {
-		const role = entries[i].role;
-		if (role === "user") {
-			// 连发 user：只有前一条是 assistant（或无实质消息）时才算新轮起点。
-			if (prevUserOrAssistantRole !== "user") starts.push(i);
-			prevUserOrAssistantRole = "user";
-		} else if (role === "assistant") {
-			prevUserOrAssistantRole = "assistant";
-		}
-	}
-	return starts;
-}
-
-/**
- * 在「最近 N 轮」窗口上再叠一层条目预算（纯函数，2026-08 #213）。
- *
- * 为什么需要：轮数窗口限制不了单轮体量。上下文超限后的极端会话里一轮可以塞进上千条
- * 工具/思考条目，于是「12 轮」= 2000+ 条消息，一次读盘 + 投影 + 全量 IPC 下发就把
- * 渲染进程推到 OOM（#213：压缩失败后重载同一窗口，2162 条 payload）。
- *
- * 语义：从尾部向前并入**完整轮次**，累计条目数将超过 maxEntries 就停在已并入的最早轮起点。
- * 因此页边界仍然对齐轮次（不会切半个回答），预算只决定「一次展示多少轮」——
- * 更早历史依然能通过翻页读回，不静默丢内容。
- *
- * 边界：
- * - 至少保留最后一轮：单轮自身超预算也必须返回该轮起点，否则会返回空页/翻页死锁。
- * - 无 user 轮次边界（纯 assistant/system 片段）：不裁剪，退回轮数窗口结果。
- * - maxEntries 非有限值或 <= 0 = 未启用预算，行为与 findTurnPageStart 完全一致。
- */
+/** 先按轮数定位，再按条目预算跳到能完整放下的最早一轮。 */
 export function boundTurnWindowStart(entries: ReadonlyArray<RoleEntry>, before: number, turnCount: number, maxEntries: number): number {
-	const turnStart = findTurnPageStart(entries, before, turnCount);
-	if (!Number.isFinite(maxEntries) || maxEntries <= 0) return turnStart;
-	if (before - turnStart <= maxEntries) return turnStart;
-	const starts = collectTurnStartIndices(entries, before);
-	if (starts.length === 0) return turnStart;
-	// 兜底 = 最后一轮起点（单轮超预算时也只能整轮保留，不能返回空页）。
-	let bounded = starts[starts.length - 1];
-	for (let i = starts.length - 1; i >= 0; i -= 1) {
-		// 越过轮数窗口上界：不再向更早扩，保留轮数语义。
-		if (starts[i] < turnStart) break;
-		// 并入这一轮会突破预算：停在上一次已并入的起点。
-		if (before - starts[i] > maxEntries) break;
-		bounded = starts[i];
-	}
-	return bounded;
+	const start = findTurnPageStart(entries, before, turnCount);
+	if (!Number.isFinite(maxEntries) || maxEntries <= 0 || before - start <= maxEntries) return start;
+	const turns = turnIndex(entries);
+	const last = turns.rankBefore(before);
+	if (!last) return start;
+	return turns.at(Math.min(last, turns.rankBefore(before - maxEntries) + 1));
 }

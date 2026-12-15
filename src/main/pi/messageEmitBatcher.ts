@@ -121,7 +121,7 @@ export class MessageEmitBatcher {
 			const slideOut = this.pendingSlideOutByAgent.get(agentId);
 			if (slideOut && slideOut.length > 0) {
 				// 与窗口段同口径脱敏（删 tool result 大载荷），避免前缀持有未脱敏副本
-				payload.slideOut = stripToolResultForDelivery(slideOut);
+				payload.slideOut = stripToolResultForDelivery(slideOut, payload.fileVersion);
 				this.pendingSlideOutByAgent.delete(agentId);
 			}
 		}

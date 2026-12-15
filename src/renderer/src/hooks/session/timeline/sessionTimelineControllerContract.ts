@@ -42,7 +42,7 @@ export type SessionTimelineController = {
 	jumpToMessage: (messageId: string) => void;
 	scrollToBottom: () => void;
 	/** Receives wheel input from the sibling outline rail without bypassing timeline scroll ownership. */
-	scrollTimelineBy: (deltaY: number) => void;
+	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	/** 最新轮自动收起后，不再自动调整滚动位置——历史滚动只发生在「发送那一刻」，
 	 *   保持这个 API 只是为兼容旧调用处；实现为空操作。 */
 	scrollFinalAnswerToUpperMiddle: (runId: string) => void;
@@ -81,10 +81,12 @@ export type SessionTimelineController = {
 	 * SessionView 用它在历史会话加载期仍挂底部 composer，避免 1 面板 Group 吃到 2 值布局缓存。
 	 */
 	isSurfaceLoading: boolean;
-	/** 仅初次恢复视口时阻止虚拟化；多选导出自行管理渲染策略。 */
+	/** 有界磁盘页与初次恢复使用真实行高；长实时列表仍启用虚拟化。 */
 	navBlockingVirtualization: boolean;
 	/** 当前钉住行的 messageId（浏览态）；无钉行时为 null。读 ref，不触发渲染。 */
 	readPinnedMessageId: () => string | null;
+	settleFrozenRow: () => void;
+	isReadingRowFrozen: () => boolean;
 	/** 跳转锚点（state）：窗口依它切到目标轮，ref 变化不会触发渲染。 */
 	jumpAnchorMessageId: string | null;
 	/** 跳转在途：贴底跟随的窗口压缩要让位，否则流式期间目标轮挂不上。 */

@@ -406,6 +406,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 								sessionId={props.sessionId}
 								liveInterimId={liveInterimId}
 								groupState={processGroupState}
+								revealMessageId={revealRequest?.messageId}
 								onToggleGroup={toggleProcessGroup}
 								onOpenFile={props.onOpenFile}
 								onOpenExternal={props.onOpenExternal}

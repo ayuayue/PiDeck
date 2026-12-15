@@ -10,6 +10,7 @@ import { activityCategoryLabelKey, topActivityKinds, type ToolActivityCategory }
 import { getToolPhraseFromArgs } from "../timeline/toolPhrase";
 import { boundMountedSteps, PROCESS_GROUP_MEMBER_LIMIT } from "../timeline/turnMountBudget";
 import type { TurnProcessEntry } from "../timeline/types";
+import { VirtualStack } from "../../ui-shadcn/virtual-stack";
 import { ThinkingStep } from "./ThinkingStep";
 import { ToolStep } from "./ToolStep";
 import { ExtensionEntryStep } from "./ExtensionEntryStep";
@@ -59,6 +60,7 @@ export type ProcessGroupStepProps = {
 	autoOpen: boolean;
 	onToggle: (open: boolean) => void;
 	showThinking?: boolean;
+	revealMessageId?: string;
 	sessionId?: string;
 	onOpenFile?: (path: string) => void;
 	onOpenExternal: (url: string) => void;
@@ -173,6 +175,26 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// 离散增高/弹簧滞后/clamp 误判等修复重新踩一遍就是“跟底偶发跳动”的回归）。
 	// 刻意**不传** `reportUserIntent`：组内滚动不改变外层时间线的跟随态；
 	// 外层自己做手势归属判定（见 followState.resolveGestureOwner）。
+	// 一条 tool-entry 可能有上百个调用；按命令而非按外层分组计算可见范围。
+	const rows = useMemo(() => {
+		if (!props.open) return [];
+		const out: TurnProcessEntry[] = [];
+		for (const item of mounted.items) {
+			if (item.kind !== "tool-entry") {
+				out.push(item);
+				continue;
+			}
+			for (const message of item.group.messages) {
+				const id = message.id;
+				out.push({ kind: "tool-entry", id, group: { kind: "tool-group", id: "tool:" + id, messages: [message] } });
+			}
+		}
+		return out;
+	}, [props.open, mounted.items]);
+	const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(() => new Set());
+	// 查找命中屏外工具时也先挂载，交给原来的嵌套定位逻辑露出。
+	const target = props.revealMessageId;
+	const pinned = useMemo(() => rows.flatMap((entry, index) => (entry.id === target || expandedRows.has(entry.id) ? [index] : [])), [expandedRows, rows, target]);
 	const stick = useStickToBottom({ initial: "instant", resize: "instant" });
 	// 解构出稳定引用：stick 每次渲染是新对象，effect 依赖与 ref 都得用具体字段。
 	const stickScrollRef = stick.scrollRef;
@@ -205,6 +227,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const wasOpenRef = useRef(false);
 	useLayoutEffect(() => {
 		if (!props.open) {
+			if (wasOpenRef.current) setExpandedRows(new Set());
 			wasOpenRef.current = false;
 			return;
 		}
@@ -321,8 +344,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 						<div id={bodyId} data-process-group-body="" className="relative ml-5 mt-1 border-l-2 border-border-subtle pl-3 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-fast">
 							{/* 不加 `overscroll-contain`：到边后让浏览器把滚轮继续交给会话。
 							   加了就是旧版的死区——组体到底、会话一像素不动。
-							   scroll-ok: bounded —— 组体成员已有挂载预算（最近 32 条，其余按批展开），
-							   内容盒又被跟底引擎的 ResizeObserver 观察；上虚拟化要连带替换这套预算 + 跟底机制，属另一批。 */}
+							   组内按命令虚拟化，超出成员预算时保留原有“显示更早”入口。 */}
 							<div
 								ref={stickScrollRef}
 								data-process-group-scroller=""
@@ -352,11 +374,34 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 											<span>{t("timeline.showEarlierSteps", { count: Math.min(PROCESS_GROUP_MEMBER_LIMIT, mounted.hiddenCount) })}</span>
 										</button>
 									)}
-									{mounted.items.map((entry) => (
-										<div key={entry.id} className="shrink-0">
-											{renderMember(entry)}
-										</div>
-									))}
+									<VirtualStack
+										items={rows}
+										scrollRef={stickScrollRef}
+										estimateHeight={34}
+										overscan={3}
+										minRows={0}
+										anchorTo={stick.isAtBottom ? "start" : "end"}
+										getKey={(entry) => entry.id}
+										pinnedIndexes={pinned}
+										renderItem={(entry) => (
+											<div
+												className="shrink-0"
+												onClickCapture={(event) => {
+													const control = (event.target as Element).closest("button[aria-expanded]");
+													if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
+													const opening = control.getAttribute("aria-expanded") === "false";
+													setExpandedRows((prev) => {
+														const next = new Set(prev);
+														if (opening) next.add(entry.id);
+														else next.delete(entry.id);
+														return next;
+													});
+												}}
+											>
+												{renderMember(entry)}
+											</div>
+										)}
+									/>
 								</div>
 							</div>
 							{/* 方向提示：只沿左侧竖线画两条渐隐，不盖文字、不占高度、不报数字。

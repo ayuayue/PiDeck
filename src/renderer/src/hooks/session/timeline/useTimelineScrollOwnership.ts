@@ -56,7 +56,7 @@ export interface TimelineScrollOwnershipOptions {
 
 export interface TimelineScrollOwnership {
 	scrollToBottom: () => void;
-	scrollTimelineBy: (deltaY: number) => void;
+	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
 	captureBrowsePin: (freeze: boolean) => void;
 	pinBrowseRow: (direction?: "newer") => void;
@@ -147,12 +147,12 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * needs to be forwarded here for the existing scroll lifecycle to observe it.
 	 */
 	const scrollTimelineBy = useCallback(
-		(deltaY: number) => {
+		(deltaY: number, precise?: boolean) => {
 			const requestOwnerKey = ownerKey;
 			if (!Number.isFinite(deltaY) || deltaY === 0 || ownerKeyRef.current !== requestOwnerKey) return;
 			const api = scrollerScrollApiRef.current;
 			if (api) {
-				api.scrollByWheel(deltaY);
+				api.scrollByWheel(deltaY, precise);
 				return;
 			}
 			const timeline = timelineRef.current;
@@ -182,7 +182,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 
 	const captureBrowsePin = useCallback((freeze: boolean) => {
 		if (skipBrowsePinRef.current || autoScrollRef.current) return;
-		const next = findBrowsePin(timelineRef.current, readVisibleRowsRef.current());
+		const next = findBrowsePin(timelineRef.current, freeze ? undefined : readVisibleRowsRef.current());
 		if (!next) return;
 		browsePinRef.current = next;
 		if (freeze) browsePinFrozenRef.current = true;
@@ -244,10 +244,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				return;
 			}
 			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, pin.expectedViewportTop));
-			const after = measurePinnedRowTop(timeline, pin.messageId);
-			if (after !== null) {
-				browsePinRef.current = { messageId: pin.messageId, expectedViewportTop: after };
-			}
+			// 临时高度不足导致的位置截断不应改写用户选定的偏移。
 		},
 		[pinViewportAfterPrepend],
 	);

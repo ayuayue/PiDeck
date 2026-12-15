@@ -91,7 +91,8 @@ test("rail wheel input uses the stick-to-bottom wheel bridge", () => {
 	assert.match(stickSource, /const scrollByWheel = useCallback<ScrollByWheel>/);
 	// rail 输入没有嵌套滚动 target，直接走 applyWheelOnScroll（escape 解析在
 	// applyWheelEscape 内，仅处理带 target 的事件路径）
-	assert.match(stickSource, /const scrollByWheel = useCallback<ScrollByWheel>\(\s*\(deltaY\) => \{[\s\S]*?applyWheelOnScroll\(scroll, deltaY\);[\s\S]*?scroll\.scrollBy\(\{\s*top: deltaY\s*\?*[\s\S]{0,20}?\}\)/);
+	assert.match(stickSource, /const scrollByWheel = useCallback<ScrollByWheel>\(\s*\(deltaY, precise\) => \{[\s\S]*?applyWheelOnScroll\(scroll, deltaY\);[\s\S]*?scroll\.scrollBy\(\{\s*top: deltaY\s*\?*[\s\S]{0,20}?\}\)/);
+	assert.match(stickSource, /if \(precise &&[\s\S]*?restoreAt\(scroll\.scrollTop \+ deltaY\)/);
 	assert.match(scrollerSource, /scrollByWheel: engineScrollByWheel/);
-	assert.match(controllerSource, /api\.scrollByWheel\(deltaY\)/);
+	assert.match(controllerSource, /api\.scrollByWheel\(deltaY, precise\)/);
 });

@@ -40,7 +40,7 @@ const FITTED = { scrollTop: 0, scrollHeight: 400, clientHeight: 400 };
 
 function stepHarness(options = {}) {
 	const host = quickMessageHookHost();
-	const jsx = (type, props) => ({ type, props });
+	const jsx = (type, props) => (type === "virtual-stack" ? { type, props: { ...props, children: props.items.map(props.renderItem) } } : { type, props });
 	const calls = { sessionPaused: 0, scrollToBottom: [], restoreAt: [], noted: [], registered: 0, unregistered: 0, engineOptions: [] };
 	const scroller = { ...(options.scroller ?? SCROLLABLE) };
 	const engine = {
@@ -64,6 +64,7 @@ function stepHarness(options = {}) {
 			"../timeline/toolPhrase": { getToolPhraseFromArgs: () => ({ object: "" }) },
 			"./ThinkingStep": { ThinkingStep: "thinking" },
 			"./ToolStep": { ToolStep: "tool" },
+			"../../ui-shadcn/virtual-stack": { VirtualStack: "virtual-stack" },
 			"./ExtensionEntryStep": { ExtensionEntryStep: "extension" },
 			"../../../lib/stick-to-bottom": {
 				useStickToBottom: (engineOptions) => {

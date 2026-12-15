@@ -90,7 +90,7 @@ export const cacheSessionMessagesAtom = atom(
 			return false;
 		}
 		if (input.source === "disk" && input.page) {
-			const bounded = boundHistoryWindow(input.messages, input.page, "newer");
+			const bounded = boundHistoryWindow(input.messages, input.page, "newer", undefined, false, historySource === "remote" ? Infinity : undefined);
 			if (historySource === "remote" && bounded.messages !== input.messages) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 			input = { ...input, messages: bounded.messages, page: bounded.page };
 		}

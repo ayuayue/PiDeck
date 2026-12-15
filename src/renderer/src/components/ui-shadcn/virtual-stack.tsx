@@ -1,4 +1,4 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
 
 /**
@@ -68,6 +68,10 @@ export type VirtualStackProps<T> = {
 	/** 行数不超过它就全量渲染（默认 VIRTUAL_STACK_MIN_ROWS）。 */
 	minRows?: number;
 	overscan?: number;
+	/** 展开的交互行离开视口时保留状态。 */
+	pinnedIndexes?: readonly number[];
+	/** 窗口前端会移除行时，以稳定 key 保住正在阅读的行。 */
+	anchorTo?: "start" | "end";
 	/** 虚拟化时行外层的额外属性（例如既有 e2e 锚点）。 */
 	rowProps?: (item: T, index: number) => Record<string, string> | undefined;
 	/**
@@ -110,7 +114,16 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	estimateRef.current = estimateHeight;
 
 	// hooks 不能条件调用：未虚拟化时 count=0，虚拟器空转（不观察、不算行），成本可忽略。
+	const rangeExtractor = useMemo(() => {
+		const pins = props.pinnedIndexes;
+		if (!pins?.length) return defaultRangeExtractor;
+		return (range: Range) => [...new Set([...defaultRangeExtractor(range), ...pins.filter((i) => i >= 0 && i < range.count)])].sort((a, b) => a - b);
+	}, [props.pinnedIndexes]);
 	const virtualizer = useVirtualizer({
+		rangeExtractor,
+		anchorTo: props.anchorTo ?? "start",
+		// 仅按 key 补偿前端换行；尺寸变化的跟底归 stick-to-bottom，展开末行不能被二次吸底。
+		...(props.anchorTo ? { scrollEndThreshold: -1 } : {}),
 		count: virtualize ? items.length : 0,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: useCallback(() => estimateRef.current, []),
