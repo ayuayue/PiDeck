@@ -104,8 +104,9 @@ export function MobileArchivesDialog({ management, state, session, queued, strea
 				if (!open) onClose();
 			}}
 		>
-			<DialogContent className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-[calc(100%-1.5rem)] flex-col gap-3 p-4" onOpenAutoFocus={(event) => event.preventDefault()}>
-				<DialogHeader className="pr-8 text-left">
+			{/* scroll-ok: nested 外层只容纳固定标题、当前会话与筛选；无限归档列表在下面独立接入 VirtualStack。 */}
+			<DialogContent data-archive-sheet className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto p-5" onOpenAutoFocus={(event) => event.preventDefault()}>
+				<DialogHeader className="shrink-0 px-8 text-center">
 					<DialogTitle>{t("web.mobileArchives")}</DialogTitle>
 				</DialogHeader>
 				{session && (
@@ -129,7 +130,7 @@ export function MobileArchivesDialog({ management, state, session, queued, strea
 						{t("web.mobileOperationFailed")}
 					</p>
 				)}
-				{notice && (
+				{notice && notice !== t("sessionManager.archived") && (
 					<p role="status" className="text-caption">
 						{notice}
 					</p>
@@ -153,7 +154,7 @@ export function MobileArchivesDialog({ management, state, session, queued, strea
 						setSearch(event.target.value);
 					}}
 				/>
-				<div ref={scrollRef} role={filtered?.length ? "list" : undefined} aria-label={t("sessionManager.archived")} className="min-h-0 overflow-y-auto overscroll-contain text-caption">
+				<div ref={scrollRef} role={filtered?.length ? "list" : undefined} aria-label={t("sessionManager.archived")} className="min-h-20 overflow-y-auto overscroll-contain text-caption">
 					{loadFailed ? (
 						<p role="alert" className="text-danger">
 							{t("sessionManager.archivedLoadFailed")}
@@ -168,13 +169,13 @@ export function MobileArchivesDialog({ management, state, session, queued, strea
 							getKey={(row) => row.archiveId}
 							scrollRef={scrollRef}
 							virtualizerRef={virtualizerRef}
-							estimateHeight={64}
+							estimateHeight={88}
 							renderItem={(row, index) => {
 								const project = state.projects.find((entry) => entry.id === row.projectId);
 								return (
 									<div role="listitem" aria-posinset={index + 1} aria-setsize={filtered.length} className="flex items-center gap-2 border-t border-border/60 py-2">
 										<div className="min-w-0 flex-1">
-											<p className="break-words text-control">{row.title || t("common.untitled")}</p>
+											<p className="line-clamp-2 break-words text-control leading-6">{row.title || t("common.untitled")}</p>
 											<p className="truncate text-muted-foreground">{[project && displayProjectName(project), row.backend, row.updatedAt && new Date(row.updatedAt).toLocaleString()].filter(Boolean).join(" · ")}</p>
 										</div>
 										<Button size="lg" variant="outline" disabled={busy || Boolean(confirmId && confirmId === session?.id)} onClick={() => void change("restore", row.archiveId, index)}>

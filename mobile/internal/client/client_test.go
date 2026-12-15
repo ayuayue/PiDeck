@@ -2,30 +2,78 @@ package client
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
+
+func waitForTestProxy(test *testing.T, proxy *httptest.Server) {
+	test.Helper()
+	addr := proxy.Listener.Addr().(*net.TCPAddr)
+	if addr.IP.String() != "127.0.0.1" || addr.Port == 0 {
+		test.Fatal("expected IPv4 loopback proxy")
+	}
+	config := proxy.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	config.ServerName = addr.IP.String()
+	for attempt := 1; ; attempt++ {
+		conn, err := net.DialTimeout("tcp4", addr.String(), 2*time.Second)
+		if err != nil {
+			var call *os.SyscallError
+			timedOut := errors.Is(err, syscall.ETIMEDOUT) || (runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(10060)))
+			if !timedOut || !errors.As(err, &call) || (call.Syscall != "connect" && call.Syscall != "connectex") {
+				test.Fatalf("TLS fixture dial: %v", err)
+			}
+			test.Logf("TLS fixture %s probe %d: connect ETIMEDOUT", addr, attempt)
+			if attempt == 3 {
+				test.Fatalf("TLS fixture readiness failed: %v", err)
+			}
+			continue
+		}
+		defer conn.Close()
+		if err := conn.SetDeadline(time.Now().Add(2 * time.Second)); err != nil {
+			test.Fatal(err)
+		}
+		client := tls.Client(conn, config)
+		if err := client.Handshake(); err != nil {
+			test.Fatalf("TLS fixture handshake: %v", err)
+		}
+		if err := client.Close(); err != nil {
+			test.Fatalf("TLS fixture close: %v", err)
+		}
+		test.Logf("TLS fixture %s ready; connect ETIMEDOUT count=%d", addr, attempt-1)
+		return
+	}
+}
 
 func fixture(test *testing.T, handler http.HandlerFunc) *Client {
 	test.Helper()
 	server := httptest.NewTLSServer(handler)
 	test.Cleanup(server.Close)
+	waitForTestProxy(test, server)
 	client := New(Credentials{BaseURL: server.URL, Token: "sample"})
 	client.http.Transport = server.Client().Transport
 	return client
 }
 
 func TestInvite(test *testing.T) {
+	secret := strings.Repeat("aB9-_", 8) + "Q1x"
+	base, code, err := ParseInvite("pideck://pair?url=https%3A%2F%2Fphone.trycloudflare.com&code=" + secret)
+	if err != nil || base != "https://phone.trycloudflare.com" || code != secret {
+		test.Fatal("quick tunnel invite")
+	}
 	for _, raw := range []string{"pideck://pair?url=https%3A%2F%2Fhost%2Fprefix%2F&code=01234567", "https://host/prefix 01234567"} {
 		base, code, err := ParseInvite(raw)
 		if err != nil || base != "https://host/prefix" || code != "01234567" {
@@ -130,6 +178,8 @@ func TestSendOnce(test *testing.T) {
 	go func() { finished <- client.Send(ctx, "s", "m", "test", nil, nil) }()
 	select {
 	case <-started:
+	case err := <-finished:
+		test.Fatalf("send returned before the stream started: %v", err)
 	case <-ctx.Done():
 		test.Fatal("send never started")
 	}

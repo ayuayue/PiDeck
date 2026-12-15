@@ -31,7 +31,7 @@ var (
 	ErrProtocol = errors.New("invalid PiDeck response")
 	ErrRevoked  = errors.New("PiDeck authorization expired or revoked")
 	ErrBusy     = errors.New("PiDeck operation already in progress")
-	shortCode   = regexp.MustCompile(`^[0-9]{8}$`)
+	inviteCode  = regexp.MustCompile(`^([0-9]{8}|[A-Za-z0-9_-]{43})$`)
 )
 
 type HTTPError int
@@ -67,7 +67,7 @@ func ParseInvite(raw string) (baseURL, code string, err error) {
 		baseURL, code = query.Get("url"), query.Get("code")
 	}
 	baseURL, err = endpoint(baseURL)
-	if err != nil || !shortCode.MatchString(code) {
+	if err != nil || !inviteCode.MatchString(code) {
 		return "", "", ErrInvalid
 	}
 	return baseURL, code, nil
@@ -99,7 +99,7 @@ func Pair(ctx context.Context, baseURL, code, deviceName string) (Credentials, e
 func (client *Client) pair(ctx context.Context, code, deviceName string) (Credentials, error) {
 	base, err := endpoint(client.credentials.BaseURL)
 	code, deviceName = strings.TrimSpace(code), strings.TrimSpace(deviceName)
-	if err != nil || !shortCode.MatchString(code) || deviceName == "" {
+	if err != nil || !inviteCode.MatchString(code) || deviceName == "" {
 		return Credentials{}, ErrInvalid
 	}
 	var result Credentials

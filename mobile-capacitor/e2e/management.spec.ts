@@ -3,54 +3,16 @@ import { resolve } from "node:path";
 
 test.use({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, locale: "en-US", serviceWorkers: "block" });
 
-function androidBridge() {
-  const storage = new Map<string, string>();
-  const listeners = new Map<string, (event: object) => void>();
-  const headers = (name: string, methods: string[]) => ({ name, methods: [
-    ...methods.map((method) => ({ name: method, rtype: "promise" })),
-    { name: "addListener", rtype: "callback" }, { name: "removeListener", rtype: "promise" },
-  ] });
-  Object.assign(window, {
-    androidBridge: {},
-    Capacitor: {
-      PluginHeaders: [headers("App", ["minimizeApp"]), headers("BarcodeScanner", ["isSupported", "checkPermissions", "startScan", "stopScan"]),
-        headers("SecureStorage", ["internalGetItem", "internalSetItem", "internalRemoveItem"])],
-      nativeCallback(plugin: string, method: string, options: { eventName: string }, callback: (event: object) => void) {
-        if (method !== "addListener") throw new Error(method);
-        const id = `${plugin}:${options.eventName}:${crypto.randomUUID()}`;
-        listeners.set(id, callback);
-        return id;
-      },
-      async nativePromise(plugin: string, method: string, options: Record<string, string>) {
-        if (method === "removeListener") return listeners.delete(options.callbackId);
-        switch (`${plugin}.${method}`) {
-          case "SecureStorage.internalGetItem": return { data: storage.get(options.prefixedKey) ?? null };
-          case "SecureStorage.internalSetItem": storage.set(options.prefixedKey, options.data); return;
-          case "SecureStorage.internalRemoveItem": return { success: storage.delete(options.prefixedKey) };
-          case "BarcodeScanner.isSupported": return { supported: true };
-          case "BarcodeScanner.checkPermissions": return { camera: "granted" };
-          case "BarcodeScanner.startScan": document.body.dataset.camera = "on"; return;
-          case "BarcodeScanner.stopScan": delete document.body.dataset.camera; return;
-          case "App.minimizeApp": document.body.dataset.minimized = "yes"; return;
-          default: throw new Error(`${plugin}.${method}`);
-        }
-      },
-    },
-  });
-  window.addEventListener("mock-native", (event) => {
-    const { name, data } = (event as CustomEvent).detail;
-    const callbacks = [...listeners].filter(([id]) => id.startsWith(`${name}:`));
-    document.body.dataset.delivered = String(callbacks.length);
-    for (const [, callback] of callbacks) callback(data);
-  });
-}
+import { nativeBridge } from "./nativeBridge";
 
+const cloud = "https://phone.trycloudflare.com";
+const cloudCode = "aB9-_".repeat(8) + "Q1x";
 const first = "https://first.test";
 const second = "https://second.test";
 const withPort = "https://first.test:18443";
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 
-async function fixture(page: Page, archives: { archiveId: string; title: string; backend: string }[] = []) {
+async function fixture(page: Page, archives: { archiveId: string; title: string; backend: string }[] = [], platform: "android" | "ios" = "android") {
   const requests: string[] = [];
   const errors: string[] = [];
   const agents = new Map<string, object>();
@@ -58,7 +20,7 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
   let rejectCreate = true;
   const session = { projectId: "project", id: "session-a", title: "First conversation", backend: "pi", status: "idle", updatedAt: 1700000000000 };
   page.on("pageerror", (error) => errors.push(error.message));
-  await page.addInitScript(androidBridge);
+  await page.addInitScript(nativeBridge, platform);
   await page.context().route("**/*", async (route) => {
     const request = route.request();
     const { origin, pathname } = new URL(request.url());
@@ -67,7 +29,7 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
     }
     const method = request.method();
     requests.push(`${origin} ${method} ${pathname}`);
-    if (![first, second, withPort].includes(origin) || !pathname.startsWith("/api/")) {
+    if (![first, second, withPort, cloud].includes(origin) || !pathname.startsWith("/api/")) {
       errors.push(`Unexpected destination: ${origin} ${pathname}`);
       return route.abort();
     }
@@ -76,11 +38,12 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
     if (method === "OPTIONS") return reply({});
     const token = `pdm_${(origin === first ? "a" : "b").repeat(43)}`;
     if (pathname === "/api/pair/exchange") {
-      if (request.headers().authorization || request.postDataJSON().code !== (origin === withPort ? "00123456" : "12345678")) errors.push("Invalid exchange");
+      if (request.headers().authorization || request.postDataJSON().code !== (origin === cloud ? cloudCode : origin === withPort ? "00123456" : "12345678")) errors.push("Invalid exchange");
       return reply({ deviceId: "mock", token });
     }
     if (request.headers().authorization !== `Bearer ${token}`) errors.push(`Wrong credential: ${pathname}`);
     if (pathname === "/api/pair/revoke") return reply({ ok: true });
+    if (origin === cloud && pathname === "/api/state") return reply({}, 502);
     if (pathname === "/api/state") return reply({ projects: [{ id: "project", name: "Example", path: "/example" }], sessions: archived || origin === second ? [] : [session], runtimes: [], pendingUiRequests: [] });
     if (pathname === "/api/models") return reply({ models: [] });
     if (pathname === "/api/events" || pathname.endsWith("/stream")) return route.fulfill({ headers, contentType: "text/event-stream", body: ": ping\n\n" });
@@ -109,7 +72,7 @@ async function fixture(page: Page, archives: { archiveId: string; title: string;
   });
   await page.goto("http://localhost/");
   await expect(page.getByRole("button", { name: /^(Scan QR|扫码)$/ })).toBeVisible();
-  await expect(page.locator("input")).toHaveCount(0);
+  await expect(page.locator("input:not([type=checkbox]), .pairing-card input")).toHaveCount(0);
   return { requests, errors, agents };
 }
 
@@ -259,7 +222,10 @@ test("agent editor keeps all three fields and actions reachable on a short touch
 test.describe("Chinese pairing on an older Android WebView", () => {
   test.use({ locale: "zh-CN" });
   test("Chinese pairing has no address or code fields and scans an invite", async ({ page }) => {
-    await page.addInitScript(() => Reflect.deleteProperty(URLSearchParams.prototype, "size"));
+    await page.addInitScript(() => {
+      Reflect.deleteProperty(URLSearchParams.prototype, "size");
+      Reflect.deleteProperty(AbortSignal, "any");
+    });
     const { requests, errors } = await fixture(page);
     await expect(page.locator(".logo-mark")).toBeVisible();
     await expect(page.getByRole("heading")).toHaveText("连接 PiDeck 电脑端");
@@ -275,7 +241,7 @@ test.describe("Chinese pairing on an older Android WebView", () => {
       }
     }
     await expect(page.locator("#pair-code")).toHaveCount(0);
-    await expect(page.locator("input")).toHaveCount(0);
+    await expect(page.locator("input:not([type=checkbox]), .pairing-card input")).toHaveCount(0);
     expect(requests).toEqual([]);
     await expect(page.locator("#server-origin")).toHaveText(withPort);
     await expect(button(page, "确认配对")).toBeEnabled();
@@ -284,6 +250,31 @@ test.describe("Chinese pairing on an older Android WebView", () => {
     await expect.poll(() => requests).toContain(`${withPort} POST /api/pair/exchange`);
     expect(errors).toEqual([]);
   });
+});
+
+test("Quick Tunnel verifies the phone number, then a dead tunnel can be forgotten and rescanned", async ({ page }) => {
+  const { requests, errors } = await fixture(page);
+  let resume!: () => void;
+  const approved = new Promise<void>((resolve) => { resume = resolve; });
+  let name = "";
+  await page.route(cloud + "/api/pair/exchange", async (route) => {
+    name = route.request().postDataJSON().deviceName;
+    await approved;
+    await route.fallback();
+  });
+  await scan(page, "pideck://pair?url=" + encodeURIComponent(cloud) + "&code=" + cloudCode);
+  expect(requests).toEqual([]);
+  await button(page, "Pair device").click();
+  await expect.poll(() => name).toMatch(/^Android device · \d{6}$/);
+  await expect(page.getByRole("status").filter({ hasText: name })).toBeVisible();
+  await capture(page, "desktop-approval");
+  resume();
+  await button(page, "Forget and scan again").click();
+  await expect(button(page, "Scan QR")).toBeVisible();
+  const boundary = requests.length;
+  await pair(page, second);
+  expect(requests.slice(boundary).every((entry) => entry.startsWith(second))).toBe(true);
+  expect(errors).toEqual([]);
 });
 
 test("QR validation, cancellation and explicit confirmation before exchange", async ({ page }) => {
@@ -298,7 +289,7 @@ test("QR validation, cancellation and explicit confirmation before exchange", as
   }
   await scan(page, invite);
   await expect(page.locator("#server-origin")).toHaveText(first);
-  await expect(page.locator("input")).toHaveCount(0);
+  await expect(page.locator("input:not([type=checkbox]), .pairing-card input")).toHaveCount(0);
   await capture(page, "invitation");
   expect(requests).toEqual([]);
   await button(page, "Pair device").click();
@@ -385,5 +376,145 @@ test("archive, restore by opaque id and switch desktops without old session traf
   await expect(page.locator("body")).toHaveAttribute("data-minimized", "yes");
   await expect(page).toHaveURL("http://localhost/");
   expect(requests.slice(boundary).every((entry) => entry.startsWith(second) && !entry.includes("session-a"))).toBe(true);
+  expect(errors).toEqual([]);
+});
+
+for (const platform of ["android", "ios"] as const) {
+  test(platform + " update checks once, verifies redirect, exposes only platform actions and keeps pairing intact", async ({ page }) => {
+    const { errors, requests } = await fixture(page, [], platform);
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("checks"))).toBe("2");
+    await button(page, "App updates").tap();
+    const panel = page.getByRole("dialog", {name: "App updates"});
+    await expect(panel.getByRole("status")).toContainText("1.0.5");
+    await capture(page, platform + "-updates");
+    if (platform === "android") {
+      expect(await page.evaluate(() => sessionStorage.getItem("installer"))).toBeNull();
+      await panel.getByRole("checkbox").check();
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem("installer"))).toContain('"versionCode":6');
+      expect(await page.evaluate(() => sessionStorage.getItem("store"))).toBeNull();
+    } else {
+      await expect(panel.getByRole("checkbox")).toHaveCount(0);
+      await button(page, "Open App Store").tap();
+      await expect.poll(() => page.evaluate(() => sessionStorage.getItem("store"))).toBe("https://apps.apple.com/app/id123456789");
+      expect(await page.evaluate(() => sessionStorage.getItem("installer"))).toBeNull();
+    }
+    await back(page, false);
+    await expect(panel).not.toBeVisible();
+    expect(requests).toEqual([]);
+    await pair(page, first);
+    await button(page, "Open projects").tap();
+    await button(page, "App updates").tap();
+    await expect(panel).toBeVisible();
+    expect(await page.evaluate(() => sessionStorage.getItem("checks"))).toBe("2");
+    expect(errors).toEqual([]);
+  });
+}
+
+test("rate limit, expired invitation, rescan, temporary gateway failure and recovery without second exchange", async ({page}) => {
+  const {errors, requests} = await fixture(page);
+  const choice = "pideck://pair?url=" + encodeURIComponent(first) + "&code=12345678";
+  const fail = (path: string, status: number) => page.route(first + path, route => route.fulfill({status, headers:{"access-control-allow-origin":"http://localhost"}, json:{}}), {times:1});
+  await scan(page, choice);
+  await fail("/api/pair/exchange", 429);
+  await button(page, "Pair device").tap();
+  await expect(page.getByRole("alert")).toContainText("Too many requests");
+  await fail("/api/pair/exchange", 401);
+  await button(page, "Retry").tap();
+  await expect(page.getByRole("alert")).toContainText("expired");
+  await expect(page.locator("#server-origin")).toHaveCount(0);
+  await scan(page, choice);
+  await fail("/api/state", 502);
+  await button(page, "Pair device").tap();
+  await expect(page.getByRole("alert")).toContainText("relay");
+  await button(page, "Retry").tap();
+  await expect(button(page, "More actions")).toBeVisible();
+  expect(requests.filter(item=>item.includes("POST /api/pair/exchange"))).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
+
+test("foreground before the relay recovers keeps the draft and reconnects without rescanning", async ({page}) => {
+  const {requests, errors} = await fixture(page);
+  await pair(page, first);
+  const input = page.locator("textarea:visible").first();
+  await input.fill("unsent on this device");
+  let unavailable = true, failures = 0, recovered = 0;
+  await page.route(first + "/api/state", async route => {
+    if (unavailable) {
+      failures++;
+      return route.abort("internetdisconnected");
+    }
+    recovered++;
+    return route.fallback();
+  });
+  const notify = (isActive: boolean) => page.evaluate(active => {
+    window.dispatchEvent(new CustomEvent("mock-native", {detail:{name:"App:appStateChange",data:{isActive:active}}}));
+  }, isActive);
+  await notify(false);
+  await notify(true);
+  await expect.poll(() => failures).toBeGreaterThan(0);
+  await expect.poll(() => failures, {timeout: 4500}).toBeGreaterThan(1);
+  unavailable = false;
+  // No second online event: the OS already reported connected before DNS was ready.
+  await expect.poll(() => recovered, {timeout: 6000}).toBeGreaterThan(0);
+  await expect(input).toHaveValue("unsent on this device");
+  await expect(page.locator(".pairing-card")).toHaveCount(0);
+  expect(requests.filter(item=>item.includes("POST /api/pair/exchange"))).toHaveLength(1);
+  expect(requests.some(item=>item.includes("POST /api/chat"))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("a network change supersedes a hung foreground refresh without losing the composer", async ({page}) => {
+  const {requests, errors} = await fixture(page);
+  await pair(page, first);
+  const input = page.locator("textarea:visible").first();
+  await input.fill("offline draft");
+  let firstPending = false, fresh = false;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {release = resolve;});
+  await page.route(first + "/api/state", async route => {
+    if (!firstPending) {
+      firstPending = true;
+      await held;
+      await route.abort().catch(() => undefined);
+      return;
+    }
+    fresh = true;
+    await route.fallback();
+  });
+  try {
+    await page.evaluate(() => {
+      for (const isActive of [false, true]) window.dispatchEvent(new CustomEvent("mock-native", {detail:{name:"App:appStateChange",data:{isActive}}}));
+    });
+    await expect.poll(() => firstPending).toBe(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect.poll(() => fresh, {timeout: 1800}).toBe(true);
+  } finally { release(); }
+  await expect(input).toHaveValue("offline draft");
+  await expect(page.locator(".pairing-card")).toHaveCount(0);
+  expect(requests.filter(item=>item.includes("POST /api/pair/exchange"))).toHaveLength(1);
+  expect(requests.some(item=>item.includes("POST /api/chat"))).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test("short screen, dark mode, touch size and drawer navigation", async ({page}) => {
+  await page.emulateMedia({colorScheme:"dark", reducedMotion:"reduce"});
+  await page.setViewportSize({width:320, height:568});
+  const {errors} = await fixture(page);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  const scanButton = button(page,"Scan QR");
+  await expect(scanButton).toBeInViewport({ratio:1});
+  expect((await scanButton.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await page.screenshot({path:test.info().outputPath("start-dark.png")});
+  await pair(page, first);
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth",320);
+  await expect(button(page,"Open projects")).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath("chat-dark.png")});
+  await button(page,"Open projects").tap();
+  await expect(button(page,"App updates")).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath("drawer-dark.png")});
+  await back(page);
+  await page.setViewportSize({width:740,height:360});
+  await expect(page.locator("body")).toHaveJSProperty("scrollWidth",740);
+  await expect(button(page,"More actions")).toBeInViewport({ratio:1});
   expect(errors).toEqual([]);
 });

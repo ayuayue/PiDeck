@@ -442,6 +442,97 @@ jobs:
           echo "::error::上传提示词库资产到 ${TAG} 失败"
           exit 1
 
+      # 旧客户端（1.0.4）读的是 /releases/latest/download/pideck-mobile-update.json，而 Release
+      # 资产不跨版本继承。每个桌面 stable Release 在资产上传后，把 mobile-stable 清单按原字节
+      # 再传一份到本 Release，未来它成为 latest 时旧客户端仍能读到同一份清单。
+      # 404 表示移动稳定通道尚未首次发布，明确跳过；其他非 200 视为失败，不静默发版。
+      # 只在 windows stable job 执行一次，避免多个 matrix job 同时上传同一资产。
+      - name: Mirror mobile-stable manifest for legacy clients
+        if: matrix.platform == 'windows' && needs.resolve-version.outputs.prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+          TAG: ${{ needs.resolve-version.outputs.tag }}
+          REPO: ${{ github.repository }}
+          STABLE_MANIFEST_URL: https://github.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          MANIFEST_DIR="$RUNNER_TEMP/mobile-legacy-compat"
+          MANIFEST="$MANIFEST_DIR/pideck-mobile-update.json"
+          mkdir -p "$MANIFEST_DIR"
+
+          status=000
+          for attempt in 1 2 3 4 5; do
+            if ! status=$(curl -sS -L --max-time 30 -o "$MANIFEST" -w '%{http_code}' "$STABLE_MANIFEST_URL"); then
+              status="000"
+            fi
+            if [ "$status" = "200" ] || [ "$status" = "404" ]; then
+              break
+            fi
+            echo "读取 mobile-stable 清单失败（HTTP $status），10 秒后重试 ($attempt/5)"
+            sleep 10
+          done
+          if [ "$status" = "404" ]; then
+            echo "::notice::mobile-stable 尚无 update manifest（HTTP 404）；旧客户端兼容资产跳过，等待首次移动稳定发布"
+            exit 0
+          fi
+          if [ "$status" != "200" ]; then
+            echo "::error::读取 mobile-stable 清单失败（HTTP $status）: $STABLE_MANIFEST_URL"
+            exit 1
+          fi
+
+          # 并发移动发布可能在上传期间改写清单：复查并重新同步，最多 3 轮。
+          for round in 1 2 3; do
+            node mobile-capacitor/src/updates/tools/checkMobileStableManifest.mjs "$MANIFEST"
+
+            uploaded=0
+            for attempt in 1 2 3 4 5; do
+              if gh release upload "$TAG" "$MANIFEST" --clobber --repo "$REPO"; then
+                uploaded=1
+                break
+              fi
+              echo "上传旧客户端兼容清单失败，10 秒后重试 ($attempt/5)"
+              sleep 10
+            done
+            if [ "$uploaded" -ne 1 ]; then
+              echo "::error::无法把旧客户端兼容清单上传到 ${TAG}"
+              exit 1
+            fi
+
+            # 按字节复核 Release 侧资产，避免名同内容不同。
+            rm -rf "$MANIFEST_DIR/verify"
+            mkdir -p "$MANIFEST_DIR/verify"
+            gh release download "$TAG" --pattern "pideck-mobile-update.json" --dir "$MANIFEST_DIR/verify" --clobber --repo "$REPO"
+            if ! cmp -s "$MANIFEST" "$MANIFEST_DIR/verify/pideck-mobile-update.json"; then
+              echo "::error::${TAG} 中的兼容清单与 mobile-stable 清单字节不一致"
+              exit 1
+            fi
+
+            status=000
+            for attempt in 1 2 3 4 5; do
+              if ! status=$(curl -sS -L --max-time 30 -o "$MANIFEST_DIR/recheck.json" -w '%{http_code}' "$STABLE_MANIFEST_URL"); then
+                status="000"
+              fi
+              if [ "$status" = "200" ] || [ "$status" = "404" ]; then
+                break
+              fi
+              echo "复查 mobile-stable 清单失败（HTTP $status），10 秒后重试 ($attempt/5)"
+              sleep 10
+            done
+            if [ "$status" != "200" ]; then
+              echo "::error::上传后复查 mobile-stable 清单失败（HTTP $status），状态不确定"
+              exit 1
+            fi
+            if cmp -s "$MANIFEST" "$MANIFEST_DIR/recheck.json"; then
+              echo "${TAG} 已包含与 mobile-stable 同字节的旧客户端兼容清单"
+              exit 0
+            fi
+            cp "$MANIFEST_DIR/recheck.json" "$MANIFEST"
+            echo "::warning::mobile-stable 在上传期间更新，重新同步（第 ${round}/3 轮）"
+          done
+          echo "::error::3 轮后仍未能把最新 mobile-stable 清单同步到 ${TAG}"
+          exit 1
+
   # mac 自动更新清单：x64 / arm64 两个 job 的 latest-mac.yml 各含一半文件，合并后才能让 electron-updater
   # 按架构选对 zip（脚本头注释有失败模式）。任一 mac job 失败则本 job 不跑，Release 缺 latest-mac.yml：
   # 新版本保持草稿，不提升 latest；重跑补齐后才发布。
@@ -602,8 +693,17 @@ jobs:
     # 所有安装包、runtime 和 mac 更新清单齐全之后才把新草稿发布给客户端。
     needs: [resolve-version, build-release, pack-dsh-runtime, merge-mac-update-manifest]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 收尾还会重试发布清单镜像；给有限重试留出可完成的窗口，避免健康的间歇网络导致假失败。
+    timeout-minutes: 15
     steps:
+      # 收尾同步要用仓库里的严格校验器（checkMobileStableManifest.mjs），不在 workflow 里内联
+      # 一份会漂移的等价实现，所以这里 checkout release ref（与 build-release 同一 ref 口径）。
+      # 其余步骤只用 gh/curl，不读工作区。
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve-version.outputs.ref || '' }}
+
       # 发布前置门禁：客户端只认 `/releases/latest/download/xueprompts.db(.sha256)`，一旦本
       # Release 被指成 latest 而资产缺失，所有客户端的提示词商店会永久「下载失败」
       # （v0.11.3 事故）。所以资产不齐就不发布、不动 latest。
@@ -657,4 +757,108 @@ jobs:
             sleep 5
           done
           echo "::error::/releases/latest 仍为 ${actual}（期望 ${TAG}）——本次发布后存量客户端收不到更新"
+          exit 1
+
+      # 旧客户端（1.0.4）只读 `/releases/latest/download/pideck-mobile-update.json`。build-release 的
+      # Windows job 在资产上传后已镜像过一次 mobile-stable 清单，但那一步与 latest 提升之间还有
+      # 窗口：mobile-stable 若在这段间隙发布新清单，刚成为 latest 的 Release 会带着旧清单停留，
+      # 旧客户端读到过期更新。上面确认 latest 已指向本 tag 之后，这里重读 mobile-stable 并再按
+      # 原字节同步一次，把该窗口闭合。只做 stable 通道的桌面 Release：dev 通道不抢 latest，
+      # 移动 tag（mobile-stable / mobile-v*）永远不进这条桌面流水线。
+      - name: Re-sync mobile-stable manifest onto promoted latest
+        if: needs.resolve-version.outputs.prerelease != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_PAT }}
+          TAG: ${{ needs.resolve-version.outputs.tag }}
+          REPO: ${{ github.repository }}
+          STABLE_MANIFEST_URL: https://github.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHECKER="mobile-capacitor/src/updates/tools/checkMobileStableManifest.mjs"
+          if [ ! -f "$CHECKER" ]; then
+            echo "::error::release ref 缺少严格校验器 ${CHECKER}；不允许跳过兼容同步，也不能改用未校验的清单"
+            exit 1
+          fi
+
+          MANIFEST_DIR="$RUNNER_TEMP/mobile-latest-sync"
+          MANIFEST="$MANIFEST_DIR/pideck-mobile-update.json"
+          VERIFY_DIR="$MANIFEST_DIR/verify"
+          mkdir -p "$MANIFEST_DIR"
+
+          read_manifest() {
+            local out="$1"
+            local status=000
+            for attempt in 1 2 3; do
+              if ! status=$(curl -sS -L --max-time 30 -o "$out" -w '%{http_code}' "$STABLE_MANIFEST_URL"); then
+                status="000"
+              fi
+              if [ "$status" = "200" ] || [ "$status" = "404" ]; then
+                printf '%s' "$status"
+                return 0
+              fi
+              echo "读取 mobile-stable 清单失败（HTTP $status），5 秒后重试 ($attempt/3)" >&2
+              sleep 5
+            done
+            printf '%s' "$status"
+          }
+
+          status="$(read_manifest "$MANIFEST")"
+          if [ "$status" = "404" ]; then
+            echo "::notice::mobile-stable 尚无 update manifest（HTTP 404）；移动稳定通道未发布，兼容同步跳过"
+            exit 0
+          fi
+          if [ "$status" != "200" ]; then
+            echo "::error::读取 mobile-stable 清单失败（HTTP $status）: $STABLE_MANIFEST_URL"
+            exit 1
+          fi
+
+          # mobile-stable 并发发布可能在上传窗口内改写清单：复查不一致就带着新字节再来一轮（至多 3 轮）。
+          for round in 1 2 3; do
+            node "$CHECKER" "$MANIFEST"
+
+            uploaded=0
+            for attempt in 1 2 3 4 5; do
+              if gh release upload "$TAG" "$MANIFEST" --clobber --repo "$REPO"; then
+                uploaded=1
+                break
+              fi
+              echo "上传兼容清单失败，5 秒后重试 ($attempt/5)"
+              sleep 5
+            done
+            if [ "$uploaded" -ne 1 ]; then
+              echo "::error::无法把 mobile-stable 兼容清单上传到 ${TAG}"
+              exit 1
+            fi
+
+            # 按字节复核 Release 侧资产：名同内容不同，旧客户端仍会下到过期清单。
+            rm -rf "$VERIFY_DIR"
+            mkdir -p "$VERIFY_DIR"
+            gh release download "$TAG" --pattern "pideck-mobile-update.json" --dir "$VERIFY_DIR" --clobber --repo "$REPO"
+            if ! cmp -s "$MANIFEST" "$VERIFY_DIR/pideck-mobile-update.json"; then
+              echo "::error::${TAG} 中的兼容清单与 mobile-stable 清单字节不一致"
+              exit 1
+            fi
+
+            # 同步期间若另一个 Release 抢走 latest，本 Release 的资产不再被旧客户端读取，
+            # 「latest 一定带着最新清单」不再成立，按失败交给人工确认。
+            actual="$(gh api "repos/${REPO}/releases/latest" --jq .tag_name)"
+            if [ "$actual" != "$TAG" ]; then
+              echo "::error::同步期间 /releases/latest 从 ${TAG} 变为 ${actual}，兼容清单状态不确定"
+              exit 1
+            fi
+
+            status="$(read_manifest "$MANIFEST_DIR/recheck.json")"
+            if [ "$status" != "200" ]; then
+              echo "::error::同步后复查 mobile-stable 清单失败（HTTP $status），无法确认 ${TAG} 带的是最新字节"
+              exit 1
+            fi
+            if cmp -s "$MANIFEST" "$MANIFEST_DIR/recheck.json"; then
+              echo "✅ ${TAG} 已是 latest，且带与 mobile-stable 同字节的兼容清单"
+              exit 0
+            fi
+            cp "$MANIFEST_DIR/recheck.json" "$MANIFEST"
+            echo "::warning::mobile-stable 在同步期间更新，重新同步（第 ${round}/3 轮）"
+          done
+          echo "::error::3 轮后仍未能把最新 mobile-stable 清单同步到 ${TAG}"
           exit 1

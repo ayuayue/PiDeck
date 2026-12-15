@@ -60,7 +60,9 @@ test("SettingsStore 启动时清理旧字段并落盘一次（否则永远写回
 test("自动查询门控只认 provider 级开关（不再读 settings）", () => {
 	const hook = read("src/renderer/src/hooks/useProviderUsage.ts");
 	// 开关来自状态表（usage-probes.json 的 enabled），而不是任何全局设置。
-	assert.match(hook, /const queryEnabled = state\?\.enabled === true;/);
+	// ACP 没有 provider 状态表：能算出 cacheKey 的 toolId 就代表「该工具支持用量查询」，
+	// 传入即视为开启（fe813dd24 起），pi/dsh 仍只认 state.enabled。
+	assert.match(hook, /const queryEnabled = backend === "acp" \? Boolean\(provider\) : state\?\.enabled === true;/);
 	assert.match(hook, /if \(!provider \|\| !cacheKey \|\| !queryEnabled\) return;/);
 	assert.doesNotMatch(hook, /useAtomValue\(providerUsageAutoQueryEnabledAtom\)/);
 

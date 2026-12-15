@@ -16,7 +16,10 @@ const ids = (messages) => Array.from(messages, (message) => message.id);
 
 async function mount(context, initial = page(old)) {
 	const host = quickMessageHookHost();
-	const document = Object.assign(new EventTarget(), { visibilityState: "visible", hidden: false });
+	// 原生壳键盘适配会读 documentElement（浏览器里恒存在）；最小根节点：hasAttribute 返回 false，
+	// 即 Web 分支早退，不写 --native-viewport-height / --native-keyboard-inset。
+	const documentElement = { hasAttribute: () => false, toggleAttribute() {}, removeAttribute() {}, style: { setProperty() {}, removeProperty() {} } };
+	const document = Object.assign(new EventTarget(), { visibilityState: "visible", hidden: false, documentElement });
 	const window = Object.assign(new EventTarget(), { location: { pathname: "/" }, history: { pushState() {}, replaceState() {} }, matchMedia: () => new EventTarget() });
 	const streams = [];
 	class EventSource {

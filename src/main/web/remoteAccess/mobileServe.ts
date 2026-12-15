@@ -1,3 +1,6 @@
+import type { AppLogger } from "../../logging/AppLogger";
+import { parseElectronProxyRules } from "../../skills/skillHubInstallProxy";
+import { CloudflaredTunnelProcess, detectCloudflaredBinary, QuickTunnelRateLimitError } from "./cloudflaredTunnel";
 import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { buildTailscaleChildEnv, defaultCommandFn, detectTailscaleBinary, parseTailscaleStatus, parseTailscaleStatusStdout } from "./tailscaleAccess";
@@ -34,6 +37,44 @@ export function inspectMobilePort(json: string, dns: string, target?: string) {
 		found = true;
 	}
 	return found;
+}
+
+function localProxy(value: string) {
+	try {
+		const url = new URL(value.includes("://") ? value : `http://${value}`);
+		if (!["http:", "https:", "socks5:"].includes(url.protocol) || !["127.0.0.1", "localhost", "[::1]"].includes(url.hostname)) return;
+		if (!url.port || url.username || url.password || url.search || url.hash || (url.pathname && url.pathname !== "/")) return;
+		return `${url.protocol}//${url.host}`;
+	} catch {
+		return undefined;
+	}
+}
+
+export function mobileCloudflare(logger: AppLogger, resolveProxy: () => Promise<string>, savedProxy: () => string) {
+	return async (port: number, disconnected: () => void, retryLocalProxy = false) => {
+		const binary = detectCloudflaredBinary();
+		if (!binary) throw new MobileServeError("cloudMissing");
+		const local = localProxy(savedProxy().trim());
+		if (retryLocalProxy && !local) throw new MobileServeError("cloudLimited");
+		const proxy = retryLocalProxy ? local : parseElectronProxyRules((await resolveProxy()).split(";")[0]);
+		// 只给这次手机隧道的子进程传入代理，不改 Electron 会话或主进程环境。
+		const tunnel = new CloudflaredTunnelProcess({
+			logger,
+			onEnded: disconnected,
+			spawnFn: proxy ? (bin, args) => spawn(bin, args, { windowsHide: true, env: { ...process.env, HTTP_PROXY: proxy, HTTPS_PROXY: proxy, NO_PROXY: "127.0.0.1,localhost,::1" } }) : undefined,
+		});
+		try {
+			const origin = await tunnel.start(binary, port);
+			tunnel.attachLifecycleWatch(disconnected);
+			if (!tunnel.running || !/^https:\/\/[a-z0-9][a-z0-9-]*\.trycloudflare\.com$/i.test(origin)) throw new MobileServeError("cloudFailed");
+			return { origin, stop: () => tunnel.stop() };
+		} catch (error) {
+			await tunnel.stop();
+			if (error instanceof QuickTunnelRateLimitError) throw new MobileServeError(!retryLocalProxy && local && local !== proxy ? "cloudLimitedLocal" : "cloudLimited");
+			if (retryLocalProxy) throw new MobileServeError("cloudProxyFailed");
+			throw error;
+		}
+	};
 }
 
 export async function openMobileServe(localPort: number, disconnected: () => void) {

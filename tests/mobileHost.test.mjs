@@ -38,6 +38,7 @@ async function host(context, assemble = () => ({})) {
 			mobilePairing: new MobilePairing(
 				file,
 				async () => endpoint,
+				async () => true,
 				() => now,
 			),
 			mobileArchives: archives,
@@ -91,7 +92,10 @@ test("only the main desktop frame can manage devices", () => {
 	const manage = handlers.get("web:mobile-pairing");
 	assert.throws(() => manage({ sender: {}, senderFrame: sender.mainFrame }, { action: "invite" }));
 	assert.throws(() => manage({ sender, senderFrame: {} }, { action: "invite" }));
-	assert.equal(manage({ sender, senderFrame: sender.mainFrame }, { action: "invite" }), "invite");
+	const frame = { sender, senderFrame: sender.mainFrame };
+	assert.equal(manage(frame, { action: "invite" }), "invite");
+	assert.throws(() => manage(frame, { action: "enable", retryLocalProxy: "http://remote.example" }));
+	assert.throws(() => manage(frame, { action: "enable", channel: "tailscale", retryLocalProxy: true }));
 });
 
 test("Serve requires private HTTPS and the active loopback port", () => {
@@ -106,7 +110,7 @@ test("Serve requires private HTTPS and the active loopback port", () => {
 test("single use, expiration, cancellation, bounded attempts and concurrent exchange", async (context) => {
 	const { invite, exchange, advance, manager } = await host(context);
 	const first = await invite();
-	assert.match(first.uri, /^pideck:\/\/pair\?url=https%3A%2F%2Fdesktop.example.ts.net&code=\d{8}$/);
+	assert.match(first.uri, /^pideck:\/\/pair\?url=https%3A%2F%2Fdesktop.example.ts.net&code=[A-Za-z0-9_-]{43}$/);
 	advance();
 	assert.equal((await exchange(first.code)).status, 401);
 	const second = await invite();

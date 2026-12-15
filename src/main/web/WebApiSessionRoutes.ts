@@ -331,8 +331,8 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 		const deviceId = this.deps.mobilePairing?.deviceFor(response);
 
 		// 先开流（事件可能在 prompt 预检返回前就到达），再发 prompt。
-		this.handleStream(sessionId, request, response);
-		if (deviceId) response.write(": connected\n\n");
+		const rejectPoll = this.handleStream(sessionId, request, response);
+		if (deviceId && !rejectPoll) response.write(": connected\n\n");
 		// agentMessage 只在非空时携带；长度上限与 /prompt 端点的消息体限制对齐，防滥用注入超长隐藏指令
 		const agentMessage = typeof body.agentMessage === "string" ? body.agentMessage.trim().slice(0, 64 * 1024) : "";
 		const result = await this.deps
@@ -355,7 +355,8 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 			// 前端 useChat 会进入 error 状态并可重试。
 			// 无法直接访问 router 的 entry，走响应流写协议帧。
 			const errText = typeof result.error === "string" ? result.error : "Prompt was rejected";
-			this.writeStreamError(response, errText);
+			if (rejectPoll) rejectPoll(errText);
+			else this.writeStreamError(response, errText);
 			return true;
 		}
 		return true;

@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import test from "node:test";
 import { promisify } from "node:util";
+import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-test("mobile Go client exchanges real WebServiceManager HTTP and SSE frames", async () => {
+test("mobile Go client exchanges real WebServiceManager HTTP and SSE frames", async (context) => {
 	const { WebServiceManager } = loadTsCommonJs("src/main/web/WebServiceManager.ts", { globals: { fetch, Response, ReadableStream } });
 	const session = { id: "s", projectId: "p", title: "Test", source: "dsh", status: "draft", createdAt: 1, updatedAt: 1 };
 	const target = { sessionId: "s", agentId: "dsh:s", runtimeGeneration: 1 };
@@ -45,6 +46,7 @@ test("mobile Go client exchanges real WebServiceManager HTTP and SSE frames", as
 	});
 	await manager.start("127.0.0.1", 0, true, { token: "sample" });
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		const { stdout } = await promisify(execFile)("go", ["test", "-v", "-count=1", "-timeout=30s", "./mobile/internal/client"], {
 			env: { ...process.env, GO111MODULE: "off", PIDECK_CLIENT_TEST_PORT: String(manager.current.port) },
 			windowsHide: true,

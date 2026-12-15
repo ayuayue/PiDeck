@@ -217,8 +217,11 @@ export class WebServiceManager {
 		return this.deps.mobilePairing.manage(input, this.current);
 	}
 
-	async startMobileListener() {
-		await this.start("127.0.0.1", 0, true);
+	private mobileOnly = false;
+
+	async startMobileListener(port = 0) {
+		this.mobileOnly = true;
+		await this.start("127.0.0.1", port, true);
 		return this.getStatus().port;
 	}
 
@@ -361,7 +364,7 @@ export class WebServiceManager {
 			return;
 		}
 
-		if (url.pathname === "/api/health" && !isMobileWebOrigin(request.headers.origin)) {
+		if (!this.mobileOnly && url.pathname === "/api/health" && !isMobileWebOrigin(request.headers.origin)) {
 			this.sendJson(response, {
 				ok: true,
 				service: "PiDeck",
@@ -375,18 +378,27 @@ export class WebServiceManager {
 		// GET 与 SSE 允许 ?token= 查询参数（浏览器 EventSource 无法携带 header），其余走 Authorization: Bearer。
 		const mobile = this.deps.mobilePairing;
 		if (mobile && url.pathname === "/api/pair/exchange" && request.method === "POST") {
-			const result = await mobile.exchange(request, this.current, await this.readJson<{ code?: unknown; deviceName?: unknown }>(request, 2048));
+			const result = await mobile.exchange(request, this.current, await this.readJson<{ code?: unknown; deviceName?: unknown }>(request, 2048), response);
 			if (result) this.sendJson(response, result, { "cache-control": "no-store" });
 			else this.sendError(response, 401, "webError.unauthorized", "Invalid or expired invitation");
 			return;
 		}
 		const deviceId = url.pathname.startsWith("/api/") ? await mobile?.authorize(request, response, this.current) : undefined;
-		if (!deviceId && url.pathname.startsWith("/api/") && ((this.requiresAuth && !this.tokenAuth.isAuthorized(request, url)) || (!this.requiresAuth && request.headers.authorization?.startsWith("Bearer pdm_")))) {
+		if (!deviceId && url.pathname.startsWith("/api/") && (this.mobileOnly || (this.requiresAuth && !this.tokenAuth.isAuthorized(request, url)) || (!this.requiresAuth && request.headers.authorization?.startsWith("Bearer pdm_")))) {
 			this.sendError(response, 401, "webError.unauthorized", "A valid web service token is required");
 			return;
 		}
 		// PiDeck Lite 移动端兼容（只读）：仅开关打开时接管；/api/state 只对 Go 默认 UA 分流。
 		if (deviceId && mobile) {
+			if (url.pathname === "/api/mobile/poll" && request.method === "POST") {
+				const body = await this.readJson<{ stream?: unknown }>(request, 256);
+				if (!response.destroyed) mobile.polls.poll(deviceId, typeof body?.stream === "string" ? body.stream : "", response);
+				return;
+			}
+			if (url.pathname === "/api/events" && request.method === "GET" && url.searchParams.get("transport") === "poll") {
+				mobile.polls.open(deviceId, response, (writeRaw) => this.stateHub.subscribe({ writeRaw }));
+				return;
+			}
 			if (url.pathname === "/api/chat/status" && request.method === "POST") {
 				const body = await this.readJson<{ id?: unknown; messageId?: unknown; cancel?: unknown }>(request, 4096);
 				const sessionId = typeof body?.id === "string" ? body.id.trim() : "";
@@ -532,7 +544,12 @@ export class WebServiceManager {
 	}
 
 	/** SSE 流式响应（实现在 WebSessionStream）：写协议头、注册路由、心跳保活。 */
-	private handleStream(sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }): void {
+	private handleStream(sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }) {
+		const mobile = this.deps.mobilePairing;
+		const device = mobile?.deviceFor(response);
+		if (mobile && device && new URL(request.url ?? "/", "http://localhost").searchParams.get("transport") === "poll") {
+			return mobile.polls.open(device, response, (write, finish) => this.eventStreamRouter.add(sessionId, write, finish, finish, options));
+		}
 		openSessionStream(this.eventStreamRouter, sessionId, request, response, options);
 	}
 

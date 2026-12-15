@@ -120,7 +120,11 @@ async function sample(context, hostname = "127.0.0.1") {
 	const folder = await mkdtemp(join(tmpdir(), "pideck-react-"));
 	context.after(() => rm(folder, { recursive: true, force: true }));
 	const gitOpenSSL = "C:/Program Files/Git/usr/bin/openssl.exe";
-	execFileSync(existsSync(gitOpenSSL) ? gitOpenSSL : "openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:desktop.test", "-keyout", "key.pem", "-out", "cert.pem"], { cwd: folder, stdio: "pipe", windowsHide: true });
+	execFileSync(existsSync(gitOpenSSL) ? gitOpenSSL : "openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:desktop.test,DNS:phone.trycloudflare.com", "-keyout", "key.pem", "-out", "cert.pem"], {
+		cwd: folder,
+		stdio: "pipe",
+		windowsHide: true,
+	});
 	const cert = readFileSync(join(folder, "cert.pem"));
 	const dispatcher = new Agent({ connect: { ca: cert, lookup: (_hostname, options, callback) => callback(null, options.all ? [{ address: "127.0.0.1", family: 4 }] : "127.0.0.1", 4) } });
 	let origin;
@@ -128,7 +132,11 @@ async function sample(context, hostname = "127.0.0.1") {
 	const prompts = [];
 	const approvals = [];
 	const manager = new WebServiceManager({
-		mobilePairing: new MobilePairing(join(folder, "devices.json"), async () => origin),
+		mobilePairing: new MobilePairing(
+			join(folder, "devices.json"),
+			async () => origin,
+			async () => true,
+		),
 		listProjects: () => [{ id: "project" }],
 		listCatalogSessions: async () => [{ id: "session", projectId: "project", title: "test" }],
 		listSessionRuntimes: () => [],
@@ -407,15 +415,81 @@ test("discard delayed generations and roll back an exchange when keychain storag
 	pending.resolve();
 	await assert.rejects(stale, { name: "AbortError" });
 	await assert.rejects(headersReceived.json(), { name: "AbortError" });
-	const wrongHost = web.createMobileService({ ...host, origin: "https://other.invalid", storage: { ...host.storage, get: async () => [...host.stored.values()][0] } });
-	await assert.rejects(wrongHost.restore(), /Invalid mobile credential/);
-	await assert.rejects(wrongHost.fetch("/api/state"));
+	const wrongHostStorage = { value: [...host.stored.values()][0] };
+	const wrongHost = web.createMobileService({
+		...host,
+		origin: "https://other.invalid",
+		storage: {
+			get: async () => wrongHostStorage.value,
+			set: async (_key, value) => (wrongHostStorage.value = value),
+			remove: async () => (wrongHostStorage.value = null),
+		},
+	});
+	assert.equal(await wrongHost.restore(), false);
+	// A credential for another server is neither accepted nor deleted by this host.
+	assert.equal(wrongHostStorage.value, [...host.stored.values()][0]);
+	assert.equal(wrongHost.transport, "sse");
+	await assert.rejects(wrongHost.fetch("/api/state"), /unavailable/);
+	assert.equal(host.stored.size, 1);
 	const observer = web.createMobileService(host);
 	await observer.restore();
 	await observer.revoke();
 	await assert.rejects(service.fetch("/api/state"), /expired/);
 	await service.pair((await host.invite()).code, "phone");
 	await service.revoke();
+});
+
+test("Quick Tunnel uses only finite authenticated responses for state, session and chat", { timeout: 20000 }, async (context) => {
+	const host = await sample(context, "phone.trycloudflare.com");
+	const web = await renderer();
+	const view = webViewFetch(host, "http://localhost");
+	let streamId;
+	const service = web.createMobileService({
+		...host,
+		nativeFetch: async (url, init) => {
+			const reply = await view(url, init);
+			assert.match(reply.headers.get("content-type"), /^application\/json/);
+			const buffered = await reply.text();
+			if (url.includes("/api/events?")) streamId = JSON.parse(buffered).stream;
+			return new Response(buffered, reply);
+		},
+	});
+	const release = web.bindMobileWeb(service);
+	context.after(release);
+	await service.pair((await host.invite()).uri, "Android 123456");
+	const state = service.openStream("/api/events");
+	let snapshot;
+	state.addEventListener("state", (event) => {
+		snapshot = JSON.parse(event.data);
+	});
+	await until(() => snapshot);
+	assert.equal(snapshot.sessions[0].id, "session");
+	assert.ok(streamId);
+	const other = web.createMobileService({ ...host, storage: { ...host.storage, get: async () => null, set: async () => {} } });
+	await other.pair((await host.invite()).code, "Android 654321");
+	const stolen = await other.fetch("/api/mobile/poll", { method: "POST", body: JSON.stringify({ stream: streamId }) });
+	assert.equal(stolen.status, 404);
+	await other.revoke();
+	const live = service.openStream("/api/sessions/session/stream");
+	const frames = [];
+	const opened = Promise.withResolvers();
+	live.onopen = opened.resolve;
+	live.onmessage = (event) => frames.push(event.data);
+	await opened.promise;
+	host.emit({ type: "message_start", message: { role: "assistant", id: "live" } });
+	host.emit({ type: "message_update", assistantMessageEvent: { type: "text_delta", delta: "partial" } });
+	await until(() => frames.some((frame) => frame.includes("partial")));
+	host.emit({ type: "agent_settled" });
+	await until(() => frames.includes("[DONE]"));
+	const result = await web.transport.sendMessages({ chatId: "session", trigger: "submit-message", messages: [{ id: "cloud", role: "user", parts: [{ type: "text", text: "hello" }] }] });
+	const chunks = await Array.fromAsync(result);
+	assert.equal(chunks.find((chunk) => chunk.type === "text-delta").delta, "你好");
+	assert.equal(chunks.at(-1).type, "finish");
+	assert.equal(host.prompts.length, 1);
+	assert.ok(host.calls.some(({ url }) => url === "/api/chat?transport=poll"));
+	assert.ok(host.calls.filter(({ url }) => url === "/api/mobile/poll").every(({ bearer }) => bearer));
+	await service.revoke();
+	assert.equal(host.stored.size, 0);
 });
 
 test("desktop state and session SSE reconnect, replay and WebChat history catch-up", { timeout: 20000 }, async (context) => {

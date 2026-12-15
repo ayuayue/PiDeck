@@ -16,7 +16,7 @@ const service = createMobileService({
   onUnauthorized: showPairingScreen,
 });
 if (!(await service.restore())) {
-  await service.pair(invitationOrEightDigitCode, deviceName);
+  await service.pair(invitationOrCode, deviceName);
 }
 const release = bindMobileWeb(service);
 // Mount the existing WebChatApp after binding.
@@ -42,17 +42,20 @@ type NativeFetch = typeof fetch;
 - Reject network/TLS failures; return HTTP error responses with their real status. Do not add automatic retries or SSE reconnections: the TypeScript layer owns those policies.
 - Honor AbortSignal before headers and throughout body consumption. Cancelling the body must close native I/O and remove native listeners. Do not buffer the entire stream or leave native work running after cancellation.
 
-The host is selected at pairing time: scanning the desktop invitation supplies its HTTPS origin; entering a code uses the supplied HTTPS origin. The selected origin is stored in secure storage and can be changed only after revoking the current device. Buffered `CapacitorHttp.request()` alone is insufficient. A browser EventSource adapter alone is insufficient. Required Web APIs include ReadableStream, TransformStream, TextDecoder, AbortSignal.any/timeout, and crypto.randomUUID; the supported WebView must provide them or the shell must supply compatible polyfills.
+Scanning the desktop invitation supplies its HTTPS origin. The shell stores that origin in secure storage. Changing desktops normally revokes the previous device. If the desktop is unreachable, explicitly forgetting the local credential does not revoke it remotely. Buffered `CapacitorHttp.request()` alone is insufficient. A browser EventSource adapter alone is insufficient. Required Web APIs include ReadableStream, TransformStream, TextDecoder, AbortSignal.timeout and abort reasons, and crypto.randomUUID; the supported WebView must provide them or the shell must supply compatible polyfills.
 
 ## Concrete service
 
-- `pair(invitation: string, deviceName: string): Promise<void>` accepts an eight-digit code or `pideck://pair?url=<encoded HTTPS origin>&code=<code>`. POST `/api/pair/exchange` uses `{code, deviceName}` and consumes the actual `{deviceId, token, hostName}` response. A successful secure write is required; a failed write attempts server-side revoke and propagates failure.
+- `pair(invitation: string, deviceName: string): Promise<void>` accepts a 43-character base64url code (legacy: eight digits) or `pideck://pair?url=<encoded HTTPS origin>&code=<code>`. POST `/api/pair/exchange` uses `{code, deviceName}` and consumes the actual `{deviceId, token, hostName}` response after explicit desktop approval. A successful secure write is required; a failed write attempts server-side revoke and propagates failure.
 - `restore(): Promise<boolean>` loads and validates the origin-scoped secure credential without a network request. It invalidates previous requests/streams; call it before mounting WebChat. It does not prove that a persisted token is still valid server-side.
 - `fetch: typeof fetch` accepts only relative `/api/...` string inputs. It injects the configured HTTPS origin and device Bearer token; foreign origins, URL query tokens, and direct pairing-route calls are rejected. It preserves HTTP statuses. A 401 invalidates the generation, removes the matching stored credential, invokes `onUnauthorized`, and rejects.
 - `openStream(path)` supports only `/api/events` and `/api/sessions/:id/stream`. Its EventSource-like interface provides `onopen`, `onmessage`, `onerror`, EventTarget listeners, `restart()`, and `close()`. It has no Last-Event-ID replay contract: Web history catch-up reconciles reconnects. Delay starts at 500 ms and doubles to 30 s, with 20 s header / 45 s inactivity watchdogs.
 - `resume(): Promise<void>` restarts active GET streams and fetches state. The bound Web external-stream hook loads session history on every stream open. Wire this method to Charlie's existing native lifecycle bridge. Resolution of resume does not mean asynchronous stream/history reconciliation has finished.
 - `revoke(): Promise<void>` aborts active requests/streams, POSTs `/api/pair/revoke`, and deletes the matching secure credential after success. A failed server revoke preserves the credential for explicit retry; closed streams must be remounted afterward.
+- `forget(): Promise<void>` removes the credential locally and aborts streams without contacting the server.
 - `dispose(): void` aborts the connection without deleting or revoking the stored credential. The disposer returned by `bindMobileWeb` calls it. Unmount before unbinding/replacing a service; only one binding is active per module instance.
+
+For \*.trycloudflare.com the service opens state, session and chat streams with `?transport=poll`, then drains finite responses via authenticated `POST /api/mobile/poll` with JSON `{stream}`. The opaque stream ID is device-bound. The adapter reassembles `{wire, done}` as an incremental stream for WebChat. Quick Tunnel credentials last only for the lifetime of the tunnel. Tailscale uses native SSE and persistent device authorization.
 
 Generation changes guard both delayed response headers and body consumption after headers have arrived. Chat retains explicit `messageId`, otherwise the last user message's ID, otherwise one generated UUID. On failure before response headers, the single same-body retry requires a desktop `missing` result and a successful history check without that user ID. An interrupted response (including EOF without `[DONE]`) is reconciled, never automatically posted again. This is not a durable offline queue.
 

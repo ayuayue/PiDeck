@@ -1,13 +1,12 @@
-import { execFile } from "node:child_process";
-import { createHash, randomBytes, randomInt, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hostname } from "node:os";
-import { promisify } from "node:util";
 import type { MobileAction, MobileDevice, MobileInvite, MobileStatus } from "../../shared/types/mobilePairing";
+import { MobilePollStreams } from "./MobilePollStreams";
 import { isMobileWebOrigin } from "./MobileWebOrigin";
 
-type StoredDevice = MobileDevice & { digest: string };
+type StoredDevice = MobileDevice & { digest: string; origin?: string };
 type Service = { host: string; port: number; requiresAuth: boolean };
 type ServeConfig = {
 	TCP?: Record<string, { HTTPS?: boolean }>;
@@ -27,36 +26,44 @@ export function serveEndpoint(config: ServeConfig, port: number): string | undef
 	}
 }
 
-async function inspectServe(port: number) {
-	const { stdout } = await promisify(execFile)("tailscale", ["serve", "status", "--json"], { timeout: 3500, windowsHide: true, maxBuffer: 256 * 1024 });
-	return serveEndpoint(JSON.parse(stdout), port);
-}
+export type ApproveMobile = (device: string, signal: AbortSignal) => Promise<boolean>;
 
 export class MobilePairing {
+	readonly polls = new MobilePollStreams();
 	private devices: StoredDevice[] = [];
 	private invite?: MobileInvite;
 	private attempts = 0;
+	private approval?: AbortController;
+	private temporary = false;
+	private origin?: string;
 	private loaded = false;
+	/** Relay fixed port is bound and may already be reachable through a pre-existing tunnel, but the new origin is not committed yet: deny every device request instead of trusting the old pairing. */
+	private activating = false;
 	private pending = Promise.resolve();
 	private readonly responses = new Map<string, Set<ServerResponse>>();
 	private readonly owners = new WeakMap<ServerResponse, string>();
 
 	constructor(
 		private readonly file: string,
-		private readonly probe = inspectServe,
+		private readonly probe: (port: number) => Promise<string | undefined>,
+		private readonly approve: ApproveMobile,
 		private readonly now = Date.now,
 	) {}
 
 	private run<Result>(task: () => Promise<Result>): Promise<Result> {
 		const operation = this.pending.then(async () => {
 			if (!this.loaded) {
-				const raw = await readFile(this.file, "utf8").catch((error) => {
-					if (error.code === "ENOENT") return "[]";
-					throw error;
-				});
+				const raw = this.temporary
+					? "[]"
+					: await readFile(this.file, "utf8").catch((error) => {
+							if (error.code === "ENOENT") return "[]";
+							throw error;
+						});
 				const rows = JSON.parse(raw);
-				if (!Array.isArray(rows) || !rows.every((row) => typeof row?.deviceId === "string" && typeof row.deviceName === "string" && Number.isFinite(row.createdAt) && /^[a-f0-9]{64}$/.test(row.digest))) throw new Error("Invalid device store");
-				this.devices = rows;
+				if (!Array.isArray(rows) || !rows.every((row) => typeof row?.deviceId === "string" && typeof row.deviceName === "string" && Number.isFinite(row.createdAt) && /^[a-f0-9]{64}$/.test(row.digest) && (row.origin === undefined || typeof row.origin === "string"))) throw new Error("Invalid device store");
+				const kept = this.origin === undefined ? rows : rows.filter((row) => row.origin === undefined || row.origin === this.origin);
+				if (kept.length !== rows.length) await this.save(kept);
+				else this.devices = rows;
 				this.loaded = true;
 			}
 			return task();
@@ -69,6 +76,10 @@ export class MobilePairing {
 	}
 
 	private async save(rows: StoredDevice[]) {
+		if (this.temporary) {
+			this.devices = rows;
+			return;
+		}
 		const temp = `${this.file}.${randomUUID()}.tmp`;
 		try {
 			await writeFile(temp, JSON.stringify(rows), { mode: 0o600, flag: "wx" });
@@ -79,13 +90,42 @@ export class MobilePairing {
 		}
 	}
 
+	/** Fixed-domain enable starts here: until selectChannel commits, the listener must authorize nobody. */
+	beginActivation() {
+		this.activating = true;
+	}
+
+	/** Enable failed or was aborted: the previous channel is live again. */
+	endActivation() {
+		this.activating = false;
+	}
+
+	// Quick Tunnel tokens must never be accepted on a later tunnel or on the private channel.
+	// Relay devices are bound to their public origin: changing the address forces re-pairing,
+	// while Tailscale rows (no origin) stay untouched and hidden from the relay channel.
+	async selectChannel(temporary: boolean, origin?: string) {
+		await this.pending;
+		this.temporary = temporary;
+		this.origin = temporary ? undefined : origin;
+		this.loaded = false;
+		this.devices = [];
+		this.activating = false;
+	}
+
+	private matches(device: StoredDevice) {
+		return this.origin === undefined ? device.origin === undefined : device.origin === this.origin;
+	}
+
 	private enabled(service: Service | null): service is Service {
 		return Boolean(service?.requiresAuth && loopback.has(service.host));
 	}
 
 	async manage(input: MobileAction, service: Service | null): Promise<MobileStatus> {
 		if (input.action === "revoke") await this.revoke(input.deviceId);
-		if (input.action === "cancel") this.invite = undefined;
+		if (input.action === "cancel" || input.action === "invite") {
+			this.invite = undefined;
+			this.approval?.abort();
+		}
 		let state: MobileStatus["state"] = "disabled";
 		let baseURL: string | undefined;
 		if (this.enabled(service)) {
@@ -99,11 +139,11 @@ export class MobilePairing {
 		return this.run(async () => {
 			if (this.invite && (this.invite.expiresAt <= this.now() || this.invite.baseURL !== baseURL)) this.invite = undefined;
 			if (input.action === "invite" && baseURL) {
-				const code = String(randomInt(100_000_000)).padStart(8, "0");
+				const code = randomBytes(32).toString("base64url");
 				this.invite = { baseURL, code, uri: `pideck://pair?url=${encodeURIComponent(baseURL)}&code=${code}`, expiresAt: this.now() + 120_000 };
 				this.attempts = 5;
 			}
-			return { state, baseURL, invite: this.invite, devices: this.devices.map(({ deviceId, deviceName, createdAt }) => ({ deviceId, deviceName, createdAt })) };
+			return { state, baseURL, invite: this.invite, devices: this.devices.filter((device) => this.matches(device)).map(({ deviceId, deviceName, createdAt }) => ({ deviceId, deviceName, createdAt })) };
 		});
 	}
 
@@ -111,28 +151,50 @@ export class MobilePairing {
 		return this.enabled(service) && loopback.has(request.socket.remoteAddress ?? "") && (!request.headers.origin || isMobileWebOrigin(request.headers.origin));
 	}
 
-	async exchange(request: IncomingMessage, service: Service | null, input: { code?: unknown; deviceName?: unknown } | null) {
-		if (!this.local(request, service)) return;
-		return this.run(async () => {
-			const invite = this.invite;
-			if (!invite || invite.expiresAt <= this.now()) return;
-			if (--this.attempts === 0) this.invite = undefined;
-			const deviceName = typeof input?.deviceName === "string" ? input.deviceName.trim() : "";
-			if (input?.code !== invite.code || !deviceName || deviceName.length > 100 || /[\u0000-\u001f\u007f]/.test(deviceName)) return;
-			this.invite = undefined;
-			const token = `pdm_${randomBytes(32).toString("base64url")}`;
-			const deviceId = randomUUID();
-			await this.save([...this.devices, { deviceId, deviceName, createdAt: this.now(), digest: digest(token) }]);
-			return { deviceId, token, hostName: hostname() || "PiDeck" };
-		});
+	async exchange(request: IncomingMessage, service: Service | null, input: { code?: unknown; deviceName?: unknown } | null, response: ServerResponse) {
+		if (this.activating || !this.local(request, service) || response.destroyed) return;
+		const invite = this.invite;
+		if (!invite || invite.expiresAt <= this.now()) return;
+		if (--this.attempts === 0) this.invite = undefined;
+		const deviceName = typeof input?.deviceName === "string" ? input.deviceName.trim() : "";
+		if (input?.code !== invite.code || !deviceName || deviceName.length > 100 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(deviceName)) return;
+		// Claim synchronously, but never hold the device-store queue across a human decision.
+		this.invite = undefined;
+		const approval = new AbortController();
+		this.approval = approval;
+		const abort = () => approval.abort();
+		const timeout = setTimeout(abort, Math.min(60_000, invite.expiresAt - this.now()));
+		response.once("close", abort);
+		try {
+			const allowed = await this.approve(deviceName, approval.signal).catch(() => false);
+			if (!allowed) return;
+			return await this.run(async () => {
+				if (approval.signal.aborted || response.destroyed || this.approval !== approval || invite.expiresAt <= this.now()) return;
+				const token = "pdm_" + randomBytes(32).toString("base64url");
+				const deviceId = randomUUID();
+				await this.save([...this.devices, { deviceId, deviceName, createdAt: this.now(), digest: digest(token), ...(this.origin ? { origin: this.origin } : {}) }]);
+				if (approval.signal.aborted || response.destroyed) {
+					await this.save(this.devices.filter((device) => device.deviceId !== deviceId));
+					return;
+				}
+				// Custom Cloudflare domains cannot be detected from the hostname on the phone.
+				return { deviceId, token, hostName: hostname() || "PiDeck", ...(this.origin ? { transport: "poll" as const } : {}) };
+			});
+		} finally {
+			clearTimeout(timeout);
+			response.off("close", abort);
+			if (this.approval === approval) this.approval = undefined;
+		}
 	}
 
 	async authorize(request: IncomingMessage, response: ServerResponse, service: Service | null) {
 		const token = /^Bearer (pdm_[\w-]{43})$/.exec(request.headers.authorization ?? "")?.[1];
-		if (!token || !this.local(request, service)) return;
+		if (this.activating || !token || !this.local(request, service)) return;
 		return this.run(async () => {
+			// Activation may start while this authorization waits for the store queue.
+			if (this.activating) return;
 			const hash = digest(token);
-			const device = this.devices.find((row) => row.digest === hash);
+			const device = this.devices.find((row) => row.digest === hash && this.matches(row));
 			if (!device || response.destroyed) return;
 			const open = this.responses.get(device.deviceId) ?? new Set<ServerResponse>();
 			this.responses.set(device.deviceId, open);
@@ -151,11 +213,16 @@ export class MobilePairing {
 		return this.run(async () => {
 			await this.save(this.devices.filter((device) => device.deviceId !== deviceId));
 			for (const response of this.responses.get(deviceId) ?? []) if (response !== except) response.destroy();
+			this.polls.close(deviceId);
 			this.responses.delete(deviceId);
 		});
 	}
 
 	stop() {
+		this.activating = false;
+		this.polls.close();
+		this.approval?.abort();
+		if (this.temporary) this.devices = [];
 		this.invite = undefined;
 		for (const open of this.responses.values()) for (const response of open) response.destroy();
 		this.responses.clear();

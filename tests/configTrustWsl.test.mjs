@@ -50,6 +50,9 @@ function loadConfigManager() {
 				};
 			}
 			if (id === "../../shared/i18n/mainProcessCopy") return { mainProcessT: () => "" };
+			// 模型列表分页（ConfigManager.fetchProviderModels 的唯一出口）；trust 测试不拉模型列表，
+			// 真模块内部是无扩展名相对导入，落到底部兜底 require 会被 Node ESM 判 MODULE_NOT_FOUND。
+			if (id === "./providerModelPagination") return { fetchProviderModelListing: assert.fail };
 			if (id === "./parseProviderModels") return { parseProviderModelsResponse: () => [] };
 			if (id === "./providerMigration") {
 				return { isSafeProviderName: () => true };

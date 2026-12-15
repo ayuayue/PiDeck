@@ -69,7 +69,7 @@ export type WebApiRoutesPort = {
 	runtimeAgentIdForSession: (sessionId: string) => string | undefined;
 	runtimeTargetForSession: (sessionId: string) => SessionRuntimeTarget | undefined;
 	executeRestartWithProgress: (target: SessionRuntimeTarget, response: ServerResponse) => Promise<void>;
-	handleStream: (sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }) => void;
+	handleStream: (sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }) => void | ((errorText: string) => void);
 	writeStreamError: (response: ServerResponse, errorText: string) => void;
 };
 

@@ -16,7 +16,9 @@ test("compiled title-scroll animation keeps duration on the element", async () =
 		configFile: false,
 		logLevel: "silent",
 		plugins: [tailwindcss()],
-		server: { middlewareMode: true },
+		// 只做一次 transformRequest，不需要 HMR；默认 watcher 会 crawl 整个工作区，
+		// 撞上 .alma 下 Portable/Chromium 的锁文件（Cookies）即 EBUSY。
+		server: { middlewareMode: true, watch: null },
 	});
 
 	try {

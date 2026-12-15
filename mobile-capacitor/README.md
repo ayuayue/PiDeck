@@ -6,7 +6,16 @@ An isolated React + Capacitor host for PiDeck's existing WebChat UI. It delibera
 
 The Vite entry imports the existing `WebChatApp`, `web.css`, `styles.css`, i18n bootstrap, theme bootstrap, shared contracts, and component/library dependencies by aliasing the repository renderer source. No UI or REST/SSE business implementation is copied. The mobile Vite plugin binds the existing WebChat API, chat POST and SSE consumers to `createMobileService`; pairing selects the HTTPS origin at runtime, and authenticated requests use the Capacitor WebView's original fetch/ReadableStream implementation (CapacitorHttp's buffered fetch patch remains disabled).
 
-In the desktop app, open **Settings → Connect a phone** and turn on the switch. PiDeck checks Tailscale and creates a private HTTPS connection with an ephemeral eight-digit invitation QR. Scan it with PiDeck Mobile and confirm pairing; no address, port, code entry or browser/Web setting is needed. Turning the switch off stops the listener and expires any outstanding invitation, while retaining paired devices. Both devices must be online in the same Tailscale network. The QR code for browser access is separate and opens PiDeck Web; scanning it shows the localized web-access-code error. The mobile app follows the phone language (Simplified Chinese, Traditional Chinese or English). The paired origin is stored in OS secure storage and may be changed after revoking the current device. The local asset origins `http://localhost` (Android) and `capacitor://localhost` (iOS) are the only WebView origins allowed for device requests. The desktop must run the matching mobile CORS gate and authenticated loopback service behind HTTPS. The build does not contact the desktop.
+## Pairing
+
+1. Open **Settings → Connect a phone** on the computer and turn on the switch. The default starts a dedicated Cloudflare Quick Tunnel using the installed `cloudflared` executable. No Cloudflare account, phone VPN, port entry or Web settings are required. This creates a public HTTPS endpoint for the phone API. Cloudflare terminates TLS; this is **not end-to-end encryption**.
+   If Cloudflare limits tunnel creation (HTTP 429), wait before retrying. **Retry with local proxy** uses the saved loopback proxy only for this tunnel, without changing desktop or OS proxy settings. Normal startup uses the proxy resolved by the desktop for Cloudflare.
+2. Scan the one-use QR in PiDeck Mobile, review the address and tap **Pair device**. Check that the device and six-digit number on the computer match the phone before allowing access. Deny unexpected requests. The QR expires after two minutes; the approval window is at most one minute. A browser-access QR cannot pair a phone.
+3. Remove a phone to revoke access. Turning off the switch, quitting or losing the tunnel invalidates all Quick Tunnel credentials. Scan a fresh QR after restarting. If the old desktop is unreachable, retry or forget the connection locally and scan again. Forgetting alone cannot revoke credentials on a still-running desktop.
+
+**Advanced options → Tailscale** keeps a private address and remembers authorized devices across restarts. Both devices must be on the same tailnet. Native SSE is retained for private connections. Quick Tunnel uses authenticated, device-bound long polling for state, sessions and chat, reassembling frames in the WebView. No device token is put in a URL.
+
+The mobile app follows the phone language (Simplified Chinese, Traditional Chinese or English). The paired origin is stored in OS secure storage. The local asset origins `http://localhost` (Android) and `capacitor://localhost` (iOS) are the only WebView origins allowed for device requests. Use matching desktop and mobile builds. The build does not contact the desktop.
 
 ## Install and build
 
@@ -26,6 +35,8 @@ npm --prefix mobile-capacitor run build
 
 The Vite build output is `mobile-capacitor/dist/`, configured as Capacitor's `webDir`.
 
+The update manifest, release flow and security checks are documented in [UPDATES.md](./UPDATES.md).
+
 ## Native projects
 
 After building the web assets, sync the checked-in native projects on their respective platforms.
@@ -42,6 +53,16 @@ npm run cap:build:ios
 ```
 
 Android currently targets SDK 37 and uses Gradle 9.8.2. Set `JAVA_HOME` to a JDK 21 installation for the build. iOS builds require macOS and Xcode. Verify scanning, secure storage and long-lived streaming on hardware before release.
+
+## iOS compile check (GitHub Actions)
+
+`.github/workflows/mobile-ios-ci.yml` builds the iOS project for every pull request or push to `main`/`dev` that touches `mobile-capacitor/**`, and can also be started with **Run workflow**. It runs on the GitHub-hosted `macos-15` image with its default stable Xcode (the `macos-14` image was retired on 2026-11-02). It is read-only (`permissions: contents: read`), needs no secrets, and never signs, archives or publishes an app.
+
+The job uses Node 24 (required by `@capacitor/cli` 9), installs the repository and mobile dependencies, builds the mobile web assets, runs `npx cap sync ios` (which runs `pod install`), then builds the shared `App` scheme for `generic/platform=iOS Simulator` with `CODE_SIGNING_ALLOWED=NO`.
+
+The App target links Capacitor and its plugins through CocoaPods, so the build uses `App.xcworkspace`; building `App.xcodeproj` alone cannot resolve `Pods_App.framework`. `App.xcodeproj/xcshareddata/xcschemes/App.xcscheme` is committed so `xcodebuild -scheme App` works on a fresh checkout — Xcode only auto-creates user schemes when the project is opened in the IDE.
+
+A green run only proves that the Swift sources compile and link for the iOS Simulator. It does not cover a real device, camera/QR scanning, Keychain, or App Store signing.
 
 ## Native adapters
 

@@ -117,7 +117,11 @@ test("authenticated chat sends first bytes before trust, isolates status and sur
 	});
 	const { WebServiceManager } = loadTsCommonJs("src/main/web/WebServiceManager.ts");
 	const host = fixture();
-	const mobilePairing = new MobilePairing("memory", async () => "https://desktop.example");
+	const mobilePairing = new MobilePairing(
+		"memory",
+		async () => "https://desktop.example",
+		async () => true,
+	);
 	const manager = new WebServiceManager({ ...host.deps, mobilePairing });
 	manager.requiresAuth = true;
 	manager.current = { host: "127.0.0.1", port: 0, requiresAuth: true };

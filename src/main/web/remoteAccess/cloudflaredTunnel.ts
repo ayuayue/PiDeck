@@ -92,6 +92,8 @@ export function detectCloudflaredBinary(): string {
 	return "";
 }
 
+export class QuickTunnelRateLimitError extends Error {}
+
 /**
  * 单个 quick tunnel 子进程的封装：启动 → 等待域名（超时报错）→ 存活监控 → 停止。
  * 退出/错误通过 onEnded 回调上抛给 RemoteAccessManager 统一改状态。
@@ -163,8 +165,14 @@ export class CloudflaredTunnelProcess {
 			child.stdout.on("data", onChunk);
 			child.stderr.on("data", onChunk);
 			child.on("error", (error) => finish(new Error(`cloudflared 进程错误: ${error.message}`)));
-			child.on("exit", (code, signal) => {
+			// close 在 stdout/stderr 排空后触发，避免漏掉退出前最后一条限流消息。
+			child.on("close", (code, signal) => {
 				if (settled) return;
+				if (/quick tunnel provisioning failed with status 429\b/i.test(buffer)) {
+					this.deps.logger.warn("web-remote", "Cloudflare Quick Tunnel provisioning rate limited (HTTP 429)");
+					finish(new QuickTunnelRateLimitError("Cloudflare Quick Tunnel HTTP 429"));
+					return;
+				}
 				finish(new Error(`cloudflared 意外退出（code=${code} signal=${signal}），请检查网络或重新安装后重试`));
 			});
 			const timer = setTimeout(() => {
