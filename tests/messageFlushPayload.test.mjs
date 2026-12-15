@@ -34,6 +34,20 @@ const { buildMessageFlushPayload } = loadAgentUtils();
 
 const msg = (id) => ({ id, role: "assistant", text: `text-${id}` });
 
+test("#726: keep small images, user attachments and tool images that cannot be reloaded", () => {
+	const image = { type: "image", mimeType: "image/png", data: "A".repeat(1024 * 1024) };
+	const saved = { ...msg("saved"), role: "tool", meta: { entryId: "saved" }, images: [image] };
+	const live = { ...msg("live"), role: "tool", meta: { status: "done" }, images: [image] };
+	const user = { ...msg("user"), role: "user", meta: { entryId: "user" }, images: [image] };
+	const tools = [saved, { ...saved, id: "second", meta: { entryId: "second" }, images: [image, image] }];
+	assert.equal(buildMessageFlushPayload("agent-1", [saved], undefined, 0, "1:2").messages[0].images, saved.images);
+	assert.equal(buildMessageFlushPayload("agent-1", tools, undefined).messages[1].images, tools[1].images);
+	const payload = buildMessageFlushPayload("agent-1", [user, ...tools, live], 0, 0, "1:2");
+	assert.equal(payload.messages[0].images, user.images);
+	assert.equal(payload.messages[2].meta.deferredImageCount, 2);
+	assert.equal(payload.messages[3].images, live.images);
+});
+
 test("dirtyFrom marks a valid tail: sends only the tail slice with upsert coordinates", () => {
 	const all = [msg("a"), msg("b"), msg("c"), msg("d")];
 	const payload = buildMessageFlushPayload("agent-1", all, 2);

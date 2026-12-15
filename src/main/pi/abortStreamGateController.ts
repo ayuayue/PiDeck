@@ -95,11 +95,12 @@ export class AbortStreamGateController {
 	}
 
 	/** abort 后的 agent_settled：结束 waiting，必要时解封 pending start。 */
-	noteAbortSettled(agentId: string): void {
+	noteAbortSettled(agentId: string): boolean {
 		this.clearSettledFallback(agentId);
 		this.clearEscalation(agentId);
-		const next = noteAbortSettled(this.getGate(agentId));
-		this.gates.set(agentId, next);
+		const gate = this.getGate(agentId);
+		this.gates.set(agentId, noteAbortSettled(gate));
+		return gate.pendingOpenAfterSettled;
 	}
 
 	/** 当前 generation 是否已封印，封印期间所有流式事件应丢弃。 */
