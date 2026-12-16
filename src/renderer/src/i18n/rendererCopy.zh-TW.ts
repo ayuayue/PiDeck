@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: d58222cc955f475bc1e89b25e597b570b65824dd29e58686958c00706056891f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: f0acdc7baf06967887b7eb8f334cc59232bd4c1cf39e4ebcf0ceb236da26b923（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -7073,6 +7073,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"web.historyLoadFailed": "會話歷史載入失敗",
 	"web.historyLoadRetry": "重新載入",
 	"web.emptySelection": "直接輸入訊息即可自動新建會話開始對話；或從左側選擇專案、現有會話。",
+	"web.draftProject": "新會話將建到",
+	"web.draftProjectPick": "選擇專案",
 	"web.sendNoProject": "當前沒有可用專案，請先在左側新增一個專案目錄。",
 	"web.backendSheetTitle": "選擇會話後端",
 	"web.backendPiDesc": "Pi 編碼助手會話（預設）",

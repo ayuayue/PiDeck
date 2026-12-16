@@ -55,6 +55,7 @@ import type { MobileManagement } from "../mobile/mobileManagement";
 import { MobileDeliveryBanner, useMobileDelivery } from "../mobile/MobileDeliveryBanner";
 import { WebAgentBar } from "./WebAgentBar";
 import { useWebAgents } from "./useWebAgents";
+import { WebDraftProjectPicker } from "./WebDraftProjectPicker";
 import { resolveTargetProjectId } from "./webProjectLabel";
 import { useWebSlashItems } from "./useWebSlashItems";
 import { classifyComposerSlashCommand } from "../utils/composerSlashCommand";
@@ -73,6 +74,7 @@ import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage
 export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccessory }: { management?: MobileManagement; onChangeDesktop?: () => void; revoking?: boolean; mobileAccessory?: ReactNode } = {}) {
 	const [state, setState] = useState<WebState>({ projects: [], sessions: [], runtimes: [] });
 	const [activeSessionId, setActiveSessionId] = useState<string>("");
+	const [draftProjectId, setDraftProjectId] = useState("");
 	const [creatingProjectId, setCreatingProjectId] = useState<string>("");
 	const [connected, setConnected] = useState(false);
 	const [loadingMore, setLoadingMore] = useState(false);
@@ -649,7 +651,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const runComposerSlashCommand = (command: NonNullable<ReturnType<typeof classifyComposerSlashCommand>>, raw: string): boolean => {
 		if (command.kind === "text") return false;
 		if (command.kind === "new") {
-			const project = activeSession?.projectId ?? homeProject?.id;
+			const project = activeSession?.projectId ?? resolveTargetProjectId(state.projects, draftProjectId);
 			if (!project) {
 				setCommandError(t("web.sendNoProject"));
 				return true;
@@ -816,10 +818,10 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		}
 	};
 
-	// 首页直发流程：优先内置 chat 项目（未配置项目时的兜底），否则取第一个项目；
-	// 创建期间复用 creatingProjectId 短暂禁用输入，防止重复提交。
+	// 首页直发：用新建页选中的项目；没选过时退回内置 chat 项目。会话建好后不能再改项目。
 	const sendFromHome = async (text: string, images: string[], agentMessage?: string) => {
-		const project = homeProject;
+		const projectId = resolveTargetProjectId(state.projects, draftProjectId);
+		const project = state.projects.find((item) => item.id === projectId);
 		if (!project) {
 			setCommandError(t("web.sendNoProject"));
 			return;
@@ -1086,15 +1088,14 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 
 	const agentDirectory = useWebAgents();
 	const activeBoundAgent = activeSessionId ? agentDirectory.agents.find((agent) => agent.id === (state.sessionAgentBindings ?? {})[activeSessionId]) : undefined;
-	// 首页（无会话）时 `/` 菜单与「智能体」按「将要建进哪个项目」取资源：与 sendFromHome 同一选择规则。
-	const homeProject = state.projects.find((project) => project.kind === "chat") ?? state.projects[0];
-	// 「智能体」面板的目标项目默认值：当前会话所在项目（没会话时同上）。
-	const agentDefaultProjectId = resolveTargetProjectId(state.projects, activeSession?.projectId ?? homeProject?.id);
+	// 首页（无会话）时 `/` 菜单与「智能体」按新建页选中的项目取资源，与 sendFromHome 同一规则。
+	const draftProject = state.projects.find((project) => project.id === resolveTargetProjectId(state.projects, activeSession?.projectId ?? draftProjectId));
+	const agentDefaultProjectId = draftProject?.id;
 	const slashItems = useWebSlashItems({
 		sessionId: activeSessionId || undefined,
 		agentId: activeRuntime?.agentId,
 		runtimeGeneration: activeRuntime?.runtimeGeneration,
-		projectId: activeSession?.projectId ?? homeProject?.id,
+		projectId: draftProject?.id,
 		backend: activeSession?.backend ?? pendingBackend ?? "pi",
 	});
 
@@ -1584,6 +1585,16 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				}}
 				onSessionAction={(action, sessionId) => void runSessionAction(action, sessionId)}
 				onCreateSession={(projectId) => void handleCreateSession(projectId)}
+				onOpenDraft={
+					mobileViewport
+						? () => {
+								const current = state.sessions.find((session) => session.id === activeSessionId)?.projectId;
+								if (current) setDraftProjectId(current);
+								setActiveSessionId("");
+								setMobileSidebarOpen(false);
+							}
+						: undefined
+				}
 				onCreateProject={handleCreateProject}
 				onDeleteProject={handleDeleteProject}
 				mobileAccessory={mobileAccessory}
@@ -1708,6 +1719,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 						) : null}
 					</div>
 				) : null}
+				{mobileViewport && !activeSessionId ? <WebDraftProjectPicker projects={state.projects} projectId={resolveTargetProjectId(state.projects, draftProjectId)} onSelect={setDraftProjectId} /> : null}
 				<WebComposer
 					slashItems={slashItems}
 					hasSession={Boolean(activeSessionId)}

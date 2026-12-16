@@ -7095,6 +7095,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"web.historyLoadFailed": "Could not load conversation history",
 	"web.historyLoadRetry": "Retry",
 	"web.emptySelection": "Type a message to start a new session automatically, or pick a project or an existing session from the sidebar.",
+	"web.draftProject": "New session in",
+	"web.draftProjectPick": "Choose project",
 	"web.sendNoProject": "No project available. Add a project directory from the sidebar first.",
 	"web.backendSheetTitle": "Choose session backend",
 	"web.backendPiDesc": "Pi coding agent session (default)",

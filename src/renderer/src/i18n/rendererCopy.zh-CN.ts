@@ -7066,6 +7066,8 @@ export const zhCN = {
 	"web.historyLoadFailed": "会话历史加载失败",
 	"web.historyLoadRetry": "重新加载",
 	"web.emptySelection": "直接输入消息即可自动新建会话开始对话；或从左侧选择项目、现有会话。",
+	"web.draftProject": "新会话将建到",
+	"web.draftProjectPick": "选择项目",
 	"web.sendNoProject": "当前没有可用项目，请先在左侧添加一个项目目录。",
 	"web.backendSheetTitle": "选择会话后端",
 	"web.backendPiDesc": "Pi 编码助手会话（默认）",

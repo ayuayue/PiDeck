@@ -230,6 +230,8 @@ export function WebSidebar(props: {
 	/** P1：会话行操作菜单（重命名/复制/导出/删除）。 */
 	onSessionAction?: (action: WebSessionRowAction, sessionId: string) => void;
 	onCreateSession: (projectId: string) => void;
+	/** 手机新建页：先回到无会话页选项目，不立刻建会话。桌面不传。 */
+	onOpenDraft?: () => void;
 	onCreateProject: (path: string) => Promise<WebProject>;
 	onDeleteProject: (projectId: string) => Promise<void>;
 	/** 原生壳（Capacitor）抽屉底部入口槽：由 WebChatApp 透传 mobileAccessory。 */
@@ -328,8 +330,8 @@ export function WebSidebar(props: {
 					</Button>
 				</div>
 				<div className="sidebar-body flex min-h-0 flex-1 flex-col gap-2 px-3 pt-2 pb-0">
-					{/* 高频动作独立于项目树：与首页直发同取内置 chat 项目，进入后直接聚焦输入；
-					    项目行右侧的 + 仍负责「在指定项目新建」。
+					{/* 高频动作独立于项目树：桌面直接建到内置 chat 项目；手机先回到新建页选项目。
+					    项目行右侧的 + 仍直接建到该项目。
 					    2026-11 走查：实心主色整块与下方搜索框各说一套（一个填充块 + 一个描边框），
 					    改成与桌面侧栏「新建会话 / 搜索」同一种扁平行动作行——同 36px 高、同 10px 圆角、
 					    同图标缩进，主次靠字重与图标色区分，不再用一大块品牌色压住列表。 */}
@@ -338,7 +340,7 @@ export function WebSidebar(props: {
 							type="button"
 							className="flex h-9 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left text-control font-medium text-foreground transition-colors hover:bg-muted/60 disabled:opacity-60"
 							disabled={Boolean(creatingProjectId)}
-							onClick={() => props.onCreateSession(newSessionProject.id)}
+							onClick={() => (props.onOpenDraft ? props.onOpenDraft() : props.onCreateSession(newSessionProject.id))}
 							title={t("app.newSession")}
 						>
 							{creatingProjectId === newSessionProject.id ? <span className="size-4 shrink-0 animate-pideck-spin rounded-full border-2 border-current border-t-transparent text-muted-foreground" aria-hidden="true" /> : <CirclePlus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
