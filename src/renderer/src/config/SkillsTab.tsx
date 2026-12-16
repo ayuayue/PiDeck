@@ -15,7 +15,7 @@ import { useConfigEditor } from "./useConfigEditorApi";
 import { Input } from "../components/ui-shadcn/input";
 import { Textarea } from "../components/ui-shadcn/textarea";
 import { CreateResourceCard, CreateResourceField } from "./ConfigShared";
-import { discoveryRowKey, isGlobalDiscoverySource, isProjectDiscoverySource, type ResourceScope } from "./resourceScopeModel";
+import { discoveryRowKey, isGlobalDiscoverySource, isProjectDiscoverySource, resourcePathKey, type ResourceScope } from "./resourceScopeModel";
 import { buildProjectOverrideKeyIndex, matchesProjectOverride } from "./projectOverrideKeys";
 import { useResourceTogglePending } from "../hooks/useResourceTogglePending";
 import { isGlobalSkillSourceId } from "../../../shared/resourceIdentity";
@@ -91,10 +91,14 @@ export function SkillsTab(props: {
 	const globalSkills = visibleSkills.filter((skill) => skill.sourceId === "pi-global" || skill.sourceId === "agents-global" || skill.sourceId === "pideck-global");
 	const disabledGlobalKeys = buildProjectOverrideKeyIndex(props.projectOverrides.disabledGlobalSkills);
 	const availableLocations = data.locations.filter((location) => (props.scope === "project" ? location.id === "project-pi" || location.id === "project-agents" : location.id === "pi-global" || location.id === "agents-global"));
-	// discovery 行去重：键是 sourceId + name。只按 name 去重会让包/设置提供的同名技能被本地行吞掉，
-	// 而本地行只代表自己的目录，并不代表包里的那一条（见 discoveryRowKey 注释）。
+	// discovery 行去重两个维度：
+	// 1) sourceId + name：只按 name 去重会让包/设置提供的同名技能被本地行吞掉，
+	//    而本地行只代表自己的目录，并不代表包里的那一条（见 discoveryRowKey 注释）。
+	// 2) 物理路径：项目根 .agents/skills 或 settings 显式指向已管理目录时，同一份 SKILL.md
+	//    会同时出现在本地行与只读发现行，按规范化路径折叠，只保留可编辑的本地行。
 	const localSkillKeys = new Set(visibleSkills.map((skill) => discoveryRowKey(skill.sourceId, skill.name)));
-	const uniqueDiscoverySkills = props.discoverySkills.filter((item) => !localSkillKeys.has(discoveryRowKey(item.sourceId, item.name)));
+	const localSkillPaths = new Set(visibleSkills.map((skill) => resourcePathKey(skill.path)));
+	const uniqueDiscoverySkills = props.discoverySkills.filter((item) => !localSkillKeys.has(discoveryRowKey(item.sourceId, item.name)) && !localSkillPaths.has(resourcePathKey(item.path)));
 	const projectDiscoverySkills = uniqueDiscoverySkills.filter((item) => isProjectDiscoverySource(item.sourceId));
 	const globalDiscoverySkills = uniqueDiscoverySkills.filter((item) => isGlobalDiscoverySource(item.sourceId));
 	// 全局页只渲染「全局拥有」的只读发现行（package-user/settings-user）；项目来源只在项目作用域出现。
@@ -307,7 +311,7 @@ function DiscoveredSkillRow(props: {
 						<Sparkles size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
 						<strong className="truncate text-control font-medium text-foreground">{item.name}</strong>
 						<Badge variant="outline" size="sm" title={t("config.resourceManagedHint")}>
-							{t("config.source.global")}
+							{t(isProjectDiscoverySource(item.sourceId) ? "config.source.project" : "config.source.global")}
 						</Badge>
 						<Badge variant={item.enabled ? "success" : "neutral"} size="sm">
 							{item.enabled ? t("common.enabled") : t("common.disabled")}

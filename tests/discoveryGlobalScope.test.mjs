@@ -64,6 +64,12 @@ test("discoveryRowKey 由 sourceId + name 组成：跨来源同名不折叠、�
 	assert.notEqual(scopeModel.discoveryRowKey("pi-global", "todo"), scopeModel.discoveryRowKey("package-user", "todo"));
 });
 
+test("resourcePathKey 归一分隔符与 Windows 盘符大小写，但保留 POSIX 大小写", () => {
+	assert.equal(scopeModel.resourcePathKey("F:\\Proj\\.agents\\skills\\Foo\\SKILL.md"), scopeModel.resourcePathKey("f:/proj/.agents/skills/foo/SKILL.md"));
+	assert.notEqual(scopeModel.resourcePathKey("/home/a/Foo/SKILL.md"), scopeModel.resourcePathKey("/home/a/foo/SKILL.md"));
+	assert.equal(scopeModel.resourcePathKey("  /home/a/skill/SKILL.md  "), "/home/a/skill/SKILL.md");
+});
+
 test("SkillsTab 在全局作用域渲染全局拥有的 discovery 行，项目来源仍只在项目作用域", () => {
 	const skills = read("src/renderer/src/config/SkillsTab.tsx");
 	// 判定收口在 resourceScopeModel 的纯函数里，组件不得再自带一份 sourceId 字面量副本

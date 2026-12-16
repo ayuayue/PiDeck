@@ -15,7 +15,7 @@ import { Input } from "../components/ui-shadcn/input";
 import { Textarea } from "../components/ui-shadcn/textarea";
 import { CreateResourceCard, CreateResourceField } from "./ConfigShared";
 import { isGlobalSkillSourceId } from "../../../shared/resourceIdentity";
-import { discoveryRowKey, isGlobalDiscoverySource, isProjectDiscoverySource, type ResourceScope } from "./resourceScopeModel";
+import { discoveryRowKey, isGlobalDiscoverySource, isProjectDiscoverySource, resourcePathKey, type ResourceScope } from "./resourceScopeModel";
 import { buildProjectOverrideKeyIndex, matchesProjectOverride } from "./projectOverrideKeys";
 import { useResourceTogglePending } from "../hooks/useResourceTogglePending";
 
@@ -44,7 +44,7 @@ function DiscoveredPromptRow(props: {
 						<FileText size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
 						<strong className="min-w-0 flex-1 break-words whitespace-normal">/{item.name}</strong>
 						<Badge variant="outline" size="sm" title={t("config.resourceManagedHint")}>
-							{t("config.source.global")}
+							{t(isProjectDiscoverySource(item.sourceId) ? "config.source.project" : "config.source.global")}
 						</Badge>
 						<Badge variant={item.enabled ? "success" : "neutral"} size="sm">
 							{item.enabled ? t("common.enabled") : t("common.disabled")}
@@ -136,10 +136,13 @@ export function PromptsTab(props: {
 	const projectTemplates = visibleTemplates.filter((template) => template.scope === "project");
 	const globalTemplates = visibleTemplates.filter((template) => template.scope !== "project");
 	const disabledGlobalKeys = buildProjectOverrideKeyIndex(props.projectOverrides.disabledGlobalPrompts);
-	// discovery 行去重：键是 来源 + name（本地模板的来源维度是 scope）。只按 name 去重会让包/设置里
-	// 的同名模板被本地行吞掉——本地行只代表 PromptManager 自己的目录，并不代表包里的那一条。
+	// discovery 行去重两个维度：
+	// 1) 来源 + name（本地模板的来源维度是 scope）：只按 name 去重会让包/设置里的同名模板被本地行吞掉
+	//    ——本地行只代表 PromptManager 自己的目录，并不代表包里的那一条。
+	// 2) 物理路径：settings 显式指向已管理模板目录时，同一份 .md 会同时出现在本地行与发现行，折叠掉重复。
 	const localPromptKeys = new Set(visibleTemplates.map((template) => discoveryRowKey(template.scope, template.name)));
-	const uniqueDiscoveryPrompts = props.discoveryPrompts.filter((item) => !localPromptKeys.has(discoveryRowKey(item.sourceId, item.name)));
+	const localPromptPaths = new Set(visibleTemplates.map((template) => resourcePathKey(template.path)));
+	const uniqueDiscoveryPrompts = props.discoveryPrompts.filter((item) => !localPromptKeys.has(discoveryRowKey(item.sourceId, item.name)) && !localPromptPaths.has(resourcePathKey(item.path)));
 	const projectDiscoveryPrompts = uniqueDiscoveryPrompts.filter((item) => isProjectDiscoverySource(item.sourceId));
 	const globalDiscoveryPrompts = uniqueDiscoveryPrompts.filter((item) => isGlobalDiscoverySource(item.sourceId));
 	// 全局页只渲染「全局拥有」的只读发现行（package-user/settings-user）；项目来源只在项目作用域出现。

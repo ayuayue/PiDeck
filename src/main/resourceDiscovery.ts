@@ -5,6 +5,7 @@ import { readSettingsObject, readStringArray, resolveFromBase, splitResourceEntr
 import { projectResourceEnabled } from "./config/piResourceRules";
 import { resolvePiAgentDirForHome } from "./config/localPiAgentDir";
 import { resolveConfiguredPackageResources } from "./packageResourceResolver";
+import { collectAncestorAgentSkillFiles } from "./ancestorAgentSkills";
 
 /**
  * 运行时可发现资源（packages、settings 显式路径、祖先 .agents/skills、显式扩展路径）的
@@ -154,8 +155,12 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	}
 
 	// Ancestor .agents/skills directories (project scope only).
+	// 项目根自己的 .agents/skills 已由 ProjectResourceManager 的 project-agents 本地目录列出，
+	// 用户全局 ~/.agents/skills 已由全局 agents-global 目录列出；发现行只补它们之外的祖先目录，
+	// 否则同一份 SKILL.md 会以「本地行 + 只读发现行」出现两次。
 	if (includeProjectResources) {
-		for (const item of collectAncestorAgentSkillFiles(cwd)) {
+		const locallyManagedAgentsDirs = [join(cwd, ".agents", "skills"), join(home, ".agents", "skills")];
+		for (const item of collectAncestorAgentSkillFiles(cwd, locallyManagedAgentsDirs, (dir) => collectSkillDirFiles(dir, "agents"))) {
 			const name = readSkillName(item);
 			add({
 				id: `ancestor-agents:${name}`,
@@ -601,22 +606,6 @@ function resolveExtensionEntryPoints(dir: string): string[] {
 		if (existsSync(path)) return [path];
 	}
 	return [];
-}
-
-function collectAncestorAgentSkillFiles(startDir: string): string[] {
-	const dirs: string[] = [];
-	let dir = resolve(startDir);
-	while (true) {
-		dirs.push(join(dir, ".agents", "skills"));
-		const parent = dirname(dir);
-		if (parent === dir) break;
-		dir = parent;
-	}
-	const files: string[] = [];
-	for (const skillDir of dirs) {
-		files.push(...collectSkillDirFiles(skillDir, "agents"));
-	}
-	return files;
 }
 
 function isFile(path: string): boolean {
