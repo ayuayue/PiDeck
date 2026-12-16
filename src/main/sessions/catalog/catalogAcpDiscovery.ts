@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
+import type { AcpImportSessionInput, AcpImportSessionsResult } from "../../../shared/types/acp";
 import type { CreateAgentInput } from "../../../shared/types/agent";
 import type { DiscoveredAcpSession } from "../../acp/AcpSessionDiscovery";
 import type { SessionCatalogEntry } from "../SessionCatalog";
+import { acpDismissalKey } from "./catalogFileStore";
 import { catalogDisplayTitle, isPlaceholderCatalogTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
 
 export function acpAgentCreateFields(entry: SessionCatalogEntry): Partial<CreateAgentInput> {
@@ -15,8 +17,8 @@ export function acpAgentCreateFields(entry: SessionCatalogEntry): Partial<Create
 	};
 }
 
-function identity(namespace: string, sessionId: string): string {
-	return JSON.stringify([namespace, sessionId]);
+export function acpSessionIdentityKey(namespace: string, sessionId: string): string {
+	return acpDismissalKey(namespace, sessionId);
 }
 
 /** Native identity is independent of the imported Pi file identity and its originKey. */
@@ -40,7 +42,7 @@ function indexNativeSessions(entries: SessionCatalogEntry[], namespaces: Readonl
 		if (entry.backend !== "acp" || entry.environment !== "native" || entry.locator?.kind === "ssh" || !entry.acpSessionId) continue;
 		const namespace = entry.acpOrigin?.namespace ?? namespaces.get(entry.acpToolId ?? entry.agentPreset ?? "");
 		if (!namespace) continue;
-		const key = identity(namespace, entry.acpSessionId);
+		const key = acpSessionIdentityKey(namespace, entry.acpSessionId);
 		const current = known.get(key);
 		if (!current) {
 			known.set(key, entry);
@@ -58,18 +60,19 @@ export function distinctAcpSessions(entries: SessionCatalogEntry[], namespaces: 
 	return duplicates.size ? entries.filter((entry) => !duplicates.has(entry)) : entries;
 }
 
-export function mergeAcpSessions(entries: SessionCatalogEntry[], projectId: string, sessions: readonly DiscoveredAcpSession[], namespaces: ReadonlyMap<string, string>, isLive: (id: string) => boolean): boolean {
+export function mergeAcpSessions(entries: SessionCatalogEntry[], projectId: string, sessions: readonly DiscoveredAcpSession[], namespaces: ReadonlyMap<string, string>, isLive: (id: string) => boolean, dismissed?: ReadonlySet<string>): boolean {
 	const { known } = indexNativeSessions(entries, namespaces, isLive);
 	let changed = false;
 	const seen = new Set<string>();
 	for (const session of sessions) {
-		const key = identity(session.namespace, session.sessionId);
+		const key = acpSessionIdentityKey(session.namespace, session.sessionId);
 		if (seen.has(key)) continue;
 		seen.add(key);
 		const entry = known.get(key);
 		const origin = { namespace: session.namespace, cwd: session.cwd };
 		const title = catalogDisplayTitle(session.title);
 		if (!entry) {
+			if (dismissed?.has(key)) continue;
 			entries.push({
 				id: randomUUID(),
 				projectId,
@@ -111,4 +114,63 @@ export function mergeAcpSessions(entries: SessionCatalogEntry[], projectId: stri
 		}
 	}
 	return changed;
+}
+
+/** 显式接入外部 CLI 原生会话：清墓碑、幂等去重、把未认领 discovered 晋升为 imported，否则新建 imported 记录。 */
+export function importAcpSessionsIntoCatalog(entries: SessionCatalogEntry[], projectId: string, sessions: readonly AcpImportSessionInput[], namespaces: ReadonlyMap<string, string>, isLive: (id: string) => boolean, dismissed: Set<string>): AcpImportSessionsResult & { changed: boolean } {
+	const { known } = indexNativeSessions(entries, namespaces, isLive);
+	let imported = 0;
+	let skipped = 0;
+	let changed = false;
+	const sessionIds: string[] = [];
+	const seen = new Set<string>();
+	for (const session of sessions) {
+		const key = acpSessionIdentityKey(session.namespace, session.sessionId);
+		if (seen.has(key)) continue;
+		seen.add(key);
+		if (dismissed.delete(key)) changed = true;
+		const existing = known.get(key);
+		const origin = { namespace: session.namespace, cwd: session.cwd };
+		const title = catalogDisplayTitle(session.title);
+		if (existing) {
+			if (existing.acpProvenance === "discovered") {
+				existing.acpProvenance = "imported";
+				existing.acpOrigin ??= origin;
+				existing.acpToolId ??= session.toolId;
+				if (title && !isPlaceholderCatalogTitle(title) && resolveTitleOrigin(existing) === "fallback") existing.title = title;
+				if (session.updatedAt !== undefined && session.updatedAt > existing.updatedAt) existing.updatedAt = session.updatedAt;
+				imported += 1;
+				changed = true;
+			} else {
+				skipped += 1;
+			}
+			sessionIds.push(existing.id);
+			continue;
+		}
+		const now = Date.now();
+		const created: SessionCatalogEntry = {
+			id: randomUUID(),
+			projectId,
+			source: "pi",
+			environment: "native",
+			backend: "acp",
+			status: "active",
+			title: title || "Untitled",
+			titleLocked: true,
+			titleOrigin: "fallback",
+			acpSessionId: session.sessionId,
+			acpProvenance: "imported",
+			acpToolId: session.toolId,
+			agentPreset: session.toolId,
+			acpOrigin: origin,
+			createdAt: session.createdAt ?? session.updatedAt ?? now,
+			updatedAt: session.updatedAt ?? session.createdAt ?? now,
+		};
+		entries.push(created);
+		known.set(key, created);
+		sessionIds.push(created.id);
+		imported += 1;
+		changed = true;
+	}
+	return { imported, skipped, sessionIds, changed };
 }

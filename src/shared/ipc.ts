@@ -1459,6 +1459,8 @@ export const ipcChannels = {
 	acpSessionConfigChanged: "acp:session-config-changed",
 	/** 查询已登记 ACP 工具的账户配额用量（只读；目前支持 Antigravity `agy usage --json`）。 */
 	acpToolUsage: "acp:tool-usage",
+	acpSessionsScan: "acp:sessions-scan",
+	acpSessionsImport: "acp:sessions-import",
 } as const;
 
 /**

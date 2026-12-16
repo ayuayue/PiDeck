@@ -37,12 +37,15 @@ export function createAcpCatalogRefresh(deps: AcpCatalogRefreshDeps): (projectId
 		const project = deps.projectStore.get(projectId);
 		if (!project || !isLocalProject(project) || project.environment === "wsl") return undefined;
 		const settings = deps.settingsStore.get();
+		// 默认关闭外部发现展示时不再后台拉起外部 CLI 扫描，避免空耗子进程与撑大 catalog；
+		// 需要接入外部 CLI 会话时走按需导入弹窗。
+		if (settings.acpShowDiscoveredSessions !== true) return undefined;
 		return settings.acpEnabled === true && settings.acpTools?.some((tool) => tool.enabled) ? project : undefined;
 	};
 	const signatureFor = (project: { path: string }) => {
 		const settings = deps.settingsStore.get();
 		const enabledTools = (settings.acpTools ?? []).filter((tool) => tool.enabled).map(({ id, command, args, protocol, env }) => ({ id, command, args, protocol, env }));
-		return JSON.stringify({ path: project.path, acpEnabled: settings.acpEnabled === true, enabledTools });
+		return JSON.stringify({ path: project.path, acpEnabled: settings.acpEnabled === true, acpShowDiscoveredSessions: settings.acpShowDiscoveredSessions === true, enabledTools });
 	};
 	const schedule = (projectId: string): void => {
 		const project = discoveryProject(projectId);
