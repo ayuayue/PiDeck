@@ -99,8 +99,8 @@ export function ApprovalCard(props: {
 						<ChevronDown className={cn("size-3.5 shrink-0 transition-transform duration-base", !props.open && "-rotate-90")} aria-hidden="true" />
 					</Button>
 				</CollapsibleTrigger>
-				<CircleHelp className="mt-1.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-				<div className="min-w-0 flex-1 py-0.5">
+				<CircleHelp className="mt-1 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+				<div className="min-w-0 flex-1 py-1">
 					<PromptTooltip text={props.title}>
 						<div tabIndex={0} className="whitespace-pre-wrap [overflow-wrap:anywhere] text-caption font-semibold leading-relaxed text-foreground select-text">
 							{props.title}
@@ -116,9 +116,9 @@ export function ApprovalCard(props: {
 						</PromptTooltip>
 					) : null}
 				</div>
-				<div className="flex shrink-0 items-start gap-0.5">
+				<div className="flex shrink-0 items-start gap-1">
 					{props.status ? (
-						<span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1.5 py-px text-micro font-medium text-primary">
+						<span className="mt-1 inline-flex shrink-0 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 px-1 py-px text-micro font-medium text-primary">
 							{props.statusTone ? <StatusIndicator tone={props.statusTone} /> : null}
 							{props.status}
 						</span>

@@ -118,7 +118,7 @@ export function ModelsImportDiscoverStep(props: ModelsImportDiscoverStepProps) {
 											}}
 										/>
 										<span className="font-medium">{found.providerName}</span>
-										<span className="rounded-full border border-border-subtle px-1.5 py-px text-micro text-muted-foreground">{agentLabel(found.agent)}</span>
+										<span className="rounded-full border border-border-subtle px-1 py-px text-micro text-muted-foreground">{agentLabel(found.agent)}</span>
 										{found.apiKeyMasked ? <span className="font-mono text-xs text-text-tertiary">{found.apiKeyMasked}</span> : null}
 										{found.baseUrl ? <span className="min-w-0 flex-1 truncate text-xs text-text-tertiary">{found.baseUrl}</span> : null}
 										{props.data.providers[found.providerName] ? <span className="text-xs text-warning">{t("config.models.transfer.conflictWithLocal")}</span> : <span className="text-xs text-info">{t("config.models.transfer.newProvider")}</span>}

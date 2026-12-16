@@ -107,7 +107,7 @@ export function FileSearchResults(props: {
 
 	return (
 		<div className="file-search-results flex min-h-0 flex-1 flex-col overflow-hidden" onKeyDown={handleListKeyDown}>
-			<div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/40 px-2 focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring">
+			<div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/40 px-2 focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring">
 				<Search size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 				<input
 					ref={inputRef}
@@ -189,7 +189,7 @@ export function FileContentSection(props: { query: string; result: FileContentSe
 	if (hits.length === 0 && !props.isSearching) return null;
 	return (
 		<div className="file-search-content mt-1 border-t border-border/40 pt-1">
-			<div className="flex items-center gap-1.5 px-2 py-1 text-micro text-muted-foreground">
+			<div className="flex items-center gap-1 px-2 py-1 text-micro text-muted-foreground">
 				<FileText size={12} className="shrink-0" aria-hidden="true" />
 				<span className="uppercase tracking-wide">{t("drawer.fileSearchContentSection")}</span>
 				{props.isSearching && <span className="mini-loader animate-pideck-spin" aria-hidden="true" />}
@@ -210,7 +210,7 @@ function FileContentRow(props: { hit: FileContentSearchHit; onViewFile?: (path: 
 	return (
 		<button
 			type="button"
-			className="file-node-row flex w-full flex-col items-start gap-0.5 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-body font-normal text-foreground transition-[background-color] duration-base hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+			className="file-node-row flex w-full flex-col items-start gap-1 rounded-sm border-0 bg-transparent px-2 py-1 text-left text-body font-normal text-foreground transition-[background-color] duration-base hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
 			title={`${hit.relativePath}:${hit.line}`}
 			onClick={() => props.onViewFile?.(hit.path, undefined, hit.line)}
 			onDoubleClick={(event) => {
@@ -222,7 +222,7 @@ function FileContentRow(props: { hit: FileContentSearchHit; onViewFile?: (path: 
 				props.onFileContextMenu(node, event.clientX, event.clientY);
 			}}
 		>
-			<span className="flex w-full shrink-0 items-center gap-1.5">
+			<span className="flex w-full shrink-0 items-center gap-1">
 				<FileText size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 				<span className="truncate text-xs">{hit.relativePath}</span>
 				<span className="ml-auto shrink-0 text-micro tabular-nums text-muted-foreground">{hit.line}</span>

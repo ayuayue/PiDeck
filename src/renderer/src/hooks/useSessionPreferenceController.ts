@@ -13,6 +13,7 @@ import { t } from "../i18n";
 import { SessionCommandFailure, requireSessionCommand, sessionCommandFailureToast, toSessionRuntimeTarget } from "../utils/sessionCommands";
 import { resolveComposerLiveModel } from "../utils/modelPendingDisplay";
 import { clampThinkingLevelToAllowed } from "../utils/thinkingDisplay";
+import { nextOverrideAfterModelClear, nextOverrideAfterModelPick, nextOverrideAfterThinkingPick } from "../utils/pendingAgentLaunch";
 import { modelKey, pickCycleModel, pickCycleThinkingLevel, resolveFavoriteCycleCandidates, type CycleDirection } from "../utils/preferenceCycle";
 import { WELCOME_DSH_MODEL_KEY, WELCOME_MODEL_KEY, WELCOME_THINKING_KEY, readWelcomeThinkingPreference } from "../utils/chatSessionBootstrap";
 
@@ -274,20 +275,20 @@ export function useSessionPreferenceController(options: {
 		// 丢弃；pi 的 models.json 模型写进 DSH 偏好也会被 host catalog 拒绝。历史上 DSH 态
 		// 直接 return（不写任何存储），点选因此完全丢失——用户表现为「切到 DSH 后模型换不了」。
 		if (!record) {
-			try {
-				localStorage.setItem(isDshSession ? WELCOME_DSH_MODEL_KEY : WELCOME_MODEL_KEY, JSON.stringify(selectedModelPreference(model)));
-				// 换模型后旧档位可能不被支持：按新模型的 thinkingLevels 收敛，否则首次创建会话会把
-				// xhigh 带进 catalog，底栏显示与 pi 收敛后的实际档位不一致，点开选择器才跳变（#545）。
-				// 选择器打开时目录已加载，这里拿到的就是该模型的权威档位。
-				const welcomeThinking = readWelcomeThinkingPreference()?.thinkingLevel;
-				const clampedThinking = clampThinkingLevelToAllowed(welcomeThinking, model.thinkingLevels);
-				if (welcomeThinking && clampedThinking && clampedThinking !== welcomeThinking) localStorage.setItem(WELCOME_THINKING_KEY, clampedThinking);
-			} catch {
-				// localStorage 不可用时静默；创建会话回退到各后端自己的默认模型
+			if (state.pendingAgent && state.setPendingAgentLaunchOverride) {
+				state.setPendingAgentLaunchOverride(nextOverrideAfterModelPick({ agentId: state.pendingAgent.id, currentOverride: state.pendingAgentLaunchOverride, model: selectedModelPreference(model), currentThinkingLevel, allowedThinkingLevels: model.thinkingLevels }));
+			} else {
+				try {
+					localStorage.setItem(isDshSession ? WELCOME_DSH_MODEL_KEY : WELCOME_MODEL_KEY, JSON.stringify(selectedModelPreference(model)));
+					// 换模型后旧档位可能不被支持：按新模型的 thinkingLevels 收敛，否则首次创建会话会把 xhigh 带进 catalog（#545）。
+					const welcomeThinking = readWelcomeThinkingPreference()?.thinkingLevel;
+					const clampedThinking = clampThinkingLevelToAllowed(welcomeThinking, model.thinkingLevels);
+					if (welcomeThinking && clampedThinking && clampedThinking !== welcomeThinking) localStorage.setItem(WELCOME_THINKING_KEY, clampedThinking);
+				} catch {
+					// localStorage 不可用时静默；创建会话回退到各后端自己的默认模型
+				}
+				state.bumpWelcomePreference();
 			}
-			// 关掉选择器不会重挂载底栏；bump 一次让底栏重读刚写入的偏好，否则
-			// 「菜单点选成功、底栏仍显示默认模型」，首次发送前看起来一直没切换。
-			state.bumpWelcomePreference();
 			onApplied();
 			return;
 		}
@@ -342,6 +343,8 @@ export function useSessionPreferenceController(options: {
 				const updated = await desktopApi.sessions.updateRecord(sessionId, { model: null });
 				if (!isCurrent()) return;
 				state.upsertSession(updated);
+			} else if (state.pendingAgent && state.setPendingAgentLaunchOverride) {
+				state.setPendingAgentLaunchOverride(nextOverrideAfterModelClear({ agentId: state.pendingAgent.id, currentOverride: state.pendingAgentLaunchOverride }));
 			} else {
 				localStorage.removeItem(isDshSession ? WELCOME_DSH_MODEL_KEY : WELCOME_MODEL_KEY);
 			}
@@ -358,12 +361,16 @@ export function useSessionPreferenceController(options: {
 		// 引导页只有 renderer-only 虚拟会话，尚无 catalog record 可更新。先保存本次
 		// 显式选择，再 bump 版本戳让底栏重读 localStorage（开关弹层不会重挂载底栏）。
 		if (!record) {
-			try {
-				localStorage.setItem(WELCOME_THINKING_KEY, level);
-			} catch {
-				// localStorage 不可用时静默；首次创建会话会回退到配置默认档位。
+			if (state.pendingAgent && state.setPendingAgentLaunchOverride) {
+				state.setPendingAgentLaunchOverride(nextOverrideAfterThinkingPick({ agentId: state.pendingAgent.id, currentOverride: state.pendingAgentLaunchOverride, level }));
+			} else {
+				try {
+					localStorage.setItem(WELCOME_THINKING_KEY, level);
+				} catch {
+					// localStorage 不可用时静默；首次创建会话会回退到配置默认档位。
+				}
+				state.bumpWelcomePreference();
 			}
-			state.bumpWelcomePreference();
 			onApplied();
 			return;
 		}
@@ -383,15 +390,11 @@ export function useSessionPreferenceController(options: {
 					if (!isCurrent()) return;
 					// 与模型选择同一策略：仅当前绑定不可用时保存启动偏好。
 					if (!isUnavailableRuntimeFailure(error)) throw error;
-					const updated = await desktopApi.sessions.updateRecord(sessionId, {
-						thinkingLevel: level,
-					});
+					const updated = await desktopApi.sessions.updateRecord(sessionId, { thinkingLevel: level });
 					if (isCurrent()) state.upsertSession(updated);
 				}
 			} else {
-				const updated = await desktopApi.sessions.updateRecord(sessionId, {
-					thinkingLevel: level,
-				});
+				const updated = await desktopApi.sessions.updateRecord(sessionId, { thinkingLevel: level });
 				if (isCurrent()) state.upsertSession(updated);
 			}
 			if (isCurrent()) onApplied();
@@ -530,13 +533,7 @@ export function useSessionPreferenceController(options: {
 		// 先关确认框，避免 AlertDialog 关闭动画盖住 overlay。
 		setRestartTarget(null);
 		try {
-			const updated = await desktopApi.sessions.updateRecord(intent.handle.sessionId, {
-				model: {
-					provider: intent.provider,
-					modelId: intent.modelId,
-					modelName: intent.modelName,
-				},
-			});
+			const updated = await desktopApi.sessions.updateRecord(intent.handle.sessionId, { model: { provider: intent.provider, modelId: intent.modelId, modelName: intent.modelName } });
 			// 保存等待期间可能已切栏/换代，或有新确认意图；旧授权不能继续重启现在的进程。
 			if (!intent.isCurrent() || restartIntentRef.current !== intent) return;
 			state.upsertSession(updated);

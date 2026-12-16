@@ -591,7 +591,8 @@ test("image handling keeps GIFs lossless and rejects unsupported/oversized files
 	const source = readFileSync("src/renderer/src/utils/composerImages.ts", "utf8");
 	const helpers = loadImageHelpers();
 	assert.equal(JSON.stringify(helpers.dataUrlToImageContent("data:image/png;base64,abc", "image/jpeg")), JSON.stringify({ type: "image", data: "abc", mimeType: "image/png" }));
-	assert.match(source, /file\.type === "image\/gif"\) return fileToImageContent\(file\)/);
+	assert.match(source, /if \(file\.type === "image\/gif"\) return requireImageData\(await fileToImageContent\(file\)\)/);
+	assert.match(source, /file\.size <= 0/);
 	assert.match(source, /COMPOSER_IMAGE_MAX_BYTES/);
 });
 

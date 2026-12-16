@@ -43,7 +43,7 @@ import { showNotice } from "../../utils/notice";
 /** 项目行只做容器：hover 浅灰，永不挂选中底。
  * 选中态只给叶子会话（对标 dsh-web：.sessionRow.selected = hover 灰，项目行无 selected）。 */
 // 根项目行保留折叠层级，但收窄左右留白，给窄侧栏中的目录名多留出可用宽度。
-const treeRowClass = "group conversation relative flex min-h-8 w-full items-center gap-1.5 rounded-lg border border-transparent px-1 py-0 text-body text-foreground shadow-none transition-[background-color,border-color,box-shadow] duration-base hover:border-border-subtle hover:bg-bg-hover hover:text-foreground";
+const treeRowClass = "group conversation relative flex min-h-8 w-full items-center gap-1 rounded-lg border border-transparent px-1 py-0 text-body text-foreground shadow-none transition-[background-color,border-color,box-shadow] duration-base hover:border-border-subtle hover:bg-bg-hover hover:text-foreground";
 
 /** 项目行右侧操作按钮的虚化模式：absolute 浮层，不参与布局（不挤压项目名文字），
  * 默认隐藏（pointer-events 一并关闭防误触），行 hover / 行内聚焦时显现。
@@ -176,7 +176,7 @@ export function ProjectTree(props: {
 		);
 		const pendingAskCount = countProjectPendingAsks(project.id, props.controller, sessionRuntimeUiById);
 		return (
-			<SidebarRemovalRow key={project.id} itemId={project.id} className={cn("project-group mb-1.5", project.worktreeEnabled && "worktree-enabled")}>
+			<SidebarRemovalRow key={project.id} itemId={project.id} className={cn("project-group mb-3", project.worktreeEnabled && "worktree-enabled")}>
 				{/* data-project-row-id：揭示项目行时的定位锚点（SidebarContent.revealProjectRow：搜索选中 / 新建项目后定位）。 */}
 				<div
 					data-project-row-id={project.id}
@@ -317,7 +317,7 @@ export function ProjectTree(props: {
 					</div>
 				</div>
 				{!collapsed && (
-					<div className="relative ml-3 mt-1 mr-1 space-y-0.5 pl-2 pb-1 animate-pideck-tree-in">
+					<div className="relative ml-3 mt-1 mr-1 space-y-1 pl-2 pb-1 animate-pideck-tree-in">
 						{/* 展开内容不依赖当前选中项，项目切换只改变高亮，避免两棵会话树同时伸缩造成布局抖动。 */}
 						{project.worktreeEnabled ? (
 							<WorktreeTree
@@ -402,7 +402,7 @@ export function ProjectTree(props: {
 							</button>
 						)}
 					</span>
-					<div className="flex items-center gap-0.5">
+					<div className="flex items-center gap-1">
 						{/* 过滤历史记录：与工作区项目行 hover 按钮同款功能，聊天区标题栏常驻（用户反馈补齐） */}
 						<button
 							type="button"
@@ -463,7 +463,7 @@ export function ProjectTree(props: {
 					</div>
 				</div>
 				{!collapsed && (
-					<div className="relative ml-3 space-y-0.5 pl-2 animate-pideck-tree-in">
+					<div className="relative ml-3 space-y-1 pl-2 animate-pideck-tree-in">
 						<SessionTree
 							project={project}
 							sessions={sessions}
@@ -506,7 +506,7 @@ export function ProjectTree(props: {
 				<div className={cn(stickyHeader && "contents")}>
 					<div className={cn("flex items-center justify-between px-1 pb-1", stickyHeader && stickyGroupHeaderClass)}>
 						<span className="text-caption font-medium text-muted-foreground">{t("app.sidebarProjects")}</span>
-						<div className="flex items-center gap-0.5">
+						<div className="flex items-center gap-1">
 							{/* 添加项目是最常用入口，外露为显式「+」菜单：本地目录行为不变，另加远端（SSH）登记入口。 */}
 							<AddProjectMenu onAddLocal={() => void props.actions.projects.add()} />
 							{/* 全部折叠/展开：批量收起所有工作区项目，批量展开/折叠入口外露（与聊天折叠同策略） */}

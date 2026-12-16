@@ -365,15 +365,10 @@ export const DshConfigTab = forwardRef<
 		<div className="flex min-h-0 min-w-0 flex-1">
 			{/* 左侧竖排导航：常驻（loading/error 时不隐藏），与 Pi 管理 config-sidebar 同款密度 */}
 			{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-			<nav className="flex min-h-0 w-40 shrink-0 flex-col gap-2.5 overflow-y-auto border-r border-border bg-transparent p-2.5" aria-label={t("config.dsh.title")}>
-				<div className="grid gap-0.5">
+			<nav className="flex min-h-0 w-40 shrink-0 flex-col gap-2 overflow-y-auto border-r border-border bg-transparent p-2" aria-label={t("config.dsh.title")}>
+				<div className="grid gap-1">
 					{NAV_ITEMS.map((item) => (
-						<button
-							key={item.id}
-							type="button"
-							className={`config-nav-btn flex h-8 items-center justify-start gap-1.5 rounded-md px-2.5 text-control font-medium ${activeTab === item.id ? "bg-accent/50 text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`}
-							onClick={() => selectTab(item.id)}
-						>
+						<button key={item.id} type="button" className={`config-nav-btn flex h-8 items-center justify-start gap-1 rounded-md px-2 text-control font-medium ${activeTab === item.id ? "bg-accent/50 text-foreground" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"}`} onClick={() => selectTab(item.id)}>
 							<span className="config-nav-icon">{item.icon}</span>
 							{t(item.labelKey)}
 							{/* 未保存标记：与 Pi 管理侧栏黄点同款，提醒用户该分区有草稿 */}
@@ -393,14 +388,14 @@ export const DshConfigTab = forwardRef<
 					</div>
 				)}
 				{!loading && error && status?.manuallyStopped !== true && (
-					<div className="m-4 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5">
+					<div className="m-4 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2">
 						<p className="text-control font-medium text-danger">{t("config.dsh.bootFailedTitle")}</p>
 						<p className="mt-1 text-caption leading-relaxed text-danger/90">{t("config.dsh.bootFailedHint")}</p>
 						{/* 真实失败原因：优先 host boot 详情（getStatus().bootError），退回 IPC 错误原文；
 						    失败是确定性的（runtime 损坏/依赖缺失等），重试前先让用户看到原因。 */}
 						{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-						{(status?.bootError || error) && <pre className="mt-2 max-h-44 overflow-auto whitespace-pre-wrap rounded-sm border border-danger/20 bg-bg-panel/60 px-2.5 py-2 text-micro leading-relaxed text-danger/90">{status?.bootError || stripIpcErrorPrefix(error)}</pre>}
-						<div className="mt-2.5 flex gap-2">
+						{(status?.bootError || error) && <pre className="mt-2 max-h-44 overflow-auto whitespace-pre-wrap rounded-sm border border-danger/20 bg-bg-panel/60 px-2 py-2 text-micro leading-relaxed text-danger/90">{status?.bootError || stripIpcErrorPrefix(error)}</pre>}
+						<div className="mt-2 flex gap-2">
 							<Button type="button" variant="secondary" size="sm" className="h-7" onClick={() => void load()}>
 								{t("config.dsh.retry")}
 							</Button>
@@ -415,7 +410,7 @@ export const DshConfigTab = forwardRef<
 				{/* 手动停止态：describe 失败是预期（host 已被用户停掉），不报错；
 				    概览区的「已手动停止」徽标 + 「启动」按钮负责状态表达与恢复入口。 */}
 				{!loading && error && status?.manuallyStopped === true && (
-					<div className="m-4 rounded-sm border border-border-subtle bg-bg-panel px-3.5 py-2.5">
+					<div className="m-4 rounded-sm border border-border-subtle bg-bg-panel px-3 py-2">
 						<p className="text-control text-muted-foreground">{t("config.dsh.manuallyStoppedDesc")}</p>
 					</div>
 				)}
@@ -588,12 +583,12 @@ function PluginCard(props: {
 	const descriptionKey = dshPluginNamespaceDescriptionKey(props.ns.ns);
 	return (
 		<div className="rounded-xl border border-border-subtle bg-bg-panel transition-colors hover:border-border">
-			<button type="button" className="flex w-full items-center gap-3 px-4 py-3.5 text-left" onClick={() => setOpen((prev) => !prev)}>
+			<button type="button" className="flex w-full items-center gap-3 px-4 py-3 text-left" onClick={() => setOpen((prev) => !prev)}>
 				<span className="min-w-0 flex-1">
 					<span className="block truncate text-sm font-semibold text-foreground">{titleKey ? t(titleKey) : props.ns.ns}</span>
-					{descriptionKey && <span className="mt-0.5 block truncate text-caption text-muted-foreground">{t(descriptionKey)}</span>}
+					{descriptionKey && <span className="mt-1 block truncate text-caption text-muted-foreground">{t(descriptionKey)}</span>}
 				</span>
-				<span className="shrink-0 rounded-full border border-border-subtle px-2 py-0.5 text-micro text-muted-foreground">{props.ns.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
+				<span className="shrink-0 rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{props.ns.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
 				<ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform duration-fast ${open ? "rotate-180" : ""}`} aria-hidden="true" />
 			</button>
 			{/* 折叠体走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
@@ -712,7 +707,7 @@ function SecurityTab(props: { namespace?: DshNamespaceView; writable: boolean; o
 							))}
 						</SelectContent>
 					</Select>
-					<div className="grid gap-1.5">
+					<div className="grid gap-1">
 						{DSH_PERMISSION_PRESETS.map((preset) => (
 							<div key={preset.id} className="flex items-baseline gap-2 text-micro text-muted-foreground">
 								<span className="w-28 shrink-0 font-mono text-caption text-foreground/80">{t(preset.labelKey)}</span>
@@ -722,9 +717,9 @@ function SecurityTab(props: { namespace?: DshNamespaceView; writable: boolean; o
 					</div>
 				</div>
 			</section>
-			<section className="rounded-md border border-border-subtle bg-bg-panel px-3.5 py-2.5">
+			<section className="rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 				<div className="flex items-center justify-between gap-4">
-					<div className="grid gap-0.5">
+					<div className="grid gap-1">
 						<span className="text-caption font-semibold text-foreground">{t("config.dsh.approvals")}</span>
 						<p className="text-micro text-muted-foreground">{t("config.dsh.autoAllowApprovalHint")}</p>
 					</div>

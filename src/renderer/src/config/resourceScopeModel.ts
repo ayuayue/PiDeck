@@ -74,6 +74,16 @@ export function discoveryRowKey(sourceId: string | undefined, name: string): str
 }
 
 /**
+ * 物理路径去重键：同一份文件既被本地管理目录扫描到、又被运行时发现（例如 settings 显式指向
+ * 已管理目录）时，按规范化后的绝对路径折叠成一条。Windows 盘符/UNC 路径忽略大小写与分隔符，
+ * POSIX 路径保留大小写（避免把 Linux 上两个仅大小写不同的文件误合并）。
+ */
+export function resourcePathKey(path: string | undefined): string {
+	const normalized = (path ?? "").trim().replace(/\\/g, "/");
+	return /^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("//") ? normalized.toLowerCase() : normalized;
+}
+
+/**
  * package-project 发现行是否可操作（整包开关 + 卸载）：这类行的 source 就是包源（`npm:<name>` 等），
  * 后端 `setExtensionEnabled` 按 `isPackageSource` 分流到项目层 packages 条目（整包 `!`/`*` delta，
  * 与全局行同一回路）；卸载走 `pi remove <source> -l`。

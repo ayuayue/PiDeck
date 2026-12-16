@@ -291,7 +291,7 @@ export function SessionBranchTreePanel(props: { forkAtEntry: (entryId: string, f
 					<span key={level} className="pointer-events-none absolute top-0 bottom-0 w-px bg-border/60" style={{ left: level * 12 + 9 }} aria-hidden="true" />
 				))}
 				{clamped ? (
-					<span className="shrink-0 px-0.5 text-micro text-text-tertiary" title={t("session.branchTree.deeperLevels")}>
+					<span className="shrink-0 px-1 text-micro text-text-tertiary" title={t("session.branchTree.deeperLevels")}>
 						⋮
 					</span>
 				) : null}
@@ -325,7 +325,7 @@ export function SessionBranchTreePanel(props: { forkAtEntry: (entryId: string, f
 				{node.role === "user" ? (
 					<button
 						type="button"
-						className="shrink-0 rounded p-0.5 text-text-tertiary opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-30"
+						className="shrink-0 rounded p-1 text-text-tertiary opacity-0 transition-opacity hover:bg-accent hover:text-accent-foreground focus-visible:opacity-100 group-hover:opacity-100 disabled:opacity-30"
 						disabled={busy}
 						onClick={() => void onFork(node.id, node.preview)}
 						title={t("session.branchTree.forkHere")}
@@ -348,18 +348,18 @@ export function SessionBranchTreePanel(props: { forkAtEntry: (entryId: string, f
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex shrink-0 items-center gap-1.5 px-3 pb-1 pt-2 text-xs font-semibold text-foreground">
+			<div className="flex shrink-0 items-center gap-1 px-3 pb-1 pt-2 text-xs font-semibold text-foreground">
 				<ListTree size={13} strokeWidth={1.8} aria-hidden="true" />
 				{t("session.branchTree.title")}
-				<span className="ml-auto flex items-center gap-0.5 text-micro font-normal text-text-tertiary">
+				<span className="ml-auto flex items-center gap-1 text-micro font-normal text-text-tertiary">
 					{state.kind === "tree" ? <span className="mr-1">{t("session.branchTree.nodeCount", { count: nodeCount })}</span> : null}
-					<button type="button" className="rounded p-0.5 hover:bg-muted" onClick={expandAll} title={t("session.branchTree.expandAll")} aria-label={t("session.branchTree.expandAll")}>
+					<button type="button" className="rounded p-1 hover:bg-muted" onClick={expandAll} title={t("session.branchTree.expandAll")} aria-label={t("session.branchTree.expandAll")}>
 						<ChevronsUpDown size={12} strokeWidth={1.8} aria-hidden="true" />
 					</button>
-					<button type="button" className="rounded p-0.5 hover:bg-muted" onClick={collapseAll} title={t("session.branchTree.collapseAll")} aria-label={t("session.branchTree.collapseAll")}>
+					<button type="button" className="rounded p-1 hover:bg-muted" onClick={collapseAll} title={t("session.branchTree.collapseAll")} aria-label={t("session.branchTree.collapseAll")}>
 						<ChevronsDownUp size={12} strokeWidth={1.8} aria-hidden="true" />
 					</button>
-					<button type="button" className="rounded p-0.5 hover:bg-muted" onClick={() => setRefreshKey((key) => key + 1)} title={t("session.branchTree.refresh")} aria-label={t("session.branchTree.refresh")}>
+					<button type="button" className="rounded p-1 hover:bg-muted" onClick={() => setRefreshKey((key) => key + 1)} title={t("session.branchTree.refresh")} aria-label={t("session.branchTree.refresh")}>
 						<RefreshCw size={12} strokeWidth={1.8} aria-hidden="true" />
 					</button>
 				</span>
@@ -379,7 +379,7 @@ export function SessionBranchTreePanel(props: { forkAtEntry: (entryId: string, f
 						getKey={(item) => item.node.id}
 						scrollRef={listRef}
 						minRows={VIRTUAL_STACK_MIN_ROWS}
-						// 单行 = 图标 + 单行标签，py-0.5 上下各 2px，约 26px。
+						// 单行 = 图标 + 单行标签，py-1 上下各 2px，约 26px。
 						estimateHeight={26}
 						// treeitem 必须有 role="tree" 祖先，否则 AT 不按树处理（aria-level / aria-selected 失效）。
 						// min-w-full 与基线那层 div 一致：让 role="tree" 容器至少撑满滚动窗宽度，
@@ -390,7 +390,7 @@ export function SessionBranchTreePanel(props: { forkAtEntry: (entryId: string, f
 					/>
 				) : null}
 			</div>
-			<div className="shrink-0 border-t border-border px-3 py-1.5 text-micro leading-4 text-text-tertiary">{t("session.branchTree.hint")}</div>
+			<div className="shrink-0 border-t border-border px-3 py-1 text-micro leading-4 text-text-tertiary">{t("session.branchTree.hint")}</div>
 		</div>
 	);
 }

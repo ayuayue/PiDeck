@@ -5,7 +5,10 @@
  */
 import { ipcMain } from "electron";
 import { agentEventTags, ipcChannels } from "../../shared/ipc";
+import { isAcpEntryVisible } from "../../shared/acpSessionVisibility";
 import { linkAcpImportedCopies } from "../../shared/acpSessionIdentity";
+import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
+import { distinctAcpSessions } from "../sessions/catalog/catalogAcpDiscovery";
 import { isLocalProject } from "../../shared/projectLocation";
 import { resolveProjectWslIdentity } from "../wsl/WslProjectEnvironment";
 import type { SessionRecord, SessionSearchResult } from "../../shared/types";
@@ -179,9 +182,15 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 		}
 	});
 
-	ipcMain.handle(ipcChannels.sessionsCatalogList, async (_event, projectId: string, options?: { scan?: boolean }) => {
+	ipcMain.handle(ipcChannels.sessionsCatalogList, async (_event, projectId: string, options?: { scan?: boolean; discoveredCountOnly?: boolean }) => {
 		const project = projectStore.get(projectId);
 		if (!project) throw new Error(mainCopy("project.notFound"));
+		if (options?.discoveredCountOnly) {
+			const settings = settingsStore.get();
+			if (resolveProjectWslIdentity(project, settings) !== undefined) return 0;
+			const entries = sessionCatalog.listEntries().filter((entry) => entry.projectId === projectId);
+			return distinctAcpSessions(entries, acpSessionNamespaces(settings.acpTools ?? []), (id) => sessionRuntimeCoordinator.hasLiveRuntime(id)).filter((entry) => entry.backend === "acp" && entry.acpProvenance === "discovered").length;
+		}
 		// 已登记的目录元数据是本机 catalog，远端项目也必须能读取：导入后刷新依赖这条通道。
 		// 读取这些记录不等于扫描远端文件；远端分支必须在本地 scanner / WSL 转换前返回。
 		if (!isLocalProject(project)) {
@@ -191,6 +200,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 			const remoteCachedRecords = sessionCatalog
 				.listEntries()
 				.filter((entry) => entry.projectId === projectId)
+				.filter((entry) => isAcpEntryVisible(entry, settingsStore.get().acpShowDiscoveredSessions === true))
 				.map((entry) => recordFromEntry(entry));
 			// 远端项目只有目录缓存可读，没有本机扫描可调度。渲染层靠「catalog 已刷新」推送揭开 loading，
 			// 所以这里必须主动补一次推送，否则空缓存的远端项目会一直停在「正在加载历史会话…」直到看门狗兜底。
@@ -231,10 +241,13 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 
 		// 一次投影，避免逐条 getRecord 线性查找导致 O(n²)。本地死链仍需过滤，
 		// 但探测用有界异步 I/O，不再以逐条 existsSync 阻塞主进程。
+		const projectEntries = sessionCatalog.listEntries().filter((entry) => entry.projectId === projectId && !entry.supersededBy);
+		const isLive = (id: string) => sessionRuntimeCoordinator.hasLiveRuntime(id);
+		const entries = projectWsl === undefined ? distinctAcpSessions(projectEntries, acpSessionNamespaces(settings.acpTools ?? []), isLive) : projectEntries;
+		const showDiscoveredAcp = settings.acpShowDiscoveredSessions === true;
 		const cachedRecords = await filterLiveSessionRecords(
-			sessionCatalog
-				.listEntries()
-				.filter((entry) => entry.projectId === projectId && !entry.supersededBy)
+			entries
+				.filter((entry) => isAcpEntryVisible(entry, showDiscoveredAcp))
 				.map((entry) => recordFromEntry(entry))
 				.sort((left, right) => right.updatedAt - left.updatedAt)
 				.filter((record) => {
@@ -246,7 +259,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 					}
 					return true;
 				}),
-			(id) => sessionRuntimeCoordinator.hasLiveRuntime(id),
+			isLive,
 		);
 
 		// 纯读路径：事件回调/订阅刷新专用，不再触发扫描（防止推送-拉取循环触发）

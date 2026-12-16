@@ -22,7 +22,7 @@ function SideTaskChip(props: { sessionId: string; active: boolean; onSelect: (se
 				title={record.title}
 				aria-current={props.active ? "true" : undefined}
 				data-testid={`side-task-chip-${props.sessionId}`}
-				className={cn("max-w-40 gap-1.5 rounded-md pl-2 pr-6 text-xs", props.active && "active")}
+				className={cn("max-w-40 gap-1 rounded-md pl-2 pr-6 text-xs", props.active && "active")}
 				onClick={() => props.onSelect(props.sessionId)}
 			>
 				<PanelRight size={12} className="shrink-0 opacity-70" aria-hidden="true" />
@@ -64,7 +64,7 @@ export function SideTaskPanel(props: { controller: SideTaskController; paneServi
 
 	return (
 		<div className="drawer-content-frame flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="side-task-panel">
-			<div className="side-task-strip flex shrink-0 items-center gap-1 border-b border-border/40 px-2 py-1.5">
+			<div className="side-task-strip flex shrink-0 items-center gap-1 border-b border-border/40 px-2 py-1">
 				{/* 限高/横向滚动容器的子项必须 shrink-0，否则标题被压成横条（AGENTS.md CSS 硬性条款 6） */}
 				<div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-contain">
 					{ids.map((sessionId) => (

@@ -23,7 +23,7 @@ export function MessageSelectionTree(props: { items: RenderMessage[]; selectedId
 	// 哨兵走视口交叉观察（弹窗自身的滚动容器就在视口内），不依赖 scroll 事件。
 	const listWindow = useLazyListWindow(props.items, { pageSize: MESSAGE_TREE_PAGE_SIZE });
 	return (
-		<div className="flex flex-col gap-1.5">
+		<div className="flex flex-col gap-1">
 			{listWindow.visible.map((item) => {
 				if (item.kind === "message") {
 					const msg = item.message;
@@ -43,7 +43,7 @@ export function MessageSelectionTree(props: { items: RenderMessage[]; selectedId
 							<div
 								role="button"
 								tabIndex={0}
-								className="flex cursor-pointer select-none items-center gap-2.5 border-b border-border-subtle px-2.5 py-2 text-control transition-[background] duration-fast hover:bg-bg-hover focus-visible:bg-bg-hover focus-visible:outline-none"
+								className="flex cursor-pointer select-none items-center gap-2 border-b border-border-subtle px-2 py-2 text-control transition-[background] duration-fast hover:bg-bg-hover focus-visible:bg-bg-hover focus-visible:outline-none"
 								onClick={() => props.onToggleRun(item)}
 								onKeyDown={(event) => {
 									if (event.key === "Enter" || event.key === " ") {
@@ -56,19 +56,19 @@ export function MessageSelectionTree(props: { items: RenderMessage[]; selectedId
 								<Brain size={15} className="shrink-0 text-text-tertiary" aria-hidden="true" />
 								<span className="font-mono text-caption font-semibold tracking-[0.4px] text-text-secondary">Pi</span>
 								<span className="shrink-0 text-caption whitespace-nowrap text-text-tertiary">{formatTime(item.endedAt)}</span>
-								<span className="ml-auto shrink-0 rounded-full bg-bg-muted px-2 py-0.5 font-mono text-micro text-text-tertiary">{assistantSubs.length}</span>
+								<span className="ml-auto shrink-0 rounded-full bg-bg-muted px-2 py-1 font-mono text-micro text-text-tertiary">{assistantSubs.length}</span>
 							</div>
-							<div className="flex flex-col gap-0.5 bg-bg-panel p-1.5 pl-4">
+							<div className="flex flex-col gap-1 bg-bg-panel p-1 pl-4">
 								{assistantSubs.map((sub) => {
 									const id = sub.message.id;
 									return <MessageRow key={id} checked={props.selectedIds.has(id)} onToggle={() => props.onToggleMessage(id)} text={summarizeMessage(stripAnsi(sub.message.text))} icon={<FileText size={14} className="shrink-0 text-text-tertiary" aria-hidden="true" />} />;
 								})}
 								{/* 工具只读摘要行：不参与勾选，提示该轮包含哪些工具调用 */}
 								{toolSummaries.map((summary) => (
-									<div key={summary.name} className="flex cursor-default items-center gap-2.5 px-2.5 py-1 text-caption text-text-tertiary">
+									<div key={summary.name} className="flex cursor-default items-center gap-2 px-2 py-1 text-caption text-text-tertiary">
 										<Wrench size={12} className="shrink-0" aria-hidden="true" />
 										<span className="min-w-0 truncate font-mono">{summary.name}</span>
-										{summary.count > 1 ? <span className="shrink-0 rounded-full bg-bg-muted px-1.5 py-px font-mono text-micro">×{summary.count}</span> : null}
+										{summary.count > 1 ? <span className="shrink-0 rounded-full bg-bg-muted px-1 py-px font-mono text-micro">×{summary.count}</span> : null}
 									</div>
 								))}
 							</div>
@@ -86,7 +86,7 @@ export function MessageSelectionTree(props: { items: RenderMessage[]; selectedId
 /** 单条可勾选消息行（用户消息 / run 内 assistant 消息共用）。 */
 function MessageRow(props: { checked: boolean; onToggle: () => void; text: string; icon: React.ReactNode }) {
 	return (
-		<Label className="flex cursor-pointer items-center gap-2.5 rounded-md border border-transparent px-2.5 py-2 leading-relaxed font-normal text-control transition-[background,border-color] duration-fast hover:border-border-subtle hover:bg-bg-hover">
+		<Label className="flex cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 py-2 leading-relaxed font-normal text-control transition-[background,border-color] duration-fast hover:border-border-subtle hover:bg-bg-hover">
 			<Checkbox checked={props.checked} className="m-0 shrink-0" onCheckedChange={() => props.onToggle()} />
 			{props.icon}
 			<span className="min-w-0 flex-1 truncate text-text-primary">{props.text}</span>

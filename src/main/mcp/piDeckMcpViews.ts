@@ -80,6 +80,7 @@ export function buildPiDeckMcpAgentSummary(agent: AgentProfile): PiDeckMcpAgentS
 		builtin: agent.builtin === true,
 		model: agent.model ? { provider: agent.model.provider, modelId: agent.model.modelId } : null,
 		backend: agent.backend ?? null,
+		thinkingLevel: agent.thinkingLevel ?? null,
 		usageCount: agent.usageCount,
 		lastUsedAt: agent.lastUsedAt ?? null,
 		createdAt: agent.createdAt,

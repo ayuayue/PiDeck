@@ -58,7 +58,7 @@ export function RestoreDialog(props: {
 				{props.detail && (
 					<div className="flex flex-col gap-1 py-1">
 						{props.detail.files.map((file) => (
-							<label key={file.name} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-foreground/5">
+							<label key={file.name} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-foreground/5">
 								<Checkbox checked={selected.has(file.name)} onCheckedChange={() => toggle(file.name)} />
 								<span className="font-mono text-xs">{file.name}</span>
 							</label>
@@ -107,7 +107,7 @@ export function BackupDetailDialog(props: { detail: ConfigBackupDetail | null; o
 				</DialogHeader>
 				{detail && (
 					<>
-						<div className="flex flex-wrap gap-1.5 pb-2">
+						<div className="flex flex-wrap gap-1 pb-2">
 							{detail.files.map((entry) => (
 								<button
 									key={entry.name}

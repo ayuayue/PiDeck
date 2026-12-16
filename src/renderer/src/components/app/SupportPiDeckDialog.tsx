@@ -185,7 +185,7 @@ export function SupportPiDeckDialog(props: SupportPiDeckDialogProps) {
 						{hasPurchase && !loading && !error && <p className="text-micro text-muted-foreground/70">{t("support.qrExpiry")}</p>}
 						{paid && <p className="text-xs text-success">{t("support.paid")}</p>}
 						{polling && !paid && !loading && (
-							<p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+							<p className="flex items-center gap-1 text-xs text-muted-foreground">
 								<Loader2 className="size-3 animate-pideck-spin" aria-hidden="true" />
 								{t("support.waiting")}
 							</p>

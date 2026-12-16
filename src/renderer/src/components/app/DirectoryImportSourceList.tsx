@@ -44,9 +44,9 @@ export type DirectoryImportSourceListProps = {
 function DirectoryImportSourceRow(props: { source: DirectorySessionSourceDir; onPick: (dir: string) => void }) {
 	const { source } = props;
 	return (
-		<button type="button" className="group flex w-full items-start gap-3 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2.5 text-left transition-colors hover:border-primary/40 hover:bg-accent" onClick={() => props.onPick(source.dir)} title={source.dir}>
-			<FolderOpen size={15} className="mt-0.5 shrink-0 text-text-tertiary transition-colors group-hover:text-primary" aria-hidden="true" />
-			<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+		<button type="button" className="group flex w-full items-start gap-3 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2 text-left transition-colors hover:border-primary/40 hover:bg-accent" onClick={() => props.onPick(source.dir)} title={source.dir}>
+			<FolderOpen size={15} className="mt-1 shrink-0 text-text-tertiary transition-colors group-hover:text-primary" aria-hidden="true" />
+			<span className="flex min-w-0 flex-1 flex-col gap-1">
 				<span className="flex min-w-0 items-center gap-2">
 					<strong className="truncate text-control font-semibold text-text-primary">{source.projectPath ? compactPath(source.projectPath) : t("directoryImport.originUnknown")}</strong>
 					{!source.projectPathExists && <span className="codex-status outdated shrink-0">{t("directoryImport.originMissing")}</span>}
@@ -59,7 +59,7 @@ function DirectoryImportSourceRow(props: { source: DirectorySessionSourceDir; on
 				</span>
 				<span className="truncate font-mono text-micro text-text-faint">{groupFolderName(source.dir)}</span>
 			</span>
-			<ChevronRight size={14} className="mt-0.5 shrink-0 text-text-faint transition-colors group-hover:text-primary" aria-hidden="true" />
+			<ChevronRight size={14} className="mt-1 shrink-0 text-text-faint transition-colors group-hover:text-primary" aria-hidden="true" />
 		</button>
 	);
 }
@@ -95,7 +95,7 @@ export function DirectoryImportSourceList(props: DirectoryImportSourceListProps)
 			<div className="codex-import-empty">
 				<strong>{t("directoryImport.sourceListEmpty")}</strong>
 				<span>{t("directoryImport.sourceListEmptyDesc")}</span>
-				<Button variant="outline" size="sm" className="mt-2 h-7 gap-1.5 rounded-lg px-2.5 text-xs shadow-none" onClick={props.onChooseManually}>
+				<Button variant="outline" size="sm" className="mt-2 h-7 gap-1 rounded-lg px-2 text-xs shadow-none" onClick={props.onChooseManually}>
 					<FolderOpen size={14} />
 					{t("directoryImport.chooseDirectory")}
 				</Button>

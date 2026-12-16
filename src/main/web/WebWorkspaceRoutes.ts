@@ -21,7 +21,7 @@ import type { LocalGitResourceGroups, LocalGitWorkspaceFileDiff } from "../git/l
 import { assertProjectFileReadPath, FILE_OUTSIDE_PROJECT_ERROR } from "../files/projectFileAccess";
 import { isPathInsideProject } from "../fs/FileSystemService";
 import type { UserReadAccessVerdict } from "../security/policy";
-import { WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { webCorsHeaders } from "./WebHttpResponders";
 import { WebPromptTemplateRoutes, type WebPromptTemplateReader } from "./WebPromptTemplateRoutes";
 
 export type WebWorkspaceRoutesDeps = {
@@ -163,7 +163,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
 	response.writeHead(status, {
 		"content-type": "application/json; charset=utf-8",
 		"cache-control": "no-store",
-		...WEB_CORS_HEADERS,
+		...webCorsHeaders(response),
 	});
 	response.end(payload);
 }

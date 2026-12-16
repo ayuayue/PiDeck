@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { shouldActivateAcpHistory, shouldApplyHistorySnapshot, isStaleAgainstLiveStream, decideHistorySnapshotApplication } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+const { shouldActivateAcpHistory, shouldApplyHistorySnapshot, isStaleAgainstLiveStream, decideHistorySnapshotApplication, catchUpRetryDelay } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
 
 test("ACP 冷会话需要后台激活以恢复 agent 侧历史", () => {
 	assert.equal(shouldActivateAcpHistory({ backend: "acp", hasRuntime: false, attempted: false }), true);
@@ -93,4 +93,10 @@ test("流式期间发起的快照一律不落地：多工具回合里它可能�
 		"skip",
 		"条数护栏拦不住工具行，必须按「请求发起时刻」拦截",
 	);
+});
+
+test("手机补拉在磁盘落后时会等一会儿再试，不会无限等", () => {
+	assert.equal(catchUpRetryDelay(0), 800);
+	assert.equal(catchUpRetryDelay(3), 3200);
+	assert.equal(catchUpRetryDelay(4), null);
 });

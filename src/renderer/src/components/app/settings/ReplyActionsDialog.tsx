@@ -303,7 +303,7 @@ function RuleRow(props: {
 				</div>
 			</TableCell>
 			<TableCell className="text-right">
-				<div className="flex justify-end gap-0.5">
+				<div className="flex justify-end gap-1">
 					<Button type="button" variant="ghost" size="icon-sm" title={t("settings.replyActionsRemove")} aria-label={t("settings.replyActionsRemove")} onClick={() => props.editor.removeRule(index)}>
 						<Trash2 data-icon="inline-start" aria-hidden="true" />
 					</Button>
@@ -365,7 +365,7 @@ function PendingRuleRow(props: { rule: ReplyActionRule; onChange: (rule: ReplyAc
 				</div>
 			</TableCell>
 			<TableCell className="text-right">
-				<div className="flex justify-end gap-0.5">
+				<div className="flex justify-end gap-1">
 					<Button type="button" variant="ghost" size="icon-sm" title={t("settings.replyActionsRemove")} aria-label={t("settings.replyActionsRemove")} onClick={props.onDiscard}>
 						<Trash2 data-icon="inline-start" aria-hidden="true" />
 					</Button>

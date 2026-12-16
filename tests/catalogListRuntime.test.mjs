@@ -96,7 +96,7 @@ async function setup(t, { scan = async () => [], projectWsl, seed = async () => 
 			return new Promise(() => {});
 		},
 	});
-	return { catalog, directory, live, pushes, warnings, scanCalls, profiles, acpCalls, scanStarted, refreshed, list: (options) => handlers.get(ipcChannels.sessionsCatalogList)({}, project.id, options) };
+	return { catalog, directory, live, pushes, warnings, scanCalls, profiles, acpCalls, scanStarted, refreshed, list: (options) => handlers.get(ipcChannels.sessionsCatalogList)({}, project.id, options), countDiscovered: () => handlers.get(ipcChannels.sessionsCatalogList)({}, project.id, { discoveredCountOnly: true }) };
 }
 
 const entry = (id, patch = {}) => ({ id, projectId: "project", title: id, source: "pi", backend: "pi", environment: "native", status: "active", createdAt: 1, updatedAt: 1, ...patch });
@@ -158,6 +158,35 @@ test("native cache keeps dead-link protection and runtime, DSH, ACP and UNC exem
 	assert.deepEqual(
 		Array.from(await h.list({ scan: false }), (row) => row.id),
 		["live", "present", "dsh", "acp", "unc"],
+	);
+});
+
+test("cached list folds duplicate native Codex threads without touching the catalog or unrelated histories", async (t) => {
+	const local = { backend: "acp", acpToolId: "local-acp-codex-app-server", acpSessionId: "thread", title: "Same", titleOrigin: "auto" };
+	const scanned = { ...local, acpToolId: "adapter", acpOrigin: { namespace: "codex", cwd: "C:/repo" }, titleOrigin: "fallback", updatedAt: 5 };
+	const h = await setup(t, {
+		settings: { acpShowDiscoveredSessions: true, acpTools: [{ id: "adapter", command: "codex-acp", args: [], enabled: true }] },
+		seed: async () => [entry("scan", scanned), entry("original", local), entry("same-title", { ...local, acpSessionId: "other" }), entry("isolated", { ...scanned, acpOrigin: { namespace: "tool:other", cwd: "C:/repo" } })],
+	});
+	const ids = async () => Array.from(await h.list({ scan: false }), (row) => row.id).sort();
+	assert.deepEqual(await ids(), ["isolated", "original", "same-title"]);
+	h.live.add("scan");
+	assert.deepEqual(await ids(), ["isolated", "same-title", "scan"]);
+	assert.equal(h.catalog.listEntries().length, 4);
+});
+
+test("external ACP history is hidden by default and shown without deleting catalog data", async (t) => {
+	const hidden = await setup(t, { seed: async () => [entry("external", { backend: "acp", acpSessionId: "external", acpProvenance: "discovered" }), entry("owned", { backend: "acp", acpSessionId: "owned", acpProvenance: "pideck" })] });
+	assert.deepEqual(
+		Array.from(await hidden.list({ scan: false }), (row) => row.id),
+		["owned"],
+	);
+	assert.equal(await hidden.countDiscovered(), 1);
+	assert.equal(hidden.catalog.listEntries().length, 2);
+	const visible = await setup(t, { settings: { acpShowDiscoveredSessions: true }, seed: async () => [entry("external", { backend: "acp", acpSessionId: "external", acpProvenance: "discovered" })] });
+	assert.deepEqual(
+		Array.from(await visible.list({ scan: false }), (row) => row.id),
+		["external"],
 	);
 });
 

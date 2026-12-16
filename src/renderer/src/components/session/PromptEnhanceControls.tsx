@@ -17,7 +17,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
  * - streaming（增长中）：主色 loader + 字数跳动；任意时刻可点 ■ 停止。
  */
 const BAR_BUTTON_CLASS = "size-7 rounded-md text-foreground hover:bg-muted/60";
-const RUNNING_PILL_CLASS = "flex h-7 items-center gap-1 rounded-md bg-muted/60 pr-0.5 pl-1.5";
+const RUNNING_PILL_CLASS = "flex h-7 items-center gap-1 rounded-md bg-muted/60 pr-1 pl-1";
 
 export function PromptEnhanceControls(props: { disabled?: boolean; view: PromptEnhanceView; modelLabel?: string; onStart: () => void; onCancel: () => void }) {
 	const running = props.view.phase !== "idle";

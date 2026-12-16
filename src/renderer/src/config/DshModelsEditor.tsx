@@ -170,15 +170,15 @@ export function DshModelsEditor(props: {
 	return (
 		<div className="grid gap-2">
 			{canDiscoverModels && (
-				<div className="flex flex-wrap items-center justify-end gap-1.5">
+				<div className="flex flex-wrap items-center justify-end gap-1">
 					<Button type="button" variant="outline" size="sm" className="h-7" disabled={!writable || fetching} onClick={() => void fetchModels()}>
 						{fetching ? t("config.fetchingModels") : t("config.fetchModels")}
 					</Button>
 				</div>
 			)}
-			{fetchError && <div className="rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{fetchError}</div>}
+			{fetchError && <div className="rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{fetchError}</div>}
 			{fetched && fetched.length > 0 && (
-				<div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-subtle p-2.5">
+				<div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-subtle p-2">
 					<FetchedModelCombobox models={fetched} value={selectedIds} existingModelIds={existingIds} onChange={setSelectedIds} />
 					<div className="flex justify-end border-t border-border-subtle pt-2">
 						<Button type="button" variant="default" size="sm" disabled={selectedIds.length === 0} onClick={() => void saveSelected()}>

@@ -28,7 +28,7 @@ export const SESSION_OUTLINE_PANEL_WIDTH_PX = 288;
 /** 行高固定 68px。
  *
  *  按主题的最坏情况算，不是按默认主题猜：
- *    内容 = 标题两行 + 时间行 + mt-0.5(2) + 上下 padding(py-1.5 = 12)
+ *    内容 = 标题两行 + 时间行 + mt-1(2) + 上下 padding(py-1 = 12)
  *    text-xs 行高 16px（Tailwind 标准 12/16），两行 32
  *    text-micro 的行高有**三个值**（foundation.css 的 --line-height-micro）：
  *      默认 16 / 紧凑 15 / 宽松 18 —— 取最大 18
@@ -167,7 +167,7 @@ export function SessionOutlinePanel(props: { sessionId?: string; items: readonly
 				}
 			}}
 		>
-			<div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5">
+			<div className="flex items-center gap-1 border-b border-border px-2 py-1">
 				<input
 					ref={inputRef}
 					value={query}
@@ -179,7 +179,7 @@ export function SessionOutlinePanel(props: { sessionId?: string; items: readonly
 					aria-label={t("outline.searchAria")}
 					className="min-w-0 flex-1 rounded-md bg-muted/60 px-2 py-1 text-xs transition-[background-color,box-shadow] duration-fast outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-accent"
 				/>
-				<button type="button" onClick={onClose} aria-label={t("outline.collapse")} className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-muted/60 hover:text-foreground active:scale-95">
+				<button type="button" onClick={onClose} aria-label={t("outline.collapse")} className="shrink-0 rounded-md px-1 py-1 text-xs text-muted-foreground transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-muted/60 hover:text-foreground active:scale-95">
 					×
 				</button>
 			</div>
@@ -197,12 +197,12 @@ export function SessionOutlinePanel(props: { sessionId?: string; items: readonly
 								type="button"
 								onClick={() => onJump(row.item.id)}
 								style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
-								className={`flex w-full items-start gap-2 px-2 py-1.5 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
+								className={`flex w-full items-start gap-2 px-2 py-1 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
 							>
 								<span className="w-7 shrink-0 text-right tabular-nums opacity-60">{row.index + 1}</span>
 								<span className="min-w-0 flex-1">
 									<span className={`line-clamp-2 break-words ${row.item.pending === true ? "opacity-60" : ""}`}>{row.item.title}</span>
-									{row.item.time ? <span className="mt-0.5 block text-micro opacity-60">{row.item.time}</span> : null}
+									{row.item.time ? <span className="mt-1 block text-micro opacity-60">{row.item.time}</span> : null}
 								</span>
 							</button>
 						);
@@ -212,7 +212,7 @@ export function SessionOutlinePanel(props: { sessionId?: string; items: readonly
 			{/* 这里的条数就是用户提问数（刻度只收用户提问），与底部状态栏的「N 轮」同一口径；
 			    mergeOutlineRailItems 还会在尾部追加「没有 entryId 的 live 消息」，刚发一条提问、
 			    目录索引还没更新时面板会多一条 —— 那一轮状态栏也已计入，不属于边界误差。 */}
-			<div className="border-t border-border px-2 py-1.5 text-micro text-muted-foreground">
+			<div className="border-t border-border px-2 py-1 text-micro text-muted-foreground">
 				{t("outline.total", { count: items.length })}
 				{hint ? ` · ${hint}` : ""}
 			</div>

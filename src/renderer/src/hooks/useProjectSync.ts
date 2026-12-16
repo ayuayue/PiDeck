@@ -301,6 +301,24 @@ export function useProjectSync(input: UseProjectSyncInput) {
 		// replaceProjectSessions/api 由 App 以稳定引用提供（useCallback/useMemo），依赖安全
 	}, [api, replaceProjectSessions, setCatalogLoadStateGuarded]);
 
+	useEffect(() => {
+		const refresh = (event: Event) => {
+			const scan = Boolean((event as CustomEvent<{ enabled?: boolean }>).detail?.enabled);
+			for (const projectId of Object.keys(lastAppliedSessionIdsByProjectRef.current)) {
+				const request = (sessionRequestByProjectRef.current[projectId] ?? 0) + 1;
+				sessionRequestByProjectRef.current[projectId] = request;
+				void api.sessions
+					.listCatalog(projectId, { scan })
+					.then((records) => {
+						if (sessionRequestByProjectRef.current[projectId] === request) applyCatalogSessions(projectId, records);
+					})
+					.catch(() => undefined);
+			}
+		};
+		window.addEventListener("pideck-acp-visibility-changed", refresh);
+		return () => window.removeEventListener("pideck-acp-visibility-changed", refresh);
+	}, [api, applyCatalogSessions]);
+
 	/**
 	 * DSH 会话在 $DSH_HOME，不在项目目录 JSONL。添加项目 / 右键刷新若只扫 pi，
 	 * 侧栏会缺刚对上 cwd 的外部会话。关闭自动导入后保持现状，不偷偷写入。

@@ -132,6 +132,10 @@ test("sidebar omits the redundant projects heading and tabs shrink to their titl
 	assert.match(sessionTree, /历史会话不是运行中的 Agent/);
 	assert.match(sessionTree, /flex flex-col gap-0/);
 	assert.match(styles, /\.chat-list-pane\.v3-braun \.sidebar-body \.session-row[\s\S]*?margin: 0;/);
+	// 项目是组间：12px，大于组内会话行距 0。半步 mb-1.5 会和会话行糊成同一层。
+	assert.match(projectTree, /project-group mb-3/);
+	assert.doesNotMatch(projectTree, /project-group mb-1\.5/);
+	assert.match(styles, /\.chat-list-pane\.v3-braun \.sidebar-body \.project-group \{[\s\S]*?margin-bottom: var\(--space-3\);/);
 	const conversationTitleSpan = styles.match(/\.conversation-title span \{([\s\S]*?)\n\}/)?.[1];
 	assert.ok(conversationTitleSpan, "conversation title span styles must exist");
 	assert.doesNotMatch(conversationTitleSpan, /color:/);

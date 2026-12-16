@@ -31,7 +31,7 @@ export function AgentInvokeAgentPicker({ agents, selected, onSelect, compact = f
 					className={
 						compact
 							? "inline-flex h-6 max-w-[104px] min-w-0 items-center gap-1 rounded-md px-1 text-xs text-foreground transition-colors hover:bg-accent-soft disabled:pointer-events-none disabled:opacity-50"
-							: "inline-flex h-6 max-w-[150px] min-w-0 items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1.5 text-xs text-foreground transition-colors hover:bg-accent-soft disabled:pointer-events-none disabled:opacity-50"
+							: "inline-flex h-6 max-w-[150px] min-w-0 items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1 text-xs text-foreground transition-colors hover:bg-accent-soft disabled:pointer-events-none disabled:opacity-50"
 					}
 				>
 					<span className="text-sm leading-none" aria-hidden="true">

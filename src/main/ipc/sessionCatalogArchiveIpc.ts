@@ -40,7 +40,8 @@ function remoteArchivedRow(entry: ArchivedRemoteSessionEntry): ArchivedPiSession
 	};
 }
 
-export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcDeps): void {
+export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcDeps) {
+	let revision = 0;
 	const { sessionCatalog, sessionRuntimeCoordinator, projectStore, sessionScanner, mainCopy, appLogger, archiveRemoteSession, unarchiveRemoteSession, deleteArchivedRemoteSession, archiveDshSession } = deps;
 	/**
 	 * 远端归档会话永久删除（Phase 5）：main 持有一步式确认状态（sender 绑定/60s/一次性），
@@ -65,7 +66,8 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		return senderId;
 	}
 	const localSessionFilePath = (sessionId: string) => sessionCatalog.getLocalFilePath(sessionId);
-	ipcMain.handle(ipcChannels.sessionsCatalogArchive, async (event, rawSessionId: unknown) => {
+	ipcMain.handle(ipcChannels.sessionsCatalogArchive, async (event, rawSessionId: unknown) => Boolean(await archive(rawSessionId, event.sender)));
+	async function archive(rawSessionId: unknown, sender?: WebContents) {
 		const sessionId = parseSessionId(rawSessionId);
 		const entry = sessionCatalog.get(sessionId);
 		// DSH 会话归档（G14）：host 目录移入 .pideck-archive（目录移动 + manifest，不销毁数据）。
@@ -86,7 +88,8 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 				dshSessionId: entry.dshSessionId,
 				archivedPath,
 			});
-			return true;
+			revision++;
+			return { leftoverCount: 0 };
 		}
 		// 远端会话归档（P4.5b）：远端文件 `mv` 进同目录旁的 `.pideck-archive/` + 本机归档索引 + 移出 catalog。
 		// 必须插在 localSessionFilePath() **之前**：那个入口对 ssh locator 抛稳定码，放后面就是死代码
@@ -119,7 +122,8 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 			await sessionCatalog.removeWithDescendants(sessionId);
 			// 只记身份与稳定码，不记远端路径、不记命令（与读取侧同一股敏纪律）。
 			void appLogger.info("session", "Remote session archived (remote file moved into .pideck-archive)", { sessionId, hostId: remoteLocator.hostId });
-			return true;
+			revision++;
+			return { leftoverCount: 0 };
 		}
 		const sessionFilePath = localSessionFilePath(sessionId);
 		if (!entry || !sessionFilePath) return false;
@@ -141,27 +145,31 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 			void appLogger.warn("session", "Session archive left scattered subtree files", { sessionId, failures: leftover });
 			// 归档已成功、记录也已摘除：这里不能再抛错（用户会以为整个归档失败），
 			// 但必须让用户知道有几个子会话文件没搬走（#539）。
-			sendAgentsNotice(event.sender, {
-				sessionId,
-				i18nKey: "notice.subtreeArchiveLeftover",
-				i18nParams: { count: leftover.length },
-				message: `Parent session archived, but ${leftover.length} flat subagent file(s) could not be archived and remain in place (see logs).`,
-			});
+			if (sender)
+				sendAgentsNotice(sender, {
+					sessionId,
+					i18nKey: "notice.subtreeArchiveLeftover",
+					i18nParams: { count: leftover.length },
+					message: `Parent session archived, but ${leftover.length} flat subagent file(s) could not be archived and remain in place (see logs).`,
+				});
 		}
 		// scanner.archive 会把 sibling `<stem>/` 一并移走；catalog 同步清子树，避免幽灵子会话。
 		await sessionCatalog.removeWithDescendants(sessionId);
 		void appLogger.info("session", "Session archived", { sessionId, archivedPath });
-		return true;
-	});
-	ipcMain.handle(ipcChannels.sessionsCatalogUnarchive, async (_event, archivedPath: string) => {
+		revision++;
+		return { leftoverCount: leftover.length };
+	}
+	ipcMain.handle(ipcChannels.sessionsCatalogUnarchive, (_event, archivedPath: string) => restore(archivedPath));
+	async function restore(archivedPath: string) {
 		// 校验入参：归档路径必须是 .pideck-archive 目录内的 JSONL，防路径穿越。
 		if (typeof archivedPath !== "string" || !archivedPath.endsWith(".jsonl")) {
 			throw new Error(mainCopy("session.invalidArchivePath"));
 		}
 		const restoredPath = await sessionScanner.unarchive(archivedPath);
 		void appLogger.info("session", "Session restored from archive", { restoredPath });
+		revision++;
 		return true;
-	});
+	}
 	/**
 	 * 远端会话取消归档（P4.5b）：入参是**本机 catalog 会话 id**，不是路径。
 	 *
@@ -170,7 +178,8 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 	 * 当成 WSL 本机路径、然后在归档索引里找不到」。所以远端恢复按 id 走：恢复目标（归档前/后的远端
 	 * 绝对路径）由本机归档索引给出。
 	 */
-	ipcMain.handle(ipcChannels.sessionsCatalogUnarchiveRemote, async (_event, rawSessionId: unknown): Promise<boolean> => {
+	ipcMain.handle(ipcChannels.sessionsCatalogUnarchiveRemote, (_event, rawSessionId: unknown) => restoreRemote(rawSessionId));
+	async function restoreRemote(rawSessionId: unknown): Promise<boolean> {
 		const sessionId = parseSessionId(rawSessionId);
 		const archived = sessionCatalog.getArchivedRemoteSession(sessionId);
 		if (!archived) throw new Error(REMOTE_SESSION_ARCHIVE_CODES.entryNotFound);
@@ -196,14 +205,16 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 			});
 		}
 		void appLogger.info("session", "Remote session restored from archive", { sessionId, hostId: archived.hostId });
+		revision++;
 		return true;
-	});
-	ipcMain.handle(ipcChannels.sessionsCatalogListArchived, async (): Promise<ArchivedPiSession[]> => {
+	}
+	ipcMain.handle(ipcChannels.sessionsCatalogListArchived, listArchived);
+	async function listArchived(): Promise<ArchivedPiSession[]> {
 		const local = await sessionScanner.listArchived();
 		// 远端归档条目：数据源是本机归档索引，**不扫远端归档区**（列一次归档就要一次 ssh 往返 + 会话根探测，
 		// 而归档区本来就不在常规扫描口径里；索引就是权威）。
 		return [...local, ...sessionCatalog.listArchivedRemoteSessions().map(remoteArchivedRow)];
-	});
+	}
 	ipcMain.handle(ipcChannels.sessionsCatalogDeleteArchived, async (_event, archivedPath: unknown): Promise<boolean> => {
 		// 校验入参：归档路径必须是 .pideck-archive 目录内的 JSONL，防路径穿越。
 		// 是否真的位于归档目录内由 sessionScanner.deleteArchived 兜底校验。
@@ -214,6 +225,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		}
 		await sessionScanner.deleteArchived(archivedPath);
 		void appLogger.info("session", "Archived session deleted", { archivedPath });
+		revision++;
 		return true;
 	});
 	/**
@@ -246,6 +258,7 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		if (rawChoice !== "approve" && rawChoice !== "deny") return { ok: false, code: REMOTE_SESSION_DELETE_CODES.confirmationRequired };
 		const result = await remoteArchivedSessionDelete.answer({ senderId, requestId: rawRequestId, choice: rawChoice });
 		if (result.ok && result.deleted) {
+			revision++;
 			// 只记「哪条会话被删」；不记远端路径/命令（与读/归档同一股敏纪律）。
 			void appLogger.info("session", "Remote archived session data permanently deleted", { requestId: rawRequestId });
 		} else if (!result.ok) {
@@ -253,4 +266,5 @@ export function registerSessionCatalogArchiveIpc(deps: SessionCatalogArchiveIpcD
 		}
 		return result;
 	});
+	return { archive, restore, restoreRemote, listArchived, catalogArchiveRevision: () => revision };
 }

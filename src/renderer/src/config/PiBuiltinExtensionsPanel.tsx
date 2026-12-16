@@ -112,7 +112,7 @@ export function PiBuiltinExtensionsPanel(props: {
 			<div className="flex items-start justify-between gap-2">
 				<div className="min-w-0">
 					<div className="text-control font-medium">{t("config.piResources.title")}</div>
-					<p className="mt-0.5 text-micro text-muted-foreground">{t("config.piResources.hint")}</p>
+					<p className="mt-1 text-micro text-muted-foreground">{t("config.piResources.hint")}</p>
 				</div>
 				<Button variant="outline" size="xs" onClick={() => void load()} disabled={loading || toggling !== null}>
 					<RefreshCw size={13} />
@@ -121,31 +121,31 @@ export function PiBuiltinExtensionsPanel(props: {
 			</div>
 
 			{error ? (
-				<div className="mt-2 flex items-start gap-1.5 rounded-sm border border-danger/20 bg-danger-soft px-2 py-1.5 text-micro text-danger">
+				<div className="mt-2 flex items-start gap-1 rounded-sm border border-danger/20 bg-danger-soft px-2 py-1 text-micro text-danger">
 					<AlertTriangle size={13} className="mt-px shrink-0" />
 					<span className="break-all">{error}</span>
 				</div>
 			) : null}
 
 			{loading && !summary ? (
-				<div className="flex items-center justify-center gap-1.5 py-3 text-micro text-muted-foreground">
+				<div className="flex items-center justify-center gap-1 py-3 text-micro text-muted-foreground">
 					<Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" />
 					{t("common.loading")}
 				</div>
 			) : null}
 
 			{summary ? (
-				<div className="mt-2 grid gap-1.5">
+				<div className="mt-2 grid gap-1">
 					{summary.builtins.map((item) => (
-						<div key={item.name} className="flex items-center justify-between gap-3 rounded-sm border border-border-subtle px-2.5 py-1.5">
+						<div key={item.name} className="flex items-center justify-between gap-3 rounded-sm border border-border-subtle px-2 py-1">
 							<div className="min-w-0">
-								<div className="flex items-center gap-1.5">
+								<div className="flex items-center gap-1">
 									<span className="font-mono text-control text-text-primary">builtin:{item.name}</span>
 									<span className={`rounded-sm px-1 text-micro ${item.enabled ? "text-[var(--color-success)]" : "text-muted-foreground"}`}>{item.enabled ? t("config.piResources.on") : t("config.piResources.off")}</span>
 									{item.state === "inherit" && scope.scope === "project" ? <span className="text-micro text-muted-foreground">· {t("config.piResources.inherited")}</span> : null}
 									{item.toolEnabled !== undefined ? <span className={`text-micro ${item.toolEnabled ? "text-[var(--color-success)]" : "text-muted-foreground"}`}>· {item.toolEnabled ? t("config.piResources.toolOn") : t("config.piResources.toolOff")}</span> : null}
 								</div>
-								<div className="mt-0.5 text-micro text-muted-foreground">{t(BUILTIN_HINTS[item.name] as never)}</div>
+								<div className="mt-1 text-micro text-muted-foreground">{t(BUILTIN_HINTS[item.name] as never)}</div>
 							</div>
 							<Switch checked={item.enabled} disabled={loading || toggling !== null || !!summary.error} onCheckedChange={(checked) => void toggle(item.name, checked)} aria-label={item.name} />
 						</div>

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
-import { readBoundedFile, WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { readBoundedFile } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import type { WebServiceDependencies } from "./WebServiceManager";

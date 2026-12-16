@@ -14,7 +14,11 @@ test("page overlay dismisses when session or project scope changes", () => {
 });
 
 test("page overlay stays above session column only", () => {
-	assert.match(source, /className="[^"]*\babsolute\s+inset-0\b[^"]*\bbg-background\b/, "覆盖层保持非模态样式（覆盖会话列并使用不透明背景）");
+	// Check the same element's classes; trailing animation classes must not invalidate the required layout/background.
+	const classes = source.match(/<div\s[^>]*className="([^"]+)"/)?.[1].split(/\s+/) ?? [];
+	for (const name of ["absolute", "inset-0", "bg-background"]) {
+		assert.ok(classes.includes(name), `覆盖层保持非模态样式，缺少 ${name}`);
+	}
 });
 
 /** tab 模式下插件页伪 Tab 的接线契约（回归：插件页只在 tab 栏下方铺开、不占 tab 位，2025-11 用户报告）。 */

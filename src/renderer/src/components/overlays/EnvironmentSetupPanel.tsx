@@ -16,7 +16,7 @@ type StepState = "done" | "running" | "pending" | "error";
 function SetupStepRow(props: { state: StepState; title: string; detail: string }) {
 	const { state, title, detail } = props;
 	return (
-		<li className="flex items-start gap-2.5">
+		<li className="flex items-start gap-2">
 			<span className={cn("mt-px flex size-4 shrink-0 items-center justify-center rounded-full", state === "done" && "bg-success/15 text-success", state === "running" && "text-primary", state === "error" && "bg-danger/15 text-danger", state === "pending" && "text-text-tertiary")}>
 				{state === "done" ? <Check size={11} strokeWidth={3} aria-hidden="true" /> : state === "running" ? <Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" /> : state === "error" ? <AlertCircle size={12} aria-hidden="true" /> : <Circle size={9} strokeWidth={2.5} aria-hidden="true" />}
 			</span>
@@ -139,7 +139,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 
 	return (
 		<>
-			<section className="flex shrink-0 flex-col gap-3.5 rounded-lg border border-border bg-muted p-4">
+			<section className="flex shrink-0 flex-col gap-3 rounded-lg border border-border bg-muted p-4">
 				<div className="flex flex-col gap-1">
 					<h3 className="m-0 text-sm font-semibold text-text-primary">{t(wslMode ? "environment.setupWslTitle" : "environment.setupTitle")}</h3>
 					<p className="m-0 text-xs leading-relaxed text-text-secondary">{wslMode ? t("environment.setupWslDesc", { distro: wslDistro }) : t("environment.setupDesc")}</p>
@@ -152,7 +152,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 						<p className="m-0 text-xs leading-relaxed text-text-secondary">{t("environment.setupWslRecheckHint")}</p>
 					</div>
 				) : (
-					<ul className="m-0 flex list-none flex-col gap-2 rounded-md border border-border-subtle bg-background/50 px-3 py-2.5">
+					<ul className="m-0 flex list-none flex-col gap-2 rounded-md border border-border-subtle bg-background/50 px-3 py-2">
 						<SetupStepRow state={nodeState} title={t("environment.setupNode")} detail={nodeDetail} />
 						<SetupStepRow state={npmState} title={t("environment.setupNpm")} detail={npmDetail} />
 						<SetupStepRow state={piState} title={t("environment.setupPi")} detail={guide.installed ? t("environment.setupPiReady") : t("environment.setupPiMissing")} />
@@ -160,8 +160,8 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 				)}
 
 				{guide.failure && (
-					<div className="flex flex-col gap-1.5 rounded-md border border-danger/25 bg-danger-soft px-3 py-2.5">
-						<span className="flex items-center gap-1.5 text-xs font-medium text-danger">
+					<div className="flex flex-col gap-1 rounded-md border border-danger/25 bg-danger-soft px-3 py-2">
+						<span className="flex items-center gap-1 text-xs font-medium text-danger">
 							<AlertCircle size={13} aria-hidden="true" />
 							{failureTitle(guide.failure.reason)}
 						</span>
@@ -196,7 +196,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 				)}
 
 				{guide.installed && (
-					<p className="m-0 flex items-center gap-1.5 text-xs text-success">
+					<p className="m-0 flex items-center gap-1 text-xs text-success">
 						<Check size={13} strokeWidth={3} aria-hidden="true" />
 						{t("environment.setupInstalledHint")}
 					</p>
@@ -204,9 +204,9 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 			</section>
 
 			{/* 不装 pi 的替代路径：DSH 是内置运行时（需先下载 runtime），装上就能直接新建会话。 */}
-			<aside className="flex shrink-0 flex-col gap-2.5 rounded-lg border border-border-subtle p-4">
+			<aside className="flex shrink-0 flex-col gap-2 rounded-lg border border-border-subtle p-4">
 				<div className="flex flex-col gap-1">
-					<h4 className="m-0 flex items-center gap-1.5 text-xs font-semibold text-text-primary">
+					<h4 className="m-0 flex items-center gap-1 text-xs font-semibold text-text-primary">
 						<Sparkles size={13} aria-hidden="true" className="text-primary" />
 						{t("environment.dshTitle")}
 					</h4>
@@ -232,15 +232,15 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 					<ChevronDown size={14} aria-hidden="true" className="transition-transform duration-fast group-data-[state=open]:rotate-180" />
 				</CollapsibleTrigger>
 				<CollapsibleContent>
-					<div className="flex flex-col gap-2.5 border-t border-border-subtle px-4 py-3">
+					<div className="flex flex-col gap-2 border-t border-border-subtle px-4 py-3">
 						{/* 一键安装被「本机已有 pi」拦下、或检测不到时，这里给出可点选的现成路径，
 						    否则用户只看到一句「检测不到」，还得自己去终端跑 where pi。 */}
 						{guide.alreadyInstalled.length > 0 && (
-							<div className="flex flex-col gap-1.5">
+							<div className="flex flex-col gap-1">
 								<span className="text-xs text-text-secondary">{t("environment.guidePiAlreadyInstalled")}</span>
-								<ul className="m-0 flex list-none flex-col gap-1.5">
+								<ul className="m-0 flex list-none flex-col gap-1">
 									{guide.alreadyInstalled.map((item) => (
-										<li key={item.path} className="flex items-center gap-2 rounded-md border border-border-subtle bg-background/60 px-2.5 py-1.5">
+										<li key={item.path} className="flex items-center gap-2 rounded-md border border-border-subtle bg-background/60 px-2 py-1">
 											<code className="min-w-0 flex-1 truncate font-mono text-micro text-text-secondary" title={item.path}>
 												{item.path}
 											</code>
@@ -256,7 +256,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 						)}
 						<p className="m-0 text-xs leading-relaxed text-text-secondary">{t("environment.setupAlreadyDesc")}</p>
 						<div className="flex items-center gap-2">
-							<span className="rounded-sm bg-bg-active/60 px-1.5 py-0.5 text-micro text-text-secondary">{t("environment.commandLabel")}</span>
+							<span className="rounded-sm bg-bg-active/60 px-1 py-1 text-micro text-text-secondary">{t("environment.commandLabel")}</span>
 							<code className="select-all rounded-sm bg-background px-2 py-1 font-mono text-xs text-text-primary">where pi</code>
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
@@ -290,7 +290,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 						{/* WSL 模式下这里的安装器只会在宿主机路径上跑，装出来的副本用不上：只留检测详情。 */}
 						{wslMode ? null : (
 							<>
-								<div className="flex flex-col gap-1.5">
+								<div className="flex flex-col gap-1">
 									<Label className="text-xs text-text-secondary">{t("environment.installCommandLabel")}</Label>
 									<div className="flex flex-wrap items-center gap-2">
 										<Input type="text" className="min-w-[260px] flex-1 font-mono text-xs" value={manual.command} onChange={(event) => manual.onCommandChange(event.target.value)} disabled={manual.executing} placeholder="npm install -g @earendil-works/pi-coding-agent" />
@@ -301,7 +301,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 								</div>
 
 								{manual.result && (
-									<div className="flex flex-col gap-1.5">
+									<div className="flex flex-col gap-1">
 										<span className={cn("text-xs font-medium", manual.result.success ? "text-success" : "text-danger")}>
 											{manual.result.success ? t("environment.installCompleted") : t("environment.installFailed")}
 											{` · ${t("environment.installExitCode")} ${manual.result.exitCode ?? "-"}`}
@@ -325,7 +325,7 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 						)}
 
 						{props.errorText && (
-							<div className="flex flex-col gap-1.5">
+							<div className="flex flex-col gap-1">
 								<span className="text-xs font-medium text-text-secondary">{t("environment.errorDetails")}</span>
 								{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
 								<pre className="m-0 max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-md bg-background p-2 font-mono text-micro leading-relaxed text-danger">{props.errorText}</pre>
@@ -333,9 +333,9 @@ export function EnvironmentSetupPanel(props: EnvironmentSetupPanelProps) {
 						)}
 
 						{props.searchedDirs.length > 0 && (
-							<div className="flex flex-col gap-1.5">
+							<div className="flex flex-col gap-1">
 								<span className="text-xs font-medium text-text-secondary">{t("environment.searchedDirs")}</span>
-								<ul className="m-0 flex list-none flex-col gap-0.5">
+								<ul className="m-0 flex list-none flex-col gap-1">
 									{props.searchedDirs.map((dir) => (
 										<li key={dir} className="break-all font-mono text-micro leading-relaxed text-text-tertiary">
 											{dir}

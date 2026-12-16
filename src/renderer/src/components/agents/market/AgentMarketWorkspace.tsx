@@ -229,7 +229,7 @@ function AgentMarketRouteHeader(props: { title: string; builtin: boolean; onBack
 	return (
 		<PageHeader
 			icon={Bot}
-			iconClassName="size-7 rounded-md bg-primary/10 text-primary p-1.5"
+			iconClassName="size-7 rounded-md bg-primary/10 text-primary p-1"
 			title={props.title}
 			leading={
 				<Button type="button" variant="ghost" size="icon-sm" className="size-8 shrink-0 text-muted-foreground" title={t("common.back")} aria-label={t("common.back")} onClick={props.onBack}>

@@ -4,7 +4,7 @@
  * 数据来源与命令（均为只读或幂等操作，参数数组传递、不经 shell）：
  * - `tailscale status --json` → BackendState / Self.TailscaleIPs / Self.DNSName
  * - `tailscale serve --bg http://127.0.0.1:<port>` → 建立固定 https 入口（配置由 tailscaled 持久化）
- * - `tailscale serve off` → 关闭本机全部 serve 入口（PiDeck 简化语义：整机托管）
+ * - `tailscale serve --https=443 --set-path=/ off` → 仅关闭已复核的 HTTPS 根入口
  *
  * serve 需要 tailnet 开启 MagicDNS + HTTPS 证书；未开启时命令会失败，
  * 错误原文透传给渲染层，由操作指南引导用户到管理台开启。
@@ -22,6 +22,7 @@ const execFileAsync = promisify(execFile);
 export type TailscaleStatusJson = {
 	BackendState?: string;
 	Self?: {
+		ID?: string;
 		Online?: boolean;
 		TailscaleIPs?: string[];
 		DNSName?: string;
@@ -83,19 +84,33 @@ export function parseTailscaleStatusStdout(stdout: string): TailscaleStatusJson 
 	}
 }
 
-/**
- * 判断 serve 状态 JSON 是否已把 443 入口指向本应用端口。
- * serve status 的形状随版本有差异（TLS/HTTPS 树、嵌套 mount），用「全文包含目标回源地址」
- * 做宽松判定，避免绑定某一版本的内部结构。
- */
-export function serveStatusTargetsPort(statusText: string, port: number): boolean {
-	if (!statusText.trim()) return false;
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function onlyField(value: unknown, field: string): unknown {
+	return isRecord(value) && Object.keys(value).length === 1 ? value[field] : undefined;
+}
+
+export function privateServeRoot(statusText: string, dnsName: string): string | null {
+	const conflict = new Error("无法确认 Tailscale 私有 HTTPS 根入口，已保留现有配置");
+	let config: unknown;
 	try {
-		const parsed = JSON.parse(statusText);
-		return JSON.stringify(parsed).includes(`127.0.0.1:${port}`);
+		config = JSON.parse(statusText);
 	} catch {
-		return false;
+		throw conflict;
 	}
+	if (!isRecord(config) || !dnsName || Object.keys(config).some((key) => !["TCP", "Web", "AllowFunnel"].includes(key))) throw conflict;
+	const { TCP = {}, Web = {}, AllowFunnel = {} } = config;
+	if (!isRecord(TCP) || !isRecord(Web) || !isRecord(AllowFunnel)) throw conflict;
+	const address = `${dnsName}:443`;
+	const sites = Object.keys(Web).filter((key) => key.endsWith(":443"));
+	if (Object.keys(AllowFunnel).some((key) => key.endsWith(":443"))) throw conflict;
+	if (!Object.hasOwn(TCP, "443") && !sites.length) return null;
+	if (onlyField(TCP[443], "HTTPS") !== true || sites.length !== 1 || sites[0] !== address) throw conflict;
+	const proxy = onlyField(onlyField(onlyField(Web[address], "Handlers"), "/"), "Proxy");
+	if (typeof proxy !== "string" || !/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(proxy)) throw conflict;
+	return proxy;
 }
 
 /** serve 入口的完整 https 地址（不带尾斜杠、不带 token）。 */
@@ -118,7 +133,7 @@ export function buildTailscaleChildEnv(baseEnv: NodeJS.ProcessEnv): NodeJS.Proce
 }
 
 /** 默认命令执行器：execFile 走数组参数；Windows 下 tailscale CLI 需要接收 UAC 提权标记的变体不存在，普通 exec 即可。 */
-function defaultCommandFn(binary: string): TailscaleCommandFn {
+export function defaultCommandFn(binary: string): TailscaleCommandFn {
 	return (args, options) =>
 		execFileAsync(binary, args, {
 			windowsHide: true,
@@ -146,27 +161,23 @@ export class TailscaleAccessReader {
 		this.command = deps.commandFn ?? defaultCommandFn(deps.binary ?? "tailscale");
 	}
 
-	async probeStatus(): Promise<{ loggedIn: boolean; backendState: string; ip: string; dnsName: string; error: string }> {
+	async probeStatus() {
 		try {
 			const { stdout } = await this.command(["status", "--json"], { timeoutMs: 10_000 });
-			const parsed = parseTailscaleStatus(parseTailscaleStatusStdout(stdout));
-			return { ...parsed, error: "" };
+			const json = parseTailscaleStatusStdout(stdout);
+			const nodeId = typeof json.Self?.ID === "string" && json.Self.Online !== false ? json.Self.ID : "";
+			return { ...parseTailscaleStatus(json), nodeId, error: "" };
 		} catch (error) {
 			// 未登录/守护进程未启动时 CLI 以非零码退出，消息本身可读，直接透传
 			const message = error instanceof Error ? error.message : String(error);
 			this.deps.logger.warn("web-remote", "tailscale status probe failed", { error: message });
-			return { loggedIn: false, backendState: "", ip: "", dnsName: "", error: message };
+			return { loggedIn: false, backendState: "", ip: "", dnsName: "", nodeId: "", error: message };
 		}
 	}
 
-	/** 查询 443 serve 入口当前是否指向给定端口（读失败视为未指向）。 */
-	async probeServe(port: number): Promise<boolean> {
-		try {
-			const { stdout } = await this.command(["serve", "status", "--json"], { timeoutMs: 10_000 });
-			return serveStatusTargetsPort(stdout, port);
-		} catch {
-			return false;
-		}
+	async readServeRoot(dnsName: string): Promise<string | null> {
+		const { stdout } = await this.command(["serve", "status", "--json"], { timeoutMs: 10_000 });
+		return privateServeRoot(stdout, dnsName);
 	}
 
 	/**
@@ -178,7 +189,7 @@ export class TailscaleAccessReader {
 	 * 首次带 flag 失败且错误命中该特征时去掉 flag 重试一次，两个版本方向都兼容。
 	 * 错误经 cliErrorMessage 清洗：execFile 默认把命令行拼在首行，真实原因（stderr）在后续行。
 	 */
-	async startServe(port: number): Promise<void> {
+	async startServe(port: number, beforeRetry: () => Promise<void>): Promise<void> {
 		const plainArgs = ["serve", "--bg", `http://127.0.0.1:${port}`] as const;
 		try {
 			await this.command(["serve", "--bg", "--accept-risk=serve", `http://127.0.0.1:${port}`], { timeoutMs: 20_000 });
@@ -188,6 +199,7 @@ export class TailscaleAccessReader {
 				throw new Error(cliErrorMessage(error, `tailscale serve 启用失败（端口 ${port}）`));
 			}
 			// 旧版 CLI：无风险确认门槛，直接去 flag 重试；重试仍失败则按原路径报错
+			await beforeRetry();
 			try {
 				await this.command([...plainArgs], { timeoutMs: 20_000 });
 			} catch (retryError) {
@@ -196,10 +208,9 @@ export class TailscaleAccessReader {
 		}
 	}
 
-	/** 停用 serve（整机关闭；PiDeck 是这台机器上 serve 的唯一管理者这一简化假设记录在操作指南里）。 */
 	async stopServe(): Promise<void> {
 		try {
-			await this.command(["serve", "off"], { timeoutMs: 10_000 });
+			await this.command(["serve", "--https=443", "--set-path=/", "off"], { timeoutMs: 10_000 });
 		} catch (error) {
 			throw new Error(cliErrorMessage(error, "tailscale serve 关闭失败"));
 		}

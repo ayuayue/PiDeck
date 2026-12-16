@@ -130,7 +130,10 @@ test("TailscaleAccessReader.startServe 注入 --accept-risk=serve 且失败消�
 			return { stdout: "{}", stderr: "" };
 		},
 	});
-	await assert.rejects(reader.startServe(8765), /https not enabled on tailnet/);
+	await assert.rejects(
+		reader.startServe(8765, async () => assert.fail("不应重试")),
+		/https not enabled on tailnet/,
+	);
 	// vm 沙箱数组原型在另一 realm，经 JSON 往返迁回宿主再比较
 	assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["serve", "--bg", "--accept-risk=serve", "http://127.0.0.1:8765"], "非交互 serve 必须带风险确认 flag");
 });
@@ -148,7 +151,12 @@ test("TailscaleAccessReader.startServe 旧版 CLI 不认识 --accept-risk 时去
 			return { stdout: "{}", stderr: "" };
 		},
 	});
-	await reader.startServe(8765);
+	let rechecked = false;
+	await reader.startServe(8765, async () => {
+		assert.equal(calls.length, 1);
+		rechecked = true;
+	});
+	assert.equal(rechecked, true);
 	assert.equal(calls.length, 2, "首次带 flag 失败后必须重试一次");
 	assert.deepEqual(JSON.parse(JSON.stringify(calls.at(-1))), ["serve", "--bg", "http://127.0.0.1:8765"], "旧版重试不得再带 --accept-risk");
 	// 其他错误不重试：首次失败后直接抛
@@ -160,7 +168,10 @@ test("TailscaleAccessReader.startServe 旧版 CLI 不认识 --accept-risk 时去
 			throw new Error("Command failed: tailscale serve --bg\nserve: https not enabled on tailnet");
 		},
 	});
-	await assert.rejects(reader2.startServe(8765), /https not enabled on tailnet/);
+	await assert.rejects(
+		reader2.startServe(8765, async () => assert.fail("不应重试")),
+		/https not enabled on tailnet/,
+	);
 	assert.equal(calls2.length, 1, "非 flag 版本错误不重试");
 });
 
@@ -243,15 +254,16 @@ test("parseTailscaleStatus 对 NeedsLogin/缺 IP 判未登录且无地址", () =
 	assert.equal(parsed.dnsName, "");
 });
 
-test("serveStatusTargetsPort 识别 serve 状态 JSON 中的回源端口", () => {
-	const { serveStatusTargetsPort } = loadModule("src/main/web/remoteAccess/tailscaleAccess.ts");
-	// serve status 输出是 JSON；判定策略是序列化后包含目标回源地址（版本无关的宽松匹配）
-	const pointing = JSON.stringify({ https: { 443: { handler: "proxy", proxy: "http://127.0.0.1:38765" } } });
-	const pointingOther = JSON.stringify({ https: { 443: { handler: "proxy", proxy: "http://127.0.0.1:9999" } } });
-	assert.equal(serveStatusTargetsPort(pointing, 38765), true);
-	assert.equal(serveStatusTargetsPort(pointingOther, 38765), false);
-	assert.equal(serveStatusTargetsPort("", 38765), false);
-	assert.equal(serveStatusTargetsPort("not-json", 38765), false);
+test("privateServeRoot 只识别本机私有 HTTPS 443 根入口，未知状态不等于空闲", () => {
+	const { privateServeRoot } = loadModule("src/main/web/remoteAccess/tailscaleAccess.ts");
+	const read = (config) => privateServeRoot(JSON.stringify(config), "box.tail.ts.net");
+	const pointing = (port) => ({ TCP: { 443: { HTTPS: true } }, Web: { "box.tail.ts.net:443": { Handlers: { "/": { Proxy: `http://127.0.0.1:${port}` } } } } });
+	assert.equal(read(pointing(38765)), "http://127.0.0.1:38765");
+	assert.equal(read(pointing(9999)), "http://127.0.0.1:9999");
+	assert.equal(read({}), null);
+	assert.throws(() => read({ https: { 443: { handler: "proxy", proxy: "http://127.0.0.1:38765" } } }));
+	assert.throws(() => privateServeRoot("", "box.tail.ts.net"));
+	assert.throws(() => privateServeRoot("not-json", "box.tail.ts.net"));
 });
 
 test("buildTailscaleServeUrl 由 dnsName 拼固定 https 地址", () => {
@@ -478,17 +490,17 @@ function stubTunnel(log) {
 }
 
 function stubReader(log, status) {
+	let proxy = null;
 	return {
-		probeStatus: async () => ({ loggedIn: true, backendState: "Running", ip: "100.1.2.3", dnsName: "box.tail.ts.net", error: "" }),
-		probeServe: async (port) => {
-			log.push(`probe-serve ${port}`);
-			return false;
-		},
+		probeStatus: async () => ({ loggedIn: true, backendState: "Running", ip: "100.1.2.3", dnsName: "box.tail.ts.net", nodeId: "node-a", error: "" }),
+		readServeRoot: async () => proxy,
 		startServe: async (port) => {
 			log.push(`start-serve ${port}`);
+			proxy = `http://127.0.0.1:${port}`;
 		},
 		stopServe: async () => {
 			log.push("stop-serve");
+			proxy = null;
 		},
 		status,
 	};

@@ -299,3 +299,17 @@ test("拖拽排序：展示顺序由快照 agentOrder 驱动，拖拽结果经 I
 	assert.match(card, /reorder\.register/, "卡片必须注册到重排容器（FLIP 与落点测量依赖它）");
 	assert.match(card, /reorder\.dropPosition/, "落点处必须渲染插入指示线");
 });
+
+test("编辑器思考强度下拉：跟随默认 + AGENT_PROFILE_THINKING_LEVELS，create/update payload 都带 thinkingLevel", () => {
+	const editor = readSource(EDITOR_PATH);
+	const options = readSource("src/renderer/src/components/agents/market/agentThinkingOptions.ts");
+	assert.match(options, /FOLLOW_DEFAULT_THINKING_VALUE/);
+	assert.match(options, /t\("agentMarket\.thinkingFollow"\)/);
+	assert.match(editor, /AGENT_PROFILE_THINKING_LEVELS\.map/);
+	assert.match(editor, /t\("agentMarket\.thinkingLevel"\)/);
+	assert.match(editor, /t\("agentMarket\.thinkingHint"\)/);
+	assert.match(editor, /actions\.updateAgent\(agent\.id,\s*\{[^}]*\bthinkingLevel\b[^}]*\}\)/, "更新 payload 必须显式带 thinkingLevel（undefined 清除）");
+	assert.match(editor, /\.\.\.\(thinkingLevel\s*\?\s*\{\s*thinkingLevel\s*\}\s*:\s*\{\}\)/, "新建 payload 必须带上已选思考强度");
+	const detail = readSource(DETAIL_PATH);
+	assert.match(detail, /agentThinkingLevelLabel\(agent\.thinkingLevel\)/, "详情面板必须展示思考强度");
+});

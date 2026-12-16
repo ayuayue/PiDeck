@@ -67,7 +67,7 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 			{reorder.dropPosition && <span className={cn("pointer-events-none absolute inset-y-1 w-0.5 rounded-full bg-primary", reorder.dropPosition === "before" ? "-left-1" : "-right-1")} aria-hidden="true" />}
 			<button
 				type="button"
-				className="flex min-w-0 items-start gap-2.5 rounded-lg text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+				className="flex min-w-0 items-start gap-2 rounded-lg text-left focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
 				title={selectionMode ? t("common.toggleSelection") : t("agentMarket.detailTitle")}
 				aria-pressed={selectionMode ? checked : undefined}
 				onClick={() => (selectionMode ? onToggleSelect(agent) : onOpen(agent))}
@@ -77,7 +77,7 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 				</span>
 				<span className="flex min-w-0 flex-1 flex-col gap-1">
 					{/* 标题行不换行：徽标换到第二行会让各卡片简介起始位置参差；名称放不下时截断，靠 title 兜住全文。 */}
-					<span className="flex min-w-0 items-center gap-1.5">
+					<span className="flex min-w-0 items-center gap-1">
 						<span className="min-w-0 truncate text-sm font-medium text-foreground" title={agent.name}>
 							{agent.name}
 						</span>
@@ -113,9 +113,9 @@ export function AgentMarketCard({ agent, selectionDefault, active, reorder, sele
 				>
 					<GripVertical className="size-3.5" aria-hidden="true" />
 				</Button>
-				<div className={cn("absolute inset-y-0 right-0 flex items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100", selectionMode && "hidden")}>
+				<div className={cn("absolute inset-y-0 right-0 flex items-center gap-1 opacity-0 transition-opacity duration-fast group-hover:opacity-100 group-focus-within:opacity-100", selectionMode && "hidden")}>
 					{/* 「使用」不建会话：带着该智能体打开新会话页（目录在输入框上方换），发送时才创建并绑定。 */}
-					<Button type="button" size="xs" className="mr-0.5 h-6 px-2 text-xs" title={t("agentMarket.useInSessionHint")} loading={usePending} onClick={() => onUse(agent)}>
+					<Button type="button" size="xs" className="mr-1 h-6 px-2 text-xs" title={t("agentMarket.useInSessionHint")} loading={usePending} onClick={() => onUse(agent)}>
 						{t("agentMarket.use")}
 					</Button>
 					<Button type="button" variant="ghost" size="icon-xs" title={t("agentMarket.setSelectionDefault")} aria-label={t("agentMarket.setSelectionDefault")} disabled={selectionDefault} onClick={() => void actions.setSelectionDefault(agent)}>

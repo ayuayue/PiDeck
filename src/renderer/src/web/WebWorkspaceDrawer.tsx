@@ -25,10 +25,14 @@ export function WebWorkspaceDrawer(props: { projectId: string; open: boolean; on
 		<div className={cn("fixed inset-0 z-50", props.open ? "pointer-events-auto" : "pointer-events-none")} aria-hidden={!props.open}>
 			{/* 遮罩：点击关闭（仅打开时可见） */}
 			<div className={cn("absolute inset-0 bg-black/30 transition-opacity", props.open ? "opacity-100" : "opacity-0")} onClick={props.onClose} />
-			<aside className={cn("absolute top-0 right-0 bottom-0 flex w-[min(400px,100vw)] flex-col border-l border-border bg-background shadow-xl transition-transform duration-200", props.open ? "translate-x-0" : "translate-x-full")} aria-label={t("web.workspaceDrawer")}>
+			<aside
+				data-workspace-drawer=""
+				className={cn("absolute inset-y-0 right-0 flex w-[min(400px,calc(100vw-3rem))] flex-col border-l border-border bg-background pt-[max(0.75rem,env(safe-area-inset-top))] pb-[env(safe-area-inset-bottom)] shadow-xl transition-transform duration-200", props.open ? "translate-x-0" : "translate-x-full")}
+				aria-label={t("web.workspaceDrawer")}
+			>
 				<div className="flex shrink-0 items-center justify-between border-b border-border px-3 py-2">
 					<strong className="text-sm font-semibold">{t("web.workspaceDrawer")}</strong>
-					<Button type="button" variant="ghost" size="icon" className="size-11" onClick={props.onClose} aria-label={t("common.close")}>
+					<Button type="button" variant="ghost" size="icon" className="relative z-10 size-11 shrink-0" onClick={props.onClose} aria-label={t("common.close")}>
 						<X className="size-5" aria-hidden="true" />
 					</Button>
 				</div>

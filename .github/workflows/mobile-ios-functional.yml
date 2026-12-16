@@ -1,0 +1,197 @@
+name: Mobile iOS Functional CI
+
+# Isolated-branch functional coverage on top of the existing launch smoke.
+# Only the Simulator is built; no device build, no signing, no secrets.
+on:
+  push:
+    branches:
+      - mobile/ios-ci-20261215-0920
+    paths:
+      - "ci/ios-functional/**"
+      - ".github/workflows/mobile-ios-functional.yml"
+      - "mobile-capacitor/src/**"
+      - "mobile-capacitor/capacitor.config.ts"
+      - "mobile-capacitor/package.json"
+      - "mobile-capacitor/package-lock.json"
+      - "mobile-capacitor/ios/**"
+      - "src/renderer/src/mobile/**"
+      - "src/main/web/MobilePairing.ts"
+      - "src/main/web/MobileWebOrigin.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mobile-ios-functional-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  functional:
+    name: Simulator functional
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CI_FUNCTIONAL_DIR: ci/ios-functional
+      SIM_BASE_URL: https://pideck-ci.test:8443
+      APP_PATH: ${{ github.workspace }}/mobile-capacitor/ios/DerivedData/Build/Products/Debug-iphonesimulator/App.app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Prepare evidence directory
+        run: echo "EVIDENCE_DIR=$RUNNER_TEMP/ios-functional-evidence" >> "$GITHUB_ENV"
+
+      - name: Toolchain metadata
+        run: |
+          set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode.app
+          mkdir -p "$EVIDENCE_DIR"
+          {
+            xcodebuild -version
+            xcrun --sdk iphonesimulator --show-sdk-version
+            xcrun simctl list runtimes
+            sw_vers
+          } | tee "$EVIDENCE_DIR/environment.txt"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24.13.0"
+
+      - name: Install dependencies
+        run: |
+          set -euo pipefail
+          npm ci
+          npm ci --prefix mobile-capacitor
+
+      - name: Build CI-only web entry and desktop fixture
+        run: |
+          set -euo pipefail
+          mkdir -p "$CI_FUNCTIONAL_DIR/build"
+          mobile-capacitor/node_modules/.bin/esbuild "$CI_FUNCTIONAL_DIR/desktop-entry.ts" \
+            --bundle --platform=node --format=esm --outfile="$CI_FUNCTIONAL_DIR/build/desktop.mjs"
+          node mobile-capacitor/node_modules/vite/bin/vite.js build --config "$CI_FUNCTIONAL_DIR/vite.config.mjs"
+          grep -rq "pideck-ci-functional" "$CI_FUNCTIONAL_DIR/dist" || { echo "CI entry marker missing"; exit 1; }
+
+      - name: Build product web and Simulator app (unsigned, simulated entitlements)
+        run: |
+          set -euo pipefail
+          npm --prefix mobile-capacitor run build
+          if grep -rq "pideck-ci-functional" mobile-capacitor/dist; then
+            echo "CI test entry leaked into the product web bundle"; exit 1
+          fi
+          (cd mobile-capacitor && npx cap sync ios)
+          xcodebuild \
+            -workspace mobile-capacitor/ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath mobile-capacitor/ios/DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            ENABLE_DEBUG_DYLIB=NO \
+            OTHER_LDFLAGS="\$(inherited) -Wl,-sectcreate,__TEXT,__entitlements,$PWD/$CI_FUNCTIONAL_DIR/sim.xcent" \
+            build | tee "$EVIDENCE_DIR/xcodebuild-simulator.log"
+
+          test -d "$APP_PATH"
+          codesign -dv "$APP_PATH" > "$EVIDENCE_DIR/codesign.txt" 2>&1 || true
+          otool -X -s __TEXT __entitlements "$APP_PATH/App" > "$EVIDENCE_DIR/entitlements-hex.txt"
+          # otool prints an address column even with -X; keep only the two-character byte tokens.
+          tr -s '[:space:]' '\n' < "$EVIDENCE_DIR/entitlements-hex.txt" | grep -E '^[0-9a-f]{2}$' | tr -d '\n' | xxd -r -p > "$EVIDENCE_DIR/entitlements.plist"
+          plutil -lint "$EVIDENCE_DIR/entitlements.plist"
+          plutil -p "$EVIDENCE_DIR/entitlements.plist" | tee "$EVIDENCE_DIR/entitlements.txt"
+          grep -q "com.pideck.mobile" "$EVIDENCE_DIR/entitlements.plist" || { echo "Simulated entitlements section missing"; exit 1; }
+
+          if grep -rq "pideck-ci-functional" "$APP_PATH/public"; then
+            echo "CI test entry leaked into the built product"; exit 1
+          fi
+          rm -rf "$APP_PATH/public"
+          mkdir -p "$APP_PATH/public"
+          cp -R "$CI_FUNCTIONAL_DIR/dist/." "$APP_PATH/public/"
+          grep -q "pideck-ci-functional" "$APP_PATH/public/index.html" || { echo "CI entry not installed in Simulator app"; exit 1; }
+          (cd "$APP_PATH/public" && shasum -a 256 index.html assets/* > "$EVIDENCE_DIR/public-sha256.txt")
+
+      - name: Prepare Simulator and runner-local TLS
+        run: |
+          set -euo pipefail
+          TLS_DIR="$CI_FUNCTIONAL_DIR/build/tls"
+          mkdir -p "$TLS_DIR"
+          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 2 \
+            -subj "/CN=PiDeck CI Root" -keyout "$TLS_DIR/ca.key" -out "$TLS_DIR/ca.pem"
+          openssl req -newkey rsa:2048 -sha256 -nodes \
+            -subj "/CN=pideck-ci.test" -keyout "$TLS_DIR/server.key" -out "$TLS_DIR/server.csr"
+          printf "subjectAltName=DNS:pideck-ci.test\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\n" > "$TLS_DIR/server.ext"
+          openssl x509 -req -in "$TLS_DIR/server.csr" -CA "$TLS_DIR/ca.pem" -CAkey "$TLS_DIR/ca.key" \
+            -CAcreateserial -days 2 -sha256 -extfile "$TLS_DIR/server.ext" -out "$TLS_DIR/server.pem"
+          cp "$TLS_DIR/ca.pem" "$TLS_DIR/server.pem" "$EVIDENCE_DIR/"
+
+          if ! grep -q "pideck-ci.test" /etc/hosts; then
+            echo "127.0.0.1 pideck-ci.test" | sudo tee -a /etc/hosts
+          fi
+
+          SDK_VERSION="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          UDID="$(xcrun simctl list devices available --json | SDK_VERSION="$SDK_VERSION" node -e '
+            const data = JSON.parse(require("node:fs").readFileSync(0, "utf8"));
+            const sdk = process.env.SDK_VERSION.split(".").map(Number);
+            const key = (v) => { const p = (v.match(/iOS[- ](\d+)(?:\.(\d+))?/) || []).slice(1).map(Number); return [p[0] || 0, p[1] || 0]; };
+            const le = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] <= b[1]);
+            const runtimes = Object.entries(data.devices)
+              .filter(([runtime, devices]) => /iOS/.test(runtime) && le(key(runtime), sdk) && devices.some((d) => d.isAvailable !== false && /^iPhone/.test(d.name)))
+              .sort((a, b) => { const x = key(a[0]), y = key(b[0]); return x[0] - y[0] || x[1] - y[1]; });
+            const chosen = runtimes[runtimes.length - 1];
+            if (!chosen) process.exit(1);
+            const phone = chosen[1].find((d) => d.isAvailable !== false && /^iPhone/.test(d.name));
+            console.log(phone.udid);
+          ')"
+          test -n "$UDID"
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+          echo "SIM_RUNTIME=$(xcrun simctl list devices --json | UDID="$UDID" node -e 'const d=JSON.parse(require("node:fs").readFileSync(0,"utf8"));for(const [k,v] of Object.entries(d.devices)){const m=v.find(x=>x.udid===process.env.UDID);if(m){console.log(k);break}}')" >> "$GITHUB_ENV"
+
+          xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+          xcrun simctl erase "$UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl keychain "$UDID" add-root-cert "$TLS_DIR/ca.pem"
+          xcrun simctl install "$UDID" "$APP_PATH"
+          xcrun simctl list devices | tee "$EVIDENCE_DIR/simulator-device.txt"
+
+      - name: Run functional phases (native terminate + relaunch)
+        env:
+          # Runner-local control client only; the Simulator trusts the CI CA via simctl keychain.
+          NODE_TLS_REJECT_UNAUTHORIZED: "0"
+        run: |
+          set -euo pipefail
+          TLS_DIR="$CI_FUNCTIONAL_DIR/build/tls"
+          SIM_UDID="$SIM_UDID" \
+          APP_PATH="$APP_PATH" \
+          EVIDENCE_DIR="$EVIDENCE_DIR" \
+          PORT=8443 \
+          BASE_URL="$SIM_BASE_URL" \
+          TLS_CERT="$TLS_DIR/server.pem" \
+          TLS_KEY="$TLS_DIR/server.key" \
+          DEVICE_STORE="$EVIDENCE_DIR/devices.json" \
+          node ci/ios-functional/run-ios.mjs
+
+      - name: Collect evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p "$EVIDENCE_DIR"
+          {
+            echo "run_id=${{ github.run_id }}"
+            echo "run_attempt=${{ github.run_attempt }}"
+            echo "sha=${{ github.sha }}"
+            echo "ref=${{ github.ref }}"
+            echo "sim_udid=${SIM_UDID:-}"
+            echo "sim_runtime=${SIM_RUNTIME:-}"
+            echo "sim_base_url=$SIM_BASE_URL"
+            echo "app_path=$APP_PATH"
+            sha256sum "$APP_PATH/App" 2>/dev/null || true
+          } > "$EVIDENCE_DIR/ci-metadata.txt"
+          grep -n "com.pideck.mobile" "$EVIDENCE_DIR/simulator-device.txt" >> "$EVIDENCE_DIR/ci-metadata.txt" 2>/dev/null || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ios-functional-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.EVIDENCE_DIR }}
+          if-no-files-found: warn

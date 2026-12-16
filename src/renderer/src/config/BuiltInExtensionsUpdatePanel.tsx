@@ -149,7 +149,7 @@ export function BuiltInExtensionsUpdatePanel(props: { onApplied: () => void }) {
 	const hasUpdate = Boolean(check?.ok && check?.hasUpdate);
 
 	return (
-		<div className="mb-3 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2.5">
+		<div className="mb-3 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2">
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-2">
@@ -171,25 +171,25 @@ export function BuiltInExtensionsUpdatePanel(props: { onApplied: () => void }) {
 					{overlayActive && <small className="block text-caption text-muted-foreground">{t("config.builtInExt.restartHint")}</small>}
 				</div>
 				{/* shrink-0 + flex-wrap + justify-end：窄窗口下按钮换行到第二行而不是溢出被裁 */}
-				<div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+				<div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
 					<Button variant="outline" size="sm" onClick={() => void handleCheck()} disabled={Boolean(busy)}>
-						<RefreshCw size={14} strokeWidth={1.8} className="mr-1.5" aria-hidden="true" />
+						<RefreshCw size={14} strokeWidth={1.8} className="mr-1" aria-hidden="true" />
 						{busy === "check" ? t("config.builtInExt.checking") : t("config.builtInExt.check")}
 					</Button>
 					<Button variant="outline" size="sm" onClick={() => void handleUpdate()} disabled={Boolean(busy)}>
-						<UploadCloud size={14} strokeWidth={1.8} className="mr-1.5" aria-hidden="true" />
+						<UploadCloud size={14} strokeWidth={1.8} className="mr-1" aria-hidden="true" />
 						{busy === "update" ? t("config.builtInExt.updating") : t("config.builtInExt.update")}
 					</Button>
 					{/* 还原入口只在确实存在覆盖层/备份时出现，避免普通用户看到无意义的按钮 */}
 					{overlayActive && (
 						<Button variant="ghost" size="sm" onClick={() => void handleRestore(false)} disabled={Boolean(busy)}>
-							<RotateCcw size={14} strokeWidth={1.8} className="mr-1.5" aria-hidden="true" />
+							<RotateCcw size={14} strokeWidth={1.8} className="mr-1" aria-hidden="true" />
 							{t("config.builtInExt.restore")}
 						</Button>
 					)}
 					{status?.hasBackup && (
 						<Button variant="ghost" size="sm" onClick={() => void handleRestore(true)} disabled={Boolean(busy)}>
-							<Undo2 size={14} strokeWidth={1.8} className="mr-1.5" aria-hidden="true" />
+							<Undo2 size={14} strokeWidth={1.8} className="mr-1" aria-hidden="true" />
 							{t("config.builtInExt.restorePrevious")}
 						</Button>
 					)}

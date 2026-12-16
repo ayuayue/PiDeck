@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
-import { readBoundedFile, WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { readBoundedFile } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import type { WebServiceDependencies } from "./WebServiceManager";
@@ -23,6 +23,7 @@ export function toWebAgentProjection(agent: AgentProfile) {
 		builtin: agent.builtin === true,
 		...(agent.backend ? { backend: agent.backend } : {}),
 		...(agent.model ? { model: agent.model } : {}),
+		...(agent.thinkingLevel ? { thinkingLevel: agent.thinkingLevel } : {}),
 		...(agent.systemPrompt ? { systemPrompt: agent.systemPrompt } : {}),
 		usageCount: agent.usageCount,
 		updatedAt: agent.updatedAt,
@@ -69,7 +70,7 @@ export type WebApiRoutesPort = {
 	runtimeAgentIdForSession: (sessionId: string) => string | undefined;
 	runtimeTargetForSession: (sessionId: string) => SessionRuntimeTarget | undefined;
 	executeRestartWithProgress: (target: SessionRuntimeTarget, response: ServerResponse) => Promise<void>;
-	handleStream: (sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }) => void;
+	handleStream: (sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }) => void | ((errorText: string) => void);
 	writeStreamError: (response: ServerResponse, errorText: string) => void;
 };
 

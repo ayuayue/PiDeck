@@ -131,7 +131,7 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 	};
 
 	// 状态一律用 badge 的语义档（info/success/danger/warning/neutral），色值走 foundation
-	// 的 --color-* token，暗色与皮肤自动翻转；不再逐处重写 h-5 px-1.5 text-micro。
+	// 的 --color-* token，暗色与皮肤自动翻转；不再逐处重写 h-5 px-1 text-micro。
 	const renderStatusBadge = (status: AutomationRun["status"]) => {
 		switch (status) {
 			case "queued":
@@ -187,15 +187,15 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 	}
 
 	return (
-		<div className="flex flex-col gap-2.5">
-			<div className="flex flex-wrap items-center justify-between gap-2 pb-0.5">
+		<div className="flex flex-col gap-2">
+			<div className="flex flex-wrap items-center justify-between gap-2 pb-1">
 				<div className="flex items-center gap-2 text-xs text-muted-foreground">
 					<Checkbox checked={allSelected ? true : someSelected ? "indeterminate" : false} disabled={terminalRuns.length === 0 || busy} onCheckedChange={toggleSelectAll} aria-label={t("common.selectAll")} />
 					<span>
 						{t("automation.historyTab")} ({runs.length})
 					</span>
 				</div>
-				<div className="flex items-center gap-1.5">
+				<div className="flex items-center gap-1">
 					<Button variant="outline" size="sm" className="h-6 px-2 text-micro" disabled={selectedIds.size === 0 || busy} onClick={() => setConfirm("delete")}>
 						<Trash2 className="mr-1 size-3" />
 						{t("common.deleteSelected")}
@@ -217,7 +217,7 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 					const totalTokens = (run.inputTokens || 0) + (run.outputTokens || 0);
 
 					return (
-						<div key={run.id} className="flex flex-col gap-2 rounded-lg border border-border/50 bg-bg-panel/30 p-2.5 transition-colors hover:border-border">
+						<div key={run.id} className="flex flex-col gap-2 rounded-lg border border-border/50 bg-bg-panel/30 p-2 transition-colors hover:border-border">
 							<div className="flex items-center justify-between gap-2">
 								<div className="flex min-w-0 items-center gap-2">
 									{!isRunning && <Checkbox checked={selectedIds.has(run.id)} disabled={busy} onCheckedChange={(checked) => toggleRow(run.id, checked === true)} aria-label={run.taskName} />}
@@ -231,7 +231,7 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 									<span className="font-mono text-micro text-muted-foreground">{run.trigger}</span>
 								</div>
 
-								<div className="flex shrink-0 items-center gap-1.5">
+								<div className="flex shrink-0 items-center gap-1">
 									{isRunning && (
 										<Button variant="destructive" size="sm" className="h-6 gap-1 px-2 text-micro" disabled={isAborting} onClick={() => handleAbort(run)}>
 											<StopCircle className="size-3" />
@@ -249,7 +249,7 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 
 							{run.error && <div className="break-all rounded bg-destructive/10 px-2 py-1 font-mono text-micro text-destructive">{run.error}</div>}
 
-							<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/20 pt-1.5 text-micro text-muted-foreground">
+							<div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-border/20 pt-1 text-micro text-muted-foreground">
 								<span className="flex items-center gap-1">
 									<Clock className="size-3 opacity-70" />
 									{formatRunTime(run.startedAt ?? run.queuedAt)}
@@ -262,7 +262,7 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 									</span>
 								)}
 								{totalTokens > 0 && (
-									<span className="flex items-center gap-0.5">
+									<span className="flex items-center gap-1">
 										<Coins className="size-3 opacity-70" />
 										{t("automation.tokensUsed", {
 											tokens: totalTokens.toLocaleString(),
@@ -277,7 +277,7 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 									</span>
 								)}
 								{run.stepCount > 0 && (
-									<span className="flex items-center gap-0.5">
+									<span className="flex items-center gap-1">
 										<Wrench className="size-3 opacity-70" />
 										{t("automation.stepsCount", {
 											steps: String(run.stepCount),
@@ -285,7 +285,7 @@ export function AutomationHistoryList({ projectId, onViewSession }: AutomationHi
 									</span>
 								)}
 								{run.changedFiles != null && run.changedFiles > 0 && (
-									<span className="flex items-center gap-0.5 text-foreground/80">
+									<span className="flex items-center gap-1 text-foreground/80">
 										<FileCode className="size-3 opacity-70" />
 										{t("automation.changedFiles", {
 											count: String(run.changedFiles),

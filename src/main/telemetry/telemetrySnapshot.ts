@@ -10,6 +10,12 @@ export type TelemetrySnapshotDeps = {
 	settings: AppSettings;
 	/** 会话目录条目总数（SessionCatalog.listEntries().length） */
 	sessionsTotal: number;
+	/**
+	 * catalog 里 backend=dsh 的会话数（含草稿与自动导入的外部 DSH 会话）。
+	 * >0 即视为该安装在用 DSH：移除内置 host 前先看这个采用面。
+	 * 自动导入默认开，数字偏保守（把只是被导进的 CLI 会话也算进去），不能当成「本周主动开聊」。
+	 */
+	dshSessionsTotal: number;
 	/** 项目总数（ProjectStore.list().length） */
 	projectsTotal: number;
 	/** 当前活跃的 pi agent 进程数（AgentManager.list().length） */
@@ -50,6 +56,7 @@ export function collectTelemetrySnapshot(deps: TelemetrySnapshotDeps): Telemetry
 		startup_ms: Math.max(0, Math.round(deps.uptimeMs)),
 		// 使用规模：把 DAU 拆出「打开看看」与「重度在用」两层
 		sessions_total: deps.sessionsTotal,
+		dsh_sessions_total: deps.dshSessionsTotal,
 		projects_total: deps.projectsTotal,
 		agents_active: deps.agentsActive,
 		automation_tasks_total: deps.automationTasksTotal,
@@ -64,6 +71,7 @@ export function collectTelemetrySnapshot(deps: TelemetrySnapshotDeps): Telemetry
 		feature_desktop_proxy: settings.desktopProxyEnabled,
 		feature_pi_proxy: settings.piProxyEnabled,
 		feature_feishu: deps.feishuBotsTotal > 0,
+		feature_dsh: deps.dshSessionsTotal > 0,
 		hidden_modules_total: hiddenModules.length,
 		hidden_modules: [...hiddenModules],
 	};

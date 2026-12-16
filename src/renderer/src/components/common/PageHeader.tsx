@@ -20,7 +20,7 @@ import { cn } from "../../lib/utils";
 export function PageHeader(props: {
 	/** 语义图标；标题前的领域标识。 */
 	icon: LucideIcon;
-	/** 图标类覆盖：默认 size-5 裸色；收藏/市场传色块底（size-7 rounded-md bg-primary/10 p-1.5）。 */
+	/** 图标类覆盖：默认 size-5 裸色；收藏/市场传色块底（size-7 rounded-md bg-primary/10 p-1）。 */
 	iconClassName?: string;
 	/** 页面标题（已本地化）。 */
 	title: ReactNode;
@@ -52,7 +52,7 @@ export function PageHeader(props: {
 				</div>
 				{props.subtitle ? <p className="mt-1 truncate text-xs text-muted-foreground">{props.subtitle}</p> : null}
 			</div>
-			{props.actions ? <div className="flex shrink-0 items-center gap-1.5">{props.actions}</div> : null}
+			{props.actions ? <div className="flex shrink-0 items-center gap-1">{props.actions}</div> : null}
 			{hasSearchRow ? <div className="w-full">{props.search}</div> : null}
 		</header>
 	);

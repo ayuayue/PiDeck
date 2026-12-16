@@ -225,7 +225,7 @@ export function TokenDanceTopUpDialog(props: TokenDanceTopUpDialogProps) {
 					{phase === "amount" && (
 						<>
 							<p className="text-muted-foreground">{t("config.tokendance.topUpDesc")}</p>
-							<label className="flex min-w-0 flex-col gap-1.5">
+							<label className="flex min-w-0 flex-col gap-1">
 								<span className="text-xs text-text-tertiary">{t("config.tokendance.topUpAmountLabel")}</span>
 								<Input value={amountInput} onChange={(e) => setAmountInput(e.target.value)} inputMode="numeric" className="h-8 max-w-[12rem] font-mono" placeholder={DEFAULT_TOP_UP_AMOUNT} />
 								<span className="text-micro text-text-tertiary">{t("config.tokendance.topUpAmountHint", { min: TOKENDANCE_TOP_UP_MIN_AMOUNT, max: TOKENDANCE_TOP_UP_MAX_AMOUNT })}</span>
@@ -242,7 +242,7 @@ export function TokenDanceTopUpDialog(props: TokenDanceTopUpDialogProps) {
 							{/* 聚合码内容渲染成二维码：白底独立卡片保证暗色模式下也可扫 */}
 							<div className="flex flex-col items-center gap-2 rounded-sm border border-border-subtle bg-bg-subtle/50 p-3">
 								{qrDataUrl ? (
-									<img src={qrDataUrl} alt={t("config.tokendance.topUpQrAlt")} className="size-44 rounded-sm bg-white p-1.5" />
+									<img src={qrDataUrl} alt={t("config.tokendance.topUpQrAlt")} className="size-44 rounded-sm bg-white p-1" />
 								) : (
 									<span className="flex size-44 items-center justify-center text-text-tertiary">
 										<QrCode className="size-6" aria-hidden="true" />
@@ -258,7 +258,7 @@ export function TokenDanceTopUpDialog(props: TokenDanceTopUpDialogProps) {
 									{expiresLabel ? `（${t("config.tokendance.topUpExpiresAt", { time: expiresLabel })}）` : ""}
 								</span>
 							</p>
-							{pollError && <p className="rounded-sm border border-border-subtle bg-bg-subtle/60 px-2.5 py-1.5 text-xs text-text-tertiary">{t("config.tokendance.topUpStatusRetry", { error: pollError })}</p>}
+							{pollError && <p className="rounded-sm border border-border-subtle bg-bg-subtle/60 px-2 py-1 text-xs text-text-tertiary">{t("config.tokendance.topUpStatusRetry", { error: pollError })}</p>}
 							{session.alipayUrl && (
 								<Button variant="outline" size="sm" className="self-start" onClick={() => void openAlipay()}>
 									<Smartphone className="size-3.5" aria-hidden="true" />
@@ -269,7 +269,7 @@ export function TokenDanceTopUpDialog(props: TokenDanceTopUpDialogProps) {
 					)}
 
 					{phase === "paid" && session && (
-						<p className="flex items-center gap-2 rounded-sm border border-success/30 bg-success/10 px-2.5 py-2 text-xs text-success  ">
+						<p className="flex items-center gap-2 rounded-sm border border-success/30 bg-success/10 px-2 py-2 text-xs text-success  ">
 							<CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
 							<span className="min-w-0">{t("config.tokendance.topUpPaid", { amount: session.amount })}</span>
 						</p>
@@ -280,7 +280,7 @@ export function TokenDanceTopUpDialog(props: TokenDanceTopUpDialogProps) {
 
 					{/* 到账说明：桌面端不做自动重发，提示用户回到会话重试（账户余额已刷新） */}
 					{phase === "paid" && <p className="text-micro text-text-tertiary">{t("config.tokendance.topUpPaidHint")}</p>}
-					{error && <p className="rounded-sm border border-danger/20 bg-danger-soft px-2.5 py-1.5 text-xs text-danger">{error}</p>}
+					{error && <p className="rounded-sm border border-danger/20 bg-danger-soft px-2 py-1 text-xs text-danger">{error}</p>}
 				</div>
 				<DialogFooter className="gap-2">
 					{phase === "paid" ? (

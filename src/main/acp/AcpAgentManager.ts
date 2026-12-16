@@ -311,6 +311,10 @@ export class AcpAgentManager implements SessionAgentGateway {
 		return this.sessionDiscovery.discover(cwd, this.deps, onBatch);
 	}
 
+	scanProjectSessions(cwd: string, options?: { toolId?: string; signal?: AbortSignal }) {
+		return this.sessionDiscovery.scanProject(cwd, { ...this.deps, getTools: () => this.localTools.available() }, options);
+	}
+
 	async create(input: CreateAgentInput): Promise<AgentTab> {
 		const toolId = input.agentPreset ?? "";
 		const tool = await this.localTools.resolve(toolId);

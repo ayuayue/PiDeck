@@ -9,6 +9,7 @@ export function createSessionsPreview(): Pick<PiDesktopApi, "sessions" | "usageS
 	return {
 		sessions: {
 			list: async () => getSessions(),
+			countDiscoveredAcp: async () => 0,
 			// 预览模式无 sidecar：null 让调用方回退标题过滤
 			searchContent: async () => null,
 			// 预览模式无 sidecar：会话内查找不可用（UI 显示不可用态而不是「无匹配」）

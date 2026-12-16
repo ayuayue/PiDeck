@@ -30,15 +30,15 @@ function statusText(item: RemoteTransferUiItem): string {
 export function RemoteProjectTransferStatus(props: { items: readonly RemoteTransferUiItem[]; onCancel: (id: number) => void; onDismiss: (id: number) => void }) {
 	if (props.items.length === 0) return null;
 	return (
-		<section data-testid="remote-transfer-status" aria-live="polite" className="flex flex-col gap-1.5">
+		<section data-testid="remote-transfer-status" aria-live="polite" className="flex flex-col gap-1">
 			{props.items.map((item) => {
 				const active = isRemoteTransferActive(item.phase);
 				const percent = remoteTransferPercent(item);
 				const operation = operationText(item);
 				const status = statusText(item);
 				return (
-					<div key={item.id} data-testid={`remote-transfer-${item.id}`} data-phase={item.phase} className="rounded-md border border-border/50 bg-bg-muted/40 px-2 py-1.5">
-						<div className="flex min-w-0 items-center gap-1.5">
+					<div key={item.id} data-testid={`remote-transfer-${item.id}`} data-phase={item.phase} className="rounded-md border border-border/50 bg-bg-muted/40 px-2 py-1">
+						<div className="flex min-w-0 items-center gap-1">
 							{active ? (
 								<Loader2 className="size-3.5 shrink-0 animate-pideck-spin text-muted-foreground" aria-hidden="true" />
 							) : item.phase === "succeeded" ? (
@@ -58,7 +58,7 @@ export function RemoteProjectTransferStatus(props: { items: readonly RemoteTrans
 								</Button>
 							)}
 						</div>
-						{active ? <Progress className="mt-1.5" value={percent ?? 0} aria-label={t("project.remote.transferProgressAria", { operation })} /> : null}
+						{active ? <Progress className="mt-1" value={percent ?? 0} aria-label={t("project.remote.transferProgressAria", { operation })} /> : null}
 					</div>
 				);
 			})}

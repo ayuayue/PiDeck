@@ -335,8 +335,8 @@ Gitmoji 对应关系：
 	// 供应商卡片自定义顺序：空数组 = 未自定义，按配置原序展示
 	providerOrder: [],
 	dshProviderOrder: [],
-	// ACP 总开关默认 false（opt-in，见 settings.acpEnabled 注释）；工具表默认空。
 	acpEnabled: false,
+	acpShowDiscoveredSessions: false,
 	acpTools: [],
 	// 工具级配置记忆默认空：未记忆时新建会话保持 CLI 自己的默认值。
 	acpToolConfigDefaults: {},
@@ -677,8 +677,8 @@ export class SettingsStore {
 			this.settings.pinnedSessionIds = normalizePinnedSessionIds(parsed.pinnedSessionIds);
 			this.settings.sessionSortMode = normalizeSessionSortMode(parsed.sessionSortMode);
 			this.settings.projectSortMode = normalizeProjectSortMode(parsed.projectSortMode);
-			// ACP 总开关：可选布尔，缺省/非布尔→false（opt-in；老用户升级后 ACP 入口保持关闭直到主动开启）。
 			this.settings.acpEnabled = parsed.acpEnabled === true;
+			this.settings.acpShowDiscoveredSessions = parsed.acpShowDiscoveredSessions === true;
 			// ACP 工具登记表：手改 settings.json 的脏条目在加载边界归一，不等到首次 update。
 			this.settings.acpTools = sanitizeAcpTools(parsed.acpTools);
 			// ACP 工具级配置记忆：手改 settings.json 的脏工具/脏选项在加载边界归一。
@@ -1022,6 +1022,7 @@ export class SettingsStore {
 		if ("acpEnabled" in safePatch) {
 			safePatch.acpEnabled = safePatch.acpEnabled === true;
 		}
+		if ("acpShowDiscoveredSessions" in safePatch) safePatch.acpShowDiscoveredSessions = safePatch.acpShowDiscoveredSessions === true;
 		if ("acpTools" in safePatch) {
 			safePatch.acpTools = sanitizeAcpTools(safePatch.acpTools);
 		}

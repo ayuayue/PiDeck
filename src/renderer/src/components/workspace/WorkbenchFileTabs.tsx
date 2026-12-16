@@ -85,8 +85,8 @@ export function WorkbenchFileTabs(props: { tabs: readonly WorkbenchEditorTabItem
 							}
 						}}
 					>
-						{/* pr-0.5：给斜体向右倾斜的墨迹留出余地，避免尾部字符被自己的 truncate 剪掉 */}
-						<span className="min-w-0 flex-1 truncate pr-0.5">{tab.label}</span>
+						{/* pr-1：给斜体向右倾斜的墨迹留出余地，避免尾部字符被自己的 truncate 剪掉 */}
+						<span className="min-w-0 flex-1 truncate pr-1">{tab.label}</span>
 					</div>
 					<button
 						type="button"

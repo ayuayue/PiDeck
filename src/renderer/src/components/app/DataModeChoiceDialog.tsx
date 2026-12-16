@@ -66,13 +66,13 @@ export function DataModeChoiceDialog() {
 
 					<div className="grid gap-2 sm:grid-cols-2">
 						{/* 共用选项：整卡可点，立即生效 */}
-						<button type="button" className="flex flex-col gap-1.5 rounded-lg border border-border bg-bg-muted/30 p-3 text-left transition-colors hover:bg-accent" onClick={() => choose("shared")}>
+						<button type="button" className="flex flex-col gap-1 rounded-lg border border-border bg-bg-muted/30 p-3 text-left transition-colors hover:bg-accent" onClick={() => choose("shared")}>
 							<span className="text-control font-medium text-foreground">{t("dataMode.sharedTitle")}</span>
 							<span className="text-caption leading-relaxed text-muted-foreground">{t("dataMode.sharedDesc")}</span>
 						</button>
 						{/* 独立选项：卡身为决策按钮，导入开关是卡内独立控件（阻止冒泡语义上互不嵌套） */}
-						<div className="flex flex-col gap-1.5 rounded-lg border border-border bg-bg-muted/30 p-3">
-							<button type="button" className="flex w-full flex-col gap-1.5 rounded-md p-1 text-left transition-colors hover:bg-accent" onClick={() => choose("channel-dev")}>
+						<div className="flex flex-col gap-1 rounded-lg border border-border bg-bg-muted/30 p-3">
+							<button type="button" className="flex w-full flex-col gap-1 rounded-md p-1 text-left transition-colors hover:bg-accent" onClick={() => choose("channel-dev")}>
 								<span className="text-control font-medium text-foreground">{t("dataMode.channelDevTitle")}</span>
 								<span className="text-caption leading-relaxed text-muted-foreground">{t("dataMode.channelDevDesc")}</span>
 							</button>

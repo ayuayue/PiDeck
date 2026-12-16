@@ -34,7 +34,10 @@ export function useLazyListWindow<T>(items: readonly T[], options: { pageSize?: 
 	if (shouldReset) {
 		// resetKey 缺省复用导入列表的成熟收敛逻辑（source 引用比较）；显式 resetKey 时只跟键走。
 		const reset = resetKey === undefined ? resolveImportListWindow(windowState, items, pageSize) : { source: items, count: pageSize };
-		setWindowState({ ...reset, resetKey });
+		const next = { ...reset, resetKey };
+		// 空数组引用抖动不能在渲染期 setState：调用方 `?? []` 每次都是新引用，存进去下一帧又对不上，不收敛就是 React #301。
+		const emptyChurn = next.source.length === 0 && windowState.source.length === 0 && windowState.count === next.count && windowState.resetKey === next.resetKey;
+		if (!emptyChurn) setWindowState(next);
 	}
 
 	const visibleCount = Math.min(windowState.count, items.length);

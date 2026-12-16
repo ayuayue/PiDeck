@@ -55,8 +55,8 @@ export function ScratchPadDraftPicker(props: { drafts: DraftMeta[]; currentDraft
 					// 只按草稿名匹配：value 是绝对路径，默认过滤会被目录名（projects/global）污染。
 					filter={(_value, search, keywords) => ((keywords ?? []).join(" ").toLowerCase().includes(search.toLowerCase()) ? 1 : 0)}
 				>
-					<div className="border-b p-1.5">
-						<div className="flex h-8 items-center gap-2 rounded-md border bg-transparent px-2.5">
+					<div className="border-b p-1">
+						<div className="flex h-8 items-center gap-2 rounded-md border bg-transparent px-2">
 							<Search className="size-4 shrink-0 opacity-50" aria-hidden="true" />
 							<CommandPrimitive.Input placeholder={t("scratchPad.searchDrafts")} className="h-7 w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground" />
 						</div>

@@ -495,26 +495,26 @@ export function AddHostDialog(props: {
 						{/* 小浮层：只覆盖在表单之上，不把下面的字段推下去。 */}
 						<PopoverContent align="end" sideOffset={6} className="w-[21rem] p-0">
 							<div className="overflow-hidden" data-testid="ssh-config-import">
-								<div className="relative border-b border-border-subtle/70 p-1.5">
+								<div className="relative border-b border-border-subtle/70 p-1">
 									<Search className="pointer-events-none absolute left-3.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 									<Input autoFocus value={query} placeholder={t("settings.connections.add.importSearch")} aria-label={t("settings.connections.add.importSearch")} onChange={(event) => setQuery(event.target.value)} className="h-8 border-0 bg-transparent pl-7 text-body shadow-none focus-visible:ring-0" />
 								</div>
 								{/* scroll-ok: bounded SSH config 候选，扫描结果由 max-h 收束 */}
 								<div className="max-h-56 overflow-y-auto p-1">
 									{filtered.length === 0 ? (
-										<div className="flex flex-col items-center gap-1.5 px-3 py-7 text-center">
+										<div className="flex flex-col items-center gap-1 px-3 py-7 text-center">
 											<Search className="size-4 text-muted-foreground/60" aria-hidden="true" />
 											<p className="text-body text-muted-foreground">{t("settings.connections.add.importEmpty")}</p>
 										</div>
 									) : (
-										<ul className="flex flex-col gap-0.5">
+										<ul className="flex flex-col gap-1">
 											{filtered.map((candidate) => (
 												<li key={candidate.alias}>
-													<button type="button" className="group flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:bg-bg-hover focus-visible:bg-bg-hover" onClick={() => applyCandidate(candidate)}>
+													<button type="button" className="group flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left outline-none transition-colors hover:bg-bg-hover focus-visible:bg-bg-hover" onClick={() => applyCandidate(candidate)}>
 														<span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-bg-input text-muted-foreground transition-colors group-hover:text-foreground">
 															<Server className="size-4" aria-hidden="true" />
 														</span>
-														<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+														<span className="flex min-w-0 flex-1 flex-col gap-1">
 															<span className="truncate text-body font-medium text-foreground">{candidate.alias}</span>
 															<span className="truncate font-mono text-label text-muted-foreground">
 																{candidate.user.length > 0 ? candidate.user : currentUser}@{candidate.hostName}
@@ -528,11 +528,11 @@ export function AddHostDialog(props: {
 									)}
 								</div>
 								{/* 被跳过的条目要说明原因：静默少一项会让用户以为自己的配置丢了。 */}
-								<div className="border-t border-border-subtle/70 px-3 py-1.5">
+								<div className="border-t border-border-subtle/70 px-3 py-1">
 									{skipped.length > 0 ? (
 										<details className="text-label text-muted-foreground">
-											<summary className="cursor-pointer select-none py-0.5">{t("settings.connections.add.skipped", { count: String(skipped.length) })}</summary>
-											<ul className="flex flex-col gap-0.5 pb-1">
+											<summary className="cursor-pointer select-none py-1">{t("settings.connections.add.skipped", { count: String(skipped.length) })}</summary>
+											<ul className="flex flex-col gap-1 pb-1">
 												{skipped.map((entry) => (
 													<li key={`${entry.alias}-${entry.reason}`}>
 														{entry.alias} — {skipReasonLabel(entry.reason)}
@@ -541,8 +541,8 @@ export function AddHostDialog(props: {
 											</ul>
 										</details>
 									) : null}
-									{scanNote !== null ? <p className="py-0.5 text-label text-muted-foreground">{scanNote}</p> : null}
-									<p className="py-0.5 text-label text-muted-foreground">{t("settings.connections.add.importHint")}</p>
+									{scanNote !== null ? <p className="py-1 text-label text-muted-foreground">{scanNote}</p> : null}
+									<p className="py-1 text-label text-muted-foreground">{t("settings.connections.add.importHint")}</p>
 								</div>
 							</div>
 						</PopoverContent>
@@ -670,12 +670,12 @@ export function AddHostDialog(props: {
 											{/* 扫描到的私钥放进下拉里：默认不占版面，点开才出现。 */}
 											<PopoverContent align="start" sideOffset={4} className="w-[26rem] max-w-[var(--radix-popover-content-available-width)] p-1">
 												{/* scroll-ok: bounded 私钥候选，条目有限且由 max-h 收束 */}
-												<ul className="flex max-h-56 flex-col gap-0.5 overflow-y-auto">
+												<ul className="flex max-h-56 flex-col gap-1 overflow-y-auto">
 													{identitySuggestions.map((path) => (
 														<li key={path}>
 															<button
 																type="button"
-																className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left font-mono text-label text-muted-foreground outline-none transition-colors hover:bg-bg-hover hover:text-foreground focus-visible:bg-bg-hover", form.identityFile === path && "bg-bg-hover text-foreground")}
+																className={cn("flex w-full items-center gap-2 rounded-md px-2 py-1 text-left font-mono text-label text-muted-foreground outline-none transition-colors hover:bg-bg-hover hover:text-foreground focus-visible:bg-bg-hover", form.identityFile === path && "bg-bg-hover text-foreground")}
 																title={path}
 																onClick={() => {
 																	setForm((current) => ({ ...current, identityFile: path }));
@@ -722,7 +722,7 @@ export function AddHostDialog(props: {
 
 						{/* 内联环境检测：四步状态 + pi 结论。整个过程就在这张表单里，不再弹独立进度框。 */}
 						{setupStarted ? (
-							<div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-bg-panel/50 p-3">
+							<div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-bg-panel/50 p-3">
 								<ol aria-live="polite" className="flex flex-col gap-1">
 									{SETUP_STEPS.map((key) => {
 										const status = steps[key];
@@ -738,9 +738,9 @@ export function AddHostDialog(props: {
 								</ol>
 
 								{piOutcome?.state === "found" ? (
-									<div className="flex flex-col gap-0.5 border-t border-border-subtle/70 pt-2">
-										<p role="status" className="flex items-start gap-1.5 text-label text-[var(--color-success)]">
-											<CircleCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+									<div className="flex flex-col gap-1 border-t border-border-subtle/70 pt-2">
+										<p role="status" className="flex items-start gap-1 text-label text-[var(--color-success)]">
+											<CircleCheck className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
 											<span className="min-w-0">{t("settings.connections.add.piFound", { version: piOutcome.version })}</span>
 										</p>
 										<p className="break-all pl-5 font-mono text-label text-muted-foreground">{piOutcome.piPath}</p>
@@ -750,12 +750,12 @@ export function AddHostDialog(props: {
 
 								{piOutcome?.state === "failed" ? (
 									<div className="flex flex-col gap-2 border-t border-border-subtle/70 pt-2">
-										<p role="status" className="flex items-start gap-1.5 text-label text-destructive">
-											<TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+										<p role="status" className="flex items-start gap-1 text-label text-destructive">
+											<TriangleAlert className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
 											<span className="min-w-0">{remotePiProbeReason(piOutcome.code)}</span>
 										</p>
 										{piOutcome.code === "REMOTE_PI_NOT_FOUND" ? (
-											<div className="flex flex-col gap-1.5 rounded-md bg-bg-panel p-2">
+											<div className="flex flex-col gap-1 rounded-md bg-bg-panel p-2">
 												<span className="text-label text-muted-foreground">{t("settings.connections.add.piInstallHint")}</span>
 												<div className="flex flex-wrap items-center gap-2">
 													<code className="min-w-0 flex-1 select-all break-all rounded bg-muted px-2 py-1 font-mono text-label">{PI_INSTALL_COMMAND}</code>
@@ -771,7 +771,7 @@ export function AddHostDialog(props: {
 
 								{/* 手填路径：探测失败时的出路，探测成功时也能改成另一个 pi。 */}
 								{steps.pi === "failed" || steps.pi === "done" ? (
-									<div className="flex flex-col gap-1.5 border-t border-border-subtle/70 pt-2">
+									<div className="flex flex-col gap-1 border-t border-border-subtle/70 pt-2">
 										<Label htmlFor="remote-pi-path">{t("settings.connections.add.piPathLabel")}</Label>
 										<div className="flex flex-wrap items-center gap-2">
 											<Input
@@ -800,16 +800,16 @@ export function AddHostDialog(props: {
 
 						{testResult !== null ? (
 							<div role="status" className={cn("flex flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/50 px-3 py-2 text-label", testResult.ok ? "text-[var(--color-success)]" : "text-destructive")}>
-								<p className="flex items-start gap-1.5">
-									{testResult.ok ? <CircleCheck className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" /> : <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />}
+								<p className="flex items-start gap-1">
+									{testResult.ok ? <CircleCheck className="mt-1 size-3.5 shrink-0" aria-hidden="true" /> : <TriangleAlert className="mt-1 size-3.5 shrink-0" aria-hidden="true" />}
 									<span className="min-w-0 break-all">{testResult.ok ? t("settings.connections.add.testOk", { fingerprint: testResult.fingerprint }) : t("settings.connections.add.testFailed", { reason: testResult.reason })}</span>
 								</p>
 								{testResult.ok ? <p className="pl-5 text-label text-muted-foreground">{t("settings.connections.add.testOkHint")}</p> : null}
 							</div>
 						) : null}
 						{error !== null ? (
-							<div role="alert" className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-label text-destructive">
-								<TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+							<div role="alert" className="flex items-start gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-label text-destructive">
+								<TriangleAlert className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
 								<span className="min-w-0 break-words">{error}</span>
 							</div>
 						) : null}

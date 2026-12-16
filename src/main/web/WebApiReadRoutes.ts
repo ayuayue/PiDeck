@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
-import { readBoundedFile, WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { readBoundedFile, webCorsHeaders } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import type { WebServiceDependencies } from "./WebServiceManager";
@@ -21,7 +21,7 @@ export class WebApiReadRoutes extends WebApiRouteContext {
 			"content-disposition": 'attachment; filename="easytier.toml"',
 			"content-length": String(body.length),
 			"cache-control": "no-store",
-			...WEB_CORS_HEADERS,
+			...webCorsHeaders(response),
 		});
 		response.end(body);
 		return true;
@@ -36,7 +36,7 @@ export class WebApiReadRoutes extends WebApiRouteContext {
 			// 304 也要带 CORS：缓存命中时浏览器仍按本次响应做跨域校验（#435 同类缺口）。
 			// cache-control 用 no-cache 而不是 no-store：后者禁止客户端留存副本，等于让 ETag
 			// 没有可复用对象，条件请求永远命中不了（#442 第 3 点）。no-cache = 可存但每次必校验。
-			response.writeHead(304, { etag, "cache-control": "no-cache", ...WEB_CORS_HEADERS });
+			response.writeHead(304, { etag, "cache-control": "no-cache", ...webCorsHeaders(response) });
 			response.end();
 			return true;
 		}

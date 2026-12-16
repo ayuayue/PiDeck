@@ -30,7 +30,7 @@ function TargetLanguagePicker({ value, onChange }: { value: AgentTranslateTarget
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger asChild>
-				<button type="button" aria-label={t("selectionTool.targetLabel")} title={t("selectionTool.targetLabel")} className="inline-flex h-7 max-w-[104px] min-w-0 items-center gap-1 rounded-md px-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground">
+				<button type="button" aria-label={t("selectionTool.targetLabel")} title={t("selectionTool.targetLabel")} className="inline-flex h-7 max-w-[104px] min-w-0 items-center gap-1 rounded-md px-1 text-xs text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground">
 					<Globe size={12} className="shrink-0" aria-hidden="true" />
 					<span className="min-w-0 truncate">{t(AGENT_TRANSLATE_TARGET_LABEL_KEYS[value])}</span>
 					<ChevronDown size={11} className="shrink-0" aria-hidden="true" />
@@ -242,7 +242,7 @@ export function SelectionToolWindowView() {
 	return (
 		<div role="dialog" aria-label={t("selectionTool.windowTitle")} className="flex h-full w-full flex-col overflow-hidden rounded-[12px] border border-border/80 bg-popover text-popover-foreground shadow-[0_16px_40px_-16px_rgba(0,0,0,0.55)]">
 			{/* 折叠条只留智能体 / 翻译·问答 / 关闭；目标语言与复制·发送在展开面板里。 */}
-			<header className={expanded ? "flex h-11 shrink-0 items-center gap-1.5 border-b border-border-subtle/70 px-2 [-webkit-app-region:drag]" : "flex h-full shrink-0 items-center gap-2 px-2.5 [-webkit-app-region:drag]"}>
+			<header className={expanded ? "flex h-11 shrink-0 items-center gap-1 border-b border-border-subtle/70 px-2 [-webkit-app-region:drag]" : "flex h-full shrink-0 items-center gap-2 px-2 [-webkit-app-region:drag]"}>
 				<div className="min-w-0 shrink-0 [-webkit-app-region:no-drag]">
 					<AgentInvokeAgentPicker agents={agents} selected={selectedAgent} onSelect={handleAgentSelect} compact={!expanded} />
 				</div>
@@ -267,7 +267,7 @@ export function SelectionToolWindowView() {
 				) : null}
 				<span className="min-w-0 flex-1" />
 				{expanded ? (
-					<div className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
+					<div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
 						<button type="button" className={ICON_BUTTON} aria-label={t("selectionTool.copy")} title={t("selectionTool.copy")} disabled={!hasResult} onClick={handleCopy}>
 							<Copy size={13} aria-hidden="true" />
 						</button>
@@ -282,7 +282,7 @@ export function SelectionToolWindowView() {
 			</header>
 
 			{expanded ? (
-				<div className="flex min-h-0 flex-1 flex-col gap-2 px-2.5 pt-2">
+				<div className="flex min-h-0 flex-1 flex-col gap-2 px-2 pt-2">
 					{reasonHint ? <div className="shrink-0 rounded-md bg-warning/10 px-2 py-1 text-micro leading-relaxed text-warning">{reasonHint}</div> : null}
 
 					{capturedText.trim() ? (
@@ -291,7 +291,7 @@ export function SelectionToolWindowView() {
 							<div className="max-h-12 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{capturedText}</div>
 						</div>
 					) : (
-						<div className="flex shrink-0 flex-col gap-1.5">
+						<div className="flex shrink-0 flex-col gap-1">
 							<Textarea value={draft} onChange={handleDraftChange} maxLength={AGENT_INVOKE_TEXT_MAX_CHARS} rows={2} placeholder={t("selectionTool.windowEmpty")} aria-label={t("agentInvoke.sourceTitle")} className="max-h-16 min-h-10 resize-none border-border-subtle bg-muted/15 text-xs" />
 							<div className="flex justify-end">
 								<Button size="sm" variant="outline" disabled={!canRun} onClick={handleRun}>
@@ -306,7 +306,7 @@ export function SelectionToolWindowView() {
 						{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
 						<div className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap pb-1 text-control leading-relaxed [overflow-wrap:anywhere]">
 							{invokeState.phase === "starting" ? (
-								<span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+								<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
 									<Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" />
 									{t("agentInvoke.starting")}
 								</span>
@@ -318,7 +318,7 @@ export function SelectionToolWindowView() {
 							) : invokeState.text ? (
 								<span>{invokeState.text}</span>
 							) : running ? (
-								<span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+								<span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
 									<Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" />
 									{action === "translate" ? t("selectionTool.translating") : t("agentInvoke.running")}
 								</span>
@@ -328,13 +328,13 @@ export function SelectionToolWindowView() {
 						</div>
 
 						{running || invokeState.phase === "error" || hasResult ? (
-							<div className="flex shrink-0 items-center gap-1 border-t border-border-subtle/60 pt-1.5">
+							<div className="flex shrink-0 items-center gap-1 border-t border-border-subtle/60 pt-1">
 								{running ? (
 									<>
 										<Loader2 size={11} className="shrink-0 animate-pideck-spin text-muted-foreground" aria-hidden="true" />
 										<span className="min-w-0 truncate text-micro text-muted-foreground">{action === "translate" ? t("selectionTool.translating") : t("agentInvoke.running")}</span>
 										<span className="min-w-0 flex-1" />
-										<button type="button" className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground" onClick={cancelInvoke}>
+										<button type="button" className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-micro text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground" onClick={cancelInvoke}>
 											<Square size={10} aria-hidden="true" />
 											{t("agentInvoke.stop")}
 										</button>
@@ -342,7 +342,7 @@ export function SelectionToolWindowView() {
 								) : (
 									<>
 										<span className="min-w-0 flex-1 truncate text-micro text-muted-foreground">{invokeState.phase === "error" ? t("agentInvoke.errorTitle") : ""}</span>
-										<button type="button" className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground" onClick={handleRun}>
+										<button type="button" className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-micro text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground" onClick={handleRun}>
 											<RefreshCw size={10} aria-hidden="true" />
 											{t("agentInvoke.retry")}
 										</button>

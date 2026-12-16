@@ -161,7 +161,7 @@ function renderChangeDirRow(dir: string, label: string, dirResources: GitResourc
 	return (
 		<div
 			key={dir || "root"}
-			className="group/dir flex h-7 cursor-pointer items-center gap-1.5 rounded-sm pr-2 text-body select-none transition-[background-color,border-color,box-shadow,transform] duration-base ease-out-quint hover:bg-muted active:scale-[0.998] focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none"
+			className="group/dir flex h-7 cursor-pointer items-center gap-1 rounded-sm pr-2 text-body select-none transition-[background-color,border-color,box-shadow,transform] duration-base ease-out-quint hover:bg-muted active:scale-[0.998] focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none"
 			style={{ paddingLeft: CHANGE_ROW_BASE_PADDING + depth * CHANGE_TREE_INDENT_PX }}
 			/* 折叠是目录展开的唯一入口，键盘必须可达（GitGraph 行同款 inset 焦点环） */
 			role="button"
@@ -182,7 +182,7 @@ function renderChangeDirRow(dir: string, label: string, dirResources: GitResourc
 			<span className="min-w-0 flex-1 truncate font-normal text-[var(--git-panel-fg)]" title={dir || "/"}>
 				{label}
 			</span>
-			<span className="ml-auto flex items-center gap-0.5">
+			<span className="ml-auto flex items-center gap-1">
 				{!ctx.readOnly && !ctx.indexActionsOnly && ctx.stageDir && stageable.length > 0 && (
 					<Button
 						type="button"
@@ -343,12 +343,12 @@ export function compareStatusLetter(status: GitFileStatus): string {
 export function FileIcon({ name, className }: { name: string; className?: string }) {
 	try {
 		const { svg, colorName } = getFileIconSeti(name);
-		return <span aria-hidden="true" className={cn("mr-1.5 inline-flex size-5 shrink-0 items-center justify-center [&_svg]:size-full [&_svg]:fill-current", className)} style={{ color: getFileIconColor(colorName) }} dangerouslySetInnerHTML={{ __html: svg }} />;
+		return <span aria-hidden="true" className={cn("mr-1 inline-flex size-5 shrink-0 items-center justify-center [&_svg]:size-full [&_svg]:fill-current", className)} style={{ color: getFileIconColor(colorName) }} dangerouslySetInnerHTML={{ __html: svg }} />;
 	} catch {
 		// 未知类型兜底：FileText 线性图标（16px，与 Seti 图标同槽位）而非空透明方块——
 		// 空方块在非代码文件密集的目录里像图标加载失败。
 		return (
-			<span aria-hidden="true" className={cn("mr-1.5 inline-flex size-5 shrink-0 items-center justify-center text-[var(--git-desc-fg)] [&_svg]:size-4", className)}>
+			<span aria-hidden="true" className={cn("mr-1 inline-flex size-5 shrink-0 items-center justify-center text-[var(--git-desc-fg)] [&_svg]:size-4", className)}>
 				<FileText />
 			</span>
 		);
@@ -394,11 +394,11 @@ export function ResourceRow(props: {
 	const letter = props.compareStatus ? compareStatusLetter(props.compareStatus) : props.letter;
 	const rowPadding = { paddingLeft: CHANGE_ROW_BASE_PADDING + (props.indent ?? 0) };
 	const row = (
-		<div className={`group git-resource-row relative flex h-7 items-center gap-1.5 rounded-sm pr-2 text-body transition-[background-color,border-color,box-shadow] duration-base hover:bg-muted focus-within:bg-muted ${tone}`} title={props.path}>
+		<div className={`group git-resource-row relative flex h-7 items-center gap-1 rounded-sm pr-2 text-body transition-[background-color,border-color,box-shadow] duration-base hover:bg-muted focus-within:bg-muted ${tone}`} title={props.path}>
 			{props.onOpen ? (
 				<button
 					type="button"
-					className="git-resource-open flex h-full min-w-0 flex-1 cursor-pointer appearance-none items-center gap-1.5 border-0 bg-transparent p-0 text-left font-inherit transition-[color,background-color,opacity] duration-fast ease-out-quint focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70 active:opacity-90"
+					className="git-resource-open flex h-full min-w-0 flex-1 cursor-pointer appearance-none items-center gap-1 border-0 bg-transparent p-0 text-left font-inherit transition-[color,background-color,opacity] duration-fast ease-out-quint focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70 active:opacity-90"
 					style={rowPadding}
 					aria-label={t("git.openWorkspaceDiff", { path: props.path })}
 					aria-busy={opening}
@@ -418,7 +418,7 @@ export function ResourceRow(props: {
 					<span className="git-resource-name min-w-0 flex-1 truncate text-[var(--git-panel-fg)]">{name}</span>
 				</button>
 			) : (
-				<div className="flex h-full min-w-0 flex-1 cursor-default items-center gap-1.5 border-0 bg-transparent p-0 text-left font-inherit" style={rowPadding}>
+				<div className="flex h-full min-w-0 flex-1 cursor-default items-center gap-1 border-0 bg-transparent p-0 text-left font-inherit" style={rowPadding}>
 					<span aria-hidden="true" className="h-full w-4 shrink-0" />
 					<FileIcon name={name} className="mr-0 size-6" />
 					<span className="git-resource-name min-w-0 flex-1 truncate text-[var(--git-panel-fg)]">{name}</span>
@@ -428,7 +428,7 @@ export function ResourceRow(props: {
 				// 行内操作绝对定位在状态字母左侧：放进流里会常驻占宽（两个按钮 ~54px），
 				// 文件名在窄侧栏里被挤到只剩几个字符。不 hover 时完全不吃文件名宽度，
 				// hover 时用与行 hover 同色的底把底下的文件名盖住，不叠字。
-				<div className="pointer-events-none absolute inset-y-0 right-[29px] flex items-center gap-0.5 rounded-sm bg-muted pl-2 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
+				<div className="pointer-events-none absolute inset-y-0 right-[29px] flex items-center gap-1 rounded-sm bg-muted pl-2 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100">
 					{props.actions.map((action) => (
 						<Button
 							variant="ghost"
@@ -510,7 +510,7 @@ export type ChangesGroupSpec = {
 function GroupHeaderRow(props: { spec: ChangesGroupSpec; border: boolean }) {
 	return (
 		<div className={`group flex h-7 items-center bg-transparent pr-2 pl-2 hover:bg-muted${props.spec.open ? " open" : ""}${props.border ? " border-b border-[var(--git-panel-border)]" : ""}`}>
-			<button type="button" className="inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none" aria-expanded={props.spec.open} onClick={props.spec.onToggle}>
+			<button type="button" className="inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-left text-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none" aria-expanded={props.spec.open} onClick={props.spec.onToggle}>
 				{/* 与下方目录行的 twistie 同列（16px 槽 + 3px 偏移） */}
 				<span aria-hidden="true" className="inline-flex h-full w-4 shrink-0 translate-x-[3px] items-center justify-center">
 					<Twistie open={props.spec.open} />

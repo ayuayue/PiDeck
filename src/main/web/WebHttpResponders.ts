@@ -11,6 +11,7 @@ import { extname } from "node:path";
 import { gzipSync } from "node:zlib";
 import { replaceExpandedRefBlocksWithLabels } from "../../shared/expandedRefBlocks";
 import { webEnUS } from "./WebI18n";
+import { mobileWebCorsHeaders } from "./MobileWebOrigin";
 
 /** /api JSON 请求体逻辑上限：超出后丢弃剩余数据并回 413（合法 payload 都是短 JSON，见 memo H3） */
 const MAX_JSON_BODY_BYTES = 2 * 1024 * 1024;
@@ -147,6 +148,11 @@ function acceptsGzip(header: string | undefined): boolean {
  */
 export const WEB_CORS_HEADERS: Record<string, string> = { "access-control-allow-origin": "*" };
 
+/** Request-aware headers for JSON, errors, streams and direct route responses alike. */
+export function webCorsHeaders(response: ServerResponse): Record<string, string> {
+	return mobileWebCorsHeaders(response) ?? WEB_CORS_HEADERS;
+}
+
 /**
  * JSON 响应出口。客户端接受 gzip 且载荷超过阈值时按 gzip 下发（局域网/外网访问下
  * /api/state 与 /messages/page 可省 ~75% 流量）。压缩失败一律回退明文，不让客户端拿到坏流。
@@ -156,6 +162,8 @@ export function sendJson(response: ServerResponse, body: unknown, extraHeaders: 
 	// 取请求头走 ServerResponse.req（node:http 的 OutgoingMessage 持有来源请求），
 	// 避免为压缩把 request 透传到每一个路由调用点。
 	const acceptEncoding = response.req?.headers["accept-encoding"];
+	const cors = webCorsHeaders(response);
+	const vary = cors.vary ? `${cors.vary}, accept-encoding` : "accept-encoding";
 	if (payload.byteLength >= GZIP_MIN_BYTES && acceptsGzip(typeof acceptEncoding === "string" ? acceptEncoding : acceptEncoding?.[0])) {
 		let compressed: Buffer | undefined;
 		try {
@@ -168,8 +176,8 @@ export function sendJson(response: ServerResponse, body: unknown, extraHeaders: 
 				"content-type": "application/json; charset=utf-8",
 				"content-encoding": "gzip",
 				"cache-control": "no-store",
-				...WEB_CORS_HEADERS,
-				vary: "accept-encoding",
+				...cors,
+				vary,
 				...extraHeaders,
 			});
 			response.end(compressed);
@@ -179,8 +187,8 @@ export function sendJson(response: ServerResponse, body: unknown, extraHeaders: 
 	response.writeHead(200, {
 		"content-type": "application/json; charset=utf-8",
 		"cache-control": "no-store",
-		...WEB_CORS_HEADERS,
-		...(acceptEncoding ? { vary: "accept-encoding" } : {}),
+		...cors,
+		...(acceptEncoding ? { vary } : {}),
 		...extraHeaders,
 	});
 	response.end(payload);
@@ -205,7 +213,7 @@ export function sendError(response: ServerResponse, statusCode: number, code: st
 	response.writeHead(statusCode, {
 		"content-type": "application/json; charset=utf-8",
 		"cache-control": "no-store",
-		...WEB_CORS_HEADERS,
+		...webCorsHeaders(response),
 	});
 	response.end(
 		JSON.stringify({
@@ -218,7 +226,7 @@ export function sendError(response: ServerResponse, statusCode: number, code: st
 
 export function sendNoContent(response: ServerResponse): void {
 	response.writeHead(204, {
-		...WEB_CORS_HEADERS,
+		...webCorsHeaders(response),
 		"access-control-allow-methods": "GET,POST,OPTIONS",
 		// authorization 必须放行：跨域 POST 带 Bearer 时浏览器会先发预检，只允许 content-type
 		// 等于逼客户端退化成 ?token=（GET 还行，POST 无路可走）。

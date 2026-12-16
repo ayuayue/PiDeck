@@ -152,3 +152,7 @@ docs-site/guide/host-plugins.md
 /.alma/
 /.delivery/
 .alma-snapshots
+
+# 本地验收证据（截图、运行报告与线上探测结果不入库）
+/PiDeck-Mobile-Evidence-1.0.8/
+/PiDeck-Public-Relay-Evidence/

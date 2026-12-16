@@ -14,6 +14,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const source = readFileSync("src/renderer/src/components/app/GitPanel.tsx", "utf8");
+const remoteChanges = readFileSync("src/renderer/src/components/workspace/RemoteGitChangesSection.tsx", "utf8");
 
 test("git panel ahead/behind badges use --color-info background and inverse text", () => {
 	// 领先（ahead）与落后（behind）角标：各自只出现一次角标样式
@@ -31,5 +32,15 @@ test("git panel ahead/behind badges use --color-info background and inverse text
 		// 固定白字只在浅色 info 上对比稳定，暗色 info 是亮蓝——必须走 inverse token
 		assert.match(cls, /text-\[var\(--color-text-inverse\)\]/, "角标文字应为 --color-text-inverse");
 		assert.doesNotMatch(cls, /text-white/, "角标文字禁止写死白色");
+	}
+});
+
+test("commit form section gap is larger than its internal gap and stays on the 4px grid", () => {
+	const commitBox = "flex shrink-0 flex-col gap-2 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-3 pt-2 pb-3";
+	for (const file of [source, remoteChanges]) {
+		assert.match(file, new RegExp(commitBox.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+		assert.match(file, /flex items-stretch gap-1/);
+		assert.doesNotMatch(file, /px-2\.5 pt-2 pb-1\.5/);
+		assert.doesNotMatch(file, /items-stretch gap-1\.5/);
 	}
 });

@@ -57,8 +57,8 @@ export function StackTrace(props: { trace: string; defaultOpen?: boolean; onOpen
 
 	return (
 		<section className={cn("overflow-hidden rounded-md border border-border-subtle bg-bg-panel", props.className)}>
-			<div className="flex min-w-0 items-center gap-2 px-2 py-1.5">
-				<button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+			<div className="flex min-w-0 items-center gap-2 px-2 py-1">
+				<button type="button" className="flex min-w-0 flex-1 items-center gap-1 text-left" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
 					<ChevronDown className={cn("size-3.5 shrink-0 transition-transform", !open && "-rotate-90")} aria-hidden="true" />
 					<span className="shrink-0 font-mono text-caption font-semibold text-danger">{errorType}</span>
 					<span className="min-w-0 truncate text-caption text-text-secondary">{errorMessage}</span>

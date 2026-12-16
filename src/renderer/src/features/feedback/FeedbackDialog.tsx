@@ -132,7 +132,7 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 							<MonitorCheck size={18} className="text-primary" aria-hidden="true" />
 							{t("feedback.title")}
 						</DialogTitle>
-						<p className="mt-0.5 text-xs text-muted-foreground">{t("feedback.intro")}</p>
+						<p className="mt-1 text-xs text-muted-foreground">{t("feedback.intro")}</p>
 					</div>
 					<DialogClose asChild>
 						<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")}>
@@ -148,7 +148,7 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 							<TabsTrigger value="health">
 								{t("feedback.tab.health")}
 								{summary && summary.error > 0 ? (
-									<Badge variant="destructive" className="ml-1.5 h-4 px-1 text-micro">
+									<Badge variant="destructive" className="ml-1 h-4 px-1 text-micro">
 										{summary.error}
 									</Badge>
 								) : null}
@@ -175,10 +175,10 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 
 						{/* ── 环境诊断 ── */}
 						<TabsContent value="health" className="m-0 flex h-full flex-col">
-							<div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
+							<div className="flex flex-wrap items-center gap-2 border-b px-4 py-2">
 								<Button variant="default" size="sm" disabled={feedback.state === "running"} onClick={() => void feedback.runCheck()}>
 									{feedback.state === "running" ? <RefreshCw size={15} className="animate-pideck-spin" aria-hidden="true" /> : <MonitorCheck size={15} aria-hidden="true" />}
-									<span className="ml-1.5">{t(STATE_LABEL[feedback.state])}</span>
+									<span className="ml-1">{t(STATE_LABEL[feedback.state])}</span>
 								</Button>
 								{feedback.report ? (
 									<div className="ml-auto flex items-center gap-2 text-xs text-muted-foreground">
@@ -211,7 +211,7 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 									<div className="space-y-2">
 										{feedback.report!.checks.map((check) => (
 											<div key={check.id} className="flex items-start gap-2 rounded-lg border px-3 py-2">
-												<span className={cn("mt-0.5 rounded px-1.5 py-0.5 text-micro font-medium", STATUS_TONE[check.status])}>{check.status.toUpperCase()}</span>
+												<span className={cn("mt-1 rounded px-1 py-1 text-micro font-medium", STATUS_TONE[check.status])}>{check.status.toUpperCase()}</span>
 												<div className="min-w-0 flex-1">
 													<div className="text-sm font-medium">{t(`health.check.${check.id}` as never)}</div>
 													{check.detail ? (
@@ -230,18 +230,18 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 
 						{/* ── AI 分析 ── */}
 						<TabsContent value="ai" className="m-0 flex h-full flex-col">
-							<div className="border-b px-4 py-2.5">
+							<div className="border-b px-4 py-2">
 								<SectionHeading className="[&>h3]:text-sm" title={t("feedback.ai.title")} description={t("feedback.ai.hint")} />
 							</div>
 							<div className="flex min-h-0 flex-1 flex-col p-4">
 								<div className="mb-2 flex justify-end">
 									<Button variant="secondary" size="sm" onClick={() => void handleCopyPrompt()}>
 										<Copy size={14} aria-hidden="true" />
-										<span className="ml-1.5">{t("feedback.copyReport")}</span>
+										<span className="ml-1">{t("feedback.copyReport")}</span>
 									</Button>
 									<Button variant="default" size="sm" className="ml-2" disabled={!feedback.report || !onCreateSessionWithPrompt} onClick={() => void handleCreateSession()} title={t("feedback.ai.createSessionHint")}>
 										<MessageSquarePlus size={14} aria-hidden="true" />
-										<span className="ml-1.5">{t("feedback.ai.createSession")}</span>
+										<span className="ml-1">{t("feedback.ai.createSession")}</span>
 									</Button>
 								</div>
 								<ScrollArea className="min-h-0 flex-1 rounded-lg border bg-muted/30 p-3">
@@ -252,7 +252,7 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 
 						{/* ── 导出分享 ── */}
 						<TabsContent value="share" className="m-0 flex h-full flex-col">
-							<div className="border-b px-4 py-2.5">
+							<div className="border-b px-4 py-2">
 								<SectionHeading className="[&>h3]:text-sm" title={t("feedback.share.title")} description={t("feedback.share.hint")} />
 							</div>
 							<div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
@@ -308,7 +308,7 @@ export function FeedbackDialog({ open, project, appInfo, onClose, onToast, onOpe
 								<div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-3">
 									<Button variant="default" size="sm" onClick={() => void handleOpenIssue()} disabled={!onOpenExternal} title={t("feedback.openIssueHint")}>
 										<Bug size={14} aria-hidden="true" />
-										<span className="ml-1.5">{t("feedback.openIssue")}</span>
+										<span className="ml-1">{t("feedback.openIssue")}</span>
 									</Button>
 									<Button variant="secondary" size="sm" onClick={() => onOpenExternal?.("https://github.com/ayuayue/PiDeck")} disabled={!onOpenExternal}>
 										{t("feedback.authorGithub")}

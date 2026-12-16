@@ -365,9 +365,9 @@ export function ModelsTable(props: ModelsTableProps) {
 													))}
 												</div>
 												<div className="mt-1 text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelsPickHint")}</div>
-												{m.reasoning !== true && <div className="mt-0.5 text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelsReasoningHint")}</div>}
+												{m.reasoning !== true && <div className="mt-1 text-micro leading-relaxed text-text-tertiary">{t("config.thinkingLevelsReasoningHint")}</div>}
 												{canEditThinkingDefault && (
-													<div className="mt-1.5 border-t border-border-subtle pt-1.5">
+													<div className="mt-1 border-t border-border-subtle pt-1">
 														{/* 说明跟在标题右侧（不另起一行）；下面是 Pi 对「已保存配置」的只读探测结果 */}
 														<div className="mb-1 flex items-baseline justify-between gap-2">
 															<span className="shrink-0 text-micro font-semibold text-text-secondary">{t("config.thinkingLevelDefault")}</span>
@@ -402,7 +402,7 @@ export function ModelsTable(props: ModelsTableProps) {
 									</TableCell>
 									{/* 操作列：排序（上移/下移）+ 隐藏 + 重置为自适应 + 逐模型 UA（Dialog）+ 计费（Dialog）+ 删除 */}
 									<TableCell className="p-2">
-										<div className="flex items-center justify-end gap-0.5">
+										<div className="flex items-center justify-end gap-1">
 											{props.onMoveModel && (
 												<>
 													<Button variant="ghost" size="icon-sm" className="size-7" onClick={() => props.onMoveModel!(i, "up")} disabled={i === 0} title={t("config.moveModelUp")}>
@@ -483,7 +483,7 @@ export function ModelsTable(props: ModelsTableProps) {
 											))}
 										</div>
 										<div className="mt-3 border-t pt-3">
-											<div className="mb-1.5 flex items-start justify-between gap-2">
+											<div className="mb-1 flex items-start justify-between gap-2">
 												<div>
 													<div className="text-xs font-medium text-text-primary">{t("config.costTiersTitle")}</div>
 													<div className="text-micro leading-relaxed text-text-tertiary">{t("config.costTiersHint")}</div>
@@ -529,15 +529,15 @@ export function ModelsTable(props: ModelsTableProps) {
 													</TableBody>
 												</Table>
 											) : (
-												<div className="rounded-sm bg-bg-muted px-2 py-1.5 text-micro text-text-secondary">{t("config.costTiersEmpty")}</div>
+												<div className="rounded-sm bg-bg-muted px-2 py-1 text-micro text-text-secondary">{t("config.costTiersEmpty")}</div>
 											)}
 										</div>
 										{(modelComplexFields.length > 0 || modelAdvancedFields.length > 0) && (
-											<div className="mt-1 rounded-sm bg-bg-muted px-2 py-1.5 text-micro leading-relaxed text-text-secondary">
+											<div className="mt-1 rounded-sm bg-bg-muted px-2 py-1 text-micro leading-relaxed text-text-secondary">
 												{t("config.advancedPreservedModel", {
 													fields: [...modelComplexFields, ...modelAdvancedFields].join(", "),
 												})}
-												<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-0.5 text-[color:var(--color-accent)] no-underline">
+												<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-1 text-[color:var(--color-accent)] no-underline">
 													{t("config.docsModels")}
 												</a>
 											</div>

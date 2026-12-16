@@ -58,9 +58,9 @@ function ProviderBar(props: { providers: Array<{ provider: string; tokens: numbe
 function ProviderLegend(props: { providers: Array<{ provider: string; tokens: number; cost: number }>; costKnown: boolean }) {
 	const { providers, costKnown } = props;
 	return (
-		<ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5">
+		<ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
 			{providers.map((p) => (
-				<li key={p.provider} className="flex items-center gap-1.5 text-xs text-text-secondary">
+				<li key={p.provider} className="flex items-center gap-1 text-xs text-text-secondary">
 					<span className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: colorForProvider(p.provider) }} aria-hidden="true" />
 					<span className="max-w-56 truncate">{p.provider}</span>
 					<span className="tabular-nums text-muted-foreground">{formatTokens(p.tokens)}</span>
@@ -175,14 +175,14 @@ export function UsageDayDetail(props: { rows: UsageDayRow[]; costKnown: boolean 
 					)}
 
 					{/* 周期模型/项目明细：独立淡色块 + 小节标题，与下方累计表明确区分 */}
-					<div className="mt-4 rounded-md border border-border-subtle bg-bg-panel px-3 py-2.5">
+					<div className="mt-4 rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 						<div className="grid gap-4 xl:grid-cols-2">
 							<div>
-								<h4 className="mb-1.5 text-caption font-semibold text-text-secondary">{t("usageStats.dayDetail.modelsTitle", { period: periodWord })}</h4>
+								<h4 className="mb-1 text-caption font-semibold text-text-secondary">{t("usageStats.dayDetail.modelsTitle", { period: periodWord })}</h4>
 								<UsageTable headers={[t("usageStats.models.col.model"), t("usageStats.models.col.tokens"), t("usageStats.models.col.cost"), t("usageStats.models.col.turns")]} rows={agg.byModel.map((m) => [m.model, formatTokens(m.tokens), formatCost(m.cost), String(m.turns)])} />
 							</div>
 							<div>
-								<h4 className="mb-1.5 text-caption font-semibold text-text-secondary">{t("usageStats.dayDetail.projectsTitle", { period: periodWord })}</h4>
+								<h4 className="mb-1 text-caption font-semibold text-text-secondary">{t("usageStats.dayDetail.projectsTitle", { period: periodWord })}</h4>
 								<UsageTable headers={[t("usageStats.projects.col.project"), t("usageStats.models.col.tokens"), t("usageStats.models.col.cost"), t("usageStats.models.col.turns")]} rows={agg.byProject.map((p) => [p.project, formatTokens(p.tokens), formatCost(p.cost), String(p.turns)])} />
 							</div>
 						</div>

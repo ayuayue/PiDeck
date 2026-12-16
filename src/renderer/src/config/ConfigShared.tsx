@@ -92,7 +92,7 @@ export function CopyButton(props: { text: string }) {
 export function SecretInput(props: { value: string; onChange: (v: string) => void; placeholder?: string; ariaLabel?: string; disabled?: boolean }) {
 	const [visible, setVisible] = useState(false);
 	return (
-		<div className="flex w-full items-center gap-1.5">
+		<div className="flex w-full items-center gap-1">
 			<Input
 				type={visible ? "text" : "password"}
 				aria-label={props.ariaLabel}
@@ -145,7 +145,7 @@ export function ConfigSelect(props: {
 				{props.value === "" && <SelectItem value={SENTINEL} className="hidden" aria-hidden="true" />}
 				{hasCustom && (
 					<SelectItem value={props.value}>
-						<span className="flex flex-col items-start gap-0.5">
+						<span className="flex flex-col items-start gap-1">
 							<span className="text-control font-semibold">
 								{t("config.apiTypeCustom")}: {props.value}
 							</span>
@@ -274,7 +274,7 @@ export function ApiTypeInput(props: { value: string; onChange: (value: string) =
 				{!props.value && <SelectItem value={SENTINEL} className="hidden" aria-hidden="true" />}
 				{isCustom && (
 					<SelectItem value={props.value}>
-						<span className="flex flex-col items-start gap-0.5">
+						<span className="flex flex-col items-start gap-1">
 							<span className="text-control font-semibold">
 								{t("config.apiTypeCustom")}: {props.value}
 							</span>
@@ -284,7 +284,7 @@ export function ApiTypeInput(props: { value: string; onChange: (value: string) =
 				)}
 				{options.map((option) => (
 					<SelectItem key={option} value={option}>
-						<span className="flex flex-col items-start gap-0.5">
+						<span className="flex flex-col items-start gap-1">
 							<span className="text-control font-semibold">{API_TYPE_LABELS[option] || option}</span>
 							<small className="text-micro leading-[1.4] text-text-tertiary">{getApiTypeDescription(option)}</small>
 						</span>
@@ -302,9 +302,9 @@ export function ApiTypeInput(props: { value: string; onChange: (value: string) =
  */
 export function CreateResourceCard(props: { title: string; submit: ReactNode; children: ReactNode }) {
 	return (
-		<section className="grid gap-3 rounded-lg border border-border-subtle bg-bg-muted p-3.5">
+		<section className="grid gap-3 rounded-lg border border-border-subtle bg-bg-muted p-3">
 			<strong className="text-control font-semibold text-foreground">{props.title}</strong>
-			<div className="grid max-w-3xl gap-2.5">
+			<div className="grid max-w-3xl gap-2">
 				{props.children}
 				{/* 提交按钮靠右收尾：与字段左对齐同一条轴线，不再孤零零贴在卡片左下角 */}
 				<div className="flex justify-end">{props.submit}</div>

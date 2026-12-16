@@ -600,7 +600,7 @@ export function GitPanel(props: GitPanelProps) {
 	// 按钮统一 size-6（24px）：顶部栏 py-1.5 + 24px = 36px，与 BRANCH_BAR_HEIGHT 的高度预算一致；
 	// 用 size-7 会把顶部栏撑到 40px，fitPaneHeights 少算 4px 后最后一个 pane 底部会被 overflow 裁掉。
 	const changesViewToolbar = (
-		<div role="group" aria-label={t("git.changesViewActions")} className="flex shrink-0 items-center gap-0.5">
+		<div role="group" aria-label={t("git.changesViewActions")} className="flex shrink-0 items-center gap-1">
 			<Button
 				type="button"
 				variant="ghost"
@@ -624,7 +624,7 @@ export function GitPanel(props: GitPanelProps) {
 	);
 
 	const repoSyncToolbar = (
-		<div role="group" aria-label={t("git.repoSyncActions")} className="flex shrink-0 items-center gap-0.5">
+		<div role="group" aria-label={t("git.repoSyncActions")} className="flex shrink-0 items-center gap-1">
 			{loading && <Loader2 size={14} className="animate-pideck-spin" aria-label={t("common.loading")} />}
 			<Button
 				type="button"
@@ -662,7 +662,7 @@ export function GitPanel(props: GitPanelProps) {
               与固定 text-white 组合会白底白字不可读；但暗色 info 也是亮蓝 #60a5fa，
               白字对比不足（~2.3:1），文字同样走 --color-text-inverse（暗色近黑）。 */}
 					{!pushing && aheadBehind && aheadBehind.ahead > 0 && (
-						<span className="pointer-events-none absolute -top-1 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--color-info)] px-0.5 text-[9px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums" aria-label={t("git.pushAhead", { count: aheadBehind.ahead })}>
+						<span className="pointer-events-none absolute -top-1 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--color-info)] px-1 text-[9px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums" aria-label={t("git.pushAhead", { count: aheadBehind.ahead })}>
 							{aheadBehind.ahead}
 						</span>
 					)}
@@ -684,10 +684,7 @@ export function GitPanel(props: GitPanelProps) {
 					</Button>
 					{/* 落后角标：远程领先本地的提交数，提示需要拉取（颜色同领先角标，见上注释） */}
 					{!pulling && aheadBehind && aheadBehind.behind > 0 && (
-						<span
-							className="pointer-events-none absolute -top-1 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--color-info)] px-0.5 text-[9px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums"
-							aria-label={t("git.pullBehind", { count: aheadBehind.behind })}
-						>
+						<span className="pointer-events-none absolute -top-1 -right-1 inline-flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-[var(--color-info)] px-1 text-[9px] leading-none font-semibold text-[var(--color-text-inverse)] tabular-nums" aria-label={t("git.pullBehind", { count: aheadBehind.behind })}>
 							{aheadBehind.behind}
 						</span>
 					)}
@@ -706,7 +703,7 @@ export function GitPanel(props: GitPanelProps) {
 					<div className={`flex shrink-0 items-center gap-1 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-2${layout === "changesOnly" ? " py-1" : " py-1.5"}`} ref={branchBarRef}>
 						{props.branchBarExtra}
 						{layout === "changesOnly" && props.repositoryLabel && (
-							<div className="flex min-w-0 flex-1 items-center gap-1.5 text-xs font-semibold text-[var(--git-panel-fg)]" title={props.repositoryLabel}>
+							<div className="flex min-w-0 flex-1 items-center gap-1 text-xs font-semibold text-[var(--git-panel-fg)]" title={props.repositoryLabel}>
 								<FolderGit2 size={13} className="shrink-0 text-muted-foreground" />
 								<span className="min-w-0 truncate">{props.repositoryLabel}</span>
 							</div>
@@ -754,7 +751,7 @@ export function GitPanel(props: GitPanelProps) {
 											key={branch}
 											variant="ghost"
 											size="sm"
-											className={`h-auto flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent${branch === props.currentBranch ? " bg-accent font-semibold text-[color:var(--color-accent)]" : ""}`}
+											className={`h-auto flex w-full items-center gap-2 rounded-sm px-2 py-1 text-left text-xs hover:bg-accent${branch === props.currentBranch ? " bg-accent font-semibold text-[color:var(--color-accent)]" : ""}`}
 											title={branch}
 											disabled={!gitCapabilities.branchWrite}
 											onClick={() => {
@@ -812,7 +809,7 @@ export function GitPanel(props: GitPanelProps) {
 											</Button>
 										</div>
 									) : gitCapabilities.branchWrite ? (
-										<Button type="button" variant="ghost" size="sm" className="h-auto flex w-full items-center gap-1.5 rounded-sm px-2 py-1.5 text-left text-xs text-text-secondary hover:bg-accent" onClick={() => setBranchCreating(true)}>
+										<Button type="button" variant="ghost" size="sm" className="h-auto flex w-full items-center gap-1 rounded-sm px-2 py-1 text-left text-xs text-text-secondary hover:bg-accent" onClick={() => setBranchCreating(true)}>
 											<Plus size={14} />
 											<span>{t("app.branchCreate")}</span>
 										</Button>
@@ -821,11 +818,11 @@ export function GitPanel(props: GitPanelProps) {
 								document.body,
 							)}
 						{/* 顶部仓库/分支栏只放「作用在仓库上」的操作：同步组所有布局都在这里；多仓没有「更改」标题栏，视图组并进来后用竖线分组。 */}
-						<div className="ml-auto flex shrink-0 items-center gap-0.5">
+						<div className="ml-auto flex shrink-0 items-center gap-1">
 							{layout === "changesOnly" && (
 								<>
 									{changesViewToolbar}
-									<span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-[var(--git-panel-border)]" />
+									<span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-[var(--git-panel-border)]" />
 								</>
 							)}
 							{repoSyncToolbar}
@@ -853,12 +850,12 @@ export function GitPanel(props: GitPanelProps) {
 								) : notAGitRepo ? (
 									<div className="flex flex-col items-center gap-4 px-4 py-8 text-center">
 										<div className="text-control leading-[22px] text-[var(--git-desc-fg)]">{t("git.notAGitRepo")}</div>
-										<Button type="button" variant="ghost" size="sm" className=" h-auto px-2.5 text-control" disabled={initializing} onClick={() => void doInitRepo()}>
+										<Button type="button" variant="ghost" size="sm" className=" h-auto px-2 text-control" disabled={initializing} onClick={() => void doInitRepo()}>
 											{initializing ? <Loader2 size={14} className="animate-pideck-spin" /> : t("git.initRepo")}
 										</Button>
 									</div>
 								) : (
-									<div className="flex shrink-0 flex-col gap-2 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-2.5 pt-2 pb-1.5">
+									<div className="flex shrink-0 flex-col gap-2 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-3 pt-2 pb-3">
 										<ContextMenu>
 											<ContextMenuTrigger asChild>
 												<Textarea
@@ -885,7 +882,7 @@ export function GitPanel(props: GitPanelProps) {
 												</ContextMenuItem>
 											</ContextMenuContent>
 										</ContextMenu>
-										<div className="flex items-stretch gap-1.5">
+										<div className="flex items-stretch gap-1">
 											{/* AI 摘要钮与「提交」同组同高（32px）：outline 白卡与上方提交框同语言，
 											早前 ghost 裸图标与实心主按钮并排显得割裂（用户反馈不统一） */}
 											<Button
@@ -908,10 +905,10 @@ export function GitPanel(props: GitPanelProps) {
 									</div>
 								)}
 
-								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[22px] shrink-0 items-center gap-1 px-2.5 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
+								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
 								{!loading && total === 0 && !error && (
 									/* 工作区干净的完成态：勾图标 + 文案，替代裸一行灰字（用户需要一眼确认「没有待处理」而不是「加载失败」） */
-									<div className="git-status-msg flex min-h-[22px] shrink-0 items-center gap-1.5 px-2.5 text-control text-[var(--git-desc-fg)]">
+									<div className="git-status-msg flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
 										<CheckCircle2 size={13} aria-hidden="true" className="shrink-0" />
 										{t("git.noPendingChanges")}
 									</div>

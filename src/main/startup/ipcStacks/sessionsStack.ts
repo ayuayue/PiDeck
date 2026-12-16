@@ -13,6 +13,7 @@ import type { createDshSessionSkillLoader } from "../../dsh/dshSessionSkillLoade
 import { importForeignSession } from "../../dsh/dshForeignSync";
 import { registerSessionIpc } from "../../ipc/sessionIpc";
 import { registerGtdIpc } from "../../ipc/gtdIpc";
+import { registerAcpSessionImportIpc } from "../../ipc/acpSessionImportIpc";
 import { createAcpCatalogRefresh } from "../../sessions/catalog/catalogAcpRefresh";
 import type { SessionIndexService } from "../../sessions/SessionIndexService";
 import type { SessionScanner } from "../../sessions/SessionScanner";
@@ -129,6 +130,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 
 	const scheduleAcpCatalogRefresh = createAcpCatalogRefresh(ctx);
 	registerSessionIpc({
+		bindMobileArchives: ctx.bindMobileArchives,
 		scheduleAcpCatalogRefresh,
 		projectStore,
 		settingsStore,
@@ -388,5 +390,6 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 	});
 	// GTD 分诊账本（#546）：与会话文件无关的本地意图账本，通道独立于会话 IPC。
 	registerGtdIpc();
+	registerAcpSessionImportIpc(ctx);
 	return scheduleAcpCatalogRefresh;
 }

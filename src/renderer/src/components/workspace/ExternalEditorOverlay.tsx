@@ -193,12 +193,12 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 			<div className="border-b border-border/60 px-3 pb-2 pt-2">
 				<p className="text-xs font-medium text-foreground">{t("app.openWithEditor")}</p>
 				{pathName ? (
-					<p className="mt-0.5 truncate text-micro leading-4 text-muted-foreground" title={props.projectPath ?? undefined}>
+					<p className="mt-1 truncate text-micro leading-4 text-muted-foreground" title={props.projectPath ?? undefined}>
 						{pathName}
 					</p>
 				) : (
 					// 未绑定项目目录：编辑器打开不可用；文件管理器回退主目录仍可用
-					<p className="mt-0.5 text-micro leading-4 text-muted-foreground">{t("app.openWithEditorNoProject")}</p>
+					<p className="mt-1 text-micro leading-4 text-muted-foreground">{t("app.openWithEditorNoProject")}</p>
 				)}
 			</div>
 			{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
@@ -212,7 +212,7 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 							<button
 								type="button"
 								key={editor.id}
-								className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground/90 transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+								className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm text-foreground/90 transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
 								disabled={!canOpen || Boolean(openingId)}
 								onClick={() => choose(editor)}
 								role="menuitem"
@@ -230,7 +230,7 @@ export function ExternalEditorOverlay(props: ExternalEditorOverlayProps) {
 						<div className="mx-1 my-1 h-px bg-border/60" aria-hidden="true" />
 						<button
 							type="button"
-							className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground/90 transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+							className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm text-foreground/90 transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
 							disabled={fileManagerOpening}
 							onClick={chooseFileManager}
 							role="menuitem"

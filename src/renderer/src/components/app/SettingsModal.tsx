@@ -4,7 +4,7 @@ import { useSettingsCloseRisk } from "../../hooks/settings/useSettingsCloseRisk"
 import { settingsFocusAtom, type SettingsPaneId, type SettingsSectionId, type SettingsTabId } from "../../atoms";
 import { hasPendingUpdateAtom, updateStatusAtom } from "../../atoms/update-atoms";
 import { useSettingsFocus } from "./settings/useSettingsFocus.ts";
-import { Settings2, Network, Plug, Wrench, PawPrint, Bell, Trash2, Brush, Eye, ChartColumnBig, Activity, MessageSquare, ImageIcon, DatabaseBackup, Globe, FileCode2, GitBranch, Loader2, SlidersHorizontal, MonitorCog, Keyboard, TerminalSquare, X, Bot, Puzzle, Clapperboard, Cloud, Brain } from "lucide-react";
+import { Settings2, Network, Plug, Wrench, PawPrint, Bell, Trash2, Brush, Eye, ChartColumnBig, Activity, MessageSquare, ImageIcon, DatabaseBackup, Globe, Smartphone, FileCode2, GitBranch, Loader2, SlidersHorizontal, MonitorCog, Keyboard, TerminalSquare, X, Bot, Puzzle, Clapperboard, Cloud, Brain } from "lucide-react";
 import { t, type TranslationKey } from "../../i18n";
 import { applyAppearanceAttributes, type AppearanceSettings } from "../../themeAppearance";
 import { applyCustomThemeTokens, applyFontSizeAttributes } from "../../hooks/appearance/useAppAppearance";
@@ -37,6 +37,7 @@ const ShortcutsTab = lazy(() => import("./settings/ShortcutsTab").then((m) => ({
 const AppearanceTab = lazy(() => import("./settings/AppearanceTab").then((m) => ({ default: m.AppearanceTab })));
 const ProxyTab = lazy(() => import("./settings/ProxyTab").then((m) => ({ default: m.ProxyTab })));
 const ConnectionsTab = lazy(() => import("./settings/ConnectionsTab").then((m) => ({ default: m.ConnectionsTab })));
+const PhoneTab = lazy(() => import("./settings/MobilePairingSection").then((m) => ({ default: m.MobilePairingSection })));
 const WebTab = lazy(() => import("./settings/WebTab").then((m) => ({ default: m.WebTab })));
 const EditorsTab = lazy(() => import("./settings/EditorsTab").then((m) => ({ default: m.EditorsTab })));
 const GitTab = lazy(() => import("./settings/GitTab").then((m) => ({ default: m.GitTab })));
@@ -254,6 +255,7 @@ const TAB_META: Record<SettingsTabId, { labelKey: TranslationKey; icon: ReactNod
 	terminal: { labelKey: SETTINGS_TAB_LABEL_KEYS.terminal, icon: <TerminalSquare size={16} /> },
 	proxy: { labelKey: SETTINGS_TAB_LABEL_KEYS.proxy, icon: <Network size={16} /> },
 	connections: { labelKey: SETTINGS_TAB_LABEL_KEYS.connections, icon: <Plug size={16} /> },
+	phone: { labelKey: SETTINGS_TAB_LABEL_KEYS.phone, icon: <Smartphone size={16} /> },
 	web: { labelKey: SETTINGS_TAB_LABEL_KEYS.web, icon: <Globe size={16} /> },
 	editors: { labelKey: SETTINGS_TAB_LABEL_KEYS.editors, icon: <FileCode2 size={16} /> },
 	git: { labelKey: SETTINGS_TAB_LABEL_KEYS.git, icon: <GitBranch size={16} /> },
@@ -701,9 +703,9 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const settingsSidebarTabs = tabs.map((tab) => (
 		<Fragment key={tab.id}>
 			{/* 竖排用标题标注分组；≤820px 横排时只保留窄分隔线，避免标题占用一整屏。 */}
-			{tab.dividerBefore ? <div aria-hidden="true" className="my-1.5 h-px w-auto shrink-0 bg-border-subtle max-[820px]:mx-1 max-[820px]:my-0 max-[820px]:h-auto max-[820px]:w-px" /> : null}
+			{tab.dividerBefore ? <div aria-hidden="true" className="my-1 h-px w-auto shrink-0 bg-border-subtle max-[820px]:mx-1 max-[820px]:my-0 max-[820px]:h-auto max-[820px]:w-px" /> : null}
 			{tab.groupLabel ? <span className="px-2 pt-1 text-micro font-semibold text-muted-foreground max-[820px]:hidden">{tab.groupLabel}</span> : null}
-			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1.5 px-2.5 text-control font-medium">
+			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 				<span className="settings-tab-icon">{tab.icon}</span>
 				<strong>{tab.label}</strong>
 				{/* 右侧状态点：更新亮点（仅 dev tab，app/pi/模型目录任一有更新）+ 未保存黄点。
@@ -802,14 +804,14 @@ function SettingsModalContent(props: SettingsModalProps) {
 			>
 				{/* 顶层分区 tab：直接用 shadcn Tabs 默认观感（bg-muted p-1 圆角条），与全局组件统一；
 				    不再套自定义 tab 条样式，只做外边距/自定宽定位。 */}
-				<TabsList className="mx-3 mt-2.5 w-auto justify-start gap-0.5 self-start" aria-label={t("settings.title")}>
-					<TabsTrigger value="settings" className="h-8 gap-1.5 px-3 text-control">
+				<TabsList className="mx-3 mt-2 w-auto justify-start gap-1 self-start" aria-label={t("settings.title")}>
+					<TabsTrigger value="settings" className="h-8 gap-1 px-3 text-control">
 						<MonitorCog className="size-4" aria-hidden="true" />
 						{t("settings.panes.system")}
 						{/* 系统设置分区黄点：全局设置/视觉桥/生图草稿任一有未保存 */}
 						{hasAnyDirtyChanges ? <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" /> : null}
 					</TabsTrigger>
-					<TabsTrigger value="config" className="h-8 gap-1.5 px-3 text-control">
+					<TabsTrigger value="config" className="h-8 gap-1 px-3 text-control">
 						<SlidersHorizontal className="size-4" aria-hidden="true" />
 						{t("settings.panes.config")}
 						{/* 配置管理分区黄点：由 ConfigPane 内部脏集合上报 */}
@@ -855,7 +857,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 							    结果行在窄列里必然换行截断）；边框统一交给这层容器，.settings-tabs 自己的边框用 border-0 收掉。 */}
 						<div className="flex min-h-0 w-[196px] shrink-0 flex-col border-r border-border-subtle max-[820px]:w-full max-[820px]:border-r-0 max-[820px]:border-b">
 							{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-							<TabsList className="settings-tabs flex min-h-0 flex-1 flex-col items-stretch gap-2.5 overflow-auto border-0 rounded-none bg-transparent p-2.5" aria-label={t("settings.title")}>
+							<TabsList className="settings-tabs flex min-h-0 flex-1 flex-col items-stretch overflow-auto border-0 rounded-none bg-transparent" aria-label={t("settings.title")}>
 								{settingsSidebarTabs}
 							</TabsList>
 						</div>
@@ -925,20 +927,12 @@ function SettingsModalContent(props: SettingsModalProps) {
 								</TabsContent>
 							)}
 
-							{/* ── 局域网 Web 服务 tab（原为开发设置内区块） ── */}
-							{activeTab === "web" && (
-								<TabsContent value="web" className="settings-panel min-w-0">
+							{(activeTab === "phone" || activeTab === "web" || activeTab === "editors") && (
+								<TabsContent key={activeTab} value={activeTab} className="settings-panel min-w-0">
 									<Suspense fallback={<SettingsTabLoading />}>
-										<WebTab draft={draftSettings} updateDraft={updateDraft} webServiceChanging={props.webServiceChanging} onOpenWebService={props.onOpenWebService} onRestartWebService={props.onRestartWebService} resetKey={webTabResetKey} />
-									</Suspense>
-								</TabsContent>
-							)}
-
-							{/* ── 外部编辑器 tab（由 Pi 管理界面迁入，原为开发设置内区块） ── */}
-							{activeTab === "editors" && (
-								<TabsContent value="editors" className="settings-panel min-w-0">
-									<Suspense fallback={<SettingsTabLoading />}>
-										<EditorsTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />
+										{activeTab === "phone" && <PhoneTab />}
+										{activeTab === "web" && <WebTab draft={draftSettings} updateDraft={updateDraft} webServiceChanging={props.webServiceChanging} onOpenWebService={props.onOpenWebService} onRestartWebService={props.onRestartWebService} resetKey={webTabResetKey} />}
+										{activeTab === "editors" && <EditorsTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />}
 									</Suspense>
 								</TabsContent>
 							)}
@@ -1124,7 +1118,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 							<AlertDialogTitle>{t("settings.unsavedTitle")}</AlertDialogTitle>
 							<AlertDialogDescription asChild>
 								{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-								<div className="grid max-h-56 gap-1.5 overflow-auto text-left">
+								<div className="grid max-h-56 gap-1 overflow-auto text-left">
 									{unsavedSummary && unsavedSummary.totalCount === 1 && !configPaneState.hasDirty ? (
 										/* 单项且仅设置区：沿用带「是否在关闭前保存？」的单行提示，不需要列表 */
 										<p>{unsavedCloseMessage}</p>
@@ -1132,7 +1126,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 										<>
 											{/* 多项或跨分区：先给总数，再逐条列出两区变更项（footer 按钮承担保存/放弃语义） */}
 											<p>{t("settings.unsavedListIntro", { count: mergedUnsavedCount })}</p>
-											<ul className="grid gap-0.5 pl-4 list-disc">
+											<ul className="grid gap-1 pl-4 list-disc">
 												{mergedUnsavedItems.map((item) => (
 													<li key={`${item.tabKey}\u0000${item.itemKey}`}>
 														{t(item.tabKey)} · {t(item.itemKey)}

@@ -584,7 +584,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 						const nodes: ReactNode[] = [];
 						const emitDivider = () => {
 							if (nodes.length > 0) {
-								nodes.push(<span key={`tab-sep:${nodes.length}`} className="mx-0.5 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />);
+								nodes.push(<span key={`tab-sep:${nodes.length}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />);
 							}
 						};
 						// 分屏组节点：胶囊 +（展开时）组内全部 Tab；组内顺序 = 传入的 sessionIds（分屏 layout 视觉顺序）。
@@ -744,29 +744,29 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 					{/* 页面式工作区 Tab（定时任务 / 智能体）：与会话 Tab 同栏并列，可关闭、不参与会话拖拽/固定 */}
 					{!props.simple && props.pageTabs && props.pageTabs.length > 0 ? (
 						<>
-							<span className="mx-0.5 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
 							{props.pageTabs.flatMap((tab, index) => {
 								const node = <WorkspacePageTab key={tab.id} tab={tab} />;
 								if (index === 0) return [node];
-								return [<span key={`page-tab-sep:${tab.id}`} className="mx-0.5 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
+								return [<span key={`page-tab-sep:${tab.id}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
 							})}
 						</>
 					) : null}
 					{/* 页面式插件面板伪 Tab：始终选中态（它就是当前呈现的视图），与会话 Tab 之间加竖线分隔 */}
 					{!props.simple && props.pluginTab ? (
 						<>
-							<span className="mx-0.5 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
 							<HostPluginTab tab={props.pluginTab} />
 						</>
 					) : null}
 					{/* 文件/Diff 与会话共用本栏：同一套 session-tab 皮，不另开绿条栏 */}
 					{props.editorTabs && props.editorTabs.length > 0 ? (
 						<>
-							<span className="mx-0.5 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
+							<span className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />
 							{props.editorTabs.flatMap((tab, index) => {
 								const node = <EditorWorkbenchTab key={tab.id} tab={tab} onSelect={props.onSelectEditorTab} onClose={props.onCloseEditorTab} onPromotePreview={props.onPromoteEditorPreview} />;
 								if (index === 0) return [node];
-								return [<span key={`editor-tab-sep:${tab.id}`} className="mx-0.5 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
+								return [<span key={`editor-tab-sep:${tab.id}`} className="mx-1 h-5 w-px shrink-0 bg-border-strong" aria-hidden="true" />, node];
 							})}
 						</>
 					) : null}
@@ -831,7 +831,7 @@ function EditorWorkbenchTab(props: { tab: WorkbenchEditorTabItem; onSelect?: (ta
 					onKeyDown={(event) => handleTabActivationKeys(event, { canClose: true, onSelect: () => props.onSelect?.(tab.id), onClose: () => props.onClose?.(tab.id) })}
 					tabIndex={0}
 				>
-					<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1.5">
+					<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
 						<span className={cn("min-w-0 flex-1 truncate", tab.preview && "italic")}>{tab.label}</span>
 						<button
 							type="button"
@@ -856,7 +856,7 @@ function EditorWorkbenchTab(props: { tab: WorkbenchEditorTabItem; onSelect?: (ta
 			</TooltipTrigger>
 			{tab.title ? (
 				<TooltipContent side="bottom" align="start" className="max-w-80">
-					<div className="flex min-w-0 flex-col gap-0.5">
+					<div className="flex min-w-0 flex-col gap-1">
 						<span className="truncate font-medium">{tab.label}</span>
 						{/* 第二行是文件路径：TooltipContent 是反色面（bg-foreground + text-background），
 						    次行必须用 text-background 派生色。用 text-muted-foreground(#4b5563) 画在近黑底
@@ -887,7 +887,7 @@ function HostPluginTab(props: { tab: { title: string; icon?: React.ComponentType
 				"w-fit max-w-(--session-tab-max-w)",
 			)}
 		>
-			<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1.5">
+			<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
 				{Icon ? <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
 				<span className="min-w-0 flex-1 truncate">{tab.title}</span>
 				<button
@@ -940,7 +940,7 @@ function WorkspacePageTab(props: { tab: WorkspacePageTabItem }) {
 			onClick={tab.onSelect}
 			onKeyDown={(event) => handleTabActivationKeys(event, { canClose: true, onSelect: () => tab.onSelect(), onClose: () => tab.onClose() })}
 		>
-			<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1.5">
+			<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
 				{Icon ? <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : null}
 				<span className="min-w-0 flex-1 truncate">{tab.title}</span>
 				<button
@@ -1009,7 +1009,7 @@ function GroupCapsuleButton(props: {
 				} as CSSProperties
 			}
 			className={cn(
-				"flex h-7 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-md border px-2 text-caption transition-colors",
+				"flex h-7 shrink-0 cursor-pointer select-none items-center gap-1 rounded-md border px-2 text-caption transition-colors",
 				"border-solid border-transparent bg-(--group-color)/10 text-(--group-color-text)",
 				"hover:bg-(--group-color)/18",
 				focused && "border-(--group-color)/40 bg-(--group-color)/18 font-medium",
@@ -1078,7 +1078,7 @@ function SessionTab(props: {
 	// DSH/生图徽标与计划/目标模式 chip 都是不可压缩的固定宽度内容。
 	// 上限收窄史：峰值 208/256 → 176/224（用户反馈「Tab 变长了」）→ 116/148（再收 1/3）
 	// → 104/132px（视觉上再小一档）。固定开销约 54px（px-2 16 + 状态点 10 + 关闭按钮 16 +
-	// 两处 gap-1.5 12），104px 下标题只剩约 50px ≈ 4-5 个汉字，已在可读性下限附近：
+	// 两处 gap-1 12），104px 下标题只剩约 50px ≈ 4-5 个汉字，已在可读性下限附近：
 	// 若还嫌宽，应先改「状态点/关闭按钮只在激活或 hover 时占位」的取舍，而不是继续压宽度。
 	// 截断细节由 hover 富提示（标题 + 工作区）与 TitleScrollText 滚动兜底。
 	const hasLeadingBadges = Boolean(record?.backend === "dsh" || record?.backend === "imagegen" || record?.backend === "acp" || runtime?.state?.planModeActive || (runtime?.state?.goal && runtime.state.goal.phase !== "complete"));
@@ -1095,7 +1095,7 @@ function SessionTab(props: {
 			// 不再用原生 title：原生只能显示标题，且会与 TitleScrollText 的滚动提示叠成双气泡。
 			<Tooltip delayDuration={500} open={tip.open} onOpenChange={tip.onOpenChange}>
 				<TooltipTrigger asChild>
-					<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1.5 px-2 text-sm font-medium text-foreground" {...tip.hoverProps} aria-label={workspaceName ? `${title} — ${workspaceName}` : title}>
+					<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" {...tip.hoverProps} aria-label={workspaceName ? `${title} — ${workspaceName}` : title}>
 						<SessionActivityIndicator status={status} sessionId={sessionId} busy={props.isRestarting || props.isStopping || props.isReloading} />
 						{pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 						<TitleScrollText text={title} disabled className="truncate font-bold" />
@@ -1108,13 +1108,13 @@ function SessionTab(props: {
 						)}
 						{/* 模式标记与输入框底栏 chip 同源：短名 + 图标（清单/靶心），全名留在 title/aria-label。 */}
 						{runtime?.state?.planModeActive && (
-							<span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
+							<span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
 								<ListChecks className="size-3" aria-hidden="true" />
 								{t("app.composerModePlanShort")}
 							</span>
 						)}
 						{runtime?.state?.goal && runtime.state.goal.phase !== "complete" && (
-							<span className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground" title={t("app.composerModeGoal")} aria-label={t("app.composerModeGoal")}>
+							<span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={t("app.composerModeGoal")} aria-label={t("app.composerModeGoal")}>
 								<Target className="size-3" aria-hidden="true" />
 								{t("app.composerModeGoalShort")}
 							</span>
@@ -1122,7 +1122,7 @@ function SessionTab(props: {
 					</div>
 				</TooltipTrigger>
 				<TooltipContent side="bottom" align="start" className="max-w-80">
-					<div className="flex min-w-0 flex-col gap-0.5">
+					<div className="flex min-w-0 flex-col gap-1">
 						<span className="truncate font-medium">{title}</span>
 						{workspaceName ? (
 							<span className="truncate text-micro text-background/75" title={tabProject?.path}>
@@ -1187,7 +1187,7 @@ function SessionTab(props: {
 							)}
 						>
 							{/* 内容包装：relative z-10 抬到灰色背景面板之上（背景面板是 absolute，按层序会在内容下）。 */}
-							<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1.5">
+							<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
 								{badge && (
 									// beui AnimatedBadge bare 模式：去掉胶囊边框/背景，仅保留图标滚动/旋转动画；
 									// 图标经 [&_svg] 稳定选择器缩到 10px；运行中通过 colorClass 覆盖成黄色旋转。
@@ -1208,7 +1208,7 @@ function SessionTab(props: {
 								    文案与图标和输入框底栏 chip 统一：短名（计划/目标）+ 模式图标，全名留在 title/aria-label；
 								    Tab 很窄，旧全名「计划模式」会把标题再挤掉两个字。 */}
 								{runtime?.state?.planModeActive && (
-									<span className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
+									<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
 										<ListChecks className="size-2.5" aria-hidden="true" />
 										{t("app.composerModePlanShort")}
 									</span>
@@ -1218,7 +1218,7 @@ function SessionTab(props: {
 										// 底色与 plan chip 同用 bg-primary/15：不能用 bg-accent/15——激活 tab 的
 										// 滑动背景就是实底 bg-accent，accent/15 叠上去完全不可见，chip 会退化成裸文字
 										//（浅色主题下尤其明显）。淡蓝底在明暗主题的激活/非激活 tab 上均可读。
-										className="inline-flex shrink-0 items-center gap-0.5 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary"
+										className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary"
 										title={t("app.composerModeGoal")}
 										aria-label={t("app.composerModeGoal")}
 									>
@@ -1270,7 +1270,7 @@ function SessionTab(props: {
 			    无工作区（草稿/项目缺失）时退化为单行标题，行为与旧 title 一致。
 			    delayDuration=500 与 TitleScrollText 的 hoverDelayMs 同拍：快速扫过不弹。 */}
 				<TooltipContent side="bottom" align="start" className="max-w-80">
-					<div className="flex min-w-0 flex-col gap-0.5">
+					<div className="flex min-w-0 flex-col gap-1">
 						<span className="truncate font-medium">{title}</span>
 						{/* 第二行是「工作区 · 目录」：反色面（浅色近黑底 / 暗色近白底）上不能用页面次要文字色
 					    text-muted-foreground，否则浅色 #4b5563 on #202124 ≈ 2.0:1、暗色 #b8b8b2 on #ecece7
@@ -1425,7 +1425,7 @@ function NewSessionMenu(props: { targets: readonly NewSessionTarget[]; onSelect:
 			}}
 		>
 			<DropdownMenuTrigger asChild>
-				<Button type="button" variant="ghost" size="icon-sm" className="session-tabs-new ml-0.5 inline-grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" title={t("tabs.new")} aria-label={t("tabs.new")}>
+				<Button type="button" variant="ghost" size="icon-sm" className="session-tabs-new ml-1 inline-grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-accent-foreground" title={t("tabs.new")} aria-label={t("tabs.new")}>
 					<Plus className="size-3.5" />
 				</Button>
 			</DropdownMenuTrigger>

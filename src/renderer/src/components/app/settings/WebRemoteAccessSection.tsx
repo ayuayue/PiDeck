@@ -71,7 +71,7 @@ function ChannelCard({ icon, title, badge, badgeTone, description, children }: {
 					<span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-bg-muted text-text-secondary">{icon}</span>
 					<strong className="truncate text-caption font-semibold text-text-primary">{title}</strong>
 				</div>
-				<span className={`shrink-0 rounded-full px-2 py-0.5 text-micro font-semibold ${badgeClass}`}>{badge}</span>
+				<span className={`shrink-0 rounded-full px-2 py-1 text-micro font-semibold ${badgeClass}`}>{badge}</span>
 			</div>
 			<p className="text-micro text-text-tertiary">{description}</p>
 			{children}
@@ -233,11 +233,11 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 				{!cf?.binaryAvailable ? (
 					<div className="flex flex-wrap items-center gap-2">
 						<Button size="sm" variant="secondary" onClick={() => openGuide("cloudflare")}>
-							<LifeBuoy className="mr-1.5 size-3.5" aria-hidden="true" />
+							<LifeBuoy className="mr-1 size-3.5" aria-hidden="true" />
 							{t("settings.remote.openGuide")}
 						</Button>
 						<Button size="sm" variant="outline" onClick={refresh} disabled={props.webServiceChanging || refreshing}>
-							{refreshing ? <Loader2 className="mr-1.5 size-3.5 animate-pideck-spin" aria-hidden="true" /> : <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />}
+							{refreshing ? <Loader2 className="mr-1 size-3.5 animate-pideck-spin" aria-hidden="true" /> : <RefreshCw className="mr-1 size-3.5" aria-hidden="true" />}
 							{t("settings.remote.recheck")}
 						</Button>
 					</div>
@@ -253,7 +253,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						) : null}
 						<div>
 							<Button size="sm" variant="outline" disabled={busyChannel !== null} onClick={() => void runChannelAction("cloudflare", "stop")}>
-								<Square className="mr-1.5 size-3.5" aria-hidden="true" />
+								<Square className="mr-1 size-3.5" aria-hidden="true" />
 								{t("settings.remote.stop")}
 							</Button>
 						</div>
@@ -262,7 +262,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 					<div className="grid gap-2">
 						<div>
 							<Button size="sm" disabled={!webReady || busyChannel !== null} onClick={() => void runChannelAction("cloudflare", "start")}>
-								<Globe className="mr-1.5 size-3.5" aria-hidden="true" />
+								<Globe className="mr-1 size-3.5" aria-hidden="true" />
 								{t("settings.remote.start")}
 							</Button>
 						</div>
@@ -324,11 +324,11 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 				{!ts?.installed ? (
 					<div className="flex flex-wrap items-center gap-2">
 						<Button size="sm" variant="secondary" onClick={() => openGuide("tailscale")}>
-							<LifeBuoy className="mr-1.5 size-3.5" aria-hidden="true" />
+							<LifeBuoy className="mr-1 size-3.5" aria-hidden="true" />
 							{t("settings.remote.openGuide")}
 						</Button>
 						<Button size="sm" variant="outline" onClick={refresh} disabled={props.webServiceChanging || refreshing}>
-							{refreshing ? <Loader2 className="mr-1.5 size-3.5 animate-pideck-spin" aria-hidden="true" /> : <RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />}
+							{refreshing ? <Loader2 className="mr-1 size-3.5 animate-pideck-spin" aria-hidden="true" /> : <RefreshCw className="mr-1 size-3.5" aria-hidden="true" />}
 							{t("settings.remote.recheck")}
 						</Button>
 					</div>
@@ -337,11 +337,11 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						<p className="text-caption text-text-secondary">{t("settings.remote.ts.loginRequired")}</p>
 						<div className="flex flex-wrap items-center gap-2">
 							<Button size="sm" variant="secondary" onClick={() => openGuide("tailscale")}>
-								<LifeBuoy className="mr-1.5 size-3.5" aria-hidden="true" />
+								<LifeBuoy className="mr-1 size-3.5" aria-hidden="true" />
 								{t("settings.remote.openGuide")}
 							</Button>
 							<Button size="sm" variant="outline" onClick={refresh} disabled={props.webServiceChanging}>
-								<RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
+								<RefreshCw className="mr-1 size-3.5" aria-hidden="true" />
 								{t("settings.remote.recheck")}
 							</Button>
 						</div>
@@ -353,12 +353,12 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						<div className="flex flex-wrap items-center gap-2">
 							{ts.serveActive ? (
 								<Button size="sm" variant="outline" disabled={busyChannel !== null} onClick={() => void runChannelAction("tailscale", "stop")}>
-									<Square className="mr-1.5 size-3.5" aria-hidden="true" />
+									<Square className="mr-1 size-3.5" aria-hidden="true" />
 									{t("settings.remote.ts.stopHttps")}
 								</Button>
 							) : (
 								<Button size="sm" variant="secondary" disabled={!webReady || busyChannel !== null} onClick={() => void runChannelAction("tailscale", "start")}>
-									<Lock className="mr-1.5 size-3.5" aria-hidden="true" />
+									<Lock className="mr-1 size-3.5" aria-hidden="true" />
 									{t("settings.remote.ts.startHttps")}
 								</Button>
 							)}
@@ -468,17 +468,17 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						<>
 							{/* 改完配置需要重启才生效：服务安装时已固定配置文件路径，重写 TOML 后停再启即可 */}
 							<Button size="sm" variant="secondary" disabled={busyChannel !== null} onClick={() => void runChannelAction("easytier", "restart")}>
-								<RotateCw className="mr-1.5 size-3.5" aria-hidden="true" />
+								<RotateCw className="mr-1 size-3.5" aria-hidden="true" />
 								{t("settings.remote.et.restart")}
 							</Button>
 							<Button size="sm" variant="outline" disabled={busyChannel !== null} onClick={() => void runChannelAction("easytier", "stop")}>
-								<Square className="mr-1.5 size-3.5" aria-hidden="true" />
+								<Square className="mr-1 size-3.5" aria-hidden="true" />
 								{t("settings.remote.et.stop")}
 							</Button>
 						</>
 					) : (
 						<Button size="sm" variant="secondary" disabled={!et?.installed || busyChannel !== null} onClick={() => void runChannelAction("easytier", "start")}>
-							<Network className="mr-1.5 size-3.5" aria-hidden="true" />
+							<Network className="mr-1 size-3.5" aria-hidden="true" />
 							{t("settings.remote.et.start")}
 						</Button>
 					)}
@@ -488,7 +488,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 						</Button>
 					) : null}
 					<Button size="sm" variant="outline" onClick={refresh} disabled={props.webServiceChanging}>
-						<RefreshCw className="mr-1.5 size-3.5" aria-hidden="true" />
+						<RefreshCw className="mr-1 size-3.5" aria-hidden="true" />
 						{t("settings.remote.recheck")}
 					</Button>
 					<Button size="sm" variant="ghost" onClick={() => openGuide("easytier")}>
@@ -528,7 +528,7 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 			{/* 底部：总入口的操作指南 */}
 			<SettingRow anchor="web-remote-access-guide" title={t("settings.remote.guideRowTitle")} description={t("settings.remote.guideRowDesc")}>
 				<Button variant="outline" size="sm" onClick={() => openGuide(guideTab)}>
-					<LifeBuoy className="mr-1.5 size-3.5" aria-hidden="true" />
+					<LifeBuoy className="mr-1 size-3.5" aria-hidden="true" />
 					{t("settings.remote.openGuide")}
 				</Button>
 			</SettingRow>

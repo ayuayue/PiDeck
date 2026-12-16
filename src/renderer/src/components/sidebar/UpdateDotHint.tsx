@@ -101,7 +101,7 @@ export function UpdateDotHint(props: UpdateDotHintProps) {
 			<span className="absolute -bottom-1 left-6 size-2 rotate-45 border-b border-r bg-popover" aria-hidden="true" />
 			<p className="text-sm font-medium text-foreground">{t("update.dotHintTitle")}</p>
 			<p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("update.dotHintBody")}</p>
-			<div className="mt-2 flex items-center justify-end gap-1.5">
+			<div className="mt-2 flex items-center justify-end gap-1">
 				<Button
 					type="button"
 					variant="ghost"

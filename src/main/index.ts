@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray, Notification, webContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray, webContents } from "electron";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
@@ -71,9 +71,11 @@ import { resolveBuildOrigin } from "./buildIdentity";
 import { APP_DEEP_LINK_SCHEME } from "./utils/deepLinkScheme";
 import { APP_DISPLAY_NAME, initializeAppBrand } from "./utils/appBrand";
 import { migrateDevUserData } from "./projects/devUserDataMigration";
-import { isMainWindowFocused, shouldAlertNow } from "./notifications/alertFocusGate";
-import { buildToastXml, notificationLaunchUrl, resolveNotificationLogoUri } from "./notifications/notificationToast";
-import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, shouldSuppressDesktopAlerts, type AgentToastDeps } from "./notifications/agentToast";
+import { isMainWindowFocused } from "./notifications/alertFocusGate";
+import { resolveNotificationLogoUri } from "./notifications/notificationToast";
+import { notifyAutomationRunFinished } from "./notifications/automationToast";
+import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, type AgentToastDeps } from "./notifications/agentToast";
+import { configureWindowsToastHost, consumeToastHostReveal, stopWindowsToastHost } from "./notifications/windowsToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
@@ -201,6 +203,7 @@ app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 if (process.platform === "win32") {
 	const appUserModelId = resolveAppUserModelId({ isDevBuild, devUserDataDirName, devGitBranch });
 	app.setAppUserModelId(appUserModelId);
+	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null));
 	// 任务栏按钮的身份（图标）靠更新「开始菜单里目标为本程序」的快捷方式，登记 AUMID 供其匹配，
 	// 见 appTaskbarIdentity.ts（注册表 DisplayName/IconUri 只作用于通知，别往那条路上走）。
 	registerTaskbarIdentityAumid(appUserModelId);
@@ -2267,6 +2270,11 @@ function trackMainWindowVisualIntent(window: BrowserWindow): void {
  */
 function revealMainWindow(window: BrowserWindow): void {
 	if (window.isDestroyed()) return;
+	// 宿主已在点击当帧做了还原动画。再置顶抢前台会把动画掐掉。
+	if (process.platform === "win32" && consumeToastHostReveal()) {
+		if (typeof window.setSkipTaskbar === "function") window.setSkipTaskbar(false);
+		return;
+	}
 	const plan = planMainWindowReveal(mainWindowVisualIntent, { minimized: window.isMinimized(), maximized: window.isMaximized(), fullscreen: window.isFullScreen() }, { e2e: isE2E });
 	if (plan.restore) window.restore();
 	if (typeof window.setSkipTaskbar === "function") {
@@ -3115,6 +3123,7 @@ function registerIpc() {
 		runPinnedRemoteCommand,
 	});
 	const scheduleAcpCatalogRefresh = registerSessionsStack({
+		bindMobileArchives: (actions) => webServiceManager.bindMobileArchives(actions),
 		// 会话 ↔ 智能体绑定：绑定的会话每次发送注入角色设定（pi 隐藏 agentMessage，
 		// dsh/acp 退化为可见前缀，由 sessionIpc 的 composeAgentInstruction 统一组合）。
 		acpAgentManager,
@@ -3369,10 +3378,12 @@ function sendTelemetryHeartbeat() {
 			packaged: app.isPackaged,
 		},
 		// 匿名快照：功能开关状态与规模计数，不碰路径/项目名/内容/凭据（口径见设置页遥测文案）
-		snapshot: () =>
-			collectTelemetrySnapshot({
+		snapshot: () => {
+			const catalogEntries = sessionCatalog.listEntries();
+			return collectTelemetrySnapshot({
 				settings: settingsStore.get(),
-				sessionsTotal: sessionCatalog.listEntries().length,
+				sessionsTotal: catalogEntries.length,
+				dshSessionsTotal: catalogEntries.filter((entry) => entry.backend === "dsh").length,
 				projectsTotal: projectStore.list().length,
 				agentsActive: agentManager.list().length,
 				feishuBotsTotal: listBots().length,
@@ -3381,7 +3392,8 @@ function sendTelemetryHeartbeat() {
 				portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
 				uptimeMs: process.uptime() * 1000,
 				osRelease: osRelease(),
-			}),
+			});
+		},
 		capture: async (request) => {
 			const response = await net.fetch(request.url, {
 				method: "POST",
@@ -4025,6 +4037,7 @@ app
 			},
 		});
 		// C12：退出清理登记（before-quit 统一 runAll）
+		quitCleanup.register("windows-toast-host", () => stopWindowsToastHost());
 		quitCleanup.register("theme-schedule", () => clearThemeScheduleTimer());
 		quitCleanup.register("update-check", () => updateService?.stop());
 		quitCleanup.register("web-service", () => webServiceManager?.stop());
@@ -4270,40 +4283,20 @@ app
 			gitService,
 			logger: appLogger,
 			notifyRunFinished: (run, task) => {
-				// 测试态静默：与会话完成通知同一道门禁（见 notifications/agentToast.ts）。
-				if (shouldSuppressDesktopAlerts()) return;
 				const settings = settingsStore.get();
-				if (!settings.enableNotifications || !Notification.isSupported()) return;
-				// 仅失焦提醒：窗口在前台时不弹系统通知（设置默认关闭时不生效）
-				if (!shouldAlertNow(settings.alertOnlyWhenUnfocused, isMainWindowFocused(mainWindow))) return;
-				const isSuccess = run.status === "succeeded";
-				// 系统通知固定使用品牌常量，不受运行时通道/打包元数据影响
-				const appName = APP_DISPLAY_NAME;
-				const body = isSuccess
-					? mainCopy("mainNotification.automationDone", { name: task.name })
-					: mainCopy("mainNotification.automationFailed", {
-							name: task.name,
-							error: run.error || run.status,
-						});
-				const notification = new Notification({
-					title: appName,
-					body,
-					silent: false,
-					// 与 AgentManager 同一套 toast XML：品牌字标 + 点击经深链跳回会话（下面 click 处理保留作兜底）
-					toastXml: buildToastXml({
-						title: appName,
-						body,
-						launch: notificationLaunchUrl(run.sessionId),
-						logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-					}),
+				notifyAutomationRunFinished({
+					run,
+					taskName: task.name,
+					enabled: settings.enableNotifications,
+					alertOnlyWhenUnfocused: settings.alertOnlyWhenUnfocused,
+					windowFocused: isMainWindowFocused(mainWindow),
+					logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
+					bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: task.name }) : mainCopy("mainNotification.automationFailed", { name: task.name, error: run.error || run.status })),
+					onClick: () => {
+						focusMainWindow();
+						if (run.sessionId) queueFocusTarget({ sessionId: run.sessionId });
+					},
 				});
-				notification.on("click", () => {
-					focusMainWindow();
-					if (run.sessionId) {
-						queueFocusTarget({ sessionId: run.sessionId });
-					}
-				});
-				notification.show();
 			},
 			// catalog 变更广播：automation createDraft / dispatch 接受后让侧栏静默重拉，
 			// 避免新会话行延迟出现、DSH agent 行先落成孤儿条目（复用 DSH 刷新同一条 IPC 通道）。

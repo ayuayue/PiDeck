@@ -40,7 +40,7 @@ export function RawTab(props: {
 			{/* 编辑位置说明：标注当前文件在 pi 配置目录里的实际路径（随下拉切换），保存后由 pi 读取 */}
 			<div className="flex shrink-0 flex-col gap-1 rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 				{rawFilePath && (
-					<div className="flex items-baseline gap-1.5 text-micro text-muted-foreground">
+					<div className="flex items-baseline gap-1 text-micro text-muted-foreground">
 						<span className="shrink-0">{t("config.rawEditingAt")}</span>
 						<span className="min-w-0 truncate font-mono text-foreground/80" title={rawFilePath}>
 							{rawFilePath}

@@ -103,8 +103,8 @@ export function SessionTeamStrip(props: { sessionId: string }) {
 			{/* 受控呈现：折叠偏好先落 localStorage 再走 composer 通道（见 handleToggleCollapsed），
 			    Radix 只承载高度动画，故不用 CollapsibleTrigger/onOpenChange 另持一份状态。 */}
 			<Collapsible open={!collapsed}>
-				<div className="flex h-9 w-full items-center gap-2.5 px-3">
-					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={handleToggleCollapsed}>
+				<div className="flex h-9 w-full items-center gap-2 px-3">
+					<button type="button" className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={handleToggleCollapsed}>
 						<Users size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 						<span className="shrink-0 text-control font-medium leading-6 text-foreground">{t("sessionTeam.title")}</span>
 						<span className="min-w-0 flex-1 truncate text-control leading-5 text-text-tertiary">{teamSummaryLabel(team)}</span>
@@ -127,7 +127,7 @@ export function SessionTeamStrip(props: { sessionId: string }) {
 									if (row.kind === "failure") return team?.failure ? <p className="rounded-md bg-[var(--color-danger)]/10 px-2 py-1 text-xs leading-5 text-[var(--color-danger)]">{t("sessionTeam.failure", { failure: team.failure })}</p> : null;
 									if (row.kind === "member")
 										return (
-											<div className="flex min-w-0 items-center gap-2.5 overflow-hidden text-control leading-5">
+											<div className="flex min-w-0 items-center gap-2 overflow-hidden text-control leading-5">
 												<span className={`size-1.5 shrink-0 rounded-full ${memberPhaseDotClass(row.member)}`} aria-hidden="true" />
 												<span className="min-w-0 shrink-0 truncate font-medium text-text-secondary">{row.member.name}</span>
 												<span className="min-w-0 flex-1 truncate text-xs text-text-tertiary">{memberPhaseLabel(row.member)}</span>
@@ -136,7 +136,7 @@ export function SessionTeamStrip(props: { sessionId: string }) {
 									if (row.kind === "tasks-header") return <p className="pt-1 text-xs font-medium uppercase tracking-wide text-text-tertiary">{t("sessionTeam.tasks")}</p>;
 									if (row.kind === "empty") return <p className="text-control leading-5 text-text-tertiary">{t("sessionTeam.noTasks")}</p>;
 									return (
-										<div className="flex min-w-0 items-center gap-2.5 overflow-hidden text-control leading-5">
+										<div className="flex min-w-0 items-center gap-2 overflow-hidden text-control leading-5">
 											<span className={`size-1.5 shrink-0 rounded-full transition-colors ${taskStatusDotClass(row.task)}`} aria-hidden="true" />
 											<span className="min-w-0 flex-1 truncate text-text-secondary">{row.task.subject}</span>
 											<span className="shrink-0 truncate text-xs text-text-tertiary">{row.task.ownerName ?? t("sessionTeam.unassigned")}</span>
@@ -151,7 +151,7 @@ export function SessionTeamStrip(props: { sessionId: string }) {
 						    min-height:auto，不锁行高整列会被线性压扁（2027-01 排版事故）。 */}
 								{team?.failure && <p className="shrink-0 rounded-md bg-[var(--color-danger)]/10 px-2 py-1 text-xs leading-5 text-[var(--color-danger)]">{t("sessionTeam.failure", { failure: team.failure })}</p>}
 								{members.map((member) => (
-									<div key={member.id} className="flex min-w-0 shrink-0 items-center gap-2.5 overflow-hidden text-control leading-5">
+									<div key={member.id} className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden text-control leading-5">
 										<span className={`size-1.5 shrink-0 rounded-full ${memberPhaseDotClass(member)}`} aria-hidden="true" />
 										<span className="min-w-0 shrink-0 truncate font-medium text-text-secondary">{member.name}</span>
 										<span className="min-w-0 flex-1 truncate text-xs text-text-tertiary">{memberPhaseLabel(member)}</span>
@@ -160,7 +160,7 @@ export function SessionTeamStrip(props: { sessionId: string }) {
 								{tasks.length > 0 && <p className="shrink-0 pt-1 text-xs font-medium uppercase tracking-wide text-text-tertiary">{t("sessionTeam.tasks")}</p>}
 								{tasks.length === 0 && members.length === 0 && <p className="shrink-0 text-control leading-5 text-text-tertiary">{t("sessionTeam.noTasks")}</p>}
 								{tasks.map((task) => (
-									<div key={task.id} className="flex min-w-0 shrink-0 items-center gap-2.5 overflow-hidden text-control leading-5">
+									<div key={task.id} className="flex min-w-0 shrink-0 items-center gap-2 overflow-hidden text-control leading-5">
 										<span className={`size-1.5 shrink-0 rounded-full transition-colors ${taskStatusDotClass(task)}`} aria-hidden="true" />
 										<span className="min-w-0 flex-1 truncate text-text-secondary">{task.subject}</span>
 										<span className="shrink-0 truncate text-xs text-text-tertiary">{task.ownerName ?? t("sessionTeam.unassigned")}</span>

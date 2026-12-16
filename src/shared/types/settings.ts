@@ -961,6 +961,8 @@ export type AppSettings = WebRemoteSettings & {
 	 * 变更重启后生效（热切换会牵动运行中会话生命周期，首版不做）；已登记 acpTools 不受影响，重新开启即恢复。
 	 */
 	acpEnabled?: boolean;
+	/** 是否显示后台发现的外部 ACP 历史会话，默认关闭。 */
+	acpShowDiscoveredSessions?: boolean;
 	/**
 	 * ACP agent CLI 工具登记表（backend=acp 会话的驱动器）：gemini --acp /
 	 * opencode acp / kimi acp / codex-acp 等。仅在 acpEnabled=true 时被读取。数组保序（展示=登记顺序）；

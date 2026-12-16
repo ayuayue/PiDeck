@@ -128,7 +128,7 @@ export function DshRunnerNodeRow(props: { draft: AppSettings; updateDraft: (patc
 			description={t("settings.dshRunnerNodeDesc")}
 			stacked
 		>
-			<div className="w-full space-y-1.5">
+			<div className="w-full space-y-1">
 				<div className="flex flex-wrap items-center gap-2">
 					<Input
 						className="w-56 min-w-0 flex-1 font-mono text-xs"

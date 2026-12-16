@@ -77,6 +77,7 @@ function StartSurfaceShell(props: { children: ReactNode }) {
 		// session-start-surface 保留类名供壁纸模式契约（bg-transparent 透出下层壁纸）；
 		// [--font-size-input] 在容器作用域放大输入框字号（14→15.5px），
 		// 只影响本页，不改全局 token（会话页输入框保持原尺寸）。
+		// scroll-ok: transient 起始页一次性表单（标题 + 输入卡），小视口才需要兜底滚动；不是行列表
 		<div
 			ref={surfaceRef}
 			className="session-start-surface h-full min-h-full w-full overflow-x-hidden overflow-y-auto bg-transparent px-4 sm:px-6 [container-type:size] [--font-size-input:15.5px] [--line-height-input:25px] animate-pideck-surface-in"
@@ -115,7 +116,7 @@ function NoProjectStart(props: { onAddProject: () => void; onOpenRemote?: () => 
 						<h2 id="session-start-no-project" className="text-title font-semibold text-foreground">
 							{t("app.emptyNoProjectTitle")}
 						</h2>
-						<p className="mt-1.5 text-pretty text-body text-muted-foreground">{t("app.emptyNoProject")}</p>
+						<p className="mt-1 text-pretty text-body text-muted-foreground">{t("app.emptyNoProject")}</p>
 					</div>
 				</div>
 				{/* 主从顺序与输入框底栏一致：低频动作用 ghost，主操作用实心，落在右侧。 */}
@@ -168,12 +169,12 @@ function SessionStartBody(props: SessionStartProps) {
 	const contextBar =
 		(props.sessionId === GUIDE_BOOTSTRAP_SESSION_ID ? props.projectSwitcher : undefined) ??
 		(projectMissing ? (
-			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-caption font-normal text-muted-foreground/70" title={t("app.projectUnavailable")}>
+			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1 rounded-md px-1 text-caption font-normal text-muted-foreground/70" title={t("app.projectUnavailable")}>
 				<FolderGit2 size={14} strokeWidth={1.8} className="shrink-0 text-muted-foreground/60" aria-hidden="true" />
 				<span className="min-w-0 truncate">{t("app.projectUnavailable")}</span>
 			</span>
 		) : fixedProjectLabel !== undefined ? (
-			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-caption font-normal text-text-secondary">
+			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1 rounded-md px-1 text-caption font-normal text-text-secondary">
 				<FolderGit2 size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" aria-hidden="true" />
 				<span className="min-w-0 truncate" title={fixedProjectLabel}>
 					{fixedProjectLabel}

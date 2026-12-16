@@ -41,7 +41,8 @@ export type SessionDshIpcDeps = Pick<
 > &
 	Pick<SessionIpcDeps, "sessionCatalog" | "projectStore" | "mainCopy" | "getMainWindow" | "appLogger">;
 
-export function registerSessionDshIpc(deps: SessionDshIpcDeps): void {
+export function registerSessionDshIpc(deps: SessionDshIpcDeps) {
+	let revision = 0;
 	const {
 		sessionCatalog,
 		projectStore,
@@ -171,7 +172,8 @@ export function registerSessionDshIpc(deps: SessionDshIpcDeps): void {
 		return listArchivedDshSessions();
 	});
 	// DSH 会话恢复（G14）：目录按 manifest 移回 sessions 树，并重建 catalog 记录
-	ipcMain.handle(ipcChannels.dshUnarchive, async (_event, dshSessionId: unknown): Promise<boolean> => {
+	ipcMain.handle(ipcChannels.dshUnarchive, (_event, dshSessionId: unknown) => restoreDsh(dshSessionId));
+	async function restoreDsh(dshSessionId: unknown): Promise<boolean> {
 		// 入参校验：host 生成的会话 id 固定 "session-" 前缀（host 侧目录名 = sessionId），
 		// 白名单正则挡掉路径穿越类输入（渲染层数据不可信，校验在边界）。
 		if (typeof dshSessionId !== "string" || !/^session-[A-Za-z0-9-]+$/.test(dshSessionId)) {
@@ -207,8 +209,9 @@ export function registerSessionDshIpc(deps: SessionDshIpcDeps): void {
 			restoredPath: restored.restoredPath,
 			projectId: project.id,
 		});
+		revision++;
 		return true;
-	});
+	}
 	// DSH 永久删除已归档会话（G14：归档目录移入系统回收站，区别于恢复）
 	ipcMain.handle(ipcChannels.dshDeleteArchived, async (_event, dshSessionId: unknown): Promise<boolean> => {
 		// 入参校验：host 生成的会话 id 固定 "session-" 前缀（host 侧目录名 = sessionId），
@@ -220,6 +223,7 @@ export function registerSessionDshIpc(deps: SessionDshIpcDeps): void {
 		const deleted = await deleteArchivedDshSession(dshSessionId);
 		if (!deleted) throw new Error(mainCopy("session.invalidArchivePath"));
 		void appLogger.info("session", "DSH archived session deleted", { dshSessionId });
+		revision++;
 		return true;
 	});
 	// DSH 动态插件管理（G13 深化：进程内临时扩展，define/run/stop/undefine）。
@@ -317,4 +321,5 @@ export function registerSessionDshIpc(deps: SessionDshIpcDeps): void {
 		if (!uninstallDshPlugin) throw new Error("DSH plugin uninstall is not available");
 		return uninstallDshPlugin(input as import("../../shared/types").DshPluginLifecycleInput);
 	});
+	return { restoreDsh, listArchivedDshSessions, dshArchiveRevision: () => revision };
 }

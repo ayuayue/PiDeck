@@ -52,13 +52,13 @@ export function PromptSuggestions(props: {
 			</div>
 			<div
 				/* scroll-ok: bounded —— 建议框行数有硬上限：文件匹配截 15 条、会话匹配截 8 条、命令是固定枚举；且键盘上下键按 list.children[selectedIndex] 直接取行做 scrollIntoView。 */
-				className="flex-1 overflow-y-auto p-1.5"
+				className="flex-1 overflow-y-auto p-1"
 				ref={listRef}
 			>
 				{props.items.map((item, index) => (
 					<button
 						key={item.key}
-						className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-[background-color,color,transform] duration-fast ease-out-quint active:scale-[0.995]${index === props.selectedIndex ? " bg-accent-soft" : " hover:bg-bg-active"}`}
+						className={`flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-left transition-[background-color,color,transform] duration-fast ease-out-quint active:scale-[0.995]${index === props.selectedIndex ? " bg-accent-soft" : " hover:bg-bg-active"}`}
 						onMouseEnter={() => props.onSelectedIndexChange(index)}
 						onClick={() => props.onPick(item)}
 					>

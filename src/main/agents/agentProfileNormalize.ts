@@ -14,11 +14,13 @@ import {
 	AGENT_PROFILE_ICON_MAX_CHARS,
 	AGENT_PROFILE_NAME_MAX_CHARS,
 	AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS,
+	AGENT_PROFILE_THINKING_LEVELS,
 	type AgentMarketSettings,
 	type AgentModelRef,
 	type AgentProfile,
 	type AgentProfileBackend,
 	type AgentProfileCategory,
+	type AgentThinkingLevel,
 	type CreateAgentProfileInput,
 	type UpdateAgentMarketSettingsInput,
 } from "../../shared/types";
@@ -66,11 +68,10 @@ export type PersistedAgentProfileState = {
 };
 
 /**
- * 主进程侧更新入参：比渲染层契约多 model / backend 的显式清除语义。
- * null（以及成对的空串 {@provider:"",modelId:""}）表示清空首选模型 = 跟随会话；
- * backend 的 null（或渲染层传入的 own key + undefined）表示清除 = 跟随默认后端；键缺失才表示保留原值。
+ * 主进程侧更新入参：比渲染层契约多 model / backend / thinkingLevel 的显式清除语义。
+ * null（以及 model 的空串对 {@provider:"",modelId:""}）表示清除 = 跟随默认；键缺失才表示保留原值。
  */
-export type AgentProfilePatch = Omit<Partial<CreateAgentProfileInput>, "model" | "backend"> & { model?: AgentModelRef | null; backend?: AgentProfileBackend | null };
+export type AgentProfilePatch = Omit<Partial<CreateAgentProfileInput>, "model" | "backend" | "thinkingLevel"> & { model?: AgentModelRef | null; backend?: AgentProfileBackend | null; thinkingLevel?: AgentThinkingLevel | null };
 
 /** 新建时由归一化层决定的内容字段（id / 时间戳 / 使用统计由存储层补）。 */
 export type NormalizedAgentProfileContent = {
@@ -81,6 +82,7 @@ export type NormalizedAgentProfileContent = {
 	category: AgentProfileCategory;
 	model?: AgentModelRef;
 	backend?: AgentProfileBackend;
+	thinkingLevel?: AgentThinkingLevel;
 };
 
 export function createEmptyState(): PersistedAgentProfileState {
@@ -145,9 +147,9 @@ function normalizePersistedAgent(value: unknown, now: number): AgentProfile | un
 	const createdAt = finiteInteger(value.createdAt, now);
 	const updatedAt = Math.max(createdAt, finiteInteger(value.updatedAt, createdAt));
 	const model = normalizeModelRef(value.model);
-	// 后端白名单之外的持久化值（旧版本/手改文件/acp）一律丢弃 = 跟随默认后端，
-	// 不抛错也不保留：AgentProfileBackend 是「新建会话」的语义，坏值会让「使用」建出错误后端。
+	// 后端与思考强度白名单之外的持久化值一律丢弃 = 跟随默认，避免建出错误配置。
 	const backend = isAgentProfileBackend(value.backend) ? value.backend : undefined;
+	const thinkingLevel = isAgentThinkingLevel(value.thinkingLevel) ? value.thinkingLevel : undefined;
 	// 名字缺失时用 id 兜底：比「未命名」可定位，也不会把主进程文案写进用户数据。
 	const name = clampText(trimmedText(value.name), AGENT_PROFILE_NAME_MAX_CHARS) || id;
 	return {
@@ -158,6 +160,7 @@ function normalizePersistedAgent(value: unknown, now: number): AgentProfile | un
 		systemPrompt: clampText(trimmedText(value.systemPrompt), AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS),
 		...(model ? { model } : {}),
 		...(backend ? { backend } : {}),
+		...(thinkingLevel ? { thinkingLevel } : {}),
 		category: isAgentProfileCategory(value.category) ? value.category : "general",
 		...(value.builtin === true ? { builtin: true } : {}),
 		createdAt,
@@ -249,8 +252,9 @@ export function normalizeCreateInput(input: CreateAgentProfileInput): Normalized
 		systemPrompt: normalizeRequiredText(input.systemPrompt, "Agent system prompt", AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS),
 		category: isAgentProfileCategory(input.category) ? input.category : "general",
 		...(model ? { model } : {}),
-		// 未知后端静默丢弃 = 跟随默认后端：IPC 边界已先拒绝非法枚举。
+		// 未知后端/思考强度静默丢弃 = 跟随默认：IPC 边界已先拒绝非法枚举。
 		...(isAgentProfileBackend(input.backend) ? { backend: input.backend } : {}),
+		...(isAgentThinkingLevel(input.thinkingLevel) ? { thinkingLevel: input.thinkingLevel } : {}),
 	};
 }
 
@@ -270,11 +274,15 @@ export function applyAgentProfilePatch(current: AgentProfile, patch: AgentProfil
 		if (model) next.model = model;
 		else delete next.model;
 	}
-	// 后端与模型同一套「键存在才改」语义：显式 null = 清除（跟随默认后端），缺键 = 保留原值。
+	// 后端/思考强度与模型同一套「键存在才改」语义：显式 null = 清除，缺键 = 保留原值。
 	if (Object.hasOwn(patch, "backend")) {
 		const backend = patch.backend;
 		if (isAgentProfileBackend(backend)) next.backend = backend;
 		else delete next.backend;
+	}
+	if (Object.hasOwn(patch, "thinkingLevel")) {
+		if (isAgentThinkingLevel(patch.thinkingLevel)) next.thinkingLevel = patch.thinkingLevel;
+		else delete next.thinkingLevel;
 	}
 	return next;
 }
@@ -317,6 +325,11 @@ export function isAgentProfileCategory(value: unknown): value is AgentProfileCat
 /** 智能体后端白名单：只接受 pi / dsh，其余（acp/imagegen/脏数据）视为「未设置 = 跟随默认后端」。 */
 export function isAgentProfileBackend(value: unknown): value is AgentProfileBackend {
 	return AGENT_PROFILE_BACKENDS.some((backend) => backend === value);
+}
+
+/** 思考强度白名单：只接受规范 7 档。 */
+export function isAgentThinkingLevel(value: unknown): value is AgentThinkingLevel {
+	return AGENT_PROFILE_THINKING_LEVELS.some((level) => level === value);
 }
 
 /**

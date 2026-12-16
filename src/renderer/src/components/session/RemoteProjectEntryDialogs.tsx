@@ -58,7 +58,7 @@ export function RemoteProjectEntryDialogs(props: RemoteProjectEntryDialogsProps)
 								{t("remoteFileEntry.parentLabel")}: <span className="font-mono">{parentLabel}</span>
 							</DialogDescription>
 						</DialogHeader>
-						<div className="grid gap-1.5">
+						<div className="grid gap-1">
 							<Label htmlFor="remote-file-new-name">{t("remoteFileEntry.nameLabel")}</Label>
 							<Input id="remote-file-new-name" data-testid="remote-file-new-name" aria-label={t("remoteFileEntry.nameLabel")} value={name} autoFocus disabled={busy} onChange={(event) => setName(event.target.value)} />
 						</div>
@@ -87,7 +87,7 @@ export function RemoteProjectEntryDialogs(props: RemoteProjectEntryDialogsProps)
 							<DialogTitle>{t("remoteFileEntry.renameTitle")}</DialogTitle>
 							<DialogDescription className="font-mono">{dialog.source}</DialogDescription>
 						</DialogHeader>
-						<div className="grid gap-1.5">
+						<div className="grid gap-1">
 							<Label htmlFor="remote-file-rename-input">{t("remoteFileEntry.nameLabel")}</Label>
 							<Input id="remote-file-rename-input" data-testid="remote-file-rename-input" aria-label={t("remoteFileEntry.nameLabel")} value={renameValue} autoFocus disabled={busy} onChange={(event) => setRenameValue(event.target.value)} />
 						</div>

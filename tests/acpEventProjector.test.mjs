@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { initialAcpProjection, projectAcpSessionUpdate, settleAcpTurn, appendAcpUserPrompt, rollbackAcpUserPrompt, ACP_TOOL_RESULT_MAX_CHARS } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
+const { initialAcpProjection, projectAcpSessionUpdate, settleAcpTurn, appendAcpUserPrompt, rollbackAcpUserPrompt, acpPromptBlocks, ACP_TOOL_RESULT_MAX_CHARS } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
 
 const AGENT = "agent-1";
 
@@ -384,6 +384,20 @@ test("appendAcpUserPrompt keeps image blocks and skips empty prompts", () => {
 	assert.equal(withImage.messages[0].images[0].mimeType, "image/png");
 });
 
+test("empty image data is dropped from ACP user projections and prompt blocks", () => {
+	const state = appendAcpUserPrompt(initialAcpProjection(), "看图", [{ type: "image", mimeType: "image/png", data: "" }], AGENT);
+	assert.equal(state.messages[0].images, undefined);
+	const textOnly = acpPromptBlocks("看图", [{ type: "image", mimeType: "image/png", data: "" }]);
+	assert.equal(textOnly.length, 1);
+	assert.equal(textOnly[0].type, "text");
+	assert.equal(textOnly[0].text, "看图");
+	const withImage = acpPromptBlocks("看图", [{ type: "image", mimeType: "image/png", data: "abcd" }]);
+	assert.equal(withImage.length, 2);
+	assert.equal(withImage[1].type, "image");
+	assert.equal(withImage[1].data, "abcd");
+	assert.equal(withImage[1].mimeType, "image/png");
+});
+
 test("un-echoed prompts do not accumulate pending echo entries", () => {
 	let state = appendAcpUserPrompt(initialAcpProjection(), "first", null, AGENT);
 	state = appendAcpUserPrompt(state, "second", null, AGENT);
@@ -588,4 +602,61 @@ test("多文件 diff：第一块进可见卡片，其余落隐藏工具消息且
 	// 同一 toolCall 的后续状态更新不得重复追加隐藏消息
 	state = step(state, update);
 	assert.equal(state.messages.length, 2);
+});
+
+test("replayed /compact and following user message stay separate bubbles", () => {
+	// 实测（Antigravity ACP v1.5.31 session/load）：/compact 是零输出原生命令且 user_message_chunk 不带 messageId，
+	// 重放时 /compact 与下一条用户消息紧挨到达，不得拼成 "/compact下一条消息"。
+	let state = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/compact" } });
+	state = step(state, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "先同步远程，然后检查历史记录" } });
+	assert.equal(state.messages.length, 2);
+	assert.equal(state.messages[0].text, "/compact");
+	assert.equal(state.messages[1].text, "先同步远程，然后检查历史记录");
+
+	// 带参数的 /compact 与英文续问同样断开
+	let withArgs = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/compact 保留最近两轮" } });
+	withArgs = step(withArgs, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "continue" } });
+	assert.equal(withArgs.messages.length, 2);
+	assert.equal(withArgs.messages[0].text, "/compact 保留最近两轮");
+	assert.equal(withArgs.messages[1].text, "continue");
+
+	// /compact 后紧跟纯图消息也断开，不把图片挂到 /compact 上
+	let withImage = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/compact" } });
+	withImage = step(withImage, { sessionUpdate: "user_message_chunk", content: { type: "image", data: "abcd", mimeType: "image/png" } });
+	assert.equal(withImage.messages.length, 2);
+	assert.equal(withImage.messages[0].text, "/compact");
+	assert.equal(withImage.messages[0].images, undefined);
+	assert.equal(withImage.messages[1].images?.[0].mimeType, "image/png");
+
+	// /compress、/clear 与「普通消息中止后紧跟 /compact」同样不粘连
+	let misc = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", content: { type: "text", text: "排查构建报错" } });
+	misc = step(misc, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/compact" } });
+	misc = step(misc, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/clear" } });
+	misc = step(misc, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "新问题" } });
+	assert.deepEqual([...misc.messages.map((message) => message.text)], ["排查构建报错", "/compact", "/clear", "新问题"]);
+});
+
+test("user_message_chunk respects protocol messageId and preserves path/image-command merging", () => {
+	// 协议携带不同 messageId 时，连续两条普通用户消息必须拆成两条气泡
+	let byId = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", messageId: "u-1", content: { type: "text", text: "第一条" } });
+	byId = step(byId, { sessionUpdate: "user_message_chunk", messageId: "u-2", content: { type: "text", text: "继续" } });
+	assert.deepEqual([...byId.messages.map((message) => message.text)], ["第一条", "继续"]);
+
+	// 相同 messageId 的分片照常合并
+	let sameId = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", messageId: "u-1", content: { type: "text", text: "/compact " } });
+	sameId = step(sameId, { sessionUpdate: "user_message_chunk", messageId: "u-1", content: { type: "text", text: "focus" } });
+	assert.equal(sameId.messages.length, 1);
+	assert.equal(sameId.messages[0].text, "/compact focus");
+
+	// Unix 路径分片与非零输出斜杠命令带截图不得被误拆
+	let pathChunks = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/usr/local/bin " } });
+	pathChunks = step(pathChunks, { sessionUpdate: "user_message_chunk", content: { type: "text", text: "not found" } });
+	assert.equal(pathChunks.messages.length, 1);
+	assert.equal(pathChunks.messages[0].text, "/usr/local/bin not found");
+
+	let slashWithImage = step(initialAcpProjection(), { sessionUpdate: "user_message_chunk", content: { type: "text", text: "/review 这张图" } });
+	slashWithImage = step(slashWithImage, { sessionUpdate: "user_message_chunk", content: { type: "image", data: "abcd", mimeType: "image/png" } });
+	assert.equal(slashWithImage.messages.length, 1);
+	assert.equal(slashWithImage.messages[0].text, "/review 这张图");
+	assert.equal(slashWithImage.messages[0].images?.[0].mimeType, "image/png");
 });

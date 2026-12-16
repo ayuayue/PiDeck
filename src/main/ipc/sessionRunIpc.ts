@@ -190,7 +190,8 @@ export function registerSessionRunIpc(deps: SessionRunIpcDeps): void {
 	});
 	// 渲染层切换会话时汇报聚焦会话；主进程据此判断 Ask 类请求是否需要桌面通知
 	ipcMain.handle(ipcChannels.sessionsSetFocusedSession, (_event, sessionId: unknown) => {
-		sessionRuntimeCoordinator.setFocusedSession(typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : undefined);
+		const focusedId = typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : undefined;
+		sessionRuntimeCoordinator.setFocusedSession(focusedId);
 	});
 	// 可见会话登记：决定哪些会话的 live 正文/思考值得跨进程推送（discussion #446）。
 	// 主窗口的上报另喂 live 门控；所有窗口（含极简浮窗等独立渲染进程）的上报都汇入

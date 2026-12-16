@@ -8,7 +8,7 @@
  * 交互：点击项目行 = 展开/收起；点击项目行内的 "+" = 新建会话（POST /api/sessions）；
  * 点击会话行 = 打开会话（切 activeSessionId）。
  */
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CirclePlus, Copy, Download, FolderPlus, GitFork, MoreVertical, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui-shadcn/alert-dialog";
@@ -16,6 +16,8 @@ import { Input } from "@/components/ui-shadcn/input";
 import { t } from "@/i18n";
 import { WebBrandLockup } from "./WebBrandLockup";
 import { WebBottomSheet } from "./WebBottomSheet";
+import { WebMobileDrawer } from "./WebMobileDrawer";
+import { useIsMobileViewport } from "./useIsMobileViewport";
 import { WEB_SIDEBAR_INITIAL_VISIBLE, growSidebarWindow, resolveSidebarWindow } from "./webSidebarPaging";
 import { groupWebSessionsByParent } from "./webSidebarSessions";
 import { displayProjectName } from "./webProjectLabel";
@@ -230,8 +232,12 @@ export function WebSidebar(props: {
 	/** P1：会话行操作菜单（重命名/复制/导出/删除）。 */
 	onSessionAction?: (action: WebSessionRowAction, sessionId: string) => void;
 	onCreateSession: (projectId: string) => void;
+	/** 手机新建页：先回到无会话页选项目，不立刻建会话。桌面不传。 */
+	onOpenDraft?: () => void;
 	onCreateProject: (path: string) => Promise<WebProject>;
 	onDeleteProject: (projectId: string) => Promise<void>;
+	/** 原生壳（Capacitor）抽屉底部入口槽：由 WebChatApp 透传 mobileAccessory。 */
+	mobileAccessory?: ReactNode;
 }) {
 	const { state, activeSessionId, creatingProjectId, connected, mobileOpen } = props;
 	const [search, setSearch] = useState("");
@@ -312,6 +318,9 @@ export function WebSidebar(props: {
 		});
 	}, [activeSessionProjectId]);
 
+	const mobileViewport = useIsMobileViewport();
+	if (mobileViewport) return <WebMobileDrawer {...props} />;
+
 	return (
 		<>
 			<button type="button" className={cn("mobile-sidebar-backdrop", mobileOpen && "is-open")} onClick={props.onCloseMobile} aria-label={t("web.closeProjects")} />
@@ -326,8 +335,8 @@ export function WebSidebar(props: {
 					</Button>
 				</div>
 				<div className="sidebar-body flex min-h-0 flex-1 flex-col gap-2 px-3 pt-2 pb-0">
-					{/* 高频动作独立于项目树：与首页直发同取内置 chat 项目，进入后直接聚焦输入；
-					    项目行右侧的 + 仍负责「在指定项目新建」。
+					{/* 高频动作独立于项目树：桌面直接建到内置 chat 项目；手机先回到新建页选项目。
+					    项目行右侧的 + 仍直接建到该项目。
 					    2026-11 走查：实心主色整块与下方搜索框各说一套（一个填充块 + 一个描边框），
 					    改成与桌面侧栏「新建会话 / 搜索」同一种扁平行动作行——同 36px 高、同 10px 圆角、
 					    同图标缩进，主次靠字重与图标色区分，不再用一大块品牌色压住列表。 */}
@@ -336,7 +345,7 @@ export function WebSidebar(props: {
 							type="button"
 							className="flex h-9 w-full shrink-0 items-center gap-2 rounded-lg px-2 text-left text-control font-medium text-foreground transition-colors hover:bg-muted/60 disabled:opacity-60"
 							disabled={Boolean(creatingProjectId)}
-							onClick={() => props.onCreateSession(newSessionProject.id)}
+							onClick={() => (props.onOpenDraft ? props.onOpenDraft() : props.onCreateSession(newSessionProject.id))}
 							title={t("app.newSession")}
 						>
 							{creatingProjectId === newSessionProject.id ? <span className="size-4 shrink-0 animate-pideck-spin rounded-full border-2 border-current border-t-transparent text-muted-foreground" aria-hidden="true" /> : <CirclePlus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
@@ -483,6 +492,14 @@ export function WebSidebar(props: {
 						{state.version ? <span className="ml-auto shrink-0 font-mono text-micro leading-none text-muted-foreground">v{state.version}</span> : null}
 					</div>
 				</div>
+				{/* 原生壳抽屉底部入口（更新等）：shrink-0 页脚，在流内所以永远可达、不遮挡列表；
+				    pb 取 safe-area 与 12px 的较大值，iPhone 主屏幕指示条不会压在入口上。
+				    浏览器 Web 不传 mobileAccessory，这个节点根本不渲染。 */}
+				{props.mobileAccessory ? (
+					<div className="sidebar-accessory shrink-0 border-t border-border/60 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]" data-testid="web-sidebar-accessory">
+						{props.mobileAccessory}
+					</div>
+				) : null}
 			</aside>
 		</>
 	);

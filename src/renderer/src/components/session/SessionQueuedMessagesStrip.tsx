@@ -59,7 +59,7 @@ export function SessionQueuedMessagesStrip(props: { sessionId: string }) {
 
 	return (
 		<ComposerWidgetFrame data-testid="session-queued-messages-strip" aria-label={t("sessionQueue.aria")}>
-			<div className="flex h-9 w-full shrink-0 items-center gap-2.5 px-3">
+			<div className="flex h-9 w-full shrink-0 items-center gap-2 px-3">
 				<Clock size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 				<span className="shrink-0 text-control font-medium leading-6 text-foreground">{t("sessionQueue.title")}</span>
 				<span className="shrink-0 rounded-full bg-bg-active px-2 text-micro leading-5 text-text-tertiary">{items.length}</span>
@@ -72,11 +72,11 @@ export function SessionQueuedMessagesStrip(props: { sessionId: string }) {
 					getKey={(item) => item.id}
 					scrollRef={listRef}
 					minRows={VIRTUAL_STACK_MIN_ROWS}
-					// 单行 = 徽标 + 一行文案，py-1.5 上下各 6px，合计 32 上下。
+					// 单行 = 徽标 + 一行文案，py-1 上下各 6px，合计 32 上下。
 					estimateHeight={34}
 					renderItem={(item) => (
-						<ItemTag role={ItemTag === "div" ? "listitem" : undefined} className="flex shrink-0 items-center gap-2.5 px-3 py-1.5">
-							<span className="shrink-0 rounded bg-bg-active px-1.5 text-micro leading-5 text-text-tertiary">{item.target === "next-turn" ? t("sessionQueue.targetNextTurn") : t("sessionQueue.targetNextStep")}</span>
+						<ItemTag role={ItemTag === "div" ? "listitem" : undefined} className="flex shrink-0 items-center gap-2 px-3 py-1">
+							<span className="shrink-0 rounded bg-bg-active px-1 text-micro leading-5 text-text-tertiary">{item.target === "next-turn" ? t("sessionQueue.targetNextTurn") : t("sessionQueue.targetNextStep")}</span>
 							<span className="min-w-0 flex-1 truncate text-control leading-5 text-text-secondary" title={item.text}>
 								{item.text || t("sessionQueue.emptyText")}
 							</span>

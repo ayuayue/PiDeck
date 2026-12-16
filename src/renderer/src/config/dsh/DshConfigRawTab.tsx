@@ -131,10 +131,10 @@ export function DshConfigRawTab(props: { homeDir: string; sectionApi?: DshSectio
 			</div>
 			{loaded ? (
 				readError ? (
-					<div className="grid gap-2 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5" role="alert">
+					<div className="grid gap-2 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2" role="alert">
 						<p className="text-control font-medium text-danger">{t("config.dsh.rawReadFailed", { file: fileName })}</p>
 						{/* scroll-ok: transient —— 原始配置读失败的错误预览，max-h-32 封顶，重试成功即消失；错误文本通常几行，无需虚拟化 */}
-						<pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-sm border border-danger/20 bg-bg-panel/60 px-2.5 py-2 text-micro leading-relaxed text-danger/90">{readError}</pre>
+						<pre className="max-h-32 overflow-auto whitespace-pre-wrap rounded-sm border border-danger/20 bg-bg-panel/60 px-2 py-2 text-micro leading-relaxed text-danger/90">{readError}</pre>
 						<div>
 							<Button type="button" variant="secondary" size="sm" className="h-7" onClick={() => setRetryTick((tick) => tick + 1)}>
 								<RefreshCw className="size-3.5" aria-hidden="true" />
@@ -177,7 +177,7 @@ export function DshConfigRawTab(props: { homeDir: string; sectionApi?: DshSectio
 			)}
 			{/* 编辑位置说明：展示当前正在编辑的具体文件（随下拉切换），保存后由 DSH host 读取 */}
 			<div className="flex shrink-0 flex-col gap-1 rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
-				<div className="flex items-baseline gap-1.5 text-micro text-muted-foreground">
+				<div className="flex items-baseline gap-1 text-micro text-muted-foreground">
 					<span className="shrink-0">{t("config.dsh.rawEditingAt")}</span>
 					<span className="min-w-0 truncate font-mono text-foreground/80" title={joinConfigPath(props.homeDir, fileName)}>
 						{joinConfigPath(props.homeDir, fileName)}

@@ -188,7 +188,7 @@ export const SecuritySection = forwardRef<SecuritySectionHandle, SecuritySection
 	return (
 		<div className="security-section flex flex-col gap-4">
 			{/* 总开关 */}
-			<div className="security-header flex items-start justify-between gap-3 rounded-md border border-border/60 bg-muted/30 p-3.5">
+			<div className="security-header flex items-start justify-between gap-3 rounded-md border border-border/60 bg-muted/30 p-3">
 				<div className="min-w-0">
 					<div className="flex items-center gap-2 text-control font-semibold">{t("security.enabledTitle")}</div>
 					<p className="mt-1 text-micro leading-relaxed text-muted-foreground">{t("security.enabledHint")}</p>
@@ -232,7 +232,7 @@ export const SecuritySection = forwardRef<SecuritySectionHandle, SecuritySection
 			<div className="security-levels flex flex-col gap-2">
 				<div className="flex items-center justify-between">
 					<span className="text-micro font-semibold text-muted-foreground">{t("security.levelsTitle")}</span>
-					<div className="flex gap-1.5">
+					<div className="flex gap-1">
 						<Button variant="outline" size="sm" onClick={handleReset} disabled={saving}>
 							{t("security.reset")}
 						</Button>
@@ -254,7 +254,7 @@ export const SecuritySection = forwardRef<SecuritySectionHandle, SecuritySection
 				))}
 			</div>
 
-			{error && <div className="rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
+			{error && <div className="rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
 		</div>
 	);
 });
@@ -283,7 +283,7 @@ function SecurityLevelCard(props: {
 				<div className="flex items-center gap-2 px-3 py-2">
 					<button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onToggle}>
 						<span className="truncate text-control font-semibold">{level.name}</span>
-						{level.builtin && <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">{t("security.builtinBadge")}</span>}
+						{level.builtin && <span className="shrink-0 rounded-sm bg-muted px-1 py-1 text-micro text-muted-foreground">{t("security.builtinBadge")}</span>}
 						{!expanded && <span className="min-w-0 flex-1 truncate text-micro text-muted-foreground">{level.description || toolSummary}</span>}
 					</button>
 					{!level.builtin && (
@@ -308,7 +308,7 @@ function SecurityLevelCard(props: {
 					{/* 工具动作表 */}
 					<div className="flex flex-col gap-1">
 						<span className="text-micro text-muted-foreground">{t("security.toolActionsTitle")}</span>
-						<div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
+						<div className="grid grid-cols-2 gap-x-4 gap-y-1">
 							{TOOL_ORDER.map((tool) => (
 								<div key={tool} className="flex items-center justify-between gap-2">
 									<span className="text-control text-muted-foreground">{t(`security.tool.${tool}`)}</span>

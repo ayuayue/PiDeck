@@ -18,7 +18,7 @@ export function SessionAcpRestoreStrip(props: { sessionId: string }) {
 	const text = hint.kind === "tool-missing" ? t("acp.restoreMissing") : hint.activating ? t("acp.restoringHistory", { tool: hint.toolName }) : t("acp.restoreHint", { tool: hint.toolName });
 	return (
 		<ComposerWidgetFrame data-testid="session-acp-restore-strip" aria-label={text}>
-			<div className="flex h-9 w-full shrink-0 items-center gap-2.5 px-3">
+			<div className="flex h-9 w-full shrink-0 items-center gap-2 px-3">
 				{hint.kind === "tool-missing" ? (
 					<TriangleAlert size={14} aria-hidden="true" className="shrink-0 text-[var(--color-warning)]" />
 				) : hint.activating ? (

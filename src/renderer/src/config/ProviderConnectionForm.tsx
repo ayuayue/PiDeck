@@ -116,11 +116,11 @@ export function ProviderConnectionForm(props: {
 	const userAgentOverridden = isUserAgentOverriddenByApiType(props.api);
 
 	return (
-		<div className="config-provider-form grid gap-2.5">
+		<div className="config-provider-form grid gap-2">
 			<ProviderEndpointFields baseUrl={props.baseUrl} api={props.api} apiKey={remote && ["configured", "missing"].includes(props.apiKey) ? "" : props.apiKey} authKeyHint={props.authKeyHint} onChangeBaseUrl={props.onChangeBaseUrl} onChangeApi={props.onChangeApi} onChangeApiKey={props.onChangeApiKey} />
 			{remote && <p className="text-micro text-muted-foreground">{t("remoteConfig.documentHint")}</p>}
 			<div className="config-provider-field items-center">
-				<Label className="pl-0.5 text-left text-xs font-medium text-text-secondary">{t("config.field.userAgent")}</Label>
+				<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.field.userAgent")}</Label>
 				<div className="config-header-field">
 					<ConfigComboboxInput value={props.userAgent} options={userAgentOptions} onChange={props.onChangeUserAgent} placeholder={t("config.userAgentRuntimeDefault")} />
 					{/* pi 会用自身 UA 覆盖本项时优先展示这条：此时「配了 UA 却不生效」的困惑
@@ -139,7 +139,7 @@ export function ProviderConnectionForm(props: {
 			{/* 快速测试连接 */}
 			{!remote && (
 				<div className="config-provider-field items-center">
-					<Label className="pl-0.5 text-left text-xs font-medium text-text-secondary">{t("config.testModel")}</Label>
+					<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.testModel")}</Label>
 					<div className="config-test-controls">
 						<Input
 							value={props.testModelId}
@@ -158,7 +158,7 @@ export function ProviderConnectionForm(props: {
 			    刻意不渲染右侧代理说明小字：选项文案已自解释，保持界面干净。 */}
 			{!remote && (
 				<div className="config-provider-field items-center">
-					<Label className="pl-0.5 text-left text-xs font-medium text-text-secondary">{t("config.testProxy")}</Label>
+					<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.testProxy")}</Label>
 					<ConfigSelect
 						value={props.testProxyMode}
 						onChange={(value) => props.onChangeTestProxyMode((value || "follow") as ConfigProxyMode)}
@@ -236,7 +236,7 @@ export function ProviderConnectionForm(props: {
 
 			{/* 兼容性勾选 */}
 			<div className="config-provider-field items-center">
-				<Label className="pl-0.5 text-left text-xs font-medium text-text-secondary">{t("config.compatibility")}</Label>
+				<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.compatibility")}</Label>
 				<div className="config-compat-group">
 					<div className="config-compat-item">
 						<Label className="config-checkbox-label">

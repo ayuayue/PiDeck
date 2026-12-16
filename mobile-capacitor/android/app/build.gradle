@@ -1,0 +1,72 @@
+apply plugin: 'com.android.application'
+
+// Extra hosts for a self-hosted update feed, fixed at build time. Release passes
+// PIDECK_UPDATE_HOSTS; the mobile web build's VITE_PIDECK_UPDATE_HOSTS is honoured too so a
+// test build's WebView allow-list and this native one cannot drift apart. Read at Gradle
+// configuration time only - the WebView can never add a host at runtime.
+def updateFeedHosts = (System.getenv('PIDECK_UPDATE_HOSTS')
+    ?: System.getenv('VITE_PIDECK_UPDATE_HOSTS')
+    ?: (project.findProperty('pideckUpdateHosts') ?: '')).toString().trim()
+def updateFeedHostsLiteral = '"' + updateFeedHosts.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+def androidxAppCompatVersion = rootProject.ext.androidxAppCompatVersion
+def androidxCoordinatorLayoutVersion = rootProject.ext.androidxCoordinatorLayoutVersion
+def coreSplashScreenVersion = rootProject.ext.coreSplashScreenVersion
+def junitVersion = rootProject.ext.junitVersion
+def androidxJunitVersion = rootProject.ext.androidxJunitVersion
+def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
+
+android {
+    namespace = "com.pideck.mobile"
+    buildFeatures {
+        // AppUpdaterPlugin reads the compiled-in update host allow-list from BuildConfig.
+        buildConfig = true
+    }
+    compileSdk = rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "com.pideck.mobile"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 16
+        versionName "1.0.15"
+        // Comma separated bare hostnames merged with the plugin's GitHub defaults;
+        // malformed entries make the updater reject every download (see UpdateDownloadPolicy).
+        buildConfigField "String", "UPDATE_FEED_HOSTS", updateFeedHostsLiteral
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // Native relay transport: one buffered request/response per call, no WebView preflight.
+    implementation "com.squareup.okhttp3:okhttp:4.12.0"
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

@@ -109,6 +109,37 @@ test("default Codex discovery uses App Server, without confusing tools on a diff
 	);
 });
 
+test("a configured Codex adapter recognizes a running auto-detected App Server thread without spawning local presets", async () => {
+	const spawned = [];
+	const { AcpSessionDiscovery } = loadTsCommonJs(discoveryPath, {
+		stubs: {
+			"./codexSessionDiscovery": { listCodexSessionHeaders: async () => [{ sessionId: "thread", cwd: "/repo", title: "Scanned" }] },
+			"./AcpProcessHost": {
+				spawnAcpProcess(tool) {
+					spawned.push(tool.id);
+					throw new Error("offline");
+				},
+			},
+		},
+	});
+	const scanner = new AcpSessionDiscovery({});
+	const local = { id: "local", projectId: "project", backend: "acp", environment: "native", status: "active", acpToolId: "local-acp-codex-app-server", acpSessionId: "thread", title: "Local" };
+	const entries = [{ ...local }];
+	const changes = [];
+	const scan = (tools) =>
+		scanner.discover("/repo", { isEnabled: () => true, getTools: () => tools }, async (sessions, namespaces) => {
+			changes.push(mergeAcpSessions(entries, "project", sessions, namespaces, (id) => id === local.id));
+		});
+	await scan([codexAcp]);
+	assert.deepEqual(changes, [false]);
+	assert.deepEqual(entries, [local]);
+	assert.deepEqual(spawned, [codexAcp.id]);
+	await scan([codexAcp, { ...codexNative, env: { CODEX_HOME: "/isolated" } }]);
+	assert.deepEqual(changes, [false, true]);
+	assert.equal(entries.length, 2);
+	await scanner.stop();
+});
+
 test("discovery retires the metadata process on success and error, and does not publish incomplete pages", async () => {
 	const closed = [];
 	const shutdown = [];

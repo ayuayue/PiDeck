@@ -20,6 +20,7 @@ import { PiResourceConfigService } from "../config/PiResourceConfigService";
 import { PiResourceStateStore } from "../config/PiResourceStateStore";
 
 import { isValidWebTokenShape, WEB_TOKEN_EXPIRES_IN_CHOICES, type WebServiceStatusInfo } from "../../shared/types";
+import { registerMobileHostIpc } from "./mobileHostIpc";
 import type { AppSettings, CreatePiSkillInput, ModelListReport, SessionCommandResult, SessionRuntimeTarget } from "../../shared/types";
 import { invalidatePiInstallationCache, type PiLocator } from "../pi/PiLocator";
 
@@ -275,7 +276,7 @@ export type SystemIpcDeps = {
 		updatePi: () => Promise<import("../../shared/types").PiCliUpdateResult>;
 	};
 	/** Web service manager for restart / 运行状态查询 / 令牌轮换与手动设置 */
-	webServiceManager?: { stop: () => Promise<void>; getStatus: () => WebServiceStatusInfo; rotateToken: () => void; setTokenPolicy: (input: { token?: string; expiresIn?: number }) => void };
+	webServiceManager?: { manageMobile?: import("../web/WebServiceManager").WebServiceManager["manageMobile"]; stop: () => Promise<void>; getStatus: () => WebServiceStatusInfo; rotateToken: () => void; setTokenPolicy: (input: { token?: string; expiresIn?: number }) => void };
 	/** Terminal manager for restart */
 	terminalManager?: { closeAll: () => void };
 	/** Is quitting flag (for restart) */
@@ -994,19 +995,8 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 		await restartWebService(settingsStore.get());
 	});
 
-	ipcMain.handle(ipcChannels.webServiceStatus, () => {
-		if (!webServiceManager) {
-			return {
-				running: false,
-				host: "",
-				port: 0,
-				token: "",
-				requiresAuth: false,
-				tokenExpiresAt: null,
-			} satisfies WebServiceStatusInfo;
-		}
-		return webServiceManager.getStatus();
-	});
+	ipcMain.handle(ipcChannels.webServiceStatus, () => webServiceManager?.getStatus() ?? { running: false, host: "", port: 0, token: "", requiresAuth: false, tokenExpiresAt: null });
+	registerMobileHostIpc(getMainWindow, webServiceManager);
 
 	ipcMain.handle(ipcChannels.webServiceRotateToken, () => {
 		if (!webServiceManager) throw new Error("web service not available");

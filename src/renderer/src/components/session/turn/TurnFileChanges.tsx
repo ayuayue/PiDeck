@@ -107,7 +107,7 @@ export const TurnFileChanges = memo(function TurnFileChanges(props: {
 		// 「更多」按钮宽度随剩余数量单调递增（+3 比 +12 窄）。fitOneRow 会迭代收敛，
 		// 但不能用「当前已渲染按钮的实测宽度」：首帧该按钮尚未挂载（量不到），
 		// 且按钮一旦挂载，它显示的是上一轮算出的剩余数，不是本轮要算的那个。
-		// 所以直接按剩余数反算上界：overhead = px-1.5(12) + border(2) + gap-1(4) + chevron(12)，
+		// 所以直接按剩余数反算上界：overhead = px-1(12) + border(2) + gap-1(4) + chevron(12)，
 		// 数字位宽按 text-caption（12px, font-semibold）保守取 0.62em/字符，含 '+' 共 digits+1 位。
 		// 宁可少放一个 chip（多一个进 +N），也不可溢出容器。
 		const digitCharWidth = 12 * 0.62;

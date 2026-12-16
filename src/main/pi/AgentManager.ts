@@ -3939,6 +3939,10 @@ export class AgentManager {
 		}
 	}
 
+	isWaitingForProjectTrust(sessionId: string): boolean {
+		return this.projectTrust.isWaiting(sessionId);
+	}
+
 	/** 渲染层信任决策回传（IPC 入口，systemIpc 调用）：转发给信任闸唤醒等待中的创建流程。 */
 	respondTrustRequest(requestId: string, choice: ProjectTrustChoice): void {
 		this.projectTrust.respondTrustRequest(requestId, choice);

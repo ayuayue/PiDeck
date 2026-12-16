@@ -45,10 +45,15 @@ export function dataUrlToImageContent(dataUrl: string, fallbackMimeType: string)
 }
 
 export function getClipboardImageFiles(data: DataTransfer): File[] {
-	return Array.from(data.items)
-		.filter((item) => item.type.startsWith("image/"))
-		.map((item) => item.getAsFile())
-		.filter((file): file is File => Boolean(file));
+	return (
+		Array.from(data.items)
+			.filter((item) => item.kind === "file" && item.type.startsWith("image/"))
+			.map((item) => item.getAsFile())
+			// Windows 剪贴板位图经 Chromium ClipboardEvent 暴露时可能是 0 字节占位 File：
+			// 交给 FileReader/Canvas 只会产出空 base64（附件不可见、发送时图块为空），
+			// 这里直接过滤，调用方回退 Electron clipboard.readImage() 读真实位图。
+			.filter((file): file is File => file !== null && file.size > 0)
+	);
 }
 
 /** 粘贴/附件场景支持的图片扩展名（与 COMPOSER_IMAGE_MIME_TYPES 对齐，bmp 不支持故排除） */
@@ -94,22 +99,28 @@ export function dataUrlToFile(dataUrl: string, mimeType: string, fileName: strin
 }
 
 export function getDroppedImageFiles(data: DataTransfer): File[] {
-	return Array.from(data.files).filter((file) => file.type.startsWith("image/"));
+	return Array.from(data.files).filter((file) => file.type.startsWith("image/") && file.size > 0);
+}
+
+function requireImageData(image: ImageContent): ImageContent {
+	if (!image.data) throw new ComposerImageError("read-failed", "Image data is empty");
+	return image;
 }
 
 export async function processComposerImageFile(file: File): Promise<ImageContent> {
+	if (file.size <= 0) throw new ComposerImageError("read-failed", "Image file is empty");
 	if (file.size > COMPOSER_IMAGE_MAX_BYTES) {
 		throw new ComposerImageError("too-large", "Image exceeds the composer size limit");
 	}
 	if (!COMPOSER_IMAGE_MIME_TYPES.has(file.type)) {
 		throw new ComposerImageError("unsupported", "Unsupported composer image type");
 	}
-	if (file.type === "image/gif") return fileToImageContent(file);
+	if (file.type === "image/gif") return requireImageData(await fileToImageContent(file));
 
 	try {
-		return await resizeImageFile(file, COMPOSER_IMAGE_MAX_EDGE, COMPOSER_IMAGE_QUALITY);
+		return requireImageData(await resizeImageFile(file, COMPOSER_IMAGE_MAX_EDGE, COMPOSER_IMAGE_QUALITY));
 	} catch {
-		return fileToImageContent(file);
+		return requireImageData(await fileToImageContent(file));
 	}
 }
 

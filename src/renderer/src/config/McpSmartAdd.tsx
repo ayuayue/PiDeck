@@ -59,10 +59,10 @@ export function McpSmartAdd(props: { existingNames: ReadonlySet<string>; disable
 	};
 
 	return (
-		<div className="flex flex-col gap-2.5 rounded-md border border-border-subtle bg-bg-panel p-3">
+		<div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-panel p-3">
 			<div>
 				<div className="text-control font-medium">{t("config.mcp.smartAdd.title")}</div>
-				<p className="mt-0.5 text-micro text-muted-foreground">{t("config.mcp.smartAdd.hint")}</p>
+				<p className="mt-1 text-micro text-muted-foreground">{t("config.mcp.smartAdd.hint")}</p>
 				<p className="text-micro text-muted-foreground">{t("config.mcp.smartAdd.authHint")}</p>
 				<p className="text-micro text-muted-foreground">{t("config.mcp.secretStorageHint")}</p>
 			</div>
@@ -77,8 +77,8 @@ export function McpSmartAdd(props: { existingNames: ReadonlySet<string>; disable
 				placeholder={t("config.mcp.smartAdd.placeholder")}
 			/>
 			{parse && badge ? (
-				<div className="flex flex-wrap items-center gap-2 rounded-sm border border-border-subtle bg-bg-hover px-2.5 py-2 text-control">
-					<span className="flex items-center gap-1.5 rounded-sm border border-border-subtle px-1.5 py-0.5 text-micro text-muted-foreground">
+				<div className="flex flex-wrap items-center gap-2 rounded-sm border border-border-subtle bg-bg-hover px-2 py-2 text-control">
+					<span className="flex items-center gap-1 rounded-sm border border-border-subtle px-1 py-1 text-micro text-muted-foreground">
 						<badge.icon size={12} aria-hidden="true" />
 						{parse.kind === "json" ? t("config.mcp.smartAdd.kindJsonCount", { count: parse.servers.length }) : t(badge.labelKey)}
 					</span>
@@ -93,7 +93,7 @@ export function McpSmartAdd(props: { existingNames: ReadonlySet<string>; disable
 					<Input value={singleEntry.name} onChange={(event) => setNameOverride(event.target.value)} disabled={props.disabled} className="h-8 font-mono" />
 				</div>
 			) : null}
-			<div className="flex flex-wrap items-center gap-1.5">
+			<div className="flex flex-wrap items-center gap-1">
 				<Button size="sm" onClick={() => add()} disabled={!parse || entries.length === 0 || props.disabled}>
 					<Plus size={14} />
 					{t("config.mcp.smartAdd.addButton")}
@@ -103,9 +103,9 @@ export function McpSmartAdd(props: { existingNames: ReadonlySet<string>; disable
 				</Button>
 			</div>
 			{/* AI 代配入口：不会配的用户交给会话里的 AI（技能教它查官方文档 + 写 mcp.json + 验证）。 */}
-			<div className="mt-1 rounded-sm border border-border-subtle bg-bg-hover px-2.5 py-2">
+			<div className="mt-1 rounded-sm border border-border-subtle bg-bg-hover px-2 py-2">
 				<div className="flex flex-wrap items-center justify-between gap-2">
-					<div className="flex min-w-0 items-center gap-1.5">
+					<div className="flex min-w-0 items-center gap-1">
 						<Bot size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span className="text-control font-medium">{t("config.mcp.catalog.aiSetup.title")}</span>
 					</div>

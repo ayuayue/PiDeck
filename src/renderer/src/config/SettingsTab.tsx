@@ -354,7 +354,7 @@ export function SettingsTab(props: {
 
 			{/* pi 的 settingsManager 只在会话启动与 /reload 时重读 settings.json，保存不会推给活进程。
 			    不写这句提示，用户改完默认工具/ codemode 会以为保存失败（改完没反应）。 */}
-			<div className="mb-3 rounded-md border border-dashed border-border bg-muted/30 px-3.5 py-2.5 text-micro leading-relaxed text-muted-foreground">{t("config.settings.applyNote")}</div>
+			<div className="mb-3 rounded-md border border-dashed border-border bg-muted/30 px-3 py-2 text-micro leading-relaxed text-muted-foreground">{t("config.settings.applyNote")}</div>
 
 			{/* ── 模型切换列表（enabledModels）：单行分区，行标题即一级标题（同「常用设置」语言分区） ── */}
 			<SettingBox>
@@ -564,10 +564,10 @@ export function SettingsTab(props: {
 						</span>
 					</div>
 				</SettingRow>
-				<div className="px-1 pb-2 pt-1.5">
+				<div className="px-1 pb-2 pt-1">
 					<small className="text-caption leading-relaxed text-muted-foreground">{hasModelWindow ? t("config.compaction.windowBaseHint", { window: compactionContextWindow.toLocaleString() }) : t("config.compaction.windowRefHint", { window: COMPACT_REFERENCE_WINDOW_TOKENS.toLocaleString() })}</small>
 				</div>
-				<div className="px-1 pb-2 pt-1.5">
+				<div className="px-1 pb-2 pt-1">
 					<small className="text-caption leading-relaxed text-muted-foreground">{t("config.compaction.manualHint")}</small>
 				</div>
 			</SettingsSection>
@@ -669,11 +669,11 @@ function EnabledModelsInput(props: {
 			}}
 		>
 			<PopoverTrigger asChild>
-				<div className="flex min-h-[38px] w-full min-w-0 cursor-pointer flex-wrap items-center gap-1.5 rounded-sm border border-border-subtle bg-popover px-2.5 py-1.5 transition-colors duration-fast hover:border-border-strong">
+				<div className="flex min-h-[38px] w-full min-w-0 cursor-pointer flex-wrap items-center gap-1 rounded-sm border border-border-subtle bg-popover px-2 py-1 transition-colors duration-fast hover:border-border-strong">
 					{[...selected].map((fullKey) => (
 						<span
 							key={fullKey}
-							className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2.5 pr-1.5 font-mono text-xs leading-[18px] whitespace-nowrap text-text-primary"
+							className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2 pr-1 font-mono text-xs leading-[18px] whitespace-nowrap text-text-primary"
 						>
 							<span>{fullKey}</span>
 							<Button

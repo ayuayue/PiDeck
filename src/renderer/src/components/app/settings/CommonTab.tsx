@@ -379,7 +379,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 				<SettingRow
 					anchor="common-idle-agent-keep-count"
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("idleAgentKeepCount")} label={t("settings.idleAgentKeepCount")} />
 							{t("settings.idleAgentKeepCount")}
 						</span>
@@ -406,7 +406,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 				<SettingRow
 					anchor="common-idle-agent-timeout"
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("idleAgentTimeoutMin")} label={t("settings.idleAgentTimeoutMin")} />
 							{t("settings.idleAgentTimeoutMin")}
 						</span>
@@ -475,7 +475,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 				<SettingRow
 					anchor="common-floating-ball-expand-target"
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("floatingBallExpandTarget")} label={t("settings.floatingBallExpandTarget")} />
 							{t("settings.floatingBallExpandTarget")}
 						</span>

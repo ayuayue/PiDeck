@@ -154,7 +154,7 @@ export const LinkedSessionToolCard = memo(function LinkedSessionToolCard(props: 
 	const errorText = actionError ?? result.error;
 
 	return (
-		<div className={cn("linked-session-card my-1.5 rounded-lg border border-border-subtle px-3 py-2", pending && "border-warning/40")} data-tool-name={toolName} data-proposal-status={effectiveStatus ?? ""}>
+		<div className={cn("linked-session-card my-1 rounded-lg border border-border-subtle px-3 py-2", pending && "border-warning/40")} data-tool-name={toolName} data-proposal-status={effectiveStatus ?? ""}>
 			<div className="flex min-w-0 items-center gap-2">
 				{toolName === "send_to_session" ? <Send size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" /> : <CornerDownRight size={13} className="shrink-0 text-text-tertiary" aria-hidden="true" />}
 				<span className="shrink-0 text-chat-detail text-text-tertiary">{heading}</span>

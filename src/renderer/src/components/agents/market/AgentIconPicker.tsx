@@ -51,7 +51,7 @@ export function AgentIconPicker({ value, onChange, id }: AgentIconPickerProps) {
 			{/* scroll-ok: bounded —— 内容全部来自两个硬编码常量（AGENT_ICON_LUCIDE_IDS 图标目录 + AGENT_ICON_EMOJIS 表情候选），
 			    外加一个自定义输入框和清除按钮：条数只跟这两份常量走、不随会话数据增长，高度另有 max-h-[min(60vh,360px)] 兜底。 */}
 			<PopoverContent align="end" className="max-h-[min(60vh,360px)] w-[280px] overflow-y-auto p-3">
-				<p className="mb-1.5 text-micro font-medium text-muted-foreground">{t("agentMarket.iconPickerBuiltin")}</p>
+				<p className="mb-1 text-micro font-medium text-muted-foreground">{t("agentMarket.iconPickerBuiltin")}</p>
 				<div className="grid grid-cols-8 gap-1">
 					{AGENT_ICON_LUCIDE_IDS.map((iconId) => {
 						const encoded = agentIconValueOfLucide(iconId);
@@ -73,7 +73,7 @@ export function AgentIconPicker({ value, onChange, id }: AgentIconPickerProps) {
 						);
 					})}
 				</div>
-				<p className="mt-2.5 mb-1.5 text-micro font-medium text-muted-foreground">{t("agentMarket.iconPickerEmoji")}</p>
+				<p className="mt-2 mb-1 text-micro font-medium text-muted-foreground">{t("agentMarket.iconPickerEmoji")}</p>
 				<div className="grid grid-cols-8 gap-1">
 					{AGENT_ICON_EMOJIS.map((emoji) => (
 						<button
@@ -88,12 +88,12 @@ export function AgentIconPicker({ value, onChange, id }: AgentIconPickerProps) {
 						</button>
 					))}
 				</div>
-				<label className="mt-2.5 mb-1.5 block text-micro font-medium text-muted-foreground" htmlFor={customInputId}>
+				<label className="mt-2 mb-1 block text-micro font-medium text-muted-foreground" htmlFor={customInputId}>
 					{t("agentMarket.iconPickerCustom")}
 				</label>
 				<Input id={customInputId} className="text-center" size="sm" value={selectedText} onChange={(event) => onChange(event.target.value.trim())} placeholder={t("agentMarket.iconPickerCustomPlaceholder")} maxLength={AGENT_PROFILE_ICON_MAX_CHARS} />
 				{value.trim() ? (
-					<Button type="button" variant="ghost" size="xs" className="mt-1.5 w-full justify-start text-xs text-muted-foreground" onClick={() => pick("")}>
+					<Button type="button" variant="ghost" size="xs" className="mt-1 w-full justify-start text-xs text-muted-foreground" onClick={() => pick("")}>
 						<X className="size-3" aria-hidden="true" />
 						{t("agentMarket.iconPickerClear")}
 					</Button>

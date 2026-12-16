@@ -1,5 +1,5 @@
 /** PiDeck's optional, local-only MCP host. Management is desktop-only, never an MCP tool. */
-import type { AgentModelRef, AgentProfileBackend, AgentProfileCategory } from "./agentProfile";
+import type { AgentModelRef, AgentProfileBackend, AgentProfileCategory, AgentThinkingLevel } from "./agentProfile";
 import type { AutomationRunStatus, AutomationRunTrigger, AutomationSchedule, AutomationTask, AutomationTaskMode, NormalizedAutomationBudget } from "./automation";
 import type { McpConfigFile } from "./mcp";
 import type { AppSettings } from "./settings";
@@ -133,6 +133,8 @@ export type PiDeckMcpAgentSummary = {
 	model: AgentModelRef | null;
 	/** 「使用」新建会话时的后端；null = 跟随设置默认 */
 	backend: AgentProfileBackend | null;
+	/** 首选思考强度；null = 跟随会话/模型默认 */
+	thinkingLevel: AgentThinkingLevel | null;
 	usageCount: number;
 	lastUsedAt: number | null;
 	createdAt: number;

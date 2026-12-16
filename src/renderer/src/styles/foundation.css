@@ -1327,25 +1327,25 @@ select:focus-visible {
 /* min-height:0 是 body 能在限高弹框内滚动的首要：flex 子项默认 min-height:auto
    会阻止收缩（同 2027-01 待办条事故机理），父级 max-h 一旦生效这里必须显式归零 */
 .environment-body {
-  padding: 16px 24px 4px;
+  padding: var(--space-4) var(--space-6) 0;
   overflow-y: auto;
   min-height: 0;
   flex: 1;
   scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-4);
 }
 
 /* ── 统一卡片容器：所有环境检测区块使用一致的外观 ── */
 .env-card {
-  padding: 14px 16px;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-muted);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .env-card > strong {
   color: var(--color-text-primary);
@@ -1354,8 +1354,8 @@ select:focus-visible {
 .env-loading-card {
   flex-direction: row;
   align-items: center;
-  gap: 10px;
-  padding: 18px 16px;
+  gap: var(--space-2);
+  padding: var(--space-4);
   color: var(--color-text-secondary);
 }
 
@@ -1363,7 +1363,7 @@ select:focus-visible {
 .env-success-card {
   flex-direction: row;
   align-items: flex-start;
-  gap: 14px;
+  gap: var(--space-2);
   border-color: color-mix(
     in srgb,
     var(--color-accent) 24%,
@@ -1387,7 +1387,7 @@ select:focus-visible {
 .env-success-info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .env-success-info strong {
@@ -1408,15 +1408,15 @@ select:focus-visible {
 .environment-footer {
   display: flex;
   justify-content: flex-start;
-  gap: 8px;
-  padding: 10px 24px 16px;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-6) var(--space-4);
 }
 .environment-footer button {
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-sm);
   background: var(--color-accent);
   color: var(--color-text-inverse);
-  padding: 10px 16px;
+  padding: var(--space-2) var(--space-4);
   font-size: var(--font-size-control);
   cursor: pointer;
 }
@@ -1735,7 +1735,7 @@ select:focus-visible {
 .app-badge {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--space-2);
   color: var(--color-text-primary);
   min-width: 0;
 }
@@ -1984,7 +1984,7 @@ select:focus-visible {
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-accent);
-  margin-left: 2px;
+  margin-left: var(--space-1);
 }
 .conversation-title .anonymous-indicator {
   display: inline-flex;
@@ -2003,8 +2003,8 @@ select:focus-visible {
 .project-group {
   position: relative;
   display: block;
-  /* 项目之间仅保留较小间距，避免目录树过于松散；行内 padding 已承担点击热区。 */
-  margin-bottom: 2px;
+  /* 项目是组间：--space-3，必须大于组内会话行距（0）。行高承担点击热区。 */
+  margin-bottom: var(--space-3);
 }
 .project-group > .conversation:first-child {
   grid-template-columns: 24px minmax(0, 1fr) max-content;
@@ -2057,9 +2057,9 @@ select:focus-visible {
 /* ── Worktree 工作区 ── */
 .worktree-children {
   /* 工作区只通过缩进和柔和底色表达归属，移除容易被误读为分隔线的左侧连接线。 */
-  margin: 2px 4px 4px 26px;
+  margin: var(--space-1) var(--space-1) var(--space-1) 26px;
   border-left: 0;
-  padding: 2px 0 2px 6px;
+  padding: 0 0 0 var(--space-2);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-bg-muted) 56%, transparent);
 }
@@ -2070,7 +2070,7 @@ select:focus-visible {
 .worktree-workspace-header {
   grid-template-columns: 16px minmax(0, 1fr);
   min-height: var(--control-height-sm);
-  padding: 4px 6px;
+  padding: var(--space-1) var(--space-2);
   color: var(--color-text-secondary);
 }
 .worktree-workspace-header.active {
@@ -2112,8 +2112,8 @@ select:focus-visible {
   display: block;
   width: calc(100% - 8px);
   box-sizing: border-box;
-  margin: 2px 0 2px 8px;
-  padding: 3px 8px;
+  margin: 0 0 0 var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border: none;
   background: transparent;
   color: var(--color-text-tertiary);
@@ -2138,7 +2138,7 @@ select:focus-visible {
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: 18px;
+  padding: var(--space-4);
   box-shadow: var(--shadow-xl);
   z-index: 1000;
   animation: worktree-dialog-in 0.16s ease-out;
@@ -2154,7 +2154,7 @@ select:focus-visible {
   }
 }
 .worktree-create-dialog h3 {
-  margin: 0 0 14px;
+  margin: 0 0 var(--space-3);
   font-size: var(--font-size-control);
   font-weight: 600;
   color: var(--color-text-primary);
@@ -2162,7 +2162,7 @@ select:focus-visible {
 .worktree-create-input {
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-body);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -2180,7 +2180,7 @@ select:focus-visible {
 /* 分支名预览：提示用户输入经 slugify 后的实际分支名 */
 .worktree-create-preview {
   margin: 8px 0 0;
-  padding: 6px 8px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-md);
   background: color-mix(
     in srgb,
@@ -2236,7 +2236,7 @@ select:focus-visible {
 .agent-row {
   grid-template-columns: minmax(0, 1fr);
   /* 行高/内边距/圆角由 SessionTree sessionRowClass utility 承担（分层后须与项目行对齐）。 */
-  margin: 1px 0 0 8px;
+  margin: 0 0 0 var(--space-2);
   background: transparent;
   color: var(--color-text-secondary);
   /* 会话/agent 行是 <button>：Chromium 中 button 的 width:auto 会 shrink-to-fit
@@ -2255,7 +2255,7 @@ select:focus-visible {
 }
 .agent-row .conversation-title {
   justify-content: flex-start;
-  gap: 6px;
+  gap: var(--space-1);
   overflow: hidden;
 }
 .agent-row .conversation-title strong {
@@ -2289,10 +2289,10 @@ select:focus-visible {
   width: stretch;
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-2);
   min-height: 26px;
-  margin: 2px 0;
-  padding: 2px 8px;
+  margin: 0;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -2314,7 +2314,7 @@ select:focus-visible {
 .session-row {
   grid-template-columns: minmax(0, 1fr);
   /* 行高/内边距/圆角由 SessionTree utility 承担；此处只保留宽度与缩进 margin。 */
-  margin: 2px 0 0 8px;
+  margin: 0 0 0 var(--space-2);
   border: 0;
   /* 同 .agent-row：button 的 width:auto 是 shrink-to-fit，fill-available 扣除 margin 撑满。 */
   width: -webkit-fill-available;
@@ -2367,9 +2367,9 @@ select:focus-visible {
 .child-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   margin-left: auto;
-  padding: 2px 5px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-micro);
@@ -2418,7 +2418,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: 4px 8px 2px 40px;
+  margin: var(--space-2) var(--space-3) var(--space-1) 40px;
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
@@ -2431,7 +2431,7 @@ select:focus-visible {
 }
 .session-more-row {
   /* 横向留白与对齐统一交给 JSX 的 px-2（与会话行对齐）；这里只保留底部收尾间距。 */
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1);
 }
 .session-more-row,
 .session-more-btn {
@@ -2439,7 +2439,7 @@ select:focus-visible {
      两处入口（项目页 SessionTree、活动页「最近会话」）共用这一条高度，
      避免同一个功能在不同页里长得不一样（用户要求两处对齐）。 */
   min-height: 26px;
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-2);
 }
 /* 「查看更多」按钮：数字需靠右对齐到会话行的时间列，故按钮本体必须是
    fill-available 宽的 flex 容器（ml-auto 依赖父级 flex）。
@@ -2768,7 +2768,7 @@ select:focus-visible {
 .chat-title-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -2793,7 +2793,7 @@ select:focus-visible {
 }
 .header-actions-right {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: center;
   margin-left: 0;
   flex: 0 0 auto;
@@ -2927,7 +2927,8 @@ select:focus-visible {
   /* 只留上下呼吸空间。左右必须由组件 utility 的百分比留白变量接管；
      若这里写 padding 简写带左右 24px，会在变量失效时把「百分比留白」盖成恒定 24px，
      表现为设置滑块怎么拖都不生效。 */
-  padding-block: 18px 24px;
+  /* 底边是消息流到输入簇的组间（--space-6），必须大于簇内 gap-2（--space-2）。 */
+  padding-block: var(--space-4) var(--space-6);
   padding-inline: 0;
   min-height: 0;
   scroll-padding-top: 28px;
@@ -3108,7 +3109,7 @@ select:focus-visible {
   scrollbar-color: var(--terminal-muted) var(--terminal-bg);
 }
 .terminal-placeholder {
-  margin-top: 14px;
+  margin-top: var(--space-3);
   color: var(--terminal-muted);
 }
 .history-loading {
@@ -3116,7 +3117,7 @@ select:focus-visible {
   flex-direction: column;
   align-items: flex-start;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-2);
   padding: 20px 40px;
   color: var(--color-text-tertiary);
   background: var(--color-bg-panel);

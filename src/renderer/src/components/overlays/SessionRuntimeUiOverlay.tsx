@@ -329,7 +329,7 @@ function BatchAskInlineBar(props: {
 								variant="ghost"
 								role="tab"
 								aria-selected={active}
-								className={`ask-batch-tab inline-flex h-[24px] flex-none items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1.5 font-sans text-micro whitespace-nowrap text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-55${answered ? ` ${ASK_TAB_ANSWERED_CLASS}` : ""}${skipped ? ` ${ASK_TAB_SKIPPED_CLASS}` : ""}${active ? ` ${ASK_TAB_ACTIVE_CLASS}` : ""}`}
+								className={`ask-batch-tab inline-flex h-[24px] flex-none items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1 font-sans text-micro whitespace-nowrap text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-55${answered ? ` ${ASK_TAB_ANSWERED_CLASS}` : ""}${skipped ? ` ${ASK_TAB_SKIPPED_CLASS}` : ""}${active ? ` ${ASK_TAB_ACTIVE_CLASS}` : ""}`}
 								disabled={props.responding}
 								onClick={() => changeBatch((current) => ({ ...current, currentTab: index }))}
 							>
@@ -346,7 +346,7 @@ function BatchAskInlineBar(props: {
 						variant="ghost"
 						role="tab"
 						aria-selected={reviewTab}
-						className={`ask-batch-tab ask-batch-tab--review border-[var(--color-warning)] text-[var(--color-warning)] inline-flex h-[24px] flex-none items-center gap-1 rounded-md px-1.5 font-sans text-micro whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55${reviewTab ? " active" : ""}`}
+						className={`ask-batch-tab ask-batch-tab--review border-[var(--color-warning)] text-[var(--color-warning)] inline-flex h-[24px] flex-none items-center gap-1 rounded-md px-1 font-sans text-micro whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55${reviewTab ? " active" : ""}`}
 						disabled={props.responding}
 						onClick={() => changeBatch((current) => ({ ...current, currentTab: total }))}
 					>
@@ -360,7 +360,7 @@ function BatchAskInlineBar(props: {
 			    导致长问题被卡片裁切。这里只做整段淡入，保留换行与长路径断行，不改共享动效原语。 */}
 			{!reviewTab && currentQuestion ? (
 				<PromptTooltip key={currentQuestion.id} text={currentQuestion.question}>
-					<div tabIndex={0} className="mb-1.5 min-w-0 whitespace-pre-wrap text-control font-medium leading-[1.5] text-text-primary [overflow-wrap:anywhere] select-text focus-visible:outline-[var(--focus-ring)]">
+					<div tabIndex={0} className="mb-1 min-w-0 whitespace-pre-wrap text-control font-medium leading-[1.5] text-text-primary [overflow-wrap:anywhere] select-text focus-visible:outline-[var(--focus-ring)]">
 						<motion.div initial={reduce ? false : { opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduce ? 0 : 0.16, ease: EASE_OUT }}>
 							{currentQuestion.question}
 						</motion.div>
@@ -370,7 +370,7 @@ function BatchAskInlineBar(props: {
 
 			<AnimatePresence initial={false} mode="wait">
 				{reviewTab ? (
-					<motion.div key="ask-review" className="flex flex-col gap-1.5" initial={reduce ? { opacity: 1 } : { opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={reduce ? { opacity: 0 } : { opacity: 0, x: -6 }} transition={{ duration: reduce ? 0 : 0.2, ease: EASE_OUT }}>
+					<motion.div key="ask-review" className="flex flex-col gap-1" initial={reduce ? { opacity: 1 } : { opacity: 0, x: 8 }} animate={{ opacity: 1, x: 0 }} exit={reduce ? { opacity: 0 } : { opacity: 0, x: -6 }} transition={{ duration: reduce ? 0 : 0.2, ease: EASE_OUT }}>
 						<div className="inline-flex items-center gap-1 text-control font-semibold text-text-primary">
 							<ClipboardList size={16} aria-hidden="true" />
 							<span>{t("ask.batchReviewTitle")}</span>
@@ -487,7 +487,7 @@ function BatchQuestion(props: {
 		<div
 			ref={containerRef}
 			tabIndex={-1}
-			className="flex flex-col gap-1.5 outline-none"
+			className="flex flex-col gap-1 outline-none"
 			onKeyDown={(event) => {
 				// 批量卡直接回车（策略见 askUi.resolveBatchAskDirectEnter）：
 				// 选项按钮上已作答回车 = 提交并推进；卡片空白处同理；未作答回车交原生 click 完成选中。
@@ -553,7 +553,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1.5 px-2.5 py-1.5 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {
@@ -574,7 +574,7 @@ function BatchQuestion(props: {
 							})}
 						</div>
 						{question.allowOther !== false ? (
-							<div className="mt-1 flex w-full min-w-0 items-center gap-1.5">
+							<div className="mt-1 flex w-full min-w-0 items-center gap-1">
 								<Input
 									className="h-8 min-w-0 flex-1 rounded-sm border border-border-subtle bg-bg-panel px-2 text-caption text-text-primary outline-none transition-[border-color,box-shadow] duration-fast focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
 									value={props.inputValue}
@@ -610,7 +610,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1.5 px-2.5 py-1.5 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {
@@ -655,7 +655,7 @@ function BatchQuestion(props: {
 				) : (
 					<div className="flex w-full items-center gap-2">
 						<Input
-							className="h-9 flex-1 rounded-sm border border-border-subtle bg-bg-panel px-2.5 text-control text-text-primary outline-none transition-[border-color,box-shadow] duration-fast focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
+							className="h-9 flex-1 rounded-sm border border-border-subtle bg-bg-panel px-2 text-control text-text-primary outline-none transition-[border-color,box-shadow] duration-fast focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
 							value={props.inputValue}
 							placeholder={question.placeholder || t("ask.inputPlaceholder")}
 							disabled={props.responding}
@@ -824,7 +824,7 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 									key={`${request.requestId}:${option}`}
 									// 单行选项（2026-12 用户反馈：上下两行文本对不齐）：标签+说明同行，
 									// 固定高度 + 说明 truncate（title 兔底全文），等宽等高实现光学对齐。
-									className={`ask-inline-bar-option h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2.5 py-0 text-left ${ASK_OPTION_HOVER_CLASS}${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+									className={`ask-inline-bar-option h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2 py-0 text-left ${ASK_OPTION_HOVER_CLASS}${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 									variant="outline"
 									disabled={responding}
 									onClick={() => {
@@ -847,7 +847,7 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 							);
 						})}
 						{request.allowOther ? (
-							<div className="mt-1 flex w-full min-w-0 items-center gap-1.5">
+							<div className="mt-1 flex w-full min-w-0 items-center gap-1">
 								<Input
 									className="h-8 min-w-0 flex-1 rounded-sm border border-border-subtle bg-bg-panel px-2 text-caption text-text-primary outline-none transition-[border-color,box-shadow] duration-fast focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
 									value={value}
@@ -881,7 +881,7 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 				{request.method === "input" ? (
 					<div className="flex w-full items-center gap-2">
 						<Input
-							className="h-9 flex-1 rounded-sm border border-border-subtle bg-bg-panel px-2.5 text-control text-text-primary outline-none transition-[border-color,box-shadow] duration-fast focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
+							className="h-9 flex-1 rounded-sm border border-border-subtle bg-bg-panel px-2 text-control text-text-primary outline-none transition-[border-color,box-shadow] duration-fast focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
 							autoFocus
 							value={value}
 							placeholder={request.placeholder || t("ask.inputPlaceholder")}

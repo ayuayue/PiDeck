@@ -215,8 +215,8 @@ export function RewindCheckpointList(props: { sessionId: string }) {
 			{/* 自动打点失败警示条：长期静默失败会让人以为有快照、真出事才发现没有
 			    可回滚点（2026-09-13 用户报告）——失败态必须可见。成功一次即消失。 */}
 			{health && health.consecutiveFailures > 0 && (
-				<div className="mb-1 flex items-start gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1.5 text-micro leading-4 text-destructive">
-					<TriangleAlert size={12} strokeWidth={2} className="mt-0.5 shrink-0" aria-hidden="true" />
+				<div className="mb-1 flex items-start gap-1 rounded-md border border-destructive/30 bg-destructive/10 px-2 py-1 text-micro leading-4 text-destructive">
+					<TriangleAlert size={12} strokeWidth={2} className="mt-1 shrink-0" aria-hidden="true" />
 					<span className="min-w-0 break-words">
 						{health.lastErrorKind === "no-git"
 							? t("rewind.health.noGit")
@@ -241,7 +241,7 @@ export function RewindCheckpointList(props: { sessionId: string }) {
 				</Tooltip>
 			</div>
 			{loading && checkpoints.length === 0 ? (
-				<p className="flex items-center gap-1.5 px-1 py-2 text-xs text-text-tertiary">
+				<p className="flex items-center gap-1 px-1 py-2 text-xs text-text-tertiary">
 					<Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" />
 					{t("common.loading")}
 				</p>
@@ -250,7 +250,7 @@ export function RewindCheckpointList(props: { sessionId: string }) {
 			) : checkpoints.length === 0 ? (
 				<div className="px-1 py-2 text-xs leading-5 text-text-secondary">
 					<p>{t("rewind.empty")}</p>
-					<p className="mt-0.5 text-text-tertiary">{t("rewind.emptyHint")}</p>
+					<p className="mt-1 text-text-tertiary">{t("rewind.emptyHint")}</p>
 				</div>
 			) : (
 				<>
@@ -259,7 +259,7 @@ export function RewindCheckpointList(props: { sessionId: string }) {
 					))}
 					{/* 加载更多：按时间倒序逐页追加（hasMore 由后端游标判断）。 */}
 					{hasMore && (
-						<button type="button" disabled={loadingMore} className="flex w-full items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-center text-xs text-text-tertiary transition-colors hover:bg-muted/60 hover:text-foreground disabled:cursor-default disabled:opacity-50" onClick={() => void loadMore()}>
+						<button type="button" disabled={loadingMore} className="flex w-full items-center justify-center gap-1 rounded-md px-2 py-1 text-center text-xs text-text-tertiary transition-colors hover:bg-muted/60 hover:text-foreground disabled:cursor-default disabled:opacity-50" onClick={() => void loadMore()}>
 							{loadingMore && <span className="size-3 animate-pideck-spin rounded-full border border-text-tertiary border-t-transparent" aria-hidden="true" />}
 							{t("rewind.loadMore")}
 						</button>
@@ -317,7 +317,7 @@ function CheckpointRow(props: {
 							{formatRelativeTime(cp.timestamp)}
 						</span>
 					</div>
-					<div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-micro text-text-tertiary">
+					<div className="mt-1 flex flex-wrap items-center gap-x-1 gap-y-1 text-micro text-text-tertiary">
 						<Badge variant="outline" size="sm" className="font-normal">
 							{t(TRIGGER_LABEL_KEY[cp.trigger])}
 						</Badge>
@@ -331,7 +331,7 @@ function CheckpointRow(props: {
 							<span>{t("rewind.diffEmpty")}</span>
 						) : stat ? (
 							// 变更统计拆成三段渲染：文件数走文案，增删行数着色（+绿 −红，与 activity-row/git 面板一致）。
-							<span className="flex flex-wrap items-center gap-x-1.5" title={t("rewind.diffVsCurrentHint")}>
+							<span className="flex flex-wrap items-center gap-x-1" title={t("rewind.diffVsCurrentHint")}>
 								<span className="text-text-secondary">{t("rewind.changedFiles", { files: stat.files })}</span>
 								{stat.insertions !== undefined && <span className="font-mono tabular-nums text-success">+{stat.insertions}</span>}
 								{stat.deletions !== undefined && <span className="font-mono tabular-nums text-danger">−{stat.deletions}</span>}
@@ -384,7 +384,7 @@ function CheckpointRow(props: {
 			<Collapsible open={diffVisible} className="contents">
 				{/* scroll-ok: text —— 折叠体里是单块 diff 原文，没有「行列表」可切；
 				     按行切会拆散 unified diff 的 hunk 对齐与整块复制语义。 */}
-				<CollapsibleContent className="mt-1.5 max-h-40 overflow-auto rounded-md bg-muted/40 px-2 py-1.5 font-mono text-micro leading-4 text-text-secondary">
+				<CollapsibleContent className="mt-1 max-h-40 overflow-auto rounded-md bg-muted/40 px-2 py-1 font-mono text-micro leading-4 text-text-secondary">
 					{props.diffLoading ? (
 						<span className="inline-flex items-center gap-1">
 							<Loader2 size={10} className="animate-pideck-spin" aria-hidden="true" />

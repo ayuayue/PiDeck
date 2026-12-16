@@ -84,7 +84,7 @@ function ThinkingWheelZone(props: { disabled?: boolean; levels: ThinkingPickerLe
 		return () => node.removeEventListener("wheel", onWheel);
 	}, []);
 	return (
-		<div ref={zoneRef} data-wheel-owned className="flex min-w-0 flex-col gap-2.5">
+		<div ref={zoneRef} data-wheel-owned className="flex min-w-0 flex-col gap-2">
 			{props.children}
 		</div>
 	);
@@ -156,7 +156,7 @@ export function ThinkingLevelDropdown(props: { current?: string; levels?: Thinki
 				<Button
 					variant="ghost"
 					size="sm"
-					className={`h-7 min-w-0 shrink-0 gap-1 rounded-md px-1.5 text-control font-medium hover:bg-muted/60 ${effectiveLevel === "off" ? "text-text-tertiary" : "text-muted-foreground"}`}
+					className={`h-7 min-w-0 shrink-0 gap-1 rounded-md px-1 text-control font-medium hover:bg-muted/60 ${effectiveLevel === "off" ? "text-text-tertiary" : "text-muted-foreground"}`}
 					disabled={props.disabled}
 					title={t("app.thinkingPickerTitle")}
 					aria-label={t("app.thinkingPickerTitle")}
@@ -173,13 +173,13 @@ export function ThinkingLevelDropdown(props: { current?: string; levels?: Thinki
 				{levels.length === 0 ? (
 					<div className="px-1 py-2 text-caption text-muted-foreground">{t("app.thinkingPickerUnsupported")}</div>
 				) : (
-					<div className="flex min-w-0 flex-col gap-2.5">
+					<div className="flex min-w-0 flex-col gap-2">
 						{/* 头行：强度标签 + 预览档位（拖拽实时跟随，仅弹层内可见）+ 全局快捷键提示 */}
 						<div className="flex min-w-0 items-center gap-2">
 							<span className="shrink-0 text-caption text-muted-foreground">{t("thinking.pickerIntensityLabel")}</span>
 							<span className="min-w-0 truncate text-control font-semibold text-foreground">{previewLevel?.labelKey ? t(previewLevel.labelKey) : (previewLevel?.label ?? previewLevel?.value)}</span>
 							{cycleThinkingShortcut ? (
-								<kbd className="ml-auto shrink-0 rounded-sm border border-border-subtle bg-bg-muted px-1.5 py-0.5 font-mono text-micro leading-none text-muted-foreground" aria-hidden="true">
+								<kbd className="ml-auto shrink-0 rounded-sm border border-border-subtle bg-bg-muted px-1 py-1 font-mono text-micro leading-none text-muted-foreground" aria-hidden="true">
 									{cycleThinkingShortcut}
 								</kbd>
 							) : null}
@@ -236,7 +236,7 @@ export function ThinkingLevelDropdown(props: { current?: string; levels?: Thinki
 										/* 不用 truncate + leading-4：固定 16px 行盒比标签行高（16/18/19/20px 随界面字号档位）
 										   还小，overflow:hidden 会切掉行盒顶部，字头看起来「被盖住」。行高跟随 text-micro，
 										   宽度由上面内容驱动的弹层保证装得下。 */
-										className={`h-auto min-w-0 whitespace-nowrap rounded-sm px-0.5 py-0 text-micro font-normal shadow-none transition-colors hover:bg-transparent ${index === draftIndex ? "font-semibold text-foreground" : "text-muted-foreground"}`}
+										className={`h-auto min-w-0 whitespace-nowrap rounded-sm px-1 py-0 text-micro font-normal shadow-none transition-colors hover:bg-transparent ${index === draftIndex ? "font-semibold text-foreground" : "text-muted-foreground"}`}
 										disabled={props.disabled}
 										title={level.descriptionKey ? t(level.descriptionKey) : level.description}
 										onClick={() => setDraftIndex(index)}

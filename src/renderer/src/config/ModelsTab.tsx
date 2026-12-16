@@ -300,7 +300,7 @@ export function ModelsTab(props: {
 							</div>
 						)}
 						{query.trim().length > 0 && <span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{t("config.extensionListResultCount", { matched: searchedProviderNames.length, count: visibleProviderNames.length })}</span>}
-						<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+						<div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1">
 							{!batchMode && (
 								<>
 									{providerNames.length > 0 && (
@@ -360,11 +360,11 @@ export function ModelsTab(props: {
 					{/* 排序说明：顺序是跨页共用的偏好（AppSettings.providerOrder），
 					    不写在这里用户只能靠试——拖了之后模型选择器也跟着变会让人困惑。 */}
 					{visibleProviderNames.length > 1 && (
-						<div className="mb-2.5 flex items-start gap-2 text-micro leading-relaxed text-text-tertiary">
-							<ArrowUpDown size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
+						<div className="mb-2 flex items-start gap-2 text-micro leading-relaxed text-text-tertiary">
+							<ArrowUpDown size={12} className="mt-1 shrink-0" aria-hidden="true" />
 							<span className="min-w-0 flex-1">{t("config.providerOrderHint")}</span>
 							{(props.providerOrder?.length ?? 0) > 0 && props.onResetProviders && (
-								<Button variant="ghost" size="sm" className="h-5 shrink-0 px-1.5 text-micro font-normal text-text-tertiary hover:text-text-primary" onClick={props.onResetProviders} disabled={saving}>
+								<Button variant="ghost" size="sm" className="h-5 shrink-0 px-1 text-micro font-normal text-text-tertiary hover:text-text-primary" onClick={props.onResetProviders} disabled={saving}>
 									{t("config.providerOrderReset")}
 								</Button>
 							)}
@@ -374,7 +374,7 @@ export function ModelsTab(props: {
 					    display:contents 根不生成盒子，卡片样式移到折叠体本身。 */}
 					<Collapsible open={showGuide} className="contents">
 						<CollapsibleContent className="mb-4 rounded-md border border-border-subtle bg-bg-subtle p-4">
-							<div className="mb-2.5 flex items-center justify-between">
+							<div className="mb-2 flex items-center justify-between">
 								<strong className="text-sm text-text-primary">{t("config.providerGuideTitle")}</strong>
 								<Button variant="ghost" size="icon-sm" className="size-7" onClick={() => setShowGuide(false)}>
 									<X size={14} />
@@ -383,73 +383,73 @@ export function ModelsTab(props: {
 							<div className="text-xs leading-relaxed text-text-secondary">
 								<p>{t("config.providerGuideIntro")}</p>
 
-								<strong className="mt-3.5 mb-1.5 block text-sm text-text-primary">{t("config.providerGuideApis")}</strong>
-								<div className="grid grid-cols-3 gap-1.5">
-									<div className="flex flex-col gap-0.5 rounded-sm bg-bg-hover px-2.5 py-2">
+								<strong className="mt-3 mb-1 block text-sm text-text-primary">{t("config.providerGuideApis")}</strong>
+								<div className="grid grid-cols-3 gap-1">
+									<div className="flex flex-col gap-1 rounded-sm bg-bg-hover px-2 py-2">
 										<code className="font-mono text-micro font-semibold text-[color:var(--color-accent)]">openai-completions</code>
 										<span className="text-micro text-text-tertiary">{t("config.providerGuideApiDesc1")}</span>
 									</div>
-									<div className="flex flex-col gap-0.5 rounded-sm bg-bg-hover px-2.5 py-2">
+									<div className="flex flex-col gap-1 rounded-sm bg-bg-hover px-2 py-2">
 										<code className="font-mono text-micro font-semibold text-[color:var(--color-accent)]">anthropic-messages</code>
 										<span className="text-micro text-text-tertiary">{t("config.providerGuideApiDesc2")}</span>
 									</div>
-									<div className="flex flex-col gap-0.5 rounded-sm bg-bg-hover px-2.5 py-2">
+									<div className="flex flex-col gap-1 rounded-sm bg-bg-hover px-2 py-2">
 										<code className="font-mono text-micro font-semibold text-[color:var(--color-accent)]">openai-responses</code>
 										<span className="text-micro text-text-tertiary">{t("config.providerGuideApiDesc3")}</span>
 									</div>
-									<div className="flex flex-col gap-0.5 rounded-sm bg-bg-hover px-2.5 py-2">
+									<div className="flex flex-col gap-1 rounded-sm bg-bg-hover px-2 py-2">
 										<code className="font-mono text-micro font-semibold text-[color:var(--color-accent)]">openai-codex-responses</code>
 										<span className="text-micro text-text-tertiary">{t("config.providerGuideApiDesc5")}</span>
 									</div>
-									<div className="flex flex-col gap-0.5 rounded-sm bg-bg-hover px-2.5 py-2">
+									<div className="flex flex-col gap-1 rounded-sm bg-bg-hover px-2 py-2">
 										<code className="font-mono text-micro font-semibold text-[color:var(--color-accent)]">google-generative-ai</code>
 										<span className="text-micro text-text-tertiary">{t("config.providerGuideApiDesc4")}</span>
 									</div>
-									<div className="flex flex-col gap-0.5 rounded-sm bg-bg-hover px-2.5 py-2">
+									<div className="flex flex-col gap-1 rounded-sm bg-bg-hover px-2 py-2">
 										<code className="font-mono text-micro font-semibold text-[color:var(--color-accent)]">mistral-conversations</code>
 										<span className="text-micro text-text-tertiary">{t("config.providerGuideApiDesc6")}</span>
 									</div>
 								</div>
 
-								<strong className="mt-3.5 mb-1.5 block text-sm text-text-primary">{t("config.providerGuideCompat")}</strong>
+								<strong className="mt-3 mb-1 block text-sm text-text-primary">{t("config.providerGuideCompat")}</strong>
 								<table className="w-full border-collapse text-xs">
 									<tbody>
 										<tr>
-											<td className="w-[180px] border-b border-border-subtle px-2.5 py-1.5 align-top">
-												<code className="rounded-xs bg-[color:color-mix(in_srgb,var(--color-accent)_5%,transparent)] px-1.5 py-px font-mono text-micro text-[color:var(--color-accent)]">supportsDeveloperRole</code>
+											<td className="w-[180px] border-b border-border-subtle px-2 py-1 align-top">
+												<code className="rounded-xs bg-[color:color-mix(in_srgb,var(--color-accent)_5%,transparent)] px-1 py-px font-mono text-micro text-[color:var(--color-accent)]">supportsDeveloperRole</code>
 											</td>
-											<td className="border-b border-border-subtle px-2.5 py-1.5 align-top">{t("config.providerGuideCompatDevRole")}</td>
+											<td className="border-b border-border-subtle px-2 py-1 align-top">{t("config.providerGuideCompatDevRole")}</td>
 										</tr>
 										<tr>
-											<td className="w-[180px] border-b border-border-subtle px-2.5 py-1.5 align-top">
-												<code className="rounded-xs bg-[color:color-mix(in_srgb,var(--color-accent)_5%,transparent)] px-1.5 py-px font-mono text-micro text-[color:var(--color-accent)]">supportsReasoningEffort</code>
+											<td className="w-[180px] border-b border-border-subtle px-2 py-1 align-top">
+												<code className="rounded-xs bg-[color:color-mix(in_srgb,var(--color-accent)_5%,transparent)] px-1 py-px font-mono text-micro text-[color:var(--color-accent)]">supportsReasoningEffort</code>
 											</td>
-											<td className="border-b border-border-subtle px-2.5 py-1.5 align-top">{t("config.providerGuideCompatReasoning")}</td>
+											<td className="border-b border-border-subtle px-2 py-1 align-top">{t("config.providerGuideCompatReasoning")}</td>
 										</tr>
 										<tr>
-											<td className="w-[180px] border-b border-border-subtle px-2.5 py-1.5 align-top">
-												<code className="break-all rounded-xs bg-[color:color-mix(in_srgb,var(--color-accent)_5%,transparent)] px-1.5 py-px font-mono text-micro text-[color:var(--color-accent)]">requiresReasoningContentOnAssistantMessages</code>
+											<td className="w-[180px] border-b border-border-subtle px-2 py-1 align-top">
+												<code className="break-all rounded-xs bg-[color:color-mix(in_srgb,var(--color-accent)_5%,transparent)] px-1 py-px font-mono text-micro text-[color:var(--color-accent)]">requiresReasoningContentOnAssistantMessages</code>
 											</td>
-											<td className="border-b border-border-subtle px-2.5 py-1.5 align-top">{t("config.providerGuideCompatReasoningContent")}</td>
+											<td className="border-b border-border-subtle px-2 py-1 align-top">{t("config.providerGuideCompatReasoningContent")}</td>
 										</tr>
 									</tbody>
 								</table>
 
-								<strong className="mt-3.5 mb-1.5 block text-sm text-text-primary">{t("config.providerGuideTroubleshoot")}</strong>
-								<ul className="my-1.5 list-disc pl-5 text-xs text-text-secondary">
-									<li className="mb-1.5 leading-relaxed">{t("config.providerGuideTip1")}</li>
-									<li className="mb-1.5 leading-relaxed">{t("config.providerGuideTip2")}</li>
-									<li className="mb-1.5 leading-relaxed">{t("config.providerGuideTip3")}</li>
-									<li className="mb-1.5 leading-relaxed">{t("config.providerGuideTip4")}</li>
+								<strong className="mt-3 mb-1 block text-sm text-text-primary">{t("config.providerGuideTroubleshoot")}</strong>
+								<ul className="my-1 list-disc pl-5 text-xs text-text-secondary">
+									<li className="mb-1 leading-relaxed">{t("config.providerGuideTip1")}</li>
+									<li className="mb-1 leading-relaxed">{t("config.providerGuideTip2")}</li>
+									<li className="mb-1 leading-relaxed">{t("config.providerGuideTip3")}</li>
+									<li className="mb-1 leading-relaxed">{t("config.providerGuideTip4")}</li>
 								</ul>
 
-								<p className="mt-3 border-t border-border-subtle pt-2.5 text-text-tertiary">
+								<p className="mt-3 border-t border-border-subtle pt-2 text-text-tertiary">
 									{t("config.providerGuideNote")}{" "}
-									<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-0.5 text-[color:var(--color-accent)] no-underline">
+									<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-1 text-[color:var(--color-accent)] no-underline">
 										{t("config.modelsDocs")} <ExternalLink size={12} />
 									</a>
 									{" · "}
-									<a href="https://pi.dev/docs/latest/providers" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/providers")} className="inline-flex items-center gap-0.5 text-[color:var(--color-accent)] no-underline">
+									<a href="https://pi.dev/docs/latest/providers" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/providers")} className="inline-flex items-center gap-1 text-[color:var(--color-accent)] no-underline">
 										{t("config.providersDocs")} <ExternalLink size={12} />
 									</a>
 								</p>
@@ -457,7 +457,7 @@ export function ModelsTab(props: {
 						</CollapsibleContent>
 					</Collapsible>
 
-					<div className="flex flex-col gap-2.5">
+					<div className="flex flex-col gap-2">
 						{searchedProviderNames.length === 0 && visibleProviderNames.length > 0 && <div className="py-8 text-center text-control text-text-tertiary">{t("config.providerSearchEmpty")}</div>}
 						{searchedProviderNames.map((name) => {
 							const provider = data.providers[name];
@@ -483,9 +483,9 @@ export function ModelsTab(props: {
 									    display:contents 让根不生成盒子，折叠态零空档、展开态布局与原来一致。 */}
 									<Collapsible open={isExpanded} className="contents">
 										{/* 整行点击展开/收起；右侧操作区 stopPropagation，避免点复制/删除/用量配置时误折叠。 */}
-										<div data-provider-head="" className="flex cursor-pointer items-center justify-between px-3.5 py-2 transition-colors duration-fast hover:bg-bg-hover" onClick={() => props.onToggleProvider(name)}>
+										<div data-provider-head="" className="flex cursor-pointer items-center justify-between px-3 py-2 transition-colors duration-fast hover:bg-bg-hover" onClick={() => props.onToggleProvider(name)}>
 											{batchMode && (
-												<Label className="mr-2.5 inline-flex size-4 shrink-0 items-center justify-center" onClick={(e) => e.stopPropagation()}>
+												<Label className="mr-2 inline-flex size-4 shrink-0 items-center justify-center" onClick={(e) => e.stopPropagation()}>
 													<Checkbox
 														checked={selectedProviders.has(name)}
 														onClick={(e) => e.stopPropagation()}
@@ -500,7 +500,7 @@ export function ModelsTab(props: {
 													/>
 												</Label>
 											)}
-											<div className="flex min-w-0 flex-1 items-center gap-2.5">
+											<div className="flex min-w-0 flex-1 items-center gap-2">
 												{/* 拖拽手柄：draggable 落在按钮上（Button 直接透传原生属性），只有按住手柄才能拖动，避免整行点击展开被拖拽抢掉；
 											    聚焦手柄后 ↑/↓ 也可微调（上移/下移按钮的无障碍替代，键盘接线在 hook 的 gripProps 里） */}
 												<Button variant="ghost" size="icon-sm" className="size-6 shrink-0 cursor-grab text-muted-foreground active:cursor-grabbing" title={t("config.dragProvider")} {...providerReorder.gripProps(name)} onClick={(event) => event.stopPropagation()}>
@@ -508,7 +508,7 @@ export function ModelsTab(props: {
 												</Button>
 												<span className="min-w-0 truncate text-control font-semibold text-text-primary">{name}</span>
 												{/* 折叠态把「N 模型」和用量收进标题行，避免底部再占一条 h-9 空行。用量拦截点击，避免点刷新时误折叠卡片。 */}
-												<span className="shrink-0 rounded-full border border-border-subtle px-1.5 py-px font-mono text-micro tabular-nums text-muted-foreground">{t("config.count.models", { count: provider.models.length })}</span>
+												<span className="shrink-0 rounded-full border border-border-subtle px-1 py-px font-mono text-micro tabular-nums text-muted-foreground">{t("config.count.models", { count: provider.models.length })}</span>
 												{!remote && (
 													<span onClick={(event) => event.stopPropagation()}>
 														<ProviderUsageInline provider={name} variant="card" />
@@ -558,7 +558,7 @@ export function ModelsTab(props: {
 													<Copy size={14} />
 												</Button>
 												{/* 删除供应商会连带删掉整组模型与凭据，和「隐藏/复制」用竖线隔开（同认证页） */}
-												<Separator orientation="vertical" className="mx-0.5 h-4" />
+												<Separator orientation="vertical" className="mx-1 h-4" />
 												<Button
 													variant="ghost"
 													size="icon-sm"
@@ -589,7 +589,7 @@ export function ModelsTab(props: {
 
 										{/* 不再挂 animate-in/fade-in：cn 的 twMerge 会把 animate-* 判同组，保留会盖掉高度动画。 */}
 										<CollapsibleContent className="config-provider-body border-t border-border-subtle bg-bg-muted pt-3">
-											<div className="config-provider-form mx-4 my-3.5 grid gap-2.5 rounded-lg border border-border-subtle bg-bg-panel p-3.5">
+											<div className="config-provider-form mx-4 my-3 grid gap-2 rounded-lg border border-border-subtle bg-bg-panel p-3">
 												<ProviderConnectionForm
 													baseUrl={provider.baseUrl ?? ""}
 													api={provider.api ?? ""}
@@ -614,13 +614,13 @@ export function ModelsTab(props: {
 													testHint={t((props.fetchedModels[name]?.length ?? 0) > 0 ? "config.testFailedButModelsFetched" : "config.testConnectionHint")}
 													advancedHint={
 														(providerComplexFields.length > 0 || providerAdvancedFields.length > 0) && (
-															<div className="mt-1.5 mb-2.5 flex items-start gap-2.5 rounded-md border border-border-subtle bg-bg-muted px-3 py-2 text-text-secondary">
+															<div className="mt-1 mb-2 flex items-start gap-2 rounded-md border border-border-subtle bg-bg-muted px-3 py-2 text-text-secondary">
 																<strong className="min-w-[100px] shrink-0 whitespace-nowrap text-micro font-semibold text-text-primary">{t("config.advancedPreservedTitle")}</strong>
 																<span>
 																	{t("config.advancedPreservedProvider", {
 																		fields: [...providerComplexFields, ...providerAdvancedFields].join(", "),
 																	})}{" "}
-																	<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-0.5 text-[color:var(--color-accent)] no-underline">
+																	<a href="https://pi.dev/docs/latest/models" onClick={openDocsInSystemBrowser("https://pi.dev/docs/latest/models")} className="inline-flex items-center gap-1 text-[color:var(--color-accent)] no-underline">
 																		pi {t("config.docsModels")}
 																	</a>
 																	{" / "}
@@ -639,7 +639,7 @@ export function ModelsTab(props: {
 													<div className="flex min-w-0 flex-wrap items-center gap-2">
 														<span>{t("config.modelList")}</span>
 														{isModelBatchMode && (
-															<span className="rounded-full bg-[color:var(--color-accent-soft)] px-2 py-0.5 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
+															<span className="rounded-full bg-[color:var(--color-accent-soft)] px-2 py-1 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
 																{t("config.modelBatchSelected", {
 																	selected: selectedModelCount,
 																	total: provider.models.length,
@@ -647,7 +647,7 @@ export function ModelsTab(props: {
 															</span>
 														)}
 													</div>
-													<div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+													<div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
 														<Button variant="outline" size="sm" onClick={() => props.onFetchModels(name)} disabled={props.fetchingProvider === name}>
 															{props.fetchingProvider === name ? t("config.fetchingModels") : t("config.fetchModels")}
 														</Button>
@@ -695,11 +695,11 @@ export function ModelsTab(props: {
 													</div>
 												</div>
 
-												{props.fetchModelsErrorByProvider[name] && <div className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{props.fetchModelsErrorByProvider[name]}</div>}
+												{props.fetchModelsErrorByProvider[name] && <div className="mb-3 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{props.fetchModelsErrorByProvider[name]}</div>}
 
 												{/* 自动获取后直接在同一区块勾选保存，保留手动添加作为兜底入口。 */}
 												{props.fetchedModels[name] && props.fetchedModels[name].length > 0 && (
-													<div className="mb-2.5 flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-subtle p-2.5">
+													<div className="mb-2 flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-subtle p-2">
 														<FetchedModelCombobox models={props.fetchedModels[name]} value={selectedFetchedModelIds[name] ?? []} existingModelIds={provider.models.map((model) => model.id)} onChange={(modelIds) => setSelectedFetchedModels(name, modelIds)} />
 														<div className="flex justify-end border-t border-border-subtle pt-2">
 															<Button
@@ -797,7 +797,7 @@ export function ModelsTab(props: {
 													if (hiddenModelsInProvider.length === 0) return null;
 													return (
 														<div className="mt-2 rounded border border-border-subtle bg-bg-muted/40 p-2 text-xs">
-															<div className="mb-1 flex items-center gap-1.5 font-medium text-text-secondary">
+															<div className="mb-1 flex items-center gap-1 font-medium text-text-secondary">
 																<EyeOff size={13} className="text-muted-foreground" />
 																<span>{t("config.hiddenModels", { count: hiddenModelsInProvider.length })}</span>
 															</div>
@@ -823,17 +823,17 @@ export function ModelsTab(props: {
 						{/* 已隐藏的供应商折叠区：眼睛按钮隐藏后移到这里，可展开恢复显示 */}
 						{hiddenProviderNames.length > 0 && (
 							<div className="overflow-hidden rounded-lg border border-border-subtle bg-bg-panel">
-								<button type="button" className="flex w-full cursor-pointer items-center gap-2 px-3.5 py-2 text-left transition-colors duration-fast hover:bg-bg-hover" onClick={() => setHiddenSectionOpen((prev) => !prev)}>
+								<button type="button" className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-fast hover:bg-bg-hover" onClick={() => setHiddenSectionOpen((prev) => !prev)}>
 									{hiddenSectionOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
 									<EyeOff size={14} className="text-muted-foreground" aria-hidden="true" />
 									<span className="text-control font-semibold text-text-primary">{t("config.hiddenProviders", { count: hiddenProviderNames.length })}</span>
 								</button>
 								{hiddenSectionOpen && (
-									<div className="border-t border-border-subtle px-3.5 py-2">
+									<div className="border-t border-border-subtle px-3 py-2">
 										<p className="mb-2 text-micro leading-relaxed text-text-tertiary">{t("config.hiddenProvidersHint")}</p>
 										<div className="flex flex-col gap-1">
 											{hiddenProviderNames.map((hiddenName) => (
-												<div key={hiddenName} className="flex items-center justify-between gap-2 rounded-sm bg-bg-muted px-2.5 py-1.5">
+												<div key={hiddenName} className="flex items-center justify-between gap-2 rounded-sm bg-bg-muted px-2 py-1">
 													<span className="min-w-0 truncate font-mono text-control text-text-primary">{hiddenName}</span>
 													<Button variant="ghost" size="icon-sm" className="size-7 shrink-0" onClick={() => props.onToggleHiddenProvider(hiddenName)} title={t("config.showProvider")}>
 														<Eye size={14} />
@@ -846,7 +846,7 @@ export function ModelsTab(props: {
 							</div>
 						)}
 						{providerNames.length === 0 && (
-							<div className="config-provider-empty mx-auto flex max-w-sm flex-col items-center gap-2.5 py-16 text-center">
+							<div className="config-provider-empty mx-auto flex max-w-sm flex-col items-center gap-2 py-16 text-center">
 								<strong className="text-control font-medium text-text-primary">{t("config.emptyProviders")}</strong>
 								<p className="text-xs leading-relaxed text-text-tertiary">{t("config.emptyProvidersHint")}</p>
 								<Button size="sm" onClick={props.onStartAddProvider} disabled={saving}>

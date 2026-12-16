@@ -389,7 +389,7 @@ function FeishuPane(_props: Props) {
 			<div className="config-section">
 				<div className="mb-3 flex items-center justify-between gap-3">
 					<span className="font-mono text-xs tabular-nums text-muted-foreground">{t("config.im.botConfig", { count: bots.length })}</span>
-					<div className="flex min-w-0 items-center gap-1.5">
+					<div className="flex min-w-0 items-center gap-1">
 						<Button size="sm" variant="outline" onClick={() => setGuideOpen(true)}>
 							{t("config.im.guide")}
 						</Button>
@@ -513,7 +513,7 @@ function FeishuPane(_props: Props) {
 							{/* 折叠体走共享折叠原语；display:contents 不生成盒子，折叠态零空档。 */}
 							<Collapsible open={isExpanded} className="contents">
 								<div
-									className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 hover:bg-bg-hover config-im-bot-header"
+									className="flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-bg-hover config-im-bot-header"
 									/* 展开是进入 Bot 配置的唯一入口，键盘必须可达；全局 [role=button]:focus-visible 自动提供焦点环 */
 									role="button"
 									tabIndex={0}
@@ -536,7 +536,7 @@ function FeishuPane(_props: Props) {
 											{t("config.im.expandHint")} · {t("config.im.appId")}: {bot.appId.slice(0, 14)}… · {t("config.im.linkedAgentsCount", { count: botBindings.length })}
 										</div>
 									</div>
-									<div className="flex shrink-0 gap-1.5" onClick={(e) => e.stopPropagation()}>
+									<div className="flex shrink-0 gap-1" onClick={(e) => e.stopPropagation()}>
 										{isThisConnected ? (
 											<Button
 												variant="outline"
@@ -597,7 +597,7 @@ function FeishuPane(_props: Props) {
 								</div>
 								{/* 不再挂 animate-in/fade-in：twMerge 会把 animate-* 判同组，保留会盖掉高度动画。
 							    onClick 原样保留：站点点击不应冒泡到外层卡片。 */}
-								<CollapsibleContent className="border-t border-border-subtle px-3.5 py-2.5 text-xs config-im-bot-details" onClick={(e) => e.stopPropagation()}>
+								<CollapsibleContent className="border-t border-border-subtle px-3 py-2 text-xs config-im-bot-details" onClick={(e) => e.stopPropagation()}>
 									<div className="config-im-bot-detail-section">
 										<div className="config-im-section-title">{t("config.im.appCredentials")}</div>
 										<div className="config-im-credential-grid">

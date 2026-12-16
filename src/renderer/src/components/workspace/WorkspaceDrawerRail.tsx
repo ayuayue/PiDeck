@@ -52,7 +52,7 @@ export function WorkspaceDrawerRail(props: { actions: WorkspaceDrawerRailAction[
 					<Button type="button" variant="ghost" size="icon" className="drawer-rail-close -ml-2 size-8 shrink-0" title={t("app.closeDrawer")} aria-label={t("app.closeDrawer")} onClick={props.onClose}>
 						<PanelRight size={16} aria-hidden="true" />
 					</Button>
-					<span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border/60" />
+					<span aria-hidden="true" className="mx-1 h-5 w-px shrink-0 bg-border/60" />
 				</span>
 			) : null}
 			<div

@@ -4,14 +4,14 @@
 .usage-stats-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
 }
 .usage-stats-card {
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border-default);
   border-radius: 8px;
-  padding: 10px 12px;
+  padding: var(--space-3);
 }
 .usage-stats-card-label {
   font-size: var(--font-size-caption);
@@ -22,7 +22,7 @@
   font-weight: 600;
   font-family: var(--font-family-business);
   font-variant-numeric: tabular-nums;
-  margin: 2px 0;
+  margin: var(--space-1) 0;
 }
 .usage-stats-card-sub {
   font-size: var(--font-size-micro);
@@ -41,7 +41,7 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-control);
   line-height: var(--line-height-control);
-  margin: 6px 0;
+  margin: var(--space-2) 0;
 }
 .usage-stats-code {
   display: inline-block;
@@ -49,11 +49,11 @@
   background: var(--color-bg-muted);
   border: 1px solid var(--color-border-default);
   border-radius: 4px;
-  padding: 2px 6px;
+  padding: var(--space-1) var(--space-2);
   margin: 4px 0;
 }
 .usage-stats-not-installed p {
-  margin: 6px 0;
+  margin: var(--space-2) 0;
 }
 .usage-stats-table {
   width: 100%;
@@ -81,8 +81,8 @@
 }
 .usage-stats-chart-toolbar {
   display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
 }
 /* 热力图色阶：0=表面色，1-4=accent 递增（color-mix 于语义 token，暗色自动适配） */
 .usage-heatmap-l0 { fill: var(--color-border-subtle); }

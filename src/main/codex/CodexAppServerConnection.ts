@@ -181,7 +181,7 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 		const input = codexArray(params.prompt).flatMap((raw): Array<Record<string, unknown>> => {
 			const block = codexRecord(raw);
 			if (block.type === "text" && typeof block.text === "string") return [{ type: "text", text: block.text, text_elements: [] }];
-			if (block.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string") return [{ type: "image", url: `data:${block.mimeType};base64,${block.data}` }];
+			if (block.type === "image" && typeof block.data === "string" && block.data.length > 0 && typeof block.mimeType === "string") return [{ type: "image", url: `data:${block.mimeType};base64,${block.data}` }];
 			throw new Error(`Unsupported Codex prompt content: ${String(block.type)}`);
 		});
 		this.projection.reset();

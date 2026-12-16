@@ -138,9 +138,9 @@ export function DshConfigPresetsTab(props: { writable: boolean; namespace?: DshN
 		<div className="grid gap-4">
 			<p className="text-micro text-muted-foreground">{t("config.dsh.presetsHint")}</p>
 			{/* agent-team 实验预设（默认关）：PiDeck 侧开关，即时写入；组合变更需重启 host 生效 */}
-			<section className="rounded-md border border-border-subtle bg-bg-panel px-3.5 py-2.5">
+			<section className="rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 				<div className="flex items-center justify-between gap-4">
-					<div className="grid gap-0.5">
+					<div className="grid gap-1">
 						<span className="text-caption font-semibold text-foreground">{t("config.dsh.agentTeamPreset")}</span>
 						<p className="text-micro text-muted-foreground">{t("config.dsh.agentTeamPresetHint")}</p>
 					</div>
@@ -157,10 +157,10 @@ export function DshConfigPresetsTab(props: { writable: boolean; namespace?: DshN
 					const isPending = pendingDefault === preset.id;
 					const isDefault = preset.isDefault || isPending;
 					return (
-						<section key={preset.id} className="rounded-md border border-border-subtle bg-bg-panel px-3.5 py-2.5">
+						<section key={preset.id} className="rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 							<div className="flex items-center gap-2">
 								<span className="min-w-0 flex-1 truncate font-mono text-control font-semibold text-foreground">{name}</span>
-								{isDefault && <span className="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-micro font-medium text-success  ">{t("config.dsh.presetDefault")}</span>}
+								{isDefault && <span className="rounded-full border border-success/30 bg-success/10 px-2 py-1 text-micro font-medium text-success  ">{t("config.dsh.presetDefault")}</span>}
 								{canSetDefault && (
 									<Button
 										type="button"

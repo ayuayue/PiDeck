@@ -153,6 +153,8 @@ export function createRuntimePreview(): Pick<PiDesktopApi, "logs" | "rpcLogs" | 
 			setSessionConfig: async () => [],
 			onSessionConfigChanged: () => () => undefined,
 			fetchToolUsage: async () => ({ success: false, error: "preview" }),
+			scanProjectSessions: async () => ({ sessions: [], tools: [], errors: [] }),
+			importSessions: async () => ({ imported: 0, skipped: 0, sessionIds: [] }),
 		},
 
 		terminal: {

@@ -593,7 +593,7 @@ export function FileDiffViewer(props: {
 				{/* 只读查看（项目外文件确认后打开）必须显式标出来：编辑器可选中/复制但不可输入，
 				    否则用户会在这里打了半天字才发现既没有自动保存、Ctrl+S 也没有任何反应。 */}
 				{readOnlyView && (
-					<span className="shrink-0 rounded border border-border-subtle px-1.5 py-0.5 text-caption text-muted-foreground" title={t("editor.readOnlyHint")}>
+					<span className="shrink-0 rounded border border-border-subtle px-1 py-1 text-caption text-muted-foreground" title={t("editor.readOnlyHint")}>
 						{t("editor.readOnlyBadge")}
 					</span>
 				)}
@@ -634,7 +634,7 @@ export function FileDiffViewer(props: {
 					{/* 打开失败（格式不支/文件损坏）时恰恰最需要这个入口，所以只避开加载中。 */}
 					{!loading &&
 						(officeEditHint ? (
-							<Button variant="ghost" size="sm" className="h-7 shrink-0 gap-1.5 rounded-md px-2 text-caption" title={t("editor.openWithSystemHint")} onClick={handleOpenWithSystem}>
+							<Button variant="ghost" size="sm" className="h-7 shrink-0 gap-1 rounded-md px-2 text-caption" title={t("editor.openWithSystemHint")} onClick={handleOpenWithSystem}>
 								<ExternalLink size={14} aria-hidden="true" />
 								{t("editor.editInOfficeApp")}
 							</Button>
@@ -689,7 +689,7 @@ export function FileDiffViewer(props: {
 				/>
 			)}
 			{saveError && (
-				<div role="alert" className="flex shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1.5 text-caption text-destructive">
+				<div role="alert" className="flex shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-caption text-destructive">
 					<TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
 					<span className="min-w-0 flex-1 truncate" title={saveError}>
 						{t("editor.saveFailedBanner", { error: saveError })}

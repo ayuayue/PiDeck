@@ -20,9 +20,9 @@ export function RemoteGitCapabilityBanner(props: {
 	const lines = describeGitCapabilityBanner(props.git, props.blocked ?? {}, props.items);
 	if (lines.length === 0) return null;
 	return (
-		<section data-testid="remote-git-capabilities" aria-label={t("remoteGit.capabilityTitle")} className="shrink-0 space-y-0.5 border-b border-border px-3 py-1 text-xs">
+		<section data-testid="remote-git-capabilities" aria-label={t("remoteGit.capabilityTitle")} className="shrink-0 space-y-1 border-b border-border px-3 py-1 text-xs">
 			<h3 className="font-medium text-text-secondary">{t("remoteGit.capabilityTitle")}</h3>
-			<ul className="space-y-0.5">
+			<ul className="space-y-1">
 				{lines.map((line) => (
 					<li key={line.id} data-testid={`remote-git-capability-${line.id}`} className="flex flex-wrap items-baseline gap-x-1 text-text-secondary">
 						<span className="min-w-0 break-words text-text-primary">{line.labels.map((key) => t(key)).join(" / ")}</span>

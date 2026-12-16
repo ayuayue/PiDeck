@@ -13,7 +13,7 @@
  *   单测不需要 spawn 任何进程。
  */
 
-import { AGENT_INVOKE_INSTRUCTION_MAX_CHARS, AGENT_INVOKE_TEXT_MAX_CHARS, type AgentInvokeInput, type AgentInvokeResult, type AgentProfile } from "../../shared/types/agentProfile";
+import { AGENT_INVOKE_INSTRUCTION_MAX_CHARS, AGENT_INVOKE_TEXT_MAX_CHARS, type AgentInvokeInput, type AgentInvokeResult, type AgentProfile, type AgentThinkingLevel } from "../../shared/types/agentProfile";
 import type { EnhanceErrorKind } from "../../shared/types/enhance";
 import type { EnhanceAcceptResult, EnhanceRunCallbacks } from "../pi/enhance/EnhancePromptService";
 
@@ -44,6 +44,8 @@ export type AgentCompletionInput = {
 	 * 渲染层拿不到这个字段（AgentInvokeInput 里没有），只能传 agentId。
 	 */
 	systemPrompt?: string;
+	/** 主进程-only 的思考强度；缺省 = 跟随模型默认。 */
+	thinkingLevel?: AgentThinkingLevel;
 };
 
 /**
@@ -124,7 +126,16 @@ export class AgentInvokeService {
 		// 结果与用户预期完全错位。直接拒绝，让渲染层提示重新编辑该智能体。
 		if (!systemPrompt) return invalidRequest(AGENT_EMPTY_PROMPT_MESSAGE);
 
-		const result = await this.completion.enhance({ provider: input.model.provider, modelId: input.model.modelId, userText: instruction ? `${text}\n\n${instruction}` : text, systemPrompt }, callbacks);
+		const result = await this.completion.enhance(
+			{
+				provider: input.model.provider,
+				modelId: input.model.modelId,
+				userText: instruction ? `${text}\n\n${instruction}` : text,
+				systemPrompt,
+				...(agent.thinkingLevel ? { thinkingLevel: agent.thinkingLevel } : {}),
+			},
+			callbacks,
+		);
 		// 受理失败时侧车没有跑任何东西，也不能记用量。
 		if (!result.ok) return { ok: false, errorKind: result.errorKind, message: result.message };
 		this.recordUsage(agent.id);

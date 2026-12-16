@@ -108,7 +108,7 @@ export function DshSchemaForm(props: DshSchemaFormProps) {
 		<div className="flex min-w-0 flex-col">
 			<div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-2">
 				<span className="text-caption font-semibold text-foreground">{namespace.ns}</span>
-				<span className="rounded-full border border-border-subtle px-2 py-0.5 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
+				<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
 				{error && (
 					<span className="max-w-64 truncate text-micro text-danger" title={error}>
 						{error}
@@ -122,7 +122,7 @@ export function DshSchemaForm(props: DshSchemaFormProps) {
 				{saving && <span className="ml-auto text-micro text-muted-foreground">{t("common.saving")}</span>}
 			</div>
 			<div className="p-4">
-				{!writable && <div className="mb-3 rounded-sm border border-border-subtle bg-bg-panel px-3.5 py-2.5 text-control text-muted-foreground">{t("config.dsh.readOnly")}</div>}
+				{!writable && <div className="mb-3 rounded-sm border border-border-subtle bg-bg-panel px-3 py-2 text-control text-muted-foreground">{t("config.dsh.readOnly")}</div>}
 				<div className="grid max-w-2xl gap-3">
 					<Field schema={schema} ref={root} path={[]} value={value([])} secrets={namespace.secrets} onChange={update} writable={writable} />
 				</div>
@@ -153,7 +153,7 @@ function Field(props: { schema: DshSchema; ref: DshSchemaRef; path: string[]; va
 	if (ref.type === "object") {
 		const fields = objectFields(schema, ref);
 		return (
-			<div className="grid gap-2.5">
+			<div className="grid gap-2">
 				{fields.map((field) => (
 					<Field key={field.name} schema={schema} ref={field.ref} path={[...path, field.name]} value={readPath(value, [field.name])} secrets={secrets} onChange={onChange} writable={writable} />
 				))}
@@ -167,14 +167,14 @@ function Field(props: { schema: DshSchema; ref: DshSchemaRef; path: string[]; va
 		return (
 			<div className="grid gap-2">
 				{entries.map((entry) => (
-					<div key={entry.key} className="rounded-sm border border-border-subtle bg-bg-panel px-3 py-2.5">
+					<div key={entry.key} className="rounded-sm border border-border-subtle bg-bg-panel px-3 py-2">
 						<div className="mb-2 flex items-center gap-2">
 							<span className="truncate font-mono text-micro font-semibold text-foreground">{entry.key}</span>
 						</div>
 						{inner ? <Field schema={schema} ref={inner} path={[...path, entry.key]} value={entry.value} secrets={secrets} onChange={onChange} writable={writable} /> : <JsonReadonly value={entry.value} />}
 					</div>
 				))}
-				{entries.length === 0 && <div className="rounded-sm border border-dashed border-border-subtle px-3 py-2.5 text-micro text-muted-foreground">{t("config.dsh.emptySection")}</div>}
+				{entries.length === 0 && <div className="rounded-sm border border-dashed border-border-subtle px-3 py-2 text-micro text-muted-foreground">{t("config.dsh.emptySection")}</div>}
 			</div>
 		);
 	}
@@ -263,10 +263,10 @@ function Labeled(props: { name: string; meta: Record<string, unknown>; children:
 	const description = (typeof props.meta.description === "string" && props.meta.description) || copy.hint;
 	return (
 		<label className={cn("grid gap-1", props.inline && "flex items-center justify-between gap-2")}>
-			<span className="grid min-w-0 gap-0.5">
-				<span className="flex items-center gap-1.5 text-caption font-medium text-foreground">
+			<span className="grid min-w-0 gap-1">
+				<span className="flex items-center gap-1 text-caption font-medium text-foreground">
 					{title ? <span className="truncate">{title}</span> : null}
-					{props.secretSet && <span className="rounded-full border border-success/30 bg-success/10 px-1.5 py-px text-micro text-success  ">{t("config.dsh.secretSet")}</span>}
+					{props.secretSet && <span className="rounded-full border border-success/30 bg-success/10 px-1 py-px text-micro text-success  ">{t("config.dsh.secretSet")}</span>}
 				</span>
 				{description && <span className="text-micro text-muted-foreground">{description}</span>}
 			</span>

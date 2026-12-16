@@ -372,19 +372,19 @@ export function SessionContextMeter(props: {
 							visibility: placement === null ? "hidden" : "visible",
 						}}
 					>
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1">
 							<span className="text-text-tertiary" title={t("sessionContext.usageHint")}>
 								{reading}
 							</span>
 							{available && figures !== undefined && <span className="ml-auto font-medium tabular-nums text-foreground">{figures}</span>}
 						</div>
 						{modelCalls.length > 0 && (
-							<div className="mt-1.5 flex items-center gap-1.5" title={t("sessionContext.modelCallsHint")}>
+							<div className="mt-1 flex items-center gap-1" title={t("sessionContext.modelCallsHint")}>
 								<span className="text-text-tertiary">{t("sessionContext.modelCalls", { count: modelCalls.length })}</span>
 								{avgFirstToken !== undefined && <span className="ml-auto tabular-nums text-foreground">{t("sessionContext.modelCallsFirstToken", { ms: avgFirstToken })}</span>}
 							</div>
 						)}
-						<div className="mt-2.5 h-1 overflow-hidden rounded-full bg-muted">
+						<div className="mt-2 h-1 overflow-hidden rounded-full bg-muted">
 							{segments === null ? (
 								// 无估算数据：单段总占用条（dsh breakdown 缺失时的退化路径）
 								<div className="h-full rounded-full bg-text-tertiary" style={{ width: `${percent}%` }} />
@@ -416,21 +416,21 @@ export function SessionContextMeter(props: {
 							)}
 						</div>
 						{available && segments !== null && (
-							<div className="mt-2 space-y-0.5">
+							<div className="mt-2 space-y-1">
 								{segments.kind === "breakdown" ? (
 									// host breakdown 三段图例（dsh-web ROWS 同序）：系统 / 工具 / 对话
 									<>
-										<div className="flex items-center gap-1.5">
+										<div className="flex items-center gap-1">
 											<span className="size-2 flex-none rounded-[2px]" style={{ backgroundColor: COLOR_SYSTEM }} />
 											<span title={t("sessionContext.systemHint")}>{t("sessionContext.system")}</span>
 											<span className="ml-auto tabular-nums text-text-tertiary">~{formatTokens(segments.system)}</span>
 										</div>
-										<div className="flex items-center gap-1.5">
+										<div className="flex items-center gap-1">
 											<span className="size-2 flex-none rounded-[2px]" style={{ backgroundColor: COLOR_TOOLS }} />
 											<span title={t("sessionContext.toolsHint")}>{t("sessionContext.tools")}</span>
 											<span className="ml-auto tabular-nums text-text-tertiary">~{formatTokens(segments.tools)}</span>
 										</div>
-										<div className="flex items-center gap-1.5">
+										<div className="flex items-center gap-1">
 											<span className="size-2 flex-none rounded-[2px]" style={{ backgroundColor: COLOR_CONVERSATION }} />
 											<span title={t("sessionContext.conversationHint")}>{t("sessionContext.conversation")}</span>
 											<span className="ml-auto tabular-nums text-text-tertiary">~{formatTokens(segments.conversation)}</span>
@@ -438,12 +438,12 @@ export function SessionContextMeter(props: {
 									</>
 								) : (
 									<>
-										<div className="flex items-center gap-1.5">
+										<div className="flex items-center gap-1">
 											<span className="size-2 flex-none rounded-[2px]" style={{ backgroundColor: COLOR_CONVERSATION }} />
 											<span title={t("sessionContext.conversationEstimateHint")}>{t("sessionContext.conversation")}</span>
 											<span className="ml-auto tabular-nums text-text-tertiary">~{formatTokens(segments.conversation)}</span>
 										</div>
-										<div className="flex items-center gap-1.5">
+										<div className="flex items-center gap-1">
 											<span className="size-2 flex-none rounded-[2px]" style={{ backgroundColor: COLOR_SYSTEM_TOOLS }} />
 											<span title={t("sessionContext.systemToolsEstimateHint")}>{t("sessionContext.systemTools")}</span>
 											<span className="ml-auto tabular-nums text-text-tertiary">~{formatTokens(segments.systemTools)}</span>
@@ -453,9 +453,9 @@ export function SessionContextMeter(props: {
 							</div>
 						)}
 						{(panelDetailRows.length > 0 || detail.replyPerfRows.length > 0 || detail.sessionStatRows.length > 0) && (
-							<div className="mt-2 space-y-0.5 border-t border-border pt-2">
+							<div className="mt-2 space-y-1 border-t border-border pt-2">
 								{panelDetailRows.map((row) => (
-									<div key={row.label} title={row.hint} className={`flex items-baseline justify-between gap-4 px-0.5 py-0.5 text-caption leading-5${row.emphasis ? " mt-1 border-t border-border/70 pt-1.5" : ""}`}>
+									<div key={row.label} title={row.hint} className={`flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5${row.emphasis ? " mt-1 border-t border-border/70 pt-1" : ""}`}>
 										<span className="shrink-0 text-text-secondary">{row.label}</span>
 										<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-foreground">{row.value}</span>
 									</div>
@@ -463,10 +463,10 @@ export function SessionContextMeter(props: {
 							</div>
 						)}
 						{detail.replyPerfRows.length > 0 && (
-							<div className="mt-2.5 space-y-0.5 border-t border-border pt-2">
-								<div className="px-0.5 text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("ctx.detail.lastReply")}</div>
+							<div className="mt-2 space-y-1 border-t border-border pt-2">
+								<div className="px-1 text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("ctx.detail.lastReply")}</div>
 								{detail.replyPerfRows.map((row) => (
-									<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-0.5 py-0.5 text-caption leading-5">
+									<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5">
 										<span className="shrink-0 text-text-secondary">{row.label}</span>
 										<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-foreground">{row.value}</span>
 									</div>
@@ -474,10 +474,10 @@ export function SessionContextMeter(props: {
 							</div>
 						)}
 						{detail.sessionStatRows.length > 0 && (
-							<div className="mt-2.5 space-y-0.5 border-t border-border pt-2">
-								<div className="px-0.5 text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("ctx.detail.sessionStats")}</div>
+							<div className="mt-2 space-y-1 border-t border-border pt-2">
+								<div className="px-1 text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("ctx.detail.sessionStats")}</div>
 								{detail.sessionStatRows.map((row) => (
-									<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-0.5 py-0.5 text-caption leading-5">
+									<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5">
 										<span className="shrink-0 text-text-secondary">{row.label}</span>
 										<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-foreground">{row.value}</span>
 									</div>
@@ -488,7 +488,7 @@ export function SessionContextMeter(props: {
 							// 用量区块：与模型选择器展开区共享 ProviderUsageDetails（同数据源同视觉）；
 							// backend 按会话后端透传（DSH 会话走 dsh 链路，pi 会话走 pi 链路）；
 							// 失败态「配置用量查询」按钮跳设置模型页并定位供应商。
-							<div className="mt-2.5" data-testid="session-context-usage">
+							<div className="mt-2" data-testid="session-context-usage">
 								<ProviderUsageDetails provider={provider} backend={props.backend} onConfigureUsage={props.backend === "acp" ? undefined : onConfigureUsage} />
 							</div>
 						)}
@@ -505,7 +505,7 @@ export function SessionContextMeter(props: {
 									}
 									props.onCompact?.();
 								}}
-								className={`mt-2 flex h-7 w-full items-center justify-center gap-1.5 rounded-md border bg-transparent text-xs font-medium transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99] disabled:cursor-default disabled:opacity-60 ${compactUrgency}`}
+								className={`mt-2 flex h-7 w-full items-center justify-center gap-1 rounded-md border bg-transparent text-xs font-medium transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99] disabled:cursor-default disabled:opacity-60 ${compactUrgency}`}
 							>
 								<FoldVertical size={13} className={compactUi.compacting ? "animate-pideck-spin" : undefined} />
 								{compactUi.compacting ? t("sessionContext.compacting") : overflowRecovery ? t("sessionContext.compactOverflow") : compactUi.ready ? t("sessionContext.compact") : t("sessionContext.compactNotReady")}

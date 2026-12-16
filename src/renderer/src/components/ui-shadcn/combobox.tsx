@@ -70,8 +70,8 @@ export function Combobox({ value, options, onValueChange, placeholder, searchPla
 						return haystack.includes(search.toLowerCase()) ? 1 : 0;
 					}}
 				>
-					<div className="border-b p-1.5">
-						<div className="flex h-8 items-center gap-2 rounded-md border bg-transparent px-2.5">
+					<div className="border-b p-1">
+						<div className="flex h-8 items-center gap-2 rounded-md border bg-transparent px-2">
 							<Search className="size-4 shrink-0 opacity-50" aria-hidden />
 							{/* 直接用 cmdk.Input：不复用 command.tsx 的 CommandInput（它自带 h-10 外壳与底边框，内嵌形态太宽） */}
 							<CommandPrimitive.Input placeholder={searchPlaceholder} className="placeholder:text-muted-foreground h-7 w-full bg-transparent text-sm outline-none disabled:cursor-not-allowed disabled:opacity-50" />

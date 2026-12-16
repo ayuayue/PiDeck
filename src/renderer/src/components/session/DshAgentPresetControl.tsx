@@ -86,11 +86,11 @@ function presetUpdateErrorMessage(error: unknown): string {
 }
 
 /** 胶囊尺寸/字号：比标题栏 caption 再小一档，让项目名/标题仍是视觉主体。
- *  必须带 has-[>svg] 的 padding：Button size=sm 自带 has-[>svg]:px-2.5（直接子 svg 即命中），
+ *  必须带 has-[>svg] 的 padding：Button size=sm 自带 has-[>svg]:px-2（直接子 svg 即命中），
  *  不覆盖的话 10px 字旁边会撑出 10px 横向内边距。
  *  min-w-0：embedded 时胶囊落在 .chat-header-actions 内，legacy 规则给那里的 button
  *  加了 min-width:60px（topbar 快捷钮定制），会把胶囊撑成固定宽度。 */
-const PRESET_CHIP_BASE = "h-[18px] min-w-0 shrink-0 gap-1 rounded-full border px-1.5 has-[>svg]:px-1.5 text-micro font-semibold leading-none";
+const PRESET_CHIP_BASE = "h-[18px] min-w-0 shrink-0 gap-1 rounded-full border px-1 has-[>svg]:px-1 text-micro font-semibold leading-none";
 
 export function DshAgentPresetControl(props: { sessionId: string; disabled?: boolean }) {
 	const record = useAtomValue(sessionRecordByIdAtomFamily(props.sessionId));
@@ -197,7 +197,7 @@ export function DshAgentPresetControl(props: { sessionId: string; disabled?: boo
 							const presetName = presetDisplayName(preset, t);
 							const presetDesc = presetDisplayDescription(preset, t);
 							return (
-								<CommandItem key={preset.id} value={preset.id} data-picker-value={preset.id} onSelect={() => void pick(preset.id)} disabled={saving} className="min-h-9 items-center gap-2 rounded-md px-2.5 py-1">
+								<CommandItem key={preset.id} value={preset.id} data-picker-value={preset.id} onSelect={() => void pick(preset.id)} disabled={saving} className="min-h-9 items-center gap-2 rounded-md px-2 py-1">
 									<span className={`grid size-6 shrink-0 place-items-center rounded-md ${itemSelected ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"}`}>
 										<AgentPresetLogo className="size-3.5" />
 									</span>

@@ -1,0 +1,88 @@
+/**
+ * 组内间距必须小于组间，并且落在 4px 网格（--space-*）上。
+ * 锁的是层次关系，不是每个控件的图标缝。
+ */
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import test from "node:test";
+
+function read(path) {
+	return readFileSync(path, "utf8");
+}
+
+function block(source, selector) {
+	const match = source.match(new RegExp(`${selector}\\s*\\{[^}]*\\}`));
+	assert.ok(match, `找不到 ${selector}`);
+	return match[0];
+}
+
+test("settings shell keeps section gap above heading gap above row padding", () => {
+	const section = read("src/renderer/src/components/app/settings/SettingsStorageTab.tsx");
+	const rows = read("src/renderer/src/components/app/settings/SettingRows.tsx");
+	const modal = read("src/renderer/src/components/app/SettingsModal.tsx");
+	const surfaces = read("src/renderer/src/styles/surfaces.css");
+	assert.match(section, /divided \? "mt-4 border-t border-border-subtle pt-4"/);
+	assert.match(section, /boxed === false \? <div className="pb-1">/);
+	assert.doesNotMatch(section.slice(0, section.indexOf("export function StorageTab")), /px-0\.5|py-1\.5/);
+	assert.match(rows, /bg-bg-muted\/30 p-1/);
+	assert.match(rows, /px-1 py-1 first:border-t-0/);
+	assert.doesNotMatch(rows, /py-1\.5/);
+	assert.match(block(surfaces, "\\.settings-tabs"), /gap:\s*var\(--space-2\)/);
+	assert.match(block(surfaces, "\\.settings-tabs"), /padding:\s*var\(--space-3\)/);
+	assert.doesNotMatch(modal, /gap-2\.5|p-2\.5|mt-2\.5|px-2\.5/);
+});
+
+test("prompt store list gap is larger than card internal gap", () => {
+	const css = read("src/renderer/src/styles/workspace.css");
+	assert.match(block(css, "\\.prompt-store-tab"), /gap:\s*var\(--space-4\)/);
+	assert.match(block(css, "\\.prompt-store-results"), /gap:\s*var\(--space-3\)/);
+	assert.match(block(css, "\\.prompt-store-card"), /gap:\s*var\(--space-2\)/);
+	assert.match(block(css, "\\.prompt-store-card"), /padding:\s*var\(--space-3\)/);
+	assert.match(block(css, "\\.prompt-store-preview"), /gap:\s*var\(--space-4\)/);
+});
+
+test("environment card gap is larger than card internal gap", () => {
+	const css = read("src/renderer/src/styles/foundation.css");
+	assert.match(block(css, "\\.environment-body"), /gap:\s*var\(--space-4\)/);
+	assert.match(block(css, "\\.environment-body"), /min-height:\s*0/);
+	assert.match(block(css, "\\.env-card"), /gap:\s*var\(--space-2\)/);
+	assert.match(block(css, "\\.env-success-card"), /gap:\s*var\(--space-2\)/);
+	assert.match(block(css, "\\.environment-footer"), /padding:\s*var\(--space-6\)/);
+});
+
+test("usage, recommended extensions, and widget lines stay on the 4px grid", () => {
+	const usage = read("src/renderer/src/styles/usageStats.css");
+	const integrations = read("src/renderer/src/styles/integrations.css");
+	const timeline = read("src/renderer/src/styles/timeline.css");
+	assert.match(block(usage, "\\.usage-stats-cards"), /gap:\s*var\(--space-3\)/);
+	assert.match(block(usage, "\\.usage-stats-card"), /padding:\s*var\(--space-3\)/);
+	assert.match(block(integrations, "\\.extensions-recommended-row"), /gap:\s*var\(--space-2\)/);
+	assert.match(block(integrations, "\\.extensions-recommended-row"), /padding:\s*var\(--space-2\) var\(--space-3\)/);
+	assert.match(block(timeline, "\\.extension-widget-card-content"), /gap:\s*0/);
+	assert.match(block(timeline, "\\.extension-widget-card-content"), /padding:\s*0 var\(--space-2\) var\(--space-1\)/);
+});
+
+test("desktop layout spacing is on the 4px grid outside height-budget exceptions", () => {
+	const files = ["foundation.css", "integrations.css", "streamdownChrome.css", "surfaces.css", "timeline.css", "workspace.css"];
+	for (const name of files) {
+		const source = read(`src/renderer/src/styles/${name}`).replace(/\/\*[\s\S]*?\*\//g, "");
+		const rules = source.split("}");
+		for (const rule of rules) {
+			if (rule.includes("input-chip")) continue;
+			const decls = rule.match(/(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z]+)?\s*:[^;]*/g) ?? [];
+			for (const decl of decls) {
+				assert.doesNotMatch(decl, /(?<!-)\b(?:2|3|5|6|7|9|10|11|13|14|15|17|18|19|21|22|23)px\b/, `${name} still has off-grid spacing: ${decl.trim()}`);
+			}
+		}
+	}
+});
+
+test("settings pages align leftover insets with the row, not a 2px nudge", () => {
+	const dir = "src/renderer/src/components/app/settings";
+	for (const name of readdirSync(dir)) {
+		if (!name.endsWith(".tsx")) continue;
+		assert.doesNotMatch(read(`${dir}/${name}`), /px-0\.5/, `${name} still has px-0.5`);
+	}
+	assert.match(read(`${dir}/ExternalEditorsSection.tsx`), /px-1 py-1/);
+	assert.match(read(`${dir}/DevTab.tsx`), /id="settings-section-dev-pi-rpc" className="px-1 pb-1 pt-3"/);
+});

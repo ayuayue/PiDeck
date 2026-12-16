@@ -45,6 +45,10 @@ import type { AgentChannelEventSource, PiEvent } from "./WebEventStream";
 export type WebAcpToolInfo = Pick<import("../../shared/types/acp").AcpToolConfig, "id" | "name" | "protocol">;
 
 export type WebServiceDependencies = {
+	mobileHost?: import("./MobileHost").MobileHost;
+	mobilePairing?: import("./MobilePairing").MobilePairing;
+	mobileArchives?: import("./MobileArchives").MobileArchives;
+	getAgentStore?: () => Pick<import("../agents/AgentProfileStore").AgentProfileStore, "create" | "update" | "delete" | "revision"> | null;
 	/**
 	 * dev 模式渲染层 dev server 基址（如 http://localhost:5181）。
 	 * 设置后静态资源请求全部代理到该地址，保证外部 Web 端在开发模式下
@@ -147,7 +151,8 @@ export type WebServiceDependencies = {
 	 * agentId=null 表示解绑。
 	 */
 	bindSessionAgent?: (sessionId: string, agentId: string | null) => Promise<void>;
-	sendSessionPrompt: (input: SendSessionPromptInput) => Promise<SendSessionPromptResult>;
+	sendSessionPrompt: (input: SendSessionPromptInput, deviceId?: string) => Promise<SendSessionPromptResult>;
+	mobileDeliveryStatus?: (sessionId: string, requestId: string, deviceId: string, cancel: boolean) => "missing" | "pending" | "trust" | "accepted" | "rejected" | "unknown" | "cancelled";
 	listSessionRuntimes: () => SessionRuntimeInfo[];
 	listSessionRuntimeModels: (target: SessionRuntimeTarget) => Promise<SessionCommandResult<SessionTargetedValue<AvailableModel[]>>>;
 	stopSessionRuntime: (target: SessionRuntimeTarget) => Promise<SessionCommandResult<SessionRuntimeTarget>>;

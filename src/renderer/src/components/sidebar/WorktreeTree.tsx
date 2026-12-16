@@ -14,9 +14,9 @@ import { mergeWorkspaceTreeRows, type WorkspaceTreeRow } from "./workspaceTreeMo
 
 // 主工作区是根项目展开后的首个导航项，字号需要与父项目保持一致；
 // 其他 worktree 只是该项目的分支入口，渲染时会覆写为较小的 text-control，避免子项抢占层级。
-const workspaceRowClass = "workspace-tree-row relative flex min-h-8 min-w-0 items-center gap-0.5 rounded-md p-0.5 text-body text-foreground transition-[background-color,border-color,box-shadow] duration-fast hover:bg-bg-hover";
+const workspaceRowClass = "workspace-tree-row relative flex min-h-8 min-w-0 items-center gap-1 rounded-md p-1 text-body text-foreground transition-[background-color,border-color,box-shadow] duration-fast hover:bg-bg-hover";
 const workspaceSelectClass =
-	"flex min-h-7 min-w-0 flex-1 items-center gap-1.5 rounded-md px-1.5 py-0 text-left text-body text-muted-foreground transition-[color,background-color,padding-right] hover:bg-accent hover:text-accent-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
+	"flex min-h-7 min-w-0 flex-1 items-center gap-1 rounded-md px-1 py-0 text-left text-body text-muted-foreground transition-[color,background-color,padding-right] hover:bg-accent hover:text-accent-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-muted-foreground";
 const workspaceActionClass = "text-muted-foreground hover:bg-bg-hover hover:text-foreground";
 const workspaceActionPaddingClass = "group-hover/workspace-row:pr-[52px] group-focus-within/workspace-row:pr-[52px]";
 const workspaceSessionsClass = "min-w-0 basis-[calc(100%-24px)] ml-6 pl-2";
@@ -100,10 +100,10 @@ export function WorktreeTree(props: {
 							<GitBranch size={14} />
 						</span>
 						<span className={cn("conversation-body min-w-0 flex-1 transition-[padding-right]", workspaceActionPaddingClass, mainActionsOpen && "pr-[52px]")}>
-							<span className="conversation-title flex min-w-0 items-center gap-1.5">
+							<span className="conversation-title flex min-w-0 items-center gap-1">
 								<strong className="min-w-0 truncate font-medium">{t("app.worktreeMainWorkspace")}</strong>
 								{mainPendingAskCount > 0 && (
-									<Badge variant="warning" className="h-4 shrink-0 gap-0.5 px-1 py-0 leading-none" title={t("sidebar.pendingConfirmationHint", { count: String(mainPendingAskCount) })}>
+									<Badge variant="warning" className="h-4 shrink-0 gap-1 px-1 py-0 leading-none" title={t("sidebar.pendingConfirmationHint", { count: String(mainPendingAskCount) })}>
 										<HelpCircle className="size-2.5 shrink-0 animate-pulse" aria-hidden="true" />
 										<span>{mainPendingAskCount > 1 ? t("sidebar.pendingConfirmationCount", { count: String(mainPendingAskCount) }) : t("sidebar.pendingConfirmation")}</span>
 									</Badge>
@@ -194,7 +194,7 @@ function WorkspaceTreeRowView(props: {
 		<div data-project-row-id={childProject?.id} className={cn(workspaceRowClass, "flex-wrap text-muted-foreground", props.removing && "worktree-removing")}>
 			{/* 标题行单独成相对容器：会话列表（flex-wrap 换到下一行）留在外层，
           操作按钮 absolute 锚定本行，不会压到展开的历史会话上。 */}
-			<div className="workspace-tree-header group/workspace-row relative flex min-w-0 flex-1 items-center gap-0.5">
+			<div className="workspace-tree-header group/workspace-row relative flex min-w-0 flex-1 items-center gap-1">
 				<Button
 					type="button"
 					variant="ghost"
@@ -237,7 +237,7 @@ function WorkspaceTreeRowView(props: {
 					<GitBranch className="size-3.5 shrink-0" aria-hidden="true" />
 					<span className="min-w-0 flex-1 truncate font-medium">{row.branch}</span>
 					{childPendingAskCount > 0 && (
-						<Badge variant="warning" className="h-4 shrink-0 gap-0.5 px-1 py-0 leading-none" title={t("sidebar.pendingConfirmationHint", { count: String(childPendingAskCount) })}>
+						<Badge variant="warning" className="h-4 shrink-0 gap-1 px-1 py-0 leading-none" title={t("sidebar.pendingConfirmationHint", { count: String(childPendingAskCount) })}>
 							<HelpCircle className="size-2.5 shrink-0 animate-pulse" aria-hidden="true" />
 							<span>{childPendingAskCount > 1 ? t("sidebar.pendingConfirmationCount", { count: String(childPendingAskCount) }) : t("sidebar.pendingConfirmation")}</span>
 						</Badge>

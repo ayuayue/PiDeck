@@ -78,7 +78,7 @@ export function AutomationWorkspace(props: AutomationWorkspaceProps) {
 				}
 				actions={
 					activeTab === "tasks" && scopedTasks.length > 0 ? (
-						<Button size="sm" className="h-8 gap-1.5 text-xs" onClick={openCreate}>
+						<Button size="sm" className="h-8 gap-1 text-xs" onClick={openCreate}>
 							<Plus className="size-3.5" />
 							{t("automation.createTask")}
 						</Button>
@@ -88,22 +88,22 @@ export function AutomationWorkspace(props: AutomationWorkspaceProps) {
 
 			<Tabs value={activeTab} onValueChange={handleTabChange} className="flex min-h-0 flex-1 flex-col gap-3 px-5 pb-5 pt-3">
 				<TabsList className="w-auto self-start">
-					<TabsTrigger value="tasks" className="gap-1.5">
+					<TabsTrigger value="tasks" className="gap-1">
 						<ListFilter className="size-3.5" />
 						{t("automation.tasksTab")}
 					</TabsTrigger>
-					<TabsTrigger value="history" className="gap-1.5">
+					<TabsTrigger value="history" className="gap-1">
 						<History className="size-3.5" />
 						{t("automation.historyTab")}
 					</TabsTrigger>
 					{!props.projectId && (
-						<TabsTrigger value="settings" className="gap-1.5">
+						<TabsTrigger value="settings" className="gap-1">
 							<Sliders className="size-3.5" />
 							{t("automation.settingsTab")}
 						</TabsTrigger>
 					)}
 					{activeTab === "editor" && (
-						<TabsTrigger value="editor" className="gap-1.5">
+						<TabsTrigger value="editor" className="gap-1">
 							{editingTask ? t("automation.editTask") : t("automation.createTask")}
 						</TabsTrigger>
 					)}

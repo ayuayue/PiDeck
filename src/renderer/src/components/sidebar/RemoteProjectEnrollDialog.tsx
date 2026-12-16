@@ -138,20 +138,20 @@ export function RemoteProjectEnrollDialog(props: { onEnrolled: (projectId: strin
 
 				{state.stage === "path" || state.stage === "awaiting-confirm" ? (
 					<div className="flex flex-col gap-3 py-1">
-						<fieldset className="grid gap-1.5">
+						<fieldset className="grid gap-1">
 							<legend className="text-label text-muted-foreground">{t("sidebar.remoteEnroll.modeLabel")}</legend>
 							<div className="flex flex-wrap gap-4 text-body">
-								<label htmlFor="remote-enroll-mode-existing" className="flex items-center gap-1.5">
+								<label htmlFor="remote-enroll-mode-existing" className="flex items-center gap-1">
 									<input id="remote-enroll-mode-existing" data-testid="remote-enroll-mode-existing" type="radio" name="remote-enroll-mode" checked={state.mode === "existing"} disabled={formLocked} onChange={() => chooseMode("existing")} />
 									{t("sidebar.remoteEnroll.modeExisting")}
 								</label>
-								<label htmlFor="remote-enroll-mode-create" className="flex items-center gap-1.5">
+								<label htmlFor="remote-enroll-mode-create" className="flex items-center gap-1">
 									<input id="remote-enroll-mode-create" data-testid="remote-enroll-mode-create" type="radio" name="remote-enroll-mode" checked={state.mode === "create"} disabled={formLocked} onChange={() => chooseMode("create")} />
 									{t("sidebar.remoteEnroll.modeCreate")}
 								</label>
 							</div>
 						</fieldset>
-						<div className="grid gap-1.5">
+						<div className="grid gap-1">
 							<Label htmlFor="remote-enroll-host">{t("sidebar.remoteEnroll.host")}</Label>
 							<Select value={state.hostId ?? ""} onValueChange={enroll.selectHost} disabled={formLocked}>
 								<SelectTrigger id="remote-enroll-host">
@@ -160,7 +160,7 @@ export function RemoteProjectEnrollDialog(props: { onEnrolled: (projectId: strin
 								<SelectContent>
 									{state.hosts.map((host) => (
 										<SelectItem key={host.id} value={host.id}>
-											<span className="flex min-w-0 items-center gap-1.5">
+											<span className="flex min-w-0 items-center gap-1">
 												<span className="min-w-0 truncate">{host.label}</span>
 												{/* 主机类型标记：远端登记只能选 SSH 主机，标出类型避免与 WSL 档案混淆。 */}
 												<span className="shrink-0 rounded border border-border-subtle px-1 text-micro text-muted-foreground">{t("settings.connections.ssh.badge")}</span>
@@ -172,7 +172,7 @@ export function RemoteProjectEnrollDialog(props: { onEnrolled: (projectId: strin
 						</div>
 						{state.hostId === undefined ? null : state.mode === "create" ? (
 							<>
-								<div className="grid gap-1.5">
+								<div className="grid gap-1">
 									<Label>{t("sidebar.remoteEnroll.createParent")}</Label>
 									<DirectoryBrowser
 										key={`create-${state.hostId}`}
@@ -186,7 +186,7 @@ export function RemoteProjectEnrollDialog(props: { onEnrolled: (projectId: strin
 										}}
 									/>
 								</div>
-								<div className="grid gap-1.5">
+								<div className="grid gap-1">
 									<Label htmlFor="remote-enroll-leaf">{t("sidebar.remoteEnroll.leaf")}</Label>
 									<Input
 										id="remote-enroll-leaf"
@@ -204,7 +204,7 @@ export function RemoteProjectEnrollDialog(props: { onEnrolled: (projectId: strin
 								<p className="text-label text-muted-foreground">{t("sidebar.remoteEnroll.createHint")}</p>
 							</>
 						) : (
-							<div className="grid gap-1.5">
+							<div className="grid gap-1">
 								<Label>{t("sidebar.remoteEnroll.path")}</Label>
 								<DirectoryBrowser key={`existing-${state.hostId}`} value={state.path} disabled={formLocked} load={(path) => listHostDirs(state.hostId!, path)} describeError={describeDirError} onChange={enroll.setPath} />
 							</div>
@@ -228,12 +228,12 @@ export function RemoteProjectEnrollDialog(props: { onEnrolled: (projectId: strin
 							<span className="text-muted-foreground">{t("sidebar.remoteEnroll.host")}</span>
 							<span className="font-medium">{hostLabel}</span>
 						</div>
-						<div className="flex flex-col gap-0.5">
+						<div className="flex flex-col gap-1">
 							<span className="text-label text-muted-foreground">{t("sidebar.remoteEnroll.requested")}</span>
 							<span className="select-all break-all font-mono text-label">{state.request.requestedPath}</span>
 						</div>
 						{/* canonical 才是真正会被 confinement 的目录，两者不同时必须让用户看见。 */}
-						<div className="flex flex-col gap-0.5">
+						<div className="flex flex-col gap-1">
 							<span className="text-label text-muted-foreground">{t("sidebar.remoteEnroll.canonical")}</span>
 							<span className="select-all break-all font-mono text-label">{state.request.canonicalPath}</span>
 						</div>
@@ -257,15 +257,15 @@ export function RemoteProjectEnrollDialog(props: { onEnrolled: (projectId: strin
 							<span className="font-medium">{createHostLabel}</span>
 						</div>
 						{/* 创建确认必须把父目录与叶目录分开显示：用户确认的是「将创建什么」，不是一条输入。 */}
-						<div className="flex flex-col gap-0.5">
+						<div className="flex flex-col gap-1">
 							<span className="text-label text-muted-foreground">{t("sidebar.remoteEnroll.createParent")}</span>
 							<span className="select-all break-all font-mono text-label">{state.createRequest.parentPath}</span>
 						</div>
-						<div className="flex flex-col gap-0.5">
+						<div className="flex flex-col gap-1">
 							<span className="text-label text-muted-foreground">{t("sidebar.remoteEnroll.createLeaf")}</span>
 							<span className="select-all break-all font-mono text-label">{state.createRequest.leaf}</span>
 						</div>
-						<div className="flex flex-col gap-0.5">
+						<div className="flex flex-col gap-1">
 							<span className="text-label text-muted-foreground">{t("sidebar.remoteEnroll.path")}</span>
 							<span className="select-all break-all font-mono text-label">{state.createRequest.requestedPath}</span>
 						</div>

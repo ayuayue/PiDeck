@@ -127,7 +127,7 @@ export const ModuleVisibilitySection = memo(function ModuleVisibilitySection(pro
 		<SettingsSection
 			id="settings-section-appearance-modules"
 			title={
-				<span className="inline-flex items-center gap-1.5">
+				<span className="inline-flex items-center gap-1">
 					{t("settings.modules.title")}
 					{/* 整组开关共用一个 AppSettings 字段，黄点挂在分区标题而非逐行（逐行会在改一项时全部亮起） */}
 					<DirtyMarker dirty={isDirty("hiddenModules")} label={t("settings.modules.title")} />

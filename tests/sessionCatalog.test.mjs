@@ -232,6 +232,33 @@ test("keeps dsh drafts across reload while clearing pi drafts", async () => {
 // catalog 只是映射；激活失败兜底（SessionRuntimeCoordinator 不带 promoteToActive）留下的
 // draft+acpSessionId 若在 load() 被清，agent 侧会话孤儿化且 acpSessionId 永久丢失。
 // 探测集合（staleDrafts）排除了 acp，但剔除 filter 只豁免 dsh —— 两个过滤器自相矛盾。
+test("migrates legacy ACP provenance once and preserves it through discovery", async (t) => {
+	const { SessionCatalog } = loadCatalog();
+	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-acp-provenance-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const path = join(dir, "sessions.json");
+	await writeFile(
+		path,
+		JSON.stringify({
+			version: 1,
+			sessions: [
+				{ id: "external", projectId: "project", title: "External", source: "pi", environment: "native", backend: "acp", status: "active", acpSessionId: "external", acpOrigin: { namespace: "tool", cwd: "/repo" }, createdAt: 1, updatedAt: 1 },
+				{ id: "draft", projectId: "project", title: "Owned", source: "pi", environment: "native", backend: "acp", status: "draft", createdAt: 1, updatedAt: 1 },
+			],
+		}),
+	);
+	const catalog = new SessionCatalog(path);
+	await catalog.load();
+	assert.equal(catalog.get("external").acpProvenance, "discovered");
+	assert.equal(catalog.get("draft").acpProvenance, "pideck");
+	await catalog.mergeDiscoveredAcpSessions("project", [{ namespace: "tool", toolId: "tool", sessionId: "external", cwd: "/repo", title: "External", updatedAt: 2 }], new Map([["tool", "tool"]]));
+	assert.equal(catalog.get("external").acpProvenance, "discovered");
+	const reloaded = new SessionCatalog(path);
+	await reloaded.load();
+	assert.equal(reloaded.get("external").acpProvenance, "discovered");
+	assert.equal(reloaded.get("draft").acpProvenance, "pideck");
+});
+
 test("keeps acp drafts across reload while clearing pi drafts", async () => {
 	const { SessionCatalog } = loadCatalog();
 	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-acp-draft-"));

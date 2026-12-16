@@ -88,12 +88,12 @@ export function RemoteGitRecoverySection(props: { service: ProjectGitService; re
 			{open ? (
 				props.enabled ? (
 					<>
-						{loading ? <p className="px-2.5 text-micro text-[var(--git-desc-fg)]">{t("remoteGit.loading")}</p> : null}
-						{errorCode ? <GitInlineErrorNotice message={remoteGitErrorMessage(errorCode)} className="px-2.5 text-micro text-danger" /> : null}
-						{listing && listing.entries.length === 0 ? <p className="px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">{t("remoteGit.recoveryEmpty")}</p> : null}
-						{listing?.truncated ? <p className="px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">{t("remoteGit.recoveryTruncated")}</p> : null}
+						{loading ? <p className="px-2 text-micro text-[var(--git-desc-fg)]">{t("remoteGit.loading")}</p> : null}
+						{errorCode ? <GitInlineErrorNotice message={remoteGitErrorMessage(errorCode)} className="px-2 text-micro text-danger" /> : null}
+						{listing && listing.entries.length === 0 ? <p className="px-2 py-1 text-micro text-[var(--git-desc-fg)]">{t("remoteGit.recoveryEmpty")}</p> : null}
+						{listing?.truncated ? <p className="px-2 py-1 text-micro text-[var(--git-desc-fg)]">{t("remoteGit.recoveryTruncated")}</p> : null}
 						{listing?.entries.map((entry) => (
-							<div key={entry.ref} data-testid="remote-git-recovery-row" className="flex items-center gap-2 px-2.5 py-0.5 text-micro hover:bg-muted">
+							<div key={entry.ref} data-testid="remote-git-recovery-row" className="flex items-center gap-2 px-2 py-1 text-micro hover:bg-muted">
 								<span className="min-w-0 flex-1 truncate">{entry.path}</span>
 								<span className="shrink-0 text-[var(--git-desc-fg)]">
 									{Math.max(1, Math.round(entry.bytes / 1024))} KiB · {t(relativeTimeParts(entry.at).key, relativeTimeParts(entry.at).params)}
@@ -107,7 +107,7 @@ export function RemoteGitRecoverySection(props: { service: ProjectGitService; re
 							</div>
 						))}
 						{pendingDrop ? (
-							<div data-testid="remote-git-recovery-drop-confirm-bar" className="mx-2.5 my-1 rounded-sm border border-danger p-2 text-micro">
+							<div data-testid="remote-git-recovery-drop-confirm-bar" className="mx-2 my-1 rounded-sm border border-danger p-2 text-micro">
 								<p>{t("remoteGit.recoveryDropConfirm", { path: pendingDrop.path })}</p>
 								<div className="flex items-center gap-2 pt-1">
 									<Button type="button" size="xs" data-testid="remote-git-recovery-drop-confirm" onClick={() => void drop(pendingDrop)}>
@@ -120,13 +120,13 @@ export function RemoteGitRecoverySection(props: { service: ProjectGitService; re
 							</div>
 						) : null}
 						{notice ? (
-							<p data-testid="remote-git-recovery-outcome" className="px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">
+							<p data-testid="remote-git-recovery-outcome" className="px-2 py-1 text-micro text-[var(--git-desc-fg)]">
 								{t(notice.kind === "restored" ? "remoteGit.recoveryRestored" : "remoteGit.recoveryDropped", { path: notice.path })}
 							</p>
 						) : null}
 					</>
 				) : (
-					<p data-testid="remote-git-recovery-closed" className="px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">
+					<p data-testid="remote-git-recovery-closed" className="px-2 py-1 text-micro text-[var(--git-desc-fg)]">
 						{props.closedText}
 					</p>
 				)

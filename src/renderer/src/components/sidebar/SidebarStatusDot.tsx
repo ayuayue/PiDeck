@@ -7,7 +7,7 @@ import { cn } from "../../lib/utils";
  *
  * 没有可展示的状态时**整格不渲染**，而不是渲染一个没有底色的 span：
  * 早期的活动页只判 `runtime &&`，会话关闭后 runtime 仍在位（status=closed/detached），
- * 空 span 连同 `gap-1.5` 一起占掉标题左侧约 12px，用户看到「关闭后标题左边多出一截
+ * 空 span 连同 `gap-1` 一起占掉标题左侧约 12px，用户看到「关闭后标题左边多出一截
  * 内边距」（#390）。色点语义仍由 sessionStatusDotClass 决定（idle 蓝 / 运行黄 / error 红）。
  */
 export function SidebarStatusDot(props: { status?: string | null }) {

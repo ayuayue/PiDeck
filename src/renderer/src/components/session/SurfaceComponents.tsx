@@ -359,25 +359,25 @@ export function SessionStatus(props: {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>{statusInner}</TooltipTrigger>
-			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(320px,calc(100vw-24px))] !rounded-md !border !border-border !bg-popover !px-3 !py-2.5 !text-popover-foreground !shadow-md">
-				<div className="grid gap-2.5">
+			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(320px,calc(100vw-24px))] !rounded-md !border !border-border !bg-popover !px-3 !py-2 !text-popover-foreground !shadow-md">
+				<div className="grid gap-2">
 					<div className="flex items-center justify-between gap-4 border-b border-border/70 pb-2">
 						<span className="text-caption font-semibold text-popover-foreground">{t("ctx.detail.title")}</span>
 						<span className="text-micro text-muted-foreground">{t("app.ctx")}</span>
 					</div>
 					<div className="grid gap-1">
 						{detailRows.map((row) => (
-							<div key={row.label} title={row.hint} className={`flex items-baseline justify-between gap-4 px-1 py-0.5 text-caption leading-5${row.emphasis ? " mt-1 border-t border-border/70 pt-1.5" : ""}`}>
+							<div key={row.label} title={row.hint} className={`flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5${row.emphasis ? " mt-1 border-t border-border/70 pt-1" : ""}`}>
 								<span className="shrink-0 text-muted-foreground">{row.label}</span>
 								<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-popover-foreground">{row.value}</span>
 							</div>
 						))}
 					</div>
 					{replyPerfRows.length > 0 && (
-						<div className="mt-2.5 grid gap-1 border-t border-border/70 pt-2">
+						<div className="mt-2 grid gap-1 border-t border-border/70 pt-2">
 							<div className="px-1 text-micro font-semibold uppercase tracking-wide text-muted-foreground">{t("ctx.detail.lastReply")}</div>
 							{replyPerfRows.map((row) => (
-								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-0.5 text-caption leading-5">
+								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5">
 									<span className="shrink-0 text-muted-foreground">{row.label}</span>
 									<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-popover-foreground">{row.value}</span>
 								</div>
@@ -385,10 +385,10 @@ export function SessionStatus(props: {
 						</div>
 					)}
 					{sessionStatRows.length > 0 && (
-						<div className="mt-2.5 grid gap-1 border-t border-border/70 pt-2">
+						<div className="mt-2 grid gap-1 border-t border-border/70 pt-2">
 							<div className="px-1 text-micro font-semibold uppercase tracking-wide text-muted-foreground">{t("ctx.detail.sessionStats")}</div>
 							{sessionStatRows.map((row) => (
-								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-0.5 text-caption leading-5">
+								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5">
 									<span className="shrink-0 text-muted-foreground">{row.label}</span>
 									<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-popover-foreground">{row.value}</span>
 								</div>
@@ -619,7 +619,7 @@ function VisionBridgeDetail(props: { events: VisionEventsInfo | null; loading: b
 				<span>{formatDuration(batch.totalDurationMs)}</span>
 				<span>{t("app.imageAlt", { index: batch.items.length })}</span>
 			</div>
-			<ul className="mt-1 space-y-0.5">
+			<ul className="mt-1 space-y-1">
 				{batch.items.map((it) => (
 					<li key={it.index} className={cn(it.ok ? "" : "text-danger", "break-words")}>
 						{t("app.visionRequestItem", {
@@ -875,13 +875,13 @@ export const UserBubble = memo(function UserBubble(props: {
 				</div>
 			)}
 			{visionBlocks.length > 0 && (
-				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1.5">
+				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1">
 					{visionBlocks.map((block, bi) =>
 						block.kind === "success" ? (
 							// 成功：徽章行（图标 + 视觉桥已查看 + 图片序号）+ 描述正文
-							<div key={bi} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2.5" title={t("app.visionBridgeSeenDesc")}>
+							<div key={bi} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2" title={t("app.visionBridgeSeenDesc")}>
 								<div className="flex items-center justify-between gap-2">
-									<div className="flex items-center gap-1.5 text-micro font-medium text-muted-foreground">
+									<div className="flex items-center gap-1 text-micro font-medium text-muted-foreground">
 										<Eye size={12} className="shrink-0 text-[var(--color-accent)]" />
 										<span>{t("app.visionBridgeSeen")}</span>
 										<span className="text-muted-foreground/60">·</span>
@@ -889,7 +889,7 @@ export const UserBubble = memo(function UserBubble(props: {
 									</div>
 									<button
 										type="button"
-										className="inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+										className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-1 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 										onClick={() => {
 											setVisionDetailOpen((open) => !open);
 											if (!visionDetailOpen) void loadVisionEvents();
@@ -899,32 +899,32 @@ export const UserBubble = memo(function UserBubble(props: {
 										{t("app.visionDetail")}
 									</button>
 								</div>
-								{block.description && <p className="mt-1.5 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.description}</p>}
+								{block.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.description}</p>}
 								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
 							</div>
 						) : block.kind === "skipped" ? (
 							// 未发送：中性提示卡（视觉桥没开/没选模型，图片压根没进转换流程，不是故障）。
 							// 用 warning 而非 danger：红色意味着「出错了」，会把用户引去检查 Key/接口地址，
 							// 而真正要做的只是开视觉桥或给模型勾上图片输入（2026-09 反馈）。
-							<div key={bi} className="w-full min-w-0 rounded-lg border border-warning/40 bg-warning/10 p-2.5" title={t("app.visionBridgeNotSentDesc")}>
-								<div className="flex items-center gap-1.5 text-micro font-medium text-warning">
+							<div key={bi} className="w-full min-w-0 rounded-lg border border-warning/40 bg-warning/10 p-2" title={t("app.visionBridgeNotSentDesc")}>
+								<div className="flex items-center gap-1 text-micro font-medium text-warning">
 									<EyeOff size={12} className="shrink-0" />
 									<span>{t("app.visionBridgeNotSent")}</span>
 									<span className="text-warning/60">·</span>
 									<span>{t("app.visionBridgeImageLabel", { index: block.index })}</span>
 								</div>
-								{block.reason && <p className="mt-1.5 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.reason}</p>}
+								{block.reason && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.reason}</p>}
 							</div>
 						) : (
 							// 失败：红色卡片，原因直出，用户不用去设置页翻日志
-							<div key={bi} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2.5" title={t("app.visionBridgeFailedDesc")}>
-								<div className="flex items-center gap-1.5 text-micro font-medium text-danger">
+							<div key={bi} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2" title={t("app.visionBridgeFailedDesc")}>
+								<div className="flex items-center gap-1 text-micro font-medium text-danger">
 									<AlertTriangle size={12} className="shrink-0" />
 									<span>{t("app.visionBridgeFailed")}</span>
 									<span className="text-danger/60">·</span>
 									<span>{t("app.visionBridgeImageLabel", { index: block.index })}</span>
 								</div>
-								{block.reason && <p className="mt-1.5 text-control leading-[1.6] break-words text-danger/90">{block.reason}</p>}
+								{block.reason && <p className="mt-1 text-control leading-[1.6] break-words text-danger/90">{block.reason}</p>}
 							</div>
 						),
 					)}
@@ -933,20 +933,20 @@ export const UserBubble = memo(function UserBubble(props: {
 			{/* 实时消息：文本里没有标记块（转换结果只写会话文件），用事件文件匹配渲染卡片 */}
 			{visionBlocks.length === 0 && visionPolling && !visionMatch && (
 				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end">
-					<div className="flex items-center gap-1.5 rounded-lg border border-border bg-background/70 px-2.5 py-1.5 text-micro text-muted-foreground">
+					<div className="flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2 py-1 text-micro text-muted-foreground">
 						<Loader2 size={11} className="animate-pideck-spin" />
 						<span>{t("app.visionConverting")}</span>
 					</div>
 				</div>
 			)}
 			{visionBlocks.length === 0 && visionMatch && (
-				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1.5">
+				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1">
 					{visionMatch.items.map((item) =>
 						item.ok ? (
 							// 成功：徽章行（图标 + 视觉桥已查看 + 图片序号）+ 描述正文（与历史标记卡片同款）
-							<div key={item.index} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2.5" title={t("app.visionBridgeSeenDesc")}>
+							<div key={item.index} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2" title={t("app.visionBridgeSeenDesc")}>
 								<div className="flex items-center justify-between gap-2">
-									<div className="flex items-center gap-1.5 text-micro font-medium text-muted-foreground">
+									<div className="flex items-center gap-1 text-micro font-medium text-muted-foreground">
 										<Eye size={12} className="shrink-0 text-[var(--color-accent)]" />
 										<span>{t("app.visionBridgeSeen")}</span>
 										<span className="text-muted-foreground/60">·</span>
@@ -954,7 +954,7 @@ export const UserBubble = memo(function UserBubble(props: {
 									</div>
 									<button
 										type="button"
-										className="inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+										className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-1 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 										onClick={() => {
 											setVisionDetailOpen((open) => !open);
 											if (!visionDetailOpen) void loadVisionEvents();
@@ -964,19 +964,19 @@ export const UserBubble = memo(function UserBubble(props: {
 										{t("app.visionDetail")}
 									</button>
 								</div>
-								{item.description && <p className="mt-1.5 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{item.description}</p>}
+								{item.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{item.description}</p>}
 								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
 							</div>
 						) : (
 							// 失败：红色卡片，原因直出（与历史标记卡片同款）
-							<div key={item.index} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2.5" title={t("app.visionBridgeFailedDesc")}>
-								<div className="flex items-center gap-1.5 text-micro font-medium text-danger">
+							<div key={item.index} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2" title={t("app.visionBridgeFailedDesc")}>
+								<div className="flex items-center gap-1 text-micro font-medium text-danger">
 									<AlertTriangle size={12} className="shrink-0" />
 									<span>{t("app.visionBridgeFailed")}</span>
 									<span className="text-danger/60">·</span>
 									<span>{t("app.visionBridgeImageLabel", { index: item.index })}</span>
 								</div>
-								{item.error && <p className="mt-1.5 text-control leading-[1.6] break-words text-danger/90">{item.error}</p>}
+								{item.error && <p className="mt-1 text-control leading-[1.6] break-words text-danger/90">{item.error}</p>}
 							</div>
 						),
 					)}
@@ -1000,7 +1000,7 @@ export const UserBubble = memo(function UserBubble(props: {
 							{!messageExpanded && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
 							<button
 								type="button"
-								className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-micro text-text-tertiary transition-colors duration-fast hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+								className="inline-flex items-center gap-1 rounded px-1 py-1 text-micro text-text-tertiary transition-colors duration-fast hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 								onClick={() => setMessageExpanded((v) => !v)}
 								aria-expanded={messageExpanded}
 							>
@@ -1046,12 +1046,12 @@ export const UserBubble = memo(function UserBubble(props: {
 				<time>{formatTime(message.timestamp)}</time>
 			</div>
 			{props.pendingKind ? (
-				<div className="user-turn-actions flex min-h-6 items-center gap-1.5 text-xs text-text-secondary" role="status">
+				<div className="user-turn-actions flex min-h-6 items-center gap-1 text-xs text-text-secondary" role="status">
 					<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
 					<span>{props.pendingKind === "resend" ? t("web.msgResending") : props.pendingKind === "delete" ? t("web.msgDeleting") : props.pendingKind === "fork" ? t("message.historyOverlay.forking") : t("web.msgSaving")}</span>
 				</div>
 			) : (
-				<div className="user-turn-actions flex min-h-6 items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover/user:opacity-100 focus-within:opacity-100">
+				<div className="user-turn-actions flex min-h-6 items-center gap-1 opacity-0 transition-opacity duration-fast group-hover/user:opacity-100 focus-within:opacity-100">
 					<CopyMenu resolveText={resolvePlain} resolveMarkdown={resolveMarkdown} targetRef={rowRef} />
 					<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
 						<Share size={14} />

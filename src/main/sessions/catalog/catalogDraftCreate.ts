@@ -132,6 +132,7 @@ export async function createCatalogDraft(host: DraftCreateHost, input: CreateDra
 			permissionPreset: input.permissionPreset,
 			agentPreset: input.agentPreset,
 			acpToolId: input.acpToolId,
+			acpProvenance: input.backend === "acp" ? "pideck" : undefined,
 			dshSessionId: input.dshSessionId,
 			createdAt: now,
 			// 外部会话导入带 mtime（真实活跃时间）；pi 草稿没有该字段，仍用当前时刻

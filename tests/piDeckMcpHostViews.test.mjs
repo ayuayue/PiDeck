@@ -145,6 +145,7 @@ test("agents 投影只输出元信息允许清单：systemPrompt 与路径不泄
 		builtin: false,
 		model: { provider: "p", modelId: "m" },
 		backend: "pi",
+		thinkingLevel: "high",
 		createdAt: 1,
 		updatedAt: 2,
 		usageCount: 3,
@@ -153,11 +154,12 @@ test("agents 投影只输出元信息允许清单：systemPrompt 与路径不泄
 	const view = buildPiDeckMcpAgentSummary(agent);
 	assert.equal("systemPrompt" in view, false, "角色设定不得进入投影");
 	assert.equal(JSON.stringify(view).includes(SECRET), false, `投影泄漏了标记：${JSON.stringify(view)}`);
-	assert.deepEqual(plain(view), { id: "a1", name: "翻译", description: "一句话说明", icon: "🌐", category: "translation", builtin: false, model: { provider: "p", modelId: "m" }, backend: "pi", usageCount: 3, lastUsedAt: 4, createdAt: 1, updatedAt: 2 });
+	assert.deepEqual(plain(view), { id: "a1", name: "翻译", description: "一句话说明", icon: "🌐", category: "translation", builtin: false, model: { provider: "p", modelId: "m" }, backend: "pi", thinkingLevel: "high", usageCount: 3, lastUsedAt: 4, createdAt: 1, updatedAt: 2 });
 	// 可选项缺省时给 null（客户端不必区分 undefined），但依旧没有角色设定。
-	const bare = buildPiDeckMcpAgentSummary({ ...agent, model: undefined, backend: undefined, lastUsedAt: undefined, builtin: undefined });
+	const bare = buildPiDeckMcpAgentSummary({ ...agent, model: undefined, backend: undefined, thinkingLevel: undefined, lastUsedAt: undefined, builtin: undefined });
 	assert.equal(bare.model, null);
 	assert.equal(bare.backend, null);
+	assert.equal(bare.thinkingLevel, null);
 	assert.equal(bare.lastUsedAt, null);
 	assert.equal(bare.builtin, false);
 });

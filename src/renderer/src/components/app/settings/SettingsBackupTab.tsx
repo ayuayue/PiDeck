@@ -190,13 +190,13 @@ export function BackupTab() {
 						{t("settings.backup.createButton")}
 					</Button>
 				</SettingRow>
-				<p className="px-0.5 pb-1 text-caption text-muted-foreground">{t("settings.backup.hint")}</p>
+				<p className="px-1 pb-1 text-caption text-muted-foreground">{t("settings.backup.hint")}</p>
 			</SettingsSection>
 
 			<SettingsSection id="settings-section-backup-list" title={t("settings.backup.listTitle")}>
 				<div className="flex items-center justify-between gap-2 pb-1">
 					{backups && backups.length > 0 ? (
-						<label className="flex cursor-pointer select-none items-center gap-2 px-0.5 text-caption text-muted-foreground">
+						<label className="flex cursor-pointer select-none items-center gap-2 px-1 text-caption text-muted-foreground">
 							<Checkbox checked={allSelected ? true : selected.size > 0 ? "indeterminate" : false} disabled={busy !== null} onCheckedChange={toggleSelectAll} />
 							<span>{allSelected ? t("common.deselectAll") : t("common.selectAll")}</span>
 						</label>
@@ -208,12 +208,12 @@ export function BackupTab() {
 					</Button>
 				</div>
 				{isLoading ? (
-					<p className="flex items-center gap-1.5 px-0.5 py-1 text-caption text-muted-foreground">
+					<p className="flex items-center gap-1 px-1 py-1 text-caption text-muted-foreground">
 						<Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" />
 						{t("common.loading")}
 					</p>
 				) : backups.length === 0 ? (
-					<p className="px-0.5 py-1 text-caption text-muted-foreground">{t("settings.backup.empty")}</p>
+					<p className="px-1 py-1 text-caption text-muted-foreground">{t("settings.backup.empty")}</p>
 				) : (
 					backups.map((backup) => (
 						<SettingRow

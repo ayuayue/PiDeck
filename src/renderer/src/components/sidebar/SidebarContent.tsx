@@ -375,7 +375,7 @@ export function SidebarContent(props: SidebarContentProps) {
             新建会话 → 打开初始引导页（居中输入框 + 项目下拉切换后可直接对话）；
             搜索 → 打开 MorphingSearch 命令面板。把搜索从整行输入框收敛成单个动作项，
             消除与下方胶囊分段的样式重复。底部细分割线与下方分组区分，避免与分段栏粘连。 */}
-				<div className={cn("flex shrink-0 flex-col gap-0.5 pt-1 pb-2", !props.simple && "border-b border-border/40")}>
+				<div className={cn("flex shrink-0 flex-col gap-1 pt-1 pb-2", !props.simple && "border-b border-border/40")}>
 					<button type="button" className={ACTION_ROW_CLASS} aria-label={t("app.newSession")} title={t("app.newSession")} onClick={() => props.onOpenNewSession?.()}>
 						<CirclePlus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span className="min-w-0 flex-1 truncate">{t("app.newSession")}</span>
@@ -397,7 +397,7 @@ export function SidebarContent(props: SidebarContentProps) {
 						<span className="min-w-0 flex-1 truncate">{t("common.more")}</span>
 					</button>
 					{moreActionsOpen ? (
-						<div id="sidebar-more-actions" className="flex flex-col gap-0.5">
+						<div id="sidebar-more-actions" className="flex flex-col gap-1">
 							<AutomationDockButton />
 							<AgentMarketDockButton />
 							<FavoritesDockButton />
@@ -449,16 +449,16 @@ export function SidebarContent(props: SidebarContentProps) {
 						}}
 						variant="pill"
 					>
-						<TabsList className="w-full rounded-full bg-muted/70 p-0.5 [&>div]:min-w-0 [&>div]:flex-1">
-							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-2 py-1.5 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
+						<TabsList className="w-full rounded-full bg-muted/70 p-1 [&>div]:min-w-0 [&>div]:flex-1">
+							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
 								<Activity className="size-3.5 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarActive")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-2 py-1.5 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
+							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
 								<MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarChats")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-2 py-1.5 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
+							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
 								<Folder className="size-3.5 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarProjects")}</span>
 							</TabsTrigger>
@@ -531,7 +531,7 @@ export function SidebarContent(props: SidebarContentProps) {
 										{hasPendingUpdate ? (
 											<div className="flex flex-col gap-1">
 												<span className="font-medium">{t("update.dotMenuTitle")}</span>
-												<ul className="flex flex-col gap-0.5">
+												<ul className="flex flex-col gap-1">
 													{updateItems.map((item) => (
 														<li key={item}>{item}</li>
 													))}

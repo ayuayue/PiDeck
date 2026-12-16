@@ -21,7 +21,7 @@
  *   PIDECK_PI_SDK_ENTRY  pi 包内 dist/index.js 的绝对路径（必需，缺失即 fatal）
  *
  * 协议（v1）
- *   宿主 → 助手: {cmd:"complete",id,provider,modelId,systemPrompt,userText,context?,purpose?}
+ *   宿主 → 助手: {cmd:"complete",id,provider,modelId,systemPrompt,userText,context?,purpose?,thinkingLevel?}
  *                {cmd:"cancel",id?}   （缺 id = 取消当前全部 run）
  *   助手 → 宿主: {type:"ready",protocolVersion,piVersion}
  *                {type:"started",id}
@@ -74,6 +74,9 @@ function extractText(message) {
 	return out;
 }
 
+/** pi-ai SimpleStreamOptions.reasoning 支持的推理档位（不含 "off"；"off" 不传即不启用推理）。 */
+const REASONING_LEVELS = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
+
 /**
  * 跑一次补全。delta 事件把 text_delta 累积后逐条转发；终止事件只发一条。
  * streamOptions.signal 驱动取消；reason=aborted 归为 errorKind "aborted"。
@@ -114,7 +117,8 @@ async function runComplete(runtime, command) {
 			],
 		};
 
-		const stream = runtime.streamSimple(model, context, { signal: controller.signal });
+		const reasoning = typeof command.thinkingLevel === "string" && REASONING_LEVELS.has(command.thinkingLevel) ? command.thinkingLevel : undefined;
+		const stream = runtime.streamSimple(model, context, { signal: controller.signal, ...(reasoning ? { reasoning } : {}) });
 		let accumulated = "";
 		let settled = false;
 

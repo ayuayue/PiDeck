@@ -48,10 +48,10 @@ function GuideLink({ href, label }: { href: string; label: string }) {
 /** 有序步骤条目；children 放命令块/链接等富内容。 */
 function GuideStep({ index, children }: { index: number; children: React.ReactNode }) {
 	return (
-		<li className="grid gap-1.5">
+		<li className="grid gap-1">
 			<div className="flex items-start gap-2">
-				<span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-bg-muted text-micro font-bold text-text-secondary">{index}</span>
-				<div className="grid min-w-0 flex-1 gap-1.5">{children}</div>
+				<span className="mt-1 flex size-5 shrink-0 items-center justify-center rounded-full bg-bg-muted text-micro font-bold text-text-secondary">{index}</span>
+				<div className="grid min-w-0 flex-1 gap-1">{children}</div>
 			</div>
 		</li>
 	);
@@ -96,7 +96,7 @@ export const WebRemoteAccessGuideDialog = memo(function WebRemoteAccessGuideDial
 								<span className="text-caption text-text-primary">{t("settings.remote.guide.cf.step4")}</span>
 							</GuideStep>
 						</ol>
-						<div className="rounded-md border border-warning/40 bg-warning/10 p-2.5 text-caption text-text-secondary">{t("settings.remote.guide.cf.notice")}</div>
+						<div className="rounded-md border border-warning/40 bg-warning/10 p-2 text-caption text-text-secondary">{t("settings.remote.guide.cf.notice")}</div>
 					</TabsContent>
 
 					{/* ── Tailscale 指南 ── */}
@@ -122,7 +122,7 @@ export const WebRemoteAccessGuideDialog = memo(function WebRemoteAccessGuideDial
 								</p>
 							</GuideStep>
 						</ol>
-						<div className="rounded-md border border-border-subtle/70 bg-bg-muted/30 p-2.5 text-caption text-text-secondary">{t("settings.remote.guide.ts.notice")}</div>
+						<div className="rounded-md border border-border-subtle/70 bg-bg-muted/30 p-2 text-caption text-text-secondary">{t("settings.remote.guide.ts.notice")}</div>
 					</TabsContent>
 
 					{/* ── EasyTier 指南 ── */}
@@ -148,7 +148,7 @@ export const WebRemoteAccessGuideDialog = memo(function WebRemoteAccessGuideDial
 								<span className="text-caption text-text-primary">{t("settings.remote.guide.et.step4")}</span>
 							</GuideStep>
 						</ol>
-						<div className="rounded-md border border-warning/40 bg-warning/10 p-2.5 text-caption text-text-secondary">{t("settings.remote.guide.et.notice")}</div>
+						<div className="rounded-md border border-warning/40 bg-warning/10 p-2 text-caption text-text-secondary">{t("settings.remote.guide.et.notice")}</div>
 					</TabsContent>
 				</Tabs>
 			</DialogContent>
