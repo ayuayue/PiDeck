@@ -25,7 +25,7 @@ $env:RELAY_ORIGIN = "https://pideck-relay.caoayu.eu.org"
 node scripts/smoke.mjs
 ```
 
-本地测试是真实 `wrangler dev --local` / workerd，不是单纯 Node mock。最终 18 tests / 18 pass / 0 fail / exit 0。公网合成最终 11 检查 / exit 0，详情 `../PiDeck-Public-Relay-Evidence/online-result.json`。
+本地测试是真实 `wrangler dev --local` / workerd，不是单纯 Node mock。已完成的回归为 18 tests / 18 pass / 0 fail / exit 0；公网合成检查为 11 项通过。逐次运行证据不入库。
 
 ## 协议
 
@@ -47,7 +47,7 @@ node scripts/smoke.mjs
 npx wrangler deploy --config wrangler.jsonc
 ```
 
-配置有意不放域名routes。绑定新域前用 `../PiDeck-Public-Relay-Evidence/cloudflare-ops.mjs preflight` 检查，再用 `bind` 显式禁止覆盖旧origin/DNS。不要用非交互域名deploy自动覆盖资源。回滚只能针对新Worker，例如 `npx wrangler rollback <新服务的历史versionId> --name pideck-mobile-relay`；不得回滚/删除旧Worker。首次部署基线版本有已知握手问题，不应作为推荐回退版本。
+配置有意不放域名routes。绑定新域前用 `node scripts/cloudflare-ops.mjs preflight` 检查，再用 `node scripts/cloudflare-ops.mjs bind` 显式禁止覆盖旧origin/DNS。部署保护脚本位于 `scripts/cloudflare-ops.mjs`。不要用非交互域名deploy自动覆盖资源。回滚只能针对新Worker，例如 `npx wrangler rollback <新服务的历史versionId> --name pideck-mobile-relay`；不得回滚/删除旧Worker。首次部署基线版本有已知握手问题，不应作为推荐回退版本。
 
 ## 生产开放前限制
 

@@ -49,7 +49,7 @@ Android 1.0.8(9) Debug 已完成三轮模拟器双网重连。iOS 已完成模�
 
 ## iOS 实际 Xcode 编译与旧中继检索（2026-12-15）
 
-- 获用户授权后仅推送独立分支 `mobile/ios-ci-20261215-0920`，提交 `4aba8fdf34ef3a18f227c99d96c6f7e5e012941b`。macos-15 / Xcode16.4 无签名 Simulator 构建实际 **BUILD SUCCEEDED**，GitHub run **49437347811 success**，App Swift 为 x86_64。不是仅版本对齐或静态审查，不是真机安装验收。源码依赖闭包49文件、完整日志及校验值见工作区 `PiDeck-Mobile-Evidence-1.0.8/ios-ci/`。随后 [Run 49447091410](https://github.com/ayuayue/PiDeck/actions/runs/49447091410)（`93b9e57c005e7d0d3d195b182fbbb0d330e536c0`）成功：iPhoneOS 18.5 SDK 的 arm64 App 无签名编译通过；同一轮将 x86_64 模拟器 App 安装到 iPhone SE 第三代（iOS 18.5）模拟器并启动。两次采样均为 PID 14547，`ios-ci/simulator-launch.png`（750×1334）显示配对引导、Scan QR 和 App updates。尚未在 iPhone 真机安装、扫码、读写 Keychain 或完成配对聊天。
+- 获用户授权后仅推送独立分支 `mobile/ios-ci-20261215-0920`，提交 `4aba8fdf34ef3a18f227c99d96c6f7e5e012941b`。macos-15 / Xcode16.4 无签名 Simulator 构建实际 **BUILD SUCCEEDED**，GitHub run **49437347811 success**，App Swift 为 x86_64。不是仅版本对齐或静态审查，不是真机安装验收。当时的源码依赖闭包49文件、完整日志及校验值属于逐次验收产物，不随源码分发。随后 [Run 49447091410](https://github.com/ayuayue/PiDeck/actions/runs/49447091410)（`93b9e57c005e7d0d3d195b182fbbb0d330e536c0`）成功：iPhoneOS 18.5 SDK 的 arm64 App 无签名编译通过；同一轮将 x86_64 模拟器 App 安装到 iPhone SE 第三代（iOS 18.5）模拟器并启动。两次采样均为 PID 14547，`ios-ci/simulator-launch.png`（750×1334）显示配对引导、Scan QR 和 App updates。尚未在 iPhone 真机安装、扫码、读写 Keychain 或完成配对聊天。
 - 独立分支提交未改变原工作树产品文件、HEAD、分支或暂存区；本验收文档由主线程增量更新。未合并main、创建PR、发行、修改Secrets或上传App/IPA。独立分支曾按hook提示跳过WebTimeline文件大小门禁（净增16行）；编译绿灯不抹去此技术债。
 - 已找到旧 NSGo/Pinica 固定Worker入口 `wss://relay.caoayu.top/v1/tunnel` 及本机旧配置/2026-11-19历史提交。普通HTTPS GET实际426、根404；旧Worker只做WebSocket字节中继，与新版HTTP Named Tunnel不兼容。未操作旧路由/凭据；建议另建Public Hostname指向新版18444，步骤见工作区 `固定CF中继操作说明.md` 与 `旧版中继检索结果.md`。用户表示暂不在电脑旁，固定新域配置及真实链路验收仍待后续，不能把找到旧地址当作新版已连通。
 
@@ -57,7 +57,7 @@ Android 1.0.8(9) Debug 已完成三轮模拟器双网重连。iOS 已完成模�
 
 - 当前 1.0.8(9) 源码派生的临时测试包 **1.0.9(10) → 1.0.10(11)**，真实 Android 36 WebView、原生 AppUpdater 和系统安装器验收 **43/43 PASS，exit 0**。这不是 1.0.8 正式在线升级，也没有发布临时版本。
 - 覆盖：首次未知来源安装权限拒绝且无 APK 字节下载；真实设置页授权、返回面板刷新、Retry 下载；明文 HTTP、坏参数、截断、损坏、异签名、旧版、版本码不符拒绝；合法 HTTPS 下载和字节进度、安装取消不改版本、用户确认后升级与重启显示。
-- 工作区可见 `PiDeck-Mobile-Evidence-1.0.8/updater-current/REPORT.md`、`report.json`、13 张截图和服务器字节记录。结构化最终结果生成于 `2026-12-15T01:00:24.125Z`。本次直接探测 GitHub fetch failed，不能把恢复生产 URL 常量的检查当作线上清单可达；此前代理探测为 404，生产发布仍未完成。
+- 当时验收生成了 `REPORT.md`、`report.json`、13 张截图和服务器字节记录；这些逐次验收产物不随源码分发。结构化最终结果生成于 `2026-12-15T01:00:24.125Z`。本次直接探测 GitHub fetch failed，不能把恢复生产 URL 常量的检查当作线上清单可达；此前代理探测为 404，生产发布仍未完成。
 - 验收脚本不再写死旧版本，版本与 delivery 自动匹配，新增 `updater-acceptance-lib.mjs` 和 `tests/mobileUpdaterAcceptanceConfig.test.mjs`；工具回归 **8/8 PASS**。这 8 项晚于此前 18,890 项全仓结果，未重跑全仓，不把新总数拼接为一次全仓通过。
 - 工程版本、dist/Android public assets 和既有 Debug 构建 APK 已按快照恢复；交付、隐藏 delivery 和原构建产物均为 SHA-256 `7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724`。专用 AVD 5590 与隧道已回收，临时 APK 与坏包已删除。产品功能代码本轮未改。
 - 下载重定向目前逐跳强制 HTTPS/无内嵌凭据/跳数有界，但原生 APK 下载没有再次应用前端主机白名单；不能声称原生下载每跳都在白名单内。安装前仍强制大小、SHA-256、包名、递增版本码、同签名。边界见 `updater-current/SECURITY-BOUNDARY.md`。
@@ -65,7 +65,7 @@ Android 1.0.8(9) Debug 已完成三轮模拟器双网重连。iOS 已完成模�
 ## 发行构建补验（2026-12-15 07:49 UTC+8）
 
 - 在未配置正式签名的条件下执行 `assembleRelease --offline`，exit 0，`BUILD SUCCESSFUL in 1m 14s`。R8 压缩、Release Java 编译、lintVital 和 APK 打包通过。R8 mapping 保留 `AppUpdaterPlugin` / `RelayHttpPlugin` 类名及 `getInfo`、`downloadAndInstall`、`openStore`、`request`、`cancel` 桥入口。
-- 这只是 **Release 无签名构建**，不是发行或真机验证：apksigner 明确 `DOES NOT VERIFY`、缺签名。未安装/上传；原 Debug 交付包未变。报告和可交付日志位于工作区 `PiDeck-Mobile-Evidence-1.0.8/RELEASE-READINESS.md` 与 `android-release-compile.log`。
+- 这只是 **Release 无签名构建**，不是发行或真机验证：apksigner 明确 `DOES NOT VERIFY`、缺签名。未安装/上传；原 Debug 交付包未变。当时生成的报告和可交付日志属于逐次验收产物，不随源码分发。
 - 同次只读复核：GitHub `MOBILE_` secrets 名称数为 0；两条生产更新清单均 HTTP 404；远程 iOS CI 路径 contents API 404，工作流未上传；本机 adb 无设备、无 xcodebuild。固定中继的当前进程预置未设置，常规 AppData 候选路径未发现配置，此范围不覆盖自定义 userData。
 
 ## 1.0.7 断线恢复专项（历史对照，2026-12-15）
