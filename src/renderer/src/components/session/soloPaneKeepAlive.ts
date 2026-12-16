@@ -1,5 +1,5 @@
-/** 单栏同时挂着的会话上限：当前 + 上一个。再多就回到「第一次打开要装时间线」。 */
-export const SOLO_PANE_KEEP_ALIVE = 2;
+/** 单栏同时挂着的会话上限。打开的 Tab 都留下，超过这个数才丢掉最旧的。 */
+export const SOLO_PANE_KEEP_ALIVE = 6;
 
 /**
  * 单栏要继续挂着哪些会话。

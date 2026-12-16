@@ -158,6 +158,7 @@ import { useDshRuntimeInstallProgressSync } from "./hooks/useDshRuntimeInstallPr
 import { useWorktreeActions } from "./hooks/useWorktreeActions";
 import { ChatSessionPane } from "./components/session/ChatSessionPane";
 import { SoloSessionPane } from "./components/session/SoloSessionPane";
+import { shouldAnimateSessionPaneSwitch } from "./components/session/sessionPaneSwitchMotion";
 import { SessionSplitStage } from "./components/session/SessionSplitStage";
 import { splitLayoutSessionIds } from "./utils/sessionSplitEdge";
 import { flattenFiles } from "./components/app/AppUtils";
@@ -1665,33 +1666,34 @@ export function App() {
 	// M7：后台 Ask 巡检全应用单点挂载（原寄生在每栏 runtime 控制器，全局订阅拖垮分屏）
 	useBackgroundAskPatrol({ onFocusSession: jumpToAskSession });
 
-	// 切会话过渡：会话区整体做一次 160ms 淡入+微位移（Web Animations API，
-	// 不卸载树/不动布局，避免整树重建的卡顿与瞬间替换的生硬）；
-	// 首次挂载不播，prefers-reduced-motion 下跳过。
+	// 只在进出分屏时淡入。单栏切 Tab 的内容已经留着，从 opacity 0 淡入会把准备好的时间线闪没。
 	const chatPaneContentRef = useRef<HTMLDivElement>(null);
 	const prevSessionIdRef = useRef(currentSessionId);
 	useEffect(() => {
 		const el = chatPaneContentRef.current;
-		if (!el || prevSessionIdRef.current === currentSessionId) return;
 		const prev = prevSessionIdRef.current;
+		if (!el || prev === currentSessionId) return;
 		prevSessionIdRef.current = currentSessionId;
-		// 简洁模式直接切内容：整区位移会越过面板边界，制造额外滚动条。
-		if (settings.navigationMode === "simple") return;
-		// 分屏内面板间聚焦切换：各栏都已渲染、内容未变，只有聚焦边框亮起；
-		// 整区重播淡入微位移会造成「抖/闪」，静默跳过（边框高亮由
-		// .session-split-pane-focused 类切换承担，无动画）。
 		const layout = workspaceChrome.splitLayout;
 		const splitIds = layout ? splitLayoutSessionIds(layout) : [];
-		const prevInSplit = Boolean(layout && prev && splitIds.includes(prev));
-		const nextInSplit = Boolean(layout && currentSessionId && splitIds.includes(currentSessionId));
-		if (prevInSplit && nextInSplit) return;
-		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const inSplit = (id: string | undefined) => Boolean(layout && id && splitIds.includes(id));
+		if (
+			!shouldAnimateSessionPaneSwitch({
+				previousSessionId: prev,
+				nextSessionId: currentSessionId,
+				previousInSplit: inSplit(prev),
+				nextInSplit: inSplit(currentSessionId),
+				navigationMode: settings.navigationMode,
+				reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+			})
+		)
+			return;
 		const anim = el.animate(
 			[
 				{ opacity: 0, transform: "translateY(4px)" },
 				{ opacity: 1, transform: "none" },
 			],
-			// 切会话属面板级（tailwind.css 三档文档明确列了「切会话/抽屉」→ slow 320ms）；
+			// 进出分屏属面板级（tailwind.css 三档文档的 slow 320ms）；
 			// 曲线走 --ease-out-quint 的 JS 孪生（lib/motionTokens，与 CSS 侧同值互钉）
 			{ duration: DURATION_SLOW_MS, easing: EASE_OUT_QUINT_CSS },
 		);

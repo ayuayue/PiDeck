@@ -3,7 +3,7 @@ import { ChatSessionPane } from "./ChatSessionPane";
 import { retainMountedSessionIds } from "./soloPaneKeepAlive";
 
 /**
- * 单栏会话切换：留下当前和上一个栏，切回去只做显隐。
+ * 单栏会话切换：打开的 Tab 都留下，切换只做显隐。
  * 每次拆掉时间线再重建会卡住主线程，过渡动画盖不住。分屏不走这里，那边本来就按会话挂着。
  */
 export function SoloSessionPane(props: { activeSessionId: string; retainIds: readonly string[]; onFocusPane: (sessionId: string) => void }) {
