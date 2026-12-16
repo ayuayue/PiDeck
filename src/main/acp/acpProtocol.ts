@@ -248,7 +248,7 @@ export type AcpToolCallUpdate = Omit<ToolCallUpdate, "content"> & {
 };
 
 export type AcpSessionUpdate =
-	| { sessionUpdate: "user_message_chunk"; content: AcpContentBlock }
+	| { sessionUpdate: "user_message_chunk"; content: AcpContentBlock; messageId?: string | null }
 	| { sessionUpdate: "agent_message_chunk"; content: AcpContentBlock }
 	| { sessionUpdate: "agent_thought_chunk"; content: AcpTextBlock | { type: "reasoning"; text: string } }
 	| AcpToolCallUpdate
