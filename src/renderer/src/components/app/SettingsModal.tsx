@@ -705,7 +705,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 			{/* 竖排用标题标注分组；≤820px 横排时只保留窄分隔线，避免标题占用一整屏。 */}
 			{tab.dividerBefore ? <div aria-hidden="true" className="my-1.5 h-px w-auto shrink-0 bg-border-subtle max-[820px]:mx-1 max-[820px]:my-0 max-[820px]:h-auto max-[820px]:w-px" /> : null}
 			{tab.groupLabel ? <span className="px-2 pt-1 text-micro font-semibold text-muted-foreground max-[820px]:hidden">{tab.groupLabel}</span> : null}
-			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1.5 px-2.5 text-control font-medium">
+			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
 				<span className="settings-tab-icon">{tab.icon}</span>
 				<strong>{tab.label}</strong>
 				{/* 右侧状态点：更新亮点（仅 dev tab，app/pi/模型目录任一有更新）+ 未保存黄点。
@@ -804,7 +804,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 			>
 				{/* 顶层分区 tab：直接用 shadcn Tabs 默认观感（bg-muted p-1 圆角条），与全局组件统一；
 				    不再套自定义 tab 条样式，只做外边距/自定宽定位。 */}
-				<TabsList className="mx-3 mt-2.5 w-auto justify-start gap-0.5 self-start" aria-label={t("settings.title")}>
+				<TabsList className="mx-3 mt-2 w-auto justify-start gap-1 self-start" aria-label={t("settings.title")}>
 					<TabsTrigger value="settings" className="h-8 gap-1.5 px-3 text-control">
 						<MonitorCog className="size-4" aria-hidden="true" />
 						{t("settings.panes.system")}
@@ -857,7 +857,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 							    结果行在窄列里必然换行截断）；边框统一交给这层容器，.settings-tabs 自己的边框用 border-0 收掉。 */}
 						<div className="flex min-h-0 w-[196px] shrink-0 flex-col border-r border-border-subtle max-[820px]:w-full max-[820px]:border-r-0 max-[820px]:border-b">
 							{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-							<TabsList className="settings-tabs flex min-h-0 flex-1 flex-col items-stretch gap-2.5 overflow-auto border-0 rounded-none bg-transparent p-2.5" aria-label={t("settings.title")}>
+							<TabsList className="settings-tabs flex min-h-0 flex-1 flex-col items-stretch overflow-auto border-0 rounded-none bg-transparent" aria-label={t("settings.title")}>
 								{settingsSidebarTabs}
 							</TabsList>
 						</div>

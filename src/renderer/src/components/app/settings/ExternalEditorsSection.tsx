@@ -60,7 +60,7 @@ export function ExternalEditorsSection(props: { editors: ExternalEditorSettings;
 			{SUPPORTED_EXTERNAL_EDITORS.map((editor) => {
 				const setting = props.editors[editor.id];
 				return (
-					<div key={editor.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border-subtle/60 px-0.5 py-1.5 first:border-t-0">
+					<div key={editor.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border-subtle/60 px-1 py-1 first:border-t-0">
 						<div className="min-w-0">
 							<span className="block truncate text-control font-medium text-foreground">{editor.name}</span>
 							<small className="block truncate text-caption text-muted-foreground">{setting.command ? t("editors.detectedFrom", { source: setting.detectedFrom ?? "manual" }) : t("editors.notConfigured")}</small>
@@ -82,7 +82,7 @@ export function ExternalEditorsSection(props: { editors: ExternalEditorSettings;
 				);
 			})}
 			{error && (
-				<div className="px-0.5 pt-2">
+				<div className="px-1 pt-2">
 					<small className="text-caption text-danger">{error}</small>
 				</div>
 			)}

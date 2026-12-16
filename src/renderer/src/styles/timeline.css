@@ -1766,7 +1766,7 @@
   max-height: clamp(96px, 22vh, 220px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 2px;
+  padding-right: var(--space-1);
 }
 
 /* 单个 widget 卡片，类似工具卡片样式 */
@@ -1860,10 +1860,10 @@
   /* 扩展内容按“可见行数”限高：Todo 项一多时只展示前 N 行，剩余内容在卡片内部滚动，避免遮挡输入区。 */
   --extension-widget-visible-lines: 8;
   --extension-widget-line-height: 20px;
-  padding: 0 8px 6px 8px;
+  padding: 0 var(--space-2) var(--space-1);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   min-height: 0;
   max-height: calc(
     var(--extension-widget-visible-lines) *

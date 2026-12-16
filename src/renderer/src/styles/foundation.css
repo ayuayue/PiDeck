@@ -1327,25 +1327,25 @@ select:focus-visible {
 /* min-height:0 是 body 能在限高弹框内滚动的首要：flex 子项默认 min-height:auto
    会阻止收缩（同 2027-01 待办条事故机理），父级 max-h 一旦生效这里必须显式归零 */
 .environment-body {
-  padding: 16px 24px 4px;
+  padding: var(--space-4) var(--space-6) 0;
   overflow-y: auto;
   min-height: 0;
   flex: 1;
   scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-4);
 }
 
 /* ── 统一卡片容器：所有环境检测区块使用一致的外观 ── */
 .env-card {
-  padding: 14px 16px;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-muted);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .env-card > strong {
   color: var(--color-text-primary);
@@ -1354,8 +1354,8 @@ select:focus-visible {
 .env-loading-card {
   flex-direction: row;
   align-items: center;
-  gap: 10px;
-  padding: 18px 16px;
+  gap: var(--space-2);
+  padding: var(--space-4);
   color: var(--color-text-secondary);
 }
 
@@ -1363,7 +1363,7 @@ select:focus-visible {
 .env-success-card {
   flex-direction: row;
   align-items: flex-start;
-  gap: 14px;
+  gap: var(--space-2);
   border-color: color-mix(
     in srgb,
     var(--color-accent) 24%,
@@ -1387,7 +1387,7 @@ select:focus-visible {
 .env-success-info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .env-success-info strong {
@@ -1408,15 +1408,15 @@ select:focus-visible {
 .environment-footer {
   display: flex;
   justify-content: flex-start;
-  gap: 8px;
-  padding: 10px 24px 16px;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-6) var(--space-4);
 }
 .environment-footer button {
   border: 1px solid var(--color-accent);
   border-radius: var(--radius-sm);
   background: var(--color-accent);
   color: var(--color-text-inverse);
-  padding: 10px 16px;
+  padding: var(--space-2) var(--space-4);
   font-size: var(--font-size-control);
   cursor: pointer;
 }

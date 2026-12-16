@@ -301,7 +301,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 							{/* 已选但不在当前列表的模型（可能已删/改名）：独立小节防止坏值残留不可见 */}
 							{extraModelKeys.length > 0 && (
 								<div className="flex flex-col gap-1">
-									<span className="px-0.5 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsExtras")}</span>
+									<span className="px-1 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsExtras")}</span>
 									<div className="flex flex-col gap-1 rounded-md border border-warning/25 bg-warning/5 p-2">{extraModelKeys.map(renderExtraRow)}</div>
 								</div>
 							)}
@@ -311,7 +311,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 								2) 只建了供应商名——提醒去 Pi 管理 → 模型 补模型（代理策略按 provider/modelId 匹配）。 */}
 							{unlistedProviders.withModels.length > 0 && !proxyListLoading && (
 								<div className="flex flex-col gap-1">
-									<span className="px-0.5 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsUnlistedProviders")}</span>
+									<span className="px-1 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsUnlistedProviders")}</span>
 									<div className="flex flex-col gap-1 rounded-md border border-warning/25 bg-warning/5 p-2">
 										{unlistedProviders.withModels.map((providerName) => (
 											<div key={providerName} className="flex min-w-0 items-baseline gap-2 px-2 py-0.5">
@@ -326,7 +326,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 							)}
 							{unlistedProviders.withoutModels.length > 0 && !proxyListLoading && (
 								<div className="flex flex-col gap-1">
-									<span className="px-0.5 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsNoModelProviders")}</span>
+									<span className="px-1 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsNoModelProviders")}</span>
 									<div className="flex flex-col gap-1 rounded-md border border-border/60 bg-muted/20 p-2">
 										{unlistedProviders.withoutModels.map((providerName) => (
 											<div key={providerName} className="flex min-w-0 items-baseline gap-2 px-2 py-0.5">

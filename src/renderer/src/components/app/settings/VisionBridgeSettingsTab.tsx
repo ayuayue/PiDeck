@@ -261,7 +261,7 @@ export function VisionBridgeSettingsTab(props: {
 
 			{/* 运行记录诊断区：发一张图 → 回来刷新，即可确认视觉桥是否真的生效 */}
 			<SettingsSection id="settings-section-vision-logs" title={t("settings.vision.logSection")} description={t("settings.vision.logSectionDesc")}>
-				<div className="flex items-center gap-2 px-0.5 pb-2">
+				<div className="flex items-center gap-2 px-1 pb-2">
 					<Button variant="outline" size="sm" onClick={loadLog}>
 						<RefreshCw size={12} aria-hidden />
 						{t("settings.vision.logRefresh")}
@@ -290,11 +290,11 @@ export function VisionBridgeSettingsTab(props: {
 
 			{/* 保存失败提示：成功走全局 toast（showNotice），失败就近展示便于与头部保存按钮对照 */}
 			{notice && (
-				<div className="flex items-center gap-3 px-0.5 pt-4">
+				<div className="flex items-center gap-3 px-1 pt-4">
 					<small style={{ color: "var(--color-danger)" }}>{notice}</small>
 				</div>
 			)}
-			{saving && <div className="px-0.5 pt-2 text-caption text-muted-foreground">{t("common.saving")}</div>}
+			{saving && <div className="px-1 pt-2 text-caption text-muted-foreground">{t("common.saving")}</div>}
 
 			{/* 模型选择弹层：与会话模型选择器同一组件，行为一致 */}
 			{pickerOpen && (

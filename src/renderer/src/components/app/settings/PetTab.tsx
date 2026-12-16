@@ -188,7 +188,7 @@ export const PetTab = memo(function PetTab(props: PetTabProps) {
 						</SelectContent>
 					</Select>
 				</SettingRow>
-				<div className="flex justify-end gap-2 px-0.5 py-1.5">
+				<div className="flex justify-end gap-2 px-1 py-1">
 					<Button size="sm" variant="destructive" onClick={() => void window.piDesktop.pet.testNotify("error")}>
 						{t("settings.pet.testError")}
 					</Button>

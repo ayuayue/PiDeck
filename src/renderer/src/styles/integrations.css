@@ -699,9 +699,9 @@
 .extensions-recommended-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-2);
   /* 行高/内边距贴近设置页列表密度，避免扩展页显得更“胖” */
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   border-bottom: 1px solid var(--color-border-subtle);
   transition: background 0.1s;
 }
@@ -720,7 +720,7 @@
 .extensions-recommended-name {
   font-size: var(--font-size-control);
   color: var(--color-text-primary);
-  margin-bottom: 2px;
+  margin-bottom: var(--space-1);
 }
 
 .extensions-recommended-desc {
@@ -732,7 +732,7 @@
 
 .extensions-recommended-action {
   flex-shrink: 0;
-  padding-top: 2px;
+  padding-top: 0;
 }
 
 /* 已安装扩展标题：默认跟随 text-sm 语义；保留类名兼容组件 Tailwind 覆盖 */

@@ -43,7 +43,7 @@ export function SecretValueInput(props: { value: string; onChange: (value: strin
 				</Button>
 			</div>
 			{/* 明文已经摊开时摘要就是噪音，只在掩码态占一行 */}
-			{props.hintText && !revealed ? <small className="px-0.5 text-caption text-muted-foreground">{props.hintText}</small> : null}
+			{props.hintText && !revealed ? <small className="px-1 text-caption text-muted-foreground">{props.hintText}</small> : null}
 		</div>
 	);
 }

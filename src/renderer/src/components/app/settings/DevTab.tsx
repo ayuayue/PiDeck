@@ -432,7 +432,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					onInstallUpdate={props.onInstallUpdate}
 				/>
 				{updateStatus?.deliveryMode === "manual" ? (
-					<p className="px-0.5 text-caption text-muted-foreground">
+					<p className="px-1 text-caption text-muted-foreground">
 						{t(updateStatus.deliveryReason === "mac-unsigned" ? "settings.macManualUpdateDesc" : updateStatus.deliveryReason === "linux-arm64" ? "settings.linuxArm64ManualUpdateDesc" : props.appInfo.platform === "linux" ? "settings.linuxPackageManualUpdateDesc" : "settings.manualUpdateDesc")}
 					</p>
 				) : (
@@ -454,7 +454,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 							{t("settings.dataEnvSwitchButton")}
 						</Button>
 					</SettingRow>
-					{dataEnvSwitchFailed && <p className="px-0.5 text-caption text-destructive">{t("dataMode.modeChangeFailed")}</p>}
+					{dataEnvSwitchFailed && <p className="px-1 text-caption text-destructive">{t("dataMode.modeChangeFailed")}</p>}
 					{dataEnvConfirmOpen && <ConfirmDialog title={t("settings.dataEnvSwitchButton")} message={t("settings.dataEnvSwitchConfirmDesc")} onConfirm={handleSwitchDataMode} onCancel={() => setDataEnvConfirmOpen(false)} />}
 				</SettingsSection>
 			)}
@@ -519,9 +519,9 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					onChange={(checked) => updateDraft({ electronChromiumSandbox: checked })}
 				/>
 				{/* id 用于深链：扩展被禁用启动的提示可直达本组启动参数（见 useSettingsFocus） */}
-				<div id="settings-section-dev-pi-rpc" className="px-0.5 pb-1 pt-3">
+				<div id="settings-section-dev-pi-rpc" className="px-1 pb-1 pt-3">
 					<span className="text-caption font-semibold tracking-[0.06em] text-muted-foreground">{t("settings.piRpcStartup")}</span>
-					<p className="mt-0.5 text-caption text-muted-foreground">{t("settings.piRpcStartupDesc")}</p>
+					<p className="mt-1 text-caption text-muted-foreground">{t("settings.piRpcStartupDesc")}</p>
 				</div>
 				<SettingSwitchRow anchor="dev-pi-rpc-offline" title={t("settings.piRpcOffline")} description={t("settings.piRpcOfflineDesc")} checked={draft.piRpcOffline} onChange={(checked) => updateDraft({ piRpcOffline: checked })} />
 				<SettingSwitchRow anchor="dev-pi-rpc-no-extensions" title={t("settings.piRpcNoExtensions")} description={t("settings.piRpcNoExtensionsDesc")} checked={draft.piRpcNoExtensions} onChange={(checked) => updateDraft({ piRpcNoExtensions: checked })} />

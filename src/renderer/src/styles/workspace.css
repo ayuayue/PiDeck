@@ -133,11 +133,11 @@
 
 .prompt-store-tab {
   display: grid;
-  gap: 14px;
+  gap: var(--space-4);
 }
 .prompt-store-results {
   display: grid;
-  gap: 8px;
+  gap: var(--space-3);
 }
 .prompt-store-result-count {
   color: var(--color-text-tertiary);
@@ -146,8 +146,8 @@
 .prompt-store-card {
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  padding: 12px 14px;
+  gap: var(--space-2);
+  padding: var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-muted);
@@ -190,7 +190,7 @@
 .prompt-store-card-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   flex-shrink: 0;
 }
 
@@ -202,10 +202,10 @@
 
 .prompt-store-preview {
   display: grid;
-  gap: 14px;
+  gap: var(--space-4);
 }
 .prompt-store-preview-header h3 {
-  margin: 0 0 6px;
+  margin: 0 0 var(--space-2);
   font-size: var(--font-size-body-lg);
   color: var(--color-text-primary);
 }
@@ -265,7 +265,7 @@
 }
 .prompt-store-preview-content pre {
   margin: 0;
-  padding: 14px;
+  padding: var(--space-3);
   white-space: pre-wrap;
   word-break: break-word;
   font-family: var(--font-family-mono);
@@ -277,18 +277,18 @@
 /* ── Yao Open Prompts（中文精选） ── */
 .store-sub-tab {
   display: grid;
-  gap: 14px;
+  gap: var(--space-4);
 }
 .yao-category-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-2);
 }
 .yao-category-chip {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-pill);
   background: var(--color-bg-muted);
