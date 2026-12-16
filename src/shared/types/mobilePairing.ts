@@ -1,4 +1,14 @@
 export type MobileDevice = { deviceId: string; deviceName: string; createdAt: number };
+
+const DEVICE_NAME_UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** 配对名称：去空白、1–100 字、拒绝控制字符。电脑改名与手机首次上报用同一条规则。 */
+export function readMobileDeviceName(value: unknown): string | null {
+	if (typeof value !== "string") return null;
+	const name = value.trim();
+	if (!name || name.length > 100 || DEVICE_NAME_UNSAFE.test(name)) return null;
+	return name;
+}
 export type MobileInvite = { baseURL: string; code: string; uri: string; expiresAt: number };
 export type MobileChannel = "cloudflare" | "cloudflareRelay" | "tailscale";
 
@@ -29,7 +39,7 @@ export type MobileRelaySaveInput = {
 	external?: unknown;
 };
 
-export type MobileAction = { action: "enable"; channel?: MobileChannel; retryLocalProxy?: boolean } | { action: "relay-save"; relay: MobileRelaySaveInput } | { action: "status" | "disable" | "invite" | "cancel" } | { action: "revoke"; deviceId: string };
+export type MobileAction = { action: "enable"; channel?: MobileChannel; retryLocalProxy?: boolean } | { action: "relay-save"; relay: MobileRelaySaveInput } | { action: "status" | "disable" | "invite" | "cancel" } | { action: "revoke"; deviceId: string } | { action: "rename"; deviceId: string; deviceName: string };
 
 /** 手机安装包只从这条固定路径下载。查询参数只做缓存刷新，服务端不拿它当文件名。 */
 export const MOBILE_APK_DOWNLOAD_PATH = "/download/pideck-mobile.apk";

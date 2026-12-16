@@ -8,7 +8,9 @@ export function registerMobileHostIpc(getMainWindow: () => BrowserWindow | null,
 	ipcMain.handle(ipcChannels.webMobilePairing, (event, input: MobileAction) => {
 		const window = getMainWindow();
 		if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !manager?.manageMobile) throw new Error("Mobile management unavailable");
-		if (!input || !["status", "enable", "disable", "invite", "cancel", "revoke", "relay-save"].includes(input.action) || (input.action === "revoke" && typeof input.deviceId !== "string")) throw new Error("Invalid mobile action");
+		if (!input || !["status", "enable", "disable", "invite", "cancel", "revoke", "rename", "relay-save"].includes(input.action)) throw new Error("Invalid mobile action");
+		if ((input.action === "revoke" || input.action === "rename") && typeof input.deviceId !== "string") throw new Error("Invalid mobile action");
+		if (input.action === "rename" && typeof input.deviceName !== "string") throw new Error("Invalid mobile action");
 		if (input.action === "enable" && input.channel !== undefined && input.channel !== "cloudflare" && input.channel !== "cloudflareRelay" && input.channel !== "tailscale") throw new Error("Invalid mobile channel");
 		if (input.action === "enable" && input.retryLocalProxy !== undefined && (typeof input.retryLocalProxy !== "boolean" || input.channel === "tailscale" || input.channel === "cloudflareRelay")) throw new Error("Invalid mobile proxy retry");
 		if (input.action === "relay-save") {

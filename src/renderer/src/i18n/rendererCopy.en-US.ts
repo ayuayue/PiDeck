@@ -6500,6 +6500,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.mobile.scan": "Scan with PiDeck Mobile, then match the number and approve on this computer",
 	"settings.mobile.invite": "Expires in {seconds} seconds. Do not share this QR.",
 	"settings.mobile.paired": "Paired phones",
+	"settings.mobile.rename": "Rename",
 	"settings.mobile.revoke": "Remove",
 	"settings.mobile.confirm": "Remove and disconnect",
 	"settings.mobile.error": "Could not update the connection. Try again.",

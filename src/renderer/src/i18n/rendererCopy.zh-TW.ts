@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: c55fbbc1767c854ed18803b1da246965f925258c00001cbb443292a234a7582d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: d58222cc955f475bc1e89b25e597b570b65824dd29e58686958c00706056891f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6475,6 +6475,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.scan": "用 PiDeck 手機端掃碼，再在電腦上核對編號並允許連線",
 	"settings.mobile.invite": "二維碼將在 {seconds} 秒後失效，請勿分享。",
 	"settings.mobile.paired": "已配對的手機",
+	"settings.mobile.rename": "重新命名",
 	"settings.mobile.revoke": "移除",
 	"settings.mobile.confirm": "確認移除並斷開",
 	"settings.mobile.error": "操作失敗，請重試。",

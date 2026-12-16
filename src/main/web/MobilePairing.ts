@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hostname } from "node:os";
-import type { MobileAction, MobileDevice, MobileInvite, MobileStatus } from "../../shared/types/mobilePairing";
+import { readMobileDeviceName, type MobileAction, type MobileDevice, type MobileInvite, type MobileStatus } from "../../shared/types/mobilePairing";
 import { MobilePollStreams } from "./MobilePollStreams";
 import { isMobileWebOrigin } from "./MobileWebOrigin";
 
@@ -122,6 +122,7 @@ export class MobilePairing {
 
 	async manage(input: MobileAction, service: Service | null): Promise<MobileStatus> {
 		if (input.action === "revoke") await this.revoke(input.deviceId);
+		if (input.action === "rename") await this.rename(input.deviceId, input.deviceName);
 		if (input.action === "cancel" || input.action === "invite") {
 			this.invite = undefined;
 			this.approval?.abort();
@@ -156,8 +157,8 @@ export class MobilePairing {
 		const invite = this.invite;
 		if (!invite || invite.expiresAt <= this.now()) return;
 		if (--this.attempts === 0) this.invite = undefined;
-		const deviceName = typeof input?.deviceName === "string" ? input.deviceName.trim() : "";
-		if (input?.code !== invite.code || !deviceName || deviceName.length > 100 || /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(deviceName)) return;
+		const deviceName = readMobileDeviceName(input?.deviceName);
+		if (input?.code !== invite.code || !deviceName) return;
 		// Claim synchronously, but never hold the device-store queue across a human decision.
 		this.invite = undefined;
 		const approval = new AbortController();
@@ -207,6 +208,17 @@ export class MobilePairing {
 
 	deviceFor(response: ServerResponse) {
 		return this.owners.get(response);
+	}
+
+	rename(deviceId: string, deviceName: string) {
+		const name = readMobileDeviceName(deviceName);
+		if (!name) throw new Error("Invalid mobile device name");
+		return this.run(async () => {
+			const current = this.devices.find((device) => device.deviceId === deviceId);
+			if (!current) throw new Error("Unknown mobile device");
+			if (current.deviceName === name) return;
+			await this.save(this.devices.map((device) => (device.deviceId === deviceId ? { ...device, deviceName: name } : device)));
+		});
 	}
 
 	revoke(deviceId: string, except?: ServerResponse) {

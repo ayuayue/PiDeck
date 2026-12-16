@@ -17,6 +17,8 @@ export function MobilePairingSection() {
 	const [failed, setFailed] = useState(false);
 	const [now, setNow] = useState(Date.now);
 	const [confirm, setConfirm] = useState("");
+	const [editing, setEditing] = useState("");
+	const [draft, setDraft] = useState("");
 	const [relayOrigin, setRelayOrigin] = useState("");
 	const [relayPort, setRelayPort] = useState(String(MOBILE_RELAY_PORT));
 	const [relayToken, setRelayToken] = useState("");
@@ -168,31 +170,68 @@ export function MobilePairingSection() {
 			{Boolean(status?.devices.length) && <h3 className="text-caption text-text-secondary">{t("settings.mobile.paired")}</h3>}
 			{status?.devices.map((device) => (
 				<div key={device.deviceId} className="flex items-center gap-2 border-t border-border-subtle pt-2">
-					<div className="min-w-0 flex-1">
-						<p className="truncate text-sm">{device.deviceName}</p>
-						<p className="text-xs text-text-tertiary">
-							{new Date(device.createdAt).toLocaleString()} · {device.deviceId.slice(0, 8)}
-						</p>
-					</div>
-					{confirm === device.deviceId && (
+					{editing === device.deviceId ? (
+						<form
+							className="flex min-w-0 flex-1 items-center gap-2"
+							onSubmit={(event) => {
+								event.preventDefault();
+								const deviceName = draft.trim();
+								if (!deviceName || deviceName.length > 100) return;
+								setEditing("");
+								if (deviceName !== device.deviceName) void run({ action: "rename", deviceId: device.deviceId, deviceName });
+							}}
+						>
+							<Input className="min-w-0 flex-1" value={draft} maxLength={100} disabled={disabled} autoFocus aria-label={t("settings.mobile.rename")} onChange={(event) => setDraft(event.target.value)} />
+							<Button size="sm" type="submit" disabled={disabled || !draft.trim()}>
+								{t("common.save")}
+							</Button>
+							<Button size="sm" type="button" variant="ghost" onClick={() => setEditing("")}>
+								{t("common.cancel")}
+							</Button>
+						</form>
+					) : (
+						<div className="min-w-0 flex-1">
+							<p className="truncate text-sm">{device.deviceName}</p>
+							<p className="text-xs text-text-tertiary">
+								{new Date(device.createdAt).toLocaleString()} · {device.deviceId.slice(0, 8)}
+							</p>
+						</div>
+					)}
+					{editing !== device.deviceId && (
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={disabled}
+							onClick={() => {
+								setConfirm("");
+								setEditing(device.deviceId);
+								setDraft(device.deviceName);
+							}}
+						>
+							{t("settings.mobile.rename")}
+						</Button>
+					)}
+					{editing !== device.deviceId && confirm === device.deviceId && (
 						<Button size="sm" variant="ghost" onClick={() => setConfirm("")}>
 							{t("common.cancel")}
 						</Button>
 					)}
-					<Button
-						variant="outline"
-						size="sm"
-						disabled={disabled}
-						onClick={() => {
-							if (confirm !== device.deviceId) setConfirm(device.deviceId);
-							else {
-								setConfirm("");
-								void run({ action: "revoke", deviceId: device.deviceId });
-							}
-						}}
-					>
-						{confirm === device.deviceId ? t("settings.mobile.confirm") : t("settings.mobile.revoke")}
-					</Button>
+					{editing !== device.deviceId && (
+						<Button
+							variant="outline"
+							size="sm"
+							disabled={disabled}
+							onClick={() => {
+								if (confirm !== device.deviceId) setConfirm(device.deviceId);
+								else {
+									setConfirm("");
+									void run({ action: "revoke", deviceId: device.deviceId });
+								}
+							}}
+						>
+							{confirm === device.deviceId ? t("settings.mobile.confirm") : t("settings.mobile.revoke")}
+						</Button>
+					)}
 				</div>
 			))}
 		</section>

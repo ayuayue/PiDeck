@@ -6468,6 +6468,7 @@ export const zhCN = {
 	"settings.mobile.scan": "用 PiDeck 手机端扫码，再在电脑上核对编号并允许连接",
 	"settings.mobile.invite": "二维码将在 {seconds} 秒后失效，请勿分享。",
 	"settings.mobile.paired": "已配对的手机",
+	"settings.mobile.rename": "重命名",
 	"settings.mobile.revoke": "移除",
 	"settings.mobile.confirm": "确认移除并断开",
 	"settings.mobile.error": "操作失败，请重试。",
