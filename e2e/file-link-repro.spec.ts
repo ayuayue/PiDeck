@@ -67,7 +67,7 @@ test.use({
 						content: [
 							{
 								type: "text",
-								text: `绝对路径巡检：\n反斜杠 ${fsAbsPath}\n正斜杠 ${fsAbsFwd}\n显式行号链接：[ui-2.0-revamp-plan.md](${fsAbsMarkdown})\n裸 href 链接：[naked-drive-link](${fsNakedMarkdown})\n跳行链接：[jump.ts](${fsJumpMarkdown})\n相对 src/main/index.ts\n不存在 ${fsAbsDead}`,
+								text: `绝对路径巡检：[网页定位测试](https://example.org/position)\n反斜杠 ${fsAbsPath}\n正斜杠 ${fsAbsFwd}\n显式行号链接：[ui-2.0-revamp-plan.md](${fsAbsMarkdown})\n裸 href 链接：[naked-drive-link](${fsNakedMarkdown})\n跳行链接：[jump.ts](${fsJumpMarkdown})\n相对 src/main/index.ts\n不存在 ${fsAbsDead}`,
 							},
 						],
 					},
@@ -134,6 +134,40 @@ test("B/C: history session absolute-path links show content; dead link downgrade
 	// 绝对 \ 路径链接（反斜杠形态）→ 打开有内容
 	const backslash = timeline.locator('a[href^="file://"]', { hasText: "ui-2.0-revamp-plan.md" }).filter({ hasText: fsAbsPath }).first();
 	await expect(backslash).toBeVisible({ timeout: 15_000 });
+	// 虚拟行的 transform 会改变后代 fixed 元素的定位原点。用真实右键验证两种链接。
+	const web = timeline.getByRole("link", { name: "网页定位测试", exact: true }).first();
+	for (const link of [backslash, web]) {
+		await link.scrollIntoViewIfNeeded();
+		const oldTransform = await link.evaluate((node) => {
+			const parent = node.parentElement!;
+			const old = parent.style.transform;
+			parent.style.transform = "translate3d(24px, 8px, 0)";
+			return old;
+		});
+		try {
+			const point = await link.evaluate((node) => {
+				const rect = node.getClientRects()[0];
+				return { x: Math.round(rect.left + Math.min(12, rect.width / 2)), y: Math.round(rect.top + rect.height / 2) };
+			});
+			await window.mouse.click(point.x, point.y, { button: "right" });
+			const menu = window.locator("[data-slot='dropdown-menu-content']");
+			await expect(menu).toBeVisible();
+			await expect
+				.poll(async () =>
+					menu.evaluate((node, click) => {
+						const rect = node.getBoundingClientRect();
+						return Math.max(rect.left - click.x, click.x - rect.right, rect.top - click.y, click.y - rect.bottom);
+					}, point),
+				)
+				.toBeLessThanOrEqual(8);
+			await window.keyboard.press("Escape");
+			await expect(menu).toHaveCount(0);
+		} finally {
+			await link.evaluate((node, value) => {
+				node.parentElement!.style.transform = value;
+			}, oldTransform);
+		}
+	}
 	await backslash.click();
 	const stage = window.locator(".workbench-stage-split").first();
 	await expect(stage).toBeVisible({ timeout: 15_000 });

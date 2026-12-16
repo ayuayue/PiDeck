@@ -9,6 +9,7 @@ import type { TranslationKey } from "../../../i18n";
 import { sessionHistoryUnavailableState } from "../../../utils/sessionHistoryAvailability";
 import { sessionDiskPageCursor } from "../../../utils/sessionDiskPageCursor";
 import { planLoadMorePinSteps, shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPolicy";
+import { beginHistoryPageTrace, type HistoryPageCommitTrace } from "./historyPageTrace";
 /** 顶部插入锚点（数据翻页 / turn 窗口展开共用）：主 hook 的消费 effect 读它补位移。 */
 export type TimelinePrependAnchor = {
 	height: number;
@@ -32,8 +33,8 @@ export interface TimelineHistoryPagingPorts {
 	startDshHost: () => Promise<boolean>;
 	setLoadState: (input: { sessionId: string; state: SessionLoadState }) => void;
 	cacheMessages: (input: { sessionId: string; messages: ChatMessage[]; source: "disk"; expectedRevision: number; page: SessionMessageCacheEntry["page"]; force?: boolean }) => void;
-	prependMessagePage: (input: { sessionId: string; before: number; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage }) => boolean;
-	appendMessagePage: (input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage }) => boolean;
+	prependMessagePage: (input: { sessionId: string; before: number; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => boolean;
+	appendMessagePage: (input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => boolean;
 	prependHistoryPage: (input: { sessionId: string; expectedRevision: number; replace?: boolean; before?: number | null; page: SessionMessagePage }) => boolean;
 	clearHistory: (sessionId: string) => boolean;
 	translate: (key: TranslationKey) => string;
@@ -56,7 +57,7 @@ export interface TimelineHistoryPagingOptions {
 	loadMoreAnchorRef: RefObject<TaggedTimelinePrependAnchor | undefined>;
 	windowExpandableRef: RefObject<boolean>;
 	escapeAutoScroll: () => void;
-	captureBrowsePin: (freeze: boolean) => void;
+	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => void;
 	expandWindowBatched: (turns?: number) => void;
 	allocateLoadSequence: () => number;
 	trackLatestLoad: (sessionId: string, sequence: number) => void;
@@ -257,17 +258,24 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				};
 			}
 			const request = beginPage(sessionId, source === "scroll");
+			if (source === "scroll") captureBrowsePin(false, { request, phase: "begin" });
 			const pageOptions = beforeEntryId === undefined && diskPage ? undefined : { beforeEntryId };
+			const trace = diskPage && typeof before === "number" ? beginHistoryPageTrace({ direction: "older", cursor: beforeEntryId ?? before, beforeOffset: before, revision: expectedRevision, ownerKey: requestOwnerKey }) : undefined;
+			const traceCapture: { commit?: HistoryPageCommitTrace } | undefined = trace ? {} : undefined;
 			void readRecordMessagePage(sessionId, before ?? undefined, pageSize, pageOptions)
 				.then((page) => {
+					trace?.("returned");
 					if (!request.current()) return;
 					if (sessionHistoryUnavailableState(page)) {
 						setLoadMoreError(t("timeline.dshHostStopped"));
 						return;
 					}
-					if (source === "scroll") captureBrowsePin(true);
-					// 锚点快照和窗口替换必须在同一帧完成，避免下一次拖动先移动旧页又被旧锚点拉回。
-					const applied = flushSync(() => (diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", expectedRevision, page }) : prependHistoryPage({ sessionId, before, expectedRevision, page })));
+					// 只给确实提交的页面补偿，拒绝的写入不能留下一枚偏移后的钉行。
+					const applied = flushSync(() => {
+						const accepted = diskPage ? typeof before === "number" && prependMessagePage({ sessionId, before, scrolling: source === "scroll", expectedRevision, page, traceCapture }) : prependHistoryPage({ sessionId, before, expectedRevision, page });
+						if (accepted && source === "scroll") captureBrowsePin(true, { request, phase: "apply" });
+						return accepted;
+					});
 					if (!applied) {
 						loadMoreAnchorRef.current = undefined;
 						const revisionMoved = ports.getRevision(sessionId) !== expectedRevision;
@@ -275,6 +283,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 						setLoadMoreError(revisionMoved ? t("timeline.loadMoreRetryable") : t("timeline.loadMoreFailed"));
 						return;
 					}
+					trace?.("applied", traceCapture?.commit);
 					// 已提交的磁盘页直接渲染完整窗口；再排扩窗帧会重复钉住旧位置并重绘。
 					if (source === "scroll" && !windowExpandableRef.current) return;
 					if (!shouldApplyDelayedHistoryResult({ following: autoScrollRef.current, generationAtRequest: request.generation, currentGeneration: historyBrowseGenerationRef.current, explicit: source !== "scroll" })) return;
@@ -283,7 +292,10 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					else if (page.messages.length === 0 && windowExpandableRef.current) expandWindowBatched(TIMELINE_WINDOW_EXPAND_STEP);
 				})
 				.catch(request.fail)
-				.finally(request.finish);
+				.finally(() => {
+					if (source === "scroll") captureBrowsePin(false, { request, phase: "finish" });
+					request.finish();
+				});
 		},
 		[
 			beginPage,
@@ -318,8 +330,11 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		const { generation } = request;
 		const expectedRevision = cachedEntry?.revision ?? 0;
 
+		const trace = beginHistoryPageTrace({ direction: "newer", cursor: newerEntryId, revision: expectedRevision, ownerKey });
+		const traceCapture: { commit?: HistoryPageCommitTrace } | undefined = trace ? {} : undefined;
 		void readRecordMessagePage(sessionId, undefined, resolveHistoryPageSize("scroll"), { afterEntryId: newerEntryId })
 			.then((page) => {
+				trace?.("returned");
 				if (!request.current()) return;
 				if (sessionHistoryUnavailableState(page) || page.nextAfterEntryId === newerEntryId) {
 					setLoadMoreError(t("timeline.loadMoreFailed"));
@@ -331,11 +346,11 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					captureBrowsePin(true);
 					loadMoreAnchorRef.current = { ownerKey, value: { direction: "newer", generation } };
 				}
-				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, afterEntryId: newerEntryId, expectedRevision, page }))) {
+				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, afterEntryId: newerEntryId, expectedRevision, page, traceCapture }))) {
 					loadMoreAnchorRef.current = previousAnchor;
 					if (ports.getRevision(sessionId) !== expectedRevision) return;
 					setLoadMoreError(t("timeline.loadMoreRetryable"));
-				}
+				} else trace?.("applied", traceCapture?.commit);
 			})
 			.catch(request.fail)
 			.finally(request.finish);

@@ -18,6 +18,7 @@ import { allocateSessionMessageOutlineRevision } from "./session-message-cache-a
 import { sessionMessagesCacheAtom } from "./session-state-atoms";
 
 import { boundHistoryWindow, entryIdOf, HISTORY_WINDOW_MESSAGE_LIMIT, HISTORY_WINDOW_BYTE_BUDGET } from "./session-history-window";
+import type { HistoryPageCommitTrace } from "../hooks/session/timeline/historyPageTrace";
 export const RUNTIME_HISTORY_MESSAGE_LIMIT = HISTORY_WINDOW_MESSAGE_LIMIT;
 export const RUNTIME_HISTORY_BYTE_BUDGET = HISTORY_WINDOW_BYTE_BUDGET;
 
@@ -40,6 +41,7 @@ export const prependSessionMessagePageAtom = atom(
 			before: number;
 			expectedRevision: number;
 			page: SessionMessagePage;
+			traceCapture?: { commit?: HistoryPageCommitTrace };
 			scrolling?: boolean;
 		},
 	) => {
@@ -85,10 +87,11 @@ export const prependSessionMessagePageAtom = atom(
 				outlineLastUserIndex: findLastUserMessageIndex(messages),
 			},
 		});
+		if (input.traceCapture) input.traceCapture.commit = describeHistoryPageCommit(current, current.messages, messages, bounded.page);
 		return true;
 	},
 );
-export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage }) => {
+export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => {
 	const current = get(sessionMessagesCacheAtom)[input.sessionId];
 	const history = current?.source === "runtime" ? current.history : undefined;
 	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
@@ -124,9 +127,14 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		...get(sessionMessagesCacheAtom),
 		[input.sessionId]: { ...current, revision: current.revision + 1, bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
 	});
+	if (input.traceCapture) input.traceCapture.commit = describeHistoryPageCommit(current, base, updatedHistory?.messages ?? messages, updatedHistory ?? bounded.page);
 	return true;
 });
 
+function describeHistoryPageCommit(current: SessionMessageCacheEntry, before: ChatMessage[], after: ChatMessage[], page: { nextBefore?: number | null; nextBeforeEntryId?: string; nextAfterEntryId?: string }): HistoryPageCommitTrace {
+	const seen = new Set(before.map(messageEntryKey));
+	return { source: current.source, nextRevision: current.revision + 1, nextBefore: page.nextBefore, nextBeforeEntryId: page.nextBeforeEntryId, nextAfterEntryId: page.nextAfterEntryId, addedEntryKeys: [...new Set(after.map(messageEntryKey).filter((key) => !seen.has(key)))] };
+}
 /** 历史前缀/窗口段的去重键：优先 pi entryId（跨下标空间稳定），缺省回退消息 id。 */
 function messageEntryKey(message: ChatMessage): string {
 	const entryId = message.meta?.entryId;

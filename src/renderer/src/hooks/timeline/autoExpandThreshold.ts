@@ -16,6 +16,11 @@ export const TURN_WINDOW_AUTO_EXPAND_THRESHOLD = 120;
 /** 触发阈值按视口高度的比例系数：视口越高，提前量越大。 */
 const AUTO_EXPAND_VIEWPORT_RATIO = 0.4;
 
+/** 长页留一屏排版时间；不足五屏的短页沿用小阈值，避免在目录落点短拖时换页。 */
+export function historyPageLead(viewport: number, height: number, direction: "older" | "newer"): number {
+	if (height >= viewport * 5 && viewport > 0) return viewport;
+	return direction === "older" ? resolveAutoExpandThreshold(viewport) : Math.min(240, viewport / 3);
+}
 /** 计算自动扩展/翻页的实际触发阈值（px）：视口高度 × 比例，下限 120px 兜底。 */
 export function resolveAutoExpandThreshold(viewportHeight: number): number {
 	return Math.max(TURN_WINDOW_AUTO_EXPAND_THRESHOLD, Math.round(viewportHeight * AUTO_EXPAND_VIEWPORT_RATIO));

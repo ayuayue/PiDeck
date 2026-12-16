@@ -1,4 +1,5 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, startTransition, memo, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Streamdown, defaultRemarkPlugins, type Components } from "streamdown";
 import { code, createCodePlugin } from "@streamdown/code";
 import { mermaid } from "@streamdown/mermaid";
@@ -141,35 +142,105 @@ const FrozenMarkdownChunk = memo(function FrozenMarkdownChunk(props: { text: str
 		</div>
 	);
 });
-/** 先保留原文，按与视口的距离逐节排版。进入后不卸载，避免来回滚动重复解析。 */
-const AnswerSection = memo(function AnswerSection(props: { text: string; pipe: StreamdownPipe }) {
-	const ref = useRef<HTMLDivElement>(null);
-	const [ready, setReady] = useState(false);
-	useEffect(() => {
-		const node = ref.current;
-		if (!node || ready) return;
-		const root = node.closest(".message-timeline");
-		if (!root || typeof IntersectionObserver === "undefined") {
-			setReady(true);
-			return;
-		}
+// 同一帧收到很多相交通知时，只预排一个远区块。近区和图片导出不排队。
+const answerQueue = new Set<() => void>();
+let answerFrame = 0;
+function drainAnswers() {
+	answerFrame = 0;
+	const next = answerQueue.values().next().value;
+	if (!next) return;
+	answerQueue.delete(next);
+	startTransition(next);
+	if (answerQueue.size) answerFrame = requestAnimationFrame(drainAnswers);
+}
+
+// 同一时间线的近区决定在一次提交执行，而不是给每个分节同步提交一次。
+const urgentByRoot = new WeakMap<Element, { observer: IntersectionObserver; callbacks: Map<Element, () => void> }>();
+function watchUrgentAnswer(root: Element, node: Element, reveal: () => void) {
+	let state = urgentByRoot.get(root);
+	if (!state) {
+		const callbacks = new Map<Element, () => void>();
 		const observer = new IntersectionObserver(
 			(entries) => {
-				if (entries.some((entry) => entry.isIntersecting)) setReady(true);
+				const ready = entries.flatMap((entry) => {
+					const callback = callbacks.get(entry.target);
+					return callback && entry.isIntersecting && entry.target.hasAttribute("data-answer-pending") ? [callback] : [];
+				});
+				if (!ready.length) return;
+				flushSync(() => {
+					for (const callback of ready) {
+						answerQueue.delete(callback);
+						callback();
+					}
+				});
 			},
-			{ root, rootMargin: "1000px 0px" },
+			{ root, rootMargin: "600px 0px" },
 		);
-		const reveal = () => setReady(true);
+		state = { observer, callbacks };
+		urgentByRoot.set(root, state);
+	}
+	const { observer, callbacks } = state;
+	callbacks.set(node, reveal);
+	observer.observe(node);
+	return () => {
+		callbacks.delete(node);
+		observer.unobserve(node);
+		if (!callbacks.size) urgentByRoot.delete(root);
+	};
+}
+
+/** 按实际像素距离回收纯文本/数学排版。保留原文和实测高度，不回收交互组件或选区。 */
+const AnswerSection = memo(function AnswerSection(props: { text: string; pipe: StreamdownPipe }) {
+	const ref = useRef<HTMLDivElement>(null);
+	const [height, setHeight] = useState<number | null>(0);
+	useEffect(() => {
+		const node = ref.current;
+		if (!node) return;
+		const root = node.closest(".message-timeline");
+		const reveal = () => setHeight(null);
+		if (!root || typeof IntersectionObserver === "undefined") {
+			reveal();
+			return;
+		}
+		const nearby = new IntersectionObserver(
+			(entries) => {
+				const entry = entries.at(-1);
+				if (!entry) return;
+				if (!entry.isIntersecting) {
+					answerQueue.delete(reveal);
+					return;
+				}
+				if (!node.hasAttribute("data-answer-pending")) return;
+				answerQueue.add(reveal);
+				if (!answerFrame) answerFrame = requestAnimationFrame(drainAnswers);
+			},
+			{ root, rootMargin: "1600px 0px" },
+		);
+		const stopUrgent = watchUrgentAnswer(root, node, reveal);
+		const distant = new IntersectionObserver(
+			(entries) => {
+				const entry = entries.at(-1);
+				if (!entry) return;
+				if (entry.isIntersecting || !entry.rootBounds?.height || !entry.boundingClientRect.height || node.hasAttribute("data-answer-pending")) return;
+				if (node.querySelector("pre, img, video, button:not([data-math-copy-btn]), input, iframe, details, :focus") || document.getSelection()?.containsNode(node, true)) return;
+				setHeight(entry.boundingClientRect.height);
+			},
+			{ root, rootMargin: "3200px 0px" },
+		);
+		nearby.observe(node);
+		distant.observe(node);
 		node.addEventListener("pideck:render-answer", reveal);
-		observer.observe(node);
 		return () => {
+			answerQueue.delete(reveal);
 			node.removeEventListener("pideck:render-answer", reveal);
-			observer.disconnect();
+			nearby.disconnect();
+			stopUrgent();
+			distant.disconnect();
 		};
-	}, [ready]);
+	}, [props.text, height === null]);
 	return (
-		<div ref={ref} className="answer-section" data-answer-pending={ready ? undefined : ""}>
-			{ready ? <FrozenMarkdownChunk {...props} /> : <div className="whitespace-pre-wrap">{props.text}</div>}
+		<div ref={ref} className="answer-section" data-answer-pending={height === null ? undefined : ""} style={height ? { height, overflow: "clip" } : undefined}>
+			{height === null ? <FrozenMarkdownChunk {...props} /> : <div className="whitespace-pre-wrap">{props.text}</div>}
 		</div>
 	);
 });

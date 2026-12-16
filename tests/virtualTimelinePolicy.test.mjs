@@ -92,6 +92,16 @@ test("按轮切分：轮数不够阈值时全部真实渲染", () => {
 	assert.equal(split.solidStart, 0);
 });
 
+test("非末页无流式尾部，整页复用虚拟区；末页仍保留真实尾部", () => {
+	for (const turns of [3, 9, 18]) {
+		const rows = Array.from({ length: turns }, () => ["user", "agent"]).flat();
+		const isAgent = (kind) => kind === "agent";
+		const past = splitVirtualRunsByTail(rows, isAgent, 0);
+		assert.equal(past.virtualCount, rows.length);
+		assert.equal(past.solidStart, rows.length);
+		assert.ok(splitVirtualRunsByTail(rows, isAgent).solidStart <= rows.length - 6);
+	}
+});
 test("按轮切分：尾部 run 数不足时全部真实渲染", () => {
 	const list = [
 		{ id: "r0", kind: "agent-run" },

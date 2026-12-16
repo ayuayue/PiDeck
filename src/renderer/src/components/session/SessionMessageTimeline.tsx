@@ -22,10 +22,9 @@ import {
 } from "../../atoms";
 import { copySelectedMessagesAsPng } from "../../utils/exportImageCopy";
 import { useTimelineSelection } from "../../hooks/useTimelineSelection";
-import { useMessageContextMenu } from "../../hooks/useMessageContextMenu";
 import { useFavorites } from "../../hooks/useFavorites";
 import { SelectionToolbar } from "./timeline/SelectionToolbar";
-import { MessageContextMenu } from "./timeline/MessageContextMenu";
+import { MessageMenuBoundary } from "./timeline/MessageContextMenu";
 import { deriveTimelineRunActivity } from "./timeline/timelineRunActivity";
 import { deriveRetryProgress } from "./timeline/retryProgress";
 import { deriveSessionSurfaceRuntime, type SessionTimelineController } from "../../hooks/useSessionTimelineController";
@@ -209,7 +208,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		},
 		[sessionId, toggleMessageFavorite],
 	);
-	const messageContextMenu = useMessageContextMenu({ messages: activeMessages, scopeKey: sessionId, favoriteContext, favoritedMessageKeys });
 	const activeRuntimeState = runtime?.state;
 	const activeConversationStatus = modernSurfaceState.status;
 	// 只订 live id：思考正文由 ThinkingStep 叶子订阅，避免 50ms 戳醒整条 timeline。
@@ -987,7 +985,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 			{/* 浏览时保留当前阅读行，跟底时由滚动器控制位置。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length > 0 && (
-				<div className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast" onContextMenu={messageContextMenu.handleContextMenu}>
+				<MessageMenuBoundary messages={activeMessages} scopeKey={sessionId} favoriteContext={favoriteContext} favoritedMessageKeys={favoritedMessageKeys}>
 					{/* 磁盘历史本身已按轮裁剪，使用真实行高；实时长列表再由 VirtualRunList 虚拟化。 */}
 					{/* 多选导出按 DOM 克隆整表，而 MultiSelectModal 的候选是全量 reconciledRuns：
 					    期间必须把「窗口裁剪后的 displayRuns」换成全量，否则窗口外选中的消息没有 DOM，
@@ -1001,6 +999,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 						getRunId={virtualRunId}
 						isAgentRun={isAgentRunItem}
 						isRenderable={isRenderableItem}
+						solidTailCount={controller.hasNewerMessages ? 0 : undefined}
 						solid={navBlocked || multiSelectExporting}
 						pinnedRunKeys={pinnedRunKeys}
 						onBeforeScrollCorrection={controller.markProgrammaticScroll}
@@ -1009,7 +1008,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 					{activityIndicatorPlacement === "messages" && respondingIndicator}
 					{props.replyActionsRef ? <div key={sessionId} ref={props.replyActionsRef} data-session-id={sessionId} data-testid="session-reply-actions-target" className="min-w-0 empty:hidden" /> : null}
-				</div>
+				</MessageMenuBoundary>
 			)}
 
 			{/* 时间线内的 Ask 通道只服务于并行问询浮层（AskPanelOverlay / OwnedSessionMessageTimeline）；
@@ -1026,9 +1025,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 			)}
 
 			{multiSelectOpen && <MultiSelectModal renderedRuns={reconciledRuns} onClose={() => setMultiSelectOpen(false)} onCopy={copySelectedMessages} />}
-
-			{/* 消息右键菜单：portal 到 body、fixed 定位在右键坐标（见 MessageContextMenu） */}
-			<MessageContextMenu state={messageContextMenu.state} onCopy={messageContextMenu.copy} onSelectAll={messageContextMenu.selectAll} onFavorite={messageContextMenu.favorite} onClose={messageContextMenu.close} />
 
 			{/* 划选引用浮层：portal 到 body，fixed 定位；空会话起始页无消息不出现 */}
 			{!showSurfaceEmptyState && sessionId && <SelectionToolbar quote={selectionQuote} sessionId={sessionId} onConsume={clearSelectionQuote} toolbarRef={selectionToolbarRef} />}

@@ -284,6 +284,11 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 同上一层的道理：`groupTurnProcess` 每次新建过程组节点对象，成员引用相同时也一样。
 	const processNodes = useReusedList(() => groupTurnProcess(displayItems), [displayItems], sameTurnProcessNode);
 	const latestProcessGroupId = useMemo(() => lastProcessGroup(processNodes)?.id, [processNodes]);
+	// 历史页初次挂载时，不让折叠内容逐行读取动画样式。首次打开后保留退场动画。
+	const [processMounted, setProcessMounted] = useState(stepsVisible);
+	useEffect(() => {
+		if (stepsVisible) setProcessMounted(true);
+	}, [stepsVisible]);
 	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, run.id);
 	useEffect(() => {
 		if (!stepsVisible) {
@@ -394,26 +399,27 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 								toggleSteps();
 							}}
 						/>
-						<CollapsibleContent className="execution-summary-details data-[state=open]:overflow-visible">
-							{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
-							<ProcessFold
-								nodes={processNodes}
-								stepsVisible={stepsVisible}
-								agentRunning={props.agentRunning}
-								showThinking={props.showThinking}
-								sessionId={props.sessionId}
-								liveInterimId={liveInterimId}
-								groupState={processGroupState}
-								revealMessageId={revealRequest?.messageId}
-								onToggleGroup={toggleProcessGroup}
-								onOpenFile={props.onOpenFile}
-								onOpenExternal={props.onOpenExternal}
-								onCollapse={toggleSteps}
-							/>
-						</CollapsibleContent>
+						{(stepsVisible || processMounted) && (
+							<CollapsibleContent className="execution-summary-details data-[state=open]:overflow-visible">
+								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
+								<ProcessFold
+									nodes={processNodes}
+									stepsVisible={stepsVisible}
+									agentRunning={props.agentRunning}
+									showThinking={props.showThinking}
+									sessionId={props.sessionId}
+									liveInterimId={liveInterimId}
+									groupState={processGroupState}
+									revealMessageId={revealRequest?.messageId}
+									onToggleGroup={toggleProcessGroup}
+									onOpenFile={props.onOpenFile}
+									onOpenExternal={props.onOpenExternal}
+									onCollapse={toggleSteps}
+								/>
+							</CollapsibleContent>
+						)}
 					</Collapsible>
 				)}
-
 				{/* Live 正文：折叠容器外常显，确保流式 DOM 可采样、不被 Collapsible 卸载 */}
 				{liveInterimId && props.sessionId && <InterimAnswer mode="live" sessionId={props.sessionId} hidden={false} isStreaming={Boolean(props.isStreaming || props.agentRunning || liveInterimId)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />}
 

@@ -8,6 +8,15 @@ const POLICY = "src/renderer/src/components/session/markdownStreamPolicy.ts";
 const STREAM = "src/renderer/src/components/session/MarkdownStream.tsx";
 const { splitAnswerSections, splitMarkdownChunks } = loadTsCommonJs(CHUNKER);
 
+test("short multi-heading answers avoid a plain-text placeholder and a second layout", () => {
+	const short = "文".repeat(420) + "\n\n## Next\n\n" + "字".repeat(430);
+	assert.equal(splitAnswerSections(short), undefined);
+	const long = short.repeat(5);
+	const sections = splitAnswerSections(long);
+	assert.ok(sections.length > 1);
+	assert.equal(sections.map((section) => section.text).join(""), long);
+});
+
 test("answer sections preserve source and avoid splitting math, fences or references", () => {
 	const prefix = "正文".repeat(640);
 	const text = [prefix, "", "$$", "# math", "$$", "", "~~~md", "# code", "~~~", "", "## next", prefix].join("\n");

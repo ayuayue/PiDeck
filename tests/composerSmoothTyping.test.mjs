@@ -15,7 +15,7 @@ const globals = {
 	document: { documentElement: { dataset: rootDataset } },
 	performance,
 };
-const { createSmoothTypingPlugin, smoothTypingKey, SMOOTH_TYPING_MAX_INSERT, SMOOTH_TYPING_FADE_MS } = loadTsCommonJs(`${base}smoothTyping.ts`, { globals });
+const { createSmoothTypingPlugin, smoothTypingKey } = loadTsCommonJs(`${base}smoothTyping.ts`, { globals });
 const { createComposerExtensions } = loadTsCommonJs(`${base}createComposerExtensions.ts`);
 const schema = core.getSchema(createComposerExtensions());
 
@@ -29,10 +29,9 @@ function freshState(text = "") {
 }
 
 function inkRanges(state) {
-	return smoothTypingKey
-		.getState(state)
-		.decos.find()
-		.map((deco) => [deco.from, deco.to]);
+	const plugin = smoothTypingKey.get(state);
+	assert.ok(plugin);
+	return plugin.props.decorations?.(state)?.find() ?? [];
 }
 
 function reset() {
@@ -40,30 +39,29 @@ function reset() {
 	delete rootDataset.motion;
 }
 
-test("普通键入的新字挂上淡入装饰", () => {
+test("普通键入不重绘文字", () => {
 	reset();
 	let state = freshState("ab");
 	state = state.apply(state.tr.insertText("c"));
-	assert.deepEqual(inkRanges(state), [[3, 4]]);
+	assert.deepEqual(inkRanges(state), []);
 	assert.equal(state.doc.textContent, "abc");
 });
 
-test("输入法合成中只记账不加装饰，commit 后一次性淡入", () => {
+test("输入法合成和上屏都不加装饰", () => {
 	reset();
 	let state = freshState();
 	state = state.apply(state.tr.insertText("ni").setMeta("composition", 1));
 	state = state.apply(state.tr.insertText("你", 1, 3).setMeta("composition", 1));
 	assert.deepEqual(inkRanges(state), []);
-	assert.ok(smoothTypingKey.getState(state).pending);
-	state = state.apply(state.tr.setMeta(smoothTypingKey, { type: "commit" }));
-	assert.deepEqual(inkRanges(state), [[1, 2]]);
-	assert.equal(smoothTypingKey.getState(state).pending, null);
+	state = state.apply(state.tr.insertText("好"));
+	assert.equal(state.doc.textContent, "你好");
+	assert.deepEqual(inkRanges(state), []);
 });
 
 test("粘贴和大段插入不做淡入", () => {
 	reset();
 	let state = freshState();
-	state = state.apply(state.tr.insertText("x".repeat(SMOOTH_TYPING_MAX_INSERT + 1)));
+	state = state.apply(state.tr.insertText("x".repeat(256)));
 	assert.deepEqual(inkRanges(state), []);
 	state = state.apply(state.tr.insertText("y").setMeta("uiEvent", "paste"));
 	assert.deepEqual(inkRanges(state), []);
@@ -78,20 +76,6 @@ test("插入原子 chip 不包装饰", () => {
 		label: "a.ts",
 	});
 	state = state.apply(state.tr.insert(2, chip));
-	assert.deepEqual(inkRanges(state), []);
-});
-
-test("expire 摘掉过期装饰", () => {
-	reset();
-	let state = freshState();
-	state = state.apply(state.tr.insertText("a"));
-	assert.equal(inkRanges(state).length, 1);
-	state = state.apply(
-		state.tr.setMeta(smoothTypingKey, {
-			type: "expire",
-			before: performance.now() + SMOOTH_TYPING_FADE_MS,
-		}),
-	);
 	assert.deepEqual(inkRanges(state), []);
 });
 

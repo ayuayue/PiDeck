@@ -87,15 +87,20 @@ for (const turns of [150, 700])
 			const viewport = window.locator(".message-timeline");
 			const box = (await viewport.boundingBox())!;
 			await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-			const headOffset = () => head.evaluate((el) => el.getBoundingClientRect().bottom - el.closest(".message-timeline")!.getBoundingClientRect().top);
-			await expect.poll(headOffset).toBeGreaterThan(50);
+			// 解除定位时实体区切回虚拟区，旧 thead 可能已脱树；同一次浏览器任务里取当前表头和视口。
+			const headOffset = (edge: "top" | "bottom" = "bottom") =>
+				viewport.evaluate((timeline, side) => {
+					const current = Array.from(timeline.querySelectorAll("thead")).find((el) => el.textContent?.includes("Column name"));
+					return current ? current.getBoundingClientRect()[side] - timeline.getBoundingClientRect().top : Number.NaN;
+				}, edge);
+			await expect.poll(() => headOffset()).toBeGreaterThan(50);
 			const distance = Math.ceil(await headOffset()) + 120;
 			await window.mouse.wheel(0, distance);
-			await expect.poll(headOffset).toBeLessThan(0);
+			await expect.poll(() => headOffset()).toBeLessThan(0);
 			await expect(head.locator("th").first()).not.toBeInViewport();
 			await window.mouse.wheel(0, -distance);
-			await expect.poll(headOffset).toBeGreaterThan(50);
-			await expect.poll(() => head.evaluate((el) => el.getBoundingClientRect().top - el.closest(".message-timeline")!.getBoundingClientRect().top)).toBeGreaterThan(50);
+			await expect.poll(() => headOffset()).toBeGreaterThan(50);
+			await expect.poll(() => headOffset("top")).toBeGreaterThan(50);
 			for (const turn of [100, 20, turns, 100]) {
 				// 点击首个刻度打开完整大纲，数字查询定位精确序号。
 				await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
