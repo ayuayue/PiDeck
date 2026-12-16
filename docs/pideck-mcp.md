@@ -79,10 +79,10 @@ ACP 调用（默认关）只作用于 `backend=acp` 的会话，且只能引用�
 | 工具 | 参数 | `data` |
 | --- | --- | --- |
 | `acp_tools_list` | 无；`arguments` 可省略或传 `{}` | `{ acpEnabled, tools: [{ id, name, bypassPermissions }] }`；只列已启用工具，**不含 command/args/env**；**只在 ACP 调用开关打开时注册** |
-| `agents_list` | 无；`arguments` 可省略或传 `{}` | `[{ id, name, description, icon, category, builtin, model, backend, usageCount, lastUsedAt, createdAt, updatedAt }]`；宿主级，**不含 systemPrompt** |
+| `agents_list` | 无；`arguments` 可省略或传 `{}` | `[{ id, name, description, icon, category, builtin, model, backend, thinkingLevel, usageCount, lastUsedAt, createdAt, updatedAt }]`；宿主级，**不含 systemPrompt** |
 | `agents_get` | `agentId` | 单个智能体元信息（同上；不存在返回 `agent-not-found`） |
-| `agents_create` | `name`、`systemPrompt`（只写），可选 `description` / `icon` / `category` / `model` / `backend` | 新建后的元信息；**只在智能体写开关打开时注册** |
-| `agents_update` | `agentId` + 任意可改字段（含只写的 `systemPrompt`）；`model: null` / `backend: null` 表示清除 | 更新后的元信息；空 patch 返回 `agent-patch-empty` |
+| `agents_create` | `name`、`systemPrompt`（只写），可选 `description` / `icon` / `category` / `model` / `backend` / `thinkingLevel` | 新建后的元信息；**只在智能体写开关打开时注册** |
+| `agents_update` | `agentId` + 任意可改字段（含只写的 `systemPrompt`）；`model: null` / `backend: null` / `thinkingLevel: null` 表示清除 | 更新后的元信息；空 patch 返回 `agent-patch-empty` |
 | `agents_delete` | `agentId` | `{ agentId, deleted: true }`；内置智能体返回 `agent-not-deletable`；删除会像界面一样清掉该智能体的划词默认值与会话绑定 |
 | `agents_bind_session` | `projectId`、`sessionId`、`agentId`（`null` = 解绑） | `{ projectId, sessionId, agentId }`；会话必须属于已授权项目（否则 `session-not-authorized`），不回显绑定表 |
 | `automation_tasks_list` | `projectId` | `{ tasks: [{ id, name, projectId, schedule, enabled, backend, model, thinkingLevel, mode, permissionPreset, budget, createdAt, updatedAt, lastScheduledAt, nextRunAt }] }`；**不含 prompt** |

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { createStore } from "jotai";
-import { acpToolsAtom, agentProfilesAtom, currentSessionIdAtom, pendingAgentBindingAtom, sessionCatalogLoadStateAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily } from "../../atoms";
+import { acpToolsAtom, agentProfilesAtom, currentSessionIdAtom, pendingAgentBindingAtom, pendingAgentLaunchOverrideAtom, sessionCatalogLoadStateAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily } from "../../atoms";
 import { hostPluginCatalogAtom, isHostPluginPagePanel } from "../../atoms/host-plugin-atoms";
 import type { FavoritesOpenSessionRequest } from "../../atoms/favorites-atoms";
 import { buildAgentSessionTitle } from "../../components/agents/agentIconCodec";
@@ -8,6 +8,7 @@ import { desktopApi as api } from "../../desktopApi";
 import { t } from "../../i18n";
 import { isChatProject } from "../../rendererUtils";
 import { GUIDE_BOOTSTRAP_SESSION_ID, readWelcomeDshModelPreference, readWelcomeModelPreference, readWelcomeThinkingPreference, resolveChatSessionBootstrap, type NewSessionBackendTarget } from "../../utils/chatSessionBootstrap";
+import { buildPendingAgentDraftPrefs } from "../../utils/pendingAgentLaunch";
 import { createSessionOnce } from "../../utils/sessionCreation";
 import type { NoticeKind } from "../../utils/notice";
 import type { WorkspacePageId } from "../../utils/workspacePageTabs";
@@ -197,6 +198,7 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 				// 主进程按绑定在首次发送时拼角色设定，晚一步首条消息就不带人设。
 				const pendingAgentId = store.get(pendingAgentBindingAtom);
 				const pendingAgent = pendingAgentId ? store.get(agentProfilesAtom).find((profile) => profile.id === pendingAgentId) : undefined;
+				const pendingAgentOverride = pendingAgent ? store.get(pendingAgentLaunchOverrideAtom) : null;
 				// 引导页 picker 无 record 分支把显式选择存进 localStorage；创建时将模型交给
 				// 主进程校验、将思考档位作为启动偏好带入。底栏展示和真实会话创建读取同一份值，
 				// 避免出现「菜单看似切换，首次发送后又回到默认档位」。
@@ -213,6 +215,13 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 				// 的偏好写进 ACP 草稿（与 sessionIpc createDraft 的 nonPiBackend 同口径）。
 				const welcomeModel = draftBackend === "dsh" ? readWelcomeDshModelPreference()?.model : draftBackend === "pi" ? readWelcomeModelPreference()?.model : undefined;
 				const welcomeThinking = draftBackend === "acp" ? undefined : readWelcomeThinkingPreference()?.thinkingLevel;
+				const draftPrefs = buildPendingAgentDraftPrefs({
+					pendingAgent,
+					override: pendingAgentOverride,
+					backend: draftBackend,
+					welcomeModel,
+					welcomeThinking,
+				});
 				// ACP 草稿标题用工具名（与项目「+」/Tab「+」的 createAcp 同观感），
 				// 找不到工具时退回项目名。
 				// 统一创建 draft 会话（Chat 项目也走普通会话、可保存）：创建不拉 pi，
@@ -243,8 +252,9 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 							title: pendingAgent ? buildAgentSessionTitle(pendingAgent) : draftBackend === "dsh" ? `${project.name} DSH` : (acpToolName ?? `${project.name} agent`),
 							backend: draftBackend,
 							...(draftBackend === "acp" && acpToolId ? { acpToolId } : {}),
-							...(welcomeModel ? (draftBackend === "dsh" ? { model: welcomeModel } : { welcomeModel }) : {}),
-							...(welcomeThinking ? { thinkingLevel: welcomeThinking } : {}),
+							...(draftPrefs.model ? { model: draftPrefs.model } : {}),
+							...(draftPrefs.welcomeModel ? { welcomeModel: draftPrefs.welcomeModel } : {}),
+							...(draftPrefs.thinkingLevel ? { thinkingLevel: draftPrefs.thinkingLevel } : {}),
 						});
 						upsertSession(created);
 						return created;
@@ -259,6 +269,7 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 						showToast(t("agentMarket.useFailed", { error: error instanceof Error ? error.message : String(error) }), 5000, "error");
 					}
 					store.set(pendingAgentBindingAtom, null);
+					store.set(pendingAgentLaunchOverrideAtom, null);
 				}
 				// 引导页发送时 useSessionSend 已把 user 消息乐观写入虚拟会话 cache；
 				// 提升时搬到真实会话——否则切页后新会话空态与引导页视觉相同，
@@ -292,6 +303,7 @@ export function useAppSessionEntrypoints(deps: AppSessionEntrypointsDeps): AppSe
 		if (!currentSessionId) return;
 		if (store.get(pendingAgentBindingAtom) === null) return;
 		store.set(pendingAgentBindingAtom, null);
+		store.set(pendingAgentLaunchOverrideAtom, null);
 	}, [currentSessionId, store]);
 
 	return { openSidebarSessionByIdWithTab, ensureSessionForSend };

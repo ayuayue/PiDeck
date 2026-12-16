@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { CreateAgentProfileInput } from "../../shared/types/agentProfile";
+import { AGENT_PROFILE_THINKING_LEVELS, type CreateAgentProfileInput } from "../../shared/types/agentProfile";
 import { toWebAgentProjection } from "./WebApiRouteContext";
 import { readJson, sendError, sendJson } from "./WebHttpResponders";
 import type { WebServiceDependencies } from "./webServiceContract";
@@ -23,7 +23,7 @@ export async function handleMobileOperation(deps: WebServiceDependencies, url: U
 			sendJson(response, result);
 		} else if (agent) {
 			const store = deps.getAgentStore?.();
-			if (!store || !body || typeof body !== "object" || Array.isArray(body) || (body.backend != null && body.backend !== "pi" && body.backend !== "dsh")) throw new Error();
+			if (!store || !body || typeof body !== "object" || Array.isArray(body) || (body.backend != null && body.backend !== "pi" && body.backend !== "dsh") || (body.thinkingLevel != null && !(AGENT_PROFILE_THINKING_LEVELS as readonly string[]).includes(body.thinkingLevel))) throw new Error();
 			const id = agent[1] && decodeURIComponent(agent[1]);
 			if (agent[2] === "delete") {
 				if (!(await store.delete(id))) throw new Error();

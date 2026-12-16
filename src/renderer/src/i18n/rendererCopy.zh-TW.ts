@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 06566836ada43f7b4a84e8bd17c7b63efe5acba881323dcc6f852e7759e825a5（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2095e92cef4cfdb0e429078a05b342a6df5bc4ac52a78b9a9878901b2e62f632（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -8430,6 +8430,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agentMarket.backend": "後端",
 	"agentMarket.backendFollow": "跟隨預設",
 	"agentMarket.backendHint": "後端偏好，僅作提示：實際後端由新會話頁輸入框的後端選擇器決定（首次傳送時生效）",
+	"agentMarket.thinkingLevel": "思考強度",
+	"agentMarket.thinkingFollow": "跟隨預設",
+	"agentMarket.thinkingHint": "留空則跟隨會話或模型預設；當前模型不支援該檔位時會自動收斂",
 	"agentMarket.useArmed": "已帶著「{name}」開啟新會話頁，選好工作目錄後傳送即可",
 	"agentMarket.useFailed": "建立會話失敗：{error}",
 	"agentMarket.boundBadge": "智慧體會話",

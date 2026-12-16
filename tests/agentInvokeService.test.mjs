@@ -193,3 +193,14 @@ test("用量记账失败：只告警，已受理的调用仍返回成功", async
 	assert.equal(warnings.length, 1);
 	assert.match(warnings[0], /智能体用量记账失败（builtin-translate）：disk full/);
 });
+
+test("配置了 thinkingLevel 时透传给补全通道，未配置时不附带该键", async () => {
+	const { service, completion } = createService({
+		profiles: [createProfile({ id: "agent-think", thinkingLevel: "high" }), createProfile({ id: "agent-default" })],
+	});
+	await service.invoke({ ...BASE_INPUT, agentId: "agent-think" }, createRecorder().callbacks);
+	assert.equal(completion.calls[0].thinkingLevel, "high");
+
+	await service.invoke({ ...BASE_INPUT, agentId: "agent-default" }, createRecorder().callbacks);
+	assert.equal("thinkingLevel" in completion.calls[1], false);
+});

@@ -9,6 +9,7 @@
  *   对话正文仍只显示用户原文（agentMessage 对 pi 整体替换 message，对 UI 不可见）。
  */
 
+import { MODEL_THINKING_LEVELS, type ModelThinkingLevel } from "../modelThinkingLevels";
 import type { AgentBackend } from "./agent";
 import type { EnhanceErrorKind } from "./enhance";
 
@@ -38,6 +39,10 @@ export type AgentProfileBackend = Extract<AgentBackend, "pi" | "dsh">;
 /** 编辑器里可选的智能体后端（顺序即展示顺序；缺省 = 跟随设置里的默认后端）。 */
 export const AGENT_PROFILE_BACKENDS: readonly AgentProfileBackend[] = ["pi", "dsh"];
 
+/** 智能体可选思考强度（单源复用 modelThinkingLevels.ts 的规范 7 档）。 */
+export const AGENT_PROFILE_THINKING_LEVELS = MODEL_THINKING_LEVELS;
+export type AgentThinkingLevel = ModelThinkingLevel;
+
 export type AgentProfile = {
 	id: string;
 	name: string;
@@ -51,6 +56,8 @@ export type AgentProfile = {
 	model?: AgentModelRef;
 	/** 「使用」新建会话时的 agent 后端；缺省 = 跟随设置里的默认后端。 */
 	backend?: AgentProfileBackend;
+	/** 首选思考强度；缺省 = 跟随当前会话 / 模型默认。 */
+	thinkingLevel?: ModelThinkingLevel;
 	category: AgentProfileCategory;
 	/** 内置智能体：不可删除，可编辑、可恢复内置原文。 */
 	builtin?: boolean;
@@ -124,6 +131,7 @@ export type CreateAgentProfileInput = {
 	category?: AgentProfileCategory;
 	model?: AgentModelRef;
 	backend?: AgentProfileBackend;
+	thinkingLevel?: ModelThinkingLevel;
 };
 
 export type UpdateAgentProfileInput = Partial<CreateAgentProfileInput>;

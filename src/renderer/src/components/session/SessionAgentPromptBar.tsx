@@ -1,6 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
-import { agentMarketSettingsAtom, agentProfilesAtom, pendingAgentBindingAtom } from "../../atoms/agent-atoms";
+import { agentMarketSettingsAtom, agentProfilesAtom, pendingAgentBindingAtom, pendingAgentLaunchOverrideAtom } from "../../atoms/agent-atoms";
 import { t } from "../../i18n";
 import { GUIDE_BOOTSTRAP_SESSION_ID } from "../../utils/chatSessionBootstrap";
 import { resolveBoundSessionAgent } from "../../utils/sessionAgentBinding";
@@ -30,6 +30,7 @@ export function SessionAgentPromptBar({ sessionId }: SessionAgentPromptBarProps)
 	const settings = useAtomValue(agentMarketSettingsAtom);
 	const pendingAgentId = useAtomValue(pendingAgentBindingAtom);
 	const clearPendingAgent = useSetAtom(pendingAgentBindingAtom);
+	const clearPendingOverride = useSetAtom(pendingAgentLaunchOverrideAtom);
 	const boundAgent = resolveBoundSessionAgent(settings.sessionAgentBindings, agents, sessionId);
 	// 只在引导页（新会话页）认待绑定智能体：真实会话里提示条永远只反映落盘的绑定。
 	const pendingAgent = !boundAgent && sessionId === GUIDE_BOOTSTRAP_SESSION_ID && pendingAgentId ? (agents.find((profile) => profile.id === pendingAgentId) ?? null) : null;
@@ -55,7 +56,17 @@ export function SessionAgentPromptBar({ sessionId }: SessionAgentPromptBarProps)
 					</button>
 					{armed && (
 						// 与展开按钮并列而不是嵌套：根节点是 div，展开按钮已是整行 button，嵌套 button 不合法。
-						<Button variant="ghost" size="icon-xs" className="size-7 shrink-0 rounded-full text-text-tertiary hover:bg-muted/70 hover:text-foreground" aria-label={t("agentPromptBar.pendingCancel")} title={t("agentPromptBar.pendingCancel")} onClick={() => clearPendingAgent(null)}>
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							className="size-7 shrink-0 rounded-full text-text-tertiary hover:bg-muted/70 hover:text-foreground"
+							aria-label={t("agentPromptBar.pendingCancel")}
+							title={t("agentPromptBar.pendingCancel")}
+							onClick={() => {
+								clearPendingAgent(null);
+								clearPendingOverride(null);
+							}}
+						>
 							<X size={14} aria-hidden="true" />
 						</Button>
 					)}

@@ -23,6 +23,7 @@ export function toWebAgentProjection(agent: AgentProfile) {
 		builtin: agent.builtin === true,
 		...(agent.backend ? { backend: agent.backend } : {}),
 		...(agent.model ? { model: agent.model } : {}),
+		...(agent.thinkingLevel ? { thinkingLevel: agent.thinkingLevel } : {}),
 		...(agent.systemPrompt ? { systemPrompt: agent.systemPrompt } : {}),
 		usageCount: agent.usageCount,
 		updatedAt: agent.updatedAt,

@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import type { AgentMarketSettings, AgentProfile, AgentProfileSnapshot } from "../../../shared/types";
+import type { PendingAgentLaunchOverride } from "../utils/pendingAgentLaunch";
 import { sortAgentsForMarket } from "../components/agents/agentMarketFilters";
 import { closeWorkspacePageAtom, openWorkspacePageAtom, workspacePageTabStateAtom } from "./workspace-page-atoms";
 
@@ -48,6 +49,9 @@ export const closeAgentMarketPageAtom = atom(null, (_get, set) => {
  * 清空时机：取消、发送落地、或离开新会话页进入任何真实会话（见 App 的 effect）。
  */
 export const pendingAgentBindingAtom = atom<string | null>(null);
+
+/** 待绑定智能体在引导页的临时模型/思考覆写：只服务本次会话，取消或发送落地时清空，不写 localStorage。 */
+export const pendingAgentLaunchOverrideAtom = atom<PendingAgentLaunchOverride | null>(null);
 
 /**
  * 应用内划词的「原地工具栏」请求：会话时间线自带的「引用并提问」浮层里点「翻译」时写入，

@@ -6,6 +6,7 @@ import { Badge } from "../../ui-shadcn/badge";
 import { Button } from "../../ui-shadcn/button";
 import { AGENT_CATEGORY_LABEL_KEYS } from "./AgentMarketCategoryChips";
 import { agentBackendLabel } from "./agentBackendOptions";
+import { agentThinkingLevelLabel } from "./agentThinkingOptions";
 import { useAgentMarketActions } from "./useAgentMarketActions";
 
 /** 模型标签：空 provider/modelId 视同未设置（更新时用空 ref 表达清空，见 AgentMarketEditor）。 */
@@ -78,6 +79,10 @@ export function AgentMarketDetail({ agent, selectionDefault, usePending, onClose
 				<div className="flex flex-col gap-1">
 					<span className="text-micro font-medium text-foreground">{t("agentMarket.backend")}</span>
 					<span className="truncate text-micro text-muted-foreground">{agentBackendLabel(agent.backend)}</span>
+				</div>
+				<div className="flex flex-col gap-1">
+					<span className="text-micro font-medium text-foreground">{t("agentMarket.thinkingLevel")}</span>
+					<span className="truncate text-micro text-muted-foreground">{agentThinkingLevelLabel(agent.thinkingLevel)}</span>
 				</div>
 				<div className="flex min-h-0 flex-col gap-1">
 					<span className="text-micro font-medium text-foreground">{t("agentMarket.detailPrompt")}</span>

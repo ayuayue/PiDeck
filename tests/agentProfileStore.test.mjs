@@ -626,3 +626,37 @@ test("load 剔除顺序里未知/重复的 id，缺失的智能体由排序策�
 		assert.deepEqual(Array.from(reloaded.agentOrder), [ids[2], ids[0]], "未知 id / 非字符串 / 重复项全部剔除");
 	});
 });
+
+test("thinkingLevel 支持创建、读盘白名单归一化、更新清除与复制/重置", async () => {
+	await withStore(async ({ filePath }) => {
+		const store = new AgentProfileStore(filePath);
+		await store.load(1_000);
+
+		const created = await store.create({ name: "深度分析", systemPrompt: "请仔细思考", thinkingLevel: "high" }, 2_000);
+		assert.equal(created.thinkingLevel, "high");
+
+		// 缺键更新保留原值；null 显式清除。
+		const kept = await store.update(created.id, { name: "深度分析2" }, 3_000);
+		assert.equal(kept.thinkingLevel, "high");
+
+		const copy = await store.duplicate(created.id, 3_500);
+		assert.equal(copy.thinkingLevel, "high");
+
+		const cleared = await store.update(created.id, { thinkingLevel: null }, 4_000);
+		assert.equal("thinkingLevel" in cleared, false);
+
+		// 内置智能体编辑后重置，thinkingLevel 随种子恢复清空。
+		await store.update(BUILTIN_TRANSLATE_AGENT_ID, { thinkingLevel: "max" }, 4_500);
+		assert.equal(store.get(BUILTIN_TRANSLATE_AGENT_ID)?.thinkingLevel, "max");
+		const reset = await store.resetBuiltin(BUILTIN_TRANSLATE_AGENT_ID, 5_000);
+		assert.equal("thinkingLevel" in reset, false);
+
+		// 读盘归一化：非法思考强度丢弃，合法保留。
+		const persisted = await readPersisted(filePath);
+		const target = persisted.agents.find((agent) => agent.id === copy.id);
+		target.thinkingLevel = "ultra-bogus";
+		await writeFile(filePath, JSON.stringify(persisted), "utf8");
+		const reloaded = await new AgentProfileStore(filePath).load(6_000);
+		assert.equal("thinkingLevel" in reloaded.agents.find((agent) => agent.id === copy.id), false);
+	});
+});

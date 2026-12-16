@@ -8,6 +8,7 @@ import { AlertTriangle, ChevronDown, Loader2, Search, X } from "lucide-react";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
 import { AgentIcon } from "@/components/agents/AgentIcon";
+import { agentThinkingLevelLabel } from "@/components/agents/market/agentThinkingOptions";
 import { Button } from "@/components/ui-shadcn/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui-shadcn/dialog";
 import { Input } from "@/components/ui-shadcn/input";
@@ -213,10 +214,18 @@ export function WebAgentsDialog(props: {
 											</button>
 											{expanded ? (
 												<div className="flex flex-col gap-2 border-t border-border/60 px-2.5 pt-2 pb-2.5">
-													<div className="flex items-center gap-2 text-micro text-muted-foreground">
+													<div className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
 														<span>{categoryLabel(agent.category)}</span>
 														<span aria-hidden="true">·</span>
 														<span className="font-mono">{agent.model ? `${agent.model.provider}/${agent.model.modelId}` : t("agentMarket.modelUnset")}</span>
+														{agent.thinkingLevel ? (
+															<>
+																<span aria-hidden="true">·</span>
+																<span>
+																	{t("agentMarket.thinkingLevel")}: {agentThinkingLevelLabel(agent.thinkingLevel)}
+																</span>
+															</>
+														) : null}
 													</div>
 													{agent.systemPrompt ? (
 														<>
