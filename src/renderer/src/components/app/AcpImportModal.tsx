@@ -36,6 +36,12 @@ function buildHaystack(session: AcpExternalSessionSummary): string {
 	return buildImportSearchHaystack([session.title, session.toolName, session.namespace, session.sessionId, session.cwd, ts ? formatImportSearchTime(ts) : ""]);
 }
 
+/**
+ * 关掉弹窗时没有扫描结果。必须是模块级稳定引用：`?? []` 每次渲染都是新数组，
+ * useLazyListWindow 按引用在渲染期 setState，存进去的 source 下一帧又对不上，打成 React #301，启动即崩。
+ */
+const EMPTY_ACP_SESSIONS: readonly AcpExternalSessionSummary[] = [];
+
 export function AcpImportModal(props: { showToast: (message: string, duration?: number, kind?: NoticeKind) => void }) {
 	const [project, setProject] = useAtom(acpImportProjectAtom);
 	const [loading, setLoading] = useState(false);
@@ -78,7 +84,7 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 		void runScan(project.id);
 	}, [project, runScan]);
 
-	const sessions = scanResult?.sessions ?? [];
+	const sessions = scanResult?.sessions ?? EMPTY_ACP_SESSIONS;
 	const toolById = useMemo(() => new Map((scanResult?.tools ?? []).map((tool) => [tool.id, tool])), [scanResult]);
 	const toolFiltered = useMemo(() => (activeToolId === "all" ? sessions : sessions.filter((item) => item.toolId === activeToolId)), [sessions, activeToolId]);
 	const filter = useImportSessionFilter<AcpExternalSessionSummary>(toolFiltered, buildHaystack);

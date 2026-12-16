@@ -10,6 +10,7 @@ import test from "node:test";
 const MODALS_SOURCE = readFileSync("src/renderer/src/components/app/ImportModals.tsx", "utf8");
 const WINDOW_HOOK_SOURCE = readFileSync("src/renderer/src/hooks/useLazyListWindow.ts", "utf8");
 const SOURCE_LIST_SOURCE = readFileSync("src/renderer/src/components/app/DirectoryImportSourceList.tsx", "utf8");
+const ACP_IMPORT_SOURCE = readFileSync("src/renderer/src/components/app/AcpImportModal.tsx", "utf8");
 
 const count = (source, pattern) => [...source.matchAll(pattern)].length;
 
@@ -43,6 +44,15 @@ test("增量窗口的哨兵挂载在列表滚动容器上，并在数据源变�
 	assert.match(WINDOW_HOOK_SOURCE, /root:\s*scrollRef\?\.\s*current\s*\?\?\s*null/);
 	assert.match(WINDOW_HOOK_SOURCE, /resolveImportListWindow\(/);
 	assert.match(WINDOW_HOOK_SOURCE, /growImportListWindow\(/);
+});
+
+test("ACP 导入弹窗关掉时不得每次渲染新建空数组喂给增量窗口", () => {
+	// 弹窗常驻挂载。`?? []` 每次都是新引用，窗口 hook 在渲染期 setState 且不收敛，启动即 React #301。
+	assert.match(ACP_IMPORT_SOURCE, /const EMPTY_ACP_SESSIONS: readonly AcpExternalSessionSummary\[\] = \[\]/);
+	assert.match(ACP_IMPORT_SOURCE, /scanResult\?\.sessions \?\? EMPTY_ACP_SESSIONS/);
+	assert.doesNotMatch(ACP_IMPORT_SOURCE, /scanResult\?\.sessions \?\? \[\]/);
+	// 窗口 hook 自己也必须把空数组引用抖动当成已收敛：下一个常驻调用方再写 `?? []` 不能再把启动打崩。
+	assert.match(WINDOW_HOOK_SOURCE, /emptyChurn/);
 });
 
 test("全选在搜索态只作用于命中行", () => {
