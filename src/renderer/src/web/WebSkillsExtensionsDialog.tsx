@@ -60,11 +60,11 @@ export function WebSkillsExtensionsDialog({ open, onOpenChange }: { open: boolea
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			{/* [&>*]:min-w-0：DialogContent 是 grid，直接子项默认 min-width:auto，内部 p.truncate（nowrap）
-			    的 min-content 会把轨道顶宽溢出弹层右缘（移动走查 #2）；给子项归零后 truncate 正常收敛。 */}
-			<DialogContent className="max-h-[80dvh] overflow-hidden sm:max-w-lg [&>*]:min-w-0">
-				<DialogHeader>
-					<DialogTitle className="flex items-center gap-2">
+			{/* 弹层本身是 grid。只给 max-height + overflow-hidden 时，列表会把高度撑开再被裁掉，手机上没有可滚动的区域。
+			    改成定高 flex 列，滚动只发生在当前分页。[&>*]:min-w-0 仍要留：p.truncate 的 min-content 会把弹层顶出右缘。 */}
+			<DialogContent data-assets-sheet="" className="flex h-[min(80dvh,42rem)] max-h-[80dvh] flex-col overflow-hidden sm:max-w-lg [&>*]:min-w-0">
+				<DialogHeader className="shrink-0">
+					<DialogTitle className="flex items-center gap-2 pr-8">
 						<Puzzle className="size-4" />
 						{t("web.assetsTitle")}
 					</DialogTitle>
@@ -74,13 +74,13 @@ export function WebSkillsExtensionsDialog({ open, onOpenChange }: { open: boolea
 				) : state.phase === "error" ? (
 					<p className="py-8 text-center text-sm text-danger">{state.message}</p>
 				) : (
-					<Tabs defaultValue="skills" className="flex min-h-0 flex-col">
-						<TabsList className="self-start">
+					<Tabs defaultValue="skills" className="min-h-0 flex-1">
+						<TabsList className="shrink-0 self-start">
 							<TabsTrigger value="skills">{t("web.tabSkills")}</TabsTrigger>
 							<TabsTrigger value="extensions">{t("web.tabExtensions")}</TabsTrigger>
 						</TabsList>
-						{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-						<TabsContent value="skills" className="min-h-0 overflow-y-auto">
+						{/* scroll-ok: transient —— 一次性弹窗：列表随关闭结束，不是随数据增长的无限流。 */}
+						<TabsContent value="skills" className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain">
 							{state.skills.length === 0 ? (
 								<p className="py-6 text-center text-sm text-text-muted">{t("web.skillsEmpty")}</p>
 							) : (
@@ -106,8 +106,8 @@ export function WebSkillsExtensionsDialog({ open, onOpenChange }: { open: boolea
 								</ul>
 							)}
 						</TabsContent>
-						{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-						<TabsContent value="extensions" className="min-h-0 overflow-y-auto">
+						{/* scroll-ok: transient —— 一次性弹窗：列表随关闭结束，不是随数据增长的无限流。 */}
+						<TabsContent value="extensions" className="min-h-0 touch-pan-y overflow-y-auto overscroll-contain">
 							<p className="mb-2 text-micro text-text-muted">{t("web.extensionRestartHint")}</p>
 							{state.extensions.length === 0 ? (
 								<p className="py-6 text-center text-sm text-text-muted">{t("web.extensionsEmpty")}</p>

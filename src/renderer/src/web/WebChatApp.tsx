@@ -29,6 +29,7 @@ import { WebDshToolsPanel } from "./WebDshToolsPanel";
 import { WebBranchBar } from "./WebBranchBar";
 import { sessionFromPath, sessionPath } from "./webSessionRoute";
 import { WebWorkspaceDrawer } from "./WebWorkspaceDrawer";
+import { useDrawerSwipe } from "./useDrawerSwipe";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui-shadcn/alert-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-shadcn/dialog";
 import { Button } from "@/components/ui-shadcn/button";
@@ -359,27 +360,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		}
 	};
 
-	// 移动端侧栏边缘手势：从左缘 28px 内起手右滑 56px 开抽屉（横向位移占优，不干扰纵向滚动）
-	const edgeSwipeRef = useRef<{ x: number; y: number } | null>(null);
-	const onMainTouchStart = (event: React.TouchEvent<HTMLElement>) => {
-		if (mobileSidebarOpen) return;
-		const touch = event.touches[0];
-		if (touch.clientX <= 28) edgeSwipeRef.current = { x: touch.clientX, y: touch.clientY };
-	};
-	const onMainTouchMove = (event: React.TouchEvent<HTMLElement>) => {
-		const start = edgeSwipeRef.current;
-		if (!start) return;
-		const touch = event.touches[0];
-		const dx = touch.clientX - start.x;
-		const dy = touch.clientY - start.y;
-		if (dx > 56 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-			edgeSwipeRef.current = null;
-			setMobileSidebarOpen(true);
-		}
-	};
-	const onMainTouchEnd = () => {
-		edgeSwipeRef.current = null;
-	};
+	const shellRef = useDrawerSwipe(mobileSidebarOpen, setMobileSidebarOpen, () => overlayOpenRef.current);
 
 	activeSessionIdRef.current = activeSessionId;
 	useEffect(() => {
@@ -1589,7 +1570,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	}, []);
 
 	return (
-		<div className="app web-app wechat-shell flex h-[100dvh] w-full min-w-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-foreground [[data-bg-image=on]_&]:bg-transparent" data-header-hidden={headerHidden ? "on" : undefined}>
+		<div ref={shellRef} className="app web-app wechat-shell flex h-[100dvh] w-full min-w-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-foreground [[data-bg-image=on]_&]:bg-transparent" data-header-hidden={headerHidden ? "on" : undefined}>
 			<WebSidebar
 				state={state}
 				activeSessionId={activeSessionId}
@@ -1607,7 +1588,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				onDeleteProject={handleDeleteProject}
 				mobileAccessory={mobileAccessory}
 			/>
-			<main className="chat-pane flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-bg-panel" onTouchStart={onMainTouchStart} onTouchMove={onMainTouchMove} onTouchEnd={onMainTouchEnd} onTouchCancel={onMainTouchEnd}>
+			<main className="chat-pane flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-bg-panel">
 				<WebHeader
 					headerHidden={headerHidden}
 					title={activeSession?.title || t("web.chooseSession")}

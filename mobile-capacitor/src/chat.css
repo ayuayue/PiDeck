@@ -244,6 +244,17 @@ html[data-native-shell] .app.wechat-shell > .chat-list-pane {
   background: var(--phone-group);
 }
 
+html[data-native-shell] .web-app .brand-lockup .logo-mark,
+html[data-native-shell] .web-app .brand-lockup .web-badge {
+  display: none;
+}
+
+html[data-native-shell] [data-workspace-drawer] {
+  width: min(400px, calc(100vw - 3rem));
+  padding-top: max(12px, env(safe-area-inset-top));
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
 /* 抽屉形态（≤760px，与 web.css 的断点一致）：它是 fixed inset:0，不吃外壳内边距，
    刘海顶边与左侧得自己补；宽屏是静态列，再加就与聊天区错位了。 */
 @media (max-width: 760px) {
@@ -337,9 +348,8 @@ html[data-native-shell] .web-app .sidebar-accessory a {
     min-height: 44px;
   }
 
-  /* 横屏抽屉接近全屏，但留一条聊天边缘让人知道能划回来。 */
   html[data-native-shell] .app.wechat-shell > .chat-list-pane {
-    width: min(62vw, 320px);
+    width: 100%;
   }
 
   html[data-native-shell] .app.wechat-shell .composer {
