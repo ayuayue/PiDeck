@@ -22,7 +22,7 @@
  * - unknown update:忽略(前向兼容,规范允许新增 update 类型)。
  */
 import type { AcpContentBlock, AcpSessionUpdate, AcpStopReason, AcpToolCallUpdate } from "./acpProtocol";
-import { parseUsageUpdate, readAcpCommandsUpdate, readAcpSessionTitle, readAcpPlanEntries, toAcpCommands, type AcpSessionUsage } from "./acpWireTolerance";
+import { canMergeAcpUserChunk, parseUsageUpdate, readAcpChunkMessageId, readAcpCommandsUpdate, readAcpSessionTitle, readAcpPlanEntries, toAcpCommands, type AcpSessionUsage } from "./acpWireTolerance";
 import { fallbackSessionTitle } from "../dsh/dshSessionTitleFold";
 import { defaultToolDetailTranslate, formatToolDetail, type ToolDetailStatus } from "../../shared/formatToolDetail";
 import type { TodoItem } from "../../shared/types/todo";
@@ -52,6 +52,8 @@ export type AcpProjectionState = {
 	localUserEchoes?: Array<{ text: string; echoed: number }>;
 	/** 末条由 user_message_chunk 落下的消息下标:多块并回只针对 chunk 连续块,不针对本地 seed/注入消息。 */
 	lastUserChunkIndex?: number;
+	/** 末条由 user_message_chunk 落下的协议 messageId（若 agent 提供），用于区分连续两条用户消息。 */
+	lastUserChunkMessageId?: string;
 	/**
 	 * 投影侧信道：本次 update 触及的 messages 下标（无消息变更时为 undefined）。
 	 *
@@ -223,10 +225,9 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 			const content = update.content as { type?: string; text?: string; data?: string; mimeType?: string } | undefined;
 			if (!content || typeof content !== "object") return state;
 			const previous = settled.messages.length > 0 ? settled.messages[settled.messages.length - 1] : undefined;
-			// 多块并回仅限「上一条也是 user_message_chunk 落下的消息」:规范一条 update 只带一个 content block,
-			// 同一消息的多块连续到达;本地 seed(appendAcpUserPrompt)与 agent 注入的独立消息不是续块,
-			// 并回会误吞上下文消息(保持独立气泡)。
-			const mergeInto = previous?.role === "user" && state.lastUserChunkIndex === settled.messages.length - 1 ? previous : undefined;
+			const incomingMessageId = readAcpChunkMessageId(update as unknown as Record<string, unknown>);
+			// 多块并回仅限「上一条也是 user_message_chunk 落下的消息」且未命中独立消息边界（messageId 变更或 /compact 等零输出命令）。
+			const previousUser = previous?.role === "user" && state.lastUserChunkIndex === settled.messages.length - 1 ? previous : undefined;
 			if (content.type === "text" && typeof content.text === "string" && content.text) {
 				const chunkText = content.text;
 				// 本地回显去重：prompt 派发时 appendAcpUserPrompt 已把用户消息写进投影，
@@ -247,17 +248,21 @@ export function projectAcpSessionUpdate(state: AcpProjectionState, update: AcpSe
 				// 与本地条目都不同文：是历史回放或 agent 自己的用户侧消息(如注入的上下文)，照常落条目；
 				// 本地未回显条目不再期待回显（否则后续同文回显会被误吞），只留下回显到一半的。
 				next.localUserEchoes = pending.filter((entry) => entry.echoed > 0);
+				const mergeInto = previousUser && canMergeAcpUserChunk({ previousText: previousUser.text, previousHasImages: Boolean(previousUser.images?.length), previousMessageId: state.lastUserChunkMessageId, incomingMessageId, incomingType: "text", incomingText: chunkText }) ? previousUser : undefined;
 				// 多块并回：同一 prompt 的文本块分多条 update 到达时并回最后一条 user 消息。
 				next.messages = mergeInto ? [...settled.messages.slice(0, -1), { ...mergeInto, text: mergeInto.text + chunkText }] : [...settled.messages, { id: nextMessageId(), agentId, role: "user", text: chunkText, timestamp: Date.now() }];
 				next.lastTouched = [next.messages.length - 1];
 				next.lastUserChunkIndex = next.messages.length - 1;
+				next.lastUserChunkMessageId = incomingMessageId;
 				return next;
 			}
 			if (content.type === "image" && typeof content.data === "string" && typeof content.mimeType === "string") {
 				const image = { type: "image" as const, mimeType: content.mimeType, data: content.data };
+				const mergeInto = previousUser && canMergeAcpUserChunk({ previousText: previousUser.text, previousHasImages: Boolean(previousUser.images?.length), previousMessageId: state.lastUserChunkMessageId, incomingMessageId, incomingType: "image" }) ? previousUser : undefined;
 				next.messages = mergeInto ? [...settled.messages.slice(0, -1), { ...mergeInto, images: [...(mergeInto.images ?? []), image] }] : [...settled.messages, { id: nextMessageId(), agentId, role: "user", text: "", images: [image], timestamp: Date.now() }];
 				next.lastTouched = [next.messages.length - 1];
 				next.lastUserChunkIndex = next.messages.length - 1;
+				next.lastUserChunkMessageId = incomingMessageId;
 				return next;
 			}
 			return state;
@@ -567,6 +572,7 @@ export function appendAcpUserPrompt(state: AcpProjectionState, text: string, ima
 		localUserEchoes: [...(state.localUserEchoes ?? []).filter((entry) => entry.echoed > 0), { text, echoed: 0 }],
 		// seed 不是 user_message_chunk 落下的消息,后续 chunk 不得并回进它。
 		lastUserChunkIndex: undefined,
+		lastUserChunkMessageId: undefined,
 		// 新回合开始：上一轮的流式指针作废，避免新回合 chunk 并回上一条 assistant 消息。
 		activeAssistantIndex: undefined,
 		// 上一回合的重试卡已收敛，本回合重试另起一张（不得原地改写历史回合的卡）。
