@@ -2003,8 +2003,8 @@ select:focus-visible {
 .project-group {
   position: relative;
   display: block;
-  /* 项目之间仅保留较小间距，避免目录树过于松散；行内 padding 已承担点击热区。 */
-  margin-bottom: 2px;
+  /* 项目是组间：--space-3，必须大于组内会话行距（0）。行高承担点击热区。 */
+  margin-bottom: var(--space-3);
 }
 .project-group > .conversation:first-child {
   grid-template-columns: 24px minmax(0, 1fr) max-content;
@@ -2057,9 +2057,9 @@ select:focus-visible {
 /* ── Worktree 工作区 ── */
 .worktree-children {
   /* 工作区只通过缩进和柔和底色表达归属，移除容易被误读为分隔线的左侧连接线。 */
-  margin: 2px 4px 4px 26px;
+  margin: var(--space-1) var(--space-1) var(--space-1) 26px;
   border-left: 0;
-  padding: 2px 0 2px 6px;
+  padding: 0 0 0 var(--space-2);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-bg-muted) 56%, transparent);
 }
@@ -2112,7 +2112,7 @@ select:focus-visible {
   display: block;
   width: calc(100% - 8px);
   box-sizing: border-box;
-  margin: 2px 0 2px 8px;
+  margin: 0 0 0 var(--space-2);
   padding: 3px 8px;
   border: none;
   background: transparent;
@@ -2236,7 +2236,7 @@ select:focus-visible {
 .agent-row {
   grid-template-columns: minmax(0, 1fr);
   /* 行高/内边距/圆角由 SessionTree sessionRowClass utility 承担（分层后须与项目行对齐）。 */
-  margin: 1px 0 0 8px;
+  margin: 0 0 0 var(--space-2);
   background: transparent;
   color: var(--color-text-secondary);
   /* 会话/agent 行是 <button>：Chromium 中 button 的 width:auto 会 shrink-to-fit
@@ -2291,7 +2291,7 @@ select:focus-visible {
   align-items: center;
   gap: 7px;
   min-height: 26px;
-  margin: 2px 0;
+  margin: 0;
   padding: 2px 8px;
   border: 0;
   border-radius: var(--radius-md);
@@ -2314,7 +2314,7 @@ select:focus-visible {
 .session-row {
   grid-template-columns: minmax(0, 1fr);
   /* 行高/内边距/圆角由 SessionTree utility 承担；此处只保留宽度与缩进 margin。 */
-  margin: 2px 0 0 8px;
+  margin: 0 0 0 var(--space-2);
   border: 0;
   /* 同 .agent-row：button 的 width:auto 是 shrink-to-fit，fill-available 扣除 margin 撑满。 */
   width: -webkit-fill-available;
@@ -2927,7 +2927,8 @@ select:focus-visible {
   /* 只留上下呼吸空间。左右必须由组件 utility 的百分比留白变量接管；
      若这里写 padding 简写带左右 24px，会在变量失效时把「百分比留白」盖成恒定 24px，
      表现为设置滑块怎么拖都不生效。 */
-  padding-block: 18px 24px;
+  /* 底边是消息流到输入簇的组间（--space-6），必须大于簇内 gap-2（--space-2）。 */
+  padding-block: var(--space-4) var(--space-6);
   padding-inline: 0;
   min-height: 0;
   scroll-padding-top: 28px;

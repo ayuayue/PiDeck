@@ -858,7 +858,7 @@ export function GitPanel(props: GitPanelProps) {
 										</Button>
 									</div>
 								) : (
-									<div className="flex shrink-0 flex-col gap-2 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-2.5 pt-2 pb-1.5">
+									<div className="flex shrink-0 flex-col gap-2 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-3 pt-2 pb-3">
 										<ContextMenu>
 											<ContextMenuTrigger asChild>
 												<Textarea
@@ -885,7 +885,7 @@ export function GitPanel(props: GitPanelProps) {
 												</ContextMenuItem>
 											</ContextMenuContent>
 										</ContextMenu>
-										<div className="flex items-stretch gap-1.5">
+										<div className="flex items-stretch gap-1">
 											{/* AI 摘要钮与「提交」同组同高（32px）：outline 白卡与上方提交框同语言，
 											早前 ghost 裸图标与实心主按钮并排显得割裂（用户反馈不统一） */}
 											<Button
