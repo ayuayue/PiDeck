@@ -6,6 +6,7 @@ import { Capacitor } from "@capacitor/core";
 import { bindMobileWeb, type MobileService } from "@renderer/mobile";
 import { BuiltinLogoMark } from "@renderer/components/app/LogoMark";
 import { WebChatApp } from "@renderer/web/WebChatApp";
+import { clearWebViewCache, hasWebViewCache } from "@renderer/web/webViewCache";
 import { ensureI18nLocale, resolveLocale, setI18nLocale, t } from "@renderer/i18n";
 import { bootstrapWebTheme } from "@renderer/web/webTheme";
 import "@renderer/styles.css";
@@ -192,6 +193,7 @@ function MobileShell() {
       current = connectService(origin, () => {
         if (!active || unauthorized) return;
         unauthorized = true;
+        clearWebViewCache();
         setExpired(true);
         setService(undefined);
         setLoading(true);
@@ -200,22 +202,23 @@ function MobileShell() {
       const restored = await current.restore();
       if (!active) return;
       if (restored) {
-        try {
-          await current.resume({ initial: true });
-        } catch (reason) {
-          if (active && !unauthorized) {
-            setService(current);
-            setError(connectionError(reason));
-          }
-          return;
-        }
-        if (!active || unauthorized) return;
         release = bindMobileWeb(current);
         cleanup = installNativeLifecycleBridge(current, report);
         stopAlerts = installNativeAgentAlerts(current);
         void cleanup.catch(report);
         setExpired(false);
         setService(current);
+        if (hasWebViewCache()) setLoading(false);
+        try {
+          await current.resume({ initial: true });
+        } catch (reason) {
+          if (active && !unauthorized) {
+            const recovery = connectionError(reason);
+            if (!hasWebViewCache() || recovery === "mobile.pairing.rejected") setError(recovery);
+          }
+          return;
+        }
+        if (!active || unauthorized) return;
       }
       setLoading(false);
     }
@@ -249,6 +252,7 @@ function MobileShell() {
           await service.forget();
         }
       }
+      clearWebViewCache();
       await clearSavedOrigin();
       setExpired(false);
       reload();
@@ -259,7 +263,7 @@ function MobileShell() {
     }
   }
 
-  if (loading || error) return <main className="pairing-card"><section>
+  if (error || (loading && (!service || !hasWebViewCache()))) return <main className="pairing-card"><section>
     <header>PiDeck</header>
     {error ? <>
       <article>

@@ -28,6 +28,8 @@ import { WebComposer } from "./WebComposer";
 import { WebDshToolsPanel } from "./WebDshToolsPanel";
 import { WebBranchBar } from "./WebBranchBar";
 import { sessionFromPath, sessionPath } from "./webSessionRoute";
+import { WebReconnectNotice } from "./WebReconnectNotice";
+import { cachedActiveSessionId, cachedSessionMessages, cachedWebState, writeWebViewCache } from "./webViewCache";
 import { WebWorkspaceDrawer } from "./WebWorkspaceDrawer";
 import { useDrawerSwipe } from "./useDrawerSwipe";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui-shadcn/alert-dialog";
@@ -72,8 +74,8 @@ import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
 export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccessory }: { management?: MobileManagement; onChangeDesktop?: () => void; revoking?: boolean; mobileAccessory?: ReactNode } = {}) {
-	const [state, setState] = useState<WebState>({ projects: [], sessions: [], runtimes: [] });
-	const [activeSessionId, setActiveSessionId] = useState<string>("");
+	const [state, setState] = useState<WebState>(cachedWebState);
+	const [activeSessionId, setActiveSessionId] = useState(cachedActiveSessionId);
 	const [draftProjectId, setDraftProjectId] = useState("");
 	const [creatingProjectId, setCreatingProjectId] = useState<string>("");
 	const [connected, setConnected] = useState(false);
@@ -133,8 +135,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const mobileViewport = useIsMobileViewport();
 
 	// ── 本组件自持的 per-session 消息缓存（useChat 切换 id 会重建 Chat 实例） ──
-	const messagesBySessionRef = useRef<Record<string, UIMessage[]>>({});
-	const loadedSessionsRef = useRef<Set<string>>(new Set());
+	const messagesBySessionRef = useRef<Record<string, UIMessage[]>>(cachedSessionMessages());
+	const loadedSessionsRef = useRef<Set<string>>(new Set(Object.keys(messagesBySessionRef.current)));
 	const historyMetaRef = useRef<Record<string, HistoryMeta>>({});
 	// 本页「新建」的零消息草稿：后端切换仅对这类会话开放（复制/克隆/fork 与历史会话自带
 	// 消息记录，后端不可切——消息归属创建时的后端，切了会让历史错位）。
@@ -274,7 +276,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	// 从磁盘拉最新消息窗口覆盖本地（pi 侧不受影响，见 webStreamRecovery.ts）
 	const recoverFromDisk = async (notify: boolean, hold?: boolean) => {
 		const sessionId = activeSessionIdRef.current;
-		if (hold && sessionId) setHistoryPhase({ sessionId, phase: "loading" });
+		const cached = Boolean(sessionId && loadedSessionsRef.current.has(sessionId));
+		if (hold && sessionId && !cached) setHistoryPhase({ sessionId, phase: "loading" });
 		await refreshSessionMessages(sessionId, { fresh: true, recovery: true, notify, catchUp: hold || undefined });
 	};
 	useEffect(() => {
@@ -444,7 +447,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		if (nearBottom) revealHeader();
 	}, [nearBottom, revealHeader]);
 
-	// 桌面命中缓存先展示再重拉。手机必须先挂骨架，慢网也不能把旧内容当成已加载。
+	// 已加载的会话先展示缓存。手机仍然补拉，但不把时间线换成空白骨架。
 	useEffect(() => {
 		if (!activeSessionId) {
 			setHistoryPhase(null);
@@ -452,8 +455,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		}
 		const cached = loadedSessionsRef.current.has(activeSessionId);
 		if (cached) setMessages(messagesBySessionRef.current[activeSessionId] ?? []);
-		if (!cached || mobileViewport) setHistoryPhase({ sessionId: activeSessionId, phase: "loading" });
-		else setHistoryPhase((current) => (current?.sessionId === activeSessionId ? null : current));
+		if (cached) setHistoryPhase((current) => (current?.sessionId === activeSessionId ? null : current));
+		else setHistoryPhase({ sessionId: activeSessionId, phase: "loading" });
 		void refreshSessionMessages(activeSessionId, mobileViewport ? { catchUp: true, fresh: true } : undefined);
 	}, [activeSessionId, setMessages, mobileViewport]);
 
@@ -515,6 +518,9 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		messagesBySessionRef.current[activeSessionId] = messages;
 		loadedSessionsRef.current.add(activeSessionId);
 	}, [messages, activeSessionId, streaming]);
+	useEffect(() => {
+		writeWebViewCache({ state, activeSessionId, messages: messagesBySessionRef.current });
+	}, [state, activeSessionId, messages]);
 
 	// 回合结束（本端流 true→false）后用磁盘快照对齐一次：把乐观消息 id 收敛成历史 id，
 	// 也补回「发送早于首屏历史返回」时被丢弃的那份历史。快照若比本地短（落盘滞后），
@@ -1659,6 +1665,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				<WebBranchBar sessions={state.sessions} activeSessionId={activeSessionId} onSelect={(sessionId) => setActiveSessionId(sessionId)} />
 				{/* 第二批：断线恢复提示（几秒后自动消失） */}
 				{recoveryNotice ? <div className="border-b border-border bg-primary/10 px-3 py-1 text-center text-xs text-primary">{recoveryNotice}</div> : null}
+				{mobileViewport && !connected ? <WebReconnectNotice /> : null}
 				{/* 令牌失效提示：不会自愈，需用户从桌面端重新分享；重试仅覆盖「服务端已恢复同 token」的场景 */}
 				{authExpired ? (
 					<div className="flex items-center justify-center gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-center text-xs text-destructive">
@@ -1674,7 +1681,6 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 					messages={timelineMessages}
 					hasActiveSession={Boolean(activeSession)}
 					historyPhase={activeHistoryPhase}
-					holdHistoryLoading={mobileViewport}
 					historyLoadingLabel={activeSession?.backend === "acp" ? t("web.acpHistoryLoading") : t("web.historyLoading")}
 					onRetryHistory={retryActiveHistory}
 					hasMoreHistory={hasMoreHistory}

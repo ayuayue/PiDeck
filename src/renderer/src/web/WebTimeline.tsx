@@ -701,7 +701,6 @@ export function WebTimeline(props: {
 	hasActiveSession: boolean;
 	/** 首屏历史阶段：loading=骨架（ACP 冷会话要等 runtime 激活），error=重试入口。 */
 	historyPhase?: WebHistoryPhase | null;
-	holdHistoryLoading?: boolean;
 	/** 加载态文案（ACP 恢复与普通会话不同）。 */
 	historyLoadingLabel?: string;
 	onRetryHistory?: () => void;
@@ -907,9 +906,9 @@ export function WebTimeline(props: {
 						</div>
 						<p className="empty-hint">{t("web.emptySelection")}</p>
 					</div>
-				) : (messages.length === 0 || props.holdHistoryLoading) && props.historyPhase === "loading" ? (
+				) : messages.length === 0 && props.historyPhase === "loading" ? (
 					<WebHistoryLoading label={props.historyLoadingLabel ?? t("web.historyLoading")} />
-				) : (messages.length === 0 || props.holdHistoryLoading) && props.historyPhase === "error" ? (
+				) : messages.length === 0 && props.historyPhase === "error" ? (
 					<WebHistoryError onRetry={props.onRetryHistory} />
 				) : messages.length === 0 ? (
 					<div className="empty-state">

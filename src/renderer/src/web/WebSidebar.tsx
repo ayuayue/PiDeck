@@ -16,6 +16,8 @@ import { Input } from "@/components/ui-shadcn/input";
 import { t } from "@/i18n";
 import { WebBrandLockup } from "./WebBrandLockup";
 import { WebBottomSheet } from "./WebBottomSheet";
+import { WebMobileDrawer } from "./WebMobileDrawer";
+import { useIsMobileViewport } from "./useIsMobileViewport";
 import { WEB_SIDEBAR_INITIAL_VISIBLE, growSidebarWindow, resolveSidebarWindow } from "./webSidebarPaging";
 import { groupWebSessionsByParent } from "./webSidebarSessions";
 import { displayProjectName } from "./webProjectLabel";
@@ -315,6 +317,9 @@ export function WebSidebar(props: {
 			return new Set(current).add(activeSessionProjectId);
 		});
 	}, [activeSessionProjectId]);
+
+	const mobileViewport = useIsMobileViewport();
+	if (mobileViewport) return <WebMobileDrawer {...props} />;
 
 	return (
 		<>
