@@ -95,10 +95,11 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // browser:stage-html-preview 接收已读取的 HTML 内容，返回隔离浏览器的快照地址。
 // 2026-12-02：原生全屏查询与状态推送入场（868→870）；撤掉全屏标题栏拖拽区，避免 Tab 点击丢失。
 // 仅新增 appWindowIsFullScreen / appWindowFullScreenChanged，无旧通道删除或改值，前缀数不变。
-// 2026-12-13 Antigravity quota lookup adds acp:tool-usage (870→871); existing tool capabilities are unchanged.
-const CHANNEL_TOTAL = 871;
+// 2026-12-13 Antigravity quota lookup adds acp:tool-usage (870→871).
+// 2026-12-15 mobile pairing adds web:mobile-pairing (871→872); dev WIP adds extensionsVerifyCatalog and acpToolsDiscover (→874).
+const CHANNEL_TOTAL = 874;
 const PREFIX_COUNT = 96;
-const CHANNEL_DIGEST = "21fe5914ce494cdd8b2bfb08dbb65a7080c96eb6b460628be9f4291783d117b4";
+const CHANNEL_DIGEST = "2a995d38851f83eb430ef8c5bef89e09334385d3ffce077b645174f54e85b633";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -133,6 +134,17 @@ test("F3-3 全部通道值匹配 domain:action 形态", () => {
 
 test("F3-4 key=value 排序串联 sha256 与快照摘要一致", () => {
 	assert.equal(sortedDigest(entries), CHANNEL_DIGEST);
+});
+
+test("F3-8 手机配对、ACP 工具发现/校验目录各新增一个通道，原 871 项逐项保持不变", () => {
+	assert.equal(ipcChannels.acpToolUsage, "acp:tool-usage");
+	assert.equal(ipcChannels.webMobilePairing, "web:mobile-pairing");
+	assert.equal(ipcChannels.extensionsVerifyCatalog, "extensions:verify-catalog");
+	assert.equal(ipcChannels.acpToolsDiscover, "acp:tools-discover");
+	const baseline = entries.filter(([key]) => !["webMobilePairing", "extensionsVerifyCatalog", "acpToolsDiscover"].includes(key));
+	assert.equal(baseline.length, 871);
+	assert.equal(sortedDigest(baseline), "21fe5914ce494cdd8b2bfb08dbb65a7080c96eb6b460628be9f4291783d117b4");
+	assert.equal(sortedDigest(baseline.filter(([key]) => key !== "acpToolUsage")), "26c060507b2955bec09ac59628e612c6af369105382efd67fcbc4a6f243d2c3c");
 });
 
 test("F3-7 agentEventTags 单独锚定：8 个标签 + 摘要（与 ipcChannels 不重叠）", () => {

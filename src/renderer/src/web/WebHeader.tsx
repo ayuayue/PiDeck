@@ -6,7 +6,7 @@
  * 运行态来自 useChat status（submitted/streaming）与轮询的 runtime.status 兜底。
  */
 import { useState } from "react";
-import { AlertCircle, Bot, Check, ClipboardCopy, Clock, Copy, Download, EllipsisVertical, FileDown, FoldVertical, GitFork, Menu, Monitor, Moon, PanelRight, Pencil, Puzzle, RefreshCw, RotateCw, Search, Sun, Target, Trash2 } from "lucide-react";
+import { AlertCircle, Archive, Bot, Check, ClipboardCopy, Clock, Copy, Download, EllipsisVertical, FileDown, FoldVertical, GitFork, LogOut, Menu, Monitor, Moon, PanelRight, Pencil, Puzzle, RefreshCw, RotateCw, Search, Sun, Target, Trash2 } from "lucide-react";
 import type { AgentBackend, WebSecurityState } from "../../../shared/types";
 import type { UsageProbeBackend } from "../../../shared/types/providerUsage";
 import { Button } from "@/components/ui-shadcn/button";
@@ -95,6 +95,9 @@ export function WebHeader(props: {
 	onOpenAssets?: () => void;
 	/** 打开「智能体」面板（与桌面智能体页同一份目录；Web 端只读 + 使用）。 */
 	onOpenAgents?: () => void;
+	onOpenArchives?: () => void;
+	onChangeDesktop?: () => void;
+	revoking?: boolean;
 	headerHidden?: boolean;
 }) {
 	const { title, status, onOpenSidebar, backend, acpToolId, acpTools, contextUsage, usageProvider, usageBackend, permissionPreset, actions, onOpenDshTools, onOpenSearch, themePreference, onCycleTheme, canInstall, onInstall, onOpenAssets, onOpenAgents } = props;
@@ -300,12 +303,24 @@ export function WebHeader(props: {
 														{t("agentMarket.title")}
 													</DropdownMenuItem>
 												) : null}
+												{props.onOpenArchives && (
+													<DropdownMenuItem onClick={props.onOpenArchives}>
+														<Archive className="size-4" aria-hidden="true" />
+														{t("web.mobileArchives")}
+													</DropdownMenuItem>
+												)}
 												{onOpenAssets ? (
 													<DropdownMenuItem onClick={onOpenAssets}>
 														<Puzzle className="size-4" aria-hidden="true" />
 														{t("web.assetsTitle")}
 													</DropdownMenuItem>
 												) : null}
+												{props.onChangeDesktop && (
+													<DropdownMenuItem disabled={props.revoking} onClick={props.onChangeDesktop}>
+														<LogOut className="size-4" aria-hidden="true" />
+														{t("web.mobileChangeDesktop")}
+													</DropdownMenuItem>
+												)}
 											</>
 										) : null}
 									</DropdownMenuContent>

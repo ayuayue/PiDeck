@@ -8,7 +8,7 @@
  * 交互：点击项目行 = 展开/收起；点击项目行内的 "+" = 新建会话（POST /api/sessions）；
  * 点击会话行 = 打开会话（切 activeSessionId）。
  */
-import { Fragment, useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Check, ChevronDown, ChevronRight, CirclePlus, Copy, Download, FolderPlus, GitFork, MoreVertical, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui-shadcn/alert-dialog";
@@ -232,6 +232,8 @@ export function WebSidebar(props: {
 	onCreateSession: (projectId: string) => void;
 	onCreateProject: (path: string) => Promise<WebProject>;
 	onDeleteProject: (projectId: string) => Promise<void>;
+	/** 原生壳（Capacitor）抽屉底部入口槽：由 WebChatApp 透传 mobileAccessory。 */
+	mobileAccessory?: ReactNode;
 }) {
 	const { state, activeSessionId, creatingProjectId, connected, mobileOpen } = props;
 	const [search, setSearch] = useState("");
@@ -483,6 +485,14 @@ export function WebSidebar(props: {
 						{state.version ? <span className="ml-auto shrink-0 font-mono text-micro leading-none text-muted-foreground">v{state.version}</span> : null}
 					</div>
 				</div>
+				{/* 原生壳抽屉底部入口（更新等）：shrink-0 页脚，在流内所以永远可达、不遮挡列表；
+				    pb 取 safe-area 与 12px 的较大值，iPhone 主屏幕指示条不会压在入口上。
+				    浏览器 Web 不传 mobileAccessory，这个节点根本不渲染。 */}
+				{props.mobileAccessory ? (
+					<div className="sidebar-accessory shrink-0 border-t border-border/60 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]" data-testid="web-sidebar-accessory">
+						{props.mobileAccessory}
+					</div>
+				) : null}
 			</aside>
 		</>
 	);

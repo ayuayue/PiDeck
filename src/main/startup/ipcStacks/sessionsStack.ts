@@ -129,6 +129,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 
 	const scheduleAcpCatalogRefresh = createAcpCatalogRefresh(ctx);
 	registerSessionIpc({
+		bindMobileArchives: ctx.bindMobileArchives,
 		scheduleAcpCatalogRefresh,
 		projectStore,
 		settingsStore,

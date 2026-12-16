@@ -19,7 +19,11 @@ test("web service default host is 0.0.0.0 in every default-settings site", () =>
 	}
 	const managerSource = readFileSync("src/main/web/WebServiceManager.ts", "utf8");
 	assert.match(managerSource, /normalizeWebHost\(/, "manager must route host through normalizeWebHost");
-	assert.doesNotMatch(managerSource, /127\.0\.0\.1/, "manager must not hard-code 127.0.0.1 fallback");
+	// 默认/兜底路径只能用 0.0.0.0；唯一的 127.0.0.1 是移动端专用监听的回环绑定
+	// （Tailscale/Cloudflared 代理到本机，不对局域网暴露），不属于默认 host 兜底。
+	const mobileLoopback = /async startMobileListener\([^)]*\) \{[\s\S]*?\n\t\}/.exec(managerSource)?.[0] ?? "";
+	assert.match(mobileLoopback, /this\.start\("127\.0\.0\.1"/, "mobile listener must stay on loopback");
+	assert.doesNotMatch(managerSource.replace(mobileLoopback, ""), /127\.0\.0\.1/, "manager must not hard-code 127.0.0.1 fallback outside the mobile-only loopback listener");
 });
 
 test("WebServiceManager falls back to 0.0.0.0 when host setting is blank", async () => {

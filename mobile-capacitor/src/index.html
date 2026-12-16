@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en" data-native-shell>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="color-scheme" content="light dark" />
+    <title>PiDeck Mobile</title>
+    <style>
+      /* The camera is a native view behind the WebView. Keep the aperture clear. */
+      html.qr-scanning, html.qr-scanning body, html.qr-scanning #root { background: transparent !important; }
+      html.qr-scanning .pairing-card { visibility: hidden; }
+      .qr-scan-overlay { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; overflow: hidden; color: white; padding: env(safe-area-inset-top) 20px env(safe-area-inset-bottom); }
+      .qr-scan-frame { width: min(68vw, 46dvh, 296px); aspect-ratio: 1; flex: none; border: 2px solid white; border-radius: 24px; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 58%); }
+      .qr-scan-hint { position: relative; text-align: center; font-size: 16px; color: white; }
+      .qr-scan-cancel { position: relative; min-width: 120px; min-height: 48px; border-radius: 999px; background: rgb(255 255 255 / 20%); font-size: 17px; color: white; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,6 @@
+dist/
+*.apk
+*.aab
+.nsgo/
+dist-echo/
+dist-echo-web/

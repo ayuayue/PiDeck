@@ -7,6 +7,7 @@ import { rendererAppSource } from "./helpers/rendererAppSources.mjs";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 import { agentManagerSource } from "./helpers/agentManagerSources.mjs";
 import { readSessionRuntimeCoordinatorSources } from "./helpers/sessionRuntimeCoordinatorSources.mjs";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const coordinator = readSessionRuntimeCoordinatorSources();
 const main = mainIpcSource;
@@ -36,7 +37,8 @@ test("unbound interactive UI is cancelled and cannot be surfaced as Session UI",
 });
 
 test("Ask Question keeps normalized batch requests pending for the session responder", () => {
-	assert.match(coordinator, /method === "batch_ask"/);
+	assert.match(coordinator, /\["select", "confirm", "input", "editor", "batch_ask"\]\.includes\(event\.payload\.method\)/);
+	assert.match(coordinator, /batchQuestions/);
 	assert.match(uiGate, /hasCustomOption/);
 	assert.match(uiGate, /option\.startsWith\("✎"\)/);
 	assert.match(uiGate, /allowOther: typed\.allowOther === true \|\| hasCustomOption/);
@@ -59,9 +61,31 @@ test("session UI requests remain generation-bound and render in the timeline foo
 	assert.match(toolCards, /askCard\.questions/);
 });
 
-test("Web wiring is Session-first and exposes no Agent compatibility creation", () => {
+test("Web wiring is Session-first and exposes no Agent compatibility creation", async (context) => {
 	assert.match(main, /createSessionDraft: async \(input\)[\s\S]*sessionCatalog\.createDraft/);
-	assert.match(main, /sendSessionPrompt: async \(input\)[\s\S]*sessionRuntimeCoordinator\.send\(applied\.prompt\)/);
+	const routes = readFileSync("src/main/web/WebApiSessionRoutes.ts", "utf8");
+	assert.match(routes, /^[\t ]*const\s+deviceId\s*=\s*this\.deps\.mobilePairing\?\.deviceFor\(\s*response\s*\);/m);
+	assert.match(routes, /\.sendSessionPrompt\(\s*\{\s*sessionId\s*,\s*requestId\s*,[\s\S]*?\}\s*,\s*deviceId\s*,?\s*\)/);
+	const send = main.match(/^([\t ]*)sendSessionPrompt\s*:\s*async\s*\(\s*input\s*,\s*deviceId\s*\)\s*=>\s*\{([\s\S]*?)^\1\},/m);
+	assert.ok(send, "Web sendSessionPrompt must accept input and deviceId separately");
+	assert.match(send[2], /const\s+applied\s*=\s*applyBoundAgentPersona\(\s*\{\s*prompt\s*:\s*input\s*,/);
+	assert.match(send[2], /await\s+sessionRuntimeCoordinator\.send\(\s*applied\.prompt\s*,\s*deviceId\s*\)/);
+	const { createWebRuntimeDeps } = loadTsCommonJs("src/main/startup/webServiceDepsRuntime.ts");
+	const dispatch = context.mock.fn(async () => ({ accepted: true }));
+	const deps = createWebRuntimeDeps({
+		getSessionRuntimeCoordinator: () => ({ send: dispatch }),
+		getAgentProfileStore: () => ({ getBoundAgent: () => ({ systemPrompt: "persona" }) }),
+		getSessionCatalog: () => ({ get: () => ({ status: "draft", backend: "pi" }) }),
+		appLogger: { debug() {} },
+	});
+	const first = { sessionId: "session", requestId: "first", message: "hello" };
+	const next = { ...first, requestId: "next" };
+	await deps.sendSessionPrompt(first, "paired-device");
+	await deps.sendSessionPrompt(next);
+	assert.equal(dispatch.mock.callCount(), 2);
+	const [mobile, web] = dispatch.mock.calls;
+	assert.deepEqual(structuredClone(mobile.arguments), [{ ...first, agentMessage: "persona\n\nhello" }, "paired-device"]);
+	assert.deepEqual(structuredClone(web.arguments), [next, undefined]);
 	// stopSessionRuntime is now a shared helper called from both IPC and the web deps.
 	assert.match(main, /async function stopSessionRuntime\(target[^)]*\)[\s\S]*sessionRuntimeCoordinator\.stopRuntime\(target\)/);
 	assert.doesNotMatch(main, /createAgent:/);

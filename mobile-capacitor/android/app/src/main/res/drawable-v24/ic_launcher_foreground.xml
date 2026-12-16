@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- build/icon-pi-tui.svg: 4×4 glyph, centered in the adaptive icon safe zone. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <group android:translateX="32" android:translateY="32" android:scaleX="11" android:scaleY="11">
+        <path android:fillColor="#E48A7A" android:pathData="M0,0H3V2H2V1H0Z" />
+        <path android:fillColor="#4F8EB3" android:pathData="M0,1H1V2H3V3H1V4H0Z" />
+        <path android:fillColor="#EAB65D" android:pathData="M3,2H4V4H3Z" />
+    </group>
+</vector>

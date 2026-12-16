@@ -78,6 +78,7 @@ function compile() {
 		if (specifier.includes("mainProcessCopy")) {
 			return { mainProcessT: (_locale, key) => key };
 		}
+		if (specifier === "./localPiAgentDir") return loadTsCommonJs("src/main/config/localPiAgentDir.ts");
 		// validateModels 路径不依赖其余模块（parse/usage/catalog 等），返回空对象即可。
 		return {};
 	};
@@ -113,6 +114,8 @@ function recompileWithFetchProbe(onFetch) {
 			};
 		}
 		if (specifier === "./providerModelPagination") {
+			// 模型列表分页真模块（ConfigManager.fetchProviderModels 的唯一出口）：其内部相对导入增无扩展名，
+			// 手动 require 会被 Node 按 ESM 重解析而失败；用 loadTsCommonJs 加载，并把 fetch 探针与 logger 桩透传进去。
 			return loadTsCommonJs("src/main/config/providerModelPagination.ts", {
 				stubs: { "../modelHttp/request": localRequire("../modelHttp/request"), "../logging/sharedLogger": { getAppLogger: () => undefined } },
 			});
@@ -136,6 +139,7 @@ function recompileWithFetchProbe(onFetch) {
 			};
 		}
 		if (specifier.includes("mainProcessCopy")) return { mainProcessT: (_locale, key) => key };
+		if (specifier === "./localPiAgentDir") return loadTsCommonJs("src/main/config/localPiAgentDir.ts");
 		return {};
 	};
 	vm.runInNewContext(output, { module, exports: module.exports, require: localRequire, console, setTimeout, clearTimeout, AbortController, URL, URLSearchParams }, { filename: MODULE_PATH });

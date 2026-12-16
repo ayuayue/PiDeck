@@ -38,9 +38,11 @@ import type {
 } from "../../shared/types";
 import type { PendingUiRequestSnapshot } from "../sessions/SessionRuntimeCoordinator";
 import type { SessionForkResult } from "../sessions/sessionForkCommands";
-import { WebBodyTooLargeError, WebInvalidJsonError, readJson as readJsonBody, sendError as writeError, sendJson as writeJson, sendNoContent as writeNoContent } from "./WebHttpResponders";
+import { WebBodyTooLargeError, WebInvalidJsonError, readJson as readJsonBody, sendError as writeError, sendJson as writeJson, sendNoContent as writeNoContent, webCorsHeaders } from "./WebHttpResponders";
 import { WebStaticAssets } from "./WebStaticAssets";
 import { WebApiRoutes } from "./WebApiRoutes";
+import { handleMobileOperation } from "./mobileOperations";
+import { handleMobileWebGate, isMobileWebOrigin } from "./MobileWebOrigin";
 import { LiteCompatRoutes } from "./LiteCompatRoutes";
 import { WebStateEventHub } from "./WebStateEventHub";
 import { toPublicSessions } from "./WebSessionProjection";
@@ -183,24 +185,14 @@ export class WebServiceManager {
 		await this.start(host, port, requiresAuth, { token: settings.webServiceToken, generatedAt: settings.webServiceTokenGeneratedAt, expiresIn: settings.webServiceTokenExpiresIn });
 	}
 
-	/** 令牌状态机已迁到 WebTokenAuth；以下薄包装保留原调用面（IPC / 生命周期）。 */
-	private applyTokenPolicy(policy: WebTokenPolicy): boolean {
-		return this.tokenAuth.applyPolicy(policy);
-	}
-
 	/** 运行中热应用令牌策略并广播（applySettings 保存路径用，不重启服务）；广播由 WebTokenAuth 的 onChange 统一触发。 */
 	private refreshTokenRuntime(policy: WebTokenPolicy) {
-		this.applyTokenPolicy(policy);
+		this.tokenAuth.applyPolicy(policy);
 	}
 
 	/** 设置页手动修改令牌 / 过期策略（web:set-token IPC）：立即热生效 + 持久化，不重启服务。 */
 	setTokenPolicy(input: { token?: string; expiresIn?: number }): void {
 		this.tokenAuth.setPolicy(input);
-	}
-
-	/** expiresIn > 0 时的绝对过期时刻；0/未设置 → null（永不过期）。 */
-	private computeTokenExpiresAt(): number | null {
-		return this.tokenAuth.expiresAt();
 	}
 
 	/** 轮换访问令牌（设置页「重新生成令牌」）：立即换新并广播状态。 */
@@ -215,7 +207,26 @@ export class WebServiceManager {
 		return { running: false, host: "", port: 0, token: "", requiresAuth: false, tokenExpiresAt: null };
 	}
 
+	bindMobileArchives(actions: import("./MobileArchives").ArchiveActions) {
+		this.deps.mobileArchives?.bind(actions);
+	}
+
+	async manageMobile(input: import("../../shared/types/mobilePairing").MobileAction) {
+		if (this.deps.mobileHost) return this.deps.mobileHost.manage(input);
+		if (!this.deps.mobilePairing) throw new Error("Mobile service unavailable");
+		return this.deps.mobilePairing.manage(input, this.current);
+	}
+
+	private mobileOnly = false;
+
+	async startMobileListener(port = 0) {
+		this.mobileOnly = true;
+		await this.start("127.0.0.1", port, true);
+		return this.getStatus().port;
+	}
+
 	async stop() {
+		this.deps.mobilePairing?.stop();
 		// 解绑 pi 事件源与 DSH 等非 pi 后端的通道事件源，避免服务关闭后仍在转发事件到已失效的 SSE 连接。
 		this.eventStreamRouter.unbindPiSource();
 		this.eventStreamRouter.unbindChannelSource();
@@ -330,25 +341,30 @@ export class WebServiceManager {
 		});
 		this.server = server;
 		// 令牌持久化固定：有持久值沿用（重启不换新，远程设备链接不失效）；缺省则生成并回写设置。
-		this.applyTokenPolicy(tokenPolicy);
+		this.tokenAuth.applyPolicy(tokenPolicy);
 		this.requiresAuth = requiresAuth;
 		this.current = {
 			host,
 			port: this.getPort(server, port),
 			token: this.tokenAuth.token,
 			requiresAuth: this.requiresAuth,
-			tokenExpiresAt: this.computeTokenExpiresAt(),
+			tokenExpiresAt: this.tokenAuth.expiresAt(),
 		};
 	}
 
 	private async handleRequest(request: IncomingMessage, response: ServerResponse, host: string, port: number, server: Server) {
 		const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+		if (this.deps.mobilePairing && !url.pathname.startsWith("/api/")) {
+			this.sendError(response, 404, "webError.apiNotFound", "API not found");
+			return;
+		}
+		if (handleMobileWebGate(request, response, url)) return;
 		if (request.method === "OPTIONS") {
 			this.sendNoContent(response);
 			return;
 		}
 
-		if (url.pathname === "/api/health") {
+		if (!this.mobileOnly && url.pathname === "/api/health" && !isMobileWebOrigin(request.headers.origin)) {
 			this.sendJson(response, {
 				ok: true,
 				service: "PiDeck",
@@ -360,12 +376,49 @@ export class WebServiceManager {
 
 		// webServiceRequiresAuth 为 true 时强制令牌；/api/health 保持免鉴权以便健康检查。
 		// GET 与 SSE 允许 ?token= 查询参数（浏览器 EventSource 无法携带 header），其余走 Authorization: Bearer。
-		if (this.requiresAuth && url.pathname.startsWith("/api/") && !this.tokenAuth.isAuthorized(request, url)) {
+		const mobile = this.deps.mobilePairing;
+		if (mobile && url.pathname === "/api/pair/exchange" && request.method === "POST") {
+			const result = await mobile.exchange(request, this.current, await this.readJson<{ code?: unknown; deviceName?: unknown }>(request, 2048), response);
+			if (result) this.sendJson(response, result, { "cache-control": "no-store" });
+			else this.sendError(response, 401, "webError.unauthorized", "Invalid or expired invitation");
+			return;
+		}
+		const deviceId = url.pathname.startsWith("/api/") ? await mobile?.authorize(request, response, this.current) : undefined;
+		if (!deviceId && url.pathname.startsWith("/api/") && (this.mobileOnly || (this.requiresAuth && !this.tokenAuth.isAuthorized(request, url)) || (!this.requiresAuth && request.headers.authorization?.startsWith("Bearer pdm_")))) {
 			this.sendError(response, 401, "webError.unauthorized", "A valid web service token is required");
 			return;
 		}
 		// PiDeck Lite 移动端兼容（只读）：仅开关打开时接管；/api/state 只对 Go 默认 UA 分流。
-		if (this.liteCompatEnabled && (await this.liteCompat.handle(url, request, response))) return;
+		if (deviceId && mobile) {
+			if (url.pathname === "/api/mobile/poll" && request.method === "POST") {
+				const body = await this.readJson<{ stream?: unknown }>(request, 256);
+				if (!response.destroyed) mobile.polls.poll(deviceId, typeof body?.stream === "string" ? body.stream : "", response);
+				return;
+			}
+			if (url.pathname === "/api/events" && request.method === "GET" && url.searchParams.get("transport") === "poll") {
+				mobile.polls.open(deviceId, response, (writeRaw) => this.stateHub.subscribe({ writeRaw }));
+				return;
+			}
+			if (url.pathname === "/api/chat/status" && request.method === "POST") {
+				const body = await this.readJson<{ id?: unknown; messageId?: unknown; cancel?: unknown }>(request, 4096);
+				const sessionId = typeof body?.id === "string" ? body.id.trim() : "";
+				const requestId = typeof body?.messageId === "string" ? body.messageId.trim() : "";
+				if (!sessionId || !requestId || sessionId.includes("\0") || requestId.includes("\0")) {
+					this.sendError(response, 400, "webError.requestIdRequired", "Session and message IDs are required");
+					return;
+				}
+				if (response.destroyed) return;
+				const status = this.deps.mobileDeliveryStatus?.(sessionId, requestId, deviceId, body.cancel === true) ?? "unknown";
+				this.sendJson(response, { status }, { "cache-control": "no-store" });
+				return;
+			}
+			if (url.pathname === "/api/pair/revoke" && request.method === "POST") {
+				await mobile.revoke(deviceId, response);
+				this.sendJson(response, { ok: true });
+				return;
+			}
+			if (await handleMobileOperation(this.deps, url, request, response, () => this.notifySecurityChanged())) return;
+		} else if (this.liteCompatEnabled && (await this.liteCompat.handle(url, request, response))) return;
 		if (url.pathname === "/api/events" && request.method === "GET") {
 			this.stateHub.handle(request, response);
 			return;
@@ -392,7 +445,7 @@ export class WebServiceManager {
 			response.writeHead(200, {
 				"content-type": "application/json; charset=utf-8",
 				"cache-control": "no-store",
-				"access-control-allow-origin": "*",
+				...webCorsHeaders(response),
 			});
 		}
 		const heartbeat = setInterval(() => {
@@ -463,6 +516,8 @@ export class WebServiceManager {
 			sessions: toPublicSessions(sessions),
 			runtimes,
 			pendingUiRequests: this.deps.listPendingUiRequests(),
+			...(this.deps.getAgentStore ? { agentRevision: this.deps.getAgentStore()?.revision } : {}),
+			...(this.deps.mobileArchives ? { archiveRevision: this.deps.mobileArchives.revision } : {}),
 			// ACP 工具清单（id/name，已按 acpEnabled + enabled 门控）：Web 端后端选择器的 ACP 入口。
 			// 空数组 = 不提供 ACP 选项——本机未开启 ACP 时不能把入口抛给手机端。
 			acpTools: this.deps.listAcpTools?.() ?? [],
@@ -489,7 +544,12 @@ export class WebServiceManager {
 	}
 
 	/** SSE 流式响应（实现在 WebSessionStream）：写协议头、注册路由、心跳保活。 */
-	private handleStream(sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }): void {
+	private handleStream(sessionId: string, request: IncomingMessage, response: ServerResponse, options?: { keepAlive?: boolean }) {
+		const mobile = this.deps.mobilePairing;
+		const device = mobile?.deviceFor(response);
+		if (mobile && device && new URL(request.url ?? "/", "http://localhost").searchParams.get("transport") === "poll") {
+			return mobile.polls.open(device, response, (write, finish) => this.eventStreamRouter.add(sessionId, write, finish, finish, options));
+		}
 		openSessionStream(this.eventStreamRouter, sessionId, request, response, options);
 	}
 

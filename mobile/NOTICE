@@ -1,0 +1,13 @@
+PiDeck Mobile
+Copyright (c) PiDeck contributors
+
+This product bundles NSGo v0.6.0 (github.com/nsgo-dev/nsgo),
+licensed under the Apache License, Version 2.0.
+https://github.com/nsgo-dev/nsgo/blob/main/LICENSE
+
+mobile/internal/client is the PiDeck web API client imported unchanged from
+PiDeck commit 9812adadf (branch legion/delta), part of the PiDeck project and
+licensed under the Apache License, Version 2.0.
+
+Go standard library is used under the BSD 3-Clause License.
+Lucide icons are used through NSGo under the ISC License.

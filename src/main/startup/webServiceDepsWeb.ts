@@ -1,4 +1,5 @@
 import { app } from "electron";
+import { MobileArchives } from "../web/MobileArchives";
 import { isLocalProject } from "../../shared/projectLocation";
 import { agentEventTags } from "../../shared/ipc";
 import type { SessionRecord } from "../../shared/types";
@@ -91,6 +92,8 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			return (getAcpAgentManager()?.localTools.available() ?? settings.acpTools ?? []).filter((tool) => tool.enabled).map(({ id, name, protocol }) => ({ id, name, protocol }));
 		},
 		// 宿主版本号：/api/state 的 version 投影，Web 端侧栏底栏展示。
+		mobileArchives: new MobileArchives(ctx),
+		getAgentStore: ctx.getAgentProfileStore,
 		getAppVersion: () => app.getVersion(),
 		listProjects: () => projectStore.list().filter(isLocalProject),
 		createProject: async (path) => placeNewProject(projectStore, await projectStore.add(path, undefined, settingsStore.get().wslEnabled ? "wsl" : "windows"), settingsStore.get()),

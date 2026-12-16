@@ -12,9 +12,10 @@
  * - useChat 活跃（本端发送）时由调用方置 enabled=false，关流防止双路渲染同一轮；
  * - 流结束（finish / [DONE] / runtime 转 idle 兜底）后由调用方磁盘重拉权威终态。
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { UIMessage } from "ai";
 import { getWebToken } from "./webApi";
+import { historyContainsReply } from "./webHistoryLoad";
 
 /** AI SDK UIMessageStream 单帧（与服务端 WebEventStream 产出的形状一致）。 */
 export type ExternalStreamFrame = Record<string, unknown>;
@@ -241,77 +242,79 @@ export function externalStreamUrl(sessionId: string): string {
  *
  * @param onSettled 一轮外部回复结束（含兜底收口）后回调；调用方负责磁盘重拉权威终态。
  */
-export function useExternalSessionStream(options: { sessionId: string; enabled: boolean; runtimeBusy: boolean; onSettled: (sessionId: string) => void }) {
+export function useExternalSessionStream(options: { sessionId: string; messages: UIMessage[]; enabled: boolean; runtimeBusy: boolean; onSettled: (sessionId: string) => Promise<UIMessage[] | undefined> }) {
 	const { sessionId, enabled, runtimeBusy, onSettled } = options;
-	const [liveMessage, setLiveMessage] = useState<UIMessage | null>(null);
-	const [externalStreaming, setExternalStreaming] = useState(false);
+	const [reply, setReply] = useState<{ sessionId: string; message: UIMessage; streaming: boolean } | null>(null);
+	const liveMessage = enabled && reply?.sessionId === sessionId ? reply.message : null;
+	const externalStreaming = Boolean(liveMessage && reply?.streaming);
 	/** 页面可见性作为开流条件之一：后台关流省电，回前台重开（进 effect 依赖）。 */
 	const [visible, setVisible] = useState(() => (typeof document === "undefined" ? true : document.visibilityState === "visible"));
-	const mergerRef = useRef<ExternalReplyMerger | null>(null);
-	const esRef = useRef<EventSource | null>(null);
-	const settledFiredRef = useRef(false);
+	const settleRef = useRef<(() => void) | null>(null);
+	const invalidateRef = useRef<(() => void) | null>(null);
+	const lastReply = useRef<UIMessage | null>(null);
+	const priorId = useRef<string | undefined>(undefined);
+	const tailId = useRef<string | undefined>(undefined);
+	tailId.current = options.messages?.at(-1)?.id;
 	const onSettledRef = useRef(onSettled);
 	onSettledRef.current = onSettled;
 
-	// runtimeBusy 镜像：兜底收口需要捕获 busy→idle 边沿，不能只看当前值。
-	const runtimeBusyRef = useRef(runtimeBusy);
-	runtimeBusyRef.current = runtimeBusy;
-
-	const closeStream = () => {
-		esRef.current?.close();
-		esRef.current = null;
-	};
 	const clearLive = () => {
-		mergerRef.current = null;
-		setLiveMessage(null);
-		setExternalStreaming(false);
+		invalidateRef.current?.();
+		lastReply.current = null;
+		setReply(null);
 	};
-
-	/** 一轮结束：清打字机状态但保留连接（跨轮保活）；磁盘重拉落地后再清除 liveMessage（避免终态重复或闪断）。 */
-	const settle = (withReload: boolean) => {
-		if (settledFiredRef.current) return;
-		settledFiredRef.current = true;
-		// 不关流：服务端 keepAlive 已重置翻译器，连接留给下一轮（见组件注释）。
-		// 关流只发生在 enabled/sessionId/可见性变化时（主 effect 清理函数）。
-		setExternalStreaming(false);
-		if (!withReload || !sessionId) {
-			clearLive();
-			return;
-		}
-		// onSettled（磁盘重拉）成功落地后原子清除 live：终态直接从磁盘消息无缝接管。
-		// 重拉失败则保留 live（至少有最后一帧内容），下次会话切换/刷新再收敛。
-		void Promise.resolve(onSettledRef.current(sessionId))
-			.then(() => clearLive())
-			.catch(() => {});
-	};
+	useEffect(clearLive, [enabled, sessionId]);
 
 	useEffect(() => {
-		if (!enabled || !sessionId || typeof document === "undefined" || !visible) {
-			closeStream();
-			return;
-		}
-		mergerRef.current ??= new ExternalReplyMerger();
-		settledFiredRef.current = false;
-		// 每次开流重置合并器：防止上一轮残留（服务端每条连接的翻译器也是全新实例）。
-		mergerRef.current.reset();
-		setLiveMessage(null);
-		setExternalStreaming(false);
+		if (!enabled || !sessionId || typeof document === "undefined" || !visible) return;
+		const merger = new ExternalReplyMerger();
+		let closed = false;
+		let settled = false;
+		let revision = 0;
+		let retry: ReturnType<typeof setTimeout> | undefined;
+		const catchUp = async (request: number, attempt = 0) => {
+			const live = lastReply.current;
+			const history = await onSettledRef.current(sessionId);
+			if (closed || revision !== request || lastReply.current !== live) return;
+			if (history && (!live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, priorId.current)))) {
+				lastReply.current = null;
+				setReply(null);
+			} else if (attempt < 4) {
+				retry = setTimeout(() => void catchUp(request, attempt + 1), 300 * 2 ** attempt);
+			}
+		};
+		const settle = () => {
+			if (closed || settled) return;
+			settled = true;
+			merger.finish();
+			setReply((current) => (current ? { ...current, streaming: false } : null));
+			clearTimeout(retry);
+			void catchUp(++revision);
+		};
+		settleRef.current = settle;
+		invalidateRef.current = () => {
+			revision++;
+			clearTimeout(retry);
+			settled = true;
+			merger.finish();
+		};
 
 		const es = new EventSource(externalStreamUrl(sessionId));
-		esRef.current = es;
 		es.onopen = () => {
+			if (closed) return;
 			// 每条连接的服务端流都从「本轮开头」开始：外部流是 keepAlive 订阅，中途接入/断线重连时
 			// 服务端先整段回放本轮已产出的帧（见 WebEventStreamRouter.replayRun）。所以连接建立一律
 			// 重置本地合并器，让回放从零重建；保留 liveMessage 直到第一帧到达，避免闪断。
 			// 不重置的话重连后新旧内容会叠加（工具卡重复、正文翻倍）。
-			settledFiredRef.current = false;
-			mergerRef.current?.reset();
+			settled = false;
+			merger.reset();
+			clearTimeout(retry);
+			void catchUp(++revision);
 		};
 		es.onmessage = (event: MessageEvent<string>) => {
-			const merger = mergerRef.current;
-			if (!merger) return;
+			if (closed) return;
 			if (event.data === "[DONE]") {
-				settle(true);
+				settle();
 				return;
 			}
 			let frame: ExternalStreamFrame;
@@ -322,21 +325,28 @@ export function useExternalSessionStream(options: { sessionId: string; enabled: 
 			}
 			// 跨轮保活：同一连接上新一轮的 start 帧 → 重置合并器与收尾标记，继续打字机。
 			// （服务端 keepAlive 在 [DONE] 后换了新翻译器，start 是新一轮的第一个帧。）
-			if (frame.type === "start" && merger.isFinished()) {
+			if (merger.isFinished()) {
+				if (frame.type !== "start") return;
 				merger.reset();
-				settledFiredRef.current = false;
+				settled = false;
 			}
+			if (!merger.hasContent() && (!lastReply.current || lastReply.current.id !== frame.messageId)) priorId.current = tailId.current;
 			const snapshot = merger.applyFrame(frame);
 			if (snapshot) {
-				setLiveMessage(snapshot.message);
-				setExternalStreaming(!snapshot.finished);
+				clearTimeout(retry);
+				lastReply.current = snapshot.message;
+				setReply({ sessionId, message: snapshot.message, streaming: !snapshot.finished });
 			}
-			if (merger.isFinished()) settle(true);
+			if (merger.isFinished()) settle();
 		};
 		// 网络断开：浏览器自动重连；本地保留已合并内容（重连后继续追加）。
 		// enabled 变化（useChat 起流/切会话）时由清理函数主动关流。
 		return () => {
-			closeStream();
+			closed = true;
+			clearTimeout(retry);
+			settleRef.current = null;
+			invalidateRef.current = null;
+			es.close();
 		};
 		// runtimeBusy 不在依赖里：它只通过下方边沿 effect 参与收口，不重建连接。
 	}, [enabled, sessionId, visible]);
@@ -351,21 +361,11 @@ export function useExternalSessionStream(options: { sessionId: string; enabled: 
 	// runtimeBusy→false 边沿兜底：收尾帧在断线间隙丢失时（finish 没送达但 pi 已跑完），
 	// 由状态通道的 idle 信号收口这轮打字机；短轮（busy 翻转极快）也由这里统一清理。
 	useEffect(() => {
-		if (runtimeBusy) return;
-		if (!externalStreaming && !liveMessage) return;
+		if (runtimeBusy || !externalStreaming || !visible) return;
 		// 等一个宏任务再收口：正常路径的 [DONE] 可能紧随其后到达，优先走带磁盘重拉的 settle。
-		const timer = setTimeout(() => {
-			if (settledFiredRef.current) return;
-			mergerRef.current?.finish();
-			settle(true);
-		}, 600);
+		const timer = setTimeout(() => settleRef.current?.(), 600);
 		return () => clearTimeout(timer);
-	}, [runtimeBusy, externalStreaming, liveMessage]);
+	}, [runtimeBusy, externalStreaming, liveMessage, visible]);
 
-	// 切会话/禁用时清打字机状态（closeStream 由主 effect 清理函数完成）。
-	useEffect(() => {
-		if (!enabled || !sessionId) clearLive();
-	}, [enabled, sessionId]);
-
-	return { liveMessage, externalStreaming, clearLive };
+	return { liveMessage, externalStreaming, priorId: priorId.current, clearLive };
 }

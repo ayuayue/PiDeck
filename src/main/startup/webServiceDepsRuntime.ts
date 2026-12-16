@@ -17,7 +17,11 @@ export function createWebRuntimeDeps(ctx: WebServiceContext) {
 
 	const webPersonaInjectedSessions = new Set<string>();
 	return {
-		sendSessionPrompt: async (input) => {
+		mobileDeliveryStatus: (sessionId, requestId, deviceId, cancel) => {
+			const status = getSessionRuntimeCoordinator().mobileDeliveryStatus(sessionId, requestId, deviceId, cancel);
+			return status === "pending" && agentManager.isWaitingForProjectTrust(sessionId) ? "trust" : status;
+		},
+		sendSessionPrompt: async (input, deviceId) => {
 			// 绑定智能体的会话：仅在首轮把角色设定拼进载荷（pi 走隐藏通道，dsh/acp 退化为可见前缀）。
 			// 桌面 IPC 是另一个发送入口，两边共用 applyBoundAgentPersona 的判定与组合语义；
 			// 注入点必须在 send 之前——会话首条一旦落盘，角色设定就随上下文生效。
@@ -35,7 +39,7 @@ export function createWebRuntimeDeps(ctx: WebServiceContext) {
 			}
 			// 晚装配单例在回调入口取一次当前实例（本块构造时协调器还未赋值）。
 			const sessionRuntimeCoordinator = getSessionRuntimeCoordinator();
-			const result = await sessionRuntimeCoordinator.send(applied.prompt);
+			const result = await sessionRuntimeCoordinator.send(applied.prompt, deviceId);
 			if (result.accepted && applied.injected) webPersonaInjectedSessions.add(input.sessionId);
 			if (result.agentId) {
 				const tab = agentManager.list().find((candidate) => candidate.id === result.agentId);

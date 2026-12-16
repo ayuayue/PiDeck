@@ -7,7 +7,7 @@
  * state 载荷几乎不变，靠 JSON 比对免推）。快照内容本身由宿主注入 loadState 提供。
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { serializePublicWebPayload } from "./WebHttpResponders";
+import { serializePublicWebPayload, webCorsHeaders } from "./WebHttpResponders";
 
 type StateEventClient = { writeRaw: (wire: string) => boolean };
 
@@ -42,13 +42,19 @@ export class WebStateEventHub {
 	 * 捕捉桌面端发起的目录变更（改名/删除/导入）。快照与上次广播一致则不推——流式期间
 	 * pi 事件高频但 state 载荷几乎不变，靠 JSON 比对免推。
 	 */
+	subscribe(client: StateEventClient) {
+		this.stateEventClients.add(client);
+		void this.push([client], true);
+		return () => this.stateEventClients.delete(client);
+	}
+
 	handle(request: IncomingMessage, response: ServerResponse): void {
 		response.writeHead(200, {
 			"content-type": "text/event-stream; charset=utf-8",
 			"cache-control": "no-cache, no-transform",
 			connection: "keep-alive",
 			"x-accel-buffering": "no",
-			"access-control-allow-origin": "*",
+			...webCorsHeaders(response),
 		});
 		response.flushHeaders?.();
 
@@ -63,9 +69,7 @@ export class WebStateEventHub {
 				}
 			},
 		};
-		this.stateEventClients.add(client);
-		// 连接即推当前快照：前端订阅成功后不再需要首拉 /api/state。
-		void this.push([client], true);
+		const unsubscribe = this.subscribe(client);
 
 		// 心跳：防代理/浏览器空闲断连（与会话流同节奏）。
 		const heartbeat = setInterval(() => {
@@ -81,7 +85,7 @@ export class WebStateEventHub {
 		}, 15_000);
 		const cleanup = () => {
 			clearInterval(heartbeat);
-			this.stateEventClients.delete(client);
+			unsubscribe();
 			if (!response.writableEnded) {
 				try {
 					response.end();

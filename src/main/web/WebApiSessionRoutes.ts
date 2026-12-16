@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
-import { readBoundedFile, WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { readBoundedFile, webCorsHeaders } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import type { WebServiceDependencies } from "./WebServiceManager";
@@ -243,7 +243,7 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 				"content-type": "text/html; charset=utf-8",
 				"content-disposition": `attachment; filename="pideck-session-${safeTitle}.html"`,
 				"cache-control": "no-store",
-				...WEB_CORS_HEADERS,
+				...webCorsHeaders(response),
 			});
 			response.end(html);
 		} catch (error) {
@@ -300,8 +300,8 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 			/** 计划模式等隐藏指令（复用桌面 composer 的 agentMessage 通道）：仅发给 pi，不进用户时间线。 */
 			agentMessage?: string;
 		}>(request, CHAT_MAX_BODY_BYTES);
-		const sessionId = body.id?.trim();
-		if (!sessionId) {
+		const sessionId = typeof body.id === "string" ? body.id.trim() : "";
+		if (!sessionId || sessionId.includes("\0") || (body.messageId !== undefined && (typeof body.messageId !== "string" || body.messageId.includes("\0")))) {
 			this.sendError(response, 400, "webError.requestIdRequired", "session id is required");
 			return true;
 		}
@@ -327,19 +327,25 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 		// 桌面端也不会落盘。messageId 是本轮 user 消息 id：同一轮重试保持不变（天然
 		// 幂等），不同轮必然不同，正好是投递缓存需要的键；缺失时退化为一次性 UUID。
 		const requestId = body.messageId?.trim() || crypto.randomUUID();
+		if (response.destroyed) return true;
+		const deviceId = this.deps.mobilePairing?.deviceFor(response);
 
 		// 先开流（事件可能在 prompt 预检返回前就到达），再发 prompt。
-		this.handleStream(sessionId, request, response);
+		const rejectPoll = this.handleStream(sessionId, request, response);
+		if (deviceId && !rejectPoll) response.write(": connected\n\n");
 		// agentMessage 只在非空时携带；长度上限与 /prompt 端点的消息体限制对齐，防滥用注入超长隐藏指令
 		const agentMessage = typeof body.agentMessage === "string" ? body.agentMessage.trim().slice(0, 64 * 1024) : "";
 		const result = await this.deps
-			.sendSessionPrompt({
-				sessionId,
-				requestId,
-				message: message || " ",
-				...(images.length > 0 ? { images } : {}),
-				...(agentMessage ? { agentMessage } : {}),
-			})
+			.sendSessionPrompt(
+				{
+					sessionId,
+					requestId,
+					message: message || " ",
+					...(images.length > 0 ? { images } : {}),
+					...(agentMessage ? { agentMessage } : {}),
+				},
+				deviceId,
+			)
 			.catch((error: unknown) => ({
 				accepted: false as const,
 				error: error instanceof Error ? error.message : String(error),
@@ -349,7 +355,8 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 			// 前端 useChat 会进入 error 状态并可重试。
 			// 无法直接访问 router 的 entry，走响应流写协议帧。
 			const errText = typeof result.error === "string" ? result.error : "Prompt was rejected";
-			this.writeStreamError(response, errText);
+			if (rejectPoll) rejectPoll(errText);
+			else this.writeStreamError(response, errText);
 			return true;
 		}
 		return true;

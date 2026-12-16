@@ -1,0 +1,360 @@
+/**
+ * chat.css — Capacitor 原生壳（iOS / Android App）聊天主界面。
+ *
+ * 作用域：所有规则都挂在 html[data-native-shell] 下，该属性只在
+ * mobile-capacitor/src/index.html 设置。浏览器 Web 与桌面端加载同一份
+ * WebChatApp，但没有这个属性 → 本文件一条规则都不命中（零污染）。
+ *
+ * 分工（不重复造第二套）：
+ * - shell.css 负责全局底色/字体/16px 输入下限/按压缩放/弹层与配对页；
+ * - 本文件只负责配对后聊天主屏的四块：导航栏、消息流、输入区、抽屉侧栏。
+ * 颜色一律取 shell.css 的 --phone-* 与 web.css 的语义 token，不硬编码。
+ *
+ * iOS 口径：44pt 导航栏与命中区、44pt 列表行、16px 正文、0.5px hairline
+ * 分隔、无卡片无阴影。输入框字号由 shell.css 的 max(16px, 1rem) 兜底，
+ * 这里不再重复声明，只补间距与聚焦观感。
+ */
+
+/* ── 0. 外壳：键盘可视高度 + safe-area ───────────────────────────────── */
+
+html[data-native-shell] {
+  background: var(--phone-panel);
+  /* shell.css 只关掉 body 的橡皮筋；根元素仍会把整页拽动。 */
+  overscroll-behavior: none;
+}
+
+html[data-native-shell] .app.wechat-shell {
+  /* WebChatApp 把 visualViewport 高度写进 --native-viewport-height：
+     WKWebView 弹键盘时 100dvh 不变，只有 visualViewport 收缩，
+     沿用 100dvh 会让输入卡沉到键盘底下。变量缺失（首帧）回落 100dvh。 */
+  height: var(--native-viewport-height, 100dvh);
+  /* 横屏刘海在左右：外壳补齐；顶/底由 WebChatApp 的 env() 内边距承担。 */
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+html[data-native-shell] .app.wechat-shell > .chat-pane {
+  overflow: hidden;
+  background: var(--phone-panel);
+}
+
+/* ── 1. 导航栏：44pt、标题 17px、动作 44pt 命中区 ────────────────────── */
+
+html[data-native-shell] .web-header {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 2px;
+  gap: 2px;
+  border-bottom: 0;
+  box-shadow: inset 0 -1px var(--color-border-subtle);
+  background-color: var(--phone-panel);
+}
+
+html[data-native-shell] .web-header h1 {
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+/* 运行态压在标题右侧：11px 小字 + 6px 圆点，读起来像 iOS 的副标题。 */
+html[data-native-shell] .web-header [role="status"] {
+  gap: 4px;
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+}
+
+html[data-native-shell] .web-header [role="status"] > span:first-child {
+  width: 6px;
+  height: 6px;
+}
+
+/* 44 × 44（HIG 下限）：图标钮统一 44pt、动作间距收到 0，
+   窄屏才塞得下 4–5 个入口而不把标题挤没。按压反馈由 shell.css 统一下调透明度。 */
+html[data-native-shell] .mobile-sidebar-toggle,
+html[data-native-shell] .web-header-actions button {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-native-shell] .web-header-actions {
+  gap: 0;
+}
+
+/* ── 2. 消息流：16px 正文、iOS 实心气泡 ──────────────────────────────── */
+
+html[data-native-shell] .message-timeline {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  background: var(--phone-panel);
+  /* 键盘弹出后聚焦行不被输入区压住。 */
+  scroll-padding-bottom: calc(24px + var(--native-keyboard-inset, 0px));
+}
+
+html[data-native-shell] .web-app .message-list {
+  padding: 12px 16px 16px;
+}
+
+/* 正文字号：16px 是 iOS 阅读基准（web.css 沿用桌面 token，手机上像脚注）。 */
+html[data-native-shell] .web-app .message-list .markdown-body,
+html[data-native-shell] .web-app .user-turn .user-bubble {
+  font-size: 16px;
+  line-height: 1.55;
+}
+
+/* 用户气泡：iMessage 形态——系统蓝实心、18px 圆角、贴右。
+   web.css 默认是浅蓝底深字（网页观感）。前景取 --phone-panel：
+   亮色时是白字（#0064db 上 4.9:1），暗色时是深字（#69b4ff 上足够），
+   一套声明两个主题都成立，不用第二块覆盖。 */
+html[data-native-shell] .web-app .user-turn .user-bubble {
+  max-width: 84%;
+  padding: 9px 13px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--phone-blue);
+  color: var(--phone-panel);
+}
+
+/* 气泡内链接/强调继承气泡文字色，否则品牌蓝压在品牌蓝上看不见。 */
+html[data-native-shell] .web-app .user-turn .user-bubble a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* 过程组左侧导轨在窄屏收窄：桌面 8px 缩进 + 24px 内边距在 375px 上吃掉正文宽度。 */
+html[data-native-shell] .web-app .execution-fold-details {
+  padding-left: 8px;
+}
+
+/* 回到底部浮钮：36px → 44pt 命中区，阴影只留一层极轻的分离感。 */
+html[data-native-shell] .message-timeline > button.z-10 {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  box-shadow: 0 1px 6px rgb(0 0 0 / 12%);
+}
+
+/* ── 3. 空状态：居中、无卡片、一行引导 ───────────────────────────────── */
+
+html[data-native-shell] .web-app .empty-state {
+  min-height: 54vh;
+  gap: 10px;
+  padding: 0 24px;
+}
+
+html[data-native-shell] .web-app .empty-greeting {
+  gap: 12px;
+}
+
+html[data-native-shell] .web-app .empty-greeting h1 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+html[data-native-shell] .web-app .empty-hint {
+  max-width: 30ch;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+/* ── 4. 输入区：iOS 输入附属栏 ───────────────────────────────────────── */
+
+html[data-native-shell] .app.wechat-shell .composer {
+  padding: 8px 10px 10px;
+  border-top: 0.5px solid var(--color-border-default);
+  background-color: var(--phone-panel);
+}
+
+/* 内嵌输入框底色：iOS 的 field 在亮色比面板暗一档、暗色比面板亮一档。
+   同一个 color-mix 表达式在两个主题下都自动落到正确的一侧
+   （亮：#e7e7e7 ≈ iOS #e9e9eb；暗：#303033 ≈ iOS #2c2c2e）。 */
+html[data-native-shell] .web-app .composer-box {
+  border-color: transparent;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--phone-panel) 90%, var(--color-text-primary));
+  box-shadow: none;
+}
+
+html[data-native-shell] .web-app .composer-box:focus-within {
+  border-color: var(--phone-blue);
+  box-shadow: none;
+}
+
+html[data-native-shell] .web-app .composer textarea {
+  padding: 10px 14px 8px;
+  line-height: 1.45;
+}
+
+html[data-native-shell] .web-app .composer textarea::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+/* 发送钮：38pt 圆形视觉 + ::after 外扩到 44pt 命中区——视觉仍是聊天 App 的
+   标准尺寸，手指也不会点空。禁用态换深一档底色，否则在输入框底上隐形。 */
+html[data-native-shell] .web-app .web-send {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  background: var(--phone-blue);
+  color: var(--phone-panel);
+}
+
+html[data-native-shell] .web-app .web-send::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+}
+
+html[data-native-shell] .web-app .web-send:disabled {
+  background: var(--color-bg-hover);
+  color: var(--color-text-tertiary);
+}
+
+/* 工具行：密集图标行给 40pt（行内仍有 4px 间隔，不至于互相吃点击），
+   只有主行动作走满 44pt。 */
+html[data-native-shell] .web-app [data-testid="web-composer-ops-row"] button,
+html[data-native-shell] .web-app [data-testid="web-composer-model-row"] button {
+  min-width: 40px;
+  min-height: 40px;
+}
+
+/* 输入区上方的错误/待答横幅：iOS 圆角条，与输入卡同宽。 */
+html[data-native-shell] .web-app .composer-above {
+  padding: 6px 10px;
+}
+
+html[data-native-shell] .web-app .composer-above > * {
+  border-radius: 12px;
+}
+
+/* ── 5. 抽屉侧栏：iOS 分组列表（44pt 行、hairline、安全区）────────────── */
+
+html[data-native-shell] .app.wechat-shell > .chat-list-pane {
+  border-right: 0.5px solid var(--color-border-default);
+  background: var(--phone-group);
+}
+
+/* 抽屉形态（≤760px，与 web.css 的断点一致）：它是 fixed inset:0，不吃外壳内边距，
+   刘海顶边与左侧得自己补；宽屏是静态列，再加就与聊天区错位了。 */
+@media (max-width: 760px) {
+  html[data-native-shell] .app.wechat-shell > .chat-list-pane {
+    padding-top: env(safe-area-inset-top);
+    padding-left: env(safe-area-inset-left);
+  }
+}
+
+html[data-native-shell] .web-app .mobile-sidebar-backdrop {
+  background: rgb(0 0 0 / 40%);
+}
+
+html[data-native-shell] .web-app .list-toolbar {
+  height: 44px;
+}
+
+html[data-native-shell] .web-app .mobile-sidebar-close {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* 列表行 44pt：项目行与会话行同高（iOS 列表行标准），字号 16px。
+   web.css 的 36px 是浏览器触屏密度，原生壳按 App 密度放开。 */
+html[data-native-shell] .web-app .project-row > button,
+html[data-native-shell] .web-app .session-row {
+  height: 44px;
+  min-height: 44px;
+}
+
+html[data-native-shell] .web-app .session-row .conversation-title strong,
+html[data-native-shell] .web-app .project-row strong {
+  font-size: 16px;
+}
+
+/* hairline 分隔：iOS 用 0.5px 线表达层级，不用卡片与色块。 */
+html[data-native-shell] .web-app .session-row {
+  box-shadow: inset 0 -0.5px 0 var(--color-border-subtle);
+}
+
+/* 子代理缩进在窄屏收紧：桌面那套左边框导轨在抽屉里会再吃掉一列宽度。 */
+html[data-native-shell] .web-app .project-children {
+  margin-left: 4px;
+  border-left: 0;
+}
+
+html[data-native-shell] .web-app .session-more-button {
+  min-width: 36px;
+  min-height: 36px;
+}
+
+/* 底部状态栏：没有入口槽时自己承担 safe-area，主屏幕指示条不会压住连接状态。 */
+html[data-native-shell] .app.wechat-shell > .chat-list-pane > .sidebar-bottom-actions:last-child {
+  height: auto;
+  min-height: 30px;
+  padding-bottom: max(env(safe-area-inset-bottom), 6px);
+}
+
+/* 底部入口槽（WebChatApp 的 mobileAccessory：更新等）：抽屉最后一行、流内固定，
+   永远可点且不遮挡列表；safe-area 由它的 pb-[max(env(...))] 承担，这里不重复。
+   把任意传入内容收成 iOS 列表页脚：整行 44pt、居中、15px。 */
+html[data-native-shell] .web-app .sidebar-accessory {
+  border-top-color: var(--color-border-subtle);
+}
+
+html[data-native-shell] .web-app .sidebar-accessory > * {
+  width: 100%;
+}
+
+html[data-native-shell] .web-app .sidebar-accessory button,
+html[data-native-shell] .web-app .sidebar-accessory a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  font-size: 15px;
+}
+
+/* ── 6. 横屏：矮视口优先保住对话与输入区 ─────────────────────────────── */
+
+@media (orientation: landscape) and (max-height: 520px) {
+  html[data-native-shell] .web-header {
+    height: 44px;
+    min-height: 44px;
+  }
+
+  html[data-native-shell] .web-header-actions button,
+  html[data-native-shell] .mobile-sidebar-toggle {
+    min-height: 44px;
+  }
+
+  /* 横屏抽屉接近全屏，但留一条聊天边缘让人知道能划回来。 */
+  html[data-native-shell] .app.wechat-shell > .chat-list-pane {
+    width: min(62vw, 320px);
+  }
+
+  html[data-native-shell] .app.wechat-shell .composer {
+    padding: 6px 8px;
+  }
+
+  /* 横屏可视高度只剩 300–400px：输入卡与空状态都不能再吃大块留白。 */
+  html[data-native-shell] .web-app .empty-state {
+    min-height: 38vh;
+    padding: 0 16px;
+  }
+
+  html[data-native-shell] .web-app .message-list {
+    padding: 8px 12px 12px;
+  }
+
+  html[data-native-shell] .web-app .composer textarea {
+    max-height: 24dvh;
+    min-height: 40px;
+    padding: 8px 12px 6px;
+  }
+}
