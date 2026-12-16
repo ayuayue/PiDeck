@@ -104,15 +104,19 @@ html[data-native-shell] .web-app .user-turn .user-bubble {
   line-height: 1.55;
 }
 
-/* 用户气泡：iMessage 形态——系统蓝实心、18px 圆角、贴右。
-   web.css 默认是浅蓝底深字（网页观感）。前景取 --phone-panel：
-   亮色时是白字（#0064db 上 4.9:1），暗色时是深字（#69b4ff 上足够），
-   一套声明两个主题都成立，不用第二块覆盖。 */
+/* 用户气泡：默认（亮色）主题用白底深字，细边框让它从白色聊天底上分开。
+   暗色仍用系统蓝，否则白底会和深色面板糊在一起。 */
 html[data-native-shell] .web-app .user-turn .user-bubble {
   max-width: 84%;
   padding: 9px 13px;
-  border: 0;
+  border: 1px solid rgb(0 0 0 / 14%);
   border-radius: 18px;
+  background: #fff;
+  color: var(--color-text-primary);
+}
+
+html[data-native-shell][data-theme="dark"] .web-app .user-turn .user-bubble {
+  border: 0;
   background: var(--phone-blue);
   color: var(--phone-panel);
 }

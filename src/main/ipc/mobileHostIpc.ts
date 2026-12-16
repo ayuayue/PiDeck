@@ -1,7 +1,8 @@
-import { ipcMain, type BrowserWindow } from "electron";
+import { dialog, ipcMain, type BrowserWindow } from "electron";
 import { ipcChannels } from "../../shared/ipc";
-import type { MobileAction } from "../../shared/types/mobilePairing";
+import type { MobileAction, MobileApkAction } from "../../shared/types/mobilePairing";
 import type { WebServiceManager } from "../web/WebServiceManager";
+import { getMobileApkOffer } from "../web/mobileApkOffer";
 
 export function registerMobileHostIpc(getMainWindow: () => BrowserWindow | null, manager?: Partial<Pick<WebServiceManager, "manageMobile">>) {
 	ipcMain.handle(ipcChannels.webMobilePairing, (event, input: MobileAction) => {
@@ -16,5 +17,22 @@ export function registerMobileHostIpc(getMainWindow: () => BrowserWindow | null,
 				throw new Error("Invalid mobile relay config");
 		}
 		return manager.manageMobile(input);
+	});
+	ipcMain.handle(ipcChannels.webMobileApk, async (event, input: MobileApkAction) => {
+		const window = getMainWindow();
+		if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Mobile install package unavailable");
+		if (!input || (input.action !== "status" && input.action !== "prepare" && input.action !== "save")) throw new Error("Invalid mobile apk action");
+		const offer = getMobileApkOffer();
+		if (!offer) throw new Error("Mobile install package unavailable");
+		if (input.action === "status") return offer.status();
+		if (input.action === "prepare") return offer.prepare();
+		const info = await offer.prepare();
+		const { canceled, filePath } = await dialog.showSaveDialog(window, {
+			defaultPath: `PiDeck-Mobile-${info.version ?? "latest"}.apk`,
+			filters: [{ name: "Android Package", extensions: ["apk"] }],
+		});
+		if (canceled || !filePath) return { ...info, canceled: true };
+		await offer.copyTo(filePath);
+		return { ...info, canceled: false, savedPath: filePath };
 	});
 }

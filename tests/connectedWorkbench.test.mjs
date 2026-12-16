@@ -201,8 +201,8 @@ test("UI 接线契约：侧栏入口/全应用挂载/代次闸门/只读边界�
 	assert.match(dialog, /history\.unavailable/);
 	assert.match(dialog, /history\.empty/);
 	assert.doesNotMatch(dialog, /sessions\.send\b|sessions\.create\b|terminal\.create|runRuntime\(/);
-	assert.match(sidebar, /connected-workbench-open/);
-	assert.match(sidebar, /setConnectedWorkbenchOpen\(true\)/);
+	assert.doesNotMatch(sidebar, /connected-workbench-open/, "侧栏入口先隐藏，功能仍由弹框保留");
+	assert.doesNotMatch(sidebar, /setConnectedWorkbenchOpen\(true\)/);
 	assert.match(overlays, /<ConnectedWorkbenchDialog \/>/);
 	for (const dictionary of [zhCn, enUs, zhTw]) {
 		assert.match(dictionary, /"connectedWorkbench\.open":/);

@@ -31,6 +31,18 @@ export type MobileRelaySaveInput = {
 
 export type MobileAction = { action: "enable"; channel?: MobileChannel; retryLocalProxy?: boolean } | { action: "relay-save"; relay: MobileRelaySaveInput } | { action: "status" | "disable" | "invite" | "cancel" } | { action: "revoke"; deviceId: string };
 
+/** 手机安装包只从这条固定路径下载。查询参数只做缓存刷新，服务端不拿它当文件名。 */
+export const MOBILE_APK_DOWNLOAD_PATH = "/download/pideck-mobile.apk";
+
+export type MobileApkAction = { action: "status" | "prepare" | "save" };
+
+export type MobileApkInfo = {
+	ready: boolean;
+	version?: string;
+	canceled?: boolean;
+	savedPath?: string;
+};
+
 export type MobileStatus = {
 	state: "disabled" | "unavailable" | "unconfigured" | "ready";
 	channel?: MobileChannel;

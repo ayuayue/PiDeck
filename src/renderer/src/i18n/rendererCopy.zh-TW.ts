@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 2095e92cef4cfdb0e429078a05b342a6df5bc4ac52a78b9a9878901b2e62f632（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: c55fbbc1767c854ed18803b1da246965f925258c00001cbb443292a234a7582d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6478,6 +6478,16 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.revoke": "移除",
 	"settings.mobile.confirm": "確認移除並斷開",
 	"settings.mobile.error": "操作失敗，請重試。",
+	"settings.mobile.apkTitle": "安裝手機端",
+	"settings.mobile.apkHint": "可把安裝包下載到這臺電腦，也可以讓手機掃描二維碼直接安裝。二維碼使用當前 Web 服務，不另開下載服務。",
+	"settings.mobile.apkDownload": "下載到電腦",
+	"settings.mobile.apkPrepare": "獲取安裝包",
+	"settings.mobile.apkPreparing": "正在下載官方安裝包…",
+	"settings.mobile.apkReady": "已準備好 {version}。",
+	"settings.mobile.apkSaved": "已儲存到 {path}",
+	"settings.mobile.apkScan": "用手機瀏覽器掃碼下載並安裝",
+	"settings.mobile.apkNeedWeb": "請先開啟 Web 服務，或開啟上方的手機連線。手機需要能訪問這個地址。",
+	"settings.mobile.apkFailed": "官方安裝包下載失敗，請檢查網路後重試。",
 	"settings.webLocalServiceDesc": "開啟後會在本機啟動 HTTP 服務，區域網內其他裝置可通過你的電腦 IP 和埠訪問",
 	"settings.webQrTitle": "掃碼訪問",
 	"settings.webQrDesc": "僅用於瀏覽器訪問。手機 App 配對請前往「設定 → 連線手機」。",
@@ -7161,7 +7171,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"web.mobileArchives": "會話歸檔",
 	"web.mobileArchiveConfirm": "歸檔「{name}」及其子會話？可從已歸檔列表恢復。",
 	"web.mobileArchiveBusy": "會話或子會話仍有執行例項、待處理請求或排隊訊息。請先處理並停止執行例項。",
-	"web.mobileChangeDesktop": "撤銷授權並更換桌面",
+	"web.mobileChangeDesktop": "斷開並連線其他裝置",
 	"web.agentsUseHint": "立即在所選專案裡新建一條繫結該智慧體的會話；角色設定在首輪發送時注入，不顯示在對話正文裡",
 	"web.agentsTargetProject": "目標專案",
 	"web.agentsNoProject": "暫無專案",

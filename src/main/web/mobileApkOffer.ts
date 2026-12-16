@@ -1,0 +1,236 @@
+import { createHash } from "node:crypto";
+import { createReadStream, createWriteStream, statSync } from "node:fs";
+import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import type { ServerResponse } from "node:http";
+import { join } from "node:path";
+import type { MobileApkInfo } from "../../shared/types/mobilePairing";
+import { MOBILE_APK_DOWNLOAD_PATH } from "../../shared/types/mobilePairing";
+
+/** 与手机更新清单同一份官方地址。不接受调用方传入的 URL。 */
+export const MOBILE_APK_MANIFEST_URL = "https://github.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json";
+
+const MAX_APK_BYTES = 300 * 1024 * 1024;
+const MAX_MANIFEST_BYTES = 96 * 1024;
+const MANIFEST_TIMEOUT_MS = 20_000;
+const APK_TIMEOUT_MS = 5 * 60_000;
+const VERSION_PATTERN = /^\d{1,4}(\.\d{1,4}){0,3}$/;
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const REDIRECT_HOSTS = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com"]);
+
+export type MobileApkResponse = {
+	ok: boolean;
+	status: number;
+	url: string;
+	body?: ReadableStream<Uint8Array> | null;
+	arrayBuffer?: () => Promise<ArrayBuffer>;
+};
+
+export type MobileApkFetcher = (url: string, init: { signal: AbortSignal }) => Promise<MobileApkResponse>;
+
+type OfficialApk = { version: string; url: string; sha256: string; size: number };
+
+function officialApkUrl(version: string): string {
+	return `https://github.com/ayuayue/PiDeck/releases/download/mobile-v${version}/PiDeck-Mobile-${version}.apk`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** 只接受清单里指向不可变 mobile-v 发布包的 Android 项。其它地址一律拒绝。 */
+export function readOfficialMobileApk(raw: unknown): OfficialApk | null {
+	if (!isRecord(raw) || raw.schema !== 1 || raw.appId !== "com.pideck.mobile" || raw.channel !== "stable" || !isRecord(raw.android)) return null;
+	const android = raw.android;
+	const version = android.versionName;
+	if (typeof version !== "string" || !VERSION_PATTERN.test(version)) return null;
+	if (android.url !== officialApkUrl(version)) return null;
+	if (typeof android.sha256 !== "string" || !SHA256_PATTERN.test(android.sha256)) return null;
+	if (typeof android.size !== "number" || !Number.isSafeInteger(android.size) || android.size <= 0 || android.size > MAX_APK_BYTES) return null;
+	return { version, url: android.url, sha256: android.sha256, size: android.size };
+}
+
+function assertRedirectHost(url: string): void {
+	let parsed: URL;
+	try {
+		parsed = new URL(url);
+	} catch {
+		throw new Error("MOBILE_APK_UNTRUSTED_URL");
+	}
+	if (parsed.protocol !== "https:" || !REDIRECT_HOSTS.has(parsed.hostname)) throw new Error("MOBILE_APK_UNTRUSTED_URL");
+}
+
+async function* readBody(response: MobileApkResponse, limit: number): AsyncGenerator<Uint8Array> {
+	let seen = 0;
+	const take = (chunk: Uint8Array): Uint8Array => {
+		seen += chunk.byteLength;
+		if (seen > limit) throw new Error("MOBILE_APK_TOO_LARGE");
+		return chunk;
+	};
+	if (response.body && typeof response.body.getReader === "function") {
+		const reader = response.body.getReader();
+		try {
+			while (true) {
+				const next = await reader.read();
+				if (next.done) return;
+				if (next.value && next.value.byteLength > 0) yield take(next.value);
+			}
+		} finally {
+			reader.releaseLock();
+		}
+	}
+	if (typeof response.arrayBuffer === "function") {
+		const chunk = take(new Uint8Array(await response.arrayBuffer()));
+		if (chunk.byteLength > 0) yield chunk;
+		return;
+	}
+	throw new Error("MOBILE_APK_EMPTY");
+}
+
+async function fetchBounded(fetchImpl: MobileApkFetcher, url: string, timeoutMs: number, limit: number): Promise<Uint8Array> {
+	const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+	assertRedirectHost(response.url || url);
+	if (!response.ok) throw new Error("MOBILE_APK_DOWNLOAD_FAILED");
+	const chunks: Uint8Array[] = [];
+	for await (const chunk of readBody(response, limit)) chunks.push(chunk);
+	return Buffer.concat(chunks);
+}
+
+async function downloadToFile(fetchImpl: MobileApkFetcher, url: string, timeoutMs: number, expected: OfficialApk, file: string): Promise<void> {
+	const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
+	assertRedirectHost(response.url || url);
+	if (!response.ok) throw new Error("MOBILE_APK_DOWNLOAD_FAILED");
+	const hash = createHash("sha256");
+	let size = 0;
+	const sink = createWriteStream(file);
+	try {
+		for await (const chunk of readBody(response, expected.size)) {
+			size += chunk.byteLength;
+			hash.update(chunk);
+			if (!sink.write(chunk)) await new Promise<void>((resolve) => sink.once("drain", () => resolve()));
+		}
+	} catch (error) {
+		sink.destroy();
+		throw error;
+	}
+	await new Promise<void>((resolve, reject) => {
+		sink.end(() => resolve());
+		sink.once("error", reject);
+	});
+	if (size !== expected.size || hash.digest("hex") !== expected.sha256) throw new Error("MOBILE_APK_CHECKSUM");
+}
+
+/**
+ * 官方 APK 的本机缓存。设置页「下载到电脑」和 Web/隧道上的扫码安装读的是同一份文件。
+ * 下载地址只来自官方清单校验结果，不接受外部传入。
+ */
+export class MobileApkOffer {
+	private inflight: Promise<MobileApkInfo> | null = null;
+
+	constructor(
+		private readonly dir: string,
+		private readonly fetchImpl: MobileApkFetcher,
+	) {}
+
+	async status(): Promise<MobileApkInfo> {
+		const cached = await this.cached();
+		return cached ? { ready: true, version: cached.version } : { ready: false };
+	}
+
+	prepare(): Promise<MobileApkInfo> {
+		this.inflight ??= this.prepareOnce().finally(() => {
+			this.inflight = null;
+		});
+		return this.inflight;
+	}
+
+	async copyTo(destination: string): Promise<void> {
+		const cached = await this.cached();
+		if (!cached) throw new Error("MOBILE_APK_NOT_READY");
+		await copyFile(this.apkPath(), destination);
+	}
+
+	serve(response: ServerResponse, head: boolean): boolean {
+		const file = this.apkPath();
+		let size = 0;
+		try {
+			size = statSync(file).size;
+		} catch {
+			return false;
+		}
+		if (size <= 0 || size > MAX_APK_BYTES) return false;
+		response.writeHead(200, {
+			"content-type": "application/vnd.android.package-archive",
+			"content-length": String(size),
+			"content-disposition": 'attachment; filename="PiDeck-Mobile.apk"',
+			"cache-control": "no-store",
+			"x-content-type-options": "nosniff",
+		});
+		if (head) {
+			response.end();
+			return true;
+		}
+		const stream = createReadStream(file);
+		stream.on("error", () => response.destroy());
+		response.on("close", () => stream.destroy());
+		stream.pipe(response);
+		return true;
+	}
+
+	private apkPath(): string {
+		return join(this.dir, "current.apk");
+	}
+
+	private async cached(): Promise<{ version: string } | null> {
+		try {
+			const meta = JSON.parse(await readFile(join(this.dir, "current.json"), "utf8")) as { version?: unknown; bytes?: unknown };
+			const file = await stat(this.apkPath());
+			if (typeof meta.version !== "string" || meta.bytes !== file.size || file.size <= 0 || file.size > MAX_APK_BYTES) return null;
+			return { version: meta.version };
+		} catch {
+			return null;
+		}
+	}
+
+	private async prepareOnce(): Promise<MobileApkInfo> {
+		const manifestBytes = await fetchBounded(this.fetchImpl, MOBILE_APK_MANIFEST_URL, MANIFEST_TIMEOUT_MS, MAX_MANIFEST_BYTES);
+		const official = readOfficialMobileApk(JSON.parse(Buffer.from(manifestBytes).toString("utf8")));
+		if (!official) throw new Error("MOBILE_APK_MANIFEST_REJECTED");
+		const existing = await this.cached();
+		if (existing?.version === official.version) {
+			const meta = JSON.parse(await readFile(join(this.dir, "current.json"), "utf8")) as { sha256?: unknown };
+			if (meta.sha256 === official.sha256) return { ready: true, version: official.version };
+		}
+		await mkdir(this.dir, { recursive: true });
+		const partial = join(this.dir, "current.apk.partial");
+		try {
+			await downloadToFile(this.fetchImpl, official.url, APK_TIMEOUT_MS, official, partial);
+			await rename(partial, this.apkPath());
+		} catch (error) {
+			await rm(partial, { force: true });
+			throw error;
+		}
+		await writeFile(join(this.dir, "current.json"), JSON.stringify({ version: official.version, sha256: official.sha256, bytes: official.size, url: official.url }), "utf8");
+		return { ready: true, version: official.version };
+	}
+}
+
+let installed: MobileApkOffer | null = null;
+
+export function installMobileApkOffer(offer: MobileApkOffer | null): void {
+	installed = offer;
+}
+
+export function getMobileApkOffer(): MobileApkOffer | null {
+	return installed;
+}
+
+/** 缓存还没准备好时返回 false，由调用方回 404。不把请求路径拼进文件名。 */
+export function serveInstalledMobileApk(response: ServerResponse, head: boolean): boolean {
+	return installed?.serve(response, head) ?? false;
+}
+
+export async function removeMobileApkCache(dir: string): Promise<void> {
+	await rm(dir, { recursive: true, force: true });
+}
+
+export { MOBILE_APK_DOWNLOAD_PATH };

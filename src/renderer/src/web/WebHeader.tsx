@@ -113,7 +113,7 @@ export function WebHeader(props: {
 	// 2026-10 评审：会话动作与全局入口原是两个相邻溢出菜单（横…/竖⋮），触屏没有 tooltip，
 	// 「重命名在哪个菜单里」全靠背。合并为一个 ⋮ 菜单，内部用标签分「会话/应用」两组。
 	const hasSessionMenuActions = Boolean(actions && (actions.onRename || actions.onRestart || actions.onCompact || actions.onClone || actions.onCopyMarkdown || actions.onExportHtml || actions.onDuplicate || actions.onDelete || actions.onRefreshMessages || actions.onOpenWorkspace));
-	const hasGlobalMenuEntries = Boolean(onOpenSearch || onCycleTheme || (canInstall && onInstall) || onOpenAssets || onOpenAgents);
+	const hasGlobalMenuEntries = Boolean(onOpenSearch || onCycleTheme || (canInstall && onInstall) || onOpenAssets || onOpenAgents || props.onChangeDesktop);
 	// 手机标题与状态同排；较宽屏幕恢复上下两行。低频动作在窄屏收进溢出菜单。
 	return (
 		<>

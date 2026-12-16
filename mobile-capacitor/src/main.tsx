@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, LoaderCircle, Monitor, QrCode, ScanLine, WifiOff } from "lucide-react";
+import { ChevronLeft, LoaderCircle, LogOut, Monitor, QrCode, ScanLine, WifiOff } from "lucide-react";
 import { mobileManagement } from "@renderer/mobile/mobileManagement";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
@@ -236,7 +236,14 @@ function MobileShell() {
     setError(undefined);
     try {
       if (localOnly) await service.forget();
-      else await service.revoke();
+      else {
+        try {
+          await service.revoke();
+        } catch {
+          // 电脑已关机或隧道断了时，撤销请求到不了桌面。本机仍要忘掉连接，否则无法改连另一台。
+          await service.forget();
+        }
+      }
       await clearSavedOrigin();
       setExpired(false);
       reload();
@@ -265,7 +272,7 @@ function MobileShell() {
       <p className="mt-4">{t("mobile.pairing.restoring")}</p>
     </article>}
   </section></main>;
-  return management ? <WebChatApp mobileAccessory={<UpdatesButton />} management={management} onChangeDesktop={() => void changeDesktop()} revoking={revoking} /> : <PairingPage expired={expired} onPaired={reload} />;
+  return management ? <WebChatApp mobileAccessory={<><button type="button" data-testid="mobile-disconnect" disabled={revoking} onClick={() => void changeDesktop()}><LogOut size={19} aria-hidden="true" />{t("web.mobileChangeDesktop")}</button><UpdatesButton /></>} management={management} onChangeDesktop={() => void changeDesktop()} revoking={revoking} /> : <PairingPage expired={expired} onPaired={reload} />;
 }
 
 async function start(): Promise<void> {

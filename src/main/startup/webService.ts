@@ -1,5 +1,6 @@
 import { join } from "node:path";
-import { app, dialog, session } from "electron";
+import { app, dialog, net, session } from "electron";
+import { installMobileApkOffer, MobileApkOffer } from "../web/mobileApkOffer";
 import { mobileCloudflare } from "../web/remoteAccess/mobileServe";
 import { mobileRelay, mobileRelayDefaults } from "../web/remoteAccess/mobileRelay";
 import { MobileHost } from "../web/MobileHost";
@@ -18,6 +19,7 @@ import { createWebSurfaceDeps } from "./webServiceDepsWeb";
  * 之后的 applySettings / 初始探测仍在 index.ts 原位置，顺序不变。
  */
 export function startWebService(ctx: WebServiceContext): void {
+	installMobileApkOffer(new MobileApkOffer(join(app.getPath("userData"), "mobile-apk"), (url, init) => net.fetch(url, { signal: init.signal })));
 	const deps: WebServiceDependencies = { ...createWebSurfaceDeps(ctx), ...createWebRuntimeDeps(ctx) };
 	const cloud = mobileCloudflare(
 		ctx.appLogger,

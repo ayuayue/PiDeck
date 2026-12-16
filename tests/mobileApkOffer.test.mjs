@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+
+const offerModule = loadTsCommonJs("src/main/web/mobileApkOffer.ts");
+const urlModule = loadTsCommonJs("src/renderer/src/components/app/settings/mobileApkUrl.ts");
+const { MobileApkOffer, readOfficialMobileApk, MOBILE_APK_MANIFEST_URL, MOBILE_APK_DOWNLOAD_PATH } = offerModule;
+const { mobileApkDownloadUrl } = urlModule;
+
+const version = "1.2.3";
+const body = Buffer.from("pideck-mobile-apk");
+const sha256 = createHash("sha256").update(body).digest("hex");
+const apkUrl = `https://github.com/ayuayue/PiDeck/releases/download/mobile-v${version}/PiDeck-Mobile-${version}.apk`;
+
+function manifest(overrides = {}) {
+	return {
+		schema: 1,
+		appId: "com.pideck.mobile",
+		channel: "stable",
+		android: { versionName: version, url: apkUrl, sha256, size: body.length, ...overrides },
+	};
+}
+
+function response(url, bytes, ok = true) {
+	return { ok, status: ok ? 200 : 500, url, arrayBuffer: async () => Uint8Array.from(bytes).buffer };
+}
+
+const plain = (value) => JSON.parse(JSON.stringify(value));
+
+test("official manifest only accepts the immutable mobile-v package", () => {
+	assert.deepEqual(plain(readOfficialMobileApk(manifest())), { version, url: apkUrl, sha256, size: body.length });
+	assert.equal(readOfficialMobileApk(manifest({ url: "https://evil.example/PiDeck-Mobile-1.2.3.apk" })), null);
+	assert.equal(readOfficialMobileApk(manifest({ sha256: "not-a-sha256" })), null);
+	assert.equal(readOfficialMobileApk({ ...manifest(), appId: "other.app" }), null);
+});
+
+test("prepare streams the official package and ignores a caller-supplied url", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-mobile-apk-"));
+	const seen = [];
+	const offer = new MobileApkOffer(dir, async (url) => {
+		seen.push(url);
+		if (url === MOBILE_APK_MANIFEST_URL) return response(url, Buffer.from(JSON.stringify(manifest())));
+		if (url === apkUrl) return response("https://release-assets.githubusercontent.com/apk", body);
+		throw new Error(`unexpected ${url}`);
+	});
+	try {
+		const info = await offer.prepare();
+		assert.deepEqual(plain(info), { ready: true, version });
+		assert.deepEqual(seen, [MOBILE_APK_MANIFEST_URL, apkUrl]);
+		assert.equal(await readFile(join(dir, "current.apk"), "utf8"), body.toString());
+		await offer.prepare();
+		assert.deepEqual(seen, [MOBILE_APK_MANIFEST_URL, apkUrl, MOBILE_APK_MANIFEST_URL]);
+		const headers = {};
+		const head = {
+			writeHead(_status, value) {
+				Object.assign(headers, value);
+			},
+			end() {},
+			on() {},
+		};
+		assert.equal(offer.serve(head, true), true);
+		assert.equal(headers["content-disposition"], 'attachment; filename="PiDeck-Mobile.apk"');
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("a checksum mismatch does not publish the package", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-mobile-apk-"));
+	const offer = new MobileApkOffer(dir, async (url) => {
+		if (url === MOBILE_APK_MANIFEST_URL) return response(url, Buffer.from(JSON.stringify(manifest())));
+		return response("https://objects.githubusercontent.com/apk", Buffer.from("tampered"));
+	});
+	try {
+		await assert.rejects(offer.prepare(), /MOBILE_APK_CHECKSUM/);
+		await assert.rejects(stat(join(dir, "current.apk")));
+		assert.equal(offer.serve({ writeHead() {} }, true), false);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
+test("scan url reuses the phone connection or the current web service", () => {
+	const remote = mobileApkDownloadUrl({ remoteBaseUrl: "https://phone.example.dev/pair?token=secret" });
+	assert.equal(remote, `https://phone.example.dev${MOBILE_APK_DOWNLOAD_PATH}`);
+	assert.equal(mobileApkDownloadUrl({ web: { running: true, host: "127.0.0.1", port: 3210, token: "secret", requiresAuth: true, tokenExpiresAt: null } }), null);
+	const lan = mobileApkDownloadUrl({
+		web: { running: true, host: "0.0.0.0", port: 3210, token: "secret", requiresAuth: true, tokenExpiresAt: null },
+		addresses: [{ address: "192.168.1.8", interfaceName: "Wi-Fi", cidr: null, isPrivate: true, family: "IPv4" }],
+	});
+	assert.equal(lan, `http://192.168.1.8:3210${MOBILE_APK_DOWNLOAD_PATH}`);
+	assert.equal(lan.includes("secret"), false);
+});

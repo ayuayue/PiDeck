@@ -7,6 +7,7 @@ import { Checkbox } from "../../ui-shadcn/checkbox";
 import { Input } from "../../ui-shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { Switch } from "../../ui-shadcn/switch";
+import { MobileApkInstall } from "./MobileApkInstall";
 import { useQrDataUrl } from "./useQrDataUrl";
 
 export function MobilePairingSection() {
@@ -79,6 +80,7 @@ export function MobilePairingSection() {
 	};
 	return (
 		<section className="grid gap-4">
+			<MobileApkInstall remoteBaseUrl={status?.baseURL} />
 			<div className="flex items-center justify-between gap-4">
 				<div className="grid gap-1">
 					<h2 className="text-sm font-semibold">{t("settings.tabs.phone")}</h2>

@@ -36,6 +36,8 @@ import type {
 	UpdateSessionRecordInput,
 	WebServiceStatusInfo,
 } from "../../shared/types";
+import { MOBILE_APK_DOWNLOAD_PATH } from "../../shared/types/mobilePairing";
+import { serveInstalledMobileApk } from "./mobileApkOffer";
 import type { PendingUiRequestSnapshot } from "../sessions/SessionRuntimeCoordinator";
 import type { SessionForkResult } from "../sessions/sessionForkCommands";
 import { WebBodyTooLargeError, WebInvalidJsonError, readJson as readJsonBody, sendError as writeError, sendJson as writeJson, sendNoContent as writeNoContent, webCorsHeaders } from "./WebHttpResponders";
@@ -354,6 +356,15 @@ export class WebServiceManager {
 
 	private async handleRequest(request: IncomingMessage, response: ServerResponse, host: string, port: number, server: Server) {
 		const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
+		// 固定安装包路径必须在手机监听的非 /api/ 404 之前。只认 pathname，查询串不能改成别的文件。
+		if (url.pathname === MOBILE_APK_DOWNLOAD_PATH) {
+			if (request.method !== "GET" && request.method !== "HEAD") {
+				this.sendError(response, 405, "webError.apiNotFound", "API not found");
+				return;
+			}
+			if (!serveInstalledMobileApk(response, request.method === "HEAD")) this.sendError(response, 404, "webError.apiNotFound", "API not found");
+			return;
+		}
 		if (this.deps.mobilePairing && !url.pathname.startsWith("/api/")) {
 			this.sendError(response, 404, "webError.apiNotFound", "API not found");
 			return;

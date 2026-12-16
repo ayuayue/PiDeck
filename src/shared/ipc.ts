@@ -259,7 +259,6 @@ export const ipcChannels = {
 	sessionsCatalogReadOutline: "sessions:catalog-read-outline",
 	/** pi-subagents 扩展子代理列表：合成 record、桥接快照、工具调用推导。 */
 	sessionsListSubagents: "sessions:list-subagents",
-	/** 会话级文件修改汇总：从会话文件全量显示消息聚合 write/edit/create/patch。 */
 	/** 会话级 todo 快照：从会话文件 pi-deck-todo custom 条目重建最新计划。 */
 	sessionsListSessionTodo: "sessions:list-session-todo",
 	/**
@@ -552,6 +551,7 @@ export const ipcChannels = {
 	/** 查询 Web 服务运行状态（端口 / 本次启动的访问令牌 / 是否要求鉴权） */
 	webServiceStatus: "web:status",
 	webMobilePairing: "web:mobile-pairing",
+	webMobileApk: "web:mobile-apk", // 下载官方手机安装包到缓存或另存
 	/** 轮换 Web 服务访问令牌：旧令牌立即失效（泄露自救），返回新状态 */
 	webServiceRotateToken: "web:rotate-token",
 	/** 手动设置 Web 服务令牌/过期策略（热生效不重启），返回新状态 */
