@@ -30,6 +30,8 @@ if (!piTuiSvg.includes('viewBox="0 0 4 4"')) {
 const out = path.join(__dirname, "..", "build");
 const iconsDir = path.join(out, "icons");
 const iconContentRatio = 0.875;
+// Apple 图标网格：1024 画布里圆角底板为 824×824。Dock 按画布原样显示，底板更大就会比同排 App 大一圈。
+const macContentRatio = 824 / 1024;
 const pngSizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024];
 // macOS decodes PNG-backed icp4/icp5 entries as corrupt pixels in Spotlight.
 // Use RGB entries with separate alpha masks for the small 1x icons; unlike
@@ -50,13 +52,13 @@ const icnsSources = [
 	[1024, "ic10"],
 ];
 
-/** 渲染圆角图标；Dock/Linux 默认保留边距，Windows 传 1；省略 target 时直接供 ICO 编码。 */
+/** 渲染圆角图标；Linux 默认保留边距，macOS 传 macContentRatio，Windows 传 1；省略 target 时直接供 ICO 编码。 */
 async function renderPng(size, target, sourceSvg = piTuiSvg, contentRatio = iconContentRatio) {
 	let innerSize = Math.max(1, Math.round(size * contentRatio));
 	if (innerSize > 1) innerSize -= innerSize % 2;
 	const icon = await sharp(Buffer.from(sourceSvg)).resize(innerSize, innerSize).png().toBuffer();
 
-	// macOS Dock/Finder 需要每边 6.25% 留白；Windows 直接铺满画布，避免图标比同排软件小一圈。
+	// Linux 每边 6.25% 留白，macOS 约 9.8%；Windows 直接铺满画布，避免图标比同排软件小一圈。
 	const png = await sharp({
 		create: {
 			width: size,
@@ -87,8 +89,8 @@ async function renderTrayPng(sourceSvg, target) {
 async function writeIcns(target) {
 	const icns = new Icns();
 	for (const [size, osType] of icnsSources) {
-		const file = path.join(iconsDir, `${size}x${size}.png`);
-		const buffer = await fs.promises.readFile(file);
+		// 不能复用 build/icons：那套是 Linux 图标，留白比 macOS 小。
+		const buffer = await renderPng(size, undefined, piTuiSvg, macContentRatio);
 		icns.append(IcnsImage.fromPNG(buffer, osType));
 	}
 	await fs.promises.writeFile(target, icns.data);
@@ -119,6 +121,9 @@ async function main() {
 	// 那套现在是 pi-tui 底图，拷过来会让 classic 选项显示成 pi-tui 标。
 	await renderPng(512, path.join(out, "icon.png"), svg);
 	await renderPng(256, path.join(out, "icon-classic-windows.png"), svg, 1);
+	// macOS 运行时 Dock 图标与 icns 同占比，避免启动后 setIcon 又变大。
+	await renderPng(512, path.join(out, "icon-classic-mac.png"), svg, macContentRatio);
+	await renderPng(512, path.join(out, "icon-pi-tui-mac.png"), piTuiSvg, macContentRatio);
 	await renderPng(256, path.join(out, "icon-pi-tui.png"), piTuiSvg);
 	// Windows 运行时窗口/任务栏同样取消外层留白，避免启动后又缩回 Dock 尺寸。
 	await renderPng(256, path.join(out, "icon-pi-tui-windows.png"), piTuiSvg, 1);
@@ -130,10 +135,15 @@ async function main() {
 	const rendererMark = path.join(__dirname, "..", "src", "renderer", "src", "assets", "brand-mark.png");
 	await sharp(Buffer.from(svg)).resize(256, 256).png().toFile(rendererMark);
 
-	console.log("wrote white classic/pi-tui PNGs (Dock/Windows), transparent tray PNGs, icon.ico + icon.icns + icons/*.png and src/renderer/src/assets/brand-mark.png");
+	console.log("wrote white classic/pi-tui PNGs (macOS/Windows/Linux), transparent tray PNGs, icon.ico + icon.icns + icons/*.png and src/renderer/src/assets/brand-mark.png");
 }
 
-main().catch((error) => {
-	console.error(error);
-	process.exitCode = 1;
-});
+// 测试会 require 本文件取渲染函数，只有直接执行时才写 build/。
+if (require.main === module) {
+	main().catch((error) => {
+		console.error(error);
+		process.exitCode = 1;
+	});
+}
+
+module.exports = { macContentRatio, renderPng };

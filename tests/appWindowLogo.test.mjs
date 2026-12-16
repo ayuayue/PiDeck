@@ -3,8 +3,10 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const CLASSIC = "classic.png";
+const CLASSIC_MAC = "classic-mac.png";
 const CLASSIC_WINDOWS = "classic-windows.png";
 const PADDED = "pi-tui.png";
+const MAC = "pi-tui-mac.png";
 const WINDOWS = "pi-tui-windows.png";
 const CLASSIC_TRAY = "classic-tray.png";
 const CLASSIC_TRAY_DARK = "classic-tray-dark.png";
@@ -30,8 +32,10 @@ function createHarness(platform, { customEmpty = false, builtinEmpty = false, da
 				},
 			},
 			"../../build/icon.png?asset": CLASSIC,
+			"../../build/icon-classic-mac.png?asset": CLASSIC_MAC,
 			"../../build/icon-classic-windows.png?asset": CLASSIC_WINDOWS,
 			"../../build/icon-pi-tui.png?asset": PADDED,
+			"../../build/icon-pi-tui-mac.png?asset": MAC,
 			"../../build/icon-pi-tui-windows.png?asset": WINDOWS,
 			"../../build/icon-classic-tray.png?asset": CLASSIC_TRAY,
 			"../../build/icon-classic-tray-dark.png?asset": CLASSIC_TRAY_DARK,
@@ -52,17 +56,15 @@ test("Windows 默认与旧设置回落使用无 Dock 留白的白底图标", () 
 	}
 });
 
-test("macOS 和 Linux 继续使用保留外层留白的图标", () => {
-	for (const platform of ["darwin", "linux"]) {
-		const harness = createHarness(platform);
-		assert.equal(harness.resolveLogoImage("pi-tui").image.source, PADDED);
-	}
+test("macOS 使用 Dock 专用图标，Linux 继续使用原有留白的图标", () => {
+	assert.equal(createHarness("darwin").resolveLogoImage("pi-tui").image.source, MAC);
+	assert.equal(createHarness("linux").resolveLogoImage("pi-tui").image.source, PADDED);
 });
 
 test("两种内置风格均使用对应平台资源，自定义图片保持原样", () => {
 	for (const platform of ["win32", "darwin", "linux"]) {
 		const harness = createHarness(platform);
-		const expectedClassic = platform === "win32" ? CLASSIC_WINDOWS : CLASSIC;
+		const expectedClassic = { win32: CLASSIC_WINDOWS, darwin: CLASSIC_MAC, linux: CLASSIC }[platform];
 		assert.equal(harness.resolveLogoImage("classic").image.source, expectedClassic);
 		const custom = harness.resolveLogoImage("custom", "data:image/png;base64,custom");
 		assert.equal(custom.resolved, "custom");
