@@ -41,7 +41,7 @@ export function RespondingTips() {
 	const shortcut = tip.shortcutId ? formatAccelerator(shortcutTable[tip.shortcutId], platform) : undefined;
 
 	return (
-		<span className="ml-1 flex min-w-0 items-center gap-1 border-l border-border-subtle pl-2 text-micro text-muted-foreground">
+		<span className="responding-tips ml-1 flex min-w-0 items-center gap-1 border-l border-border-subtle pl-2 text-micro text-muted-foreground">
 			<Lightbulb className="size-3 shrink-0 opacity-70" aria-hidden="true" />
 			{/* key=index 让新提示重新挂载，触发一次淡入；motion-safe 保证「减少动态效果」下不闪 */}
 			<span key={index} className="max-w-[min(30rem,100%)] truncate motion-safe:animate-in motion-safe:fade-in motion-safe:duration-500">

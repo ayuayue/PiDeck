@@ -427,6 +427,8 @@ export function RespondingIndicator(props: {
 				variant="swap"
 				interval={1800}
 				indicator={<Loader variant="dot-matrix" size={18} speed={1.1} label={t("agent.loading.aria")} />}
+				// 窄列收缩但最后让位（优先级见 timeline.css .responding-status）
+				className="responding-status"
 				// 字号用官方默认（text-sm）：实测语义 token 缩放的观感不如官方字阶，保持官方原样
 			/>
 			<StatusSuffix activity={props.activity} retry={retry} contextPercent={props.contextPercent} runStartedAt={props.runStartedAt} runFrozenAt={props.runFrozenAt} />

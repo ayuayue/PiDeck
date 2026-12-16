@@ -629,6 +629,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  /* 与消息列/输入框同宽（chatContentWidthStyle）：绝不越出所在内容列，
+     窄窗口下由子项收缩/截断消化，而不是把整行撑出边界 */
+  max-width: 100%;
+  min-width: 0;
   /* 无外框融入消息流：不设 border/背景/padding，仅保留行内间距 */
   margin: 0;
   padding: 0;
@@ -656,6 +660,19 @@
   color: var(--color-text-tertiary);
 }
 
+/* 窄列收缩顺序（三处都必须 min-width:0，否则内容最小宽度会把整行撑破）：
+   功能提示先截断（自带 truncate 省略号）→ 状态后缀裁剪 → 主状态文案最后才收窄。 */
+.responding-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-shrink: 0.1;
+}
+.responding-tips {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-shrink: 1000;
+}
+
 /* 尾部事实后缀（已运行时长 / 重试倒计时 / 上下文压力）：
    与主文案同行、降一级颜色，tabular-nums 让每秒跳动的数字不推动布局；
    每段自带左侧竖线（与 RespondingTips 的分隔线同规格 4px + 10px），
@@ -664,6 +681,8 @@
 .responding-suffix {
   display: inline-flex;
   align-items: center;
+  flex: 0 1 auto;
+  flex-shrink: 10;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
