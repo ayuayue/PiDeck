@@ -28,6 +28,7 @@ import { copyTextToClipboard } from "./webClipboard";
 import type { WebHistoryPhase } from "./webHistoryLoad";
 import { formatDuration, formatTime } from "../components/session/TimelineFormat";
 import { useWebTimelineViewport } from "./webTimelineViewport";
+
 /** 命令式跳转句柄：虚拟化后离屏行没有 DOM，父组件必须走这份映射而不是 getElementById。 */
 export type WebTimelineJumpApi = {
 	/** 把某条消息所在的回合滚进视口；返回 false 表示已加载条目里没有它。 */
@@ -821,7 +822,6 @@ export function WebTimeline(props: {
 	// 回合聚合：连续 assistant 消息合并成「过程组 + 常驻正文」（桌面 TurnRow 语义）。
 	// 流式中的末尾回合不提升 final（对齐桌面 isRunTail 门控，见 groupTimelineEntries 注释）。
 	// streaming 仅指「正在收流」，与 useChat 的 status 无关，由调用方在收流期间置真。
-	//
 	// 前缀缓存（2027-02 性能治理）：useChat 流式期每个 delta 重建整个 messages 数组，
 	// 全量重分组会铸造全新 turn 对象、memo(WebAssistantTurn) 对所有历史回合失效。
 	// 已完成回合按消息引用判据复用分组结果，每帧只对当前（流式尾）回合重分组。

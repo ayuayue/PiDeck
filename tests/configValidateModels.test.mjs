@@ -78,7 +78,7 @@ function compile() {
 		if (specifier.includes("mainProcessCopy")) {
 			return { mainProcessT: (_locale, key) => key };
 		}
-		if (specifier === "./localPiAgentDir") return loadTsCommonJs("src/main/config/localPiAgentDir.ts");
+		if (specifier === "./localPiAgentDir") return { resolveLocalPiAgentDir: () => "C:\\Users\\tester\\.pi" };
 		// validateModels 路径不依赖其余模块（parse/usage/catalog 等），返回空对象即可。
 		return {};
 	};
@@ -139,7 +139,7 @@ function recompileWithFetchProbe(onFetch) {
 			};
 		}
 		if (specifier.includes("mainProcessCopy")) return { mainProcessT: (_locale, key) => key };
-		if (specifier === "./localPiAgentDir") return loadTsCommonJs("src/main/config/localPiAgentDir.ts");
+		if (specifier === "./localPiAgentDir") return { resolveLocalPiAgentDir: () => "C:\\Users\\tester\\.pi" };
 		return {};
 	};
 	vm.runInNewContext(output, { module, exports: module.exports, require: localRequire, console, setTimeout, clearTimeout, AbortController, URL, URLSearchParams }, { filename: MODULE_PATH });

@@ -45,6 +45,7 @@ export function sameSessionRecord(a: SessionRecord, b: SessionRecord): boolean {
 		a.wsl === b.wsl &&
 		a.backend === b.backend &&
 		a.acpToolId === b.acpToolId &&
+		a.acpProvenance === b.acpProvenance &&
 		a.acpSessionId === b.acpSessionId &&
 		a.acpOrigin?.namespace === b.acpOrigin?.namespace &&
 		a.acpOrigin?.cwd === b.acpOrigin?.cwd &&

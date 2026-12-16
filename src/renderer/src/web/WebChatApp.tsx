@@ -69,21 +69,7 @@ import { decideHistorySnapshotApplication, reconcileHistoryWindow, shouldActivat
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
-export function WebChatApp({
-	management,
-	onChangeDesktop,
-	revoking,
-	mobileAccessory,
-}: {
-	management?: MobileManagement;
-	onChangeDesktop?: () => void;
-	revoking?: boolean /**
-	 * 原生壳（Capacitor）抽屉底部的固定入口槽（更新/配对等），渲染在 WebSidebar 内、
-	 * 带安全区的页脚位置：在流内而非浮层，所以永远可点且不遮挡列表内容。
-	 * 浏览器 Web 不传即完全不渲染，桌面布局零变化。
-	 */;
-	mobileAccessory?: ReactNode;
-} = {}) {
+export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccessory }: { management?: MobileManagement; onChangeDesktop?: () => void; revoking?: boolean; mobileAccessory?: ReactNode } = {}) {
 	const [state, setState] = useState<WebState>({ projects: [], sessions: [], runtimes: [] });
 	const [activeSessionId, setActiveSessionId] = useState<string>("");
 	const [creatingProjectId, setCreatingProjectId] = useState<string>("");

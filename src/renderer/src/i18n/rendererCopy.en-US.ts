@@ -408,6 +408,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"acp.enabledHint": "For example, if Codex CLI is installed, select Codex App Server under CLI. Turning this off blocks new processes and leaves running sessions unaffected.",
 	"acp.showDiscoveredSessions": "Show external ACP history",
 	"acp.showDiscoveredSessionsHint": "Sessions found in the background are hidden by default. Turn this on to show them.",
+	"acp.discoveredSessionsCount": "{count} external ACP history sessions are hidden by default. Show them in Settings.",
 	"acp.disabledHint": "ACP multi-backend is off by default (opt-in): zero runtime cost for pi sessions. Turn on the switch above to register and manage agent CLI tools.",
 	"acp.timeoutTitle": "Timeout guards",
 	"acp.timeoutDescription": "The two watchdog thresholds for ACP turns. Changes apply from the next turn on (no restart needed).",

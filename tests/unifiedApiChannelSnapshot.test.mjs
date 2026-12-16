@@ -95,8 +95,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // browser:stage-html-preview 接收已读取的 HTML 内容，返回隔离浏览器的快照地址。
 // 2026-12-02：原生全屏查询与状态推送入场（868→870）；撤掉全屏标题栏拖拽区，避免 Tab 点击丢失。
 // 仅新增 appWindowIsFullScreen / appWindowFullScreenChanged，无旧通道删除或改值，前缀数不变。
-// 2026-12-13 Antigravity quota lookup adds acp:tool-usage (870→871).
-// 2026-12-15 mobile pairing adds web:mobile-pairing (871→872); dev WIP adds extensionsVerifyCatalog and acpToolsDiscover (→874).
+// Merge refresh: dev's acp:tool-usage plus mobile's web:mobile-pairing (872→874).
 const CHANNEL_TOTAL = 874;
 const PREFIX_COUNT = 96;
 const CHANNEL_DIGEST = "2a995d38851f83eb430ef8c5bef89e09334385d3ffce077b645174f54e85b633";
@@ -136,15 +135,15 @@ test("F3-4 key=value 排序串联 sha256 与快照摘要一致", () => {
 	assert.equal(sortedDigest(entries), CHANNEL_DIGEST);
 });
 
-test("F3-8 手机配对、ACP 工具发现/校验目录各新增一个通道，原 871 项逐项保持不变", () => {
+test("F3-8 desktop usage and mobile pairing channels are both present without changing the prior 872", () => {
 	assert.equal(ipcChannels.acpToolUsage, "acp:tool-usage");
 	assert.equal(ipcChannels.webMobilePairing, "web:mobile-pairing");
-	assert.equal(ipcChannels.extensionsVerifyCatalog, "extensions:verify-catalog");
-	assert.equal(ipcChannels.acpToolsDiscover, "acp:tools-discover");
-	const baseline = entries.filter(([key]) => !["webMobilePairing", "extensionsVerifyCatalog", "acpToolsDiscover"].includes(key));
-	assert.equal(baseline.length, 871);
-	assert.equal(sortedDigest(baseline), "21fe5914ce494cdd8b2bfb08dbb65a7080c96eb6b460628be9f4291783d117b4");
-	assert.equal(sortedDigest(baseline.filter(([key]) => key !== "acpToolUsage")), "26c060507b2955bec09ac59628e612c6af369105382efd67fcbc4a6f243d2c3c");
+	const withoutMobile = entries.filter(([key]) => key !== "webMobilePairing");
+	assert.equal(withoutMobile.length, 873);
+	assert.equal(sortedDigest(withoutMobile), "a6e5cde0bfddeeb06942af604e869b827bccde0d7be3e2a04d14676109a43b17");
+	const baseline = withoutMobile.filter(([key]) => key !== "acpToolUsage");
+	assert.equal(baseline.length, 872);
+	assert.equal(sortedDigest(baseline), "cb32d32bddedd743376c6089f61152882a69efc2fa205ef64eeb966bfcd70d29");
 });
 
 test("F3-7 agentEventTags 单独锚定：8 个标签 + 摘要（与 ipcChannels 不重叠）", () => {

@@ -406,6 +406,7 @@ export const zhCN = {
 	"acp.enabledHint": "例如，已安装 Codex CLI 时，可直接选择 CLI 组的 Codex App Server。关闭开关会停止启动新进程，已运行的会话不受影响。",
 	"acp.showDiscoveredSessions": "显示外部 ACP 历史会话",
 	"acp.showDiscoveredSessionsHint": "后台发现的会话默认隐藏；打开后可在列表中查看。",
+	"acp.discoveredSessionsCount": "另有 {count} 个外部 ACP 历史会话默认隐藏，可在设置中显示。",
 	"acp.disabledHint": "ACP 多后端默认关闭（opt-in）：不影响 pi 会话，零运行时成本。打开右上角开关后可登记并管理 agent CLI 工具。",
 	"acp.timeoutTitle": "超时保护",
 	"acp.timeoutDescription": "ACP 回合的两个看门狗阈值，改完对之后的回合立即生效（无需重启）。",

@@ -16,6 +16,7 @@ import { Input } from "../../ui-shadcn/input";
 import { Textarea } from "../../ui-shadcn/textarea";
 import { ACP_STALL_TIMEOUT_DEFAULT_MS, ACP_STALL_TIMEOUT_SECONDS, ACP_TURN_TIMEOUT_DEFAULT_MS, ACP_TURN_TIMEOUT_MINUTES, acpStallTimeoutPatch, acpStallTimeoutText, acpTurnTimeoutPatch, acpTurnTimeoutText } from "./acpTimeoutInput";
 import { ACP_RETRY_BASE_DELAY_SECONDS, ACP_RETRY_DEFAULT_BASE_DELAY_MS, ACP_RETRY_DEFAULT_MAX_RETRIES, ACP_RETRY_MAX_RETRIES_RANGE, acpRetryBaseDelayPatch, acpRetryBaseDelayText, acpRetryMaxRetriesPatch, acpRetryMaxRetriesText } from "./acpRetryInput";
+import { AcpDiscoveredSessionsSetting } from "./AcpDiscoveredSessionsSetting";
 import { AcpToolLogo } from "../../session/SessionSourceBadge";
 import { cn } from "../../../lib/utils";
 import { resolveAcpToolPermissionLevel, type AcpPermissionLevel } from "../../../../../shared/acpPermissionLevels";
@@ -81,7 +82,6 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 	const [error, setError] = useState<string | undefined>();
 	// 总开关独立于弹框 draft:即时写盘(同 WebRemoteAccessSection 模式),变更重启生效；undefined 表示 settings.get 尚未返回期间禁用防抖动。
 	const [enabled, setEnabled] = useState<boolean | undefined>(undefined);
-	const [showDiscoveredSessions, setShowDiscoveredSessions] = useState<boolean | undefined>(undefined);
 
 	useEffect(() => {
 		let cancelled = false;
@@ -90,7 +90,6 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 			.then((settings) => {
 				if (!cancelled) {
 					setEnabled(settings.acpEnabled === true);
-					setShowDiscoveredSessions(settings.acpShowDiscoveredSessions === true);
 				}
 			})
 			.catch(() => {
@@ -115,16 +114,6 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 		},
 		[setAcpEnabledAtom],
 	);
-
-	const toggleDiscoveredSessions = useCallback(async (next: boolean) => {
-		setShowDiscoveredSessions(next);
-		try {
-			await desktopApi.settings.update({ acpShowDiscoveredSessions: next });
-			window.dispatchEvent(new Event("pideck-acp-visibility-changed"));
-		} catch {
-			setShowDiscoveredSessions(!next);
-		}
-	}, []);
 
 	// 挂载时以 atom 快照为初值;之后只经保存回写,弹窗开关不重复拉 IPC
 	useEffect(() => {
@@ -238,13 +227,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 					</div>
 					<Switch checked={enabled === true} disabled={enabled === undefined} onCheckedChange={(checked) => void toggleEnabled(checked)} aria-label={t("acp.toolsTitle")} />
 				</div>
-			<div className="flex items-center justify-between gap-3 pt-2">
-				<div className="min-w-0">
-					<p className="text-sm">{t("acp.showDiscoveredSessions")}</p>
-					<p className="text-caption text-muted-foreground">{t("acp.showDiscoveredSessionsHint")}</p>
-				</div>
-				<Switch checked={showDiscoveredSessions === true} disabled={showDiscoveredSessions === undefined} onCheckedChange={(checked) => void toggleDiscoveredSessions(checked)} aria-label={t("acp.showDiscoveredSessions")} />
-			</div>
+				<AcpDiscoveredSessionsSetting />
 				<p className="text-caption leading-relaxed text-muted-foreground">{t("acp.toolsDescription")}</p>
 				<p className="text-caption leading-relaxed text-muted-foreground">{t("acp.experimentalHint")}</p>
 				{enabled === true ? <p className="text-micro text-muted-foreground">{t("acp.enabledHint")}</p> : null}

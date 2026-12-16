@@ -80,7 +80,7 @@ import { remoteArchivedDeleteErrorKey, remoteArchivedDeleteRowPhase } from "../.
 import { ManagerArchivedLoadErrorRow } from "./ManagerArchivedLoadErrorRow";
 import { shouldShowWorktreeMenuEntry } from "../../utils/worktreeEntryGate";
 import { useRemoteArchivedSessionDelete } from "../../hooks/useRemoteArchivedSessionDelete";
-
+import { DiscoveredAcpCount } from "./DiscoveredAcpCount";
 /**
  * 工作区标签（会话管理弹窗内复用）：worktree 家族聚合后，非主工作区会话
  * 用它标注所属工作区目录名，让用户在列表里一眼区分。
@@ -270,7 +270,7 @@ export function SessionManagerModal(props: {
 					<DialogTitle>{t("menu.manageSessions")}</DialogTitle>
 					<div className="flex items-center gap-2">
 						<small className="text-muted-foreground">
-							{filteredSessions.length} / {props.sessions.length} sessions
+							{filteredSessions.length} / {props.sessions.length} sessions <DiscoveredAcpCount projects={props.projects} projectId={props.projectId} />
 						</small>
 						<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")} data-testid="session-manager-close" onClick={props.onClose}>
 							<X size={18} strokeWidth={2.2} aria-hidden="true" />

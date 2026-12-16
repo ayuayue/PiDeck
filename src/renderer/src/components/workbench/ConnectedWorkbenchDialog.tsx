@@ -1,19 +1,14 @@
 import { useAtom, useSetAtom } from "jotai";
-import { Folder, LoaderCircle, MessageSquare, Monitor } from "lucide-react";
+import { LoaderCircle, Monitor } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import type { TranslationKey } from "../../i18n/rendererCopy.zh-CN";
+import { CapabilitySummary, ProjectList, SessionList } from "./ConnectedWorkbenchLists";
 import { openSettingsAtom } from "../../atoms";
 import { connectedWorkbenchOpenAtom } from "../../atoms/connected-workbench-atoms";
 import { useRemoteHostConnection } from "../../config/useRemoteHostConnection";
 import { desktopApi } from "../../desktopApi";
 import { t } from "../../i18n";
-import {
-	CONNECTED_WORKBENCH_CAPABILITY_ORDER,
-	connectedWorkbenchCapabilitiesFor,
-	type ConnectedWorkbenchCapability,
-	type ConnectedWorkbenchCapabilitySet,
-	type ConnectedWorkbenchMode,
-} from "../../../../shared/types/remoteWorkbench";
+import { type ConnectedWorkbenchMode } from "../../../../shared/types/remoteWorkbench";
 import { Button } from "../ui-shadcn/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../ui-shadcn/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui-shadcn/select";
@@ -38,30 +33,13 @@ import {
 
 type LoadError = { kind: "code"; code: string } | { kind: "rejected" };
 
-type HostsState =
-	| { status: "idle" }
-	| { status: "loading" }
-	| { status: "empty" }
-	| { status: "ready"; hosts: WorkbenchHost[] }
-	| { status: "error"; error: LoadError };
+type HostsState = { status: "idle" } | { status: "loading" } | { status: "empty" } | { status: "ready"; hosts: WorkbenchHost[] } | { status: "error"; error: LoadError };
 
-type ConnectionState =
-	| { status: "idle" }
-	| { status: "connecting" }
-	| { status: "ready" }
-	| { status: "error"; error: LoadError };
+type ConnectionState = { status: "idle" } | { status: "connecting" } | { status: "ready" } | { status: "error"; error: LoadError };
 
-type ProjectsState =
-	| { status: "idle" }
-	| { status: "loading" }
-	| { status: "ready"; projects: WorkbenchProject[] }
-	| { status: "error"; error: LoadError };
+type ProjectsState = { status: "idle" } | { status: "loading" } | { status: "ready"; projects: WorkbenchProject[] } | { status: "error"; error: LoadError };
 
-type SessionsState =
-	| { status: "idle" }
-	| { status: "loading" }
-	| { status: "ready"; sessions: WorkbenchSession[] }
-	| { status: "error"; error: LoadError };
+type SessionsState = { status: "idle" } | { status: "loading" } | { status: "ready"; sessions: WorkbenchSession[] } | { status: "error"; error: LoadError };
 
 type HistoryState =
 	| { status: "idle" }
@@ -76,19 +54,6 @@ type HistoryState =
 			olderError: LoadError | null;
 	  };
 
-const CAPABILITY_KEYS: Record<ConnectedWorkbenchCapability, TranslationKey> = {
-	browseDirectories: "connectedWorkbench.capability.browseDirectories",
-	listProjects: "connectedWorkbench.capability.listProjects",
-	readSessions: "connectedWorkbench.capability.readSessions",
-	readHistory: "connectedWorkbench.capability.readHistory",
-	sendMessage: "connectedWorkbench.capability.sendMessage",
-	runRuntime: "connectedWorkbench.capability.runRuntime",
-	terminal: "connectedWorkbench.capability.terminal",
-	writeFiles: "connectedWorkbench.capability.writeFiles",
-	git: "connectedWorkbench.capability.git",
-	deleteData: "connectedWorkbench.capability.deleteData",
-};
-
 function loadErrorFromUnknown(error: unknown): LoadError {
 	const code = readWorkbenchThrownCode(error);
 	return code === null ? { kind: "rejected" } : { kind: "code", code };
@@ -102,111 +67,7 @@ function errorText(error: LoadError, codeKey: TranslationKey, rejectedKey: Trans
 	return error.kind === "code" ? t(codeKey, { code: error.code }) : t(rejectedKey);
 }
 
-function CapabilitySummary(props: { mode: ConnectedWorkbenchMode }) {
-	const capabilities: ConnectedWorkbenchCapabilitySet = connectedWorkbenchCapabilitiesFor(props.mode);
-	return (
-		<div data-testid="connected-workbench-capabilities" data-mode={props.mode} className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2">
-			<div className="flex flex-wrap items-center justify-between gap-2">
-				<span className="text-label font-medium text-foreground">{t("connectedWorkbench.capabilities.title")}</span>
-				<span className={props.mode === "remote" ? "text-label text-muted-foreground" : "text-label text-foreground"}>{props.mode === "remote" ? t("connectedWorkbench.capabilities.executionDisabled") : t("connectedWorkbench.capabilities.localFull")}</span>
-			</div>
-			<div className="flex flex-wrap gap-x-3 gap-y-1">
-				{CONNECTED_WORKBENCH_CAPABILITY_ORDER.map((capability) => {
-					const enabled = capabilities[capability];
-					return (
-						<span key={capability} data-testid="connected-workbench-capability" data-capability={capability} data-enabled={enabled ? "true" : "false"} className={enabled ? "text-label text-foreground" : "text-label text-muted-foreground line-through"}>
-							{t(CAPABILITY_KEYS[capability])} · {enabled ? t("connectedWorkbench.capability.enabled") : t("connectedWorkbench.capability.disabled")}
-						</span>
-					);
-				})}
-			</div>
-		</div>
-	);
-}
-
-function ProjectList(props: {
-	state: ProjectsState;
-	selectedProjectId: string | null;
-	onSelect: (project: WorkbenchProject) => void;
-	emptyKey: TranslationKey;
-}) {
-	const { state } = props;
-	if (state.status === "idle" || state.status === "loading") {
-		return (
-			<p className="flex items-center gap-1.5 py-2 text-label text-muted-foreground">
-				<LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" />
-				{t("connectedWorkbench.projects.loading")}
-			</p>
-		);
-	}
-	if (state.status === "error") {
-		return <p role="alert" className="py-2 text-label text-destructive">{errorText(state.error, "connectedWorkbench.projects.failed", "connectedWorkbench.projects.rejected")}</p>;
-	}
-	if (state.projects.length === 0) {
-		return <p className="py-2 text-label text-muted-foreground">{t(props.emptyKey)}</p>;
-	}
-	return (
-		<ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
-			{state.projects.map((project) => {
-				const selected = project.id === props.selectedProjectId;
-				return (
-					<li key={project.id}>
-						<button type="button" data-testid="connected-workbench-project" aria-pressed={selected} className={selected ? "flex w-full min-w-0 items-center gap-1.5 rounded-md bg-bg-active px-2 py-1.5 text-left text-body text-foreground" : "flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-body hover:bg-bg-hover"} onClick={() => props.onSelect(project)}>
-							<Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-							<span className="min-w-0 flex-1 truncate">{project.name}</span>
-						</button>
-					</li>
-				);
-			})}
-		</ul>
-	);
-}
-
-function SessionList(props: {
-	state: SessionsState;
-	selectedSessionId: string | null;
-	onSelect: (session: WorkbenchSession) => void;
-	hasProject: boolean;
-}) {
-	const { state } = props;
-	if (!props.hasProject) return <p className="py-2 text-label text-muted-foreground">{t("connectedWorkbench.sessions.selectProject")}</p>;
-	if (state.status === "idle" || state.status === "loading") {
-		return (
-			<p className="flex items-center gap-1.5 py-2 text-label text-muted-foreground">
-				<LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" />
-				{t("connectedWorkbench.sessions.loading")}
-			</p>
-		);
-	}
-	if (state.status === "error") {
-		return <p role="alert" className="py-2 text-label text-destructive">{errorText(state.error, "connectedWorkbench.sessions.failed", "connectedWorkbench.sessions.rejected")}</p>;
-	}
-	if (state.sessions.length === 0) return <p className="py-2 text-label text-muted-foreground">{t("connectedWorkbench.sessions.empty")}</p>;
-	return (
-		<ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
-			{state.sessions.map((session) => {
-				const selected = session.id === props.selectedSessionId;
-				return (
-					<li key={session.id}>
-						<button type="button" data-testid="connected-workbench-session" aria-pressed={selected} className={selected ? "flex w-full min-w-0 items-center gap-1.5 rounded-md bg-bg-active px-2 py-1.5 text-left text-body text-foreground" : "flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-body hover:bg-bg-hover"} onClick={() => props.onSelect(session)}>
-							<MessageSquare className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-							<span className="min-w-0 flex-1">
-								<span className="block truncate">{session.title}</span>
-								<span className="block text-label text-muted-foreground">{t("connectedWorkbench.sessions.messageCount", { count: session.messageCount })}</span>
-							</span>
-						</button>
-					</li>
-				);
-			})}
-		</ul>
-	);
-}
-
-function HistoryPanel(props: {
-	state: HistoryState;
-	hasSession: boolean;
-	onLoadOlder: () => void;
-}) {
+function HistoryPanel(props: { state: HistoryState; hasSession: boolean; onLoadOlder: () => void }) {
 	const { state } = props;
 	if (!props.hasSession) return <p className="py-2 text-label text-muted-foreground">{t("connectedWorkbench.history.noSession")}</p>;
 	if (state.status === "idle" || state.status === "loading") {
@@ -218,10 +79,18 @@ function HistoryPanel(props: {
 		);
 	}
 	if (state.status === "unavailable") {
-		return <p role="alert" className="py-2 text-label text-destructive">{t("connectedWorkbench.history.unavailable", { reason: state.reason })}</p>;
+		return (
+			<p role="alert" className="py-2 text-label text-destructive">
+				{t("connectedWorkbench.history.unavailable", { reason: state.reason })}
+			</p>
+		);
 	}
 	if (state.status === "error") {
-		return <p role="alert" className="py-2 text-label text-destructive">{errorText(state.error, "connectedWorkbench.history.failed", "connectedWorkbench.history.rejected")}</p>;
+		return (
+			<p role="alert" className="py-2 text-label text-destructive">
+				{errorText(state.error, "connectedWorkbench.history.failed", "connectedWorkbench.history.rejected")}
+			</p>
+		);
 	}
 	return (
 		<div data-testid="connected-workbench-history" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
@@ -232,7 +101,11 @@ function HistoryPanel(props: {
 							{state.loadingOlder ? t("connectedWorkbench.history.loadingOlder") : t("connectedWorkbench.history.loadOlder")}
 						</Button>
 					) : null}
-					{state.olderError !== null ? <span role="alert" className="text-label text-destructive">{errorText(state.olderError, "connectedWorkbench.history.olderFailed", "connectedWorkbench.history.olderRejected")}</span> : null}
+					{state.olderError !== null ? (
+						<span role="alert" className="text-label text-destructive">
+							{errorText(state.olderError, "connectedWorkbench.history.olderFailed", "connectedWorkbench.history.olderRejected")}
+						</span>
+					) : null}
 				</div>
 			) : null}
 			{state.messages.length === 0 ? (
@@ -589,13 +462,24 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 								) : hostsState.status === "empty" ? (
 									<div className="flex flex-col gap-2">
 										<p className="text-label text-muted-foreground">{t("connectedWorkbench.host.none")}</p>
-										<Button type="button" variant="secondary" size="sm" className="self-start" onClick={() => { props.onClose(); openSettings({ tab: "connections" }); }}>
+										<Button
+											type="button"
+											variant="secondary"
+											size="sm"
+											className="self-start"
+											onClick={() => {
+												props.onClose();
+												openSettings({ tab: "connections" });
+											}}
+										>
 											{t("connectedWorkbench.host.openSettings")}
 										</Button>
 									</div>
 								) : hostsState.status === "error" ? (
 									<div className="flex flex-col gap-2">
-										<p role="alert" className="text-label text-destructive">{errorText(hostsState.error, "connectedWorkbench.host.loadFailed", "connectedWorkbench.host.rejected")}</p>
+										<p role="alert" className="text-label text-destructive">
+											{errorText(hostsState.error, "connectedWorkbench.host.loadFailed", "connectedWorkbench.host.rejected")}
+										</p>
 										<Button type="button" variant="secondary" size="sm" className="self-start" onClick={() => void loadHosts()}>
 											{t("common.refresh")}
 										</Button>
@@ -626,7 +510,9 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 										) : null}
 										{connection.status === "error" ? (
 											<>
-												<span role="alert" className="text-label text-destructive">{errorText(connection.error, "connectedWorkbench.host.connectFailed", "connectedWorkbench.host.connectRejected")}</span>
+												<span role="alert" className="text-label text-destructive">
+													{errorText(connection.error, "connectedWorkbench.host.connectFailed", "connectedWorkbench.host.connectRejected")}
+												</span>
 												<Button type="button" variant="secondary" size="sm" onClick={() => void chooseHost(selectedHostId ?? "")}>
 													{t("common.refresh")}
 												</Button>
@@ -641,7 +527,10 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 									<section className="flex flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
 										<div className="flex flex-wrap items-center justify-between gap-2">
 											<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.directory.label")}</h3>
-											<span className="text-label text-muted-foreground">{selectedHost?.label ?? selectedHostId}{selectedDirectory !== "" ? ` · ${selectedDirectory}` : ""}</span>
+											<span className="text-label text-muted-foreground">
+												{selectedHost?.label ?? selectedHostId}
+												{selectedDirectory !== "" ? ` · ${selectedDirectory}` : ""}
+											</span>
 										</div>
 										<DirectoryBrowser key={selectedHostId} value="" load={(path) => listHostDirs(selectedHostId, path)} describeError={describeDirectoryError} onChange={handleDirectoryChange} />
 									</section>

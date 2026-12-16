@@ -6,18 +6,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const state = loadTsCommonJs("src/renderer/src/components/workbench/connectedWorkbenchState.ts");
 const contract = loadTsCommonJs("src/shared/types/remoteWorkbench.ts");
 
-const {
-	readWorkbenchHosts,
-	readWorkbenchProjects,
-	readWorkbenchSessions,
-	readWorkbenchHistory,
-	readWorkbenchThrownCode,
-	projectsForRemoteDirectory,
-	localWorkbenchProjects,
-	sessionsForRemoteProject,
-	sessionsForLocalProject,
-	createWorkbenchGenerationFence,
-} = state;
+const { readWorkbenchHosts, readWorkbenchProjects, readWorkbenchSessions, readWorkbenchHistory, readWorkbenchThrownCode, projectsForRemoteDirectory, localWorkbenchProjects, sessionsForRemoteProject, sessionsForLocalProject, createWorkbenchGenerationFence } = state;
 
 const { CONNECTED_WORKBENCH_CAPABILITY_ORDER, connectedWorkbenchCapabilitiesFor } = contract;
 const plain = (value) => JSON.parse(JSON.stringify(value));
@@ -68,15 +57,13 @@ test("远程能力默认只读：发送、运行、终端、写文件、Git、�
 test("主机清单只提供已验证且未禁用的主机，畸形响应不伪装成空列表", () => {
 	const ok = readWorkbenchHosts({
 		ok: true,
-		hosts: [
-			host(),
-			host({ id: "host-b", label: "", sshHost: "b.local" }),
-			host({ id: "host-c", verified: false }),
-			host({ id: "host-d", disabled: true }),
-		],
+		hosts: [host(), host({ id: "host-b", label: "", sshHost: "b.local" }), host({ id: "host-c", verified: false }), host({ id: "host-d", disabled: true })],
 	});
 	assert.equal(ok.kind, "ready");
-	same(ok.hosts.map((item) => item.id), ["host-a", "host-b"]);
+	same(
+		ok.hosts.map((item) => item.id),
+		["host-a", "host-b"],
+	);
 	assert.equal(ok.hosts[1].label, "b.local", "空 label 回退到 sshHost");
 
 	same(readWorkbenchHosts({ ok: true, hosts: [] }), { kind: "ready", hosts: [] });
@@ -123,25 +110,13 @@ test("项目清单逐字段收窄并按远程主机+目录子树筛选，本机�
 		["p-remote", "p-srv", "p-other-dir"],
 	);
 
-	for (const bad of [
-		null,
-		{},
-		[{ id: "x", name: "X" }],
-		[{ id: "x", name: "X", path: "C:/x", locator: { kind: "ssh", hostId: "h" } }],
-		[{ id: "x", name: "X", path: "C:/x", locator: { kind: "wsl", hostId: "h" } }],
-		[{ id: "", name: "X", path: "C:/x" }],
-	]) {
+	for (const bad of [null, {}, [{ id: "x", name: "X" }], [{ id: "x", name: "X", path: "C:/x", locator: { kind: "ssh", hostId: "h" } }], [{ id: "x", name: "X", path: "C:/x", locator: { kind: "wsl", hostId: "h" } }], [{ id: "", name: "X", path: "C:/x" }]]) {
 		assert.equal(readWorkbenchProjects(bad).kind, "rejected", JSON.stringify(bad));
 	}
 });
 
 test("会话清单校验结构并按远程主机/本机范围筛选，坏条目让整次读取拒绝", () => {
-	const parsed = readWorkbenchSessions([
-		session(),
-		session({ id: "s-local", projectId: "p-local", locator: { kind: "local", environment: "native" } }),
-		session({ id: "s-host-b", locator: { kind: "ssh", hostId: "host-b", remoteSessionId: "r2" } }),
-		session({ id: "s-other-project", projectId: "p-remote-2" }),
-	]);
+	const parsed = readWorkbenchSessions([session(), session({ id: "s-local", projectId: "p-local", locator: { kind: "local", environment: "native" } }), session({ id: "s-host-b", locator: { kind: "ssh", hostId: "host-b", remoteSessionId: "r2" } }), session({ id: "s-other-project", projectId: "p-remote-2" })]);
 	assert.equal(parsed.kind, "ready");
 	same(
 		sessionsForRemoteProject(parsed.value, "host-a", "p-remote").map((item) => item.id),
@@ -152,17 +127,7 @@ test("会话清单校验结构并按远程主机/本机范围筛选，坏条目�
 		["s-local"],
 	);
 
-	for (const bad of [
-		null,
-		{},
-		[session({ id: "" })],
-		[session({ messageCount: -1 })],
-		[session({ updatedAt: "now" })],
-		[session({ status: "unknown" })],
-		[session({ locator: { kind: "ssh" } })],
-		[session({ locator: "local" })],
-		[session({ locator: { kind: "mystery" } })],
-	]) {
+	for (const bad of [null, {}, [session({ id: "" })], [session({ messageCount: -1 })], [session({ updatedAt: "now" })], [session({ status: "unknown" })], [session({ locator: { kind: "ssh" } })], [session({ locator: "local" })], [session({ locator: { kind: "mystery" } })]]) {
 		assert.equal(readWorkbenchSessions(bad).kind, "rejected", JSON.stringify(bad));
 	}
 });
@@ -218,6 +183,8 @@ test("generation fence 作废旧代次结果；错误码只接受稳定码", () 
 });
 
 test("UI 接线契约：侧栏入口/全应用挂载/代次闸门/只读边界与词典同步", () => {
+	const { createWorkbenchGenerationFence } = loadTsCommonJs("src/renderer/src/components/workbench/connectedWorkbenchState.ts");
+	assert.equal(typeof createWorkbenchGenerationFence, "function", "远程 UI 使用可运行的生产代次隔离器");
 	const dialog = readFileSync("src/renderer/src/components/workbench/ConnectedWorkbenchDialog.tsx", "utf8");
 	const sidebar = readFileSync("src/renderer/src/components/sidebar/SidebarContent.tsx", "utf8");
 	const overlays = readFileSync("src/renderer/src/components/workbench/WorkbenchAppOverlays.tsx", "utf8");

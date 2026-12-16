@@ -57,6 +57,7 @@ export const sessionsApi = {
 		/** 会话内查找（Ctrl/Cmd+Shift+F）：sessionId = SessionRecord.id，主进程按后端分派（pi 走索引 / DSH 走 host 历史）。 */
 		searchInSession: (sessionId: string, query: string) => ipcRenderer.invoke(ipcChannels.sessionsSearchInSession, sessionId, query) as Promise<SessionSearchResult | null>,
 		listCatalog: (projectId: string, options?: { scan?: boolean }) => ipcRenderer.invoke(ipcChannels.sessionsCatalogList, projectId, options) as Promise<SessionRecord[]>,
+		countDiscoveredAcp: (projectId: string) => ipcRenderer.invoke(ipcChannels.sessionsCatalogList, projectId, { discoveredCountOnly: true }) as Promise<number>,
 		/** 后台扫描完成推送：目录缓存已合并，监听方应以 scan:false 重新拉取。返回退订函数。 */
 		onCatalogRefreshed: (listener: (input: { projectId: string }) => void) => {
 			const handler = (_event: unknown, payload: { projectId: string }) => listener(payload);

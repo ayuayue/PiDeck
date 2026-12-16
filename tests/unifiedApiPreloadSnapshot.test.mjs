@@ -79,8 +79,8 @@ const NS_LIST_SHA256 = "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79
 // Cmd/Ctrl+W 新增 terminal.liveCount，统计当前工作区实例的存活终端；其余暴露面不变。
 // 2026-12-02：app 新增 isWindowFullScreen / onWindowFullScreenChange（32→34），
 // 对应原生全屏查询/推送；剔除这两方法后的摘要与旧快照一致，其余暴露面不变。
-// 2026-12-13 runtime.fetchToolUsage (Antigravity account quota lookup) adds one method; mobile adds settings.mobilePairing.
-const FULL_METHODS_SHA256 = "c65fef35efcbc0cc7faa09fed95164dffbaa059880056746df6a0bc79d0528a2";
+// Merge refresh: dev's acp.fetchToolUsage plus mobile settings.mobilePairing and sessions.countDiscoveredAcp.
+const FULL_METHODS_SHA256 = "06a3c604a49570da13dc01eb5a1ceee11226f07e915cbf762932fe098660ae59";
 const NAMESPACE_COUNT = 86;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -144,13 +144,12 @@ test("F8-2 每命名空间排序方法清单摘要零漂移", () => {
 				)
 				.join(";"),
 		);
-	assert.equal(previousDigest(["settings.mobilePairing"]), "230e60163f2615e6f478a166a7de24ebce854b8edba4ec24919318d7892f8f44");
-	assert.equal(previousDigest(["settings.mobilePairing", "extensions.verifyCatalog", "acp.discoverTools"]), "270505c9c042cfce97c92c36edcd9aaa8b78feb9f512a000300dd27304801fa2");
-	assert.equal(previousDigest(["settings.mobilePairing", "extensions.verifyCatalog", "acp.discoverTools", "acp.fetchToolUsage"]), "8e6842ade74c18ef52847c599779e6e7b6419c7cfc7b6add58f87947ab8a21f9");
+	assert.equal(previousDigest(["settings.mobilePairing"]), "9e1905242dcaf409c33bc76a55fc4a298b6e5d2416cf1b81a37f8c0c11f4f67f");
+	assert.equal(previousDigest(["settings.mobilePairing", "acp.fetchToolUsage"]), "f7e3f67023d4b640dfef2e572b1310940fa0634615f44cda1c664de0f6e175bf");
 });
 
-test("F8-3 数量锚点：sessions 122 / config 55 / git 71 / app 34", () => {
-	assert.equal(Object.keys(api.sessions).length, 122, "sessions 方法数漂移");
+test("F8-3 数量锚点：sessions 123 / config 55 / git 71 / app 34", () => {
+	assert.equal(Object.keys(api.sessions).length, 123, "sessions 方法数漂移");
 	assert.equal(Object.keys(api.config).length, 55, "config 方法数漂移");
 	assert.equal(Object.keys(api.git).length, 71, "git 方法数漂移");
 	assert.equal(Object.keys(api.app).length, 34, "app 方法数漂移");

@@ -181,9 +181,15 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 		}
 	});
 
-	ipcMain.handle(ipcChannels.sessionsCatalogList, async (_event, projectId: string, options?: { scan?: boolean }) => {
+	ipcMain.handle(ipcChannels.sessionsCatalogList, async (_event, projectId: string, options?: { scan?: boolean; discoveredCountOnly?: boolean }) => {
 		const project = projectStore.get(projectId);
 		if (!project) throw new Error(mainCopy("project.notFound"));
+		if (options?.discoveredCountOnly) {
+			const settings = settingsStore.get();
+			if (resolveProjectWslIdentity(project, settings) !== undefined) return 0;
+			const entries = sessionCatalog.listEntries().filter((entry) => entry.projectId === projectId);
+			return distinctAcpSessions(entries, acpSessionNamespaces(settings.acpTools ?? []), (id) => sessionRuntimeCoordinator.hasLiveRuntime(id)).filter((entry) => entry.backend === "acp" && entry.acpProvenance === "discovered").length;
+		}
 		// 已登记的目录元数据是本机 catalog，远端项目也必须能读取：导入后刷新依赖这条通道。
 		// 读取这些记录不等于扫描远端文件；远端分支必须在本地 scanner / WSL 转换前返回。
 		if (!isLocalProject(project)) {

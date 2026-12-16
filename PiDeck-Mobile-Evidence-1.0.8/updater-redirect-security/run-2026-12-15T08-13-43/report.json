@@ -1,0 +1,623 @@
+{
+  "generatedAt": "2026-12-15T08:15:32.760Z",
+  "scope": "Real Android WebView + native AppUpdater plugin + system package installer",
+  "serial": "emulator-5580",
+  "device": {
+    "model": "sdk_gphone64_x86_64",
+    "android": "16",
+    "sdk": "36"
+  },
+  "toolchain": {
+    "jdk": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\mobile-toolchain\\zulu21.54.201-ca-jdk21.0.13.1-win_x64",
+    "sdk": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\mobile-toolchain\\sdk",
+    "gradleHome": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\mobile-toolchain\\gradle-home",
+    "buildTools": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\mobile-toolchain\\sdk\\build-tools\\36.0.0"
+  },
+  "tunnel": null,
+  "updateSource": {
+    "mode": "local-https",
+    "url": "https://10-0-2-2.sslip.io",
+    "host": "10-0-2-2.sslip.io",
+    "port": 443,
+    "httpsRequests": [
+      {
+        "via": "https",
+        "path": "/health.txt",
+        "status": 200,
+        "bytes": 3
+      },
+      {
+        "via": "https",
+        "path": "/pideck-mobile-update.json",
+        "status": 200,
+        "bytes": 429
+      },
+      {
+        "via": "https",
+        "path": "/app/target-truncated.apk",
+        "status": 200,
+        "bytes": 33752669
+      },
+      {
+        "via": "https",
+        "path": "/app/target-corrupt.apk",
+        "status": 200,
+        "bytes": 33762497
+      },
+      {
+        "via": "https",
+        "path": "/app/wrong-signer.apk",
+        "status": 200,
+        "bytes": 33840429
+      },
+      {
+        "via": "https",
+        "path": "/app/old.apk",
+        "status": 200,
+        "bytes": 36211802
+      },
+      {
+        "via": "https",
+        "path": "/app/old.apk",
+        "status": 200,
+        "bytes": 36211802
+      },
+      {
+        "via": "https",
+        "path": "/app/target.apk",
+        "status": 200,
+        "bytes": 33762497
+      },
+      {
+        "via": "https",
+        "path": "/pideck-mobile-update.json",
+        "status": 200,
+        "bytes": 429
+      },
+      {
+        "via": "https",
+        "path": "/pideck-mobile-update.json",
+        "status": 200,
+        "bytes": 429
+      },
+      {
+        "via": "https",
+        "path": "/app/target.apk",
+        "status": 200,
+        "bytes": 33762497
+      }
+    ]
+  },
+  "feed": {
+    "url": "https://10-0-2-2.sslip.io/pideck-mobile-update.json",
+    "manifestFile": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\server\\pideck-mobile-update.json",
+    "host": "10-0-2-2.sslip.io"
+  },
+  "defaultFeedProbe": {
+    "url": "https://github.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json",
+    "attempts": [
+      {
+        "attempt": 1,
+        "status": 404,
+        "ms": 711
+      }
+    ]
+  },
+  "builds": [
+    {
+      "path": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\apks\\PiDeck-Mobile-1.0.10-debug.apk",
+      "size": 33762497,
+      "sha256": "3f7dc0419b99970e0808e88ce09fa187c201ff789b2d8f8f9f44d8ac15d10b00",
+      "packageName": "com.pideck.mobile",
+      "versionCode": 11,
+      "versionName": "1.0.10",
+      "signerSha256": "05a799e6bb291afc946086645b41cc7a2db1dbb05d9fc7762d5cb4688cdcedff",
+      "role": "target"
+    },
+    {
+      "path": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\apks\\PiDeck-Mobile-1.0.9-testfeed.apk",
+      "size": 33762593,
+      "sha256": "355762b543ca0eb3e00c48030bb6bb3d80a75ee76cab3547b4d601fd1b082994",
+      "packageName": "com.pideck.mobile",
+      "versionCode": 10,
+      "versionName": "1.0.9",
+      "signerSha256": "05a799e6bb291afc946086645b41cc7a2db1dbb05d9fc7762d5cb4688cdcedff",
+      "role": "baseline"
+    },
+    {
+      "path": "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\apks\\PiDeck-Mobile-1.0.8-localhttps-debug.apk",
+      "size": 33762593,
+      "sha256": "0f04d788f7821a39d67e209d57eaa8d5991e9406dc404b2fdabb783895d9d8fc",
+      "packageName": "com.pideck.mobile",
+      "versionCode": 9,
+      "versionName": "1.0.8",
+      "signerSha256": "05a799e6bb291afc946086645b41cc7a2db1dbb05d9fc7762d5cb4688cdcedff",
+      "role": "trusted-delivery-rebuild"
+    }
+  ],
+  "serverRequests": [
+    {
+      "path": "/health.txt",
+      "bytes": 3,
+      "status": 200
+    },
+    {
+      "path": "/pideck-mobile-update.json",
+      "bytes": 429,
+      "status": 200
+    },
+    {
+      "path": "/app/target-truncated.apk",
+      "bytes": 33752669,
+      "status": 200
+    },
+    {
+      "path": "/app/target-corrupt.apk",
+      "bytes": 33762497,
+      "status": 200
+    },
+    {
+      "path": "/app/wrong-signer.apk",
+      "bytes": 33840429,
+      "status": 200
+    },
+    {
+      "path": "/app/old.apk",
+      "bytes": 36211802,
+      "status": 200
+    },
+    {
+      "path": "/app/old.apk",
+      "bytes": 36211802,
+      "status": 200
+    },
+    {
+      "path": "/app/target.apk",
+      "bytes": 33762497,
+      "status": 200
+    },
+    {
+      "path": "/pideck-mobile-update.json",
+      "bytes": 429,
+      "status": 200
+    },
+    {
+      "path": "/pideck-mobile-update.json",
+      "bytes": 429,
+      "status": 200
+    },
+    {
+      "path": "/app/target.apk",
+      "bytes": 33762497,
+      "status": 200
+    }
+  ],
+  "cases": [
+    {
+      "id": 1,
+      "title": "delivery APK auto-matches the current project version",
+      "expected": "com.pideck.mobile 1.0.8 (9) + sha256",
+      "actual": "{\"path\":\"C:\\\\Users\\\\14012\\\\pi-desktop-dev-capacitor-charlie\\\\.alma\\\\mobile-delivery\\\\PiDeck-Mobile-1.0.8-debug.apk\",\"size\":36211802,\"sha256\":\"7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724\",\"packageName\":\"com.pideck.mobile\",\"versionCode\":9,\"versionName\":\"1.0.8\",\"signerSha256\":\"05a799e6bb291afc946086645b41cc7a2db1dbb05d9fc7762d5cb4688cdcedff\"}",
+      "pass": true
+    },
+    {
+      "id": 2,
+      "title": "delivery APK is byte-identical to the project's existing debug build output",
+      "expected": "7bdb6e3a834ed3847d391821bc350e28e8751b15bc9573df147e22c1cd995354",
+      "actual": "7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724",
+      "pass": false
+    },
+    {
+      "id": 3,
+      "title": "delivery build installed as a fresh install on the isolated emulator",
+      "expected": "1.0.8 (9)",
+      "actual": "{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:13:45\"}",
+      "pass": true
+    },
+    {
+      "id": 4,
+      "title": "fresh install starts without the unknown-source install permission",
+      "expected": "REQUEST_INSTALL_PACKAGES not allowed",
+      "actual": "No operations.\r\nDefault mode: default",
+      "pass": true
+    },
+    {
+      "id": 5,
+      "title": "emulator resolves 10-0-2-2.sslip.io to the host alias 10.0.2.2",
+      "expected": "ping resolves 10-0-2-2.sslip.io -> 10.0.2.2",
+      "actual": "PING 10-0-2-2.sslip.io (10.0.2.2) 56(84) bytes of data.\r\n64 bytes from 10.0.2.2: icmp_seq=1 ttl=255 time=0.379 ms\r\n\r\n--- 10-0-2-2.sslip.io ping statistics ---\r\n1 packets transmitted, 1 received, 0% packet loss, time 0ms\r\nrtt min/avg/max/mdev = 0.379/0.379/0.379/0.000 ms",
+      "pass": true
+    },
+    {
+      "id": 6,
+      "title": "short-lived HTTPS listener bound to 0.0.0.0:443 under the sslip.io name",
+      "expected": "bound 0.0.0.0:443, SAN DNS:10-0-2-2.sslip.io, loopback proxy -> 127.0.0.1:9004",
+      "actual": "{\"bound\":{\"address\":\"0.0.0.0\",\"port\":443,\"family\":\"IPv4\"},\"url\":\"https://10-0-2-2.sslip.io\",\"san\":\"DNS:10-0-2-2.sslip.io\",\"proxy\":\"http://127.0.0.1:9004\"}",
+      "pass": true
+    },
+    {
+      "id": 7,
+      "title": "loopback TLS handshake verifies against the generated CA and proxies /health.txt",
+      "expected": "status 200, body ok, certificate authorized, TLSv1.3 or TLSv1.2",
+      "actual": "{\"status\":200,\"body\":\"ok\",\"authorized\":true,\"protocol\":\"TLSv1.3\",\"subjectAltName\":\"DNS:10-0-2-2.sslip.io\"}",
+      "pass": true
+    },
+    {
+      "id": 8,
+      "title": "temporary test CA trust exists only in the debug source set",
+      "expected": "src/debug manifest + network config + CA raw resource; src/main manifest unchanged; no release source set",
+      "actual": "{\"debugManifestReferencesConfig\":true,\"debugConfigTrustsCa\":true,\"mainManifestHasNetworkSecurityConfig\":false,\"releaseSourceSetExists\":false}",
+      "pass": true
+    },
+    {
+      "id": 9,
+      "title": "temporary 1.0.8 rebuild carries the test CA trust and the delivery signer",
+      "expected": "1.0.8 (9) signed by 05a799e6bb291afc946086645b41cc7a2db1dbb05d9fc7762d5cb4688cdcedff",
+      "actual": "{\"versionCode\":9,\"signer\":\"05a799e6bb291afc946086645b41cc7a2db1dbb05d9fc7762d5cb4688cdcedff\"}",
+      "pass": true
+    },
+    {
+      "id": 10,
+      "title": "the isolated emulator runs the trusted rebuild for the download matrix",
+      "expected": "1.0.8 (9) installed in place, permission still not granted",
+      "actual": "{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:14:35\"}",
+      "pass": true
+    },
+    {
+      "id": 11,
+      "title": "native AppUpdater bridge is present in the real WebView (first-run permission state)",
+      "expected": "com.pideck.mobile 1.0.8 (9), installPackagesAllowed false",
+      "actual": "{\"platform\":\"android\",\"appId\":\"com.pideck.mobile\",\"versionName\":\"1.0.8\",\"versionCode\":9,\"installPackagesAllowed\":false}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\01-bridge-getinfo.png"
+      ]
+    },
+    {
+      "id": 12,
+      "title": "plugin refuses a valid download while unknown-source installs are not allowed",
+      "expected": "install-permission",
+      "actual": "install-permission PiDeck is not allowed to install unknown apps",
+      "pass": true
+    },
+    {
+      "id": 13,
+      "title": "permission rejection happened before any APK byte was transferred",
+      "expected": "0 target responses",
+      "actual": "0 target responses",
+      "pass": true
+    },
+    {
+      "id": 14,
+      "title": "installed app is untouched after install-permission rejection",
+      "expected": "1.0.8 (9)",
+      "actual": "{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:14:35\"}",
+      "pass": true
+    },
+    {
+      "id": 15,
+      "title": "download-matrix setup: the plugin sees the temporary install grant",
+      "expected": "installPackagesAllowed true",
+      "actual": "{\"appopsAllowed\":\"REQUEST_INSTALL_PACKAGES: allow\",\"infoAllowed\":{\"platform\":\"android\",\"appId\":\"com.pideck.mobile\",\"versionName\":\"1.0.8\",\"versionCode\":9,\"installPackagesAllowed\":true}}",
+      "pass": true
+    },
+    {
+      "id": 16,
+      "title": "plugin rejects a malformed SHA-256 parameter",
+      "expected": "download-checksum",
+      "actual": "download-checksum Invalid SHA-256 digest",
+      "pass": true
+    },
+    {
+      "id": 17,
+      "title": "plugin rejects a zero package size",
+      "expected": "download-size",
+      "actual": "download-size Invalid package size",
+      "pass": true
+    },
+    {
+      "id": 18,
+      "title": "plugin refuses a plain-HTTP download URL",
+      "expected": "download-failed (HTTPS only)",
+      "actual": "download-failed Updates must be downloaded over HTTPS",
+      "pass": true
+    },
+    {
+      "id": 19,
+      "title": "plugin rejects a truncated download (server Content-Length mismatch)",
+      "expected": "download-size",
+      "actual": "download-size Server reports 33752669 bytes, manifest pins 33762497",
+      "pass": true
+    },
+    {
+      "id": 20,
+      "title": "installed app is untouched after download-size rejection",
+      "expected": "1.0.8 (9)",
+      "actual": "{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:14:35\"}",
+      "pass": true
+    },
+    {
+      "id": 21,
+      "title": "plugin rejects a corrupted download with the pinned SHA-256",
+      "expected": "download-checksum",
+      "actual": "download-checksum SHA-256 mismatch",
+      "pass": true
+    },
+    {
+      "id": 22,
+      "title": "corrupted download really transferred every byte before hashing",
+      "expected": "last progress 33762497/33762497",
+      "actual": "{\"received\":33762497,\"total\":33762497}",
+      "pass": true
+    },
+    {
+      "id": 23,
+      "title": "installed app is untouched after checksum rejection",
+      "expected": "1.0.8 (9)",
+      "actual": "{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:14:35\"}",
+      "pass": true
+    },
+    {
+      "id": 24,
+      "title": "plugin rejects an APK signed by a different certificate",
+      "expected": "signature-mismatch",
+      "actual": "signature-mismatch The APK is signed with a different certificate",
+      "pass": true
+    },
+    {
+      "id": 25,
+      "title": "installed app is untouched after signature rejection",
+      "expected": "1.0.8 (9)",
+      "actual": "{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:14:35\"}",
+      "pass": true
+    },
+    {
+      "id": 26,
+      "title": "plugin refuses a package that is not newer than the installed build",
+      "expected": "version-not-newer",
+      "actual": "version-not-newer The APK is not newer than the installed app",
+      "pass": true
+    },
+    {
+      "id": 27,
+      "title": "plugin refuses a package whose versionCode differs from the pinned one",
+      "expected": "version-mismatch",
+      "actual": "version-mismatch The APK versionCode does not match the manifest",
+      "pass": true
+    },
+    {
+      "id": 28,
+      "title": "plugin downloads the valid 1.0.10 test APK over HTTPS, verifies it, and opens the system installer",
+      "expected": "status \"installer-opened\"",
+      "actual": "{\"ok\":true,\"status\":\"installer-opened\"}",
+      "pass": true
+    },
+    {
+      "id": 29,
+      "title": "valid download reported cumulative byte progress equal to the pinned size",
+      "expected": "last progress 33762497/33762497",
+      "actual": "{\"received\":33762497,\"total\":33762497}",
+      "pass": true
+    },
+    {
+      "id": 30,
+      "title": "the downloaded APK reached the fixture through the local TLS listener",
+      "expected": "an https /app/target.apk request with status 200 and 33762497 bytes",
+      "actual": "[{\"via\":\"https\",\"path\":\"/app/target.apk\",\"status\":200,\"bytes\":33762497}]",
+      "pass": true
+    },
+    {
+      "id": 31,
+      "title": "Android package installer is actually in the foreground after the download",
+      "expected": "packageinstaller activity",
+      "actual": "{\"packageName\":\"com.google.android.packageinstaller\",\"activity\":\"com.android.packageinstaller.InstallSuccess\"}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\02-system-installer-direct.png"
+      ]
+    },
+    {
+      "id": 32,
+      "title": "cancelling the system installer leaves the installed version unchanged",
+      "expected": "1.0.8 (9)",
+      "actual": "{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:14:35\"}",
+      "pass": true
+    },
+    {
+      "id": 33,
+      "title": "baseline 1.0.9 test-feed build installed as a fresh install (same debug signer)",
+      "expected": "1.0.9 (10)",
+      "actual": "{\"afterBaseline\":{\"versionCode\":10,\"versionName\":\"1.0.9\",\"lastUpdateTime\":\"2026-12-15 08:15:01\"},\"appopsBaseline\":\"No operations.\\r\\nDefault mode: default\"}",
+      "pass": true
+    },
+    {
+      "id": 34,
+      "title": "real UI fed the test manifest through the native feed bridge and offers 1.0.10",
+      "expected": "version line \"1.0.9 (10)\" + \"Version 1.0.10 is available\"",
+      "actual": "{\"versionLine\":\"Version 1.0.9 (10)\",\"availableLine\":\"Version 1.0.10 is available\"}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\03-ui-update-available.png"
+      ]
+    },
+    {
+      "id": 35,
+      "title": "first unknown-source install is refused with a real Settings action and a Retry path",
+      "expected": "permission copy + primary \"Open install permission settings\" + secondary \"Retry\" + installed build unchanged",
+      "actual": "{\"permissionLine\":\"Allow PiDeck to install unknown apps to update.\",\"permissionPrimaryLabel\":\"Open install permission settings\",\"permissionSecondaryLabel\":\"Retry\",\"installed\":{\"versionCode\":10,\"versionName\":\"1.0.9\",\"lastUpdateTime\":\"2026-12-15 08:15:01\"},\"appops\":\"No operations.\\r\\nDefault mode: default\"}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\04-ui-install-permission-blocked.png"
+      ]
+    },
+    {
+      "id": 36,
+      "title": "primary action opened the real Android unknown-sources settings screen",
+      "expected": "com.android.settings in the foreground",
+      "actual": "{\"packageName\":\"com.android.settings\",\"activity\":\".Settings$ManageAppExternalSourcesActivity\"}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\05-ui-install-permission-settings.png"
+      ]
+    },
+    {
+      "id": 37,
+      "title": "real Settings switch grants PiDeck unknown-source installs",
+      "expected": "REQUEST_INSTALL_PACKAGES: allow",
+      "actual": "{\"grant\":{\"tapped\":\"switch\",\"attempts\":[{\"via\":\"switch\",\"className\":\"android.view.View\",\"point\":{\"x\":540,\"y\":981}}]},\"appopsGranted\":\"REQUEST_INSTALL_PACKAGES: allow\"}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\06-ui-install-permission-granted.png"
+      ]
+    },
+    {
+      "id": 38,
+      "title": "returning from Settings resumes the panel with the refreshed permission state",
+      "expected": "com.pideck.mobile foreground, panel visible, installPackagesAllowed true",
+      "actual": "{\"appForeground\":{\"packageName\":\"com.pideck.mobile\",\"activity\":\".MainActivity\"},\"infoAfterReturn\":{\"platform\":\"android\",\"appId\":\"com.pideck.mobile\",\"versionName\":\"1.0.9\",\"versionCode\":10,\"installPackagesAllowed\":true},\"panelVisible\":true}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\07-ui-back-from-settings.png"
+      ]
+    },
+    {
+      "id": 39,
+      "title": "Retry after the real permission grant starts the download without reinstalling",
+      "expected": "download begins with the baseline build still installed",
+      "actual": "{\"versionCode\":10,\"versionName\":\"1.0.9\",\"lastUpdateTime\":\"2026-12-15 08:15:01\"}",
+      "pass": true
+    },
+    {
+      "id": 40,
+      "title": "UI renders live download progress after the user taps Download and install",
+      "expected": "progressbar with aria-valuenow > 0 and percent copy",
+      "actual": "{\"ariaPercent\":15,\"downloadingLine\":\"20% downloaded, 6.5 MB of 32.2 MB\"}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\08-ui-download-progress.png"
+      ]
+    },
+    {
+      "id": 41,
+      "title": "UI reaches the system-installer handoff state",
+      "expected": "\"System installer opened\"",
+      "actual": "System installer opened",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\09-ui-installer-opened.png"
+      ]
+    },
+    {
+      "id": 42,
+      "title": "UI download opened the real Android package installer",
+      "expected": "packageinstaller activity in the foreground",
+      "actual": "{\"packageName\":\"com.google.android.packageinstaller\",\"activity\":\"com.android.packageinstaller.PackageInstallerActivity\"}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\10-ui-system-installer.png"
+      ]
+    },
+    {
+      "id": 43,
+      "title": "tapping Update/Install in the system installer applies the verified 1.0.10 test APK",
+      "expected": "versionCode 11",
+      "actual": "{\"installed\":true,\"taps\":1,\"summary\":{\"versionCode\":11,\"versionName\":\"1.0.10\",\"lastUpdateTime\":\"2026-12-15 08:15:21\"}}",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\11-system-installer-before-confirm.png",
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\12-system-installer-after-confirm.png"
+      ]
+    },
+    {
+      "id": 44,
+      "title": "installed versionCode changed only after the system confirmation",
+      "expected": "1.0.10 (11)",
+      "actual": "{\"versionCode\":11,\"versionName\":\"1.0.10\",\"lastUpdateTime\":\"2026-12-15 08:15:21\"}",
+      "pass": true
+    },
+    {
+      "id": 45,
+      "title": "relaunched app reports the upgraded version in the update panel",
+      "expected": "Version 1.0.10 (11)",
+      "actual": "Version 1.0.10 (11)",
+      "pass": true,
+      "evidence": [
+        "C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\evidence\\13-ui-after-upgrade.png"
+      ]
+    },
+    {
+      "id": 46,
+      "title": "temporary product-version changes were restored to the original bytes",
+      "expected": "build.gradle: file sha256=2a95c0f04bb2f7b16668039f9cab7adeb902371422f85422ab02e33153bf5a8a; android-assets: directory; dist: directory; app-debug.apk: file sha256=7bdb6e3a834ed3847d391821bc350e28e8751b15bc9573df147e22c1cd995354; android-debug-source: missing",
+      "actual": "[{\"key\":\"build.gradle\",\"restored\":\"identical\"},{\"key\":\"android-assets\",\"restored\":\"identical\"},{\"key\":\"dist\",\"restored\":\"identical\"},{\"key\":\"app-debug.apk\",\"restored\":\"identical\"},{\"key\":\"android-debug-source\",\"restored\":\"absent\"}]",
+      "pass": true
+    },
+    {
+      "id": 47,
+      "title": "restored web assets/dist no longer reference the temporary tunnel",
+      "expected": "no 10-0-2-2.sslip.io",
+      "actual": "clean",
+      "pass": true
+    },
+    {
+      "id": 48,
+      "title": "temporary test CA trust is gone from the source tree",
+      "expected": "src/debug absent again; src/main manifest unchanged; no release trust",
+      "actual": "{\"debugManifestReferencesConfig\":false,\"debugConfigTrustsCa\":false,\"mainManifestHasNetworkSecurityConfig\":false,\"releaseSourceSetExists\":false,\"debugSourceExists\":false}",
+      "pass": true
+    },
+    {
+      "id": 49,
+      "title": "restored web bundle still points at the production mobile-stable feed",
+      "expected": "a dist asset referencing mobile-stable/pideck-mobile-update.json",
+      "actual": "[\"assets\\\\index-CmkS_dH7.js\"]",
+      "pass": true
+    },
+    {
+      "id": 50,
+      "title": "emulator is left on the delivery build 1.0.8 (9)",
+      "expected": "1.0.8 (9) sha256=7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724",
+      "actual": "{\"restored\":{\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:15:30\"},\"pulledSha\":\"7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724\"}",
+      "pass": true
+    },
+    {
+      "id": 51,
+      "title": "delivery package was not modified by the test",
+      "expected": "7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724",
+      "actual": "7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724",
+      "pass": true
+    },
+    {
+      "id": 52,
+      "title": "temporary test CA and server private keys were removed with the workspace",
+      "expected": "removed: C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\tmp\\local-https\\local-https-ca-key.pem, C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\tmp\\local-https\\local-https-server-key.pem",
+      "actual": "all removed",
+      "pass": true
+    }
+  ],
+  "notes": [
+    "repo C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie",
+    "serial emulator-5580",
+    "workspace C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43",
+    "project version 1.0.8 (9)",
+    "temporary test versions: baseline 1.0.9 (10), target 1.0.10 (11); neither is a production release",
+    "delivery C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\mobile-delivery\\PiDeck-Mobile-1.0.8-debug.apk (auto-matched to project)",
+    "pre-run snapshot: build.gradle=file:2a95c0f04bb2f7b16668039f9cab7adeb902371422f85422ab02e33153bf5a8a, android-assets=directory, dist=directory, app-debug.apk=file:7bdb6e3a834ed3847d391821bc350e28e8751b15bc9573df147e22c1cd995354, android-debug-source=missing",
+    "installed before: {\"versionCode\":9,\"versionName\":\"1.0.8\",\"lastUpdateTime\":\"2026-12-15 08:12:10\"}",
+    "install permission before any grant: No operations.\r\nDefault mode: default",
+    "default public feed probe: [{\"attempt\":1,\"status\":404,\"ms\":711}]",
+    "device ping 10-0-2-2.sslip.io: PING 10-0-2-2.sslip.io (10.0.2.2) 56(84) bytes of data.\r",
+    "test CA C:\\Users\\14012\\pi-desktop-dev-capacitor-charlie\\.alma\\updater-e2e-2026-12-15T08-13-43\\tmp\\local-https\\local-https-ca.pem (DNS:10-0-2-2.sslip.io, openssl C:\\Program Files\\Git\\usr\\bin\\openssl.exe)",
+    "update source: {\"mode\":\"local-https\",\"url\":\"https://10-0-2-2.sslip.io\",\"host\":\"10-0-2-2.sslip.io\",\"port\":443}",
+    "fixtures: {\"corrupt\":{\"path\":\"C:\\\\Users\\\\14012\\\\pi-desktop-dev-capacitor-charlie\\\\.alma\\\\updater-e2e-2026-12-15T08-13-43\\\\server\\\\app\\\\target-corrupt.apk\",\"size\":33762497,\"sha256\":\"626b0c3c350e19a002835d5c641c6aba94f512e9edd20edd2e83b320579e2505\"},\"truncated\":{\"path\":\"C:\\\\Users\\\\14012\\\\pi-desktop-dev-capacitor-charlie\\\\.alma\\\\updater-e2e-2026-12-15T08-13-43\\\\server\\\\app\\\\target-truncated.apk\",\"size\":33752669,\"sha256\":\"43e9af4da7a7742d59113a8cdd551f07064d557a165193ff83e9370e742bde7d\"},\"old\":{\"path\":\"C:\\\\Users\\\\14012\\\\pi-desktop-dev-capacitor-charlie\\\\.alma\\\\updater-e2e-2026-12-15T08-13-43\\\\server\\\\app\\\\old.apk\",\"size\":36211802,\"sha256\":\"7155d091754dc28dde3605e5318919131cf5fd25dfc7052f9358336020cda724\",\"packageName\":\"com.pideck.mobile\",\"versionCode\":9,\"versionName\":\"1.0.8\",\"signerSha256\":\"05a799e6bb291afc946086645b41cc7a2db1dbb05d9fc7762d5cb4688cdcedff\"},\"wrongSigner\":{\"path\":\"C:\\\\Users\\\\14012\\\\pi-desktop-dev-capacitor-charlie\\\\.alma\\\\updater-e2e-2026-12-15T08-13-43\\\\tmp\\\\target-wrong-signer.apk\",\"size\":33840429,\"sha256\":\"37efe9ae60f3c6a913fef89ebd91552e15c766fe236893b42374d4dc087e03e0\",\"packageName\":\"com.pideck.mobile\",\"versionCode\":11,\"versionName\":\"1.0.10\",\"signerSha256\":\"939934dc3db989f9efcc5a8dd2ee310225dab65f108014ff9ca29efa0f9f2ccf\"}}",
+    "download-matrix setup appops: REQUEST_INSTALL_PACKAGES: allow",
+    "server bytes: [{\"path\":\"/app/target-truncated.apk\",\"bytes\":33752669,\"status\":200},{\"path\":\"/app/target-corrupt.apk\",\"bytes\":33762497,\"status\":200},{\"path\":\"/app/wrong-signer.apk\",\"bytes\":33840429,\"status\":200},{\"path\":\"/app/old.apk\",\"bytes\":36211802,\"status\":200},{\"path\":\"/app/old.apk\",\"bytes\":36211802,\"status\":200},{\"path\":\"/app/target.apk\",\"bytes\":33762497,\"status\":200},{\"path\":\"/app/target.apk\",\"bytes\":33762497,\"status\":200}]"
+  ],
+  "fatalError": null,
+  "summary": {
+    "total": 52,
+    "passed": 51,
+    "failed": 1,
+    "ok": false
+  }
+}

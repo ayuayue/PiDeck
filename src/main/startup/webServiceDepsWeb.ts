@@ -113,13 +113,15 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			return (await sessionScannerForProject(project)).list(project?.path);
 		},
 		listCatalogSessions: async (projectId) => {
+			const showDiscoveredAcp = settingsStore.get().acpShowDiscoveredSessions === true;
+			const visibleAcp = (record: SessionRecord) => showDiscoveredAcp || record.backend !== "acp" || record.acpProvenance !== "discovered";
 			// 与桌面 sessionsListCatalog 同规则：重发/编辑 fork 化后被替换的旧会话
 			// （supersededBy 已打标）从列表隐藏，否则 Web 端会出现「两个重复的会话」。
 			if (!projectId) {
 				return getSessionCatalog()
 					.listEntries()
 					.map((entry) => getSessionCatalog().getRecord(entry.id))
-					.filter((record): record is SessionRecord => Boolean(record) && !record?.supersededBy);
+					.filter((record): record is SessionRecord => record !== undefined && !record.supersededBy && visibleAcp(record));
 			}
 			const project = projectStore.get(projectId);
 			if (!project) throw new Error(mainCopy("project.notFound"));
@@ -135,7 +137,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			const summaries = await scanner.list(projectPath);
 			const scanned = await getSessionCatalog().mergeScanned(projectId, summaries, wsl !== undefined ? { wslDistro: wsl.distro, wslUser: wsl.user } : {});
 			// 同上：supersededBy 隐藏规则与桌面列表一致（mergeScanned 可能重新接上被打标的旧会话）
-			const records = scanned.filter((record) => !record.supersededBy);
+			const records = scanned.filter((record) => !record.supersededBy && visibleAcp(record));
 			const bindings = getSessionRuntimeCoordinator().attachCatalogRuntimes(records);
 			for (const binding of bindings) {
 				const tab = agentManager.list().find((candidate) => candidate.id === binding.agentId);

@@ -15,11 +15,13 @@ function setup(overrides = {}) {
 	const { createAcpCatalogRefresh } = loadTsCommonJs("src/main/sessions/catalog/catalogAcpRefresh.ts", {
 		globals: {
 			setTimeout(callback, delay) {
-				const timer = { callback, delay, unref() {} };
+				const timer = { callback, delay, canceled: false, unref() {} };
 				timers.push(timer);
 				return timer;
 			},
-			clearTimeout() {},
+			clearTimeout(timer) {
+				timer.canceled = true;
+			},
 		},
 	});
 	const deps = {
@@ -144,4 +146,46 @@ test("a project or settings change during discovery prevents stale native histor
 		assert.equal(f.state.merges, 0);
 		assert.deepEqual(f.events, []);
 	}
+});
+
+test("unchanged ACP discovery rounds back off, while changed catalogs reset the cooldown", async () => {
+	const f = setup();
+	f.state.changed = false;
+	f.schedule(nativeProject.id);
+	assert.equal(f.timers[0].delay, 0, "first startup discovery should not wait");
+	f.timers.shift().callback();
+	await flush();
+
+	const expectedDelays = [120_000, 240_000, 480_000, 600_000, 600_000, 600_000];
+	for (const delay of expectedDelays) {
+		f.schedule(nativeProject.id);
+		const timer = f.timers.filter((entry) => !entry.canceled).at(-1);
+		assert.ok(timer.delay <= delay && timer.delay >= delay - 100, `expected ~${delay}ms cooldown, got ${timer.delay}`);
+		timer.callback();
+		await flush();
+	}
+	assert.equal(f.state.scans, expectedDelays.length + 1);
+	assert.deepEqual(f.events, []);
+
+	f.state.changed = true;
+	f.schedule(nativeProject.id);
+	f.timers.shift().callback();
+	await flush();
+	f.schedule(nativeProject.id);
+	assert.ok(f.timers.filter((entry) => !entry.canceled).at(-1).delay >= 59_900, "a changed catalog resets the next scan to base cooldown");
+});
+
+test("changing enabled ACP tools cancels an existing backoff and schedules discovery immediately", async () => {
+	const f = setup();
+	f.state.changed = false;
+	f.schedule(nativeProject.id);
+	f.timers.shift().callback();
+	await flush();
+	f.schedule(nativeProject.id);
+	assert.ok(f.timers.filter((entry) => !entry.canceled).at(-1).delay >= 119_900);
+	const staleTimer = f.timers.at(-1);
+	f.state.settings = { ...settings, acpTools: [...settings.acpTools, { id: "second-tool", enabled: true }] };
+	f.schedule(nativeProject.id);
+	assert.equal(staleTimer.canceled, true, "the stale backoff timer is canceled");
+	assert.equal(f.timers.at(-1).delay, 0);
 });

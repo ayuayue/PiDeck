@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: f93625987a76e8a8f24236ad711047727334d5c831e3746510752d26cff5b1a1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 8c84207eb521af6732b1aaf52605fdcb49d9a2b4ca7b30df3ec523f2b93875b1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -413,6 +413,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.enabledHint": "例如，已安裝 Codex CLI 時，可直接選擇 CLI 組的 Codex App Server。關閉開關會停止啟動新程序，已執行的會話不受影響。",
 	"acp.showDiscoveredSessions": "顯示外部 ACP 歷史會話",
 	"acp.showDiscoveredSessionsHint": "後臺發現的會話預設隱藏；開啟後可在列表中檢視。",
+	"acp.discoveredSessionsCount": "另有 {count} 個外部 ACP 歷史會話預設隱藏，可在設定中顯示。",
 	"acp.disabledHint": "ACP 多後端預設關閉（opt-in）：不影響 pi 會話，零執行時成本。開啟右上角開關後可登記並管理 agent CLI 工具。",
 	"acp.timeoutTitle": "超時保護",
 	"acp.timeoutDescription": "ACP 回合的兩個看門狗閾值，改完對之後的回合立即生效（無需重啟）。",

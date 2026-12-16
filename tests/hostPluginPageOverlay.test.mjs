@@ -14,7 +14,7 @@ test("page overlay dismisses when session or project scope changes", () => {
 });
 
 test("page overlay stays above session column only", () => {
-	// Check the same element's classes; a trailing animation must not invalidate its background.
+	// Check the same element's classes; trailing animation classes must not invalidate the required layout/background.
 	const classes = source.match(/<div\s[^>]*className="([^"]+)"/)?.[1].split(/\s+/) ?? [];
 	for (const name of ["absolute", "inset-0", "bg-background"]) {
 		assert.ok(classes.includes(name), `覆盖层保持非模态样式，缺少 ${name}`);
