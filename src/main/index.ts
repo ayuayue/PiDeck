@@ -3370,10 +3370,12 @@ function sendTelemetryHeartbeat() {
 			packaged: app.isPackaged,
 		},
 		// 匿名快照：功能开关状态与规模计数，不碰路径/项目名/内容/凭据（口径见设置页遥测文案）
-		snapshot: () =>
-			collectTelemetrySnapshot({
+		snapshot: () => {
+			const catalogEntries = sessionCatalog.listEntries();
+			return collectTelemetrySnapshot({
 				settings: settingsStore.get(),
-				sessionsTotal: sessionCatalog.listEntries().length,
+				sessionsTotal: catalogEntries.length,
+				dshSessionsTotal: catalogEntries.filter((entry) => entry.backend === "dsh").length,
 				projectsTotal: projectStore.list().length,
 				agentsActive: agentManager.list().length,
 				feishuBotsTotal: listBots().length,
@@ -3382,7 +3384,8 @@ function sendTelemetryHeartbeat() {
 				portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
 				uptimeMs: process.uptime() * 1000,
 				osRelease: osRelease(),
-			}),
+			});
+		},
 		capture: async (request) => {
 			const response = await net.fetch(request.url, {
 				method: "POST",
