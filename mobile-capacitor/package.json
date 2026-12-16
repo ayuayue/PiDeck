@@ -15,22 +15,23 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
-    "@vitejs/plugin-react": "^5.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^5.0.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "vite": "^7.3.5",
-    "typescript": "^5.9.0"
+    "typescript": "^5.9.0",
+    "vite": "^7.3.5"
   },
   "dependencies": {
+    "@aparajita/capacitor-secure-storage": "^8.0.1",
+    "@capacitor-mlkit/barcode-scanning": "^8.2.2",
     "@capacitor/android": "^9.0.0",
     "@capacitor/app": "^9.0.0",
     "@capacitor/cli": "^9.0.0",
     "@capacitor/core": "^9.0.0",
     "@capacitor/ios": "^9.0.0",
-    "@capacitor-mlkit/barcode-scanning": "^8.2.2",
-    "@aparajita/capacitor-secure-storage": "^8.0.1",
+    "@capacitor/local-notifications": "^9.0.0",
     "shiki": "4.4.3"
   }
 }

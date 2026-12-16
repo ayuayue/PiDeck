@@ -14,6 +14,7 @@ import "./shell.css";
 import "./chat.css";
 import { UpdatePanel, UpdatesButton } from "./UpdatePanel";
 import { installNativeLifecycleBridge, installScanGuard, openCameraSettings, PairingScanError, scanPairingQr } from "./native";
+import { installNativeAgentAlerts, installNotificationOpen } from "./nativeNotifications";
 import { clearSavedOrigin, connectService, scannedInvitation, loadSavedOrigin, pairDesktop } from "./pairing";
 
 function connectionError(reason: unknown) {
@@ -177,9 +178,11 @@ function MobileShell() {
   useEffect(() => {
     let active = true;
     let unauthorized = false;
+    installNotificationOpen();
     let current: MobileService | undefined;
     let release: (() => void) | undefined;
     let cleanup: Promise<() => void> | undefined;
+    let stopAlerts: () => void = () => undefined;
     const report = () => { if (active) setError("mobile.pairing.recovery"); };
     async function restore() {
       const origin = await loadSavedOrigin();
@@ -209,6 +212,7 @@ function MobileShell() {
         if (!active || unauthorized) return;
         release = bindMobileWeb(current);
         cleanup = installNativeLifecycleBridge(current, report);
+        stopAlerts = installNativeAgentAlerts(current);
         void cleanup.catch(report);
         setExpired(false);
         setService(current);
@@ -218,6 +222,7 @@ function MobileShell() {
     void restore().catch(report);
     return () => {
       active = false;
+      stopAlerts();
       void cleanup?.then((remove) => remove(), () => undefined);
       if (release) release();
       else current?.dispose();

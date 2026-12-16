@@ -8,9 +8,10 @@ android {
 }
 
 dependencies {
-    implementation project(':capacitor-app')
-    implementation project(':capacitor-mlkit-barcode-scanning')
     implementation project(':aparajita-capacitor-secure-storage')
+    implementation project(':capacitor-mlkit-barcode-scanning')
+    implementation project(':capacitor-app')
+    implementation project(':capacitor-local-notifications')
 
 }
 
