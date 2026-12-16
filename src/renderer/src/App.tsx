@@ -157,6 +157,7 @@ import { useDshRuntimeMigrationNotice } from "./hooks/useDshRuntimeMigrationNoti
 import { useDshRuntimeInstallProgressSync } from "./hooks/useDshRuntimeInstallProgressSync";
 import { useWorktreeActions } from "./hooks/useWorktreeActions";
 import { ChatSessionPane } from "./components/session/ChatSessionPane";
+import { SoloSessionPane } from "./components/session/SoloSessionPane";
 import { SessionSplitStage } from "./components/session/SessionSplitStage";
 import { splitLayoutSessionIds } from "./utils/sessionSplitEdge";
 import { flattenFiles } from "./components/app/AppUtils";
@@ -1811,7 +1812,7 @@ export function App() {
 						}
 						draggingSessionId={workspaceChrome.draggingSessionId}
 						onDropSplit={workspaceChrome.dropSplit}
-						solo={<ChatSessionPane sessionId={currentSessionId} focused onFocusPane={() => focusSessionPane(currentSessionId)} splitPane={false} />}
+						solo={<SoloSessionPane activeSessionId={currentSessionId} retainIds={workspaceChrome.sessionTabIds} onFocusPane={focusSessionPane} />}
 						soloSessionId={currentSessionId}
 						tabCount={workspaceChrome.sessionTabIds.length}
 						renderSession={(sessionId) => <ChatSessionPane key={sessionId} sessionId={sessionId} focused={currentSessionId === sessionId} onFocusPane={() => focusSessionPane(sessionId)} splitPane />}
