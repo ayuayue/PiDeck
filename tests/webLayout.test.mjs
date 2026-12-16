@@ -205,7 +205,7 @@ test("Web DSH tools panel caps its scroll area so long plugin lists stay on-scre
 	assert.match(webDshToolsPanel, /max-h-\[60vh\]\s+min-h-40\s+overflow-y-auto/);
 	// 同面板横向超屏：4 个 tab 在窄屏放不下曾把最后一个 tab 裁掉，tab 条必须可横向滚动且按钮不压缩。
 	assert.match(webDshToolsPanel, /flex\s+gap-1\s+overflow-x-auto\s+border-b\s+border-border-subtle/);
-	assert.ok((webDshToolsPanel.match(/shrink-0\s+gap-1\.5/g) ?? []).length >= 4, "all tab buttons must be shrink-0");
+	assert.ok((webDshToolsPanel.match(/shrink-0\s+gap-1/g) ?? []).length >= 4, "all tab buttons must be shrink-0");
 });
 
 // 回归：头部上下文环必须可点开详情弹层（移动端无悬停 title，纯展示等于点不动）。
@@ -375,7 +375,7 @@ test("Web interactive elements keep a visible focus ring", () => {
 
 // 回归（Web 走查 #15）：整页此前没有任何 h1/h2/h3，屏幕阅读器无法定位主区。
 test("Web header exposes the session title as the page heading", () => {
-	assert.match(webHeader, /<h1 className="flex min-w-0 flex-1 items-center gap-1\.5 truncate/);
+	assert.match(webHeader, /<h1 className="flex min-w-0 flex-1 items-center gap-1 truncate/);
 	assert.match(webHeader, /<\/h1>/);
 });
 

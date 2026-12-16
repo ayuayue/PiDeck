@@ -255,7 +255,7 @@ function MobileSessionList(props: { sessions: WebSession[]; runtimeFor: (session
 		const dotClass = sessionStatusDotClass(runtime?.status);
 		return (
 			<div key={session.id} className={cn("flex min-h-14 items-center gap-1 rounded-2xl pr-1 pl-3", selected && "bg-primary/10", nested && "ml-3")}>
-				<button type="button" className="flex min-h-14 min-w-0 flex-1 items-center gap-2.5 text-left" onClick={() => onSelect(session.id)}>
+				<button type="button" className="flex min-h-14 min-w-0 flex-1 items-center gap-2 text-left" onClick={() => onSelect(session.id)}>
 					{dotClass ? <span className={cn("size-2 shrink-0 rounded-full", dotClass, isActiveSessionStatus(runtime?.status) && "animate-pulse")} aria-hidden="true" /> : <span className="size-2 shrink-0" aria-hidden="true" />}
 					<span className={cn("min-w-0 flex-1 truncate text-chat", selected ? "font-medium text-primary" : "text-foreground")}>{session.title || t("common.untitled")}</span>
 					<WebBackendMark backend={session.backend} acpToolId={session.acpToolId} acpTools={acpTools} className="size-4 shrink-0" />
@@ -263,7 +263,7 @@ function MobileSessionList(props: { sessions: WebSession[]; runtimeFor: (session
 				{subagentCount > 0 ? (
 					<button
 						type="button"
-						className="flex h-8 items-center gap-0.5 rounded-full px-2 text-caption text-muted-foreground"
+						className="flex h-8 items-center gap-1 rounded-full px-2 text-caption text-muted-foreground"
 						aria-expanded={expanded}
 						aria-label={t("app.piSubagentCount", { count: subagentCount })}
 						onClick={() =>

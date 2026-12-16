@@ -7,7 +7,7 @@ function ModelRow(props: { item: AvailableModel; active: boolean; onSelect: () =
 		<button type="button" className={cn("flex h-12 w-full items-center gap-2 px-4 text-left text-sm transition-colors hover:bg-muted/60 active:bg-muted", props.active ? "text-primary" : "text-foreground")} onClick={props.onSelect}>
 			<span className="min-w-0 flex-1 truncate">
 				{name}
-				<span className="ml-1.5 text-caption text-muted-foreground">{props.item.id}</span>
+				<span className="ml-1 text-caption text-muted-foreground">{props.item.id}</span>
 			</span>
 			{props.active ? <Check className="size-4 shrink-0 text-primary" aria-hidden="true" /> : null}
 		</button>
@@ -115,7 +115,7 @@ export function WebModelSelector(props: { model?: SessionModelPreference; models
 			<WebBottomSheet open={open} onOpenChange={setOpen} title={t("web.modelSheetTitle")}>
 				<div className="flex flex-col">
 					{/* 搜索 + 刷新：sticky 头部，滚动时保持可用 */}
-					<div className="sticky top-0 z-10 flex items-center gap-1.5 border-b border-border bg-card px-3 py-2">
+					<div className="sticky top-0 z-10 flex items-center gap-1 border-b border-border bg-card px-3 py-2">
 						<div className="relative min-w-0 flex-1">
 							<Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 							<Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("web.modelSearch")} className="h-9 bg-background pl-8 text-sm" aria-label={t("web.modelSearch")} />

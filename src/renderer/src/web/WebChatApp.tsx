@@ -1668,7 +1668,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				{mobileViewport && !connected ? <WebReconnectNotice /> : null}
 				{/* 令牌失效提示：不会自愈，需用户从桌面端重新分享；重试仅覆盖「服务端已恢复同 token」的场景 */}
 				{authExpired ? (
-					<div className="flex items-center justify-center gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-center text-xs text-destructive">
+					<div className="flex items-center justify-center gap-2 border-b border-border bg-destructive/10 px-3 py-1 text-center text-xs text-destructive">
 						<span>{t("web.authExpired")}</span>
 						<Button variant="outline" size="sm" className="h-6 px-2 text-micro" onClick={() => window.location.reload()}>
 							{t("web.authExpiredRetry")}
@@ -1712,9 +1712,9 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				{/* 2026-10 评审 P1：错误/待答原本只出现在时间线列表尾，用户回读历史时完全不可见
 				    （composer 又可能已隐藏）。在 composer 上方放常驻横幅兜底，滚多远都在视口内。 */}
 				{(activeError && errorDismissed !== activeError) || (activePendingUi && !nearBottom) ? (
-					<div className="composer-above flex shrink-0 flex-col gap-1 border-t border-border/60 bg-background px-3 py-1.5">
+					<div className="composer-above flex shrink-0 flex-col gap-1 border-t border-border/60 bg-background px-3 py-1">
 						{activeError && errorDismissed !== activeError ? (
-							<div className="flex items-center gap-1.5 rounded-md border border-danger/30 bg-danger/10 px-2.5 py-1 text-caption text-danger" role="alert">
+							<div className="flex items-center gap-1 rounded-md border border-danger/30 bg-danger/10 px-2 py-1 text-caption text-danger" role="alert">
 								<span className="min-w-0 flex-1 leading-5">{activeError}</span>
 								{/* 传输层错误有现成的兜底恢复路径（从磁盘重拉当前会话）；命令错误无通用重试，只给关闭 */}
 								{transportError ? (
@@ -1728,7 +1728,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 							</div>
 						) : null}
 						{activePendingUi && !nearBottom ? (
-							<button type="button" className="flex w-full items-center gap-2 rounded-md border border-border bg-primary/10 px-2.5 py-1.5 text-caption text-primary transition-colors hover:bg-primary/15" role="status" onClick={() => setJumpToLatestNonce((nonce) => nonce + 1)}>
+							<button type="button" className="flex w-full items-center gap-2 rounded-md border border-border bg-primary/10 px-2 py-1 text-caption text-primary transition-colors hover:bg-primary/15" role="status" onClick={() => setJumpToLatestNonce((nonce) => nonce + 1)}>
 								<span className="min-w-0 flex-1 truncate text-left">{t("web.askWaitingBanner")}</span>
 								<span className="shrink-0 font-medium">{t("web.scrollToBottom")}</span>
 							</button>

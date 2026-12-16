@@ -83,16 +83,16 @@ function StripShell({ icon, title, count, children }: { icon: React.ReactNode; t
 	const [open, setOpen] = useState(false);
 	return (
 		<section className="border-b border-border-subtle last:border-b-0">
-			<button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-8 w-full items-center gap-1.5 px-1 py-1 text-xs text-text-tertiary transition-colors hover:text-text-secondary">
+			<button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="flex min-h-8 w-full items-center gap-1 px-1 py-1 text-xs text-text-tertiary transition-colors hover:text-text-secondary">
 				<span className="text-text-tertiary">{icon}</span>
 				<span className="font-medium">{title}</span>
-				<span className="rounded-full bg-bg-muted px-1.5 py-px text-micro leading-4 tabular-nums text-text-secondary">{count}</span>
+				<span className="rounded-full bg-bg-muted px-1 py-px text-micro leading-4 tabular-nums text-text-secondary">{count}</span>
 				<ChevronDown className={`ml-auto size-3.5 transition-transform ${open ? "" : "-rotate-90"}`} />
 			</button>
 			{/* 折叠体走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
 			    display:contents 根不生成盒子，折叠态零空档；与桌面端 SessionTodoStrip/SessionSubagentsStrip 同一套。 */}
 			<Collapsible open={open} className="contents">
-				<CollapsibleContent className="px-1 pt-0.5 pb-2">{children}</CollapsibleContent>
+				<CollapsibleContent className="px-1 pt-1 pb-2">{children}</CollapsibleContent>
 			</Collapsible>
 		</section>
 	);
@@ -124,14 +124,14 @@ function WebSubagentsStrip({ subagents }: { subagents: PiSubagentEntry[] }) {
 						const isOpen = expanded === entry.id;
 						return (
 							<ItemTag className="shrink-0 rounded border border-border-subtle bg-bg-panel px-2 py-1 text-xs">
-								<div className="flex items-center gap-1.5">
-									<span className="shrink-0 rounded bg-primary/10 px-1 py-0.5 text-micro font-medium text-primary">{entry.type}</span>
+								<div className="flex items-center gap-1">
+									<span className="shrink-0 rounded bg-primary/10 px-1 py-1 text-micro font-medium text-primary">{entry.type}</span>
 									<span className="min-w-0 flex-1 truncate text-text-tertiary" title={entry.description}>
 										{entry.description}
 									</span>
 									<span className={`shrink-0 text-micro ${SUB_STATUS_TONE[entry.status]}`}>{t(SUB_STATUS_LABEL[entry.status])}</span>
 									{(entry.result || entry.error) && (
-										<button type="button" aria-label={entry.description} onClick={() => setExpanded(isOpen ? null : entry.id)} className="shrink-0 rounded p-0.5 text-text-tertiary transition-colors hover:bg-bg-hover hover:text-text-secondary pointer-coarse:p-1.5">
+										<button type="button" aria-label={entry.description} onClick={() => setExpanded(isOpen ? null : entry.id)} className="shrink-0 rounded p-1 text-text-tertiary transition-colors hover:bg-bg-hover hover:text-text-secondary pointer-coarse:p-2">
 											<ChevronDown className={`size-3 transition-transform ${isOpen ? "rotate-180" : ""}`} />
 										</button>
 									)}
@@ -140,7 +140,7 @@ function WebSubagentsStrip({ subagents }: { subagents: PiSubagentEntry[] }) {
 								<Collapsible open={isOpen} className="contents">
 									<CollapsibleContent>
 										{/* scroll-ok: text —— 子代理结果原文是单块 pre，没有行列表。 */}
-										<pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-bg-muted p-1.5 text-micro leading-relaxed text-text-secondary">{entry.error ?? entry.result}</pre>
+										<pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap break-words rounded bg-bg-muted p-1 text-micro leading-relaxed text-text-secondary">{entry.error ?? entry.result}</pre>
 									</CollapsibleContent>
 								</Collapsible>
 							</ItemTag>
@@ -172,8 +172,8 @@ function WebTodoStrip({ todo }: { todo: SessionTodoSnapshot | null }) {
 					rowClassName="pb-1"
 					{...(virtualizeRows ? { containerProps: { role: "list" }, rowProps: () => ({ role: "listitem" }) } : {})}
 					renderItem={(item) => (
-						<ItemTag className="flex shrink-0 items-start gap-1.5 rounded border border-border-subtle bg-bg-panel px-2 py-1 text-xs">
-							{item.status === "completed" ? <CheckCircle2 className="mt-0.5 size-3.5 shrink-0 text-success" /> : item.status === "in_progress" ? <Circle className="mt-0.5 size-3.5 shrink-0 animate-pulse text-[var(--color-identity-tool)]" /> : <Circle className="mt-0.5 size-3.5 shrink-0 text-text-tertiary" />}
+						<ItemTag className="flex shrink-0 items-start gap-1 rounded border border-border-subtle bg-bg-panel px-2 py-1 text-xs">
+							{item.status === "completed" ? <CheckCircle2 className="mt-1 size-3.5 shrink-0 text-success" /> : item.status === "in_progress" ? <Circle className="mt-1 size-3.5 shrink-0 animate-pulse text-[var(--color-identity-tool)]" /> : <Circle className="mt-1 size-3.5 shrink-0 text-text-tertiary" />}
 							<span className={item.status === "completed" ? "text-text-tertiary line-through" : ""}>{item.text}</span>
 						</ItemTag>
 					)}

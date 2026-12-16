@@ -41,12 +41,12 @@ export function WebSecurityMenu(props: {
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-60">
 				{/* 来源提示：让移动端用户一眼分清「跟随全局」还是「本会话覆盖」 */}
-				<div className="border-b border-border/60 px-2.5 py-2 text-caption leading-relaxed text-muted-foreground">{!enabled ? t("security.menuDisabledHint") : overrideId ? t("security.sessionOverrideHint") : t("security.usingGlobalDefault")}</div>
+				<div className="border-b border-border/60 px-2 py-2 text-caption leading-relaxed text-muted-foreground">{!enabled ? t("security.menuDisabledHint") : overrideId ? t("security.sessionOverrideHint") : t("security.usingGlobalDefault")}</div>
 				{security.levels.map((level) => {
 					const selected = effectiveId === level.id;
 					const ItemIcon = securityLevelIcon(level);
 					return (
-						<DropdownMenuItem key={level.id} disabled={itemDisabled} onSelect={() => props.onChange(level.id)} title={level.description} className="min-h-9 gap-2 px-2.5 py-1">
+						<DropdownMenuItem key={level.id} disabled={itemDisabled} onSelect={() => props.onChange(level.id)} title={level.description} className="min-h-9 gap-2 px-2 py-1">
 							<span className={`grid size-6 shrink-0 place-items-center rounded-md ${selected ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"}`}>
 								<ItemIcon size={14} strokeWidth={2} aria-hidden="true" />
 							</span>
@@ -58,7 +58,7 @@ export function WebSecurityMenu(props: {
 				{enabled && overrideId ? (
 					<>
 						<DropdownMenuSeparator />
-						<DropdownMenuItem disabled={itemDisabled} onSelect={() => props.onChange(null)} className="min-h-9 gap-2 px-2.5 py-1">
+						<DropdownMenuItem disabled={itemDisabled} onSelect={() => props.onChange(null)} className="min-h-9 gap-2 px-2 py-1">
 							<span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
 								<RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
 							</span>

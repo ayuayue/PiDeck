@@ -102,11 +102,11 @@ function SessionRows(props: { sessions: WebSession[]; runtimeFor: (sessionId: st
 		const runtime = runtimeFor(session.id);
 		return (
 			<div key={session.id} className={cn(sessionRowClass, "session-row group/session", session.id === activeSessionId && selectedRowClass)} title={session.title}>
-				<button type="button" className={cn("flex h-full min-w-0 flex-1 items-center gap-1.5 text-left", runtime && "font-medium")} onClick={() => onSelect(session.id)}>
+				<button type="button" className={cn("flex h-full min-w-0 flex-1 items-center gap-1 text-left", runtime && "font-medium")} onClick={() => onSelect(session.id)}>
 					{/* 状态位恒定占位：运行中才长圆点，但所有标题左缘对齐，不因有没有圆点左右跳。 */}
 					{renderRuntimeStatusDot(runtime?.status) ?? <span className="size-1.5 shrink-0" aria-hidden="true" />}
 					<div className="conversation-body min-w-0 flex-1">
-						<div className="conversation-title flex min-w-0 items-center gap-1.5">
+						<div className="conversation-title flex min-w-0 items-center gap-1">
 							<strong className="min-w-0 flex-1 truncate">{session.title || t("common.untitled")}</strong>
 							{/* P3：fork 徽标（克隆/回退产生的分支会话） */}
 							{session.forked ? <GitFork className="size-3 shrink-0 text-muted-foreground" aria-label={t("web.forkedBadge")} /> : null}
@@ -119,7 +119,7 @@ function SessionRows(props: { sessions: WebSession[]; runtimeFor: (sessionId: st
 				{subagentCount > 0 ? (
 					<button
 						type="button"
-						className="flex h-5 shrink-0 items-center gap-0.5 rounded-full px-1.5 text-micro tabular-nums text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:h-7 pointer-coarse:px-2"
+						className="flex h-5 shrink-0 items-center gap-1 rounded-full px-1 text-micro tabular-nums text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:h-7 pointer-coarse:px-2"
 						aria-expanded={expanded}
 						aria-label={t("app.piSubagentCount", { count: subagentCount })}
 						title={t("app.piSubagentCount", { count: subagentCount })}
@@ -154,7 +154,7 @@ function SessionRows(props: { sessions: WebSession[]; runtimeFor: (sessionId: st
 				return (
 					<Fragment key={session.id}>
 						{renderRow(session, children.length, expanded)}
-						{expanded ? <div className="ml-2 flex flex-col gap-0.5 border-l border-border-subtle pl-1">{children.map((child) => renderRow(child, 0, false))}</div> : null}
+						{expanded ? <div className="ml-2 flex flex-col gap-1 border-l border-border-subtle pl-1">{children.map((child) => renderRow(child, 0, false))}</div> : null}
 					</Fragment>
 				);
 			})}
@@ -162,7 +162,7 @@ function SessionRows(props: { sessions: WebSession[]; runtimeFor: (sessionId: st
 				<button
 					type="button"
 					data-testid="web-sidebar-load-more"
-					className="session-row relative flex min-h-8 w-full items-center justify-start gap-1.5 rounded-lg border border-transparent px-2 text-left text-caption text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-9"
+					className="session-row relative flex min-h-8 w-full items-center justify-start gap-1 rounded-lg border border-transparent px-2 text-left text-caption text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-9"
 					onClick={() => setRequested(growSidebarWindow(window_.visibleCount))}
 				>
 					{t("web.moreSessions", { count: hiddenCount })}
@@ -172,7 +172,7 @@ function SessionRows(props: { sessions: WebSession[]; runtimeFor: (sessionId: st
 				<button
 					type="button"
 					data-testid="web-sidebar-collapse-sessions"
-					className="session-row relative flex min-h-8 w-full items-center justify-start gap-1.5 rounded-lg border border-transparent px-2 text-left text-caption text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-9"
+					className="session-row relative flex min-h-8 w-full items-center justify-start gap-1 rounded-lg border border-transparent px-2 text-left text-caption text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:min-h-9"
 					onClick={() => setRequested(WEB_SIDEBAR_INITIAL_VISIBLE)}
 				>
 					{t("common.collapse")}
@@ -353,7 +353,7 @@ export function WebSidebar(props: {
 						</button>
 					) : null}
 					{/* 搜索行：输入框与「新建项目」同 36px / 同 10px 圆角 / 同描边语言，读作一对控件。 */}
-					<div className="search-row flex shrink-0 items-center gap-1.5">
+					<div className="search-row flex shrink-0 items-center gap-1">
 						<div className={cn(fieldChromeClass, "search-box min-w-0 flex-1 gap-1 pr-1 pl-2")}>
 							<Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 							<Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("app.search")} aria-label={t("app.search")} type="text" inputMode="search" enterKeyHint="search" autoComplete="off" spellCheck={false} className={fieldInputClass} />
@@ -369,7 +369,7 @@ export function WebSidebar(props: {
 					</div>
 					{addingProject && (
 						<form
-							className={cn(fieldChromeClass, "shrink-0 gap-0.5 pr-1 pl-2.5")}
+							className={cn(fieldChromeClass, "shrink-0 gap-1 pr-1 pl-2")}
 							onSubmit={(event) => {
 								event.preventDefault();
 								void submitProject();
@@ -401,13 +401,13 @@ export function WebSidebar(props: {
 							const creating = creatingProjectId === project.id;
 							return (
 								<div key={project.id} className="project-group mb-2" data-project-row-id={project.id}>
-									<div className="project-row group/project flex min-w-0 items-center gap-0.5">
+									<div className="project-row group/project flex min-w-0 items-center gap-1">
 										<button type="button" className={cn(projectRowClass, "min-w-0 flex-1")} disabled={Boolean(creatingProjectId)} onClick={() => toggleProject(project.id)} title={project.path} aria-expanded={expanded}>
 											<span className={cn("project-fold grid size-4 shrink-0 place-items-center text-muted-foreground", !expanded && "folded")} aria-hidden="true">
 												<ChevronRight className={cn("size-3.5 transition-transform duration-150", expanded && "rotate-90")} />
 											</span>
 											<div className="conversation-body min-w-0 flex-1">
-												<div className="conversation-title flex min-w-0 items-center gap-1.5">
+												<div className="conversation-title flex min-w-0 items-center gap-1">
 													<strong className="min-w-0 flex-1 truncate font-medium" title={project.path}>
 														{projectName}
 													</strong>
@@ -427,9 +427,9 @@ export function WebSidebar(props: {
 										</div>
 									</div>
 									{expanded && (
-										<div className="project-children mt-0.5 ml-2 flex flex-col gap-0.5 pb-0.5">
+										<div className="project-children mt-1 ml-2 flex flex-col gap-1 pb-1">
 											<SessionRows sessions={projectSessions} runtimeFor={runtimeFor} activeSessionId={activeSessionId} searching={searching} acpTools={state.acpTools} onSelect={props.onSelectSession} onSessionAction={props.onSessionAction} />
-											{projectSessions.length === 0 && <div className="px-2 py-1.5 text-caption text-muted-foreground">{t("web.noSessions")}</div>}
+											{projectSessions.length === 0 && <div className="px-2 py-1 text-caption text-muted-foreground">{t("web.noSessions")}</div>}
 										</div>
 									)}
 								</div>
@@ -440,24 +440,24 @@ export function WebSidebar(props: {
 						运行态圆点与点击打开能力，与项目内会话同等待遇。 */}
 						{ungroupedSessions.length > 0 && (
 							<div className="project-group mb-2">
-								<div className="project-row flex min-w-0 items-center gap-0.5">
-									<div className="relative flex min-h-8 w-full items-center gap-1.5 rounded-lg px-2 text-control font-medium text-muted-foreground pointer-coarse:min-h-9" title={t("web.ungroupedHint")}>
+								<div className="project-row flex min-w-0 items-center gap-1">
+									<div className="relative flex min-h-8 w-full items-center gap-1 rounded-lg px-2 text-control font-medium text-muted-foreground pointer-coarse:min-h-9" title={t("web.ungroupedHint")}>
 										{/* 和可展开项目共享同一条 16px 图标列，文字左缘不因少了折叠键而错位 */}
 										<span className="size-4 shrink-0" aria-hidden="true" />
 										<div className="conversation-body min-w-0 flex-1">
-											<div className="conversation-title flex min-w-0 items-center gap-1.5">
+											<div className="conversation-title flex min-w-0 items-center gap-1">
 												<strong className="min-w-0 flex-1 truncate font-medium">{t("web.ungrouped")}</strong>
 											</div>
 										</div>
 									</div>
 								</div>
-								<div className="project-children mt-0.5 ml-2 flex flex-col gap-0.5 pb-0.5">
+								<div className="project-children mt-1 ml-2 flex flex-col gap-1 pb-1">
 									<SessionRows sessions={ungroupedSessions} runtimeFor={runtimeFor} activeSessionId={activeSessionId} searching={searching} acpTools={state.acpTools} onSelect={props.onSelectSession} onSessionAction={props.onSessionAction} />
 								</div>
 							</div>
 						)}
 						{searching && !hasSearchResults ? (
-							<div className="web-sidebar-no-results flex flex-col items-center gap-1.5 px-4 py-10 text-center" data-testid="web-sidebar-no-results">
+							<div className="web-sidebar-no-results flex flex-col items-center gap-1 px-4 py-10 text-center" data-testid="web-sidebar-no-results">
 								<Search className="size-4 text-muted-foreground" aria-hidden="true" />
 								<p className="text-caption text-muted-foreground">{t("app.searchNoResults")}</p>
 								<button type="button" className="text-caption font-medium text-[var(--color-accent)] hover:underline" onClick={() => setSearch("")}>
@@ -483,7 +483,7 @@ export function WebSidebar(props: {
 					</AlertDialog>
 				</div>
 				{/* 底栏连接状态：px-3 与主体同缘，32px 高不抢列表空间 */}
-				<div className="toolbar-actions sidebar-bottom-actions flex h-8 shrink-0 items-center gap-0.5 border-t border-border/60 px-3">
+				<div className="toolbar-actions sidebar-bottom-actions flex h-8 shrink-0 items-center gap-1 border-t border-border/60 px-3">
 					<div className="flex min-w-0 flex-1 items-center gap-2 text-caption text-muted-foreground">
 						{/* 连接态语义色：已连接=success 绿（主色 ink 在新语义档下读不出「通」），连接中=warning */}
 						<span className={cn("size-1.5 shrink-0 rounded-full", connected ? "bg-success" : "bg-warning")} aria-hidden="true" />

@@ -18,7 +18,7 @@
 [data-native-shell] button { touch-action: manipulation; }
 [data-native-shell] :is(input, textarea) { font-size: max(16px, 1rem); }
 [data-native-shell] :is(button, [role="menuitem"]):active:not(:disabled) { opacity: .65; }
-[data-native-shell] [role="menu"] { border-radius: 20px; padding: 6px; min-width: min(264px, 90vw); max-height: min(var(--radix-dropdown-menu-content-available-height, 88dvh), calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)); overflow-y: auto; overscroll-behavior: contain; }
+[data-native-shell] [role="menu"] { border-radius: 20px; padding: var(--space-1); min-width: min(264px, 90vw); max-height: min(var(--radix-dropdown-menu-content-available-height, 88dvh), calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 16px)); overflow-y: auto; overscroll-behavior: contain; }
 [data-native-shell] [role="menuitem"] { min-height: 44px; font-size: 16px; gap: 12px; border-radius: 12px; }
 [data-native-shell] [data-slot="dialog-close"] { top: 6px; right: 8px; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; }
 [data-native-shell] [data-slot="dialog-close"] svg { width: 20px; height: 20px; }
@@ -43,27 +43,27 @@
 .pairing-card header { display: flex; justify-content: center; align-items: center; min-height: 52px; position: relative; font-weight: 600; font-size: 17px; letter-spacing: -.4px; }
 .pairing-card header button { position: absolute; inset-inline-start: -10px; width: 44px; height: 44px; display: grid; place-items: center; color: var(--phone-blue); }
 .pairing-card article { margin-block: auto; padding: 24px 0; text-align: center; }
-.pairing-card h1 { margin: 26px 0 10px; font-size: clamp(25px, 7.4vw, 32px); font-weight: 700; line-height: 1.2; letter-spacing: -.035em; text-wrap: balance; }
+.pairing-card h1 { margin: var(--space-6) 0 var(--space-2); font-size: clamp(25px, 7.4vw, 32px); font-weight: 700; line-height: 1.2; letter-spacing: -.035em; text-wrap: balance; }
 .pairing-card p { font-size: 16px; line-height: 1.5; color: var(--color-text-secondary); text-wrap: pretty; }
 .pairing-card figure { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0; color: var(--phone-blue); }
 .pairing-card figure > span { display: grid; place-items: center; height: 84px; width: 84px; border-radius: 22px; background: var(--phone-panel); box-shadow: 0 4px 16px rgb(0 0 0 / 5%); }
 .pairing-card figure .logo-mark { border: none; box-shadow: none; background: transparent; }
-.pairing-card aside { display: flex; align-items: center; text-align: left; gap: 14px; margin-top: 24px; padding: 16px; border-radius: 18px; background: var(--phone-panel); }
+.pairing-card aside { display: flex; align-items: center; text-align: left; gap: var(--space-3); margin-top: 24px; padding: 16px; border-radius: 18px; background: var(--phone-panel); }
 .pairing-card aside svg { color: var(--phone-blue); flex: none; }
 .pairing-card aside label { display: block; font-size: 13px; color: var(--color-text-secondary); }
 .pairing-card output { font-size: 16px; font-weight: 500; overflow-wrap: anywhere; user-select: text; }
 .pairing-card [role="status"] strong { display: block; margin-top: 20px; font-weight: 500; color: var(--color-text-secondary); }
 .pairing-card [role="status"] b { display: block; color: var(--color-text-primary); font-variant-numeric: tabular-nums; font-size: 38px; letter-spacing: .14em; user-select: text; }
-.pairing-card [role="alert"] { color: var(--color-danger); font-size: 15px; padding: 14px 16px; margin-bottom: 16px; background: var(--color-danger-soft); border-radius: 16px; }
-.pairing-card footer { display: grid; gap: 6px; padding-top: 8px; }
-.pairing-card footer > button { border-radius: 16px; font-size: 17px; min-height: 50px; padding: 10px 14px; display: flex; justify-content: center; align-items: center; gap: 9px; color: var(--phone-blue); font-weight: 600; }
+.pairing-card [role="alert"] { color: var(--color-danger); font-size: 15px; padding: var(--space-3) var(--space-4); margin-bottom: 16px; background: var(--color-danger-soft); border-radius: 16px; }
+.pairing-card footer { display: grid; gap: var(--space-1); padding-top: 8px; }
+.pairing-card footer > button { border-radius: 16px; font-size: 17px; min-height: 50px; padding: var(--space-2) var(--space-3); display: flex; justify-content: center; align-items: center; gap: var(--space-2); color: var(--phone-blue); font-weight: 600; }
 .pairing-card footer > button[data-primary] { color: white; background: #0064db; min-height: 54px; }
 .pairing-card footer > button:disabled { opacity: .5; }
 @media (max-height: 500px) {
   .pairing-card figure { display: none; }
   .pairing-card h1 { font-size: 22px; margin: 0 0 4px; }
   .pairing-card article { padding: 4px 0 8px; }
-  .pairing-card aside { margin-top: 10px; padding: 10px; }
+  .pairing-card aside { margin-top: var(--space-3); padding: var(--space-2); }
   .pairing-card header { min-height: 44px; }
 }
 [data-native-shell] button[data-open-updates] { color: var(--color-text-secondary); font-size: 15px; min-height: 44px; font-weight: 500; }

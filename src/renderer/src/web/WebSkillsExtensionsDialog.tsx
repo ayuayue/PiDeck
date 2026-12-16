@@ -84,17 +84,17 @@ export function WebSkillsExtensionsDialog({ open, onOpenChange }: { open: boolea
 							{state.skills.length === 0 ? (
 								<p className="py-6 text-center text-sm text-text-muted">{t("web.skillsEmpty")}</p>
 							) : (
-								<ul className="flex flex-col gap-1.5">
+								<ul className="flex flex-col gap-1">
 									{state.skills.map((skill) => (
-										<li key={`${skill.sourceId}:${skill.name}`} className="flex items-start gap-2 rounded-md border border-border bg-bg-surface px-2.5 py-2">
+										<li key={`${skill.sourceId}:${skill.name}`} className="flex items-start gap-2 rounded-md border border-border bg-bg-surface px-2 py-2">
 											<div className="min-w-0 flex-1">
 												<p className="truncate text-sm font-medium">
 													{skill.name}
-													<span className="ml-1.5 text-micro font-normal text-text-muted">{skill.sourceLabel}</span>
+													<span className="ml-1 text-micro font-normal text-text-muted">{skill.sourceLabel}</span>
 												</p>
-												{skill.description ? <p className="mt-0.5 line-clamp-2 text-xs text-text-muted">{skill.description}</p> : null}
+												{skill.description ? <p className="mt-1 line-clamp-2 text-xs text-text-muted">{skill.description}</p> : null}
 												{skill.warnings.length > 0 ? (
-													<p className="mt-0.5 flex items-center gap-1 text-micro text-warning">
+													<p className="mt-1 flex items-center gap-1 text-micro text-warning">
 														<AlertTriangle className="size-3 shrink-0" />
 														<span className="truncate">{skill.warnings[0]}</span>
 													</p>
@@ -112,16 +112,16 @@ export function WebSkillsExtensionsDialog({ open, onOpenChange }: { open: boolea
 							{state.extensions.length === 0 ? (
 								<p className="py-6 text-center text-sm text-text-muted">{t("web.extensionsEmpty")}</p>
 							) : (
-								<ul className="flex flex-col gap-1.5">
+								<ul className="flex flex-col gap-1">
 									{state.extensions.map((extension) => (
-										<li key={extension.id} className="flex items-start gap-2 rounded-md border border-border bg-bg-surface px-2.5 py-2">
+										<li key={extension.id} className="flex items-start gap-2 rounded-md border border-border bg-bg-surface px-2 py-2">
 											<div className="min-w-0 flex-1">
 												<p className="truncate text-sm font-medium">
 													{extension.source}
-													{extension.currentVersion ? <span className="ml-1.5 text-micro font-normal text-text-muted">v{extension.currentVersion}</span> : null}
-													{extension.builtIn ? <span className="ml-1.5 rounded bg-primary/10 px-1 text-micro text-primary">{t("common.builtIn")}</span> : null}
+													{extension.currentVersion ? <span className="ml-1 text-micro font-normal text-text-muted">v{extension.currentVersion}</span> : null}
+													{extension.builtIn ? <span className="ml-1 rounded bg-primary/10 px-1 text-micro text-primary">{t("common.builtIn")}</span> : null}
 												</p>
-												{state.conflicts.some((conflict) => conflict.thirdParty === extension.source) ? <p className="mt-0.5 text-micro text-warning">{t("web.extensionConflict", { name: state.conflicts.find((conflict) => conflict.thirdParty === extension.source)?.builtIn ?? "" })}</p> : null}
+												{state.conflicts.some((conflict) => conflict.thirdParty === extension.source) ? <p className="mt-1 text-micro text-warning">{t("web.extensionConflict", { name: state.conflicts.find((conflict) => conflict.thirdParty === extension.source)?.builtIn ?? "" })}</p> : null}
 											</div>
 											<Switch checked={extension.enabled ?? true} aria-label={t("web.extensionToggle")} onCheckedChange={(checked) => void onExtensionToggle(extension, checked)} />
 										</li>

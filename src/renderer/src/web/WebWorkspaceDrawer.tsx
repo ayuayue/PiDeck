@@ -137,7 +137,7 @@ function GitPanel(props: { projectId: string; active: boolean }) {
 	return (
 		<div className="flex flex-col gap-3">
 			{branch ? (
-				<div className="flex items-center gap-1.5 text-caption text-foreground">
+				<div className="flex items-center gap-1 text-caption text-foreground">
 					<GitBranch className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 					<span className="truncate font-medium">{branch.current ?? "—"}</span>
 					<span className="text-muted-foreground">
@@ -151,11 +151,11 @@ function GitPanel(props: { projectId: string; active: boolean }) {
 			{groups ? <ResourceGroupList label={t("web.gitUntracked")} group="untracked" resources={groups.untracked} diffPath={diffPath} diff={diff} diffLoading={diffLoading} diffGroup={diffGroup} onOpenDiff={openDiff} /> : null}
 			{commits.length > 0 ? (
 				<section>
-					<h4 className="mb-1.5 text-caption font-medium text-foreground">{t("web.gitHistory")}</h4>
+					<h4 className="mb-1 text-caption font-medium text-foreground">{t("web.gitHistory")}</h4>
 					<ul className="flex flex-col gap-1">
 						{commits.map((commit) => (
-							<li key={commit.hash} className="rounded-md border border-border bg-card px-2 py-1.5">
-								<div className="flex items-baseline gap-1.5">
+							<li key={commit.hash} className="rounded-md border border-border bg-card px-2 py-1">
+								<div className="flex items-baseline gap-1">
 									<code className="shrink-0 text-micro text-primary">{commit.shortHash}</code>
 									<span className="min-w-0 flex-1 truncate text-caption text-foreground">{commit.message}</span>
 								</div>
@@ -184,41 +184,37 @@ function ResourceGroupList(props: {
 	if (props.resources.length === 0) return null;
 	return (
 		<section>
-			<h4 className="mb-1.5 text-caption font-medium text-foreground">
+			<h4 className="mb-1 text-caption font-medium text-foreground">
 				{props.label} <span className="text-muted-foreground">({props.resources.length})</span>
 			</h4>
-			<ul className="flex flex-col gap-0.5">
+			<ul className="flex flex-col gap-1">
 				{props.resources.slice(0, 30).map((resource) => (
 					<li key={`${resource.path}:${resource.letter}`}>
-						<button
-							type="button"
-							className={cn("flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-caption transition-colors hover:bg-muted/60 pointer-coarse:min-h-9 pointer-coarse:py-1.5", props.diffPath === resource.path && "bg-muted")}
-							onClick={() => props.onOpenDiff(props.group, resource.path)}
-						>
+						<button type="button" className={cn("flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-caption transition-colors hover:bg-muted/60 pointer-coarse:min-h-9 pointer-coarse:py-2", props.diffPath === resource.path && "bg-muted")} onClick={() => props.onOpenDiff(props.group, resource.path)}>
 							<code className={cn("w-4 shrink-0 text-center text-micro font-semibold", resource.letter === "D" ? "text-danger" : resource.letter === "A" ? "text-success" : "text-warning")}>{resource.letter}</code>
 							<span className="min-w-0 flex-1 truncate text-foreground">{resource.path.split(/[\\/]/).pop()}</span>
 							<span className="max-w-32 shrink-0 truncate text-micro text-muted-foreground">{resource.path}</span>
 						</button>
 						{props.diffPath === resource.path && props.diffGroup === props.group ? (
 							props.diffLoading ? (
-								<div className="flex items-center gap-1.5 px-2 py-1.5 text-micro text-muted-foreground">
+								<div className="flex items-center gap-1 px-2 py-1 text-micro text-muted-foreground">
 									<Loader2 className="size-3 animate-pideck-spin" aria-hidden="true" />
 								</div>
 							) : props.diff ? (
-								<div className="mt-1 grid gap-1.5 rounded-md border border-border bg-card p-2">
+								<div className="mt-1 grid gap-1 rounded-md border border-border bg-card p-2">
 									<div>
-										<div className="mb-0.5 text-micro text-muted-foreground">{t("web.diffOriginal")}</div>
+										<div className="mb-1 text-micro text-muted-foreground">{t("web.diffOriginal")}</div>
 										{/* scroll-ok: nested —— 行列表在子组件里（本层只是滚动窗），虚拟化要先把行模型提到这一层。 */}
-										<pre className="max-h-64 overflow-auto rounded bg-muted/50 p-1.5 text-micro leading-relaxed whitespace-pre-wrap">{props.diff.originalContent || "—"}</pre>
+										<pre className="max-h-64 overflow-auto rounded bg-muted/50 p-1 text-micro leading-relaxed whitespace-pre-wrap">{props.diff.originalContent || "—"}</pre>
 									</div>
 									<div>
-										<div className="mb-0.5 text-micro text-muted-foreground">{t("web.diffModified")}</div>
+										<div className="mb-1 text-micro text-muted-foreground">{t("web.diffModified")}</div>
 										{/* scroll-ok: nested —— 行列表在子组件里（本层只是滚动窗），虚拟化要先把行模型提到这一层。 */}
-										<pre className="max-h-64 overflow-auto rounded bg-muted/50 p-1.5 text-micro leading-relaxed whitespace-pre-wrap">{props.diff.modifiedContent || "—"}</pre>
+										<pre className="max-h-64 overflow-auto rounded bg-muted/50 p-1 text-micro leading-relaxed whitespace-pre-wrap">{props.diff.modifiedContent || "—"}</pre>
 									</div>
 								</div>
 							) : (
-								<div className="px-2 py-1.5 text-micro text-muted-foreground">{t("web.diffUnavailableHint")}</div>
+								<div className="px-2 py-1 text-micro text-muted-foreground">{t("web.diffUnavailableHint")}</div>
 							)
 						) : null}
 					</li>
@@ -259,14 +255,14 @@ function FilesPanel(props: { projectId: string; active: boolean; onOpenFile: (pa
 	return (
 		<div className="flex flex-col gap-2">
 			{/* 面包屑导航：项目根 / 一级 / … */}
-			<div className="flex min-w-0 flex-wrap items-center gap-0.5 text-caption">
-				<button type="button" className="rounded px-1 py-0.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:py-1.5" onClick={() => setDir("")}>
+			<div className="flex min-w-0 flex-wrap items-center gap-1 text-caption">
+				<button type="button" className="rounded px-1 py-1 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:py-2" onClick={() => setDir("")}>
 					{t("web.filesTab")}
 				</button>
 				{crumbs.map((crumb, index) => (
-					<span key={`${crumb}-${index}`} className="flex min-w-0 items-center gap-0.5">
+					<span key={`${crumb}-${index}`} className="flex min-w-0 items-center gap-1">
 						<ChevronRight className="size-3 shrink-0 text-muted-foreground/60" aria-hidden="true" />
-						<button type="button" className="max-w-32 truncate rounded px-1 py-0.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:py-1.5" onClick={() => setDir(crumbs.slice(0, index + 1).join("/"))}>
+						<button type="button" className="max-w-32 truncate rounded px-1 py-1 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground pointer-coarse:py-2" onClick={() => setDir(crumbs.slice(0, index + 1).join("/"))}>
 							{crumb}
 						</button>
 					</span>
@@ -277,10 +273,10 @@ function FilesPanel(props: { projectId: string; active: boolean; onOpenFile: (pa
 					<Loader2 className="size-4 animate-pideck-spin" aria-hidden="true" />
 				</div>
 			) : (
-				<ul className="flex flex-col gap-0.5">
+				<ul className="flex flex-col gap-1">
 					{nodes.map((node) => (
 						<li key={node.relativePath}>
-							<button type="button" className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-caption transition-colors hover:bg-muted/60 pointer-coarse:min-h-9 pointer-coarse:py-1.5" onClick={() => (node.type === "directory" ? setDir(node.relativePath) : props.onOpenFile(node.relativePath))}>
+							<button type="button" className="flex w-full items-center gap-1 rounded-md px-1 py-1 text-left text-caption transition-colors hover:bg-muted/60 pointer-coarse:min-h-9 pointer-coarse:py-2" onClick={() => (node.type === "directory" ? setDir(node.relativePath) : props.onOpenFile(node.relativePath))}>
 								{node.type === "directory" ? <Folder className="size-3.5 shrink-0 text-primary/70" aria-hidden="true" /> : <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
 								<span className="min-w-0 flex-1 truncate text-foreground">{node.name}</span>
 							</button>

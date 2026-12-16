@@ -43,8 +43,8 @@ html[data-native-shell] .app.wechat-shell > .chat-pane {
 html[data-native-shell] .web-header {
   height: 44px;
   min-height: 44px;
-  padding: 0 2px;
-  gap: 2px;
+  padding: 0 var(--space-1);
+  gap: var(--space-1);
   border-bottom: 0;
   box-shadow: inset 0 -1px var(--color-border-subtle);
   background-color: var(--phone-panel);
@@ -108,7 +108,7 @@ html[data-native-shell] .web-app .user-turn .user-bubble {
    暗色仍用系统蓝，否则白底会和深色面板糊在一起。 */
 html[data-native-shell] .web-app .user-turn .user-bubble {
   max-width: 84%;
-  padding: 9px 13px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid rgb(0 0 0 / 14%);
   border-radius: 18px;
   background: #fff;
@@ -144,12 +144,12 @@ html[data-native-shell] .message-timeline > button.z-10 {
 
 html[data-native-shell] .web-app .empty-state {
   min-height: 54vh;
-  gap: 10px;
-  padding: 0 24px;
+  gap: var(--space-3);
+  padding: 0 var(--space-6);
 }
 
 html[data-native-shell] .web-app .empty-greeting {
-  gap: 12px;
+  gap: var(--space-2);
 }
 
 html[data-native-shell] .web-app .empty-greeting h1 {
@@ -168,7 +168,7 @@ html[data-native-shell] .web-app .empty-hint {
 /* ── 4. 输入区：iOS 输入附属栏 ───────────────────────────────────────── */
 
 html[data-native-shell] .app.wechat-shell .composer {
-  padding: 8px 10px 10px;
+  padding: var(--space-2) var(--space-3) var(--space-3);
   border-top: 0.5px solid var(--color-border-default);
   background-color: var(--phone-panel);
 }
@@ -189,7 +189,7 @@ html[data-native-shell] .web-app .composer-box:focus-within {
 }
 
 html[data-native-shell] .web-app .composer textarea {
-  padding: 10px 14px 8px;
+  padding: var(--space-3) var(--space-4) var(--space-2);
   line-height: 1.45;
 }
 
@@ -230,7 +230,7 @@ html[data-native-shell] .web-app [data-testid="web-composer-model-row"] button {
 
 /* 输入区上方的错误/待答横幅：iOS 圆角条，与输入卡同宽。 */
 html[data-native-shell] .web-app .composer-above {
-  padding: 6px 10px;
+  padding: var(--space-1) var(--space-2);
 }
 
 html[data-native-shell] .web-app .composer-above > * {
@@ -310,7 +310,7 @@ html[data-native-shell] .web-app .session-more-button {
 html[data-native-shell] .app.wechat-shell > .chat-list-pane > .sidebar-bottom-actions:last-child {
   height: auto;
   min-height: 30px;
-  padding-bottom: max(env(safe-area-inset-bottom), 6px);
+  padding-bottom: max(env(safe-area-inset-bottom), var(--space-1));
 }
 
 /* 底部入口槽（WebChatApp 的 mobileAccessory：更新等）：抽屉最后一行、流内固定，
@@ -353,7 +353,7 @@ html[data-native-shell] .web-app .sidebar-accessory a {
   }
 
   html[data-native-shell] .app.wechat-shell .composer {
-    padding: 6px 8px;
+    padding: var(--space-1) var(--space-2);
   }
 
   /* 横屏可视高度只剩 300–400px：输入卡与空状态都不能再吃大块留白。 */
@@ -369,6 +369,6 @@ html[data-native-shell] .web-app .sidebar-accessory a {
   html[data-native-shell] .web-app .composer textarea {
     max-height: 24dvh;
     min-height: 40px;
-    padding: 8px 12px 6px;
+    padding: var(--space-2) var(--space-3) var(--space-1);
   }
 }

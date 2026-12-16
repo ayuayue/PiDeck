@@ -125,28 +125,28 @@ export function WebAgentsDialog(props: {
 					/>
 				) : (
 					<>
-						<DialogHeader className="flex shrink-0 flex-row items-start gap-2 border-b border-border px-3 py-2.5 text-left">
+						<DialogHeader className="flex shrink-0 flex-row items-start gap-2 border-b border-border px-3 py-2 text-left">
 							<div className="min-w-0 flex-1">
 								<DialogTitle className="text-title">{t("agentMarket.title")}</DialogTitle>
-								<p className="mt-0.5 text-micro text-muted-foreground">{t(props.management ? "web.mobileAgentHint" : "web.agentsSubtitle")}</p>
+								<p className="mt-1 text-micro text-muted-foreground">{t(props.management ? "web.mobileAgentHint" : "web.agentsSubtitle")}</p>
 							</div>
 							<Button type="button" variant="ghost" size="icon" className="size-9 shrink-0 text-muted-foreground" aria-label={t("common.close")} title={t("common.close")} onClick={() => props.onOpenChange(false)}>
 								<X className="size-4" aria-hidden="true" />
 							</Button>
 						</DialogHeader>
 
-						<div className="flex shrink-0 flex-col gap-1.5 border-b border-border/60 px-3 py-2">
+						<div className="flex shrink-0 flex-col gap-1 border-b border-border/60 px-3 py-2">
 							{props.management && (
 								<Button variant="outline" className="h-10" disabled={props.phase !== "ready" || Boolean(usingId)} onClick={() => setAction({ kind: "create" })}>
 									{t("agentMarket.create")}
 								</Button>
 							)}
-							<label className="flex h-9 items-center gap-1.5 rounded-lg border border-input bg-background px-2.5 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/15">
+							<label className="flex h-9 items-center gap-1 rounded-lg border border-input bg-background px-2 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/15">
 								<Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 								<Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("agentMarket.searchPlaceholder")} aria-label={t("agentMarket.searchPlaceholder")} className="h-full min-w-0 flex-1 border-0 bg-transparent px-0 py-0 text-control shadow-none focus-visible:ring-0" />
 							</label>
 							{categories.length > 1 ? (
-								<div className="flex gap-1 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+								<div className="flex gap-1 overflow-x-auto pb-1 [scrollbar-width:none]">
 									<CategoryChip label={t("agentMarket.categoryAll")} active={category === null} onClick={() => setCategory(null)} />
 									{categories.map((entry) => (
 										<CategoryChip key={entry} label={categoryLabel(entry)} active={category === entry} onClick={() => setCategory(entry)} />
@@ -184,7 +184,7 @@ export function WebAgentsDialog(props: {
 								</div>
 							) : props.phase === "error" ? (
 								<div role="alert" className="flex flex-col items-center gap-2 py-8 text-caption text-danger">
-									<span className="flex items-center gap-1.5">
+									<span className="flex items-center gap-1">
 										<AlertTriangle className="size-4" aria-hidden="true" />
 										{t("web.agentsLoadFailed")}
 									</span>
@@ -198,22 +198,22 @@ export function WebAgentsDialog(props: {
 								filtered.map((agent) => {
 									const expanded = expandedId === agent.id;
 									return (
-										<div key={agent.id} className={cn("mb-1.5 overflow-hidden rounded-lg border transition-colors", expanded ? "border-border bg-card" : "border-transparent hover:bg-muted/50")}>
-											<button type="button" className="flex w-full items-center gap-2.5 px-2.5 py-2 text-left" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? null : agent.id)}>
+										<div key={agent.id} className={cn("mb-1 overflow-hidden rounded-lg border transition-colors", expanded ? "border-border bg-card" : "border-transparent hover:bg-muted/50")}>
+											<button type="button" className="flex w-full items-center gap-2 px-2 py-2 text-left" aria-expanded={expanded} onClick={() => setExpandedId(expanded ? null : agent.id)}>
 												<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-bg-muted text-lg leading-none" aria-hidden="true">
 													<AgentIcon icon={agent.icon} />
 												</span>
 												<span className="min-w-0 flex-1">
-													<span className="flex min-w-0 items-center gap-1.5">
+													<span className="flex min-w-0 items-center gap-1">
 														<span className="min-w-0 truncate text-control font-medium text-foreground">{agent.name}</span>
 														{agent.builtin ? <span className="shrink-0 rounded bg-muted px-1 py-px text-micro text-muted-foreground">{t("agentMarket.builtinBadge")}</span> : null}
 													</span>
-													<span className="mt-0.5 block truncate text-micro text-muted-foreground">{agent.description || categoryLabel(agent.category)}</span>
+													<span className="mt-1 block truncate text-micro text-muted-foreground">{agent.description || categoryLabel(agent.category)}</span>
 												</span>
 												<ChevronDown className={cn("size-4 shrink-0 text-muted-foreground transition-transform", expanded && "rotate-180")} aria-hidden="true" />
 											</button>
 											{expanded ? (
-												<div className="flex flex-col gap-2 border-t border-border/60 px-2.5 pt-2 pb-2.5">
+												<div className="flex flex-col gap-2 border-t border-border/60 px-2 pt-2 pb-2">
 													<div className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
 														<span>{categoryLabel(agent.category)}</span>
 														<span aria-hidden="true">·</span>
@@ -271,7 +271,7 @@ export function WebAgentsDialog(props: {
 
 function CategoryChip(props: { label: string; active: boolean; onClick: () => void }) {
 	return (
-		<button type="button" className={cn("shrink-0 rounded-full px-2.5 py-1 text-micro transition-colors", props.active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")} onClick={props.onClick}>
+		<button type="button" className={cn("shrink-0 rounded-full px-2 py-1 text-micro transition-colors", props.active ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")} onClick={props.onClick}>
 			{props.label}
 		</button>
 	);

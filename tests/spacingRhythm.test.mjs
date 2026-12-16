@@ -86,3 +86,28 @@ test("settings pages align leftover insets with the row, not a 2px nudge", () =>
 	assert.match(read(`${dir}/ExternalEditorsSection.tsx`), /px-1 py-1/);
 	assert.match(read(`${dir}/DevTab.tsx`), /id="settings-section-dev-pi-rpc" className="px-1 pb-1 pt-3"/);
 });
+
+test("web and phone shell keep nested gaps on the 4px grid", () => {
+	const web = read("src/renderer/src/web/web.css");
+	const chat = read("mobile-capacitor/src/chat.css");
+	const shell = read("mobile-capacitor/src/shell.css");
+	assert.match(block(web, "\\.web-app \\.execution-fold"), /gap:\s*var\(--space-2\)/);
+	assert.match(block(web, "\\.web-app \\.execution-fold-details"), /gap:\s*var\(--space-1\)/);
+	assert.match(block(web, "\\.web-app \\.message-timeline \\.empty-state"), /gap:\s*var\(--space-3\)/);
+	assert.match(block(web, "\\.empty-greeting"), /gap:\s*var\(--space-2\)/);
+	assert.match(block(chat, "html\\[data-native-shell\\] \\.web-app \\.empty-state"), /gap:\s*var\(--space-3\)/);
+	assert.match(block(chat, "html\\[data-native-shell\\] \\.web-app \\.empty-greeting"), /gap:\s*var\(--space-2\)/);
+	assert.match(shell, /pairing-card aside \{ margin-top: var\(--space-3\); padding: var\(--space-2\); /);
+	assert.match(chat, /width: 38px/);
+	assert.match(chat, /height: 44px/);
+	const files = ["src/renderer/src/web/web.css", "mobile-capacitor/src/shell.css", "mobile-capacitor/src/chat.css", "mobile-capacitor/src/updates/updates.css"];
+	for (const path of files) {
+		const source = read(path).replace(/\/\*[\s\S]*?\*\//g, "");
+		for (const rule of source.split("}")) {
+			const decls = rule.match(/(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z]+)?\s*:[^;]*/g) ?? [];
+			for (const decl of decls) {
+				assert.doesNotMatch(decl, /(?<!-)\b(?:2|3|5|6|7|9|10|11|13|14|15|17|18|19|21|22|23|25|26)px\b/, `${path} still has off-grid spacing: ${decl.trim()}`);
+			}
+		}
+	}
+});

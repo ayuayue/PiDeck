@@ -51,7 +51,7 @@ export function MobileDeliveryBanner({ delivery, id, state, streaming, recover, 
 		delivery.dismiss(id);
 	};
 	return (
-		<div className="composer-above flex shrink-0 items-center gap-1 border-t border-border/60 bg-background px-3 py-1.5 text-caption" role="status">
+		<div className="composer-above flex shrink-0 items-center gap-1 border-t border-border/60 bg-background px-3 py-1 text-caption" role="status">
 			<span className="min-w-0 flex-1 leading-5">{t(state.notice)}</span>
 			<Button type="button" size="sm" variant="ghost" onClick={refresh}>
 				{t("web.deliveryRefresh")}

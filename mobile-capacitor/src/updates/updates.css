@@ -12,8 +12,8 @@
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--pideck-update-border);
   border-radius: 14px;
   background: var(--pideck-update-surface);
@@ -90,7 +90,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border-radius: 10px;
   background: rgba(148, 163, 184, 0.12);
 }
@@ -122,7 +122,7 @@
   color: inherit;
   font: inherit;
   font-size: 12px;
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-3);
   cursor: pointer;
   transition:
     background-color 0.15s ease,
@@ -206,7 +206,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 6px 10px;
+  padding: var(--space-1) var(--space-2);
   border-radius: 999px;
   font-size: 12px;
   max-width: 100%;
@@ -221,7 +221,7 @@
 }
 
 .pideck-update--compact .pideck-update__button {
-  padding: 3px 10px;
+  padding: var(--space-1) var(--space-2);
   border-radius: 999px;
   font-size: 12px;
 }

@@ -88,7 +88,7 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 	return (
 		<article className="user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end">
 			{images.length > 0 ? (
-				<div className="mb-1.5 flex w-fit max-w-full flex-wrap justify-end gap-1.5">
+				<div className="mb-1 flex w-fit max-w-full flex-wrap justify-end gap-1">
 					{images.map((src, index) => (
 						// eslint-disable-next-line @next/next/no-img-element
 						<img key={index} src={src} alt={t("web.messageImage")} className="h-24 w-24 rounded-lg border border-border object-cover" loading="lazy" />
@@ -96,7 +96,7 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 				</div>
 			) : null}
 			{editing ? (
-				<div className="w-fit min-w-0 max-w-[min(82%,64ch)] rounded-lg border border-primary/40 bg-muted/60 px-3.5 py-2.5">
+				<div className="w-fit min-w-0 max-w-[min(82%,64ch)] rounded-lg border border-primary/40 bg-muted/60 px-3 py-2">
 					<textarea
 						className="min-h-16 w-full resize-y rounded-md bg-transparent text-sm text-text-primary outline-none"
 						value={editDraft}
@@ -113,7 +113,7 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 							}
 						}}
 					/>
-					<div className="mt-1.5 flex justify-end gap-1.5">
+					<div className="mt-1 flex justify-end gap-1">
 						<Button type="button" variant="ghost" size="sm" className="h-7 px-2" onClick={() => setEditing(false)}>
 							<X className="size-3.5" aria-hidden="true" />
 						</Button>
@@ -136,7 +136,7 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 			) : (
 				<>
 					{text.trim() ? (
-						<div className={cn("user-bubble w-fit min-w-0 max-w-[min(82%,64ch)] px-4 py-2.5 text-sm [overflow-wrap:anywhere] break-words", props.flash && "web-msg-flash-ring")}>
+						<div className={cn("user-bubble w-fit min-w-0 max-w-[min(82%,64ch)] px-4 py-2 text-sm [overflow-wrap:anywhere] break-words", props.flash && "web-msg-flash-ring")}>
 							<div className="text-chat text-text-primary whitespace-pre-wrap break-words">{text}</div>
 						</div>
 					) : null}
@@ -150,12 +150,12 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 					{/* hover 操作行：复制恒有；编辑/删除/重发需 runtime 存活；触屏无 hover，常驻显示。
 						乐观更新进行中整行换成状态指示，避免重复触发。 */}
 					{props.pendingAction ? (
-						<div className="mt-1 flex items-center gap-1.5 text-xs text-text-tertiary" role="status">
+						<div className="mt-1 flex items-center gap-1 text-xs text-text-tertiary" role="status">
 							<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 							{props.pendingAction === "edit" ? t("web.msgSaving") : props.pendingAction === "resend" ? t("web.msgResending") : t("web.msgDeleting")}
 						</div>
 					) : (
-						<div className="mt-1 flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/user:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+						<div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/user:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
 							<ActionButton label={t("web.msgCopy")} onClick={() => void copyTextToClipboard(text)}>
 								<Copy className="size-3.5" aria-hidden="true" />
 							</ActionButton>
@@ -254,10 +254,10 @@ export const WebThinkingBlock = memo(function WebThinkingBlock(props: {
 								}}
 							/>
 						</div>
-						<div className="flex pb-1.5">
+						<div className="flex pb-1">
 							<button
 								type="button"
-								className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-micro text-text-tertiary transition-colors duration-150 pointer-coarse:py-2 hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+								className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors duration-150 pointer-coarse:py-2 hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 								onClick={() => setExpanded(false)}
 							>
 								<ChevronUp size={12} aria-hidden="true" />
@@ -296,19 +296,19 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 						<span className="tool-card-name truncate font-medium text-text-primary">{toolName}</span>
 						<span className={cn("tool-card-status shrink-0", running && "text-warning", error && "text-danger")}>
 							{running ? (
-								<span className="inline-flex items-center gap-1.5">
+								<span className="inline-flex items-center gap-1">
 									<span className="tool-card-spinner animate-pideck-spin" aria-hidden="true" />
 									{t("tool.statusRunning")}
 								</span>
 							) : error ? (
-								<span className="inline-flex items-center gap-1.5">{t("tool.statusError")}</span>
+								<span className="inline-flex items-center gap-1">{t("tool.statusError")}</span>
 							) : null}
 						</span>
 						{hasBody ? expanded ? <ChevronDown size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : <ChevronRight size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : null}
 					</span>
 				</button>
 				{expanded ? (
-					<div className="mx-1 mb-1 space-y-1.5 rounded-md border border-border-subtle bg-[color:color-mix(in_srgb,var(--color-bg-app)_60%,transparent)] p-2">
+					<div className="mx-1 mb-1 space-y-1 rounded-md border border-border-subtle bg-[color:color-mix(in_srgb,var(--color-bg-app)_60%,transparent)] p-2">
 						{errorText ? <ToolValueBlock label={t("web.toolError")} text={errorText} tone="error" /> : null}
 						{inputText ? <ToolValueBlock label={t("web.toolInput")} text={inputText} /> : null}
 						{outputText ? <ToolValueBlock label={t("web.toolOutput")} text={outputText} /> : null}
@@ -323,9 +323,9 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 function ToolValueBlock(props: { label: string; text: string; tone?: "error" }) {
 	return (
 		<div className="min-w-0">
-			<div className={cn("mb-0.5 font-mono text-micro uppercase tracking-wide text-text-tertiary", props.tone === "error" && "text-danger")}>{props.label}</div>
+			<div className={cn("mb-1 font-mono text-micro uppercase tracking-wide text-text-tertiary", props.tone === "error" && "text-danger")}>{props.label}</div>
 			{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-			<pre className={cn("max-h-56 overflow-auto rounded border border-border-subtle bg-black/[0.03] p-1.5 font-mono text-micro leading-relaxed whitespace-pre-wrap break-all text-text-secondary", props.tone === "error" && "text-danger")}>{props.text}</pre>
+			<pre className={cn("max-h-56 overflow-auto rounded border border-border-subtle bg-black/[0.03] p-1 font-mono text-micro leading-relaxed whitespace-pre-wrap break-all text-text-secondary", props.tone === "error" && "text-danger")}>{props.text}</pre>
 		</div>
 	);
 }
@@ -369,7 +369,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 				<div className="execution-fold" data-open={processOpen}>
 					<button
 						type="button"
-						className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-control text-text-secondary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:h-9"
+						className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-control text-text-secondary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:h-9"
 						onClick={() => setManualOpen(!processOpen)}
 						aria-expanded={processOpen}
 						title={processOpen ? t("common.collapse") : t("common.expand")}
@@ -379,19 +379,19 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 						<span className="shrink-0 font-medium">{t("activity.executionTitle")}</span>
 						<span className="inline-flex min-w-0 items-center gap-2 text-text-tertiary">
 							{turn.toolCount > 0 ? (
-								<span className="inline-flex items-center gap-0.5" title={t("activity.executionToolCount", { count: turn.toolCount })}>
+								<span className="inline-flex items-center gap-1" title={t("activity.executionToolCount", { count: turn.toolCount })}>
 									<Wrench size={12} aria-hidden="true" />
 									<span className="tabular-nums">{turn.toolCount}</span>
 								</span>
 							) : null}
 							{turn.thinkingCount > 0 ? (
-								<span className="inline-flex items-center gap-0.5" title={t("activity.executionThinkingCount", { count: turn.thinkingCount })}>
+								<span className="inline-flex items-center gap-1" title={t("activity.executionThinkingCount", { count: turn.thinkingCount })}>
 									<Brain size={12} aria-hidden="true" />
 									<span className="tabular-nums">{turn.thinkingCount}</span>
 								</span>
 							) : null}
 							{turn.interimCount > 0 ? (
-								<span className="inline-flex items-center gap-0.5" title={t("activity.executionInterimCount", { count: turn.interimCount })}>
+								<span className="inline-flex items-center gap-1" title={t("activity.executionInterimCount", { count: turn.interimCount })}>
 									<MessagesSquare size={12} aria-hidden="true" />
 									<span className="tabular-nums">{turn.interimCount}</span>
 								</span>
@@ -399,7 +399,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 						</span>
 					</button>
 					{processOpen ? (
-						<div className="execution-fold-details mt-0.5 flex flex-col">
+						<div className="execution-fold-details mt-1 flex flex-col">
 							{turn.segments.map((segment) => {
 								if (props.isStreaming && segment.id === turn.liveTextId) return null; // 已挂容器外，容器内不双显
 								if (segment.kind === "thinking") {
@@ -417,7 +417,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 							})}
 							<button
 								type="button"
-								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1.5 py-0.5 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:py-2"
+								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:py-2"
 								onClick={() => setManualOpen(false)}
 							>
 								<ChevronUp size={12} aria-hidden="true" />
@@ -440,7 +440,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 			{showActionsRow || showDuration || turnModel ? (
 				<div className="flex min-h-6 flex-wrap items-center gap-y-0.5">
 					{showActionsRow ? (
-						<div className="flex items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/assistant:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+						<div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/assistant:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
 							<ActionButton label={t("web.msgCopy")} onClick={() => void copyTextToClipboard(turn.finalText)}>
 								<Copy className="size-3.5" aria-hidden="true" />
 							</ActionButton>
@@ -559,7 +559,7 @@ function WebAskCard(props: { request: WebPendingUiRequest; busy: boolean; onResp
 						    保留给 plan-mode 等非 ask 来源。 */}
 						{currentQ.allowOther !== false ? (
 							<>
-								<textarea className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" placeholder={currentQ.placeholder || t("ask.customPlaceholder")} value={batchInput} disabled={props.busy} onChange={(event) => setBatchInput(event.target.value)} />
+								<textarea className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1 text-sm" placeholder={currentQ.placeholder || t("ask.customPlaceholder")} value={batchInput} disabled={props.busy} onChange={(event) => setBatchInput(event.target.value)} />
 								<Button type="button" size="sm" disabled={props.busy || !batchInput.trim()} onClick={() => handleAnswerOne(batchInput.trim())}>
 									{isLast ? t("ask.submit") : t("ask.batchNext")}
 								</Button>
@@ -598,7 +598,7 @@ function WebAskCard(props: { request: WebPendingUiRequest; busy: boolean; onResp
 					</div>
 				) : (
 					<div className="flex flex-col gap-2">
-						<textarea className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" placeholder={currentQ.placeholder || t("ask.inputPlaceholder")} value={batchInput} disabled={props.busy} onChange={(event) => setBatchInput(event.target.value)} />
+						<textarea className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1 text-sm" placeholder={currentQ.placeholder || t("ask.inputPlaceholder")} value={batchInput} disabled={props.busy} onChange={(event) => setBatchInput(event.target.value)} />
 						<Button type="button" size="sm" disabled={props.busy || !batchInput.trim()} onClick={() => handleAnswerOne(batchInput.trim())}>
 							{isLast ? t("ask.submit") : t("ask.batchNext")}
 						</Button>
@@ -641,7 +641,7 @@ function WebAskCard(props: { request: WebPendingUiRequest; busy: boolean; onResp
 				</div>
 			) : (
 				<div className="flex flex-col gap-2">
-					<textarea className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm" placeholder={props.request.placeholder || t("ask.inputPlaceholder")} value={draft} disabled={props.busy} onChange={(event) => setDraft(event.target.value)} />
+					<textarea className="min-h-16 w-full rounded-md border border-border bg-background px-2 py-1 text-sm" placeholder={props.request.placeholder || t("ask.inputPlaceholder")} value={draft} disabled={props.busy} onChange={(event) => setDraft(event.target.value)} />
 					<Button type="button" size="sm" disabled={props.busy || !draft.trim()} onClick={() => props.onRespond({ value: draft.trim() })}>
 						{t("ask.submit")}
 					</Button>
@@ -673,7 +673,7 @@ function WebHistoryLoading(props: { label: string }) {
 				<div className="skeleton-line" />
 				<div className="skeleton-line" />
 			</div>
-			<span className="flex items-center gap-1.5 self-center pt-3 text-caption text-muted-foreground">
+			<span className="flex items-center gap-1 self-center pt-3 text-caption text-muted-foreground">
 				<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 				{props.label}
 			</span>
@@ -687,7 +687,7 @@ function WebHistoryError(props: { onRetry?: () => void }) {
 		<div className="empty-state" role="alert" data-testid="web-history-error">
 			<p className="text-sm text-muted-foreground">{t("web.historyLoadFailed")}</p>
 			{props.onRetry ? (
-				<Button type="button" variant="outline" size="sm" className="gap-1.5" onClick={props.onRetry}>
+				<Button type="button" variant="outline" size="sm" className="gap-1" onClick={props.onRetry}>
 					<RefreshCw className="size-3.5" aria-hidden="true" />
 					{t("web.historyLoadRetry")}
 				</Button>
