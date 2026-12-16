@@ -40,8 +40,9 @@ export function createAcpCatalogRefresh(deps: AcpCatalogRefreshDeps): (projectId
 		return settings.acpEnabled === true && settings.acpTools?.some((tool) => tool.enabled) ? project : undefined;
 	};
 	const signatureFor = (project: { path: string }) => {
-		const enabledToolIds = (deps.settingsStore.get().acpTools ?? []).filter((tool) => tool.enabled).map((tool) => tool.id);
-		return `${project.path}\\n${enabledToolIds.join(",")}`;
+		const settings = deps.settingsStore.get();
+		const enabledTools = (settings.acpTools ?? []).filter((tool) => tool.enabled).map(({ id, command, args, protocol, env }) => ({ id, command, args, protocol, env }));
+		return JSON.stringify({ path: project.path, acpEnabled: settings.acpEnabled === true, enabledTools });
 	};
 	const schedule = (projectId: string): void => {
 		const project = discoveryProject(projectId);

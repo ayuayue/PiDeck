@@ -101,8 +101,9 @@ export function useAppProjectScanEffects(deps: AppProjectScanEffectsDeps): void 
 			};
 		}
 
-		// 子会话由扩展直接写盘，运行期间保留低频兜底；工具 start/end 不应重置计时器并触发额外扫描。
-		const timer = window.setInterval(scheduleRefresh, 15_000);
+		// 子会话由扩展直接写盘，运行期间保留兜底；低频轮询避免每 15 秒重复触发整项目扫描和 ACP CLI 发现。
+		// 会话目录变更仍由 catalog-refreshed 推送立即同步，不依赖这个轮询获得低延迟。
+		const timer = window.setInterval(scheduleRefresh, 60_000);
 		return () => {
 			disposed = true;
 			window.clearInterval(timer);
