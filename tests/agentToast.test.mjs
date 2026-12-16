@@ -49,13 +49,15 @@ function makeDeps(settings, activated = []) {
 	};
 }
 
-test("会话完成通知：带会话深链，点击跳回该会话", () => {
+test("会话完成通知：带会话深链，点击跳回该会话；show() 让出当前这一拍", async () => {
 	const { mod, shown } = loadToast();
 	const activated = [];
 	const settings = { enableNotifications: true, askNotificationEnabled: false, alertOnlyWhenUnfocused: false };
 	mod.notifySessionFinished(makeDeps(settings, activated), { agentId: "a1", title: "标题", sessionId: "s1" });
 	assert.equal(shown.length, 1);
 	assert.match(shown[0].options.toastXml, /pideck:\/\/session\/s1/);
+	assert.equal(shown[0].shown, undefined, "show() 不得堵在构造通知的这一拍");
+	await new Promise((resolve) => setTimeout(resolve, 0));
 	assert.equal(shown[0].shown, true);
 	shown[0].handlers.click();
 	assert.deepEqual(activated, ["s1"]);
