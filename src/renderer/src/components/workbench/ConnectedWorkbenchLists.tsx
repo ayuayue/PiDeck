@@ -30,7 +30,7 @@ function errorText(error: WorkbenchLoadError, codeKey: TranslationKey, rejectedK
 export function CapabilitySummary(props: { mode: ConnectedWorkbenchMode }) {
 	const capabilities: ConnectedWorkbenchCapabilitySet = connectedWorkbenchCapabilitiesFor(props.mode);
 	return (
-		<div data-testid="connected-workbench-capabilities" data-mode={props.mode} className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2">
+		<div data-testid="connected-workbench-capabilities" data-mode={props.mode} className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2">
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<span className="text-label font-medium text-foreground">{t("connectedWorkbench.capabilities.title")}</span>
 				<span className={props.mode === "remote" ? "text-label text-muted-foreground" : "text-label text-foreground"}>{props.mode === "remote" ? t("connectedWorkbench.capabilities.executionDisabled") : t("connectedWorkbench.capabilities.localFull")}</span>
@@ -53,7 +53,7 @@ export function ProjectList(props: { state: WorkbenchProjectsState; selectedProj
 	const { state } = props;
 	if (state.status === "idle" || state.status === "loading") {
 		return (
-			<p className="flex items-center gap-1.5 py-2 text-label text-muted-foreground">
+			<p className="flex items-center gap-1 py-2 text-label text-muted-foreground">
 				<LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 				{t("connectedWorkbench.projects.loading")}
 			</p>
@@ -70,7 +70,7 @@ export function ProjectList(props: { state: WorkbenchProjectsState; selectedProj
 		return <p className="py-2 text-label text-muted-foreground">{t(props.emptyKey)}</p>;
 	}
 	return (
-		<ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+		<ul className="flex min-h-0 flex-col gap-1 overflow-y-auto">
 			{state.projects.map((project) => {
 				const selected = project.id === props.selectedProjectId;
 				return (
@@ -79,7 +79,7 @@ export function ProjectList(props: { state: WorkbenchProjectsState; selectedProj
 							type="button"
 							data-testid="connected-workbench-project"
 							aria-pressed={selected}
-							className={selected ? "flex w-full min-w-0 items-center gap-1.5 rounded-md bg-bg-active px-2 py-1.5 text-left text-body text-foreground" : "flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-body hover:bg-bg-hover"}
+							className={selected ? "flex w-full min-w-0 items-center gap-1 rounded-md bg-bg-active px-2 py-1 text-left text-body text-foreground" : "flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-left text-body hover:bg-bg-hover"}
 							onClick={() => props.onSelect(project)}
 						>
 							<Folder className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -97,7 +97,7 @@ export function SessionList(props: { state: WorkbenchSessionsState; selectedSess
 	if (!props.hasProject) return <p className="py-2 text-label text-muted-foreground">{t("connectedWorkbench.sessions.selectProject")}</p>;
 	if (state.status === "idle" || state.status === "loading") {
 		return (
-			<p className="flex items-center gap-1.5 py-2 text-label text-muted-foreground">
+			<p className="flex items-center gap-1 py-2 text-label text-muted-foreground">
 				<LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 				{t("connectedWorkbench.sessions.loading")}
 			</p>
@@ -112,7 +112,7 @@ export function SessionList(props: { state: WorkbenchSessionsState; selectedSess
 	}
 	if (state.sessions.length === 0) return <p className="py-2 text-label text-muted-foreground">{t("connectedWorkbench.sessions.empty")}</p>;
 	return (
-		<ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
+		<ul className="flex min-h-0 flex-col gap-1 overflow-y-auto">
 			{state.sessions.map((session) => {
 				const selected = session.id === props.selectedSessionId;
 				return (
@@ -121,7 +121,7 @@ export function SessionList(props: { state: WorkbenchSessionsState; selectedSess
 							type="button"
 							data-testid="connected-workbench-session"
 							aria-pressed={selected}
-							className={selected ? "flex w-full min-w-0 items-center gap-1.5 rounded-md bg-bg-active px-2 py-1.5 text-left text-body text-foreground" : "flex w-full min-w-0 items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-body hover:bg-bg-hover"}
+							className={selected ? "flex w-full min-w-0 items-center gap-1 rounded-md bg-bg-active px-2 py-1 text-left text-body text-foreground" : "flex w-full min-w-0 items-center gap-1 rounded-md px-2 py-1 text-left text-body hover:bg-bg-hover"}
 							onClick={() => props.onSelect(session)}
 						>
 							<MessageSquare className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />

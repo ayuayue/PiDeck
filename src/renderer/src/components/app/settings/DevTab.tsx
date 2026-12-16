@@ -272,7 +272,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					</pre>
 				)}
 				{/* 升级只换可执行文件：已开的会话仍跑旧 pi 进程（toast 一闪而过，这里留一行常驻提示）。 */}
-				{props.piUpdateResult?.updated ? <p className="mt-1.5 text-chat-detail text-text-tertiary">{t("settings.piUpdateRestartAgents")}</p> : null}
+				{props.piUpdateResult?.updated ? <p className="mt-1 text-chat-detail text-text-tertiary">{t("settings.piUpdateRestartAgents")}</p> : null}
 
 				{/* Pi 来源：Windows 原生 / WSL（仅 Windows 可见）。
 				    分隔线由本块自己带（mt/pt + border-t）：写成独立元素的话，
@@ -281,7 +281,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					<div id="settings-section-dev-pi-source" className="setting-pi-source-block mt-3 border-0 border-t border-border-subtle pt-3">
 						<div className="setting-pi-source-row">
 							<span>{t("settings.piSource.label")}</span>
-							<div className="grid gap-1.5">
+							<div className="grid gap-1">
 								<Select
 									value={draft.wslEnabled ? "wsl" : "windows"}
 									onValueChange={(value) => {
@@ -306,7 +306,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 							<div id="settings-section-dev-wsl-config" className="setting-pi-wsl-config">
 								<div className="setting-wsl-fields">
 									{wslDistros.length > 0 ? (
-										<div className="grid min-w-[160px] flex-1 gap-1.5">
+										<div className="grid min-w-[160px] flex-1 gap-1">
 											<span className="text-control font-medium text-foreground">{t("settings.wsl.distro")}</span>
 											<Select
 												value={draft.wslDistro}
@@ -328,7 +328,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 											</Select>
 										</div>
 									) : (
-										<div className="grid min-w-[160px] flex-1 gap-1.5">
+										<div className="grid min-w-[160px] flex-1 gap-1">
 											<span className="text-control font-medium text-foreground">{t("settings.wsl.distro")}</span>
 											<Input
 												type="text"
@@ -343,7 +343,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 									)}
 									{wslDistrosLoading && <small className="setting-status info">{t("settings.wsl.detectingDistros")}</small>}
 									<div className="setting-wsl-user-row">
-										<div className="grid min-w-[160px] flex-1 gap-1.5">
+										<div className="grid min-w-[160px] flex-1 gap-1">
 											<span className="text-control font-medium text-foreground">{t("settings.wsl.user")}</span>
 											<Input
 												type="text"

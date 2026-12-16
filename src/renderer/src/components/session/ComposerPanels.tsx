@@ -194,7 +194,7 @@ function QueuedPromptRow(props: {
 	);
 
 	return (
-		<RowTag role={RowTag === "div" ? "listitem" : undefined} className={`queued-row flex h-9 min-h-9 shrink-0 items-center gap-2.5 border-transparent px-3 transition-[border-color,background-color] duration-fast ${status} queued-behavior-${props.prompt.behavior}`} title={rowTitle}>
+		<RowTag role={RowTag === "div" ? "listitem" : undefined} className={`queued-row flex h-9 min-h-9 shrink-0 items-center gap-2 border-transparent px-3 transition-[border-color,background-color] duration-fast ${status} queued-behavior-${props.prompt.behavior}`} title={rowTitle}>
 			{props.showQueueGlyph ? <ListOrdered size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" /> : <QueueStatusGlyph status={status} />}
 			<span className="min-w-0 flex-1 truncate text-control leading-5 text-text-secondary">{previewText}</span>
 			{props.prompt.images?.length ? <span className="shrink-0 font-mono text-micro leading-none text-text-tertiary">{t("app.queuedImageCount", { count: String(props.prompt.images.length) })}</span> : null}
@@ -207,7 +207,7 @@ function QueuedPromptRow(props: {
 			) : (
 				<span className="shrink-0 font-mono text-micro leading-none text-text-tertiary">{isSteer ? t("app.queuedBehaviorSteerShort") : t("app.queuedBehaviorFollowUpShort")}</span>
 			)}
-			<div className="inline-flex shrink-0 items-center gap-0.5">
+			<div className="inline-flex shrink-0 items-center gap-1">
 				{/* 立即发送是唯一会「马上投递」的动作；行内「插入/排队」徽标说明这一条当前的档位。
 				    只有支持 steer 的后端才需要「排队到下一轮」这一格——ACP 的行为固定为下一回合，
 				    点了也没变化，所以不渲染。 */}
@@ -314,7 +314,7 @@ export function QueuedPromptPanel(props: {
 	return (
 		<ComposerWidgetFrame ref={props.trackRef} className="queued-track" data-testid="session-queue-strip" aria-label={t("app.queuedMessagesLabel")}>
 			{multiple ? (
-				<button type="button" className="flex h-9 w-full items-center gap-2.5 px-3 text-left" aria-controls={listId} aria-expanded={listVisible} onClick={toggleCollapsed}>
+				<button type="button" className="flex h-9 w-full items-center gap-2 px-3 text-left" aria-controls={listId} aria-expanded={listVisible} onClick={toggleCollapsed}>
 					<ListOrdered size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 					<span className="min-w-0 flex-1 truncate text-control font-medium leading-6 text-foreground">{t("sessionQueue.count", { n: visiblePrompts.length })}</span>
 					<span className="shrink-0 text-text-tertiary" aria-hidden="true">
@@ -480,7 +480,7 @@ export function ComposerSendControls(props: {
 							variant="default"
 							size="icon-sm"
 							/* caret 与主钮同色（停止态一起切红，按钮组不裂成红黑两截）；停止态下 caret 必 disabled */
-							className={`h-7 rounded-r-md px-1.5 text-[var(--color-text-inverse)] shadow-none ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
+							className={`h-7 rounded-r-md px-1 text-[var(--color-text-inverse)] shadow-none ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
 							aria-label={t("app.sendBehaviorTitle")}
 							title={t("app.sendBehaviorTitle")}
 							disabled={splitDisabled}

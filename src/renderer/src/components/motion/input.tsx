@@ -63,7 +63,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ l
 	};
 
 	return (
-		<div className={cn("flex flex-col gap-1.5", className, classNames?.root)}>
+		<div className={cn("flex flex-col gap-1", className, classNames?.root)}>
 			{label ? (
 				<label htmlFor={id} className={cn("px-1 text-sm font-medium text-foreground", classNames?.label)}>
 					{label}
@@ -95,7 +95,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input({ l
 						setFocused(false);
 						onBlur?.(event);
 					}}
-					className={cn("peer h-full w-full bg-transparent text-base leading-6 text-foreground caret-foreground outline-none", "placeholder:text-muted-foreground/60", leftIcon ? "pl-10" : "pl-3.5", rightSlot || success ? "pr-10" : "pr-3.5", disabled && "cursor-not-allowed", classNames?.input)}
+					className={cn("peer h-full w-full bg-transparent text-base leading-6 text-foreground caret-foreground outline-none", "placeholder:text-muted-foreground/60", leftIcon ? "pl-10" : "pl-3", rightSlot || success ? "pr-10" : "pr-3", disabled && "cursor-not-allowed", classNames?.input)}
 				/>
 
 				{success ? (

@@ -118,8 +118,8 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 	const hasActions = Boolean(actions?.action || actions?.cancel);
 
 	return (
-		<div className="flex w-full min-w-0 items-start gap-3 rounded-lg border border-border-subtle bg-bg-panel p-3.5 shadow-[var(--shadow-popover)] select-text">
-			<span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-bg-muted ${iconColor}`}>
+		<div className="flex w-full min-w-0 items-start gap-3 rounded-lg border border-border-subtle bg-bg-panel p-3 shadow-[var(--shadow-popover)] select-text">
+			<span className={`mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-bg-muted ${iconColor}`}>
 				<Icon className="h-3.5 w-3.5" />
 			</span>
 
@@ -128,7 +128,7 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 					{title}
 				</p>
 				{description ? (
-					<p ref={descriptionRef} className="mt-0.5 max-h-[64px] min-w-0 overflow-hidden text-xs leading-4 break-words text-text-secondary">
+					<p ref={descriptionRef} className="mt-1 max-h-[64px] min-w-0 overflow-hidden text-xs leading-4 break-words text-text-secondary">
 						{description}
 					</p>
 				) : null}
@@ -144,7 +144,7 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 							<button
 								type="button"
 								onClick={() => runAction(actions.cancel?.onClick)}
-								className="inline-flex h-7 items-center rounded-md border border-border-subtle bg-bg-muted px-2.5 text-xs font-medium text-text-secondary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-text-primary active:scale-[0.98]"
+								className="inline-flex h-7 items-center rounded-md border border-border-subtle bg-bg-muted px-2 text-xs font-medium text-text-secondary transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-bg-hover hover:text-text-primary active:scale-[0.98]"
 							>
 								{actions.cancel.label}
 							</button>
@@ -153,7 +153,7 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 							<button
 								type="button"
 								onClick={() => runAction(actions.action?.onClick)}
-								className="group/toast-action inline-flex h-7 items-center gap-1 rounded-md bg-primary pl-2.5 pr-2 text-xs font-medium text-primary-foreground transition-[opacity,transform] duration-fast ease-out-quint hover:opacity-90 active:scale-[0.98]"
+								className="group/toast-action inline-flex h-7 items-center gap-1 rounded-md bg-primary pl-2 pr-2 text-xs font-medium text-primary-foreground transition-[opacity,transform] duration-fast ease-out-quint hover:opacity-90 active:scale-[0.98]"
 							>
 								{actions.action.label}
 								{/* 箭头强化「前往/跳转」语义，让长标题 toast 里的操作一眼可识别 */}
@@ -164,7 +164,7 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 				) : null}
 			</div>
 
-			<div className="flex shrink-0 items-center gap-0.5">
+			<div className="flex shrink-0 items-center gap-1">
 				<button
 					type="button"
 					onClick={handleCopy}

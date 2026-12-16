@@ -17,7 +17,7 @@ export function RemoteGitCapabilityNote(props: { kind: RemoteGitCapabilityNoteKi
 	if (!shouldShowRemoteGitCapabilityNote(props.kind, props.context)) return null;
 	return (
 		// 与本机面板的说明文字同一个声音：小字号、三级文字色，不占一整段视觉重量。
-		<p data-testid={`remote-git-capability-note-${props.kind}`} className="flex items-start gap-1 px-2.5 py-1 text-micro leading-[18px] text-[var(--git-desc-fg)]">
+		<p data-testid={`remote-git-capability-note-${props.kind}`} className="flex items-start gap-1 px-2 py-1 text-micro leading-[18px] text-[var(--git-desc-fg)]">
 			<Info size={11} aria-hidden="true" className="mt-[3px] shrink-0" />
 			<span className="min-w-0">{t(NOTE_KEYS[props.kind])}</span>
 		</p>

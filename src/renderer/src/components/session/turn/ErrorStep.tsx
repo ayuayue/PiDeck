@@ -50,14 +50,14 @@ export const ErrorStep = memo(function ErrorStep(props: { group: ErrorGroupItem;
 						{hasDetail ? (
 							<button
 								type="button"
-								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-0.5 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
+								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-1 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
 								onClick={() => setExpanded((value) => !value)}
 								aria-expanded={expanded}
 							>
 								{rowInner}
 							</button>
 						) : (
-							<div className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-default items-center gap-2 py-1 pr-0.5 pl-1 text-chat-row text-text-faint">{rowInner}</div>
+							<div className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-default items-center gap-2 py-1 pr-1 pl-1 text-chat-row text-text-faint">{rowInner}</div>
 						)}
 					</div>
 					{/* 展开的错误详情："429 Too Many Requests …" 完整原文/栈帧。

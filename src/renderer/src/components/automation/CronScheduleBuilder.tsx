@@ -84,15 +84,15 @@ export function CronScheduleBuilder({ value, onChange, previews, error }: CronSc
 	const intervalOptions = uniqueIntervals(state.kind === "every-minutes" ? state.interval : 30);
 
 	return (
-		<div className="flex flex-col gap-2.5 rounded-lg border border-border/50 bg-bg-panel/40 p-3">
+		<div className="flex flex-col gap-2 rounded-lg border border-border/50 bg-bg-panel/40 p-3">
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				<Label className="flex items-center gap-1.5 text-xs font-medium">
+				<Label className="flex items-center gap-1 text-xs font-medium">
 					<Clock className="size-3.5 text-[var(--color-identity-tool)]" />
 					{t("automation.cronExpression")} <span className="text-destructive">*</span>
 				</Label>
 				<div className="flex flex-wrap items-center gap-1">
 					{CRON_PRESETS.map((preset) => (
-						<Button key={preset.expr} type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-micro text-muted-foreground hover:text-foreground" onClick={() => commit(parseCronVisualState(preset.expr))}>
+						<Button key={preset.expr} type="button" variant="ghost" size="sm" className="h-6 px-1 text-micro text-muted-foreground hover:text-foreground" onClick={() => commit(parseCronVisualState(preset.expr))}>
 							{t(preset.label)}
 						</Button>
 					))}
@@ -187,7 +187,7 @@ function renderKindFields(state: CronVisualState, intervalOptions: number[], com
 	return (
 		<div className="flex flex-col gap-1">
 			<span className="text-micro text-muted-foreground">{t("automation.cronAtTime")}</span>
-			<div className="flex items-center gap-1.5">
+			<div className="flex items-center gap-1">
 				<NumberSelect value={state.hour} options={HOURS} format={pad2} onChange={(hour) => commit({ ...state, hour })} />
 				<span className="text-xs text-muted-foreground">:</span>
 				<NumberSelect value={state.minute} options={MINUTES} format={pad2} onChange={(minute) => commit({ ...state, minute })} />

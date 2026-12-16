@@ -36,7 +36,7 @@ export type StoreSearchBarProps = {
 
 export const StoreSearchBar = forwardRef<HTMLInputElement, StoreSearchBarProps>(function StoreSearchBar({ value, onChange, placeholder, onSearch, searchDisabled, searching = false, suggestions, onSuggestionClick, className, autoFocus, onKeyDown }, ref) {
 	return (
-		<div className={cn("flex min-w-0 flex-col gap-2.5", className)}>
+		<div className={cn("flex min-w-0 flex-col gap-2", className)}>
 			<div className="flex min-w-0 items-center gap-2">
 				{/* beui input 胶囊搜索框：h-9 对齐应用控件节奏（官方默认 h-11 偏大）；
 					    disabled/autoFocus/onKeyDown 均透传，受控值走 value+onChange。 */}
@@ -62,7 +62,7 @@ export const StoreSearchBar = forwardRef<HTMLInputElement, StoreSearchBarProps>(
 				) : null}
 			</div>
 			{suggestions && suggestions.length > 0 ? (
-				<div className="flex flex-wrap gap-1.5">
+				<div className="flex flex-wrap gap-1">
 					{suggestions.map((s) => (
 						<Button
 							key={s}
@@ -73,7 +73,7 @@ export const StoreSearchBar = forwardRef<HTMLInputElement, StoreSearchBarProps>(
 							// 禁止写 hover:text-accent：Tailwind 主题里 --color-accent 指向 --color-bg-active
 							// （背景色），当文字色用会与悬停底色同值，亮/暗两种模式下都表现为
 							// 「悬停后变色块、文字消失」。
-							className="h-7 rounded-full border border-border-subtle bg-bg-muted px-2.5 text-caption font-normal text-text-secondary hover:border-accent hover:bg-accent hover:text-accent-foreground"
+							className="h-7 rounded-full border border-border-subtle bg-bg-muted px-2 text-caption font-normal text-text-secondary hover:border-accent hover:bg-accent hover:text-accent-foreground"
 							onClick={() => onSuggestionClick?.(s)}
 						>
 							{s}

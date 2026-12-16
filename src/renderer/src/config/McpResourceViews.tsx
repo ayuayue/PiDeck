@@ -66,14 +66,14 @@ export function McpServerListPane(props: {
 	// scroll-ok: nested —— 窗内先有两段表头（计数 + 刷新、分组标题）再接服务器行；
 	// VirtualStack 没有 scrollMargin 补偿表头高度，且两段节点形状不同。
 	return (
-		<div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto rounded-md border border-border-subtle bg-bg-panel p-1.5">
-			<div className="flex items-center justify-between gap-2 px-1 pb-0.5">
+		<div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto rounded-md border border-border-subtle bg-bg-panel p-1">
+			<div className="flex items-center justify-between gap-2 px-1 pb-1">
 				<span className="text-micro text-muted-foreground">{t("config.mcp.serverCount", { count: props.servers.length })}</span>
 				<Button variant="ghost" size="icon-xs" onClick={props.onRefreshStatus} disabled={props.statusLoading} title={t("config.mcp.status.check")}>
 					<RefreshCw size={12} className={props.statusLoading ? "animate-pideck-spin" : ""} />
 				</Button>
 			</div>
-			<div className="px-1 pb-0.5 text-micro text-muted-foreground">{t("config.mcp.template.configured")}</div>
+			<div className="px-1 pb-1 text-micro text-muted-foreground">{t("config.mcp.template.configured")}</div>
 			{props.servers.length > 0 ? (
 				props.servers.map((item) => {
 					const disabled = isMcpServerDisabled(item.definition);
@@ -85,7 +85,7 @@ export function McpServerListPane(props: {
 					return (
 						<div
 							key={item.name}
-							className={`flex items-center gap-2 rounded-sm px-2 py-1.5 text-left text-control ${props.selected === item.name && !props.creating ? "bg-accent/40" : "hover:bg-bg-hover"}`}
+							className={`flex items-center gap-2 rounded-sm px-2 py-1 text-left text-control ${props.selected === item.name && !props.creating ? "bg-accent/40" : "hover:bg-bg-hover"}`}
 							onClick={() => {
 								if (!props.creating) props.onSelect(item.name);
 							}}
@@ -140,7 +140,7 @@ export function McpServerListPane(props: {
 			) : !props.creating ? (
 				<div className="px-2 py-2 text-micro text-muted-foreground">{t("config.mcp.empty")}</div>
 			) : null}
-			<div className="mt-2 px-1 pb-0.5 text-micro text-muted-foreground">{t("config.mcp.template.recommended")}</div>
+			<div className="mt-2 px-1 pb-1 text-micro text-muted-foreground">{t("config.mcp.template.recommended")}</div>
 			{(["dev", "work", "data", "maps", "search", "design"] as const).map((category) => (
 				<div key={category} className="mt-1">
 					<McpCatalogGroupTitle category={category} />
@@ -167,7 +167,7 @@ export function McpServerListPane(props: {
 					})}
 				</div>
 			))}
-			{props.creating ? <div className="rounded-sm bg-accent/40 px-2 py-1.5 text-control font-medium">{t("config.mcp.newServer")}</div> : null}
+			{props.creating ? <div className="rounded-sm bg-accent/40 px-2 py-1 text-control font-medium">{t("config.mcp.newServer")}</div> : null}
 		</div>
 	);
 }

@@ -24,7 +24,7 @@ function RoleBadge({ role }: { role: TraceMessage["role"] }) {
 	const cls = role === "user" ? "bg-primary/15 text-primary" : role === "assistant" ? "bg-accent text-accent-foreground" : "bg-muted text-muted-foreground";
 	// 显式映射而非模板拼接 key：t() 的 key 联合类型不接受动态字符串
 	const labelKey = role === "user" ? "rpc.traceRoleUser" : role === "assistant" ? "rpc.traceRoleAssistant" : "rpc.traceRoleTool";
-	return <span className={`inline-flex h-5 shrink-0 items-center rounded px-1.5 text-micro font-medium ${cls}`}>{t(labelKey)}</span>;
+	return <span className={`inline-flex h-5 shrink-0 items-center rounded px-1 text-micro font-medium ${cls}`}>{t(labelKey)}</span>;
 }
 
 function TraceBlockView({ block }: { block: TraceBlock }) {
@@ -42,7 +42,7 @@ function TraceBlockView({ block }: { block: TraceBlock }) {
 			);
 		case "image":
 			return (
-				<span className="inline-flex items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-micro text-muted-foreground">
+				<span className="inline-flex items-center gap-1 rounded bg-muted px-1 py-1 text-micro text-muted-foreground">
 					<ImageIcon className="size-3" aria-hidden="true" />
 					{t("rpc.traceImage")}
 				</span>
@@ -50,18 +50,18 @@ function TraceBlockView({ block }: { block: TraceBlock }) {
 		case "tool_call":
 			return (
 				<div className="rounded-md bg-muted/60 p-2">
-					<div className="mb-1 flex items-center gap-1.5 text-xs font-medium">
+					<div className="mb-1 flex items-center gap-1 text-xs font-medium">
 						<Wrench className="size-3 text-muted-foreground" aria-hidden="true" />
 						{block.name}
 					</div>
 					{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-					{block.args ? <pre className={`overflow-auto rounded bg-background/60 p-1.5 font-mono text-micro leading-snug ${BLOCK_MAX_H}`}>{block.args}</pre> : null}
+					{block.args ? <pre className={`overflow-auto rounded bg-background/60 p-1 font-mono text-micro leading-snug ${BLOCK_MAX_H}`}>{block.args}</pre> : null}
 				</div>
 			);
 		case "tool_result":
 			return (
 				<div className="rounded-md bg-muted/60 p-2">
-					<div className="mb-1 flex items-center gap-1.5 text-micro uppercase tracking-wide text-muted-foreground">
+					<div className="mb-1 flex items-center gap-1 text-micro uppercase tracking-wide text-muted-foreground">
 						{t("rpc.traceToolResult")}
 						{block.isError ? <span className="rounded bg-destructive/15 px-1 text-destructive">{t("rpc.traceToolError")}</span> : null}
 					</div>
@@ -79,7 +79,7 @@ function TraceMessageRow({ message, index }: { message: TraceMessage; index: num
 	// 外层直接当 Collapsible 根（仍渲染 div），DOM 层级不变，不引入多余盒模型。
 	return (
 		<Collapsible open={open} className="border-b border-border/40 last:border-b-0">
-			<button type="button" className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-accent-soft" onClick={() => setOpen((value) => !value)}>
+			<button type="button" className="flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-accent-soft" onClick={() => setOpen((value) => !value)}>
 				<span className="shrink-0 tabular-nums text-micro text-muted-foreground/60">{index + 1}</span>
 				{open ? <ChevronDown className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				<RoleBadge role={message.role} />
@@ -100,7 +100,7 @@ function TraceMessageRow({ message, index }: { message: TraceMessage; index: num
 function SectionHeader({ icon, label, meta, open, onToggle, children }: { icon: ReactNode; label: string; meta?: string; open: boolean; onToggle: () => void; children?: ReactNode }) {
 	return (
 		<Collapsible open={open} className="border-b border-border/40 last:border-b-0">
-			<button type="button" className="flex w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-accent-soft" onClick={onToggle}>
+			<button type="button" className="flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-accent-soft" onClick={onToggle}>
 				{open ? <ChevronDown className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				{icon}
 				<span className="text-xs font-medium">{label}</span>
@@ -125,20 +125,20 @@ export function ModelTraceDetail({ payloadJson, summary }: { payloadJson: string
 	return (
 		<div className="flex flex-col gap-2 text-foreground">
 			{/* 指标行：全部来自条目摘要（采集时已算好），不重复扫描 payload */}
-			<div className="flex flex-wrap items-center gap-1.5 px-1 text-micro text-muted-foreground">
-				{summary.model ? <span className="rounded bg-muted px-1.5 py-0.5 font-medium text-foreground">{summary.model}</span> : null}
-				{summary.provider ? <span className="rounded bg-muted px-1.5 py-0.5">{summary.provider}</span> : null}
+			<div className="flex flex-wrap items-center gap-1 px-1 text-micro text-muted-foreground">
+				{summary.model ? <span className="rounded bg-muted px-1 py-1 font-medium text-foreground">{summary.model}</span> : null}
+				{summary.provider ? <span className="rounded bg-muted px-1 py-1">{summary.provider}</span> : null}
 				{showStructured ? (
 					<>
-						<span className="rounded bg-muted px-1.5 py-0.5">{t("rpc.traceMsgCount", { n: view.messages.length })}</span>
-						{view.tools.length > 0 ? <span className="rounded bg-muted px-1.5 py-0.5">{t("rpc.traceToolCount", { n: view.tools.length })}</span> : null}
-						{view.stream ? <span className="rounded bg-muted px-1.5 py-0.5">stream</span> : null}
-						{view.reasoningEffort ? <span className="rounded bg-muted px-1.5 py-0.5">{view.reasoningEffort}</span> : null}
+						<span className="rounded bg-muted px-1 py-1">{t("rpc.traceMsgCount", { n: view.messages.length })}</span>
+						{view.tools.length > 0 ? <span className="rounded bg-muted px-1 py-1">{t("rpc.traceToolCount", { n: view.tools.length })}</span> : null}
+						{view.stream ? <span className="rounded bg-muted px-1 py-1">stream</span> : null}
+						{view.reasoningEffort ? <span className="rounded bg-muted px-1 py-1">{view.reasoningEffort}</span> : null}
 					</>
 				) : null}
-				{summary.payloadBytes ? <span className="rounded bg-muted px-1.5 py-0.5 tabular-nums">{(summary.payloadBytes / 1024).toFixed(1)} KB</span> : null}
-				{summary.durationMs != null ? <span className="rounded bg-muted px-1.5 py-0.5 tabular-nums">{(summary.durationMs / 1000).toFixed(2)}s</span> : null}
-				{summary.truncated || view.truncated ? <span className="rounded bg-warning/15 px-1.5 py-0.5 text-warning">{t("rpc.traceTruncated")}</span> : null}
+				{summary.payloadBytes ? <span className="rounded bg-muted px-1 py-1 tabular-nums">{(summary.payloadBytes / 1024).toFixed(1)} KB</span> : null}
+				{summary.durationMs != null ? <span className="rounded bg-muted px-1 py-1 tabular-nums">{(summary.durationMs / 1000).toFixed(2)}s</span> : null}
+				{summary.truncated || view.truncated ? <span className="rounded bg-warning/15 px-1 py-1 text-warning">{t("rpc.traceTruncated")}</span> : null}
 				{view.parseError ? (
 					<span className="truncate" title={view.parseError}>
 						{view.parseError}
@@ -198,7 +198,7 @@ export function ModelTraceDetail({ payloadJson, summary }: { payloadJson: string
 								{view.tools.map((tool) => (
 									<div key={tool.name} className="text-xs">
 										<span className="font-mono font-medium">{tool.name}</span>
-										{tool.description ? <span className="ml-1.5 text-muted-foreground">{tool.description.replace(/\s+/g, " ").slice(0, 140)}</span> : null}
+										{tool.description ? <span className="ml-1 text-muted-foreground">{tool.description.replace(/\s+/g, " ").slice(0, 140)}</span> : null}
 									</div>
 								))}
 							</div>

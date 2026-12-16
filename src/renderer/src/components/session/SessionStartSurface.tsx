@@ -116,7 +116,7 @@ function NoProjectStart(props: { onAddProject: () => void; onOpenRemote?: () => 
 						<h2 id="session-start-no-project" className="text-title font-semibold text-foreground">
 							{t("app.emptyNoProjectTitle")}
 						</h2>
-						<p className="mt-1.5 text-pretty text-body text-muted-foreground">{t("app.emptyNoProject")}</p>
+						<p className="mt-1 text-pretty text-body text-muted-foreground">{t("app.emptyNoProject")}</p>
 					</div>
 				</div>
 				{/* 主从顺序与输入框底栏一致：低频动作用 ghost，主操作用实心，落在右侧。 */}
@@ -169,12 +169,12 @@ function SessionStartBody(props: SessionStartProps) {
 	const contextBar =
 		(props.sessionId === GUIDE_BOOTSTRAP_SESSION_ID ? props.projectSwitcher : undefined) ??
 		(projectMissing ? (
-			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-caption font-normal text-muted-foreground/70" title={t("app.projectUnavailable")}>
+			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1 rounded-md px-1 text-caption font-normal text-muted-foreground/70" title={t("app.projectUnavailable")}>
 				<FolderGit2 size={14} strokeWidth={1.8} className="shrink-0 text-muted-foreground/60" aria-hidden="true" />
 				<span className="min-w-0 truncate">{t("app.projectUnavailable")}</span>
 			</span>
 		) : fixedProjectLabel !== undefined ? (
-			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-caption font-normal text-text-secondary">
+			<span className="inline-flex h-6 min-w-0 max-w-56 items-center gap-1 rounded-md px-1 text-caption font-normal text-text-secondary">
 				<FolderGit2 size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" aria-hidden="true" />
 				<span className="min-w-0 truncate" title={fixedProjectLabel}>
 					{fixedProjectLabel}

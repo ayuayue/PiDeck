@@ -155,12 +155,12 @@ export const ScratchPadPanel = memo(function ScratchPadPanel(props: ScratchPadPa
 			data-testid="scratch-pad-panel"
 		>
 			<header className="flex h-10 min-w-0 shrink-0 items-center gap-1 border-b border-border px-2">
-				<div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm font-medium text-foreground">
+				<div className="flex min-w-0 flex-1 items-center gap-1 text-sm font-medium text-foreground">
 					<Pencil size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 					<span className="truncate">{t("scratchPad.title")}</span>
 				</div>
 				{/* 图标分段为编辑器让出宽度，名称仍向键盘与辅助技术公开。 */}
-				<TabsList className="w-auto shrink-0 p-0.5" aria-label={t("scratchPad.title")}>
+				<TabsList className="w-auto shrink-0 p-1" aria-label={t("scratchPad.title")}>
 					<TabsTrigger value="edit" className="size-7 p-0" title={t("scratchPad.edit")}>
 						<Pencil size={12} aria-hidden="true" />
 						<span className="sr-only">{t("scratchPad.edit")}</span>

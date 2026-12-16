@@ -208,7 +208,7 @@ export function BackupTab() {
 					</Button>
 				</div>
 				{isLoading ? (
-					<p className="flex items-center gap-1.5 px-1 py-1 text-caption text-muted-foreground">
+					<p className="flex items-center gap-1 px-1 py-1 text-caption text-muted-foreground">
 						<Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" />
 						{t("common.loading")}
 					</p>

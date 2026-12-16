@@ -163,7 +163,7 @@ export function ShortcutsTab(props: ShortcutsTabProps) {
 								<SettingRow
 									key={def.id}
 									title={
-										<span className="inline-flex items-center gap-1.5">
+										<span className="inline-flex items-center gap-1">
 											{t(shortcutLabelKey(def.labelKey))}
 											<DirtyMarker dirty={props.isDirty("shortcuts")} label={t(shortcutLabelKey(def.labelKey))} />
 										</span>
@@ -172,13 +172,13 @@ export function ShortcutsTab(props: ShortcutsTabProps) {
 										<>
 											{t(shortcutLabelKey(def.descriptionKey))}
 											{conflictedWith.length > 0 && (
-												<span className="mt-0.5 block font-medium text-destructive">
+												<span className="mt-1 block font-medium text-destructive">
 													{t("settings.shortcuts.conflictWith", {
 														label: conflictedWith.map((id) => t(shortcutLabelKey(getShortcutDef(id)?.labelKey ?? id))).join(", "),
 													})}
 												</span>
 											)}
-											{hint && hint.id === def.id && hint.kind === "needModifier" && <span className="mt-0.5 block text-destructive">{t("settings.shortcuts.needModifier")}</span>}
+											{hint && hint.id === def.id && hint.kind === "needModifier" && <span className="mt-1 block text-destructive">{t("settings.shortcuts.needModifier")}</span>}
 										</>
 									}
 								>

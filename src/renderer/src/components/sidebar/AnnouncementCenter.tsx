@@ -79,7 +79,7 @@ function levelToneClass(level: AnnouncementItem["level"]): string {
 function SectionLabel(props: { children: ReactNode; count?: number }) {
 	const { children, count } = props;
 	return (
-		<div className="flex items-baseline gap-1.5 px-0.5 text-micro font-medium uppercase tracking-wide text-muted-foreground/70 first:mt-0 mt-1">
+		<div className="flex items-baseline gap-1 px-1 text-micro font-medium uppercase tracking-wide text-muted-foreground/70 first:mt-0 mt-1">
 			<span>{children}</span>
 			{count !== undefined && count > 0 && <span className="text-muted-foreground/50">({count})</span>}
 		</div>
@@ -97,7 +97,7 @@ function AnnouncementCard(props: { item: AnnouncementItem; unread: boolean; onVi
 			</header>
 			{/* 列表卡片不渲染 md（公告是外部数据）：摘要清洗标记 + 折叠空白 + 截断，
 			   完整正文放详情弹窗经 MarkdownStream 的 sanitize 管线渲染 */}
-			<p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{announcementExcerpt(item.body)}</p>
+			<p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{announcementExcerpt(item.body)}</p>
 			<footer className="mt-2 flex items-center justify-between text-micro text-muted-foreground/80">
 				<time dateTime={item.publishedAt}>{item.publishedAt.slice(0, 10)}</time>
 				<Button type="button" variant="ghost" size="sm" className="h-auto p-0 text-micro text-muted-foreground/80 hover:text-foreground" onClick={() => onViewDetail(item)}>
@@ -328,14 +328,14 @@ export function AnnouncementCenter() {
 					</DialogDescription>
 				</DialogHeader>
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
-				<div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1">
+				<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
 					{items.length === 0 ? (
 						<p className="py-8 text-center text-sm text-muted-foreground">{t("announcements.empty")}</p>
 					) : (
 						<>
 							{/* 临时通知：已读即焚（不归档），时点信息看完就该消失 */}
 							{unreadFlashes.length > 0 && (
-								<section className="flex flex-col gap-2.5">
+								<section className="flex flex-col gap-2">
 									<SectionLabel count={unreadFlashes.length}>{t("announcements.section.flash")}</SectionLabel>
 									{activeVisible
 										.filter((item) => item.category === "flash")
@@ -346,7 +346,7 @@ export function AnnouncementCenter() {
 							)}
 							{/* 公告：未读时展示，读后进归档区 */}
 							{unreadNotices.length > 0 && (
-								<section className="flex flex-col gap-2.5">
+								<section className="flex flex-col gap-2">
 									<SectionLabel count={unreadNotices.length}>{t("announcements.section.notice")}</SectionLabel>
 									{activeVisible
 										.filter((item) => item.category === "notice")
@@ -357,7 +357,7 @@ export function AnnouncementCenter() {
 							)}
 							{/* 使用指南：常驻参考，不参与未读，始终展示 */}
 							{guides.length > 0 && (
-								<section className="flex flex-col gap-2.5">
+								<section className="flex flex-col gap-2">
 									<SectionLabel count={guides.length}>{t("announcements.section.guides")}</SectionLabel>
 									{activeVisible
 										.filter((item) => item.category === "guide")
@@ -378,16 +378,16 @@ export function AnnouncementCenter() {
 							) : null}
 							{/* 已读归档：公告读过折叠成一行（看过后不该占主列表）；flash 已读不归档直接消失 */}
 							{readNotices.length > 0 && (
-								<section className="flex flex-col gap-2.5">
-									<Button type="button" variant="ghost" size="sm" className="h-auto justify-start gap-1 self-start px-0.5 text-micro font-medium uppercase tracking-wide text-muted-foreground/70 hover:bg-transparent hover:text-foreground" onClick={() => setShowRead((v) => !v)} aria-expanded={showRead}>
+								<section className="flex flex-col gap-2">
+									<Button type="button" variant="ghost" size="sm" className="h-auto justify-start gap-1 self-start px-1 text-micro font-medium uppercase tracking-wide text-muted-foreground/70 hover:bg-transparent hover:text-foreground" onClick={() => setShowRead((v) => !v)} aria-expanded={showRead}>
 										{showRead ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
 										{t("announcements.section.read")}
 										<span className="text-muted-foreground/50">({readNotices.length})</span>
 									</Button>
 									{/* 已读归档开合走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
-									    折叠体沿用 section 的 flex 列间距（gap-2.5），卡片间距不变。 */}
+									    折叠体沿用 section 的 flex 列间距（gap-2），卡片间距不变。 */}
 									<Collapsible open={showRead} className="contents">
-										<CollapsibleContent className="flex flex-col gap-2.5">
+										<CollapsibleContent className="flex flex-col gap-2">
 											{readNotices.map((item) => (
 												<AnnouncementCard key={item.id} item={item} unread={false} onViewDetail={viewDetail} />
 											))}

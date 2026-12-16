@@ -47,7 +47,7 @@ function TargetLanguagePicker({ value, onChange }: { value: AgentTranslateTarget
 					type="button"
 					aria-label={t("agentInvoke.targetLabel")}
 					title={t("agentInvoke.targetLabel")}
-					className="inline-flex h-6 max-w-[110px] min-w-0 items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground"
+					className="inline-flex h-6 max-w-[110px] min-w-0 items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1 text-xs text-muted-foreground transition-colors hover:bg-accent-soft hover:text-foreground"
 				>
 					<Globe size={12} className="shrink-0" aria-hidden="true" />
 					<span className="min-w-0 truncate">{t(AGENT_TRANSLATE_TARGET_LABEL_KEYS[value])}</span>
@@ -250,17 +250,11 @@ export function SelectionInlineToolbar({ anchorRect, sourceText, initialAgentId,
 			className="fixed z-(--z-popover) flex flex-col overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-md"
 			style={{ left: position.left, top: position.top, width: position.width }}
 		>
-			<div className="flex shrink-0 items-center gap-1 border-b border-border-subtle px-1.5 py-1">
+			<div className="flex shrink-0 items-center gap-1 border-b border-border-subtle px-1 py-1">
 				<AgentInvokeAgentPicker agents={agents} selected={selectedAgent} onSelect={setAgentId} />
-				<div className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-border-subtle p-0.5" role="group" aria-label={t("agentInvoke.title")}>
+				<div className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border-subtle p-1" role="group" aria-label={t("agentInvoke.title")}>
 					{INVOKE_ACTIONS.map((candidate) => (
-						<button
-							key={candidate}
-							type="button"
-							aria-pressed={action === candidate}
-							onClick={() => setAction(candidate)}
-							className={cn("rounded px-1.5 py-0.5 text-xs font-medium transition-colors", action === candidate ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent-soft hover:text-foreground")}
-						>
+						<button key={candidate} type="button" aria-pressed={action === candidate} onClick={() => setAction(candidate)} className={cn("rounded px-1 py-1 text-xs font-medium transition-colors", action === candidate ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-accent-soft hover:text-foreground")}>
 							{t(SELECTION_INLINE_ACTION_LABEL_KEYS[candidate])}
 						</button>
 					))}
@@ -281,9 +275,9 @@ export function SelectionInlineToolbar({ anchorRect, sourceText, initialAgentId,
 			{trimmedSource ? (
 				<div className="flex min-h-0 flex-1 flex-col">
 					{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-					<div className="max-h-[40vh] min-h-[52px] overflow-y-auto whitespace-pre-wrap px-2.5 py-2 text-control leading-relaxed font-mono [overflow-wrap:anywhere]">
+					<div className="max-h-[40vh] min-h-[52px] overflow-y-auto whitespace-pre-wrap px-2 py-2 text-control leading-relaxed font-mono [overflow-wrap:anywhere]">
 						{state.phase === "starting" ? (
-							<span className="inline-flex items-center gap-1.5 font-sans text-muted-foreground">
+							<span className="inline-flex items-center gap-1 font-sans text-muted-foreground">
 								<Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" />
 								{t("agentInvoke.starting")}
 							</span>
@@ -320,7 +314,7 @@ export function SelectionInlineToolbar({ anchorRect, sourceText, initialAgentId,
 					) : null}
 				</div>
 			) : (
-				<div className="flex shrink-0 flex-col gap-1.5 px-2.5 pb-2">
+				<div className="flex shrink-0 flex-col gap-1 px-2 pb-2">
 					<span className="text-micro text-muted-foreground">{t("selectionTool.windowEmpty")}</span>
 					<Input ref={draftInputRef} size="sm" value={draft} onChange={handleDraftChange} onKeyDown={handleDraftKeyDown} placeholder={t("agentInvoke.placeholder")} aria-label={t("agentInvoke.sourceTitle")} className="text-xs" />
 				</div>

@@ -47,7 +47,7 @@ export function RemoteSessionConnectionNotice(props: { sessionId: string }) {
 	const connecting = tone === "connecting";
 	const copyKey = connecting ? "session.remoteConnection.connecting" : tone === "error" ? "session.remoteConnection.error" : "session.remoteConnection.offline";
 	return (
-		<div role="status" data-testid="remote-session-connection-notice" data-tone={tone} className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-1.5 text-caption", connecting ? "bg-bg-panel" : "bg-warning/10")}>
+		<div role="status" data-testid="remote-session-connection-notice" data-tone={tone} className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle px-3 py-1 text-caption", connecting ? "bg-bg-panel" : "bg-warning/10")}>
 			{connecting ? <LoaderCircle className="size-3 shrink-0 animate-pideck-spin text-warning" aria-hidden="true" /> : tone === "error" ? <CloudAlert className="size-3 shrink-0 text-destructive" aria-hidden="true" /> : <CloudOff className="size-3 shrink-0 text-warning" aria-hidden="true" />}
 			<span className="shrink-0 font-medium text-foreground">{t(copyKey)}</span>
 			<span className="min-w-0 text-muted-foreground">{t("session.remoteConnection.hint")}</span>

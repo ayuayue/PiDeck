@@ -161,7 +161,7 @@ export function FavoritesWorkspace() {
 		<div className="flex min-h-0 flex-1 flex-col">
 			<PageHeader
 				icon={Star}
-				iconClassName="size-7 rounded-md bg-primary/10 text-primary p-1.5"
+				iconClassName="size-7 rounded-md bg-primary/10 text-primary p-1"
 				title={t("favorites.title")}
 				subtitle={t("favorites.subtitle")}
 				titleSuffix={
@@ -173,7 +173,7 @@ export function FavoritesWorkspace() {
 				}
 				actions={
 					entries && entries.length > 0 ? (
-						<Button type="button" variant={selectionMode ? "secondary" : "outline"} size="sm" className="h-8 shrink-0 gap-1.5 text-xs" aria-pressed={selectionMode} title={t("common.bulkSelectHint")} onClick={() => (selectionMode ? exitSelection() : enterSelection())}>
+						<Button type="button" variant={selectionMode ? "secondary" : "outline"} size="sm" className="h-8 shrink-0 gap-1 text-xs" aria-pressed={selectionMode} title={t("common.bulkSelectHint")} onClick={() => (selectionMode ? exitSelection() : enterSelection())}>
 							<ListChecks className="size-3.5" aria-hidden="true" />
 							{t("common.bulkSelect")}
 						</Button>
@@ -190,7 +190,7 @@ export function FavoritesWorkspace() {
 			{selectionMode ? (
 				<BulkSelectionBar count={selectedCount} allSelected={areAllSelected(selected, visibleIds)} onToggleAll={toggleSelectAllVisible} onExit={exitSelection} onRequestDelete={() => setPendingBulkDelete(true)} />
 			) : (
-				<div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border/40 px-5 py-2" role="group" aria-label={t("favorites.filterLabel")}>
+				<div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/40 px-5 py-2" role="group" aria-label={t("favorites.filterLabel")}>
 					{FILTERS.map((item) => (
 						<button
 							key={item.value}
@@ -198,7 +198,7 @@ export function FavoritesWorkspace() {
 							aria-pressed={filter === item.value}
 							onClick={() => setFilter(item.value)}
 							className={cn(
-								"inline-flex h-6 items-center rounded-full border px-2.5 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
+								"inline-flex h-6 items-center rounded-full border px-2 text-xs transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-95",
 								filter === item.value ? "border-primary/40 bg-primary/10 font-medium text-primary" : "border-border/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
 							)}
 						>
@@ -216,7 +216,7 @@ export function FavoritesWorkspace() {
 				) : visible.length === 0 ? (
 					<AsyncEmptyBlock icon={Star} iconClassName="size-8 rounded-none bg-transparent text-muted-foreground/50 [&>svg]:size-8" title={hasQuery ? t("favorites.noMatch") : t("favorites.emptyTitle")} description={!hasQuery ? t("favorites.emptyHint") : undefined} />
 				) : (
-					<div className="flex flex-col gap-1.5" {...reorder.containerProps}>
+					<div className="flex flex-col gap-1" {...reorder.containerProps}>
 						{/* 删除淡出 + 列表位移收拢：remainingIds 用未过滤的 allIds——搜索/筛选隐藏的
 						    收藏不算删除（exit 时长为 0），真实删除（单删/批量删）才淡出并让下方行滑位。
 						    与 useListReorder 的拖拽 FLIP 互不干扰：重排不 bump 生成数。 */}
@@ -317,7 +317,7 @@ function FavoriteCard(props: {
 				activate();
 			}}
 			className={cn(
-				"group relative flex cursor-pointer items-start gap-2.5 rounded-md border px-2.5 py-2 text-left transition-[background-color,border-color,box-shadow,opacity] duration-fast ease-out-quint",
+				"group relative flex cursor-pointer items-start gap-2 rounded-md border px-2 py-2 text-left transition-[background-color,border-color,box-shadow,opacity] duration-fast ease-out-quint",
 				props.selectionMode && props.checked ? "border-primary/50 bg-primary/10" : props.active ? "border-primary/40 bg-primary/5" : "border-border/50 hover:border-border hover:bg-muted/35 hover:shadow-xs",
 				// 拖拽中的卡片半透明：插入位置由指示线表达，不在拖拽影像里重复。
 				props.reorder.dragging && "opacity-40",
@@ -341,23 +341,23 @@ function FavoriteCard(props: {
 				</Button>
 			)}
 			{props.selectionMode ? (
-				<span className="mt-0.5 flex size-6 shrink-0 items-center justify-center">
+				<span className="mt-1 flex size-6 shrink-0 items-center justify-center">
 					<Checkbox checked={props.checked} aria-label={t("common.toggleSelection")} onClick={(event) => event.stopPropagation()} onCheckedChange={() => props.onToggleSelect(entry)} />
 				</span>
 			) : (
-				<span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+				<span className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted/60 text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
 					<KindIcon className="size-3.5" aria-hidden="true" />
 				</span>
 			)}
 			<div className="min-w-0 flex-1">
-				<div className="flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground">
+				<div className="flex min-w-0 items-center gap-1 text-micro text-muted-foreground">
 					<span className="shrink-0">{isSession ? t("favorites.kindSession") : isSelection ? t("favorites.kindSelection") : t("favorites.kindMessage")}</span>
 					{entry.role && <span className="shrink-0">· {roleLabel(entry.role)}</span>}
 					<span className="min-w-0 truncate" title={isSession ? props.sessionProject : (entry.sessionTitle ?? undefined)}>
 						· {isSession ? (props.sessionProject ?? t("favorites.sourceUnknown")) : (props.sessionTitle ?? entry.sessionTitle ?? t("favorites.sourceUnknown"))}
 					</span>
-					{entry.partial && <span className="shrink-0 rounded-sm bg-muted px-1 py-0.5">{t("favorites.partial")}</span>}
-					{entry.truncated && <span className="shrink-0 rounded-sm bg-muted px-1 py-0.5">{t("favorites.truncated")}</span>}
+					{entry.partial && <span className="shrink-0 rounded-sm bg-muted px-1 py-1">{t("favorites.partial")}</span>}
+					{entry.truncated && <span className="shrink-0 rounded-sm bg-muted px-1 py-1">{t("favorites.truncated")}</span>}
 					{/* 收藏时间：精确日期时间常显（用户要「记录时间」），hover 给相对时间便于扫视 */}
 					<time className="ml-auto shrink-0 tabular-nums" dateTime={new Date(entry.createdAt).toISOString()} title={formatRelativeTime(entry.createdAt)}>
 						{formatFullDateTime(entry.createdAt)}
@@ -370,7 +370,7 @@ function FavoriteCard(props: {
 				)}
 			</div>
 			{!props.selectionMode && (
-				<div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100">
+				<div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity duration-fast group-hover:opacity-100 focus-within:opacity-100">
 					{/* 会话收藏没有正文可复制：只留打开（整行点击）与删除。 */}
 					{!isSession && (
 						<Button
@@ -451,15 +451,15 @@ function FavoriteDetailDrawer(props: { entry: FavoriteEntry | null; onClose: () 
 							<X size={14} />
 						</Button>
 					</div>
-					<div className="flex shrink-0 flex-col gap-1.5 border-b border-border/40 px-4 py-3 text-micro text-muted-foreground">
+					<div className="flex shrink-0 flex-col gap-1 border-b border-border/40 px-4 py-3 text-micro text-muted-foreground">
 						<div className="flex items-center gap-2">
-							<span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 px-1.5 py-0.5">
+							<span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-border/60 px-1 py-1">
 								<TextQuote className="size-3" aria-hidden="true" />
 								{isSelection ? t("favorites.kindSelection") : t("favorites.kindMessage")}
 							</span>
 							{entry.role && <span className="shrink-0">{roleLabel(entry.role)}</span>}
-							{entry.partial && <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5">{t("favorites.partial")}</span>}
-							{entry.truncated && <span className="shrink-0 rounded-sm bg-muted px-1.5 py-0.5">{t("favorites.truncated")}</span>}
+							{entry.partial && <span className="shrink-0 rounded-sm bg-muted px-1 py-1">{t("favorites.partial")}</span>}
+							{entry.truncated && <span className="shrink-0 rounded-sm bg-muted px-1 py-1">{t("favorites.truncated")}</span>}
 						</div>
 						<DetailMetaRow label={t("favorites.detailSession")} value={entry.sessionTitle ?? t("favorites.sourceUnknown")} />
 						<DetailMetaRow label={t("favorites.detailTime")} value={`${formatFullDateTime(entry.createdAt)}（${formatRelativeTime(entry.createdAt)}）`} title={new Date(entry.createdAt).toLocaleString()} />
@@ -477,12 +477,12 @@ function FavoriteDetailDrawer(props: { entry: FavoriteEntry | null; onClose: () 
 							</div>
 						)}
 					</div>
-					<div className="flex shrink-0 items-center gap-1.5 border-t border-border/40 px-4 py-2.5">
-						<Button type="button" variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={() => props.onCopy(entry)}>
+					<div className="flex shrink-0 items-center gap-1 border-t border-border/40 px-4 py-2">
+						<Button type="button" variant="outline" size="sm" className="h-7 gap-1 text-xs" onClick={() => props.onCopy(entry)}>
 							<Copy size={14} />
 							{t("favorites.copy")}
 						</Button>
-						<Button type="button" variant="ghost" size="sm" className="ml-auto h-7 gap-1.5 text-xs text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-[var(--color-danger)] active:scale-[0.98]" onClick={() => props.onRequestDelete(entry)}>
+						<Button type="button" variant="ghost" size="sm" className="ml-auto h-7 gap-1 text-xs text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-[var(--color-danger)] active:scale-[0.98]" onClick={() => props.onRequestDelete(entry)}>
 							<Trash2 size={14} />
 							{t("favorites.delete")}
 						</Button>

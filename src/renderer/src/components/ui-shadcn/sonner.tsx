@@ -72,7 +72,7 @@ function NoticeOverflowPill() {
 			}}
 			title={t("notice.stackOverflowTitle")}
 			style={{ zIndex: 999999998, WebkitAppRegion: "no-drag" } as React.CSSProperties}
-			className="fixed bottom-4 right-4 inline-flex h-8 items-center gap-1.5 rounded-full border border-border-subtle bg-bg-panel px-3 text-xs font-medium text-text-secondary shadow-md transition-colors hover:text-text-primary"
+			className="fixed bottom-4 right-4 inline-flex h-8 items-center gap-1 rounded-full border border-border-subtle bg-bg-panel px-3 text-xs font-medium text-text-secondary shadow-md transition-colors hover:text-text-primary"
 		>
 			<Inbox className="size-3.5 shrink-0" />
 			{t("notice.stackOverflow", { count: String(pending) })}

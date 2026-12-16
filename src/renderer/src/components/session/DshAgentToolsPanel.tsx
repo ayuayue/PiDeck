@@ -28,15 +28,15 @@ export function DshAgentToolsPanel(props: { sessionId: string; agentId: string; 
 					<DialogTitle>{t("dshTools.title")}</DialogTitle>
 				</DialogHeader>
 				<div className="flex gap-1 border-b border-border-subtle pb-2">
-					<Button variant={tab === "goals" ? "secondary" : "ghost"} size="sm" className="gap-1.5" onClick={() => setTab("goals")}>
+					<Button variant={tab === "goals" ? "secondary" : "ghost"} size="sm" className="gap-1" onClick={() => setTab("goals")}>
 						<Target size={14} aria-hidden="true" />
 						{t("dshTools.goals")}
 					</Button>
-					<Button variant={tab === "subagents" ? "secondary" : "ghost"} size="sm" className="gap-1.5" onClick={() => setTab("subagents")}>
+					<Button variant={tab === "subagents" ? "secondary" : "ghost"} size="sm" className="gap-1" onClick={() => setTab("subagents")}>
 						<Users size={14} aria-hidden="true" />
 						{t("dshTools.subagents")}
 					</Button>
-					<Button variant={tab === "skills" ? "secondary" : "ghost"} size="sm" className="gap-1.5" onClick={() => setTab("skills")}>
+					<Button variant={tab === "skills" ? "secondary" : "ghost"} size="sm" className="gap-1" onClick={() => setTab("skills")}>
 						<Sparkles size={14} aria-hidden="true" />
 						{t("dshTools.skills")}
 					</Button>
@@ -98,9 +98,9 @@ function GoalsPanel(props: { sessionId: string; agentId: string }) {
 			{goal ? (
 				<div className="flex flex-col gap-2 rounded-lg border border-border-subtle bg-bg-panel/60 p-3">
 					<div className="flex items-start gap-2">
-						<Target size={14} className="mt-0.5 shrink-0 text-primary" aria-hidden="true" />
+						<Target size={14} className="mt-1 shrink-0 text-primary" aria-hidden="true" />
 						<span className="min-w-0 flex-1 whitespace-normal break-words text-control font-medium leading-5 text-foreground">{goal.objective}</span>
-						<span className={`shrink-0 rounded px-1.5 py-0.5 text-micro font-medium ${phaseBadgeClass}`}>{t(`dshTools.goalPhase.${goal.phase}`)}</span>
+						<span className={`shrink-0 rounded px-1 py-1 text-micro font-medium ${phaseBadgeClass}`}>{t(`dshTools.goalPhase.${goal.phase}`)}</span>
 					</div>
 					<div className="flex items-center gap-2">
 						<Progress value={progressPercent} className="h-1.5 flex-1" aria-valuetext={t("dshTools.goalProgressAria", { rounds: roundsStarted, cap: maxGoalRounds })} />
@@ -240,30 +240,30 @@ function SubagentsPanel(props: { agentId: string }) {
 		return <p className="p-3 text-caption text-text-secondary">{t("dshTools.subagentsEmpty")}</p>;
 	}
 	return (
-		<div className="flex flex-col gap-1.5 p-1">
+		<div className="flex flex-col gap-1 p-1">
 			{entries.map((entry) => (
 				<div key={entry.id} className="flex flex-col rounded-lg border border-border-subtle bg-bg-panel/60">
 					<button type="button" className="flex min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-accent/40" onClick={() => void toggle(entry.id)}>
 						<Users size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span className="min-w-0 flex-1 truncate text-control font-medium text-foreground">{entry.label ?? entry.id}</span>
 						{entry.activity === "running" ? (
-							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary">
+							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 py-1 text-micro font-medium text-primary">
 								<Loader2 size={11} className="animate-pideck-spin" aria-hidden="true" />
 								{t("dshTools.subagentRunning")}
 							</span>
 						) : (
-							<span className="shrink-0 inline-flex items-center rounded bg-accent/50 px-1.5 py-0.5 text-micro text-text-secondary">
+							<span className="shrink-0 inline-flex items-center rounded bg-accent/50 px-1 py-1 text-micro text-text-secondary">
 								<span className="mr-1 inline-block size-1.5 rounded-full bg-muted-foreground/60" aria-hidden="true" />
 								{t("dshTools.subagentInactive")}
 							</span>
 						)}
-						{entry.kind === "diagnostic" && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1.5 py-0.5 text-micro text-warning">{t("dshTools.subagentDiagnostic")}</span>}
+						{entry.kind === "diagnostic" && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1 py-1 text-micro text-warning">{t("dshTools.subagentDiagnostic")}</span>}
 						<span className="shrink-0 text-micro text-text-tertiary">{entry.mode === "continuable" ? t("dshTools.subagentContinuable") : t("dshTools.subagentOneShot")}</span>
 					</button>
 					{expanded === entry.id && (
 						<div ref={transcriptRef} className="flex max-h-56 flex-col gap-1 overflow-y-auto border-t border-border-subtle p-2">
 							{transcriptLoading && (
-								<p className="flex items-center gap-1.5 px-1 text-caption text-text-tertiary">
+								<p className="flex items-center gap-1 px-1 text-caption text-text-tertiary">
 									<Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" />
 									{t("dshTools.loading")}
 								</p>
@@ -277,7 +277,7 @@ function SubagentsPanel(props: { agentId: string }) {
 									scrollRef={transcriptRef}
 									rowClassName="pb-1"
 									renderItem={(message) => (
-										<div className={`flex flex-col gap-0.5 rounded-md px-2 py-1 ${message.role === "user" ? "bg-accent/30" : "bg-bg-panel"}`}>
+										<div className={`flex flex-col gap-1 rounded-md px-2 py-1 ${message.role === "user" ? "bg-accent/30" : "bg-bg-panel"}`}>
 											<span className="text-micro text-text-tertiary">{message.role === "user" ? t("dshTools.roleUser") : t("dshTools.roleAssistant")}</span>
 											<span className="whitespace-pre-wrap break-words text-caption text-foreground">{message.text || "…"}</span>
 										</div>
@@ -335,13 +335,13 @@ function SkillsPanel(props: { agentId: string }) {
 		return <p className="p-3 text-caption text-text-secondary">{t("dshTools.skillsEmpty")}</p>;
 	}
 	return (
-		<div className="flex flex-col gap-1.5 p-1">
+		<div className="flex flex-col gap-1 p-1">
 			{entries.map((entry) => (
 				<div key={entry.name} className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 px-3 py-2">
 					<div className="flex min-w-0 items-center gap-2">
 						<Sparkles size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 						<code className="min-w-0 flex-1 truncate text-control font-medium text-foreground">/{entry.name}</code>
-						{!entry.modelInvocable && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1.5 py-0.5 text-micro font-medium text-warning">{t("dshTools.skillUserOnly")}</span>}
+						{!entry.modelInvocable && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1 py-1 text-micro font-medium text-warning">{t("dshTools.skillUserOnly")}</span>}
 					</div>
 					<p className="text-caption text-text-secondary">{entry.description}</p>
 					{entry.whenToUse && <p className="text-micro text-text-tertiary">{entry.whenToUse}</p>}

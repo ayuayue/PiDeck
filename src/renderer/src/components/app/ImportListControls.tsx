@@ -33,7 +33,7 @@ export function ImportListNoMatch(props: { query: string; totalCount: number; on
 		<div className="grid min-h-60 place-content-center gap-2 text-center">
 			<strong className="text-text-primary">{t("importList.noMatch", { query: props.query.trim() })}</strong>
 			<span className="text-xs text-muted-foreground">{t("importList.noMatchHint", { total: props.totalCount })}</span>
-			<Button type="button" variant="outline" size="sm" className="mx-auto h-7 gap-1.5 rounded-lg px-2.5 text-xs shadow-none" onClick={props.onClear}>
+			<Button type="button" variant="outline" size="sm" className="mx-auto h-7 gap-1 rounded-lg px-2 text-xs shadow-none" onClick={props.onClear}>
 				{t("importList.clearSearch")}
 			</Button>
 		</div>

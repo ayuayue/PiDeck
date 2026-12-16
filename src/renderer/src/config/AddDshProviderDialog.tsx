@@ -72,7 +72,7 @@ export function AddDshProviderDialog(props: {
 
 	return (
 		<div className="provider-add-page flex min-h-0 min-w-0 flex-col">
-			<div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-2.5">
+			<div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-2">
 				<Button type="button" variant="ghost" size="icon-sm" onClick={props.onBack} disabled={saving} aria-label={t("common.back")}>
 					<ArrowLeft size={16} />
 				</Button>
@@ -84,10 +84,10 @@ export function AddDshProviderDialog(props: {
 					<p className="mt-1 break-all">{t("config.dsh.providerCredentialHint", { ref: credentialRefFor(undefined, trimmedName || "provider") })}</p>
 					<p className="mt-1">{catalogProvider ? t("config.dsh.catalogProviderHint") : t("config.dsh.customProviderHint")}</p>
 				</div>
-				<div className="config-provider-form grid min-w-0 gap-2.5">
-					<fieldset disabled={saving || !props.writable} className="grid min-w-0 gap-2.5">
+				<div className="config-provider-form grid min-w-0 gap-2">
+					<fieldset disabled={saving || !props.writable} className="grid min-w-0 gap-2">
 						<div className="config-provider-field items-start">
-							<Label className="pt-1.5 text-xs">{t("config.addProviderName")}</Label>
+							<Label className="pt-1 text-xs">{t("config.addProviderName")}</Label>
 							<div className="flex min-w-0 flex-col gap-1">
 								<Input autoFocus value={name} aria-label={t("config.addProviderName")} placeholder={t("config.providerNamePlaceholder")} onChange={(event) => setName(event.target.value)} />
 								{trimmedName && !nameValid && <span className="text-caption text-destructive">{t("config.providerNameRule")}</span>}
@@ -95,7 +95,7 @@ export function AddDshProviderDialog(props: {
 							</div>
 						</div>
 						{candidates.length > 0 && (
-							<div className="flex flex-wrap items-center gap-1.5 text-caption">
+							<div className="flex flex-wrap items-center gap-1 text-caption">
 								<span className="text-muted-foreground">{t("config.dsh.directoryLabel")}</span>
 								{candidates.map((entry) => (
 									<Button key={entry.provider} type="button" variant="outline" size="sm" className="h-6 px-2 text-micro" onClick={() => setName(entry.provider)}>

@@ -27,7 +27,7 @@ export function RemoteConfigUnsupportedNotice(props: { bodyKey: TranslationKey; 
 				{props.hostLabel ? props.hostLabel + ": " : ""}
 				{t(props.bodyKey)}
 			</p>
-			<code className="w-fit rounded-sm bg-bg-input px-1.5 py-0.5 font-mono text-micro text-muted-foreground" data-testid="remote-config-stable-code">
+			<code className="w-fit rounded-sm bg-bg-input px-1 py-1 font-mono text-micro text-muted-foreground" data-testid="remote-config-stable-code">
 				{props.code}
 			</code>
 		</div>
@@ -37,12 +37,12 @@ export function RemoteConfigUnsupportedNotice(props: { bodyKey: TranslationKey; 
 /** The small provider-operation deferral list shown inside the remote models/settings panel. */
 export function RemoteConfigDeferredOperations() {
 	return (
-		<div className="flex shrink-0 flex-col gap-1.5 rounded-md border border-border-subtle bg-bg-panel px-3 py-2" data-testid="remote-config-deferred-ops">
+		<div className="flex shrink-0 flex-col gap-1 rounded-md border border-border-subtle bg-bg-panel px-3 py-2" data-testid="remote-config-deferred-ops">
 			<span className="text-micro font-medium text-muted-foreground">{t("remoteConfig.disabled.note")}</span>
 			{REMOTE_CONFIG_DEFERRED_PROVIDER_ENTRIES.map((entry) => (
 				<div key={entry.labelKey} className="flex flex-wrap items-center gap-2 text-micro text-muted-foreground">
 					<span>{t(entry.labelKey)}</span>
-					<code className="rounded-sm bg-bg-input px-1 py-0.5 font-mono" data-testid="remote-config-deferred-code">
+					<code className="rounded-sm bg-bg-input px-1 py-1 font-mono" data-testid="remote-config-deferred-code">
 						{entry.code}
 					</code>
 				</div>

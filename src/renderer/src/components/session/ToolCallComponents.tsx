@@ -343,7 +343,7 @@ export const ToolCard = memo(function ToolCard(props: {
 							{status === "running" && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[300px] animate-tool-sweep motion-reduce:animate-none bg-[linear-gradient(90deg,transparent,color-mix(in_srgb,var(--color-bg-app)_55%,transparent),transparent)]" />}
 							<button
 								type="button"
-								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-0.5 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
+								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-1 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
 								onClick={toggleExpanded}
 								aria-expanded={expanded}
 								title={rowTitle}
@@ -443,7 +443,7 @@ export const ToolCard = memo(function ToolCard(props: {
 										{showDiff && diffTarget && (
 											// 文件工具内联 diff（issue-兼容期：edit/write 的工具卡直接看改动，
 											// 不必再点开右侧差异查看器）。折叠态渲染行；maxHeight 上限防长文件撑爆卡片。
-											<div className="mb-1.5 flex min-w-0 items-start gap-1">
+											<div className="mb-1 flex min-w-0 items-start gap-1">
 												<FileDiff className="min-w-0 flex-1" file={diffTarget.path} lines={fileChangeToDiffLines(diffTarget)} status="complete" defaultOpen={false} maxHeight={insideProcessGroupBody ? null : 200} language="diff" />
 												{props.onOpenFile && (
 													// 打开按钮与 diff 标题同行但不嵌套在 FileDiff 的折叠按钮内，

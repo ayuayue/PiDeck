@@ -1004,7 +1004,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					<p className="text-sm font-medium">{t("timeline.dshHostStopped")}</p>
 					<p className="max-w-[560px] text-xs text-muted-foreground">{t("timeline.dshHostStoppedHint")}</p>
 					<div className="flex items-center gap-2">
-						<Button type="button" size="sm" className="gap-1.5" disabled={startingDshHost} onClick={() => void startDshHostAndRetry()}>
+						<Button type="button" size="sm" className="gap-1" disabled={startingDshHost} onClick={() => void startDshHostAndRetry()}>
 							{startingDshHost ? <LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" /> : <Power className="size-3.5" aria-hidden="true" />}
 							{t("timeline.dshHostStoppedStart")}
 						</Button>

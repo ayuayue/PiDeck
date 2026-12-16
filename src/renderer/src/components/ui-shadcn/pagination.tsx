@@ -29,7 +29,7 @@ export function Pagination(props: { page: number; totalPages: number; onPageChan
 	};
 
 	return (
-		<nav className={cn("flex flex-wrap items-center justify-center gap-1.5 py-4", props.className)} aria-label={t("pagination.label")}>
+		<nav className={cn("flex flex-wrap items-center justify-center gap-1 py-4", props.className)} aria-label={t("pagination.label")}>
 			<Button variant="outline" size="sm" disabled={prevDisabled} aria-label={t("pagination.previous")} title={t("pagination.previous")} onClick={() => onPageChange(Math.max(1, page - 1))}>
 				<ChevronLeft size={14} />
 			</Button>
@@ -40,7 +40,7 @@ export function Pagination(props: { page: number; totalPages: number; onPageChan
 					</Button>
 				) : (
 					// 省略号占位：不可点击，保持窗口总宽稳定
-					<span key={`${item}-${index}`} className="px-0.5 text-caption text-text-tertiary select-none">
+					<span key={`${item}-${index}`} className="px-1 text-caption text-text-tertiary select-none">
 						…
 					</span>
 				),

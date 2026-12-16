@@ -431,7 +431,7 @@ export function VoiceTranscriptionSettingsSection() {
 							{isVolc ? (
 								<>
 									<SettingRow title={t("voice.settings.volcGuideTitle")} description={t("voice.settings.volcGuideDescription")} alignEnd={false} stacked>
-										<div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-caption">
+										<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
 											<span className="text-muted-foreground">{t("voice.settings.volcGuideStep1")}</span>
 											<Button type="button" variant="link" size="sm" className="h-auto gap-1 p-0 text-primary" onClick={() => void openInSystemBrowser("https://console.volcengine.com/speech/app?opt=create")}>
 												{t("voice.settings.volcGuideOpenCreate")}

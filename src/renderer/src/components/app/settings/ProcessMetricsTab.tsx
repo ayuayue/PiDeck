@@ -94,16 +94,16 @@ export function ProcessMetricsTab() {
 					</div>
 
 					{/* 口径提示（常驻可见，不靠悬停）：内存口径 + CPU 窗口，避免用户拿数字对不上任务管理器 */}
-					<div className="flex items-start gap-1.5 text-micro text-muted-foreground">
+					<div className="flex items-start gap-1 text-micro text-muted-foreground">
 						<Info className="mt-px size-3 shrink-0" aria-hidden="true" />
-						<div className="flex flex-col gap-0.5">
+						<div className="flex flex-col gap-1">
 							<span>{t("config.process.memoryHint")}</span>
 							<span>{t("config.process.cpuHint")}</span>
 						</div>
 					</div>
 
 					<div className="overflow-hidden rounded-lg border border-border-subtle bg-bg-panel">
-						<div className="flex items-center gap-1.5 border-b border-border-subtle px-3 py-2">
+						<div className="flex items-center gap-1 border-b border-border-subtle px-3 py-2">
 							<Activity className="size-3.5 text-muted-foreground" aria-hidden="true" />
 							<span className="text-sm font-medium text-foreground">{t("config.process.section")}</span>
 							<span className="ml-auto text-micro text-muted-foreground">

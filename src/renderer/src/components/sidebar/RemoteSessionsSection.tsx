@@ -66,7 +66,7 @@ function RemoteSessionRow(props: { entry: RemoteSessionEntryView; title: RemoteS
 	const tailDegraded = isTitleTailDegraded(title);
 	return (
 		<li data-remote-session-id={entry.remoteSessionId} className="shrink-0 rounded-md px-1 py-1 hover:bg-bg-hover">
-			<div className="flex items-center gap-1.5">
+			<div className="flex items-center gap-1">
 				{title.status === "loading" ? <Loader2 className="size-3 shrink-0 animate-pideck-spin text-muted-foreground" aria-label={t("sidebar.remoteSessions.titleParsing")} /> : <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				<span data-testid="remote-session-title" className="min-w-0 flex-1 truncate text-label" title={tailDegraded ? t("sidebar.remoteSessions.tailDegradedHint") : tentative ? t("sidebar.remoteSessions.tentativeHint") : displayTitle}>
 					{displayTitle}
@@ -84,7 +84,7 @@ function RemoteSessionRow(props: { entry: RemoteSessionEntryView; title: RemoteS
 				) : null}
 				{/* 「已导入」是状态标记，不夺走入口：登记是幂等的，再次点它必须能给出 created=false 的区分回执。 */}
 				{props.imported ? (
-					<span className="flex shrink-0 items-center gap-0.5 text-micro leading-4 text-muted-foreground">
+					<span className="flex shrink-0 items-center gap-1 text-micro leading-4 text-muted-foreground">
 						<Check className="size-3" aria-hidden="true" />
 						{t("sidebar.remoteSessions.importedTag")}
 					</span>
@@ -151,13 +151,13 @@ export function RemoteSessionsSection(props: { hostId: string; projectId: string
 			) : null}
 			{state.phase === "error" ? (
 				<p className="flex items-start gap-1 px-1 py-1 text-micro leading-4 text-muted-foreground">
-					<AlertTriangle className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+					<AlertTriangle className="mt-1 size-3 shrink-0" aria-hidden="true" />
 					{scanErrorText(state.errorCode)}
 				</p>
 			) : null}
 			{state.phase === "empty" ? <p className="px-1 py-1 text-micro leading-4 text-muted-foreground">{t("sidebar.remoteSessions.empty")}</p> : null}
 			{state.phase === "entries" ? (
-				<ul className="mt-0.5 flex flex-col gap-0.5">
+				<ul className="mt-1 flex flex-col gap-1">
 					{state.entries.map((entry) => (
 						<RemoteSessionRow
 							key={entry.remoteSessionId}

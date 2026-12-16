@@ -177,7 +177,7 @@ export function ExtensionStoreTab(props: {
 	return (
 		<div className="prompt-store-tab">
 			{/* 搜索 + 类型 + 排序工具栏（一行 flex：搜索框占满剩余宽度，两个下拉固定宽度并排右侧） */}
-			<div className="flex items-center gap-2.5">
+			<div className="flex items-center gap-2">
 				<StoreSearchBar
 					ref={searchInputRef}
 					value={query}

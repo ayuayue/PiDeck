@@ -169,22 +169,22 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 						<span>{project.path}</span>
 					</div>
 					<div className="codex-import-actions">
-						<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={() => void runScan(project.id)} disabled={loading || importing}>
+						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={() => void runScan(project.id)} disabled={loading || importing}>
 							<RefreshCw size={14} />
 							{t("common.refresh")}
 						</Button>
-						<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={toggleAllVisible} disabled={selectableVisible.length === 0}>
+						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={toggleAllVisible} disabled={selectableVisible.length === 0}>
 							<Check size={14} />
 							{allVisibleSelected ? t("codex.selectNone") : t("common.selectAll")}
 						</Button>
-						<Button variant="default" size="sm" className="primary-action h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={() => void handleImport()} disabled={importing || selectedKeys.size === 0}>
+						<Button variant="default" size="sm" className="primary-action h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={() => void handleImport()} disabled={importing || selectedKeys.size === 0}>
 							{importing ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : <UploadCloud size={14} />}
 							{importing ? t("acp.importing") : t("acp.importSelected", { count: selectedKeys.size })}
 						</Button>
 					</div>
 				</div>
 				{tools.length > 1 && (
-					<div className="flex flex-wrap items-center gap-1.5 border-b border-border-subtle px-4 py-2">
+					<div className="flex flex-wrap items-center gap-1 border-b border-border-subtle px-4 py-2">
 						<Button type="button" variant={activeToolId === "all" ? "secondary" : "ghost"} size="sm" className="h-6 px-2 text-xs" onClick={() => setActiveToolId("all")}>
 							{t("acp.importFilterAll")} ({sessions.length})
 						</Button>
@@ -203,7 +203,7 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 				{!loading && toolFiltered.length > 0 && <ImportListSearchRow value={filter.query} onChange={filter.setQuery} matchedCount={filter.matched.length} totalCount={filter.totalCount} />}
 				{scanErrors.length > 0 && (
 					<div className="flex items-start gap-2 border-b border-border-subtle bg-bg-muted px-4 py-2 text-xs text-muted-foreground">
-						<TriangleAlert size={14} className="mt-0.5 shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
+						<TriangleAlert size={14} className="mt-1 shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
 						<span>{t("acp.importPartialErrors", { tools: scanErrors.map((item) => item.toolName).join(", ") })}</span>
 					</div>
 				)}

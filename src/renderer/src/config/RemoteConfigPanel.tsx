@@ -57,7 +57,7 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 						{props.hostLabel}
 					</span>
 				) : null}
-				<Button type="button" variant="outline" size="sm" className="ml-auto h-8 gap-1.5" disabled={loading || saving} onClick={reload} data-testid="remote-config-reload">
+				<Button type="button" variant="outline" size="sm" className="ml-auto h-8 gap-1" disabled={loading || saving} onClick={reload} data-testid="remote-config-reload">
 					<RefreshCw className="size-3.5" aria-hidden="true" />
 					{t("remoteConfig.reload")}
 				</Button>
@@ -67,7 +67,7 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 				<div
 					role="status"
 					aria-live="polite"
-					className="flex items-center justify-center gap-2.5 rounded-md border border-border-subtle bg-bg-panel px-3 py-8 text-control text-muted-foreground"
+					className="flex items-center justify-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-3 py-8 text-control text-muted-foreground"
 					data-testid={connecting ? "remote-config-connecting" : "remote-config-loading"}
 					data-tone={connecting ? "connecting" : "loading"}
 				>
@@ -80,7 +80,7 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 			{unsupported ? <RemoteConfigUnsupportedNotice bodyKey="remoteConfig.errorUnsupported" code={state.code ?? "REMOTE_CONFIG_UNSUPPORTED"} hostLabel={props.hostLabel} /> : null}
 
 			{failed && snapshot === undefined ? (
-				<div className="flex flex-col gap-2 rounded-md border border-danger/20 bg-danger-soft px-3.5 py-2.5" data-testid="remote-config-load-error" data-tone={connectCode === undefined ? "failed" : "connect-failed"}>
+				<div className="flex flex-col gap-2 rounded-md border border-danger/20 bg-danger-soft px-3 py-2" data-testid="remote-config-load-error" data-tone={connectCode === undefined ? "failed" : "connect-failed"}>
 					<div className="flex items-center gap-2 text-control font-medium text-danger">
 						<AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 						{t("remoteConfig.failedTitle")}
@@ -88,7 +88,7 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 					<p className="text-control leading-relaxed text-danger">{errorKey ? t(errorKey) : t("remoteConfig.errorUnavailable")}</p>
 					{connectCode !== undefined ? <p className="text-micro leading-relaxed text-muted-foreground">{t("remoteConfig.connectFailed")}</p> : null}
 					<div className="flex flex-wrap items-center gap-2">
-						<Button type="button" variant="outline" size="sm" className="h-8 w-fit gap-1.5" disabled={connecting || loading} onClick={reload} data-testid="remote-config-reconnect">
+						<Button type="button" variant="outline" size="sm" className="h-8 w-fit gap-1" disabled={connecting || loading} onClick={reload} data-testid="remote-config-reconnect">
 							<RefreshCw className="size-3.5" aria-hidden="true" />
 							{t("remoteConfig.reconnect")}
 						</Button>
@@ -105,13 +105,13 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 			{snapshot ? (
 				<>
 					<div className="flex shrink-0 flex-wrap items-center gap-3 rounded-md border border-border-subtle bg-bg-panel px-3 py-2" data-testid="remote-config-meta">
-						<div className="flex min-w-0 items-baseline gap-1.5">
+						<div className="flex min-w-0 items-baseline gap-1">
 							<span className="text-micro text-muted-foreground">{t("remoteConfig.version")}</span>
 							<code className="font-mono text-micro text-foreground/80" data-testid="remote-config-version" title={snapshot.version}>
 								{shortConfigDigest(snapshot.version)}
 							</code>
 						</div>
-						<div className="flex min-w-0 items-baseline gap-1.5">
+						<div className="flex min-w-0 items-baseline gap-1">
 							<span className="text-micro text-muted-foreground">{t("remoteConfig.sha256")}</span>
 							<code className="truncate font-mono text-micro text-foreground/80" data-testid="remote-config-sha256" title={snapshot.sha256}>
 								{shortConfigDigest(snapshot.sha256)}
@@ -120,14 +120,14 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 						{dirty ? <span className="ml-auto text-micro text-warning">{t("remoteConfig.dirty")}</span> : null}
 					</div>
 
-					<div className="flex shrink-0 flex-col gap-1.5 rounded-md border border-border-subtle bg-bg-panel px-3 py-2" data-testid="remote-config-secrets">
+					<div className="flex shrink-0 flex-col gap-1 rounded-md border border-border-subtle bg-bg-panel px-3 py-2" data-testid="remote-config-secrets">
 						<span className="text-micro font-medium text-muted-foreground">{t("remoteConfig.secrets")}</span>
 						{snapshot.secrets.length === 0 ? (
 							<span className="text-micro text-muted-foreground">{t("remoteConfig.noSecrets")}</span>
 						) : (
 							<div className="flex flex-wrap gap-2">
 								{snapshot.secrets.map((secret) => (
-									<span key={secret.path} className="inline-flex items-center gap-1.5 rounded-sm bg-bg-input px-1.5 py-0.5 text-micro" data-testid="remote-config-secret">
+									<span key={secret.path} className="inline-flex items-center gap-1 rounded-sm bg-bg-input px-1 py-1 text-micro" data-testid="remote-config-secret">
 										<code className="font-mono text-foreground/80" data-testid="remote-config-secret-path">
 											{secret.path}
 										</code>
@@ -141,13 +141,13 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 					</div>
 
 					{conflict ? (
-						<div className="flex flex-col gap-2 rounded-md border border-warning/30 bg-warning/10 px-3.5 py-2.5" data-testid="remote-config-conflict">
+						<div className="flex flex-col gap-2 rounded-md border border-warning/30 bg-warning/10 px-3 py-2" data-testid="remote-config-conflict">
 							<div className="flex items-center gap-2 text-control font-medium text-warning">
 								<ShieldAlert className="size-4 shrink-0" aria-hidden="true" />
 								{t("remoteConfig.conflictTitle")}
 							</div>
 							<p className="text-control leading-relaxed text-muted-foreground">{t("remoteConfig.conflictBody")}</p>
-							<Button type="button" variant="outline" size="sm" className="h-8 w-fit gap-1.5" disabled={loading} onClick={reload} data-testid="remote-config-conflict-reload">
+							<Button type="button" variant="outline" size="sm" className="h-8 w-fit gap-1" disabled={loading} onClick={reload} data-testid="remote-config-conflict-reload">
 								<RefreshCw className="size-3.5" aria-hidden="true" />
 								{t("remoteConfig.reload")}
 							</Button>
@@ -155,13 +155,13 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 					) : null}
 
 					{unconfirmed ? (
-						<div className="flex flex-col gap-2 rounded-md border border-danger/20 bg-danger-soft px-3.5 py-2.5" data-testid="remote-config-unconfirmed">
+						<div className="flex flex-col gap-2 rounded-md border border-danger/20 bg-danger-soft px-3 py-2" data-testid="remote-config-unconfirmed">
 							<div className="flex items-center gap-2 text-control font-medium text-danger">
 								<AlertTriangle className="size-4 shrink-0" aria-hidden="true" />
 								{t("remoteConfig.unconfirmedTitle")}
 							</div>
 							<p className="text-control leading-relaxed text-muted-foreground">{t("remoteConfig.unconfirmedBody")}</p>
-							<Button type="button" variant="outline" size="sm" className="h-8 w-fit gap-1.5" disabled={loading} onClick={reload} data-testid="remote-config-unconfirmed-reload">
+							<Button type="button" variant="outline" size="sm" className="h-8 w-fit gap-1" disabled={loading} onClick={reload} data-testid="remote-config-unconfirmed-reload">
 								<RefreshCw className="size-3.5" aria-hidden="true" />
 								{t("remoteConfig.reload")}
 							</Button>
@@ -169,7 +169,7 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 					) : null}
 
 					{failed && snapshot ? (
-						<div className="flex items-center gap-2 rounded-md border border-danger/20 bg-danger-soft px-3.5 py-2.5" data-testid="remote-config-save-error">
+						<div className="flex items-center gap-2 rounded-md border border-danger/20 bg-danger-soft px-3 py-2" data-testid="remote-config-save-error">
 							<AlertTriangle className="size-4 shrink-0 text-danger" aria-hidden="true" />
 							<span className="text-control text-danger">{errorKey ? t(errorKey) : t("remoteConfig.failedTitle")}</span>
 							{state.code ? <code className="ml-auto font-mono text-micro text-muted-foreground">{t("remoteConfig.errorCode", { code: state.code })}</code> : null}
@@ -197,11 +197,11 @@ export function RemoteConfigPanel(props: { file: PiConfigFileKey; hostId: string
 							</span>
 						) : null}
 						<div className="flex flex-wrap items-center gap-2">
-							<Button type="button" size="sm" className="h-8 gap-1.5" disabled={!canApply} onClick={() => void handleSave()} data-testid="remote-config-save">
+							<Button type="button" size="sm" className="h-8 gap-1" disabled={!canApply} onClick={() => void handleSave()} data-testid="remote-config-save">
 								<Save className="size-3.5" aria-hidden="true" />
 								{saving ? t("remoteConfig.saving") : t("remoteConfig.save")}
 							</Button>
-							<Button type="button" variant="outline" size="sm" className="h-8 gap-1.5" disabled={saving || loading} onClick={resetPatch} data-testid="remote-config-reset">
+							<Button type="button" variant="outline" size="sm" className="h-8 gap-1" disabled={saving || loading} onClick={resetPatch} data-testid="remote-config-reset">
 								<RotateCcw className="size-3.5" aria-hidden="true" />
 								{t("remoteConfig.resetPatch")}
 							</Button>

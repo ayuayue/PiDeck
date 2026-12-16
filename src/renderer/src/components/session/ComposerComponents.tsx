@@ -296,7 +296,7 @@ export function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled
 					<Button
 						variant="ghost"
 						size="sm"
-						className="composer-bar-btn branch h-7 max-w-[12rem] gap-1 rounded-md px-1.5 text-control font-medium text-muted-foreground hover:bg-muted/60"
+						className="composer-bar-btn branch h-7 max-w-[12rem] gap-1 rounded-md px-1 text-control font-medium text-muted-foreground hover:bg-muted/60"
 						disabled={props.disabled}
 						title={t("app.branchCurrent", {
 							branch: props.gitInfo.current,
@@ -316,7 +316,7 @@ export function ComposerBranchSwitcher(props: { gitInfo: GitBranchInfo; disabled
 								// 当前分支不可再选（切换自身无意义）；选择后不立即切换，先走确认
 								disabled={current}
 								onSelect={() => setPendingBranch(branch)}
-								className="min-h-8 gap-2 px-2.5 py-1"
+								className="min-h-8 gap-2 px-2 py-1"
 							>
 								<span className={`grid size-6 shrink-0 place-items-center rounded-md ${current ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"}`}>
 									<GitBranch size={13} strokeWidth={2} aria-hidden="true" />
@@ -565,7 +565,7 @@ export function ComposerBottomBar(props: {
 	// 底栏只承载当前状态和直接操作，快捷键说明留给设置页，避免再次挤压编辑器。
 	// shrink-0：面板缩到最小时底栏不被输入区挤扁/挤出滚动条
 	const toolbar = (
-		<div className="composer-bottom-bar min-h-10 shrink-0 border-t border-transparent px-2.5 py-2">
+		<div className="composer-bottom-bar min-h-10 shrink-0 border-t border-transparent px-2 py-2">
 			<div className="composer-bottom-layout flex min-w-0 items-center gap-2">
 				{/* 底栏统一节奏（2027-02 用户反馈「logo 大小、间隙不统一」）：所有图标控件 28×28 盒子（size-7）、
 				图标字形 15px、控件间距 4px（gap-1）——左区、会话级开关组、右区共用同一套数值，
@@ -680,7 +680,7 @@ export function ComposerBottomBar(props: {
 					{props.backend === "acp" && props.acpConfig ? (
 						<AcpConfigControls options={props.acpConfig.options} disabled={props.disabled} onSet={props.acpConfig.onSet} />
 					) : props.backend === "acp" && props.acpInitializing ? (
-						<span className="inline-flex h-7 min-w-0 max-w-56 items-center gap-1.5 px-1.5 text-control text-muted-foreground" role="status" aria-live="polite" title={t("app.agentStartingPlaceholder")}>
+						<span className="inline-flex h-7 min-w-0 max-w-56 items-center gap-1 px-1 text-control text-muted-foreground" role="status" aria-live="polite" title={t("app.agentStartingPlaceholder")}>
 							<Loader2 size={15} className="shrink-0 animate-pideck-spin" aria-hidden="true" />
 							<span className="truncate">{t("app.agentStartingPlaceholder")}</span>
 						</span>
@@ -725,7 +725,7 @@ export function ComposerBottomBar(props: {
 		</div>
 	);
 	const statusBar = (
-		<div className="flex min-h-7 min-w-0 shrink-0 items-center justify-between gap-12 px-2.5 pt-1" data-testid="composer-footer-row">
+		<div className="flex min-h-7 min-w-0 shrink-0 items-center justify-between gap-12 px-2 pt-1" data-testid="composer-footer-row">
 			<div className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1" data-testid="composer-footer-context">
 				{props.onChangeBackend ? (
 					<ComposerBackendPicker backend={props.backend ?? "pi"} acpToolId={props.acpTool?.toolId} disabled={props.disabled} onChangeBackend={props.onChangeBackend} />
@@ -780,7 +780,7 @@ export function PickerDialog(props: { title: string; hint?: string; onClose: () 
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
 			<DialogContent showCloseButton={false} className={cn("flex max-h-[min(680px,calc(100vh-48px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-48px))]", props.className)}>
 				<DialogHeader className="flex-row items-center justify-between px-4 py-3">
-					<div className="grid gap-0.5">
+					<div className="grid gap-1">
 						<DialogTitle>{props.title}</DialogTitle>
 						{props.hint && <small className="text-muted-foreground text-caption">{props.hint}</small>}
 					</div>
@@ -860,14 +860,14 @@ function ModelListStatusGuide(props: { report: ModelListReport | null; refreshin
 	const hardFailure = !report.ok && report.reason !== null;
 	const textKey = hardFailure ? MODEL_LIST_FAILURE_REASON_TEXT[report.reason as ModelListFailReason] : "app.modelListEmptyGuide";
 	return (
-		<div className="flex flex-col items-start gap-2.5 px-4 py-5" role="alert">
+		<div className="flex flex-col items-start gap-2 px-4 py-5" role="alert">
 			<div className="flex items-center gap-2 text-body font-semibold text-foreground">
 				<AlertCircle size={15} className={hardFailure ? "text-destructive" : "text-muted-foreground"} aria-hidden="true" />
 				{hardFailure ? t("app.modelListLoadFailed") : t("app.modelListEmptyTitle")}
 			</div>
 			<p className="text-caption leading-relaxed text-muted-foreground">{t(textKey)}</p>
 			{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-			{report.detail && <pre className="max-h-28 w-full overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-muted/40 p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{report.detail}</pre>}
+			{report.detail && <pre className="max-h-28 w-full overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-micro leading-relaxed text-muted-foreground">{report.detail}</pre>}
 			{props.onRefresh && (
 				<Button variant="outline" size="sm" className="mt-1" onClick={props.onRefresh} disabled={props.refreshing}>
 					<RefreshCw size={13} className={props.refreshing ? "animate-pideck-spin" : ""} aria-hidden="true" />
@@ -885,7 +885,7 @@ function ModelListStatusGuide(props: { report: ModelListReport | null; refreshin
  */
 function ModelListLoadingState() {
 	return (
-		<div className="flex items-center gap-2.5 px-4 py-5 text-caption text-muted-foreground" role="status" aria-live="polite">
+		<div className="flex items-center gap-2 px-4 py-5 text-caption text-muted-foreground" role="status" aria-live="polite">
 			<Loader2 size={15} className="animate-pideck-spin" aria-hidden="true" />
 			{t("app.modelListLoading")}
 		</div>
@@ -998,7 +998,7 @@ export function ModelPicker(props: {
 		// 行文案：provider/名称，单行（原双行「name + provider/id」视觉太重，id 收进 tooltip）。
 		const labels = modelRowLabel(model);
 		return (
-			<CommandItem key={itemValue} value={itemValue} data-picker-value={modelKey} keywords={[model.name ?? "", model.id, model.provider, modelKey]} onSelect={() => props.onPick(model)} className="group min-h-9 items-center gap-2 rounded-md px-2.5 py-1">
+			<CommandItem key={itemValue} value={itemValue} data-picker-value={modelKey} keywords={[model.name ?? "", model.id, model.provider, modelKey]} onSelect={() => props.onPick(model)} className="group min-h-9 items-center gap-2 rounded-md px-2 py-1">
 				{/* 收藏/取消收藏按钮：填充星为收藏，空心为未收藏 */}
 				{props.onToggleFavorite && (
 					<button
@@ -1091,7 +1091,7 @@ export function ModelPicker(props: {
 								// 与可见行同一套文案规则（provider/名称，单行），只是整体弱化显示。
 								const labels = modelRowLabel(model);
 								return (
-									<CommandItem key={`hidden/${modelKey}`} value={`hidden/${modelKey}`} data-picker-value={modelKey} keywords={[model.name ?? "", model.id, model.provider, modelKey]} className="group min-h-9 items-center gap-2 rounded-md px-2.5 py-1 text-muted-foreground" onSelect={() => props.onPick(model)}>
+									<CommandItem key={`hidden/${modelKey}`} value={`hidden/${modelKey}`} data-picker-value={modelKey} keywords={[model.name ?? "", model.id, model.provider, modelKey]} className="group min-h-9 items-center gap-2 rounded-md px-2 py-1 text-muted-foreground" onSelect={() => props.onPick(model)}>
 										<span className="min-w-0 flex-1 truncate font-mono text-control opacity-70" title={`${modelRowName(model)} · ${modelKey}`}>
 											{labels}
 										</span>
@@ -1173,19 +1173,19 @@ export function PromptTemplatePicker(props: {
 			{props.templates.length === 0 && <div className="px-6 py-10 text-center text-caption text-muted-foreground">{t("app.promptTemplateEmpty")}</div>}
 			{props.templates.map((template) => (
 				// key 用 name+path：包带模板（来源 B）没有可编辑路径，path 恒为空，单用 path 会撞 key
-				<CommandItem key={`${template.name}:${template.path}`} value={`/${template.name}`} keywords={[template.name, template.description, template.argumentHint ?? ""]} onSelect={() => props.onPick(template)} className="group min-h-10 items-center gap-2.5 rounded-md px-3 py-2">
+				<CommandItem key={`${template.name}:${template.path}`} value={`/${template.name}`} keywords={[template.name, template.description, template.argumentHint ?? ""]} onSelect={() => props.onPick(template)} className="group min-h-10 items-center gap-2 rounded-md px-3 py-2">
 					<span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted/70 text-muted-foreground">
 						<FileText size={14} strokeWidth={1.8} aria-hidden="true" />
 					</span>
 					<span className="min-w-0 flex-1">
-						<span className="flex items-center gap-1.5">
+						<span className="flex items-center gap-1">
 							<span className="font-mono text-control font-semibold text-foreground" title={`/${template.name}`}>
 								/{template.name}
 							</span>
-							{template.argumentHint && <code className="rounded bg-accent/10 px-1.5 py-0.5 font-mono text-micro text-accent-foreground">{template.argumentHint}</code>}
+							{template.argumentHint && <code className="rounded bg-accent/10 px-1 py-1 font-mono text-micro text-accent-foreground">{template.argumentHint}</code>}
 						</span>
 						{template.description && (
-							<span className="mt-0.5 block truncate text-caption text-muted-foreground" title={template.description}>
+							<span className="mt-1 block truncate text-caption text-muted-foreground" title={template.description}>
 								{template.description}
 							</span>
 						)}

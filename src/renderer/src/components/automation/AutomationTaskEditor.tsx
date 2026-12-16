@@ -280,14 +280,14 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 	return (
 		<form onSubmit={handleSubmit} className="flex flex-col gap-4 py-1">
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-1">
 					<Label htmlFor="task-name" className="text-xs font-medium">
 						{t("automation.name")} <span className="text-destructive">*</span>
 					</Label>
 					<Input id="task-name" value={name} onChange={(e) => setName(e.target.value)} placeholder={t("automation.namePlaceholder")} className="h-8 text-xs" required />
 				</div>
 
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-1">
 					<Label htmlFor="task-project" className="text-xs font-medium">
 						{t("automation.project")} <span className="text-destructive">*</span>
 					</Label>
@@ -313,7 +313,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 			<CronScheduleBuilder value={cronExpression} onChange={setCronExpression} previews={cronPreviews} error={cronError} />
 
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-1">
 					<Label htmlFor="task-backend" className="text-xs font-medium">
 						{t("automation.backend")}
 					</Label>
@@ -339,7 +339,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 					)}
 				</div>
 
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-1">
 					<Label htmlFor="task-mode" className="text-xs font-medium">
 						{t("automation.mode")}
 					</Label>
@@ -368,7 +368,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 				</div>
 			</div>
 
-			<div className="flex flex-col gap-1.5">
+			<div className="flex flex-col gap-1">
 				<Label htmlFor="task-prompt" className="text-xs font-medium">
 					{t("automation.prompt")} <span className="text-destructive">*</span>
 				</Label>
@@ -376,7 +376,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 			</div>
 
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-1">
 					<Label className="text-xs font-medium">{t("automation.model")}</Label>
 					<div className="flex items-center gap-1">
 						<Button type="button" variant="outline" className="h-8 min-w-0 flex-1 justify-between px-2 font-mono text-xs" title={modelLabel} onClick={() => setModelPickerOpen(true)}>
@@ -391,7 +391,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 					</div>
 				</div>
 
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-1">
 					<Label htmlFor="task-thinking" className="text-xs font-medium">
 						{t("automation.thinkingLevel")}
 					</Label>
@@ -420,7 +420,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 			</div>
 
 			<div className="flex flex-col gap-2 rounded-lg border border-border/50 bg-bg-panel/40 p-3">
-				<Label className="flex items-center gap-1.5 text-xs font-medium">
+				<Label className="flex items-center gap-1 text-xs font-medium">
 					<Sparkles className="size-3.5 text-warning" />
 					{t("automation.budgets")}
 				</Label>

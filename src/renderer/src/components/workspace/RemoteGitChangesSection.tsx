@@ -100,12 +100,12 @@ export function RemoteGitChangesSection(props: RemoteGitChangesSectionProps) {
 						</details>
 					</div>
 					<div className="py-1">
-						<p data-testid="remote-git-branch" className="px-2.5 pb-1 text-micro text-[var(--git-desc-fg)]">
+						<p data-testid="remote-git-branch" className="px-2 pb-1 text-micro text-[var(--git-desc-fg)]">
 							{snapshot.branch ?? t("remoteGit.detached")}
 						</p>
 						{/* 干净态与本机同一套：同一句文案 + 同一个勾图标，不再各写一句。 */}
 						{clean ? (
-							<p data-testid="remote-git-clean" className="flex items-center gap-1.5 px-2.5 py-1 text-control text-[var(--git-desc-fg)]">
+							<p data-testid="remote-git-clean" className="flex items-center gap-1 px-2 py-1 text-control text-[var(--git-desc-fg)]">
 								<CheckCircle2 aria-hidden="true" size={13} className="shrink-0" />
 								{t("git.noPendingChanges")}
 							</p>
@@ -115,7 +115,7 @@ export function RemoteGitChangesSection(props: RemoteGitChangesSectionProps) {
 								<div className="group flex h-7 items-center pr-2 pl-2 hover:bg-muted">
 									<button
 										type="button"
-										className="inline-flex h-7 min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left text-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none"
+										className="inline-flex h-7 min-w-0 flex-1 items-center gap-1 border-0 bg-transparent p-0 text-left text-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none"
 										aria-expanded={props.openGroups[group] ?? EMPTY_GROUP_FLAGS[group]}
 										onClick={() => props.onToggleGroup(group)}
 									>
@@ -143,7 +143,7 @@ export function RemoteGitChangesSection(props: RemoteGitChangesSectionProps) {
 							</section>
 						))}
 						{props.pendingDiscard ? (
-							<div data-testid="remote-git-discard-confirm-bar" className="mx-2.5 my-1 rounded-sm border border-danger p-2 text-micro">
+							<div data-testid="remote-git-discard-confirm-bar" className="mx-2 my-1 rounded-sm border border-danger p-2 text-micro">
 								<p>{t(props.pendingDiscard.group === "untracked" ? "remoteGit.discardConfirmDelete" : "remoteGit.discardConfirm", { path: props.pendingDiscard.path })}</p>
 								<div className="flex items-center gap-2 pt-1">
 									<Button type="button" size="xs" data-testid="remote-git-discard-confirm" onClick={props.onConfirmDiscard}>
@@ -156,7 +156,7 @@ export function RemoteGitChangesSection(props: RemoteGitChangesSectionProps) {
 							</div>
 						) : null}
 						{props.discardRecovery ? (
-							<p data-testid="remote-git-recovery-note" className="px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">
+							<p data-testid="remote-git-recovery-note" className="px-2 py-1 text-micro text-[var(--git-desc-fg)]">
 								{props.discardRecovery.ref === null ? t("remoteGit.discardRestored", { path: props.discardRecovery.path }) : t("remoteGit.discardRecovered", { ref: props.discardRecovery.ref, path: props.discardRecovery.path })}
 							</p>
 						) : null}

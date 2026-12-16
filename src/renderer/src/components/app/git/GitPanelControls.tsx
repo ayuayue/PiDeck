@@ -10,7 +10,7 @@ export function PaneHeader(props: { id: string; title: string; count?: number; o
 			{/* 标题不参与压缩：「源代码管理图」等固定文案必须完整可见，不能被右侧筛选挤成「源…」。 */}
 			<button
 				type="button"
-				className="inline-flex shrink-0 items-center gap-1.5 rounded-md px-1 py-0.5 text-left text-xs font-medium text-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent active:scale-[0.98]"
+				className="inline-flex shrink-0 items-center gap-1 rounded-md px-1 py-1 text-left text-xs font-medium text-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent active:scale-[0.98]"
 				aria-expanded={props.open}
 				aria-controls={`git-pane-${props.id}`}
 				onClick={props.onToggle}
@@ -19,9 +19,9 @@ export function PaneHeader(props: { id: string; title: string; count?: number; o
 				<span className="whitespace-nowrap text-control font-semibold tracking-normal text-[var(--git-panel-fg)]">{props.title}</span>
 			</button>
 			{/* 右侧操作区占满剩余宽度并右对齐；标题 shrink-0，筛选可吃掉余量但不挤标题。 */}
-			<div className="flex min-w-0 flex-1 items-center justify-end gap-0.5">
+			<div className="flex min-w-0 flex-1 items-center justify-end gap-1">
 				{props.children}
-				{typeof props.count === "number" && props.count > 0 && <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1.5 text-micro font-medium text-muted-foreground">{props.count}</span>}
+				{typeof props.count === "number" && props.count > 0 && <span className="inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full bg-muted px-1 text-micro font-medium text-muted-foreground">{props.count}</span>}
 			</div>
 		</div>
 	);

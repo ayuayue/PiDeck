@@ -256,7 +256,7 @@ export const AcpToolsTab = forwardRef<AcpToolsTabHandle, { onDirtyChange?: (dirt
 										{/* 折叠头 = 名称 + 命令摘要;删除按钮与 trigger 平级(button 嵌套 button 非法),收起时也能删。 */}
 										<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-2 pl-3 pr-2">
 											<CollapsibleTrigger asChild>
-												<button type="button" className="flex min-w-0 items-center gap-1.5 rounded text-left" title={open ? t("common.collapse") : t("common.expand")}>
+												<button type="button" className="flex min-w-0 items-center gap-1 rounded text-left" title={open ? t("common.collapse") : t("common.expand")}>
 													<ChevronDown size={14} aria-hidden="true" className={cn("shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")} />
 													<AcpToolLogo tool={row} className="size-3.5 shrink-0" />
 													<span className="shrink-0 truncate text-control font-medium text-foreground">{row.name.trim() || t("acp.toolUnnamed")}</span>
@@ -415,11 +415,11 @@ function AcpTimeoutSettings() {
 			<SectionHeading title={t("acp.timeoutTitle")} description={t("acp.timeoutDescription")} />
 			<div className="flex flex-col gap-3">
 				<label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-					<span className="flex min-w-0 flex-col gap-0.5">
+					<span className="flex min-w-0 flex-col gap-1">
 						<span className="text-control font-medium text-foreground">{t("acp.timeoutTurnLabel")}</span>
 						<span className="text-caption leading-relaxed text-muted-foreground">{t("acp.timeoutTurnDescription")}</span>
 					</span>
-					<span className="flex items-center gap-1.5">
+					<span className="flex items-center gap-1">
 						<Input
 							type="number"
 							inputMode="numeric"
@@ -437,11 +437,11 @@ function AcpTimeoutSettings() {
 					</span>
 				</label>
 				<label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-					<span className="flex min-w-0 flex-col gap-0.5">
+					<span className="flex min-w-0 flex-col gap-1">
 						<span className="text-control font-medium text-foreground">{t("acp.timeoutStallLabel")}</span>
 						<span className="text-caption leading-relaxed text-muted-foreground">{t("acp.timeoutStallDescription")}</span>
 					</span>
-					<span className="flex items-center gap-1.5">
+					<span className="flex items-center gap-1">
 						<Input
 							type="number"
 							inputMode="numeric"
@@ -575,18 +575,18 @@ function AcpRetrySettings() {
 			<SectionHeading title={t("acp.retryTitle")} description={t("acp.retryDescription")} />
 			<div className="flex flex-col gap-3">
 				<div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-					<span className="flex min-w-0 flex-col gap-0.5">
+					<span className="flex min-w-0 flex-col gap-1">
 						<span className="text-control font-medium text-foreground">{t("acp.retryEnabledLabel")}</span>
 						<span className="text-caption leading-relaxed text-muted-foreground">{t("acp.retryEnabledDescription")}</span>
 					</span>
 					<Switch checked={enabled === true} disabled={enabled === undefined} onCheckedChange={(checked) => void toggle(checked)} aria-label={t("acp.retryEnabledLabel")} />
 				</div>
 				<label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-					<span className="flex min-w-0 flex-col gap-0.5">
+					<span className="flex min-w-0 flex-col gap-1">
 						<span className="text-control font-medium text-foreground">{t("acp.retryMaxRetriesLabel")}</span>
 						<span className="text-caption leading-relaxed text-muted-foreground">{t("acp.retryMaxRetriesDescription")}</span>
 					</span>
-					<span className="flex items-center gap-1.5">
+					<span className="flex items-center gap-1">
 						<Input
 							type="number"
 							inputMode="numeric"
@@ -604,11 +604,11 @@ function AcpRetrySettings() {
 					</span>
 				</label>
 				<label className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3">
-					<span className="flex min-w-0 flex-col gap-0.5">
+					<span className="flex min-w-0 flex-col gap-1">
 						<span className="text-control font-medium text-foreground">{t("acp.retryBaseDelayLabel")}</span>
 						<span className="text-caption leading-relaxed text-muted-foreground">{t("acp.retryBaseDelayDescription")}</span>
 					</span>
-					<span className="flex items-center gap-1.5">
+					<span className="flex items-center gap-1">
 						<Input
 							type="number"
 							inputMode="numeric"

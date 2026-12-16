@@ -73,24 +73,24 @@ export function CuaApprovalDialog(props: { request: CuaApprovalPayload | null; p
 				<ApprovalCard open={props.open} onOpenChange={props.onOpenChange} title={t("cua.approval.title")} description={description} status={t("cua.approval.waiting")} statusTone="active" onCancel={props.onCancel} cancelDisabled={props.responding} cancelLabel={t("cua.approval.close")} className="w-full">
 					<div className="flex flex-col gap-2">
 						{/* 操作类型徽标 */}
-						<div className="flex flex-wrap items-center gap-1.5">
-							<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-0.5 text-micro font-medium text-text-secondary">
+						<div className="flex flex-wrap items-center gap-1">
+							<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 								<MousePointer2 size={12} className="shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
 								<span className="shrink-0">{t("cua.approval.action")}</span>
 								<span className="font-semibold text-text-primary">{actionLabel}</span>
 							</span>
-							<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-0.5 text-micro font-medium text-text-secondary">
+							<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 								<span className="shrink-0">{t("cua.approval.session")}</span>
 								<span className="font-mono text-text-primary">{request.sessionId.slice(0, 8)}</span>
 							</span>
 							{request.agentId && (
-								<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-0.5 text-micro font-medium text-text-secondary">
+								<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 									<span className="shrink-0">{t("cua.approval.agent")}</span>
 									<span className="font-mono text-text-primary">{request.agentId}</span>
 								</span>
 							)}
 							{typeof request.runtimeGeneration === "number" && (
-								<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-0.5 text-micro font-medium text-text-secondary">
+								<span className="inline-flex items-center gap-1 rounded-full border border-border-subtle bg-bg-muted px-2 py-1 text-micro font-medium text-text-secondary">
 									<span className="shrink-0">{t("cua.approval.generation")}</span>
 									<span className="font-mono text-text-primary">{request.runtimeGeneration}</span>
 								</span>
@@ -98,7 +98,7 @@ export function CuaApprovalDialog(props: { request: CuaApprovalPayload | null; p
 						</div>
 
 						{/* 详情区 */}
-						<div className="rounded-md border border-border-subtle bg-bg-muted px-2.5 py-2">
+						<div className="rounded-md border border-border-subtle bg-bg-muted px-2 py-2">
 							<div className="mb-1 text-micro font-semibold text-text-tertiary">{t("cua.approval.detail")}</div>
 							{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
 							<pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-micro leading-relaxed text-text-primary">{formatDetail(request.detail)}</pre>

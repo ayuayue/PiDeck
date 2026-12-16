@@ -79,7 +79,7 @@ export function McpServiceTemplateForm(props: { entry: McpServiceCatalogEntry; e
 				</a>
 			</div>
 
-			<div className="grid gap-1.5">
+			<div className="grid gap-1">
 				<Label htmlFor="mcp-template-name">{t("config.mcp.template.serverName")}</Label>
 				<Input
 					id="mcp-template-name"
@@ -96,7 +96,7 @@ export function McpServiceTemplateForm(props: { entry: McpServiceCatalogEntry; e
 
 			{hasCredentialInput
 				? credentialFields.map((field, index) => (
-						<div key={field.labelKey} className="grid gap-1.5">
+						<div key={field.labelKey} className="grid gap-1">
 							<Label>{t(field.labelKey)}</Label>
 							<SecretInput
 								value={credentialValues[index] ?? ""}
@@ -119,7 +119,7 @@ export function McpServiceTemplateForm(props: { entry: McpServiceCatalogEntry; e
 			{props.entry.auth === "oauth" ? <p className="text-micro text-muted-foreground">{t("config.mcp.catalog.oauthHint")}</p> : null}
 			{props.entry.auth === "none" ? <p className="text-micro text-muted-foreground">{t("config.mcp.catalog.noAuthHint")}</p> : null}
 
-			<div className="flex flex-wrap items-center gap-1.5">
+			<div className="flex flex-wrap items-center gap-1">
 				<Button type="submit" size="sm" disabled={props.disabled}>
 					{t(props.saving ? "config.mcp.template.saving" : "config.mcp.template.connect")}
 				</Button>
@@ -134,7 +134,7 @@ export function McpServiceTemplateForm(props: { entry: McpServiceCatalogEntry; e
 /** 目录分组小标题（左栏）：按类别聚合同类服务，减一屏噪音。 */
 export function McpCatalogGroupTitle(props: { category: McpCatalogCategory }) {
 	const key = `config.mcp.catalog.category.${props.category}` as const;
-	return <div className="px-1 pb-0.5 text-micro text-muted-foreground">{t(key)}</div>;
+	return <div className="px-1 pb-1 text-micro text-muted-foreground">{t(key)}</div>;
 }
 
 /** 已配置标记：目录条目在左栏命中同名服务时打勾，避免「已连过又出现在推荐区」的困惑。 */

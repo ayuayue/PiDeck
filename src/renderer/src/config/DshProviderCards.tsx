@@ -72,19 +72,19 @@ function ProviderRowHead(props: {
 		// 也是拖拽影像克隆的根（拖起来拿着的是整条卡头）
 		<div data-provider-head="" className="flex items-center gap-2 px-3 py-2">
 			{props.leading}
-			<button type="button" className="flex min-w-0 flex-1 items-center gap-1.5 text-left" onClick={props.onToggle}>
+			<button type="button" className="flex min-w-0 flex-1 items-center gap-1 text-left" onClick={props.onToggle}>
 				{props.isOpen ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
 				{props.title && <span className="truncate font-mono text-control font-semibold text-foreground">{props.title}</span>}
 				{props.subtitle && <span className="truncate text-micro text-muted-foreground">{props.subtitle}</span>}
 
 				{props.badges?.map((badge, index) => (
-					<span key={index} className="shrink-0 rounded-full border border-border-subtle px-1.5 py-px font-mono text-micro text-muted-foreground">
+					<span key={index} className="shrink-0 rounded-full border border-border-subtle px-1 py-px font-mono text-micro text-muted-foreground">
 						{badge}
 					</span>
 				))}
 			</button>
 			{props.keyRef && (
-				<span className="shrink-0 rounded-full border border-border-subtle px-1.5 py-px font-mono text-micro text-muted-foreground" title={t("config.dsh.keyEnvRef")}>
+				<span className="shrink-0 rounded-full border border-border-subtle px-1 py-px font-mono text-micro text-muted-foreground" title={t("config.dsh.keyEnvRef")}>
 					{props.keyRef}
 				</span>
 			)}
@@ -172,16 +172,16 @@ function ApiKeyField(props: {
 	};
 
 	return (
-		<div className="grid gap-1.5">
-			<span className="flex items-center gap-1.5 text-caption font-medium text-foreground">
+		<div className="grid gap-1">
+			<span className="flex items-center gap-1 text-caption font-medium text-foreground">
 				{t("config.dsh.apiKey")}
 				<span className="truncate font-mono text-micro text-muted-foreground">{ref}</span>
-				{configured && <span className="rounded-full border border-success/30 bg-success/10 px-1.5 py-px text-micro text-success  ">{t("config.dsh.keyConfigured")}</span>}
+				{configured && <span className="rounded-full border border-success/30 bg-success/10 px-1 py-px text-micro text-success  ">{t("config.dsh.keyConfigured")}</span>}
 			</span>
 			<div className="flex items-center gap-2">
 				<div className="relative max-w-sm flex-1">
 					<Input size="sm" className="w-full pr-16 font-mono" type={revealed ? "text" : "password"} placeholder={configured ? t("config.dsh.keyStored") : t("config.dsh.keyPlaceholder")} value={value} disabled={!writable || busy} onChange={(event) => onChange(event.target.value)} />
-					<div className="absolute inset-y-0 right-0.5 my-auto flex items-center gap-0.5">
+					<div className="absolute inset-y-0 right-0.5 my-auto flex items-center gap-1">
 						<Button type="button" variant="ghost" size="icon-sm" className="size-7 text-muted-foreground" title={t("config.dsh.keyCopy")} aria-label={t("config.dsh.keyCopy")} disabled={!configured || busy} onClick={() => void copyValue()}>
 							<Copy className="size-3.5" aria-hidden="true" />
 						</Button>
@@ -238,14 +238,14 @@ function CustomSettings(props: { label: ReactNode; children: ReactNode }) {
 	const [open, setOpen] = useState(false);
 	return (
 		<div className="rounded-sm border border-border-subtle">
-			<button type="button" className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-caption font-medium text-foreground" onClick={() => setOpen((prev) => !prev)}>
+			<button type="button" className="flex w-full items-center gap-1 px-3 py-2 text-left text-caption font-medium text-foreground" onClick={() => setOpen((prev) => !prev)}>
 				{open ? <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />}
 				{props.label}
 			</button>
 			{/* 折叠体走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
 			    display:contents 让根不生成盒子，折叠态零空档。 */}
 			<Collapsible open={open} className="contents">
-				<CollapsibleContent className="grid gap-2.5 border-t border-border/40 px-3 py-2.5">{props.children}</CollapsibleContent>
+				<CollapsibleContent className="grid gap-2 border-t border-border/40 px-3 py-2">{props.children}</CollapsibleContent>
 			</Collapsible>
 		</div>
 	);
@@ -525,7 +525,7 @@ export function PiAiProvidersCard(props: {
 		<div className="flex min-w-0 flex-col">
 			<div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-2">
 				<span className="text-caption font-semibold text-foreground">{namespace.ns}</span>
-				<span className="rounded-full border border-border-subtle px-2 py-0.5 text-micro text-muted-foreground">{t("config.dsh.providersCount", { count: orderedEntries.length })}</span>
+				<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.providersCount", { count: orderedEntries.length })}</span>
 				{error && (
 					<span className="max-w-64 truncate text-micro text-danger" title={error} data-testid="dsh-save-error">
 						{error}
@@ -568,11 +568,11 @@ export function PiAiProvidersCard(props: {
 
 				{/* 排序说明：顺序是 PiDeck 本地偏好（AppSettings.dshProviderOrder），不写回 DSH 配置文件 */}
 				{orderedKeys.length > 1 && (
-					<div className="mt-2 mb-2.5 flex items-start gap-2 text-micro leading-relaxed text-text-tertiary">
-						<ArrowUpDown className="mt-0.5 size-3 shrink-0" aria-hidden="true" />
+					<div className="mt-2 mb-2 flex items-start gap-2 text-micro leading-relaxed text-text-tertiary">
+						<ArrowUpDown className="mt-1 size-3 shrink-0" aria-hidden="true" />
 						<span className="min-w-0 flex-1">{t("config.dsh.providerOrderHint")}</span>
 						{(props.providerOrder?.length ?? 0) > 0 && props.onResetProviders && (
-							<Button type="button" variant="ghost" size="sm" className="h-5 shrink-0 px-1.5 text-micro font-normal text-text-tertiary hover:text-text-primary" onClick={props.onResetProviders}>
+							<Button type="button" variant="ghost" size="sm" className="h-5 shrink-0 px-1 text-micro font-normal text-text-tertiary hover:text-text-primary" onClick={props.onResetProviders}>
 								{t("config.providerOrderReset")}
 							</Button>
 						)}
@@ -580,7 +580,7 @@ export function PiAiProvidersCard(props: {
 				)}
 
 				{/* provider 行列表 */}
-				{searchedEntries.length === 0 && orderedEntries.length > 0 && <div className="px-3 py-2.5 text-micro text-muted-foreground">{t("config.providerSearchEmpty")}</div>}
+				{searchedEntries.length === 0 && orderedEntries.length > 0 && <div className="px-3 py-2 text-micro text-muted-foreground">{t("config.providerSearchEmpty")}</div>}
 				{searchedEntries.map(({ row: entry }) => {
 					const isOpen = expanded[entry.key] ?? false;
 					// 模型列表：draft 覆盖优先（新增/删除行即时反映），否则用现值
@@ -840,7 +840,7 @@ export function DeepseekRouteCard(props: {
 		<div className="flex min-w-0 flex-col">
 			<div className="flex shrink-0 items-center gap-2 border-b border-border/40 px-4 py-2">
 				<span className="text-caption font-semibold text-foreground">{namespace.ns}</span>
-				<span className="rounded-full border border-border-subtle px-2 py-0.5 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
+				<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{namespace.applies === "live" ? t("config.dsh.appliesLive") : t("config.dsh.appliesRestart")}</span>
 				{error && (
 					<span className="max-w-64 truncate text-micro text-danger" title={error}>
 						{error}
@@ -925,5 +925,5 @@ function mergeProviderMaps(saved: Record<string, unknown>, draft: Record<string,
 }
 
 function Empty(props: { text: string }) {
-	return <div className="rounded-sm border border-border-subtle bg-bg-panel px-3.5 py-8 text-center text-control text-muted-foreground">{props.text}</div>;
+	return <div className="rounded-sm border border-border-subtle bg-bg-panel px-3 py-8 text-center text-control text-muted-foreground">{props.text}</div>;
 }

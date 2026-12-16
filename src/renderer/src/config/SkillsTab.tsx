@@ -173,7 +173,7 @@ export function SkillsTab(props: {
 							<span className="font-mono text-xs tabular-nums text-muted-foreground">{t("config.count.skills", { count: skillRowCount })}</span>
 							<small className="text-caption text-text-tertiary">{t("config.restartHint")}</small>
 						</div>
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1">
 							{/* 与扩展页/设置页统一为 sm 控件高度 */}
 							<Button variant="outline" size="sm" onClick={props.onRefresh} disabled={props.loading}>
 								{t("common.refresh")}
@@ -246,7 +246,7 @@ export function SkillsTab(props: {
 								<TableBody>
 									{props.scope === "project" && projectSkills.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.project")}
 											</TableCell>
 										</TableRow>
@@ -255,7 +255,7 @@ export function SkillsTab(props: {
 									{props.scope === "project" && projectDiscoverySkills.map((item) => <DiscoveredSkillRow key={item.id} item={item} />)}
 									{props.scope === "project" && globalSkills.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.global")}
 											</TableCell>
 										</TableRow>
@@ -268,7 +268,7 @@ export function SkillsTab(props: {
 									{/* 全局拥有的只读发现行：项目作用域在「全局资源」下继承展示，全局作用域单独分组展示 */}
 									{props.scope === "global" && globalDiscoverySkills.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.discovered")}
 											</TableCell>
 										</TableRow>
@@ -302,7 +302,7 @@ function DiscoveredSkillRow(props: {
 	return (
 		<TableRow>
 			<TableCell className="min-w-0">
-				<div className="flex min-w-0 flex-col gap-0.5">
+				<div className="flex min-w-0 flex-col gap-1">
 					<div className="flex min-w-0 items-center gap-2">
 						<Sparkles size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
 						<strong className="truncate text-control font-medium text-foreground">{item.name}</strong>
@@ -389,7 +389,7 @@ function SkillTableRow(props: {
 						</Button>
 					</div>
 				) : (
-					<div className="flex min-w-0 flex-col gap-0.5">
+					<div className="flex min-w-0 flex-col gap-1">
 						<div className="flex min-w-0 items-center gap-2">
 							<Sparkles size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
 							<strong className="truncate text-control font-medium text-foreground">{skill.name}</strong>
@@ -406,7 +406,7 @@ function SkillTableRow(props: {
 						</div>
 						<span className="truncate font-mono text-caption text-muted-foreground">{skill.sourceLabel}</span>
 						{skill.warnings.length > 0 && (
-							<div className="flex flex-col gap-0.5">
+							<div className="flex flex-col gap-1">
 								{skill.warnings.map((warning) => (
 									<span key={warning} className="truncate text-caption text-destructive">
 										{warning}

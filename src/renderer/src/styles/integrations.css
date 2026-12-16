@@ -56,7 +56,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: min(156px, 100%);
   width: var(--control-height-sm);
@@ -142,10 +142,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 6px 6px 10px;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-1) var(--space-2);
   border-bottom: 1px solid var(--color-border-subtle);
-  margin-bottom: 6px;
+  margin-bottom: var(--space-1);
 }
 .feishu-link-popover-heading {
   display: flex;
@@ -156,7 +156,7 @@
 .feishu-link-popover-heading-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .feishu-link-popover-heading-text strong {
@@ -180,7 +180,7 @@
   color: var(--color-text-tertiary);
   font-size: var(--font-size-micro);
   cursor: pointer;
-  padding: 2px 8px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
 }
 .feishu-link-popover .feishu-link-popover-action:hover {
@@ -211,13 +211,13 @@
   gap: 4px;
   max-height: 240px;
   overflow-y: auto;
-  padding-right: 2px;
+  padding-right: var(--space-1);
 }
 
 .feishu-link-popover .feishu-link-bot-item {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: var(--space-2);
   height: auto;
   min-width: 0;
   padding: 8px;
@@ -265,7 +265,7 @@
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
   overflow: hidden;
 }
@@ -389,7 +389,7 @@
 .config-im-status-meta {
   font-size: var(--font-size-micro);
   color: var(--color-text-tertiary);
-  margin-top: 2px;
+  margin-top: var(--space-1);
 }
 
 .config-im-status-error {
@@ -551,7 +551,7 @@
 .config-im-hint {
   font-size: var(--font-size-caption);
   color: var(--color-text-tertiary);
-  padding: 8px 14px;
+  padding: var(--space-2) var(--space-3);
   background: color-mix(in srgb, var(--color-accent) 6%, transparent);
   border: 1px solid
     color-mix(in srgb, var(--color-accent) 14%, var(--color-border-subtle));
@@ -756,7 +756,7 @@
 
 .config-im-openid-edit {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: center;
   flex-wrap: wrap;
 }
@@ -777,7 +777,7 @@
 .config-im-bot-details {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: var(--space-3);
 }
 
 .config-im-bot-detail-section {
@@ -803,7 +803,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--color-bg-muted);
 }
@@ -844,7 +844,7 @@
 .config-im-binding-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 .config-im-binding-row {
@@ -882,7 +882,7 @@
 }
 
 .config-im-binding-meta {
-  margin-top: 2px;
+  margin-top: var(--space-1);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-micro);
   color: var(--color-text-tertiary);
@@ -892,7 +892,7 @@
 }
 
 .config-im-inline-empty {
-  padding: 10px;
+  padding: var(--space-2);
   margin: 0;
 }
 

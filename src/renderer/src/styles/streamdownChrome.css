@@ -234,7 +234,7 @@
   pointer-events: auto;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   border: 0;
@@ -361,7 +361,7 @@
 }
 
 [data-streamdown="mermaid-block-actions"] {
-  gap: 2px;
+  gap: var(--space-1);
   padding: 0;
   border: 0;
   background: transparent;
@@ -427,7 +427,7 @@
   min-height: 0;
   align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: var(--space-1);
   margin: 0;
   padding: 0;
   border: 0;

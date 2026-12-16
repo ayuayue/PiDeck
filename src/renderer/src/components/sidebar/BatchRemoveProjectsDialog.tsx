@@ -101,7 +101,7 @@ export function BatchRemoveProjectsDialog(props: { projects: readonly Project[];
 					<>
 						{/* 工具栏与会话管理同层级：左边全选（勾整个清单），右边是选中/进度/结果一句话。
 						    行用 label 包 Checkbox，整块可点、键盘可达。 */}
-						<div className="flex shrink-0 items-center justify-between gap-3 border-y border-border-subtle bg-bg-muted px-5 py-2.5">
+						<div className="flex shrink-0 items-center justify-between gap-3 border-y border-border-subtle bg-bg-muted px-5 py-2">
 							<Label className="flex cursor-pointer items-center gap-2 text-control text-text-secondary select-none">
 								<Checkbox checked={allSelected ? true : someSelected ? "indeterminate" : false} disabled={removing} onCheckedChange={toggleAll} className="m-0 size-[15px] cursor-pointer accent-[var(--color-accent)]" />
 								{t("app.projectsBatchRemoveSelectAll", { count: total })}

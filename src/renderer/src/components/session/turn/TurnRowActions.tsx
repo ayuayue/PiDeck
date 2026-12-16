@@ -68,7 +68,7 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 	const showActions = Boolean(props.replyText) && !props.editing && !props.pendingKind;
 	if (props.pendingKind) {
 		return (
-			<div className="flex min-h-6 items-center gap-1.5 text-xs text-text-secondary" role="status">
+			<div className="flex min-h-6 items-center gap-1 text-xs text-text-secondary" role="status">
 				<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
 				<span>{props.pendingKind === "delete" ? t("web.msgDeleting") : t("web.msgSaving")}</span>
 			</div>
@@ -126,7 +126,7 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 			{props.showDuration && (
 				/* 图标尺寸 14 对齐同行按钮图标（原独占一行时是 12）；与按钮区之间改由竖线分隔，
 				   不再用 pl-2 模拟按钮内缩。 */
-				<div className="flex items-center gap-1.5 text-muted-foreground">
+				<div className="flex items-center gap-1 text-muted-foreground">
 					<Clock size={14} className="shrink-0" aria-hidden="true" />
 					{/* 固定耗时（实时读数在状态条，见 statusFacts）；tabular-nums 与行头时间对齐 */}
 					<span className="text-body leading-none tabular-nums">{formatDuration(props.duration)}</span>

@@ -84,7 +84,7 @@ export function DirectoryBrowser(props: { value: string; onChange: (path: string
 	const errorText = errorCode === null ? null : props.describeError(errorCode);
 
 	return (
-		<div data-testid="directory-picker" data-current-path={current} className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-bg-panel p-2">
+		<div data-testid="directory-picker" data-current-path={current} className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel p-2">
 			<div className="flex min-w-0 items-center gap-1">
 				<Button type="button" variant="ghost" size="icon-xs" className="shrink-0" aria-label={t("sidebar.remoteEnroll.dirParent")} title={t("sidebar.remoteEnroll.dirParent")} disabled={props.disabled || loading || current === "" || current === "/"} onClick={() => void load(remoteParentPath(current))}>
 					<ChevronLeft className="size-3.5" aria-hidden="true" />
@@ -92,8 +92,8 @@ export function DirectoryBrowser(props: { value: string; onChange: (path: string
 				<nav aria-label={t("sidebar.remoteEnroll.dirCurrentPath")} className="min-w-0 flex-1 overflow-x-auto whitespace-nowrap text-label">
 					{segments.map((segment, index) => (
 						<span key={segment.path} className="inline-flex items-center">
-							{index > 0 ? <span className="px-0.5 text-muted-foreground">/</span> : null}
-							<button type="button" className="rounded px-0.5 hover:bg-bg-hover disabled:opacity-60" disabled={props.disabled || loading} onClick={() => void load(segment.path)}>
+							{index > 0 ? <span className="px-1 text-muted-foreground">/</span> : null}
+							<button type="button" className="rounded px-1 hover:bg-bg-hover disabled:opacity-60" disabled={props.disabled || loading} onClick={() => void load(segment.path)}>
 								{segment.label}
 							</button>
 						</span>
@@ -119,14 +119,14 @@ export function DirectoryBrowser(props: { value: string; onChange: (path: string
 			) : (
 				<>
 					{/* scroll-ok: bounded 目录选择候选，单层条目且由 max-h 收束 */}
-					<ul className="flex max-h-52 flex-col gap-0.5 overflow-y-auto">
+					<ul className="flex max-h-52 flex-col gap-1 overflow-y-auto">
 						{visible.map((entry) => (
 							<li key={entry.name}>
 								<button
 									type="button"
 									data-testid="directory-entry"
 									data-symlink={entry.isSymlink ? "true" : undefined}
-									className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-body hover:bg-bg-hover disabled:opacity-60"
+									className="flex w-full min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left text-body hover:bg-bg-hover disabled:opacity-60"
 									disabled={props.disabled}
 									onClick={() => void load(joinRemotePath(current, entry.name))}
 								>

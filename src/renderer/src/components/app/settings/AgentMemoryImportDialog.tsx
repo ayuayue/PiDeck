@@ -150,21 +150,21 @@ export function AgentMemoryImportDialog(props: { filePath: string; preview: Agen
 								const first = row.first;
 								return (
 									<div className={`flex items-center gap-2 bg-muted/40 px-3 py-2 text-xs text-muted-foreground${index === 0 ? "" : " border-t border-border/60"}`}>
-										<span className="rounded-sm bg-muted px-1.5 py-0.5 text-foreground">{first ? memoryScopeLabel(first.scope as "global" | "project", first.projectId, first.projectId) : ""}</span>
+										<span className="rounded-sm bg-muted px-1 py-1 text-foreground">{first ? memoryScopeLabel(first.scope as "global" | "project", first.projectId, first.projectId) : ""}</span>
 										<span>{first ? memoryTargetLabel(first.target) : ""}</span>
 									</div>
 								);
 							}
 							const entry = row.entry;
 							return (
-								<div className="px-3 py-1.5">
+								<div className="px-3 py-1">
 									<label className={selectable(entry) ? "flex cursor-pointer items-start gap-2 text-sm" : "flex items-start gap-2 text-sm opacity-60"}>
 										<Checkbox className="mt-1" checked={selected.has(entry.id)} disabled={!selectable(entry)} onCheckedChange={() => toggle(entry.id)} aria-label={entry.content.slice(0, 40)} />
 										<span className="min-w-0 flex-1">
 											<span className="whitespace-pre-wrap break-words text-foreground">{entry.content}</span>
-											{entry.status === "conflict" && entry.localContent ? <span className="mt-0.5 block whitespace-pre-wrap break-words text-xs text-muted-foreground">{t("settings.agentMemoryImportLocalVersion", { content: entry.localContent })}</span> : null}
+											{entry.status === "conflict" && entry.localContent ? <span className="mt-1 block whitespace-pre-wrap break-words text-xs text-muted-foreground">{t("settings.agentMemoryImportLocalVersion", { content: entry.localContent })}</span> : null}
 										</span>
-										<span className={`shrink-0 rounded-sm px-1.5 py-0.5 text-micro ${statusClassName(entry.status)}`}>{statusLabel(entry)}</span>
+										<span className={`shrink-0 rounded-sm px-1 py-1 text-micro ${statusClassName(entry.status)}`}>{statusLabel(entry)}</span>
 									</label>
 								</div>
 							);
@@ -173,7 +173,7 @@ export function AgentMemoryImportDialog(props: { filePath: string; preview: Agen
 				</div>
 				{purgeAffected > 0 ? (
 					<label className="flex cursor-pointer items-start gap-2 text-xs text-muted-foreground">
-						<Checkbox className="mt-0.5" checked={applyTombstones} onCheckedChange={(value) => setApplyTombstones(value === true)} aria-label={t("settings.agentMemoryImportTombstones")} />
+						<Checkbox className="mt-1" checked={applyTombstones} onCheckedChange={(value) => setApplyTombstones(value === true)} aria-label={t("settings.agentMemoryImportTombstones")} />
 						<span>{t("settings.agentMemoryImportTombstones", { count: String(purgeAffected) })}</span>
 					</label>
 				) : null}

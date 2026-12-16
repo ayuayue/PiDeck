@@ -49,7 +49,7 @@ export function ComposerModeChip(props: {
 			data-composer-mode={props.mode}
 			className={cn(
 				// 圆角与底栏其它按钮（后端/+ 菜单/旧模式触发器）一致用 rounded-md：胶囊形与整排方角按钮不同族。
-				"composer-mode-chip inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-current/25 bg-current/10 px-1.5 text-control font-semibold",
+				"composer-mode-chip inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-current/25 bg-current/10 px-1 text-control font-semibold",
 				"transition-colors duration-fast hover:bg-current/15 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] disabled:cursor-not-allowed disabled:opacity-50",
 				TONE_CLASS[props.mode],
 			)}

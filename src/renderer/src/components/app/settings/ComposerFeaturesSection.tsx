@@ -37,7 +37,7 @@ export const ComposerFeaturesSection = memo(function ComposerFeaturesSection(pro
 		<SettingsSection
 			id="settings-section-appearance-composer-features"
 			title={
-				<span className="inline-flex items-center gap-1.5">
+				<span className="inline-flex items-center gap-1">
 					{t("settings.composer.title")}
 					<DirtyMarker dirty={isDirty("hiddenComposerFeatures")} label={t("settings.composer.title")} />
 				</span>

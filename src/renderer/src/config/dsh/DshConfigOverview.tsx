@@ -197,12 +197,12 @@ export function DshConfigOverview(props: { status: DshStatus | null; hasDocument
 				</h3>
 				<div className="flex items-center gap-2">
 					{status?.started ? (
-						<span className="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-micro font-medium text-success  ">{t("config.dsh.started")}</span>
+						<span className="rounded-full border border-success/30 bg-success/10 px-2 py-1 text-micro font-medium text-success  ">{t("config.dsh.started")}</span>
 					) : status?.manuallyStopped ? (
 						// 手动停止是用户的主动选择，用中性徽标而非错误红：区别于 boot 失败。
-						<span className="rounded-full border border-border-subtle bg-bg-panel px-2 py-0.5 text-micro text-muted-foreground">{t("config.dsh.manuallyStopped")}</span>
+						<span className="rounded-full border border-border-subtle bg-bg-panel px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.manuallyStopped")}</span>
 					) : (
-						<span className="rounded-full border border-border-subtle px-2 py-0.5 text-micro text-muted-foreground">{t("config.dsh.notStarted")}</span>
+						<span className="rounded-full border border-border-subtle px-2 py-1 text-micro text-muted-foreground">{t("config.dsh.notStarted")}</span>
 					)}
 					{/* 停止/启动互斥：运行中→停止；已手动停止→启动（唯一恢复入口）。重启仅在运行中可用。 */}
 					{status?.started ? (
@@ -226,8 +226,8 @@ export function DshConfigOverview(props: { status: DshStatus | null; hasDocument
 			</section>
 			{/* 跨工具兼容只留开关：开=启动只读扫盘入侧栏；关=不收录。不提供手动导入。 */}
 			<section className="grid gap-2">
-				<div className="flex items-center justify-between gap-4 rounded-md border border-border-subtle bg-bg-panel px-3.5 py-2.5">
-					<div className="grid gap-0.5">
+				<div className="flex items-center justify-between gap-4 rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
+					<div className="grid gap-1">
 						<span className="text-caption font-semibold text-foreground">{t("config.dsh.autoImportForeign")}</span>
 						<p className="text-micro text-muted-foreground">{t("config.dsh.autoImportForeignHint")}</p>
 					</div>
@@ -258,9 +258,9 @@ export function DshConfigOverview(props: { status: DshStatus | null; hasDocument
 				{archived.length === 0 ? (
 					<p className="text-micro text-muted-foreground">{t("config.dsh.archivedEmpty")}</p>
 				) : (
-					<div className="grid gap-1.5">
+					<div className="grid gap-1">
 						{archived.map((item) => (
-							<div key={item.dshSessionId} className="flex items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2 py-1.5">
+							<div key={item.dshSessionId} className="flex items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2 py-1">
 								<span className="min-w-0 flex-1 truncate text-control text-foreground" title={item.cwd || item.dshSessionId}>
 									{/* 标题（manifest/日志折叠）> cwd 末段 > host id：与会话管理弹窗归档视图同一策略 */}
 									<span className="font-medium">{managerArchivedDshLabel({ kind: "dsh", item })}</span>

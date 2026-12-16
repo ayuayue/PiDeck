@@ -56,9 +56,9 @@ function Notice({ tone, children }: { tone: "warning" | "info"; children: ReactN
 	const className = tone === "warning" ? "border-warning/40 bg-warning/10 text-warning" : "border-border-subtle bg-bg-panel text-muted-foreground";
 	const Icon = tone === "warning" ? AlertTriangle : Info;
 	return (
-		<div role="status" className={`flex items-start gap-2 rounded-md border px-3.5 py-2.5 ${className}`}>
-			<Icon className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-			<div className="grid gap-0.5">{children}</div>
+		<div role="status" className={`flex items-start gap-2 rounded-md border px-3 py-2 ${className}`}>
+			<Icon className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
+			<div className="grid gap-1">{children}</div>
 		</div>
 	);
 }

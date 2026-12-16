@@ -325,7 +325,7 @@ export function ExtensionsTab(props: {
 						{/* 表格工具栏：单行「搜索 + 计数 ←→ 操作」。搜索框限宽到 max-w-xs——
 				    列表只有三列，铺满整行的输入框会把它读成页面级搜索而不是表格过滤；
 				    计数紧跟搜索框，眼睛不用横跨整屏去找结果数。 */}
-						<div className="mb-3 flex flex-col gap-1.5">
+						<div className="mb-3 flex flex-col gap-1">
 							<div className="flex flex-wrap items-center gap-2">
 								{/* 搜索框：写法对齐 DshPluginSection / ProxyTab 的「左图标 + Input」组合 */}
 								<div className="relative min-w-0 max-w-xs flex-1 basis-52">
@@ -336,7 +336,7 @@ export function ExtensionsTab(props: {
 								<span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{extensionQuery.trim().length > 0 ? t("config.extensionListResultCount", { matched: filteredExtensions.length, count: visibleExtensions.length }) : t("config.count.extensions", { count: visibleExtensions.length })}</span>
 								{/* 窄窗口下按钮换行而不是被裁掉：shrink-0 保证按钮不被压缩，ms-auto + justify-end
 								    让操作区贴右；换行后整组仍落在新一行右侧，不会散成左右两半 */}
-								<div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+								<div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-1">
 									{props.scope === "global" ? (
 										<>
 											{/* 工具栏统一 size=sm，与设置页/会话顶栏控件高度对齐 */}
@@ -380,7 +380,7 @@ export function ExtensionsTab(props: {
 									<TableBody>
 										{props.scope === "project" && filteredProjectExtensions.length > 0 ? (
 											<TableRow>
-												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 													{t("config.resourceGroup.project")}
 												</TableCell>
 											</TableRow>
@@ -389,7 +389,7 @@ export function ExtensionsTab(props: {
 										{renderDiscoveredRows(true)}
 										{props.scope === "project" && filteredGlobalExtensions.length > 0 ? (
 											<TableRow>
-												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 													{t("config.resourceGroup.global")}
 												</TableCell>
 											</TableRow>

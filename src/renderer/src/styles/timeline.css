@@ -15,7 +15,7 @@
  * 压缩/提问等事件仍可走 TimelineMarker 轨道。下面节点样式只服务仍显示轨道的种类。
  */
 .timeline-marker-row {
-  gap: 10px;
+  gap: var(--space-2);
 }
 .timeline-marker-line {
   background: var(--color-border-subtle);
@@ -153,7 +153,7 @@
   gap: var(--space-2);
   min-height: 32px;
   max-width: min(100%, 420px);
-  padding: 3px 7px 3px 5px;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-chat-card-bg);
@@ -190,7 +190,7 @@
 .execution-summary-leading {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   flex-shrink: 0;
 }
 .execution-summary-icon {
@@ -232,7 +232,7 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-1);
   /* 裸数字/图标（2026-10 去灰底）：胶囊条里 icon 盒+统计 chip 曾有 5% 墨水底，
      一条 bar 上连着三个灰盒很碎；中性统计退为裸字，警告/危险档保留语义色底。 */
   color: var(--color-text-tertiary);
@@ -329,7 +329,7 @@
 .execution-summary-collapse {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   padding: 0;
   border: 0;
   background: transparent;
@@ -493,8 +493,8 @@
 .tool-activity-pulse {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding-right: 2px;
+  gap: var(--space-1);
+  padding-right: var(--space-1);
 }
 .tool-activity-pulse i {
   display: block;
@@ -676,7 +676,7 @@
   flex: 0 0 auto;
   white-space: nowrap;
   margin-left: 4px;
-  padding-left: 10px;
+  padding-left: var(--space-2);
   border-left: 1px solid var(--color-border-subtle);
 }
 
@@ -713,7 +713,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border-subtle));
   border-radius: 6px;
   color: var(--color-warning);
@@ -725,7 +725,7 @@
   flex: 1;
   min-width: 0;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-1);
   overflow: hidden;
 }
 .session-delivery-notice-copy span {
@@ -818,7 +818,7 @@
 /* 工具卡片上的来源徽标：MCP 代理/直连会显示 MCP·server，内置工具不显示 */
 .tool-card-kind {
   flex: 0 0 auto;
-  padding: 1px 6px;
+  padding: 1px var(--space-1);
   border: 1px solid
     color-mix(in srgb, var(--color-tool) 22%, var(--color-border-subtle));
   border-radius: var(--radius-xs);
@@ -867,7 +867,7 @@
 .ask-question-card-tool-inner .ask-question-card-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   margin-bottom: 8px;
   font-size: var(--font-size-sm);
   font-weight: 600;
@@ -883,14 +883,14 @@
 .ask-question-card-result-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-1);
 }
 .ask-question-card-result-row {
   display: flex;
   min-width: 0;
   align-items: flex-start;
   gap: 8px;
-  padding: 5px 7px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-chat-control-bg);
@@ -912,7 +912,7 @@
   min-width: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
 }
 .ask-question-card-result-question,
 .ask-question-card-result-answer {
@@ -957,7 +957,7 @@
   align-items: flex-start;
   justify-content: flex-start;
   min-height: 30px;
-  padding: 6px 14px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-chat-control-bg);
@@ -1116,7 +1116,7 @@
 }
 .ask-inline-bar .ask-inline-bar-option {
   min-height: 26px;
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-chat-detail);
   line-height: var(--line-height-chat-detail);
 }
@@ -1133,7 +1133,7 @@
 .ask-inline-bar .ask-inline-bar-submit-btn {
   min-height: 32px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   font-size: var(--font-size-chat-detail);
 }
 
@@ -1414,7 +1414,7 @@
   color: var(--color-text-primary);
   /* 品牌色光标（dsh-web 同款）：默认主题下近黑，彩色 accent 主题下随主题色 */
   caret-color: var(--color-accent);
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
   white-space: pre-wrap;
@@ -1438,7 +1438,7 @@
   outline: none;
   background: transparent;
   color: var(--color-text-primary);
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-input);
   line-height: var(--line-height-input);
   font-family: var(--font-family-base);
@@ -1788,7 +1788,7 @@
   min-width: 0;
   max-width: min(100%, 56ch);
   min-height: 28px;
-  padding: 4px 2px 4px 8px;
+  padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3);
   border: 0;
   background: transparent;
   color: var(--color-text-secondary);
@@ -2159,7 +2159,7 @@
 .sessions-empty {
   display: grid;
   gap: var(--space-2);
-  padding: 22px 14px;
+  padding: var(--space-5) var(--space-3);
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-bg-muted);
@@ -2179,7 +2179,7 @@
   display: block;
   text-align: left;
   border-radius: var(--radius-lg);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2);
   background: var(--color-bg-panel);
   color: var(--color-text-primary);
   overflow: hidden;
@@ -2188,13 +2188,13 @@
   background: var(--color-bg-active);
 }
 .session-card-group {
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2);
 }
 .session-card-group .session-card {
   margin-bottom: 0;
 }
 .session-card-children-header {
-  padding: 4px 10px 4px 28px;
+  padding: var(--space-1) var(--space-2) var(--space-1) 28px;
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border-subtle);
   border-top: none;
@@ -2202,8 +2202,8 @@
 .session-card-expand-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
   color: var(--color-text-tertiary);
@@ -2226,7 +2226,7 @@
   border-radius: 0;
 }
 .session-card.session-card-child .session-card-display {
-  padding: 5px 10px 5px 28px;
+  padding: var(--space-1) var(--space-2) var(--space-1) 28px;
 }
 .session-card.session-card-child .session-card-title strong {
   font-size: var(--font-size-caption);
@@ -2237,7 +2237,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
-  padding: 7px 10px;
+  padding: var(--space-2) var(--space-3);
 }
 .session-card-inner {
   display: grid;
@@ -2280,7 +2280,7 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-micro);
   line-height: 1;
-  padding: 0 7px;
+  padding: 0 var(--space-2);
   cursor: pointer;
 }
 .session-rename-button:hover:not(:disabled) {
@@ -2337,10 +2337,10 @@
 .skill-rename-inline {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: center;
   flex: 1;
-  padding: 2px 0;
+  padding: var(--space-1) 0;
 }
 .skill-rename-inline input {
   width: 100%;
@@ -2364,7 +2364,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
-  padding: 10px;
+  padding: var(--space-2);
 }
 .session-rename-row input {
   width: 100%;

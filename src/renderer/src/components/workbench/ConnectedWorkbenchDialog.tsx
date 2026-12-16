@@ -72,7 +72,7 @@ function HistoryPanel(props: { state: HistoryState; hasSession: boolean; onLoadO
 	if (!props.hasSession) return <p className="py-2 text-label text-muted-foreground">{t("connectedWorkbench.history.noSession")}</p>;
 	if (state.status === "idle" || state.status === "loading") {
 		return (
-			<p className="flex items-center gap-1.5 py-2 text-label text-muted-foreground">
+			<p className="flex items-center gap-1 py-2 text-label text-muted-foreground">
 				<LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 				{t("connectedWorkbench.history.loading")}
 			</p>
@@ -419,7 +419,7 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 				<div className="flex min-h-0 flex-col gap-3 overflow-hidden">
 					<div className="flex flex-wrap items-center gap-2">
 						<span className="text-label text-muted-foreground">{t("connectedWorkbench.mode.label")}</span>
-						<div role="group" aria-label={t("connectedWorkbench.mode.label")} className="inline-flex rounded-lg border border-border-subtle bg-bg-panel p-0.5">
+						<div role="group" aria-label={t("connectedWorkbench.mode.label")} className="inline-flex rounded-lg border border-border-subtle bg-bg-panel p-1">
 							<Button type="button" size="sm" variant={mode === "local" ? "secondary" : "ghost"} aria-pressed={mode === "local"} data-testid="connected-workbench-mode-local" onClick={() => chooseMode("local")}>
 								{t("connectedWorkbench.mode.local")}
 							</Button>
@@ -434,15 +434,15 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 
 					{mode === "local" ? (
 						<div className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,1.6fr)] gap-3 overflow-hidden">
-							<section className="flex min-h-0 flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+							<section className="flex min-h-0 flex-col gap-1 rounded-lg border border-border-subtle p-2">
 								<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.projects.title")}</h3>
 								<ProjectList state={projectsState} selectedProjectId={selectedProjectId} onSelect={chooseLocalProject} emptyKey="connectedWorkbench.projects.emptyLocal" />
 							</section>
-							<section className="flex min-h-0 flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+							<section className="flex min-h-0 flex-col gap-1 rounded-lg border border-border-subtle p-2">
 								<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.sessions.title")}</h3>
 								<SessionList state={sessionsState} selectedSessionId={selectedSessionId} onSelect={chooseSession} hasProject={selectedProjectId !== null} />
 							</section>
-							<section className="flex min-h-0 flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+							<section className="flex min-h-0 flex-col gap-1 rounded-lg border border-border-subtle p-2">
 								<div className="flex flex-wrap items-center justify-between gap-2">
 									<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.history.title")}</h3>
 									<span className="text-label text-muted-foreground">{t("connectedWorkbench.history.readOnlyBadge")}</span>
@@ -452,10 +452,10 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 						</div>
 					) : (
 						<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-							<section className="flex flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+							<section className="flex flex-col gap-1 rounded-lg border border-border-subtle p-2">
 								<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.host.label")}</h3>
 								{hostsState.status === "idle" || hostsState.status === "loading" ? (
-									<p className="flex items-center gap-1.5 text-label text-muted-foreground">
+									<p className="flex items-center gap-1 text-label text-muted-foreground">
 										<LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 										{t("connectedWorkbench.host.loading")}
 									</p>
@@ -493,7 +493,7 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 											<SelectContent>
 												{hostsState.hosts.map((host) => (
 													<SelectItem key={host.id} value={host.id}>
-														<span className="flex min-w-0 items-center gap-1.5">
+														<span className="flex min-w-0 items-center gap-1">
 															<Monitor className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 															<span className="min-w-0 truncate">{host.label}</span>
 															<span className="min-w-0 truncate text-label text-muted-foreground">{host.sshHost}</span>
@@ -503,7 +503,7 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 											</SelectContent>
 										</Select>
 										{connection.status === "connecting" ? (
-											<span className="flex items-center gap-1.5 text-label text-muted-foreground">
+											<span className="flex items-center gap-1 text-label text-muted-foreground">
 												<LoaderCircle className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 												{t("connectedWorkbench.host.connecting")}
 											</span>
@@ -524,7 +524,7 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 
 							{selectedHostId !== null && connection.status === "ready" ? (
 								<>
-									<section className="flex flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+									<section className="flex flex-col gap-1 rounded-lg border border-border-subtle p-2">
 										<div className="flex flex-wrap items-center justify-between gap-2">
 											<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.directory.label")}</h3>
 											<span className="text-label text-muted-foreground">
@@ -536,15 +536,15 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 									</section>
 
 									<div className="grid min-h-0 flex-1 grid-cols-[minmax(0,0.8fr)_minmax(0,0.9fr)_minmax(0,1.6fr)] gap-3 overflow-hidden">
-										<section className="flex min-h-0 flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+										<section className="flex min-h-0 flex-col gap-1 rounded-lg border border-border-subtle p-2">
 											<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.projects.title")}</h3>
 											<ProjectList state={projectsState} selectedProjectId={selectedProjectId} onSelect={chooseRemoteProject} emptyKey="connectedWorkbench.projects.emptyRemote" />
 										</section>
-										<section className="flex min-h-0 flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+										<section className="flex min-h-0 flex-col gap-1 rounded-lg border border-border-subtle p-2">
 											<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.sessions.title")}</h3>
 											<SessionList state={sessionsState} selectedSessionId={selectedSessionId} onSelect={chooseSession} hasProject={selectedProjectId !== null} />
 										</section>
-										<section className="flex min-h-0 flex-col gap-1.5 rounded-lg border border-border-subtle p-2">
+										<section className="flex min-h-0 flex-col gap-1 rounded-lg border border-border-subtle p-2">
 											<div className="flex flex-wrap items-center justify-between gap-2">
 												<h3 className="text-label font-medium text-foreground">{t("connectedWorkbench.history.title")}</h3>
 												<span className="text-label text-muted-foreground">{t("connectedWorkbench.history.readOnlyBadge")}</span>

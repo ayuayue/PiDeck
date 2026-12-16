@@ -242,7 +242,7 @@ export function ToolResult({ tool = null, title, children, status = "running", k
 			<AgentDisclosure id={contentId} role="region" aria-labelledby={showHeader ? triggerId : undefined} open={showHeader ? currentOpen : true}>
 				{/* Embedded ToolCard already aligns beneath its own icon; applying the
             standalone beUI header gutter here would produce a double indent. */}
-				<div className={cn("pt-1.5", showHeader && "pl-6")}>
+				<div className={cn("pt-1", showHeader && "pl-6")}>
 					<div className={cn("min-w-0", showHeader && "overflow-hidden rounded-xl bg-muted/80")}>
 						{/* scroll-ok: nested —— 行模型由 children（ToolCard 渲染的内容）持有，本层只是限高视口。 */}
 						<div ref={viewportRef} role="log" aria-live="polite" className={maxHeight === null ? "" : "scrollbar-hide overflow-y-auto"} style={maxHeightStyle}>
@@ -250,7 +250,7 @@ export function ToolResult({ tool = null, title, children, status = "running", k
 						</div>
 
 						{canCopy || onRetry ? (
-							<div className={cn("flex items-center gap-0.5", showHeader ? "px-2 pb-1.5" : "pt-1")}>
+							<div className={cn("flex items-center gap-1", showHeader ? "px-2 pb-1" : "pt-1")}>
 								{canCopy ? (
 									<ToolResultAction label={copied ? t("app.toolResultCopied") : t("app.toolResultCopy")} onClick={handleCopy} className={copyClassName}>
 										{copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}

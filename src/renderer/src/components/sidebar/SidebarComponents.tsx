@@ -88,7 +88,7 @@ import { AcpImportMenuEntry } from "./AcpImportMenuEntry";
  */
 function WorkspaceTag(props: { label: string }) {
 	return (
-		<span className="inline-flex shrink-0 items-center gap-0.5 rounded-xs border border-border-subtle bg-bg-muted px-1 py-px text-micro text-muted-foreground" title={t("sessionManager.workspaceTag", { name: props.label })}>
+		<span className="inline-flex shrink-0 items-center gap-1 rounded-xs border border-border-subtle bg-bg-muted px-1 py-px text-micro text-muted-foreground" title={t("sessionManager.workspaceTag", { name: props.label })}>
 			<GitBranch size={10} strokeWidth={2} aria-hidden="true" />
 			<span className="max-w-24 truncate">{props.label}</span>
 		</span>
@@ -279,8 +279,8 @@ export function SessionManagerModal(props: {
 					</div>
 				</DialogHeader>
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden border-none bg-transparent shadow-none">
-					<div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-bg-muted px-5 py-2.5">
-						<div className="flex items-center gap-3.5">
+					<div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-bg-muted px-5 py-2">
+						<div className="flex items-center gap-3">
 							{!showArchived && (
 								<>
 									<Label className="flex cursor-pointer items-center gap-2 text-control text-text-secondary select-none">
@@ -432,7 +432,7 @@ export function SessionManagerModal(props: {
 													</TableCell>
 													<TableCell className="w-40 text-right">
 														<div className="flex flex-col items-end gap-1">
-															<div className="flex items-center justify-end gap-0.5">
+															<div className="flex items-center justify-end gap-1">
 																<Button
 																	variant="ghost"
 																	size="sm"
@@ -552,7 +552,7 @@ export function SessionManagerModal(props: {
 													</div>
 												</TableCell>
 												<TableCell className="w-40 text-right">
-													<div className="flex items-center justify-end gap-0.5">
+													<div className="flex items-center justify-end gap-1">
 														<Button variant="ghost" size="sm" className="h-auto gap-1 rounded-xs px-2 text-caption text-text-tertiary transition-colors duration-fast hover:bg-bg-hover hover:text-[var(--color-accent)]" onClick={() => props.onRename(session)} title={t("common.rename")}>
 															{t("common.rename")}
 														</Button>

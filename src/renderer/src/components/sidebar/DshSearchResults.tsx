@@ -22,13 +22,13 @@ export function DshSearchResults(props: { query: string; onOpen: (projectId: str
 	if (matched.length === 0) return null;
 
 	return (
-		<div className="dsh-search-results flex shrink-0 flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 p-1.5">
-			<div className="flex items-center gap-1.5 px-1 text-micro text-text-tertiary">
+		<div className="dsh-search-results flex shrink-0 flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 p-1">
+			<div className="flex items-center gap-1 px-1 text-micro text-text-tertiary">
 				<Search size={10} aria-hidden="true" />
 				<span>{t("sidebar.dshSearchResults")}</span>
 			</div>
 			{matched.map(({ record, snippet }) => (
-				<button key={record.id} type="button" className="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/50" onClick={() => props.onOpen(record.projectId, record.id)}>
+				<button key={record.id} type="button" className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent/50" onClick={() => props.onOpen(record.projectId, record.id)}>
 					<TitleScrollText text={record.title} className="w-full flex-none text-control font-medium text-foreground" />
 					<span className="truncate text-caption text-text-secondary">{snippet}</span>
 				</button>

@@ -35,14 +35,14 @@ export function ConnectionGlyph(props: { tone: RemoteHostConnectionTone; classNa
 function ConnectionStatus(props: { tone: RemoteHostConnectionTone; errorCode?: string; hostLabel: string; onRetry: () => void }) {
 	if (props.tone === "connecting") {
 		return (
-			<span role="status" aria-live="polite" className="flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground" data-testid="config-target-remote-hint" data-tone="connecting">
+			<span role="status" aria-live="polite" className="flex min-w-0 items-center gap-1 text-micro text-muted-foreground" data-testid="config-target-remote-hint" data-tone="connecting">
 				<ConnectionGlyph tone="connecting" />
 				<span className="truncate animate-pulse">{t("config.target.connecting", { host: props.hostLabel })}</span>
 			</span>
 		);
 	}
 	return (
-		<span role="status" aria-live="polite" className="flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground" data-testid="config-target-remote-hint" data-tone={props.tone} title={t("config.target.remoteHint")}>
+		<span role="status" aria-live="polite" className="flex min-w-0 items-center gap-1 text-micro text-muted-foreground" data-testid="config-target-remote-hint" data-tone={props.tone} title={t("config.target.remoteHint")}>
 			<ConnectionGlyph tone={props.tone} />
 			{props.tone === "error" ? (
 				<span className="truncate text-danger">{t("settings.connections.connectFailed", { code: props.errorCode ?? "REMOTE_CONNECTION_FAILED" })}</span>
@@ -52,7 +52,7 @@ function ConnectionStatus(props: { tone: RemoteHostConnectionTone; errorCode?: s
 				<span className="truncate">{t("sidebar.remoteProject.connection.offline")}</span>
 			)}
 			{props.tone === "online" ? null : (
-				<Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 gap-1 px-1.5 text-micro" data-testid="config-target-reconnect" onClick={props.onRetry}>
+				<Button type="button" variant="ghost" size="sm" className="h-6 shrink-0 gap-1 px-1 text-micro" data-testid="config-target-reconnect" onClick={props.onRetry}>
 					<RefreshCw className="size-3" aria-hidden="true" />
 					{t("config.target.retryConnect")}
 				</Button>
@@ -127,12 +127,12 @@ export function ConfigBackendSwitch(props: { pane: "pi" | "dsh"; showDsh: boolea
 					tabIndex={piActive ? 0 : -1}
 					data-testid="config-backend-pi"
 					onClick={() => props.onSelectPane("pi")}
-					className={cn("flex h-8 min-w-0 items-center gap-1.5 px-2.5 text-control font-medium transition-colors", props.embedded ? cn("border-b-2", piActive ? "border-primary" : "border-transparent") : "rounded-l-md", piActive ? "text-foreground" : "text-text-secondary hover:text-foreground")}
+					className={cn("flex h-8 min-w-0 items-center gap-1 px-2 text-control font-medium transition-colors", props.embedded ? cn("border-b-2", piActive ? "border-primary" : "border-transparent") : "rounded-l-md", piActive ? "text-foreground" : "text-text-secondary hover:text-foreground")}
 				>
 					<PiLogo className="size-3.5 shrink-0" />
 					<span className="truncate">{t("config.backend.pi")}</span>
 					{/* 环境标签：整页作用域必须在分页上可见，否则用户不知道正在编辑哪台机器 */}
-					<span className={cn("shrink-0 rounded-sm px-1 py-0.5 text-micro font-normal", target.kind === "local" ? "text-muted-foreground" : "bg-bg-input text-foreground/80")} data-testid="config-backend-pi-environment" data-kind={target.kind}>
+					<span className={cn("shrink-0 rounded-sm px-1 py-1 text-micro font-normal", target.kind === "local" ? "text-muted-foreground" : "bg-bg-input text-foreground/80")} data-testid="config-backend-pi-environment" data-kind={target.kind}>
 						{label}
 					</span>
 					{props.piDirty ? <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true" /> : null}
@@ -214,7 +214,7 @@ export function ConfigBackendSwitch(props: { pane: "pi" | "dsh"; showDsh: boolea
 					data-testid="config-backend-dsh"
 					onClick={() => props.onSelectPane("dsh")}
 					className={cn(
-						"flex h-8 shrink-0 items-center gap-1.5 px-2.5 text-control font-medium transition-colors",
+						"flex h-8 shrink-0 items-center gap-1 px-2 text-control font-medium transition-colors",
 						props.pane === "dsh" ? "text-foreground" : "text-text-secondary hover:text-foreground",
 						// 嵌入时与 Pi 分页同一种下划线：无圆角（圆角会把 2px 下划线的两端往上拉，看起来比对面短一截）。
 						props.embedded ? cn("border-b-2", props.pane === "dsh" ? "border-primary" : "border-transparent") : cn("rounded-md", props.pane === "dsh" ? "border border-border-subtle bg-bg-panel shadow-sm" : "border border-transparent"),
@@ -275,8 +275,8 @@ export function ConfigEnvironmentStatus(props: { target: PiConfigTarget; hosts: 
 	const sshError = target.kind === "ssh" ? snapshot.errors[target.hostId] : undefined;
 
 	return (
-		<div className="config-env-status flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 bg-bg-panel px-4 py-1.5" data-testid="config-environment-status" data-kind={target.kind} data-target={configTargetKey(target)} data-tone={target.kind === "ssh" ? sshTone : undefined}>
-			<span className="flex min-w-0 items-center gap-1.5">
+		<div className="config-env-status flex min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border/60 bg-bg-panel px-4 py-1" data-testid="config-environment-status" data-kind={target.kind} data-target={configTargetKey(target)} data-tone={target.kind === "ssh" ? sshTone : undefined}>
+			<span className="flex min-w-0 items-center gap-1">
 				<span className="shrink-0 text-micro text-muted-foreground">{t("config.env.current")}</span>
 				<span className="flex min-w-0 items-center gap-1 text-control font-medium">
 					<EnvironmentIcon target={target} tone={sshTone} />

@@ -703,9 +703,9 @@ function SettingsModalContent(props: SettingsModalProps) {
 	const settingsSidebarTabs = tabs.map((tab) => (
 		<Fragment key={tab.id}>
 			{/* 竖排用标题标注分组；≤820px 横排时只保留窄分隔线，避免标题占用一整屏。 */}
-			{tab.dividerBefore ? <div aria-hidden="true" className="my-1.5 h-px w-auto shrink-0 bg-border-subtle max-[820px]:mx-1 max-[820px]:my-0 max-[820px]:h-auto max-[820px]:w-px" /> : null}
+			{tab.dividerBefore ? <div aria-hidden="true" className="my-1 h-px w-auto shrink-0 bg-border-subtle max-[820px]:mx-1 max-[820px]:my-0 max-[820px]:h-auto max-[820px]:w-px" /> : null}
 			{tab.groupLabel ? <span className="px-2 pt-1 text-micro font-semibold text-muted-foreground max-[820px]:hidden">{tab.groupLabel}</span> : null}
-			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
+			<TabsTrigger value={tab.id} className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 				<span className="settings-tab-icon">{tab.icon}</span>
 				<strong>{tab.label}</strong>
 				{/* 右侧状态点：更新亮点（仅 dev tab，app/pi/模型目录任一有更新）+ 未保存黄点。
@@ -805,13 +805,13 @@ function SettingsModalContent(props: SettingsModalProps) {
 				{/* 顶层分区 tab：直接用 shadcn Tabs 默认观感（bg-muted p-1 圆角条），与全局组件统一；
 				    不再套自定义 tab 条样式，只做外边距/自定宽定位。 */}
 				<TabsList className="mx-3 mt-2 w-auto justify-start gap-1 self-start" aria-label={t("settings.title")}>
-					<TabsTrigger value="settings" className="h-8 gap-1.5 px-3 text-control">
+					<TabsTrigger value="settings" className="h-8 gap-1 px-3 text-control">
 						<MonitorCog className="size-4" aria-hidden="true" />
 						{t("settings.panes.system")}
 						{/* 系统设置分区黄点：全局设置/视觉桥/生图草稿任一有未保存 */}
 						{hasAnyDirtyChanges ? <span className="size-1.5 rounded-full bg-warning" aria-hidden="true" /> : null}
 					</TabsTrigger>
-					<TabsTrigger value="config" className="h-8 gap-1.5 px-3 text-control">
+					<TabsTrigger value="config" className="h-8 gap-1 px-3 text-control">
 						<SlidersHorizontal className="size-4" aria-hidden="true" />
 						{t("settings.panes.config")}
 						{/* 配置管理分区黄点：由 ConfigPane 内部脏集合上报 */}
@@ -1118,7 +1118,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 							<AlertDialogTitle>{t("settings.unsavedTitle")}</AlertDialogTitle>
 							<AlertDialogDescription asChild>
 								{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-								<div className="grid max-h-56 gap-1.5 overflow-auto text-left">
+								<div className="grid max-h-56 gap-1 overflow-auto text-left">
 									{unsavedSummary && unsavedSummary.totalCount === 1 && !configPaneState.hasDirty ? (
 										/* 单项且仅设置区：沿用带「是否在关闭前保存？」的单行提示，不需要列表 */
 										<p>{unsavedCloseMessage}</p>
@@ -1126,7 +1126,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 										<>
 											{/* 多项或跨分区：先给总数，再逐条列出两区变更项（footer 按钮承担保存/放弃语义） */}
 											<p>{t("settings.unsavedListIntro", { count: mergedUnsavedCount })}</p>
-											<ul className="grid gap-0.5 pl-4 list-disc">
+											<ul className="grid gap-1 pl-4 list-disc">
 												{mergedUnsavedItems.map((item) => (
 													<li key={`${item.tabKey}\u0000${item.itemKey}`}>
 														{t(item.tabKey)} · {t(item.itemKey)}

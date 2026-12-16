@@ -46,8 +46,8 @@ export function markCommandPaletteOnboardingSeen(): void {
 function ExampleRow(props: { icon: LucideIcon; label: string; description: string }) {
 	const Icon = props.icon;
 	return (
-		<div className="flex items-start gap-2.5">
-			<Icon className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+		<div className="flex items-start gap-2">
+			<Icon className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 			<div className="min-w-0">
 				<span className="text-control font-medium text-foreground">{props.label}</span>
 				<p className="text-caption leading-relaxed text-muted-foreground">{props.description}</p>
@@ -127,10 +127,10 @@ export function CommandPaletteOnboarding(props: {
 
 				{/* 键帽：整条快捷键一个大 kbd，比拆成多个小键帽更好认（macOS 下是 ⌘P 单字符） */}
 				<div className="flex justify-center py-1">
-					<kbd className="rounded-md border border-border bg-bg-muted/40 px-3 py-1.5 font-mono text-body font-medium text-foreground">{shortcut}</kbd>
+					<kbd className="rounded-md border border-border bg-bg-muted/40 px-3 py-1 font-mono text-body font-medium text-foreground">{shortcut}</kbd>
 				</div>
 
-				<div className="space-y-2.5">
+				<div className="space-y-2">
 					<p className="text-caption font-semibold tracking-[0.06em] text-muted-foreground">{t("command.onboarding.whatCanSearch")}</p>
 					<ExampleRow icon={SlidersHorizontal} label={t("command.onboarding.exampleSettings")} description={t("command.onboarding.exampleSettingsDesc")} />
 					<ExampleRow icon={Zap} label={t("command.onboarding.exampleActions")} description={t("command.onboarding.exampleActionsDesc")} />

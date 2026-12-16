@@ -36,12 +36,12 @@ export function ModelCompatPanel(props: {
 					const suggested = props.suggestion?.flags[field.key];
 					return (
 						<div key={field.key} className="flex items-start justify-between gap-4 border-b border-border-subtle px-3 py-2 last:border-b-0">
-							<div className="flex min-w-0 flex-col gap-0.5">
+							<div className="flex min-w-0 flex-col gap-1">
 								<div className="flex items-center gap-1">
 									<span className="text-caption text-text-primary">{t(field.labelKey)}</span>
 									<CompatLabelHint tipKey={field.hintKey} />
 								</div>
-								<div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+								<div className="flex flex-wrap items-center gap-x-2 gap-y-1">
 									{/* 原始键名常驻：用户能直接在 models.json 里搜到这一行 */}
 									<code className="font-mono text-micro text-text-tertiary">{field.key}</code>
 									{suggested !== undefined && suggested !== value ? <span className="text-micro text-text-tertiary">{t("config.modelCompatSuggestionRow", { value: suggested ? t("config.strictToolSamplingOn") : t("config.strictToolSamplingOff") })}</span> : null}
@@ -54,7 +54,7 @@ export function ModelCompatPanel(props: {
 			</div>
 			{diff.length > 0 ? (
 				<div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-subtle p-3">
-					<div className="flex items-center gap-1.5 text-caption font-medium text-text-primary">
+					<div className="flex items-center gap-1 text-caption font-medium text-text-primary">
 						<Sparkles size={12} aria-hidden="true" />
 						{t("config.modelCompatSuggestionTitle")}
 					</div>

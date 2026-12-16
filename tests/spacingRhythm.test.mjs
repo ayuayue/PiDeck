@@ -62,6 +62,21 @@ test("usage, recommended extensions, and widget lines stay on the 4px grid", () 
 	assert.match(block(timeline, "\\.extension-widget-card-content"), /padding:\s*0 var\(--space-2\) var\(--space-1\)/);
 });
 
+test("desktop layout spacing is on the 4px grid outside height-budget exceptions", () => {
+	const files = ["foundation.css", "integrations.css", "streamdownChrome.css", "surfaces.css", "timeline.css", "workspace.css"];
+	for (const name of files) {
+		const source = read(`src/renderer/src/styles/${name}`).replace(/\/\*[\s\S]*?\*\//g, "");
+		const rules = source.split("}");
+		for (const rule of rules) {
+			if (rule.includes("input-chip")) continue;
+			const decls = rule.match(/(?:margin|padding|gap|row-gap|column-gap)(?:-[a-z]+)?\s*:[^;]*/g) ?? [];
+			for (const decl of decls) {
+				assert.doesNotMatch(decl, /(?<!-)\b(?:2|3|5|6|7|9|10|11|13|14|15|17|18|19|21|22|23)px\b/, `${name} still has off-grid spacing: ${decl.trim()}`);
+			}
+		}
+	}
+});
+
 test("settings pages align leftover insets with the row, not a 2px nudge", () => {
 	const dir = "src/renderer/src/components/app/settings";
 	for (const name of readdirSync(dir)) {

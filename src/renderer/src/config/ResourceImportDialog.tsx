@@ -181,7 +181,7 @@ export function ResourceImportDialog(props: {
 							<>
 								<div className="flex flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
 									<span>{t("config.import.candidateCount", { count: state.scan.candidates.length })}</span>
-									<div className="flex items-center gap-1.5">
+									<div className="flex items-center gap-1">
 										<span className="tabular-nums">{t("config.import.selectedCount", { selected: state.selected.size, total: importableCount })}</span>
 										{/* 全选/取消全选跨页生效；本页按钮只动当前页，避免在分页列表里误会 */}
 										<Button variant="ghost" size="sm" onClick={() => state.toggleAll(true)} disabled={state.applying || allSelected}>

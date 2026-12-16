@@ -109,7 +109,7 @@ export function LogViewer(props: { refreshSignal?: number }) {
 	return (
 		<div className="logs-tab">
 			{/* 工具栏（UI 2.0）：级别 + 搜索 + 起止时间 + 刷新，一行左对齐，窄时自动换行 */}
-			<div className="mb-3.5 flex flex-wrap items-center gap-2">
+			<div className="mb-3 flex flex-wrap items-center gap-2">
 				<Select
 					value={level}
 					onValueChange={(value) => {
@@ -151,7 +151,7 @@ export function LogViewer(props: { refreshSignal?: number }) {
 				</Button>
 				{!loading && total > 0 && <span className="ml-auto text-caption text-muted-foreground tabular-nums">{t("logs.resultsCount", { count: String(total) })}</span>}
 			</div>
-			{error && <div className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
+			{error && <div className="mb-3 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
 			{loading ? (
 				<div className="flex items-center justify-center gap-2 py-12 text-control text-text-tertiary">
 					<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />

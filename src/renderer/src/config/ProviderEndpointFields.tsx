@@ -24,7 +24,7 @@ export function ProviderEndpointFields(props: {
 	return (
 		<>
 			<div className="config-provider-field items-center">
-				<Label className="pl-0.5 text-left text-xs font-medium text-text-secondary">{t("config.field.baseUrl")}</Label>
+				<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.field.baseUrl")}</Label>
 				<div className="config-base-url-field">
 					<Input value={props.baseUrl} aria-label={t("config.field.baseUrl")} size="sm" className="min-w-0" onChange={(event) => props.onChangeBaseUrl(event.target.value)} placeholder="https://api.openai.com/v1" />
 					<span className="mt-1 block text-micro leading-relaxed text-text-tertiary">{t(props.backend === "dsh" ? "config.dsh.baseUrlHint" : "config.baseUrlHint")}</span>
@@ -32,12 +32,12 @@ export function ProviderEndpointFields(props: {
 			</div>
 			{!props.catalogProvider && (
 				<div className="config-provider-field items-center">
-					<Label className="pl-0.5 text-left text-xs font-medium text-text-secondary">{t("config.field.apiType")}</Label>
+					<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.field.apiType")}</Label>
 					<ApiTypeInput value={props.api} onChange={props.onChangeApi} backend={props.backend} />
 				</div>
 			)}
 			<div className="config-provider-field items-center">
-				<Label className="pl-0.5 text-left text-xs font-medium text-text-secondary">{t("config.field.apiKey")}</Label>
+				<Label className="pl-1 text-left text-xs font-medium text-text-secondary">{t("config.field.apiKey")}</Label>
 				<div className="flex min-w-0 flex-col gap-1">
 					<SecretInput value={props.apiKey} onChange={props.onChangeApiKey} />
 					{/* auth.json 已配好凭据时优先说这一句：#537 里用户看到空框就以为 Key 丢了，

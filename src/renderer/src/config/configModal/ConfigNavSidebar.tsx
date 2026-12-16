@@ -32,7 +32,7 @@ export function ConfigNavSidebar({ resourceOnly, items, dirtyTabs, showSecurityP
 				<div className="config-sidebar-group grid gap-1">
 					<span className="px-2 pb-1 text-micro font-semibold text-muted-foreground">{t("config.group.config")}</span>
 					{items.map((item) => (
-						<TabsTrigger key={item.id} value={`config:${item.id}`} className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
+						<TabsTrigger key={item.id} value={`config:${item.id}`} className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 							<span className="config-nav-icon">{item.icon}</span>
 							{item.label}
 							{/* 未保存黄点：与 DSH 导航同款 */}
@@ -46,7 +46,7 @@ export function ConfigNavSidebar({ resourceOnly, items, dirtyTabs, showSecurityP
 				<div className="config-sidebar-group grid gap-1">
 					<span className="px-2 pb-1 text-micro font-semibold text-muted-foreground">{t("config.group.agent")}</span>
 					{!resourceOnly && showSecurityPage && (
-						<TabsTrigger value="security" className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
+						<TabsTrigger value="security" className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 							<span className="config-nav-icon">
 								<Shield size={14} aria-hidden="true" />
 							</span>
@@ -54,7 +54,7 @@ export function ConfigNavSidebar({ resourceOnly, items, dirtyTabs, showSecurityP
 						</TabsTrigger>
 					)}
 					{showResourcePages && (
-						<TabsTrigger value="extensions" className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
+						<TabsTrigger value="extensions" className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 							<span className="config-nav-icon">
 								<Puzzle size={14} aria-hidden="true" />
 							</span>
@@ -64,7 +64,7 @@ export function ConfigNavSidebar({ resourceOnly, items, dirtyTabs, showSecurityP
 					{/* MCP 在配置管理弹窗里由「配置文件」组的 config:mcp 承担（全局作用域 + 导入扫描源）；
 					    这里只在项目资源管理器（resourceOnly）提供项目作用域入口，避免同名双入口用户无法选择。 */}
 					{resourceOnly && (
-						<TabsTrigger value="mcp" className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
+						<TabsTrigger value="mcp" className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 							<span className="config-nav-icon">
 								<PlugZap size={14} aria-hidden="true" />
 							</span>
@@ -73,13 +73,13 @@ export function ConfigNavSidebar({ resourceOnly, items, dirtyTabs, showSecurityP
 					)}
 					{showResourcePages && (
 						<>
-							<TabsTrigger value="skills" className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
+							<TabsTrigger value="skills" className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 								<span className="config-nav-icon">
 									<Sparkles size={14} aria-hidden="true" />
 								</span>
 								{t("config.nav.skills")}
 							</TabsTrigger>
-							<TabsTrigger value="prompts" className="config-nav-btn h-8 justify-start gap-1.5 px-2 text-control font-medium">
+							<TabsTrigger value="prompts" className="config-nav-btn h-8 justify-start gap-1 px-2 text-control font-medium">
 								<span className="config-nav-icon">
 									<FileText size={14} aria-hidden="true" />
 								</span>

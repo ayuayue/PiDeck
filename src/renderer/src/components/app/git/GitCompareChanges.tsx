@@ -130,13 +130,13 @@ export function CompareChanges(props: CompareChangesProps) {
 								onChange={(value) => setTarget(value)}
 							/>
 						</Label>
-						<Button type="button" variant="ghost" size="sm" className=" h-auto px-2.5 text-control" disabled={!props.enabled || !base || !target || base === target || loading} onClick={() => void run()}>
+						<Button type="button" variant="ghost" size="sm" className=" h-auto px-2 text-control" disabled={!props.enabled || !base || !target || base === target || loading} onClick={() => void run()}>
 							{loading ? <Loader2 size={14} className="animate-pideck-spin" /> : t("git.compare")}
 						</Button>
 					</div>
 					{result && (
 						<>
-							<div className="flex-[0_0_auto] border-t border-[var(--git-panel-border)] px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">
+							<div className="flex-[0_0_auto] border-t border-[var(--git-panel-border)] px-2 py-1 text-micro text-[var(--git-desc-fg)]">
 								{hasCounters ? t("git.compareSummary", { ahead: result.ahead ?? 0, behind: result.behind ?? 0, count: result.files.length }) : t("git.filesChanged", { count: result.files.length })}
 							</div>
 							{/*
@@ -149,7 +149,7 @@ export function CompareChanges(props: CompareChangesProps) {
 							</div>
 						</>
 					)}
-					{!result && <div className="flex min-h-[22px] shrink-0 items-center gap-1 px-2.5 text-control text-[var(--git-desc-fg)]">{t("git.compareHint")}</div>}
+					{!result && <div className="flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">{t("git.compareHint")}</div>}
 				</div>
 			)}
 		</section>

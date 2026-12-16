@@ -72,7 +72,7 @@ export function ProjectEmptyState(props: {
 				if (!store.get(contextLockAtom)) props.onSelectProject(projectId);
 			}}
 		>
-			<SelectTrigger aria-label={t("app.guideProjectPicker")} className="gap-2 border-0 bg-transparent px-2.5 text-sm font-normal text-text-secondary shadow-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:hover:bg-accent/50">
+			<SelectTrigger aria-label={t("app.guideProjectPicker")} className="gap-2 border-0 bg-transparent px-2 text-sm font-normal text-text-secondary shadow-none hover:bg-accent/50 focus-visible:ring-[3px] focus-visible:ring-ring/50 dark:hover:bg-accent/50">
 				<FolderGit2 size={15} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 				<SelectValue>{isChatProject(props.activeProject) ? t("app.chatProject") : props.activeProject.name}</SelectValue>
 			</SelectTrigger>

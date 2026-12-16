@@ -76,13 +76,13 @@ const NONE_TEMPLATE = "none";
  * 暗色模式 accent 反转为浅色（默认 #fafafa、blue/amber 等均为亮色），
  * 白字会直接盖在浅底上看不见（与 ComposerPanels 发送按钮同一规则）。 */
 function pillClass(selected: boolean): string {
-	return cn("h-7 rounded-lg border px-2.5 text-caption", selected ? "border-transparent bg-[color:var(--color-accent)] font-medium text-[var(--color-text-inverse)] shadow-sm hover:opacity-90" : "border-border bg-transparent text-text-secondary hover:bg-bg-hover hover:text-foreground");
+	return cn("h-7 rounded-lg border px-2 text-caption", selected ? "border-transparent bg-[color:var(--color-accent)] font-medium text-[var(--color-text-inverse)] shadow-sm hover:opacity-90" : "border-border bg-transparent text-text-secondary hover:bg-bg-hover hover:text-foreground");
 }
 
 /** 数字输入（超时/间隔）：非法值回退默认，不阻塞保存。 */
 function NumberField(props: { label: string; value: number; onChange: (value: number) => void; min: number; max: number }) {
 	return (
-		<div className="space-y-1.5">
+		<div className="space-y-1">
 			<Label className="text-xs font-medium text-foreground">{props.label}</Label>
 			<Input
 				type="number"
@@ -104,7 +104,7 @@ function NumberField(props: { label: string; value: number; onChange: (value: nu
 /** 凭证覆盖输入（通用模板 API Key / 请求地址；可选覆盖，留空用供应商配置）。 */
 function OptionalField(props: { label: string; placeholder: string; value: string; onChange: (value: string) => void; type?: "text" | "password" }) {
 	return (
-		<div className="space-y-1.5">
+		<div className="space-y-1">
 			<Label className="text-xs font-medium text-foreground">{props.label}</Label>
 			<Input type={props.type ?? "text"} value={props.value} onChange={(event) => props.onChange(event.target.value)} placeholder={props.placeholder} className="h-9" />
 		</div>
@@ -489,15 +489,15 @@ export function UsageProbeConfigDialog(props: {
 							)}
 
 							{/* 启用开关（整行右侧 Switch） */}
-							<div className="flex items-center justify-between rounded-lg border border-border px-3.5 py-2.5">
+							<div className="flex items-center justify-between rounded-lg border border-border px-3 py-2">
 								<span className="text-sm font-medium text-foreground">{t("config.usageProbe.enable")}</span>
 								<Switch checked={enabled} onCheckedChange={setEnabled} data-testid="usage-probe-enable" />
 							</div>
 
 							{/* 预设模板：固定五个声明式（通用/NewAPI/Cookie/火山方舟/Sub2API）+ 无模板；识别命中额外追加「已内置」pill */}
-							<section className="space-y-1.5">
+							<section className="space-y-1">
 								<p className="text-sm font-medium text-foreground">{t("config.usageProbe.templatesTitle")}</p>
-								<div className="flex flex-wrap gap-1.5">
+								<div className="flex flex-wrap gap-1">
 									<button type="button" className={pillClass(template === NONE_TEMPLATE)} onClick={() => setTemplate(NONE_TEMPLATE)} data-testid="usage-probe-template-none">
 										{t("config.usageProbe.category.none")}
 									</button>
@@ -523,18 +523,18 @@ export function UsageProbeConfigDialog(props: {
 									</button>
 								</div>
 								{template === NONE_TEMPLATE && (
-									<p className="px-0.5 text-caption text-text-tertiary" data-testid="usage-probe-none-hint">
+									<p className="px-1 text-caption text-text-tertiary" data-testid="usage-probe-none-hint">
 										{t("config.usageProbe.noneHint")}
 									</p>
 								)}
 								{hintKey && (
 									/* 徽标与说明同行：父容器若用 flex-col，徽标会被 cross-axis stretch 拉成整行宽（表现为一条大灰杠），
 									   因此用水平 flex + shrink-0，徽标保持内容宽，说明文字在剩余空间内换行 */
-									<div className="flex items-center gap-2 px-0.5">
+									<div className="flex items-center gap-2 px-1">
 										{recognized && template === recognized.templateId && (
 											/* 已识别供应商徽标（品牌色小标签）：明确「预制的是你」，
 											   让「内置模板」与「需要填字段的模板」一眼区分开 */
-											<span className="inline-flex shrink-0 items-center rounded border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-1.5 py-0.5 font-mono text-micro leading-none tracking-wide text-[var(--color-accent)]" data-testid="usage-probe-recognized-badge">
+											<span className="inline-flex shrink-0 items-center rounded border border-[var(--color-accent)]/40 bg-[var(--color-accent)]/10 px-1 py-1 font-mono text-micro leading-none tracking-wide text-[var(--color-accent)]" data-testid="usage-probe-recognized-badge">
 												{props.provider}
 											</span>
 										)}
@@ -556,7 +556,7 @@ export function UsageProbeConfigDialog(props: {
 							{currentTemplate?.id === "sub2api" && (
 								<section className="space-y-3">
 									<OptionalField label={t("config.usageProbe.credentialBaseUrl")} placeholder={t("config.usageProbe.credentialBaseUrlPlaceholder")} value={baseUrl} onChange={setBaseUrl} />
-									<div className="space-y-1.5">
+									<div className="space-y-1">
 										<div className="flex items-center justify-between">
 											<Label className="text-xs font-medium text-foreground">{t("config.usageProbe.sub2apiPanelJwt")}</Label>
 											<button type="button" className="inline-flex items-center gap-1 text-micro text-text-tertiary transition-colors hover:text-foreground" onClick={() => setShowToken((value) => !value)}>
@@ -568,7 +568,7 @@ export function UsageProbeConfigDialog(props: {
 										<Input type={showToken ? "text" : "password"} value={panelJwt} onChange={(event) => setPanelJwt(event.target.value)} placeholder={t("config.usageProbe.sub2apiPanelJwtPlaceholder")} className="h-9" data-testid="usage-probe-sub2api-jwt" />
 										<p className="text-caption leading-relaxed text-text-tertiary">{t("config.usageProbe.sub2apiPanelJwtHint")}</p>
 									</div>
-									<div className="space-y-1.5">
+									<div className="space-y-1">
 										<Label className="text-xs font-medium text-foreground">{t("config.usageProbe.sub2apiPanelRefreshToken")}</Label>
 										{/* 可选字段：留空则 JWT 过期后只能手动重贴；填了主进程会在过期或 401 时就地续期并回写轮转后的新值 */}
 										<Input type={showToken ? "text" : "password"} value={panelRefreshToken} onChange={(event) => setPanelRefreshToken(event.target.value)} placeholder={t("config.usageProbe.sub2apiPanelRefreshTokenPlaceholder")} className="h-9" data-testid="usage-probe-sub2api-refresh-token" />
@@ -580,7 +580,7 @@ export function UsageProbeConfigDialog(props: {
 								<section className="space-y-3">
 									<div className="grid grid-cols-2 gap-3">
 										<OptionalField label={t("config.usageProbe.credentialBaseUrl")} placeholder={t("config.usageProbe.credentialBaseUrlPlaceholder")} value={baseUrl} onChange={setBaseUrl} />
-										<div className="space-y-1.5">
+										<div className="space-y-1">
 											<div className="flex items-center justify-between">
 												<Label className="text-xs font-medium text-foreground">{t("config.usageProbe.newApiToken")}</Label>
 												<button type="button" className="inline-flex items-center gap-1 text-micro text-text-tertiary transition-colors hover:text-foreground" onClick={() => setShowToken((value) => !value)}>
@@ -598,7 +598,7 @@ export function UsageProbeConfigDialog(props: {
 							{currentTemplate?.id === "cookie" && (
 								<section className="space-y-3">
 									<div className="grid grid-cols-2 gap-3">
-										<div className="space-y-1.5">
+										<div className="space-y-1">
 											<div className="flex items-center justify-between">
 												<Label className="text-xs font-medium text-foreground">{t("config.usageProbe.cookieLabel")}</Label>
 												<button type="button" className="inline-flex items-center gap-1 text-micro text-text-tertiary transition-colors hover:text-foreground" onClick={() => setShowToken((value) => !value)}>
@@ -620,11 +620,11 @@ export function UsageProbeConfigDialog(props: {
 							{currentTemplate?.id === "volcengine" && (
 								<section className="space-y-3">
 									<div className="grid grid-cols-2 gap-3">
-										<div className="space-y-1.5">
+										<div className="space-y-1">
 											<Label className="text-xs font-medium text-foreground">{t("config.usageProbe.volcengineAccessKeyId")}</Label>
 											<Input value={accessKeyId} onChange={(event) => setAccessKeyId(event.target.value)} placeholder={t("config.usageProbe.volcengineAccessKeyIdPlaceholder")} className="h-9" />
 										</div>
-										<div className="space-y-1.5">
+										<div className="space-y-1">
 											<div className="flex items-center justify-between">
 												<Label className="text-xs font-medium text-foreground">{t("config.usageProbe.volcengineSecretKey")}</Label>
 												<button type="button" className="inline-flex items-center gap-1 text-micro text-text-tertiary transition-colors hover:text-foreground" onClick={() => setShowToken((value) => !value)}>
@@ -648,7 +648,7 @@ export function UsageProbeConfigDialog(props: {
 
 							{/* 测试（按钮 + 内联结果）：成功即写缓存热更三处 */}
 							<section className="space-y-2 border-t border-border pt-3">
-								<div className="flex items-center gap-2.5">
+								<div className="flex items-center gap-2">
 									<StatefulButton
 										variant="outline"
 										state={testState}
@@ -674,7 +674,7 @@ export function UsageProbeConfigDialog(props: {
 								</div>
 								{testState === "error" && testDetail && (
 									// 失败明细：URL/状态/提示多行列表（已脱敏），平铺展示便于排查地址与鉴权问题。
-									<div className="w-full overflow-hidden rounded-md border border-border/60 bg-background/60 px-2 py-1.5" data-testid="usage-probe-test-detail">
+									<div className="w-full overflow-hidden rounded-md border border-border/60 bg-background/60 px-2 py-1" data-testid="usage-probe-test-detail">
 										{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
 										<pre className="max-h-44 overflow-auto whitespace-pre-wrap break-all font-mono text-micro leading-relaxed text-text-secondary">{testDetail}</pre>
 									</div>
@@ -682,7 +682,7 @@ export function UsageProbeConfigDialog(props: {
 								{testState === "success" && testResult?.panelBalanceError ? (
 									// Sub2API 面板 JWT 失效：主查询成功但余额段被丢弃（401=过期最常见），
 									// 显式提示原因而不是无感消失，用户才知道要重贴新令牌。
-									<div className="flex items-center gap-1.5 text-caption leading-5 text-warning" data-testid="usage-probe-panel-jwt-warning">
+									<div className="flex items-center gap-1 text-caption leading-5 text-warning" data-testid="usage-probe-panel-jwt-warning">
 										<AlertCircle size={12} aria-hidden="true" />
 										<span>{testResult.panelBalanceError === "unauthorized" ? t("config.usageProbe.sub2apiPanelJwtExpired") : t("config.usageProbe.sub2apiPanelJwtFailed")}</span>
 									</div>

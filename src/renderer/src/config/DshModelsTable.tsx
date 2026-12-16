@@ -106,12 +106,12 @@ export function ModelsTable(props: {
 	const inputField = props.inputField;
 
 	return (
-		<div className="grid gap-1.5">
+		<div className="grid gap-1">
 			<div className="flex items-center gap-2">
 				<span className="text-caption font-semibold text-muted-foreground">{t("config.dsh.models")}</span>
 				<span className="text-micro text-muted-foreground/70">{inherited ? t("config.dsh.modelsInherited") : t("config.dsh.modelsCustomized", { count: models.length })}</span>
 				{overridden && props.onReset && (
-					<Button type="button" variant="ghost" size="sm" className="h-6 px-1.5 text-micro text-muted-foreground" disabled={!writable} onClick={props.onReset}>
+					<Button type="button" variant="ghost" size="sm" className="h-6 px-1 text-micro text-muted-foreground" disabled={!writable} onClick={props.onReset}>
 						{t("config.dsh.resetModels")}
 					</Button>
 				)}
@@ -119,7 +119,7 @@ export function ModelsTable(props: {
 					type="button"
 					variant="ghost"
 					size="sm"
-					className="ml-auto h-6 gap-1 px-1.5 text-micro text-muted-foreground"
+					className="ml-auto h-6 gap-1 px-1 text-micro text-muted-foreground"
 					disabled={!writable}
 					onClick={() => {
 						// 新行是空 id，留着过滤词会让用户「点了添加却看不到新行」。
@@ -153,10 +153,10 @@ export function ModelsTable(props: {
 				</div>
 			)}
 			{shownModels.length === 0 ? (
-				<div className="rounded-sm border border-dashed border-border-subtle px-3 py-2.5 text-micro text-muted-foreground">{inherited ? t("config.dsh.modelsEmptyHint") : t("config.dsh.modelsEmpty")}</div>
+				<div className="rounded-sm border border-dashed border-border-subtle px-3 py-2 text-micro text-muted-foreground">{inherited ? t("config.dsh.modelsEmptyHint") : t("config.dsh.modelsEmpty")}</div>
 			) : (
 				<div className="overflow-hidden rounded-lg border border-border-subtle bg-bg-panel">
-					{searchRows.length === 0 && <div className="px-3 py-2.5 text-micro text-muted-foreground">{t("config.dsh.modelSearchEmpty")}</div>}
+					{searchRows.length === 0 && <div className="px-3 py-2 text-micro text-muted-foreground">{t("config.dsh.modelSearchEmpty")}</div>}
 					{searchRows.map(({ row: model, index }) => {
 						const isOpen = canEditRows && expandedIndex === index;
 						const id = typeof model.id === "string" ? model.id : "";
@@ -165,7 +165,7 @@ export function ModelsTable(props: {
 							<div key={`${inherited ? "cat" : "row"}-${index}`} className="border-b border-border/40 last:border-b-0">
 								{/* 折叠体走共享折叠原语；display:contents 不生成盒子，折叠态零空档。 */}
 								<Collapsible open={isOpen} className="contents">
-									<div className="flex items-center gap-2 px-2.5 py-1.5">
+									<div className="flex items-center gap-2 px-2 py-1">
 										{canEditRows ? (
 											<Button type="button" variant="ghost" size="icon-sm" className="size-6 shrink-0 text-muted-foreground" title={t("config.dsh.modelCapacity")} aria-label={t("config.dsh.modelCapacity")} disabled={!writable} onClick={() => setExpandedIndex(isOpen ? null : index)}>
 												{isOpen ? <ChevronDown className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
@@ -219,7 +219,7 @@ export function ModelsTable(props: {
 										)}
 									</div>
 									{/* 不再挂 animate-in/fade-in：twMerge 会把 animate-* 判同组，保留会盖掉高度动画。 */}
-									<CollapsibleContent className="grid gap-2.5 border-t border-border/40 px-3 py-2.5 sm:grid-cols-2">
+									<CollapsibleContent className="grid gap-2 border-t border-border/40 px-3 py-2 sm:grid-cols-2">
 										<label className="grid gap-1">
 											<span className="text-micro text-muted-foreground">{t("config.contextWindow")}</span>
 											<Input

@@ -32,11 +32,11 @@ export function HostPluginRow({ plugin, busy, onToggle, onRemove, onOpenPanel }:
 	const status = statusTone(plugin);
 	const panels = plugin.enabled ? manifest.contributes.panels : [];
 	return (
-		<div className="flex items-start gap-3 rounded-lg border border-border-subtle bg-card px-3.5 py-3 transition-colors hover:border-border hover:bg-muted/30">
+		<div className="flex items-start gap-3 rounded-lg border border-border-subtle bg-card px-3 py-3 transition-colors hover:border-border hover:bg-muted/30">
 			<div className="flex size-9 shrink-0 items-center justify-center rounded-md border border-border-subtle bg-muted text-muted-foreground">
 				<Puzzle size={16} aria-hidden="true" />
 			</div>
-			<div className="flex min-w-0 flex-1 flex-col gap-1.5">
+			<div className="flex min-w-0 flex-1 flex-col gap-1">
 				<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 					<span className="truncate text-sm font-medium text-foreground">{manifest.name}</span>
 					<span className="font-mono text-micro text-muted-foreground">
@@ -55,12 +55,12 @@ export function HostPluginRow({ plugin, busy, onToggle, onRemove, onOpenPanel }:
 				{/* 只列能力名，不展开每一项目的地：同意前必须看清的地址、端口与风险提示都在授权弹窗里。 */}
 				<div className="flex flex-wrap items-center gap-1">
 					{manifest.permissions.map((permission) => (
-						<Badge key={permission} variant="secondary" className="px-1.5 py-0 text-micro font-normal text-muted-foreground">
+						<Badge key={permission} variant="secondary" className="px-1 py-0 text-micro font-normal text-muted-foreground">
 							{t(HOST_PLUGIN_PERMISSION_CHIP_KEYS[permission])}
 						</Badge>
 					))}
 					{!manifest.permissions.includes("sessions.read") && (
-						<Badge variant="secondary" className="px-1.5 py-0 text-micro font-normal text-muted-foreground">
+						<Badge variant="secondary" className="px-1 py-0 text-micro font-normal text-muted-foreground">
 							{t("hostPlugins.chipNoSessionsRead")}
 						</Badge>
 					)}

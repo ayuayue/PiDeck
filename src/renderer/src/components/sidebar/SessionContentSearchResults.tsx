@@ -28,16 +28,16 @@ export function SessionContentSearchResults(props: { result: SessionSearchResult
 	};
 
 	return (
-		<div className="session-content-search-results flex shrink-0 flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 p-1.5">
-			<div className="flex items-center gap-1.5 px-1 text-micro text-text-tertiary">
+		<div className="session-content-search-results flex shrink-0 flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 p-1">
+			<div className="flex items-center gap-1 px-1 text-micro text-text-tertiary">
 				<FileSearch size={10} aria-hidden="true" />
 				<span>{t("sidebar.sessionContentResults", { count: props.result?.totalHitSessions ?? matched.length })}</span>
 				{props.result?.truncated ? <span className="truncate">{t("sidebar.sessionContentTruncated")}</span> : null}
 			</div>
 			{matched.map(({ record, matchCount, firstMessageId, snippet }) => (
-				<button key={record.id} type="button" className="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent/50" onClick={() => openHit(record, firstMessageId)}>
+				<button key={record.id} type="button" className="flex w-full min-w-0 cursor-pointer flex-col gap-1 rounded-md px-2 py-1 text-left transition-colors hover:bg-accent/50" onClick={() => openHit(record, firstMessageId)}>
 					<TitleScrollText text={record.title} className="w-full flex-none text-control font-medium text-foreground" />
-					<span className="flex min-w-0 items-center gap-1.5 text-caption text-text-tertiary">
+					<span className="flex min-w-0 items-center gap-1 text-caption text-text-tertiary">
 						<span className="shrink-0">{t("sidebar.sessionContentMatchCount", { count: matchCount })}</span>
 						<span className="truncate text-text-secondary">{snippet}</span>
 					</span>

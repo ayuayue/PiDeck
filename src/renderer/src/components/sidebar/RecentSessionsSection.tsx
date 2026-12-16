@@ -95,9 +95,9 @@ export function RecentSessionsSection(props: {
 		<section aria-label={t("app.sidebarRecentSessions")} className="mt-1 flex flex-col gap-0">
 			{/* 分界线：上方活动行、下方最近会话，用户要求两段之间有明确界限。
 			    sticky：下半区自己滚时标题不离场（粘在半个面板顶部），底部给半透明底避免行从字下穿过。 */}
-			<div className="sticky top-0 z-10 flex items-center gap-2 border-t border-border/40 bg-sidebar px-1 pt-1 pb-0.5">
+			<div className="sticky top-0 z-10 flex items-center gap-2 border-t border-border/40 bg-sidebar px-1 pt-1 pb-1">
 				{/* 加粗：与项目页分组标题（ProjectTree 的「项目 / 聊天」）同一档，一眼看出这是分段而不是一行会话。 */}
-				<span className="flex min-w-0 items-center gap-1.5 text-caption font-semibold text-muted-foreground">
+				<span className="flex min-w-0 items-center gap-1 text-caption font-semibold text-muted-foreground">
 					<span className="truncate">{t("app.sidebarRecentSessions")}</span>
 					{/* 总数贴标题并带量词，不再放右上角与时间列同列：旧版裸 `3/15` 与「3月15日」的
 					    时间戳同字号、同灰色、同一条竖线，被读成日期归档（#491）。 */}
@@ -165,7 +165,7 @@ function RecentSessionRowItem(props: { row: RecentSessionRow; depth: number; lin
 	};
 	return (
 		<div
-			className={cn("group/row relative mt-0.5 flex min-h-8 items-center", props.linkedChild && "linked-session-sidebar-row")}
+			className={cn("group/row relative mt-1 flex min-h-8 items-center", props.linkedChild && "linked-session-sidebar-row")}
 			style={props.depth > 0 ? { marginLeft: `${Math.min(props.depth, LINKED_NEST_MAX_DEPTH) * 0.75}rem` } : undefined}
 			data-linked-depth={props.linkedChild ? props.depth : undefined}
 			onContextMenu={(event) => {
@@ -190,8 +190,8 @@ function RecentSessionRowItem(props: { row: RecentSessionRow; depth: number; lin
 					onDragEnd={() => props.actions.sessions.endDrag?.()}
 				>
 					<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-						<div className="conversation-title flex min-w-0 items-center gap-1.5">
-							{/* 关闭/解绑后 runtime 仍在位（closed/detached）：不能只判 runtime，否则空色点 + gap-1.5
+						<div className="conversation-title flex min-w-0 items-center gap-1">
+							{/* 关闭/解绑后 runtime 仍在位（closed/detached）：不能只判 runtime，否则空色点 + gap-1
 							    会在标题左侧留下一截空白（#390「状态小点占位没释放」）。无状态时整格不渲染。 */}
 							{props.linkedChild && <Link2 className="size-3 shrink-0 text-muted-foreground" aria-label={t("linkedSessions.childBadge")} />}
 							{props.actions.sessions.simpleNavigation ? <SessionActivityIndicator status={runtime?.status} sessionId={sessionId} /> : <SidebarStatusDot status={runtime?.status} />}

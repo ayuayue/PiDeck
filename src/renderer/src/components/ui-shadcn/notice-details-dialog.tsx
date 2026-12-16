@@ -70,7 +70,7 @@ export function NoticeDetailsDialog({ payload, onOpenChange }: { payload: Notice
 				</DialogHeader>
 				{payload ? (
 					<div className="flex items-start gap-3">
-						<span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-bg-muted ${iconColor}`}>
+						<span className={`mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-bg-muted ${iconColor}`}>
 							<Icon className="h-3.5 w-3.5" />
 						</span>
 						<div className="min-w-0 flex-1 select-text">
@@ -82,7 +82,7 @@ export function NoticeDetailsDialog({ payload, onOpenChange }: { payload: Notice
 								   滚动上界：公告正文可达数千字并含代码围栏，不限高会把弹窗顶出屏幕；52vh 让标题与
 								   复制按钮始终可见，符合「先扫一眼标题再读正文」的阅读顺序。 */
 								// scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。
-								<div className="markdown-body mt-1.5 max-h-[52vh] overflow-y-auto text-xs text-text-secondary">
+								<div className="markdown-body mt-1 max-h-[52vh] overflow-y-auto text-xs text-text-secondary">
 									<MarkdownStream text={payload.description} isStreaming={false} light onOpenExternal={openInSystemBrowser} />
 								</div>
 							) : null}

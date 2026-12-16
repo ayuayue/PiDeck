@@ -136,7 +136,7 @@ export function CloudSyncSettingsTab() {
 							<SettingsSection title={t("cloudSync.provider.title")} description={t("cloudSync.provider.desc")} divided boxed={false}>
 								<div className="mb-3 rounded-lg border border-border-subtle bg-background/40 p-3">
 									<div className="text-sm font-medium">{t("cloudSync.provider.howToTitle")}</div>
-									<div className="mt-0.5 text-caption text-text-tertiary">{t("cloudSync.provider.howToDesc")}</div>
+									<div className="mt-1 text-caption text-text-tertiary">{t("cloudSync.provider.howToDesc")}</div>
 									<div className="mt-2 space-y-2">
 										<div>
 											<span className="text-caption font-medium text-foreground/90">{t("cloudSync.provider.kind.oauth")}</span>
@@ -259,7 +259,7 @@ export function CloudSyncSettingsTab() {
 								<SettingBox>
 									<div className="flex flex-wrap items-center justify-between gap-3">
 										<div className="flex items-center gap-3 text-sm">
-											<span className="flex items-center gap-1.5">
+											<span className="flex items-center gap-1">
 												<StatusDot status={syncStatusDot} />
 												{syncStatusLabel}
 											</span>
@@ -349,7 +349,7 @@ export function CloudSyncSettingsTab() {
 							{selectionTree ? (
 								<div className="mt-3 rounded-lg border border-border-subtle bg-background/40 p-3">
 									<div className="mb-2 text-sm font-medium">{t("cloudSync.content.globalConfig")}</div>
-									<div className="grid gap-1.5 sm:grid-cols-2">
+									<div className="grid gap-1 sm:grid-cols-2">
 										{CONTENT_CATEGORIES.map((category) => {
 											const globalNode = selectionTree.projects.find((candidate) => candidate.projectId === GLOBAL_SYNC_PROJECT_ID);
 											const linkedItems = category.resourceCategory ? (globalNode?.resources.filter((resource) => resource.category === category.resourceCategory) ?? []) : [];
@@ -364,7 +364,7 @@ export function CloudSyncSettingsTab() {
 												}
 											};
 											return (
-												<label key={category.key} className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent/50", !category.supported && "cursor-not-allowed opacity-60")}>
+												<label key={category.key} className={cn("flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-sm hover:bg-accent/50", !category.supported && "cursor-not-allowed opacity-60")}>
 													<Checkbox checked={checked} disabled={!category.supported} onCheckedChange={(value) => onToggle(Boolean(value))} />
 													<span className="min-w-0 flex-1">
 														<span className="block truncate">{t(category.labelKey)}</span>
@@ -431,7 +431,7 @@ export function CloudSyncSettingsTab() {
 									<div className="mb-2 text-caption text-text-tertiary">{t("cloudSync.conflict.desc")}</div>
 									<div className="space-y-2">
 										{state.conflicts.map((conflict) => (
-											<div key={conflict.id} className="flex items-center justify-between gap-2 rounded-md border border-border-subtle px-2 py-1.5">
+											<div key={conflict.id} className="flex items-center justify-between gap-2 rounded-md border border-border-subtle px-2 py-1">
 												<span className="flex-1 truncate text-sm">{conflict.label}</span>
 												{/* 二选一按钮组（本地/云端）：选中态 primary，语义等价于 radio，桌面工作台风格。 */}
 												<div className="flex items-center gap-1 text-sm">
@@ -488,7 +488,7 @@ export function CloudSyncSettingsTab() {
 					<SettingsSection title={t("cloudSync.backup.title")} description={t("cloudSync.backup.desc")} boxed={false}>
 						<SettingBox>
 							<div className="text-sm font-medium">{t("cloudSync.backup.exportTitle")}</div>
-							<div className="mt-0.5 text-caption text-text-tertiary">{t("cloudSync.backup.exportDesc")}</div>
+							<div className="mt-1 text-caption text-text-tertiary">{t("cloudSync.backup.exportDesc")}</div>
 							<div className="mt-3">
 								{unlocked ? (
 									<Button size="sm" onClick={() => void backup.handleExport()} disabled={actionBusy.has("exportBackup")} loading={actionBusy.has("exportBackup")} aria-busy={actionBusy.has("exportBackup") || undefined}>
@@ -502,7 +502,7 @@ export function CloudSyncSettingsTab() {
 
 						<SettingBox>
 							<div className="text-sm font-medium">{t("cloudSync.backup.importTitle")}</div>
-							<div className="mt-0.5 text-caption text-text-tertiary">{t("cloudSync.backup.importDesc")}</div>
+							<div className="mt-1 text-caption text-text-tertiary">{t("cloudSync.backup.importDesc")}</div>
 							<div className="mt-3 space-y-3">
 								<Field label={t("cloudSync.backup.importFile")}>
 									<div className="flex gap-2">

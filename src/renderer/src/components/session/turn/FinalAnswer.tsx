@@ -101,7 +101,7 @@ function VideoGenMessage(props: { meta: VideoGenMeta; videos?: VideoContent[] })
 					{saved ? <Check size={14} /> : <Download size={14} />}
 				</Button>
 			) : null}
-			{status === "error" && props.meta.errorDetail ? <p className="mt-1.5 max-w-[36rem] whitespace-pre-wrap break-words text-xs leading-relaxed text-destructive">{props.meta.errorDetail}</p> : null}
+			{status === "error" && props.meta.errorDetail ? <p className="mt-1 max-w-[36rem] whitespace-pre-wrap break-words text-xs leading-relaxed text-destructive">{props.meta.errorDetail}</p> : null}
 		</div>
 	);
 }
@@ -193,7 +193,7 @@ function ImageGenMessage(props: { meta: ImageGenMeta; images?: ImageContent[]; o
 					</div>
 				</div>
 			) : null}
-			{status === "error" && props.meta.errorDetail ? <p className="mt-1.5 max-w-[36rem] whitespace-pre-wrap break-words text-xs leading-relaxed text-destructive">{props.meta.errorDetail}</p> : null}
+			{status === "error" && props.meta.errorDetail ? <p className="mt-1 max-w-[36rem] whitespace-pre-wrap break-words text-xs leading-relaxed text-destructive">{props.meta.errorDetail}</p> : null}
 		</div>
 	);
 }

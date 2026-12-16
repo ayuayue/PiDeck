@@ -53,7 +53,7 @@ function rowMoreMenuActiveClass(menuOpen: boolean) {
 
 /** 会话/Agent 行容器：内容行占满 + 三个点按钮浮层（button 不能嵌 button，
  * 且浮层不占位——窄侧栏时标题文字不会被按钮挤窄）。
- * mt-0.5：行间距 2px，参考 dsh-web 会话列表的紧凑行距。 */
+ * mt-1：行间距 2px，参考 dsh-web 会话列表的紧凑行距。 */
 const rowContainerClass = ROW_CONTAINER_CLASS;
 
 function matchesSearch(value: string, search: string) {
@@ -260,7 +260,7 @@ export function SessionTree(props: {
 							>
 								{props.actions.sessions.simpleNavigation ? <SessionActivityIndicator status={child.agent.status} sessionId={agentSession?.id} /> : <SessionRuntimeStatusDot status={child.agent.status} />}
 								<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-									<div className="conversation-title flex min-w-0 items-center gap-1.5">
+									<div className="conversation-title flex min-w-0 items-center gap-1">
 										{/* 后端身份标放标题左侧（与顶部 Tab 一致）。 */}
 										{child.agent.backend === "acp" ? <AcpBackendMark acpToolId={agentSession?.acpToolId} /> : <SessionBackendMark backend={child.agent.backend} />}
 										{/* 运行中 Agent 行：标题常被 truncate（如 "JZSSC40..."），悬浮展示完整标题；
@@ -341,7 +341,7 @@ export function SessionTree(props: {
 							{props.actions.sessions.simpleNavigation ? <SessionActivityIndicator status={runtimeSnapshot?.status} sessionId={child.session.id} /> : <SessionRuntimeStatusDot status={runtimeSnapshot?.status} />}
 							{pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
 							<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-								<div className="conversation-title flex min-w-0 items-center gap-1.5">
+								<div className="conversation-title flex min-w-0 items-center gap-1">
 									{/* 后端/来源身份标放标题左侧（与顶部 Tab 一致，用户反馈原先在标题右侧）：
                       ACP 用工具品牌图标、DSH/生图用后端标、其余来源用来源徽标。 */}
 									{child.session.backend === "acp" ? <AcpBackendMark acpToolId={child.session.acpToolId} /> : (child.session.backend === "dsh" || child.session.backend === "imagegen") && <SessionBackendMark backend={child.session.backend} />}
@@ -425,7 +425,7 @@ export function SessionTree(props: {
 										{...sessionDragProps(session.id)}
 									>
 										<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-											<div className="conversation-title flex min-w-0 items-center gap-1.5">
+											<div className="conversation-title flex min-w-0 items-center gap-1">
 												{props.actions.sessions.simpleNavigation ? <SessionActivityIndicator status={runtime?.status} sessionId={session.id} /> : <SessionRuntimeStatusDot status={runtime?.status} />}
 												{/* 后端身份标放标题左侧（与顶部 Tab 一致）。 */}
 												{session.backend === "acp" ? <AcpBackendMark acpToolId={session.acpToolId} /> : <SessionBackendMark backend={session.backend} />}

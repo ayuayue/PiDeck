@@ -147,12 +147,12 @@ export function SessionHoverCard({ children, session, title, projectName, status
 			<HoverCardTrigger asChild ref={triggerRef} onPointerDown={handleTriggerPointerDown}>
 				{children}
 			</HoverCardTrigger>
-			<HoverCardContent ref={contentRef} side="right" align="start" sideOffset={10} className="w-84 max-w-[calc(100vw-320px)] p-3.5 shadow-[var(--shadow-popover)] select-text">
+			<HoverCardContent ref={contentRef} side="right" align="start" sideOffset={10} className="w-84 max-w-[calc(100vw-320px)] p-3 shadow-[var(--shadow-popover)] select-text">
 				{/* 1. 会话正文预览区：有明确标题和独立摘要时分层展示，否则展示主体内容；两者皆空才显示占位 */}
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
 				<div className="max-h-48 overflow-y-auto select-text">
 					{validTitle && validPreview && !isSameContent ? (
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<div className="text-xs font-semibold leading-snug text-foreground break-words">{validTitle}</div>
 							<div className="text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words">{validPreview}</div>
 						</div>
@@ -164,16 +164,16 @@ export function SessionHoverCard({ children, session, title, projectName, status
 				</div>
 
 				{/* 2. 会话属性与标签区 */}
-				<div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-border/50 pt-2.5 text-micro text-muted-foreground">
+				<div className="mt-3 flex flex-wrap items-center gap-1 border-t border-border/50 pt-2 text-micro text-muted-foreground">
 					{/* 本地任务 / 来源标识 */}
-					<span className="inline-flex items-center gap-1 rounded bg-muted/80 px-1.5 py-0.5 text-foreground/80">
+					<span className="inline-flex items-center gap-1 rounded bg-muted/80 px-1 py-1 text-foreground/80">
 						<Laptop size={11} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span>{t("sidebar.hoverCard.localTask")}</span>
 					</span>
 
 					{/* 消息数量（若大于 0） */}
 					{typeof session?.messageCount === "number" && session.messageCount > 0 && (
-						<span className="inline-flex items-center gap-1 rounded bg-muted/80 px-1.5 py-0.5 text-foreground/80">
+						<span className="inline-flex items-center gap-1 rounded bg-muted/80 px-1 py-1 text-foreground/80">
 							<MessageSquare size={11} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 							<span>{t("sidebar.hoverCard.messageCount", { count: session.messageCount })}</span>
 						</span>
@@ -187,7 +187,7 @@ export function SessionHoverCard({ children, session, title, projectName, status
 
 					{/* 运行状态（若有） */}
 					{status && (
-						<span className={cn("rounded px-1.5 py-0.5 font-medium", status === "running" && "bg-warning/15 text-warning", status === "error" && "bg-danger/15 text-danger", status === "idle" && "bg-info/15 text-info")}>
+						<span className={cn("rounded px-1 py-1 font-medium", status === "running" && "bg-warning/15 text-warning", status === "error" && "bg-danger/15 text-danger", status === "idle" && "bg-info/15 text-info")}>
 							{status === "running" ? t("app.statusRunning") : status === "error" ? t("app.statusError") : t("app.statusIdle")}
 						</span>
 					)}
@@ -195,7 +195,7 @@ export function SessionHoverCard({ children, session, title, projectName, status
 
 				{/* 3. 所属空间与项目 */}
 				{projectName && (
-					<div className="mt-1.5 flex items-center gap-1.5 text-micro text-muted-foreground">
+					<div className="mt-1 flex items-center gap-1 text-micro text-muted-foreground">
 						<Folder size={11} className="shrink-0 text-muted-foreground/80" aria-hidden="true" />
 						<span className="truncate">{t("sidebar.hoverCard.workspace", { name: projectName })}</span>
 					</div>
@@ -203,7 +203,7 @@ export function SessionHoverCard({ children, session, title, projectName, status
 
 				{/* 4. 精确更新时间 */}
 				{formattedTime && (
-					<div className="mt-1 flex items-center gap-1.5 text-micro text-muted-foreground/80 tabular-nums">
+					<div className="mt-1 flex items-center gap-1 text-micro text-muted-foreground/80 tabular-nums">
 						<Calendar size={11} className="shrink-0 text-muted-foreground/70" aria-hidden="true" />
 						<span>{t("sidebar.hoverCard.updatedAt", { time: formattedTime })}</span>
 					</div>

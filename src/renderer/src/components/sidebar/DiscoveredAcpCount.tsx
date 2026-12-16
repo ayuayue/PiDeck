@@ -29,7 +29,7 @@ export function DiscoveredAcpCount(props: { projects: readonly Project[]; projec
 	}, [props.projects, props.projectId]);
 	if (!canImportAcp && count === 0) return null;
 	return (
-		<span className="ml-2 inline-flex items-center gap-1.5 text-caption text-muted-foreground">
+		<span className="ml-2 inline-flex items-center gap-1 text-caption text-muted-foreground">
 			{count > 0 ? <span>{t("acp.discoveredSessionsCount", { count })}</span> : null}
 			{canImportAcp && targetProject ? (
 				<button type="button" className="cursor-pointer underline decoration-border underline-offset-2 hover:text-foreground" onClick={() => setImportProject(targetProject)}>

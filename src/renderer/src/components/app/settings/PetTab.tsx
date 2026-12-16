@@ -75,7 +75,7 @@ export const PetTab = memo(function PetTab(props: PetTabProps) {
 				<SettingSwitchRow title={t("settings.pet.patrol")} description={t("settings.pet.patrolDesc")} checked={draft.petPatrolEnabled ?? true} dirty={isDirty("petPatrolEnabled")} onChange={(value) => updateDraft({ petPatrolEnabled: value })} />
 				<SettingRow
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("petPatrolPauseMin")} label={t("settings.pet.patrolPause")} />
 							{t("settings.pet.patrolPause")}
 						</span>
@@ -89,7 +89,7 @@ export const PetTab = memo(function PetTab(props: PetTabProps) {
 				</SettingRow>
 				<SettingRow
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("petScale")} label={t("settings.pet.scale")} />
 							{t("settings.pet.scale")}
 						</span>
@@ -107,7 +107,7 @@ export const PetTab = memo(function PetTab(props: PetTabProps) {
 				<SettingRow
 					level={1}
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("petId")} label={t("settings.pet.choose")} />
 							{t("settings.pet.choose")}
 						</span>

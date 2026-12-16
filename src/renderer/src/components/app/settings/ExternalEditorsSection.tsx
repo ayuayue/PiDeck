@@ -66,7 +66,7 @@ export function ExternalEditorsSection(props: { editors: ExternalEditorSettings;
 							<small className="block truncate text-caption text-muted-foreground">{setting.command ? t("editors.detectedFrom", { source: setting.detectedFrom ?? "manual" }) : t("editors.notConfigured")}</small>
 						</div>
 						<div className="flex flex-wrap items-center justify-end gap-2">
-							<Label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-caption text-muted-foreground">
+							<Label className="flex shrink-0 cursor-pointer items-center gap-1 text-caption text-muted-foreground">
 								<Checkbox checked={setting.enabled} onCheckedChange={(checked) => setEditor(editor.id, { enabled: checked === true })} />
 								{t("editors.enabled")}
 							</Label>

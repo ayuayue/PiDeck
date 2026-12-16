@@ -161,14 +161,14 @@ export function CommandPalette(props: CommandPaletteProps) {
 										</span>
 										{command.subtitle ? <span className="block truncate text-xs text-muted-foreground">{command.subtitle}</span> : null}
 									</span>
-									{command.kbd ? <kbd className="flex h-6 shrink-0 items-center rounded-md border border-border px-1.5 text-micro text-muted-foreground">{command.kbd}</kbd> : null}
+									{command.kbd ? <kbd className="flex h-6 shrink-0 items-center rounded-md border border-border px-1 text-micro text-muted-foreground">{command.kbd}</kbd> : null}
 								</CommandItem>
 							);
 						})}
 					</CommandGroup>
 				))}
 			</CommandList>
-			<div className="flex items-center gap-3 border-t border-border-subtle px-3 py-1.5 text-micro text-text-tertiary" aria-hidden="true">
+			<div className="flex items-center gap-3 border-t border-border-subtle px-3 py-1 text-micro text-text-tertiary" aria-hidden="true">
 				<span className="flex items-center gap-1">
 					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-[10px]">↑</kbd>
 					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-[10px]">↓</kbd>

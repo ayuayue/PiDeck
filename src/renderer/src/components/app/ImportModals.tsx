@@ -206,15 +206,15 @@ export function CodexImportModal(props: {
 						<span>{displayPath(props.project.path)}</span>
 					</div>
 					<div className="codex-import-actions">
-						<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={props.onRefresh} disabled={props.loading || props.importing}>
+						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={props.onRefresh} disabled={props.loading || props.importing}>
 							<RefreshCw size={14} />
 							{t("common.refresh")}
 						</Button>
-						<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={toggleAllVisible} disabled={filter.matched.length === 0}>
+						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={toggleAllVisible} disabled={filter.matched.length === 0}>
 							<Check size={14} />
 							{allSelected ? t("codex.selectNone") : t("common.selectAll")}
 						</Button>
-						<Button variant="default" size="sm" className="primary-action h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={props.onImport} disabled={props.importing || props.selectedPaths.length === 0}>
+						<Button variant="default" size="sm" className="primary-action h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={props.onImport} disabled={props.importing || props.selectedPaths.length === 0}>
 							{props.importing ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : <UploadCloud size={14} />}
 							{props.importing
 								? t("codex.importing")
@@ -247,7 +247,7 @@ export function CodexImportModal(props: {
 									<div key={session.sourcePath} className="codex-session-group">
 										{renderRow(session)}
 										{children.length > 0 && (
-											<Button type="button" variant="ghost" size="sm" className="codex-subagent-toggle h-auto px-1.5 text-xs" onClick={() => toggleSubagents(session.id)}>
+											<Button type="button" variant="ghost" size="sm" className="codex-subagent-toggle h-auto px-1 text-xs" onClick={() => toggleSubagents(session.id)}>
 												{expanded ? t("codex.hideSubagents", { count: children.length }) : t("codex.showSubagents", { count: children.length })}
 											</Button>
 										)}
@@ -263,7 +263,7 @@ export function CodexImportModal(props: {
 							})}
 							{grouped.orphanSubagents.length > 0 && (
 								<div className="codex-session-group">
-									<Button type="button" variant="ghost" size="sm" className="codex-subagent-toggle h-auto px-1.5 text-xs codex-orphan-subagents-title" onClick={() => setShowOrphanSubagents((current) => !current)}>
+									<Button type="button" variant="ghost" size="sm" className="codex-subagent-toggle h-auto px-1 text-xs codex-orphan-subagents-title" onClick={() => setShowOrphanSubagents((current) => !current)}>
 										{t("codex.orphanSubagents", { count: grouped.orphanSubagents.length })}
 									</Button>
 									{/* 孤儿子代理开合走共享折叠原语；display:contents 根不生成盒子。 */}
@@ -456,15 +456,15 @@ function SessionImportModal<T extends ImportSessionLike>(props: {
 					<div className="codex-import-actions">
 						{props.toolbarActions ?? (
 							<>
-								<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={props.onRefresh} disabled={props.loading || props.importing}>
+								<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={props.onRefresh} disabled={props.loading || props.importing}>
 									<RefreshCw size={14} />
 									{t("common.refresh")}
 								</Button>
-								<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={toggleAllVisible} disabled={filter.matched.length === 0}>
+								<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={toggleAllVisible} disabled={filter.matched.length === 0}>
 									<Check size={14} />
 									{allSelected ? copy("selectNone") : t("common.selectAll")}
 								</Button>
-								<Button variant="default" size="sm" className="primary-action h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={props.onImport} disabled={props.importing || props.selectedPaths.length === 0}>
+								<Button variant="default" size="sm" className="primary-action h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={props.onImport} disabled={props.importing || props.selectedPaths.length === 0}>
 									{props.importing ? <Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" /> : <UploadCloud size={14} />}
 									{props.importing ? copy("importing") : copy("importSelected", { count: props.selectedPaths.length })}
 								</Button>
@@ -651,19 +651,19 @@ export function DirectoryImportModal(props: {
 			headerExtra={
 				<div className="flex flex-wrap items-center gap-2 px-4 pb-3 text-xs text-muted-foreground">
 					<span className="whitespace-nowrap">{t("directoryImport.sourceLabel")}</span>
-					<span className="flex min-w-0 flex-1 items-center gap-1.5">
+					<span className="flex min-w-0 flex-1 items-center gap-1">
 						<code className="min-w-0 truncate" title={props.directory ?? undefined}>
 							{props.directory ?? t("directoryImport.noDirectory")}
 						</code>
 						{props.directory && (
-							<Button variant="ghost" size="sm" className="h-6 shrink-0 px-1.5 text-xs" onClick={props.onClearDirectory} disabled={props.importing}>
+							<Button variant="ghost" size="sm" className="h-6 shrink-0 px-1 text-xs" onClick={props.onClearDirectory} disabled={props.importing}>
 								{t("directoryImport.clearDirectory")}
 							</Button>
 						)}
 					</span>
 					{/* 过滤器只在已有会话行时有意义：首屏列表是「选目录」，摆过滤开关只会让人以为没扫到东西。 */}
 					{!pickingSource && (
-						<Label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap">
+						<Label className="flex cursor-pointer items-center gap-1 whitespace-nowrap">
 							<Checkbox checked={props.onlyMissingCwd} onCheckedChange={(value) => props.onSetOnlyMissingCwd(Boolean(value))} />
 							{t("directoryImport.onlyMissingCwd")}
 						</Label>
@@ -681,11 +681,11 @@ export function DirectoryImportModal(props: {
 			toolbarActions={
 				pickingSource ? (
 					<>
-						<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={props.onChooseDirectory}>
+						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={props.onChooseDirectory}>
 							<FolderOpen size={14} />
 							{t("directoryImport.chooseOther")}
 						</Button>
-						<Button variant="outline" size="sm" className="h-7 px-2.5 text-xs shadow-none rounded-lg gap-1.5" onClick={props.onRefreshSources} disabled={props.sourcesLoading}>
+						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={props.onRefreshSources} disabled={props.sourcesLoading}>
 							<RefreshCw size={14} />
 							{t("common.refresh")}
 						</Button>
@@ -710,7 +710,7 @@ export function DirectoryImportModal(props: {
 					<div className="codex-import-empty">
 						<strong>{t("directoryImport.ancestorTitle")}</strong>
 						<span>{t("directoryImport.ancestorDesc", { path: displayPath(props.directory ?? "") })}</span>
-						<Button variant="outline" size="sm" className="mt-2 h-7 gap-1.5 rounded-lg px-2.5 text-xs shadow-none" onClick={props.onClearDirectory}>
+						<Button variant="outline" size="sm" className="mt-2 h-7 gap-1 rounded-lg px-2 text-xs shadow-none" onClick={props.onClearDirectory}>
 							{t("directoryImport.backToSourceList")}
 						</Button>
 					</div>
@@ -718,7 +718,7 @@ export function DirectoryImportModal(props: {
 					<div className="codex-import-empty">
 						<strong>{t("directoryImport.filteredTitle", { count: props.hiddenByFilter })}</strong>
 						<span>{t("directoryImport.filteredDesc")}</span>
-						<Button variant="outline" size="sm" className="mt-2 h-7 gap-1.5 rounded-lg px-2.5 text-xs shadow-none" onClick={() => props.onSetOnlyMissingCwd(false)}>
+						<Button variant="outline" size="sm" className="mt-2 h-7 gap-1 rounded-lg px-2 text-xs shadow-none" onClick={() => props.onSetOnlyMissingCwd(false)}>
 							{t("directoryImport.showAll")}
 						</Button>
 					</div>
@@ -854,7 +854,7 @@ export function KimiWorkImportModal(props: {
 			onToggleAll={props.onToggleAll}
 			onImport={props.onImport}
 			headerSubtitle={
-				<span className="inline-flex min-w-0 items-baseline gap-1.5">
+				<span className="inline-flex min-w-0 items-baseline gap-1">
 					<strong className="shrink-0 font-medium text-foreground">{props.project.name}</strong>
 					<span className="min-w-0 truncate">{displayPath(props.project.path)}</span>
 				</span>
@@ -862,7 +862,7 @@ export function KimiWorkImportModal(props: {
 			// 项目路径已并入副标题，工具栏左侧只留计数，不再重复路径。
 			toolbarCopy={{ title: t("kimiwork.importCount", { count: props.sessions.length }), hint: "" }}
 			headerExtra={
-				<div className="flex flex-col gap-1.5 px-4 pb-3">
+				<div className="flex flex-col gap-1 px-4 pb-3">
 					{/* 数据目录卡片：探测结果 + 来源徽标 +「更改…」展开的手动指定（写入 settings.kimiWorkShareRoot，优先级最高） */}
 					<div className="rounded-lg border border-border bg-bg-muted/30 px-3 py-2 text-xs">
 						<div className="flex items-center gap-2">
@@ -871,13 +871,13 @@ export function KimiWorkImportModal(props: {
 							<code className="min-w-0 flex-1 truncate" title={found ?? undefined}>
 								{found ?? t("kimiwork.notFound")}
 							</code>
-							{found && props.shareRoot?.origin && <span className="shrink-0 rounded bg-surface-hover px-1.5 py-0.5 text-muted-foreground">{kimiWorkOriginCopy(props.shareRoot.origin)}</span>}
+							{found && props.shareRoot?.origin && <span className="shrink-0 rounded bg-surface-hover px-1 py-1 text-muted-foreground">{kimiWorkOriginCopy(props.shareRoot.origin)}</span>}
 							{found && props.shareRoot?.sessionsFound === false && (
 								<span className="shrink-0 text-warning" title={t("kimiwork.sessionsMissingHint")}>
 									{t("kimiwork.sessionsMissing")}
 								</span>
 							)}
-							<Button variant="ghost" size="sm" className="h-6 shrink-0 px-1.5 text-xs" onClick={() => setCustomRootOpen((open) => !open)} disabled={props.importing}>
+							<Button variant="ghost" size="sm" className="h-6 shrink-0 px-1 text-xs" onClick={() => setCustomRootOpen((open) => !open)} disabled={props.importing}>
 								{t("kimiwork.changeRoot")}
 							</Button>
 						</div>
@@ -885,11 +885,11 @@ export function KimiWorkImportModal(props: {
 							<div className="mt-2 flex items-center gap-2">
 								<span className="shrink-0 text-muted-foreground">{t("kimiwork.customRootLabel")}</span>
 								<Input value={props.customRootDraft} onChange={(event) => props.onSetCustomRootDraft(event.target.value)} placeholder={t("kimiwork.customRootPlaceholder")} className="h-7 min-w-0 flex-1 text-xs" />
-								<Button variant="outline" size="sm" className="h-7 shrink-0 px-2.5 text-xs shadow-none rounded-lg" onClick={props.onApplyCustomRoot} disabled={props.importing || !props.customRootDraft.trim()}>
+								<Button variant="outline" size="sm" className="h-7 shrink-0 px-2 text-xs shadow-none rounded-lg" onClick={props.onApplyCustomRoot} disabled={props.importing || !props.customRootDraft.trim()}>
 									{t("kimiwork.applyCustomRoot")}
 								</Button>
 								{props.customRoot && (
-									<Button variant="ghost" size="sm" className="h-7 shrink-0 px-1.5 text-xs" onClick={props.onClearCustomRoot} disabled={props.importing}>
+									<Button variant="ghost" size="sm" className="h-7 shrink-0 px-1 text-xs" onClick={props.onClearCustomRoot} disabled={props.importing}>
 										{t("kimiwork.clearCustomRoot")}
 									</Button>
 								)}
@@ -897,7 +897,7 @@ export function KimiWorkImportModal(props: {
 						)}
 					</div>
 					{/* 导入前知情：只读源不修改 Kimi Work 原文件；运行中导入可能缺最新条目；重复导入覆盖旧副本。 */}
-					<p className="flex items-start gap-1.5 text-micro leading-relaxed text-muted-foreground/80">
+					<p className="flex items-start gap-1 text-micro leading-relaxed text-muted-foreground/80">
 						<Info size={12} className="mt-px shrink-0" aria-hidden="true" />
 						<span>{t("kimiwork.impactNote")}</span>
 					</p>

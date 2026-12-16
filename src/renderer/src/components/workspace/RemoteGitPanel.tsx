@@ -236,7 +236,7 @@ export function RemoteGitPanel({ project, onOpenFile, onShowDiff }: { project: R
 	if (trustBlocked) {
 		return (
 			<div data-testid="remote-git-panel" data-project-id={project.id} className="git-panel relative flex min-h-0 flex-1 flex-col overflow-hidden text-foreground" aria-label={t("git.sourceControl")}>
-				<p data-testid="remote-git-blocked" role="alert" className="px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">
+				<p data-testid="remote-git-blocked" role="alert" className="px-2 py-1 text-micro text-[var(--git-desc-fg)]">
 					{t("remoteGit.trustRequired")}
 				</p>
 				<RemoteGitTrustGate project={project} onApproved={() => void services.refresh()} />
@@ -245,7 +245,7 @@ export function RemoteGitPanel({ project, onOpenFile, onShowDiff }: { project: R
 	}
 
 	const truncatedNote = truncated ? (
-		<p data-testid="remote-git-repos-truncated" className="border-b border-[var(--git-panel-border)] px-2.5 py-1 text-micro text-[var(--git-desc-fg)]">
+		<p data-testid="remote-git-repos-truncated" className="border-b border-[var(--git-panel-border)] px-2 py-1 text-micro text-[var(--git-desc-fg)]">
 			{t("remoteGit.repoReposTruncated")}
 		</p>
 	) : null;

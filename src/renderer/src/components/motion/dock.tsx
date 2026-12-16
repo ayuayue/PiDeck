@@ -26,7 +26,7 @@ export function Dock({ children, size = 44, className }: DockProps) {
 
 	return (
 		<DockContext.Provider value={ctx}>
-			<div className={cn("inline-flex h-auto items-end gap-1.5 rounded-2xl border border-border bg-card/80 px-2 py-1 shadow-2xl backdrop-blur-xl", className)}>{children}</div>
+			<div className={cn("inline-flex h-auto items-end gap-1 rounded-2xl border border-border bg-card/80 px-2 py-1 shadow-2xl backdrop-blur-xl", className)}>{children}</div>
 		</DockContext.Provider>
 	);
 }

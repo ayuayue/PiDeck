@@ -233,21 +233,21 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 							className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-md px-1 py-2 text-left transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-bg-hover/50 active:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 						>
 							<span className="min-w-0">
-								<span className="flex items-center gap-1.5 text-control font-medium text-foreground">
+								<span className="flex items-center gap-1 text-control font-medium text-foreground">
 									{t("settings.piProxyModels")}
 									{advancedOpen ? <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />}
 								</span>
-								<small className="mt-0.5 block text-caption leading-relaxed text-muted-foreground">{t("settings.piProxyModelsDesc")}</small>
+								<small className="mt-1 block text-caption leading-relaxed text-muted-foreground">{t("settings.piProxyModelsDesc")}</small>
 							</span>
 							{/* 固定宽度摘要：首次勾选时文案变化不能改变触发器高度/左列宽度，
 							    否则滚动锚定会把整个设置面板弹走（e2e/proxy-model-selection-scroll 守卫）。 */}
-							<span className="inline-flex w-24 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border-subtle bg-bg-muted/60 px-2 py-0.5 text-micro tabular-nums text-text-secondary">
+							<span className="inline-flex w-24 shrink-0 items-center justify-center whitespace-nowrap rounded-full border border-border-subtle bg-bg-muted/60 px-2 py-1 text-micro tabular-nums text-text-secondary">
 								{hasModelFilter ? t("settings.piProxyModelsSummaryOn", { count: selectedModels.size }) : t("settings.piProxyModelsSummaryOff")}
 							</span>
 						</button>
 					</CollapsibleTrigger>
 					<CollapsibleContent className="pt-2">
-						<div className="flex flex-col gap-2.5">
+						<div className="flex flex-col gap-2">
 							{/* 顶部操作行：搜索 + 已选计数 + 清空（结构对齐 Pi 管理模型列表头部） */}
 							<div className="flex flex-nowrap items-center gap-2 max-[820px]:flex-wrap">
 								<div className="relative min-w-0 flex-1 basis-52">
@@ -314,7 +314,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 									<span className="px-1 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsUnlistedProviders")}</span>
 									<div className="flex flex-col gap-1 rounded-md border border-warning/25 bg-warning/5 p-2">
 										{unlistedProviders.withModels.map((providerName) => (
-											<div key={providerName} className="flex min-w-0 items-baseline gap-2 px-2 py-0.5">
+											<div key={providerName} className="flex min-w-0 items-baseline gap-2 px-2 py-1">
 												<span className="min-w-0 flex-none font-mono text-caption text-foreground" title={providerName}>
 													{providerName}
 												</span>
@@ -329,7 +329,7 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 									<span className="px-1 text-micro font-medium text-muted-foreground">{t("settings.piProxyModelsNoModelProviders")}</span>
 									<div className="flex flex-col gap-1 rounded-md border border-border/60 bg-muted/20 p-2">
 										{unlistedProviders.withoutModels.map((providerName) => (
-											<div key={providerName} className="flex min-w-0 items-baseline gap-2 px-2 py-0.5">
+											<div key={providerName} className="flex min-w-0 items-baseline gap-2 px-2 py-1">
 												<span className="min-w-0 flex-none font-mono text-caption text-foreground" title={providerName}>
 													{providerName}
 												</span>
@@ -371,10 +371,10 @@ export const ProxyTab = memo(function ProxyTab(props: ProxyTabProps) {
 														<TableRow data-proxy-model-provider={provider} className="p-0 hover:bg-transparent">
 															<TableCell colSpan={2} className="p-0">
 																{/* 组头 = 折叠切换区 + 全选按钮（button 不能嵌套 button，故拆为两个平级按钮） */}
-																<div className="flex items-center gap-1 pr-1.5">
+																<div className="flex items-center gap-1 pr-1">
 																	<button
 																		type="button"
-																		className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+																		className="flex min-w-0 flex-1 cursor-pointer items-center gap-1 px-3 py-1 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 																		aria-expanded={expanded}
 																		onClick={() => toggleProviderGroup(provider)}
 																	>

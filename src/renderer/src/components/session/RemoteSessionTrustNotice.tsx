@@ -53,7 +53,7 @@ function RemoteSessionTrustNoticeBody(props: { state: SessionRemoteTrustState })
 	};
 
 	return (
-		<div role="status" data-testid="remote-session-trust-notice" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle bg-bg-panel px-3 py-1.5 text-caption">
+		<div role="status" data-testid="remote-session-trust-notice" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle bg-bg-panel px-3 py-1 text-caption">
 			{copy.icon}
 			{/* 标题与说明同一行：标题点明状态，说明给出「远端项目资源现在会不会被加载 + 决定何时生效」。 */}
 			<span className="shrink-0 font-medium text-foreground">{t(copy.title)}</span>

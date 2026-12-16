@@ -152,7 +152,7 @@ export function ContentStoreUpdatePanel(props: { api: ContentStoreApiGroup; text
 	const hasUpdate = Boolean(check?.ok && check?.hasUpdate);
 
 	return (
-		<div className="mb-3 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2.5">
+		<div className="mb-3 rounded-lg border border-border-subtle bg-bg-panel px-3 py-2">
 			<div className="flex flex-wrap items-start justify-between gap-2">
 				<div className="min-w-0">
 					<div className="flex flex-wrap items-center gap-2">
@@ -174,7 +174,7 @@ export function ContentStoreUpdatePanel(props: { api: ContentStoreApiGroup; text
 					{overlayActive && <small className="block text-caption text-muted-foreground">{props.text.restartHint}</small>}
 				</div>
 				{/* shrink-0 + flex-wrap + justify-end：窄窗口下按钮换行而不是溢出被裁 */}
-				<div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+				<div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
 					<Button variant="outline" size="sm" onClick={() => void handleCheck()} disabled={Boolean(busy)}>
 						<RefreshCw size={14} strokeWidth={1.8} aria-hidden="true" />
 						{busy === "check" ? t("config.contentStore.checking") : t("config.contentStore.check")}

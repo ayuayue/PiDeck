@@ -125,7 +125,7 @@ export function MobilePairingSection() {
 						<Input value={relayPort} inputMode="numeric" disabled={disabled} onChange={(event) => setRelayPort(event.target.value)} />
 					</label>
 					<label className="flex items-start gap-2">
-						<Checkbox className="mt-0.5" checked={relayExternal} disabled={disabled} onCheckedChange={(value) => setRelayExternal(value === true)} />
+						<Checkbox className="mt-1" checked={relayExternal} disabled={disabled} onCheckedChange={(value) => setRelayExternal(value === true)} />
 						<span className="text-caption text-text-secondary">{t("settings.mobile.relayExternal")}</span>
 					</label>
 					{relayExternal ? (

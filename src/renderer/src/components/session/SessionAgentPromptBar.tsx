@@ -43,8 +43,8 @@ export function SessionAgentPromptBar({ sessionId }: SessionAgentPromptBarProps)
 		<ComposerWidgetFrame data-testid="session-agent-prompt-bar" aria-label={t("agentPromptBar.aria")}>
 			{/* 受控呈现：折叠状态归 composer 通道单一持有，Radix 只承载高度动画（同 todo/subagents 卡）。 */}
 			<Collapsible open={!collapsed} className="contents">
-				<div className="flex h-9 w-full items-center gap-2.5 px-3">
-					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-expanded={!collapsed} onClick={toggleCollapsed}>
+				<div className="flex h-9 w-full items-center gap-2 px-3">
+					<button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={!collapsed} onClick={toggleCollapsed}>
 						<span className="flex size-4 shrink-0 items-center justify-center text-sm leading-none text-text-tertiary" aria-hidden="true">
 							<AgentIcon icon={agent.icon} />
 						</span>
@@ -72,7 +72,7 @@ export function SessionAgentPromptBar({ sessionId }: SessionAgentPromptBarProps)
 					)}
 				</div>
 				<CollapsibleContent className="px-3 pb-2">
-					<p className="mb-1.5 text-micro leading-4 text-text-tertiary">{t(armed ? "agentPromptBar.pendingHint" : "agentPromptBar.hint")}</p>
+					<p className="mb-1 text-micro leading-4 text-text-tertiary">{t(armed ? "agentPromptBar.pendingHint" : "agentPromptBar.hint")}</p>
 					{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
 					<pre className="max-h-40 overflow-y-auto rounded-md bg-bg-muted/40 p-2 font-mono text-micro leading-relaxed whitespace-pre-wrap break-words text-foreground/90">{agent.systemPrompt}</pre>
 				</CollapsibleContent>

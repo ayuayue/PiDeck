@@ -39,7 +39,7 @@ function DiscoveredPromptRow(props: {
 	return (
 		<TableRow>
 			<TableCell className="w-[22rem] max-w-[22rem]">
-				<div className="flex min-w-0 flex-col gap-0.5">
+				<div className="flex min-w-0 flex-col gap-1">
 					<div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
 						<FileText size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
 						<strong className="min-w-0 flex-1 break-words whitespace-normal">/{item.name}</strong>
@@ -331,7 +331,7 @@ export function PromptsTab(props: {
 							<span className="font-mono text-xs tabular-nums text-muted-foreground">{t("config.count.prompts", { count: visibleTemplateCount })}</span>
 							<small className="text-caption text-text-tertiary">{t("config.restartHint")}</small>
 						</div>
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1">
 							<Button variant="outline" size="sm" onClick={props.onRefresh} disabled={props.loading}>
 								{t("common.refresh")}
 							</Button>
@@ -374,7 +374,7 @@ export function PromptsTab(props: {
 									{/* 项目组：项目模板 + 项目侧托管资源 */}
 									{props.scope === "project" && projectTemplates.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.project")}
 											</TableCell>
 										</TableRow>
@@ -384,7 +384,7 @@ export function PromptsTab(props: {
 									{/* 全局组：全局模板 + 继承的全局托管资源 */}
 									{props.scope === "project" && globalTemplates.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.global")}
 											</TableCell>
 										</TableRow>
@@ -393,7 +393,7 @@ export function PromptsTab(props: {
 									{/* 全局拥有的只读发现行：项目作用域在「全局资源」下继承展示，全局作用域单独分组展示 */}
 									{props.scope === "global" && globalDiscoveryPrompts.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.discovered")}
 											</TableCell>
 										</TableRow>

@@ -135,7 +135,7 @@ export function FileDiff({ file, lines, status = "streaming", open, defaultOpen 
 					<span className="select-none pr-2 text-right tabular-nums text-muted-foreground/40">{line.oldLine}</span>
 					<span className="select-none pr-2 text-right tabular-nums text-muted-foreground/40">{line.newLine}</span>
 					<span className={cn("select-none text-center text-muted-foreground/45", type === "added" && "text-success", type === "removed" && "text-danger")}>{type === "added" ? "+" : type === "removed" ? "−" : ""}</span>
-					<AgentCodeLine code={line.content} tokens={tokens?.[index]} className="min-w-0 whitespace-pre px-1.5" />
+					<AgentCodeLine code={line.content} tokens={tokens?.[index]} className="min-w-0 whitespace-pre px-1" />
 				</div>
 			);
 		},
@@ -180,7 +180,7 @@ export function FileDiff({ file, lines, status = "streaming", open, defaultOpen 
 			</button>
 
 			<AgentDisclosure id={contentId} role="region" aria-labelledby={triggerId} open={currentOpen} transition={animateHeight ? undefined : { duration: 0 }}>
-				<div className="pl-6 pt-1.5">
+				<div className="pl-6 pt-1">
 					<div className="overflow-hidden rounded-xl bg-muted/80">
 						<div ref={viewportRef} data-slot="file-diff-viewport" aria-live="polite" className={maxHeight === null ? "overflow-x-auto" : "scrollbar-hide overflow-auto"} style={maxHeightStyle}>
 							<div className="font-mono text-xs leading-5">
@@ -190,7 +190,7 @@ export function FileDiff({ file, lines, status = "streaming", open, defaultOpen 
 						</div>
 
 						{canCopy ? (
-							<div className="flex justify-end px-2 pb-1.5 pt-1">
+							<div className="flex justify-end px-2 pb-1 pt-1">
 								<motion.button
 									type="button"
 									aria-label={copied ? "Copied" : "Copy diff"}

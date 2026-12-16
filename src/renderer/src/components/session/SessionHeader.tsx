@@ -88,7 +88,7 @@ export function SessionHeader(props: SessionHeaderProps) {
 	const { kbd: findKbd, aria: findAria } = useSessionFindShortcutHint();
 
 	const actions = (
-		<div ref={props.embedded ? props.headerRef : undefined} className={`chat-header-actions flex min-w-0 items-center justify-end gap-1.5${props.embedded ? " h-7 w-auto shrink-0" : ""}${isStarting ? " loading" : ""}`}>
+		<div ref={props.embedded ? props.headerRef : undefined} className={`chat-header-actions flex min-w-0 items-center justify-end gap-1${props.embedded ? " h-7 w-auto shrink-0" : ""}${isStarting ? " loading" : ""}`}>
 			{isAnonymous && (
 				<span className="anonymous-badge" title={t("app.anonymousChat")} aria-label={t("app.anonymousChat")}>
 					<HatGlasses size={14} aria-hidden="true" />
@@ -128,7 +128,7 @@ export function SessionHeader(props: SessionHeaderProps) {
          不再自铺 bg-background 白条——画布退档后白条会在会话页顶部形成色阶断层。 */
 			className="chat-header grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 bg-transparent px-3 py-1"
 		>
-			<div className="flex min-w-0 items-center gap-1.5">
+			<div className="flex min-w-0 items-center gap-1">
 				{props.onExitSplit ? (
 					<Button
 						type="button"
@@ -152,7 +152,7 @@ export function SessionHeader(props: SessionHeaderProps) {
             时用户反馈「项目不够明显」；换成可见面色后项目段一眼可辨，
             标题仍靠 text-foreground + font-medium 保持主次。 */}
 				{projectName ? (
-					<span className="max-w-40 shrink truncate rounded bg-accent px-1.5 py-0.5 text-caption text-foreground/80" title={projectName}>
+					<span className="max-w-40 shrink truncate rounded bg-accent px-1 py-1 text-caption text-foreground/80" title={projectName}>
 						{projectName}
 					</span>
 				) : null}

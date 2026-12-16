@@ -50,7 +50,7 @@ export function SidebarListSettings(props: { draft: AppSettings; updateDraft: (p
 			<SettingRow
 				anchor="appearance-sidebar-session-page-size"
 				title={
-					<span className="inline-flex items-center gap-1.5">
+					<span className="inline-flex items-center gap-1">
 						<DirtyMarker dirty={isDirty("sidebarSessionPageSize")} label={t("settings.sidebarSessionPageSize")} />
 						{t("settings.sidebarSessionPageSize")}
 					</span>
@@ -78,7 +78,7 @@ export function SidebarListSettings(props: { draft: AppSettings; updateDraft: (p
 			<SettingRow
 				anchor="appearance-sidebar-recent-page-size"
 				title={
-					<span className="inline-flex items-center gap-1.5">
+					<span className="inline-flex items-center gap-1">
 						<DirtyMarker dirty={isDirty("sidebarRecentPageSize")} label={t("settings.sidebarRecentPageSize")} />
 						{t("settings.sidebarRecentPageSize")}
 					</span>

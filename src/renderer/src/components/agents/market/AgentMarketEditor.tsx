@@ -119,13 +119,13 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 					)}
 
 					<div className="grid grid-cols-[minmax(0,1fr)_110px] gap-3">
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label htmlFor="agent-market-name" className="text-xs font-medium">
 								{t("agentMarket.fieldName")} <span className="text-destructive">*</span>
 							</Label>
 							<Input id="agent-market-name" value={name} onChange={(event) => setName(event.target.value)} placeholder={t("agentMarket.fieldNamePlaceholder")} maxLength={AGENT_PROFILE_NAME_MAX_CHARS} autoFocus />
 						</div>
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label htmlFor="agent-market-icon-trigger" className="text-xs font-medium">
 								{t("agentMarket.fieldIcon")}
 							</Label>
@@ -133,7 +133,7 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 						</div>
 					</div>
 
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-1">
 						<Label htmlFor="agent-market-description" className="text-xs font-medium">
 							{t("agentMarket.fieldDescription")}
 						</Label>
@@ -141,7 +141,7 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 					</div>
 
 					<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label htmlFor="agent-market-category" className="text-xs font-medium">
 								{t("agentMarket.fieldCategory")}
 							</Label>
@@ -164,7 +164,7 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 							</Select>
 						</div>
 
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label className="text-xs font-medium">{t("agentMarket.fieldModel")}</Label>
 							<div className="flex items-center gap-1">
 								<Button type="button" variant="outline" className="h-8 min-w-0 flex-1 justify-between px-2 font-mono text-xs" title={modelLabel} onClick={() => setModelPickerOpen(true)}>
@@ -182,7 +182,7 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 					</div>
 
 					<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label htmlFor="agent-market-backend" className="text-xs font-medium">
 								{t("agentMarket.backend")}
 							</Label>
@@ -213,7 +213,7 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 							<p className="text-micro leading-snug text-muted-foreground">{t("agentMarket.backendHint")}</p>
 						</div>
 
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label htmlFor="agent-market-thinking" className="text-xs font-medium">
 								{t("agentMarket.thinkingLevel")}
 							</Label>
@@ -245,7 +245,7 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 						</div>
 					</div>
 
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-1">
 						<Label htmlFor="agent-market-prompt" className="text-xs font-medium">
 							{t("agentMarket.fieldSystemPrompt")} <span className="text-destructive">*</span>
 						</Label>

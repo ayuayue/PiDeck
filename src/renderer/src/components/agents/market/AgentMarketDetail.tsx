@@ -56,7 +56,7 @@ export function AgentMarketDetail({ agent, selectionDefault, usePending, onClose
 			{/* scroll-ok: bounded —— 单个 agent 的详情面板，固定字段集（徽章 / 描述 / 模型 / 后端 / 提示词），行数不随数据增长。 */}
 			<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3">
 				{(agent.builtin || selectionDefault) && (
-					<div className="flex flex-wrap items-center gap-1.5">
+					<div className="flex flex-wrap items-center gap-1">
 						{agent.builtin && (
 							<Badge variant="neutral" size="sm">
 								{t("agentMarket.builtinBadge")}
@@ -87,42 +87,42 @@ export function AgentMarketDetail({ agent, selectionDefault, usePending, onClose
 				<div className="flex min-h-0 flex-col gap-1">
 					<span className="text-micro font-medium text-foreground">{t("agentMarket.detailPrompt")}</span>
 					{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-					<pre className="max-h-[300px] overflow-y-auto rounded-lg border border-border/40 bg-bg-muted/40 p-2.5 font-mono text-micro leading-relaxed break-words whitespace-pre-wrap text-foreground/90">{agent.systemPrompt}</pre>
+					<pre className="max-h-[300px] overflow-y-auto rounded-lg border border-border/40 bg-bg-muted/40 p-2 font-mono text-micro leading-relaxed break-words whitespace-pre-wrap text-foreground/90">{agent.systemPrompt}</pre>
 				</div>
 				<span className="text-micro text-text-tertiary">{usage}</span>
 			</div>
 
-			<footer className="flex shrink-0 flex-col gap-1.5 border-t border-border/40 px-4 py-3">
-				<div className="flex items-center gap-1.5">
+			<footer className="flex shrink-0 flex-col gap-1 border-t border-border/40 px-4 py-3">
+				<div className="flex items-center gap-1">
 					<Button type="button" size="sm" className="h-8 flex-1 text-xs" title={t("agentMarket.useInSessionHint")} loading={usePending} onClick={() => onUse(agent)}>
 						{t("agentMarket.use")}
 					</Button>
-					<Button type="button" variant="outline" size="sm" className="h-8 flex-1 gap-1.5 text-xs" onClick={() => onEdit(agent)}>
+					<Button type="button" variant="outline" size="sm" className="h-8 flex-1 gap-1 text-xs" onClick={() => onEdit(agent)}>
 						<Pencil className="size-3.5" aria-hidden="true" />
 						{t("agentMarket.edit")}
 					</Button>
 				</div>
 				{/* 用户反馈：「使用」= 复用会话页面，角色设定隐藏、只显示用户输入——入口旁必须写清这个语义。 */}
 				<p className="text-micro leading-snug text-muted-foreground">{t("agentMarket.useInSessionHint")}</p>
-				<div className="flex items-center gap-1.5">
-					<Button type="button" variant="ghost" size="sm" className="h-7 flex-1 justify-start gap-1.5 px-2 text-xs" onClick={() => void actions.duplicateAgent(agent)}>
+				<div className="flex items-center gap-1">
+					<Button type="button" variant="ghost" size="sm" className="h-7 flex-1 justify-start gap-1 px-2 text-xs" onClick={() => void actions.duplicateAgent(agent)}>
 						<Copy className="size-3.5" aria-hidden="true" />
 						{t("agentMarket.duplicate")}
 					</Button>
-					<Button type="button" variant="ghost" size="sm" className="h-7 flex-1 justify-start gap-1.5 px-2 text-xs" disabled={selectionDefault} onClick={() => void actions.setSelectionDefault(agent)}>
+					<Button type="button" variant="ghost" size="sm" className="h-7 flex-1 justify-start gap-1 px-2 text-xs" disabled={selectionDefault} onClick={() => void actions.setSelectionDefault(agent)}>
 						<Pin className="size-3.5" aria-hidden="true" />
 						{t("agentMarket.setSelectionDefault")}
 					</Button>
 				</div>
 				{agent.builtin && (
-					<Button type="button" variant="ghost" size="sm" className="h-7 justify-start gap-1.5 px-2 text-xs" onClick={() => void actions.resetBuiltinAgent(agent)}>
+					<Button type="button" variant="ghost" size="sm" className="h-7 justify-start gap-1 px-2 text-xs" onClick={() => void actions.resetBuiltinAgent(agent)}>
 						<RotateCcw className="size-3.5" aria-hidden="true" />
 						{t("agentMarket.resetBuiltin")}
 					</Button>
 				)}
 				<div className="flex items-center justify-between gap-2">
 					{agent.builtin ? <span className="text-micro leading-snug text-muted-foreground">{t("agentMarket.builtinNoDelete")}</span> : <span />}
-					<Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 gap-1.5 px-2 text-xs text-destructive hover:text-destructive" disabled={agent.builtin} onClick={() => onRequestDelete(agent)}>
+					<Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 gap-1 px-2 text-xs text-destructive hover:text-destructive" disabled={agent.builtin} onClick={() => onRequestDelete(agent)}>
 						<Trash2 className="size-3.5" aria-hidden="true" />
 						{t("agentMarket.delete")}
 					</Button>

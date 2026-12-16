@@ -25,7 +25,7 @@ export type StatusTabBadges = {
 
 function StatusTrigger(props: { value: SessionStatusTab; icon: ReactNode; label: string; badge: ReactNode; description: string; onClick: () => void }) {
 	return (
-		<TabsTrigger variant="line" value={props.value} aria-label={props.description} title={props.description} className="h-8 min-w-0 shrink gap-1.5 px-2.5 py-0" onClick={props.onClick}>
+		<TabsTrigger variant="line" value={props.value} aria-label={props.description} title={props.description} className="h-8 min-w-0 shrink gap-1 px-2 py-0" onClick={props.onClick}>
 			{props.icon}
 			{/* 紧凑模式：侧栏窄于 280px 时只留图标与计数 */}
 			<span className="hidden truncate @min-[280px]/status:inline">{props.label}</span>
@@ -57,7 +57,7 @@ export function StatusTabBar(props: { badges?: StatusTabBadges; collapsed: boole
 					badge={
 						running > 0 ? (
 							// 运行中计数 + 状态灯：与折叠条头部同一语义
-							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-warning/15 px-1 py-0.5 text-micro leading-none font-medium text-warning">
+							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-warning/15 px-1 py-1 text-micro leading-none font-medium text-warning">
 								<span className="size-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
 								{running}
 							</span>

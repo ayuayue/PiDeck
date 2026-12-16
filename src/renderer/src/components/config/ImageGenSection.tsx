@@ -353,7 +353,7 @@ export const ImageGenSection = forwardRef<ImageGenSectionHandle, ImageGenSection
 										</Select>
 									</SettingRow>
 									<SettingRow title={<span>{t("config.imagegen.models")}</span>}>
-										<div className="flex flex-wrap items-center justify-end gap-1.5">
+										<div className="flex flex-wrap items-center justify-end gap-1">
 											<Button type="button" variant="outline" size="sm" disabled={fetchingId === provider.id} onClick={() => void fetchModels(provider)}>
 												{fetchingId === provider.id ? t("config.fetchingModels") : t("config.fetchModels")}
 											</Button>
@@ -363,10 +363,10 @@ export const ImageGenSection = forwardRef<ImageGenSectionHandle, ImageGenSection
 										</div>
 									</SettingRow>
 									{/* 模型清单本身占满整行（输入框要够宽才能看清 id），因此不套 SettingRow 的 260px 控件列 */}
-									<div className="grid gap-1.5 px-1 pb-2">
+									<div className="grid gap-1 px-1 pb-2">
 										{fetchErrorByProvider[provider.id] ? <small className="text-caption leading-relaxed whitespace-pre-line text-danger">{fetchErrorByProvider[provider.id]}</small> : null}
 										{fetched.length > 0 ? (
-											<div className="mb-1 flex flex-col gap-2 rounded-md border border-border-subtle bg-background p-2.5">
+											<div className="mb-1 flex flex-col gap-2 rounded-md border border-border-subtle bg-background p-2">
 												<FetchedModelCombobox models={fetched} value={selectedIdsByProvider[provider.id] ?? []} existingModelIds={provider.models.filter(Boolean)} onChange={(ids) => setSelectedIdsByProvider((current) => ({ ...current, [provider.id]: ids }))} />
 												<div className="flex justify-end border-t border-border-subtle pt-2">
 													<Button
@@ -388,7 +388,7 @@ export const ImageGenSection = forwardRef<ImageGenSectionHandle, ImageGenSection
 											</div>
 										) : null}
 										{provider.models.map((modelId, index) => (
-											<div key={`${provider.id}-model-${index}`} className="flex items-center gap-1.5">
+											<div key={`${provider.id}-model-${index}`} className="flex items-center gap-1">
 												<Input
 													aria-label={t("config.imagegen.modelId")}
 													value={modelId}

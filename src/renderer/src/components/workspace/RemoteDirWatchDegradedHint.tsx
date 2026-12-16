@@ -13,7 +13,7 @@ export function RemoteDirWatchDegradedHint(props: { dirWatch: ProjectDirectoryWa
 	const { desired, covered, dropped, code } = props.dirWatch;
 	return (
 		<p data-testid="remote-file-tree-watch-degraded" className="flex items-start gap-1 px-2 py-1 text-label text-muted-foreground">
-			<AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+			<AlertTriangle className="mt-1 size-3.5 shrink-0" aria-hidden="true" />
 			{/*
 			 * 失败码来自 helper 的稳定码闭集（METHOD_NOT_FOUND / PERMISSION_DENIED …），是「为什么没监听」
 			 * 的真实原因；只附在已有文案后，不新增 UI 术语。计数文案本身已经说明需要手动刷新。
