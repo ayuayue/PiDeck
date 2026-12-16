@@ -1,5 +1,6 @@
 /**
- * 手机原生通知的纯差分。首帧只播种，避免把已经在跑的会话当成刚完成。
+ * 手机原生通知的纯差分。没有上一帧时只播种，避免把已经在跑的会话当成刚完成。
+ * 进程被杀掉后由调用方把上一帧忙碌快照喂回来，冷启动也能补发。
  * 忙碌口径与侧栏状态点一致：running / starting / pending / waiting。
  */
 
@@ -35,6 +36,27 @@ export function readAlertMemory(state: AlertState): AlertMemory {
 	return { busy, asks };
 }
 
+export type AlertMemorySnapshot = { busy: string[]; asks: string[] };
+
+function alertIds(values: unknown): string[] {
+	if (!Array.isArray(values)) return [];
+	return values.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 200).slice(0, 200);
+}
+
+/** 进程被杀掉后内存差分会丢。只存忙碌与待答的 id，冷启动用它和第一帧对比。 */
+export function snapshotAlertMemory(memory: AlertMemory): AlertMemorySnapshot {
+	return { busy: [...memory.busy].slice(0, 200), asks: [...memory.asks].slice(0, 200) };
+}
+
+export function restoreAlertMemory(raw: unknown): AlertMemory | null {
+	if (!raw || typeof raw !== "object") return null;
+	const record = raw as { busy?: unknown; asks?: unknown };
+	const busy = alertIds(record.busy);
+	const asks = alertIds(record.asks);
+	if (busy.length === 0 && asks.length === 0) return null;
+	return { busy: new Set(busy), asks: new Set(asks) };
+}
+
 export function diffNativeAlerts(previous: AlertMemory | null, state: AlertState): { memory: AlertMemory; alerts: NativeAlert[] } {
 	const memory = readAlertMemory(state);
 	if (!previous) return { memory, alerts: [] };
@@ -66,11 +88,10 @@ export function notificationId(kind: string, sessionId: string): number {
 }
 
 /**
- * 前台且正看着该会话时不发：页面里已经有提问条。
- * 后台，或回到前台后补上离开期间漏掉的变化，都要发。
- * 前台但问的是另一个会话，仍发 ask，否则侧栏外的提问会被漏掉。
+ * 正看着该会话时不发：页面里已经有结果。
+ * 切到别的会话、退到后台，或回到前台后补上离开期间的变化，都要发。
  */
 export function shouldPostNativeAlert(input: { active: boolean; catchUp: boolean; kind: NativeAlert["kind"]; sessionId: string; visibleSessionId: string }): boolean {
 	if (!input.active || input.catchUp) return true;
-	return input.kind === "ask" && input.sessionId !== input.visibleSessionId;
+	return input.sessionId !== input.visibleSessionId;
 }

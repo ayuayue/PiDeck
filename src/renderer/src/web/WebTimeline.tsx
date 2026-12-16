@@ -701,6 +701,7 @@ export function WebTimeline(props: {
 	hasActiveSession: boolean;
 	/** 首屏历史阶段：loading=骨架（ACP 冷会话要等 runtime 激活），error=重试入口。 */
 	historyPhase?: WebHistoryPhase | null;
+	holdHistoryLoading?: boolean;
 	/** 加载态文案（ACP 恢复与普通会话不同）。 */
 	historyLoadingLabel?: string;
 	onRetryHistory?: () => void;
@@ -884,8 +885,7 @@ export function WebTimeline(props: {
 
 	return (
 		<section className="message-timeline relative h-full min-h-0 flex-1 overflow-y-auto" ref={timelineRef} onScroll={updateScrollState}>
-			{/* 直接子节点的 16px 间距由共享 .message-list > * + * 规则提供；不要再叠 flex gap，
-			    否则 flex gap + margin 会在手机上把每段内容之间撑成 32px。 */}
+			{/* 间距只走 .message-list > * + *，不要再叠 flex gap，否则手机会变成 32px。 */}
 			<div className="message-list flex flex-col p-3 pb-4 sm:p-4 sm:px-6 sm:pb-6">
 				{/* 分页加载更多：历史向上前插，入口必须在消息流顶部——往上滚到顶才碰得到；
 					放底部语义反了（底部是最新消息）。前插后靠浏览器原生 scroll anchoring 稳住视口。 */}
@@ -907,9 +907,9 @@ export function WebTimeline(props: {
 						</div>
 						<p className="empty-hint">{t("web.emptySelection")}</p>
 					</div>
-				) : messages.length === 0 && props.historyPhase === "loading" ? (
+				) : (messages.length === 0 || props.holdHistoryLoading) && props.historyPhase === "loading" ? (
 					<WebHistoryLoading label={props.historyLoadingLabel ?? t("web.historyLoading")} />
-				) : messages.length === 0 && props.historyPhase === "error" ? (
+				) : (messages.length === 0 || props.holdHistoryLoading) && props.historyPhase === "error" ? (
 					<WebHistoryError onRetry={props.onRetryHistory} />
 				) : messages.length === 0 ? (
 					<div className="empty-state">

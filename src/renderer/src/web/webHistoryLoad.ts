@@ -145,3 +145,9 @@ export function decideHistorySnapshotApplication(input: {
 	}
 	return "apply";
 }
+
+/** 手机切回会话时磁盘可能还没落盘。返回 null 表示不再重试，改交给时间线的重试按钮。 */
+export function catchUpRetryDelay(attempt: number): number | null {
+	if (!Number.isInteger(attempt) || attempt < 0 || attempt >= 4) return null;
+	return 800 * (attempt + 1);
+}

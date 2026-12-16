@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diffNativeAlerts, notificationId, shouldPostNativeAlert } from "../src/renderer/src/mobile/nativeAlertDiff.ts";
+import { diffNativeAlerts, notificationId, restoreAlertMemory, shouldPostNativeAlert, snapshotAlertMemory } from "../src/renderer/src/mobile/nativeAlertDiff.ts";
 
 const running = { sessions: [{ id: "s1", title: "修通知" }], runtimes: [{ sessionId: "s1", status: "running" }], pendingUiRequests: [] };
 
@@ -27,8 +27,19 @@ test("a new ask notifies once and a different session ask still notifies in the 
 	assert.deepEqual(diffNativeAlerts(first.memory, { ...running, pendingUiRequests: [ask] }).alerts, []);
 	assert.equal(shouldPostNativeAlert({ active: true, catchUp: false, kind: "ask", sessionId: "s1", visibleSessionId: "s1" }), false);
 	assert.equal(shouldPostNativeAlert({ active: true, catchUp: false, kind: "ask", sessionId: "s2", visibleSessionId: "s1" }), true);
+	assert.equal(shouldPostNativeAlert({ active: true, catchUp: false, kind: "done", sessionId: "s1", visibleSessionId: "s1" }), false);
+	assert.equal(shouldPostNativeAlert({ active: true, catchUp: false, kind: "done", sessionId: "s1", visibleSessionId: "s2" }), true);
 	assert.equal(shouldPostNativeAlert({ active: false, catchUp: false, kind: "done", sessionId: "s1", visibleSessionId: "s1" }), true);
 	assert.equal(shouldPostNativeAlert({ active: true, catchUp: true, kind: "done", sessionId: "s1", visibleSessionId: "s1" }), true);
+});
+
+test("a killed process can still notify from the saved busy snapshot", () => {
+	const seeded = diffNativeAlerts(null, running);
+	const restored = restoreAlertMemory(snapshotAlertMemory(seeded.memory));
+	const done = diffNativeAlerts(restored, { sessions: running.sessions, runtimes: [{ sessionId: "s1", status: "idle" }] });
+	assert.equal(done.alerts[0]?.kind, "done");
+	assert.equal(restoreAlertMemory({ busy: [], asks: [] }), null);
+	assert.equal(restoreAlertMemory({ busy: ["ok", 1, ""], asks: "no" })?.busy.has("ok"), true);
 });
 
 test("notification ids stay stable and in the plugin range", () => {

@@ -67,7 +67,7 @@ import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
 import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
-import { decideHistorySnapshotApplication, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
+import { catchUpRetryDelay, decideHistorySnapshotApplication, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
@@ -272,9 +272,10 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 
 	// SSE 断线恢复：手机锁屏/切网/后台节流断流后，回前台/网络恢复/error 态时
 	// 从磁盘拉最新消息窗口覆盖本地（pi 侧不受影响，见 webStreamRecovery.ts）
-	const recoverFromDisk = async (notify: boolean) => {
+	const recoverFromDisk = async (notify: boolean, hold?: boolean) => {
 		const sessionId = activeSessionIdRef.current;
-		await refreshSessionMessages(sessionId, { fresh: true, recovery: true, notify });
+		if (hold && sessionId) setHistoryPhase({ sessionId, phase: "loading" });
+		await refreshSessionMessages(sessionId, { fresh: true, recovery: true, notify, catchUp: hold || undefined });
 	};
 	useEffect(() => {
 		const maybeRecover = (trigger: "poll" | "visibility" | "online" | "error") => {
@@ -289,7 +290,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			});
 			if (!decision.recover) return;
 			recoveryLastAttemptRef.current = Date.now();
-			void recoverFromDisk(decision.notify);
+			void recoverFromDisk(decision.notify, trigger === "visibility" && mobileViewport);
 		};
 		const onVisibility = () => maybeRecover("visibility");
 		const onOnline = () => maybeRecover("online");
@@ -301,7 +302,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			document.removeEventListener("visibilitychange", onVisibility);
 			window.removeEventListener("online", onOnline);
 		};
-	}, [status]);
+	}, [status, mobileViewport]);
 
 	// 回前台主动收掉死流：本端 /api/chat 的 SSE 是 POST 响应，后台断流后浏览器不会重放它，
 	// 页面只能看到半截内容（或等到 error 态）。这里把这条死流停掉，交给外部流订阅接管——
@@ -443,22 +444,18 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		if (nearBottom) revealHeader();
 	}, [nearBottom, revealHeader]);
 
-	// 切换会话：stale-while-revalidate——缓存命中先展示旧快照立即渲染，再后台重拉磁盘
-	// 最新（桌面端/其他端跑出的新消息不会漏）；未加载过的会话先挂骨架再拉首页注入。
-	// 旧实现无缓存时直接留空 messages，首屏会闪一帧「你好」空问候页，慢会话看起来像空白页。
+	// 桌面命中缓存先展示再重拉。手机必须先挂骨架，慢网也不能把旧内容当成已加载。
 	useEffect(() => {
 		if (!activeSessionId) {
 			setHistoryPhase(null);
 			return;
 		}
-		if (loadedSessionsRef.current.has(activeSessionId)) {
-			setMessages(messagesBySessionRef.current[activeSessionId] ?? []);
-			setHistoryPhase((current) => (current?.sessionId === activeSessionId ? null : current));
-		} else {
-			setHistoryPhase({ sessionId: activeSessionId, phase: "loading" });
-		}
-		void refreshSessionMessages(activeSessionId);
-	}, [activeSessionId, setMessages]);
+		const cached = loadedSessionsRef.current.has(activeSessionId);
+		if (cached) setMessages(messagesBySessionRef.current[activeSessionId] ?? []);
+		if (!cached || mobileViewport) setHistoryPhase({ sessionId: activeSessionId, phase: "loading" });
+		else setHistoryPhase((current) => (current?.sessionId === activeSessionId ? null : current));
+		void refreshSessionMessages(activeSessionId, mobileViewport ? { catchUp: true, fresh: true } : undefined);
+	}, [activeSessionId, setMessages, mobileViewport]);
 
 	/**
 	 * ACP 冷会话激活：历史在 agent CLI 侧，没有 runtime 时本地读不到（归档只覆盖
@@ -1107,13 +1104,21 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	 * authoritative：调用方已确认 runtime 就绪（activate 返回后），本次空结果就是权威历史，
 	 * 不受客户端 state 尚未收到新 runtime 的滞后影响。
 	 */
-	const refreshSessionMessages = (sessionId: string, options?: { force?: boolean; authoritative?: boolean; fresh?: boolean; recovery?: boolean; notify?: boolean }): Promise<UIMessage[] | undefined> => {
+	const refreshSessionMessages = (sessionId: string, options?: { force?: boolean; authoritative?: boolean; fresh?: boolean; recovery?: boolean; notify?: boolean; catchUp?: boolean; attempt?: number }): Promise<UIMessage[] | undefined> => {
 		if (!sessionId || sessionId !== activeSessionIdRef.current) return Promise.resolve(undefined);
 		// 代际在发起时冻结：返回时代际变了 = 期间发起了本地发送，这份快照可能早于本轮。
 		const epochAtStart = localSendEpochRef.current[sessionId] ?? 0;
 		// 流式期间取回的磁盘窗口不含收尾内容（工具多的回合甚至条数更多）：这类快照一律不落地，
 		// 由回合结束后的收尾重拉取一份新的。
 		const startedWhileStreaming = sessionId === activeSessionIdRef.current && (statusRef.current === "submitted" || statusRef.current === "streaming");
+		const holdCatchUp = (attempt: number) => {
+			const delay = catchUpRetryDelay(attempt);
+			if (delay === null || !options?.catchUp || activeSessionIdRef.current !== sessionId) return false;
+			window.setTimeout(() => {
+				if (activeSessionIdRef.current === sessionId) void refreshSessionMessages(sessionId, { ...options, fresh: true, attempt: attempt + 1 });
+			}, delay);
+			return true;
+		};
 		// 显式重载（编辑/删除/压缩后）与 ACP 权威重拉跳过竞态护栏：内容确实变了，以磁盘为准。
 		const authoritative = options?.authoritative === true || options?.force === true;
 		if (!options?.force && !options?.fresh) {
@@ -1161,6 +1166,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 					authoritative,
 				});
 				if (decision === "skip") {
+					const streamingNow = statusRef.current === "submitted" || statusRef.current === "streaming";
+					if (!streamingNow && holdCatchUp(options?.attempt ?? 0)) return;
 					clearLoadingPhaseIfHasLocal(sessionId, previous);
 					return;
 				}
@@ -1169,7 +1176,8 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				loadedSessionsRef.current.add(sessionId);
 				// 仅活跃会话且非流式中才注入（避免切走后串台/打断 SSE 渲染）；
 				// 流式结束后由 busy→idle 边沿收尾或下次切换时对齐。
-				if (options?.recovery || statusRef.current === "ready" || statusRef.current === "error") {
+				const live = statusRef.current === "submitted" || statusRef.current === "streaming";
+				if (options?.recovery || (options?.catchUp && !live) || statusRef.current === "ready" || statusRef.current === "error") {
 					if (authoritative && !history.length) clearLive();
 					setMessages(history);
 					if (options?.recovery || statusRef.current === "error") clearError();
@@ -1179,9 +1187,10 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 				return history;
 			} catch {
 				if (!isCurrent()) return;
+				if (holdCatchUp(options?.attempt ?? 0)) return;
 				notify(false);
-				// 刷新失败保持现状（下次轮询/操作会重试）；首次加载失败给时间线一个重试入口。
-				if (activeSessionIdRef.current === sessionId && !loadedSessionsRef.current.has(sessionId)) {
+				// 刷新失败保持现状（下次轮询/操作会重试）；首次加载和手机补拉失败给时间线一个重试入口。
+				if (activeSessionIdRef.current === sessionId && (options?.catchUp || !loadedSessionsRef.current.has(sessionId))) {
 					setHistoryPhase({ sessionId, phase: "error" });
 				}
 			}
@@ -1665,6 +1674,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 					messages={timelineMessages}
 					hasActiveSession={Boolean(activeSession)}
 					historyPhase={activeHistoryPhase}
+					holdHistoryLoading={mobileViewport}
 					historyLoadingLabel={activeSession?.backend === "acp" ? t("web.acpHistoryLoading") : t("web.historyLoading")}
 					onRetryHistory={retryActiveHistory}
 					hasMoreHistory={hasMoreHistory}
