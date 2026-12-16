@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 8c84207eb521af6732b1aaf52605fdcb49d9a2b4ca7b30df3ec523f2b93875b1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2095e92cef4cfdb0e429078a05b342a6df5bc4ac52a78b9a9878901b2e62f632（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -411,9 +411,24 @@ export const zhTW: Record<TranslationKey, string> = {
 	"acp.presetHome": "開啟文件",
 	"acp.presetAlreadyAdded": "{name} 已在列表中",
 	"acp.enabledHint": "例如，已安裝 Codex CLI 時，可直接選擇 CLI 組的 Codex App Server。關閉開關會停止啟動新程序，已執行的會話不受影響。",
-	"acp.showDiscoveredSessions": "顯示外部 ACP 歷史會話",
-	"acp.showDiscoveredSessionsHint": "後臺發現的會話預設隱藏；開啟後可在列表中檢視。",
+	"acp.showDiscoveredSessions": "自動顯示外部 ACP 歷史會話",
+	"acp.showDiscoveredSessionsHint": "預設關閉：側欄只顯示 PiDeck 內建立或手動接入的會話，且不後臺掃描外部 CLI；需要時可通過專案選單「匯入會話 → 接入外部 CLI 會話」按需匯入。",
 	"acp.discoveredSessionsCount": "另有 {count} 個外部 ACP 歷史會話預設隱藏，可在設定中顯示。",
+	"acp.importEntryButton": "接入 CLI 會話",
+	"acp.importTitle": "接入外部 CLI 會話（原生繼續）",
+	"acp.importSubtitle": "零複製登記到 PiDeck 側欄，開啟後由原 CLI 原生恢復繼續對話",
+	"acp.importCount": "發現 {count} 個外部 CLI 會話",
+	"acp.importing": "接入中…",
+	"acp.importSelected": "接入所選 ({count})",
+	"acp.importFilterAll": "全部",
+	"acp.importPartialErrors": "部分工具掃描失敗：{tools}",
+	"acp.importScanning": "正在掃描外部 CLI 會話…",
+	"acp.importEmptyTitle": "未發現可接入的外部 CLI 會話",
+	"acp.importEmptyDesc": "未在已啟用的外部 CLI 中找到屬於當前專案的歷史會話。",
+	"acp.importStatusImported": "已在列表中",
+	"acp.importStatusAvailable": "未接入",
+	"acp.importHasPiCopy": "已有 Pi 副本",
+	"acp.importDone": "已接入 {imported} 個外部 CLI 會話",
 	"acp.disabledHint": "ACP 多後端預設關閉（opt-in）：不影響 pi 會話，零執行時成本。開啟右上角開關後可登記並管理 agent CLI 工具。",
 	"acp.timeoutTitle": "超時保護",
 	"acp.timeoutDescription": "ACP 回合的兩個看門狗閾值，改完對之後的回合立即生效（無需重啟）。",
@@ -4611,6 +4626,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"menu.defaultOpen": "預設方式開啟",
 	"menu.exportHtml": "匯出 HTML",
 	"menu.exporting": "匯出中…",
+	"menu.importAcpSessions": "接入外部 CLI 會話（原生繼續）",
 	"menu.importCodex": "匯入 Codex 會話",
 	"menu.importClaude": "匯入 Claude 會話",
 	"menu.importQoder": "匯入 Qoder 會話",
@@ -8414,6 +8430,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agentMarket.backend": "後端",
 	"agentMarket.backendFollow": "跟隨預設",
 	"agentMarket.backendHint": "後端偏好，僅作提示：實際後端由新會話頁輸入框的後端選擇器決定（首次傳送時生效）",
+	"agentMarket.thinkingLevel": "思考強度",
+	"agentMarket.thinkingFollow": "跟隨預設",
+	"agentMarket.thinkingHint": "留空則跟隨會話或模型預設；當前模型不支援該檔位時會自動收斂",
 	"agentMarket.useArmed": "已帶著「{name}」開啟新會話頁，選好工作目錄後傳送即可",
 	"agentMarket.useFailed": "建立會話失敗：{error}",
 	"agentMarket.boundBadge": "智慧體會話",

@@ -2,10 +2,13 @@ import { useAtomValue, useSetAtom } from "jotai";
 import { useEffect, useRef, useState } from "react";
 import type { AgentBackend, AvailableModel } from "../../../shared/types";
 import {
+	agentProfilesAtom,
 	beginPiRuntimeThinkingLevelsAtom,
 	clearPiRuntimeThinkingLevelsAtom,
 	matchesPiRuntimeThinkingLevelsTarget,
 	modelPendingByIdAtom,
+	pendingAgentBindingAtom,
+	pendingAgentLaunchOverrideAtom,
 	piRuntimeThinkingLevelsBySessionIdAtomFamily,
 	resolvePiRuntimeThinkingLevelsAtom,
 	sessionRecordByIdAtomFamily,
@@ -19,6 +22,7 @@ import { showNotice } from "../utils/notice";
 import { isLiveRuntimeStatus } from "../utils/sessionCommands";
 import { resolveComposerLiveModel, resolveGuideDisplayModel, type ModelPending } from "../utils/modelPendingDisplay";
 import { resolveComposerThinkingLevel } from "../utils/thinkingDisplay";
+import { resolvePendingAgentForGuide, resolvePendingAgentGuideModel, resolvePendingAgentGuideThinking } from "../utils/pendingAgentLaunch";
 import { modelThinkingLevelOfMap } from "../../../shared/modelThinkingLevels";
 import { modelKey } from "../utils/preferenceCycle";
 import { GUIDE_BOOTSTRAP_SESSION_ID, WELCOME_DSH_MODEL_KEY, WELCOME_MODEL_KEY, isWelcomeModelLost, readWelcomeDshModelPreference, readWelcomeModelPreference, readWelcomeThinkingPreference, shouldClearWelcomePreference } from "../utils/chatSessionBootstrap";
@@ -65,6 +69,11 @@ export function useSessionPreferenceState(options: {
 	const beginPiRuntimeThinkingLevels = useSetAtom(beginPiRuntimeThinkingLevelsAtom);
 	const clearPiRuntimeThinkingLevels = useSetAtom(clearPiRuntimeThinkingLevelsAtom);
 	const resolvePiRuntimeThinkingLevels = useSetAtom(resolvePiRuntimeThinkingLevelsAtom);
+	const agents = useAtomValue(agentProfilesAtom);
+	const pendingAgentId = useAtomValue(pendingAgentBindingAtom);
+	const pendingAgentLaunchOverride = useAtomValue(pendingAgentLaunchOverrideAtom);
+	const setPendingAgentLaunchOverride = useSetAtom(pendingAgentLaunchOverrideAtom);
+	const pendingAgent = !record ? resolvePendingAgentForGuide(sessionId, pendingAgentId, agents) : undefined;
 	const [favoriteModels, setFavoriteModels] = useState<string[]>([]);
 	const [favoritesLoaded, setFavoritesLoaded] = useState(false);
 	/** 最近使用的供应商（最新在前）：模型选择器按此优先排列供应商分组。 */
@@ -151,7 +160,13 @@ export function useSessionPreferenceState(options: {
 			}
 		}
 	}, [clearWelcomePreference, welcomeModelStorageKey]);
-	const effectiveWelcomeModel = welcomeModelLost ? undefined : welcomeModel;
+	const effectiveWelcomeModel = resolvePendingAgentGuideModel({
+		pendingAgent,
+		override: pendingAgentLaunchOverride,
+		isDsh: isDshSession,
+		models,
+		welcomeModel: welcomeModelLost ? undefined : welcomeModel,
+	}).model;
 	// 引导页（无 record）模型高亮：与主进程创建解析同序（点选 > 显式默认 > 切换列表 > 上次使用）。
 	// 规则收拢到 resolveGuideDisplayModel，不再在本 hook 与 ComposerComponents 各写一份。
 	const guideDefaultModel = resolveGuideDisplayModel({
@@ -252,7 +267,7 @@ export function useSessionPreferenceState(options: {
 	// 最终生效的模型查同一张表，次序一致才能保证「显示的就是创建时套用的」。
 	// welcomePreferenceVersion 仅作重渲染信号（选择器关闭写入 localStorage 后强制重读）
 	void welcomePreferenceVersion;
-	const welcomeThinking = !record ? readWelcomeThinkingPreference()?.thinkingLevel : undefined;
+	const welcomeThinking = !record ? resolvePendingAgentGuideThinking({ pendingAgent, override: pendingAgentLaunchOverride, backend: options.backend, welcomeThinking: readWelcomeThinkingPreference()?.thinkingLevel }) : undefined;
 	const perModelThinkingDefault = modelThinkingLevelOfMap(options.modelThinkingLevels, resolvedLiveModel.provider, resolvedLiveModel.modelId);
 	const currentThinkingLevel = resolveComposerThinkingLevel({
 		// DSH：记录缺档位时用 host 投影的当前档位兜底（与模型同一份 runtime.state）；
@@ -322,6 +337,9 @@ export function useSessionPreferenceState(options: {
 		hiddenModels,
 		modelPending,
 		setModelPending,
+		pendingAgent,
+		pendingAgentLaunchOverride,
+		setPendingAgentLaunchOverride,
 		upsertSession,
 		toggleFavorite,
 		toggleHideModel,

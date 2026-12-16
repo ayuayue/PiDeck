@@ -4,7 +4,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const nativeProject = { id: "local", path: "/work/repo", environment: "native" };
 const tool = { id: "native-tool", enabled: true };
-const settings = { acpEnabled: true, acpTools: [tool] };
+const settings = { acpEnabled: true, acpShowDiscoveredSessions: true, acpTools: [tool] };
 const session = { namespace: "codex", toolId: tool.id, sessionId: "thread-id", cwd: nativeProject.path };
 const namespaces = new Map([[tool.id, "codex"]]);
 
@@ -117,6 +117,8 @@ test("background discovery skips disabled, SSH and WSL projects, including incom
 	}
 	for (const changedSettings of [
 		{ ...settings, acpEnabled: false },
+		{ ...settings, acpShowDiscoveredSessions: false },
+		{ acpEnabled: true, acpTools: [tool] },
 		{ ...settings, acpTools: [{ ...tool, enabled: false }] },
 	]) {
 		const f = setup();

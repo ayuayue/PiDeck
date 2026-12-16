@@ -302,12 +302,13 @@ export function useProjectSync(input: UseProjectSyncInput) {
 	}, [api, replaceProjectSessions, setCatalogLoadStateGuarded]);
 
 	useEffect(() => {
-		const refresh = () => {
+		const refresh = (event: Event) => {
+			const scan = Boolean((event as CustomEvent<{ enabled?: boolean }>).detail?.enabled);
 			for (const projectId of Object.keys(lastAppliedSessionIdsByProjectRef.current)) {
 				const request = (sessionRequestByProjectRef.current[projectId] ?? 0) + 1;
 				sessionRequestByProjectRef.current[projectId] = request;
 				void api.sessions
-					.listCatalog(projectId, { scan: false })
+					.listCatalog(projectId, { scan })
 					.then((records) => {
 						if (sessionRequestByProjectRef.current[projectId] === request) applyCatalogSessions(projectId, records);
 					})

@@ -13,6 +13,7 @@ import { t } from "../../i18n";
 import { DSH_INSTALL_SETTINGS_TARGET } from "../../utils/dshRuntimeHint";
 import type { NoticeKind } from "../../utils/notice";
 import { EnvironmentDialog, ImagePreviewModal } from "../app/AppParts";
+import { AcpImportModal } from "../app/AcpImportModal";
 import { AskPanelOverlay } from "../overlays/AskPanelOverlay";
 import { EnvironmentOverlay } from "../overlays/EnvironmentOverlay";
 import { ImportOverlayHost } from "../overlays/ImportOverlayHost";
@@ -275,6 +276,7 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 			{kimiWorkImportProject && <ImportOverlayHost kind="kimiwork" project={kimiWorkImportProject} controller={kimiWorkImportController} onClose={() => setKimiWorkImportProject(null)} />}
 			{minimaxImportProject && <ImportOverlayHost kind="minimax" project={minimaxImportProject} controller={minimaxImportController} onClose={() => setMinimaxImportProject(null)} />}
 			{directoryImportProject && <ImportOverlayHost kind="directory" project={directoryImportProject} controller={directoryImportController} onClose={() => setDirectoryImportProject(null)} />}
+			<AcpImportModal showToast={events.showToast} />
 
 			{/* 连接工作台：本机/远程只读浏览选择器；全应用唯一挂载点，不写入本地选中态。 */}
 			<ConnectedWorkbenchDialog />

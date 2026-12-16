@@ -1,6 +1,18 @@
 import { useState, type FormEvent } from "react";
 import { ChevronDown, Info, X } from "lucide-react";
-import { AGENT_PROFILE_BACKENDS, AGENT_PROFILE_CATEGORIES, AGENT_PROFILE_DESCRIPTION_MAX_CHARS, AGENT_PROFILE_NAME_MAX_CHARS, AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS, type AgentModelRef, type AgentProfile, type AgentProfileBackend, type AgentProfileCategory } from "../../../../../shared/types/agentProfile";
+import {
+	AGENT_PROFILE_BACKENDS,
+	AGENT_PROFILE_CATEGORIES,
+	AGENT_PROFILE_DESCRIPTION_MAX_CHARS,
+	AGENT_PROFILE_NAME_MAX_CHARS,
+	AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS,
+	AGENT_PROFILE_THINKING_LEVELS,
+	type AgentModelRef,
+	type AgentProfile,
+	type AgentProfileBackend,
+	type AgentProfileCategory,
+	type AgentThinkingLevel,
+} from "../../../../../shared/types/agentProfile";
 import { useBackendModelCatalog } from "../../../hooks/useBackendModelCatalog";
 import { t } from "../../../i18n";
 import { showNotice } from "../../../utils/notice";
@@ -14,6 +26,7 @@ import { Textarea } from "../../ui-shadcn/textarea";
 import { AGENT_CATEGORY_LABEL_KEYS } from "./AgentMarketCategoryChips";
 import { AgentIconPicker } from "./AgentIconPicker";
 import { AGENT_BACKEND_LABEL_KEYS, FOLLOW_DEFAULT_BACKEND_VALUE, isAgentProfileBackend } from "./agentBackendOptions";
+import { AGENT_THINKING_LABEL_KEYS, FOLLOW_DEFAULT_THINKING_VALUE, isAgentThinkingLevel } from "./agentThinkingOptions";
 import { useAgentMarketActions } from "./useAgentMarketActions";
 
 /**
@@ -55,6 +68,7 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 	const [systemPrompt, setSystemPrompt] = useState(agent?.systemPrompt ?? "");
 	const [selectedModel, setSelectedModel] = useState<AgentModelRef | undefined>(() => initialModelOf(agent));
 	const [backend, setBackend] = useState<AgentProfileBackend | undefined>(agent?.backend);
+	const [thinkingLevel, setThinkingLevel] = useState<AgentThinkingLevel | undefined>(agent?.thinkingLevel);
 	const [modelPickerOpen, setModelPickerOpen] = useState(false);
 	const [saving, setSaving] = useState(false);
 
@@ -82,9 +96,9 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 				category,
 				systemPrompt: systemPrompt.trim(),
 			};
-			// update 始终带上 backend 键（值为 undefined = 跟随默认）：IPC 结构化克隆保留自有键，
-			// 主进程据此删除字段；create 省略 backend 等价于未指定。
-			const saved = agent ? await actions.updateAgent(agent.id, { ...base, model: selectedModel ?? EMPTY_AGENT_MODEL_REF, backend }) : await actions.createAgent({ ...base, ...(selectedModel ? { model: selectedModel } : {}), ...(backend ? { backend } : {}) });
+			// update 始终带上 backend / thinkingLevel 键（值为 undefined = 跟随默认）：IPC 结构化克隆保留自有键，
+			// 主进程据此删除字段；create 省略等价于未指定。
+			const saved = agent ? await actions.updateAgent(agent.id, { ...base, model: selectedModel ?? EMPTY_AGENT_MODEL_REF, backend, thinkingLevel }) : await actions.createAgent({ ...base, ...(selectedModel ? { model: selectedModel } : {}), ...(backend ? { backend } : {}), ...(thinkingLevel ? { thinkingLevel } : {}) });
 			// 失败时 actions 已 toast 并返回 null：保留表单内容，用户改完可直接重试。
 			if (saved) onSaved();
 		} finally {
@@ -167,35 +181,68 @@ export function AgentMarketEditor({ agent, onSaved, onCancel }: AgentMarketEdito
 						</div>
 					</div>
 
-					<div className="flex flex-col gap-1.5">
-						<Label htmlFor="agent-market-backend" className="text-xs font-medium">
-							{t("agentMarket.backend")}
-						</Label>
-						<Select
-							value={backend ?? FOLLOW_DEFAULT_BACKEND_VALUE}
-							onValueChange={(value) => {
-								if (value === FOLLOW_DEFAULT_BACKEND_VALUE) {
-									setBackend(undefined);
-									return;
-								}
-								if (isAgentProfileBackend(value)) setBackend(value);
-							}}
-						>
-							<SelectTrigger id="agent-market-backend" size="sm" className="w-full text-xs">
-								<SelectValue />
-							</SelectTrigger>
-							<SelectContent>
-								<SelectItem value={FOLLOW_DEFAULT_BACKEND_VALUE} className="text-xs">
-									{t("agentMarket.backendFollow")}
-								</SelectItem>
-								{AGENT_PROFILE_BACKENDS.map((item) => (
-									<SelectItem key={item} value={item} className="text-xs">
-										{t(AGENT_BACKEND_LABEL_KEYS[item])}
+					<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+						<div className="flex flex-col gap-1.5">
+							<Label htmlFor="agent-market-backend" className="text-xs font-medium">
+								{t("agentMarket.backend")}
+							</Label>
+							<Select
+								value={backend ?? FOLLOW_DEFAULT_BACKEND_VALUE}
+								onValueChange={(value) => {
+									if (value === FOLLOW_DEFAULT_BACKEND_VALUE) {
+										setBackend(undefined);
+										return;
+									}
+									if (isAgentProfileBackend(value)) setBackend(value);
+								}}
+							>
+								<SelectTrigger id="agent-market-backend" size="sm" className="w-full text-xs">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={FOLLOW_DEFAULT_BACKEND_VALUE} className="text-xs">
+										{t("agentMarket.backendFollow")}
 									</SelectItem>
-								))}
-							</SelectContent>
-						</Select>
-						<p className="text-micro leading-snug text-muted-foreground">{t("agentMarket.backendHint")}</p>
+									{AGENT_PROFILE_BACKENDS.map((item) => (
+										<SelectItem key={item} value={item} className="text-xs">
+											{t(AGENT_BACKEND_LABEL_KEYS[item])}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<p className="text-micro leading-snug text-muted-foreground">{t("agentMarket.backendHint")}</p>
+						</div>
+
+						<div className="flex flex-col gap-1.5">
+							<Label htmlFor="agent-market-thinking" className="text-xs font-medium">
+								{t("agentMarket.thinkingLevel")}
+							</Label>
+							<Select
+								value={thinkingLevel ?? FOLLOW_DEFAULT_THINKING_VALUE}
+								onValueChange={(value) => {
+									if (value === FOLLOW_DEFAULT_THINKING_VALUE) {
+										setThinkingLevel(undefined);
+										return;
+									}
+									if (isAgentThinkingLevel(value)) setThinkingLevel(value);
+								}}
+							>
+								<SelectTrigger id="agent-market-thinking" size="sm" className="w-full text-xs">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									<SelectItem value={FOLLOW_DEFAULT_THINKING_VALUE} className="text-xs">
+										{t("agentMarket.thinkingFollow")}
+									</SelectItem>
+									{AGENT_PROFILE_THINKING_LEVELS.map((item) => (
+										<SelectItem key={item} value={item} className="text-xs">
+											{t(AGENT_THINKING_LABEL_KEYS[item])}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+							<p className="text-micro leading-snug text-muted-foreground">{t("agentMarket.thinkingHint")}</p>
+						</div>
 					</div>
 
 					<div className="flex flex-col gap-1.5">

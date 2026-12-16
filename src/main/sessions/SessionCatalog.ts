@@ -26,7 +26,7 @@ import {
 import { buildSessionIdAliasMap } from "../../shared/sessionIdAliases";
 import { arbitrateRuntimeMergeTitle, isFileSession, mergeSourceGroupInto } from "./sessionCatalogIdentityRepair";
 import type { SessionTitleFallbackKind } from "./sessionNameLine";
-import { readArchivedRemoteSessionEntry, type CatalogSnapshotState, type CatalogStateRead, persistLoadedNormalization, readCatalogState, remoteDismissalKey, writeCatalogSnapshot } from "./catalog/catalogFileStore";
+import { readArchivedRemoteSessionEntry, type CatalogSnapshotState, type CatalogStateRead, acpDismissalKey, persistLoadedNormalization, readCatalogState, remoteDismissalKey, writeCatalogSnapshot } from "./catalog/catalogFileStore";
 import {
 	attachRemoteLocatorEntry,
 	type CatalogMutation,
@@ -45,7 +45,9 @@ import {
 } from "./catalog/catalogEntryProjection";
 import { createCatalogDraft, type CreateDraftInput } from "./catalog/catalogDraftCreate";
 import { applyPersistedCatalogPatch, type SessionCatalogPatch } from "./catalog/catalogEntryUpdate";
-import { mergeAcpSessions } from "./catalog/catalogAcpDiscovery";
+import { importAcpSessionsIntoCatalog, mergeAcpSessions } from "./catalog/catalogAcpDiscovery";
+import type { AcpImportSessionInput, AcpImportSessionsResult, AcpSessionProvenance } from "../../shared/types/acp";
+import { acpSessionArchiveFilePath } from "../acp/AcpSessionArchive";
 import type { DiscoveredAcpSession } from "../acp/AcpSessionDiscovery";
 import { migrateLoadedCatalogEntries } from "./catalog/catalogLoadMigration";
 import { mergeScannedIntoCatalog, type ScannedMergeOptions } from "./catalog/catalogScannedMerge";
@@ -126,7 +128,7 @@ export type SessionCatalogEntry = {
 	dshSessionId?: string;
 	/** ACP 会话身份（agent 侧 sessionId）；backend=acp 时由 AcpAgentManager attach 回写，重启后 session/load 恢复。 */
 	acpSessionId?: string;
-	acpProvenance?: "pideck" | "discovered";
+	acpProvenance?: AcpSessionProvenance;
 	acpOrigin?: import("../../shared/acpSessionIdentity").AcpSessionOrigin;
 	acpImportedSessionId?: string;
 	/** DSH 权限预设（read-only/workspace-write/danger-full-access）：草稿期预选，激活时应用。 */
@@ -167,6 +169,8 @@ export type SessionCatalogFile = {
 	 * 单看 remoteSessionId 会把两台主机上的同名路径当成同一条。
 	 */
 	dismissedRemoteSessions?: DismissedRemoteSessionEntry[];
+	/** 用户删除过的外部 ACP 会话墓碑：自动发现跳过，手动导入清除。 */
+	dismissedAcpSessions?: DismissedAcpSessionEntry[];
 	/**
 	 * 远端（ssh locator）会话的**本机归档索引**：远端文件被 `mv` 进远端 `.pideck-archive/` 后，
 	 * 本机只剩这份索引——它既是「列出归档」的数据源，也是「取消归档」的恢复身份。
@@ -210,6 +214,7 @@ export type ArchivedRemoteSessionEntry = {
 /** 远端墓碑条目（P4.5a）：catalog 文件里持久化的「用户已从列表移除」的远端会话身份。
  *  具名而不是内联：跨 store 契约要求每个 hostId 字段都有可归属的属主（内联会变成 <unscoped>）。 */
 export type DismissedRemoteSessionEntry = { hostId: string; remoteSessionId: string };
+export type DismissedAcpSessionEntry = { namespace: string; acpSessionId: string };
 
 export type SessionCatalogContext = {
 	wslDistro?: string;
@@ -432,6 +437,7 @@ export class SessionCatalog implements HostRebindStorePort {
 	private dismissedDshSessionIds = new Set<string>();
 	/** 侧栏「移除记录」过的远端会话（键见 remoteDismissalKey）：远端扫描不得再列为「可导入」。 */
 	private dismissedRemoteSessionIds = new Set<string>();
+	private dismissedAcpSessionIds = new Set<string>();
 	/** 远端会话的本机归档索引（键 = 本机 sessionId）：远端归档的列表与恢复都只靠它。 */
 	private archivedRemoteSessions = new Map<string, ArchivedRemoteSessionEntry>();
 	private loaded = false;
@@ -517,35 +523,22 @@ export class SessionCatalog implements HostRebindStorePort {
 		let locatorNormalizationNeeded = false;
 		if (read.kind === "ok") {
 			this.entries = read.entries;
-			this.dismissedDshSessionIds = read.dismissedDshSessionIds;
-			this.dismissedRemoteSessionIds = read.dismissedRemoteSessionIds;
-			this.archivedRemoteSessions = read.archivedRemoteSessions;
-			this.revision = read.revision;
-			this.skipNextBackup = read.skipNextBackup;
+			this.applyReadMetadata(read);
 			locatorNormalizationNeeded = read.locatorNormalizationNeeded;
 		} else if (read.kind === "empty") {
-			// 首次运行：两个文件都不存在，不是损坏。
-			this.entries = [];
-			this.dismissedDshSessionIds = new Set();
-			this.dismissedRemoteSessionIds = new Set();
-			this.archivedRemoteSessions = new Map();
+			this.resetState();
 		} else {
 			// unsupported / unreadable：启动仍可用，但绝不把读不出来的快照当成"空 catalog"写回去。
 			this.needsRepair = true;
-			this.entries = [];
-			this.dismissedDshSessionIds = new Set();
-			this.dismissedRemoteSessionIds = new Set();
-			this.archivedRemoteSessions = new Map();
-			if (read.kind === "unsupported") {
-				void getAppLogger()?.error("session-catalog", "Catalog format is unsupported", { primary: read.error.message });
-			} else {
-				void getAppLogger()?.error("session-catalog", "Catalog and backup both failed to load", { primary: read.primary, backup: read.backup });
-			}
+			this.resetState();
+			if (read.kind === "unsupported") void getAppLogger()?.error("session-catalog", "Catalog format is unsupported", { primary: read.error.message });
+			else void getAppLogger()?.error("session-catalog", "Catalog and backup both failed to load", { primary: read.primary, backup: read.backup });
 		}
 		const migration = await migrateLoadedCatalogEntries(this.entries, {
 			originKeyForEntry: (entry) => this.originKeyForEntry(entry),
 			resolveFilePath: this.resolveFilePath,
 			fetchTitle: this.fetchTitle,
+			hasAcpArchive: (acpSessionId) => existsSync(acpSessionArchiveFilePath(this.rootDir, acpSessionId)),
 		});
 		this.entries = migration.entries;
 		// 以上归一化只在内存里做完了；**落盘**交给下面这一次写事务：它只在磁盘仍是我们读到的那一版
@@ -652,6 +645,15 @@ export class SessionCatalog implements HostRebindStorePort {
 			this.dismissedRemoteSessionIds.add(key);
 			return { value: undefined, changed: true };
 		});
+	}
+
+	async rememberDismissedAcpSession(input: DismissedAcpSessionEntry): Promise<void> {
+		this.assertLoaded();
+		const ns = input?.namespace?.trim(),
+			sid = input?.acpSessionId?.trim();
+		if (!ns || !sid) return;
+		const key = acpDismissalKey(ns, sid);
+		await this.enqueueMutation(() => (this.dismissedAcpSessionIds.has(key) ? { value: undefined, changed: false } : (this.dismissedAcpSessionIds.add(key), { value: undefined, changed: true })));
 	}
 
 	/**
@@ -1046,7 +1048,7 @@ export class SessionCatalog implements HostRebindStorePort {
 			if (patch.permissionPreset !== undefined) transient.permissionPreset = patch.permissionPreset ?? undefined;
 			if (patch.agentPreset !== undefined) transient.agentPreset = patch.agentPreset ?? undefined;
 			if (patch.acpToolId !== undefined) transient.acpToolId = patch.acpToolId ?? undefined;
-			if (patch.acpProvenance === "pideck") transient.acpProvenance = "pideck";
+			if (patch.acpProvenance === "pideck" || patch.acpProvenance === "imported") transient.acpProvenance = patch.acpProvenance;
 			if (patch.backend !== undefined) transient.backend = patch.backend;
 			// 切到生图/DSH 后端时需甩开 Pi 文件定位；路径变更时同步规范 locator。
 			if (patch.filePath !== undefined || patch.backend === "dsh" || patch.backend === "imagegen") {
@@ -1202,6 +1204,7 @@ export class SessionCatalog implements HostRebindStorePort {
 				piSessionId: entry.piSessionId,
 				dshSessionId: entry.dshSessionId,
 				acpSessionId: entry.acpSessionId,
+				acpProvenance: entry.acpProvenance,
 				agentPreset: entry.agentPreset,
 				status: entry.status,
 				originKey: entry.originKey,
@@ -1242,10 +1245,8 @@ export class SessionCatalog implements HostRebindStorePort {
 			if (input.promoteToActive && input.dshSessionId && !entry.filePath && entry.status === "draft") {
 				entry.status = "active";
 			}
-			// ACP 同语义：无本地文件，真正开聊（prompt dispatch）后才抬 active。
-			if (input.promoteToActive && input.acpSessionId && entry.status === "draft") {
-				entry.status = "active";
-			}
+			if (input.promoteToActive && input.acpSessionId && entry.status === "draft") entry.status = "active";
+			if (input.promoteToActive && entry.backend === "acp" && entry.acpProvenance === "discovered") entry.acpProvenance = "imported";
 			let mergedDuplicate = false;
 			if (entry.filePath) {
 				// #354 复审：运行时归并不是「找到一条就删」。破坏性归并前必须过与启动修复同一道
@@ -1293,6 +1294,7 @@ export class SessionCatalog implements HostRebindStorePort {
 				before.piSessionId !== entry.piSessionId ||
 				before.dshSessionId !== entry.dshSessionId ||
 				before.acpSessionId !== entry.acpSessionId ||
+				before.acpProvenance !== entry.acpProvenance ||
 				before.agentPreset !== entry.agentPreset ||
 				before.status !== entry.status ||
 				before.originKey !== entry.originKey ||
@@ -1533,8 +1535,17 @@ export class SessionCatalog implements HostRebindStorePort {
 		if (sessions.length === 0) return false;
 		return this.enqueueMutation((entries) => {
 			if (isCurrent && !isCurrent()) return { value: false, changed: false };
-			const changed = mergeAcpSessions(entries, projectId, sessions, namespaces, (id) => this.sessionLivenessProbe?.(id) ?? false);
+			const changed = mergeAcpSessions(entries, projectId, sessions, namespaces, (id) => this.sessionLivenessProbe?.(id) ?? false, this.dismissedAcpSessionIds);
 			return { value: changed, changed };
+		});
+	}
+
+	async importAcpSessions(projectId: string, sessions: readonly AcpImportSessionInput[], namespaces: ReadonlyMap<string, string>): Promise<AcpImportSessionsResult> {
+		this.assertLoaded();
+		if (sessions.length === 0) return { imported: 0, skipped: 0, sessionIds: [] };
+		return this.enqueueMutation((entries) => {
+			const { changed, ...result } = importAcpSessionsIntoCatalog(entries, projectId, sessions, namespaces, (id) => this.sessionLivenessProbe?.(id) ?? false, this.dismissedAcpSessionIds);
+			return { value: result, changed };
 		});
 	}
 
@@ -1714,26 +1725,36 @@ export class SessionCatalog implements HostRebindStorePort {
 		return await readCatalogState(this.filePath);
 	}
 
+	private resetState(): void {
+		this.entries = [];
+		this.dismissedDshSessionIds = new Set();
+		this.dismissedRemoteSessionIds = new Set();
+		this.dismissedAcpSessionIds = new Set();
+		this.archivedRemoteSessions = new Map();
+	}
+
+	private applyReadMetadata(read: Extract<CatalogStateRead, { kind: "ok" }>): void {
+		this.dismissedDshSessionIds = read.dismissedDshSessionIds;
+		this.dismissedRemoteSessionIds = read.dismissedRemoteSessionIds;
+		this.dismissedAcpSessionIds = read.dismissedAcpSessionIds;
+		this.archivedRemoteSessions = read.archivedRemoteSessions;
+		this.revision = read.revision;
+		this.skipNextBackup = read.skipNextBackup;
+	}
+
 	/** 写事务的读步：重读磁盘并把内存对齐到它。读不出来就 fail closed，绝不猜成“空 catalog”。 */
 	private async readFreshSnapshot(): Promise<{ state: SessionCatalogEntry[]; revision: number }> {
 		const read = await this.readCatalogState();
 		if (read.kind === "unsupported") throw read.error;
 		if (read.kind === "unreadable") throw new Error(SESSION_CATALOG_NEEDS_REPAIR);
 		if (read.kind === "empty") {
-			this.entries = [];
-			this.dismissedDshSessionIds = new Set();
-			this.dismissedRemoteSessionIds = new Set();
-			this.archivedRemoteSessions = new Map();
+			this.resetState();
 			this.revision = 0;
 			this.skipNextBackup = false;
 			return { state: this.entries, revision: 0 };
 		}
 		this.entries = preserveUnchangedRecords(this.entries, read.entries);
-		this.dismissedDshSessionIds = read.dismissedDshSessionIds;
-		this.dismissedRemoteSessionIds = read.dismissedRemoteSessionIds;
-		this.archivedRemoteSessions = read.archivedRemoteSessions;
-		this.revision = read.revision;
-		this.skipNextBackup = read.skipNextBackup;
+		this.applyReadMetadata(read);
 		return { state: this.entries, revision: read.revision };
 	}
 
@@ -1747,6 +1768,7 @@ export class SessionCatalog implements HostRebindStorePort {
 		return {
 			dismissedDshSessionIds: this.dismissedDshSessionIds,
 			dismissedRemoteSessionIds: this.dismissedRemoteSessionIds,
+			dismissedAcpSessionIds: this.dismissedAcpSessionIds,
 			archivedRemoteSessions: this.archivedRemoteSessions,
 			skipNextBackup: this.skipNextBackup,
 		};

@@ -20,12 +20,13 @@ import {
 	type AgentProfileBackend,
 	type AgentProfileCategory,
 	type AgentProfileSnapshot,
+	type AgentThinkingLevel,
 	type BindAgentSessionInput,
 	type CreateAgentProfileInput,
 	type UpdateAgentMarketSettingsInput,
 } from "../../shared/types";
 import type { AgentProfileStore } from "../agents/AgentProfileStore";
-import { isAgentModelFieldValid, isAgentProfileBackend, isAgentProfileCategory, normalizeBindingId, type AgentProfilePatch } from "../agents/agentProfileNormalize";
+import { isAgentModelFieldValid, isAgentProfileBackend, isAgentProfileCategory, isAgentThinkingLevel, normalizeBindingId, type AgentProfilePatch } from "../agents/agentProfileNormalize";
 import type { AppLogger } from "../logging/AppLogger";
 
 export type AgentProfileIpcDeps = {
@@ -223,6 +224,7 @@ function parseCreateInput(value: unknown): CreateAgentProfileInput {
 	const category = parseCategory(value.category);
 	const model = parseModelRef(value.model);
 	const backend = parseBackend(value.backend);
+	const thinkingLevel = parseThinkingLevel(value.thinkingLevel);
 	return {
 		name: parseRequiredText(value.name, "name", AGENT_PROFILE_NAME_MAX_CHARS),
 		systemPrompt: parseRequiredText(value.systemPrompt, "system prompt", AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS),
@@ -230,8 +232,9 @@ function parseCreateInput(value: unknown): CreateAgentProfileInput {
 		...(icon === undefined ? {} : { icon }),
 		...(category === undefined ? {} : { category }),
 		...(model ? { model } : {}),
-		// 新建时 null 与缺省同义：没有「清除」语义，直接不写该字段（= 跟随默认后端）。
+		// 新建时 null 与缺省同义：没有「清除」语义，直接不写该字段（= 跟随默认）。
 		...(backend === null || backend === undefined ? {} : { backend }),
+		...(thinkingLevel === null || thinkingLevel === undefined ? {} : { thinkingLevel }),
 	};
 }
 
@@ -246,9 +249,10 @@ function parseUpdatePatch(value: unknown): AgentProfilePatch {
 	if (value.category !== undefined) patch.category = parseCategory(value.category) ?? "general";
 	const model = parseModelRef(value.model);
 	if (model !== undefined) patch.model = model;
-	// 后端用 hasOwn 判定：编辑器「跟随默认」会把 backend 显式置 undefined（清除），
+	// 后端与思考强度用 hasOwn 判定：编辑器「跟随默认」会显式置 undefined（清除），
 	// 与「键缺失 = 保留原值」是两种语义（与 model 的 null 清空同一套约定）。
 	if (Object.hasOwn(value, "backend")) patch.backend = parseBackend(value.backend);
+	if (Object.hasOwn(value, "thinkingLevel")) patch.thinkingLevel = parseThinkingLevel(value.thinkingLevel);
 	return patch;
 }
 
@@ -260,6 +264,14 @@ function parseBackend(value: unknown): AgentProfileBackend | null | undefined {
 	if (value === undefined) return undefined;
 	if (value === null) return null;
 	if (!isAgentProfileBackend(value)) throw new Error("Invalid agent profile: backend");
+	return value;
+}
+
+/** 思考强度：缺省 = 未提供；null/undefined = 清除（跟随默认）；白名单外抛错。 */
+function parseThinkingLevel(value: unknown): AgentThinkingLevel | null | undefined {
+	if (value === undefined) return undefined;
+	if (value === null) return null;
+	if (!isAgentThinkingLevel(value)) throw new Error("Invalid agent profile: thinkingLevel");
 	return value;
 }
 

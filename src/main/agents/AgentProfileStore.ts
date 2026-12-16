@@ -175,6 +175,7 @@ export class AgentProfileStore {
 			category: source.category,
 			...(source.model ? { model: { ...source.model } } : {}),
 			...(source.backend ? { backend: source.backend } : {}),
+			...(source.thinkingLevel ? { thinkingLevel: source.thinkingLevel } : {}),
 			createdAt: now,
 			updatedAt: now,
 			usageCount: 0,

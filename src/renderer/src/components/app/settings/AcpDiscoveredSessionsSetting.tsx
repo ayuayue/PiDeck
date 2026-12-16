@@ -23,7 +23,7 @@ export function AcpDiscoveredSessionsSetting() {
 		setEnabled(next);
 		try {
 			await desktopApi.settings.update({ acpShowDiscoveredSessions: next });
-			window.dispatchEvent(new Event("pideck-acp-visibility-changed"));
+			window.dispatchEvent(new CustomEvent("pideck-acp-visibility-changed", { detail: { enabled: next } }));
 		} catch {
 			setEnabled(!next);
 		}

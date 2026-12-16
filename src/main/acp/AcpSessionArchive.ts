@@ -95,7 +95,7 @@ export class AcpSessionArchive {
 	 * 与 session-store 的 tables/<sha1>.table 同口径，排查时能用同一套哈希对照。
 	 */
 	filePathFor(acpSessionId: string): string {
-		return join(this.dir, `${sha1(acpSessionId)}.json`);
+		return acpSessionArchiveFilePath(this.deps.userDataDir, acpSessionId);
 	}
 
 	/**
@@ -168,6 +168,11 @@ export class AcpSessionArchive {
 		await mkdir(dir, { recursive: true });
 		return dir;
 	}
+}
+
+/** 供目录迁移与归档读写共用的单一路径派生：userData/acp-sessions/<sha1>.json。 */
+export function acpSessionArchiveFilePath(userDataDir: string, acpSessionId: string): string {
+	return join(userDataDir, ARCHIVE_DIR_NAME, `${sha1(acpSessionId)}.json`);
 }
 
 /** sha1 十六进制：路径安全的会话指纹（外部 id 可能含分隔符/盘符/..）。 */

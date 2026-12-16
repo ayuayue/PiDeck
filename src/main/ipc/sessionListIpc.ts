@@ -5,6 +5,7 @@
  */
 import { ipcMain } from "electron";
 import { agentEventTags, ipcChannels } from "../../shared/ipc";
+import { isAcpEntryVisible } from "../../shared/acpSessionVisibility";
 import { linkAcpImportedCopies } from "../../shared/acpSessionIdentity";
 import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
 import { distinctAcpSessions } from "../sessions/catalog/catalogAcpDiscovery";
@@ -199,7 +200,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 			const remoteCachedRecords = sessionCatalog
 				.listEntries()
 				.filter((entry) => entry.projectId === projectId)
-				.filter((entry) => settingsStore.get().acpShowDiscoveredSessions === true || entry.backend !== "acp" || entry.acpProvenance !== "discovered")
+				.filter((entry) => isAcpEntryVisible(entry, settingsStore.get().acpShowDiscoveredSessions === true))
 				.map((entry) => recordFromEntry(entry));
 			// 远端项目只有目录缓存可读，没有本机扫描可调度。渲染层靠「catalog 已刷新」推送揭开 loading，
 			// 所以这里必须主动补一次推送，否则空缓存的远端项目会一直停在「正在加载历史会话…」直到看门狗兜底。
@@ -246,7 +247,7 @@ export function registerSessionListIpc(deps: SessionListIpcDeps): void {
 		const showDiscoveredAcp = settings.acpShowDiscoveredSessions === true;
 		const cachedRecords = await filterLiveSessionRecords(
 			entries
-				.filter((entry) => showDiscoveredAcp || entry.backend !== "acp" || entry.acpProvenance !== "discovered")
+				.filter((entry) => isAcpEntryVisible(entry, showDiscoveredAcp))
 				.map((entry) => recordFromEntry(entry))
 				.sort((left, right) => right.updatedAt - left.updatedAt)
 				.filter((record) => {

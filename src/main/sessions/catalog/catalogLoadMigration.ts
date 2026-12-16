@@ -1,7 +1,7 @@
 import { looksLikePiSessionFileStem } from "../../../shared/sessionIdentity";
 import type { SessionCatalogEntry, SessionFilePathResolver, SessionTitleFetcher } from "../SessionCatalog";
 import { repairSessionCatalogIdentities } from "../sessionCatalogIdentityRepair";
-import { isPlaceholderCatalogTitle } from "./catalogTitleOwnership";
+import { isPlaceholderCatalogTitle, resolveTitleOrigin } from "./catalogTitleOwnership";
 
 /**
  * 加载期存量归一（版本迁移）：把  里的内存归一化步骤原样搬出来，逻辑、顺序、注释都不变。
@@ -11,6 +11,8 @@ export type LoadedCatalogMigrationDeps = {
 	readonly originKeyForEntry: (entry: SessionCatalogEntry) => string | undefined;
 	readonly resolveFilePath: SessionFilePathResolver | undefined;
 	readonly fetchTitle: SessionTitleFetcher | undefined;
+	/** 检测本地 userData/acp-sessions 下是否存在该 ACP 会话的归档快照（有归档 = 曾在 PiDeck 中实际互动）。 */
+	readonly hasAcpArchive?: (acpSessionId: string) => boolean;
 };
 
 export async function migrateLoadedCatalogEntries(loaded: SessionCatalogEntry[], deps: LoadedCatalogMigrationDeps): Promise<{ entries: SessionCatalogEntry[]; migrated: boolean }> {
@@ -77,12 +79,24 @@ export async function migrateLoadedCatalogEntries(loaded: SessionCatalogEntry[],
 		migrated = true;
 	}
 
-	// ACP 来源标记兼容迁移：有恢复身份的旧记录通常来自后台发现；没有身份的
-	// 草稿/已创建记录归 PiDeck 所有。该判断只运行一次且幂等，后续扫描不会改回。
-	const unmarkedAcp = entries.filter((entry) => entry.backend === "acp" && entry.acpProvenance === undefined);
-	if (unmarkedAcp.length > 0) {
-		for (const entry of unmarkedAcp) entry.acpProvenance = entry.acpOrigin ? "discovered" : "pideck";
-		migrated = true;
+	// ACP 来源标记兼容迁移：旧版 mergeAcpSessions 会把 PiDeck 自建会话也回填 acpOrigin，
+	// 因此不能仅靠「有 acpOrigin」就判成 discovered。按正向证据保守保留：
+	// 1. 未打标且无 acpOrigin；2. 在 PiDeck 改过名或走过自动命名（manual/auto）；3. 本地存在 deck 归档快照。
+	// 同时对早期误判成 discovered 且带 acpOrigin + 正向互动证据的条目做一次幂等自愈。
+	const hasExplicitPideckEvidence = (entry: SessionCatalogEntry): boolean => {
+		const titleOrigin = resolveTitleOrigin(entry);
+		if (titleOrigin === "manual" || titleOrigin === "auto") return true;
+		return Boolean(entry.acpSessionId && deps.hasAcpArchive?.(entry.acpSessionId));
+	};
+	for (const entry of entries) {
+		if (entry.backend !== "acp") continue;
+		if (entry.acpProvenance === undefined) {
+			entry.acpProvenance = !entry.acpOrigin || hasExplicitPideckEvidence(entry) ? "pideck" : "discovered";
+			migrated = true;
+		} else if (entry.acpProvenance === "discovered" && entry.acpOrigin && hasExplicitPideckEvidence(entry)) {
+			entry.acpProvenance = "pideck";
+			migrated = true;
+		}
 	}
 
 	// 兼容旧数据：早期版本把 DSH 会话当 pi 会话 attach（filePath=host zstd 文件、

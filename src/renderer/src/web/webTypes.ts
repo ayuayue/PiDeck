@@ -87,6 +87,8 @@ export type WebState = {
  * 智能体投影（/api/agents）：与桌面「智能体」页同一份 AgentProfileStore。
  * Web 端只读 + 「使用」（建会话并落绑定）；创建/编辑/删除留在桌面端。
  */
+import type { ModelThinkingLevel } from "../../../shared/modelThinkingLevels";
+
 export type WebAgentProfile = {
 	id: string;
 	name: string;
@@ -96,6 +98,7 @@ export type WebAgentProfile = {
 	builtin: boolean;
 	backend?: "pi" | "dsh";
 	model?: { provider: string; modelId: string };
+	thinkingLevel?: ModelThinkingLevel;
 	systemPrompt?: string;
 	usageCount: number;
 	updatedAt: number;

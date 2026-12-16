@@ -48,7 +48,7 @@ export interface UseSessionActionsOptions {
 	defaultBackend?: AgentBackend;
 	api: {
 		sessions: {
-			updateRecord: (sessionId: string, patch: { acpProvenance: "pideck" }) => Promise<SessionRecord>;
+			updateRecord?: (sessionId: string, patch: { acpProvenance: "pideck" | "imported" }) => Promise<SessionRecord>;
 			copyRecord: (sessionId: string) => Promise<{ cancelled?: boolean; targetSessionId?: string }>;
 			exportRecordHtml: (sessionId: string) => Promise<{ path: string }>;
 			deleteRecord: (sessionId: string) => Promise<boolean>;
@@ -75,12 +75,6 @@ export function useSessionActions(options: UseSessionActionsOptions) {
 	function commitSessionSelection(projectId: string, sessionId: string | undefined, scrollToEnd: boolean) {
 		setActiveProjectId(projectId);
 		setCurrentSessionId(sessionId);
-		if (sessionId) {
-			const record = getSessionRecord(sessionId) ?? getProjectSessionRecords(projectId).find((candidate) => candidate.id === sessionId);
-			if (record?.backend === "acp" && record.acpProvenance === "discovered") {
-				void api.sessions.updateRecord(sessionId, { acpProvenance: "pideck" }).catch(() => undefined);
-			}
-		}
 		void scrollToEnd;
 	}
 

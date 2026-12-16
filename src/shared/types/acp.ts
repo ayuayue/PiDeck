@@ -10,10 +10,18 @@ import type { AcpPermissionLevel } from "../acpPermissionLevels";
 /** Missing protocol preserves existing ACP registrations. Native Codex still uses the external-tool lifecycle. */
 export type AcpToolProtocol = "acp" | "codex-app-server";
 
+/**
+ * ACP 会话来源三态：
+ * - pideck：在 PiDeck 内新建；
+ * - imported：用户通过按需导入显式接入，或在外部会话中实际发送消息/固定后收编；
+ * - discovered：开启后台自动发现时扫描到的未认领外部会话。
+ */
+export type AcpSessionProvenance = "pideck" | "imported" | "discovered";
+
 /** 会话目录和侧栏摘要共用的 ACP 身份；Pi 导入副本只保留精确的源 ID。 */
 export type AcpSessionMetadata = {
-	/** PiDeck 创建或用户主动打开过的会话；discovered 仅表示后台发现。 */
-	acpProvenance?: "pideck" | "discovered";
+	/** 会话来源：pideck/imported 默认显示；discovered 仅在开启自动显示外部会话时出现。 */
+	acpProvenance?: AcpSessionProvenance;
 	/** 原 agent 会话 ID，供 session/load 使用。 */
 	acpSessionId?: string;
 	/** 原生历史的工作目录；恢复失败不得回退新建。 */
@@ -24,6 +32,52 @@ export type AcpSessionMetadata = {
 	acpImportedSessionId?: string;
 	/** AcpToolConfig.id；恢复预设及侧栏品牌徽标共用。 */
 	acpToolId?: string;
+};
+
+export type AcpExternalSessionStatus = "available" | "imported";
+
+export type AcpExternalSessionSummary = {
+	namespace: string;
+	toolId: string;
+	toolName: string;
+	sessionId: string;
+	cwd: string;
+	title: string;
+	createdAt?: number;
+	updatedAt?: number;
+	status: AcpExternalSessionStatus;
+	/** 已在 PiDeck 列表中时对应的 catalog 会话 id，支持直接打开。 */
+	existingSessionId?: string;
+	/** 已有同源 Pi 转译副本（仅作展示提示，不阻止原生接入）。 */
+	hasPiImportCopy?: boolean;
+};
+
+export type AcpExternalToolScanError = {
+	toolId: string;
+	toolName: string;
+	message: string;
+};
+
+export type AcpExternalSessionsScanResult = {
+	sessions: AcpExternalSessionSummary[];
+	tools: Array<{ id: string; name: string; command: string; args: string[]; protocol?: AcpToolProtocol }>;
+	errors: AcpExternalToolScanError[];
+};
+
+export type AcpImportSessionInput = {
+	namespace: string;
+	toolId: string;
+	sessionId: string;
+	cwd: string;
+	title?: string;
+	createdAt?: number;
+	updatedAt?: number;
+};
+
+export type AcpImportSessionsResult = {
+	imported: number;
+	skipped: number;
+	sessionIds: string[];
 };
 
 /** 用户登记的一个外部 agent CLI 工具。 */

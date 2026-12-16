@@ -5,6 +5,8 @@ import { agentEventTags } from "../../shared/ipc";
 import type { SessionRecord } from "../../shared/types";
 import { createSessionModelPreference } from "../../shared/modelDisplayName";
 import { acpMessagePage } from "../acp/acpMessagePage";
+import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
+import { isAcpEntryVisible } from "../../shared/acpSessionVisibility";
 import { runForScatteredSubtreeFiles } from "../sessions/sessionSubtreeFiles";
 import { findSessionMatches } from "../sessions/sessionFindMatches";
 import { refreshModelList, fetchModelList } from "../pi/modelListCache";
@@ -114,7 +116,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 		},
 		listCatalogSessions: async (projectId) => {
 			const showDiscoveredAcp = settingsStore.get().acpShowDiscoveredSessions === true;
-			const visibleAcp = (record: SessionRecord) => showDiscoveredAcp || record.backend !== "acp" || record.acpProvenance !== "discovered";
+			const visibleAcp = (record: SessionRecord) => isAcpEntryVisible(record, showDiscoveredAcp);
 			// 与桌面 sessionsListCatalog 同规则：重发/编辑 fork 化后被替换的旧会话
 			// （supersededBy 已打标）从列表隐藏，否则 Web 端会出现「两个重复的会话」。
 			if (!projectId) {
@@ -225,6 +227,10 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 				await dshHost.deleteSession(entry.dshSessionId, project?.path ?? "");
 				// 记下墓碑：host 目录已移出 sessions 树，避免刷新把残留索引/回收站路径再导回侧栏。
 				await getSessionCatalog().rememberDismissedDshSession(entry.dshSessionId);
+			}
+			if (entry.backend === "acp" && entry.acpSessionId) {
+				const namespace = entry.acpOrigin?.namespace ?? acpSessionNamespaces(settingsStore.get().acpTools ?? []).get(entry.acpToolId ?? entry.agentPreset ?? "");
+				if (namespace) await getSessionCatalog().rememberDismissedAcpSession({ namespace, acpSessionId: entry.acpSessionId });
 			}
 			await getSessionCatalog().removeWithDescendants(sessionId);
 			// 删除成功后才广播：渲染层收到事件会立刻重拉列表，早发会把刚删的行再拉回来一次。

@@ -81,6 +81,7 @@ const AGENT = {
 	builtin: false,
 	backend: "dsh",
 	model: { provider: "openai", modelId: "gpt-5" },
+	thinkingLevel: "high",
 	systemPrompt: "你是审查员",
 	createdAt: 1,
 	updatedAt: 2,
@@ -100,6 +101,7 @@ test("GET /api/agents 投影目录：内置标记布尔化、角色设定一并�
 	assert.equal(agent.icon, "🔍");
 	assert.equal(agent.backend, "dsh");
 	assert.deepEqual(agent.model, { provider: "openai", modelId: "gpt-5" });
+	assert.equal(agent.thinkingLevel, "high");
 	assert.equal(agent.systemPrompt, "你是审查员", "详情面板要展示角色设定");
 	assert.equal(agent.builtin, false);
 	assert.equal("createdAt" in agent, false, "内部时间戳没有消费方，不下发");
@@ -132,6 +134,7 @@ test("POST /api/agents/:id/use：按智能体配置建草稿并落绑定", async
 	assert.equal(draft.title, "🔍 代码审查", "emoji 前缀进标题，侧栏一眼识别");
 	assert.equal(draft.backend, "dsh", "智能体指定后端时透传");
 	assert.equal(draft.model, undefined, "DSH 的模型是 host route，不能塞 pi 的 provider/modelId");
+	assert.equal(draft.thinkingLevel, "high", "智能体指定思考强度时透传");
 	assert.deepEqual(bound, [{ sessionId: "session-new", agentId: "agent-1" }]);
 	assert.equal(response.json.session.id, "session-new");
 	assert.equal(response.json.agent.id, "agent-1");

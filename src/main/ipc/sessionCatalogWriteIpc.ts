@@ -12,6 +12,7 @@ import { createSessionModelPreference } from "../../shared/modelDisplayName";
 import { normalizeAcpAdditionalDirectories } from "../../shared/acpAdditionalDirectories";
 import { modelThinkingLevelOf } from "../../shared/modelThinkingLevels";
 import { isDshAgentPresetLocked } from "../../shared/dshAgentPresetLock";
+import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
 import type { AvailableModel, CreateSessionDraftInput, CreateAnonymousSessionInput, UpdateSessionRecordInput, SessionCommandError, SessionModelPreference, ResolveLaunchDefaultsInput, ResolvedLaunchDefaults } from "../../shared/types";
 import { resolveLaunchDefaultOptions, isModelInModelsConfig } from "../sessions/launchDefaults";
 import { SessionCommandIpcError } from "../sessions/SessionCommandIpcError";
@@ -335,6 +336,11 @@ export function registerSessionCatalogWriteIpc(deps: SessionCatalogWriteIpcDeps)
 			// 否则 refreshProjectTree 的自动同步会把同一条再导入。运行中也允许删。
 			if (entry.backend === "dsh" && entry.dshSessionId) {
 				await sessionCatalog.rememberDismissedDshSession(entry.dshSessionId);
+			}
+			// ACP 同理：PiDeck 不删外部 CLI 原始会话文件，记墓碑防止后台发现把删掉的会话重新复活。
+			if (entry.backend === "acp" && entry.acpSessionId) {
+				const namespace = entry.acpOrigin?.namespace ?? acpSessionNamespaces(settingsStore.get().acpTools ?? []).get(entry.acpToolId ?? entry.agentPreset ?? "");
+				if (namespace) await sessionCatalog.rememberDismissedAcpSession({ namespace, acpSessionId: entry.acpSessionId });
 			}
 			if (sessionFilePath) {
 				const normalizedTarget = canonicalizeSessionPath(sessionFilePath, entry.environment);

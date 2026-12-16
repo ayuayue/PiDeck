@@ -62,6 +62,7 @@ export class WebApiSessionRoutes extends WebApiRouteContext {
 			...(agent.backend === "dsh" ? { backend: "dsh" as const } : {}),
 			// 智能体偏好模型只在 pi 后端带入：DSH 的模型是 host route，塞 pi 的 provider/modelId 会写成无效值。
 			...(agent.backend !== "dsh" && agent.model ? { model: agent.model } : {}),
+			...(agent.thinkingLevel ? { thinkingLevel: agent.thinkingLevel } : {}),
 		});
 		try {
 			await bind(session.id, agent.id);

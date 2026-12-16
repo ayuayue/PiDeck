@@ -2,7 +2,7 @@ import { useState, useRef, useEffect, useCallback, type ReactNode } from "react"
 import { AnimatePresence } from "motion/react";
 import { useAtomValue } from "jotai";
 import { findAcpTool, groupAcpTools } from "../../../../shared/acpToolPresets";
-import { dshModuleHiddenAtom, imageGenModuleHiddenAtom, videoGenModuleHiddenAtom, acpEnabledAtom, acpToolsAtom, sessionIsRemoteAtomFamily, sessionRemoteExtensionsAtomFamily } from "../../atoms";
+import { acpEnabledAtom, acpToolsAtom, agentProfilesAtom, dshModuleHiddenAtom, imageGenModuleHiddenAtom, pendingAgentBindingAtom, pendingAgentLaunchOverrideAtom, sessionIsRemoteAtomFamily, sessionRemoteExtensionsAtomFamily, videoGenModuleHiddenAtom } from "../../atoms";
 import { AlertCircle, Check, ChevronDown, ChevronLeft, ChevronRight, Clapperboard, CornerDownLeft, Eye, EyeOff, FileText, GitBranch, ImageIcon, ImagePlus, LayoutGrid, ListChecks, Loader2, Paperclip, RefreshCw, Sparkles, Star, Target, X, Zap } from "lucide-react";
 import { t, type TranslationKey } from "../../i18n";
 import type { PromptEnhanceView } from "../../hooks/usePromptEnhance";
@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { computeModelDisplay, formatModelName, formatModelRef, resolveComposerLiveModel, resolveGuideDisplayModel, type ModelPending } from "../../utils/modelPendingDisplay";
 import { backendLockCopyKeys } from "../../utils/remoteCapabilityLimits";
 import { WELCOME_DSH_MODEL_KEY, WELCOME_MODEL_KEY, isWelcomeModelLost, readWelcomeDshModelPreference, readWelcomeModelPreference, shouldClearWelcomePreference } from "../../utils/chatSessionBootstrap";
+import { resolvePendingAgentForGuide, resolvePendingAgentGuideModel } from "../../utils/pendingAgentLaunch";
 import { useBackendModelCatalog } from "../../hooks/useBackendModelCatalog";
 import { CommandPickerGroup, CommandPickerPanel, type CommandPickerFilter } from "../ui-shadcn/command-picker";
 import { computeModelPickerDefaultExpanded, groupModelsByProvider, modelPickerSearchFilter, modelRowLabel, modelRowName, orderProviderGroups, resolveModelPickerBody } from "./sessionPickerOptions";
@@ -480,7 +481,11 @@ export function ComposerBottomBar(props: {
 			}
 		}
 	}, [clearWelcomePreference, isDsh]);
-	const effectiveWelcomeModel = welcomeModelLost ? undefined : welcomeModel;
+	const agents = useAtomValue(agentProfilesAtom);
+	const pendingAgentId = useAtomValue(pendingAgentBindingAtom);
+	const pendingAgentOverride = useAtomValue(pendingAgentLaunchOverrideAtom);
+	const pendingAgent = !props.record ? resolvePendingAgentForGuide(props.sessionId, pendingAgentId, agents) : undefined;
+	const effectiveWelcomeModel = resolvePendingAgentGuideModel({ pendingAgent, override: pendingAgentOverride, isDsh, models: welcomeCatalogModels, welcomeModel: welcomeModelLost ? undefined : welcomeModel }).model;
 	// 引导页（无 record）默认模型展示：与各后端创建时的真实套用同序（点选 > 默认）。
 	// 规则收拢到 resolveGuideDisplayModel，与 ComposerPickerHost 共用一份，避免两侧各自演化。
 	const guideDefaultModel = resolveGuideDisplayModel({

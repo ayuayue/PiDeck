@@ -305,7 +305,8 @@ test("welcome page explicit model/thinking selections persist and are promoted i
 	assert.match(app, /const welcomeThinking = draftBackend === "acp" \? undefined : readWelcomeThinkingPreference\(\)\?\.thinkingLevel/);
 	// ACP 的模型/思考由 agent CLI 自持，不得把 pi 的 welcome 偏好写进 ACP 草稿（8899a3bc5）。
 	assert.doesNotMatch(app, /draftBackend === "acp" \? readWelcome(Thinking|Model)Preference/);
-	assert.match(app, /welcomeThinking \? \{ thinkingLevel: welcomeThinking \} : \{\}/);
+	assert.match(app, /buildPendingAgentDraftPrefs\(\{[\s\S]*?welcomeThinking[\s\S]*?\}\)/);
+	assert.match(app, /draftPrefs\.thinkingLevel \? \{ thinkingLevel: draftPrefs\.thinkingLevel \} : \{\}/);
 	// 通用新建会话 action 只接收调用方显式 preferences，不应暗中读取欢迎页 localStorage。
 	assert.doesNotMatch(actions, /readWelcomeModelPreference\(\)|readWelcomeThinkingPreference\(\)/);
 	assert.match(bootstrap, /readWelcomeModelPreference/);
