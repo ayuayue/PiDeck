@@ -62,9 +62,10 @@ export function useComposerDraftAssist(options: ComposerDraftAssistOptions) {
 	const enhanceIncludeContext = useAtomValue(enhanceIncludeContextAtom);
 
 	const addImageFiles = useCallback(
-		async (imageFiles: File[]) => {
+		async (imageFiles: File[]): Promise<number> => {
 			// G2：DSH 图片附件已支持（经 host attachment 服务上传，sendPrompt 带 image 块），
 			// 与 pi 共用附件流程，不再按 backend 拦截。
+			let added = 0;
 			for (const file of imageFiles) {
 				try {
 					const image = await processComposerImageFile(file);
@@ -76,10 +77,12 @@ export function useComposerDraftAssist(options: ComposerDraftAssistOptions) {
 						continue;
 					}
 					setAttachments((current) => [...current, image]);
+					added += 1;
 				} catch (error) {
 					showNotice(composerImageNotice(error), 3000);
 				}
 			}
+			return added;
 		},
 		[sessionId, setAttachments, store],
 	);

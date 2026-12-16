@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { initialAcpProjection, projectAcpSessionUpdate, settleAcpTurn, appendAcpUserPrompt, rollbackAcpUserPrompt, ACP_TOOL_RESULT_MAX_CHARS } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
+const { initialAcpProjection, projectAcpSessionUpdate, settleAcpTurn, appendAcpUserPrompt, rollbackAcpUserPrompt, acpPromptBlocks, ACP_TOOL_RESULT_MAX_CHARS } = loadTsCommonJs("src/main/acp/AcpEventProjector.ts");
 
 const AGENT = "agent-1";
 
@@ -382,6 +382,20 @@ test("appendAcpUserPrompt keeps image blocks and skips empty prompts", () => {
 	assert.equal(empty.title, undefined, "空 prompt 不产生标题");
 	const withImage = appendAcpUserPrompt(initialAcpProjection(), "看图", [{ type: "image", mimeType: "image/png", data: "abcd" }], AGENT);
 	assert.equal(withImage.messages[0].images[0].mimeType, "image/png");
+});
+
+test("empty image data is dropped from ACP user projections and prompt blocks", () => {
+	const state = appendAcpUserPrompt(initialAcpProjection(), "看图", [{ type: "image", mimeType: "image/png", data: "" }], AGENT);
+	assert.equal(state.messages[0].images, undefined);
+	const textOnly = acpPromptBlocks("看图", [{ type: "image", mimeType: "image/png", data: "" }]);
+	assert.equal(textOnly.length, 1);
+	assert.equal(textOnly[0].type, "text");
+	assert.equal(textOnly[0].text, "看图");
+	const withImage = acpPromptBlocks("看图", [{ type: "image", mimeType: "image/png", data: "abcd" }]);
+	assert.equal(withImage.length, 2);
+	assert.equal(withImage[1].type, "image");
+	assert.equal(withImage[1].data, "abcd");
+	assert.equal(withImage[1].mimeType, "image/png");
 });
 
 test("un-echoed prompts do not accumulate pending echo entries", () => {

@@ -416,7 +416,7 @@ export function settleAcpTurn(state: AcpProjectionState, stopReason: AcpStopReas
 export function acpPromptBlocks(text: string, images?: ReadonlyArray<{ type: string; mimeType?: string; data?: string }> | null): Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> {
 	const blocks: Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }> = [{ type: "text", text }];
 	for (const image of images ?? []) {
-		if (image?.type === "image" && typeof image.data === "string" && typeof image.mimeType === "string") {
+		if (image?.type === "image" && typeof image.data === "string" && image.data.length > 0 && typeof image.mimeType === "string") {
 			blocks.push({ type: "image", data: image.data, mimeType: image.mimeType });
 		}
 	}
@@ -545,7 +545,9 @@ export function appendAcpCommandReceipt(state: AcpProjectionState, input: { agen
 export function appendAcpUserPrompt(state: AcpProjectionState, text: string, images: ReadonlyArray<{ type: string; mimeType?: string; data?: string }> | null | undefined, agentId: string): AcpProjectionState {
 	const imageBlocks: Array<{ type: "image"; mimeType: string; data: string }> = [];
 	for (const image of images ?? []) {
-		if (image?.type === "image" && typeof image.data === "string" && typeof image.mimeType === "string") imageBlocks.push({ type: "image", mimeType: image.mimeType, data: image.data });
+		if (image?.type === "image" && typeof image.data === "string" && image.data.length > 0 && typeof image.mimeType === "string") {
+			imageBlocks.push({ type: "image", mimeType: image.mimeType, data: image.data });
+		}
 	}
 	if (!text && imageBlocks.length === 0) return state;
 	const message: ChatMessage = {
