@@ -52,7 +52,16 @@ npm run cap:build:android
 npm run cap:build:ios
 ```
 
-Android currently targets SDK 37 and uses Gradle 9.8.2. Set `JAVA_HOME` to a JDK 21 installation for the build. iOS builds require macOS and Xcode. Verify scanning, secure storage and long-lived streaming on hardware before release.
+Android currently targets SDK 37 and uses Gradle 9.8.2. The repository pins Java 21 in `.mise.toml`; on a new checkout, run `mise trust .mise.toml` and then `mise install` once to trust the project config and install the pinned JDK. The APK scripts launch Gradle through `mise exec`, so they use the project JDK without changing global `JAVA_HOME`. iOS builds require macOS and Xcode. Verify scanning, secure storage and long-lived streaming on hardware before release.
+
+From the repository root, build an APK with either shortcut:
+
+```sh
+npm run apk:debug
+npm run apk:release
+```
+
+Both commands build the web assets, sync Android, then run Gradle. The debug APK is `mobile-capacitor/android/app/build/outputs/apk/debug/app-debug.apk`; the local release APK is `mobile-capacitor/android/app/build/outputs/apk/release/app-release-unsigned.apk` unless local signing is configured. Local release is not store-ready: official distribution must use the protected signed release workflow. Requires Node 24, mise, the pinned JDK 21 and Android SDK; commands support Windows, macOS and Linux.
 
 ## iOS compile check (GitHub Actions)
 

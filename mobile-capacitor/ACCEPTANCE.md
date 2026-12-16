@@ -99,6 +99,8 @@ Android 1.0.8(9) Debug 已完成三轮模拟器双网重连。iOS 已完成模�
 
 ## 已验证
 
+以下为历史验收记录；其中 Go/NSGo 客户端 `mobile/` 及其专属测试现已移除，当前手机端使用 `mobile-capacitor/`。
+
 - 最后一次 `npm run typecheck` 与 `./mobile-capacitor/node_modules/.bin/tsc -p mobile-capacitor/tsconfig.json --noEmit` 均通过，Capacitor Vite 生产构建、Android assembleDebug、iOS 资源同步均通过。
 - Android 最终 APK 覆盖了最后一轮扫码恢复与更新器安全修正，已安装且冷启动成功；APKSig v2 验签通过。
 - 1.0.4 `mobile-capacitor/e2e/management.spec.ts`：12/12 通过。Chromium 触屏环境、最终打包 Web 资源；原生 bridge 是模拟，不等于 iOS 真机。

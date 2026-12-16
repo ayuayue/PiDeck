@@ -9,7 +9,9 @@
     "cap:android": "cap open android",
     "cap:ios": "cap open ios",
     "cap:build:android": "cap run android",
-    "cap:build:ios": "cap run ios"
+    "cap:build:ios": "cap run ios",
+    "apk:debug": "node scripts/build-apk.mjs debug",
+    "apk:release": "node scripts/build-apk.mjs release"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",

@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
-import { promisify } from "node:util";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 import { loadSessionScanner } from "./helpers/loadSessionScanner.mjs";
@@ -344,18 +342,4 @@ test("paired HTTP uses desktop bindings, coordinator approvals, model selection,
 		);
 		assert.match(wire, /\[DONE\]/);
 	}
-});
-
-test("Go pairing, state and self-revocation through a local TLS proxy", async (context) => {
-	const { folder, invite, manager } = await host(context);
-	const overlay = join(folder, "overlay.json");
-	await writeFile(overlay, JSON.stringify({ Replace: { [resolve("mobile/internal/client/desktop_exchange_test.go")]: resolve("tests/mobileHostExchange_test.go") } }));
-	const { stdout } = await promisify(execFile)("go", ["test", "-count=1", "-v", "-overlay", overlay, "-run", "^TestDesktopExchange$", "./mobile/internal/client"], {
-		windowsHide: true,
-		env: { ...process.env, GO111MODULE: "off", PIDECK_TEST_INVITE: (await invite()).uri, PIDECK_TEST_PORT: String(manager.current.port) },
-	}).catch((error) => {
-		throw new Error(error.stdout + error.stderr);
-	});
-	for (const [line] of stdout.matchAll(/TLS fixture 127\.0\.0\.1:\d+ ready; connect ETIMEDOUT count=\d+/g)) context.diagnostic(line);
-	assert.match(stdout, /PASS: TestDesktopExchange/);
 });
