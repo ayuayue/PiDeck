@@ -61,6 +61,19 @@ export function encodeFileLinkTarget(path: string): string {
  * 这类单段文件名。这样不会把普通句子里的 `main.ts` 误判成链接，但模型按规则
  * 输出的 `` `package.json:1` `` 仍然可以点击打开。
  */
+/**
+ * inline code 里「整体就是一个文件路径/文件名」的判定，允许**文件名含空格**。
+ *
+ * 为什么可以放宽而纯文本不行：反引号已经给出明确边界，内容就是用户标记的那一段，
+ * 不存在「吞掉后面正文」的风险。而 `matchPlainFilePaths` 为防中文散文误报，明确排除了
+ * 空格，所以 `` `F:/dir/Main page.docx` `` 这类常见（Windows 文件名常带空格）会识别失败、
+ * 渲染成不可点击的代码块——用户看到「明明是路径却点不动」。
+ *
+ * 约束（仍保守）：必须含空格（无空格的情况已有规则覆盖）、以扩展名收尾、
+ * 不含换行/制表/引号/中文标点。
+ */
+const INLINE_SPACED_FILE_REF_RE = new RegExp("^(?=[\\s\\S]*\\x20)" + "(?=[^\\r\\n]*[\\\\/])" + "[^<>\"'`|?*\\[\\](){}，。；：！？、（）【】《》「」『』“”‘’·…—～￥×÷→←↑↓⇒／\\r\\n\\t]+" + "\\.[\\p{L}\\p{N}]+$", "u");
+
 export function isStandaloneFileReference(value: string): boolean {
 	const raw = value.trim();
 	if (!raw || raw !== value) return false;
@@ -68,6 +81,9 @@ export function isStandaloneFileReference(value: string): boolean {
 	if (!isLocalPathRef(location.path)) return false;
 	const matches = matchPlainFilePaths(location.path);
 	if (matches.length === 1 && matches[0]?.path === location.path) return true;
+	// 文件名含空格时 matchPlainFilePaths 会漏（它为避免散文误报排除空格）；
+	// inline code 的边界由反引号保证，这里单独放行「整体就是一个带空格的路径/文件名」。
+	if (INLINE_SPACED_FILE_REF_RE.test(location.path)) return true;
 	return /^[^\\/\s<>"'`|?*\[\](){}，。；：！？、（）【】《》「」『』“”‘’·…—～￥×÷→←↑↓⇒／]+\.[\p{L}\p{N}]+$/u.test(location.path);
 }
 
