@@ -26,11 +26,21 @@ if (buildType !== "debug" && buildType !== "release") {
 }
 
 const gradleTask = buildType === "debug" ? ":app:assembleDebug" : ":app:assembleRelease";
-const wrapper = process.platform === "win32" ? "gradlew.bat" : "./gradlew";
+const wrapper = path.join(androidRoot, process.platform === "win32" ? "gradlew.bat" : "gradlew");
 
 run("npm", ["run", "build"], mobileRoot);
 run("npm", ["run", "cap:sync", "--", "android"], mobileRoot);
-run("mise", ["exec", "--", wrapper, gradleTask], androidRoot);
+
+const miseAvailable = spawnSync("mise", ["--version"], {
+	stdio: "ignore",
+	shell: process.platform === "win32",
+}).status === 0;
+if (miseAvailable) {
+	run("mise", ["exec", "--", wrapper, gradleTask], androidRoot);
+} else {
+	console.log("\n[apk] mise 未安装，直接使用 Gradle wrapper（请确保 JAVA_HOME/Java 与 Android SDK 已配置）。");
+	run(wrapper, [gradleTask], androidRoot);
+}
 
 const apkName = buildType === "release" ? "app-release-unsigned.apk" : "app-debug.apk";
 const apkPath = path.join(androidRoot, "app", "build", "outputs", "apk", buildType, apkName);
