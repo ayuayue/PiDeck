@@ -35,6 +35,8 @@ export const mainProcessZhCN = {
 	// 压缩期间的投递：不是失败，消息会留在本地队列等压缩结束（见 shared/types/session.ts 的 PromptDeferral）。
 	// 桌面端不会直接把这条弹给用户（它有自己的排队提示），保留给 Web / 飞书这类只拿稳定文案的调用方。
 	"diagnostic.compactionInProgress": "会话正在压缩上下文，本次消息未发送，压缩结束后请重试。",
+	// abort 在飞期间的投递：同压缩期，留在本地队列表等停止落定后自动补发。
+	"diagnostic.abortInProgress": "会话正在停止，本次消息尚未发送，停止完成后会重新投递。",
 	"diagnostic.promptModelMismatch": "会话选择的模型 {expected} 当前不可用，已阻止本次发送（运行时实际使用 {actual}）。请先在模型选择器里重新选择该会话的模型。",
 	"diagnostic.promptDeliveryUnknown": "消息接收结果未知。请先检查当前会话，避免重复发送；必要时重启 Agent。",
 	"diagnostic.commandFailed": "命令执行失败。",
@@ -56,6 +58,8 @@ export const mainProcessZhCN = {
 	"sessionCommand.runtimeUnavailable": "当前会话没有可用的运行实例，请重新打开会话。",
 	"sessionCommand.runtimeChanged": "会话运行实例已发生变化，请重试刚才的操作。",
 	"sessionCommand.runtimeBusy": "会话正在处理其他操作，请稍后重试。",
+	// abort RPC 要等 pi 真的空闲才回包；工具（bash / 脚本）卡住时可能十几秒，这段告知用户在等什么。
+	"sessionCommand.abortTakingLong": "正在停止：当前工具仍在执行或收尾，停下来可能还需几秒。",
 	"sessionCommand.reloadResourcesBusy": "请先停止当前回答或等待压缩完成，再重新加载扩展与技能。",
 	"sessionCommand.reloadResourcesUnsupported": "当前会话不支持热重载扩展与技能。",
 	"sessionCommand.commandFailed": "会话操作失败，请重试。",
@@ -356,6 +360,7 @@ export const mainProcessEnUS: Record<MainProcessTranslationKey, string> = {
 	"diagnostic.messageRequired": "The message cannot be empty.",
 	"diagnostic.promptRejected": "Failed to send the message.",
 	"diagnostic.compactionInProgress": "The session is compacting its context. This message was not sent; retry once compaction finishes.",
+	"diagnostic.abortInProgress": "The session is stopping. This message was not sent yet and will be delivered again once the stop completes.",
 	"diagnostic.promptModelMismatch": "The model selected for this session ({expected}) is unavailable, so this send was blocked (the runtime is using {actual}). Re-select a model for this session first.",
 	"diagnostic.promptDeliveryUnknown": "The message delivery result is unknown. Check the current session before retrying to avoid sending it twice; restart the Agent if necessary.",
 	"diagnostic.commandFailed": "The command failed.",
@@ -377,6 +382,7 @@ export const mainProcessEnUS: Record<MainProcessTranslationKey, string> = {
 	"sessionCommand.runtimeUnavailable": "This session has no available runtime. Reopen the session and try again.",
 	"sessionCommand.runtimeChanged": "The session runtime changed. Retry the operation.",
 	"sessionCommand.runtimeBusy": "The session is handling another operation. Try again shortly.",
+	"sessionCommand.abortTakingLong": "Stopping: a tool is still running or winding down; this may take a few more seconds.",
 	"sessionCommand.reloadResourcesBusy": "Stop the current response or wait for compaction to finish before reloading extensions and skills.",
 	"sessionCommand.reloadResourcesUnsupported": "This session does not support hot-reloading extensions and skills.",
 	"sessionCommand.commandFailed": "The session operation failed. Try again.",

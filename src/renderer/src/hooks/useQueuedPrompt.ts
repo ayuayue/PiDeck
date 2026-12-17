@@ -191,11 +191,14 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 		updateQueuedPrompts((current) => replaceSessionQueue(current, sessionId, updater));
 	}
 
-	/** 入队；会话已移除时返回 false，调用方应保留输入框内容。 */
-	function enqueueQueuedPrompt(sessionId: string, queuedPrompt: QueuedPrompt): boolean {
+	/** 入队；会话已移除时返回 false，调用方应保留输入框内容。
+	 *  atFront：跨停止边界用户刚发的那条（abort 在飞时的 deferral 回退），排到队首并解除
+	 *  「停止后暂停」——它本身就是用户重新发起回合，否则队列被 suppressed 永远拦住。 */
+	function enqueueQueuedPrompt(sessionId: string, queuedPrompt: QueuedPrompt, atFront = false): boolean {
 		if (!hasSession(sessionId)) return false;
 		const before = queuedPromptsRef.current[sessionId]?.length ?? 0;
-		updateQueuedPrompts((current) => enqueuePrompt(current, sessionId, queuedPrompt));
+		updateQueuedPrompts((current) => enqueuePrompt(current, sessionId, queuedPrompt, Infinity, atFront));
+		if (atFront && suppressedRef.current.delete(sessionId)) syncDrainSuppressedAtom(sessionId);
 		const added = (queuedPromptsRef.current[sessionId]?.length ?? 0) > before;
 		// steer 入队即派发。此前只有「工具结束」「改投递方式」「点名发送」三处会叫醒
 		// flushQueuedSteerPrompts，首次入队这条路径谁都没叫——于是「加入当前回合」在长调用里
@@ -406,6 +409,9 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 			// 压缩结束的边沿会重新 drain。不弹错：用户没做错任何事，只是撞上了压缩窗口。
 			if (error instanceof PromptDeferralError) {
 				settle({ type: "deferred" });
+				// abort 在飞时的 deferral：不能立刻重排，否则 finally 里的 150ms 续排会把
+				// 「每秒十几次注定失败的 IPC」打成风暴；上一道 drain 门禁，等 2s 后再试。
+				if (error.kind === "abort-in-progress") armDrainGate(sessionId);
 				return false;
 			}
 			const deliveryUnknown = error instanceof PromptDeliveryUnknownError;

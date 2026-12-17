@@ -44,6 +44,8 @@ export type EnqueuePromptSnapshot = {
 	agentMode: string;
 	/** 排队投递策略，决定在 agent busy/idle 哪个阶段排空。 */
 	behavior?: "steer" | "followUp";
+	/** 排到队首（跨停止边界用户刚发的那条）：它成为下一个回合的首条，并解除「停止后暂停」。 */
+	atFront?: boolean;
 };
 
 type PromptTemplate = {
@@ -125,6 +127,20 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	const bindRuntime = useSetAtom(bindSessionRuntimeAtom);
 	const upsertSession = useSetAtom(upsertSessionAtom);
 	const sendingSessionIdsRef = useRef<Set<string>>(new Set());
+
+	/**
+	 * 外部中断（停止会话 / 重启 runtime）后复位本地发送状态。
+	 *
+	 * 为什么必须由调用方主动调：`sendingSessionIdsRef` 与 `sendState` 只在
+	 * `sendPrompt` 的 promise settle 后释放/reset。停止之后那段未 settle 的窗口里，
+	 * 新一轮直发会在下面的忙碌判定处被静默丢弃（用户反馈「停掉后马上发被吞」）。
+	 * 这里把锁放开、状态置 idle；write 新的 sendState 不带 requestId，
+	 * 旧 promise 的 `isCurrentRequest()` 比对失败，它的迟到 settle 不会再覆盖新状态。
+	 */
+	const resetActiveSend = (targetSessionId: string) => {
+		sendingSessionIdsRef.current.delete(targetSessionId);
+		setSendState({ sessionId: targetSessionId, state: { status: "idle" } });
+	};
 
 	// 本地发送只改消息内容，不替换宿主维护的分页窗口。
 	function updateLocalMessages(sessionId: string, update: (previous: ChatMessage[]) => ChatMessage[]) {
@@ -215,7 +231,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		restoreRejectedSnapshot(targetSessionId, message, imageSnapshot, quoteSnapshot);
 	}
 
-	return async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
+	const sendSessionPrompt = async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
 		const sourceSessionId = options.sessionId;
 		// atom 随 bootstrap 提升且跨 Composer 重挂载保留；局部 ref 只守当前实例。
 		const existingSend = store.get(sessionSendStateByIdAtom)[sourceSessionId];
@@ -612,9 +628,11 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (record) options.refreshProject?.(record.projectId);
 			} else if (outcome === "deferred") {
-				// 压缩窗口：宿主确实没收这条（它不会进会话日志），但用户按的是一次正常发送，
-				// 不该看到「发送失败」。撤掉乐观气泡后改排本地队列，压缩结束的 drain 自动补发；
-				// 队列不可用（未注入/已满）时把原文还给输入框，用户压缩结束后自己重发。
+				// 宿主判定此刻不可投递（压缩中 / abort 在飞）：它确实没收这条（不会进会话日志），
+				// 但用户按的是一次正常发送，不该看到「发送失败」。撤掉乐观气泡后改排本地队列，
+				// 等不可投递的原因消失后由队列 drain 自动补发；队列不可用（未注入/已满）时把原文
+				// 还给输入框，用户回头自己重发。
+				const deferredByAbort = !result.accepted && result.delivery !== "unknown" && result.deferral === "abort-in-progress";
 				dropPendingUserMessage(sessionId, requestId);
 				const queued = options.enqueue?.(sessionId, {
 					displayText: message,
@@ -622,14 +640,16 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					images: imageSnapshot,
 					agentMode: sendMode,
 					behavior: "followUp",
+					// abort 在飞时被退回的那条：它是用户停止后的新发，排到队首（旧队列）并由它重开回合。
+					atFront: deferredByAbort,
 				});
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (queued) {
-					options.showError?.(t("app.promptQueuedForCompaction"), 4000);
+					options.showError?.(t(deferredByAbort ? "app.promptQueuedForAbort" : "app.promptQueuedForCompaction"), 4000);
 					return;
 				}
 				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
-				options.showError?.(t("app.compactInProgress"), 4000);
+				options.showError?.(deferredByAbort ? deliveryError : t("app.compactInProgress"), 4000);
 			} else if (outcome === "unknown") {
 				const turnInterrupted = isInterruptedTurn(result);
 				setSendState({
@@ -691,4 +711,6 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			releaseSendLock();
 		}
 	};
+
+	return { send: sendSessionPrompt, resetActiveSend };
 }
