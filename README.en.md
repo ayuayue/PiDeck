@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.5-blue)
+![Version](https://img.shields.io/badge/version-0.14.6-blue)
 
 <!-- star-history:start -->
 <picture>
@@ -83,18 +83,18 @@
 
 ## 📋 Changelog
 
-> **Latest: v0.14.5** (2026-12-14)
+> **Latest: v0.14.6** (2026-12-18)
 
-### v0.14.5 Release Highlights
-- 🚀 **Discover and resume durable Codex and CodeBuddy sessions**
-- 🚀 **Antigravity usage quotas and reset countdowns**
-- 🚀 **A more capable session-start composer**
-- 🚀 **Customizable composer metrics**
-- 🚀 **Clearer action feedback across the workbench**
-- ✨ **ACP session discovery and switching are more reliable**
-- ✨ **ACP tool usage and streaming state stay accurate**
-- ✨ **Automation cancellation preserves its terminal state**
-- ✨ **Editor limits preserve unsaved work**
+### v0.14.6 Release Highlights
+- 🚀 **See how each paired phone is connected**
+- 🚀 **Optional official relay, desktop connects out and the phone scans**
+- 🚀 **Disconnect, switch, and reconnect from connection history**
+- 🚀 **Prefer the local network, fall back to the original channel**
+- 🚀 **Configurable agent thinking intensity**
+- ✨ **Usage logs resume from the bytes already consumed**
+- ✨ **Scheduled tasks reach the scheduler only after a successful save**
+- ✨ **Session outline search stays accurate**
+- ✨ **macOS Dock icons follow Apple's icon grid**
 
 [View Full Changelog →](CHANGELOG.md)
 

@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)
 ![Electron](https://img.shields.io/badge/Electron-43.8.7-47848f)
 ![React](https://img.shields.io/badge/React-19-61dafb)
-![Version](https://img.shields.io/badge/version-0.14.5-blue)
+![Version](https://img.shields.io/badge/version-0.14.6-blue)
 
 国内 AtomGit 托管：https://atomgit.com/ayuayue/PiDeck
 <!-- 预留 AtomGit G-Star 徽章位（替换占位链接后启用）
@@ -92,18 +92,18 @@
 
 ## 📋 更新日志
 
-> **最新版本 v0.14.5**（2026-12-14）
+> **最新版本 v0.14.6**（2026-12-18）
 
-### v0.14.5 更新亮点
-- 🚀 **发现并恢复 Codex 与 CodeBuddy 原生会话**
-- 🚀 **Antigravity 配额与重置倒计时**
-- 🚀 **更完整的会话起始输入框**
-- 🚀 **可自定义输入框用量指标**
-- 🚀 **工作台操作反馈更明确**
-- ✨ **ACP 会话发现与切换更可靠**
-- ✨ **ACP 工具使用与流式状态保持准确**
-- ✨ **取消自动化任务后保持终态**
-- ✨ **编辑器调整文件大小限制时保留未保存修改**
+### v0.14.6 更新亮点
+- 🚀 **已配对手机显示连接方式**
+- 🚀 **可选官方中继，电脑外连后手机扫码**
+- 🚀 **连接记录可断开、切换和重连**
+- 🚀 **同局域网优先直连，失败退回原通道**
+- 🚀 **可配置智能体思考强度**
+- ✨ **用量日志截读后从已消费位置继续**
+- ✨ **定时任务写盘成功后才交给调度器**
+- ✨ **会话大纲搜索保持准确**
+- ✨ **macOS Dock 图标对齐 Apple 图标网格**
 
 [查看完整更新日志 →](CHANGELOG.zh-CN.md)
 
