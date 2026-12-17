@@ -38,8 +38,8 @@ test("主进程 handler：临时 agent 目录 + PI_CODING_AGENT_DIR + finally �
 	assert.match(body, /mkdtemp\(join\(tmpdir\(\), "pideck-probe-"\)\)/);
 	assert.match(body, /await rm\(tempDir, \{ recursive: true, force: true \}\)/);
 	assert.match(body, /\{ \[PROBE_AGENT_DIR_ENV\]: agentDirEnv \}/);
-	// 文件构建收敛在 probeDraftConfig（纯函数可单测）
-	assert.match(body, /buildProbeDraftFiles\(/);
+	// 文件构建收敛在 probeDraftConfig（纯函数可单测），并传入待测 modelId 确保自定义 provider 始终注册待测模型
+	assert.match(body, /buildProbeDraftFiles\([^)]*,\s*modelId\)/);
 	assert.match(draftConfigSource, /export const PROBE_AGENT_DIR_ENV = "PI_CODING_AGENT_DIR";/);
 	// 正式 settings.json 副本进临时目录（扩展注册的 api 协议靠它加载）
 	assert.match(body, /getSettingsConfig\(\)/);

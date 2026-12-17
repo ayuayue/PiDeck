@@ -84,7 +84,7 @@ export function registerSystemConfigProviderIpc(deps: SystemConfigProviderIpcDep
 		const tempDir = await mkdtemp(join(tmpdir(), "pideck-probe-"));
 		try {
 			const settingsConfig = await configManager.getSettingsConfig();
-			const { modelsJson, authJson, settingsJson } = buildProbeDraftFiles(providerName, provider as Record<string, unknown>, apiKey || undefined, settingsConfig.parsed);
+			const { modelsJson, authJson, settingsJson } = buildProbeDraftFiles(providerName, provider as Record<string, unknown>, apiKey || undefined, settingsConfig.parsed, modelId);
 			await writeFile(join(tempDir, "models.json"), modelsJson, "utf8");
 			await writeFile(join(tempDir, "auth.json"), authJson, "utf8");
 			// 正式 settings.json 副本：扩展注册的 api 协议靠它加载；空配置不写。
