@@ -44,6 +44,8 @@ export type EnqueuePromptSnapshot = {
 	agentMode: string;
 	/** 排队投递策略，决定在 agent busy/idle 哪个阶段排空。 */
 	behavior?: "steer" | "followUp";
+	/** 排到队首（跨停止边界用户刚发的那条）：它成为下一个回合的首条，并解除「停止后暂停」。 */
+	atFront?: boolean;
 };
 
 type PromptTemplate = {
@@ -638,6 +640,8 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					images: imageSnapshot,
 					agentMode: sendMode,
 					behavior: "followUp",
+					// abort 在飞时被退回的那条：它是用户停止后的新发，排到队首（旧队列）并由它重开回合。
+					atFront: deferredByAbort,
 				});
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (queued) {
