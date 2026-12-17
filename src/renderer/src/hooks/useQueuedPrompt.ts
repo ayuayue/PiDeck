@@ -406,6 +406,9 @@ export function useQueuedPrompt(options: UseQueuedPromptOptions) {
 			// 压缩结束的边沿会重新 drain。不弹错：用户没做错任何事，只是撞上了压缩窗口。
 			if (error instanceof PromptDeferralError) {
 				settle({ type: "deferred" });
+				// abort 在飞时的 deferral：不能立刻重排，否则 finally 里的 150ms 续排会把
+				// 「每秒十几次注定失败的 IPC」打成风暴；上一道 drain 门禁，等 2s 后再试。
+				if (error.kind === "abort-in-progress") armDrainGate(sessionId);
 				return false;
 			}
 			const deliveryUnknown = error instanceof PromptDeliveryUnknownError;

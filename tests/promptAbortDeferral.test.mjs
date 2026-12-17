@@ -113,3 +113,24 @@ test("非 abort 窗口不受影响（回归：正常发送照常）", async () =
 	assert.equal(result.deferral, undefined);
 	assert.equal(prompts.length, 1);
 });
+
+test("fallback 解除 waiting 但升级仍在飞时仍判 aborting（不误放新的发送）", async () => {
+	const prompts = [];
+	const { manager } = createManager(async (payload) => {
+		if (payload.type === "prompt") prompts.push(payload);
+		return { success: true, data: { disposition: "started" } };
+	});
+	// abort 时建了升级上下文；1.5s 的 fallback 会把 waiting 清掉，但 pi 仍在流式（升级未清）
+	manager.abortGate.beginEscalation("agent-1", false);
+	assert.equal(manager.abortGate.isAborting("agent-1"), true, "升级在飞期间必须仍视为 aborting");
+
+	const result = await manager.sendPrompt({ agentId: "agent-1", message: "继续" });
+	assert.equal(result.deferral, "abort-in-progress");
+	assert.equal(prompts.length, 0);
+
+	// 只有真的 settle（noteAbortSettled 同时清 waiting 与升级）后才放行
+	manager.abortGate.noteAbortSettled("agent-1");
+	assert.equal(manager.abortGate.isAborting("agent-1"), false);
+	const accepted = await manager.sendPrompt({ agentId: "agent-1", message: "继续" });
+	assert.equal(accepted.accepted, true);
+});
