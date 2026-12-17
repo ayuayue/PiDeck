@@ -524,6 +524,21 @@
     opacity: 1;
     pointer-events: auto;
   }
+  /* 设置页挂到 body，不在 .web-app 里。断开/更新是外壳传入的裸按钮，这里收成整行。 */
+  .mobile-drawer-settings button,
+  .mobile-drawer-settings a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: 44px;
+    padding: 0 var(--space-4);
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 15px;
+    text-align: left;
+  }
   /* 抽屉是触屏主入口：行高与行内操作钮按触屏规格固定，不依赖 hover/pointer
      媒体探测（桌面窄窗口同样适用）。项目行与会话行同高 36px。 */
   .web-app .project-row > button,

@@ -313,9 +313,8 @@ html[data-native-shell] .app.wechat-shell > .chat-list-pane > .sidebar-bottom-ac
   padding-bottom: max(env(safe-area-inset-bottom), var(--space-1));
 }
 
-/* 底部入口槽（WebChatApp 的 mobileAccessory：更新等）：抽屉最后一行、流内固定，
-   永远可点且不遮挡列表；safe-area 由它的 pb-[max(env(...))] 承担，这里不重复。
-   把任意传入内容收成 iOS 列表页脚：整行 44pt、居中、15px。 */
+/* 宽屏 Web 侧栏仍用 .sidebar-accessory 放底部入口。手机抽屉已把这些动作收进设置页（.mobile-drawer-settings），
+   这里只保留宽屏页脚的行高。 */
 html[data-native-shell] .web-app .sidebar-accessory {
   border-top-color: var(--color-border-subtle);
 }
