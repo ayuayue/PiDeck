@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -53,7 +54,8 @@ const miseAvailable = spawnSync("mise", ["--version"], {
 	stdio: "ignore",
 	shell: process.platform === "win32",
 }).status === 0;
-if (miseAvailable) {
+const miseConfigExists = existsSync(path.resolve(mobileRoot, "..", ".mise.toml"));
+if (miseAvailable && miseConfigExists) {
 	// Windows 上 `mise exec -- gradlew.bat` 会按二进制名查找失败。只用 mise 解析钉住的 JDK，再直接跑 wrapper。
 	const javaHome = projectJavaHome();
 	const javaBin = path.join(javaHome, "bin");
@@ -66,7 +68,7 @@ if (miseAvailable) {
 	console.log(`[apk] 使用项目 JDK：${javaHome}`);
 	run(wrapper, [gradleTask], androidRoot, gradleEnv);
 } else {
-	console.log("\n[apk] mise 未安装，直接使用 Gradle wrapper（请确保 JAVA_HOME/Java 与 Android SDK 已配置）。");
+	console.log("\n[apk] mise 不可用或项目未配置 mise，直接使用 Gradle wrapper（请确保 JAVA_HOME/Java 与 Android SDK 已配置）。");
 	run(wrapper, [gradleTask], androidRoot);
 }
 
