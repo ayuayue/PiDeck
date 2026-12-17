@@ -113,10 +113,11 @@ test("timeline mounts the context menu on the message list wrapper", () => {
 	// .message-list 容器上（消息 / 用户气泡 / 工具卡都在容器内），菜单视图在同一条时间线渲染。
 	// 正则按类名定位并容忍属性间距——改格式不应让契约测试误红。
 	const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
-	assert.match(timeline, /className="message-list[^"]*"[\s\S]{0,120}?onContextMenu=\{messageContextMenu\.handleContextMenu\}/);
-	assert.match(timeline, /<MessageContextMenu\s+state=\{messageContextMenu\.state\}/);
-	// 会话切换必须收起旧菜单（scopeKey 变化清状态），否则跨会话右键会复制到另一条会话的文本。
-	assert.match(timeline, /useMessageContextMenu\(\{\s*messages:\s*activeMessages,\s*scopeKey:\s*sessionId,\s*favoriteContext,\s*favoritedMessageKeys\s*\}\)/);
+	const boundary = readFileSync("src/renderer/src/components/session/timeline/MessageContextMenu.tsx", "utf8");
+	assert.match(timeline, /<MessageMenuBoundary\s+messages=\{activeMessages\}\s+scopeKey=\{sessionId\}\s+favoriteContext=\{favoriteContext\}\s+favoritedMessageKeys=\{favoritedMessageKeys\}>[\s\S]*?<VirtualRunList[\s\S]*?<\/MessageMenuBoundary>/);
+	assert.match(boundary, /const menu = useMessageContextMenu\(options\)/);
+	assert.match(boundary, /className="message-list[^"]*"[\s\S]{0,120}?onContextMenu=\{menu\.handleContextMenu\}>\s*\{children\}/);
+	assert.match(boundary, /<MessageContextMenu\s+state=\{menu\.state\}/);
 	// 收藏来源元信息随 hook 选项下发：右键菜单里的「收藏这条回复/收藏所选」要带会话上下文。
 	assert.match(timeline, /const favoriteContext = useMemo\(\(\) => \(\{ sessionId,/);
 });

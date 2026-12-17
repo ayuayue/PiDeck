@@ -17,6 +17,10 @@ export type OutlineItemIndex = ReadonlyMap<string, number>;
 export type OutlineRailItem = OutlineItemWithId & {
 	role: string;
 	title: string;
+	entryId?: string;
+	searchText?: string;
+	persistedTimestamp?: number;
+	pending?: boolean;
 	time: string;
 };
 
@@ -26,7 +30,7 @@ export function areOutlineRailItemsEqual(previous: readonly OutlineRailItem[], n
 	for (let index = 0; index < previous.length; index += 1) {
 		const left = previous[index]!;
 		const right = next[index]!;
-		if (left.id !== right.id || left.role !== right.role || left.title !== right.title || left.time !== right.time) return false;
+		if (left.entryId !== right.entryId || left.searchText !== right.searchText || left.persistedTimestamp !== right.persistedTimestamp || left.pending !== right.pending || left.id !== right.id || left.role !== right.role || left.title !== right.title || left.time !== right.time) return false;
 	}
 	return true;
 }

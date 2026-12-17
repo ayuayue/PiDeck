@@ -346,3 +346,58 @@ test("AutomationStore budget：编辑器留空(null)=不限，重启不伪造默
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("failed task creation stays invisible to the scheduler and later saves", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-task-commit-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const path = join(dir, "automation.json");
+	const rename = t.mock.fn(fs.rename);
+	const { AutomationStore: Store } = loadTsCommonJs("src/main/automation/AutomationStore.ts", { stubs: { "node:fs/promises": { ...fs, rename } } });
+	const store = new Store(path);
+	const { revision } = await store.load();
+	const changed = t.mock.fn();
+	store.onChanged(changed);
+	const writing = Promise.withResolvers();
+	const resume = Promise.withResolvers();
+	rename.mock.mockImplementationOnce(async () => {
+		writing.resolve();
+		await resume.promise;
+		throw Object.assign(new Error("replace failed"), { code: "EIO" });
+	});
+	const creation = store.createTask({ name: "Weekly", projectId: "p", prompt: "check", schedule: { type: "cron", expression: "0 9 * * 1" } });
+	await writing.promise;
+	const visible = store.listTasks();
+	resume.resolve();
+	await assert.rejects(creation, { code: "EIO" });
+	assert.equal(store.listTasks().length, 0);
+	assert.equal(visible.length, 0);
+	assert.equal(store.getSnapshot().revision, revision);
+	assert.equal(changed.mock.callCount(), 0);
+	await store.updateSettings({ historyLimit: 50 });
+	const saved = await new AutomationStore(path).load();
+	assert.equal(saved.tasks.length, 0);
+	assert.equal(saved.revision, revision + 1);
+});
+
+test("queued edits use the latest committed task and survive a failed edit or delete", async (t) => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-task-edit-"));
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const path = join(dir, "automation.json");
+	const rename = t.mock.fn(fs.rename);
+	const { AutomationStore: Store } = loadTsCommonJs("src/main/automation/AutomationStore.ts", { stubs: { "node:fs/promises": { ...fs, rename } } });
+	const store = new Store(path);
+	await store.load();
+	const task = await store.createTask({ name: "Check", projectId: "p", prompt: "check", schedule: { type: "manual" } });
+	const fail = () => {
+		throw new Error("replace failed");
+	};
+	rename.mock.mockImplementationOnce(fail);
+	await Promise.all([assert.rejects(store.updateTask(task.id, { projectId: "other" }), /replace failed/), store.updateTask(task.id, { name: "New" }), store.updateTask(task.id, { prompt: "updated" })]);
+	const updated = store.getTask(task.id);
+	assert.equal(updated.projectId, "p");
+	assert.equal(updated.name, "New");
+	assert.equal(updated.prompt, "updated");
+	rename.mock.mockImplementationOnce(fail);
+	await assert.rejects(store.deleteTask(task.id), /replace failed/);
+	assert.deepEqual(store.getTask(task.id), updated);
+});

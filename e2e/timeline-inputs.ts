@@ -56,10 +56,18 @@ export async function checkLocalSlider(window: Page) {
 	expect(start - held).toBeGreaterThan(6);
 	expect(Math.abs(released - held)).toBeLessThan(3);
 	await window.mouse.move(x - 105, barBox.y + h / 2);
-	await window.mouse.wheel(0, -110);
-	await expect.poll(y).toBeLessThan(released - 3);
-	await window.mouse.wheel(0, 110);
-	await expect.poll(y).toBeGreaterThan(released - 3);
+	// 反向滚轮减速时滑块可能先进入 3px 容差区。等每次原生滚动结束再划分采样区间，
+	// 否则下个单向样本会把上次滚轮的末帧误记为反向。
+	for (const delta of [-110, 110]) {
+		await timeline.evaluate((el) => {
+			el.dataset.wheelProbe = "pending";
+			el.addEventListener("scrollend", () => delete el.dataset.wheelProbe, { once: true });
+		});
+		await window.mouse.wheel(0, delta);
+		await expect(timeline).not.toHaveAttribute("data-wheel-probe", "pending");
+		if (delta < 0) await expect.poll(y).toBeLessThan(released - 3);
+		else await expect.poll(y).toBeGreaterThan(released - 3);
+	}
 	expect(before[0] - after[0]).toBeGreaterThan(1);
 	expect(before[0] - after[0]).toBeLessThan(100);
 	async function run(mode: string, dir: number, until: () => Promise<boolean>) {

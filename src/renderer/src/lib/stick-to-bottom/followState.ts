@@ -80,7 +80,7 @@ export function hasRoomAlong(scroll: { scrollTop: number; scrollHeight: number; 
 /** 手势归属：时间线 / 某个嵌套滚动容器 / 谁都不滚（链被切断）。 */
 export type GestureOwner = "timeline" | "nested" | "nobody";
 
-/** 滚动链上的一环（由内向外），最后一环是引擎自己的 scroller。 */
+/** 滚动链上的一环（由内向外）。到达时间线时可以直接结束收集。 */
 export type ScrollChainLink = {
 	/** 是否就是引擎自己的 scroller（时间线）。 */
 	isTimeline: boolean;

@@ -287,20 +287,22 @@ export class AutomationRunCoordinator {
 			completed: false,
 			turnStarted: false,
 		};
+		if (this.disposed) return;
 		this.activeTrackers.set(runId, tracker);
 
-		// dispose 后不再落库（见 disposed 字段注释）。
-		if (this.disposed) return;
+		try {
+			await this.startRun(run, tracker, now);
+		} catch (error) {
+			// 启动写盘失败时尚无超时保护。取消或收尾已接管的运行不能再次改判。
+			if (this.disposed || tracker.completed || tracker.settling) throw error;
+			await this.finalizeRun(runId, "failed", error instanceof Error ? error.message : String(error));
+		}
+	}
 
-		await this.store.updateRun(
-			runId,
-			{
-				status: "starting",
-				startedAt: now,
-				updatedAt: now,
-			},
-			{ type: "starting", at: now },
-		);
+	/** 从登记启动状态到发出提示词，共用同一个跟踪器与异常出口。 */
+	private async startRun(run: AutomationRun, tracker: ActiveRunTracker, now: number): Promise<void> {
+		const runId = run.id;
+		await this.store.updateRun(runId, { status: "starting", startedAt: now, updatedAt: now }, { type: "starting", at: now });
 		// 创建草稿和发送都可能跨越一次取消；每个启动阶段在接手下一步前重查同一个 tracker。
 		if (this.disposed || tracker.completed || tracker.settling) return;
 
@@ -353,14 +355,7 @@ export class AutomationRunCoordinator {
 		// 新 draft 已落 catalog：广播刷新让侧栏立即出现会话行（catalog 无内部广播机制，
 		// 不广播的话渲染层要等下一次交互才会拉到，且期间 DSH agent 行会先落成孤儿条目）。
 		this.notifySessionCatalogChanged?.(project.id);
-		await this.store.updateRun(
-			runId,
-			{
-				sessionId,
-				updatedAt: Date.now(),
-			},
-			{ type: "session-created", message: `Session ${sessionId} created`, at: Date.now() },
-		);
+		await this.store.updateRun(runId, { sessionId, updatedAt: Date.now() }, { type: "session-created", message: `Session ${sessionId} created`, at: Date.now() });
 		if (this.disposed || tracker.completed) return;
 
 		// Setup timeout watch：timeoutMs 缺省（留空不限）时不挂 watch——
@@ -658,9 +653,9 @@ export class AutomationRunCoordinator {
 		} finally {
 			// 无论成败都要释放互斥锁，否则同一 runId 的后续终态会被永久阻塞
 			this.finalizing.delete(runId);
+			// 即便终态写盘失败，也要把释放的名额交给后续任务。
+			this.detach("drainQueue", this.drainQueue());
 		}
-
-		this.detach("drainQueue", this.drainQueue());
 	}
 }
 

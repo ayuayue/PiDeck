@@ -10,6 +10,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 
 // 必须先跑：变异 compareActions 时第一行就要红，不能让统计行先打印。
 // 自检坏样本：7.1 的漏与多两个方向都必须非空。把 compareActions 改成恒空，这里立刻退出。
@@ -319,39 +320,66 @@ if (checked !== EXPECTED_72_ROWS) {
 }
 
 console.log("7.2 端点 " + checked + " 条（路径 + 方法都比对），" + (bad ? bad + " 处与源码不符" : "全部对得上"));
-// 7.1 的「额外 body 字段」列：源码 switch 里读到的 body.X 与文档必须一一对应。
-// 少写一个字段，读者就会漏传，服务端拿 undefined 当空值——静默做错事。
-// switch 体在哪个文件不确定（拆文件后它跟着 runtime 路由走），按「哪个文件里有它」定位。
-const swHost = src.find((s) => s.includes("switch (action)")) ?? "";
-const swStart = swHost.indexOf("switch (action)");
-const swEnd = swStart + 8000; // switch 体约 80 行；用固定窗口比找闭合括号稳（里面有多个 return true）
-const swBody = swStart >= 0 ? swHost.slice(swStart, swEnd) : "";
-const bodyFields = new Set([...swBody.matchAll(/body\.([a-zA-Z]+)/g)].map((x) => x[1]));
-if (bodyFields.size < 8) {
-	console.log("FAIL 源码 switch 里只切出 " + bodyFields.size + " 个 body 字段，判据自己坏了");
+// 运行时动作和 ACP 配置是两个独立端点。固定长度的文本窗口会跨过 switch，
+// 把后一个方法的字段算到动作表里。只在各自的语法节点内收集实际读取。
+function bodyFields(root) {
+	const fields = new Set();
+	function visit(node) {
+		if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "body") fields.add(node.name.text);
+		ts.forEachChild(node, visit);
+	}
+	if (root) visit(root);
+	return fields;
+}
+
+const runtimeFields = new Set();
+const acpFields = new Set();
+for (const file of SIBLINGS) {
+	const text = fs.readFileSync(file, "utf8");
+	if (!text.includes("routeSessionRuntime") && !text.includes("routeAcpConfig")) continue;
+	const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest);
+	for (const declaration of source.statements.filter(ts.isClassDeclaration)) {
+		for (const method of declaration.members.filter(ts.isMethodDeclaration)) {
+			if (method.name.text === "routeSessionRuntime") {
+				const action = method.body?.statements.find((node) => ts.isSwitchStatement(node) && ts.isIdentifier(node.expression) && node.expression.text === "action");
+				for (const field of bodyFields(action)) runtimeFields.add(field);
+			}
+			if (method.name.text === "routeAcpConfig") {
+				for (const field of bodyFields(method.body)) acpFields.add(field);
+			}
+		}
+	}
+}
+if (runtimeFields.size < 8 || acpFields.size < 2) {
+	console.log("FAIL 源码字段提取不完整：运行时 " + runtimeFields.size + " 个，ACP 配置 " + acpFields.size + " 个");
 	process.exit(1);
 }
+
 const docRowFields = sec71
 	.split(/\r?\n/)
 	.filter((l) => /^\| \x60[a-z-]+\x60 \|/.test(l))
 	.map((l) => l.split("|")[2])
 	.join(" ");
 // 可选字段在文档里写成 `prompt?`，问号在反引号里面，所以这里要允许一个问号。
-const docFields = new Set([...docRowFields.matchAll(/\x60([a-zA-Z]+)\??\x60/g)].map((x) => x[1]));
-if (!docFields.size) {
-	console.log("FAIL 7.1 的字段列一行都没匹配到");
-	process.exit(1);
+function checkBodyFields(label, fields, column) {
+	const docFields = new Set([...column.matchAll(/\x60([a-zA-Z]+)\??\x60/g)].map((x) => x[1]));
+	for (const f of fields) {
+		if (!docFields.has(f)) {
+			console.log("  " + label + " 漏了字段 " + f + "（源码读过 body." + f + "）");
+			bad++;
+		}
+	}
+	for (const f of docFields) {
+		if (!fields.has(f)) {
+			console.log("  " + label + " 多写了字段 " + f + "（源码未读取）");
+			bad++;
+		}
+	}
 }
-for (const f of bodyFields)
-	if (!docFields.has(f)) {
-		console.log("  7.1 漏了字段 " + f + "（源码读过 body." + f + "）");
-		bad++;
-	}
-for (const f of docFields)
-	if (!bodyFields.has(f)) {
-		console.log("  7.1 多写了字段 " + f + "（源码 switch 里没读）");
-		bad++;
-	}
+checkBodyFields("7.1", runtimeFields, docRowFields);
+const endpoints = fs.readFileSync(path.join(path.dirname(SKILL), "endpoints.md"), "utf8");
+const acpRow = endpoints.split(/\r?\n/).find((line) => line.startsWith("| `/api/sessions/<id>/acp-config` | POST |"));
+checkBodyFields("acp-config", acpFields, acpRow?.split("|")[3] ?? "");
 
 // ── 反方向：源码的每条路由，文档必须写到 ─────────────────────
 // 「文档里写了错端点」由 check-paths.mjs 管；这里管反方向：「源码里有、文档没写」。

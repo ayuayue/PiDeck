@@ -4,7 +4,7 @@ import { Virtualizer, defaultRangeExtractor } from "@tanstack/virtual-core";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 
-function listHarness() {
+function listHarness(isScrolling = true) {
 	const host = quickMessageHookHost();
 	const frames = new Map();
 	const timers = new Map();
@@ -45,6 +45,8 @@ function listHarness() {
 			this.props = props;
 		}
 	}
+	const elements = new Map();
+	let resize = () => {};
 	const load = createTsSandbox({
 		stubs: {
 			react: { ...host.react, Component, useInsertionEffect: host.react.useLayoutEffect },
@@ -57,6 +59,9 @@ function listHarness() {
 					return {
 						getVirtualItems: () => [],
 						getTotalSize: () => 900,
+						isScrolling,
+						elementsCache: elements,
+						resizeItem: (index, height) => resize(index, height),
 						measureElement: (node) => measured.push(node),
 						measure() {},
 						itemSizeCache: new Map(),
@@ -112,6 +117,10 @@ function listHarness() {
 		nested,
 		measured,
 		frames,
+		elements,
+		onResize(callback) {
+			resize = callback;
+		},
 		get options() {
 			return options;
 		},
@@ -138,6 +147,76 @@ function listHarness() {
 	};
 }
 
+test("idle prepends use normal ref measurement and unchanged renders preserve the range", () => {
+	const h = listHarness(false);
+	try {
+		const old = Array.from({ length: 14 }, (_, i) => ({ id: "old-" + i }));
+		const props = { cacheKey: "one", pinnedRunKeys: ["old-0"] };
+		h.render({ ...props, runs: old });
+		const extractor = h.options.rangeExtractor;
+		h.render({ ...props, runs: old });
+		assert.equal(h.options.rangeExtractor, extractor);
+		const runs = [{ id: "new" }, ...old];
+		h.render({ ...props, runs }, () => {
+			h.elements.set(h.options.getItemKey(0), { isConnected: true, getAttribute: () => "0", getBoundingClientRect: () => assert.fail("idle rows are already measured by TanStack") });
+		});
+		assert.equal(h.options.anchorTo, "start");
+	} finally {
+		h.unmount();
+	}
+});
+test("short prepends measure every inserted run before settling the pinned row", () => {
+	const h = listHarness();
+	try {
+		const old = Array.from({ length: 14 }, (_, i) => ({ id: "old-" + i }));
+		const page = Array.from({ length: 6 }, (_, i) => ({ id: "new-" + i }));
+		const range = { startIndex: 5, endIndex: 6, overscan: 1, count: 14 };
+		const heights = [136, 499, 140, 188, 1018, 140];
+		const events = [];
+		const props = { cacheKey: "session", runs: [...page, ...old.slice(0, 8)], pinnedRunKeys: ["old-0"] };
+		h.render({ runs: old, cacheKey: "session" });
+		h.render({ ...props, onLayout: () => events.push("settle") }, () => {
+			for (const [index, height] of heights.entries()) {
+				h.elements.set(h.options.getItemKey(index), {
+					isConnected: true,
+					getAttribute: () => String(index),
+					getBoundingClientRect: () => {
+						events.push("read");
+						return { height };
+					},
+				});
+			}
+			h.onResize((i, height) => events.push([i, height]));
+		});
+		assert.deepEqual([...h.options.rangeExtractor(range)], [0, 1, 2, 3, 4, 5, 6, 7]);
+		assert.equal(h.options.anchorTo, "start");
+		assert.deepEqual(events, [...heights.map(() => "read"), ...heights.entries(), "settle"]);
+		h.render(props);
+		assert.deepEqual([...h.options.rangeExtractor(range)], [4, 5, 6, 7]);
+		assert.equal(h.options.anchorTo, "end");
+	} finally {
+		h.unmount();
+	}
+});
+
+test("cross-session replacements and bulk history do not expand the mounted range", () => {
+	const h = listHarness();
+	try {
+		const runs = Array.from({ length: 14 }, (_, i) => ({ id: "old-" + i }));
+		for (const [key, count] of [
+			["other", 6],
+			["same", 100],
+		]) {
+			h.render({ cacheKey: "same", runs });
+			const prefix = Array.from({ length: count }, (_, i) => ({ id: "new-" + i }));
+			h.render({ cacheKey: key, runs: [...prefix, ...runs], pinnedRunKeys: ["old-0"] });
+			assert.equal(h.options.anchorTo, "end");
+			assert.ok(h.options.rangeExtractor({ startIndex: 5, endIndex: 6, overscan: 1, count: count + 12 }).length <= 5);
+		}
+	} finally {
+		h.unmount();
+	}
+});
 test("changing only a pinned run invalidates the virtualizer range memo", () => {
 	const h = listHarness();
 	try {
@@ -168,9 +247,13 @@ test("width settle never measures an inner VirtualStack row as an outer run", ()
 test("unmounted text rows get taller estimates when their width narrows", () => {
 	const h = listHarness();
 	try {
-		const first = h.render({ solid: true });
-		const rows = first.props.children?.props?.children ?? first.props.children;
-		rows[0].props.ref({ clientWidth: 800, hasAttribute: () => false, getBoundingClientRect: () => ({ height: 1000 }) });
+		let reads = 0;
+		h.render({ solid: true }, (first) => {
+			const rows = first.props.children?.props?.children ?? first.props.children;
+			rows[0].props.ref({ clientWidth: 800, hasAttribute: () => false, getBoundingClientRect: () => ({ height: ++reads * 1000 }) });
+			assert.equal(reads, 0, "attaching one ref must not force layout between row writes");
+		});
+		assert.equal(reads, 1, "the layout effect measures before paint");
 		h.render();
 		h.viewport.querySelectorAll = () => [];
 		h.resize(400);

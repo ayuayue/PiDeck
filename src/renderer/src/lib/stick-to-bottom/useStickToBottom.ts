@@ -52,7 +52,7 @@ const SIXTY_FPS_INTERVAL_MS = 1000 / 60;
 const RETAIN_ANIMATION_DURATION_MS = 350;
 
 /**
- * 从手势起点向**外**收集完整的滚动链（含引擎自己的 scroller），供 `resolveGestureOwner` 判定归属。
+ * 仅收集参与滚动的容器。普通正文的段落、行内公式等不需要构造链节点。
  *
  * 不能用「第一个 overflow-y 容器」代替：浏览器会继续往外找第一个在该方向上**真有余量**的一环
  * （2026-08 探针：代码块到顶 ⊂ 已上滚的组体 → 滚的是组体）；中途遇到已到边且
@@ -62,26 +62,22 @@ function collectScrollChain(scroll: HTMLElement, target: EventTarget | null, dir
 	const chain: ScrollChainLink[] = [];
 	// wheel/键盘事件常落在文本节点上（或 event.target 为 null，如程序化 noteWheel）。
 	let element: HTMLElement | null = target instanceof HTMLElement ? target : target instanceof Node ? target.parentElement : scroll;
-	// 起点可能在 scroller 之外（如 composer 区域的滚轮路由进来）：那样直接算时间线手势。
-	let inside = false;
-	while (element) {
+	// resolveGestureOwner 在链尾默认交给时间线；无需读取时间线自身的样式和滚动余量。
+	while (element && element !== scroll) {
 		const style = getComputedStyle(element);
-		const isTimeline = element === scroll;
-		chain.push({
-			isTimeline,
-			isScrollContainer: isScrollContainerOverflow(style.overflowY),
-			// hidden 可程序化滚动却不接收用户滚轮；仍保留其 overscroll-behavior 断链语义。
-			canScrollAlong: isVerticallyScrollableOverflow(style.overflowY) && hasRoomAlong(element, direction),
-			chainCut: isScrollChainCut(style.overscrollBehaviorY),
-		});
-		if (isTimeline) {
-			inside = true;
-			break;
+		if (isScrollContainerOverflow(style.overflowY)) {
+			const link = {
+				isTimeline: false,
+				isScrollContainer: true,
+				canScrollAlong: isVerticallyScrollableOverflow(style.overflowY) && hasRoomAlong(element, direction),
+				chainCut: isScrollChainCut(style.overscrollBehaviorY),
+			};
+			chain.push(link);
+			// 内层已经接管手势或截断冒泡，外层几何不会改变归属。
+			if (link.canScrollAlong || link.chainCut) break;
 		}
 		element = element.parentElement;
 	}
-	// 起点不在时间线内（外部路由的 wheel）：链上只有非时间线环，视为时间线手势。
-	if (!inside) chain.push({ isTimeline: true, isScrollContainer: false, canScrollAlong: false, chainCut: false });
 	return chain;
 }
 
@@ -302,7 +298,8 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 				if (!scrollRef.current || !contentRef.current) {
 					return 0;
 				}
-				return scrollRef.current.scrollHeight - 1 - scrollRef.current.clientHeight;
+				// 目标用物理底部；亚像素舍入容差只用于判断是否还需要下一帧。
+				return Math.max(0, scrollRef.current.scrollHeight - scrollRef.current.clientHeight);
 			},
 			get calculatedTargetScrollTop() {
 				if (!scrollRef.current || !contentRef.current) {
@@ -404,7 +401,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 					if (waitElapsed > Date.now()) {
 						return next();
 					}
-					if (scrollTop < Math.min(startTarget, state.calculatedTargetScrollTop)) {
+					if (scrollTop + 1 < Math.min(startTarget, state.calculatedTargetScrollTop)) {
 						if (state.animation?.behavior === behavior) {
 							if (behavior === "instant") {
 								state.scrollTop = state.calculatedTargetScrollTop;
@@ -429,7 +426,7 @@ export const useStickToBottom = (options: StickToBottomOptions = {}): StickToBot
 					 * up another scroll to the bottom with the last
 					 * requested animation.
 					 */
-					if (state.scrollTop < state.calculatedTargetScrollTop) {
+					if (state.scrollTop + 1 < state.calculatedTargetScrollTop) {
 						return scrollToBottom({
 							animation: mergeAnimations(optionsRef.current ?? {}, optionsRef.current?.resize),
 							ignoreEscapes,

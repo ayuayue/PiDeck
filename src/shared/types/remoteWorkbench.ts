@@ -7,32 +7,11 @@
  */
 export type ConnectedWorkbenchMode = "local" | "remote";
 
-export type ConnectedWorkbenchCapability =
-	| "browseDirectories"
-	| "listProjects"
-	| "readSessions"
-	| "readHistory"
-	| "sendMessage"
-	| "runRuntime"
-	| "terminal"
-	| "writeFiles"
-	| "git"
-	| "deleteData";
+export type ConnectedWorkbenchCapability = "browseDirectories" | "listProjects" | "readSessions" | "readHistory" | "sendMessage" | "runRuntime" | "terminal" | "writeFiles" | "git" | "deleteData";
 
 export type ConnectedWorkbenchCapabilitySet = Readonly<Record<ConnectedWorkbenchCapability, boolean>>;
 
-export const CONNECTED_WORKBENCH_CAPABILITY_ORDER: readonly ConnectedWorkbenchCapability[] = Object.freeze([
-	"browseDirectories",
-	"listProjects",
-	"readSessions",
-	"readHistory",
-	"sendMessage",
-	"runRuntime",
-	"terminal",
-	"writeFiles",
-	"git",
-	"deleteData",
-]);
+export const CONNECTED_WORKBENCH_CAPABILITY_ORDER: readonly ConnectedWorkbenchCapability[] = Object.freeze(["browseDirectories", "listProjects", "readSessions", "readHistory", "sendMessage", "runRuntime", "terminal", "writeFiles", "git", "deleteData"]);
 
 /** Remote P0: only browsing/project/session/history reads are enabled. */
 export const CONNECTED_WORKBENCH_REMOTE_CAPABILITIES: ConnectedWorkbenchCapabilitySet = Object.freeze({

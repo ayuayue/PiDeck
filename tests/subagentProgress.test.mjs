@@ -15,7 +15,7 @@ const { ToolCard } = loadTsCommonJs("src/renderer/src/components/session/ToolCal
 		...stubs,
 		"../app/AppUtils": { parseToolArgs: JSON.parse, getToolFilePath: () => undefined },
 		"./timeline/toolPhrase": { getToolPhraseFromArgs: (verb) => ({ verb }) },
-		"./turn/useProcessEntryStickyHeader": { useProcessEntryStickyHeader: () => ({}) },
+		"./turn/useProcessEntryStickyHeader": { usePauseProcessFollow: () => () => {} },
 		"./LinkedSessionToolCard": {},
 		"./ImageLightbox": {},
 		"./imageActions": {},

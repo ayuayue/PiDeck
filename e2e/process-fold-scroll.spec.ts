@@ -86,13 +86,21 @@ for (const viewport of [
 		//    之后在组内上滚：只滚组体，会话一像素不动、跟随态也不变。
 		await page.getByTestId("bottom").click();
 		await expect(page.getByTestId("following")).toHaveText("true");
-		// 先 hover 再测量：Playwright 的 hover 会把目标滚进视口，可能顺带移动会话。
+		// 先让回底和组体展开的布局稳定，避免把仍在进行的外层滚动计入本次滚轮。
 		await body.hover({ position: { x: 40, y: 40 } });
 		await body.evaluate((element) => {
 			element.scrollTop = element.scrollHeight;
 		});
 		const bodyBottom = await body.evaluate((element) => element.scrollTop);
 		expect(bodyBottom).toBeGreaterThan(0);
+		await timeline.evaluate(async (el) => {
+			let last = el.scrollTop;
+			for (let stable = 0; stable < 12; ) {
+				await new Promise(requestAnimationFrame);
+				stable = last === el.scrollTop ? stable + 1 : 0;
+				last = el.scrollTop;
+			}
+		});
 		const outerBefore = await timeline.evaluate((element) => element.scrollTop);
 		await page.mouse.wheel(0, -160);
 		await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBeLessThan(bodyBottom);
@@ -261,19 +269,42 @@ test("手动重开过程组从组体开头读，保留组头位置", async ({ pa
 	await expect.poll(() => head.evaluate((element) => element.getBoundingClientRect().top)).toBeCloseTo(before, 0);
 });
 
-test("长输出标题相对组体吸顶，回到本项开头可达", async ({ page }) => {
-	await page.goto(`${baseUrl}?height=360`);
+test("展开中间多条工具后，标题与本条输出一起滚动，不在顶部或底部悬浮", async ({ page }) => {
+	await page.setViewportSize({ width: 1050, height: 900 });
+	await page.goto(baseUrl + "?height=700&count=10");
 	const body = groupBody(page);
-	const card = await openOutput(page);
-	await card.locator("pre").hover({ position: { x: 30, y: 80 } });
+	const cards = body.locator(".tool-card");
+	for (const index of [5, 4, 3]) {
+		const card = body.locator('.tool-card[data-message-id="tool-' + index + '"]');
+		await card.locator("button[aria-expanded]").first().click();
+		await expect(card.locator('[role="log"]')).toBeVisible();
+	}
+	await expect(cards.locator('[data-process-entry-header] button[aria-expanded="true"]')).toHaveCount(3);
+	const offset = () =>
+		cards.evaluateAll((nodes) =>
+			Math.max(
+				...nodes.map((card) => {
+					const header = card.querySelector("[data-process-entry-header]")!;
+					return Math.abs(header.getBoundingClientRect().top - card.getBoundingClientRect().top);
+				}),
+			),
+		);
+	await body.hover({ position: { x: 180, y: 240 } });
+	const before = await body.evaluate((el) => el.scrollTop);
 	await page.mouse.wheel(0, 240);
-	const header = card.locator("[data-process-entry-header]");
-	await expect(header).toHaveAttribute("data-process-entry-pinned", "true");
-	// 吸顶的参照系是组体视口，不是会话视口（组体是最近的滚动容器）。
-	const viewport = await body.evaluate((element) => ({ top: element.getBoundingClientRect().top, inset: Number.parseFloat(window.getComputedStyle(element).paddingTop) }));
-	expect(Math.abs((await header.boundingBox())!.y - viewport.top - viewport.inset)).toBeLessThanOrEqual(2);
-	await card.locator("[data-process-entry-return-to-start]").click();
-	await expect.poll(() => card.evaluate((element) => element.getBoundingClientRect().top)).toBeCloseTo(viewport.top, 0);
+	await expect.poll(() => body.evaluate((el) => el.scrollTop)).toBeGreaterThan(before + 150);
+	expect(await offset()).toBeLessThan(2);
+	for (const edge of ["top", "bottom"]) {
+		await body.evaluate((el, edge) => {
+			const next = el.querySelector('.tool-card[data-message-id="tool-4"]')!;
+			el.scrollTop += next.getBoundingClientRect().top - el.getBoundingClientRect().top - (edge === "bottom" ? el.clientHeight - 40 : 30);
+		}, edge);
+		const start = await body.evaluate((el) => el.scrollTop);
+		const delta = edge === "bottom" ? -100 : 100;
+		await page.mouse.wheel(0, delta);
+		await expect.poll(() => body.evaluate((el) => el.scrollTop)).not.toBe(start);
+		expect(await offset()).toBeLessThan(2);
+	}
 });
 
 test("展开工具输出时组体不被增长拽到末尾，从标题开始读", async ({ page }) => {

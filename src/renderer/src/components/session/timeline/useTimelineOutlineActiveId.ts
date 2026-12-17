@@ -114,10 +114,11 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		updateActiveId(resolveActiveOutlineItemId(positionsRef.current, timeline.scrollTop + OUTLINE_VIEWPORT_ANCHOR_OFFSET));
 	}, [timelineRef, updateActiveId]);
 
+	// 只在首屏同步测量。换页时先让正文锚点结算，后续由下方观察器在帧内合并测量。
 	useLayoutEffect(() => {
 		measurePositions();
 		syncActiveId();
-	}, [itemIdKey, measurePositions, syncActiveId]);
+	}, [measurePositions, syncActiveId]);
 
 	useEffect(() => {
 		const timeline = timelineRef?.current;
@@ -173,7 +174,7 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		// 不会随行内工具卡数量线性增长。
 		const messageListObserver = typeof MutationObserver === "undefined" || !messageList ? undefined : new MutationObserver(scheduleContentMeasurement);
 		const handleMessageAnimationEnd = (event: AnimationEvent) => {
-			if (event.animationName === "message-enter" || event.animationName === "top-enter") {
+			if (event.animationName === "message-enter") {
 				scheduleSync(true);
 			}
 		};

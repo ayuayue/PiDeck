@@ -8,9 +8,22 @@
  */
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui-shadcn/dropdown-menu";
 import { t } from "../../../i18n";
-import type { MessageContextMenuState } from "../../../hooks/useMessageContextMenu";
+import type { ReactNode } from "react";
+import { useMessageContextMenu, type MessageContextMenuState } from "../../../hooks/useMessageContextMenu";
 import { planMessageContextMenuCopyKinds, type MessageContextMenuCopyKind } from "./messageContextMenuPolicy";
 
+/** 右键只更新菜单。消息列表作为 children 原样复用，避免重新计算虚拟行。 */
+export function MessageMenuBoundary({ children, ...options }: Parameters<typeof useMessageContextMenu>[0] & { children: ReactNode }) {
+	const menu = useMessageContextMenu(options);
+	return (
+		<>
+			<div className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast" onContextMenu={menu.handleContextMenu}>
+				{children}
+			</div>
+			<MessageContextMenu state={menu.state} onCopy={menu.copy} onSelectAll={menu.selectAll} onFavorite={menu.favorite} onClose={menu.close} />
+		</>
+	);
+}
 /** 复制项文案：选区复制叫「复制」，整条消息按形态区分文本 / Markdown。 */
 function copyItemLabel(kind: MessageContextMenuCopyKind): string {
 	if (kind === "selection") return t("common.copy");
@@ -26,6 +39,8 @@ export function MessageContextMenu(props: { state: MessageContextMenuState | nul
 		<DropdownMenu
 			// 坐标变化即重挂：同一会话内二次右键要按新坐标重新定位，复用旧锚点会把菜单留在上一处。
 			key={`${state.x}:${state.y}`}
+			// 消息菜单只需局部交互，避免 Radix 在整个文档上切换指针事件和滚动锁。
+			modal={false}
 			open
 			onOpenChange={(open) => {
 				if (!open) props.onClose();

@@ -32,7 +32,7 @@ import {
 	type SessionScrollAnchor,
 } from "../atoms";
 import type { MessageScrollerScrollApi } from "../components/agents/message-scroller";
-import { TURN_WINDOW_AUTO_EXPAND_THRESHOLD, resolveAutoExpandThreshold } from "./timeline/autoExpandThreshold";
+import { TURN_WINDOW_AUTO_EXPAND_THRESHOLD, historyPageLead } from "./timeline/autoExpandThreshold";
 import { shouldAutoExpandRenderWindow } from "./timeline/scrollHistoryPolicy";
 import { beginProgrammaticScroll, clearProgrammaticScroll, createProgrammaticScrollGuard, finishProgrammaticScrollFrame, isProgrammaticScrollActive } from "./timeline/programmaticScrollGuard";
 import type { BrowsePin } from "./timeline/browsePin";
@@ -78,8 +78,8 @@ export {
 	timelineRestoreNeedsSolidMount,
 } from "./session/timeline/timelineSurfacePolicy";
 export type { SessionTimelineController } from "./session/timeline/sessionTimelineControllerContract";
-/** 翻页冷却（ms）：加载完成后立即再滚到顶不连翻，需停顿后重新触发（防惯性滚动连翻多页）。 */
-const HISTORY_AUTO_LOAD_COOLDOWN_MS = 300;
+/** 合并同帧的重复输入，连续滚动不必在页边等待 300ms。 */
+const HISTORY_AUTO_LOAD_COOLDOWN_MS = 32;
 /** 自动扩窗口冷却（ms）：防惯性滚动接近顶部时连扩多轮（与翻页冷却同量级）。 */
 const TURN_WINDOW_AUTO_EXPAND_COOLDOWN_MS = 300;
 /** 分批扩窗的轮数预算与封顶算法在 windowExpandPlan（纯函数，便于行为测试）。 */
@@ -833,7 +833,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 			}
 			if (intent !== "up") {
 				const timeline = timelineRef.current;
-				if (timeline && hasNewerPages && !loadMoreError && (intent === "relock" || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight <= Math.min(240, timeline.clientHeight / 3))) loadNewerMessages();
+				if (timeline && hasNewerPages && !loadMoreError && (intent === "relock" || timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight <= historyPageLead(timeline.clientHeight, timeline.scrollHeight, "newer"))) loadNewerMessages();
 				return;
 			}
 
@@ -856,7 +856,7 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 				const hasMore = hasEarlierPages;
 				// wheel 意图在浏览器默认滚动前上报，scrollbar/touch 意图在 scroll 后上报；
 				// 下一帧读取统一后的最终位置，因此不再依赖监听器注册顺序或 sticky 方向标记。
-				const expandThreshold = resolveAutoExpandThreshold(timeline.clientHeight);
+				const expandThreshold = historyPageLead(timeline.clientHeight, timeline.scrollHeight, "older");
 				if (
 					shouldAutoExpandRenderWindow({
 						intent,
@@ -1101,9 +1101,8 @@ export function useSessionTimelineController(options: { sessionId?: string; mess
 		expandWindow,
 		windowExpandableRef,
 		isSurfaceLoading,
-		// diskPage 路径需要整表挂载；恢复期只有带锚点的路径按 id 查 DOM 行，
-		// 无锚点走贴底恢复保持虚拟化，避免每次切会话整表挂载一遍再卸载。
-		navBlockingVirtualization: Boolean(diskPage) || timelineRestoreNeedsSolidMount(restorePhase, restoreAnchor),
+		// 按 id 跳转与带锚点恢复要能查到目标。普通磁盘翻页沿用虚拟器和钉行。
+		navBlockingVirtualization: Boolean(diskPage && (pendingJump || jumpAnchorMessageId)) || timelineRestoreNeedsSolidMount(restorePhase, restoreAnchor),
 		/** 当前钉住的行（浏览态）。渲染层用它把所在 run 交给 VirtualRunList 的
 		 *  pinnedRunKeys，让 rangeExtractor 强制挂载 —— 扩窗/翻页在顶部插入后这一行会
 		 *  被推出 overscan，查不到就补不了位移。读 ref，不触发渲染。 */

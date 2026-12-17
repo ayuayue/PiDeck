@@ -38,6 +38,8 @@ export interface VirtualTurnSplit {
 export function splitVirtualRunsByTail<T>(items: readonly T[], isAgentRun: (item: T) => boolean, solidTailRuns: number = VIRTUAL_SOLID_TAIL_TURNS, minTurns: number = VIRTUAL_MIN_TURNS): VirtualTurnSplit {
 	// 阈值按「总轮数」判断：尾部数到的 run 数不能与总量混用（否则 20 轮会被判成 2 轮）。
 	const totalRuns = items.reduce((count, item) => (isAgentRun(item) ? count + 1 : count), 0);
+	// 浏览非末页时没有流式尾部，整页共用同一虚拟坐标系，保留跨页重叠节点。
+	if (solidTailRuns === 0 && totalRuns > 1) return { virtualCount: items.length, solidStart: items.length };
 	if (totalRuns <= minTurns) return { virtualCount: 0, solidStart: 0 };
 	const wanted = Math.max(1, Math.trunc(solidTailRuns) || 1);
 	let runs = 0;

@@ -6,6 +6,8 @@
 
 构建后将本地会话文件路径放入环境变量 `PIDECK_DRAG_FILE`，运行 `npx playwright test e2e/timeline-real-drag.spec.ts --workers=1 --trace=off`。可将 `PIDECK_DRAG_VIDEO` 设为本地录像目录。录像、截图和会话副本只保存在本机，不提交。
 
+全程验证另设 `PIDECK_FULL_SCROLL_FILE` 指向同一份副本，运行 `npx playwright test e2e/timeline-full-scroll.spec.ts --workers=1 --trace=off`。分别记录滑块、中键、正文滚轮、轨道滚轮、翻页键、首尾键和方向键两个方向的帧间隔、超过 50 ms 的帧数和最长间隔。到达首尾不等于流畅。另在含公式的长回答中停住，检查屏内没有未排版的原文、反向滚动不跳、复制为图片不遗漏屏外章节。
+
 切换回归：运行 `e2e/timeline-switch.spec.ts`。先打开真实长会话副本，再打开另一段有正文和目录的会话，点击原标签返回。直接拖动滑块，检查正文跟随、反向、松手、滚轮接管和「移动到最新」。再切到设置、新会话并返回，重复操作。只切空标签不能覆盖两段已缓存正文之间的切换。
 
 > **Status: Current（2026-11-02；每次打包前的真机验收清单，见 release-process.md）**

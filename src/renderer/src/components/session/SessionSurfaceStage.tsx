@@ -70,6 +70,7 @@ export function SessionSurfaceStage(props: {
 		() =>
 			directory.map((entry) => ({
 				entryId: entry.entryId,
+				persistedTimestamp: entry.persistedTimestamp,
 				title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
 				time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
 			})),

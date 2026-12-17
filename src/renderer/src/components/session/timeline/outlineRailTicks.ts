@@ -164,7 +164,7 @@ export function planRailTicks<T>(items: readonly T[], availableHeight: number): 
 	return { items: visible, itemSize: Math.max(RAIL_TICK_MIN_SIZE, Math.min(RAIL_TICK_MAX_SIZE, fitted)) };
 }
 
-export type OutlineRailItem = { id: string; role: string; title: string; time: string; entryId?: string; pending?: boolean };
+export type OutlineRailItem = { id: string; role: string; title: string; time: string; entryId?: string; searchText?: string; persistedTimestamp?: number; pending?: boolean };
 
 /**
  * 合并「已加载消息大纲」与「索引目录」（计划 §6 S4）。
@@ -192,10 +192,10 @@ export type OutlineRailItem = { id: string; role: string; title: string; time: s
  *
  * 判据：tests/outlineTurnCountParity.test.mjs。
  */
-export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directoryEntryIds: readonly string[]): number {
+export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directoryEntryIds: readonly (string | { entryId: string; persistedTimestamp?: number })[]): number {
 	return mergeOutlineRailItems(
 		loaded,
-		directoryEntryIds.map((entryId) => ({ entryId, title: "", time: "" })),
+		directoryEntryIds.map((entryId) => ({ ...(typeof entryId === "string" ? { entryId } : entryId), title: "", time: "" })),
 	).length;
 }
 /**
@@ -208,7 +208,7 @@ export function sessionTurnCountOf(loaded: readonly OutlineRailItem[], directory
 function railKeyOf(item: { entryId?: string; id: string }): string {
 	return item.entryId ? "e:" + item.entryId : "m:" + item.id;
 }
-export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly { entryId: string; title: string; time?: string }[]): OutlineRailItem[] {
+export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], directory: readonly { entryId: string; persistedTimestamp?: number; title: string; time?: string }[]): OutlineRailItem[] {
 	const loadedUsers = loaded.filter((item) => item.role === "user");
 	if (directory.length === 0) {
 		// 早退分支同样要去重：目录还没拉到（加载首帧、或索引未建）时走的就是这条路，
@@ -223,7 +223,20 @@ export function mergeOutlineRailItems(loaded: readonly OutlineRailItem[], direct
 		}
 		return unique;
 	}
-
+	// Only bind a unique file timestamp from the actual message_start event, never a UI clock/title.
+	const byTime = new Map<number, string | null>();
+	for (const { entryId, persistedTimestamp: time } of directory) {
+		if (time !== undefined) byTime.set(time, byTime.has(time) ? null : entryId);
+	}
+	const claimed = new Set(loadedUsers.map((item) => item.entryId));
+	for (const item of loadedUsers) {
+		if (item.entryId || item.persistedTimestamp === undefined) continue;
+		const entryId = byTime.get(item.persistedTimestamp);
+		if (entryId && !claimed.has(entryId)) {
+			claimed.add(entryId);
+			loadedUsers[loadedUsers.indexOf(item)] = { ...item, entryId };
+		}
+	}
 	const loadedByEntryId = new Map<string, OutlineRailItem>();
 	for (const item of loadedUsers) {
 		loadedByEntryId.set(railKeyOf(item), item);

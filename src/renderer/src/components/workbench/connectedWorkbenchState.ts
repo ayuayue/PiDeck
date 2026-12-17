@@ -32,23 +32,13 @@ export type WorkbenchMessage = {
 	thinking: string | null;
 };
 
-export type WorkbenchHostsResult =
-	| { kind: "ready"; hosts: WorkbenchHost[] }
-	| { kind: "error"; code: string }
-	| { kind: "rejected" };
+export type WorkbenchHostsResult = { kind: "ready"; hosts: WorkbenchHost[] } | { kind: "error"; code: string } | { kind: "rejected" };
 
-export type WorkbenchReadResult<T> =
-	| { kind: "ready"; value: T }
-	| { kind: "error"; code: string }
-	| { kind: "rejected" };
+export type WorkbenchReadResult<T> = { kind: "ready"; value: T } | { kind: "error"; code: string } | { kind: "rejected" };
 
 export type WorkbenchHistoryPage = { messages: WorkbenchMessage[]; nextBefore: number | null };
 
-export type WorkbenchHistoryResult =
-	| { kind: "ready"; page: WorkbenchHistoryPage }
-	| { kind: "unavailable"; reason: string }
-	| { kind: "error"; code: string }
-	| { kind: "rejected" };
+export type WorkbenchHistoryResult = { kind: "ready"; page: WorkbenchHistoryPage } | { kind: "unavailable"; reason: string } | { kind: "error"; code: string } | { kind: "rejected" };
 
 export type WorkbenchGenerationFence = {
 	begin(): number;
@@ -222,7 +212,7 @@ export function readWorkbenchHistory(raw: unknown): WorkbenchHistoryResult {
 export function readWorkbenchThrownCode(error: unknown): string | null {
 	if (!(error instanceof Error)) return null;
 	const match = /^([A-Z][A-Z0-9_]{2,63})$/.exec(error.message.trim());
-	return match === null ? null : match[1] ?? null;
+	return match === null ? null : (match[1] ?? null);
 }
 
 /** Monotonic token fence: stale async results must be dropped after a scope change. */

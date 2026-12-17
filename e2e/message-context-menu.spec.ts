@@ -240,8 +240,16 @@ test("message context menu: without selection copies the whole message as text a
 		const point = await answerParagraphPoint(window);
 		await window.mouse.click(point.x, point.y, { button: "right" });
 		await expect(menu).toBeVisible({ timeout: 5_000 });
+		// 消息菜单不应锁住整个文档。长会话中切换全局指针事件会使所有消息重算样式。
+		expect(await window.evaluate(() => document.body.style.pointerEvents)).not.toBe("none");
+		expect(await window.evaluate(() => document.body.hasAttribute("data-scroll-locked"))).toBe(false);
 	};
 
+	await openMenu();
+	await window.keyboard.press("Escape");
+	await expect(menu).toHaveCount(0);
+	await composer.click();
+	await expect(composer).toBeFocused();
 	await openMenu();
 	await expect(menu.getByRole("menuitem", { name: "复制", exact: true })).toHaveCount(0);
 	await menu.getByRole("menuitem", { name: "复制为文本", exact: true }).click();
