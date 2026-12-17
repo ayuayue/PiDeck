@@ -2,7 +2,7 @@ import { open, stat } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { ChatMessage, ImageContent, PiSubagentEntry, SessionBranchNode, SessionBranchTree, SessionMessagePage, SessionTodoSnapshot } from "../../shared/types";
 import { isSubagentDerivationInput } from "./derivedSubagents";
-import { scanJsonlLines } from "../sessions/jsonlLineStream";
+import { MAX_JSONL_LINE_BYTES, scanJsonlLines } from "../sessions/jsonlLineStream";
 import { readBoundedEntryPage } from "../sessions/boundedEntryPage";
 import type { HostPluginEntriesPage, HostPluginEntryCursor } from "../../shared/types/hostPlugin";
 import type { SessionOutlineEntry, SessionOutlineSnapshot } from "../../shared/types/outline";
@@ -12,7 +12,7 @@ import type { AppLogger } from "../logging/AppLogger";
 import { stoppedMessageFingerprint, type StoppedMessageIdentity } from "./stoppedMessageIdentity";
 import { isRoleMessageRole } from "./sessionEntryIds";
 import { applySessionContextEdits, collectSessionContextEdits, deriveSessionHistoryMetadata, extractResendContent, messageIndexFromEntryOffset, type SessionContextEditsDetail, type SessionContextEditsSummary, syntheticHistoryEntryId } from "./sessionReader/sessionMessageProjection";
-import { hydrateOutlineText } from "./sessionReader/sessionOutlineText";
+import { OUTLINE_DIRECTORY_LIMIT, OUTLINE_SEARCH_MAX_LINE_BYTES, hydrateOutlineText } from "./sessionReader/sessionOutlineText";
 import { contextEditTextOf, customEntryHeadline, INDEX_PREVIEW_MAX_CHARS, extractMessagePreviewFromLine, indexPreviewOf, isDisplayableCustomEntryType, isRecord, parseIndexTableRows, readString, type SessionDisplayReadOptions, stripLeadingRefBlocks } from "./sessionReader/sessionEntryParsing";
 import { boundTurnWindowStart, clampTurnWindowStart, findTurnPageStart, resolveTurnPageBefore } from "./sessionReader/sessionTurnWindow";
 import { SessionSubagentProjection } from "./sessionReader/sessionSubagentProjection";
@@ -378,7 +378,7 @@ export class SessionHistoryReader {
 	 * 用户检查点目录（右侧导轨）：活动消息索引派生，过滤 context_edit 移出的条目。
 	 * 超预算时保留首个与最近检查点，并告诉调用方被裁剪（不静默丢历史）。
 	 */
-	async readSessionOutline(sessionPath: string, limit = Number.POSITIVE_INFINITY, search = false): Promise<SessionOutlineSnapshot> {
+	async readSessionOutline(sessionPath: string, limit = OUTLINE_DIRECTORY_LIMIT, search = false): Promise<SessionOutlineSnapshot> {
 		const index = await this.getSessionDisplayIndex(sessionPath);
 		const excluded = new Set(index.contextEdits.excludedEntryIds);
 		const all: SessionOutlineEntry[] = [];
@@ -398,7 +398,7 @@ export class SessionHistoryReader {
 			});
 			ordinal += 1;
 		}
-		if (search) await hydrateOutlineText(all, index.activeMessageEntries, index.contextEdits.replacementText, (entries) => this.readIndexedLines(index.hostPath, entries, true));
+		if (search) await hydrateOutlineText(all, index.activeMessageEntries, index.contextEdits.replacementText, (entries) => this.readIndexedLines(index.hostPath, entries, OUTLINE_SEARCH_MAX_LINE_BYTES));
 		if (search || all.length <= limit) return { entries: all, total: all.length, truncated: false };
 		// 保留首个 + 最近 (limit-1) 个：会话开头的问题与当下的上下文同样重要。
 		return { entries: [all[0], ...all.slice(all.length - (limit - 1))], total: all.length, truncated: true };
@@ -1187,11 +1187,11 @@ export class SessionHistoryReader {
 	/**
 	 * 按 entry 的 offset/byteLength 精确定向读行（不整文件读）。
 	 *
-	 * 注意：`oversized` 降级条目（正文超 64MiB 未解析）会返回空串——调用方按
-	 * 「损坏行」处理（各自 try/catch 跳过）。不要在此处按 byteLength 分配 buffer，
-	 * 否则等于把当初拒绝进内存的巨型行又搬回来。
+	 * 注意：`oversized` 或超过 maxLineBytes 的条目返回空串，调用方按损坏行跳过。
+	 * 这里是分配点：不得因搜索例外按 byteLength 分配，否则等于把拒绝进内存的巨型行又搬回来。
+	 * 普通读取的默认上限等于扫描器的 64MiB；搜索传入更小的上限。
 	 */
-	private async readIndexedLines(hostPath: string, entries: SessionDisplayEntry[], userSearch = false): Promise<string[]> {
+	private async readIndexedLines(hostPath: string, entries: SessionDisplayEntry[], maxLineBytes = MAX_JSONL_LINE_BYTES): Promise<string[]> {
 		const lines = new Array<string>(entries.length).fill("");
 		if (entries.length === 0) return lines;
 		// fork 链合并索引里，祖先条目的 offset 属于祖先文件（chainHostPath）：
@@ -1201,18 +1201,18 @@ export class SessionHistoryReader {
 			const sourcePath = entries[cursor].chainHostPath ?? hostPath;
 			let end = cursor + 1;
 			while (end < entries.length && (entries[end].chainHostPath ?? hostPath) === sourcePath) end += 1;
-			await this.readIndexedLinesFrom(sourcePath, entries, cursor, end, lines, userSearch);
+			await this.readIndexedLinesFrom(sourcePath, entries, cursor, end, lines, maxLineBytes);
 			cursor = end;
 		}
 		return lines;
 	}
 
 	/** 读取 [start, end) 区间的条目字节（同一源文件）；结果按原下标写回 lines。 */
-	private async readIndexedLinesFrom(sourcePath: string, entries: SessionDisplayEntry[], start: number, end: number, lines: string[], userSearch: boolean): Promise<void> {
+	private async readIndexedLinesFrom(sourcePath: string, entries: SessionDisplayEntry[], start: number, end: number, lines: string[], maxLineBytes: number): Promise<void> {
 		const handle = await open(sourcePath, "r");
 		const readOne = async (index: number): Promise<void> => {
 			const entry = entries[index];
-			if (entry.oversized && !userSearch) return;
+			if (entry.oversized || entry.byteLength > maxLineBytes) return;
 			const buffer = Buffer.allocUnsafe(entry.byteLength);
 			const { bytesRead } = await handle.read(buffer, 0, buffer.length, entry.offset);
 			lines[index] = buffer.subarray(0, bytesRead).toString("utf8").replace(/\r$/, "");
