@@ -35,10 +35,13 @@ export function replaceSessionQueue(current: QueuedPromptMap, sessionId: string,
  * 入队；默认不限制数量，显式传入 limit 时满员返回原 map。
  * 调用方应检查返回值 length 是否增加，以决定是否 toast / 保留输入。
  */
-export function enqueuePrompt(current: QueuedPromptMap, sessionId: string, prompt: QueuedPromptSnapshot, limit: number = Infinity): QueuedPromptMap {
+export function enqueuePrompt(current: QueuedPromptMap, sessionId: string, prompt: QueuedPromptSnapshot, limit: number = Infinity, atFront = false): QueuedPromptMap {
 	const existing = current[sessionId] ?? [];
 	if (existing.length >= limit) return current;
-	return replaceSessionQueue(current, sessionId, (queue) => [...queue, { ...prompt, status: "pending", error: undefined }]);
+	const item = { ...prompt, status: "pending" as const, error: undefined };
+	// atFront：跨停止边界用户刚发的那条（deferral 回退）应排在最前，成为下一个回合的首条；
+	// 同一轮内排队仍然默认 append。
+	return replaceSessionQueue(current, sessionId, (queue) => (atFront ? [item, ...queue] : [...queue, item]));
 }
 
 /**
