@@ -6438,6 +6438,8 @@ export const zhCN = {
 	"settings.mobile.cloudFailed": "Cloudflare 隧道未连接。请检查电脑网络，重新打开开关。",
 	"settings.mobile.ready": "已开启。配对的手机可以查看会话和操作智能体。",
 	"settings.mobile.channel": "连接方式",
+	"settings.mobile.connectedVia": "连接方式：{channel}",
+	"settings.mobile.channelTailscale": "Tailscale 私有网络",
 	"settings.mobile.quick": "Cloudflare 临时地址",
 	"settings.mobile.relay": "自有域名（固定地址）",
 	"settings.mobile.relayHint": "通过你自己的 Cloudflare 域名连接，地址固定，无需手机 VPN。关闭后保留已配对设备。",

@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 6d27fd404eb4a83fa127395193166e28e0cc517af84db84bd5f96e8cd58fcdb1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 7e1aafbaa8112fe2ad5d611d02bc90bf89164011ab63490a3fceb40e122d4bb2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6445,6 +6445,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.cloudFailed": "Cloudflare 隧道未連線。請檢查電腦網路，重新開啟開關。",
 	"settings.mobile.ready": "已開啟。配對的手機可以檢視會話和操作智慧體。",
 	"settings.mobile.channel": "連線方式",
+	"settings.mobile.connectedVia": "連線方式：{channel}",
+	"settings.mobile.channelTailscale": "Tailscale 私有網路",
 	"settings.mobile.quick": "Cloudflare 臨時地址",
 	"settings.mobile.relay": "自有域名（固定地址）",
 	"settings.mobile.relayHint": "通過你自己的 Cloudflare 域名連線，地址固定，無需手機 VPN。關閉後保留已配對裝置。",

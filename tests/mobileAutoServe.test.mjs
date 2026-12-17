@@ -149,6 +149,7 @@ test("one switch pairs without browser settings, closes the listener and retains
 	assert.equal(stops, 1);
 	const resumed = await run("enable");
 	assert.equal(resumed.devices[0].deviceId, deviceId);
+	assert.equal(resumed.devices[0].channel, "tailscale");
 	assert.equal(resumed.invite, undefined);
 	disconnect();
 	assert.equal((await run("status")).issue, "offline");
@@ -212,7 +213,9 @@ test("default Quick Tunnel needs a live desktop approval, isolates credentials a
 	const result = await exchange((await run("invite")).invite.code);
 	assert.equal(result.status, 200);
 	const { token } = await result.json();
-	assert.equal((await run("status")).devices.length, 1);
+	const paired = await run("status");
+	assert.equal(paired.devices.length, 1);
+	assert.equal(paired.devices[0].channel, "cloudflare");
 	await run("disable");
 	assert.equal(stops, 1);
 	const restarted = await run("enable");

@@ -214,6 +214,7 @@ test("fixed relay uses the saved port and token env, then keeps devices, and re-
 	assert.equal(resumed.state, "ready");
 	assert.equal(resumed.invite, undefined);
 	assert.deepEqual(plain(resumed.devices.map((device) => device.deviceId)), [deviceId]);
+	assert.equal(resumed.devices[0].channel, "cloudflareRelay");
 	const authorized = await fetch(`${proxy.origin}/api/events?transport=poll`, { headers: auth });
 	assert.equal(authorized.status, 200);
 	await host2.dispose();

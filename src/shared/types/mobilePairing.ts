@@ -1,4 +1,6 @@
-export type MobileDevice = { deviceId: string; deviceName: string; createdAt: number };
+export type MobileChannel = "cloudflare" | "cloudflareRelay" | "tailscale";
+
+export type MobileDevice = { deviceId: string; deviceName: string; createdAt: number; channel: MobileChannel };
 
 /** 手机扫码后等待电脑确认的一次请求。deviceName 只用于展示，不作为授权依据。 */
 export interface MobilePairingApprovalRequest {
@@ -17,7 +19,6 @@ export function readMobileDeviceName(value: unknown): string | null {
 	return name;
 }
 export type MobileInvite = { baseURL: string; code: string; uri: string; expiresAt: number };
-export type MobileChannel = "cloudflare" | "cloudflareRelay" | "tailscale";
 
 /** 自有 Cloudflare 固定隧道预置的本机端口；首次保存后以持久化配置为准。 */
 export const MOBILE_RELAY_PORT = 18444;

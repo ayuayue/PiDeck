@@ -6470,6 +6470,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.mobile.cloudFailed": "Cloudflare tunnel unavailable. Check your network and turn the switch on again.",
 	"settings.mobile.ready": "On. Paired phones can view sessions and control agents.",
 	"settings.mobile.channel": "Connection method",
+	"settings.mobile.connectedVia": "Connection method: {channel}",
+	"settings.mobile.channelTailscale": "Tailscale private network",
 	"settings.mobile.quick": "Cloudflare temporary address",
 	"settings.mobile.relay": "Own domain (fixed address)",
 	"settings.mobile.relayHint": "Connect through your own Cloudflare domain at a fixed address, with no phone VPN. Turning it off keeps paired devices.",

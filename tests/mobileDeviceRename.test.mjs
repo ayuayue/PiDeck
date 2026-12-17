@@ -38,6 +38,39 @@ test("rename updates only the stored display name", async () => {
 	}
 });
 
+test("paired phone list names the channel and does not expose the stored origin", async () => {
+	const { folder, host } = await pairing();
+	try {
+		const idle = await host.manage({ action: "status" }, null);
+		assert.equal(idle.devices[0].channel, "tailscale");
+		assert.equal("origin" in idle.devices[0], false);
+		await host.selectChannel(true);
+		assert.equal((await host.manage({ action: "status" }, null)).devices.length, 0);
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+});
+
+test("relay phones report the fixed-domain channel only after that origin is selected", async () => {
+	const folder = await mkdtemp(join(tmpdir(), "pideck-mobile-channel-"));
+	const file = join(folder, "devices.json");
+	await writeFile(file, JSON.stringify([{ deviceId: "phone-1", deviceName: "安卓设备", createdAt: 1, digest, origin: "https://phone.example" }]));
+	const host = new MobilePairing(
+		file,
+		async () => undefined,
+		async () => false,
+	);
+	try {
+		assert.equal((await host.manage({ action: "status" }, null)).devices.length, 0);
+		await host.selectChannel(false, "https://phone.example");
+		const listed = await host.manage({ action: "status" }, null);
+		assert.equal(listed.devices[0].channel, "cloudflareRelay");
+		assert.equal("origin" in listed.devices[0], false);
+	} finally {
+		await rm(folder, { recursive: true, force: true });
+	}
+});
+
 test("rename rejects a control character and an unknown device", async () => {
 	const { folder, host } = await pairing();
 	try {

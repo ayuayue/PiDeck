@@ -2,11 +2,11 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hostname } from "node:os";
-import { readMobileDeviceName, type MobileAction, type MobileDevice, type MobileInvite, type MobileStatus } from "../../shared/types/mobilePairing";
+import { readMobileDeviceName, type MobileAction, type MobileChannel, type MobileDevice, type MobileInvite, type MobileStatus } from "../../shared/types/mobilePairing";
 import { MobilePollStreams } from "./MobilePollStreams";
 import { isMobileWebOrigin } from "./MobileWebOrigin";
 
-type StoredDevice = MobileDevice & { digest: string; origin?: string };
+type StoredDevice = { deviceId: string; deviceName: string; createdAt: number; digest: string; origin?: string };
 type Service = { host: string; port: number; requiresAuth: boolean };
 type ServeConfig = {
 	TCP?: Record<string, { HTTPS?: boolean }>;
@@ -116,6 +116,16 @@ export class MobilePairing {
 		return this.origin === undefined ? device.origin === undefined : device.origin === this.origin;
 	}
 
+	// origin 只留在落盘记录里：有 origin 就是自有域名。没有 origin 的落盘记录只能是 Tailscale，临时隧道不落盘。
+	private channelOf(device: StoredDevice): MobileChannel {
+		if (device.origin) return "cloudflareRelay";
+		return this.temporary ? "cloudflare" : "tailscale";
+	}
+
+	private listed(device: StoredDevice): MobileDevice {
+		return { deviceId: device.deviceId, deviceName: device.deviceName, createdAt: device.createdAt, channel: this.channelOf(device) };
+	}
+
 	private enabled(service: Service | null): service is Service {
 		return Boolean(service?.requiresAuth && loopback.has(service.host));
 	}
@@ -144,7 +154,7 @@ export class MobilePairing {
 				this.invite = { baseURL, code, uri: `pideck://pair?url=${encodeURIComponent(baseURL)}&code=${code}`, expiresAt: this.now() + 120_000 };
 				this.attempts = 5;
 			}
-			return { state, baseURL, invite: this.invite, devices: this.devices.filter((device) => this.matches(device)).map(({ deviceId, deviceName, createdAt }) => ({ deviceId, deviceName, createdAt })) };
+			return { state, baseURL, invite: this.invite, devices: this.devices.filter((device) => this.matches(device)).map((device) => this.listed(device)) };
 		});
 	}
 

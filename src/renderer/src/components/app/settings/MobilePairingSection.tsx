@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { MOBILE_RELAY_PORT, type MobileAction, type MobileChannel, type MobileStatus } from "../../../../../shared/types/mobilePairing";
+import type { TranslationKey } from "../../../i18n";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
@@ -9,6 +10,17 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 import { Switch } from "../../ui-shadcn/switch";
 import { MobileApkInstall } from "./MobileApkInstall";
 import { useQrDataUrl } from "./useQrDataUrl";
+
+function mobileChannelName(channel: MobileChannel): TranslationKey {
+	switch (channel) {
+		case "cloudflare":
+			return "settings.mobile.quick";
+		case "cloudflareRelay":
+			return "settings.mobile.relay";
+		case "tailscale":
+			return "settings.mobile.channelTailscale";
+	}
+}
 
 export function MobilePairingSection() {
 	const [status, setStatus] = useState<MobileStatus>();
@@ -89,6 +101,7 @@ export function MobilePairingSection() {
 					<p className="text-caption text-text-secondary" role="status">
 						{statusText}
 					</p>
+					{enabled && status?.channel && <p className="text-caption text-text-tertiary">{t("settings.mobile.connectedVia", { channel: t(mobileChannelName(status.channel)) })}</p>}
 				</div>
 				<Switch aria-label={t("settings.tabs.phone")} disabled={disabled || (!status && !failed) || (relay && !relayConfigured)} checked={enabled} onCheckedChange={(on) => void run(on ? { action: "enable", channel } : { action: "disable" })} />
 			</div>
@@ -193,7 +206,7 @@ export function MobilePairingSection() {
 						<div className="min-w-0 flex-1">
 							<p className="truncate text-sm">{device.deviceName}</p>
 							<p className="text-xs text-text-tertiary">
-								{new Date(device.createdAt).toLocaleString()} · {device.deviceId.slice(0, 8)}
+								{t("settings.mobile.connectedVia", { channel: t(mobileChannelName(device.channel)) })} · {new Date(device.createdAt).toLocaleString()} · {device.deviceId.slice(0, 8)}
 							</p>
 						</div>
 					)}
