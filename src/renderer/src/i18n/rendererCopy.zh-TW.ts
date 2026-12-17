@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 11644da51e6f79e0a2c2b724d5b11336d1ee50cf4f05dccf07ec2235dd993254（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: c5f287ecd6f912e535ea225014f18106371656af1387c0581a42d6a04808a46b（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -723,6 +723,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"app.compactSessionTooSmall": "會話內容過少，暫無需壓縮",
 	"app.compactInProgress": "正在壓縮，請稍候",
 	"app.promptQueuedForCompaction": "會話正在壓縮上下文，訊息已排隊，壓縮結束後自動傳送。",
+	"app.promptQueuedForAbort": "會話正在停止，訊息已排隊，停止完成後自動傳送。",
 	"app.compactCancelled": "壓縮已取消",
 	"app.compactCancelledByOwner": "壓縮被會話內的擴充套件取消：該擴充套件接管了上下文管理（如上下文壓縮類外掛），PiDeck 的壓縮無法生效",
 	"app.compactCancelledByOwnerWithReason": "壓縮由擴充套件接管：{reason}",

@@ -639,9 +639,11 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (record) options.refreshProject?.(record.projectId);
 			} else if (outcome === "deferred") {
-				// 压缩窗口：宿主确实没收这条（它不会进会话日志），但用户按的是一次正常发送，
-				// 不该看到「发送失败」。撤掉乐观气泡后改排本地队列，压缩结束的 drain 自动补发；
-				// 队列不可用（未注入/已满）时把原文还给输入框，用户压缩结束后自己重发。
+				// 宿主判定此刻不可投递（压缩中 / abort 在飞）：它确实没收这条（不会进会话日志），
+				// 但用户按的是一次正常发送，不该看到「发送失败」。撤掉乐观气泡后改排本地队列，
+				// 等不可投递的原因消失后由队列 drain 自动补发；队列不可用（未注入/已满）时把原文
+				// 还给输入框，用户回头自己重发。
+				const deferredByAbort = !result.accepted && result.delivery !== "unknown" && result.deferral === "abort-in-progress";
 				dropPendingUserMessage(sessionId, requestId);
 				const queued = options.enqueue?.(sessionId, {
 					displayText: message,
@@ -652,12 +654,12 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				});
 				setSendState({ sessionId, state: { status: "idle" } });
 				if (queued) {
-					options.showError?.(t("app.promptQueuedForCompaction"), 4000);
+					options.showError?.(t(deferredByAbort ? "app.promptQueuedForAbort" : "app.promptQueuedForCompaction"), 4000);
 					return;
 				}
 				restorePendingSideContext();
 				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
-				options.showError?.(t("app.compactInProgress"), 4000);
+				options.showError?.(deferredByAbort ? deliveryError : t("app.compactInProgress"), 4000);
 			} else if (outcome === "unknown") {
 				const turnInterrupted = isInterruptedTurn(result);
 				setSendState({

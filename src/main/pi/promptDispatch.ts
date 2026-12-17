@@ -32,6 +32,11 @@ export interface PromptDispatchHost {
 	 * prompt 派发只用它做「此刻不可投递」判定，见 sendPrompt 的压缩守卫。
 	 */
 	isCompacting(agentId: string): boolean;
+	/**
+	 * 宿主是否在 abort 在飞期间（已发 abort RPC、等 pi 回 agent_settled）。
+	 * prompt 派发用它做另一条「此刻不可投递」判定，见 sendPrompt 的 abort 守卫。
+	 */
+	isAborting(agentId: string): boolean;
 	settleAcceptedPrompt(agentId: string, runtime: PromptRuntime, agentMessage: string, responseData: unknown, alreadyBusy: boolean): Promise<void>;
 	addMessage(agentId: string, role: ChatMessage["role"], text: string, meta?: Record<string, unknown>, images?: ImageContent[]): void;
 	addLocalizedMessage(agentId: string, role: ChatMessage["role"], i18nKey: string, fallbackText: string, options?: { params?: I18nParams; debugDetails?: string; meta?: Record<string, unknown> }): void;
@@ -122,6 +127,26 @@ export class PromptDispatch {
 	 * 用户的消息就静默丢了。为什么不是普通 rejected：rejected 会回填草稿 + 弹「发送失败」，
 	 * 而这里根本没失败——只要等压缩结束。
 	 */
+	/**
+	 * abort 在飞期间的统一回复：保持「忙」、不写任何用户可见的错误，只把消息退回渲染层队列。
+	 *
+	 * 为什么不能直接以 streamingBehavior=steer 塞给 pi：pi 会把这它当成当前回合的 steer 收下
+	 * （RPC 回 success），但 abort 收尾时 steer 队列被一并清空 —— 消息就静默消失了（jsonl 里
+	 * 没有这条）。与压缩期间同形：此刻确实不可投递，但不是失败，也不是未确认。
+	 */
+	private deferWhileAborting(input: SendPromptInput): SendPromptResult {
+		void this.appLogger?.info("agent", "Prompt deferred: abort in progress", {
+			agentId: input.agentId,
+			requestId: input.requestId,
+		});
+		return {
+			accepted: false,
+			error: this.translate("diagnostic.abortInProgress"),
+			i18nKey: "diagnostic.abortInProgress",
+			deferral: "abort-in-progress",
+		};
+	}
+
 	private deferWhileCompacting(input: SendPromptInput, runtime: PromptRuntime, rejectionText?: string): SendPromptResult {
 		if (runtime.tab.status !== "error") {
 			runtime.tab.status = "running";
@@ -213,6 +238,13 @@ export class PromptDispatch {
 		// 压缩期间状态保持 running：渲染层的可投递判据据此压住队列，不会每 2s 撞一次拒收。
 		if (this.host.isCompacting(input.agentId)) {
 			return this.deferWhileCompacting(input, runtime);
+		}
+		// abort 在飞（已发 abort RPC、等 pi 回 agent_settled）期间绝不能把消息以
+		// streamingBehavior=steer 塞给 pi：pi 会回 success 把这条放进 steer 队列，
+		// 但 abort 收尾时队列被清空，消息就静默消失了。同样走 deferral，留在渲染层
+		// 队列，等 settled 后由队列 drain 以正常投递发出。
+		if (this.host.isAborting(input.agentId)) {
+			return this.deferWhileAborting(input);
 		}
 
 		// 判断 agent 是否已在忙碌中；运行中继续发送时必须带 streamingBehavior，
