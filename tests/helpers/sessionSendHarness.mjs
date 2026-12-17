@@ -94,9 +94,16 @@ export function createSendHarness({ sessionId = BOOTSTRAP_ID, draft = "read &ref
 		recordPromptHistory: (id, message) => history.push({ sessionId: id, message }),
 	};
 	// 提升后 React 会用真实 sessionId 重渲染；新挂载则拥有另一组 refs，但共享 store。
+	// useSessionSend 现在返回 { send, resetActiveSend }；测试历史上把返回值当函数直接调，
+	// 这里包一层保持兼容，并把 resetActiveSend 挂到函数上供中断类用例使用。
+	const toSender = (api) => {
+		const sender = (...args) => api.send(...args);
+		sender.resetActiveSend = api.resetActiveSend;
+		return sender;
+	};
 	const render = (renderedSessionId = sessionId) => {
 		refIndex = 0;
-		return useSessionSend({ ...options, sessionId: renderedSessionId });
+		return toSender(useSessionSend({ ...options, sessionId: renderedSessionId }));
 	};
 	const mount = (renderedSessionId = sessionId) => {
 		refs = [];
