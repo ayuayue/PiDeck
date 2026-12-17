@@ -1009,3 +1009,45 @@ test("dispose() blocks new work from being enqueued or dispatched", async () => 
 		await removeFixtureDir(dir);
 	}
 });
+
+for (const [stage, failFinal] of [
+	["starting", false],
+	["session-created", false],
+	["starting", true],
+]) {
+	test(`startup write failure releases the only slot (${stage}, failed terminal write: ${failFinal})`, async (t) => {
+		const dir = await mkdtemp(join(tmpdir(), "pideck-startup-write-"));
+		const store = new AutomationStore(join(dir, "automation.json"));
+		const deps = createMockDeps(store);
+		const coordinator = new AutomationRunCoordinator(deps);
+		try {
+			await store.load();
+			const queued = async (name, now) => {
+				const task = await store.createTask({ name, projectId: "p1", prompt: name, schedule: { type: "manual" } });
+				return store.createRun({ task, trigger: "manual" }, now);
+			};
+			const first = await queued("first", 1000);
+			const second = await queued("second", 2000);
+			const persist = store.persist.bind(store);
+			t.mock.method(store, "persist", async () => {
+				const event = store.getRun(first.id).events.at(-1);
+				if (event.type === stage || (failFinal && event.type === "failed")) {
+					if (store.getRun(second.id).status === "queued") throw new Error("simulated write failure");
+				}
+				return persist();
+			});
+			await coordinator.drainQueue();
+			assert.ok(await waitFor(() => store.getRun(second.id).status === "running"));
+			assert.equal(store.getRun(first.id).status, "failed");
+			assert.match(store.getRun(first.id).error, /simulated write failure/);
+			assert.deepEqual(
+				deps.sentPrompts.map((payload) => payload.message),
+				["second"],
+			);
+		} finally {
+			coordinator.dispose();
+			await store.flush();
+			await removeFixtureDir(dir);
+		}
+	});
+}
