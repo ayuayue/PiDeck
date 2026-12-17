@@ -34,15 +34,16 @@ import { getAppLogger } from "../logging/sharedLogger";
 import { normalizeRemoteProjectTrustRecords } from "../remote/RemoteProjectTrust";
 import { setConfiguredGitPath } from "../git/gitExecutable";
 import { renameWithRetry } from "../utils/fsRetry";
+import { resolveLocalPiAgentDir } from "../config/localPiAgentDir";
 
 /** 桌面端 settings.json（userData），与 pi agent settings 分离 */
 function desktopSettingsPath() {
 	return join(app.getPath("userData"), "settings.json");
 }
 
-/** pi agent 的 settings.json 路径（~/.pi/agent/settings.json） */
+/** 本机 pi agent 的 settings.json 路径。 */
 function piAgentSettingsPath() {
-	return join(app.getPath("home"), ".pi", "agent", "settings.json");
+	return join(resolveLocalPiAgentDir(app.getPath("home")), "settings.json");
 }
 
 /** 同步读取桌面 settings.json（app.ready 前可用）。文件缺失时返回空对象。 */
@@ -294,13 +295,13 @@ Gitmoji 对应关系：
 	floatingBallSnapToEdge: true,
 
 	// ── 闲置 agent 内存优化：自动释放长时间闲置的 agent 进程 ──
-	// 默认开启；保留最近闲置的 5 个；连续闲置 1 小时（60 分钟）才可释放
+	// 默认开启；保留最近闲置的 1 个；连续闲置 5 分钟才可释放
 	idleAgentAutoRelease: true,
-	idleAgentKeepCount: 5,
-	idleAgentTimeoutMin: 60,
+	idleAgentKeepCount: 1,
+	idleAgentTimeoutMin: 5,
 
-	// standby 预热池默认开启：新建会话近即时；10 分钟未使用自动回收，与闲置释放互补
-	standbyRuntimeEnabled: true,
+	// 默认按需启动，避免静置时常驻备用进程；可在设置开启预热
+	standbyRuntimeEnabled: false,
 
 	// session-store 条目表默认开：Wave 2b 把条目表落盘后，重启后首次打开大会话 14–20ms
 	// （TS 冷建表 99–188ms），见 docs/archive/plans/session-data-plane-plan.md §8.11；置 false 可回退纯 TS 解析。
@@ -334,8 +335,8 @@ Gitmoji 对应关系：
 	// 供应商卡片自定义顺序：空数组 = 未自定义，按配置原序展示
 	providerOrder: [],
 	dshProviderOrder: [],
-	// ACP 总开关默认 false（opt-in，见 settings.acpEnabled 注释）；工具表默认空。
 	acpEnabled: false,
+	acpShowDiscoveredSessions: false,
 	acpTools: [],
 	// 工具级配置记忆默认空：未记忆时新建会话保持 CLI 自己的默认值。
 	acpToolConfigDefaults: {},
@@ -423,6 +424,8 @@ Gitmoji 对应关系：
 	fontFamilyMonoCustom: "",
 	// 会话内 Markdown 代码块默认横向滚动（历史观感）
 	codeBlockWordWrap: false,
+	// 聊天会话默认共用 chat-workspace：保持历史行为，开启后新会话才用独立子目录
+	chatPerSessionWorkspace: false,
 	// 减弱动效默认关闭（保留历史观感）
 	reduceMotion: false,
 
@@ -590,6 +593,10 @@ export class SettingsStore {
 			if (typeof this.settings.codeBlockWordWrap !== "boolean") {
 				this.settings.codeBlockWordWrap = defaultSettings.codeBlockWordWrap;
 			}
+			// 每会话独立聊天工作区：缺字段/脏值回落 false（= 所有聊天共用一个目录）。
+			if (typeof this.settings.chatPerSessionWorkspace !== "boolean") {
+				this.settings.chatPerSessionWorkspace = defaultSettings.chatPerSessionWorkspace;
+			}
 			// 减弱动效开关同理：旧配置缺字段/脏值回落 false（默认不降级 = 历史观感）。
 			if (typeof this.settings.reduceMotion !== "boolean") {
 				this.settings.reduceMotion = defaultSettings.reduceMotion;
@@ -670,8 +677,8 @@ export class SettingsStore {
 			this.settings.pinnedSessionIds = normalizePinnedSessionIds(parsed.pinnedSessionIds);
 			this.settings.sessionSortMode = normalizeSessionSortMode(parsed.sessionSortMode);
 			this.settings.projectSortMode = normalizeProjectSortMode(parsed.projectSortMode);
-			// ACP 总开关：可选布尔，缺省/非布尔→false（opt-in；老用户升级后 ACP 入口保持关闭直到主动开启）。
 			this.settings.acpEnabled = parsed.acpEnabled === true;
+			this.settings.acpShowDiscoveredSessions = parsed.acpShowDiscoveredSessions === true;
 			// ACP 工具登记表：手改 settings.json 的脏条目在加载边界归一，不等到首次 update。
 			this.settings.acpTools = sanitizeAcpTools(parsed.acpTools);
 			// ACP 工具级配置记忆：手改 settings.json 的脏工具/脏选项在加载边界归一。
@@ -912,6 +919,10 @@ export class SettingsStore {
 		if ("sidebarShowScrollbar" in safePatch && typeof safePatch.sidebarShowScrollbar !== "boolean") {
 			delete safePatch.sidebarShowScrollbar;
 		}
+		// 每会话独立聊天工作区：只接受布尔值。
+		if ("chatPerSessionWorkspace" in safePatch && typeof safePatch.chatPerSessionWorkspace !== "boolean") {
+			delete safePatch.chatPerSessionWorkspace;
+		}
 		// 会话列表展开步长：只接受有限数字并夹到 0…500（0 = 全部）；其余脏值不落盘。
 		if ("sidebarSessionPageSize" in safePatch) {
 			const size = safePatch.sidebarSessionPageSize;
@@ -1011,6 +1022,7 @@ export class SettingsStore {
 		if ("acpEnabled" in safePatch) {
 			safePatch.acpEnabled = safePatch.acpEnabled === true;
 		}
+		if ("acpShowDiscoveredSessions" in safePatch) safePatch.acpShowDiscoveredSessions = safePatch.acpShowDiscoveredSessions === true;
 		if ("acpTools" in safePatch) {
 			safePatch.acpTools = sanitizeAcpTools(safePatch.acpTools);
 		}
@@ -1178,11 +1190,11 @@ export class SettingsStore {
 		// 闲置 agent 释放参数来自渲染层，钳制到合理范围避免非法值（0/负数/超大）写入磁盘
 		if ("idleAgentKeepCount" in safePatch) {
 			const n = Math.floor(Number(safePatch.idleAgentKeepCount));
-			safePatch.idleAgentKeepCount = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 5;
+			safePatch.idleAgentKeepCount = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 1;
 		}
 		if ("idleAgentTimeoutMin" in safePatch) {
 			const n = Math.floor(Number(safePatch.idleAgentTimeoutMin));
-			safePatch.idleAgentTimeoutMin = Number.isFinite(n) ? Math.min(24 * 60, Math.max(1, n)) : 60;
+			safePatch.idleAgentTimeoutMin = Number.isFinite(n) ? Math.min(24 * 60, Math.max(1, n)) : 5;
 		}
 		// DSH 手动停止标记来自渲染层，入参不可信：只接受布尔值，非法值不落盘，
 		// 避免脏值把 host 永久锁死在「已停止」态。

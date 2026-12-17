@@ -55,7 +55,7 @@ export function AgentMarketGrid({ agents, orderIds, totalCount, selectionDefault
 				description={emptyMarket ? t("agentMarket.emptyDesc") : undefined}
 				action={
 					emptyMarket ? (
-						<Button type="button" size="sm" className="h-8 gap-1.5 text-xs" onClick={onCreate}>
+						<Button type="button" size="sm" className="h-8 gap-1 text-xs" onClick={onCreate}>
 							<Plus className="size-3.5" aria-hidden="true" />
 							{t("agentMarket.create")}
 						</Button>

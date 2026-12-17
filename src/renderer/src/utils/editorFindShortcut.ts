@@ -13,14 +13,15 @@ export type FindKeyLike = {
 	ctrlKey?: boolean;
 	metaKey?: boolean;
 	altKey?: boolean;
+	shiftKey?: boolean;
+	isComposing?: boolean;
 	/** 上游（编辑器自身 keymap / 文件面板搜索）已处理过的按键不再重复接管 */
 	defaultPrevented?: boolean;
 };
 
-/** Ctrl+F / ⌘F：把查找面板拉到最近活动的编辑器上。带 Alt 的组合键交给系统，不在此列。 */
+/** 只接管 Ctrl+F / ⌘F，不占用会话内查找等组合键。 */
 export function isEditorFindShortcut(event: FindKeyLike): boolean {
-	if (event.defaultPrevented) return false;
-	if (!(event.ctrlKey || event.metaKey)) return false;
-	if (event.altKey) return false;
+	if (event.defaultPrevented || event.isComposing || event.altKey || event.shiftKey) return false;
+	if (!!event.ctrlKey === !!event.metaKey) return false;
 	return event.key.toLowerCase() === "f";
 }

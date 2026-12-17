@@ -42,10 +42,13 @@ import type { PendingUiRequestSnapshot } from "../sessions/SessionRuntimeCoordin
 import type { SessionForkResult } from "../sessions/sessionForkCommands";
 import type { AgentChannelEventSource, PiEvent } from "./WebEventStream";
 
-/** Web 端可见的 ACP 工具条目：只下发渲染选择器需要的 id/name（command/args/env 不外发）。 */
-export type WebAcpToolInfo = { id: string; name: string };
+export type WebAcpToolInfo = Pick<import("../../shared/types/acp").AcpToolConfig, "id" | "name" | "protocol">;
 
 export type WebServiceDependencies = {
+	mobileHost?: import("./MobileHost").MobileHost;
+	mobilePairing?: import("./MobilePairing").MobilePairing;
+	mobileArchives?: import("./MobileArchives").MobileArchives;
+	getAgentStore?: () => Pick<import("../agents/AgentProfileStore").AgentProfileStore, "create" | "update" | "delete" | "revision"> | null;
 	/**
 	 * dev 模式渲染层 dev server 基址（如 http://localhost:5181）。
 	 * 设置后静态资源请求全部代理到该地址，保证外部 Web 端在开发模式下
@@ -75,6 +78,18 @@ export type WebServiceDependencies = {
 	 * Web 端后端选择器据此列出 ACP 入口；未注入或为空即完全不提供 ACP 选项。
 	 */
 	listAcpTools?: () => WebAcpToolInfo[];
+	/**
+	 * 手机端输入框预填用的启动默认（与桌面新建会话同源）。
+	 * acp / 生图 / 生视频返回空；dsh 只返回思考档位。未注入时路由回空对象。
+	 */
+	resolveLaunchDefaults?: (backend?: import("../../shared/types").AgentBackend) => Promise<import("../../shared/types").ResolvedLaunchDefaults>;
+	/**
+	 * 当前会话 ACP 配置表（模型/思考/模式）。按 sessionId 查 runtime，不接受客户端 agentId。
+	 * 尚未握手或不是 ACP 运行时返回空数组，不把内部错误投给手机端。
+	 */
+	getAcpSessionConfig?: (sessionId: string) => import("../../shared/types/acp").AcpSessionConfigOption[];
+	/** 下发一项 ACP 配置并返回 agent 回传的整表。运行时未就绪或 agent 拒绝时抛错，由路由映射为 409。 */
+	setAcpSessionConfig?: (sessionId: string, optionId: string, value: string | boolean) => Promise<import("../../shared/types/acp").AcpSessionConfigOption[]>;
 	/**
 	 * 宿主应用版本号（/api/state 的 version 投影，Web 端侧栏底栏展示）。
 	 * 未注入时不下发该字段，Web 端不渲染版本位。
@@ -148,7 +163,8 @@ export type WebServiceDependencies = {
 	 * agentId=null 表示解绑。
 	 */
 	bindSessionAgent?: (sessionId: string, agentId: string | null) => Promise<void>;
-	sendSessionPrompt: (input: SendSessionPromptInput) => Promise<SendSessionPromptResult>;
+	sendSessionPrompt: (input: SendSessionPromptInput, deviceId?: string) => Promise<SendSessionPromptResult>;
+	mobileDeliveryStatus?: (sessionId: string, requestId: string, deviceId: string, cancel: boolean) => "missing" | "pending" | "trust" | "accepted" | "rejected" | "unknown" | "cancelled";
 	listSessionRuntimes: () => SessionRuntimeInfo[];
 	listSessionRuntimeModels: (target: SessionRuntimeTarget) => Promise<SessionCommandResult<SessionTargetedValue<AvailableModel[]>>>;
 	stopSessionRuntime: (target: SessionRuntimeTarget) => Promise<SessionCommandResult<SessionRuntimeTarget>>;

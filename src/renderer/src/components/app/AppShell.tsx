@@ -196,6 +196,27 @@ export function AppShell(props: AppShellProps) {
 		prevListOpenRef.current = open;
 	}, [listCollapsed]);
 
+	useEffect(() => {
+		const healPanels = () => {
+			requestAnimationFrame(() => {
+				try {
+					const listPanel = listPanelRef.current;
+					if (listPanel && !listCollapsed && (listPanel.isCollapsed() || listPanel.getSize().inPixels <= 1)) {
+						listPanel.resize(listWidthRef.current);
+					}
+					const drawerPanel = drawerPanelRef.current;
+					if (drawerPanel && drawer && !drawerCollapsed && (drawerPanel.isCollapsed() || drawerPanel.getSize().inPixels <= 1)) {
+						drawerPanel.resize(drawerWidthRef.current);
+					}
+				} catch {
+					/* panel constraints may not be ready yet */
+				}
+			});
+		};
+		window.addEventListener("pideck-chrome-motion-end", healPanels);
+		return () => window.removeEventListener("pideck-chrome-motion-end", healPanels);
+	}, [drawer, drawerCollapsed, listCollapsed]);
+
 	// ── 折叠状态 → 面板（标题栏按钮、抽屉头部按钮等外部来源） ──
 	useEffect(() => {
 		const panel = listPanelRef.current;
@@ -309,8 +330,12 @@ export function AppShell(props: AppShellProps) {
 		// 立即恢复保存宽度（resize 走 list|chat 枢轴，从 chat 拿空间，不影响抽屉）。
 		if (!meta.isUserInteraction) {
 			const listPanel = listPanelRef.current;
-			if (listPanel && !listCollapsed && listPanel.isCollapsed()) {
+			if (listPanel && !listCollapsed && (listPanel.isCollapsed() || listPanel.getSize().inPixels <= 1)) {
 				listPanel.resize(listWidthRef.current);
+			}
+			const drawerPanel = drawerPanelRef.current;
+			if (drawerPanel && drawer && !drawerCollapsed && (drawerPanel.isCollapsed() || drawerPanel.getSize().inPixels <= 1)) {
+				drawerPanel.resize(drawerWidthRef.current);
 			}
 			return;
 		}

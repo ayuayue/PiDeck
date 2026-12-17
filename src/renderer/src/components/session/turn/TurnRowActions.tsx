@@ -34,6 +34,8 @@ export type TurnRowActionsProps = {
 	turnModel?: ChatMessage["model"];
 	/** 本轮回复正在编辑/删除：按钮整组替换为 spinner 行（与用户气泡 pending 同口径）。 */
 	pendingKind?: PendingHistoryMutationKind | null;
+	/** 历史轮：整条操作栏（按钮/耗时/模型）默认隐藏，整轮（`group/turn`）hover/聚焦时才显；最新一轮常显。 */
+	revealOnHover?: boolean;
 };
 
 /**
@@ -66,7 +68,7 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 	const showActions = Boolean(props.replyText) && !props.editing && !props.pendingKind;
 	if (props.pendingKind) {
 		return (
-			<div className="flex min-h-6 items-center gap-1.5 text-xs text-text-secondary" role="status">
+			<div className="flex min-h-6 items-center gap-1 text-xs text-text-secondary" role="status">
 				<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
 				<span>{props.pendingKind === "delete" ? t("web.msgDeleting") : t("web.msgSaving")}</span>
 			</div>
@@ -74,9 +76,20 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 	}
 	if (!showActions && !props.showDuration && !props.showTurnModel) return null;
 	return (
-		<div className={`flex min-h-6 items-center gap-1${showActions ? " opacity-55 transition-opacity duration-fast hover:opacity-100 focus-within:opacity-100" : ""}`}>
+		<div
+			className={cn(
+				"flex min-h-6 items-center gap-1",
+				props.revealOnHover
+					? /* 历史轮整条操作栏一起隐藏/显形（按钮、耗时、模型同层，避免只隐藏按钮留下「显示一半」）：
+					     用 opacity 而非卸载，保留占位避免 hover 时耗时/模型左右跳；隐藏时禁用指针避免误点。 */
+						"pointer-events-none opacity-0 transition-opacity duration-fast group-hover/turn:pointer-events-auto group-hover/turn:opacity-100 group-focus-within/turn:pointer-events-auto group-focus-within/turn:opacity-100"
+					: showActions
+						? "opacity-55 transition-opacity duration-fast hover:opacity-100 focus-within:opacity-100"
+						: "",
+			)}
+		>
 			{showActions && (
-				<>
+				<span className="flex items-center gap-1">
 					{!props.containsImageGen && <CopyMenu resolveText={props.resolvePlainText} markdown={props.replyText} targetRef={props.targetRef} />}
 					{/* 收藏整轮回复：与复制同源（最终回答的 Markdown 源码），快照落本机收藏页；入口不依赖编辑权限。
 						    已收藏显示实心星（与右键菜单同一身份），再点即取消。 */}
@@ -107,13 +120,13 @@ export function TurnRowActions(props: TurnRowActionsProps) {
 							<Trash size={14} />
 						</Button>
 					)}
-				</>
+				</span>
 			)}
 			{showActions && (props.showDuration || (props.showTurnModel && props.turnModel)) && <ZoneDivider />}
 			{props.showDuration && (
 				/* 图标尺寸 14 对齐同行按钮图标（原独占一行时是 12）；与按钮区之间改由竖线分隔，
 				   不再用 pl-2 模拟按钮内缩。 */
-				<div className="flex items-center gap-1.5 text-muted-foreground">
+				<div className="flex items-center gap-1 text-muted-foreground">
 					<Clock size={14} className="shrink-0" aria-hidden="true" />
 					{/* 固定耗时（实时读数在状态条，见 statusFacts）；tabular-nums 与行头时间对齐 */}
 					<span className="text-body leading-none tabular-nums">{formatDuration(props.duration)}</span>

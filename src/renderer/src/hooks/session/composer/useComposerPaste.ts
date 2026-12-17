@@ -26,7 +26,7 @@ export interface ComposerPasteOptions {
 	imageGenComposer: boolean;
 	projectSessions: SessionSummary[];
 	setSessionReference: (session: SessionSummary) => void;
-	addImageFiles: (imageFiles: File[]) => Promise<void>;
+	addImageFiles: (imageFiles: File[]) => Promise<number>;
 	insertRefTexts: (refTexts: string[]) => void;
 	insertFilePathRefs: (paths: string[]) => void;
 	insertPlainTextAtCursor: (text: string) => void;
@@ -87,6 +87,27 @@ export function useComposerPaste(options: ComposerPasteOptions) {
 	}, []);
 
 	/**
+	 * 剪贴板图片候选 → Electron 位图兜底。
+	 * Windows 的 ClipboardEvent 对 DIB 位图常给出 0 字节占位 File（已由 getClipboardImageFiles 过滤），
+	 * 部分应用复制图片时路径缓存也可能失效；只要候选文件没有产出任何附件，就读系统位图槽，
+	 * 避免把空 base64 塞进附件栏（预览不显示、发送时 ACP image 块为空，agent 只会回「图加载失败」）。
+	 */
+	const addClipboardImageFiles = useCallback(
+		async (files: File[]): Promise<boolean> => {
+			if (files.length > 0) {
+				const added = await addImageFiles(files);
+				if (added > 0) return true;
+			}
+			const imageDataUrl = desktopApi.clipboard.readImage();
+			if (!imageDataUrl) return false;
+			const bitmap = dataUrlToFile(imageDataUrl, "image/png", "clipboard-image.png");
+			if (bitmap.size <= 0) return false;
+			return (await addImageFiles([bitmap])) > 0;
+		},
+		[addImageFiles],
+	);
+
+	/**
 	 * 剪贴板里的图片文件 → 附加为图片预览（对齐微信/QQ 粘贴习惯）。
 	 * 经 files.readBase64 读原文件（比剪贴板位图缩略图清晰），构造 File 走统一附件流程；
 	 * 任一文件读取失败或超出合成器大小上限（主进程 stat 预检拦截）时：
@@ -104,23 +125,15 @@ export function useComposerPaste(options: ComposerPasteOptions) {
 					const fileName = path.split(/[\\/]/).pop() || path;
 					files.push(dataUrlToFile(dataUrl, imageMimeTypeFromPath(path), fileName));
 				}
-				await addImageFiles(files);
+				if ((await addImageFiles(files)) === 0) throw new Error("Clipboard image files produced no attachment");
 			} catch {
 				// 位图兜底：事件粘贴优先取 clipboardData 的 image 项；右键粘贴无事件，走 Electron 剪贴板位图
 				const imageFiles = dataTransfer ? getClipboardImageFiles(dataTransfer) : [];
-				if (imageFiles.length) {
-					await addImageFiles(imageFiles);
-					return;
-				}
-				const imageDataUrl = desktopApi.clipboard.readImage();
-				if (imageDataUrl) {
-					await addImageFiles([dataUrlToFile(imageDataUrl, "image/png", "clipboard-image.png")]);
-					return;
-				}
+				if (await addClipboardImageFiles(imageFiles)) return;
 				insertFilePathRefs(paths);
 			}
 		},
-		[addImageFiles, insertFilePathRefs],
+		[addClipboardImageFiles, addImageFiles, insertFilePathRefs],
 	);
 
 	/**
@@ -195,10 +208,20 @@ export function useComposerPaste(options: ComposerPasteOptions) {
 			// 3) 剪贴板位图（截图/微信QQ/网页复制图片）：必须优先于纯文本——
 			//    这类复制常同时写位图 + text 槽（微信写图片缓存路径、网页写图片 URL），
 			//    位图才是用户要的内容；文件路径场景已在前两步处理，这里只剩纯位图。
+			//    Electron ClipboardEvent 对 Windows DIB 位图可能给出 0 字节占位 File：
+			//    此时 imageFiles 为空但 items 仍有 image 项，必须回退读系统位图槽而非放行文本。
+			const imageItems = Array.from(event.clipboardData.items).filter((item) => item.kind === "file" && item.type.startsWith("image/"));
 			const imageFiles = getClipboardImageFiles(event.clipboardData);
 			if (imageFiles.length) {
 				event.preventDefault();
-				void addImageFiles(imageFiles);
+				void addClipboardImageFiles(imageFiles);
+				return;
+			}
+			if (imageItems.length) {
+				event.preventDefault();
+				void addClipboardImageFiles([]).then((ok) => {
+					if (!ok) showNotice(t("app.imageReadFailed"), 3000);
+				});
 				return;
 			}
 			// 4) 大段纯文本粘贴（复制日志/代码/长文是主要来源）：直接插入 ProseMirror
@@ -215,7 +238,7 @@ export function useComposerPaste(options: ComposerPasteOptions) {
 			//    文本变成原子节点无法再编辑移动光标（用户反馈的痛点）；
 			//    需要引用文件时走资源管理器复制文件（步骤 1/2）或手动输入 @ 触发补全。
 		},
-		[addImageFiles, insertFilePathRefs, pasteClipboardImages, pasteTextToFile, resolveLocalPathsFromFiles],
+		[addClipboardImageFiles, addImageFiles, insertFilePathRefs, pasteClipboardImages, pasteTextToFile, resolveLocalPathsFromFiles],
 	);
 
 	/**

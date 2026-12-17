@@ -39,7 +39,7 @@ export type PiSkillCatalogInput = {
 
 /** projectResources:discovery 请求失败时的空兜底（与渲染层旧实现同一形状）。 */
 export function emptyProjectResourceDiscovery(): ProjectResourceDiscoveryResult {
-	return { projectResourcesAllowed: false, overrides: { disabledGlobalExtensions: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] }, skills: [], prompts: [], extensions: [] };
+	return { projectResourcesAllowed: false, overrides: { disabledGlobalExtensions: [], disabledGlobalPackages: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] }, skills: [], prompts: [], extensions: [] };
 }
 
 /**

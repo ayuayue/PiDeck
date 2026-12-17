@@ -354,7 +354,7 @@ export function HostPluginsTab() {
 						<DialogTitle>{t("hostPlugins.githubTitle")}</DialogTitle>
 						<DialogDescription>{t("hostPlugins.githubDescription")}</DialogDescription>
 					</DialogHeader>
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-1">
 						<Label htmlFor="host-plugin-github-url">{t("hostPlugins.githubUrlLabel")}</Label>
 						<Input
 							id="host-plugin-github-url"
@@ -394,12 +394,12 @@ export function HostPluginsTab() {
 						<DialogDescription>{t("hostPlugins.scaffoldDescription")}</DialogDescription>
 					</DialogHeader>
 					<div className="flex flex-col gap-3">
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label htmlFor="host-plugin-scaffold-id">{t("hostPlugins.scaffoldId")}</Label>
 							<Input id="host-plugin-scaffold-id" spellCheck={false} className="font-mono" placeholder="my-plugin" value={draft.id} onChange={(event) => setDraft((current) => ({ ...current, id: event.target.value.trim().toLowerCase() }))} />
 							<span className="text-xs text-muted-foreground">{t("hostPlugins.scaffoldIdHint")}</span>
 						</div>
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label htmlFor="host-plugin-scaffold-name">{t("hostPlugins.scaffoldName")}</Label>
 							<Input id="host-plugin-scaffold-name" placeholder="My Plugin" value={draft.name} onChange={(event) => setDraft((current) => ({ ...current, name: event.target.value }))} />
 						</div>
@@ -410,7 +410,7 @@ export function HostPluginsTab() {
 								return (
 									<div key={permission} className="flex items-start gap-2">
 										<Checkbox id={`host-plugin-permission-${permission}`} checked={checked} onCheckedChange={(value) => togglePermission(permission, value === true)} />
-										<Label htmlFor={`host-plugin-permission-${permission}`} className="flex cursor-pointer flex-col items-start gap-0.5 text-left">
+										<Label htmlFor={`host-plugin-permission-${permission}`} className="flex cursor-pointer flex-col items-start gap-1 text-left">
 											<span className="text-sm">{t(label)}</span>
 											<span className="text-xs font-normal text-muted-foreground">{t(hint)}</span>
 										</Label>
@@ -419,7 +419,7 @@ export function HostPluginsTab() {
 							})}
 						</div>
 						{draft.permissions.includes("network.https") && (
-							<div className="flex flex-col gap-1.5">
+							<div className="flex flex-col gap-1">
 								<Label htmlFor="host-plugin-https-origins">{t("hostPlugins.httpsOrigins")}</Label>
 								<Input id="host-plugin-https-origins" spellCheck={false} className="font-mono" placeholder="https://api.example.com" aria-describedby="host-plugin-https-hint" value={draft.httpsOrigins} onChange={(event) => setDraft((current) => ({ ...current, httpsOrigins: event.target.value }))} />
 								<span id="host-plugin-https-hint" className="text-xs text-muted-foreground">
@@ -428,7 +428,7 @@ export function HostPluginsTab() {
 							</div>
 						)}
 						{draft.permissions.includes("network.local") && (
-							<div className="flex flex-col gap-1.5">
+							<div className="flex flex-col gap-1">
 								<Label htmlFor="host-plugin-local-ports">{t("hostPlugins.localPorts")}</Label>
 								<Input id="host-plugin-local-ports" spellCheck={false} className="font-mono" placeholder="4187" aria-describedby="host-plugin-local-hint" value={draft.localPorts} onChange={(event) => setDraft((current) => ({ ...current, localPorts: event.target.value }))} />
 								<span id="host-plugin-local-hint" className="text-xs text-muted-foreground">
@@ -450,7 +450,7 @@ export function HostPluginsTab() {
 								<span className="text-xs text-muted-foreground">{t("hostPlugins.scaffoldServicesHint")}</span>
 							</div>
 						)}
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<Label>{t("hostPlugins.scaffoldPresentation")}</Label>
 							<Select value={draft.presentation} onValueChange={(value) => setDraft((current) => ({ ...current, presentation: value === "page" || value === "popover" ? value : "modal" }))}>
 								<SelectTrigger className="w-full">

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
-import { readBoundedFile, WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { readBoundedFile } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import type { WebServiceDependencies } from "./WebServiceManager";
@@ -124,6 +124,32 @@ export class WebApiRuntimeRoutes extends WebApiRouteContext {
 				break;
 		}
 		this.sendJson(response, { result });
+		return true;
+	}
+
+	async routeAcpConfig(match: RegExpMatchArray, _url: URL, request: IncomingMessage, response: ServerResponse): Promise<boolean> {
+		const sessionId = decodeURIComponent(match[1] ?? "");
+		if (!sessionId || !this.deps.getAcpSessionConfig || !this.deps.setAcpSessionConfig) {
+			this.sendError(response, 503, "webError.acpConfigUnavailable", "ACP session config is not available");
+			return true;
+		}
+		if (request.method === "GET") {
+			this.sendJson(response, { options: this.deps.getAcpSessionConfig(sessionId) });
+			return true;
+		}
+		const body = await this.readJson<{ optionId?: unknown; value?: unknown }>(request);
+		const optionId = typeof body.optionId === "string" ? body.optionId.trim() : "";
+		const value = typeof body.value === "string" ? body.value : typeof body.value === "boolean" ? body.value : undefined;
+		if (!optionId || value === undefined || (typeof value === "string" && value.length === 0)) {
+			this.sendError(response, 400, "webError.invalidRequest", "optionId and value are required");
+			return true;
+		}
+		try {
+			const options = await this.deps.setAcpSessionConfig(sessionId, optionId, value);
+			this.sendJson(response, { options });
+		} catch {
+			this.sendError(response, 409, "webError.acpConfigInvalid", "ACP config option was rejected");
+		}
 		return true;
 	}
 }

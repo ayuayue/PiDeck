@@ -135,7 +135,7 @@ export function SessionProxyDialog(props: { sessionId: string; onClose: () => vo
 						const selected = currentMode === option.id;
 						const Icon = option.icon;
 						return (
-							<Button key={option.id} type="button" variant="ghost" disabled={saving} onClick={() => void save(option.id)} className="flex h-auto min-h-11 w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left hover:bg-muted/60">
+							<Button key={option.id} type="button" variant="ghost" disabled={saving} onClick={() => void save(option.id)} className="flex h-auto min-h-11 w-full items-center gap-2 rounded-md px-2 py-2 text-left hover:bg-muted/60">
 								<span className={`grid size-6 shrink-0 place-items-center rounded-md ${selected ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"}`}>
 									<Icon size={14} aria-hidden="true" />
 								</span>
@@ -150,7 +150,7 @@ export function SessionProxyDialog(props: { sessionId: string; onClose: () => vo
 				</div>
 
 				{/* 全局代理状态 + 生效边界提示 */}
-				<div className="flex flex-col gap-1.5 border-t border-border/60 px-4 py-3 text-micro text-muted-foreground/80">
+				<div className="flex flex-col gap-1 border-t border-border/60 px-4 py-3 text-micro text-muted-foreground/80">
 					<p>
 						{t("sessionProxy.globalStatus", {
 							status: globalProxy === null ? "…" : globalProxy.enabled ? t("sessionProxy.globalOn", { url: globalProxy.url }) : t("sessionProxy.globalOff"),

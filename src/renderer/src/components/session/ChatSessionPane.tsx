@@ -24,6 +24,11 @@ export type ChatSessionPaneProps = {
 	 * 侧边任务面板这类「可见但不接管快捷键焦点」的栏传 true，避免被误判成后台栏。
 	 */
 	active?: boolean;
+	/**
+	 * 单栏留下的上一个会话：组件不卸载（保住时间线和滚动位置），
+	 * 但渲染完全冻结，也不登记可见。登记的话主进程会继续推 live 流。
+	 */
+	parked?: boolean;
 };
 
 /**
@@ -31,26 +36,28 @@ export type ChatSessionPaneProps = {
  * 共享服务来自 SessionPaneServices；Tab 栏由 App 外置统一挂载。
  */
 export function ChatSessionPane(props: ChatSessionPaneProps) {
-	const { sessionId, focused, onFocusPane, splitPane = false } = props;
+	const { sessionId, focused, onFocusPane, splitPane = false, parked = false } = props;
 	const services = useSessionPaneServices();
 	const setPendingMessageJump = useSetAtom(pendingMessageJumpAtom);
 	const pendingJump = useAtomValue(pendingMessageJumpAtom);
 	const clearLiveText = useSetAtom(clearSessionLiveTextAtom);
 	// 渲染模式 = 本栏聚焦 + 窗口可见。非活跃栏停打字机/Markdown 逐帧重排/秒表；
 	// background 仍按 1s 粗刷新（可见分屏不能看起来停住），hidden 完全冻结。
+	// parked 是单栏留下的上一个会话：不在屏上，不能走 background 的 1s 刷新。
 	const documentVisible = useDocumentVisible();
-	const paneActive = (props.active ?? focused) && documentVisible;
-	const renderMode: SessionPaneRenderMode = !documentVisible ? "hidden" : paneActive ? "active" : "background";
+	const paneActive = !parked && (props.active ?? focused) && documentVisible;
+	const renderMode: SessionPaneRenderMode = parked || !documentVisible ? "hidden" : paneActive ? "active" : "background";
 
 	// 可见性上报：主进程只给挂载中的聊天栏推 live 正文/思考（discussion #446）。
-	// 卸载时顺手清掉本会话的 live 槽：后台流不再下发，切回时主进程按可见性补一帧全量。
+	// 停着的栏不登记：组件还在，但不是用户正在看的那一栏。切回时重新登记，主进程按可见性补一帧全量。
 	useEffect(() => {
+		if (parked) return;
 		const unregister = registerVisibleSession(sessionId);
 		return () => {
 			// 只有最后一个实例卸载才清 live 槽：同一会话可能同时挂在两个栏里。
 			if (unregister()) clearLiveText(sessionId);
 		};
-	}, [sessionId, clearLiveText]);
+	}, [sessionId, clearLiveText, parked]);
 
 	const record = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const sessionTitle = record?.title?.trim() || t("app.chatProject");

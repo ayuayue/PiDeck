@@ -76,6 +76,7 @@ PiDeck 区分两类代理：
 - Visual Studio Code（含 Insiders、VSCodium）
 - Cursor
 - Zed
+- OpenIDEA（独立于 IntelliJ IDEA）
 - IntelliJ IDEA
 - WebStorm
 - PhpStorm

@@ -22,6 +22,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { StringDecoder } from "node:string_decoder";
 import type { EnhanceErrorKind, EnhanceRunInput } from "../../../shared/types/enhance";
+import type { AgentThinkingLevel } from "../../../shared/types/agentProfile";
 import { DEFAULT_ENHANCE_SYSTEM_PROMPT } from "../../../shared/enhanceSystemPrompt";
 import type { AppLogger } from "../../logging/AppLogger";
 import type { PiAuthHostLaunch, PiAuthHostLaunchFailureReason } from "../auth/piAuthHostLaunch";
@@ -74,7 +75,7 @@ export type EnhanceRunCallbacks = {
  * 绕过——渲染层可以把任意系统指令塞进模型。缺省不传 = 内置增强模板，提示词增强的
  * 线上行为逐字节不变（守卫：tests/enhancePromptService.test.mjs）。
  */
-export type EnhanceServiceRunInput = EnhanceRunInput & { systemPrompt?: string; purpose?: "suggest" };
+export type EnhanceServiceRunInput = EnhanceRunInput & { systemPrompt?: string; purpose?: "suggest"; thinkingLevel?: AgentThinkingLevel };
 
 export type EnhanceAcceptResult = { ok: true; runId: string } | { ok: false; errorKind: EnhanceErrorKind; message: string };
 
@@ -236,7 +237,17 @@ export class EnhancePromptService {
 		const systemPrompt = input.systemPrompt?.trim() || this.resolveSystemPrompt?.()?.trim() || DEFAULT_ENHANCE_SYSTEM_PROMPT;
 		// 输入预测与增强共用一条补全协议，但语义不同：sidecar 对 purpose="suggest" 不追加
 		// 「只改写最后一条草稿」约束（历史是待预测的对话，不是待改写的正文）。
-		const sent = this.sendToHelper({ cmd: "complete", id: runId, provider: input.provider, modelId: input.modelId, systemPrompt, userText: input.userText, ...(input.purpose ? { purpose: input.purpose } : {}), ...(input.context?.length ? { context: input.context } : {}) });
+		const sent = this.sendToHelper({
+			cmd: "complete",
+			id: runId,
+			provider: input.provider,
+			modelId: input.modelId,
+			systemPrompt,
+			userText: input.userText,
+			...(input.purpose ? { purpose: input.purpose } : {}),
+			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+			...(input.context?.length ? { context: input.context } : {}),
+		});
 		if (!sent.ok) {
 			if (this.activeRun?.id === runId) this.settleActive("protocol", sent.message);
 			else clearTimeout(timer);

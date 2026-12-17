@@ -16,6 +16,7 @@ import { remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks } from "../../utils/
 import { imageMimeOrBinary } from "../../utils/imageMime";
 import { base64ToBytes } from "../../utils/base64Bytes";
 import { getBinaryPreviewKind, getMediaMimeForPath } from "../../utils/binaryPreview";
+import { registerFileFind } from "../../utils/editorFindBridge";
 import { BinaryFilePreview } from "./preview/BinaryFilePreview";
 import CsvPreview from "./preview/CsvPreview";
 import MediaPreview from "./preview/MediaPreview";
@@ -202,15 +203,16 @@ export function FileDiffViewer(props: {
 	const officePreviewKind = binaryPreviewKind === "docx" || binaryPreviewKind === "spreadsheet" || binaryPreviewKind === "archive" ? binaryPreviewKind : null;
 	const isAudio = binaryPreviewKind === "audio";
 	const isVideo = binaryPreviewKind === "video";
-	// 默认预览模式：markdown/html/svg/csv 打开直接渲染预览（干净阅读），
-	// 点「源码」切换按钮才进入源码模式；源码模式即编辑模式，不再需要独立的编辑按钮。
 	const defaultPreview = !isDiffMode && (isMarkdown || isHtml || isSvg || isCsv);
 	const [preview, setPreview] = useState(defaultPreview);
-	// 有专属预览时正文不再挂编辑器：图片/PDF/音视频/Office/压缩包读出来是空串，
-	// csv 切到表格后也不需要把原始文本垫在下面（空编辑器还会和预览抢高度）。
+	// 专属预览不挂空编辑器；CSV 表格也走专属预览，但仍能切回源码。
 	const dedicatedPreview = !isDiffMode && (isImage || isPdf || isAudio || isVideo || officePreviewKind !== null || (isCsv && preview));
-	// docx/xlsx 只能在 Word/WPS 里编辑：预览本身是只读渲染，把入口做成带文字的按钮
-	// （其余文件只给图标，不抢顶栏宽度）。
+	const viewerRef = useRef<HTMLDivElement>(null);
+	const searchable = props.active !== false && !loading && !error && !isDiffMode && (!dedicatedPreview || isCsv);
+	useEffect(() => {
+		if (searchable && viewerRef.current) return registerFileFind(viewerRef.current, () => setPreview(false));
+	}, [searchable, props.activeTabId, props.filePath, props.displayMode]);
+	// docx/xlsx 只能在 Word/WPS 里编辑。
 	const officeEditHint = officePreviewKind === "docx" || officePreviewKind === "spreadsheet";
 
 	useEffect(() => {
@@ -527,6 +529,12 @@ export function FileDiffViewer(props: {
 	const displayMode = props.displayMode ?? "drawer";
 	const isWorkbenchPane = displayMode === "split" || displayMode === "maximize";
 	const showInlineTabs = !props.chromeTabsExternal && Boolean(props.tabs && props.tabs.length > 0);
+	const editorLoading = (
+		<div style={{ height: "100%", display: "grid", placeItems: "center" }} className="flex items-center justify-center gap-2 text-caption text-foreground/50">
+			<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
+			{t("common.loading")}
+		</div>
+	);
 	const headerContent = (
 		<>
 			{showInlineTabs && props.tabs && (
@@ -585,7 +593,7 @@ export function FileDiffViewer(props: {
 				{/* 只读查看（项目外文件确认后打开）必须显式标出来：编辑器可选中/复制但不可输入，
 				    否则用户会在这里打了半天字才发现既没有自动保存、Ctrl+S 也没有任何反应。 */}
 				{readOnlyView && (
-					<span className="shrink-0 rounded border border-border-subtle px-1.5 py-0.5 text-caption text-muted-foreground" title={t("editor.readOnlyHint")}>
+					<span className="shrink-0 rounded border border-border-subtle px-1 py-1 text-caption text-muted-foreground" title={t("editor.readOnlyHint")}>
 						{t("editor.readOnlyBadge")}
 					</span>
 				)}
@@ -626,7 +634,7 @@ export function FileDiffViewer(props: {
 					{/* 打开失败（格式不支/文件损坏）时恰恰最需要这个入口，所以只避开加载中。 */}
 					{!loading &&
 						(officeEditHint ? (
-							<Button variant="ghost" size="sm" className="h-7 shrink-0 gap-1.5 rounded-md px-2 text-caption" title={t("editor.openWithSystemHint")} onClick={handleOpenWithSystem}>
+							<Button variant="ghost" size="sm" className="h-7 shrink-0 gap-1 rounded-md px-2 text-caption" title={t("editor.openWithSystemHint")} onClick={handleOpenWithSystem}>
 								<ExternalLink size={14} aria-hidden="true" />
 								{t("editor.editInOfficeApp")}
 							</Button>
@@ -681,7 +689,7 @@ export function FileDiffViewer(props: {
 				/>
 			)}
 			{saveError && (
-				<div role="alert" className="flex shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1.5 text-caption text-destructive">
+				<div role="alert" className="flex shrink-0 items-center gap-2 border-b border-destructive/30 bg-destructive/10 px-3 py-1 text-caption text-destructive">
 					<TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
 					<span className="min-w-0 flex-1 truncate" title={saveError}>
 						{t("editor.saveFailedBanner", { error: saveError })}
@@ -746,21 +754,7 @@ export function FileDiffViewer(props: {
 						{!isDiffMode && !preview && !dedicatedPreview && (
 							<div style={{ height: "100%", flexDirection: "column" }}>
 								{/* lazy 边界：首次打开编辑器才拉取 CodeMirror chunk，期间轻量占位 */}
-								<Suspense
-									fallback={
-										<div
-											style={{
-												height: "100%",
-												display: "grid",
-												placeItems: "center",
-											}}
-											className="flex items-center justify-center gap-2 text-caption text-foreground/50"
-										>
-											<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
-											{t("common.loading")}
-										</div>
-									}
-								>
+								<Suspense fallback={editorLoading}>
 									<CodeMirrorEditor value={content} lineSeparator={lineSeparatorRef.current} language={language} readOnly={readOnlyView} initialLine={props.initialLine} wordWrap={wordWrap} onChange={handleEditorChange} onAttachSelection={handleAttachSelection} />
 								</Suspense>
 							</div>
@@ -770,21 +764,7 @@ export function FileDiffViewer(props: {
 						{isDiffMode && (
 							<div style={{ height: "100%", flexDirection: "column" }}>
 								{/* lazy 边界：首次进入 diff 需要拉取 @pierre/diffs + shiki chunk，期间显示轻量占位 */}
-								<Suspense
-									fallback={
-										<div
-											style={{
-												height: "100%",
-												display: "grid",
-												placeItems: "center",
-											}}
-											className="flex items-center justify-center gap-2 text-caption text-foreground/50"
-										>
-											<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
-											{t("common.loading")}
-										</div>
-									}
-								>
+								<Suspense fallback={editorLoading}>
 									<CodeDiffView key={sideBySide ? "split" : "unified"} oldContent={original} newContent={content} filePath={props.filePath} viewMode={sideBySide ? "split" : "unified"} theme={props.theme} wordWrap={wordWrap} />
 								</Suspense>
 							</div>
@@ -795,15 +775,17 @@ export function FileDiffViewer(props: {
 		</>
 	);
 
-	if (displayMode === "modal") {
+	if (displayMode !== "modal")
 		return (
-			<div className="modal-backdrop" onClick={isDiffMode ? handleClose : undefined}>
-				<div className="file-diff-modal" onClick={(e) => e.stopPropagation()}>
-					{headerContent}
-				</div>
+			<div ref={viewerRef} className="file-diff-viewer">
+				{headerContent}
 			</div>
 		);
-	}
-
-	return <div className="file-diff-viewer">{headerContent}</div>;
+	return (
+		<div className="modal-backdrop" onClick={isDiffMode ? handleClose : undefined}>
+			<div ref={viewerRef} className="file-diff-modal" onClick={(e) => e.stopPropagation()}>
+				{headerContent}
+			</div>
+		</div>
+	);
 }

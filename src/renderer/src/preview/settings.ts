@@ -120,8 +120,8 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 		floatingBallSnapToEdge: true,
 		// 闲置 agent 自动释放（预览模式不真实释放，仅保持设置项可用）
 		idleAgentAutoRelease: true,
-		idleAgentKeepCount: 5,
-		idleAgentTimeoutMin: 60,
+		idleAgentKeepCount: 1,
+		idleAgentTimeoutMin: 5,
 		// CUA 默认关闭：预览壳与主进程 SettingsStore 默认保持一致
 		cuaEnabled: false,
 		cuaAutoApprove: true,
@@ -203,6 +203,12 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 				return { ...previewSettings };
 			},
 			restartWebService: async () => undefined,
+			mobilePairing: async () => ({ state: "disabled" as const, devices: [] }),
+			mobileApk: async () => ({ ready: false }),
+			pendingMobilePairingApproval: async () => null,
+			answerMobilePairingApproval: async () => false,
+			onMobilePairingApproval: () => () => undefined,
+			onMobilePairingApprovalDismiss: () => () => undefined,
 			webServiceStatus: async () => ({
 				running: false,
 				host: "",

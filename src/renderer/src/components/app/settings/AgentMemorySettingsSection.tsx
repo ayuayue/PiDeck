@@ -113,7 +113,7 @@ export function AgentMemorySettingsSection(props: {
 				<div className="flex flex-wrap items-start justify-between gap-3">
 					<div className="min-w-0">
 						<strong className="text-control font-medium text-foreground">{t("settings.agentMemoryUsage")}</strong>
-						{props.showLearn && learnSummary ? <small className="mt-0.5 block text-caption leading-relaxed text-muted-foreground">{learnSummary}</small> : null}
+						{props.showLearn && learnSummary ? <small className="mt-1 block text-caption leading-relaxed text-muted-foreground">{learnSummary}</small> : null}
 					</div>
 					<div className="flex shrink-0 items-center gap-2">
 						<Button type="button" variant="outline" size="sm" disabled={busy !== "none"} onClick={() => setExportOpen(true)}>
@@ -131,15 +131,15 @@ export function AgentMemorySettingsSection(props: {
 					<dl className="grid gap-y-2 sm:grid-cols-3">
 						<div className="min-w-0">
 							<dt className="text-micro text-muted-foreground">{t("settings.agentMemoryStatFiles")}</dt>
-							<dd className="mt-0.5 truncate text-control font-medium text-foreground tabular-nums">{filesValue}</dd>
+							<dd className="mt-1 truncate text-control font-medium text-foreground tabular-nums">{filesValue}</dd>
 						</div>
 						<div className="min-w-0 sm:border-l sm:border-border-subtle/60 sm:pl-4">
 							<dt className="text-micro text-muted-foreground">{t("settings.agentMemoryStatIndex")}</dt>
-							<dd className="mt-0.5 truncate text-control font-medium text-foreground tabular-nums">{indexValue}</dd>
+							<dd className="mt-1 truncate text-control font-medium text-foreground tabular-nums">{indexValue}</dd>
 						</div>
 						<div className="min-w-0 sm:border-l sm:border-border-subtle/60 sm:pl-4">
 							<dt className="text-micro text-muted-foreground">{t("settings.agentMemoryStatDevice")}</dt>
-							<dd className="mt-0.5 truncate text-control font-medium text-foreground" title={status.device.name}>
+							<dd className="mt-1 truncate text-control font-medium text-foreground" title={status.device.name}>
 								{status.device.name}
 							</dd>
 						</div>
@@ -149,7 +149,7 @@ export function AgentMemorySettingsSection(props: {
 				)}
 
 				{/* 维护动作：目录与改名是日常入口；清空索引只重建缓存（记忆文件不动），单独隔开降低误触。 */}
-				<div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border-subtle/60 pt-2.5">
+				<div className="flex flex-wrap items-center justify-end gap-1 border-t border-border-subtle/60 pt-2">
 					<Button type="button" variant="ghost" size="sm" disabled={busy !== "none" || !status} onClick={() => void runReveal()}>
 						<FolderOpen size={14} strokeWidth={2} aria-hidden="true" />
 						{t("settings.agentMemoryOpenFolder")}

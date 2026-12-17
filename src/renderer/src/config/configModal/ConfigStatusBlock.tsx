@@ -24,12 +24,12 @@ export function ConfigStatusBlock({ loading, error, onReload, hasDrafts }: { loa
 				</div>
 			)}
 			{error && (
-				<div role="alert" className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">
+				<div role="alert" className="mb-3 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">
 					{errorKey ? t(errorKey) : error}
 				</div>
 			)}
 			{remote && onReload && (
-				<Button variant="outline" size="sm" className="mb-3 w-fit gap-1.5" disabled={loading} onClick={() => (hasDrafts ? setConfirm(true) : onReload())}>
+				<Button variant="outline" size="sm" className="mb-3 w-fit gap-1" disabled={loading} onClick={() => (hasDrafts ? setConfirm(true) : onReload())}>
 					<RefreshCw className="size-3.5" aria-hidden="true" />
 					{t("remoteConfig.reload")}
 				</Button>

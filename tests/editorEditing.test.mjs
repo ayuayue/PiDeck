@@ -60,6 +60,7 @@ test("FileDiffViewer: debounced auto-save with Ctrl+S immediate save", () => {
 	assert.match(viewer, /setTimeout\(\(\) => \{\n\s*saveTimerRef\.current = null;/);
 	assert.match(viewer, /500\);/);
 	assert.match(viewer, /lastSavedRef\.current/);
+	// dirty 收敛到 reportDirty（内部 setDirty(next) + props.onDirtyChange?.(next)）：内容未变时只清错误、不重复上报
 	assert.match(viewer, /const reportDirty = [^}]*setDirty\(next\);\s*props\.onDirtyChange\?\.\(next\);/);
 	assert.match(viewer, /if \(latest === lastSavedRef\.current\) \{\n\s*reportDirty\(false\);\n\s*setSaveError\(null\);\n\s*return true;/);
 	// 加载完成即建立「已落盘」基准，避免打开后无改动就写盘

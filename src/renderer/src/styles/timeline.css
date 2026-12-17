@@ -15,7 +15,7 @@
  * 压缩/提问等事件仍可走 TimelineMarker 轨道。下面节点样式只服务仍显示轨道的种类。
  */
 .timeline-marker-row {
-  gap: 10px;
+  gap: var(--space-2);
 }
 .timeline-marker-line {
   background: var(--color-border-subtle);
@@ -107,14 +107,7 @@
 .user-turn-bubble:hover {
   border-color: color-mix(in srgb, var(--color-accent) 34%, var(--color-border));
 }
-/* 已可见的助手正文不再因 turn-row--fresh 重播收回动画。
- * 入场只留给用户气泡（user-turn--fresh）和顶部新轮（turn-row--top-fresh）。 */
-
-/* 上滚窗口扩展顶部新增的轮次：整轮从上方淡入（top-enter，见 keyframes 定义）。
- * 只包一层轮容器动画，内部子元素（思考/工具）各自保持原有入场逻辑。 */
-.turn-row--top-fresh {
-  animation: top-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+/* 只为新消息播放入场动画。分页插入的是已完成的历史记录，不移动阅读锚点。 */
 
 /* Live → settled 交接：字已经在屏幕上，只做极轻透明度衔接，禁止压到 0.35 / 位移收回。 */
 .execution-interim[data-settle="1"],
@@ -153,7 +146,7 @@
   gap: var(--space-2);
   min-height: 32px;
   max-width: min(100%, 420px);
-  padding: 3px 7px 3px 5px;
+  padding: var(--space-1) var(--space-3) var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-chat-card-bg);
@@ -190,7 +183,7 @@
 .execution-summary-leading {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   flex-shrink: 0;
 }
 .execution-summary-icon {
@@ -232,7 +225,7 @@
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-1);
   /* 裸数字/图标（2026-10 去灰底）：胶囊条里 icon 盒+统计 chip 曾有 5% 墨水底，
      一条 bar 上连着三个灰盒很碎；中性统计退为裸字，警告/危险档保留语义色底。 */
   color: var(--color-text-tertiary);
@@ -270,7 +263,9 @@
    * 不会以整条时间线为范围扩散（这条折叠区展开后可达几万 px）。
    */
   contain: layout;
-  margin-top: var(--space-3);
+  /* 折叠是轮内的组：摘要到明细必须小于轮内块距 gap-3（--space-3），也小于轮间 mb-6。
+     成员行距仍是 0（上面的 block 注释），不要为了拉开摘要改成 flex gap。 */
+  margin-top: var(--space-2);
   /* 过程行已无左侧圆点轨，不再画贯穿竖线，也不再给中间回答留 26px 轨道缩进。 */
   padding-left: 0;
 }
@@ -329,7 +324,7 @@
 .execution-summary-collapse {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--space-1);
   padding: 0;
   border: 0;
   background: transparent;
@@ -493,8 +488,8 @@
 .tool-activity-pulse {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding-right: 2px;
+  gap: var(--space-1);
+  padding-right: var(--space-1);
 }
 .tool-activity-pulse i {
   display: block;
@@ -629,6 +624,10 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  /* 与消息列/输入框同宽（chatContentWidthStyle）：绝不越出所在内容列，
+     窄窗口下由子项收缩/截断消化，而不是把整行撑出边界 */
+  max-width: 100%;
+  min-width: 0;
   /* 无外框融入消息流：不设 border/背景/padding，仅保留行内间距 */
   margin: 0;
   padding: 0;
@@ -656,6 +655,19 @@
   color: var(--color-text-tertiary);
 }
 
+/* 窄列收缩顺序（三处都必须 min-width:0，否则内容最小宽度会把整行撑破）：
+   功能提示先截断（自带 truncate 省略号）→ 状态后缀裁剪 → 主状态文案最后才收窄。 */
+.responding-status {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-shrink: 0.1;
+}
+.responding-tips {
+  flex: 0 1 auto;
+  min-width: 0;
+  flex-shrink: 1000;
+}
+
 /* 尾部事实后缀（已运行时长 / 重试倒计时 / 上下文压力）：
    与主文案同行、降一级颜色，tabular-nums 让每秒跳动的数字不推动布局；
    每段自带左侧竖线（与 RespondingTips 的分隔线同规格 4px + 10px），
@@ -664,6 +676,8 @@
 .responding-suffix {
   display: inline-flex;
   align-items: center;
+  flex: 0 1 auto;
+  flex-shrink: 10;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -676,7 +690,7 @@
   flex: 0 0 auto;
   white-space: nowrap;
   margin-left: 4px;
-  padding-left: 10px;
+  padding-left: var(--space-2);
   border-left: 1px solid var(--color-border-subtle);
 }
 
@@ -713,7 +727,7 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border-subtle));
   border-radius: 6px;
   color: var(--color-warning);
@@ -725,7 +739,7 @@
   flex: 1;
   min-width: 0;
   align-items: baseline;
-  gap: 6px;
+  gap: var(--space-1);
   overflow: hidden;
 }
 .session-delivery-notice-copy span {
@@ -818,7 +832,7 @@
 /* 工具卡片上的来源徽标：MCP 代理/直连会显示 MCP·server，内置工具不显示 */
 .tool-card-kind {
   flex: 0 0 auto;
-  padding: 1px 6px;
+  padding: 1px var(--space-1);
   border: 1px solid
     color-mix(in srgb, var(--color-tool) 22%, var(--color-border-subtle));
   border-radius: var(--radius-xs);
@@ -867,7 +881,7 @@
 .ask-question-card-tool-inner .ask-question-card-title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   margin-bottom: 8px;
   font-size: var(--font-size-sm);
   font-weight: 600;
@@ -883,14 +897,14 @@
 .ask-question-card-result-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: var(--space-1);
 }
 .ask-question-card-result-row {
   display: flex;
   min-width: 0;
   align-items: flex-start;
   gap: 8px;
-  padding: 5px 7px;
+  padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-chat-control-bg);
@@ -912,7 +926,7 @@
   min-width: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
 }
 .ask-question-card-result-question,
 .ask-question-card-result-answer {
@@ -957,7 +971,7 @@
   align-items: flex-start;
   justify-content: flex-start;
   min-height: 30px;
-  padding: 6px 14px;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-chat-control-bg);
@@ -1116,7 +1130,7 @@
 }
 .ask-inline-bar .ask-inline-bar-option {
   min-height: 26px;
-  padding: 4px 10px;
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-chat-detail);
   line-height: var(--line-height-chat-detail);
 }
@@ -1133,7 +1147,7 @@
 .ask-inline-bar .ask-inline-bar-submit-btn {
   min-height: 32px;
   height: 32px;
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   font-size: var(--font-size-chat-detail);
 }
 
@@ -1286,6 +1300,21 @@
   font-size: 0.95em;
   color: var(--color-text-secondary);
 }
+/* 隔离时间线和每个已挂载行的排版，不对屏外行估高或裁剪浮层。 */
+.message-timeline {
+  contain: size layout;
+}
+.message-list,
+.message-list [data-solid-run-id],
+.message-list .answer-section {
+  contain: layout inline-size;
+}
+
+/* 完整回答分节后按正文的块间距衔接，工具、列表行与公式不使用整行估高。 */
+.answer-section + .answer-section {
+  margin-top: 1rem;
+}
+
 /* 消息以标题开头时去掉顶部留白，避免气泡顶部出现多余空隙 */
 .markdown-body > :is(h1, h2, h3, h4, h5, h6):first-child {
   margin-top: 0;
@@ -1414,7 +1443,7 @@
   color: var(--color-text-primary);
   /* 品牌色光标（dsh-web 同款）：默认主题下近黑，彩色 accent 主题下随主题色 */
   caret-color: var(--color-accent);
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-body);
   line-height: var(--line-height-body);
   white-space: pre-wrap;
@@ -1438,7 +1467,7 @@
   outline: none;
   background: transparent;
   color: var(--color-text-primary);
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-input);
   line-height: var(--line-height-input);
   font-family: var(--font-family-base);
@@ -1518,6 +1547,67 @@
    再叠一行灰字就是「两层文字」。is-composing 由编辑器在 compositionstart/end 维护。 */
 .composer .tiptap-composer-host.is-composing .composer-ghost {
   display: none;
+}
+/* ============ 打字机手感（composer/tiptap/smoothTyping.ts） ============
+   平滑光标：JS 在 EditorContent 容器里画 .composer-smooth-caret，按 coordsAtPos 平移；
+   接管期间 view.dom 带 data-smooth-caret="on"，原生 caret 透明。输入法合成 / 有选区 /
+   失焦 / 减弱动效时 JS 交还原生 caret。选择器不挂 .composer 前缀：插件在哪都会画光标，
+   隐藏原生 caret 的规则必须同样处处生效，否则出现双光标。 */
+.tiptap-composer-surface {
+  position: relative;
+}
+.ProseMirror[data-smooth-caret="on"],
+.composer .rich-input.ProseMirror[data-smooth-caret="on"] {
+  caret-color: transparent;
+}
+.composer-smooth-caret {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 1;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--color-text-primary);
+  pointer-events: none;
+  visibility: hidden;
+  will-change: transform;
+  transition:
+    transform 110ms cubic-bezier(0.2, 0.9, 0.3, 1),
+    height 110ms ease;
+  animation: composer-caret-blink 1.1s ease-in-out infinite;
+}
+.composer-smooth-caret[data-visible="true"] {
+  visibility: visible;
+}
+/* 移动中常亮，停下 520ms 后重新开始闪（类摘掉时动画从头播）。 */
+.composer-smooth-caret.is-moving {
+  animation: none;
+}
+@keyframes composer-caret-blink {
+  0%,
+  40% {
+    opacity: 1;
+  }
+  55%,
+  90% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.composer-ink-fresh {
+  display: inline-block;
+  white-space: pre;
+  interpolate-size: allow-keywords;
+  width: max-content;
+  clip-path: inset(-0.3em 0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-smooth-caret {
+    animation: none;
+    transition: none;
+  }
 }
 /* ============ 行内引用 chip（输入框 + 消息气泡通用） ============
    2026-09 定稿外观：无边框、4px 圆角、13px/500、gap 2px、baseline 对齐，
@@ -1705,7 +1795,7 @@
   max-height: clamp(96px, 22vh, 220px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding-right: 2px;
+  padding-right: var(--space-1);
 }
 
 /* 单个 widget 卡片，类似工具卡片样式 */
@@ -1727,7 +1817,7 @@
   min-width: 0;
   max-width: min(100%, 56ch);
   min-height: 28px;
-  padding: 4px 2px 4px 8px;
+  padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3);
   border: 0;
   background: transparent;
   color: var(--color-text-secondary);
@@ -1799,10 +1889,10 @@
   /* 扩展内容按“可见行数”限高：Todo 项一多时只展示前 N 行，剩余内容在卡片内部滚动，避免遮挡输入区。 */
   --extension-widget-visible-lines: 8;
   --extension-widget-line-height: 20px;
-  padding: 0 8px 6px 8px;
+  padding: 0 var(--space-2) var(--space-1);
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   min-height: 0;
   max-height: calc(
     var(--extension-widget-visible-lines) *
@@ -2098,7 +2188,7 @@
 .sessions-empty {
   display: grid;
   gap: var(--space-2);
-  padding: 22px 14px;
+  padding: var(--space-5) var(--space-3);
   border: 1px dashed var(--color-border-strong);
   border-radius: var(--radius-sm);
   background: var(--color-bg-muted);
@@ -2118,7 +2208,7 @@
   display: block;
   text-align: left;
   border-radius: var(--radius-lg);
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2);
   background: var(--color-bg-panel);
   color: var(--color-text-primary);
   overflow: hidden;
@@ -2127,13 +2217,13 @@
   background: var(--color-bg-active);
 }
 .session-card-group {
-  margin-bottom: 10px;
+  margin-bottom: var(--space-2);
 }
 .session-card-group .session-card {
   margin-bottom: 0;
 }
 .session-card-children-header {
-  padding: 4px 10px 4px 28px;
+  padding: var(--space-1) var(--space-2) var(--space-1) 28px;
   background: var(--color-bg-subtle);
   border: 1px solid var(--color-border-subtle);
   border-top: none;
@@ -2141,8 +2231,8 @@
 .session-card-expand-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
   color: var(--color-text-tertiary);
@@ -2165,7 +2255,7 @@
   border-radius: 0;
 }
 .session-card.session-card-child .session-card-display {
-  padding: 5px 10px 5px 28px;
+  padding: var(--space-1) var(--space-2) var(--space-1) 28px;
 }
 .session-card.session-card-child .session-card-title strong {
   font-size: var(--font-size-caption);
@@ -2176,7 +2266,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
-  padding: 7px 10px;
+  padding: var(--space-2) var(--space-3);
 }
 .session-card-inner {
   display: grid;
@@ -2219,7 +2309,7 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-micro);
   line-height: 1;
-  padding: 0 7px;
+  padding: 0 var(--space-2);
   cursor: pointer;
 }
 .session-rename-button:hover:not(:disabled) {
@@ -2276,10 +2366,10 @@
 .skill-rename-inline {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: center;
   flex: 1;
-  padding: 2px 0;
+  padding: var(--space-1) 0;
 }
 .skill-rename-inline input {
   width: 100%;
@@ -2303,7 +2393,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
   gap: 8px;
-  padding: 10px;
+  padding: var(--space-2);
 }
 .session-rename-row input {
   width: 100%;
@@ -2371,28 +2461,6 @@
   }
 }
 
-/* ── 上滚窗口扩展的顶部新增入场（2026-12）──
- * 窗口扩展 / 翻页在 displayRuns 顶部插入更早轮次时，新内容从上方轻微滑入淡入，
- * 避免「内容挂载那一下」硬切。只动 opacity + translateY（transform 不占布局，
- * 不干扰窗口扩展的 scrollTop 补偿），时长 280ms 与 topFresh 标记保留期（400ms）匹配。 */
-@keyframes top-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* 减少动态：顶部历史展开不播位移动画，避免大轮容器整块提升为合成层。 */
-@media (prefers-reduced-motion: reduce) {
-  .turn-row--top-fresh,
-  .user-turn--top-fresh {
-    animation: none !important;
-  }
-}
 
 /* ── 历史消息改写遮罩（重发/编辑/删除/fork/回退）──
  * 目的：点击即时反馈 + 切会话平滑过渡（此前热会话 fork 无遮罩，重发/编辑表现为「点了没反应、过一会儿会话自己换了」）。

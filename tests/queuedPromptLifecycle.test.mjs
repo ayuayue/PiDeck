@@ -194,6 +194,24 @@ test("ACP acknowledges at turn end: a long turn is neither unknown nor a stuck q
 	h.unmount();
 });
 
+test("a queued ACP timeout shows the turn reason but stays blocked against replay", async () => {
+	const response = deferredQueueResult();
+	const adapter = queuedPromptHarness({ dispatch: () => response.promise });
+	adapter.addSession("A", "idle", 1, "acp");
+	adapter.queue.enqueueQueuedPrompt("A", queuedPrompt("one"));
+	adapter.queue.enqueueQueuedPrompt("A", queuedPrompt("two"));
+	const sending = adapter.queue.flushNextQueuedPrompt("A");
+	response.reject(new adapter.PromptDeliveryUnknownError("turn timed out", true));
+	await sending;
+	assert.equal(adapter.notices[0][0], "turn timed out");
+	const head = adapter.queue.queuedPromptsRef.current.A[0];
+	assert.equal(head.status, "unknown");
+	assert.equal(head.turnInterrupted, true);
+	await adapter.queue.flushNextQueuedPrompt("A");
+	assert.equal(adapter.submissions.length, 1);
+	adapter.unmount();
+});
+
 test("retract-to-edit does not focus a newly selected session on the next frame", () => {
 	const h = queuedPromptHarness();
 	const prompt = queuedPrompt("one");

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray, Notification, webContents } from "electron";
+import { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, protocol, safeStorage, session, shell, Tray, webContents } from "electron";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { hostname, release as osRelease } from "node:os";
@@ -50,7 +50,7 @@ import { isShortcutInput, refreshShortcutBindings } from "./appShortcuts";
 // 主进程复用共享的接管型扩展识别规则（与渲染层横幅单一来源；纯函数无依赖）。
 import { detectThirdPartyMcpExtensions } from "../shared/mcpThirdParty";
 import { PiResourceConfigService } from "./config/PiResourceConfigService";
-import { isPackageSource, projectExtensionEnabled, projectExtensionFiltered } from "./config/PiResourceConfigService";
+import { isPackageSource, projectExtensionEnabled, projectExtensionFiltered, projectPackagePartiallyEnabled } from "./config/PiResourceConfigService";
 import { runPackageRootRuleRepair, type PackageRootRuleRepairDeps } from "./config/piPackageRootRuleRepair";
 import { projectResourceEnabled } from "./config/piResourceRules";
 import { PiResourceStateStore } from "./config/PiResourceStateStore";
@@ -71,9 +71,11 @@ import { resolveBuildOrigin } from "./buildIdentity";
 import { APP_DEEP_LINK_SCHEME } from "./utils/deepLinkScheme";
 import { APP_DISPLAY_NAME, initializeAppBrand } from "./utils/appBrand";
 import { migrateDevUserData } from "./projects/devUserDataMigration";
-import { isMainWindowFocused, shouldAlertNow } from "./notifications/alertFocusGate";
-import { buildToastXml, notificationLaunchUrl, resolveNotificationLogoUri } from "./notifications/notificationToast";
-import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, shouldSuppressDesktopAlerts, type AgentToastDeps } from "./notifications/agentToast";
+import { isMainWindowFocused } from "./notifications/alertFocusGate";
+import { resolveNotificationLogoUri } from "./notifications/notificationToast";
+import { notifyAutomationRunFinished } from "./notifications/automationToast";
+import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, type AgentToastDeps } from "./notifications/agentToast";
+import { configureWindowsToastHost, consumeToastHostReveal, stopWindowsToastHost } from "./notifications/windowsToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
@@ -193,6 +195,7 @@ if (!electronChromiumSandboxEnabled) {
 // V8 总 55MB → 210MB 不回落，RSS 基线随每次操作抬升）。
 // 这里的 384MB 是**主进程**档位；渲染进程不能跟着吃这个值（会被 msg 体量打爆 V8，
 // #213），所以每个窗口额外用 additionalArguments 抬到 RENDERER_MAX_OLD_SPACE_MB。
+if (process.platform === "linux" && process.env.PIDECK_SOFTWARE_RENDERING === "1") app.disableHardwareAcceleration();
 app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 
 // Windows 系统通知必须设置 AppUserModelID，否则通知不显示、点击事件不触发。
@@ -200,6 +203,8 @@ app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 if (process.platform === "win32") {
 	const appUserModelId = resolveAppUserModelId({ isDevBuild, devUserDataDirName, devGitBranch });
 	app.setAppUserModelId(appUserModelId);
+	// 开发版的 AUMID 没有正式应用入口，foreground toast 会让 Windows 裸启动 electron.exe；开发版保留 Electron 自带 click 唤回。
+	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null), app.isPackaged);
 	// 任务栏按钮的身份（图标）靠更新「开始菜单里目标为本程序」的快捷方式，登记 AUMID 供其匹配，
 	// 见 appTaskbarIdentity.ts（注册表 DisplayName/IconUri 只作用于通知，别往那条路上走）。
 	registerTaskbarIdentityAumid(appUserModelId);
@@ -366,8 +371,9 @@ import { SessionRuntimeCoordinator, type SessionRuntimeBinding } from "./session
 import { createActivationStartingEvent, createUnboundActivationRuntimeEvent } from "./sessions/runtime/activationRuntimeEvents";
 import { emitReplacementSnapshot } from "./sessions/runtime/replacementRuntimeSnapshot";
 import { migrateMergedSessionPinnedIds } from "./sessions/sessionPinnedIdsMigration";
+import { startIdleMemoryTrim } from "./memory/idleMemoryTrim";
 import { IdleAgentReleaser } from "./sessions/IdleAgentReleaser";
-import { VisibleSessionRegistry, shouldDeliverLiveStreamToMainWindow } from "./sessions/visibleSessionRegistry";
+import { VisibleSessionRegistry, VisibleSessionUnion, shouldDeliverLiveStreamToMainWindow } from "./sessions/visibleSessionRegistry";
 import { StaleDraftReaper } from "./sessions/StaleDraftReaper";
 import { SessionCommandIpcError } from "./sessions/SessionCommandIpcError";
 import { appendSessionForkSuffix } from "./sessions/sessionForkTitle";
@@ -446,6 +452,7 @@ import { startWeChatBridge } from "./startup/weChatBridge";
 import { startRemoteAccess } from "./startup/remoteAccess";
 import { startSoundsAndAnnouncements } from "./startup/soundsAndAnnouncements";
 import { startWebService } from "./startup/webService";
+import { installMobilePairingWindowReveal } from "./web/mobilePairingApproval";
 import { registerMediaSessionStack } from "./startup/ipcStacks/mediaSessionStack";
 import { registerMediaStack } from "./startup/ipcStacks/mediaStack";
 import { registerPlatformStack } from "./startup/ipcStacks/platformStack";
@@ -635,6 +642,8 @@ const trayDeps: TrayDeps = {
 let mainWindowVisualIntent: MainWindowVisualIntent = "normal";
 /** 主窗口实际挂载的会话（当前 + 分屏）：live 流只发这些会话，见 visibleSessionRegistry.ts。 */
 const visibleSessions = new VisibleSessionRegistry();
+/** 所有窗口（主窗口 + 极简浮窗）可见会话的并集：自动回收靠它避免杀掉浮窗里正在看的空闲会话。 */
+const windowVisibleSessions = new VisibleSessionUnion();
 /**
  * 草稿 DSH 会话的技能目录入口（懒装配）：sessionCatalog/dshAgentManager 都是
  * whenReady 之后才赋值，构造必须延迟到首次 IPC 调用，避免启动顺序耦合。
@@ -1127,7 +1136,7 @@ async function wslSessionScannerFor(identity: { distro: string; user: string }):
 }
 
 async function sessionScannerForProject(project: Project | undefined): Promise<SessionScanner> {
-	if (project === undefined || !isLocalProject(project) || project.environment !== "wsl") return sessionScanner;
+	if (project === undefined || !isLocalProject(project)) return sessionScanner;
 	const identity = resolveProjectWslIdentity(project, settingsStore.get());
 	if (identity === undefined) return sessionScanner;
 	return wslSessionScannerFor(identity);
@@ -2263,6 +2272,11 @@ function trackMainWindowVisualIntent(window: BrowserWindow): void {
  */
 function revealMainWindow(window: BrowserWindow): void {
 	if (window.isDestroyed()) return;
+	// 宿主已在点击当帧做了还原动画。再置顶抢前台会把动画掐掉。
+	if (process.platform === "win32" && consumeToastHostReveal()) {
+		if (typeof window.setSkipTaskbar === "function") window.setSkipTaskbar(false);
+		return;
+	}
 	const plan = planMainWindowReveal(mainWindowVisualIntent, { minimized: window.isMinimized(), maximized: window.isMaximized(), fullscreen: window.isFullScreen() }, { e2e: isE2E });
 	if (plan.restore) window.restore();
 	if (typeof window.setSkipTaskbar === "function") {
@@ -2283,6 +2297,8 @@ function revealMainWindow(window: BrowserWindow): void {
 		}
 	}
 }
+
+installMobilePairingWindowReveal((window) => revealMainWindow(window as BrowserWindow));
 
 /** 从托盘/任务栏/二次启动唤起主窗口：处理最小化、隐藏到托盘两种状态，并回到原呈现态。 */
 function focusMainWindow() {
@@ -3111,6 +3127,7 @@ function registerIpc() {
 		runPinnedRemoteCommand,
 	});
 	const scheduleAcpCatalogRefresh = registerSessionsStack({
+		bindMobileArchives: (actions) => webServiceManager.bindMobileArchives(actions),
 		// 会话 ↔ 智能体绑定：绑定的会话每次发送注入角色设定（pi 隐藏 agentMessage，
 		// dsh/acp 退化为可见前缀，由 sessionIpc 的 composeAgentInstruction 统一组合）。
 		acpAgentManager,
@@ -3176,6 +3193,7 @@ function registerIpc() {
 		validationCatalogModels,
 		videoSessionStore,
 		visibleSessions,
+		windowVisibleSessions,
 		workbuddySessionImporter,
 		wslSessionScannerFor,
 		zcodeSessionImporter,
@@ -3288,6 +3306,7 @@ function registerIpc() {
 		piResourcePool,
 		projectResourceManager,
 		projectStore,
+		refreshExtensionProjection,
 		refreshTrayContextMenu: () => refreshTrayContextMenu(trayDeps),
 		remoteAccessManager,
 		rpcLogger,
@@ -3364,10 +3383,12 @@ function sendTelemetryHeartbeat() {
 			packaged: app.isPackaged,
 		},
 		// 匿名快照：功能开关状态与规模计数，不碰路径/项目名/内容/凭据（口径见设置页遥测文案）
-		snapshot: () =>
-			collectTelemetrySnapshot({
+		snapshot: () => {
+			const catalogEntries = sessionCatalog.listEntries();
+			return collectTelemetrySnapshot({
 				settings: settingsStore.get(),
-				sessionsTotal: sessionCatalog.listEntries().length,
+				sessionsTotal: catalogEntries.length,
+				dshSessionsTotal: catalogEntries.filter((entry) => entry.backend === "dsh").length,
 				projectsTotal: projectStore.list().length,
 				agentsActive: agentManager.list().length,
 				feishuBotsTotal: listBots().length,
@@ -3376,7 +3397,8 @@ function sendTelemetryHeartbeat() {
 				portable: Boolean(process.env.PORTABLE_EXECUTABLE_DIR),
 				uptimeMs: process.uptime() * 1000,
 				osRelease: osRelease(),
-			}),
+			});
+		},
 		capture: async (request) => {
 			const response = await net.fetch(request.url, {
 				method: "POST",
@@ -3625,7 +3647,8 @@ app
 			// filtered 也按 packages 条目重算：pi list 只按「条目是不是对象」打标，
 			// 整包停用（四类空数组）与历史空对象会被误标成过滤式安装。
 			const filtered = projectExtensionFiltered({ source: extension.source, packages: extensionManagerNativePackages });
-			return filtered === undefined ? { enabled } : { enabled, filtered };
+			const partiallyEnabled = projectPackagePartiallyEnabled({ source: extension.source, packages: extensionManagerNativePackages });
+			return filtered === undefined ? { enabled, partiallyEnabled } : { enabled, filtered, partiallyEnabled };
 		});
 		// 项目侧资源开关写项目 `.pi/settings.json` 的原生过滤规则（A4）。
 		// 项目自有资源用精确 `-path`；继承全局资源写「绝对路径 plain + +/-」，与 pi config 一致。
@@ -4020,6 +4043,7 @@ app
 			},
 		});
 		// C12：退出清理登记（before-quit 统一 runAll）
+		quitCleanup.register("windows-toast-host", () => stopWindowsToastHost());
 		quitCleanup.register("theme-schedule", () => clearThemeScheduleTimer());
 		quitCleanup.register("update-check", () => updateService?.stop());
 		quitCleanup.register("web-service", () => webServiceManager?.stop());
@@ -4256,49 +4280,29 @@ app
 		compositeAgentGateway = sessionRuntimeHandle.compositeAgentGateway;
 		sessionRuntimeCoordinator = sessionRuntimeHandle.sessionRuntimeCoordinator;
 
-		// 定时任务调度器与执行编排器装配
 		automationRunCoordinator = new AutomationRunCoordinator({
 			store: automationStore,
+			getLocale: currentMainProcessLocale,
 			catalog: sessionCatalog,
 			sessionRuntimeCoordinator,
 			projectStore,
 			gitService,
 			logger: appLogger,
 			notifyRunFinished: (run, task) => {
-				// 测试态静默：与会话完成通知同一道门禁（见 notifications/agentToast.ts）。
-				if (shouldSuppressDesktopAlerts()) return;
 				const settings = settingsStore.get();
-				if (!settings.enableNotifications || !Notification.isSupported()) return;
-				// 仅失焦提醒：窗口在前台时不弹系统通知（设置默认关闭时不生效）
-				if (!shouldAlertNow(settings.alertOnlyWhenUnfocused, isMainWindowFocused(mainWindow))) return;
-				const isSuccess = run.status === "succeeded";
-				// 系统通知固定使用品牌常量，不受运行时通道/打包元数据影响
-				const appName = APP_DISPLAY_NAME;
-				const body = isSuccess
-					? mainCopy("mainNotification.automationDone", { name: task.name })
-					: mainCopy("mainNotification.automationFailed", {
-							name: task.name,
-							error: run.error || run.status,
-						});
-				const notification = new Notification({
-					title: appName,
-					body,
-					silent: false,
-					// 与 AgentManager 同一套 toast XML：品牌字标 + 点击经深链跳回会话（下面 click 处理保留作兜底）
-					toastXml: buildToastXml({
-						title: appName,
-						body,
-						launch: notificationLaunchUrl(run.sessionId),
-						logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
-					}),
+				notifyAutomationRunFinished({
+					run,
+					taskName: task.name,
+					enabled: settings.enableNotifications,
+					alertOnlyWhenUnfocused: settings.alertOnlyWhenUnfocused,
+					windowFocused: isMainWindowFocused(mainWindow),
+					logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
+					bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: task.name }) : mainCopy("mainNotification.automationFailed", { name: task.name, error: run.error || run.status })),
+					onClick: () => {
+						focusMainWindow();
+						if (run.sessionId) queueFocusTarget({ sessionId: run.sessionId });
+					},
 				});
-				notification.on("click", () => {
-					focusMainWindow();
-					if (run.sessionId) {
-						queueFocusTarget({ sessionId: run.sessionId });
-					}
-				});
-				notification.show();
 			},
 			// catalog 变更广播：automation createDraft / dispatch 接受后让侧栏静默重拉，
 			// 避免新会话行延迟出现、DSH agent 行先落成孤儿条目（复用 DSH 刷新同一条 IPC 通道）。
@@ -4318,7 +4322,8 @@ app
 		});
 		setupLinkedSessions();
 		// 闲置 agent 自动释放（内存优化）：轮询 agents.list() 自记 idle 时长，释放走
-		// coordinator.stopAgentById（解绑 + agents.stop + agents:state 推送，会话状态自动同步）。
+		// coordinator.stopAgentIfIdle（尊重在途 dispatch lease，解绑 + agents.stop +
+		// agents:state 推送，会话状态自动同步）。
 		// 设置项（开关/保留数/闲置时长）每次扫描时读取，改设置后下一轮自动生效。
 		idleAgentReleaser = new IdleAgentReleaser(
 			sessionRuntimeCoordinator,
@@ -4332,8 +4337,20 @@ app
 				terminalManager.closeAgent(agentId);
 				if (target) emitSessionRuntimeDetach(target);
 			},
+			{
+				isAgentVisible: (id) => {
+					const sessionId = sessionRuntimeCoordinator.getSessionId(id);
+					// 任一窗口（主窗 / 极简浮窗）正在展示该会话都算可见：浮窗是独立渲染进程，
+					// 只问主窗口登记会把浮窗里正在看的空闲会话误回收。
+					return !!sessionId && (windowVisibleSessions.isVisible(sessionId) || sessionRuntimeCoordinator.getFocusedSession() === sessionId || sessionRuntimeCoordinator.hasPendingUiRequest(sessionId, id));
+				},
+			},
 		);
 		idleAgentReleaser.start();
+		if (["win32", "linux", "darwin"].includes(process.platform)) {
+			const stopTrim = startIdleMemoryTrim({ listAgentStatuses: () => compositeAgentGateway?.list().map((tab) => tab.status) });
+			quitCleanup.register("background-memory-trim", stopTrim);
+		}
 		quitCleanup.register("idle-agent-releaser", () => idleAgentReleaser?.stop());
 		// 零内容草稿自动清理：小窗/主窗「新建后不用」的空草稿在运行期间定期剔除
 		// （语义对齐 SessionCatalog.load 的启动清理，但豁免用户投入信号：命名/选模型/预选配置）。
@@ -4829,7 +4846,7 @@ async function migrateLegacyBuiltInExtensions(): Promise<void> {
 }
 
 /**
- * 对当前环境和 WSL 环境（如果启用）都补齐 settings.json 默认项。
+ * 补齐本机 pi 配置目录里的 settings.json 默认项。
  * 具体边界（不覆盖不可解析文件、只补缺失键、锁内原子写）在 config/piSettingsDefaults.ts。
  */
 async function ensureAllPiSettingsDefaults(): Promise<void> {
@@ -4837,7 +4854,7 @@ async function ensureAllPiSettingsDefaults(): Promise<void> {
 	if (piLocator) {
 		piVersion = (await piLocator.check().catch(() => null))?.version ?? "";
 	}
-	await ensurePiSettingsDefaults(join(app.getPath("home"), ".pi", "agent"), piVersion).catch(() => undefined);
+	await ensurePiSettingsDefaults(configManager.getLocalConfigDir(), piVersion).catch(() => undefined);
 }
 
 // 子进程（含 GPU/utility）异常退出：Mac 上偶发“整窗闪一下”，需要留下 reason/exitCode。
@@ -4851,16 +4868,19 @@ app.on("child-process-gone", (_event, details) => {
 });
 
 let quitCleanupStarted = false;
+let quitCleanupFinished = false;
 app.on("before-quit", (event) => {
 	isQuitting = true;
 	// 退出清理统一走登记表（C12）：各常驻资源在创建处 register，这里只负责顺序执行。
 	// 新增资源不再改 before-quit；单项失败由 registry 记日志不阻塞其余清理。
 	// Electron 不等异步 promise：preventDefault 挡住本次退出，等 runAll 收尾后再
-	// app.quit()（重入时放行），否则 whisper/DSH dispose 等异步清理会被进程终止截断。
+	// app.quit()。清理完成前的重入（关窗触发 window-all-closed 再 quit）也必须继续挡住：
+	// Windows 父进程退出不会带走子进程，提前放行会把 sidecar / agent-memory 留下来锁住打包目录。
 	// 总预算 5s：任一清理任务挂死不能让应用永远退不出去。
+	if (quitCleanupFinished) return;
+	event.preventDefault();
 	if (quitCleanupStarted) return;
 	quitCleanupStarted = true;
-	event.preventDefault();
 	const cleanupBudget = new Promise<void>((resolve) => {
 		setTimeout(resolve, 5000).unref();
 	});
@@ -4869,13 +4889,15 @@ app.on("before-quit", (event) => {
 			void appLogger.error("quit", "Quit cleanup crashed", { error: error instanceof Error ? error.message : String(error) });
 		})
 		.finally(() => {
+			quitCleanupFinished = true;
 			app.quit();
 		});
 });
 
 app.on("window-all-closed", () => {
-	// macOS 关闭所有窗口不退出；其他平台如果启用 closeToTray 也不退出
+	// macOS 关闭所有窗口不退出；其他平台如果启用 closeToTray 也不退出。
+	// 清理进行中不再 quit：before-quit 的 finally 会在子进程收完后退出。
 	if (process.platform === "darwin") return;
-	if (!isQuitting) return;
+	if (!isQuitting || (quitCleanupStarted && !quitCleanupFinished)) return;
 	app.quit();
 });

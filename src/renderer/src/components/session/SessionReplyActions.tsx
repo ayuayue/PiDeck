@@ -20,7 +20,7 @@ export function SessionReplyActions(props: { sessionId: string; messages: readon
 	if (props.hidden || !props.target || props.target.dataset.sessionId !== props.sessionId || texts.length === 0) return null;
 
 	return createPortal(
-		<div data-testid="session-reply-action-strip" role="group" aria-label={t("replySuggest.aria")} className="flex min-w-0 flex-wrap items-center gap-1.5 pt-2">
+		<div data-testid="session-reply-action-strip" role="group" aria-label={t("replySuggest.aria")} className="flex min-w-0 flex-wrap items-center gap-1 pt-2">
 			{texts.map((text) => (
 				<Button key={text} type="button" variant="outline" size="xs" className="rounded-full" disabled={props.sendDisabled} title={text} onClick={() => props.onSend(text)}>
 					<MessagesSquare data-icon="inline-start" aria-hidden="true" />

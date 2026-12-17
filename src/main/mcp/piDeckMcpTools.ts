@@ -2,19 +2,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { registerPiDeckMcpTool } from "./piDeckMcpToolKit";
-import {
-	AGENT_PROFILE_BACKENDS,
-	AGENT_PROFILE_CATEGORIES,
-	AGENT_PROFILE_DESCRIPTION_MAX_CHARS,
-	AGENT_PROFILE_ICON_MAX_CHARS,
-	AGENT_PROFILE_NAME_MAX_CHARS,
-	AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS,
-	type AgentProfile,
-	type AgentProfileBackend,
-	type AgentProfileCategory,
-	type BindAgentSessionInput,
-	type CreateAgentProfileInput,
-} from "../../shared/types/agentProfile";
+import type { AgentProfile, BindAgentSessionInput, CreateAgentProfileInput } from "../../shared/types/agentProfile";
 import type { AutomationRun, AutomationSchedule, AutomationTask, AutomationTaskSummary, CreateAutomationTaskInput, UpdateAutomationTaskInput } from "../../shared/types/automation";
 import type { FavoriteEntry } from "../../shared/types/favorites";
 import { FAVORITE_TEXT_INPUT_MAX_CHARS } from "../../shared/types/favorites";
@@ -23,6 +11,25 @@ import type { PiDeckMcpExtensionsView, PiDeckMcpProject, PiDeckMcpRuntimeView, P
 import type { AgentProfilePatch } from "../agents/AgentProfileStore";
 import { parseAutomationCron } from "../automation/automationCron";
 import type { HostPluginSessions } from "../plugins/HostPluginSessions";
+import {
+	agentBackend,
+	agentCategory,
+	agentDescription,
+	agentIcon,
+	agentModelRef,
+	agentName,
+	agentSystemPrompt,
+	agentThinkingLevel,
+	automationBackend,
+	automationBudget,
+	automationMode,
+	automationName,
+	automationPermissionPreset,
+	automationPrompt,
+	automationSchedule,
+	automationThinkingLevel,
+	id,
+} from "./piDeckMcpSchemas";
 import { buildPiDeckMcpAgentSummary, buildPiDeckMcpAutomationRun, buildPiDeckMcpAutomationTaskDetail, buildPiDeckMcpAutomationTaskSummary } from "./piDeckMcpViews";
 
 export type PiDeckMcpToolDeps = {
@@ -90,51 +97,7 @@ export type PiDeckMcpToolDeps = {
 	/** 收藏写开关当前是否打开；决定写工具是否注册，并在每次写入前复查。 */
 	favoriteWriteEnabled: () => boolean;
 };
-const id = z
-	.string()
-	.min(1)
-	.max(200)
-	.regex(/^[^\u0000-\u001f]+$/);
 const context = (projectId: string) => ({ projectId, locale: "en-US" as const, theme: "light" as const });
-
-// ── 智能体写工具的参数（上限与编辑器/存储共用同一组常量，避免三处漂移）──
-// 枚举走 shared 常量：新增分类/后端时这里自动跟随，不会出现「UI 能选、MCP 拒绝」。
-const agentName = z.string().trim().min(1).max(AGENT_PROFILE_NAME_MAX_CHARS);
-const agentDescription = z.string().max(AGENT_PROFILE_DESCRIPTION_MAX_CHARS);
-const agentIcon = z.string().max(AGENT_PROFILE_ICON_MAX_CHARS).describe("Single emoji, or a built-in component icon encoded as `lucide:<id>` (e.g. `lucide:bot`); empty string falls back to the default bot icon.");
-/** 角色设定只写不读：接受写入，但任何工具输出都不含它。空串按存储规则拒绝。 */
-const agentSystemPrompt = z.string().trim().min(1).max(AGENT_PROFILE_SYSTEM_PROMPT_MAX_CHARS);
-const agentCategory = z.custom<AgentProfileCategory>((value) => typeof value === "string" && (AGENT_PROFILE_CATEGORIES as readonly string[]).includes(value));
-const agentBackend = z.custom<AgentProfileBackend>((value) => typeof value === "string" && (AGENT_PROFILE_BACKENDS as readonly string[]).includes(value));
-const agentModelRef = z
-	.object({
-		provider: z.string().trim().min(1).max(200),
-		modelId: z.string().trim().min(1).max(200),
-	})
-	.strict();
-
-// ── 定时任务工具的参数（上限与 AutomationStore 归一化同口径）──
-const automationName = z.string().trim().min(1).max(120);
-const automationPrompt = z.string().trim().min(1).max(100_000);
-const automationSchedule = z.discriminatedUnion("type", [z.object({ type: z.literal("cron"), expression: z.string().trim().min(1).max(200) }).strict(), z.object({ type: z.literal("manual") }).strict()]);
-const automationBackend = z.enum(["pi", "dsh"]);
-const automationMode = z.enum(["normal", "plan", "goal"]);
-const automationThinkingLevel = z.string().trim().min(1).max(100);
-const automationPermissionPreset = z.string().trim().min(1).max(100);
-const automationBudget = z
-	.object({
-		timeoutMs: z
-			.number()
-			.int()
-			.min(10_000)
-			.max(7 * 24 * 60 * 60_000)
-			.nullable()
-			.optional(),
-		maxTokens: z.number().int().min(1).max(100_000_000).nullable().optional(),
-		maxCostUsd: z.number().min(0.000001).max(1_000_000).nullable().optional(),
-		maxSteps: z.number().int().min(1).max(100_000).nullable().optional(),
-	})
-	.strict();
 
 /** Each HTTP request owns a fresh stateless protocol server; the session reader is shared and bounded. */
 export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
@@ -276,6 +239,7 @@ export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
 				category: agentCategory.optional(),
 				model: agentModelRef.nullable().optional(),
 				backend: agentBackend.nullable().optional(),
+				thinkingLevel: agentThinkingLevel.nullable().optional(),
 				systemPrompt: agentSystemPrompt,
 			},
 			async (input) => {
@@ -288,6 +252,7 @@ export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
 					...(input.category === undefined ? {} : { category: input.category }),
 					...(input.model === undefined || input.model === null ? {} : { model: input.model }),
 					...(input.backend === undefined || input.backend === null ? {} : { backend: input.backend }),
+					...(input.thinkingLevel === undefined || input.thinkingLevel === null ? {} : { thinkingLevel: input.thinkingLevel }),
 				});
 				return buildPiDeckMcpAgentSummary(agent);
 			},
@@ -295,7 +260,7 @@ export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
 		);
 		tool(
 			"agents_update",
-			"Update an agent preset's metadata and optionally its role prompt (write-only, never returned). Pass model:null or backend:null to clear them; omitted keys keep their current value.",
+			"Update an agent preset's metadata and optionally its role prompt (write-only, never returned). Pass model:null, backend:null, or thinkingLevel:null to clear them; omitted keys keep their current value.",
 			{
 				agentId: id,
 				name: agentName.optional(),
@@ -304,6 +269,7 @@ export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
 				category: agentCategory.optional(),
 				model: agentModelRef.nullable().optional(),
 				backend: agentBackend.nullable().optional(),
+				thinkingLevel: agentThinkingLevel.nullable().optional(),
 				systemPrompt: agentSystemPrompt.optional(),
 			},
 			async (input) => {
@@ -314,9 +280,10 @@ export function createPiDeckMcpServer(deps: PiDeckMcpToolDeps): McpServer {
 				if (input.description !== undefined) patch.description = input.description;
 				if (input.icon !== undefined) patch.icon = input.icon;
 				if (input.category !== undefined) patch.category = input.category;
-				// model/backend 用 hasOwn 语义：显式 null 清除、缺键保留（与存储层一致）。
+				// model/backend/thinkingLevel 用 hasOwn 语义：显式 null 清除、缺键保留（与存储层一致）。
 				if (input.model !== undefined) patch.model = input.model;
 				if (input.backend !== undefined) patch.backend = input.backend;
+				if (input.thinkingLevel !== undefined) patch.thinkingLevel = input.thinkingLevel;
 				if (input.systemPrompt !== undefined) patch.systemPrompt = input.systemPrompt;
 				if (Object.keys(patch).length === 0) throw new Error("agent-patch-empty");
 				return buildPiDeckMcpAgentSummary(await deps.agents.update(input.agentId, patch));

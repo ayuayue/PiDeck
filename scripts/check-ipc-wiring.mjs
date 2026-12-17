@@ -73,6 +73,7 @@ function readAll(dir) {
 const CHANNEL_MODULES = [
 	{ file: "src/shared/ipcGitPanelChannels.ts", exportName: "gitPanelChannels" },
 	{ file: "src/shared/ipcWindowChannels.ts", exportName: "windowChannels" },
+	{ file: "src/shared/ipcPiResourceChannels.ts", exportName: "piResourceChannels" },
 ];
 
 const source = readFileSync(IPC_FILE, "utf8");

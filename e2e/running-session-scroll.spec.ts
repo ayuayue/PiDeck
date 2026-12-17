@@ -51,7 +51,13 @@ async function openSeeded(window: Page, title: string) {
 async function startTools(window: Page, prompt: string, count: number) {
 	await window.locator(".composer .rich-input").fill(prompt);
 	await window.getByRole("button", { name: "发送", exact: true }).click();
-	await expect.poll(async () => window.locator(".message-timeline .tool-card").count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(count);
+	// 虚拟列表只挂可见行；按工具序号而非 DOM 总数等待流式进度。
+	await expect(
+		window
+			.locator(".message-timeline .tool-card")
+			.filter({ hasText: "echo step-" + (count - 1) })
+			.first(),
+	).toBeAttached({ timeout: 20000 });
 }
 
 async function scrollMetrics(window: Page) {

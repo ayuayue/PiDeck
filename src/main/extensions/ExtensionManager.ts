@@ -3,6 +3,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { homedir } from "node:os";
+import { resolvePiAgentDirForHome } from "../config/localPiAgentDir";
 import { trashPath } from "../fs/trash";
 import { getAppLogger } from "../logging/sharedLogger";
 import type { AppSettings, DisabledExtensionEntry, PiCliUpdateResult, PiExtensionListResult, PiExtensionSummary, PiUpdateCheckResult } from "../../shared/types";
@@ -76,6 +77,7 @@ export class ExtensionManager {
 				this.piVersionPromise = null;
 			},
 			homeDir: () => this.homeDir,
+			agentDir: () => this.agentDir,
 		});
 		this.catalog = new PiExtensionCatalog({
 			runPi: (args, timeout, options) => this.runPi(args, timeout, options),
@@ -83,7 +85,7 @@ export class ExtensionManager {
 			getSettings,
 			getPiDeckSettings,
 			translate,
-			homeDir: () => this.homeDir,
+			agentDir: () => this.agentDir,
 			builtInRoots,
 			readNativeState: (extension) => this.nativeEnabledReader?.(extension),
 			toHostPath: (path) => (this.wslEnvironment ? toWindowsHostPath(path, this.wslEnvironment) : path),
@@ -101,6 +103,10 @@ export class ExtensionManager {
 
 	private get homeDir(): string {
 		return this.wslEnvironment?.windowsHome ?? homedir();
+	}
+
+	private get agentDir(): string {
+		return resolvePiAgentDirForHome(this.wslEnvironment?.windowsHome);
 	}
 
 	/** 当前生效的用户 home（供插件开发等需要与扩展目录同源的调用方读取）。 */
@@ -144,7 +150,7 @@ export class ExtensionManager {
 	 * 只允许删除 extensions 目录下的单层 basename，防止路径穿越。
 	 */
 	private async removeLocalExtension(source: string): Promise<void> {
-		const extensionsDir = join(this.homeDir, ".pi", "agent", "extensions");
+		const extensionsDir = join(this.agentDir, "extensions");
 		const trimmed = source.trim();
 		const name = basename(trimmed);
 		// source 必须等于 basename（如 orca-agent-status.ts），拒绝 ../ 或绝对路径穿越。
@@ -163,7 +169,7 @@ export class ExtensionManager {
 	 */
 	private async clearDisabledEntry(source: string, scope: PiExtensionSummary["scope"] = "user"): Promise<void> {
 		try {
-			const settingsPath = join(this.homeDir, ".pi", "agent", "settings.json");
+			const settingsPath = join(this.agentDir, "settings.json");
 			const raw = await readFile(settingsPath, "utf8");
 			const settings = JSON.parse(raw) as { disabledExtensions?: string[] };
 			const disabled = settings.disabledExtensions ?? [];
@@ -191,7 +197,7 @@ export class ExtensionManager {
 	 * force: 文件本就不存在时静默成功（幂等，适合启动残留清理）。
 	 */
 	async removeBuiltInFile(source: string): Promise<void> {
-		const extensionsDir = join(this.homeDir, ".pi", "agent", "extensions");
+		const extensionsDir = join(this.agentDir, "extensions");
 		const trimmed = source.trim();
 		const name = basename(trimmed);
 		if (!name || name !== trimmed || !isBuiltInExtensionName(name)) {
@@ -530,7 +536,7 @@ export class ExtensionManager {
 		if (options.offline !== false) env.PI_OFFLINE = "1";
 		else delete env.PI_OFFLINE;
 		return new Promise<string>((resolve, reject) => {
-			execFile(
+			const child = execFile(
 				invocation.command,
 				invocation.args,
 				{
@@ -559,6 +565,11 @@ export class ExtensionManager {
 					resolve(args[0] === "update" && stderr.trim() ? `${stdout}\n${stderr}` : stdout);
 				},
 			);
+			// list/remove/install/update 都是一次性非交互命令：启动后立刻关闭 stdin 管道。
+			// execFile 默认替子进程开着不会关闭的输入管道；部分子命令/pi 版本在 stdin 不是
+			// TTY 时会读它直到 EOF，命令干完活仍挂着，只能耗到 timeout。这是防御性处理，
+			// 并非所有版本都必需 EOF；需要交互输入的流程没有走这里。
+			child?.stdin?.end();
 		});
 	}
 }

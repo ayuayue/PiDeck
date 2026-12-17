@@ -311,6 +311,24 @@ test("the real send state machine handles pure images, double clicks, and unknow
 	assert.equal(unknownCalls, 1, "unknown delivery must never auto-retry");
 });
 
+test("interrupted ACP turns keep the non-retryable snapshot and show the turn reason rather than a transport warning", async () => {
+	for (const i18nKey of ["acp.stallForceStopped", "acp.turnTimeout", "acp.abortForceStopped", "acp.turnInterrupted", "acp.turnFailed", "diagnostic.promptDeliveryUnknown"]) {
+		const harness = createSendHarness({ drafts: { "session-a": "task" } });
+		const send = harness.send({
+			sessionId: "session-a",
+			getTemplates: () => [],
+			sendPrompt: async () => ({ accepted: false, delivery: "unknown", error: "reason", i18nKey }),
+		});
+		await send();
+		const state = harness.state.get("sendStates")["session-a"];
+		assert.equal(state.status, "unknown");
+		assert.equal(state.unknownSnapshot.message, "task");
+		assert.equal(state.error, "reason");
+		assert.equal(Boolean(state.turnInterrupted), i18nKey !== "diagnostic.promptDeliveryUnknown");
+		assert.equal(harness.state.get(harness.atoms.sessionDraftByIdAtom)["session-a"], undefined);
+	}
+});
+
 test("a pre-send Chat surface promotes once and only sends through its real Session", async () => {
 	const bootstrapId = "renderer:chat-bootstrap";
 	const realSessionId = "catalog-session";
@@ -573,7 +591,8 @@ test("image handling keeps GIFs lossless and rejects unsupported/oversized files
 	const source = readFileSync("src/renderer/src/utils/composerImages.ts", "utf8");
 	const helpers = loadImageHelpers();
 	assert.equal(JSON.stringify(helpers.dataUrlToImageContent("data:image/png;base64,abc", "image/jpeg")), JSON.stringify({ type: "image", data: "abc", mimeType: "image/png" }));
-	assert.match(source, /file\.type === "image\/gif"\) return fileToImageContent\(file\)/);
+	assert.match(source, /if \(file\.type === "image\/gif"\) return requireImageData\(await fileToImageContent\(file\)\)/);
+	assert.match(source, /file\.size <= 0/);
 	assert.match(source, /COMPOSER_IMAGE_MAX_BYTES/);
 });
 

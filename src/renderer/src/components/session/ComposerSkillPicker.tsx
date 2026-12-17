@@ -191,11 +191,11 @@ export function ComposerSkillPicker(props: {
 						</div>
 					) : detail.error ? (
 						/* 正文读取失败：通用文案走 i18n，原始错误只作内部详情辅助排查。 */
-						<div className="flex flex-col items-center gap-1.5 px-4 py-6 text-caption">
+						<div className="flex flex-col items-center gap-1 px-4 py-6 text-caption">
 							<span className="font-medium text-foreground">{t("app.skillContentLoadFailed")}</span>
 							<span className="text-muted-foreground">{t("app.skillPickerLoadFailedNote")}</span>
 							{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-							<pre className="max-h-28 w-full overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-muted/40 p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{detail.error}</pre>
+							<pre className="max-h-28 w-full overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-micro leading-relaxed text-muted-foreground">{detail.error}</pre>
 						</div>
 					) : (
 						<pre className="picker-preview-content">{detail.content}</pre>
@@ -217,12 +217,12 @@ export function ComposerSkillPicker(props: {
 	const renderSkillItem = (skill: (typeof items)[number]) => (
 		/* 双行条目与 prompt/模型选择器对齐：首行图标 + 真实斜杠命令 + 徽标，
 			次行描述截断 + 右侧详情/插入按钮。旧 picker-palette-* 单行排版弃用。 */
-		<CommandItem key={skill.name} value={`/${skill.name}`} keywords={[skill.name, skill.description, skill.whenToUse ?? "", toSkillInvocationToken(props.backend, skill.name)]} onSelect={() => props.onPick(skill.name)} className="group min-h-10 items-center gap-2.5 rounded-md px-3 py-2">
+		<CommandItem key={skill.name} value={`/${skill.name}`} keywords={[skill.name, skill.description, skill.whenToUse ?? "", toSkillInvocationToken(props.backend, skill.name)]} onSelect={() => props.onPick(skill.name)} className="group min-h-10 items-center gap-2 rounded-md px-3 py-2">
 			<span className="grid size-7 shrink-0 place-items-center rounded-md bg-muted/70 text-muted-foreground">
 				<Sparkles size={14} strokeWidth={1.8} aria-hidden="true" />
 			</span>
 			<span className="min-w-0 flex-1">
-				<span className="flex items-center gap-1.5">
+				<span className="flex items-center gap-1">
 					{/* 展示与真实调用命令一致的斜杠形态：pi 是 /skill:名称，DSH 是 /名称。
 						让用户看到的就是插入后会在草稿里出现的内容，避免选了却调不动的困惑。 */}
 					<span className="truncate font-mono text-control font-semibold text-foreground" title={`/${toSkillInvocationToken(props.backend, skill.name)}`}>
@@ -230,14 +230,14 @@ export function ComposerSkillPicker(props: {
 					</span>
 					{/* 来源徽标：全局 / 项目（title 显示完整目录），让用户知道技能从哪里来 */}
 					{skill.source && (
-						<span className="shrink-0 inline-flex items-center rounded bg-[var(--color-identity-tool-soft)] px-1.5 py-0.5 text-micro font-medium text-[var(--color-identity-tool)] " title={skill.sourceLabel}>
+						<span className="shrink-0 inline-flex items-center rounded bg-[var(--color-identity-tool-soft)] px-1 py-1 text-micro font-medium text-[var(--color-identity-tool)] " title={skill.sourceLabel}>
 							{skill.source === "global" ? t("app.skillBadgeGlobal") : t("app.skillBadgeProject")}
 						</span>
 					)}
-					{skill.userOnly && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1.5 py-0.5 text-micro font-medium text-warning">{t("dshTools.skillUserOnly")}</span>}
+					{skill.userOnly && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1 py-1 text-micro font-medium text-warning">{t("dshTools.skillUserOnly")}</span>}
 				</span>
 				{skill.description && (
-					<span className="mt-0.5 block truncate text-caption text-muted-foreground" title={skill.description}>
+					<span className="mt-1 block truncate text-caption text-muted-foreground" title={skill.description}>
 						{skill.description}
 					</span>
 				)}
@@ -284,11 +284,11 @@ export function ComposerSkillPicker(props: {
 			) : error ? (
 				/* 加载失败给出原因详情（skill.list 会抛真实错误）：通用文案走 i18n，
 						   原始错误信息只作内部详情展示，辅助排查（如 pi 技能目录损坏/DSH wire 失败）。 */
-				<div className="flex flex-col items-center gap-1.5 px-4 py-6 text-caption">
+				<div className="flex flex-col items-center gap-1 px-4 py-6 text-caption">
 					<span className="font-medium text-foreground">{t("app.skillPickerLoadFailed")}</span>
 					<span className="text-muted-foreground">{t("app.skillPickerLoadFailedNote")}</span>
 					{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-					{error && <pre className="max-h-28 w-full overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-muted/40 p-2.5 font-mono text-micro leading-relaxed text-muted-foreground">{error}</pre>}
+					{error && <pre className="max-h-28 w-full overflow-auto whitespace-pre-wrap break-all rounded-md border border-border/60 bg-muted/40 p-2 font-mono text-micro leading-relaxed text-muted-foreground">{error}</pre>}
 				</div>
 			) : blockedByAgent ? (
 				<div className="px-6 py-10 text-center text-caption text-muted-foreground">{t("app.skillPickerNoAgent")}</div>

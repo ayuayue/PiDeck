@@ -27,8 +27,6 @@ type WebTabProps = {
 };
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1"]);
-/** README「移动端客户端」锚点：GitHub 去掉标题 emoji 后生成的锚点以连字符开头。 */
-const WEB_MOBILE_CLIENTS_DOC_URL = "https://github.com/ayuayue/PiDeck/blob/main/README.md#-移动端客户端";
 
 function isPublicBindHost(host: string): boolean {
 	const trimmed = host.trim();
@@ -224,7 +222,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 				<div className="flex items-center gap-2">
 					<Switch checked={draft.webServiceEnabled} disabled={webServiceChanging} onCheckedChange={(checked) => updateDraft({ webServiceEnabled: checked })} />
 					<Button variant="outline" size="sm" disabled={!webStatus?.running || webServiceChanging} onClick={onRestartWebService}>
-						<RotateCw className="mr-1.5 size-3.5" aria-hidden="true" />
+						<RotateCw className="mr-1 size-3.5" aria-hidden="true" />
 						{webServiceChanging ? t("settings.webRestarting") : t("settings.webRestartService")}
 					</Button>
 				</div>
@@ -234,11 +232,11 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 			<SettingSwitchRow anchor="web-use-token-auth" title={t("settings.webUseTokenAuth")} description={t("settings.webUseTokenAuthDesc")} checked={draft.webServiceRequiresAuth} onChange={(checked) => updateDraft({ webServiceRequiresAuth: checked })} />
 			{!draft.webServiceRequiresAuth && isPublicBindHost(draft.webServiceHost) && <p className="-mt-1.5 ml-1 text-caption text-warning">{t("settings.webAuthOffWarning")}</p>}
 			{draft.webServiceRequiresAuth && webStatus?.running && (
-				<div className="ml-1 mt-1.5">
+				<div className="ml-1 mt-1">
 					<SettingBox>
 						{/* 固定令牌：标签在上、输入行占满整行（与设置页长输入框惯例一致） */}
 						<SettingRow anchor="web-fixed-token" stacked title={t("settings.webFixedTokenLabel")} description={t("settings.webFixedTokenDesc")}>
-							<div className="flex items-center gap-1.5">
+							<div className="flex items-center gap-1">
 								<Input
 									value={tokenDraft}
 									className="h-8 min-w-0 flex-1 font-mono text-xs"
@@ -253,7 +251,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 									{tokenSaving ? t("common.saving") : t("common.save")}
 								</Button>
 								<Button variant="outline" size="sm" disabled={rotatingToken} onClick={handleRotateToken} title={t("settings.webTokenRotateHint")}>
-									<KeyRound className="mr-1.5 size-3.5" aria-hidden="true" />
+									<KeyRound className="mr-1 size-3.5" aria-hidden="true" />
 									{rotatingToken ? t("settings.webRotatingToken") : t("settings.webRotateToken")}
 								</Button>
 							</div>
@@ -284,7 +282,7 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 			)}
 
 			{/* 主机 / 端口 */}
-			<div className="mt-2.5 grid grid-cols-2 gap-2">
+			<div className="mt-2 grid grid-cols-2 gap-2">
 				<div className="min-w-0">
 					<Label className="text-xs font-bold text-text-tertiary">{t("settings.webServiceHost")}</Label>
 					<Input value={draft.webServiceHost} disabled={webServiceChanging} className="mt-1 font-mono text-sm tabular-nums" onChange={(event) => updateDraft({ webServiceHost: event.target.value })} onBlur={(event) => updateDraft({ webServiceHost: event.target.value.trim() })} />
@@ -313,12 +311,12 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 
 			{/* 本机预览 */}
 			{webStatus?.running && (
-				<div className="mt-2.5 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2.5 rounded-lg border border-border-subtle/70 bg-bg-muted/30 px-3 py-2.5">
+				<div className="mt-2 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-lg border border-border-subtle/70 bg-bg-muted/30 px-3 py-2">
 					{/* 服务状态点：开启时 accent 色 + 光晕 */}
 					<span className="size-2 shrink-0 rounded-full bg-[var(--color-accent)] shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_12%,transparent)]" />
 					<div className="min-w-0">
 						<strong className="block truncate text-caption font-semibold text-text-primary">{t("settings.openWebService")}</strong>
-						<small className="mt-0.5 block text-micro text-text-tertiary">{t("settings.localWebHint")}</small>
+						<small className="mt-1 block text-micro text-text-tertiary">{t("settings.localWebHint")}</small>
 					</div>
 					<Button variant="secondary" size="sm" disabled={webServiceChanging} onClick={() => onOpenWebService(previewUrl)}>
 						{t("common.open")}
@@ -328,16 +326,16 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 
 			{/* 扫码访问卡片 */}
 			{webStatus?.running && (
-				<div className="mt-2.5 grid gap-2 rounded-lg border border-border-subtle/70 bg-bg-muted/20 p-3">
+				<div className="mt-2 grid gap-2 rounded-lg border border-border-subtle/70 bg-bg-muted/20 p-3">
 					<div className="flex items-center justify-between gap-2">
 						<div className="min-w-0">
 							<strong className="block text-caption font-semibold text-text-primary">{t("settings.webQrTitle")}</strong>
-							<small className="mt-0.5 block text-micro text-text-tertiary">{t("settings.webQrDesc")}</small>
+							<small className="mt-1 block text-micro text-text-tertiary">{t("settings.webQrDesc")}</small>
 						</div>
 						{webNetworkLoading && <span className="text-micro text-text-tertiary">{t("settings.webNetworkLoading")}</span>}
 					</div>
 					{availableWebAddresses.length > 0 ? (
-						<div className="grid gap-1.5">
+						<div className="grid gap-1">
 							<Label className="text-xs font-bold text-text-tertiary">{t("settings.webQrAddress")}</Label>
 							<Select value={activeWebAddress} onValueChange={setSelectedWebAddress}>
 								<SelectTrigger className="font-mono text-sm tabular-nums">
@@ -386,13 +384,6 @@ export const WebTab = memo(function WebTab(props: WebTabProps) {
 					)}
 				</div>
 			)}
-
-			{/* 手机端项目推荐：用 Web 接口做的客户端，点开交给系统浏览器直达 README 锚点 */}
-			<SettingRow anchor="web-mobile-clients" title={t("settings.webMobileClients")} description={t("settings.webMobileClientsDesc")}>
-				<Button variant="outline" size="sm" onClick={() => void desktopApi.app.openExternal(WEB_MOBILE_CLIENTS_DOC_URL, true).catch(() => undefined)}>
-					{t("settings.webMobileClientsAction")}
-				</Button>
-			</SettingRow>
 
 			{/* 外网访问（内网穿透）：cloudflare 隧道 + tailscale + EasyTier，独立卡片不侵入局域网设置 */}
 			<WebRemoteAccessSection webServiceChanging={webServiceChanging} draft={draft} updateDraft={updateDraft} networkAddresses={availableWebAddresses} />

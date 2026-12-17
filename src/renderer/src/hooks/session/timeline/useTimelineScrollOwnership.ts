@@ -1,5 +1,5 @@
 import { type Atom } from "jotai";
-import { type RefObject, useCallback, useEffect, useLayoutEffect } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { ChatMessage } from "../../../../../shared/types";
 import { type SessionScrollAnchor, type SessionSendState } from "../../../atoms";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
@@ -56,9 +56,9 @@ export interface TimelineScrollOwnershipOptions {
 
 export interface TimelineScrollOwnership {
 	scrollToBottom: () => void;
-	scrollTimelineBy: (deltaY: number) => void;
+	scrollTimelineBy: (deltaY: number, precise?: boolean) => void;
 	pinViewportAfterPrepend: (nextTop: number) => void;
-	captureBrowsePin: (freeze: boolean) => void;
+	captureBrowsePin: (freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => void;
 	pinBrowseRow: (direction?: "newer") => void;
 	setAutoScrollFromScroller: (following: boolean, userRelock?: boolean) => void;
 }
@@ -146,13 +146,20 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 	 * The outline rail is a sibling of the scroll viewport, so its wheel event
 	 * needs to be forwarded here for the existing scroll lifecycle to observe it.
 	 */
+	const remainder = useRef<{ owner: string; pixels: number; request?: object } | null>(null);
+	const pendingOlder = useRef<object | undefined>(undefined);
 	const scrollTimelineBy = useCallback(
-		(deltaY: number) => {
+		(deltaY: number, precise?: boolean) => {
 			const requestOwnerKey = ownerKey;
 			if (!Number.isFinite(deltaY) || deltaY === 0 || ownerKeyRef.current !== requestOwnerKey) return;
 			const api = scrollerScrollApiRef.current;
 			if (api) {
-				api.scrollByWheel(deltaY);
+				const el = timelineRef.current;
+				// 只累计浏览器无法消费的位移，最多保留一次 Home 的距离。
+				const overflow = el && deltaY < 0 ? Math.min(0, Math.max(0, el.scrollTop) + deltaY) : 0;
+				const previous = remainder.current?.owner === requestOwnerKey && remainder.current.request === pendingOlder.current ? remainder.current.pixels : 0;
+				remainder.current = el && overflow < -1 ? { owner: requestOwnerKey, request: pendingOlder.current, pixels: Math.max(-3 * el.clientHeight, previous + overflow) } : null;
+				api.scrollByWheel(deltaY, precise);
 				return;
 			}
 			const timeline = timelineRef.current;
@@ -171,6 +178,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			markProgrammaticScroll(120);
 			const api = scrollerScrollApiRef.current;
 			if (api?.restoreAt) {
+				(globalThis as typeof globalThis & { __pideckPinTrace?: (top: number) => void }).__pideckPinTrace?.(nextTop);
 				api.restoreAt(nextTop);
 				return;
 			}
@@ -180,10 +188,22 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 		[markProgrammaticScroll],
 	);
 
-	const captureBrowsePin = useCallback((freeze: boolean) => {
+	const captureBrowsePin = useCallback((freeze: boolean, older?: { request: object; phase: "begin" | "apply" | "finish" }) => {
+		if (older?.phase === "begin") {
+			pendingOlder.current = older.request;
+			if (remainder.current && !remainder.current.request) remainder.current.request = older.request;
+			return;
+		}
+		const carry = older && remainder.current?.request === older.request ? remainder.current : null;
+		if (carry) remainder.current = null;
+		if (older?.phase === "finish") {
+			if (pendingOlder.current === older.request) pendingOlder.current = undefined;
+			return;
+		}
 		if (skipBrowsePinRef.current || autoScrollRef.current) return;
-		const next = findBrowsePin(timelineRef.current, readVisibleRowsRef.current());
+		const next = findBrowsePin(timelineRef.current, freeze ? undefined : readVisibleRowsRef.current());
 		if (!next) return;
+		if (carry && carry.owner === ownerKeyRef.current && (timelineRef.current?.scrollTop ?? Infinity) <= 1) next.expectedViewportTop -= carry.pixels;
 		browsePinRef.current = next;
 		if (freeze) browsePinFrozenRef.current = true;
 	}, []);
@@ -244,10 +264,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				return;
 			}
 			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, pin.expectedViewportTop));
-			const after = measurePinnedRowTop(timeline, pin.messageId);
-			if (after !== null) {
-				browsePinRef.current = { messageId: pin.messageId, expectedViewportTop: after };
-			}
+			// 临时高度不足导致的位置截断不应改写用户选定的偏移。
 		},
 		[pinViewportAfterPrepend],
 	);

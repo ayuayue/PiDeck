@@ -55,7 +55,7 @@ function AcpConfigControl(props: { entry: AcpConfigEntry; disabled?: boolean; on
 				disabled={disabled}
 				onClick={() => props.onSet(entry.option.id, !on)}
 				title={`${entry.option.name}: ${on ? t("common.enabled") : t("common.disabled")}${entry.option.description ? ` — ${entry.option.description}` : ""}${lockSuffix}`}
-				className={cn("composer-bar-btn backend inline-flex h-7 max-w-56 min-w-0 items-center gap-1 rounded-md border-transparent px-1.5 text-control font-semibold transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50", on ? "bg-muted/60 text-foreground" : "text-muted-foreground")}
+				className={cn("composer-bar-btn backend inline-flex h-7 max-w-56 min-w-0 items-center gap-1 rounded-md border-transparent px-1 text-control font-semibold transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50", on ? "bg-muted/60 text-foreground" : "text-muted-foreground")}
 			>
 				<AcpConfigGlyph option={entry.option} />
 				<span className="truncate text-xs">{entry.option.name}</span>
@@ -77,7 +77,7 @@ function AcpConfigControl(props: { entry: AcpConfigEntry; disabled?: boolean; on
 		<Select value={select.value} disabled={disabled} onValueChange={(value) => (value === select.value ? undefined : props.onSet(entry.option.id, value))}>
 			<SelectTrigger
 				size="sm"
-				className="composer-bar-btn backend h-7 gap-1 rounded-md border-transparent bg-transparent px-1.5 text-control font-semibold text-foreground hover:bg-muted/60 focus-visible:border-transparent focus-visible:ring-0 data-[state=open]:border-transparent data-[state=open]:bg-muted/60 data-[state=open]:ring-0 max-w-56 [&_[data-slot='select-icon']]:hidden"
+				className="composer-bar-btn backend h-7 gap-1 rounded-md border-transparent bg-transparent px-1 text-control font-semibold text-foreground hover:bg-muted/60 focus-visible:border-transparent focus-visible:ring-0 data-[state=open]:border-transparent data-[state=open]:bg-muted/60 data-[state=open]:ring-0 max-w-56 [&_[data-slot='select-icon']]:hidden"
 				// 悬停必须能看到实际生效值：只给选项名+描述时，长模型名被截断后无从确认。
 				title={`${entry.option.name}: ${select.label}${currentValue?.description ? ` — ${currentValue.description}` : ""}${entry.option.description ? ` — ${entry.option.description}` : ""}${lockSuffix}`}
 			>
@@ -89,7 +89,7 @@ function AcpConfigControl(props: { entry: AcpConfigEntry; disabled?: boolean; on
 				{select.values.map((value) => (
 					<SelectItem key={value.value} value={value.value}>
 						<span className="flex min-w-0 flex-1 items-center gap-2">
-							<span className="flex min-w-0 flex-1 flex-col gap-0.5 py-0.5">
+							<span className="flex min-w-0 flex-1 flex-col gap-1 py-1">
 								<span className="truncate">{value.name}</span>
 								{value.description ? <span className="truncate text-micro text-muted-foreground">{value.description}</span> : null}
 							</span>
@@ -118,7 +118,7 @@ function AcpConfigOverflowMenu(props: { entries: AcpConfigEntry[]; disabled?: bo
 					disabled={props.disabled}
 					aria-label={`${title} (${props.entries.length})`}
 					title={`${title} (${props.entries.length})`}
-					className="composer-bar-btn backend inline-flex h-7 shrink-0 items-center gap-1 rounded-md border-transparent px-1.5 text-control font-semibold text-muted-foreground transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-muted/60 data-[state=open]:text-foreground"
+					className="composer-bar-btn backend inline-flex h-7 shrink-0 items-center gap-1 rounded-md border-transparent px-1 text-control font-semibold text-muted-foreground transition-colors hover:bg-muted/60 disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-muted/60 data-[state=open]:text-foreground"
 				>
 					<SlidersHorizontal size={15} strokeWidth={1.8} className="shrink-0" aria-hidden="true" />
 					<span className="text-xs">{t("app.acpConfigMore")}</span>

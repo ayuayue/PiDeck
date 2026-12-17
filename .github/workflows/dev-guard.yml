@@ -13,6 +13,10 @@ name: Dev Guard
 # - typecheck —— tsc --noEmit（~1 分钟）。
 # 刻意不跑 npm test / build：dev 是高频集成分支，45 分钟全量串行测试放在这里
 # 会让每次 push 排队半小时，收益远低于 main CI 的合并前兜底。
+#
+# pull_request 的 format / hooks / scroll 不跑整树：合并提交会把 base 上已有的债
+# 算到 PR 头上（2026-12-16 #738/#739）。那三步在 PR 上改走 scripts/prScopedChecks.mjs，
+# 只拦相对 base 新引入的问题。push 仍查整树，债不会静默进 dev，ci.yml 也仍挡住债进 main。
 
 on:
   push:
@@ -52,14 +56,41 @@ jobs:
       # 而 PR 期间看不到——等合并到 main 才红，与 test:skills 那次同型。1.2 秒，纯本地。
       # 结构化不变量补 check:file-size：ci.yml 跑四项，dev-guard 只跑三项。
       # 0.8 秒，防「把文件改大过基线」。
+      # 2026-12-16：这一步必须在格式检查之前。后面版本检查也会拉 base，但那时格式步已经跑完。
+      - name: Fetch pull request base
+        if: github.event_name == 'pull_request'
+        run: |
+          BASE="${{ github.event.pull_request.base.sha }}"
+          echo "base=$BASE"
+          echo "BASE_SHA=$BASE" >> "$GITHUB_ENV"
+          git fetch --no-tags --depth=1 origin "$BASE" || echo "::warning::拉不到 $BASE，PR 范围检查将 SKIP"
+
       - name: Check formatting
-        run: npm run check:format && npm run check:hooks
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            set +e
+            node scripts/prScopedChecks.mjs format --base "${BASE_SHA:-}"
+            format_rc=$?
+            node scripts/prScopedChecks.mjs hooks --base "${BASE_SHA:-}"
+            hooks_rc=$?
+            set -e
+            if [ "$format_rc" -ne 0 ] || [ "$hooks_rc" -ne 0 ]; then exit 1; fi
+          else
+            npm run check:format && npm run check:hooks
+          fi
 
       # 2026-11-11：三面各自独立跑完。此前 format 一红，后两步直接 skipped——
       # dev 上 test-shape 的真实违规因此连续 4 次提交不可见（a26f173 的 Dev Guard 红）。
+      # scroll 在 PR 上改走范围检查：基线已有的未判定滚动窗不再算到没碰那些文件的 PR 头上。
       - name: Check structural invariants
         if: always()
-        run: npm run check:ipc-wiring && npm run check:test-shape && npm run check:file-size && npm run check:scroll-containers
+        run: |
+          npm run check:ipc-wiring && npm run check:test-shape && npm run check:file-size
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            node scripts/prScopedChecks.mjs scroll --base "${BASE_SHA:-}"
+          else
+            npm run check:scroll-containers
+          fi
 
       # 2026-11-15：直推 dev 的 e6d7eb3ba 把 `"dependencies": {` 段头删了，JSON 仍合法、
       # npm ci 也不报错（只是不装运行时依赖），三笔 macOS Signing 全红在

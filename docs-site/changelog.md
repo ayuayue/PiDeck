@@ -10,6 +10,20 @@ description: PiDeck 每个版本的发布记录：新功能、问题修复与体
 - [中文 CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.zh-CN.md)
 - [English CHANGELOG](https://github.com/ayuayue/PiDeck/blob/main/CHANGELOG.md)
 
+## v0.14.6
+
+发布时间：2026-12-18
+
+- 🚀 **已配对手机显示连接方式**
+- 🚀 **可选官方中继，电脑外连后手机扫码**
+- 🚀 **连接记录可断开、切换和重连**
+- 🚀 **同局域网优先直连，失败退回原通道**
+- 🚀 **可配置智能体思考强度**
+- ✨ **用量日志截读后从已消费位置继续**
+- ✨ **定时任务写盘成功后才交给调度器**
+- ✨ **会话大纲搜索保持准确**
+- ✨ **macOS Dock 图标对齐 Apple 图标网格**
+
 ## v0.14.5
 
 发布时间：2026-12-14

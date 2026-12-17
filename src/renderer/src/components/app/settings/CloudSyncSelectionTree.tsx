@@ -149,7 +149,7 @@ export function ProjectSelectionNode(props: {
 					<span className="min-w-0 flex-1 truncate text-sm font-medium">{isGlobal ? t("cloudSync.tree.globalPi") : node.name}</span>
 					{node.missing ? (
 						<>
-							<span className="shrink-0 rounded bg-warning/15 px-1.5 py-0.5 text-caption text-warning">{t("cloudSync.content.missingProject")}</span>
+							<span className="shrink-0 rounded bg-warning/15 px-1 py-1 text-caption text-warning">{t("cloudSync.content.missingProject")}</span>
 							<Button
 								size="sm"
 								variant="outline"
@@ -173,7 +173,7 @@ export function ProjectSelectionNode(props: {
 			<CollapsibleContent>
 				<div className="space-y-1 border-t border-border-subtle px-2 py-2">
 					{node.sessions.length > 0 ? (
-						<div className="space-y-0.5">
+						<div className="space-y-1">
 							<CategoryHeader
 								label={t("cloudSync.tree.sessions")}
 								total={node.sessions.length}
@@ -185,7 +185,7 @@ export function ProjectSelectionNode(props: {
 								sticky
 							/>
 							{expandedCategories.has("sessions") ? (
-								<div className="space-y-0.5 pl-5">
+								<div className="space-y-1 pl-5">
 									{node.sessions.map((session) => (
 										<SessionRow key={session.selectionId} title={session.title} relativePath={session.relativePath} selected={props.sessionSelection.has(session.selectionId)} disabled={session.status === "unavailable"} reason={session.reason} onToggle={() => props.onToggleSession(session.selectionId)} />
 									))}
@@ -198,7 +198,7 @@ export function ProjectSelectionNode(props: {
 						if (items.length === 0) return null;
 						const selected = items.filter((resource) => props.resourceSelection.has(resource.selectionId)).length;
 						return (
-							<div key={category} className="space-y-0.5 pt-1">
+							<div key={category} className="space-y-1 pt-1">
 								<CategoryHeader
 									label={t(`cloudSync.tree.${category}` as TranslationKey)}
 									total={items.length}
@@ -211,7 +211,7 @@ export function ProjectSelectionNode(props: {
 								{expandedCategories.has(category) ? (
 									<>
 										{isGlobal && category === "config" ? <div className="px-2 pb-1 text-caption text-text-tertiary">{t("cloudSync.tree.configHint")}</div> : null}
-										<div className="space-y-0.5 pl-5">
+										<div className="space-y-1 pl-5">
 											{items.map((resource) => (
 												<ResourceRow
 													key={resource.selectionId}

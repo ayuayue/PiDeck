@@ -1,9 +1,9 @@
 /**
  * usage.jsonl 游标增量读取器。
  *
- * 游标 = { size, mtimeMs, ino, count }，以 append-only 为前提：
- *  - size 相同 → 无新增，空增量
- *  - size 变大 → 只读新增字节段（createReadStream start 偏移）
+ * 文件版本与消费位置分开记录，以 append-only 为前提：
+ *  - 版本相同且已消费到末尾 → 空增量
+ *  - 文件增长或上次触及预算 → 从 consumedOffset 继续
  *  - size 变小 / ino 变化 / 无游标 → 全量重扫（截断/重写安全）
  *
  * 行切分严格按 LF（U+2028/U+2029 在 JSON 字符串内合法，不得拆行），
@@ -21,6 +21,10 @@ export type UsageLineParser = (line: string) => UsageRecord | null;
 /** 游标：上次读取结束时的文件状态。 */
 export type LogFileState = {
 	size: number;
+	/** 上次完整消费的字节数，截读时可能小于 stat.size。 */
+	consumedOffset: number;
+	/** 单行超过整次读取预算时，后续分段丢弃到下一个 LF。 */
+	skippingLongLine?: boolean;
 	mtimeMs: number;
 	/** 跨平台 inode（Windows 亦可用），检测同名文件被替换 */
 	ino?: number;
@@ -64,7 +68,7 @@ function decodeLine(buffer: Buffer): string {
 }
 
 /** 严格 LF 行切分：跨 chunk 片段缓冲，U+2028/2029 不拆行。 */
-async function* physicalLines(stream: NodeJS.ReadableStream): AsyncGenerator<string> {
+async function* physicalLines(stream: NodeJS.ReadableStream, truncated: boolean): AsyncGenerator<{ line: string; bytes: number }> {
 	let fragments: Buffer[] = [];
 	let fragmentsBytes = 0;
 	for await (const chunk of stream) {
@@ -76,7 +80,7 @@ async function* physicalLines(stream: NodeJS.ReadableStream): AsyncGenerator<str
 			const lineBuffer = fragments.length === 0 ? fragment : Buffer.concat([...fragments, fragment], fragmentsBytes + fragment.length);
 			fragments = [];
 			fragmentsBytes = 0;
-			yield decodeLine(lineBuffer);
+			yield { line: decodeLine(lineBuffer), bytes: lineBuffer.length + 1 };
 			start = newline + 1;
 			newline = buffer.indexOf(0x0a, start);
 		}
@@ -85,8 +89,9 @@ async function* physicalLines(stream: NodeJS.ReadableStream): AsyncGenerator<str
 			fragmentsBytes += buffer.length - start;
 		}
 	}
-	if (fragmentsBytes > 0) {
-		yield decodeLine(Buffer.concat(fragments, fragmentsBytes));
+	// 仅真实 EOF 允许无换行的尾行。预算截断的片段由下一次从行首重读。
+	if (!truncated && fragmentsBytes > 0) {
+		yield { line: decodeLine(Buffer.concat(fragments, fragmentsBytes)), bytes: fragmentsBytes };
 	}
 }
 
@@ -123,26 +128,27 @@ export class UsageLogReader {
 			inodeChanged ||
 			// 同尺寸原地重写（mtime 变化）也重扫：append-only 假设之外的防御
 			(fileStat.size === prev.size && fileStat.mtimeMs !== prev.mtimeMs);
-		// 无变化：size 与 mtime 均相同且非全量重扫场景返回空增量（prev 此时必非 null）
-		if (prev && !fullRescan && fileStat.size === prev.size && fileStat.mtimeMs === prev.mtimeMs) {
+		const startOffset = fullRescan || !prev ? 0 : prev.consumedOffset;
+		if (prev && !fullRescan && startOffset === fileStat.size) {
 			return { newRecords: [], fullRescan: false, fileState: prev, skippedLines: 0, truncated: false };
 		}
 
-		// 超限截读：防御日志失控（正常增量读只涉及新增段，超限只可能出现在全量重扫）
-		const truncated = fileStat.size > this.maxBytes;
-		const endOffset = truncated ? this.maxBytes - 1 : undefined;
-		const startOffset = fullRescan || !prev ? 0 : prev.size;
-		const stream = createReadStream(logPath, {
-			start: startOffset,
-			end: endOffset,
-			highWaterMark: this.highWaterMark,
-		});
-
+		// 固定本次 stat 的上界，读取中新增的字节留给下一轮，避免重复计数。
+		const endExclusive = Math.min(fileStat.size, startOffset + this.maxBytes);
+		const truncated = endExclusive < fileStat.size;
+		const stream = endExclusive > startOffset ? createReadStream(logPath, { start: startOffset, end: endExclusive - 1, highWaterMark: this.highWaterMark }) : null;
+		let consumedOffset = startOffset;
+		let skippingLongLine = !fullRescan && prev?.skippingLongLine === true;
 		const newRecords: UsageRecord[] = [];
 		const seenKeys = new Set<string>();
 		let skippedLines = 0;
 
-		for await (const line of physicalLines(stream)) {
+		for await (const { line, bytes } of stream ? physicalLines(stream, truncated) : []) {
+			consumedOffset += bytes;
+			if (skippingLongLine) {
+				skippingLongLine = false;
+				continue;
+			}
 			if (!line.trim()) continue;
 			const record = this.parseLine(line);
 			if (!record) {
@@ -156,12 +162,21 @@ export class UsageLogReader {
 			newRecords.push(record);
 		}
 
+		// 从行首读满预算仍没有 LF。只计一次坏行，避免下一轮在同一位置空转。
+		if (truncated && consumedOffset === startOffset && stream?.bytesRead === this.maxBytes) {
+			if (!skippingLongLine) skippedLines++;
+			skippingLongLine = true;
+			consumedOffset = endExclusive;
+		}
+
 		return {
 			newRecords,
 			fullRescan,
 			truncated,
 			fileState: {
 				size: fileStat.size,
+				consumedOffset,
+				...(skippingLongLine ? { skippingLongLine } : {}),
 				mtimeMs: fileStat.mtimeMs,
 				ino: fileStat.ino,
 				count: fullRescan ? newRecords.length : (prev ? prev.count : 0) + newRecords.length,

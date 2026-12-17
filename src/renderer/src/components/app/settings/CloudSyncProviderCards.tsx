@@ -192,7 +192,7 @@ export function GithubProviderCard(props: {
 								</a>
 							</div>
 							<div>
-								{t("cloudSync.provider.githubUserCode")} <code className="rounded bg-accent px-1.5 py-0.5 font-mono">{props.flow.userCode}</code>
+								{t("cloudSync.provider.githubUserCode")} <code className="rounded bg-accent px-1 py-1 font-mono">{props.flow.userCode}</code>
 							</div>
 							<div className="text-caption text-text-tertiary">{t("cloudSync.provider.githubWaiting")}</div>
 						</div>

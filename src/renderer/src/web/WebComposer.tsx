@@ -25,6 +25,7 @@ import { compressImageToDataUrl, imagesFromPasteEvent } from "./webImageCompress
 import { WebModelSelector } from "./WebModelSheet";
 import { WebBackendSelector } from "./WebBackendSelector";
 import { WebThinkingSelector } from "./WebThinkingSelector";
+import { WebAcpConfigPills } from "./WebAcpConfigPills";
 import { WebPromptPicker } from "./WebPromptPicker";
 import { WebSlashMenu } from "./WebSlashMenu";
 import { applyWebSlashItem, detectWebSlashToken, filterWebSlashItems, type WebSlashItem } from "./webSlashCommands";
@@ -85,6 +86,7 @@ export function WebComposer(props: {
 	hidden?: boolean;
 	/** 是否已选中会话（无会话时输入框是新建会话入口，提示文案不同）。 */
 	hasSession?: boolean;
+	/** ACP 配置挂在已建会话上。草稿期还没有 runtime，不显示模型/思考 pill。 */
 }) {
 	const [draft, setDraft] = useState("");
 	const [images, setImages] = useState<string[]>([]);
@@ -268,16 +270,16 @@ export function WebComposer(props: {
 					{/* 待发送队列条：回合进行中入队的消息在此常显，可逐条撤回；停止后标「已暂停」，
 					    用户再次发送（或点继续）才恢复自动投递，避免停止后又自己发出去。 */}
 					{props.queued && props.queued.length > 0 ? (
-						<div className="flex shrink-0 flex-col gap-1 rounded-lg border border-border bg-muted/40 px-2 py-1.5" data-testid="web-composer-queue-strip">
-							<div className="flex items-center gap-1.5 text-micro text-muted-foreground">
+						<div className="flex shrink-0 flex-col gap-1 rounded-lg border border-border bg-muted/40 px-2 py-1" data-testid="web-composer-queue-strip">
+							<div className="flex items-center gap-1 text-micro text-muted-foreground">
 								<ListEnd className="size-3 shrink-0" aria-hidden="true" />
 								<span className="shrink-0 font-medium">{t("app.queuedMessagesLabel")}</span>
 								<span className="tabular-nums">{props.queued.length}</span>
 								{props.queuePaused ? (
 									<>
-										<span className="shrink-0 rounded bg-warning/15 px-1.5 py-px text-warning">{t("app.queueDrainPausedBadge")}</span>
+										<span className="shrink-0 rounded bg-warning/15 px-1 py-px text-warning">{t("app.queueDrainPausedBadge")}</span>
 										{props.onResumeQueue ? (
-											<button type="button" className="ml-auto inline-flex shrink-0 items-center rounded bg-primary px-2 py-0.5 text-micro font-medium text-primary-foreground pointer-coarse:min-h-9 pointer-coarse:px-3" onClick={props.onResumeQueue} data-testid="web-composer-queue-resume">
+											<button type="button" className="ml-auto inline-flex shrink-0 items-center rounded bg-primary px-2 py-1 text-micro font-medium text-primary-foreground pointer-coarse:min-h-9 pointer-coarse:px-3" onClick={props.onResumeQueue} data-testid="web-composer-queue-resume">
 												{t("web.queueResume")}
 											</button>
 										) : null}
@@ -287,7 +289,7 @@ export function WebComposer(props: {
 							{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
 							<ul className="flex max-h-24 shrink-0 flex-col gap-1 overflow-y-auto">
 								{props.queued.map((item) => (
-									<li key={item.id} className="flex min-h-8 shrink-0 items-center gap-1.5 rounded-md bg-background/70 px-1.5 py-1">
+									<li key={item.id} className="flex min-h-8 shrink-0 items-center gap-1 rounded-md bg-background/70 px-1 py-1">
 										<span className="min-w-0 flex-1 truncate text-micro text-foreground">{item.text || t("app.queuedImageMessage")}</span>
 										{item.imageCount > 0 ? <span className="shrink-0 text-micro text-muted-foreground">{t("app.queuedImageCount", { count: item.imageCount })}</span> : null}
 										<button
@@ -449,10 +451,12 @@ export function WebComposer(props: {
 								</div>
 								{/* 模型行（下层）：模型/思考 pill 靠左，发送钮靠右。提示文案（Enter 换行等）已移除——
 								    桌面端 Enter 发送/Shift+Enter 换行是既有约定，触屏 Enter 换行由 enterKeyHint 表达。 */}
-								<div className="flex shrink-0 items-center gap-1.5 px-3 pt-1.5 pb-2.5" data-testid="web-composer-model-row" onPointerDown={suppressPointerFocus}>
+								<div className="flex shrink-0 items-center gap-1 px-3 pt-1 pb-2" data-testid="web-composer-model-row" onPointerDown={suppressPointerFocus}>
 									{/* ACP 会话不显示模型/思考：由 agent CLI 自持（session config options），
 										PiDeck 的 models.json 对它无意义——与桌面端 ComposerComponents 同规。 */}
-									{props.backend === "acp" ? null : (
+									{props.backend === "acp" ? (
+										<WebAcpConfigPills />
+									) : (
 										<>
 											<WebModelSelector model={props.model} models={props.models} refreshing={props.refreshingModels} onRefresh={props.onRefreshModels} onChange={props.onModelChange} />
 											<WebThinkingSelector level={props.thinkingLevel} onChange={props.onThinkingChange} />

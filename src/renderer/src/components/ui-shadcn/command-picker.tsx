@@ -54,7 +54,7 @@ export function CommandPickerGroup(props: {
 		<div className={cn("border-b border-border/45 last:border-b-0", props.className)}>
 			<button
 				type="button"
-				className="flex w-full cursor-pointer items-center gap-1.5 px-3 py-1.5 text-left text-control font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+				className="flex w-full cursor-pointer items-center gap-1 px-3 py-1 text-left text-control font-medium text-muted-foreground transition-colors hover:bg-accent/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
 				aria-expanded={expanded}
 				onClick={() => toggleGroup(props.id)}
 			>
@@ -136,7 +136,7 @@ export function CommandPickerPanel(props: {
 			<header className="flex shrink-0 items-start justify-between gap-4 border-b border-border/60 px-4 py-3">
 				<div className="min-w-0">
 					<h2 className="truncate text-body font-semibold text-foreground">{props.title}</h2>
-					{props.hint && <p className="mt-0.5 text-caption text-muted-foreground">{props.hint}</p>}
+					{props.hint && <p className="mt-1 text-caption text-muted-foreground">{props.hint}</p>}
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
 					{props.showGroupActions && (
@@ -161,6 +161,7 @@ export function CommandPickerPanel(props: {
 							</Button>
 							<Button
 								variant="ghost"
+								size="icon-xs"
 								className="text-muted-foreground hover:text-foreground"
 								aria-label={t("app.modelCollapseAllProviders")}
 								title={t("app.modelCollapseAllProviders")}

@@ -74,7 +74,7 @@ export function PiCommandSourcePanel(props: PiCommandSourcePanelProps) {
 	};
 
 	return (
-		<div className="flex flex-col gap-2.5">
+		<div className="flex flex-col gap-2">
 			{variant === "dialog" && (
 				<div className="flex flex-col gap-1">
 					<strong className="text-text-primary text-control">{t("environment.installsTitle", { count: installations.length })}</strong>
@@ -86,19 +86,19 @@ export function PiCommandSourcePanel(props: PiCommandSourcePanelProps) {
 			{variant === "settings" && (
 				<div className="flex flex-wrap items-center gap-2">
 					{props.onRecheck && (
-						<Button variant="outline" size="sm" className="h-auto gap-1.5 px-3 py-1.5 shadow-none" onClick={props.onRecheck} disabled={props.rechecking}>
+						<Button variant="outline" size="sm" className="h-auto gap-1 px-3 py-1 shadow-none" onClick={props.onRecheck} disabled={props.rechecking}>
 							<RefreshCw size={14} strokeWidth={2} aria-hidden="true" />
 							{t("environment.installsRecheck")}
 						</Button>
 					)}
 					{props.onShellProbe && (
-						<Button variant="outline" size="sm" className="h-auto gap-1.5 px-3 py-1.5 shadow-none" onClick={props.onShellProbe} disabled={props.shellProbing}>
+						<Button variant="outline" size="sm" className="h-auto gap-1 px-3 py-1 shadow-none" onClick={props.onShellProbe} disabled={props.shellProbing}>
 							<Terminal size={14} strokeWidth={2} aria-hidden="true" />
 							{t("environment.installsShellProbe")}
 						</Button>
 					)}
 					{manageable && (
-						<Button variant="outline" size="sm" className="h-auto gap-1.5 px-3 py-1.5 shadow-none" onClick={() => setAdding((prev) => !prev)}>
+						<Button variant="outline" size="sm" className="h-auto gap-1 px-3 py-1 shadow-none" onClick={() => setAdding((prev) => !prev)}>
 							<Plus size={14} strokeWidth={2} aria-hidden="true" />
 							{t("environment.installsAdd")}
 						</Button>
@@ -108,17 +108,17 @@ export function PiCommandSourcePanel(props: PiCommandSourcePanelProps) {
 
 			{/* 添加表单：粘贴或浏览，校验通过才入列表 */}
 			{manageable && adding && (
-				<div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-panel px-3 py-2.5">
+				<div className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 					<small className="text-text-secondary text-caption leading-relaxed">{t("environment.installsAddHint")}</small>
 					<div className="flex flex-wrap items-center gap-2">
 						<Input type="text" className="min-w-[220px] flex-1" value={draftPath} placeholder="/usr/local/bin/pi" onChange={(event) => setDraftPath(event.target.value)} />
 						{props.onBrowse && (
-							<Button variant="outline" size="sm" className="h-auto gap-1.5 px-3 py-1.5 shadow-none" onClick={props.onBrowse} disabled={props.browsing}>
+							<Button variant="outline" size="sm" className="h-auto gap-1 px-3 py-1 shadow-none" onClick={props.onBrowse} disabled={props.browsing}>
 								<FolderOpen size={14} strokeWidth={2} aria-hidden="true" />
 								{t("environment.installsBrowse")}
 							</Button>
 						)}
-						<Button variant="default" size="sm" className="h-auto px-3 py-1.5 shadow-none" onClick={() => void submitAdd()} disabled={!draftPath.trim() || props.applyingPath === draftPath.trim()}>
+						<Button variant="default" size="sm" className="h-auto px-3 py-1 shadow-none" onClick={() => void submitAdd()} disabled={!draftPath.trim() || props.applyingPath === draftPath.trim()}>
 							{t("environment.installsAddConfirm")}
 						</Button>
 					</div>
@@ -165,13 +165,13 @@ export function PiCommandSourcePanel(props: PiCommandSourcePanelProps) {
 			{(props.onShellProbe || props.onBrowse) && variant === "dialog" && (
 				<div className="flex flex-wrap items-center gap-2">
 					{props.onBrowse && (
-						<Button variant="outline" size="sm" className="h-auto gap-1.5 px-3 py-1.5 text-caption shadow-none" onClick={props.onBrowse} disabled={props.browsing}>
+						<Button variant="outline" size="sm" className="h-auto gap-1 px-3 py-1 text-caption shadow-none" onClick={props.onBrowse} disabled={props.browsing}>
 							<FolderOpen size={13} strokeWidth={2} aria-hidden="true" />
 							{t("environment.installsBrowse")}
 						</Button>
 					)}
 					{props.onShellProbe && (
-						<Button variant="outline" size="sm" className="h-auto gap-1.5 px-3 py-1.5 text-caption shadow-none" onClick={props.onShellProbe} disabled={props.shellProbing}>
+						<Button variant="outline" size="sm" className="h-auto gap-1 px-3 py-1 text-caption shadow-none" onClick={props.onShellProbe} disabled={props.shellProbing}>
 							<Terminal size={13} strokeWidth={2} aria-hidden="true" />
 							{props.shellProbing ? t("environment.installsApplying") : t("environment.installsShellProbe")}
 						</Button>
@@ -215,10 +215,10 @@ function InstallationRow(props: InstallationRowProps) {
 			<li className="flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-panel px-3 py-2">
 				<Input type="text" className="w-full font-mono" value={props.editingDraft ?? ""} onChange={(event) => props.onEditingDraftChange?.(event.target.value)} />
 				<div className="flex flex-wrap items-center gap-2">
-					<Button variant="default" size="sm" className="h-auto px-3 py-1.5 shadow-none" onClick={props.onSubmitEditing} disabled={applying || !(props.editingDraft ?? "").trim()}>
+					<Button variant="default" size="sm" className="h-auto px-3 py-1 shadow-none" onClick={props.onSubmitEditing} disabled={applying || !(props.editingDraft ?? "").trim()}>
 						{t("environment.installsEditConfirm")}
 					</Button>
-					<Button variant="ghost" size="sm" className="h-auto px-2 py-1.5 shadow-none" onClick={props.onCancelEditing}>
+					<Button variant="ghost" size="sm" className="h-auto px-2 py-1 shadow-none" onClick={props.onCancelEditing}>
 						{t("environment.installsEditCancel")}
 					</Button>
 				</div>
@@ -227,9 +227,9 @@ function InstallationRow(props: InstallationRowProps) {
 	}
 
 	return (
-		<li className="flex shrink-0 items-center gap-3 rounded-md border border-border-subtle bg-bg-panel px-2.5 py-1.5">
-			<div className="flex min-w-0 flex-1 flex-col gap-0.5">
-				<div className="flex min-w-0 items-center gap-1.5">
+		<li className="flex shrink-0 items-center gap-3 rounded-md border border-border-subtle bg-bg-panel px-2 py-1">
+			<div className="flex min-w-0 flex-1 flex-col gap-1">
+				<div className="flex min-w-0 items-center gap-1">
 					{/* 路径是主角：单行截断，完整值进 title，不让它把卡片撑高 */}
 					<code className="min-w-0 flex-1 truncate font-mono text-text-primary text-caption" title={installation.path}>
 						{installation.path}
@@ -237,7 +237,7 @@ function InstallationRow(props: InstallationRowProps) {
 					{installation.missing && <span className="shrink-0 text-danger text-caption">{t("environment.installMissing")}</span>}
 				</div>
 				{/* 来源 / 版本 / 版本提示挤在同一行：以前各占一行，四份安装就占满一整屏 */}
-				<div className="flex min-w-0 items-center gap-1.5 text-text-tertiary text-caption">
+				<div className="flex min-w-0 items-center gap-1 text-text-tertiary text-caption">
 					<span className="truncate">{t(piInstallationSourceKey(installation.source))}</span>
 					<span className="shrink-0" aria-hidden="true">
 						·
@@ -253,25 +253,25 @@ function InstallationRow(props: InstallationRowProps) {
 				    放在右侧操作簇里而不是路径行：行是两行文本、操作按钮垂直居中，
 				    徽章留在第一行会比按钮高出半行，看起来是歪的。 */}
 				{badgeKey && (
-					<span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-accent-soft px-1.5 py-0.5 text-text-primary text-caption">
+					<span className="inline-flex shrink-0 items-center gap-1 rounded-sm bg-accent-soft px-1 py-1 text-text-primary text-caption">
 						{badge === "active" && <Check size={11} strokeWidth={3} aria-hidden="true" />}
 						{t(badgeKey)}
 					</span>
 				)}
 				{actions.canUse && (
-					<Button variant="secondary" size="sm" className="h-auto shrink-0 px-2.5 py-1 shadow-none" onClick={() => props.onChoose(installation.path)} disabled={applying || installation.missing}>
+					<Button variant="secondary" size="sm" className="h-auto shrink-0 px-2 py-1 shadow-none" onClick={() => props.onChoose(installation.path)} disabled={applying || installation.missing}>
 						{applying ? t("environment.installsApplying") : t("environment.installsUse")}
 					</Button>
 				)}
 				{/* 编辑/移除只对「我添加的」开放：自动发现的项是系统事实，不给改 */}
 				{actions.canEdit && props.onStartEditing && !compact && (
 					<>
-						<Button variant="ghost" size="sm" className="h-auto gap-1 px-1.5 py-1 text-text-secondary text-caption shadow-none" onClick={props.onStartEditing} aria-label={t("environment.installsEdit")} title={t("environment.installsEdit")}>
+						<Button variant="ghost" size="sm" className="h-auto gap-1 px-1 py-1 text-text-secondary text-caption shadow-none" onClick={props.onStartEditing} aria-label={t("environment.installsEdit")} title={t("environment.installsEdit")}>
 							<Pencil size={13} strokeWidth={2} aria-hidden="true" />
 							{t("environment.installsEdit")}
 						</Button>
 						{props.onRemoveCustomPath && (
-							<Button variant="ghost" size="sm" className="h-auto gap-1 px-1.5 py-1 text-text-secondary text-caption shadow-none" onClick={() => void props.onRemoveCustomPath?.(installation.path)} aria-label={t("environment.installsRemove")} title={t("environment.installsRemove")}>
+							<Button variant="ghost" size="sm" className="h-auto gap-1 px-1 py-1 text-text-secondary text-caption shadow-none" onClick={() => void props.onRemoveCustomPath?.(installation.path)} aria-label={t("environment.installsRemove")} title={t("environment.installsRemove")}>
 								<Trash2 size={13} strokeWidth={2} aria-hidden="true" />
 								{t("environment.installsRemove")}
 							</Button>

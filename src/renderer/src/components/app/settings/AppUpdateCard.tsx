@@ -102,10 +102,10 @@ export function AppUpdateCard(props: AppUpdateCardProps) {
 				<div className="flex items-center gap-2">
 					<span className="text-body">{t("app.updateCardVersion", { version: props.appVersion })}</span>
 					{/* 通道徽章：dev=琥珀、stable=绿，语义色区分当前跟踪的发布线。 */}
-					<span className={cn("rounded px-1.5 py-0.5 text-micro font-medium", props.channel === "dev" ? "bg-warning/15 text-warning" : "bg-success/15 text-success")}>{t(props.channel === "dev" ? "settings.channelBadgeDev" : "settings.channelBadgeStable")}</span>
+					<span className={cn("rounded px-1 py-1 text-micro font-medium", props.channel === "dev" ? "bg-warning/15 text-warning" : "bg-success/15 text-success")}>{t(props.channel === "dev" ? "settings.channelBadgeDev" : "settings.channelBadgeStable")}</span>
 					{/* 来源徽章（中性色，与通道徽章的语义色区分）：只在非发布产物出现——
 					    本机打包/源码运行的版本号抄 package.json，与发布版同号，不标出来会被误认为官方包。 */}
-					{props.buildOrigin !== "release" && <span className="rounded bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground">{t("settings.buildOriginLocal")}</span>}
+					{props.buildOrigin !== "release" && <span className="rounded bg-muted px-1 py-1 text-micro font-medium text-muted-foreground">{t("settings.buildOriginLocal")}</span>}
 				</div>
 				<Button variant="secondary" size="sm" onClick={props.onCheckUpdate} loading={props.checking || phase === "checking"}>
 					{t("settings.checkUpdate")}

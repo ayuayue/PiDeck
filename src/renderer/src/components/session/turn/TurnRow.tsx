@@ -65,8 +65,6 @@ export type TurnRowProps = {
 	acpToolId?: string;
 	/** 新消息入场动画：仅发送后尾部新增的消息播放一次 */
 	fresh?: boolean;
-	/** 上滚窗口扩展时顶部新增的轮次：播放「从顶部淡入」过渡（2026-12 体验优化） */
-	topFresh?: boolean;
 	onPreviewImage: (image: ImageContent) => void;
 	showThinking?: boolean;
 	isStreaming?: boolean;
@@ -286,6 +284,11 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	// 同上一层的道理：`groupTurnProcess` 每次新建过程组节点对象，成员引用相同时也一样。
 	const processNodes = useReusedList(() => groupTurnProcess(displayItems), [displayItems], sameTurnProcessNode);
 	const latestProcessGroupId = useMemo(() => lastProcessGroup(processNodes)?.id, [processNodes]);
+	// 历史页初次挂载时，不让折叠内容逐行读取动画样式。首次打开后保留退场动画。
+	const [processMounted, setProcessMounted] = useState(stepsVisible);
+	useEffect(() => {
+		if (stepsVisible) setProcessMounted(true);
+	}, [stepsVisible]);
 	const { groupState: processGroupState, toggleGroup: toggleProcessGroup, syncLatestGroup: syncLatestProcessGroup, clearAutoGroup: clearAutoProcessGroup, reset: resetProcessGroups } = useProcessGroupOpenState(props.sessionId, run.id);
 	useEffect(() => {
 		if (!stepsVisible) {
@@ -368,7 +371,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	const pendingAssistantKind = props.pendingHistoryMutation && (props.pendingHistoryMutation.kind === "edit" || props.pendingHistoryMutation.kind === "delete") && runContainsMessage(run, props.pendingHistoryMutation.messageId) ? props.pendingHistoryMutation.kind : null;
 
 	return (
-		<article ref={rowRef} className={`turn-row mb-6 w-full min-w-0 max-w-full ${props.agentRunning && !isComplete ? "turn-row--running" : isComplete ? "turn-row--complete" : "turn-row--pending"} ${props.fresh ? "turn-row--fresh" : ""} ${props.topFresh ? "turn-row--top-fresh" : ""}`} data-message-id={run.id}>
+		<article ref={rowRef} className={`turn-row group/turn mb-6 w-full min-w-0 max-w-full ${props.agentRunning && !isComplete ? "turn-row--running" : isComplete ? "turn-row--complete" : "turn-row--pending"} ${props.fresh ? "turn-row--fresh" : ""}`} data-message-id={run.id}>
 			<div className="flex min-w-0 flex-col gap-3">
 				{/* 行头：头像 + Pi/DSH 署名 + 时间。耗时与本轮模型名都不放行头——回复生成时用户视线在底部，
 				    统一显示在 turn 尾部（见底部耗时行），不用翻回开头看跑了多久、用的是哪个模型。 */}
@@ -396,25 +399,27 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 								toggleSteps();
 							}}
 						/>
-						<CollapsibleContent className="execution-summary-details data-[state=open]:overflow-visible">
-							{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
-							<ProcessFold
-								nodes={processNodes}
-								stepsVisible={stepsVisible}
-								agentRunning={props.agentRunning}
-								showThinking={props.showThinking}
-								sessionId={props.sessionId}
-								liveInterimId={liveInterimId}
-								groupState={processGroupState}
-								onToggleGroup={toggleProcessGroup}
-								onOpenFile={props.onOpenFile}
-								onOpenExternal={props.onOpenExternal}
-								onCollapse={toggleSteps}
-							/>
-						</CollapsibleContent>
+						{(stepsVisible || processMounted) && (
+							<CollapsibleContent className="execution-summary-details data-[state=open]:overflow-visible">
+								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
+								<ProcessFold
+									nodes={processNodes}
+									stepsVisible={stepsVisible}
+									agentRunning={props.agentRunning}
+									showThinking={props.showThinking}
+									sessionId={props.sessionId}
+									liveInterimId={liveInterimId}
+									groupState={processGroupState}
+									revealMessageId={revealRequest?.messageId}
+									onToggleGroup={toggleProcessGroup}
+									onOpenFile={props.onOpenFile}
+									onOpenExternal={props.onOpenExternal}
+									onCollapse={toggleSteps}
+								/>
+							</CollapsibleContent>
+						)}
 					</Collapsible>
 				)}
-
 				{/* Live 正文：折叠容器外常显，确保流式 DOM 可采样、不被 Collapsible 卸载 */}
 				{liveInterimId && props.sessionId && <InterimAnswer mode="live" sessionId={props.sessionId} hidden={false} isStreaming={Boolean(props.isStreaming || props.agentRunning || liveInterimId)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />}
 
@@ -463,6 +468,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 					showTurnModel={showTurnModel}
 					turnModel={turnModel}
 					pendingKind={pendingAssistantKind}
+					revealOnHover={!props.isLatestRun}
 				/>
 			</div>
 		</article>
@@ -487,7 +493,6 @@ function turnRowPropsEqual(prev: TurnRowProps, next: TurnRowProps): boolean {
 		prev.sessionId === next.sessionId &&
 		prev.backend === next.backend &&
 		prev.fresh === next.fresh &&
-		prev.topFresh === next.topFresh &&
 		prev.showThinking === next.showThinking &&
 		prev.liveThinkingId === next.liveThinkingId &&
 		prev.agentRunning === next.agentRunning &&

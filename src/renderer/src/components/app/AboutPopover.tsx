@@ -86,7 +86,7 @@ export function AboutPopover(props: AboutPopoverProps) {
 
 					<p className="text-xs leading-relaxed text-muted-foreground">{t("about.description")}</p>
 
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-1">
 						<BlockLabel>{t("about.runtimeInfo")}</BlockLabel>
 						{/* 探测失败/未安装的版本显示 —，同样保留行结构便于对照 */}
 						<VersionRow label="Pi CLI" value={info.piVersion} />
@@ -102,14 +102,14 @@ export function AboutPopover(props: AboutPopoverProps) {
 					</div>
 
 					{(info.buildTime || info.installedAt) && (
-						<div className="flex flex-col gap-1.5">
+						<div className="flex flex-col gap-1">
 							<BlockLabel>{t("about.timestamps")}</BlockLabel>
 							{info.buildTime && <TimeRow label={t("about.buildTime")} value={info.buildTime} />}
 							{info.installedAt && <TimeRow label={t("about.installedAt")} value={info.installedAt} />}
 						</div>
 					)}
 
-					<div className="flex flex-col gap-0.5 border-t border-border/50 pt-2">
+					<div className="flex flex-col gap-1 border-t border-border/50 pt-2">
 						<AboutLinkRow icon={Globe} label={t("about.website")} url={WEBSITE_URL} onOpen={openExternal} />
 						<AboutLinkRow icon={FolderGit2} label={t("about.github")} url={githubUrl} onOpen={openExternal} />
 						{/* 更新日志：应用内弹窗，不是外链——与上面三行的区别是点开先看内容再决定是否跳浏览器 */}

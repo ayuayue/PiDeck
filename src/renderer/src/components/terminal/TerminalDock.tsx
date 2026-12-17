@@ -545,15 +545,15 @@ export function TerminalDock(props: {
 				{/* Shell 下拉菜单 absolute 向上弹出会超出 terminal-tabs（overflow-hidden）而被裁剪，
 			    所以左侧整体包一层无 overflow 的容器，选择器独立于 tabs 滚动域之外 */}
 				<div className="flex min-w-0 items-center">
-					<div className="terminal-tabs flex min-w-0 items-center gap-0.5 overflow-hidden">
+					<div className="terminal-tabs flex min-w-0 items-center gap-1 overflow-hidden">
 						{/* 关闭 Tab 用 RemovalList 淡出，剩余 Tab 自动收拢。 */}
 						<RemovalList remainingIds={tabs.map((tab) => tab.id)}>
 							{tabs.map((tab) => (
-								<RemovalRow key={tab.id} itemId={tab.id} data-close-scope="local-tab" data-close-id={tab.id} className={`terminal-tab inline-flex max-w-[9rem] items-center gap-0.5 rounded-md px-0.5 pl-2${tab.id === activeTab?.id ? " active" : ""}`}>
+								<RemovalRow key={tab.id} itemId={tab.id} data-close-scope="local-tab" data-close-id={tab.id} className={`terminal-tab inline-flex max-w-[9rem] items-center gap-1 rounded-md px-1 pl-2${tab.id === activeTab?.id ? " active" : ""}`}>
 									<Button
 										variant="ghost"
 										size="sm"
-										className="terminal-tab-label h-auto min-w-0 flex-1 justify-start truncate px-2 py-0.5 max-w-[6.5rem] min-w-0 flex-1 truncate text-left"
+										className="terminal-tab-label h-auto min-w-0 flex-1 justify-start truncate px-2 py-1 max-w-[6.5rem] min-w-0 flex-1 truncate text-left"
 										onClick={() => {
 											setActiveTabId(tab.id);
 											props.onCollapsedChange(false);
@@ -570,7 +570,7 @@ export function TerminalDock(props: {
 													tabIndex={pendingReopenTabIds.has(tab.id) ? -1 : 0}
 													aria-busy={pendingReopenTabIds.has(tab.id)}
 													aria-disabled={pendingCreates > 0 || pendingReopenTabIds.has(tab.id)}
-													className="ml-1 inline-flex items-center gap-0.5 rounded px-1 text-micro text-muted-foreground underline-offset-2 transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground hover:underline active:scale-[0.98] focus-visible:ring-1 focus-visible:ring-ring"
+													className="ml-1 inline-flex items-center gap-1 rounded px-1 text-micro text-muted-foreground underline-offset-2 transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent hover:text-foreground hover:underline active:scale-[0.98] focus-visible:ring-1 focus-visible:ring-ring"
 													title={t("terminal.reopenTitle")}
 													onClick={(event) => {
 														event.stopPropagation();
@@ -618,8 +618,8 @@ export function TerminalDock(props: {
 									{pendingCreates > 0 ? <Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" /> : <ChevronDown size={12} />}
 								</Button>
 							</PopoverTrigger>
-							<PopoverContent side="top" align="start" className="w-44 gap-0.5 p-1.5">
-								<strong className="px-1 py-0.5 text-xs">{t("terminal.selectShell")}</strong>
+							<PopoverContent side="top" align="start" className="w-44 gap-1 p-1">
+								<strong className="px-1 py-1 text-xs">{t("terminal.selectShell")}</strong>
 								{shells.length === 0 && <span className="block px-1 py-1 text-micro text-muted-foreground">{t("terminal.shellEmpty")}</span>}
 								{shells.map((s) => (
 									<Button
@@ -647,7 +647,7 @@ export function TerminalDock(props: {
 						</span>
 					)}
 				</div>
-				<div className="terminal-actions flex shrink-0 items-center gap-0.5">
+				<div className="terminal-actions flex shrink-0 items-center gap-1">
 					<Popover open={themeMenuOpen} onOpenChange={setThemeMenuOpen}>
 						<PopoverTrigger asChild>
 							<Button type="button" variant="ghost" size="icon-xs" className="terminal-icon-btn size-6 inline-grid size-6 place-items-center rounded-md" title={t("terminal.more")}>

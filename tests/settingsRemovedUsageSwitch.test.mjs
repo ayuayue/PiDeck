@@ -59,7 +59,7 @@ test("SettingsStore 启动时清理旧字段并落盘一次（否则永远写回
 
 test("自动查询按 provider 开关或 ACP 工具能力门控（不读全局 settings）", () => {
 	const hook = read("src/renderer/src/hooks/useProviderUsage.ts");
-	// pi/dsh use the provider state table's enabled flag. ACP usage-capable tools (currently Antigravity) pass their toolId directly.
+	// pi/dsh use the provider state table's enabled flag; ACP usage-capable tools pass their toolId directly because they have no provider state table.
 	assert.match(hook, /const queryEnabled = backend === "acp" \? Boolean\(provider\) : state\?\.enabled === true;/);
 	assert.match(hook, /if \(!provider \|\| !cacheKey \|\| !queryEnabled\) return;/);
 	assert.doesNotMatch(hook, /useAtomValue\(providerUsageAutoQueryEnabledAtom\)/);

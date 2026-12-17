@@ -92,7 +92,7 @@ export function CopyButton(props: { text: string }) {
 export function SecretInput(props: { value: string; onChange: (v: string) => void; placeholder?: string; ariaLabel?: string; disabled?: boolean }) {
 	const [visible, setVisible] = useState(false);
 	return (
-		<div className="flex w-full items-center gap-1.5">
+		<div className="flex w-full items-center gap-1">
 			<Input
 				type={visible ? "text" : "password"}
 				aria-label={props.ariaLabel}
@@ -145,7 +145,7 @@ export function ConfigSelect(props: {
 				{props.value === "" && <SelectItem value={SENTINEL} className="hidden" aria-hidden="true" />}
 				{hasCustom && (
 					<SelectItem value={props.value}>
-						<span className="flex flex-col items-start gap-0.5">
+						<span className="flex flex-col items-start gap-1">
 							<span className="text-control font-semibold">
 								{t("config.apiTypeCustom")}: {props.value}
 							</span>
@@ -174,7 +174,7 @@ export function ConfigSelect(props: {
  * 3. 交互/动画与全局 shadcn 下拉一致。
  * 浮层滚动由 ui-shadcn/popover.tsx 内置的 floatingWheelGuard 兜底（见 lib/floatingWheelGuard）。
  */
-export function ConfigComboboxInput(props: { value: string; options: Array<{ value: string; label?: string; group?: string }>; onChange: (value: string) => void; placeholder?: string }) {
+export function ConfigComboboxInput(props: { value: string; options: Array<{ value: string; label?: string; group?: string }>; onChange: (value: string) => void; placeholder?: string; wrapOptions?: boolean }) {
 	const [open, setOpen] = useState(false);
 	const [filter, setFilter] = useState("");
 	const filtered = filterComboboxOptions(props.options, filter);
@@ -203,6 +203,7 @@ export function ConfigComboboxInput(props: { value: string; options: Array<{ val
 					type="text"
 					readOnly
 					value={props.value}
+					title={props.wrapOptions && props.value ? props.value : undefined}
 					placeholder={props.placeholder}
 					className="h-8 min-w-0 w-full flex-1 cursor-pointer rounded-sm border border-border-subtle bg-bg-panel px-3 text-control text-text-primary outline-none focus:border-[var(--color-accent)] focus:shadow-[var(--focus-ring)]"
 					onKeyDown={(event) => {
@@ -242,9 +243,7 @@ export function ConfigComboboxInput(props: { value: string; options: Array<{ val
 								)}
 								{section.items.map((option) => (
 									<CommandItem key={option.value} value={option.value} onSelect={() => commit(option.value)}>
-										<span className="flex min-w-0 flex-1 items-center gap-2 truncate">
-											<span className="truncate">{option.label ?? option.value}</span>
-										</span>
+										<span className={cn("min-w-0 flex-1", props.wrapOptions ? "whitespace-normal wrap-anywhere" : "truncate")}>{option.label ?? option.value}</span>
 										{option.value === props.value && <Check className="size-3.5 shrink-0" aria-hidden="true" />}
 									</CommandItem>
 								))}
@@ -275,7 +274,7 @@ export function ApiTypeInput(props: { value: string; onChange: (value: string) =
 				{!props.value && <SelectItem value={SENTINEL} className="hidden" aria-hidden="true" />}
 				{isCustom && (
 					<SelectItem value={props.value}>
-						<span className="flex flex-col items-start gap-0.5">
+						<span className="flex flex-col items-start gap-1">
 							<span className="text-control font-semibold">
 								{t("config.apiTypeCustom")}: {props.value}
 							</span>
@@ -285,7 +284,7 @@ export function ApiTypeInput(props: { value: string; onChange: (value: string) =
 				)}
 				{options.map((option) => (
 					<SelectItem key={option} value={option}>
-						<span className="flex flex-col items-start gap-0.5">
+						<span className="flex flex-col items-start gap-1">
 							<span className="text-control font-semibold">{API_TYPE_LABELS[option] || option}</span>
 							<small className="text-micro leading-[1.4] text-text-tertiary">{getApiTypeDescription(option)}</small>
 						</span>
@@ -303,9 +302,9 @@ export function ApiTypeInput(props: { value: string; onChange: (value: string) =
  */
 export function CreateResourceCard(props: { title: string; submit: ReactNode; children: ReactNode }) {
 	return (
-		<section className="grid gap-3 rounded-lg border border-border-subtle bg-bg-muted p-3.5">
+		<section className="grid gap-3 rounded-lg border border-border-subtle bg-bg-muted p-3">
 			<strong className="text-control font-semibold text-foreground">{props.title}</strong>
-			<div className="grid max-w-3xl gap-2.5">
+			<div className="grid max-w-3xl gap-2">
 				{props.children}
 				{/* 提交按钮靠右收尾：与字段左对齐同一条轴线，不再孤零零贴在卡片左下角 */}
 				<div className="flex justify-end">{props.submit}</div>

@@ -272,7 +272,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					</pre>
 				)}
 				{/* 升级只换可执行文件：已开的会话仍跑旧 pi 进程（toast 一闪而过，这里留一行常驻提示）。 */}
-				{props.piUpdateResult?.updated ? <p className="mt-1.5 text-chat-detail text-text-tertiary">{t("settings.piUpdateRestartAgents")}</p> : null}
+				{props.piUpdateResult?.updated ? <p className="mt-1 text-chat-detail text-text-tertiary">{t("settings.piUpdateRestartAgents")}</p> : null}
 
 				{/* Pi 来源：Windows 原生 / WSL（仅 Windows 可见）。
 				    分隔线由本块自己带（mt/pt + border-t）：写成独立元素的话，
@@ -281,7 +281,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					<div id="settings-section-dev-pi-source" className="setting-pi-source-block mt-3 border-0 border-t border-border-subtle pt-3">
 						<div className="setting-pi-source-row">
 							<span>{t("settings.piSource.label")}</span>
-							<div className="grid gap-1.5">
+							<div className="grid gap-1">
 								<Select
 									value={draft.wslEnabled ? "wsl" : "windows"}
 									onValueChange={(value) => {
@@ -306,7 +306,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 							<div id="settings-section-dev-wsl-config" className="setting-pi-wsl-config">
 								<div className="setting-wsl-fields">
 									{wslDistros.length > 0 ? (
-										<div className="grid min-w-[160px] flex-1 gap-1.5">
+										<div className="grid min-w-[160px] flex-1 gap-1">
 											<span className="text-control font-medium text-foreground">{t("settings.wsl.distro")}</span>
 											<Select
 												value={draft.wslDistro}
@@ -328,7 +328,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 											</Select>
 										</div>
 									) : (
-										<div className="grid min-w-[160px] flex-1 gap-1.5">
+										<div className="grid min-w-[160px] flex-1 gap-1">
 											<span className="text-control font-medium text-foreground">{t("settings.wsl.distro")}</span>
 											<Input
 												type="text"
@@ -343,7 +343,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 									)}
 									{wslDistrosLoading && <small className="setting-status info">{t("settings.wsl.detectingDistros")}</small>}
 									<div className="setting-wsl-user-row">
-										<div className="grid min-w-[160px] flex-1 gap-1.5">
+										<div className="grid min-w-[160px] flex-1 gap-1">
 											<span className="text-control font-medium text-foreground">{t("settings.wsl.user")}</span>
 											<Input
 												type="text"
@@ -432,7 +432,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					onInstallUpdate={props.onInstallUpdate}
 				/>
 				{updateStatus?.deliveryMode === "manual" ? (
-					<p className="px-0.5 text-caption text-muted-foreground">
+					<p className="px-1 text-caption text-muted-foreground">
 						{t(updateStatus.deliveryReason === "mac-unsigned" ? "settings.macManualUpdateDesc" : updateStatus.deliveryReason === "linux-arm64" ? "settings.linuxArm64ManualUpdateDesc" : props.appInfo.platform === "linux" ? "settings.linuxPackageManualUpdateDesc" : "settings.manualUpdateDesc")}
 					</p>
 				) : (
@@ -454,7 +454,7 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 							{t("settings.dataEnvSwitchButton")}
 						</Button>
 					</SettingRow>
-					{dataEnvSwitchFailed && <p className="px-0.5 text-caption text-destructive">{t("dataMode.modeChangeFailed")}</p>}
+					{dataEnvSwitchFailed && <p className="px-1 text-caption text-destructive">{t("dataMode.modeChangeFailed")}</p>}
 					{dataEnvConfirmOpen && <ConfirmDialog title={t("settings.dataEnvSwitchButton")} message={t("settings.dataEnvSwitchConfirmDesc")} onConfirm={handleSwitchDataMode} onCancel={() => setDataEnvConfirmOpen(false)} />}
 				</SettingsSection>
 			)}
@@ -519,14 +519,14 @@ export const DevTab = memo(function DevTab(props: DevTabProps) {
 					onChange={(checked) => updateDraft({ electronChromiumSandbox: checked })}
 				/>
 				{/* id 用于深链：扩展被禁用启动的提示可直达本组启动参数（见 useSettingsFocus） */}
-				<div id="settings-section-dev-pi-rpc" className="px-0.5 pb-1 pt-3">
+				<div id="settings-section-dev-pi-rpc" className="px-1 pb-1 pt-3">
 					<span className="text-caption font-semibold tracking-[0.06em] text-muted-foreground">{t("settings.piRpcStartup")}</span>
-					<p className="mt-0.5 text-caption text-muted-foreground">{t("settings.piRpcStartupDesc")}</p>
+					<p className="mt-1 text-caption text-muted-foreground">{t("settings.piRpcStartupDesc")}</p>
 				</div>
 				<SettingSwitchRow anchor="dev-pi-rpc-offline" title={t("settings.piRpcOffline")} description={t("settings.piRpcOfflineDesc")} checked={draft.piRpcOffline} onChange={(checked) => updateDraft({ piRpcOffline: checked })} />
 				<SettingSwitchRow anchor="dev-pi-rpc-no-extensions" title={t("settings.piRpcNoExtensions")} description={t("settings.piRpcNoExtensionsDesc")} checked={draft.piRpcNoExtensions} onChange={(checked) => updateDraft({ piRpcNoExtensions: checked })} />
 				<SettingSwitchRow anchor="dev-pi-rpc-no-skills" title={t("settings.piRpcNoSkills")} description={t("settings.piRpcNoSkillsDesc")} checked={draft.piRpcNoSkills} onChange={(checked) => updateDraft({ piRpcNoSkills: checked })} />
-				<SettingSwitchRow anchor="dev-standby-runtime" title={t("settings.standbyRuntimeEnabled")} description={t("settings.standbyRuntimeEnabledDesc")} checked={draft.standbyRuntimeEnabled !== false} onChange={(checked) => updateDraft({ standbyRuntimeEnabled: checked })} />
+				<SettingSwitchRow anchor="dev-standby-runtime" title={t("settings.standbyRuntimeEnabled")} description={t("settings.standbyRuntimeEnabledDesc")} checked={draft.standbyRuntimeEnabled === true} onChange={(checked) => updateDraft({ standbyRuntimeEnabled: checked })} />
 			</SettingsSection>
 
 			{/* 调试 */}

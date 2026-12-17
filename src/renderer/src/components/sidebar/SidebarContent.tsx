@@ -39,9 +39,16 @@ import { planSidebarProjectReveal } from "./projectRevealModel";
 import { isLocalProject } from "../../../../shared/projectLocation";
 import { formatAccelerator } from "../../../../shared/shortcuts";
 import { desktopApi } from "../../desktopApi";
+import { shouldOpenSessionSearch } from "../../utils/editorFindBridge";
+import { isEditableTarget } from "../../utils/fileSearchTrigger";
 import { useShortcutBindings } from "../../hooks/useShortcutBindings";
 import { useFavorites } from "../../hooks/useFavorites";
 import { useRelativeTimeTicker } from "../../hooks/sidebar/useSessionActivityClock";
+
+/** 顶部动作行（新建 / 搜索 / 更多）：次级灰 13px，hover 才加深——不与下方会话列表抢视觉重心。 */
+const ACTION_ROW_CLASS = "group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-control text-text-secondary hover:text-foreground transition-colors hover:bg-bg-hover";
+/** 快捷键默认隐藏，行 hover 时才淡入（无边框）；键位跟随设置页自定义（useShortcutBindings）。 */
+const ACTION_KBD_CLASS = "flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1 text-micro text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100";
 
 export type SidebarActions = {
 	projects: {
@@ -241,24 +248,13 @@ export function SidebarContent(props: SidebarContentProps) {
 	const newSessionKbd = shortcutBindings ? formatAccelerator(shortcutBindings.openNewSession, platform) : "Ctrl+N";
 	const searchKbd = shortcutBindings ? formatAccelerator(shortcutBindings.openSearch, platform) : "Ctrl+F";
 
-	// 全局快捷键：新建会话（打开引导页）与搜索（打开命令面板）由主进程
-	// before-input-event 匹配（键位可设置页自定义）后广播 appShortcutTriggered；
-	// 这里只负责执行 UI 动作。输入框/内容可编辑区域聚焦时跳过（广播已由主进程
-	// preventDefault，跳过只是不执行，不会误触发页面行为），避免打字时误开面板。
+	// 主进程 before-input-event 已吞键，Ctrl/Cmd+F 要先让文件视图处理。
 	useEffect(() => {
 		return desktopApi.app.onShortcutTriggered((id) => {
-			if (id !== "openNewSession" && id !== "openSearch") return;
-			const target = document.activeElement;
-			if (target instanceof HTMLElement && (target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement)) {
-				return;
-			}
-			if (id === "openNewSession") {
-				props.onOpenNewSession?.();
-			} else {
-				setSearchOpen(true);
-			}
+			if (id === "openNewSession" && !isEditableTarget(document.activeElement)) props.onOpenNewSession?.();
+			if (id === "openSearch" && shouldOpenSessionSearch(shortcutBindings?.openSearch, platform)) setSearchOpen(true);
 		});
-	}, [props.onOpenNewSession]);
+	}, [props.onOpenNewSession, shortcutBindings?.openSearch, platform]);
 	const menuSessionRecord = menu?.kind === "session" ? controller.catalog.sessionsByProject[menu.projectId]?.find((session) => session.id === menu.sessionId) : undefined;
 	const menuDraft = menu?.kind === "draft" ? controller.catalog.sessionsByProject[menu.projectId]?.find((session) => session.id === menu.sessionId) : undefined;
 	const menuSession = menuSessionRecord ? sessionRecordToSummary(menuSessionRecord) : undefined;
@@ -379,19 +375,16 @@ export function SidebarContent(props: SidebarContentProps) {
             新建会话 → 打开初始引导页（居中输入框 + 项目下拉切换后可直接对话）；
             搜索 → 打开 MorphingSearch 命令面板。把搜索从整行输入框收敛成单个动作项，
             消除与下方胶囊分段的样式重复。底部细分割线与下方分组区分，避免与分段栏粘连。 */}
-				<div className={cn("flex shrink-0 flex-col gap-0.5 pt-1 pb-2", !props.simple && "border-b border-border/40")}>
-					<button type="button" className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-body text-foreground transition-colors hover:bg-bg-hover" aria-label={t("app.newSession")} title={t("app.newSession")} onClick={() => props.onOpenNewSession?.()}>
+				<div className={cn("flex shrink-0 flex-col gap-1 pt-1 pb-2", !props.simple && "border-b border-border/40")}>
+					<button type="button" className={ACTION_ROW_CLASS} aria-label={t("app.newSession")} title={t("app.newSession")} onClick={() => props.onOpenNewSession?.()}>
 						<CirclePlus className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-						<span className="min-w-0 flex-1 truncate font-medium">{t("app.newSession")}</span>
-						{/* 快捷键默认隐藏，行 hover 时才淡入（无边框，弱化到只剩文字），避免常驻视觉噪音；
-                键位跟随设置页自定义（useShortcutBindings） */}
-						<kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1 text-micro text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">{newSessionKbd}</kbd>
+						<span className="min-w-0 flex-1 truncate">{t("app.newSession")}</span>
+						<kbd className={ACTION_KBD_CLASS}>{newSessionKbd}</kbd>
 					</button>
-					<button ref={searchTriggerRef} type="button" className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-body text-foreground transition-colors hover:bg-bg-hover" aria-label={t("app.searchSessions")} title={t("app.searchSessions")} onClick={() => setSearchOpen(true)}>
+					<button ref={searchTriggerRef} type="button" className={ACTION_ROW_CLASS} aria-label={t("app.searchSessions")} title={t("app.searchSessions")} onClick={() => setSearchOpen(true)}>
 						<Search className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-						<span className="min-w-0 flex-1 truncate font-medium">{t("app.searchSessions")}</span>
-						{/* 快捷键默认隐藏，行 hover 时才淡入；键位跟随设置页自定义（useShortcutBindings） */}
-						<kbd className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-md px-1 text-micro text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">{searchKbd}</kbd>
+						<span className="min-w-0 flex-1 truncate">{t("app.searchSessions")}</span>
+						<kbd className={ACTION_KBD_CLASS}>{searchKbd}</kbd>
 					</button>
 					{/* 宿主插件面板入口：插件贡献的行是用户自己装的模块入口，固定排在「更多」之上——
 					    否则「更多」展开的三件套会夹在插件行之前，越展开越乱。无已启用面板时组件自身不渲染。 */}
@@ -399,12 +392,12 @@ export function SidebarContent(props: SidebarContentProps) {
 					{/* 低频入口折叠组：定时任务 / 智能体 / 收藏，固定排在动作区最末（插件行之后）。展开后按原顺序平铺，
 					    不改变各自行为（定时任务仍有运行中呼吸点，智能体/收藏各自打开页面 Tab）。
 					    箭头与树节点同向：收起指向右（▸），展开转向下（▾）——不是反过来的「收起下指、展开上指」。 */}
-					<button type="button" className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-body text-foreground transition-colors hover:bg-bg-hover" aria-expanded={moreActionsOpen} aria-controls="sidebar-more-actions" title={t("common.more")} onClick={() => setMoreActionsOpen((v) => !v)}>
+					<button type="button" className={ACTION_ROW_CLASS} aria-expanded={moreActionsOpen} aria-controls="sidebar-more-actions" title={t("common.more")} onClick={() => setMoreActionsOpen((v) => !v)}>
 						<ChevronRight className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-fast", moreActionsOpen && "rotate-90")} aria-hidden="true" />
-						<span className="min-w-0 flex-1 truncate font-medium">{t("common.more")}</span>
+						<span className="min-w-0 flex-1 truncate">{t("common.more")}</span>
 					</button>
 					{moreActionsOpen ? (
-						<div id="sidebar-more-actions" className="flex flex-col gap-0.5">
+						<div id="sidebar-more-actions" className="flex flex-col gap-1">
 							<AutomationDockButton />
 							<AgentMarketDockButton />
 							<FavoritesDockButton />
@@ -456,16 +449,16 @@ export function SidebarContent(props: SidebarContentProps) {
 						}}
 						variant="pill"
 					>
-						<TabsList className="w-full rounded-full bg-muted/70 p-0.5 [&>div]:min-w-0 [&>div]:flex-1">
-							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-2 py-1.5 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
+						<TabsList className="w-full rounded-full bg-muted/70 p-1 [&>div]:min-w-0 [&>div]:flex-1">
+							<TabsTrigger value="active" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "active" && "text-foreground")} indicatorClassName="bg-bg-active">
 								<Activity className="size-3.5 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarActive")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-2 py-1.5 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
+							<TabsTrigger value="chats" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "chats" && "text-foreground")} indicatorClassName="bg-bg-active">
 								<MessageSquare className="size-3.5 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarChats")}</span>
 							</TabsTrigger>
-							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1.5 overflow-hidden px-2 py-1.5 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
+							<TabsTrigger value="projects" className={cn("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs", controller.navTab === "projects" && "text-foreground")} indicatorClassName="bg-bg-active">
 								<Folder className="size-3.5 shrink-0" aria-hidden="true" />
 								<span className="truncate">{t("app.sidebarProjects")}</span>
 							</TabsTrigger>
@@ -538,7 +531,7 @@ export function SidebarContent(props: SidebarContentProps) {
 										{hasPendingUpdate ? (
 											<div className="flex flex-col gap-1">
 												<span className="font-medium">{t("update.dotMenuTitle")}</span>
-												<ul className="flex flex-col gap-0.5">
+												<ul className="flex flex-col gap-1">
 													{updateItems.map((item) => (
 														<li key={item}>{item}</li>
 													))}

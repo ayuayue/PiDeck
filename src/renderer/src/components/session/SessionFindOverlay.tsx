@@ -166,7 +166,7 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 			role="dialog"
 			aria-label={t("sessionFind.open")}
 		>
-			<div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-border/40 px-2">
+			<div className="flex h-9 shrink-0 items-center gap-1 border-b border-border/40 px-2">
 				<Search size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 				<Input
 					ref={inputRef}
@@ -218,10 +218,10 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 								<button
 									type="button"
 									data-find-index={index}
-									className={`flex w-full shrink-0 flex-col gap-0.5 border-b border-border/20 px-3 py-1.5 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-accent/40 active:opacity-80${index === activeIndex ? " bg-accent/60" : ""}`}
+									className={`flex w-full shrink-0 flex-col gap-1 border-b border-border/20 px-3 py-1 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-accent/40 active:opacity-80${index === activeIndex ? " bg-accent/60" : ""}`}
 									onClick={() => jumpTo(index)}
 								>
-									<span className="flex items-center gap-1.5 text-micro text-muted-foreground">
+									<span className="flex items-center gap-1 text-micro text-muted-foreground">
 										<span className="shrink-0">{match.role === "user" ? t("sessionFind.roleUser") : t("sessionFind.roleAssistant")}</span>
 										{/* 时间是用户定位「哪一轮」的线索；条目 id 是内部标识，露出来只是噪音 */}
 										<span className="shrink-0 tabular-nums" title={formatAbsoluteTime(match.timestampMs)}>

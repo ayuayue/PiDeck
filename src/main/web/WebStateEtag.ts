@@ -20,6 +20,8 @@ import { createHash } from "node:crypto";
  * （Project[] / PublicSession[] / runtime 快照）都满足，调用方不必强转。
  */
 export type EtagState = {
+	agentRevision?: number;
+	archiveRevision?: number;
 	projects?: ReadonlyArray<unknown>;
 	sessions?: ReadonlyArray<unknown>;
 	runtimes?: ReadonlyArray<unknown>;
@@ -37,7 +39,7 @@ export function canonicalStateString(state: EtagState): string {
 	const projects = (state.projects ?? []).map((p) => [field(p, "id"), field(p, "name"), field(p, "path")].join("\u0001"));
 	const runtimes = (state.runtimes ?? []).map((r) => [field(r, "sessionId"), field(r, "agentId"), field(r, "status"), field(r, "runtimeGeneration")].join("\u0001"));
 	const pending = (state.pendingUiRequests ?? []).map((p) => [field(p, "sessionId"), field(p, "requestId")].join("\u0001"));
-	return [projects.join("\u0002"), sessions.join("\u0002"), runtimes.join("\u0002"), pending.join("\u0002")].join("\u0003");
+	return [projects.join("\u0002"), sessions.join("\u0002"), runtimes.join("\u0002"), pending.join("\u0002"), state.agentRevision, state.archiveRevision].join("\u0003");
 }
 
 /** 强 ETag 形态（含引号）：`"<16 hex>"`。 */

@@ -11,6 +11,10 @@ const {
 	setResourceRuleEnabled,
 	stripExactResourceRules,
 	stripPackageRootResourceRules,
+	setPackageFilterResourceEnabled,
+	setPackageDeltaResourceEnabled,
+	normalizePackageResourcePath,
+	isValidPackageResourceRelativePath,
 	hasExactResourceEntry,
 	resolveBuiltinExtensionState,
 	setBuiltinExtensionEnabled,
@@ -124,6 +128,26 @@ test("project package delta disable/enable use native pattern sets, not empty ar
 	assert.equal(isPackageDeltaFullyDisabled(enabled), false);
 	// 空的 delta 数组是「没有覆盖」，绝不能被当成停用
 	assert.equal(isPackageDeltaFullyDisabled({ source: "npm:demo", autoload: false, extensions: [] }), false);
+});
+
+test("package resource-level filters: normal package handles undefined/[]/existing patterns without touching globs", () => {
+	assert.equal(setPackageFilterResourceEnabled({ patterns: undefined, value: "skills/a/SKILL.md", enabled: true }), undefined, "已默认启用的无过滤状态不凭空写规则");
+	assert.deepEqual([...setPackageFilterResourceEnabled({ patterns: undefined, value: "skills/a/SKILL.md", enabled: false })], ["-skills/a/SKILL.md"]);
+	assert.deepEqual([...setPackageFilterResourceEnabled({ patterns: [], value: "skills/a/SKILL.md", enabled: false })], [], "已是整类全关，禁用单项保持 []");
+	assert.deepEqual([...setPackageFilterResourceEnabled({ patterns: [], value: "skills/a/SKILL.md", enabled: true })], ["!*", "+skills/a/SKILL.md"], "从 [] 开启单项必须用 !* 压住其余，不能只写 +path");
+	assert.equal(setPackageFilterResourceEnabled({ patterns: ["-skills/a/SKILL.md"], value: "skills/a/SKILL.md", enabled: true }), undefined, "取消唯一的 -path 开关后回到无过滤默认启用");
+	const preserved = [".\\skills\\a\\SKILL.md", "!secret/*", "-skills/b/SKILL.md", "+skills/c/SKILL.md"];
+	assert.deepEqual([...setPackageFilterResourceEnabled({ patterns: preserved, value: "skills/a/SKILL.md", enabled: false })], [".\\skills\\a\\SKILL.md", "!secret/*", "-skills/b/SKILL.md", "+skills/c/SKILL.md", "-skills/a/SKILL.md"], "保留普通 include/!glob 与其它精确规则，只替换目标项");
+	assert.deepEqual([...setPackageDeltaResourceEnabled({ patterns: ["!*", "!.*"], value: "skills/a/SKILL.md", enabled: true })], ["!*", "!.*", "+skills/a/SKILL.md"], "delta 后写 + 覆盖前面全关");
+	assert.deepEqual([...setPackageDeltaResourceEnabled({ patterns: undefined, value: "skills/a/SKILL.md", enabled: false })], ["-skills/a/SKILL.md"]);
+	assert.deepEqual([...setPackageDeltaResourceEnabled({ patterns: ["+skills/a/SKILL.md"], value: "skills/a/SKILL.md", enabled: false })], ["-skills/a/SKILL.md"]);
+});
+
+test("package resource relative path normalization and boundary validation", () => {
+	assert.equal(normalizePackageResourcePath(".\\skills\\office\\SKILL.md"), "skills/office/SKILL.md");
+	assert.equal(normalizePackageResourcePath("./skills/office/SKILL.md"), "skills/office/SKILL.md");
+	for (const good of ["SKILL.md", "skills/office/SKILL.md"]) assert.equal(isValidPackageResourceRelativePath(good), true, good);
+	for (const bad of ["", "   ", "/abs/x.md", "C:\\x.md", "../escape.md", "skills//x.md", "skills/./x.md", "skills/*.md", "skills/a\u0000b"]) assert.equal(isValidPackageResourceRelativePath(bad), false, JSON.stringify(bad));
 });
 
 test("stripPackageRootResourceRules removes only rules pointing exactly at a package dir", () => {

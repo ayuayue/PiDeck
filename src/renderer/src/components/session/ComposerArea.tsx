@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { forwardRef, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useAtomValue, useSetAtom } from "jotai";
 import { ComposerBottomBar, ImagePreviewModal, PromptSuggestions } from "./ComposerParts";
 import { TipTapComposer } from "./composer";
@@ -29,7 +29,7 @@ import { VoiceTranscriptionControls } from "./VoiceTranscriptionControls";
 import { SessionReplyActions } from "./SessionReplyActions";
 import { SessionContextMeter } from "./SessionContextMeter";
 import { flattenAcpConfigOptions, resolveAcpConfigSelect } from "./acpConfigSelect";
-import { supportsAcpToolUsage } from "../../../../shared/acpToolPresets";
+import { findAcpTool, supportsAcpToolUsage } from "../../../../shared/acpToolPresets";
 import { isComposerFeatureHidden, type HideableComposerFeatureId } from "../../../../shared/composerFeatures";
 
 /** 无规则时的稳定空数组（避免每渲染新引用让下游 memo 失效）。 */
@@ -48,7 +48,11 @@ export type ComposerAreaProps = {
 	replyActionMessages?: readonly ChatMessage[];
 	/** 声明式规则（userData/reply-actions.json 快照），由 SessionView 注入以保持单点加载。 */
 	replyActionRules?: readonly ReplyActionRule[];
-	replyActionsTarget?: HTMLDivElement | null;
+	/**
+	 * 时间线内落点。**只传 ref，不要传节点**：节点一旦进 props，就会被本栏某次 render 的闭包
+	 * 上下文（draft flush → send → options → props）长期钉住，切换会话后整棵旧视图泄漏。
+	 */
+	replyActionsTargetRef?: RefObject<HTMLDivElement | null>;
 	replyActionsBlocked?: boolean;
 	/** 排队消息独立卡（与 todo/goal 同列同宽，不贴输入框、不右浮）。 */
 	queuePanel?: ReactNode;
@@ -147,7 +151,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 	const acpTools = useAtomValue(acpToolsAtom);
 	const acpUsageToolId = useMemo(() => {
 		if (composer.backend !== "acp" || !composer.acpTool?.toolId) return undefined;
-		const tool = acpTools.find((candidate) => candidate.id === composer.acpTool?.toolId);
+		const tool = findAcpTool(acpTools, composer.acpTool.toolId);
 		return supportsAcpToolUsage(tool) ? tool?.id : undefined;
 	}, [acpTools, composer.acpTool?.toolId, composer.backend]);
 	const usageBackend = composer.backend === "acp" ? "acp" : composer.backend === "dsh" ? "dsh" : "pi";
@@ -322,7 +326,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 									sessionId={props.sessionId}
 									messages={props.replyActionMessages}
 									rules={props.replyActionRules ?? EMPTY_REPLY_RULES}
-									target={props.replyActionsTarget ?? null}
+									target={props.replyActionsTargetRef?.current ?? null}
 									hidden={Boolean(props.replyActionsBlocked || composer.isBusy || composer.isStarting || composer.sendState.status === "sending" || composer.sendState.status === "unknown" || composer.sendState.status === "error" || composer.mode === "imagegen" || composer.backend === "imagegen")}
 									sendDisabled={!composer.delivery.canSendQuickMessage}
 									onSend={composer.delivery.sendQuickMessage}
@@ -335,7 +339,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 									widgets={props.widgets ?? null}
 									queuePanel={props.queuePanel}
 									agentBar={<SessionAgentPromptBar sessionId={props.sessionId} />}
-									deliveryNotice={<SessionDeliveryNotice status={composer.sendState.status} message={composer.sendState.unknownSnapshot?.message} images={composer.sendState.unknownSnapshot?.images} error={composer.sendState.error} onAcknowledge={composer.delivery.acknowledgeUnknown} />}
+									deliveryNotice={<SessionDeliveryNotice status={composer.sendState.status} {...composer.sendState.unknownSnapshot} error={composer.sendState.error} turnInterrupted={composer.sendState.turnInterrupted} onAcknowledge={composer.delivery.acknowledgeUnknown} />}
 									attachmentBar={
 										composer.attachments.length > 0 || composer.pasteFiles.files.length > 0 ? (
 											<ComposerAttachmentBar images={composer.attachments} onPreview={composer.images.preview} onRemove={composer.images.remove} onClear={composer.images.clear} pasteFiles={composer.pasteFiles.files} onRemovePasteFile={composer.pasteFiles.remove} onClearPasteFiles={composer.pasteFiles.clear} />

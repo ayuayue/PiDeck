@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import type { createStore } from "jotai";
-import { agentProfilesAtom, pendingAgentBindingAtom, projectInventoryAtom } from "../../atoms";
+import { agentProfilesAtom, pendingAgentBindingAtom, pendingAgentLaunchOverrideAtom, projectInventoryAtom } from "../../atoms";
 import { buildAgentSessionTitle } from "../../components/agents/agentIconCodec";
 import { desktopApi as api } from "../../desktopApi";
 import { t } from "../../i18n";
@@ -122,6 +122,7 @@ export function useAppSessionCreation(deps: AppSessionCreationDeps): AppSessionC
 					title,
 					backend,
 					...(agent.model && backend === "pi" ? { model: agent.model } : {}),
+					...(agent.thinkingLevel ? { thinkingLevel: agent.thinkingLevel } : {}),
 				});
 				upsertSession(session);
 				selectSessionCommand(project.id, session.id, false);
@@ -167,6 +168,7 @@ export function useAppSessionCreation(deps: AppSessionCreationDeps): AppSessionC
 				return false;
 			}
 			store.set(pendingAgentBindingAtom, agent.id);
+			store.set(pendingAgentLaunchOverrideAtom, null);
 			selectProjectCommand(project.id);
 			showToast(t("agentMarket.useArmed", { name: agent.name }), 2600);
 			return true;

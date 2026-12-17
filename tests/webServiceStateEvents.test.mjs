@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
+import { mobileLoopbackReady } from "./helpers/mobileLoopbackReady.mjs";
 
 // /api/events：状态 SSE 端点（替代 Web 端 1s/3s fetchState 轮询的主通道）。
 // 只测该端点的行为契约：初始快照、pi 事件去抖推送、快照未变不推、stop 关连接。
@@ -129,12 +130,13 @@ function createEventReader(response) {
 	};
 }
 
-test("/api/events pushes the initial state snapshot immediately", async () => {
+test("/api/events pushes the initial state snapshot immediately", async (context) => {
 	const WebServiceManager = loadWebServiceManager();
 	const harness = fixture();
 	const manager = new WebServiceManager(harness.deps);
 	await manager.start("127.0.0.1", 0, false);
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		const response = await fetch(`http://127.0.0.1:${manager.current.port}/api/events`);
 		assert.equal(response.status, 200);
 		assert.match(response.headers.get("content-type") ?? "", /^text\/event-stream/);
@@ -152,12 +154,13 @@ test("/api/events pushes the initial state snapshot immediately", async () => {
 	}
 });
 
-test("/api/events pushes on pi events after debounce and skips unchanged snapshots", async () => {
+test("/api/events pushes on pi events after debounce and skips unchanged snapshots", async (context) => {
 	const WebServiceManager = loadWebServiceManager();
 	const harness = fixture();
 	const manager = new WebServiceManager(harness.deps);
 	await manager.start("127.0.0.1", 0, false);
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		const response = await fetch(`http://127.0.0.1:${manager.current.port}/api/events`);
 		const reader = createEventReader(response);
 		const initial = await reader.next(2000);
@@ -186,13 +189,14 @@ test("/api/events pushes on pi events after debounce and skips unchanged snapsho
 	}
 });
 
-test("/api/events connections are closed when the service stops", async () => {
+test("/api/events connections are closed when the service stops", async (context) => {
 	const WebServiceManager = loadWebServiceManager();
 	const harness = fixture();
 	const manager = new WebServiceManager(harness.deps);
 	await manager.start("127.0.0.1", 0, false);
 	let response;
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		response = await fetch(`http://127.0.0.1:${manager.current.port}/api/events`);
 		const reader = createEventReader(response);
 		assert.ok(await reader.next(2000), "initial snapshot");
@@ -212,12 +216,13 @@ test("/api/events connections are closed when the service stops", async () => {
 	}
 });
 
-test("/api/state stays available as polling fallback alongside /api/events", async () => {
+test("/api/state stays available as polling fallback alongside /api/events", async (context) => {
 	const WebServiceManager = loadWebServiceManager();
 	const harness = fixture();
 	const manager = new WebServiceManager(harness.deps);
 	await manager.start("127.0.0.1", 0, false);
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		const response = await fetch(`http://127.0.0.1:${manager.current.port}/api/state`);
 		assert.equal(response.status, 200);
 		const payload = await response.json();
@@ -227,7 +232,7 @@ test("/api/state stays available as polling fallback alongside /api/events", asy
 	}
 });
 
-test("/api/state 返回 ETag 并支持 304（#442：manager 必须转发 extraHeaders）", async () => {
+test("/api/state 返回 ETag 并支持 304（#442：manager 必须转发 extraHeaders）", async (context) => {
 	// 路由层早就算出 etag 了，但装配层 `sendJson: (response, body) => …` 把第三参丢掉，
 	// 于是 stateEtag / ifNoneMatchHits 是死代码。这条用例走真 manager，钉住接线。
 	const WebServiceManager = loadWebServiceManager();
@@ -235,6 +240,7 @@ test("/api/state 返回 ETag 并支持 304（#442：manager 必须转发 extraHe
 	const manager = new WebServiceManager(harness.deps);
 	await manager.start("127.0.0.1", 0, false);
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		const url = `http://127.0.0.1:${manager.current.port}/api/state`;
 		const first = await fetch(url);
 		assert.equal(first.status, 200);
@@ -252,7 +258,7 @@ test("/api/state 返回 ETag 并支持 304（#442：manager 必须转发 extraHe
 	}
 });
 
-test("5s 兜底 tick 推送不进版本键的会话目录变更（#442）", async () => {
+test("5s 兜底 tick 推送不进版本键的会话目录变更（#442）", async (context) => {
 	// 桌面端改名/删除会话只改会话目录，runtime 与 pendingUi 不动 → stateRevision 不变。
 	// 修复前 5s tick 与 pi 事件共用同一道版本键门，第一道就 return，客户端 18s 都收不到 state。
 	const WebServiceManager = loadWebServiceManager();
@@ -260,6 +266,7 @@ test("5s 兜底 tick 推送不进版本键的会话目录变更（#442）", asyn
 	const manager = new WebServiceManager(harness.deps);
 	await manager.start("127.0.0.1", 0, false);
 	try {
+		await mobileLoopbackReady(context, manager.server);
 		const response = await fetch(`http://127.0.0.1:${manager.current.port}/api/events`);
 		const reader = createEventReader(response);
 		const initial = await reader.next(2000);

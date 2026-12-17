@@ -60,12 +60,11 @@ test("browse pin does not compensate while following or when the row is gone", (
 	);
 });
 
-test("user scroll updates the expected offset instead of gluing the old row", () => {
-	const next = pin.followBrowsePinAfterUserScroll({ messageId: "run-4", expectedViewportTop: 80 }, -40);
-	assert.equal(next.messageId, "run-4");
-	assert.equal(next.expectedViewportTop, -40);
-	const missing = pin.followBrowsePinAfterUserScroll({ messageId: "run-4", expectedViewportTop: 80 }, null);
-	assert.equal(missing.expectedViewportTop, 80);
+test("layout scroll cannot replace a frozen reading row until the reader takes control", () => {
+	assert.equal(pin.canCaptureBrowsePin(true, false, false), false);
+	assert.equal(pin.canCaptureBrowsePin(false, true, false), false);
+	assert.equal(pin.canCaptureBrowsePin(false, false, true), false);
+	assert.equal(pin.canCaptureBrowsePin(false, false, false), true);
 });
 
 test("container height-delta is not the browse-pin contract", () => {

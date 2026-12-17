@@ -236,7 +236,7 @@ function CommitFileRow(props: { file: GitChangedFile; row: GraphRow; onOpen: () 
 	return (
 		<button
 			type="button"
-			className={`git-history-file-row grid min-h-[26px] w-full cursor-pointer appearance-none grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 border-0 bg-transparent p-0 pr-2.5 pl-0.5 text-control leading-[26px] text-left text-inherit transition-[color,background-color,opacity] duration-fast ease-out-quint focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70 hover:bg-[var(--git-panel-hover)] active:bg-[var(--git-panel-selection)] active:opacity-90 ${statusTone(file.status, true)}`}
+			className={`git-history-file-row grid min-h-[26px] w-full cursor-pointer appearance-none grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 border-0 bg-transparent p-0 pr-2 pl-1 text-control leading-[26px] text-left text-inherit transition-[color,background-color,opacity] duration-fast ease-out-quint focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none disabled:cursor-progress disabled:opacity-70 hover:bg-[var(--git-panel-hover)] active:bg-[var(--git-panel-selection)] active:opacity-90 ${statusTone(file.status, true)}`}
 			title={file.originalPath ? `${file.originalPath} → ${file.path}` : file.path}
 			aria-label={t("git.openFileDiff", { path: file.path })}
 			aria-busy={opening}
@@ -257,7 +257,7 @@ function CommitFileRow(props: { file: GitChangedFile; row: GraphRow; onOpen: () 
 				<span className="min-w-0 flex-[0_1_auto] truncate text-[var(--git-panel-fg)]">{name}</span>
 				<span className="min-w-0 flex-1 truncate pl-2 text-right text-xs text-[var(--git-desc-fg)]">{description}</span>
 			</span>
-			<span className="ml-1.5 flex w-4 shrink-0 justify-end text-xs font-semibold text-right text-[var(--git-desc-fg)]" aria-hidden="true">
+			<span className="ml-1 flex w-4 shrink-0 justify-end text-xs font-semibold text-right text-[var(--git-desc-fg)]" aria-hidden="true">
 				{opening ? <Loader2 size={13} className="animate-pideck-spin" /> : compareStatusLetter(file.status)}
 			</span>
 		</button>
@@ -324,7 +324,7 @@ function CommitHoverCard(props: { hover: CommitHoverState; state: CommitDetailSt
 				<span className="inline-flex size-6 shrink-0 items-center justify-center rounded-sm bg-bg-muted text-xs font-semibold text-[var(--git-panel-fg)]" aria-hidden="true">
 					{initial}
 				</span>
-				<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1.5">
+				<span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-1">
 					<strong className="truncate">{commit.authorName}</strong>
 					{commit.authorEmail && <span className="truncate text-[var(--git-desc-fg)]">{`<${commit.authorEmail}>`}</span>}
 					<small className="w-full text-xs text-[var(--git-desc-fg)]">
@@ -332,13 +332,13 @@ function CommitHoverCard(props: { hover: CommitHoverState; state: CommitDetailSt
 					</small>
 				</span>
 			</div>
-			<div className="my-2.5 border-y border-[var(--git-panel-border)] py-2.5 break-words whitespace-pre-wrap">{commit.fullMessage || commit.message}</div>
+			<div className="my-2 border-y border-[var(--git-panel-border)] py-2 break-words whitespace-pre-wrap">{commit.fullMessage || commit.message}</div>
 			<div className="mt-2">
 				<code className="block truncate font-mono text-xs text-[var(--git-desc-fg)]">{commit.hash}</code>
 				{refs.length > 0 && (
-					<div className="mt-1.5 flex flex-wrap gap-1">
+					<div className="mt-1 flex flex-wrap gap-1">
 						{refs.map((item) => (
-							<span key={item} className="max-w-full truncate rounded-sm border border-[var(--git-panel-border)] px-1.5 py-px text-xs text-[var(--git-desc-fg)]">
+							<span key={item} className="max-w-full truncate rounded-sm border border-[var(--git-panel-border)] px-1 py-px text-xs text-[var(--git-desc-fg)]">
 								{item}
 							</span>
 						))}
@@ -346,13 +346,13 @@ function CommitHoverCard(props: { hover: CommitHoverState; state: CommitDetailSt
 				)}
 			</div>
 			{props.state?.loading && (
-				<div className="mt-2.5 flex items-center gap-2 border-t border-[var(--git-panel-border)] pt-2 text-[var(--git-desc-fg)]">
+				<div className="mt-2 flex items-center gap-2 border-t border-[var(--git-panel-border)] pt-2 text-[var(--git-desc-fg)]">
 					<Loader2 size={13} className="animate-pideck-spin" /> {t("git.loadingCommitDetails")}
 				</div>
 			)}
-			{props.state?.error && <div className="mt-2.5 flex items-center gap-2 border-t border-[var(--git-panel-border)] pt-2 text-[var(--color-danger)]">{props.state.error}</div>}
+			{props.state?.error && <div className="mt-2 flex items-center gap-2 border-t border-[var(--git-panel-border)] pt-2 text-[var(--color-danger)]">{props.state.error}</div>}
 			{shortStat && (
-				<div className="mt-2.5 flex items-center gap-2 border-t border-[var(--git-panel-border)] pt-2 text-[var(--git-desc-fg)]">
+				<div className="mt-2 flex items-center gap-2 border-t border-[var(--git-panel-border)] pt-2 text-[var(--git-desc-fg)]">
 					<span>{t("git.filesChanged", { count: shortStat.files })}</span>
 					<span className="ml-auto text-[var(--git-added)]">+{shortStat.insertions}</span>
 					<span className="text-[var(--git-deleted)]">-{shortStat.deletions}</span>
@@ -715,7 +715,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 										<Collapsible open={expanded} className="contents">
 											<button
 												type="button"
-												className={`git-history-row grid h-7 w-full cursor-pointer appearance-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-0 bg-transparent p-0 pr-2.5 pl-0.5 text-body leading-7 text-left text-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none${isCurrent ? " current" : ""}${expanded ? " expanded" : ""}`}
+												className={`git-history-row grid h-7 w-full cursor-pointer appearance-none grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 border-0 bg-transparent p-0 pr-2 pl-1 text-body leading-7 text-left text-inherit focus-visible:shadow-[inset_var(--focus-ring)] focus-visible:outline-none${isCurrent ? " current" : ""}${expanded ? " expanded" : ""}`}
 												aria-expanded={expanded}
 												aria-describedby={hover?.commit.hash === commit.hash ? "git-commit-hover" : undefined}
 												onClick={() => {
@@ -735,7 +735,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 												onMouseLeave={handleRowMouseLeave}
 											>
 												<GraphLanes row={row} current={isCurrent} />
-												<span className="flex min-w-0 items-baseline gap-2.5 overflow-hidden">
+												<span className="flex min-w-0 items-baseline gap-2 overflow-hidden">
 													<span className="flex min-w-0 flex-[1_1_auto] items-center overflow-hidden whitespace-nowrap text-[var(--git-panel-fg)]">
 														<Twistie open={expanded} />
 														<span className="min-w-0 flex-1 truncate">{commit.message}</span>
@@ -747,23 +747,23 @@ export function SourceControlGraph(props: GitGraphProps) {
 											{/* 不再挂 animate-in/fade-in：twMerge 会把 animate-* 判同组，保留会盖掉高度动画。 */}
 											<CollapsibleContent className="min-w-0">
 												{detailState?.loading && (
-													<div className="grid min-h-[26px] grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 px-2.5 pl-0.5 text-control leading-[26px] text-[var(--git-desc-fg)]">
+													<div className="grid min-h-[26px] grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 px-2 pl-1 text-control leading-[26px] text-[var(--git-desc-fg)]">
 														<GraphContinuation row={row} />
-														<span className="flex min-w-0 items-center gap-1.5 truncate">
+														<span className="flex min-w-0 items-center gap-1 truncate">
 															<Loader2 size={13} className="animate-pideck-spin" /> {t("git.loadingCommitFiles")}
 														</span>
 													</div>
 												)}
 												{detailState?.error && !detailState.loading && (
-													<div className="grid min-h-[26px] grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 px-2.5 pl-0.5 text-control leading-[26px] text-[var(--git-desc-fg)] text-[var(--color-danger)]">
+													<div className="grid min-h-[26px] grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 px-2 pl-1 text-control leading-[26px] text-[var(--git-desc-fg)] text-[var(--color-danger)]">
 														<GraphContinuation row={row} />
-														<span className="flex min-w-0 items-center gap-1.5 truncate">{detailState.error}</span>
+														<span className="flex min-w-0 items-center gap-1 truncate">{detailState.error}</span>
 													</div>
 												)}
 												{detailState?.detail && commitFiles.length === 0 && (
-													<div className="grid min-h-[26px] grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 px-2.5 pl-0.5 text-control leading-[26px] text-[var(--git-desc-fg)]">
+													<div className="grid min-h-[26px] grid-cols-[auto_minmax(0,1fr)_16px] items-center gap-2 px-2 pl-1 text-control leading-[26px] text-[var(--git-desc-fg)]">
 														<GraphContinuation row={row} />
-														<span className="flex min-w-0 items-center gap-1.5 truncate">{t("git.noCommitFiles")}</span>
+														<span className="flex min-w-0 items-center gap-1 truncate">{t("git.noCommitFiles")}</span>
 													</div>
 												)}
 												{commitFiles.map((file) => (

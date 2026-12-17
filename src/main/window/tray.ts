@@ -5,6 +5,8 @@ import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCop
 import { isLocalProject } from "../../shared/projectLocation";
 import iconPath from "../../../build/icon-classic-tray.png?asset";
 import { openSystemPath } from "../fs/openPath";
+import { buildToastXml, notificationLaunchUrl } from "../notifications/notificationToast";
+import { deliverSystemToast } from "../notifications/windowsToastHost";
 import { applyTrayLogoStyle, resolveLogoImage } from "../appWindowLogo";
 import { startTrayRegistrationVerify, type TrayRegistrationVerify } from "../tray/trayRegistrationVerify";
 import { buildTrayMenuTemplate, TRAY_RECENT_PROJECTS_LIMIT } from "../tray/trayMenuTemplate";
@@ -119,9 +121,17 @@ export function checkForUpdatesFromTray(deps: TrayDeps): void {
 
 /** 托盘通知：点击即聚焦主窗口（更新/最新两种结果都引导回窗口）。 */
 export function notifyFromTray(deps: TrayDeps, title: string, body: string): void {
-	const notification = new Notification({ title, body, silent: false });
-	notification.on("click", () => deps.focusMainWindow());
-	notification.show();
+	const toastXml = buildToastXml({ title, body, launch: notificationLaunchUrl() });
+	const focus = () => deps.focusMainWindow();
+	deliverSystemToast({
+		xml: toastXml,
+		onClick: focus,
+		fallbackShow: () => {
+			const notification = new Notification({ title, body, silent: false, toastXml });
+			notification.on("click", focus);
+			notification.show();
+		},
+	});
 }
 
 export function setupTray(deps: TrayDeps): void {

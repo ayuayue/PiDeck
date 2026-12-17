@@ -77,7 +77,7 @@ function DitherMark({ status, reduce }: { status: ImageGenerationStatus; reduce:
 				ease: EASE_IN_OUT,
 				repeat: Number.POSITIVE_INFINITY,
 			}}
-			className="grid size-3.5 grid-cols-2 place-items-center gap-0.5"
+			className="grid size-3.5 grid-cols-2 place-items-center gap-1"
 		>
 			<span className="size-1 rounded-[1px] bg-current" />
 			<span className="size-1 rounded-[1px] bg-current opacity-55" />
@@ -244,7 +244,7 @@ export function ImageGeneration({ children, status = "generating", label, prompt
 						) : null}
 					</AnimatePresence>
 
-					{resolution ? <span className="absolute top-2 right-2 z-10 rounded-full bg-background/75 px-2 py-0.5 font-mono text-micro tabular-nums text-muted-foreground">{resolution}</span> : null}
+					{resolution ? <span className="absolute top-2 right-2 z-10 rounded-full bg-background/75 px-2 py-1 font-mono text-micro tabular-nums text-muted-foreground">{resolution}</span> : null}
 				</div>
 
 				{showStatus || prompt ? (
@@ -268,7 +268,7 @@ export function ImageGeneration({ children, status = "generating", label, prompt
 								</AnimatePresence>
 							</div>
 						) : null}
-						{prompt ? <p className="mt-0.5 truncate text-xs text-muted-foreground">“{prompt}”</p> : null}
+						{prompt ? <p className="mt-1 truncate text-xs text-muted-foreground">“{prompt}”</p> : null}
 					</div>
 				) : null}
 

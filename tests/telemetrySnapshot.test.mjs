@@ -24,6 +24,7 @@ function createDeps(overrides = {}) {
 			hiddenModules: ["pet", "dsh"],
 		},
 		sessionsTotal: 42,
+		dshSessionsTotal: 3,
 		projectsTotal: 7,
 		agentsActive: 3,
 		feishuBotsTotal: 1,
@@ -49,6 +50,8 @@ test("maps settings and counts into heartbeat snapshot properties", () => {
 	assert.equal(snapshot.theme_palette, "graphite");
 	assert.equal(snapshot.startup_ms, 12346);
 	assert.equal(snapshot.sessions_total, 42);
+	assert.equal(snapshot.dsh_sessions_total, 3);
+	assert.equal(snapshot.feature_dsh, true);
 	assert.equal(snapshot.projects_total, 7);
 	assert.equal(snapshot.agents_active, 3);
 	assert.equal(snapshot.automation_tasks_total, 2);
@@ -72,14 +75,24 @@ test("portable builds report install_mode=portable", () => {
 	assert.equal(snapshot.install_mode, "portable");
 });
 
-test("standby defaults to enabled and feishu adoption derives from bot count", () => {
+test("standby defaults to disabled and feishu adoption derives from bot count", () => {
 	const deps = createDeps({ feishuBotsTotal: 0 });
 	delete deps.settings.standbyRuntimeEnabled;
 	const snapshot = collectTelemetrySnapshot(deps);
 
-	assert.equal(snapshot.feature_standby, true);
+	assert.equal(snapshot.feature_standby, false);
 	assert.equal(snapshot.feature_feishu, false);
 	assert.equal(snapshot.feishu_bots_total, 0);
+});
+
+test("dsh adoption is a session count, zero means unused", () => {
+	const used = collectTelemetrySnapshot(createDeps({ dshSessionsTotal: 1 }));
+	const unused = collectTelemetrySnapshot(createDeps({ dshSessionsTotal: 0 }));
+
+	assert.equal(used.dsh_sessions_total, 1);
+	assert.equal(used.feature_dsh, true);
+	assert.equal(unused.dsh_sessions_total, 0);
+	assert.equal(unused.feature_dsh, false);
 });
 
 test("missing hiddenModules falls back to empty list without mutating settings", () => {

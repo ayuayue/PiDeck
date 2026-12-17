@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
-import { readBoundedFile, WEB_CORS_HEADERS } from "./WebHttpResponders";
+import { readBoundedFile } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import type { WebServiceDependencies } from "./WebServiceManager";
@@ -30,6 +30,7 @@ export class WebApiRoutes {
 		if (url.pathname === "/api/state") return this.read.routeState(url, request, response);
 		if (url.pathname === "/api/ui-response" && request.method === "POST") return this.session.routeUiResponse(url, request, response);
 		if (url.pathname === "/api/models" && request.method === "GET") return this.read.routeModels(url, request, response);
+		if (url.pathname === "/api/launch-defaults" && request.method === "GET") return this.read.routeLaunchDefaults(url, request, response);
 		if (url.pathname === "/api/agents" && request.method === "GET") return this.read.routeAgents(url, request, response);
 		const agentUseMatch = url.pathname.match(/^\/api\/agents\/([^/]+)\/use$/);
 		if (agentUseMatch && request.method === "POST") return this.session.routeAgentUse(agentUseMatch, url, request, response);
@@ -80,6 +81,8 @@ export class WebApiRoutes {
 		const streamMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/stream$/);
 		if (streamMatch && request.method === "GET") return this.session.routeStream(streamMatch, url, request, response);
 		if (url.pathname === "/api/chat" && request.method === "POST") return this.session.routeChat(url, request, response);
+		const acpConfigMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/acp-config$/);
+		if (acpConfigMatch && (request.method === "GET" || request.method === "POST")) return this.runtime.routeAcpConfig(acpConfigMatch, url, request, response);
 		const sessionRuntimeMatch = url.pathname.match(/^\/api\/sessions\/([^/]+)\/runtime\/(activate|stop|abort|restart|compact|state|commands|export-html|edit-message|delete-message|prepare-resend|models|model|thinking|permission|clone|fork|get-fork-messages|rewind-list|rewind-diff|rewind-restore)$/);
 		if (sessionRuntimeMatch && request.method === "POST") return this.runtime.routeSessionRuntime(sessionRuntimeMatch, url, request, response);
 		return false;

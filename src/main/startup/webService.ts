@@ -1,3 +1,11 @@
+import { join } from "node:path";
+import { app, net, session } from "electron";
+import { installMobileApkOffer, MobileApkOffer } from "../web/mobileApkOffer";
+import { approveMobilePairing } from "../web/mobilePairingApproval";
+import { mobileCloudflare } from "../web/remoteAccess/mobileServe";
+import { mobileRelay, mobileRelayDefaults } from "../web/remoteAccess/mobileRelay";
+import { openOfficialMobileRelay } from "../web/remoteAccess/publicMobileRelay";
+import { MobileHost } from "../web/MobileHost";
 import { evaluateUserReadAccess } from "../security/policy";
 import { WebServiceManager, type WebServiceDependencies } from "../web/WebServiceManager";
 import { WebWorkspaceRoutes } from "../web/WebWorkspaceRoutes";
@@ -13,9 +21,26 @@ import { createWebSurfaceDeps } from "./webServiceDepsWeb";
  * 之后的 applySettings / 初始探测仍在 index.ts 原位置，顺序不变。
  */
 export function startWebService(ctx: WebServiceContext): void {
+	installMobileApkOffer(new MobileApkOffer(join(app.getPath("userData"), "mobile-apk"), (url, init) => net.fetch(url, { signal: init.signal })));
 	const deps: WebServiceDependencies = { ...createWebSurfaceDeps(ctx), ...createWebRuntimeDeps(ctx) };
-	ctx.assign({ webServiceManager: new WebServiceManager(deps) });
+	const cloud = mobileCloudflare(
+		ctx.appLogger,
+		() => session.defaultSession.resolveProxy("https://api.trycloudflare.com/tunnel"),
+		() => ctx.settingsStore.get().desktopProxyUrl,
+	);
+	const mobileHost = new MobileHost(
+		deps,
+		join(app.getPath("userData"), "mobile-devices.json"),
+		cloud,
+		(device, signal) => approveMobilePairing(device, signal),
+		undefined,
+		mobileRelay({ file: join(app.getPath("userData"), "mobile-relay.json"), defaults: mobileRelayDefaults(), logger: ctx.appLogger }),
+		openOfficialMobileRelay(join(app.getPath("userData"), "mobile-public-relay.json")),
+	);
+	ctx.assign({ webServiceManager: new WebServiceManager({ ...deps, mobileHost }) });
+	app.once("before-quit", () => void mobileHost.dispose().catch((error) => ctx.appLogger.error("[Mobile] stop failed", error)));
 	startWebServiceRoutes(ctx);
+	mobileHost.workspaceRoutes = ctx.getWebServiceManager().workspaceRoutes;
 }
 
 /** P1-P3 工作区路由（git/files/prompts/assets）注入，构造顺序在 manager 之后。 */

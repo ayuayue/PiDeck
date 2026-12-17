@@ -435,7 +435,7 @@ export function AddProviderDialog(props: {
 	return (
 		<div className="provider-add-page flex h-full min-h-0 min-w-0 flex-col">
 			{/* 页面头部：返回按钮 + 标题（对齐设置界面头部形态） */}
-			<div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-2.5">
+			<div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-2">
 				<Button type="button" variant="ghost" size="icon-sm" className="size-7 shrink-0 text-muted-foreground hover:text-foreground" onClick={props.onBack} title={t("common.back")} aria-label={t("common.back")}>
 					<ArrowLeft size={16} />
 				</Button>
@@ -445,9 +445,9 @@ export function AddProviderDialog(props: {
 			{/* 内容区：配置字段 + 获取模型 + 模型列表（可滚动） */}
 			{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
 			<div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
-				<div className="config-provider-form grid min-w-0 gap-2.5">
+				<div className="config-provider-form grid min-w-0 gap-2">
 					<div className="config-provider-field items-start">
-						<Label className="pl-0.5 pt-1.5 text-left text-xs font-medium text-text-secondary">{t("config.addProviderName")}</Label>
+						<Label className="pl-1 pt-1 text-left text-xs font-medium text-text-secondary">{t("config.addProviderName")}</Label>
 						<div className="flex min-w-0 flex-col gap-1">
 							<Input
 								value={name}
@@ -495,7 +495,7 @@ export function AddProviderDialog(props: {
 						<div className="flex min-w-0 flex-wrap items-center gap-2">
 							<span className="text-xs font-semibold text-text-primary">{t("config.modelList")}</span>
 							{modelBatchMode && (
-								<span className="rounded-full bg-[color:var(--color-accent-soft)] px-2 py-0.5 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
+								<span className="rounded-full bg-[color:var(--color-accent-soft)] px-2 py-1 text-micro font-medium tabular-nums text-[color:var(--color-accent)]">
 									{t("config.modelBatchSelected", {
 										selected: countSelectedModelIndexes(selectedModelIndexes, models.length),
 										total: models.length,
@@ -504,7 +504,7 @@ export function AddProviderDialog(props: {
 							)}
 						</div>
 						{/* 与展开卡片同款工具组：手动添加 + 获取模型 + 批量删除/取消 + 删除选中 + 全选/反选/清除 */}
-						<div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+						<div className="flex min-w-0 flex-wrap items-center justify-end gap-1">
 							<Button type="button" variant="outline" size="sm" className="h-7" onClick={handleAddModel}>
 								{t("config.addModelManual")}
 							</Button>
@@ -551,7 +551,7 @@ export function AddProviderDialog(props: {
 					</div>
 					{/* 获取结果勾选（拉取成功才显示） */}
 					{fetchedModels && fetchedModels.length > 0 && (
-						<div className="mb-2 flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-subtle p-2.5">
+						<div className="mb-2 flex flex-col gap-2 rounded-md border border-border-subtle bg-bg-subtle p-2">
 							<FetchedModelCombobox models={fetchedModels} value={selectedFetchedIds} existingModelIds={models.map((model) => model.id)} onChange={setSelectedFetchedIds} />
 							<div className="flex justify-end border-t border-border-subtle pt-2">
 								<Button type="button" variant="default" size="sm" disabled={selectedFetchedIds.length === 0} onClick={saveSelectedFetched}>
@@ -632,7 +632,7 @@ export function AddProviderDialog(props: {
 						focusModelKey={pendingModelFocusKey}
 						onFocusHandled={() => setPendingModelFocusKey(null)}
 					/>
-					<p className="mt-1.5 text-micro leading-relaxed text-text-tertiary">{t("config.providerDialogModelsHint")}</p>
+					<p className="mt-1 text-micro leading-relaxed text-text-tertiary">{t("config.providerDialogModelsHint")}</p>
 				</div>
 			</div>
 

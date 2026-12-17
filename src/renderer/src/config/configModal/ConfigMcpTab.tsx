@@ -36,7 +36,7 @@ export function ConfigMcpTab({ wslTargetHost, statusBlock, configDiagnosticBlock
 				<>
 					{/* WSL：探测/登录/模板仍只在本机执行，这里按文件编辑该发行版的 mcp.json */}
 					{wslTargetHost ? <WslConfigSourceHint host={wslTargetHost} file="mcp" /> : null}
-					<div className="mb-2 flex flex-col gap-0.5">
+					<div className="mb-2 flex flex-col gap-1">
 						<span className="text-control font-medium">{t("config.env.mcpFileTitle")}</span>
 						<span className="text-micro leading-relaxed text-muted-foreground">{t("config.env.mcpFileHint")}</span>
 					</div>

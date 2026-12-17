@@ -3,7 +3,7 @@ import test from "node:test";
 import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 
 const loadPolicy = createTsSandbox();
-const { planSessionCacheTrim, selectRetainedCacheEntryIds, selectByteBudgetEvictions } = loadPolicy("src/renderer/src/atoms/session-cache-policy.ts");
+const { planSessionCacheTrim, selectRetainedCacheEntryIds, selectByteBudgetEvictions, selectIdleCacheEntryIds, SESSION_IDLE_EVICTION_MS } = loadPolicy("src/renderer/src/atoms/session-cache-policy.ts");
 
 function oldPlan(input) {
 	const cacheIds = new Set(input.cacheIds);
@@ -92,4 +92,36 @@ test("planSessionCacheTrim matches the previous algorithm for randomized inputs"
 			closedByteBudget: Math.floor(random() * 300) - 20,
 		});
 	}
+});
+
+test("selectIdleCacheEntryIds only drops unprotected entries past the idle window", () => {
+	const now = 10_000_000;
+	const idleMs = SESSION_IDLE_EVICTION_MS;
+	const entries = [
+		{ id: "stale", updatedAt: now - idleMs },
+		{ id: "stale-older", updatedAt: now - idleMs * 3 },
+		{ id: "fresh", updatedAt: now - idleMs + 1 },
+		{ id: "just-written", updatedAt: now },
+	];
+	assert.deepEqual([...selectIdleCacheEntryIds({ entries, protectedIds: new Set(), idleMs, now })], ["stale", "stale-older"]);
+	assert.deepEqual([...selectIdleCacheEntryIds({ entries, protectedIds: new Set(["stale"]), idleMs, now })], ["stale-older"]);
+	assert.deepEqual([...selectIdleCacheEntryIds({ entries, protectedIds: new Set(entries.map((entry) => entry.id)), idleMs, now })], []);
+});
+
+test("selectIdleCacheEntryIds keeps the safe side of unknown age and clock skew", () => {
+	const now = 5_000;
+	const entries = [
+		{ id: "future", updatedAt: now + 60_000 },
+		{ id: "missing-time", updatedAt: undefined },
+		{ id: "nan-time", updatedAt: Number.NaN },
+		{ id: "infinite-time", updatedAt: Number.POSITIVE_INFINITY },
+		{ id: "never-touched", updatedAt: 0 },
+	];
+	assert.deepEqual([...selectIdleCacheEntryIds({ entries, protectedIds: new Set(), idleMs: 1_000, now })], ["never-touched"]);
+	// idleMs / now 非法时不判空闲（宁可多留一轮，也不能按坏时钟清活跃会话）
+	for (const idleMs of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+		assert.deepEqual([...selectIdleCacheEntryIds({ entries, protectedIds: new Set(), idleMs, now })], []);
+	}
+	assert.deepEqual([...selectIdleCacheEntryIds({ entries, protectedIds: new Set(), idleMs: 1_000, now: Number.NaN })], []);
+	assert.deepEqual([...selectIdleCacheEntryIds({ entries: [], protectedIds: new Set(), idleMs: 1_000, now })], []);
 });

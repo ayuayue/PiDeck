@@ -2,6 +2,7 @@ import { Button } from "./components/ui-shadcn/button";
 import { WorkbenchFileTabs } from "./components/workspace/WorkbenchFileTabs";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from "react";
 import { useAtomValue, useSetAtom, useStore } from "jotai";
+import { useAcpToolDiscovery } from "./hooks/useAcpToolDiscovery";
 import { toggleThemeMode } from "./themeAppearance";
 import { DURATION_SLOW_MS, EASE_OUT_QUINT_CSS } from "./lib/motionTokens";
 import { configureNoticeDefaults, showNotice, type NoticeKind } from "./utils/notice";
@@ -70,6 +71,7 @@ import { useDirectoryImport } from "./hooks/useDirectoryImport";
 import { useQueuedPrompt } from "./hooks/useQueuedPrompt";
 import { useComposerStateSessionPrune } from "./hooks/useComposerStateSessionPrune";
 import { useStoppedSessionCacheTrim } from "./hooks/useStoppedSessionCacheTrim";
+import { useIdleSessionReclaim } from "./hooks/useIdleSessionReclaim";
 import { activeAgentIdAtom } from "./hooks/useSessionRuntimeController";
 import { useUserMessageEditReplay } from "./hooks/useUserMessageEditReplay";
 import { isLiveRuntimeStatus } from "./utils/sessionCommands";
@@ -139,8 +141,6 @@ import {
 	setSessionDraftAtom,
 	cacheSessionMessagesAtom,
 	upsertSessionAtom,
-	acpToolsAtom,
-	acpEnabledAtom,
 	sessionRuntimeByIdAtom,
 } from "./atoms";
 import { isSameSessionPath } from "./agentListDisplay";
@@ -157,6 +157,8 @@ import { useDshRuntimeMigrationNotice } from "./hooks/useDshRuntimeMigrationNoti
 import { useDshRuntimeInstallProgressSync } from "./hooks/useDshRuntimeInstallProgressSync";
 import { useWorktreeActions } from "./hooks/useWorktreeActions";
 import { ChatSessionPane } from "./components/session/ChatSessionPane";
+import { SoloSessionPane } from "./components/session/SoloSessionPane";
+import { shouldAnimateSessionPaneSwitch } from "./components/session/sessionPaneSwitchMotion";
 import { SessionSplitStage } from "./components/session/SessionSplitStage";
 import { splitLayoutSessionIds } from "./utils/sessionSplitEdge";
 import { flattenFiles } from "./components/app/AppUtils";
@@ -386,28 +388,7 @@ export function App() {
 			})
 			.catch(() => undefined);
 	}, [showToast]);
-	// ACP 工具表（settings.acpTools 快照）：挂载时拉一次供新建会话菜单/设置页共享；
-	// 后续变更由设置页保存后整表回写 acpToolsAtom，不做事件订阅（改动频率极低）。
-	// 同一次拉取顺带同步 acpEnabled 快照：菜单组仅在开关开启时渲染（主进程在 create 边界同规则门控）。
-	// 开关的后续变更由设置页开关直接回写 acpEnabledAtom，无需重启应用。
-	useEffect(() => {
-		let cancelled = false;
-		void api.acp
-			.listTools()
-			.then((tools) => {
-				if (!cancelled) store.set(acpToolsAtom, tools);
-			})
-			.catch(() => undefined);
-		void api.settings
-			.get()
-			.then((settings) => {
-				if (!cancelled) store.set(acpEnabledAtom, settings.acpEnabled === true);
-			})
-			.catch(() => undefined);
-		return () => {
-			cancelled = true;
-		};
-	}, [store]);
+	useAcpToolDiscovery();
 	// 历史命令：按 agent 隔离，agent 关闭即清除（不持久化）
 	const promptHistoryRef = useRef<Record<string, string[]>>({});
 
@@ -914,6 +895,8 @@ export function App() {
 	useComposerStateSessionPrune(store);
 	// 运行时已停止的会话离开视野（切走 / 关 Tab）后立刻回收消息缓存（#519）。
 	useStoppedSessionCacheTrim(store);
+	// 空闲会话（关掉的 Tab、已 detach）按时间兜底回收，补 LRU 名额不下沉的缺口。
+	useIdleSessionReclaim(store);
 	useSessionRuntimeBridge({
 		// 「停止响应较慢」→ 重启会话：会杀掉当前 pi 进程重建（丢正在跑的那一轮），
 		// 因此走 overlays 确认框，和 Tab ⋯ 菜单的「重启进程」同一份文案与判定。
@@ -1683,33 +1666,34 @@ export function App() {
 	// M7：后台 Ask 巡检全应用单点挂载（原寄生在每栏 runtime 控制器，全局订阅拖垮分屏）
 	useBackgroundAskPatrol({ onFocusSession: jumpToAskSession });
 
-	// 切会话过渡：会话区整体做一次 160ms 淡入+微位移（Web Animations API，
-	// 不卸载树/不动布局，避免整树重建的卡顿与瞬间替换的生硬）；
-	// 首次挂载不播，prefers-reduced-motion 下跳过。
+	// 只在进出分屏时淡入。单栏切 Tab 的内容已经留着，从 opacity 0 淡入会把准备好的时间线闪没。
 	const chatPaneContentRef = useRef<HTMLDivElement>(null);
 	const prevSessionIdRef = useRef(currentSessionId);
 	useEffect(() => {
 		const el = chatPaneContentRef.current;
-		if (!el || prevSessionIdRef.current === currentSessionId) return;
 		const prev = prevSessionIdRef.current;
+		if (!el || prev === currentSessionId) return;
 		prevSessionIdRef.current = currentSessionId;
-		// 简洁模式直接切内容：整区位移会越过面板边界，制造额外滚动条。
-		if (settings.navigationMode === "simple") return;
-		// 分屏内面板间聚焦切换：各栏都已渲染、内容未变，只有聚焦边框亮起；
-		// 整区重播淡入微位移会造成「抖/闪」，静默跳过（边框高亮由
-		// .session-split-pane-focused 类切换承担，无动画）。
 		const layout = workspaceChrome.splitLayout;
 		const splitIds = layout ? splitLayoutSessionIds(layout) : [];
-		const prevInSplit = Boolean(layout && prev && splitIds.includes(prev));
-		const nextInSplit = Boolean(layout && currentSessionId && splitIds.includes(currentSessionId));
-		if (prevInSplit && nextInSplit) return;
-		if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+		const inSplit = (id: string | undefined) => Boolean(layout && id && splitIds.includes(id));
+		if (
+			!shouldAnimateSessionPaneSwitch({
+				previousSessionId: prev,
+				nextSessionId: currentSessionId,
+				previousInSplit: inSplit(prev),
+				nextInSplit: inSplit(currentSessionId),
+				navigationMode: settings.navigationMode,
+				reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+			})
+		)
+			return;
 		const anim = el.animate(
 			[
 				{ opacity: 0, transform: "translateY(4px)" },
 				{ opacity: 1, transform: "none" },
 			],
-			// 切会话属面板级（tailwind.css 三档文档明确列了「切会话/抽屉」→ slow 320ms）；
+			// 进出分屏属面板级（tailwind.css 三档文档的 slow 320ms）；
 			// 曲线走 --ease-out-quint 的 JS 孪生（lib/motionTokens，与 CSS 侧同值互钉）
 			{ duration: DURATION_SLOW_MS, easing: EASE_OUT_QUINT_CSS },
 		);
@@ -1830,7 +1814,7 @@ export function App() {
 						}
 						draggingSessionId={workspaceChrome.draggingSessionId}
 						onDropSplit={workspaceChrome.dropSplit}
-						solo={<ChatSessionPane sessionId={currentSessionId} focused onFocusPane={() => focusSessionPane(currentSessionId)} splitPane={false} />}
+						solo={<SoloSessionPane activeSessionId={currentSessionId} retainIds={workspaceChrome.sessionTabIds} onFocusPane={focusSessionPane} />}
 						soloSessionId={currentSessionId}
 						tabCount={workspaceChrome.sessionTabIds.length}
 						renderSession={(sessionId) => <ChatSessionPane key={sessionId} sessionId={sessionId} focused={currentSessionId === sessionId} onFocusPane={() => focusSessionPane(sessionId)} splitPane />}

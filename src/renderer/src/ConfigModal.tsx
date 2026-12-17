@@ -314,7 +314,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 	const { dirtyTabs, setDirtyTabs, dirtyTabsRef, hasDirty, dshDirtyNavIds, hasDshDirty, hasPiDirty, configUnsavedSummary, configUnsavedMessage, markDirty, clearDirty, handleDshDirtyChange } = useConfigDirtyMarks();
 	/** 资源页工具栏右侧的作用域标识：resourceOnly 展示固定项目名；主配置页无下拉（undefined 不渲染）。 */
 	const resourceScopeSelector = resourceOnly ? (
-		<div className="flex h-8 max-w-[16rem] items-center gap-1.5 rounded-md border border-border-subtle px-2.5 text-control text-muted-foreground" title={projectName ?? t("config.resourceScope.projectFallback")} aria-label={t("config.resourceScope.label")}>
+		<div className="flex h-8 max-w-[16rem] items-center gap-1 rounded-md border border-border-subtle px-2 text-control text-muted-foreground" title={projectName ?? t("config.resourceScope.projectFallback")} aria-label={t("config.resourceScope.label")}>
 			<FolderOpen className="size-3.5 shrink-0" aria-hidden="true" />
 			<span className="truncate">{projectName?.trim() || t("config.resourceScope.projectFallback")}</span>
 		</div>
@@ -420,6 +420,23 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 	});
 
 	// 技能页的草稿状态与增删改动作（搬迁到 config/configModal/useConfigSkillsEditing，行为不变）。
+	const skillsEditing = useConfigSkillsEditing({
+		api,
+		resourceScope,
+		projectId,
+		effectiveProjectId,
+		hasProject,
+		resourceOptions,
+		blockResourceMutation,
+		resourceGenerationRef,
+		bumpResourceGeneration,
+		setDiscoveryData,
+		setProjectResourcesData,
+		clearDirty,
+		setError,
+		notify: showToast,
+		scheduleUiTimer,
+	});
 	const {
 		skillsData,
 		creatingSkill,
@@ -439,29 +456,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 		editGlobalSaving,
 		editGlobalSaved,
 		refreshSkills,
-		handleCreateSkill,
-		handleToggleSkill,
-		confirmDeleteSkill,
-		handleRenameGlobalSkill,
-		handleEditGlobalSkill,
-		saveGlobalSkillEditor,
-	} = useConfigSkillsEditing({
-		api,
-		resourceScope,
-		projectId,
-		effectiveProjectId,
-		hasProject,
-		resourceOptions,
-		blockResourceMutation,
-		resourceGenerationRef,
-		bumpResourceGeneration,
-		setDiscoveryData,
-		setProjectResourcesData,
-		clearDirty,
-		setError,
-		notify: showToast,
-		scheduleUiTimer,
-	});
+	} = skillsEditing;
 
 	// 提示词模板页的草稿状态与增删改动作（搬迁到 config/configModal/useConfigPromptsEditing，行为不变）。
 	const {
@@ -842,7 +837,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 		handleSaveTrust,
 		handleSaveWslMcp,
 		handleSaveRaw,
-		saveGlobalSkillEditor,
+		saveGlobalSkillEditor: skillsEditing.saveGlobalSkillEditor,
 		handleSaveEditPrompt,
 		securitySectionRef,
 		dshConfigRef,
@@ -1170,11 +1165,12 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 								onChangeNewName={setNewSkillName}
 								onChangeNewDescription={setNewSkillDescription}
 								onChangeNewLocation={setNewSkillLocationId}
-								onCreate={handleCreateSkill}
-								onToggle={handleToggleSkill}
+								onCreate={skillsEditing.handleCreateSkill}
+								onToggle={skillsEditing.handleToggleSkill}
+								onToggleDiscovered={skillsEditing.handleToggleDiscoveredSkill}
 								onDelete={setDeleteSkillConfirm}
-								onEdit={handleEditGlobalSkill}
-								onRename={handleRenameGlobalSkill}
+								onEdit={skillsEditing.handleEditGlobalSkill}
+								onRename={skillsEditing.handleRenameGlobalSkill}
 							/>
 						</TabsContent>
 						<TabsContent value="prompts" className="config-main min-w-0">
@@ -1335,7 +1331,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 
 			<ConfigModalDialogs
 				deleteSkillConfirm={deleteSkillConfirm}
-				confirmDeleteSkill={confirmDeleteSkill}
+				confirmDeleteSkill={skillsEditing.confirmDeleteSkill}
 				setDeleteSkillConfirm={setDeleteSkillConfirm}
 				uninstallExtensionConfirm={uninstallExtensionConfirm}
 				confirmUninstallExtension={confirmUninstallExtension}

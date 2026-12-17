@@ -188,7 +188,7 @@ export function YaoPromptTab(props: { onImported?: () => void; projectId?: strin
 	if (previewItem) {
 		return (
 			<div className="store-sub-tab">
-				{error && <div className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
+				{error && <div className="mb-3 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
 				{/* toast 已改用 sonner */}
 				<div className="prompt-store-toolbar">
 					<Button
@@ -265,7 +265,7 @@ export function YaoPromptTab(props: { onImported?: () => void; projectId?: strin
 				searchDisabled={!searchQuery.trim() && !appliedSearch}
 			/>
 
-			{error && <div className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
+			{error && <div className="mb-3 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
 			{/* toast 已改用 sonner */}
 			{initialLoading ? (
 				<div className="flex items-center justify-center gap-2 py-12 text-control text-text-tertiary">

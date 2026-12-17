@@ -89,6 +89,10 @@ test("project resource views group inherited globals and use project-only overri
 	assert.match(skills, /disabledGlobalSkills/);
 	assert.match(prompts, /disabledGlobalPrompts/);
 	assert.match(extensions, /disabledGlobalExtensions/);
+	assert.match(extensions, /disabledGlobalPackages/, "继承包行必须叠加项目 packages delta 的整包停用投影");
+	const editing = read("src/renderer/src/config/configModal/useConfigExtensionsEditing.ts");
+	assert.match(editing, /isPackageSource\(extension\.source\)/, "项目页继承的包行必须按包源分流");
+	assert.match(editing, /api\.extensions\.toggle\(extension\.source, enabled, "project", undefined, effectiveProjectId, resourceOptions\)/, "包停用走项目层 packages delta 写入回路，不能写顶层 extensions 路径");
 	// MCP 列表一次只显示一个作用域，不分「项目/全局」两组；项目来源用层标记区分
 	const mcp = read("src/renderer/src/config/McpResourceViews.tsx");
 	assert.doesNotMatch(mcp, /config\.resourceGroup\./);

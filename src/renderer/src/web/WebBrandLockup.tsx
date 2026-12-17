@@ -20,7 +20,7 @@ export function WebBrandLockup() {
 			<span className="brand-wordmark truncate text-brand font-[PiDeckDepartureMono] font-bold leading-none text-foreground dark:text-white" aria-hidden="true">
 				PiDeck
 			</span>
-			<span className="shrink-0 font-mono text-micro font-medium uppercase leading-none tracking-[0.08em] text-muted-foreground" aria-hidden="true">
+			<span className="web-badge shrink-0 font-mono text-micro font-medium uppercase leading-none tracking-[0.08em] text-muted-foreground" aria-hidden="true">
 				Web
 			</span>
 		</div>

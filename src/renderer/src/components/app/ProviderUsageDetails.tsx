@@ -32,7 +32,7 @@ function UsageBarRow(props: {
 	const tone: UsageTone = usageToneForPercent(props.percent);
 	const pct = props.percent == null ? null : Math.min(100, props.percent);
 	return (
-		<div className="flex items-center gap-2.5">
+		<div className="flex items-center gap-2">
 			<span className="w-14 flex-none truncate text-caption leading-5 text-text-secondary" title={props.label}>
 				{props.label}
 			</span>
@@ -76,24 +76,24 @@ function BoosterBlock(props: { booster: NonNullable<ProviderUsageResult["booster
 	const booster = props.booster;
 	const asBalance = (value: number): string => formatBalance({ value, currency: booster.currency });
 	return (
-		<div className="mt-1 space-y-0.5 border-t border-border/60 pt-1.5" data-testid="provider-usage-booster">
-			<div className="flex items-center justify-between gap-4 px-0.5">
+		<div className="mt-1 space-y-1 border-t border-border/60 pt-1" data-testid="provider-usage-booster">
+			<div className="flex items-center justify-between gap-4 px-1">
 				<span className="shrink-0 text-caption leading-5 text-text-secondary">{t("sessionContext.usageBoosterBalance")}</span>
 				<span className="min-w-0 text-right font-mono font-semibold tabular-nums text-success">{asBalance(booster.balance)}</span>
 			</div>
 			{booster.monthlyUsed != null && (
-				<div className="flex items-center justify-between gap-4 px-0.5">
+				<div className="flex items-center justify-between gap-4 px-1">
 					<span className="shrink-0 text-caption leading-5 text-text-secondary">{t("sessionContext.usageBoosterMonthlyUsed")}</span>
 					<span className="min-w-0 text-right font-mono tabular-nums text-text-tertiary">{asBalance(booster.monthlyUsed)}</span>
 				</div>
 			)}
 			{booster.unlimitedMonthly ? (
-				<div className="flex items-center justify-between gap-4 px-0.5">
+				<div className="flex items-center justify-between gap-4 px-1">
 					<span className="shrink-0 text-caption leading-5 text-text-secondary">{t("sessionContext.usageBoosterMonthlyLimit")}</span>
 					<span className="min-w-0 text-right font-mono tabular-nums text-text-tertiary">{t("sessionContext.usageBoosterUnlimited")}</span>
 				</div>
 			) : booster.monthlyChargeLimit != null ? (
-				<div className="flex items-center justify-between gap-4 px-0.5">
+				<div className="flex items-center justify-between gap-4 px-1">
 					<span className="shrink-0 text-caption leading-5 text-text-secondary">{t("sessionContext.usageBoosterMonthlyLimit")}</span>
 					<span className="min-w-0 text-right font-mono tabular-nums text-text-tertiary">{asBalance(booster.monthlyChargeLimit)}</span>
 				</div>
@@ -162,11 +162,11 @@ export function ProviderUsageDetails(props: {
 	};
 
 	return (
-		<div className={cn("space-y-1.5 border-t border-border pt-2", props.className)} data-testid="provider-usage-details" data-provider={props.provider} data-status={entry.status} data-enabled={state ? (state.enabled ? "true" : "false") : undefined}>
-			<div className="flex items-center gap-1.5 px-0.5">
+		<div className={cn("space-y-1 border-t border-border pt-2", props.className)} data-testid="provider-usage-details" data-provider={props.provider} data-status={entry.status} data-enabled={state ? (state.enabled ? "true" : "false") : undefined}>
+			<div className="flex items-center gap-1 px-1">
 				<span className="text-micro font-semibold uppercase tracking-wide text-text-tertiary">{t("sessionContext.usageHeader")}</span>
 				{time && !loading && (
-					<span className="inline-flex items-center gap-0.5 text-micro text-text-tertiary">
+					<span className="inline-flex items-center gap-1 text-micro text-text-tertiary">
 						<Clock size={10} aria-hidden="true" />
 						{t(time.key, time.params)}
 					</span>
@@ -182,21 +182,21 @@ export function ProviderUsageDetails(props: {
 					<RefreshCw size={12} className={loading ? "animate-pideck-spin" : undefined} />
 				</button>
 			</div>
-			{loading && result == null ? <div className="px-0.5 text-caption leading-5 text-text-tertiary">{t("sessionContext.usageRefreshing")}</div> : null}
+			{loading && result == null ? <div className="px-1 text-caption leading-5 text-text-tertiary">{t("sessionContext.usageRefreshing")}</div> : null}
 			{balance ? (
-				<div className="flex items-center justify-between gap-4 px-0.5">
+				<div className="flex items-center justify-between gap-4 px-1">
 					<span className={LABEL_CLASS}>{t("sessionContext.usageBalance")}</span>
 					<span className={`min-w-0 text-right font-mono font-semibold tabular-nums ${balance.value <= 0 ? USAGE_TONE_TEXT_CLASS.empty : USAGE_TONE_TEXT_CLASS.ok}`}>{formatBalance(balance)}</span>
 				</div>
 			) : null}
 			{windows.length > 0 ? (
-				<div className="space-y-1.5">
+				<div className="space-y-1">
 					{/* 多窗口并列限额（TierBar）：逐窗口 label + 进度条 + 百分比 + 重置倒计时/剩余小字；
 					   多模型分组（如 Antigravity）按组分块，单组/无组保持原扁平布局；主值不重复渲染。 */}
 					{windowGroups.map((group, groupIndex) => (
 						<div key={`${group.name ?? "default"}:${groupIndex}`} className="space-y-1">
 							{group.name && (
-								<div className="truncate px-0.5 text-micro font-medium text-text-tertiary" title={group.description ?? group.name}>
+								<div className="truncate px-1 text-micro font-medium text-text-tertiary" title={group.description ?? group.name}>
 									{group.name}
 								</div>
 							)}
@@ -208,13 +208,13 @@ export function ProviderUsageDetails(props: {
 			) : credits ? (
 				<div className="space-y-1">
 					{credits.remaining != null && (
-						<div className="flex items-center justify-between gap-4 px-0.5">
+						<div className="flex items-center justify-between gap-4 px-1">
 							<span className={LABEL_CLASS}>{t("sessionContext.usageCreditsRemaining")}</span>
 							<span className={`min-w-0 text-right font-mono font-semibold tabular-nums ${credits.remaining <= 0 ? USAGE_TONE_TEXT_CLASS.empty : USAGE_TONE_TEXT_CLASS.ok}`}>{formatAmount(credits.remaining)}</span>
 						</div>
 					)}
 					{credits.used != null && (
-						<div className="flex items-center justify-between gap-4 px-0.5">
+						<div className="flex items-center justify-between gap-4 px-1">
 							<span className={LABEL_CLASS}>{t("sessionContext.usageCreditsUsed")}</span>
 							<span className="min-w-0 text-right font-mono tabular-nums text-text-tertiary">{formatAmount(credits.used)}</span>
 						</div>
@@ -236,11 +236,11 @@ export function ProviderUsageDetails(props: {
 			{result?.success && result.panelBalanceError ? (
 				// Sub2API 面板 JWT 失效：主结果正常但余额段被丢弃，显式说明原因（401=过期
 				// 最常见）而不是无感消失；行内附「去配置」入口，重贴新令牌即可恢复。
-				<div className="flex items-center gap-1.5 px-0.5 text-caption leading-5 text-warning" data-testid="provider-usage-panel-jwt-warning">
+				<div className="flex items-center gap-1 px-1 text-caption leading-5 text-warning" data-testid="provider-usage-panel-jwt-warning">
 					<AlertCircle size={12} aria-hidden="true" />
 					<span>{result.panelBalanceError === "unauthorized" ? t("config.usageProbe.sub2apiPanelJwtExpired") : t("config.usageProbe.sub2apiPanelJwtFailed")}</span>
 					{props.onConfigureUsage && (
-						<button type="button" data-testid="provider-usage-configure" onClick={props.onConfigureUsage} className="ml-auto inline-flex flex-none items-center rounded px-1.5 py-0.5 text-caption text-text-secondary transition-colors hover:bg-muted/60 hover:text-foreground">
+						<button type="button" data-testid="provider-usage-configure" onClick={props.onConfigureUsage} className="ml-auto inline-flex flex-none items-center rounded px-1 py-1 text-caption text-text-secondary transition-colors hover:bg-muted/60 hover:text-foreground">
 							{t("config.usage.configure")}
 						</button>
 					)}
@@ -248,11 +248,11 @@ export function ProviderUsageDetails(props: {
 			) : null}
 			{notEnabled ? (
 				// 未启用：与失败态同一行布局，但用中性色（不是错误，只是没开）。
-				<div className="flex items-center gap-1.5 px-0.5 text-caption leading-5 text-text-tertiary">
+				<div className="flex items-center gap-1 px-1 text-caption leading-5 text-text-tertiary">
 					<AlertCircle size={12} aria-hidden="true" />
 					<span>{t("config.usage.notEnabled")}</span>
 					{props.onConfigureUsage && (
-						<button type="button" data-testid="provider-usage-configure" onClick={props.onConfigureUsage} className="ml-auto inline-flex flex-none items-center rounded px-1.5 py-0.5 text-caption text-text-secondary transition-colors hover:bg-muted/60 hover:text-foreground">
+						<button type="button" data-testid="provider-usage-configure" onClick={props.onConfigureUsage} className="ml-auto inline-flex flex-none items-center rounded px-1 py-1 text-caption text-text-secondary transition-colors hover:bg-muted/60 hover:text-foreground">
 							{t("config.usage.configure")}
 						</button>
 					)}
@@ -261,11 +261,11 @@ export function ProviderUsageDetails(props: {
 				// 失败态只占一行（极简）：红字提示；「去配置」是行内小链接，
 				// 不再渲染全宽大按钮；重试统一走头部的刷新按钮（只保留一个刷新入口）。
 				// 结构性「未开启」给专属引导文案（用量查询未开启 → 去配置），其余失败给通用文案。
-				<div className="flex items-center gap-1.5 px-0.5 text-caption leading-5 text-danger" title={result?.error ?? undefined}>
+				<div className="flex items-center gap-1 px-1 text-caption leading-5 text-danger" title={result?.error ?? undefined}>
 					<AlertCircle size={12} aria-hidden="true" />
 					<span>{result?.disabled ? t("config.usage.notEnabled") : t("sessionContext.usageError")}</span>
 					{props.onConfigureUsage && (
-						<button type="button" data-testid="provider-usage-configure" onClick={props.onConfigureUsage} className="ml-auto inline-flex flex-none items-center rounded px-1.5 py-0.5 text-caption text-text-secondary transition-colors hover:bg-muted/60 hover:text-foreground">
+						<button type="button" data-testid="provider-usage-configure" onClick={props.onConfigureUsage} className="ml-auto inline-flex flex-none items-center rounded px-1 py-1 text-caption text-text-secondary transition-colors hover:bg-muted/60 hover:text-foreground">
 							{t("config.usage.configure")}
 						</button>
 					)}

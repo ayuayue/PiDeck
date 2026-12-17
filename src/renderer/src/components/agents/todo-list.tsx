@@ -86,7 +86,7 @@ function TodoStatusIcon({ status, progress, compact = false }: { status: TodoIte
 			viewBox="0 0 24 24"
 			initial={false}
 			className={cn(
-				"mx-0.5 shrink-0 overflow-visible text-muted-foreground",
+				"mx-1 shrink-0 overflow-visible text-muted-foreground",
 				// 状态图标随 compact 收两档：官方 size-5（20px）配 text-sm；compact 条目 10px 时
 				// 用 size-3.5（14px）保持同比例，也略大于 chip 图标（11px）以示层级
 				compact ? "size-3.5" : "size-5",
@@ -218,9 +218,9 @@ export function TodoList({ items, title = t("app.todoListTitle"), open, defaultO
 				onClick={() => setOpen(!currentOpen)}
 				className={cn(
 					"group flex w-full items-center rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
-					// 官方默认 h-11/gap-2.5/px-3.5；compact 收紧为 h-9，其中 pr-8 为宿主层
+					// 官方默认 h-11/gap-2/px-3；compact 收紧为 h-9，其中 pr-8 为宿主层
 					// 关闭按钮预留右上角空间（叠放的 X 不盖住折叠 chevron），默认分支不生效
-					compact ? "h-9 gap-2 pl-3 pr-8" : "h-11 gap-2.5 px-3.5",
+					compact ? "h-9 gap-2 pl-3 pr-8" : "h-11 gap-2 px-3",
 				)}
 			>
 				<TodoHeaderIcon complete={allComplete} />
@@ -274,9 +274,9 @@ export function TodoList({ items, title = t("app.todoListTitle"), open, defaultO
 											className={cn(
 												// items-start：标题允许多行换行后，状态图标与 detail 顶部对齐首行（items-center
 												// 会把图标/摘要垂直居中在整块多行文字上，视觉会偏下）。
-												"flex items-start rounded-xl px-1.5 py-1",
-												// 官方 min-h-9/gap-2.5；compact 收紧垂直与横向间距（不破坏动画/可访问性）
-												compact ? "min-h-8 gap-2" : "min-h-9 gap-2.5",
+												"flex items-start rounded-xl px-1 py-1",
+												// 官方 min-h-9/gap-2；compact 收紧垂直与横向间距（不破坏动画/可访问性）
+												compact ? "min-h-8 gap-2" : "min-h-9 gap-2",
 											)}
 										>
 											<TodoStatusIcon status={status} progress={item.progress} compact={compact} />
@@ -319,7 +319,7 @@ export function TodoList({ items, title = t("app.todoListTitle"), open, defaultO
 							</AnimatePresence>
 						</ol>
 					) : (
-						<p className={cn("px-1.5 py-2 text-muted-foreground", compact ? "text-widget" : "text-sm")}>{t("app.todoListEmpty")}</p>
+						<p className={cn("px-1 py-2 text-muted-foreground", compact ? "text-widget" : "text-sm")}>{t("app.todoListEmpty")}</p>
 					)}
 				</div>
 			</AgentDisclosure>

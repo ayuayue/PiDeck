@@ -383,14 +383,14 @@ function RemoteProjectPanelBody(props: RemoteProjectPanelProps & { project: Remo
 							{/* truncated 如实来自主进程：被截断就必须明说，绝不呈现成完整结果。 */}
 							{search.truncated ? (
 								<p className="flex items-start gap-1 text-label text-muted-foreground">
-									<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+									<AlertTriangle className="mt-1 size-3.5 shrink-0" />
 									{t("project.remote.searchTruncated")}
 								</p>
 							) : null}
-							<ul className="flex flex-col gap-0.5">
+							<ul className="flex flex-col gap-1">
 								{search.entries.map((entry) => (
 									<li key={entry.path} className="shrink-0">
-										<button type="button" className="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left text-label hover:bg-muted/60" disabled={busy || entry.kind === "other"} onClick={() => openResult(entry)}>
+										<button type="button" className="flex w-full items-center gap-2 rounded px-1 py-1 text-left text-label hover:bg-muted/60" disabled={busy || entry.kind === "other"} onClick={() => openResult(entry)}>
 											{entry.kind === "directory" ? <Folder className="size-3.5 shrink-0" /> : entry.kind === "file" ? <FileText className="size-3.5 shrink-0" /> : <Link2 className="size-3.5 shrink-0" />}
 											<span className="min-w-0 flex-1 truncate">{entry.name}</span>
 											<span className="min-w-0 max-w-[45%] truncate font-mono text-muted-foreground">{entry.path}</span>

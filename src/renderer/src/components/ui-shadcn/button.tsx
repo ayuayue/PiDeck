@@ -12,7 +12,9 @@ const buttonVariants = cva(
 	{
 		variants: {
 			variant: {
-				default: "bg-primary text-primary-foreground hover:bg-primary/90",
+				/* 禁用态不用 opacity 压主题色：40~50% 的深色底 + 浅色字对比不足 2:1（黑底方案下更糊）。
+				   换成中性灰底 + tertiary 字，一眼「暂不可用」且读得清（发送钮/提交钮同源）。 */
+				default: "bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-100 disabled:bg-bg-active disabled:text-text-tertiary",
 				destructive: "bg-destructive text-white hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:bg-destructive/60 dark:focus-visible:ring-destructive/40",
 				outline: "border bg-background shadow-xs hover:bg-accent hover:text-accent-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50",
 				secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
@@ -20,11 +22,11 @@ const buttonVariants = cva(
 				link: "text-primary underline-offset-4 hover:underline",
 			},
 			size: {
-				/* 默认档 h-8 px-3 py-1.5：弹窗主操作更紧凑；
+				/* 默认档 h-8 px-3 py-1：弹窗主操作更紧凑；
 				   旧 shadcn 原版 h-9 px-4 在中文短标签下四周空隙偏大，密度感弱。 */
-				default: "h-8 px-3 py-1.5 has-[>svg]:px-2.5",
-				xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-				sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
+				default: "h-8 px-3 py-1 has-[>svg]:px-2",
+				xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1 [&_svg:not([class*='size-'])]:size-3",
+				sm: "h-8 gap-1 rounded-md px-3 has-[>svg]:px-2",
 				lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
 				icon: "size-9",
 				"icon-xs": "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",

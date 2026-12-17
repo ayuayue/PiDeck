@@ -110,13 +110,13 @@ export function CatalogSection(props: { updateSource?: UpdateSourceId; customUpd
 		<SettingsSection id="settings-section-dev-catalog" title={t("settings.catalogSectionTitle")} description={t("settings.catalogSectionDesc")}>
 			<div className="flex flex-col gap-2">
 				{/* 目录更新源：与应用更新同源，方便用户确认走的是哪个 GitHub 镜像 */}
-				<div className="flex items-center gap-1.5 text-caption text-muted-foreground">
+				<div className="flex items-center gap-1 text-caption text-muted-foreground">
 					<span>{t("settings.catalogUpdateSource")}</span>
 					<span className="font-medium text-foreground">{catalogSourceLabel}</span>
 				</div>
 				{/* 后台检查发现新版本：亮点 + 版本对比，提示用户点「更新」拉取最新目录 */}
 				{updateNotice ? (
-					<div className="flex items-center gap-1.5 text-caption font-medium text-[var(--color-accent)]">
+					<div className="flex items-center gap-1 text-caption font-medium text-[var(--color-accent)]">
 						<span className="size-1.5 shrink-0 rounded-full bg-[var(--color-accent)]" aria-hidden="true" />
 						<span>{updateNotice}</span>
 					</div>

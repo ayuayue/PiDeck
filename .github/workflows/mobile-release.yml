@@ -1,0 +1,1280 @@
+name: Mobile Release
+
+# 手动发布 PiDeck Mobile 的稳定更新通道。没有 push/tag/release/schedule 触发器：
+# 只有 owner 在 Actions 页面填写版本并从 main 手动 dispatch 才会发布。
+#
+# 发布顺序：
+#   1. 校验版本、签名材料、包名与 stable 当前版本
+#   2. 构建并签名 release APK，生成并复核 update manifest
+#   3. 先创建不可变的 mobile-v<version> Release（只含 APK）
+#   4. 最后创建/更新 mobile-stable Release 的 pideck-mobile-update.json
+#   5. 把同一份清单字节镜像到当前 latest 桌面 Release，供已安装的 1.0.4
+#      继续读旧 /releases/latest 地址；只更新资产，不创建/替换/移动 Release
+#
+# 任何必需 secret、版本、签名或校验失败都会直接退出；不回退 debug/自签名。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: "versionName，必须与 mobile-capacitor/android/app/build.gradle 完全一致"
+        required: true
+        type: string
+      version_code:
+        description: "versionCode，必须与 build.gradle 一致且严格大于 mobile-stable 当前清单"
+        required: true
+        type: string
+      notes:
+        description: "更新说明（写入清单，可留空）"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-stable-release
+  cancel-in-progress: false
+
+env:
+  CANONICAL_REPO: ayuayue/PiDeck
+  STABLE_TAG: mobile-stable
+  STABLE_ASSET: pideck-mobile-update.json
+  LC_ALL: C.UTF-8
+
+jobs:
+  release:
+    name: Build signed APK and publish stable manifest
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Require main branch
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::只能从 main 分支手动发布，当前 ref 是 $GITHUB_REF"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mobile-capacitor/package-lock.json
+
+      - name: Validate manual dispatch inputs
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const versionName = (process.env.VERSION_NAME ?? "").trim();
+          const versionCode = (process.env.VERSION_CODE ?? "").trim();
+
+          if (!/^\d{1,4}(\.\d{1,4}){0,3}$/.test(versionName)) {
+            fail(`version_name 必须是 1-4 段数字版本（如 1.0.5），收到: ${JSON.stringify(versionName)}`);
+          }
+          if (!/^[1-9]\d{0,9}$/.test(versionCode)) {
+            fail(`version_code 必须是正整数且不能有前导零，收到: ${JSON.stringify(versionCode)}`);
+          }
+          const numericCode = Number(versionCode);
+          if (!Number.isSafeInteger(numericCode) || numericCode > 2100000000) {
+            fail(`version_code 超出 Android 上限 2100000000: ${versionCode}`);
+          }
+
+          const gradlePath = "mobile-capacitor/android/app/build.gradle";
+          const source = fs.readFileSync(gradlePath, "utf8");
+          const names = [...source.matchAll(/^\s*versionName\s+"([^"]+)"\s*$/gm)].map((match) => match[1]);
+          const codes = [...source.matchAll(/^\s*versionCode\s+(\d+)\s*$/gm)].map((match) => Number(match[1]));
+          const appIds = [...source.matchAll(/^\s*applicationId\s+"([^"]+)"\s*$/gm)].map((match) => match[1]);
+
+          if (names.length !== 1 || codes.length !== 1 || appIds.length !== 1) {
+            fail("build.gradle 中 versionName/versionCode/applicationId 必须各出现一次");
+          }
+          if (names[0] !== versionName) {
+            fail(`version_name 与 build.gradle 不一致: 输入 ${versionName}，文件 ${names[0]}`);
+          }
+          if (codes[0] !== numericCode) {
+            fail(`version_code 与 build.gradle 不一致: 输入 ${numericCode}，文件 ${codes[0]}`);
+          }
+          if (appIds[0] !== "com.pideck.mobile") {
+            fail(`applicationId 必须是 com.pideck.mobile，实际 ${appIds[0]}`);
+          }
+
+          console.log(`版本校验通过: ${appIds[0]} ${versionName} (${numericCode})`);
+          NODE
+
+      - name: Require release secrets (fail closed)
+        env:
+          MOBILE_SIGNING_KEYSTORE_BASE64: ${{ secrets.MOBILE_SIGNING_KEYSTORE_BASE64 }}
+          MOBILE_STORE_PASSWORD: ${{ secrets.MOBILE_STORE_PASSWORD }}
+          MOBILE_KEY_ALIAS: ${{ secrets.MOBILE_KEY_ALIAS }}
+          MOBILE_KEY_PASSWORD: ${{ secrets.MOBILE_KEY_PASSWORD }}
+          MOBILE_EXPECTED_CERT_SHA256: ${{ secrets.MOBILE_EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          missing=0
+          require_secret() {
+            if [ -z "$2" ]; then
+              echo "::error::缺少必需 secret: $1；发布已阻断（不会回退 debug 或自签名构建）"
+              missing=1
+            fi
+          }
+          require_secret MOBILE_SIGNING_KEYSTORE_BASE64 "$MOBILE_SIGNING_KEYSTORE_BASE64"
+          require_secret MOBILE_STORE_PASSWORD "$MOBILE_STORE_PASSWORD"
+          require_secret MOBILE_KEY_ALIAS "$MOBILE_KEY_ALIAS"
+          require_secret MOBILE_KEY_PASSWORD "$MOBILE_KEY_PASSWORD"
+          require_secret MOBILE_EXPECTED_CERT_SHA256 "$MOBILE_EXPECTED_CERT_SHA256"
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Verify release target and APK URL
+        env:
+          REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REPO" != "$CANONICAL_REPO" ]; then
+            echo "::error::发布仓库必须是 $CANONICAL_REPO，实际 $REPO"
+            exit 1
+          fi
+          APK_URL="https://github.com/${CANONICAL_REPO}/releases/download/mobile-v${VERSION_NAME}/PiDeck-Mobile-${VERSION_NAME}.apk"
+          APK_URL="$APK_URL" VERSION_NAME="$VERSION_NAME" node <<'NODE'
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const versionName = process.env.VERSION_NAME;
+          const raw = process.env.APK_URL;
+          const expected = `https://github.com/ayuayue/PiDeck/releases/download/mobile-v${versionName}/PiDeck-Mobile-${versionName}.apk`;
+          if (raw !== expected) {
+            fail(`APK URL 必须是固定 release 地址，实际 ${raw}`);
+          }
+
+          const url = new URL(raw);
+          if (url.protocol !== "https:" || url.hostname !== "github.com" || url.port !== "") {
+            fail(`APK URL 必须是无端口的 github.com HTTPS 地址，实际 ${url.origin}`);
+          }
+          if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+            fail("APK URL 不允许 userinfo、query 或 fragment");
+          }
+          if (url.pathname !== `/ayuayue/PiDeck/releases/download/mobile-v${versionName}/PiDeck-Mobile-${versionName}.apk`) {
+            fail(`APK URL 路径不在允许的 release/tag 内: ${url.pathname}`);
+          }
+          NODE
+
+      - name: Check version against mobile-stable
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          MANIFEST_URL="https://github.com/${CANONICAL_REPO}/releases/download/${STABLE_TAG}/${STABLE_ASSET}"
+          if ! status=$(curl -sS -L --max-time 30 -o "$RUNNER_TEMP/stable-before.json" -w '%{http_code}' "$MANIFEST_URL"); then
+            echo "::error::读取 mobile-stable 清单失败（网络错误）"
+            exit 1
+          fi
+          if [ "$status" = "404" ]; then
+            echo "mobile-stable 尚无清单，本次作为首次发布"
+          elif [ "$status" = "200" ]; then
+            node mobile-capacitor/src/updates/tools/makeUpdateManifest.mjs \
+              --verify "$RUNNER_TEMP/stable-before.json" > "$RUNNER_TEMP/stable-before-verified.json"
+            MANIFEST="$RUNNER_TEMP/stable-before.json" VERSION_CODE="$VERSION_CODE" node <<'NODE'
+            const fs = require("node:fs");
+
+            function fail(message) {
+              console.error(`::error::${message}`);
+              process.exit(1);
+            }
+
+            let manifest;
+            try {
+              manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST, "utf8"));
+            } catch (error) {
+              fail(`mobile-stable 清单不是合法 JSON: ${error.message}`);
+            }
+            if (manifest.schema !== 1) {
+              fail(`mobile-stable 清单 schema 必须是 1，实际 ${manifest.schema}`);
+            }
+            if (manifest.appId !== "com.pideck.mobile") {
+              fail(`mobile-stable 清单 appId 必须是 com.pideck.mobile，实际 ${manifest.appId}`);
+            }
+            if (manifest.channel !== "stable") {
+              fail(`mobile-stable 清单 channel 必须是 stable，实际 ${manifest.channel}`);
+            }
+            if (!manifest.android || !Number.isInteger(manifest.android.versionCode)) {
+              fail("mobile-stable 清单缺少 android.versionCode，拒绝在未知版本上发布");
+            }
+            const nextCode = Number(process.env.VERSION_CODE);
+            if (nextCode <= manifest.android.versionCode) {
+              fail(`versionCode 必须严格大于 mobile-stable 当前值 ${manifest.android.versionCode}；收到 ${nextCode}`);
+            }
+            console.log(`mobile-stable 当前版本 ${manifest.android.versionName} (${manifest.android.versionCode})，允许升级到 ${nextCode}`);
+          NODE
+          else
+            echo "::error::无法读取 mobile-stable 清单（HTTP $status），拒绝在未知状态上发布"
+            exit 1
+          fi
+
+      - name: Reject existing immutable tag or release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          TAG="mobile-v${VERSION_NAME}"
+
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > "$RUNNER_TEMP/tag-ls-remote.txt" 2>&1 || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::tag ${TAG} 已存在；不可变版本 Release 不允许覆盖，请提升版本"
+            exit 1
+          fi
+          if [ "$rc" -ne 2 ]; then
+            echo "::error::无法确认 tag ${TAG} 是否已存在（git ls-remote rc=$rc）"
+            cat "$RUNNER_TEMP/tag-ls-remote.txt"
+            exit 1
+          fi
+
+          gh api --include "repos/${GH_REPO}/releases/tags/${TAG}" > "$RUNNER_TEMP/tag-release-probe.txt" 2>&1 || true
+          status=$(awk 'NR==1 {print $2}' "$RUNNER_TEMP/tag-release-probe.txt")
+          if [ "$status" = "200" ]; then
+            echo "::error::release ${TAG} 已存在；不可变版本 Release 不允许覆盖"
+            exit 1
+          fi
+          if [ "$status" != "404" ]; then
+            echo "::error::无法查询 release ${TAG}（HTTP ${status:-unknown}）"
+            cat "$RUNNER_TEMP/tag-release-probe.txt"
+            exit 1
+          fi
+          echo "tag/release ${TAG} 尚未发布"
+
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: |
+            platform-tools
+            platforms;android-37.0
+            build-tools;36.0.0
+          log-accepted-android-sdk-licenses: false
+
+      - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm --prefix mobile-capacitor ci --no-audit --no-fund
+
+      - name: Build mobile web assets
+        run: npm --prefix mobile-capacitor run build
+
+      - name: Sync Capacitor Android project
+        working-directory: mobile-capacitor
+        run: ./node_modules/.bin/cap sync android
+
+      - name: Build release APK
+        working-directory: mobile-capacitor/android
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease --no-daemon --console=plain
+
+      - name: Write APK and keytool artifact verifier
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mobile-release"
+          cat > "$RUNNER_TEMP/mobile-release/verifyArtifacts.cjs" <<'NODE'
+          "use strict";
+
+          // 发布前校验 Android 工具链的真实输出。每个字段都按结构化文本解析，缺字段/多字段一律失败。
+          //
+          // keytool（`-list -v -alias`）：JDK 21 打印 `SHA256: <指纹>`，老版本是
+          //   `Certificate fingerprint (SHA-256): <指纹>`，两种都认，其它算法标签不算。
+          // apksigner（`verify --verbose --print-certs`）：一个签名者会打印证书/公钥/算法的多行 digest，
+          //   只有 `Signer #N certificate SHA-256 digest` 是证书指纹，`... public key SHA-256 digest` 不是。
+          // aapt（`dump badging`）：`package: name='...' versionCode='...' versionName='...'`，
+          //   属性按单引号原样取出后做精确字符串比较，避免把 `.` 当正则通配。
+
+          const fs = require("node:fs");
+          const { parseArgs } = require("node:util");
+
+          const DEFAULT_APP_ID = "com.pideck.mobile";
+          const MAX_VERSION_CODE = 2100000000;
+          const VERSION_NAME_PATTERN = /^\d{1,4}(?:\.\d{1,4}){0,3}$/;
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          function readText(file, label) {
+            try {
+              return fs.readFileSync(file, "utf8");
+            } catch (error) {
+              fail(`无法读取${label}: ${file} (${error.message})`);
+            }
+          }
+
+          function splitLines(text) {
+            return String(text ?? "")
+              .split("\n")
+              .map((line) => line.replace(/\r$/, ""));
+          }
+
+          /** 接受冒号/空格分隔的指纹；不是 64 位 SHA-256 时返回 null。 */
+          function normalizeSha256(raw) {
+            const value = String(raw ?? "").replace(/[^0-9a-fA-F]/g, "").toLowerCase();
+            return /^[0-9a-f]{64}$/.test(value) ? value : null;
+          }
+
+          function parseKeytoolLog(text) {
+            const entryTypes = [];
+            const fingerprints = [];
+            for (const rawLine of splitLines(text)) {
+              const line = rawLine.trim();
+              if (line.startsWith("Entry type:")) {
+                entryTypes.push(line.slice("Entry type:".length).trim());
+                continue;
+              }
+              const modern = /^SHA256:(.*)$/.exec(line);
+              const legacy = /^Certificate fingerprint \(SHA-256\):(.*)$/.exec(line);
+              const value = modern ? modern[1] : legacy ? legacy[1] : undefined;
+              if (value !== undefined) fingerprints.push(value.trim());
+            }
+            return { entryTypes, fingerprints };
+          }
+
+          function verifyKeytoolLog(text, expectedRaw) {
+            const problems = [];
+            const expected = normalizeSha256(expectedRaw);
+            if (!expected) problems.push("MOBILE_EXPECTED_CERT_SHA256 必须是 64 位十六进制 SHA-256（可带冒号分隔）");
+
+            const { entryTypes, fingerprints } = parseKeytoolLog(text);
+            if (entryTypes.length !== 1) {
+              problems.push(`keytool 输出应恰好有 1 行 Entry type，实际 ${entryTypes.length} 行：无法确认 keystore 只含目标别名`);
+            } else if (entryTypes[0] !== "PrivateKeyEntry") {
+              problems.push(`keystore 别名必须是 PrivateKeyEntry，实际 ${JSON.stringify(entryTypes[0])}`);
+            }
+
+            // 证书链时 keytool 只给叶子证书打印指纹，第一条就是签名证书。
+            const digests = fingerprints.map(normalizeSha256);
+            if (fingerprints.length === 0) {
+              problems.push("keytool 输出找不到 SHA256 指纹行（JDK 21 的标签是 `SHA256:`）");
+            } else if (digests.some((digest) => digest === null)) {
+              problems.push(`keytool SHA256 指纹行不是 32 组冒号十六进制: ${JSON.stringify(fingerprints[0])}`);
+            } else if (expected && digests[0] !== expected) {
+              problems.push(`keystore 证书指纹不匹配：期望 ${expected}，实际 ${digests[0]}`);
+            }
+            return { problems, digest: digests[0] ?? null };
+          }
+
+          function parseApksignerLog(text) {
+            let verifies = false;
+            let v2 = null;
+            let declaredSigners = null;
+            // signer id -> 证书 SHA-256；同一签名者的 SHA-1/MD5/公钥 digest 行不会进这里。
+            const certificateDigests = new Map();
+
+            for (const rawLine of splitLines(text)) {
+              const line = rawLine.trim();
+              if (line === "Verifies") {
+                verifies = true;
+                continue;
+              }
+              const v2Match = /^Verified using v2 scheme \(APK Signature Scheme v2\):(.*)$/.exec(line);
+              if (v2Match) {
+                const value = v2Match[1].trim();
+                v2 = value === "true" ? true : value === "false" ? false : null;
+                continue;
+              }
+              const signersMatch = /^Number of signers:(.*)$/.exec(line);
+              if (signersMatch) {
+                const value = signersMatch[1].trim();
+                declaredSigners = /^\d+$/.test(value) ? Number(value) : null;
+                continue;
+              }
+              const digestMatch = /^Signer #(\d+) certificate SHA-256 digest:(.*)$/.exec(line);
+              if (digestMatch) {
+                const id = digestMatch[1];
+                const digest = normalizeSha256(digestMatch[2]);
+                // 同一 Signer 打印多行 digest 也只算一个签名者；同 id 两个不同值判为坏日志。
+                certificateDigests.set(
+                  id,
+                  certificateDigests.has(id) && certificateDigests.get(id) !== digest ? null : digest,
+                );
+              }
+            }
+
+            return { verifies, v2, declaredSigners, certificateDigests };
+          }
+
+          function verifyApksignerLog(text, expectedRaw) {
+            const problems = [];
+            const expected = normalizeSha256(expectedRaw);
+            if (!expected) problems.push("MOBILE_EXPECTED_CERT_SHA256 必须是 64 位十六进制 SHA-256（可带冒号分隔）");
+
+            const { verifies, v2, declaredSigners, certificateDigests } = parseApksignerLog(text);
+            if (!verifies) problems.push("apksigner 未报告 Verifies：APK 验签失败");
+            if (v2 !== true) {
+              problems.push("APK 没有 v2 签名（Verified using v2 scheme (APK Signature Scheme v2): false 或缺失），Android 8+ 会拒绝安装");
+            }
+            if (declaredSigners === null) {
+              problems.push("apksigner 输出缺少合法的 Number of signers，无法确认签名者数量");
+            } else if (declaredSigners !== 1) {
+              problems.push(`APK 必须只有一个签名者，实际 ${declaredSigners} 个`);
+            }
+
+            const signerIds = [...certificateDigests.keys()];
+            if (signerIds.length !== 1) {
+              problems.push(
+                `apksigner 输出应只有 1 个 Signer 的 certificate SHA-256 digest，实际 ${signerIds.length} 个（${signerIds.join(",") || "无"}）`,
+              );
+            }
+            const digest = signerIds.length === 1 ? certificateDigests.get(signerIds[0]) : null;
+            if (signerIds.length === 1 && digest === null) {
+              problems.push(`Signer #${signerIds[0]} 的 certificate SHA-256 digest 不是 64 位十六进制`);
+            } else if (signerIds.length === 1 && expected && digest !== expected) {
+              problems.push(`APK 签名证书指纹不匹配：期望 ${expected}，实际 ${digest}`);
+            }
+            return { problems, digest };
+          }
+
+          function parseBadgingLog(text) {
+            const packages = [];
+            for (const rawLine of splitLines(text)) {
+              if (!rawLine.startsWith("package: ")) continue;
+              const attributes = {};
+              for (const match of rawLine.matchAll(/([A-Za-z][\w-]*)='([^']*)'/g)) {
+                attributes[match[1]] = match[2];
+              }
+              packages.push({
+                name: attributes.name ?? null,
+                versionCode: attributes.versionCode ?? null,
+                versionName: attributes.versionName ?? null,
+              });
+            }
+            return packages;
+          }
+
+          function verifyBadgingLog(text, { appId, versionName, versionCode }) {
+            const problems = [];
+            const packages = parseBadgingLog(text);
+            if (packages.length !== 1) {
+              problems.push(`aapt badging 应恰好输出 1 行 package:，实际 ${packages.length} 行`);
+              return problems;
+            }
+            const pkg = packages[0];
+            // 精确字符串比较：`com.pideck.mobileX`、`1.0.5` vs `1.0.50` 都不能通过。
+            if (pkg.name !== appId) problems.push(`APK 包名不符：期望 ${appId}，实际 ${JSON.stringify(pkg.name)}`);
+            if (pkg.versionCode !== String(versionCode)) {
+              problems.push(`APK versionCode 不符：期望 ${versionCode}，实际 ${JSON.stringify(pkg.versionCode)}`);
+            }
+            if (pkg.versionName !== String(versionName)) {
+              problems.push(`APK versionName 不符：期望 ${versionName}，实际 ${JSON.stringify(pkg.versionName)}`);
+            }
+            return problems;
+          }
+
+          function parseVersionCode(raw) {
+            const value = String(raw ?? "");
+            if (!/^\d+$/.test(value)) return null;
+            const numeric = Number(value);
+            return numeric >= 1 && numeric <= MAX_VERSION_CODE ? numeric : null;
+          }
+
+          function runKeytool(args) {
+            const { values } = parseArgs({
+              args,
+              options: { log: { type: "string" }, sha256: { type: "string" } },
+              strict: true,
+            });
+            if (!values.log || !values.sha256) fail("用法: verify keytool --log <keytool -list -v 输出> --sha256 <期望指纹>");
+            const { problems, digest } = verifyKeytoolLog(readText(values.log, "keytool 输出"), values.sha256);
+            if (problems.length > 0) {
+              for (const problem of problems) console.error(`::error::${problem}`);
+              process.exit(1);
+            }
+            console.log(`keytool 校验通过: ${digest}`);
+          }
+
+          function runApk(args) {
+            const { values } = parseArgs({
+              args,
+              options: {
+                "apksigner-log": { type: "string" },
+                badging: { type: "string" },
+                "version-name": { type: "string" },
+                "version-code": { type: "string" },
+                "app-id": { type: "string" },
+                sha256: { type: "string" },
+              },
+              strict: true,
+            });
+            if (
+              !values["apksigner-log"] ||
+              !values.badging ||
+              !values["version-name"] ||
+              !values["version-code"] ||
+              !values.sha256
+            ) {
+              fail(
+                "用法: verify apk --apksigner-log <文件> --badging <文件> --version-name <x.y.z> --version-code <n> --sha256 <期望指纹>",
+              );
+            }
+            const appId = values["app-id"] ?? DEFAULT_APP_ID;
+            const versionName = values["version-name"];
+            const versionCode = parseVersionCode(values["version-code"]);
+
+            const problems = [];
+            if (!VERSION_NAME_PATTERN.test(versionName)) problems.push(`versionName 不符合 x.y.z 形式: ${versionName}`);
+            if (versionCode === null) {
+              problems.push(`versionCode 必须是 1..${MAX_VERSION_CODE} 的整数: ${values["version-code"]}`);
+            }
+
+            const signature = verifyApksignerLog(readText(values["apksigner-log"], "apksigner 输出"), values.sha256);
+            problems.push(...signature.problems);
+            problems.push(
+              ...verifyBadgingLog(readText(values.badging, "aapt badging 输出"), {
+                appId,
+                versionName,
+                versionCode,
+              }),
+            );
+
+            if (problems.length > 0) {
+              for (const problem of problems) console.error(`::error::${problem}`);
+              process.exit(1);
+            }
+            console.log(
+              `APK 校验通过: ${appId} ${versionName} (${versionCode}), signers=1, sha256=${signature.digest}`,
+            );
+          }
+
+          function main(argv) {
+            const [command, ...rest] = argv;
+            if (command === "keytool") return runKeytool(rest);
+            if (command === "apk") return runApk(rest);
+            fail(`未知子命令 ${JSON.stringify(command ?? "")}；可用 keytool | apk`);
+          }
+
+          try {
+            main(process.argv.slice(2));
+          } catch (error) {
+            fail(error.message);
+          }
+          NODE
+          node --check "$RUNNER_TEMP/mobile-release/verifyArtifacts.cjs"
+
+      - name: Prepare signing keystore
+        env:
+          MOBILE_SIGNING_KEYSTORE_BASE64: ${{ secrets.MOBILE_SIGNING_KEYSTORE_BASE64 }}
+          MOBILE_STORE_PASSWORD: ${{ secrets.MOBILE_STORE_PASSWORD }}
+          MOBILE_KEY_ALIAS: ${{ secrets.MOBILE_KEY_ALIAS }}
+          MOBILE_EXPECTED_CERT_SHA256: ${{ secrets.MOBILE_EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mobile-release"
+          printf '%s' "$MOBILE_SIGNING_KEYSTORE_BASE64" > "$RUNNER_TEMP/keystore.b64"
+          if ! base64 -d "$RUNNER_TEMP/keystore.b64" > "$RUNNER_TEMP/release.keystore"; then
+            echo "::error::MOBILE_SIGNING_KEYSTORE_BASE64 不是合法 base64"
+            exit 1
+          fi
+          if [ ! -s "$RUNNER_TEMP/release.keystore" ]; then
+            echo "::error::解码后的 keystore 为空"
+            exit 1
+          fi
+
+          if ! keytool -list -v \
+            -keystore "$RUNNER_TEMP/release.keystore" \
+            -storepass:env MOBILE_STORE_PASSWORD \
+            -alias "$MOBILE_KEY_ALIAS" > "$RUNNER_TEMP/keytool.txt" 2>&1; then
+            echo "::error::keytool 无法读取 keystore（检查 MOBILE_KEY_ALIAS / MOBILE_STORE_PASSWORD）"
+            cat "$RUNNER_TEMP/keytool.txt"
+            exit 1
+          fi
+          node "$RUNNER_TEMP/mobile-release/verifyArtifacts.cjs" keytool \
+            --log "$RUNNER_TEMP/keytool.txt" \
+            --sha256 "$MOBILE_EXPECTED_CERT_SHA256"
+
+      - name: Sign and verify release APK
+        env:
+          MOBILE_STORE_PASSWORD: ${{ secrets.MOBILE_STORE_PASSWORD }}
+          MOBILE_KEY_ALIAS: ${{ secrets.MOBILE_KEY_ALIAS }}
+          MOBILE_KEY_PASSWORD: ${{ secrets.MOBILE_KEY_PASSWORD }}
+          MOBILE_EXPECTED_CERT_SHA256: ${{ secrets.MOBILE_EXPECTED_CERT_SHA256 }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS="$SDK_ROOT/build-tools/36.0.0"
+          for tool in zipalign apksigner aapt; do
+            if [ ! -x "$BUILD_TOOLS/$tool" ]; then
+              echo "::error::找不到 $tool: $BUILD_TOOLS/$tool（ANDROID_HOME=$SDK_ROOT）"
+              exit 1
+            fi
+          done
+
+          UNSIGNED="mobile-capacitor/android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED" ]; then
+            echo "::error::未找到 release APK: $UNSIGNED"
+            exit 1
+          fi
+
+          ALIGNED="$RUNNER_TEMP/mobile-release/PiDeck-Mobile-${VERSION_NAME}-aligned.apk"
+          SIGNED="$RUNNER_TEMP/mobile-release/PiDeck-Mobile-${VERSION_NAME}.apk"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED" "$ALIGNED"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/release.keystore" \
+            --ks-key-alias "$MOBILE_KEY_ALIAS" \
+            --ks-pass env:MOBILE_STORE_PASSWORD \
+            --key-pass env:MOBILE_KEY_PASSWORD \
+            --out "$SIGNED" \
+            "$ALIGNED"
+
+          # 注意 stderr：JDK 21 可能打印 warning，解析器按行首锚定，不会把 warning 当结果。
+          if ! "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$SIGNED" > "$RUNNER_TEMP/apksigner.txt" 2>&1; then
+            echo "::error::apksigner 验签命令失败"
+            cat "$RUNNER_TEMP/apksigner.txt"
+            exit 1
+          fi
+
+          "$BUILD_TOOLS/aapt" dump badging "$SIGNED" > "$RUNNER_TEMP/badging.txt"
+          node "$RUNNER_TEMP/mobile-release/verifyArtifacts.cjs" apk \
+            --apksigner-log "$RUNNER_TEMP/apksigner.txt" \
+            --badging "$RUNNER_TEMP/badging.txt" \
+            --version-name "$VERSION_NAME" \
+            --version-code "$VERSION_CODE" \
+            --app-id com.pideck.mobile \
+            --sha256 "$MOBILE_EXPECTED_CERT_SHA256"
+
+          rm -f "$ALIGNED"
+
+      - name: Generate update manifest
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/mobile-release/PiDeck-Mobile-${VERSION_NAME}.apk"
+          APK_URL="https://github.com/${CANONICAL_REPO}/releases/download/mobile-v${VERSION_NAME}/PiDeck-Mobile-${VERSION_NAME}.apk"
+          EXPECTED_APK_URL="https://github.com/ayuayue/PiDeck/releases/download/mobile-v${VERSION_NAME}/PiDeck-Mobile-${VERSION_NAME}.apk"
+          if [ "$APK_URL" != "$EXPECTED_APK_URL" ]; then
+            echo "::error::APK URL 不在允许的 release URL/tag 内: $APK_URL"
+            exit 1
+          fi
+          NOTES="${RELEASE_NOTES:-PiDeck Mobile ${VERSION_NAME}}"
+          node mobile-capacitor/src/updates/tools/makeUpdateManifest.mjs \
+            --apk "$APK" \
+            --apk-url "$APK_URL" \
+            --version-name "$VERSION_NAME" \
+            --version-code "$VERSION_CODE" \
+            --notes "$NOTES" \
+            --appId com.pideck.mobile \
+            --channel stable \
+            --out "$RUNNER_TEMP/mobile-release/${STABLE_ASSET}"
+
+      - name: Re-verify APK and manifest
+        env:
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+          MOBILE_EXPECTED_CERT_SHA256: ${{ secrets.MOBILE_EXPECTED_CERT_SHA256 }}
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/mobile-release/PiDeck-Mobile-${VERSION_NAME}.apk"
+          MANIFEST="$RUNNER_TEMP/mobile-release/${STABLE_ASSET}"
+          node mobile-capacitor/src/updates/tools/makeUpdateManifest.mjs \
+            --verify "$MANIFEST" --apk "$APK" > "$RUNNER_TEMP/manifest-verify.txt"
+
+          APK_PATH="$APK" MANIFEST_PATH="$MANIFEST" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" node <<'NODE'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const versionName = process.env.VERSION_NAME;
+          const versionCode = Number(process.env.VERSION_CODE);
+          const apkPath = process.env.APK_PATH;
+          const manifestPath = process.env.MANIFEST_PATH;
+          const expectedUrl = `https://github.com/ayuayue/PiDeck/releases/download/mobile-v${versionName}/PiDeck-Mobile-${versionName}.apk`;
+
+          let manifest;
+          try {
+            manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+          } catch (error) {
+            fail(`manifest 不是合法 JSON: ${error.message}`);
+          }
+          if (manifest.schema !== 1) fail(`manifest schema 必须是 1，实际 ${manifest.schema}`);
+          if (manifest.appId !== "com.pideck.mobile") fail(`manifest appId 必须是 com.pideck.mobile，实际 ${manifest.appId}`);
+          if (manifest.channel !== "stable") fail(`manifest channel 必须是 stable，实际 ${manifest.channel}`);
+          if (manifest.android?.versionName !== versionName) {
+            fail(`manifest versionName 不一致: 期望 ${versionName}，实际 ${manifest.android?.versionName}`);
+          }
+          if (manifest.android?.versionCode !== versionCode) {
+            fail(`manifest versionCode 不一致: 期望 ${versionCode}，实际 ${manifest.android?.versionCode}`);
+          }
+          if (manifest.android?.url !== expectedUrl) {
+            fail(`manifest APK URL 不一致: ${manifest.android?.url}`);
+          }
+
+          const url = new URL(manifest.android.url);
+          if (url.protocol !== "https:" || url.hostname !== "github.com" || url.port !== "") {
+            fail(`manifest APK URL 必须是无端口的 github.com HTTPS 地址: ${url.origin}`);
+          }
+          if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+            fail("manifest APK URL 不允许 userinfo、query 或 fragment");
+          }
+          if (url.pathname !== `/ayuayue/PiDeck/releases/download/mobile-v${versionName}/PiDeck-Mobile-${versionName}.apk`) {
+            fail(`manifest APK URL 路径不在允许的 release/tag 内: ${url.pathname}`);
+          }
+
+          const bytes = fs.readFileSync(apkPath);
+          if (manifest.android.size !== bytes.length) {
+            fail(`manifest size 与 APK 不一致: 期望 ${bytes.length}，实际 ${manifest.android.size}`);
+          }
+          const sha256 = crypto.createHash("sha256").update(bytes).digest("hex");
+          if (manifest.android.sha256 !== sha256) {
+            fail(`manifest sha256 与 APK 不一致: 期望 ${sha256}，实际 ${manifest.android.sha256}`);
+          }
+          console.log(`manifest/APK 复核通过: ${versionName} (${versionCode}) size=${bytes.length} sha256=${sha256}`);
+          NODE
+
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          BUILD_TOOLS="$SDK_ROOT/build-tools/36.0.0"
+          if [ ! -x "$BUILD_TOOLS/apksigner" ]; then
+            echo "::error::找不到 apksigner: $BUILD_TOOLS/apksigner（ANDROID_HOME=$SDK_ROOT）"
+            exit 1
+          fi
+          if ! "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/apksigner-final.txt" 2>&1; then
+            echo "::error::发布前 APK 二次验签命令失败"
+            cat "$RUNNER_TEMP/apksigner-final.txt"
+            exit 1
+          fi
+          node "$RUNNER_TEMP/mobile-release/verifyArtifacts.cjs" apk \
+            --apksigner-log "$RUNNER_TEMP/apksigner-final.txt" \
+            --badging "$RUNNER_TEMP/badging.txt" \
+            --version-name "$VERSION_NAME" \
+            --version-code "$VERSION_CODE" \
+            --app-id com.pideck.mobile \
+            --sha256 "$MOBILE_EXPECTED_CERT_SHA256"
+
+      - name: Create immutable versioned tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          TAG="mobile-v${VERSION_NAME}"
+
+          gh api --include "repos/${GH_REPO}/git/ref/tags/${TAG}" > "$RUNNER_TEMP/tag-ref-probe.txt" 2>&1 || true
+          status=$(awk 'NR==1 {print $2}' "$RUNNER_TEMP/tag-ref-probe.txt")
+          if [ "$status" = "200" ]; then
+            echo "::error::tag ${TAG} 已存在；不可变版本 Release 不允许覆盖"
+            exit 1
+          fi
+          if [ "$status" != "404" ]; then
+            echo "::error::无法查询 tag ${TAG}（HTTP ${status:-unknown}）"
+            cat "$RUNNER_TEMP/tag-ref-probe.txt"
+            exit 1
+          fi
+
+          gh api --method POST "repos/${GH_REPO}/git/refs" \
+            -f ref="refs/tags/${TAG}" \
+            -f sha="$GITHUB_SHA" > "$RUNNER_TEMP/tag-create.json"
+
+          TAG_CREATE="$RUNNER_TEMP/tag-create.json" TAG="$TAG" node <<'NODE'
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const created = JSON.parse(fs.readFileSync(process.env.TAG_CREATE, "utf8"));
+          if (created.ref !== `refs/tags/${process.env.TAG}`) {
+            fail(`创建的 tag 名称不符: ${created.ref}`);
+          }
+          if (created.object?.type !== "commit" || created.object?.sha !== process.env.GITHUB_SHA) {
+            fail(`tag ${process.env.TAG} 未指向本次构建提交 ${process.env.GITHUB_SHA}`);
+          }
+          console.log(`已创建不可变 tag ${process.env.TAG} -> ${created.object.sha}`);
+          NODE
+
+      - name: Publish immutable versioned APK release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          TAG="mobile-v${VERSION_NAME}"
+          APK="$RUNNER_TEMP/mobile-release/PiDeck-Mobile-${VERSION_NAME}.apk"
+          NOTES="${RELEASE_NOTES:-PiDeck Mobile ${VERSION_NAME}}"
+          if [ ! -s "$APK" ]; then
+            echo "::error::发布前找不到签名 APK: $APK"
+            exit 1
+          fi
+          gh release create "$TAG" "$APK" \
+            --verify-tag \
+            --title "PiDeck Mobile ${VERSION_NAME}" \
+            --notes "$NOTES" \
+            --latest=false
+
+      - name: Verify versioned release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          TAG="mobile-v${VERSION_NAME}"
+          APK_NAME="PiDeck-Mobile-${VERSION_NAME}.apk"
+          APK="$RUNNER_TEMP/mobile-release/${APK_NAME}"
+
+          gh release view "$TAG" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/versioned-release.json"
+          RELEASE_JSON="$RUNNER_TEMP/versioned-release.json" APK_PATH="$APK" TAG="$TAG" APK_NAME="$APK_NAME" node <<'NODE'
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const release = JSON.parse(fs.readFileSync(process.env.RELEASE_JSON, "utf8"));
+          if (release.tagName !== process.env.TAG) {
+            fail(`release tag 不符: ${release.tagName}`);
+          }
+          if (release.isDraft !== false || release.isPrerelease !== false) {
+            fail(`release ${process.env.TAG} 必须已发布且不是 prerelease`);
+          }
+          if (!Array.isArray(release.assets) || release.assets.length !== 1) {
+            fail(`不可变版本 Release 必须只有一个 APK 资产，实际 ${release.assets?.length ?? 0} 个`);
+          }
+          const asset = release.assets[0];
+          if (asset.name !== process.env.APK_NAME) {
+            fail(`APK 资产名不符: ${asset.name}`);
+          }
+          if (asset.state !== "uploaded") {
+            fail(`APK 资产状态不是 uploaded: ${asset.state}`);
+          }
+          const localSize = fs.statSync(process.env.APK_PATH).size;
+          if (asset.size !== localSize) {
+            fail(`远端 APK 大小不符: 期望 ${localSize}，实际 ${asset.size}`);
+          }
+          console.log(`不可变 Release 资产检查通过: ${asset.name} size=${asset.size}`);
+          NODE
+
+          rm -rf "$RUNNER_TEMP/downloaded-apk"
+          mkdir -p "$RUNNER_TEMP/downloaded-apk"
+          gh release download "$TAG" --pattern "$APK_NAME" --dir "$RUNNER_TEMP/downloaded-apk" --clobber
+          APK_LOCAL="$APK" APK_DOWNLOADED="$RUNNER_TEMP/downloaded-apk/${APK_NAME}" node <<'NODE'
+          const crypto = require("node:crypto");
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const local = fs.readFileSync(process.env.APK_LOCAL);
+          const remote = fs.readFileSync(process.env.APK_DOWNLOADED);
+          if (!local.equals(remote)) {
+            fail("从 Release 下载的 APK 与本地签名 APK 不一致");
+          }
+          const sha256 = crypto.createHash("sha256").update(remote).digest("hex");
+          console.log(`Release APK 下载复核通过: ${remote.length} bytes sha256=${sha256}`);
+          NODE
+
+          APK_URL="https://github.com/${CANONICAL_REPO}/releases/download/mobile-v${VERSION_NAME}/PiDeck-Mobile-${VERSION_NAME}.apk"
+          for attempt in 1 2 3; do
+            if ! status=$(curl -sS -L --max-time 60 -o /dev/null -w '%{http_code}' "$APK_URL"); then
+              status="000"
+            fi
+            if [ "$status" = "200" ]; then
+              break
+            fi
+            echo "公开 APK URL 暂不可读（HTTP $status），5 秒后重试 ($attempt/3)"
+            sleep 5
+          done
+          if [ "$status" != "200" ]; then
+            echo "::error::公开 APK URL 返回 HTTP $status: $APK_URL"
+            exit 1
+          fi
+
+      - name: Re-check mobile-stable before publishing manifest
+        env:
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          MANIFEST_URL="https://github.com/${CANONICAL_REPO}/releases/download/${STABLE_TAG}/${STABLE_ASSET}"
+          if ! status=$(curl -sS -L --max-time 30 -o "$RUNNER_TEMP/stable-before-publish.json" -w '%{http_code}' "$MANIFEST_URL"); then
+            echo "::error::发布 stable 清单前读取当前清单失败（网络错误）"
+            exit 1
+          fi
+          if [ "$status" = "404" ]; then
+            echo "mobile-stable 仍无清单，继续首次发布"
+            exit 0
+          fi
+          if [ "$status" != "200" ]; then
+            echo "::error::发布 stable 清单前无法读取当前清单（HTTP $status）"
+            exit 1
+          fi
+          MANIFEST="$RUNNER_TEMP/stable-before-publish.json" VERSION_CODE="$VERSION_CODE" node <<'NODE'
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST, "utf8"));
+          const current = manifest.android?.versionCode;
+          if (!Number.isInteger(current)) {
+            fail("当前 mobile-stable 清单缺少 android.versionCode");
+          }
+          const next = Number(process.env.VERSION_CODE);
+          if (next <= current) {
+            fail(`发布前发现 mobile-stable 已是 ${current}，拒绝用 ${next} 覆盖`);
+          }
+          console.log(`发布前复核 mobile-stable 当前为 ${current}，准备发布 ${next}`);
+          NODE
+
+      - name: Publish stable manifest last
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          MANIFEST="$RUNNER_TEMP/mobile-release/${STABLE_ASSET}"
+          if [ ! -s "$MANIFEST" ]; then
+            echo "::error::发布前找不到 update manifest: $MANIFEST"
+            exit 1
+          fi
+
+          gh api --include "repos/${GH_REPO}/releases/tags/${STABLE_TAG}" > "$RUNNER_TEMP/stable-release-probe.txt" 2>&1 || true
+          status=$(awk 'NR==1 {print $2}' "$RUNNER_TEMP/stable-release-probe.txt")
+          if [ "$status" = "404" ]; then
+            gh release create "$STABLE_TAG" "$MANIFEST" \
+              --title "PiDeck Mobile Stable" \
+              --notes "PiDeck Mobile 稳定更新通道。清单由 Mobile Release workflow 发布，版本以清单为准。" \
+              --target "$GITHUB_SHA" \
+              --latest=false
+          elif [ "$status" = "200" ]; then
+            gh release view "$STABLE_TAG" --json isDraft,isPrerelease,assets > "$RUNNER_TEMP/stable-release.json"
+            STABLE_JSON="$RUNNER_TEMP/stable-release.json" node <<'NODE'
+            const fs = require("node:fs");
+
+            function fail(message) {
+              console.error(`::error::${message}`);
+              process.exit(1);
+            }
+
+            const release = JSON.parse(fs.readFileSync(process.env.STABLE_JSON, "utf8"));
+            if (release.isDraft !== false || release.isPrerelease !== false) {
+              fail("mobile-stable Release 必须是已发布状态，不能是 draft/prerelease");
+            }
+            const assets = release.assets ?? [];
+            const names = assets.map((item) => item.name);
+            if (assets.length !== 1 || names[0] !== "pideck-mobile-update.json") {
+              fail(`mobile-stable Release 只允许 pideck-mobile-update.json 一个资产，实际: ${names.join(", ") || "(无)"}`);
+            }
+            if (assets[0].state !== "uploaded") {
+              fail(`stable 清单资产状态不是 uploaded: ${assets[0].state}`);
+            }
+          NODE
+            gh release edit "$STABLE_TAG" --latest=false
+            gh release upload "$STABLE_TAG" "$MANIFEST" --clobber
+          else
+            echo "::error::无法查询 mobile-stable Release（HTTP ${status:-unknown}）"
+            cat "$RUNNER_TEMP/stable-release-probe.txt"
+            exit 1
+          fi
+
+      - name: Verify stable manifest URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          MANIFEST="$RUNNER_TEMP/mobile-release/${STABLE_ASSET}"
+          MANIFEST_URL="https://github.com/${CANONICAL_REPO}/releases/download/${STABLE_TAG}/${STABLE_ASSET}"
+
+          gh release view "$STABLE_TAG" --json tagName,isDraft,isPrerelease,assets > "$RUNNER_TEMP/stable-final.json"
+          STABLE_JSON="$RUNNER_TEMP/stable-final.json" MANIFEST_PATH="$MANIFEST" node <<'NODE'
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const release = JSON.parse(fs.readFileSync(process.env.STABLE_JSON, "utf8"));
+          if (release.tagName !== "mobile-stable") {
+            fail(`stable release tag 不符: ${release.tagName}`);
+          }
+          if (release.isDraft !== false || release.isPrerelease !== false) {
+            fail("mobile-stable Release 必须是已发布状态");
+          }
+          const assets = release.assets ?? [];
+          if (assets.length !== 1 || assets[0].name !== "pideck-mobile-update.json") {
+            fail(`mobile-stable Release 只允许 pideck-mobile-update.json 一个资产，实际: ${assets.map((item) => item.name).join(", ") || "(无)"}`);
+          }
+          const asset = assets[0];
+          if (asset.state !== "uploaded") {
+            fail(`stable 清单资产状态不是 uploaded: ${asset.state}`);
+          }
+          const bytes = fs.readFileSync(process.env.MANIFEST_PATH);
+          if (asset.size !== bytes.length) {
+            fail(`stable 清单远端大小不符: 期望 ${bytes.length}，实际 ${asset.size}`);
+          }
+          console.log(`stable Release 资产检查通过: ${asset.name} size=${asset.size}`);
+          NODE
+
+          rm -rf "$RUNNER_TEMP/downloaded-manifest"
+          mkdir -p "$RUNNER_TEMP/downloaded-manifest"
+          gh release download "$STABLE_TAG" --pattern "$STABLE_ASSET" --dir "$RUNNER_TEMP/downloaded-manifest" --clobber
+          if ! cmp -s "$MANIFEST" "$RUNNER_TEMP/downloaded-manifest/${STABLE_ASSET}"; then
+            echo "::error::从 mobile-stable Release 下载的清单与本地不一致"
+            exit 1
+          fi
+
+          for attempt in 1 2 3 4 5 6; do
+            if ! status=$(curl -sS -L --max-time 30 -o "$RUNNER_TEMP/stable-public.json" -w '%{http_code}' "$MANIFEST_URL"); then
+              status="000"
+            fi
+            if [ "$status" = "200" ]; then
+              break
+            fi
+            echo "公开 stable 清单暂不可读（HTTP $status），10 秒后重试 ($attempt/6)"
+            sleep 10
+          done
+          if [ "$status" != "200" ]; then
+            echo "::error::公开 stable 清单 URL 返回 HTTP $status: $MANIFEST_URL"
+            exit 1
+          fi
+          if ! cmp -s "$MANIFEST" "$RUNNER_TEMP/stable-public.json"; then
+            echo "::error::公开 stable 清单与本地清单字节不一致"
+            exit 1
+          fi
+
+          MANIFEST_PATH="$RUNNER_TEMP/stable-public.json" VERSION_NAME="$VERSION_NAME" VERSION_CODE="$VERSION_CODE" node <<'NODE'
+          const fs = require("node:fs");
+
+          function fail(message) {
+            console.error(`::error::${message}`);
+            process.exit(1);
+          }
+
+          const manifest = JSON.parse(fs.readFileSync(process.env.MANIFEST_PATH, "utf8"));
+          const expectedUrl = `https://github.com/ayuayue/PiDeck/releases/download/mobile-v${process.env.VERSION_NAME}/PiDeck-Mobile-${process.env.VERSION_NAME}.apk`;
+          if (manifest.android?.versionName !== process.env.VERSION_NAME) {
+            fail(`公开清单 versionName 不符: ${manifest.android?.versionName}`);
+          }
+          if (manifest.android?.versionCode !== Number(process.env.VERSION_CODE)) {
+            fail(`公开清单 versionCode 不符: ${manifest.android?.versionCode}`);
+          }
+          if (manifest.android?.url !== expectedUrl) {
+            fail(`公开清单 APK URL 不符: ${manifest.android?.url}`);
+          }
+          console.log(`公开 mobile-stable 清单校验通过: ${manifest.android.versionName} (${manifest.android.versionCode})`);
+          NODE
+
+      # 已安装的 1.0.4 读的是 /releases/latest/download/pideck-mobile-update.json，
+      # 而 GitHub Release 资产不跨 Release 继承：桌面 latest 一换，旧路径就 404。
+      # 所以每次发布移动清单后，把同一份字节再挂到当前 latest 桌面 Release 上。
+      # 只更新已有 Release 的资产：不创建、不替换、不移动 Release；latest 缺失或
+      # 状态不确定时失败，宁可不发也不能把旧客户端指向错误的清单。
+      - name: Mirror stable manifest to latest desktop release (legacy clients)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION_NAME: ${{ inputs.version_name }}
+          VERSION_CODE: ${{ inputs.version_code }}
+        run: |
+          set -euo pipefail
+          MANIFEST="$RUNNER_TEMP/mobile-release/${STABLE_ASSET}"
+          if [ ! -s "$MANIFEST" ]; then
+            echo "::error::找不到已发布的 update manifest: $MANIFEST"
+            exit 1
+          fi
+          node mobile-capacitor/src/updates/tools/checkMobileStableManifest.mjs "$MANIFEST" \
+            --version-name "$VERSION_NAME" --version-code "$VERSION_CODE"
+
+          # 用 API 解析 latest 别名（`gh release view latest` 把 latest 当 tag 名查询，
+          # 拿不到别名解析结果，也看不到 draft/prerelease 状态）。
+          FETCH_OK=0
+          for attempt in 1 2 3; do
+            if gh api "repos/${GH_REPO}/releases/latest" > "$RUNNER_TEMP/latest-release.json" 2> "$RUNNER_TEMP/latest-release.err"; then
+              FETCH_OK=1
+              break
+            fi
+            if grep -q 'HTTP 404' "$RUNNER_TEMP/latest-release.err"; then
+              break
+            fi
+            echo "读取 /releases/latest 失败（第 ${attempt}/3 次），5 秒后重试"
+            sleep 5
+          done
+          if [ "$FETCH_OK" -ne 1 ]; then
+            cat "$RUNNER_TEMP/latest-release.err" 2>/dev/null || true
+            echo "::error::无法解析 /releases/latest（缺少桌面 Release 或状态不确定）"
+            exit 1
+          fi
+
+          # 并发桌面发布可能让 latest 在上传期间换 tag：复查并同步到新的 latest，
+          # 最多 3 轮，保证旧客户端始终读到同一份 mobile-stable 清单。
+          for round in 1 2 3; do
+            LATEST_TAG="$(LATEST_JSON="$RUNNER_TEMP/latest-release.json" node <<'NODE'
+            const fs = require("node:fs");
+
+            function fail(message) {
+              console.error(`::error::${message}`);
+              process.exit(1);
+            }
+
+            let release;
+            try {
+              release = JSON.parse(fs.readFileSync(process.env.LATEST_JSON, "utf8"));
+            } catch (error) {
+              fail(`/releases/latest 返回的不是合法 JSON: ${error.message}`);
+            }
+            if (release === null || typeof release !== "object" || Array.isArray(release)) {
+              fail("/releases/latest 返回的不是 Release 对象");
+            }
+            const tag = release.tag_name;
+            if (tag === "mobile-stable" || (typeof tag === "string" && tag.startsWith("mobile-v"))) {
+              fail(`/releases/latest 指向移动通道 (${tag})，拒绝把兼容资产写成旧客户端默认值`);
+            }
+            if (typeof tag !== "string" || !/^v\d+\.\d+\.\d+$/.test(tag)) {
+              fail(`/releases/latest 不是桌面正式版本 tag: ${JSON.stringify(tag)}`);
+            }
+            if (release.draft !== false || release.prerelease !== false) {
+              fail(`/releases/latest 状态不确定: draft=${release.draft} prerelease=${release.prerelease}`);
+            }
+            process.stdout.write(tag);
+          NODE
+            )"
+            echo "旧客户端别名目标: ${LATEST_TAG}（第 ${round}/3 轮）"
+
+            # --clobber 保证幂等重跑；5xx 属于瞬时故障，重试而不是跳过。
+            uploaded=0
+            for attempt in 1 2 3 4 5; do
+              if gh release upload "$LATEST_TAG" "$MANIFEST" --clobber --repo "$GH_REPO"; then
+                uploaded=1
+                break
+              fi
+              echo "上传旧客户端别名失败，10 秒后重试 ($attempt/5)"
+              sleep 10
+            done
+            if [ "$uploaded" -ne 1 ]; then
+              echo "::error::无法把 update manifest 上传到 ${LATEST_TAG}"
+              exit 1
+            fi
+
+            # 不能只比大小：必须按字节复核 API 侧资产。
+            rm -rf "$RUNNER_TEMP/legacy-alias"
+            mkdir -p "$RUNNER_TEMP/legacy-alias"
+            gh release download "$LATEST_TAG" --pattern "$STABLE_ASSET" --dir "$RUNNER_TEMP/legacy-alias" --clobber --repo "$GH_REPO"
+            if ! cmp -s "$MANIFEST" "$RUNNER_TEMP/legacy-alias/${STABLE_ASSET}"; then
+              echo "::error::${LATEST_TAG} 上的别名与 mobile-stable 清单字节不一致"
+              exit 1
+            fi
+
+            # 公开 URL 才是 1.0.4 实际读取的地址；CDN 有延迟，重试到字节一致。
+            LEGACY_URL="https://github.com/${CANONICAL_REPO}/releases/latest/download/${STABLE_ASSET}"
+            status=000
+            for attempt in 1 2 3 4 5 6; do
+              if ! status=$(curl -sS -L --max-time 30 -o "$RUNNER_TEMP/legacy-public.json" -w '%{http_code}' "$LEGACY_URL"); then
+                status="000"
+              fi
+              if [ "$status" = "200" ] && cmp -s "$MANIFEST" "$RUNNER_TEMP/legacy-public.json"; then
+                break
+              fi
+              echo "旧客户端别名 URL 暂不可用（HTTP $status），10 秒后重试 ($attempt/6)"
+              sleep 10
+            done
+            if [ "$status" != "200" ] || ! cmp -s "$MANIFEST" "$RUNNER_TEMP/legacy-public.json"; then
+              echo "::error::旧客户端路径未读到本次清单（HTTP $status）: $LEGACY_URL"
+              exit 1
+            fi
+
+            # 上传期间 latest 可能被并发桌面发布切走：重新解析，若变了就同步到新 tag。
+            if ! gh api "repos/${GH_REPO}/releases/latest" > "$RUNNER_TEMP/latest-recheck.json" 2> "$RUNNER_TEMP/latest-recheck.err"; then
+              cat "$RUNNER_TEMP/latest-recheck.err"
+              echo "::error::无法确认 /releases/latest 是否仍为 ${LATEST_TAG}，状态不确定"
+              exit 1
+            fi
+            RECHECK_TAG="$(jq -r '.tag_name // empty' "$RUNNER_TEMP/latest-recheck.json")"
+            if [ "$RECHECK_TAG" = "$LATEST_TAG" ]; then
+              echo "旧客户端路径已对齐: ${LEGACY_URL} <- ${LATEST_TAG}/${STABLE_ASSET}"
+              exit 0
+            fi
+            echo "::warning::latest 在本步骤期间从 ${LATEST_TAG} 变为 ${RECHECK_TAG}（并发桌面发布）；重新同步"
+            mv "$RUNNER_TEMP/latest-recheck.json" "$RUNNER_TEMP/latest-release.json"
+          done
+          echo "::error::3 轮后 /releases/latest 仍在变化，无法确认旧客户端兼容资产落在当前 latest 上"
+          exit 1
+
+      - name: Sync mobile release to AtomGit
+        env:
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ATOMGIT_TOKEN}" ]; then
+            echo "::error::缺少 ATOMGIT_TOKEN，手机安装包无法同步到国内镜像"
+            exit 1
+          fi
+          echo "159.138.147.37 api.atomgit.com" | sudo tee -a /etc/hosts
+          echo "159.138.147.37 file.atomgit.com" | sudo tee -a /etc/hosts
+          echo "159.138.147.37 file.gitcode.com" | sudo tee -a /etc/hosts
+          node scripts/sync-release-to-atomgit.mjs \
+            --tags "mobile-v${VERSION_NAME},mobile-stable" \
+            --gh-repo "${{ github.repository }}" \
+            --yes
+
+      - name: Remove signing material
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/keystore.b64"
+          rm -rf "$RUNNER_TEMP/mobile-release" "$RUNNER_TEMP/downloaded-apk" "$RUNNER_TEMP/downloaded-manifest"

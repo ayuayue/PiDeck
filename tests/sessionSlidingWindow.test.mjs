@@ -67,6 +67,41 @@ async function traverse(path, t) {
 	assert.ok(evictions > 0, "fixture actually exceeded residency budget");
 	t.diagnostic(JSON.stringify({ path, messages: expected.length, reads, evictions, peakCount, peakUtf16JsonBytes: peakBytes }));
 }
+test("large local tool images do not evict the turns around them; original payload remains available", () => {
+	const page = { total: 4, nextBefore: null };
+	const images = [{ type: "image", mimeType: "image/png", data: "x".repeat(HISTORY_WINDOW_BYTE_BUDGET / 4) }];
+	const messages = ["user", "tool", "tool", "user"].map((role, i) => ({ role, id: String(i), meta: { entryId: String(i) }, ...(role === "tool" ? { images } : {}) }));
+	for (const direction of ["older", "newer"]) {
+		const result = boundHistoryWindow(messages, page, direction);
+		assert.deepEqual(ids(result.messages), ["0", "1", "2", "3"]);
+		assert.equal(result.messages[1].images, undefined);
+		assert.equal(result.messages[1].meta.deferredImageCount, 1);
+		assert.equal(result.page, page);
+	}
+	assert.equal(messages[1].images, images);
+	assert.equal(boundHistoryWindow([messages[1]], page, "older", undefined, false, Infinity).messages[0].images, images);
+});
+test("jump retains the first message of an oversized turn and can resume after eviction", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-long-turn-"));
+	try {
+		const path = join(dir, "history.jsonl");
+		const entries = [{ type: "session", id: "header", version: 3 }];
+		for (let i = 0; i < 840; i++) {
+			entries.push({ type: "message", id: "e" + i, parentId: i ? "e" + (i - 1) : "header", message: { role: i === 0 || i === 838 ? "user" : "assistant", content: [{ type: "text", text: "body " + i }] } });
+		}
+		await writeFile(path, entries.map((entry) => JSON.stringify(entry)).join("\n"));
+		const host = reader();
+		const page = await host.readSessionDisplayTurnPage(path, "test", undefined, 32, "e0", { includeBeforeEntry: true });
+		const retained = boundHistoryWindow(page.messages, sessionDiskPageCursor(page), "newer", "e0");
+		assert.equal(ids(retained.messages)[0], "e0");
+		assert.ok(retained.messages.length <= HISTORY_WINDOW_MESSAGE_LIMIT);
+		assert.equal(retained.page.nextAfterEntryId, ids(retained.messages).at(-1));
+		const next = await host.readSessionDisplayTurnPage(path, "test", undefined, 32, undefined, { afterEntryId: retained.page.nextAfterEntryId });
+		assert.equal(ids(next.messages)[0], "e" + retained.messages.length);
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
 test("file reader and renderer budget traverse 1500 turns in both directions", async (t) => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-slide-")),
 		path = join(dir, "history.jsonl");
@@ -77,15 +112,52 @@ test("file reader and renderer budget traverse 1500 turns in both directions", a
 		const targetPage = await reader().readSessionDisplayTurnPage(path, "test", undefined, 32, "e198", { includeBeforeEntry: true });
 		assert.ok(ids(targetPage.messages).includes("e198"), "jump page contains user turn 100");
 		assert.ok(ids(targetPage.messages).includes("e199"), "jump page must not cut off the requested answer");
-		assert.ok(!ids(targetPage.messages).includes("e200"), "next turn remains behind the newer cursor");
+		// 跳转保留下一轮填满短回答后的视口，后续游标须恰好接上。
+		assert.deepEqual(ids(targetPage.messages).slice(-4), ["e198", "e199", "e200", "e201"]);
+		assert.equal(targetPage.nextAfterEntryId, "e201");
+		const next = await reader().readSessionDisplayTurnPage(path, "test", undefined, 32, undefined, { afterEntryId: targetPage.nextAfterEntryId });
+		assert.equal(ids(next.messages)[0], "e202");
+		const single = await reader().readSessionDisplayTurnPage(path, "test", undefined, 1, "e198", { includeBeforeEntry: true });
+		assert.deepEqual(ids(single.messages), ["e198", "e199"]);
 		await traverse(path, t);
 	} finally {
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+test("连续 user 消息（含夹在其中的系统项）在历史窗口中属于同一轮", () => {
+	const messages = Array.from({ length: 19 }, (_, i) => ({ id: "u" + i, role: "user", text: "question", meta: { entryId: "u" + i } }));
+	messages.splice(1, 0, { id: "system", role: "system", text: "marker", meta: { entryId: "system" } });
+	const page = { total: messages.length, nextBefore: null };
+	const result = boundHistoryWindow(messages, page, "newer");
+	assert.deepEqual(ids(result.messages), ids(messages));
+	assert.equal(result.page, page);
+});
+
 test("window budget rejects three broken implementations", () => {
-	const all = Array.from({ length: 1024 }, (_, i) => ({ id: "e" + i, role: "user", text: "x", meta: { entryId: "e" + i } }));
+	// 多轮短消息先触发轮数限制；同一轮的大量消息仍须独立触发条数限制。
+	const makeMessage = (id, role) => ({ id, role, text: "x", meta: { entryId: id } });
+	const consecutiveUsers = Array.from({ length: 5 }, (_, i) => makeMessage("e" + i, "user"));
+	const turnMessages = Array.from({ length: 512 }, (_, i) => [makeMessage("e" + i * 2, "user"), makeMessage("e" + (i * 2 + 1), "assistant")]).flat();
+	const all = Array.from({ length: 1024 }, (_, i) => makeMessage("e" + i, i === 0 ? "user" : "assistant"));
 	const cursor = { total: 1024, nextBefore: null };
+	const fragment = [{ ...consecutiveUsers[0], role: "assistant" }, ...consecutiveUsers.slice(1, 5)];
+	const located = boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e3");
+	assert.equal(located.messages[0].id, "e1");
+	assert.equal(located.page.nextBeforeEntryId, "e1");
+	assert.equal(boundHistoryWindow(fragment, { ...cursor, nextBefore: 15 }, "newer", "e0").messages[0].id, "e0");
+	const previous = all.slice(256, 768);
+	for (const direction of ["older", "newer"]) {
+		const older = direction === "older";
+		const overlap = boundHistoryWindow(turnMessages, cursor, direction, undefined, true);
+		assert.equal(overlap.messages.length, 18);
+		assert.equal(older ? overlap.page.nextAfterEntryId : overlap.page.nextBeforeEntryId, older ? "e17" : "e1006");
+		const incoming = boundHistoryWindow(older ? all.slice(0, 768) : all.slice(256), cursor, older ? "newer" : "older", undefined, true);
+		assert.equal(incoming.messages.length, HISTORY_WINDOW_MESSAGE_LIMIT / 2);
+		assert.equal(older ? incoming.page.nextBeforeEntryId : incoming.page.nextAfterEntryId, older ? "e512" : "e511");
+	}
+	const pinned = boundHistoryWindow(all, cursor, "newer", previous[0].meta.entryId);
+	assert.equal(pinned.messages[0], previous[0]);
+	assert.equal(pinned.messages.at(-1), previous.at(-1));
 	const verify = (result) => {
 		assert.ok(result.messages.length <= 512, "unbounded cache");
 		assert.equal(result.page.nextAfterEntryId, result.messages.at(-1).meta.entryId, "nonadvancing recovery edge");

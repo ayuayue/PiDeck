@@ -94,6 +94,7 @@ export const runtimeApi = {
 	acp: {
 		/** ACP agent CLI 工具登记表（settings.acpTools 只读快照）。 */
 		listTools: () => ipcRenderer.invoke(ipcChannels.acpToolsList) as Promise<AcpToolConfig[]>,
+		discoverTools: () => ipcRenderer.invoke(ipcChannels.acpToolsDiscover) as Promise<AcpToolConfig[]>,
 		/** 保存整表（逐条消毒后落盘），返回服务端规范化后的表。 */
 		saveTools: (tools: AcpToolInput[]) => ipcRenderer.invoke(ipcChannels.acpToolsSave, tools) as Promise<AcpToolConfig[]>,
 		/** 单条表单校验（不落盘；渲染层即时反馈）。 */
@@ -114,6 +115,10 @@ export const runtimeApi = {
 		onSessionConfigChanged: (callback: (event: import("../../shared/types/acp").AcpSessionConfigChangedEvent) => void) => subscribe(ipcChannels.acpSessionConfigChanged, callback),
 		/** 查询已登记 ACP 工具的账户配额用量（按 toolId 在主进程查工具并跑只读命令）。 */
 		fetchToolUsage: (toolId: string) => ipcRenderer.invoke(ipcChannels.acpToolUsage, toolId) as Promise<import("../../shared/types/providerUsage").ProviderUsageResult>,
+		/** 按需扫描项目的外部 CLI 原生 ACP 历史会话（只读，不自动写入 catalog）。 */
+		scanProjectSessions: (projectId: string, options?: { toolId?: string }) => ipcRenderer.invoke(ipcChannels.acpSessionsScan, projectId, options) as Promise<import("../../shared/types/acp").AcpExternalSessionsScanResult>,
+		/** 显式接入勾选的外部 CLI 原生 ACP 会话到项目侧栏。 */
+		importSessions: (projectId: string, sessions: import("../../shared/types/acp").AcpImportSessionInput[]) => ipcRenderer.invoke(ipcChannels.acpSessionsImport, projectId, sessions) as Promise<import("../../shared/types/acp").AcpImportSessionsResult>,
 	},
 	terminal: {
 		list: (target: TerminalTarget) => ipcRenderer.invoke(ipcChannels.terminalList, target) as Promise<TerminalTab[]>,

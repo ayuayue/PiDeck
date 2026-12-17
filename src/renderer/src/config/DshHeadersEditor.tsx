@@ -55,7 +55,7 @@ export function DshHeadersEditor(props: { value: unknown; onChange: (next: Recor
 			<p className="text-micro text-muted-foreground">{t("config.dsh.headersUserAgentHint")}</p>
 			{rows.length === 0 && <p className="text-micro text-muted-foreground">{t("config.dsh.customHeadersEmpty")}</p>}
 			{rows.map((row) => (
-				<div key={row.id} className="flex min-w-0 items-center gap-1.5">
+				<div key={row.id} className="flex min-w-0 items-center gap-1">
 					<Input size="sm" className="min-w-0 flex-1 font-mono text-micro" value={row.name} placeholder={t("config.dsh.headerNamePlaceholder")} disabled={!props.writable} onChange={(event) => commit(updateDshHeaderRow(rows, row.id, { name: event.target.value }))} aria-label={t("config.dsh.headerNamePlaceholder")} />
 					<Input
 						size="sm"

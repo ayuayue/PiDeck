@@ -34,6 +34,7 @@ test("list on a chat project returns empty resources instead of throwing", async
 	assert.equal(result.extensions.length, 0);
 	assert.deepEqual(JSON.parse(JSON.stringify(result.overrides)), {
 		disabledGlobalExtensions: [],
+		disabledGlobalPackages: [],
 		disabledGlobalSkills: [],
 		disabledGlobalPrompts: [],
 	});

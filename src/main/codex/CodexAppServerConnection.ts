@@ -10,9 +10,12 @@ type ActiveTurn = {
 	cancelled: boolean;
 	interruptSent: boolean;
 	queued: Array<{ method: string; params: Record<string, unknown> }>;
+	lastError?: Error;
 	resolve: (value: unknown) => void;
 	reject: (error: Error) => void;
 	timer?: NodeJS.Timeout;
+	refreshAck?: () => void;
+	deadlineError?: AcpTimeoutError;
 	refresh: () => void;
 };
 
@@ -178,7 +181,7 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 		const input = codexArray(params.prompt).flatMap((raw): Array<Record<string, unknown>> => {
 			const block = codexRecord(raw);
 			if (block.type === "text" && typeof block.text === "string") return [{ type: "text", text: block.text, text_elements: [] }];
-			if (block.type === "image" && typeof block.data === "string" && typeof block.mimeType === "string") return [{ type: "image", url: `data:${block.mimeType};base64,${block.data}` }];
+			if (block.type === "image" && typeof block.data === "string" && block.data.length > 0 && typeof block.mimeType === "string") return [{ type: "image", url: `data:${block.mimeType};base64,${block.data}` }];
 			throw new Error(`Unsupported Codex prompt content: ${String(block.type)}`);
 		});
 		this.projection.reset();
@@ -190,37 +193,49 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 				resolve,
 				reject,
 				refresh: () => {
-					if (this.active !== turn) return;
+					if (this.active !== turn || turn.cancelled) return;
 					if (turn.timer) clearTimeout(turn.timer);
+					turn.refreshAck?.();
 					turn.timer = setTimeout(() => {
+						if (this.active !== turn || turn.cancelled) return;
+						// interrupt 可能同步收到 completed，先固定失败原因，不能被当成用户停止。
+						turn.deadlineError = new AcpTimeoutError("session/prompt", timeoutMs);
+						this.emit("turn-deadline");
 						turn.cancelled = true;
 						this.interrupt(turn);
-						const error = new AcpTimeoutError("session/prompt", timeoutMs);
-						this.failUnconfirmedTurn(turn, error);
+						this.failUnconfirmedTurn(turn, turn.deadlineError);
 					}, timeoutMs);
 				},
 			};
 			this.active = turn;
 			turn.refresh();
 			onArm?.(turn.refresh);
-			void this.wire.request("turn/start", { threadId: this.threadId, input, ...this.config.turnOverrides() }, timeoutMs).then(
-				(value) => {
-					turn.id = codexString(codexRecord(codexRecord(value).turn).id);
-					if (!turn.id) {
-						this.failUnconfirmedTurn(turn, new Error("Codex turn/start did not return a turn ID"));
-						return;
-					}
-					if (turn.cancelled) this.interrupt(turn);
-					if (this.active !== turn) return;
-					for (const event of turn.queued.splice(0)) this.turnNotification(turn, event.method, event.params);
-					if (this.active === turn) this.requests.flushWaiting();
-				},
-				(error: unknown) => {
-					const failure = error instanceof Error ? error : new Error(String(error));
-					if (failure instanceof AcpTimeoutError) this.failUnconfirmedTurn(turn, failure);
-					else this.settle(turn, failure);
-				},
-			);
+			void this.wire
+				.request("turn/start", { threadId: this.threadId, input, ...this.config.turnOverrides() }, timeoutMs, (refresh) => {
+					turn.refreshAck = refresh;
+				})
+				.then(
+					(value) => {
+						turn.refreshAck = undefined;
+						turn.id = codexString(codexRecord(codexRecord(value).turn).id);
+						if (!turn.id) {
+							this.failUnconfirmedTurn(turn, new Error("Codex turn/start did not return a turn ID"));
+							return;
+						}
+						if (turn.cancelled) this.interrupt(turn);
+						if (this.active !== turn) return;
+						this.turnProgress(turn);
+						for (const event of turn.queued.splice(0)) this.turnNotification(turn, event.method, event.params);
+						if (this.active === turn) this.requests.flushWaiting();
+					},
+					(error: unknown) => {
+						const failure = error instanceof Error ? error : new Error(String(error));
+						if (failure instanceof AcpTimeoutError && this.active === turn) {
+							this.emit("turn-deadline");
+							this.failUnconfirmedTurn(turn, failure);
+						} else this.settle(turn, failure);
+					},
+				);
 		});
 	}
 
@@ -243,7 +258,8 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 		if (turn.timer) clearTimeout(turn.timer);
 		turn.queued.length = 0;
 		this.requests.cancelWaiting();
-		if (error) turn.reject(error);
+		const failure = turn.deadlineError ?? error;
+		if (failure) turn.reject(failure);
 		else turn.resolve({ stopReason });
 	}
 
@@ -257,7 +273,7 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 			if (this.requests.resolved(params.requestId)) this.emit("server-request-resolved", params.requestId);
 			return;
 		}
-		if (method === "thread/name/updated" || method === "thread/tokenUsage/updated") {
+		if (method === "thread/name/updated" || (method === "thread/tokenUsage/updated" && (!this.active || !params.turnId))) {
 			this.projection.notification(method, params);
 			return;
 		}
@@ -270,15 +286,32 @@ export class CodexAppServerConnection extends EventEmitter implements AcpSession
 		this.turnNotification(turn, method, params);
 	}
 
+	private turnProgress(turn: ActiveTurn, method?: string, item?: unknown): void {
+		if (turn.cancelled) return;
+		turn.refresh();
+		this.emit("turn-progress", method, item);
+	}
+
 	private turnNotification(turn: ActiveTurn, method: string, params: Record<string, unknown>): void {
 		const id = method === "turn/completed" || method === "turn/started" ? codexRecord(params.turn).id : params.turnId;
 		if (id !== turn.id || this.active !== turn) return;
-		turn.refresh();
+		// 线程元数据和传输保活即使带有 turnId，也不能让一轮停滞的请求无限续期。
+		if (!method.startsWith("item/") && !method.startsWith("turn/") && !method.startsWith("hook/") && !["error", "thread/tokenUsage/updated", "rawResponseItem/completed", "rawResponse/completed", "thread/compacted", "model/rerouted"].includes(method)) return;
+		this.turnProgress(turn, method, params.item);
 		if (method === "turn/completed") {
 			const completed = codexRecord(params.turn);
-			if (completed.status === "failed") this.settle(turn, new Error(codexString(codexRecord(completed.error).message) ?? "Codex turn failed"));
+			if (completed.status === "failed") this.settle(turn, turn.lastError ?? codexTurnError(completed.error));
+			else if (completed.status === "interrupted" && turn.lastError) this.settle(turn, turn.lastError);
 			else this.settle(turn, undefined, completed.status === "interrupted" || turn.cancelled ? "cancelled" : "end_turn");
-		} else if (method === "error" && params.willRetry !== true) this.settle(turn, new Error(codexString(codexRecord(params.error).message) ?? "Codex app-server error"));
+		} else if (method === "error" && params.willRetry === true) this.emit("turn-retrying", codexTurnError(params.error).message);
+		else if (method === "error") turn.lastError = codexTurnError(params.error);
 		else this.projection.notification(method, params);
 	}
+}
+
+function codexTurnError(value: unknown): Error {
+	const error = codexRecord(value);
+	const message = codexString(error.message) ?? "Codex app-server error";
+	const evidence = Object.fromEntries(["code", "message", "codexErrorInfo", "additionalDetails", "requestId", "httpStatus"].flatMap((key) => (error[key] === undefined ? [] : [[key, error[key]]])));
+	return Object.assign(new Error(message), { debugDetails: JSON.stringify(evidence).slice(0, 1000) });
 }

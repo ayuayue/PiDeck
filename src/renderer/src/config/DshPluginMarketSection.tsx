@@ -158,7 +158,7 @@ export function DshPluginMarketSection() {
 						// 的条目永远进不了「安装中 / 仍要安装」文案态（uiOnly 警示因此看不见）。
 						const uiOnlyConfirming = confirmUiOnlySpec === key;
 						return (
-							<div key={key} className="grid gap-1.5 rounded-md border border-border-subtle bg-bg-panel p-2.5">
+							<div key={key} className="grid gap-1 rounded-md border border-border-subtle bg-bg-panel p-2">
 								<div className="flex flex-wrap items-center gap-2">
 									<span className="text-caption font-medium text-foreground">{entry.name}</span>
 									{entry.version && <span className="text-micro tabular-nums text-muted-foreground">{entry.version}</span>}
@@ -189,9 +189,9 @@ export function DshPluginMarketSection() {
 				) : installed.length === 0 ? (
 					<p className="text-micro text-muted-foreground">{t("config.dsh.pluginMarketInstalledEmpty")}</p>
 				) : (
-					<div className="grid gap-1.5">
+					<div className="grid gap-1">
 						{installed.map((entry) => (
-							<div key={entry.rowId} className="flex flex-wrap items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2.5 py-2">
+							<div key={entry.rowId} className="flex flex-wrap items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2 py-2">
 								<span className="text-caption font-medium text-foreground">{entry.packageName ?? entry.rowId}</span>
 								{entry.version && <span className="text-micro tabular-nums text-muted-foreground">{entry.version}</span>}
 								{entry.uiOnly && <UiOnlyBadge />}

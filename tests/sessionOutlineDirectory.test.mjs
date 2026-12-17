@@ -1,6 +1,7 @@
 import { mkdtempSync } from "./helpers/tempDir.mjs";
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
+import * as realFs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -77,7 +78,18 @@ test("超长用户消息的预览按导轨口径截断（不整段回传）", as
 	assert.match(preview, /…$/);
 	assert.match(preview, /^开头/);
 });
-
+test("按需检索读完整用户正文，且不受目录预览条数限制", async () => {
+	const full = "起始\n" + "铺垫".repeat(200) + "\n末尾 901277";
+	const file = writeSession([entry("session", "s1", undefined, { cwd: "/repo" }), userEntry("a", "s1", "首条"), userEntry("b", "a", full), userEntry("c", "b", "末条")]);
+	const reader = makeReader();
+	assert.equal(
+		(await reader.readSessionOutline(file, 2)).entries.some((item) => item.entryId === "b"),
+		false,
+	);
+	const result = await reader.readSessionOutline(file, 2, true);
+	assert.equal(result.entries.map((item) => item.entryId).join(","), "a,b,c");
+	assert.equal(result.entries[1].searchText, full);
+});
 test("开头的注入引用块被剥掉：导轨标题是用户自己打的字", async () => {
 	const withRef = '<quoted_context label="模型：打开远端项目" message_id="db59">\n引用正文一大段\n</quoted_context>\n真正的问题在这里';
 	const file = writeSession([entry("session", "s1", undefined, { cwd: "/repo" }), userEntry("u1", "s1", withRef)]);
@@ -119,6 +131,77 @@ test("超预算保留首个与最近项，并标记 truncated", async () => {
 	assert.equal(snapshot.entries.length, 5);
 	assert.equal(snapshot.entries[0].entryId, "u0", "首个检查点必须保留");
 	assert.equal(snapshot.entries[4].entryId, "u11", "最近检查点必须保留");
+});
+
+test("未传上限时目录仍截断到 10000，不返回无限条目", async () => {
+	const lines = [entry("session", "s1", undefined, { cwd: "/repo" })];
+	let parent = "s1";
+	for (let index = 0; index < 10_001; index += 1) {
+		lines.push(userEntry(`u${index}`, parent, `q${index}`));
+		parent = `u${index}`;
+	}
+	const file = writeSession(lines);
+	const snapshot = await makeReader().readSessionOutline(file);
+	assert.equal(snapshot.total, 10_001);
+	assert.equal(snapshot.truncated, true);
+	assert.equal(snapshot.entries.length, 10_000);
+	assert.equal(snapshot.entries[0].entryId, "u0");
+	assert.equal(snapshot.entries.at(-1).entryId, "u10000");
+});
+
+test("搜索跳过超限用户行，且不把该行读进内存", async () => {
+	const outlineText = loadTsCommonJs("src/main/pi/sessionReader/sessionOutlineText.ts");
+	const reads = [];
+	const historyReader = loadTsCommonJs("src/main/pi/SessionHistoryReader.ts", {
+		stubs: {
+			"node:fs/promises": {
+				...realFs,
+				readFile: async () => {
+					throw new Error("SessionHistoryReader must not read a whole session file into memory");
+				},
+				open: async (...args) => {
+					const handle = await realFs.open(...args);
+					const read = handle.read.bind(handle);
+					handle.read = async (buffer, offset, length, position) => {
+						reads.push(length);
+						return read(buffer, offset, length, position);
+					};
+					return handle;
+				},
+			},
+		},
+	});
+	const reader = new historyReader.SessionHistoryReader({
+		toHostPath: (sessionPath) => sessionPath,
+		convertMessages: () => [],
+		trimMessages: (raw) => raw,
+		translate: (key) => String(key),
+	});
+	const huge = "H".repeat(outlineText.OUTLINE_SEARCH_MAX_LINE_BYTES + 64);
+	const file = writeSession([entry("session", "s1", undefined, { cwd: "/repo" }), userEntry("big", "s1", huge), userEntry("small", "big", "找得到的短句")]);
+	const snapshot = await reader.readSessionOutline(file, undefined, true);
+	assert.equal(snapshot.entries.map((item) => item.entryId).join(","), "big,small");
+	assert.equal(snapshot.entries[0].searchText, undefined);
+	assert.equal(snapshot.entries[1].searchText, "找得到的短句");
+	assert.ok(
+		reads.every((length) => length <= outlineText.OUTLINE_SEARCH_MAX_LINE_BYTES),
+		`search read ${Math.max(...reads, 0)} bytes`,
+	);
+});
+
+test("搜索文本预算用尽后不再读取后续用户行", async () => {
+	const { hydrateOutlineText, OUTLINE_SEARCH_MAX_LINE_BYTES, OUTLINE_SEARCH_MAX_TEXT_BYTES } = loadTsCommonJs("src/main/pi/sessionReader/sessionOutlineText.ts");
+	const entry = { byteLength: OUTLINE_SEARCH_MAX_LINE_BYTES };
+	const active = Array.from({ length: 5 }, () => ({ ...entry }));
+	const all = active.map((_, index) => ({ entryId: `u${index}`, messageIndex: index, turnOrdinal: index }));
+	const seen = [];
+	await hydrateOutlineText(all, active, new Map(), async (batch) => {
+		seen.push(...batch);
+		return batch.map((item) => JSON.stringify({ id: all[active.indexOf(item)].entryId, message: { role: "user", content: "x" } }));
+	});
+	assert.equal(seen.length, OUTLINE_SEARCH_MAX_TEXT_BYTES / OUTLINE_SEARCH_MAX_LINE_BYTES);
+	assert.equal(all.at(-1).searchText, undefined);
+	assert.equal(all[0].searchText, "x");
 });
 
 test("通道、handler、preload 三处同步", () => {

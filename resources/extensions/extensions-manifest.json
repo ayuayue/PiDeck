@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.20",
-  "bundleSha256": "08e256f6dc36314406a20edbaa96477de69b97d5db44717ad4df373e8b8a438e",
+  "bundleSha256": "fde56e705044274123050c42e5738763783ac8d00e75cb34fa5e8126a29888ea",
   "fileCount": 17,
   "files": [
     {
@@ -11,8 +11,8 @@
     },
     {
       "name": "pi-deck-goal-mode.ts",
-      "sha256": "575c434dba46b40fe5e92fe9907c80e84ae539e9fc2c762a9defab1dd84cb7fb",
-      "bytes": 15079
+      "sha256": "682cf2fc61cdbc8de826a7e276d29009382bea268ba20c5c77e27fab42c964f8",
+      "bytes": 15156
     },
     {
       "name": "pi-deck-linked-sessions.ts",

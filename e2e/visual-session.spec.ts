@@ -83,6 +83,8 @@ test("visual tour: live session states", async ({ window }) => {
 	await window.keyboard.press("Enter");
 	await expect(timeline).toContainText("渲染元素巡检", { timeout: 15_000 });
 	await expect(window.locator('.composer-send-primary[aria-label="发送"]')).toBeVisible({ timeout: 15_000 });
+	// mermaid 异步懒加载渲染：不等 svg 出现就截图会偶发拍到空白图表框。
+	await expect(timeline.locator("svg[aria-roledescription]").first()).toBeVisible({ timeout: 15_000 });
 	await shot(window, "36-markdown-elements");
 
 	// 7. 暗色主题下的会话页：直接切 dataset.theme。

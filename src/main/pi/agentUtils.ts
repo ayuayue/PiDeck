@@ -159,7 +159,7 @@ export function buildMessageFlushPayload(
 	if (dirtyFrom !== undefined && dirtyFrom >= boundedWindow && dirtyFrom < all.length) {
 		return {
 			agentId,
-			messages: stripToolResultForDelivery(all.slice(dirtyFrom)),
+			messages: stripToolResultForDelivery(all.slice(dirtyFrom), fileVersion),
 			upsertFrom: dirtyFrom,
 			totalLength: all.length,
 			...(boundedWindow > 0 ? { windowStart: boundedWindow } : {}),
@@ -174,7 +174,7 @@ export function buildMessageFlushPayload(
 	const summaryCards = leadingSummaryCards(all, boundedWindow);
 	return {
 		agentId,
-		messages: [...summaryCards, ...stripToolResultForDelivery(all.slice(boundedWindow))],
+		messages: [...summaryCards, ...stripToolResultForDelivery(all.slice(boundedWindow), fileVersion)],
 		totalLength: all.length,
 		...(boundedWindow > 0 ? { windowStart: boundedWindow } : {}),
 		...(fileVersion ? { fileVersion } : {}),
@@ -182,21 +182,45 @@ export function buildMessageFlushPayload(
 	};
 }
 
+// 与历史窗口的半窗预算对齐：2 MiB base64 按 UTF-16 计约 4 MiB。
+const RUNTIME_TOOL_IMAGE_CHARS = 2 * 1024 * 1024;
+
+function canReloadToolImages(message: ChatMessage): boolean {
+	return message.role === "tool" && typeof message.meta?.entryId === "string" && message.meta.entryId.length > 0 && Boolean(message.images?.length);
+}
+
+function exceedsToolImageBudget(messages: ChatMessage[]): boolean {
+	let chars = 0;
+	for (const message of messages) {
+		if (!canReloadToolImages(message)) continue;
+		for (const image of message.images ?? []) chars += image.data?.length ?? 0;
+		if (chars > RUNTIME_TOOL_IMAGE_CHARS) return true;
+	}
+	return false;
+}
+
 /**
+ * 仅本地文件快照有版本号，展开工具时的定向回读必须保留图片原文。
  * 下发瘦身：工具消息的 meta.result 与 meta.detailText 内容重复（detailText 已含截断后的
  * result 段），渲染层从不读取 result（getToolExitCode 期望对象而主进程存的是截断字符串，
  * 已确认是死代码）。剥离 result 只影响下发载荷——主进程内存仍保留（tool_execution_update
  * 无 result 时回退 existing.meta.result）。渲染层需要完整输出时走 sessionsCatalogReadMessageFullText。
  */
-export function stripToolResultForDelivery(messages: ChatMessage[]): ChatMessage[] {
+export function stripToolResultForDelivery(messages: ChatMessage[], fileVersion?: string): ChatMessage[] {
+	const deferImages = fileVersion !== undefined && exceedsToolImageBudget(messages);
 	let stripped = false;
 	const out = messages.map((message) => {
-		if (message.role !== "tool" || !message.meta || typeof message.meta.result === "undefined") {
-			return message;
-		}
+		if (message.role !== "tool" || !message.meta) return message;
+		const defer = deferImages && canReloadToolImages(message);
+		if (!defer && message.meta.result === undefined) return message;
 		stripped = true;
 		const meta = { ...message.meta };
 		delete meta.result;
+		if (defer && message.images) {
+			const { images, ...rest } = message;
+			meta.deferredImageCount = images.length;
+			return { ...rest, meta };
+		}
 		return { ...message, meta };
 	});
 	return stripped ? out : messages;

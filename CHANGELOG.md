@@ -1,3 +1,37 @@
+## v0.14.6 (2026-12-18)
+
+PiDeck 0.14.6 connects phones through an optional official relay, keeps connection history, and uses the local network when the phone and desktop are on the same LAN.
+
+### 🚀 New Features
+- **See how each paired phone is connected** — the paired-device list shows a temporary tunnel, a named tunnel, Tailscale, or the official relay.
+- **Optional official relay without extra setup** — the desktop connects outward and the phone scans a code. It stays off until chosen, and the host secret never leaves the desktop.
+- **Reconnect from connection history** — disconnect without revoking the desktop, then pick a saved computer or scan again. Forgetting a record revokes that pairing.
+- **Prefer the local network and fall back** — after pairing, the phone probes private addresses with a short-lived ticket. Reads use the LAN when it answers; failure returns to the original channel. Pairing exchange stays off the LAN. Existing installs need a rebuilt phone app before probing is available.
+- **Clearer mobile start and notifications** — show the cached session list first, pick a project for a new session, rename a paired phone, and receive native ask and completion notifications.
+- **Configurable agent thinking intensity** — set a thinking level on an agent profile and carry it into new sessions, existing sessions, and one-shot calls.
+
+### 🐛 Fixes
+- **Usage logs resume after a truncated read** — continue from the bytes already consumed instead of skipping unread records.
+- **Scheduled tasks reach the scheduler only after a successful save** — a failed write releases its concurrency slot and does not publish an unsaved definition.
+- **Session outline search stays accurate** — skip oversized user lines, and keep hits, order, and jumps aligned in long sessions.
+- **macOS Dock icons follow Apple's icon grid** — Dock icons no longer appear larger than neighboring apps.
+- **Quit waits until cleanup finishes** — a second quit is ignored while the first cleanup is still running.
+- **Layout spacing stays on the 4px grid** — space inside a group is smaller than space between groups, and the streaming status bar stays inside the content column.
+- **Windows notifications no longer depend on the app process** — system toasts use an out-of-process host, and development builds do not launch the bare Electron toast host.
+- **Long session trees no longer overflow the stack** — branch walks use an explicit stack.
+- **Skill and Markdown links stay unambiguous** — a project skill is not also listed as an ancestor discovery row, and inline code with spaces can still become a local file link.
+- **ACP and composer edge cases stay bounded** — a closed import dialog stops working, replayed slash commands stay on their own turns, and composer probes check their bounds.
+- **Single-column tab switches keep the previous column** — switching tabs no longer fades out the whole area or rebuilds the timeline.
+- **External ACP history stays out of the sidebar by default** — only PiDeck-managed sessions are listed until an external CLI session is opened on demand.
+
+### ✨ Improvements
+- **Title-bar controls animate with the window** — maximize and minimize use a short zoom animation.
+- **Project packages can be toggled per skill** — resource sync sends the project package delta, and the built-in model catalog is refreshed. Pi CLI remains separately installed.
+
+Thanks to **ayuayue**, **bfzha**, **CJLY-0915**, **CMSMortal-chen**, **imssurya**, **lamugu**, **op15066212** and **ZedingZhang** for contributing to this release.
+
+Thanks also to **橘子** and **微时** for providing model services.
+
 ## v0.14.5 (2026-12-14)
 
 PiDeck 0.14.5 lets you resume native Codex and CodeBuddy sessions, check Antigravity quotas, and choose which metrics appear below the composer.

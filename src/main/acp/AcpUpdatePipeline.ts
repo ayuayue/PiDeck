@@ -75,7 +75,8 @@ export class AcpUpdatePipeline {
 		if (notification.params?.sessionId !== runtime.acpSessionId) return;
 		// 回合中收到任何 update 都刷新活跃时间：stall 看门狗只关心全静默；
 		// 同时顺延回合兑底超时截止——有产出就证明 agent 还活着，长回合不应被总时长误杀。
-		if (runtime.turnActive) {
+		// 原生 Codex 已在核对 turnId 后续时，线程标题等元数据不是回合进展。
+		if (runtime.turnActive && runtime.tool.protocol !== "codex-app-server") {
 			runtime.lastUpdateAt = Date.now();
 			runtime.turnDeadlineRefresh?.();
 		}

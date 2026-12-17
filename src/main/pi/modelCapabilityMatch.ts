@@ -115,6 +115,16 @@ export function modelFamilyKey(value: string): string {
 	return tokens.join("-");
 }
 
+/** A free-tier suffix may carry a route-specific capacity cap; it should not shrink the regular family fallback. */
+function hasFreeTierSuffix(value: string): boolean {
+	const tokens = normalizeModelIdentity(modelIdTail(value)).split("-").filter(Boolean);
+	let isFree = false;
+	while (tokens.length > 1 && SERVICE_TIER_TOKENS.has(tokens[tokens.length - 1])) {
+		if (tokens.pop() === "free") isFree = true;
+	}
+	return isFree;
+}
+
 /**
  * 单字段值域护栏（端点 listing 与官方目录共用）。
  * 只挡「物理不可能」的量级；收紧到真实模型范围会把未来的长上下文模型误判为无效。
@@ -244,8 +254,7 @@ function vendorTier(candidate: ModelCapabilityCandidate, familyKey: string): num
  * 61 组 maxTokens 与「多数 provider 的值」不一致（baseten 的 maxTokens=32768 就是这样压过官方 384000 的）。
  *
  * 字段分工：
- * - contextWindow 若各线路的有效值冲突则留空：厂商亲和与多数票都不能证明当前中转的窗口；
- *   代表条目仍按原先的厂商窗口偏好排序，避免影响其他能力字段的选择；
+ * - contextWindow 冲突时排除 free-tier 变体；其余有效值冲突时取最小窗口，避免服务档位上限污染常规模型；
  * - maxTokens / input 取「多家一致」的众数：厂商条目在输出上限上常用「等于上下文窗口」的填充值
  *   （moonshotai 的 kimi-k3 max=1048576=ctx），直接当上限会向上游发出超限的请求；
  * - 代表条目取「与上述取值一致字段最多」的那条，再按厂系亲和 → 完整度 → provider/id 字典序定序，
@@ -280,8 +289,12 @@ function chooseFamilyRepresentative(group: readonly ModelCapabilityCandidate[]):
 		if (providerDiff) return providerDiff;
 		return left.id.localeCompare(right.id);
 	})[0];
-	const contextWindows = new Set(ordered.map((candidate) => plausibleContextWindow(candidate.contextWindow)).filter((value) => value !== undefined));
-	return contextWindows.size > 1 ? { ...representative, contextWindow: undefined } : representative;
+	const contextCandidates = ordered.filter((candidate) => !hasFreeTierSuffix(candidate.id));
+	const regularContextWindows = [...new Set(contextCandidates.map((candidate) => plausibleContextWindow(candidate.contextWindow)).filter((value) => value !== undefined))];
+	const contextWindows = regularContextWindows.length > 0 ? regularContextWindows : [...new Set(ordered.map((candidate) => plausibleContextWindow(candidate.contextWindow)).filter((value) => value !== undefined))];
+	const contextWindow = contextWindows.length > 1 ? Math.min(...contextWindows) : (contextWindows[0] ?? representative.contextWindow);
+	const maxTokens = representative.maxTokens !== undefined && contextWindow !== undefined ? Math.min(representative.maxTokens, contextWindow) : representative.maxTokens;
+	return { ...representative, ...(contextWindow !== undefined ? { contextWindow } : {}), ...(maxTokens !== undefined ? { maxTokens } : {}) };
 }
 
 // ── 别名匹配 ──────────────────────────────────────────────────────

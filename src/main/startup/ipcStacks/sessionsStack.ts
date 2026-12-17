@@ -13,6 +13,7 @@ import type { createDshSessionSkillLoader } from "../../dsh/dshSessionSkillLoade
 import { importForeignSession } from "../../dsh/dshForeignSync";
 import { registerSessionIpc } from "../../ipc/sessionIpc";
 import { registerGtdIpc } from "../../ipc/gtdIpc";
+import { registerAcpSessionImportIpc } from "../../ipc/acpSessionImportIpc";
 import { createAcpCatalogRefresh } from "../../sessions/catalog/catalogAcpRefresh";
 import type { SessionIndexService } from "../../sessions/SessionIndexService";
 import type { SessionScanner } from "../../sessions/SessionScanner";
@@ -121,6 +122,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		validationCatalogModels,
 		videoSessionStore,
 		visibleSessions,
+		windowVisibleSessions,
 		workbuddySessionImporter,
 		wslSessionScannerFor,
 		zcodeSessionImporter,
@@ -128,6 +130,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 
 	const scheduleAcpCatalogRefresh = createAcpCatalogRefresh(ctx);
 	registerSessionIpc({
+		bindMobileArchives: ctx.bindMobileArchives,
 		scheduleAcpCatalogRefresh,
 		projectStore,
 		settingsStore,
@@ -157,6 +160,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 		mainCopy: mainCopy as (key: string, params?: Record<string, string | number>) => string,
 		getMainWindow,
 		visibleSessions,
+		windowVisibleSessions,
 		// live 补帧按 agentId 路由：pi 与 DSH 各有自己的流式缓冲，未知 id 各自 no-op。
 		emitLiveSnapshot: (agentId) => {
 			agentManager.emitLiveSnapshot(agentId);
@@ -298,7 +302,7 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 			readAcpMessages: (acpSessionId) => acpAgentManager.readMessagesWithArchive(acpSessionId),
 			readDshProcessEvents: (agentId, dshSessionId) => dshAgentManager.readProcessEvents(agentId, dshSessionId),
 			readSessionFacts: (sessionPath) => agentManager.readSessionFacts(sessionPath),
-			readSessionOutline: (sessionPath, limit) => agentManager.readSessionOutline(sessionPath, limit),
+			readSessionOutline: (sessionPath, limit, search) => agentManager.readSessionOutline(sessionPath, limit, search),
 			readDshMessageFullText: (agentId, messageId) => dshAgentManager.readMessageFullText(agentId, messageId),
 			resolveDshSessionFilePath: async (sessionId) => {
 				// F5：DSH 会话没有 pi 会话文件，「复制会话文件路径」按 catalog 的
@@ -386,5 +390,6 @@ export function registerSessionsStack(ctx: SessionsStackContext): (projectId: st
 	});
 	// GTD 分诊账本（#546）：与会话文件无关的本地意图账本，通道独立于会话 IPC。
 	registerGtdIpc();
+	registerAcpSessionImportIpc(ctx);
 	return scheduleAcpCatalogRefresh;
 }

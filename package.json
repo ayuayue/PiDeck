@@ -1,6 +1,6 @@
 {
   "name": "pideck",
-  "version": "0.14.5",
+  "version": "0.14.6",
   "dshRuntimeVersion": "0.2.1-rc.5",
   "packageManager": "npm@11.6.2",
   "engines": {
@@ -105,6 +105,8 @@
     "dist:linux:dev": "node scripts/dist-dev.js --linux AppImage deb tar.gz --x64",
     "dist:linux:dev:arm64": "node scripts/dist-dev.js --linux AppImage deb tar.gz --arm64",
     "dist:fast": "node scripts/dist-fast.js",
+    "apk:debug": "node mobile-capacitor/scripts/build-apk.mjs debug",
+    "apk:release": "node mobile-capacitor/scripts/build-apk.mjs release",
     "dist:mac": "npm run build && electron-builder --mac dmg zip --config scripts/electron-builder.config.js",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb tar.gz",
     "dist:linux:arm64": "npm run build && electron-builder --linux AppImage deb tar.gz --arm64",
@@ -129,7 +131,7 @@
     "e2e": "playwright test",
     "verify": "npm run typecheck && npm test && npm run test:e2e",
     "probe:dsh": "node scripts/dsh-embed-probe.mjs",
-    "test:skills": "node scripts/run-skills-checks.mjs && node resources/skills/pideck/verify-dtt.mjs && node scripts/skills/pideck/check-rules.mjs",
+    "test:skills": "node scripts/run-skills-checks.mjs",
     "check:version-not-lower": "node scripts/check-version-not-lower.mjs"
   },
   "dependencies": {

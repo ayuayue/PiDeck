@@ -4,7 +4,7 @@ import { basename, join, normalize, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import type { LocalProject, Project } from "../../shared/types";
 import { projectLocatorFromLegacy } from "../../shared/locationAdapters";
-import { isLocalProject, isRemoteProject, readSshProjectLocator, type SshProjectLocator } from "../../shared/projectLocation";
+import { CHAT_PROJECT_ID, isLocalProject, isRemoteProject, readSshProjectLocator, type SshProjectLocator } from "../../shared/projectLocation";
 import { mountedDriveToWindowsPath, parseWslUncPath } from "../wsl/WslPaths";
 import { getAppLogger } from "../logging/sharedLogger";
 import { assertHostRebindRecordIds, canonicalHostLocatorJson, type HostRebindRecordPatch, type HostRebindRecordResult, type HostRebindRecordSnapshot, type HostRebindStorePort } from "../remote/HostRebindJournal";
@@ -14,7 +14,6 @@ import { withStoreFileCas } from "../persistence/storeFileCas";
 import { preserveUnchangedRecords } from "../persistence/preserveRecordIdentity";
 import type { RemoteReferenceWriteGuard } from "../remote/RemoteReferenceWriteGuard";
 
-const CHAT_PROJECT_ID = "builtin-chat";
 const CHAT_PROJECT_NAME = "Chat";
 
 /** 端口边界只允许稳定码（设计 §4.4）：与 codec / shared locator 判据的 ssh 读拒绝同码。 */

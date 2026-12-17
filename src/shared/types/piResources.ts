@@ -72,6 +72,16 @@ export type PiPackageToggleRequest = {
 	enabled: boolean;
 };
 
+/** 包内单个资源（如某个 skill）启停请求：按包根相对路径写精确 +/- 规则。 */
+export type PiPackageResourceToggleRequest = {
+	scope: PiResourceScope;
+	source: string;
+	kind: PiResourceKind;
+	/** 相对包根的 POSIX 路径，例如 `skills/office/SKILL.md`。 */
+	relativePath: string;
+	enabled: boolean;
+};
+
 /** 项目覆盖继承资源的三态设置。 */
 export type PiResourceOverrideRequest = {
 	scope: { scope: "project"; projectId: string };

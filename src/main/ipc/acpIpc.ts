@@ -12,6 +12,8 @@
  */
 import { ipcMain } from "electron";
 import { ipcChannels } from "../../shared/ipc";
+import { LOCAL_ACP_PRESETS } from "../../shared/acpToolPresets";
+import type { LocalAcpTools } from "../acp/LocalAcpTools";
 import type { AcpLifecycleEvent, AcpSessionConfigOption, AcpToolConfig, AcpToolStatus } from "../../shared/types/acp";
 import type { ProviderUsageResult } from "../../shared/types/providerUsage";
 import { sanitizeAcpTools, validateAcpTool } from "../acp/acpToolConfig";
@@ -23,6 +25,7 @@ import type { SettingsStore } from "../settings/SettingsStore";
 
 export function registerAcpIpc(deps: {
 	settingsStore: SettingsStore;
+	localTools?: LocalAcpTools;
 	getLifecycleDeps?: () => AcpToolLifecycleDeps;
 	getUsageDeps?: () => AcpToolUsageDeps;
 	getSessionManager?: () => { getSessionConfigOptions(agentId: string): AcpSessionConfigOption[] | undefined; applyConfigOption(agentId: string, optionId: string, value: string | boolean): Promise<AcpSessionConfigOption[]> } | undefined;
@@ -30,16 +33,19 @@ export function registerAcpIpc(deps: {
 	const { settingsStore } = deps;
 
 	ipcMain.handle(ipcChannels.acpToolsList, () => settingsStore.get().acpTools ?? []);
+	ipcMain.handle(ipcChannels.acpToolsDiscover, () => deps.localTools?.refresh() ?? []);
 
 	ipcMain.handle(ipcChannels.acpToolsSave, async (_event, tools: unknown): Promise<AcpToolConfig[]> => {
 		// 整表替换语义(渲染层持有完整列表):消毒在 SettingsStore.update 再做一次,
 		// 这里先粗校验形状,让非数组入参在 IPC 边界直接报错而不是静默清表。
 		if (!Array.isArray(tools)) throw new Error("acp:tools-save expects an array of tools");
 		const sanitized = sanitizeAcpTools(tools);
-		const saved = await settingsStore.update(({ acpToolConfigDefaults: defaults }) => {
+		const saved = await settingsStore.update(({ acpToolConfigDefaults: defaults, acpTools }) => {
+			const disabled = new Set(acpTools?.filter((tool) => !tool.enabled).map((tool) => tool.id));
+			for (const tool of sanitized) if (disabled.has(tool.id)) tool.enabled = false;
 			// 与工具表在同一批提交，避免并发记忆变更留下已删除工具的记录。
 			if (!defaults) return { acpTools: sanitized };
-			const ids = new Set(sanitized.map((tool) => tool.id));
+			const ids = new Set([...sanitized, ...LOCAL_ACP_PRESETS].map((tool) => tool.id));
 			const kept = Object.fromEntries(Object.entries(defaults).filter(([toolId]) => ids.has(toolId)));
 			return { acpTools: sanitized, acpToolConfigDefaults: kept };
 		});
@@ -137,11 +143,10 @@ export function registerAcpIpc(deps: {
 	});
 
 	// ── ACP 工具账户配额用量（只读；目前支持 Google Antigravity `agy usage --json`）──
-	// 边界校验：只接受 toolId 字符串，从 settingsStore.acpTools 查工具，绝不接收任意命令串。
 	ipcMain.handle(ipcChannels.acpToolUsage, async (_event, toolId: unknown): Promise<ProviderUsageResult> => {
 		const id = typeof toolId === "string" ? toolId.trim() : "";
 		if (!id || id.length > 128) return { success: false, error: "Invalid ACP tool id" };
-		const tool = (settingsStore.get().acpTools ?? []).find((candidate) => candidate.id === id);
+		const tool = (deps.localTools?.available() ?? settingsStore.get().acpTools ?? []).find((candidate) => candidate.id === id && candidate.enabled);
 		if (!tool) return { success: false, provider: id, error: "ACP tool not found" };
 		const usageDeps = deps.getUsageDeps?.();
 		if (!usageDeps) return { success: false, provider: id, error: "ACP usage query not available" };

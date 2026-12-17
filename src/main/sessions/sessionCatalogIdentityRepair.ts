@@ -1,12 +1,21 @@
 import { isUnambiguousAbsoluteSessionPath } from "../../shared/sessionIdentity";
 import { readMergedSessionIds } from "../../shared/sessionIdAliases";
+import { CHAT_PROJECT_ID } from "../../shared/projectLocation";
 import type { SessionCatalogEntry, SessionFilePathResolver, SessionTitleFetcher } from "./SessionCatalog";
 
 /** 非文件会话由各自后端持久化，不参与 pi JSONL 的身份修复或归并。
  *  运行时归并（SessionCatalog.attachRuntime）复用同一条规则：dsh/acp 会话即使带着
  *  路径文本也不是同一物理文件会话，不得被吸收。 */
-export function isFileSession(entry: SessionCatalogEntry): boolean {
+export function isFileSession(entry: Pick<SessionCatalogEntry, "filePath" | "backend">): boolean {
 	return Boolean(entry.filePath) && (!entry.backend || entry.backend === "pi");
+}
+
+export function isChatLinuxSession(entry: Pick<SessionCatalogEntry, "projectId" | "source" | "backend" | "locator" | "filePath" | "importedSourceId" | "noSession">): boolean {
+	return entry.projectId === CHAT_PROJECT_ID && entry.source === "pi" && isFileSession(entry) && entry.locator?.kind !== "ssh" && !entry.importedSourceId && !entry.noSession && entry.filePath?.startsWith("/") === true && !entry.filePath.startsWith("//");
+}
+
+export function hasCompatibleWslIdentity(entry: Pick<SessionCatalogEntry, "wslDistro" | "wslUser">, identity: Pick<SessionCatalogEntry, "wslDistro" | "wslUser">): boolean {
+	return (!entry.wslDistro || entry.wslDistro === identity.wslDistro) && (!entry.wslUser || entry.wslUser === identity.wslUser);
 }
 
 /** 明确人工命名优先，其次保守保留存量所有权；自动/首句标题不能覆盖用户选择。 */
@@ -292,6 +301,7 @@ export async function repairSessionCatalogIdentities(entries: readonly SessionCa
 		const identities = key ? identityByPath.get(key) : undefined;
 		if (!identities || identities.size !== 1) continue;
 		const [distro, user] = JSON.parse([...identities][0]) as [string, string];
+		if (!hasCompatibleWslIdentity(entry, { wslDistro: distro, wslUser: user })) continue;
 		// locator 与顶层字段必须一起补：读盘时 normalizeEntryLocator 以 local locator 为准，
 		// 只写顶层字段会在下次启动被清回 undefined（同一批记录反复在两种身份间晃动）。
 		const locator = entry.locator?.kind === "local" ? { ...entry.locator, wslDistro: distro, wslUser: user } : entry.locator;

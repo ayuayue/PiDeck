@@ -186,6 +186,68 @@ export function isPackageDeltaFullyDisabled(entry: PackageEntryShape): boolean {
 	});
 }
 
+/**
+ * 包内资源过滤的精确匹配值：统一成相对包根的 POSIX 路径。
+ * 写入 `+/-` 规则与列表投影必须用同一形态，否则 Windows 反斜杠/`./` 差异会让规则静默失配。
+ */
+export function normalizePackageResourcePath(value: string): string {
+	let normalized = value.trim().replace(/\\/g, "/");
+	while (normalized.startsWith("./")) normalized = normalized.slice(2);
+	return normalized;
+}
+
+/** 边界校验：包内相对路径不能是绝对路径/盘符、不能逃出包根、不能注入控制字符或 glob。 */
+export function isValidPackageResourceRelativePath(value: unknown): value is string {
+	if (typeof value !== "string") return false;
+	const trimmed = value.trim();
+	if (!trimmed || trimmed.length > 1024 || /[\u0000-\u001f\u007f]/.test(trimmed)) return false;
+	const normalized = trimmed.replace(/\\/g, "/");
+	if (normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) return false;
+	return normalized.split("/").every((segment) => segment !== "" && segment !== "." && segment !== ".." && !segment.includes("*") && !segment.includes("?"));
+}
+
+function exactPackageRuleTarget(entry: string): string | null {
+	if (!entry.startsWith("+") && !entry.startsWith("-")) return null;
+	return normalizePackageResourcePath(entry.slice(1));
+}
+
+function stripExactPackageRulesFor(patterns: readonly string[], target: string): string[] {
+	return patterns.filter((entry) => {
+		const ruleTarget = exactPackageRuleTarget(entry);
+		return ruleTarget === null || ruleTarget !== target;
+	});
+}
+
+/**
+ * 普通包条目（非 delta）的单项资源开关。
+ *
+ * - `undefined`（没有该类过滤）启用时保持无过滤，避免凭空写出对象；停用时写精确 `-path`。
+ * - `[]` 是「该类全部关闭」，从 `[]` 开启一项必须转成 `["!*", "+path"]`；
+ *   直接写 `+path` 在 pi 的 applyPatterns 语义下等于加载全部（includes 为空 = 全部）。
+ * - 其余模式保留用户的 `!`/普通 include 与其它精确规则，只替换目标项的 `+/-`。
+ */
+export function setPackageFilterResourceEnabled(options: { patterns?: readonly string[]; value: string; enabled: boolean }): string[] | undefined {
+	const target = normalizePackageResourcePath(options.value);
+	const patterns = options.patterns;
+	if (patterns === undefined) return options.enabled ? undefined : [`-${target}`];
+	if (patterns.length === 0) return options.enabled ? ["!*", `+${target}`] : [];
+	const cleaned = stripExactPackageRulesFor(patterns, target);
+	// 普通包条目没有过滤就是默认启用：只凭一条 `-target` 临时关过，重新开启时回到默认形态，不留下 `+target` 让包永远显示过滤式安装。
+	if (options.enabled && cleaned.length === 0) return undefined;
+	return [...cleaned, `${options.enabled ? "+" : "-"}${target}`];
+}
+
+/**
+ * 项目层 `autoload:false` delta 的单项资源开关。
+ * delta 的 `applyAutoloadDisabledPatterns` 按顺序命中、后写覆盖前写，因此全关的
+ * `["!*", "!.*"]` 后追加 `+path` 即可只恢复该资源；空的 `[]` 表示不覆盖，绝不能当整类关闭。
+ */
+export function setPackageDeltaResourceEnabled(options: { patterns?: readonly string[]; value: string; enabled: boolean }): string[] {
+	const target = normalizePackageResourcePath(options.value);
+	const cleaned = stripExactPackageRulesFor(options.patterns ?? [], target);
+	return [...cleaned, `${options.enabled ? "+" : "-"}${target}`];
+}
+
 // ── 有效状态投影 ────────────────────────────────────────────
 
 /**

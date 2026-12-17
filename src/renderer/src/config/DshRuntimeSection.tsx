@@ -90,7 +90,7 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 		return (
 			<section className="grid gap-2">
 				<h3 className="text-caption font-semibold text-muted-foreground">{t("settings.dshRuntime")}</h3>
-				<div className="grid gap-1.5 rounded-md border border-border-subtle bg-bg-panel p-3">
+				<div className="grid gap-1 rounded-md border border-border-subtle bg-bg-panel p-3">
 					<div className="flex flex-wrap items-center gap-x-4 gap-y-1">
 						<span className="text-control font-medium text-foreground">{status.source === "builtin" ? t("settings.dshRuntimeBuiltin", { version: status.runtimeVersion ?? "" }) : t("settings.dshRuntimeManaged", { version: status.runtimeVersion ?? "" })}</span>
 						<span className="text-micro text-muted-foreground">{status.source === "builtin" ? t("dsh.runtime.builtinHint") : t("dsh.runtime.managedHint")}</span>
@@ -109,23 +109,23 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 					) : null}
 					<div className="flex flex-wrap items-center gap-2">
 						{status.installEnabled !== false ? (
-							<Button size="sm" className="gap-1.5" disabled={busy} onClick={() => void run("online")}>
+							<Button size="sm" className="gap-1" disabled={busy} onClick={() => void run("online")}>
 								<Download className="size-3.5" />
 								{t("dsh.runtime.reinstall")}
 							</Button>
 						) : null}
 						{/* 手动导入：镜像不可达 / 离线场景的兜底，对话框由主进程弹出。
 							归档与已解压目录是两个入口：Windows 上单框同时允许选文件和目录会选不到 .tgz。 */}
-						<Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={() => void run("archive")}>
+						<Button size="sm" variant="outline" className="gap-1" disabled={busy} onClick={() => void run("archive")}>
 							<FileArchive className="size-3.5" />
 							{t("dsh.runtime.importLocalArchive")}
 						</Button>
-						<Button size="sm" variant="outline" className="gap-1.5" disabled={busy} onClick={() => void run("dir")}>
+						<Button size="sm" variant="outline" className="gap-1" disabled={busy} onClick={() => void run("dir")}>
 							<FolderOpen className="size-3.5" />
 							{t("dsh.runtime.importLocalDir")}
 						</Button>
 						{status.source === "managed" ? (
-							<Button size="sm" variant="outline" className="gap-1.5 text-destructive" disabled={busy} onClick={() => setUninstallOpen(true)}>
+							<Button size="sm" variant="outline" className="gap-1 text-destructive" disabled={busy} onClick={() => setUninstallOpen(true)}>
 								<Trash2 className="size-3.5" />
 								{t("settings.dshRuntimeUninstall")}
 							</Button>
@@ -133,7 +133,7 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 					</div>
 					{busy ? (
 						<div className="mt-1 flex w-full flex-col items-center gap-2">
-							<div className="flex items-center gap-1.5 text-control text-muted-foreground">
+							<div className="flex items-center gap-1 text-control text-muted-foreground">
 								<LoaderCircle className="size-3.5 animate-pideck-spin" />
 								{uninstalling ? t("dsh.runtime.phase.uninstalling") : phaseLabel}
 							</div>
@@ -144,8 +144,8 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 						</div>
 					) : null}
 					{error ? (
-						<div className="mt-1 flex items-start gap-1.5 text-left text-caption text-destructive">
-							<AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+						<div className="mt-1 flex items-start gap-1 text-left text-caption text-destructive">
+							<AlertCircle className="mt-1 size-3.5 shrink-0" />
 							<span>{t("dsh.runtime.installFailed", { error })}</span>
 						</div>
 					) : null}
@@ -160,7 +160,7 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 	return (
 		<section className="grid gap-2">
 			<h3 className="text-caption font-semibold text-muted-foreground">{t("settings.dshRuntime")}</h3>
-			<div className="grid gap-2 rounded-md border border-dashed border-border bg-muted/30 px-3.5 py-3">
+			<div className="grid gap-2 rounded-md border border-dashed border-border bg-muted/30 px-3 py-3">
 				<div className="text-control font-medium text-foreground">{t(status.state === "outdated" ? "dsh.runtime.outdatedTitle" : broken ? "dsh.runtime.brokenTitle" : "dsh.runtime.notInstalledTitle")}</div>
 				<p className="text-micro leading-relaxed text-muted-foreground">
 					{status.state === "outdated"
@@ -174,7 +174,7 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 				</p>
 				{busy ? (
 					<div className="flex w-full flex-col items-center gap-2">
-						<div className="flex items-center gap-1.5 text-control text-muted-foreground">
+						<div className="flex items-center gap-1 text-control text-muted-foreground">
 							<LoaderCircle className="size-3.5 animate-pideck-spin" />
 							{uninstalling ? t("dsh.runtime.phase.uninstalling") : phaseLabel}
 						</div>
@@ -185,7 +185,7 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 				) : (
 					<div className="flex flex-wrap items-center gap-2">
 						{status.installEnabled !== false ? (
-							<Button size="sm" className="gap-1.5" onClick={() => void run("online")}>
+							<Button size="sm" className="gap-1" onClick={() => void run("online")}>
 								<Download className="size-3.5" />
 								{t(broken || status.state === "outdated" ? "dsh.runtime.reinstall" : "dsh.runtime.install")}
 							</Button>
@@ -193,13 +193,13 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 						{/* 手动导入：镜像不可达 / 离线场景的兜底；归档与已解压目录分两框
 							（Windows 单框 openFile+openDirectory 会选不到 .tgz）。 */}
 						{status.installEnabled !== false ? (
-							<Button size="sm" variant="outline" className="gap-1.5" onClick={() => void run("archive")}>
+							<Button size="sm" variant="outline" className="gap-1" onClick={() => void run("archive")}>
 								<FileArchive className="size-3.5" />
 								{t("dsh.runtime.importLocalArchive")}
 							</Button>
 						) : null}
 						{status.installEnabled !== false ? (
-							<Button size="sm" variant="outline" className="gap-1.5" onClick={() => void run("dir")}>
+							<Button size="sm" variant="outline" className="gap-1" onClick={() => void run("dir")}>
 								<FolderOpen className="size-3.5" />
 								{t("dsh.runtime.importLocalDir")}
 							</Button>
@@ -207,8 +207,8 @@ export function DshRuntimeSection({ status, onOpenFolder }: { status: DshRuntime
 					</div>
 				)}
 				{error ? (
-					<div className="flex items-start gap-1.5 text-left text-caption text-destructive">
-						<AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+					<div className="flex items-start gap-1 text-left text-caption text-destructive">
+						<AlertCircle className="mt-1 size-3.5 shrink-0" />
 						<span>{t("dsh.runtime.installFailed", { error })}</span>
 					</div>
 				) : (

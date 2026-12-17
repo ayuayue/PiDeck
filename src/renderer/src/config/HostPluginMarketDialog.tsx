@@ -193,7 +193,7 @@ export function HostPluginMarketDialog({ open, onOpenChange, onFail }: HostPlugi
 								// 只有版本能比较、且确实不同才算「可更新」；版本号缺失时按「已安装」处理，不去猜。
 								const upgradable = isInstalled && !!entry.version && entry.version !== localVersion;
 								return (
-									<div key={`${entry.source}:${entry.installUrl}`} className="grid content-start gap-1.5 rounded-md border border-border-subtle bg-card p-2.5">
+									<div key={`${entry.source}:${entry.installUrl}`} className="grid content-start gap-1 rounded-md border border-border-subtle bg-card p-2">
 										<div className="flex min-w-0 flex-wrap items-center gap-2">
 											<Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 											<span className="truncate text-sm font-medium text-foreground">{entry.name}</span>
@@ -241,7 +241,7 @@ export function HostPluginMarketDialog({ open, onOpenChange, onFail }: HostPlugi
 										<div className="flex flex-wrap items-center gap-1">
 											<span className="text-micro text-muted-foreground">{entry.permissions.length === 0 ? t("hostPlugins.marketNoPermissions") : t("hostPlugins.marketPermissions")}</span>
 											{entry.permissions.map((permission) => (
-												<Badge key={permission} variant="secondary" className="px-1.5 py-0 text-micro font-normal text-muted-foreground">
+												<Badge key={permission} variant="secondary" className="px-1 py-0 text-micro font-normal text-muted-foreground">
 													{permissionLabel(permission)}
 												</Badge>
 											))}

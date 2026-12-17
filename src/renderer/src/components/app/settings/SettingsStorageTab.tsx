@@ -28,7 +28,7 @@ export function SettingsSection(props: {
 }) {
 	const heading = <SectionHeading className="settings-section-header pb-2" titleClassName="text-body font-bold text-foreground" title={props.title} description={props.description} />;
 	return (
-		<section id={props.id} className={props.divided ? "mt-2 border-t border-border-subtle pt-4" : "mt-4 first:mt-0"}>
+		<section id={props.id} className={props.divided ? "mt-4 border-t border-border-subtle pt-4" : "mt-4 first:mt-0"}>
 			{props.action != null ? (
 				<div className="flex items-start justify-between gap-2">
 					{heading}
@@ -37,7 +37,7 @@ export function SettingsSection(props: {
 			) : (
 				heading
 			)}
-			{props.children != null ? props.boxed === false ? <div className="px-0.5 pb-1">{props.children}</div> : <SettingBox>{props.children}</SettingBox> : null}
+			{props.children != null ? props.boxed === false ? <div className="pb-1">{props.children}</div> : <SettingBox>{props.children}</SettingBox> : null}
 		</section>
 	);
 }
@@ -209,7 +209,7 @@ export function StorageTab(props: { settings: AppSettings; onChange: (patch: Par
 			</SettingsSection>
 			{/* 应用日志（最底部）：管理行 + 查看器；不套淡色框，避免日志多时在刷新区形成多余框边 */}
 			<SettingsSection id="settings-section-storage-app-logs" title={t("settings.storage.appLogs")} boxed={false}>
-				<div className="flex items-center justify-between gap-3 px-0.5 py-1.5">
+				<div className="flex items-center justify-between gap-3 px-1 py-1">
 					<span className="text-caption text-muted-foreground">
 						{t("settings.storage.appLogsSize")}：
 						{logsSize || (
@@ -231,7 +231,7 @@ export function StorageTab(props: { settings: AppSettings; onChange: (patch: Par
 				<LogViewer refreshSignal={logsRefreshSignal} />
 			</SettingsSection>
 			{feedback && (
-				<div className="px-0.5 pb-1 pt-2">
+				<div className="pb-1 pt-2">
 					<small className={`setting-status ${feedback.includes(t("common.error")) ? "error" : "success"}`}>{feedback}</small>
 				</div>
 			)}

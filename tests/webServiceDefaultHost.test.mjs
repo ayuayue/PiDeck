@@ -19,7 +19,11 @@ test("web service default host is 0.0.0.0 in every default-settings site", () =>
 	}
 	const managerSource = readFileSync("src/main/web/WebServiceManager.ts", "utf8");
 	assert.match(managerSource, /normalizeWebHost\(/, "manager must route host through normalizeWebHost");
-	assert.doesNotMatch(managerSource, /127\.0\.0\.1/, "manager must not hard-code 127.0.0.1 fallback");
+	// 默认/兜底路径只能用 0.0.0.0。手机监听也绑 0.0.0.0，供同局域网短票据直连；
+	// 配对和长期设备令牌不看 bind 地址，只接受回环对端。
+	const mobileLoopback = /async startMobileListener\([^)]*\) \{[\s\S]*?\n\t\}/.exec(managerSource)?.[0] ?? "";
+	assert.match(mobileLoopback, /this\.start\("0\.0\.0\.0"/, "mobile listener binds all interfaces for same-LAN tickets");
+	assert.doesNotMatch(managerSource, /127\.0\.0\.1/, "manager must not hard-code 127.0.0.1; loopback checks live in lanDirect");
 });
 
 test("WebServiceManager falls back to 0.0.0.0 when host setting is blank", async () => {

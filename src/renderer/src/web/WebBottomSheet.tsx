@@ -98,15 +98,17 @@ export function WebBottomSheet(props: { open: boolean; onOpenChange: (open: bool
 					{props.title ? (
 						<div className="flex items-center justify-between gap-2 px-4 pt-2 pb-1">
 							<span className="min-w-0 truncate text-sm font-semibold text-foreground">{props.title}</span>
-							<button type="button" aria-label={t("common.close")} className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:p-2.5" onClick={() => onOpenChange(false)}>
+							<button type="button" aria-label={t("common.close")} className="shrink-0 rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground pointer-coarse:p-3" onClick={() => onOpenChange(false)}>
 								<X className="size-4" aria-hidden="true" />
 							</button>
 						</div>
 					) : null}
 				</div>
-				{/* 内容区可滚动；大触控目标由内容行自带（h-12 行） */}
+				{/* 内容区可滚动。不能只靠父级 max-height + flex-1：移动 WebKit 在高度为 auto 时
+				    不会让 flex 子项形成滚动口，ACP 工具列表会撑出屏幕且滑不动。
+				    滚动区自己带 max-height，短列表不撑高，长列表在这一层滚。 */}
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
-				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{props.children}</div>
+				<div className="max-h-[70dvh] min-h-0 touch-pan-y overflow-y-auto overscroll-contain">{props.children}</div>
 			</div>
 		</div>,
 		document.body,

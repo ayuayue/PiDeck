@@ -10,21 +10,11 @@ const scrollerSource = readFileSync("src/renderer/src/components/agents/message-
 const engineSource = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
 
 // 用户反馈 bug：点击「收起思考」后视口突兀弹到最底端。
-// 根因（旧手写实现）：ResizeObserver 对内容「收缩」也触发跟随滚动（scrollToEnd smooth）。
-// 换用 use-stick-to-bottom 引擎后，该语义由引擎内置：只有内容「增长」才锁底跟随，
-// 收缩（negative resize）只保留当前视口，不主动滚动。
-//
-// 2026-08 补充守卫：收缩仅在「未逃逸」时维持锁底。流式中中间回复 message_end 时
-// live 挂载点（折叠外）先卸载、History 落库后 settled 再进折叠（折叠内），两帧高度
-// 往返；已上滚读历史的用户若在近底圈内，会被这个负增长误重锁，随后正增长帧
-// instant 拽底（「先上去再下来」抖动）。与 handleScroll 的重锁路径（已带
-// !escapedFromLock 守卫）对齐：逃逸用户不被任何 resize 拽回锁底。
-test("follow scroll only on content growth, not on shrink", () => {
-	// 引擎在 ResizeObserver 回调里区分正/负 resize：增长才 scrollToBottom
+// 尾页完成排版后可能收缩。只让已锁底的读者跟随，不能重新锁住正在读历史的人。
+test("shrink maintains an existing bottom lock without relocking readers", () => {
 	assert.match(engineSource, /const difference = height - \(previousHeight \?\? height\);/);
 	assert.match(engineSource, /if \(difference >= 0\) \{/);
-	// 收缩只记录几何，不得借负增长把已浏览用户拽回锁底。
-	assert.match(engineSource, /内容收缩只记录几何，不改跟随态/);
+	assert.match(engineSource, /else if \(state\.isAtBottom && !state\.animation\) \{[^}]*state\.scrollTop = state\.calculatedTargetScrollTop;/);
 	assert.doesNotMatch(engineSource, /if \(!state\.escapedFromLock && state\.isNearBottom\) \{\s*setEscapedFromLock\(false\);\s*setIsAtBottom\(true\);/);
 	// 增长时追底保留期（350ms）与弹簧物理由引擎管理，避免"收缩弹到底"的旧 bug
 	assert.match(engineSource, /RETAIN_ANIMATION_DURATION_MS/);

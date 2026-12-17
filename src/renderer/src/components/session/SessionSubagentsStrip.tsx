@@ -11,6 +11,7 @@ import { Button } from "../ui-shadcn/button";
 import { VirtualStack, VIRTUAL_STACK_MIN_ROWS } from "../ui-shadcn/virtual-stack";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../ui-shadcn/dialog";
 import { MarkdownStream } from "./MarkdownStream";
+import { SubagentProgress } from "./SubagentProgress";
 import { Collapsible, CollapsibleContent } from "../ui-shadcn/collapsible";
 import { ComposerWidgetFrame, useComposerWidgetCollapsed } from "./ComposerWidgetLayout";
 import { isFailureSubagentStatus, isSubagentRunLost, subagentIconKind, subagentStatusLabelSuffix } from "./subagentStatus";
@@ -150,11 +151,12 @@ export const PiSubagentEntryRow = (props: {
 
 	return (
 		<RowTag className={`rounded ${isActive ? "bg-muted/40" : ""}`}>
-			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-control leading-5 transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={toggleCollapsed}>
+			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1 text-left text-control leading-5 transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={toggleCollapsed}>
 				<span className="grid size-5 shrink-0 place-items-center">
 					<SubagentStatusIcon status={effectiveStatus} />
 				</span>
 				<span className="shrink-0 font-medium text-foreground">{entry.type}</span>
+				{effectiveStatus === "running" && <SubagentProgress activity={entry.activity} />}
 				<span className="min-w-0 flex-1 truncate text-text-secondary">{entry.description}</span>
 				{duration && <span className="shrink-0 tabular-nums text-text-tertiary">{duration}</span>}
 				{entry.tokens != null && entry.tokens > 0 && <span className="shrink-0 tabular-nums text-xs text-text-tertiary">{entry.tokens.toLocaleString()} tk</span>}
@@ -162,22 +164,22 @@ export const PiSubagentEntryRow = (props: {
 			</button>
 			<Collapsible open={!collapsed}>
 				<CollapsibleContent>
-					<div className="flex flex-col gap-1.5 px-2 pb-2 pl-9 text-xs leading-5 text-text-secondary">
+					<div className="flex flex-col gap-1 px-2 pb-2 pl-9 text-xs leading-5 text-text-secondary">
 						{/* 元信息行：本地化状态徽标 + 起止时间与量化指标 */}
 						<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-text-tertiary">
-							<span className={`rounded px-1.5 py-0.5 text-micro font-medium ${subagentStatusBadgeClass(effectiveStatus)}`}>{t(lost ? "sessionSubagents.status.lost" : `sessionSubagents.status.${subagentStatusLabelSuffix(effectiveStatus)}`)}</span>
+							<span className={`rounded px-1 py-1 text-micro font-medium ${subagentStatusBadgeClass(effectiveStatus)}`}>{t(lost ? "sessionSubagents.status.lost" : `sessionSubagents.status.${subagentStatusLabelSuffix(effectiveStatus)}`)}</span>
 							{entry.toolUses != null && entry.toolUses > 0 && <span>{t("sessionSubagents.detailToolUses", { count: entry.toolUses })}</span>}
 							{entry.tokens != null && entry.tokens > 0 && <span>{t("sessionSubagents.detailTokens", { count: entry.tokens.toLocaleString() })}</span>}
 							{entry.startedAt != null && <span>{t("sessionSubagents.detailStartedAt", { time: new Date(entry.startedAt).toLocaleTimeString() })}</span>}
 							{entry.completedAt != null && <span>{t("sessionSubagents.detailCompletedAt", { time: new Date(entry.completedAt).toLocaleTimeString() })}</span>}
 						</div>
-						{lost && <p className="rounded border border-danger/30 bg-danger-soft px-2 py-1.5 text-danger">{t("sessionSubagents.lostHint")}</p>}
+						{lost && <p className="rounded border border-danger/30 bg-danger-soft px-2 py-1 text-danger">{t("sessionSubagents.lostHint")}</p>}
 						{entry.description && <p className="whitespace-pre-wrap break-words">{entry.description}</p>}
-						{entry.error && <div className="whitespace-pre-wrap break-words rounded border border-danger/30 bg-danger-soft px-2 py-1.5 text-danger">{entry.error}</div>}
+						{entry.error && <div className="whitespace-pre-wrap break-words rounded border border-danger/30 bg-danger-soft px-2 py-1 text-danger">{entry.error}</div>}
 						{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
-						{entry.result && <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1.5">{entry.result}</div>}
+						{entry.result && <div className="max-h-32 overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted/50 px-2 py-1">{entry.result}</div>}
 						{(entry.childSessionId || hasLongText) && (
-							<div className="flex flex-wrap items-center gap-2 pt-0.5">
+							<div className="flex flex-wrap items-center gap-2 pt-1">
 								{entry.childSessionId && props.onOpenChildSession && (
 									<Button variant="outline" size="sm" className="h-6 gap-1 px-2 text-xs text-text-secondary hover:text-foreground" onClick={() => props.onOpenChildSession?.(entry.childSessionId ?? "")}>
 										<ExternalLink size={12} />
@@ -207,14 +209,14 @@ export const PiSubagentEntryRow = (props: {
 							className="flex max-h-[60vh] flex-col gap-2 overflow-y-auto overscroll-contain"
 						>
 							<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-text-tertiary">
-								<span className={`rounded px-1.5 py-0.5 text-micro font-medium ${subagentStatusBadgeClass(entry.status)}`}>{t(`sessionSubagents.status.${subagentStatusLabelSuffix(entry.status)}`)}</span>
+								<span className={`rounded px-1 py-1 text-micro font-medium ${subagentStatusBadgeClass(entry.status)}`}>{t(`sessionSubagents.status.${subagentStatusLabelSuffix(entry.status)}`)}</span>
 								{entry.toolUses != null && entry.toolUses > 0 && <span>{t("sessionSubagents.detailToolUses", { count: entry.toolUses })}</span>}
 								{entry.tokens != null && entry.tokens > 0 && <span>{t("sessionSubagents.detailTokens", { count: entry.tokens.toLocaleString() })}</span>}
 								{entry.startedAt != null && <span>{t("sessionSubagents.detailStartedAt", { time: new Date(entry.startedAt).toLocaleTimeString() })}</span>}
 								{entry.completedAt != null && <span>{t("sessionSubagents.detailCompletedAt", { time: new Date(entry.completedAt).toLocaleTimeString() })}</span>}
 							</div>
 							{entry.description && <p className="whitespace-pre-wrap break-words text-xs text-text-secondary">{entry.description}</p>}
-							{entry.error && <div className="whitespace-pre-wrap break-words rounded border border-danger/30 bg-danger-soft px-2 py-1.5 text-xs text-danger">{entry.error}</div>}
+							{entry.error && <div className="whitespace-pre-wrap break-words rounded border border-danger/30 bg-danger-soft px-2 py-1 text-xs text-danger">{entry.error}</div>}
 							{displayResult && (
 								// 完整结果按 Markdown 渲染：子代理返回普遍是 md 文本，与会话正文
 								// /FileDiffViewer 预览共用同一 Streamdown 引擎（code/mermaid/math）。
@@ -351,16 +353,16 @@ export const DshSubagentEntryRow = (props: { agentId: string; entry: DshSubagent
 
 	return (
 		<RowTag className="rounded hover:bg-muted/40">
-			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1.5 text-left text-control leading-5 transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={() => void toggle()}>
+			<button type="button" className="flex min-w-0 w-full items-center gap-2 rounded px-2 py-1 text-left text-control leading-5 transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80" aria-expanded={!collapsed} onClick={() => void toggle()}>
 				<span className="grid size-5 shrink-0 place-items-center">{entry.activity === "running" ? <Loader2 size={14} className="animate-pideck-spin text-[var(--color-accent)]" /> : <span className="size-2 rounded-full bg-muted-foreground/60" aria-hidden="true" />}</span>
 				<span className="min-w-0 flex-1 truncate font-medium text-foreground">{entry.label ?? entry.id}</span>
 				{entry.activity === "running" && (
-					<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary">
+					<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 py-1 text-micro font-medium text-primary">
 						<Loader2 size={11} className="animate-pideck-spin" aria-hidden="true" />
 						{t("dshTools.subagentRunning")}
 					</span>
 				)}
-				{entry.kind === "diagnostic" && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1.5 py-0.5 text-micro font-medium text-warning">{t("dshTools.subagentDiagnostic")}</span>}
+				{entry.kind === "diagnostic" && <span className="shrink-0 inline-flex items-center rounded bg-warning/15 px-1 py-1 text-micro font-medium text-warning">{t("dshTools.subagentDiagnostic")}</span>}
 				<span className="shrink-0 text-micro text-text-tertiary">{entry.mode === "continuable" ? t("dshTools.subagentContinuable") : t("dshTools.subagentOneShot")}</span>
 				<ChevronDown size={13} className={`shrink-0 text-text-tertiary transition-transform duration-fast ease-out-quint ${collapsed ? "" : "rotate-180"}`} aria-hidden="true" />
 			</button>
@@ -369,15 +371,15 @@ export const DshSubagentEntryRow = (props: { agentId: string; entry: DshSubagent
 					{/* scroll-ok: bounded —— DSH 子代理转录是受控分页的只读列表：每次只拉一页
 					    （DSH_SUBAGENT_TRANSCRIPT_PAGE_SIZE），「加载更多」前插旧页还要保滚动位置，
 					    且整体限高 max-h-56；虚拟化会与「前插 + 高度未测」直接冲突（见 docs/virtualization-audit.md）。 */}
-					<div ref={transcriptRef} className="flex max-h-56 flex-col gap-1 overflow-y-auto border-t border-border-subtle px-2 py-1.5">
+					<div ref={transcriptRef} className="flex max-h-56 flex-col gap-1 overflow-y-auto border-t border-border-subtle px-2 py-1">
 						{!transcriptLoading && pageInfo.hasMore && (transcript?.length ?? 0) > 0 && (
-							<button type="button" className="shrink-0 self-start rounded px-1 py-0.5 text-micro text-text-tertiary transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-60" disabled={olderLoading} onClick={() => void loadOlder()}>
+							<button type="button" className="shrink-0 self-start rounded px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-muted/60 hover:text-foreground disabled:opacity-60" disabled={olderLoading} onClick={() => void loadOlder()}>
 								{/* 沿用 timeline 的「加载更多对话」文案（会话转录同一语义） */}
 								{t("timeline.loadMoreTurns")}
 							</button>
 						)}
 						{transcriptLoading && (
-							<p className="flex items-center gap-1.5 px-1 text-xs text-text-tertiary">
+							<p className="flex items-center gap-1 px-1 text-xs text-text-tertiary">
 								<Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" />
 								{t("dshTools.loading")}
 							</p>
@@ -387,7 +389,7 @@ export const DshSubagentEntryRow = (props: { agentId: string; entry: DshSubagent
 						{!transcriptLoading &&
 							transcript?.map((row) => (
 								// 消息 id 由投影保证唯一（appendMessageOnce 去重）且跨页稳定，可直接作 key
-								<div key={row.id} className={`flex flex-col gap-0.5 rounded-md px-2 py-1 ${row.role === "user" ? "bg-accent/30" : "bg-bg-panel"}`}>
+								<div key={row.id} className={`flex flex-col gap-1 rounded-md px-2 py-1 ${row.role === "user" ? "bg-accent/30" : "bg-bg-panel"}`}>
 									<span className="text-micro text-text-tertiary">{row.role === "user" ? t("dshTools.roleUser") : t("dshTools.roleAssistant")}</span>
 									<span className="whitespace-pre-wrap break-words text-xs text-foreground">{row.text || "…"}</span>
 								</div>
@@ -480,13 +482,13 @@ export function SessionSubagentsStrip(props: {
 		<ComposerWidgetFrame data-testid="session-subagents-strip" aria-label={t("sessionSubagents.title")}>
 			{/* 受控呈现：折叠状态归 composer 通道单一持有，Radix 只承载高度动画（同 todo/team 条取舍）。 */}
 			<Collapsible open={!collapsed}>
-				<div className="flex h-9 w-full items-center gap-2.5 px-3">
-					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-expanded={!collapsed} onClick={toggleCollapsed}>
+				<div className="flex h-9 w-full items-center gap-2 px-3">
+					<button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={!collapsed} onClick={toggleCollapsed}>
 						<Bot size={14} aria-hidden="true" className="shrink-0 text-text-tertiary" />
 						<span className="shrink-0 text-control font-medium leading-6 text-foreground">{t("sessionSubagents.title")}</span>
 						{/* 运行中计数徽标 + 状态灯：dsh-web 的 agent 状态灯语义 */}
 						{running > 0 && (
-							<span className="inline-flex shrink-0 items-center gap-1.5 rounded bg-warning/15 px-1.5 py-0.5 text-micro leading-none font-medium text-warning">
+							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-warning/15 px-1 py-1 text-micro leading-none font-medium text-warning">
 								<span className="size-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
 								{running}
 							</span>

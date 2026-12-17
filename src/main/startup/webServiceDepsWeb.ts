@@ -1,12 +1,17 @@
 import { app } from "electron";
+import { MobileArchives } from "../web/MobileArchives";
 import { isLocalProject } from "../../shared/projectLocation";
 import { agentEventTags } from "../../shared/ipc";
 import type { SessionRecord } from "../../shared/types";
 import { createSessionModelPreference } from "../../shared/modelDisplayName";
 import { acpMessagePage } from "../acp/acpMessagePage";
+import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
+import { isAcpEntryVisible } from "../../shared/acpSessionVisibility";
 import { runForScatteredSubtreeFiles } from "../sessions/sessionSubtreeFiles";
 import { findSessionMatches } from "../sessions/sessionFindMatches";
-import { refreshModelList, fetchModelList } from "../pi/modelListCache";
+import { refreshModelList, fetchModelList, getCachedModelList } from "../pi/modelListCache";
+import { fillDraftLaunchPreferences, resolveLaunchDefaultOptions } from "../sessions/launchDefaults";
+import type { AgentBackend, ResolvedLaunchDefaults, SessionModelPreference } from "../../shared/types";
 import { placeNewProject } from "../projects/newProjectPlacement";
 import { removeProjectWithSessions } from "../projects/projectRemoval";
 import { resolveProjectWslIdentity } from "../wsl/WslProjectEnvironment";
@@ -52,6 +57,48 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 		wechatServiceRef,
 	} = ctx;
 
+	const readWebLaunchDefaults = (): ResolvedLaunchDefaults => {
+		const settings = configManager.getSettingsConfig();
+		const models = configManager.getModelsConfig();
+		return resolveLaunchDefaultOptions({
+			settings,
+			models,
+			catalogModels: getCachedModelList() ?? undefined,
+			lastUsedModel: settingsStore.get().lastUsedModel,
+		});
+	};
+
+	const fillWebDraftPreferences = async (input: { backend?: "dsh" | "acp"; model?: SessionModelPreference; thinkingLevel?: string }) => {
+		const explicit = {
+			...(input.model ? { model: input.model } : {}),
+			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+		};
+		try {
+			const settings = configManager.getSettingsConfig();
+			const models = configManager.getModelsConfig();
+			return fillDraftLaunchPreferences({
+				...input,
+				settings,
+				models,
+				catalogModels: getCachedModelList() ?? undefined,
+				defaults: resolveLaunchDefaultOptions({ settings, models, catalogModels: getCachedModelList() ?? undefined, lastUsedModel: settingsStore.get().lastUsedModel, backend: input.backend }),
+			});
+		} catch {
+			return explicit;
+		}
+	};
+
+	const launchDefaultsForClient = async (backend?: AgentBackend): Promise<ResolvedLaunchDefaults> => {
+		try {
+			const defaults = readWebLaunchDefaults();
+			if (backend === "acp" || backend === "imagegen" || backend === "videogen") return {};
+			if (backend === "dsh") return defaults.thinkingLevel ? { thinkingLevel: defaults.thinkingLevel } : {};
+			return defaults;
+		} catch {
+			return {};
+		}
+	};
+
 	return {
 		// 令牌持久化回写：manager 内自动生成/轮换/手动修改后落盘，重启沿用同一令牌。
 		persistToken: (state) => {
@@ -83,16 +130,16 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 				if (typeof agentId !== "string") return;
 				handler(agentId, channel, payload);
 			}) ?? (() => {}),
-		// ACP 工具清单（只给 id/name，command/args/env 不外发）：Web 端后端选择器的 ACP 入口。
-		// 未开启 ACP 或没有启用的工具时返回空数组，Web 端就不展示 ACP 选项。
 		// EasyTier 托管配置下载：手机端「导入配置」用；未配置时返回空串（路由 404）
 		getEasyTierConfigToml: () => getRemoteAccessManager()?.buildEasyTierConfigToml() ?? "",
 		listAcpTools: () => {
 			const settings = settingsStore.get();
 			if (settings.acpEnabled !== true) return [];
-			return (settings.acpTools ?? []).filter((tool) => tool.enabled).map((tool) => ({ id: tool.id, name: tool.name }));
+			return (getAcpAgentManager()?.localTools.available() ?? settings.acpTools ?? []).filter((tool) => tool.enabled).map(({ id, name, protocol }) => ({ id, name, protocol }));
 		},
 		// 宿主版本号：/api/state 的 version 投影，Web 端侧栏底栏展示。
+		mobileArchives: new MobileArchives(ctx),
+		getAgentStore: ctx.getAgentProfileStore,
 		getAppVersion: () => app.getVersion(),
 		listProjects: () => projectStore.list().filter(isLocalProject),
 		createProject: async (path) => placeNewProject(projectStore, await projectStore.add(path, undefined, settingsStore.get().wslEnabled ? "wsl" : "windows"), settingsStore.get()),
@@ -112,13 +159,15 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			return (await sessionScannerForProject(project)).list(project?.path);
 		},
 		listCatalogSessions: async (projectId) => {
+			const showDiscoveredAcp = settingsStore.get().acpShowDiscoveredSessions === true;
+			const visibleAcp = (record: SessionRecord) => isAcpEntryVisible(record, showDiscoveredAcp);
 			// 与桌面 sessionsListCatalog 同规则：重发/编辑 fork 化后被替换的旧会话
 			// （supersededBy 已打标）从列表隐藏，否则 Web 端会出现「两个重复的会话」。
 			if (!projectId) {
 				return getSessionCatalog()
 					.listEntries()
 					.map((entry) => getSessionCatalog().getRecord(entry.id))
-					.filter((record): record is SessionRecord => Boolean(record) && !record?.supersededBy);
+					.filter((record): record is SessionRecord => record !== undefined && !record.supersededBy && visibleAcp(record));
 			}
 			const project = projectStore.get(projectId);
 			if (!project) throw new Error(mainCopy("project.notFound"));
@@ -134,7 +183,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			const summaries = await scanner.list(projectPath);
 			const scanned = await getSessionCatalog().mergeScanned(projectId, summaries, wsl !== undefined ? { wslDistro: wsl.distro, wslUser: wsl.user } : {});
 			// 同上：supersededBy 隐藏规则与桌面列表一致（mergeScanned 可能重新接上被打标的旧会话）
-			const records = scanned.filter((record) => !record.supersededBy);
+			const records = scanned.filter((record) => !record.supersededBy && visibleAcp(record));
 			const bindings = getSessionRuntimeCoordinator().attachCatalogRuntimes(records);
 			for (const binding of bindings) {
 				const tab = agentManager.list().find((candidate) => candidate.id === binding.agentId);
@@ -161,8 +210,11 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 				...(projectWsl !== undefined ? { wslDistro: projectWsl.distro, wslUser: projectWsl.user } : {}),
 				backend,
 				acpToolId,
-				model: !acp && input.model ? createSessionModelPreference(input.model.provider, input.model.modelId, input.model.modelName) : undefined,
-				thinkingLevel: acp ? undefined : input.thinkingLevel,
+				...(await fillWebDraftPreferences({
+					backend,
+					model: !acp && input.model ? createSessionModelPreference(input.model.provider, input.model.modelId, input.model.modelName) : undefined,
+					thinkingLevel: acp ? undefined : input.thinkingLevel,
+				})),
 			});
 			// standby 补热：与桌面 IPC（sessionIpc createDraft）同款——Web 建草稿即「马上要开聊」，
 			// 趁用户输入空窗后台预热 pi 进程；首条消息经 activateRuntime 认领实现秒级启动。
@@ -172,6 +224,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			notifyCatalogRefreshed([draft.projectId]);
 			return draft;
 		},
+		resolveLaunchDefaults: launchDefaultsForClient,
 		createAnonymousSession,
 		updateSessionRecord: async (sessionId, patch) => {
 			const entry = getSessionCatalog().get(sessionId);
@@ -222,6 +275,10 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 				await dshHost.deleteSession(entry.dshSessionId, project?.path ?? "");
 				// 记下墓碑：host 目录已移出 sessions 树，避免刷新把残留索引/回收站路径再导回侧栏。
 				await getSessionCatalog().rememberDismissedDshSession(entry.dshSessionId);
+			}
+			if (entry.backend === "acp" && entry.acpSessionId) {
+				const namespace = entry.acpOrigin?.namespace ?? acpSessionNamespaces(settingsStore.get().acpTools ?? []).get(entry.acpToolId ?? entry.agentPreset ?? "");
+				if (namespace) await getSessionCatalog().rememberDismissedAcpSession({ namespace, acpSessionId: entry.acpSessionId });
 			}
 			await getSessionCatalog().removeWithDescendants(sessionId);
 			// 删除成功后才广播：渲染层收到事件会立刻重拉列表，早发会把刚删的行再拉回来一次。

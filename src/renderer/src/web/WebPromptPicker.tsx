@@ -79,24 +79,24 @@ export function WebPromptPicker(props: { disabled?: boolean; onPick: (content: s
 			</PopoverTrigger>
 			{/* 宽度自适应视口：w-96(384px) 在 390px 手机上贴边溢出，min() 收进视口内（移动走查 #6） */}
 			<PopoverContent align="start" className="w-[min(24rem,calc(100vw-1.5rem))] p-0">
-				<div className="flex items-center gap-2 border-b border-border px-2.5 py-2">
+				<div className="flex items-center gap-2 border-b border-border px-2 py-2">
 					<Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 					<Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("web.promptSearchPlaceholder")} className="h-7 border-0 shadow-none focus-visible:ring-0" />
 				</div>
 				{categories.length > 0 ? (
-					<div className="flex gap-1 overflow-x-auto border-b border-border px-2 py-1.5">
-						<button type="button" className={cn("shrink-0 rounded-full px-2 py-0.5 text-micro transition-colors", !category ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")} onClick={() => setCategory(undefined)}>
+					<div className="flex gap-1 overflow-x-auto border-b border-border px-2 py-1">
+						<button type="button" className={cn("shrink-0 rounded-full px-2 py-1 text-micro transition-colors", !category ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")} onClick={() => setCategory(undefined)}>
 							{t("web.promptAllCategories")}
 						</button>
 						{categories.map((cat) => (
-							<button key={cat.slug} type="button" className={cn("shrink-0 rounded-full px-2 py-0.5 text-micro transition-colors", category === cat.slug ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")} onClick={() => setCategory(cat.slug)}>
+							<button key={cat.slug} type="button" className={cn("shrink-0 rounded-full px-2 py-1 text-micro transition-colors", category === cat.slug ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground hover:bg-muted/70")} onClick={() => setCategory(cat.slug)}>
 								{cat.name}
 							</button>
 						))}
 					</div>
 				) : null}
 				{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-				<div className="max-h-72 overflow-y-auto p-1.5">
+				<div className="max-h-72 overflow-y-auto p-1">
 					{loadError ? (
 						<div role="alert" className="flex flex-col items-center gap-2 px-2 py-3 text-caption text-danger">
 							<span>{t("web.promptLoadFailed")}</span>
@@ -113,9 +113,9 @@ export function WebPromptPicker(props: { disabled?: boolean; onPick: (content: s
 						<div className="px-2 py-3 text-center text-caption text-muted-foreground">{t("web.promptEmpty")}</div>
 					) : null}
 					{prompts.map((item) => (
-						<button key={`${item.category}/${item.slug}`} type="button" className="block w-full cursor-pointer rounded-md px-2 py-1.5 text-left transition-colors hover:bg-accent focus-visible:bg-accent" disabled={insertingSlug !== null} onClick={() => void insert(item)}>
+						<button key={`${item.category}/${item.slug}`} type="button" className="block w-full cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-accent focus-visible:bg-accent" disabled={insertingSlug !== null} onClick={() => void insert(item)}>
 							<div className="truncate text-control text-foreground">{item.title}</div>
-							{item.description ? <div className="mt-0.5 truncate text-micro text-muted-foreground">{item.description}</div> : null}
+							{item.description ? <div className="mt-1 truncate text-micro text-muted-foreground">{item.description}</div> : null}
 						</button>
 					))}
 				</div>

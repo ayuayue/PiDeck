@@ -1,8 +1,7 @@
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
-import { ProcessEntryReturnToStart } from "./turn/ProcessEntryReturnToStart";
-import { useProcessEntryStickyHeader } from "./turn/useProcessEntryStickyHeader";
-import { Brain, Check, ChevronDown, ChevronRight, CircleX, FileText, Folder, Globe2, Image as ImageIcon, Loader2, MessageCircle, Network, Scissors, Search, Square, SquarePen, Terminal, Wrench } from "lucide-react";
+import { usePauseProcessFollow } from "./turn/useProcessEntryStickyHeader";
+import { Brain, Check, ChevronDown, ChevronRight, CircleX, FileText, Folder, Globe2, Loader2, MessageCircle, Network, Scissors, Search, Square, SquarePen, Terminal, Wrench } from "lucide-react";
 import { countTextLines, getToolEditDiff, getToolFilePath, parseToolArgs, type ToolGroupItem } from "../app/AppUtils";
 import { t } from "../../i18n";
 import { formatAskTitle } from "../../utils/askUi";
@@ -10,13 +9,12 @@ import { Badge } from "../ui-shadcn/badge";
 import { detectSubagentFailure } from "./subagentStatus";
 import { Button } from "../ui-shadcn/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "../ui-shadcn/context-menu";
-import type { ChatMessage, ImageContent } from "../../../../shared/types";
-import { imageContentSrc } from "../../../../shared/imageContentSrc";
-import { ImageLightbox } from "./ImageLightbox";
-import { ImageActionButtons } from "./imageActions";
+import type { ChatMessage } from "../../../../shared/types";
+import { DeferredToolImages, ToolResultImages } from "./ToolResultImages";
 import { TimelineMarker } from "./TimelineMarker";
 import { RowText } from "./RowText";
 import { LiveDuration } from "./LiveDuration";
+import { SubagentProgress } from "./SubagentProgress";
 import { getToolKind, getToolKindLabel } from "./toolKind";
 import { getToolPhraseFromArgs } from "./timeline/toolPhrase";
 import { ToolResult, ToolResultOutput } from "../agents/tool-result";
@@ -180,33 +178,6 @@ export const ToolActivityCard = memo(function ToolActivityCard(props: { name: st
  */
 const TOOL_RESULT_MAX_HEIGHT_OUTSIDE_GROUP = 320;
 
-/** 工具结果里内联的图片（如生图扩展把生成图放进结果）：缩略图常驻，
- *  折叠态也可见；点开复用消息图片的全屏预览与保存/复制动作。 */
-const ToolResultImages = memo(function ToolResultImages(props: { images: ImageContent[] }) {
-	const [preview, setPreview] = useState<{ image: ImageContent; index: number } | null>(null);
-	const previewSrc = preview ? imageContentSrc(preview.image) : null;
-	return (
-		<>
-			<div className="mt-1 mb-2 ml-5 flex flex-wrap gap-2 pl-3">
-				{props.images.map((image, index) => {
-					const src = imageContentSrc(image);
-					if (!src) return null;
-					const label = t("app.imageAlt", { index: index + 1 });
-					return (
-						<button key={`${image.mimeType}:${index}`} type="button" className="group/img relative size-24 shrink-0 overflow-hidden rounded-md border border-border-subtle bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => setPreview({ image, index })} aria-label={label}>
-							<img src={src} alt={label} loading="lazy" decoding="async" className="size-full object-cover" />
-							<span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity duration-fast group-hover/img:opacity-100">
-								<ImageIcon size={18} className="text-white" aria-hidden="true" />
-							</span>
-						</button>
-					);
-				})}
-			</div>
-			{preview && previewSrc ? <ImageLightbox src={previewSrc} alt={t("app.imageAlt", { index: preview.index + 1 })} onClose={() => setPreview(null)} actions={<ImageActionButtons image={preview.image} />} /> : null}
-		</>
-	);
-});
-
 /** 单个工具调用卡片：trigger 行（图标+工具名+副标题+状态+耗时）+ 展开后详情。 */
 export const ToolCard = memo(function ToolCard(props: {
 	message: ChatMessage;
@@ -221,11 +192,11 @@ export const ToolCard = memo(function ToolCard(props: {
 	// 组内长输出随会话自然展开。
 	const insideProcessGroupBody = useInsideProcessGroupBody();
 	const [expanded, setExpanded] = useState(props.defaultOpen ?? false);
-	const sticky = useProcessEntryStickyHeader(expanded);
+	const pauseFollow = usePauseProcessFollow();
 	const toggleExpanded = useCallback(() => {
-		sticky.prepareToggle(!expanded);
+		if (!expanded) pauseFollow();
 		setExpanded((value) => !value);
-	}, [expanded, sticky.prepareToggle]);
+	}, [expanded, pauseFollow]);
 	const messageStatus = getToolStatus(props.message);
 	const status = props.stopped && messageStatus === "running" ? "stopped" : messageStatus;
 	const toolName = getToolName(props.message);
@@ -259,6 +230,7 @@ export const ToolCard = memo(function ToolCard(props: {
 	};
 	const tone = subagentFailure ? "error" : status === "stopped" ? "ok" : getToolTone(props.message);
 	const subtitle = getToolSubtitle(props.message);
+	const subagentActivity = status === "running" && toolName === "subagent" ? props.message.meta?.subagentActivity : undefined;
 	const kindLabel = getToolKindLabel(toolName);
 	// write/edit/create/patch 工具：从参数直接取 diff 目标（写整文件新内容 /
 	// 编辑的 oldText→newText 变动区），展开区优先展示 diff 而不是原始结果文本。
@@ -349,28 +321,18 @@ export const ToolCard = memo(function ToolCard(props: {
 						// 无框过程行（与 ThinkingBlock 同一语言）：边框/面板底由 timeline.css 的
 						// .tool-card 保证为 0/transparent，这里不再叠 border / bg-bg-panel。
 						className={`tool-card group/tool w-full min-w-0 tone-${tone}${isSkillRead ? " tool-card--skill" : ""}${isAskCard ? " tool-card--ask" : ""}${status === "running" ? " tool-card--running" : ""}`}
-						ref={sticky.entryRef}
 						data-status={status}
 						data-tool-kind={isSkillRead ? "skill" : getToolKind(toolName)}
 						data-message-id={props.message.id}
 					>
-						<div
-							ref={sticky.headerRef}
-							data-process-entry-header=""
-							data-process-entry-pinned={sticky.pinned}
-							className={cn(
-								"relative flex min-h-7 items-center overflow-hidden rounded-md transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)]",
-								sticky.sticky && "sticky top-0 z-10",
-								sticky.pinned && "rounded-none bg-bg-app shadow-[0_1px_0_var(--color-border-subtle)] hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,var(--color-bg-app))]",
-							)}
-						>
+						<div data-process-entry-header="" className="relative flex min-h-7 items-center overflow-hidden rounded-md transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)]">
 							{/* 工具运行中整行扫光（dsh-web command-row-sweep 同款，与思考扫光同 keyframes）。
 					    status === "running" 才挂载：stopped/error/done 立即消失（stopped 由 props.stopped 短路）；
 					    pointer-events-none 不挡 trigger 点击展开 */}
 							{status === "running" && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[300px] animate-tool-sweep motion-reduce:animate-none bg-[linear-gradient(90deg,transparent,color-mix(in_srgb,var(--color-bg-app)_55%,transparent),transparent)]" />}
 							<button
 								type="button"
-								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-0.5 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
+								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-1 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
 								onClick={toggleExpanded}
 								aria-expanded={expanded}
 								title={rowTitle}
@@ -404,6 +366,7 @@ export const ToolCard = memo(function ToolCard(props: {
 											)}
 										</span>
 									)}
+									{subagentActivity != null && <SubagentProgress activity={subagentActivity} />}
 									{expanded ? <ChevronDown size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" /> : <ChevronRight size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" />}
 									{!isSkillRead && kindLabel && <span className="tool-card-kind self-center">{kindLabel}</span>}
 									{statusBadge && <span className="inline-flex self-center">{statusBadge}</span>}
@@ -415,7 +378,7 @@ export const ToolCard = memo(function ToolCard(props: {
 										// 作用对象预览：裸等宽暗字，无底色——过程行每轮
 										// 都有命令/路径，成片的灰底 chip 会把时间线切成碎条（2026-10 去底）。
 										// 长命令/路径的完整内容在行 tooltip 里，文本只做扫读锚点。
-										<span className="min-w-0 flex-[0_1_auto] truncate font-mono text-chat-detail text-text-faint" title={phrase.object || subtitle}>
+										<span className={cn("min-w-0 flex-[0_1_auto] truncate font-mono text-chat-detail text-text-faint", subagentActivity != null && "flex-1")} title={phrase.object || subtitle}>
 											{phrase.object || subtitle}
 										</span>
 									) : null}
@@ -436,11 +399,11 @@ export const ToolCard = memo(function ToolCard(props: {
 									<FileText size={12} aria-hidden="true" />
 								</Button>
 							)}
-							{sticky.pinned && <ProcessEntryReturnToStart onClick={sticky.returnToStart} />}
 						</div>
 						{props.message.images && props.message.images.length > 0 && <ToolResultImages images={props.message.images} />}
+						{expanded && props.sessionId && typeof props.message.meta?.deferredImageCount === "number" && typeof props.message.meta.entryId === "string" && <DeferredToolImages key={props.message.meta.entryId} sessionId={props.sessionId} entryId={props.message.meta.entryId} />}
 						{expanded && (
-							<div className="relative ml-5 mt-1 mb-2 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
+							<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
 								{isAskCard && askCard ? (
 									<div className="ask-question-card-tool-inner">
 										<div className="ask-question-card-title">
@@ -468,7 +431,7 @@ export const ToolCard = memo(function ToolCard(props: {
 										{showDiff && diffTarget && (
 											// 文件工具内联 diff（issue-兼容期：edit/write 的工具卡直接看改动，
 											// 不必再点开右侧差异查看器）。折叠态渲染行；maxHeight 上限防长文件撑爆卡片。
-											<div className="mb-1.5 flex min-w-0 items-start gap-1">
+											<div className="mb-1 flex min-w-0 items-start gap-1">
 												<FileDiff className="min-w-0 flex-1" file={diffTarget.path} lines={fileChangeToDiffLines(diffTarget)} status="complete" defaultOpen={false} maxHeight={insideProcessGroupBody ? null : 200} language="diff" />
 												{props.onOpenFile && (
 													// 打开按钮与 diff 标题同行但不嵌套在 FileDiff 的折叠按钮内，

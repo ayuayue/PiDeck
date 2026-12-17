@@ -22,7 +22,7 @@ import { LINKED_NEST_MAX_DEPTH, collectActiveSessionRows, collectRecentActivityR
 import { canCollapseVisible, growVisibleCount, resolveVisibleCount } from "../../../../shared/sidebarPaging";
 import { RecentSessionsSection } from "./RecentSessionsSection";
 import { SidebarStatusDot } from "./SidebarStatusDot";
-import { SESSION_ROW_CLASS, ROW_MORE_ACTIONS_CLASS } from "./sidebarRowStyles";
+import { SESSION_ROW_CLASS, SESSION_ROW_SELECTED_CLASS, ROW_MORE_ACTIONS_CLASS } from "./sidebarRowStyles";
 import { RemovalList, RemovalRow } from "../removal/RemovalList";
 import { GtdInboxView } from "./GtdInboxView";
 import { readGtdMode, writeGtdMode } from "./gtdInboxModel";
@@ -177,7 +177,7 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 						<Inbox size={14} aria-hidden="true" />
 					</Button>
 				</div>
-				{liveRows.length === 0 ? <div className="px-2 py-1.5 text-caption text-muted-foreground">{t("app.sidebarActiveEmpty")}</div> : null}
+				{liveRows.length === 0 ? <div className="px-2 py-1 text-caption text-muted-foreground">{t("app.sidebarActiveEmpty")}</div> : null}
 				{/* 关闭/删除会话时行淡出 + 下方行滑位（与 SessionTree 同一原语）；活动行按
 				    最近活动排序，顺序随消息实时变化不是用户动作，不开顺序敏感测量——
 				    否则每次流式刷新都会让整列重新测量。remainingIds 只圈活动行：会话关闭
@@ -199,7 +199,7 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 							<RemovalRow
 								key={agent.id}
 								itemId={agent.id}
-								className={cn("group/row relative mt-0.5 flex min-h-8 items-center", linkedChild && "linked-session-sidebar-row")}
+								className={cn("group/row relative mt-1 flex min-h-8 items-center", linkedChild && "linked-session-sidebar-row")}
 								style={depth > 0 ? { marginLeft: `${Math.min(depth, LINKED_NEST_MAX_DEPTH) * 0.75}rem` } : undefined}
 								data-linked-depth={linkedChild ? depth : undefined}
 								onContextMenu={(event) => {
@@ -210,7 +210,7 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 								<SessionHoverCard session={record ?? summary} title={displayTitle} projectName={project?.name} status={agent.status} disabled={Boolean(controller.menu)}>
 									<button
 										type="button"
-										className={cn(activeRowClass, selected && "bg-bg-active text-foreground")}
+										className={cn(activeRowClass, selected && SESSION_ROW_SELECTED_CLASS)}
 										onClick={() => openSession()}
 										onDoubleClick={props.actions.sessions.simpleNavigation ? undefined : () => openSession("permanent")}
 										draggable={Boolean(sessionId)}
@@ -227,7 +227,7 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 										{/* 终态（closed/detached/未知）不留空色点占位，见 SidebarStatusDot。 */}
 										<SidebarStatusDot status={agent.status} />
 										<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-											<div className="conversation-title flex min-w-0 items-center gap-1.5">
+											<div className="conversation-title flex min-w-0 items-center gap-1">
 												{/* 后端身份标放标题左侧（与顶部 Tab 一致，用户反馈原先在标题右侧）。 */}
 												{agent.backend === "acp" ? <AcpBackendMark acpToolId={record?.acpToolId} /> : <SessionBackendMark backend={agent.backend} />}
 												{/* 选中背景仍保留，聚焦行也允许 hover 查看完整标题 */}

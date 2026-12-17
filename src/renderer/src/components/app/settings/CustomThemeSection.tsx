@@ -27,7 +27,7 @@ type CustomThemeSectionProps = {
 /** 单个色板小样：底色块 + 主色条 + 文字点，token 缺席时回落当前主题变量（视觉不空洞） */
 function SchemeSwatch({ tokens, dark }: { tokens: Record<string, string>; dark: boolean }) {
 	return (
-		<div className="flex h-8 w-[76px] shrink-0 items-center gap-1 rounded-sm border border-border px-1.5" style={{ background: tokens["bg-app"] ?? (dark ? "#16181a" : "#f5f5f4") }} aria-hidden="true" title={dark ? t("settings.themeDark") : t("settings.themeLight")}>
+		<div className="flex h-8 w-[76px] shrink-0 items-center gap-1 rounded-sm border border-border px-1" style={{ background: tokens["bg-app"] ?? (dark ? "#16181a" : "#f5f5f4") }} aria-hidden="true" title={dark ? t("settings.themeDark") : t("settings.themeLight")}>
 			<span className="h-4 w-4 rounded-[2px] border border-black/10" style={{ background: tokens["bg-panel"] ?? (dark ? "#1e2124" : "#ffffff") }} />
 			<span className="h-2 w-2 rounded-full" style={{ background: tokens["accent"] ?? "var(--color-accent)" }} />
 			<span className="h-1.5 w-5 rounded-full" style={{ background: tokens["text-primary"] ?? (dark ? "#ececec" : "#2b2b2b") }} />
@@ -201,7 +201,7 @@ export function CustomThemeSection({ draft, updateDraft }: CustomThemeSectionPro
 	return (
 		<div className="flex flex-col gap-2">
 			{/* 工具栏：新建 / 复制示例 / AI 指南 / 复制目录（目录路径即「丢给 AI」的关键信息） */}
-			<div className="flex flex-wrap items-center gap-1.5">
+			<div className="flex flex-wrap items-center gap-1">
 				<Button variant="outline" size="sm" onClick={handleNew}>
 					<Plus className="size-3.5" />
 					{t("settings.customThemesNew")}
@@ -221,17 +221,17 @@ export function CustomThemeSection({ draft, updateDraft }: CustomThemeSectionPro
 			{dir ? <div className="font-mono text-micro leading-relaxed text-text-tertiary break-all">{dir}</div> : null}
 
 			{/* 主题卡片列表：与配色/样式卡片同一套自适应列宽（窄窗自动减列）；行内有双色样 + 多个按钮，最小列宽取 460px */}
-			<div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-1.5">
+			<div className="grid grid-cols-[repeat(auto-fill,minmax(460px,1fr))] gap-1">
 				{themes.length === 0 ? <div className="rounded-md border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">{t("settings.customThemesEmpty")}</div> : null}
 				{themes.map((item) => {
 					const rowKey = themeRowKey(item);
 					const applied = appliedId === item.id && !item.parseError;
 					return (
-						<div key={`${item.source}:${rowKey}`} className={cn("flex items-center gap-2 rounded-md border px-2.5 py-2", applied ? "border-[var(--color-accent)]" : "border-border", item.parseError ? "border-[var(--color-danger)]/60" : "")}>
+						<div key={`${item.source}:${rowKey}`} className={cn("flex items-center gap-2 rounded-md border px-2 py-2", applied ? "border-[var(--color-accent)]" : "border-border", item.parseError ? "border-[var(--color-danger)]/60" : "")}>
 							{item.parseError ? (
 								// 解析失败条目：展示首个错误 + 文件名，供定位坏文件
 								<div className="flex min-w-0 flex-1 items-start gap-2">
-									<AlertTriangle className="mt-0.5 size-4 shrink-0 text-[var(--color-danger)]" />
+									<AlertTriangle className="mt-1 size-4 shrink-0 text-[var(--color-danger)]" />
 									<div className="min-w-0">
 										<div className="truncate font-mono text-xs">{item.id}.json</div>
 										<div className="truncate text-micro text-text-tertiary">{item.parseError[0]}</div>
@@ -242,7 +242,7 @@ export function CustomThemeSection({ draft, updateDraft }: CustomThemeSectionPro
 									<SchemeSwatch tokens={item.tokens.light} dark={false} />
 									<SchemeSwatch tokens={item.tokens.dark} dark />
 									<div className="min-w-0 flex-1">
-										<div className="flex flex-wrap items-center gap-1.5">
+										<div className="flex flex-wrap items-center gap-1">
 											<span className="truncate text-sm">{item.name}</span>
 											<Badge variant="secondary" className="shrink-0">
 												{item.source === "builtin" ? t("settings.customThemesBuiltin") : t("settings.customThemesUser")}

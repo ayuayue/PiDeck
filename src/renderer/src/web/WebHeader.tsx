@@ -6,7 +6,7 @@
  * 运行态来自 useChat status（submitted/streaming）与轮询的 runtime.status 兜底。
  */
 import { useState } from "react";
-import { AlertCircle, Bot, Check, ClipboardCopy, Clock, Copy, Download, EllipsisVertical, FileDown, FoldVertical, GitFork, Menu, Monitor, Moon, PanelRight, Pencil, Puzzle, RefreshCw, RotateCw, Search, Sun, Target, Trash2 } from "lucide-react";
+import { AlertCircle, Archive, Bot, Check, ClipboardCopy, Clock, Copy, Download, EllipsisVertical, FileDown, FoldVertical, GitFork, LogOut, Menu, Monitor, Moon, PanelRight, Pencil, Puzzle, RefreshCw, RotateCw, Search, Sun, Target, Trash2 } from "lucide-react";
 import type { AgentBackend, WebSecurityState } from "../../../shared/types";
 import type { UsageProbeBackend } from "../../../shared/types/providerUsage";
 import { Button } from "@/components/ui-shadcn/button";
@@ -95,6 +95,9 @@ export function WebHeader(props: {
 	onOpenAssets?: () => void;
 	/** 打开「智能体」面板（与桌面智能体页同一份目录；Web 端只读 + 使用）。 */
 	onOpenAgents?: () => void;
+	onOpenArchives?: () => void;
+	onChangeDesktop?: () => void;
+	revoking?: boolean;
 	headerHidden?: boolean;
 }) {
 	const { title, status, onOpenSidebar, backend, acpToolId, acpTools, contextUsage, usageProvider, usageBackend, permissionPreset, actions, onOpenDshTools, onOpenSearch, themePreference, onCycleTheme, canInstall, onInstall, onOpenAssets, onOpenAgents } = props;
@@ -110,7 +113,7 @@ export function WebHeader(props: {
 	// 2026-10 评审：会话动作与全局入口原是两个相邻溢出菜单（横…/竖⋮），触屏没有 tooltip，
 	// 「重命名在哪个菜单里」全靠背。合并为一个 ⋮ 菜单，内部用标签分「会话/应用」两组。
 	const hasSessionMenuActions = Boolean(actions && (actions.onRename || actions.onRestart || actions.onCompact || actions.onClone || actions.onCopyMarkdown || actions.onExportHtml || actions.onDuplicate || actions.onDelete || actions.onRefreshMessages || actions.onOpenWorkspace));
-	const hasGlobalMenuEntries = Boolean(onOpenSearch || onCycleTheme || (canInstall && onInstall) || onOpenAssets || onOpenAgents);
+	const hasGlobalMenuEntries = Boolean(onOpenSearch || onCycleTheme || (canInstall && onInstall) || onOpenAssets || onOpenAgents || props.onChangeDesktop);
 	// 手机标题与状态同排；较宽屏幕恢复上下两行。低频动作在窄屏收进溢出菜单。
 	return (
 		<>
@@ -120,9 +123,9 @@ export function WebHeader(props: {
 						<Button type="button" variant="ghost" size="icon" className="mobile-sidebar-toggle size-8 shrink-0 pointer-coarse:size-9" onClick={onOpenSidebar} aria-label={t("web.openProjects")} title={t("web.openProjects")}>
 							<Menu className="size-4" aria-hidden="true" />
 						</Button>
-						<div className="web-title-block flex min-w-0 flex-1 flex-row items-center gap-2 sm:flex-col sm:items-start sm:gap-0.5">
+						<div className="web-title-block flex min-w-0 flex-1 flex-row items-center gap-2 sm:flex-col sm:items-start sm:gap-1">
 							{/* 语义标题：整页唯一的 h1（会话名/空态文案），屏幕阅读器靠它定位主区 */}
-							<h1 className="flex min-w-0 flex-1 items-center gap-1.5 truncate text-sm font-semibold tracking-tight text-foreground sm:flex-none sm:self-stretch" title={title}>
+							<h1 className="flex min-w-0 flex-1 items-center gap-1 truncate text-sm font-semibold tracking-tight text-foreground sm:flex-none sm:self-stretch" title={title}>
 								{/* 后端标记（WebBackendMark）：dsh 鲸鱼 / acp 品牌图标 / imagegen 图标，pi 不署名 */}
 								{backend && <WebBackendMark backend={backend} acpToolId={acpToolId} acpTools={acpTools} className="size-4 shrink-0" />}
 								<span className="min-w-0 truncate">{title}</span>
@@ -138,7 +141,7 @@ export function WebHeader(props: {
 								{t(statusLabelKey(status))}
 							</span>
 						</div>
-						<div className="web-header-actions flex min-w-0 items-center justify-end gap-1.5">
+						<div className="web-header-actions flex min-w-0 items-center justify-end gap-1">
 							{/* P2：上下文用量环（无窗口数据时隐藏；超限变红；点击开详情弹层） */}
 							{contextUsage && (contextUsage.contextWindow ?? 0) > 0 ? <ContextRing usage={contextUsage} onClick={() => setContextSheetOpen(true)} /> : null}
 							{/* Pi 会话安全等级：与桌面 SecurityLevelMenu 同源（SecurityStore 全局默认 + 会话覆盖）。
@@ -300,12 +303,24 @@ export function WebHeader(props: {
 														{t("agentMarket.title")}
 													</DropdownMenuItem>
 												) : null}
+												{props.onOpenArchives && (
+													<DropdownMenuItem onClick={props.onOpenArchives}>
+														<Archive className="size-4" aria-hidden="true" />
+														{t("web.mobileArchives")}
+													</DropdownMenuItem>
+												)}
 												{onOpenAssets ? (
 													<DropdownMenuItem onClick={onOpenAssets}>
 														<Puzzle className="size-4" aria-hidden="true" />
 														{t("web.assetsTitle")}
 													</DropdownMenuItem>
 												) : null}
+												{props.onChangeDesktop && (
+													<DropdownMenuItem disabled={props.revoking} onClick={props.onChangeDesktop}>
+														<LogOut className="size-4" aria-hidden="true" />
+														{t("web.mobileChangeDesktop")}
+													</DropdownMenuItem>
+												)}
 											</>
 										) : null}
 									</DropdownMenuContent>
@@ -378,11 +393,11 @@ function ContextUsageSheetBody(props: { usage: WebContextUsage; provider?: strin
 			<div className="flex items-center gap-3">
 				<ContextRing usage={usage} />
 				<span className={cn("text-2xl font-semibold leading-none", overflow ? "text-danger" : "text-foreground")}>{formatPercent(percent)}%</span>
-				{overflow ? <span className="rounded-full bg-danger/10 px-2 py-0.5 text-micro text-danger">{t("web.contextOverflow")}</span> : null}
+				{overflow ? <span className="rounded-full bg-danger/10 px-2 py-1 text-micro text-danger">{t("web.contextOverflow")}</span> : null}
 			</div>
-			<ul className="flex flex-col gap-1.5">
+			<ul className="flex flex-col gap-1">
 				{rows.map((row) => (
-					<li key={row.key} className="flex items-baseline justify-between gap-4 rounded-md bg-muted/50 px-2.5 py-2">
+					<li key={row.key} className="flex items-baseline justify-between gap-4 rounded-md bg-muted/50 px-2 py-2">
 						<span className="text-caption text-muted-foreground">{row.label}</span>
 						<span className="text-control text-foreground">{row.value}</span>
 					</li>
@@ -424,8 +439,8 @@ function ProviderUsageBlock(props: { provider?: string; backend?: UsageProbeBack
 	const windows = result.kind === "credits" && result.credits?.windows ? result.credits.windows : [];
 	const booster = result.booster;
 	return (
-		<div className="flex flex-col gap-1.5 border-t border-border pt-2" data-testid="web-provider-usage" data-provider={props.provider}>
-			<div className="flex items-center gap-1.5">
+		<div className="flex flex-col gap-1 border-t border-border pt-2" data-testid="web-provider-usage" data-provider={props.provider}>
+			<div className="flex items-center gap-1">
 				<span className="text-micro font-semibold uppercase tracking-wide text-muted-foreground">{t("sessionContext.usageHeader")}</span>
 				<span className="min-w-0 truncate text-micro text-muted-foreground">{props.provider}</span>
 				{time ? <Clock size={10} aria-hidden="true" className="shrink-0 text-muted-foreground" /> : null}
@@ -451,21 +466,21 @@ function ProviderUsageBlock(props: { provider?: string; backend?: UsageProbeBack
 				: null}
 			{/* 余额 / 点数：label + 右对齐彩色数值（无百分比语义的档位由 usageTone 判定） */}
 			{result.kind === "balance" && result.balance ? (
-				<div className="flex items-center justify-between gap-4 rounded-md bg-muted/50 px-2.5 py-2">
+				<div className="flex items-center justify-between gap-4 rounded-md bg-muted/50 px-2 py-2">
 					<span className="text-caption text-muted-foreground">{t("sessionContext.usageBalance")}</span>
 					<span className={cn("text-control tabular-nums", result.balance.value <= 0 ? USAGE_TONE_TEXT_CLASS.empty : USAGE_TONE_TEXT_CLASS.ok)}>{formatBalance(result.balance)}</span>
 				</div>
 			) : null}
 			{result.kind === "credits" && result.credits ? (
-				<div className="flex flex-col gap-1.5">
+				<div className="flex flex-col gap-1">
 					{result.credits.remaining != null ? (
-						<div className="flex items-center justify-between gap-4 rounded-md bg-muted/50 px-2.5 py-2">
+						<div className="flex items-center justify-between gap-4 rounded-md bg-muted/50 px-2 py-2">
 							<span className="text-caption text-muted-foreground">{t("sessionContext.usageCreditsRemaining")}</span>
 							<span className={cn("text-control tabular-nums", result.credits.remaining <= 0 ? USAGE_TONE_TEXT_CLASS.empty : USAGE_TONE_TEXT_CLASS.ok)}>{formatAmount(result.credits.remaining)}</span>
 						</div>
 					) : null}
 					{result.credits.used != null ? (
-						<div className="flex items-center justify-between gap-4 rounded-md bg-muted/50 px-2.5 py-2">
+						<div className="flex items-center justify-between gap-4 rounded-md bg-muted/50 px-2 py-2">
 							<span className="text-caption text-muted-foreground">{t("sessionContext.usageCreditsUsed")}</span>
 							<span className="text-control tabular-nums text-muted-foreground">{formatAmount(result.credits.used)}</span>
 						</div>
@@ -473,14 +488,14 @@ function ProviderUsageBlock(props: { provider?: string; backend?: UsageProbeBack
 				</div>
 			) : null}
 			{booster ? (
-				<div className="flex items-center justify-between gap-4 px-2.5">
+				<div className="flex items-center justify-between gap-4 px-2">
 					<span className="text-caption text-muted-foreground">{t("sessionContext.usageBoosterBalance")}</span>
 					<span className="text-control tabular-nums text-foreground">{formatBalance({ value: booster.balance, currency: booster.currency })}</span>
 				</div>
 			) : null}
 			{/* 面板 JWT 余额段被丢弃时显式说明原因，避免「余额行突然消失」的困惑 */}
 			{result.panelBalanceError ? (
-				<div className="flex items-center gap-1.5 px-2.5 text-caption text-warning">
+				<div className="flex items-center gap-1 px-2 text-caption text-warning">
 					<AlertCircle size={12} aria-hidden="true" />
 					<span>{result.panelBalanceError === "unauthorized" ? t("config.usageProbe.sub2apiPanelJwtExpired") : t("config.usageProbe.sub2apiPanelJwtFailed")}</span>
 				</div>
@@ -494,7 +509,7 @@ function WebUsageBarRow(props: { label: string; percent: number | null; trailing
 	const tone: UsageTone = usageToneForPercent(props.percent);
 	const pct = props.percent == null ? null : Math.min(100, Math.max(0, Math.round(props.percent)));
 	return (
-		<div className="flex items-center gap-2.5" data-testid="web-usage-bar-row">
+		<div className="flex items-center gap-2" data-testid="web-usage-bar-row">
 			<span className="w-14 flex-none truncate text-caption leading-5 text-muted-foreground" title={props.label}>
 				{props.label}
 			</span>

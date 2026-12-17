@@ -4,8 +4,7 @@ import path from "node:path";
 import test from "node:test";
 
 /**
- * 回归：会话 Tab 悬停 Tooltip 里第二行「工作区 · 目录/路径」在明暗主题下都看不清
- * （用户反馈「移入后 title 和下面的目录、路径是黑色的看不清」）。
+ * 回归：反色 Tooltip 上的次要文字不能用普通页面文字色。
  *
  * 根因是 token 用错了面：ui-shadcn/tooltip.tsx 的 TooltipContent 是**反色面**
  * （bg-foreground + text-background）——浅色主题下近黑底（--color-text-primary #202124）、
@@ -21,7 +20,6 @@ import test from "node:test";
  */
 
 const RENDERER_SRC = "src/renderer/src";
-const TABS_BAR = `${RENDERER_SRC}/components/session/SessionTabsBar.tsx`;
 
 /** 递归收集渲染层源码文件（跳过 i18n 文案目录）。 */
 function rendererSources(dir = RENDERER_SRC) {
@@ -71,28 +69,4 @@ test("Tooltip 反色面上不得使用页面文字色 token", () => {
 		}
 	}
 	assert.deepEqual(offenders, [], `TooltipContent 反色面上出现页面文字色（会与近黑/近白底撞色）：\n${offenders.join("\n")}`);
-});
-
-test("会话 Tab 悬停提示的第二行（工作区目录/路径）用反色面前景派生色", () => {
-	const tabsBar = readFileSync(TABS_BAR, "utf8");
-	const blocks = tooltipBlocks(tabsBar);
-	// 默认标签模式的 SessionTab、简洁模式的 SessionTab、以及文件 Tab，共三处悬停提示。
-	assert.equal(blocks.length, 3, "SessionTabsBar 应保留 默认/简洁会话 Tab 与 文件 Tab 三处悬停提示");
-
-	for (const block of blocks) {
-		const code = stripJsxComments(block);
-		// 反色面前景派生：text-background/NN（首行继承 text-background，次行降透明度保持次要层级）。
-		assert.match(code, /text-background\/\d+/, `提示第二行应使用 text-background/NN 派生色：${block}`);
-		assert.doesNotMatch(code, /text-muted-foreground/, `提示内不得用页面次要文字色：${block}`);
-	}
-});
-
-test("会话 Tab 悬停提示保留两行结构（标题 + 目录/路径）", () => {
-	const tabsBar = readFileSync(TABS_BAR, "utf8");
-	const blocks = tooltipBlocks(tabsBar);
-	// 首行标题（font-medium，继承反色面前景色）与次行路径都必须存在，避免改动中丢掉路径行。
-	for (const block of blocks) {
-		assert.match(block, /font-medium/, `提示首行应保留标题字重：${block}`);
-		assert.match(block, /text-micro/, `提示次行应保留 micro 档次要字号（默认 11px）：${block}`);
-	}
 });

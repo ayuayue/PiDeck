@@ -43,7 +43,7 @@ export function DefaultToolsInput(props: {
 			}}
 		>
 			<PopoverTrigger asChild>
-				<div className="flex min-h-[38px] w-full min-w-0 cursor-pointer flex-wrap items-center gap-1.5 rounded-sm border border-border-subtle bg-popover px-2.5 py-1.5 transition-colors duration-fast hover:border-border-strong">
+				<div className="flex min-h-[38px] w-full min-w-0 cursor-pointer flex-wrap items-center gap-1 rounded-sm border border-border-subtle bg-popover px-2 py-1 transition-colors duration-fast hover:border-border-strong">
 					{effective.length === 0 ? (
 						<span className="text-xs leading-[18px] text-danger">{t("config.tools.allDisabled")}</span>
 					) : (
@@ -52,7 +52,7 @@ export function DefaultToolsInput(props: {
 							return (
 								<span
 									key={name}
-									className={`inline-flex h-6 items-center rounded-full border pl-2.5 pr-1.5 font-mono text-xs leading-[18px] whitespace-nowrap text-text-primary ${incremental ? "border-[color-mix(in_srgb,var(--color-accent)_40%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_10%,var(--color-bg-panel))]" : "border-border-subtle bg-bg-hover"}`}
+									className={`inline-flex h-6 items-center rounded-full border pl-2 pr-1 font-mono text-xs leading-[18px] whitespace-nowrap text-text-primary ${incremental ? "border-[color-mix(in_srgb,var(--color-accent)_40%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_10%,var(--color-bg-panel))]" : "border-border-subtle bg-bg-hover"}`}
 								>
 									<span>{name}</span>
 									{isCustom ? (
@@ -79,7 +79,7 @@ export function DefaultToolsInput(props: {
 			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(520px,calc(100vw-48px))] p-0">
 				<Command shouldFilter={false}>
 					<CommandList className="max-h-[min(360px,50vh)]">
-						<div className="flex items-center gap-1.5 border-b border-border-subtle px-2 py-1.5">
+						<div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1">
 							<Button variant="outline" size="xs" onClick={() => props.onChange(undefined)} title={t("config.tools.resetHint")}>
 								{t("config.tools.reset")}
 							</Button>

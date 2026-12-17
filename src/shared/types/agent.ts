@@ -162,7 +162,17 @@ export type AgentTab = {
 	compactionCount?: number;
 };
 
+/** 当前 Codex 尝试的一次等待提醒；绝对时间供可见会话在本地倒计时。 */
+export type CodexWaitNotice = {
+	requestId: string;
+	phase: "ack" | "model" | "tool" | "subagent";
+	lastProgressAt: number;
+	deadline: number;
+	actionable: boolean;
+};
+
 export type AgentRuntimeState = {
+	codexWait?: CodexWaitNotice | null;
 	modelName?: string;
 	provider?: string;
 	modelId?: string;

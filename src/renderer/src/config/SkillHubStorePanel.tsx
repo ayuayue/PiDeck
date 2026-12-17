@@ -302,7 +302,7 @@ export function SkillHubStorePanel(props: { projectId?: string }) {
 				}}
 			/>
 
-			{error && <div className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
+			{error && <div className="mb-3 rounded-sm border border-danger/20 bg-danger-soft px-3 py-2 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
 			{searching && <div className="py-12 text-center text-control text-text-tertiary">{t("common.searching")}…</div>}
 
 			{result && !searching && result.total === 0 && <div className="py-12 text-center text-control text-text-tertiary">{t("config.noSearchResults")}</div>}
@@ -332,7 +332,7 @@ export function SkillHubStorePanel(props: { projectId?: string }) {
 									)}
 								</strong>
 								{installingSlugs.has(item.slug) && (
-									<span className="mt-0.5 block text-caption leading-snug text-text-tertiary" title={installProgress[item.slug]?.detail || undefined}>
+									<span className="mt-1 block text-caption leading-snug text-text-tertiary" title={installProgress[item.slug]?.detail || undefined}>
 										{installProgressText(installProgress[item.slug])}
 									</span>
 								)}

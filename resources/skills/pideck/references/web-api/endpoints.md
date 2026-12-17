@@ -1,10 +1,10 @@
-# endpoints · 其余端点（类型版）
+# endpoints · 其余端点
 
 > 索引：§0–§2 `connect.md` · §3–§4 `read.md` · §5 `message.md` · §5.6 `collaboration.md` · §6 `restart.md` · §7 `actions.md` · §9–§10 `boundaries.md` · §11 `maintenance.md` · 本文件
 
-## 0 类型
+## 0 如何判断调用结果
 
-`Γ ⊢ 调用成功 : 200 × 对象`。失败形状是 `{"code":"webError.xxx"}`。
+先看 HTTP 和响应体，再核对目标状态。常见错误形状是 `{"code":"webError.xxx"}`。
 **「不可用」常被设计成 200 加空值而不是 5xx**，因为前端据此降级而不是弹错——**看到空数组不等于端点坏了**。
 
 源码：会话在 `WebApiReadRoutes.ts`；插件写操作、`ui-response`、EasyTier 在 `WebApiSessionRoutes.ts`；文件与 git 在 `WebWorkspaceRoutes.ts`；提示词模板在 `WebPromptTemplateRoutes.ts`。最后两份挂在 `startup/webService.ts`，**不以 `WebApi` 开头**，按前缀扫源码会长期漏掉它们。
@@ -24,6 +24,9 @@
 | --- | --- | --- | --- | --- |
 | `/api/agents` | GET | — | `{agents}` | 目录未装配 → 503 `agentsUnavailable` |
 | `/api/agents/<id>/use` | POST | `{projectId}` | `{session, agent}` | 绑定失败 → 草稿已删 + 400 `agentBindFailed` |
+| `/api/launch-defaults` | GET | 可选 `backend` | `{defaults}` | 未装配时返回空对象 |
+| `/api/sessions/<id>/acp-config` | GET | — | `{options}` | 配置能力不可用时返回 503 |
+| `/api/sessions/<id>/acp-config` | POST | `optionId` 和 `value` | `{options}` | 选项标识去空白后须非空，值须为非空字符串或布尔值，允许 `false` |
 | `/api/models` | GET | `?force=1` 绕过缓存 | `{models}` | 高频调用——每次 fork 一次 `pi --list-models` |
 | `/api/usage/<provider>` | GET | `?backend=dsh` | `{result}` | 探针没开时 `{success:false, disabled:true}` 是正常态，不是故障 |
 
@@ -56,6 +59,17 @@
 | `/api/health` | GET | — | 200 | 唯一不需要令牌的探活 |
 | `/api/ui-response` | POST | `{sessionId, requestId, agentId, runtimeGeneration, response}` | `{ok:true}` | 缺字段 → 400 `requestIdRequired`；绑定过期 → 409 `runtimeTargetRequired` |
 | `/api/easytier/config.toml` | GET | — | TOML | 含网络密钥，留在鉴权链内；未生成 → 404 `easytier-config-missing` |
+
+### 移动端配对与消息状态
+
+移动端服务启用后，配对需要有效邀请码和桌面端确认。其余三项需要已配对设备的身份。
+
+| 端点 | 方法 | 请求体 | 返回 |
+| --- | --- | --- | --- |
+| `/api/pair/exchange` | POST | `{code, deviceName}` | `{deviceId, token, hostName}`，可能附带 `transport`，请勿记录令牌 |
+| `/api/mobile/poll` | POST | `{stream}` | `{wire, done}`，流标识可从 `GET /api/events?transport=poll` 获取 |
+| `/api/chat/status` | POST | `{id, messageId}` | `{status}`，仅查询时省略 `cancel`，传入 `true` 会请求取消 |
+| `/api/pair/revoke` | POST | — | `{ok: true}`，撤销当前设备的配对 |
 
 ## 6 工作区：文件与 git
 
@@ -101,7 +115,7 @@
 
 服务未装配时统一 503，码各不相同：`filesUnavailable`、`gitUnavailable`、`promptsUnavailable`、`promptTemplatesUnavailable`、`skillsUnavailable`、`extensionsUnavailable`。
 
-## 8 错误码（穷举 47 个）
+## 8 错误码
 
 从 `src/main/web/*.ts` 的 `sendError` 逐条抄出。**判据要求全部覆盖，新增码不写会红**——这张表是穷举的，不是节选。
 
@@ -134,6 +148,8 @@
 | 400 | `webError.securityLevelUnknown` | 等级名认不出 |
 | 400 | `webError.securityUnsupportedBackend` | 该后端不支持安全等级 |
 | 400 | `webError.securityUpdateFailed` | 写入失败（**400 不是 500**） |
+| 409 | `webError.acpConfigInvalid` | ACP 会话拒绝配置更新 |
+| 503 | `webError.acpConfigUnavailable` | ACP 会话配置读取或写入能力未装配 |
 | 409 | `webError.runtimeTargetRequired` | target 绑定过期或不匹配 |
 | 413 | `webError.bodyTooLarge` | 请求体超 64KB |
 | 413 | `webError.fileTooLarge` | 文件或模板超读取上限 |
@@ -173,12 +189,12 @@
 
 - 这份表是**端点清单**，不是行为手册：每条只写形状 + 一个最容易读错的地方。
 - `check-paths.mjs` 验 `/api` 路径在源码里存在；`check-fields.mjs` 验反引号标识符在源码里出现。**两条只判「存在」，不判「用法对」。**
-- 60 条路由台账在 `scripts/skills/pideck/check-doc-routes.json`，生成物，不手改。
+- 路由台账在 `scripts/skills/pideck/check-doc-routes.json`，生成物，不手改。
 
-## 规则（依赖类型理论：四件缺一不算规则）
+## 容易误判的地方
 
-| # | 命题 | 引入（命令 → 期望） | 消去（第二入口） | 反例 |
+| 编号 | 判断 | 观察 | 复核 | 易错点 |
 | --- | --- | --- | --- | --- |
 | E1 | 失败形状是 body 里的 code 字段，不是只看状态码 | 请求一个不存在的 id → body 里有 code | 同码在 `WebI18n.ts` 里能查到 | 只看 HTTP 状态码，不读 body |
 | E2 | 「不可用」常被设计成 200 加空值 | 请求未装配的服务 → 200 + 空数组 | 日志里对应一条 warn | 看到空数组就报端点坏了 |
-| E3 | 路由文件按后缀 `*Routes.ts` 扫，不按前缀 `WebApi*` | `ls src/main/web/*Routes.ts` → 含非 WebApi 开头那两份 | 台账条数与源码条数相等 → 75 = 75 | 按 `WebApi` 前缀扫，长期漏两份 |
+| E3 | 路由文件按后缀 `*Routes.ts` 扫，不按前缀 `WebApi*` | `ls src/main/web/*Routes.ts` → 含非 WebApi 开头那两份 | 逐项比对路由和方法，不能只比总数 | 按 `WebApi` 前缀扫，长期漏两份 |

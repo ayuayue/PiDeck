@@ -58,7 +58,7 @@ export const DiagnosticMessageCard = memo(function DiagnosticMessageCard(props: 
 			hideRail
 		>
 			<article className={`diagnostic-card mb-4 w-full min-w-0 overflow-hidden rounded-md border border-border-subtle bg-[var(--color-chat-muted-bg)] tone-${tone}`} data-message-id={props.message.id} data-role={props.message.role}>
-				<div className="flex items-center gap-2 px-2 py-1.5 text-caption text-text-secondary">
+				<div className="flex items-center gap-2 px-2 py-1 text-caption text-text-secondary">
 					<Icon size={14} aria-hidden="true" className={retryRunning ? "animate-pideck-spin" : undefined} />
 					<span className="font-semibold">{title}</span>
 					<time className="ml-auto text-micro tabular-nums text-text-tertiary">{formatTime(props.message.timestamp)}</time>
@@ -168,15 +168,15 @@ export const ThinkingBlock = memo(
 						{sticky.pinned && <ProcessEntryReturnToStart onClick={sticky.returnToStart} />}
 					</div>
 					{expanded && (
-						<div className="relative ml-5 mt-1 mb-2 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
+						<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
 							<div className="markdown-body px-0 pt-1 pb-1 text-text-tertiary">
 								<MarkdownStream text={props.text} isStreaming={props.isStreaming} paused={props.paused} background={props.background} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 							</div>
 							{/* 收起入口：长思考展开后滚到底即可收起（不用滚回顶部思考栏）。 */}
-							<div className="flex pb-1.5">
+							<div className="flex pb-1">
 								<button
 									type="button"
-									className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-chat-detail text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+									className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-chat-detail text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 									onClick={collapse}
 								>
 									<ChevronUp size={12} aria-hidden="true" />
@@ -427,6 +427,8 @@ export function RespondingIndicator(props: {
 				variant="swap"
 				interval={1800}
 				indicator={<Loader variant="dot-matrix" size={18} speed={1.1} label={t("agent.loading.aria")} />}
+				// 窄列收缩但最后让位（优先级见 timeline.css .responding-status）
+				className="responding-status"
 				// 字号用官方默认（text-sm）：实测语义 token 缩放的观感不如官方字阶，保持官方原样
 			/>
 			<StatusSuffix activity={props.activity} retry={retry} contextPercent={props.contextPercent} runStartedAt={props.runStartedAt} runFrozenAt={props.runFrozenAt} />

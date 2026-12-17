@@ -226,6 +226,63 @@ test("header parentSession + user-chosen name is detected as a fork", async () =
 	}
 });
 
+test("#688 explicit subagent names with a valid parentSession resolve as children, not forks", async (t) => {
+	const home = mkdtempSync(join(tmpdir(), "pideck-scanner-flat-"));
+	t.after(() => rmSync(home, { recursive: true, force: true }));
+	const dir = join(home, ".pi", "agent", "sessions", "--C--project--");
+	const parent = join(dir, "parent.jsonl");
+	writeSession(parent, [{ type: "session", id: "parent" }]);
+	const { SessionScanner } = loadSessionScanner(home);
+	const scanner = new SessionScanner();
+	for (const [index, name] of ["subagent: probe-a", "subagent-worker", "subagent reviewer"].entries()) {
+		const child = join(dir, `child-${index}.jsonl`);
+		writeSession(child, forkFile(name, parent));
+		const probe = await scanner.inferSessionNameAndValidity(child);
+		assert.equal(probe.parentSessionPath, parent, name);
+		assert.equal(probe.forked, undefined);
+		assert.equal(probe.name, name);
+		assert.equal((await scanner.inferSessionNameAndValidity(child, { includeTitle: false })).parentSessionPath, parent);
+		assert.equal((await scanner.readSummary(child))?.parentSessionPath, parent);
+	}
+});
+
+test("#688 valid parentSession alone, copied names and explicit forks stay top-level", async (t) => {
+	const home = mkdtempSync(join(tmpdir(), "pideck-scanner-ordinary-fork-"));
+	t.after(() => rmSync(home, { recursive: true, force: true }));
+	const dir = join(home, ".pi", "agent", "sessions", "--C--project--");
+	const parent = join(dir, "parent.jsonl");
+	writeSession(parent, [{ type: "session", id: "parent" }]);
+	const { SessionScanner } = loadSessionScanner(home);
+	const scanner = new SessionScanner();
+	const copied = forkFile("subagent: copied", parent);
+	copied[0].timestamp = "2026-12-03T13:56:48Z";
+	copied[1].timestamp = "2026-12-03T13:55:48Z";
+	for (const [index, entries] of [forkFile("Ordinary branch", parent), forkFile("subagents", parent), forkFile("subagent: probe-a (fork)", parent), copied].entries()) {
+		const file = join(dir, `fork-${index}.jsonl`);
+		writeSession(file, entries);
+		const probe = await scanner.inferSessionNameAndValidity(file);
+		assert.equal(probe.parentSessionPath, undefined);
+		assert.equal(probe.forked, true);
+		assert.equal((await scanner.readSummary(file))?.parentSessionPath, undefined);
+	}
+});
+
+test("#688 explicit subagent names cannot link to missing or out-of-root parents", async (t) => {
+	const home = mkdtempSync(join(tmpdir(), "pideck-scanner-invalid-parent-"));
+	t.after(() => rmSync(home, { recursive: true, force: true }));
+	const dir = join(home, ".pi", "agent", "sessions", "--C--project--");
+	const outside = join(home, ".pi", "agent", "outside.jsonl");
+	writeSession(outside, [{ type: "session", id: "outside" }]);
+	const { SessionScanner } = loadSessionScanner(home);
+	const scanner = new SessionScanner();
+	for (const [index, reference] of ["missing.jsonl", outside, "../../outside.jsonl", null].entries()) {
+		const file = join(dir, `child-${index}.jsonl`);
+		writeSession(file, forkFile("subagent: probe-a", reference));
+		assert.equal((await scanner.inferSessionNameAndValidity(file)).parentSessionPath, undefined);
+		assert.equal((await scanner.readSummary(file))?.parentSessionPath, undefined);
+	}
+});
+
 test("tintinweb flat subagent shape is not a fork and still resolves its parent path", async () => {
 	const home = mkdtempSync(join(tmpdir(), "pideck-scanner-forked-tintinweb-"));
 	try {

@@ -331,6 +331,7 @@ export const test = base.extend<
 			if (packagedExecutablePath && !existsSync(packagedExecutablePath)) throw new Error(`Packaged E2E executable does not exist: ${packagedExecutablePath}`);
 			const profileArg = `--user-data-dir=${join(userDataRoot, "profile")}`;
 			const app = await electron.launch({
+				...(process.env.PIDECK_DRAG_VIDEO ? { recordVideo: { dir: process.env.PIDECK_DRAG_VIDEO, size: { width: 960, height: 600 } } } : {}),
 				...(packagedExecutablePath ? { executablePath: packagedExecutablePath } : {}),
 				args: packagedExecutablePath ? [profileArg, ...launchArgs] : [repoRoot, profileArg, ...launchArgs],
 				env,

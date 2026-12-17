@@ -7,7 +7,9 @@
  * （当前会话 + 分屏），主进程据此丢弃不可见会话的 live 增量。
  *
  * 只有 live 流受此约束：消息快照、运行状态、通知仍全量下发，侧栏/Tab/历史缓存都依赖它们。
- * 可见性只接受主窗口上报——极简浮窗是独立渲染进程，它显示的会话不一定在主窗口可见。
+ *
+ * 可见性按窗口分开记：live 流门控只认主窗口上报（极简浮窗是独立渲染进程，它显示的
+ * 会话不一定在主窗口可见）；自动回收用的是跨窗口并集（见 VisibleSessionUnion）。
  */
 import { agentEventTags } from "../../shared/ipc";
 import type { SessionRuntimeEvent } from "../../shared/types";
@@ -68,5 +70,43 @@ export class VisibleSessionRegistry {
 
 	clear(): void {
 		this.ids.clear();
+	}
+}
+
+/**
+ * 跨窗口「可见会话」并集：每个上报窗口（webContents.id）一份独立快照。
+ *
+ * 极简浮窗同样挂载聊天栏并上报可见会话，但它上报的会话不一定在主窗口可见（主窗口可能
+ * 收在托盘或被遮挡）。live 流门控仍只看主窗口自己的登记；自动回收必须知道「是否有任何
+ * 窗口正在展示这个会话」，否则浮窗里正在看的空闲会话会被当成后台会话回收掉。
+ * 窗口关闭时由 IPC 层 remove，避免已销毁窗口把会话永久钉在豁免名单里。
+ */
+export class VisibleSessionUnion {
+	private readonly bySenderId = new Map<number, VisibleSessionRegistry>();
+
+	/** 整表替换某个窗口的可见会话；同一窗口重复上报只保留最后一份。 */
+	update(senderId: number, input: unknown): void {
+		let registry = this.bySenderId.get(senderId);
+		if (!registry) {
+			registry = new VisibleSessionRegistry();
+			this.bySenderId.set(senderId, registry);
+		}
+		registry.update(input);
+	}
+
+	/** 窗口销毁时调用：不清掉的话，已关闭窗口的最后一份上报会永久豁免那些会话。 */
+	remove(senderId: number): void {
+		this.bySenderId.delete(senderId);
+	}
+
+	isVisible(sessionId: string): boolean {
+		for (const registry of this.bySenderId.values()) {
+			if (registry.isVisible(sessionId)) return true;
+		}
+		return false;
+	}
+
+	clear(): void {
+		this.bySenderId.clear();
 	}
 }

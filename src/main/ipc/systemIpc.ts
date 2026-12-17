@@ -18,8 +18,10 @@ import { validateMcpConfigFile } from "../config/mcpConfig";
 
 import { PiResourceConfigService } from "../config/PiResourceConfigService";
 import { PiResourceStateStore } from "../config/PiResourceStateStore";
+import { registerPiResourcePackageIpc } from "./piResourcePackageIpc";
 
 import { isValidWebTokenShape, WEB_TOKEN_EXPIRES_IN_CHOICES, type WebServiceStatusInfo } from "../../shared/types";
+import { registerMobileHostIpc } from "./mobileHostIpc";
 import type { AppSettings, CreatePiSkillInput, ModelListReport, SessionCommandResult, SessionRuntimeTarget } from "../../shared/types";
 import { invalidatePiInstallationCache, type PiLocator } from "../pi/PiLocator";
 
@@ -269,13 +271,15 @@ export type SystemIpcDeps = {
 	sessionCommandIpcError?: (error: import("../../shared/types").SessionCommandError) => Error;
 	/** 读取技能 SKILL.md 正文（装配层注入：路径白名单校验由 readSkillContent 完成）。 */
 	readSkillContent?: (skillPath: string) => Promise<import("../../shared/types").SkillContentResult>;
+	/** 全局包内资源切换成功后刷新扩展投影缓存（包条目已从字符串变为过滤对象）。 */
+	refreshExtensionProjection?: () => Promise<void>;
 	/** Extension manager for pi update */
 	extensionManager?: {
 		checkPiUpdate: () => Promise<import("../../shared/types").PiUpdateCheckResult>;
 		updatePi: () => Promise<import("../../shared/types").PiCliUpdateResult>;
 	};
 	/** Web service manager for restart / 运行状态查询 / 令牌轮换与手动设置 */
-	webServiceManager?: { stop: () => Promise<void>; getStatus: () => WebServiceStatusInfo; rotateToken: () => void; setTokenPolicy: (input: { token?: string; expiresIn?: number }) => void };
+	webServiceManager?: { manageMobile?: import("../web/WebServiceManager").WebServiceManager["manageMobile"]; stop: () => Promise<void>; getStatus: () => WebServiceStatusInfo; rotateToken: () => void; setTokenPolicy: (input: { token?: string; expiresIn?: number }) => void };
 	/** Terminal manager for restart */
 	terminalManager?: { closeAll: () => void };
 	/** Is quitting flag (for restart) */
@@ -994,19 +998,8 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 		await restartWebService(settingsStore.get());
 	});
 
-	ipcMain.handle(ipcChannels.webServiceStatus, () => {
-		if (!webServiceManager) {
-			return {
-				running: false,
-				host: "",
-				port: 0,
-				token: "",
-				requiresAuth: false,
-				tokenExpiresAt: null,
-			} satisfies WebServiceStatusInfo;
-		}
-		return webServiceManager.getStatus();
-	});
+	ipcMain.handle(ipcChannels.webServiceStatus, () => webServiceManager?.getStatus() ?? { running: false, host: "", port: 0, token: "", requiresAuth: false, tokenExpiresAt: null });
+	registerMobileHostIpc(getMainWindow, webServiceManager);
 
 	ipcMain.handle(ipcChannels.webServiceRotateToken, () => {
 		if (!webServiceManager) throw new Error("web service not available");
@@ -1226,6 +1219,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 		void appLogger.info("config", "pi built-in extension toggled", { scope: parsed.kind, name, enabled, ok: result.ok });
 		return result;
 	});
+	registerPiResourcePackageIpc({ getService: getPiResources, parseScope: parseMcpScopeRequest, refreshExtensionProjection: deps.refreshExtensionProjection, appLogger });
 	ipcMain.handle(ipcChannels.projectsTrustResponse, (_event, requestId: string, choice: "trust-remember" | "trust-session" | "deny") => agentManager.respondTrustRequest(requestId, choice));
 	// provider 模型 / 连通性 / 用量查询域已拆到 ./systemConfigProviderIpc.ts。
 	registerSystemConfigProviderIpc({ configManager, settingsStore, appLogger, piLocator, skillManager });

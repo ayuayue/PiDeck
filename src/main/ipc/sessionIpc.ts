@@ -8,7 +8,7 @@
  */
 
 import { type BrowserWindow } from "electron";
-import type { VisibleSessionRegistry } from "../sessions/visibleSessionRegistry";
+import type { VisibleSessionRegistry, VisibleSessionUnion } from "../sessions/visibleSessionRegistry";
 import type { AvailableModel, CreateAnonymousSessionInput, CreateAnonymousSessionResult, SessionRuntimeTarget, SessionRuntimeInfo, DshModelDiscoveryInput, FetchedModel, ArchivedDshSession, SessionSearchMatch, SessionSearchResult } from "../../shared/types";
 import type { SessionForkCommands } from "../sessions/sessionForkCommands";
 import { getCachedModelList } from "../pi/modelListCache";
@@ -178,7 +178,7 @@ export type DshBackendIpcDeps = {
 	/** pi 轨迹事实（索引候选 + 小批读取 + 内容版本缓存）；缺省时回退旧的全文件扫描。 */
 	readSessionFacts?: (sessionPath: string) => Promise<import("../../shared/types/trajectory").SessionFactsResult>;
 	/** 用户检查点目录（导轨）：pi 索引派生；缺省返回空目录。 */
-	readSessionOutline?: (sessionPath: string, limit?: number) => Promise<import("../../shared/types/outline").SessionOutlineSnapshot>;
+	readSessionOutline?: (sessionPath: string, limit?: number, search?: boolean) => Promise<import("../../shared/types/outline").SessionOutlineSnapshot>;
 	/** DSH 轨迹系统提示（运行时会话读投影缓存；历史会话从 host history 折叠 request/header；未装配返回 undefined）。 */
 	/** DSH 「查看完整输出」（工具结果全文随投影消息存 meta.fullText）；未装配时抛错。 */
 	readDshMessageFullText?: (agentId: string, messageId: string) => Promise<{ text: string }>;
@@ -266,6 +266,7 @@ export type DshBackendIpcDeps = {
 };
 
 export type SessionIpcDeps = {
+	bindMobileArchives?: (actions: import("../web/MobileArchives").ArchiveActions) => void;
 	scheduleAcpCatalogRefresh?: (projectId: string) => void;
 	projectStore: ProjectStore;
 	settingsStore: SettingsStore;
@@ -298,6 +299,8 @@ export type SessionIpcDeps = {
 	getMainWindow: () => BrowserWindow | null;
 	/** 主窗口可见会话登记（live 流裁剪，见 visibleSessionRegistry.ts）。 */
 	visibleSessions: VisibleSessionRegistry;
+	/** 跨窗口可见会话并集（自动回收豁免：主窗口之外还有极简浮窗等独立渲染进程）。 */
+	windowVisibleSessions: VisibleSessionUnion;
 	/** 可见性补帧：按 agentId 路由到对应后端（pi / dsh）的 live 通道。 */
 	emitLiveSnapshot: (agentId: string) => void;
 	emitSessionRuntimeEvent: (agentId: string, channel: string, payload: unknown) => boolean;
@@ -398,6 +401,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		mainCopy,
 		getMainWindow,
 		visibleSessions,
+		windowVisibleSessions,
 		emitLiveSnapshot,
 		emitSessionRuntimeEvent,
 		emitSessionRuntimeDetach,
@@ -466,7 +470,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		dshBackend,
 	});
 	/** 归档 / 远端归档删除（含一步式确认 broker）在独立模块注册，位置保持原位。 */
-	registerSessionCatalogArchiveIpc({
+	const archiveActions = registerSessionCatalogArchiveIpc({
 		sessionCatalog,
 		sessionRuntimeCoordinator,
 		projectStore,
@@ -500,7 +504,8 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		...dshBackend,
 	});
 	// DSH 会话域（目标 / 子代理 / 技能 / 外部会话 / 归档 / 插件）在独立模块注册，位置保持原位。
-	registerSessionDshIpc({ sessionCatalog, projectStore, mainCopy, getMainWindow, appLogger, ...dshBackend });
+	const dshArchiveActions = registerSessionDshIpc({ sessionCatalog, projectStore, mainCopy, getMainWindow, appLogger, ...dshBackend });
+	deps.bindMobileArchives?.({ ...archiveActions, ...dshArchiveActions });
 	// 会话消息改写域（复制 / HTML 导出 / 图片移除 / 编辑、删除、重发准备）在独立模块注册，位置保持原位。
 	registerSessionMessageMutationIpc({
 		sessionCatalog,
@@ -519,6 +524,7 @@ export function registerSessionIpc(deps: SessionIpcDeps): void {
 		appLogger,
 		getMainWindow,
 		visibleSessions,
+		windowVisibleSessions,
 		emitLiveSnapshot,
 		emitSessionRuntimeEvent,
 		emitSessionActivating,

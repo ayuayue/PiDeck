@@ -68,6 +68,8 @@ export const configApi = {
 		piResourcesSummary: (scope?: import("../../shared/types/mcp").McpConfigScope) => ipcRenderer.invoke(ipcChannels.piResourcesSummary, scope) as Promise<import("../../shared/types/piResources").PiResourceConfigSummary>,
 		piResourcesSetBuiltin: (input: { scope?: import("../../shared/types/mcp").McpConfigScope; name: import("../../shared/types/piResources").PiBuiltinExtension; enabled: boolean; expectedRevision?: string }) =>
 			ipcRenderer.invoke(ipcChannels.piResourcesSetBuiltin, input) as Promise<import("../../shared/types/piResources").PiResourceToggleResult>,
+		piResourcesSetPackageResource: (input: { scope?: import("../../shared/types/mcp").McpConfigScope; source: string; kind: import("../../shared/types/piResources").PiResourceKind; relativePath: string; enabled: boolean; expectedRevision?: string }) =>
+			ipcRenderer.invoke(ipcChannels.piResourcesSetPackageResource, input) as Promise<import("../../shared/types/piResources").PiResourceToggleResult>,
 		saveModels: (data: unknown, options?: import("../../shared/piConfig").PiConfigWriteOptions) =>
 			ipcRenderer.invoke(ipcChannels.configSaveModels, data, options) as Promise<{
 				valid: boolean;

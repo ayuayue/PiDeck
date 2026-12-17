@@ -132,7 +132,9 @@ export function createResourcesPreview(): Pick<PiDesktopApi, "skills" | "resourc
 				output: "Preview mode: extension update-one output",
 				updated: false,
 			}),
+			verifyCatalog: async () => false,
 			catalog: async () => ({
+				source: "pi.dev" as const,
 				generatedAt: Date.now(),
 				fromCache: false,
 				items: [

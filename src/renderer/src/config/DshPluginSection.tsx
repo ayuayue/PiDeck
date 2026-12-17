@@ -140,14 +140,14 @@ export function DshPluginSection() {
 			{dynamicPlugins.length === 0 ? (
 				<p className="text-micro text-muted-foreground">{t("config.dsh.dynamicPluginsEmpty")}</p>
 			) : (
-				<div className="grid gap-1.5">
+				<div className="grid gap-1">
 					{dynamicPlugins.map((plugin) => (
-						<div key={plugin.pluginId} className="rounded-md border border-border-subtle bg-bg-panel px-2.5 py-2">
+						<div key={plugin.pluginId} className="rounded-md border border-border-subtle bg-bg-panel px-2 py-2">
 							<div className="flex items-center gap-2">
 								<span className="min-w-0 flex-1 truncate text-control font-medium text-foreground">{plugin.packages[0]?.name || plugin.pluginId}</span>
-								<span className={`shrink-0 rounded-full border px-2 py-0.5 text-micro ${plugin.activeRun ? "border-success/30 bg-success/10 text-success  " : "border-border-subtle text-muted-foreground"}`}>{plugin.activeRun ? t("config.dsh.pluginRunning") : t("config.dsh.pluginStopped")}</span>
+								<span className={`shrink-0 rounded-full border px-2 py-1 text-micro ${plugin.activeRun ? "border-success/30 bg-success/10 text-success  " : "border-border-subtle text-muted-foreground"}`}>{plugin.activeRun ? t("config.dsh.pluginRunning") : t("config.dsh.pluginStopped")}</span>
 							</div>
-							<div className="mt-0.5 flex items-center gap-2 text-caption text-text-secondary">
+							<div className="mt-1 flex items-center gap-2 text-caption text-text-secondary">
 								<span className="min-w-0 truncate">{plugin.pluginId}</span>
 								<span className="shrink-0">·</span>
 								<span className="min-w-0 truncate">
@@ -165,7 +165,7 @@ export function DshPluginSection() {
 									{plugin.error}
 								</p>
 							)}
-							<div className="mt-1.5 flex items-center gap-1.5">
+							<div className="mt-1 flex items-center gap-1">
 								<Button type="button" variant="secondary" size="sm" className="h-6" disabled={busy || Boolean(plugin.activeRun)} onClick={() => void runPlugin(plugin)}>
 									<Play className="size-3" aria-hidden="true" />
 									{t("config.dsh.pluginRun")}
@@ -352,7 +352,7 @@ export function PluginInventoryView() {
 	const pageRows = filtered.slice((pageClamped - 1) * STATIC_PAGE_SIZE, pageClamped * STATIC_PAGE_SIZE);
 
 	return (
-		<div className="grid gap-2.5">
+		<div className="grid gap-2">
 			<label className="relative block">
 				<Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
 				<Input
@@ -394,7 +394,7 @@ export function PluginInventoryView() {
 				</Button>
 			</div>
 			{loading ? (
-				<p className="flex items-center gap-1.5 text-micro text-muted-foreground">
+				<p className="flex items-center gap-1 text-micro text-muted-foreground">
 					<Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" />
 					{t("common.loading")}
 				</p>
@@ -403,7 +403,7 @@ export function PluginInventoryView() {
 			) : filtered.length === 0 ? (
 				<p className="text-micro text-muted-foreground">{t("config.dsh.pluginNoMatch")}</p>
 			) : (
-				<ul className="grid grid-cols-2 items-start gap-2.5 max-[900px]:grid-cols-1">
+				<ul className="grid grid-cols-2 items-start gap-2 max-[900px]:grid-cols-1">
 					{pageRows.map((entry) => {
 						const title = moduleShortName(entry.moduleName);
 						const open = expandedId === entry.entryId;
@@ -413,7 +413,7 @@ export function PluginInventoryView() {
 								{/* 折叠体走共享折叠原语；li 保持 <li>（不改列表语义），用 display:contents 包装层引入
 								    折叠上下文，不生成盒子 → 折叠态零空档、展开态布局与原来一致。 */}
 								<Collapsible open={open} className="contents">
-									<button type="button" className="flex w-full items-center gap-2 px-3 py-2.5 text-left" aria-expanded={open} aria-controls={detailId} onClick={() => setExpandedId(open ? null : entry.entryId)}>
+									<button type="button" className="flex w-full items-center gap-2 px-3 py-2 text-left" aria-expanded={open} aria-controls={detailId} onClick={() => setExpandedId(open ? null : entry.entryId)}>
 										<span className="min-w-0 flex-1 truncate text-control font-semibold text-foreground" title={entry.moduleName}>
 											{title}
 										</span>
@@ -431,7 +431,7 @@ export function PluginInventoryView() {
 										{open ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />}
 									</button>
 									{/* id 保留：按钮的 aria-controls={detailId} 仍指向真实折叠体；不再挂 animate-in（会盖掉高度动画）。 */}
-									<CollapsibleContent id={detailId} className="border-t border-border/40 px-3 py-2.5">
+									<CollapsibleContent id={detailId} className="border-t border-border/40 px-3 py-2">
 										<code className="block truncate font-mono text-micro text-text-secondary" title={entry.entryId}>
 											{entry.entryId}
 										</code>
@@ -452,7 +452,7 @@ export function PluginInventoryView() {
 											)}
 										</dl>
 										{entry.origin === "user" && (
-											<div className="mt-2 flex items-center justify-end gap-1.5">
+											<div className="mt-2 flex items-center justify-end gap-1">
 												<Button
 													type="button"
 													variant={confirmUninstallId === entry.entryId ? "destructive" : "ghost"}
@@ -521,8 +521,8 @@ function InstallPluginForm(props: { sessions: Array<{ sessionId: string; title: 
 	};
 
 	return (
-		<div className="grid gap-2 rounded-md border border-border-subtle bg-bg-panel p-2.5">
-			<div className="grid gap-1.5">
+		<div className="grid gap-2 rounded-md border border-border-subtle bg-bg-panel p-2">
+			<div className="grid gap-1">
 				<label className="text-micro text-muted-foreground">{t("config.dsh.pluginSession")}</label>
 				<Select value={sessionId} onValueChange={setSessionId}>
 					<SelectTrigger size="sm">
@@ -537,19 +537,19 @@ function InstallPluginForm(props: { sessions: Array<{ sessionId: string; title: 
 					</SelectContent>
 				</Select>
 			</div>
-			<div className="grid gap-1.5">
+			<div className="grid gap-1">
 				<label className="text-micro text-muted-foreground">{t("config.dsh.pluginIdPrefix")}</label>
 				<Input size="sm" value={idPrefix} onChange={(event) => setIdPrefix(event.target.value)} />
 			</div>
-			<div className="grid gap-1.5">
+			<div className="grid gap-1">
 				<label className="text-micro text-muted-foreground">{t("config.dsh.pluginName")}</label>
 				<Input size="sm" value={name} onChange={(event) => setName(event.target.value)} />
 			</div>
-			<div className="grid gap-1.5">
+			<div className="grid gap-1">
 				<label className="text-micro text-muted-foreground">{t("config.dsh.pluginPurpose")}</label>
 				<Input size="sm" value={purpose} onChange={(event) => setPurpose(event.target.value)} />
 			</div>
-			<div className="grid gap-1.5">
+			<div className="grid gap-1">
 				<label className="text-micro text-muted-foreground">{t("config.dsh.pluginHostCode")}</label>
 				<Textarea className="min-h-24 font-mono text-caption" value={hostCode} onChange={(event) => setHostCode(event.target.value)} placeholder="export default { apply(ctx) { ... } }" />
 				<p className="text-micro text-text-tertiary">{t("config.dsh.pluginClientCodeHint")}</p>

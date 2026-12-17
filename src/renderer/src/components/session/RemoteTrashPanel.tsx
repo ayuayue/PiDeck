@@ -69,16 +69,16 @@ export function RemoteTrashPanel(props: { projectId: string; open: boolean; relo
 			{!loading && errorCode === null && visible.length === 0 ? <p className="text-label text-muted-foreground">{t("remoteTrash.empty")}</p> : null}
 			{truncated ? (
 				<p data-testid="remote-trash-truncated" className="flex items-start gap-1 text-label text-muted-foreground">
-					<AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+					<AlertTriangle className="mt-1 size-3.5 shrink-0" />
 					{t("remoteTrash.truncated", { count: visible.length })}
 				</p>
 			) : null}
-			<ul className="flex flex-col gap-0.5">
+			<ul className="flex flex-col gap-1">
 				{visible.map((entry) => {
 					const expired = entry.expiresAt !== "" && Date.parse(entry.expiresAt) < now;
 					const stateLabel = entry.state === "invalid" ? t("remoteTrash.invalidEntry") : entry.state === "payload-missing" ? t("remoteTrash.payloadMissing") : entry.state === "payload-changed" ? t("remoteTrash.payloadChanged") : null;
 					return (
-						<li key={entry.id} data-testid="remote-trash-row" className="flex shrink-0 items-center gap-2 rounded px-1 py-0.5 text-label">
+						<li key={entry.id} data-testid="remote-trash-row" className="flex shrink-0 items-center gap-2 rounded px-1 py-1 text-label">
 							<span className="min-w-0 flex-1 truncate font-mono">{entry.originalPath === "" ? entry.id : entry.originalPath}</span>
 							{entry.bytes !== undefined ? <span className="shrink-0 text-muted-foreground">{entry.bytes} B</span> : null}
 							{entry.deletedAt !== "" ? <span className="shrink-0 text-muted-foreground">{t("remoteTrash.deletedAt", { time: new Date(entry.deletedAt).toLocaleString() })}</span> : null}

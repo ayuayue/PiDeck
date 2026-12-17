@@ -12,7 +12,6 @@ import type { SessionRuntimeEvent } from "../../shared/types";
  * 为什么用发起请求的 sender 而不是广播：多窗口下只有操作者该看到这条提示。
  */
 export function sendAgentsNotice(sender: WebContents, notice: { sessionId?: string; i18nKey: string; i18nParams?: Record<string, string | number>; message: string }): void {
-	if (sender.isDestroyed()) return;
 	const event: SessionRuntimeEvent = {
 		kind: "event",
 		sessionId: notice.sessionId ?? "",
@@ -21,5 +20,9 @@ export function sendAgentsNotice(sender: WebContents, notice: { sessionId?: stri
 		sourceChannel: agentEventTags.agentsNotice,
 		payload: { i18nKey: notice.i18nKey, i18nParams: notice.i18nParams, kind: "warning", duration: 8_000, message: notice.message },
 	};
-	sender.send(ipcChannels.sessionsRuntimeEvent, event);
+	try {
+		if (!sender.isDestroyed()) sender.send(ipcChannels.sessionsRuntimeEvent, event);
+	} catch {
+		return;
+	}
 }

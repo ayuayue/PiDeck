@@ -153,32 +153,51 @@ function clearStoppedSessionFlag(get: Getter, set: Setter, sessionId: string): v
 	set(stoppedSessionIdsAtom, next);
 }
 
+/**
+ * 本会话换认新的 live 思考段。
+ *
+ * 主进程 rebind（重载 / finalize 迟到身份修正，见 liveStreamChannel 的
+ * rebindSegmentFrom/To）或上一段还没等到 History 交接就开了新段时，旧 id 永远等不到
+ * done/History 释放：条目和它的 atomFamily 实例会一直留在 Map 里（长跑按轮次无界增长）。
+ * 新 id 认领即释放旧段；ThinkingStep 缺 live 条目会回退 History 的 group.text，不会空白。
+ */
+function adoptSessionLiveThinkingId(get: Getter, set: Setter, sessionId: string, id: string): void {
+	const prevId = get(liveThinkingIdBySessionAtom)[sessionId];
+	if (prevId === id) return;
+	if (prevId) {
+		// DSH 兜底段 id 的 seq 按会话计数，同 id 可能被别的会话占用：只清本会话的条目。
+		const prevEntry = get(streamingThinkingByIdAtom)[prevId];
+		if (prevEntry?.sessionId === sessionId) {
+			set(streamingThinkingByIdAtom, (prevMap) => {
+				if (!(prevId in prevMap)) return prevMap;
+				const nextMap = { ...prevMap };
+				delete nextMap[prevId];
+				return nextMap;
+			});
+			disposeStreamingThinkingFamily(prevId);
+		}
+	}
+	set(liveThinkingIdBySessionAtom, (prevMap) => ({ ...prevMap, [sessionId]: id }));
+}
+
 /** 清除某会话的 live 思考通道（换绑 / 卸载 / detach）。 */
 function clearSessionLiveThinking(get: Getter, set: Setter, sessionId: string) {
 	const liveId = get(liveThinkingIdBySessionAtom)[sessionId];
-	const idsToDispose: string[] = [];
-	if (liveId) {
-		idsToDispose.push(liveId);
+	// 除了 liveId，还要清本会话不再 live 却仍在表里的段（早期换 id 残留、事件丢失），
+	// 否则 detach 只收口当前段，历史残留会跟着渲染进程活到退出。
+	const map = get(streamingThinkingByIdAtom);
+	const leftoverIds = Object.entries(map)
+		.filter(([id, entry]) => id !== liveId && entry.sessionId === sessionId)
+		.map(([id]) => id);
+	// 同一个 id 可能被别的会话占用（DSH 兜底 seq）：只释放本会话真正拥有的条目。
+	const liveOwned = liveId !== undefined && map[liveId]?.sessionId === sessionId;
+	const idsToDispose = liveOwned ? [liveId, ...leftoverIds] : leftoverIds;
+	if (idsToDispose.length > 0) {
 		set(streamingThinkingByIdAtom, (prevMap) => {
-			if (!(liveId in prevMap)) return prevMap;
 			const nextMap = { ...prevMap };
-			delete nextMap[liveId];
+			for (const id of idsToDispose) delete nextMap[id];
 			return nextMap;
 		});
-	} else {
-		// 兜底：按 sessionId 扫一遍，防止 liveId 映射丢失后残留段。
-		const map = get(streamingThinkingByIdAtom);
-		const leftoverIds = Object.entries(map)
-			.filter(([, entry]) => entry.sessionId === sessionId)
-			.map(([id]) => id);
-		if (leftoverIds.length > 0) {
-			idsToDispose.push(...leftoverIds);
-			set(streamingThinkingByIdAtom, (prevMap) => {
-				const nextMap = { ...prevMap };
-				for (const id of leftoverIds) delete nextMap[id];
-				return nextMap;
-			});
-		}
 	}
 	set(liveThinkingIdBySessionAtom, (prevMap) => {
 		if (!(sessionId in prevMap)) return prevMap;
@@ -252,6 +271,9 @@ function tryReleaseLiveThinkingAfterHistory(get: Getter, set: Setter, sessionId:
 	const messages = get(sessionMessagesCacheAtom)[sessionId]?.messages ?? [];
 	const ready = messages.some((message) => message.id === messageId && Boolean(message.thinking?.trim()));
 	if (!ready) return;
+	const entry = get(streamingThinkingByIdAtom)[liveId];
+	// liveId 按 id 全局索引，DSH 兜底 seq 跨会话可能撞 id；本会话 History 就绪不能清掉对方条目。
+	if (entry && entry.sessionId !== sessionId) return;
 	set(streamingThinkingByIdAtom, (prevMap) => {
 		if (!(liveId in prevMap)) return prevMap;
 		const nextMap = { ...prevMap };
@@ -456,12 +478,8 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 						[id]: nextEntry,
 					});
 				}
-				if (get(liveThinkingIdBySessionAtom)[event.sessionId] !== id) {
-					set(liveThinkingIdBySessionAtom, {
-						...get(liveThinkingIdBySessionAtom),
-						[event.sessionId]: id,
-					});
-				}
+				// 先认领 id（顺带释放被顶掉的旧段），再判 History 是否已接管本段。
+				adoptSessionLiveThinkingId(get, set, event.sessionId, id);
 				tryReleaseLiveThinkingAfterHistory(get, set, event.sessionId);
 			} else {
 				const streaming = endedAt <= 0;
@@ -480,12 +498,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 						},
 					});
 				}
-				if (get(liveThinkingIdBySessionAtom)[event.sessionId] !== id) {
-					set(liveThinkingIdBySessionAtom, {
-						...get(liveThinkingIdBySessionAtom),
-						[event.sessionId]: id,
-					});
-				}
+				adoptSessionLiveThinkingId(get, set, event.sessionId, id);
 			}
 		}
 		if (bindingChanged) {
@@ -581,6 +594,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 							messages: carryPendingUserMessages(current.messages, merged),
 							source: "runtime",
 							windowStart: W,
+							windowStartFilePos: payloadWindowStartFilePos ?? current.windowStartFilePos,
 							outlineChanged,
 							history: current.history,
 							cardCount,

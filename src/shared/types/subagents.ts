@@ -8,6 +8,13 @@
 /** 子代理生命周期状态（与 @tintinweb/pi-subagents AgentRecord.status 对齐）。 */
 export type PiSubagentStatus = "queued" | "running" | "completed" | "steered" | "aborted" | "stopped" | "error";
 
+/** pi-subagents 前台 progress 与后台 activity 共用的运行中摘要。 */
+export interface PiSubagentActivity {
+	currentTool?: string;
+	turnCount?: number;
+	toolCount?: number;
+}
+
 /** 子代理条目：从 subagents:record / 桥接事件 / 工具调用推导合成。 */
 export interface PiSubagentEntry {
 	/** 插件内部 agentId（record 或事件携带）；异步派发为回执 asyncId（与 subagent-async widget 同源）；无桥接兜底时用工具调用 entryId 合成。 */
@@ -18,6 +25,8 @@ export interface PiSubagentEntry {
 	description: string;
 	/** 当前生命周期状态。 */
 	status: PiSubagentStatus;
+	/** 实时快照，不覆盖 record 的 toolUses。 */
+	activity?: PiSubagentActivity;
 	/** 终态结果文本（record.result 或 completed 事件）。 */
 	result?: string;
 	/** 错误信息（failed 事件或 record.error）。 */

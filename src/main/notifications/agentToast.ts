@@ -15,6 +15,7 @@ import { APP_DISPLAY_NAME } from "../utils/appBrand";
 import { isMainWindowFocused, shouldAlertNow } from "./alertFocusGate";
 import { buildToastXml, notificationLaunchUrl } from "./notificationToast";
 import { clampNotificationBody, clampNotificationTitle } from "./notificationText";
+import { deliverSystemToast } from "./windowsToastHost";
 
 /** 通知标题截断复用于 pi 的 AgentManager（避免它再开一条 import 行）。 */
 export { clampNotificationTitle } from "./notificationText";
@@ -85,19 +86,30 @@ export function showAgentToast(deps: AgentToastDeps, input: { agentId: string; k
 		// 正文兜底再截一次：调用方可能把整段会话标题/错误原文塞进来，超大 toast 会让
 		// Windows Shell 处理明显变慢（主进程 Notification.show() 期间窗口卡顿）。
 		const body = clampNotificationBody(input.body);
-		const notification = new Notification({
-			title: appName,
-			body,
-			silent: false,
-			// 自定义 toast XML：launch 携带 sessionId，点击后经 pideck:// 协议唤起应用并跳转对应会话
-			toastXml: buildToastXml({ title: appName, body, launch: notificationLaunchUrl(input.sessionId), logoUri: deps.logoUri() }),
-		});
+		const toastXml = buildToastXml({ title: appName, body, launch: notificationLaunchUrl(input.sessionId), logoUri: deps.logoUri() });
+		const failedMessage = input.kind === "done" ? "Session notification failed to show" : "Ask notification failed to show";
+		const reportFailed = (error: unknown) => {
+			void deps.logger?.warn("agent", failedMessage, { agentId: input.agentId, error: String(error) });
+		};
+		// 构造仍同步：node 单测要在这一拍看到 toastXml。Windows 上真正堵主进程的是 show()，
+		// 交给进程外宿主；宿主不可用时再退回 Electron，并仍然让出当前这一拍。
+		const notification = new Notification({ title: appName, body, silent: false, toastXml });
 		notification.on("click", () => deps.activate(input.sessionId));
-		notification.on("failed", (_event, error) => {
-			// Windows 拒绝显示 toast 时触发（show() 本身不抛异常），记 warn 便于排查
-			void deps.logger?.warn("agent", input.kind === "done" ? "Session notification failed to show" : "Ask notification failed to show", { agentId: input.agentId, error: String(error) });
+		notification.on("failed", (_event, error) => reportFailed(error));
+		deliverSystemToast({
+			xml: toastXml,
+			onClick: () => deps.activate(input.sessionId),
+			onFailed: reportFailed,
+			fallbackShow: () => {
+				setTimeout(() => {
+					try {
+						notification.show();
+					} catch {
+						// 退回弹出失败同样不得影响主流程
+					}
+				}, 0);
+			},
 		});
-		notification.show();
 	} catch {
 		// 通知失败不影响主流程，静默处理
 	}

@@ -37,7 +37,7 @@ export function getWebToken(): string | null {
 
 /** 统一出口：合并鉴权头后转发给 fetch；调用方原有 headers 优先。 */
 let authFailureNotified = false;
-function apiFetch(input: string, init?: RequestInit): Promise<Response> {
+export function apiFetch(input: string, init?: RequestInit): Promise<Response> {
 	return fetch(input, {
 		...init,
 		headers: { ...getWebAuthHeaders(), ...init?.headers },

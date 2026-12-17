@@ -10,6 +10,7 @@ import test from "node:test";
  */
 
 const hook = readFileSync("src/renderer/src/hooks/useSessionTrajectorySource.ts", "utf8");
+const factsCache = readFileSync("src/renderer/src/hooks/session/sessionProcessFactsCache.ts", "utf8");
 const view = readFileSync("src/renderer/src/components/session/trajectory/SessionTrajectoryView.tsx", "utf8");
 
 test("事实刷新不再挂在 token flush 的 revision/updatedAt 上", () => {
@@ -62,7 +63,13 @@ test("会话聚焦即预热事实：抽屉第一帧就带过程轨", () => {
 	assert.match(hook, /export function prefetchSessionProcessFacts/);
 	// 初值直接取预热缓存：首帧就有过程轨，不必等面板自己那次 IPC 往返。
 	assert.match(hook, /useState<SessionProcessEvent\[\]>\(\(\) =>/);
-	assert.match(hook, /processFactsCache\.get\(sessionId\)\?\.events/);
+	// 缓存本体已拆到独立模块（条目 + 估算字节双预算、LRU、惰性 TTL），hook 里不得再内联无预算 Map。
+	assert.match(hook, /import \{[^}]*getCachedProcessFacts[^}]*\} from "\.\/session\/sessionProcessFactsCache"/);
+	assert.match(hook, /getCachedProcessFacts\(sessionId\)\?\.events/);
+	assert.doesNotMatch(hook, /new Map<string, \{ events/);
+	assert.match(factsCache, /MAX_SESSION_FACTS_CACHE_BYTES/);
+	assert.match(factsCache, /function trim\(\): void/);
+	assert.match(factsCache, /ttlMs > 0 && at - stored\.storedAt >= ttlMs/);
 	// 切会话时用缓存铺底，但同一会话的后续重跑不铺底（不得回退成旧事实）。
 	assert.match(hook, /seededSessionRef\.current !== sessionId/);
 	// 成功结果回写缓存；「读不到」不入缓存（不把没读到当成事实）。

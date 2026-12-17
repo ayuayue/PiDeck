@@ -65,7 +65,7 @@ function HistoryRow({ entry }: { entry: NoticeHistoryEntry }) {
 		<TableRow>
 			<TableCell className="text-caption text-text-secondary tabular-nums">{formatEntryTime(entry.timestamp)}</TableCell>
 			<TableCell>
-				<span className={`inline-flex items-center gap-1.5 text-caption ${iconColor}`}>
+				<span className={`inline-flex items-center gap-1 text-caption ${iconColor}`}>
 					<Icon className="h-3.5 w-3.5 shrink-0" />
 					{t(`notice.historyKind.${entry.kind}`)}
 				</span>
@@ -78,7 +78,7 @@ function HistoryRow({ entry }: { entry: NoticeHistoryEntry }) {
 			</TableCell>
 			<TableCell className="text-caption text-text-tertiary tabular-nums">{formatEntryDuration(entry)}</TableCell>
 			<TableCell>
-				<div className="flex items-center justify-end gap-0.5">
+				<div className="flex items-center justify-end gap-1">
 					<button
 						type="button"
 						onClick={() => void handleCopy()}

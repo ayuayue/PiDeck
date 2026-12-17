@@ -45,14 +45,14 @@ test("渲染进程档位必须显著大于主进程档位（否则 #213 会复�
 });
 
 test("主进程参数是 appendSwitch 用的裸 flags 字符串", () => {
-	assert.equal(mainProcessJsFlags(), `--max-old-space-size=${MAIN_MAX_OLD_SPACE_MB}`);
+	assert.equal(mainProcessJsFlags(), `--max-old-space-size=${MAIN_MAX_OLD_SPACE_MB} --optimize-for-size --max-semi-space-size=1`);
 	assert.ok(!mainProcessJsFlags().startsWith("--js-flags="), "appendSwitch('js-flags', ...) 只接受值本身");
 });
 
 test("渲染进程参数带 --js-flags= 前缀，用于 webPreferences.additionalArguments", () => {
 	const args = rendererHeapAdditionalArguments();
 	assert.equal(args.length, 1);
-	assert.equal(args[0], `--js-flags=--max-old-space-size=${RENDERER_MAX_OLD_SPACE_MB}`);
+	assert.equal(args[0], `--js-flags=--max-old-space-size=${RENDERER_MAX_OLD_SPACE_MB} --optimize-for-size --max-semi-space-size=1`);
 	assert.ok(args[0].includes(String(RENDERER_MAX_OLD_SPACE_MB)));
 	assert.ok(!args[0].includes(`=${MAIN_MAX_OLD_SPACE_MB}`), "渲染进程不应继承主进程档位");
 });
@@ -64,8 +64,8 @@ test("未设诊断变量时档位取常量默认值（进程 env 不含覆盖变
 
 test("诊断变量可临时抬档（现场复现 OOM 用），非法值回落默认", () => {
 	assert.equal(mainProcessHeapMb({ PIDECK_MAIN_HEAP_MB: "768" }), 768);
-	assert.equal(mainProcessJsFlags({ PIDECK_MAIN_HEAP_MB: "768" }), "--max-old-space-size=768");
-	assert.equal(rendererHeapAdditionalArguments({ PIDECK_RENDERER_HEAP_MB: "3072" })[0], "--js-flags=--max-old-space-size=3072");
+	assert.equal(mainProcessJsFlags({ PIDECK_MAIN_HEAP_MB: "768" }), "--max-old-space-size=768 --optimize-for-size --max-semi-space-size=1");
+	assert.equal(rendererHeapAdditionalArguments({ PIDECK_RENDERER_HEAP_MB: "3072" })[0], "--js-flags=--max-old-space-size=3072 --optimize-for-size --max-semi-space-size=1");
 	// 非数字 / 空值 / 缺失 → 默认档位，避免一个手滑的 env 把兜底搞没
 	assert.equal(mainProcessHeapMb({ PIDECK_MAIN_HEAP_MB: "abc" }), MAIN_MAX_OLD_SPACE_MB);
 	assert.equal(mainProcessHeapMb({ PIDECK_MAIN_HEAP_MB: "  " }), MAIN_MAX_OLD_SPACE_MB);

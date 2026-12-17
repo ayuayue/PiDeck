@@ -588,15 +588,17 @@ test("智能体写工具默认不注册；打开后可创建/编辑/删除/绑�
 		assert.equal(write.annotations.destructiveHint, false);
 	}
 
-	const created = await client.callTool({ name: "agents_create", arguments: { name: "MCP 角色", systemPrompt: "只写不读的角色设定", category: "coding" } });
+	const created = await client.callTool({ name: "agents_create", arguments: { name: "MCP 角色", systemPrompt: "只写不读的角色设定", category: "coding", thinkingLevel: "high" } });
 	assert.equal(created.isError, undefined);
 	assert.equal(JSON.stringify(created).includes("只写不读的角色设定"), false, "写入的角色设定不得回显");
 	const agentId = created.structuredContent.data.id;
 	assert.equal(created.structuredContent.data.name, "MCP 角色");
 	assert.equal(created.structuredContent.data.category, "coding");
+	assert.equal(created.structuredContent.data.thinkingLevel, "high");
 
-	const updated = await client.callTool({ name: "agents_update", arguments: { agentId, name: "改名", systemPrompt: "新的角色设定" } });
+	const updated = await client.callTool({ name: "agents_update", arguments: { agentId, name: "改名", systemPrompt: "新的角色设定", thinkingLevel: null } });
 	assert.equal(updated.structuredContent.data.name, "改名");
+	assert.equal(updated.structuredContent.data.thinkingLevel, null, "thinkingLevel: null 应清除思考强度");
 	assert.equal(JSON.stringify(updated).includes("新的角色设定"), false, "更新角色设定同样不回显");
 	const empty = await client.callTool({ name: "agents_update", arguments: { agentId } });
 	assert.equal(JSON.parse(empty.content[0].text).code, "agent-patch-empty");

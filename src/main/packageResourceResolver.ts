@@ -14,6 +14,8 @@ export type ResolvedPackageResource = {
 	physicalScope: PackageResourceScope;
 	source: string;
 	enabled: boolean;
+	/** 资源相对包根目录的 POSIX 路径（包内单项 +/- 规则使用；本地裸文件缺省为 `.`）。 */
+	relativePath: string;
 	/** 包自身 package.json 的 version（向上就近查找）；本地裸文件/无清单时缺省。 */
 	version?: string;
 };
@@ -367,14 +369,19 @@ function allFilterableFiles(packageRoot: string, resourceType: PackageResourceTy
 	return entries && entries.length > 0 ? collectManifestFiles(packageRoot, entries, collectDirectory) : conventionFiles(packageRoot, resourceType, collectDirectory);
 }
 
-function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: ConfiguredPackage, resourceType: PackageResourceType, collectDirectory: (directory: string) => string[]): Array<{ path: string; enabled: boolean }> {
+function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: ConfiguredPackage, resourceType: PackageResourceType, collectDirectory: (directory: string) => string[]): Array<{ path: string; enabled: boolean; relativePath: string }> {
 	const installed = resolveInstalledPath(physicalEntry);
 	if (!installed) return [];
 	const packageRoot = installed.path;
+	const withRelativePath = (items: Array<{ path: string; enabled: boolean }>) =>
+		items.map((item) => ({
+			...item,
+			relativePath: (relative(packageRoot, item.path) || ".").split(sep).join("/"),
+		}));
 	if (installed.parsed.type === "local") {
 		try {
 			if (statSync(packageRoot).isFile()) {
-				return resourceType === "extensions" ? [{ path: packageRoot, enabled: true }] : [];
+				return resourceType === "extensions" ? withRelativePath([{ path: packageRoot, enabled: true }]) : [];
 			}
 		} catch {
 			return [];
@@ -404,9 +411,9 @@ function resolveOnePackage(entry: ConfiguredPackage, physicalEntry: ConfiguredPa
 	}
 
 	if (resolved.length === 0 && resourceType === "extensions" && installed.parsed.type === "local" && entry.filter === null && manifest === null && !["extensions", "skills", "prompts", "themes"].some((name) => existsSync(join(packageRoot, name)))) {
-		return [{ path: packageRoot, enabled: true }];
+		return withRelativePath([{ path: packageRoot, enabled: true }]);
 	}
-	return resolved;
+	return withRelativePath(resolved);
 }
 
 function canonicalResourceKey(path: string): string {
@@ -446,6 +453,7 @@ export function resolveConfiguredPackageResources(options: PackageResourceOption
 					physicalScope: physicalEntry.scope,
 					source: entry.source,
 					enabled: resource.enabled,
+					relativePath: resource.relativePath,
 					version: readPackageVersion(path),
 				});
 			}

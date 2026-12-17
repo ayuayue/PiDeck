@@ -48,7 +48,7 @@ export function ModelsExportPanel(props: ModelsExportPanelProps) {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-2.5">
+			<div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-4 py-2">
 				<Button variant="ghost" size="icon-sm" onClick={props.onBack}>
 					<ArrowLeft size={16} />
 				</Button>

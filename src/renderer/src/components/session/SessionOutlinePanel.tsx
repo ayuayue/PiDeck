@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { t } from "../../i18n";
+import { desktopApi } from "../../desktopApi";
 import { planOutlineQuery } from "./timeline/outlineQueryPolicy";
 import type { OutlineRailItem } from "./timeline/outlineRailTicks";
 
@@ -27,7 +28,7 @@ export const SESSION_OUTLINE_PANEL_WIDTH_PX = 288;
 /** 行高固定 68px。
  *
  *  按主题的最坏情况算，不是按默认主题猜：
- *    内容 = 标题两行 + 时间行 + mt-0.5(2) + 上下 padding(py-1.5 = 12)
+ *    内容 = 标题两行 + 时间行 + mt-1(2) + 上下 padding(py-1 = 12)
  *    text-xs 行高 16px（Tailwind 标准 12/16），两行 32
  *    text-micro 的行高有**三个值**（foundation.css 的 --line-height-micro）：
  *      默认 16 / 紧凑 15 / 宽松 18 —— 取最大 18
@@ -45,21 +46,49 @@ const ROW_HEIGHT_PX = 68;
  *  （面板只剩头部和底部两行，第二帧才撑开）。给三行兜底。 */
 const MIN_LIST_HEIGHT_PX = ROW_HEIGHT_PX * 3;
 
-export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; activeId: string | undefined; onJump: (id: string) => void; onClose: () => void }) {
+export function SessionOutlinePanel(props: { sessionId?: string; items: readonly OutlineRailItem[]; activeId: string | undefined; onJump: (id: string) => void; onClose: () => void }) {
 	const { items, activeId, onJump, onClose } = props;
 	const [query, setQuery] = useState("");
 	const scrollRef = useRef<HTMLDivElement>(null);
 	const inputRef = useRef<HTMLInputElement>(null);
 
-	// 三态：none（不动）/ jump（找第 N 条）/ invalid（数字超范围）/ filter（按标题）
+	const [archive, setArchive] = useState<Map<string, string>>();
+	const searching = query.trim().length > 0;
+	useEffect(() => {
+		setArchive(undefined);
+		if (!props.sessionId || !searching) return;
+		let disposed = false;
+		void desktopApi.sessions
+			.readOutline(props.sessionId, undefined, true)
+			.then((snapshot) => {
+				if (!disposed) setArchive(new Map(snapshot.entries.map((entry) => [entry.entryId, entry.searchText ?? ""])));
+			})
+			.catch(() => {
+				if (!disposed) setArchive(new Map());
+			});
+		return () => {
+			disposed = true;
+		};
+	}, [props.sessionId, searching, items]);
 	const plan = useMemo(() => planOutlineQuery(query, items.length), [query, items.length]);
-
-	/** 过滤结果带着原下标，序号显示必须用原下标（跳转目标的编号不能随搜索变）。 */
+	// 数字同时检索正文；回车仍可按原始序号跳转。
 	const rows = useMemo(() => {
-		const indexed = items.map((item, index) => ({ item, index }));
-		if (plan.kind !== "filter") return indexed;
-		return indexed.filter(({ item }) => item.title.toLowerCase().includes(plan.text));
-	}, [items, plan]);
+		const needle = query.trim().toLowerCase();
+		const result: { item: OutlineRailItem; index: number }[] = [];
+		items.forEach((item, index) => {
+			if (!needle) {
+				result.push({ item, index });
+				return;
+			}
+			const text = (item.entryId ? archive?.get(item.entryId) : undefined) ?? item.searchText ?? item.title;
+			const at = text.toLowerCase().indexOf(needle);
+			if (at < 0 && !(plan.kind === "jump" && index === plan.index)) return;
+			const start = Math.max(0, at - 15);
+			const title = at < 0 ? item.title : (start > 0 ? "…" : "") + text.slice(start, start + 100).replace(/\s+/g, " ");
+			result.push({ item: { ...item, title }, index });
+		});
+		return result;
+	}, [items, plan, archive, query]);
 
 	// 滚动定位 effect 要读最新 rows，但不该因 rows 变化重跑（否则打字时列表被打回原位）。
 	const rowsRef = useRef(rows);
@@ -100,7 +129,7 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 
 	// ③ 文字过滤：滚到第一个命中，没有命中就不动
 	useEffect(() => {
-		if (plan.kind === "filter" && rows.length > 0) virtualizer.scrollToIndex(0);
+		if ((plan.kind === "filter" || plan.kind === "invalid") && rows.length > 0) virtualizer.scrollToIndex(0);
 		// 依赖必须是 plan 与 rows 本体，不能只取 plan.kind 与 rows.length：
 		// 打字时 kind 一直叫 "filter"（字符串不变），条数也常常不变（「修改」与「修改代码」
 		// 都命中 5 条）—— 那样 effect 不重跑，新的命中不从顶部开始展示。
@@ -112,12 +141,16 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 	}, []);
 
 	const commitJump = useCallback(() => {
-		if (jumpIndex === undefined) return;
+		if (jumpIndex === undefined) {
+			const first = rowsRef.current[0];
+			if (query.trim() && first) onJump(first.item.id);
+			return;
+		}
 		const target = rowsRef.current.find((row) => row.index === jumpIndex);
 		if (target) onJump(target.item.id);
-	}, [jumpIndex, onJump]);
+	}, [jumpIndex, onJump, query]);
 
-	const hint = plan.kind === "invalid" ? t("outline.onlyRange", { count: items.length }) : plan.kind === "filter" ? t("outline.hits", { count: rows.length }) : "";
+	const hint = plan.kind === "invalid" && !rows.length ? t("outline.onlyRange", { count: items.length }) : searching ? t("outline.hits", { count: rows.length }) : "";
 	const activeSourceIndex = plan.kind === "jump" ? plan.index : activeId ? items.findIndex((item) => item.id === activeId) : -1;
 
 	return (
@@ -134,19 +167,19 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 				}
 			}}
 		>
-			<div className="flex items-center gap-1.5 border-b border-border px-2 py-1.5">
+			<div className="flex items-center gap-1 border-b border-border px-2 py-1">
 				<input
 					ref={inputRef}
 					value={query}
 					onChange={(event) => setQuery(event.target.value)}
 					onKeyDown={(event) => {
-						if (event.key === "Enter") commitJump();
+						if (event.key === "Enter" && !event.nativeEvent.isComposing) commitJump();
 					}}
 					placeholder={t("outline.searchPlaceholder")}
 					aria-label={t("outline.searchAria")}
 					className="min-w-0 flex-1 rounded-md bg-muted/60 px-2 py-1 text-xs transition-[background-color,box-shadow] duration-fast outline-none placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-accent"
 				/>
-				<button type="button" onClick={onClose} aria-label={t("outline.collapse")} className="shrink-0 rounded-md px-1.5 py-1 text-xs text-muted-foreground transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-muted/60 hover:text-foreground active:scale-95">
+				<button type="button" onClick={onClose} aria-label={t("outline.collapse")} className="shrink-0 rounded-md px-1 py-1 text-xs text-muted-foreground transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-muted/60 hover:text-foreground active:scale-95">
 					×
 				</button>
 			</div>
@@ -164,12 +197,12 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 								type="button"
 								onClick={() => onJump(row.item.id)}
 								style={{ position: "absolute", top: 0, left: 0, width: "100%", height: virtualRow.size, transform: `translateY(${virtualRow.start}px)` }}
-								className={`flex w-full items-start gap-2 px-2 py-1.5 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
+								className={`flex w-full items-start gap-2 px-2 py-1 text-left text-xs transition-[color,background-color,opacity] duration-fast ease-out-quint hover:bg-muted/60 active:opacity-80 ${isActive || isTarget ? "bg-accent-soft text-foreground" : "text-muted-foreground"}`}
 							>
 								<span className="w-7 shrink-0 text-right tabular-nums opacity-60">{row.index + 1}</span>
 								<span className="min-w-0 flex-1">
 									<span className={`line-clamp-2 break-words ${row.item.pending === true ? "opacity-60" : ""}`}>{row.item.title}</span>
-									{row.item.time ? <span className="mt-0.5 block text-micro opacity-60">{row.item.time}</span> : null}
+									{row.item.time ? <span className="mt-1 block text-micro opacity-60">{row.item.time}</span> : null}
 								</span>
 							</button>
 						);
@@ -179,7 +212,7 @@ export function SessionOutlinePanel(props: { items: readonly OutlineRailItem[]; 
 			{/* 这里的条数就是用户提问数（刻度只收用户提问），与底部状态栏的「N 轮」同一口径；
 			    mergeOutlineRailItems 还会在尾部追加「没有 entryId 的 live 消息」，刚发一条提问、
 			    目录索引还没更新时面板会多一条 —— 那一轮状态栏也已计入，不属于边界误差。 */}
-			<div className="border-t border-border px-2 py-1.5 text-micro text-muted-foreground">
+			<div className="border-t border-border px-2 py-1 text-micro text-muted-foreground">
 				{t("outline.total", { count: items.length })}
 				{hint ? ` · ${hint}` : ""}
 			</div>

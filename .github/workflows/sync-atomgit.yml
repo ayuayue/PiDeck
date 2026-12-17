@@ -17,6 +17,7 @@ on:
         default: auto
         options:
           - auto
+          - v0.14.6
           - v0.14.5
           - v0.14.4
           - v0.14.3
@@ -26,7 +27,6 @@ on:
           - v0.13.2
           - v0.13.1
           - v0.13.0
-          - v0.12.0
       tags_custom:
         # 与其它 workflow 的 tag_custom 同语义：非空则覆盖上面的选择。
         # 多个 tag 用英文逗号分隔（如 v0.5.2,v0.5.3）——历史上本输入就是逗号分隔多值。
@@ -124,11 +124,12 @@ jobs:
             echo "::error::未能识别或获取到合法的 Release Tag"
             exit 1
           fi
-          # 归一化：去空白、去空段；只同步应用版本 tag（vX.Y.Z）。
+          # 归一化：去空白、去空段。应用版本 tag 和手机发布 tag 都可以同步。
           # sidecar 之类的非版本 tag 会抢走 GitHub/AtomGit latest，更新检查会指错包。
-          TAGS=$(echo "$TAGS" | tr ',' '\n' | sed 's/[[:space:]]//g' | grep -E '^v[0-9]' | paste -sd, -)
+          # 手机 tag 由同步脚本同步，但不会写成 latest。
+          TAGS=$(echo "$TAGS" | tr ',' '\n' | sed 's/[[:space:]]//g' | grep -E '^(v[0-9]|mobile-stable$|mobile-v[0-9])' | paste -sd, -)
           if [ -z "$TAGS" ]; then
-            echo "::error::没有可同步的应用版本 tag（vX.Y.Z）。拒绝同步 sidecar / 其它非版本 Release。"
+            echo "::error::没有可同步的应用版本 tag（vX.Y.Z）或手机发布 tag（mobile-vX.Y.Z / mobile-stable）。拒绝同步 sidecar / 其它非版本 Release。"
             exit 1
           fi
           echo "Target tags: ${TAGS}"
@@ -185,7 +186,11 @@ jobs:
                 --jq '[.assets[] | (.name + ":" + (.size | tostring))] | sort | join("|")' 2>/dev/null) || sig=""
               runtime_count=$(gh api "repos/${{ github.repository }}/releases/tags/${TAG}" \
                 --jq '[.assets[] | select(.name | startswith("dsh-runtime-") and endswith(".tgz"))] | length' 2>/dev/null) || runtime_count=0
-              if [ -n "$sig" ] && [ "$sig" = "$last_sig" ] && [ "$runtime_count" -ge 6 ]; then
+              need_runtime=1
+              case "$TAG" in
+                mobile-stable|mobile-v*) need_runtime=0 ;;
+              esac
+              if [ -n "$sig" ] && [ "$sig" = "$last_sig" ] && { [ "$need_runtime" -eq 0 ] || [ "$runtime_count" -ge 6 ]; }; then
                 stable=$((stable + 1))
               else
                 stable=0

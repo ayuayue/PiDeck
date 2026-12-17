@@ -14,14 +14,17 @@ import test from "node:test";
 import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 
 const src = mainIpcSource;
-test("before-quit：preventDefault + 有界等待清理后再 quit，重入放行", () => {
+test("before-quit：preventDefault + 有界等待清理后再 quit，清理完成前重入继续挡住", () => {
 	const block = src.match(/^app\.on\("before-quit"[\s\S]*?^\}\);/m)?.[0] ?? "";
 	assert.ok(block, "before-quit 监听存在");
+	assert.match(block, /if \(quitCleanupFinished\) return;/, "只有清理完成后的 quit 才放行");
 	assert.match(block, /event\.preventDefault\(\)/, "必须挡住默认退出等异步清理完成");
+	assert.match(block, /if \(quitCleanupStarted\) return;/, "清理进行中的重入必须先挡住再返回");
 	assert.match(block, /Promise\.race\(\[\s*quitCleanup\.runAll\(\)/, "清理必须被执行且有总预算兜底");
-	assert.match(block, /\.finally\(\s*\(\)\s*=>\s*\{\s*app\.quit\(\)/, "清理结束后重新触发退出");
-	assert.match(block, /quitCleanupStarted/, "重入守卫：quit() 重入 before-quit 时放行");
+	assert.match(block, /quitCleanupFinished = true;[\s\S]*?app\.quit\(\)/, "清理结束后先标记完成再重新触发退出");
 	assert.match(block, /setTimeout\(\s*resolve\s*,\s*5000\s*\)\.unref\(\)/, "预算定时器不得阻塞进程退出");
+	const closed = src.match(/^app\.on\("window-all-closed"[\s\S]*?^\}\);/m)?.[0] ?? "";
+	assert.match(closed, /quitCleanupStarted && !quitCleanupFinished/, "关窗不得在清理完成前再次 quit");
 });
 
 test("feishuBridge 已登记 quitCleanup（闭包读当前实例）", () => {

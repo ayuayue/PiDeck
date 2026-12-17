@@ -1,0 +1,313 @@
+name: Memory benchmark (manual)
+
+# 只允许手动触发：默认不跑。hosted runner 只用于短基准（默认 3 轮切换），
+# 72 小时 soak 必须在本地机器执行，见 docs/memory-optimization.md「72 小时 soak」。
+on:
+  workflow_dispatch:
+    inputs:
+      label:
+        description: "报告标签前缀"
+        required: false
+        default: "manual"
+      linux:
+        description: "Linux 无 swap：默认渲染 + 软件渲染两个矩阵"
+        type: boolean
+        default: true
+      macos:
+        description: "macOS 原生默认渲染"
+        type: boolean
+        default: true
+      windows:
+        description: "Windows 默认渲染（可选）"
+        type: boolean
+        default: false
+      sessions:
+        description: "合成历史会话数（4..32）"
+        required: false
+        default: "16"
+      turns:
+        description: "每条会话轮数（8..120）"
+        required: false
+        default: "40"
+      loops:
+        description: "最少切换循环数（1..6）"
+        required: false
+        default: "3"
+      soak_minutes:
+        description: "最低持续切换分钟数；hosted 上限 300（>6h 请在本地跑）"
+        required: false
+        default: "0"
+
+permissions:
+  contents: read
+
+# 不做取消：基准中途被杀会留下半份报告，人工触发的运行要完整。
+concurrency:
+  group: memory-benchmark-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  linux:
+    name: Linux no-swap (${{ matrix.rendering }})
+    if: ${{ inputs.linux }}
+    runs-on: ubuntu-latest
+    # 300 分钟 soak + 构建余量，低于 hosted runner 6 小时硬上限。
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        rendering: [default, software]
+    env:
+      PIDECK_MEMORY_BENCHMARK: "1"
+      PIDECK_MEMORY_BENCHMARK_LABEL: ${{ inputs.label }}-linux-${{ matrix.rendering }}
+      PIDECK_MEMORY_BENCHMARK_SESSIONS: ${{ inputs.sessions }}
+      PIDECK_MEMORY_BENCHMARK_TURNS: ${{ inputs.turns }}
+      PIDECK_MEMORY_BENCHMARK_LOOPS: ${{ inputs.loops }}
+      PIDECK_MEMORY_BENCHMARK_SOAK_MINUTES: ${{ inputs.soak_minutes }}
+      PIDECK_SOFTWARE_RENDERING: ${{ matrix.rendering == 'software' && '1' || '0' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate inputs
+        shell: bash
+        run: |
+          soak="$PIDECK_MEMORY_BENCHMARK_SOAK_MINUTES"
+          if ! [[ "$soak" =~ ^[0-9]+$ ]]; then
+            echo "soak_minutes 必须是非负整数" >&2
+            exit 1
+          fi
+          if (( soak > 300 )); then
+            echo "hosted runner 上限 300 分钟；72 小时 soak 请按 docs/memory-optimization.md 在本地跑" >&2
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+          cache: npm
+
+      - name: Setup Go (native sidecars)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: |
+            native/xue-index/go.sum
+            native/session-index/go.sum
+            native/file-index/go.sum
+            native/session-store/go.sum
+            native/remote-sftp/go.sum
+
+      - name: Install Electron system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb libgtk-3-0 libnss3 libgbm1 libxss1 \
+            libxshmfence1 libgl1 libxtst6
+          sudo apt-get install -y --no-install-recommends libasound2t64 \
+            || sudo apt-get install -y --no-install-recommends libasound2
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate app icon
+        run: npm run make-icon
+
+      # 最小运行时构建：本地包 + 五个 native sidecar + electron-vite 主/渲染产物。
+      # 不跑全量 build（runtime:pack、typecheck、打包都不参与基准）。
+      - name: Build runtime (packages, sidecars, electron-vite)
+        run: |
+          npm run build:packages
+          npm run build:xue-index
+          npm run build:session-index
+          npm run build:file-index
+          npm run build:session-store
+          npm run build:remote-sftp
+          npm run build:fast
+
+      # 这一档要验证的是「裸机无 swap + 软件渲染」。runner 自带 swapfile，
+      # 关不掉就直接失败，不能让带 swap 的结果冒充 no-swap。
+      - name: Disable swap (fail if any device remains)
+        shell: bash
+        run: |
+          sudo swapoff -a
+          if [ "$(wc -l < /proc/swaps)" -gt 1 ]; then
+            echo "仍有 swap 设备，拒绝继续：" >&2
+            cat /proc/swaps >&2
+            exit 1
+          fi
+          cat /proc/swaps
+
+      # hosted runner 的 node_modules/electron 不是 deb 安装，chrome-sandbox 没有 SUID；
+      # 用 sudo 修正（容器里才需要 --no-sandbox，这里不需要改产品启动参数）。
+      - name: Fix Electron chrome-sandbox permissions
+        run: |
+          sudo chown root:root node_modules/electron/dist/chrome-sandbox
+          sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
+
+      - name: Run memory benchmark
+        run: xvfb-run -a npx playwright test e2e/memory-process-tree-benchmark.spec.ts --workers=1 --trace=off
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-benchmark-${{ inputs.label }}-linux-${{ matrix.rendering }}
+          path: .tmp/memory-benchmark/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  macos:
+    name: macOS native (default rendering)
+    if: ${{ inputs.macos }}
+    runs-on: macos-latest
+    timeout-minutes: 330
+    env:
+      PIDECK_MEMORY_BENCHMARK: "1"
+      PIDECK_MEMORY_BENCHMARK_LABEL: ${{ inputs.label }}-macos-native
+      PIDECK_MEMORY_BENCHMARK_SESSIONS: ${{ inputs.sessions }}
+      PIDECK_MEMORY_BENCHMARK_TURNS: ${{ inputs.turns }}
+      PIDECK_MEMORY_BENCHMARK_LOOPS: ${{ inputs.loops }}
+      PIDECK_MEMORY_BENCHMARK_SOAK_MINUTES: ${{ inputs.soak_minutes }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate inputs
+        shell: bash
+        run: |
+          soak="$PIDECK_MEMORY_BENCHMARK_SOAK_MINUTES"
+          if ! [[ "$soak" =~ ^[0-9]+$ ]]; then
+            echo "soak_minutes 必须是非负整数" >&2
+            exit 1
+          fi
+          if (( soak > 300 )); then
+            echo "hosted runner 上限 300 分钟；72 小时 soak 请按 docs/memory-optimization.md 在本地跑" >&2
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+          cache: npm
+
+      - name: Setup Go (native sidecars)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: |
+            native/xue-index/go.sum
+            native/session-index/go.sum
+            native/file-index/go.sum
+            native/session-store/go.sum
+            native/remote-sftp/go.sum
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate app icon
+        run: npm run make-icon
+
+      - name: Build runtime (packages, sidecars, electron-vite)
+        run: |
+          npm run build:packages
+          npm run build:xue-index
+          npm run build:session-index
+          npm run build:file-index
+          npm run build:session-store
+          npm run build:remote-sftp
+          npm run build:fast
+
+      # macOS 的产品代码没有软件渲染开关（index.ts 只在 Linux 消费该 env），
+      # 因此这里只跑原生默认模式，不伪造一个「software」标签。
+      - name: Run memory benchmark
+        run: npx playwright test e2e/memory-process-tree-benchmark.spec.ts --workers=1 --trace=off
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-benchmark-${{ inputs.label }}-macos-native
+          path: .tmp/memory-benchmark/*.json
+          if-no-files-found: warn
+          retention-days: 14
+
+  windows:
+    name: Windows (default rendering)
+    if: ${{ inputs.windows }}
+    runs-on: windows-latest
+    timeout-minutes: 330
+    env:
+      PIDECK_MEMORY_BENCHMARK: "1"
+      PIDECK_MEMORY_BENCHMARK_LABEL: ${{ inputs.label }}-windows-default
+      PIDECK_MEMORY_BENCHMARK_SESSIONS: ${{ inputs.sessions }}
+      PIDECK_MEMORY_BENCHMARK_TURNS: ${{ inputs.turns }}
+      PIDECK_MEMORY_BENCHMARK_LOOPS: ${{ inputs.loops }}
+      PIDECK_MEMORY_BENCHMARK_SOAK_MINUTES: ${{ inputs.soak_minutes }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate inputs
+        shell: bash
+        run: |
+          soak="$PIDECK_MEMORY_BENCHMARK_SOAK_MINUTES"
+          if ! [[ "$soak" =~ ^[0-9]+$ ]]; then
+            echo "soak_minutes 必须是非负整数" >&2
+            exit 1
+          fi
+          if (( soak > 300 )); then
+            echo "hosted runner 上限 300 分钟；72 小时 soak 请按 docs/memory-optimization.md 在本地跑" >&2
+            exit 1
+          fi
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.13.0
+          cache: npm
+
+      - name: Setup Go (native sidecars)
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+          cache-dependency-path: |
+            native/xue-index/go.sum
+            native/session-index/go.sum
+            native/file-index/go.sum
+            native/session-store/go.sum
+            native/remote-sftp/go.sum
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Generate app icon
+        run: npm run make-icon
+
+      - name: Build runtime (packages, sidecars, electron-vite)
+        run: |
+          npm run build:packages
+          npm run build:xue-index
+          npm run build:session-index
+          npm run build:file-index
+          npm run build:session-store
+          npm run build:remote-sftp
+          npm run build:fast
+
+      # Windows runner 自带桌面会话，不需要 xvfb 或 chrome-sandbox 修正。
+      - name: Run memory benchmark
+        run: npx playwright test e2e/memory-process-tree-benchmark.spec.ts --workers=1 --trace=off
+
+      - name: Upload benchmark report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: memory-benchmark-${{ inputs.label }}-windows-default
+          path: .tmp/memory-benchmark/*.json
+          if-no-files-found: warn
+          retention-days: 14

@@ -71,6 +71,10 @@ export class AgentProfileStore {
 		return this.getSnapshot();
 	}
 
+	get revision(): number {
+		return this.state.revision;
+	}
+
 	getSnapshot(): AgentProfileSnapshot {
 		return cloneSerializable({ revision: this.state.revision, agents: this.state.agents, settings: this.state.settings, agentOrder: this.state.agentOrder });
 	}
@@ -171,6 +175,7 @@ export class AgentProfileStore {
 			category: source.category,
 			...(source.model ? { model: { ...source.model } } : {}),
 			...(source.backend ? { backend: source.backend } : {}),
+			...(source.thinkingLevel ? { thinkingLevel: source.thinkingLevel } : {}),
 			createdAt: now,
 			updatedAt: now,
 			usageCount: 0,

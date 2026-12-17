@@ -57,7 +57,7 @@ test("GitHub package enrichment reads the installed package and isolates lookup 
 	const loadProductionTs = createTsSandbox({ stubs: { "../logging/sharedLogger": { getAppLogger: () => null } } });
 	const { PiExtensionCatalog } = loadProductionTs("src/main/extensions/piExtensionCatalog.ts");
 	let fetchImpl = async () => jsonResponse(200, { tag_name: "v1.2.0" });
-	const catalog = new PiExtensionCatalog({ homeDir: () => home, toHostPath: (value) => value, locator: {}, getSettings: () => ({}), getPiDeckSettings: () => ({}), translate: (key) => key, gitHubVersionOptions: { fetchImpl: (...args) => fetchImpl(...args) } });
+	const catalog = new PiExtensionCatalog({ agentDir: () => join(home, ".pi", "agent"), toHostPath: (value) => value, locator: {}, getSettings: () => ({}), getPiDeckSettings: () => ({}), translate: (key) => key, gitHubVersionOptions: { fetchImpl: (...args) => fetchImpl(...args) } });
 	const row = { id: "user:github:owner/repo", source: "git:github.com/owner/repo", path, scope: "user" };
 
 	const updated = await catalog.enrichExtensionVersion(row, async () => {

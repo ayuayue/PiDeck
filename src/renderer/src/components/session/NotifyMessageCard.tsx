@@ -45,7 +45,7 @@ export const NotifyMessageCard = memo(function NotifyMessageCard(props: { messag
 				{/* 整行可点：图标 + 标题 + 子代理名 + 折叠预览 + 时间 + chevron */}
 				<button
 					type="button"
-					className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-left text-caption transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+					className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 					onClick={() => setExpanded((value) => !value)}
 					aria-expanded={expanded}
 					title={expanded ? t("notify.collapse") : t("notify.expand")}
@@ -60,7 +60,7 @@ export const NotifyMessageCard = memo(function NotifyMessageCard(props: { messag
 				</button>
 				{/* 折叠体走共享折叠原语：真高度渐变 + exit 后卸载；display:contents 根不生成盒子，折叠态零空档。 */}
 				<Collapsible open={expanded} className="contents">
-					<CollapsibleContent className="border-t border-border-subtle px-2 py-1.5">
+					<CollapsibleContent className="border-t border-border-subtle px-2 py-1">
 						{/* 原文整体展示：解析只是「摘要」，不能被当成唯一事实来源 */}
 						<p className="m-0 whitespace-pre-wrap break-words text-caption leading-relaxed text-text-secondary">{stripAnsi(props.message.text ?? "")}</p>
 					</CollapsibleContent>

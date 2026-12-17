@@ -37,14 +37,14 @@ export function HostPluginDockButtons({ projectId, sessionId }: { projectId?: st
 				const trigger = (
 					<button
 						type="button"
-						className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-body text-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted/60 active:scale-[0.99]"
+						className="group flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-control text-text-secondary hover:text-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-muted/60 active:scale-[0.99]"
 						aria-label={row.title}
 						title={row.title}
 						// popover 面板由 PopoverTrigger 接管点击（asChild 会合并 onClick），这里不再自己开面板。
 						onClick={row.presentation === "popover" ? undefined : () => (selectedRow && row.presentation === "page" ? openPanel(null) : openPanel({ pluginId: row.pluginId, panelId: row.panelId }))}
 					>
 						<row.icon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-						<span className="min-w-0 flex-1 truncate font-medium">{row.title}</span>
+						<span className="min-w-0 flex-1 truncate">{row.title}</span>
 					</button>
 				);
 				if (row.presentation !== "popover") return <Fragment key={row.key}>{trigger}</Fragment>;

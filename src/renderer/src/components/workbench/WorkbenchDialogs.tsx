@@ -1,5 +1,6 @@
 import type { useCuaApproval } from "../overlays/CuaApprovalDialog";
 import { CuaApprovalDialog } from "../overlays/CuaApprovalDialog";
+import { MobilePairingApprovalDialog } from "../overlays/MobilePairingApprovalDialog";
 import { CommandPalette } from "../overlays/CommandPalette";
 import { CommandPaletteOnboarding } from "../overlays/CommandPaletteOnboarding";
 import { DataEnvMismatchDialog } from "../app/DataEnvMismatchDialog";
@@ -49,6 +50,7 @@ export function WorkbenchDialogs({ palette, cuaApproval }: WorkbenchDialogsProps
 
 			{/* CUA 操作审批弹框：pi Agent 注入鼠标/键盘前的用户确认（事件驱动，根级渲染） */}
 			<CuaApprovalDialog request={cuaApproval.request} pendingCount={cuaApproval.pendingCount} responding={cuaApproval.responding} open={cuaApproval.open} onOpenChange={cuaApproval.setOpen} onRespond={(allowed) => void cuaApproval.respond(allowed)} onCancel={cuaApproval.cancel} />
+			<MobilePairingApprovalDialog />
 		</>
 	);
 }

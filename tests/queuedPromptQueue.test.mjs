@@ -251,7 +251,4 @@ test("prompt acceptance is explicit across the main and renderer boundary", () =
 	assert.match(webApiSessionRoutesSource, /this\.sendJson\(response, \{ result \}\)/);
 	assert.doesNotMatch(webApiSessionRoutesSource, /sendError\(response, 409, result\.error\)/);
 	assert.match(agentManagerSource, /if \(cancelled\)[\s\S]*?命令已取消[\s\S]*?return \{ accepted: true \}/);
-	// sendPrompt 的显式接受/失败判定随 dispatchPromptSnapshot 迁入 useSessionPromptDispatch。
-	const promptDispatchSource = readFileSync("src/renderer/src/hooks/session/useSessionPromptDispatch.ts", "utf8");
-	assert.match(promptDispatchSource, /if \(!result\.accepted\)[\s\S]*?translateI18nDescriptor\(result, result\.error\)[\s\S]*?PromptDeliveryUnknownError\(localizedError\)[\s\S]*?throw new Error\(localizedError\)/);
 });

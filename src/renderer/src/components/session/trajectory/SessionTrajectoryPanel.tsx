@@ -48,7 +48,7 @@ export function SessionTrajectoryPanel() {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col" data-session-view="trajectory">
-			{coverageNotice ? <p className="shrink-0 border-b border-border/60 px-3 py-1.5 text-caption text-muted-foreground">{coverageNotice}</p> : null}
+			{coverageNotice ? <p className="shrink-0 border-b border-border/60 px-3 py-1 text-caption text-muted-foreground">{coverageNotice}</p> : null}
 			<div className="min-h-0 flex-1">
 				<SessionTrajectoryView
 					sessionId={sessionId}

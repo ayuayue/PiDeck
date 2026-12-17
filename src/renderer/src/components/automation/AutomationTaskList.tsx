@@ -158,7 +158,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 				title={projectId ? t("automation.emptyProjectTasks") : t("automation.emptyTasks")}
 				description={t("automation.emptyTasksDesc")}
 				action={
-					<Button size="sm" onClick={onCreateTask} className="h-8 gap-1.5 text-xs">
+					<Button size="sm" onClick={onCreateTask} className="h-8 gap-1 text-xs">
 						<Plus className="size-3.5" />
 						{t("automation.createTask")}
 					</Button>
@@ -202,7 +202,7 @@ export function AutomationTaskList({ projectId, onEditTask, onCreateTask }: Auto
 								<TableRow key={task.id}>
 									<TableCell className="min-w-56 whitespace-normal">
 										<div className="flex min-w-0 flex-col gap-1">
-											<div className="flex min-w-0 items-center gap-1.5">
+											<div className="flex min-w-0 items-center gap-1">
 												<span className="truncate text-xs font-medium text-foreground">{task.name}</span>
 												{task.mode === "plan" && (
 													<Badge variant="outline" size="sm">

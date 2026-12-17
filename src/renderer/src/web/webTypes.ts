@@ -6,6 +6,7 @@
  */
 
 import type { AgentUiBatchQuestion, SessionModelPreference, WebSecurityState } from "../../../shared/types";
+import type { AcpToolProtocol } from "../../../shared/types/acp";
 
 export type WebProject = {
 	id: string;
@@ -86,6 +87,8 @@ export type WebState = {
  * 智能体投影（/api/agents）：与桌面「智能体」页同一份 AgentProfileStore。
  * Web 端只读 + 「使用」（建会话并落绑定）；创建/编辑/删除留在桌面端。
  */
+import type { ModelThinkingLevel } from "../../../shared/modelThinkingLevels";
+
 export type WebAgentProfile = {
 	id: string;
 	name: string;
@@ -95,13 +98,14 @@ export type WebAgentProfile = {
 	builtin: boolean;
 	backend?: "pi" | "dsh";
 	model?: { provider: string; modelId: string };
+	thinkingLevel?: ModelThinkingLevel;
 	systemPrompt?: string;
 	usageCount: number;
 	updatedAt: number;
 };
 
 /** /api/state 下发的 ACP 工具条目（command/args/env 不外发）。 */
-export type WebAcpTool = { id: string; name: string };
+export type WebAcpTool = { id: string; name: string; protocol?: AcpToolProtocol };
 
 /** 上下文用量环（P2）：来自 runtime state 轮询，字段与 AgentManager 聚合同名。 */
 export type WebContextUsage = {
@@ -118,6 +122,10 @@ export type WebContextUsage = {
 	/** 当前模型的供应商名（runtime state 直出，AgentManager 由 model.provider 归一）。
 	 *  头部额度区块靠它查用量探针；会话记录的 model.provider 只在无 runtime 时兜底。 */
 	provider?: string;
+	/** runtime 正在用的模型。会话记录还是空的时候，输入框用它补 pill，避免看起来没选模型。 */
+	modelId?: string;
+	modelName?: string;
+	thinkingLevel?: string;
 };
 
 /** 文件抽屉节点（P3）：后端已剥离绝对路径，只留项目内相对信息。 */

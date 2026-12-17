@@ -6,6 +6,9 @@ import { spawnAcpProcess, shutdownAcpProcess, type AcpProcessHostDeps } from "./
 import { ACP_PROTOCOL_VERSION } from "./acpProtocol";
 import { listCodeBuddySessionHeaders } from "./codeBuddySessionDiscovery";
 import { listCodexSessionHeaders } from "./codexSessionDiscovery";
+import { acpSessionNamespace, acpSessionNamespaces } from "./acpSessionNamespace";
+
+export { acpSessionNamespace };
 
 export type DiscoveredAcpSession = {
 	namespace: string;
@@ -15,6 +18,12 @@ export type DiscoveredAcpSession = {
 	title?: string;
 	createdAt?: number;
 	updatedAt?: number;
+};
+
+export type AcpProjectScanResult = {
+	sessions: DiscoveredAcpSession[];
+	tools: AcpToolConfig[];
+	errors: Array<{ toolId: string; toolName: string; message: string }>;
 };
 
 export type AcpDiscoveryBatchHandler = (sessions: readonly DiscoveredAcpSession[], namespaces: ReadonlyMap<string, string>) => Promise<void>;
@@ -32,29 +41,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function record(value: unknown): Record<string, unknown> {
 	return isRecord(value) ? value : {};
-}
-
-/** Only known adapters in the default data directory share an identity with the Pi importers. */
-export function acpSessionNamespace(tool: AcpToolConfig): string {
-	const isolated = `tool:${tool.id}`;
-	if (Object.keys(tool.env ?? {}).some((key) => /^(HOME|USERPROFILE|CODEX_HOME|CLAUDE_CONFIG_DIR)$/i.test(key))) return isolated;
-	const command = win32
-		.basename(tool.command)
-		.toLowerCase()
-		.replace(/\.(?:exe|cmd|bat|ps1)$/, "");
-	if (tool.protocol === "codex-app-server") {
-		return command === "codex" && tool.args.length === 1 && tool.args[0] === "app-server" && !process.env.CODEX_HOME ? "codex" : isolated;
-	}
-	const isCodeBuddy = (command === "codebuddy" && tool.args.length === 1 && tool.args[0] === "--acp") || (command === "npx" && tool.args.length === 3 && tool.args[0] === "-y" && /^@tencent-ai\/codebuddy-code(?:@[^\s]+)?$/.test(tool.args[1]) && tool.args[2] === "--acp");
-	if (isCodeBuddy) {
-		const customHome = Object.keys(tool.env ?? {}).some((key) => /^CODEBUDDY_(?:HOME|CONFIG_DIR)$/i.test(key)) || process.env.CODEBUDDY_HOME || process.env.CODEBUDDY_CONFIG_DIR;
-		return customHome ? isolated : "codebuddy";
-	}
-	// Extra arguments or wrappers may redirect storage; only default invocations share import identities.
-	const adapter = command === "npx" && tool.args.length === 2 && tool.args[0] === "-y" && /^@agentclientprotocol\/(?:codex-acp|claude-agent-acp)(?:@[^\s]+)?$/.test(tool.args[1]) ? tool.args[1].split("/")[1].split("@")[0] : tool.args.length === 0 ? command : undefined;
-	if (adapter === "codex-acp" && !process.env.CODEX_HOME) return "codex";
-	if (adapter === "claude-agent-acp" && !process.env.CLAUDE_CONFIG_DIR) return "claude";
-	return isolated;
 }
 
 export function selectAcpDiscoveryTools(tools: readonly AcpToolConfig[]): AcpToolConfig[] {
@@ -130,7 +116,7 @@ export class AcpSessionDiscovery {
 	discover(projectPath: string, config: DiscoveryConfig, onBatch: AcpDiscoveryBatchHandler): Promise<void> {
 		const task = this.queue.then(async () => {
 			const tools = config.getTools();
-			const namespaces = new Map(tools.map((tool) => [tool.id, acpSessionNamespace(tool)]));
+			const namespaces = acpSessionNamespaces(tools);
 			const enabled = (toolId: string) => !this.stopped && config.isEnabled() && config.getTools().some((tool) => tool.id === toolId && tool.enabled);
 			for (const tool of selectAcpDiscoveryTools(tools)) {
 				if (!enabled(tool.id)) continue;
@@ -171,14 +157,75 @@ export class AcpSessionDiscovery {
 		return task;
 	}
 
-	private async scanTool(tool: AcpToolConfig, cwd: string, proxy: AcpProcessHostDeps["proxy"]): Promise<DiscoveredAcpSession[]> {
+	/** 按需单次只读扫描（导入弹窗使用）：不写 catalog，不与其他项目长队列互斥，返回分工具结果与错误。 */
+	async scanProject(projectPath: string, config: DiscoveryConfig, options: { toolId?: string; signal?: AbortSignal } = {}): Promise<AcpProjectScanResult> {
+		if (this.stopped || !config.isEnabled()) return { sessions: [], tools: [], errors: [] };
+		const selected = selectAcpDiscoveryTools(config.getTools());
+		const targetTools = options.toolId ? selected.filter((tool) => tool.id === options.toolId) : selected;
+		const byKey = new Map<string, DiscoveredAcpSession>();
+		const errors: AcpProjectScanResult["errors"] = [];
+		const mergeSession = (session: DiscoveredAcpSession) => {
+			const key = JSON.stringify([session.namespace, session.sessionId]);
+			const prev = byKey.get(key);
+			if (!prev) {
+				byKey.set(key, session);
+				return;
+			}
+			byKey.set(key, {
+				...prev,
+				title: session.title || prev.title,
+				createdAt: prev.createdAt ?? session.createdAt,
+				updatedAt: Math.max(prev.updatedAt ?? 0, session.updatedAt ?? 0) || undefined,
+			});
+		};
+		for (const tool of targetTools) {
+			if (this.stopped || options.signal?.aborted) break;
+			let diskCount = 0;
+			if (acpSessionNamespace(tool) === "codex" && !process.env.CODEX_HOME) {
+				const abort = new AbortController();
+				const onOuterAbort = () => abort.abort(options.signal?.reason);
+				options.signal?.addEventListener("abort", onOuterAbort, { once: true });
+				const timer = setTimeout(() => abort.abort(new Error("Native Codex metadata discovery timed out")), TOOL_TIMEOUT_MS);
+				try {
+					const headers = await listCodexSessionHeaders(join(homedir(), ".codex", "sessions"), (cwd) => isAcpCwdInsideProject(projectPath, cwd), abort.signal);
+					for (const header of headers) {
+						mergeSession({ ...header, namespace: "codex", toolId: tool.id });
+						diskCount += 1;
+					}
+				} catch {
+					// 磁盘元数据失败继续尝试 CLI session/list
+				} finally {
+					clearTimeout(timer);
+					options.signal?.removeEventListener("abort", onOuterAbort);
+				}
+			}
+			if (this.stopped || options.signal?.aborted) break;
+			try {
+				const found = await this.scanTool(tool, projectPath, config.getProxySettings?.(), options.signal);
+				for (const session of found) mergeSession(session);
+			} catch (error) {
+				if (options.signal?.aborted || this.stopped) break;
+				// Codex 磁盘头已成功扫出时，CLI 枚举失败不掩盖已有结果；否则回报工具级错误。
+				if (diskCount === 0) {
+					errors.push({ toolId: tool.id, toolName: tool.name, message: error instanceof Error ? error.message : String(error) });
+				}
+			}
+		}
+		const sessions = [...byKey.values()].sort((left, right) => (right.updatedAt ?? right.createdAt ?? 0) - (left.updatedAt ?? left.createdAt ?? 0));
+		return { sessions, tools: selected, errors };
+	}
+
+	private async scanTool(tool: AcpToolConfig, cwd: string, proxy: AcpProcessHostDeps["proxy"], outerSignal?: AbortSignal): Promise<DiscoveredAcpSession[]> {
 		const { conn, proc, spawnFailure } = spawnAcpProcess(tool, cwd, { ...this.deps, proxy, discoveryOnly: true });
 		const abort = new AbortController();
 		const cancel = (reason: Error) => {
 			abort.abort(reason);
 			conn.close(reason);
 		};
-		this.cancelActiveScan = cancel;
+		const onOuterAbort = () => cancel(outerSignal?.reason instanceof Error ? outerSignal.reason : new Error("ACP session scan cancelled"));
+		outerSignal?.addEventListener("abort", onOuterAbort, { once: true });
+		const prevCancel = this.cancelActiveScan;
+		if (!outerSignal) this.cancelActiveScan = cancel;
 		const timer = setTimeout(() => cancel(new Error("ACP session discovery timed out")), TOOL_TIMEOUT_MS);
 		try {
 			const sessions = await Promise.race([listAcpSessionMetadata(conn, tool, cwd, abort.signal), spawnFailure]);
@@ -186,12 +233,13 @@ export class AcpSessionDiscovery {
 			return sessions;
 		} finally {
 			clearTimeout(timer);
+			outerSignal?.removeEventListener("abort", onOuterAbort);
 			abort.abort();
 			conn.close();
 			try {
 				await shutdownAcpProcess(proc);
 			} finally {
-				this.cancelActiveScan = undefined;
+				if (!outerSignal && this.cancelActiveScan === cancel) this.cancelActiveScan = prevCancel;
 			}
 		}
 	}

@@ -39,7 +39,9 @@ test("compiled renderer CSS emits the spinner utility and its keyframe", async (
 		configFile: false,
 		logLevel: "silent",
 		plugins: [tailwindcss()],
-		server: { middlewareMode: true },
+		// 只做一次 transformRequest，不需要 HMR：留默认 watcher 会递归 crawl 工作区，
+		// 扫到 .alma 下 Portable/Chromium 的锁文件（Cookies）就直接 EBUSY 掉整条用例。
+		server: { middlewareMode: true, watch: null },
 	});
 
 	try {

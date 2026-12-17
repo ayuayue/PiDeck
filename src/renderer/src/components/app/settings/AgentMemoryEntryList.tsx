@@ -373,7 +373,7 @@ export function AgentMemoryEntryList(props: {
 
 					{/* 选择栏：勾选可以跨页（翻页不清空），删除前在这里给出总数与「全选本页」的开关。 */}
 					{selecting ? (
-						<div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle bg-bg-muted px-3 py-1.5">
+						<div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border-subtle bg-bg-muted px-3 py-1">
 							<span className="text-caption tabular-nums text-foreground">{t("settings.agentMemoryBatchSelected", { count: String(selectedEntries.length) })}</span>
 							<Button type="button" variant="ghost" size="xs" disabled={pageIds.length === 0} onClick={togglePage}>
 								{pageAll ? t("settings.agentMemoryBatchUnselectPage") : t("settings.agentMemoryBatchSelectPage")}
@@ -463,8 +463,8 @@ export function AgentMemoryEntryList(props: {
 									) : null}
 									<TableCell className="max-w-0 whitespace-normal">
 										{/* 折叠态单行省略，展开后整段铺开：记忆条目是纯文本，首行通常就是结论。 */}
-										<button type="button" className="flex w-full items-start gap-1.5 text-left text-control text-foreground focus-visible:outline-none" aria-expanded={expanded[row.key] === true} onClick={() => setExpanded((current) => ({ ...current, [row.key]: current[row.key] !== true }))}>
-											<span className="mt-0.5 shrink-0 text-muted-foreground">{expanded[row.key] === true ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}</span>
+										<button type="button" className="flex w-full items-start gap-1 text-left text-control text-foreground focus-visible:outline-none" aria-expanded={expanded[row.key] === true} onClick={() => setExpanded((current) => ({ ...current, [row.key]: current[row.key] !== true }))}>
+											<span className="mt-1 shrink-0 text-muted-foreground">{expanded[row.key] === true ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}</span>
 											{/* 作用域徽标替代分组行：整页一条时间线，靠这一格区分全局 / 项目 / 设备；文件与预算进 title。 */}
 											<Badge variant="neutral" size="sm" className="mt-px max-w-40" title={entryScopeTitle(row.group)}>
 												<span className="min-w-0 truncate">{entryScopeBadge(row.group)}</span>

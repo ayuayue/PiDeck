@@ -3,6 +3,7 @@ import { useAtomValue } from "jotai";
 import { Copy, ImageIcon, PanelRight, Terminal as TerminalIcon } from "lucide-react";
 import type { AgentBackend, SessionChannel, SessionSource, SessionSummary } from "../../../../shared/types";
 import type { AcpToolConfig } from "../../../../shared/types/acp";
+import { findAcpTool } from "../../../../shared/acpToolPresets";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { acpToolsAtom } from "../../atoms/acp-atoms";
@@ -221,8 +222,8 @@ export function SessionBackendBadge(props: { backend?: AgentBackend; className?:
 			data-backend={backend}
 			className={cn("h-4 rounded px-1 text-[9px] font-semibold leading-none tracking-wide", isImageGen ? "border-[var(--color-identity-agent-line)] text-[var(--color-identity-agent)]  " : "border-muted-foreground/40 text-muted-foreground", props.className)}
 		>
-			{isImageGen && <ImageIcon className="mr-0.5 size-2.5" aria-hidden="true" />}
-			{isAcp && <TerminalIcon className="mr-0.5 size-2.5" aria-hidden="true" />}
+			{isImageGen && <ImageIcon className="mr-1 size-2.5" aria-hidden="true" />}
+			{isAcp && <TerminalIcon className="mr-1 size-2.5" aria-hidden="true" />}
 			{label}
 		</Badge>
 	);
@@ -246,7 +247,7 @@ export function SessionBackendMark(props: { backend?: AgentBackend; className?: 
  */
 export function AcpBackendMark(props: { acpToolId?: string | null; className?: string }) {
 	const tools = useAtomValue(acpToolsAtom);
-	const tool = props.acpToolId ? tools.find((item) => item.id === props.acpToolId) : undefined;
+	const tool = findAcpTool(tools, props.acpToolId);
 	return <AcpToolLogo tool={tool} className={props.className} />;
 }
 

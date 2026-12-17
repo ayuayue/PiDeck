@@ -153,9 +153,9 @@ function ChartTooltipContent({
 	const nestLabel = payload.length === 1 && indicator !== "dot";
 
 	return (
-		<div className={cn("grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl", className)}>
+		<div className={cn("grid min-w-[8rem] items-start gap-1 rounded-lg border border-border/50 bg-background px-2 py-1 text-xs shadow-xl", className)}>
 			{!nestLabel ? tooltipLabel : null}
-			<div className="grid gap-1.5">
+			<div className="grid gap-1">
 				{payload
 					.filter((item) => item.type !== "none")
 					.map((item, index) => {
@@ -178,7 +178,7 @@ function ChartTooltipContent({
 														"h-2.5 w-2.5": indicator === "dot",
 														"w-1": indicator === "line",
 														"w-0 border-[1.5px] border-dashed bg-transparent": indicator === "dashed",
-														"my-0.5": nestLabel && indicator === "dashed",
+														"my-1": nestLabel && indicator === "dashed",
 													})}
 													style={
 														{
@@ -190,7 +190,7 @@ function ChartTooltipContent({
 											)
 										)}
 										<div className={cn("flex flex-1 justify-between leading-none", nestLabel ? "items-end" : "items-center")}>
-											<div className="grid gap-1.5">
+											<div className="grid gap-1">
 												{nestLabel ? tooltipLabel : null}
 												<span className="text-muted-foreground">{itemConfig?.label ?? item.name}</span>
 											</div>
@@ -233,7 +233,7 @@ function ChartLegendContent({
 					const itemConfig = getPayloadConfigFromPayload(config, item, key);
 
 					return (
-						<div key={index} className={cn("flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground")}>
+						<div key={index} className={cn("flex items-center gap-1 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground")}>
 							{itemConfig?.icon && !hideIcon ? (
 								<itemConfig.icon />
 							) : (

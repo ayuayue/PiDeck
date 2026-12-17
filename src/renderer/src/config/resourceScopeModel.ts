@@ -30,6 +30,7 @@ export function emptyProjectResourceData(): ProjectResourceListResult {
 		skillLocations: [],
 		overrides: {
 			disabledGlobalExtensions: [],
+			disabledGlobalPackages: [],
 			disabledGlobalSkills: [],
 			disabledGlobalPrompts: [],
 		},
@@ -39,7 +40,7 @@ export function emptyProjectResourceData(): ProjectResourceListResult {
 export function emptyDiscoveryData(): ProjectResourceDiscoveryResult {
 	return {
 		projectResourcesAllowed: false,
-		overrides: { disabledGlobalExtensions: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] },
+		overrides: { disabledGlobalExtensions: [], disabledGlobalPackages: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] },
 		skills: [],
 		prompts: [],
 		extensions: [],
@@ -71,6 +72,16 @@ export function isGlobalDiscoverySource(sourceId: string): boolean {
 export function discoveryRowKey(sourceId: string | undefined, name: string): string {
 	// sourceId 允许缺省：本地提示词模板的 scope 是可选字段，缺省按空来源参与键（不与任何发现来源相等）。
 	return `${sourceId ?? ""}\u0000${name.trim().toLowerCase()}`;
+}
+
+/**
+ * 物理路径去重键：同一份文件既被本地管理目录扫描到、又被运行时发现（例如 settings 显式指向
+ * 已管理目录）时，按规范化后的绝对路径折叠成一条。Windows 盘符/UNC 路径忽略大小写与分隔符，
+ * POSIX 路径保留大小写（避免把 Linux 上两个仅大小写不同的文件误合并）。
+ */
+export function resourcePathKey(path: string | undefined): string {
+	const normalized = (path ?? "").trim().replace(/\\/g, "/");
+	return /^[a-zA-Z]:\//.test(normalized) || normalized.startsWith("//") ? normalized.toLowerCase() : normalized;
 }
 
 /**

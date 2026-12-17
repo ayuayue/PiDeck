@@ -333,7 +333,7 @@ function FilesPanelBody(props: FilesPanelProps & { services: ProjectServices | n
 		>
 			{/* 工具行贴顶，目录紧接其下；无外圈留白，避免滚动文件名从吸顶区上沿露出。 */}
 			<div data-file-tree-toolbar="" className="panel-action-row flex h-7 min-w-0 shrink-0 items-center justify-end gap-1 border-b border-border/40 bg-bg-page-raised px-2 text-xs text-muted-foreground sticky top-0 z-20">
-				<div className="panel-action-buttons flex min-w-0 items-center gap-0.5">
+				<div className="panel-action-buttons flex min-w-0 items-center gap-1">
 					{/* 文件树排序：方向切换与维度选择合并在一个图标菜单内（默认按名称·升序） */}
 					<FileSortControl sortMode={sortMode} sortDirection={sortDirection} onSortModeChange={setSortMode} onToggleDirection={() => setSortDirection((d) => (d === "asc" ? "desc" : "asc"))} />
 					{/* 折叠中间包：开启时深包目录链合并成一行（默认开），与排序互不影响 */}
@@ -419,7 +419,7 @@ function FilesPanelBody(props: FilesPanelProps & { services: ProjectServices | n
 			) : displayFiles.length === 0 ? (
 				// 空态：无项目（纯聊天）与目录为空分开说明。缺了它抽屉就是一片空白，
 				// 用户分不清是加载失败、项目没选，还是目录真的空。
-				<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 px-6 pb-12 text-center text-text-secondary">
+				<div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 px-6 pb-12 text-center text-text-secondary">
 					<FolderOpen size={22} className="mb-1 opacity-40" aria-hidden="true" />
 					<p className="text-control font-medium text-foreground/80">{t(props.projectId && props.projectRoot ? "drawer.filesEmptyTitle" : "drawer.filesNoProjectTitle")}</p>
 					<p className="max-w-[16rem] text-caption leading-5">{t(props.projectId && props.projectRoot ? "drawer.filesEmptyDesc" : "drawer.filesNoProjectDesc")}</p>

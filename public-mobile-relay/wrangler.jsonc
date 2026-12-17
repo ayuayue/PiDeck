@@ -1,0 +1,25 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pideck-mobile-relay",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "account_id": "7a550f5222c5a06652bfa6d26ec40b95",
+  "workers_dev": true,
+  // Public domain binding (pideck-relay.caoayu.eu.org) is intentionally not configured here.
+  // It must be bound explicitly by the operator only after a conflict preflight; the existing
+  // pideck-relay Worker (relay.caoayu.top) must never be overwritten.
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RELAY_HOSTS",
+        "class_name": "RelayHost"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RelayHost"]
+    }
+  ]
+}

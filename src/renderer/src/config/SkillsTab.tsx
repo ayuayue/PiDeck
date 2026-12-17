@@ -6,7 +6,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "../components/
 import { useEffect, useState, type ReactNode } from "react";
 import { ContentTabs } from "./ContentTabs";
 import { Check, FileEdit, Pencil, ShoppingBag, Sparkles, Trash2, X, Store, Globe } from "lucide-react";
-import type { CreatePiSkillInput, PiSkillListResult, PiSkillLocation, PiSkillSummary, ProjectResourceOverrides } from "../../../shared/types";
+import type { CreatePiSkillInput, PiSkillListResult, PiSkillLocation, PiSkillSummary, ProjectResourceDiscoveryResult, ProjectResourceOverrides } from "../../../shared/types";
 import { t } from "../i18n";
 import { SkillStoreTab } from "./SkillStoreTab";
 import { SkillHubStorePanel } from "./SkillHubStorePanel";
@@ -15,7 +15,7 @@ import { useConfigEditor } from "./useConfigEditorApi";
 import { Input } from "../components/ui-shadcn/input";
 import { Textarea } from "../components/ui-shadcn/textarea";
 import { CreateResourceCard, CreateResourceField } from "./ConfigShared";
-import { discoveryRowKey, isGlobalDiscoverySource, isProjectDiscoverySource, type ResourceScope } from "./resourceScopeModel";
+import { discoveryRowKey, isGlobalDiscoverySource, isProjectDiscoverySource, resourcePathKey, type ResourceScope } from "./resourceScopeModel";
 import { buildProjectOverrideKeyIndex, matchesProjectOverride } from "./projectOverrideKeys";
 import { useResourceTogglePending } from "../hooks/useResourceTogglePending";
 import { isGlobalSkillSourceId } from "../../../shared/resourceIdentity";
@@ -32,17 +32,7 @@ export function SkillsTab(props: {
 	projects?: Array<{ id: string; name: string; kind?: string }>;
 	scopeSelector?: ReactNode;
 	projectOverrides: ProjectResourceOverrides;
-	discoverySkills: Array<{
-		id: string;
-		name: string;
-		path: string;
-		dir: string;
-		sourceId: string;
-		sourceLabel: string;
-		description: string;
-		enabled: boolean;
-		managed: boolean;
-	}>;
+	discoverySkills: ProjectResourceDiscoveryResult["skills"];
 	data: PiSkillListResult;
 	loading: boolean;
 	creating: boolean;
@@ -56,6 +46,8 @@ export function SkillsTab(props: {
 	onChangeNewLocation: (value: PiSkillLocation["id"]) => void;
 	onCreate: () => void;
 	onToggle: (skill: PiSkillSummary, enabled: boolean) => void | Promise<void>;
+	/** 包来源技能的项目/全局单项开关（只写包内 skill 过滤，不动包级开关）。 */
+	onToggleDiscovered?: (item: ProjectResourceDiscoveryResult["skills"][number], enabled: boolean) => void | Promise<void>;
 	onDelete: (skill: PiSkillSummary) => void;
 	onEdit: (skill: PiSkillSummary) => void;
 	onRename: (skill: PiSkillSummary, newName: string) => Promise<void>;
@@ -63,13 +55,21 @@ export function SkillsTab(props: {
 	const { data } = props;
 	const { api, remote } = useConfigEditor();
 	// 开关的乐观覆盖：点击立刻翻转显示，写盘 + 刷新结束后清掉（技能写盘很快，但刷新链路仍要等）。
-	const { begin, end, settle, shown } = useResourceTogglePending();
+	const { begin, end, settle, shown, isPending } = useResourceTogglePending();
 	const handleSkillToggle = async (skill: PiSkillSummary, enabled: boolean) => {
 		if (!begin(skill.id, enabled)) return;
 		try {
 			await props.onToggle(skill, enabled);
 		} finally {
 			end(skill.id);
+		}
+	};
+	const handleDiscoveryToggle = async (item: ProjectResourceDiscoveryResult["skills"][number], enabled: boolean) => {
+		if (!props.onToggleDiscovered || !begin(item.id, enabled)) return;
+		try {
+			await props.onToggleDiscovered(item, enabled);
+		} finally {
+			end(item.id);
 		}
 	};
 	// 数据回落后结算乐观覆盖：真值等于目标值才清除（技能开关自身会 await 刷新，这里兜住时序差）。
@@ -81,8 +81,9 @@ export function SkillsTab(props: {
 			const disabledHere = isGlobalSkillSourceId(skill.sourceId) ? matchesProjectOverride(disabledKeys, skill.path) : false;
 			derived[skill.id] = skill.enabled && !disabledHere;
 		}
+		for (const item of props.discoverySkills) derived[item.id] = item.enabled;
 		settle(derived);
-	}, [props.data, props.projectOverrides, settle]);
+	}, [props.data, props.discoverySkills, props.projectOverrides, settle]);
 	const projects = props.projects ?? [];
 	// Project scope shows both sources grouped by ownership; global scope shows global skill dirs only
 	// (runtime-discovered package/settings rows are added below for both scopes).
@@ -91,10 +92,14 @@ export function SkillsTab(props: {
 	const globalSkills = visibleSkills.filter((skill) => skill.sourceId === "pi-global" || skill.sourceId === "agents-global" || skill.sourceId === "pideck-global");
 	const disabledGlobalKeys = buildProjectOverrideKeyIndex(props.projectOverrides.disabledGlobalSkills);
 	const availableLocations = data.locations.filter((location) => (props.scope === "project" ? location.id === "project-pi" || location.id === "project-agents" : location.id === "pi-global" || location.id === "agents-global"));
-	// discovery 行去重：键是 sourceId + name。只按 name 去重会让包/设置提供的同名技能被本地行吞掉，
-	// 而本地行只代表自己的目录，并不代表包里的那一条（见 discoveryRowKey 注释）。
+	// discovery 行去重两个维度：
+	// 1) sourceId + name：只按 name 去重会让包/设置提供的同名技能被本地行吞掉，
+	//    而本地行只代表自己的目录，并不代表包里的那一条（见 discoveryRowKey 注释）。
+	// 2) 物理路径：项目根 .agents/skills 或 settings 显式指向已管理目录时，同一份 SKILL.md
+	//    会同时出现在本地行与只读发现行，按规范化路径折叠，只保留可编辑的本地行。
 	const localSkillKeys = new Set(visibleSkills.map((skill) => discoveryRowKey(skill.sourceId, skill.name)));
-	const uniqueDiscoverySkills = props.discoverySkills.filter((item) => !localSkillKeys.has(discoveryRowKey(item.sourceId, item.name)));
+	const localSkillPaths = new Set(visibleSkills.map((skill) => resourcePathKey(skill.path)));
+	const uniqueDiscoverySkills = props.discoverySkills.filter((item) => !localSkillKeys.has(discoveryRowKey(item.sourceId, item.name)) && !localSkillPaths.has(resourcePathKey(item.path)));
 	const projectDiscoverySkills = uniqueDiscoverySkills.filter((item) => isProjectDiscoverySource(item.sourceId));
 	const globalDiscoverySkills = uniqueDiscoverySkills.filter((item) => isGlobalDiscoverySource(item.sourceId));
 	// 全局页只渲染「全局拥有」的只读发现行（package-user/settings-user）；项目来源只在项目作用域出现。
@@ -173,7 +178,7 @@ export function SkillsTab(props: {
 							<span className="font-mono text-xs tabular-nums text-muted-foreground">{t("config.count.skills", { count: skillRowCount })}</span>
 							<small className="text-caption text-text-tertiary">{t("config.restartHint")}</small>
 						</div>
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1">
 							{/* 与扩展页/设置页统一为 sm 控件高度 */}
 							<Button variant="outline" size="sm" onClick={props.onRefresh} disabled={props.loading}>
 								{t("common.refresh")}
@@ -246,16 +251,16 @@ export function SkillsTab(props: {
 								<TableBody>
 									{props.scope === "project" && projectSkills.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.project")}
 											</TableCell>
 										</TableRow>
 									) : null}
 									{props.scope === "project" && projectSkills.map((skill) => <SkillTableRow key={skill.id} skill={skill} effectiveEnabled={shown(skill.id, skill.enabled)} inherited={false} onToggle={handleSkillToggle} onDelete={props.onDelete} onEdit={props.onEdit} onRename={props.onRename} />)}
-									{props.scope === "project" && projectDiscoverySkills.map((item) => <DiscoveredSkillRow key={item.id} item={item} />)}
+									{props.scope === "project" && projectDiscoverySkills.map((item) => <DiscoveredSkillRow key={item.id} item={item} effectiveEnabled={shown(item.id, item.enabled)} toggling={isPending(item.id)} onToggle={!remote && props.onToggleDiscovered ? handleDiscoveryToggle : undefined} />)}
 									{props.scope === "project" && globalSkills.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.global")}
 											</TableCell>
 										</TableRow>
@@ -268,13 +273,13 @@ export function SkillsTab(props: {
 									{/* 全局拥有的只读发现行：项目作用域在「全局资源」下继承展示，全局作用域单独分组展示 */}
 									{props.scope === "global" && globalDiscoverySkills.length > 0 ? (
 										<TableRow>
-											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+											<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 												{t("config.resourceGroup.discovered")}
 											</TableCell>
 										</TableRow>
 									) : null}
 									{globalDiscoverySkills.map((item) => (
-										<DiscoveredSkillRow key={item.id} item={item} />
+										<DiscoveredSkillRow key={item.id} item={item} effectiveEnabled={shown(item.id, item.enabled)} toggling={isPending(item.id)} onToggle={!remote && props.onToggleDiscovered ? handleDiscoveryToggle : undefined} />
 									))}
 								</TableBody>
 							</Table>
@@ -286,31 +291,21 @@ export function SkillsTab(props: {
 	);
 }
 
-function DiscoveredSkillRow(props: {
-	item: {
-		id: string;
-		name: string;
-		path: string;
-		sourceId: string;
-		sourceLabel: string;
-		description: string;
-		enabled: boolean;
-		managed: boolean;
-	};
-}) {
-	const { item } = props;
+function DiscoveredSkillRow(props: { item: ProjectResourceDiscoveryResult["skills"][number]; effectiveEnabled: boolean; toggling: boolean; onToggle?: (item: ProjectResourceDiscoveryResult["skills"][number], enabled: boolean) => void | Promise<void> }) {
+	const { item, effectiveEnabled } = props;
+	const canToggle = Boolean(item.packageSource && item.packageRelativePath && props.onToggle);
 	return (
 		<TableRow>
 			<TableCell className="min-w-0">
-				<div className="flex min-w-0 flex-col gap-0.5">
+				<div className="flex min-w-0 flex-col gap-1">
 					<div className="flex min-w-0 items-center gap-2">
 						<Sparkles size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
 						<strong className="truncate text-control font-medium text-foreground">{item.name}</strong>
 						<Badge variant="outline" size="sm" title={t("config.resourceManagedHint")}>
-							{t("config.source.global")}
+							{t(isProjectDiscoverySource(item.sourceId) ? "config.source.project" : "config.source.global")}
 						</Badge>
-						<Badge variant={item.enabled ? "success" : "neutral"} size="sm">
-							{item.enabled ? t("common.enabled") : t("common.disabled")}
+						<Badge variant={effectiveEnabled ? "success" : "neutral"} size="sm">
+							{effectiveEnabled ? t("common.enabled") : t("common.disabled")}
 						</Badge>
 					</div>
 					<span className="truncate font-mono text-caption text-muted-foreground">{item.sourceLabel}</span>
@@ -320,7 +315,9 @@ function DiscoveredSkillRow(props: {
 				{/* 不要再叠 block：Tailwind v4 里 .block 排在 .line-clamp-* 之后，会覆盖 -webkit-box 让截断失效。 */}
 				<span className="line-clamp-3">{item.description}</span>
 			</TableCell>
-			<TableCell className="text-right" />
+			<TableCell className="text-right">
+				{canToggle && <Switch checked={effectiveEnabled} onCheckedChange={(checked) => void props.onToggle?.(item, checked)} disabled={props.toggling} title={props.toggling ? t("config.extensionToggling") : effectiveEnabled ? t("common.disable") : t("common.enabled")} aria-busy={props.toggling} />}
+			</TableCell>
 		</TableRow>
 	);
 }
@@ -389,7 +386,7 @@ function SkillTableRow(props: {
 						</Button>
 					</div>
 				) : (
-					<div className="flex min-w-0 flex-col gap-0.5">
+					<div className="flex min-w-0 flex-col gap-1">
 						<div className="flex min-w-0 items-center gap-2">
 							<Sparkles size={14} strokeWidth={1.8} className="shrink-0 text-text-tertiary" />
 							<strong className="truncate text-control font-medium text-foreground">{skill.name}</strong>
@@ -406,7 +403,7 @@ function SkillTableRow(props: {
 						</div>
 						<span className="truncate font-mono text-caption text-muted-foreground">{skill.sourceLabel}</span>
 						{skill.warnings.length > 0 && (
-							<div className="flex flex-col gap-0.5">
+							<div className="flex flex-col gap-1">
 								{skill.warnings.map((warning) => (
 									<span key={warning} className="truncate text-caption text-destructive">
 										{warning}

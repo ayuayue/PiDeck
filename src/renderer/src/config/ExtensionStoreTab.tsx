@@ -11,7 +11,7 @@ import { StoreSearchBar } from "./StoreSearchBar";
 /**
  * 扩展商店（pi.dev Package Catalog）视图。
  *
- * 数据源是主进程抓取的 pi.dev 目录页（无公开 JSON API），本组件只负责
+ * 主进程优先查询 pi.dev，目录不可用时改查 npm Registry。本组件只负责
  * 查询参数（搜索/类型/排序/页码）与展示；安装复用扩展管理的 install 链路
  * （`pi install npm:<name>`），安装成功后通过 onInstalled 通知父级刷新已安装列表。
  */
@@ -63,12 +63,15 @@ export function ExtensionStoreTab(props: {
 	const { api } = useConfigEditor();
 	const [query, setQuery] = useState("");
 	/** 已提交的搜索词：只有回车/搜索按钮触发才更新，避免每敲一个字符就打一次 pi.dev 目录 */
-	const [appliedQuery, setAppliedQuery] = useState("");
+	const [appliedQuery, setAppliedQuery] = useState<string | null>(null);
 	const [type, setType] = useState("");
 	const [sort, setSort] = useState<"downloads" | "recent">("downloads");
 	const [page, setPage] = useState(1);
 	const [catalog, setCatalog] = useState<PiPackageCatalog | null>(null);
 	const [loading, setLoading] = useState(false);
+	const [verifying, setVerifying] = useState(false);
+	const [retried, setRetried] = useState(false);
+	const requestedQuery = useRef<PiPackageCatalogQuery>({});
 	const [error, setError] = useState<string | null>(null);
 	const [installing, setInstalling] = useState<string | null>(null);
 	// 请求竞态防护：只采纳最后一次发起的请求结果（切页/改筛选时旧响应丢弃）
@@ -80,16 +83,16 @@ export function ExtensionStoreTab(props: {
 	}, []);
 
 	const load = useCallback(
-		async (opts: { page?: number; refresh?: boolean } = {}) => {
+		async (opts: { page?: number; refresh?: boolean; afterVerification?: boolean } = {}) => {
+			if (appliedQuery === null) return;
+			setRetried(!!opts.afterVerification);
 			const seq = ++requestSeq.current;
+			requestedQuery.current = { page: opts.page ?? page, query: appliedQuery.trim(), type, sort };
 			setLoading(true);
 			setError(null);
 			try {
 				const data = await api.extensions.catalog({
-					page: opts.page ?? page,
-					query: appliedQuery.trim(),
-					type,
-					sort,
+					...requestedQuery.current,
 					...(opts.refresh ? { refresh: true } : {}),
 				});
 				if (seq !== requestSeq.current) return; // 已被更新的请求覆盖
@@ -98,6 +101,7 @@ export function ExtensionStoreTab(props: {
 			} catch (err) {
 				if (seq !== requestSeq.current) return;
 				console.error("[ExtensionStore] Catalog failed", err);
+				setCatalog(null);
 				setError(t("config.extensionStoreLoadError"));
 			} finally {
 				if (seq === requestSeq.current) setLoading(false);
@@ -106,20 +110,20 @@ export function ExtensionStoreTab(props: {
 		[page, appliedQuery, type, sort],
 	);
 
-	// 搜索词不参与自动加载：只在 appliedQuery / 类型 / 排序 变化时回到第一页重新加载；
-	// 挂载时该 effect 同样执行，即为首次加载
+	// null 表示还未提交；主动提交空字符串才浏览全部。
 	useEffect(() => {
+		if (appliedQuery === null) return;
 		void load({ page: 1 });
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [appliedQuery, type, sort]);
 
 	/** 手动提交搜索（回车 / 搜索按钮）：词未变化时直接重载（按钮语义含 refresh，可绕过目录缓存） */
 	const submitSearch = (refresh = false) => {
-		if (query.trim() === appliedQuery.trim()) {
+		if (query.trim() === appliedQuery?.trim()) {
 			void load({ page: 1, ...(refresh ? { refresh: true } : {}) });
 		} else {
 			// appliedQuery 变化会命中上面的 effect，自动回到第一页
-			setAppliedQuery(query);
+			setAppliedQuery(query.trim());
 		}
 	};
 
@@ -152,13 +156,28 @@ export function ExtensionStoreTab(props: {
 		showNotice(t("app.codeCopied"), 1200);
 	};
 
+	const verifyCatalog = async () => {
+		const seq = requestSeq.current;
+		setVerifying(true);
+		try {
+			const closed = await api.extensions.verifyCatalog(requestedQuery.current);
+			if (!closed) showNotice(t("config.extensionStoreVerifyError"), 4500, "error");
+			else if (seq === requestSeq.current) await load({ page: requestedQuery.current.page, afterVerification: true });
+		} catch {
+			showNotice(t("config.extensionStoreVerifyError"), 4500, "error");
+		} finally {
+			setVerifying(false);
+		}
+	};
+
+	const fallback = catalog?.stale ? t("config.extensionStoreStale") : catalog?.source === "npm" ? t("config.extensionStoreNpm") : null;
 	const total = catalog?.total ?? 0;
 	const lastPage = catalog?.lastPage ?? 1;
 
 	return (
 		<div className="prompt-store-tab">
 			{/* 搜索 + 类型 + 排序工具栏（一行 flex：搜索框占满剩余宽度，两个下拉固定宽度并排右侧） */}
-			<div className="flex items-center gap-2.5">
+			<div className="flex items-center gap-2">
 				<StoreSearchBar
 					ref={searchInputRef}
 					value={query}
@@ -196,7 +215,19 @@ export function ExtensionStoreTab(props: {
 				</Select>
 			</div>
 
-			{error && <div className="mb-3.5 rounded-sm border border-danger/20 bg-danger-soft px-3.5 py-2.5 text-control leading-relaxed text-danger whitespace-pre-line">{error}</div>}
+			{appliedQuery === null && <div className="py-12 text-center text-control text-text-tertiary">{t("config.extensionStoreIdle")}</div>}
+
+			{!loading && !verifying && (error || fallback) && (
+				<div className="flex items-center justify-between gap-3 rounded-sm border px-3 py-2 text-control">
+					<div role="status">
+						<div className={error ? "text-danger" : "text-text-secondary"}>{error ?? fallback}</div>
+						<div className="text-text-tertiary">{retried ? t("config.extensionStoreRetryHint") : t("config.extensionStoreVerifyHint")}</div>
+					</div>
+					<Button variant="outline" size="sm" disabled={verifying || loading} onClick={verifyCatalog}>
+						{t("config.extensionStoreVerify")}
+					</Button>
+				</div>
+			)}
 
 			{loading && !catalog && <div className="py-12 text-center text-control text-text-tertiary">{t("config.promptStoreSearching")}</div>}
 
@@ -245,12 +276,12 @@ export function ExtensionStoreTab(props: {
 									>
 										<Copy size={14} strokeWidth={1.8} />
 									</Button>
-									{/* 打开 pi.dev 详情页（系统浏览器） */}
+									{/* 打开对应来源的详情页（系统浏览器） */}
 									<Button
 										variant="ghost"
 										size="icon-sm"
 										className="size-7"
-										title={t("config.extensionStoreOpenPage")}
+										title={item.pageUrl === item.npmUrl ? `npm · ${t("common.details")}` : t("config.extensionStoreOpenPage")}
 										onClick={(e) => {
 											e.stopPropagation();
 											handleOpenPage(item);

@@ -23,12 +23,12 @@ export function MiniOverlaySurface(props: MiniOverlayWorkspaceOptions & { onSwit
 
 	return (
 		<section className="mini-overlay-root flex min-h-0 flex-1 flex-col bg-bg-app text-foreground">
-			<header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 bg-bg-panel/75 px-2.5 [-webkit-app-region:drag]">
+			<header className="flex h-12 shrink-0 items-center gap-2 border-b border-border/60 bg-bg-panel/75 px-2 [-webkit-app-region:drag]">
 				<div className="flex min-w-0 flex-1 items-center gap-2">
 					<LogoMark size={22} />
 					<span className="truncate text-xs font-semibold">{sessionVisible ? workspace.session?.title : t("miniOverlay.title")}</span>
 				</div>
-				<div className="flex shrink-0 items-center gap-0.5 [-webkit-app-region:no-drag]">
+				<div className="flex shrink-0 items-center gap-1 [-webkit-app-region:no-drag]">
 					<Button type="button" variant="ghost" size="icon-sm" className="size-7" disabled={busy} onClick={workspace.showHome} title={t("miniOverlay.home")} aria-label={t("miniOverlay.home")}>
 						<Home />
 					</Button>
@@ -98,13 +98,13 @@ function MiniOverlayHome({ workspace }: { workspace: MiniOverlayWorkspace }) {
 			{workspace.activeSessions.length > 0 ? (
 				<div className="flex flex-col gap-2">
 					<h2 className="text-xs font-medium text-muted-foreground">{t("miniOverlay.activeSessions")}</h2>
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-1">
 						{workspace.activeSessions.map((active) => (
 							<Button
 								key={active.id}
 								type="button"
 								variant="ghost"
-								className={active.isRunning ? "h-auto min-h-12 shrink-0 justify-start gap-2.5 border border-success/35 bg-success/8 px-3 py-2 text-left" : "h-auto min-h-12 shrink-0 justify-start gap-2.5 border border-border/60 px-3 py-2 text-left"}
+								className={active.isRunning ? "h-auto min-h-12 shrink-0 justify-start gap-2 border border-success/35 bg-success/8 px-3 py-2 text-left" : "h-auto min-h-12 shrink-0 justify-start gap-2 border border-border/60 px-3 py-2 text-left"}
 								loading={workspace.openingSessionId === active.id}
 								disabled={Boolean(workspace.openingSessionId)}
 								onClick={() => void workspace.openActiveSession(active.id, active.projectId)}
@@ -121,19 +121,19 @@ function MiniOverlayHome({ workspace }: { workspace: MiniOverlayWorkspace }) {
 			<div className="flex flex-col gap-2">
 				<h2 className="text-xs font-medium text-muted-foreground">{t("miniOverlay.recentSessions")}</h2>
 				{workspace.recentSessions.length > 0 ? (
-					<div className="flex flex-col gap-1.5">
+					<div className="flex flex-col gap-1">
 						{workspace.recentSessions.map((session) => (
 							<Button
 								key={session.id}
 								type="button"
 								variant="ghost"
-								className="h-auto min-h-12 shrink-0 justify-start gap-2.5 border border-border/45 bg-bg-panel/60 px-3 py-2 text-left"
+								className="h-auto min-h-12 shrink-0 justify-start gap-2 border border-border/45 bg-bg-panel/60 px-3 py-2 text-left"
 								loading={workspace.openingSessionId === session.id}
 								disabled={Boolean(workspace.openingSessionId)}
 								onClick={() => void workspace.openSession(session.id)}
 							>
 								<MessageSquare className="size-4 text-muted-foreground" />
-								<span className="flex min-w-0 flex-1 flex-col gap-0.5">
+								<span className="flex min-w-0 flex-1 flex-col gap-1">
 									<span className="truncate text-xs font-medium">{session.title}</span>
 									<span className="truncate text-micro font-normal text-muted-foreground">{session.preview || t("miniOverlay.emptySession")}</span>
 								</span>
@@ -165,7 +165,7 @@ function MiniOverlayNewSession({ workspace }: { workspace: MiniOverlayWorkspace 
 			</Button>
 			<div>
 				<h1 className="text-lg font-semibold">{t("miniOverlay.newSession")}</h1>
-				<p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{t("miniOverlay.newSessionDescription")}</p>
+				<p className="mt-1 text-xs leading-relaxed text-muted-foreground">{t("miniOverlay.newSessionDescription")}</p>
 			</div>
 			<Card className="gap-0 bg-bg-panel/70 py-4 shadow-none">
 				<CardContent className="flex flex-col gap-4 px-4">

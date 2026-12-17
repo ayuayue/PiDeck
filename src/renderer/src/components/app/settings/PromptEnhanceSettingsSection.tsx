@@ -147,7 +147,7 @@ export function PromptEnhanceSettingsSection({ draft, updateDraft, isDirty }: Pr
 				<Textarea value={template} rows={12} maxLength={ENHANCE_SYSTEM_PROMPT_MAX_CHARS} disabled={!hydrated || savingTemplate} spellCheck={false} aria-label={t("settings.enhance.template")} className="min-h-48 resize-y font-mono text-xs leading-relaxed" onChange={(event) => setTemplate(event.target.value)} />
 				<div className="flex flex-wrap items-center justify-between gap-2 pt-2">
 					<span className="text-micro text-muted-foreground">{t("settings.enhance.templateChars", { count: template.length, max: ENHANCE_SYSTEM_PROMPT_MAX_CHARS })}</span>
-					<div className="flex items-center gap-1.5">
+					<div className="flex items-center gap-1">
 						<Button type="button" variant="ghost" size="sm" disabled={!hydrated || savingTemplate || template === DEFAULT_ENHANCE_SYSTEM_PROMPT} onClick={() => setTemplate(DEFAULT_ENHANCE_SYSTEM_PROMPT)}>
 							{t("settings.enhance.templateReset")}
 						</Button>

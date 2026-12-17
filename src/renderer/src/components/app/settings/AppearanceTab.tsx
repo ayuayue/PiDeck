@@ -129,7 +129,7 @@ export const AppearanceTab = memo(function AppearanceTab(props: AppearanceTabPro
 						description={t("settings.themeScheduleRangeDesc")}
 						alignEnd={false}
 					>
-						<div className="flex items-center gap-1.5">
+						<div className="flex items-center gap-1">
 							<Input type="time" className="w-[112px] shrink-0" value={draft.themeScheduleLightStart} onChange={(event) => updateDraft({ themeScheduleLightStart: event.target.value })} aria-label={t("settings.themeScheduleLightStart")} />
 							<span className="text-text-tertiary" aria-hidden="true">
 								→
@@ -533,7 +533,7 @@ const AppearanceStylePicker = memo(function AppearanceStylePicker(props: { value
 						title={t(preset.descKey)}
 						onClick={() => onPick(preset.id)}
 						className={cn(
-							"group relative flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99]",
+							"group relative flex flex-col gap-1 rounded-lg border p-2 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99]",
 							selected ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-border-subtle bg-bg-panel hover:border-border-default",
 						)}
 					>
@@ -589,14 +589,14 @@ const AppearancePalettePicker = memo(function AppearancePalettePicker(props: { v
 						title={t(preset.descKey)}
 						onClick={() => onPick(preset.id)}
 						className={cn(
-							"group relative flex flex-col gap-1.5 rounded-lg border p-2 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99]",
+							"group relative flex flex-col gap-1 rounded-lg border p-2 text-left transition-[color,background-color,border-color,transform] duration-fast ease-out-quint active:scale-[0.99]",
 							selected ? "border-[var(--color-accent)] bg-[var(--color-accent-soft)]" : "border-border-subtle bg-bg-panel hover:border-border-default",
 						)}
 					>
 						{/* 色板迷你预览：左=侧栏，右=应用区（边框线/主色/面板块） */}
 						<span className="flex h-10 w-full overflow-hidden rounded-sm border border-border-subtle" style={{ background: surface.background }} aria-hidden="true">
 							<span className="h-full w-[32%] border-r border-border-subtle" style={{ background: surface.sidebar }} />
-							<span className="flex-1 p-1.5">
+							<span className="flex-1 p-1">
 								<span className="mb-1 block h-1.5 w-3/4 rounded-sm" style={{ background: surface.border }} />
 								<span className="block h-1.5 w-1/2 rounded-sm" style={{ background: surface.accent }} />
 								<span className="mt-1 block h-1.5 w-2/3 rounded-sm" style={{ background: surface.panel, border: `1px solid ${surface.border}` }} />

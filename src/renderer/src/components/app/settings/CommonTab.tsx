@@ -372,14 +372,14 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 					anchor="common-standby-runtime-enabled"
 					title={t("settings.standbyRuntimeEnabled")}
 					description={t("settings.standbyRuntimeEnabledDesc")}
-					checked={draft.standbyRuntimeEnabled ?? true}
+					checked={draft.standbyRuntimeEnabled ?? false}
 					dirty={isDirty("standbyRuntimeEnabled")}
 					onChange={(checked) => updateDraft({ standbyRuntimeEnabled: checked })}
 				/>
 				<SettingRow
 					anchor="common-idle-agent-keep-count"
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("idleAgentKeepCount")} label={t("settings.idleAgentKeepCount")} />
 							{t("settings.idleAgentKeepCount")}
 						</span>
@@ -393,10 +393,10 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 							max={20}
 							step={1}
 							className="w-24"
-							value={String(draft.idleAgentKeepCount ?? 5)}
+							value={String(draft.idleAgentKeepCount ?? 1)}
 							onChange={(event) => {
 								const n = parseInt(event.target.value, 10);
-								updateDraft({ idleAgentKeepCount: Number.isFinite(n) ? n : 5 });
+								updateDraft({ idleAgentKeepCount: Number.isFinite(n) ? n : 1 });
 							}}
 							aria-label={t("settings.idleAgentKeepCount")}
 						/>
@@ -406,7 +406,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 				<SettingRow
 					anchor="common-idle-agent-timeout"
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("idleAgentTimeoutMin")} label={t("settings.idleAgentTimeoutMin")} />
 							{t("settings.idleAgentTimeoutMin")}
 						</span>
@@ -420,10 +420,10 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 							max={1440}
 							step={5}
 							className="w-24"
-							value={String(draft.idleAgentTimeoutMin ?? 60)}
+							value={String(draft.idleAgentTimeoutMin ?? 5)}
 							onChange={(event) => {
 								const n = parseInt(event.target.value, 10);
-								updateDraft({ idleAgentTimeoutMin: Number.isFinite(n) ? n : 60 });
+								updateDraft({ idleAgentTimeoutMin: Number.isFinite(n) ? n : 5 });
 							}}
 							aria-label={t("settings.idleAgentTimeoutMin")}
 						/>
@@ -475,7 +475,7 @@ export const CommonTab = memo(function CommonTab(props: CommonTabProps) {
 				<SettingRow
 					anchor="common-floating-ball-expand-target"
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("floatingBallExpandTarget")} label={t("settings.floatingBallExpandTarget")} />
 							{t("settings.floatingBallExpandTarget")}
 						</span>

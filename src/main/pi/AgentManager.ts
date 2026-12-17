@@ -1371,10 +1371,8 @@ export class AgentManager {
 	ensureStandbyAgent(projectId: string): void {
 		if (!this.settingsStore.get().standbyRuntimeEnabled) return;
 		const project = this.getProject(projectId);
-		if (!project) return;
-		// 远端项目走远端运行时，没有本机 cwd 可池化（与 createStandbyAgent 同一判据）；
-		// 不在这里拦住的话，computeStandbyFingerprintFor 会拿到一个没有 path 的项目。
-		if (!isLocalProject(project)) return;
+		// 远端没有本地 cwd；独立聊天目录须等到绑定会话 id 才能确定，不能预热共享进程。
+		if (!project || !isLocalProject(project) || (project.kind === "chat" && this.settingsStore.get().chatPerSessionWorkspace)) return;
 		const fingerprint = this.computeStandbyFingerprintFor(project);
 		const pooled = this.standbyPool.peek(projectId);
 		if (pooled && pooled.fingerprint === fingerprint) return;
@@ -1442,8 +1440,8 @@ export class AgentManager {
 	async claimStandbyAgent(input: { projectId: string; sessionId?: string; noSession?: boolean }): Promise<AgentTab | null> {
 		if (!this.settingsStore.get().standbyRuntimeEnabled || input.noSession) return null;
 		const project = this.getProject(input.projectId);
-		if (!project) return null;
-		if (!isLocalProject(project)) return null;
+		// 用户可能在预热后才开启独立目录，认领时也必须检查。
+		if (!project || !isLocalProject(project) || (project.kind === "chat" && this.settingsStore.get().chatPerSessionWorkspace)) return null;
 		const proxyMode = this.resolveSessionProxy?.(input.sessionId);
 		if (proxyMode === "on" || proxyMode === "off") return null;
 		if (this.isFeishuSession?.(input.sessionId) === true) return null;
@@ -1474,8 +1472,8 @@ export class AgentManager {
 		}
 		if (!entry) return null;
 		const runtime = this.agents.get(entry.agentId);
-		if (!runtime || runtime.tab.status !== "idle") {
-			// 池条目与 agents map 不一致（已崩/被并发停掉）：回收残留，回退正常创建。
+		if (!runtime || runtime.tab.status !== "idle" || (project.kind === "chat" && this.settingsStore.get().chatPerSessionWorkspace)) {
+			// 等待预热期间可能停掉进程或切换目录策略：回收残留，回退正常创建。
 			if (runtime) void this.stop(entry.agentId);
 			return null;
 		}
@@ -1698,7 +1696,7 @@ export class AgentManager {
 		const summaryCards = leadingSummaryCards(all, windowStart);
 		const windowStartFilePos = this.computeWindowStartFilePos(agentId, all, windowStart);
 		return {
-			messages: stripToolResultForDelivery([...summaryCards, ...all.slice(windowStart)]),
+			messages: stripToolResultForDelivery([...summaryCards, ...all.slice(windowStart)], fileVersion),
 			totalLength: all.length,
 			...(windowStart > 0 ? { windowStart } : {}),
 			...(fileVersion ? { fileVersion } : {}),
@@ -1779,8 +1777,8 @@ export class AgentManager {
 	}
 
 	/** 用户检查点目录（导轨）：活动消息索引派生，超预算裁剪并标记。 */
-	async readSessionOutline(sessionPath: string, limit?: number): Promise<SessionOutlineSnapshot> {
-		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit);
+	async readSessionOutline(sessionPath: string, limit?: number, search?: boolean): Promise<SessionOutlineSnapshot> {
+		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit, search);
 	}
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
@@ -3486,7 +3484,7 @@ export class AgentManager {
 		}
 
 		const startMessage = isRecord(typed.message) ? typed.message : undefined;
-		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime && this.isRemoteRuntime(runtime.tab.projectId)) {
+		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime) {
 			const messages = this.messages.get(agentId) ?? [];
 			const index = bindRemoteUserMessageTimestamp(messages, this.messageProjector.convert("_viewer", [startMessage])[0]);
 			if (index !== undefined) {
@@ -3751,18 +3749,18 @@ export class AgentManager {
 		}
 
 		if (typed.type === "agent_settled") {
-			// agent_settled 是 Pi 的最终稳定点。
-			// 通知 stream gate：abort 对应的 settled 已到。
-			// 若 settled 前已有 agent_start（用户立刻重发），此处才真正解封；
-			// 若还没有新 start，则保持封印，防止 settled 后残留 delta 复活旧气泡。
+			// 若停止后已重发，旧 settled 只解封新回合，不能将它置空闲或触发历史重载。
 			// abort 的 settled（或 abort 后重发时迟到的旧 settled）不算成功完成：
 			// pi 1.1+ 的 aborted 标记也覆盖扩展发起的取消；旧版或迟到事件仍由本地状态兜底。
 			// recentlyAborted 被 agent_start 清除，但 settled 兜底定时器保留到 settled，
 			// 任一取消信号命中都不得触发「已完成」提醒。
 			const isAbortSettled = typed.aborted === true || this.recentlyAborted.has(agentId) || this.abortGate.hasSettledFallback(agentId);
-			this.noteAgentAbortSettled(agentId);
+			if (this.noteAgentAbortSettled(agentId)) return;
 			this.recentlyAborted.delete(agentId);
 			if (runtime && runtime.tab.status !== "error" && runtime.tab.status !== "closed") {
+				// 超过 RPC 行上限的 agent_end 会被丢弃；轻量的 settled 仍是可靠的回合终点。
+				this.setAgentTurnActive(agentId, false);
+				this.messagePerf.discardInFlight(agentId);
 				this.clearActivity(agentId);
 				// agent_settled 是 Pi 的最终稳定点：没有自动重试、自动压缩、压缩 retry
 				// 或 queued follow-up 会继续执行，此时才允许恢复 idle 并通知用户完成。
@@ -3939,6 +3937,10 @@ export class AgentManager {
 			// 首个 run 落盘到用户消息之后；否则是运行期间的报错，直接写时间线。
 			this.startupDiagnostics.deliver(agentId, diagnostic);
 		}
+	}
+
+	isWaitingForProjectTrust(sessionId: string): boolean {
+		return this.projectTrust.isWaiting(sessionId);
 	}
 
 	/** 渲染层信任决策回传（IPC 入口，systemIpc 调用）：转发给信任闸唤醒等待中的创建流程。 */
@@ -4491,7 +4493,7 @@ export class AgentManager {
 
 	/** abort 后的 agent_settled：结束 waiting，必要时解封 pending start。 */
 	private noteAgentAbortSettled(agentId: string) {
-		this.abortGate.noteAbortSettled(agentId);
+		return this.abortGate.noteAbortSettled(agentId);
 	}
 
 	/** abort settled 兜底（pi 漏发 settled 时超时解封并触发升级检查）。 */

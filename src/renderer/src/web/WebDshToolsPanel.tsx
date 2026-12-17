@@ -32,19 +32,19 @@ export function WebDshToolsPanel(props: { sessionId: string; onClose: () => void
 				</DialogHeader>
 				{/* tab 条横向可滚：4 个 tab 在窄屏放不下会溢出裁切（最后一个 tab 被裁掉），滚动保完整。 */}
 				<div className="flex gap-1 overflow-x-auto border-b border-border-subtle pb-2">
-					<Button variant={tab === "goals" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1.5" onClick={() => setTab("goals")}>
+					<Button variant={tab === "goals" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1" onClick={() => setTab("goals")}>
 						<Target size={14} aria-hidden="true" />
 						{t("dshTools.goals")}
 					</Button>
-					<Button variant={tab === "subagents" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1.5" onClick={() => setTab("subagents")}>
+					<Button variant={tab === "subagents" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1" onClick={() => setTab("subagents")}>
 						<Users size={14} aria-hidden="true" />
 						{t("dshTools.subagents")}
 					</Button>
-					<Button variant={tab === "skills" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1.5" onClick={() => setTab("skills")}>
+					<Button variant={tab === "skills" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1" onClick={() => setTab("skills")}>
 						<Sparkles size={14} aria-hidden="true" />
 						{t("dshTools.skills")}
 					</Button>
-					<Button variant={tab === "plugins" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1.5" onClick={() => setTab("plugins")}>
+					<Button variant={tab === "plugins" ? "secondary" : "ghost"} size="sm" className="shrink-0 gap-1" onClick={() => setTab("plugins")}>
 						<Boxes size={14} aria-hidden="true" />
 						{t("config.dsh.dynamicPlugins")}
 					</Button>
@@ -101,18 +101,12 @@ function GoalsTab(props: { sessionId: string }) {
 		complete: t("dshTools.goalPhase.complete"),
 	};
 	return (
-		<div className="flex flex-col gap-1.5 p-1">
+		<div className="flex flex-col gap-1 p-1">
 			<div className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 px-3 py-2">
 				<div className="flex min-w-0 items-center gap-2">
 					<Target size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 					<span
-						className={cn(
-							"shrink-0 rounded px-1.5 py-0.5 text-micro font-medium",
-							goal.phase === "active" && "bg-primary/15 text-primary",
-							goal.phase === "paused" && "bg-warning/15 text-warning",
-							goal.phase === "blocked" && "bg-destructive/15 text-destructive",
-							goal.phase === "complete" && "bg-success/15 text-success",
-						)}
+						className={cn("shrink-0 rounded px-1 py-1 text-micro font-medium", goal.phase === "active" && "bg-primary/15 text-primary", goal.phase === "paused" && "bg-warning/15 text-warning", goal.phase === "blocked" && "bg-destructive/15 text-destructive", goal.phase === "complete" && "bg-success/15 text-success")}
 					>
 						{phaseLabel[goal.phase]}
 					</span>
@@ -171,31 +165,31 @@ function SubagentsTab(props: { sessionId: string }) {
 		return <p className="p-3 text-caption text-text-secondary">{t("dshTools.subagentsEmpty")}</p>;
 	}
 	return (
-		<div className="flex flex-col gap-1.5 p-1">
+		<div className="flex flex-col gap-1 p-1">
 			{entries.map((entry) => (
 				<div key={entry.id} className="flex flex-col rounded-lg border border-border-subtle bg-bg-panel/60">
 					<button type="button" className="flex min-w-0 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-accent/40" onClick={() => void toggle(entry.id)}>
 						<Users size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 						<span className="min-w-0 flex-1 truncate text-control font-medium text-foreground">{entry.label ?? entry.id}</span>
 						{entry.activity === "running" ? (
-							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1.5 py-0.5 text-micro font-medium text-primary">
+							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 py-1 text-micro font-medium text-primary">
 								<Loader2 size={11} className="animate-pideck-spin" aria-hidden="true" />
 								{t("dshTools.subagentRunning")}
 							</span>
 						) : (
-							<span className="inline-flex shrink-0 items-center rounded bg-accent/50 px-1.5 py-0.5 text-micro text-text-secondary">
+							<span className="inline-flex shrink-0 items-center rounded bg-accent/50 px-1 py-1 text-micro text-text-secondary">
 								<span className="mr-1 inline-block size-1.5 rounded-full bg-muted-foreground/60" aria-hidden="true" />
 								{t("dshTools.subagentInactive")}
 							</span>
 						)}
-						{entry.kind === "diagnostic" && <span className="inline-flex shrink-0 items-center rounded bg-warning/15 px-1.5 py-0.5 text-micro text-warning">{t("dshTools.subagentDiagnostic")}</span>}
+						{entry.kind === "diagnostic" && <span className="inline-flex shrink-0 items-center rounded bg-warning/15 px-1 py-1 text-micro text-warning">{t("dshTools.subagentDiagnostic")}</span>}
 					</button>
 					{expanded === entry.id && (
 						// scroll-ok: nested —— 行内展开的次级滚动窗（子代理 transcript），嵌在外层列表行
 						// 与折叠高度动画里：两层虚拟化各自 measure，展开/折叠会互相触发重测。
 						<div className="flex max-h-56 flex-col gap-1 overflow-y-auto border-t border-border-subtle p-2">
 							{transcriptLoading && (
-								<p className="flex items-center gap-1.5 px-1 text-caption text-text-tertiary">
+								<p className="flex items-center gap-1 px-1 text-caption text-text-tertiary">
 									<Loader2 size={13} className="animate-pideck-spin" aria-hidden="true" />
 									{t("dshTools.loading")}
 								</p>
@@ -204,7 +198,7 @@ function SubagentsTab(props: { sessionId: string }) {
 							{!transcriptLoading && !transcriptError && transcript.length === 0 && <p className="px-1 text-caption text-text-tertiary">{t("dshTools.subagentTranscriptEmpty")}</p>}
 							{!transcriptLoading &&
 								transcript.map((message, index) => (
-									<div key={index} className={cn("flex flex-col gap-0.5 rounded-md px-2 py-1", message.role === "user" ? "bg-accent/30" : "bg-bg-panel")}>
+									<div key={index} className={cn("flex flex-col gap-1 rounded-md px-2 py-1", message.role === "user" ? "bg-accent/30" : "bg-bg-panel")}>
 										<span className="text-micro text-text-tertiary">{message.role === "user" ? t("dshTools.roleUser") : t("dshTools.roleAssistant")}</span>
 										<span className="whitespace-pre-wrap break-words text-caption text-foreground">{message.text || "…"}</span>
 									</div>
@@ -239,13 +233,13 @@ function SkillsTab(props: { sessionId: string }) {
 		return <p className="p-3 text-caption text-text-secondary">{t("dshTools.skillsEmpty")}</p>;
 	}
 	return (
-		<div className="flex flex-col gap-1.5 p-1">
+		<div className="flex flex-col gap-1 p-1">
 			{entries.map((entry) => (
 				<div key={entry.name} className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 px-3 py-2">
 					<div className="flex min-w-0 items-center gap-2">
 						<Sparkles size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 						<code className="min-w-0 flex-1 truncate text-control font-medium text-foreground">/{entry.name}</code>
-						{!entry.modelInvocable && <span className="inline-flex shrink-0 items-center rounded bg-warning/15 px-1.5 py-0.5 text-micro font-medium text-warning">{t("dshTools.skillUserOnly")}</span>}
+						{!entry.modelInvocable && <span className="inline-flex shrink-0 items-center rounded bg-warning/15 px-1 py-1 text-micro font-medium text-warning">{t("dshTools.skillUserOnly")}</span>}
 					</div>
 					<p className="text-caption text-text-secondary">{entry.description}</p>
 					{entry.whenToUse && <p className="text-micro text-text-tertiary">{entry.whenToUse}</p>}
@@ -333,7 +327,7 @@ function PluginsTab(props: { sessionId: string }) {
 			{/* 安装表单开合走共享折叠原语：高度渐变而非瞬时挂载把插件列表瞬间顶开；
 			    display:contents 根不生成盒子，容器 gap 布局保持原样（与桌面端 DshPluginSection 同一套）。 */}
 			<Collapsible open={showInstall} className="contents">
-				<CollapsibleContent className="flex flex-col gap-1.5 rounded-lg border border-border-subtle bg-bg-panel/60 p-2">
+				<CollapsibleContent className="flex flex-col gap-1 rounded-lg border border-border-subtle bg-bg-panel/60 p-2">
 					<Input value={form.idPrefix} onChange={(event) => setForm({ ...form, idPrefix: event.target.value })} placeholder={t("config.dsh.pluginIdPrefix")} className="h-8 text-caption" />
 					<Input value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder={t("config.dsh.pluginName")} className="h-8 text-caption" />
 					<Input value={form.purpose} onChange={(event) => setForm({ ...form, purpose: event.target.value })} placeholder={t("config.dsh.pluginPurpose")} className="h-8 text-caption" />
@@ -350,7 +344,7 @@ function PluginsTab(props: { sessionId: string }) {
 					<div className="flex min-w-0 items-center gap-2">
 						<Boxes size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
 						<code className="min-w-0 flex-1 truncate text-control font-medium text-foreground">{plugin.pluginId}</code>
-						<span className={cn("shrink-0 rounded px-1.5 py-0.5 text-micro font-medium", plugin.activeRun ? "bg-primary/15 text-primary" : "bg-accent/50 text-text-secondary")}>{plugin.activeRun ? t("config.dsh.pluginRunning") : t("config.dsh.pluginStopped")}</span>
+						<span className={cn("shrink-0 rounded px-1 py-1 text-micro font-medium", plugin.activeRun ? "bg-primary/15 text-primary" : "bg-accent/50 text-text-secondary")}>{plugin.activeRun ? t("config.dsh.pluginRunning") : t("config.dsh.pluginStopped")}</span>
 					</div>
 					{plugin.packages.map((pkg) => (
 						<div key={pkg.packageId} className="flex min-w-0 items-center gap-2">

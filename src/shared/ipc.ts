@@ -1,5 +1,6 @@
 import { gitPanelChannels } from "./ipcGitPanelChannels";
 import { windowChannels } from "./ipcWindowChannels";
+import { piResourceChannels } from "./ipcPiResourceChannels";
 
 export const ipcChannels = {
 	// Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
@@ -259,7 +260,6 @@ export const ipcChannels = {
 	sessionsCatalogReadOutline: "sessions:catalog-read-outline",
 	/** pi-subagents 扩展子代理列表：合成 record、桥接快照、工具调用推导。 */
 	sessionsListSubagents: "sessions:list-subagents",
-	/** 会话级文件修改汇总：从会话文件全量显示消息聚合 write/edit/create/patch。 */
 	/** 会话级 todo 快照：从会话文件 pi-deck-todo custom 条目重建最新计划。 */
 	sessionsListSessionTodo: "sessions:list-session-todo",
 	/**
@@ -551,6 +551,8 @@ export const ipcChannels = {
 	settingsRestartWebService: "settings:restart-web-service",
 	/** 查询 Web 服务运行状态（端口 / 本次启动的访问令牌 / 是否要求鉴权） */
 	webServiceStatus: "web:status",
+	webMobilePairing: "web:mobile-pairing",
+	webMobileApk: "web:mobile-apk", // 查询官方手机安装清单，或按用户操作下载 Android 包
 	/** 轮换 Web 服务访问令牌：旧令牌立即失效（泄露自救），返回新状态 */
 	webServiceRotateToken: "web:rotate-token",
 	/** 手动设置 Web 服务令牌/过期策略（热生效不重启），返回新状态 */
@@ -613,6 +615,7 @@ export const ipcChannels = {
 	extensionsUpdate: "extensions:update",
 	extensionsUpdateOne: "extensions:update-one",
 	extensionsCatalog: "extensions:catalog",
+	extensionsVerifyCatalog: "extensions:verify-catalog",
 	/** 内置扩展热更新：查询内置/覆盖层版本状态（不联网） */
 	extensionsBuiltInUpdateStatus: "extensions:builtin-update-status",
 	/** 内置扩展热更新：检查 AtomGit/GitHub 远端清单是否有更新（联网，逐文件 sha256 比对） */
@@ -859,10 +862,8 @@ export const ipcChannels = {
 	mcpLoginUrl: "mcp:login-url",
 	resourceImportScan: "resource-import:scan",
 	resourceImportApply: "resource-import:apply",
-	/** pi 原生资源配置摘要（内置扩展开关 + 四类资源数组原文）。 */
-	piResourcesSummary: "pi-resources:summary",
-	/** 切换 pi 原生内置扩展（mcp / llama.cpp / codemode / tool-search）。 */
-	piResourcesSetBuiltin: "pi-resources:set-builtin",
+	// pi 原生资源配置通道（piResources*）集中在 ipcPiResourceChannels.ts。
+	...piResourceChannels,
 	/** 只读返回 pi 全局配置目录（渲染层展示源文件实际编辑位置）。 */
 	configGetDir: "config:get-dir",
 	configSaveModels: "config:save-models",
@@ -1435,8 +1436,8 @@ export const ipcChannels = {
 	cuaSetState: "cua:set-state",
 
 	// ===== ACP 后端（agent CLI 工具登记表） =====
-	/** ACP 工具列表（settings.acpTools 只读快照）。 */
 	acpToolsList: "acp:tools-list",
+	acpToolsDiscover: "acp:tools-discover",
 	/** 保存整张工具表（逐条消毒；非法条目丢弃而非拒绝整表）。 */
 	acpToolsSave: "acp:tools-save",
 	/** 单条表单校验（不含落盘；渲染层新增/编辑即时反馈）。 */
@@ -1457,6 +1458,8 @@ export const ipcChannels = {
 	acpSessionConfigChanged: "acp:session-config-changed",
 	/** 查询已登记 ACP 工具的账户配额用量（只读；目前支持 Antigravity `agy usage --json`）。 */
 	acpToolUsage: "acp:tool-usage",
+	acpSessionsScan: "acp:sessions-scan",
+	acpSessionsImport: "acp:sessions-import",
 } as const;
 
 /**

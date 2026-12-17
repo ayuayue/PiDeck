@@ -53,7 +53,7 @@ function SoundEventRow(props: { kind: SoundAlertKind; settings: SoundAlertSettin
 	return (
 		<SettingRow
 			title={
-				<span className="inline-flex items-center gap-1.5">
+				<span className="inline-flex items-center gap-1">
 					<DirtyMarker dirty={isDirty("soundAlert")} label={t(`settings.sound.${kind}`)} />
 					{t(`settings.sound.${kind}`)}
 				</span>
@@ -198,7 +198,7 @@ export const NotificationTab = memo(function NotificationTab(props: Notification
 				<SettingSwitchRow title={t("settings.sound.enabled")} description={t("settings.sound.enabledDesc")} checked={settings.enabled} dirty={isDirty("soundAlert")} onChange={(value) => updateSound({ enabled: value })} />
 				<SettingRow
 					title={
-						<span className="inline-flex items-center gap-1.5">
+						<span className="inline-flex items-center gap-1">
 							<DirtyMarker dirty={isDirty("soundAlert")} label={t("settings.sound.volume")} />
 							{t("settings.sound.volume")}
 						</span>

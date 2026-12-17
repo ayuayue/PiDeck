@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { sessionComposerControllerSource } from "./helpers/sessionComposerControllerSources.mjs";
-import { COMPOSER_ATTACHMENT_BUDGET_BYTES, attachmentBytes, base64DataBytes, dataUrlToFile, imageMimeTypeFromPath, isImageFilePath } from "../src/renderer/src/utils/composerImages.ts";
+import { COMPOSER_ATTACHMENT_BUDGET_BYTES, ComposerImageError, attachmentBytes, base64DataBytes, dataUrlToFile, getClipboardImageFiles, imageMimeTypeFromPath, isImageFilePath, processComposerImageFile } from "../src/renderer/src/utils/composerImages.ts";
 import { preloadSource } from "./helpers/preloadSources.mjs";
 
 /**
@@ -79,6 +79,14 @@ test("粘贴图片读取失败时兜底剪贴板位图，不直接退化成 @pat
 	assert.match(controller, /clipboard-image\.png/);
 });
 
+test("位图事件项只剩 0 字节占位时回退 Electron 位图槽", () => {
+	assert.match(controller, /getClipboardImageFiles\(event\.clipboardData\)/);
+	assert.match(controller, /item\.kind === "file" && item\.type\.startsWith\("image\/"\)/);
+	assert.match(controller, /addClipboardImageFiles\(\[\]\)/);
+	assert.match(controller, /desktopApi\.clipboard\.readImage\(\)/);
+	assert.match(controller, /app\.imageReadFailed/);
+});
+
 test("位图分支仍优先；纯文本不再自动提取为 @ 路径引用", () => {
 	// 微信等复制图片：剪贴板=位图+text 槽缓存路径（无 CF_HDROP）。位图分支存在即可。
 	// 用户反馈：粘贴 /foo/bar 等含斜杠文本不应被自动转成引用 chip（无法编辑光标），
@@ -125,4 +133,15 @@ test("附件预算在 addImageFiles 入口拦截（源码契约：不静默截�
 	assert.match(controller, /app\.imageBudgetExceeded/);
 	// 拒绝后 continue（不中断循环：后续小图仍可补进），不是静默丢整批
 	assert.match(controller, /currentBytes \+ base64DataBytes\(image\.data\) > COMPOSER_ATTACHMENT_BUDGET_BYTES\)\s*\{[\s\S]*?continue;/);
+});
+
+test("Windows 剪贴板位图的 0 字节占位 File 被过滤、空图片被拒绝", async () => {
+	const empty = new File([], "empty.png", { type: "image/png" });
+	const real = new File([new Uint8Array([1, 2, 3])], "real.png", { type: "image/png" });
+	const dataTransfer = { items: [empty, real].map((file) => ({ kind: "file", type: "image/png", getAsFile: () => file })) };
+	assert.deepEqual(getClipboardImageFiles(dataTransfer), [real]);
+	await assert.rejects(
+		() => processComposerImageFile(empty),
+		(error) => error instanceof ComposerImageError && error.code === "read-failed",
+	);
 });

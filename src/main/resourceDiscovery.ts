@@ -3,7 +3,9 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import { readSettingsObject, readStringArray, resolveFromBase, splitResourceEntries, applyPatterns, SKILL_FILE } from "./resourceWhitelist";
 import { projectResourceEnabled } from "./config/piResourceRules";
+import { resolvePiAgentDirForHome } from "./config/localPiAgentDir";
 import { resolveConfiguredPackageResources } from "./packageResourceResolver";
+import { collectAncestorAgentSkillFiles } from "./ancestorAgentSkills";
 
 /**
  * 运行时可发现资源（packages、settings 显式路径、祖先 .agents/skills、显式扩展路径）的
@@ -30,6 +32,9 @@ export type DiscoveredSkillResource = {
 	description: string;
 	/** Pi 禁止模型自动调用，但用户仍可通过 /skill:name 手动调用。 */
 	userOnly: boolean;
+	/** 包来源技能：所属包 source 与包根内相对路径（用于包内单项开关）。 */
+	packageSource?: string;
+	packageRelativePath?: string;
 	/** 是否可用（排除 PiDeck settings 禁用列表后）。 */
 	enabled: boolean;
 	/** 由 package / settings 声明或来自祖先目录：不得当作本地文件直接编辑。 */
@@ -93,7 +98,7 @@ function nativeResourceEnabled(options: { entries: readonly string[]; baseEntrie
 
 export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSkillResource[] {
 	const home = options.agentHomeDir?.trim() || homedir();
-	const agentDir = join(home, ".pi", "agent");
+	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
@@ -153,8 +158,12 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 	}
 
 	// Ancestor .agents/skills directories (project scope only).
+	// 项目根自己的 .agents/skills 已由 ProjectResourceManager 的 project-agents 本地目录列出，
+	// 用户全局 ~/.agents/skills 已由全局 agents-global 目录列出；发现行只补它们之外的祖先目录，
+	// 否则同一份 SKILL.md 会以「本地行 + 只读发现行」出现两次。
 	if (includeProjectResources) {
-		for (const item of collectAncestorAgentSkillFiles(cwd)) {
+		const locallyManagedAgentsDirs = [join(cwd, ".agents", "skills"), join(home, ".agents", "skills")];
+		for (const item of collectAncestorAgentSkillFiles(cwd, locallyManagedAgentsDirs, (dir) => collectSkillDirFiles(dir, "agents"))) {
 			const name = readSkillName(item);
 			add({
 				id: `ancestor-agents:${name}`,
@@ -190,6 +199,8 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 			sourceLabel: resource.scope === "project" ? "package (project)" : "package (user)",
 			description: readSkillDescription(resource.path),
 			userOnly: readSkillUserOnly(resource.path),
+			packageSource: resource.source,
+			packageRelativePath: resource.relativePath,
 			enabled: resource.enabled && (resource.scope === "project" ? isProjectSkillEnabled(name) : isGlobalSkillEnabled(name)),
 			managed: true,
 		});
@@ -199,8 +210,7 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 }
 
 export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPromptResource[] {
-	const home = options.agentHomeDir?.trim() || homedir();
-	const agentDir = join(home, ".pi", "agent");
+	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
@@ -280,8 +290,7 @@ export function discoverPrompts(options: ResourceDiscoveryOptions): DiscoveredPr
 }
 
 export function discoverExtensions(options: ResourceDiscoveryOptions): DiscoveredExtensionResource[] {
-	const home = options.agentHomeDir?.trim() || homedir();
-	const agentDir = join(home, ".pi", "agent");
+	const agentDir = resolvePiAgentDirForHome(options.agentHomeDir?.trim() || undefined);
 	const cwd = options.cwd ? resolve(options.cwd) : process.cwd();
 	const projectBaseDir = join(cwd, ".pi");
 	const includeProjectResources = options.includeProjectResources !== false;
@@ -602,22 +611,6 @@ function resolveExtensionEntryPoints(dir: string): string[] {
 		if (existsSync(path)) return [path];
 	}
 	return [];
-}
-
-function collectAncestorAgentSkillFiles(startDir: string): string[] {
-	const dirs: string[] = [];
-	let dir = resolve(startDir);
-	while (true) {
-		dirs.push(join(dir, ".agents", "skills"));
-		const parent = dirname(dir);
-		if (parent === dir) break;
-		dir = parent;
-	}
-	const files: string[] = [];
-	for (const skillDir of dirs) {
-		files.push(...collectSkillDirFiles(skillDir, "agents"));
-	}
-	return files;
 }
 
 function isFile(path: string): boolean {

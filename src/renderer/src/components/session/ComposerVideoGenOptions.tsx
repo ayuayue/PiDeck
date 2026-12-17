@@ -34,11 +34,11 @@ export function ComposerVideoGenOptions(props: {
 	const ratio = props.ratio ?? provider?.defaults?.ratio;
 
 	if (providers.length === 0) {
-		return <span className="truncate px-1.5 text-micro text-muted-foreground">{t("videogen.notConfiguredHint")}</span>;
+		return <span className="truncate px-1 text-micro text-muted-foreground">{t("videogen.notConfiguredHint")}</span>;
 	}
 
 	return (
-		<div className="inline-flex h-7 min-w-0 shrink-0 items-center gap-0.5">
+		<div className="inline-flex h-7 min-w-0 shrink-0 items-center gap-1">
 			<Select
 				value={selectionValue || undefined}
 				disabled={props.disabled}
@@ -48,7 +48,7 @@ export function ComposerVideoGenOptions(props: {
 					props.onSelectionChange(next.providerId, next.modelId);
 				}}
 			>
-				<SelectTrigger size="sm" className="composer-bar-btn h-7 max-w-[16rem] gap-1 rounded-md border-transparent bg-transparent px-1.5 text-control font-medium text-foreground hover:bg-muted/60 data-[state=open]:bg-muted/60" title={t("videogen.providerModel")} aria-label={t("videogen.providerModel")}>
+				<SelectTrigger size="sm" className="composer-bar-btn h-7 max-w-[16rem] gap-1 rounded-md border-transparent bg-transparent px-1 text-control font-medium text-foreground hover:bg-muted/60 data-[state=open]:bg-muted/60" title={t("videogen.providerModel")} aria-label={t("videogen.providerModel")}>
 					<SelectValue placeholder={t("videogen.providerModel")}>
 						<span className="min-w-0 truncate">{triggerLabel || t("videogen.providerModel")}</span>
 					</SelectValue>
@@ -83,7 +83,7 @@ export function ComposerVideoGenOptions(props: {
 function ParamSelect(props: { label: string; title: string; value?: string; options: readonly string[]; disabled?: boolean; onChange: (value: string | undefined) => void }) {
 	return (
 		<Select value={props.value ?? ""} disabled={props.disabled} onValueChange={(value) => props.onChange(value || undefined)}>
-			<SelectTrigger size="sm" className="composer-bar-btn h-7 max-w-[7.5rem] gap-1 rounded-md border-transparent bg-transparent px-1.5 text-control font-medium text-foreground hover:bg-muted/60 data-[state=open]:bg-muted/60" title={props.title} aria-label={props.title}>
+			<SelectTrigger size="sm" className="composer-bar-btn h-7 max-w-[7.5rem] gap-1 rounded-md border-transparent bg-transparent px-1 text-control font-medium text-foreground hover:bg-muted/60 data-[state=open]:bg-muted/60" title={props.title} aria-label={props.title}>
 				<span className="min-w-0 truncate">{props.label}</span>
 			</SelectTrigger>
 			<SelectContent align="start">

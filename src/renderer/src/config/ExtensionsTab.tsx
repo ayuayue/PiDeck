@@ -5,6 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Loader2, Search, ShoppingBag, ToggleLeft, ToggleRight } from "lucide-react";
 import type { PiCliUpdateResult, PiExtensionListResult, PiExtensionSummary, ProjectResourceOverrides } from "../../../shared/types";
+import { isPackageSource } from "../../../shared/piPackageSource";
 import { t } from "../i18n";
 import { showNotice } from "../utils/notice";
 import { writeClipboard } from "../utils/clipboard";
@@ -32,9 +33,15 @@ function extensionToggleKey(extension: Pick<PiExtensionSummary, "scope" | "sourc
 	return `${extension.scope}:${extension.source}`;
 }
 
-/** 行上显示的启用状态：项目视图里继承来的全局扩展再叠加项目级禁用。 */
-function resolveExtensionEnabled(extension: PiExtensionSummary, inherited: boolean, disabledGlobalSources: ProjectOverrideKeyIndex): boolean {
-	return extension.enabled !== false && !(inherited && matchesProjectOverride(disabledGlobalSources, extension.path ?? extension.source));
+/**
+ * 行上显示的启用状态：项目视图里继承来的全局资源再叠加项目级覆盖。
+ * 包安装行看项目 packages delta 的整包停用来源；顶层本地文件扩展看 inherited 路径规则。
+ */
+function resolveExtensionEnabled(extension: PiExtensionSummary, inherited: boolean, disabledGlobalSources: ProjectOverrideKeyIndex, disabledGlobalPackages: ProjectOverrideKeyIndex): boolean {
+	if (extension.enabled === false) return false;
+	if (!inherited) return true;
+	if (isPackageSource(extension.source)) return !matchesProjectOverride(disabledGlobalPackages, extension.source);
+	return !matchesProjectOverride(disabledGlobalSources, extension.path ?? extension.source);
 }
 
 export function ExtensionsTab(props: {
@@ -176,6 +183,7 @@ export function ExtensionsTab(props: {
 	// 作用域内全部已安装行（未过搜索）：刷新期的加载占位仍以它判空，避免搜索无匹配时被加载态顶掉
 	const visibleExtensions = useMemo(() => (props.scope === "project" ? [...projectExtensions, ...globalExtensions] : globalExtensions), [props.scope, projectExtensions, globalExtensions]);
 	const disabledGlobalSources = buildProjectOverrideKeyIndex(props.projectOverrides.disabledGlobalExtensions);
+	const disabledGlobalPackages = buildProjectOverrideKeyIndex(props.projectOverrides.disabledGlobalPackages);
 	// 商店卡片的已安装判据：项目里安装的包只在 discovery（package-project）里，不进 data.extensions，
 	// 不并入就会让装完的卡片仍显示「安装」并再次触发 pi install -l（见 projectInstalledExtensionSources）。
 	const storeInstalledSources = useMemo(() => (props.scope === "project" ? projectInstalledExtensionSources(props.data.extensions, props.discoveryExtensions) : new Set(props.data.extensions.map((extension) => extension.source))), [props.scope, props.data.extensions, props.discoveryExtensions]);
@@ -197,10 +205,10 @@ export function ExtensionsTab(props: {
 	useEffect(() => {
 		const derived: Record<string, boolean | undefined> = {};
 		for (const extension of props.data.extensions) {
-			derived[extensionToggleKey(extension)] = resolveExtensionEnabled(extension, props.scope === "project" && extension.scope !== "project", disabledGlobalSources);
+			derived[extensionToggleKey(extension)] = resolveExtensionEnabled(extension, props.scope === "project" && extension.scope !== "project", disabledGlobalSources, disabledGlobalPackages);
 		}
 		settle(derived);
-	}, [props.data, props.scope, props.projectOverrides, settle, disabledGlobalSources]);
+	}, [props.data, props.scope, props.projectOverrides, settle, disabledGlobalSources, disabledGlobalPackages]);
 	/** 项目包发现行的乐观键：source 即包源（npm:<name>），与已安装行的 extensionToggleKey 命名空间隔离。 */
 	const discoveredPackageToggleKey = (item: DiscoveredExtensionItem) => `project-package:${item.source}`;
 	/**
@@ -249,7 +257,7 @@ export function ExtensionsTab(props: {
 				<ExtensionTableRow
 					key={`${extension.scope}:${extension.id}`}
 					extension={extension}
-					effectiveEnabled={shown(extensionToggleKey(extension), resolveExtensionEnabled(extension, inherited, disabledGlobalSources))}
+					effectiveEnabled={shown(extensionToggleKey(extension), resolveExtensionEnabled(extension, inherited, disabledGlobalSources, disabledGlobalPackages))}
 					inherited={inherited}
 					uninstalling={props.uninstallingSource === extension.source}
 					onUninstall={props.onUninstall}
@@ -325,7 +333,7 @@ export function ExtensionsTab(props: {
 						{/* 表格工具栏：单行「搜索 + 计数 ←→ 操作」。搜索框限宽到 max-w-xs——
 				    列表只有三列，铺满整行的输入框会把它读成页面级搜索而不是表格过滤；
 				    计数紧跟搜索框，眼睛不用横跨整屏去找结果数。 */}
-						<div className="mb-3 flex flex-col gap-1.5">
+						<div className="mb-3 flex flex-col gap-1">
 							<div className="flex flex-wrap items-center gap-2">
 								{/* 搜索框：写法对齐 DshPluginSection / ProxyTab 的「左图标 + Input」组合 */}
 								<div className="relative min-w-0 max-w-xs flex-1 basis-52">
@@ -336,7 +344,7 @@ export function ExtensionsTab(props: {
 								<span className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">{extensionQuery.trim().length > 0 ? t("config.extensionListResultCount", { matched: filteredExtensions.length, count: visibleExtensions.length }) : t("config.count.extensions", { count: visibleExtensions.length })}</span>
 								{/* 窄窗口下按钮换行而不是被裁掉：shrink-0 保证按钮不被压缩，ms-auto + justify-end
 								    让操作区贴右；换行后整组仍落在新一行右侧，不会散成左右两半 */}
-								<div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+								<div className="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-1">
 									{props.scope === "global" ? (
 										<>
 											{/* 工具栏统一 size=sm，与设置页/会话顶栏控件高度对齐 */}
@@ -380,7 +388,7 @@ export function ExtensionsTab(props: {
 									<TableBody>
 										{props.scope === "project" && filteredProjectExtensions.length > 0 ? (
 											<TableRow>
-												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 													{t("config.resourceGroup.project")}
 												</TableCell>
 											</TableRow>
@@ -389,7 +397,7 @@ export function ExtensionsTab(props: {
 										{renderDiscoveredRows(true)}
 										{props.scope === "project" && filteredGlobalExtensions.length > 0 ? (
 											<TableRow>
-												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1.5 text-caption font-semibold text-foreground">
+												<TableCell colSpan={3} className="bg-bg-hover px-3 py-1 text-caption font-semibold text-foreground">
 													{t("config.resourceGroup.global")}
 												</TableCell>
 											</TableRow>

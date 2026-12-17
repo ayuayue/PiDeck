@@ -20,7 +20,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
 const BAR_BUTTON_CLASS = "size-7 rounded-md text-foreground hover:bg-muted/60";
 
 /** 转写胶囊：与录音胶囊同为 28px 高，但走中性色 + 波形塌缩动效，避免与录音混淆。 */
-const TRANSCRIBING_PILL_CLASS = "flex h-7 items-center gap-1 rounded-md bg-muted/60 pr-0.5 pl-1.5";
+const TRANSCRIBING_PILL_CLASS = "flex h-7 items-center gap-1 rounded-md bg-muted/60 pr-1 pl-1";
 
 export function VoiceTranscriptionControls(props: { state: VoiceTranscriptionState; busy?: boolean; disabled?: boolean; readLevel: () => number; onStart: () => void; onStop: () => void; onCancel: () => void }) {
 	const busyLabel = t(props.state === "requesting" ? "voice.requesting" : props.busy === false ? "voice.finalizing" : "voice.transcribing");
@@ -33,7 +33,7 @@ export function VoiceTranscriptionControls(props: { state: VoiceTranscriptionSta
 					</Button>
 				</VoiceTip>
 			) : props.state === "recording" ? (
-				<div className="flex h-7 items-center gap-0.5 rounded-md bg-destructive/10 pr-0.5 pl-1">
+				<div className="flex h-7 items-center gap-1 rounded-md bg-destructive/10 pr-1 pl-1">
 					<VoiceLevelBars readLevel={props.readLevel} label={t("voice.recording")} className="text-destructive" />
 					<VoiceTip label={t("voice.stopAndTranscribe")}>
 						<Button type="button" variant="ghost" size="icon" aria-label={t("voice.stopAndTranscribe")} className="size-7 rounded-md text-destructive hover:bg-destructive/15 hover:text-destructive" onClick={props.onStop}>

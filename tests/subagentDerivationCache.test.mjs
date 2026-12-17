@@ -131,3 +131,37 @@ test("derived subagent cache scans an appended legacy ACP notification and inval
 	assert.equal(rewritten.length, 0);
 	assert.deepEqual(reads[2], { start: 0, bytes: statSync(filePath).size });
 });
+
+test("derived subagent cache drops the oldest session after eight files", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pideck-subagent-cache-limit-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const scans = [];
+	const { SessionSubagentProjection } = loadTsCommonJs("src/main/pi/sessionReader/sessionSubagentProjection.ts");
+	const projection = new SessionSubagentProjection({
+		toHostPath: (sessionPath) => sessionPath,
+		getDisplayIndex: async () => {
+			throw new Error("index unused");
+		},
+		readRawLines: async () => [],
+		scanDerivedSubagentEntriesFromIndex: async () => null,
+		scanLines: async (filePath, visitor, options) => {
+			const summary = await jsonl.scanJsonlLines(filePath, visitor, options);
+			scans.push({ filePath, start: options?.start ?? 0, bytes: summary.bytesScanned });
+			return summary;
+		},
+		yieldEveryLines: 1000,
+	});
+	const files = [];
+	for (let i = 0; i < 9; i++) {
+		const filePath = join(dir, `session-${i}.jsonl`);
+		writeFileSync(filePath, toolCall("subagent", `call-${i}`, { agent: "researcher", task: `task ${i}` }));
+		files.push(filePath);
+		await projection.readDerivedSubagentEntries(filePath);
+	}
+	scans.length = 0;
+	appendWithFreshMtime(files[0], message("toolResult", [{ type: "text", text: "done" }], T1, { toolName: "subagent", toolCallId: "call-0" }));
+	const again = await projection.readDerivedSubagentEntries(files[0]);
+	assert.equal(again[0].status, "completed");
+	assert.equal(again[0].result, "done");
+	assert.equal(scans[0]?.start, 0, "evicted session must rescan from the start, not reuse a dropped tail offset");
+});

@@ -213,7 +213,7 @@ export function UsageStatsTab() {
 		<>
 			{/* 顶部工具栏：日志路径提示（左）+ 刷新按钮（右，用户要求从底部移到顶部） */}
 			<div className="flex flex-wrap items-center justify-between gap-2">
-				{detect?.logPath && <p className="break-all px-0.5 pb-3 text-caption text-muted-foreground">{detect.logPath}</p>}
+				{detect?.logPath && <p className="break-all px-1 pb-3 text-caption text-muted-foreground">{detect.logPath}</p>}
 				{(phase === "ready" || phase === "missing") && (
 					<Button variant="secondary" size="sm" className="ml-auto" onClick={refresh} disabled={refreshing} loading={refreshing}>
 						{refreshing ? t("usageStats.refreshing") : t("usageStats.refresh")}

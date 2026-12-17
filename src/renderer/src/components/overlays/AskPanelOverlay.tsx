@@ -291,13 +291,13 @@ export function AskPanelOverlay() {
 					</div>
 					{/* 追问输入：复用同一条匿名会话继续对话；禁用条件 = 无会话 / 正在创建 */}
 					<form
-						className="flex shrink-0 items-center gap-1.5 border-t px-3 py-2"
+						className="flex shrink-0 items-center gap-1 border-t px-3 py-2"
 						onSubmit={(event) => {
 							event.preventDefault();
 							submitFollowUp();
 						}}
 					>
-						<Input size="sm" className="min-w-0 flex-1 rounded-md px-2.5 py-1 text-sm focus-visible:ring-0" value={followUpText} onChange={(event) => setFollowUpText(event.target.value)} placeholder={t("askPanel.followUpPlaceholder")} aria-label={t("askPanel.followUpPlaceholder")} disabled={panel.creating} />
+						<Input size="sm" className="min-w-0 flex-1 rounded-md px-2 py-1 text-sm focus-visible:ring-0" value={followUpText} onChange={(event) => setFollowUpText(event.target.value)} placeholder={t("askPanel.followUpPlaceholder")} aria-label={t("askPanel.followUpPlaceholder")} disabled={panel.creating} />
 						<button type="submit" className="flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted/60 hover:text-foreground disabled:opacity-40" aria-label={t("askPanel.sendFollowUp")} title={t("askPanel.sendFollowUp")} disabled={panel.creating || !followUpText.trim()}>
 							<Send size={13} aria-hidden="true" />
 						</button>
@@ -306,7 +306,7 @@ export function AskPanelOverlay() {
 			)}
 			{/* 胶囊本体：状态点 + 摘要 + 关闭 + 展开指示；整条可拖拽（touch-none 避免触屏滚动抢占指针） */}
 			<button
-				className="ask-panel-pill flex h-9 max-w-[min(340px,calc(100vw-2rem))] cursor-grab touch-none items-center gap-2 rounded-full border bg-popover pl-2.5 pr-1 shadow-md hover:bg-accent-soft active:cursor-grabbing"
+				className="ask-panel-pill flex h-9 max-w-[min(340px,calc(100vw-2rem))] cursor-grab touch-none items-center gap-2 rounded-full border bg-popover pl-2 pr-1 shadow-md hover:bg-accent-soft active:cursor-grabbing"
 				aria-label={t("askPanel.title")}
 				aria-expanded={expanded}
 				onPointerDown={handlePointerDown}
@@ -341,7 +341,7 @@ export function AskPanelOverlay() {
 				)}
 				<span className="truncate text-xs text-foreground/90">{questionSummary || summary || (panel.creating ? t("askPanel.creating") : t("askPanel.waiting"))}</span>
 				{running && !panel.creating ? (
-					<span className="inline-flex shrink-0 items-center gap-0.5 text-micro font-medium text-success">
+					<span className="inline-flex shrink-0 items-center gap-1 text-micro font-medium text-success">
 						<span className="size-1.5 animate-pulse rounded-full bg-success" aria-hidden="true" />
 						{t("askPanel.running")}
 					</span>

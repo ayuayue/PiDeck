@@ -15,6 +15,7 @@ export interface QueuedPromptSnapshot {
 	timestamp: number;
 	status?: QueuedPromptStatus;
 	error?: string;
+	turnInterrupted?: boolean;
 }
 
 export type QueuedPromptMap = Record<string, QueuedPromptSnapshot[]>;
@@ -153,7 +154,9 @@ export function claimIdleHead(current: QueuedPromptMap, sessionId: string): { qu
 	return claimPrompt(current, sessionId, head.id);
 }
 
-export function resolveClaimedPrompt(current: QueuedPromptMap, sessionId: string, promptId: string, outcome: { type: "accepted" } | { type: "deferred" } | { type: "failed" | "unknown"; error: string }): QueuedPromptMap {
+export type QueuedPromptOutcome = { type: "accepted" } | { type: "deferred" } | { type: "failed" | "unknown"; error: string; turnInterrupted?: boolean };
+
+export function resolveClaimedPrompt(current: QueuedPromptMap, sessionId: string, promptId: string, outcome: QueuedPromptOutcome): QueuedPromptMap {
 	return replaceSessionQueue(current, sessionId, (queue) => {
 		const live = queue.find((prompt) => prompt.id === promptId);
 		if (!live || live.status !== "sending") return queue;
@@ -165,7 +168,7 @@ export function resolveClaimedPrompt(current: QueuedPromptMap, sessionId: string
 		if (outcome.type === "deferred") {
 			return queue.map((prompt) => (prompt.id === promptId ? { ...prompt, status: "pending" as const, error: undefined } : prompt));
 		}
-		return queue.map((prompt) => (prompt.id === promptId ? { ...prompt, status: outcome.type, error: outcome.error } : prompt));
+		return queue.map((prompt) => (prompt.id === promptId ? { ...prompt, status: outcome.type, error: outcome.error, ...(outcome.turnInterrupted ? { turnInterrupted: true } : {}) } : prompt));
 	});
 }
 

@@ -289,23 +289,23 @@ export function SessionTrajectoryView(props: {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col bg-background" data-session-view="trajectory">
-			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1.5">
+			<div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/60 px-3 py-1">
 				<div className="flex min-w-0 items-center gap-2 text-caption text-muted-foreground">
 					<Activity size={14} aria-hidden="true" />
 					<span>{t("session.trajectory.turns", { count: dialogueTurns })}</span>
 					<span aria-hidden="true">·</span>
 					<span>{t("session.trajectory.records", { count: visible.length })}</span>
-					<button type="button" className="rounded-sm px-1.5 text-caption text-primary hover:underline" onClick={toggleAllTurns}>
+					<button type="button" className="rounded-sm px-1 text-caption text-primary hover:underline" onClick={toggleAllTurns}>
 						{allFolded ? t("session.trajectory.unfoldAll") : t("session.trajectory.foldAll")}
 					</button>
 					{range ? (
-						<button type="button" className="rounded-sm px-1.5 text-caption text-primary hover:underline" onClick={() => setRange(undefined)}>
+						<button type="button" className="rounded-sm px-1 text-caption text-primary hover:underline" onClick={() => setRange(undefined)}>
 							{t("session.trajectory.clearRange")}
 						</button>
 					) : null}
 				</div>
 				{props.hasMoreMessages ? (
-					<button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1.5 text-caption text-muted-foreground hover:text-foreground" disabled={props.isLoadingMoreMessages} onClick={props.onLoadMore}>
+					<button type="button" className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 text-caption text-muted-foreground hover:text-foreground" disabled={props.isLoadingMoreMessages} onClick={props.onLoadMore}>
 						{props.isLoadingMoreMessages ? <Loader2 size={11} className="animate-pideck-spin" aria-hidden="true" /> : null}
 						{props.isLoadingMoreMessages ? t("session.trajectory.loadingOlder") : t("session.trajectory.loadOlder")}
 					</button>
@@ -313,7 +313,7 @@ export function SessionTrajectoryView(props: {
 			</div>
 			<TrajectoryOverview records={model.records} domainStart={model.domainStart} domainEnd={model.domainEnd} range={range} selectedId={selected?.id} onSelect={setSelectedId} onRangeChange={setRange} />
 			{props.sourceSession ? (
-				<div className="flex shrink-0 items-center gap-1.5 border-b border-border/60 px-3 py-1 text-caption text-muted-foreground">
+				<div className="flex shrink-0 items-center gap-1 border-b border-border/60 px-3 py-1 text-caption text-muted-foreground">
 					<CornerUpLeft size={12} className="shrink-0" aria-hidden="true" />
 					<span className="shrink-0">{t("session.trajectory.sourceSession")}</span>
 					<button type="button" disabled={!props.onOpenSourceSession} className={`min-w-0 truncate font-medium ${props.onOpenSourceSession ? "text-primary hover:underline" : "cursor-default"}`} onClick={props.onOpenSourceSession} title={props.sourceSession.title}>
@@ -463,7 +463,7 @@ function TrajectoryOverview(props: { records: TrajectoryRecord[]; domainStart: n
 	return (
 		<div className="shrink-0 border-b border-border/60 px-3 py-2">
 			<div className="grid grid-cols-[44px_minmax(0,1fr)] gap-x-2">
-				<div className="flex h-16 flex-col justify-between py-0.5 text-micro leading-none text-muted-foreground">
+				<div className="flex h-16 flex-col justify-between py-1 text-micro leading-none text-muted-foreground">
 					{LANE_ORDER.map((lane) => (
 						<span key={lane}>{laneLabel(lane)}</span>
 					))}
@@ -569,7 +569,7 @@ function TrajectoryLedger(props: {
 	}, [props.records]);
 
 	const row = (record: TrajectoryRecord) => (
-		<button type="button" className={`flex w-full items-start gap-2 px-3 py-1.5 text-left text-caption hover:bg-muted/50 ${record.id === props.selectedId ? "bg-muted" : ""}`} onClick={() => props.onSelect(record.id)}>
+		<button type="button" className={`flex w-full items-start gap-2 px-3 py-1 text-left text-caption hover:bg-muted/50 ${record.id === props.selectedId ? "bg-muted" : ""}`} onClick={() => props.onSelect(record.id)}>
 			<span className={`mt-1 size-1.5 shrink-0 rounded-full ${laneTone(record.lane)}`} />
 			<span className="w-20 shrink-0 font-medium text-foreground">{kindLabel(record)}</span>
 			<span className="min-w-0 flex-1 truncate text-muted-foreground">{record.summary || "—"}</span>
@@ -647,7 +647,7 @@ function TrajectoryLedger(props: {
 		}
 		if (item.kind === "group-fold") {
 			return (
-				<button type="button" className="w-full px-3 py-1.5 text-left text-caption text-muted-foreground hover:bg-muted/50" onClick={() => props.onToggleGroup(item.key)}>
+				<button type="button" className="w-full px-3 py-1 text-left text-caption text-muted-foreground hover:bg-muted/50" onClick={() => props.onToggleGroup(item.key)}>
 					{t("session.trajectory.groupFold", { steps: item.count, tools: item.toolCalls })}
 				</button>
 			);
@@ -749,7 +749,7 @@ function CopyableBlock(props: { label?: string; text: string }) {
 				{props.label ? <span className="text-micro font-medium tracking-wide text-muted-foreground uppercase">{props.label}</span> : <span />}
 				<button
 					type="button"
-					className="inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+					className="inline-flex items-center gap-1 rounded-sm px-1 py-1 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 					onClick={() => {
 						void onCopy();
 					}}
@@ -790,7 +790,7 @@ function PromptSnapshotDetail(props: { prompt: SessionPromptSnapshot }) {
 			{changes.length > 0 ? (
 				<ul className="mt-2 space-y-1 text-caption">
 					{changes.map(([label, names]) => (
-						<li key={label} className="flex gap-1.5">
+						<li key={label} className="flex gap-1">
 							<span className="shrink-0 text-muted-foreground">{label}</span>
 							<span className="min-w-0 font-mono text-micro wrap-break-word">{names.join(", ")}</span>
 						</li>
@@ -860,7 +860,7 @@ function TrajectoryInspector(props: {
 			: undefined;
 		return (
 			<div className="flex h-full min-h-0 flex-col px-3 py-2">
-				<button type="button" className="mb-2 inline-flex w-fit items-center gap-1 rounded-sm px-1.5 py-0.5 text-caption text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setTraceView(undefined)}>
+				<button type="button" className="mb-2 inline-flex w-fit items-center gap-1 rounded-sm px-1 py-1 text-caption text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setTraceView(undefined)}>
 					<ArrowLeft size={12} />
 					{t("session.trajectory.backToRecord")}
 				</button>
@@ -878,7 +878,7 @@ function TrajectoryInspector(props: {
 	// scroll-ok: bounded —— 单条记录的固定字段表（dl 网格，字段由 record 形状决定），行数不随会话增长。
 	return (
 		<div className="min-h-0 overflow-auto px-3 py-3">
-			<div className="mb-2 flex items-center gap-1.5 text-sm font-medium">
+			<div className="mb-2 flex items-center gap-1 text-sm font-medium">
 				{record.kind === "tool" ? <Wrench size={14} /> : record.kind === "modelRequest" ? <FileJson size={14} /> : <Hash size={14} />}
 				{record.kind === "tool" ? record.toolName : kindLabel(record)}
 			</div>
@@ -1001,7 +1001,7 @@ function TrajectoryInspector(props: {
 			{record.inputDetail ? <CopyableBlock label={t("session.trajectory.field.payload")} text={record.inputDetail} /> : null}
 			{record.outputDetail ? <CopyableBlock label={t("session.trajectory.field.result")} text={record.outputDetail} /> : null}{" "}
 			{record.kind === "modelRequest" && record.modelTrace?.agentId ? (
-				<button type="button" className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-border/70 px-2 py-1.5 text-caption hover:bg-muted" onClick={openTrace}>
+				<button type="button" className="mt-3 inline-flex w-full items-center justify-center gap-1 rounded-md border border-border/70 px-2 py-1 text-caption hover:bg-muted" onClick={openTrace}>
 					<FileJson size={13} />
 					{t("session.trajectory.viewFullRequest")}
 				</button>

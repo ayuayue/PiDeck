@@ -1,6 +1,6 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { ChevronDown, ChevronUp, X } from "lucide-react";
-import { agentMarketSettingsAtom, agentProfilesAtom, pendingAgentBindingAtom } from "../../atoms/agent-atoms";
+import { agentMarketSettingsAtom, agentProfilesAtom, pendingAgentBindingAtom, pendingAgentLaunchOverrideAtom } from "../../atoms/agent-atoms";
 import { t } from "../../i18n";
 import { GUIDE_BOOTSTRAP_SESSION_ID } from "../../utils/chatSessionBootstrap";
 import { resolveBoundSessionAgent } from "../../utils/sessionAgentBinding";
@@ -30,6 +30,7 @@ export function SessionAgentPromptBar({ sessionId }: SessionAgentPromptBarProps)
 	const settings = useAtomValue(agentMarketSettingsAtom);
 	const pendingAgentId = useAtomValue(pendingAgentBindingAtom);
 	const clearPendingAgent = useSetAtom(pendingAgentBindingAtom);
+	const clearPendingOverride = useSetAtom(pendingAgentLaunchOverrideAtom);
 	const boundAgent = resolveBoundSessionAgent(settings.sessionAgentBindings, agents, sessionId);
 	// 只在引导页（新会话页）认待绑定智能体：真实会话里提示条永远只反映落盘的绑定。
 	const pendingAgent = !boundAgent && sessionId === GUIDE_BOOTSTRAP_SESSION_ID && pendingAgentId ? (agents.find((profile) => profile.id === pendingAgentId) ?? null) : null;
@@ -42,8 +43,8 @@ export function SessionAgentPromptBar({ sessionId }: SessionAgentPromptBarProps)
 		<ComposerWidgetFrame data-testid="session-agent-prompt-bar" aria-label={t("agentPromptBar.aria")}>
 			{/* 受控呈现：折叠状态归 composer 通道单一持有，Radix 只承载高度动画（同 todo/subagents 卡）。 */}
 			<Collapsible open={!collapsed} className="contents">
-				<div className="flex h-9 w-full items-center gap-2.5 px-3">
-					<button type="button" className="flex min-w-0 flex-1 items-center gap-2.5 text-left" aria-expanded={!collapsed} onClick={toggleCollapsed}>
+				<div className="flex h-9 w-full items-center gap-2 px-3">
+					<button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-expanded={!collapsed} onClick={toggleCollapsed}>
 						<span className="flex size-4 shrink-0 items-center justify-center text-sm leading-none text-text-tertiary" aria-hidden="true">
 							<AgentIcon icon={agent.icon} />
 						</span>
@@ -55,13 +56,23 @@ export function SessionAgentPromptBar({ sessionId }: SessionAgentPromptBarProps)
 					</button>
 					{armed && (
 						// 与展开按钮并列而不是嵌套：根节点是 div，展开按钮已是整行 button，嵌套 button 不合法。
-						<Button variant="ghost" size="icon-xs" className="size-7 shrink-0 rounded-full text-text-tertiary hover:bg-muted/70 hover:text-foreground" aria-label={t("agentPromptBar.pendingCancel")} title={t("agentPromptBar.pendingCancel")} onClick={() => clearPendingAgent(null)}>
+						<Button
+							variant="ghost"
+							size="icon-xs"
+							className="size-7 shrink-0 rounded-full text-text-tertiary hover:bg-muted/70 hover:text-foreground"
+							aria-label={t("agentPromptBar.pendingCancel")}
+							title={t("agentPromptBar.pendingCancel")}
+							onClick={() => {
+								clearPendingAgent(null);
+								clearPendingOverride(null);
+							}}
+						>
 							<X size={14} aria-hidden="true" />
 						</Button>
 					)}
 				</div>
 				<CollapsibleContent className="px-3 pb-2">
-					<p className="mb-1.5 text-micro leading-4 text-text-tertiary">{t(armed ? "agentPromptBar.pendingHint" : "agentPromptBar.hint")}</p>
+					<p className="mb-1 text-micro leading-4 text-text-tertiary">{t(armed ? "agentPromptBar.pendingHint" : "agentPromptBar.hint")}</p>
 					{/* scroll-ok: text —— 单一文本块（pre / markdown 正文），没有行列表可切，虚拟化无从下手。 */}
 					<pre className="max-h-40 overflow-y-auto rounded-md bg-bg-muted/40 p-2 font-mono text-micro leading-relaxed whitespace-pre-wrap break-words text-foreground/90">{agent.systemPrompt}</pre>
 				</CollapsibleContent>

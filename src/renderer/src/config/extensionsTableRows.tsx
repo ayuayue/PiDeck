@@ -75,7 +75,7 @@ export function ExtensionTableRow(props: {
 			    表格宽度被顶穿 → 版本列截断、操作列整个被挤出可视区（用户反馈的显示错乱）。
 			    允许换行后本列 min-content 由 truncate/line-clamp 收敛到接近 0，表格才能缩进容器。 */}
 			<TableCell className="min-w-0 whitespace-normal">
-				<div className="flex min-w-0 flex-col gap-0.5">
+				<div className="flex min-w-0 flex-col gap-1">
 					<div className="flex min-w-0 items-center gap-2">
 						{/* 禁用态弱化名称，避免与启用扩展抢视觉层级 */}
 						<strong className={`truncate text-control font-medium text-foreground${disabled ? " opacity-50" : ""}`}>{name}</strong>
@@ -88,6 +88,7 @@ export function ExtensionTableRow(props: {
 						    四类空数组也是对象——用户只是关了开关，不该被说成过滤式安装；
 						    重新启用后条目已折回纯字符串（collapsePackageEntry），徽标自然不会回来。 */}
 						{extension.filtered && effectiveEnabled && <span className="text-micro text-muted-foreground">{t("config.extensionFiltered")}</span>}
+						{extension.partiallyEnabled && effectiveEnabled && <span className="text-micro text-muted-foreground">{t("config.extensionPartiallyEnabled")}</span>}
 						{disabled && <span className="text-micro text-muted-foreground">{t("config.extensionDisabledBadge")}</span>}
 					</div>
 					<span className="truncate font-mono text-caption text-muted-foreground">{extension.source}</span>
@@ -115,7 +116,7 @@ export function ExtensionTableRow(props: {
 				{extension.hasUpdate && <span className="ml-1 text-text-primary">{t("config.extensionUpdateAvailable")}</span>}
 				{/* 有更新时提供单扩展更新与复制更新指令（npm 包专属；内置扩展走包级热更新面板） */}
 				{extension.hasUpdate && !extension.builtIn && (
-					<div className="mt-1.5 flex items-center gap-1.5">
+					<div className="mt-1 flex items-center gap-1">
 						<Button size="xs" variant="outline" onClick={() => props.onUpdateOne(extension)} disabled={props.updatingOne} aria-busy={props.updatingOne}>
 							{props.updatingOne ? t("config.extensionUpdatingOne") : t("config.extensionUpdateOne")}
 						</Button>
@@ -189,7 +190,7 @@ export function DiscoveredExtensionRow(props: {
 		<TableRow>
 			{/* 同 ExtensionTableRow：基类 nowrap 会把这一列顶宽，需显式恢复换行 */}
 			<TableCell className="min-w-0 whitespace-normal">
-				<div className="flex min-w-0 flex-col gap-0.5">
+				<div className="flex min-w-0 flex-col gap-1">
 					<div className="flex min-w-0 items-center gap-2">
 						<strong className="truncate text-control font-medium text-foreground">{name}</strong>
 						<span className="text-micro" title={t("config.resourceManagedHint")}>

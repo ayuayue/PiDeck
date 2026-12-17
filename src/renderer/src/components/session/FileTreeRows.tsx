@@ -89,7 +89,7 @@ function fileRowStyle(depth: number): CSSProperties {
    hover 用 bg-muted（白面板上 Δ11 轻档）：抽屉底是白面板，更深的 hover 档
    （#eaeaea/#e4e4e4）偏重，用户裁决工具面灰底一律取轻（2026-10）。 */
 export const FILE_ROW_BUTTON_CLASS =
-	"file-node-row flex h-[28px] min-h-0 w-full items-center justify-start gap-1.5 rounded-sm border-0 bg-transparent py-0 text-left text-body font-normal text-foreground transition-[background-color,border-color,box-shadow] duration-base hover:bg-muted active:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset relative";
+	"file-node-row flex h-[28px] min-h-0 w-full items-center justify-start gap-1 rounded-sm border-0 bg-transparent py-0 text-left text-body font-normal text-foreground transition-[background-color,border-color,box-shadow] duration-base hover:bg-muted active:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset relative";
 
 /**
  * 行分发器：文件走轻量 FileRow，目录走 DirectoryRow（各自 memo）。
@@ -273,20 +273,20 @@ const DirectoryRow = memo(function DirectoryRow(props: FileTreeRowProps) {
 					 展开态的 chevron 修正：expanded 且子项未加载时 data-[state=open] 不生效
 					 （Collapsible 由 open 受控，这里直接按 expanded 旋转）。 */}
 					{expanded && node.hasChildren !== false && !node.children && (
-						<div className="file-children flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
+						<div className="file-children flex items-center gap-1 px-2 py-1 text-xs text-muted-foreground">
 							<LoaderCircle size={12} className="animate-pideck-spin shrink-0" aria-hidden="true" />
 							<span>{t("drawer.lazyLoading")}</span>
 						</div>
 					)}
 					{/* 读取失败 ≠ 空目录：失败时给可见错误行与重试入口，而不是静默呈现为空目录 */}
 					{expanded && node.hasChildren === false && node.loadError && (
-						<div className="file-children flex items-center gap-1.5 py-1 pl-2 pr-2 text-xs text-[var(--color-danger)]" role="alert">
+						<div className="file-children flex items-center gap-1 py-1 pl-2 pr-2 text-xs text-[var(--color-danger)]" role="alert">
 							<TriangleAlert size={12} className="shrink-0" aria-hidden="true" />
 							<span className="min-w-0 flex-1 truncate" title={node.loadError}>
 								{t("drawer.loadFailed")}
 							</span>
 							{props.onRetryDirectory && (
-								<button type="button" className="shrink-0 rounded-sm border border-border px-1.5 py-0.5 text-micro text-foreground transition-colors hover:bg-muted" onClick={() => props.onRetryDirectory?.(nodeKey)}>
+								<button type="button" className="shrink-0 rounded-sm border border-border px-1 py-1 text-micro text-foreground transition-colors hover:bg-muted" onClick={() => props.onRetryDirectory?.(nodeKey)}>
 									{t("common.retry")}
 								</button>
 							)}

@@ -2,11 +2,15 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 2a56f726776c8d0f205a61c7ab059ed7baf82155c24f14f07e627375a360c960（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 65983cf0f6a2da6e4e5e798a5ff0664a11481c24d0564628b0bb044a3f905aa4（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import type { MainProcessTranslationKey } from "./mainProcessCopy";
 
 export const mainProcessZhTW: Record<MainProcessTranslationKey, string> = {
+	"mobile.request": "允許新手機連線 PiDeck？",
+	"mobile.verify": "{device}\n\n請核對手機上顯示的裝置和編號。允許後，該裝置可以檢視會話、操作智慧體和訪問專案。不是你發起的請求，請拒絕。",
+	"mobile.deny": "拒絕",
+	"mobile.allow": "允許連線",
 	"diagnostic.historyLoadFailed": "歷史會話載入失敗，可繼續使用當前 Agent 或重新開啟會話重試。",
 	"diagnostic.compactReconnected": "會話壓縮完成，Agent 已自動重連",
 	"diagnostic.compactionFailed": "會話壓縮失敗，上下文可能已接近上限；可稍後手動重試壓縮，或重啟會話。",
@@ -321,6 +325,7 @@ export const mainProcessZhTW: Record<MainProcessTranslationKey, string> = {
 	"mainNotification.askQuestion": "「{title}」正在詢問：{question}",
 	"mainNotification.automationDone": "定時任務「{name}」執行完成",
 	"mainNotification.automationFailed": "定時任務「{name}」執行失敗：{error}",
+	"automation.queuedProjectChanged": "任務在排隊期間更換了關聯專案，本次未執行。請確認專案後重新執行。",
 	"shellMenu.openWithPiDeck": "用 PiDeck 開啟",
 	"shellMenu.quickTask": "使用 PiDeck 發起任務",
 };

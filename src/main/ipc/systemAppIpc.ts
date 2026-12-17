@@ -16,6 +16,7 @@ import { ChangelogService } from "../update/ChangelogService";
 import type { MirrorHealthResult } from "../update/mirrorHealth";
 import { probeAllMirrors } from "../update/mirrorHealth";
 import { resolveBuildOrigin } from "../buildIdentity";
+import { animateWindowMaximizeToggle, animateWindowMinimize } from "../window/windowChromeMotionRunner";
 import { isDevChannelBuild, resolveUpdateChannel } from "../update/channelIdentity";
 import { REMOTE_FEATURE_AVAILABLE } from "../remote/remoteFeaturePolicy";
 import { UPDATE_REPO, UPDATE_REPO_OWNER } from "../update/releaseRepo";
@@ -289,7 +290,7 @@ export function registerSystemAppIpc(deps: SystemAppIpcDeps): void {
 	ipcMain.handle(ipcChannels.appWindowMinimize, () => {
 		const win = getMainWindow();
 		if (!win || win.isDestroyed()) return;
-		win.minimize();
+		animateWindowMinimize(win);
 	});
 	/**
 	 * 最大化态以本进程跟踪为准，不用「调用后立刻 isMaximized()」。
@@ -324,8 +325,7 @@ export function registerSystemAppIpc(deps: SystemAppIpcDeps): void {
 		if (!win || win.isDestroyed()) return false;
 		wireMaximizeEvents(win);
 		const nextMaximized = !readMaximized(win);
-		if (nextMaximized) win.maximize();
-		else win.unmaximize();
+		animateWindowMaximizeToggle(win, nextMaximized);
 		// 先写入意图态并推送：不依赖异步事件到达顺序，一次点击即可对齐图标。
 		emitMaximizedState(win, nextMaximized);
 		return nextMaximized;

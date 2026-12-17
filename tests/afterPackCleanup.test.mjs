@@ -107,6 +107,10 @@ test("repack unpack glob keeps native binaries, hostEntry and runnerConsolePrelo
 	assert.match(String(glob), /\*\.dll/);
 	assert.match(String(glob), /\*\.so\*/);
 	assert.doesNotMatch(String(glob), /\*\.js/);
+	// asar 用 minimatch(绝对路径, unpack, {matchBase:true}) 匹配，带路径分隔符的 ** 模式
+	// 在祖先目录以 . 开头时（TMPDIR=~/.config/alma/scratch、~/.cache/build 等）整段失配，
+	// 原生模块静默留在 asar 内、打包版终端不可用。unpack 模式必须只按 basename。
+	assert.doesNotMatch(String(glob), /[\\/]/, "unpack 模式不能带路径分隔符，否则点目录下的构建路径会静默失配");
 });
 
 test("package.json unpacks node-pty, hostEntry and runnerConsolePreload", () => {
@@ -280,8 +284,11 @@ test("afterPack cleanup removes node-pty build only when a target prebuild remai
 		await put(join(ptyDir, "README.md"), "fixture documentation that forces a repack\n");
 		await mkdir(dirname(archive), { recursive: true });
 		// 生产 asarUnpack 是 node-pty/**；这里用后缀匹配把 .node/.dll 标 unpacked。
+		// 不能写成 **/*.node：@electron/asar 用 minimatch(绝对路径, unpack, {matchBase:true})
+		// 判定，`**` 不跨越以 . 开头的目录段（minimatch dot:false）。夹具目录落在
+		// TMPDIR=~/.config/alma/scratch 这类点目录下时，所有原生文件都会静默留在 asar 内。
 		await createAsarPackageWithOptions(sourceDir, archive, {
-			unpack: "{**/*.node,**/*.dll,hostEntry.js,runnerConsolePreload.js}",
+			unpack: "{*.node,*.dll,hostEntry.js,runnerConsolePreload.js}",
 		});
 		const unpackedPty = join(appOutDir, "resources", "app.asar.unpacked", "node_modules", "node-pty");
 		// asarUnpack 影子目录：源码树也会出现在 unpacked，afterPack 必须两边都清。

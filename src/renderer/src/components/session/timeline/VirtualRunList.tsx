@@ -1,6 +1,9 @@
-import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, elementScroll, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { assertRangeIndexes, mergePinnedRange, resolveRunHeight, splitVirtualRunsByTail, VIRTUAL_ESTIMATED_RUN_HEIGHT } from "./virtualTimelinePolicy";
+import type { VirtualRunListProps } from "./virtualRunListProps";
+
+export type { VirtualRunListProps } from "./virtualRunListProps";
 
 /**
  * 开发期自证开关。
@@ -190,49 +193,6 @@ function pickHeightForWidth(buckets: ReadonlyMap<number, number>, width: number)
 	return Number.isFinite(scaled) && scaled > 0 ? scaled : undefined;
 }
 
-export interface VirtualRunListProps<T> {
-	/** 完整渲染列表，仅对 DOM 挂载做虚拟化。 */
-	runs: readonly T[];
-	/** 会话身份，用于隔离实测行高和虚拟化键。 */
-	cacheKey?: string;
-	/** 时间线的滚动容器（.message-timeline），虚拟化以它为 viewport。 */
-	scrollRef: RefObject<HTMLElement | null>;
-	/** 每轮的渲染函数，只在真正要挂载这一行时调用。 */
-	renderRun: (run: T, index: number) => ReactNode;
-	/** 取稳定 id（渲染列表里的 message 条目 id 在 message.id 上，所以由调用方提供）。 */
-	getRunId: (run: T) => string;
-	/** 判断条目是不是 agent-run：渲染列表里 user 气泡与 agent-run 混排，切分必须按轮。 */
-	isAgentRun: (run: T) => boolean;
-	/**
-	 * 这一条是否真的产出 DOM。必须与 renderRun 内部的第一道判定同源
-	 * （virtualTimelinePolicy.isRenderableRunItem），否则空 div 会多吃掉一条行距。
-	 */
-	isRenderable: (run: T) => boolean;
-	/** 尾部保持真实渲染的轮数；默认见 virtualTimelinePolicy。 */
-	solidTailCount?: number;
-	/**
-	 * 必须强制挂载的 run key（当前钉住的那一行所在的 run）。
-	 *
-	 * 为什么需要：扩窗/翻页在顶部插入轮次时，controller 要按 [data-message-id]
-	 * 查 DOM 把钉住的行拉回原位（pinBrowseRow -> measurePinnedRowTop）。
-	 * 插入后那一行会被推出 overscan，虚拟区不渲染它 -> 查不到 -> 补偿落空 -> 视口掉位。
-	 * 这里把它强制加进 rangeExtractor 的渲染范围：只多挂一行，不必整表真实渲染。
-	 */
-	pinnedRunKeys?: readonly string[];
-	/**
-	 * 全部行真实渲染（不走 virtualizer）。用于锚点恢复 / 挂起跳转 / 多选导出期间：
-	 * 前两者按 [data-message-id] 查 DOM，后者克隆整表，虚拟区外的行都不在 DOM 里。
-	 * 用 prop 而不是在父层换组件类型 —— 换类型会整棵卸载，高度缓存随之丢失。
-	 */
-	solid?: boolean;
-	/**
-	 * 布局档位切换 / 宽度重排后，本组件会直接写 scrollTop 做锚点补偿。调用方（controller）
-	 * 要把这类写入标记成程序化滚动，否则它的 scroll 监听会把补偿当成用户滚动去改写浏览钉
-	 * （#401 复审）。传 controller.markProgrammaticScroll 即可。
-	 */
-	onBeforeScrollCorrection?: () => void;
-}
-
 /**
  * 历史轮虚拟化（复用 @tanstack/react-virtual）。
  *
@@ -368,43 +328,52 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		[cacheKey, itemOrderKey],
 	);
 
-	/**
-	 * 在默认可见范围之外，把钉住的行也加进来。
-	 *
-	 * 库要求返回**升序去重**的下标数组；已在默认范围里时原样返回，不制造重复。
-	 * 只多挂 1~2 行，代价是 O(k log k)，k 通常为 1。
-	 */
-	// virtual-core 的 range memo 不读 ref：只有钉行索引值改变时才换提取器，流式重渲染保持稳定。
+	// 滚动中 TanStack 会把新行的首次测量推迟到 ResizeObserver。短页前插时，
+	// 若首行被估值挤出窗口，锚点会先按整页估高跳一次，再按逐帧实测反复回跳。
+	const previousHead = useRef<{ key: typeof cacheKey; id: string } | null>(null);
+	const last = previousHead.current;
+	const headIndex = !solid && !props.following && pinnedIndexesRef.current.length && last && last.key === cacheKey && last.id !== firstRunId ? virtualEntries.slice(1, 9).findIndex((entry) => getRunId(entry.run) === last.id) + 1 : 0;
+	useLayoutEffect(() => {
+		previousHead.current = virtualize && !solid && firstRunId ? { key: cacheKey, id: firstRunId } : null;
+	});
 	const pinnedRangeKey = pinnedIndexesRef.current.join(",");
 	const rangeExtractor = useMemo(
 		() => (range: Range) => {
 			const count = entriesRef.current.length;
-			const merged = mergePinnedRange(defaultRangeExtractor(range), pinnedIndexesRef.current, count) as number[];
+			const pinned = mergePinnedRange(defaultRangeExtractor(range), pinnedIndexesRef.current, count);
+			const merged = (
+				headIndex > 0 && range.startIndex <= headIndex
+					? mergePinnedRange(
+							pinned,
+							Array.from({ length: headIndex }, (_, i) => i),
+							count,
+						)
+					: pinned
+			) as number[];
 			if (IS_DEV_BUILD) assertRangeIndexes(merged, count);
 			return merged;
 		},
-		[pinnedRangeKey],
+		[pinnedRangeKey, headIndex],
 	);
 
 	const virtualizer = useVirtualizer({
+		directDomUpdates: true,
+		// 小页前插由控制器按旧锚点和剩余滚动量一次定位，不让虚拟器先按估高滚动。
+		anchorTo: headIndex ? "start" : "end",
+		followOnAppend: false,
 		// solid 期虚拟器不应工作：否则它按 scrollTop 变化 flushSync 重渲染整表（#401 终审 P2）。
 		count: solid || !virtualize ? 0 : virtualEntries.length,
 		getScrollElement: () => scrollRef.current,
+		scrollToFn: (offset, options, instance) => {
+			if (!props.following && (!pinnedIndexesRef.current.length || options.adjustments !== undefined)) elementScroll(offset, options, instance);
+		},
 		estimateSize,
 		getItemKey,
 		rangeExtractor,
-		// overscan 是**行数**不是像素。这里的「行」是一整轮，单轮高度从几百 px 到数万 px 不等
-		// （见 virtualTimelinePolicy 的估算说明：长任务会话每轮数万 px）。overscan: 3 意味着视口外
-		// 恒定多挂 3 整轮的**完整子树**（执行过程折叠里的全部 ToolStep / MarkdownStream 都在里面），
-		// 长任务会话里一轮几千个节点 → 这一项就能把挂载量放大 3~7 倍，而这些节点全部参与样式、
-		// 布局与合成。滚动卡顿的直接观感就来自这里，而不是虚拟器的 JS。
-		// 取 1：视口上下各留一行，足够覆盖滚动惯性；也不会露白 —— 行集合变化时 onChange 走
-		// flushSync 同步补挂，且虚拟区容器有 overflow: clip 兜住估值误差那一帧。
+		// 这里按行预留一项，避免额外挂载多轮完整子树；长回答内部另按像素回收。
 		overscan: 1,
 		scrollMargin,
-		// 库自己测到的尺寸才是「内容后增高」的最新真值：ref 初测只发生在挂载那一帧，
-		// ResizeObserver 的后续重测不会经过 ref 回调。onChange 每次几何变化触发，只回写
-		// 当前可见行（数量 = 视口行数 + overscan），成本与滚动帧同阶。
+		// ResizeObserver 重测不会再触发 ref；这里只回写当前窗口的新尺寸。
 		onChange: (instance) => {
 			const width = widthRef.current;
 			if (width <= 0) return;
@@ -418,7 +387,32 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			}
 		},
 	});
-
+	const attachList = useCallback(
+		(node: HTMLDivElement | null) => {
+			listRef.current = node;
+			virtualizer.containerRef(node);
+		},
+		[virtualizer],
+	);
+	// ref 挂载和子组件写 DOM 交错，逐行读高度会让 Chromium 重复排版。
+	// 同一提交内先收集实体行，在父级布局阶段一起读完，再校正锚点。
+	const pendingRows = useMemo(() => new Map<string, HTMLDivElement>(), [virtualizer]);
+	useLayoutEffect(() => {
+		for (const [id, node] of pendingRows) recordHeight(id, widthRef.current || node.clientWidth, node.getBoundingClientRect().height);
+		pendingRows.clear();
+		if (!headIndex || !virtualizer.isScrolling) return;
+		// 先一次读完，再更新缓存，避免按行交替触发布局和位置写入。
+		const sizes: [number, number][] = [];
+		for (let i = 0; i < headIndex; i++) {
+			const node = virtualizer.elementsCache.get(getItemKey(i));
+			if (node?.isConnected && node.getAttribute("data-index") === String(i)) sizes.push([i, Math.round(node.getBoundingClientRect().height)]);
+		}
+		for (const [index, height] of sizes) if (height > 0) virtualizer.resizeItem(index, height);
+	});
+	// 虚拟器会独立提交新的行高与位移。浏览时在绘制前对齐，不能等下一次容器缩放。
+	useLayoutEffect(() => {
+		if (!props.following && pinnedRunKeys?.length) props.onLayout?.();
+	});
 	// 每 id 一个稳定 ref 回调：内联箭头每帧换引用 → React 对每行 detach/attach → 逐帧强制布局。
 	const measureRefs = useMemo(() => new Map<string, (node: HTMLDivElement | null) => void>(), [virtualizer]);
 	const measure = useCallback(
@@ -430,20 +424,20 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 					// 与 VirtualStack 同口径：null 是 virtual-core 里 elementsCache / ResizeObserver 的
 					// 唯一清理入口；只 return 会让已卸载的行留在缓存里。同时淘汰闭包缓存，
 					// 否则键数随「曾经挂载过的轮数」增长（长会话可达数千轮）。
+					pendingRows.delete(id);
 					virtualizer.measureElement(null);
 					measureRefs.delete(id);
 					return;
 				}
 				// 只有虚拟行带 data-index：solid 行没有，交给库的 indexFromElement 会拿到 -1 并警告。
+				// 虚拟行由库测量，onChange 回写实测值。不要在滚动中绕过库的异步测量。
 				if (node.hasAttribute("data-index")) virtualizer.measureElement(node);
-				if (!id) return;
-				const width = widthRef.current || node.clientWidth;
-				recordHeight(id, width, node.getBoundingClientRect().height);
+				else if (id) pendingRows.set(id, node);
 			};
 			measureRefs.set(id, callback);
 			return callback;
 		},
-		[measureRefs, virtualizer, recordHeight],
+		[measureRefs, virtualizer, pendingRows],
 	);
 
 	// 虚拟区相对滚动容器的偏移：前面可能有「显示更早」栏、错误态块等兄弟节点。
@@ -555,16 +549,14 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 	return (
 		<RunListLayoutSnapshot layoutKey={layoutKey} scrollRef={scrollRef} onBeforeScrollCorrection={onBeforeScrollCorrection}>
 			{virtualEntries.length > 0 && (
-				// 高度直接取 getTotalSize()：virtual-core 的 _getLayoutTotalSize 已经减掉 scrollMargin
-				// （measurements 的 start 从 paddingStart + scrollMargin 起算），再减一次会让虚拟区
-				// 矮掉 scrollMargin、末行溢出到真实区、总高不足。
-				<div ref={listRef} style={{ ...VIRTUAL_LIST_STYLE, height: virtualizer.getTotalSize() + "px" }}>
+				// 高度与行位移交给同一虚拟器，避免纯尺寸更新再经 React 重绘整表。
+				<div ref={attachList} style={VIRTUAL_LIST_STYLE}>
 					{virtualizer.getVirtualItems().map((virtualItem) => {
 						const entry = virtualEntries[virtualItem.index];
 						if (!entry) return null;
 						const id = getRunId(entry.run);
 						return (
-							<div key={virtualItem.key} data-index={virtualItem.index} data-virtual-run-id={id} ref={measure(id)} style={{ ...RUN_WRAP_STYLE, position: "absolute", top: 0, left: 0, width: "100%", transform: "translateY(" + (virtualItem.start - scrollMargin) + "px)" }}>
+							<div key={virtualItem.key} data-index={virtualItem.index} data-virtual-run-id={id} ref={measure(id)} style={{ ...RUN_WRAP_STYLE, position: "absolute", top: 0, left: 0, width: "100%" }}>
 								{renderRun(entry.run, entry.index)}
 							</div>
 						);

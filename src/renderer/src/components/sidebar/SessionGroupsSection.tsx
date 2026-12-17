@@ -57,7 +57,7 @@ function writeIdSet(key: string, ids: Set<string>): void {
 }
 
 /** 分组标题行：比会话行略低密度（无时间列、无更多按钮），只做折叠开关。 */
-const groupRowClass = "relative flex min-h-7 w-full cursor-pointer select-none items-center gap-1.5 rounded-lg border border-transparent px-2 py-0 text-left text-caption font-medium text-foreground transition-[background-color,border-color] duration-base hover:border-border-subtle hover:bg-bg-hover";
+const groupRowClass = "relative flex min-h-7 w-full cursor-pointer select-none items-center gap-1 rounded-lg border border-transparent px-2 py-0 text-left text-caption font-medium text-foreground transition-[background-color,border-color] duration-base hover:border-border-subtle hover:bg-bg-hover";
 
 export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]; projectsById: Readonly<Record<string, Project>>; controller: SidebarController; actions: SidebarActions; currentSessionId?: string }) {
 	const [sectionCollapsed, setSectionCollapsed] = useState(() => readIdSet(SECTION_COLLAPSED_KEY).has("section"));
@@ -85,7 +85,7 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 				</button>
 			</div>
 			{!sectionCollapsed && (
-				<div className="space-y-0.5 animate-pideck-tree-in">
+				<div className="space-y-1 animate-pideck-tree-in">
 					{props.nodes.map(({ group, total, projectCount, sessions }) => {
 						const collapsed = collapsedGroups.has(group.id);
 						return (
@@ -97,8 +97,9 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 									<span className="shrink-0 text-muted-foreground/70">{total}</span>
 								</button>
 								{!collapsed && (
-									<div className="ml-3 space-y-0.5 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong animate-pideck-tree-in">
-										{sessions.length === 0 && <div className="px-2 py-0.5 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
+									/* 组内会话行距必须小于组与组的 space-y-1；行本身 min-h-8 撑点击区。 */
+									<div className="ml-3 space-y-0 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong animate-pideck-tree-in">
+										{sessions.length === 0 && <div className="px-2 py-1 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
 										{sessions.map((session) => {
 											const projectLabel = projectDirectoryLabel(props.projectsById[session.projectId], session.projectId);
 											const menuOpen = props.controller.menu?.kind === "session" && props.controller.menu.sessionId === session.id;
@@ -113,7 +114,7 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 														onDoubleClick={props.actions.sessions.simpleNavigation ? undefined : () => void props.actions.sessions.open(session.projectId, session.id, "permanent")}
 													>
 														<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-															<div className="conversation-title flex min-w-0 items-center gap-1.5">
+															<div className="conversation-title flex min-w-0 items-center gap-1">
 																{/* 运行状态：入组后项目列表的 agent 行会被隐藏，这里是该会话唯一的运行态入口（与项目树同一套色点/脉动）。 */}
 																<SessionRuntimeStatusDot status={props.controller.catalog.runtimeBySessionId[session.id]?.status} />
 																<span className="min-w-0 flex-1 truncate">{session.title}</span>

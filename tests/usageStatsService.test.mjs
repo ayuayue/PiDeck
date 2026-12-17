@@ -375,3 +375,24 @@ test("the same pi and DSH model returns stable daily details on repeated queries
 		assert.equal(view.daily[0].totals.tokens, 250);
 	}
 });
+
+test("an unchanged capped log resumes from disk cache on the next refresh", async (t) => {
+	const { base, agentDir, userDataDir, logPath } = await makeEnv();
+	t.after(() => rm(base, { recursive: true, force: true }));
+	const Service = loadService(userDataDir);
+	const service = new Service({ agentDir, userDataDir });
+	const first = line(1710000000000, "s1", 0.01) + "\n";
+	await writeFile(logPath, first + line(1710000001000, "s2", 0.02) + "\n");
+	service.piSource.reader.maxBytes = Buffer.byteLength(first);
+	assert.equal((await service.refresh()).parsedRecords, 1);
+	await service.piSource.cache.flush();
+	const restored = new Service({ agentDir, userDataDir });
+	const refresh = await restored.refresh();
+	assert.equal(refresh.fullRescan, false);
+	assert.equal(refresh.parsedRecords, 1);
+	const view = await restored.getAggregated();
+	assert.equal(view.recordCount, 2);
+	assert.equal(view.totals.tokens, 300);
+	assert.equal((await restored.refresh()).parsedRecords, 0);
+	await restored.piSource.cache.flush();
+});

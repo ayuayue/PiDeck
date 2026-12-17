@@ -106,7 +106,7 @@ test("emptyProjectResourceDiscovery：与渲染层旧兜底同形状", () => {
 	const empty = shared.emptyProjectResourceDiscovery();
 	assert.deepEqual(plain(empty), {
 		projectResourcesAllowed: false,
-		overrides: { disabledGlobalExtensions: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] },
+		overrides: { disabledGlobalExtensions: [], disabledGlobalPackages: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] },
 		skills: [],
 		prompts: [],
 		extensions: [],

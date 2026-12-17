@@ -50,6 +50,9 @@ test("discoverSkills covers packages, explicit settings paths, and ancestor .age
 		assert.deepEqual(names, ["ancestor-skill", "custom-skill", "pkg-skill"]);
 		const byName = new Map(skills.map((skill) => [skill.name, skill]));
 		assert.equal(byName.get("pkg-skill").sourceId, "package-user");
+		assert.equal(byName.get("pkg-skill").packageSource, packageRoot);
+		assert.equal(byName.get("pkg-skill").packageRelativePath, "skills/pkg-skill/SKILL.md");
+		assert.equal(byName.get("custom-skill").packageSource, undefined, "settings 显式路径不是包来源，不接包内开关");
 		assert.equal(byName.get("custom-skill").sourceId, "settings-user");
 		assert.equal(byName.get("ancestor-skill").sourceId, "ancestor-agents");
 		assert.equal(byName.get("ancestor-skill").userOnly, true);
@@ -58,6 +61,49 @@ test("discoverSkills covers packages, explicit settings paths, and ancestor .age
 			assert.equal(skill.managed, true);
 			assert.equal(skill.enabled, true);
 		}
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("discoverSkills does not re-list the project's own or user-global .agents/skills as ancestor rows", () => {
+	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-ancestor-"));
+	try {
+		const home = join(root, "home");
+		const projectDir = join(root, "workspace", "project");
+		// 项目根自己的 .agents/skills 由 project-agents 本地目录列；真正的祖先目录仍应作为发现行出现。
+		put(join(projectDir, ".agents", "skills", "project-skill", "SKILL.md"), "---\nname: project-skill\ndescription: project skill\n---\n\n# project-skill\n");
+		put(join(root, "workspace", ".agents", "skills", "ancestor-skill", "SKILL.md"), "---\nname: ancestor-skill\ndescription: ancestor skill\n---\n\n# ancestor-skill\n");
+		const { discoverSkills } = loadTsCommonJs("src/main/resourceDiscovery.ts");
+		const skills = discoverSkills({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledSkillNames: [] });
+		const ancestorNames = Array.from(skills.filter((skill) => skill.sourceId === "ancestor-agents").map((skill) => skill.name)).sort();
+		assert.deepEqual(ancestorNames, ["ancestor-skill"]);
+
+		// 项目位于 home 之下且没有 git 仓库时，向上遍历会经过 ~/.agents/skills；它由 agents-global 列出，不能重复成祖先行。
+		const homeProjectDir = join(home, "project-under-home");
+		put(join(homeProjectDir, ".agents", "skills", "home-project-skill", "SKILL.md"), "---\nname: home-project-skill\n---\n");
+		put(join(home, ".agents", "skills", "user-skill", "SKILL.md"), "---\nname: user-skill\n---\n");
+		const homeProjectSkills = discoverSkills({ agentHomeDir: home, cwd: homeProjectDir, includeProjectResources: true, disabledSkillNames: [] });
+		assert.equal(homeProjectSkills.filter((skill) => skill.sourceId === "ancestor-agents").length, 0, "project root and ~/.agents/skills are both locally managed; ancestor discovery must not duplicate them");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("discoverSkills stops ancestor .agents/skills discovery at the git repository root", () => {
+	const root = mkdtempSync(join(tmpdir(), "pideck-discovery-gitroot-"));
+	try {
+		const home = join(root, "home");
+		const repoDir = join(root, "repo");
+		mkdirSync(join(repoDir, ".git"), { recursive: true });
+		const projectDir = join(repoDir, "packages", "app");
+		put(join(projectDir, ".agents", "skills", "cwd-skill", "SKILL.md"), "---\nname: cwd-skill\n---\n");
+		put(join(repoDir, ".agents", "skills", "repo-skill", "SKILL.md"), "---\nname: repo-skill\n---\n");
+		put(join(root, ".agents", "skills", "outside-skill", "SKILL.md"), "---\nname: outside-skill\n---\n");
+		const { discoverSkills } = loadTsCommonJs("src/main/resourceDiscovery.ts");
+		const skills = discoverSkills({ agentHomeDir: home, cwd: projectDir, includeProjectResources: true, disabledSkillNames: [] });
+		const ancestorNames = Array.from(skills.filter((skill) => skill.sourceId === "ancestor-agents").map((skill) => skill.name)).sort();
+		assert.deepEqual(ancestorNames, ["repo-skill"]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

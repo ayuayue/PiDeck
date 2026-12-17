@@ -60,13 +60,13 @@ export function ExternalEditorsSection(props: { editors: ExternalEditorSettings;
 			{SUPPORTED_EXTERNAL_EDITORS.map((editor) => {
 				const setting = props.editors[editor.id];
 				return (
-					<div key={editor.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border-subtle/60 px-0.5 py-1.5 first:border-t-0">
+					<div key={editor.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-border-subtle/60 px-1 py-1 first:border-t-0">
 						<div className="min-w-0">
 							<span className="block truncate text-control font-medium text-foreground">{editor.name}</span>
 							<small className="block truncate text-caption text-muted-foreground">{setting.command ? t("editors.detectedFrom", { source: setting.detectedFrom ?? "manual" }) : t("editors.notConfigured")}</small>
 						</div>
 						<div className="flex flex-wrap items-center justify-end gap-2">
-							<Label className="flex shrink-0 cursor-pointer items-center gap-1.5 text-caption text-muted-foreground">
+							<Label className="flex shrink-0 cursor-pointer items-center gap-1 text-caption text-muted-foreground">
 								<Checkbox checked={setting.enabled} onCheckedChange={(checked) => setEditor(editor.id, { enabled: checked === true })} />
 								{t("editors.enabled")}
 							</Label>
@@ -82,7 +82,7 @@ export function ExternalEditorsSection(props: { editors: ExternalEditorSettings;
 				);
 			})}
 			{error && (
-				<div className="px-0.5 pt-2">
+				<div className="px-1 pt-2">
 					<small className="text-caption text-danger">{error}</small>
 				</div>
 			)}

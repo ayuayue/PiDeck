@@ -128,7 +128,7 @@ export function AppSidebar(props: AppSidebarProps) {
 						{/* 品牌行两种导航模式共用同一条 40px 标题行：左侧留出 mac 红绿灯宽度，
 						    右侧固定折叠按钮（垂直居中 40px → 与红绿灯中心同高）。
 						    简洁模式只去掉底边线（面板间靠底色差分区），高度/内边距/对齐与标签模式完全一致。 */}
-						<div className={cn("list-toolbar flex h-10 shrink-0 items-center gap-1 pr-2.5 pl-[max(0.625rem,var(--traffic-lights-width,0px))]", props.simple ? "border-b border-transparent" : "border-b border-border/40")}>
+						<div className={cn("list-toolbar flex h-10 shrink-0 items-center gap-1 pr-2 pl-[max(0.625rem,var(--traffic-lights-width,0px))]", props.simple ? "border-b border-transparent" : "border-b border-border/40")}>
 							{/* min-w-0 flex-1 必须给到 MorphPopover 根：它默认 inline-flex（min-width:auto），
 							    不改就无法收缩，长应用名会把字标顶出标题行、折叠按钮被挤到栏外。
 							    这层只负责占位与 mac 居中，不能当点击热区：foundation.css 把 .app-badge 置为

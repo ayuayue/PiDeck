@@ -15,6 +15,26 @@ test("responding indicator reserves stable space across status changes", () => {
 	assert.match(events, /ReasoningText/);
 });
 
+test("responding indicator never exceeds the chat column and truncates trailing tip first", () => {
+	const indicator = timelineStyles.match(/\.responding-indicator\s*\{[^}]*\}/)?.[0] ?? "";
+	assert.match(indicator, /max-width:\s*100%/, "容器限宽到所在内容列（与消息列/输入框同宽）");
+	assert.match(indicator, /min-width:\s*0/, "容器允许收缩，不把父级撑宽");
+	// 每个 flex 子项都要能收缩到内容以下，否则 min-content 会把整行撑出列宽
+	const status = timelineStyles.match(/\.responding-status\s*\{[^}]*\}/)?.[0] ?? "";
+	const suffix = timelineStyles.match(/\.responding-suffix\s*\{[^}]*\}/)?.[0] ?? "";
+	const tips = timelineStyles.match(/\.responding-tips\s*\{[^}]*\}/)?.[0] ?? "";
+	assert.match(status, /min-width:\s*0/);
+	assert.match(suffix, /min-width:\s*0/);
+	assert.match(tips, /min-width:\s*0/);
+	// 收缩优先级：提示（省略号截断）→ 后缀 → 主状态文案最后才收窄
+	const shrink = (block) => Number(block.match(/flex-shrink:\s*([\d.]+)/)?.[1] ?? 1);
+	assert.ok(shrink(tips) > shrink(suffix) && shrink(suffix) > shrink(status), "提示必须先让位，主状态文案最后缩");
+	// 组件把契约类名挂到了真实 flex 子项上
+	assert.match(events, /<ReasoningText[\s\S]{0,700}?className="responding-status"/);
+	const respondingTips = readFileSync("src/renderer/src/components/session/RespondingTips.tsx", "utf8");
+	assert.match(respondingTips, /className="responding-tips /);
+});
+
 test("starting state has a distinct indicator before response states", () => {
 	assert.match(events, /isStarting\?: boolean/);
 	assert.match(events, /deriveRespondingKind/);

@@ -147,7 +147,7 @@ export function AgentMemoryExportDialog(props: { onCancel: () => void; onExporte
 								return (
 									<label className={`flex cursor-pointer items-center gap-2 bg-muted/40 px-3 py-2 text-xs text-muted-foreground${index === 0 ? "" : " border-t border-border/60"}`}>
 										<Checkbox checked={state} onCheckedChange={() => toggleGroup(row.group)} aria-label={memoryGroupScopeLabel(row.group)} />
-										<span className="rounded-sm bg-muted px-1.5 py-0.5 text-foreground">{memoryGroupScopeLabel(row.group)}</span>
+										<span className="rounded-sm bg-muted px-1 py-1 text-foreground">{memoryGroupScopeLabel(row.group)}</span>
 										<span>{memoryTargetLabel(row.group.target)}</span>
 										<span className="font-mono opacity-70">{row.group.file}</span>
 										<span className="ml-auto tabular-nums">
@@ -158,7 +158,7 @@ export function AgentMemoryExportDialog(props: { onCancel: () => void; onExporte
 							}
 							const entry = row.entry;
 							return (
-								<label className="flex cursor-pointer items-start gap-2 px-3 py-1.5 text-sm hover:bg-accent/40">
+								<label className="flex cursor-pointer items-start gap-2 px-3 py-1 text-sm hover:bg-accent/40">
 									<Checkbox className="mt-1" checked={selected.has(entry.exportId)} onCheckedChange={() => toggle(entry.exportId)} aria-label={entry.content.slice(0, 40)} />
 									<span className="min-w-0 flex-1 whitespace-pre-wrap break-words text-foreground">{entry.content}</span>
 								</label>

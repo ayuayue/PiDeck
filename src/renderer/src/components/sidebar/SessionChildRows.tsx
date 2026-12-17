@@ -93,12 +93,12 @@ export function ChildGroupToggle(props: { kind: ChildGroupKind; groupKey: string
 	);
 	if (props.slot)
 		return (
-			<span className="child-toggle child-toggle-slot px-1 py-0.5 last:mr-7" data-kind={props.kind} aria-hidden="true">
+			<span className="child-toggle child-toggle-slot px-1 py-1 last:mr-7" data-kind={props.kind} aria-hidden="true">
 				{content}
 			</span>
 		);
 	return (
-		<button type="button" className="child-toggle child-toggle-button px-1 py-0.5 focus-visible:ring-1 focus-visible:ring-ring" data-kind={props.kind} aria-label={label} aria-expanded={props.expanded} title={label} onClick={() => props.onToggle(props.groupKey, props.kind, props.count)}>
+		<button type="button" className="child-toggle child-toggle-button px-1 py-1 focus-visible:ring-1 focus-visible:ring-ring" data-kind={props.kind} aria-label={label} aria-expanded={props.expanded} title={label} onClick={() => props.onToggle(props.groupKey, props.kind, props.count)}>
 			{content}
 		</button>
 	);
@@ -114,7 +114,7 @@ function ChildGroupLabel(props: { icon: ReactNode; label: string; count: number;
 			{props.onToggle && <ChevronDown className="size-3" aria-hidden="true" />}
 		</>
 	);
-	const className = "mt-1.5 mb-0.5 flex w-full items-center gap-1 rounded px-1.5 py-0.5 text-micro font-semibold text-muted-foreground/70";
+	const className = "mt-1 mb-1 flex w-full items-center gap-1 rounded px-1 py-1 text-micro font-semibold text-muted-foreground/70";
 	if (!props.onToggle) return <div className={className}>{content}</div>;
 	return (
 		<button type="button" className={cn(className, "text-left transition-colors hover:bg-bg-hover hover:text-muted-foreground")} title={t("sidebar.childGroupCollapse")} onClick={props.onToggle}>
@@ -151,7 +151,7 @@ function ChildRow(props: {
 					<span className="flex size-3.5 shrink-0 items-center justify-center text-muted-foreground">{props.icon}</span>
 					<SessionRuntimeStatusDot status={props.status} />
 					<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-						<div className="conversation-title flex min-w-0 items-center gap-1.5">
+						<div className="conversation-title flex min-w-0 items-center gap-1">
 							<TitleScrollText text={props.title} className={props.titleClassName} />
 							<AcpImportedCopyMark session={props.session} />
 							{props.pendingAsk && <PendingAskBadge count={1} />}
@@ -265,7 +265,7 @@ export function SessionChildBranch(props: SessionChildBranchProps) {
 	const menu = ctx.controller.menu;
 	return (
 		<div className={cn("flex flex-col", depth > LINKED_NEST_MAX_DEPTH ? "ml-0" : "ml-2")} data-testid="session-child-branch">
-			<div className="border-l border-border-subtle pl-1.5">
+			<div className="border-l border-border-subtle pl-1">
 				{linkedRows.length > 0 && (
 					<>
 						<ChildGroupLabel icon={<Link2 className="size-3" aria-hidden="true" />} label={t("sidebar.childGroupLinked")} count={linked.length} onToggle={interactive ? () => props.onToggle(props.groupKey, "linked", linked.length) : undefined} />

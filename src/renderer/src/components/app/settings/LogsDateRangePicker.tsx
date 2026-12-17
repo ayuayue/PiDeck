@@ -95,7 +95,7 @@ export function LogsDateRangePicker(props: { from: string; to: string; onChange:
 				/>
 				{/* 起止时刻 + 清除：日历选完日期后微调时刻；不选日期时整个面板无意义地空着，故日期未选时不渲染 */}
 				{(fromDate || toDate) && (
-					<div className="flex items-center gap-1.5 border-t border-border-subtle px-3 py-2">
+					<div className="flex items-center gap-1 border-t border-border-subtle px-3 py-2">
 						<Input
 							type="time"
 							className="w-[104px] shrink-0"

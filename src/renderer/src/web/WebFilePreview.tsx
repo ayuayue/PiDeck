@@ -189,7 +189,7 @@ function FilePreviewBody({ projectId, path, line }: { projectId: string; path: s
 	if (data.binary) return <div className="flex flex-1 items-center justify-center px-6 text-center text-caption text-muted-foreground">{t("web.fileViewerBinary")}</div>;
 	if (data.content == null) return <div className="flex flex-1 items-center justify-center px-6 text-center text-caption text-muted-foreground">{t("web.previewLoadFailed")}</div>;
 	// 截断预览：能看前 512KB 比完全不给强；底部提示告知完整内容请回桌面端
-	const truncatedNotice = data.truncated ? <div className="shrink-0 border-t border-border bg-warning/5 px-3 py-1.5 text-micro text-warning">{t("web.fileViewerTruncated")}</div> : null;
+	const truncatedNotice = data.truncated ? <div className="shrink-0 border-t border-border bg-warning/5 px-3 py-1 text-micro text-warning">{t("web.fileViewerTruncated")}</div> : null;
 	if (path.toLowerCase().endsWith(".md")) {
 		{
 			/* scroll-ok: text —— markdown 预览整篇交给 MarkdownStream 渲染，虚拟化会把标题/代码块/列表的结构切成行，语义与复制都会坏。 */
@@ -259,7 +259,7 @@ function DiffPreviewBody({ projectId, path }: { projectId: string; path: string 
 		// 回退为文件预览：提交后/超限/状态脱节时仍能看到文件本身，提示条说明原因
 		return (
 			<div className="flex min-h-0 flex-1 flex-col">
-				<div className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-micro text-muted-foreground">{t("web.diffFallbackToFile")}</div>
+				<div className="shrink-0 border-b border-border bg-muted/40 px-3 py-1 text-micro text-muted-foreground">{t("web.diffFallbackToFile")}</div>
 				<FilePreviewBody projectId={projectId} path={path} />
 			</div>
 		);
@@ -269,14 +269,14 @@ function DiffPreviewBody({ projectId, path }: { projectId: string; path: string 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
 			{/* tab 切换替代旧双栏各 38vh：移动端全高滚动，长 diff 不再被高度上限钳住 */}
-			<div className="flex shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-1.5">
-				<button type="button" className={`rounded-md px-2.5 py-1 text-caption transition-colors ${tab === "modified" ? "bg-primary/15 font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60"}`} onClick={() => setTab("modified")}>
+			<div className="flex shrink-0 items-center gap-1 border-b border-border bg-card px-2 py-1">
+				<button type="button" className={`rounded-md px-2 py-1 text-caption transition-colors ${tab === "modified" ? "bg-primary/15 font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60"}`} onClick={() => setTab("modified")}>
 					{t("web.diffModified")}
 				</button>
-				<button type="button" disabled={isNew} className={`rounded-md px-2.5 py-1 text-caption transition-colors ${tab === "original" && !isNew ? "bg-primary/15 font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60"} ${isNew ? "opacity-40" : ""}`} onClick={() => setTab("original")}>
+				<button type="button" disabled={isNew} className={`rounded-md px-2 py-1 text-caption transition-colors ${tab === "original" && !isNew ? "bg-primary/15 font-medium text-foreground" : "text-muted-foreground hover:bg-muted/60"} ${isNew ? "opacity-40" : ""}`} onClick={() => setTab("original")}>
 					{t("web.diffOriginal")}
 				</button>
-				{isNew ? <span className="ml-auto rounded bg-success/10 px-2 py-0.5 text-micro text-success">{t("web.diffNewFile")}</span> : null}
+				{isNew ? <span className="ml-auto rounded bg-success/10 px-2 py-1 text-micro text-success">{t("web.diffNewFile")}</span> : null}
 			</div>
 			<NumberedText content={activeContent} />
 		</div>
@@ -297,7 +297,7 @@ export function WebFilePreview(props: { target: WebFilePreviewTarget; onClose: (
 		) : (
 			// diff 只能来自本项目 git status：项目外路径回退成文件预览（文件自身仍要过安全策略）
 			<div className="flex min-h-0 flex-1 flex-col">
-				{target.kind === "diff" ? <div className="shrink-0 border-b border-border bg-muted/40 px-3 py-1.5 text-micro text-muted-foreground">{t("web.diffFallbackToFile")}</div> : null}
+				{target.kind === "diff" ? <div className="shrink-0 border-b border-border bg-muted/40 px-3 py-1 text-micro text-muted-foreground">{t("web.diffFallbackToFile")}</div> : null}
 				<FilePreviewBody projectId={target.projectId} path={targetPath} line={target.kind === "file" ? target.line : undefined} />
 			</div>
 		);

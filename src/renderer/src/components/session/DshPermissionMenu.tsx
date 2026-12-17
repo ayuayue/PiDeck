@@ -168,12 +168,12 @@ export function DshPermissionMenu(props: { sessionId: string; disabled?: boolean
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" sideOffset={4} className="dsh-permission-menu min-w-72">
 					{/* 顶部状态提示行：与 pi 安全等级菜单同款 */}
-					<div className="border-b border-border/60 px-2.5 py-2 text-caption leading-relaxed text-muted-foreground">{t("dshPermission.menuHint")}</div>
+					<div className="border-b border-border/60 px-2 py-2 text-caption leading-relaxed text-muted-foreground">{t("dshPermission.menuHint")}</div>
 					{DSH_PERMISSION_PRESETS.map((preset) => {
 						const selected = effectivePreset === preset.id;
 						const ItemIcon = presetIcon(preset.id);
 						return (
-							<DropdownMenuItem key={preset.id} data-picker-value={preset.id} disabled={sending} onSelect={() => pick(preset.id)} title={t(preset.descriptionKey)} className="min-h-9 gap-2 px-2.5 py-1">
+							<DropdownMenuItem key={preset.id} data-picker-value={preset.id} disabled={sending} onSelect={() => pick(preset.id)} title={t(preset.descriptionKey)} className="min-h-9 gap-2 px-2 py-1">
 								<span className={`grid size-6 shrink-0 place-items-center rounded-md ${selected ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"}`}>
 									<ItemIcon size={14} strokeWidth={2} aria-hidden="true" />
 								</span>
@@ -187,7 +187,7 @@ export function DshPermissionMenu(props: { sessionId: string; disabled?: boolean
 						(() => {
 							const CustomIcon = presetIcon(effectivePreset);
 							return (
-								<DropdownMenuItem data-picker-value="custom" disabled className="min-h-9 gap-2 px-2.5 py-1 opacity-60">
+								<DropdownMenuItem data-picker-value="custom" disabled className="min-h-9 gap-2 px-2 py-1 opacity-60">
 									<span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
 										<CustomIcon size={14} strokeWidth={2} aria-hidden="true" />
 									</span>

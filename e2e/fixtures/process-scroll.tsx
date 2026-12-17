@@ -55,7 +55,7 @@ function Fixture() {
 	return (
 		<main className="mx-auto flex w-full max-w-[760px] flex-col gap-2 p-4">
 			<div className="flex gap-2">
-				<button data-testid="grow" onClick={() => setExtra((value) => value + 1)}>
+				<button data-testid="grow" data-row-count={count + extra} onClick={() => setExtra((value) => value + 1)}>
 					追加工具
 				</button>
 				<button

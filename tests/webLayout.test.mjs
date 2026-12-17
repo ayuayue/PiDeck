@@ -205,7 +205,7 @@ test("Web DSH tools panel caps its scroll area so long plugin lists stay on-scre
 	assert.match(webDshToolsPanel, /max-h-\[60vh\]\s+min-h-40\s+overflow-y-auto/);
 	// 同面板横向超屏：4 个 tab 在窄屏放不下曾把最后一个 tab 裁掉，tab 条必须可横向滚动且按钮不压缩。
 	assert.match(webDshToolsPanel, /flex\s+gap-1\s+overflow-x-auto\s+border-b\s+border-border-subtle/);
-	assert.ok((webDshToolsPanel.match(/shrink-0\s+gap-1\.5/g) ?? []).length >= 4, "all tab buttons must be shrink-0");
+	assert.ok((webDshToolsPanel.match(/shrink-0\s+gap-1/g) ?? []).length >= 4, "all tab buttons must be shrink-0");
 });
 
 // 回归：头部上下文环必须可点开详情弹层（移动端无悬停 title，纯展示等于点不动）。
@@ -250,15 +250,17 @@ test("External stream stays alive across turns; visibility gates the connection"
 	const webExternalStream = readFileSync("src/renderer/src/web/webExternalStream.ts", "utf8");
 	const webEventStream = readFileSync("src/main/web/WebEventStream.ts", "utf8");
 	// 客户端：收尾不再关流（连接留给下一轮），关流只发生在 enabled/sessionId/可见性变化。
-	const settleBody = webExternalStream.slice(webExternalStream.indexOf("const settle = (withReload: boolean) => {"));
-	const settleFn = settleBody.slice(0, settleBody.indexOf("\n\t};"));
-	assert.ok(settleFn.length > 0, "settle function must exist");
-	assert.doesNotMatch(settleFn, /closeStream\(\)/, "settle must not close the stream (keep-alive across turns)");
-	assert.match(settleFn, /不关流/, "settle documents the keep-alive decision");
+	const settle = webExternalStream.match(/^([\t ]*)const\s+settle\s*=\s*\(\s*\)\s*=>\s*\{([\s\S]*?)^\1\};/m);
+	assert.ok(settle, "settle must take no arguments and always schedule history reconciliation");
+	assert.match(settle[2], /if\s*\(closed\s*\|\|\s*settled\)\s*return;\s*settled\s*=\s*true;\s*merger\.finish\(\);/);
+	assert.match(settle[2], /streaming\s*:\s*false[\s\S]*?void\s+catchUp\(\s*\+\+revision\s*\);/);
+	assert.doesNotMatch(settle[2], /(?:closeStream|\.close)\s*\(/, "settle must not close the stream (keep-alive across turns)");
+	assert.match(webExternalStream, /跨轮保活[^\n]*\[DONE\][^\n]*不再关流/, "the stream lifecycle documents the keep-alive decision");
 	// 客户端：同一连接上新一轮的 start 帧重置合并器。
-	assert.match(webExternalStream, /frame\.type === "start" && merger\.isFinished\(\)/);
+	assert.match(webExternalStream, /if\s*\(merger\.isFinished\(\)\)\s*\{\s*if\s*\(frame\.type\s*!==\s*"start"\)\s*return;\s*merger\.reset\(\);\s*settled\s*=\s*false;/);
 	// 客户端：可见性作为开流条件（后台关、回前台重开），不再只关不开。
-	assert.match(webExternalStream, /!visible\) \{/);
+	assert.match(webExternalStream, /if\s*\(!enabled\s*\|\|\s*!sessionId\s*\|\|\s*typeof\s+document\s*===\s*"undefined"\s*\|\|\s*!visible\)\s*return;/);
+	assert.match(webExternalStream, /es\.close\(\);\s*\};\s*(?:\/\/[^\n]*\s*)?\},\s*\[enabled,\s*sessionId,\s*visible\]\)/);
 	assert.match(webExternalStream, /setVisible\(document\.visibilityState === "visible"\)/);
 	// 服务端：keepAlive 选项存在并在 [DONE] 后保留连接（翻译器/回放源是会话级，收口时重置）。
 	assert.match(webEventStream, /keepAlive\?: boolean/);
@@ -266,7 +268,7 @@ test("External stream stays alive across turns; visibility gates the connection"
 	assert.match(webEventStream, /private endRun\(/, "收口时统一清回放源并换新翻译器");
 	// 服务端：新连接先回放本轮已产出的帧，客户端 onopen 重建合并器（中途接入/断线重连不丢内容）。
 	assert.match(webEventStream, /private replayRun\(/);
-	assert.match(webExternalStream, /es\.onopen[\s\S]*?mergerRef\.current\?\.reset\(\)/);
+	assert.match(webExternalStream, /es\.onopen\s*=\s*\(\s*\)\s*=>\s*\{[^}]*?merger\.reset\(\);\s*clearTimeout\(retry\);\s*void\s+catchUp\(\+\+revision\);/);
 	// 渲染层：流式标志贯通分组（末段正文挂 liveTextId 常显、不提升为 finalText）。
 	assert.match(webTimeline, /groupTimelineEntries\(messages\.slice\(consumed\), \{ isStreaming: props\.streaming \}\)/);
 });
@@ -373,7 +375,7 @@ test("Web interactive elements keep a visible focus ring", () => {
 
 // 回归（Web 走查 #15）：整页此前没有任何 h1/h2/h3，屏幕阅读器无法定位主区。
 test("Web header exposes the session title as the page heading", () => {
-	assert.match(webHeader, /<h1 className="flex min-w-0 flex-1 items-center gap-1\.5 truncate/);
+	assert.match(webHeader, /<h1 className="flex min-w-0 flex-1 items-center gap-1 truncate/);
 	assert.match(webHeader, /<\/h1>/);
 });
 

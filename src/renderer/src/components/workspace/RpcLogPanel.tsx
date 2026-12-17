@@ -123,7 +123,7 @@ const RpcLogRow = memo(function RpcLogRow(props: { log: RpcLogEntry; expanded: b
 			else if (traceView?.status === "missing") detail = <div className="rpc-log-detail-note">{t("rpc.modelTraceMissing")}</div>;
 			else
 				detail = (
-					<div className="rpc-log-detail-note flex items-center gap-1.5">
+					<div className="rpc-log-detail-note flex items-center gap-1">
 						<Loader2 size={12} className="animate-pideck-spin" aria-hidden="true" />
 						{t("rpc.modelLoading")}
 					</div>
@@ -372,7 +372,7 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 						</span>
 					)}
 				</div>
-				<div className="flex shrink-0 items-center gap-0.5">
+				<div className="flex shrink-0 items-center gap-1">
 					<Button variant="ghost" size="icon-sm" className="size-7" disabled={saving || entries.length === 0} onClick={() => void handleSave()} title={t("rpc.saveFile")} aria-label={t("rpc.saveFile")}>
 						<Save size={15} strokeWidth={2} aria-hidden="true" />
 					</Button>
@@ -389,7 +389,7 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 			</header>
 
 			{/* 工具栏允许折行：抽屉最窄 240px，筛选/开关与搜索（basis-full 独占一行）在窄栏下纵向堆叠 */}
-			<div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-[var(--rpc-log-border)] px-3 py-1.5">
+			<div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--rpc-log-border)] px-3 py-1">
 				<div className="flex shrink-0 items-center gap-1">
 					<Button variant={directionFilter === "all" ? "secondary" : "ghost"} size="sm" className="h-7 px-2 text-caption" onClick={() => setDirectionFilter("all")}>
 						{t("rpc.filterAll")}
@@ -412,10 +412,10 @@ export function RpcLogPanel(props: RpcLogPanelProps) {
 						{t("rpc.disableLogging")}
 					</Button>
 				)}
-				<Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={t("rpc.searchPlaceholder")} className="h-7 min-w-0 basis-full border-[var(--rpc-log-border)] bg-[var(--rpc-log-input-bg)] px-2.5 py-1 text-caption text-[var(--rpc-log-strong)]" />
+				<Input value={keyword} onChange={(e) => setKeyword(e.target.value)} placeholder={t("rpc.searchPlaceholder")} className="h-7 min-w-0 basis-full border-[var(--rpc-log-border)] bg-[var(--rpc-log-input-bg)] px-2 py-1 text-caption text-[var(--rpc-log-strong)]" />
 			</div>
 
-			{!hasActiveFilter && entries.length > WINDOW_UNFILTERED && <div className="shrink-0 border-b border-[var(--rpc-log-border)] px-3 py-1.5 text-caption text-text-tertiary">{t("rpc.windowHint", { count: WINDOW_UNFILTERED })}</div>}
+			{!hasActiveFilter && entries.length > WINDOW_UNFILTERED && <div className="shrink-0 border-b border-[var(--rpc-log-border)] px-3 py-1 text-caption text-text-tertiary">{t("rpc.windowHint", { count: WINDOW_UNFILTERED })}</div>}
 			{loggingOn === false && (
 				<div className="flex shrink-0 items-center gap-3 border-b border-[var(--rpc-log-border)] px-3 py-2">
 					<span className="min-w-0 flex-1 text-caption text-text-secondary">{t("rpc.noLogging")}</span>

@@ -106,12 +106,12 @@ export function SecurityLevelMenu(props: { sessionId: string; disabled?: boolean
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="start" sideOffset={4} className="min-w-56">
 				{/* 顶部状态提示行：启用时说明生效方式，停用时给出开启入口指引 */}
-				<div className="border-b border-border/60 px-2.5 py-2 text-caption leading-relaxed text-muted-foreground">{enabled ? t("security.menuHint") : t("security.menuDisabledHint")}</div>
+				<div className="border-b border-border/60 px-2 py-2 text-caption leading-relaxed text-muted-foreground">{enabled ? t("security.menuHint") : t("security.menuDisabledHint")}</div>
 				{config.levels.map((level) => {
 					const selected = effectiveLevelId === level.id;
 					const ItemIcon = securityLevelIcon(level);
 					return (
-						<DropdownMenuItem key={level.id} disabled={!enabled || props.disabled || saving} onSelect={() => void handlePick(level.id)} title={level.description} className="min-h-9 gap-2 px-2.5 py-1">
+						<DropdownMenuItem key={level.id} disabled={!enabled || props.disabled || saving} onSelect={() => void handlePick(level.id)} title={level.description} className="min-h-9 gap-2 px-2 py-1">
 							<span className={`grid size-6 shrink-0 place-items-center rounded-md ${selected ? "bg-primary/12 text-primary" : "bg-muted text-muted-foreground"}`}>
 								<ItemIcon size={14} strokeWidth={2} aria-hidden="true" />
 							</span>
@@ -124,7 +124,7 @@ export function SecurityLevelMenu(props: { sessionId: string; disabled?: boolean
 					<>
 						<DropdownMenuSeparator />
 						{/* 清除会话覆盖：跟随全局默认（RotateCcw 语义：回退到全局策略） */}
-						<DropdownMenuItem disabled={props.disabled || saving} onSelect={() => void handlePick(null)} className="min-h-9 gap-2 px-2.5 py-1">
+						<DropdownMenuItem disabled={props.disabled || saving} onSelect={() => void handlePick(null)} className="min-h-9 gap-2 px-2 py-1">
 							<span className="grid size-6 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
 								<RotateCcw size={14} strokeWidth={2} aria-hidden="true" />
 							</span>

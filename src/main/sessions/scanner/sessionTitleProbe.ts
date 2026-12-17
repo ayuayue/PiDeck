@@ -1,6 +1,6 @@
 import { stat } from "node:fs/promises";
 import { isValidPiSessionFileHead } from "../../../shared/sessionIdentity";
-import { cleanSessionTitleCandidate, inferSessionTitleFromLines, isCopiedParentSessionInfo, isSessionScanLine, readForkHistoryBoundary, type ForkHistoryBoundary, type SessionTitleFallbackKind, type SessionTitleInference } from "../sessionNameLine";
+import { cleanSessionTitleCandidate, inferSessionTitleFromLines, isCopiedParentSessionInfo, isFlatSubagentName, isSessionScanLine, readForkHistoryBoundary, type ForkHistoryBoundary, type SessionTitleFallbackKind, type SessionTitleInference } from "../sessionNameLine";
 import { scanJsonlLines } from "../jsonlLineStream";
 import type { SessionFileVersion } from "../sessionSummaryCache";
 import { inferProjectPathFromFile } from "./sessionPathDerivation";
@@ -205,7 +205,7 @@ function readForkReference(raw: string): ForkReference | undefined {
 		}
 	}
 	if (!forkParentSession) return undefined;
-	return { parentSession: forkParentSession, cwd: sessionHeaderCwd, flatSubagent: /^[^#]+#[0-9a-f]{8}$/i.test(latestSessionInfoName ?? "") };
+	return { parentSession: forkParentSession, cwd: sessionHeaderCwd, flatSubagent: isFlatSubagentName(latestSessionInfoName) };
 }
 
 async function resolveFlatSubagentParent(host: SessionTitleProbeHost, filePath: string, ref: ForkReference | undefined): Promise<string | undefined> {
@@ -214,15 +214,7 @@ async function resolveFlatSubagentParent(host: SessionTitleProbeHost, filePath: 
 	return host.resolveForkParentPath(filePath, ref.parentSession, host.isWslPath(filePath), ref.cwd ?? inferProjectPathFromFile(filePath));
 }
 
-/**
- * 有界探测平铺子代理会话（@tintinweb/pi-subagents 形态）：
- * 会话文件与父会话同目录平铺、文件名 <timestamp>_<sessionId>.jsonl，
- * 路径推断（looksLikeNestedSessionPath）无法识别；它与 pi 原生 fork/branch
- * 的文件形态完全一致（都带 parentSession header），唯一区分是 tintinweb 会
- * setSessionName("<agent>#<id前8位>")，会话名以 #8 位十六进制结尾。
- * 返回解析后的父会话路径；非 tintinweb 形态（fork/普通会话）返回 undefined。
- * 仅读头部（SUMMARY_NAME_WINDOW_BYTES），不触碰完整正文。
- */
+/** 只读有界头部，识别 tintinweb 和显式 subagent 命名的平铺子代理，不把用户 fork 挂到父会话。 */
 export async function probeTintinwebSubagentParent(host: SessionTitleProbeHost, filePath: string): Promise<string | undefined> {
 	const head = await readHeadAndInfer(host, filePath, false);
 	if (!head) return undefined;

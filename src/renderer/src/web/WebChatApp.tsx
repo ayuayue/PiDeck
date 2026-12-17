@@ -12,7 +12,7 @@
  * UI 层与桌面端对齐：WebSidebar / WebHeader / WebTimeline / WebComposer，
  * 复用桌面设计 token、shadcn 组件、lucide 图标与 timeline/surfaces 样式类。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
@@ -28,17 +28,22 @@ import { WebComposer } from "./WebComposer";
 import { WebDshToolsPanel } from "./WebDshToolsPanel";
 import { WebBranchBar } from "./WebBranchBar";
 import { sessionFromPath, sessionPath } from "./webSessionRoute";
+import { WebReconnectNotice } from "./WebReconnectNotice";
+import { cachedActiveSessionId, cachedSessionMessages, cachedWebState, writeWebViewCache } from "./webViewCache";
 import { WebWorkspaceDrawer } from "./WebWorkspaceDrawer";
+import { useDrawerSwipe } from "./useDrawerSwipe";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui-shadcn/alert-dialog";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui-shadcn/dialog";
 import { Button } from "@/components/ui-shadcn/button";
 import { Input } from "@/components/ui-shadcn/input";
 import { webChatFetch } from "./webChatFetch";
 import { chatMessagesToUiMessages, createProject, createSession, deleteProject, fetchMessagePage, fetchModels, fetchState, getWebAuthHeaders, respondToUi, setRuntimeModel, setRuntimeThinking, updateSessionRecord, useAgentSession } from "./webApi";
+import { launchPreferencesForCreate, resolveComposerModel, resolveComposerThinking } from "./composerDefaults";
+import { loadNotedState, useWebComposerChrome } from "./useWebComposerChrome";
 import { abortRuntime, cloneRuntime, compactRuntime, copySession, deleteSession, downloadSessionHtml, editRuntimeMessage, deleteRuntimeMessage, prepareResend, renameSession, restartRuntime, activateRuntime, forkRuntimeSession, getForkMessages } from "./webApi";
 import { fetchRuntimeContextUsage, setRuntimePermission, setSessionSecurityLevel } from "./webApi";
 import { dataUrlToFilePart } from "./webMessageParts";
-import { shouldFlushQueuedPrompt } from "./webQueueFlush";
+import { shouldFlushQueuedPrompt, type WebQueuedPrompt } from "./webQueueFlush";
 import { sessionUiMessagesToMarkdown } from "./webMarkdown";
 import { removeMessageOptimistic, replaceMessageTextOptimistic } from "./webMessageOptimistic";
 import { WebSessionStrips } from "./WebSessionStrips";
@@ -49,8 +54,12 @@ import { WebFilePreview, type WebFilePreviewTarget } from "./WebFilePreview";
 import { WebSearchDialog } from "./WebSearchDialog";
 import { WebSkillsExtensionsDialog } from "./WebSkillsExtensionsDialog";
 import { WebAgentsDialog } from "./WebAgentsDialog";
+import { MobileArchivesDialog } from "../mobile/MobileArchivesDialog";
+import type { MobileManagement } from "../mobile/mobileManagement";
+import { MobileDeliveryBanner, useMobileDelivery } from "../mobile/MobileDeliveryBanner";
 import { WebAgentBar } from "./WebAgentBar";
 import { useWebAgents } from "./useWebAgents";
+import { WebDraftProjectPicker } from "./WebDraftProjectPicker";
 import { resolveTargetProjectId } from "./webProjectLabel";
 import { useWebSlashItems } from "./useWebSlashItems";
 import { classifyComposerSlashCommand } from "../utils/composerSlashCommand";
@@ -61,34 +70,15 @@ import { useWebHeaderAutoHide } from "./useWebHeaderAutoHide";
 import { resolveComposerHidden } from "./composerCollapse";
 import { useIsMobileViewport } from "./useIsMobileViewport";
 import { useExternalSessionStream } from "./webExternalStream";
-import { useWebStateEvents } from "./webStateEvents";
-import { decideHistorySnapshotApplication, shouldActivateAcpHistory, shouldApplyHistorySnapshot, type WebHistoryPhase } from "./webHistoryLoad";
+import { fingerprintOf, useWebStateEvents } from "./webStateEvents";
+import { catchUpRetryDelay, decideHistorySnapshotApplication, reconcileHistoryWindow, shouldActivateAcpHistory, shouldApplyHistorySnapshot, withExternalReply, type HistoryMeta, type WebHistoryPhase } from "./webHistoryLoad";
 import type { AgentUiResponse } from "../../../shared/types";
 import type { WebAgentProfile, WebProject, WebRuntime, WebState, WebContextUsage } from "./webTypes";
 
-/** 分页元数据：已加载消息总数 + 更早一页的游标。 */
-type HistoryMeta = {
-	total: number;
-	nextBefore: number | null;
-};
-
-/** 待发送队列项：回合进行中提交的消息暂存于此，本轮结束后按序投递。 */
-type WebQueuedPrompt = {
-	id: string;
-	text: string;
-	/** 图片 data URL（已压缩）；投递时转 file parts。 */
-	images: string[];
-	/** 计划模式等隐藏指令，随 body 透传后端。 */
-	agentMessage?: string;
-};
-
-export function WebChatApp() {
-	const [state, setState] = useState<WebState>({
-		projects: [],
-		sessions: [],
-		runtimes: [],
-	});
-	const [activeSessionId, setActiveSessionId] = useState<string>("");
+export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccessory }: { management?: MobileManagement; onChangeDesktop?: () => void; revoking?: boolean; mobileAccessory?: ReactNode } = {}) {
+	const [state, setState] = useState<WebState>(cachedWebState);
+	const [activeSessionId, setActiveSessionId] = useState(cachedActiveSessionId);
+	const [draftProjectId, setDraftProjectId] = useState("");
 	const [creatingProjectId, setCreatingProjectId] = useState<string>("");
 	const [connected, setConnected] = useState(false);
 	const [loadingMore, setLoadingMore] = useState(false);
@@ -119,6 +109,7 @@ export function WebChatApp() {
 	const [pendingThinkingLevel, setPendingThinkingLevel] = useState<string | null>(null);
 	// 首页（无会话）时选择的后端：随下一次新建会话生效（对齐桌面 welcome 页语义）
 	const [pendingBackend, setPendingBackend] = useState<AgentBackend | null>(null);
+	useWebComposerChrome({ activeSessionId, pendingBackend, setPendingModel, setPendingThinkingLevel });
 	// ACP 草稿期的具体工具（AcpToolConfig.id）：与 backend 配对生效，切到非 acp 时清空。
 	const [pendingAcpToolId, setPendingAcpToolId] = useState<string | null>(null);
 	// 手机端默认把聊天作为主画面，项目树通过抽屉按需打开，避免列表占满首屏。
@@ -147,8 +138,8 @@ export function WebChatApp() {
 	const mobileViewport = useIsMobileViewport();
 
 	// ── 本组件自持的 per-session 消息缓存（useChat 切换 id 会重建 Chat 实例） ──
-	const messagesBySessionRef = useRef<Record<string, UIMessage[]>>({});
-	const loadedSessionsRef = useRef<Set<string>>(new Set());
+	const messagesBySessionRef = useRef<Record<string, UIMessage[]>>(cachedSessionMessages());
+	const loadedSessionsRef = useRef<Set<string>>(new Set(Object.keys(messagesBySessionRef.current)));
 	const historyMetaRef = useRef<Record<string, HistoryMeta>>({});
 	// 本页「新建」的零消息草稿：后端切换仅对这类会话开放（复制/克隆/fork 与历史会话自带
 	// 消息记录，后端不可切——消息归属创建时的后端，切了会让历史错位）。
@@ -158,7 +149,7 @@ export function WebChatApp() {
 	// 而不是被静默吞掉——那正是「加载一直不结束」的另一条路径。
 	// 带 epoch：发送会推进代际，旧代际的在途请求不再被复用（否则收尾重拉会骑在发送前
 	// 取回的那份旧快照上，快照套用后被代际护栏丢弃，等于这一轮永远不会对齐磁盘）。
-	const refreshingSessionsRef = useRef<Map<string, { epoch: number; startedWhileStreaming: boolean; promise: Promise<void> }>>(new Map());
+	const refreshingSessionsRef = useRef<Map<string, { epoch: number; startedWhileStreaming: boolean; promise: Promise<UIMessage[] | undefined> }>>(new Map());
 	// 本地发送代际（每会话自增）：在 sendMessage 之前递增。历史快照异步返回后只要发现代际
 	// 变了，就说明它可能是在发送前取回的——一律丢弃，绝不覆盖刚发出的这一轮。
 	const localSendEpochRef = useRef<Record<string, number>>({});
@@ -173,7 +164,7 @@ export function WebChatApp() {
 	// ACP 冷会话激活只尝试一次：/api/state 轮询会让 effect 反复触发，不能每轮都拉 CLI。
 	const acpActivationAttemptedRef = useRef<Set<string>>(new Set());
 	// 主轮询用：上一轮活跃会话 runtime 是否 busy，用于捕拿 busy→idle 边沿做收尾拉取
-	const runtimeBusyPrevRef = useRef(false);
+	const runtimeBusyPrevRef = useRef("");
 	const activeSessionIdRef = useRef<string>("");
 	// 首页直发暂存：新建会话后等 useChat 实例切换完成，再投递首条消息（含图片）
 	const pendingSendRef = useRef<{ sessionId: string; text: string; images?: string[]; agentMessage?: string } | null>(null);
@@ -191,6 +182,7 @@ export function WebChatApp() {
 	});
 
 	const streaming = status === "submitted" || status === "streaming";
+	const delivery = useMobileDelivery(management?.delivery, activeSessionId);
 
 	// ── 第二批：主题 / PWA / 搜索 / SSE 断线恢复 ──
 	const [themePreference, setThemePreference] = useState<WebThemePreference>(() => readStoredWebTheme());
@@ -198,7 +190,7 @@ export function WebChatApp() {
 	const resolvedTheme: ResolvedWebTheme = resolveWebTheme(themePreference, systemDark);
 	const [searchOpen, setSearchOpen] = useState(false);
 	const [assetsOpen, setAssetsOpen] = useState(false);
-	// 智能体面板（只读 + 使用）：与「技能与扩展」同层弹窗，入口在头部 ⋮ 菜单。
+	const [archivesOpen, setArchivesOpen] = useState(false);
 	const [agentsOpen, setAgentsOpen] = useState(false);
 	const [recoveryNotice, setRecoveryNotice] = useState<string | null>(null);
 	// 令牌失效兑底：服务端轮换 token 后所有请求 401，轮询层只会默默 setConnected(false)，
@@ -268,8 +260,12 @@ export function WebChatApp() {
 		if (!routeRestoredRef.current) return;
 		const desired = sessionPath(activeSessionId);
 		if (window.location.pathname === desired) return;
+		if (management && !activeSessionId) {
+			window.history.replaceState({ mobileRoot: true }, "", desired);
+			return;
+		}
 		window.history.pushState(null, "", desired);
-	}, [activeSessionId]);
+	}, [activeSessionId, management]);
 	// 浏览器回退/前进：按 URL 恢复选中
 	useEffect(() => {
 		const onPopState = () => {
@@ -281,50 +277,11 @@ export function WebChatApp() {
 
 	// SSE 断线恢复：手机锁屏/切网/后台节流断流后，回前台/网络恢复/error 态时
 	// 从磁盘拉最新消息窗口覆盖本地（pi 侧不受影响，见 webStreamRecovery.ts）
-	const recoverFromDisk = async (notify: boolean) => {
+	const recoverFromDisk = async (notify: boolean, hold?: boolean) => {
 		const sessionId = activeSessionIdRef.current;
-		if (!sessionId) return;
-		const epochAtStart = localSendEpochRef.current[sessionId] ?? 0;
-		try {
-			const snapshot = stateRef.current;
-			const backend = snapshot.sessions.find((session) => session.id === sessionId)?.backend;
-			const runtimeStatus = snapshot.runtimes.find((runtime) => runtime.sessionId === sessionId)?.status;
-			const acpRuntimePending = backend === "acp" && (runtimeStatus === undefined || runtimeStatus === "starting");
-			const page = await fetchMessagePage(sessionId);
-			// 抓取期间本地发起了新一轮：这份快照可能取于发送前，不能覆盖刚发出的消息/回复。
-			if ((localSendEpochRef.current[sessionId] ?? 0) !== epochAtStart) return;
-			const history = chatMessagesToUiMessages(page.messages);
-			// 与 refreshSessionMessages 同规：ACP runtime 未就绪的空投影不能覆盖已有历史。
-			const previous = messagesBySessionRef.current[sessionId] ?? [];
-			if (!shouldApplyHistorySnapshot({ backend, nextCount: history.length, previousCount: previous.length, acpRuntimePending })) return;
-			// 与 refreshSessionMessages 同一套落地护栏：流式在途的短快照、发送前取回的旧窗口、
-			// 已翻过的更早分页都不得覆盖本地时间线（断流恢复也不能拿更旧的内容顶替）。
-			const decision = decideHistorySnapshotApplication({
-				localMessages: previous,
-				incomingMessages: history,
-				localStreamLive: statusRef.current === "submitted" || statusRef.current === "streaming",
-				// 恢复路径本身就是为「看着在流、实际已死的响应」设计的落盘追赶，不按发起时刻拦。
-				requestStartedWhileStreaming: false,
-				hasOlderPagesLoaded: isOlderPageLoaded(sessionId, page.nextBefore),
-				authoritative: false,
-			});
-			if (decision === "skip") return;
-			messagesBySessionRef.current[sessionId] = history;
-			historyMetaRef.current[sessionId] = { total: page.total, nextBefore: page.nextBefore };
-			if (activeSessionIdRef.current === sessionId) setMessages(history);
-			// 传输层错误（Network error / 断流）只代表「本端那条 SSE 断了」，不代表这轮失败：
-			// 磁盘追赶拿到权威内容后必须清掉，否则手机切后台再回来会一直挂着红条。
-			clearError();
-			if (notify) {
-				setRecoveryNotice(t("web.streamRecovered"));
-				setTimeout(() => setRecoveryNotice(null), 4000);
-			}
-		} catch {
-			if (notify) {
-				setRecoveryNotice(t("web.streamRecoveryFailed"));
-				setTimeout(() => setRecoveryNotice(null), 4000);
-			}
-		}
+		const cached = Boolean(sessionId && loadedSessionsRef.current.has(sessionId));
+		if (hold && sessionId && !cached) setHistoryPhase({ sessionId, phase: "loading" });
+		await refreshSessionMessages(sessionId, { fresh: true, recovery: true, notify, catchUp: hold || undefined });
 	};
 	useEffect(() => {
 		const maybeRecover = (trigger: "poll" | "visibility" | "online" | "error") => {
@@ -339,7 +296,7 @@ export function WebChatApp() {
 			});
 			if (!decision.recover) return;
 			recoveryLastAttemptRef.current = Date.now();
-			void recoverFromDisk(decision.notify);
+			void recoverFromDisk(decision.notify, trigger === "visibility" && mobileViewport);
 		};
 		const onVisibility = () => maybeRecover("visibility");
 		const onOnline = () => maybeRecover("online");
@@ -351,7 +308,7 @@ export function WebChatApp() {
 			document.removeEventListener("visibilitychange", onVisibility);
 			window.removeEventListener("online", onOnline);
 		};
-	}, [status]);
+	}, [status, mobileViewport]);
 
 	// 回前台主动收掉死流：本端 /api/chat 的 SSE 是 POST 响应，后台断流后浏览器不会重放它，
 	// 页面只能看到半截内容（或等到 error 态）。这里把这条死流停掉，交给外部流订阅接管——
@@ -412,29 +369,16 @@ export function WebChatApp() {
 		}
 	};
 
-	// 移动端侧栏边缘手势：从左缘 28px 内起手右滑 56px 开抽屉（横向位移占优，不干扰纵向滚动）
-	const edgeSwipeRef = useRef<{ x: number; y: number } | null>(null);
-	const onMainTouchStart = (event: React.TouchEvent<HTMLElement>) => {
-		if (mobileSidebarOpen) return;
-		const touch = event.touches[0];
-		if (touch.clientX <= 28) edgeSwipeRef.current = { x: touch.clientX, y: touch.clientY };
-	};
-	const onMainTouchMove = (event: React.TouchEvent<HTMLElement>) => {
-		const start = edgeSwipeRef.current;
-		if (!start) return;
-		const touch = event.touches[0];
-		const dx = touch.clientX - start.x;
-		const dy = touch.clientY - start.y;
-		if (dx > 56 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-			edgeSwipeRef.current = null;
-			setMobileSidebarOpen(true);
-		}
-	};
-	const onMainTouchEnd = () => {
-		edgeSwipeRef.current = null;
-	};
+	const shellRef = useDrawerSwipe(mobileSidebarOpen, setMobileSidebarOpen, () => overlayOpenRef.current);
 
 	activeSessionIdRef.current = activeSessionId;
+	useEffect(() => {
+		recoveryLastAttemptRef.current = 0;
+		return () => {
+			refreshingSessionsRef.current.delete(activeSessionId);
+			runtimeBusyPrevRef.current = "";
+		};
+	}, [activeSessionId]);
 
 	const runtimeFor = (sessionId: string) => state.runtimes.find((runtime) => runtime.sessionId === sessionId);
 	const activeSession = state.sessions.find((session) => session.id === activeSessionId);
@@ -446,11 +390,12 @@ export function WebChatApp() {
 	// 外部流订阅：桌面端/其他设备发起的回复实时打字机渲染；本端 useChat 发送期间关流，
 	// 防双路渲染同一轮。runtimeBusy 供收尾兑底；onSettled 磁盘重拉权威终态（已有在途去重）。
 	const runtimeBusy = activeRuntime?.status === "running" || activeRuntime?.status === "starting";
-	const { liveMessage, externalStreaming } = useExternalSessionStream({
+	const { liveMessage, externalStreaming, priorId, clearLive } = useExternalSessionStream({
 		sessionId: activeSessionId,
+		messages,
 		enabled: Boolean(activeSessionId) && !streaming,
 		runtimeBusy,
-		onSettled: (sessionId) => refreshSessionMessages(sessionId),
+		onSettled: (sessionId) => refreshSessionMessages(sessionId, { fresh: true }),
 	});
 	// 状态事件：/api/events 推送到达 → 复用轮询的 refresh 路径拉一次快照
 	// （去重/边沿检测只有一份实现）；连接断开时轮询自动回到高频节奏。
@@ -474,7 +419,7 @@ export function WebChatApp() {
 		setFilePreview({ kind: "file", projectId: project.id, projectRoot: project.root, path, line });
 	}, []);
 
-	const overlayOpen = mobileSidebarOpen || searchOpen || assetsOpen || agentsOpen || dshToolsOpen || workspaceOpen || filePreview != null || renameDraft != null || deleteConfirmId != null;
+	const overlayOpen = mobileSidebarOpen || searchOpen || assetsOpen || agentsOpen || archivesOpen || dshToolsOpen || workspaceOpen || filePreview != null || renameDraft != null || deleteConfirmId != null;
 	useEffect(() => {
 		overlayOpenRef.current = overlayOpen;
 		if (overlayOpen) revealHeader();
@@ -505,22 +450,18 @@ export function WebChatApp() {
 		if (nearBottom) revealHeader();
 	}, [nearBottom, revealHeader]);
 
-	// 切换会话：stale-while-revalidate——缓存命中先展示旧快照立即渲染，再后台重拉磁盘
-	// 最新（桌面端/其他端跑出的新消息不会漏）；未加载过的会话先挂骨架再拉首页注入。
-	// 旧实现无缓存时直接留空 messages，首屏会闪一帧「你好」空问候页，慢会话看起来像空白页。
+	// 已加载的会话先展示缓存。手机仍然补拉，但不把时间线换成空白骨架。
 	useEffect(() => {
 		if (!activeSessionId) {
 			setHistoryPhase(null);
 			return;
 		}
-		if (loadedSessionsRef.current.has(activeSessionId)) {
-			setMessages(messagesBySessionRef.current[activeSessionId] ?? []);
-			setHistoryPhase((current) => (current?.sessionId === activeSessionId ? null : current));
-		} else {
-			setHistoryPhase({ sessionId: activeSessionId, phase: "loading" });
-		}
-		void refreshSessionMessages(activeSessionId);
-	}, [activeSessionId, setMessages]);
+		const cached = loadedSessionsRef.current.has(activeSessionId);
+		if (cached) setMessages(messagesBySessionRef.current[activeSessionId] ?? []);
+		if (cached) setHistoryPhase((current) => (current?.sessionId === activeSessionId ? null : current));
+		else setHistoryPhase({ sessionId: activeSessionId, phase: "loading" });
+		void refreshSessionMessages(activeSessionId, mobileViewport ? { catchUp: true, fresh: true } : undefined);
+	}, [activeSessionId, setMessages, mobileViewport]);
 
 	/**
 	 * ACP 冷会话激活：历史在 agent CLI 侧，没有 runtime 时本地读不到（归档只覆盖
@@ -580,6 +521,9 @@ export function WebChatApp() {
 		messagesBySessionRef.current[activeSessionId] = messages;
 		loadedSessionsRef.current.add(activeSessionId);
 	}, [messages, activeSessionId, streaming]);
+	useEffect(() => {
+		writeWebViewCache({ state, activeSessionId, messages: messagesBySessionRef.current });
+	}, [state, activeSessionId, messages]);
 
 	// 回合结束（本端流 true→false）后用磁盘快照对齐一次：把乐观消息 id 收敛成历史 id，
 	// 也补回「发送早于首屏历史返回」时被丢弃的那份历史。快照若比本地短（落盘滞后），
@@ -633,33 +577,11 @@ export function WebChatApp() {
 	// 低频轮询项目/会话/运行态（3s；useChat 负责消息流，不参与轮询）
 	useEffect(() => {
 		let disposed = false;
-		const fingerprintOf = (state: NonNullable<Awaited<ReturnType<typeof fetchState>>>): string =>
-			[
-				(state.projects ?? [])
-					.map((project) => project.id + ":" + project.name + ":" + (project.lastOpenedAt ?? 0) + ":" + (project.pinned ? 1 : 0))
-					.sort()
-					.join(","),
-				(state.sessions ?? [])
-					.map((session) => session.id + ":" + session.title + ":" + session.status + ":" + (session.updatedAt ?? 0) + ":" + (session.model?.modelId ?? "") + ":" + (session.thinkingLevel ?? "") + ":" + (session.permissionPreset ?? ""))
-					.sort()
-					.join(","),
-				(state.runtimes ?? [])
-					.map((runtime) => runtime.sessionId + ":" + runtime.agentId + ":" + runtime.status + ":" + (runtime.runtimeGeneration ?? ""))
-					.sort()
-					.join(","),
-				(state.pendingUiRequests ?? [])
-					.map((request) => request.sessionId + ":" + request.requestId)
-					.sort()
-					.join(","),
-				// 安全等级（全局默认/覆盖/等级表）不在会话/runtime 字段里，必须单独进指纹；
-				// 否则 SSE 只推安全变更时 setState 被跳过，菜单停在旧等级。
-				JSON.stringify(state.security ?? null),
-			].join("|");
 		// payload：SSE state 事件的现成载荷（/api/state 同构），有则免一次拉取。
 		// 形状由服务端 serializePublicWebPayload 保证；这里只做最小字段防御（缺 runtimes 视为畸形，回退拉取）。
 		const refresh = async (payload?: unknown) => {
 			try {
-				const next = payload && typeof payload === "object" && Array.isArray((payload as { runtimes?: unknown }).runtimes) ? (payload as NonNullable<Awaited<ReturnType<typeof fetchState>>>) : await fetchState();
+				const next = await loadNotedState(payload, fetchState);
 				// null = 304 未变化：直接结束（连指纹比较都省了，state 引用保持不变）
 				if (disposed || next === null) return;
 				setConnected(true);
@@ -679,7 +601,7 @@ export function WebChatApp() {
 					return runtime?.status === "running" || runtime?.status === "starting";
 				})();
 				if (runtimeStillBusy) {
-					runtimeBusyPrevRef.current = true;
+					runtimeBusyPrevRef.current = activeSessionIdRef.current;
 					const decision = decideStreamRecovery({
 						status: statusRef.current,
 						// 主轮询只追脱节态（ready + runtime 忙）：本端流还活着时不得拿磁盘快照覆盖。
@@ -694,15 +616,15 @@ export function WebChatApp() {
 						recoveryLastAttemptRef.current = Date.now();
 						void recoverFromDisk(false);
 					}
-				} else if (runtimeBusyPrevRef.current) {
+				} else if (runtimeBusyPrevRef.current && runtimeBusyPrevRef.current === activeSessionIdRef.current) {
 					// busy→idle 边沿：runtime 刚跑完（含桌面端发起的一轮），磁盘已有最终输出；
 					// 若最后一段输出落在 5s 防抖窗口内会漏同步，这里无视防抖直接收尾拉一次。
-					runtimeBusyPrevRef.current = false;
+					runtimeBusyPrevRef.current = "";
 					void refreshSessionMessages(activeSessionIdRef.current);
 				}
 				// 初始页面保持空会话，让用户明确选择项目/会话；外部删除当前会话时也回到空状态。
 				if (activeSessionIdRef.current && !next.sessions.some((session) => session.id === activeSessionIdRef.current)) {
-					setActiveSessionId("");
+					forgetSession(activeSessionIdRef.current);
 				}
 			} catch {
 				if (!disposed) setConnected(false);
@@ -735,7 +657,7 @@ export function WebChatApp() {
 	const runComposerSlashCommand = (command: NonNullable<ReturnType<typeof classifyComposerSlashCommand>>, raw: string): boolean => {
 		if (command.kind === "text") return false;
 		if (command.kind === "new") {
-			const project = activeSession?.projectId ?? homeProject?.id;
+			const project = activeSession?.projectId ?? resolveTargetProjectId(state.projects, draftProjectId);
 			if (!project) {
 				setCommandError(t("web.sendNoProject"));
 				return true;
@@ -765,6 +687,7 @@ export function WebChatApp() {
 	// P0：停止 = 客户端断流 + 尽力打断 pi runtime（有 agent 时）。两者都发：
 	// stop() 只断 SSE，pi 会继续跑完；abortRuntime 才是真正的打断命令。
 	const handleStop = () => {
+		void management?.delivery?.refresh(activeSessionId, true);
 		// 停止后不再自动投递排队消息（否则打断的下一秒就发出下一条，用户以为没停住）；
 		// 队列条上标「已暂停」，用户再次发送即可恢复。
 		if ((queuedBySession[activeSessionId] ?? []).length > 0) setQueuePausedBoth(true);
@@ -850,7 +773,7 @@ export function WebChatApp() {
 			runtimeStatus: activeRuntime?.status,
 			// 挂起 Ask 时不自动发：用户正在回答提问，再叠一条消息会打乱对话
 			hasPendingUiRequest: (state.pendingUiRequests ?? []).some((item) => item.sessionId === sessionId),
-			paused: queuePausedRef.current,
+			paused: queuePausedRef.current || delivery.pending,
 			queuedCount: queueForSession.length,
 			flushing: queueFlushingRef.current,
 		});
@@ -873,7 +796,7 @@ export function WebChatApp() {
 				setCommandError(error instanceof Error ? error.message : String(error));
 			},
 		);
-	}, [activeSessionId, streaming, externalStreaming, activeRuntime?.status, state.pendingUiRequests, queuedBySession, sendMessage]);
+	}, [activeSessionId, streaming, externalStreaming, activeRuntime?.status, state.pendingUiRequests, queuedBySession, sendMessage, delivery.pending]);
 
 	// 草稿期后端切换：无会话 → 暂存随下次新建生效；有会话 → 仅「本页新建零消息草稿」可写
 	// catalog（历史/复制/克隆/fork 会话自带消息记录，切后端会让历史错位，一律拒绝）。
@@ -901,10 +824,10 @@ export function WebChatApp() {
 		}
 	};
 
-	// 首页直发流程：优先内置 chat 项目（未配置项目时的兜底），否则取第一个项目；
-	// 创建期间复用 creatingProjectId 短暂禁用输入，防止重复提交。
+	// 首页直发：用新建页选中的项目；没选过时退回内置 chat 项目。会话建好后不能再改项目。
 	const sendFromHome = async (text: string, images: string[], agentMessage?: string) => {
-		const project = homeProject;
+		const projectId = resolveTargetProjectId(state.projects, draftProjectId);
+		const project = state.projects.find((item) => item.id === projectId);
 		if (!project) {
 			setCommandError(t("web.sendNoProject"));
 			return;
@@ -915,8 +838,7 @@ export function WebChatApp() {
 			const id = await createSession(project.id, {
 				...(pendingBackend ? { backend: pendingBackend } : {}),
 				...(pendingBackend === "acp" && pendingAcpToolId ? { acpToolId: pendingAcpToolId } : {}),
-				...(pendingModel ? { model: pendingModel } : {}),
-				...(pendingThinkingLevel ? { thinkingLevel: pendingThinkingLevel } : {}),
+				...launchPreferencesForCreate({ backend: pendingBackend ?? undefined, model: pendingModel, thinkingLevel: pendingThinkingLevel }),
 			});
 			markSessionLoaded(id, true);
 			setActiveSessionId(id);
@@ -953,8 +875,7 @@ export function WebChatApp() {
 			const id = await createSession(projectId, {
 				...(pendingBackend ? { backend: pendingBackend } : {}),
 				...(pendingBackend === "acp" && pendingAcpToolId ? { acpToolId: pendingAcpToolId } : {}),
-				...(pendingModel ? { model: pendingModel } : {}),
-				...(pendingThinkingLevel ? { thinkingLevel: pendingThinkingLevel } : {}),
+				...launchPreferencesForCreate({ backend: pendingBackend ?? undefined, model: pendingModel, thinkingLevel: pendingThinkingLevel }),
 			});
 			markSessionLoaded(id, true);
 			setActiveSessionId(id);
@@ -990,8 +911,9 @@ export function WebChatApp() {
 			setMobileSidebarOpen(false);
 			// 绑定写进 agent-profiles.json，不在会话记录里：重拉 state 才会有 sessionAgentBindings。
 			await refreshNow();
-			agentDirectory.reload();
+			agentDirectory.onReload();
 		} catch (error) {
+			if (management) throw error;
 			setCommandError(error instanceof Error ? error.message : String(error));
 		} finally {
 			setCreatingProjectId("");
@@ -1016,20 +938,13 @@ export function WebChatApp() {
 		try {
 			const deletedSessions = state.sessions.filter((session) => session.projectId === projectId);
 			await deleteProject(projectId);
-			for (const session of deletedSessions) {
-				delete messagesBySessionRef.current[session.id];
-				delete historyMetaRef.current[session.id];
-				loadedSessionsRef.current.delete(session.id);
-			}
+			for (const session of deletedSessions) forgetSession(session.id);
 			setState((current) => ({
 				...current,
 				projects: current.projects.filter((project) => project.id !== projectId),
 				sessions: current.sessions.filter((session) => session.projectId !== projectId),
 				runtimes: current.runtimes.filter((runtime) => !deletedSessions.some((session) => session.id === runtime.sessionId)),
 			}));
-			if (deletedSessions.some((session) => session.id === activeSessionId)) {
-				setActiveSessionId("");
-			}
 			setMobileSidebarOpen(false);
 		} catch (error) {
 			setCommandError(error instanceof Error ? error.message : String(error));
@@ -1138,8 +1053,10 @@ export function WebChatApp() {
 		setLoadingMore(true);
 		try {
 			const page = await fetchMessagePage(activeSessionId, meta.nextBefore);
+			if (activeSessionIdRef.current !== activeSessionId || historyMetaRef.current[activeSessionId] !== meta) return false;
 			// 前插更早的消息：更新缓存与游标后，把「旧页 + 当前全部消息」重新注入
 			historyMetaRef.current[activeSessionId] = {
+				paged: true,
 				total: page.total,
 				nextBefore: page.nextBefore,
 			};
@@ -1173,19 +1090,16 @@ export function WebChatApp() {
 			}
 		: undefined;
 
-	// 智能体目录（只读 + 使用）：目录与会话绑定都来自桌面同一份 AgentProfileStore。
-	// 绑定写入后 /api/state 才带 sessionAgentBindings，提示条据此只读展示角色设定。
 	const agentDirectory = useWebAgents();
 	const activeBoundAgent = activeSessionId ? agentDirectory.agents.find((agent) => agent.id === (state.sessionAgentBindings ?? {})[activeSessionId]) : undefined;
-	// 首页（无会话）时 `/` 菜单与「智能体」按「将要建进哪个项目」取资源：与 sendFromHome 同一选择规则。
-	const homeProject = state.projects.find((project) => project.kind === "chat") ?? state.projects[0];
-	// 「智能体」面板的目标项目默认值：当前会话所在项目（没会话时同上）。
-	const agentDefaultProjectId = resolveTargetProjectId(state.projects, activeSession?.projectId ?? homeProject?.id);
+	// 首页（无会话）时 `/` 菜单与「智能体」按新建页选中的项目取资源，与 sendFromHome 同一规则。
+	const draftProject = state.projects.find((project) => project.id === resolveTargetProjectId(state.projects, activeSession?.projectId ?? draftProjectId));
+	const agentDefaultProjectId = draftProject?.id;
 	const slashItems = useWebSlashItems({
 		sessionId: activeSessionId || undefined,
 		agentId: activeRuntime?.agentId,
 		runtimeGeneration: activeRuntime?.runtimeGeneration,
-		projectId: activeSession?.projectId ?? homeProject?.id,
+		projectId: draftProject?.id,
 		backend: activeSession?.backend ?? pendingBackend ?? "pi",
 	});
 
@@ -1197,22 +1111,36 @@ export function WebChatApp() {
 	 * authoritative：调用方已确认 runtime 就绪（activate 返回后），本次空结果就是权威历史，
 	 * 不受客户端 state 尚未收到新 runtime 的滞后影响。
 	 */
-	const refreshSessionMessages = (sessionId: string, options?: { force?: boolean; authoritative?: boolean }): Promise<void> => {
-		if (!sessionId) return Promise.resolve();
+	const refreshSessionMessages = (sessionId: string, options?: { force?: boolean; authoritative?: boolean; fresh?: boolean; recovery?: boolean; notify?: boolean; catchUp?: boolean; attempt?: number }): Promise<UIMessage[] | undefined> => {
+		if (!sessionId || sessionId !== activeSessionIdRef.current) return Promise.resolve(undefined);
 		// 代际在发起时冻结：返回时代际变了 = 期间发起了本地发送，这份快照可能早于本轮。
 		const epochAtStart = localSendEpochRef.current[sessionId] ?? 0;
 		// 流式期间取回的磁盘窗口不含收尾内容（工具多的回合甚至条数更多）：这类快照一律不落地，
 		// 由回合结束后的收尾重拉取一份新的。
 		const startedWhileStreaming = sessionId === activeSessionIdRef.current && (statusRef.current === "submitted" || statusRef.current === "streaming");
+		const holdCatchUp = (attempt: number) => {
+			const delay = catchUpRetryDelay(attempt);
+			if (delay === null || !options?.catchUp || activeSessionIdRef.current !== sessionId) return false;
+			window.setTimeout(() => {
+				if (activeSessionIdRef.current === sessionId) void refreshSessionMessages(sessionId, { ...options, fresh: true, attempt: attempt + 1 });
+			}, delay);
+			return true;
+		};
 		// 显式重载（编辑/删除/压缩后）与 ACP 权威重拉跳过竞态护栏：内容确实变了，以磁盘为准。
 		const authoritative = options?.authoritative === true || options?.force === true;
-		if (!options?.force) {
+		if (!options?.force && !options?.fresh) {
 			const inFlight = refreshingSessionsRef.current.get(sessionId);
 			// 只复用同一代际的请求：发送前的旧快照请求不能被发送后的收尾重拉复用。
 			// 流式中发起的请求会被丢弃；收尾重拉必须自己再拉一份，不能复用它。
 			if (inFlight && inFlight.epoch === epochAtStart && !(inFlight.startedWhileStreaming && !startedWhileStreaming)) return inFlight.promise;
 		}
-		const run = (async () => {
+		const isCurrent = (): boolean => activeSessionIdRef.current === sessionId && refreshingSessionsRef.current.get(sessionId)?.promise === tracked && (localSendEpochRef.current[sessionId] ?? 0) === epochAtStart;
+		const notify = (success: boolean) => {
+			if (!options?.notify) return;
+			setRecoveryNotice(t(success ? "web.streamRecovered" : "web.streamRecoveryFailed"));
+			setTimeout(() => setRecoveryNotice(null), 4000);
+		};
+		const run = async () => {
 			try {
 				// 调用发起时的快照：await 之后 state 可能已变，但「这次结果是否权威」取决于发起时。
 				const snapshot = stateRef.current;
@@ -1222,44 +1150,59 @@ export function WebChatApp() {
 				const page = await fetchMessagePage(sessionId);
 				// 期间本地发起了新一轮：这份响应可能是在发送前取回的旧窗口，套用会把刚发出的
 				// 消息与回复整段抹掉（用户报障的根因）。丢弃，等收尾时的新代际请求。
-				if ((localSendEpochRef.current[sessionId] ?? 0) !== epochAtStart) {
-					clearLoadingPhaseIfHasLocal(sessionId, messagesBySessionRef.current[sessionId] ?? []);
-					return;
-				}
-				const history = chatMessagesToUiMessages(page.messages);
+				if (!isCurrent()) return;
+				const incoming = chatMessagesToUiMessages(page.messages);
 				const previous = messagesBySessionRef.current[sessionId] ?? [];
 				// ACP 的空结果不是权威（历史在 agent 侧，runtime 未就绪/重连窗口只有空投影）：
 				// 应用它会把已显示的历史抹成空白，并让首屏误判「加载完成」。
-				if (!shouldApplyHistorySnapshot({ backend, nextCount: history.length, previousCount: previous.length, acpRuntimePending })) return;
+				if (!shouldApplyHistorySnapshot({ backend, nextCount: incoming.length, previousCount: previous.length, acpRuntimePending })) return;
+				const meta = historyMetaRef.current[sessionId];
+				const window = reconcileHistoryWindow(previous, meta, incoming, page, authoritative);
+				if (!window) return;
+				const history = window.messages;
+				const advanced = meta && page.total > meta.total && (page.nextBefore ?? 0) > (meta.nextBefore ?? 0);
 				// 统一落地护栏：本地还有快照里没有的消息（发送前旧窗口 / 乐观消息 / 流式回复），
 				// 或本地已翻过更早分页时，短快照不得覆盖缓存与时间线。
 				const decision = decideHistorySnapshotApplication({
 					localMessages: previous,
+					windowAdvanced: advanced,
 					incomingMessages: history,
 					localStreamLive: statusRef.current === "submitted" || statusRef.current === "streaming",
-					requestStartedWhileStreaming: startedWhileStreaming,
-					hasOlderPagesLoaded: isOlderPageLoaded(sessionId, page.nextBefore),
+					requestStartedWhileStreaming: startedWhileStreaming && !options?.recovery,
+					hasOlderPagesLoaded: false,
 					authoritative,
 				});
 				if (decision === "skip") {
+					const streamingNow = statusRef.current === "submitted" || statusRef.current === "streaming";
+					if (!streamingNow && holdCatchUp(options?.attempt ?? 0)) return;
 					clearLoadingPhaseIfHasLocal(sessionId, previous);
 					return;
 				}
 				messagesBySessionRef.current[sessionId] = history;
-				historyMetaRef.current[sessionId] = { total: page.total, nextBefore: page.nextBefore };
+				historyMetaRef.current[sessionId] = window.meta;
 				loadedSessionsRef.current.add(sessionId);
 				// 仅活跃会话且非流式中才注入（避免切走后串台/打断 SSE 渲染）；
 				// 流式结束后由 busy→idle 边沿收尾或下次切换时对齐。
-				if (activeSessionIdRef.current === sessionId && statusRef.current === "ready") setMessages(history);
+				const live = statusRef.current === "submitted" || statusRef.current === "streaming";
+				if (options?.recovery || (options?.catchUp && !live) || statusRef.current === "ready" || statusRef.current === "error") {
+					if (authoritative && !history.length) clearLive();
+					setMessages(history);
+					if (options?.recovery || statusRef.current === "error") clearError();
+					notify(true);
+				}
 				setHistoryPhase((current) => (current?.sessionId === sessionId ? null : current));
+				return history;
 			} catch {
-				// 刷新失败保持现状（下次轮询/操作会重试）；首次加载失败给时间线一个重试入口。
-				if (activeSessionIdRef.current === sessionId && !loadedSessionsRef.current.has(sessionId)) {
+				if (!isCurrent()) return;
+				if (holdCatchUp(options?.attempt ?? 0)) return;
+				notify(false);
+				// 刷新失败保持现状（下次轮询/操作会重试）；首次加载和手机补拉失败给时间线一个重试入口。
+				if (activeSessionIdRef.current === sessionId && (options?.catchUp || !loadedSessionsRef.current.has(sessionId))) {
 					setHistoryPhase({ sessionId, phase: "error" });
 				}
 			}
-		})();
-		const tracked = run.finally(() => {
+		};
+		const tracked = run().finally(() => {
 			// 只清理自己那一格：后发起的同会话请求会覆盖 map，不能让旧请求把它删掉。
 			if (refreshingSessionsRef.current.get(sessionId)?.promise === tracked) refreshingSessionsRef.current.delete(sessionId);
 		});
@@ -1274,16 +1217,6 @@ export function WebChatApp() {
 	const clearLoadingPhaseIfHasLocal = (sessionId: string, localMessages: ReadonlyArray<unknown>) => {
 		if (localMessages.length === 0) return;
 		setHistoryPhase((current) => (current?.sessionId === sessionId ? null : current));
-	};
-
-	/**
-	 * 本地是否已加载过更早的分页：游标比最新窗口更靠前时，用最新窗口覆盖会丢掉旧页。
-	 * 没有更早历史（nextBefore=null）或首次加载（无元数据）都视为未翻页。
-	 */
-	const isOlderPageLoaded = (sessionId: string, incomingNextBefore: number | null): boolean => {
-		const meta = historyMetaRef.current[sessionId];
-		if (!meta || meta.nextBefore == null || incomingNextBefore == null) return false;
-		return meta.nextBefore < incomingNextBefore;
 	};
 
 	/** 重新拉取活跃会话历史（编辑/删除/压缩后刷新时间线）：显式动作以磁盘为准。 */
@@ -1339,6 +1272,17 @@ export function WebChatApp() {
 		}
 	};
 
+	const forgetSession = (sessionId: string) => {
+		refreshingSessionsRef.current.delete(sessionId);
+		acpActivationAttemptedRef.current.delete(sessionId);
+		delete messagesBySessionRef.current[sessionId];
+		delete historyMetaRef.current[sessionId];
+		loadedSessionsRef.current.delete(sessionId);
+		if (activeSessionIdRef.current === sessionId) {
+			activeSessionIdRef.current = "";
+			setActiveSessionId("");
+		}
+	};
 	const confirmDeleteSession = async () => {
 		const sessionId = deleteConfirmId;
 		if (!sessionId) return;
@@ -1346,10 +1290,7 @@ export function WebChatApp() {
 		setCommandError(null);
 		try {
 			await deleteSession(sessionId);
-			delete messagesBySessionRef.current[sessionId];
-			delete historyMetaRef.current[sessionId];
-			loadedSessionsRef.current.delete(sessionId);
-			if (activeSessionIdRef.current === sessionId) setActiveSessionId("");
+			forgetSession(sessionId);
 			await refreshNow();
 		} catch (error) {
 			setCommandError(error instanceof Error ? error.message : String(error));
@@ -1593,14 +1534,10 @@ export function WebChatApp() {
 	const hasMoreHistory = Boolean(activeMeta && activeMeta.nextBefore != null && !streaming);
 	const moreCount = activeMeta ? Math.max(0, activeMeta.total - messagesBySessionRef.current[activeSessionId]?.length) : 0;
 
-	// 展示合并：外部流式消息作为最后一个 user 之后的新一轮 assistant 回复插入；
-	// 深分页窗口里 user 消息被翻出视口时（lastUserIndex<0）退化为尾部追加，
-	// 极端场景可能与窗口内旧尾巴短暂并存，收尾磁盘重拉后自然收敛。
-	const lastUserIndex = liveMessage ? messages.map((message) => message.role).lastIndexOf("user") : -1;
-	const timelineMessages = liveMessage && lastUserIndex >= 0 ? [...messages.slice(0, lastUserIndex + 1), liveMessage] : liveMessage ? [...messages, liveMessage] : messages;
+	const timelineMessages = withExternalReply(messages, liveMessage, priorId);
 	// 外部流已在渲染同一轮时不挂传输层错误条：断流后由外部流回放接管，
 	// 两边同时显示会出现「Network error + 正文在输出」的错乱观感。
-	const transportError = error && !externalStreaming && !liveMessage ? error.message : null;
+	const transportError = error && !externalStreaming && !liveMessage && !delivery.notice ? error.message : null;
 	// composer 上方横幅的数据源：传输/命令错误 + 当前会话的待答请求。
 	// 时间线列表尾的 diagnostic-card / WebAskCard 保留（就近语境），横幅负责「滚离底部也看得见」。
 	const activeError = transportError ?? commandError;
@@ -1615,8 +1552,42 @@ export function WebChatApp() {
 	const composerTurnBusy = combinedStreaming || activeRuntime?.status === "running" || activeRuntime?.status === "starting";
 	const composerHidden = resolveComposerHidden({ headerHidden, nearBottom, streaming: combinedStreaming, engaged: composerEngaged });
 
+	// 原生壳键盘适配：WKWebView 弹出键盘时 100dvh 不变，只有 visualViewport 会收缩。
+	// 这里把可视高度与键盘遮挡高度写进 CSS 变量，chat.css 用 --native-viewport-height
+	// 顶掉外壳的 100dvh——外壳跟着可视区缩，输入卡才不会沉到键盘底下。
+	// 只在 html[data-native-shell]（mobile-capacitor/src/index.html 设置）存在时接管，
+	// 浏览器 Web 不写任何变量、不加任何属性。
+	useEffect(() => {
+		const root = document.documentElement;
+		if (!root.hasAttribute("data-native-shell")) return;
+		const sync = () => {
+			const viewport = window.visualViewport;
+			const height = viewport?.height ?? window.innerHeight;
+			// 被键盘盖住的高度：布局视口底边 - 可视区底边（offsetTop 计入内滚）。
+			const covered = Math.max(0, window.innerHeight - height - (viewport?.offsetTop ?? 0));
+			root.style.setProperty("--native-viewport-height", `${Math.round(height)}px`);
+			root.style.setProperty("--native-keyboard-inset", `${Math.round(covered)}px`);
+			// 判定阈值 80px：iOS 键盘最小也在 200px 以上，横屏小键盘也不低于 100px，
+			// URL 栏/工具栏引起的几十 pixel 抖动不会被误判成键盘。
+			root.toggleAttribute("data-keyboard-open", covered > 80);
+		};
+		sync();
+		const viewport = window.visualViewport;
+		viewport?.addEventListener("resize", sync);
+		viewport?.addEventListener("scroll", sync);
+		window.addEventListener("orientationchange", sync);
+		return () => {
+			viewport?.removeEventListener("resize", sync);
+			viewport?.removeEventListener("scroll", sync);
+			window.removeEventListener("orientationchange", sync);
+			root.style.removeProperty("--native-viewport-height");
+			root.style.removeProperty("--native-keyboard-inset");
+			root.removeAttribute("data-keyboard-open");
+		};
+	}, []);
+
 	return (
-		<div className="app web-app wechat-shell flex h-[100dvh] w-full min-w-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-foreground [[data-bg-image=on]_&]:bg-transparent" data-header-hidden={headerHidden ? "on" : undefined}>
+		<div ref={shellRef} className="app web-app wechat-shell flex h-[100dvh] w-full min-w-0 overflow-hidden bg-background pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] text-foreground [[data-bg-image=on]_&]:bg-transparent" data-header-hidden={headerHidden ? "on" : undefined}>
 			<WebSidebar
 				state={state}
 				activeSessionId={activeSessionId}
@@ -1630,10 +1601,21 @@ export function WebChatApp() {
 				}}
 				onSessionAction={(action, sessionId) => void runSessionAction(action, sessionId)}
 				onCreateSession={(projectId) => void handleCreateSession(projectId)}
+				onOpenDraft={
+					mobileViewport
+						? () => {
+								const current = state.sessions.find((session) => session.id === activeSessionId)?.projectId;
+								if (current) setDraftProjectId(current);
+								setActiveSessionId("");
+								setMobileSidebarOpen(false);
+							}
+						: undefined
+				}
 				onCreateProject={handleCreateProject}
 				onDeleteProject={handleDeleteProject}
+				mobileAccessory={mobileAccessory}
 			/>
-			<main className="chat-pane flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-bg-panel" onTouchStart={onMainTouchStart} onTouchMove={onMainTouchMove} onTouchEnd={onMainTouchEnd} onTouchCancel={onMainTouchEnd}>
+			<main className="chat-pane flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-bg-panel">
 				<WebHeader
 					headerHidden={headerHidden}
 					title={activeSession?.title || t("web.chooseSession")}
@@ -1676,14 +1658,18 @@ export function WebChatApp() {
 					onInstall={() => void install()}
 					onOpenAssets={() => setAssetsOpen(true)}
 					onOpenAgents={() => setAgentsOpen(true)}
+					onOpenArchives={management && (() => setArchivesOpen(true))}
+					onChangeDesktop={onChangeDesktop}
+					revoking={revoking}
 				/>
 				{/* P3：fork 家族分支导航（家族只有一条会话时自渲染为 null） */}
 				<WebBranchBar sessions={state.sessions} activeSessionId={activeSessionId} onSelect={(sessionId) => setActiveSessionId(sessionId)} />
 				{/* 第二批：断线恢复提示（几秒后自动消失） */}
 				{recoveryNotice ? <div className="border-b border-border bg-primary/10 px-3 py-1 text-center text-xs text-primary">{recoveryNotice}</div> : null}
+				{mobileViewport && !connected ? <WebReconnectNotice /> : null}
 				{/* 令牌失效提示：不会自愈，需用户从桌面端重新分享；重试仅覆盖「服务端已恢复同 token」的场景 */}
 				{authExpired ? (
-					<div className="flex items-center justify-center gap-2 border-b border-border bg-destructive/10 px-3 py-1.5 text-center text-xs text-destructive">
+					<div className="flex items-center justify-center gap-2 border-b border-border bg-destructive/10 px-3 py-1 text-center text-xs text-destructive">
 						<span>{t("web.authExpired")}</span>
 						<Button variant="outline" size="sm" className="h-6 px-2 text-micro" onClick={() => window.location.reload()}>
 							{t("web.authExpiredRetry")}
@@ -1723,12 +1709,13 @@ export function WebChatApp() {
 				/>
 				<WebAgentBar key={activeBoundAgent?.id ?? "no-agent"} agent={activeBoundAgent} />
 				<WebSessionStrips sessionId={activeSessionId} />
+				<MobileDeliveryBanner delivery={management?.delivery} id={activeSessionId} state={delivery} streaming={streaming} recover={recoverFromDisk} clearError={clearError} />
 				{/* 2026-10 评审 P1：错误/待答原本只出现在时间线列表尾，用户回读历史时完全不可见
 				    （composer 又可能已隐藏）。在 composer 上方放常驻横幅兜底，滚多远都在视口内。 */}
 				{(activeError && errorDismissed !== activeError) || (activePendingUi && !nearBottom) ? (
-					<div className="composer-above flex shrink-0 flex-col gap-1 border-t border-border/60 bg-background px-3 py-1.5">
+					<div className="composer-above flex shrink-0 flex-col gap-1 border-t border-border/60 bg-background px-3 py-1">
 						{activeError && errorDismissed !== activeError ? (
-							<div className="flex items-center gap-1.5 rounded-md border border-danger/30 bg-danger/10 px-2.5 py-1 text-caption text-danger" role="alert">
+							<div className="flex items-center gap-1 rounded-md border border-danger/30 bg-danger/10 px-2 py-1 text-caption text-danger" role="alert">
 								<span className="min-w-0 flex-1 leading-5">{activeError}</span>
 								{/* 传输层错误有现成的兜底恢复路径（从磁盘重拉当前会话）；命令错误无通用重试，只给关闭 */}
 								{transportError ? (
@@ -1742,13 +1729,14 @@ export function WebChatApp() {
 							</div>
 						) : null}
 						{activePendingUi && !nearBottom ? (
-							<button type="button" className="flex w-full items-center gap-2 rounded-md border border-border bg-primary/10 px-2.5 py-1.5 text-caption text-primary transition-colors hover:bg-primary/15" role="status" onClick={() => setJumpToLatestNonce((nonce) => nonce + 1)}>
+							<button type="button" className="flex w-full items-center gap-2 rounded-md border border-border bg-primary/10 px-2 py-1 text-caption text-primary transition-colors hover:bg-primary/15" role="status" onClick={() => setJumpToLatestNonce((nonce) => nonce + 1)}>
 								<span className="min-w-0 flex-1 truncate text-left">{t("web.askWaitingBanner")}</span>
 								<span className="shrink-0 font-medium">{t("web.scrollToBottom")}</span>
 							</button>
 						) : null}
 					</div>
 				) : null}
+				{mobileViewport && !activeSessionId ? <WebDraftProjectPicker projects={state.projects} projectId={resolveTargetProjectId(state.projects, draftProjectId)} onSelect={setDraftProjectId} /> : null}
 				<WebComposer
 					slashItems={slashItems}
 					hasSession={Boolean(activeSessionId)}
@@ -1762,12 +1750,12 @@ export function WebChatApp() {
 					acpTools={state.acpTools}
 					backendLocked={activeSession ? Boolean(activeRuntime) || backendSwitchLocked(activeSession.id) : false}
 					onBackendChange={(backend, acpToolId) => void handleBackendChange(backend, acpToolId)}
-					model={activeSession?.model ?? pendingModel ?? undefined}
+					model={resolveComposerModel({ backend: activeSession?.backend ?? pendingBackend ?? "pi", sessionModel: activeSession?.model, pendingModel, runtime: contextUsage })}
 					models={models}
 					refreshingModels={modelsRefreshing}
 					onRefreshModels={() => void refreshModels()}
 					onModelChange={(model) => void handleModelChange(model)}
-					thinkingLevel={activeSession?.thinkingLevel ?? pendingThinkingLevel ?? undefined}
+					thinkingLevel={resolveComposerThinking({ backend: activeSession?.backend ?? pendingBackend ?? "pi", sessionThinking: activeSession?.thinkingLevel, pendingThinking: pendingThinkingLevel, runtimeThinking: contextUsage?.thinkingLevel })}
 					onThinkingChange={(level) => void handleThinkingChange(level)}
 					onFocusChange={(focused) => {
 						if (focused) revealHeader();
@@ -1781,11 +1769,23 @@ export function WebChatApp() {
 					onResumeQueue={() => setQueuePausedBoth(false)}
 				/>
 			</main>
-			{/* S6.3：DSH 工具面板（仅 dsh 会话头部按钮触发） */}
-			{/* 第二批：会话内搜索（Ctrl+K）与技能/扩展面板 */}
 			<WebSearchDialog open={searchOpen} onOpenChange={setSearchOpen} sessionId={activeSessionId} messages={messages} onJump={jumpToSearchHit} />
 			<WebSkillsExtensionsDialog open={assetsOpen} onOpenChange={setAssetsOpen} />
-			<WebAgentsDialog open={agentsOpen} onOpenChange={setAgentsOpen} agents={agentDirectory.agents} phase={agentDirectory.phase} projects={state.projects} defaultProjectId={agentDefaultProjectId} onReload={agentDirectory.reload} useDisabled={Boolean(creatingProjectId)} onUse={handleUseAgent} />
+			<WebAgentsDialog {...agentDirectory} management={management} open={agentsOpen} onOpenChange={setAgentsOpen} projects={state.projects} defaultProjectId={agentDefaultProjectId} useDisabled={Boolean(creatingProjectId)} onUse={handleUseAgent} />
+			{management && archivesOpen && (
+				<MobileArchivesDialog
+					management={management}
+					state={state}
+					session={activeSession}
+					queued={queuedBySession}
+					streaming={combinedStreaming}
+					onClose={() => setArchivesOpen(false)}
+					onChanged={(id) => {
+						if (id) forgetSession(id);
+						void refreshNow();
+					}}
+				/>
+			)}
 			{dshToolsOpen && activeSessionId && <WebDshToolsPanel sessionId={activeSessionId} onClose={() => setDshToolsOpen(false)} />}
 			{/* P3：工作区抽屉（Git 状态/diff + 文件浏览，projectId 来自活跃会话） */}
 			{workspaceOpen && activeSession && <WebWorkspaceDrawer projectId={activeSession.projectId} open={workspaceOpen} onClose={() => setWorkspaceOpen(false)} onOpenFile={openFilePreview} />}

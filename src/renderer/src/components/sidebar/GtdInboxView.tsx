@@ -17,7 +17,7 @@ import type { ActiveSessionRow } from "./activitySessionsModel";
 import { GTD_ROW_DRAG_MIME, bucketGtdRows, gtdDropIntent, shouldHandleGtdUndoKey, undoSettleTarget } from "./gtdInboxModel";
 import { SidebarStatusDot } from "./SidebarStatusDot";
 import { Button } from "../ui-shadcn/button";
-import { SESSION_ROW_CLASS } from "./sidebarRowStyles";
+import { SESSION_ROW_CLASS, SESSION_ROW_SELECTED_CLASS } from "./sidebarRowStyles";
 
 /** 桶标题：needs-you 用强调色，其余用三级文字（克制，不堆彩色标签墙）。 */
 const BUCKET_LABEL_KEY = {
@@ -126,7 +126,7 @@ export function GtdInboxView(props: { controller: SidebarController; actions: Si
 			{/* scroll-ok: nested —— 行由 props.rows 提供（活动页已有会话），本层拿不到可虚拟化的 items 列表；
 			    真正的虚拟化要上提到调用方，属 #546 后续批次，这里先如实记下不做的理由。 */}
 			<div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
-				{groups.length === 0 ? <div className="px-2 py-1.5 text-caption text-muted-foreground">{t("gtd.empty")}</div> : null}
+				{groups.length === 0 ? <div className="px-2 py-1 text-caption text-muted-foreground">{t("gtd.empty")}</div> : null}
 				{groups.map((group) => {
 					const folded = collapsed.has(group.bucket);
 					// 拖拽改桶（阶段 3）：只有用户可决定的桶能接住拖拽；运行态决定的桶返回 null。
@@ -135,7 +135,7 @@ export function GtdInboxView(props: { controller: SidebarController; actions: Si
 						<section key={group.bucket} className="gtd-bucket mt-2 first:mt-1">
 							<button
 								type="button"
-								className={cn("flex w-full items-center gap-1.5 px-2 py-1 text-caption", group.bucket === "needs-you" ? "font-medium text-[var(--color-accent)]" : "text-text-tertiary")}
+								className={cn("flex w-full items-center gap-1 px-2 py-1 text-caption", group.bucket === "needs-you" ? "font-medium text-[var(--color-accent)]" : "text-text-tertiary")}
 								onDragOver={(event) => {
 									if (!dropIntent) return;
 									event.preventDefault();
@@ -171,7 +171,7 @@ export function GtdInboxView(props: { controller: SidebarController; actions: Si
 										<div key={row.agent.id} className="group/row relative flex min-h-8 items-center">
 											<button
 												type="button"
-												className={cn(SESSION_ROW_CLASS, "pr-7", selected && "bg-bg-active text-foreground")}
+												className={cn(SESSION_ROW_CLASS, "pr-7", selected && SESSION_ROW_SELECTED_CLASS)}
 												onClick={() => open(row)}
 												title={title}
 												draggable={Boolean(sessionId)}

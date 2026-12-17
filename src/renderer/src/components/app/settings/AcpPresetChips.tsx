@@ -29,8 +29,8 @@ function PresetChip(props: { preset: AcpToolPreset; status?: AcpToolStatus; runn
 	// missing 是「需要处理」，不能和 unknown 同灰；primary 是主题强调色，不是状态色。
 	const badgeVariant = !status || status.state === "unknown" ? "neutral" : status.state === "missing" ? "warning" : "success";
 	return (
-		<div className="flex min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2.5 py-1.5">
-			<button type="button" className="flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 text-left transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent active:scale-[0.98]" title={t(PRESET_DESC_KEYS[preset.id])} onClick={() => onAdd(preset)}>
+		<div className="flex min-w-0 items-center gap-2 rounded-md border border-border-subtle bg-bg-panel px-2 py-1">
+			<button type="button" className="flex min-w-0 items-center gap-1 rounded px-1 py-1 text-left transition-[color,background-color,transform] duration-fast ease-out-quint hover:bg-accent active:scale-[0.98]" title={t(PRESET_DESC_KEYS[preset.id])} onClick={() => onAdd(preset)}>
 				<Plus size={12} aria-hidden="true" className="shrink-0" />
 				<AcpToolLogo tool={preset} className="size-3.5 shrink-0" />
 				<span className="truncate text-control">{preset.name}</span>
@@ -41,7 +41,7 @@ function PresetChip(props: { preset: AcpToolPreset; status?: AcpToolStatus; runn
 			{running ? <Loader2 size={11} className="animate-pideck-spin shrink-0" aria-label={t("acp.installRunning")} /> : null}
 			{/* 右侧动作组统一靠右：安装/卸载/外链三种可供性在网格里对齐成一列，
 			    而不是每张芯片各自参差贴住名称。 */}
-			<div className="ml-auto flex shrink-0 items-center gap-0.5">
+			<div className="ml-auto flex shrink-0 items-center gap-1">
 				{npmInstallable && status?.state === "missing" ? (
 					<Button variant="ghost" size="xs" title={t("acp.installAction")} onClick={() => onAction({ preset, kind: "install" })}>
 						<Download aria-hidden="true" />

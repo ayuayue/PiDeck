@@ -64,12 +64,12 @@ export function MultiSelectModal(props: { renderedRuns: RenderMessage[]; onClose
 
 				{/* 消息树 */}
 				{/* scroll-ok: bounded —— 行由子组件 MessageSelectionTree 的 useLazyListWindow 钳住（首屏 30 个顶层条目、触底再追加一批）。 */}
-				<div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+				<div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
 					<MessageSelectionTree items={props.renderedRuns} selectedIds={selectedIds} onToggleMessage={handleToggleMessage} onToggleRun={handleToggleRun} />
 				</div>
 
 				{/* 底部操作栏：计数 + 全选/清空 + 分享动作 */}
-				<footer className="flex shrink-0 flex-col gap-2.5 border-t border-border-subtle px-4 py-3">
+				<footer className="flex shrink-0 flex-col gap-2 border-t border-border-subtle px-4 py-3">
 					<div className="flex items-center justify-between">
 						<span className="text-control font-medium text-text-secondary">{t("app.multiSelectCount", { count: selectedCount })}</span>
 						<div className="flex gap-1">
@@ -82,16 +82,16 @@ export function MultiSelectModal(props: { renderedRuns: RenderMessage[]; onClose
 						</div>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						<Button variant="default" size="sm" className={cn("h-auto px-4 py-1.5 shadow-none", copying === "text" && "border-[var(--color-success)] bg-transparent text-[var(--color-success)] hover:bg-transparent")} disabled={!selectedCount || busy} onClick={() => handleCopy("text")}>
+						<Button variant="default" size="sm" className={cn("h-auto px-4 py-1 shadow-none", copying === "text" && "border-[var(--color-success)] bg-transparent text-[var(--color-success)] hover:bg-transparent")} disabled={!selectedCount || busy} onClick={() => handleCopy("text")}>
 							{copying === "text" ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : t("app.shareAsText")}
 						</Button>
-						<Button variant="outline" size="sm" className={cn("h-auto px-4 py-1.5 shadow-none", copying === "markdown" && "border-[var(--color-success)] text-[var(--color-success)]")} disabled={!selectedCount || busy} onClick={() => handleCopy("markdown")}>
+						<Button variant="outline" size="sm" className={cn("h-auto px-4 py-1 shadow-none", copying === "markdown" && "border-[var(--color-success)] text-[var(--color-success)]")} disabled={!selectedCount || busy} onClick={() => handleCopy("markdown")}>
 							{copying === "markdown" ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : t("app.shareAsMarkdown")}
 						</Button>
-						<Button variant="outline" size="sm" className={cn("h-auto px-4 py-1.5 shadow-none", copying === "image" && "border-[var(--color-success)] text-[var(--color-success)]")} disabled={!selectedCount || busy} onClick={() => handleCopy("image")}>
+						<Button variant="outline" size="sm" className={cn("h-auto px-4 py-1 shadow-none", copying === "image" && "border-[var(--color-success)] text-[var(--color-success)]")} disabled={!selectedCount || busy} onClick={() => handleCopy("image")}>
 							{copying === "image" ? <Check size={14} strokeWidth={3} aria-hidden="true" /> : t("app.shareAsImage")}
 						</Button>
-						<Button variant="ghost" size="sm" className="ml-auto h-auto px-3 py-1.5 text-caption" onClick={props.onClose} disabled={busy}>
+						<Button variant="ghost" size="sm" className="ml-auto h-auto px-3 py-1 text-caption" onClick={props.onClose} disabled={busy}>
 							{t("app.multiSelectCancel")}
 						</Button>
 					</div>

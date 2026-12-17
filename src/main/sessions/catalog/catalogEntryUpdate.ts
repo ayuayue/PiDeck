@@ -13,6 +13,8 @@ export type SessionCatalogPatch = Partial<Pick<SessionCatalogEntry, "title" | "b
 	acpToolId?: string | null;
 	/** ACP 会话身份：激活回写/清理（null = 清空）。 */
 	acpSessionId?: string | null;
+	/** 外部历史显式固定/认领或按需接入时更新来源。 */
+	acpProvenance?: "pideck" | "imported";
 	proxy?: SessionProxyOverride | null;
 	/** 切到生图后端时甩开 pi 会话文件引用（null = 清空）。 */
 	filePath?: string | null;
@@ -47,6 +49,7 @@ export function applyPersistedCatalogPatch(entry: SessionCatalogEntry, patch: Se
 	if (patch.acpToolId !== undefined) entry.acpToolId = patch.acpToolId ?? undefined;
 	if (patch.additionalDirectories !== undefined) entry.additionalDirectories = patch.additionalDirectories.length > 0 ? [...patch.additionalDirectories] : undefined;
 	if (patch.acpSessionId !== undefined) entry.acpSessionId = patch.acpSessionId ?? undefined;
+	if (patch.acpProvenance === "pideck" || patch.acpProvenance === "imported") entry.acpProvenance = patch.acpProvenance;
 	if (patch.backend !== undefined) entry.backend = patch.backend;
 	if (patch.filePath !== undefined || patch.backend === "dsh" || patch.backend === "imagegen") {
 		setLocalSessionFilePath(entry, patch.filePath ?? undefined);

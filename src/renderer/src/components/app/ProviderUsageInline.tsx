@@ -30,7 +30,7 @@ import { t } from "../../i18n";
 function UsageSegment(props: { segment: UsageBadgeSegment }) {
 	const { segment } = props;
 	return (
-		<span className="inline-flex items-baseline gap-0.5 whitespace-nowrap">
+		<span className="inline-flex items-baseline gap-1 whitespace-nowrap">
 			<span className="text-text-tertiary">{segment.labelKey != null ? t(segment.labelKey) : segment.labelText}</span>
 			<span className={`font-mono font-semibold tabular-nums ${USAGE_TONE_TEXT_CLASS[segment.tone]}`}>{segment.text}</span>
 		</span>
@@ -101,9 +101,9 @@ export function ProviderUsageInline(props: {
 	const time = entry.fetchedAt != null ? relativeTimeParts(entry.fetchedAt) : null;
 
 	return (
-		<span className={`flex flex-none items-center gap-1.5 whitespace-nowrap ${props.className ?? ""}`} data-testid="provider-usage-inline" data-provider={props.provider} data-enabled="true">
+		<span className={`flex flex-none items-center gap-1 whitespace-nowrap ${props.className ?? ""}`} data-testid="provider-usage-inline" data-provider={props.provider} data-enabled="true">
 			{time && segments && segments.length > 0 && (
-				<span className="inline-flex items-center gap-0.5 text-micro text-text-tertiary">
+				<span className="inline-flex items-center gap-1 text-micro text-text-tertiary">
 					<Clock size={10} aria-hidden="true" />
 					{t(time.key, time.params)}
 				</span>

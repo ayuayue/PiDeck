@@ -62,6 +62,7 @@ export function harness(t, cliOptions, depsExtra = {}) {
 	const procs = [];
 	const spawnCalls = [];
 	const { AcpAgentManager } = loadTsCommonJs("src/main/acp/AcpAgentManager.ts", {
+		globals: { Date },
 		stubs: {
 			"node:child_process": {
 				spawn: (command, args, options) => {

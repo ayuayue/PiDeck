@@ -2,9 +2,11 @@ import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
 import { createSessionModelPreference } from "../../../shared/modelDisplayName";
+import { CHAT_PROJECT_ID } from "../../../shared/projectLocation";
 import { buildSummaryOriginKey, canonicalizeSessionPath, getImportedSessionSourceId, getSessionEnvironment, isInSubagentArtifactsDir, looksLikeToolMarkerTitle } from "../../../shared/sessionIdentity";
 import type { SessionRecord, SessionSummary } from "../../../shared/types";
 import type { SessionCatalogContext, SessionCatalogEntry, SessionTitleFetcher } from "../SessionCatalog";
+import { hasCompatibleWslIdentity, isChatLinuxSession } from "../sessionCatalogIdentityRepair";
 import { type CatalogMutation, recordFromEntry, setLocalSessionFilePath } from "./catalogEntryProjection";
 import { catalogDisplayTitle, collectScannedTitles, isTitleLocked, repairedLegacyFallbackTitle, resolveTitleOrigin, scannedFileStemTitle, scannedTitleOrigin } from "./catalogTitleOwnership";
 
@@ -43,6 +45,16 @@ function findExistingAncestorDir(filePath: string, maxDepth = 6): string | undef
 	return undefined;
 }
 
+function legacyChatSessionsByPath(entries: SessionCatalogEntry[], context: SessionCatalogContext) {
+	const candidates = new Map<string, SessionCatalogEntry | undefined>();
+	for (const entry of entries) {
+		const path = entry.filePath;
+		if (!path || !isChatLinuxSession(entry)) continue;
+		candidates.set(path, !hasCompatibleWslIdentity(entry, context) || candidates.has(path) ? undefined : entry);
+	}
+	return candidates;
+}
+
 export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId: string, summaries: SessionSummary[], context: SessionCatalogContext, options: ScannedMergeOptions = {}): Promise<SessionRecord[]> {
 	// 新发现文件用 pi JSONL 标题初始化 catalog；一旦 catalog 已有记录，后续扫描
 	// 只更新文件身份、预览和结构元数据，不能用 pi/TUI 的标题覆盖 PiDeck 名称。
@@ -63,12 +75,14 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 	//   代理会话（<encoded>/<父会话目录>/<agentId>/run-N/session.jsonl）漏掉——
 	//   父会话目录被整体删除后多级父目录都不在，记录永远残留并会在小窗
 	//   报 ENOENT（2027-02 事故）。
+	const wslChat = projectId === CHAT_PROJECT_ID && Boolean(context.wslDistro && context.wslUser);
 	const externallyMissingIds = new Set<string>();
 	for (const entry of host.entries) {
 		if (entry.projectId !== projectId) continue;
 		if (entry.source !== "pi" || entry.backend === "dsh") continue;
 		if (entry.environment !== "native") continue;
 		if (!entry.filePath) continue;
+		if ((wslChat || process.platform === "win32") && isChatLinuxSession(entry)) continue;
 		// 活跃运行时的文件可能尚未落盘：pi 首条消息才创建 jsonl，预热激活后空闲
 		// 进程甚至长期不写。有活绑定的会话「文件暂时不在」不是外部删除，跳过；
 		// 运行终结后下一轮扫描按真实缺失清理（2026-10-05 事故：预热 attach 同秒
@@ -125,6 +139,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 			});
 
 			const byOrigin = new Map(entries.filter((entry) => entry.originKey && entry.locator?.kind !== "ssh").map((entry) => [entry.originKey!, entry]));
+			const legacyChat = wslChat ? legacyChatSessionsByPath(entries, context) : undefined;
 			const summaryById = new Map<string, SessionSummary>();
 
 			// Restore model/thinking from the session file when the catalog lacks them.
@@ -148,15 +163,12 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 				const fetched = fetchedTitles.get(originKey);
 				const fetchedTitle = catalogDisplayTitle(fetched?.name);
 				const initialAuthoritative = summaryTitle ? summary.nameFromSessionInfo !== false : fetched?.fromSessionInfo === true;
-				// 平铺子代理（tintinweb 形态）父关系回补：轻量扫描不带 parentSessionPath，
-				// 标题回读时若探测到父（<agent>#<8hex> + parentSession header）则用拾取值；
-				// 普通会话/用户 fork 不探测到该值，保持 summary/旧值原样。
+				// 平铺子代理无法从目录推断父关系，复用标题探测时验证过的 parentSession。
 				const fetchedParent = fetchedParents.get(originKey);
-				// fork 标记回填：仅头部探测确认（parentSession + 非 tintinweb 形态）时置 true；
-				// 有父关系（子代理折叠）的会话不标记——fork 与子代理是两种形态。
+				// 有父关系的子代理与顶层 fork 互斥。
 				const fetchedForkedFlag = fetchedForked.get(originKey);
 				const importedSourceId = getImportedSessionSourceId(summary);
-				let entry = byOrigin.get(originKey);
+				let entry = byOrigin.get(originKey) ?? (summary.wsl && (summary.source ?? "pi") === "pi" ? legacyChat?.get(summary.filePath) : undefined);
 				if (!entry) {
 					const now = summary.updatedAt || Date.now();
 					const initialTitle = summaryTitle || fetchedTitle || scannedFileStemTitle(summary.filePath);
@@ -223,8 +235,8 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 					const nextTitleLocked = nextOrigin !== undefined;
 					// 父关系最终值：新探测值优先，缺失时保留旧值（轻量扫描恒缺省，不能清掉已持久化的父）。
 					const nextParent = summary.parentSessionPath ?? fetchedParent ?? entry.parentSessionPath;
-					// fork 标记同样只增补、不清空：未探测到（轻量扫描/普通会话）保留持久化值。
-					const nextForked = nextParent ? entry.forked : fetchedForkedFlag || entry.forked;
+					// #688：确认父关系才清掉旧版误标的 fork，探测失败或轻量扫描缺值时保留原标记。
+					const nextForked = nextParent ? undefined : fetchedForkedFlag || entry.forked;
 					// 手动导入钉住的归属：别的项目扫描不得改回去（见 SessionCatalogEntry 注释）；
 					// 用户再一次手动导入（manualAssignment）表示明确改主意，允许迁移到新项目。
 					const nextProjectId = entry.manualProjectAssignment && !options?.manualAssignment && entry.projectId !== projectId ? entry.projectId : projectId;
@@ -234,6 +246,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 					// 新发现/既有 active 历史仍保持锁定，绝不因空扫描降级。
 					const nextStatus = entry.status === "draft" && summary.messageCount === 0 ? "draft" : "active";
 					if (
+						entry.originKey !== originKey ||
 						entry.projectId !== nextProjectId ||
 						entry.filePath !== summary.filePath ||
 						entry.title !== nextTitle ||
@@ -250,6 +263,11 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						entry.forked !== nextForked ||
 						entry.updatedAt !== nextUpdatedAt
 					) {
+						if (entry.originKey !== originKey) {
+							if (entry.originKey && byOrigin.get(entry.originKey) === entry) byOrigin.delete(entry.originKey);
+							entry.originKey = originKey;
+							byOrigin.set(originKey, entry);
+						}
 						entry.projectId = nextProjectId;
 						entry.filePath = summary.filePath;
 						entry.title = nextTitle;
@@ -265,11 +283,7 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 						entry.status = nextStatus;
 						// 子会话的父子关系可能随后续扫描才被识别（parent 文件出现/路径推断补全），
 						// 变化必须计入 changed 才会落盘，否则重拉后仍以孤儿平铺。
-						// 平铺子代理（tintinweb 形态）的父来自头部探测（fetchedParent，见上方）。
-						// 注意：轻量扫描（listPathSummary）不读正文、parentSessionPath 恒为缺省，
-						// 直接用缺省值覆盖会清掉上轮探测/持久化的父关系（重启后孤儿平铺）；
-						// 故此处只增补、不清空——新值优先，其次保留旧值。
-						entry.parentSessionPath = summary.parentSessionPath ?? fetchedParent ?? entry.parentSessionPath;
+						entry.parentSessionPath = nextParent;
 						entry.forked = nextForked;
 						entry.updatedAt = nextUpdatedAt;
 						changed = true;

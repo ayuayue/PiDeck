@@ -39,7 +39,7 @@ function ExtensionEntryRow(props: { message: ChatMessage }) {
 		<div className="flex min-w-0 shrink-0 flex-col" data-custom-type={customType || undefined}>
 			<button
 				type="button"
-				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-0.5 py-1 text-left text-chat-row text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 				onClick={() => {
 					sticky.prepareToggle(!expanded);
 					setExpanded((value) => !value);
@@ -61,7 +61,7 @@ function ExtensionEntryRow(props: { message: ChatMessage }) {
 				<CollapsibleContent className="ml-6 flex flex-col border-l border-border-subtle pl-2">
 					{fields.length === 0 && !truncated ? <p className="m-0 py-1 text-chat-detail text-text-tertiary">{t("notify.extensionEntryEmpty")}</p> : null}
 					{fields.map((field, index) => (
-						<div key={`${field.key}-${index}`} className="flex shrink-0 flex-col gap-0.5 py-1">
+						<div key={`${field.key}-${index}`} className="flex shrink-0 flex-col gap-1 py-1">
 							{field.key ? <span className="text-micro font-semibold uppercase tracking-wide text-text-tertiary">{field.key}</span> : null}
 							<p className="m-0 whitespace-pre-wrap break-words font-mono text-chat-detail leading-relaxed text-text-secondary">{field.value}</p>
 						</div>

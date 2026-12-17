@@ -14,7 +14,7 @@
 
 import { dirname, join } from "node:path";
 import { isPackageSource as isPackageSourceImpl } from "../../shared/piPackageSource";
-import type { PiBuiltinExtension, PiBuiltinExtensionState, PiFileResourceToggleRequest, PiPackageToggleRequest, PiResourceConfigSummary, PiResourceKind, PiResourceScope, PiResourceToggleResult } from "../../shared/types/piResources";
+import type { PiBuiltinExtension, PiBuiltinExtensionState, PiFileResourceToggleRequest, PiPackageResourceToggleRequest, PiPackageToggleRequest, PiResourceConfigSummary, PiResourceKind, PiResourceScope, PiResourceToggleResult } from "../../shared/types/piResources";
 import { PI_BUILTIN_EXTENSIONS, PI_RESOURCE_KINDS } from "../../shared/types/piResources";
 import { resolveDefaultToolsInLayer } from "../../shared/defaultTools";
 import { readPiConfigFile, readStringArraySetting, writePiConfigFile } from "./piConfigFileStore";
@@ -26,9 +26,13 @@ import {
 	hasPackageFilterKeys,
 	isPackageDeltaFullyDisabled,
 	isPackageFullyDisabled,
+	isValidPackageResourceRelativePath,
+	normalizePackageResourcePath,
 	projectResourceEnabled,
 	resolveBuiltinExtensionState,
 	setBuiltinExtensionEnabled,
+	setPackageDeltaResourceEnabled,
+	setPackageFilterResourceEnabled,
 	setResourceRuleEnabled,
 	stripExactResourceRules,
 	stripPackageRootResourceRules,
@@ -211,7 +215,9 @@ export class PiResourceConfigService {
 	/**
 	 * 包整体启停。
 	 * - 普通包条目：四类过滤写 `[]`；停用前保存快照，启用时若当前仍等于快照结果则恢复原过滤。
-	 * - `autoload:false` 的项目 delta：用 `["!*","!.*"]` / `["*",".*"]`（delta 空数组是「不覆盖」）。
+	 * - `autoload:false` 的项目 delta：停用写 `["!*","!.*"]` / 启用恢复停用前的 delta 过滤；
+	 *   如果项目层原本没有包条目（停用继承自全局的包），停用时新建 delta，启用时删除 delta
+	 *   回到继承（delta 空数组是「不覆盖」，不能拿它当停用形态）。
 	 */
 	async setPackageEnabled(request: PiPackageToggleRequest, options: { expectedRevision?: string } = {}): Promise<PiResourceToggleResult> {
 		// 没有快照存储就无法保证「停用后可恢复」：明确失败，绝不在没有恢复路径时改写 packages 过滤。
@@ -220,18 +226,36 @@ export class PiResourceConfigService {
 		const state = this.state;
 		const settingsPath = await this.resolveSettingsPath(request.scope, { requireTrust: true });
 		const snapshotKey = state.packageKey(settingsPath, request.resourceId);
+		let createProjectDelta = false;
 		// 停用前先保存恢复快照（幂等：已有快照不覆盖）。
 		if (!request.enabled) {
 			const file = await readPiConfigFile(settingsPath);
 			if (file.error) return { ok: false, error: file.error };
 			const entry = findPackageEntry(file.data, request.resourceId);
-			if (!entry) return { ok: false, error: "Package not found in this scope." };
-			if (!isEntryDisabled(entry)) state.savePackageSnapshot(snapshotKey, packageFilterSnapshot(entry), { plainString: typeof entry === "string" });
+			if (entry === undefined) {
+				// 项目层没有该包条目时只允许停用「全局已声明的继承包」：写 autoload:false delta。
+				if (request.scope.scope !== "project") return { ok: false, error: "Package not found in this scope." };
+				const globalFile = await readPiConfigFile(this.environment.globalSettingsPath());
+				if (globalFile.error || findPackageEntry(globalFile.data, request.resourceId) === undefined) return { ok: false, error: "Package not found in this scope." };
+				createProjectDelta = true;
+				state.savePackageSnapshot(snapshotKey, {}, { absent: true });
+			} else if (!isEntryDisabled(entry)) {
+				state.savePackageSnapshot(snapshotKey, packageFilterSnapshot(entry), { plainString: typeof entry === "string" });
+			}
 		}
 		const result = await this.writeScope(request.scope, options.expectedRevision, (current) => {
 			const packages = Array.isArray(current.packages) ? [...current.packages] : [];
 			const index = packages.findIndex((entry) => packageSourceOf(entry) === request.resourceId);
-			if (index === -1) return { abort: "Package not found in this scope." };
+			if (index === -1) {
+				if (request.scope.scope !== "project") return { abort: "Package not found in this scope." };
+				if (!request.enabled) {
+					if (!createProjectDelta) return { abort: "Package not found in this scope." };
+					packages.push(disablePackageDeltaFilters({ source: request.resourceId, autoload: false }));
+					return { ...current, packages };
+				}
+				// 项目层没有该包条目 = 已继承全局启用状态；启用请求幂等成功，不制造覆盖。
+				return current;
+			}
 			const raw = packages[index];
 			const source = packageSourceOf(raw);
 			if (!source) return { abort: "Package entry is invalid." };
@@ -240,7 +264,25 @@ export class PiResourceConfigService {
 			// `pi install` 的扩展就是字符串，停用直接失败。统一先归一成对象再改写。
 			const entry: Record<string, unknown> = typeof raw === "string" ? { source } : { ...(raw as Record<string, unknown>) };
 			if (isPackageDelta(entry)) {
-				packages[index] = request.enabled ? enablePackageDeltaFilters(entry as { source: string }) : disablePackageDeltaFilters(entry as { source: string });
+				if (request.enabled) {
+					const snapshotCurrent = state.isPackageSnapshotCurrent(snapshotKey, raw);
+					const absent = snapshotCurrent && state.isPackageSnapshotAbsent(snapshotKey);
+					const snapshot = snapshotCurrent ? state.takePackageSnapshot(snapshotKey) : undefined;
+					if (absent) {
+						packages.splice(index, 1);
+					} else if (snapshot !== undefined) {
+						const restored: Record<string, unknown> = { ...restorePackageDefaults(entry), ...snapshot };
+						if (hasPackageFilterKeys(restored)) packages[index] = restored;
+						else packages.splice(index, 1);
+					} else if (isPackageDeltaFullyDisabled(entry)) {
+						// 整包停用 delta 无快照：启用即恢复继承，不能留下强制全开的 delta。
+						packages.splice(index, 1);
+					} else {
+						packages[index] = enablePackageDeltaFilters(entry as { source: string });
+					}
+				} else {
+					packages[index] = disablePackageDeltaFilters(entry as { source: string });
+				}
 			} else if (request.enabled) {
 				// 只有「当前状态仍等于停用后指纹」时才恢复快照；否则视为外部已改过，明确回到包默认。
 				// 启用时文件里的条目已是停用对象，字符串形态信息只存在于快照标记里
@@ -272,6 +314,61 @@ export class PiResourceConfigService {
 			}
 		}
 		return { ok: result.ok, ...(result.ok ? {} : { error: result.error }), ...(result.revision ? { revision: result.revision } : {}) };
+	}
+
+	/**
+	 * 包内单个资源（如某个 skill）的启停。
+	 * - 全局/普通项目包：写该包条目对应资源类型的精确 `+/-相对路径`；`[]` 整类关闭时
+	 *   开启单项会转成 `["!*", "+路径"]`，避免 pi 的 applyPatterns 把其余资源也放出来。
+	 * - 项目 `autoload:false` delta：按顺序追加 `+/-相对路径`；项目层没有该包条目时
+	 *   新建只带该项过滤的 delta（不改全局）。
+	 */
+	async setPackageResourceEnabled(request: PiPackageResourceToggleRequest, options: { expectedRevision?: string } = {}): Promise<PiResourceToggleResult> {
+		const source = request.source.trim();
+		if (!source || source.length > 2048) return { ok: false, error: "Invalid package source." };
+		if (!PI_RESOURCE_KINDS.includes(request.kind)) return { ok: false, error: "Invalid package resource kind." };
+		if (!isValidPackageResourceRelativePath(request.relativePath)) return { ok: false, error: "Invalid package resource path." };
+		const relativePath = normalizePackageResourcePath(request.relativePath);
+		const settingsPath = await this.resolveSettingsPath(request.scope, { requireTrust: true });
+		// 项目层原本没有该包条目时，只允许修改全局已声明的继承包，避免凭空写孤立 delta。
+		if (request.scope.scope === "project") {
+			const projectFile = await readPiConfigFile(settingsPath);
+			if (projectFile.error) return { ok: false, error: projectFile.error };
+			if (findPackageEntry(projectFile.data, source) === undefined) {
+				const globalFile = await readPiConfigFile(this.environment.globalSettingsPath());
+				if (globalFile.error || findPackageEntry(globalFile.data, source) === undefined) return { ok: false, error: "Package not found in this scope." };
+			}
+		}
+		return this.writeScope(request.scope, options.expectedRevision, (current) => {
+			const packages = Array.isArray(current.packages) ? [...current.packages] : [];
+			const index = packages.findIndex((entry) => packageSourceOf(entry) === source);
+			if (index === -1) {
+				if (request.scope.scope !== "project") return { abort: "Package not found in this scope." };
+				packages.push({ source, autoload: false, [request.kind]: setPackageDeltaResourceEnabled({ patterns: undefined, value: relativePath, enabled: request.enabled }) });
+				return { ...current, packages };
+			}
+			const raw = packages[index];
+			const entry: Record<string, unknown> = typeof raw === "string" ? { source } : { ...(raw as Record<string, unknown>) };
+			if (typeof entry.source !== "string" || !entry.source) return { abort: "Package entry is invalid." };
+			const existing = entry[request.kind];
+			if (existing !== undefined && (!Array.isArray(existing) || existing.some((item) => typeof item !== "string"))) return { abort: "Package resource filter is invalid." };
+			const patterns = existing as string[] | undefined;
+			if (isPackageDelta(entry)) {
+				entry[request.kind] = setPackageDeltaResourceEnabled({ patterns, value: relativePath, enabled: request.enabled });
+				packages[index] = entry;
+			} else {
+				const next = setPackageFilterResourceEnabled({ patterns, value: relativePath, enabled: request.enabled });
+				if (next === undefined) {
+					// 恢复默认无过滤：删掉该类空转过滤，只剩 source 时折回纯字符串。
+					delete entry[request.kind];
+					packages[index] = collapsePackageEntry(entry);
+					return { ...current, packages };
+				}
+				entry[request.kind] = next;
+				packages[index] = collapsePackageEntry(entry);
+			}
+			return { ...current, packages };
+		});
 	}
 
 	/** 读回某个包条目（停用后记录指纹用）。 */
@@ -357,6 +454,27 @@ export function projectExtensionEnabled(options: { source: string; path?: string
  * 项目里的包声明只以只读发现行出现（DiscoveredExtensionRow 不渲染徽标）。若将来把项目包条目
  * 接进普通行，必须先给这里补一份项目作用域快照，而不是退回 pi list 的粗标记。
  */
+/**
+ * 包条目是否同时含启用与停用信号（如关掉包内一个 skill、又开着一个）：
+ * 整包开关应显示为「部分启用」而不是全开/全关。
+ * 普通包：资源数组里有 `-`/`!` 排除与 `+` 强制包含或普通 include；delta：同样看精确 `+`/`-`。
+ */
+export function projectPackagePartiallyEnabled(options: { source: string; packages?: readonly unknown[] | null }): boolean {
+	if (!isPackageSource(options.source) || !options.packages) return false;
+	const entry = options.packages.find((candidate) => packageSourceOf(candidate) === options.source);
+	if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+	const shape = entry as Record<string, unknown>;
+	for (const kind of PI_RESOURCE_KINDS) {
+		const patterns = shape[kind];
+		if (!Array.isArray(patterns)) continue;
+		const strings = patterns.filter((item): item is string => typeof item === "string");
+		const hasExclude = strings.some((item) => item.startsWith("-") || item.startsWith("!"));
+		const hasInclude = strings.some((item) => item.startsWith("+") || (!item.startsWith("-") && !item.startsWith("!")));
+		if (hasExclude && hasInclude) return true;
+	}
+	return false;
+}
+
 export function projectExtensionFiltered(options: { source: string; packages?: readonly unknown[] | null }): boolean | undefined {
 	if (!isPackageSource(options.source)) return undefined;
 	if (!options.packages) return undefined;

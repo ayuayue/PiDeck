@@ -24,7 +24,7 @@ export function GithubMarkIcon(props: { className?: string }) {
 /** 表单字段：Label 在上 + 示例 placeholder（对齐 Netcatty 提示风格）。 */
 export function Field(props: { label: string; children: React.ReactNode }) {
 	return (
-		<div className="space-y-1.5">
+		<div className="space-y-1">
 			<Label className="text-xs text-text-tertiary">{props.label}</Label>
 			{props.children}
 		</div>
@@ -74,7 +74,7 @@ export function ProviderCardShell(props: { icon: React.ReactNode; title: string;
 	return (
 		<div className="overflow-hidden rounded-lg border border-border-subtle">
 			<div
-				className="flex w-full cursor-pointer items-center gap-3 px-4 py-3.5 transition-[background-color,opacity] duration-fast ease-out-quint hover:bg-accent/40 active:opacity-90"
+				className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 transition-[background-color,opacity] duration-fast ease-out-quint hover:bg-accent/40 active:opacity-90"
 				role="button"
 				tabIndex={0}
 				onClick={() => setEditing((prev) => !prev)}
@@ -92,7 +92,7 @@ export function ProviderCardShell(props: { icon: React.ReactNode; title: string;
 					{props.description ? <span className="block truncate text-caption text-text-tertiary">{props.description}</span> : null}
 				</span>
 				{props.account ? <span className="shrink-0 truncate text-caption text-text-tertiary">{props.account}</span> : null}
-				<span className="flex shrink-0 items-center gap-1.5 text-caption text-text-tertiary">
+				<span className="flex shrink-0 items-center gap-1 text-caption text-text-tertiary">
 					<StatusDot status={props.status} />
 					{providerStatusLabel(props.status, props.configured)}
 				</span>

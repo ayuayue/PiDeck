@@ -1,4 +1,4 @@
-# actions · 运行时动作与记录层（类型版）
+# actions · 运行时动作与记录层
 
 > 索引：§0–§2 `connect.md` · §3–§4 `read.md` · §5 `message.md` · §5.6 `collaboration.md` · §6 `restart.md` · §7 本文件 · §9–§10 `boundaries.md` · §11 `maintenance.md` · 其余 `endpoints.md`
 
@@ -6,7 +6,7 @@
 
 | 套 | 动什么 | 判据 |
 | --- | --- | --- |
-| 运行时动作（21） | 活着的进程 | `runtimeGeneration` / `isStreaming` 会变 |
+| 运行时动作（21） | 活着的进程 | 按动作核对实际运行状态，查询不要求改变代号 |
 | 记录层动作（8） | 会话记录 | 下一次 `/api/state` 能看到；进程不动 |
 
 反例：以为 `update` 换了模型就等于活进程换了模型——它只改记录。
@@ -94,11 +94,11 @@ curl -s -X POST -H "$AUTH" -H "Content-Type: application/json" -d '{}' \
 
 `check-doc.mjs` 同时比路径与方法：抓「源码里没有这条完整路由」与「方法列写错」。模板串拼出的路由切不出整条时会在边界截出残缺串（裸 `/api`、通配 `/api/*`、带中文标点的注释片段），这些不进台账，`--update-routes` 跳过并打印条数。判据只保证「台账里有的路由源码里还在」。
 
-## 规则（依赖类型理论：四件缺一不算规则）
+## 容易误判的地方
 
-| # | 命题 | 引入（命令 → 期望） | 消去（第二入口） | 反例 |
+| 编号 | 判断 | 观察 | 复核 | 易错点 |
 | --- | --- | --- | --- | --- |
-| A1 | 运行时动作改的是活进程，记录层动作只改记录 | POST 某个 runtime 动作后读 `/api/state` → `runtimeGeneration` 变大 | 读 `/api/sessions/runtimes` 里同一会话的 `agentId` → 同时变 | 以为记录层 `update` 换了模型就等于活进程换了模型 |
+| A1 | 记录与活进程分开核验 | 记录更新后读 `/api/state` | 需要运行时结果时查同一目标实际生效值 | `update` 改了模型就说进程已切换 |
 | A2 | `activate` 是唯一不要 target 的动作 | POST `runtime/activate` 不带 target → `ok:true` | 带一个与路径不一致的 target → 400 | 给 activate 硬塞 `target.sessionId` |
 | A3 | 其余动作的 target 必须与路径 id 相同 | 路径写 A、body 写 B → 400 | 换成同一个值 → 非 400 | 只改一处就发出去 |
-| A4 | 写操作只认请求头，`?token=` 只对 GET/SSE 开放 | POST 带 `?token=` → 401 | 同一请求改成 `Authorization` 头 → 非 401 | 把令牌放 query 发 POST，漏进代理日志 |
+| A4 | 写请求用鉴权头，不把令牌放进 URL | 核对请求配置，不打印令牌 | 查同版本路由和脱敏状态码 | 把令牌放进查询串导致日志泄露 |

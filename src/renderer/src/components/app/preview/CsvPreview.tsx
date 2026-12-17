@@ -113,7 +113,7 @@ function CellEditor(props: { value: string; onDraft: (value: string) => void; on
 			props.onCommit();
 		}
 	};
-	const className = "w-full min-w-[6rem] resize-none bg-background px-1 py-0.5 text-caption text-foreground outline-none ring-1 ring-ring";
+	const className = "w-full min-w-[6rem] resize-none bg-background px-1 py-1 text-caption text-foreground outline-none ring-1 ring-ring";
 	if (multiline) {
 		return <textarea rows={Math.min(6, props.value.split("\n").length)} className={className} value={props.value} autoFocus onChange={(e) => props.onDraft(e.target.value)} onBlur={props.onCommit} onKeyDown={stopKeys} />;
 	}

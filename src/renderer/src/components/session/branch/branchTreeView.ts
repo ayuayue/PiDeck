@@ -48,22 +48,52 @@ export function isAnchor(node: BranchTreeNode): boolean {
 /**
  * 折叠纯中转节点：无预览、单孩子、且不是消息/摘要类的节点直接消失，用孩子顶替它的位置。
  * pi 会话文件里这类结构化占位（如仅有元数据的包装条目）数量可观，渲染成行只是噪音。
+ *
+ * 后序用显式栈，不递归：树深等于会话条目数（实测 4000+），递归会先撑爆调用栈。
  */
 export function compactPassThrough(node: BranchTreeNode): BranchTreeNode {
-	const children = node.children.map(compactPassThrough);
-	const isContentish = node.entryType === "message" || node.entryType === "compaction" || node.entryType === "branch_summary";
-	if (!isContentish && node.preview === "" && children.length === 1) return { ...children[0], parentId: node.parentId };
-	return { ...node, children };
+	return compactRoots([node])[0];
+}
+
+function compactRoots(roots: readonly BranchTreeNode[]): BranchTreeNode[] {
+	interface Frame {
+		node: BranchTreeNode;
+		children: BranchTreeNode[];
+		next: number;
+	}
+	const compacted: BranchTreeNode[] = [];
+	const stack: Frame[] = [];
+	const open = (node: BranchTreeNode) => stack.push({ node, children: [], next: 0 });
+	const close = (frame: Frame): BranchTreeNode => {
+		const { node, children } = frame;
+		const isContentish = node.entryType === "message" || node.entryType === "compaction" || node.entryType === "branch_summary";
+		if (!isContentish && node.preview === "" && children.length === 1) return { ...children[0], parentId: node.parentId };
+		return { ...node, children };
+	};
+	for (const root of roots) {
+		open(root);
+		while (stack.length > 0) {
+			const frame = stack[stack.length - 1];
+			if (frame.next < frame.node.children.length) {
+				const child = frame.node.children[frame.next];
+				frame.next += 1;
+				open(child);
+				continue;
+			}
+			stack.pop();
+			const built = close(frame);
+			const parent = stack[stack.length - 1];
+			if (parent) parent.children.push(built);
+			else compacted.push(built);
+		}
+	}
+	return compacted;
 }
 
 /** 活动分支节点集合：leafId 沿 parentId 上溯。孤儿（父链断裂）止步于根，不抛错。 */
 export function collectActiveIds(tree: BranchTree): Set<string> {
 	const byId = new Map<string, BranchTreeNode>();
-	const walk = (node: BranchTreeNode) => {
-		byId.set(node.id, node);
-		for (const child of node.children) walk(child);
-	};
-	for (const root of tree.roots) walk(root);
+	for (const node of walkTree(tree)) byId.set(node.id, node);
 	const active = new Set<string>();
 	let cursor: BranchTreeNode | undefined = tree.leafId ? byId.get(tree.leafId) : undefined;
 	while (cursor) {
@@ -76,23 +106,27 @@ export function collectActiveIds(tree: BranchTree): Set<string> {
 /** 默认折叠集 = 全部非活动路径上有孩子的节点：直接备选行仍可见（一行），后代收起。 */
 export function defaultCollapsedIds(tree: BranchTree, activeIds: ReadonlySet<string>): Set<string> {
 	const collapsed = new Set<string>();
-	const walk = (node: BranchTreeNode) => {
+	for (const node of walkTree(tree)) {
 		if (node.children.length > 0 && !activeIds.has(node.id)) collapsed.add(node.id);
-		for (const child of node.children) walk(child);
-	};
-	for (const root of tree.roots) walk(root);
+	}
 	return collapsed;
 }
 
 /** 全部节点 id（「看全部」时把每个节点都标记成已展开的步骤段）。 */
 export function collectAllIds(tree: BranchTree): string[] {
 	const ids: string[] = [];
-	const walk = (node: BranchTreeNode) => {
-		ids.push(node.id);
-		for (const child of node.children) walk(child);
-	};
-	for (const root of tree.roots) walk(root);
+	for (const node of walkTree(tree)) ids.push(node.id);
 	return ids;
+}
+
+/** 前序遍历整棵树的显式栈版本：树深随会话增长，任何递归 walk 都会在长会话上炸栈。 */
+function* walkTree(tree: BranchTree): Generator<BranchTreeNode> {
+	const stack = [...tree.roots].reverse();
+	while (stack.length > 0) {
+		const node = stack.pop() as BranchTreeNode;
+		yield node;
+		for (let index = node.children.length - 1; index >= 0; index -= 1) stack.push(node.children[index]);
+	}
 }
 
 /**
@@ -181,7 +215,18 @@ export function moveRowFocus(rows: BranchRow[], currentId: string, key: "ArrowDo
 export function buildBranchRows(tree: BranchTree, view: { collapsedIds: ReadonlySet<string>; expandedRuns: ReadonlySet<string> }): BranchRow[] {
 	const activeIds = collectActiveIds(tree);
 	const rows: BranchRow[] = [];
-	const walk = (node: BranchTreeNode, depth: number, parentRowId: string | undefined) => {
+	interface PendingRow {
+		node: BranchTreeNode;
+		depth: number;
+		parentRowId: string | undefined;
+	}
+	const pending: PendingRow[] = [];
+	const pushFrom = (nodes: readonly BranchTreeNode[], depth: number, parentRowId: string | undefined) => {
+		for (let index = nodes.length - 1; index >= 0; index -= 1) pending.push({ node: nodes[index], depth, parentRowId });
+	};
+	pushFrom(tree.roots, 0, undefined);
+	while (pending.length > 0) {
+		const { node, depth, parentRowId } = pending.pop() as PendingRow;
 		const { tail, steps } = foldRun(node, view.expandedRuns);
 		const runFolded = steps > 0;
 		const collapsed = !runFolded && view.collapsedIds.has(tail.id) && tail.children.length > 0;
@@ -198,23 +243,22 @@ export function buildBranchRows(tree: BranchTree, view: { collapsedIds: Readonly
 		// 折叠段的行一定要继续走 tail 的孩子（最多一个锚点，通常是下一条用户消息），
 		// 否则展开步骤后才会出现的锚点会在收起状态凭空消失。
 		const descend = runFolded || !collapsed;
-		if (!descend) return;
-		const nextDepth = depth + (tail.children.length > 1 ? 1 : 0);
-		for (const child of tail.children) walk(child, nextDepth, node.id);
-	};
-	for (const root of tree.roots) walk(root, 0, undefined);
+		if (!descend) continue;
+		pushFrom(tail.children, depth + (tail.children.length > 1 ? 1 : 0), node.id);
+	}
 	return rows;
 }
 
 /** 原始树 → 面板使用的紧凑树 + 活动集 + 节点数（一次遍历，避免渲染期重复算）。 */
 export function prepareTree(raw: BranchTree): { tree: BranchTree; activeIds: Set<string>; nodeCount: number } {
-	const roots = raw.roots.map(compactPassThrough);
+	const roots = compactRoots(raw.roots);
 	let nodeCount = 0;
-	const countNodes = (node: BranchTreeNode) => {
+	const pending = [...roots];
+	while (pending.length > 0) {
 		nodeCount += 1;
-		for (const child of node.children) countNodes(child);
-	};
-	for (const root of roots) countNodes(root);
+		const node = pending.pop() as BranchTreeNode;
+		for (const child of node.children) pending.push(child);
+	}
 	const tree: BranchTree = { roots, leafId: raw.leafId };
 	return { tree, activeIds: collectActiveIds(tree), nodeCount };
 }

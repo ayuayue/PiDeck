@@ -19,10 +19,8 @@ import { countUserTurns } from "./turnRenderWindow";
  *  过去传 3：用户点一次只多一屏不到，观感等于「按钮没反应」（2026-11 真机反馈）。 */
 export const HISTORY_TURN_PAGE_SIZE = 10;
 
-/** 滚动到顶自动翻页的单页轮数：仍取 3。
- *  滚动触发是连续事件，一次多要 10 轮会让视口被顶出很远，反而像「跳了一下」。
- *  按钮是单次明确意图，只有它用 10。 */
-export const HISTORY_SCROLL_TURN_PAGE_SIZE = 3;
+/** 自动翻页每次取两轮：大段正文分批排版，短消息仍有足够的滚动余量。 */
+export const HISTORY_SCROLL_TURN_PAGE_SIZE = 2;
 
 /** 跳转补页（backfill）的单页轮数：取 host 上限，一次给足 10 轮。
  *
@@ -52,9 +50,9 @@ export const HISTORY_BACKFILL_TURN_PAGE_SIZE = 200;
  *    32 轮  命中 12/15  平均  28ms  平均 1202KB
  *    16 轮  命中 12/15  平均  17ms  平均  506KB
  * 命中率与轮数无关（miss 的 3 个都是 position 0：首条活动条目不可显示），所以轮数只影响载荷。
- * 取 32：载荷降到 1/5.6，仍留够往上翻的余量，再小就频繁触底加载。
+ * 拖动停顿时先读三轮，沿用滚动补页预算，避免大页解析阻塞下一次移动。
  */
-export const JUMP_PAGE_TURN_SIZE = 32;
+export const JUMP_PAGE_TURN_SIZE = 3;
 
 /**
  * 一次翻页最多把 DOM 窗口开大多少轮。

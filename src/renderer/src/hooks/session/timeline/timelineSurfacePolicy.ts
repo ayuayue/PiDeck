@@ -95,6 +95,22 @@ export function resolveSessionTimelineRestoreState(anchor: SessionScrollAnchor |
 	};
 }
 
+/**
+ * 恢复期是否必须放弃虚拟化、整表真实挂载（`VirtualRunList` 的 solid 档位）。
+ *
+ * solid 的唯一职责是「让按 id 查 DOM 的恢复路径找得到目标行」：锚点恢复用
+ * `querySelector('[data-message-id=…]')` 定位（useTimelineScrollAnchor 的 anchor 分支），
+ * 虚拟区外的行不在 DOM 里。所以只有**带锚点**的恢复需要它。
+ *
+ * 无锚点恢复（切走时在底部 / 从未阅读）只调 scrollToBottom、读 scrollHeight，不查行；
+ * 贴底保持由 useTimelineScrollAnchor 的 settle 循环负责（估值换实测后继续钉底）。
+ * 这条路径若也进 solid，每次切会话都会把整个会话（本次基准 40 轮）挂一遍再随
+ * restorePhase=complete 整棵卸载——纯 O(会话轮数) 的无谓分配（2026-12 内存排查）。
+ */
+export function timelineRestoreNeedsSolidMount(restorePhase: "pending" | "complete", anchor: SessionScrollAnchor | undefined): boolean {
+	return restorePhase !== "complete" && anchor !== undefined;
+}
+
 /** 顶部补偿决策（数据 prepend / turn 窗口扩大共用，2026-02 修复）：
  *  视口在顶部（≤阈值）时不补偿，保持原位让新加载/展开的内容直接出现在视口顶部——
  *  容器 overflow-anchor:none，插入内容不会自动调整滚动位置，补偿反而把新内容推出视口，

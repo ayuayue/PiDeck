@@ -120,7 +120,7 @@ export function ConfigModalDialogs(props: ConfigModalDialogsProps) {
 							<AlertDialogTitle>{t("config.unsavedTitle")}</AlertDialogTitle>
 							<AlertDialogDescription asChild>
 								{/* scroll-ok: transient —— 一次性弹窗 / 设置面板：内容随交互生命周期结束，不是随数据增长的列表。 */}
-								<div className="grid max-h-56 gap-1.5 overflow-auto text-left">
+								<div className="grid max-h-56 gap-1 overflow-auto text-left">
 									{configUnsavedSummary && configUnsavedSummary.totalCount === 1 ? (
 										/* 单项：沿用带「是否在关闭前保存？」的单行提示，不需要列表 */
 										<p>{configUnsavedMessage}</p>
@@ -128,7 +128,7 @@ export function ConfigModalDialogs(props: ConfigModalDialogsProps) {
 										<>
 											{/* 多项：先给总数，再逐条列出变更项（footer 按钮承担保存/放弃语义） */}
 											<p>{t("config.unsavedListIntro", { count: configUnsavedSummary?.totalCount ?? 0 })}</p>
-											<ul className="grid gap-0.5 pl-4 list-disc">
+											<ul className="grid gap-1 pl-4 list-disc">
 												{configUnsavedSummary?.items.map((item) => (
 													<li key={`${item.tabKey}\u0000${item.itemKey}`}>
 														{t(item.tabKey)} · {t(item.itemKey)}

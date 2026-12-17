@@ -1,4 +1,5 @@
 import type { AgentBackend } from "../../../../../shared/types";
+import { findAcpTool } from "../../../../../shared/acpToolPresets";
 import { useAtomValue } from "jotai";
 import { t } from "../../../i18n";
 import { acpToolsAtom } from "../../../atoms";
@@ -25,7 +26,7 @@ export function TurnAuthorHeader(props: { backend?: AgentBackend; acpToolId?: st
 	const backend: AgentBackend = props.backend ?? "pi";
 	const isDsh = backend === "dsh";
 	const isAcp = backend === "acp";
-	const acpTool = useAtomValue(acpToolsAtom).find((tool) => tool.id === props.acpToolId);
+	const acpTool = findAcpTool(useAtomValue(acpToolsAtom), props.acpToolId);
 	const name = isDsh ? t("sessionBackend.dsh") : isAcp ? (acpTool?.name ?? t("sessionBackend.acp")) : t("sessionBackend.pi");
 
 	return (
@@ -38,7 +39,7 @@ export function TurnAuthorHeader(props: { backend?: AgentBackend; acpToolId?: st
 			</Avatar>
 			{/* 时间/耗时数字统一走界面字体（与输入框下方统计条一致），不跟代码/路径一起用等宽字体；
 			    数字本身等宽，流式跳动也不会左右抖（Segoe UI 等基数字体实测通过）。 */}
-			<time className="shrink-0 text-body leading-none text-muted-foreground tabular-nums">{formatTime(props.endedAt)}</time>
+			<time className="shrink-0 text-caption leading-none text-text-tertiary tabular-nums">{formatTime(props.endedAt)}</time>
 		</div>
 	);
 }

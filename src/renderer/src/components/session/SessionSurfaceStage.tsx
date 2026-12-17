@@ -41,6 +41,17 @@ export function SessionSurfaceStage(props: {
 	outlineDirectory: SessionOutlineEntry[];
 }) {
 	const { sessionId, sessionTimeline, timelineProps, isRestarting, isReloading = false, outlineDirectory } = props;
+	// 切换已缓存的会话时，目录可能先于正文挂载。按实际节点更新滑块与目录的订阅。
+	const [viewport, setViewport] = useState<HTMLElement | null>(null);
+	const timelineRef = timelineProps.timelineRef ?? sessionTimeline.timelineRef;
+	const attachViewport = useCallback(
+		(node: HTMLElement | null) => {
+			timelineRef.current = node;
+			setViewport(node);
+		},
+		[timelineRef],
+	);
+	const outlineViewport = useMemo(() => ({ current: viewport }), [viewport]);
 	// Assistant streaming rebuilds the derived array; equal user checkpoints should not rerender the rail.
 	const outlineItemsAtom = useMemo(() => selectAtom(outlineItemsBySessionIdAtomFamily(sessionId), (items) => items, areOutlineRailItemsEqual), [sessionId]);
 	const outlineItems = useAtomValue(outlineItemsAtom);
@@ -59,6 +70,7 @@ export function SessionSurfaceStage(props: {
 		() =>
 			directory.map((entry) => ({
 				entryId: entry.entryId,
+				persistedTimestamp: entry.persistedTimestamp,
 				title: entry.preview ? summarizeMessage(replaceExpandedRefBlocksWithLabels(entry.preview)) : t("outline.turnFallback", { index: entry.turnOrdinal + 1 }),
 				time: entry.timestamp ? formatTime(Date.parse(entry.timestamp)) : "",
 			})),
@@ -109,8 +121,18 @@ export function SessionSurfaceStage(props: {
 	}, [liveOverlayVisible, liveOverlayLabel]);
 	return (
 		<div className="relative h-full min-h-0">
-			<ConversationOutline className="session-outline-pane" timelineRef={sessionTimeline.timelineRef} onTimelineWheel={sessionTimeline.scrollTimelineBy} items={railItems} onJump={pendingRailJump} />
-			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} />
+			<ConversationOutline
+				older={sessionTimeline.hasMoreMessages}
+				newer={sessionTimeline.hasNewerMessages}
+				isReadingRowFrozen={sessionTimeline.isReadingRowFrozen}
+				directoryKey={directory.length ? sessionId : undefined}
+				className="session-outline-pane"
+				timelineRef={outlineViewport}
+				onTimelineWheel={sessionTimeline.scrollTimelineBy}
+				items={railItems}
+				onJump={pendingRailJump}
+			/>
+			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
 
 			{sessionTimeline.showScrollToBottom && (
 				// 右下角小圆形按钮，跟随消息列/输入框列宽（chatContentWidthStyle 同一基准），
@@ -139,7 +161,7 @@ export function SessionSurfaceStage(props: {
 			{/* 重启 / 历史改写遮罩：opacity 过渡 + loader 旋转走合成器，始终挂载以便淡出。
 			   旋转类只在可见时挂上——隐藏态 opacity:0 不能代表动画停下，一直在转的
 			   loader 仍会每帧参与合成（issue #510：DOM 里那个透明 overlay 的 spinner）。 */}
-			<div className={`absolute inset-0 z-30 flex flex-col items-center justify-center gap-2.5 bg-bg-panel/70 transition-opacity duration-base ${overlayVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`} role={overlayVisible ? "status" : undefined} aria-hidden={!overlayVisible}>
+			<div className={`absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 bg-bg-panel/70 transition-opacity duration-base ${overlayVisible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0"}`} role={overlayVisible ? "status" : undefined} aria-hidden={!overlayVisible}>
 				<div className={`loader${overlayVisible ? " animate-pideck-spin" : ""}`} />
 				<span className="text-body text-text-secondary">{overlayLabel}</span>
 			</div>

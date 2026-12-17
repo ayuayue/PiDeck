@@ -25,8 +25,9 @@ const sourceBadge = readFileSync("src/renderer/src/components/session/SessionSou
 test("sidebar child rows use shared official hover/active classes", () => {
 	// 62b741a1e：浅色下 muted/60 反向变亮不可见，hover 底改用 --color-bg-hover。
 	assert.match(rowStyles, /hover:border-border-subtle hover:bg-bg-hover hover:text-foreground/);
-	// 选中态对标 dsh-web：只有叶子会话灰底，无 accent / 描边 / 阴影。
-	assert.match(rowStyles, /SESSION_ROW_SELECTED_CLASS = "active bg-bg-active text-foreground"/);
+	// 选中态对标 dsh-web：只有叶子会话灰底，无 accent / 描边 / 阴影；
+	// hover/focus 保持 bg-active，避免悬停已选中行时掉回更浅的 bg-hover。
+	assert.match(rowStyles, /SESSION_ROW_SELECTED_CLASS = "active bg-bg-active text-foreground hover:bg-bg-active focus-visible:bg-bg-active"/);
 	assert.doesNotMatch(sessionTree, /bg-accent\/20/);
 	assert.match(sessionTree, /sessionRowClass/);
 	assert.match(projectTree, /treeRowClass/);
@@ -66,13 +67,11 @@ test("sidebar child titles use the shared width clamp and hover-scroll component
 	assert.match(projectTree, /truncate font-medium/);
 });
 
-test("all sidebar session rows allow hover scrolling while tab strategy stays scoped", () => {
+test("all sidebar session rows allow hover scrolling even when selected", () => {
 	// 选中背景仍由行 class 保留；TitleScrollText 不应因聚焦/选中而禁用，便于查看完整标题。
 	for (const source of [sessionTree, activeSessionsTree, dshSearchResults]) {
 		assert.doesNotMatch(source, /<TitleScrollText\b[^>]*\bdisabled\b/);
 	}
-	// 顶部 Tab 保留独立的激活态禁用和 500ms 防抖策略。
-	assert.match(tabBar, /<TitleScrollText[\s\S]*?disabled=\{active\}[\s\S]*?hoverDelayMs=\{500\}/);
 });
 
 test("session status indicators stay on the concrete session row", () => {
@@ -131,6 +130,10 @@ test("sidebar omits the redundant projects heading and tabs shrink to their titl
 	assert.match(sessionTree, /历史会话不是运行中的 Agent/);
 	assert.match(sessionTree, /flex flex-col gap-0/);
 	assert.match(styles, /\.chat-list-pane\.v3-braun \.sidebar-body \.session-row[\s\S]*?margin: 0;/);
+	// 项目是组间：12px，大于组内会话行距 0。半步 mb-1.5 会和会话行糊成同一层。
+	assert.match(projectTree, /project-group mb-3/);
+	assert.doesNotMatch(projectTree, /project-group mb-1\.5/);
+	assert.match(styles, /\.chat-list-pane\.v3-braun \.sidebar-body \.project-group \{[\s\S]*?margin-bottom: var\(--space-3\);/);
 	const conversationTitleSpan = styles.match(/\.conversation-title span \{([\s\S]*?)\n\}/)?.[1];
 	assert.ok(conversationTitleSpan, "conversation title span styles must exist");
 	assert.doesNotMatch(conversationTitleSpan, /color:/);

@@ -38,7 +38,7 @@ export function measureOutlineItemPositions(timeline: HTMLElement, ids: Readonly
 	// 环境（Node 测试）跳过，不因此报错。
 	if (seen.size < ids.size && typeof CSS !== "undefined" && typeof CSS.escape === "function") {
 		for (const id of ids) {
-			if (seen.has(id)) continue;
+			if (seen.has(id) || id.startsWith("outline-pending:")) continue;
 			const element = timeline.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
 			if (!element) continue;
 			const top = element.getBoundingClientRect().top - contentOrigin;
@@ -53,7 +53,10 @@ export function measureOutlineItemPositions(timeline: HTMLElement, ids: Readonly
  * the timeline. Message geometry is measured only after layout changes; scroll
  * frames use cached content offsets and a binary search.
  */
-export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | null> | undefined, items: readonly TimelineOutlineItem[]): readonly [string | undefined, Dispatch<SetStateAction<string | undefined>>] {
+export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | null> | undefined, items: readonly TimelineOutlineItem[], isReadingRowFrozen?: () => boolean): readonly [string | undefined, Dispatch<SetStateAction<string | undefined>>] {
+	const selected = useRef<string | undefined>(undefined);
+	const frozenRef = useRef(isReadingRowFrozen);
+	frozenRef.current = isReadingRowFrozen;
 	const [activeId, setActiveId] = useState<string | undefined>(undefined);
 	const activeIdRef = useRef(activeId);
 	activeIdRef.current = activeId;
@@ -71,7 +74,8 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 
 	const setTrackedActiveId = useCallback<Dispatch<SetStateAction<string | undefined>>>(
 		(next) => {
-			updateActiveId(typeof next === "function" ? next(activeIdRef.current) : next);
+			selected.current = typeof next === "function" ? next(activeIdRef.current) : next;
+			updateActiveId(selected.current);
 		},
 		[updateActiveId],
 	);
@@ -95,14 +99,26 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 			return;
 		}
 		if (!timeline) return;
+		// 读盘时正文行和滚动条必须共享同一位置，不能先发布尚未补偿的旧坐标。
+		if (selected.current && ids.has(selected.current)) {
+			const row = timeline.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(selected.current) + '"]');
+			if (row) {
+				const r = row.getBoundingClientRect(),
+					v = timeline.getBoundingClientRect();
+				if (r.bottom > v.top && r.top < v.bottom) return;
+			}
+		}
+		selected.current = undefined;
+		if (frozenRef.current?.() && activeIdRef.current) return;
 
 		updateActiveId(resolveActiveOutlineItemId(positionsRef.current, timeline.scrollTop + OUTLINE_VIEWPORT_ANCHOR_OFFSET));
 	}, [timelineRef, updateActiveId]);
 
+	// 只在首屏同步测量。换页时先让正文锚点结算，后续由下方观察器在帧内合并测量。
 	useLayoutEffect(() => {
 		measurePositions();
 		syncActiveId();
-	}, [itemIdKey, measurePositions, syncActiveId]);
+	}, [measurePositions, syncActiveId]);
 
 	useEffect(() => {
 		const timeline = timelineRef?.current;
@@ -143,6 +159,11 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		};
 
 		const handleScroll = () => scheduleSync();
+		const release = () => {
+			selected.current = undefined;
+		};
+		const intent = ["wheel", "pointerdown", "keydown"] as const;
+		for (const event of intent) timeline.addEventListener(event, release, { passive: true });
 		timeline.addEventListener("scroll", handleScroll, { passive: true });
 		const viewportResizeObserver = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(() => scheduleSync(true));
 		viewportResizeObserver?.observe(timeline);
@@ -153,7 +174,7 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		// 不会随行内工具卡数量线性增长。
 		const messageListObserver = typeof MutationObserver === "undefined" || !messageList ? undefined : new MutationObserver(scheduleContentMeasurement);
 		const handleMessageAnimationEnd = (event: AnimationEvent) => {
-			if (event.animationName === "message-enter" || event.animationName === "top-enter") {
+			if (event.animationName === "message-enter") {
 				scheduleSync(true);
 			}
 		};
@@ -165,6 +186,7 @@ export function useTimelineOutlineActiveId(timelineRef: RefObject<HTMLElement | 
 		scheduleSync(true);
 
 		return () => {
+			for (const event of intent) timeline.removeEventListener(event, release);
 			timeline.removeEventListener("scroll", handleScroll);
 			viewportResizeObserver?.disconnect();
 			contentResizeObserver?.disconnect();

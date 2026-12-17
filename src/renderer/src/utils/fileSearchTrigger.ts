@@ -7,25 +7,10 @@
  * （面板只负责转发事件）。
  */
 
-/** 判定所需的最小按键形态：只取用到的字段，不依赖 DOM 类型，node 测试可直接构造对象 */
-export type KeyLike = {
-	key: string;
-	ctrlKey?: boolean;
-	metaKey?: boolean;
-	altKey?: boolean;
-	/** IME 组字中（中文输入法敲第一个字母时 key 可能是 "Process" 或组字字符）——此时不劫持 */
-	isComposing?: boolean;
-};
+import type { FindKeyLike as KeyLike } from "./editorFindShortcut";
 
-/**
- * Ctrl+F / ⌘F：在面板内打开搜索视图（而不是让宿主弹出查找栏）。
- * 带 Alt 的组合键（如 macOS ⌘⌥F）交给系统/其他层，不在此列。
- */
-export function isFileSearchShortcut(event: KeyLike): boolean {
-	if (!(event.ctrlKey || event.metaKey)) return false;
-	if (event.altKey) return false;
-	return event.key.toLowerCase() === "f";
-}
+// 文件树优先转交当前文件，两条路径必须认同一组按键（不含会话内查找）。
+export { isEditorFindShortcut as isFileSearchShortcut, type FindKeyLike as KeyLike } from "./editorFindShortcut";
 
 /**
  * 输入即搜索：无修饰键的单个可打印字符。

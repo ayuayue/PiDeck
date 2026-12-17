@@ -106,3 +106,43 @@ export function readAcpPlanEntries(update: Record<string, unknown>): Array<{ con
 	const raw = update.entries ?? update.plan;
 	return Array.isArray(raw) ? (raw as Array<{ content?: unknown; status?: unknown }>) : [];
 }
+
+/** ContentChunk 可选 messageId 读取（ACP SDK 规范字段；空串/非字符串视为未提供）。 */
+export function readAcpChunkMessageId(update: Record<string, unknown>): string | undefined {
+	const raw = update.messageId;
+	return typeof raw === "string" && raw.trim() ? raw.trim() : undefined;
+}
+
+/** 已知零输出且不携带图片的原生斜杠命令（session/load 重放时紧跟下一条用户消息，绝不拼接）。 */
+const ZERO_OUTPUT_SLASH_COMMANDS = new Set(["compact", "compress", "clear", "reset", "new"]);
+
+/**
+ * 提取文本开头的斜杠命令名（小写）；排除 `/usr/local/bin` 这类路径（首段后须为空白或结尾）。
+ */
+function parseSlashCommandName(text: string): string | undefined {
+	const match = /^\/([a-zA-Z][a-zA-Z0-9:_-]*)(?:$|\s)/.exec(text.trim());
+	return match ? match[1].toLowerCase() : undefined;
+}
+
+/**
+ * 判断相邻两条 `user_message_chunk` 能否并回同一条用户气泡。
+ *
+ * 正常情况一条图文 prompt 会分多条 chunk 重放，需要合并；但执行 `/compact` 等零输出原生命令后，
+ * CLI 在 `session/load` 重放时没有 assistant/tool 帧隔开，且部分 CLI（如 Antigravity ACP v1.5.31）
+ * 不给 `user_message_chunk` 填 `messageId`，无条件拼接会把 `/compact` 与下一条用户消息粘成一条。
+ */
+export function canMergeAcpUserChunk(input: { previousText: string; previousHasImages: boolean; previousMessageId?: string; incomingMessageId?: string; incomingType: "text" | "image"; incomingText?: string }): boolean {
+	if (input.previousMessageId !== undefined || input.incomingMessageId !== undefined) {
+		return input.previousMessageId !== undefined && input.previousMessageId === input.incomingMessageId;
+	}
+	const previousCommand = !input.previousHasImages ? parseSlashCommandName(input.previousText) : undefined;
+	if (previousCommand && ZERO_OUTPUT_SLASH_COMMANDS.has(previousCommand)) return false;
+	if (input.incomingType === "image") return true;
+	const incomingText = input.incomingText ?? "";
+	if (previousCommand && !/[ \t]$/.test(input.previousText) && !/^[ \t]/.test(incomingText)) return false;
+	const incomingCommand = parseSlashCommandName(incomingText);
+	if (incomingCommand && ZERO_OUTPUT_SLASH_COMMANDS.has(incomingCommand) && input.previousText.trim().length > 0 && !/[ \t]$/.test(input.previousText) && !/^[ \t]/.test(incomingText)) {
+		return false;
+	}
+	return true;
+}

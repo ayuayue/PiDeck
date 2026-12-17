@@ -154,6 +154,30 @@ export function useConfigSkillsEditing(deps: ConfigSkillsEditingDeps) {
 		}
 	};
 
+	const handleToggleDiscoveredSkill = async (item: ProjectResourceDiscoveryResult["skills"][number], enabled: boolean) => {
+		if (blockResourceMutation("skills:toggle")) return;
+		if (!item.packageSource || !item.packageRelativePath) return;
+		const targetProjectId = resourceScope === "project" ? effectiveProjectId : undefined;
+		if (resourceScope === "project" && !targetProjectId) return;
+		setError(null);
+		try {
+			const result = await api.config.piResourcesSetPackageResource({
+				scope: targetProjectId ? { scope: "project", projectId: targetProjectId } : { scope: "global" },
+				source: item.packageSource,
+				kind: "skills",
+				relativePath: item.packageRelativePath,
+				enabled,
+			});
+			if (!result.ok) throw new Error(result.error ?? "Package skill toggle failed.");
+			if (api !== activeApi.current) return;
+			bumpResourceGeneration();
+			await refreshSkills();
+			showToast(enabled ? t("config.skillEnabledToast") : t("config.skillDisabledToast"));
+		} catch (e) {
+			if (api === activeApi.current) setError(e instanceof Error ? e.message : String(e));
+		}
+	};
+
 	const confirmDeleteSkill = async () => {
 		if (blockResourceMutation("skills:delete")) return;
 		if (!deleteSkillConfirm) return;
@@ -283,6 +307,7 @@ export function useConfigSkillsEditing(deps: ConfigSkillsEditingDeps) {
 		refreshSkills,
 		handleCreateSkill,
 		handleToggleSkill,
+		handleToggleDiscoveredSkill,
 		confirmDeleteSkill,
 		handleRenameGlobalSkill,
 		handleEditGlobalSkill,

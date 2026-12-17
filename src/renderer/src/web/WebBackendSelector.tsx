@@ -6,17 +6,16 @@
  * 切换草稿会话后端时由父级同时清空跨后端的模型/思考偏好
  * （见 UpdateSessionRecordInput.model 注释）。
  *
- * ACP 需要额外指定具体 CLI（AcpToolConfig.id）：桌面端是「ACP → 子菜单选工具」两级，
- * 手机端改成一次点击可达——ACP 作为分组标题，工具各占一行（通常 1~3 个）。
  * 可选工具来自 /api/state 的 acpTools（主进程已按 acpEnabled + enabled 门控），
  * 空数组即完全不展示 ACP 入口。
  *
  * 交互：工具行文本 pill（与模型/思考 pill 同范式）→ WebBottomSheet 大触控行选择
  * （窄屏底部滑出 / 宽屏居中卡片，复用跨端基石组件）。
  */
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { Check, ChevronsUpDown, Image as ImageIcon, SquareTerminal } from "lucide-react";
 import type { AgentBackend } from "../../../shared/types";
+import { groupAcpTools } from "../../../shared/acpToolPresets";
 import { AcpToolLogo, AgentPresetLogo } from "@/components/session/SessionSourceBadge";
 import { Button } from "@/components/ui-shadcn/button";
 import { t } from "@/i18n";
@@ -43,7 +42,7 @@ function BackendOptionMark(props: { backend: AgentBackend }) {
 /** 选择器当前展示的标签：acp 显示具体工具名（未指定工具时回退 "ACP"）。 */
 function currentLabel(backend: AgentBackend, acpToolId: string | undefined, acpTools: WebAcpTool[]): string {
 	if (backend === "acp") {
-		return acpTools.find((tool) => tool.id === acpToolId)?.name ?? "ACP";
+		return acpTools.find((tool) => tool.id === acpToolId)?.name ?? t("sessionBackend.acp");
 	}
 	return backendOptions().find((option) => option.value === backend)?.label ?? "Pi";
 }
@@ -112,11 +111,10 @@ export function WebBackendSelector(props: {
 								</button>
 							);
 						})}
-						{acpTools.length > 0 && (
-							<>
-								{/* ACP 分组：工具各占一行（一次点击直达，避免手机上两级菜单） */}
-								<p className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground uppercase tracking-wide">ACP</p>
-								{acpTools.map((tool) => {
+						{groupAcpTools(acpTools).map(({ labelKey, tools }) => (
+							<Fragment key={labelKey}>
+								<p className="px-4 pt-3 pb-1 text-xs font-medium text-muted-foreground uppercase tracking-wide">{t(labelKey)}</p>
+								{tools.map((tool) => {
 									const selected = props.backend === "acp" && props.acpToolId === tool.id;
 									return (
 										<button
@@ -133,16 +131,15 @@ export function WebBackendSelector(props: {
 												<AcpToolLogo tool={{ command: "", args: [], name: tool.name }} className="size-4" />
 											</span>
 											<span className="min-w-0 flex-1">
-												{/* 工具名由用户配置（AcpToolConfig.name），可能是 Codex CLI / Claude Agent 等 */}
 												<span className="block truncate text-sm font-medium text-foreground">{tool.name}</span>
-												<span className="block truncate text-xs text-muted-foreground">{t("web.backendAcpToolDesc")}</span>
+												<span className="block truncate text-xs text-muted-foreground">{t(labelKey === "sessionBackend.cli" ? "web.backendCliToolDesc" : "web.backendAcpToolDesc")}</span>
 											</span>
 											{selected && <Check className="size-4 shrink-0 text-primary" aria-hidden="true" />}
 										</button>
 									);
 								})}
-							</>
-						)}
+							</Fragment>
+						))}
 					</div>
 				)}
 			</WebBottomSheet>

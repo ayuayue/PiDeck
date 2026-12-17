@@ -37,6 +37,7 @@ export type ProcessFoldProps = {
 	liveInterimId?: string;
 	/** 本轮的组开合状态（手风琴：自动槽 + 手动集合） */
 	groupState: ProcessGroupOpenState;
+	revealMessageId?: string;
 	onToggleGroup: (groupId: string, open: boolean) => void;
 	onOpenFile?: (path: string) => void;
 	onOpenExternal: (url: string) => void;
@@ -78,6 +79,7 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 				return (
 					<ProcessGroupStep
 						group={node}
+						revealMessageId={props.revealMessageId}
 						running={node.id === runningGroupId}
 						open={isGroupOpen(props.groupState, node.id)}
 						autoOpen={props.groupState.autoGroupId === node.id}

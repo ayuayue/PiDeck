@@ -14,6 +14,7 @@ import { applyBoundAgentPersona } from "../agents/agentPersonaInstruction";
 import type { SettingsStore } from "../settings/SettingsStore";
 import { appendSessionForkSuffix } from "../sessions/sessionForkTitle";
 import { handleSessionCommandResult } from "./sessionIpcInputGuards";
+import type { VisibleSessionUnion } from "../sessions/visibleSessionRegistry";
 import type { SessionIpcDeps } from "./sessionIpc";
 
 export type SessionRunIpcDeps = Pick<
@@ -25,6 +26,7 @@ export type SessionRunIpcDeps = Pick<
 	| "appLogger"
 	| "getMainWindow"
 	| "visibleSessions"
+	| "windowVisibleSessions"
 	| "emitLiveSnapshot"
 	| "emitSessionRuntimeEvent"
 	| "emitSessionActivating"
@@ -35,12 +37,30 @@ export type SessionRunIpcDeps = Pick<
 >;
 
 export function registerSessionRunIpc(deps: SessionRunIpcDeps): void {
-	const { settingsStore, sessionCatalog, sessionRuntimeCoordinator, agentManager, appLogger, getMainWindow, visibleSessions, emitLiveSnapshot, emitSessionRuntimeEvent, emitSessionActivating, emitSessionActivationFailed, emitSessionActivationCancelled, emitReplacementState, resolveSessionAgentInstruction } = deps;
+	const {
+		settingsStore,
+		sessionCatalog,
+		sessionRuntimeCoordinator,
+		agentManager,
+		appLogger,
+		getMainWindow,
+		visibleSessions,
+		windowVisibleSessions,
+		emitLiveSnapshot,
+		emitSessionRuntimeEvent,
+		emitSessionActivating,
+		emitSessionActivationFailed,
+		emitSessionActivationCancelled,
+		emitReplacementState,
+		resolveSessionAgentInstruction,
+	} = deps;
 	/**
 	 * 已成功注入角色设定的会话（本进程内）：catalog 的 draft→active 是首条 prompt 被接受后
 	 * 异步回写，这一小段窗口里再发一条不能重复注入；发送失败不记账，重试仍可补上。
 	 */
 	const personaInjectedSessions = new Set<string>();
+	/** 已接管可见性上报的窗口：只在首次上报时挂 destroyed 清理，避免重复监听。 */
+	const visibilitySenders = new Set<number>();
 	ipcMain.handle(ipcChannels.sessionsSendPrompt, async (_event, input: SendSessionPromptInput) => {
 		const startedAt = Date.now();
 		void appLogger.info("session", "Session prompt IPC received", {
@@ -170,12 +190,24 @@ export function registerSessionRunIpc(deps: SessionRunIpcDeps): void {
 	});
 	// 渲染层切换会话时汇报聚焦会话；主进程据此判断 Ask 类请求是否需要桌面通知
 	ipcMain.handle(ipcChannels.sessionsSetFocusedSession, (_event, sessionId: unknown) => {
-		sessionRuntimeCoordinator.setFocusedSession(typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : undefined);
+		const focusedId = typeof sessionId === "string" && sessionId.trim() ? sessionId.trim() : undefined;
+		sessionRuntimeCoordinator.setFocusedSession(focusedId);
 	});
 	// 可见会话登记：决定哪些会话的 live 正文/思考值得跨进程推送（discussion #446）。
-	// 只接受主窗口上报——极简浮窗是独立渲染进程，它显示的会话在主窗口不一定可见；
+	// 主窗口的上报另喂 live 门控；所有窗口（含极简浮窗等独立渲染进程）的上报都汇入
+	// 跨窗口并集，供自动回收判断「是否还有窗口正在展示这个会话」。
 	// 新可见的会话立即补一帧全量 live，避免切回来先看到半截内容。
 	ipcMain.handle(ipcChannels.sessionsSetVisibleSessions, (event, input: unknown) => {
+		const senderId = event.sender.id;
+		if (!visibilitySenders.has(senderId)) {
+			visibilitySenders.add(senderId);
+			// 浮窗关闭会销毁其 webContents：不摘掉最后一份上报，那些会话会永久豁免回收。
+			event.sender.once("destroyed", () => {
+				visibilitySenders.delete(senderId);
+				windowVisibleSessions.remove(senderId);
+			});
+		}
+		windowVisibleSessions.update(senderId, input);
 		const window = getMainWindow();
 		if (!window || window.isDestroyed() || event.sender !== window.webContents) return;
 		for (const sessionId of visibleSessions.update(input)) {

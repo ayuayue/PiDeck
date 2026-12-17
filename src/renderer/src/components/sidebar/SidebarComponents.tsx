@@ -80,14 +80,15 @@ import { remoteArchivedDeleteErrorKey, remoteArchivedDeleteRowPhase } from "../.
 import { ManagerArchivedLoadErrorRow } from "./ManagerArchivedLoadErrorRow";
 import { shouldShowWorktreeMenuEntry } from "../../utils/worktreeEntryGate";
 import { useRemoteArchivedSessionDelete } from "../../hooks/useRemoteArchivedSessionDelete";
-
+import { DiscoveredAcpCount } from "./DiscoveredAcpCount";
+import { AcpImportMenuEntry } from "./AcpImportMenuEntry";
 /**
  * 工作区标签（会话管理弹窗内复用）：worktree 家族聚合后，非主工作区会话
  * 用它标注所属工作区目录名，让用户在列表里一眼区分。
  */
 function WorkspaceTag(props: { label: string }) {
 	return (
-		<span className="inline-flex shrink-0 items-center gap-0.5 rounded-xs border border-border-subtle bg-bg-muted px-1 py-px text-micro text-muted-foreground" title={t("sessionManager.workspaceTag", { name: props.label })}>
+		<span className="inline-flex shrink-0 items-center gap-1 rounded-xs border border-border-subtle bg-bg-muted px-1 py-px text-micro text-muted-foreground" title={t("sessionManager.workspaceTag", { name: props.label })}>
 			<GitBranch size={10} strokeWidth={2} aria-hidden="true" />
 			<span className="max-w-24 truncate">{props.label}</span>
 		</span>
@@ -270,7 +271,7 @@ export function SessionManagerModal(props: {
 					<DialogTitle>{t("menu.manageSessions")}</DialogTitle>
 					<div className="flex items-center gap-2">
 						<small className="text-muted-foreground">
-							{filteredSessions.length} / {props.sessions.length} sessions
+							{filteredSessions.length} / {props.sessions.length} sessions <DiscoveredAcpCount projects={props.projects} projectId={props.projectId} />
 						</small>
 						<Button variant="ghost" size="icon" aria-label={t("common.close")} title={t("common.close")} data-testid="session-manager-close" onClick={props.onClose}>
 							<X size={18} strokeWidth={2.2} aria-hidden="true" />
@@ -278,8 +279,8 @@ export function SessionManagerModal(props: {
 					</div>
 				</DialogHeader>
 				<div className="flex min-h-0 flex-1 flex-col overflow-hidden border-none bg-transparent shadow-none">
-					<div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-bg-muted px-5 py-2.5">
-						<div className="flex items-center gap-3.5">
+					<div className="flex shrink-0 items-center justify-between border-b border-border-subtle bg-bg-muted px-5 py-2">
+						<div className="flex items-center gap-3">
 							{!showArchived && (
 								<>
 									<Label className="flex cursor-pointer items-center gap-2 text-control text-text-secondary select-none">
@@ -431,7 +432,7 @@ export function SessionManagerModal(props: {
 													</TableCell>
 													<TableCell className="w-40 text-right">
 														<div className="flex flex-col items-end gap-1">
-															<div className="flex items-center justify-end gap-0.5">
+															<div className="flex items-center justify-end gap-1">
 																<Button
 																	variant="ghost"
 																	size="sm"
@@ -551,7 +552,7 @@ export function SessionManagerModal(props: {
 													</div>
 												</TableCell>
 												<TableCell className="w-40 text-right">
-													<div className="flex items-center justify-end gap-0.5">
+													<div className="flex items-center justify-end gap-1">
 														<Button variant="ghost" size="sm" className="h-auto gap-1 rounded-xs px-2 text-caption text-text-tertiary transition-colors duration-fast hover:bg-bg-hover hover:text-[var(--color-accent)]" onClick={() => props.onRename(session)} title={t("common.rename")}>
 															{t("common.rename")}
 														</Button>
@@ -622,14 +623,14 @@ export function SessionManagerModal(props: {
 }
 
 /**
- * 右键菜单外壳（#115 U5）：统一 Radix DropdownMenu + 虚拟坐标 Trigger。
- * 视口碰撞翻转/焦点圈定/ESC 关闭全部由 Radix 负责；旧 useMenuPosition
- * 手写测尺寸翻转逻辑与 context-backdrop 遮罩已删除。
- * 触发器不可见但提供定位矩形（Radix dropdown-menu 无独立 Anchor 部件）。
+ * 侧栏使用非模态菜单，避免打开时锁住整个长会话。
+ * 不可见触发器提供右键坐标，Radix 负责视口避让和 ESC 关闭。
  */
 function MenuShell(props: { x: number; y: number; onClose: () => void; className?: string; children: ReactNode }) {
 	return (
 		<DropdownMenu
+			// 侧栏菜单不应锁住右侧的长会话，避免整页重算指针和滚动样式。
+			modal={false}
 			open
 			onOpenChange={(open) => {
 				if (!open) props.onClose();
@@ -831,6 +832,7 @@ export function ProjectContextMenu(props: {
 							{t("menu.importSessions")}
 						</DropdownMenuSubTrigger>
 						<DropdownMenuSubContent>
+							<AcpImportMenuEntry project={props.menu.project} />
 							<DropdownMenuItem onSelect={props.onImportCodexSessions}>{t("menu.importCodex")}</DropdownMenuItem>
 							<DropdownMenuItem onSelect={props.onImportClaudeSessions}>{t("menu.importClaude")}</DropdownMenuItem>
 							<DropdownMenuItem onSelect={props.onImportQoderSessions}>{t("menu.importQoder")}</DropdownMenuItem>
@@ -842,15 +844,13 @@ export function ProjectContextMenu(props: {
 							<DropdownMenuItem onSelect={props.onImportKimiSessions}>{t("menu.importKimi")}</DropdownMenuItem>
 							<DropdownMenuItem onSelect={props.onImportKimiWorkSessions}>{t("menu.importKimiWork")}</DropdownMenuItem>
 							<DropdownMenuItem onSelect={props.onImportMinimaxSessions}>{t("menu.importMinimax")}</DropdownMenuItem>
-							{/* 目录移动/改名后历史找不到时的找回入口：源目录现选，不复制文件。
-							    放在「导入会话」子菜单最后并加分隔线，与「其它工具导入」区分开。 */}
+							{/* 目录移动/改名后找回历史（源目录现选，不复制文件）。 */}
 							<DropdownMenuSeparator />
 							<DropdownMenuItem onSelect={props.onImportDirectorySessions}>{t("menu.importDirectorySessions")}</DropdownMenuItem>
 						</DropdownMenuSubContent>
 					</DropdownMenuSub>
 					<DropdownMenuSeparator />
-					{/* 危险区：worktree 子项目复用此菜单时，删除必须经 Git worktree 清理流程，
-					    以保留分支/目录删除确认与运行中 Agent 保护。 */}
+					{/* 危险区：worktree 子项目经 Git worktree 清理流程。 */}
 					<DropdownMenuItem variant="destructive" onSelect={props.onRemoveWorktree ?? props.onRemoveProject}>
 						<Trash2 className="size-3.5" aria-hidden="true" />
 						{props.onRemoveWorktree ? t("app.worktreeRemoveConfirmTitle") : t("menu.removeProject")}

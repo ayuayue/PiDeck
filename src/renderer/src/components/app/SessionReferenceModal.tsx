@@ -175,7 +175,7 @@ export function SessionReferenceModal(props: { session: SessionSummary; onClose:
 				</DialogHeader>
 
 				{/* scroll-ok: bounded —— 行由子组件 MessageSelectionTree 的 useLazyListWindow 钳住（首屏 30 个顶层条目、触底再追加一批）。 */}
-				<div className="min-h-0 flex-1 overflow-y-auto px-3 py-2.5">
+				<div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
 					{loading && (
 						<div className="flex items-center justify-center gap-2 px-4 py-10 text-caption text-text-tertiary">
 							<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
@@ -191,7 +191,7 @@ export function SessionReferenceModal(props: { session: SessionSummary; onClose:
 				</div>
 
 				{/* 底部操作栏：与多选分享弹窗同一套视觉语言 */}
-				<footer className="flex shrink-0 flex-col gap-2.5 border-t border-border-subtle px-4 py-3">
+				<footer className="flex shrink-0 flex-col gap-2 border-t border-border-subtle px-4 py-3">
 					<div className="flex items-center justify-between">
 						<span className="text-control font-medium text-text-secondary">{allSelected ? t("sessionRef.messageCount", { count: messages.length }) : t("sessionRef.selectedCount", { count: selectedCount, total: selectableIds.length })}</span>
 						<Button variant="ghost" size="sm" className="h-auto px-2 py-1 text-caption" onClick={handleToggleAll} disabled={!selectableIds.length}>
@@ -199,10 +199,10 @@ export function SessionReferenceModal(props: { session: SessionSummary; onClose:
 						</Button>
 					</div>
 					<div className="flex flex-wrap items-center gap-2">
-						<Button variant="default" size="sm" className="h-auto px-4 py-1.5 shadow-none" disabled={!canConfirm} onClick={handleConfirm}>
+						<Button variant="default" size="sm" className="h-auto px-4 py-1 shadow-none" disabled={!canConfirm} onClick={handleConfirm}>
 							{allSelected ? t("sessionRef.insertAll", { count: messages.length }) : t("sessionRef.insertSelected", { count: selectedCount })}
 						</Button>
-						<Button variant="ghost" size="sm" className="ml-auto h-auto px-3 py-1.5 text-caption" onClick={props.onClose}>
+						<Button variant="ghost" size="sm" className="ml-auto h-auto px-3 py-1 text-caption" onClick={props.onClose}>
 							{t("app.multiSelectCancel")}
 						</Button>
 					</div>

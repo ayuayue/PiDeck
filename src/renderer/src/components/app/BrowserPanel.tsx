@@ -461,7 +461,7 @@ export function BrowserPanel(props: {
 					<Plus size={14} />
 				</Button>
 				{!props.isFullscreen && (
-					<div className="ml-auto flex shrink-0 items-center gap-0.5 pr-1">
+					<div className="ml-auto flex shrink-0 items-center gap-1 pr-1">
 						<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-tertiary hover:bg-bg-hover hover:text-text-primary" onClick={onToggleFullscreen} title={t("browser.fullscreen")}>
 							<Maximize2 size={13} />
 						</Button>
@@ -475,7 +475,7 @@ export function BrowserPanel(props: {
 				)}
 			</div>
 
-			<div className="flex shrink-0 items-center gap-1 border-b border-border/40 px-2 py-1.5">
+			<div className="flex shrink-0 items-center gap-1 border-b border-border/40 px-2 py-1">
 				<Button variant="ghost" size="icon-sm" className="size-7 rounded-md text-text-secondary hover:bg-bg-hover hover:text-text-primary disabled:opacity-30" disabled={!canGoBack} onClick={() => webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.goBack()} title={t("browser.back")}>
 					<ArrowLeft size={14} />
 				</Button>
@@ -498,7 +498,7 @@ export function BrowserPanel(props: {
 				<div className="min-w-0 flex-1">
 					<Input
 						type="text"
-						className="h-[30px] w-full rounded-md border border-border-subtle bg-bg-input px-2.5 text-sm text-text-primary outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-[3px] focus-visible:ring-ring/50"
+						className="h-[30px] w-full rounded-md border border-border-subtle bg-bg-input px-2 text-sm text-text-primary outline-none focus-visible:border-[var(--color-accent)] focus-visible:ring-[3px] focus-visible:ring-ring/50"
 						value={inputValue}
 						onChange={(event) => setInputValue(event.target.value)}
 						onKeyDown={handleKeyDown}
@@ -566,7 +566,7 @@ export function BrowserPanel(props: {
 							type="button"
 							variant="outline"
 							size="sm"
-							className="h-7 gap-1 px-2.5 text-xs"
+							className="h-7 gap-1 px-2 text-xs"
 							onClick={() => {
 								setLoadError(null);
 								webviewReadyRef.current && webviewRef.current?.isConnected && webviewRef.current.reload();

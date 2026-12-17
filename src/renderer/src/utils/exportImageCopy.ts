@@ -95,6 +95,16 @@ export function prepareExportClone(clone: HTMLElement, readStyle?: (element: HTM
 	pinExportTypography(clone, readStyle);
 }
 
+/** 导出要克隆完整排版，不能把屏外临时原文当成最终图像。 */
+async function renderAnswerSections(root: HTMLElement): Promise<void> {
+	const pending = root.querySelectorAll("[data-answer-pending]");
+	if (!pending.length) return;
+	const { flushSync } = await import("react-dom");
+	flushSync(() => {
+		for (const section of pending) section.dispatchEvent(new Event("pideck:render-answer"));
+	});
+	if (root.querySelector("[data-answer-pending]")) throw new Error("Answer layout is not ready");
+}
 /**
  * 单轮「复制为图片」：克隆 → 内边距/底色 → 摘除折叠栏与操作栏 → 固化排版 → 写剪贴板。
  *
@@ -103,6 +113,7 @@ export function prepareExportClone(clone: HTMLElement, readStyle?: (element: HTM
  */
 export async function copyElementAsPng(element: HTMLElement): Promise<void> {
 	// 使用 toBlob 而非 toPng+fetch 避免 CSP 拒绝连接 data: URL。
+	await renderAnswerSections(element);
 	const clone = element.cloneNode(true) as HTMLElement;
 	clone.style.padding = "24px";
 	clone.style.background = getComputedStyle(document.documentElement).getPropertyValue("--color-bg-panel") || "#fff";
@@ -128,6 +139,7 @@ export async function copyElementAsPng(element: HTMLElement): Promise<void> {
  * 这类包装层没有 data-message-id，唯一 id 落在 data-solid-run-id / data-virtual-run-id 上。
  */
 export async function copySelectedMessagesAsPng(source: HTMLElement, captureIds: ReadonlySet<string>): Promise<void> {
+	await renderAnswerSections(source);
 	const clone = source.cloneNode(true) as HTMLElement;
 	for (const item of Array.from(clone.children)) {
 		if (!(item instanceof HTMLElement)) continue;

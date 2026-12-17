@@ -74,6 +74,33 @@ test("vision variants are not aliased from text-only base models", () => {
 	assert.equal(findModelCapabilityMatch({ providerName: "relay", modelId: "qwen2.5-vl-72b" }, [candidate({ id: "qwen2.5", input: ["text"] })]), undefined);
 });
 
+test("family fallback excludes free-tier limits when regular catalog entries exist", () => {
+	const regular = candidate({ id: "deepseek-v4.1-flash", contextWindow: 1000000, maxTokens: 384000 });
+	const free = candidate({ provider: "opencode", id: "deepseek-v4.1-flash-free", contextWindow: 200000, maxTokens: 32000 });
+	for (const modelId of [regular.id, "deepseek-v4.1-flash:batch", "DeepSeek V4.1 Flash relay"]) {
+		const match = findModelCapabilityMatch({ providerName: "relay", modelId }, [free, regular, candidate({ ...regular, provider: "other", contextWindow: 1048576 })]);
+		assert.ok(match, modelId);
+		const spec = modelCapabilityMatchToSpec(match);
+		assert.equal(spec.contextWindow, 1000000, modelId);
+		assert.equal(spec.maxTokens, 384000, modelId);
+	}
+	const exactFree = findModelCapabilityMatch({ providerName: "opencode", modelId: free.id }, [free, regular]);
+	assert.equal(modelCapabilityMatchToSpec(exactFree).contextWindow, 200000);
+	assert.equal(modelCapabilityMatchToSpec(exactFree).maxTokens, 32000);
+	const freeOnly = findModelCapabilityMatch({ providerName: "relay", modelId: regular.id }, [free]);
+	assert.equal(modelCapabilityMatchToSpec(freeOnly).contextWindow, 200000);
+	const missingRegularCapacity = findModelCapabilityMatch({ providerName: "relay", modelId: regular.id }, [free, candidate({ id: regular.id, contextWindow: undefined, maxTokens: 32000 })]);
+	assert.equal(modelCapabilityMatchToSpec(missingRegularCapacity).contextWindow, 200000);
+});
+
+test("conflicting family windows use the smallest valid capacity and cap output", () => {
+	const match = findModelCapabilityMatch({ providerName: "relay", modelId: "gpt-5.6" }, [candidate({ contextWindow: 100000 }), candidate({ provider: "other", contextWindow: 400000 }), candidate({ provider: "invalid", contextWindow: -1 })]);
+	assert.ok(match);
+	const spec = modelCapabilityMatchToSpec(match);
+	assert.equal(spec.contextWindow, 100000);
+	assert.equal(spec.maxTokens, 100000);
+});
+
 test("same-family vision variants may still alias each other", () => {
 	// -vision-exp → -vision 是同类视觉变体，能力声明一致，允许匹配。
 	const match = findModelCapabilityMatch({ providerName: "relay", modelId: "deepseek-v4-flash-vision-exp" }, [candidate({ id: "deepseek-v4-flash-vision", input: ["text", "image"] })]);

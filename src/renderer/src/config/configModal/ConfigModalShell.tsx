@@ -34,9 +34,9 @@ export function ConfigModalShell({ open, onRequestClose, sizeClass, saving, hasD
 		<Dialog open={open} onOpenChange={(next) => !next && onRequestClose()}>
 			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0", sizeClass, "config-modal")}>
 				{/* 顶栏/侧栏控件与设置弹窗、会话顶栏统一到 sm / text-sm 密度 */}
-				<DialogHeader className="flex-row items-center justify-between px-4 py-2.5">
+				<DialogHeader className="flex-row items-center justify-between px-4 py-2">
 					<DialogTitle className="text-sm font-semibold tracking-tight">{t("config.title")}</DialogTitle>
-					<div className="flex items-center gap-1.5">
+					<div className="flex items-center gap-1">
 						{/* 顶部统一保存：各 tab 内部保存按钮可能被滚动藏住，这里常驻可见；
 						    有未保存修改时按钮带黄点标记；无修改也放开再次保存，不再禁用 */}
 						<Button variant="default" size="sm" onClick={onSaveCurrent} disabled={saving} title={hasDirty ? t("config.dirtyTooltip") : undefined}>

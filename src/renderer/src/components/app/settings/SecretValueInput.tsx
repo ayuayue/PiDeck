@@ -36,14 +36,14 @@ export function SecretValueInput(props: { value: string; onChange: (value: strin
 	const { className: inputClassName, ...inputRest } = props.inputProps ?? {};
 	return (
 		<div className="grid gap-1">
-			<div className="flex w-full items-center gap-1.5">
+			<div className="flex w-full items-center gap-1">
 				<Input {...inputRest} type={revealed ? "text" : "password"} value={props.value} aria-label={props.label} autoComplete="off" spellCheck={false} className={cn("min-w-0 flex-1", inputClassName)} onChange={(event) => props.onChange(event.target.value)} />
 				<Button type="button" variant="ghost" size="icon-sm" className="shrink-0" onMouseDown={(event) => event.preventDefault()} onClick={() => setRevealed((prev) => !prev)} title={t(revealed ? "common.hide" : "common.show")} aria-label={t(revealed ? "common.hide" : "common.show")}>
 					{revealed ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
 				</Button>
 			</div>
 			{/* 明文已经摊开时摘要就是噪音，只在掩码态占一行 */}
-			{props.hintText && !revealed ? <small className="px-0.5 text-caption text-muted-foreground">{props.hintText}</small> : null}
+			{props.hintText && !revealed ? <small className="px-1 text-caption text-muted-foreground">{props.hintText}</small> : null}
 		</div>
 	);
 }

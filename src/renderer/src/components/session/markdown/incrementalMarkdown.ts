@@ -308,6 +308,25 @@ export type MarkdownChunkSpan = {
 	text: string;
 };
 
+/** 仅在完整顶层标题前拆分。引用定义会跨节，未闭合的公式也不能截断。 */
+export function splitAnswerSections(text: string): MarkdownChunkSpan[] | undefined {
+	// 短回答直接排版，避免翻页时先量纯文本、再随 Markdown 高度二次校正锚点。
+	if (text.length < 1024 || /^ {0,3}\[[^\n]+\]:/m.test(text)) return;
+	const sections: MarkdownChunkSpan[] = [];
+	let start = 0;
+	let math = false;
+	for (const block of splitTopLevelMarkdownBlocks(text)) {
+		if (!math && block.kind === "heading" && block.start - start >= 320) {
+			sections.push({ start, end: block.start, text: text.slice(start, block.start) });
+			start = block.start;
+		}
+		if (block.kind !== "fence" && (text.slice(block.start, block.end).match(/^ *\$\$ *$/gm)?.length ?? 0) % 2) math = !math;
+	}
+	if (!start || math) return;
+	sections.push({ start, end: text.length, text: text.slice(start) });
+	return sections;
+}
+
 /**
  * settled 长文分块：按顶层块边界把全文切成 ≈targetChunkChars 的组。
  *

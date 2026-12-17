@@ -14,7 +14,7 @@
 }
 .feedback-header small {
   display: block;
-  margin-top: 3px;
+  margin-top: var(--space-1);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   font-weight: 400;
@@ -31,7 +31,7 @@
 }
 .codex-import-modal .modal-header small {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--space-1);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   font-weight: 400;
@@ -40,7 +40,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: var(--space-3);
   padding: 12px 16px;
   border-bottom: 1px solid var(--color-border-subtle);
   background: var(--color-bg-muted);
@@ -48,7 +48,7 @@
 .codex-import-toolbar > div:first-child {
   min-width: 0;
   display: grid;
-  gap: 3px;
+  gap: var(--space-1);
 }
 .codex-import-toolbar strong {
   font-size: var(--font-size-body);
@@ -71,13 +71,13 @@
 .codex-import-actions button {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   height: 30px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
   color: var(--color-text-secondary);
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   font-size: var(--font-size-caption);
   cursor: pointer;
 }
@@ -99,7 +99,7 @@
   min-height: 240px;
   display: grid;
   place-content: center;
-  gap: 6px;
+  gap: var(--space-1);
   text-align: center;
   color: var(--color-text-tertiary);
 }
@@ -112,17 +112,17 @@
 }
 .codex-session-group {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
 }
 .codex-session-row {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
-  gap: 9px;
+  gap: var(--space-2);
   align-items: start;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
-  padding: 10px;
+  padding: var(--space-2);
   cursor: pointer;
 }
 .codex-session-row:hover {
@@ -171,7 +171,7 @@
 .codex-status {
   flex: 0 0 auto;
   border-radius: var(--radius-pill);
-  padding: 2px 7px;
+  padding: var(--space-1) var(--space-2);
   font-family: var(--font-family-business);
   font-size: var(--font-size-micro);
   font-variant-numeric: tabular-nums;
@@ -206,7 +206,7 @@
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--color-text-tertiary);
-  padding: 2px 6px;
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-caption);
   cursor: pointer;
 }
@@ -216,7 +216,7 @@
 }
 .codex-subagent-list {
   display: grid;
-  gap: 6px;
+  gap: var(--space-1);
   margin-left: 28px;
   padding-left: 12px;
   border-left: 1px solid var(--color-border-subtle);
@@ -232,7 +232,7 @@
 .codex-import-report {
   display: grid;
   gap: 8px;
-  padding: 10px 16px 14px;
+  padding: var(--space-2) var(--space-4) var(--space-3);
   border-top: 1px solid var(--color-border-subtle);
   background: var(--color-bg-muted);
 }
@@ -243,7 +243,7 @@
 .codex-import-report div {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: var(--space-1);
   max-height: 82px;
   overflow: auto;
 }
@@ -253,7 +253,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   border-radius: var(--radius-pill);
-  padding: 3px 8px;
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-micro);
 }
 .codex-import-report span.success {
@@ -272,8 +272,8 @@
   /* 让开原生滚动条槽位（实测 12px，见 foundation.css 全局 scrollbar-width: thin 的注释）。
      这条列原来 right: 0，连同 pointer-events-auto 一起盖住了右缘整列 —— 滚动条就在这 12px 里，
      用户在边缘拖动会命中刻度而不是滚动条，观感就是「滑不上去 / 拖不动」（2026-11 真机）。
-     用变量而不是写死像素：换平台或改滚动条样式时只改这一处。 */
-  right: var(--rail-inset, 12px);
+     取平台槽宽与时间线滑块 16px 热区中的较大值，避免刻度抢走拖动。 */
+  right: max(16px, var(--rail-inset, 12px));
   top: 150px;
 }
 
@@ -297,7 +297,7 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 5px;
+  gap: var(--space-1);
 }
 /* 任务清单勾选框：跟随主题 accent 色（不用浏览器默认蓝），尺寸对齐 13px 正文行高，焦点环与全局一致 */
 .scratch-pad-checkbox {
@@ -476,7 +476,7 @@
 .settings-tabs {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-2);
   padding: var(--space-3);
   border-right: 1px solid var(--color-border-subtle);
   /* 与内容区同底；选中态仍靠 bg-active 区分 */
@@ -768,7 +768,7 @@
 
 /* 代理面板 */
 .setting-proxy-panel {
-  margin: 2px 0 6px;
+  margin: var(--space-1) 0 var(--space-2);
 }
 
 /* 代理设置未保存提示栏 */
@@ -803,7 +803,7 @@
 
 /* 状态文本 */
 .setting-status {
-  margin-top: 2px;
+  margin-top: var(--space-1);
   font-family: var(--font-family-business);
   font-variant-numeric: tabular-nums;
   font-size: var(--font-size-caption);
@@ -854,7 +854,7 @@
 /* WSL 验证结果反馈 */
 .setting-wsl-validation {
   margin-top: 8px;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
@@ -877,12 +877,12 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 52px;
-  margin: 6px 0;
+  margin: var(--space-1) 0;
 }
 .setting-pi-status-indicator {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
   flex: 1;
 }
@@ -904,7 +904,7 @@
 }
 .setting-pi-status-text {
   display: grid;
-  gap: 2px;
+  gap: var(--space-1);
   min-width: 0;
 }
 .setting-pi-status-text strong {
@@ -924,7 +924,7 @@
   word-break: break-all;
 }
 .setting-pi-source-block {
-  margin: 6px 0;
+  margin: var(--space-1) 0;
 }
 .setting-pi-source-row {
   display: grid;
@@ -939,7 +939,7 @@
 }
 .setting-pi-wsl-config {
   margin: 8px 0 4px 0;
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-bg-muted);
@@ -952,7 +952,7 @@
   height: 8px;
   border-radius: 50%;
   background: var(--color-warning);
-  margin-left: 6px;
+  margin-left: var(--space-1);
   vertical-align: middle;
   flex-shrink: 0;
   animation: setting-dirty-pulse 2s ease-in-out infinite;
@@ -1085,9 +1085,9 @@
   gap: 4px;
 }
 .config-sidebar-group + .config-sidebar-group {
-  margin-top: 6px;
+  margin-top: var(--space-1);
   /* 分组之间用分割线隔开（同设置页右侧的边框质感） */
-  padding-top: 6px;
+  padding-top: var(--space-1);
   border-top: 1px solid var(--color-border-subtle);
 }
 
@@ -1182,7 +1182,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   cursor: pointer;
@@ -1200,7 +1200,7 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: var(--space-1);
 }
 .skillhub-card-title {
   font-size: var(--font-size-control);
@@ -1216,7 +1216,7 @@
 .skillhub-card-stats {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-1);
 }
 .skillhub-card-actions {
   display: flex;
@@ -1264,9 +1264,9 @@
 .skillhub-installed-badge {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: var(--space-1);
   margin-left: 8px;
-  padding: 1px 6px;
+  padding: 1px var(--space-1);
   border-radius: var(--radius-pill);
   background: var(--color-success-soft);
   color: var(--color-success);
@@ -1292,7 +1292,7 @@
 .skillhub-detail-toolbar button {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 @keyframes fadeInUp {
@@ -1323,7 +1323,7 @@
 }.config-test-controls{
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -1346,7 +1346,7 @@
 .config-provider-field {
   display: grid;
   grid-template-columns: 90px minmax(0, 1fr);
-  gap: 10px;
+  gap: var(--space-2);
   min-width: 0;
 }
 
@@ -1361,7 +1361,7 @@
 @container provider-form (max-width: 480px) {
   .config-provider-field {
     grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
+    gap: var(--space-1);
   }
 
   .config-provider-field > label {
@@ -1408,9 +1408,9 @@
 }
 .config-diagnostic-card {
   display: grid;
-  gap: 10px;
-  margin-bottom: 14px;
-  padding: 14px;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3);
   border: 1px solid
     color-mix(in srgb, var(--color-danger) 24%, var(--color-border-subtle));
   border-radius: var(--radius-lg);
@@ -1430,7 +1430,7 @@
 }
 .config-diagnostic-card pre {
   margin: 0;
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid
     color-mix(in srgb, var(--color-danger) 24%, var(--color-border-subtle));
   border-radius: var(--radius-sm);
@@ -1459,7 +1459,7 @@
      与上方 API Key 等字段的输入框等宽，避免并排时看起来"左宽右窄"。 */
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
   min-width: 0;
   width: 100%;
 }
@@ -1486,7 +1486,7 @@
   border-radius: var(--radius-sm);
   background: var(--color-bg-panel);
   color: var(--color-text-primary);
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   font-size: var(--font-size-control);
   text-align: left;
   cursor: pointer;
@@ -1508,7 +1508,7 @@
 .config-models-section {
   /* 模型列表是展开区的第二个业务分组，独立成面板以避免裸表格观感。 */
   margin: 0 16px 16px;
-  padding: 14px;
+  padding: var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
@@ -1530,7 +1530,7 @@
 .config-model-cost-field {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
-  gap: 5px;
+  gap: var(--space-1);
   min-width: 0;
   color: var(--color-text-tertiary);
   font-size: var(--font-size-micro);
@@ -1568,7 +1568,7 @@
   display: flex !important;
   flex-direction: row !important;
   align-items: center;
-  gap: 6px !important;
+  gap: var(--space-1) !important;
   font-size: var(--font-size-control);
   color: var(--color-text-primary);
   cursor: pointer;
@@ -1594,7 +1594,7 @@
 .config-compat-item {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 .config-model-chip.selected {
@@ -1647,7 +1647,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px;
+  padding: var(--space-2) var(--space-3);
   font-size: var(--font-size-body);
   font-weight: 600;
 }
@@ -1665,15 +1665,15 @@
 }
 
 .config-test-result-body {
-  padding: 10px 14px;
+  padding: var(--space-2) var(--space-3);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 .config-test-hint {
   margin-top: 8px;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-warning) 8%, transparent);
   /* 整圈细边框取代左侧 3px 竖条：中性化后不再用单侧 accent bar 表达强调 */
@@ -1786,7 +1786,7 @@
 }
 
 .config-trust-status {
-  padding: 2px 7px;
+  padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
   background: var(--color-bg-hover);
   color: var(--color-text-tertiary);
@@ -1828,7 +1828,7 @@
   gap: 8px;
   min-width: 0;
   min-height: 0;
-  padding: 8px 10px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
   background: var(--color-bg-muted);
@@ -1879,7 +1879,7 @@
 .image-clear-btn {
   align-self: flex-end;
   height: 28px;
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-bg-panel);
@@ -1899,10 +1899,10 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   max-width: 260px;
   height: 36px;
-  padding: 0 10px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-bg-panel);
@@ -2083,7 +2083,7 @@
 }
 .rpc-log-entry-actions {
   display: inline-flex;
-  gap: 6px;
+  gap: var(--space-1);
   flex-shrink: 0;
   opacity: 0.65;
 }
@@ -2132,7 +2132,7 @@
 .session-file-summary-header {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-1);
   width: 100%;
   padding: 4px 8px;
   border: 0;
@@ -2183,7 +2183,7 @@
   display: grid;
   gap: 1px;
   margin: 0;
-  padding: 2px 8px 4px;
+  padding: var(--space-1) var(--space-3) var(--space-2);
   list-style: none;
 }
 
@@ -2219,14 +2219,14 @@
 
 .session-file-summary-name::before {
   content: "•";
-  margin-right: 5px;
+  margin-right: var(--space-1);
   color: var(--color-text-tertiary);
 }
 
 .session-file-summary-toggle {
   display: block;
   width: 100%;
-  padding: 2px 8px 4px;
+  padding: var(--space-1) var(--space-3) var(--space-2);
   border: 0;
   background: transparent;
   color: var(--color-text-secondary);
@@ -2277,7 +2277,7 @@ div.fixed.inset-0.z-50 {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: var(--space-1);
 }
 
 /* ── Skills Tab ─────────────────────────────────────── */
@@ -2287,7 +2287,7 @@ div.fixed.inset-0.z-50 {
 }
 .skill-badges {
   display: flex;
-  gap: 6px;
+  gap: var(--space-1);
   align-items: center;
   flex-shrink: 0;
 }
@@ -2499,7 +2499,7 @@ div.fixed.inset-0.z-50 {
   }
 }
 .session-split-drop-label {
-  padding: 6px 12px;
+  padding: var(--space-1) var(--space-3);
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-bg-panel) 88%, transparent);
   color: var(--color-text-primary);
@@ -2685,16 +2685,16 @@ div.fixed.inset-0.z-50 {
 .app-error-boundary-brand {
   display: flex;
   justify-content: center;
-  margin-bottom: 18px;
+  margin-bottom: var(--space-4);
 }
 
 /* 状态胶囊：danger 语义色淡底 + 呼吸状态点（错误态的统一语言，替代大图标块） */
 .app-error-boundary-badge {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: var(--space-2);
   padding: 4px 12px;
-  margin-bottom: 14px;
+  margin-bottom: var(--space-3);
   border-radius: 999px;
   font-size: 12px;
   font-weight: 500;
@@ -2738,7 +2738,7 @@ div.fixed.inset-0.z-50 {
   border: 1px solid var(--color-border-subtle, rgba(13, 13, 13, 0.1));
 }
 .app-error-boundary-stack summary {
-  padding: 10px 14px;
+  padding: var(--space-2) var(--space-3);
   font-size: 12px;
   font-weight: 500;
   color: var(--color-text-secondary);
@@ -2752,7 +2752,7 @@ div.fixed.inset-0.z-50 {
 .app-error-boundary-stack summary::before {
   content: "›";
   display: inline-block;
-  margin-right: 6px;
+  margin-right: var(--space-1);
   transition: transform 0.15s ease;
   color: var(--color-text-tertiary);
 }
@@ -2765,7 +2765,7 @@ div.fixed.inset-0.z-50 {
 .app-error-boundary-stack pre {
   max-height: 220px;
   margin: 0;
-  padding: 12px 14px;
+  padding: var(--space-3) var(--space-4);
   overflow: auto;
   border-top: 1px solid var(--color-border-subtle, rgba(13, 13, 13, 0.1));
   font-size: var(--font-size-micro);
@@ -2779,13 +2779,13 @@ div.fixed.inset-0.z-50 {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 10px;
+  gap: var(--space-2);
   margin-top: 26px;
 }
 
 .app-error-boundary-help {
   display: block;
-  margin-top: 18px;
+  margin-top: var(--space-4);
   font-size: 12px;
   line-height: 1.6;
   color: var(--color-text-tertiary);
@@ -2798,7 +2798,7 @@ div.fixed.inset-0.z-50 {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: var(--space-3);
   font-size: 12px;
   line-height: 1.6;
   color: var(--color-text-tertiary);

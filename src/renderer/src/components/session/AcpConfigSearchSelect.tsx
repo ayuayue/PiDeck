@@ -46,7 +46,7 @@ export function AcpConfigSearchSelect(props: { option: { id: string; name: strin
 					aria-label={title}
 					title={title}
 					disabled={props.disabled}
-					className="composer-bar-btn backend inline-flex h-7 max-w-56 min-w-0 items-center gap-1 rounded-md border-transparent bg-transparent px-1.5 text-control font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-muted/60"
+					className="composer-bar-btn backend inline-flex h-7 max-w-56 min-w-0 items-center gap-1 rounded-md border-transparent bg-transparent px-1 text-control font-semibold text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50 data-[state=open]:bg-muted/60"
 				>
 					<AcpConfigGlyph option={props.option} />
 					<span className="truncate text-xs">{props.select.label}</span>

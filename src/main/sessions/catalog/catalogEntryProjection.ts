@@ -178,6 +178,7 @@ export function recordFromEntry(entry: SessionCatalogEntry, summary?: SessionSum
 		additionalDirectories: entry.additionalDirectories ? [...entry.additionalDirectories] : undefined,
 		dshSessionId: entry.dshSessionId,
 		acpSessionId: entry.acpSessionId,
+		acpProvenance: entry.acpProvenance,
 		acpOrigin: entry.acpOrigin ? { ...entry.acpOrigin } : undefined,
 		acpImportedSessionId: entry.acpImportedSessionId,
 		proxy: entry.proxy ? { ...entry.proxy } : undefined,

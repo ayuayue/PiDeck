@@ -6,6 +6,7 @@ import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
+import { TurnScrollbar } from "./timeline/TurnScrollbar";
 import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
 import { areOutlineRailItemsEqual, createOutlineItemIndex, resolveVisibleRailActiveId } from "./timeline/outlineRailActive";
@@ -358,25 +359,25 @@ export function SessionStatus(props: {
 	return (
 		<Tooltip>
 			<TooltipTrigger asChild>{statusInner}</TooltipTrigger>
-			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(320px,calc(100vw-24px))] !rounded-md !border !border-border !bg-popover !px-3 !py-2.5 !text-popover-foreground !shadow-md">
-				<div className="grid gap-2.5">
+			<TooltipContent side="bottom" align="end" sideOffset={8} arrowClassName="!bg-popover !fill-popover" className="ctx-detail-tooltip !w-auto min-w-64 max-w-[min(320px,calc(100vw-24px))] !rounded-md !border !border-border !bg-popover !px-3 !py-2 !text-popover-foreground !shadow-md">
+				<div className="grid gap-2">
 					<div className="flex items-center justify-between gap-4 border-b border-border/70 pb-2">
 						<span className="text-caption font-semibold text-popover-foreground">{t("ctx.detail.title")}</span>
 						<span className="text-micro text-muted-foreground">{t("app.ctx")}</span>
 					</div>
 					<div className="grid gap-1">
 						{detailRows.map((row) => (
-							<div key={row.label} title={row.hint} className={`flex items-baseline justify-between gap-4 px-1 py-0.5 text-caption leading-5${row.emphasis ? " mt-1 border-t border-border/70 pt-1.5" : ""}`}>
+							<div key={row.label} title={row.hint} className={`flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5${row.emphasis ? " mt-1 border-t border-border/70 pt-1" : ""}`}>
 								<span className="shrink-0 text-muted-foreground">{row.label}</span>
 								<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-popover-foreground">{row.value}</span>
 							</div>
 						))}
 					</div>
 					{replyPerfRows.length > 0 && (
-						<div className="mt-2.5 grid gap-1 border-t border-border/70 pt-2">
+						<div className="mt-2 grid gap-1 border-t border-border/70 pt-2">
 							<div className="px-1 text-micro font-semibold uppercase tracking-wide text-muted-foreground">{t("ctx.detail.lastReply")}</div>
 							{replyPerfRows.map((row) => (
-								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-0.5 text-caption leading-5">
+								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5">
 									<span className="shrink-0 text-muted-foreground">{row.label}</span>
 									<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-popover-foreground">{row.value}</span>
 								</div>
@@ -384,10 +385,10 @@ export function SessionStatus(props: {
 						</div>
 					)}
 					{sessionStatRows.length > 0 && (
-						<div className="mt-2.5 grid gap-1 border-t border-border/70 pt-2">
+						<div className="mt-2 grid gap-1 border-t border-border/70 pt-2">
 							<div className="px-1 text-micro font-semibold uppercase tracking-wide text-muted-foreground">{t("ctx.detail.sessionStats")}</div>
 							{sessionStatRows.map((row) => (
-								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-0.5 text-caption leading-5">
+								<div key={row.label} title={row.hint} className="flex items-baseline justify-between gap-4 px-1 py-1 text-caption leading-5">
 									<span className="shrink-0 text-muted-foreground">{row.label}</span>
 									<span className="min-w-0 whitespace-nowrap text-right font-mono font-semibold tabular-nums text-popover-foreground">{row.value}</span>
 								</div>
@@ -590,7 +591,7 @@ export const AssistantText = memo(
 				{!props.isStreaming && shouldCollapseSettledText(cleanText.length) ? (
 					<SettledLongAnswer text={cleanText} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				) : (
-					<MarkdownStream text={cleanText} isStreaming={Boolean(props.isStreaming)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+					<MarkdownStream answer text={cleanText} isStreaming={Boolean(props.isStreaming)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				)}
 			</div>
 		);
@@ -618,7 +619,7 @@ function VisionBridgeDetail(props: { events: VisionEventsInfo | null; loading: b
 				<span>{formatDuration(batch.totalDurationMs)}</span>
 				<span>{t("app.imageAlt", { index: batch.items.length })}</span>
 			</div>
-			<ul className="mt-1 space-y-0.5">
+			<ul className="mt-1 space-y-1">
 				{batch.items.map((it) => (
 					<li key={it.index} className={cn(it.ok ? "" : "text-danger", "break-words")}>
 						{t("app.visionRequestItem", {
@@ -644,8 +645,6 @@ export const UserBubble = memo(function UserBubble(props: {
 	message: ChatMessage;
 	/** 新消息入场动画：发送后乐观上屏的用户消息播放一次 */
 	fresh?: boolean;
-	/** 上滚窗口扩展时顶部新增的用户消息：播放「从顶部淡入」过渡 */
-	topFresh?: boolean;
 	onPreviewImage: (image: ImageContent) => void;
 	onOpenFile?: (path: string) => void;
 	onResendUserMessage?: (message: ChatMessage) => void;
@@ -856,11 +855,7 @@ export const UserBubble = memo(function UserBubble(props: {
 		window.dispatchEvent(new CustomEvent("user-message-edit", { detail: { text: message.text, images: message.images } }));
 	};
 	return (
-		<article /* user-turn 为 e2e 选择器锚点 */
-			ref={rowRef}
-			className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}${props.topFresh ? " user-turn--top-fresh motion-safe:animate-[top-enter_280ms_var(--ease-out-quint)_both]" : ""}`}
-			data-message-id={message.id}
-		>
+		<article /* user-turn 为 e2e 选择器锚点 */ ref={rowRef} className={`user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end ${props.fresh ? "user-turn--fresh motion-safe:animate-[message-enter_260ms_var(--ease-out-quint)_both]" : ""}`} data-message-id={message.id}>
 			{message.images && message.images.length > 0 && (
 				<div className="mb-2 flex max-w-[min(82%,64ch)] flex-wrap justify-end gap-2">
 					{message.images.map((img, index) => {
@@ -880,13 +875,13 @@ export const UserBubble = memo(function UserBubble(props: {
 				</div>
 			)}
 			{visionBlocks.length > 0 && (
-				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1.5">
+				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1">
 					{visionBlocks.map((block, bi) =>
 						block.kind === "success" ? (
 							// 成功：徽章行（图标 + 视觉桥已查看 + 图片序号）+ 描述正文
-							<div key={bi} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2.5" title={t("app.visionBridgeSeenDesc")}>
+							<div key={bi} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2" title={t("app.visionBridgeSeenDesc")}>
 								<div className="flex items-center justify-between gap-2">
-									<div className="flex items-center gap-1.5 text-micro font-medium text-muted-foreground">
+									<div className="flex items-center gap-1 text-micro font-medium text-muted-foreground">
 										<Eye size={12} className="shrink-0 text-[var(--color-accent)]" />
 										<span>{t("app.visionBridgeSeen")}</span>
 										<span className="text-muted-foreground/60">·</span>
@@ -894,7 +889,7 @@ export const UserBubble = memo(function UserBubble(props: {
 									</div>
 									<button
 										type="button"
-										className="inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+										className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-1 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 										onClick={() => {
 											setVisionDetailOpen((open) => !open);
 											if (!visionDetailOpen) void loadVisionEvents();
@@ -904,32 +899,32 @@ export const UserBubble = memo(function UserBubble(props: {
 										{t("app.visionDetail")}
 									</button>
 								</div>
-								{block.description && <p className="mt-1.5 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.description}</p>}
+								{block.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.description}</p>}
 								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
 							</div>
 						) : block.kind === "skipped" ? (
 							// 未发送：中性提示卡（视觉桥没开/没选模型，图片压根没进转换流程，不是故障）。
 							// 用 warning 而非 danger：红色意味着「出错了」，会把用户引去检查 Key/接口地址，
 							// 而真正要做的只是开视觉桥或给模型勾上图片输入（2026-09 反馈）。
-							<div key={bi} className="w-full min-w-0 rounded-lg border border-warning/40 bg-warning/10 p-2.5" title={t("app.visionBridgeNotSentDesc")}>
-								<div className="flex items-center gap-1.5 text-micro font-medium text-warning">
+							<div key={bi} className="w-full min-w-0 rounded-lg border border-warning/40 bg-warning/10 p-2" title={t("app.visionBridgeNotSentDesc")}>
+								<div className="flex items-center gap-1 text-micro font-medium text-warning">
 									<EyeOff size={12} className="shrink-0" />
 									<span>{t("app.visionBridgeNotSent")}</span>
 									<span className="text-warning/60">·</span>
 									<span>{t("app.visionBridgeImageLabel", { index: block.index })}</span>
 								</div>
-								{block.reason && <p className="mt-1.5 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.reason}</p>}
+								{block.reason && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.reason}</p>}
 							</div>
 						) : (
 							// 失败：红色卡片，原因直出，用户不用去设置页翻日志
-							<div key={bi} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2.5" title={t("app.visionBridgeFailedDesc")}>
-								<div className="flex items-center gap-1.5 text-micro font-medium text-danger">
+							<div key={bi} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2" title={t("app.visionBridgeFailedDesc")}>
+								<div className="flex items-center gap-1 text-micro font-medium text-danger">
 									<AlertTriangle size={12} className="shrink-0" />
 									<span>{t("app.visionBridgeFailed")}</span>
 									<span className="text-danger/60">·</span>
 									<span>{t("app.visionBridgeImageLabel", { index: block.index })}</span>
 								</div>
-								{block.reason && <p className="mt-1.5 text-control leading-[1.6] break-words text-danger/90">{block.reason}</p>}
+								{block.reason && <p className="mt-1 text-control leading-[1.6] break-words text-danger/90">{block.reason}</p>}
 							</div>
 						),
 					)}
@@ -938,20 +933,20 @@ export const UserBubble = memo(function UserBubble(props: {
 			{/* 实时消息：文本里没有标记块（转换结果只写会话文件），用事件文件匹配渲染卡片 */}
 			{visionBlocks.length === 0 && visionPolling && !visionMatch && (
 				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end">
-					<div className="flex items-center gap-1.5 rounded-lg border border-border bg-background/70 px-2.5 py-1.5 text-micro text-muted-foreground">
+					<div className="flex items-center gap-1 rounded-lg border border-border bg-background/70 px-2 py-1 text-micro text-muted-foreground">
 						<Loader2 size={11} className="animate-pideck-spin" />
 						<span>{t("app.visionConverting")}</span>
 					</div>
 				</div>
 			)}
 			{visionBlocks.length === 0 && visionMatch && (
-				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1.5">
+				<div className="mb-2 flex w-full max-w-[min(82%,64ch)] flex-col items-end gap-1">
 					{visionMatch.items.map((item) =>
 						item.ok ? (
 							// 成功：徽章行（图标 + 视觉桥已查看 + 图片序号）+ 描述正文（与历史标记卡片同款）
-							<div key={item.index} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2.5" title={t("app.visionBridgeSeenDesc")}>
+							<div key={item.index} className="vision-bridge-card w-full min-w-0 rounded-lg border border-border bg-background/70 p-2" title={t("app.visionBridgeSeenDesc")}>
 								<div className="flex items-center justify-between gap-2">
-									<div className="flex items-center gap-1.5 text-micro font-medium text-muted-foreground">
+									<div className="flex items-center gap-1 text-micro font-medium text-muted-foreground">
 										<Eye size={12} className="shrink-0 text-[var(--color-accent)]" />
 										<span>{t("app.visionBridgeSeen")}</span>
 										<span className="text-muted-foreground/60">·</span>
@@ -959,7 +954,7 @@ export const UserBubble = memo(function UserBubble(props: {
 									</div>
 									<button
 										type="button"
-										className="inline-flex shrink-0 items-center gap-0.5 rounded-sm px-1 py-0.5 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+										className="inline-flex shrink-0 items-center gap-1 rounded-sm px-1 py-1 text-micro text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
 										onClick={() => {
 											setVisionDetailOpen((open) => !open);
 											if (!visionDetailOpen) void loadVisionEvents();
@@ -969,26 +964,26 @@ export const UserBubble = memo(function UserBubble(props: {
 										{t("app.visionDetail")}
 									</button>
 								</div>
-								{item.description && <p className="mt-1.5 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{item.description}</p>}
+								{item.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{item.description}</p>}
 								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
 							</div>
 						) : (
 							// 失败：红色卡片，原因直出（与历史标记卡片同款）
-							<div key={item.index} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2.5" title={t("app.visionBridgeFailedDesc")}>
-								<div className="flex items-center gap-1.5 text-micro font-medium text-danger">
+							<div key={item.index} className="w-full min-w-0 rounded-lg border border-danger/40 bg-danger-soft/40 p-2" title={t("app.visionBridgeFailedDesc")}>
+								<div className="flex items-center gap-1 text-micro font-medium text-danger">
 									<AlertTriangle size={12} className="shrink-0" />
 									<span>{t("app.visionBridgeFailed")}</span>
 									<span className="text-danger/60">·</span>
 									<span>{t("app.visionBridgeImageLabel", { index: item.index })}</span>
 								</div>
-								{item.error && <p className="mt-1.5 text-control leading-[1.6] break-words text-danger/90">{item.error}</p>}
+								{item.error && <p className="mt-1 text-control leading-[1.6] break-words text-danger/90">{item.error}</p>}
 							</div>
 						),
 					)}
 				</div>
 			)}
 			{cleanText && !editing && (
-				<div className="user-turn-bubble w-fit min-w-0 max-w-[min(82%,64ch)] rounded-[14px] border px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere] break-words">
+				<div className="user-turn-bubble relative w-fit min-w-0 max-w-[min(82%,64ch)] rounded-[14px] border px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere] break-words">
 					<div
 						ref={userTextRef}
 						// user-turn-text 是气泡 chip 样式的唯一作用域锚点：timeline.css 的
@@ -998,13 +993,14 @@ export const UserBubble = memo(function UserBubble(props: {
 					>
 						{renderBubbleSegments(bubbleSegments, { ...props, onFileContextMenu: openFileChipMenu })}
 					</div>
+					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度。 */}
 					{messageOverflowing && (
-						<div className="relative mt-1 flex justify-end">
+						<div className={messageExpanded ? "relative mt-1 flex justify-end" : "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1"}>
 							{/* 折叠态底部渐变提示还有内容；展开态不需要 */}
 							{!messageExpanded && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
 							<button
 								type="button"
-								className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-micro text-text-tertiary transition-colors duration-fast hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+								className="inline-flex items-center gap-1 rounded px-1 py-1 text-micro text-text-tertiary transition-colors duration-fast hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 								onClick={() => setMessageExpanded((v) => !v)}
 								aria-expanded={messageExpanded}
 							>
@@ -1050,12 +1046,12 @@ export const UserBubble = memo(function UserBubble(props: {
 				<time>{formatTime(message.timestamp)}</time>
 			</div>
 			{props.pendingKind ? (
-				<div className="user-turn-actions flex min-h-6 items-center gap-1.5 text-xs text-text-secondary" role="status">
+				<div className="user-turn-actions flex min-h-6 items-center gap-1 text-xs text-text-secondary" role="status">
 					<Loader2 size={14} className="animate-pideck-spin" aria-hidden="true" />
 					<span>{props.pendingKind === "resend" ? t("web.msgResending") : props.pendingKind === "delete" ? t("web.msgDeleting") : props.pendingKind === "fork" ? t("message.historyOverlay.forking") : t("web.msgSaving")}</span>
 				</div>
 			) : (
-				<div className="user-turn-actions flex min-h-6 items-center gap-0.5 opacity-0 transition-opacity duration-fast group-hover/user:opacity-100 focus-within:opacity-100">
+				<div className="user-turn-actions flex min-h-6 items-center gap-1 opacity-0 transition-opacity duration-fast group-hover/user:opacity-100 focus-within:opacity-100">
 					<CopyMenu resolveText={resolvePlain} resolveMarkdown={resolveMarkdown} targetRef={rowRef} />
 					<Button type="button" variant="ghost" size="icon-sm" className="user-turn-action-btn size-7 rounded-sm text-muted-foreground hover:scale-105 hover:bg-muted hover:text-foreground active:scale-95" onClick={props.onEnterMultiSelect} title={t("app.multiSelectEnter")}>
 						<Share size={14} />
@@ -1309,20 +1305,34 @@ export { MultiSelectModal };
  * 滚轮落在刻度上会转发给时间线（导轨是滚动视口的兄弟节点，不转发就滚不动）。
  */
 type ConversationOutlineProps = {
+	older?: boolean;
+	newer?: boolean;
 	className?: string;
+	directoryKey?: string;
+	isReadingRowFrozen?: () => boolean;
 	timelineRef?: RefObject<HTMLElement | null>;
-	onTimelineWheel?: (deltaY: number) => void;
+	onTimelineWheel?: (deltaY: number, precise?: boolean) => void;
 	items: Array<{ id: string; role: string; title: string; time: string; pending?: boolean }>;
 	onJump: (id: string) => void;
 };
 
 function areConversationOutlinePropsEqual(previous: ConversationOutlineProps, next: ConversationOutlineProps): boolean {
-	return previous.className === next.className && previous.timelineRef === next.timelineRef && previous.onTimelineWheel === next.onTimelineWheel && previous.onJump === next.onJump && areOutlineRailItemsEqual(previous.items, next.items);
+	return (
+		previous.isReadingRowFrozen === next.isReadingRowFrozen &&
+		previous.directoryKey === next.directoryKey &&
+		previous.older === next.older &&
+		previous.newer === next.newer &&
+		previous.className === next.className &&
+		previous.timelineRef === next.timelineRef &&
+		previous.onTimelineWheel === next.onTimelineWheel &&
+		previous.onJump === next.onJump &&
+		areOutlineRailItemsEqual(previous.items, next.items)
+	);
 }
 
 function ConversationOutlineView(props: ConversationOutlineProps) {
 	// The visible timeline checkpoint owns rail feedback; clicking a tick updates it immediately.
-	const [railActiveId, setRailActiveId] = useTimelineOutlineActiveId(props.timelineRef, props.items);
+	const [railActiveId, setRailActiveId] = useTimelineOutlineActiveId(props.timelineRef, props.items, props.isReadingRowFrozen);
 	// 展开态是临时查看行为，不做持久化：每次开应用都弹一个 288px 面板挡正文，
 	// 用户第一反应是「我没点它」。收起即回到刻度条。
 	const [expanded, setExpanded] = useState(false);
@@ -1340,11 +1350,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 		const onWheel = (event: WheelEvent) => {
 			const forward = forwardWheelRef.current;
 			if (!forward || event.deltaY === 0) return;
-			// 展开态目录面板是本容器的子节点：它要自己滚。这里无条件 preventDefault 加转发，
-			// 用户在面板里滚 = 动的是背后的时间线、面板纹丝不动，还会以为面板坏了。
-			// 不能用 stopPropagation 修：本监听挂在这层原生节点上，冒泡阶段先于 React 合成事件，
-			// 在 onWheel 里拦已经晚了。只能在源头判归属。
-			// [耦合点] 这个 class 名与 SessionOutlinePanel 根节点同源，那边也写了反向注释。
+			// 展开的目录面板独立滚动。
 			if ((event.target as Element | null)?.closest(".session-outline-panel")) return;
 			event.preventDefault();
 			forward(event.deltaY);
@@ -1363,14 +1369,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 		observer.observe(element);
 		return () => observer.disconnect();
 	}, []);
-	// 条数与取哪几条：railBuckets —— 段数按可用高度算（railCapacity），**能一条一根就
-	// 一条一根**，放不下才均分、每段只画段首。固定 30 段时一根代表好几条消息，点下去只能
-	// 落到段首，看起来就是「定位到别的地方」（2026-11 真机，85 轮会话）。
-	// 早先还试过「以阅读位置为中心的滑动窗口」：纵向位置不等于会话进度、翻上翻下整列平移。
-	// 先按源下标定位 active（高亮用），再分段、再规划间距。
-	// 顶端占位项要从容量里扣掉一格：PreviewRail 的总高 = 条数 x 间距，而间距有 12px 硬下限。
-	// 不扣的话 h=792（capacity=66）时 67 根 x 12 = 804 > 792，导轨溢出。
-	// 扣除后 total <= floor(h/12)，planRailItemSize 的 12px 下限才一定落得下。
+	// 更早消息入口占一格。其余刻度按可用高度分配，完整目录供跨窗口滚动。
 	const railLimit = useMemo(() => {
 		const capacity = railCapacity(availableHeight);
 		const hasHead = props.items.length > RAIL_RECENT_TICK_ITEMS;
@@ -1431,11 +1430,12 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 	}, [railItems.length, availableHeight, plan.itemSize]);
 	const visibleRailActiveId = useMemo(() => resolveVisibleRailActiveId(railActiveId, windowItemIndex, plan.items), [railActiveId, windowItemIndex, plan.items]);
 
-	return (
+	const outline = (
 		<div ref={containerRef} className={cn("outline-hover pointer-events-none", props.className)}>
 			{expanded ? (
 				<SessionOutlinePanel
 					items={props.items}
+					sessionId={props.directoryKey}
 					activeId={railActiveId}
 					onJump={(id) => {
 						setRailActiveId(id);
@@ -1468,7 +1468,7 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 								props.onJump(item.id);
 							}}
 							/* 刻度轴固定 30px 宽；min-h-0 抵消组件自带的演示高度 */
-							className="pointer-events-auto min-h-0 w-[30px]"
+							className="pointer-events-auto min-h-0 w-[30px] opacity-45 transition-opacity duration-base hover:opacity-100 focus-within:opacity-100"
 							railClassName="w-full content-center [&_[data-slot=preview-rail-item]]:w-full [&_[data-slot=preview-rail-item]]:justify-center"
 							previewContainerClassName="inset-y-0 right-7 left-auto w-64"
 							previewClassName="[&_[data-slot=preview-rail-card]]:h-20 [&_[data-slot=preview-rail-card]]:overflow-hidden [&_[data-slot=preview-rail-card]]:p-3 [&_[data-slot=preview-rail-title]]:line-clamp-1 [&_[data-slot=preview-rail-title]]:text-xs [&_[data-slot=preview-rail-title]]:leading-4 [&_[data-slot=preview-rail-description]]:line-clamp-1 [&_[data-slot=preview-rail-description]]:text-xs [&_[data-slot=preview-rail-description]]:leading-4"
@@ -1477,6 +1477,13 @@ function ConversationOutlineView(props: ConversationOutlineProps) {
 				</>
 			)}
 		</div>
+	);
+	if (!props.directoryKey) return outline;
+	return (
+		<>
+			{outline}
+			<TurnScrollbar key={props.directoryKey} timelineRef={props.timelineRef} count={props.items.length} label={t("outline.title")} older={props.older} newer={props.newer} onScrollBy={props.onTimelineWheel} />
+		</>
 	);
 }
 

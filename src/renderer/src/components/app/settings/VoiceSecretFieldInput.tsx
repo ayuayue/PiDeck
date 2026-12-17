@@ -35,7 +35,7 @@ export function SecretFieldInput(props: { value: string; disabled: boolean; fiel
 	};
 
 	return (
-		<div className="flex w-full items-center gap-1.5">
+		<div className="flex w-full items-center gap-1">
 			<Input
 				type={revealed ? "text" : "password"}
 				value={props.value}

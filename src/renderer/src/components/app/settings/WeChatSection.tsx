@@ -490,7 +490,7 @@ export function WeChatSection() {
 						</>
 					) : (
 						modelChain.map((entry, index) => (
-							<div key={`${entry.provider}/${entry.modelId}`} className="border-border flex items-center justify-between gap-2 rounded-md border px-3 py-1.5">
+							<div key={`${entry.provider}/${entry.modelId}`} className="border-border flex items-center justify-between gap-2 rounded-md border px-3 py-1">
 								<span className="text-foreground flex min-w-0 flex-1 items-center gap-2 text-xs">
 									<span className="text-muted-foreground">{index + 1}</span>
 									{/* 同名模型可能来自不同供应商：名称后面始终跟供应商，避免只看到模型名分不出条目 */}
@@ -519,7 +519,7 @@ export function WeChatSection() {
 
 			{/* 操作指志：微信侧只有纯文本命令，桌面上没有入口提示，不写在这里用户就不知道 /new 能开新会话。 */}
 			{account ? (
-				<div className="border-border bg-muted/30 flex flex-col gap-1.5 rounded-md border px-3 py-2">
+				<div className="border-border bg-muted/30 flex flex-col gap-1 rounded-md border px-3 py-2">
 					<span className="text-foreground text-xs font-medium">{t("config.wechat.guideTitle")}</span>
 					<ul className="text-muted-foreground flex list-disc flex-col gap-1 pl-4 text-xs">
 						<li>{t("config.wechat.guideNewSession")}</li>
