@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hostname } from "node:os";
+import { mobileChannelForOrigin } from "../../shared/publicMobileRelay";
 import { readMobileDeviceName, type MobileAction, type MobileChannel, type MobileDevice, type MobileInvite, type MobileStatus } from "../../shared/types/mobilePairing";
 import { MobilePollStreams } from "./MobilePollStreams";
 import { isMobileWebOrigin } from "./MobileWebOrigin";
@@ -118,8 +119,7 @@ export class MobilePairing {
 
 	// origin 只留在落盘记录里：有 origin 就是自有域名。没有 origin 的落盘记录只能是 Tailscale，临时隧道不落盘。
 	private channelOf(device: StoredDevice): MobileChannel {
-		if (device.origin) return "cloudflareRelay";
-		return this.temporary ? "cloudflare" : "tailscale";
+		return mobileChannelForOrigin(device.origin, this.temporary);
 	}
 
 	private listed(device: StoredDevice): MobileDevice {

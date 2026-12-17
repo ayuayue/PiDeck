@@ -1,12 +1,12 @@
 import { createMobileService } from "@renderer/mobile";
-import { normalizeSecureOrigin, parseMobileInvitation } from "@renderer/mobile/mobileConnection";
+import { isPublicRelayBase, normalizeMobileServer, parseMobileInvitation } from "@renderer/mobile/mobileConnection";
 import { androidRelayFetch, secureCredentials } from "./native";
 
 export const savedOriginKey = "pideck.mobile.origin.v1";
 
 export function desktopOrigin(input: string): string {
   const raw = input.trim();
-  const target = normalizeSecureOrigin(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+  const target = normalizeMobileServer(/^[a-z][a-z\d+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
   const hostname = new URL(target).hostname.replace(/\.+$/, "");
   if (
     hostname === "localhost" || hostname.endsWith(".localhost") ||
@@ -23,7 +23,7 @@ export function connectService(origin: string, onUnauthorized?: () => void) {
   const target = desktopOrigin(origin);
   return createMobileService({
     origin: target,
-    relayFetch: androidRelayFetch?.(target),
+    relayFetch: isPublicRelayBase(target) ? undefined : androidRelayFetch?.(target),
     storage: secureCredentials,
     nativeFetch: (input, init) => globalThis.fetch(input, init),
     onUnauthorized,
@@ -34,7 +34,7 @@ export async function loadSavedOrigin(): Promise<string | null> {
   const saved = await secureCredentials.get(savedOriginKey);
   if (!saved) return null;
   try {
-    return desktopOrigin(normalizeSecureOrigin(saved));
+    return desktopOrigin(saved);
   } catch {
     return null;
   }

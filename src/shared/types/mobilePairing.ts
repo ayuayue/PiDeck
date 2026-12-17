@@ -1,4 +1,4 @@
-export type MobileChannel = "cloudflare" | "cloudflareRelay" | "tailscale";
+export type MobileChannel = "cloudflare" | "cloudflareRelay" | "publicRelay" | "tailscale";
 
 export type MobileDevice = { deviceId: string; deviceName: string; createdAt: number; channel: MobileChannel };
 
@@ -72,7 +72,7 @@ export type MobileApkInfo = {
 export type MobileStatus = {
 	state: "disabled" | "unavailable" | "unconfigured" | "ready";
 	channel?: MobileChannel;
-	issue?: "missing" | "offline" | "occupied" | "serve" | "cloudMissing" | "cloudFailed" | "cloudLimited" | "cloudLimitedLocal" | "cloudProxyFailed" | "relayUnconfigured" | "relayInvalid" | "relayTokenRequired" | "relayMissing" | "relayAuth" | "relayFailed" | "relayPortBusy";
+	issue?: "missing" | "offline" | "occupied" | "serve" | "cloudMissing" | "cloudFailed" | "cloudLimited" | "cloudLimitedLocal" | "cloudProxyFailed" | "relayUnconfigured" | "relayInvalid" | "relayTokenRequired" | "relayMissing" | "relayAuth" | "relayFailed" | "relayPortBusy" | "publicRelayFailed" | "publicRelayAuth";
 	baseURL?: string;
 	devices: MobileDevice[];
 	invite?: MobileInvite;

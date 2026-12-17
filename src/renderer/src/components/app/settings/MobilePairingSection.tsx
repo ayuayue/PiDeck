@@ -17,6 +17,8 @@ function mobileChannelName(channel: MobileChannel): TranslationKey {
 			return "settings.mobile.quick";
 		case "cloudflareRelay":
 			return "settings.mobile.relay";
+		case "publicRelay":
+			return "settings.mobile.publicRelay";
 		case "tailscale":
 			return "settings.mobile.channelTailscale";
 	}
@@ -55,6 +57,7 @@ export function MobilePairingSection() {
 	}, []);
 	const enabled = status?.state === "ready";
 	const relay = channel === "cloudflareRelay";
+	const official = channel === "publicRelay";
 	const relayConfigured = status?.relay?.configured === true;
 	const saved = status?.relay;
 	useEffect(() => {
@@ -84,6 +87,7 @@ export function MobilePairingSection() {
 		if (pending === "enable") return t("settings.mobile.starting");
 		if (channel === "tailscale") return t(enabled ? "settings.mobile.ready" : "settings.mobile.private");
 		if (relay) return t(enabled ? "settings.mobile.ready" : "settings.mobile.relayHint");
+		if (official) return t(enabled ? "settings.mobile.ready" : "settings.mobile.publicRelayHint");
 		return t("settings.mobile.disabled");
 	})();
 	const relayFailure = relay && status?.issue?.startsWith("relay");
@@ -114,6 +118,7 @@ export function MobilePairingSection() {
 						</SelectTrigger>
 						<SelectContent>
 							<SelectItem value="cloudflare">{t("settings.mobile.quick")}</SelectItem>
+							<SelectItem value="publicRelay">{t("settings.mobile.publicRelay")}</SelectItem>
 							<SelectItem value="cloudflareRelay">{t("settings.mobile.relay")}</SelectItem>
 							<SelectItem value="tailscale">{t("settings.mobile.tailscale")}</SelectItem>
 						</SelectContent>

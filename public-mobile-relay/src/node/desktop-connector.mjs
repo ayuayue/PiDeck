@@ -7,9 +7,9 @@
 // - never let a relay frame choose the upstream host, never replay POST bodies
 // - credentials are supplied by the caller (file-loaded for CLI, memory in tests)
 
+import { createRequire } from "node:module";
 import http from "node:http";
 import { pathToFileURL } from "node:url";
-import WebSocket from "ws";
 import {
   CHUNK_SIZE,
   MAX_PAIR_BODY,
@@ -29,6 +29,12 @@ import {
   relayWebSocketUrl,
   validateCredentials,
 } from "./credentials.mjs";
+
+function defaultWebSocket() {
+  // The desktop app injects Node's global WebSocket. The CLI and relay tests still use ws.
+  const spec = ["w", "s"].join("");
+  return createRequire(import.meta.url)(spec);
+}
 
 const LOCAL_HOST = "127.0.0.1";
 const LOCAL_REQUEST_DEADLINE_MS = 180_000;
@@ -88,6 +94,7 @@ export class DesktopConnector {
     this.requests = new Map();
     this.reconnectTimer = null;
     this.wsUrl = relayWebSocketUrl(this.relayOrigin, this.hostId);
+    this.WebSocketImpl = typeof options.WebSocketImpl === "function" ? options.WebSocketImpl : defaultWebSocket();
   }
 
   connect() {
@@ -99,7 +106,7 @@ export class DesktopConnector {
     return new Promise((resolve, reject) => {
       let settled = false;
       this.ready = false;
-      const ws = new WebSocket(this.wsUrl, {
+      const ws = new this.WebSocketImpl(this.wsUrl, {
         headers: { Authorization: `Bearer ${this.hostSecret}` },
         followRedirects: false,
         perMessageDeflate: false,

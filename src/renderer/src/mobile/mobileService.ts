@@ -1,5 +1,5 @@
 import { MobileDelivery } from "./mobileDelivery";
-import { isInvitationCode, normalizeSecureOrigin, parseMobileInvitation, validateMobileCredential, type MobileDeviceCredential, type MobileTransport } from "./mobileConnection";
+import { isInvitationCode, isPublicRelayBase, joinMobileApi, normalizeMobileServer, parseMobileInvitation, validateMobileCredential, type MobileDeviceCredential, type MobileTransport } from "./mobileConnection";
 import { MobileEventSource, mobileSignal, pollStream } from "./mobileStreams";
 
 export type MobileServiceOptions = {
@@ -61,7 +61,7 @@ function ownsStoredCredential(raw: string | null, token: string) {
 function foreignCredential(raw: string, origin: string) {
 	try {
 		const value = JSON.parse(raw);
-		return typeof value?.serverOrigin === "string" && normalizeSecureOrigin(value.serverOrigin) !== origin;
+		return typeof value?.serverOrigin === "string" && normalizeMobileServer(value.serverOrigin) !== origin;
 	} catch {
 		return false;
 	}
@@ -97,11 +97,20 @@ function scopedResponse(response: Response, signal: AbortSignal) {
 	return new Response(body, response);
 }
 
+function responseStaysOnServer(responseUrl: string, server: string) {
+	const url = new URL(responseUrl);
+	const base = new URL(server);
+	if (url.origin !== base.origin || url.username || url.password || url.hash) return false;
+	if (base.pathname === "/") return true;
+	return url.pathname === base.pathname || url.pathname.startsWith(`${base.pathname}/`);
+}
+
 export function createMobileService(options: MobileServiceOptions) {
-	const origin = normalizeSecureOrigin(options.origin);
+	const origin = normalizeMobileServer(options.origin);
+	const publicRelay = isPublicRelayBase(origin);
 	const quickTunnel = new URL(origin).hostname.endsWith(".trycloudflare.com");
 	const configuredTransport = options.transport ?? "auto";
-	const fallbackTransport: MobileTransport = quickTunnel ? "poll" : "sse";
+	const fallbackTransport: MobileTransport = quickTunnel || publicRelay ? "poll" : "sse";
 	const resolveTransport = (stored?: MobileTransport): MobileTransport => (configuredTransport === "auto" ? (stored ?? fallbackTransport) : configuredTransport);
 	const key = `pideck.mobile.v1.${encodeURIComponent(origin)}`;
 	const streams = new Set<MobileEventSource>();
@@ -131,17 +140,16 @@ export function createMobileService(options: MobileServiceOptions) {
 	}
 
 	async function send(path: string, init: RequestInit, token?: string) {
-		const url = new URL(path, origin);
-		if (!path.startsWith("/api/") || url.origin !== origin || !url.pathname.startsWith("/api/") || url.hash || url.searchParams.has("token")) throw new Error("Invalid mobile API URL");
+		const url = joinMobileApi(origin, path);
 		const headers = new Headers(init.headers);
 		for (const name of ["authorization", "origin", "cookie", "host", "referer", "if-none-match"]) headers.delete(name);
 		if (token) headers.set("authorization", `Bearer ${token}`);
 		const request = { ...init, headers, credentials: "omit", redirect: "error", cache: "no-store", referrerPolicy: "no-referrer" } satisfies RequestInit;
 		init.signal?.throwIfAborted();
-		const relay = transport === "poll" && token && !url.pathname.startsWith("/api/pair/") ? options.relayFetch : undefined;
+		const relay = !publicRelay && transport === "poll" && token && !url.pathname.startsWith("/api/pair/") ? options.relayFetch : undefined;
 		const response = await (relay ?? options.nativeFetch)(url.href, request);
 		init.signal?.throwIfAborted();
-		if (response.redirected || (response.url && new URL(response.url).origin !== origin) || (response.status >= 300 && response.status < 400)) throw new Error("Unexpected mobile redirect");
+		if (response.redirected || (response.url && !responseStaysOnServer(response.url, origin)) || (response.status >= 300 && response.status < 400)) throw new Error("Unexpected mobile redirect");
 		return init.signal ? scopedResponse(response, init.signal) : response;
 	}
 

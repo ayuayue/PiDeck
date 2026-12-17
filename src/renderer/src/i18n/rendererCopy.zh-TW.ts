@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 7e1aafbaa8112fe2ad5d611d02bc90bf89164011ab63490a3fceb40e122d4bb2（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 9bb5b062fb9e85492ea78a288d86b2cdbda2b8f59d6a7ee91cc5497e02e3924e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6448,6 +6448,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.connectedVia": "連線方式：{channel}",
 	"settings.mobile.channelTailscale": "Tailscale 私有網路",
 	"settings.mobile.quick": "Cloudflare 臨時地址",
+	"settings.mobile.publicRelay": "官方中繼（免配置）",
+	"settings.mobile.publicRelayHint": "電腦向外連線 PiDeck 官方中繼，手機掃碼即可，不用安裝 Tailscale，也不用填隧道。關閉後保留已配對裝置。已安裝的舊版手機應用不能用這條地址。",
+	"settings.mobile.publicRelayFailed": "官方中繼未連上。請檢查電腦網路後重新開啟開關。",
+	"settings.mobile.publicRelayAuth": "官方中繼拒絕了這臺電腦的連線。請稍後重試。",
 	"settings.mobile.relay": "自有域名（固定地址）",
 	"settings.mobile.relayHint": "通過你自己的 Cloudflare 域名連線，地址固定，無需手機 VPN。關閉後保留已配對裝置。",
 	"settings.mobile.relaySetup": "在 Cloudflare Zero Trust 建立隧道並新增 Public Hostname，指向 http://127.0.0.1:{port}。把隧道令牌貼上到下方；如果 cloudflared 已由外部程序執行，勾選下方選項。",

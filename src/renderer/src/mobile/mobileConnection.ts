@@ -1,4 +1,7 @@
+import { normalizeMobileServer } from "../../../shared/publicMobileRelay";
 import type { WebPendingUiRequest, WebState } from "../web/webTypes";
+
+export { isPublicRelayBase, joinMobileApi, normalizeMobileServer, publicRelayBase } from "../../../shared/publicMobileRelay";
 
 export type MobilePairingInput = { method: "qr"; payload: string } | { method: "manual"; code: string };
 
@@ -48,11 +51,11 @@ export function parseMobileInvitation(input: string) {
 	if (invite.protocol !== "pideck:" || invite.host !== "pair" || invite.username || invite.password || invite.pathname || invite.hash || Array.from(params.keys()).length !== 2 || !params.get("url") || !isInvitationCode(code)) {
 		throw new Error("Invalid mobile invitation");
 	}
-	return { origin: normalizeSecureOrigin(params.get("url") ?? ""), code };
+	return { origin: normalizeMobileServer(params.get("url") ?? ""), code };
 }
 
 export function validateMobileCredential(input: MobileDeviceCredential): MobileDeviceCredential {
-	const serverOrigin = normalizeSecureOrigin(input.serverOrigin);
+	const serverOrigin = normalizeMobileServer(input.serverOrigin);
 	if (!input.deviceId.trim() || !input.deviceToken.trim()) throw new Error("Pairing response is missing a device identity or token");
 	if (input.expiresAt !== null && (!Number.isFinite(input.expiresAt) || input.expiresAt <= Date.now())) {
 		throw new Error("Pairing response contains an expired device token");
