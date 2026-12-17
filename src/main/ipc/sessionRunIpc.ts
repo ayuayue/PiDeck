@@ -149,6 +149,8 @@ export function registerSessionRunIpc(deps: SessionRunIpcDeps): void {
 		}
 	});
 	ipcMain.handle(ipcChannels.sessionsUiResponse, (_event, input: SessionUiResponseInput) => sessionRuntimeCoordinator.respondToUi(input));
+	// 用户在提问卡里继续编辑：只续期兜底超时，不结算请求（见 ExtensionUiGate.touchUIRequestTimeout）。
+	ipcMain.handle(ipcChannels.sessionsUiTouch, (_event, input: Omit<SessionUiResponseInput, "response">) => sessionRuntimeCoordinator.touchUiRequest(input));
 	ipcMain.handle(ipcChannels.sessionsRuntimeList, () => sessionRuntimeCoordinator.listRuntimes());
 	ipcMain.handle(ipcChannels.sessionsRuntimeActivate, async (_event, sessionId: string) => {
 		const startedAt = Date.now();
