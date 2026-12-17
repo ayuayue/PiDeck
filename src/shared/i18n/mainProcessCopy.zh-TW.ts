@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 8370db22778b2cea58abd4de62074231026948349b3d37935acb43fa0f259153（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 63d88366f7f81602ac646cfc2d203ad544adec7f3fae8deb6f10f473a508438d（来自 src/shared/i18n/mainProcessCopy.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import type { MainProcessTranslationKey } from "./mainProcessCopy";
 
@@ -63,6 +63,8 @@ export const mainProcessZhTW: Record<MainProcessTranslationKey, string> = {
 	"sessionCommand.runtimeUnavailable": "當前會話沒有可用的執行例項，請重新開啟會話。",
 	"sessionCommand.runtimeChanged": "會話執行例項已發生變化，請重試剛才的操作。",
 	"sessionCommand.runtimeBusy": "會話正在處理其他操作，請稍後重試。",
+	// abort RPC 要等 pi 真的空闲才回包；工具（bash / 脚本）卡住时可能十几秒，这段告知用户在等什么。
+	"sessionCommand.abortTakingLong": "正在停止：當前工具仍在執行或收尾，停下來可能還需幾秒。",
 	"sessionCommand.reloadResourcesBusy": "請先停止當前回答或等待壓縮完成，再重新載入擴充套件與技能。",
 	"sessionCommand.reloadResourcesUnsupported": "當前會話不支援熱重載擴充套件與技能。",
 	"sessionCommand.commandFailed": "會話操作失敗，請重試。",
