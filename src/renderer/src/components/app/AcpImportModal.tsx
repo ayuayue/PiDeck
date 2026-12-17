@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAtom } from "jotai";
 import { Check, Loader2, RefreshCw, TriangleAlert, UploadCloud, X } from "lucide-react";
-import type { AcpExternalSessionSummary, AcpExternalSessionsScanResult } from "../../../../shared/types/acp";
+import type { AcpExternalSessionSummary, AcpExternalSessionsScanResult, AcpToolConfig } from "../../../../shared/types/acp";
 import { acpImportProjectAtom } from "../../atoms/acp-atoms";
 import { desktopApi } from "../../desktopApi";
 import { useImportSessionFilter } from "../../hooks/useImportSessionFilter";
@@ -48,17 +48,21 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 	const [importing, setImporting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [scanResult, setScanResult] = useState<AcpExternalSessionsScanResult | null>(null);
-	const [activeToolId, setActiveToolId] = useState<string>("all");
+	const [tools, setTools] = useState<AcpToolConfig[]>([]);
+	const [toolsLoadedProjectId, setToolsLoadedProjectId] = useState<string | null>(null);
+	const [activeToolId, setActiveToolId] = useState<string>("");
 	const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
 	const requestSeqRef = useRef(0);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
-	const runScan = useCallback(async (projectId: string) => {
+	const runScan = useCallback(async (projectId: string, toolId: string) => {
 		const seq = ++requestSeqRef.current;
 		setLoading(true);
+		setScanResult(null);
+		setSelectedKeys(new Set());
 		setError(null);
 		try {
-			const result = await desktopApi.acp.scanProjectSessions(projectId);
+			const result = await desktopApi.acp.scanProjectSessions(projectId, { toolId });
 			if (requestSeqRef.current !== seq) return;
 			setScanResult(result);
 			setSelectedKeys(new Set());
@@ -76,18 +80,48 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 			requestSeqRef.current += 1;
 			setScanResult(null);
 			setSelectedKeys(new Set());
-			setActiveToolId("all");
+			setTools([]);
+			setToolsLoadedProjectId(null);
+			setActiveToolId("");
 			setError(null);
 			return;
 		}
-		setActiveToolId("all");
-		void runScan(project.id);
-	}, [project, runScan]);
+		let cancelled = false;
+		requestSeqRef.current += 1;
+		setScanResult(null);
+		setSelectedKeys(new Set());
+		setTools([]);
+		setToolsLoadedProjectId(null);
+		setActiveToolId("");
+		setError(null);
+		void desktopApi.acp
+			.listTools()
+			.then((configured) => {
+				if (cancelled) return;
+				const enabled = configured.filter((tool) => tool.enabled);
+				setTools(enabled);
+				setActiveToolId(enabled[0]?.id ?? "");
+				setToolsLoadedProjectId(project.id);
+			})
+			.catch((cause: unknown) => {
+				if (cancelled) return;
+				setError(cause instanceof Error ? cause.message.replace(/^Error:\s*/, "") : String(cause));
+				setToolsLoadedProjectId(project.id);
+			});
+		return () => {
+			cancelled = true;
+			requestSeqRef.current += 1;
+		};
+	}, [project?.id]);
+
+	useEffect(() => {
+		if (!project || toolsLoadedProjectId !== project.id || !tools.some((tool) => tool.id === activeToolId)) return;
+		void runScan(project.id, activeToolId);
+	}, [project?.id, toolsLoadedProjectId, activeToolId, tools, runScan]);
 
 	const sessions = scanResult?.sessions ?? EMPTY_ACP_SESSIONS;
-	const toolById = useMemo(() => new Map((scanResult?.tools ?? []).map((tool) => [tool.id, tool])), [scanResult]);
-	const toolFiltered = useMemo(() => (activeToolId === "all" ? sessions : sessions.filter((item) => item.toolId === activeToolId)), [sessions, activeToolId]);
-	const filter = useImportSessionFilter<AcpExternalSessionSummary>(toolFiltered, buildHaystack);
+	const toolById = useMemo(() => new Map(tools.map((tool) => [tool.id, tool])), [tools]);
+	const filter = useImportSessionFilter<AcpExternalSessionSummary>(sessions, buildHaystack);
 	const listWindow = useLazyListWindow(filter.matched, { scrollRef: listRef });
 	const selectableVisible = useMemo(() => filter.matched.filter((item) => item.status === "available"), [filter.matched]);
 	const allVisibleSelected = selectableVisible.length > 0 && selectableVisible.every((item) => selectedKeys.has(sessionKey(item)));
@@ -146,7 +180,6 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 	};
 
 	if (!project) return null;
-	const tools = scanResult?.tools ?? [];
 	const scanErrors = scanResult?.errors ?? [];
 
 	return (
@@ -169,7 +202,7 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 						<span>{project.path}</span>
 					</div>
 					<div className="codex-import-actions">
-						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={() => void runScan(project.id)} disabled={loading || importing}>
+						<Button variant="outline" size="sm" className="h-7 px-2 text-xs shadow-none rounded-lg gap-1" onClick={() => void runScan(project.id, activeToolId)} disabled={loading || importing || !activeToolId}>
 							<RefreshCw size={14} />
 							{t("common.refresh")}
 						</Button>
@@ -185,22 +218,16 @@ export function AcpImportModal(props: { showToast: (message: string, duration?: 
 				</div>
 				{tools.length > 1 && (
 					<div className="flex flex-wrap items-center gap-1 border-b border-border-subtle px-4 py-2">
-						<Button type="button" variant={activeToolId === "all" ? "secondary" : "ghost"} size="sm" className="h-6 px-2 text-xs" onClick={() => setActiveToolId("all")}>
-							{t("acp.importFilterAll")} ({sessions.length})
-						</Button>
-						{tools.map((tool) => {
-							const count = sessions.filter((item) => item.toolId === tool.id).length;
-							return (
-								<Button key={tool.id} type="button" variant={activeToolId === tool.id ? "secondary" : "ghost"} size="sm" className="h-6 gap-1 px-2 text-xs" onClick={() => setActiveToolId(tool.id)}>
-									<AcpToolLogo tool={tool} className="size-3 shrink-0" />
-									<span>{tool.name}</span>
-									<span className="text-muted-foreground">({count})</span>
-								</Button>
-							);
-						})}
+						{tools.map((tool) => (
+							<Button key={tool.id} type="button" variant={activeToolId === tool.id ? "secondary" : "ghost"} size="sm" className="h-6 gap-1 px-2 text-xs" onClick={() => setActiveToolId(tool.id)} disabled={loading || importing}>
+								<AcpToolLogo tool={tool} className="size-3 shrink-0" />
+								<span>{tool.name}</span>
+								{activeToolId === tool.id && <span className="text-muted-foreground">({sessions.length})</span>}
+							</Button>
+						))}
 					</div>
 				)}
-				{!loading && toolFiltered.length > 0 && <ImportListSearchRow value={filter.query} onChange={filter.setQuery} matchedCount={filter.matched.length} totalCount={filter.totalCount} />}
+				{!loading && sessions.length > 0 && <ImportListSearchRow value={filter.query} onChange={filter.setQuery} matchedCount={filter.matched.length} totalCount={filter.totalCount} />}
 				{scanErrors.length > 0 && (
 					<div className="flex items-start gap-2 border-b border-border-subtle bg-bg-muted px-4 py-2 text-xs text-muted-foreground">
 						<TriangleAlert size={14} className="mt-1 shrink-0 text-[var(--color-warning)]" aria-hidden="true" />
