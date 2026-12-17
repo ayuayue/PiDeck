@@ -5,10 +5,11 @@ import { fileURLToPath } from "node:url";
 const mobileRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const androidRoot = path.join(mobileRoot, "android");
 
-function run(command, args, cwd) {
+function run(command, args, cwd, env = process.env) {
 	console.log(`\n> ${command} ${args.join(" ")}`);
 	const result = spawnSync(command, args, {
 		cwd,
+		env,
 		stdio: "inherit",
 		shell: process.platform === "win32",
 	});
@@ -17,6 +18,23 @@ function run(command, args, cwd) {
 		process.exit(result.status ?? 1);
 	}
 	if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function projectJavaHome() {
+	const result = spawnSync("mise", ["exec", "--", "java", "-XshowSettings:properties", "-version"], {
+		encoding: "utf8",
+		env: { ...process.env, MISE_QUIET: "1" },
+		stdio: ["ignore", "pipe", "pipe"],
+	});
+	const output = `${result.stdout ?? ""}\n${result.stderr ?? ""}`;
+	const match = output.match(/^\s*java\.home\s*=\s*(.+)$/m);
+	if (result.status !== 0 || !match) {
+		console.error("[apk] 无法从 .mise.toml 解析项目 JDK。请先运行 `mise trust .mise.toml` 和 `mise install`。");
+		if (result.error) console.error(`[apk] ${result.error.message}`);
+		else console.error(output.trim());
+		process.exit(result.status ?? 1);
+	}
+	return match[1].trim();
 }
 
 const buildType = process.argv[2];
@@ -36,7 +54,17 @@ const miseAvailable = spawnSync("mise", ["--version"], {
 	shell: process.platform === "win32",
 }).status === 0;
 if (miseAvailable) {
-	run("mise", ["exec", "--", wrapper, gradleTask], androidRoot);
+	// Windows 上 `mise exec -- gradlew.bat` 会按二进制名查找失败。只用 mise 解析钉住的 JDK，再直接跑 wrapper。
+	const javaHome = projectJavaHome();
+	const javaBin = path.join(javaHome, "bin");
+	const pathKey = process.platform === "win32" ? "Path" : "PATH";
+	const gradleEnv = {
+		...process.env,
+		JAVA_HOME: javaHome,
+		[pathKey]: [javaBin, process.env[pathKey] ?? process.env.PATH ?? ""].filter(Boolean).join(path.delimiter),
+	};
+	console.log(`[apk] 使用项目 JDK：${javaHome}`);
+	run(wrapper, [gradleTask], androidRoot, gradleEnv);
 } else {
 	console.log("\n[apk] mise 未安装，直接使用 Gradle wrapper（请确保 JAVA_HOME/Java 与 Android SDK 已配置）。");
 	run(wrapper, [gradleTask], androidRoot);

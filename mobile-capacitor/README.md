@@ -52,7 +52,7 @@ npm run cap:build:android
 npm run cap:build:ios
 ```
 
-Android currently targets SDK 37 and uses Gradle 9.8.2. The repository pins Java 21 in `.mise.toml`; on a new checkout, run `mise trust .mise.toml` and then `mise install` once to trust the project config and install the pinned JDK. The APK scripts launch Gradle through `mise exec`, so they use the project JDK without changing global `JAVA_HOME`. iOS builds require macOS and Xcode. Verify scanning, secure storage and long-lived streaming on hardware before release.
+Android currently targets SDK 37 and uses Gradle 9.8.2. The repository pins Java 21 in `.mise.toml`; on a new checkout, run `mise trust .mise.toml` and then `mise install` once to trust the project config and install the pinned JDK. The APK scripts prefer the JDK pinned by `.mise.toml`: they query it, then launch the Gradle wrapper directly with that `JAVA_HOME`. This avoids the Windows `mise exec gradlew.bat` binary lookup failure while still keeping the project JDK separate from the global Java environment. If mise is not installed, the scripts fall back to the Gradle wrapper and the existing `JAVA_HOME`. iOS builds require macOS and Xcode. Verify scanning, secure storage and long-lived streaming on hardware before release.
 
 From the repository root, build an APK with either shortcut:
 
@@ -61,7 +61,7 @@ npm run apk:debug
 npm run apk:release
 ```
 
-Both commands build the web assets, sync Android, then run Gradle. The debug APK is `mobile-capacitor/android/app/build/outputs/apk/debug/app-debug.apk`; the local release APK is `mobile-capacitor/android/app/build/outputs/apk/release/app-release-unsigned.apk` unless local signing is configured. Local release is not store-ready: official distribution must use the protected signed release workflow. Requires Node 24, mise, the pinned JDK 21 and Android SDK; commands support Windows, macOS and Linux.
+Both commands build the web assets, sync Android, then run Gradle. The debug APK is `mobile-capacitor/android/app/build/outputs/apk/debug/app-debug.apk`; the local release APK is `mobile-capacitor/android/app/build/outputs/apk/release/app-release-unsigned.apk` unless local signing is configured. Local release is not store-ready: official distribution must use the protected signed release workflow. Requires Node 24 and the Android SDK. With mise, the scripts use the pinned JDK 21; without mise, `JAVA_HOME` must already point at a compatible JDK. Commands support Windows, macOS and Linux.
 
 ## iOS compile check (GitHub Actions)
 
