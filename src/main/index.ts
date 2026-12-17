@@ -4866,16 +4866,19 @@ app.on("child-process-gone", (_event, details) => {
 });
 
 let quitCleanupStarted = false;
+let quitCleanupFinished = false;
 app.on("before-quit", (event) => {
 	isQuitting = true;
 	// 退出清理统一走登记表（C12）：各常驻资源在创建处 register，这里只负责顺序执行。
 	// 新增资源不再改 before-quit；单项失败由 registry 记日志不阻塞其余清理。
 	// Electron 不等异步 promise：preventDefault 挡住本次退出，等 runAll 收尾后再
-	// app.quit()（重入时放行），否则 whisper/DSH dispose 等异步清理会被进程终止截断。
+	// app.quit()。清理完成前的重入（关窗触发 window-all-closed 再 quit）也必须继续挡住：
+	// Windows 父进程退出不会带走子进程，提前放行会把 sidecar / agent-memory 留下来锁住打包目录。
 	// 总预算 5s：任一清理任务挂死不能让应用永远退不出去。
+	if (quitCleanupFinished) return;
+	event.preventDefault();
 	if (quitCleanupStarted) return;
 	quitCleanupStarted = true;
-	event.preventDefault();
 	const cleanupBudget = new Promise<void>((resolve) => {
 		setTimeout(resolve, 5000).unref();
 	});
@@ -4884,13 +4887,15 @@ app.on("before-quit", (event) => {
 			void appLogger.error("quit", "Quit cleanup crashed", { error: error instanceof Error ? error.message : String(error) });
 		})
 		.finally(() => {
+			quitCleanupFinished = true;
 			app.quit();
 		});
 });
 
 app.on("window-all-closed", () => {
-	// macOS 关闭所有窗口不退出；其他平台如果启用 closeToTray 也不退出
+	// macOS 关闭所有窗口不退出；其他平台如果启用 closeToTray 也不退出。
+	// 清理进行中不再 quit：before-quit 的 finally 会在子进程收完后退出。
 	if (process.platform === "darwin") return;
-	if (!isQuitting) return;
+	if (!isQuitting || (quitCleanupStarted && !quitCleanupFinished)) return;
 	app.quit();
 });

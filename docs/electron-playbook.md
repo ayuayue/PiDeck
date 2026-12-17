@@ -18,6 +18,7 @@
 - **关掉单实例（多开）时锁仍存在**：它不再互斥，只当「深链激活的路由目标」——点系统通知/资源管理器右键是 Windows 按 `pideck://` 唤起**新进程**，若那次启动再开一扇窗就是「点一下通知多出一个 PiDeck」（2026-10 用户反馈）。规则：多开下普通启动照常开窗并把锁过户给自己（`rebindVersionLock`），深链激活先握手交给已运行实例、确认后自己退出；旧窗口按锁 pid 让位，持有者退出后剩下的窗口自动接回路由权（watcher 里 `claimVersionLock` 只回收可证死的锁）。
 - 窗口隐藏时先 `maximize()` 再加载，避免布局跳变；`zoomFactor` 在 `did-finish-load` 后应用。
 - quit 路径覆盖 pi 子进程、node-pty、watcher、锁文件；新增常驻资源必须同步登记 `QuitCleanupRegistry`（`registerQuitCleanup`）。
+- **关窗不得在清理完成前放行第二次 `app.quit()`**。关窗不 `preventDefault` 时窗口会先关掉，`window-all-closed` 再 `quit()`；若 `before-quit` 因「已经开始清理」直接放行，主进程会在 `quitCleanup` 杀掉子进程前退出。Windows 父死不带走子进程，残留的 sidecar 或同名 `PiDeck Dev.exe`（`ELECTRON_RUN_AS_NODE` 的 agent-memory）会锁住 `release-dev`，打包报文件占用。清理完成前的重入必须继续 `preventDefault`，完成后再 `app.quit()`。
 - **Windows 没有 SIGTERM**：停 pi 先关 stdin 走 RPC 约定的有序退出（宽限 `WINDOWS_PI_GRACEFUL_EXIT_MS`，要短于删会话的 3s 等待），超时才 `taskkill /T /F`；启动后按当前 MCP/ACP 配置回收「父进程已消失」的孤儿 node/cmd（`src/main/process/orphanSweep.ts`，issue #450）。活的进程（父进程还在）一律不碰。
 - **Linux 托管孤儿回收只认本版本标记**（issue #534）：PiDeck 启动的本地 pi/ACP 通过 `PIDECK_PROCESS_OWNER` 继承实例作用域、PID、`/proc/<pid>/stat` 启动 ticks 和 boot ID。启动扫描仅处理同 uid、同 userData 作用域、同 boot，且 owner 已退出或 PID 已复用的记录；发信号前重读并核对目标身份。坏标记、权限不足、读取不全及超过上限都跳过，不读命令行、不记录环境内容。0.12 及更早启动的无标记孤儿不回收；Linux 实机的权限与进程生命周期仍需安装版验收。实现与假 `/proc` 回归见 `src/main/process/linuxOrphanSweep.ts`、`tests/linuxOrphanSweep.test.mjs`。
 
