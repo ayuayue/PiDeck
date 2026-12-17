@@ -27,8 +27,8 @@ import { buildAggregatedView, intermediateFromRecords, mergeIntermediates, type 
 import { parseDshBillLogLine } from "./dshBillLogParser";
 import { UsageLogReader, type LogFileState } from "./UsageLogReader";
 
-/** 缓存结构版本：dayBuckets 含 byModel/byProject 明细后升到 2（旧结构直接弃用触发全量重扫）。 */
-const CACHE_SCHEMA_VERSION = 2;
+/** 旧版截读缓存没有实际消费位置，不能把文件大小当成可恢复的游标。 */
+const CACHE_SCHEMA_VERSION = 3;
 
 /** 缓存值：结构版本 + 游标 + 可序列化中间态（视图按 now 派生，不落盘）。 */
 type CachedUsageStats = {
@@ -122,7 +122,7 @@ class UsageLogSource {
 
 		const version = { mtimeMs: fileStat.mtimeMs, size: fileStat.size };
 		const state = await this.loadState(logPath, version);
-		if (state) return emptyRefresh();
+		if (state && state.cached.fileState.consumedOffset === version.size) return emptyRefresh();
 
 		const prev = this.memoryState?.cached.fileState ?? null;
 		const result = await this.reader.readIncremental(logPath, prev);
@@ -168,7 +168,7 @@ class UsageLogSource {
 
 		const version = { mtimeMs: fileStat.mtimeMs, size: fileStat.size };
 		let state = await this.loadState(logPath, version);
-		if (!state) {
+		if (!state || state.cached.fileState.consumedOffset < version.size) {
 			await this.refresh(logPath);
 			state = this.memoryState && versionEqual(this.memoryState.version, version) ? this.memoryState : null;
 		}

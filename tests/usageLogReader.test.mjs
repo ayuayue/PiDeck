@@ -253,3 +253,46 @@ test("byte cap truncates oversized full rescan and flags truncated", async () =>
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("append after a capped read resumes before the split UTF-8 record", async (t) => {
+	const dir = await makeDir();
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const path = join(dir, "usage.jsonl");
+	const prefix = lineA + "\r\n";
+	const middle = lineB.replace("/p", "/中文");
+	const capped = new UsageLogReader({ maxBytes: Buffer.byteLength(prefix + middle.slice(0, middle.indexOf("中"))) + 1, highWaterMark: 7 });
+	await writeFile(path, prefix + middle + "\r\n");
+	const first = await capped.readIncremental(path, null);
+	await writeFile(path, lineA.replace("s1", "s3"), { flag: "a" });
+	const second = await capped.readIncremental(path, first.fileState);
+	const third = await capped.readIncremental(path, second.fileState);
+	assert.equal(first.skippedLines, 0);
+	assert.equal(first.fileState.consumedOffset, Buffer.byteLength(prefix));
+	assert.equal(second.truncated, true);
+	assert.equal(third.truncated, false);
+	assert.deepEqual(
+		[first, second, third].flatMap((r) => r.newRecords.map((x) => x.sid)),
+		["s1", "s2", "s3"],
+	);
+	assert.equal(third.fileState.count, 3);
+	assert.equal((await capped.readIncremental(path, third.fileState)).newRecords.length, 0);
+});
+
+test("an oversized physical line is skipped once and cannot stall later records", async (t) => {
+	const dir = await makeDir();
+	t.after(() => rm(dir, { recursive: true, force: true }));
+	const path = join(dir, "usage.jsonl");
+	const maxBytes = Buffer.byteLength(lineA) + 1;
+	const capped = new UsageLogReader({ maxBytes });
+	await writeFile(path, "x".repeat(maxBytes * 2 + 3) + "\n" + lineA + "\n");
+	let state = null;
+	let skipped = 0;
+	for (let i = 0; i < 4; i++) {
+		const result = await capped.readIncremental(path, state);
+		skipped += result.skippedLines;
+		state = result.fileState;
+	}
+	assert.equal(skipped, 1);
+	assert.equal(state.count, 1);
+	assert.equal(state.consumedOffset, state.size);
+});
