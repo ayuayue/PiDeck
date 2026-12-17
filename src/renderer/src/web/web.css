@@ -386,7 +386,8 @@
 
 /* 过程组（回合折叠容器）：对齐桌面 process-summary 的左导轨结构。
    摘要条常驻；展开后明细区以细竖线缩进，把工具/思考/中间回复串成一条执行流。
-   摘要与明细的组间是 8px，明细行距 4px；思考/工具行自带 pb-1，不再叠一层。 */
+   摘要与明细的组间是折叠容器的 8px（--space-2），必须小于轮内 gap-3。
+   明细不再加 gap：思考/工具行自带 pb-1（4px），再叠 gap 会把行距拉平到 8px。 */
 .web-app .execution-fold {
   display: flex;
   flex-direction: column;
@@ -395,7 +396,6 @@
 .web-app .execution-fold-details {
   margin-left: var(--space-2);
   padding-left: var(--space-2);
-  gap: var(--space-1);
   border-left: 1px solid color-mix(in srgb, var(--color-border-default) 70%, transparent);
 }
 /* 思考行图标走靛紫身份色（thinking-row-icon 类在 timeline.css 已定义 color，

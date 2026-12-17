@@ -2927,7 +2927,8 @@ select:focus-visible {
   /* 只留上下呼吸空间。左右必须由组件 utility 的百分比留白变量接管；
      若这里写 padding 简写带左右 24px，会在变量失效时把「百分比留白」盖成恒定 24px，
      表现为设置滑块怎么拖都不生效。 */
-  /* 底边是消息流到输入簇的组间（--space-6），必须大于簇内 gap-2（--space-2）。 */
+  /* 底边是消息流到输入簇的组间（--space-6），必须大于簇内 gap-2（--space-2）。
+     有运行时 UI 时也不要缩小底边：曾收成 20px，组间反而小于声明值。 */
   padding-block: var(--space-4) var(--space-6);
   padding-inline: 0;
   min-height: 0;
@@ -2939,11 +2940,6 @@ select:focus-visible {
 .message-timeline [data-message-id] {
   /* 所有可跳转消息共享顶部安全区，避免定位时文字贴到视口上沿。 */
   scroll-margin-top: 28px;
-}
-.message-timeline:has(.session-runtime-ui:not(:empty)) {
-  /* 运行中/时长 meta 紧贴底部 composer widgets 长条时视觉重叠；
-     与基础留白 (24px) 拉开差距，留出呼吸间距 */
-  padding-bottom: 20px;
 }
 /* RespondingIndicator（消息流末尾的 Agent 运行动画）与 ask 卡片（runtimeUi）相邻：
    消息占满滚动区时两者只剩 8px 底部留白，视觉上贴死；给动画块单独留出呼吸间距 */

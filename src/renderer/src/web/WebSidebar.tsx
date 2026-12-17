@@ -154,7 +154,10 @@ function SessionRows(props: { sessions: WebSession[]; runtimeFor: (sessionId: st
 				return (
 					<Fragment key={session.id}>
 						{renderRow(session, children.length, expanded)}
-						{expanded ? <div className="ml-2 flex flex-col gap-1 border-l border-border-subtle pl-1">{children.map((child) => renderRow(child, 0, false))}</div> : null}
+						{expanded ? (
+							/* 子会话行距必须小于项目内会话的 gap-1。 */
+							<div className="ml-2 flex flex-col gap-0 border-l border-border-subtle pl-1">{children.map((child) => renderRow(child, 0, false))}</div>
+						) : null}
 					</Fragment>
 				);
 			})}

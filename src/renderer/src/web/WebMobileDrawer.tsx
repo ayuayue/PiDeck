@@ -2,7 +2,7 @@
  * 手机全屏抽屉。布局对齐常见会话列表：返回圆钮 + 标题、活动/聊天/项目分段、
  * 搜索、胶囊会话行（圆角与分段、搜索同一套）。底栏只留设置和新建；连接状态、断开、更新进设置页。
  */
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, Check, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, Copy, Download, Folder, FolderPlus, MessageSquare, MoreHorizontal, Pencil, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui-shadcn/alert-dialog";
@@ -406,10 +406,11 @@ function MobileSessionList(props: {
 					const children = tree.childrenByParentId.get(session.id) ?? [];
 					const expanded = children.length > 0 && (searching || expandedGroups.has(session.id));
 					return (
-						<Fragment key={session.id}>
+						/* 父行和子会话是一组：gap-1 必须小于外层会话列表的 gap-2。 */
+						<div key={session.id} className="flex flex-col gap-1">
 							{renderRow(session, children.length, expanded, false)}
 							{expanded ? children.map((child) => renderRow(child, 0, false, true)) : null}
-						</Fragment>
+						</div>
 					);
 				})}
 			</div>

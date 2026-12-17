@@ -86,7 +86,7 @@ export const WebUserBubble = memo(function WebUserBubble(props: {
 	const manage = Boolean(props.canManage && props.onEdit && props.onResend);
 	const canDelete = Boolean(props.canDelete && props.onDelete);
 	return (
-		<article className="user-turn group/user mb-4 flex w-full min-w-0 max-w-full flex-col items-end">
+		<article className="user-turn group/user flex w-full min-w-0 max-w-full flex-col items-end">
 			{images.length > 0 ? (
 				<div className="mb-1 flex w-fit max-w-full flex-wrap justify-end gap-1">
 					{images.map((src, index) => (
@@ -355,7 +355,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 	const turnModel = props.isStreaming ? undefined : turn.model;
 	const showActionsRow = !props.isStreaming && Boolean(turn.finalText);
 	return (
-		<div className="group/assistant flex w-full min-w-0 flex-col gap-2">
+		<div className="group/assistant flex w-full min-w-0 flex-col gap-3">
 			{/* 回复时间：对齐桌面 TurnAuthorHeader（行头时间），只在有墙钟时间时渲染；
 			    流式中的时间来自服务端 start 帧的 messageMetadata，结算后由历史重拉的 endedAt 接管。 */}
 			{turn.endedAt ? (
@@ -399,7 +399,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 						</span>
 					</button>
 					{processOpen ? (
-						<div className="execution-fold-details mt-1 flex flex-col">
+						<div className="execution-fold-details flex flex-col">
 							{turn.segments.map((segment) => {
 								if (props.isStreaming && segment.id === turn.liveTextId) return null; // 已挂容器外，容器内不双显
 								if (segment.kind === "thinking") {

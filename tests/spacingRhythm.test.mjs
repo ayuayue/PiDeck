@@ -100,12 +100,34 @@ test("process fold and session groups keep inner gap below the enclosing gap", (
 	assert.doesNotMatch(groups, /ml-3 space-y-1/);
 });
 
+test("web, phone, and slash menu keep inner gap below the enclosing gap", () => {
+	const timeline = read("src/renderer/src/web/WebTimeline.tsx");
+	const sidebar = read("src/renderer/src/web/WebSidebar.tsx");
+	const drawer = read("src/renderer/src/web/WebMobileDrawer.tsx");
+	const foundation = read("src/renderer/src/styles/foundation.css");
+	const slash = read("src/renderer/src/components/session/ComposerOverlayComponents.tsx");
+	const userTurn = timeline.slice(timeline.indexOf("function WebUserBubble"), timeline.indexOf("function WebAssistantTurn"));
+	const assistantTurn = timeline.slice(timeline.indexOf("function WebAssistantTurn"), timeline.indexOf("function WebAskCard"));
+	assert.doesNotMatch(userTurn, /user-turn group\/user mb-4/);
+	assert.match(timeline, /rowClassName="pb-4"/);
+	assert.match(assistantTurn, /group\/assistant flex w-full min-w-0 flex-col gap-3/);
+	assert.doesNotMatch(assistantTurn, /execution-fold-details mt-1/);
+	assert.match(sidebar, /ml-2 flex flex-col gap-0 border-l/);
+	assert.match(drawer, /className="flex flex-col gap-2"/);
+	assert.match(drawer, /className="flex flex-col gap-1"/);
+	assert.doesNotMatch(foundation, /message-timeline:has\(\.session-runtime-ui:not\(:empty\)\) \{\s*padding-bottom:\s*20px/);
+	assert.match(foundation, /padding-block:\s*var\(--space-4\) var\(--space-6\)/);
+	assert.doesNotMatch(slash, /px-\[14px\]|py-\[10px\]/);
+	assert.match(slash, /border-b border-border-subtle px-3 py-2/);
+	assert.match(slash, /border-t border-border-subtle px-3 py-2/);
+});
+
 test("web and phone shell keep nested gaps on the 4px grid", () => {
 	const web = read("src/renderer/src/web/web.css");
 	const chat = read("mobile-capacitor/src/chat.css");
 	const shell = read("mobile-capacitor/src/shell.css");
 	assert.match(block(web, "\\.web-app \\.execution-fold"), /gap:\s*var\(--space-2\)/);
-	assert.match(block(web, "\\.web-app \\.execution-fold-details"), /gap:\s*var\(--space-1\)/);
+	assert.doesNotMatch(block(web, "\\.web-app \\.execution-fold-details"), /gap\s*:/);
 	assert.match(block(web, "\\.web-app \\.message-timeline \\.empty-state"), /gap:\s*var\(--space-3\)/);
 	assert.match(block(web, "\\.empty-greeting"), /gap:\s*var\(--space-2\)/);
 	assert.match(block(chat, "html\\[data-native-shell\\] \\.web-app \\.empty-state"), /gap:\s*var\(--space-3\)/);

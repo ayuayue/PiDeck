@@ -44,7 +44,7 @@ export function PromptSuggestions(props: {
 			style={props.anchorStyle}
 			onMouseDown={(e) => e.preventDefault()}
 		>
-			<div className="flex items-center justify-between border-b border-border-subtle px-[14px] py-[10px] text-caption font-medium text-text-secondary">
+			<div className="flex items-center justify-between border-b border-border-subtle px-3 py-2 text-caption font-medium text-text-secondary">
 				<span>{headerLabel}</span>
 				<Button variant="ghost" size="icon" className="h-6 w-6 text-text-tertiary hover:bg-bg-hover hover:text-text-secondary" aria-label={t("common.close")} title={t("common.close")} onClick={props.onClose}>
 					<X size={16} strokeWidth={2.2} aria-hidden="true" />
@@ -74,7 +74,7 @@ export function PromptSuggestions(props: {
 					</button>
 				))}
 			</div>
-			<div className="flex gap-4 border-t border-border-subtle px-[14px] py-2 text-micro text-text-tertiary">
+			<div className="flex gap-4 border-t border-border-subtle px-3 py-2 text-micro text-text-tertiary">
 				<span>{t("prompt.selectHint")}</span>
 				<span>{t("prompt.confirmHint")}</span>
 				<span>{t("prompt.closeHint")}</span>
