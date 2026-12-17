@@ -1157,7 +1157,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		[sessionId, store],
 	);
 
-	const send = useSessionSend({
+	const { send, resetActiveSend } = useSessionSend({
 		sessionId,
 		sendPrompt: (input) => desktopApi.sessions.sendPrompt(input),
 		// 引导页首次发送：把本页当前后端选择（含 ACP 工具）带给创建链路，
@@ -1343,13 +1343,16 @@ export function useSessionComposerController(options: UseSessionComposerControll
 			// abort 结算后队列不得自动续发；会话再次变忙时由 useQueuedPrompt 自动解除。
 			suppressQueuedDrain?.(sessionId);
 			requireSessionCommand(await desktopApi.sessions.abortRuntime(target));
+			// 停止完成后立即复位本地发送状态：否则上一条 send 的 promise 未 settle 期间，
+			// 用户「停掉后马上发」会被忙碌判定静默丢弃（日志里连 prompt IPC 都收不到）。
+			resetActiveSend(sessionId);
 		} catch (error) {
 			// abort 失败必须可见：之前这里直接 throw 变成未处理 rejection，
 			// 用户点停止后毫无反馈、agent 继续运行，表现为「停止不了」。
 			// 异常常驻提示，直到用户手动关闭。
 			showNotice(error instanceof Error ? error.message : String(error), Number.POSITIVE_INFINITY);
 		}
-	}, [runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
+	}, [resetActiveSend, runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
 
 	const acknowledgeUnknownDelivery = useCallback(() => {
 		setSendStateAtom({ sessionId, state: { status: "idle" } });

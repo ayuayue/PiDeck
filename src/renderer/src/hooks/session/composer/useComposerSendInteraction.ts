@@ -52,7 +52,8 @@ export interface ComposerSendInteractionOptions {
 	sendShortcut: "enter-send" | "ctrl-enter-send" | "shift-enter-send";
 	pasteFiles: PastedTextFile[];
 	setPasteFiles: (value: PastedTextFile[] | ((current: PastedTextFile[]) => PastedTextFile[])) => void;
-	send: ReturnType<typeof useSessionSend>;
+	/** 只取投递入口；本地发送状态复位由 composer 直接调 resetActiveSend。 */
+	send: ReturnType<typeof useSessionSend>["send"];
 	onPromoteSession: ((sessionId: string) => void) | undefined;
 	generateImage: () => void;
 	submitVideo: () => void;

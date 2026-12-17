@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { SESSION_ID, createDeferred, createSendHarness } from "./helpers/sessionSendHarness.mjs";
+import { BOOTSTRAP_ID, SESSION_ID, createDeferred, createSendHarness } from "./helpers/sessionSendHarness.mjs";
 
 test("乐观发送和运行时确认保留历史分页位置", async () => {
 	const harness = createSendHarness({ sessionId: SESSION_ID, sendPrompt: async () => ({ accepted: true }) });

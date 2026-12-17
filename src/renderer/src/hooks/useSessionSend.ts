@@ -128,6 +128,20 @@ export function useSessionSend(options: UseSessionSendOptions) {
 	const upsertSession = useSetAtom(upsertSessionAtom);
 	const sendingSessionIdsRef = useRef<Set<string>>(new Set());
 
+	/**
+	 * 外部中断（停止会话 / 重启 runtime）后复位本地发送状态。
+	 *
+	 * 为什么必须由调用方主动调：`sendingSessionIdsRef` 与 `sendState` 只在
+	 * `sendPrompt` 的 promise settle 后释放/reset。停止之后那段未 settle 的窗口里，
+	 * 新一轮直发会在下面的忙碌判定处被静默丢弃（用户反馈「停掉后马上发被吞」）。
+	 * 这里把锁放开、状态置 idle；write 新的 sendState 不带 requestId，
+	 * 旧 promise 的 `isCurrentRequest()` 比对失败，它的迟到 settle 不会再覆盖新状态。
+	 */
+	const resetActiveSend = (targetSessionId: string) => {
+		sendingSessionIdsRef.current.delete(targetSessionId);
+		setSendState({ sessionId: targetSessionId, state: { status: "idle" } });
+	};
+
 	// 本地发送只改消息内容，不替换宿主维护的分页窗口。
 	function updateLocalMessages(sessionId: string, update: (previous: ChatMessage[]) => ChatMessage[]) {
 		const entry = store.get(sessionMessagesCacheAtom)?.[sessionId];
@@ -217,7 +231,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 		restoreRejectedSnapshot(targetSessionId, message, imageSnapshot, quoteSnapshot);
 	}
 
-	return async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
+	const sendSessionPrompt = async function sendSessionPrompt(streamingBehavior?: "steer" | "followUp", overrideText?: string) {
 		const sourceSessionId = options.sessionId;
 		// atom 随 bootstrap 提升且跨 Composer 重挂载保留；局部 ref 只守当前实例。
 		const existingSend = store.get(sessionSendStateByIdAtom)[sourceSessionId];
@@ -707,4 +721,6 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			releaseSendLock();
 		}
 	};
+
+	return { send: sendSessionPrompt, resetActiveSend };
 }
