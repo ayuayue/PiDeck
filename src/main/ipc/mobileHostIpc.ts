@@ -26,10 +26,11 @@ export function registerMobileHostIpc(getMainWindow: () => BrowserWindow | null,
 	ipcMain.handle(ipcChannels.webMobileApk, async (event, input: MobileApkAction) => {
 		const window = getMainWindow();
 		if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) throw new Error("Mobile install package unavailable");
-		if (!input || (input.action !== "status" && input.action !== "prepare" && input.action !== "save")) throw new Error("Invalid mobile apk action");
+		if (!input || (input.action !== "status" && input.action !== "prepare" && input.action !== "save" && input.action !== "catalog")) throw new Error("Invalid mobile apk action");
 		const offer = getMobileApkOffer();
 		if (!offer) throw new Error("Mobile install package unavailable");
 		if (input.action === "status") return offer.status();
+		if (input.action === "catalog") return offer.catalog();
 		if (input.action === "prepare") return offer.prepare();
 		const info = await offer.prepare();
 		const { canceled, filePath } = await dialog.showSaveDialog(window, {

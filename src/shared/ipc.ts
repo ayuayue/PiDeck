@@ -551,7 +551,7 @@ export const ipcChannels = {
 	/** 查询 Web 服务运行状态（端口 / 本次启动的访问令牌 / 是否要求鉴权） */
 	webServiceStatus: "web:status",
 	webMobilePairing: "web:mobile-pairing",
-	webMobileApk: "web:mobile-apk", // 下载官方手机安装包到缓存或另存
+	webMobileApk: "web:mobile-apk", // 查询官方手机安装清单，或按用户操作下载 Android 包
 	/** 轮换 Web 服务访问令牌：旧令牌立即失效（泄露自救），返回新状态 */
 	webServiceRotateToken: "web:rotate-token",
 	/** 手动设置 Web 服务令牌/过期策略（热生效不重启），返回新状态 */

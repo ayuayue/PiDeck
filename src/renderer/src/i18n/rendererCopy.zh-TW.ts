@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 4b48a61ca4599a72c8ce7ef7289cdeaa579867c905b7e08664243e7d3b469a0f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 2c161e87ebeccff97f29cdf74921b284b70888d0ad2a32b8d11897595247e12f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6480,7 +6480,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.confirm": "確認移除並斷開",
 	"settings.mobile.error": "操作失敗，請重試。",
 	"settings.mobile.apkTitle": "安裝手機端",
-	"settings.mobile.apkHint": "可把安裝包下載到這臺電腦，也可以讓手機掃描二維碼直接安裝。裝好之後，手機端會自己檢查更新並開啟系統安裝器，不必每次回到電腦重新下載。二維碼使用當前 Web 服務，不另開下載服務。",
+	"settings.mobile.apkHint": "開啟本頁不會下載安裝包。Android 需手動獲取後再掃碼或儲存到電腦；iOS 只能通過 App Store 或 TestFlight，檢視安裝方式後再掃碼或在瀏覽器開啟。",
 	"settings.mobile.apkDownload": "下載到電腦",
 	"settings.mobile.apkPrepare": "獲取安裝包",
 	"settings.mobile.apkPreparing": "正在下載官方安裝包…",
@@ -6489,6 +6489,21 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.apkScan": "用手機瀏覽器掃碼下載並安裝",
 	"settings.mobile.apkNeedWeb": "請先開啟 Web 服務，或開啟上方的手機連線。手機需要能訪問這個地址。",
 	"settings.mobile.apkFailed": "官方安裝包下載失敗，請檢查網路後重試。",
+	"settings.mobile.apkAndroid": "Android",
+	"settings.mobile.apkIos": "iOS",
+	"settings.mobile.apkCheck": "檢查可用版本",
+	"settings.mobile.apkChecking": "正在讀取官方清單…",
+	"settings.mobile.apkCatalogVersion": "官方版本 {version}，尚未下載。",
+	"settings.mobile.apkCatalogMissing": "官方清單裡沒有 Android 安裝包。",
+	"settings.mobile.apkIosHint": "iOS 不能側載安裝包，只能開啟 App Store 或 TestFlight。",
+	"settings.mobile.apkIosLookup": "檢視安裝方式",
+	"settings.mobile.apkIosMissing": "官方清單裡還沒有 iOS 安裝入口。",
+	"settings.mobile.apkIosReady": "已找到 {version}。",
+	"settings.mobile.apkIosScan": "用手機相機掃碼開啟",
+	"settings.mobile.apkIosOpen": "在瀏覽器開啟",
+	"settings.mobile.apkIosAppStore": "App Store",
+	"settings.mobile.apkIosTestFlight": "TestFlight",
+	"settings.mobile.apkIosFailed": "官方清單讀取失敗，請檢查網路後重試。",
 	"settings.mobile.approvalTitle": "允許這臺手機連線？",
 	"settings.mobile.approvalDevice": "手機上報的名稱",
 	"settings.mobile.approvalDetail": "請核對手機上顯示的裝置名稱。允許後，這臺手機可以檢視會話、操作智慧體並訪問專案。不是你發起的請求，請拒絕。",

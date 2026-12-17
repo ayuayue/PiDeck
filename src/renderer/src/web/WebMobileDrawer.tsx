@@ -1,9 +1,9 @@
 /**
  * 手机全屏抽屉。布局对齐常见会话列表：返回圆钮 + 标题、活动/聊天/项目分段、
- * 搜索、紧凑双行（标题 + 相对时间）。底栏只留设置和新建；连接状态、断开、更新进设置页。
+ * 搜索、胶囊会话行（圆角与分段、搜索同一套）。底栏只留设置和新建；连接状态、断开、更新进设置页。
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Activity, Check, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, Copy, Download, Folder, FolderPlus, MessageSquare, Pencil, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
+import { Activity, Check, ChevronDown, ChevronLeft, ChevronRight, CirclePlus, Copy, Download, Folder, FolderPlus, MessageSquare, MoreHorizontal, Pencil, Search, Settings, SquarePen, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui-shadcn/button";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui-shadcn/alert-dialog";
 import { Input } from "@/components/ui-shadcn/input";
@@ -153,7 +153,7 @@ export function WebMobileDrawer(props: {
 				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-4 touch-pan-y">
 					{tab === "active" ? (
 						activeSessions.length > 0 ? (
-							<MobileSessionList sessions={activeSessions} runtimeFor={runtimeFor} activeSessionId={activeSessionId} searching={searching} onSelect={props.onSelectSession} onSessionAction={props.onSessionAction} />
+							<MobileSessionList sessions={activeSessions} projects={state.projects} showProject runtimeFor={runtimeFor} activeSessionId={activeSessionId} searching={searching} onSelect={props.onSelectSession} onSessionAction={props.onSessionAction} />
 						) : (
 							<p className="px-1 py-8 text-center text-sm text-muted-foreground">{searching ? t("app.searchNoResults") : t("app.sidebarActiveEmpty")}</p>
 						)
@@ -315,7 +315,28 @@ export function WebMobileDrawer(props: {
 	);
 }
 
-function MobileSessionList(props: { sessions: WebSession[]; runtimeFor: (sessionId: string) => WebRuntime | undefined; activeSessionId: string; searching: boolean; onSelect: (sessionId: string) => void; onSessionAction?: (action: WebSessionRowAction, sessionId: string) => void }) {
+function sessionInitial(title: string): string {
+	return Array.from(title.trim())[0] || "·";
+}
+
+function runtimeStatusLabel(status?: string): string | null {
+	if (!status || status === "detached") return null;
+	if (status === "error") return t("app.statusError");
+	if (status === "idle") return t("app.statusIdle");
+	if (isActiveSessionStatus(status)) return t("app.statusRunning");
+	return null;
+}
+
+function MobileSessionList(props: {
+	sessions: WebSession[];
+	projects?: readonly WebProject[];
+	showProject?: boolean;
+	runtimeFor: (sessionId: string) => WebRuntime | undefined;
+	activeSessionId: string;
+	searching: boolean;
+	onSelect: (sessionId: string) => void;
+	onSessionAction?: (action: WebSessionRowAction, sessionId: string) => void;
+}) {
 	const { sessions, runtimeFor, activeSessionId, searching, onSelect, onSessionAction } = props;
 	const [requested, setRequested] = useState(WEB_SIDEBAR_INITIAL_VISIBLE);
 	const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(() => new Set());
@@ -339,6 +360,9 @@ function MobileSessionList(props: { sessions: WebSession[]; runtimeFor: (session
 		const selected = session.id === activeSessionId;
 		const dotClass = sessionStatusDotClass(runtime?.status);
 		const updatedAt = session.updatedAt;
+		const title = session.title || t("common.untitled");
+		const project = props.showProject ? props.projects?.find((item) => item.id === session.projectId) : undefined;
+		const meta = [runtimeStatusLabel(runtime?.status), project ? displayProjectName(project) : null].filter(Boolean).join(" · ");
 		const toggleGroup = () =>
 			setExpandedGroups((current) => {
 				const next = new Set(current);
@@ -347,44 +371,48 @@ function MobileSessionList(props: { sessions: WebSession[]; runtimeFor: (session
 				return next;
 			});
 		return (
-			<div key={session.id} className={cn("flex items-center gap-1 border-b border-border-subtle", selected && "bg-primary/10", nested && "pl-4")}>
-				<button type="button" className="flex min-w-0 flex-1 items-center py-3 text-left" onClick={() => onSelect(session.id)}>
+			<div key={session.id} className={cn("flex min-h-11 items-center gap-0.5 rounded-full pr-1", selected ? "bg-muted/70" : "active:bg-muted/50", nested && "ml-4")}>
+				<button type="button" className="flex min-w-0 flex-1 items-center gap-3 py-1.5 pr-1 pl-1.5 text-left" aria-current={selected ? "true" : undefined} onClick={() => onSelect(session.id)}>
+					<span className={cn("relative flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-foreground", selected ? "bg-bg-panel shadow-sm" : "bg-muted/70")}>
+						{sessionInitial(title)}
+						{dotClass ? <span className={cn("absolute -right-px -bottom-px size-2.5 rounded-full ring-2 ring-bg-panel", dotClass, isActiveSessionStatus(runtime?.status) && "animate-pulse")} aria-hidden="true" /> : null}
+					</span>
 					<span className="min-w-0 flex-1">
-						<span className="flex min-w-0 items-center gap-1">
-							{dotClass ? <span className={cn("size-2 shrink-0 rounded-full", dotClass, isActiveSessionStatus(runtime?.status) && "animate-pulse")} aria-hidden="true" /> : null}
-							<span className={cn("min-w-0 flex-1 truncate text-chat", selected ? "font-medium text-primary" : "text-foreground")}>{session.title || t("common.untitled")}</span>
+						<span className="flex items-baseline gap-2">
+							<span className="min-w-0 flex-1 truncate text-chat font-medium text-foreground">{title}</span>
+							{updatedAt ? <span className="shrink-0 text-caption tabular-nums text-muted-foreground">{formatRelativeTime(updatedAt)}</span> : null}
 						</span>
-						{updatedAt ? <span className="mt-1 block truncate text-caption text-muted-foreground">{formatRelativeTime(updatedAt)}</span> : null}
+						{meta ? <span className="mt-0.5 block truncate text-caption text-muted-foreground">{meta}</span> : null}
 					</span>
 				</button>
 				{subagentCount > 0 ? (
-					<button type="button" className="flex h-8 shrink-0 items-center gap-1 rounded-full px-1 text-caption text-muted-foreground" aria-expanded={expanded} aria-label={t("app.piSubagentCount", { count: subagentCount })} onClick={toggleGroup}>
-						<ChevronDown className={cn("size-4", expanded && "rotate-180")} aria-hidden="true" />
+					<button type="button" className="flex h-7 shrink-0 items-center gap-0.5 rounded-full bg-bg-panel px-2 text-caption text-muted-foreground ring-1 ring-border-subtle" aria-expanded={expanded} aria-label={t("app.piSubagentCount", { count: subagentCount })} onClick={toggleGroup}>
+						<ChevronDown className={cn("size-3.5", expanded && "rotate-180")} aria-hidden="true" />
 						{subagentCount}
 					</button>
 				) : null}
 				{onSessionAction ? (
-					<button type="button" className="flex size-8 shrink-0 items-center justify-center text-muted-foreground" aria-label={t("web.sessionMenu")} onClick={() => setMenuSessionId(session.id)}>
-						<ChevronRight className="size-4" aria-hidden="true" />
+					<button type="button" className="flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground active:bg-bg-panel" aria-label={t("web.sessionMenu")} onClick={() => setMenuSessionId(session.id)}>
+						<MoreHorizontal className="size-5" aria-hidden="true" />
 					</button>
-				) : (
-					<ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-				)}
+				) : null}
 			</div>
 		);
 	};
 	return (
 		<>
-			{visible.map((session) => {
-				const children = tree.childrenByParentId.get(session.id) ?? [];
-				const expanded = children.length > 0 && (searching || expandedGroups.has(session.id));
-				return (
-					<Fragment key={session.id}>
-						{renderRow(session, children.length, expanded, false)}
-						{expanded ? children.map((child) => renderRow(child, 0, false, true)) : null}
-					</Fragment>
-				);
-			})}
+			<div className="flex flex-col gap-2">
+				{visible.map((session) => {
+					const children = tree.childrenByParentId.get(session.id) ?? [];
+					const expanded = children.length > 0 && (searching || expandedGroups.has(session.id));
+					return (
+						<Fragment key={session.id}>
+							{renderRow(session, children.length, expanded, false)}
+							{expanded ? children.map((child) => renderRow(child, 0, false, true)) : null}
+						</Fragment>
+					);
+				})}
+			</div>
 			{window_.remaining > 0 ? (
 				<button type="button" className="flex h-11 w-full items-center text-sm font-medium text-primary" onClick={() => setRequested(growSidebarWindow(window_.visibleCount))}>
 					{t("web.moreSessions", { count: window_.remaining })}

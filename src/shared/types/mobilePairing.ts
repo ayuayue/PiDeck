@@ -51,13 +51,21 @@ export type MobileAction = { action: "enable"; channel?: MobileChannel; retryLoc
 /** 手机安装包只从这条固定路径下载。查询参数只做缓存刷新，服务端不拿它当文件名。 */
 export const MOBILE_APK_DOWNLOAD_PATH = "/download/pideck-mobile.apk";
 
-export type MobileApkAction = { action: "status" | "prepare" | "save" };
+export type MobileIosRoute = "app-store" | "test-flight";
+
+export type MobileInstallCatalog = {
+	android?: { version: string };
+	ios?: { version: string; route: MobileIosRoute; url: string };
+};
+
+export type MobileApkAction = { action: "status" | "prepare" | "save" | "catalog" };
 
 export type MobileApkInfo = {
 	ready: boolean;
 	version?: string;
 	canceled?: boolean;
 	savedPath?: string;
+	catalog?: MobileInstallCatalog;
 };
 
 export type MobileStatus = {

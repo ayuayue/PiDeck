@@ -3,7 +3,7 @@ import { createReadStream, createWriteStream, statSync } from "node:fs";
 import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import type { ServerResponse } from "node:http";
 import { join } from "node:path";
-import type { MobileApkInfo } from "../../shared/types/mobilePairing";
+import type { MobileApkInfo, MobileInstallCatalog } from "../../shared/types/mobilePairing";
 import { MOBILE_APK_DOWNLOAD_PATH } from "../../shared/types/mobilePairing";
 
 /** 与手机更新清单同一份官方地址。不接受调用方传入的 URL。 */
@@ -58,6 +58,40 @@ export function readOfficialMobileApk(raw: unknown): OfficialApk | null {
 	if (typeof android.sha256 !== "string" || !SHA256_PATTERN.test(android.sha256)) return null;
 	if (typeof android.size !== "number" || !Number.isSafeInteger(android.size) || android.size <= 0 || android.size > MAX_APK_BYTES) return null;
 	return { version, url: android.url, sha256: android.sha256, size: android.size };
+}
+
+const APP_STORE_HOSTS = new Set(["apps.apple.com", "itunes.apple.com"]);
+const TEST_FLIGHT_HOSTS = new Set(["testflight.apple.com"]);
+
+function isHttpsHost(raw: string, hosts: ReadonlySet<string>): boolean {
+	try {
+		const url = new URL(raw);
+		return url.protocol === "https:" && hosts.has(url.hostname);
+	} catch {
+		return false;
+	}
+}
+
+function readIosListing(value: unknown): MobileInstallCatalog["ios"] | null {
+	if (!isRecord(value)) return null;
+	const version = value.versionName;
+	const route = value.route;
+	const url = value.url;
+	if (typeof version !== "string" || !VERSION_PATTERN.test(version)) return null;
+	if (route !== "app-store" && route !== "test-flight") return null;
+	if (typeof url !== "string" || !isHttpsHost(url, route === "test-flight" ? TEST_FLIGHT_HOSTS : APP_STORE_HOSTS)) return null;
+	return { version, route, url };
+}
+
+/** 只读官方清单。Android 项沿用安装包校验；iOS 只接受 App Store / TestFlight。缺某一端不否决另一端。 */
+export function readOfficialMobileCatalog(raw: unknown): MobileInstallCatalog | null {
+	if (!isRecord(raw) || raw.schema !== 1 || raw.appId !== "com.pideck.mobile" || raw.channel !== "stable") return null;
+	const android = readOfficialMobileApk(raw);
+	const ios = readIosListing(raw.ios);
+	return {
+		...(android ? { android: { version: android.version } } : {}),
+		...(ios ? { ios } : {}),
+	};
 }
 
 function assertRedirectHost(url: string): void {
@@ -204,6 +238,15 @@ export class MobileApkOffer {
 	async status(): Promise<MobileApkInfo> {
 		const cached = await this.cached();
 		return cached ? { ready: true, version: cached.version } : { ready: false };
+	}
+
+	/** 只拉官方清单 JSON，不下载安装包。 */
+	async catalog(): Promise<MobileApkInfo> {
+		const manifestBytes = await fetchFirst(this.fetchImpl, MOBILE_APK_MANIFEST_URLS, MANIFEST_TIMEOUT_MS, MAX_MANIFEST_BYTES);
+		const catalog = readOfficialMobileCatalog(JSON.parse(Buffer.from(manifestBytes).toString("utf8")));
+		if (!catalog) throw new Error("MOBILE_APK_MANIFEST_REJECTED");
+		const cached = await this.cached();
+		return { ready: Boolean(cached), version: cached?.version, catalog };
 	}
 
 	prepare(): Promise<MobileApkInfo> {
