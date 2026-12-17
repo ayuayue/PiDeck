@@ -3,18 +3,22 @@ import { getAppLogger } from "./logging/sharedLogger";
 import { resolveLogoStyle, type LogoStyle } from "../shared/types/settings";
 // electron-vite ?asset：构建时复制到输出目录并返回运行时路径（与 index.ts 的 iconPath 同模式）
 import classicIconPath from "../../build/icon.png?asset";
+import classicMacIconPath from "../../build/icon-classic-mac.png?asset";
 import classicWindowsIconPath from "../../build/icon-classic-windows.png?asset";
 import piTuiIconPath from "../../build/icon-pi-tui.png?asset";
+import piTuiMacIconPath from "../../build/icon-pi-tui-mac.png?asset";
 import piTuiWindowsIconPath from "../../build/icon-pi-tui-windows.png?asset";
 import classicTrayIconPath from "../../build/icon-classic-tray.png?asset";
 import classicTrayDarkIconPath from "../../build/icon-classic-tray-dark.png?asset";
 import piTuiTrayIconPath from "../../build/icon-pi-tui-tray.png?asset";
 
-// Dock 需要外层留白，Windows 则使用与 exe 同占比的图标；自定义图片始终保持用户提供的比例。
-const classicPlatformIconPath = process.platform === "win32" ? classicWindowsIconPath : classicIconPath;
-const piTuiPlatformIconPath = process.platform === "win32" ? piTuiWindowsIconPath : piTuiIconPath;
+// 各平台留白不同：macOS 与 icns 同占比，Windows 与 exe 同占比，其余用 Linux 图标；自定义图片始终保持用户提供的比例。
+const windowLogoPaths: Partial<Record<NodeJS.Platform, Record<"classic" | "pi-tui", string>>> = {
+	darwin: { classic: classicMacIconPath, "pi-tui": piTuiMacIconPath },
+	win32: { classic: classicWindowsIconPath, "pi-tui": piTuiWindowsIconPath },
+};
 const logoPaths = {
-	window: { classic: classicPlatformIconPath, "pi-tui": piTuiPlatformIconPath },
+	window: windowLogoPaths[process.platform] ?? { classic: classicIconPath, "pi-tui": piTuiIconPath },
 	tray: { classic: classicTrayIconPath, "pi-tui": piTuiTrayIconPath },
 };
 
