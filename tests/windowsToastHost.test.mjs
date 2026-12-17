@@ -52,10 +52,12 @@ test("宿主弹出去掉 protocol，避免点击再拉起进程", () => {
 	assert.equal(host.nativeWindowHandleToken(Buffer.alloc(8)), undefined);
 });
 
-test("只有 Windows 上的 Electron 进程才启动宿主", () => {
-	assert.equal(host.shouldUseWindowsToastHost({ platform: "win32", electron: "43.8.7" }), true);
+test("toast 宿主只用于打包版 Windows Electron，开发版通过 Electron click 事件唤回窗口", () => {
+	assert.equal(host.shouldUseWindowsToastHost({ platform: "win32", electron: "43.8.7", isPackaged: true }), true);
+	assert.equal(host.shouldUseWindowsToastHost({ platform: "win32", electron: "43.8.7", isPackaged: false }), false);
+	assert.equal(host.shouldUseWindowsToastHost({ platform: "win32", electron: "43.8.7" }), false);
 	assert.equal(host.shouldUseWindowsToastHost({ platform: "win32" }), false);
-	assert.equal(host.shouldUseWindowsToastHost({ platform: "darwin", electron: "43.8.7" }), false);
+	assert.equal(host.shouldUseWindowsToastHost({ platform: "darwin", electron: "43.8.7", isPackaged: true }), false);
 	assert.equal(host.shouldUseWindowsToastHost(), false);
 });
 

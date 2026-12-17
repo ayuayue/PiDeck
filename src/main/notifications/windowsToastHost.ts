@@ -57,8 +57,8 @@ export function nativeWindowHandleToken(handle: Buffer | null | undefined): stri
 	return value === 0n ? undefined : value.toString();
 }
 
-export function shouldUseWindowsToastHost(env: { platform: string; electron?: string } = { platform: process.platform, electron: process.versions.electron }): boolean {
-	return env.platform === "win32" && Boolean(env.electron);
+export function shouldUseWindowsToastHost(env: { platform: string; electron?: string; isPackaged?: boolean } = { platform: process.platform, electron: process.versions.electron, isPackaged: packagedApp }): boolean {
+	return env.platform === "win32" && Boolean(env.electron) && env.isPackaged === true;
 }
 
 type PendingToast = {
@@ -75,6 +75,7 @@ type PendingToast = {
 
 let configuredAumid: string | null = null;
 let targetHwnd: (() => Buffer | null) | null = null;
+let packagedApp = false;
 let hostRevealedAt = 0;
 let child: ChildProcessWithoutNullStreams | null = null;
 let ready = false;
@@ -87,9 +88,10 @@ let readyTimer: ReturnType<typeof setTimeout> | null = null;
 const pending = new Map<string, PendingToast>();
 
 /** 与 `app.setAppUserModelId` 同一份字符串。未登记时退回 Electron，避免通知归属错位。 */
-export function configureWindowsToastHost(aumid: string, hwnd?: () => Buffer | null): void {
+export function configureWindowsToastHost(aumid: string, hwnd?: () => Buffer | null, isPackaged = false): void {
 	configuredAumid = aumid;
 	targetHwnd = hwnd ?? null;
+	packagedApp = isPackaged;
 }
 
 /** 宿主刚把窗口前置过。`revealMainWindow` 消费后不再走置顶抢前台，避免把还原动画掐掉。 */
