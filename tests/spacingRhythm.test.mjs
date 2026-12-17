@@ -91,6 +91,9 @@ test("process fold and session groups keep inner gap below the enclosing gap", (
 	const timeline = read("src/renderer/src/styles/timeline.css");
 	const turn = read("src/renderer/src/components/session/turn/TurnRow.tsx");
 	const groups = read("src/renderer/src/components/sidebar/SessionGroupsSection.tsx");
+	const events = read("src/renderer/src/components/session/TimelineEventCards.tsx");
+	const tools = read("src/renderer/src/components/session/ToolCallComponents.tsx");
+	const images = read("src/renderer/src/components/session/ToolResultImages.tsx");
 	assert.match(block(timeline, "\\.execution-summary-details"), /margin-top:\s*var\(--space-2\)/);
 	assert.match(turn, /className="flex min-w-0 flex-col gap-3"/);
 	assert.match(turn, /turn-row group\/turn mb-6/);
@@ -98,6 +101,12 @@ test("process fold and session groups keep inner gap below the enclosing gap", (
 	assert.match(groups, /className="space-y-1 animate-pideck-tree-in"/);
 	assert.match(groups, /className="ml-3 space-y-0 border-l/);
 	assert.doesNotMatch(groups, /ml-3 space-y-1/);
+	assert.match(events, /relative ml-5 mt-1 rounded-b-sm/);
+	assert.doesNotMatch(events, /ml-5 mt-1 mb-2/);
+	assert.match(tools, /relative ml-5 mt-1 rounded-b-sm/);
+	assert.doesNotMatch(tools, /ml-5 mt-1 mb-2/);
+	assert.match(images, /mt-1 ml-5 flex flex-wrap gap-2/);
+	assert.doesNotMatch(images, /mt-1 mb-2 ml-5/);
 });
 
 test("web, phone, and slash menu keep inner gap below the enclosing gap", () => {

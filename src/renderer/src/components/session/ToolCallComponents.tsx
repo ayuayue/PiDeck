@@ -403,7 +403,7 @@ export const ToolCard = memo(function ToolCard(props: {
 						{props.message.images && props.message.images.length > 0 && <ToolResultImages images={props.message.images} />}
 						{expanded && props.sessionId && typeof props.message.meta?.deferredImageCount === "number" && typeof props.message.meta.entryId === "string" && <DeferredToolImages key={props.message.meta.entryId} sessionId={props.sessionId} entryId={props.message.meta.entryId} />}
 						{expanded && (
-							<div className="relative ml-5 mt-1 mb-2 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
+							<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
 								{isAskCard && askCard ? (
 									<div className="ask-question-card-tool-inner">
 										<div className="ask-question-card-title">

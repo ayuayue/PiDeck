@@ -48,7 +48,7 @@ export const ToolResultImages = memo(function ToolResultImages(props: { images: 
 	const previewSrc = preview ? imageContentSrc(preview.image) : null;
 	return (
 		<>
-			<div className="mt-1 mb-2 ml-5 flex flex-wrap gap-2 pl-3">
+			<div className="mt-1 ml-5 flex flex-wrap gap-2 pl-3">
 				{props.images.map((image, index) => {
 					const src = imageContentSrc(image);
 					if (!src) return null;
