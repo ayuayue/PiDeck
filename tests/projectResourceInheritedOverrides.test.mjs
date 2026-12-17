@@ -37,6 +37,19 @@ test("未迁移旧文件的私有字段仍作兜底（迁移会清掉它们）",
 	assert.deepEqual([...overrides.disabledGlobalSkills], ["pi-global:legacy"]);
 });
 
+test("project packages delta整包停用只暴露完整四类排除形态，部分过滤不算", () => {
+	const overrides = projectResourceOverridesFromRecord({
+		packages: [
+			{ source: "npm:office", autoload: false, extensions: ["!*", "!.*"], skills: ["!*", "!.*"], prompts: ["!*", "!.*"], themes: ["!*", "!.*"] },
+			{ source: "npm:partial", autoload: false, skills: ["-skills/a/SKILL.md"] },
+			{ source: "npm:project-install", extensions: [], skills: [], prompts: [], themes: [] },
+			"npm:string-package",
+		],
+	});
+	assert.deepEqual([...overrides.disabledGlobalPackages], ["npm:office"]);
+	assert.deepEqual([...overrides.disabledGlobalExtensions], []);
+});
+
 test("native 分支：toggleInheritedResource 写「路径 plain + -路径」，回读按路径报停用", async () => {
 	const root = mkdtempSync(join(tmpdir(), "pideck-inherited-"));
 	try {

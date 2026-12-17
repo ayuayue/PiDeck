@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 2c161e87ebeccff97f29cdf74921b284b70888d0ad2a32b8d11897595247e12f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 6d27fd404eb4a83fa127395193166e28e0cc517af84db84bd5f96e8cd58fcdb1（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -3786,6 +3786,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.installed": "已安裝",
 	// 扩展管理：pi list 输出的 "(filtered)" 标记（settings 里对象形式配置，只选择性加载资源）
 	"config.extensionFiltered": "過濾式安裝",
+	"config.extensionPartiallyEnabled": "部分啟用",
 	// 推荐扩展列表的本地化描述（ExtensionsTab 按 descriptionKey 取文案）
 	"config.extRecommended.piDeckTodo": "PiDeck 內建：當前有效計劃 TODO 擴充套件，支援顯式替換、恢復和分支級持久化，並在對話中追蹤任務進度。",
 	"config.extRecommended.piDeckPlanMode": "PiDeck 內建：計劃模式擴充套件，讓 AI 在回覆前首先生成執行計劃，複雜任務一目瞭然。",

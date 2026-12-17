@@ -918,7 +918,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 			.then((result) => result.skills)
 			.catch(() => []);
 		const projectSkills = effectiveProjectId ? desktopApi.projectResources.list(effectiveProjectId).catch(() => undefined) : Promise.resolve(undefined);
-		const discovered = desktopApi.projectResources.discovery(effectiveProjectId ?? undefined).catch(() => ({ projectResourcesAllowed: false, overrides: { disabledGlobalExtensions: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] }, skills: [], prompts: [], extensions: [] }));
+		const discovered = desktopApi.projectResources.discovery(effectiveProjectId ?? undefined).catch(() => ({ projectResourcesAllowed: false, overrides: { disabledGlobalExtensions: [], disabledGlobalPackages: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] }, skills: [], prompts: [], extensions: [] }));
 		void Promise.all([globalSkills, projectSkills, discovered]).then(([global, project, resources]) => {
 			if (!current) return;
 			const skills = [...(project?.skills ?? []), ...global, ...resources.skills];

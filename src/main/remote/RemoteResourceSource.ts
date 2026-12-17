@@ -142,7 +142,7 @@ export function createResourceScope(home, root, fs, path, crypto, createConfig, 
 	/* Project-level "disabled inherited resources" are the same native '-<path>' rules pi reads; the page shows
 	   them as overrides so a project can switch a global skill off without touching the host's files. */
 	function overrides(settings) {
-		const result = { disabledGlobalSkills: [], disabledGlobalPrompts: [], disabledGlobalExtensions: [] };
+		const result = { disabledGlobalSkills: [], disabledGlobalPrompts: [], disabledGlobalExtensions: [], disabledGlobalPackages: [] };
 		const fields = { skills: "disabledGlobalSkills", prompts: "disabledGlobalPrompts", extensions: "disabledGlobalExtensions" };
 		for (const kind of Object.keys(fields)) {
 			const seen = new Set();

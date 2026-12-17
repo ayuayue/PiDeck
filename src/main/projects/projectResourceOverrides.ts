@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { ProjectInheritedResourceToggleInput, ProjectResourceOverrides } from "../../shared/types";
+import { isPackageDeltaFullyDisabled } from "../config/piResourceRules";
 
 const OVERRIDE_FIELDS = {
 	extension: "pideckDisabledGlobalExtensions",
@@ -47,10 +48,26 @@ function nativeDisabledValues(settings: Record<string, unknown>, kind: keyof typ
 	return [...disabled];
 }
 
+function disabledPackageSources(settings: Record<string, unknown>): string[] {
+	if (!Array.isArray(settings.packages)) return [];
+	const result: string[] = [];
+	const seen = new Set<string>();
+	for (const entry of settings.packages) {
+		// 项目层 packages delta 是整包继承覆盖；以四类全关 pattern 形态判定整包停用。
+		if (!isRecord(entry) || entry.autoload !== false || typeof entry.source !== "string") continue;
+		const source = entry.source.trim();
+		if (!source || seen.has(source) || !isPackageDeltaFullyDisabled(entry)) continue;
+		seen.add(source);
+		result.push(source);
+	}
+	return result;
+}
+
 function overridesFromRecord(settings: Record<string, unknown>): ProjectResourceOverrides {
 	return {
 		// 原生精确规则优先；pideckDisabledGlobal* 是原生规则改造前的私有字段，仅未迁移旧文件还有，读出来兑底。
 		disabledGlobalExtensions: [...nativeDisabledValues(settings, "extension", (entry) => entry), ...stringArray(settings[OVERRIDE_FIELDS.extension])],
+		disabledGlobalPackages: disabledPackageSources(settings),
 		disabledGlobalSkills: [...nativeDisabledValues(settings, "skill", (entry) => entry.toLowerCase()), ...stringArray(settings[OVERRIDE_FIELDS.skill], (entry) => entry.toLowerCase())],
 		disabledGlobalPrompts: [...nativeDisabledValues(settings, "prompt", (entry) => entry.toLowerCase()), ...stringArray(settings[OVERRIDE_FIELDS.prompt], (entry) => entry.toLowerCase())],
 	};
@@ -63,6 +80,7 @@ export function projectResourceOverridesFromRecord(settings: Record<string, unkn
 export function emptyProjectResourceOverrides(): ProjectResourceOverrides {
 	return {
 		disabledGlobalExtensions: [],
+		disabledGlobalPackages: [],
 		disabledGlobalSkills: [],
 		disabledGlobalPrompts: [],
 	};

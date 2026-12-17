@@ -420,6 +420,23 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 	});
 
 	// 技能页的草稿状态与增删改动作（搬迁到 config/configModal/useConfigSkillsEditing，行为不变）。
+	const skillsEditing = useConfigSkillsEditing({
+		api,
+		resourceScope,
+		projectId,
+		effectiveProjectId,
+		hasProject,
+		resourceOptions,
+		blockResourceMutation,
+		resourceGenerationRef,
+		bumpResourceGeneration,
+		setDiscoveryData,
+		setProjectResourcesData,
+		clearDirty,
+		setError,
+		notify: showToast,
+		scheduleUiTimer,
+	});
 	const {
 		skillsData,
 		creatingSkill,
@@ -439,29 +456,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 		editGlobalSaving,
 		editGlobalSaved,
 		refreshSkills,
-		handleCreateSkill,
-		handleToggleSkill,
-		confirmDeleteSkill,
-		handleRenameGlobalSkill,
-		handleEditGlobalSkill,
-		saveGlobalSkillEditor,
-	} = useConfigSkillsEditing({
-		api,
-		resourceScope,
-		projectId,
-		effectiveProjectId,
-		hasProject,
-		resourceOptions,
-		blockResourceMutation,
-		resourceGenerationRef,
-		bumpResourceGeneration,
-		setDiscoveryData,
-		setProjectResourcesData,
-		clearDirty,
-		setError,
-		notify: showToast,
-		scheduleUiTimer,
-	});
+	} = skillsEditing;
 
 	// 提示词模板页的草稿状态与增删改动作（搬迁到 config/configModal/useConfigPromptsEditing，行为不变）。
 	const {
@@ -842,7 +837,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 		handleSaveTrust,
 		handleSaveWslMcp,
 		handleSaveRaw,
-		saveGlobalSkillEditor,
+		saveGlobalSkillEditor: skillsEditing.saveGlobalSkillEditor,
 		handleSaveEditPrompt,
 		securitySectionRef,
 		dshConfigRef,
@@ -1170,11 +1165,12 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 								onChangeNewName={setNewSkillName}
 								onChangeNewDescription={setNewSkillDescription}
 								onChangeNewLocation={setNewSkillLocationId}
-								onCreate={handleCreateSkill}
-								onToggle={handleToggleSkill}
+								onCreate={skillsEditing.handleCreateSkill}
+								onToggle={skillsEditing.handleToggleSkill}
+								onToggleDiscovered={skillsEditing.handleToggleDiscoveredSkill}
 								onDelete={setDeleteSkillConfirm}
-								onEdit={handleEditGlobalSkill}
-								onRename={handleRenameGlobalSkill}
+								onEdit={skillsEditing.handleEditGlobalSkill}
+								onRename={skillsEditing.handleRenameGlobalSkill}
 							/>
 						</TabsContent>
 						<TabsContent value="prompts" className="config-main min-w-0">
@@ -1335,7 +1331,7 @@ function ConfigModalContent(props: ConfigModalContentProps) {
 
 			<ConfigModalDialogs
 				deleteSkillConfirm={deleteSkillConfirm}
-				confirmDeleteSkill={confirmDeleteSkill}
+				confirmDeleteSkill={skillsEditing.confirmDeleteSkill}
 				setDeleteSkillConfirm={setDeleteSkillConfirm}
 				uninstallExtensionConfirm={uninstallExtensionConfirm}
 				confirmUninstallExtension={confirmUninstallExtension}

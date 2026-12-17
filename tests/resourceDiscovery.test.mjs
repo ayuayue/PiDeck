@@ -50,6 +50,9 @@ test("discoverSkills covers packages, explicit settings paths, and ancestor .age
 		assert.deepEqual(names, ["ancestor-skill", "custom-skill", "pkg-skill"]);
 		const byName = new Map(skills.map((skill) => [skill.name, skill]));
 		assert.equal(byName.get("pkg-skill").sourceId, "package-user");
+		assert.equal(byName.get("pkg-skill").packageSource, packageRoot);
+		assert.equal(byName.get("pkg-skill").packageRelativePath, "skills/pkg-skill/SKILL.md");
+		assert.equal(byName.get("custom-skill").packageSource, undefined, "settings 显式路径不是包来源，不接包内开关");
 		assert.equal(byName.get("custom-skill").sourceId, "settings-user");
 		assert.equal(byName.get("ancestor-skill").sourceId, "ancestor-agents");
 		assert.equal(byName.get("ancestor-skill").userOnly, true);

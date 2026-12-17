@@ -111,7 +111,7 @@ export function parsePiListOutput(raw: string): PiExtensionSummary[] {
  * 而开关只在磁盘上改条目形态（整包停用对象 / 折回纯字符串），缓存不会自己更新；
  * pi list 又只看「条目是不是对象」，整包停用与历史空对象都会被算成 filtered。
  */
-export type ExtensionNativeState = { enabled: boolean; filtered?: boolean };
+export type ExtensionNativeState = { enabled: boolean; filtered?: boolean; partiallyEnabled?: boolean };
 
 /**
  * 当前参与冲突检测的内置扩展与关键词。
@@ -313,6 +313,7 @@ export class PiExtensionCatalog {
 				// 而开关只改磁盘条目形态（整包停用对象 / 折回字符串），缓存不会自己更新。
 				// 原生侧不可判定（undefined，如继承层）时保留 pi list 的结论。
 				if (native?.filtered !== undefined) ext.filtered = native.filtered;
+				if (native?.partiallyEnabled !== undefined) ext.partiallyEnabled = native.partiallyEnabled;
 			}
 		}
 	}

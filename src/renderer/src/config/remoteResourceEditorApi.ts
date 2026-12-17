@@ -514,6 +514,9 @@ export function createRemoteResourceEditorApi(api: PiDesktopApi, hostId: string,
 				await load();
 				return { ok: true };
 			},
+			piResourcesSetPackageResource: async () => {
+				throw new Error(C.unsupported);
+			},
 		},
 	};
 }

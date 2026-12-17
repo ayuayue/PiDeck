@@ -1,5 +1,6 @@
 import { gitPanelChannels } from "./ipcGitPanelChannels";
 import { windowChannels } from "./ipcWindowChannels";
+import { piResourceChannels } from "./ipcPiResourceChannels";
 
 export const ipcChannels = {
 	// Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
@@ -861,10 +862,8 @@ export const ipcChannels = {
 	mcpLoginUrl: "mcp:login-url",
 	resourceImportScan: "resource-import:scan",
 	resourceImportApply: "resource-import:apply",
-	/** pi 原生资源配置摘要（内置扩展开关 + 四类资源数组原文）。 */
-	piResourcesSummary: "pi-resources:summary",
-	/** 切换 pi 原生内置扩展（mcp / llama.cpp / codemode / tool-search）。 */
-	piResourcesSetBuiltin: "pi-resources:set-builtin",
+	// pi 原生资源配置通道（piResources*）集中在 ipcPiResourceChannels.ts。
+	...piResourceChannels,
 	/** 只读返回 pi 全局配置目录（渲染层展示源文件实际编辑位置）。 */
 	configGetDir: "config:get-dir",
 	configSaveModels: "config:save-models",

@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { PiResourceConfigService, projectExtensionEnabled, projectExtensionFiltered, isPackageSource, isExactEntryFor, packageSourceOf, isPackageDelta, isEntryDisabled, packageFilterSnapshot, restorePackageDefaults } = loadTsCommonJs("src/main/config/PiResourceConfigService.ts");
+const { PiResourceConfigService, projectExtensionEnabled, projectExtensionFiltered, projectPackagePartiallyEnabled, isPackageSource, isExactEntryFor, packageSourceOf, isPackageDelta, isEntryDisabled, packageFilterSnapshot, restorePackageDefaults } = loadTsCommonJs("src/main/config/PiResourceConfigService.ts");
 const { PiResourceStateStore, packageSnapshotFingerprint } = loadTsCommonJs("src/main/config/PiResourceStateStore.ts");
 
 function setupProject() {
@@ -230,7 +230,7 @@ test("string-form entry with prior partial filters restores those filters", asyn
 	}
 });
 
-test("project package delta uses pattern sets on disable and enable", async () => {
+test("project package delta restores prior project delta filters after disable/enable", async () => {
 	const { service, projectRoot, cleanup } = setupProject();
 	try {
 		writeFileSync(join(projectRoot, ".pi", "settings.json"), JSON.stringify({ packages: [{ source: "npm:demo", autoload: false, skills: ["custom/SKILL.md"] }] }), "utf8");
@@ -238,10 +238,154 @@ test("project package delta uses pattern sets on disable and enable", async () =
 		assert.equal(off.ok, true);
 		const entry = readJson(join(projectRoot, ".pi", "settings.json")).packages[0];
 		assert.equal(entry.autoload, false);
-		assert.deepEqual(entry.skills, ["!*", "!.*"]);
+		for (const kind of ["extensions", "skills", "prompts", "themes"]) assert.deepEqual(entry[kind], ["!*", "!.*"], kind);
 		const on = await service.setPackageEnabled({ scope: { scope: "project", projectId: "p1" }, resourceId: "npm:demo", enabled: true });
 		assert.equal(on.ok, true);
-		assert.deepEqual(readJson(join(projectRoot, ".pi", "settings.json")).packages[0].skills, ["*", ".*"]);
+		// 启用恢复停用前的项目 delta 过滤，不留下一个强制全开的 * 覆盖
+		assert.deepEqual(readJson(join(projectRoot, ".pi", "settings.json")).packages[0], { source: "npm:demo", autoload: false, skills: ["custom/SKILL.md"] });
+	} finally {
+		cleanup();
+	}
+});
+
+test("project package toggle creates inherited-package delta on disable and removes it on enable", async () => {
+	const { service, agentDir, projectRoot, cleanup } = setupProject();
+	try {
+		const globalSettings = join(agentDir, "settings.json");
+		const projectSettings = join(projectRoot, ".pi", "settings.json");
+		writeFileSync(globalSettings, JSON.stringify({ packages: ["npm:demo"] }), "utf8");
+		writeFileSync(projectSettings, JSON.stringify({ extensions: ["-" + join(agentDir, "npm", "node_modules", "demo")] }), "utf8");
+
+		const off = await service.setExtensionEnabled({ scope: { scope: "project", projectId: "p1" }, source: "npm:demo", enabled: false });
+		assert.equal(off.ok, true, JSON.stringify(off));
+		assert.deepEqual(readJson(projectSettings).packages, [
+			{
+				source: "npm:demo",
+				autoload: false,
+				extensions: ["!*", "!.*"],
+				skills: ["!*", "!.*"],
+				prompts: ["!*", "!.*"],
+				themes: ["!*", "!.*"],
+			},
+		]);
+		assert.deepEqual(readJson(globalSettings).packages, ["npm:demo"], "global declaration untouched");
+
+		// 重复停用幂等：不重复插条目，也不覆盖停用前的 absent 快照
+		const offAgain = await service.setExtensionEnabled({ scope: { scope: "project", projectId: "p1" }, source: "npm:demo", enabled: false });
+		assert.equal(offAgain.ok, true);
+		assert.equal(readJson(projectSettings).packages.length, 1);
+
+		const on = await service.setExtensionEnabled({ scope: { scope: "project", projectId: "p1" }, source: "npm:demo", enabled: true });
+		assert.equal(on.ok, true, JSON.stringify(on));
+		assert.deepEqual(readJson(projectSettings).packages, [], "启用删除项目 delta，回到继承全局");
+		// 重复启用幂等成功，不制造空覆盖
+		const onAgain = await service.setExtensionEnabled({ scope: { scope: "project", projectId: "p1" }, source: "npm:demo", enabled: true });
+		assert.equal(onAgain.ok, true);
+		assert.deepEqual(readJson(projectSettings).packages, []);
+	} finally {
+		cleanup();
+	}
+});
+
+test("package resource toggle writes per-skill +/- globally and preserves other fields", async () => {
+	const { service, agentDir, cleanup } = setupProject();
+	try {
+		const settings = join(agentDir, "settings.json");
+		writeFileSync(settings, JSON.stringify({ packages: [{ source: "npm:office", skills: ["-skills/a/SKILL.md"], extensions: ["extensions/x.ts"], custom: 1 }] }), "utf8");
+		const off = await service.setPackageResourceEnabled({ scope: { scope: "global" }, source: "npm:office", kind: "skills", relativePath: "skills/b/SKILL.md", enabled: false });
+		assert.equal(off.ok, true, JSON.stringify(off));
+		const entry = readJson(settings).packages[0];
+		assert.deepEqual(entry.skills, ["-skills/a/SKILL.md", "-skills/b/SKILL.md"]);
+		assert.deepEqual(entry.extensions, ["extensions/x.ts"]);
+		assert.equal(entry.custom, 1);
+		// 从整类关闭 [] 开单项：必须转成 !* + 精确路径，不能变成全开
+		writeFileSync(settings, JSON.stringify({ packages: [{ source: "npm:office", extensions: [], skills: [], prompts: [], themes: [] }] }), "utf8");
+		const one = await service.setPackageResourceEnabled({ scope: { scope: "global" }, source: "npm:office", kind: "skills", relativePath: "skills/office/SKILL.md", enabled: true });
+		assert.equal(one.ok, true, JSON.stringify(one));
+		const enabledEntry = readJson(settings).packages[0];
+		assert.deepEqual(enabledEntry.skills, ["!*", "+skills/office/SKILL.md"]);
+		assert.deepEqual(enabledEntry.extensions, []);
+		assert.deepEqual(enabledEntry.prompts, []);
+		assert.deepEqual(enabledEntry.themes, []);
+		// 字符串形态包条目：备份及恢复写回对象，停单项只写精确 - 路径
+		writeFileSync(settings, JSON.stringify({ packages: ["npm:office"] }), "utf8");
+		await service.setPackageResourceEnabled({ scope: { scope: "global" }, source: "npm:office", kind: "skills", relativePath: "skills/other/SKILL.md", enabled: false });
+		assert.deepEqual(readJson(settings).packages[0], { source: "npm:office", skills: ["-skills/other/SKILL.md"] });
+		// 再开启该单项：回到无过滤默认形态（纯字符串），不留 +path 过滤对象
+		await service.setPackageResourceEnabled({ scope: { scope: "global" }, source: "npm:office", kind: "skills", relativePath: "skills/other/SKILL.md", enabled: true });
+		assert.equal(readJson(settings).packages[0], "npm:office");
+	} finally {
+		cleanup();
+	}
+});
+
+test("project package skill toggle creates/updates delta without touching global settings", async () => {
+	const { service, agentDir, projectRoot, cleanup } = setupProject();
+	try {
+		const globalSettings = join(agentDir, "settings.json");
+		const projectSettings = join(projectRoot, ".pi", "settings.json");
+		writeFileSync(globalSettings, JSON.stringify({ packages: ["npm:office"] }), "utf8");
+		writeFileSync(projectSettings, JSON.stringify({}), "utf8");
+		const off = await service.setPackageResourceEnabled({ scope: { scope: "project", projectId: "p1" }, source: "npm:office", kind: "skills", relativePath: "skills/other/SKILL.md", enabled: false });
+		assert.equal(off.ok, true, JSON.stringify(off));
+		assert.deepEqual(readJson(projectSettings).packages, [{ source: "npm:office", autoload: false, skills: ["-skills/other/SKILL.md"] }]);
+		assert.deepEqual(readJson(globalSettings).packages, ["npm:office"]);
+		// 再开同一项：同一 delta 里替换为精确 +（若全局该包被关，仍能项目单独启用）
+		const on = await service.setPackageResourceEnabled({ scope: { scope: "project", projectId: "p1" }, source: "npm:office", kind: "skills", relativePath: "skills/other/SKILL.md", enabled: true });
+		assert.equal(on.ok, true, JSON.stringify(on));
+		assert.deepEqual(readJson(projectSettings).packages, [{ source: "npm:office", autoload: false, skills: ["+skills/other/SKILL.md"] }]);
+		// 整包停用 delta 上单独开一个 skill：全关 pattern 保留，追加 + 覆盖
+		writeFileSync(
+			projectSettings,
+			JSON.stringify({
+				packages: [
+					{
+						source: "npm:office",
+						autoload: false,
+						extensions: ["!*", "!.*"],
+						skills: ["!*", "!.*"],
+						prompts: ["!*", "!.*"],
+						themes: ["!*", "!.*"],
+					},
+				],
+			}),
+			"utf8",
+		);
+		const rescue = await service.setPackageResourceEnabled({ scope: { scope: "project", projectId: "p1" }, source: "npm:office", kind: "skills", relativePath: "skills/office/SKILL.md", enabled: true });
+		assert.equal(rescue.ok, true, JSON.stringify(rescue));
+		const delta = readJson(projectSettings).packages[0];
+		assert.deepEqual(delta.skills, ["!*", "!.*", "+skills/office/SKILL.md"]);
+		assert.deepEqual(delta.extensions, ["!*", "!.*"]);
+		assert.deepEqual(delta.prompts, ["!*", "!.*"]);
+		assert.deepEqual(delta.themes, ["!*", "!.*"]);
+	} finally {
+		cleanup();
+	}
+});
+
+test("package resource toggle rejects invalid relative paths and missing packages", async () => {
+	const { service, agentDir, cleanup } = setupProject();
+	try {
+		writeFileSync(join(agentDir, "settings.json"), JSON.stringify({ packages: ["npm:office"] }), "utf8");
+		for (const bad of ["", "/abs/SKILL.md", "C:\\x\\SKILL.md", "../escape/SKILL.md", "skills/*.md"]) {
+			const result = await service.setPackageResourceEnabled({ scope: { scope: "global" }, source: "npm:office", kind: "skills", relativePath: bad, enabled: false });
+			assert.equal(result.ok, false, bad);
+		}
+		const missing = await service.setPackageResourceEnabled({ scope: { scope: "global" }, source: "npm:missing", kind: "skills", relativePath: "skills/a/SKILL.md", enabled: false });
+		assert.equal(missing.ok, false);
+		assert.match(missing.error ?? "", /Package not found/);
+	} finally {
+		cleanup();
+	}
+});
+
+test("project package delta cannot be created for a package absent from global settings", async () => {
+	const { service, projectRoot, cleanup } = setupProject();
+	try {
+		const result = await service.setPackageEnabled({ scope: { scope: "project", projectId: "p1" }, resourceId: "npm:missing", enabled: false });
+		assert.equal(result.ok, false);
+		assert.match(result.error ?? "", /Package not found in this scope/);
+		assert.equal(existsSync(join(projectRoot, ".pi", "settings.json")), false, "失败时不得创建或写入项目配置");
 	} finally {
 		cleanup();
 	}
@@ -309,6 +453,10 @@ test("state store snapshot is idempotent and detects external changes", () => {
 		assert.equal(store.isPackageSnapshotCurrent(key, { source: "npm:demo", extensions: ["external.ts"] }), false);
 		store.clearPackageSnapshot(key);
 		assert.equal(store.takePackageSnapshot(key), undefined);
+		store.savePackageSnapshot(key, {}, { absent: true });
+		assert.equal(store.isPackageSnapshotAbsent(key), true);
+		store.clearPackageSnapshot(key);
+		assert.equal(store.isPackageSnapshotAbsent(key), false);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
 	}
@@ -416,6 +564,22 @@ test("projectExtensionFiltered：整包停用/空对象不算过滤式安装，�
 	assert.equal(projectExtensionFiltered({ source: "npm:missing", packages }), undefined);
 	assert.equal(projectExtensionFiltered({ source: "npm:plain", packages: null }), undefined);
 	assert.equal(projectExtensionFiltered({ source: "local-ext.ts", packages }), undefined);
+});
+
+test("projectPackagePartiallyEnabled：同时有启用与停用覆盖才报部分启用", () => {
+	const packages = [
+		"npm:plain",
+		{ source: "npm:one-off", skills: ["-skills/a/SKILL.md"] },
+		{ source: "npm:partial", skills: ["-skills/a/SKILL.md", "+skills/b/SKILL.md"] },
+		{ source: "npm:delta-one-off", autoload: false, skills: ["-skills/a/SKILL.md"] },
+		{ source: "npm:delta-partial", autoload: false, skills: ["!*", "!.*", "+skills/a/SKILL.md"] },
+	];
+	assert.equal(projectPackagePartiallyEnabled({ source: "npm:plain", packages }), false);
+	assert.equal(projectPackagePartiallyEnabled({ source: "npm:one-off", packages }), false, "只关了一个：包仍算启用，不报部分");
+	assert.equal(projectPackagePartiallyEnabled({ source: "npm:partial", packages }), true);
+	assert.equal(projectPackagePartiallyEnabled({ source: "npm:delta-one-off", packages }), false);
+	assert.equal(projectPackagePartiallyEnabled({ source: "npm:delta-partial", packages }), true);
+	assert.equal(projectPackagePartiallyEnabled({ source: "npm:plain", packages: null }), false);
 });
 
 test("回归：启用包扩展后读回不再是停用（服务写入 + 投影联合）", async () => {

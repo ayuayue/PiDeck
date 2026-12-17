@@ -88,6 +88,7 @@ export function ExtensionTableRow(props: {
 						    四类空数组也是对象——用户只是关了开关，不该被说成过滤式安装；
 						    重新启用后条目已折回纯字符串（collapsePackageEntry），徽标自然不会回来。 */}
 						{extension.filtered && effectiveEnabled && <span className="text-micro text-muted-foreground">{t("config.extensionFiltered")}</span>}
+						{extension.partiallyEnabled && effectiveEnabled && <span className="text-micro text-muted-foreground">{t("config.extensionPartiallyEnabled")}</span>}
 						{disabled && <span className="text-micro text-muted-foreground">{t("config.extensionDisabledBadge")}</span>}
 					</div>
 					<span className="truncate font-mono text-caption text-muted-foreground">{extension.source}</span>

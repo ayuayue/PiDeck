@@ -3779,6 +3779,7 @@ export const zhCN = {
 	"config.installed": "已安装",
 	// 扩展管理：pi list 输出的 "(filtered)" 标记（settings 里对象形式配置，只选择性加载资源）
 	"config.extensionFiltered": "过滤式安装",
+	"config.extensionPartiallyEnabled": "部分启用",
 	// 推荐扩展列表的本地化描述（ExtensionsTab 按 descriptionKey 取文案）
 	"config.extRecommended.piDeckTodo": "PiDeck 内置：当前有效计划 TODO 扩展，支持显式替换、恢复和分支级持久化，并在对话中追踪任务进度。",
 	"config.extRecommended.piDeckPlanMode": "PiDeck 内置：计划模式扩展，让 AI 在回复前首先生成执行计划，复杂任务一目了然。",

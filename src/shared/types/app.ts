@@ -115,6 +115,8 @@ export type ConfigFileReadResult<T> = {
 export type ProjectResourceOverrides = {
 	/** 当前项目禁用的全局扩展 source；不修改全局启用状态。 */
 	disabledGlobalExtensions: string[];
+	/** 当前项目用 packages delta 整包停用的全局包 source（含该包提供的 skills/prompts/themes）。 */
+	disabledGlobalPackages: string[];
 	/** 当前项目禁用的全局技能稳定键（sourceId:name）。 */
 	disabledGlobalSkills: string[];
 	/** 当前项目禁用的全局提示词稳定键（规范化 name）。 */
@@ -149,6 +151,9 @@ export type ProjectResourceDiscoveryResult = {
 		sourceLabel: string;
 		description: string;
 		userOnly?: boolean;
+		/** 包来源技能：所属包 source 与相对包根的 POSIX 路径，用于包内单项开关。 */
+		packageSource?: string;
+		packageRelativePath?: string;
 		enabled: boolean;
 		managed: boolean;
 	}>;
@@ -195,6 +200,8 @@ export type PiExtensionSummary = {
 	builtIn?: boolean;
 	/** 过滤式安装（pi list 的 "(filtered)" 标记）：包完整安装但只选择性加载指定资源 */
 	filtered?: boolean;
+	/** 包条目同时存在启用与停用覆盖（如关掉一个 skill）：既非整包启用也非整包停用 */
+	partiallyEnabled?: boolean;
 	/**
 	 * pi list 的 source 是本地路径（`pi install <dir>` / `./pkg` / `/opt/pkg`）而非 npm/git 协议：
 	 * 这类包由用户目录直接加载，版本取自包自身 package.json，更新走 `pi update --extensions`。

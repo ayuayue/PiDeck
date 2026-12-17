@@ -32,6 +32,9 @@ export type DiscoveredSkillResource = {
 	description: string;
 	/** Pi 禁止模型自动调用，但用户仍可通过 /skill:name 手动调用。 */
 	userOnly: boolean;
+	/** 包来源技能：所属包 source 与包根内相对路径（用于包内单项开关）。 */
+	packageSource?: string;
+	packageRelativePath?: string;
 	/** 是否可用（排除 PiDeck settings 禁用列表后）。 */
 	enabled: boolean;
 	/** 由 package / settings 声明或来自祖先目录：不得当作本地文件直接编辑。 */
@@ -196,6 +199,8 @@ export function discoverSkills(options: ResourceDiscoveryOptions): DiscoveredSki
 			sourceLabel: resource.scope === "project" ? "package (project)" : "package (user)",
 			description: readSkillDescription(resource.path),
 			userOnly: readSkillUserOnly(resource.path),
+			packageSource: resource.source,
+			packageRelativePath: resource.relativePath,
 			enabled: resource.enabled && (resource.scope === "project" ? isProjectSkillEnabled(name) : isGlobalSkillEnabled(name)),
 			managed: true,
 		});

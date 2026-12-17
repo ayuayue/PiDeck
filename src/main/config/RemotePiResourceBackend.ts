@@ -82,6 +82,7 @@ function discovery(value: unknown, scope: string): ProjectResourceDiscoveryResul
 			disabledGlobalSkills: overrideList(overrides.disabledGlobalSkills),
 			disabledGlobalPrompts: overrideList(overrides.disabledGlobalPrompts),
 			disabledGlobalExtensions: overrideList(overrides.disabledGlobalExtensions),
+			disabledGlobalPackages: overrideList(overrides.disabledGlobalPackages),
 		},
 		skills: value.skills.map((entry: unknown) => {
 			const common = metadata(entry);

@@ -5,6 +5,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Loader2, Search, ShoppingBag, ToggleLeft, ToggleRight } from "lucide-react";
 import type { PiCliUpdateResult, PiExtensionListResult, PiExtensionSummary, ProjectResourceOverrides } from "../../../shared/types";
+import { isPackageSource } from "../../../shared/piPackageSource";
 import { t } from "../i18n";
 import { showNotice } from "../utils/notice";
 import { writeClipboard } from "../utils/clipboard";
@@ -32,9 +33,15 @@ function extensionToggleKey(extension: Pick<PiExtensionSummary, "scope" | "sourc
 	return `${extension.scope}:${extension.source}`;
 }
 
-/** 行上显示的启用状态：项目视图里继承来的全局扩展再叠加项目级禁用。 */
-function resolveExtensionEnabled(extension: PiExtensionSummary, inherited: boolean, disabledGlobalSources: ProjectOverrideKeyIndex): boolean {
-	return extension.enabled !== false && !(inherited && matchesProjectOverride(disabledGlobalSources, extension.path ?? extension.source));
+/**
+ * 行上显示的启用状态：项目视图里继承来的全局资源再叠加项目级覆盖。
+ * 包安装行看项目 packages delta 的整包停用来源；顶层本地文件扩展看 inherited 路径规则。
+ */
+function resolveExtensionEnabled(extension: PiExtensionSummary, inherited: boolean, disabledGlobalSources: ProjectOverrideKeyIndex, disabledGlobalPackages: ProjectOverrideKeyIndex): boolean {
+	if (extension.enabled === false) return false;
+	if (!inherited) return true;
+	if (isPackageSource(extension.source)) return !matchesProjectOverride(disabledGlobalPackages, extension.source);
+	return !matchesProjectOverride(disabledGlobalSources, extension.path ?? extension.source);
 }
 
 export function ExtensionsTab(props: {
@@ -176,6 +183,7 @@ export function ExtensionsTab(props: {
 	// 作用域内全部已安装行（未过搜索）：刷新期的加载占位仍以它判空，避免搜索无匹配时被加载态顶掉
 	const visibleExtensions = useMemo(() => (props.scope === "project" ? [...projectExtensions, ...globalExtensions] : globalExtensions), [props.scope, projectExtensions, globalExtensions]);
 	const disabledGlobalSources = buildProjectOverrideKeyIndex(props.projectOverrides.disabledGlobalExtensions);
+	const disabledGlobalPackages = buildProjectOverrideKeyIndex(props.projectOverrides.disabledGlobalPackages);
 	// 商店卡片的已安装判据：项目里安装的包只在 discovery（package-project）里，不进 data.extensions，
 	// 不并入就会让装完的卡片仍显示「安装」并再次触发 pi install -l（见 projectInstalledExtensionSources）。
 	const storeInstalledSources = useMemo(() => (props.scope === "project" ? projectInstalledExtensionSources(props.data.extensions, props.discoveryExtensions) : new Set(props.data.extensions.map((extension) => extension.source))), [props.scope, props.data.extensions, props.discoveryExtensions]);
@@ -197,10 +205,10 @@ export function ExtensionsTab(props: {
 	useEffect(() => {
 		const derived: Record<string, boolean | undefined> = {};
 		for (const extension of props.data.extensions) {
-			derived[extensionToggleKey(extension)] = resolveExtensionEnabled(extension, props.scope === "project" && extension.scope !== "project", disabledGlobalSources);
+			derived[extensionToggleKey(extension)] = resolveExtensionEnabled(extension, props.scope === "project" && extension.scope !== "project", disabledGlobalSources, disabledGlobalPackages);
 		}
 		settle(derived);
-	}, [props.data, props.scope, props.projectOverrides, settle, disabledGlobalSources]);
+	}, [props.data, props.scope, props.projectOverrides, settle, disabledGlobalSources, disabledGlobalPackages]);
 	/** 项目包发现行的乐观键：source 即包源（npm:<name>），与已安装行的 extensionToggleKey 命名空间隔离。 */
 	const discoveredPackageToggleKey = (item: DiscoveredExtensionItem) => `project-package:${item.source}`;
 	/**
@@ -249,7 +257,7 @@ export function ExtensionsTab(props: {
 				<ExtensionTableRow
 					key={`${extension.scope}:${extension.id}`}
 					extension={extension}
-					effectiveEnabled={shown(extensionToggleKey(extension), resolveExtensionEnabled(extension, inherited, disabledGlobalSources))}
+					effectiveEnabled={shown(extensionToggleKey(extension), resolveExtensionEnabled(extension, inherited, disabledGlobalSources, disabledGlobalPackages))}
 					inherited={inherited}
 					uninstalling={props.uninstallingSource === extension.source}
 					onUninstall={props.onUninstall}

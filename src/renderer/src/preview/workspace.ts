@@ -53,6 +53,7 @@ export function createWorkspacePreview(): Pick<PiDesktopApi, "projects" | "proje
 				skillLocations: [],
 				overrides: {
 					disabledGlobalExtensions: [],
+					disabledGlobalPackages: [],
 					disabledGlobalSkills: [],
 					disabledGlobalPrompts: [],
 				},
@@ -76,6 +77,7 @@ export function createWorkspacePreview(): Pick<PiDesktopApi, "projects" | "proje
 			toggleExtension: async () => undefined,
 			toggleInherited: async (input) => ({
 				disabledGlobalExtensions: input.kind === "extension" && !input.enabled ? [input.key] : [],
+				disabledGlobalPackages: [],
 				disabledGlobalSkills: input.kind === "skill" && !input.enabled ? [input.key] : [],
 				disabledGlobalPrompts: input.kind === "prompt" && !input.enabled ? [input.key] : [],
 			}),
@@ -105,7 +107,7 @@ export function createWorkspacePreview(): Pick<PiDesktopApi, "projects" | "proje
 				valid: true,
 				warnings: [],
 			}),
-			discovery: async () => ({ projectResourcesAllowed: false, overrides: { disabledGlobalExtensions: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] }, skills: [], prompts: [], extensions: [] }),
+			discovery: async () => ({ projectResourcesAllowed: false, overrides: { disabledGlobalExtensions: [], disabledGlobalPackages: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] }, skills: [], prompts: [], extensions: [] }),
 		},
 		files: {
 			list: async (_projectId, options) => {

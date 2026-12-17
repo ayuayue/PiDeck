@@ -242,3 +242,70 @@ test("bun legacy fallback derives its global node_modules directory from pm bin"
 		rmSync(root, { recursive: true, force: true });
 	}
 });
+
+test("project packages delta整包停用会压过全局包的 skills，而只过滤 extensions 不影响 skills", () => {
+	const root = mkdtempSync(join(tmpdir(), "pideck-package-delta-"));
+	try {
+		const agentDir = join(root, "agent");
+		const projectPiDir = join(root, "project", ".pi");
+		const userSettingsFile = join(agentDir, "settings.json");
+		const projectSettingsFile = join(projectPiDir, "settings.json");
+		const packageRoot = join(agentDir, "npm", "node_modules", "dsh-office-skills");
+		put(join(packageRoot, "package.json"), JSON.stringify({ name: "dsh-office-skills", version: "0.3.0", pi: { skills: ["./skills"] } }));
+		const skillPath = join(packageRoot, "skills", "office", "SKILL.md");
+		put(skillPath, "---\nname: office\ndescription: office skill\n---\n");
+		put(userSettingsFile, JSON.stringify({ packages: ["npm:dsh-office-skills"] }));
+		const { resolveConfiguredPackageResources } = loadTsCommonJs("src/main/packageResourceResolver.ts");
+		const resolveSkills = () =>
+			resolveConfiguredPackageResources({
+				resourceType: "skills",
+				userSettingsFile,
+				userBaseDir: agentDir,
+				projectSettingsFile,
+				projectBaseDir: projectPiDir,
+				collectDirectory: (directory) => [join(directory, "office", "SKILL.md")],
+			});
+
+		put(
+			projectSettingsFile,
+			JSON.stringify({
+				packages: [
+					{
+						source: "npm:dsh-office-skills",
+						autoload: false,
+						extensions: ["!*", "!.*"],
+						skills: ["!*", "!.*"],
+						prompts: ["!*", "!.*"],
+						themes: ["!*", "!.*"],
+					},
+				],
+			}),
+		);
+		const disabled = resolveSkills();
+		assert.equal(disabled.length, 1);
+		assert.equal(disabled[0].path, skillPath);
+		assert.equal(disabled[0].scope, "project");
+		assert.equal(disabled[0].physicalScope, "user");
+		assert.equal(disabled[0].relativePath, "skills/office/SKILL.md");
+		assert.equal(disabled[0].enabled, false, "项目 delta 全关必须让包内 skills 变成停用");
+
+		put(
+			projectSettingsFile,
+			JSON.stringify({
+				packages: [{ source: "npm:dsh-office-skills", autoload: false, skills: ["!*", "!.*", "+skills/office/SKILL.md"] }],
+			}),
+		);
+		const rescued = resolveSkills();
+		assert.equal(rescued.length, 1);
+		assert.equal(rescued[0].enabled, true, "全关 delta 后追加 +精确路径只恢复该 skill");
+
+		put(projectSettingsFile, JSON.stringify({ packages: [{ source: "npm:dsh-office-skills", autoload: false, extensions: ["!*", "!.*"] }] }));
+		const skillsUntouched = resolveSkills();
+		assert.equal(skillsUntouched.length, 1);
+		assert.equal(skillsUntouched[0].scope, "user");
+		assert.equal(skillsUntouched[0].enabled, true, "只过滤 extensions 不能影响同一包的 skills");
+		assert.equal(skillsUntouched[0].relativePath, "skills/office/SKILL.md");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});

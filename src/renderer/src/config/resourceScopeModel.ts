@@ -30,6 +30,7 @@ export function emptyProjectResourceData(): ProjectResourceListResult {
 		skillLocations: [],
 		overrides: {
 			disabledGlobalExtensions: [],
+			disabledGlobalPackages: [],
 			disabledGlobalSkills: [],
 			disabledGlobalPrompts: [],
 		},
@@ -39,7 +40,7 @@ export function emptyProjectResourceData(): ProjectResourceListResult {
 export function emptyDiscoveryData(): ProjectResourceDiscoveryResult {
 	return {
 		projectResourcesAllowed: false,
-		overrides: { disabledGlobalExtensions: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] },
+		overrides: { disabledGlobalExtensions: [], disabledGlobalPackages: [], disabledGlobalSkills: [], disabledGlobalPrompts: [] },
 		skills: [],
 		prompts: [],
 		extensions: [],

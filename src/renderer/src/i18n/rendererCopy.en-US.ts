@@ -3799,6 +3799,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"config.installed": "Installed",
 	// Extension manager: the "(filtered)" marker from pi list (object-form entry in settings, loads resources selectively)
 	"config.extensionFiltered": "Filtered install",
+	"config.extensionPartiallyEnabled": "Partially enabled",
 	// Localized descriptions for the recommended extension list (ExtensionsTab renders via descriptionKey)
 	"config.extRecommended.piDeckTodo": "Built into PiDeck: a current-plan TODO extension with explicit replace and restore actions, branch-scoped persistence, and task-progress tracking.",
 	"config.extRecommended.piDeckPlanMode": "Built into PiDeck: a plan-mode extension that makes the AI produce an execution plan before replying, keeping complex tasks clear.",

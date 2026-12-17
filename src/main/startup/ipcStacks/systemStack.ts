@@ -89,6 +89,7 @@ export interface SystemStackContext {
 	readonly piResourcePool: PiResourceManagerPool | undefined;
 	readonly projectResourceManager: ProjectResourceManager;
 	readonly projectStore: ProjectStore;
+	readonly refreshExtensionProjection: () => Promise<void>;
 	readonly refreshTrayContextMenu: () => void;
 	readonly remoteAccessManager: RemoteAccessManager;
 	readonly rpcLogger: RpcLogger;
@@ -137,6 +138,7 @@ export function registerSystemStack(ctx: SystemStackContext): void {
 		piResourcePool,
 		projectResourceManager,
 		projectStore,
+		refreshExtensionProjection,
 		refreshTrayContextMenu,
 		remoteAccessManager,
 		rpcLogger,
@@ -174,6 +176,7 @@ export function registerSystemStack(ctx: SystemStackContext): void {
 		configManager,
 		remotePiConfig,
 		projectResourceManager,
+		refreshExtensionProjection,
 		agentManager,
 		skillManager,
 		piResourcePool,

@@ -111,15 +111,19 @@ test("PromptsTab 在全局作用域渲染全局拥有的 discovery 行，项目�
 	assert.match(prompts, /localPromptKeys\s*=\s*new Set\(\s*visibleTemplates\.map\(\s*\(template\)\s*=>\s*discoveryRowKey\(\s*template\.scope,\s*template\.name\s*\)\s*\)\s*\)/);
 });
 
-test("全局 discovery 行保持只读：行组件不含编辑/重命名/删除/启停入口", () => {
+test("托管发现行不提供内联编辑；包来源技能可单项启停，prompt/无包元数据行保持只读", () => {
 	const skillsRow = functionBlock(read("src/renderer/src/config/SkillsTab.tsx"), "DiscoveredSkillRow");
 	const promptsRow = functionBlock(read("src/renderer/src/config/PromptsTab.tsx"), "DiscoveredPromptRow");
 	for (const [label, block] of [
 		["DiscoveredSkillRow", skillsRow],
 		["DiscoveredPromptRow", promptsRow],
 	]) {
-		assert.doesNotMatch(block, /onEdit|onRename|onDelete|<Pencil|<Trash2|<FileEdit|<Switch|<Input\b|<Textarea\b/, `${label} 是托管只读行，不得挂编辑/重命名/删除/启停入口`);
+		assert.doesNotMatch(block, /onEdit|onRename|onDelete|<Pencil|<Trash2|<FileEdit|<Input\b|<Textarea\b/, `${label} 是包/settings 托管资源，不得挂内联编辑/重命名/删除入口`);
 	}
+	// 包来源技能有相对包根路径，接单项过滤开关；其它托管发现行仍无开关。
+	assert.match(skillsRow, /packageSource\s*&&\s*item\.packageRelativePath\s*&&\s*props\.onToggle/, "只有包元数据齐全的 skill 发现行才可启停");
+	assert.match(skillsRow, /<Switch\s+checked=\{effectiveEnabled\}/);
+	assert.doesNotMatch(promptsRow, /<Switch\b/);
 	// 只读语义对用户可见：托管徽标/说明沿用既有 key
 	assert.match(skillsRow, /config\.resourceManagedHint/);
 	assert.match(promptsRow, /config\.resourceManagedHint/);

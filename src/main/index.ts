@@ -50,7 +50,7 @@ import { isShortcutInput, refreshShortcutBindings } from "./appShortcuts";
 // 主进程复用共享的接管型扩展识别规则（与渲染层横幅单一来源；纯函数无依赖）。
 import { detectThirdPartyMcpExtensions } from "../shared/mcpThirdParty";
 import { PiResourceConfigService } from "./config/PiResourceConfigService";
-import { isPackageSource, projectExtensionEnabled, projectExtensionFiltered } from "./config/PiResourceConfigService";
+import { isPackageSource, projectExtensionEnabled, projectExtensionFiltered, projectPackagePartiallyEnabled } from "./config/PiResourceConfigService";
 import { runPackageRootRuleRepair, type PackageRootRuleRepairDeps } from "./config/piPackageRootRuleRepair";
 import { projectResourceEnabled } from "./config/piResourceRules";
 import { PiResourceStateStore } from "./config/PiResourceStateStore";
@@ -3306,6 +3306,7 @@ function registerIpc() {
 		piResourcePool,
 		projectResourceManager,
 		projectStore,
+		refreshExtensionProjection,
 		refreshTrayContextMenu: () => refreshTrayContextMenu(trayDeps),
 		remoteAccessManager,
 		rpcLogger,
@@ -3646,7 +3647,8 @@ app
 			// filtered 也按 packages 条目重算：pi list 只按「条目是不是对象」打标，
 			// 整包停用（四类空数组）与历史空对象会被误标成过滤式安装。
 			const filtered = projectExtensionFiltered({ source: extension.source, packages: extensionManagerNativePackages });
-			return filtered === undefined ? { enabled } : { enabled, filtered };
+			const partiallyEnabled = projectPackagePartiallyEnabled({ source: extension.source, packages: extensionManagerNativePackages });
+			return filtered === undefined ? { enabled, partiallyEnabled } : { enabled, filtered, partiallyEnabled };
 		});
 		// 项目侧资源开关写项目 `.pi/settings.json` 的原生过滤规则（A4）。
 		// 项目自有资源用精确 `-path`；继承全局资源写「绝对路径 plain + +/-」，与 pi config 一致。

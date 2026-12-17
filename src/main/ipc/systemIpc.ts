@@ -18,6 +18,7 @@ import { validateMcpConfigFile } from "../config/mcpConfig";
 
 import { PiResourceConfigService } from "../config/PiResourceConfigService";
 import { PiResourceStateStore } from "../config/PiResourceStateStore";
+import { registerPiResourcePackageIpc } from "./piResourcePackageIpc";
 
 import { isValidWebTokenShape, WEB_TOKEN_EXPIRES_IN_CHOICES, type WebServiceStatusInfo } from "../../shared/types";
 import { registerMobileHostIpc } from "./mobileHostIpc";
@@ -270,6 +271,8 @@ export type SystemIpcDeps = {
 	sessionCommandIpcError?: (error: import("../../shared/types").SessionCommandError) => Error;
 	/** 读取技能 SKILL.md 正文（装配层注入：路径白名单校验由 readSkillContent 完成）。 */
 	readSkillContent?: (skillPath: string) => Promise<import("../../shared/types").SkillContentResult>;
+	/** 全局包内资源切换成功后刷新扩展投影缓存（包条目已从字符串变为过滤对象）。 */
+	refreshExtensionProjection?: () => Promise<void>;
 	/** Extension manager for pi update */
 	extensionManager?: {
 		checkPiUpdate: () => Promise<import("../../shared/types").PiUpdateCheckResult>;
@@ -1216,6 +1219,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 		void appLogger.info("config", "pi built-in extension toggled", { scope: parsed.kind, name, enabled, ok: result.ok });
 		return result;
 	});
+	registerPiResourcePackageIpc({ getService: getPiResources, parseScope: parseMcpScopeRequest, refreshExtensionProjection: deps.refreshExtensionProjection, appLogger });
 	ipcMain.handle(ipcChannels.projectsTrustResponse, (_event, requestId: string, choice: "trust-remember" | "trust-session" | "deny") => agentManager.respondTrustRequest(requestId, choice));
 	// provider 模型 / 连通性 / 用量查询域已拆到 ./systemConfigProviderIpc.ts。
 	registerSystemConfigProviderIpc({ configManager, settingsStore, appLogger, piLocator, skillManager });

@@ -6,6 +6,7 @@ import { t } from "../../i18n";
 import { formatIpcError } from "../../utils/ipcError";
 import { showNotice } from "../../utils/notice";
 import { emptyProjectResourceData, isProjectExtension, type ResourceScope } from "../resourceScopeModel";
+import { isPackageSource } from "../../../../shared/piPackageSource";
 import { resourceTargetErrorMessage } from "../resourceTargetErrorCopy";
 import type { PiResourceWriteAction } from "../piResourceTargetModel";
 import type { DiscoveredExtensionItem } from "../extensionsTableRows";
@@ -52,7 +53,7 @@ export function useConfigExtensionsEditing(deps: ConfigExtensionsEditingDeps) {
 		setUninstallExtensionConfirm(null);
 		setUninstallProjectPackageConfirm(null);
 		setUninstallingExtensionSource(null);
-		setDiscoveryData({ projectResourcesAllowed: false, overrides: { disabledGlobalSkills: [], disabledGlobalPrompts: [], disabledGlobalExtensions: [] }, skills: [], prompts: [], extensions: [] });
+		setDiscoveryData({ projectResourcesAllowed: false, overrides: { disabledGlobalSkills: [], disabledGlobalPrompts: [], disabledGlobalExtensions: [], disabledGlobalPackages: [] }, skills: [], prompts: [], extensions: [] });
 		setProjectResourcesData(emptyProjectResourceData());
 	}, [api, resourceOptions]);
 
@@ -101,13 +102,19 @@ export function useConfigExtensionsEditing(deps: ConfigExtensionsEditingDeps) {
 					showNotice(t("config.resourceScope.inheritedReadOnly"), 4000, "warning");
 					return;
 				}
-				await api.projectResources.toggleInherited({
-					projectId: effectiveProjectId,
-					kind: "extension",
-					// 文件扩展用路径；包扩展回退 source（包级过滤走 packages，路径形态 pi 同样能匹配到入口文件时才生效）
-					key: extension.path ?? extension.source,
-					enabled,
-				});
+				if (isPackageSource(extension.source)) {
+					// 继承的全局包在项目层必须走 packages delta（autoload:false 四类过滤），
+					// 写顶层 extensions 路径只能过滤扩展文件，关不掉包内 skills/prompts/themes。
+					await api.extensions.toggle(extension.source, enabled, "project", undefined, effectiveProjectId, resourceOptions);
+				} else {
+					await api.projectResources.toggleInherited({
+						projectId: effectiveProjectId,
+						kind: "extension",
+						// 顶层继承的文件扩展用精确路径覆盖（+/-路径）
+						key: extension.path ?? extension.source,
+						enabled,
+					});
+				}
 			}
 			return;
 		}
