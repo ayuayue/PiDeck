@@ -28,6 +28,9 @@ test("handleLayoutChanged 非交互分支包含侧栏零宽自愈", () => {
 	assert.match(branch, /listPanel\.isCollapsed\s*\(\s*\)/, "自愈应检查 list 面板是否被库重解挤到折叠");
 	assert.match(branch, /listPanel\.resize\s*\(\s*listWidthRef\.current\s*\)/, "自愈应恢复保存的侧栏宽度");
 	assert.match(branch, /!\s*listCollapsed/, "自愈仅在状态未折叠时触发，不得与用户主动折叠打架");
+	assert.match(source, /if\s*\(\s*!meta\.isUserInteraction\s*\)[\s\S]*?drawerPanelRef\.current/, "非交互分支应恢复抽屉面板");
+	assert.match(source, /drawerPanel\.resize\(drawerWidthRef\.current\)/, "抽屉面板归零时应恢复保存宽度");
+	assert.match(source, /pideck-chrome-motion-end/, "窗口动画结束后应再次触发面板自愈");
 });
 
 test("自愈位于交互回写逻辑之前且不改变用户交互路径", () => {

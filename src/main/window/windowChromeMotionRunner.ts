@@ -12,6 +12,7 @@ const SHRINK_MIN = { width: 120, height: 72 };
 type MotionJob = {
 	generation: number;
 	timer?: NodeJS.Timeout;
+	startedAt?: number;
 	restore?: () => void;
 };
 
@@ -49,7 +50,7 @@ function begin(win: BrowserWindow, restore?: () => void): number {
 		// 窗口可能已销毁。
 	}
 	const generation = (prev?.generation ?? 0) + 1;
-	jobs.set(win, { generation, restore });
+	jobs.set(win, { generation, startedAt: Date.now(), restore });
 	return generation;
 }
 
@@ -59,20 +60,65 @@ function current(win: BrowserWindow, generation: number): MotionJob | null {
 	return job?.generation === generation ? job : null;
 }
 
+function freezeRendererLayout(win: BrowserWindow): void {
+	if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+	void win.webContents
+		.executeJavaScript(`(() => {
+		const shell = document.querySelector('.wechat-shell');
+		if (!shell || shell.dataset.pideckChromeFrozen === '1') return;
+		shell.dataset.pideckChromeFrozen = '1';
+		shell.dataset.pideckChromeStyle = JSON.stringify({ width: shell.style.width, height: shell.style.height, minWidth: shell.style.minWidth, minHeight: shell.style.minHeight, flex: shell.style.flex, transform: shell.style.transform, transformOrigin: shell.style.transformOrigin, overflow: shell.style.overflow });
+		const rect = shell.getBoundingClientRect();
+		shell.dataset.pideckChromeWidth = String(rect.width); shell.dataset.pideckChromeHeight = String(rect.height);
+		shell.style.width = rect.width + 'px'; shell.style.height = rect.height + 'px';
+		shell.style.minWidth = rect.width + 'px'; shell.style.minHeight = rect.height + 'px';
+		shell.style.flex = 'none'; shell.style.overflow = 'hidden'; shell.style.transformOrigin = 'top left';
+		shell.__pideckMotionResize = () => { shell.style.transform = 'scale(' + (window.innerWidth / rect.width) + ',' + (window.innerHeight / rect.height) + ')'; };
+		window.addEventListener('resize', shell.__pideckMotionResize); shell.__pideckMotionResize();
+	})()`)
+		.catch(() => undefined);
+}
+
+function unfreezeRendererLayout(win: BrowserWindow): void {
+	if (win.isDestroyed() || win.webContents.isDestroyed()) return;
+	void win.webContents
+		.executeJavaScript(`(() => {
+		const shell = document.querySelector('.wechat-shell');
+		if (shell && shell.dataset.pideckChromeFrozen === '1') {
+			if (shell.__pideckMotionResize) window.removeEventListener('resize', shell.__pideckMotionResize);
+			delete shell.__pideckMotionResize;
+			try { const s = JSON.parse(shell.dataset.pideckChromeStyle || '{}'); for (const k of ['width','height','minWidth','minHeight','flex','transform','transformOrigin','overflow']) shell.style[k] = s[k] || ''; } catch {}
+			delete shell.dataset.pideckChromeFrozen; delete shell.dataset.pideckChromeStyle; delete shell.dataset.pideckChromeWidth; delete shell.dataset.pideckChromeHeight;
+		}
+		requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new Event('pideck-chrome-motion-end'))));
+	})()`)
+		.catch(() => undefined);
+}
+
 function runFrames(win: BrowserWindow, generation: number, frames: WindowRect[], onFrame: (rect: WindowRect, index: number) => void, onDone: () => void): void {
-	let index = 0;
 	const step = () => {
 		const job = current(win, generation);
 		if (!job) return;
-		const frame = frames[index];
+		const elapsed = Date.now() - (job.startedAt ?? Date.now());
+		const index = Math.min(frames.length, Math.max(0, Math.ceil((elapsed / WINDOW_CHROME_MOTION_MS) * frames.length)));
+		const frame = frames[index - 1];
 		if (!frame) {
+			if (index >= frames.length) {
+				job.restore = undefined;
+				onDone();
+				return;
+			}
+			job.timer = setTimeout(step, FRAME_MS);
+			return;
+		}
+		if (!applyBounds(win, frame)) return;
+		onFrame(frame, index - 1);
+		job.startedAt ??= Date.now();
+		if (index >= frames.length) {
 			job.restore = undefined;
 			onDone();
 			return;
 		}
-		if (!applyBounds(win, frame)) return;
-		onFrame(frame, index);
-		index += 1;
 		job.timer = setTimeout(step, FRAME_MS);
 	};
 	step();
@@ -127,8 +173,10 @@ export function animateWindowMinimize(win: BrowserWindow): void {
 	const workArea = screen.getDisplayMatching(from).workArea;
 	const generation = begin(win, () => {
 		restoreVisible();
+		unfreezeRendererLayout(win);
 		if (!win.isDestroyed() && !win.isMinimized()) applyBounds(win, from);
 	});
+	freezeRendererLayout(win);
 	win.setMinimumSize(SHRINK_MIN.width, SHRINK_MIN.height);
 	const frames = motionFrames(from, minimizeTarget(from, workArea));
 	runFrames(
@@ -141,10 +189,14 @@ export function animateWindowMinimize(win: BrowserWindow): void {
 			safeOpacity(win, 0);
 			applyBounds(win, from);
 			restoreMinSize();
-			win.minimize();
 			setTimeout(() => {
-				if (current(win, generation)) safeOpacity(win, 1);
-			}, 60);
+				if (!current(win, generation)) return;
+				unfreezeRendererLayout(win);
+				win.minimize();
+				setTimeout(() => {
+					if (current(win, generation)) safeOpacity(win, 1);
+				}, 60);
+			}, 32);
 		},
 	);
 }
@@ -163,7 +215,9 @@ export function animateWindowMaximizeToggle(win: BrowserWindow, nextMaximized: b
 		const workArea = screen.getDisplayMatching(from).workArea;
 		const generation = begin(win, () => {
 			if (!win.isDestroyed() && !win.isMaximized()) applyBounds(win, from);
+			unfreezeRendererLayout(win);
 		});
+		freezeRendererLayout(win);
 		runFrames(
 			win,
 			generation,
@@ -175,6 +229,7 @@ export function animateWindowMaximizeToggle(win: BrowserWindow, nextMaximized: b
 				// 等最大化事件再显示，避免中间那一帧原尺寸露出来。
 				safeOpacity(win, 0);
 				applyBounds(win, from);
+				unfreezeRendererLayout(win);
 				const show = () => safeOpacity(win, 1);
 				win.once("maximize", show);
 				win.maximize();
@@ -187,7 +242,9 @@ export function animateWindowMaximizeToggle(win: BrowserWindow, nextMaximized: b
 	const full = win.getBounds();
 	const generation = begin(win, () => {
 		if (!win.isDestroyed()) applyBounds(win, normal);
+		unfreezeRendererLayout(win);
 	});
+	freezeRendererLayout(win);
 	// 先退出系统最大化，再把几何钉回铺满帧，避免还原尺寸闪一帧。
 	safeOpacity(win, 0);
 	win.unmaximize();
@@ -201,6 +258,7 @@ export function animateWindowMaximizeToggle(win: BrowserWindow, nextMaximized: b
 		() => {
 			if (!current(win, generation)) return;
 			applyBounds(win, normal);
+			unfreezeRendererLayout(win);
 		},
 	);
 }

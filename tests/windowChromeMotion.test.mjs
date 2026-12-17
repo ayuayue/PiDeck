@@ -56,4 +56,9 @@ test("按钮走动画，结束时仍把系统态交回去", () => {
 	assert.match(runner, /win\.maximize\(\)/);
 	assert.match(runner, /win\.minimize\(\)/);
 	assert.match(runner, /setMinimumSize\(minWidth \|\| MIN_WINDOW_WIDTH, minHeight \|\| MIN_WINDOW_HEIGHT\)/);
+	assert.match(runner, /freezeRendererLayout\(win\)/);
+	assert.match(runner, /unfreezeRendererLayout\(win\)/);
+	assert.match(runner, /executeJavaScript/);
+	assert.match(runner, /WINDOW_CHROME_MOTION_MS/);
+	assert.match(runner, /pideck-chrome-motion-end/);
 });
