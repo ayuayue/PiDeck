@@ -3,6 +3,7 @@ import { parseTodoSnapshotData } from "../../../shared/sessionTodo";
 import type { PiSubagentEntry, SessionTodoSnapshot } from "../../../shared/types";
 import type { scanJsonlLines } from "../../sessions/jsonlLineStream";
 import { deriveToolSubagentEntries, isSubagentDerivationInput } from "../derivedSubagents";
+import { compactSubagentDerivationInput } from "../orchestratorRunResult";
 import type { AppLogger } from "../../logging/AppLogger";
 import type { SessionDisplayEntry, SessionDisplayIndex } from "../SessionHistoryReader";
 import { isRecord } from "./sessionEntryParsing";
@@ -38,6 +39,11 @@ export type SessionSubagentProjectionHost = {
 export class SessionSubagentProjection {
 	/** 派生结果与配对输入的增量缓存；只有完整行末尾可作为下次读取起点。 */
 	private readonly derivedSubagentCache = new Map<string, { size: number; mtimeMs: number; rawEntries: unknown[]; entries: PiSubagentEntry[]; endsWithNewline: boolean }>();
+	/**
+	 * 缓存按会话文件保留配对输入。子代理面板只在打开会话或工具结束时读，
+	 * 近期 8 个足够覆盖增量追加；更早的会话下次打开时重扫，不能按浏览过的会话数永久留下。
+	 */
+	private static readonly DERIVED_SUBAGENT_CACHE_LIMIT = 8;
 	/**
 	 * 子代理 start 锚点条目类型：pi-deck-subagents 桥接扩展在 subagents:created 时
 	 * 落盘（写入侧见 resources/extensions/pi-deck-subagents.ts 的 START_ENTRY_TYPE）。
@@ -157,20 +163,36 @@ export class SessionSubagentProjection {
 		// 新增尾部。文件重写或上次读到残行时必须从头扫描：残行使字节 offset
 		// 失配，而不能靠重复执行配对逻辑来假装它可以安全重放。
 		const cached = this.derivedSubagentCache.get(cacheKey);
-		if (stats && cached && cached.size === stats.size && cached.mtimeMs === stats.mtimeMs) return cached.entries;
+		if (stats && cached && cached.size === stats.size && cached.mtimeMs === stats.mtimeMs) {
+			this.rememberDerivedSubagentCache(cacheKey, cached);
+			return cached.entries;
+		}
 		const append = stats !== null && cached !== undefined && stats.size > cached.size && cached.endsWithNewline;
 		const start = append ? cached.size : 0;
 		const scan = (append ? null : await this.host.scanDerivedSubagentEntriesFromIndex(sessionPath, stats)) ?? (await this.scanDerivedSubagentEntries(sessionPath, start));
-		const rawEntries = [...(append ? cached.rawEntries : []), ...(scan?.rawEntries ?? [])];
+		// 索引路径和尾部扫描都在进缓存前去掉编排全文；已缓存的旧输入上次已经压过。
+		const scanned = (scan?.rawEntries ?? []).map(compactSubagentDerivationInput);
+		const rawEntries = [...(append ? cached.rawEntries : []), ...scanned];
 		const entries = deriveToolSubagentEntries(rawEntries);
 		if (stats && scan?.endsWithNewline && start + scan.bytesScanned === stats.size) {
-			this.derivedSubagentCache.set(cacheKey, { ...stats, rawEntries, entries, endsWithNewline: true });
+			this.rememberDerivedSubagentCache(cacheKey, { ...stats, rawEntries, entries, endsWithNewline: true });
 		} else {
 			// 扫描期间又追加、遇到残行或读盘失败：结果仍按原逻辑返回，但文件版本
 			// 不能确认，不能把没有覆盖到结尾的扫描当成下一次安全增量点。
 			this.derivedSubagentCache.delete(cacheKey);
 		}
 		return entries;
+	}
+
+	/** 插入序 LRU：刚用过的会话留在队尾，超出上限时丢掉最久没读的那份。 */
+	private rememberDerivedSubagentCache(cacheKey: string, value: { size: number; mtimeMs: number; rawEntries: unknown[]; entries: PiSubagentEntry[]; endsWithNewline: boolean }): void {
+		this.derivedSubagentCache.delete(cacheKey);
+		this.derivedSubagentCache.set(cacheKey, value);
+		while (this.derivedSubagentCache.size > SessionSubagentProjection.DERIVED_SUBAGENT_CACHE_LIMIT) {
+			const oldest = this.derivedSubagentCache.keys().next().value;
+			if (oldest === undefined) break;
+			this.derivedSubagentCache.delete(oldest);
+		}
 	}
 
 	private async scanDerivedSubagentEntries(sessionPath: string, start = 0): Promise<{ rawEntries: unknown[]; bytesScanned: number; endsWithNewline: boolean } | null> {

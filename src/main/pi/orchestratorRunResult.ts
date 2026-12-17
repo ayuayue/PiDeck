@@ -226,3 +226,37 @@ export function isOrchestratorResultEntry(entry: unknown): boolean {
 	const customType = asText(entry.customType);
 	return customType != null && ORCHESTRATOR_RESULT_CUSTOM_TYPES.has(customType);
 }
+
+/**
+ * 增量缓存只留解析要用的标量。`results[].messages` 是子会话全文（单条约 381KB），
+ * 解析从不读它；若按原文进缓存，长驻进程会按会话数把这份正文留下。
+ * 非编排条目原样返回，避免改变工具结果正文。
+ */
+export function compactSubagentDerivationInput(entry: unknown): unknown {
+	if (!isOrchestratorResultEntry(entry)) return entry;
+	return stripOrchestratorMessages(entry, new WeakSet());
+}
+
+function stripOrchestratorMessages(value: unknown, seen: WeakSet<object>): unknown {
+	if (Array.isArray(value)) return value.map((item) => stripOrchestratorMessages(item, seen));
+	if (!isRecord(value)) return value;
+	if (seen.has(value)) return value;
+	seen.add(value);
+	const copy: Record<string, unknown> = {};
+	for (const [key, child] of Object.entries(value)) {
+		if (key === "messages") continue;
+		copy[key] = key === "content" && typeof child === "string" ? stripMessagesFromJsonText(child) : stripOrchestratorMessages(child, seen);
+	}
+	return copy;
+}
+
+function stripMessagesFromJsonText(text: string): string {
+	const trimmed = text.trim();
+	if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return text;
+	if (!text.includes('"messages"')) return text;
+	try {
+		return JSON.stringify(stripOrchestratorMessages(JSON.parse(text), new WeakSet()));
+	} catch {
+		return text;
+	}
+}

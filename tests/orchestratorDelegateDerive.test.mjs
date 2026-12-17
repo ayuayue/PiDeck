@@ -10,7 +10,7 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { deriveDelegateEntries, deriveToolSubagentEntries, isSubagentDerivationInput } = loadTsCommonJs("src/main/pi/derivedSubagents.ts");
-const { parseOrchestratorRunResult, normalizeOrchestratorStatus, isOrchestratorResultEntry } = loadTsCommonJs("src/main/pi/orchestratorRunResult.ts");
+const { parseOrchestratorRunResult, normalizeOrchestratorStatus, isOrchestratorResultEntry, compactSubagentDerivationInput } = loadTsCommonJs("src/main/pi/orchestratorRunResult.ts");
 
 let seq = 0;
 const entryId = () => `e${(seq += 1)}`;
@@ -135,6 +135,11 @@ test("体积约束：381 KB 的 results[].messages 不进投影，摘要保持�
 	const entrySize = JSON.stringify(entries[0]).length;
 	assert.ok(entrySize < 4000, `推导条目应保持精简，实际 ${entrySize}`);
 	assert.ok(!JSON.stringify(entries[0]).includes("xxxxxxxxxx"));
+	const compacted = compactSubagentDerivationInput(orchestratorResult(payload));
+	const compactedJson = JSON.stringify(compacted);
+	assert.ok(!compactedJson.includes(bulk), "增量缓存不得保留子会话正文");
+	assert.deepEqual(parseOrchestratorRunResult(compacted), update, "去掉 messages 后归并结果不变");
+	assert.equal(compactSubagentDerivationInput(delegateCall({ toolCallId: "keep", args: { agent: "Explore", task: "keep" } })).message.content[0].arguments.task, "keep");
 });
 
 test("状态词归一：done/cancelled/pending/error 等外部词表映射到 PiDeck 七态", () => {
