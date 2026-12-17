@@ -66,7 +66,8 @@ for (const turns of [36])
 			const { measure, run } = await checkLocalSlider(window);
 			await timeline.evaluate((el) => {
 				const frames: number[][] = [];
-				Object.assign(window, { motion: frames });
+				const virtualFrames: number[] = [];
+				Object.assign(window, { motion: frames, virtualFrames });
 				function sample() {
 					const rect = el.getBoundingClientRect();
 					const rows = Array.from(el.querySelectorAll<HTMLElement>("[data-message-id]"));
@@ -78,6 +79,7 @@ for (const turns of [36])
 						.map((row) => Number(row.dataset.messageId?.split("-").at(-1)))
 						.filter(Boolean);
 					frames.push([rows.length, ...ranks]);
+					if (ranks.some((rank) => rank > 9 && rank < 27) && el.querySelector("[data-virtual-run-id]") && !el.querySelector("[data-solid-run-id]")) virtualFrames.push(rows.length);
 
 					requestAnimationFrame(sample);
 				}
@@ -97,10 +99,14 @@ for (const turns of [36])
 						return g.offset !== null && g.offset < g.viewport && g.offset + g.height > 0 && (dir < 0 ? g.scrollTop : g.scrollHeight - g.viewport - g.scrollTop) < 3;
 					};
 					await window.evaluate(() => {
-						(window as unknown as { motion: number[][] }).motion.length = 0;
+						const state = window as unknown as { motion: number[][]; virtualFrames: number[] };
+						state.motion.length = 0;
+						state.virtualFrames.length = 0;
 					});
 					await run(mode, dir, end);
 					const frames = await window.evaluate(() => (window as unknown as { motion: number[][] }).motion);
+					const virtualFrames = await window.evaluate(() => (window as unknown as { virtualFrames: number[] }).virtualFrames);
+					expect(virtualFrames.length, "中间历史页必须实际进入虚拟区，不能整页常驻").toBeGreaterThan(0);
 					const ranks = frames.map((f) => f[1]);
 					const reverse = ranks.slice(1).filter((rank, i) => (rank - ranks[i]) * dir < 0);
 					const seen = new Set(frames.flatMap((f) => f.slice(1)));

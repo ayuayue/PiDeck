@@ -38,8 +38,20 @@ for (const turns of [150, 700])
 		const entries: unknown[] = [{ type: "session", version: 3, id: "header", parentId: null, name: title, cwd: project.path, timestamp: "2026-11-01T00:00:00.000Z" }];
 		for (let i = 1; i <= turns; i++)
 			entries.push(
-				{ type: "message", id: "user-" + i, parentId: i === 1 ? "header" : "answer-" + (i - 1), timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2)).toISOString(), message: { role: "user", content: [{ type: "text", text: "checkpoint-" + i + ": unique question" }] } },
-				{ type: "message", id: "answer-" + i, parentId: "user-" + i, timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2 + 1)).toISOString(), message: { role: "assistant", content: [{ type: "text", text: "answer-" + i + "\n" + "persisted variable height context\n".repeat(3 + (i % 7) * 8) }], stopReason: "stop" } },
+				{
+					type: "message",
+					id: "user-" + i,
+					parentId: i === 1 ? "header" : "answer-" + (i - 1),
+					timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2)).toISOString(),
+					message: { role: "user", content: [{ type: "text", text: "checkpoint-" + i + ": unique question" + (i === 20 ? "\n" + "context ".repeat(50) + "late-only 912771" : "") }] },
+				},
+				{
+					type: "message",
+					id: "answer-" + i,
+					parentId: "user-" + i,
+					timestamp: new Date(Date.UTC(2026, 10, 1, 0, 0, i * 2 + 1)).toISOString(),
+					message: { role: "assistant", content: [{ type: "text", text: "answer-" + i + "\n" + (i === 20 ? "\n| Column name | Value |\n| --- | --- |\n" + "| record | value |\n".repeat(40) + "\n" : "") + "persisted variable height context\n".repeat(3 + (i % 7) * 8) }], stopReason: "stop" },
+				},
 			);
 		test.use({ seedProjects: [project], seedSessionFiles: [{ projectPath: project.path, entries }], seedSettings: { sessionTabOpenMode: "permanent", expandLatestProcessGroup: true, standbyRuntimeEnabled: false } });
 		test("outline 100 -> 20 -> tail -> 100 stays on the requested user row", async ({ app, window }) => {
@@ -62,6 +74,33 @@ for (const turns of [150, 700])
 			await expect(window.locator(".message-timeline")).toContainText("answer-" + turns, { timeout: 20_000 });
 			// 等完整目录接管刻度，首屏只含最近几轮，首个刻度尚未变成展开入口。
 			await expect(window.locator(".turn-scrollbar")).toHaveAttribute("data-count", String(turns));
+			await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();
+			const search = window.locator(".session-outline-panel");
+			await search.locator("input").fill("912771");
+			const result = search.getByRole("button", { name: /late-only 912771/ });
+			await expect(result).toHaveCount(1);
+			await result.click();
+			await expect.poll(async () => (await geometry(window, 20)).offset).toBe(0);
+			const head = window.locator(".message-timeline thead").filter({ hasText: "Column name" });
+			await expect(head).toBeVisible();
+			// 使用真实滚轮解除跳转锚定，直接写 scrollTop 可能被仍在补页的控制器补偿。
+			const viewport = window.locator(".message-timeline");
+			const box = (await viewport.boundingBox())!;
+			await window.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+			// 解除定位时实体区切回虚拟区，旧 thead 可能已脱树；同一次浏览器任务里取当前表头和视口。
+			const headOffset = (edge: "top" | "bottom" = "bottom") =>
+				viewport.evaluate((timeline, side) => {
+					const current = Array.from(timeline.querySelectorAll("thead")).find((el) => el.textContent?.includes("Column name"));
+					return current ? current.getBoundingClientRect()[side] - timeline.getBoundingClientRect().top : Number.NaN;
+				}, edge);
+			await expect.poll(() => headOffset()).toBeGreaterThan(50);
+			const distance = Math.ceil(await headOffset()) + 120;
+			await window.mouse.wheel(0, distance);
+			await expect.poll(() => headOffset()).toBeLessThan(0);
+			await expect(head.locator("th").first()).not.toBeInViewport();
+			await window.mouse.wheel(0, -distance);
+			await expect.poll(() => headOffset()).toBeGreaterThan(50);
+			await expect.poll(() => headOffset("top")).toBeGreaterThan(50);
 			for (const turn of [100, 20, turns, 100]) {
 				// 点击首个刻度打开完整大纲，数字查询定位精确序号。
 				await window.locator('.outline-hover [data-slot="preview-rail-item"]').first().click();

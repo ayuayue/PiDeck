@@ -134,7 +134,8 @@ export function MorphingSearch({
 	const measureAnchor = useCallback(() => {
 		const rect = anchorRef.current?.getBoundingClientRect();
 		if (!rect || !isPlausibleAnchorRect(rect, { width: window.innerWidth, height: window.innerHeight })) return;
-		setAnchorRect({ top: rect.top, left: rect.left, width: rect.width });
+		const { top, left, width } = rect;
+		setAnchorRect((previous) => (previous.top === top && previous.left === left && previous.width === width ? previous : { top, left, width }));
 	}, []);
 
 	const openSearch = useCallback(() => {
@@ -170,7 +171,9 @@ export function MorphingSearch({
 	}, [open]);
 
 	useEffect(() => {
-		measureAnchor();
+		// 关闭时没有浮层要跟随锚点。捕获全页 scroll 会让聊天滚动重测侧栏，
+		// 还会重绘 Motion 投影并迫使主线程结算时间线布局。
+		if (!open) return;
 		const anchor = anchorRef.current;
 		const observer = anchor && typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureAnchor) : null;
 		if (anchor) observer?.observe(anchor);
@@ -185,7 +188,7 @@ export function MorphingSearch({
 			window.visualViewport?.removeEventListener("resize", measureAnchor);
 			window.visualViewport?.removeEventListener("scroll", measureAnchor);
 		};
-	}, [measureAnchor]);
+	}, [measureAnchor, open]);
 
 	// 受控打开（侧栏入口、Ctrl+F 广播）不走 openSearch()：首帧补测落点，
 	// 并记住原焦点供没有外部可见入口的调用方恢复。

@@ -77,7 +77,18 @@ test("超长用户消息的预览按导轨口径截断（不整段回传）", as
 	assert.match(preview, /…$/);
 	assert.match(preview, /^开头/);
 });
-
+test("按需检索读完整用户正文，且不受目录预览条数限制", async () => {
+	const full = "起始\n" + "铺垫".repeat(200) + "\n末尾 901277";
+	const file = writeSession([entry("session", "s1", undefined, { cwd: "/repo" }), userEntry("a", "s1", "首条"), userEntry("b", "a", full), userEntry("c", "b", "末条")]);
+	const reader = makeReader();
+	assert.equal(
+		(await reader.readSessionOutline(file, 2)).entries.some((item) => item.entryId === "b"),
+		false,
+	);
+	const result = await reader.readSessionOutline(file, 2, true);
+	assert.equal(result.entries.map((item) => item.entryId).join(","), "a,b,c");
+	assert.equal(result.entries[1].searchText, full);
+});
 test("开头的注入引用块被剥掉：导轨标题是用户自己打的字", async () => {
 	const withRef = '<quoted_context label="模型：打开远端项目" message_id="db59">\n引用正文一大段\n</quoted_context>\n真正的问题在这里';
 	const file = writeSession([entry("session", "s1", undefined, { cwd: "/repo" }), userEntry("u1", "s1", withRef)]);

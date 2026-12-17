@@ -284,13 +284,20 @@ test("订阅解除后不再通知已卸载行，会话卸载释放资源", () =>
 	assert.equal(h.observers[0].disconnected, true);
 });
 
-test("工具与思考复用只含图标和 Tooltip 的回到开头入口，不新增图钉或收起动作", () => {
-	for (const file of ["ToolCallComponents.tsx", "TimelineEventCards.tsx"]) {
-		const source = readFileSync(`src/renderer/src/components/session/${file}`, "utf8");
-		assert.match(source, /useProcessEntryStickyHeader\(expanded\)/);
-		assert.match(source, /data-process-entry-header/);
-		assert.match(source, /<ProcessEntryReturnToStart\s+onClick=\{sticky\.returnToStart\}/);
-	}
+test("思考项保留回到开头入口", () => {
+	const h = entryHarness();
+	assert.equal(h.render().pinned, true);
+	const { ProcessEntryReturnToStart } = loadTsCommonJs(TURN_PATH + "ProcessEntryReturnToStart.tsx", { stubs: { "../../../i18n": { t: () => "回到开头" }, "../../ui-shadcn/tooltip": { Tooltip: "section", TooltipTrigger: "div", TooltipContent: "aside" }, "../../ui-shadcn/button": { Button: "button" } } });
+	const [trigger, tooltip] = ProcessEntryReturnToStart({ onClick: h.render().returnToStart }).props.children;
+	const button = trigger.props.children;
+	assert.equal(button.props["aria-label"], tooltip.props.children);
+	button.props.onClick();
+	assert.deepEqual(h.groupRestored, [340]);
+	h.unmount();
+	const thinking = readFileSync("src/renderer/src/components/session/TimelineEventCards.tsx", "utf8");
+	assert.match(thinking, /useProcessEntryStickyHeader[(]expanded[)]/);
+	assert.match(thinking, /data-process-entry-header/);
+	assert.match(thinking, /<ProcessEntryReturnToStart onClick=[{]sticky[.]returnToStart[}]/);
 	const source = readFileSync(`${TURN_PATH}ProcessEntryReturnToStart.tsx`, "utf8");
 	assert.match(source, /<TooltipTrigger\s+asChild>/);
 	assert.match(source, /aria-label=\{label\}/);
@@ -310,12 +317,23 @@ test("父级先关闭后，子项退订不得重新排入未清理的动画帧",
 	assert.equal(h.listeners.size, 0);
 });
 
-test("吸顶面的悬停底色必须保持不透明，不能透出下面的输出", () => {
-	const source = readFileSync("src/renderer/src/components/session/ToolCallComponents.tsx", "utf8");
-	const pinnedClasses = source.match(/sticky\.pinned\s*&&\s*"([^"]+)"/)?.[1] ?? "";
-	assert.match(pinnedClasses, /bg-bg-app/);
-	assert.match(pinnedClasses, /hover:bg-\[color:color-mix\(in_srgb,var\(--color-bg-hover\)_50%,var\(--color-bg-app\)\)\]/);
-	assert.doesNotMatch(pinnedClasses, /transparent/);
+test("展开工具只暂停两层跟底，不订阅标题定位", () => {
+	const host = reactHost();
+	const events = [];
+	const controls = { scrollRef: { current: { scrollTop: 320 } }, restoreAt: (y) => events.push(y), subscribeGeometry: () => assert.fail("工具不应订阅吸顶") };
+	const load = createTsSandbox({
+		stubs: {
+			react: host.react,
+			"../../agents/message-scroller-context": { usePauseSessionFollow: () => () => events.push("pause") },
+			"./processGroupScrollContext": { useInsideProcessGroupBody: () => true, useProcessGroupScrollControls: () => controls },
+		},
+	});
+	const { usePauseProcessFollow } = load(TURN_PATH + "useProcessEntryStickyHeader.ts");
+	const pause = host.render(() => usePauseProcessFollow());
+	assert.deepEqual(events, []);
+	pause();
+	assert.deepEqual(events, [320, "pause"]);
+	host.unmount();
 });
 
 test("Tooltip 的字号覆盖不得被 class 合并器误判为颜色并删掉正文色", () => {

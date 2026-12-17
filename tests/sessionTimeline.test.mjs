@@ -230,7 +230,8 @@ test("auto history load consumes engine intent without a competing scroll listen
 	// 普通 scroll 仅保存锚点，resize/clamp/动画不能凭 scrollTop 变化取得扩窗权限。
 	assert.match(source, /const setUserScrollIntent = useCallback/);
 	assert.match(source, /if \(intent !== "up"\) \{/);
-	assert.match(source, /hasNewerPages && !loadMoreError && \(intent === "relock" \|\| timeline\.scrollHeight - timeline\.scrollTop - timeline\.clientHeight <= Math\.min\(240, timeline\.clientHeight \/ 3\)\)\) loadNewerMessages\(\)/);
+	assert.match(source, /hasNewerPages && !loadMoreError && \(intent === "relock" \|\| timeline\.scrollHeight - timeline\.scrollTop - timeline\.clientHeight <= historyPageLead\(timeline\.clientHeight, timeline\.scrollHeight, "newer"\)\)\) loadNewerMessages\(\)/);
+	assert.match(source, /timeline\.scrollTop <= expandThreshold && hasMore/);
 	assert.match(source, /userScrollIntentFrameRef\.current = window\.requestAnimationFrame/);
 	assert.match(source, /if \(isProgrammaticScrollActive\(programmaticScrollGuardRef\.current, performance\.now\(\)\)\) return;/);
 	assert.match(source, /HISTORY_AUTO_LOAD_THRESHOLD/);

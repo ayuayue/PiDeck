@@ -623,14 +623,14 @@ export function SessionManagerModal(props: {
 }
 
 /**
- * 右键菜单外壳（#115 U5）：统一 Radix DropdownMenu + 虚拟坐标 Trigger。
- * 视口碰撞翻转/焦点圈定/ESC 关闭全部由 Radix 负责；旧 useMenuPosition
- * 手写测尺寸翻转逻辑与 context-backdrop 遮罩已删除。
- * 触发器不可见但提供定位矩形（Radix dropdown-menu 无独立 Anchor 部件）。
+ * 侧栏使用非模态菜单，避免打开时锁住整个长会话。
+ * 不可见触发器提供右键坐标，Radix 负责视口避让和 ESC 关闭。
  */
 function MenuShell(props: { x: number; y: number; onClose: () => void; className?: string; children: ReactNode }) {
 	return (
 		<DropdownMenu
+			// 侧栏菜单不应锁住右侧的长会话，避免整页重算指针和滚动样式。
+			modal={false}
 			open
 			onOpenChange={(open) => {
 				if (!open) props.onClose();

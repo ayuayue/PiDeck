@@ -16,6 +16,9 @@ export type SessionOutlineEntry = {
 	 * 导轨用它在消息未加载时也显示真实提问，不再靠序号占位。
 	 */
 	preview?: string;
+	/** 仅展开搜索时读取，保留完整用户文本。 */
+	searchText?: string;
+	persistedTimestamp?: number;
 };
 
 export type SessionOutlineSnapshot = {

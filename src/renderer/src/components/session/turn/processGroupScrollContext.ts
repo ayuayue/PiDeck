@@ -17,7 +17,7 @@ export const ProcessGroupBodyScrollContext = createContext(false);
 /**
  * 组体自己的滚动几何与阅读位置入口。
  *
- * 组内的长工具/思考项标题要吸在**组体视口**顶端（`position: sticky` 绑定最近的滚动容器），
+ * 组内的长思考项标题要吸在**组体视口**顶端（`position: sticky` 绑定最近的滚动容器），
  * 「回到本项开头」也只能改组体的 `scrollTop`。因此组内行不能再用会话视口的几何，
  * 必须走这份。类型与会话侧同形（`MessageScrollerGeometry`），消费方无需区分。
  *

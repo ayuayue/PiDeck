@@ -31,6 +31,25 @@ test("search distinguishes identically named sessions and restores visible focus
 	}
 
 	const trigger = window.getByRole("button", { name: "搜索会话", exact: true }).first();
+	// 背景嵌套滚动不得唤醒关闭的搜索浮层，也不得为它读取布局。
+	const backgroundAnchorReads = await window.evaluate(() => {
+		const anchor = document.querySelector('button[aria-haspopup="dialog"][aria-label="搜索会话"]')?.parentElement;
+		if (!anchor) throw new Error("missing morphing search anchor");
+		const measure = anchor.getBoundingClientRect;
+		let reads = 0;
+		anchor.getBoundingClientRect = function () {
+			reads++;
+			return measure.call(this);
+		};
+		try {
+			document.querySelector(".history-session-row")!.dispatchEvent(new Event("scroll"));
+			return reads;
+		} finally {
+			delete (anchor as Partial<HTMLElement>).getBoundingClientRect;
+		}
+	});
+	// 关闭时不得访问锚点；旧的 document capture 监听会在这里同步读取一次。
+	expect(backgroundAnchorReads).toBe(0);
 	await trigger.click();
 	const dialog = window.getByRole("dialog", { name: "搜索会话" });
 	await expect(dialog).toBeVisible();

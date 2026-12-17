@@ -67,13 +67,13 @@ export function registerSessionHistoryReadIpc(deps: SessionHistoryReadIpcDeps): 
 	});
 	// 导轨目录：只给用户检查点坐标（entryId + messageIndex + turnOrdinal），不带正文。
 	// 入参只有 sessionId 与可选上限（渲染层数据不可信，上限在边界夹紧）。
-	ipcMain.handle(ipcChannels.sessionsCatalogReadOutline, async (_event, sessionId: unknown, limit?: unknown): Promise<OutlineSnapshot> => {
+	ipcMain.handle(ipcChannels.sessionsCatalogReadOutline, async (_event, sessionId: unknown, limit?: unknown, search?: unknown): Promise<OutlineSnapshot> => {
 		const empty: OutlineSnapshot = { entries: [], total: 0, truncated: false };
 		if (typeof sessionId !== "string" || !sessionId.trim()) return empty;
 		const entry = sessionCatalog.get(sessionId);
 		if (!entry?.filePath || !readSessionOutline) return empty;
 		const bounded = typeof limit === "number" && Number.isFinite(limit) ? Math.min(Math.max(Math.floor(limit), 1), 10_000) : undefined;
-		return readSessionOutline(entry.filePath, bounded);
+		return readSessionOutline(entry.filePath, bounded, search === true);
 	});
 	// 边界校验 + 本地会话文件存在性判定：远端/DSH 会话没有本机文件，直接返回空（引用面板不展示）。
 	ipcMain.handle(ipcChannels.sessionsCatalogReadReferenceMessages, async (_event, rawSessionId: unknown) => {

@@ -18,8 +18,12 @@ import { allocateSessionMessageOutlineRevision } from "./session-message-cache-a
 import { sessionMessagesCacheAtom } from "./session-state-atoms";
 
 import { boundHistoryWindow, entryIdOf, HISTORY_WINDOW_MESSAGE_LIMIT, HISTORY_WINDOW_BYTE_BUDGET } from "./session-history-window";
+import type { HistoryPageCommitTrace } from "../hooks/session/timeline/historyPageTrace";
 export const RUNTIME_HISTORY_MESSAGE_LIMIT = HISTORY_WINDOW_MESSAGE_LIMIT;
 export const RUNTIME_HISTORY_BYTE_BUDGET = HISTORY_WINDOW_BYTE_BUDGET;
+
+// 连续滚动仅保留相邻九轮；按钮、跳转和实时窗口继续使用各自的预算。
+const SCROLL_WINDOW_TURNS = 9;
 
 /** 实时 slideOut 保留最新前缀；用户翻页另行保留请求方向的一端。 */
 export function boundHistoryPrefix(input: NonNullable<SessionMessageCacheEntry["history"]>): NonNullable<SessionMessageCacheEntry["history"]> {
@@ -37,6 +41,8 @@ export const prependSessionMessagePageAtom = atom(
 			before: number;
 			expectedRevision: number;
 			page: SessionMessagePage;
+			traceCapture?: { commit?: HistoryPageCommitTrace };
+			scrolling?: boolean;
 		},
 	) => {
 		const current = get(sessionMessagesCacheAtom)[input.sessionId];
@@ -54,7 +60,7 @@ export const prependSessionMessagePageAtom = atom(
 		const freshMessages = input.page.messages.filter((message) => !existingKeys.has(messageEntryKey(message)));
 		const incoming = remotePage ? { messages: freshMessages, page: input.page } : boundHistoryWindow(freshMessages, input.page, "newer", undefined, current.messages.length > 0);
 		const merged = [...incoming.messages, ...current.messages];
-		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older", undefined, false, remotePage ? Infinity : undefined);
+		const bounded = boundHistoryWindow(merged, { ...incoming.page, nextAfterEntryId: current.page?.nextAfterEntryId }, "older", undefined, false, remotePage ? Infinity : input.scrolling ? SCROLL_WINDOW_TURNS : undefined);
 		if (remotePage && bounded.messages !== merged) throw new Error("REMOTE_SESSION_WINDOW_SLIDE_UNSUPPORTED");
 		const messages = bounded.messages;
 		const nextBefore = bounded.page.nextBefore;
@@ -81,10 +87,11 @@ export const prependSessionMessagePageAtom = atom(
 				outlineLastUserIndex: findLastUserMessageIndex(messages),
 			},
 		});
+		if (input.traceCapture) input.traceCapture.commit = describeHistoryPageCommit(current, current.messages, messages, bounded.page);
 		return true;
 	},
 );
-export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; expectedRevision: number; page: SessionMessagePage }) => {
+export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => {
 	const current = get(sessionMessagesCacheAtom)[input.sessionId];
 	const history = current?.source === "runtime" ? current.history : undefined;
 	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
@@ -107,7 +114,7 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		"newer",
 		undefined,
 		false,
-		Infinity,
+		current.source === "disk" && input.scrolling ? SCROLL_WINDOW_TURNS : history ? Infinity : undefined,
 	);
 	const runtimeKeys = new Set(current.messages.map(messageEntryKey));
 	const joined = Boolean(history && nextPage.messages.some((message) => runtimeKeys.has(messageEntryKey(message))));
@@ -120,9 +127,14 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 		...get(sessionMessagesCacheAtom),
 		[input.sessionId]: { ...current, revision: current.revision + 1, bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
 	});
+	if (input.traceCapture) input.traceCapture.commit = describeHistoryPageCommit(current, base, updatedHistory?.messages ?? messages, updatedHistory ?? bounded.page);
 	return true;
 });
 
+function describeHistoryPageCommit(current: SessionMessageCacheEntry, before: ChatMessage[], after: ChatMessage[], page: { nextBefore?: number | null; nextBeforeEntryId?: string; nextAfterEntryId?: string }): HistoryPageCommitTrace {
+	const seen = new Set(before.map(messageEntryKey));
+	return { source: current.source, nextRevision: current.revision + 1, nextBefore: page.nextBefore, nextBeforeEntryId: page.nextBeforeEntryId, nextAfterEntryId: page.nextAfterEntryId, addedEntryKeys: [...new Set(after.map(messageEntryKey).filter((key) => !seen.has(key)))] };
+}
 /** 历史前缀/窗口段的去重键：优先 pi entryId（跨下标空间稳定），缺省回退消息 id。 */
 function messageEntryKey(message: ChatMessage): string {
 	const entryId = message.meta?.entryId;

@@ -71,6 +71,13 @@ test("zero turn-window keeps the entire loaded set available to the virtualizer"
 	);
 });
 
+test("history lead gives long pages a viewport without paging on short local drags", () => {
+	const { historyPageLead } = compile("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");
+	assert.equal(historyPageLead(680, 2331, "older"), 272);
+	assert.equal(historyPageLead(960, 4799, "newer"), 240);
+	for (const direction of ["older", "newer"]) assert.equal(historyPageLead(960, 4800, direction), 960);
+});
+
 test("resolveAutoExpandThreshold scales with viewport but floors at 120px", () => {
 	// 纯函数文件无依赖，直接编译即可
 	const threshold = compile("src/renderer/src/hooks/timeline/autoExpandThreshold.ts");

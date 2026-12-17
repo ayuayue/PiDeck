@@ -1,5 +1,6 @@
 import { useContext, useState } from "react";
 import type React from "react";
+import { createPortal } from "react-dom";
 import { isLocalPathRef, remarkLinkifyPaths } from "./MarkdownLinkCore";
 import { anchorIdFromHref } from "./markdownHeadingAnchors";
 import { scrollToMarkdownAnchor } from "../../utils/markdownAnchorScroll";
@@ -46,7 +47,7 @@ export function MarkdownLink(
 	},
 ) {
 	const { onOpenExternal, onOpenFile, children, className, title, ...anchorProps } = props;
-	const [menu, setMenu] = useState<{ x: number; y: number } | undefined>(undefined);
+	const [menu, setMenu] = useState<{ x: number; y: number; body: HTMLElement }>();
 	const openInBrowser = useContext(BrowserLinkContext);
 	const webLink = openInBrowser && normalizeBrowserWebLink(props.href);
 	// remarkLinkifyPaths 生成的文件路径链接走 file:// 协议，与普通外链区分展示；
@@ -122,7 +123,7 @@ export function MarkdownLink(
 	const handleContextMenu = (e: React.MouseEvent<HTMLAnchorElement>) => {
 		if (!menuPath && !webLink) return;
 		e.preventDefault();
-		setMenu({ x: e.clientX, y: e.clientY });
+		setMenu({ x: e.clientX, y: e.clientY, body: e.currentTarget.ownerDocument.body });
 	};
 	const showOpenFailure = (error: unknown) =>
 		showNotice(
@@ -239,28 +240,15 @@ export function MarkdownLink(
 			</a>
 			{menu && (menuPath || webLink) && (
 				<DropdownMenu
+					key={`${menu.x}:${menu.y}`}
+					modal={false}
 					open
 					onOpenChange={(open) => {
 						if (!open) setMenu(undefined);
 					}}
 				>
-					{/* 不可见 Trigger 钉在右键坐标上（同 FileContextMenu 的坐标菜单模式）：
-					    Radix 负责视口碰撞翻转/焦点圈定/ESC 关闭。 */}
-					<DropdownMenuTrigger
-						aria-hidden
-						tabIndex={-1}
-						style={{
-							position: "fixed",
-							left: menu.x,
-							top: menu.y,
-							width: 0,
-							height: 0,
-							padding: 0,
-							border: 0,
-							background: "transparent",
-							pointerEvents: "none",
-						}}
-					/>
+					{/* 虚拟行有 transform。把锚点放到窗口坐标系，避免重复叠加行偏移。 */}
+					{createPortal(<DropdownMenuTrigger aria-hidden tabIndex={-1} style={{ position: "fixed", left: menu.x, top: menu.y, width: 0, height: 0, padding: 0, border: 0, background: "transparent", pointerEvents: "none" }} />, menu.body)}
 					<DropdownMenuContent align="start" side="bottom" className="min-w-40" onCloseAutoFocus={(e) => e.preventDefault()}>
 						{(webLink || canOpenHtmlInBrowser) && <DropdownMenuItem onSelect={webLink ? () => openInBrowser?.(webLink) : openHtmlLink}>{t("browser.openLinkInBrowser")}</DropdownMenuItem>}
 						{menuPath && (

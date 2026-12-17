@@ -1777,8 +1777,8 @@ export class AgentManager {
 	}
 
 	/** 用户检查点目录（导轨）：活动消息索引派生，超预算裁剪并标记。 */
-	async readSessionOutline(sessionPath: string, limit?: number): Promise<SessionOutlineSnapshot> {
-		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit);
+	async readSessionOutline(sessionPath: string, limit?: number, search?: boolean): Promise<SessionOutlineSnapshot> {
+		return this.sessionHistoryReader.readSessionOutline(sessionPath, limit, search);
 	}
 
 	/** 轮次维度显示分页：pageSize 复用为轮次数（readSessionDisplayTurnPage 内部夹紧上限） */
@@ -3484,7 +3484,7 @@ export class AgentManager {
 		}
 
 		const startMessage = isRecord(typed.message) ? typed.message : undefined;
-		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime && this.isRemoteRuntime(runtime.tab.projectId)) {
+		if (typed.type === "message_start" && startMessage?.role === "user" && typeof startMessage.timestamp === "number" && Number.isFinite(startMessage.timestamp) && runtime) {
 			const messages = this.messages.get(agentId) ?? [];
 			const index = bindRemoteUserMessageTimestamp(messages, this.messageProjector.convert("_viewer", [startMessage])[0]);
 			if (index !== undefined) {

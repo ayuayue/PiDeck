@@ -107,14 +107,7 @@
 .user-turn-bubble:hover {
   border-color: color-mix(in srgb, var(--color-accent) 34%, var(--color-border));
 }
-/* 已可见的助手正文不再因 turn-row--fresh 重播收回动画。
- * 入场只留给用户气泡（user-turn--fresh）和顶部新轮（turn-row--top-fresh）。 */
-
-/* 上滚窗口扩展顶部新增的轮次：整轮从上方淡入（top-enter，见 keyframes 定义）。
- * 只包一层轮容器动画，内部子元素（思考/工具）各自保持原有入场逻辑。 */
-.turn-row--top-fresh {
-  animation: top-enter 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
+/* 只为新消息播放入场动画。分页插入的是已完成的历史记录，不移动阅读锚点。 */
 
 /* Live → settled 交接：字已经在屏幕上，只做极轻透明度衔接，禁止压到 0.35 / 位移收回。 */
 .execution-interim[data-settle="1"],
@@ -1305,6 +1298,21 @@
   font-size: 0.95em;
   color: var(--color-text-secondary);
 }
+/* 隔离时间线和每个已挂载行的排版，不对屏外行估高或裁剪浮层。 */
+.message-timeline {
+  contain: size layout;
+}
+.message-list,
+.message-list [data-solid-run-id],
+.message-list .answer-section {
+  contain: layout inline-size;
+}
+
+/* 完整回答分节后按正文的块间距衔接，工具、列表行与公式不使用整行估高。 */
+.answer-section + .answer-section {
+  margin-top: 1rem;
+}
+
 /* 消息以标题开头时去掉顶部留白，避免气泡顶部出现多余空隙 */
 .markdown-body > :is(h1, h2, h3, h4, h5, h6):first-child {
   margin-top: 0;
@@ -2451,28 +2459,6 @@
   }
 }
 
-/* ── 上滚窗口扩展的顶部新增入场（2026-12）──
- * 窗口扩展 / 翻页在 displayRuns 顶部插入更早轮次时，新内容从上方轻微滑入淡入，
- * 避免「内容挂载那一下」硬切。只动 opacity + translateY（transform 不占布局，
- * 不干扰窗口扩展的 scrollTop 补偿），时长 280ms 与 topFresh 标记保留期（400ms）匹配。 */
-@keyframes top-enter {
-  from {
-    opacity: 0;
-    transform: translateY(-8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* 减少动态：顶部历史展开不播位移动画，避免大轮容器整块提升为合成层。 */
-@media (prefers-reduced-motion: reduce) {
-  .turn-row--top-fresh,
-  .user-turn--top-fresh {
-    animation: none !important;
-  }
-}
 
 /* ── 历史消息改写遮罩（重发/编辑/删除/fork/回退）──
  * 目的：点击即时反馈 + 切会话平滑过渡（此前热会话 fork 无遮罩，重发/编辑表现为「点了没反应、过一会儿会话自己换了」）。

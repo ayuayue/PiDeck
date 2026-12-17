@@ -146,13 +146,10 @@ export function formatDuration(ms: number): string {
 	return text;
 }
 
-export function formatTime(timestamp: number): string {
-	return new Date(timestamp).toLocaleString(undefined, {
-		month: "2-digit",
-		day: "2-digit",
-		hour: "2-digit",
-		minute: "2-digit",
-	});
+const messageTime = new Intl.DateTimeFormat(undefined, { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+export function formatTime(timestamp: number) {
+	const date = new Date(timestamp);
+	return Number.isNaN(date.getTime()) ? date.toString() : messageTime.format(date);
 }
 
 /**

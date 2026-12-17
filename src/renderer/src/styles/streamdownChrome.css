@@ -7,7 +7,19 @@
  *
  * 视觉目标：代码块与表格共用「单卡片 + 微顶栏」语言，避免盒中盒。
  */
-
+/* 复制交互在下一帧绑定。提前保留与 FormulaCopyLayer 一致的边框和按钮空间，
+   避免历史页已按公式行高补偿后，再因按钮挂载重排一次。 */
+.message-timeline .katex:not(.math-display *):not([data-math-copy-attached]) {
+  display: inline-block;
+  padding: 1px calc(var(--spacing) * 1.5);
+  border: 1px solid transparent;
+}
+.message-timeline .math-display:not(:has(> [data-math-copy-btn]))::after {
+  content: "";
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
 /*
  * 会话正文密度：Streamdown 根节点默认 space-y-4，标题 mt-6 + text-3xl，
  * 列表 py-1 / list-inside。这些都在 utilities 层，会压过 timeline.css（legacy）
