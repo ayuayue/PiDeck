@@ -97,7 +97,8 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 									<span className="shrink-0 text-muted-foreground/70">{total}</span>
 								</button>
 								{!collapsed && (
-									<div className="ml-3 space-y-1 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong animate-pideck-tree-in">
+									/* 组内会话行距必须小于组与组的 space-y-1；行本身 min-h-8 撑点击区。 */
+									<div className="ml-3 space-y-0 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong animate-pideck-tree-in">
 										{sessions.length === 0 && <div className="px-2 py-1 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
 										{sessions.map((session) => {
 											const projectLabel = projectDirectoryLabel(props.projectsById[session.projectId], session.projectId);

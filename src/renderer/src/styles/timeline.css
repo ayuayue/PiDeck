@@ -270,7 +270,9 @@
    * 不会以整条时间线为范围扩散（这条折叠区展开后可达几万 px）。
    */
   contain: layout;
-  margin-top: var(--space-3);
+  /* 折叠是轮内的组：摘要到明细必须小于轮内块距 gap-3（--space-3），也小于轮间 mb-6。
+     成员行距仍是 0（上面的 block 注释），不要为了拉开摘要改成 flex gap。 */
+  margin-top: var(--space-2);
   /* 过程行已无左侧圆点轨，不再画贯穿竖线，也不再给中间回答留 26px 轨道缩进。 */
   padding-left: 0;
 }

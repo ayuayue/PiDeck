@@ -87,6 +87,19 @@ test("settings pages align leftover insets with the row, not a 2px nudge", () =>
 	assert.match(read(`${dir}/DevTab.tsx`), /id="settings-section-dev-pi-rpc" className="px-1 pb-1 pt-3"/);
 });
 
+test("process fold and session groups keep inner gap below the enclosing gap", () => {
+	const timeline = read("src/renderer/src/styles/timeline.css");
+	const turn = read("src/renderer/src/components/session/turn/TurnRow.tsx");
+	const groups = read("src/renderer/src/components/sidebar/SessionGroupsSection.tsx");
+	assert.match(block(timeline, "\\.execution-summary-details"), /margin-top:\s*var\(--space-2\)/);
+	assert.match(turn, /className="flex min-w-0 flex-col gap-3"/);
+	assert.match(turn, /turn-row group\/turn mb-6/);
+	assert.match(groups, /aria-label=\{t\("sidebar\.sessionGroups"\)\} className="mb-4"/);
+	assert.match(groups, /className="space-y-1 animate-pideck-tree-in"/);
+	assert.match(groups, /className="ml-3 space-y-0 border-l/);
+	assert.doesNotMatch(groups, /ml-3 space-y-1/);
+});
+
 test("web and phone shell keep nested gaps on the 4px grid", () => {
 	const web = read("src/renderer/src/web/web.css");
 	const chat = read("mobile-capacitor/src/chat.css");
