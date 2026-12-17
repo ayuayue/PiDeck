@@ -262,7 +262,31 @@ test("检查更新：404 如实报告未发布且不重试", async () => {
 		now: 42,
 	});
 	assert.deepEqual(plain(outcome), { kind: "unpublished", checkedAt: 42 });
-	assert.equal(calls, 1);
+	assert.equal(calls, config.DEFAULT_UPDATE_MANIFEST_URLS.length);
+});
+
+test("检查更新：一个镜像 404 时继续下一个，不把瞬时失败当成未发布", async () => {
+	const config = loadConfig();
+	const { checkForUpdate } = loadClient();
+	const payload = androidManifest();
+	const seen = [];
+	const outcome = await checkForUpdate({
+		feed: config.buildUpdateFeed(),
+		info: { platform: "android", appId: "com.pideck.mobile", versionName: "1.0.4", versionCode: 5 },
+		fetchImpl: async (url) => {
+			seen.push(url);
+			if (url === config.DEFAULT_UPDATE_MANIFEST_URLS[0]) return jsonResponse("", 404);
+			return jsonResponse(payload);
+		},
+		sleep: async () => {
+			throw new Error("404 后换镜像不应等待");
+		},
+		now: 8,
+	});
+	assert.equal(outcome.kind, "available");
+	assert.equal(config.DEFAULT_UPDATE_MANIFEST_URLS[0].startsWith("https://atomgit.com/"), true);
+	assert.equal(config.releaseDownloadUrls(APK_URL)[0].startsWith("https://atomgit.com/"), true);
+	assert.deepEqual(seen, [config.DEFAULT_UPDATE_MANIFEST_URLS[0], config.DEFAULT_UPDATE_MANIFEST_URLS[1]]);
 });
 
 test("检查更新：瞬时 503 会重试，成功后返回可用发布", async () => {

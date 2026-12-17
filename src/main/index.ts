@@ -451,6 +451,7 @@ import { startWeChatBridge } from "./startup/weChatBridge";
 import { startRemoteAccess } from "./startup/remoteAccess";
 import { startSoundsAndAnnouncements } from "./startup/soundsAndAnnouncements";
 import { startWebService } from "./startup/webService";
+import { installMobilePairingWindowReveal } from "./web/mobilePairingApproval";
 import { registerMediaSessionStack } from "./startup/ipcStacks/mediaSessionStack";
 import { registerMediaStack } from "./startup/ipcStacks/mediaStack";
 import { registerPlatformStack } from "./startup/ipcStacks/platformStack";
@@ -2295,6 +2296,8 @@ function revealMainWindow(window: BrowserWindow): void {
 		}
 	}
 }
+
+installMobilePairingWindowReveal((window) => revealMainWindow(window as BrowserWindow));
 
 /** 从托盘/任务栏/二次启动唤起主窗口：处理最小化、隐藏到托盘两种状态，并回到原呈现态。 */
 function focusMainWindow() {

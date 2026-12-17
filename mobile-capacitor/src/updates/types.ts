@@ -65,5 +65,7 @@ export interface DeviceUpdateInfo {
 /** The trusted, validated update source resolved from build config. */
 export interface UpdateFeed {
   manifestUrl: string;
+  /** Extra official mirrors. Absent means only `manifestUrl` (custom feeds stay single-URL). */
+  manifestUrls?: readonly string[];
   trustedHosts: readonly string[];
 }

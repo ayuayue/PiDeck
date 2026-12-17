@@ -5,6 +5,7 @@
  */
 import { ipcRenderer } from "electron";
 import { ipcChannels } from "../../shared/ipc";
+import { mobilePairingIpc } from "../../shared/mobilePairingIpc";
 import { subscribe } from "./ipcHelpers";
 import type { AppSettings, ExternalEditor, ExternalEditorId, ExternalEditorSetting, PiProxyTestResult, SecurityConfig, WebServiceStatusInfo } from "../../shared/types";
 
@@ -23,6 +24,10 @@ export const settingsApi = {
 		webServiceStatus: () => ipcRenderer.invoke(ipcChannels.webServiceStatus) as Promise<WebServiceStatusInfo>,
 		mobilePairing: (input: import("../../shared/types/mobilePairing").MobileAction) => ipcRenderer.invoke(ipcChannels.webMobilePairing, input) as Promise<import("../../shared/types/mobilePairing").MobileStatus>,
 		mobileApk: (input: import("../../shared/types/mobilePairing").MobileApkAction) => ipcRenderer.invoke(ipcChannels.webMobileApk, input) as Promise<import("../../shared/types/mobilePairing").MobileApkInfo>,
+		pendingMobilePairingApproval: () => ipcRenderer.invoke(mobilePairingIpc.pending) as Promise<import("../../shared/types/mobilePairing").MobilePairingApprovalRequest | null>,
+		answerMobilePairingApproval: (requestId: string, choice: "allow" | "deny") => ipcRenderer.invoke(mobilePairingIpc.answer, requestId, choice) as Promise<boolean>,
+		onMobilePairingApproval: (listener: (request: import("../../shared/types/mobilePairing").MobilePairingApprovalRequest) => void) => subscribe(mobilePairingIpc.approval, listener),
+		onMobilePairingApprovalDismiss: (listener: (payload: { requestId: string }) => void) => subscribe(mobilePairingIpc.dismiss, listener),
 		rotateWebToken: () => ipcRenderer.invoke(ipcChannels.webServiceRotateToken) as Promise<WebServiceStatusInfo>,
 		setWebToken: (input: { token?: string; expiresIn?: number }) => ipcRenderer.invoke(ipcChannels.webServiceSetToken, input) as Promise<WebServiceStatusInfo>,
 		/** 外网访问：聚合状态（cloudflare 隧道 + tailscale + EasyTier 只读渠道） */

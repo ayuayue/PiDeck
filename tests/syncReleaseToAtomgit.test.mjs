@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 // 被测模块以 ESM import 加载；脚本有 CLI 直跑守卫，import 时不触发网络/进程副作用
-const { isAppVersionReleaseTag, planLatestCorrection, pickReleaseStatus, planAssetActions, planLatestTouch } = await import("../scripts/sync-release-to-atomgit.mjs");
+const { isAppVersionReleaseTag, isMobileReleaseTag, isSyncableReleaseTag, planLatestCorrection, pickReleaseStatus, planAssetActions, planLatestTouch } = await import("../scripts/sync-release-to-atomgit.mjs");
 
 test("planLatestCorrection: AtomGit latest 落后于 GitHub latest 时计划提升+降级", () => {
 	const plan = planLatestCorrection(
@@ -53,6 +53,12 @@ test("isAppVersionReleaseTag: 只认 vX.Y 应用版本，sidecar tag 不算 late
 	assert.equal(isAppVersionReleaseTag("dsh-runner-node"), false);
 	assert.equal(isAppVersionReleaseTag("dsh-runtime"), false);
 	assert.equal(isAppVersionReleaseTag("latest"), false);
+	assert.equal(isAppVersionReleaseTag("mobile-v1.0.5"), false);
+	assert.equal(isMobileReleaseTag("mobile-v1.0.5"), true);
+	assert.equal(isMobileReleaseTag("mobile-stable"), true);
+	assert.equal(isMobileReleaseTag("v0.7.5"), false);
+	assert.equal(isSyncableReleaseTag("mobile-stable"), true);
+	assert.equal(isSyncableReleaseTag("dsh-runtime"), false);
 });
 
 test("planLatestCorrection: sidecar 误占 GitHub latest 时仍把 AtomGit latest 钉回版本 tag", () => {

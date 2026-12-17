@@ -20,10 +20,21 @@ export function MobileApkInstall({ remoteBaseUrl }: { remoteBaseUrl?: string }) 
 		void desktopApi.settings
 			.mobileApk({ action: "status" })
 			.then((next) => {
-				if (active) setInfo(next);
+				if (!active) return;
+				setInfo(next);
+				if (next.ready) return;
+				setBusy("prepare");
+				return desktopApi.settings.mobileApk({ action: "prepare" }).then((prepared) => {
+					if (!active) return;
+					setInfo(prepared);
+					setFailed(false);
+				});
 			})
 			.catch(() => {
 				if (active) setFailed(true);
+			})
+			.finally(() => {
+				if (active) setBusy((current) => (current === "prepare" ? undefined : current));
 			});
 		void desktopApi.settings
 			.webServiceStatus()

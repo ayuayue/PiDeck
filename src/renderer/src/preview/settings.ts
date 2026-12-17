@@ -205,6 +205,10 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 			restartWebService: async () => undefined,
 			mobilePairing: async () => ({ state: "disabled" as const, devices: [] }),
 			mobileApk: async () => ({ ready: false }),
+			pendingMobilePairingApproval: async () => null,
+			answerMobilePairingApproval: async () => false,
+			onMobilePairingApproval: () => () => undefined,
+			onMobilePairingApprovalDismiss: () => () => undefined,
 			webServiceStatus: async () => ({
 				running: false,
 				host: "",

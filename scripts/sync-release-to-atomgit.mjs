@@ -117,6 +117,16 @@ export function isAppVersionReleaseTag(tag) {
 	return /^v\d+\.\d+/.test(String(tag ?? "").trim());
 }
 
+/** 手机发布 tag。可以同步，但绝不能写成 latest，否则会把桌面更新指到 APK。 */
+export function isMobileReleaseTag(tag) {
+	const value = String(tag ?? "").trim();
+	return value === "mobile-stable" || /^mobile-v\d+\.\d+/.test(value);
+}
+
+export function isSyncableReleaseTag(tag) {
+	return isAppVersionReleaseTag(tag) || isMobileReleaseTag(tag);
+}
+
 /**
  * latest 校正计划（纯函数，可单测）：
  * AtomGit 只允许一个 release 持有 release_status='latest'（更新 feed 以此为准）。
@@ -224,13 +234,13 @@ async function main() {
 	}
 	console.log(`✅ GitHub latest: ${githubLatestTag || "(none)"}`);
 
-	const skippedTags = targetTags.filter((tag) => !isAppVersionReleaseTag(tag));
-	const syncTags = targetTags.filter(isAppVersionReleaseTag);
+	const skippedTags = targetTags.filter((tag) => !isSyncableReleaseTag(tag));
+	const syncTags = targetTags.filter(isSyncableReleaseTag);
 	if (skippedTags.length > 0) {
-		console.log(`⏩ 跳过非应用版本 tag（会抢走 latest）: ${skippedTags.join(", ")}`);
+		console.log(`⏩ 跳过非应用版本、非手机发布 tag（会抢走 latest）: ${skippedTags.join(", ")}`);
 	}
 	if (syncTags.length === 0) {
-		console.error("❌ 没有可同步的应用版本 tag（vX.Y.Z）。sidecar 资源请挂到当前 latest 应用 Release。");
+		console.error("❌ 没有可同步的应用版本 tag（vX.Y.Z）或手机发布 tag（mobile-vX.Y.Z / mobile-stable）。sidecar 资源请挂到当前 latest 应用 Release。");
 		process.exit(1);
 	}
 
@@ -387,7 +397,7 @@ async function pickAssetsInteractively(rows) {
 
 /** 同步单个 tag 的 release：元数据 → 附件增量上传 → 校正 latest 标记。 */
 async function syncOneRelease(targetTag, githubLatestTag, failedAssets) {
-	const isTargetLatest = targetTag === githubLatestTag;
+	const isTargetLatest = isAppVersionReleaseTag(targetTag) && targetTag === githubLatestTag;
 	console.log(`\n========================================`);
 	console.log(`🚀 同步 Release: ${targetTag} (GitHub latest=${githubLatestTag}${isTargetLatest ? "，本 tag 为最新" : ""})`);
 	console.log(`GitHub 仓库:  ${ghRepo}`);
@@ -510,6 +520,19 @@ async function syncOneRelease(targetTag, githubLatestTag, failedAssets) {
 		remoteAssets,
 	);
 
+	if (plan.conflicts.length > 0 && isMobileReleaseTag(targetTag)) {
+		// mobile-stable 清单每次发布都会变大小。这是预期更新，删掉旧附件再传，不标成 latest。
+		console.log(`♻️ 手机发布 [${targetTag}] 的同名附件大小变化，删除后重传。`);
+		for (const c of plan.conflicts) {
+			const id = remoteIdByName.get(c.name);
+			if (!dryRun) {
+				if (!id) throw new Error(`手机发布附件 [${c.name}] 缺少 id，无法替换`);
+				await deleteAttachmentById(targetTag, id, c.name);
+			}
+			plan.uploads.push({ name: c.name, reason: "mobile-replace" });
+		}
+		plan.conflicts = [];
+	}
 	if (plan.conflicts.length > 0) {
 		// 冲突即失败：输出明确指引后整体按失败处理（failedAssets 非空 → 非 0 退出，workflow 标红）
 		for (const c of plan.conflicts) {

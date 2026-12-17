@@ -9,13 +9,24 @@ import { MOBILE_APK_DOWNLOAD_PATH } from "../../shared/types/mobilePairing";
 /** 与手机更新清单同一份官方地址。不接受调用方传入的 URL。 */
 export const MOBILE_APK_MANIFEST_URL = "https://github.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json";
 
+/** 先走 AtomGit，再走 gitcode，GitHub 只作备用。latest 在两边路径不同，不能只换主机名。 */
+export const MOBILE_APK_MANIFEST_URLS = [
+	"https://atomgit.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json",
+	"https://atomgit.com/ayuayue/PiDeck/releases/download/latest/pideck-mobile-update.json",
+	"https://gitcode.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json",
+	"https://gitcode.com/ayuayue/PiDeck/releases/download/latest/pideck-mobile-update.json",
+	MOBILE_APK_MANIFEST_URL,
+	"https://github.com/ayuayue/PiDeck/releases/latest/download/pideck-mobile-update.json",
+];
+
 const MAX_APK_BYTES = 300 * 1024 * 1024;
 const MAX_MANIFEST_BYTES = 96 * 1024;
 const MANIFEST_TIMEOUT_MS = 20_000;
 const APK_TIMEOUT_MS = 5 * 60_000;
 const VERSION_PATTERN = /^\d{1,4}(\.\d{1,4}){0,3}$/;
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
-const REDIRECT_HOSTS = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com"]);
+const REDIRECT_HOSTS = new Set(["github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com", "github-releases.githubusercontent.com", "atomgit.com", "gitcode.com", "file.atomgit.com", "file.gitcode.com"]);
+const MIRROR_HOSTS = ["atomgit.com", "gitcode.com"];
 
 export type MobileApkResponse = {
 	ok: boolean;
@@ -89,16 +100,75 @@ async function* readBody(response: MobileApkResponse, limit: number): AsyncGener
 async function fetchBounded(fetchImpl: MobileApkFetcher, url: string, timeoutMs: number, limit: number): Promise<Uint8Array> {
 	const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
 	assertRedirectHost(response.url || url);
-	if (!response.ok) throw new Error("MOBILE_APK_DOWNLOAD_FAILED");
+	if (!response.ok) throw new Error(`MOBILE_APK_HTTP_${response.status}`);
 	const chunks: Uint8Array[] = [];
 	for await (const chunk of readBody(response, limit)) chunks.push(chunk);
 	return Buffer.concat(chunks);
 }
 
+function httpStatus(error: Error): number | undefined {
+	const match = /^MOBILE_APK_HTTP_(\d+)$/.exec(error.message);
+	return match ? Number(match[1]) : undefined;
+}
+
+function shouldTryNext(error: Error, attempt: number): "retry" | "next" | "stop" {
+	const status = httpStatus(error);
+	if (status === 404 || status === 410) return "next";
+	if (status !== undefined && status < 500 && status !== 408 && status !== 429) return "stop";
+	return attempt === 0 ? "retry" : "next";
+}
+
+/** 清单里的包地址仍是 GitHub 不可变路径；下载先走同一路径的 AtomGit / gitcode，GitHub 只作备用。 */
+export function apkMirrorUrls(canonical: string): string[] {
+	const parsed = new URL(canonical);
+	if (parsed.protocol !== "https:" || parsed.hostname !== "github.com" || parsed.username || parsed.password || parsed.port) return [canonical];
+	const mirrors = MIRROR_HOSTS.map((host) => {
+		const next = new URL(parsed.toString());
+		next.hostname = host;
+		return next.toString();
+	});
+	return [...mirrors, canonical];
+}
+
+async function fetchFirst(fetchImpl: MobileApkFetcher, urls: readonly string[], timeoutMs: number, limit: number): Promise<Uint8Array> {
+	let last = new Error("MOBILE_APK_DOWNLOAD_FAILED");
+	for (const url of urls) {
+		for (let attempt = 0; attempt < 2; attempt += 1) {
+			try {
+				return await fetchBounded(fetchImpl, url, timeoutMs, limit);
+			} catch (error) {
+				last = error instanceof Error ? error : last;
+				const next = shouldTryNext(last, attempt);
+				if (next === "retry") continue;
+				if (next === "stop") throw new Error("MOBILE_APK_DOWNLOAD_FAILED");
+				break;
+			}
+		}
+	}
+	throw last.message.startsWith("MOBILE_APK_HTTP_") ? new Error("MOBILE_APK_DOWNLOAD_FAILED") : last;
+}
+
+async function downloadFirst(fetchImpl: MobileApkFetcher, urls: readonly string[], timeoutMs: number, expected: OfficialApk, file: string): Promise<void> {
+	let last = new Error("MOBILE_APK_DOWNLOAD_FAILED");
+	for (const url of urls) {
+		try {
+			await downloadToFile(fetchImpl, url, timeoutMs, expected, file);
+			return;
+		} catch (error) {
+			last = error instanceof Error ? error : last;
+			await rm(file, { force: true });
+			if (last.message === "MOBILE_APK_CHECKSUM") continue;
+			const next = shouldTryNext(last, 1);
+			if (next === "stop") throw new Error("MOBILE_APK_DOWNLOAD_FAILED");
+		}
+	}
+	throw last.message.startsWith("MOBILE_APK_HTTP_") ? new Error("MOBILE_APK_DOWNLOAD_FAILED") : last;
+}
+
 async function downloadToFile(fetchImpl: MobileApkFetcher, url: string, timeoutMs: number, expected: OfficialApk, file: string): Promise<void> {
 	const response = await fetchImpl(url, { signal: AbortSignal.timeout(timeoutMs) });
 	assertRedirectHost(response.url || url);
-	if (!response.ok) throw new Error("MOBILE_APK_DOWNLOAD_FAILED");
+	if (!response.ok) throw new Error(`MOBILE_APK_HTTP_${response.status}`);
 	const hash = createHash("sha256");
 	let size = 0;
 	const sink = createWriteStream(file);
@@ -192,7 +262,7 @@ export class MobileApkOffer {
 	}
 
 	private async prepareOnce(): Promise<MobileApkInfo> {
-		const manifestBytes = await fetchBounded(this.fetchImpl, MOBILE_APK_MANIFEST_URL, MANIFEST_TIMEOUT_MS, MAX_MANIFEST_BYTES);
+		const manifestBytes = await fetchFirst(this.fetchImpl, MOBILE_APK_MANIFEST_URLS, MANIFEST_TIMEOUT_MS, MAX_MANIFEST_BYTES);
 		const official = readOfficialMobileApk(JSON.parse(Buffer.from(manifestBytes).toString("utf8")));
 		if (!official) throw new Error("MOBILE_APK_MANIFEST_REJECTED");
 		const existing = await this.cached();
@@ -203,7 +273,7 @@ export class MobileApkOffer {
 		await mkdir(this.dir, { recursive: true });
 		const partial = join(this.dir, "current.apk.partial");
 		try {
-			await downloadToFile(this.fetchImpl, official.url, APK_TIMEOUT_MS, official, partial);
+			await downloadFirst(this.fetchImpl, apkMirrorUrls(official.url), APK_TIMEOUT_MS, official, partial);
 			await rename(partial, this.apkPath());
 		} catch (error) {
 			await rm(partial, { force: true });

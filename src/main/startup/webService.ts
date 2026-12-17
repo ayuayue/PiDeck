@@ -1,6 +1,7 @@
 import { join } from "node:path";
-import { app, dialog, net, session } from "electron";
+import { app, net, session } from "electron";
 import { installMobileApkOffer, MobileApkOffer } from "../web/mobileApkOffer";
+import { approveMobilePairing } from "../web/mobilePairingApproval";
 import { mobileCloudflare } from "../web/remoteAccess/mobileServe";
 import { mobileRelay, mobileRelayDefaults } from "../web/remoteAccess/mobileRelay";
 import { MobileHost } from "../web/MobileHost";
@@ -26,25 +27,7 @@ export function startWebService(ctx: WebServiceContext): void {
 		() => session.defaultSession.resolveProxy("https://api.trycloudflare.com/tunnel"),
 		() => ctx.settingsStore.get().desktopProxyUrl,
 	);
-	const mobileHost = new MobileHost(
-		deps,
-		join(app.getPath("userData"), "mobile-devices.json"),
-		cloud,
-		async (device, signal) => {
-			const result = await dialog.showMessageBox({
-				type: "question",
-				message: ctx.mainCopy("mobile.request"),
-				detail: ctx.mainCopy("mobile.verify", { device }),
-				buttons: [ctx.mainCopy("mobile.deny"), ctx.mainCopy("mobile.allow")],
-				defaultId: 0,
-				cancelId: 0,
-				signal,
-			});
-			return result.response === 1;
-		},
-		undefined,
-		mobileRelay({ file: join(app.getPath("userData"), "mobile-relay.json"), defaults: mobileRelayDefaults(), logger: ctx.appLogger }),
-	);
+	const mobileHost = new MobileHost(deps, join(app.getPath("userData"), "mobile-devices.json"), cloud, (device, signal) => approveMobilePairing(device, signal), undefined, mobileRelay({ file: join(app.getPath("userData"), "mobile-relay.json"), defaults: mobileRelayDefaults(), logger: ctx.appLogger }));
 	ctx.assign({ webServiceManager: new WebServiceManager({ ...deps, mobileHost }) });
 	app.once("before-quit", () => void mobileHost.dispose().catch((error) => ctx.appLogger.error("[Mobile] stop failed", error)));
 	startWebServiceRoutes(ctx);

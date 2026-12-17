@@ -1,10 +1,13 @@
 import { dialog, ipcMain, type BrowserWindow } from "electron";
 import { ipcChannels } from "../../shared/ipc";
+import { mobilePairingIpc } from "../../shared/mobilePairingIpc";
 import type { MobileAction, MobileApkAction } from "../../shared/types/mobilePairing";
 import type { WebServiceManager } from "../web/WebServiceManager";
 import { getMobileApkOffer } from "../web/mobileApkOffer";
+import { answerMobilePairingApproval, currentMobilePairingApproval, installMobilePairingApprovalWindow } from "../web/mobilePairingApproval";
 
 export function registerMobileHostIpc(getMainWindow: () => BrowserWindow | null, manager?: Partial<Pick<WebServiceManager, "manageMobile">>) {
+	installMobilePairingApprovalWindow(getMainWindow);
 	ipcMain.handle(ipcChannels.webMobilePairing, (event, input: MobileAction) => {
 		const window = getMainWindow();
 		if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame || !manager?.manageMobile) throw new Error("Mobile management unavailable");
@@ -36,5 +39,16 @@ export function registerMobileHostIpc(getMainWindow: () => BrowserWindow | null,
 		if (canceled || !filePath) return { ...info, canceled: true };
 		await offer.copyTo(filePath);
 		return { ...info, canceled: false, savedPath: filePath };
+	});
+	ipcMain.handle(mobilePairingIpc.pending, (event) => {
+		const window = getMainWindow();
+		if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return null;
+		return currentMobilePairingApproval();
+	});
+	ipcMain.handle(mobilePairingIpc.answer, (event, requestId: unknown, choice: unknown) => {
+		const window = getMainWindow();
+		if (!window || window.isDestroyed() || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame) return false;
+		if (typeof requestId !== "string" || (choice !== "allow" && choice !== "deny")) return false;
+		return answerMobilePairingApproval(requestId, choice);
 	});
 }

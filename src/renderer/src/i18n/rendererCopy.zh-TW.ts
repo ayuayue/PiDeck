@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 47660b97c5943b8323eec7a436aee9a33f0e65c46682dcc0efc94f257ad0f10e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: fdfec0f811e6828327861547d5767a21f86527f2f4fef48c5904d2d0c786e810（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6480,7 +6480,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.confirm": "確認移除並斷開",
 	"settings.mobile.error": "操作失敗，請重試。",
 	"settings.mobile.apkTitle": "安裝手機端",
-	"settings.mobile.apkHint": "可把安裝包下載到這臺電腦，也可以讓手機掃描二維碼直接安裝。二維碼使用當前 Web 服務，不另開下載服務。",
+	"settings.mobile.apkHint": "可把安裝包下載到這臺電腦，也可以讓手機掃描二維碼直接安裝。裝好之後，手機端會自己檢查更新並開啟系統安裝器，不必每次回到電腦重新下載。二維碼使用當前 Web 服務，不另開下載服務。",
 	"settings.mobile.apkDownload": "下載到電腦",
 	"settings.mobile.apkPrepare": "獲取安裝包",
 	"settings.mobile.apkPreparing": "正在下載官方安裝包…",
@@ -6489,6 +6489,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.apkScan": "用手機瀏覽器掃碼下載並安裝",
 	"settings.mobile.apkNeedWeb": "請先開啟 Web 服務，或開啟上方的手機連線。手機需要能訪問這個地址。",
 	"settings.mobile.apkFailed": "官方安裝包下載失敗，請檢查網路後重試。",
+	"settings.mobile.approvalTitle": "允許這臺手機連線？",
+	"settings.mobile.approvalDevice": "手機上報的名稱",
+	"settings.mobile.approvalDetail": "請核對手機上顯示的裝置名稱。允許後，這臺手機可以檢視會話、操作智慧體並訪問專案。不是你發起的請求，請拒絕。",
+	"settings.mobile.approvalDeny": "拒絕",
+	"settings.mobile.approvalAllow": "允許連線",
 	"settings.webLocalServiceDesc": "開啟後會在本機啟動 HTTP 服務，區域網內其他裝置可通過你的電腦 IP 和埠訪問",
 	"settings.webQrTitle": "掃碼訪問",
 	"settings.webQrDesc": "僅用於瀏覽器訪問。手機 App 配對請前往「設定 → 連線手機」。",

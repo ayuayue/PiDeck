@@ -39,7 +39,7 @@ PiDeck Mobile 通过一份公开的 JSON 清单检查新版本。Android 在 App
 
 | 环节 | 约束 |
 | --- | --- |
-| 清单地址 | 仅 `https`；运行时默认是 `.../releases/download/mobile-stable/...`，旧客户端兼容路径是 `.../releases/latest/...`（由发布 workflow 镜像同一份字节）；主机必须命中 `src/updates/config.ts` 的 `DEFAULT_TRUSTED_HOSTS`，或构建时用 `VITE_PIDECK_UPDATE_HOSTS` 追加；可用 `VITE_PIDECK_UPDATE_FEED` 换清单地址。Android 原生插件的下载白名单同样在构建时固定：默认 `github.com` / `release-assets.githubusercontent.com` / `objects.githubusercontent.com`，构建环境可用 `PIDECK_UPDATE_HOSTS`（或 `VITE_PIDECK_UPDATE_HOSTS`）追加，编译进 `BuildConfig.UPDATE_FEED_HOSTS`；运行时 JS 参数不能追加主机 |
+| 清单地址 | 仅 `https`；运行时默认是 `.../releases/download/mobile-stable/...`，旧客户端兼容路径是 `.../releases/latest/...`（由发布 workflow 镜像同一份字节）；主机必须命中 `src/updates/config.ts` 的 `DEFAULT_TRUSTED_HOSTS`，或构建时用 `VITE_PIDECK_UPDATE_HOSTS` 追加；可用 `VITE_PIDECK_UPDATE_FEED` 换清单地址。Android 原生插件的下载白名单同样在构建时固定：默认 `github.com` / `release-assets.githubusercontent.com` / `objects.githubusercontent.com` / `github-releases.githubusercontent.com` / `atomgit.com` / `gitcode.com` / `file.atomgit.com` / `file.gitcode.com`，构建环境可用 `PIDECK_UPDATE_HOSTS`（或 `VITE_PIDECK_UPDATE_HOSTS`）追加，编译进 `BuildConfig.UPDATE_FEED_HOSTS`；运行时 JS 参数不能追加主机。默认清单与安装包都先走 AtomGit，再走 gitcode，GitHub 只作备用；一个镜像 404 不会被当成「没有更新」 |
 | WebView 网络 | 设备上清单与 APK 都不走 WebView CORS：清单经原生 `CapacitorHttp`（`disableRedirects: true`），APK 经原生 `HttpURLConnection`；仅桌面浏览器预览回落到 `fetch` |
 | 重定向 | 清单：最多 4 跳，每跳都必须是 `https`、无 userinfo、主机在白名单内；APK：最多 4 跳，每跳都必须是 `https`、443 端口、无 userinfo、主机命中编译进 APK 的固定白名单（见上），主机按字面精确匹配（`github.com.evil.test`、`github.com.` 均拒绝）。只接受 301/302/303/307/308 |
 | 清单大小 | 最大 96 KB；坏 JSON 直接报 `invalid` |

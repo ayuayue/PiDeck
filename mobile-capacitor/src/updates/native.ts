@@ -1,4 +1,5 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from "@capacitor/core";
+import { releaseDownloadUrls } from "./config";
 import type { AvailableRelease, DeviceUpdateInfo, IosUpdateRoute, UpdatePlatform } from "./types";
 
 /** Rejection carrying a stable code the UI maps to localized copy. */
@@ -94,13 +95,25 @@ export async function downloadAndInstallUpdate(release: AvailableRelease): Promi
     throw new UpdateError("unsupported-platform");
   }
   if (!release.sha256 || !release.size) throw new UpdateError("download-failed");
-  await AppUpdater.downloadAndInstall({
-    url: release.url,
-    sha256: release.sha256,
-    size: release.size,
-    versionCode: release.versionCode,
-    versionName: release.versionName,
-  });
+  const urls = releaseDownloadUrls(release.url);
+  let last: unknown;
+  for (const url of urls) {
+    try {
+      await AppUpdater.downloadAndInstall({
+        url,
+        sha256: release.sha256,
+        size: release.size,
+        versionCode: release.versionCode,
+        versionName: release.versionName,
+      });
+      return;
+    } catch (error) {
+      const code = updateErrorCode(error, "");
+      if (code === "unsupported-platform" || code === "install-permission") throw error;
+      last = error;
+    }
+  }
+  throw last instanceof Error ? last : new UpdateError("download-failed");
 }
 
 /** iOS has no in-app install path: open the App Store/TestFlight listing instead. */

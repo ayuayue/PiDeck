@@ -1254,6 +1254,25 @@ jobs:
           echo "::error::3 轮后 /releases/latest 仍在变化，无法确认旧客户端兼容资产落在当前 latest 上"
           exit 1
 
+      - name: Sync mobile release to AtomGit
+        env:
+          ATOMGIT_TOKEN: ${{ secrets.ATOMGIT_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ATOMGIT_TOKEN}" ]; then
+            echo "::error::缺少 ATOMGIT_TOKEN，手机安装包无法同步到国内镜像"
+            exit 1
+          fi
+          echo "159.138.147.37 api.atomgit.com" | sudo tee -a /etc/hosts
+          echo "159.138.147.37 file.atomgit.com" | sudo tee -a /etc/hosts
+          echo "159.138.147.37 file.gitcode.com" | sudo tee -a /etc/hosts
+          node scripts/sync-release-to-atomgit.mjs \
+            --tags "mobile-v${VERSION_NAME},mobile-stable" \
+            --gh-repo "${{ github.repository }}" \
+            --yes
+
       - name: Remove signing material
         if: always()
         run: |

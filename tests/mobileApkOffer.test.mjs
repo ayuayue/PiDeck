@@ -8,7 +8,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const offerModule = loadTsCommonJs("src/main/web/mobileApkOffer.ts");
 const urlModule = loadTsCommonJs("src/renderer/src/components/app/settings/mobileApkUrl.ts");
-const { MobileApkOffer, readOfficialMobileApk, MOBILE_APK_MANIFEST_URL, MOBILE_APK_DOWNLOAD_PATH } = offerModule;
+const { MobileApkOffer, readOfficialMobileApk, apkMirrorUrls, MOBILE_APK_MANIFEST_URL, MOBILE_APK_MANIFEST_URLS, MOBILE_APK_DOWNLOAD_PATH } = offerModule;
 const { mobileApkDownloadUrl } = urlModule;
 
 const version = "1.2.3";
@@ -41,19 +41,25 @@ test("official manifest only accepts the immutable mobile-v package", () => {
 test("prepare streams the official package and ignores a caller-supplied url", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-mobile-apk-"));
 	const seen = [];
+	const manifestUrl = MOBILE_APK_MANIFEST_URLS[0];
+	const packageUrl = apkMirrorUrls(apkUrl)[0];
+	assert.equal(manifestUrl.startsWith("https://atomgit.com/"), true);
+	assert.equal(packageUrl.startsWith("https://atomgit.com/"), true);
 	const offer = new MobileApkOffer(dir, async (url) => {
 		seen.push(url);
-		if (url === MOBILE_APK_MANIFEST_URL) return response(url, Buffer.from(JSON.stringify(manifest())));
-		if (url === apkUrl) return response("https://release-assets.githubusercontent.com/apk", body);
+		if (url === manifestUrl) return response(url, Buffer.from(JSON.stringify(manifest())));
+		if (url === packageUrl) return response("https://file.atomgit.com/apk", body);
 		throw new Error(`unexpected ${url}`);
 	});
 	try {
 		const info = await offer.prepare();
 		assert.deepEqual(plain(info), { ready: true, version });
-		assert.deepEqual(seen, [MOBILE_APK_MANIFEST_URL, apkUrl]);
+		assert.deepEqual(seen, [manifestUrl, packageUrl]);
+		assert.equal(seen.includes(MOBILE_APK_MANIFEST_URL), false);
+		assert.equal(seen.includes(apkUrl), false);
 		assert.equal(await readFile(join(dir, "current.apk"), "utf8"), body.toString());
 		await offer.prepare();
-		assert.deepEqual(seen, [MOBILE_APK_MANIFEST_URL, apkUrl, MOBILE_APK_MANIFEST_URL]);
+		assert.deepEqual(seen, [manifestUrl, packageUrl, manifestUrl]);
 		const headers = {};
 		const head = {
 			writeHead(_status, value) {
@@ -69,11 +75,33 @@ test("prepare streams the official package and ignores a caller-supplied url", a
 	}
 });
 
+test("an AtomGit 404 falls through to gitcode, and GitHub is only the last resort", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "pideck-mobile-apk-"));
+	const seen = [];
+	const offer = new MobileApkOffer(dir, async (url) => {
+		seen.push(url);
+		if (url.startsWith("https://atomgit.com/")) return { ok: false, status: 404, url };
+		if (url === "https://gitcode.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json") return response(url, Buffer.from(JSON.stringify(manifest())));
+		if (url === apkMirrorUrls(apkUrl)[1]) return response("https://file.gitcode.com/apk", body);
+		throw new Error(`unexpected ${url}`);
+	});
+	try {
+		const info = await offer.prepare();
+		assert.deepEqual(plain(info), { ready: true, version });
+		assert.equal(seen[0].startsWith("https://atomgit.com/"), true);
+		assert.equal(seen.includes(MOBILE_APK_MANIFEST_URL), false);
+		assert.equal(seen.includes(apkUrl), false);
+		assert.equal(await readFile(join(dir, "current.apk"), "utf8"), body.toString());
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});
+
 test("a checksum mismatch does not publish the package", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "pideck-mobile-apk-"));
 	const offer = new MobileApkOffer(dir, async (url) => {
-		if (url === MOBILE_APK_MANIFEST_URL) return response(url, Buffer.from(JSON.stringify(manifest())));
-		return response("https://objects.githubusercontent.com/apk", Buffer.from("tampered"));
+		if (url.endsWith(".json")) return response(url, Buffer.from(JSON.stringify(manifest())));
+		return response("https://file.atomgit.com/apk", Buffer.from("tampered"));
 	});
 	try {
 		await assert.rejects(offer.prepare(), /MOBILE_APK_CHECKSUM/);

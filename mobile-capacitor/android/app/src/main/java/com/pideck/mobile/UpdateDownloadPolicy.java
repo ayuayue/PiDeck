@@ -33,7 +33,12 @@ public final class UpdateDownloadPolicy {
     public static final List<String> DEFAULT_ALLOWED_HOSTS = Collections.unmodifiableList(Arrays.asList(
         "github.com",
         "release-assets.githubusercontent.com",
-        "objects.githubusercontent.com"
+        "objects.githubusercontent.com",
+        "github-releases.githubusercontent.com",
+        "atomgit.com",
+        "gitcode.com",
+        "file.atomgit.com",
+        "file.gitcode.com"
     ));
 
     private static final int HTTPS_PORT = 443;

@@ -1,5 +1,12 @@
 export type MobileDevice = { deviceId: string; deviceName: string; createdAt: number };
 
+/** 手机扫码后等待电脑确认的一次请求。deviceName 只用于展示，不作为授权依据。 */
+export interface MobilePairingApprovalRequest {
+	requestId: string;
+	deviceName: string;
+	expiresAt: number;
+}
+
 const DEVICE_NAME_UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 /** 配对名称：去空白、1–100 字、拒绝控制字符。电脑改名与手机首次上报用同一条规则。 */

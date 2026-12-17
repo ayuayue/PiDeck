@@ -16,6 +16,20 @@ export const DEFAULT_UPDATE_MANIFEST =
   "https://github.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json";
 
 /**
+ * Same manifest, more places to read it. AtomGit is tried first, then gitcode, then GitHub.
+ * GitHub `latest` uses `/releases/latest/download/`; AtomGit and gitcode use `/releases/download/latest/`.
+ * A 404 on one mirror is not "unpublished" until every mirror says so.
+ */
+export const DEFAULT_UPDATE_MANIFEST_URLS = Object.freeze([
+  "https://atomgit.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json",
+  "https://atomgit.com/ayuayue/PiDeck/releases/download/latest/pideck-mobile-update.json",
+  "https://gitcode.com/ayuayue/PiDeck/releases/download/mobile-stable/pideck-mobile-update.json",
+  "https://gitcode.com/ayuayue/PiDeck/releases/download/latest/pideck-mobile-update.json",
+  DEFAULT_UPDATE_MANIFEST,
+  "https://github.com/ayuayue/PiDeck/releases/latest/download/pideck-mobile-update.json",
+]);
+
+/**
  * Hosts a build trusts for the manifest and its assets. GitHub serves release assets through
  * a couple of redirect hosts; Apple's hosts are here for the iOS store route. Custom feeds
  * must extend this list via VITE_PIDECK_UPDATE_HOSTS (comma separated) - the build never
@@ -25,6 +39,11 @@ export const DEFAULT_TRUSTED_HOSTS = Object.freeze([
   "github.com",
   "release-assets.githubusercontent.com",
   "objects.githubusercontent.com",
+  "github-releases.githubusercontent.com",
+  "atomgit.com",
+  "gitcode.com",
+  "file.atomgit.com",
+  "file.gitcode.com",
   "apps.apple.com",
   "itunes.apple.com",
   "testflight.apple.com",
@@ -68,6 +87,29 @@ export function isTrustedHostname(hostname: string, hosts: readonly string[]): b
   return hosts.some((allowed) => host === allowed.toLowerCase());
 }
 
+/**
+ * Official APK URLs stay on the immutable GitHub `mobile-v` path inside the manifest.
+ * Download tries the same path on AtomGit, then gitcode, and only then the GitHub URL. SHA-256 still has to match.
+ */
+export function releaseDownloadUrls(url: string): string[] {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return [url];
+  }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password || (parsed.port && parsed.port !== "443")) {
+    return [url];
+  }
+  if (parsed.hostname !== "github.com" || !parsed.pathname.includes("/releases/download/")) return [url];
+  const mirrors = ["atomgit.com", "gitcode.com"].map((host) => {
+    const next = new URL(parsed.toString());
+    next.hostname = host;
+    return next.toString();
+  });
+  return [...mirrors, url];
+}
+
 export interface BuildUpdateFeedOptions {
   /** Override the manifest location (build-time setting, already operator-vetted). */
   manifestUrl?: string;
@@ -85,11 +127,13 @@ export function buildUpdateFeed(options: BuildUpdateFeedOptions = {}): UpdateFee
     .map((host) => host.trim().toLowerCase())
     .filter((host) => host.length > 0 && !host.includes("/") && !host.includes(" "));
   const trustedHosts = [...new Set([...DEFAULT_TRUSTED_HOSTS, ...extraHosts])];
-  const manifestUrl = (options.manifestUrl ?? "").trim() || DEFAULT_UPDATE_MANIFEST;
-  if (!parseTrustedUrl(manifestUrl, trustedHosts)) {
+  const override = (options.manifestUrl ?? "").trim();
+  const manifestUrl = override || DEFAULT_UPDATE_MANIFEST;
+  const manifestUrls = override ? [manifestUrl] : [...DEFAULT_UPDATE_MANIFEST_URLS];
+  if (manifestUrls.some((url) => !parseTrustedUrl(url, trustedHosts))) {
     throw new UpdateFeedError(
       "更新源必须是可信主机的 HTTPS 地址（可用 VITE_PIDECK_UPDATE_HOSTS 扩展白名单）。",
     );
   }
-  return { manifestUrl, trustedHosts };
+  return { manifestUrl, manifestUrls, trustedHosts };
 }

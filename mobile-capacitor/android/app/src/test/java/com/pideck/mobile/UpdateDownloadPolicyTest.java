@@ -46,7 +46,12 @@ public class UpdateDownloadPolicyTest {
         for (String host : Arrays.asList(
             "github.com",
             "release-assets.githubusercontent.com",
-            "objects.githubusercontent.com"
+            "objects.githubusercontent.com",
+            "github-releases.githubusercontent.com",
+            "atomgit.com",
+            "gitcode.com",
+            "file.atomgit.com",
+            "file.gitcode.com"
         )) {
             UpdateDownloadPolicy.validateHop(url("https://" + host + "/ayuayue/PiDeck/releases/download/x.apk"), HOSTS);
         }
@@ -176,7 +181,7 @@ public class UpdateDownloadPolicyTest {
         assertTrue(merged.containsAll(UpdateDownloadPolicy.DEFAULT_ALLOWED_HOSTS));
         assertTrue(merged.contains("updates.example.test"));
         assertTrue(merged.contains("assets.example.test"));
-        assertEquals(5, merged.size());
+        assertEquals(UpdateDownloadPolicy.DEFAULT_ALLOWED_HOSTS.size() + 2, merged.size());
 
         UpdateDownloadPolicy.validateHop(url("https://updates.example.test/app.apk"), merged);
         assertRejected(
