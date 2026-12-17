@@ -14,21 +14,20 @@ export async function writeAutomationFile(path: string, state: PersistedAutomati
 	await writeDurableJsonFile(path, JSON.stringify(state, null, 2));
 }
 
-/** Publish the cursor only after the atomic replacement succeeds, before the next queued snapshot. */
-export async function persistScheduleAcknowledgement(path: string, state: PersistedAutomationState, taskId: string, scheduledAt: number): Promise<boolean> {
-	const task = state.tasks.find((candidate) => candidate.id === taskId);
-	if (!task) return false;
-	const lastScheduledAt = Math.max(task.lastScheduledAt ?? 0, scheduledAt);
-	const updated = { ...task, lastScheduledAt, updatedAt: Math.max(task.updatedAt, scheduledAt) };
-	const tasks = state.tasks.map((candidate) => (candidate === task ? updated : candidate));
-	await writeAutomationFile(path, { ...state, tasks, revision: state.revision + 1 });
+export type TaskEdit = (task: AutomationTask | undefined) => AutomationTask | undefined;
 
-	// An edit during I/O can replace the task or reset its scheduling window.
-	const current = state.tasks.find((candidate) => candidate.id === taskId);
-	if (current && current.lastScheduledAt === task.lastScheduledAt) {
-		current.lastScheduledAt = lastScheduledAt;
-		current.updatedAt = Math.max(current.updatedAt, scheduledAt);
-	}
+/** 只发布已落盘的任务列表，保留并发的运行记录及版本增量。删除返回原任务，无匹配则无写入。 */
+export async function persistTask(path: string, state: PersistedAutomationState, taskId: string, edit: TaskEdit): Promise<AutomationTask | undefined> {
+	const index = state.tasks.findIndex((task) => task.id === taskId);
+	const current = state.tasks[index];
+	const updated = edit(current);
+	if (!current && !updated) return undefined;
+	const tasks = [...state.tasks];
+	if (!updated) tasks.splice(index, 1);
+	else if (current) tasks[index] = updated;
+	else tasks.push(updated);
+	await writeAutomationFile(path, { ...state, tasks, revision: state.revision + 1 });
+	state.tasks = tasks;
 	state.revision += 1;
-	return true;
+	return updated ?? current;
 }
