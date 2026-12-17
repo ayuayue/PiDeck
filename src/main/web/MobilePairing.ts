@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { hostname } from "node:os";
+import { isPrivateLanIpv4, privateLanBases, unwrapIpv4 } from "../../shared/lanDirect";
 import { mobileChannelForOrigin } from "../../shared/publicMobileRelay";
 import { readMobileDeviceName, type MobileAction, type MobileChannel, type MobileDevice, type MobileInvite, type MobileStatus } from "../../shared/types/mobilePairing";
 import { MobilePollStreams } from "./MobilePollStreams";
@@ -17,6 +18,8 @@ type ServeConfig = {
 
 const digest = (token: string) => createHash("sha256").update(token).digest("hex");
 const loopback = new Set(["127.0.0.1", "localhost", "::1", "::ffff:127.0.0.1"]);
+const mobileBind = new Set([...loopback, "0.0.0.0", "::"]);
+const LANE_TTL_MS = 10 * 60_000;
 
 export function serveEndpoint(config: ServeConfig, port: number): string | undefined {
 	for (const [address, site] of Object.entries(config.Web ?? {})) {
@@ -43,6 +46,7 @@ export class MobilePairing {
 	private pending = Promise.resolve();
 	private readonly responses = new Map<string, Set<ServerResponse>>();
 	private readonly owners = new WeakMap<ServerResponse, string>();
+	private readonly lanes = new Map<string, { deviceId: string; expiresAt: number }>();
 
 	constructor(
 		private readonly file: string,
@@ -127,7 +131,7 @@ export class MobilePairing {
 	}
 
 	private enabled(service: Service | null): service is Service {
-		return Boolean(service?.requiresAuth && loopback.has(service.host));
+		return Boolean(service?.requiresAuth && mobileBind.has(service.host));
 	}
 
 	async manage(input: MobileAction, service: Service | null): Promise<MobileStatus> {
@@ -207,13 +211,51 @@ export class MobilePairing {
 			const hash = digest(token);
 			const device = this.devices.find((row) => row.digest === hash && this.matches(row));
 			if (!device || response.destroyed) return;
-			const open = this.responses.get(device.deviceId) ?? new Set<ServerResponse>();
-			this.responses.set(device.deviceId, open);
-			open.add(response);
-			this.owners.set(response, device.deviceId);
-			response.once("close", () => open.delete(response));
+			this.track(device.deviceId, response);
 			return device.deviceId;
 		});
+	}
+
+	/** Issue a short LAN ticket. The long-lived device token stays on the loopback tunnel path. */
+	direct(deviceId: string, port: number, addresses: readonly string[]) {
+		this.dropLane(deviceId);
+		const bases = privateLanBases(addresses, port);
+		if (!bases.length || !this.devices.some((device) => device.deviceId === deviceId && this.matches(device))) return { bases: [] as string[] };
+		const ticket = "pdt_" + randomBytes(32).toString("base64url");
+		const expiresAt = this.now() + LANE_TTL_MS;
+		this.lanes.set(digest(ticket), { deviceId, expiresAt });
+		return { bases, ticket, expiresAt };
+	}
+
+	/** Accept only a live LAN ticket from a private address. Pairing paths and the device token are refused. */
+	authorizeLane(request: IncomingMessage, response: ServerResponse): string | undefined {
+		if (this.activating || response.destroyed) return;
+		const path = new URL(request.url ?? "/", "http://localhost").pathname;
+		if (!path.startsWith("/api/") || path.startsWith("/api/pair/")) return;
+		const remote = unwrapIpv4(request.socket.remoteAddress ?? "");
+		if (!isPrivateLanIpv4(remote)) return;
+		const ticket = /^Bearer (pdt_[A-Za-z0-9_-]{43})$/.exec(request.headers.authorization ?? "")?.[1];
+		if (!ticket) return;
+		const row = this.lanes.get(digest(ticket));
+		if (!row || row.expiresAt <= this.now()) {
+			if (row) this.lanes.delete(digest(ticket));
+			return;
+		}
+		if (!this.devices.some((device) => device.deviceId === row.deviceId && this.matches(device))) return;
+		this.track(row.deviceId, response);
+		return row.deviceId;
+	}
+
+	private track(deviceId: string, response: ServerResponse) {
+		const open = this.responses.get(deviceId) ?? new Set<ServerResponse>();
+		this.responses.set(deviceId, open);
+		open.add(response);
+		this.owners.set(response, deviceId);
+		response.once("close", () => open.delete(response));
+	}
+
+	private dropLane(deviceId: string) {
+		for (const [key, row] of this.lanes) if (row.deviceId === deviceId || row.expiresAt <= this.now()) this.lanes.delete(key);
 	}
 
 	deviceFor(response: ServerResponse) {
@@ -234,6 +276,7 @@ export class MobilePairing {
 	revoke(deviceId: string, except?: ServerResponse) {
 		return this.run(async () => {
 			await this.save(this.devices.filter((device) => device.deviceId !== deviceId));
+			this.dropLane(deviceId);
 			for (const response of this.responses.get(deviceId) ?? []) if (response !== except) response.destroy();
 			this.polls.close(deviceId);
 			this.responses.delete(deviceId);
@@ -242,6 +285,7 @@ export class MobilePairing {
 
 	stop() {
 		this.activating = false;
+		this.lanes.clear();
 		this.polls.close();
 		this.approval?.abort();
 		if (this.temporary) this.devices = [];

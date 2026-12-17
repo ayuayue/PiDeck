@@ -36,6 +36,7 @@ import type {
 	UpdateSessionRecordInput,
 	WebServiceStatusInfo,
 } from "../../shared/types";
+import { isLoopbackRemote } from "../../shared/lanDirect";
 import { MOBILE_APK_DOWNLOAD_PATH } from "../../shared/types/mobilePairing";
 import { serveInstalledMobileApk } from "./mobileApkOffer";
 import type { PendingUiRequestSnapshot } from "../sessions/SessionRuntimeCoordinator";
@@ -43,6 +44,7 @@ import type { SessionForkResult } from "../sessions/sessionForkCommands";
 import { WebBodyTooLargeError, WebInvalidJsonError, readJson as readJsonBody, sendError as writeError, sendJson as writeJson, sendNoContent as writeNoContent, webCorsHeaders } from "./WebHttpResponders";
 import { WebStaticAssets } from "./WebStaticAssets";
 import { WebApiRoutes } from "./WebApiRoutes";
+import { listWebNetworkAddresses } from "./WebNetwork";
 import { handleMobileOperation } from "./mobileOperations";
 import { handleMobileWebGate, isMobileWebOrigin } from "./MobileWebOrigin";
 import { LiteCompatRoutes } from "./LiteCompatRoutes";
@@ -223,7 +225,8 @@ export class WebServiceManager {
 
 	async startMobileListener(port = 0) {
 		this.mobileOnly = true;
-		await this.start("127.0.0.1", port, true);
+		// Same-LAN phones reach this port with a short ticket. Pairing and the device token still require a loopback remote.
+		await this.start("0.0.0.0", port, true);
 		return this.getStatus().port;
 	}
 
@@ -358,6 +361,10 @@ export class WebServiceManager {
 		const url = new URL(request.url ?? "/", `http://${request.headers.host ?? "localhost"}`);
 		// 固定安装包路径必须在手机监听的非 /api/ 404 之前。只认 pathname，查询串不能改成别的文件。
 		if (url.pathname === MOBILE_APK_DOWNLOAD_PATH) {
+			if (this.mobileOnly && !isLoopbackRemote(request.socket.remoteAddress ?? "")) {
+				this.sendError(response, 404, "webError.apiNotFound", "API not found");
+				return;
+			}
 			if (request.method !== "GET" && request.method !== "HEAD") {
 				this.sendError(response, 405, "webError.apiNotFound", "API not found");
 				return;
@@ -394,13 +401,29 @@ export class WebServiceManager {
 			else this.sendError(response, 401, "webError.unauthorized", "Invalid or expired invitation");
 			return;
 		}
-		const deviceId = url.pathname.startsWith("/api/") ? await mobile?.authorize(request, response, this.current) : undefined;
+		let deviceId = url.pathname.startsWith("/api/") ? await mobile?.authorize(request, response, this.current) : undefined;
+		if (!deviceId && mobile && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/pair/")) deviceId = mobile.authorizeLane(request, response);
 		if (!deviceId && url.pathname.startsWith("/api/") && (this.mobileOnly || (this.requiresAuth && !this.tokenAuth.isAuthorized(request, url)) || (!this.requiresAuth && request.headers.authorization?.startsWith("Bearer pdm_")))) {
 			this.sendError(response, 401, "webError.unauthorized", "A valid web service token is required");
 			return;
 		}
 		// PiDeck Lite 移动端兼容（只读）：仅开关打开时接管；/api/state 只对 Go 默认 UA 分流。
 		if (deviceId && mobile) {
+			if (url.pathname === "/api/mobile/direct" && request.method === "GET") {
+				if (!isLoopbackRemote(request.socket.remoteAddress ?? "")) {
+					this.sendError(response, 404, "webError.apiNotFound", "API not found");
+					return;
+				}
+				const addresses = listWebNetworkAddresses()
+					.filter((item) => item.family === "IPv4" && item.isPrivate)
+					.map((item) => item.address);
+				this.sendJson(response, mobile.direct(deviceId, this.getPort(server, port), addresses), { "cache-control": "no-store" });
+				return;
+			}
+			if (url.pathname === "/api/mobile/ping" && request.method === "GET") {
+				this.sendJson(response, { ok: true }, { "cache-control": "no-store" });
+				return;
+			}
 			if (url.pathname === "/api/mobile/poll" && request.method === "POST") {
 				const body = await this.readJson<{ stream?: unknown }>(request, 256);
 				if (!response.destroyed) mobile.polls.poll(deviceId, typeof body?.stream === "string" ? body.stream : "", response);

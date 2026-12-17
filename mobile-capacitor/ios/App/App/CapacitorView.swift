@@ -14,5 +14,6 @@ public struct CapacitorView: UIViewControllerRepresentable {
 class PiDeckBridgeViewController: CAPBridgeViewController {
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(AppUpdaterPlugin())
+        bridge?.registerPluginInstance(LanHttpPlugin())
     }
 }

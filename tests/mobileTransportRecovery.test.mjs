@@ -657,5 +657,7 @@ test("a successful origin write keeps the paired device and disposes the throwaw
 	});
 	await pairing.pairDesktop("desk.example", "12345678", "phone");
 	assert.deepEqual(calls, ["pair", "dispose"]);
-	assert.deepEqual(writes, [[pairing.savedOriginKey, "https://desk.example"]]);
+	assert.equal(writes[0][0], pairing.connectionsKey);
+	assert.match(writes[0][1], /"origin":"https:\/\/desk\.example"/);
+	assert.deepEqual(writes[1], [pairing.savedOriginKey, "https://desk.example"]);
 });

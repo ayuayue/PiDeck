@@ -1,7 +1,7 @@
 import { createMobileService, type MobileService } from "@renderer/mobile";
 import { parseConnections, serializeConnections, upsertConnection, type SavedConnection } from "@renderer/mobile/connectionRecords";
 import { isPublicRelayBase, normalizeMobileServer, parseMobileInvitation } from "@renderer/mobile/mobileConnection";
-import { androidRelayFetch, secureCredentials } from "./native";
+import { androidRelayFetch, nativeLanFetch, secureCredentials } from "./native";
 
 export const savedOriginKey = "pideck.mobile.origin.v1";
 export const connectionsKey = "pideck.mobile.connections.v1";
@@ -26,6 +26,7 @@ export function connectService(origin: string, onUnauthorized?: () => void) {
   return createMobileService({
     origin: target,
     relayFetch: isPublicRelayBase(target) ? undefined : androidRelayFetch?.(target),
+    lanFetch: nativeLanFetch?.(),
     storage: secureCredentials,
     nativeFetch: (input, init) => globalThis.fetch(input, init),
     onUnauthorized,
@@ -101,7 +102,7 @@ export async function pairDesktop(origin: string, invitation: string, deviceName
   try {
     const paired = await service.pair(invitation, deviceName);
     try {
-      await rememberConnection(target, paired.hostName);
+      await rememberConnection(target, paired?.hostName ?? "");
     } catch (error) {
       // The desktop already issued a credential. Drop it locally as well so a failed origin write
       // cannot leave an orphaned device that blocks the next scan; forget() is the offline fallback.

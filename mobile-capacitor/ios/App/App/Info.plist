@@ -24,6 +24,13 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>PiDeck uses the camera to scan a mobile pairing invitation.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>PiDeck uses the local network to reach a paired desktop on the same Wi-Fi. The connection falls back to the existing tunnel if that fails.</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

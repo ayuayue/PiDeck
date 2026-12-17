@@ -4,6 +4,7 @@ import { BarcodeFormat, BarcodeScanner, LensFacing } from "@capacitor-mlkit/barc
 import { KeychainAccess, SecureStorage } from "@aparajita/capacitor-secure-storage";
 import type { MobileService } from "@renderer/mobile";
 export { androidRelayFetch } from "./relayFetch";
+export { nativeLanFetch } from "./lanFetch";
 
 /** Native-only storage: never fall back to localStorage or the plugin's web implementation. */
 export const secureCredentials = {

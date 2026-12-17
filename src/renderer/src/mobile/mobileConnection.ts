@@ -1,6 +1,7 @@
 import { normalizeMobileServer } from "../../../shared/publicMobileRelay";
 import type { WebPendingUiRequest, WebState } from "../web/webTypes";
 
+export { isLanDirectBase, joinLanApi } from "../../../shared/lanDirect";
 export { isPublicRelayBase, joinMobileApi, normalizeMobileServer, publicRelayBase } from "../../../shared/publicMobileRelay";
 
 export type MobilePairingInput = { method: "qr"; payload: string } | { method: "manual"; code: string };
