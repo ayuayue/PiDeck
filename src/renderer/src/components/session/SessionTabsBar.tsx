@@ -18,10 +18,8 @@ import { Button } from "../ui-shadcn/button";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "../ui-shadcn/context-menu";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from "../ui-shadcn/popover";
-import { Tooltip, TooltipContent, TooltipTrigger, useHoverOnlyTooltip } from "../ui-shadcn/tooltip";
 import { cn } from "../../lib/utils";
 import { AcpBackendMark, AcpToolLogo, SessionBackendBadge, SessionChannelMark, SideTaskMark } from "./SessionSourceBadge";
-import { TitleScrollText } from "../sidebar/TitleScrollText";
 import { SessionHeader } from "./SessionHeader";
 import type { SessionMenuRunControl } from "./SessionActionsMenu";
 import { SessionActivityIndicator } from "./SessionActivityIndicator";
@@ -799,73 +797,52 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
  */
 function EditorWorkbenchTab(props: { tab: WorkbenchEditorTabItem; onSelect?: (tabId: string) => void; onClose?: (tabId: string) => void; onPromotePreview?: (tabId: string) => void }) {
 	const { tab } = props;
-	// 只在悬停时显示富提示，窗口还原焦点时不会自动弹泡。
-	const tip = useHoverOnlyTooltip();
 	return (
-		<Tooltip delayDuration={500} open={tip.open} onOpenChange={tip.onOpenChange}>
-			<TooltipTrigger asChild>
-				<div
-					role="tab"
-					data-close-scope="editor"
-					data-close-id={tab.id}
-					aria-selected={Boolean(tab.active)}
-					aria-label={tab.title ?? tab.label}
-					{...tip.hoverProps}
-					className={cn(
-						// 显式标明 length 只设字号、不带行高（行高紧随其后用 leading-(--line-height-tab)）。
-						"session-tab group relative flex h-7 shrink-0 cursor-pointer select-none items-center rounded-md border px-2 text-[length:var(--font-size-tab)] leading-(--line-height-tab) transition-[color,background-color,border-color,box-shadow,transform] duration-base",
-						TAB_KEYBOARD_FOCUS_CLASS,
-						// 工作台文件/Diff Tab 宽度上限跟随外观设置（--session-tab-max-w 由 SessionTabsBar 根注入），
-						// 与会话 Tab 统一宽度来源，不再保留旧固定值。
-						"w-fit max-w-(--session-tab-max-w)",
-						// hover 底改用 accent-soft（主题淡背景 token，随 data-accent 切换）而非 accent/50：
-						// 半透明的 accent/50 叠在 #ffffff 上 ≈ #eff1f3，浅色主题下几乎看不到底色、只有文字变色，
-						// 鼠标掠过像“闪一下”（用户反馈「悬停太丑」）；opaque 的 accent-soft 底色稳定可辨且不随背景沾染。
-						tab.active ? "border-transparent font-medium text-foreground" : "border-transparent text-muted-foreground hover:-translate-y-px hover:bg-accent-soft hover:text-foreground",
-						tab.preview && "italic font-normal text-muted-foreground",
-					)}
-					onClick={() => props.onSelect?.(tab.id)}
-					onDoubleClick={() => {
-						if (tab.preview) props.onPromotePreview?.(tab.id);
+		<div
+			role="tab"
+			data-close-scope="editor"
+			data-close-id={tab.id}
+			aria-selected={Boolean(tab.active)}
+			aria-label={tab.title ?? tab.label}
+			className={cn(
+				// 显式标明 length 只设字号、不带行高（行高紧随其后用 leading-(--line-height-tab)）。
+				"session-tab group relative flex h-7 shrink-0 cursor-pointer select-none items-center rounded-md border px-2 text-[length:var(--font-size-tab)] leading-(--line-height-tab) transition-[color,background-color,border-color,box-shadow,transform] duration-base",
+				TAB_KEYBOARD_FOCUS_CLASS,
+				// 工作台文件/Diff Tab 宽度上限跟随外观设置（--session-tab-max-w 由 SessionTabsBar 根注入），
+				// 与会话 Tab 统一宽度来源，不再保留旧固定值。
+				"w-fit max-w-(--session-tab-max-w)",
+				tab.active ? "border-transparent font-medium text-foreground" : "border-transparent text-muted-foreground",
+				tab.preview && "italic font-normal text-muted-foreground",
+			)}
+			onClick={() => props.onSelect?.(tab.id)}
+			onDoubleClick={() => {
+				if (tab.preview) props.onPromotePreview?.(tab.id);
+			}}
+			onKeyDown={(event) => handleTabActivationKeys(event, { canClose: true, onSelect: () => props.onSelect?.(tab.id), onClose: () => props.onClose?.(tab.id) })}
+			tabIndex={0}
+		>
+			<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
+				<span className={cn("min-w-0 flex-1 truncate", tab.preview && "italic")}>{tab.label}</span>
+				<button
+					type="button"
+					role="tab-close"
+					aria-label={`${t("tabs.close")} ${tab.label}`}
+					title={t("tabs.close")}
+					className={cn(TAB_CLOSE_BUTTON_CLASS, TAB_CLOSE_KEYBOARD_CLASS, tab.active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 group-focus-within:opacity-70")}
+					onKeyDown={(event) => {
+						if (isTabCloseActivationKey(event.key)) event.stopPropagation();
 					}}
-					onKeyDown={(event) => handleTabActivationKeys(event, { canClose: true, onSelect: () => props.onSelect?.(tab.id), onClose: () => props.onClose?.(tab.id) })}
-					tabIndex={0}
+					onClick={(event) => {
+						event.stopPropagation();
+						props.onClose?.(tab.id);
+					}}
 				>
-					<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
-						<span className={cn("min-w-0 flex-1 truncate", tab.preview && "italic")}>{tab.label}</span>
-						<button
-							type="button"
-							role="tab-close"
-							aria-label={`${t("tabs.close")} ${tab.label}`}
-							title={t("tabs.close")}
-							className={cn(TAB_CLOSE_BUTTON_CLASS, TAB_CLOSE_KEYBOARD_CLASS, tab.active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 group-focus-within:opacity-70")}
-							onKeyDown={(event) => {
-								if (isTabCloseActivationKey(event.key)) event.stopPropagation();
-							}}
-							onClick={(event) => {
-								event.stopPropagation();
-								props.onClose?.(tab.id);
-							}}
-						>
-							<X className="size-3" />
-						</button>
-					</span>
-					{/* 背景仅属于激活 Tab，内容层由 z-10 抬升。 */}
-					{tab.active && <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-md bg-accent" />}
-				</div>
-			</TooltipTrigger>
-			{tab.title ? (
-				<TooltipContent side="bottom" align="start" className="max-w-80">
-					<div className="flex min-w-0 flex-col gap-1">
-						<span className="truncate font-medium">{tab.label}</span>
-						{/* 第二行是文件路径：TooltipContent 是反色面（bg-foreground + text-background），
-						    次行必须用 text-background 派生色。用 text-muted-foreground(#4b5563) 画在近黑底
-						    上只有 ≈2.0:1，用户报过「路径黑色的看不清」。 */}
-						<span className="truncate font-mono text-micro text-background/75">{tab.title}</span>
-					</div>
-				</TooltipContent>
-			) : null}
-		</Tooltip>
+					<X className="size-3" />
+				</button>
+			</span>
+			{/* 背景仅属于激活 Tab，内容层由 z-10 抬升。 */}
+			{tab.active && <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-md bg-accent" />}
+		</div>
 	);
 }
 
@@ -916,7 +893,6 @@ function HostPluginTab(props: { tab: { title: string; icon?: React.ComponentType
  * 页面式工作区 Tab（定时任务 / 智能体）：与会话 Tab 同一套 session-tab 皮。
  * 它不是会话：不拖拽、不固定、不参与分屏；点击激活页面，关闭按钮卸载页面。
  * 激活态与文件 Tab 同款（灰色实底只画在激活 Tab 自己身上，无滑动动画）。
- * 刻意不用 Tooltip：Tab 标题本身就是完整名称，避免与提示条契约（3 处悬停提示）纠缠。
  */
 function WorkspacePageTab(props: { tab: WorkspacePageTabItem }) {
 	const { tab } = props;
@@ -928,14 +904,13 @@ function WorkspacePageTab(props: { tab: WorkspacePageTabItem }) {
 			data-close-id={tab.id}
 			aria-selected={Boolean(tab.active)}
 			aria-label={tab.title}
-			title={tab.title}
 			data-workspace-page-tab={tab.id}
 			tabIndex={0}
 			className={cn(
 				"session-tab group relative flex h-7 shrink-0 cursor-pointer select-none items-center rounded-md border border-transparent px-2 text-[length:var(--font-size-tab)] leading-(--line-height-tab) transition-[color,background-color,border-color,box-shadow,transform] duration-base",
 				TAB_KEYBOARD_FOCUS_CLASS,
 				"w-fit max-w-(--session-tab-max-w)",
-				tab.active ? "font-medium text-foreground" : "text-muted-foreground hover:-translate-y-px hover:bg-accent-soft hover:text-foreground",
+				tab.active ? "font-medium text-foreground" : "text-muted-foreground",
 			)}
 			onClick={tab.onSelect}
 			onKeyDown={(event) => handleTabActivationKeys(event, { canClose: true, onSelect: () => tab.onSelect(), onClose: () => tab.onClose() })}
@@ -1054,15 +1029,12 @@ function SessionTab(props: {
 	runControl?: SessionRunControlView;
 }) {
 	const { sessionId, active, pinned, preview, dragging } = props;
-	// 只跟随悬停：切回窗口时浏览器把焦点还给上次聚焦的 Tab，Radix 默认会因此自动弹泡。
-	const tip = useHoverOnlyTooltip();
 	const record = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const runtime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(sessionId));
 	// 收藏态与收藏页共用同一 atom；每个 Tab 只读一个 Set，写入走同一条 toggle 链路。
 	const favorites = useFavorites();
 	const sessionFavorited = Boolean(record && favorites.favoritedSessionIds.has(sessionId));
-	// Tab hover 富提示的工作区段：会话所属项目的目录名/完整路径。
-	// 无记录（草稿/匿名）或项目已移除时省略，不显示空行。
+	// 读屏仍能按工作区区分同名会话。
 	const tabProject = useAtomValue(projectByIdAtomFamily(record?.projectId ?? ""));
 	const workspaceName = tabProject ? displayProjectDirectoryName(tabProject) : undefined;
 	const status = runtime?.status;
@@ -1080,7 +1052,6 @@ function SessionTab(props: {
 	// → 104/132px（视觉上再小一档）。固定开销约 54px（px-2 16 + 状态点 10 + 关闭按钮 16 +
 	// 两处 gap-1 12），104px 下标题只剩约 50px ≈ 4-5 个汉字，已在可读性下限附近：
 	// 若还嫌宽，应先改「状态点/关闭按钮只在激活或 hover 时占位」的取舍，而不是继续压宽度。
-	// 截断细节由 hover 富提示（标题 + 工作区）与 TitleScrollText 滚动兜底。
 	const hasLeadingBadges = Boolean(record?.backend === "dsh" || record?.backend === "imagegen" || record?.backend === "acp" || runtime?.state?.planModeActive || (runtime?.state?.goal && runtime.state.goal.phase !== "complete"));
 	// Tab 级操作（固定/关闭等）改为右键菜单（ContextMenu，光标处弹出）；Tab 本体点击仍是切换，
 	// 拖拽排序与中键关闭与菜单互不干扰（drag/auxclick 不触发 click）。
@@ -1091,199 +1062,144 @@ function SessionTab(props: {
 
 	if (props.simple)
 		return (
-			// 简洁模式同样用富 hover 提示（标题 + 工作区），与默认标签模式的 Tab 行为一致；
-			// 不再用原生 title：原生只能显示标题，且会与 TitleScrollText 的滚动提示叠成双气泡。
-			<Tooltip delayDuration={500} open={tip.open} onOpenChange={tip.onOpenChange}>
-				<TooltipTrigger asChild>
-					<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" {...tip.hoverProps} aria-label={workspaceName ? `${title} — ${workspaceName}` : title}>
-						<SessionActivityIndicator status={status} sessionId={sessionId} busy={props.isRestarting || props.isStopping || props.isReloading} />
-						{pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
-						<TitleScrollText text={title} disabled className="truncate font-bold" />
-						{record?.backend === "acp" ? (
-							// ACP 会话用工具品牌图标（Claude/Codex/CodeBuddy…），与消息区作者标同源；
-							// 通用「Agent CLI」文字徽标认不出具体 CLI（用户反馈 tab logo 不对）。
-							<AcpBackendMark acpToolId={record.acpToolId} className="size-3.5 shrink-0" />
-						) : (
-							(record?.backend === "dsh" || record?.backend === "imagegen") && <SessionBackendBadge backend={record.backend} className="h-4 shrink-0" />
+			<div className="simple-session-title flex min-w-0 flex-1 items-center gap-1 px-2 text-sm font-medium text-foreground" aria-label={workspaceName ? `${title} — ${workspaceName}` : title}>
+				<SessionActivityIndicator status={status} sessionId={sessionId} busy={props.isRestarting || props.isStopping || props.isReloading} />
+				{pinned && <Pin className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />}
+				<span className="min-w-0 flex-1 truncate font-bold">{title}</span>
+				{record?.backend === "acp" ? (
+					// ACP 会话用工具品牌图标（Claude/Codex/CodeBuddy…），与消息区作者标同源；
+					// 通用「Agent CLI」文字徽标认不出具体 CLI（用户反馈 tab logo 不对）。
+					<AcpBackendMark acpToolId={record.acpToolId} className="size-3.5 shrink-0" />
+				) : (
+					(record?.backend === "dsh" || record?.backend === "imagegen") && <SessionBackendBadge backend={record.backend} className="h-4 shrink-0" />
+				)}
+				{/* 模式标记与输入框底栏 chip 同源：短名 + 图标（清单/靶心），全名留在 title/aria-label。 */}
+				{runtime?.state?.planModeActive && (
+					<span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
+						<ListChecks className="size-3" aria-hidden="true" />
+						{t("app.composerModePlanShort")}
+					</span>
+				)}
+				{runtime?.state?.goal && runtime.state.goal.phase !== "complete" && (
+					<span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={t("app.composerModeGoal")} aria-label={t("app.composerModeGoal")}>
+						<Target className="size-3" aria-hidden="true" />
+						{t("app.composerModeGoalShort")}
+					</span>
+				)}
+			</div>
+		);
+
+	return (
+		<ContextMenu>
+			<ContextMenuTrigger asChild>
+				<div
+					role="tab"
+					data-close-scope="session"
+					data-close-id={sessionId}
+					aria-selected={active}
+					data-session-id={sessionId}
+					aria-label={workspaceName ? `${title} — ${workspaceName}` : title}
+					draggable
+					onDragStart={props.onDragStart}
+					onDragEnd={props.onDragEnd}
+					onClick={select}
+					onDoubleClick={() => {
+						if (preview) props.onPromotePreview?.(sessionId);
+					}}
+					onAuxClick={(event) => {
+						// 中键关闭（固定 Tab 忽略，需先取消固定），与浏览器 Tab 行为一致
+						if (event.button === 1 && !pinned) close();
+					}}
+					onKeyDown={(event) => handleTabActivationKeys(event, { canClose: !pinned, onSelect: select, onClose: close })}
+					tabIndex={0}
+					className={cn(
+						// 与文件 Tab 一样标明字号类型，防 cn 将字号当颜色删掉；仍消费设置 token。
+						"session-tab group relative flex h-7 shrink-0 cursor-pointer select-none items-center rounded-md border px-2 text-[length:var(--font-size-tab)] leading-(--line-height-tab) transition-[color,background-color,border-color,box-shadow,transform] duration-base",
+						TAB_KEYBOARD_FOCUS_CLASS,
+						// 固定 Tab 与普通 Tab 同宽策略（按内容收缩）：固定 Tab 无关闭按钮，
+						// hover 不会因按钮出现而跳动，无需 w-20 占位；固定宽度反而让 Pin 图标挤占标题空间。
+						// 有 DSH/生图徽标或模式 chip 时放宽上限：基础上限 + 徽标预留 28px
+						// （SESSION_TAB_BADGE_EXTRA_WIDTH，旧 132/104 差值）。
+						hasLeadingBadges ? "w-fit max-w-(--session-tab-max-w-badged)" : "w-fit max-w-(--session-tab-max-w)",
+						dragging && "opacity-50",
+						// 选中态：灰色柔和实底（bg-accent = --color-bg-active，与左侧 SessionTree 选中行一致），
+						// 背景由下方 span 画在激活 Tab 自身，切换瞬时出现；不做黑色实底/阴影/底部条。
+						// 文字用 text-foreground（灰底上直接可读，无需反色）。
+						active ? "border-transparent font-medium text-foreground" : "border-transparent text-muted-foreground",
+						preview && "italic font-normal text-muted-foreground",
+					)}
+				>
+					{/* 内容包装：relative z-10 抬到灰色背景面板之上（背景面板是 absolute，按层序会在内容下）。 */}
+					<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
+						{badge && (
+							// beui AnimatedBadge bare 模式：去掉胶囊边框/背景，仅保留图标滚动/旋转动画；
+							// 图标经 [&_svg] 稳定选择器缩到 10px；运行中通过 colorClass 覆盖成黄色旋转。
+							<AnimatedBadge status={badge.status} size="sm" bare pulse={false} className={cn("[&_svg]:h-2.5 [&_svg]:w-2.5", badge.colorClass)} aria-hidden="true" />
 						)}
-						{/* 模式标记与输入框底栏 chip 同源：短名 + 图标（清单/靶心），全名留在 title/aria-label。 */}
+						{pinned && <Pin className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
+						{/* DSH/生图是文字标记，保留自然宽度；固定 size-4 会让文字溢出到右侧操作按钮区域。 */}
+						{record?.backend === "acp" ? (
+							// 同上：ACP 品牌图标；DSH/生图保留文字标记（自然宽度，固定 size-4 会溢出到右侧按钮区）。
+							<AcpBackendMark acpToolId={record?.acpToolId} className="size-3.5 shrink-0" />
+						) : (
+							(record?.backend === "dsh" || record?.backend === "imagegen") && <SessionBackendBadge backend={record?.backend} className="h-4 shrink-0" />
+						)}
+						{/* 外部连接渠道（微信/飞书）：tab 上带渠道标志，与侧栏同一套徽标 */}
+						{record?.channel && <SessionChannelMark channel={record.channel} className="size-3.5 shrink-0" />}
+						{record?.sideTask && <SideTaskMark className="size-3.5 shrink-0" />}
+						{/* G12：DSH plan 模式 / danger 权限预设全局可见（数据来自 runtime state，tab 级常显）。
+								    文案与图标和输入框底栏 chip 统一：短名（计划/目标）+ 模式图标，全名留在 title/aria-label；
+								    Tab 很窄，旧全名「计划模式」会把标题再挤掉两个字。 */}
 						{runtime?.state?.planModeActive && (
-							<span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
-								<ListChecks className="size-3" aria-hidden="true" />
+							<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
+								<ListChecks className="size-2.5" aria-hidden="true" />
 								{t("app.composerModePlanShort")}
 							</span>
 						)}
 						{runtime?.state?.goal && runtime.state.goal.phase !== "complete" && (
-							<span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted-foreground" title={t("app.composerModeGoal")} aria-label={t("app.composerModeGoal")}>
-								<Target className="size-3" aria-hidden="true" />
+							<span
+								// 底色与 plan chip 同用 bg-primary/15：不能用 bg-accent/15——激活 tab 的
+								// 滑动背景就是实底 bg-accent，accent/15 叠上去完全不可见，chip 会退化成裸文字
+								//（浅色主题下尤其明显）。淡蓝底在明暗主题的激活/非激活 tab 上均可读。
+								className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary"
+								title={t("app.composerModeGoal")}
+								aria-label={t("app.composerModeGoal")}
+							>
+								<Target className="size-2.5" aria-hidden="true" />
 								{t("app.composerModeGoalShort")}
 							</span>
 						)}
-					</div>
-				</TooltipTrigger>
-				<TooltipContent side="bottom" align="start" className="max-w-80">
-					<div className="flex min-w-0 flex-col gap-1">
-						<span className="truncate font-medium">{title}</span>
-						{workspaceName ? (
-							<span className="truncate text-micro text-background/75" title={tabProject?.path}>
-								{workspaceName}
-								{tabProject?.path && tabProject.path !== workspaceName ? ` · ${tabProject.path}` : ""}
-							</span>
-						) : null}
-					</div>
-				</TooltipContent>
-			</Tooltip>
-		);
-
-	return (
-		/* 嵌套顺序契约：TooltipTrigger(asChild) > ContextMenuTrigger(asChild) > Tab div。
-		   Radix asChild 只把 props 合并到「直接子元素」：中间隔 Root（ContextMenu.Root /
-		   Tooltip.Provider 等非 DOM、非 Slot 组件）事件会被静默丢弃（2026-10-01 右键菜单
-		   失效的根因）；但 Trigger 都是 Slot 合并透传组件——外层 Trigger 的 hover/focus
-		   props 会随链路逐层合并到 div，两层 Trigger 可以叠。2026-10-02 重排时误删
-		   TooltipTrigger（Tooltip.Root 失去 trigger）→ hover 富提示（标题+工作区）失效
-		   （用户报「移入的效果没了」）；TooltipTrigger 必须保留在链上（单测/e2e 双契约）。 */
-		<ContextMenu>
-			<Tooltip delayDuration={500} open={tip.open} onOpenChange={tip.onOpenChange}>
-				<TooltipTrigger asChild>
-					<ContextMenuTrigger asChild>
-						<div
-							role="tab"
-							data-close-scope="session"
-							data-close-id={sessionId}
-							aria-selected={active}
-							data-session-id={sessionId}
-							aria-label={workspaceName ? `${title} — ${workspaceName}` : title}
-							draggable
-							{...tip.hoverProps}
-							onDragStart={props.onDragStart}
-							onDragEnd={props.onDragEnd}
-							onClick={select}
-							onDoubleClick={() => {
-								if (preview) props.onPromotePreview?.(sessionId);
-							}}
-							onAuxClick={(event) => {
-								// 中键关闭（固定 Tab 忽略，需先取消固定），与浏览器 Tab 行为一致
-								if (event.button === 1 && !pinned) close();
-							}}
-							onKeyDown={(event) => handleTabActivationKeys(event, { canClose: !pinned, onSelect: select, onClose: close })}
-							tabIndex={0}
-							className={cn(
-								// 与文件 Tab 一样标明字号类型，防 cn 将字号当颜色删掉；仍消费设置 token。
-								"session-tab group relative flex h-7 shrink-0 cursor-pointer select-none items-center rounded-md border px-2 text-[length:var(--font-size-tab)] leading-(--line-height-tab) transition-[color,background-color,border-color,box-shadow,transform] duration-base",
-								TAB_KEYBOARD_FOCUS_CLASS,
-								// 固定 Tab 与普通 Tab 同宽策略（按内容收缩）：固定 Tab 无关闭按钮，
-								// hover 不会因按钮出现而跳动，无需 w-20 占位；固定宽度反而让 Pin 图标挤占标题空间。
-								// 有 DSH/生图徽标或模式 chip 时放宽上限：基础上限 + 徽标预留 28px
-								// （SESSION_TAB_BADGE_EXTRA_WIDTH，旧 132/104 差值）。
-								hasLeadingBadges ? "w-fit max-w-(--session-tab-max-w-badged)" : "w-fit max-w-(--session-tab-max-w)",
-								dragging && "opacity-50",
-								// 选中态：灰色柔和实底（bg-accent = --color-bg-active，与左侧 SessionTree 选中行一致），
-								// 背景由下方 span 画在激活 Tab 自身，切换瞬时出现；不做黑色实底/阴影/底部条。
-								// 文字用 text-foreground（灰底上直接可读，无需反色）。
-								// hover 底用 accent-soft 实底而非 accent/50：半透明灰叠在白底上几乎不可见（同 EditorWorkbenchTab 注释）。
-								active ? "border-transparent font-medium text-foreground" : "border-transparent text-muted-foreground hover:-translate-y-px hover:bg-accent-soft hover:text-foreground",
-								preview && "italic font-normal text-muted-foreground",
-							)}
-						>
-							{/* 内容包装：relative z-10 抬到灰色背景面板之上（背景面板是 absolute，按层序会在内容下）。 */}
-							<span className="relative z-10 flex min-w-0 flex-1 items-center gap-1">
-								{badge && (
-									// beui AnimatedBadge bare 模式：去掉胶囊边框/背景，仅保留图标滚动/旋转动画；
-									// 图标经 [&_svg] 稳定选择器缩到 10px；运行中通过 colorClass 覆盖成黄色旋转。
-									<AnimatedBadge status={badge.status} size="sm" bare pulse={false} className={cn("[&_svg]:h-2.5 [&_svg]:w-2.5", badge.colorClass)} aria-hidden="true" />
-								)}
-								{pinned && <Pin className="size-3 shrink-0 text-muted-foreground/70" aria-hidden="true" />}
-								{/* DSH/生图是文字标记，保留自然宽度；固定 size-4 会让文字溢出到右侧操作按钮区域。 */}
-								{record?.backend === "acp" ? (
-									// 同上：ACP 品牌图标；DSH/生图保留文字标记（自然宽度，固定 size-4 会溢出到右侧按钮区）。
-									<AcpBackendMark acpToolId={record?.acpToolId} className="size-3.5 shrink-0" />
-								) : (
-									(record?.backend === "dsh" || record?.backend === "imagegen") && <SessionBackendBadge backend={record?.backend} className="h-4 shrink-0" />
-								)}
-								{/* 外部连接渠道（微信/飞书）：tab 上带渠道标志，与侧栏同一套徽标 */}
-								{record?.channel && <SessionChannelMark channel={record.channel} className="size-3.5 shrink-0" />}
-								{record?.sideTask && <SideTaskMark className="size-3.5 shrink-0" />}
-								{/* G12：DSH plan 模式 / danger 权限预设全局可见（数据来自 runtime state，tab 级常显）。
-								    文案与图标和输入框底栏 chip 统一：短名（计划/目标）+ 模式图标，全名留在 title/aria-label；
-								    Tab 很窄，旧全名「计划模式」会把标题再挤掉两个字。 */}
-								{runtime?.state?.planModeActive && (
-									<span className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary" title={t("app.composerModePlan")} aria-label={t("app.composerModePlan")}>
-										<ListChecks className="size-2.5" aria-hidden="true" />
-										{t("app.composerModePlanShort")}
-									</span>
-								)}
-								{runtime?.state?.goal && runtime.state.goal.phase !== "complete" && (
-									<span
-										// 底色与 plan chip 同用 bg-primary/15：不能用 bg-accent/15——激活 tab 的
-										// 滑动背景就是实底 bg-accent，accent/15 叠上去完全不可见，chip 会退化成裸文字
-										//（浅色主题下尤其明显）。淡蓝底在明暗主题的激活/非激活 tab 上均可读。
-										className="inline-flex shrink-0 items-center gap-1 rounded bg-primary/15 px-1 text-micro font-medium leading-4 text-primary"
-										title={t("app.composerModeGoal")}
-										aria-label={t("app.composerModeGoal")}
-									>
-										<Target className="size-2.5" aria-hidden="true" />
-										{t("app.composerModeGoalShort")}
-									</span>
-								)}
-								{/* 标题复用侧栏 TitleScrollText：溢出时 hover 滚动到尾、离开回开头（与左侧会话列表一致）。
-            strong 是块级元素（flex-1 占满剩余空间），需显式覆盖字重：非激活 400、激活 500，
-            否则 strong 的 UA 默认 bold(700) 会让所有 tab 标题变粗。truncate 补省略号
-            （组件自带 overflow-hidden 只截断不省略，侧栏靠 legacy .conversation-title strong 补）。
-            收敛触发（tab 是高频交互区，侧栏默认行为不适合）：
-            - disabled={active}：激活 tab 不滚动——内容已在右侧看全，且切换 tab 时鼠标恰好落在
-              新激活 tab 上，立即滚动体验很吵（原生 title 提示兜底）；
-            - hoverDelayMs=500：快速扫过 tab 栏不触发，停留半秒才滚。 */}
-								<TitleScrollText text={title} disabled={active} hoverDelayMs={500} className={cn("truncate", active ? "font-medium" : "font-normal", preview && "italic")} />
-								{!pinned && (
-									<button
-										type="button"
-										role="tab-close"
-										aria-label={`${t("tabs.close")} ${title}`}
-										title={t("tabs.close")}
-										className={cn(TAB_CLOSE_BUTTON_CLASS, TAB_CLOSE_KEYBOARD_CLASS, active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 group-focus-within:opacity-70")}
-										onKeyDown={(event) => {
-											if (isTabCloseActivationKey(event.key)) event.stopPropagation();
-										}}
-										onClick={(event) => {
-											event.stopPropagation();
-											close();
-										}}
-									>
-										<X className="size-3" />
-									</button>
-								)}
-							</span>
-							{/* 拖拽插入指示线：2px 主题色竖线，贴在目标 Tab 左/右缘 */}
-							{props.indicator && <span aria-hidden="true" className={cn("pointer-events-none absolute top-1 bottom-1 w-0.5 rounded-full bg-primary", props.indicator === "before" ? "-left-0.5" : "-right-0.5")} />}
-							{/* 灰色选中背景：只属于激活 Tab 自身，切换时瞬时出现；拖拽插入线（props.indicator）
+						<span className={cn("min-w-0 flex-1 truncate", active ? "font-medium" : "font-normal", preview && "italic")}>{title}</span>
+						{!pinned && (
+							<button
+								type="button"
+								role="tab-close"
+								aria-label={`${t("tabs.close")} ${title}`}
+								title={t("tabs.close")}
+								className={cn(TAB_CLOSE_BUTTON_CLASS, TAB_CLOSE_KEYBOARD_CLASS, active ? "opacity-70 hover:opacity-100" : "opacity-0 group-hover:opacity-70 group-focus-within:opacity-70")}
+								onKeyDown={(event) => {
+									if (isTabCloseActivationKey(event.key)) event.stopPropagation();
+								}}
+								onClick={(event) => {
+									event.stopPropagation();
+									close();
+								}}
+							>
+								<X className="size-3" />
+							</button>
+						)}
+					</span>
+					{/* 拖拽插入指示线：2px 主题色竖线，贴在目标 Tab 左/右缘 */}
+					{props.indicator && <span aria-hidden="true" className={cn("pointer-events-none absolute top-1 bottom-1 w-0.5 rounded-full bg-primary", props.indicator === "before" ? "-left-0.5" : "-right-0.5")} />}
+					{/* 灰色选中背景：只属于激活 Tab 自身，切换时瞬时出现；拖拽插入线（props.indicator）
             是竖线且仅拖拽期存在，二者位置不重叠。旧实现用全栏共享 layoutId 把底色从旧 Tab 滑到新 Tab，
             用户明确不要这个移动动画，已改为普通 span（不做浮起/阴影/底部条）。
             背景色用 inline 变量（var(--color-bg-active)）而非 bg-accent 类：类依赖 Tailwind
             扫描生成，曾出现在部分环境下类未输出导致「激活 Tab 无背景」的回归。inline 变量
             随主题实时切换，与 SessionTree 选中态同色。 */}
-							{active && <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-md bg-accent" />}
-						</div>
-					</ContextMenuTrigger>
-				</TooltipTrigger>
-				{/* 富 hover 提示替代原生 title：第一行会话标题，第二行工作区（项目目录名 + 完整路径）。
-			    无工作区（草稿/项目缺失）时退化为单行标题，行为与旧 title 一致。
-			    delayDuration=500 与 TitleScrollText 的 hoverDelayMs 同拍：快速扫过不弹。 */}
-				<TooltipContent side="bottom" align="start" className="max-w-80">
-					<div className="flex min-w-0 flex-col gap-1">
-						<span className="truncate font-medium">{title}</span>
-						{/* 第二行是「工作区 · 目录」：反色面（浅色近黑底 / 暗色近白底）上不能用页面次要文字色
-					    text-muted-foreground，否则浅色 #4b5563 on #202124 ≈ 2.0:1、暗色 #b8b8b2 on #ecece7
-					    ≈ 1.6:1 都看不清（用户反馈「目录、路径黑色的看不清」）；改用同族降透明度保留层级。 */}
-						{workspaceName ? (
-							<span className="truncate text-micro text-background/75" title={tabProject?.path}>
-								{workspaceName}
-								{tabProject?.path && tabProject.path !== workspaceName ? ` · ${tabProject.path}` : ""}
-							</span>
-						) : null}
-					</div>
-				</TooltipContent>
-			</Tooltip>
+					{active && <span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-md bg-accent" />}
+				</div>
+			</ContextMenuTrigger>
 			<ContextMenuContent className="min-w-40">
 				{/* 运行控制（停止/重启/热重载/磁盘重载）：放在 Tab 级操作之前，右键就能直接操作 */}
 				{props.runControl ? (

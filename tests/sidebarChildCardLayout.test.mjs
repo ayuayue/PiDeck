@@ -67,13 +67,11 @@ test("sidebar child titles use the shared width clamp and hover-scroll component
 	assert.match(projectTree, /truncate font-medium/);
 });
 
-test("all sidebar session rows allow hover scrolling while tab strategy stays scoped", () => {
+test("all sidebar session rows allow hover scrolling even when selected", () => {
 	// 选中背景仍由行 class 保留；TitleScrollText 不应因聚焦/选中而禁用，便于查看完整标题。
 	for (const source of [sessionTree, activeSessionsTree, dshSearchResults]) {
 		assert.doesNotMatch(source, /<TitleScrollText\b[^>]*\bdisabled\b/);
 	}
-	// 顶部 Tab 保留独立的激活态禁用和 500ms 防抖策略。
-	assert.match(tabBar, /<TitleScrollText[\s\S]*?disabled=\{active\}[\s\S]*?hoverDelayMs=\{500\}/);
 });
 
 test("session status indicators stay on the concrete session row", () => {

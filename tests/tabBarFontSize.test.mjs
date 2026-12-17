@@ -29,7 +29,7 @@ for (const [index, pill] of [...tabsBar.matchAll(/"(session-tab group[^"]*)"/g)]
 	for (const active of [false, true]) {
 		for (const preview of [false, true]) {
 			test(`${PILL_NAMES[index] ?? `Tab#${index}`} Tab 字号在 cn 合并后保留（active=${active}, preview=${preview}）`, () => {
-				const classes = cn(pill[1], active ? "border-transparent font-medium text-foreground" : "border-transparent text-muted-foreground hover:-translate-y-px hover:bg-accent-soft hover:text-foreground", preview && "italic font-normal text-muted-foreground");
+				const classes = cn(pill[1], active ? "border-transparent font-medium text-foreground" : "border-transparent text-muted-foreground", preview && "italic font-normal text-muted-foreground");
 				assert.match(classes, /(?:^|\s)(?:text-tab|text-\[length:var\(--font-size-tab\)\])(?:\s|$)/, `合并状态颜色后必须保留 Tab 字号：${classes}`);
 				assert.ok(classes.split(/\s+/).includes(preview || !active ? "text-muted-foreground" : "text-foreground"), "字号类与状态颜色必须同时保留");
 			});
