@@ -243,7 +243,7 @@ export const WebThinkingBlock = memo(function WebThinkingBlock(props: {
 					{!expanded && <SingleLinePreview text={props.text} running={props.running} showSweep={false} className="min-w-0 flex-[1_1_auto] font-mono text-caption text-text-secondary" />}
 				</button>
 				{expanded && (
-					<div className="relative ml-5 mt-1 mb-2 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 animate-in fade-in slide-in-from-top-1 duration-150">
+					<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 animate-in fade-in slide-in-from-top-1 duration-150">
 						<div className="markdown-body px-0 pt-1 pb-1 text-text-tertiary">
 							<MarkdownStream
 								text={props.text}

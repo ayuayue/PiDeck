@@ -106,8 +106,10 @@ test("web, phone, and slash menu keep inner gap below the enclosing gap", () => 
 	const drawer = read("src/renderer/src/web/WebMobileDrawer.tsx");
 	const foundation = read("src/renderer/src/styles/foundation.css");
 	const slash = read("src/renderer/src/components/session/ComposerOverlayComponents.tsx");
+	const history = read("src/renderer/src/components/session/SessionHistoryPanel.tsx");
 	const userTurn = timeline.slice(timeline.indexOf("function WebUserBubble"), timeline.indexOf("function WebAssistantTurn"));
 	const assistantTurn = timeline.slice(timeline.indexOf("function WebAssistantTurn"), timeline.indexOf("function WebAskCard"));
+	const thinking = timeline.match(/function WebThinkingBlock[\s\S]*?^\}\);/m)?.[0] ?? "";
 	assert.doesNotMatch(userTurn, /user-turn group\/user mb-4/);
 	assert.match(timeline, /rowClassName="pb-4"/);
 	assert.match(assistantTurn, /group\/assistant flex w-full min-w-0 flex-col gap-3/);
@@ -120,6 +122,10 @@ test("web, phone, and slash menu keep inner gap below the enclosing gap", () => 
 	assert.doesNotMatch(slash, /px-\[14px\]|py-\[10px\]/);
 	assert.match(slash, /border-b border-border-subtle px-3 py-2/);
 	assert.match(slash, /border-t border-border-subtle px-3 py-2/);
+	assert.match(thinking, /relative ml-5 mt-1 rounded-b-sm/);
+	assert.doesNotMatch(thinking, /ml-5 mt-1 mb-2/);
+	assert.doesNotMatch(history, /px-\[18px\]|py-\[10px\]/);
+	assert.match(history, /px-4 py-2 text-caption text-text-secondary/);
 });
 
 test("web and phone shell keep nested gaps on the 4px grid", () => {

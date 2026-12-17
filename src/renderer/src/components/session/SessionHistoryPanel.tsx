@@ -271,7 +271,7 @@ export function SessionHistoryModal(props: {
 						</Button>
 					</DialogClose>
 				</DialogHeader>
-				<div className="truncate border-b border-border-subtle bg-bg-muted px-[18px] py-[10px] text-caption text-text-secondary" title={props.project.path}>
+				<div className="truncate border-b border-border-subtle bg-bg-muted px-4 py-2 text-caption text-text-secondary" title={props.project.path}>
 					{props.project.path}
 				</div>
 				<div className="relative flex min-h-[320px] flex-1 flex-col overflow-hidden">
