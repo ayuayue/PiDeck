@@ -58,6 +58,8 @@ export const mainProcessZhCN = {
 	"sessionCommand.runtimeUnavailable": "当前会话没有可用的运行实例，请重新打开会话。",
 	"sessionCommand.runtimeChanged": "会话运行实例已发生变化，请重试刚才的操作。",
 	"sessionCommand.runtimeBusy": "会话正在处理其他操作，请稍后重试。",
+	// abort RPC 要等 pi 真的空闲才回包；工具（bash / 脚本）卡住时可能十几秒，这段告知用户在等什么。
+	"sessionCommand.abortTakingLong": "正在停止：当前工具仍在执行或收尾，停下来可能还需几秒。",
 	"sessionCommand.reloadResourcesBusy": "请先停止当前回答或等待压缩完成，再重新加载扩展与技能。",
 	"sessionCommand.reloadResourcesUnsupported": "当前会话不支持热重载扩展与技能。",
 	"sessionCommand.commandFailed": "会话操作失败，请重试。",
@@ -380,6 +382,7 @@ export const mainProcessEnUS: Record<MainProcessTranslationKey, string> = {
 	"sessionCommand.runtimeUnavailable": "This session has no available runtime. Reopen the session and try again.",
 	"sessionCommand.runtimeChanged": "The session runtime changed. Retry the operation.",
 	"sessionCommand.runtimeBusy": "The session is handling another operation. Try again shortly.",
+	"sessionCommand.abortTakingLong": "Stopping: a tool is still running or winding down; this may take a few more seconds.",
 	"sessionCommand.reloadResourcesBusy": "Stop the current response or wait for compaction to finish before reloading extensions and skills.",
 	"sessionCommand.reloadResourcesUnsupported": "This session does not support hot-reloading extensions and skills.",
 	"sessionCommand.commandFailed": "The session operation failed. Try again.",
