@@ -38,6 +38,8 @@ import { Button } from "@/components/ui-shadcn/button";
 import { Input } from "@/components/ui-shadcn/input";
 import { webChatFetch } from "./webChatFetch";
 import { chatMessagesToUiMessages, createProject, createSession, deleteProject, fetchMessagePage, fetchModels, fetchState, getWebAuthHeaders, respondToUi, setRuntimeModel, setRuntimeThinking, updateSessionRecord, useAgentSession } from "./webApi";
+import { launchPreferencesForCreate, resolveComposerModel, resolveComposerThinking } from "./composerDefaults";
+import { loadNotedState, useWebComposerChrome } from "./useWebComposerChrome";
 import { abortRuntime, cloneRuntime, compactRuntime, copySession, deleteSession, downloadSessionHtml, editRuntimeMessage, deleteRuntimeMessage, prepareResend, renameSession, restartRuntime, activateRuntime, forkRuntimeSession, getForkMessages } from "./webApi";
 import { fetchRuntimeContextUsage, setRuntimePermission, setSessionSecurityLevel } from "./webApi";
 import { dataUrlToFilePart } from "./webMessageParts";
@@ -107,6 +109,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 	const [pendingThinkingLevel, setPendingThinkingLevel] = useState<string | null>(null);
 	// 首页（无会话）时选择的后端：随下一次新建会话生效（对齐桌面 welcome 页语义）
 	const [pendingBackend, setPendingBackend] = useState<AgentBackend | null>(null);
+	useWebComposerChrome({ activeSessionId, pendingBackend, setPendingModel, setPendingThinkingLevel });
 	// ACP 草稿期的具体工具（AcpToolConfig.id）：与 backend 配对生效，切到非 acp 时清空。
 	const [pendingAcpToolId, setPendingAcpToolId] = useState<string | null>(null);
 	// 手机端默认把聊天作为主画面，项目树通过抽屉按需打开，避免列表占满首屏。
@@ -578,7 +581,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 		// 形状由服务端 serializePublicWebPayload 保证；这里只做最小字段防御（缺 runtimes 视为畸形，回退拉取）。
 		const refresh = async (payload?: unknown) => {
 			try {
-				const next = payload && typeof payload === "object" && Array.isArray((payload as { runtimes?: unknown }).runtimes) ? (payload as NonNullable<Awaited<ReturnType<typeof fetchState>>>) : await fetchState();
+				const next = await loadNotedState(payload, fetchState);
 				// null = 304 未变化：直接结束（连指纹比较都省了，state 引用保持不变）
 				if (disposed || next === null) return;
 				setConnected(true);
@@ -835,8 +838,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			const id = await createSession(project.id, {
 				...(pendingBackend ? { backend: pendingBackend } : {}),
 				...(pendingBackend === "acp" && pendingAcpToolId ? { acpToolId: pendingAcpToolId } : {}),
-				...(pendingModel ? { model: pendingModel } : {}),
-				...(pendingThinkingLevel ? { thinkingLevel: pendingThinkingLevel } : {}),
+				...launchPreferencesForCreate({ backend: pendingBackend ?? undefined, model: pendingModel, thinkingLevel: pendingThinkingLevel }),
 			});
 			markSessionLoaded(id, true);
 			setActiveSessionId(id);
@@ -873,8 +875,7 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 			const id = await createSession(projectId, {
 				...(pendingBackend ? { backend: pendingBackend } : {}),
 				...(pendingBackend === "acp" && pendingAcpToolId ? { acpToolId: pendingAcpToolId } : {}),
-				...(pendingModel ? { model: pendingModel } : {}),
-				...(pendingThinkingLevel ? { thinkingLevel: pendingThinkingLevel } : {}),
+				...launchPreferencesForCreate({ backend: pendingBackend ?? undefined, model: pendingModel, thinkingLevel: pendingThinkingLevel }),
 			});
 			markSessionLoaded(id, true);
 			setActiveSessionId(id);
@@ -1749,12 +1750,12 @@ export function WebChatApp({ management, onChangeDesktop, revoking, mobileAccess
 					acpTools={state.acpTools}
 					backendLocked={activeSession ? Boolean(activeRuntime) || backendSwitchLocked(activeSession.id) : false}
 					onBackendChange={(backend, acpToolId) => void handleBackendChange(backend, acpToolId)}
-					model={activeSession?.model ?? pendingModel ?? undefined}
+					model={resolveComposerModel({ backend: activeSession?.backend ?? pendingBackend ?? "pi", sessionModel: activeSession?.model, pendingModel, runtime: contextUsage })}
 					models={models}
 					refreshingModels={modelsRefreshing}
 					onRefreshModels={() => void refreshModels()}
 					onModelChange={(model) => void handleModelChange(model)}
-					thinkingLevel={activeSession?.thinkingLevel ?? pendingThinkingLevel ?? undefined}
+					thinkingLevel={resolveComposerThinking({ backend: activeSession?.backend ?? pendingBackend ?? "pi", sessionThinking: activeSession?.thinkingLevel, pendingThinking: pendingThinkingLevel, runtimeThinking: contextUsage?.thinkingLevel })}
 					onThinkingChange={(level) => void handleThinkingChange(level)}
 					onFocusChange={(focused) => {
 						if (focused) revealHeader();

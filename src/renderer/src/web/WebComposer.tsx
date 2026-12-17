@@ -25,6 +25,7 @@ import { compressImageToDataUrl, imagesFromPasteEvent } from "./webImageCompress
 import { WebModelSelector } from "./WebModelSheet";
 import { WebBackendSelector } from "./WebBackendSelector";
 import { WebThinkingSelector } from "./WebThinkingSelector";
+import { WebAcpConfigPills } from "./WebAcpConfigPills";
 import { WebPromptPicker } from "./WebPromptPicker";
 import { WebSlashMenu } from "./WebSlashMenu";
 import { applyWebSlashItem, detectWebSlashToken, filterWebSlashItems, type WebSlashItem } from "./webSlashCommands";
@@ -85,6 +86,7 @@ export function WebComposer(props: {
 	hidden?: boolean;
 	/** 是否已选中会话（无会话时输入框是新建会话入口，提示文案不同）。 */
 	hasSession?: boolean;
+	/** ACP 配置挂在已建会话上。草稿期还没有 runtime，不显示模型/思考 pill。 */
 }) {
 	const [draft, setDraft] = useState("");
 	const [images, setImages] = useState<string[]>([]);
@@ -452,7 +454,9 @@ export function WebComposer(props: {
 								<div className="flex shrink-0 items-center gap-1 px-3 pt-1 pb-2" data-testid="web-composer-model-row" onPointerDown={suppressPointerFocus}>
 									{/* ACP 会话不显示模型/思考：由 agent CLI 自持（session config options），
 										PiDeck 的 models.json 对它无意义——与桌面端 ComposerComponents 同规。 */}
-									{props.backend === "acp" ? null : (
+									{props.backend === "acp" ? (
+										<WebAcpConfigPills />
+									) : (
 										<>
 											<WebModelSelector model={props.model} models={props.models} refreshing={props.refreshingModels} onRefresh={props.onRefreshModels} onChange={props.onModelChange} />
 											<WebThinkingSelector level={props.thinkingLevel} onChange={props.onThinkingChange} />

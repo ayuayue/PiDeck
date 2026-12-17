@@ -1,6 +1,6 @@
 import { App } from "@capacitor/app";
 import { t } from "@renderer/i18n";
-import { diffNativeAlerts, notificationId, restoreAlertMemory, shouldPostNativeAlert, snapshotAlertMemory, type AlertMemory, type AlertState, type NativeAlert } from "@renderer/mobile/nativeAlertDiff";
+import { diffNativeAlerts, enqueueNativeAlert, notificationId, restoreAlertMemory, shouldPostNativeAlert, snapshotAlertMemory, type AlertMemory, type AlertState, type NativeAlert } from "@renderer/mobile/nativeAlertDiff";
 import { sessionFromPath, sessionPath } from "@renderer/web/webSessionRoute";
 
 const CHANNEL_ID = "pideck-agent";
@@ -8,14 +8,14 @@ const APP_NAME = "PiDeck";
 const MEMORY_KEY = "pideck.native-alert-memory";
 
 type AlertSource = {
-	openStream(path: string): EventTarget & { close(): void };
+	openStream(path: string): EventTarget & { close(): void; restart?: () => void };
 };
 
 type LocalNotificationsPlugin = {
 	checkPermissions(): Promise<{ display: string }>;
 	requestPermissions(): Promise<{ display: string }>;
 	createChannel(channel: { id: string; name: string; importance: number; visibility: number; vibration: boolean }): Promise<void>;
-	schedule(input: { notifications: Array<{ id: number; title: string; body: string; channelId: string; extra: { sessionId: string } }> }): Promise<unknown>;
+	schedule(input: { notifications: Array<{ id: number; title: string; body: string; channelId?: string; extra: { sessionId: string } }> }): Promise<unknown>;
 	addListener(event: "localNotificationActionPerformed", handler: (event: { notification: { extra?: { sessionId?: unknown } } }) => void): Promise<{ remove(): Promise<void> }>;
 };
 
@@ -37,6 +37,8 @@ function formatAlert(alert: NativeAlert): string {
 }
 
 let promptedThisProcess = false;
+let pendingAlerts: NativeAlert[] = [];
+let flushing = false;
 
 function loadMemory(): AlertMemory | null {
 	try {
@@ -54,11 +56,18 @@ function saveMemory(memory: AlertMemory): void {
 	}
 }
 
-/** 只在应用已经到前台时弹系统框。Activity 还没 resume 时请求会静默失败，返回 prompt 就再试。 */
-async function ensureReady(prompt: boolean): Promise<LocalNotificationsPlugin | null> {
+/** 只在应用已经到前台时弹系统框。Activity 还没 resume 时请求会静默失败，返回 prompt 就再试。
+ *  渠道创建失败时不带 channelId：带一个不存在的渠道，Android 会把这条通知直接丢掉。 */
+async function ensureReady(prompt: boolean): Promise<{ notifications: LocalNotificationsPlugin; channelId?: string } | null> {
 	const notifications = await loadPlugin();
 	if (!notifications) return null;
-	await notifications.createChannel({ id: CHANNEL_ID, name: APP_NAME, importance: 5, visibility: 1, vibration: true }).catch(() => undefined);
+	let channelId: string | undefined;
+	try {
+		await notifications.createChannel({ id: CHANNEL_ID, name: APP_NAME, importance: 5, visibility: 1, vibration: true });
+		channelId = CHANNEL_ID;
+	} catch {
+		channelId = undefined;
+	}
 	let current: { display: string };
 	try {
 		current = await notifications.checkPermissions();
@@ -73,18 +82,42 @@ async function ensureReady(prompt: boolean): Promise<LocalNotificationsPlugin | 
 		}
 		if (current.display === "granted" || current.display === "denied") promptedThisProcess = true;
 	}
-	return current.display === "granted" ? notifications : null;
+	if (current.display === "denied") {
+		pendingAlerts = [];
+		return null;
+	}
+	return current.display === "granted" ? { notifications, channelId } : null;
 }
 
-async function post(alert: NativeAlert, prompt: boolean): Promise<void> {
+async function post(alert: NativeAlert, prompt: boolean): Promise<boolean> {
 	try {
-		const notifications = await ensureReady(prompt);
-		if (!notifications) return;
-		await notifications.schedule({
-			notifications: [{ id: notificationId(alert.kind, alert.sessionId), title: APP_NAME, body: formatAlert(alert), channelId: CHANNEL_ID, extra: { sessionId: alert.sessionId } }],
+		const ready = await ensureReady(prompt);
+		if (!ready) return false;
+		await ready.notifications.schedule({
+			notifications: [{ id: notificationId(alert.kind, alert.sessionId), title: APP_NAME, body: formatAlert(alert), ...(ready.channelId ? { channelId: ready.channelId } : {}), extra: { sessionId: alert.sessionId } }],
 		});
+		return true;
 	} catch {
 		// 通知失败不得打断会话。插件未打进当前安装包时也走这里。
+		return false;
+	}
+}
+
+function remember(alert: NativeAlert): void {
+	pendingAlerts = enqueueNativeAlert(pendingAlerts, alert);
+}
+
+async function flush(prompt: boolean): Promise<void> {
+	if (flushing || pendingAlerts.length === 0) return;
+	flushing = true;
+	const batch = pendingAlerts;
+	pendingAlerts = [];
+	try {
+		for (const alert of batch) {
+			if (!(await post(alert, prompt))) remember(alert);
+		}
+	} finally {
+		flushing = false;
 	}
 }
 
@@ -131,9 +164,14 @@ export function installNativeAgentAlerts(service: AlertSource): () => void {
 		const visibleSessionId = sessionFromPath(window.location.pathname);
 		for (const alert of result.alerts) {
 			if (!shouldPostNativeAlert({ active, catchUp, kind: alert.kind, sessionId: alert.sessionId, visibleSessionId })) continue;
-			void post(alert, active);
+			void post(alert, active).then((posted) => {
+				if (!posted) remember(alert);
+			});
 		}
-		if (active) catchUp = false;
+		if (active) {
+			catchUp = false;
+			void flush(true);
+		}
 	};
 	stream.addEventListener("state", onState);
 	const promptWhenActive = () => {
@@ -147,7 +185,10 @@ export function installNativeAgentAlerts(service: AlertSource): () => void {
 	void App.addListener("appStateChange", ({ isActive }) => {
 		if (!isActive) catchUp = true;
 		active = isActive;
-		if (isActive) void ensureReady(true);
+		if (!isActive) return;
+		// 后台期间系统会挂起 SSE。重连后服务端会立刻推一帧状态，离开期间的完成才能补发。
+		stream.restart?.();
+		void ensureReady(true).then(() => flush(true));
 	}).then((handle) => {
 		removeApp = () => void handle.remove();
 	}).catch(() => undefined);

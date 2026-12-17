@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { diffNativeAlerts, notificationId, restoreAlertMemory, shouldPostNativeAlert, snapshotAlertMemory } from "../src/renderer/src/mobile/nativeAlertDiff.ts";
+import { diffNativeAlerts, enqueueNativeAlert, notificationId, restoreAlertMemory, shouldPostNativeAlert, snapshotAlertMemory } from "../src/renderer/src/mobile/nativeAlertDiff.ts";
 
 const running = { sessions: [{ id: "s1", title: "修通知" }], runtimes: [{ sessionId: "s1", status: "running" }], pendingUiRequests: [] };
 
@@ -40,6 +40,16 @@ test("a killed process can still notify from the saved busy snapshot", () => {
 	assert.equal(done.alerts[0]?.kind, "done");
 	assert.equal(restoreAlertMemory({ busy: [], asks: [] }), null);
 	assert.equal(restoreAlertMemory({ busy: ["ok", 1, ""], asks: "no" })?.busy.has("ok"), true);
+});
+
+test("failed notifications keep one latest alert per session and kind", () => {
+	const first = { kind: "done", sessionId: "s1", sessionTitle: "A", question: "" };
+	const newer = { kind: "done", sessionId: "s1", sessionTitle: "B", question: "" };
+	const ask = { kind: "ask", sessionId: "s1", sessionTitle: "A", question: "q" };
+	const queued = enqueueNativeAlert(enqueueNativeAlert([first], newer), ask);
+	assert.deepEqual(queued, [newer, ask]);
+	const capped = enqueueNativeAlert([first, ask], newer, 1);
+	assert.deepEqual(capped, [newer]);
 });
 
 test("notification ids stay stable and in the plugin range", () => {

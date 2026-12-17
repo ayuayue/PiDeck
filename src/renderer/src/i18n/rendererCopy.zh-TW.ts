@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: fdfec0f811e6828327861547d5767a21f86527f2f4fef48c5904d2d0c786e810（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 4b48a61ca4599a72c8ce7ef7289cdeaa579867c905b7e08664243e7d3b469a0f（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -7068,6 +7068,9 @@ export const zhTW: Record<TranslationKey, string> = {
 	"web.modelSheetTitle": "選擇模型",
 	"web.thinking": "思考",
 	"web.thinkingSheetTitle": "思考檔位",
+	"web.acpConfigEmpty": "ACP 配置還沒就緒",
+	"web.acpConfigMore": "更多",
+	"web.acpConfigLocked": "當前不可改",
 	"web.dshTools": "DSH 工具",
 	"web.connected": "已連線",
 	"web.connecting": "連線中…",

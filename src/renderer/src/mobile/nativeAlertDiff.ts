@@ -76,6 +76,13 @@ export function diffNativeAlerts(previous: AlertMemory | null, state: AlertState
 	return { memory, alerts };
 }
 
+/** 同一会话的同类通知只留最新一条。投递失败时用它排队，避免锁屏上叠一串，也避免队列无界增长。 */
+export function enqueueNativeAlert(queue: readonly NativeAlert[], alert: NativeAlert, limit = 20): NativeAlert[] {
+	const next = queue.filter((item) => item.kind !== alert.kind || item.sessionId !== alert.sessionId);
+	next.push(alert);
+	return next.length > limit ? next.slice(next.length - limit) : next;
+}
+
 /** 同一会话的同类通知复用 id，后到的覆盖前一条，避免锁屏上叠一串。 */
 export function notificationId(kind: string, sessionId: string): number {
 	let hash = 2166136261;

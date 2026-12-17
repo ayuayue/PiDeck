@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 5aa36f1bb054765722ac7e2041b6b767b9c939132e2c88a7b12457a1e49873db（来自 src/main/web/WebI18n.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 5bf1c2b5fecee5a184cf6b53467bf9b6198e1fe301c71420037d0e3515cf2b4c（来自 src/main/web/WebI18n.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../shared/i18n/mainProcessCopy.zh-TW";
 import type { WebTranslationKey } from "./WebI18n";
@@ -83,6 +83,8 @@ export const webZhTW: Record<WebTranslationKey, string> = {
 	"webError.stripsUnavailable": "會話子代理不可用",
 	"webError.runtimeTargetRequired": "需要匹配當前會話的執行目標",
 	"webError.runtimeUnavailable": "會話執行時啟用不可用",
+	"webError.acpConfigUnavailable": "ACP 會話配置不可用",
+	"webError.acpConfigInvalid": "ACP 配置項被拒絕",
 	"webError.apiNotFound": "API 不存在",
 	"webError.internal": "Web 服務發生內部錯誤",
 	"webError.unauthorized": "缺少或錯誤的 Web 服務訪問令牌",

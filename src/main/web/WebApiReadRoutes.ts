@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
+import type { AgentBackend, AgentRuntimeState, CreateAnonymousSessionInput, CreateSessionDraftInput, ImageContent, SendSessionPromptInput, SessionRuntimeTarget, SessionUiResponseInput, UpdateSessionRecordInput } from "../../shared/types";
 import { buildAgentSessionTitle, type AgentProfile } from "../../shared/types/agentProfile";
 import { readBoundedFile, webCorsHeaders } from "./WebHttpResponders";
 import { ifNoneMatchHits, stateEtag } from "./WebStateEtag";
@@ -48,6 +48,14 @@ export class WebApiReadRoutes extends WebApiRouteContext {
 		// force=1：目标端 UI 点刷新时绕过模型列表缓存，重新 fork pi --list-models。
 		const force = url.searchParams.get("force") === "1";
 		this.sendJson(response, { models: await this.deps.listModels(force) });
+		return true;
+	}
+
+	async routeLaunchDefaults(url: URL, _request: IncomingMessage, response: ServerResponse): Promise<boolean> {
+		const raw = url.searchParams.get("backend");
+		const backend: AgentBackend | undefined = raw === "pi" || raw === "dsh" || raw === "acp" || raw === "imagegen" || raw === "videogen" ? raw : undefined;
+		const defaults = this.deps.resolveLaunchDefaults ? await this.deps.resolveLaunchDefaults(backend) : {};
+		this.sendJson(response, { defaults });
 		return true;
 	}
 

@@ -1,6 +1,8 @@
 import { agentEventTags } from "../../shared/ipc";
 import { applyBoundAgentPersona } from "../agents/agentPersonaInstruction";
+import { createAcpModelRateAnnotator } from "../acp/acpModelRates";
 import { downgradeRunningStartedBefore, downgradeStaleRunning } from "../pi/derivedSubagents";
+import type { AcpSessionConfigOption } from "../../shared/types/acp";
 import type { WebServiceDependencies } from "../web/WebServiceManager";
 import type { WebServiceContext } from "./webServiceContext";
 
@@ -13,7 +15,23 @@ import type { WebServiceContext } from "./webServiceContext";
  * 已注入集合，随本段一起搬走（创建时机仍在装配点，闭包捕获同一份 Set）。
  */
 export function createWebRuntimeDeps(ctx: WebServiceContext) {
-	const { appLogger, agentManager, dshAgentManager, dshHost, securityStore, sessionForkCommands, getSessionCatalog, getSessionRuntimeCoordinator, getAgentProfileStore, getTerminalManager, emitSessionRuntimeEvent, emitSessionRuntimeDetach, emitReplacementState, stopSessionRuntime } = ctx;
+	const { appLogger, agentManager, dshAgentManager, dshHost, securityStore, sessionForkCommands, getSessionCatalog, getSessionRuntimeCoordinator, getAgentProfileStore, getAcpAgentManager, getTerminalManager, emitSessionRuntimeEvent, emitSessionRuntimeDetach, emitReplacementState, stopSessionRuntime } = ctx;
+	const annotateAcpConfig = createAcpModelRateAnnotator();
+
+	const acpAgentIdForSession = (sessionId: string): string | null =>
+		getSessionRuntimeCoordinator()
+			.listRuntimes()
+			.find((runtime) => runtime.sessionId === sessionId)?.agentId ?? null;
+
+	const readAcpConfig = (sessionId: string): AcpSessionConfigOption[] => {
+		const agentId = acpAgentIdForSession(sessionId);
+		if (!agentId) return [];
+		try {
+			return annotateAcpConfig(getAcpAgentManager().getSessionConfigOptions(agentId)) ?? [];
+		} catch {
+			return [];
+		}
+	};
 
 	const webPersonaInjectedSessions = new Set<string>();
 	return {
@@ -150,6 +168,15 @@ export function createWebRuntimeDeps(ctx: WebServiceContext) {
 			// DSH/生图会话无 pi 会话文件，无 todo 快照
 			if (!entry?.filePath || entry.backend === "dsh" || entry.backend === "imagegen") return Promise.resolve(undefined);
 			return agentManager.readSessionTodo(entry.filePath);
+		},
+		getAcpSessionConfig: readAcpConfig,
+		setAcpSessionConfig: async (sessionId, optionId, value) => {
+			const agentId = acpAgentIdForSession(sessionId);
+			if (!agentId) throw new Error("ACP runtime is not ready");
+			const current = getAcpAgentManager().getSessionConfigOptions(agentId);
+			const option = current?.find((item) => item.id === optionId);
+			const coerced = option?.type === "boolean" ? value === true || value === "true" : value;
+			return annotateAcpConfig(await getAcpAgentManager().applyConfigOption(agentId, optionId, coerced)) ?? [];
 		},
 	} satisfies Partial<WebServiceDependencies>;
 }

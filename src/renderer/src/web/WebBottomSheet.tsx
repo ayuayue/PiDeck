@@ -104,9 +104,11 @@ export function WebBottomSheet(props: { open: boolean; onOpenChange: (open: bool
 						</div>
 					) : null}
 				</div>
-				{/* 内容区可滚动；大触控目标由内容行自带（h-12 行） */}
+				{/* 内容区可滚动。不能只靠父级 max-height + flex-1：移动 WebKit 在高度为 auto 时
+				    不会让 flex 子项形成滚动口，ACP 工具列表会撑出屏幕且滑不动。
+				    滚动区自己带 max-height，短列表不撑高，长列表在这一层滚。 */}
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
-				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">{props.children}</div>
+				<div className="max-h-[70dvh] min-h-0 touch-pan-y overflow-y-auto overscroll-contain">{props.children}</div>
 			</div>
 		</div>,
 		document.body,

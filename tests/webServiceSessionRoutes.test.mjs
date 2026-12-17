@@ -1013,6 +1013,42 @@ test("web service dev mode proxies static assets to the renderer dev server", as
 	}
 });
 
+test("launch defaults and ACP config stay on the session that owns the runtime", async (context) => {
+	const acpConfig = [];
+	await withServer(
+		context,
+		async ({ baseUrl }) => {
+			const defaults = await fetch(`${baseUrl}/api/launch-defaults?backend=dsh`);
+			assert.equal(defaults.status, 200);
+			assert.deepEqual((await defaults.json()).defaults, { thinkingLevel: "low" });
+
+			const missing = await fetch(`${baseUrl}/api/sessions/missing/acp-config`);
+			assert.equal(missing.status, 200);
+			assert.deepEqual(await missing.json(), { options: [] });
+
+			const listed = await fetch(`${baseUrl}/api/sessions/session-1/acp-config`);
+			assert.equal(listed.status, 200);
+			assert.equal((await listed.json()).options[0].currentValue, "opus");
+
+			const updated = await fetch(`${baseUrl}/api/sessions/session-1/acp-config`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ optionId: "model", value: "sonnet" }),
+			});
+			assert.equal(updated.status, 200);
+			assert.deepEqual(acpConfig, [{ sessionId: "session-1", optionId: "model", value: "sonnet" }]);
+		},
+		{
+			resolveLaunchDefaults: async (backend) => (backend === "dsh" ? { thinkingLevel: "low" } : { model: { provider: "openai", modelId: "gpt-test" } }),
+			getAcpSessionConfig: (sessionId) => (sessionId === "session-1" ? [{ id: "model", name: "Model", type: "select", currentValue: "opus", options: [] }] : []),
+			setAcpSessionConfig: async (sessionId, optionId, value) => {
+				acpConfig.push({ sessionId, optionId, value });
+				return [{ id: optionId, name: "Model", type: "select", currentValue: value, options: [] }];
+			},
+		},
+	);
+});
+
 /** dev server 不可用（如只启动了主进程）时，回退 A1 内嵌页保证服务不白屏。 */
 test("web service dev mode falls back to the legacy page when dev server is down", async (context) => {
 	// 端口 1 通常无服务监听；fetch 连接拒绝后应回退内嵌页而非 500。

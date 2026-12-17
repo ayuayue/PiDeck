@@ -122,6 +122,10 @@ export type WebContextUsage = {
 	/** 当前模型的供应商名（runtime state 直出，AgentManager 由 model.provider 归一）。
 	 *  头部额度区块靠它查用量探针；会话记录的 model.provider 只在无 runtime 时兜底。 */
 	provider?: string;
+	/** runtime 正在用的模型。会话记录还是空的时候，输入框用它补 pill，避免看起来没选模型。 */
+	modelId?: string;
+	modelName?: string;
+	thinkingLevel?: string;
 };
 
 /** 文件抽屉节点（P3）：后端已剥离绝对路径，只留项目内相对信息。 */

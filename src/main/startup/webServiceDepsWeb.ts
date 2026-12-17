@@ -9,7 +9,9 @@ import { acpSessionNamespaces } from "../acp/acpSessionNamespace";
 import { isAcpEntryVisible } from "../../shared/acpSessionVisibility";
 import { runForScatteredSubtreeFiles } from "../sessions/sessionSubtreeFiles";
 import { findSessionMatches } from "../sessions/sessionFindMatches";
-import { refreshModelList, fetchModelList } from "../pi/modelListCache";
+import { refreshModelList, fetchModelList, getCachedModelList } from "../pi/modelListCache";
+import { fillDraftLaunchPreferences, resolveLaunchDefaultOptions } from "../sessions/launchDefaults";
+import type { AgentBackend, ResolvedLaunchDefaults, SessionModelPreference } from "../../shared/types";
 import { placeNewProject } from "../projects/newProjectPlacement";
 import { removeProjectWithSessions } from "../projects/projectRemoval";
 import { resolveProjectWslIdentity } from "../wsl/WslProjectEnvironment";
@@ -54,6 +56,48 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 		sessionCommandIpcError,
 		wechatServiceRef,
 	} = ctx;
+
+	const readWebLaunchDefaults = (): ResolvedLaunchDefaults => {
+		const settings = configManager.getSettingsConfig();
+		const models = configManager.getModelsConfig();
+		return resolveLaunchDefaultOptions({
+			settings,
+			models,
+			catalogModels: getCachedModelList() ?? undefined,
+			lastUsedModel: settingsStore.get().lastUsedModel,
+		});
+	};
+
+	const fillWebDraftPreferences = async (input: { backend?: "dsh" | "acp"; model?: SessionModelPreference; thinkingLevel?: string }) => {
+		const explicit = {
+			...(input.model ? { model: input.model } : {}),
+			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+		};
+		try {
+			const settings = configManager.getSettingsConfig();
+			const models = configManager.getModelsConfig();
+			return fillDraftLaunchPreferences({
+				...input,
+				settings,
+				models,
+				catalogModels: getCachedModelList() ?? undefined,
+				defaults: resolveLaunchDefaultOptions({ settings, models, catalogModels: getCachedModelList() ?? undefined, lastUsedModel: settingsStore.get().lastUsedModel, backend: input.backend }),
+			});
+		} catch {
+			return explicit;
+		}
+	};
+
+	const launchDefaultsForClient = async (backend?: AgentBackend): Promise<ResolvedLaunchDefaults> => {
+		try {
+			const defaults = readWebLaunchDefaults();
+			if (backend === "acp" || backend === "imagegen" || backend === "videogen") return {};
+			if (backend === "dsh") return defaults.thinkingLevel ? { thinkingLevel: defaults.thinkingLevel } : {};
+			return defaults;
+		} catch {
+			return {};
+		}
+	};
 
 	return {
 		// 令牌持久化回写：manager 内自动生成/轮换/手动修改后落盘，重启沿用同一令牌。
@@ -166,8 +210,11 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 				...(projectWsl !== undefined ? { wslDistro: projectWsl.distro, wslUser: projectWsl.user } : {}),
 				backend,
 				acpToolId,
-				model: !acp && input.model ? createSessionModelPreference(input.model.provider, input.model.modelId, input.model.modelName) : undefined,
-				thinkingLevel: acp ? undefined : input.thinkingLevel,
+				...(await fillWebDraftPreferences({
+					backend,
+					model: !acp && input.model ? createSessionModelPreference(input.model.provider, input.model.modelId, input.model.modelName) : undefined,
+					thinkingLevel: acp ? undefined : input.thinkingLevel,
+				})),
 			});
 			// standby 补热：与桌面 IPC（sessionIpc createDraft）同款——Web 建草稿即「马上要开聊」，
 			// 趁用户输入空窗后台预热 pi 进程；首条消息经 activateRuntime 认领实现秒级启动。
@@ -177,6 +224,7 @@ export function createWebSurfaceDeps(ctx: WebServiceContext) {
 			notifyCatalogRefreshed([draft.projectId]);
 			return draft;
 		},
+		resolveLaunchDefaults: launchDefaultsForClient,
 		createAnonymousSession,
 		updateSessionRecord: async (sessionId, patch) => {
 			const entry = getSessionCatalog().get(sessionId);

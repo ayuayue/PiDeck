@@ -13,7 +13,7 @@ import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 // 加载走 createTsSandbox：真实依赖（shared/modelDisplayName、shared/modelThinkingLevels）
 // 按源文件目录解析，生产侧新增本地 import 不会再让本文件 MODULE_NOT_FOUND。
 const load = createTsSandbox();
-const { resolveLaunchDefaultOptions: resolve } = load("src/main/sessions/launchDefaults.ts");
+const { resolveLaunchDefaultOptions: resolve, fillDraftLaunchPreferences } = load("src/main/sessions/launchDefaults.ts");
 
 // 既有优先级用例只关心 provider/id；显示快照由下方专门用例逐字段断言。
 const fullPlain = (value) => (value && typeof value === "object" ? JSON.parse(JSON.stringify(value)) : value);
@@ -493,4 +493,15 @@ test("IM 渠道：默认模型失效时不落空身份，只保留全局档位",
 	});
 	assert.equal(out.model, undefined);
 	assert.equal(out.thinkingLevel, "off");
+});
+
+test("草稿缺省补齐 pi 模型与思考，ACP 不写入 pi 偏好", () => {
+	const settings = { defaultProvider: "openai", defaultModel: "gpt-5.2", defaultThinkingLevel: "low" };
+	const defaults = resolve({ settings, models: OPENAI });
+	const filled = fillDraftLaunchPreferences({ settings, models: OPENAI, defaults });
+	assert.equal(filled.model?.provider, "openai");
+	assert.equal(filled.model?.modelId, "gpt-5.2");
+	assert.equal(filled.thinkingLevel, "low");
+	assert.deepEqual(fullPlain(fillDraftLaunchPreferences({ backend: "acp", model: filled.model, thinkingLevel: "high", settings, models: OPENAI, defaults })), {});
+	assert.deepEqual(fullPlain(fillDraftLaunchPreferences({ backend: "dsh", settings, models: OPENAI, defaults })), { thinkingLevel: "low" });
 });

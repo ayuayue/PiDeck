@@ -1,4 +1,4 @@
-import type { ImChannelBackend, ResolveLaunchDefaultsInput, ResolvedLaunchDefaults } from "../../shared/types";
+import type { ImChannelBackend, ResolveLaunchDefaultsInput, ResolvedLaunchDefaults, SessionModelPreference } from "../../shared/types";
 import { createSessionModelPreference } from "../../shared/modelDisplayName";
 import { modelThinkingLevelOf, parseModelThinkingLevels } from "../../shared/modelThinkingLevels";
 
@@ -71,6 +71,30 @@ export function resolveLaunchDefaultOptions(input: {
 	const thinkingLevel = (input.backend !== "dsh" && defaults.model ? modelThinkingLevelOf(input.settings, defaults.model.provider, defaults.model.modelId) : undefined) ?? optionalString(input.settings, "defaultThinkingLevel");
 	if (thinkingLevel) defaults.thinkingLevel = thinkingLevel;
 	return defaults;
+}
+
+/**
+ * 把已解析的启动默认填进草稿。与桌面 createDraft 同一条规则：
+ * pi 缺模型或缺思考时补；显式模型不在目录里则丢弃后回退；
+ * dsh 只补思考、保留调用方传入的模型；acp 不写 pi 偏好。
+ */
+export function fillDraftLaunchPreferences(input: { backend?: "dsh" | "acp"; model?: SessionModelPreference; thinkingLevel?: string; settings: unknown; models: unknown; catalogModels?: unknown; defaults: ResolvedLaunchDefaults }): { model?: SessionModelPreference; thinkingLevel?: string } {
+	const acp = input.backend === "acp";
+	const nonPi = input.backend === "dsh" || acp;
+	let model = acp ? undefined : input.model;
+	let thinkingLevel = acp ? undefined : input.thinkingLevel;
+	if ((!nonPi && !model) || (!acp && !thinkingLevel)) {
+		if (!nonPi && model && !isModelInModelsConfig(input.models, model, input.catalogModels)) model = undefined;
+		if (!nonPi && !model) model = input.defaults.model;
+		if (!acp && !thinkingLevel) {
+			const perModel = !nonPi && model ? modelThinkingLevelOf(input.settings, model.provider, model.modelId) : undefined;
+			thinkingLevel = perModel ?? input.defaults.thinkingLevel;
+		}
+	}
+	return {
+		...(model ? { model } : {}),
+		...(thinkingLevel ? { thinkingLevel } : {}),
+	};
 }
 
 /**

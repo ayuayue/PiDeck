@@ -79,6 +79,18 @@ export type WebServiceDependencies = {
 	 */
 	listAcpTools?: () => WebAcpToolInfo[];
 	/**
+	 * 手机端输入框预填用的启动默认（与桌面新建会话同源）。
+	 * acp / 生图 / 生视频返回空；dsh 只返回思考档位。未注入时路由回空对象。
+	 */
+	resolveLaunchDefaults?: (backend?: import("../../shared/types").AgentBackend) => Promise<import("../../shared/types").ResolvedLaunchDefaults>;
+	/**
+	 * 当前会话 ACP 配置表（模型/思考/模式）。按 sessionId 查 runtime，不接受客户端 agentId。
+	 * 尚未握手或不是 ACP 运行时返回空数组，不把内部错误投给手机端。
+	 */
+	getAcpSessionConfig?: (sessionId: string) => import("../../shared/types/acp").AcpSessionConfigOption[];
+	/** 下发一项 ACP 配置并返回 agent 回传的整表。运行时未就绪或 agent 拒绝时抛错，由路由映射为 409。 */
+	setAcpSessionConfig?: (sessionId: string, optionId: string, value: string | boolean) => Promise<import("../../shared/types/acp").AcpSessionConfigOption[]>;
+	/**
 	 * 宿主应用版本号（/api/state 的 version 投影，Web 端侧栏底栏展示）。
 	 * 未注入时不下发该字段，Web 端不渲染版本位。
 	 */
