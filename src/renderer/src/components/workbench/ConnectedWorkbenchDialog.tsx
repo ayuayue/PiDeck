@@ -92,6 +92,7 @@ function HistoryPanel(props: { state: HistoryState; hasSession: boolean; onLoadO
 			</p>
 		);
 	}
+	// scroll-ok: bounded —— 历史按「加载更早」分页，行数由用户点了多少次决定。
 	return (
 		<div data-testid="connected-workbench-history" className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
 			{state.nextBefore !== null || state.olderError !== null ? (

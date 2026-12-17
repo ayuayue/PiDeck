@@ -69,6 +69,7 @@ export function ProjectList(props: { state: WorkbenchProjectsState; selectedProj
 	if (state.projects.length === 0) {
 		return <p className="py-2 text-label text-muted-foreground">{t(props.emptyKey)}</p>;
 	}
+	// scroll-ok: transient —— 一次性弹窗里的项目列表，随关闭结束，不是随数据增长的无限流。
 	return (
 		<ul className="flex min-h-0 flex-col gap-1 overflow-y-auto">
 			{state.projects.map((project) => {
@@ -111,6 +112,7 @@ export function SessionList(props: { state: WorkbenchSessionsState; selectedSess
 		);
 	}
 	if (state.sessions.length === 0) return <p className="py-2 text-label text-muted-foreground">{t("connectedWorkbench.sessions.empty")}</p>;
+	// scroll-ok: transient —— 一次性弹窗里的会话列表，随关闭结束，不是随数据增长的无限流。
 	return (
 		<ul className="flex min-h-0 flex-col gap-1 overflow-y-auto">
 			{state.sessions.map((session) => {

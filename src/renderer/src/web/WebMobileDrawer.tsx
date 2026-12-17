@@ -150,6 +150,7 @@ export function WebMobileDrawer(props: {
 						) : null}
 					</div>
 				</header>
+				{/* scroll-ok: nested —— 行列表在子组件里（本层只是滚动窗），虚拟化要先把行模型提到这一层。 */}
 				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-4 touch-pan-y">
 					{tab === "active" ? (
 						activeSessions.length > 0 ? (
