@@ -59,6 +59,13 @@
 .pairing-card footer > button { border-radius: 16px; font-size: 17px; min-height: 50px; padding: var(--space-2) var(--space-3); display: flex; justify-content: center; align-items: center; gap: var(--space-2); color: var(--phone-blue); font-weight: 600; }
 .pairing-card footer > button[data-primary] { color: white; background: #0064db; min-height: 54px; }
 .pairing-card footer > button:disabled { opacity: .5; }
+.mobile-connections { display: grid; gap: 4px; margin: 12px 0; text-align: left; }
+.mobile-connections > p, .mobile-connections-hint { margin: 0; font-size: 13px; line-height: 1.4; color: var(--color-text-secondary); }
+.mobile-connections .connection-row { display: flex; align-items: center; gap: 8px; }
+.mobile-connections .connection-row > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; text-align: left; }
+.mobile-connections .connection-row > button.forget { flex: none; min-height: 44px; color: var(--color-danger); }
+.mobile-drawer-settings .mobile-connections button { width: auto; }
+.mobile-connections-hint { padding: 0 var(--space-4) 8px; }
 @media (max-height: 500px) {
   .pairing-card figure { display: none; }
   .pairing-card h1 { font-size: 22px; margin: 0 0 4px; }

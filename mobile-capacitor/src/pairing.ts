@@ -1,8 +1,10 @@
-import { createMobileService } from "@renderer/mobile";
+import { createMobileService, type MobileService } from "@renderer/mobile";
+import { parseConnections, serializeConnections, upsertConnection, type SavedConnection } from "@renderer/mobile/connectionRecords";
 import { isPublicRelayBase, normalizeMobileServer, parseMobileInvitation } from "@renderer/mobile/mobileConnection";
 import { androidRelayFetch, secureCredentials } from "./native";
 
 export const savedOriginKey = "pideck.mobile.origin.v1";
+export const connectionsKey = "pideck.mobile.connections.v1";
 
 export function desktopOrigin(input: string): string {
   const raw = input.trim();
@@ -40,13 +42,66 @@ export async function loadSavedOrigin(): Promise<string | null> {
   }
 }
 
+export async function loadConnections(): Promise<SavedConnection[]> {
+  return parseConnections(await secureCredentials.get(connectionsKey));
+}
+
+async function writeConnections(records: SavedConnection[]): Promise<void> {
+  await secureCredentials.set(connectionsKey, serializeConnections(records));
+}
+
+export async function rememberConnection(origin: string, label: string): Promise<void> {
+  const target = desktopOrigin(origin);
+  const records = upsertConnection(await loadConnections(), { origin: target, label, lastUsedAt: Date.now() });
+  await writeConnections(records);
+  await secureCredentials.set(savedOriginKey, target);
+}
+
+export async function activateConnection(origin: string): Promise<void> {
+  const target = desktopOrigin(origin);
+  const current = (await loadConnections()).find((row) => row.origin === target);
+  if (!current) throw new Error("Unknown saved connection");
+  await rememberConnection(target, current.label);
+}
+
+export async function touchConnection(origin: string): Promise<void> {
+  const target = desktopOrigin(origin);
+  const current = (await loadConnections()).find((row) => row.origin === target);
+  await rememberConnection(target, current?.label ?? "");
+}
+
+export async function forgetConnection(origin: string, service?: MobileService, localOnly = false): Promise<void> {
+  const target = desktopOrigin(origin);
+  const current = service ?? connectService(target);
+  try {
+    if (localOnly) await current.forget();
+    else {
+      try {
+        if (!service && !(await current.restore())) await current.forget();
+        else await current.revoke();
+      } catch {
+        await current.forget();
+      }
+    }
+  } finally {
+    if (!service) current.dispose();
+  }
+  await removeConnection(target);
+}
+
+export async function removeConnection(origin: string): Promise<void> {
+  const target = desktopOrigin(origin);
+  await writeConnections((await loadConnections()).filter((row) => row.origin !== target));
+  if ((await loadSavedOrigin()) === target) await clearSavedOrigin();
+}
+
 export async function pairDesktop(origin: string, invitation: string, deviceName: string): Promise<void> {
   const target = desktopOrigin(origin);
   const service = connectService(target);
   try {
-    await service.pair(invitation, deviceName);
+    const paired = await service.pair(invitation, deviceName);
     try {
-      await secureCredentials.set(savedOriginKey, target);
+      await rememberConnection(target, paired.hostName);
     } catch (error) {
       // The desktop already issued a credential. Drop it locally as well so a failed origin write
       // cannot leave an orphaned device that blocks the next scan; forget() is the offline fallback.

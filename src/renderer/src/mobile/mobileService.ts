@@ -228,6 +228,7 @@ export function createMobileService(options: MobileServiceOptions) {
 				// the shell still saves the origin afterwards, which makes the next launch recoverable.
 				if (!disposed) credential = issued;
 				transport = chosen;
+				return { hostName: typeof result.hostName === "string" ? result.hostName.trim().slice(0, 80) : "" };
 			});
 		},
 		restore() {

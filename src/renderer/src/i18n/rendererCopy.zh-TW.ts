@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 9bb5b062fb9e85492ea78a288d86b2cdbda2b8f59d6a7ee91cc5497e02e3924e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 863299dde06b2fafeecefc887418e72415138704a3a5e5d5f8e73d36502f4403（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6434,6 +6434,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.starting": "正在建立手機連線…",
 	"mobile.pairing.approve": "請在電腦上核對上方編號並允許連線。",
 	"mobile.pairing.forget": "忘記連線並重新掃碼",
+	"mobile.connections.title": "連線記錄",
+	"mobile.connections.reconnect": "重新連線",
+	"mobile.connections.forget": "忘記",
+	"mobile.connections.current": "當前",
+	"mobile.connections.kept": "斷開後授權仍保留，可從連線記錄重新連線。",
 	"settings.mobile.advanced": "進階選項",
 	"settings.mobile.tailscale": "改用 Tailscale 私有網路",
 	"settings.mobile.private": "兩端需加入同一 Tailscale 網路。關閉後保留已配對裝置。",
