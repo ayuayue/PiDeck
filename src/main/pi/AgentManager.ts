@@ -46,7 +46,6 @@ import { PiProcess, type WhitelistSkip } from "./PiProcess";
 import { resolveWhitelistSkipCopy } from "./whitelistSkipNotice";
 import { APP_DISPLAY_NAME } from "../utils/appBrand";
 import { isMainWindowFocused, shouldAlertNow } from "../notifications/alertFocusGate";
-import { resolveNotificationLogoUri } from "../notifications/notificationToast";
 import { clampNotificationTitle, showAgentToast, type AgentToastDeps } from "../notifications/agentToast";
 import type { PiCompactionOwnership } from "./compactionOwner";
 import { CompactionRunner } from "./compactionRunner";
@@ -551,6 +550,8 @@ export class AgentManager {
 		 * 的轻量查询（缓存优先）；缺省 = 不检测（测试/预览环境）。
 		 */
 		private readonly listThirdPartyMcpExtensions?: () => Promise<import("../../shared/mcpThirdParty").ThirdPartyMcpExtension[]>,
+		/** 与其它后端共用通知点击入口，避免 Windows 已经前置后再次抢焦点。 */
+		private readonly agentToastDeps?: () => AgentToastDeps,
 	) {
 		this.activityRuntime = new AgentActivityRuntime({
 			agents: this.agents,
@@ -4396,7 +4397,7 @@ export class AgentManager {
 			// 仅失焦提醒：窗口在前台时用户就在看，不再弹系统通知（设置默认关闭时不生效）
 			if (!shouldAlertNow(settings.alertOnlyWhenUnfocused, isMainWindowFocused(this.getWindow()))) return;
 			if (!Notification.isSupported()) return;
-			if (this.notifiedAskAgents.has(agentId)) return;
+			if (!this.agentToastDeps || this.notifiedAskAgents.has(agentId)) return;
 			this.notifiedAskAgents.add(agentId);
 
 			const appName = APP_DISPLAY_NAME;
@@ -4404,7 +4405,7 @@ export class AgentManager {
 			// 有具体提问内容时展示问题，否则退回通用文案（批量提问等无 title 场景）
 			const questionText = question.length > 60 ? `${question.slice(0, 60)}…` : question;
 			const body = questionText ? this.translate("mainNotification.askQuestion", { title, question: questionText }) : this.translate("mainNotification.askPending", { title });
-			showAgentToast(this.notificationDeps, { agentId, kind: "ask", body, sessionId });
+			showAgentToast(this.agentToastDeps(), { agentId, kind: "ask", body, sessionId });
 		} catch {
 			// 通知失败不影响主流程，静默处理
 		}
@@ -4429,54 +4430,10 @@ export class AgentManager {
 			// tab.sessionId 是 pi 侧会话 id 只能兜底（见 resolveNotificationSessionId 注释）。
 			const resolveSessionId = this.resolveSessionId;
 			const sessionId = resolveNotificationSessionId(resolveSessionId ? () => resolveSessionId(agentId) : undefined, this.agents.get(agentId)?.tab.sessionId);
-			showAgentToast(this.notificationDeps, { agentId, kind: "done", body, sessionId });
+			if (this.agentToastDeps) showAgentToast(this.agentToastDeps(), { agentId, kind: "done", body, sessionId });
 		} catch {
 			// 通知失败不影响主流程，静默处理
 		}
-	}
-
-	/**
-	 * 聚焦主窗口并让渲染进程切换到指定会话。
-	 * 复用 pet:focus-agent-target 通道（renderer 的 workspace chrome 监听后切到对应 project + session tab）；
-	 * sessionId 缺省（运行时尚未绑定会话）时只聚焦窗口，不做跳转。
-	 */
-	private focusMainWindowForSession(sessionId?: string) {
-		try {
-			const win = this.getWindow();
-			if (!win || win.isDestroyed()) {
-				void this.appLogger?.warn("agent", "Notification focus skipped: no main window", { sessionId });
-				return;
-			}
-			if (win.isMinimized()) win.restore();
-			if (!win.isVisible()) win.show();
-			win.focus();
-			if (sessionId) {
-				win.webContents.send(ipcChannels.petFocusAgentTarget, { sessionId });
-			}
-		} catch (error) {
-			// 聚焦失败不影响主流程，静默处理
-			void this.appLogger?.warn("agent", "Notification focus failed", { sessionId, error });
-		}
-	}
-
-	/**
-	 * 通知字标（透明底品牌字标）的 file:// URI；资源缺失时为 null（通知退回系统默认图标）。
-	 * Windows toast XML 见 notifications/notificationToast.ts（branding 与 launch 收口在那里）。
-	 */
-	private notificationLogoUri(): string | null {
-		return resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() });
-	}
-
-	/** 统一通知出口的依赖（构造/点击/失败日志在 notifications/agentToast.ts）。 */
-	private get notificationDeps(): AgentToastDeps {
-		return {
-			settings: () => this.settingsStore.get(),
-			getWindow: () => this.getWindow(),
-			logoUri: () => this.notificationLogoUri(),
-			translate: (key, params) => this.translate(key, params),
-			activate: (sessionId) => this.focusMainWindowForSession(sessionId),
-			logger: this.appLogger,
-		};
 	}
 
 	// abort 流闸与升级收口在 AbortStreamGateController；以下薄包装保持事件路径调用点与契约测试形态。

@@ -45,12 +45,28 @@ export type AgentToastDeps = {
 	getWindow: () => BrowserWindow | null;
 	logoUri: () => string | null;
 	translate: (key: AgentToastCopyKey, params?: Record<string, string | number>) => string;
-	/** 点击通知后：聚焦窗口并切到会话（sessionId 缺省只聚焦）。 */
+	/** 点击通知后：先派发会话目标，再唤回窗口（sessionId 缺省只聚焦）。 */
 	activate: (sessionId?: string) => void;
 	logger?: { warn: (scope: string, message: string, detail?: unknown) => void };
 	/** 时钟注入（单测用）；缺省 Date.now。 */
 	now?: () => number;
 };
+
+/** 在应用还原前派发目标，渲染层可趁原生动画切换会话；窗口重载时仍由调用方排队。 */
+export function createNotificationActivation(queueTarget: (target: { sessionId: string }) => void, reveal: () => void, onError: (error: unknown) => void): AgentToastDeps["activate"] {
+	return (sessionId) => {
+		try {
+			if (sessionId) queueTarget({ sessionId });
+		} catch (error) {
+			onError(error);
+		}
+		try {
+			reveal();
+		} catch (error) {
+			onError(error);
+		}
+	};
+}
 
 /**
  * 完成通知的最小间隔。
@@ -91,16 +107,16 @@ export function showAgentToast(deps: AgentToastDeps, input: { agentId: string; k
 		const reportFailed = (error: unknown) => {
 			void deps.logger?.warn("agent", failedMessage, { agentId: input.agentId, error: String(error) });
 		};
-		// 构造仍同步：node 单测要在这一拍看到 toastXml。Windows 上真正堵主进程的是 show()，
-		// 交给进程外宿主；宿主不可用时再退回 Electron，并仍然让出当前这一拍。
-		const notification = new Notification({ title: appName, body, silent: false, toastXml });
-		notification.on("click", () => deps.activate(input.sessionId));
-		notification.on("failed", (_event, error) => reportFailed(error));
+		const activate = () => deps.activate(input.sessionId);
 		deliverSystemToast({
 			xml: toastXml,
-			onClick: () => deps.activate(input.sessionId),
+			onClick: activate,
 			onFailed: reportFailed,
 			fallbackShow: () => {
+				// 宿主正常时不在 UI 线程构造原生通知，也不让待点击队列长期持有备用实例。
+				const notification = new Notification({ title: appName, body, silent: false, toastXml });
+				notification.on("click", activate);
+				notification.on("failed", (_event, error) => reportFailed(error));
 				setTimeout(() => {
 					try {
 						notification.show();
