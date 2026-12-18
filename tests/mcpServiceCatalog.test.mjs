@@ -8,7 +8,34 @@ const byId = Object.fromEntries(MCP_SERVICE_CATALOG.map((entry) => [entry.id, en
 
 test("MCP service catalog ships the verified batches (intl + CN) with categories and unique ids", () => {
 	const ids = Array.from(MCP_SERVICE_CATALOG, (entry) => entry.id);
-	assert.deepEqual(ids, ["pideck", "context7", "modelscope", "playwright", "chrome-devtools", "github", "sentry", "supabase", "linear", "notion", "lark", "dingtalk", "alipay", "tencent-docs", "baidu-netdisk", "amap", "tencent-map", "rail12306", "baizhi", "brave-search", "firecrawl", "exa", "tavily", "figma", "qcc"]);
+	assert.deepEqual(ids, [
+		"pideck",
+		"context7",
+		"modelscope",
+		"playwright",
+		"chrome-devtools",
+		"github",
+		"sentry",
+		"supabase",
+		"linear",
+		"notion",
+		"lark",
+		"dingtalk",
+		"alipay",
+		"tencent-docs",
+		"baidu-netdisk",
+		"amap",
+		"tencent-map",
+		"rail12306",
+		"baizhi",
+		"brave-search",
+		"firecrawl",
+		"exa",
+		"tavily",
+		"healthvietnam",
+		"figma",
+		"qcc",
+	]);
 	assert.equal(new Set(ids).size, ids.length);
 	for (const entry of MCP_SERVICE_CATALOG) {
 		assert.ok(["dev", "work", "data", "maps", "search", "design"].includes(entry.category), `${entry.id} category`);
@@ -25,7 +52,7 @@ test("auth kind, credential fields, and requiredness are declared consistently",
 		assert.equal(byId[id].credentials, undefined, id);
 	}
 	// 无认证服务（Playwright/Chrome DevTools/12306）：只写传输字段。
-	for (const id of ["playwright", "chrome-devtools", "rail12306"]) {
+	for (const id of ["playwright", "chrome-devtools", "rail12306", "healthvietnam"]) {
 		assert.equal(byId[id].auth, "none", id);
 		assert.equal(byId[id].credentials, undefined, id);
 	}
@@ -90,6 +117,9 @@ test("buildCatalogDefinition writes each credential into its declared target", (
 	const github = plain(buildCatalogDefinition(byId.github, ["  ghp-token  "]));
 	assert.deepEqual(github, { url: "https://api.githubcopilot.com/mcp/", headers: { Authorization: "Bearer ghp-token" } });
 	assert.equal(Object.hasOwn(github, "env"), false);
+	// HealthVietnam：免认证远程服务，只写 URL，无多余凭据字段。
+	const healthvietnam = plain(buildCatalogDefinition(byId.healthvietnam, []));
+	assert.deepEqual(healthvietnam, { url: "https://healthvietnam.com/mcp" });
 	// Brave：只写 BRAVE_API_KEY 环境变量，命令与参数原样来自 base。
 	const brave = plain(buildCatalogDefinition(byId["brave-search"], ["  key-1  "]));
 	assert.deepEqual(brave.env, { BRAVE_API_KEY: "key-1" });
@@ -124,7 +154,7 @@ test("brand icons cover every catalog entry except the documented fallbacks", ()
 	for (const id of branded) assert.ok(ids.has(id), `orphan brand icon: ${id}`);
 	// simple-icons 未收录的服务回退 lucide（官方未收录则不硬造 logo）；钉钉/飞书用 ant-design / 飞书官方 CDN 图形。
 	const fallbacks = [...ids].filter((id) => !branded.has(id)).sort();
-	assert.deepEqual(fallbacks, ["amap", "context7", "firecrawl", "rail12306", "tencent-map"]);
+	assert.deepEqual(fallbacks, ["amap", "context7", "firecrawl", "healthvietnam", "rail12306", "tencent-map"]);
 	// 新增条目必须带官方图形：tavily/exa 用官方 SVG（各自声明原始画板），
 	// 腾讯文档/企查查/百度网盘官方只发位图 → 内联官方 app 图标（data URI）；
 	// piDeck 的 π 标归一到 24 网格，与其它品牌图标同为 14px 满格。
