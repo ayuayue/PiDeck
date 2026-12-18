@@ -7,10 +7,13 @@
  * - 子进程必须挂 `error` 监听、限制输出体积、超时 kill，并按 `close`（而非 `exit`）结算，避免丢末块 stdout。
  */
 import type { ChildProcess } from "node:child_process";
+import { existsSync } from "node:fs";
+import { win32 } from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
 import { supportsAcpToolUsage } from "../../shared/acpToolPresets";
 import type { AcpToolConfig } from "../../shared/types/acp";
 import type { ProviderUsageCredits, ProviderUsageResult } from "../../shared/types/providerUsage";
+import { killAcpProcessTree } from "./AcpProcessHost";
 
 /** 默认自动轮询间隔（分钟）：避免频繁冷启动外部 CLI，与 pi/dsh 默认 5 分钟一致。 */
 export const ACP_USAGE_DEFAULT_INTERVAL_MINUTES = 5;
@@ -19,11 +22,39 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_OUTPUT_BYTES = 128 * 1024;
 
 export interface AcpToolUsageDeps {
-	createInvocation: (command: string, args: string[]) => { command: string; args: string[]; shell?: boolean };
+	createInvocation: (command: string, args: string[]) => { command: string; args: string[]; shell?: boolean; windowsVerbatimArguments?: boolean };
 	createEnv: (tool: AcpToolConfig) => NodeJS.ProcessEnv;
-	spawn: (command: string, args: string[], options: { stdio: ["ignore", "pipe", "pipe"]; shell?: boolean; env: NodeJS.ProcessEnv; windowsHide: boolean }) => ChildProcess;
+	spawn: (command: string, args: string[], options: { stdio: ["ignore", "pipe", "pipe"]; shell?: boolean; env: NodeJS.ProcessEnv; windowsHide: boolean; windowsVerbatimArguments?: boolean }) => ChildProcess;
+	killProcess?: (proc: ChildProcess) => void;
+	platform?: NodeJS.Platform;
+	fileExists?: (path: string) => boolean;
 	timeoutMs?: number;
 	now?: () => number;
+}
+
+/**
+ * Windows 下优先从当前 env.PATH 直接定位原生 `.exe`（如 `agy.exe`），绕开 `cmd.exe /d /s /c` 壳层：
+ * 少一层控制台子进程，超时强杀也不易留下孤儿进程；未命中时回退 `createInvocation`（兼容 .cmd/.bat 垫片）。
+ */
+export function resolveDirectWindowsExecutable(command: string, env: NodeJS.ProcessEnv, options: { platform?: NodeJS.Platform; fileExists?: (path: string) => boolean } = {}): string | undefined {
+	if ((options.platform ?? process.platform) !== "win32") return undefined;
+	const trimmed = command.trim();
+	if (!trimmed || trimmed.startsWith("wsl://")) return undefined;
+	const checkExists = options.fileExists ?? existsSync;
+	if (/[\\/]/.test(trimmed)) {
+		return /\.exe$/i.test(trimmed) && checkExists(trimmed) ? trimmed : undefined;
+	}
+	if (!/^[\w.-]+$/.test(trimmed)) return undefined;
+	const exeName = /\.exe$/i.test(trimmed) ? trimmed : `${trimmed}.exe`;
+	const rawPath = env.PATH ?? env.Path ?? "";
+	for (const part of rawPath.split(";")) {
+		const segment = part.trim();
+		const dir = segment.startsWith('"') && segment.endsWith('"') && segment.length > 1 ? segment.slice(1, -1).trim() : segment;
+		if (!dir) continue;
+		const candidate = win32.join(dir, exeName);
+		if (checkExists(candidate)) return candidate;
+	}
+	return undefined;
 }
 
 function asObject(value: unknown): Record<string, unknown> | undefined {
@@ -167,17 +198,20 @@ export function parseAntigravityUsageOutput(stdout: string, stderr = "", exitCod
 	};
 }
 
-/** 执行 `agy usage --json` 并收集截断后的 stdout/stderr（带超时强杀与 error 监听）。 */
+/** 执行 `agy usage --json` 并收集截断后的 stdout/stderr（带超时整树强杀与 error 监听）。 */
 function runAntigravityUsageCommand(tool: AcpToolConfig, deps: AcpToolUsageDeps): Promise<{ stdout: string; stderr: string; code: number | null; timedOut?: boolean; spawnError?: string }> {
 	const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-	const invocation = deps.createInvocation(tool.command, ["usage", "--json"]);
 	const env = deps.createEnv(tool);
+	const directExe = resolveDirectWindowsExecutable(tool.command, env, { platform: deps.platform, fileExists: deps.fileExists });
+	const invocation = directExe ? { command: directExe, args: ["usage", "--json"], shell: false } : deps.createInvocation(tool.command, ["usage", "--json"]);
 	const proc = deps.spawn(invocation.command, invocation.args, {
 		stdio: ["ignore", "pipe", "pipe"],
 		shell: invocation.shell,
 		env,
 		windowsHide: true,
+		...(invocation.windowsVerbatimArguments ? { windowsVerbatimArguments: true } : {}),
 	});
+	const killProc = deps.killProcess ?? killAcpProcessTree;
 
 	return new Promise((resolve) => {
 		const stdoutChunks: Buffer[] = [];
@@ -197,7 +231,7 @@ function runAntigravityUsageCommand(tool: AcpToolConfig, deps: AcpToolUsageDeps)
 		const timer = setTimeout(() => {
 			timedOut = true;
 			try {
-				proc.kill();
+				killProc(proc);
 			} catch {
 				/* 进程可能已退出 */
 			}
