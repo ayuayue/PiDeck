@@ -201,7 +201,11 @@ export function parseAntigravityUsageOutput(stdout: string, stderr = "", exitCod
 /** 执行 `agy usage --json` 并收集截断后的 stdout/stderr（带超时整树强杀与 error 监听）。 */
 function runAntigravityUsageCommand(tool: AcpToolConfig, deps: AcpToolUsageDeps): Promise<{ stdout: string; stderr: string; code: number | null; timedOut?: boolean; spawnError?: string }> {
 	const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-	const env = deps.createEnv(tool);
+	const baseEnv = deps.createEnv(tool);
+	// 只读后台配额轮询默认禁用 agy 自更新：agy 定时自更新会派生独立更新子进程，在 Windows 默认终端下闪现控制台窗口。
+	// 上游严格比对字符串 "true"；若调用方/用户显式设置了该环境变量则保留其值。
+	const hasDisableAutoUpdate = Object.keys(baseEnv).some((key) => key.toUpperCase() === "AGY_CLI_DISABLE_AUTO_UPDATE" && baseEnv[key] !== undefined);
+	const env: NodeJS.ProcessEnv = hasDisableAutoUpdate ? baseEnv : { ...baseEnv, AGY_CLI_DISABLE_AUTO_UPDATE: "true" };
 	const directExe = resolveDirectWindowsExecutable(tool.command, env, { platform: deps.platform, fileExists: deps.fileExists });
 	const invocation = directExe ? { command: directExe, args: ["usage", "--json"], shell: false } : deps.createInvocation(tool.command, ["usage", "--json"]);
 	const proc = deps.spawn(invocation.command, invocation.args, {

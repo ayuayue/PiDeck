@@ -177,6 +177,31 @@ test("fetchAcpToolUsage 用固定参数数组、注入 env、挂 error 监听并
 	assert.deepEqual([...calls[0].options.stdio], ["ignore", "pipe", "pipe"]);
 	assert.equal(calls[0].options.windowsHide, true);
 	assert.equal(calls[0].options.env.CUSTOM, "http://127.0.0.1:7890");
+	assert.equal(calls[0].options.env.AGY_CLI_DISABLE_AUTO_UPDATE, "true");
+});
+
+test("fetchAcpToolUsage 保留调用方显式设置的 AGY_CLI_DISABLE_AUTO_UPDATE（含大小写变体）", async () => {
+	const calls = [];
+	const runWithEnv = (env) =>
+		acpUsage.fetchAcpToolUsage(AGY_TOOL, {
+			createInvocation: (command, args) => ({ command, args, shell: false }),
+			createEnv: () => env,
+			spawn: (command, args, options) => {
+				const proc = fakeProc();
+				calls.push({ command, args, options });
+				queueMicrotask(() => {
+					proc.stdout.emit("data", Buffer.from(SAMPLE_AGY_JSON));
+					proc.emit("close", 0);
+				});
+				return proc;
+			},
+		});
+
+	await runWithEnv({ AGY_CLI_DISABLE_AUTO_UPDATE: "false" });
+	await runWithEnv({ agy_cli_disable_auto_update: "false" });
+	assert.equal(calls[0].options.env.AGY_CLI_DISABLE_AUTO_UPDATE, "false");
+	assert.equal(calls[1].options.env.agy_cli_disable_auto_update, "false");
+	assert.equal(calls[1].options.env.AGY_CLI_DISABLE_AUTO_UPDATE, undefined);
 });
 
 test("fetchAcpToolUsage 处理 ENOENT error、超时强杀与同工具并发去重", async () => {
