@@ -8,7 +8,34 @@ const byId = Object.fromEntries(MCP_SERVICE_CATALOG.map((entry) => [entry.id, en
 
 test("MCP service catalog ships the verified batches (intl + CN) with categories and unique ids", () => {
 	const ids = Array.from(MCP_SERVICE_CATALOG, (entry) => entry.id);
-	assert.deepEqual(ids, ["pideck", "context7", "modelscope", "playwright", "chrome-devtools", "github", "sentry", "supabase", "linear", "notion", "lark", "dingtalk", "alipay", "tencent-docs", "baidu-netdisk", "amap", "tencent-map", "rail12306", "baizhi", "brave-search", "firecrawl", "exa", "tavily", "healthvietnam", "figma", "qcc"]);
+	assert.deepEqual(ids, [
+		"pideck",
+		"context7",
+		"modelscope",
+		"playwright",
+		"chrome-devtools",
+		"github",
+		"sentry",
+		"supabase",
+		"linear",
+		"notion",
+		"lark",
+		"dingtalk",
+		"alipay",
+		"tencent-docs",
+		"baidu-netdisk",
+		"amap",
+		"tencent-map",
+		"rail12306",
+		"baizhi",
+		"brave-search",
+		"firecrawl",
+		"exa",
+		"tavily",
+		"healthvietnam",
+		"figma",
+		"qcc",
+	]);
 	assert.equal(new Set(ids).size, ids.length);
 	for (const entry of MCP_SERVICE_CATALOG) {
 		assert.ok(["dev", "work", "data", "maps", "search", "design"].includes(entry.category), `${entry.id} category`);

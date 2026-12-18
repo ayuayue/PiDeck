@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 59335116b26c2d4c1c072215d6f2a5558786034de18233a3856773228f241ce6（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 440bb1aa23797cb8381ffb0dcfe8177a939d81144905672ab3301f759589c72e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -2665,7 +2665,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"config.mcp.catalog.tavilyHint": "Tavily 官方遠端服務：面向 AI 的網頁搜尋、頁面提取與深度研究。需在 tavily.com 註冊獲取 API Key（有免費額度）。",
 	"config.mcp.catalog.tavilyKey": "Tavily API Key",
 	"config.mcp.catalog.healthvietnam": "HealthVietnam 臨床健康",
-	"config.mcp.catalog.healthvietnamHint": "只讀循證醫學指南、知識圖譜與 37 項臨床/營養計算器 MCP。無需認證、儲存即可使用（僅供參考、非醫療診斷，請勿傳送可識別個人健康資訊）。",
+	"config.mcp.catalog.healthvietnamHint": "提供只讀醫學指南、知識圖譜及臨床和營養計算器，無需認證。僅供參考，不用於診斷。請勿傳送可識別個人身份的健康資訊。",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma 官方遠端服務：把設計稿上下文接入開發工作流。儲存後在狀態區點「登入」完成授權。",
 	"config.mcp.catalog.lark": "飛書 (Lark)",
