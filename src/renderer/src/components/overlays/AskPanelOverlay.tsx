@@ -80,6 +80,8 @@ export function AskPanelOverlay() {
 			claim: claimSessionUiResponse,
 			rollback: rollbackSessionUiResponse,
 			send: (input) => desktopApi.sessions.sendUiResponse(input),
+			// 用户继续编辑提问卡时续期兜底超时（只续期，不结算请求）。
+			touch: (input) => desktopApi.sessions.touchUiRequest(input),
 			// 与 SessionRuntimeInjector 同源：应答成功后捕获 DSH 时间线回显（atom 内部按 backend 门控）
 			onAccepted: (request, response) => setRecordAskEcho({ sessionId, request, response }),
 			onError: (error) => showNotice(error instanceof Error ? error.message : String(error), 4000),

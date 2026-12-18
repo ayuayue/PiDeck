@@ -157,6 +157,8 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 			claim: claimSessionUiResponse,
 			rollback: rollbackSessionUiResponse,
 			send: services.api.sessions.sendUiResponse,
+			// 用户继续编辑提问卡时续期兜底超时（只续期，不结算请求）。
+			touch: services.api.sessions.touchUiRequest,
 			// 应答成功后捕获回显（recordAskEchoAtom 内部按 backend 门控：pi 的回显由 _askCard 工具卡承担）
 			onAccepted: (request, response) => setRecordAskEcho({ sessionId: currentSessionId, request, response }),
 			onError: (error) => services.showToast(error instanceof Error ? error.message : String(error), 4000),

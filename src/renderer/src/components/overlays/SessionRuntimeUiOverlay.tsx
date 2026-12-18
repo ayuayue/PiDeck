@@ -5,6 +5,10 @@ import { useAtom } from "jotai";
 import { EASE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { DrawCheck } from "../motion/draw-check";
 import type { AgentUiBatchQuestion, AgentUiRequest, AgentUiResponse, SessionUiResponseInput } from "../../../../shared/types";
+import { createAskTimeoutToucher } from "../../utils/askTimeoutTouch";
+import { createSessionRuntimeUiResponder, type RuntimeUiBinding, type SessionRuntimeUiResponder, sameBinding } from "../../utils/askRuntimeUiResponder";
+
+export { createSessionRuntimeUiResponder, type RuntimeUiBinding, type SessionRuntimeUiResponder };
 import type { SessionRuntimeUiState, SessionRuntimeViewState } from "../../atoms/session-atoms";
 import { askDraftBySessionRequestAtomFamily, type AskInteractionDraft, type AskSingleDraft } from "../../atoms/ask-draft-atoms";
 import { t } from "../../i18n";
@@ -57,58 +61,6 @@ const ASK_TAB_ANSWERED_CLASS = "answered border-[var(--color-success)]";
 
 /** 主动跳过的题目 tab：虚线边框 + 跳过图标，与「已答」「未答」都区分开。 */
 const ASK_TAB_SKIPPED_CLASS = "skipped border-dashed border-border-strong";
-
-export type RuntimeUiBinding = {
-	sessionId: string;
-	agentId: string;
-	runtimeGeneration: number;
-};
-
-type ResponseClaim = (input: SessionUiResponseInput & { request: AgentUiRequest }) => boolean;
-type ResponseRollback = (input: SessionUiResponseInput & { request: AgentUiRequest }) => boolean;
-
-export type SessionRuntimeUiResponder = {
-	respond: (request: AgentUiRequest, response: AgentUiResponse) => Promise<boolean>;
-};
-
-export function createSessionRuntimeUiResponder(input: {
-	binding: RuntimeUiBinding;
-	readBinding: () => RuntimeUiBinding | undefined;
-	claim: ResponseClaim;
-	rollback: ResponseRollback;
-	send: (input: SessionUiResponseInput) => Promise<void>;
-	onError?: (error: unknown) => void;
-	/** 应答成功（host 已收到）后的旁路回调：DSH 回显等，不参与应答流程 */
-	onAccepted?: (request: AgentUiRequest, response: AgentUiResponse) => void;
-}): SessionRuntimeUiResponder {
-	return {
-		respond: async (request, response) => {
-			const start = input.readBinding();
-			if (!start || !sameBinding(start, input.binding) || request.agentId !== start.agentId) return false;
-			const envelope = { ...input.binding, requestId: request.requestId, response };
-			if (!input.claim({ ...envelope, request })) return false;
-			// Re-read immediately before IPC: a detach/rebind between render and click must win.
-			const latest = input.readBinding();
-			if (!latest || !sameBinding(latest, input.binding)) {
-				input.rollback({ ...envelope, request });
-				return false;
-			}
-			try {
-				await input.send(envelope);
-				input.onAccepted?.(request, response);
-				return true;
-			} catch (error) {
-				input.rollback({ ...envelope, request });
-				input.onError?.(error);
-				return false;
-			}
-		},
-	};
-}
-
-function sameBinding(left: RuntimeUiBinding, right: RuntimeUiBinding) {
-	return left.sessionId === right.sessionId && left.agentId === right.agentId && left.runtimeGeneration === right.runtimeGeneration;
-}
 
 export type SessionRuntimeUiOverlayProps = {
 	sessionId: string;
@@ -730,8 +682,13 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 		setBusy(false);
 	}, [requestKey]);
 
+	// 可选调用：结构化测试 / 预览 harness 可能只提供 respond，续期失败不应影响作答。
+	const touchAskTimeout = createAskTimeoutToucher((target) => responder.touch?.(target));
+
 	/** 单问题卡草稿写盘：合并 single 侧字段，batch 侧原样保留。 */
 	function commitSingleDraft(patch: Partial<AskSingleDraft>) {
+		// 只有答案内容变化才算在作答；展开/折叠只是看详情。
+		if (patch.value !== undefined || patch.selectedOption !== undefined) touchAskTimeout(request);
 		setDraft((current) => ({ ...(current ?? { key: requestKey }), key: requestKey, single: { ...(current?.single ?? initialAskSingleDraft(request?.prefill)), ...patch } }));
 	}
 
@@ -753,7 +710,22 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 	};
 
 	if (request.method === "batch_ask") {
-		return <BatchAskInlineBar request={request} responding={responding} onCancel={cancel} onSubmit={(answers) => submitValue(answers)} onExpandedChange={onExpandedChange} draft={draft} onDraftChange={setDraft} requestKey={requestKey} />;
+		return (
+			<BatchAskInlineBar
+				request={request}
+				responding={responding}
+				onCancel={cancel}
+				onSubmit={(answers) => submitValue(answers)}
+				onExpandedChange={onExpandedChange}
+				draft={draft}
+				// 逐题选择/输入都算在作答：批量卡多步流程，中途超期最亏。
+				onDraftChange={(updater) => {
+					touchAskTimeout(request);
+					setDraft(updater);
+				}}
+				requestKey={requestKey}
+			/>
+		);
 	}
 
 	// 安全确认（pi-deck-security-gate 的「ask」动作）：用专用卡片展开工具/等级/详情，
