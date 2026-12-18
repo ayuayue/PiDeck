@@ -1,0 +1,94 @@
+name: Mobile iOS Signing Check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    if: github.repository == 'ayuayue/PiDeck' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 5
+    steps:
+      # Only use built-in tools on a disposable runner. No checkout, app, profile or upload.
+      - name: Check distribution identity and sign a random challenge
+        shell: node {0}
+        env:
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          const { execFileSync } = require('node:child_process');
+          const { randomBytes, X509Certificate } = require('node:crypto');
+          const { mkdtempSync, writeFileSync, rmSync } = require('node:fs');
+          const { join } = require('node:path');
+          const { MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_TEAM_ID, RUNNER_TEMP, HOME } = process.env;
+          const dir = mkdtempSync(join(RUNNER_TEMP, 'ios-signing-'));
+          const keychain = join(dir, 'probe.keychain-db');
+          const password = randomBytes(32).toString('hex');
+          const codesign = '/usr/bin/codesign';
+
+          // Native errors may contain passwords, certificate subjects and command arguments.
+          function run(tool, args) {
+            return execFileSync(tool, args, {
+              env: { HOME, PATH: '/usr/bin:/bin', LC_ALL: 'C' },
+              stdio: ['ignore', 'pipe', 'pipe'], encoding: 'utf8', timeout: 30000,
+            });
+          }
+          const security = (...args) => run('/usr/bin/security', args);
+          let created = false;
+          let stage = 'KEYCHAIN_FAILED';
+          function check() {
+            if (!MAC_CSC_LINK || !MAC_CSC_KEY_PASSWORD || !APPLE_TEAM_ID) return 'MISSING_SECRET';
+            const data = MAC_CSC_LINK.replace(/\s/g, '');
+            if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) return 'EXPECTED_BASE64_P12';
+            security('create-keychain', '-p', password, keychain);
+            created = true;
+            security('unlock-keychain', '-p', password, keychain);
+            stage = 'IMPORT_FAILED';
+            const p12 = join(dir, 'input.p12');
+            writeFileSync(p12, Buffer.from(data, 'base64'), { mode: 0o600 });
+            security('import', p12, '-k', keychain, '-f', 'pkcs12', '-P', MAC_CSC_KEY_PASSWORD, '-x', '-T', codesign);
+            rmSync(p12);
+
+            stage = 'INSPECTION_FAILED';
+            const pem = security('find-certificate', '-a', '-p', keychain);
+            const certs = Array.from(pem.matchAll(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g), ([block]) => new X509Certificate(block));
+            if (!certs.length) return 'NO_CERTIFICATES';
+            const subject = cert => cert.toLegacyObject().subject;
+            const ios = certs.filter(cert => /^(Apple Distribution|iPhone Distribution): /.test(subject(cert).CN));
+            const mac = certs.some(cert => /^Developer ID Application: /.test(subject(cert).CN));
+            console.log(`Developer ID Application: ${mac}; iOS distribution certificate: ${ios.length > 0}`);
+            if (!ios.length) return 'NO_IOS_DISTRIBUTION';
+            const team = ios.filter(cert => subject(cert).OU === APPLE_TEAM_ID);
+            if (!team.length) return 'TEAM_MISMATCH';
+
+            // Match the exact leaf, not just a display name or a different valid identity in the bundle.
+            const identities = security('find-identity', '-v', '-p', 'codesigning', keychain);
+            const valid = new Set(Array.from(identities.matchAll(/^\s*\d+\)\s+([a-f0-9]{40})\s/igm), m => m[1].toUpperCase()));
+            const id = team.map(cert => cert.fingerprint.replaceAll(':', '')).find(hash => valid.has(hash));
+            if (!id) return 'NO_VALID_IDENTITY';
+
+            stage = 'SIGN_PROBE_FAILED';
+            security('set-key-partition-list', '-S', 'apple-tool:,apple:,codesign:', '-s', '-k', password, keychain);
+            const challenge = join(dir, 'challenge');
+            const signature = join(dir, 'challenge.sig');
+            writeFileSync(challenge, randomBytes(64), { mode: 0o600 });
+            run(codesign, ['--sign', id, '--keychain', keychain, '--timestamp=none', '--detached', signature, challenge]);
+            run(codesign, ['--verify', '--detached', signature, '-R=anchor apple generic', challenge]);
+            return 'IOS_SIGNING_OK';
+          }
+
+          let result;
+          try {
+            result = check();
+          } catch {
+            result = stage;
+          } finally {
+            try { if (created) security('delete-keychain', keychain); } catch { result = 'CLEANUP_FAILED'; }
+            try { rmSync(dir, { recursive: true, force: true }); } catch { result = 'CLEANUP_FAILED'; }
+          }
+          const ok = result === 'IOS_SIGNING_OK';
+          console.log(`::${ok ? 'notice' : 'error'}::${result}`);
+          process.exitCode = ok ? 0 : 1;
