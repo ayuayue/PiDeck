@@ -2657,6 +2657,8 @@ export const zhCN = {
 	"config.mcp.catalog.tavily": "Tavily Search",
 	"config.mcp.catalog.tavilyHint": "Tavily 官方远程服务：面向 AI 的网页搜索、页面提取与深度研究。需在 tavily.com 注册获取 API Key（有免费额度）。",
 	"config.mcp.catalog.tavilyKey": "Tavily API Key",
+	"config.mcp.catalog.healthvietnam": "HealthVietnam 临床健康",
+	"config.mcp.catalog.healthvietnamHint": "只读循证医学指南、知识图谱与 37 项临床/营养计算器 MCP。无需认证、保存即可使用（仅供参考、非医疗诊断，请勿发送可识别个人健康信息）。",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma 官方远程服务：把设计稿上下文接入开发工作流。保存后在状态区点「登录」完成授权。",
 	"config.mcp.catalog.lark": "飞书 (Lark)",
