@@ -179,7 +179,7 @@ export function registerAgentsStack(ctx: AgentsStackContext): void {
 		// createInvocation 复用 AcpAgentManager 同一入口(Windows .cmd 垫片),spawn 带 timeout 兜底。
 		getLifecycleDeps: () => ({
 			createInvocation: (command, args) => piLocator.createInvocation(command, args),
-			spawn: (command, args, options) => spawn(command, args, { timeout: options.timeout, windowsHide: true }),
+			spawn: (command, args, options) => spawn(command, args, { timeout: options.timeout, windowsHide: true, windowsVerbatimArguments: options.windowsVerbatimArguments }),
 		}),
 		// 用量探针复用 ACP 进程同款 env（全局/ACP 代理 + 工具级 env），值不进日志。
 		getUsageDeps: () => ({

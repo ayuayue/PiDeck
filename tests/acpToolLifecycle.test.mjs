@@ -208,3 +208,24 @@ test("每个 npm 预设的 install 元数据与 command 一致性(预设在册�
 	const npmInstallable = ACP_TOOL_PRESETS.filter((preset) => preset.install?.kind === "npm");
 	assert.ok(npmInstallable.length >= 4, "npm 可安装预设至少 4 个(gemini/kimi/qwen/opencode)");
 });
+
+test("detectAcpPreset 与 runNpmGlobalAction 透传 windowsVerbatimArguments", async () => {
+	const calls = [];
+	const deps = {
+		createInvocation: (command, args) => ({ command, args, shell: false, windowsVerbatimArguments: true }),
+		spawn: (command, args, options) => {
+			calls.push({ command, args, options });
+			const proc = fakeProc();
+			queueMicrotask(() => {
+				proc.stdout.emit("data", Buffer.from("1.0.0\n"));
+				proc.emit("exit", 0);
+			});
+			return proc;
+		},
+	};
+	await lifecycle.detectAcpPreset(deps, getPreset("gemini"));
+	await lifecycle.runNpmGlobalAction(deps, getPreset("gemini"), "install");
+	assert.equal(calls.length, 2);
+	assert.equal(calls[0].options.windowsVerbatimArguments, true);
+	assert.equal(calls[1].options.windowsVerbatimArguments, true);
+});

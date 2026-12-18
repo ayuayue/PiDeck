@@ -49,8 +49,16 @@ export function spawnAcpProcess(tool: AcpToolConfig, cwd: string, deps: AcpProce
 	if (deps.discoveryOnly) childEnv[ACP_DISCOVERY_ONLY_ENV] = "1";
 	const env = managedProcessEnv(childEnv);
 	deps.logger?.info("acp", "Spawning ACP agent", { tool: tool.name, command: invocation.command, args: invocation.args });
-	// ACP 规范:client 透传 stdio 的其余输出(日志走 stderr);windowsHide 对齐全项目惯例。
-	const proc = spawn(invocation.command, invocation.args, { cwd, stdio: ["pipe", "pipe", "pipe"], shell: invocation.shell, env, windowsHide: true });
+	// ACP 规范:client 透传 stdio 的其余输出(日志走 stderr);windowsHide 对齐全项目惯例;
+	// windowsVerbatimArguments 必须原样透传,否则 Windows cmd-shim 回退下含空格/引号的路径会被 Node 二次转义。
+	const proc = spawn(invocation.command, invocation.args, {
+		cwd,
+		stdio: ["pipe", "pipe", "pipe"],
+		shell: invocation.shell,
+		env,
+		windowsHide: true,
+		windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+	});
 	// spawn 失败/被杀必须挂 error 监听(硬规则:未处理 error 事件崩主进程)。
 	const spawnFailure = new Promise<never>((_, reject) => {
 		proc.once("error", (error) => reject(error));

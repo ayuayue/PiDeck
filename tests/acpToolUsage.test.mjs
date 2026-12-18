@@ -156,7 +156,7 @@ test("fetchAcpToolUsage 拒绝非 Antigravity 工具且不 spawn 子进程", asy
 test("fetchAcpToolUsage 用固定参数数组、注入 env、挂 error 监听并按 close 结算", async () => {
 	const calls = [];
 	const result = await acpUsage.fetchAcpToolUsage(AGY_TOOL, {
-		createInvocation: (command, args) => ({ command, args, shell: false }),
+		createInvocation: (command, args) => ({ command, args, shell: false, windowsVerbatimArguments: true }),
 		createEnv: (tool) => ({ CUSTOM: tool.env?.HTTPS_PROXY }),
 		spawn: (command, args, options) => {
 			const proc = fakeProc();
@@ -176,6 +176,7 @@ test("fetchAcpToolUsage 用固定参数数组、注入 env、挂 error 监听并
 	assert.deepEqual([...calls[0].args], ["usage", "--json"]);
 	assert.deepEqual([...calls[0].options.stdio], ["ignore", "pipe", "pipe"]);
 	assert.equal(calls[0].options.windowsHide, true);
+	assert.equal(calls[0].options.windowsVerbatimArguments, true);
 	assert.equal(calls[0].options.env.CUSTOM, "http://127.0.0.1:7890");
 });
 

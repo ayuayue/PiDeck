@@ -233,6 +233,25 @@ test("createInvocation routes a .js pi entry through node.exe on Windows", () =>
 	}
 });
 
+test("createInvocation launches an existing Windows .exe directly without cmd.exe", () => {
+	const root = join(tmpdir(), `pi-desktop-locator-exe-win-${process.pid}-${Date.now()}`);
+	const exePath = join(root, "agy.exe");
+	mkdirSync(root, { recursive: true });
+	writeFileSync(exePath, "", "utf8");
+	try {
+		const mod = loadPiLocatorModule("win32", { APPDATA: join(root, "Roaming") }, root);
+		const locator = new mod.PiLocator();
+		const invocation = locator.createInvocation(exePath, ["acp"]);
+		assert.equal(invocation.command, exePath);
+		assert.equal(JSON.stringify(invocation.args), JSON.stringify(["acp"]));
+		assert.equal(invocation.shell, false);
+		assert.equal(invocation.windowsVerbatimArguments, undefined);
+		assert.equal(locator.resolveArgCharBudget(exePath), mod.CREATE_PROCESS_ARG_CHAR_BUDGET);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 // 自动发现：Linux 下若没有标准 pi shim，扫描应回退到 pi.js/mjs/cjs（#169 的 alias-JS 场景）；
 // 存在标准 pi 时仍优先命中 pi，不被同名 JS 误拦。
 test("resolveCommand auto-detects pi.js on Linux when no pi shim exists", () => {

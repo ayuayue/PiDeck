@@ -19,9 +19,9 @@ const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_OUTPUT_BYTES = 128 * 1024;
 
 export interface AcpToolUsageDeps {
-	createInvocation: (command: string, args: string[]) => { command: string; args: string[]; shell?: boolean };
+	createInvocation: (command: string, args: string[]) => { command: string; args: string[]; shell?: boolean; windowsVerbatimArguments?: boolean };
 	createEnv: (tool: AcpToolConfig) => NodeJS.ProcessEnv;
-	spawn: (command: string, args: string[], options: { stdio: ["ignore", "pipe", "pipe"]; shell?: boolean; env: NodeJS.ProcessEnv; windowsHide: boolean }) => ChildProcess;
+	spawn: (command: string, args: string[], options: { stdio: ["ignore", "pipe", "pipe"]; shell?: boolean; env: NodeJS.ProcessEnv; windowsHide: boolean; windowsVerbatimArguments?: boolean }) => ChildProcess;
 	timeoutMs?: number;
 	now?: () => number;
 }
@@ -177,6 +177,7 @@ function runAntigravityUsageCommand(tool: AcpToolConfig, deps: AcpToolUsageDeps)
 		shell: invocation.shell,
 		env,
 		windowsHide: true,
+		windowsVerbatimArguments: invocation.windowsVerbatimArguments,
 	});
 
 	return new Promise((resolve) => {

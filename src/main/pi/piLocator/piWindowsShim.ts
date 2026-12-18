@@ -77,6 +77,14 @@ export function resolveWindowsCmdShim(shimPath: string): string | null {
 }
 
 /**
+ * Windows 原生 .exe 直接由 CreateProcess 拉起：跳过 cmd.exe /d /s /c 垫片层，
+ * 避免多余的 cmd 进程、8191 字符上限与 %VAR% 展开。裸命令名仍回退 cmd.exe 以保持 PATH/PATHEXT 解析语义。
+ */
+export function isExistingWindowsExe(command: string): boolean {
+	return /\.exe$/i.test(command) && existsSync(command);
+}
+
+/**
  * 解析 .cmd 垫片，还原出可 `node <entry>` 直启的 JS 入口。
  *
  * 覆盖两种真实垫片形态（都只在「解析出的入口真实存在」时才接管，否则回退 cmd.exe）：
