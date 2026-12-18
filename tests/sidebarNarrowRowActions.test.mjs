@@ -125,7 +125,7 @@ test("subagent pill never lands on the row ⋯ while the timestamp yields", () =
 	//   ① 胶囊后面没有时间戳时（运行中 Agent 行）由胶囊自己 last:mr-7 预留槽位——它本来就是行内最后一个元素；
 	//   ② 有时间戳时把「消失」换成与 padding 同步的宽度收拢，胶囊缓慢滑过去而不是跳过去。
 	// 量测结论：会话行全程胶囊右缘 ≤ 1360（「⋯」盒左缘 1372），Agent 行恒 ≥ 9px 间距，任意帧都不重叠。
-	assert.match(src, /child-toggle child-toggle-slot px-1 py-0\.5 last:mr-7/);
+	assert.match(src, /child-toggle child-toggle-slot px-1 py-1 last:mr-7/);
 	assert.match(rowTime, /w-max\s+shrink-0\s+overflow-hidden\s+whitespace-nowrap[^"]*transition-\[width,opacity\][^"]*\[interpolate-size:allow-keywords\]/);
 	assert.match(rowTime, /group-hover\/row:w-0[^"]*group-hover\/row:opacity-0/);
 	// 时间戳不得回退成 display:none：瞬时消失 = 胶囊一步跳到行尾压在「⋯」上

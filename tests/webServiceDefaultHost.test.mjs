@@ -23,7 +23,8 @@ test("web service default host is 0.0.0.0 in every default-settings site", () =>
 	// 配对和长期设备令牌不看 bind 地址，只接受回环对端。
 	const mobileLoopback = /async startMobileListener\([^)]*\) \{[\s\S]*?\n\t\}/.exec(managerSource)?.[0] ?? "";
 	assert.match(mobileLoopback, /this\.start\("0\.0\.0\.0"/, "mobile listener binds all interfaces for same-LAN tickets");
-	assert.doesNotMatch(managerSource, /127\.0\.0\.1/, "manager must not hard-code 127.0.0.1; loopback checks live in lanDirect");
+	const relayLoopback = /async startMobileRelayListener\([^)]*\) \{[\s\S]*?\n\t\}/.exec(managerSource)?.[0] ?? "";
+	assert.match(relayLoopback, /this\.start\("127\.0\.0\.1"/, "named-tunnel listener stays on loopback so a busy fixed port is detected");
 });
 
 test("WebServiceManager falls back to 0.0.0.0 when host setting is blank", async () => {

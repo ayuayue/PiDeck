@@ -16,6 +16,7 @@ export const SESSION_RUNTIME_COORDINATOR_SOURCE_FILES = [
 	"src/main/sessions/runtime/sessionRuntimeCommandError.ts",
 	"src/main/sessions/runtime/remoteMessageMutation.ts",
 	"src/main/sessions/runtime/runtimeBinding.ts",
+	"src/main/sessions/runtime/runtimeStopReclaim.ts",
 ];
 
 /** 整片域的源码文本（按固定顺序拼接；用于正则/包含判定）。 */

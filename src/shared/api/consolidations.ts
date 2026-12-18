@@ -42,6 +42,7 @@ export const SESSIONS_SUBDOMAINS = {
 		"list",
 		"listArchived",
 		"listCatalog",
+		"countDiscoveredAcp",
 		"onCatalogRefreshed",
 		"prepareCatalogResend",
 		"readRecordMessagePage",
@@ -158,7 +159,7 @@ export const CONFIG_SUBSTORES = {
 	// 打赏（请作者喝咖啡）：剩余次数查询与购买入口，与 tokendance 的额度充值语义分开。
 	support: ["watchaAccess", "watchaOpenAlipay"],
 	usageProbes: ["fetchUsage", "getUsageProbes", "saveUsageProbes", "installUsageSkill", "listUsageProbeStates", "testUsageProbe"],
-	resources: ["piResourcesSetBuiltin", "piResourcesSummary"],
+	resources: ["piResourcesSetBuiltin", "piResourcesSetPackageResource", "piResourcesSummary"],
 	vision: ["visionClearEvents", "visionClearLog", "visionGetConfig", "visionGetEvents", "visionGetLog", "visionSaveConfig"],
 	maintenance: ["applyProviderMigration", "previewProviderMigration", "installImageGenSkill", "testProvider", "export", "import", "watchaAccess", "watchaOpenAlipay"],
 } as const satisfies Record<ConfigSubstoreId, readonly string[]>;

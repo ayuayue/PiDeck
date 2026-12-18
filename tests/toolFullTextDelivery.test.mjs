@@ -38,12 +38,13 @@ test("runtime tool path caches full text for on-demand read", () => {
 
 test("delivery strips redundant meta.result from tool messages", () => {
 	// 下发瘦身：meta.result 与 detailText 重复（渲染层从不读取 result），只在 IPC 边界剥离
-	assert.match(agentUtils, /export function stripToolResultForDelivery\(messages: ChatMessage\[\]\)/);
+	assert.match(agentUtils, /export function stripToolResultForDelivery\(messages: ChatMessage\[\], fileVersion\?: string\)/);
 	assert.match(agentUtils, /delete meta\.result;/);
 	// 全部下发出口统一剥离：flush 两个分支 + getMessageWindow + disk 分页 facade
-	assert.match(agentUtils, /stripToolResultForDelivery\(all\.slice\(dirtyFrom\)\)/);
-	assert.match(agentUtils, /stripToolResultForDelivery\(all\.slice\(boundedWindow\)\)/);
-	assert.match(agentManager, /stripToolResultForDelivery\(\[\.\.\.summaryCards, \.\.\.all\.slice\(windowStart\)\]\)/);
+	// fileVersion 只决定是否顺带延迟图片，不改变「下发前删掉 meta.result」。
+	assert.match(agentUtils, /stripToolResultForDelivery\(all\.slice\(dirtyFrom\), fileVersion\)/);
+	assert.match(agentUtils, /stripToolResultForDelivery\(all\.slice\(boundedWindow\), fileVersion\)/);
+	assert.match(agentManager, /stripToolResultForDelivery\(\[\.\.\.summaryCards, \.\.\.all\.slice\(windowStart\)\], fileVersion\)/);
 	assert.match(agentManager, /stripToolResultForDelivery\(page\.messages\)/);
 });
 

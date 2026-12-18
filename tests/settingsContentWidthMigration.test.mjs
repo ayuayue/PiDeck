@@ -13,6 +13,7 @@ const chatLayoutSettings = readFileSync("src/renderer/src/components/app/setting
 const tailwind = readFileSync("src/renderer/src/styles/tailwind.css", "utf8");
 const foundation = readFileSync("src/renderer/src/styles/foundation.css", "utf8");
 const timeline = readFileSync("src/renderer/src/components/session/SessionMessageTimeline.tsx", "utf8");
+const messageMenu = readFileSync("src/renderer/src/components/session/timeline/MessageContextMenu.tsx", "utf8");
 const composerArea = readFileSync("src/renderer/src/components/session/ComposerArea.tsx", "utf8");
 const composerPanels = readFileSync("src/renderer/src/components/session/ComposerPanels.tsx", "utf8");
 const runtimeOverlay = readFileSync("src/renderer/src/components/overlays/SessionRuntimeUiOverlay.tsx", "utf8");
@@ -71,8 +72,14 @@ test("UI 2.0: messages and composer share inline width, not parent padding", () 
 	assert.doesNotMatch(composerArea, /--chat-inline-pad|@max-\[1100px\]:px-6/);
 	assert.match(composerArea, /className="composer[^"]*px-0 pb-2"/);
 	assert.match(timelineCss, /\.composer \{[\s\S]*?padding-inline: 0;/);
-	assert.doesNotMatch(timelineCss, /\.composer \{[\s\S]*?padding: var\(--space-1\) var\(--space-2\)/);
-	assert.match(timeline, /className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast"/);
+	// 负向断言必须停在 .composer 规则内：文件后部其它规则仍有同一 padding 缩写，无界 [\s\S]*? 会误伤。
+	const composerRule = timelineCss.match(/\.composer \{[^}]*\}/)?.[0] ?? "";
+	assert.ok(composerRule, ".composer rule must exist");
+	assert.match(composerRule, /padding-inline:\s*0/);
+	assert.doesNotMatch(composerRule, /padding:\s*var\(--space-1\)\s*var\(--space-2\)/);
+	// 消息列宽度类随右键边界下沉到 MessageMenuBoundary，时间线仍用它包住消息列表。
+	assert.match(timeline, /<MessageMenuBoundary[\s\S]*<\/MessageMenuBoundary>/);
+	assert.match(messageMenu, /className="message-list min-w-0 w-full mx-auto transition-opacity duration-fast"/);
 	assert.match(composerPanels, /<ComposerWidgetFrame[\s\S]*?className="queued-track"/);
 	assert.match(runtimeOverlay, /ask-inline-bar ask-inline-bar--active w-full/);
 });

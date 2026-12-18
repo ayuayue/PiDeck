@@ -13,7 +13,7 @@ test("Pi management navigation follows the settings tab visual rhythm", () => {
 	assert.match(modal, /orientation="vertical"/);
 	assert.match(modal, /<TabsTrigger[^>]*config-nav-btn/);
 	assert.match(styles, /\.config-sidebar-group \{[\s\S]*?gap: 4px;/);
-	assert.match(styles, /\.config-sidebar-group \+ \.config-sidebar-group \{[\s\S]*?margin-top: 6px;/);
+	assert.match(styles, /\.config-sidebar-group \+ \.config-sidebar-group \{[\s\S]*?margin-top: var\(--space-1\);/);
 	assert.match(styles, /\.config-nav-btn \{[\s\S]*?font-family: var\(--font-family-sans/);
 	assert.match(styles, /\.config-nav-btn:hover:not\(\.active\)/);
 	// 选中态由 TabsTrigger 的 data-[state=active] utility 承担（bg-bg-panel + shadow-sm）

@@ -44,11 +44,11 @@ test("embedded tool result keeps formatted beUI output while the trigger remains
 	// ToolCard's own disclosure stays opt-in even while a tool is streaming.
 	assert.match(toolCalls, /useState\(props\.defaultOpen \?\? false\)/);
 	// The official header's icon gutter is only used when that header is rendered.
-	assert.match(toolResult, /className=\{cn\("pt-1\.5", showHeader && "pl-6"\)\}/);
+	assert.match(toolResult, /className=\{cn\("pt-1", showHeader && "pl-6"\)\}/);
 	// Embedded ToolCard results stay in the timeline instead of gaining a second rounded surface.
 	assert.match(toolResult, /className=\{cn\("min-w-0", showHeader && "overflow-hidden rounded-xl bg-muted\/80"\)\}/);
 	assert.match(toolResult, /showHeader \? "p-3" : "py-1"/);
-	assert.match(toolResult, /showHeader \? "px-2 pb-1\.5" : "pt-1"/);
+	assert.match(toolResult, /showHeader \? "px-2 pb-1" : "pt-1"/);
 	// Tool output follows PiDeck's semantic palette and historical UI-size scale, not Shiki's fixed GitHub colors.
 	assert.match(toolResult, /text-\[length:var\(--font-size-caption\)\]/);
 	assert.match(toolResult, /leading-\[1\.625\]/);
@@ -81,7 +81,7 @@ test("tool rows share thinking's borderless process-row chrome", () => {
 test("edit/write diff cards expose an accessible open-file action", () => {
 	// The action lives beside FileDiff rather than inside its disclosure trigger, avoiding nested buttons.
 	assert.match(toolCalls, /onOpenFile\?: \(path: string\) => void/);
-	assert.match(toolCalls, /className="mb-1\.5 flex min-w-0 items-start gap-1"/);
+	assert.match(toolCalls, /className="mb-1 flex min-w-0 items-start gap-1"/);
 	assert.match(toolCalls, /aria-label=\{t\("tool\.openFile"\)\}/);
 	assert.match(toolCalls, /title=\{t\("tool\.openFile"\)\}/);
 	assert.match(toolCalls, /onClick=\{\(\) => props\.onOpenFile\?\.\(diffTarget\.path\)\}/);

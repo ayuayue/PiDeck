@@ -556,7 +556,7 @@ test("sidebar nav rail stretches its tabs across the full width", () => {
 	assert.match(content, /<TabsList[\s\S]{0,200}\[&>div\]:flex-1/);
 	assert.match(content, /<TabsList[\s\S]{0,200}\[&>div\]:min-w-0/);
 	// 三档 trigger 都要可收缩（min-w-0 + overflow-hidden），否则窄侧栏会被 nowrap 文案顶开。
-	assert.equal((content.match(/className=\{cn\("w-full min-w-0 gap-1\.5 overflow-hidden px-2 py-1\.5 text-xs"/g) ?? []).length, 3);
+	assert.equal((content.match(/className=\{cn\("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs"/g) ?? []).length, 3);
 	// 文案截断兜底（窄侧栏 / 英文长标签）：标签必须在 truncate span 内，裸文本会溢出胶囊。
 	assert.equal((content.match(/<span className="truncate">\{t\("app\.sidebar(?:Active|Chats|Projects)"\)\}<\/span>/g) ?? []).length, 3);
 });

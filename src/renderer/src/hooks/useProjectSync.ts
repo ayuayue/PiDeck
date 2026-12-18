@@ -315,6 +315,7 @@ export function useProjectSync(input: UseProjectSyncInput) {
 					.catch(() => undefined);
 			}
 		};
+		if (typeof window === "undefined") return;
 		window.addEventListener("pideck-acp-visibility-changed", refresh);
 		return () => window.removeEventListener("pideck-acp-visibility-changed", refresh);
 	}, [api, applyCatalogSessions]);

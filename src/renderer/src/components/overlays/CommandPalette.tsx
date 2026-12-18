@@ -170,16 +170,16 @@ export function CommandPalette(props: CommandPaletteProps) {
 			</CommandList>
 			<div className="flex items-center gap-3 border-t border-border-subtle px-3 py-1 text-micro text-text-tertiary" aria-hidden="true">
 				<span className="flex items-center gap-1">
-					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-[10px]">↑</kbd>
-					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-[10px]">↓</kbd>
+					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-micro">↑</kbd>
+					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-micro">↓</kbd>
 					{t("command.paletteHintNavigate")}
 				</span>
 				<span className="flex items-center gap-1">
-					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-[10px]">↵</kbd>
+					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-micro">↵</kbd>
 					{t("command.paletteHintOpen")}
 				</span>
 				<span className="ml-auto flex items-center gap-1">
-					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-[10px]">Esc</kbd>
+					<kbd className="flex h-4 min-w-4 items-center justify-center rounded border border-border-subtle bg-muted/50 px-1 font-mono text-micro">Esc</kbd>
 					{t("command.paletteHintClose")}
 				</span>
 			</div>

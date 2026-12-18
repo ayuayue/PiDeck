@@ -186,7 +186,7 @@ test("panel reuses the SessionStatus detail builder and keeps compact action", (
 	// DSH 会话统计组（host sessionStats 投影；回合/墙钟/平均首字/生成速度）
 	assert.match(source, /detail\.sessionStatRows\.map\(/);
 	assert.match(source, /t\("ctx\.detail\.sessionStats"\)/);
-	assert.match(source, /row\.emphasis \? " mt-1 border-t border-border\/70 pt-1\.5" : ""/);
+	assert.match(source, /row\.emphasis \? " mt-1 border-t border-border\/70 pt-1"(?!\.) : ""/);
 	// 旧的自实现三行（命中率/输入输出/费用）已删除，避免与 builder 重复
 	assert.doesNotMatch(source, /sessionContext\.cacheHit/);
 	assert.doesNotMatch(source, /sessionContext\.inputOutput/);

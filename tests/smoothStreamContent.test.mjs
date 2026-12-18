@@ -87,8 +87,8 @@ test("非激活栏 Markdown 保持轻量渲染，恢复后才调度 settle 全�
 test("会话栏用 focused + 文档可见性推导三档渲染模式并下发到流式组件", () => {
 	const pane = readFileSync("src/renderer/src/components/session/ChatSessionPane.tsx", "utf8");
 	assert.match(pane, /useDocumentVisible/);
-	assert.match(pane, /const paneActive = \(props\.active \?\? focused\) && documentVisible;/);
-	assert.match(pane, /const renderMode: SessionPaneRenderMode = !documentVisible \? "hidden" : paneActive \? "active" : "background";/);
+	assert.match(pane, /const paneActive = !parked && \(props\.active \?\? focused\) && documentVisible;/);
+	assert.match(pane, /const renderMode: SessionPaneRenderMode = parked \|\| !documentVisible \? "hidden" : paneActive \? "active" : "background";/);
 	assert.match(pane, /<SessionPaneRenderModeContext\.Provider value=\{renderMode\}>/);
 	// live 正文 / 思考按模式读 atom：background 1s 粗采样，hidden 冻结。
 	const answer = readFileSync("src/renderer/src/components/session/AnswerOutput.tsx", "utf8");

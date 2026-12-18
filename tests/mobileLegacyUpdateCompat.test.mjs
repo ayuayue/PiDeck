@@ -93,8 +93,10 @@ test("客户端默认更新源固定到 mobile-stable，不再依赖桌面 lates
 	assert.equal(config.buildUpdateFeed().manifestUrl, STABLE_URL);
 	assert.equal(config.buildUpdateFeed({ manifestUrl: STABLE_URL }).manifestUrl, STABLE_URL);
 	const source = readFileSync(CONFIG, "utf8");
-	const legacyInSource = /releases\/latest\/download\/pideck-mobile-update\.json/.test(source);
-	assert.equal(legacyInSource, false, "默认源不能残留旧 latest 地址");
+	const defaultAt = source.indexOf("export const DEFAULT_UPDATE_MANIFEST =");
+	const defaultBlock = source.slice(defaultAt, source.indexOf(";", defaultAt));
+	assert.match(defaultBlock, /mobile-stable\/pideck-mobile-update\.json/, "默认常量必须指向 mobile-stable");
+	assert.doesNotMatch(defaultBlock, /releases\/latest\//, "默认常量不能回到桌面 latest");
 });
 
 test("兼容清单校验器接受 canonical stable 清单并支持版本断言", () => {

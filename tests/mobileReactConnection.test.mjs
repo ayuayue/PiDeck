@@ -91,6 +91,8 @@ async function renderer() {
 		"./webApi": module.exports.api,
 		"../mobile/mobileWeb": module.exports,
 		"./useWebHeaderAutoHide": { useWebHeaderAutoHide: () => ({}) },
+		"./useWebComposerChrome": { useWebComposerChrome: () => undefined, loadNotedState: () => ({}) },
+		"./webViewCache": { cachedWebState: { projects: [], runtimes: [] }, cachedActiveSessionId: "", cachedSessionMessages: () => ({}), writeWebViewCache: () => {} },
 		"./useIsMobileViewport": { useIsMobileViewport: () => true },
 		"@ai-sdk/react": {
 			useChat(options) {
@@ -373,7 +375,11 @@ test("Capacitor selects a desktop at runtime, repeatedly restores it and handles
 			}
 			service.dispose();
 		}
-		assert.equal(first.stored.size, 0);
+		assert.equal(await pairing.loadSavedOrigin(), null);
+		assert.ok(
+			(await pairing.loadConnections()).some((row) => row.origin === host.origin),
+			"remote revoke clears the active desktop but keeps the connection record",
+		);
 	}
 });
 

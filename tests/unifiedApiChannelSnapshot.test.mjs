@@ -97,9 +97,10 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 // 仅新增 appWindowIsFullScreen / appWindowFullScreenChanged，无旧通道删除或改值，前缀数不变。
 // Merge refresh: dev's acp:tool-usage plus mobile's web:mobile-pairing (872→874).
 // 2026-12-16 #737 原生 ACP 按需扫描与接入：新增 acp:sessions-scan / acp:sessions-import（874→876，前缀数仍 96）。
-const CHANNEL_TOTAL = 876;
+// 2026-12-18：web:mobile-apk 与 pi-resources:set-package-resource（876→878，前缀数仍 96）。
+const CHANNEL_TOTAL = 878;
 const PREFIX_COUNT = 96;
-const CHANNEL_DIGEST = "f9c68e34b2aefb7d5dcf0c2215d2849699ba9d8a2aa65842867dc3a9df0a8ece";
+const CHANNEL_DIGEST = "537431f4d11a2fe54b20416637d7ecebf313e219d35315ceed9c2ce7d56aa815";
 // agentEventTags：Agent 内部事件标签（emit 的 sourceChannel），不是 IPC 通道，不进 preload。
 const EVENT_TAG_TOTAL = 8;
 const EVENT_TAG_DIGEST = "aab959e88353903d214ac0276ccbdc0c90a31240dabc6469b6174a902c76d44b";
@@ -141,7 +142,12 @@ test("F3-8 desktop usage, mobile pairing, and ACP on-demand import channels pres
 	assert.equal(ipcChannels.webMobilePairing, "web:mobile-pairing");
 	assert.equal(ipcChannels.acpSessionsScan, "acp:sessions-scan");
 	assert.equal(ipcChannels.acpSessionsImport, "acp:sessions-import");
-	const withoutAcpImport = entries.filter(([key]) => key !== "acpSessionsScan" && key !== "acpSessionsImport");
+	assert.equal(ipcChannels.webMobileApk, "web:mobile-apk");
+	assert.equal(ipcChannels.piResourcesSetPackageResource, "pi-resources:set-package-resource");
+	const withoutNew = entries.filter(([key]) => key !== "webMobileApk" && key !== "piResourcesSetPackageResource");
+	assert.equal(withoutNew.length, 876);
+	assert.equal(sortedDigest(withoutNew), "f9c68e34b2aefb7d5dcf0c2215d2849699ba9d8a2aa65842867dc3a9df0a8ece");
+	const withoutAcpImport = withoutNew.filter(([key]) => key !== "acpSessionsScan" && key !== "acpSessionsImport");
 	assert.equal(withoutAcpImport.length, 874);
 	assert.equal(sortedDigest(withoutAcpImport), "2a995d38851f83eb430ef8c5bef89e09334385d3ffce077b645174f54e85b633");
 	const withoutMobile = withoutAcpImport.filter(([key]) => key !== "webMobilePairing");

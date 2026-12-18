@@ -188,7 +188,7 @@ test("stop-agent: full session stop chain (coordinator + detach)", () => {
 	// coordinator 按 agentId 反查会话 → 走 stopRuntime 完整收尾（无绑定时幂等直停）
 	assert.match(coordinator, /async stopAgentById\(/);
 	assert.match(coordinator, /const binding = this\.getRuntimeBinding\(agentId\);/);
-	assert.match(coordinator, /await this\.stopRuntime\(target\);/);
+	assert.match(coordinator, /await this\.host\.stopRuntime\(target\);/);
 	// index.ts 装配：成功后关终端 + detach 推送（渲染层运行标记熄灭的关键）
 	assert.match(index, /async function stopAgentFromMonitor\(/);
 	assert.match(index, /sessionRuntimeCoordinator\.stopAgentById\(agentId\)/);
