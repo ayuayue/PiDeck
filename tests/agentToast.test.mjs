@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-function loadToast({ supported = true, focused = false } = {}) {
+function loadToast({ supported = true, focused = false, deliverSystemToast } = {}) {
 	const shown = [];
 	class FakeNotification {
 		static isSupported() {
@@ -28,6 +28,7 @@ function loadToast({ supported = true, focused = false } = {}) {
 	const mod = loadTsCommonJs("src/main/notifications/agentToast.ts", {
 		stubs: {
 			electron: { Notification: FakeNotification },
+			...(deliverSystemToast ? { "./windowsToastHost": { deliverSystemToast } } : {}),
 			"./alertFocusGate": { isMainWindowFocused: () => focused, shouldAlertNow: (alertOnly, isFocused) => !alertOnly || !isFocused },
 			"./notificationToast": {
 				buildToastXml: (input) => `xml:${input.launch}:${input.body}`,
@@ -49,6 +50,53 @@ function makeDeps(settings, activated = []) {
 	};
 }
 
+test("点击通知先派发目标再唤回窗口，无会话时只唤回", () => {
+	const { mod } = loadToast();
+	const actions = [];
+	const activate = mod.createNotificationActivation(
+		({ sessionId }) => actions.push(sessionId),
+		() => actions.push("reveal"),
+		assert.fail,
+	);
+	activate("s1");
+	activate();
+	assert.deepEqual(actions, ["s1", "reveal", "reveal"]);
+});
+
+test("派发目标失败时仍唤回窗口", () => {
+	const { mod } = loadToast();
+	let reveals = 0;
+	const errors = [];
+	const activate = mod.createNotificationActivation(
+		() => {
+			throw new Error("renderer gone");
+		},
+		() => reveals++,
+		(error) => errors.push(error.message),
+	);
+	activate("s1");
+	assert.deepEqual(errors, ["renderer gone"]);
+	assert.equal(reveals, 1);
+});
+
+test("Windows 宿主接手时不构造 Electron 备用通知，失败才按需创建", () => {
+	const requests = [];
+	const { mod, shown } = loadToast({ deliverSystemToast: (request) => requests.push(request) });
+	const activated = [];
+	const deps = makeDeps({ enableNotifications: true }, activated);
+	mod.notifySessionFinished(deps, { agentId: "a", sessionId: "s", title: "T" });
+	assert.equal(requests.length, 1);
+	assert.equal(shown.length, 0);
+	requests[0].onClick();
+	assert.deepEqual(activated, ["s"]);
+	mod.showAgentToast(deps, { agentId: "b", kind: "ask", sessionId: "q", body: "Q" });
+	requests[1].fallbackShow();
+	assert.equal(shown.length, 1);
+	assert.equal(shown[0].options.toastXml, requests[1].xml);
+	shown[0].handlers.click();
+	assert.deepEqual(activated, ["s", "q"]);
+});
+
 test("会话完成通知：带会话深链，点击跳回该会话；show() 让出当前这一拍", async () => {
 	const { mod, shown } = loadToast();
 	const activated = [];
@@ -61,6 +109,33 @@ test("会话完成通知：带会话深链，点击跳回该会话；show() 让�
 	assert.equal(shown[0].shown, true);
 	shown[0].handlers.click();
 	assert.deepEqual(activated, ["s1"]);
+});
+
+test("pi 提问通知点击交由统一入口处理，不再自行抢焦点或重复发 IPC", () => {
+	const actions = [];
+	const requests = [];
+	const { AgentManager } = loadTsCommonJs("src/main/pi/AgentManager.ts", {
+		stubs: {
+			electron: { Notification: { isSupported: () => true } },
+			"../notifications/agentToast": { clampNotificationTitle: (s) => s, showAgentToast: (deps, input) => requests.push(() => deps.activate(input.sessionId)) },
+		},
+	});
+	const win = { isDestroyed: () => false, isFocused: () => true, isMinimized: () => false, isVisible: () => true, focus: () => actions.push("focus"), webContents: { send: () => actions.push("ipc") } };
+	const settings = { get: () => ({ askNotificationEnabled: true }) };
+	const deps = makeDeps(settings.get(), actions);
+	const manager = new AgentManager(
+		() => null,
+		() => win,
+		settings,
+		{},
+		...Array(13).fill(undefined),
+		() => deps,
+	);
+	manager.notifyAskPending("a", "s", "T", "Q");
+	manager.notifyAskPending("a", "s", "T", "Q2");
+	assert.equal(requests.length, 1);
+	requests[0]();
+	assert.deepEqual(actions, ["s"]);
 });
 
 test("会话完成通知受 enableNotifications 与「仅失焦提醒」门控", () => {

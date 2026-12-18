@@ -2645,6 +2645,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"config.mcp.catalog.tavily": "Tavily Search",
 	"config.mcp.catalog.tavilyHint": "Tavily's official remote server: web search, page extraction and deep research for AI agents. Register at tavily.com to get an API key (free tier available).",
 	"config.mcp.catalog.tavilyKey": "Tavily API key",
+	"config.mcp.catalog.healthvietnam": "HealthVietnam",
+	"config.mcp.catalog.healthvietnamHint": "Read-only medical guides, knowledge graphs, and clinical and nutrition calculators. No sign-in required. For reference only, not for diagnosis. Do not send identifiable health information.",
 	"config.mcp.catalog.figma": "Figma",
 	"config.mcp.catalog.figmaHint": "Figma's official remote server: bring design context into your dev workflow. After saving, click Sign in above to authorize.",
 	"config.mcp.catalog.lark": "Feishu (Lark)",
