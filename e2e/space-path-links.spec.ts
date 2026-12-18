@@ -98,8 +98,24 @@ test("带空格本地路径渲染成可点击链接，且不残留原始语法",
 	expect(cls).toContain("font-mono");
 
 	// 右键菜单必须可用（复制绝对路径 / 在资源管理器打开）—— 空 href 的 <a> 不会有这层
-	await paired.click({ button: "right" });
+	const clickPoint = await paired.evaluate((node) => {
+		const rect = node.getBoundingClientRect();
+		return { x: rect.left + Math.min(8, rect.width / 2), y: rect.top + Math.min(8, rect.height / 2) };
+	});
+	await paired.click({ button: "right", position: { x: 8, y: 8 } });
 	await expect(window.getByText("复制绝对路径")).toBeVisible({ timeout: 10_000 });
+	const menuRect = await window
+		.locator("[data-radix-popper-content-wrapper]")
+		.filter({ has: window.getByText("复制绝对路径") })
+		.evaluate((node) => {
+			const rect = node.getBoundingClientRect();
+			return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+		});
+	const viewport = await window.evaluate(() => ({ innerWidth: window.innerWidth, innerHeight: window.innerHeight }));
+	expect(Math.abs(menuRect.left - clickPoint.x)).toBeLessThanOrEqual(3);
+	expect(Math.abs(menuRect.top - (clickPoint.y + 4))).toBeLessThanOrEqual(12);
+	expect(menuRect.right).toBeLessThanOrEqual(viewport.innerWidth + 1);
+	expect(menuRect.bottom).toBeLessThanOrEqual(viewport.innerHeight + 1);
 	await expect(window.getByText("在资源管理器打开")).toBeVisible();
 	await window.keyboard.press("Escape");
 	// 点击应打开文件并显示真实内容
