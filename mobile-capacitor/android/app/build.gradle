@@ -27,8 +27,8 @@ android {
         applicationId "com.pideck.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 16
-        versionName "1.0.15"
+        versionCode 17
+        versionName "1.0.16"
         // Comma separated bare hostnames merged with the plugin's GitHub defaults;
         // malformed entries make the updater reject every download (see UpdateDownloadPolicy).
         buildConfigField "String", "UPDATE_FEED_HOSTS", updateFeedHostsLiteral
