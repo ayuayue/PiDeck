@@ -1,7 +1,9 @@
-import { ChevronDown, ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
+import { ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getToolName } from "../../../../../shared/fileChanges";
 import { t } from "../../../i18n";
+import { cn } from "../../../lib/utils";
+import { CollapseMotion, useCollapsePresence } from "../../motion/collapse-motion";
 import { ShimmerText } from "../ShimmerText";
 import { RowText } from "../RowText";
 import type { TurnProcessNode } from "../timeline/groupTurnProcess";
@@ -20,6 +22,7 @@ import { registerNestedScrollerRestore } from "../timeline/nestedScrollerReveal"
 import { ProcessGroupBodyScrollContext, ProcessGroupScrollControlsContext } from "./processGroupScrollContext";
 import { useProcessGroupBodyOverflow } from "./useProcessGroupBodyOverflow";
 import { useProcessGroupScrollGeometry } from "./useProcessGroupScrollGeometry";
+import { useFreshEntryIds } from "./useFreshEntryIds";
 
 /**
  * 过程组（组头 + 可折叠组体）。
@@ -175,9 +178,11 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// 离散增高/弹簧滞后/clamp 误判等修复重新踩一遍就是“跟底偶发跳动”的回归）。
 	// 刻意**不传** `reportUserIntent`：组内滚动不改变外层时间线的跟随态；
 	// 外层自己做手势归属判定（见 followState.resolveGestureOwner）。
+	// 收起过渡期间（240ms）需继续保留行数据，动画播完卸载后再清空，避免收缩前内容瞬间塌空。
+	const bodyPresence = useCollapsePresence(props.open);
 	// 一条 tool-entry 可能有上百个调用；按命令而非按外层分组计算可见范围。
 	const rows = useMemo(() => {
-		if (!props.open) return [];
+		if (!bodyPresence.mounted) return [];
 		const out: TurnProcessEntry[] = [];
 		for (const item of mounted.items) {
 			if (item.kind !== "tool-entry") {
@@ -190,8 +195,13 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 			}
 		}
 		return out;
-	}, [props.open, mounted.items]);
+	}, [bodyPresence.mounted, mounted.items]);
 	const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(() => new Set());
+	// 运行中展开状态下新到达的思考/工具/扩展动作卡片从底部轻滑入，已展开旧条目不重播。
+	const freshRowIds = useFreshEntryIds(
+		rows.map((entry) => entry.id),
+		Boolean(props.running && props.open),
+	);
 	// 查找命中屏外工具时也先挂载，交给原来的嵌套定位逻辑露出。
 	const target = props.revealMessageId;
 	const pinned = useMemo(() => rows.flatMap((entry, index) => (entry.id === target || expandedRows.has(entry.id) ? [index] : [])), [expandedRows, rows, target]);
@@ -257,7 +267,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const renderMember = (entry: TurnProcessEntry): ReactNode => {
 		// 组员有思考/工具/扩展输出三类（重试/错误是组边界，由分组层挡在外面）；其余分支兜底跳过。
 		if (entry.kind === "thinking-entry") {
-			return <ThinkingStep group={entry.group} hidden={false} showThinking={props.showThinking} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
+			return <ThinkingStep group={entry.group} hidden={false} stopped={!props.running} showThinking={props.showThinking} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
 		}
 		if (entry.kind === "tool-entry") {
 			return <ToolStep group={entry.group} hidden={false} stopped={!props.running} sessionId={props.sessionId} onOpenFile={props.onOpenFile} />;
@@ -330,18 +340,18 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 					<span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{doneLabel}</span>
 				)}
 				<span aria-hidden="true" className="inline-flex shrink-0 text-text-faint">
-					{props.open ? <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" /> : <ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" />}
+					<ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" className={cn("transition-transform duration-base ease-out-quint", props.open && "rotate-90")} />
 				</span>
 			</button>
 
-			{props.open && (
-				// 组体：缩进 + 竖线沿用现有展开区语言；限高交给内层 scroller。
-				// 滚轮交给引擎才能产生“上滚逃逸 / 回底重锁”：引擎的 wheel 意图从外部路由进来
-				// （noteWheel），它不自己注册 wheel 监听。同一事件会冒泡到外层时间线，外层
-				// 会先判定滚动链归属：组内有余量时由组体认领，到边后继续滚会话。
+			<CollapseMotion open={props.open} presence={bodyPresence} overflowVisibleWhenOpen>
+				{/* 组体：缩进 + 竖线沿用现有展开区语言；限高交给内层 scroller。
+				    滚轮交给引擎才能产生“上滚逃逸 / 回底重锁”：引擎的 wheel 意图从外部路由进来
+				    （noteWheel），它不自己注册 wheel 监听。同一事件会冒泡到外层时间线，外层
+				    会先判定滚动链归属：组内有余量时由组体认领，到边后继续滚会话。 */}
 				<ProcessGroupBodyScrollContext.Provider value={true}>
 					<ProcessGroupScrollControlsContext.Provider value={scrollControls}>
-						<div id={bodyId} data-process-group-body="" className="relative ml-5 mt-1 border-l-2 border-border-subtle pl-3 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-fast">
+						<div id={bodyId} data-process-group-body="" className="relative ml-5 mt-1 border-l-2 border-border-subtle pl-3">
 							{/* 不加 `overscroll-contain`：到边后让浏览器把滚轮继续交给会话。
 							   加了就是旧版的死区——组体到底、会话一像素不动。
 							   组内按命令虚拟化，超出成员预算时保留原有“显示更早”入口。 */}
@@ -385,7 +395,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 										pinnedIndexes={pinned}
 										renderItem={(entry) => (
 											<div
-												className="shrink-0"
+												className={freshRowIds.has(entry.id) ? "shrink-0 motion-safe:animate-pideck-step-in" : "shrink-0"}
 												onClickCapture={(event) => {
 													const control = (event.target as Element).closest("button[aria-expanded]");
 													if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
@@ -411,7 +421,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 						</div>
 					</ProcessGroupScrollControlsContext.Provider>
 				</ProcessGroupBodyScrollContext.Provider>
-			)}
+			</CollapseMotion>
 		</div>
 	);
 });

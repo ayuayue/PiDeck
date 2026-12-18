@@ -17,8 +17,8 @@ const sidebarComponents = readFileSync("src/renderer/src/components/sidebar/Side
 test("main workspace is collapsible via the shared worktree expand set", () => {
 	assert.match(worktreeTree, /mainCollapsed/);
 	assert.match(worktreeTree, /toggleWorktreeSessions\(mainSessionsKey\)/);
-	// 折叠时不渲染会话列表
-	assert.match(worktreeTree, /\{!mainCollapsed && \(/);
+	// 折叠稳态不渲染会话列表，收起时经 CollapseMotion 播完过渡后卸载
+	assert.match(worktreeTree, /<CollapseMotion\s+open=\{!mainCollapsed\}/);
 });
 
 test("workspace title actions match the normal project toolbar", () => {

@@ -98,8 +98,8 @@ test("process fold and session groups keep inner gap below the enclosing gap", (
 	assert.match(turn, /className="flex min-w-0 flex-col gap-3"/);
 	assert.match(turn, /turn-row group\/turn mb-6/);
 	assert.match(groups, /aria-label=\{t\("sidebar\.sessionGroups"\)\} className="mb-4"/);
-	assert.match(groups, /className="space-y-1 animate-pideck-tree-in"/);
-	assert.match(groups, /className="ml-3 space-y-0 border-l/);
+	assert.match(groups, /contentClassName="space-y-1"/);
+	assert.match(groups, /contentClassName="ml-3 space-y-0 border-l/);
 	assert.doesNotMatch(groups, /ml-3 space-y-1/);
 	assert.match(events, /relative ml-5 mt-1 rounded-b-sm/);
 	assert.doesNotMatch(events, /ml-5 mt-1 mb-2/);

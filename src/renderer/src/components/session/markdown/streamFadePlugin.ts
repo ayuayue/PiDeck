@@ -22,11 +22,37 @@ export const STREAM_FADE_EASING = "ease-out";
 export const STREAM_FADE_BUCKET_MS = 24;
 /** 留一点余量再把过期 span 标记为静态/回收，避免在最后几毫秒被提前打断。 */
 const STREAM_FADE_SETTLE_MARGIN_MS = 40;
+/** 格式收敛入场与 MD 符号滑出淡出窗口（ms）。 */
+export const STREAM_FORMAT_DURATION_MS = 240;
 /** 单块无换行超长段落的边界上限：超出时批量折叠已显形前缀，并用负 delay 无缝衔接活跃段。 */
 export const STREAM_FADE_MAX_BOUNDARIES = 96;
 
 const SKIP_TAGS = new Set(["code", "pre", "svg", "math", "annotation"]);
 const DEFAULT_FADE_STYLE = `--sd-duration:${STREAM_FADE_DURATION_MS}ms;--sd-easing:${STREAM_FADE_EASING}`;
+
+type FormatSpec = { kind: "inline" | "block"; syntax?: string };
+
+/** 流式尾块内新成形的 Markdown 元素映射：block 走轻微上滑+淡入，inline 走柔和过渡+原 MD 符号滑出淡出。 */
+const FORMAT_SPECS: Readonly<Record<string, FormatSpec>> = {
+	strong: { kind: "inline", syntax: "**" },
+	em: { kind: "inline", syntax: "*" },
+	del: { kind: "inline", syntax: "~~" },
+	code: { kind: "inline", syntax: "`" },
+	a: { kind: "inline" },
+	h1: { kind: "block", syntax: "#" },
+	h2: { kind: "block", syntax: "##" },
+	h3: { kind: "block", syntax: "###" },
+	h4: { kind: "block", syntax: "####" },
+	h5: { kind: "block", syntax: "#####" },
+	h6: { kind: "block", syntax: "######" },
+	blockquote: { kind: "block", syntax: ">" },
+	li: { kind: "block" },
+	pre: { kind: "block" },
+};
+
+/** 末尾尚未跟上正文的裸 MD 开符号（如 `这是**`、`这是\``、`###`、`>`）。 */
+const TRAILING_INLINE_SYNTAX_RE = /(?:\*{1,3}|`{1,3})$/;
+const STANDALONE_BLOCK_SYNTAX_RE = /^(?:#{1,6}|>)$/;
 
 type HastText = { type: "text"; value: string };
 type HastElement = {
@@ -70,11 +96,114 @@ function isParentNode(node: HastNode): node is HastElement | HastRoot {
 }
 
 function isSkippedElement(node: HastNode): boolean {
-	return node.type === "element" && SKIP_TAGS.has((node as HastElement).tagName);
+	if (node.type !== "element") return false;
+	const el = node as HastElement;
+	return SKIP_TAGS.has(el.tagName) || Boolean(el.properties?.["data-md-pending-syntax"]);
 }
 
 function isSignificantText(node: HastNode): node is HastText {
 	return node.type === "text" && typeof (node as HastText).value === "string" && (node as HastText).value.trim().length > 0;
+}
+
+/**
+ * 找出流式尾块里最后一个可动画文本节点：若末尾是裸 MD 开符号（`**` / `*` / `` ` `` / `###` / `>`），
+ * 拆成 `<span data-md-pending-syntax>` 以低透明度呈现并排除出字符计数。
+ * 下一帧该符号闭合为真正的 `<strong>` / `<h3>` / `<code>` 时，`totalChars` 单调递增不回退，
+ * 视觉上则由新元素的 `::before`（`data-md-syntax-out`）从同一透明度平滑滑出淡出。
+ */
+function markTrailingPendingSyntax(root: HastRoot): void {
+	let lastParent: HastElement | HastRoot | null = null;
+	let lastIndex = -1;
+
+	const findLast = (node: HastNode) => {
+		if (isSkippedElement(node) || !isParentNode(node)) return;
+		for (let i = 0; i < node.children.length; i += 1) {
+			const child = node.children[i];
+			if (isSignificantText(child)) {
+				lastParent = node;
+				lastIndex = i;
+			} else {
+				findLast(child);
+			}
+		}
+	};
+	findLast(root);
+	if (!lastParent || lastIndex < 0) return;
+
+	const parent = lastParent as HastElement | HastRoot;
+	const textNode = parent.children[lastIndex] as HastText;
+	const value = textNode.value;
+
+	if (STANDALONE_BLOCK_SYNTAX_RE.test(value.trim())) {
+		parent.children[lastIndex] = {
+			type: "element",
+			tagName: "span",
+			properties: { "data-md-pending-syntax": true },
+			children: [{ type: "text", value }],
+		};
+		return;
+	}
+
+	const match = TRAILING_INLINE_SYNTAX_RE.exec(value);
+	if (!match) return;
+	const syntax = match[0];
+	const head = value.slice(0, value.length - syntax.length);
+	// 单独空格后的 `*` 多为数学乘号或列表符，不吞；行首或紧贴字符后的开符号才做淡态处理。
+	if (syntax === "*" && head.endsWith(" ")) return;
+	const pendingNode: HastElement = {
+		type: "element",
+		tagName: "span",
+		properties: { "data-md-pending-syntax": true },
+		children: [{ type: "text", value: syntax }],
+	};
+	if (head.length > 0) {
+		parent.children.splice(lastIndex, 1, { type: "text", value: head }, pendingNode);
+	} else {
+		parent.children[lastIndex] = pendingNode;
+	}
+}
+
+/** 扫描并标记流式尾块中刚刚成形的 Markdown 格式元素，同时产出结构签名用于防重播闪烁。 */
+function syncFormatElements(root: HastRoot, seenFormats: Map<string, number>, now: number, seed: boolean): string {
+	const sigParts: string[] = [];
+	const state = { cursor: 0 };
+
+	const visit = (node: HastNode, parentTag: string) => {
+		if (isSignificantText(node)) {
+			state.cursor += node.value.length;
+			return;
+		}
+		if (node.type === "element") {
+			const el = node as HastElement;
+			if (el.properties?.["data-md-pending-syntax"]) return;
+			const spec = el.tagName === "code" && parentTag === "pre" ? undefined : FORMAT_SPECS[el.tagName];
+			if (spec) {
+				const key = `${el.tagName}:${state.cursor}`;
+				sigParts.push(key);
+				let bornAt = seenFormats.get(key);
+				if (bornAt === undefined) {
+					bornAt = seed ? Number.NEGATIVE_INFINITY : now;
+					seenFormats.set(key, bornAt);
+				}
+				if (bornAt > Number.NEGATIVE_INFINITY && now - bornAt < STREAM_FORMAT_DURATION_MS + STREAM_FADE_SETTLE_MARGIN_MS) {
+					el.properties = {
+						...(el.properties ?? {}),
+						"data-md-format-in": spec.kind,
+						...(spec.syntax ? { "data-md-syntax-out": spec.syntax } : {}),
+					};
+				}
+			}
+			if (SKIP_TAGS.has(el.tagName)) return;
+			for (const child of el.children) visit(child, el.tagName);
+			return;
+		}
+		if (isParentNode(node)) {
+			for (const child of node.children) visit(child, parentTag);
+		}
+	};
+
+	visit(root, "root");
+	return sigParts.join("|");
 }
 
 function countTreeTextChars(node: HastNode): number {
@@ -178,12 +307,28 @@ export function createStreamFadeTracker(options?: { now?: () => number }): Strea
 	let currentTailKey: string | undefined;
 	let needsSeed = false;
 	let lastTotal = 0;
+	let hasSeenFrame = false;
+	let lastStructureSig = "";
 	let boundaries: FadeBoundary[] = [];
+	const seenFormats = new Map<string, number>();
 
 	const resetState = (seed: boolean) => {
 		needsSeed = seed;
 		lastTotal = 0;
+		hasSeenFrame = false;
+		lastStructureSig = "";
 		boundaries = [];
+		seenFormats.clear();
+	};
+
+	const stampResumeDelays = (now: number) => {
+		boundaries = boundaries.map((boundary) => {
+			if (!isBoundaryActive(boundary, now) || boundary.at >= now) return boundary;
+			return {
+				...boundary,
+				resumeDelayMs: -Math.min(STREAM_FADE_DURATION_MS, Math.max(0, Math.round(now - boundary.at))),
+			};
+		});
 	};
 
 	const pruneIfOversized = (now: number) => {
@@ -203,23 +348,39 @@ export function createStreamFadeTracker(options?: { now?: () => number }): Strea
 	};
 
 	const transform = (tree: HastRoot): void => {
+		const now = getNow();
+		// 先剥离尾部的裸 MD 开符号（如 `这是**`、`###`），再计算正文字符数，避免收敛时计数回退引发闪烁。
+		markTrailingPendingSyntax(tree);
 		const totalChars = countTreeTextChars(tree);
 		if (totalChars === 0) {
-			needsSeed = false;
-			lastTotal = 0;
-			boundaries = [];
+			if (lastTotal > 0) {
+				needsSeed = false;
+				lastTotal = 0;
+				hasSeenFrame = false;
+				lastStructureSig = "";
+				boundaries = [];
+				seenFormats.clear();
+			}
 			return;
 		}
 		if (needsSeed) {
 			needsSeed = false;
 			lastTotal = totalChars;
+			hasSeenFrame = true;
+			lastStructureSig = syncFormatElements(tree, seenFormats, now, true);
 			boundaries = [{ start: 0, end: totalChars, at: Number.NEGATIVE_INFINITY }];
 			return;
 		}
 
-		const now = getNow();
+		const structureSig = syncFormatElements(tree, seenFormats, now, false);
+		const structureChanged = hasSeenFrame && structureSig !== lastStructureSig;
+		hasSeenFrame = true;
+		lastStructureSig = structureSig;
+
+		let shrank = false;
 		if (totalChars < lastTotal) {
 			// 回退或 Markdown 语法收敛使可见文本变短：裁剪超出末尾的边界。
+			shrank = true;
 			const trimmed: FadeBoundary[] = [];
 			for (const boundary of boundaries) {
 				if (boundary.start >= totalChars) break;
@@ -235,6 +396,11 @@ export function createStreamFadeTracker(options?: { now?: () => number }): Strea
 				boundaries.push({ start: lastTotal, end: totalChars, at: now });
 			}
 			lastTotal = totalChars;
+		}
+
+		// 格式节点重组或文本收缩时，为仍在淡入中的旧片段补负 --sd-delay，防止 React 重建节点时退回 opacity:0 闪烁。
+		if (structureChanged || shrank) {
+			stampResumeDelays(now);
 		}
 
 		// 所有增量均已过淡入期：整体折成已落定前缀，零 span 零开销。

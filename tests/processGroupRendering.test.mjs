@@ -42,11 +42,11 @@ test("过程组组头必须全宽：占满内容列，不许按文字宽度收�
 });
 
 test("组体默认不挂载——这是两级挂载预算成立的前提", () => {
-	// 组体容器必须在 props.open 条件内渲染
+	// 组体容器必须由 CollapseMotion(open={props.open}) 门控渲染（默认折叠零 DOM，收起播完卸载）
 	const bodyIndex = groupSource.indexOf('className="relative ml-5 mt-1 border-l-2');
 	assert.ok(bodyIndex > 0, "组体容器必须存在");
-	const guardIndex = groupSource.lastIndexOf("{props.open && (", bodyIndex);
-	assert.ok(guardIndex > 0, "组体必须在 `{props.open && (` 条件内渲染；改成常驻挂载会让预算失效");
+	const guardIndex = groupSource.lastIndexOf("<CollapseMotion open={props.open} presence={bodyPresence}", bodyIndex);
+	assert.ok(guardIndex > 0, "组体必须在 `<CollapseMotion open={props.open} presence={bodyPresence}` 内渲染；改成常驻挂载会让预算失效");
 	// 反向守卫：不允许出现「常驻挂载 + forceMount」这类写法
 	assert.doesNotMatch(groupSource, /forceMount/);
 });

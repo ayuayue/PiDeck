@@ -6,6 +6,7 @@ import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
+import { CollapseMotion, useClampedHeightTransition } from "../motion/collapse-motion";
 import { TurnScrollbar } from "./timeline/TurnScrollbar";
 import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
@@ -67,7 +68,6 @@ import {
 	CircleDot,
 	ChevronLeft,
 	ChevronDown,
-	ChevronUp,
 	ChevronsUpDown,
 	MoveDown,
 	MoveUp,
@@ -694,6 +694,8 @@ export const UserBubble = memo(function UserBubble(props: {
 		setFileChipMenu({ path, x, y });
 	}, []);
 	const userTextRef = useRef<HTMLDivElement | null>(null);
+	// 长消息折叠高度过渡：在 line-clamp-8 与自然全文高度间平滑伸缩，收起结束再无缝恢复截断。
+	const messageClampMotion = useClampedHeightTransition({ expanded: messageExpanded, lines: 8, elementRef: userTextRef });
 	// 视觉桥「请求详情」展开态：事件数据懒加载（用户点击才拉取，避免每条消息都读事件文件）
 	const [visionDetailOpen, setVisionDetailOpen] = useState(false);
 	const [visionEvents, setVisionEvents] = useState<VisionEventsInfo | null>(null);
@@ -744,7 +746,7 @@ export const UserBubble = memo(function UserBubble(props: {
 		const el = userTextRef.current;
 		if (!el) return;
 		const check = () => {
-			if (messageExpanded) return; // 展开态无需测量，保持按钮可见
+			if (messageExpanded || !messageClampMotion.clamped) return; // 展开或过渡中无需重测，保持按钮可见
 			setMessageOverflowing(el.scrollHeight > el.clientHeight + 1);
 		};
 		// ResizeObserver 挂载后会先回调一次；直接check会在逐条挂载历史消息时
@@ -752,7 +754,7 @@ export const UserBubble = memo(function UserBubble(props: {
 		const observer = new ResizeObserver(check);
 		observer.observe(el);
 		return () => observer.disconnect();
-	}, [messageExpanded, editing, message.text]);
+	}, [messageExpanded, messageClampMotion.clamped, editing, message.text]);
 	// 视觉桥块：pi-deck-vision 扩展把用户消息里的图片换成描述文本时，会在消息里
 	// 留下「[图片 #N（视觉桥已查看...）]」/失败标记。先剥出块，渲染成可视化卡片，
 	// 用户才能直观看到「走了视觉桥」以及转换结果/失败原因，而不是一段方括号文本。
@@ -895,12 +897,14 @@ export const UserBubble = memo(function UserBubble(props: {
 											if (!visionDetailOpen) void loadVisionEvents();
 										}}
 									>
-										{visionDetailOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+										<ChevronDown size={11} className={cn("transition-transform duration-base ease-out-quint", visionDetailOpen && "rotate-180")} aria-hidden="true" />
 										{t("app.visionDetail")}
 									</button>
 								</div>
 								{block.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.description}</p>}
-								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
+								<CollapseMotion open={visionDetailOpen}>
+									<VisionBridgeDetail events={visionEvents} loading={visionLoading} />
+								</CollapseMotion>
 							</div>
 						) : block.kind === "skipped" ? (
 							// 未发送：中性提示卡（视觉桥没开/没选模型，图片压根没进转换流程，不是故障）。
@@ -960,12 +964,14 @@ export const UserBubble = memo(function UserBubble(props: {
 											if (!visionDetailOpen) void loadVisionEvents();
 										}}
 									>
-										{visionDetailOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+										<ChevronDown size={11} className={cn("transition-transform duration-base ease-out-quint", visionDetailOpen && "rotate-180")} aria-hidden="true" />
 										{t("app.visionDetail")}
 									</button>
 								</div>
 								{item.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{item.description}</p>}
-								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
+								<CollapseMotion open={visionDetailOpen}>
+									<VisionBridgeDetail events={visionEvents} loading={visionLoading} />
+								</CollapseMotion>
 							</div>
 						) : (
 							// 失败：红色卡片，原因直出（与历史标记卡片同款）
@@ -986,25 +992,31 @@ export const UserBubble = memo(function UserBubble(props: {
 				<div className="user-turn-bubble relative w-fit min-w-0 max-w-[min(82%,64ch)] rounded-[14px] border px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere] break-words">
 					<div
 						ref={userTextRef}
+						style={messageClampMotion.style}
+						onTransitionEnd={messageClampMotion.onTransitionEnd}
 						// user-turn-text 是气泡 chip 样式的唯一作用域锚点：timeline.css 的
 						// `.user-turn-text .input-chip*` 全靠它生效（漏写时 chip 会退化成裸文本，
 						// 且 lucide 图标会被 preflight 的 svg{display:block} 撑成单独一行）。
-						className={`user-turn-text text-chat text-text-primary whitespace-pre-wrap break-words ${messageExpanded ? "" : "line-clamp-8"}`}
+						className={cn("user-turn-text text-chat text-text-primary whitespace-pre-wrap break-words", messageClampMotion.clamped && "line-clamp-8", messageClampMotion.className)}
 					>
 						{renderBubbleSegments(bubbleSegments, { ...props, onFileContextMenu: openFileChipMenu })}
 					</div>
-					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度。 */}
+					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度；收起过渡期间跟底收缩，结束无缝回右下角。 */}
 					{messageOverflowing && (
-						<div className={messageExpanded ? "relative mt-1 flex justify-end" : "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1"}>
+						<div className={messageClampMotion.clamped ? "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1" : "relative mt-1 flex justify-end"}>
 							{/* 折叠态底部渐变提示还有内容；展开态不需要 */}
-							{!messageExpanded && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
+							{messageClampMotion.clamped && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
 							<button
 								type="button"
 								className="inline-flex items-center gap-1 rounded px-1 py-1 text-micro text-text-tertiary transition-colors duration-fast hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
-								onClick={() => setMessageExpanded((v) => !v)}
+								onClick={() => {
+									const next = !messageExpanded;
+									messageClampMotion.prepareToggle(next);
+									setMessageExpanded(next);
+								}}
 								aria-expanded={messageExpanded}
 							>
-								{messageExpanded ? <ChevronUp size={11} aria-hidden="true" /> : <ChevronDown size={11} aria-hidden="true" />}
+								<ChevronDown size={11} className={cn("transition-transform duration-base ease-out-quint", messageExpanded && "rotate-180")} aria-hidden="true" />
 								{messageExpanded ? t("app.messageCollapse") : t("app.messageExpand")}
 							</button>
 						</div>

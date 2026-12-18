@@ -17,6 +17,8 @@ export const remarkGfmNoSingleTilde: Pluggable = [gfmPlugin, { singleTilde: fals
 
 /** 加粗裸 URL 的定向修复（issue #543）：与 GFM 同处一个入口，调用方一次导入即可。 */
 export { remarkRecoverBoldAutolinks } from "./markdownRecoverBoldAutolinks.ts";
+/** CJK/标点边界双星号加粗恢复（`这是**「引用」**后面` / `**加粗：**后面` / `**\`code\`**`）。 */
+export { remarkRecoverCjkBold } from "./markdownRecoverCjkBold.ts";
 
 /** 本地图片文件后缀：只救这些，其余（.md/.ts 等）留给文件链接处理。 */
 const RECOGNIZED_IMAGE_EXTENSION = /\.(?:avif|bmp|gif|jpe?g|png|svg|webp)$/i;

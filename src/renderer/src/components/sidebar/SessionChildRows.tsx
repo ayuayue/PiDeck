@@ -6,6 +6,7 @@ import type { SidebarController } from "../../hooks/useSidebarController";
 import { sessionRecordToSummary } from "../../atoms";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { CollapseMotion } from "../motion/collapse-motion";
 import { hasPendingAskForSession } from "../../utils/askUi";
 import { AcpImportedCopyMark } from "../session/SessionSourceBadge";
 import { Button } from "../ui-shadcn/button";
@@ -88,7 +89,7 @@ export function ChildGroupToggle(props: { kind: ChildGroupKind; groupKey: string
 		<>
 			{props.kind === "linked" ? <Link2 className="size-3" aria-hidden="true" /> : <Bot className="size-3" aria-hidden="true" />}
 			<span className="tabular-nums">{props.count}</span>
-			<ChevronDown className={cn("size-3 transition-transform", !props.expanded && "-rotate-90")} aria-hidden="true" />
+			<ChevronDown className={cn("size-3 transition-transform duration-base ease-out-quint", !props.expanded && "-rotate-90")} aria-hidden="true" />
 		</>
 	);
 	if (props.slot)
@@ -255,58 +256,56 @@ export type SessionChildBranchProps = {
 export function SessionChildBranch(props: SessionChildBranchProps) {
 	const { ctx } = props;
 	const linked = props.linkedChildren ?? [];
-	const codex = props.agentsExpanded ? (props.codexSubagents ?? []) : [];
-	const pi = props.agentsExpanded ? (props.piSubagents ?? []) : [];
-	// 收起态整组不渲染（含分组标题）：只靠父行计数表达「下面还有 N 条」。
-	const linkedRows = props.linkedExpanded ? linked : [];
+	const allCodex = props.codexSubagents ?? [];
+	const allPi = props.piSubagents ?? [];
+	const totalAgents = allCodex.length + allPi.length;
+	if (linked.length === 0 && totalAgents === 0) return null;
+	// 收起态通过 CollapseMotion 播完收缩过渡后卸载，只靠父行计数表达「下面还有 N 条」。
+	const hasLinkedVisible = props.linkedExpanded && linked.length > 0;
+	const hasAgentsVisible = props.agentsExpanded && totalAgents > 0;
 	const depth = props.depth ?? 1;
 	const interactive = props.interactive !== false;
-	if (linkedRows.length === 0 && codex.length + pi.length === 0) return null;
 	const menu = ctx.controller.menu;
 	return (
-		<div className={cn("flex flex-col", depth > LINKED_NEST_MAX_DEPTH ? "ml-0" : "ml-2")} data-testid="session-child-branch">
-			<div className="border-l border-border-subtle pl-1">
-				{linkedRows.length > 0 && (
-					<>
-						<ChildGroupLabel icon={<Link2 className="size-3" aria-hidden="true" />} label={t("sidebar.childGroupLinked")} count={linked.length} onToggle={interactive ? () => props.onToggle(props.groupKey, "linked", linked.length) : undefined} />
-						{linkedRows.map((record) => {
-							const link = props.linkByChildId.get(record.id);
-							if (!link) return null;
-							// 孙会话分组没有自己的计数按钮，按默认规则展开（数量少就展开）。
-							const grandChildren = props.childrenByParent.get(record.id);
-							return (
-								<div key={record.id} className="flex flex-col">
-									<LinkedChildRow record={record} link={link} ctx={ctx} moreActive={menu?.kind === "session" && menu.sessionId === record.id} />
-									<SessionChildBranch
-										ctx={ctx}
-										childrenByParent={props.childrenByParent}
-										linkByChildId={props.linkByChildId}
-										// 孙会话分组没有折叠按钮，且只可能因为父行可见才渲染：直接展开，否则会被默认收起藏掉。
-										linkedExpanded={true}
-										agentsExpanded={false}
-										onToggle={props.onToggle}
-										interactive={false}
-										groupKey={`${props.groupKey}:${record.id}`}
-										linkedChildren={grandChildren}
-										depth={depth + 1}
-									/>
-								</div>
-							);
-						})}
-					</>
-				)}
-				{codex.length + pi.length > 0 && (
-					<>
-						<ChildGroupLabel icon={<Bot className="size-3" aria-hidden="true" />} label={t("sidebar.childGroupAgents")} count={codex.length + pi.length} onToggle={interactive ? () => props.onToggle(props.groupKey, "agents", codex.length + pi.length) : undefined} />
-						{codex.map((session) => (
-							<SubagentRow key={`codex:${session.id}`} session={session} codex ctx={ctx} moreActive={menu?.kind === "session" && menu.sessionId === session.id} />
-						))}
-						{pi.map((session) => (
-							<SubagentRow key={`pi:${session.id}`} session={session} codex={false} ctx={ctx} moreActive={menu?.kind === "session" && menu.sessionId === session.id} />
-						))}
-					</>
-				)}
+		<CollapseMotion open={hasLinkedVisible || hasAgentsVisible} overflowVisibleWhenOpen data-testid="session-child-branch" className={cn(depth > LINKED_NEST_MAX_DEPTH ? "ml-0" : "ml-2")}>
+			<div className="flex flex-col border-l border-border-subtle pl-1">
+				<CollapseMotion open={hasLinkedVisible} overflowVisibleWhenOpen>
+					<ChildGroupLabel icon={<Link2 className="size-3" aria-hidden="true" />} label={t("sidebar.childGroupLinked")} count={linked.length} onToggle={interactive ? () => props.onToggle(props.groupKey, "linked", linked.length) : undefined} />
+					{linked.map((record) => {
+						const link = props.linkByChildId.get(record.id);
+						if (!link) return null;
+						// 孙会话分组没有自己的计数按钮，按默认规则展开（数量少就展开）。
+						const grandChildren = props.childrenByParent.get(record.id);
+						return (
+							<div key={record.id} className="flex flex-col">
+								<LinkedChildRow record={record} link={link} ctx={ctx} moreActive={menu?.kind === "session" && menu.sessionId === record.id} />
+								<SessionChildBranch
+									ctx={ctx}
+									childrenByParent={props.childrenByParent}
+									linkByChildId={props.linkByChildId}
+									// 孙会话分组没有折叠按钮，且只可能因为父行可见才渲染：直接展开，否则会被默认收起藏掉。
+									linkedExpanded={true}
+									agentsExpanded={false}
+									onToggle={props.onToggle}
+									interactive={false}
+									groupKey={`${props.groupKey}:${record.id}`}
+									linkedChildren={grandChildren}
+									depth={depth + 1}
+								/>
+							</div>
+						);
+					})}
+				</CollapseMotion>
+				<CollapseMotion open={hasAgentsVisible} overflowVisibleWhenOpen>
+					<ChildGroupLabel icon={<Bot className="size-3" aria-hidden="true" />} label={t("sidebar.childGroupAgents")} count={totalAgents} onToggle={interactive ? () => props.onToggle(props.groupKey, "agents", totalAgents) : undefined} />
+					{allCodex.map((session) => (
+						<SubagentRow key={`codex:${session.id}`} session={session} codex ctx={ctx} moreActive={menu?.kind === "session" && menu.sessionId === session.id} />
+					))}
+					{allPi.map((session) => (
+						<SubagentRow key={`pi:${session.id}`} session={session} codex={false} ctx={ctx} moreActive={menu?.kind === "session" && menu.sessionId === session.id} />
+					))}
+				</CollapseMotion>
 			</div>
-		</div>
+		</CollapseMotion>
 	);
 }

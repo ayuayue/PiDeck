@@ -145,7 +145,9 @@
    strong 在 streamdown 里只带 font-semibold（无 color class），放在 utilities 层
    是为了与其余 md 覆盖同层，避免皮肤值被 legacy 默认值顶掉。 */
 .markdown-body strong,
-.markdown-body b {
+.markdown-body b,
+.markdown-body [data-streamdown="strong"] {
+  font-weight: 600;
   color: var(--color-md-strong);
 }
 .markdown-body em,
@@ -537,4 +539,72 @@
 
 [data-streamdown="table-body"] tr:nth-child(even) td {
   background: var(--color-surface-ink-subtle);
+}
+
+/* ── 流式 Markdown 格式收敛平滑过渡 ─────────────────────────────────────
+ * 搭配 streamingMarkdownTail + streamFadePlugin（仅活跃流式 tail 生效，终态零额外节点）：
+ * - 末尾裸开符号（`**`/`*`/`` ` ``/`###`/`>`）先降透明度静候；
+ * - 一旦闭合为真实格式元素：块级元素轻微上浮淡入，原始 MD 符号在 ::before（零布局占位）
+ *   从同位置左滑淡出，避免文字宽度与行高突跳造成的抖动抽搐。 */
+@keyframes pideck-md-block-in {
+  from {
+    opacity: 0.45;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes pideck-md-syntax-fade {
+  from {
+    opacity: 0.48;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-6px);
+  }
+}
+
+.markdown-body [data-md-pending-syntax] {
+  opacity: 0.45;
+  color: var(--color-text-tertiary);
+}
+
+.markdown-body [data-md-format-in="block"] {
+  animation: pideck-md-block-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.markdown-body [data-md-format-in="inline"] {
+  transition: color 200ms ease-out, background-color 200ms ease-out;
+}
+
+.markdown-body [data-md-syntax-out] {
+  position: relative;
+}
+
+.markdown-body [data-md-syntax-out]::before {
+  content: attr(data-md-syntax-out);
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  user-select: none;
+  font-weight: 400;
+  font-style: normal;
+  color: var(--color-text-tertiary);
+  white-space: nowrap;
+  animation: pideck-md-syntax-fade 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root[data-motion="reduced"] .markdown-body [data-md-syntax-out]::before {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-body [data-md-syntax-out]::before {
+    display: none;
+  }
 }

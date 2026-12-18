@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronRight, Ellipsis, GitBranch, HelpCircle, Plus } from "lucide-react";
+import { ChevronRight, Ellipsis, GitBranch, HelpCircle, Plus } from "lucide-react";
+import { CollapseMotion } from "../motion/collapse-motion";
 import type { AgentTab, Project, SessionRecord, WorktreeEntry } from "../../../../shared/types";
 import { useAtomValue } from "jotai";
 import type { SidebarController } from "../../hooks/useSidebarController";
@@ -82,7 +83,7 @@ export function WorktreeTree(props: {
 						title={mainCollapsed ? t("app.projectExpand") : t("app.projectCollapse")}
 						onClick={() => props.controller.toggleWorktreeSessions(mainSessionsKey)}
 					>
-						{mainCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+						<ChevronRight size={13} className={cn("transition-transform duration-base ease-out-quint", !mainCollapsed && "rotate-90")} />
 					</Button>
 					<Button
 						type="button"
@@ -140,11 +141,9 @@ export function WorktreeTree(props: {
 				</div>
 				{/* Worktree 模式下主工作区是默认展开的第一项；根项目历史必须挂在这里，
             不能等 Worktree 列表渲染完再由 ProjectTree 追加到所有工作区之后。 */}
-				{!mainCollapsed && (
-					<div id={mainRowId} className={cn("workspace-tree-main-sessions", workspaceSessionsClass)}>
-						<SessionTree project={props.project} sessions={props.sessions} agents={props.agents} currentSessionId={props.currentSessionId} controller={props.controller} actions={props.actions} />
-					</div>
-				)}
+				<CollapseMotion open={!mainCollapsed} overflowVisibleWhenOpen id={mainRowId} contentClassName={cn("workspace-tree-main-sessions", workspaceSessionsClass)}>
+					<SessionTree project={props.project} sessions={props.sessions} agents={props.agents} currentSessionId={props.currentSessionId} controller={props.controller} actions={props.actions} />
+				</CollapseMotion>
 			</section>
 
 			<section className="workspace-tree-list" aria-label={t("app.worktreeOtherWorkspaces")}>
@@ -207,7 +206,7 @@ function WorkspaceTreeRowView(props: {
 					disabled={!childProject}
 					onClick={() => props.controller.toggleWorktreeSessions(row.key)}
 				>
-					{expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+					<ChevronRight size={13} className={cn("transition-transform duration-base ease-out-quint", expanded && "rotate-90")} />
 				</Button>
 
 				<button
@@ -273,8 +272,8 @@ function WorkspaceTreeRowView(props: {
 				)}
 			</div>
 
-			{expanded && childProject && (
-				<div id={rowId} className={cn("workspace-tree-sessions", workspaceSessionsClass)}>
+			<CollapseMotion open={Boolean(expanded && childProject)} overflowVisibleWhenOpen id={rowId} className="min-w-0 basis-[calc(100%-24px)] ml-6" contentClassName="workspace-tree-sessions pl-2">
+				{childProject ? (
 					<SessionTree
 						project={childProject}
 						sessions={props.controller.catalog.sessionsByProject[childProject.id] ?? []}
@@ -286,8 +285,8 @@ function WorkspaceTreeRowView(props: {
 						visibleChildCount={props.controller.visibleChildCountFor(childProject.id)}
 						onShowMore={() => props.controller.showMoreChildren(childProject.id)}
 					/>
-				</div>
-			)}
+				) : null}
+			</CollapseMotion>
 		</div>
 	);
 }

@@ -250,6 +250,14 @@
   --animate-pideck-tree-in: pideck-tree-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-pideck-icon-pop: pideck-icon-pop 150ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-pideck-pop-in: pideck-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* 折叠展开过渡（Radix CollapsibleContent）：280ms 舒展进场 / 240ms 利落收起，
+     同步驱动 height 与 opacity，与下方 CollapseMotion 保持同一曲线与节奏。 */
+  --animate-pideck-collapsible-down: pideck-collapsible-down 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pideck-collapsible-up: pideck-collapsible-up 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  /* 工作中状态条 / 新增过程与工具卡片 / 折叠思维链换段入场：纯合成层底部轻滑入 + 淡入，
+     终态 transform: none 不留合成层，不干扰 ClearType 或子级 sticky 定位。 */
+  --animate-pideck-work-in: pideck-work-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pideck-step-in: pideck-step-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
 
   @keyframes pideck-spin {
     to {
@@ -334,6 +342,112 @@
       opacity: 1;
       transform: none;
     }
+  }
+
+  @keyframes pideck-collapsible-down {
+    0% {
+      height: 0;
+      opacity: 0;
+      overflow: hidden;
+    }
+    99% {
+      overflow: hidden;
+    }
+    100% {
+      height: var(--radix-collapsible-content-height, auto);
+      opacity: 1;
+      overflow: visible;
+    }
+  }
+
+  @keyframes pideck-collapsible-up {
+    from {
+      height: var(--radix-collapsible-content-height, auto);
+      opacity: 1;
+    }
+    to {
+      height: 0;
+      opacity: 0;
+    }
+  }
+
+  @keyframes pideck-work-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes pideck-step-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+/* ── 共享平滑折叠展开原语（CollapseMotion & 长消息高度过渡）─────────────────
+ * 基于 CSS Grid 0fr ↔ 1fr 真高度过渡：
+ * - 原生追踪流式增长内容（无需 ResizeObserver 写死 px，流式思考/工具/过程组不抖动）；
+ * - 配合 @starting-style 在首次挂载时即从 0fr 舒展到 1fr，且支持收起中途可中断反向展开；
+ * - 展开 280ms / 收起 240ms，缓动取与 --ease-out-quint 相同的字面量（避免 @theme inline
+ *   未输出变量到 :root 导致 transition 静默失效）；
+ * - 内层 display: flow-root 把子元素的 margin-top/bottom 锁进 0fr↔1fr 轨道，消除卸载末帧跳动；
+ * - 终态 transform: none 不留合成层，不降级 ClearType 也不破坏子级 sticky/fixed；
+ * - 减弱动效统一由文件末尾全局 0.001ms 规则接管，保证 transitionend 正常触发以完成卸载。 */
+@layer utilities {
+  .collapse-motion {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+    opacity: 1;
+    transition:
+      grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .collapse-motion[data-state="closed"] {
+    grid-template-rows: 0fr;
+    opacity: 0;
+    transition:
+      grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .collapse-motion[data-animate="true"][data-state="open"] {
+    @starting-style {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+  }
+  .collapse-motion-inner {
+    display: flow-root;
+    min-height: 0;
+    min-width: 0;
+    transform: none;
+    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .collapse-motion-inner[data-state="closed"] {
+    transform: translateY(-4px);
+    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .collapse-motion-inner[data-animate="true"][data-state="open"] {
+    @starting-style {
+      transform: translateY(-4px);
+    }
+  }
+  /* 超长消息 line-clamp 展开/收起高度过渡：与 CollapseMotion 共用同一拍时长与缓动。 */
+  .clamp-height-motion-open {
+    transition: max-height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .clamp-height-motion-close {
+    transition: max-height 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 

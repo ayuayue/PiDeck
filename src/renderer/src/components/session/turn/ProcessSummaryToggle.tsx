@@ -1,5 +1,6 @@
-import { Check, ChevronDown, ChevronRight, CircleAlert, ListTree, MessagesSquare, RotateCw, Sparkles, Wrench } from "lucide-react";
+import { Check, ChevronRight, CircleAlert, ListTree, MessagesSquare, RotateCw, Sparkles, Wrench } from "lucide-react";
 import { memo, useContext } from "react";
+import { cn } from "../../../lib/utils";
 import { MessageScrollerGeometryContext } from "../../agents/message-scroller-context";
 import { t } from "../../../i18n";
 import type { ProcessSummary } from "../timeline/segmentSummary";
@@ -60,7 +61,9 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 				<span className="execution-summary-icon">
 					<ListTree size={13} />
 				</span>
-				<span className="execution-summary-chevron">{props.expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}</span>
+				<span className="execution-summary-chevron">
+					<ChevronRight size={13} className={cn("transition-transform duration-base ease-out-quint", props.expanded && "rotate-90")} />
+				</span>
 			</span>
 			<span className="execution-summary-copy">
 				<span className="execution-summary-title">{t("activity.executionTitle")}</span>
