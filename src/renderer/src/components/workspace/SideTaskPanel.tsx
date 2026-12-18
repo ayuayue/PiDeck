@@ -14,33 +14,29 @@ function SideTaskChip(props: { sessionId: string; active: boolean; onSelect: (se
 	const record = useAtomValue(sessionRecordByIdAtomFamily(props.sessionId));
 	if (!record) return null;
 	return (
-		<div className="group relative shrink-0" role="presentation">
-			<Button
+		<div className={cn("group inline-flex h-7 max-w-44 shrink-0 items-center rounded-md text-xs transition-colors", props.active ? "active bg-secondary text-secondary-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground")} role="presentation">
+			<button
 				type="button"
-				variant={props.active ? "secondary" : "ghost"}
-				size="sm"
 				title={record.title}
 				aria-current={props.active ? "true" : undefined}
 				data-testid={`side-task-chip-${props.sessionId}`}
-				className={cn("max-w-40 gap-1 rounded-md pl-2 pr-6 text-xs", props.active && "active")}
+				className="flex h-full min-w-0 flex-1 items-center gap-1.5 rounded-l-md pl-2 pr-1 text-left font-medium outline-none focus-visible:ring-1 focus-visible:ring-ring"
 				onClick={() => props.onSelect(props.sessionId)}
 			>
 				<PanelRight size={12} className="shrink-0 opacity-70" aria-hidden="true" />
 				<span className="truncate">{record.title || t("sideTask.untitled")}</span>
-			</Button>
+			</button>
 			{/* 释放（清标记）而非删除：会话本身留在左栏，与抽屉活动栏移除 tab 的 X 语义一致 */}
-			<Button
+			<button
 				type="button"
-				variant="ghost"
-				size="icon"
 				title={t("sideTask.release")}
 				aria-label={t("sideTask.release")}
 				data-testid={`side-task-release-${props.sessionId}`}
-				className={cn("absolute top-1/2 right-1 z-10 size-4 -translate-y-1/2 rounded-full p-0 text-muted-foreground transition-opacity hover:bg-bg-hover hover:text-text-primary focus-visible:opacity-100", props.active ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
+				className={cn("mr-1 inline-flex size-4 shrink-0 items-center justify-center rounded-sm text-muted-foreground transition-opacity hover:bg-bg-hover hover:text-text-primary focus-visible:opacity-100", props.active ? "opacity-100" : "opacity-0 group-hover:opacity-100")}
 				onClick={() => props.onRelease(props.sessionId)}
 			>
 				<X size={10} />
-			</Button>
+			</button>
 		</div>
 	);
 }

@@ -169,6 +169,9 @@ import { useSessionWorkspaceChrome } from "./hooks/useSessionWorkspaceChrome";
 import { useSessionIdAliasMigration } from "./hooks/useSessionIdAliasMigration";
 import { useQuickTask } from "./hooks/useQuickTask";
 import { useSideTasks } from "./hooks/useSideTasks";
+import { useSideChat } from "./hooks/useSideChat";
+import { SideChatSplitHost } from "./components/workspace/SideChatSplitHost";
+import { SideChatSplitPane } from "./components/workspace/SideChatSplitPane";
 import { HostPluginPageOverlay } from "./components/plugins/HostPluginPageOverlay";
 import { useHostPluginPageTab } from "./hooks/useHostPluginPageTab";
 import { TerminalDockPanel } from "./components/terminal/TerminalDockPanel";
@@ -1325,6 +1328,16 @@ export function App() {
 		revealSessionSurface: workbench.revealSession,
 	});
 
+	// 中间栏一次性「侧边提问」分栏：划选触发、未发送同源草稿聚合、已发对话自动开新 Tab、支持转正回主区与左栏。
+	const [sideChatWidth, setSideChatWidth] = useState(0);
+	const sideChat = useSideChat({
+		backend: effectiveAgentBackend,
+		activeProjectId,
+		activeSessionId: currentSessionId,
+		showToast,
+		onPromoteToSession: (projectId, sessionId) => openSidebarSessionByIdWithTab(projectId, sessionId, "permanent"),
+	});
+
 	/** 有效文件路径白名单：仅工作区真实存在的 @ 引用渲染为 chip */
 	const validFilePaths = useMemo(() => new Set(flatFiles.map((f) => f.relativePath)), [flatFiles]);
 
@@ -1992,49 +2005,51 @@ export function App() {
 	) : null;
 
 	const chatPaneContentNode = (
-		<WorkbenchStage
-			simple={simpleMode}
-			contentChrome={<WorkbenchFileTabs tabs={workbench.editorTabs} onSelect={selectWorkbenchTab} onClose={closeWorkbenchTab} onPromote={promotePreviewEditorTab} />}
-			chrome={sessionTabsBarNode}
-			layout={workbench.layout}
-			hasContent={workbench.showsContent}
-			// 插件页面式面板：以工作区会话列上的非模态覆盖层呈现（presentation:"page"），
-			// 会话树保持挂载，关闭覆盖层即原样还原（滚动/草稿/终端内存态不丢）。
-			session={
-				<div className="relative flex h-full min-h-0 min-w-0 flex-col">
-					{chatPaneSessionNode}
-					<HostPluginPageOverlay projectId={activeProject?.id} sessionId={currentSessionId} />
-					{/* 页面式工作区（定时任务 / 智能体）：会话 Tab 栏里的专属页面 Tab，覆盖会话列；
-					    关闭 Tab 才卸载，失活时 hidden 保留页面内状态 */}
-					<AutomationPage
-						active={activeWorkspacePage === "automation"}
-						onViewSession={(projectId, sessionId) => {
-							void openSidebarSessionByIdWithTab(projectId, sessionId, "permanent");
-						}}
-					/>
-					<AgentMarketPage active={activeWorkspacePage === "agents"} onUseAgent={handleAgentUseAgent} />
-					{/* 收藏：整条回复 / 划选片段的本地快照，页面式 Tab（与智能体同一层级） */}
-					<FavoritesPage active={activeWorkspacePage === "favorites"} />
-					{/* 设置：从 80vw×80vh 弹框迁成会话列页面（不再遮住工作区），失活只 hidden 保挂载，
-					    关闭 Tab 才卸载（内存草稿随之丢弃，所以关闭叉先走页面的未保存确认） */}
-					<SettingsFeatureRoot
-						settings={settings}
-						piUpdate={piUpdate}
-						webServiceChanging={webServiceChanging}
-						onRestartWebService={restartWebService}
-						appInfo={appInfo}
-						onChange={updateSettings}
-						projects={projects}
-						projectId={activeProject?.id}
-						projectKind={activeProject?.kind}
-						projectName={activeProject?.name}
-						closeRequestRef={settingsCloseRequestRef}
-					/>
-				</div>
-			}
-			content={workbenchContentNode}
-			onContentWidthChange={workbench.onContentWidthChange}
-		/>
+		<SideChatSplitHost open={sideChat.open} onSideWidthChange={setSideChatWidth} sidePane={sideChat.open ? <SideChatSplitPane controller={sideChat} paneServices={sessionPaneServices} /> : null}>
+			<WorkbenchStage
+				simple={simpleMode}
+				contentChrome={<WorkbenchFileTabs tabs={workbench.editorTabs} onSelect={selectWorkbenchTab} onClose={closeWorkbenchTab} onPromote={promotePreviewEditorTab} />}
+				chrome={sessionTabsBarNode}
+				layout={workbench.layout}
+				hasContent={workbench.showsContent}
+				// 插件页面式面板：以工作区会话列上的非模态覆盖层呈现（presentation:"page"），
+				// 会话树保持挂载，关闭覆盖层即原样还原（滚动/草稿/终端内存态不丢）。
+				session={
+					<div className="relative flex h-full min-h-0 min-w-0 flex-col">
+						{chatPaneSessionNode}
+						<HostPluginPageOverlay projectId={activeProject?.id} sessionId={currentSessionId} />
+						{/* 页面式工作区（定时任务 / 智能体）：会话 Tab 栏里的专属页面 Tab，覆盖会话列；
+						    关闭 Tab 才卸载，失活时 hidden 保留页面内状态 */}
+						<AutomationPage
+							active={activeWorkspacePage === "automation"}
+							onViewSession={(projectId, sessionId) => {
+								void openSidebarSessionByIdWithTab(projectId, sessionId, "permanent");
+							}}
+						/>
+						<AgentMarketPage active={activeWorkspacePage === "agents"} onUseAgent={handleAgentUseAgent} />
+						{/* 收藏：整条回复 / 划选片段的本地快照，页面式 Tab（与智能体同一层级） */}
+						<FavoritesPage active={activeWorkspacePage === "favorites"} />
+						{/* 设置：从 80vw×80vh 弹框迁成会话列页面（不再遮住工作区），失活只 hidden 保挂载，
+						    关闭 Tab 才卸载（内存草稿随之丢弃，所以关闭叉先走页面的未保存确认） */}
+						<SettingsFeatureRoot
+							settings={settings}
+							piUpdate={piUpdate}
+							webServiceChanging={webServiceChanging}
+							onRestartWebService={restartWebService}
+							appInfo={appInfo}
+							onChange={updateSettings}
+							projects={projects}
+							projectId={activeProject?.id}
+							projectKind={activeProject?.kind}
+							projectName={activeProject?.name}
+							closeRequestRef={settingsCloseRequestRef}
+						/>
+					</div>
+				}
+				content={workbenchContentNode}
+				onContentWidthChange={workbench.onContentWidthChange}
+			/>
+		</SideChatSplitHost>
 	);
 
 	// ── DrawerSurface port objects (stable via useMemo) ──
@@ -2112,7 +2127,7 @@ export function App() {
 					listCollapsed,
 					listWidth,
 					drawer: { workspace, drawer, drawerCollapsed, drawerWidth, drawerPorts, scratchPad, sideTasks, forkAtEntry },
-					panes: { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth: workbench.contentWidth, sidebarContentNode, chatPaneContentNode, sessionStatusPlacement },
+					panes: { bootstrapProps, quickTask, sessionPaneServices, chatPaneRef, terminalRowHeight, workbenchContentWidth: workbench.contentWidth + sideChatWidth, sidebarContentNode, chatPaneContentNode, sessionStatusPlacement },
 					rewindSupported,
 					rpcLogTabTargetAgentId,
 				}}

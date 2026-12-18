@@ -712,3 +712,36 @@ test("wsl identity adoption never rewrites native records that happen to share t
 		assert.equal(catalog.get("native-record").wslDistro, undefined);
 	});
 });
+
+test("attachRuntime merges a fresh provisional draft with a scanned unowned duplicate instead of refusing due to unowned titles", async () => {
+	const scannedDuplicate = entry({
+		id: "scanned-unowned-duplicate",
+		title: '<quoted_context label="quote">',
+		titleLocked: false,
+		titleOrigin: undefined,
+		status: "active",
+		filePath: SESSION_PATH,
+		createdAt: 20,
+		updatedAt: 200,
+	});
+	await withCatalog([scannedDuplicate], async ({ catalog }) => {
+		await catalog.load();
+		const draft = await catalog.createDraft({
+			projectId: "project-1",
+			title: "新建侧边提问",
+			environment: "native",
+		});
+		const attached = await catalog.attachRuntime({
+			sessionId: draft.id,
+			filePath: SESSION_PATH,
+			piSessionId: "pi-side",
+			promoteToActive: true,
+		});
+		assert.equal(attached.id, draft.id);
+		assert.equal(catalog.listEntries().length, 1);
+		assert.equal(catalog.listEntries()[0].id, draft.id);
+		assert.equal(attached.title, "新建侧边提问");
+		assert.deepEqual([...(attached.mergedSessionIds ?? [])], [scannedDuplicate.id]);
+		assert.equal(attached.originKey, buildSessionOriginKey({ ...draft, filePath: SESSION_PATH }));
+	});
+});

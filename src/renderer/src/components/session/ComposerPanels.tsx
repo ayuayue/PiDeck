@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUp, ChevronDown, ChevronUp, Clock, Copy, FileText, FolderOpen, ListOrdered, LoaderCircle, Pause, Pencil, Send, Split, Square, X, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowUp, ChevronDown, ChevronUp, Clock, Copy, FileText, FolderOpen, ListOrdered, LoaderCircle, Pause, Pencil, Send, Square, X, XCircle } from "lucide-react";
 import { useId, useRef, type RefObject } from "react";
 import { useAtomValue } from "jotai";
 import type { ImageContent } from "../../../../shared/types";
@@ -20,7 +20,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { VirtualStack, VIRTUAL_STACK_MIN_ROWS } from "../ui-shadcn/virtual-stack";
 import { sessionRecordByIdAtomFamily } from "../../atoms";
 import { sessionRuntimeBySessionIdAtomFamily } from "../../atoms/session-selectors";
-import { useAskPanel } from "../../hooks/useAskPanel";
 import { queueDrainSuppressedByIdAtom } from "../../atoms/composer-atoms";
 import { isSessionRuntimeBusy } from "../../hooks/useSessionTimelineController";
 import { isLiveRuntimeStatus } from "../../utils/sessionCommands";
@@ -142,7 +141,6 @@ function QueuedPromptRow(props: {
 	onSendNow: (sessionId: string, promptId: string) => void;
 	/** ACP 忙时「立即发送」的前置：结束当前回合，否则协议层只会拒收。 */
 	onStopTurn?: (sessionId: string) => void;
-	onSendAsk: (prompt: QueuedPromptSnapshot) => void;
 	/** 行根标签：短列表保持 `ul > li`；虚拟化时行被套进 `<div data-index>`，`li` 的父元素不再是 `ul`（非法 HTML），改走 `div[role=listitem]`。 */
 	as?: "li" | "div";
 }) {
@@ -156,12 +154,9 @@ function QueuedPromptRow(props: {
 	const canChangeBehavior = canChangeQueuedPromptBehavior(status);
 	const isSteer = props.prompt.behavior === "steer";
 	const isFollowUp = props.prompt.behavior === "followUp" || props.prompt.behavior === "direct";
-	// 并行问询只投递纯文本，带图的排队项不能误丢附件。
-	const canAsk = canChangeBehavior && Boolean((props.prompt.message || props.prompt.displayText).trim()) && !props.prompt.images?.length;
 	const retractTitle = [t("app.retractToInput"), !retractHint.disabled ? "" : retractHint.reason === "unknown" ? t("app.queuedRetractDisabledUnknown") : t("app.queuedRetractDisabledSending")].filter(Boolean).join("\n");
 	const discardTitle = discardHint.disabled ? [t("app.retractDiscard"), t("app.queuedDiscardDisabledSending")].filter(Boolean).join("\n") : t("app.retractDiscard");
 	const followUpTitle = canChangeBehavior ? t("app.sendFollowUpHint") : t("app.queuedBehaviorLocked");
-	const askTitle = !canChangeBehavior ? t("app.queuedBehaviorLocked") : props.prompt.images?.length ? t("app.queuedAskUnsupported") : t("app.sendAskTitle");
 	// 立即发送：pi/dsh 忙时插进当前回合（不结束正在进行的回答）；ACP 协议只接受「新回合」，
 	// 忙时必须前置一步停止——把「停 + 发」合成一次点击，用户不用再先停再撤回进输入框。
 	const stopsTurn = props.agentBusy && !props.steerSupported;
@@ -217,9 +212,6 @@ function QueuedPromptRow(props: {
 						<ListOrdered size={14} strokeWidth={2} aria-hidden="true" />
 					</Button>
 				) : null}
-				<Button variant="ghost" size="icon-xs" className={actionClass} aria-label={t("app.sendAskTitle")} title={askTitle} disabled={!canAsk} onClick={() => props.onSendAsk(props.prompt)}>
-					<Split size={14} strokeWidth={2} aria-hidden="true" />
-				</Button>
 				<Button
 					variant="ghost"
 					size="icon-xs"
@@ -250,7 +242,7 @@ function QueuedPromptRow(props: {
 /**
  * composer 上方的排队消息卡（移植自 dsh-web QueueDock 的独立卡形态）。
  * 与 todo / goal 同列同宽：1 条直接一行；多条默认折叠计数头，展开后 180px 内滚动。
- * 行内操作：插入当前回合 / 排队下一轮 / 并行发送，以及撤回进输入框 / 丢弃。
+ * 行内操作：立即发送 / 排队下一轮，以及撤回进输入框 / 丢弃。
  * ACP 没有 steer 通道：行内在原「加入当前回合」的位置固定改成立即发送，行为切换不再展示。
  */
 export function QueuedPromptPanel(props: {
@@ -270,7 +262,6 @@ export function QueuedPromptPanel(props: {
 	const sessionRecord = useAtomValue(sessionRecordByIdAtomFamily(sessionId ?? ""));
 	// 停止响应后的队列抑制（toast 瞬时易逝）：面板常驻提示用户队列不会自动发送，需再发一条消息恢复。
 	const drainSuspended = useAtomValue(queueDrainSuppressedByIdAtom)[sessionId ?? ""] === true;
-	const askPanel = useAskPanel();
 	const backend = runtime?.backend ?? sessionRecord?.backend;
 	// ACP 回合结算后 status 可能滞后为 running：isTurnActive=false 视为空闲（与 composer 发送判定同口径）。
 	const agentBusy = isSessionRuntimeBusy(runtime?.status, runtime?.state, backend === "acp" ? "acp" : undefined);
@@ -293,23 +284,6 @@ export function QueuedPromptPanel(props: {
 	const ListTag: "ul" | "div" = virtualizeRows ? "div" : "ul";
 	const ItemTag: "li" | "div" = virtualizeRows ? "div" : "li";
 	const listVisible = !multiple || !collapsed;
-
-	const sendAsk = (prompt: QueuedPromptSnapshot) => {
-		const projectId = sessionRecord?.projectId;
-		const text = prompt.message.trim() || prompt.displayText.trim();
-		if (!projectId || !text) return;
-		// 上下文继承由 useAskPanel 按 originSessionId 统一生成（见 utils/askPanelContextSource.ts），
-		// 队列面板与输入框「并行发送」共用同一口径，避免某条入口漏传 context。
-		// 并行是立刻开独立会话，不再占着当前会话队列；成功后再从排队区拿掉。
-		void askPanel
-			.sendToAsk(projectId, text, {
-				// 记录来源主会话：详情浮层「插入主会话 composer」时把回答送回这个会话
-				originSessionId: sessionId,
-			})
-			.then((ok) => {
-				if (ok) props.onDiscard(sessionId, prompt.id);
-			});
-	};
 
 	return (
 		<ComposerWidgetFrame ref={props.trackRef} className="queued-track" data-testid="session-queue-strip" aria-label={t("app.queuedMessagesLabel")}>
@@ -352,7 +326,6 @@ export function QueuedPromptPanel(props: {
 								onChangeBehavior={props.onChangeBehavior}
 								onSendNow={props.onSendNow}
 								onStopTurn={props.onStopTurn}
-								onSendAsk={sendAsk}
 							/>
 						)}
 					/>
@@ -408,14 +381,10 @@ export function ComposerSendControls(props: {
 	isGeneratingImage?: boolean;
 	onSend: () => void;
 	onStop: () => void;
-	/** 拆分菜单：加入当前回合（steer）。仅忙碌时可用，由组件内部按 isAgentBusy 禁用。 */
+	/** 拆分菜单：加入当前回合（steer）。仅忙碌时可用。 */
 	onSendSteer?: () => void;
 	/** 拆分菜单：排队到下一轮（followUp）。 */
 	onSendFollowUp?: () => void;
-	/** 拆分菜单：并行发送（新建独立会话后台处理）。无图片附件时可用。 */
-	onSendParallel?: () => void;
-	/** 并行发送可用性（如有图片附件则置灰）。 */
-	canSendParallel?: boolean;
 }) {
 	const sendKeyHint = useSendShortcutKeyHint();
 	// 主题色圆钮（随外观主题主色：经典=近黑、森系绿=鼠尾草绿）。
@@ -434,10 +403,8 @@ export function ComposerSendControls(props: {
 	// title 上的键帽跟随「发送快捷键」设置，用户才知道自己那套键怎么一键发出。
 	const sendTitle = primaryStops ? label : `${label} ${sendKeyHint}`;
 	const disabled = primaryStops ? false : props.isAgentStarting || props.isGeneratingImage || !props.canSend;
-	// 拆分菜单：把「加入当前回合 / 排队到下一轮 / 并行发送」从「发出后的队列行」前置到发送现场，
-	// 让用户在发送前就能发现这三种投递方式（此前只能发出去之后在队列面板里逐条切换）。
-	// 菜单项可用性按当前状态收口：加入当前回合仅忙碌时可用；并行要求无图片附件。
-	const hasSplitMenu = Boolean(props.onSendSteer || props.onSendFollowUp || props.onSendParallel);
+	// 拆分菜单：同时支持 steer 与 followUp 的后端（pi / DSH）常驻展示双投递方式下拉；ACP 无 steer 通道保持单按钮。
+	const hasSplitMenu = Boolean(props.onSendSteer && props.onSendFollowUp);
 	const splitDisabled = props.isAgentStarting || props.isGeneratingImage || !props.canSend;
 	return (
 		// shadcn ButtonGroup 官方 split-button 形态：主钮 + caret 两段贴合成一颗圆角矩形
@@ -457,7 +424,7 @@ export function ComposerSendControls(props: {
 				size="icon-sm"
 				/* 停止态切 danger 红（用户约定：停止是「打断」动作，红色可打断感）；
 				   发送态维持主题色 accent。hover 同一配方（88% 混黑加深），只换基色。 */
-				className={`composer-send-primary size-7 rounded-l-md px-0 text-[var(--color-text-inverse)] shadow-none ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
+				className={`composer-send-primary size-7 ${hasSplitMenu ? "rounded-l-md" : "rounded-md"} px-0 text-[var(--color-text-inverse)] shadow-none ${primaryStops ? "bg-[var(--color-danger)] hover:bg-[color:color-mix(in_srgb,var(--color-danger)_88%,black)]" : "bg-[var(--color-accent)] hover:bg-[color:color-mix(in_srgb,var(--color-accent)_88%,black)]"}`}
 				/* 可访问名保持「发送」：键帽是鼠标悬停提示，塞进 aria-label 会让读屏念出 ↵/⇧ 符号，
 				   也会改掉 13 处 e2e 依赖的 aria-label。 */
 				aria-label={label}
@@ -504,15 +471,6 @@ export function ComposerSendControls(props: {
 								<span className="flex min-w-0 flex-1 flex-col">
 									<span>{t("app.sendFollowUpTitle")}</span>
 									<span className="truncate text-micro text-muted-foreground">{t("app.sendFollowUpDesc")}</span>
-								</span>
-							</DropdownMenuItem>
-						) : null}
-						{props.onSendParallel ? (
-							<DropdownMenuItem disabled={props.canSendParallel === false} onSelect={() => props.onSendParallel?.()}>
-								<Split size={14} strokeWidth={2} aria-hidden="true" />
-								<span className="flex min-w-0 flex-1 flex-col">
-									<span>{t("app.sendAskTitle")}</span>
-									<span className="truncate text-micro text-muted-foreground">{t("app.sendAskDesc")}</span>
 								</span>
 							</DropdownMenuItem>
 						) : null}

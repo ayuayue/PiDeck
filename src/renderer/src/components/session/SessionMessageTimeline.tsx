@@ -113,8 +113,8 @@ type TimelineInteractionProps = {
 	onToast: (message: string) => void;
 	/** 新建 Agent 的空时间线快捷操作：只写入 composer，不自动投递。 */
 	onQuickPrompt?: (prompt: string) => void;
-	/** 当前会话的阻塞式交互（如 ask_question），由时间线统一承载滚动与底部定位。 */
-	runtimeUi?: ReactNode;
+	/** 自定义空会话占位（侧边提问分栏使用居中轻引导，同时输入框固定在列底）。 */
+	emptyStateOverride?: ReactNode;
 	/** 最新回复后唯一的动作落点；内容由本栏 composer 投入，不给历史每轮复制按钮。 */
 	replyActionsRef?: Ref<HTMLDivElement>;
 };
@@ -981,7 +981,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 
 			{/* ACP 激活重放窗口期不挂居中起始页：输入框已经钉在列底（见 shouldMountBottomComposer 的
 			    isHistoryRestorePending），这里再挂一个会在重放落地时换宿主、丢焦点。 */}
-			{hasActiveConversation && !isConversationLoading && paginatedMessages.length === 0 && !sessionFileMissing && !acpRestorePending && <SessionStartSurface sessionId={sessionId} />}
+			{hasActiveConversation && !isConversationLoading && paginatedMessages.length === 0 && !sessionFileMissing && !acpRestorePending && (props.emptyStateOverride ?? <SessionStartSurface sessionId={sessionId} />)}
 
 			{/* 浏览时保留当前阅读行，跟底时由滚动器控制位置。 */}
 			{hasActiveConversation && !isConversationLoading && paginatedMessages.length > 0 && (
@@ -1010,11 +1010,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					{props.replyActionsRef ? <div key={sessionId} ref={props.replyActionsRef} data-session-id={sessionId} data-testid="session-reply-actions-target" className="min-w-0 empty:hidden" /> : null}
 				</MessageMenuBoundary>
 			)}
-
-			{/* 时间线内的 Ask 通道只服务于并行问询浮层（AskPanelOverlay / OwnedSessionMessageTimeline）；
-			    主会话栏的阻塞式 Ask 已改由 SessionView 钉在对话区下方（issue #230），不再走这里。
-			    这里仍用正常流布局而不是 sticky/z-index，避免覆盖最后一条工具调用或回答。 */}
-			{props.runtimeUi ? <div className="session-runtime-ui mx-auto w-full min-w-0 empty:hidden">{props.runtimeUi}</div> : null}
 
 			{/* 发送定位垫片：让长历史下的新消息即使尚未有足够自然内容，也能平滑到视口顶部。 */}
 			<div aria-hidden="true" data-send-scroll-spacer="true" className="shrink-0" />

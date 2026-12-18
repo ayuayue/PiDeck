@@ -185,6 +185,22 @@ export type ExpandedSessionBlock = {
 };
 
 const REFERENCED_SESSION_RE = /<referenced_session\s+name="([^"]*)">\r?\n([\s\S]*?)\r?\n<\/referenced_session>/g;
+const SIDE_CONTEXT_RE = /<pideck_side_context>\r?\n?[\s\S]*?(?:<\/pideck_side_context>|$)/gi;
+
+/** 侧边提问注入的隐藏背景上下文块：模型可见，UI 与标题彻底剥除。 */
+export function formatSideContextBlock(text: string): string {
+	const safeText = sanitizeBlockClosingTag(text.trim(), "pideck_side_context");
+	return `<pideck_side_context>\n${safeText}\n</pideck_side_context>`;
+}
+
+/** 从消息文本中剥除侧边提问注入的隐藏背景块（含尾部截断残留）。 */
+export function stripSideContextBlocks(text: string): string {
+	if (!text.includes("<pideck_side_context")) return text;
+	return text
+		.replace(SIDE_CONTEXT_RE, "")
+		.replace(/\n{3,}/g, "\n\n")
+		.trim();
+}
 
 /**
  * 从消息文本中解析已展开的会话引用块（`&会话名` → `<referenced_session name="…">…</referenced_session>`）。
@@ -284,19 +300,20 @@ function expandedRefBlockLabel(block: ExpandedRefBlock): string {
  * 避免这些 UI 暴露模型需要的 XML 上下文。顺序按原位置保留。
  */
 export function replaceExpandedRefBlocksWithLabels(text: string): string {
-	if (!text.includes("<quoted_context") && !text.includes("<referenced_session") && !text.includes("<skill") && !text.includes("<prompt_template")) {
-		return text;
+	const clean = stripSideContextBlocks(text);
+	if (!clean.includes("<quoted_context") && !clean.includes("<referenced_session") && !clean.includes("<skill") && !clean.includes("<prompt_template")) {
+		return clean;
 	}
-	const blocks = parseExpandedRefBlocks(text);
-	if (blocks.length === 0) return text;
+	const blocks = parseExpandedRefBlocks(clean);
+	if (blocks.length === 0) return clean;
 	const parts: string[] = [];
 	let cursor = 0;
 	for (const block of blocks) {
-		if (block.start > cursor) parts.push(text.slice(cursor, block.start));
+		if (block.start > cursor) parts.push(clean.slice(cursor, block.start));
 		parts.push(expandedRefBlockLabel(block));
 		cursor = block.end;
 	}
-	if (cursor < text.length) parts.push(text.slice(cursor));
+	if (cursor < clean.length) parts.push(clean.slice(cursor));
 	return parts.join("");
 }
 
@@ -312,7 +329,7 @@ export function textForSessionTitle(text: string): string {
 	// 视觉桥块先剥：图片在 input 阶段被转成「[图片 #N…]＋视觉模型描述」追加在正文后，
 	// 标记行与描述都不是用户手写的话；只发图不写字时剥完为空，调用方回退到 assistant 首条文本
 	//（2026-10 现场：只发图的消息把会话自动命名为「[图片 #1（视觉桥已查看…）]」）。
-	const stripped = extractVisionBridgeBlocks(text).text;
+	const stripped = extractVisionBridgeBlocks(stripSideContextBlocks(text)).text;
 	if (!stripped.includes("<")) return stripped;
 	const blocks = parseExpandedRefBlocks(stripped);
 	if (blocks.length === 0) return stripped;
@@ -341,6 +358,7 @@ export function looksLikeExpandedRefBlockTitle(title: string | undefined): boole
 	// 视觉桥标记开头的存量脏标题按用户决定不自动重命名（旧会话名保持稳定），
 	// 不在此判定；新会话的正确命名由 textForSessionTitle 剥块保证。
 	if (!title?.includes("<")) return false;
+	if (/<pideck_side_context\b/i.test(title)) return true;
 	// 完整块（带闭合标签）一定能解析出来，块不在开头（`帮我看看 <quoted_context …>`）也命中。
 	if (parseExpandedRefBlocks(title).length > 0) return true;
 	// 写入方截断/只落了半个块时没有闭合标签，按「带 name/label 属性的块开标签」判定。

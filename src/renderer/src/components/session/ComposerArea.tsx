@@ -66,6 +66,8 @@ export type ComposerAreaProps = {
 	additionalMenuItems?: ReactNode;
 	/** 起始页项目上下文，用于区分起始页布局；不在外部状态行渲染。 */
 	contextBar?: ReactNode;
+	/** 紧凑模式（侧边对话抽屉）：隐藏外置底栏状态行，专注输入体验。 */
+	compact?: boolean;
 };
 
 /** footer 同时带标准 CSS 与自定义封顶变量；交叉类型避免 `as` 强转。 */
@@ -294,7 +296,7 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 				) : null}
 				{toolbar}
 			</div>
-			{statusBar}
+			{props.compact ? null : statusBar}
 		</>
 	);
 
@@ -458,8 +460,6 @@ export const ComposerArea = forwardRef<HTMLElement, ComposerAreaProps>(function 
 													onStop={composer.delivery.abort}
 													onSendSteer={composer.delivery.sendSteer}
 													onSendFollowUp={composer.delivery.sendFollowUp}
-													onSendParallel={composer.delivery.sendParallel}
-													canSendParallel={composer.delivery.canSendParallel}
 												/>
 											}
 										/>

@@ -6,7 +6,7 @@ import type { ScrollIntentSource, ScrollUserIntent } from "../../../lib/stick-to
 /**
  * 时间线控制器对外契约（2026-12 从 useSessionTimelineController 提出）。
  *
- * 只有类型、没有实现：会话面板（SessionMessageTimeline / SessionView / OwnedSessionMessageTimeline
+ * 只有类型、没有实现：会话面板（SessionMessageTimeline / SessionView
  * 等）按这份形状接线，宿主 hook 与按域拆出的子 hook 共同填满它。搬出来是为了让
  * 「面板能用什么」与「hook 怎么实现」分开读，实现文件不再被 100 行类型挡在前面。
  */

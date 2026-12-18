@@ -126,6 +126,9 @@ export async function mergeScannedIntoCatalog(host: ScannedMergeHost, projectId:
 					const entry = entries[index]!;
 					if (entry.source !== "pi") continue;
 					if (!entry.originKey || !invalidOrigins.has(entry.originKey)) continue;
+					// 新激活/流式中的会话可能先落出 0 字节 JSONL 再写入首行 session 头：
+					// 运行时活跃时不得按无效头剔除（与上方 externallyMissingIds 的 livenessProbe 同理）。
+					if (host.livenessProbe?.(entry.id)) continue;
 					entries.splice(index, 1);
 					changed = true;
 				}

@@ -29,6 +29,12 @@ export type ChatSessionPaneProps = {
 	 * 但渲染完全冻结，也不登记可见。登记的话主进程会继续推 live 流。
 	 */
 	parked?: boolean;
+	/** 紧凑模式（侧边对话分栏）：省略重复会话头与输入框底部外置状态行。 */
+	compact?: boolean;
+	/** 空会话时依然把普通底部输入框固定在列底（用于一次性侧边提问分栏）。 */
+	pinBottomComposer?: boolean;
+	/** 自定义空会话占位内容（用于侧边提问分栏的居中轻引导）。 */
+	emptyStateOverride?: React.ReactNode;
 };
 
 /**
@@ -36,7 +42,7 @@ export type ChatSessionPaneProps = {
  * 共享服务来自 SessionPaneServices；Tab 栏由 App 外置统一挂载。
  */
 export function ChatSessionPane(props: ChatSessionPaneProps) {
-	const { sessionId, focused, onFocusPane, splitPane = false, parked = false } = props;
+	const { sessionId, focused, onFocusPane, splitPane = false, parked = false, compact = false, pinBottomComposer = false, emptyStateOverride } = props;
 	const services = useSessionPaneServices();
 	const setPendingMessageJump = useSetAtom(pendingMessageJumpAtom);
 	const pendingJump = useAtomValue(pendingMessageJumpAtom);
@@ -160,6 +166,9 @@ export function ChatSessionPane(props: ChatSessionPaneProps) {
 				terminalRowHeight={layout.terminalRowHeight}
 				activeQueuedPrompts={activeQueuedPrompts}
 				queuedTrackRef={localQueuedTrackRef}
+				compact={compact}
+				pinBottomComposer={pinBottomComposer}
+				emptyStateOverride={emptyStateOverride}
 			/>
 		</SessionPaneRenderModeContext.Provider>
 	);

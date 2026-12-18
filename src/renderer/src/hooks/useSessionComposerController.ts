@@ -78,7 +78,6 @@ import { formatFilePathRef, type ComposerChip } from "../components/session/comp
 import type { ComposerCaretRequest } from "../components/session/composer/types";
 import { getComposerCaretCoords, getComposerCaretOffset, getComposerCaretBlockEdge, getComposerSelectionRange, isComposerAtVisualEdge } from "../components/session/composer/caretCoords";
 import { desktopApi } from "../desktopApi";
-import { useAskPanel } from "./useAskPanel";
 import { useComposerDirectoryDrilldown } from "./session/composer/useComposerDirectoryDrilldown";
 import { useComposerGeneration } from "./session/composer/useComposerGeneration";
 import { useComposerSendInteraction } from "./session/composer/useComposerSendInteraction";
@@ -1243,9 +1242,6 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		enqueue,
 	});
 
-	// 并行发送（拆分菜单「并行发送」）：把当前草稿文本送进独立 Ask 会话后台处理，不打断当前会话。
-	// useAskPanel 内部用全局 atom 管会话/胶囊状态，会话各处共享同一实例，重复调用安全。
-	const askPanel = useAskPanel();
 	// 生图 / 生视频提交（占位消息上屏、门禁、结果回填）：独立后端链路，整域搬进子 hook。
 	const { persistImageGenSelection, generateImage, submitVideo, confirmVideoGen, cancelVideoGen, generatingImage, submittingVideo, videoConfirmPending } = useComposerGeneration({
 		sessionId,
@@ -1699,22 +1695,6 @@ export function useSessionComposerController(options: UseSessionComposerControll
 			 * submittingVideo 与 canSend 一致纳入（Wave 4 状态统一）：视频提交中任何发送入口都应锁。
 			 */
 			canSendQuickMessage: !isStarting && !generatingImage && !submittingVideo && (!isDshBackend || runtime?.state?.modelRoutable !== false),
-			// 并行发送（拆分菜单）：当前草稿文本进独立 Ask 会话后台处理，成功后清空草稿。
-			// 上下文由 useAskPanel 按 originSessionId 自动生成（与队列面板共用同一口径），
-			// 这里只负责把来源会话传下去；不要在本入口另建一份 context，否则会再次分叉。
-			// 仅投递纯文本：并行问询不支持图片附件（与队列面板 onSendAsk 的 canAsk 判据一致），
-			// 带图时 ComposerSendControls 端按 canSendParallel=false 置灰。
-			// 不查 modelRoutable（并行走 Ask 会话独立后端，不吃当前 DSH 绑定）；
-			// submittingVideo 纳入（Wave 4 状态统一）：视频提交中任何发送入口都应锁。
-			canSendParallel: Boolean(draft.trim()) && attachments.length === 0 && !isStarting && !generatingImage && !submittingVideo && Boolean(effectiveProjectId),
-			sendParallel: () => {
-				const text = draft.trim();
-				if (!text || !effectiveProjectId) return;
-				void askPanel.sendToAsk(effectiveProjectId, text, { originSessionId: sessionId }).then((ok) => {
-					// 并行会话已接管这条问题：成功后清空当前草稿，避免用户重复发送同一句。
-					if (ok) setDraft("");
-				});
-			},
 			abort: () => void abort(),
 			compact: () => void compact(),
 			// 上下文超限失败时，即使 contextPercent 缺失，仍保留当前绑定作为压缩恢复目标。

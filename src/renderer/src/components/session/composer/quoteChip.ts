@@ -10,7 +10,7 @@
  * - 本模块不依赖 React / 编辑器，可被 node:test 直接加载单测。
  */
 
-import { escapeXmlAttribute, parseExpandedRefBlocks, replaceExpandedRefBlocksWithLabels, sanitizeBlockClosingTag } from "./referenceBlocks";
+import { escapeXmlAttribute, parseExpandedRefBlocks, replaceExpandedRefBlocksWithLabels, sanitizeBlockClosingTag, stripSideContextBlocks } from "./referenceBlocks";
 import type { ExpandedRefBlock } from "./referenceBlocks";
 
 // 自包含块的解析/折叠已下沉到 shared/expandedRefBlocks（主进程 preview、Web 端共用一份实现）；
@@ -24,12 +24,14 @@ export {
 	decodeXmlAttribute,
 	escapeXmlAttribute,
 	formatPromptTemplateBlock,
+	formatSideContextBlock,
 	parseExpandedPromptTemplateBlocks,
 	parseExpandedQuoteBlocks,
 	parseExpandedRefBlocks,
 	parseExpandedSessionBlocks,
 	parseExpandedSkillBlocks,
 	replaceExpandedRefBlocksWithLabels,
+	stripSideContextBlocks,
 } from "./referenceBlocks";
 
 /** 引用快照：创建时捕获的文本 + 来源消息 id（时间线节点的 data-message-id）。 */
@@ -173,8 +175,9 @@ export type BubbleRefSegment = { kind: "text"; value: string } | { kind: "chip";
  * 紧邻块的空白，正文内部的段落换行原样保留。
  */
 export function buildBubbleRefSegments(text: string): BubbleRefSegment[] {
-	const blocks = parseExpandedRefBlocks(text);
-	if (blocks.length === 0) return [{ kind: "text", value: text }];
+	const visibleText = stripSideContextBlocks(text);
+	const blocks = parseExpandedRefBlocks(visibleText);
+	if (blocks.length === 0) return [{ kind: "text", value: visibleText }];
 
 	const segments: BubbleRefSegment[] = [];
 	let cursor = 0;
@@ -182,12 +185,12 @@ export function buildBubbleRefSegments(text: string): BubbleRefSegment[] {
 		// 块两侧的 \n\n 是写给模型看的上下文分隔；气泡里压成片段间的单个空格。
 		// 必须首尾都裁：只裁尾空白会让「块 A → 正文 → 块 B」中间那段带上 \n\n，
 		// 在 whitespace-pre-wrap 里多出一个空行（曾漏裁首空白）。
-		const before = text.slice(cursor, block.start).replace(/^\s+/, "").replace(/\s+$/, "");
+		const before = visibleText.slice(cursor, block.start).replace(/^\s+/, "").replace(/\s+$/, "");
 		if (before) segments.push({ kind: "text", value: before });
 		segments.push({ kind: "chip", block });
 		cursor = block.end;
 	}
-	const after = text.slice(cursor).replace(/^\s+/, "");
+	const after = visibleText.slice(cursor).replace(/^\s+/, "");
 	if (after) segments.push({ kind: "text", value: after });
 	return segments;
 }
@@ -210,14 +213,15 @@ export type RehydratedDraft = {
  * 正文自身的段落换行保持不动。
  */
 export function rehydrateDraftFromMessage(text: string, createId: () => string = createQuoteId): RehydratedDraft {
-	const blocks = parseExpandedRefBlocks(text);
-	if (blocks.length === 0) return { draft: text, quotes: [] };
+	const visibleText = stripSideContextBlocks(text);
+	const blocks = parseExpandedRefBlocks(visibleText);
+	if (blocks.length === 0) return { draft: visibleText, quotes: [] };
 
 	const quotes: QuoteSnippet[] = [];
 	const parts: string[] = [];
 	let cursor = 0;
 	for (const block of blocks) {
-		const before = text.slice(cursor, block.start).replace(/\s+$/, "");
+		const before = visibleText.slice(cursor, block.start).replace(/\s+$/, "");
 		if (before) parts.push(before);
 		if (block.kind === "quote") {
 			const snippet: QuoteSnippet = {
@@ -235,7 +239,7 @@ export function rehydrateDraftFromMessage(text: string, createId: () => string =
 		}
 		cursor = block.end;
 	}
-	const after = text.slice(cursor).replace(/^\s+/, "");
+	const after = visibleText.slice(cursor).replace(/^\s+/, "");
 	if (after) parts.push(after);
 	return { draft: parts.join(" ").trim(), quotes };
 }

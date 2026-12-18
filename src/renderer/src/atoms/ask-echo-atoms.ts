@@ -37,7 +37,7 @@ export const askEchoBySessionIdAtomFamily = atomFamily((sessionId: string) => at
 /**
  * 记录一次已 accepted 的 ask 应答为回显。
  * 只服务 DSH 后端（pi 已有 _askCard 静态卡，双份会重复）；判据收在 atom 内部，
- * 调用点（SessionRuntimeInjector / AskPanelOverlay 的 responder.onAccepted）无须各自门控。
+ * 调用点（SessionRuntimeInjector 的 responder.onAccepted）无须各自门控。
  */
 /**
  * 清掉某会话的回显（2027-02）：回显条目携带整段回答文本，原先只 set 从不 delete，

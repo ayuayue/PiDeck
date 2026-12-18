@@ -1,8 +1,8 @@
 import { useAtomValue, useSetAtom } from "jotai";
 import { useCallback, useMemo, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { Languages, Quote, Star } from "lucide-react";
-import { sessionDraftByIdAtom, sessionRecordByIdAtomFamily, setSessionDraftAtom, setSessionQuotesAtom } from "../../../atoms";
+import { Languages, MessageSquarePlus, Quote, Star } from "lucide-react";
+import { openSideChatAtom, sessionDraftByIdAtom, sessionRecordByIdAtomFamily, setSessionDraftAtom, setSessionQuotesAtom } from "../../../atoms";
 import { useFavorites } from "../../../hooks/useFavorites";
 import { openSelectionInlineAtom } from "../../../atoms/agent-atoms";
 import { buildDraftWithAppendedQuote, buildQuoteToken, createQuoteId, extractQuoteTokens, pruneUnreferencedQuotes, type QuoteSnippet } from "../composer/quoteChip";
@@ -15,7 +15,7 @@ import { t } from "../../../i18n";
  * 逐帧读 offsetWidth 覆盖）。phase-2 增加「翻译」按钮后从 104 提到 200；收藏作为第三个动作
  * 再加约 70px（中文「引用并提问 / 翻译 / 收藏所选」约 270px，英文更宽），取 300 避免首帧贴边溢出。
  */
-const TOOLBAR_WIDTH = 300;
+const TOOLBAR_WIDTH = 380;
 const TOOLBAR_HEIGHT = 28;
 
 /**
@@ -31,6 +31,7 @@ export function SelectionToolbar(props: { quote: TimelineSelectionQuote | null; 
 	const drafts = useAtomValue(sessionDraftByIdAtom);
 	const setDraft = useSetAtom(setSessionDraftAtom);
 	const setQuotes = useSetAtom(setSessionQuotesAtom);
+	const openSideChat = useSetAtom(openSideChatAtom);
 	const openInline = useSetAtom(openSelectionInlineAtom);
 	const session = useAtomValue(sessionRecordByIdAtomFamily(props.sessionId));
 	const { addFavorite } = useFavorites();
@@ -77,6 +78,17 @@ export function SelectionToolbar(props: { quote: TimelineSelectionQuote | null; 
 		document.querySelector<HTMLElement>(".composer-box .tiptap-composer-host [contenteditable], .composer-box textarea")?.focus();
 	};
 
+	const handleSideChat = () => {
+		openSideChat({
+			originSessionId: props.sessionId,
+			projectId: session?.projectId ?? null,
+			quoteText: quote.text,
+			messageId: quote.messageId,
+		});
+		window.getSelection()?.removeAllRanges();
+		props.onConsume();
+	};
+
 	/** 收藏选中片段：快照写本机收藏（会话名/项目随快照存下），收起浮层与选区，不打断输入。 */
 	const handleFavorite = () => {
 		void addFavorite({
@@ -117,6 +129,11 @@ export function SelectionToolbar(props: { quote: TimelineSelectionQuote | null; 
 			<button type="button" data-quote-action="quote" onClick={handleInsert} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">
 				<Quote size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
 				<span className="whitespace-nowrap">{t("app.quoteAddToPrompt")}</span>
+			</button>
+			<span className="h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" />
+			<button type="button" data-quote-action="side-chat" onClick={handleSideChat} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">
+				<MessageSquarePlus size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
+				<span className="whitespace-nowrap">{t("sideChat.askSelection")}</span>
 			</button>
 			<span className="h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" />
 			<button type="button" data-quote-action="translate" onClick={handleTranslate} className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95">

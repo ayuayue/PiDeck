@@ -2,7 +2,7 @@ import { recentSessionActivityAtom } from "../../atoms/recent-session-atoms";
 import { Ellipsis, Inbox, Link2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAtomValue } from "jotai";
-import { sessionRecordToSummary } from "../../atoms";
+import { sessionRecordToSummary, sideChatHiddenIdSetAtom } from "../../atoms";
 import { sessionRuntimeUiByIdAtom } from "../../atoms/session-atoms";
 import { linkedSessionParentByChildIdAtom } from "../../atoms/linked-session-atoms";
 import { hasPendingAskForSession } from "../../utils/askUi";
@@ -57,7 +57,8 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 	// catalog 只含 runtime 绑定（detached 已被 agentInventoryAtom 排除），
 	// 因此不再按 isLiveRuntimeStatus 过滤——否则 error/closed 的失败会话会从活动页消失。
 	// 收集与排序规则在 activitySessionsModel（纯函数可单测），catalog 引用稳定时 memo 复用结果。
-	const liveRows = useMemo(() => collectActiveSessionRows(controller.catalog), [controller.catalog]);
+	const sideChatIdSet = useAtomValue(sideChatHiddenIdSetAtom);
+	const liveRows = useMemo(() => collectActiveSessionRows(controller.catalog).filter((row) => !(row.record?.id && sideChatIdSet.has(row.record.id))), [controller.catalog, sideChatIdSet]);
 	// 关联子会话挂到父会话行下面（父会话也在活动区时）；不在同一区的子会话原位不动、只标 ↳。
 	const linkedParentByChildId = useAtomValue(linkedSessionParentByChildIdAtom);
 	const nestedLiveRows = useMemo(
@@ -87,11 +88,11 @@ export function ActiveSessionsTree(props: { controller: SidebarController; actio
 		() =>
 			collectRecentActivityRows({
 				catalog: controller.catalog,
-				activity: recentActivity,
+				activity: sideChatIdSet.size > 0 ? recentActivity.filter((entry) => !sideChatIdSet.has(entry.sessionId)) : recentActivity,
 				activeRows: props.recentOnly ? [] : liveRows,
 				visibleCount: recentVisibleCount,
 			}),
-		[controller.catalog, liveRows, recentVisibleCount, recentActivity, props.recentOnly],
+		[controller.catalog, liveRows, recentVisibleCount, recentActivity, props.recentOnly, sideChatIdSet],
 	);
 	// 只预热本页真正要渲染的行所属项目，不再扫描全部历史来填满「最近」（旧实现的后遗症）。
 	// 活动行要用各自项目的会话记录补标题，故非 recentOnly 时并上活动行所属项目。

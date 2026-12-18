@@ -65,7 +65,7 @@ export function CuaApprovalDialog(props: { request: CuaApprovalPayload | null; p
 	const description = pendingCount > 1 ? `${actionLabel} · ${t("cua.approval.waiting")} · ${t("cua.approval.pending")} ${pendingCount}` : `${actionLabel} · ${t("cua.approval.waiting")}`;
 
 	return (
-		// 根级浮层：CUA 审批必须固定定位（同 AskPanelOverlay 的 fixed z-50 约定）。
+		// 根级浮层：CUA 审批必须固定定位（fixed z-50 约定）。
 		// ApprovalCard 本体是 position:relative 的内联卡片；若直接挂在 #root 下、排在 100vh 的
 		// .wechat-shell 之后，在 body{overflow:hidden} 下会被排到视口外而永远不可见。
 		<div className="pointer-events-none fixed inset-x-0 bottom-4 z-50 flex justify-center px-4">

@@ -19,6 +19,7 @@ import {
 	setSessionQuotesAtom,
 	type SessionQuoteMap,
 	setSessionSendStateAtom,
+	sideChatPendingContextByIdAtom,
 	upsertSessionAtom,
 	dshRuntimeStatusAtom,
 	openSettingsAtom,
@@ -32,6 +33,7 @@ import { toSessionRuntimeTarget } from "../utils/sessionCommands";
 import { sessionReloadingByIdAtom } from "../atoms/session-commands-atoms";
 import { logFromRenderer } from "../utils/rendererLog";
 import { shouldMarkRuntimeRunningAfterSend } from "../utils/sessionActivityClock";
+import { composeSideChatPendingContext } from "../utils/sideChatPrompt";
 import { dshSendBlockReason } from "../../../shared/types/dshRuntime";
 import { classifySessionPromptResult, createSessionSendLock, isInterruptedTurn } from "./session/composerSendGuards";
 
@@ -544,14 +546,25 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				})
 			: expandedMessage;
 		const submission = buildComposerPromptSubmission(visibleMessage, isDshSend ? "normal" : sendMode);
+		const pendingSideContext = store.get(sideChatPendingContextByIdAtom)[sessionId];
+		const restorePendingSideContext = () => {
+			if (!pendingSideContext) return;
+			store.set(sideChatPendingContextByIdAtom, { ...store.get(sideChatPendingContextByIdAtom), [sessionId]: pendingSideContext });
+		};
+		if (pendingSideContext) {
+			const next = { ...store.get(sideChatPendingContextByIdAtom) };
+			delete next[sessionId];
+			store.set(sideChatPendingContextByIdAtom, next);
+		}
+		const finalSubmission = pendingSideContext ? composeSideChatPendingContext({ backend: record?.backend ?? liveRuntime?.backend, message: submission.message, agentMessage: submission.agentMessage, pendingContext: pendingSideContext }) : submission;
 
 		try {
 			const result = await options.sendPrompt({
 				sessionId,
 				requestId,
-				message: submission.message,
+				message: finalSubmission.message,
 				...(imageSnapshot ? { images: imageSnapshot } : {}),
-				...(submission.agentMessage ? { agentMessage: submission.agentMessage } : {}),
+				...(finalSubmission.agentMessage ? { agentMessage: finalSubmission.agentMessage } : {}),
 				...(description ? { description } : {}),
 				...(streamingBehavior ? { streamingBehavior } : {}),
 			});
@@ -628,6 +641,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 					options.showError?.(t("app.promptQueuedForCompaction"), 4000);
 					return;
 				}
+				restorePendingSideContext();
 				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
 				options.showError?.(t("app.compactInProgress"), 4000);
 			} else if (outcome === "unknown") {
@@ -647,6 +661,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 				});
 				options.showUnknown?.(turnInterrupted ? deliveryError : toastMessage);
 			} else {
+				restorePendingSideContext();
 				// 拒绝时回填原始草稿（含 token）保留 chip 形态；unknown 快照仍存展开后文本（已实际投递的内容）
 				restoreRejectedPrompt(sessionId, keepDraft, rawDraft, imageSnapshot, quoteMap);
 				// 宿主明确拒绝 = 消息不会进日志：撤掉乐观气泡，避免幽灵消息。
@@ -674,6 +689,7 @@ export function useSessionSend(options: UseSessionSendOptions) {
 			}
 		} catch (error) {
 			if (!isCurrentRequest()) return;
+			restorePendingSideContext();
 			setSendState({
 				sessionId,
 				state: {
