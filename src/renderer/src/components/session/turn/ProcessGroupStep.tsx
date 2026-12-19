@@ -153,6 +153,10 @@ function lastToolDetail(members: readonly TurnProcessEntry[]): string | undefine
 	return name ? getToolPhraseFromArgs(name, message.meta?.args, message.meta?.kind).object || undefined : undefined;
 }
 
+// 与组体 max-h-[min(640px,60vh)] 和成员标题 min-h-7（28px）对应，按最矮的行预留一屏。
+const GROUP_MAX_HEIGHT = 640;
+const TAIL_SCREEN_ROWS = Math.ceil(GROUP_MAX_HEIGHT / 28);
+
 export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGroupStepProps) {
 	// 组体 id 走 useId：同页多组共存时 aria-controls 不会串。
 	const bodyId = useId();
@@ -192,10 +196,15 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 		return out;
 	}, [props.open, mounted.items]);
 	const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(() => new Set());
-	// 查找命中屏外工具时也先挂载，交给原来的嵌套定位逻辑露出。
-	const target = props.revealMessageId;
-	const pinned = useMemo(() => rows.flatMap((entry, index) => (entry.id === target || expandedRows.has(entry.id) ? [index] : [])), [expandedRows, rows, target]);
 	const stick = useStickToBottom({ initial: "instant", resize: "instant" });
+	// 跟底引擎在 ResizeObserver 里同步滚到末尾，虚拟列表要到下一次 scroll 才会换窗。
+	// 自动跟底时提前保留一屏末行；手动打开或上滚阅读时只保留搜索命中和展开的行。
+	const target = props.revealMessageId;
+	const followTail = props.autoOpen && stick.isAtBottom;
+	const pinned = useMemo(() => {
+		const tailStart = followTail ? rows.length - TAIL_SCREEN_ROWS : rows.length;
+		return rows.flatMap((entry, index) => (index >= tailStart || entry.id === target || expandedRows.has(entry.id) ? [index] : []));
+	}, [expandedRows, followTail, rows, target]);
 	// 解构出稳定引用：stick 每次渲染是新对象，effect 依赖与 ref 都得用具体字段。
 	const stickScrollRef = stick.scrollRef;
 	const stickContentRef = stick.contentRef;
@@ -381,7 +390,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 										overscan={3}
 										// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
 										minRows={20}
-										initialViewportHeight={640}
+										initialViewportHeight={GROUP_MAX_HEIGHT}
 										anchorTo={stick.isAtBottom ? "start" : "end"}
 										getKey={(entry) => entry.id}
 										pinnedIndexes={pinned}
