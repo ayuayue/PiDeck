@@ -1,4 +1,4 @@
-import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, observeElementOffset, observeElementRect, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
 
 /**
@@ -129,7 +129,24 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 		...(initialViewportHeight
 			? {
 					initialRect: { width: 0, height: initialViewportHeight },
-					measureElement: (node: HTMLDivElement, entry: ResizeObserverEntry | undefined) => entry?.borderBoxSize?.[0]?.blockSize ?? node.getBoundingClientRect().height,
+					// 保留标签切走时祖先 display:none，没有布局盒不等于视口和已测行高变成 0。
+					// 同时保留窗口与行高，否则空窗口卸载全部行后，限高容器可能再也撑不开。
+					observeElementRect: (instance, report) =>
+						observeElementRect(instance, (rect) => {
+							if (rect.height || instance.scrollElement?.getClientRects().length) report(rect);
+						}),
+					// 滚动结束回调也会重读 scrollTop。隐藏时它读到 0，但浏览器保留的阅读位置并没变。
+					observeElementOffset: (instance, report) =>
+						observeElementOffset(instance, (offset, scrolling) => {
+							if (offset || instance.scrollElement?.getClientRects().length) report(offset, scrolling);
+							else report(instance.scrollOffset ?? 0, false);
+						}),
+					measureElement: (node, entry, instance) => {
+						const height = entry?.borderBoxSize?.[0]?.blockSize ?? node.getBoundingClientRect().height;
+						if (height || node.getClientRects().length) return height;
+						const index = instance.indexFromElement(node);
+						return instance.itemSizeCache.get(instance.options.getItemKey(index)) ?? instance.options.estimateSize(index);
+					},
 				}
 			: {}),
 		// 仅按 key 补偿前端换行；尺寸变化的跟底归 stick-to-bottom，展开末行不能被二次吸底。

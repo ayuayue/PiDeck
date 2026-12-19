@@ -134,3 +134,63 @@ test.describe("virtualized process history", () => {
 		await expect.poll(() => group.evaluate((el) => el.scrollTop)).toBeLessThanOrEqual(2);
 	});
 });
+
+// 与新建空会话不同，两个已打开的标签会保留同一个 DOM；隐藏时没有布局盒，但不是行高变成了零。
+for (const count of [22, 320]) {
+	test.describe(`retained session with ${count} tools`, () => {
+		test.use({
+			seedSessionFiles: async ({}, use) => {
+				const second = { type: "session", version: 3, id: "second", name: "Other history", cwd: project.path, timestamp: "2026-11-02T00:00:00.000Z" };
+				const user = { type: "message", id: "other-user", parentId: second.id, timestamp: "2026-11-02T00:00:01.000Z", message: { role: "user", content: [{ type: "text", text: "other" }] } };
+				await use([...history(count), { projectPath: project.path, fileName: "second.jsonl", entries: [second, user] }]);
+			},
+		});
+		test("保留标签切回首帧覆盖视口，跟底与上滚阅读互不干扰", async ({ window }) => {
+			const { group } = await openGroup(window);
+			const active = window.locator("[role=tab][data-session-id][aria-selected=true]");
+			const source = window.locator(`[role=tab][data-session-id="${await active.getAttribute("data-session-id")}"]`);
+			await source.dblclick(); // 固定预览标签，防止第二个会话直接替换第一个。
+			await expect(group).toContainText(`step-${count - 1}`);
+			const body = await group.elementHandle();
+			if (!body) throw new Error("missing process group");
+			const frames = () => window.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+			const other = window.locator(".conversation", { hasText: "Other history" }).first();
+			for (const readHistory of [false, true]) {
+				if (readHistory) {
+					await group.hover();
+					await window.mouse.wheel(0, -300);
+					await expect.poll(() => group.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight)).toBeGreaterThan(80);
+				}
+				await frames();
+				const before = await body.evaluate((el) => ({ top: el.scrollTop, height: el.clientHeight }));
+				await other.click();
+				await expect(source).toHaveAttribute("aria-selected", "false");
+				await frames();
+				expect(await body.evaluate((el) => el.isConnected && !el.getClientRects().length)).toBe(true);
+				// 首次有盒即采样，不能等到有高度或滚动后才检查：空栈可能一直是 0px。
+				const first = await body.evaluateHandle((el) => {
+					const samples: { top: number; height: number; gap: number }[] = [];
+					const observer = new ResizeObserver(() => {
+						if (!el.getClientRects().length) return;
+						observer.disconnect();
+						const y = el.getBoundingClientRect().top;
+						const row = Array.from(el.querySelectorAll("[data-process-entry-header]"), (h) => h.getBoundingClientRect()).find((r) => r.bottom > y);
+						samples.push({ top: el.scrollTop, height: el.clientHeight, gap: row ? row.top - y : Infinity });
+					});
+					observer.observe(el);
+					return samples;
+				});
+				await source.click();
+				await expect.poll(() => first.evaluate((samples) => samples.length)).toBe(1);
+				const [frame] = await first.jsonValue();
+				await first.dispose();
+				expect(frame.height).toBe(before.height);
+				expect(frame.gap).toBeLessThanOrEqual(8);
+				expect(Math.abs(frame.top - before.top)).toBeLessThanOrEqual(2);
+				await frames();
+				expect(Math.abs((await body.evaluate((el) => el.scrollTop)) - before.top)).toBeLessThanOrEqual(2);
+				await expect(group.locator("[data-process-entry-header]").first()).toBeVisible();
+			}
+		});
+	});
+}

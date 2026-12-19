@@ -75,7 +75,7 @@ export function SelectionToolbar(props: { quote: TimelineSelectionQuote | null; 
 		window.getSelection()?.removeAllRanges();
 		props.onConsume();
 		// 聚焦本栏输入框（SurfaceComponents「编辑重发」同款作用域选择器）
-		document.querySelector<HTMLElement>(".composer-box .tiptap-composer-host [contenteditable], .composer-box textarea")?.focus();
+		document.querySelector<HTMLElement>(".composer-box:not([inert] *) .tiptap-composer-host [contenteditable], .composer-box:not([inert] *) textarea")?.focus();
 	};
 
 	const handleSideChat = () => {

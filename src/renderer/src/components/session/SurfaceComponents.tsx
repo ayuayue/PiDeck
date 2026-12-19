@@ -853,7 +853,7 @@ export const UserBubble = memo(function UserBubble(props: {
 	};
 	/** 编辑后重发：放回 composer 输入框，由用户自行修改后发送。 */
 	const handleEditAndResend = () => {
-		document.querySelector<HTMLElement>(".composer-box .rich-input, .composer-box textarea")?.focus();
+		document.querySelector<HTMLElement>(".composer-box:not([inert] *) .rich-input, .composer-box:not([inert] *) textarea")?.focus();
 		window.dispatchEvent(new CustomEvent("user-message-edit", { detail: { text: message.text, images: message.images } }));
 	};
 	return (
