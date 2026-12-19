@@ -221,6 +221,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 - 工具和思考标题随本项内容滚出，不得吸顶遮挡正文。长思考的「回到本项开头」图标与收起入口同在正文末尾，保留 Tooltip 和可访问名称。
 - 回到开头与从正文末尾收起都经组体跟底引擎的 `restoreAt` 定位，不直接写 `scrollTop`，以同时解除锁底并取消在途跟随动画。
 - 展开组按拆分后的命令与思考行计数：不超过 20 行时按自然高度排版，超过后虚拟化，初始可见范围按 640px 上限预留。两种形态保留相同的行节点与稳定 key，切换不应重置展开状态。
+- 切回会话时，长组首屏按打开方式预渲染：自动展开从末屏开始，手动展开从首行开始。首次跟底在 `ResizeObserver` 中写入滚动位置，不能等下一次 `scroll` 事件才挂载末屏。后续测量、跟底和手动上滚仍由原来的滚动控制器处理。
 - 组体统一拥有滚动/尺寸通知（`useProcessGroupScrollGeometry`），组内所有行共享订阅；listener、ResizeObserver、requestAnimationFrame 必须在组体收起/卸载时配对清理。不新增持久化设置。
 - 组体保持单个纵向滚动窗；切回会话时核对第一条实际内容相对组体的位置，不能只验证折叠栏外框。
 
