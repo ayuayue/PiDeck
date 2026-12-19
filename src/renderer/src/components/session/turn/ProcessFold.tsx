@@ -9,6 +9,7 @@ import { ErrorStep } from "./ErrorStep";
 import { InterimAnswer } from "./InterimAnswer";
 import { ProcessGroupStep } from "./ProcessGroupStep";
 import { RetryStep } from "./RetryStep";
+import { useFreshEntryIds } from "./useFreshEntryIds";
 import type { ProcessGroupOpenState } from "./useProcessGroupState";
 import { isGroupOpen } from "./useProcessGroupState";
 
@@ -68,6 +69,10 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 
 	const lastNode = props.nodes[props.nodes.length - 1];
 	const runningGroupId = props.agentRunning && lastNode?.kind === "group" ? lastNode.id : undefined;
+	const freshNodeIds = useFreshEntryIds(
+		mounted.items.map((node) => node.id),
+		Boolean(props.agentRunning && props.stepsVisible),
+	);
 	// ACP 等不走 agents:text-stream 独立通道的后端会把流式正文直接投影到末条 pending
 	// interim；标为运行中后交给 AnswerOutput 走 MarkdownStream 流式路径（平滑出字 + 淡入 + 轻量插件），
 	// 不影响 pi/DSH（后者由外层 liveInterimId 接管，且已落盘中间段 stopReason 为 toolUse 而非 pending）。
@@ -129,7 +134,7 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 			)}
 			<div data-process-fold-content="" className="flow-root min-w-0">
 				{mounted.items.map((node) => (
-					<div key={node.id} className="min-w-0 [contain:layout]">
+					<div key={node.id} className={freshNodeIds.has(node.id) ? "min-w-0 [contain:layout] motion-safe:animate-pideck-step-in" : "min-w-0 [contain:layout]"}>
 						{renderNode(node)}
 					</div>
 				))}

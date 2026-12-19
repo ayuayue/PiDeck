@@ -62,8 +62,8 @@ test("buildTurnDisplay keeps strict order and splits interim/final answers", () 
 	assert.match(buildSource, /const hasImageGen = Boolean\(item\.message\.meta\?\.imageGen\)/);
 	// 工具步骤始终进序列（不依赖 showThinking）
 	assert.match(buildSource, /tool-entry/);
-	// 思考步骤：已有 thinking-group 始终保留；消息自带 thinking 受 showThinking 控制
-	assert.match(buildSource, /pushThinking\(item, false\)/);
+	// 思考步骤：已有 thinking-group 始终保留（不经 showThinking 过滤）；消息自带 thinking 受 showThinking 控制
+	assert.match(buildSource, /if \(item\.kind === "thinking-group"\) \{[\s\S]*?pushThinking\([^\n]+,\s*false\)/);
 	assert.match(buildSource, /respectShowThinking && !showThinking/);
 });
 

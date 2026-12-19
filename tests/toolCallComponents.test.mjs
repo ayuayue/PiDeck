@@ -35,7 +35,7 @@ test("timeline tool rendering and message rows share formatting helpers", () => 
 });
 
 test("tool and thinking disclosure icons use right-for-collapsed down-for-expanded semantics", () => {
-	assert.match(toolCalls, /\{expanded \? \(?[\s\S]*<ChevronDown[\s\S]*\)? : \(?[\s\S]*<ChevronRight/);
+	assert.match(toolCalls, /<ChevronRight\s+size=\{14\}\s+className=\{cn\([^)]*transition-transform[^)]*,\s*expanded && "rotate-90"\)\}/);
 });
 
 test("embedded tool result keeps formatted beUI output while the trigger remains manual", () => {

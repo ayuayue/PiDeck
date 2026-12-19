@@ -36,3 +36,26 @@ export function classifySmoothStreamChange(prevContent: string, displayed: strin
 export function pushGraphemes(queue: string[], chars: readonly string[]): void {
 	for (let index = 0; index < chars.length; index += 1) queue.push(chars[index]);
 }
+
+/** 队列开始渐进加速的距离阈值（grapheme 数）：小块文本柔和吐字以展现淡入，长块积压时提速追赶。 */
+export const SMOOTH_STREAM_CATCHUP_SOFT = 120;
+/** 远距离强力追赶阈值（grapheme 数）：防止总结式思维链或高 TPS 爆发块长时间滞后。 */
+export const SMOOTH_STREAM_CATCHUP_HARD = 400;
+
+/**
+ * 计算单帧应排空的字符步进量（纯函数，可单测）：
+ * - 队列短（≤120 字）：按 `floor(queueLength / divisor)` 并受 `maxStep` 约束，保证淡入波浪柔和细腻；
+ * - 队列中度积压（>120 字）：放宽上限至 `ceil(queueLength / 10)`，约 0.25~0.4s 平滑追近；
+ * - 队列远距积压（>400 字）：进一步加速至 `ceil(queueLength / 6)`，迅速追平且仍保留多帧淡入过渡。
+ */
+export function computeSmoothStreamStep(queueLength: number, divisor: number, maxStep: number): number {
+	if (queueLength <= 0) return 0;
+	const safeDivisor = Math.max(1, divisor);
+	let effectiveCap = Math.max(1, maxStep);
+	if (queueLength > SMOOTH_STREAM_CATCHUP_HARD) {
+		effectiveCap = Math.max(effectiveCap, Math.ceil(queueLength / 6));
+	} else if (queueLength > SMOOTH_STREAM_CATCHUP_SOFT) {
+		effectiveCap = Math.max(effectiveCap, Math.ceil(queueLength / 10));
+	}
+	return Math.min(queueLength, Math.min(Math.max(1, Math.floor(queueLength / safeDivisor)), effectiveCap));
+}

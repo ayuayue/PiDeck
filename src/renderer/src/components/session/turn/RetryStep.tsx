@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
-import { ChevronDown, ChevronRight, CircleCheck, CircleX, RefreshCw } from "lucide-react";
+import { ChevronRight, CircleCheck, CircleX, RefreshCw } from "lucide-react";
+import { cn } from "../../../lib/utils";
 import type { RetryGroupItem } from "../timeline/types";
 import { TimelineMarker } from "../TimelineMarker";
 import { Badge } from "../../ui-shadcn/badge";
@@ -65,7 +66,7 @@ export const RetryStep = memo(function RetryStep(props: { group: RetryGroupItem;
 			</span>
 			<span className="shrink-0 text-chat-row lowercase text-text-faint">{t("diagnostic.retryTitle")}</span>
 			{statusBadge}
-			{hasDetail && (expanded ? <ChevronDown size={14} className="shrink-0 text-text-faint" aria-hidden="true" /> : <ChevronRight size={14} className="shrink-0 text-text-faint" aria-hidden="true" />)}
+			{hasDetail && <ChevronRight size={14} className={cn("shrink-0 text-text-faint transition-transform duration-base ease-out-quint", expanded && "rotate-90")} aria-hidden="true" />}
 			{/* 重试详情：主进程下发的完整状态文案（第几次/延时/失败原因概括），点开看未截断原文 */}
 			<span className={`min-w-0 flex-[1_1_auto] truncate font-mono text-chat-detail ${retryFailed ? "text-danger" : "text-text-faint"}`} title={label}>
 				{label}
