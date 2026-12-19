@@ -84,6 +84,8 @@ type AcpManagerDeps = {
 	getToolConfigDefaults?: (toolId: string) => Record<string, string | boolean> | undefined;
 	/** 用户手动切换配置成功后的记忆回调(主进程写 settings;缺省不持久化)。 */
 	rememberConfigOption?: (toolId: string, optionId: string, value: string | boolean) => void;
+	/** 会话级安全策略/模式记忆回调(主进程写 SessionCatalogEntry.acpMode;缺省不持久化)。 */
+	rememberSessionMode?: (deckSessionId: string, mode: string) => void;
 	logger?: { info(channel: string, message: string, meta?: Record<string, unknown>): void; warn(channel: string, message: string, meta?: Record<string, unknown>): void };
 	/** 图片落盘(base64→内容寻址 ref):生图 ImageBlobStore 的最小结构化依赖,便于单测注入假实现。 */
 	imageStore?: { put(data: string, mimeType: string): Promise<string | null> };
@@ -185,6 +187,7 @@ export class AcpAgentManager implements SessionAgentGateway {
 			ownsRuntime: (runtime) => this.runtimes.get(runtime.tab.id) === runtime,
 			onConfigOptionsChanged: deps.onConfigOptionsChanged,
 			rememberConfigOption: deps.rememberConfigOption,
+			rememberSessionMode: deps.rememberSessionMode,
 			getToolConfigDefaults: deps.getToolConfigDefaults,
 			logger: deps.logger,
 		});

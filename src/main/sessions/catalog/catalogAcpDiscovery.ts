@@ -14,6 +14,7 @@ export function acpAgentCreateFields(entry: SessionCatalogEntry): Partial<Create
 		acpResumeCwd: entry.acpOrigin?.cwd,
 		agentPreset: entry.acpToolId ?? entry.agentPreset,
 		additionalDirectories: entry.additionalDirectories,
+		acpMode: entry.acpMode,
 	};
 }
 

@@ -32,6 +32,8 @@ export type AcpSessionMetadata = {
 	acpImportedSessionId?: string;
 	/** AcpToolConfig.id；恢复预设及侧栏品牌徽标共用。 */
 	acpToolId?: string;
+	/** 会话级 ACP 安全策略/模式（如 auto/accept-edits/plan/yolo）；重开历史会话优先按本会话原档还原。 */
+	acpMode?: string;
 };
 
 export type AcpExternalSessionStatus = "available" | "imported";

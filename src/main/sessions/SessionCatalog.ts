@@ -44,7 +44,7 @@ import {
 	setLocalSessionFilePath,
 } from "./catalog/catalogEntryProjection";
 import { createCatalogDraft, type CreateDraftInput } from "./catalog/catalogDraftCreate";
-import { applyPersistedCatalogPatch, type SessionCatalogPatch } from "./catalog/catalogEntryUpdate";
+import { applyPersistedCatalogPatch, applyTransientCatalogPatch, type SessionCatalogPatch } from "./catalog/catalogEntryUpdate";
 import { importAcpSessionsIntoCatalog, mergeAcpSessions } from "./catalog/catalogAcpDiscovery";
 import type { AcpImportSessionInput, AcpImportSessionsResult, AcpSessionProvenance } from "../../shared/types/acp";
 import { acpSessionArchiveFilePath } from "../acp/AcpSessionArchive";
@@ -137,6 +137,8 @@ export type SessionCatalogEntry = {
 	agentPreset?: string;
 	/** ACP 工具预选（AcpToolConfig.id）：backend=acp 草稿期选哪个 CLI；激活时由 AcpAgentManager 消费。 */
 	acpToolId?: string;
+	/** 会话级 ACP 安全策略/模式（如 auto/accept-edits/plan/yolo）；恢复历史会话优先按本会话原档还原。 */
+	acpMode?: string;
 	additionalDirectories?: string[]; // ACP 附加根目录（#560）：session/new 与 session/load 都按它下发
 	/** 会话级代理覆盖（缺省 = 跟随全局）。DSH 会话的设置在 host 启动时被聚合应用。 */
 	proxy?: SessionProxyOverride;
@@ -1039,27 +1041,7 @@ export class SessionCatalog implements HostRebindStorePort {
 		const sessionId = this.resolveSessionId(id);
 		const transient = this.transientEntries.get(sessionId);
 		if (transient) {
-			if (patch.title !== undefined) {
-				transient.title = patch.title;
-				assignTitleOrigin(transient, "manual");
-			}
-			if (patch.model !== undefined) transient.model = cloneModelPreference(patch.model ?? undefined);
-			if (patch.thinkingLevel !== undefined) transient.thinkingLevel = patch.thinkingLevel ?? undefined;
-			if (patch.permissionPreset !== undefined) transient.permissionPreset = patch.permissionPreset ?? undefined;
-			if (patch.agentPreset !== undefined) transient.agentPreset = patch.agentPreset ?? undefined;
-			if (patch.acpToolId !== undefined) transient.acpToolId = patch.acpToolId ?? undefined;
-			if (patch.acpProvenance === "pideck" || patch.acpProvenance === "imported") transient.acpProvenance = patch.acpProvenance;
-			if (patch.backend !== undefined) transient.backend = patch.backend;
-			// 切到生图/DSH 后端时需甩开 Pi 文件定位；路径变更时同步规范 locator。
-			if (patch.filePath !== undefined || patch.backend === "dsh" || patch.backend === "imagegen") {
-				setLocalSessionFilePath(transient, patch.filePath ?? undefined);
-			}
-			if (patch.piSessionId !== undefined) transient.piSessionId = patch.piSessionId ?? undefined;
-			if (patch.forked === true) transient.forked = true;
-			if (patch.sideTask !== undefined) transient.sideTask = patch.sideTask ? true : undefined;
-			// null = 清除覆盖恢复跟随全局
-			if (patch.proxy !== undefined) transient.proxy = patch.proxy ?? undefined;
-			transient.updatedAt = patch.updatedAt ?? Date.now();
+			applyTransientCatalogPatch(transient, patch);
 			return recordFromEntry(transient);
 		}
 		const entry = await this.enqueueMutation((entries) => {
