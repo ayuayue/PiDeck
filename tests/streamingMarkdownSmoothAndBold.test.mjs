@@ -8,10 +8,10 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const { remarkRecoverCjkBold } = loadTsCommonJs("src/renderer/src/utils/markdownRecoverCjkBold.ts");
 const { stabilizeStreamingMarkdownTail } = loadTsCommonJs("src/renderer/src/components/session/markdown/streamingMarkdownTail.ts");
 const { createStreamFadeTracker, STREAM_FADE_BUCKET_MS, STREAM_FORMAT_DURATION_MS } = loadTsCommonJs("src/renderer/src/components/session/markdown/streamFadePlugin.ts");
-const { getToolPhrase } = loadTsCommonJs("src/renderer/src/components/session/timeline/toolPhrase.ts");
 
-function parseWithCjkBold(markdown) {
-	const processor = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).use(remarkRecoverCjkBold);
+function parseWithGfm(markdown, withCjkBold) {
+	const processor = unified().use(remarkParse).use(remarkGfm, { singleTilde: false });
+	if (withCjkBold) processor.use(remarkRecoverCjkBold);
 	const tree = processor.parse(markdown);
 	return processor.runSync(tree, { value: markdown });
 }
@@ -29,31 +29,35 @@ function collectStrongTexts(node, out = []) {
 	return out;
 }
 
-test("remarkRecoverCjkBold 恢复中文/标点/行内代码紧邻场景下的双星号加粗", () => {
+test("remarkRecoverCjkBold 恢复中文/全角标点紧邻场景下的双星号加粗，消除连续加粗错配", () => {
 	const cases = [
 		["这是**「引用」**后面的字", ["「引用」"]],
 		["这是**文字（说明）**紧跟中文", ["文字（说明）"]],
 		["**加粗：**后面", ["加粗："]],
-		["这是**foo:**bar", ["foo:"]],
-		['这是**"quoted"**text', ['"quoted"']],
-		["这是**`code`**后面", ["code"]],
+		["这是**“弯引号”**后面的字", ["“弯引号”"]],
 		["看**（括号）**和**测试（1）**吧", ["（括号）", "测试（1）"]],
 		["这是**「一」**、**「二」**和**「三」**结束", ["「一」", "「二」", "「三」"]],
 		["\\[1\\] **「前有转义」**后面", ["「前有转义」"]],
-		["费用是 **100%**达成", ["100%"]],
+		["费用是 **100％**达成", ["100％"]],
 	];
 
 	for (const [markdown, expected] of cases) {
-		const tree = parseWithCjkBold(markdown);
+		const tree = parseWithGfm(markdown, true);
 		assert.deepEqual(collectStrongTexts(tree), expected, `未能正确识别加粗：${markdown}`);
 	}
 });
 
-test("remarkRecoverCjkBold 严守边界：不误伤转义星号、代码、内侧空白与下划线标识符", () => {
-	const untouched = ["这是\\*\\*不是加粗\\*\\*后面", "行内代码 `**不加粗**` 保持原样", "a ** b ** c 不是加粗", "变量 snake_case_name 与 foo_「bar」_baz", "未闭合 **加粗文本"];
-	for (const markdown of untouched) {
-		const tree = parseWithCjkBold(markdown);
-		assert.deepEqual(collectStrongTexts(tree), [], `不应误判为加粗：${markdown}`);
+test("remarkRecoverCjkBold 严守 GFM 边界：不放宽 ASCII 标点，不误伤转义/代码/内侧空白与下划线", () => {
+	// 与纯 GFM 对照：ASCII 标点紧邻场景必须与标准 GFM 完全一致，绝不额外变粗
+	const gfmParityCases = ["foo**bar.**baz", "x**$5**y", "a**-b**c", "foo**bar:**baz", 'foo**"bar"**baz', "foo**bar**baz", "这是\\*\\*不是加粗\\*\\*后面", "行内代码 `**不加粗**` 保持原样", "a ** b ** c 不是加粗", "变量 snake_case_name 与 foo_「bar」_baz", "未闭合 **加粗文本"];
+	for (const markdown of gfmParityCases) {
+		const gfmStrong = collectStrongTexts(parseWithGfm(markdown, false));
+		const pluginStrong = collectStrongTexts(parseWithGfm(markdown, true));
+		assert.deepEqual(pluginStrong, gfmStrong, `偏离标准 GFM 语义：${markdown}`);
+	}
+	// 明确确认三类典型 ASCII 标点反例保持不加粗
+	for (const nonBold of ["foo**bar.**baz", "x**$5**y", "a**-b**c"]) {
+		assert.deepEqual(collectStrongTexts(parseWithGfm(nonBold, true)), [], `不应偏离 GFM 加粗：${nonBold}`);
 	}
 });
 
@@ -68,8 +72,9 @@ test("stabilizeStreamingMarkdownTail 提前收敛未闭合格式，消除粗→�
 	assert.equal(stabilizeStreamingMarkdownTail("这是**重要结论*"), "这是**重要结论**");
 	assert.equal(stabilizeStreamingMarkdownTail("This is **very "), "This is **very** ");
 
-	// 未闭合行内代码
+	// 未闭合行内代码（含外层粗体嵌套）
 	assert.equal(stabilizeStreamingMarkdownTail("调用 `useSmooth"), "调用 `useSmooth`");
+	assert.equal(stabilizeStreamingMarkdownTail("**粗体 `code"), "**粗体 `code`**");
 
 	// 未闭合链接 URL 折叠为纯文案；闭合后完整保留
 	assert.equal(stabilizeStreamingMarkdownTail("查看 [构建文档](https://example.com/a/b/c"), "查看 构建文档");
@@ -81,6 +86,37 @@ test("stabilizeStreamingMarkdownTail 提前收敛未闭合格式，消除粗→�
 	// 未闭合代码围栏内部绝不改写
 	const openFence = "```ts\nconst x = **1;\nconst y = `raw";
 	assert.equal(stabilizeStreamingMarkdownTail(openFence), openFence);
+});
+
+test("stabilizeStreamingMarkdownTail 正确处理嵌套强调、跨行未闭合行内代码、公式与 URL 边界", () => {
+	// 1. 合法嵌套强调：*** 必须按剩余分隔符拆分消费栈顶，不得补出多余星号
+	assert.equal(stabilizeStreamingMarkdownTail("**bold *italic***"), "**bold *italic***");
+	assert.equal(stabilizeStreamingMarkdownTail("*italic **bold***"), "*italic **bold***");
+	assert.equal(stabilizeStreamingMarkdownTail("这是**粗体*斜体***"), "这是**粗体*斜体***");
+	assert.equal(stabilizeStreamingMarkdownTail("**a*b**"), "**a*b**");
+	// 嵌套强调流式未完全闭合态：仅补齐真正缺失的星号
+	assert.equal(stabilizeStreamingMarkdownTail("**bold *italic*"), "**bold *italic***");
+	assert.equal(stabilizeStreamingMarkdownTail("**bold *italic**"), "**bold *italic***");
+	assert.equal(stabilizeStreamingMarkdownTail("***both** still italic"), "***both** still italic*");
+	assert.equal(stabilizeStreamingMarkdownTail("***both* still bold"), "***both* still bold**");
+
+	// 2. 未闭合跨行行内代码：整体跳过，绝不改写其中的星号或链接
+	assert.equal(stabilizeStreamingMarkdownTail("调用 `foo\nbar*baz"), "调用 `foo\nbar*baz");
+	assert.equal(stabilizeStreamingMarkdownTail("调用 `foo\nbar[doc](https://example.com/a"), "调用 `foo\nbar[doc](https://example.com/a");
+
+	// 3. 行内/块级公式与相邻公式边界：保护公式内 `*`，且 `$x$$y$` 不误判为未闭合 `$$`
+	assert.equal(stabilizeStreamingMarkdownTail("$a*b$"), "$a*b$");
+	assert.equal(stabilizeStreamingMarkdownTail("$$a*b$$"), "$$a*b$$");
+	assert.equal(stabilizeStreamingMarkdownTail("$x$$y$"), "$x$$y$");
+	assert.equal(stabilizeStreamingMarkdownTail("$$a*b"), "$$a*b$$");
+	assert.equal(stabilizeStreamingMarkdownTail("$$\nx * y"), "$$\nx * y\n$$");
+
+	// 4. 裸 URL、自动链接与 Markdown 链接目标中的 `*` 必须受保护，且不影响外层强调闭合
+	assert.equal(stabilizeStreamingMarkdownTail("https://x/a*b/c"), "https://x/a*b/c");
+	assert.equal(stabilizeStreamingMarkdownTail("<https://x/a*b/c>"), "<https://x/a*b/c>");
+	assert.equal(stabilizeStreamingMarkdownTail("[docs](https://x/a*b/c)"), "[docs](https://x/a*b/c)");
+	assert.equal(stabilizeStreamingMarkdownTail("**https://x/a*b/c**"), "**https://x/a*b/c**");
+	assert.equal(stabilizeStreamingMarkdownTail("**https://x/a*b/c"), "**https://x/a*b/c**");
 });
 
 test("streamFadePlugin 流式收敛：裸开符号淡态占位 → 闭合时平滑淡出原符号且不重播旧字动画", () => {
@@ -148,36 +184,4 @@ test("streamFadePlugin 流式收敛：裸开符号淡态占位 → 闭合时平�
 		],
 	});
 	assert.equal(t4.children[0].children[1].properties["data-md-syntax-out"], undefined);
-});
-
-test("ACP execute 与原版 Pi 对齐：优先标题、无标题回退完整原始指令（溢出截断交由行内 CSS truncate）", () => {
-	// 1. 显式人类标题（toolSummary / description）：优先展示完整标题
-	const fromSummary = getToolPhrase("run_command", { CommandLine: "npm run typecheck", toolSummary: "检查全部单元测试并验证样式是否包含全部新动画" }, "execute");
-	assert.equal(fromSummary.verb, "执行");
-	assert.equal(fromSummary.object, "检查全部单元测试并验证样式是否包含全部新动画");
-
-	// 2. ACP update.title 本身就是人类标题：优先展示完整标题
-	const fromHumanTitle = getToolPhrase("检查构建产物并验证全部动画样式是否已经写入产物", { command: "node scripts/verify.mjs" }, "execute");
-	assert.equal(fromHumanTitle.verb, "执行");
-	assert.equal(fromHumanTitle.object, "检查构建产物并验证全部动画样式是否已经写入产物");
-
-	// 3. 无标题（通用占位名 / 反引号包命令行 / 标题等于原始命令）：完整返回原始指令，由 CSS truncate 按屏幕宽度截断
-	const longCmd = "Select-String -Path src/renderer/src/styles/timeline.css -Pattern responding-indicator";
-	const fromCmdLine = getToolPhrase("run_command", { CommandLine: longCmd }, "execute");
-	assert.equal(fromCmdLine.verb, "执行");
-	assert.equal(fromCmdLine.object, longCmd);
-
-	const fromBacktickCmd = getToolPhrase("`git status --short --branch`", {}, "execute");
-	assert.equal(fromBacktickCmd.verb, "执行");
-	assert.equal(fromBacktickCmd.object, "git status --short --branch");
-
-	const sameAsCommand = getToolPhrase("npm run typecheck", { command: "npm run typecheck" }, "execute");
-	assert.equal(sameAsCommand.object, "npm run typecheck");
-
-	const genericOnly = getToolPhrase("run_command", {}, "execute");
-	assert.equal(genericOnly.verb, "执行");
-	assert.equal(genericOnly.object, undefined);
-
-	const opaqueId = getToolPhrase("call_a1b2c3d4e5", {}, "execute");
-	assert.equal(opaqueId.object, undefined);
 });

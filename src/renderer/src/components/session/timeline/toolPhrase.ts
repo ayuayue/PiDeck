@@ -67,7 +67,7 @@ function extractAcpExecuteObject(toolName: string, input: Record<string, unknown
 	const explicitCmd = firstString(input.command, input.cmd);
 	const variantCmd = firstString(input.CommandLine, input.commandLine, input.command_line, input.Command, input.script, input.code);
 	const joinedCmd = joinStringList(input.argv) ?? joinStringList(input.args);
-	const rawCmdNormalized = explicitCmd ? normalizeSingleLine(explicitCmd) : variantCmd ? normalizeSingleLine(variantCmd) : joinedCmd ? normalizeSingleLine(joinedCmd) : undefined;
+	const rawCmdNormalized = (explicitCmd ? normalizeSingleLine(explicitCmd) : "") || (variantCmd ? normalizeSingleLine(variantCmd) : "") || (joinedCmd ? normalizeSingleLine(joinedCmd) : "") || undefined;
 
 	const rawTitle = toolName.trim();
 	const isBacktickCommand = rawTitle.length >= 2 && rawTitle.startsWith("`") && rawTitle.endsWith("`");
@@ -78,9 +78,7 @@ function extractAcpExecuteObject(toolName: string, input: Record<string, unknown
 		return normalizedTitle;
 	}
 
-	if (explicitCmd) return explicitCmd;
-	if (variantCmd) return normalizeSingleLine(variantCmd);
-	if (joinedCmd) return normalizeSingleLine(joinedCmd);
+	if (rawCmdNormalized) return rawCmdNormalized;
 	if (isUsableTitle) return normalizedTitle;
 	return undefined;
 }

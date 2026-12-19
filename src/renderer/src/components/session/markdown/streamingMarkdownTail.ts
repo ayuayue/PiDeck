@@ -11,11 +11,12 @@
  *
  * 原则：
  * - 只对流式活跃 tail 生效，冻结 prefix 与 settled 终态绝不改写原文本；
- * - 代码围栏（``` / ~~~）与行内代码内部保持原样；
+ * - 代码围栏（``` / ~~~）、行内代码（含跨行未闭合代码）、行内/块级公式（`$` / `$$`）与 URL 区间保持原样；
  * - 末尾裸开符号（如 `这是**`、`这是\``、`###`）保留给 streamFadePlugin 标成淡态 pending，
  *   一旦首个正文字符抵达即刻闭合格式，配合语法符号滑出淡出，实现零跳动的平滑过渡。
  */
 
+type Range = [start: number, end: number];
 type FenceState = { marker: string; len: number } | undefined;
 
 function detectFenceState(text: string): { inFence: boolean; lastFenceEnd: number } {
@@ -48,12 +49,37 @@ function isEscapedAt(text: string, index: number): boolean {
 	return slashes % 2 === 1;
 }
 
+/** 合并并按起点排序区间列表，确保 insideRanges 可提前终止。 */
+function mergeRanges(ranges: ReadonlyArray<Range>): Range[] {
+	if (ranges.length <= 1) return ranges.map(([s, e]) => [s, e]);
+	const sorted = [...ranges].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+	const merged: Range[] = [[sorted[0][0], sorted[0][1]]];
+	for (let i = 1; i < sorted.length; i += 1) {
+		const [start, end] = sorted[i];
+		const last = merged[merged.length - 1];
+		if (start <= last[1]) {
+			if (end > last[1]) last[1] = end;
+		} else {
+			merged.push([start, end]);
+		}
+	}
+	return merged;
+}
+
+function insideRanges(index: number, ranges: ReadonlyArray<Range>): boolean {
+	for (const [start, end] of ranges) {
+		if (index >= start && index < end) return true;
+		if (start > index) break;
+	}
+	return false;
+}
+
 /** 扫描 inline code 区间（遵循 CommonMark 同长度反引号配对），返回已闭合区间及末尾未闭合信息。 */
 function scanInlineCode(text: string): {
-	spans: Array<[start: number, end: number]>;
+	spans: Range[];
 	unclosed?: { start: number; contentStart: number; len: number };
 } {
-	const spans: Array<[number, number]> = [];
+	const spans: Range[] = [];
 	let i = 0;
 	while (i < text.length) {
 		if (text[i] === "`" && !isEscapedAt(text, i)) {
@@ -88,16 +114,121 @@ function scanInlineCode(text: string): {
 	return { spans };
 }
 
-function insideRanges(index: number, ranges: ReadonlyArray<[number, number]>): boolean {
-	for (const [start, end] of ranges) {
-		if (index >= start && index < end) return true;
-		if (start > index) break;
+/**
+ * 词法扫描行内公式（`$...$`）与块级公式（`$$...$$`）：
+ * - 先匹配合法的 `$...$` 再识别 `$$...$$`，避免 `$x$$y$` 中相邻的闭合/开启 `$` 被误判为未闭合 `$$`；
+ * - 未闭合块级公式 `[start, text.length)` 同步加入保护区间，防止其内部 `*` 被误补。
+ */
+function scanMathSpans(
+	text: string,
+	codeSpans: ReadonlyArray<Range>,
+): {
+	spans: Range[];
+	unclosedBlock?: { start: number; contentStart: number };
+} {
+	const spans: Range[] = [];
+	let i = 0;
+
+	while (i < text.length) {
+		if (insideRanges(i, codeSpans) || text[i] !== "$" || isEscapedAt(text, i)) {
+			i += 1;
+			continue;
+		}
+
+		// 1. 块级/行间公式 `$$...$$`
+		if (i + 1 < text.length && text[i + 1] === "$") {
+			let search = i + 2;
+			let closedEnd = -1;
+			while (search < text.length - 1) {
+				if (!insideRanges(search, codeSpans) && text[search] === "$" && text[search + 1] === "$" && !isEscapedAt(text, search)) {
+					closedEnd = search + 2;
+					break;
+				}
+				search += 1;
+			}
+			if (closedEnd !== -1) {
+				spans.push([i, closedEnd]);
+				i = closedEnd;
+				continue;
+			}
+			spans.push([i, text.length]);
+			return { spans, unclosedBlock: { start: i, contentStart: i + 2 } };
+		}
+
+		// 2. 行内公式 `$...$`（同行内，开 `$` 后非空白、闭 `$` 前非空白）
+		const next = text[i + 1];
+		if (next && !/\s/.test(next) && next !== "$") {
+			let search = i + 1;
+			let closedEnd = -1;
+			while (search < text.length && text[search] !== "\n") {
+				if (!insideRanges(search, codeSpans) && text[search] === "$" && !isEscapedAt(text, search) && !/\s/.test(text[search - 1])) {
+					closedEnd = search + 1;
+					break;
+				}
+				search += 1;
+			}
+			if (closedEnd !== -1) {
+				spans.push([i, closedEnd]);
+				i = closedEnd;
+				continue;
+			}
+		}
+
+		i += 1;
 	}
-	return false;
+
+	return { spans };
+}
+
+/** 扫描已闭合链接目标 `](...)`、尖括号自动链接 `<https://...>` 与裸 URL，保护 URL 内部的 `*`。 */
+function scanUrlSpans(text: string, excludedRanges: ReadonlyArray<Range>): Range[] {
+	const spans: Range[] = [];
+
+	// 1. 已闭合 Markdown 链接/图片目标 `](url)`（兼容 URL 内单层成对括号）
+	for (let i = 0; i < text.length - 1; i += 1) {
+		if (text[i] === "]" && text[i + 1] === "(" && !insideRanges(i, excludedRanges) && !isEscapedAt(text, i)) {
+			let depth = 1;
+			let j = i + 2;
+			while (j < text.length && text[j] !== "\n") {
+				if (!isEscapedAt(text, j)) {
+					if (text[j] === "(") depth += 1;
+					else if (text[j] === ")") {
+						depth -= 1;
+						if (depth === 0) {
+							spans.push([i + 1, j + 1]);
+							i = j;
+							break;
+						}
+					}
+				}
+				j += 1;
+			}
+		}
+	}
+
+	// 2. 尖括号自动链接 `<https://...>`
+	const autolinkRe = /<https?:\/\/[^\s<>]+>/g;
+	for (let match = autolinkRe.exec(text); match !== null; match = autolinkRe.exec(text)) {
+		if (!insideRanges(match.index, excludedRanges)) {
+			spans.push([match.index, match.index + match[0].length]);
+		}
+	}
+
+	// 3. 裸 URL（剥除末尾可能属于外层强调/标点的字符，避免吞掉 `**https://x/a*b**` 的闭合 `**`）
+	const bareUrlRe = /(?:https?:\/\/|www\.)[^\s<>"'`]+/g;
+	for (let match = bareUrlRe.exec(text); match !== null; match = bareUrlRe.exec(text)) {
+		if (insideRanges(match.index, excludedRanges)) continue;
+		const trimmed = match[0].replace(/[*_~)\]}.,;:!?]+$/, "");
+		if (trimmed.length > 0) {
+			spans.push([match.index, match.index + trimmed.length]);
+		}
+	}
+
+	return spans;
 }
 
 /** 剥掉末尾未闭合的图片语法（`![alt](url`）或把未闭合链接 URL（`[label](partial-url`）收敛为纯 `label`。 */
-function stabilizeIncompleteLinkOrImage(para: string, codeSpans: ReadonlyArray<[number, number]>): string {
+function stabilizeIncompleteLinkOrImage(para: string, codeSpans: ReadonlyArray<Range>): string {
 	const lineStart = para.lastIndexOf("\n") + 1;
 	const line = para.slice(lineStart);
 	const prefix = para.slice(0, lineStart);
@@ -146,20 +277,29 @@ function stabilizeIncompleteLinkOrImage(para: string, codeSpans: ReadonlyArray<[
 	return para;
 }
 
+type StarOpener = {
+	len: number;
+	origLen: number;
+	contentStart: number;
+	canBoth: boolean;
+};
+
 /**
- * 闭合段落内未收口的 `*` / `**` / `***`（跳过代码区间、转义、列表符与乘号）。
+ * 闭合段落内未收口的 `*` / `**` / `***`（跳过代码、公式、URL、转义、列表符与乘号）。
  * 规则：
+ * - 按 CommonMark 剩余分隔符规则拆分匹配嵌套强调（如 `**bold *italic***`、`*italic **bold***`、
+ *   `***both** still italic`），不再把合法嵌套补出多余 `*`；
  * - 末尾裸开符号（后面 0 字符，如 `这是**`）不补全，留给 streamFadePlugin 做淡态 pending；
  * - 已有正文字符（含英文词间尾空格，如 `**very `）时在尾空格前闭合（`**very** `），
  *   避免空格瞬间闪回未加粗；
  * - 正在输入闭符号的一半（如 `**重要结论*`）补足剩余星号（`**重要结论**`），消除粗→斜→粗抽搐。
  */
-function stabilizeUnclosedStars(para: string, codeSpans: ReadonlyArray<[number, number]>): string {
-	const stack: Array<{ len: 1 | 2 | 3; contentStart: number }> = [];
+function stabilizeUnclosedStars(para: string, protectedRanges: ReadonlyArray<Range>): string {
+	const stack: StarOpener[] = [];
 	let i = 0;
 
 	while (i < para.length) {
-		if (insideRanges(i, codeSpans)) {
+		if (insideRanges(i, protectedRanges)) {
 			i += 1;
 			continue;
 		}
@@ -171,38 +311,69 @@ function stabilizeUnclosedStars(para: string, codeSpans: ReadonlyArray<[number, 
 		let runEnd = i;
 		while (runEnd < para.length && para[runEnd] === "*") runEnd += 1;
 		const runLen = runEnd - i;
-		if (runLen > 3) {
+		if (runLen > 3 && stack.length === 0) {
 			i = runEnd;
 			continue;
 		}
-		const len = runLen as 1 | 2 | 3;
+
 		const prev = i > 0 ? para[i - 1] : "";
 		const next = runEnd < para.length ? para[runEnd] : "";
 
 		// 跳过行首无序列表标记（`* item`）
 		const lineStart = para.lastIndexOf("\n", i - 1) + 1;
-		const isLineStartBullet = len === 1 && /^[ \t]*$/.test(para.slice(lineStart, i)) && (next === " " || next === "\t");
+		const isLineStartBullet = runLen === 1 && /^[ \t]*$/.test(para.slice(lineStart, i)) && (next === " " || next === "\t");
 		// 跳过两侧空白的乘号（`a * b`）
-		const isIsolatedMultiply = len === 1 && (!prev || /\s/.test(prev)) && (!next || /\s/.test(next));
+		const isIsolatedMultiply = runLen === 1 && (!prev || /\s/.test(prev)) && (!next || /\s/.test(next));
 		if (isLineStartBullet || isIsolatedMultiply) {
 			i = runEnd;
 			continue;
 		}
 
-		const top = stack[stack.length - 1];
-		// 末尾正在输入闭符号的一半（如 `**重要结论*` 或 `***重要**`）：直接补足缺失星号
-		if (runEnd === para.length && top && len < top.len && prev && !/\s/.test(prev)) {
-			const missing = top.len - len;
-			return para + "*".repeat(missing);
-		}
-
 		const canClose = Boolean(prev && !/\s/.test(prev));
 		const canOpen = Boolean(next && !/\s/.test(next));
+		const closerCanBoth = canOpen && canClose;
+		const atEnd = runEnd === para.length;
 
-		if (canClose && top && top.len === len && i > top.contentStart) {
-			stack.pop();
-		} else if (canOpen) {
-			stack.push({ len, contentStart: runEnd });
+		let remaining = runLen;
+		if (canClose && stack.length > 0) {
+			while (remaining > 0 && stack.length > 0) {
+				let matchIndex = -1;
+				for (let idx = stack.length - 1; idx >= 0; idx -= 1) {
+					const opener = stack[idx];
+					if (i <= opener.contentStart) continue;
+					// CommonMark §6.2 模 3 守卫：可同时开闭的分隔符之和为 3 的倍数（且双方非 3 的倍数）时不配对，
+					// 防止 `**a*b**` 中的词内 `*` 误拆外层 `**`。
+					if ((opener.canBoth || closerCanBoth) && (opener.origLen + runLen) % 3 === 0 && opener.origLen % 3 !== 0 && runLen % 3 !== 0) {
+						continue;
+					}
+					matchIndex = idx;
+					break;
+				}
+				if (matchIndex === -1) {
+					// 流式末尾正在吐出半个闭符号（如中文无空格场景 `这是**重要结论*`）：允许消费栈顶，随后补足剩余星号。
+					if (atEnd) {
+						const top = stack[stack.length - 1];
+						if (i > top.contentStart && remaining < top.len) {
+							top.len -= remaining;
+							remaining = 0;
+						}
+					}
+					break;
+				}
+				// 跳过中间未闭合的孤立开符号（如 `**a*b**` 中的词内 `*`）
+				if (matchIndex < stack.length - 1) {
+					stack.splice(matchIndex + 1);
+				}
+				const opener = stack[matchIndex];
+				const take = Math.min(remaining, opener.len);
+				opener.len -= take;
+				remaining -= take;
+				if (opener.len === 0) stack.pop();
+			}
+		}
+
+		if (remaining > 0 && remaining <= 3 && canOpen) {
+			stack.push({ len: remaining, origLen: remaining, contentStart: runEnd, canBoth: closerCanBoth });
 		}
 
 		i = runEnd;
@@ -225,22 +396,12 @@ function stabilizeUnclosedStars(para: string, codeSpans: ReadonlyArray<[number, 
 	return suffix ? body + suffix + trailingSpace : para;
 }
 
-/** 仅在存在非空公式内容且未闭合 `$$` 时补齐块级公式，避免原始 LaTeX 闪动。 */
-function stabilizeUnclosedBlockMath(segment: string, codeSpans: ReadonlyArray<[number, number]>): string {
-	let count = 0;
-	let lastEnd = -1;
-	for (let i = 0; i < segment.length - 1; i += 1) {
-		if (segment[i] === "$" && segment[i + 1] === "$" && !isEscapedAt(segment, i) && !insideRanges(i, codeSpans)) {
-			count += 1;
-			lastEnd = i + 2;
-			i += 1;
-		}
-	}
-	if (count % 2 === 1 && lastEnd >= 0 && segment.slice(lastEnd).trim().length > 0) {
-		const multiline = segment.slice(lastEnd).includes("\n");
-		return segment + (multiline ? "\n$$" : "$$");
-	}
-	return segment;
+/** 仅在词法扫描确认存在未闭合块级公式 `$$` 且已有非空内容时补齐，避免 `$x$$y$` 误判或原始 LaTeX 闪动。 */
+function stabilizeUnclosedBlockMath(segment: string, unclosedBlock: { start: number; contentStart: number } | undefined): string {
+	if (!unclosedBlock) return segment;
+	const inner = segment.slice(unclosedBlock.contentStart);
+	if (inner.trim().length === 0) return segment;
+	return segment + (inner.includes("\n") ? "\n$$" : "$$");
 }
 
 /**
@@ -275,25 +436,36 @@ export function stabilizeStreamingMarkdownTail(tail: string): string {
 		return safePrefix + beforePara + para;
 	}
 
-	// 2. 行内代码扫描：若有未闭合且已有正文，先补齐反引号（裸尾反引号留作 pending）
+	// 2. 行内代码扫描：
+	//    - 末尾裸反引号或跨行未闭合行内代码：整体跳过后续稳定逻辑，绝不改写代码内容；
+	//    - 同行未闭合且已有正文：补齐反引号并加入保护区间，允许外层已开的强调继续正常闭合。
 	const codeScan = scanInlineCode(para);
+	const codeSpans: Range[] = [...codeScan.spans];
 	if (codeScan.unclosed) {
 		const inner = para.slice(codeScan.unclosed.contentStart);
-		if (inner.length > 0 && !inner.includes("\n")) {
-			para = para + "`".repeat(codeScan.unclosed.len);
+		if (inner.length === 0 || inner.includes("\n")) {
+			return safePrefix + beforePara + para;
 		}
-		return safePrefix + beforePara + para;
+		para = para + "`".repeat(codeScan.unclosed.len);
+		codeSpans.push([codeScan.unclosed.start, para.length]);
 	}
 
 	// 3. 稳定未闭合链接/图片 URL
-	para = stabilizeIncompleteLinkOrImage(para, codeScan.spans);
+	para = stabilizeIncompleteLinkOrImage(para, codeSpans);
 
-	// 4. 稳定未闭合 `*` / `**` / `***`
-	para = stabilizeUnclosedStars(para, codeScan.spans);
+	// 4. 扫描并保护行内代码、行内/块级公式与 URL 区间，再稳定未闭合 `*` / `**` / `***`
+	const rescanCode = scanInlineCode(para).spans;
+	const mathScan = scanMathSpans(para, rescanCode);
+	const codeAndMath = mergeRanges([...rescanCode, ...mathScan.spans]);
+	const urlSpans = scanUrlSpans(para, codeAndMath);
+	const protectedRanges = mergeRanges([...codeAndMath, ...urlSpans]);
 
-	// 5. 稳定未闭合块级公式 `$$`
-	const rescan = scanInlineCode(para);
-	para = stabilizeUnclosedBlockMath(para, rescan.spans);
+	para = stabilizeUnclosedStars(para, protectedRanges);
+
+	// 5. 稳定未闭合块级公式 `$$`（基于词法扫描，`$x$$y$` 不会误判）
+	const finalCodeSpans = scanInlineCode(para).spans;
+	const finalMathScan = scanMathSpans(para, finalCodeSpans);
+	para = stabilizeUnclosedBlockMath(para, finalMathScan.unclosedBlock);
 
 	return safePrefix + beforePara + para;
 }
