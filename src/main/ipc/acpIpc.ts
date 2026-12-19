@@ -150,10 +150,16 @@ export function registerAcpIpc(deps: {
 		if (!tool) return { success: false, provider: id, error: "ACP tool not found" };
 		const usageDeps = deps.getUsageDeps?.();
 		if (!usageDeps) return { success: false, provider: id, error: "ACP usage query not available" };
-		await ensureWindowsPathFresh({
-			onAdded: (directories) => void getAppLogger()?.info("acp", "Windows PATH refreshed before usage query", { toolId: id, added: directories }),
-		});
-		const result = await fetchAcpToolUsage(tool, usageDeps);
+		let result = await fetchAcpToolUsage(tool, usageDeps);
+		// 仅在命令未找到时按需刷一次 Windows 注册表 PATH 并重试：避免每 5 分钟后台轮询无条件拉起 PowerShell。
+		if (!result.success && isMissingCommandError(result.error)) {
+			const added = await ensureWindowsPathFresh({
+				onAdded: (directories) => void getAppLogger()?.info("acp", "Windows PATH refreshed after missing usage command", { toolId: id, added: directories }),
+			});
+			if (added.length > 0) {
+				result = await fetchAcpToolUsage(tool, usageDeps);
+			}
+		}
 		void getAppLogger()?.info("acp", "ACP tool usage fetched", {
 			toolId: id,
 			toolName: tool.name,
@@ -162,4 +168,9 @@ export function registerAcpIpc(deps: {
 		});
 		return result;
 	});
+}
+
+function isMissingCommandError(error: string | undefined): boolean {
+	if (!error) return false;
+	return /\bENOENT\b|not recognized as an internal or external command|不是内部或外部命令|command not found/i.test(error);
 }
