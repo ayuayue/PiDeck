@@ -32,7 +32,7 @@ const noSpaceDir = mkdtempSync(join(tmpdir(), "pideck-nospacepath-"));
 const noSpaceFile = join(noSpaceDir, "README.md");
 writeFileSync(noSpaceFile, "# README\n\nno-space-path marker-ok\n");
 const noSpaceForward = noSpaceFile.replace(/\\/g, "/");
-const assistantTextWithNoSpace = `${assistantText}\n\n盘符路径（不带空格）：\n\n[README.md](${noSpaceForward})`;
+const assistantTextWithNoSpace = `${assistantText}\n\n盘符路径（不带空格）：\n\n[README.md](${noSpaceForward})\n\n[Example](https://example.org/)`;
 
 test.use({
 	seedProjects: [{ id: "p-space", name: "spacepath", path: spaceDir }],
@@ -54,7 +54,7 @@ test.use({
 					id: "m1",
 					parentId: "s1",
 					timestamp: new Date(Date.now() - 59_000).toISOString(),
-					message: { role: "user", content: [{ type: "text", text: "空格路径验证" }] },
+					message: { role: "user", content: [{ type: "text", text: `空格路径验证 @"${forward}"` }] },
 				},
 				{
 					type: "message",
@@ -97,27 +97,58 @@ test("带空格本地路径渲染成可点击链接，且不残留原始语法",
 	expect(cls).toContain("cursor-pointer");
 	expect(cls).toContain("font-mono");
 
-	// 右键菜单必须可用（复制绝对路径 / 在资源管理器打开）—— 空 href 的 <a> 不会有这层
-	const clickPoint = await paired.evaluate((node) => {
-		const rect = node.getBoundingClientRect();
-		return { x: rect.left + Math.min(8, rect.width / 2), y: rect.top + Math.min(8, rect.height / 2) };
+	// 模拟虚拟行建立的 fixed 包含块。测原生事件坐标，而不是点击前可能已滚动的链接框。
+	await timeline.evaluate((el) => {
+		el.style.transform = "translateZ(0)";
 	});
-	await paired.click({ button: "right", position: { x: 8, y: 8 } });
-	await expect(window.getByText("复制绝对路径")).toBeVisible({ timeout: 10_000 });
-	const menuRect = await window
-		.locator("[data-radix-popper-content-wrapper]")
-		.filter({ has: window.getByText("复制绝对路径") })
-		.evaluate((node) => {
-			const rect = node.getBoundingClientRect();
-			return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
-		});
-	const viewport = await window.evaluate(() => ({ innerWidth: window.innerWidth, innerHeight: window.innerHeight }));
-	expect(Math.abs(menuRect.left - clickPoint.x)).toBeLessThanOrEqual(3);
-	expect(Math.abs(menuRect.top - (clickPoint.y + 4))).toBeLessThanOrEqual(12);
-	expect(menuRect.right).toBeLessThanOrEqual(viewport.innerWidth + 1);
-	expect(menuRect.bottom).toBeLessThanOrEqual(viewport.innerHeight + 1);
-	await expect(window.getByText("在资源管理器打开")).toBeVisible();
-	await window.keyboard.press("Escape");
+	const checkMenu = async (link: import("@playwright/test").Locator, item: string, flipped = false) => {
+		await link.evaluate((el) =>
+			el.addEventListener(
+				"contextmenu",
+				(ev) => {
+					const { clientX, clientY } = ev as MouseEvent;
+					el.setAttribute("data-click", JSON.stringify([clientX, clientY]));
+				},
+				{ once: true },
+			),
+		);
+		if (flipped) {
+			// 会话列并不延伸至窗口底边。单独向真实链接派发边缘坐标事件，验证 Radix 的碰撞避让。
+			await link.evaluate((el) => el.dispatchEvent(new MouseEvent("contextmenu", { button: 2, bubbles: true, cancelable: true, clientX: innerWidth - 16, clientY: innerHeight - 16 })));
+		} else await link.click({ button: "right" });
+		const [x, y] = JSON.parse((await link.getAttribute("data-click"))!) as [number, number];
+		const menu = window.getByRole("menu");
+		await expect(menu).toHaveCount(1);
+		await expect(menu).toContainText(item);
+		if (flipped) {
+			expect(x).toBeGreaterThan(await window.evaluate(() => innerWidth - 120));
+			expect(y).toBeGreaterThan(await window.evaluate(() => innerHeight - 80));
+			await expect(menu).toHaveAttribute("data-side", "top");
+		}
+		await expect
+			.poll(
+				() =>
+					menu.evaluate(
+						(el, [clientX, clientY]) => {
+							const { left, right, top, bottom } = el.getBoundingClientRect();
+							const dy = el.getAttribute("data-side") === "top" ? clientY - bottom : top - clientY;
+							const dx = clientX + right - left < innerWidth - 16 ? Math.abs(left - clientX) : Math.max(left - clientX, clientX - right);
+							return Math.max(Math.abs(dy - 4), dx, -left, -top, right - innerWidth, bottom - innerHeight);
+						},
+						[x, y],
+					),
+				{ timeout: 3000 },
+			)
+			.toBeLessThanOrEqual(3);
+		await window.keyboard.press("Escape");
+		await expect(menu).toHaveCount(0);
+	};
+	await checkMenu(timeline.locator(".input-chip--file").first(), "复制路径");
+	await checkMenu(timeline.getByRole("link", { name: "Example" }), "浏览器");
+	await checkMenu(timeline.getByRole("link", { name: "README.md" }).last(), "复制绝对路径");
+	await checkMenu(paired, "在资源管理器打开");
+	await checkMenu(timeline.getByRole("link", { name: "Example" }), "浏览器", true);
+	await timeline.evaluate((el) => el.style.removeProperty("transform"));
 	// 点击应打开文件并显示真实内容
 	await paired.click();
 	const stage = window.locator(".workbench-stage-split").first();

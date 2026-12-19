@@ -128,8 +128,8 @@ export const ThinkingBlock = memo(
 				contentClassName="pb-1"
 			>
 				<section ref={sticky.entryRef} data-thinking-step="true" className={cn("w-full min-w-0 rounded-md border-0", sticky.insideProcessGroup ? "overflow-visible" : "overflow-hidden")}>
-					{/* 原始标题在本项内吸顶，不复制标题或把正文另套一条滚轮。 */}
-					<div ref={sticky.headerRef} data-process-entry-header="" data-process-entry-pinned={sticky.pinned} className={cn("relative flex min-h-7 items-center", sticky.sticky && "sticky top-0 z-10", sticky.pinned && "rounded-none bg-bg-app shadow-[0_1px_0_var(--color-border-subtle)]")}>
+					{/* 标题和正文一起滚出；回到开头入口留在正文末尾，不盖住正在阅读的行。 */}
+					<div ref={sticky.headerRef} data-process-entry-header="" className="relative flex min-h-7 items-center">
 						<button
 							type="button"
 							className="group relative flex min-h-7 w-full min-w-0 cursor-pointer overflow-hidden items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row transition-[background-color,transform] duration-fast motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
@@ -165,7 +165,6 @@ export const ThinkingBlock = memo(
 								{!expanded && <SingleLinePreview text={displayedContent} running={props.isStreaming} showSweep={false} className="min-w-0 flex-[1_1_auto] font-mono text-chat-detail text-text-faint" />}
 							</RowText>
 						</button>
-						{sticky.pinned && <ProcessEntryReturnToStart onClick={sticky.returnToStart} />}
 					</div>
 					{expanded && (
 						<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
@@ -173,7 +172,8 @@ export const ThinkingBlock = memo(
 								<MarkdownStream text={props.text} isStreaming={props.isStreaming} paused={props.paused} background={props.background} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 							</div>
 							{/* 收起入口：长思考展开后滚到底即可收起（不用滚回顶部思考栏）。 */}
-							<div className="flex pb-1">
+							<div className="flex items-center gap-2 pb-1">
+								{sticky.pinned && <ProcessEntryReturnToStart onClick={sticky.returnToStart} />}
 								<button
 									type="button"
 									className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-chat-detail text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"

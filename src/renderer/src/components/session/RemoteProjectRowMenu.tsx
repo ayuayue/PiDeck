@@ -1,7 +1,7 @@
 import type { FileTreeNode } from "../../../../shared/types";
 import { useMenuFocusReturn } from "../../hooks/useMenuFocusReturn";
 import { t } from "../../i18n";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuPointTrigger } from "../ui-shadcn/dropdown-menu";
 
 /**
  * 远端文件树的行右键菜单（从 RemoteProjectPanel 抽出，面板必须守住 440 行单文件红线）。
@@ -19,28 +19,13 @@ export function RemoteProjectRowMenu(props: { menu: { node: FileTreeNode; x: num
 	const handleCloseAutoFocus = useMenuFocusReturn();
 	return (
 		<DropdownMenu
+			key={`${props.menu.x}:${props.menu.y}`}
 			open
 			onOpenChange={(open) => {
 				if (!open) props.onClose();
 			}}
 		>
-			{/* 不可见 Trigger 钉在右键坐标上：Radix dropdown-menu 没有 Anchor 部件，
-			    受控 open 下仍按 Trigger 矩形定位，这是官方推荐的坐标菜单模式。 */}
-			<DropdownMenuTrigger
-				aria-hidden
-				tabIndex={-1}
-				style={{
-					position: "fixed",
-					left: props.menu.x,
-					top: props.menu.y,
-					width: 0,
-					height: 0,
-					padding: 0,
-					border: 0,
-					background: "transparent",
-					pointerEvents: "none",
-				}}
-			/>
+			<DropdownMenuPointTrigger x={props.menu.x} y={props.menu.y} />
 			<DropdownMenuContent align="start" side="bottom" className="min-w-40" data-testid="remote-file-row-menu" onCloseAutoFocus={handleCloseAutoFocus}>
 				{isFile ? (
 					<>

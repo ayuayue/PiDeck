@@ -23,10 +23,8 @@ export function usePauseProcessFollow() {
 }
 
 /**
- * 思考项的标题吸顶状态。工具标题留在原位，只复用展开时暂停跟底的逻辑。
- *
- * 视口归属按「最近的滚动容器」：组体内由组体限高视口提供几何（`position: sticky`
- * 绑定的就是它，「回到本项开头」也改组体的 scrollTop）；组外仍用会话视口几何。
+ * 思考标题随正文滚动。沿用原有长项几何判据，决定是否在正文末尾提供回到开头入口。
+ * 组内以最近的限高滚动窗为准，折叠或卸载时解除几何订阅。
  */
 export function useProcessEntryStickyHeader(expanded: boolean) {
 	const geometry = useContext(MessageScrollerGeometryContext);
@@ -47,7 +45,7 @@ export function useProcessEntryStickyHeader(expanded: boolean) {
 				const bounds = entry.getBoundingClientRect();
 				next = resolveProcessEntryStickyState({ expanded, viewportTop: scroll.getBoundingClientRect().top + scroll.clientTop, viewportHeight: scroll.clientHeight, entryTop: bounds.top, entryBottom: bounds.bottom, entryHeight: entry.offsetHeight, headerHeight: header.offsetHeight });
 			}
-			// 滚动每帧只读几何；仅进入/离开吸顶或尺寸资格变化才更新此行。
+			// 仅当长项资格或回到开头入口的可见性变化时更新。
 			setState((previous) => (previous.sticky === next.sticky && previous.pinned === next.pinned ? previous : next));
 		};
 		measure();
