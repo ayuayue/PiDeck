@@ -19,6 +19,8 @@ export type AcpConfigOptionsHost = {
 	ownsRuntime(runtime: AcpAgentRuntime): boolean;
 	onConfigOptionsChanged?: (tab: AgentTab, options: AcpConfigOption[]) => void;
 	rememberConfigOption?: (toolId: string, optionId: string, value: string | boolean) => void;
+	/** 会话级安全策略/模式记忆回调（落盘到 SessionCatalogEntry.acpMode；缺省不持久化）。 */
+	rememberSessionMode?: (deckSessionId: string, mode: string) => void;
 	getToolConfigDefaults?: (toolId: string) => Record<string, string | boolean> | undefined;
 	logger?: { info(channel: string, message: string, meta?: Record<string, unknown>): void; warn(channel: string, message: string, meta?: Record<string, unknown>): void };
 };
@@ -29,17 +31,25 @@ export class AcpConfigOptions {
 	/** 下发配置选择并返回 agent 回传的完整 configOptions(规范:响应必带整表)。 */
 	async applyConfigOption(agentId: string, optionId: string, value: string | boolean): Promise<AcpConfigOption[]> {
 		const runtime = this.host.requireRuntime(agentId);
+		const declaredOption = (runtime.configOptions ?? []).find((candidate) => candidate.id === optionId);
+		const modeOption = isAcpModeOption(declaredOption ?? { id: optionId });
 		// modes-only 会话（Gemini CLI 这类）：档位只经 session/set_mode 下发。
 		// 两种都给的 agent（Kimi/MiMo）走 resolveAcpModeChannel 的 config_option 臂，不进这里。
-		if (isAcpModeOption({ id: optionId }) && resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes)?.transport === "set_mode") {
+		if (modeOption && resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes)?.transport === "set_mode") {
 			if (typeof value !== "string" || !value.trim()) throw new Error("session/set_mode requires a string modeId");
 			await this.enqueueSetMode(runtime, value);
-			this.markPermissionLevel(runtime, value);
+			const applied = runtime.sessionModes?.currentModeId || value;
+			this.markPermissionLevel(runtime, applied);
+			this.host.rememberConfigOption?.(runtime.tool.id, "mode", applied);
+			this.rememberSessionMode(runtime, applied);
 			return runtime.configOptions ?? [];
 		}
 		const options = await this.enqueueConfigOption(agentId, optionId, value, true);
 		// 用户手动换档也算一次「事实」更新：换成别的档位后就不再是工具级配置档了。
-		if (isAcpModeOption({ id: optionId }) && typeof value === "string") this.markPermissionLevel(runtime, value);
+		if (modeOption && typeof value === "string") {
+			const applied = options.find((candidate) => candidate.id === optionId)?.currentValue;
+			this.markPermissionLevel(runtime, typeof applied === "string" ? applied : value);
+		}
 		return options;
 	}
 
@@ -156,6 +166,15 @@ export class AcpConfigOptions {
 		const applied = option.currentValue ?? requested;
 		if (typeof applied !== "string" && typeof applied !== "boolean") return;
 		this.host.rememberConfigOption?.(runtime.tool.id, optionId, applied);
+		if (isAcpModeOption(option) && typeof applied === "string") this.rememberSessionMode(runtime, applied);
+	}
+
+	/** 同步更新 runtime 与持久化目录上的会话级安全策略（重连/重启/历史恢复共用）。 */
+	private rememberSessionMode(runtime: AcpAgentRuntime, mode: string): void {
+		const clean = mode.trim();
+		if (!clean) return;
+		runtime.sessionMode = clean;
+		if (runtime.tab.deckSessionId) this.host.rememberSessionMode?.(runtime.tab.deckSessionId, clean);
 	}
 
 	/**
@@ -229,24 +248,45 @@ export class AcpConfigOptions {
 	}
 
 	/**
-	 * 握手后重放工具级记忆：新建会话全量重放；session/load 恢复的会话只补回 bypass 档。
-	 *
-	 * 恢复会话全量重放会覆盖 agent 自己恢复的会话状态（思考档等），所以保持不重放；
-	 * 权限模式是唯一例外——agent 不持久化它，load 回来只是进程默认档（如 auto），不补的话
-	 * 用户上次在历史会话里选的 full/bypass 重开后就没了。只补 bypass 值而非记忆里的任意模式，
-	 * 是为了不把 agent 恢复出的会话模式降级成一条更早的记忆。
+	 * 握手后重放配置记忆（两层策略）：
+	 * 1) 安全策略/模式（同时支持 set_config_option 与 session/set_mode）：
+	 *    - 若工具级显式权限档已到位（pinnedModeId），让路不覆盖；
+	 *    - 优先还原**本会话**记住的策略（runtime.sessionMode，恢复历史/重启/断线重连均生效）；
+	 *    - 本会话无记录时回落**工具级**记住的策略：新建会话全量继承，历史会话保持保守（只补回 bypass 档，
+	 *      避免用别的会话的记忆降级 agent 恢复出的模式或更强 bypass 档）。
+	 * 2) 其余非模式选项（思考档等）：仅新建会话重放，session/load 交给 agent 自己恢复。
 	 */
 	async replayToolConfigDefaults(runtime: AcpAgentRuntime): Promise<void> {
 		const defaults = this.host.getToolConfigDefaults?.(runtime.tool.id);
-		// 工具级 bypass 开关是「明确配置」：模式已是 bypass 时保住它，不让学来的上次选择覆盖。
+		// 工具级显式权限档优先：模式已到位时保住它，不让学来的记忆覆盖。
 		const pinnedModeId = this.pinnedModeOptionId(runtime);
-		const mode = findAcpModeOption(runtime.configOptions);
-		// 恢复会话只补「当前还不是 bypass」的模式：agent 恢复出的已是 bypass（可能更强，如
-		// fullAccess）就保持不动——跨档重放会把它降成记忆里的弱档；非 bypass 记忆则一律不覆盖。
-		const restoreBypass = runtime.loadedSession && mode !== undefined && !isAcpBypassModeValue(mode.currentValue ?? false);
+		const modeChannel = resolveAcpModeChannel(runtime.configOptions, runtime.sessionModes);
+		const replayedModeId = modeChannel?.option.id;
+
+		if (modeChannel && modeChannel.option.id !== pinnedModeId) {
+			const targetMode = this.resolveReplayModeTarget(runtime, modeChannel.option, defaults);
+			if (targetMode !== undefined && targetMode !== modeChannel.option.currentValue) {
+				try {
+					if (modeChannel.transport === "set_mode") {
+						await this.enqueueSetMode(runtime, targetMode);
+						const applied = runtime.sessionModes?.currentModeId || targetMode;
+						if (!runtime.sessionMode) this.rememberSessionMode(runtime, applied);
+					} else {
+						const updated = await this.enqueueConfigOption(runtime.tab.id, modeChannel.option.id, targetMode, false);
+						const applied = updated.find((candidate) => candidate.id === modeChannel.option.id)?.currentValue ?? targetMode;
+						if (!runtime.sessionMode && typeof applied === "string") this.rememberSessionMode(runtime, applied);
+					}
+				} catch (error) {
+					this.host.logger?.warn("acp", `[${runtime.tool.name}] remembered mode skipped: ${targetMode}`, {
+						error: error instanceof Error ? error.message : String(error),
+					});
+				}
+			}
+		}
+
+		if (runtime.loadedSession) return;
 		for (const item of planAcpConfigReplay(runtime.configOptions, defaults)) {
-			if (item.id === pinnedModeId) continue;
-			if (runtime.loadedSession && !(restoreBypass && item.id === mode?.id && isAcpBypassModeValue(item.value))) continue;
+			if (item.id === pinnedModeId || item.id === replayedModeId) continue;
 			try {
 				await this.enqueueConfigOption(runtime.tab.id, item.id, item.value, false);
 			} catch (error) {
@@ -256,5 +296,20 @@ export class AcpConfigOptions {
 				});
 			}
 		}
+	}
+
+	/** 解析本次握手应重放的模式值：会话级记忆 > 工具级默认（历史无会话记录时仅补 bypass）。 */
+	private resolveReplayModeTarget(runtime: AcpAgentRuntime, option: AcpConfigOption, defaults: Record<string, string | boolean> | undefined): string | undefined {
+		const available = acpConfigOptionValues(option);
+		const isAllowed = (value: string): boolean => available.length === 0 || available.includes(value);
+		const sessionMode = runtime.sessionMode?.trim();
+		if (sessionMode) return isAllowed(sessionMode) ? sessionMode : undefined;
+		const toolDefault = defaults?.[option.id];
+		if (typeof toolDefault !== "string" || !toolDefault.trim()) return undefined;
+		const cleanDefault = toolDefault.trim();
+		if (!isAllowed(cleanDefault)) return undefined;
+		if (!runtime.loadedSession) return cleanDefault;
+		if (!isAcpBypassModeValue(option.currentValue ?? false) && isAcpBypassModeValue(cleanDefault)) return cleanDefault;
+		return undefined;
 	}
 }

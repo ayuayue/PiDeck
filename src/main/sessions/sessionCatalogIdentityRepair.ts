@@ -181,6 +181,7 @@ export function mergeSourceGroupInto(survivorId: string, group: readonly Session
 			piSessionId: merged.piSessionId ?? duplicate.piSessionId,
 			dshSessionId: merged.dshSessionId ?? duplicate.dshSessionId,
 			acpSessionId: merged.acpSessionId ?? duplicate.acpSessionId,
+			acpMode: merged.acpMode ?? duplicate.acpMode,
 			channel: merged.channel ?? duplicate.channel,
 			parentSessionPath: merged.parentSessionPath ?? duplicate.parentSessionPath,
 			importedSourceId: merged.importedSourceId ?? duplicate.importedSourceId,
