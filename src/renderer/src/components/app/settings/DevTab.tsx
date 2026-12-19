@@ -74,7 +74,7 @@ type DevTabProps = {
 /**
  * 设置弹框「开发设置」tab：环境/版本更新/运行参数/调试/隐私。
  * 独立组件 + memo：WSL 等局部状态自持，只有进入本 tab 才加载；
- * Web 本地服务与外部编辑器已拆为独立 tab（settings/WebTab.tsx、settings/EditorsTab.tsx）。
+ * 局域网 Web 服务已并入「连接手机」（settings/WebTab.tsx），外部编辑器仍是独立 tab（settings/EditorsTab.tsx）。
  */
 export const DevTab = memo(function DevTab(props: DevTabProps) {
 	const { draft, updateDraft, isDirty } = props;

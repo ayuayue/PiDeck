@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: abc3ad21682817ef2373d437792c051b0c6d0faf19fd4721ea6a705a1356274a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 02e4a04a170ed0e8e471d84000e441d4f93177d11b44ca92609d38e8f0092990（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6505,7 +6505,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.apkReady": "已準備好 {version}。",
 	"settings.mobile.apkSaved": "已儲存到 {path}",
 	"settings.mobile.apkScan": "用手機瀏覽器掃碼下載並安裝",
-	"settings.mobile.apkNeedWeb": "請先開啟 Web 服務，或開啟上方的手機連線。手機需要能訪問這個地址。",
+	"settings.mobile.apkNeedWeb": "請先在本頁「瀏覽器」開啟區域網訪問，或開啟下方的手機連線。手機需要能訪問這個地址。",
 	"settings.mobile.apkFailed": "官方安裝包下載失敗，請檢查網路後重試。",
 	"settings.mobile.apkAndroid": "Android",
 	"settings.mobile.apkCheck": "檢查可用版本",
@@ -6521,7 +6521,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.approvalAllow": "允許連線",
 	"settings.webLocalServiceDesc": "開啟後會在本機啟動 HTTP 服務，區域網內其他裝置可通過你的電腦 IP 和埠訪問",
 	"settings.webQrTitle": "掃碼訪問",
-	"settings.webQrDesc": "僅用於瀏覽器訪問。手機 App 配對請前往「設定 → 連線手機」。",
+	"settings.webQrDesc": "僅用於瀏覽器訪問。手機 App 請用本頁的配對二維碼。",
 	"settings.webQrAddress": "訪問地址",
 	"settings.webLanAddress": "區域網",
 	"settings.webNetworkLoading": "檢測網絡卡中…",
@@ -6843,7 +6843,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agent.tips.favoriteSession": "右鍵會話可收藏整條會話，收藏頁能只看會話",
 	"agent.tips.composerModes": "「+」選單裡可切換計劃/目標模式，點底欄標籤上的 × 回到普通模式",
 	"agent.tips.multiSelect": "懸停自己的訊息可多選分享為文本 / Markdown / 圖片",
-	"agent.tips.settingsExtras": "設定裡有用量統計、桌面寵物、Web 服務與外部連線（飛書 / 微信）",
+	"agent.tips.settingsExtras": "設定裡有用量統計、桌面寵物、連線手機與外部連線（飛書 / 微信）",
 	"agent.tips.memory": "設定 →「記憶」能看 Agent 記下的偏好與教訓，也能匯入匯出、逐條刪除",
 	"agent.tips.sessionStatusPlacement": "設定 →「外觀設定」的會話狀態位置能把待辦、修改檔案、子代理挪到右側邊欄",
 	"agent.tips.moduleVisibility": "設定 →「外觀設定」裡能關掉不用的模組與輸入框入口，只隱藏介面、不動配置和快捷鍵",

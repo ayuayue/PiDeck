@@ -1,6 +1,6 @@
 import type { SettingsTabId } from "../../../atoms";
 import { HIDEABLE_SETTINGS_TAB_IDS, isModuleHidden, type HideableSettingsTabId } from "../../../../../shared/hiddenModules";
-import { SETTINGS_TAB_LAYOUT, type SettingsTabLayoutEntry } from "./settingsTabLayout";
+import { RETIRED_SETTINGS_TAB_ALIASES, SETTINGS_TAB_LAYOUT, type SettingsTabLayoutEntry } from "./settingsTabLayout";
 
 /**
  * 设置页侧栏的「隐藏模块」过滤策略（纯函数，配 tests/settingsTabVisibility.test.mjs）。
@@ -45,6 +45,6 @@ export function resolveVisibleSettingsTabs(hiddenModules: readonly string[], rev
  * 一个侧栏里找不到的页面。
  */
 export function resolveInitialSettingsTab(focusTab: SettingsTabId | undefined, lastTab: SettingsTabId, hiddenModules: readonly string[]): SettingsTabId {
-	if (focusTab) return focusTab;
+	if (focusTab) return RETIRED_SETTINGS_TAB_ALIASES[focusTab] ?? focusTab;
 	return isSettingsTabHidden(hiddenModules, lastTab) ? "common" : lastTab;
 }

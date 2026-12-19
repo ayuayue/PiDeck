@@ -43,9 +43,9 @@ The composer's **✦** button rewrites the current draft without sending a sessi
 - **Implementation and DSH compatibility**: PiDeck supplies the UI and helper process; completion calls, the model catalog and credentials come from the **pi SDK**, not DSH. DSH sessions can use enhancement, but the chosen model must be available and authenticated in pi. DSH-only models cannot be used directly; pin an available pi model instead. Missing models produce instructions for changing this setting, never a silent fallback.
 - **Configuration refresh**: Each enhancement reloads pi's local model configuration without network model discovery. Missing/unlaunchable pi or a WSL pi installation produces an enhancement error without affecting the session itself.
 
-## Web Service and LAN Access
+## Connect a phone and LAN access
 
-Enable the service from the Web settings page to access PiDeck from another device's browser. The service is off by default. New configurations listen on `0.0.0.0` (all IPv4 interfaces); an explicitly configured address is preserved.
+Open Settings → Connect a phone, choose Browser, and enable the service to access PiDeck from another device's browser. Phone-app pairing is on the same page. The service is off by default. New configurations listen on `0.0.0.0` (all IPv4 interfaces); an explicitly configured address is preserved.
 
 - **Access tokens are enabled by default**: API requests require a token even through localhost. The page provides a read-only link containing the token, link copying, and QR codes.
 - **Disabling authentication**: Any device that can reach the listening address can use the service directly. Disable it only on a trusted network; never expose an unauthenticated service to the public Internet.

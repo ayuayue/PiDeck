@@ -30,8 +30,7 @@ export const SETTINGS_TAB_LAYOUT: readonly SettingsTabLayoutEntry[] = [
 	{ id: "videogen" },
 	{ id: "acp" },
 	{ id: "hostplugins" },
-	{ id: "web", dividerBefore: true, groupLabel: "settings.group.developer" },
-	{ id: "editors" },
+	{ id: "editors", dividerBefore: true, groupLabel: "settings.group.developer" },
 	{ id: "git" },
 	{ id: "dev", dividerBefore: true, groupLabel: "settings.group.maintenance" },
 	{ id: "usage" },
@@ -50,6 +49,9 @@ export const SETTINGS_TAB_IDS: readonly SettingsTabId[] = SETTINGS_TAB_LAYOUT.ma
  */
 export const HIDDEN_SETTINGS_TAB_IDS: readonly SettingsTabId[] = ["cloudsync"];
 
+/** 旧版把 Web 服务记成独立 tab。读到这个值时改落到「连接手机」。 */
+export const RETIRED_SETTINGS_TAB_ALIASES: Readonly<Record<string, SettingsTabId>> = { web: "phone" };
+
 /**
  * 各 tab 的标题 i18n key。
  *
@@ -66,7 +68,6 @@ export const SETTINGS_TAB_LABEL_KEYS: Record<SettingsTabId, TranslationKey> = {
 	terminal: "settings.tabs.terminal",
 	proxy: "settings.tabs.proxy",
 	connections: "settings.tabs.connections",
-	web: "settings.tabs.web",
 	editors: "settings.tabs.editors",
 	git: "settings.tabs.git",
 	dev: "settings.tabs.dev",
@@ -92,13 +93,12 @@ export const SETTINGS_TAB_LABEL_KEYS: Record<SettingsTabId, TranslationKey> = {
  */
 export const SETTINGS_TAB_KEYWORDS: Record<SettingsTabId, readonly string[]> = {
 	common: ["常用", "基础", "通用", "general", "基本设置"],
-	phone: ["手机", "移动端", "扫码", "配对", "tailscale", "mobile", "android", "phone", "pair"],
+	phone: ["手机", "移动端", "扫码", "配对", "tailscale", "mobile", "android", "phone", "pair", "局域网", "web 服务", "浏览器", "lan", "webserver"],
 	shortcuts: ["快捷键", "按键", "热键", "keybind", "hotkey", "shortcut"],
 	appearance: ["外观", "主题", "深色", "浅色", "字体", "theme", "appearance", "dark"],
 	terminal: ["终端", "配色", "字体", "光标", "terminal", "console", "font", "shell"],
 	proxy: ["代理", "网络", "proxy", "http proxy", "网络代理"],
 	connections: ["连接", "远程", "ssh", "远程连接", "主机", "connections", "remote", "host", "wsl"],
-	web: ["局域网", "web 服务", "远程", "lan", "webserver"],
 	editors: ["外部编辑器", "vscode", "编辑器", "editor", "ide"],
 	git: ["git", "版本控制", "提交", "commit", "分支", "branch"],
 	dev: ["开发者", "调试", "dev", "developer", "debug"],

@@ -6,7 +6,7 @@ import { t, type TranslationKey } from "../../../i18n";
  * 用户可能先改外观再改语言，但「常用设置」里的项更容易对上导航。
  */
 
-export type SettingsUnsavedTabId = "common" | "shortcuts" | "appearance" | "terminal" | "proxy" | "web" | "editors" | "git" | "dev" | "im" | "pet" | "notification" | "storage" | "usage" | "process" | "vision" | "imagegen" | "videogen" | "acp";
+export type SettingsUnsavedTabId = "common" | "phone" | "shortcuts" | "appearance" | "terminal" | "proxy" | "editors" | "git" | "dev" | "im" | "pet" | "notification" | "storage" | "usage" | "process" | "vision" | "imagegen" | "videogen" | "acp";
 
 /** 单条变更项：tab 名 + 字段名（均为 i18n key，渲染时再翻译）。 */
 export type SettingsUnsavedItem = {
@@ -33,7 +33,7 @@ const TAB_LABEL_KEYS: Record<SettingsUnsavedTabId, TranslationKey> = {
 	appearance: "settings.tabs.appearance",
 	terminal: "settings.tabs.terminal",
 	proxy: "settings.tabs.proxy",
-	web: "settings.tabs.web",
+	phone: "settings.tabs.phone",
 	editors: "settings.tabs.editors",
 	git: "settings.tabs.git",
 	dev: "settings.tabs.dev",
@@ -173,10 +173,10 @@ const FIELD_CATALOG: readonly FieldCatalogEntry[] = [
 	{ field: "piRpcNoExtensions", tab: "dev", itemKey: "settings.piRpcNoExtensions" },
 	{ field: "piRpcNoSkills", tab: "dev", itemKey: "settings.piRpcNoSkills" },
 	{ field: "standbyRuntimeEnabled", tab: "dev", itemKey: "settings.standbyRuntimeEnabled" },
-	{ field: "webServiceEnabled", tab: "web", itemKey: "settings.enableWebService" },
-	{ field: "webServiceHost", tab: "web", itemKey: "settings.webServiceHost" },
-	{ field: "webServicePort", tab: "web", itemKey: "settings.webServicePort" },
-	{ field: "webServiceRequiresAuth", tab: "web", itemKey: "settings.webUseTokenAuth" },
+	{ field: "webServiceEnabled", tab: "phone", itemKey: "settings.enableWebService" },
+	{ field: "webServiceHost", tab: "phone", itemKey: "settings.webServiceHost" },
+	{ field: "webServicePort", tab: "phone", itemKey: "settings.webServicePort" },
+	{ field: "webServiceRequiresAuth", tab: "phone", itemKey: "settings.webUseTokenAuth" },
 	{ field: "externalEditors", tab: "editors", itemKey: "settings.sectionEditors" },
 	// Git 区块原在常用设置，随独立 tab 挪到「开发者」簇（web/editors 之后、dev 之前）
 	{ field: "enableGitManagement", tab: "git", itemKey: "settings.gitManagement" },

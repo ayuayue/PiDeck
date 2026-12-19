@@ -4,7 +4,7 @@ import { useSettingsCloseRisk } from "../../hooks/settings/useSettingsCloseRisk"
 import { settingsFocusAtom, type SettingsPaneId, type SettingsSectionId, type SettingsTabId } from "../../atoms";
 import { hasPendingUpdateAtom, updateStatusAtom } from "../../atoms/update-atoms";
 import { useSettingsFocus } from "./settings/useSettingsFocus.ts";
-import { Settings2, Network, Plug, Wrench, PawPrint, Bell, Trash2, Brush, Eye, ChartColumnBig, Activity, MessageSquare, ImageIcon, DatabaseBackup, Globe, Smartphone, FileCode2, GitBranch, Loader2, SlidersHorizontal, MonitorCog, Keyboard, TerminalSquare, X, Bot, Puzzle, Clapperboard, Cloud, Brain } from "lucide-react";
+import { Settings2, Network, Plug, Wrench, PawPrint, Bell, Trash2, Brush, Eye, ChartColumnBig, Activity, MessageSquare, ImageIcon, DatabaseBackup, Smartphone, FileCode2, GitBranch, Loader2, SlidersHorizontal, MonitorCog, Keyboard, TerminalSquare, X, Bot, Puzzle, Clapperboard, Cloud, Brain } from "lucide-react";
 import { t, type TranslationKey } from "../../i18n";
 import { applyAppearanceAttributes, type AppearanceSettings } from "../../themeAppearance";
 import { applyCustomThemeTokens, applyFontSizeAttributes } from "../../hooks/appearance/useAppAppearance";
@@ -18,7 +18,7 @@ import { buttonVariants } from "../ui-shadcn/button";
 import { useVisionBridgeDraft } from "./settings/visionDraft.ts";
 import { dirtySettingsTabIds, type SettingsUnsavedTabId } from "./settings/unsavedChangesSummary";
 import { computeDirtyFields } from "./settings/settingsDirtyFields.ts";
-import { SETTINGS_TAB_IDS, SETTINGS_TAB_LABEL_KEYS, SETTINGS_TAB_LAYOUT } from "./settings/settingsTabLayout";
+import { RETIRED_SETTINGS_TAB_ALIASES, SETTINGS_TAB_IDS, SETTINGS_TAB_LABEL_KEYS, SETTINGS_TAB_LAYOUT } from "./settings/settingsTabLayout";
 import { SettingsSearchBox } from "./settings/SettingsSearchBox";
 import { buildSettingsSearchEntries } from "./settings/settingsSearchEntries";
 import type { SettingsSearchEntry } from "./settings/settingsSearch";
@@ -38,7 +38,6 @@ const AppearanceTab = lazy(() => import("./settings/AppearanceTab").then((m) => 
 const ProxyTab = lazy(() => import("./settings/ProxyTab").then((m) => ({ default: m.ProxyTab })));
 const ConnectionsTab = lazy(() => import("./settings/ConnectionsTab").then((m) => ({ default: m.ConnectionsTab })));
 const PhoneTab = lazy(() => import("./settings/MobilePairingSection").then((m) => ({ default: m.MobilePairingSection })));
-const WebTab = lazy(() => import("./settings/WebTab").then((m) => ({ default: m.WebTab })));
 const EditorsTab = lazy(() => import("./settings/EditorsTab").then((m) => ({ default: m.EditorsTab })));
 const GitTab = lazy(() => import("./settings/GitTab").then((m) => ({ default: m.GitTab })));
 const DevTab = lazy(() => import("./settings/DevTab").then((m) => ({ default: m.DevTab })));
@@ -81,6 +80,8 @@ const NO_HIDDEN_MODULES: readonly string[] = [];
 function loadLastSettingsTab(): SettingsTabId {
 	try {
 		const raw = localStorage.getItem(SETTINGS_LAST_TAB_KEY);
+		const retired = raw ? RETIRED_SETTINGS_TAB_ALIASES[raw] : undefined;
+		if (retired) return retired;
 		if (raw && (SETTINGS_TAB_IDS as readonly string[]).includes(raw)) return raw as SettingsTabId;
 	} catch {
 		/* localStorage 不可用（隐私模式等）时静默失败 */
@@ -256,7 +257,6 @@ const TAB_META: Record<SettingsTabId, { labelKey: TranslationKey; icon: ReactNod
 	proxy: { labelKey: SETTINGS_TAB_LABEL_KEYS.proxy, icon: <Network size={16} /> },
 	connections: { labelKey: SETTINGS_TAB_LABEL_KEYS.connections, icon: <Plug size={16} /> },
 	phone: { labelKey: SETTINGS_TAB_LABEL_KEYS.phone, icon: <Smartphone size={16} /> },
-	web: { labelKey: SETTINGS_TAB_LABEL_KEYS.web, icon: <Globe size={16} /> },
 	editors: { labelKey: SETTINGS_TAB_LABEL_KEYS.editors, icon: <FileCode2 size={16} /> },
 	git: { labelKey: SETTINGS_TAB_LABEL_KEYS.git, icon: <GitBranch size={16} /> },
 	dev: { labelKey: SETTINGS_TAB_LABEL_KEYS.dev, icon: <Wrench size={16} /> },
@@ -927,11 +927,10 @@ function SettingsModalContent(props: SettingsModalProps) {
 								</TabsContent>
 							)}
 
-							{(activeTab === "phone" || activeTab === "web" || activeTab === "editors") && (
+							{(activeTab === "phone" || activeTab === "editors") && (
 								<TabsContent key={activeTab} value={activeTab} className="settings-panel min-w-0">
 									<Suspense fallback={<SettingsTabLoading />}>
 										{activeTab === "phone" && <PhoneTab draft={draftSettings} updateDraft={updateDraft} webServiceChanging={props.webServiceChanging} onOpenWebService={props.onOpenWebService} onRestartWebService={props.onRestartWebService} resetKey={webTabResetKey} />}
-										{activeTab === "web" && <WebTab draft={draftSettings} updateDraft={updateDraft} webServiceChanging={props.webServiceChanging} onOpenWebService={props.onOpenWebService} onRestartWebService={props.onRestartWebService} resetKey={webTabResetKey} />}
 										{activeTab === "editors" && <EditorsTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />}
 									</Suspense>
 								</TabsContent>
