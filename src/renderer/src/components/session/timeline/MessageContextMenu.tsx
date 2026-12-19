@@ -6,7 +6,7 @@
  * 只做呈现：菜单项由 planMessageContextMenuCopyKinds 决定（有选区只给「复制」，无选区才给
  * 「复制为文本 / 复制为 Markdown」，避免三个「复制」并列），动作回抛给 useMessageContextMenu 的 controller。
  */
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui-shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuPointTrigger } from "../../ui-shadcn/dropdown-menu";
 import { t } from "../../../i18n";
 import type { ReactNode } from "react";
 import { useMessageContextMenu, type MessageContextMenuState } from "../../../hooks/useMessageContextMenu";
@@ -46,23 +46,7 @@ export function MessageContextMenu(props: { state: MessageContextMenuState | nul
 				if (!open) props.onClose();
 			}}
 		>
-			{/* 不可见 Trigger 钉在右键坐标上：Radix dropdown-menu 没有 Anchor 部件，
-			    受控 open 下仍按 Trigger 矩形定位（官方推荐的坐标菜单模式）。 */}
-			<DropdownMenuTrigger
-				aria-hidden
-				tabIndex={-1}
-				style={{
-					position: "fixed",
-					left: state.x,
-					top: state.y,
-					width: 0,
-					height: 0,
-					padding: 0,
-					border: 0,
-					background: "transparent",
-					pointerEvents: "none",
-				}}
-			/>
+			<DropdownMenuPointTrigger x={state.x} y={state.y} />
 			{/* onCloseAutoFocus preventDefault：关闭时不把焦点抢回不可见 Trigger——
 			    复制完用户往往还要继续划选 / 滚动，焦点跳走会顺手收掉选区。 */}
 			<DropdownMenuContent align="start" side="bottom" className="min-w-40" onCloseAutoFocus={(event) => event.preventDefault()}>

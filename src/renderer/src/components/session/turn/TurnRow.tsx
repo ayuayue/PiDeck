@@ -400,7 +400,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 							}}
 						/>
 						{(stepsVisible || processMounted) && (
-							<CollapsibleContent key={props.sessionId} className="execution-summary-details data-[state=open]:overflow-visible">
+							<CollapsibleContent className="execution-summary-details data-[state=open]:overflow-visible">
 								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
 								<ProcessFold
 									nodes={processNodes}

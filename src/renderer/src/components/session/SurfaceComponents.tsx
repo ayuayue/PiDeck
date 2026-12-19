@@ -114,7 +114,7 @@ import { desktopApi } from "../../desktopApi";
 import { ImageActionButtons } from "./imageActions";
 import { ImageLightbox } from "./ImageLightbox";
 import { Button } from "../ui-shadcn/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPointTrigger, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import type {
 	AgentRuntimeState,
 	AgentTab,
@@ -1125,13 +1125,14 @@ export const UserBubble = memo(function UserBubble(props: {
 			    文件抽屉右键菜单（ComposerOverlayContextMenu）保持一致。 */}
 			{fileChipMenu && (
 				<DropdownMenu
+					key={`${fileChipMenu.x}:${fileChipMenu.y}`}
+					modal={false}
 					open
 					onOpenChange={(open) => {
 						if (!open) setFileChipMenu(null);
 					}}
 				>
-					{/* 不可见 Trigger 钉在右键坐标上：Radix 受控 open 仍按 Trigger 矩形定位（见 ComposerOverlayContextMenu） */}
-					<DropdownMenuTrigger aria-hidden tabIndex={-1} style={{ position: "fixed", left: fileChipMenu.x, top: fileChipMenu.y, width: 0, height: 0, padding: 0, border: 0, background: "transparent", pointerEvents: "none" }} />
+					<DropdownMenuPointTrigger x={fileChipMenu.x} y={fileChipMenu.y} />
 					<DropdownMenuContent align="start" side="bottom" className="min-w-40">
 						<DropdownMenuItem
 							onSelect={() => {

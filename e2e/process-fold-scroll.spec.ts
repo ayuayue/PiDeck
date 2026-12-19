@@ -38,6 +38,24 @@ async function openOutput(page: Page) {
 
 const groupBody = (page: Page) => page.locator("[data-process-group-scroller]").first();
 
+test("短组增长为虚拟列表时保留已经展开的工具和阅读位置", async ({ page }) => {
+	await page.setViewportSize({ width: 1000, height: 760 });
+	await page.goto(baseUrl + "?live&count=20&height=500");
+	const body = groupBody(page);
+	await expect(body.locator(".tool-card")).toHaveCount(20);
+	const card = body.locator('.tool-card[data-message-id="tool-18"]');
+	await card.locator("button[aria-expanded]").first().click();
+	const log = card.locator('[role="log"]');
+	await expect(log).toBeVisible();
+	const offset = () => card.evaluate((el) => el.getBoundingClientRect().top - el.closest("[data-process-group-scroller]")!.getBoundingClientRect().top);
+	const y = await offset();
+	await page.getByTestId("grow").click();
+	await expect(body.locator("[data-virtual-stack]")).toBeAttached();
+	await expect(log).toBeVisible();
+	// 等尺寸观察器提交，而不是在旧坐标尚未刷新时得到假绿。
+	await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+	expect(Math.abs((await offset()) - y)).toBeLessThanOrEqual(3);
+});
 for (const viewport of [
 	{ width: 1000, height: 760 },
 	{ width: 560, height: 600 },
