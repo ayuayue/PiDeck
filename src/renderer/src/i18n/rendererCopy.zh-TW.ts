@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 3bed6e5ae03dbb87ed32fffa20e958869c2e9ed8347e0a67a39d80b27b406137（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: adec048a0af9d7ae05f94d8d3b97277524221fee2c87350371aad25b4c2793e4（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6498,7 +6498,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.confirm": "確認移除並斷開",
 	"settings.mobile.error": "操作失敗，請重試。",
 	"settings.mobile.apkTitle": "安裝手機端",
-	"settings.mobile.apkHint": "開啟本頁不會下載安裝包。Android 需手動獲取後再掃碼或儲存到電腦；iOS 只能通過 App Store 或 TestFlight，檢視安裝方式後再掃碼或在瀏覽器開啟。",
+	"settings.mobile.apkHint": "開啟本頁不會下載安裝包。Android 可手動獲取官方安裝包後掃碼或儲存到電腦；不想裝 App 也可以直接用手機瀏覽器訪問網頁端。",
 	"settings.mobile.apkDownload": "下載到電腦",
 	"settings.mobile.apkPrepare": "獲取安裝包",
 	"settings.mobile.apkPreparing": "正在下載官方安裝包…",
@@ -6508,20 +6508,23 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.apkNeedWeb": "請先開啟 Web 服務，或開啟上方的手機連線。手機需要能訪問這個地址。",
 	"settings.mobile.apkFailed": "官方安裝包下載失敗，請檢查網路後重試。",
 	"settings.mobile.apkAndroid": "Android",
-	"settings.mobile.apkIos": "iOS",
 	"settings.mobile.apkCheck": "檢查可用版本",
 	"settings.mobile.apkChecking": "正在讀取官方清單…",
 	"settings.mobile.apkCatalogVersion": "官方版本 {version}，尚未下載。",
 	"settings.mobile.apkCatalogMissing": "官方清單裡沒有 Android 安裝包。",
-	"settings.mobile.apkIosHint": "iOS 不能側載安裝包，只能開啟 App Store 或 TestFlight。",
-	"settings.mobile.apkIosLookup": "檢視安裝方式",
-	"settings.mobile.apkIosMissing": "官方清單裡還沒有 iOS 安裝入口。",
-	"settings.mobile.apkIosReady": "已找到 {version}。",
-	"settings.mobile.apkIosScan": "用手機相機掃碼開啟",
-	"settings.mobile.apkIosOpen": "在瀏覽器開啟",
-	"settings.mobile.apkIosAppStore": "App Store",
-	"settings.mobile.apkIosTestFlight": "TestFlight",
-	"settings.mobile.apkIosFailed": "官方清單讀取失敗，請檢查網路後重試。",
+	"settings.mobile.apkBrowser": "瀏覽器",
+	"settings.mobile.apkIosNote": "iOS 版上架流程較複雜，還在處理中，安裝入口暫未開放，後期可能會上架。目前支援 Android 客戶端和手機瀏覽器訪問。",
+	"settings.mobile.browserHint": "不用安裝 App：用手機瀏覽器掃碼開啟 PiDeck 網頁端，即可遠端連線。同一區域網可直接訪問；手機在外網時請先在「外網訪問」開啟一個通道。",
+	"settings.mobile.browserScan": "用手機相機掃碼，在瀏覽器中開啟",
+	"settings.mobile.browserOpen": "在瀏覽器開啟",
+	"settings.mobile.browserVia": "當前入口：{via}",
+	"settings.mobile.browserViaLan": "區域網",
+	"settings.mobile.browserViaCloudflare": "Cloudflare 隧道",
+	"settings.mobile.browserViaTailscale": "Tailscale",
+	"settings.mobile.browserViaEasytier": "EasyTier",
+	"settings.mobile.browserRefresh": "重新整理入口",
+	"settings.mobile.browserNeedWeb": "請先開啟 Web 服務（設定 → Web 服務），手機瀏覽器才能開啟網頁端。",
+	"settings.mobile.browserNoAddress": "Web 服務當前沒有手機可訪問的地址，請在「Web 服務」裡改用區域網地址，或開啟外網訪問。",
 	"settings.mobile.approvalTitle": "允許這臺手機連線？",
 	"settings.mobile.approvalDevice": "手機上報的名稱",
 	"settings.mobile.approvalDetail": "請核對手機上顯示的裝置名稱。允許後，這臺手機可以檢視會話、操作智慧體並訪問專案。不是你發起的請求，請拒絕。",

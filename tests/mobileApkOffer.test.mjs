@@ -9,7 +9,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const offerModule = loadTsCommonJs("src/main/web/mobileApkOffer.ts");
 const urlModule = loadTsCommonJs("src/renderer/src/components/app/settings/mobileApkUrl.ts");
 const { MobileApkOffer, readOfficialMobileApk, readOfficialMobileCatalog, apkMirrorUrls, MOBILE_APK_MANIFEST_URL, MOBILE_APK_MANIFEST_URLS, MOBILE_APK_DOWNLOAD_PATH } = offerModule;
-const { mobileApkDownloadUrl } = urlModule;
+const { browserAccessLink, mobileApkDownloadUrl } = urlModule;
 
 const version = "1.2.3";
 const body = Buffer.from("pideck-mobile-apk");
@@ -122,6 +122,55 @@ test("scan url reuses the phone connection or the current web service", () => {
 	});
 	assert.equal(lan, `http://192.168.1.8:3210${MOBILE_APK_DOWNLOAD_PATH}`);
 	assert.equal(lan.includes("secret"), false);
+});
+
+const lanAddresses = [{ address: "192.168.1.8", interfaceName: "Wi-Fi", cidr: null, isPrivate: true, family: "IPv4" }];
+const webStatus = (overrides = {}) => ({ running: true, host: "0.0.0.0", port: 8765, token: "secret", requiresAuth: true, tokenExpiresAt: null, ...overrides });
+const remoteState = (overrides = {}) => ({
+	webRunning: true,
+	webPort: 8765,
+	webToken: "secret",
+	webRequiresAuth: true,
+	cloudflare: { binaryAvailable: false, binaryPath: "", running: false, starting: false, publicUrl: "", error: "" },
+	tailscale: { installed: false, binaryPath: "", loggedIn: false, backendState: "", ip: "", dnsName: "", serveActive: false, serveUrl: "", error: "" },
+	easytier: { installed: false, binaryPath: "", coreAvailable: false, configPresent: false, serviceInstalled: false, serviceRunning: false, running: false, ip: "", hostname: "", version: "", ipSource: "", error: "" },
+	...overrides,
+});
+
+test("browser access needs a running web service and a phone-reachable address", () => {
+	assert.equal(browserAccessLink({ web: webStatus({ running: false }), addresses: lanAddresses }), null);
+	assert.equal(browserAccessLink({ web: webStatus({ host: "127.0.0.1" }), remote: remoteState(), addresses: lanAddresses }), null);
+	const lan = browserAccessLink({ web: webStatus(), remote: remoteState(), addresses: lanAddresses });
+	assert.deepEqual(plain(lan), { url: "http://192.168.1.8:8765?token=secret", via: "lan" });
+	const open = browserAccessLink({ web: webStatus({ requiresAuth: false, token: "" }), remote: remoteState(), addresses: lanAddresses });
+	assert.deepEqual(plain(open), { url: "http://192.168.1.8:8765", via: "lan" });
+});
+
+test("browser access prefers an active remote channel over the LAN address", () => {
+	const cloudflare = browserAccessLink({
+		web: webStatus(),
+		remote: remoteState({ cloudflare: { binaryAvailable: true, binaryPath: "", running: true, starting: false, publicUrl: "https://abc.trycloudflare.com", error: "" } }),
+		addresses: lanAddresses,
+	});
+	assert.deepEqual(plain(cloudflare), { url: "https://abc.trycloudflare.com?token=secret", via: "cloudflare" });
+	const tailscale = browserAccessLink({
+		web: webStatus(),
+		remote: remoteState({ tailscale: { installed: true, binaryPath: "", loggedIn: true, backendState: "Running", ip: "100.64.0.2", dnsName: "", serveActive: true, serveUrl: "https://pc.tail.ts.net", error: "" } }),
+		addresses: lanAddresses,
+	});
+	assert.deepEqual(plain(tailscale), { url: "https://pc.tail.ts.net?token=secret", via: "tailscale" });
+	const tailscaleIp = browserAccessLink({
+		web: webStatus(),
+		remote: remoteState({ tailscale: { installed: true, binaryPath: "", loggedIn: true, backendState: "Running", ip: "100.64.0.2", dnsName: "", serveActive: false, serveUrl: "", error: "" } }),
+		addresses: lanAddresses,
+	});
+	assert.deepEqual(plain(tailscaleIp), { url: "http://100.64.0.2:8765?token=secret", via: "tailscale" });
+	const easytier = browserAccessLink({
+		web: webStatus(),
+		remote: remoteState({ easytier: { ...remoteState().easytier, running: true, ip: "10.126.126.1" } }),
+		addresses: lanAddresses,
+	});
+	assert.deepEqual(plain(easytier), { url: "http://10.126.126.1:8765?token=secret", via: "easytier" });
 });
 
 test("catalog reads the official manifest without downloading an apk", async () => {
