@@ -203,8 +203,9 @@ app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 if (process.platform === "win32") {
 	const appUserModelId = resolveAppUserModelId({ isDevBuild, devUserDataDirName, devGitBranch });
 	app.setAppUserModelId(appUserModelId);
-	// 开发版的 AUMID 没有正式应用入口，foreground toast 会让 Windows 裸启动 electron.exe；开发版保留 Electron 自带 click 唤回。
-	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null), app.isPackaged);
+	// dev 通道（未打包与 dev 安装包）与未打包 Electron 共用 AUMID，foreground toast 可能被开始菜单里
+	// 目标为裸 electron.exe 的 Electron.lnk 接走；dev 通道保留 Electron 自带 protocol 深链唤回。
+	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null), isDevBuild);
 	// 任务栏按钮的身份（图标）靠更新「开始菜单里目标为本程序」的快捷方式，登记 AUMID 供其匹配，
 	// 见 appTaskbarIdentity.ts（注册表 DisplayName/IconUri 只作用于通知，别往那条路上走）。
 	registerTaskbarIdentityAumid(appUserModelId);
