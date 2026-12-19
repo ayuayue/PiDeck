@@ -36,9 +36,9 @@ export function readRemoteHostsConfigured(result: RemoteHostListResult): boolean
 }
 
 /**
- * 设置页布局按能力收口：不可用时把「连接」tab 从布局里整条剔除。
- * 是剔除而不是置灰——不给入口比给了再报「未启用」更清楚。
+ * 「连接」页同时承载手机配对和电脑连接。远端能力不可用时仍保留页面，
+ * 页面内部只隐藏电脑区，避免稳定包丢失手机入口。
  */
-export function applyRemoteGateToSettingsLayout<T extends { id: string }>(layout: readonly T[], available: boolean | undefined): readonly T[] {
-	return isRemoteEntryVisible(available) ? layout : layout.filter((entry) => entry.id !== "connections");
+export function applyRemoteGateToSettingsLayout<T extends { id: string }>(layout: readonly T[], _available: boolean | undefined): readonly T[] {
+	return layout;
 }

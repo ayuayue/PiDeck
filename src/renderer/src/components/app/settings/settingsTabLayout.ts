@@ -15,7 +15,6 @@ export type SettingsTabLayoutEntry = {
 
 export const SETTINGS_TAB_LAYOUT: readonly SettingsTabLayoutEntry[] = [
 	{ id: "common", groupLabel: "settings.group.basic" },
-	{ id: "phone" },
 	{ id: "shortcuts" },
 	{ id: "notification" },
 	{ id: "appearance" },
@@ -49,8 +48,8 @@ export const SETTINGS_TAB_IDS: readonly SettingsTabId[] = SETTINGS_TAB_LAYOUT.ma
  */
 export const HIDDEN_SETTINGS_TAB_IDS: readonly SettingsTabId[] = ["cloudsync"];
 
-/** 旧版把 Web 服务记成独立 tab。读到这个值时改落到「连接手机」。 */
-export const RETIRED_SETTINGS_TAB_ALIASES: Readonly<Record<string, SettingsTabId>> = { web: "phone" };
+/** 旧版把 Web 服务和手机配对记成独立 tab。读到这些值时统一落到「连接」。 */
+export const RETIRED_SETTINGS_TAB_ALIASES: Readonly<Record<string, SettingsTabId>> = { web: "connections", phone: "connections" };
 
 /**
  * 各 tab 的标题 i18n key。
@@ -98,7 +97,7 @@ export const SETTINGS_TAB_KEYWORDS: Record<SettingsTabId, readonly string[]> = {
 	appearance: ["外观", "主题", "深色", "浅色", "字体", "theme", "appearance", "dark"],
 	terminal: ["终端", "配色", "字体", "光标", "terminal", "console", "font", "shell"],
 	proxy: ["代理", "网络", "proxy", "http proxy", "网络代理"],
-	connections: ["连接", "远程", "ssh", "远程连接", "主机", "connections", "remote", "host", "wsl"],
+	connections: ["连接", "手机", "移动端", "扫码", "配对", "电脑", "远程", "ssh", "远程连接", "主机", "connections", "remote", "host", "wsl", "mobile", "phone", "pair"],
 	editors: ["外部编辑器", "vscode", "编辑器", "editor", "ide"],
 	git: ["git", "版本控制", "提交", "commit", "分支", "branch"],
 	dev: ["开发者", "调试", "dev", "developer", "debug"],

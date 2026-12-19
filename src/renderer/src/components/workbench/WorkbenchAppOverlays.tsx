@@ -49,6 +49,7 @@ export interface WorkbenchAppOverlaysProps {
 	enrollment: {
 		refreshProjects: () => Promise<Project[]>;
 		selectProjectCommand: (projectId: string) => void;
+		selectSessionCommand: (projectId: string, sessionId: string, scrollToEnd?: boolean) => void;
 		requestSidebarRevealProject: (projectId: string) => void;
 		syncDshForeignSessionsIfEnabled: () => Promise<void>;
 		announceProjectAdded: (project: Project) => void;
@@ -87,7 +88,7 @@ export interface WorkbenchAppOverlaysProps {
  */
 export function WorkbenchAppOverlays({ environment, enrollment, session, events }: WorkbenchAppOverlaysProps) {
 	const { environmentDialog, setEnvironmentDialog, piStatus, piChecking, piGuide, piUpdate, dshRuntimeStatus, settings, store, setSettings } = environment;
-	const { refreshProjects, selectProjectCommand, requestSidebarRevealProject, syncDshForeignSessionsIfEnabled, announceProjectAdded, importFlow, directoryImport } = enrollment;
+	const { refreshProjects, selectProjectCommand, selectSessionCommand, requestSidebarRevealProject, syncDshForeignSessionsIfEnabled, announceProjectAdded, importFlow, directoryImport } = enrollment;
 	const {
 		codexImportProject,
 		setCodexImportProject,
@@ -278,7 +279,7 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 			<AcpImportModal showToast={events.showToast} />
 
 			{/* 连接工作台：本机/远程只读浏览选择器；全应用唯一挂载点，不写入本地选中态。 */}
-			<ConnectedWorkbenchDialog />
+			<ConnectedWorkbenchDialog onSwitchProject={selectProjectCommand} onSwitchSession={selectSessionCommand} />
 
 			{/* 划词工具：全局唯一挂载点（划选浮出按钮 + 原地工具栏） */}
 			<SelectionToolHost onSendToSession={handleAgentSendToSession} />

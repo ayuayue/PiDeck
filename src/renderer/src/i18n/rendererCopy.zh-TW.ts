@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 02e4a04a170ed0e8e471d84000e441d4f93177d11b44ca92609d38e8f0092990（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: e45b4c9c40ac0d39c106dd3586a02b7b13d6368fcbe7439fddbb5c07e8a5ee0d（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -4983,7 +4983,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"project.remote.uploadPartial": "{count} 個檔案上傳失敗：{message}；其餘已上傳",
 	"project.remote.searchFailed": "無法搜尋：{code}",
 	"project.remote.searchUnwired": "搜尋通道尚未接線：請更新應用後再試。",
-	"settings.connections.overview": "管理 SSH 遠端主機。",
+	"settings.connections.overview": "管理已連線的手機與電腦。電腦連線使用 SSH，手機可以掃碼配對。",
+	"settings.connections.phone.title": "手機",
+	"settings.connections.phone.description": "把手機連線到這臺電腦，用手機檢視和管理 PiDeck。",
+	"settings.connections.computer.title": "電腦",
+	"settings.connections.computer.unavailable": "當前版本未啟用遠端電腦連線。手機連線仍可正常使用。",
 	"settings.connections.new": "新建連線",
 	"settings.connections.devices": "連線 {count}",
 	"settings.connections.title": "遠端主機",
@@ -8025,6 +8029,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"connectedWorkbench.mode.label": "工作位置",
 	"connectedWorkbench.mode.local": "本機",
 	"connectedWorkbench.mode.remote": "遠端電腦",
+	"connectedWorkbench.switch": "切換到這裡",
 	"connectedWorkbench.mode.localHint": "本機模式沿用當前 PiDeck 工作區；這裡只讀瀏覽本機專案、會話與歷史。",
 	"connectedWorkbench.mode.remoteHint": "遠端模式只列出已在「設定 → 連線」核驗並啟用的 SSH 主機。",
 	"connectedWorkbench.capabilities.title": "當前權限",

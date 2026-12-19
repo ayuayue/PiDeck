@@ -37,7 +37,6 @@ const ShortcutsTab = lazy(() => import("./settings/ShortcutsTab").then((m) => ({
 const AppearanceTab = lazy(() => import("./settings/AppearanceTab").then((m) => ({ default: m.AppearanceTab })));
 const ProxyTab = lazy(() => import("./settings/ProxyTab").then((m) => ({ default: m.ProxyTab })));
 const ConnectionsTab = lazy(() => import("./settings/ConnectionsTab").then((m) => ({ default: m.ConnectionsTab })));
-const PhoneTab = lazy(() => import("./settings/MobilePairingSection").then((m) => ({ default: m.MobilePairingSection })));
 const EditorsTab = lazy(() => import("./settings/EditorsTab").then((m) => ({ default: m.EditorsTab })));
 const GitTab = lazy(() => import("./settings/GitTab").then((m) => ({ default: m.GitTab })));
 const DevTab = lazy(() => import("./settings/DevTab").then((m) => ({ default: m.DevTab })));
@@ -636,8 +635,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 	);
 
 	// 侧栏条目 = 布局模块定义的顺序/分组边界，经隐藏模块过滤（按草稿，开关即预览），再拼上面的图标文案元数据。
-	// 「连接」tab 装的是远端（SSH）主机，受通道门禁约束：正式包（stable）不提供远端能力，
-	// 这个 tab 直接从布局里拿掉——不给入口比给了再报「未启用」更符合「正式包不提这个」。
+	// 「连接」tab 同时装手机配对和远端电脑。远端通道不可用时仍保留入口，页面内部隐藏电脑区。
 	const remoteAvailable = useRemoteFeatureAvailable();
 	const settingsLayout = useMemo(() => applyRemoteGateToSettingsLayout(SETTINGS_TAB_LAYOUT, remoteAvailable), [remoteAvailable]);
 	const hiddenModules = draftSettings.hiddenModules ?? NO_HIDDEN_MODULES;
@@ -648,10 +646,9 @@ function SettingsModalContent(props: SettingsModalProps) {
 		label: t(TAB_META[entry.id].labelKey),
 		icon: TAB_META[entry.id].icon,
 	}));
-	// tab 被通道拿掉（如从 dev 通道构建切到正式包后 localStorage 里还记着 connections）时回「常用」：
-	// 侧栏已无该项，停在那里只会是一片空白。
+	// 旧版本可能记住已经合并的 phone 或 web tab，初始 tab 解析会把它们归并到 connections。
 	useEffect(() => {
-		if (!isRemoteEntryVisible(remoteAvailable) && activeTab === "connections") setActiveTab("common");
+		if (!isRemoteEntryVisible(remoteAvailable) && activeTab === "connections") return;
 	}, [remoteAvailable, activeTab]);
 	// 当前 tab 被隐藏（深链 / 命令面板直达）时临时显示并提示一次，避免用户看到内容却在侧栏里找不到高亮项。
 	useEffect(() => {
@@ -663,7 +660,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 	// 设置搜索能搜到全部 tab 与设置项（含已隐藏模块的 tab）：条目现算不记忆——131 条、每条两次 t() 查表，
 	// 相比给 useMemo 挂语言依赖的出错风险（locale 可能在渲染后才加载完）不如直接重建。
 	// 通道拿掉的「连接」tab 同样不进搜索结果：否则搜「ssh」会命中一个打不开的页。
-	const settingsSearchEntries = buildSettingsSearchEntries(t).filter((entry) => entry.tab !== "connections" || isRemoteEntryVisible(remoteAvailable));
+	const settingsSearchEntries = buildSettingsSearchEntries(t);
 	// 搜索词提升到页面壳持有（而不是搜索组件内部）：Esc 要先清搜索、再按一次才关页面——
 	// 结果替换内容区时直接关闭会误触未保存确认流。
 	const [settingsSearchQuery, setSettingsSearchQuery] = useState("");
@@ -918,20 +915,19 @@ function SettingsModalContent(props: SettingsModalProps) {
 								</TabsContent>
 							)}
 
-							{/* ── 连接 tab（远端 SSH 主机；WSL 将来并列于此）。通道门禁关掉时不渲染 ── */}
-							{activeTab === "connections" && isRemoteEntryVisible(remoteAvailable) && (
+							{/* ── 连接 tab：手机配对与远端电脑统一管理 ── */}
+							{activeTab === "connections" && (
 								<TabsContent value="connections" className="settings-panel min-w-0 [overflow-anchor:none]">
 									<Suspense fallback={<SettingsTabLoading />}>
-										<ConnectionsTab />
+										<ConnectionsTab remoteAvailable={remoteAvailable} phone={{ draft: draftSettings, updateDraft, webServiceChanging: props.webServiceChanging, onOpenWebService: props.onOpenWebService, onRestartWebService: props.onRestartWebService, resetKey: webTabResetKey }} />
 									</Suspense>
 								</TabsContent>
 							)}
 
-							{(activeTab === "phone" || activeTab === "editors") && (
+							{activeTab === "editors" && (
 								<TabsContent key={activeTab} value={activeTab} className="settings-panel min-w-0">
 									<Suspense fallback={<SettingsTabLoading />}>
-										{activeTab === "phone" && <PhoneTab draft={draftSettings} updateDraft={updateDraft} webServiceChanging={props.webServiceChanging} onOpenWebService={props.onOpenWebService} onRestartWebService={props.onRestartWebService} resetKey={webTabResetKey} />}
-										{activeTab === "editors" && <EditorsTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />}
+										<EditorsTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />
 									</Suspense>
 								</TabsContent>
 							)}
