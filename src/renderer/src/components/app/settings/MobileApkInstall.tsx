@@ -1,29 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
-import { Check, Copy, RefreshCw } from "lucide-react";
-import type { RemoteAccessState, WebNetworkAddress, WebServiceStatusInfo } from "../../../../../shared/types";
+import { useEffect, useState } from "react";
+import type { WebNetworkAddress, WebServiceStatusInfo } from "../../../../../shared/types";
 import type { MobileApkInfo, MobileInstallCatalog } from "../../../../../shared/types/mobilePairing";
-import type { TranslationKey } from "../../../i18n";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
-import { openInSystemBrowser } from "../../../utils/openExternal";
+import { cn } from "../../../lib/utils";
 import { Button } from "../../ui-shadcn/button";
-import { type BrowserAccessLink, browserAccessLink, mobileApkDownloadUrl } from "./mobileApkUrl";
+import { mobileApkDownloadUrl } from "./mobileApkUrl";
 import { useQrDataUrl } from "./useQrDataUrl";
+import { WebTab, type WebTabProps } from "./WebTab";
 
 type InstallPlatform = "android" | "browser";
 
-const BROWSER_VIA_LABEL: Record<BrowserAccessLink["via"], TranslationKey> = {
-	cloudflare: "settings.mobile.browserViaCloudflare",
-	tailscale: "settings.mobile.browserViaTailscale",
-	easytier: "settings.mobile.browserViaEasytier",
-	lan: "settings.mobile.browserViaLan",
-};
-
 /**
  * 安装手机端 / 用手机浏览器访问。iOS 商店入口暂不开放（上架流程处理中）。
- * 打开本页只读本机缓存，不联网、不下载；Android 安装包和网页端入口都要用户点了才去读。
+ * 打开本页只读本机缓存，不联网、不下载；Android 安装包要用户点了才去读。
+ * 浏览器入口直接复用「Web 服务」同一套配置与外网渠道，选浏览器就能在这里配置。
  */
-export function MobileApkInstall({ remoteBaseUrl }: { remoteBaseUrl?: string }) {
+export function MobileApkInstall({ remoteBaseUrl, webSettings }: { remoteBaseUrl?: string; webSettings: WebTabProps }) {
 	const [platform, setPlatform] = useState<InstallPlatform>("android");
 	const [info, setInfo] = useState<MobileApkInfo>();
 	const [catalog, setCatalog] = useState<MobileInstallCatalog>();
@@ -33,8 +26,6 @@ export function MobileApkInstall({ remoteBaseUrl }: { remoteBaseUrl?: string }) 
 	const [savedPath, setSavedPath] = useState("");
 	const [web, setWeb] = useState<WebServiceStatusInfo | null>(null);
 	const [addresses, setAddresses] = useState<WebNetworkAddress[]>([]);
-	const [remote, setRemote] = useState<RemoteAccessState | null>(null);
-	const [copied, setCopied] = useState(false);
 
 	useEffect(() => {
 		let active = true;
@@ -82,27 +73,6 @@ export function MobileApkInstall({ remoteBaseUrl }: { remoteBaseUrl?: string }) 
 	const url = info?.ready ? (mobileApkDownloadUrl({ remoteBaseUrl, web, addresses }) ?? "") : "";
 	const qr = useQrDataUrl(url);
 
-	// 网页端入口只在切到浏览器时查询，订阅主进程推送以便通道启停后二维码跟着变。
-	const refreshBrowser = useCallback(() => {
-		void desktopApi.settings
-			.webServiceStatus()
-			.then(setWeb)
-			.catch(() => undefined);
-		void desktopApi.settings
-			.webRemoteAccessState()
-			.then(setRemote)
-			.catch(() => undefined);
-	}, []);
-
-	useEffect(() => {
-		if (platform !== "browser") return;
-		refreshBrowser();
-		return desktopApi.settings.onWebRemoteAccessChanged((snapshot) => setRemote(snapshot));
-	}, [platform, refreshBrowser]);
-
-	const link = browserAccessLink({ web, remote, addresses });
-	const linkQr = useQrDataUrl(platform === "browser" ? (link?.url ?? "") : "");
-
 	async function run(action: "prepare" | "save") {
 		setBusy(action);
 		setFailed(null);
@@ -132,19 +102,8 @@ export function MobileApkInstall({ remoteBaseUrl }: { remoteBaseUrl?: string }) 
 		}
 	}
 
-	function copyLink() {
-		if (!link) return;
-		void navigator.clipboard
-			.writeText(link.url)
-			.then(() => {
-				setCopied(true);
-				window.setTimeout(() => setCopied(false), 1500);
-			})
-			.catch(() => setCopied(false));
-	}
-
 	return (
-		<div className="grid gap-3 rounded-md border border-border-subtle p-3">
+		<div className={cn("grid gap-3", platform === "android" && "rounded-md border border-border-subtle p-3")}>
 			<div className="grid gap-1">
 				<h3 className="text-sm font-semibold">{t("settings.mobile.apkTitle")}</h3>
 				<p className="text-caption text-text-secondary">{t("settings.mobile.apkHint")}</p>
@@ -156,9 +115,9 @@ export function MobileApkInstall({ remoteBaseUrl }: { remoteBaseUrl?: string }) 
 					</Button>
 				))}
 			</div>
-			<p className="text-caption text-text-tertiary">{t("settings.mobile.apkIosNote")}</p>
 			{platform === "android" ? (
 				<>
+					<p className="text-caption text-text-tertiary">{t("settings.mobile.apkIosNote")}</p>
 					{info?.ready && info.version ? <p className="text-caption text-text-secondary">{t("settings.mobile.apkReady", { version: info.version })}</p> : null}
 					{catalogChecked && catalog?.android && !info?.ready ? <p className="text-caption text-text-secondary">{t("settings.mobile.apkCatalogVersion", { version: catalog.android.version })}</p> : null}
 					{catalogChecked && !catalog?.android && !info?.ready ? <p className="text-caption text-text-secondary">{t("settings.mobile.apkCatalogMissing")}</p> : null}
@@ -188,41 +147,7 @@ export function MobileApkInstall({ remoteBaseUrl }: { remoteBaseUrl?: string }) 
 					{info?.ready && !url ? <p className="text-caption text-text-tertiary">{t("settings.mobile.apkNeedWeb")}</p> : null}
 				</>
 			) : (
-				<>
-					<p className="text-caption text-text-secondary">{t("settings.mobile.browserHint")}</p>
-					{link && linkQr ? (
-						<div className="flex flex-col items-center gap-2">
-							<img className="rounded-md bg-white p-3" src={linkQr} width={192} height={192} alt={t("settings.mobile.browserScan")} />
-							<p className="text-caption text-text-secondary">{t("settings.mobile.browserScan")}</p>
-							<div className="flex w-full items-start gap-2 rounded-md border border-border-subtle/70 bg-bg-muted/40 p-2">
-								<code className="block flex-1 break-all font-mono text-caption text-text-primary">{link.url}</code>
-								<Button variant="ghost" size="icon-xs" className="size-7 shrink-0 rounded-sm text-text-tertiary hover:bg-bg-hover hover:text-text-secondary" title={copied ? t("settings.webCopied") : t("settings.webCopyUrl")} aria-label={copied ? t("settings.webCopied") : t("settings.webCopyUrl")} onClick={copyLink}>
-									{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-								</Button>
-							</div>
-							<p className="text-caption text-text-tertiary">{t("settings.mobile.browserVia", { via: t(BROWSER_VIA_LABEL[link.via]) })}</p>
-							<div className="flex flex-wrap justify-center gap-2">
-								<Button size="sm" variant="outline" onClick={() => void openInSystemBrowser(link.url)}>
-									{t("settings.mobile.browserOpen")}
-								</Button>
-								<Button size="sm" variant="ghost" onClick={refreshBrowser}>
-									<RefreshCw size={14} aria-hidden="true" />
-									{t("settings.mobile.browserRefresh")}
-								</Button>
-							</div>
-						</div>
-					) : web === null ? null : web.running ? (
-						<>
-							<p className="text-caption text-text-secondary">{t("settings.mobile.browserNoAddress")}</p>
-							<Button size="sm" variant="ghost" className="justify-self-start" onClick={refreshBrowser}>
-								<RefreshCw size={14} aria-hidden="true" />
-								{t("settings.mobile.browserRefresh")}
-							</Button>
-						</>
-					) : (
-						<p className="text-caption text-text-secondary">{t("settings.mobile.browserNeedWeb")}</p>
-					)}
-				</>
+				<WebTab {...webSettings} />
 			)}
 		</div>
 	);

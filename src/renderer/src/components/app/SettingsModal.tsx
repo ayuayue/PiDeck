@@ -930,7 +930,7 @@ function SettingsModalContent(props: SettingsModalProps) {
 							{(activeTab === "phone" || activeTab === "web" || activeTab === "editors") && (
 								<TabsContent key={activeTab} value={activeTab} className="settings-panel min-w-0">
 									<Suspense fallback={<SettingsTabLoading />}>
-										{activeTab === "phone" && <PhoneTab />}
+										{activeTab === "phone" && <PhoneTab draft={draftSettings} updateDraft={updateDraft} webServiceChanging={props.webServiceChanging} onOpenWebService={props.onOpenWebService} onRestartWebService={props.onRestartWebService} resetKey={webTabResetKey} />}
 										{activeTab === "web" && <WebTab draft={draftSettings} updateDraft={updateDraft} webServiceChanging={props.webServiceChanging} onOpenWebService={props.onOpenWebService} onRestartWebService={props.onRestartWebService} resetKey={webTabResetKey} />}
 										{activeTab === "editors" && <EditorsTab draft={draftSettings} updateDraft={updateDraft} isDirty={isDirty} />}
 									</Suspense>

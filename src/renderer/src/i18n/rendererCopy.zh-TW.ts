@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: adec048a0af9d7ae05f94d8d3b97277524221fee2c87350371aad25b4c2793e4（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: abc3ad21682817ef2373d437792c051b0c6d0faf19fd4721ea6a705a1356274a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6514,17 +6514,6 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.apkCatalogMissing": "官方清單裡沒有 Android 安裝包。",
 	"settings.mobile.apkBrowser": "瀏覽器",
 	"settings.mobile.apkIosNote": "iOS 版上架流程較複雜，還在處理中，安裝入口暫未開放，後期可能會上架。目前支援 Android 客戶端和手機瀏覽器訪問。",
-	"settings.mobile.browserHint": "不用安裝 App：用手機瀏覽器掃碼開啟 PiDeck 網頁端，即可遠端連線。同一區域網可直接訪問；手機在外網時請先在「外網訪問」開啟一個通道。",
-	"settings.mobile.browserScan": "用手機相機掃碼，在瀏覽器中開啟",
-	"settings.mobile.browserOpen": "在瀏覽器開啟",
-	"settings.mobile.browserVia": "當前入口：{via}",
-	"settings.mobile.browserViaLan": "區域網",
-	"settings.mobile.browserViaCloudflare": "Cloudflare 隧道",
-	"settings.mobile.browserViaTailscale": "Tailscale",
-	"settings.mobile.browserViaEasytier": "EasyTier",
-	"settings.mobile.browserRefresh": "重新整理入口",
-	"settings.mobile.browserNeedWeb": "請先開啟 Web 服務（設定 → Web 服務），手機瀏覽器才能開啟網頁端。",
-	"settings.mobile.browserNoAddress": "Web 服務當前沒有手機可訪問的地址，請在「Web 服務」裡改用區域網地址，或開啟外網訪問。",
 	"settings.mobile.approvalTitle": "允許這臺手機連線？",
 	"settings.mobile.approvalDevice": "手機上報的名稱",
 	"settings.mobile.approvalDetail": "請核對手機上顯示的裝置名稱。允許後，這臺手機可以檢視會話、操作智慧體並訪問專案。不是你發起的請求，請拒絕。",

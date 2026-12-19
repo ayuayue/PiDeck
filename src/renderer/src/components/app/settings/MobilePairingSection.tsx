@@ -9,6 +9,7 @@ import { Input } from "../../ui-shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { Switch } from "../../ui-shadcn/switch";
 import { MobileApkInstall } from "./MobileApkInstall";
+import type { WebTabProps } from "./WebTab";
 import { useQrDataUrl } from "./useQrDataUrl";
 
 function mobileChannelName(channel: MobileChannel): TranslationKey {
@@ -24,7 +25,7 @@ function mobileChannelName(channel: MobileChannel): TranslationKey {
 	}
 }
 
-export function MobilePairingSection() {
+export function MobilePairingSection(webSettings: WebTabProps) {
 	const [status, setStatus] = useState<MobileStatus>();
 	const [pending, setPending] = useState<MobileAction["action"]>();
 	const [channel, setChannel] = useState<MobileChannel>("cloudflare");
@@ -98,7 +99,7 @@ export function MobilePairingSection() {
 	};
 	return (
 		<section className="grid gap-4">
-			<MobileApkInstall remoteBaseUrl={status?.baseURL} />
+			<MobileApkInstall remoteBaseUrl={status?.baseURL} webSettings={webSettings} />
 			<div className="flex items-center justify-between gap-4">
 				<div className="grid gap-1">
 					<h2 className="text-sm font-semibold">{t("settings.tabs.phone")}</h2>
