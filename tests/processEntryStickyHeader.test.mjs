@@ -298,6 +298,8 @@ test("思考项保留回到开头入口", () => {
 	assert.match(thinking, /useProcessEntryStickyHeader[(]expanded[)]/);
 	assert.match(thinking, /data-process-entry-header/);
 	assert.match(thinking, /<ProcessEntryReturnToStart onClick=[{]sticky[.]returnToStart[}]/);
+	assert.doesNotMatch(thinking, /sticky top-0|data-process-entry-pinned/);
+	assert.ok(thinking.indexOf("<ProcessEntryReturnToStart") > thinking.indexOf("<MarkdownStream text={props.text}"));
 	const source = readFileSync(`${TURN_PATH}ProcessEntryReturnToStart.tsx`, "utf8");
 	assert.match(source, /<TooltipTrigger\s+asChild>/);
 	assert.match(source, /aria-label=\{label\}/);

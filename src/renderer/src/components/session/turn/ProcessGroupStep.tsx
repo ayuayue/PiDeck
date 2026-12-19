@@ -41,7 +41,7 @@ import { useProcessGroupScrollGeometry } from "./useProcessGroupScrollGeometry";
  *    事故（见 `timeline/turnMountBudget.ts` 注释），故对 `group.members` 套
  *    `boundMountedSteps`，超出部分给「显示更早的 N 条步骤」入口。
  *
- * 行内容仍复用既有组件（`ThinkingStep` / `ToolStep`）；仅共享组内标题吸顶与阅读定位入口。
+ * 行标题随内容一起滚动，阅读定位相对于组体视口。
  */
 
 export type ProcessGroupStepProps = {
@@ -202,7 +202,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const stickScrollToBottom = stick.scrollToBottom;
 	const stickRestoreAt = stick.restoreAt;
 	const stickNoteWheel = stick.noteWheel;
-	// 组内行的吸顶/回到开头要相对**组体视口**，不能再用会话视口（见 useProcessEntryStickyHeader）。
+	// 回到开头和展开后的阅读位置相对组体视口，不使用外层会话的滚动位置。
 	const scrollControls = useProcessGroupScrollGeometry(props.open, stickScrollRef, stickContentRef, stickRestoreAt);
 	// 会话跳转落位前要先把目标从组体里露出来，且必须走引擎的 restoreAt（裸写 scrollTop 不解锁锁底，
 	// 下一帧增长又会把视口拽回底部）。注册到「嵌套窗口露出」表里，由跳转侧按需调用。
@@ -357,7 +357,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 							>
 								{/* 内容包装盒：引擎的 ResizeObserver 观察这一层才能感知“内容变高”——
 								    限高后的 scroller 尺寸不随成员增长，观察它收不到通知。 */}
-								<div ref={stickContentRef} data-process-group-content="" className="flex min-w-0 flex-col">
+								<div ref={stickContentRef} data-process-group-content="" className="flex min-w-0 shrink-0 flex-col">
 									{mounted.hiddenCount > 0 && (
 										// 超出挂载预算的早期成员入口：与 TurnRow 的「显示更早的 N 条步骤」同款观感。
 										<button
@@ -379,7 +379,9 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 										scrollRef={stickScrollRef}
 										estimateHeight={34}
 										overscan={3}
-										minRows={0}
+										// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
+										minRows={20}
+										initialViewportHeight={640}
 										anchorTo={stick.isAtBottom ? "start" : "end"}
 										getKey={(entry) => entry.id}
 										pinnedIndexes={pinned}
