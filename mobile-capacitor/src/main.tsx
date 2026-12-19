@@ -58,6 +58,11 @@ function afterPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
+function visibleFailure(summary: string, reason: unknown): string {
+  const detail = reason instanceof Error ? reason.message.trim() : "";
+  return detail && !summary.includes(detail) ? `${summary} — ${detail}` : summary;
+}
+
 function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => void }) {
   const [candidate, setCandidate] = useState<ReturnType<typeof scannedInvitation>>();
   const [records, setRecords] = useState<SavedConnection[]>([]);
@@ -79,6 +84,16 @@ function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => 
     return () => document.documentElement.classList.remove("qr-scanning");
   }, [scanning]);
   useEffect(() => () => scanAbort.current?.abort(), []);
+  useEffect(() => {
+    const onNative = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail.trim()) setError(detail);
+      scanAbort.current?.abort();
+      setScanning(false);
+    };
+    window.addEventListener("pideck:native-error", onNative);
+    return () => window.removeEventListener("pideck:native-error", onNative);
+  }, []);
 
   function reset() {
     setCandidate(undefined);
@@ -128,7 +143,7 @@ function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => 
       }
     } catch (reason) {
       if (reason instanceof PairingScanError) setCameraBlocked(reason.failure === "permission-blocked");
-      setError(t(reason instanceof PairingScanError ? `mobile.pairing.${reason.failure}` : "mobile.pairing.failed"));
+      setError(visibleFailure(t(reason instanceof PairingScanError ? `mobile.pairing.${reason.failure}` : "mobile.pairing.failed"), reason));
     } finally {
       scanAbort.current = null;
       setScanning(false);
@@ -186,7 +201,7 @@ function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => 
               <output id="server-origin" dir="ltr">{candidate.origin}</output></div>
           </aside>}
         </article>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert" className="whitespace-pre-wrap">{error}</p>}
         <footer>
           {busy ? <p className="text-center"><LoaderCircle aria-hidden="true" className="mx-auto animate-spin" /></p> : <>
             {cameraBlocked && <button type="button" data-primary onClick={() => void openCameraSettings().catch(() => setError(t("mobile.pairing.failed")))}>{t("mobile.pairing.settings")}</button>}
