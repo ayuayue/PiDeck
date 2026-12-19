@@ -206,3 +206,41 @@ test("title-like tool names drop the argument already contained in the title", (
 	const mcp = loadPhraseWithKind("get_search_content", { query: "shadcn" }, "other");
 	assert.equal(mcp.object, "shadcn");
 });
+
+test("ACP execute 优先展示完整人类标题，无标题回退规范化单行原始指令", () => {
+	// 1. 显式人类标题（toolSummary / description）：优先展示完整标题
+	const fromSummary = loadPhraseWithKind("run_command", { CommandLine: "npm run typecheck", toolSummary: "检查全部单元测试并验证样式是否包含全部新动画" }, "execute");
+	assert.equal(fromSummary.verb, "执行");
+	assert.equal(fromSummary.object, "检查全部单元测试并验证样式是否包含全部新动画");
+
+	// 2. ACP update.title 本身就是人类标题：优先展示完整标题
+	const fromHumanTitle = loadPhraseWithKind("检查构建产物并验证全部动画样式是否已经写入产物", { command: "node scripts/verify.mjs" }, "execute");
+	assert.equal(fromHumanTitle.verb, "执行");
+	assert.equal(fromHumanTitle.object, "检查构建产物并验证全部动画样式是否已经写入产物");
+
+	// 3. 无标题（通用占位名 / 反引号包命令行 / 标题等于原始命令）：完整返回规范化单行指令
+	const longCmd = "Select-String -Path src/renderer/src/styles/timeline.css -Pattern responding-indicator";
+	const fromCmdLine = loadPhraseWithKind("run_command", { CommandLine: longCmd }, "execute");
+	assert.equal(fromCmdLine.verb, "执行");
+	assert.equal(fromCmdLine.object, longCmd);
+
+	// 显式 command/cmd 带换行与首尾空白时同样归一化为单行
+	const multilineCmd = loadPhraseWithKind("run_command", { command: "  git status\n  --short\t--branch  " }, "execute");
+	assert.equal(multilineCmd.object, "git status --short --branch");
+	assert.equal(multilineCmd.label, "执行 git status --short --branch");
+	assert.equal(multilineCmd.loadingLabel, "正在执行 git status --short --branch...");
+
+	const fromBacktickCmd = loadPhraseWithKind("`git status --short --branch`", {}, "execute");
+	assert.equal(fromBacktickCmd.verb, "执行");
+	assert.equal(fromBacktickCmd.object, "git status --short --branch");
+
+	const sameAsCommand = loadPhraseWithKind("npm run typecheck", { command: "npm run typecheck" }, "execute");
+	assert.equal(sameAsCommand.object, "npm run typecheck");
+
+	const genericOnly = loadPhraseWithKind("run_command", {}, "execute");
+	assert.equal(genericOnly.verb, "执行");
+	assert.equal(genericOnly.object, undefined);
+
+	const opaqueId = loadPhraseWithKind("call_a1b2c3d4e5", {}, "execute");
+	assert.equal(opaqueId.object, undefined);
+});

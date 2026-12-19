@@ -154,7 +154,7 @@ function toolContentImages(blocks: readonly unknown[]): NonNullable<ChatMessage[
 /** 仅应用出现的字段；正文空数组是清空，不能用 truthy 判断丢掉。 */
 function patchToolCard(existing: ChatMessage | undefined, update: AcpToolCallUpdate, agentId: string): { card: ChatMessage; hiddenDiffs: AcpToolDiff[] } {
 	const meta: NonNullable<ChatMessage["meta"]> = { ...(existing?.meta ?? {}), toolCallId: update.toolCallId };
-	const title = typeof update.title === "string" ? update.title : typeof meta.toolName === "string" ? meta.toolName : update.toolCallId;
+	const title = typeof update.title === "string" && update.title.trim() ? update.title : typeof meta.toolName === "string" && meta.toolName.trim() ? meta.toolName : update.toolCallId;
 	meta.toolName = title;
 	if (update.status != null || !existing) meta.status = toolStatus(update.status);
 	if (typeof update.kind === "string") meta.kind = update.kind;

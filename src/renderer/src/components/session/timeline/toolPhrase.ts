@@ -32,7 +32,55 @@ function firstString(...values: unknown[]): string | undefined {
 }
 
 function pickPath(input: Record<string, unknown>): string | undefined {
-	return firstString(input.file_path, input.filePath, input.path, input.file, input.target, input.destination, input.dest_path);
+	return firstString(input.file_path, input.filePath, input.FilePath, input.TargetFile, input.Path, input.path, input.file, input.target, input.destination, input.dest_path);
+}
+
+function joinStringList(value: unknown): string | undefined {
+	if (!Array.isArray(value) || value.length === 0) return undefined;
+	const parts = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim());
+	return parts.length > 0 ? parts.join(" ") : undefined;
+}
+
+/** 归一化命令行/标题文本为单行摘要：去掉外层反引号并压缩空白/换行。 */
+function normalizeSingleLine(text: string): string {
+	const collapsed = text.replace(/\s+/g, " ").trim();
+	if (collapsed.length >= 2 && collapsed.startsWith("`") && collapsed.endsWith("`")) {
+		return collapsed.slice(1, -1).trim();
+	}
+	return collapsed;
+}
+
+const GENERIC_EXECUTE_NAMES = new Set(["bash", "shell", "sh", "zsh", "cmd", "powershell", "pwsh", "run", "execute", "exec", "run_command", "terminal", "command", "执行", "运行", "执行命令"]);
+const OPAQUE_TOOL_CALL_ID_RE = /^(?:call|toolu|fc|tool)[_-][a-zA-Z0-9_-]{6,}$/;
+
+/**
+ * 为 ACP `kind="execute"` 提取可读执行对象（与 Pi 后端对齐：保留完整单行文本，
+ * 超出屏幕宽度的截断省略统一交给行内 CSS `truncate` 处理）：
+ * 1. 优先显式人类标题（`toolSummary` / `description` / `summary` / `title`）；
+ * 2. 其次取非通用占位名、非 call ID、非反引号包命令行且不与原始命令逐字相同的 ACP `update.title`；
+ * 3. 无标题时回退原始命令行（`command` / `cmd` / `CommandLine` / `commandLine` / `command_line` / `Command` / `script` / `code` / `argv` / `args` 或反引号命令行 `update.title`）。
+ */
+function extractAcpExecuteObject(toolName: string, input: Record<string, unknown>): string | undefined {
+	const explicitTitle = firstString(input.toolSummary, input.description, input.summary, input.title);
+	if (explicitTitle) return normalizeSingleLine(explicitTitle);
+
+	const explicitCmd = firstString(input.command, input.cmd);
+	const variantCmd = firstString(input.CommandLine, input.commandLine, input.command_line, input.Command, input.script, input.code);
+	const joinedCmd = joinStringList(input.argv) ?? joinStringList(input.args);
+	const rawCmdNormalized = (explicitCmd ? normalizeSingleLine(explicitCmd) : "") || (variantCmd ? normalizeSingleLine(variantCmd) : "") || (joinedCmd ? normalizeSingleLine(joinedCmd) : "") || undefined;
+
+	const rawTitle = toolName.trim();
+	const isBacktickCommand = rawTitle.length >= 2 && rawTitle.startsWith("`") && rawTitle.endsWith("`");
+	const normalizedTitle = normalizeSingleLine(rawTitle);
+	const isUsableTitle = Boolean(normalizedTitle) && !GENERIC_EXECUTE_NAMES.has(normalizedTitle.toLowerCase()) && !OPAQUE_TOOL_CALL_ID_RE.test(normalizedTitle);
+
+	if (isUsableTitle && !isBacktickCommand && (!rawCmdNormalized || normalizedTitle !== rawCmdNormalized)) {
+		return normalizedTitle;
+	}
+
+	if (rawCmdNormalized) return rawCmdNormalized;
+	if (isUsableTitle) return normalizedTitle;
+	return undefined;
 }
 
 export interface ToolPhrase {
@@ -133,6 +181,10 @@ const ACP_KIND_VERBS: Readonly<Record<string, readonly [verb: string, loadingVer
  */
 export function getToolPhrase(toolName: string, input: Record<string, unknown> = {}, kind?: string): ToolPhrase {
 	const acpKind = typeof kind === "string" ? kind.trim().toLowerCase() : "";
+	if (acpKind === "execute") {
+		const target = extractAcpExecuteObject(toolName, input);
+		return phraseFor("执行", target, "正在执行");
+	}
 	const builtinTool = ACP_KIND_BUILTIN_TOOL[acpKind];
 	if (builtinTool) return getToolPhrase(builtinTool, input);
 	const kindVerbs = ACP_KIND_VERBS[acpKind];
@@ -162,9 +214,9 @@ export function getToolPhrase(toolName: string, input: Record<string, unknown> =
 	}
 
 	// bash / shell 命令
-	if (key === "bash" || key === "shell" || key === "run") {
-		const command = firstString(input.command, input.cmd);
-		return phraseFor("执行", command, "正在执行");
+	if (key === "bash" || key === "shell" || key === "run" || key === "run_command") {
+		const command = firstString(input.command, input.cmd, input.CommandLine, input.commandLine, input.command_line, input.Command, input.script, input.toolSummary);
+		return phraseFor("执行", command ? normalizeSingleLine(command) : undefined, "正在执行");
 	}
 
 	// 搜索类

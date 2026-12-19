@@ -11,7 +11,7 @@ import { resolveMarkdownImageSrc } from "./markdownImageSrc";
 import { MarkdownImageGroupProvider, imageCountInChildren } from "./MarkdownImageGroup";
 import { localImageUrl } from "../../../../shared/localImage";
 import { markdownUrlTransform } from "./MarkdownLinkCore";
-import { remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkRecoverLocalImages } from "../../utils/markdownPlugins";
+import { remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkRecoverCjkBold, remarkRecoverLocalImages } from "../../utils/markdownPlugins";
 import { remarkRecoverInlineLinks } from "../../utils/markdownRecoverInlineLinks";
 import { remarkInlineMathGuard } from "../../utils/markdownInlineMath";
 import { normalizeMathDelimiters } from "../../utils/normalizeMathDelimiters";
@@ -25,6 +25,7 @@ export { STREAM_LIGHT_MAX_CHARS } from "./markdownStreamPolicy";
 import { PI_TUI_SHIKI_THEMES } from "./markdown/piTuiShikiThemes";
 import { IncrementalMarkdownFrontier, splitAnswerSections, splitMarkdownChunks, UNSTABLE_TAIL_BLOCKS } from "./markdown/incrementalMarkdown";
 import { createStreamFadeTracker, type StreamFadeTracker } from "./markdown/streamFadePlugin";
+import { stabilizeStreamingMarkdownTail } from "./markdown/streamingMarkdownTail";
 
 /**
  * 数学公式插件（KaTeX）。@streamdown/math 默认 singleDollarTextMath: false，
@@ -54,7 +55,7 @@ const piTuiCodePlugin = createCodePlugin({ themes: PI_TUI_SHIKI_THEMES });
 // 就是一行原始 `![..](..)` 文本，settle 后才变图的话等于「图晚一拍出现」。
 // remarkRecoverInlineLinks 同理：带空格本地路径的 `[text](path)` 链接在流式中同样是
 // 一行原始语法，晚一拍出现会让链接文字「先散架后合拢」，用户感知是文字在抖。
-const NO_STREAM_REMARK_PLUGINS: Parameters<typeof Streamdown>[0]["remarkPlugins"] = [remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks];
+const NO_STREAM_REMARK_PLUGINS: Parameters<typeof Streamdown>[0]["remarkPlugins"] = [remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks, remarkRecoverCjkBold];
 const NO_STREAM_REHYPE_PLUGINS: Parameters<typeof Streamdown>[0]["rehypePlugins"] = [];
 
 /**
@@ -380,7 +381,7 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 	}, [settledChunks, mountedChunkCount, props.paused, props.background]);
 	// 流式中精简插件：gfm/codeMeta/linkifyPaths 与 math 等插件都留到静态渲染；
 	// 外部显式传入的插件（FileDiffViewer 等场景）不受流式精简影响。
-	const resolvedRemarkPlugins = isStreamingNow ? NO_STREAM_REMARK_PLUGINS : (props.remarkPlugins ?? [remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks, defaultRemarkPlugins.codeMeta, remarkLinkifyPaths]);
+	const resolvedRemarkPlugins = isStreamingNow ? NO_STREAM_REMARK_PLUGINS : (props.remarkPlugins ?? [remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks, remarkRecoverCjkBold, defaultRemarkPlugins.codeMeta, remarkLinkifyPaths]);
 	const resolvedRehypePlugins = isStreamingNow ? NO_STREAM_REHYPE_PLUGINS : (props.rehypePlugins ?? UNTRUSTED_MARKDOWN_REHYPE_PLUGINS);
 	// 显式 Components 标注：让 a 的 props 走上下文类型推断（streamdown 的
 	// Components 是「具名槽位 | 索引签名」联合，直接内联会触发索引签名分支的类型不兼容）
@@ -479,20 +480,22 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 		}
 		// settle 后整篇一次渲染：自愈跨冻结边界的链接/脚注/表格，并恢复高亮插件。
 		if (!frozenSplit || frozenSplit.prefixEnd === 0) {
+			const tailText = streamFadeActive ? stabilizeStreamingMarkdownTail(displayText) : displayText;
 			return (
 				<Streamdown mode="static" isAnimating={tailPipe.isAnimating} remarkPlugins={tailPipe.remarkPlugins} rehypePlugins={tailPipe.rehypePlugins} urlTransform={tailPipe.urlTransform} plugins={tailPipe.plugins} mermaid={tailPipe.mermaid} components={tailPipe.components}>
-					{displayText}
+					{tailText}
 				</Streamdown>
 			);
 		}
 		// 流式冻结：prefix 用 generation+offset 钉 key，tail 每帧重解析（UNSTABLE_TAIL_BLOCKS）。
+		const tailText = streamFadeActive ? stabilizeStreamingMarkdownTail(frozenSplit.tail) : frozenSplit.tail;
 		return (
 			<Fragment>
 				<FrozenMarkdownChunk key={`${frozenSplit.generation}:0`} text={frozenSplit.prefix} frozen pipe={pipe} />
-				<FrozenMarkdownChunk key={`${frozenSplit.generation}:${frozenSplit.prefixEnd}`} text={frozenSplit.tail} pipe={tailPipe} />
+				<FrozenMarkdownChunk key={`${frozenSplit.generation}:${frozenSplit.prefixEnd}`} text={tailText} pipe={tailPipe} />
 			</Fragment>
 		);
-	}, [displayText, frozenSplit, pipe, streamPlain, tailPipe, settledChunks, mountedChunkCount, sections]);
+	}, [displayText, frozenSplit, pipe, streamPlain, streamFadeActive, tailPipe, settledChunks, mountedChunkCount, sections]);
 	return (
 		<Fragment>
 			{streamElement}

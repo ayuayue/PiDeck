@@ -17,6 +17,7 @@ import type { SidebarController } from "../../hooks/useSidebarController";
 import { useSessionActivityAt } from "../../hooks/sidebar/useSessionActivityClock";
 import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
+import { CollapseMotion } from "../motion/collapse-motion";
 import { Button } from "../ui-shadcn/button";
 import type { SidebarActions } from "./SidebarContent";
 import { projectDirectoryLabel, type SessionGroupNode } from "./sessionGroupsModel";
@@ -79,75 +80,71 @@ export function SessionGroupsSection(props: { nodes: readonly SessionGroupNode[]
 		<section aria-label={t("sidebar.sessionGroups")} className="mb-4">
 			<div className="flex items-center justify-between px-1 pb-1">
 				<button type="button" className="flex min-w-0 items-center gap-1 text-caption font-medium text-muted-foreground" aria-expanded={!sectionCollapsed} onClick={() => setSectionCollapsed((value) => !value)}>
-					<ChevronRight size={12} className={cn("shrink-0 transition-transform", !sectionCollapsed && "rotate-90")} aria-hidden="true" />
+					<ChevronRight size={12} className={cn("shrink-0 transition-transform duration-base ease-out-quint", !sectionCollapsed && "rotate-90")} aria-hidden="true" />
 					<span className="truncate">{t("sidebar.sessionGroups")}</span>
 					<span className="text-muted-foreground/70">{props.nodes.length}</span>
 				</button>
 			</div>
-			{!sectionCollapsed && (
-				<div className="space-y-1 animate-pideck-tree-in">
-					{props.nodes.map(({ group, total, projectCount, sessions }) => {
-						const collapsed = collapsedGroups.has(group.id);
-						return (
-							<div key={group.id}>
-								<button type="button" className={groupRowClass} aria-expanded={!collapsed} onClick={() => toggleGroup(group.id)}>
-									<ChevronRight size={12} className={cn("shrink-0 text-muted-foreground transition-transform duration-fast ease-out-quint", !collapsed && "rotate-90")} aria-hidden="true" />
-									<span className="size-2 shrink-0 rounded-full" style={{ background: GROUP_COLOR_HEX[group.color] }} aria-hidden="true" />
-									<span className="min-w-0 flex-1 truncate">{group.name}</span>
-									<span className="shrink-0 text-muted-foreground/70">{total}</span>
-								</button>
-								{!collapsed && (
-									/* 组内会话行距必须小于组与组的 space-y-1；行本身 min-h-8 撑点击区。 */
-									<div className="ml-3 space-y-0 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong animate-pideck-tree-in">
-										{sessions.length === 0 && <div className="px-2 py-1 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
-										{sessions.map((session) => {
-											const projectLabel = projectDirectoryLabel(props.projectsById[session.projectId], session.projectId);
-											const menuOpen = props.controller.menu?.kind === "session" && props.controller.menu.sessionId === session.id;
-											return (
-												<div key={session.id} className={ROW_CONTAINER_CLASS} onContextMenu={(event) => openSessionRowMenu(props.controller, event, session.projectId, session.id)}>
-													<button
-														type="button"
-														className={cn(SESSION_ROW_CLASS, "pl-2", session.id === props.currentSessionId && SESSION_ROW_SELECTED_CLASS)}
-														// 多项目分组才标项目名：单项目组里重复同一个名字只是噪音（tooltip 始终给完整路径）。
-														title={projectCount > 1 ? `${session.title}\n${[projectLabel.name, projectLabel.path].filter(Boolean).join(" · ")}` : session.title}
-														onClick={() => void props.actions.sessions.open(session.projectId, session.id)}
-														onDoubleClick={props.actions.sessions.simpleNavigation ? undefined : () => void props.actions.sessions.open(session.projectId, session.id, "permanent")}
-													>
-														<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
-															<div className="conversation-title flex min-w-0 items-center gap-1">
-																{/* 运行状态：入组后项目列表的 agent 行会被隐藏，这里是该会话唯一的运行态入口（与项目树同一套色点/脉动）。 */}
-																<SessionRuntimeStatusDot status={props.controller.catalog.runtimeBySessionId[session.id]?.status} />
-																<span className="min-w-0 flex-1 truncate">{session.title}</span>
-																{projectCount > 1 && <span className="max-w-24 shrink-0 truncate text-micro text-muted-foreground/70">{projectLabel.name}</span>}
-																{/* 时间 hover 时让位给「⋯」：与项目树会话行同一策略（收拢细节见 SidebarRowTime）。 */}
-																<SidebarRowTime at={activityAt(session.id, session.updatedAt)} />
-															</div>
-														</div>
-													</button>
-													<Button
-														type="button"
-														variant="ghost"
-														size="icon-xs"
-														className={cn(ROW_MORE_ACTIONS_CLASS, menuOpen && "pointer-events-auto opacity-100")}
-														aria-label={t("sidebar.moreActions")}
-														title={t("sidebar.moreActions")}
-														onClick={(event) => {
-															event.stopPropagation();
-															openSessionRowMenu(props.controller, event, session.projectId, session.id);
-														}}
-													>
-														<Ellipsis size={14} aria-hidden="true" />
-													</Button>
+			<CollapseMotion open={!sectionCollapsed} overflowVisibleWhenOpen contentClassName="space-y-1">
+				{props.nodes.map(({ group, total, projectCount, sessions }) => {
+					const collapsed = collapsedGroups.has(group.id);
+					return (
+						<div key={group.id}>
+							<button type="button" className={groupRowClass} aria-expanded={!collapsed} onClick={() => toggleGroup(group.id)}>
+								<ChevronRight size={12} className={cn("shrink-0 text-muted-foreground transition-transform duration-base ease-out-quint", !collapsed && "rotate-90")} aria-hidden="true" />
+								<span className="size-2 shrink-0 rounded-full" style={{ background: GROUP_COLOR_HEX[group.color] }} aria-hidden="true" />
+								<span className="min-w-0 flex-1 truncate">{group.name}</span>
+								<span className="shrink-0 text-muted-foreground/70">{total}</span>
+							</button>
+							{/* 组内会话行距必须小于组与组的 space-y-1；行本身 min-h-8 撑点击区。 */}
+							<CollapseMotion open={!collapsed} overflowVisibleWhenOpen contentClassName="ml-3 space-y-0 border-l border-border-subtle pl-2 transition-colors duration-fast hover:border-border-strong">
+								{sessions.length === 0 && <div className="px-2 py-1 text-caption text-muted-foreground/70">{t("sidebar.sessionGroupsEmpty")}</div>}
+								{sessions.map((session) => {
+									const projectLabel = projectDirectoryLabel(props.projectsById[session.projectId], session.projectId);
+									const menuOpen = props.controller.menu?.kind === "session" && props.controller.menu.sessionId === session.id;
+									return (
+										<div key={session.id} className={ROW_CONTAINER_CLASS} onContextMenu={(event) => openSessionRowMenu(props.controller, event, session.projectId, session.id)}>
+											<button
+												type="button"
+												className={cn(SESSION_ROW_CLASS, "pl-2", session.id === props.currentSessionId && SESSION_ROW_SELECTED_CLASS)}
+												// 多项目分组才标项目名：单项目组里重复同一个名字只是噪音（tooltip 始终给完整路径）。
+												title={projectCount > 1 ? `${session.title}\n${[projectLabel.name, projectLabel.path].filter(Boolean).join(" · ")}` : session.title}
+												onClick={() => void props.actions.sessions.open(session.projectId, session.id)}
+												onDoubleClick={props.actions.sessions.simpleNavigation ? undefined : () => void props.actions.sessions.open(session.projectId, session.id, "permanent")}
+											>
+												<div className="conversation-body min-w-0 flex-1 transition-[padding-right] group-hover/row:pr-7 group-focus-within/row:pr-7">
+													<div className="conversation-title flex min-w-0 items-center gap-1">
+														{/* 运行状态：入组后项目列表的 agent 行会被隐藏，这里是该会话唯一的运行态入口（与项目树同一套色点/脉动）。 */}
+														<SessionRuntimeStatusDot status={props.controller.catalog.runtimeBySessionId[session.id]?.status} />
+														<span className="min-w-0 flex-1 truncate">{session.title}</span>
+														{projectCount > 1 && <span className="max-w-24 shrink-0 truncate text-micro text-muted-foreground/70">{projectLabel.name}</span>}
+														{/* 时间 hover 时让位给「⋯」：与项目树会话行同一策略（收拢细节见 SidebarRowTime）。 */}
+														<SidebarRowTime at={activityAt(session.id, session.updatedAt)} />
+													</div>
 												</div>
-											);
-										})}
-									</div>
-								)}
-							</div>
-						);
-					})}
-				</div>
-			)}
+											</button>
+											<Button
+												type="button"
+												variant="ghost"
+												size="icon-xs"
+												className={cn(ROW_MORE_ACTIONS_CLASS, menuOpen && "pointer-events-auto opacity-100")}
+												aria-label={t("sidebar.moreActions")}
+												title={t("sidebar.moreActions")}
+												onClick={(event) => {
+													event.stopPropagation();
+													openSessionRowMenu(props.controller, event, session.projectId, session.id);
+												}}
+											>
+												<Ellipsis size={14} aria-hidden="true" />
+											</Button>
+										</div>
+									);
+								})}
+							</CollapseMotion>
+						</div>
+					);
+				})}
+			</CollapseMotion>
 		</section>
 	);
 }

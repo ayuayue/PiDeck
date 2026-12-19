@@ -302,12 +302,14 @@
   contain: layout;
 }
 /*
- * 虚拟行里的折叠内容不做高度动画（2026-10 接入虚拟化时定的，不是漏改）。
+ * 虚拟行里的折叠内容不做逐帧高度动画（2026-10 接入虚拟化时定的，不是漏改）。
  *
- * 理由：Radix CollapsibleContent 的开合走 height 动画（见 ui-shadcn/collapsible.tsx），
- * 而虚拟栈的行高来自 measureElement + ResizeObserver。同一条行在 200ms 内从 32px 长到
- * 几百 px 时，虚拟器每帧都在重算 totalSize 与后续行起点，滚动位置、跟底引擎、行集合
- * 重算三者互相追——手指在滚、内容在跳。关掉动画后行高一次落定，测一次即稳定。
+ * 理由：Radix CollapsibleContent、CollapseMotion（grid-template-rows 0fr↔1fr）与长消息
+ * line-clamp 高度过渡（clamp-height-motion-*）在开合期都会逐帧改变高度，而虚拟栈的行高来自
+ * VirtualRunList 的 measureElement + ResizeObserver。同一条行在 240–280ms 内连续变高时，
+ * 虚拟器每帧都在重算 totalSize 与后续行起点，滚动位置、跟底引擎、行集合重算三者互相追——
+ * 手指在滚、内容在跳。将动画/过渡压到 0.001ms 后行高一次落定（测一次即稳定），同时保留
+ * transitionend 触发，让 CollapseMotion / useClampedHeightTransition 立即完成卸载与状态收尾。
  *
  * 代价（已知且接受）：动画只在「非虚拟渲染的轮」里保留，虚拟轮没有。真实分界不是行数，
  * 而是 timeline/virtualTimelinePolicy.ts 的两条策略：VIRTUAL_MIN_TURNS（轮数 ≤ 它时整段真实
@@ -317,6 +319,13 @@
  */
 .message-list [data-virtual-run-id] [data-slot="collapsible-content"] {
   animation: none !important;
+}
+.message-list [data-virtual-run-id] .collapse-motion,
+.message-list [data-virtual-run-id] .collapse-motion-inner,
+.message-list [data-virtual-run-id] .clamp-height-motion-open,
+.message-list [data-virtual-run-id] .clamp-height-motion-close {
+  transition-duration: 0.001ms !important;
+  transition-delay: 0s !important;
 }
 .execution-summary-details > .timeline-marker-row:last-child .timeline-marker-content {
   padding-bottom: 0;
@@ -1360,7 +1369,8 @@
   border-radius: var(--radius-sm);
 }
 
-.markdown-body strong {
+.markdown-body strong,
+.markdown-body [data-streamdown="strong"] {
   font-weight: 600;
   color: var(--color-md-strong);
 }

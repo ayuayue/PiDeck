@@ -2,6 +2,7 @@ import { ChevronRight, ChevronsDownUp, Ellipsis, Filter, Folder, FolderOpen, Fol
 import { useMemo, useState, type DragEvent } from "react";
 import { BatchRemoveProjectsDialog } from "./BatchRemoveProjectsDialog";
 import { SidebarRemovalList, SidebarRemovalRow } from "./SidebarRemovalRow";
+import { CollapseMotion } from "../motion/collapse-motion";
 import { useAtomValue } from "jotai";
 import type { Project, WorktreeEntry } from "../../../../shared/types";
 import type { SidebarController } from "../../hooks/useSidebarController";
@@ -200,7 +201,7 @@ export function ProjectTree(props: {
 						aria-label={collapsed ? t("app.projectExpand") : t("app.projectCollapse")}
 						onClick={() => props.controller.toggleProject(project.id)}
 					>
-						<ChevronRight size={14} className={cn("transition-transform", !collapsed && "rotate-90")} />
+						<ChevronRight size={14} className={cn("transition-transform duration-base ease-out-quint", !collapsed && "rotate-90")} />
 					</button>
 					<button
 						type="button"
@@ -316,32 +317,30 @@ export function ProjectTree(props: {
 						</Button>
 					</div>
 				</div>
-				{!collapsed && (
-					<div className="relative ml-3 mt-1 mr-1 space-y-1 pl-2 pb-1 animate-pideck-tree-in">
-						{/* 展开内容不依赖当前选中项，项目切换只改变高亮，避免两棵会话树同时伸缩造成布局抖动。 */}
-						{project.worktreeEnabled ? (
-							<WorktreeTree
-								project={project}
-								controller={props.controller}
-								actions={props.actions}
-								currentSessionId={props.currentSessionId}
-								sessions={rootProjectSessions}
-								agents={props.controller.catalog.agents}
-								entries={props.worktreesByProject[project.id] ?? []}
-								branch={props.branchByProject?.[project.id]}
-								removingWorktreeProjectIds={props.removingWorktreeProjectIds}
-							/>
-						) : isRemoteProject(project) ? (
-							<>
-								{/* 已导入本地的远端会话仍在 SessionTree 里；下面这块是远端侧的「发现」列表（只读扫描 + 导入）。 */}
-								<SessionTree project={project} sessions={rootProjectSessions} groupedSessionIds={groupedSessionIds} agents={props.controller.catalog.agents} currentSessionId={props.currentSessionId} controller={props.controller} actions={props.actions} />
-								<RemoteSessionsSection hostId={project.locator.hostId} projectId={project.id} importedRemoteSessionIds={collectRegisteredRemoteSessionIds(rootProjectSessions, project.locator.hostId)} onImported={(result) => props.actions.sessions.importRemoteSession(project.id, result.sessionId)} />
-							</>
-						) : (
+				<CollapseMotion open={!collapsed} overflowVisibleWhenOpen contentClassName="relative ml-3 mt-1 mr-1 space-y-1 pl-2 pb-1">
+					{/* 展开内容不依赖当前选中项，项目切换只改变高亮，避免两棵会话树同时伸缩造成布局抖动。 */}
+					{project.worktreeEnabled ? (
+						<WorktreeTree
+							project={project}
+							controller={props.controller}
+							actions={props.actions}
+							currentSessionId={props.currentSessionId}
+							sessions={rootProjectSessions}
+							agents={props.controller.catalog.agents}
+							entries={props.worktreesByProject[project.id] ?? []}
+							branch={props.branchByProject?.[project.id]}
+							removingWorktreeProjectIds={props.removingWorktreeProjectIds}
+						/>
+					) : isRemoteProject(project) ? (
+						<>
+							{/* 已导入本地的远端会话仍在 SessionTree 里；下面这块是远端侧的「发现」列表（只读扫描 + 导入）。 */}
 							<SessionTree project={project} sessions={rootProjectSessions} groupedSessionIds={groupedSessionIds} agents={props.controller.catalog.agents} currentSessionId={props.currentSessionId} controller={props.controller} actions={props.actions} />
-						)}
-					</div>
-				)}
+							<RemoteSessionsSection hostId={project.locator.hostId} projectId={project.id} importedRemoteSessionIds={collectRegisteredRemoteSessionIds(rootProjectSessions, project.locator.hostId)} onImported={(result) => props.actions.sessions.importRemoteSession(project.id, result.sessionId)} />
+						</>
+					) : (
+						<SessionTree project={project} sessions={rootProjectSessions} groupedSessionIds={groupedSessionIds} agents={props.controller.catalog.agents} currentSessionId={props.currentSessionId} controller={props.controller} actions={props.actions} />
+					)}
+				</CollapseMotion>
 			</SidebarRemovalRow>
 		);
 	};
@@ -462,28 +461,26 @@ export function ProjectTree(props: {
 						</Button>
 					</div>
 				</div>
-				{!collapsed && (
-					<div className="relative ml-3 space-y-1 pl-2 animate-pideck-tree-in">
-						<SessionTree
-							project={project}
-							sessions={sessions}
-							groupedSessionIds={groupedSessionIds}
-							agents={props.controller.catalog.agents}
-							currentSessionId={props.currentSessionId}
-							controller={props.controller}
-							actions={props.actions}
-							// 展开且为空时给明确空态（#387）：什么都不渲染会让用户把「空列表」当成「列表坏了」。
-							emptyState={
-								chatCatalogReady ? (
-									<div className="mx-1 rounded-lg border border-dashed border-border-subtle bg-muted/20 px-3 py-4 text-center" data-testid="chat-empty-sessions">
-										<MessageSquarePlus className="mx-auto mb-2 size-5 text-muted-foreground" aria-hidden="true" />
-										<p className="text-balance text-caption leading-5 text-muted-foreground">{t("app.chatEmptySessions")}</p>
-									</div>
-								) : undefined
-							}
-						/>
-					</div>
-				)}
+				<CollapseMotion open={!collapsed} overflowVisibleWhenOpen contentClassName="relative ml-3 space-y-1 pl-2">
+					<SessionTree
+						project={project}
+						sessions={sessions}
+						groupedSessionIds={groupedSessionIds}
+						agents={props.controller.catalog.agents}
+						currentSessionId={props.currentSessionId}
+						controller={props.controller}
+						actions={props.actions}
+						// 展开且为空时给明确空态（#387）：什么都不渲染会让用户把「空列表」当成「列表坏了」。
+						emptyState={
+							chatCatalogReady ? (
+								<div className="mx-1 rounded-lg border border-dashed border-border-subtle bg-muted/20 px-3 py-4 text-center" data-testid="chat-empty-sessions">
+									<MessageSquarePlus className="mx-auto mb-2 size-5 text-muted-foreground" aria-hidden="true" />
+									<p className="text-balance text-caption leading-5 text-muted-foreground">{t("app.chatEmptySessions")}</p>
+								</div>
+							) : undefined
+						}
+					/>
+				</CollapseMotion>
 			</section>
 		);
 	});

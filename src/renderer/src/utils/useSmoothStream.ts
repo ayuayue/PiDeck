@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { classifySmoothStreamChange, pushGraphemes } from "./smoothStreamContent";
+import { classifySmoothStreamChange, computeSmoothStreamStep, pushGraphemes } from "./smoothStreamContent";
 
 /**
  * useSmoothStream —— 把「后端一次性到达的一大段文本」摊成逐字显示。
@@ -56,6 +56,11 @@ interface UseSmoothStreamOptions {
 	maxStepPerFrame?: number;
 	/** 收口期单帧步进上限（字） */
 	maxDrainStepPerFrame?: number;
+	/**
+	 * 流式首次挂载时是否把初始非空内容也放进缓冲队列逐帧吐出（用于总结式思维链首块一次性到达的场景）。
+	 * 仅在 isStreaming 且非 disabled/paused/background 且初始文本 ≤ 2000 字时生效；历史静态消息不受影响。
+	 */
+	animateInitial?: boolean;
 }
 
 interface UseSmoothStreamReturn {
@@ -77,8 +82,12 @@ function segmentText(text: string): string[] {
 	return Array.from(segmenter.segment(text)).map((s) => s.segment);
 }
 
-export function useSmoothStream({ content, isStreaming, disabled = false, paused = false, background = false, minDelay = 16, streamingDivisor = 5, drainDivisor = 3, maxStepPerFrame = 10, maxDrainStepPerFrame = 12 }: UseSmoothStreamOptions): UseSmoothStreamReturn {
-	const [displayedContent, setDisplayedContent] = useState(content);
+/** 首次挂载缓冲上限（字）：超出视为恢复长会话而非首块流式，直接呈现避免回放旧文。 */
+const ANIMATE_INITIAL_MAX_CHARS = 2_000;
+
+export function useSmoothStream({ content, isStreaming, disabled = false, paused = false, background = false, minDelay = 16, streamingDivisor = 5, drainDivisor = 3, maxStepPerFrame = 10, maxDrainStepPerFrame = 12, animateInitial = false }: UseSmoothStreamOptions): UseSmoothStreamReturn {
+	const shouldAnimateInitial = Boolean(animateInitial && isStreaming && !disabled && !paused && !background && content.length > 0 && content.length <= ANIMATE_INITIAL_MAX_CHARS);
+	const [displayedContent, setDisplayedContent] = useState(() => (shouldAnimateInitial ? "" : content));
 
 	// 长文本降频（2026-08 内存/CPU 治理）：每帧 DOM 更新（文本节点替换 → layout）
 	// 成本随文本长度增长，逐字 60fps 会把主线程排满 → IPC 消息积压 → 渲染进程
@@ -89,12 +98,19 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 	const effectiveMinDelay = Math.max(minDelay, content.length > 64_000 ? 33 : content.length > 8_000 ? 16 : 8);
 	const effectiveMaxStepPerFrame = Math.max(maxStepPerFrame, content.length > 8_000 ? 12 : 6);
 
-	// 待显示字符队列（已按 grapheme 切开）
+	// 待显示字符队列（已按 grapheme 切开）；首块流式且 animateInitial 时预装进队列以平滑吐出。
 	const chunkQueueRef = useRef<string[]>([]);
+	const initialSeededRef = useRef(false);
+	if (!initialSeededRef.current) {
+		initialSeededRef.current = true;
+		if (shouldAnimateInitial) chunkQueueRef.current = segmentText(content);
+	}
 	// rAF ID
 	const rafRef = useRef<number | null>(null);
 	// 已提交给 UI 的文本
-	const displayedRef = useRef(content);
+	const displayedRef = useRef(shouldAnimateInitial ? "" : content);
+	// 追踪模式切换，避免首次挂载时 resume effect 把 shouldAnimateInitial 的缓冲队列直接清掉。
+	const prevModeRef = useRef({ disabled, paused, background });
 	// 上一版权威文本（用于下次算 delta）
 	const prevContentRef = useRef(content);
 	// 暂停/后台态：rAF 回调里同步读取，切换瞬间已排队的旧帧不再推进。
@@ -203,6 +219,10 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 	//   随 1s 粗刷新直接跳变；
 	// - paused/disabled：这里不动，保持冻结。
 	useEffect(() => {
+		const prev = prevModeRef.current;
+		prevModeRef.current = { disabled, paused, background };
+		// 仅在模式真发生切换时追平，避免首次挂载就把 animateInitial 预装的队列清空。
+		if (prev.disabled === disabled && prev.paused === paused && prev.background === background) return;
 		if (disabled || paused) return;
 		const latest = contentRef.current;
 		chunkQueueRef.current = [];
@@ -250,13 +270,11 @@ export function useSmoothStream({ content, isStreaming, disabled = false, paused
 			}
 			lastRenderTimeRef.current = currentTime;
 
-			// 流式期用 streamingDivisor，收口期用 drainDivisor（收口要更快追上全文）
-			// 步进再夹到 maxStep 上限：队列再长也不能一帧喷完，否则等于没有打字机
-			// 队列长度随 LLM 产出增长，步进随之变大，保证排空速率 > 产出速率
-			// （否则队列越积越长，显示永远滞后）
+			// 流式期用 streamingDivisor，收口期用 drainDivisor；距离过远时由 computeSmoothStreamStep
+			// 自动抬升单帧上限加速追赶，既能缓存整块总结完成淡入，又不会长期滞后。
 			const divisor = streamDoneRef.current ? drainDivisor : streamingDivisor;
 			const maxStep = streamDoneRef.current ? maxDrainStepPerFrame : effectiveMaxStepPerFrame;
-			const count = Math.min(Math.max(1, Math.floor(queue.length / divisor)), maxStep);
+			const count = computeSmoothStreamStep(queue.length, divisor, maxStep);
 			const chars = queue.splice(0, count);
 			displayedRef.current += chars.join("");
 			setDisplayedContent(displayedRef.current);

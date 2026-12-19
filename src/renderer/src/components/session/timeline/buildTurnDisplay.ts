@@ -35,6 +35,15 @@ function isRetryStatusMessage(message: ChatMessage): boolean {
 	return typeof key === "string" && RETRY_STATUS_I18N_KEYS.has(key);
 }
 
+/**
+ * ACP 等不走独立 agents:thinking 通道的后端直接把流式思考投影到 pending assistant 消息上
+ * （thinkingStartedAt 已落位、thinkingEndedAt 尚未封口）：不得把 endedAt 回退成 message.timestamp，
+ * 否则 startedAt === endedAt 恒显示 0ms，且 ThinkingStep / SingleLinePreview 会把它当已结束而停表、停滚。
+ */
+function isPendingThinkingMessage(message: ChatMessage | undefined, isComplete: boolean): boolean {
+	return Boolean(!isComplete && message?.stopReason === "pending" && message.thinkingStartedAt !== undefined && message.thinkingEndedAt === undefined);
+}
+
 export function buildTurnDisplay(
 	run: AgentRunItem,
 	options: {
@@ -65,7 +74,9 @@ export function buildTurnDisplay(
 	const visibleItems = run.items.filter((item) => item.kind !== "retry-group" || item.message.meta?.i18nKey !== "diagnostic.retrySucceeded");
 	visibleItems.forEach((item, index) => {
 		if (item.kind === "thinking-group") {
-			pushThinking(item, false);
+			const isLive = Boolean(liveThinkingId && liveThinkingId === item.id);
+			const isPendingThinking = isPendingThinkingMessage(item.messages[0], isComplete);
+			pushThinking(isLive || isPendingThinking ? { ...item, endedAt: 0 } : item, false);
 			return;
 		}
 		if (item.kind === "tool-group") {
@@ -99,6 +110,7 @@ export function buildTurnDisplay(
 		// Live 时 text 可空，叶子 ThinkingStep 从 streamingThinkingByIdAtom 填。
 		const thinkingId = `msg-thinking-${item.message.id}`;
 		const isLive = Boolean(liveThinkingId && liveThinkingId === thinkingId);
+		const isPendingThinking = isPendingThinkingMessage(item.message, isComplete);
 		const thinking = showThinking && item.message.thinking?.trim() ? stripAnsi(item.message.thinking) : "";
 		if (thinking || (showThinking && isLive)) {
 			pushThinking(
@@ -109,7 +121,7 @@ export function buildTurnDisplay(
 					messages: [item.message],
 					text: thinking,
 					startedAt: item.message.thinkingStartedAt ?? item.message.timestamp ?? run.startedAt,
-					endedAt: isLive ? 0 : (item.message.thinkingEndedAt ?? item.message.timestamp ?? run.endedAt),
+					endedAt: isLive || isPendingThinking ? 0 : (item.message.thinkingEndedAt ?? item.message.timestamp ?? run.endedAt),
 				},
 				true,
 			);
