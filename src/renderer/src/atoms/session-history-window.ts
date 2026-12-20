@@ -56,9 +56,23 @@ export function historyRange(messages: ChatMessage[], direction: "older" | "newe
 		start = first === 0 ? 0 : turns[first];
 		end = turns[first + budget] ?? messages.length;
 	}
-	for (let i = start; i < end; i++) bytes += messagePayloadBytes(messages[i]);
-	while (end - start > 1 && (end - start > HISTORY_WINDOW_MESSAGE_LIMIT / divisor || bytes > byteLimit)) {
-		if (direction === "older" || start === target) bytes -= messagePayloadBytes(messages[--end]);
+	// 同一工具组的连续结果共享一行。按原始条数截断会把短短几行拆成多页，
+	// 上翻补页时甚至挤掉正在阅读的正文。字节仍逐条计入，原始条数也有硬上限。
+	const startsRow = (i: number) => {
+		if (messages[i].role !== "tool" || messages[i - 1].role !== "tool") return true;
+		const group = messages[i].meta?.historyGroupId;
+		return typeof group !== "string" || !group || group !== messages[i - 1]?.meta?.historyGroupId;
+	};
+	let rows = 1;
+	for (let i = start; i < end; i++) {
+		bytes += messagePayloadBytes(messages[i]);
+		if (i > start && startsRow(i)) rows++;
+	}
+	const limit = HISTORY_WINDOW_MESSAGE_LIMIT / divisor;
+	while (end - start > 1 && (rows > limit || end - start > 2 * limit || bytes > byteLimit)) {
+		const trimEnd = direction === "older" || start === target;
+		if (startsRow(trimEnd ? end - 1 : start + 1)) rows--;
+		if (trimEnd) bytes -= messagePayloadBytes(messages[--end]);
 		else bytes -= messagePayloadBytes(messages[start++]);
 	}
 	// 定位窗口从完整提问开始，避免前一轮的半段回答在上翻合并时更换行编号。
