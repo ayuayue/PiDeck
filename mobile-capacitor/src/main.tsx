@@ -32,9 +32,12 @@ function ConnectionList({ records, active, busy, onReconnect, onForget }: {
     {records.map((row) => {
       const current = row.origin === active;
       return <div className="connection-row" key={row.origin}>
-        <button type="button" disabled={busy || current} aria-label={`${t("mobile.connections.reconnect")} ${row.label}`} onClick={() => onReconnect(row.origin)}>
+        <button type="button" disabled={busy || current} aria-label={`${t("mobile.connections.reconnect")} ${row.label} ${row.origin}`} onClick={() => onReconnect(row.origin)}>
           <Monitor size={18} aria-hidden="true" />
-          <span>{row.label}{current ? ` \u00b7 ${t("mobile.connections.current")}` : ""}</span>
+          <span className="connection-text">
+            <span className="connection-label">{row.label}{current ? ` \u00b7 ${t("mobile.connections.current")}` : ""}</span>
+            <span className="connection-origin" dir="ltr">{row.origin}</span>
+          </span>
         </button>
         <button type="button" className="forget" disabled={busy} onClick={() => onForget(row.origin)}>{t("mobile.connections.forget")}</button>
       </div>;
