@@ -10,11 +10,7 @@ import { t } from "../i18n";
  * 抽成小模块是因为两个停止入口（composer 的停止按钮、`useSessionRunControl` 的 abortAgent）
  * 都要它，而那两个文件都在行数基线上。
  */
-export function armAbortSlowNotice(
-	show: (message: string, duration?: number) => void,
-	delayMs = 3000,
-	durationMs = 6000,
-): () => void {
+export function armAbortSlowNotice(show: (message: string, duration?: number) => void, delayMs = 3000, durationMs = 6000): () => void {
 	const timer = window.setTimeout(() => show(t("sessionCommand.abortTakingLong"), durationMs), delayMs);
 	return () => window.clearTimeout(timer);
 }

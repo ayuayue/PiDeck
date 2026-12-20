@@ -1158,7 +1158,7 @@ export function useSessionComposerController(options: UseSessionComposerControll
 		[sessionId, store],
 	);
 
-	const { send, resetActiveSend } = useSessionSend({
+	const { send, resetActiveSend, getActiveSendRequestId } = useSessionSend({
 		sessionId,
 		sendPrompt: (input) => desktopApi.sessions.sendPrompt(input),
 		// 引导页首次发送：把本页当前后端选择（含 ACP 工具）带给创建链路，
@@ -1343,25 +1343,22 @@ export function useSessionComposerController(options: UseSessionComposerControll
 			// 用户意图先落地（先于 IPC）：与 useSessionRunControl.abortAgent 同口径——
 			// abort 结算后队列不得自动续发；会话再次变忙时由 useQueuedPrompt 自动解除。
 			suppressQueuedDrain?.(sessionId);
-			// abort RPC 在 pi 侧是「中止并等会话真的空闲才回包」（Session.abort → waitForIdle）：
-			// 工具（bash / 脚本）卡住时可能要十几秒。过了 3 秒还没回包就告知用户在等什么，
-			// 否则那段时间用户只看到「点了停止没反应」。
+			const activeSendRequestId = getActiveSendRequestId(sessionId);
 			const clearSlowNotice = armAbortSlowNotice(showNotice);
 			try {
 				requireSessionCommand(await desktopApi.sessions.abortRuntime(target));
 			} finally {
 				clearSlowNotice();
 			}
-			// 停止完成后立即复位本地发送状态：否则上一条 send 的 promise 未 settle 期间，
-			// 用户「停掉后马上发」会被忙碌判定静默丢弃（日志里连 prompt IPC 都收不到）。
-			resetActiveSend(sessionId);
+			// 只复位停止开始时捕获的那条发送；旧发送或 abort 回包不能覆盖后来开始的发送。
+			resetActiveSend(sessionId, activeSendRequestId);
 		} catch (error) {
 			// abort 失败必须可见：之前这里直接 throw 变成未处理 rejection，
 			// 用户点停止后毫无反馈、agent 继续运行，表现为「停止不了」。
 			// 异常常驻提示，直到用户手动关闭。
 			showNotice(error instanceof Error ? error.message : String(error), Number.POSITIVE_INFINITY);
 		}
-	}, [resetActiveSend, runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
+	}, [getActiveSendRequestId, resetActiveSend, runtime?.agentId, runtime?.runtimeGeneration, sessionId, suppressQueuedDrain]);
 
 	const acknowledgeUnknownDelivery = useCallback(() => {
 		setSendStateAtom({ sessionId, state: { status: "idle" } });

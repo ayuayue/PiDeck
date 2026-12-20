@@ -15,6 +15,8 @@ export interface QueuedPromptSnapshot {
 	timestamp: number;
 	status?: QueuedPromptStatus;
 	error?: string;
+	/** 由停止期间退回的消息组成的前置段；仅用于保持连续 atFront 入队的发送顺序。 */
+	frontOfQueue?: boolean;
 	turnInterrupted?: boolean;
 }
 
@@ -38,10 +40,15 @@ export function replaceSessionQueue(current: QueuedPromptMap, sessionId: string,
 export function enqueuePrompt(current: QueuedPromptMap, sessionId: string, prompt: QueuedPromptSnapshot, limit: number = Infinity, atFront = false): QueuedPromptMap {
 	const existing = current[sessionId] ?? [];
 	if (existing.length >= limit) return current;
-	const item = { ...prompt, status: "pending" as const, error: undefined };
-	// atFront：跨停止边界用户刚发的那条（deferral 回退）应排在最前，成为下一个回合的首条；
-	// 同一轮内排队仍然默认 append。
-	return replaceSessionQueue(current, sessionId, (queue) => (atFront ? [item, ...queue] : [...queue, item]));
+	const item = { ...prompt, status: "pending" as const, error: undefined, ...(atFront ? { frontOfQueue: true } : {}) };
+	// atFront 项要整体排在旧队列前，但同一前置段内部仍按发送顺序 FIFO；否则第二条
+	// 停止期间退回的消息会插到第一条之前。
+	return replaceSessionQueue(current, sessionId, (queue) => {
+		if (!atFront) return [...queue, item];
+		const firstOldIndex = queue.findIndex((queued) => !queued.frontOfQueue);
+		const insertAt = firstOldIndex < 0 ? queue.length : firstOldIndex;
+		return [...queue.slice(0, insertAt), item, ...queue.slice(insertAt)];
+	});
 }
 
 /**

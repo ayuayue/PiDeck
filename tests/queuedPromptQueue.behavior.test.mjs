@@ -366,10 +366,11 @@ test("atFront 入队（跨停止边界的新发）排到队首，成为下一个
 	let queues = {};
 	queues = enqueuePrompt(queues, "a", prompt("old-head"));
 	queues = enqueuePrompt(queues, "a", prompt("old-tail"));
-	queues = enqueuePrompt(queues, "a", prompt("post-abort"), Infinity, true);
+	queues = enqueuePrompt(queues, "a", prompt("post-abort-1"), Infinity, true);
+	queues = enqueuePrompt(queues, "a", prompt("post-abort-2"), Infinity, true);
 	assert.deepEqual(
 		queues.a.map((item) => item.id),
-		["post-abort", "old-head", "old-tail"],
+		["post-abort-1", "post-abort-2", "old-head", "old-tail"],
 	);
 	// 默认仍 append
 	queues = enqueuePrompt(queues, "a", prompt("normal-new"));

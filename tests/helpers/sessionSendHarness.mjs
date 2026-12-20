@@ -99,6 +99,7 @@ export function createSendHarness({ sessionId = BOOTSTRAP_ID, draft = "read &ref
 	const toSender = (api) => {
 		const sender = (...args) => api.send(...args);
 		sender.resetActiveSend = api.resetActiveSend;
+		sender.getActiveSendRequestId = api.getActiveSendRequestId;
 		return sender;
 	};
 	const render = (renderedSessionId = sessionId) => {
