@@ -321,7 +321,7 @@ export function WebComposer(props: {
 										<button
 											type="button"
 											aria-label={t("web.removeImage")}
-											className="absolute top-0.5 right-0.5 flex size-6 items-center justify-center rounded-full bg-background/80 text-muted-foreground transition-colors hover:bg-background hover:text-foreground pointer-coarse:size-7"
+											className="absolute top-1 right-1 flex size-6 items-center justify-center rounded-full bg-background/80 text-muted-foreground transition-colors hover:bg-background hover:text-foreground pointer-coarse:size-7"
 											onClick={() => setImages((prev) => prev.filter((_, position) => position !== index))}
 										>
 											<X className="size-3" aria-hidden="true" />

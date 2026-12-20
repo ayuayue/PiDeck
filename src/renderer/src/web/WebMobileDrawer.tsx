@@ -372,8 +372,8 @@ function MobileSessionList(props: {
 				return next;
 			});
 		return (
-			<div key={session.id} className={cn("flex min-h-11 items-center gap-0.5 rounded-full pr-1", selected ? "bg-muted/70" : "active:bg-muted/50", nested && "ml-4")}>
-				<button type="button" className="flex min-w-0 flex-1 items-center gap-3 py-1.5 pr-1 pl-1.5 text-left" aria-current={selected ? "true" : undefined} onClick={() => onSelect(session.id)}>
+			<div key={session.id} className={cn("flex min-h-11 items-center gap-1 rounded-full pr-1", selected ? "bg-muted/70" : "active:bg-muted/50", nested && "ml-4")}>
+				<button type="button" className="flex min-w-0 flex-1 items-center gap-3 py-1 pr-1 pl-2 text-left" aria-current={selected ? "true" : undefined} onClick={() => onSelect(session.id)}>
 					<span className={cn("relative flex size-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-foreground", selected ? "bg-bg-panel shadow-sm" : "bg-muted/70")}>
 						{sessionInitial(title)}
 						{dotClass ? <span className={cn("absolute -right-px -bottom-px size-2.5 rounded-full ring-2 ring-bg-panel", dotClass, isActiveSessionStatus(runtime?.status) && "animate-pulse")} aria-hidden="true" /> : null}
@@ -383,11 +383,11 @@ function MobileSessionList(props: {
 							<span className="min-w-0 flex-1 truncate text-chat font-medium text-foreground">{title}</span>
 							{updatedAt ? <span className="shrink-0 text-caption tabular-nums text-muted-foreground">{formatRelativeTime(updatedAt)}</span> : null}
 						</span>
-						{meta ? <span className="mt-0.5 block truncate text-caption text-muted-foreground">{meta}</span> : null}
+						{meta ? <span className="mt-1 block truncate text-caption text-muted-foreground">{meta}</span> : null}
 					</span>
 				</button>
 				{subagentCount > 0 ? (
-					<button type="button" className="flex h-7 shrink-0 items-center gap-0.5 rounded-full bg-bg-panel px-2 text-caption text-muted-foreground ring-1 ring-border-subtle" aria-expanded={expanded} aria-label={t("app.piSubagentCount", { count: subagentCount })} onClick={toggleGroup}>
+					<button type="button" className="flex h-9 shrink-0 items-center gap-1 rounded-full bg-bg-panel px-2 text-caption text-muted-foreground ring-1 ring-border-subtle" aria-expanded={expanded} aria-label={t("app.piSubagentCount", { count: subagentCount })} onClick={toggleGroup}>
 						<ChevronDown className={cn("size-3.5", expanded && "rotate-180")} aria-hidden="true" />
 						{subagentCount}
 					</button>

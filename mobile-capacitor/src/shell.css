@@ -64,7 +64,7 @@
 .mobile-connections .connection-row { display: flex; align-items: center; gap: 8px; }
 .mobile-connections .connection-row > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding-block: 4px; text-align: left; }
 .mobile-connections .connection-row > button:first-child > svg { flex: none; }
-.mobile-connections .connection-text { display: grid; gap: 2px; min-width: 0; }
+.mobile-connections .connection-text { display: grid; gap: var(--space-1); min-width: 0; }
 .mobile-connections .connection-label { overflow-wrap: anywhere; }
 .mobile-connections .connection-origin { font-size: 12px; line-height: 1.35; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .mobile-connections .connection-row > button.forget { flex: none; min-height: 44px; color: var(--color-danger); }
