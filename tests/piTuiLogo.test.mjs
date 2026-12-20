@@ -44,20 +44,16 @@ test("three animation pieces reassemble the settled bitmap exactly", () => {
 	}
 });
 
-test("resolveLogoStyle treats classic as explicit opt-in, everything else falls back to pi-tui", () => {
-	assert.equal(resolveLogoStyle("pi-tui"), "pi-tui");
-	assert.equal(resolveLogoStyle("classic"), "classic");
-	assert.equal(resolveLogoStyle(null), "pi-tui");
-	assert.equal(resolveLogoStyle(undefined), "pi-tui");
-	assert.equal(resolveLogoStyle("Pi-TUI"), "pi-tui");
-	assert.equal(resolveLogoStyle("garbage"), "pi-tui");
+test("resolveLogoStyle preserves all styles and falls back to PD", () => {
+	for (const style of ["pideck", "classic", "pi-tui", "custom"]) assert.equal(resolveLogoStyle(style), style);
+	for (const style of [undefined, null, "Pi-TUI", "garbage"]) assert.equal(resolveLogoStyle(style), "pideck");
 });
 
 test("logo 风格缓存键带版本后缀（翻默认值时必须升版本，否则开屏沿用旧默认）", () => {
 	assert.match(LOGO_STYLE_STORAGE_KEY, /:v\d+$/u, "LOGO_STYLE_STORAGE_KEY 必须形如 pideck:logo-style:vN");
 });
 
-test("开屏内联脚本按内容哈希进 CSP 白名单（否则被 script-src 静默拦截，开屏永远回落经典标）", () => {
+test("开屏内联脚本按内容哈希进 CSP 白名单（否则被 script-src 静默拦截，开屏永远回落 PD）", () => {
 	const repoRoot = fileURLToPath(new URL("..", import.meta.url));
 	const html = readFileSync(`${repoRoot}src/renderer/index.html`, "utf8");
 	// 逐块校验：开屏脚本拆成多段时，只查第一块会漏掉未授权的后续块
@@ -77,14 +73,15 @@ test("boot splash reads the same localStorage key and embeds the same pi-tui bit
 	const html = readFileSync(`${repoRoot}src/renderer/index.html`, "utf8");
 	// 启动画面内联脚本（无法 import 共享常量）必须与 LOGO_STYLE_STORAGE_KEY 同步；空白容忍防格式化断言
 	assert.match(html, new RegExp(`localStorage\\.getItem\\(\\s*["']${LOGO_STYLE_STORAGE_KEY.replace(":", "\\:")}["']\\s*\\)`), "boot splash must read LOGO_STYLE_STORAGE_KEY");
-	// 新默认 pi-tui：仅显式选 classic 才不挂 class（与 shared/settings 默认同源）
-	assert.match(html, /bootStyle\s*!==\s*["']classic["']/, "boot splash 默认 pi-tui（非 classic 即挂 class）");
+	const pd = readFileSync(repoRoot + "assets/brand/pideck.svg", "utf8");
+	const boot = html.match(/<svg class="boot-logo-pideck"[\s\S]*?<\/svg>/u)?.[0];
+	assert.ok(boot);
+	for (const [path] of pd.matchAll(/<path [^>]+/gu)) assert.ok(boot.includes(path));
 	// 开屏 pi-tui SVG 与数据模块逐格一致（颜色 + 位置抽样锚定）
 	assert.match(html, /class="boot-logo-pi-tui"[\s\S]*?fill="#E48A7A"[\s\S]*?fill="#4F8EB3"[\s\S]*?fill="#EAB65D"/);
 	assert.match(html, /<rect x="3" y="3" width="1" height="1" fill="#EAB65D"\/>/);
-	// classic / pi-tui 显隐互斥（html.logo-pi-tui class 切换）
-	assert.match(html, /html\.logo-pi-tui \.boot-logo \.boot-logo-classic\s*\{\s*display:\s*none/);
-	// 两种内置标统一用底板宽高的 65%，保持 1:1，避免开屏与应用内比例不同。
+	for (const style of ["classic", "pi-tui"]) assert.ok(html.includes("html.logo-" + style + " .boot-logo .boot-logo-" + style));
+	assert.match(html, /\.boot-logo \.boot-logo-pideck\s*\{[^}]*width: 68\.75%/u);
 	const bootRule = html.match(/\.boot-logo svg\s*\{[^}]*\}/u);
 	assert.ok(bootRule, "boot splash 应有共享 logo 尺寸规则");
 	assert.match(bootRule[0], /width:\s*65%/);
@@ -92,15 +89,15 @@ test("boot splash reads the same localStorage key and embeds the same pi-tui bit
 	// 自定义品牌：显示名称与自定义 logo 图都从 localStorage 缓存读（键与 bootBrandCache.ts 同步，内联脚本无法 import）
 	assert.match(html, new RegExp(`localStorage\\.getItem\\(\\s*["']${BOOT_APP_NAME_STORAGE_KEY.replace(":", "\\:")}["']\\s*\\)`), "开屏必须读显示名称缓存键");
 	assert.match(html, new RegExp(`localStorage\\.getItem\\(\\s*["']${BOOT_CUSTOM_LOGO_STORAGE_KEY.replace(":", "\\:")}["']\\s*\\)`), "开屏必须读自定义 logo 缓存键");
-	// custom 且缓存里有图才挂 logo-custom（缺图回落 pi-tui，与 shared resolveLogoStyle 同源）
+	// 缓存里有图才切换 custom。
 	assert.match(html, /bootStyle\s*===\s*["']custom["']\s*&&\s*bootCustomLogo[\s\S]{0,80}logo-custom/, "开屏 custom 分支必须同时要求缓存里有图");
 	// 显示名称写回 .boot-title；自定义图写回 .boot-logo-custom 的 src（图/名称不能硬编码在标记里）
 	assert.match(html, /bootTitle\.textContent\s*=\s*bootAppName/, "开屏必须用缓存的显示名称覆盖静态 PiDeck");
 	assert.match(html, /bootLogoImage\.src\s*=\s*bootCustomLogo/, "开屏必须把缓存的 data URL 写进自定义 logo 图");
 	assert.match(html, /<img class="boot-logo-custom"/, "开屏必须有自定义 logo 图元素");
-	// 自定义图不套黑底 plate（与 LogoMark 自定义分支一致），内置两套标隐藏
+	// 自定义图不套黑底 plate（与 LogoMark 自定义分支一致），隐藏内置标
 	assert.match(html, /html\.logo-custom \.boot-logo \.boot-logo-custom\s*\{\s*display:\s*block/);
-	assert.match(html, /html\.logo-custom \.boot-logo \.boot-logo-pi-tui\s*\{\s*display:\s*none/);
+	assert.match(html, /html\.logo-custom \.boot-logo \.boot-logo-pideck\s*\{\s*display:\s*none/);
 	// App.tsx 必须写入缓存（只加开屏读取而没有写入方，开屏永远拿不到自定义品牌）
 	const appSource = rendererAppSource;
 	assert.match(appSource, /writeBootBrandCache\(\s*displayName,\s*customLogo\s*\)/, "App.tsx 必须写入开屏品牌缓存");
@@ -142,12 +139,16 @@ const seedSettings = (userData, extra) => {
 	writeFileSync(join(userData, "settings.json"), JSON.stringify({ installationType: "installed", chatContentWidthPct: 80, ...extra }));
 };
 
-test("SettingsStore: logoStyle 默认 pi-tui、旧配置缺字段回落新默认、非法值被清洗", async () => {
+test("SettingsStore: logoStyle 默认 PD、旧配置缺字段回落新默认、非法值被清洗", async () => {
 	const { SettingsStore, userData } = makeSettingsStore();
 	seedSettings(userData, {});
 	const store = new SettingsStore();
 	await store.load();
-	assert.equal(store.get().logoStyle, "pi-tui", "旧 settings.json 缺 logoStyle 时回落新默认 pi-tui");
+	assert.equal(store.get().logoStyle, "pideck", "旧 settings.json 缺 logoStyle 时回落新默认 pideck");
+	await store.update({ logoStyle: "pi-tui" });
+	assert.equal(store.get().logoStyle, "pi-tui");
+	await store.update({ logoStyle: "pideck" });
+	assert.equal(store.get().logoStyle, "pideck");
 
 	await store.update({ logoStyle: "classic" });
 	assert.equal(store.get().logoStyle, "classic", "显式选 classic 生效");
@@ -193,7 +194,7 @@ test("logoStyle 默认值三处同源（shared 默认 / SettingsStore 默认 / a
 		["src/shared/types/settings.ts", sharedDefaults],
 		["src/main/settings/SettingsStore.ts", storeDefaults],
 	]) {
-		assert.match(source, /logoStyle\s*:\s*"pi-tui"/, `${path} 默认 pi-tui`);
+		assert.match(source, /logoStyle\s*:\s*DEFAULT_LOGO_STYLE/, `${path} 默认 PD`);
 	}
-	assert.match(atoms, /logoStyleAtom\s*=\s*atom<LogoStyle>\("pi-tui"\)/, "atom 初值 pi-tui（风格联合类型只在 shared 维护一份）");
+	assert.match(atoms, /logoStyleAtom\s*=\s*atom<LogoStyle>\(DEFAULT_LOGO_STYLE\)/, "atom 初值 PD（风格联合类型只在 shared 维护一份）");
 });

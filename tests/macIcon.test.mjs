@@ -62,7 +62,15 @@ test("macOS Dock icons keep the plate on Apple's icon grid", { skip: process.pla
 	const iconset = path.join(temporary, "decoded.iconset");
 	execFileSync("/usr/bin/iconutil", ["--convert", "iconset", "--output", iconset, path.join(root, "build", "icon.icns")], { timeout: 30_000 });
 
-	const files = [path.join(iconset, "icon_128x128.png"), path.join(iconset, "icon_256x256.png"), path.join(iconset, "icon_512x512.png"), path.join(iconset, "icon_512x512@2x.png"), path.join(root, "build", "icon-classic-mac.png"), path.join(root, "build", "icon-pi-tui-mac.png")];
+	const files = [
+		path.join(iconset, "icon_128x128.png"),
+		path.join(iconset, "icon_256x256.png"),
+		path.join(iconset, "icon_512x512.png"),
+		path.join(iconset, "icon_512x512@2x.png"),
+		path.join(root, "build", "icon-pideck-mac.png"),
+		path.join(root, "build", "icon-classic-mac.png"),
+		path.join(root, "build", "icon-pi-tui-mac.png"),
+	];
 	for (const file of files) {
 		const { data, info } = await sharp(file).ensureAlpha().extractChannel("alpha").raw().toBuffer({ resolveWithObject: true });
 		const row = data.subarray(Math.floor(info.height / 2) * info.width, (Math.floor(info.height / 2) + 1) * info.width);

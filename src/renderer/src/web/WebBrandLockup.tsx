@@ -5,7 +5,7 @@
  * （SurfaceComponents / atoms / desktopApi 等）拖进 Web 包；这里只复用
  * 自包含的 LogoMark（含可点击动画）与镜像 atom，无桌面依赖。
  * Web 独立环境无人写 logoStyleAtom → 恒取 atom 默认
- * 风格（pi-tui 三色像素标），桌面默认换风格时 Web 品牌位跟着走。
+ * 风格（PiDeck PD），桌面默认换风格时 Web 品牌位跟着走。
  */
 import { LogoMark } from "../components/app/LogoMark";
 

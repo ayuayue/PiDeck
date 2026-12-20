@@ -158,7 +158,7 @@ export function setupTray(deps: TrayDeps): void {
 	const stopTrayProjectListener = deps.projectStore().onChanged(() => refreshTrayContextMenu(deps));
 	const refreshTrayContrast = () => {
 		const settings = deps.settings();
-		if (settings.logoStyle === "classic") applyTrayLogoStyle(settings.logoStyle, getTray, settings.logoCustomImage);
+		if (settings.logoStyle !== "pi-tui") applyTrayLogoStyle(settings.logoStyle, getTray, settings.logoCustomImage);
 	};
 	nativeTheme.on("updated", refreshTrayContrast);
 

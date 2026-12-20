@@ -93,7 +93,7 @@ function loadDevBranch(): Promise<string | undefined> {
 }
 
 /**
- * Brand lockup：官方 pi 风格 canvas logo + 两行字标（beUI Animated Sidebar 头部风格的文字排布）。
+ * Brand lockup：可切换的应用标识 + 两行字标（beUI Animated Sidebar 头部风格的文字排布）。
  * 分支名下探为副标题行（仅开发分支时显示，避免视觉噪声）；视觉变形只作用于字标，
  * 品牌语义仍由外层 aria-label 承载。字标扫光做占空比最小化：每 5 分钟扫一轮
  * （2.5s / 300s ≈ 0.8%），休息态卸掉 bg-clip-text 变成普通实色字——常驻
@@ -157,12 +157,12 @@ export function BrandLockup() {
 		};
 	}, []);
 	const brandTitle = branch ? `${displayName} · ${branch}` : displayName;
-	// macOS 窗口左上角已有原生交通灯，π logo + 字标挤在同一行视觉过重；
+	// macOS 窗口左上角已有原生交通灯，图标 + 字标挤在同一行视觉过重；
 	// darwin 平台只保留字标（品牌语义仍由 aria-label 承载），其余平台维持原样。
 	const showLogo = detectRendererPlatform() !== "darwin";
 	return (
 		<div className="brand-lockup flex h-full min-w-0 items-center gap-2" aria-label={brandTitle} title={branch ? brandTitle : undefined}>
-			{/* 默认静态定格；点击 logo 才播落位动画（classic=四块拼图 / pi-tui=三块落位），不随会话启动自动播。
+			{/* 默认静态定格；点击 logo 才播落位动画（PD 内芯 / classic 四块拼图 / pi-tui 三块落位），不随会话启动自动播。
 			    自定义图没有动画可播，不拦点击：让它和字标一样冒泡到 AboutPopover 触发器（点图=打开关于），与动画 logo 的「点击只播动画」语义不冲突。 */}
 			{showLogo && <BrandLogoMark size={18} variant="inline" playOnClick />}
 			<span className="flex min-w-0 flex-col justify-center gap-1">

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-eval' blob: 'sha256-rRGbHEobIatmlMTzr9WoG7OJvU/ToLa78GcHbuDq5eM='; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: pideck-bg: pideck-we: pideck-pet: pideck-img: pideck-file: https://cloudcache.tencent-cloud.com https://skillhub-1388575217.cos.accelerate.myqcloud.com; font-src 'self' data:; frame-src 'self' file: blob: pideck-html:; media-src 'self' blob: pideck-sound: pideck-video: pideck-we:; connect-src 'self' pideck-video: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:* https://api.skillhub.cn"
+      content="default-src 'self'; script-src 'self' 'unsafe-eval' blob: 'sha256-EbLwiuEBbEHHIA+mlnhAMqukcvFaDlAWi5fwqL2iF0k='; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: pideck-bg: pideck-we: pideck-pet: pideck-img: pideck-file: https://cloudcache.tencent-cloud.com https://skillhub-1388575217.cos.accelerate.myqcloud.com; font-src 'self' data:; frame-src 'self' file: blob: pideck-html:; media-src 'self' blob: pideck-sound: pideck-video: pideck-we:; connect-src 'self' pideck-video: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:* https://api.skillhub.cn"
     />
     <title></title>
     <style>
@@ -57,8 +57,7 @@
         display: grid;
         place-items: center;
         border-radius: 22.265625%;
-        /* 与 LogoMark / 任务栏一致的白底与圆角比例。 */
-        background: #ffffff;
+        background: #16222d;
         box-shadow:
           0 8px 24px rgba(15, 23, 42, 0.1),
           0 1px 3px rgba(15, 23, 42, 0.06);
@@ -75,16 +74,25 @@
       .boot-logo svg {
         width: 65%;
         height: 65%;
-      }
-      /* logo 风格切换（与渲染层 piTuiLogo.ts 同源）：默认 pi-tui（官方三色像素标），显式选 classic 时切回拼图标 */
-      .boot-logo .boot-logo-pi-tui {
         display: none;
       }
-      html.logo-pi-tui .boot-logo .boot-logo-classic {
-        display: none;
+      .boot-logo .boot-logo-pideck {
+        display: block;
+        width: 68.75%;
+        height: 68.75%;
       }
+      html.logo-classic .boot-logo,
+      html.logo-pi-tui .boot-logo {
+        background: #fff;
+      }
+      html.logo-classic .boot-logo .boot-logo-classic,
       html.logo-pi-tui .boot-logo .boot-logo-pi-tui {
         display: block;
+      }
+      html.logo-classic .boot-logo .boot-logo-pideck,
+      html.logo-pi-tui .boot-logo .boot-logo-pideck,
+      html.logo-custom .boot-logo .boot-logo-pideck {
+        display: none;
       }
       /* 自定义品牌图（用户上传，缓存为 data URL）：直接铺满不叠底板，与 LogoMark 自定义分支一致；
          外圈呼吸环跟着 plate 一起去掉，否则图片周围会悬着一个无来源的圆角描边。 */
@@ -101,10 +109,7 @@
       html.logo-custom .boot-logo::after {
         display: none;
       }
-      html.logo-custom .boot-logo .boot-logo-classic,
-      html.logo-custom .boot-logo .boot-logo-pi-tui {
-        display: none;
-      }
+
       html.logo-custom .boot-logo .boot-logo-custom {
         display: block;
       }
@@ -216,19 +221,16 @@
     <div id="root"></div>
     <!-- 下方内联脚本靠 CSP `script-src` 的内容哈希白名单放行（hash 见 <head> 的 CSP）：
          脚本按内容哈希授权，不是 'unsafe-inline'；改动脚本文本后必须重算 sha256 并同步 CSP ——
-         否则会被默默拦截、开屏永远回落经典标（tests/piTuiLogo.test.mjs 会重算哈希兜底）。 -->
+         否则会被默默拦截、开屏永远回落 PD 标（tests/piTuiLogo.test.mjs 会重算哈希兜底）。 -->
     <!-- 同步读品牌缓存（App.tsx 写入：piTuiLogoData.ts 的 LOGO_STYLE_STORAGE_KEY + bootBrandCache.ts 的两个键）：
-         启动画面在 React 挂载前渲染，logo 风格用 html class 切换；默认 pi-tui，仅显式选 classic 才不挂 class；
-         custom 风格且缓存里有图时才用用户图，缺图回落 pi-tui（与 shared 的 resolveLogoStyle 一致）。
-         键名带版本后缀（v2）：缓存值就是上次启动时的 logoStyle，无法区分「旧默认遗留」与「用户显式选择」，
-         翻默认值时必须同步升版本号，否则开屏会沿用上一版默认标。
+         默认 PD；显式选择旧标或有缓存图的 custom 时才切换。v3 让上个版本的默认标缓存失效。
          自定义图与显示名称要写进 DOM，必须等覆盖层标记解析完 —— DOMContentLoaded 在首帧前触发。 -->
     <script>
       var bootStyle = null;
       var bootCustomLogo = null;
       var bootAppName = null;
       try {
-        bootStyle = localStorage.getItem("pideck:logo-style:v2");
+        bootStyle = localStorage.getItem("pideck:logo-style:v3");
         bootCustomLogo = localStorage.getItem("pideck:custom-logo:v1");
         bootAppName = localStorage.getItem("pideck:app-name:v1");
       } catch (e) {}
@@ -237,8 +239,8 @@
       }
       if (bootStyle === "custom" && bootCustomLogo) {
         document.documentElement.classList.add("logo-custom");
-      } else if (bootStyle !== "classic") {
-        document.documentElement.classList.add("logo-pi-tui");
+      } else if (bootStyle === "classic" || bootStyle === "pi-tui") {
+        document.documentElement.classList.add("logo-" + bootStyle);
       }
       document.addEventListener("DOMContentLoaded", function () {
         var bootTitle = bootAppName ? document.querySelector(".boot-title") : null;
@@ -251,6 +253,10 @@
     <div id="boot-overlay">
       <div class="boot-brand">
         <div class="boot-logo">
+          <svg class="boot-logo-pideck" viewBox="2.5 2.5 11 11" aria-hidden="true">
+            <path fill="#FAF8F2" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
+            <path fill="#FF7445" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
+          </svg>
           <svg class="boot-logo-classic" viewBox="165.29 165.29 469.43 469.43" aria-hidden="true">
             <path fill="#18181b" fill-rule="evenodd" d="M165.29 165.29H517.36V400H400V517.36H282.65V634.72H165.29ZM282.65 282.65V400H400V282.65Z"/>
             <path fill="#18181b" d="M517.36 400H634.72V634.72H517.36Z"/>

@@ -1,14 +1,13 @@
 import { memo, useCallback, useRef, useState } from "react";
 import { ImagePlus } from "lucide-react";
 import type { AppSettings } from "../../../../../shared/types";
-import { APP_DISPLAY_NAME_DEFAULT, APP_DISPLAY_NAME_MAX_LENGTH } from "../../../../../shared/types/settings";
+import { APP_DISPLAY_NAME_DEFAULT, APP_DISPLAY_NAME_MAX_LENGTH, isLogoStyle, resolveLogoStyle } from "../../../../../shared/types/settings";
 import { t } from "../../../i18n";
 import { readLogoImageFile } from "../../../utils/brandLogoImage";
 import { Button } from "../../ui-shadcn/button";
 import { Input } from "../../ui-shadcn/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../../ui-shadcn/select";
 import { BuiltinLogoMark } from "../LogoMark";
-import { resolveLogoStyle } from "../piTuiLogoData";
 import { DirtyMarker, SettingRow } from "./SettingRows";
 
 type BrandingSectionProps = {
@@ -43,7 +42,6 @@ export const BrandingSection = memo(function BrandingSection({ draft, updateDraf
 
 	return (
 		<>
-			{/* Logo 风格：classic = PiDeck 现状四块拼图；pi-tui = pi 官方 TUI 三色像素标；custom = 自备图片。保存后所有 logo 落点即时切换。 */}
 			<SettingRow
 				title={
 					<>
@@ -56,26 +54,21 @@ export const BrandingSection = memo(function BrandingSection({ draft, updateDraf
 				<Select
 					value={resolveLogoStyle(draft.logoStyle)}
 					onValueChange={(value) => {
-						// 收窄到三档字面量再写草稿：Select 回调只给 string，不用 as 绕过类型
-						if (value === "classic" || value === "pi-tui" || value === "custom") updateDraft({ logoStyle: value });
+						if (isLogoStyle(value)) updateDraft({ logoStyle: value });
 					}}
 				>
 					<SelectTrigger className="w-44">
 						<SelectValue />
 					</SelectTrigger>
 					<SelectContent>
-						<SelectItem value="classic">
-							<span className="flex items-center gap-2">
-								<BuiltinLogoMark style="classic" size={16} />
-								<span>{t("settings.logoStyleClassic")}</span>
-							</span>
-						</SelectItem>
-						<SelectItem value="pi-tui">
-							<span className="flex items-center gap-2">
-								<BuiltinLogoMark style="pi-tui" size={16} />
-								<span>{t("settings.logoStylePiTui")}</span>
-							</span>
-						</SelectItem>
+						{(["pideck", "classic", "pi-tui"] as const).map((style) => (
+							<SelectItem key={style} value={style}>
+								<span className="flex items-center gap-2">
+									<BuiltinLogoMark style={style} size={16} />
+									<span>{t(style === "pideck" ? "settings.logoStylePiDeck" : style === "classic" ? "settings.logoStyleClassic" : "settings.logoStylePiTui")}</span>
+								</span>
+							</SelectItem>
+						))}
 						<SelectItem value="custom">
 							<span className="flex items-center gap-2">
 								{/* 已选过图就把缩略图放进选项里，选项预览仍只反映「选了哪张图」，不随草稿/已存风格变 */}

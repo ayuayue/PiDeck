@@ -3,7 +3,7 @@ import { readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ipcChannels } from "../../shared/ipc";
-import { APP_DISPLAY_NAME_MAX_LENGTH, CUSTOM_LOGO_DATA_URL_MAX_LENGTH } from "../../shared/types/settings";
+import { APP_DISPLAY_NAME_MAX_LENGTH, CUSTOM_LOGO_DATA_URL_MAX_LENGTH, DEFAULT_LOGO_STYLE, isLogoStyle } from "../../shared/types/settings";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../shared/imageGenParams";
 import { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, normalizeSidebarPageSize } from "../../shared/sidebarPaging";
 import { createDefaultExternalEditorSettings, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, TOAST_DURATION_STICKY_MS, normalizeSoundAlertSettings, type AppSettings, type TerminalConfirmCloseMode, type TerminalCursorStyle, type TerminalThemeId } from "../../shared/types";
@@ -149,7 +149,7 @@ const defaultSettings: AppSettings = {
 	accent: "default",
 	themeStyle: "classic",
 	themePalette: "classic-green",
-	logoStyle: "pi-tui",
+	logoStyle: DEFAULT_LOGO_STYLE,
 	// 自定义 logo 图（data URL）与显示名称：默认空 = 未启用，旧 settings.json 缺这两个键也走这里
 	logoCustomImage: "",
 	appDisplayName: "",
@@ -982,7 +982,7 @@ export class SettingsStore {
 			delete safePatch.sessionStatusPlacement;
 		}
 		// Logo 风格只接受已知枚举，非法值保持原设置（缺省 pi-tui 由默认值完成）。
-		if ("logoStyle" in safePatch && safePatch.logoStyle !== "classic" && safePatch.logoStyle !== "pi-tui" && safePatch.logoStyle !== "custom") {
+		if ("logoStyle" in safePatch && !isLogoStyle(safePatch.logoStyle)) {
 			delete safePatch.logoStyle;
 		}
 		// 自定义 logo 图：只收内联 data:image/*（挡住本地路径/远程 URL），并封顶长度——base64 图会直接进设置文件。

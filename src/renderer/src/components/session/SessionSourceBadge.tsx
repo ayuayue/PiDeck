@@ -126,7 +126,8 @@ export function PiLogo(props: { className?: string }) {
 	if (customLogo) {
 		return <img src={customLogo} alt="" className={cn(props.className ?? "size-3.5", "object-contain")} />;
 	}
-	if (logoStyle === "pi-tui") {
+	// PD 是工作台品牌，不能拿来指代 Pi 后端。
+	if (logoStyle !== "classic") {
 		return <PiTuiLogoMark size={14} className={props.className ?? "size-3.5"} />;
 	}
 	return (

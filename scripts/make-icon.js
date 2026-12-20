@@ -5,8 +5,7 @@ const { Icns, IcnsImage } = require("@fiahfy/icns");
 const pngToIcoModule = require("png-to-ico");
 const pngToIco = pngToIcoModule.default ?? pngToIcoModule;
 
-// 打包标必须是矢量 pi 字标（与 LogoMark / 启动画面同源，对齐 main 分支品牌）。
-// 嵌 PNG 的旧稿会在小尺寸糊、圆角漏白；若改回跳蛛等其它品牌标，必须同步更新下面这道几何门禁。
+// 经典标仍可由用户选择，保留原始几何。
 const svg = fs.readFileSync(path.join(__dirname, "..", "build", "icon.svg"), "utf8");
 if (svg.includes("data:image/png")) {
 	throw new Error("build/icon.svg must stay a vector mark; do not embed a PNG");
@@ -15,10 +14,10 @@ if (!svg.includes("165.29 165.29")) {
 	throw new Error("build/icon.svg must keep the Pi lettermark geometry");
 }
 
-// 安装包/exe/Dock/Linux 的静态图标底图：白底 pi-tui 三色像素标。
-// 这些格式在构建期烘进二进制，运行时改不了——所以打包身份固定取 pi-tui；
-// 设置里的「Logo 风格」只切运行时的窗口/任务栏/托盘图标（见 src/main/appWindowLogo.ts）。
-// classic 一套仍然生成：它是运行时切换的另一个选项，也是应用内品牌位的来源。
+// 安装包和官网固定用 PiDeck 标识；运行时仍可切换两款旧标。
+const root = path.join(__dirname, "..");
+const pdSvg = fs.readFileSync(path.join(root, "assets/brand/pideck.svg"), "utf8");
+const pdLightSvg = fs.readFileSync(path.join(root, "assets/brand/pideck-light.svg"), "utf8");
 const piTuiSvg = fs.readFileSync(path.join(__dirname, "..", "build", "icon-pi-tui.svg"), "utf8");
 if (piTuiSvg.includes("data:image/png")) {
 	throw new Error("build/icon-pi-tui.svg must stay a vector mark; do not embed a PNG");
@@ -53,7 +52,7 @@ const icnsSources = [
 ];
 
 /** 渲染圆角图标；Linux 默认保留边距，macOS 传 macContentRatio，Windows 传 1；省略 target 时直接供 ICO 编码。 */
-async function renderPng(size, target, sourceSvg = piTuiSvg, contentRatio = iconContentRatio) {
+async function renderPng(size, target, sourceSvg = pdSvg, contentRatio = iconContentRatio) {
 	let innerSize = Math.max(1, Math.round(size * contentRatio));
 	if (innerSize > 1) innerSize -= innerSize % 2;
 	const icon = await sharp(Buffer.from(sourceSvg)).resize(innerSize, innerSize).png().toBuffer();
@@ -80,9 +79,9 @@ async function renderPng(size, target, sourceSvg = piTuiSvg, contentRatio = icon
 	return png;
 }
 
-/** 托盘沿用同一份主体几何，但不应把窗口的圆角白底和阴影带进 16px 图标。 */
+/** 托盘沿用同一份主体几何，但不应把窗口的圆角底板和阴影带进 16px 图标。 */
 async function renderTrayPng(sourceSvg, target) {
-	const traySvg = sourceSvg.replace('<rect width="1024" height="1024" rx="228" fill="#ffffff"/>', "").replace(' filter="url(#logo-shadow)"', "");
+	const traySvg = sourceSvg.replace(/<rect width="(?:1024|16)" height="(?:1024|16)" rx="[^"]+" fill="[^"]+"\/>/, "").replace(' filter="url(#logo-shadow)"', "");
 	return renderPng(256, target, traySvg, 1);
 }
 
@@ -90,7 +89,7 @@ async function writeIcns(target) {
 	const icns = new Icns();
 	for (const [size, osType] of icnsSources) {
 		// 不能复用 build/icons：那套是 Linux 图标，留白比 macOS 小。
-		const buffer = await renderPng(size, undefined, piTuiSvg, macContentRatio);
+		const buffer = await renderPng(size, undefined, pdSvg, macContentRatio);
 		icns.append(IcnsImage.fromPNG(buffer, osType));
 	}
 	await fs.promises.writeFile(target, icns.data);
@@ -108,17 +107,19 @@ async function main() {
 	// electron-builder 在 Linux 下会从 build/icons 读取多尺寸 PNG；
 	// Windows 安装包需要 .ico，macOS 需要 .icns。显式生成这些格式，
 	// 避免只存在 SVG 时各平台回退到默认 Electron 图标。
-	// 这三者都是打包静态图标 → 统一取 pi-tui 底图（renderPng 的 sourceSvg 默认值）。
+	// 这三者都是打包静态图标 → 统一取 PD 底图（renderPng 的 sourceSvg 默认值）。
 	await Promise.all(pngSizes.map((size) => renderPng(size, path.join(iconsDir, `${size}x${size}.png`))));
 
 	// ICO 独立渲染，不能复用带 Dock 留白的 PNG；Windows 各档图标均铺满画布。
-	const ico = await pngToIco(await Promise.all([16, 24, 32, 48, 64, 128, 256].map((size) => renderPng(size, undefined, piTuiSvg, 1))));
+	const ico = await pngToIco(await Promise.all([16, 24, 32, 48, 64, 128, 256].map((size) => renderPng(size, undefined, pdSvg, 1))));
 	await fs.promises.writeFile(path.join(out, "icon.ico"), ico);
 	await writeIcns(path.join(out, "icon.icns"));
 
-	// 运行时「Logo 风格」两枚图标：主进程按设置值 setIcon / Tray.setImage（见 src/main/appWindowLogo.ts）。
-	// icon.png 必须独立按 classic SVG 渲染，不能再从 icons/512x512.png 拷贝——
-	// 那套现在是 pi-tui 底图，拷过来会让 classic 选项显示成 pi-tui 标。
+	// Linux 直接使用 icons/512x512.png，Windows/macOS 运行时分别匹配 ICO/ICNS。
+	await renderPng(256, path.join(out, "icon-pideck-windows.png"), pdSvg, 1);
+	await renderPng(512, path.join(out, "icon-pideck-mac.png"), pdSvg, macContentRatio);
+	await renderTrayPng(pdLightSvg, path.join(out, "icon-pideck-tray.png"));
+	await renderTrayPng(pdSvg, path.join(out, "icon-pideck-tray-dark.png"));
 	await renderPng(512, path.join(out, "icon.png"), svg);
 	await renderPng(256, path.join(out, "icon-classic-windows.png"), svg, 1);
 	// macOS 运行时 Dock 图标与 icns 同占比，避免启动后 setIcon 又变大。
@@ -131,11 +132,22 @@ async function main() {
 	await renderTrayPng(svg.replaceAll("#18181b", "#ffffff"), path.join(out, "icon-classic-tray-dark.png"));
 	await renderTrayPng(piTuiSvg, path.join(out, "icon-pi-tui-tray.png"));
 
-	// 应用内侧栏/空态用同一枚正式标；不要直接拷系统 512（含 Dock 留白），按 SVG 铺满导出。
-	const rendererMark = path.join(__dirname, "..", "src", "renderer", "src", "assets", "brand-mark.png");
-	await sharp(Buffer.from(svg)).resize(256, 256).png().toFile(rendererMark);
-
-	console.log("wrote white classic/pi-tui PNGs (macOS/Windows/Linux), transparent tray PNGs, icon.ico + icon.icns + icons/*.png and src/renderer/src/assets/brand-mark.png");
+	fs.writeFileSync(path.join(root, "docs-site/public/icon.svg"), pdSvg);
+	const webIcons = path.join(root, "src/renderer/public/icons");
+	for (const size of [192, 512]) await renderPng(size, path.join(webIcons, `icon-${size}.png`), pdSvg, 1);
+	// 系统自行裁圆角。maskable 内容收进中心直径 80% 的安全圆。
+	for (const [name, size, ratio] of [
+		["apple-touch-icon.png", 180, 1],
+		["maskable-512.png", 512, 0.8],
+	]) {
+		const png = await renderPng(size, undefined, pdSvg, ratio);
+		await sharp(png).flatten({ background: "#16222D" }).png().toFile(path.join(webIcons, name));
+	}
+	await renderPng(256, path.join(root, "src/renderer/src/assets/brand-mark.png"), pdSvg, 1);
+	await renderPng(512, path.join(root, "assets/brand/pideck.png"), pdSvg, 1);
+	const notification = await renderTrayPng(pdLightSvg);
+	await sharp(notification).resize(128).png().toFile(path.join(root, "resources/notification-logo.png"));
+	console.log("Wrote PiDeck icons and optional classic/pi-tui runtime icons");
 }
 
 // 测试会 require 本文件取渲染函数，只有直接执行时才写 build/。

@@ -7,7 +7,7 @@ import { atom, createStore, Provider, useAtomValue } from "jotai";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 // 保留真实 React/Jotai 订阅，只隔离设置镜像与无关的文案、别名解析。
-const logoStyleAtom = atom("pi-tui");
+const logoStyleAtom = atom("pideck");
 const customLogoAtom = atom("");
 // AcpBackendMark 需要的工具表镜像（真实 acp-atoms 会引入 channelSwitchAtoms 的 jotai atom，
 // 该沙箱只提供 useAtomValue，用本地 atom 隔离即可）。
@@ -39,7 +39,7 @@ function assertPiTuiLogo(html) {
 	assert.doesNotMatch(html, /viewBox="140 140 520 520"/u);
 }
 
-test("pi 后端标识默认显示新的官方三色 logo", () => {
+test("PD 应用标识下 pi 后端仍显示官方三色 logo", () => {
 	const html = renderLogo(PiLogo);
 	assertPiTuiLogo(html);
 	assert.match(html, /aria-hidden="true"/u);
