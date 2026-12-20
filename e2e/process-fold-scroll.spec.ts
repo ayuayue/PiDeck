@@ -39,8 +39,13 @@ async function openOutput(page: Page) {
 const groupBody = (page: Page) => page.locator("[data-process-group-scroller]").first();
 async function finishGroupMotion(page: Page) {
 	await groupBody(page).evaluate(async (body) => {
-		const animations = body.closest("[data-collapse-motion]")?.getAnimations({ subtree: true }) ?? [];
-		await Promise.allSettled(animations.filter((animation) => animation instanceof CSSTransition).map((animation) => animation.finished));
+		const group = body.closest(".execution-summary") ?? body;
+		// 入场过渡可能在首次布局之后才创建。等内外层有限动画结束，不等待转圈等循环动画。
+		await new Promise(requestAnimationFrame);
+		await new Promise(requestAnimationFrame);
+		const animations = group.getAnimations({ subtree: true }).filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime));
+		await Promise.allSettled(animations.map((a) => a.finished));
+		await new Promise(requestAnimationFrame);
 	});
 }
 test("短组增长为虚拟列表时保留已经展开的工具和阅读位置", async ({ page }) => {
@@ -146,6 +151,8 @@ test("隐藏滚动条时用左侧竖线的上下提示表示还有内容", async
 	await page.goto(`${baseUrl}?height=360`);
 	const body = groupBody(page);
 	await openOutput(page);
+	// 输出挂载不等于高度已稳定。停在过渡中的旧底部仍应提示下方有内容。
+	await finishGroupMotion(page);
 	const up = page.locator('[data-process-group-overflow="up"]');
 	const down = page.locator('[data-process-group-overflow="down"]');
 	await expect.poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(50);
