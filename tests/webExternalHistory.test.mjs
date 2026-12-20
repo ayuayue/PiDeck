@@ -170,6 +170,20 @@ test("delayed persistence keeps the final frame and retries until the user and a
 	assert.deepEqual(await app.render(), ids([...old, ...desktop]));
 });
 
+test("a reconnect reuses the persisted turn boundary only for the same stream id", async (context) => {
+	const app = await mount(context);
+	app.start();
+	app.page = page([...old, ...desktop]);
+	app.finish();
+	assert.deepEqual(await app.render(), ids([...old, ...desktop]));
+	app.stream.onopen();
+	app.start();
+	app.finish();
+	assert.deepEqual(await app.render(), ids([...old, ...desktop]));
+	app.start("desktop!", "distinct", 6);
+	assert.deepEqual(await app.render(), [...ids(old), ...ids(desktop), "distinct"]);
+});
+
 test("an identical answer from a previous turn is not proof that the new turn has persisted", async (context) => {
 	context.mock.timers.enable({ apis: ["setTimeout"] });
 	const repeated = { ...desktop[1], text: old[1].text };
