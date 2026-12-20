@@ -1,5 +1,6 @@
 import { ChevronUp } from "lucide-react";
-import { memo, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { useReadingState } from "../timeline/useReadingState";
+import { memo, useContext, useMemo, useRef, type ReactNode } from "react";
 import { MessageScrollerGeometryContext } from "../../agents/message-scroller-context";
 import { t } from "../../../i18n";
 import type { TurnProcessNode } from "../timeline/groupTurnProcess";
@@ -28,6 +29,7 @@ import { isGroupOpen } from "./useProcessGroupState";
  */
 export type ProcessFoldProps = {
 	nodes: readonly TurnProcessNode[];
+	readingId?: string;
 	/** 大折叠栏是否展开（本组件只在展开时被挂载，保留该 prop 供入口按钮与收起按钮使用） */
 	stepsVisible: boolean;
 	/** 本轮是否仍在跑：决定最后一个过程组走「正在…」文案 */
@@ -47,12 +49,8 @@ export type ProcessFoldProps = {
 
 export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 	const geometry = useContext(MessageScrollerGeometryContext);
-	// 本组件由 TurnRow 按 run 挂载（SessionMessageTimeline.tsx 的 renderRunItem 的 key={item.id}），换 run 必重挂，
-	// 所以不像 TurnRow/ProcessGroupStep 那样存 id 判定：只记「展开下界」的原点与批次数。
-	// 下界锚在首次点击时的节点总数上：之后尾部追加新节点不会把已展开的旧节点挤回去。
-	// VirtualRunList 的 solid↔虚拟切换（多选/导出/恢复锚点）会按行重建，同一 run 的展开进度随之重置
-	// （#401 known limitation 2，不是本次改动引入的）。
-	const [nodeExpansion, setNodeExpansion] = useState<{ anchor: number; batches: number } | undefined>(undefined);
+	// “显示更早”是阅读选择，重挂不应抹掉已经打开的批次。
+	const [nodeExpansion, setNodeExpansion] = useReadingState("steps", props.readingId);
 	const mounted = useMemo(() => boundMountedSteps(props.nodes, PROCESS_FOLD_NODE_LIMIT, nodeExpansion), [props.nodes, nodeExpansion]);
 	// 自然高度由会话时间线统一滚动和跟随；这里仅用分批挂载约束长过程的 DOM。
 	// 只有本轮仍在跑、且**最后一个节点就是这个组**时它才算「运行中」（决定 shimmer 与「正在…」文案）。

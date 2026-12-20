@@ -5,6 +5,7 @@ import { selectAtom } from "jotai/utils";
 import type { SessionTimelineController } from "../../hooks/useSessionTimelineController";
 import type { SessionMessageTimelineProps } from "./SessionMessageTimeline";
 import { SessionMessageTimeline } from "./SessionMessageTimeline";
+import { ReadingSession } from "./timeline/useReadingState";
 import { outlineItemsBySessionIdAtomFamily, sessionHistoryMutationOverlayBySessionIdAtomFamily } from "../../atoms";
 import { isPendingRailItemId, mergeOutlineRailItems, pendingEntryIdOf } from "./timeline/outlineRailTicks";
 import type { SessionOutlineEntry } from "../../../../shared/types/outline";
@@ -132,7 +133,9 @@ export function SessionSurfaceStage(props: {
 				items={railItems}
 				onJump={pendingRailJump}
 			/>
-			<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
+			<ReadingSession value={sessionId}>
+				<SessionMessageTimeline sessionId={sessionId} controller={sessionTimeline} {...timelineProps} viewportRef={attachViewport} />
+			</ReadingSession>
 
 			{sessionTimeline.showScrollToBottom && (
 				// 右下角小圆形按钮，跟随消息列/输入框列宽（chatContentWidthStyle 同一基准），

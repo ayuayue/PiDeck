@@ -1,3 +1,4 @@
+import { useReadingState } from "./timeline/useReadingState";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ProcessEntryReturnToStart } from "./turn/ProcessEntryReturnToStart";
@@ -81,6 +82,7 @@ export const DiagnosticMessageCard = memo(function DiagnosticMessageCard(props: 
 export const ThinkingBlock = memo(
 	function ThinkingBlock(props: {
 		text: string;
+		messageId?: string;
 		startedAt?: number;
 		endedAt?: number;
 		showThinking?: boolean;
@@ -95,16 +97,16 @@ export const ThinkingBlock = memo(
 		onOpenExternal: (url: string) => void;
 		onOpenFile?: (path: string) => void;
 	}) {
-		const [expanded, setExpanded] = useState(props.defaultExpanded ?? false);
+		const [expanded = props.defaultExpanded ?? false, setExpanded] = useReadingState("expanded", props.messageId);
 		const sticky = useProcessEntryStickyHeader(expanded);
 		const toggleExpanded = useCallback(() => {
 			sticky.prepareToggle(!expanded);
-			setExpanded((value) => !value);
-		}, [expanded, sticky.prepareToggle]);
+			setExpanded(!expanded);
+		}, [expanded, sticky.prepareToggle, setExpanded]);
 		const collapse = useCallback(() => {
 			sticky.prepareCollapse();
 			setExpanded(false);
-		}, [sticky.prepareCollapse]);
+		}, [sticky.prepareCollapse, setExpanded]);
 		// 折叠行的打字机：流式中始终推进（预览吃 displayedContent + 尾部跟随 = 跑马灯）。
 		// 展开正文由 MarkdownStream 自己打字，这里不能 disabled 跟 expanded 绑——
 		// 用户中途收起时还要接得上单行预览。非流式关掉 rAF，避免历史卡片空转。

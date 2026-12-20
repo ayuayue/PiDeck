@@ -1,4 +1,5 @@
 import { ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
+import { useReadingState } from "../timeline/useReadingState";
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getToolName } from "../../../../../shared/fileChanges";
 import { t } from "../../../i18n";
@@ -164,11 +165,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// 组体 id 走 useId：同页多组共存时 aria-controls 不会串。
 	const bodyId = useId();
 
-	// 与 TurnRow 的 expandedSteps 同款模式：存展开下界的原点与批次数，而不是布尔量。
-	// 下界锚在首次点击时的成员总数上：之后追加新成员不会把已展开的旧成员挤回去；
-	// 组 id 变化时判定自动回到未展开（state 里保留的旧值不会误匹配）。
-	const [expandedMembers, setExpandedMembers] = useState<{ groupId: string; anchor: number; batches: number } | undefined>(undefined);
-	const memberExpansion = expandedMembers?.groupId === props.group.id ? expandedMembers : undefined;
+	const [memberExpansion, setExpandedMembers] = useReadingState("steps", props.group.id);
 	const mounted = useMemo(() => boundMountedSteps(props.group.members, PROCESS_GROUP_MEMBER_LIMIT, memberExpansion), [props.group.members, memberExpansion]);
 
 	// ── 组体限高视口（滚动条隐藏）──
@@ -385,7 +382,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 											onClick={() => {
 												// 这是真实的长高动作（下方多挂一批成员）：先停组体跟底，阅读位置才不会被抽走。
 												pauseFollowForGrowth();
-												setExpandedMembers((prev) => (prev?.groupId === props.group.id ? { ...prev, batches: prev.batches + 1 } : { groupId: props.group.id, anchor: props.group.members.length, batches: 1 }));
+												setExpandedMembers((prev) => ({ anchor: prev?.anchor ?? props.group.members.length, batches: (prev?.batches ?? 0) + 1 }));
 											}}
 											title={t("timeline.showEarlierSteps", { count: Math.min(PROCESS_GROUP_MEMBER_LIMIT, mounted.hiddenCount) })}
 										>

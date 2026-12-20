@@ -1,4 +1,5 @@
-import { memo, useState } from "react";
+import { useReadingState } from "./timeline/useReadingState";
+import { memo } from "react";
 import { t } from "../../i18n";
 import { MarkdownStream } from "./MarkdownStream";
 import { settledCollapsePreview, shouldCollapseSettledText } from "./markdownStreamPolicy";
@@ -14,8 +15,8 @@ import { settledCollapsePreview, shouldCollapseSettledText } from "./markdownStr
  * 几万字 final answer settle 后单次 mount 数万~数十万 DOM 节点且常驻（性能审计 #401 同源）。
  * 两条路径现在共用同一份折叠策略。
  */
-export const SettledLongAnswer = memo(function SettledLongAnswer(props: { text: string; paused?: boolean; background?: boolean; onOpenExternal: (url: string, forceSystem?: boolean) => void; onOpenFile?: (path: string, line?: number) => void }) {
-	const [expanded, setExpanded] = useState(false);
+export const SettledLongAnswer = memo(function SettledLongAnswer(props: { messageId?: string; text: string; paused?: boolean; background?: boolean; onOpenExternal: (url: string, forceSystem?: boolean) => void; onOpenFile?: (path: string, line?: number) => void }) {
+	const [expanded, setExpanded] = useReadingState("expanded", props.messageId);
 	if (expanded) {
 		return (
 			<div>

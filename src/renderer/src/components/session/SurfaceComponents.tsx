@@ -1,3 +1,4 @@
+import { useReadingState } from "./timeline/useReadingState";
 import { Fragment, isValidElement, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { messageEntryId } from "../../utils/sessionCommands";
 import { writeClipboard } from "../../utils/clipboard";
@@ -563,6 +564,7 @@ export function CopyMenu(props: { text?: string; resolveText?: () => string; mar
 export const AssistantText = memo(
 	function AssistantText(props: {
 		text: string;
+		messageId?: string;
 		images?: ImageContent[];
 		onPreviewImage: (image: ImageContent) => void;
 		onOpenExternal: (url: string) => void;
@@ -589,7 +591,7 @@ export const AssistantText = memo(
 					</div>
 				)}
 				{!props.isStreaming && shouldCollapseSettledText(cleanText.length) ? (
-					<SettledLongAnswer text={cleanText} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+					<SettledLongAnswer text={cleanText} messageId={props.messageId} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				) : (
 					<MarkdownStream answer text={cleanText} isStreaming={Boolean(props.isStreaming)} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 				)}
@@ -686,7 +688,7 @@ export const UserBubble = memo(function UserBubble(props: {
 	const editAreaRef = useRef<HTMLDivElement | null>(null);
 	// 长消息折叠（2026-08）：超过 8 行（line-clamp-8）折叠为预览，避免超长发送全量铺开；
 	// 溢出检测用 ResizeObserver 对比 scrollHeight/clientHeight，折叠态下才测量（展开态保持按钮可见）。
-	const [messageExpanded, setMessageExpanded] = useState(false);
+	const [messageExpanded = false, setMessageExpanded] = useReadingState("expanded", message.id);
 	const [messageOverflowing, setMessageOverflowing] = useState(false);
 	// 文件 chip 右键菜单：记录光标坐标（Radix 受控 dropdown 按不可见 Trigger 矩形定位）
 	const [fileChipMenu, setFileChipMenu] = useState<{ path: string; x: number; y: number } | null>(null);
@@ -1002,7 +1004,7 @@ export const UserBubble = memo(function UserBubble(props: {
 						{messageExpanded && bubbleContent.length === 1 && typeof bubbleContent[0] === "string" ? plainReadingBlocks(bubbleContent[0]) : bubbleContent}
 					</div>
 					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度；收起过渡期间跟底收缩，结束无缝回右下角。 */}
-					{messageOverflowing && (
+					{(messageExpanded || messageOverflowing) && (
 						<div className={messageClampMotion.clamped ? "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1" : "relative mt-1 flex justify-end"}>
 							{/* 折叠态底部渐变提示还有内容；展开态不需要 */}
 							{messageClampMotion.clamped && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}

@@ -78,7 +78,7 @@ export const AnswerOutput = memo(function AnswerOutput(props: {
 			) : streaming ? (
 				<MarkdownStream text={cleanText} isStreaming paused={renderMode === "hidden"} background={renderMode === "background"} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 			) : (
-				<SettledLongAnswer text={cleanText} paused={renderMode === "hidden"} background={renderMode === "background"} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
+				<SettledLongAnswer messageId={props.messageId} text={cleanText} paused={renderMode === "hidden"} background={renderMode === "background"} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 			)}
 		</div>
 	);

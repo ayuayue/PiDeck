@@ -10,6 +10,53 @@ export function indexActiveMessages(entries: SessionDisplayEntry[]): Pick<Sessio
 	const activeMessagePositionById = new Map(activeMessageEntries.map((entry, position) => [entry.id, position]));
 	return { activeMessageEntries, activeMessagePositionById };
 }
+
+// 只索引边界，不缓存正文。一个回复可有多个被中间正文分开的过程组。
+type Reply = { id: string; finished: boolean };
+type ProcessSpan = { start: number; reply: Reply; id: string };
+const processSpans = new WeakMap<SessionDisplayEntry[], ProcessSpan[]>();
+
+function spansOf(entries: SessionDisplayEntry[]) {
+	const cached = processSpans.get(entries);
+	if (cached) return cached;
+	const ranges: ProcessSpan[] = [];
+	let reply: Reply | undefined;
+	let startGroup = true;
+	for (const [start, entry] of entries.entries()) {
+		if (entry.role === "user") reply = undefined;
+		if (entry.role !== "assistant" && entry.role !== "toolResult") continue;
+		if (!reply || reply.finished) {
+			reply = { id: entry.id, finished: false };
+			startGroup = true;
+		}
+		// 消息自带的思考仍属于前组，正文之后的工具才开启下一组。
+		if (startGroup) ranges.push({ start, reply, id: entry.id });
+		startGroup = entry.processBoundary === "text";
+		if (entry.processBoundary === "stop") reply.finished = true;
+	}
+	processSpans.set(entries, ranges);
+	return ranges;
+}
+
+export function identifyReplies(index: Pick<SessionDisplayIndex, "activeMessageEntries" | "activeMessagePositionById">, messages: ChatMessage[]) {
+	const ranges = spansOf(index.activeMessageEntries);
+	// 历史投影会插入卡片、合并工具，不能按渲染行号回推文件位置。
+	return messages.map((message) => {
+		if (message.role !== "assistant" && message.role !== "tool") return message;
+		const id = message.meta?.entryId;
+		const pos = typeof id === "string" ? index.activeMessagePositionById.get(id) : undefined;
+		if (pos === undefined) return message;
+		let low = 0,
+			high = ranges.length;
+		while (low < high) {
+			const mid = (low + high) >>> 1;
+			if (ranges[mid].start <= pos) low = mid + 1;
+			else high = mid;
+		}
+		const span = ranges[low - 1];
+		return span ? { ...message, meta: { ...message.meta, historyReplyId: span.reply.id, historyReplyFinished: span.reply.finished, historyGroupId: span.id } } : message;
+	});
+}
 /**
  * 三个「显示读」入口与轮次页预取：整分支读取、加载窗口、轮次分页。
  *
@@ -72,7 +119,15 @@ export class SessionDisplayPaging {
 		const cards = await this.host.cards.buildCustomMessageCards(index, agentId, { start, end, isTailWindow: end >= total, entryRendererTypes });
 		const projected = this.host.cards.applyCustomMessageCards(messages, cards, entries, start, index.hasCompaction ? this.host.cards.resolveCompactionInsertOffset(index) : undefined);
 		const nextAfterEntryId = end > start && end < total ? index.activeMessageEntries[end - 1]?.id : undefined;
-		return { messages: applySessionContextEdits(projected, index.contextEdits), total, nextBefore: start > 0 ? start : null, nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined, ...(nextAfterEntryId ? { nextAfterEntryId } : {}), indexVersion: `${index.mtimeMs}:${index.size}`, ...index.metadata };
+		return {
+			messages: identifyReplies(index, applySessionContextEdits(projected, index.contextEdits)),
+			total,
+			nextBefore: start > 0 ? start : null,
+			nextBeforeEntryId: start > 0 ? entries[0]?.id : undefined,
+			...(nextAfterEntryId ? { nextAfterEntryId } : {}),
+			indexVersion: `${index.mtimeMs}:${index.size}`,
+			...index.metadata,
+		};
 	}
 
 	constructor(private readonly host: SessionDisplayPagingHost) {}
@@ -218,7 +273,7 @@ export class SessionDisplayPaging {
 		});
 		const messages = this.host.convertMessages(agentId, finalRaw, roleMessageEntryIds(entries));
 		return {
-			messages: this.host.cards.applyCustomMessageCards(messages, cards, entries, windowStart, this.host.cards.resolveCompactionInsertOffset(index)),
+			messages: identifyReplies(index, this.host.cards.applyCustomMessageCards(messages, cards, entries, windowStart, this.host.cards.resolveCompactionInsertOffset(index))),
 			total,
 			windowStart,
 		};

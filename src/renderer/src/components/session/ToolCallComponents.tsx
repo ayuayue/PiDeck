@@ -1,3 +1,4 @@
+import { useReadingState } from "./timeline/useReadingState";
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { usePauseProcessFollow } from "./turn/useProcessEntryStickyHeader";
@@ -192,12 +193,12 @@ export const ToolCard = memo(function ToolCard(props: {
 }) {
 	// 组内长输出随会话自然展开。
 	const insideProcessGroupBody = useInsideProcessGroupBody();
-	const [expanded, setExpanded] = useState(props.defaultOpen ?? false);
+	const [expanded = props.defaultOpen ?? false, setExpanded] = useReadingState("expanded", props.message.id);
 	const pauseFollow = usePauseProcessFollow();
 	const toggleExpanded = useCallback(() => {
 		if (!expanded) pauseFollow();
-		setExpanded((value) => !value);
-	}, [expanded, pauseFollow]);
+		setExpanded(!expanded);
+	}, [expanded, pauseFollow, setExpanded]);
 	const messageStatus = getToolStatus(props.message);
 	const status = props.stopped && messageStatus === "running" ? "stopped" : messageStatus;
 	const toolName = getToolName(props.message);

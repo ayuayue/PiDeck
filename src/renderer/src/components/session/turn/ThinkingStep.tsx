@@ -29,6 +29,7 @@ export const ThinkingStep = memo(function ThinkingStep(props: { group: ThinkingG
 		<div style={{ display: props.hidden ? "none" : undefined }}>
 			<ThinkingBlock
 				text={text}
+				messageId={props.group.id}
 				startedAt={startedAt}
 				endedAt={endedAt}
 				showThinking={props.showThinking}
