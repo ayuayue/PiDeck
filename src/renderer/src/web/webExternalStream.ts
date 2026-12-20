@@ -252,7 +252,7 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 	const settleRef = useRef<(() => void) | null>(null);
 	const invalidateRef = useRef<(() => void) | null>(null);
 	const lastReply = useRef<UIMessage | null>(null);
-	const priorId = useRef<string | undefined>(undefined);
+	const boundary = useRef<{ id: string | undefined; priorId: string | undefined } | undefined>(undefined);
 	const tailId = useRef<string | undefined>(undefined);
 	tailId.current = options.messages?.at(-1)?.id;
 	const onSettledRef = useRef(onSettled);
@@ -261,6 +261,7 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 	const clearLive = () => {
 		invalidateRef.current?.();
 		lastReply.current = null;
+		boundary.current = undefined;
 		setReply(null);
 	};
 	useEffect(clearLive, [enabled, sessionId]);
@@ -276,7 +277,7 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 			const live = lastReply.current;
 			const history = await onSettledRef.current(sessionId);
 			if (closed || revision !== request || lastReply.current !== live) return;
-			if (history && (!live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, priorId.current)))) {
+			if (history && (!live || !live.parts.length || (Array.isArray(history) && historyContainsReply(history, live, boundary.current?.priorId)))) {
 				lastReply.current = null;
 				setReply(null);
 			} else if (attempt < 4) {
@@ -330,7 +331,12 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 				merger.reset();
 				settled = false;
 			}
-			if (!merger.hasContent() && (!lastReply.current || lastReply.current.id !== frame.messageId)) priorId.current = tailId.current;
+			// 历史追上后会释放 live 正文，但同一条 SSE 消息仍可被重放。
+			// 它的起点不能移到已落盘的回答之后；不同消息即使正文相同也必须另起边界。
+			if (!merger.hasContent()) {
+				const id = typeof frame.messageId === "string" ? frame.messageId : undefined;
+				if (!id || id !== boundary.current?.id) boundary.current = { id, priorId: tailId.current };
+			}
 			const snapshot = merger.applyFrame(frame);
 			if (snapshot) {
 				clearTimeout(retry);
@@ -367,5 +373,5 @@ export function useExternalSessionStream(options: { sessionId: string; messages:
 		return () => clearTimeout(timer);
 	}, [runtimeBusy, externalStreaming, liveMessage, visible]);
 
-	return { liveMessage, externalStreaming, priorId: priorId.current, clearLive };
+	return { liveMessage, externalStreaming, priorId: boundary.current?.priorId, clearLive };
 }

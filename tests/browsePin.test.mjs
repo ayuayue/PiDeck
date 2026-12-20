@@ -15,6 +15,17 @@ function compile(filePath) {
 
 const pin = compile("src/renderer/src/hooks/timeline/browsePin.ts");
 
+test("同一帧上方增高与读者位移叠加时只补前者", () => {
+	const row = { messageId: "id", contentTop: 500, expectedViewportTop: 80 };
+	for (const distance of [-300, 0, 390]) {
+		const scrollTop = 420 + distance;
+		const target = pin.browsePinTarget(row, scrollTop, false);
+		for (const growth of [-40, 0, 192]) assert.equal(pin.browsePinScrollTop(scrollTop, 80 - distance + growth, target), scrollTop + growth);
+		assert.equal(pin.browsePinTarget(row, scrollTop, true), 80);
+		assert.equal(pin.browsePinTarget({ messageId: "jump", expectedViewportTop: 0 }, scrollTop, false), 0);
+	}
+});
+
 test("browse pin adds only the anchored row's viewport drift to scrollTop", () => {
 	// 上方插入 600px 后，钉住的行从 80 被推到 680；scrollTop 应加 600，不是整页增高。
 	assert.equal(pin.browsePinDrift(680, 80), 600);

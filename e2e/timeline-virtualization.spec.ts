@@ -11,9 +11,7 @@ import { test, expect } from "./mock-pi-fixture";
  * 3. 「显示更早」插页与会话恢复落位期间，钉住的行保持在原偏移（±28px，与既有
  *    session-scroll-anchor.spec.ts 同一容差）。
  *
- * 历史用 mock pi 的 LONG 模式真实发送 15 轮构造（每轮 120 行正文，足以撑出多屏高度）：
- * 项目级 seedSessionFiles 在当前基线上扫描不到会话（既有 branch-tree-panel.spec.ts
- * 同样失败），不走那条不稳的路径。
+ * mock pi 实际发送 15 轮，每轮 120 行，覆盖从实时尾部进入虚拟历史的过程。
  *
  * known limitations（本轮未重构，登记在此；与 VirtualRunList 顶部注释同源）：
  * - solid 期（多选导出 / 锚点恢复 / 挂起跳转）整表真实渲染，turn 窗口轮数无上限：长历史上
@@ -50,8 +48,11 @@ async function sendLongTurn(window: Page, index: number) {
 	const composer = window.locator(".composer .rich-input");
 	await composer.click();
 	await composer.fill(`LONG ${turnLabel(index)}`);
-	await window.keyboard.press("Enter");
-	await expect(window.locator(".message-timeline")).toContainText(turnLabel(index), { timeout: 20_000 });
+	await window.getByRole("button", { name: "发送", exact: true }).click();
+	const turn = window.locator("article.user-turn", { hasText: turnLabel(index) });
+	await expect(turn).toHaveCount(1, { timeout: 20000 });
+	// 首次握手期间发送按钮也可能显示空闲。不能把上一轮的回复当作本轮已完成。
+	await expect(turn.locator("xpath=ancestor::*[@data-solid-run-id][1]/following-sibling::*[1]").locator(".assistant-text")).toContainText("第 120 行", { timeout: 30000 });
 	await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "发送", { timeout: 30_000 });
 }
 
@@ -176,8 +177,7 @@ test("scrolling the virtualized history stays put and recycles earlier rows", as
 	expect(Number.isNaN(settled)).toBe(false);
 	expect(Math.abs(settled - pinned.top)).toBeLessThanOrEqual(2);
 
-	// 用真实滚轮手势回到顶部：直接写 scrollTop 会被引擎当成布局位移，
-	// 内容 ResizeObserver 的 pinBrowseRow 会把视口拉回钉住的行（实测 scrollTop 从 0 弹回 18743）。
+	// 用真实滚轮退出跟随并跨过虚拟行的测量边界。
 	const timeline = window.locator(".message-timeline");
 	await timeline.hover();
 	for (let attempt = 0; attempt < 80; attempt += 1) {

@@ -56,7 +56,7 @@ export function TurnScrollbar(props: Props) {
 			scale = span / 10000;
 			const next = Math.round((top - origin) / scale);
 			if (node.valueAsNumber !== next) node.valueAsNumber = next;
-			last = node.valueAsNumber;
+			last = next;
 		};
 		sync.current = update;
 		function step(now: number) {
@@ -166,7 +166,21 @@ export function TurnScrollbar(props: Props) {
 		node.addEventListener("wheel", wheel, { signal, passive: false });
 		el.addEventListener("wheel", wheel, { signal, passive: true });
 		win.addEventListener("blur", stop, { signal });
-		el.addEventListener("scroll", update, { signal, passive: true });
+		// 输入和锚点先读几何，再在绘制前提交原生滑块。直接在 scroll 事件内写
+		// range.value 会使同帧后续读者强制同步布局。
+		let syncFrame = 0;
+		el.addEventListener(
+			"scroll",
+			() => {
+				if (held || syncFrame) return;
+				syncFrame = win.requestAnimationFrame(() => {
+					syncFrame = 0;
+					update();
+				});
+			},
+			{ signal, passive: true },
+		);
+		signal.addEventListener("abort", () => win.cancelAnimationFrame(syncFrame));
 		const resize = new ResizeObserver(update);
 		resize.observe(el);
 		if (el.firstElementChild) resize.observe(el.firstElementChild);

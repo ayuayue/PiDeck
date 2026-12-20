@@ -3,7 +3,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 
 import type { ChatMessage } from "../../../../../shared/types";
 import { type SessionScrollAnchor, type SessionSendState } from "../../../atoms";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
-import { browsePinScrollTop, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
+import { browsePinScrollTop, browsePinTarget, resolvePinnedRowFallback, shouldCompensateBrowsePin, type BrowsePin } from "../../timeline/browsePin";
 import { latestConfirmedUserMessageId, latestUserMessage, resolveSendBaselineTransition, type SendMessageBaseline, type SendScrollPositioner } from "../../timeline/sendScroll";
 import { shouldIgnoreFollowReport } from "../../timelineJumpGuard";
 import type { VisibleTimelineRow } from "../../timeline/useVisibleTimelineRows";
@@ -226,7 +226,7 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 			if (skipBrowsePinRef.current || autoScrollRef.current || sendScrollRef.current.isAnimating) return;
 			const pin = browsePinRef.current;
 			const timeline = timelineRef.current;
-			if (!timeline) return;
+			if (!timeline || !timeline.getClientRects().length) return;
 			const currentTop = pin ? measurePinnedRowTop(timeline, pin.messageId) : null;
 			if (direction === "newer" && currentTop === null) {
 				pinViewportAfterPrepend(0);
@@ -254,16 +254,10 @@ export function useTimelineScrollOwnership(options: TimelineScrollOwnershipOptio
 				return;
 			}
 			pinFallbackHeightRef.current = nextHeight;
-			if (
-				!shouldCompensateBrowsePin({
-					following: autoScrollRef.current,
-					currentViewportTop: currentTop,
-					expectedViewportTop: pin.expectedViewportTop,
-				})
-			) {
-				return;
-			}
-			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, pin.expectedViewportTop));
+			const expectedViewportTop = browsePinTarget(pin, timeline.scrollTop, expanding || browsePinFrozenRef.current);
+			if (!shouldCompensateBrowsePin({ following: autoScrollRef.current, currentViewportTop: currentTop, expectedViewportTop })) return;
+			pinViewportAfterPrepend(browsePinScrollTop(timeline.scrollTop, currentTop, expectedViewportTop));
+			if (pin.contentTop !== undefined) pin.contentTop = timeline.scrollTop + expectedViewportTop;
 			// 临时高度不足导致的位置截断不应改写用户选定的偏移。
 		},
 		[pinViewportAfterPrepend],

@@ -104,6 +104,20 @@ test("手机补拉在磁盘落后时会等一会儿再试，不会无限等", ()
 	assert.equal(catchUpRetryDelay(4), null);
 });
 
+test("切回时缓存的半条回复就是重放流本身，不能再追加同一个 id", () => {
+	const question = user("u", "问题");
+	const cached = assistant("same", "前半");
+	const live = assistant("same", "前半和后半");
+	const history = [question, cached];
+	const merged = withExternalReply(history, live, cached.id);
+	assert.deepEqual([...merged], [question, live]);
+	assert.equal(history[1], cached);
+	const replay = assistant("same", "前");
+	assert.equal(withExternalReply(history, replay, cached.id), history);
+	const next = assistant("next", "前半");
+	assert.deepEqual([...withExternalReply(history, next, cached.id)], [question, cached, next]);
+});
+
 test("外部流与历史重叠时，工具卡之后的中间回答不会重复显示", () => {
 	const live = assistant("stream-1", "最终答案");
 	const history = [user("u1", "问题"), assistant("disk-1", "最终答案"), msg("tool-1", "assistant")];

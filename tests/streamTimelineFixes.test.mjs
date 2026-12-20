@@ -2,15 +2,30 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-const thinkingStep = readFileSync("src/renderer/src/components/session/turn/ThinkingStep.tsx", "utf8");
+import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 const turnRow = readFileSync("src/renderer/src/components/session/turn/TurnRow.tsx", "utf8");
 const stick = readFileSync("src/renderer/src/lib/stick-to-bottom/useStickToBottom.ts", "utf8");
 
-test("ThinkingStep typewriter follows only its live streaming entry", () => {
-	// 禁止用整轮 isStreaming 回退，否则上一段已落盘思考会跟下一段一起打字
-	assert.match(thinkingStep, /const isStreaming = Boolean\(live\?\.streaming && live\.endedAt <= 0\);/);
-	assert.doesNotMatch(thinkingStep, /props\.isStreaming/);
-	assert.doesNotMatch(turnRow, /ThinkingStep[\s\S]*?isStreaming=\{props\.isStreaming\}/);
+test("ThinkingStep only types an open live entry or a pending unstopped projection", () => {
+	let live;
+	const { ThinkingStep } = loadTsCommonJs("src/renderer/src/components/session/turn/ThinkingStep.tsx", {
+		stubs: {
+			react: { memo: (component) => component },
+			"../../../atoms/session-atoms": { streamingThinkingEntryByIdAtomFamily: (id) => id },
+			"../TimelineEventCards": { ThinkingBlock: () => null },
+			"../sessionPaneActive": { useSessionPaneRenderMode: () => "active", usePacedAtomValue: () => live },
+		},
+	});
+	const streaming = (endedAt, stopped = false) => ThinkingStep({ group: { id: "step", text: "content", startedAt: 1, endedAt }, hidden: false, isStreaming: true, stopped }).props.children.props.isStreaming;
+	assert.equal(streaming(2), false);
+	assert.equal(streaming(0), true);
+	assert.equal(streaming(0, true), false);
+	live = { streaming: true, endedAt: 2 };
+	assert.equal(streaming(0), false);
+	live = { streaming: true, endedAt: 0 };
+	assert.equal(streaming(0), true);
+	live = { streaming: false, endedAt: 0 };
+	assert.equal(streaming(0), false);
 });
 
 test("execution Collapsible onOpenChange sets open state instead of toggling", () => {

@@ -10,6 +10,7 @@ import { sessionHistoryUnavailableState } from "../../../utils/sessionHistoryAva
 import { sessionDiskPageCursor } from "../../../utils/sessionDiskPageCursor";
 import { planLoadMorePinSteps, shouldApplyDelayedHistoryResult } from "../../timeline/scrollHistoryPolicy";
 import { beginHistoryPageTrace, type HistoryPageCommitTrace } from "./historyPageTrace";
+import type { PageFailure } from "./sessionTimelineControllerContract";
 /** 顶部插入锚点（数据翻页 / turn 窗口展开共用）：主 hook 的消费 effect 读它补位移。 */
 export type TimelinePrependAnchor = {
 	height: number;
@@ -76,8 +77,8 @@ export interface TimelineHistoryPagingState {
 	visibleMessages: ChatMessage[];
 	isLoadingMessagePage: boolean;
 	setIsLoadingMessagePage: (loading: boolean) => void;
-	loadMoreError: string | null;
-	setLoadMoreError: (error: string | null) => void;
+	loadMoreError: PageFailure | null;
+	setLoadMoreError: (error: PageFailure | null) => void;
 	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
 	loadNewerMessages: () => void;
 	returnToLatest: () => void;
@@ -191,16 +192,12 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	// 消息和游标来自同一份缓存快照。
 	const visibleMessages = combinedMessages;
 	const [isLoadingMessagePage, setIsLoadingMessagePage] = useState(false);
-	/**
-	 * 「加载更多对话」失败态：IPC 抛错（DSH host 不可用 / 会话文件失效）原先没人接，
-	 * finally 只复位 loading，表现为「点了没反应」。这里留原始文案给时间线出错误行。
-	 */
-	const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+	const [loadMoreError, setLoadMoreError] = useState<PageFailure | null>(null);
 
 	const pendingPage = useRef<(() => boolean) | undefined>(undefined);
 	// 翻页只对发起它的会话和浏览操作有效。迟到的结果也不能覆盖新操作的错误或加载状态。
 	const beginPage = useCallback(
-		(id: string, scrolling = false) => {
+		(id: string, direction: PageFailure["direction"], scrolling = false) => {
 			const generation = historyBrowseGenerationRef.current;
 			const sequence = allocateLoadSequence();
 			trackLatestLoad(id, sequence);
@@ -219,11 +216,13 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				if (getLatestLoad(id) === sequence && ownerKeyRef.current === ownerKey) setIsLoadingMessagePage(false);
 			};
 			const fail = (error: unknown) => {
-				if (current()) setLoadMoreError(error instanceof Error ? error.message : String(error));
+				if (!current()) return;
+				if (direction === "older") loadMoreAnchorRef.current = undefined;
+				setLoadMoreError({ direction, reason: error instanceof Error ? error.message : String(error) });
 			};
 			return { generation, current, finish, fail };
 		},
-		[allocateLoadSequence, getLatestLoad, historyBrowseGenerationRef, ownerKey, ownerKeyRef, trackLatestLoad],
+		[allocateLoadSequence, getLatestLoad, loadMoreAnchorRef, historyBrowseGenerationRef, ownerKey, ownerKeyRef, trackLatestLoad],
 	);
 
 	const loadMoreMessages = useCallback(
@@ -257,7 +256,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					},
 				};
 			}
-			const request = beginPage(sessionId, source === "scroll");
+			const request = beginPage(sessionId, "older", source === "scroll");
 			if (source === "scroll") captureBrowsePin(false, { request, phase: "begin" });
 			const pageOptions = beforeEntryId === undefined && diskPage ? undefined : { beforeEntryId };
 			const trace = diskPage && typeof before === "number" ? beginHistoryPageTrace({ direction: "older", cursor: beforeEntryId ?? before, beforeOffset: before, revision: expectedRevision, ownerKey: requestOwnerKey }) : undefined;
@@ -267,7 +266,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 					trace?.("returned");
 					if (!request.current()) return;
 					if (sessionHistoryUnavailableState(page)) {
-						setLoadMoreError(t("timeline.dshHostStopped"));
+						request.fail(t("timeline.dshHostStopped"));
 						return;
 					}
 					// 只给确实提交的页面补偿，拒绝的写入不能留下一枚偏移后的钉行。
@@ -280,7 +279,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 						loadMoreAnchorRef.current = undefined;
 						const revisionMoved = ports.getRevision(sessionId) !== expectedRevision;
 						if (source === "scroll" && revisionMoved) return;
-						setLoadMoreError(revisionMoved ? t("timeline.loadMoreRetryable") : t("timeline.loadMoreFailed"));
+						request.fail(revisionMoved ? t("timeline.loadMoreRetryable") : t("timeline.loadMoreFailed"));
 						return;
 					}
 					trace?.("applied", traceCapture?.commit);
@@ -326,7 +325,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 	const loadNewerMessages = useCallback(() => {
 		if (!sessionId || !newerEntryId || isLoadingMessagePage || pendingPage.current?.()) return;
 		if (ports.getRevision(sessionId) !== cachedEntry?.revision) return;
-		const request = beginPage(sessionId, true);
+		const request = beginPage(sessionId, "newer", true);
 		const { generation } = request;
 		const expectedRevision = cachedEntry?.revision ?? 0;
 
@@ -337,7 +336,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				trace?.("returned");
 				if (!request.current()) return;
 				if (sessionHistoryUnavailableState(page) || page.nextAfterEntryId === newerEntryId) {
-					setLoadMoreError(t("timeline.loadMoreFailed"));
+					request.fail(t("timeline.loadMoreFailed"));
 					return;
 				}
 				const previousAnchor = loadMoreAnchorRef.current;
@@ -349,7 +348,7 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 				if (!flushSync(() => appendMessagePage({ sessionId, scrolling: true, afterEntryId: newerEntryId, expectedRevision, page, traceCapture }))) {
 					loadMoreAnchorRef.current = previousAnchor;
 					if (ports.getRevision(sessionId) !== expectedRevision) return;
-					setLoadMoreError(t("timeline.loadMoreRetryable"));
+					request.fail(t("timeline.loadMoreRetryable"));
 				} else trace?.("applied", traceCapture?.commit);
 			})
 			.catch(request.fail)
@@ -364,11 +363,11 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 			clearHistory(sessionId);
 			return;
 		}
-		const request = beginPage(sessionId);
+		const request = beginPage(sessionId, "latest");
 		void readSessionFirstScreenPage((id, before, size) => readRecordMessagePage(id, before, size), sessionId, parentSessionPath)
 			.then((page) => {
 				if (!request.current() || !autoScrollRef.current) return;
-				if (sessionHistoryUnavailableState(page) || !prependHistoryPage({ sessionId, expectedRevision: cachedEntry?.revision ?? 0, page, replace: true })) setLoadMoreError(t("timeline.loadMoreRetryable"));
+				if (sessionHistoryUnavailableState(page) || !prependHistoryPage({ sessionId, expectedRevision: cachedEntry?.revision ?? 0, page, replace: true })) request.fail(t("timeline.loadMoreRetryable"));
 			})
 			.catch(request.fail)
 			.finally(request.finish);
@@ -401,7 +400,8 @@ export function useTimelineHistoryPaging(options: TimelineHistoryPagingOptions):
 		visibleMessages,
 		isLoadingMessagePage,
 		setIsLoadingMessagePage,
-		loadMoreError,
+		// 后续实时快照可能已经抵达对应边界，不保留无法重试的旧请求错误。
+		loadMoreError: loadMoreError && (loadMoreError.direction === "older" ? hasEarlierPages : newerEntryId) ? loadMoreError : null,
 		setLoadMoreError,
 		loadMoreMessages,
 		loadNewerMessages,

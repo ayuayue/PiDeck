@@ -1,4 +1,4 @@
-import { defaultRangeExtractor, elementScroll, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, elementScroll, measureElement, observeElementOffset, observeElementRect, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Component, useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { assertRangeIndexes, mergePinnedRange, resolveRunHeight, splitVirtualRunsByTail, VIRTUAL_ESTIMATED_RUN_HEIGHT } from "./virtualTimelinePolicy";
 import type { VirtualRunListProps } from "./virtualRunListProps";
@@ -364,6 +364,23 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		// solid 期虚拟器不应工作：否则它按 scrollTop 变化 flushSync 重渲染整表（#401 终审 P2）。
 		count: solid || !virtualize ? 0 : virtualEntries.length,
 		getScrollElement: () => scrollRef.current,
+		// 保留标签隐藏时没有布局盒。不要把这次通知当成真实的零高视口或零高行。
+		observeElementRect: (instance, report) =>
+			observeElementRect(instance, (rect) => {
+				if (rect.height || instance.scrollElement?.getClientRects().length) report(rect);
+			}),
+		// 滚动结束可能发生在切走之后。保留原偏移，但结束滚动态。
+		observeElementOffset: (instance, report) =>
+			observeElementOffset(instance, (offset, scrolling) => {
+				if (offset || instance.scrollElement?.getClientRects().length) report(offset, scrolling);
+				else report(instance.scrollOffset ?? 0, false);
+			}),
+		measureElement: (node, entry, instance) => {
+			const height = measureElement(node, entry, instance);
+			if (height || node.getClientRects().length) return height;
+			const index = instance.indexFromElement(node);
+			return instance.itemSizeCache.get(instance.options.getItemKey(index)) ?? instance.options.estimateSize(index);
+		},
 		scrollToFn: (offset, options, instance) => {
 			if (!props.following && (!pinnedIndexesRef.current.length || options.adjustments !== undefined)) elementScroll(offset, options, instance);
 		},
@@ -449,6 +466,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		const scroller = scrollRef.current;
 		if (!list || !scroller) return;
 		const measureMargin = () => {
+			if (!scroller.getClientRects().length) return;
 			const next = list.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
 			setScrollMargin((prev) => (Math.abs(prev - next) > 0.5 ? next : prev));
 		};
@@ -476,17 +494,12 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 		rebuildResolvedHeights(widthRef.current);
 		if (typeof ResizeObserver === "undefined") return;
 		let lastWidth = widthRef.current;
-		// 静默期：分屏拖动 / 开关侧栏时宽度是**每帧**变的，而下面这套
-		// 「两遍全量 remeasure + virtualizer.measure() 清空库内尺寸缓存 + 锚点补偿」
-		// 每帧跑一次就是拖动卡顿的直接来源（窄栏换行更多，同一动作比全宽更贵）。
-		//
-		// 做法：拖动期间只更新 widthRef 并让按宽度分桶的估值（HeightBuckets 的比例外推）
-		// 继续生效，静默 140ms 后再付一次完整代价。宽度变化导致的整表重排免不掉，
-		// 但不必每帧付一次。timers 在 cleanup 里清掉，否则卸载后还会跑一次测量。
+		// 拖动时只更新宽度；结束后才清缓存和重测。后台无布局盒，不参与宽度分桶。
 		let settleTimer: ReturnType<typeof setTimeout> | undefined;
 		let settleFrame: number | undefined;
 		const observer = new ResizeObserver(() => {
 			const nextWidth = Math.round(scroller.clientWidth);
+			if (!nextWidth && !scroller.getClientRects().length) return;
 			if (Math.abs(nextWidth - lastWidth) < 1) return;
 			lastWidth = nextWidth;
 			widthRef.current = nextWidth;
@@ -497,6 +510,10 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			}, 140);
 		});
 		const runWidthSettle = (nextWidth: number) => {
+			if (!scroller.getClientRects().length) {
+				lastWidth = 0;
+				return;
+			}
 			const anchor = readViewportAnchor(scroller);
 			const remeasure = () => {
 				for (const node of Array.from(scroller.querySelectorAll<HTMLElement>("[data-virtual-run-id][data-index]"))) {
@@ -521,6 +538,7 @@ export function VirtualRunList<T>(props: VirtualRunListProps<T>) {
 			if (settleFrame !== undefined) cancelAnimationFrame(settleFrame);
 			settleFrame = requestAnimationFrame(() => {
 				settleFrame = undefined;
+				if (!scroller.getClientRects().length) return;
 				onBeforeScrollCorrection?.();
 				settleScrollAnchor(scroller, anchor);
 			});

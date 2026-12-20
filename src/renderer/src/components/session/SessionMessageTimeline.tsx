@@ -897,26 +897,22 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 				onScroll: controller.handleTimelineScroll,
 			}}
 			viewportOverlay={
-				isLoadingMoreMessages && (
+				isLoadingMoreMessages ? (
 					<div role="status" aria-live="polite" className="pointer-events-none absolute inset-x-0 top-0 z-10 flex items-center justify-center gap-2 bg-bg-panel/90 py-3 text-xs text-muted-foreground">
 						<Loader2 className="size-3.5 animate-pideck-spin" aria-hidden="true" />
 						{t("timeline.loadingMore")}
 					</div>
-				)
+				) : controller.loadMoreError ? (
+					<div role="alert" className="absolute top-1 left-1/2 z-10 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-bg-panel px-3 py-1 shadow-sm" title={controller.loadMoreError.reason}>
+						<span className="text-xs text-destructive">{t(controller.loadMoreError.direction === "older" ? "timeline.loadMoreFailed" : "timeline.loadFailed")}</span>
+						<Button type="button" size="sm" variant="outline" onClick={controller.loadMoreError.direction === "older" ? () => controller.loadMoreMessages("button") : controller.loadMoreError.direction === "newer" ? controller.loadNewerMessages : controller.scrollToBottom}>
+							{t("common.retry")}
+						</Button>
+					</div>
+				) : null
 			}
 		>
 			{(isConversationLoading || activityIndicatorPlacement === "empty") && <SessionTimelineOpeningState loading={isConversationLoading}>{respondingIndicator}</SessionTimelineOpeningState>}
-
-			{/* 加载更多失败：按钮弹回却没有任何提示就是 2026-09 反馈的「点了没反应」。
-			    这里出失败行（原始 IPC 文案放 title），按钮仍在，可直接再点重试。 */}
-			{controller.loadMoreError && (
-				<div className="flex flex-col items-center gap-1 px-6 pb-3 text-center">
-					<p className="text-xs font-medium text-destructive">{t("timeline.loadMoreFailed")}</p>
-					<p className="max-w-[560px] text-micro text-muted-foreground" title={controller.loadMoreError}>
-						{t("timeline.loadMoreFailedHint")}
-					</p>
-				</div>
-			)}
 
 			{/* 读盘失败终态：文件被删/路径失效/解析异常时不能无限滞留骨架，
           也不裸显示起始页误导——明确错误文案 + 重试（2026-08 生图会话文件缺失）。
