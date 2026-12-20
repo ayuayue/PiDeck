@@ -6,10 +6,8 @@ import { atom } from "jotai";
  * 或者落在单轮挂载预算之外。controller 发请求，包含这条消息的 TurnRow 收到后展开执行过程，
  * 让节点落地后再滚动/高亮。
  *
- * 为什么不直接改折叠记忆 atom：记忆只在 TurnRow 挂载时读一次（useTurnExecution 的初始态），
- * 对已挂载的行改了不生效；这里用「请求 + nonce」让已挂载的行也能即时响应，同一目标重复点击
- * 也会重新触发。记录式（而不是 atomFamily）与 session-find-atoms 同一形态：
- * 只有被请求会话的那一格换引用，其它会话的订阅者不会重渲染。
+ * 请求对象本身标识一次跳转。同一目标清除后重发，即使 nonce 又从 1 开始也能触发。
+ * 每个会话单独订阅自己的请求。
  */
 export type TimelineRevealRequest = { messageId: string; nonce: number };
 

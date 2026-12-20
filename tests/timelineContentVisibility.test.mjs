@@ -29,20 +29,8 @@ test("long-session window governance stays via turn-based history loading", () =
 	assert.match(controller, /readRecordMessagePage\(sessionId, before \?\? undefined, pageSize, pageOptions\)/);
 });
 
-test("single-turn DOM stays light via default-collapsed process group", () => {
-	// 执行过程总折叠默认收起（历史 run 不弹开），单 turn DOM 体积小
-	const turnExecution = readFileSync("src/renderer/src/components/session/turn/useTurnExecution.ts", "utf8");
-	// 非 live（只看历史/会话空闲）的轮一律折叠：已完成轮只留最终回答，
-	// 无最终回答的中断轮（stop/steer 打断）同样收起（旧实现把设置①误用于静止历史，
-	// 导致只看历史时中断轮整段展开——用户反馈后收紧）。
-	assert.match(turnExecution, /if \(!opts\.agentRunning\) return false;/);
-	// 手动 override 最高优先：上升沿不清 override、不撑开手动折叠过的轮次
-	assert.match(turnExecution, /!userOverrideRef\.current/);
-	// 1.5s idle 自动收起由 timeline 统一计时，TurnRow 消费 autoCollapseAt（时刻戳）；
-	// 历史 run 默认折叠、流式上升沿才展开，仍然保证单 turn DOM 轻量。
-	assert.doesNotMatch(turnExecution, /}, 1500\)/);
-	assert.match(turnExecution, /autoCollapseAt/);
-	assert.match(turnExecution, /!wasRunningRef\.current/);
+test("closed history does not mount the process body before its first expansion", () => {
+	assert.match(turnRow, /stepsVisible [|][|] processMounted/);
 });
 
 test("process group uses CollapsibleContent height transition", () => {

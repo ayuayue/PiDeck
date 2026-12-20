@@ -1,10 +1,12 @@
-# 过程组实现契约（冻结版）
+# 过程组实现契约
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+## 每轮执行过程何时收起
 
-
-- **状态**：**已实现并通过验证**（T1–T5 全部完成；`typecheck` 0 错误、针对性测试全绿、全仓 biome 格式干净）。接口在实现期间冻结；后续要改先改本文件再改代码。
-- **分支**：`research/dsh-process-display`
+- 一轮只有一个外层开关。思考、工具、重试和中间说明属于这轮的过程，最终回答在开关外。内层的“自动展开最新组”只管打开过程后看哪一组。
+- 本轮停止生成且最终回答就绪时，流中展开的过程收起。读者是否跟随底部、是否切过标签、最后一页何时到达，都不是完成条件。独立历史页的最后一行不接收当前实时输出。
+- 完成后手动打开或搜索揭示不被迟到的完成通知覆盖。关闭后仍可再打开，切换标签保留本次选择。发出下一轮后沿用原有的旧轮收起规则；重启后按历史默认收起。
+- 中断、错误或断连若无最终回答，不触发完成收起。已打开的过程保留供检查，重载旧历史时仍能从摘要打开。禁止通过滚回底部来实现收起。
+- 复验：tests/turnExecutionSettle.test.mjs、e2e/completed-process.spec.ts。
 - **关联文档**：[timeline-process-display-research.md](./archive/plans/timeline-process-display-research.md) §9（设计稿）、[process-group-scroll.html](./mockups/process-group-scroll.html)（视觉效果稿）
 - **已定产品决策**：组头不带步数；大折叠栏文案不动；中间回复不加视觉标记（保持正文样式）；重试/错误 = 与中间回复同级的一级行 + 截断组；**组体限高 `min(640px,60vh)` + 组内一条滚轮（滚动条隐藏）**，大折叠栏保持自然高度；行内容复用现状。
 
@@ -17,12 +19,11 @@
 3. **i18n 必须 zh-CN / en-US 同步**：JSX 里禁止硬编码中英文。
 4. **用户可见文案一律走 `t()`**；新键必须两个 locale 都加。
 5. **测试**：单测用 `tests/helpers/loadTsCommonJs.mjs`（**不要手写 vm 加载器**）。跨 realm 断言必须先 `JSON.parse(JSON.stringify(x))` 归一化，再做 `assert.deepEqual`（仓库既有惯例，否则 `deepStrictEqual` 会因原型不同判不等）。
-6. **不碰他人写作用域**。写作用域清单见各自任务描述。
-7. 任何改动后必须自跑：`node --test tests/<你的测试>.test.mjs`（node 在 `D:\nodejs\node.exe`，bash 里用 `/mnt/d/nodejs/node.exe`，路径要传 **Windows 形式** 如 `F:\PiDeck\tests\x.test.mjs`）。
+6. 跑对应单元测试及实际桌面操作测试。
 
 ---
 
-## 1. 已冻结的纯函数（**已完成，勿改**）
+## 1. 过程分组纯函数
 
 ### `src/renderer/src/components/session/timeline/toolCategory.ts`
 

@@ -22,17 +22,9 @@ test("tool card name is a faint process-layer label, weight kept normal", () => 
 	assert.match(toolCard, /tool-activity-name/);
 });
 
-test("latest turn auto-collapses from the timeline idle signal after streaming", () => {
-	// 1.5s idle 计时在 timeline 侧；TurnRow 只消费 autoCollapseAt（时刻戳）。
-	assert.doesNotMatch(turnExecution, /}, 1500\)/);
-	assert.match(timeline, /TURN_SETTLE_IDLE_COLLAPSE_MS = 1500/);
-	assert.match(turnExecution, /autoCollapseAt/);
-	assert.match(turnExecution, /onAutoCollapsed/);
-	// 不再在「运行中 → 停转」边沿自动展开执行过程（旧 2026-12 兼容行为已移除）
-	assert.doesNotMatch(turnExecution, /const justFinished = wasRunningRef\.current && !running;/);
-	// 上升沿仍只在设置①开启时展开，避免用户收起后被 busy 抖动撑开
-	assert.match(turnExecution, /!wasRunningRef\.current/);
-	assert.match(turnExecution, /setStepsVisibleFromUser/);
+test("completion no longer depends on an idle timer or follow mode", () => {
+	assert.doesNotMatch(turnExecution, /setTimeout|autoScroll|Date[.]now/);
+	assert.doesNotMatch(timeline, /TURN_SETTLE_IDLE_COLLAPSE_MS|autoCollapseAt/);
 });
 
 test("scrollToBottom uses stick-to-bottom spring via scrollerScrollApiRef", () => {
@@ -45,12 +37,12 @@ test("scrollToBottom uses stick-to-bottom spring via scrollerScrollApiRef", () =
 });
 
 test("auto-collapse survives without completion-reposition; send-time pin is the only auto-scroll", () => {
-	// 最终回答标记仍在（折叠后阅读用）；自动收起回调使用新的 onAutoCollapsed。
+	// 最终回答独立于折叠内容。
 	assert.match(turnRow, /data-final-answer=\{run\.id\}/);
 	assert.doesNotMatch(controller, /scrollFinalAnswerIntoView/);
 	assert.doesNotMatch(turnRow, /onProcessAutoCollapsed/);
 	assert.doesNotMatch(timeline, /onProcessAutoCollapsed/);
-	assert.match(turnRow, /onAutoCollapsed/);
+	assert.doesNotMatch(turnRow, /onAutoCollapsed/);
 	// 用户请求（m00677）：去掉完结/切回的自上旋滚动，自动滚动只在「发送那一刻」。
 	// 完结定位整链必须移除（scrollFinalAnswerToUpperMiddle 只允许安全的内部 no-op 吞杀）。
 	assert.doesNotMatch(timeline, /scheduleFinalAnswerSettle/);
@@ -73,18 +65,6 @@ test("auto-collapse survives without completion-reposition; send-time pin is the
 	// 语义保持：isLatestRun 用 lastDisplayedItemId、isLastAgentRun 用 latestAgentRunId。
 	assert.match(timeline, /isLatestRun=\{item\.id === lastDisplayedItemId\}/);
 	assert.match(timeline, /isLastAgentRun=\{item\.id === latestAgentRunId\}/);
-	assert.match(timeline, /lastAgentRunIndex/);
-});
-
-test("auto-collapse re-checks follow and run state when the idle timer fires", () => {
-	// DSH 的「idle 边沿」先于终态 messages flush 到达：安排收起时 latestRunId 可能随后
-	// 因末轮重新分组而变化，autoScroll 也可能在 flush 期间短暂翻 false。旧实现用安排时刻
-	// 的 run id 做相等判断、且把 autoScroll 放进 effect 依赖（一次翻转即 cleanup 清掉定时器），
-	// 结果 DSH 会话结束后执行过程永不自动收起（用户反馈）。
-	assert.doesNotMatch(timeline, /\}\s*,\s*\[controller\.autoScroll,\s*hasLiveRuntime/);
-	assert.doesNotMatch(timeline, /turnSettleIdleLastRunRef\.current !== latestRunId/);
-	assert.match(timeline, /autoScrollRef\.current = controller\.autoScroll/);
-	assert.match(timeline, /isRuntimeBusyRef\.current \|\| !autoScrollRef\.current/);
 });
 
 test("followOutput re-lock uses spring when far from bottom", () => {
@@ -109,6 +89,4 @@ test("settled reposition removed: no completion-driven scrolling, state-driven s
 	assert.doesNotMatch(pinScrollSource, /TAKEOVER_TOLERANCE_PX/);
 	// 完结动画取消只依靠历史浏览失效事务/回底/切会话；不再需要 run-start 忙搃取消完结定位。
 	assert.doesNotMatch(timeline, /controller\.cancelSettledRepositionForNewRun\(\)/);
-	// TurnRow 保留 onAutoCollapsed 通道（自动折叠仍独立于滚动定位）。
-	assert.match(turnRow, /onAutoCollapsed/);
 });

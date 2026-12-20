@@ -22,6 +22,7 @@ import { VirtualStack } from "@/components/ui-shadcn/virtual-stack";
 import type { AgentUiResponse } from "../../../shared/types";
 import { MarkdownStream } from "@/components/session/MarkdownStream";
 import { SingleLinePreview } from "@/components/session/SingleLinePreview";
+import { useTurnExecution } from "@/components/session/turn/useTurnExecution";
 import { TimelineMarker } from "../components/session/TimelineMarker";
 import { LogoMark } from "../components/app/LogoMark";
 import { copyTextToClipboard } from "./webClipboard";
@@ -330,19 +331,10 @@ function ToolValueBlock(props: { label: string; text: string; tone?: "error" }) 
 	);
 }
 
-/** 助手回合：连续 assistant 消息聚合成一轮（对齐桌面 TurnRow 语义）。
- *
- * - 过程内容（合并后的思考块/工具卡/中间回复）收进「执行过程」折叠容器，
- *   摘要条对齐桌面 ProcessSummaryToggle（ListTree + 计数）；
- * - 最后一段非空正文常驻容器外，流式中即正在生成的文本（不被折叠卸载）；
- * - 操作行（复制/分享）只挂回合尾，中间回复不再各自携带；
- * - 行头显示回复时间、轮尾显示「耗时 | 模型」，与桌面 TurnAuthorHeader / TurnRowActions 同源同门控；
- * - 流式中过程组自动展开（实时看过程），结束回落折叠（历史紧凑），手动开合优先。
- */
+/** 桌面和网页共用同一轮的开合规则；流式末段与最终正文都放在过程之外。 */
 export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
 	const { turn } = props;
-	const [manualOpen, setManualOpen] = useState<boolean | null>(null);
-	const processOpen = manualOpen ?? props.isStreaming;
+	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
 	const hasProcess = turn.segments.length > 0;
 	// 流式中的末段正文挂折叠容器外常显（打字机，桌面 liveInterimId 同款）：它仍在 segments
 	// 里参与计数，但容器内不再重复渲染；收尾后重分组提升为 finalText，此处自然消失。
@@ -370,7 +362,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					<button
 						type="button"
 						className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-control text-text-secondary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:h-9"
-						onClick={() => setManualOpen(!processOpen)}
+						onClick={toggleSteps}
 						aria-expanded={processOpen}
 						title={processOpen ? t("common.collapse") : t("common.expand")}
 					>
@@ -418,7 +410,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 							<button
 								type="button"
 								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:py-2"
-								onClick={() => setManualOpen(false)}
+								onClick={() => setStepsVisibleFromUser(false)}
 							>
 								<ChevronUp size={12} aria-hidden="true" />
 								{t("common.collapse")}
