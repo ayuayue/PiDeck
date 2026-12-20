@@ -7,6 +7,9 @@ import pdWindowsIconPath from "../../build/icon-pideck-windows.png?asset";
 import pdMacIconPath from "../../build/icon-pideck-mac.png?asset";
 import pdTrayIconPath from "../../build/icon-pideck-tray.png?asset";
 import pdTrayDarkIconPath from "../../build/icon-pideck-tray-dark.png?asset";
+// Windows 从真实文件路径按系统小图标尺寸读取 ICO，不能放在 asar 虚拟路径里。
+import pdTrayWindowsPath from "../../build/icon-pideck-tray.ico?asset&asarUnpack";
+import pdTrayWindowsDarkPath from "../../build/icon-pideck-tray-dark.ico?asset&asarUnpack";
 import classicIconPath from "../../build/icon.png?asset";
 import classicMacIconPath from "../../build/icon-classic-mac.png?asset";
 import classicWindowsIconPath from "../../build/icon-classic-windows.png?asset";
@@ -24,11 +27,14 @@ const windowLogoPaths: Partial<Record<NodeJS.Platform, Record<Exclude<LogoStyle,
 };
 const logoPaths = {
 	window: windowLogoPaths[process.platform] ?? { pideck: pdIconPath, classic: classicIconPath, "pi-tui": piTuiIconPath },
-	tray: { pideck: pdTrayIconPath, classic: classicTrayIconPath, "pi-tui": piTuiTrayIconPath },
+	tray: { pideck: process.platform === "win32" ? pdTrayWindowsPath : pdTrayIconPath, classic: classicTrayIconPath, "pi-tui": piTuiTrayIconPath },
 };
 
-/** 托盘图标渲染尺寸：源图是 256/512，直接塞给 Tray 在 Windows 上糊、在 Linux 上撑爆面板行高。 */
-const TRAY_ICON_SIZE = 16;
+/** resize 会丢失 ICO 的原生多尺寸信息；其余位图仍需约束尺寸，避免撑高 Linux 面板。 */
+export function prepareTrayImage(image: NativeImage, resolved?: LogoStyle): NativeImage {
+	if (process.platform === "win32" && resolved === "pideck") return image;
+	return image.resize({ width: 16, height: 16 });
+}
 
 /**
  * 解析 logo 风格对应的图标位图；资源缺失（打包漏带/清理工具误删）返回 null，由调用方保持当前图标。
@@ -49,7 +55,7 @@ export function resolveLogoImage(style: LogoStyle | string | null | undefined, c
 		// Windows 的任务栏明暗可以与应用主题不同。
 		if (target === "tray" && (process.platform === "linux" ? nativeTheme.shouldUseDarkColors : nativeTheme.shouldUseDarkColorsForSystemIntegratedUI)) {
 			if (resolved === "classic") iconPath = classicTrayDarkIconPath;
-			if (resolved === "pideck") iconPath = pdTrayDarkIconPath;
+			if (resolved === "pideck") iconPath = process.platform === "win32" ? pdTrayWindowsDarkPath : pdTrayDarkIconPath;
 		}
 		image = nativeImage.createFromPath(iconPath);
 	}
@@ -115,7 +121,7 @@ export function applyTrayLogoStyle(style: LogoStyle | string | null | undefined,
 	const tray = getTray();
 	if (!tray || tray.isDestroyed()) return;
 	try {
-		tray.setImage(image.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE }));
+		tray.setImage(prepareTrayImage(image, resolved));
 	} catch (error) {
 		void getAppLogger()?.warn("app-logo", "Failed to set tray icon", { resolved, error: error instanceof Error ? error.message : String(error) });
 	}

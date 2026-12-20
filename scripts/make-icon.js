@@ -85,6 +85,27 @@ async function renderTrayPng(sourceSvg, target) {
 	return renderPng(256, target, traySvg, 1);
 }
 
+// 托盘只画字标。每一档都在原生像素网格上排笔画，直线落在整像素，圆弧保留抗锯齿。
+async function writeTrayIco(target, sourceSvg) {
+	const [outer, accent] = Array.from(sourceSvg.matchAll(/<path fill="(#[a-f0-9]+)"/gi), (match) => match[1]);
+	if (!outer || !accent) throw new Error("Missing PD tray colors");
+	const frames = [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64].map((size) => {
+		const center = size / 2;
+		const inset = Math.round(size * 0.09);
+		const radius = center - inset;
+		const stroke = Math.round(radius * 0.46);
+		const inner = radius - stroke;
+		const tip = Math.round(radius * 0.31);
+		const bottom = size - inset;
+		const mark = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
+			<path fill="${outer}" d="M${inset} ${inset}H${center}a${radius} ${radius} 0 0 1 0 ${2 * radius}h-${tip}v-${stroke}h${tip}a${inner} ${inner} 0 0 0 0 -${2 * inner}H${inset}Z"/>
+			<path fill="${accent}" d="M${inset} ${center - tip}H${center}a${tip} ${tip} 0 0 1 0 ${2 * tip}H${inset + stroke}V${bottom}H${inset}Z"/>
+		</svg>`;
+		return sharp(Buffer.from(mark)).png().toBuffer();
+	});
+	await fs.promises.writeFile(target, await pngToIco(await Promise.all(frames)));
+}
+
 async function writeIcns(target) {
 	const icns = new Icns();
 	for (const [size, osType] of icnsSources) {
@@ -120,6 +141,8 @@ async function main() {
 	await renderPng(512, path.join(out, "icon-pideck-mac.png"), pdSvg, macContentRatio);
 	await renderTrayPng(pdLightSvg, path.join(out, "icon-pideck-tray.png"));
 	await renderTrayPng(pdSvg, path.join(out, "icon-pideck-tray-dark.png"));
+	await writeTrayIco(path.join(out, "icon-pideck-tray.ico"), pdLightSvg);
+	await writeTrayIco(path.join(out, "icon-pideck-tray-dark.ico"), pdSvg);
 	await renderPng(512, path.join(out, "icon.png"), svg);
 	await renderPng(256, path.join(out, "icon-classic-windows.png"), svg, 1);
 	// macOS 运行时 Dock 图标与 icns 同占比，避免启动后 setIcon 又变大。

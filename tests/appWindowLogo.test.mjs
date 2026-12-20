@@ -36,6 +36,8 @@ function createHarness(platform, { customEmpty = false, builtinEmpty = false, da
 			"../../build/icon-pideck-mac.png?asset": "pd-mac",
 			"../../build/icon-pideck-windows.png?asset": "pd-windows",
 			"../../build/icon-pideck-tray.png?asset": "pd-tray",
+			"../../build/icon-pideck-tray.ico?asset&asarUnpack": "pd-tray.ico",
+			"../../build/icon-pideck-tray-dark.ico?asset&asarUnpack": "pd-tray-dark.ico",
 			"../../build/icon-pideck-tray-dark.png?asset": "pd-tray-dark",
 			"../../build/icon-classic-mac.png?asset": CLASSIC_MAC,
 			"../../build/icon-classic-windows.png?asset": CLASSIC_WINDOWS,
@@ -96,7 +98,7 @@ test("所有平台的托盘使用透明底专用资源，不再复用窗口底�
 		assert.equal(harness.resolveLogoImage("classic", undefined, "tray").image.source, CLASSIC_TRAY);
 		assert.equal(harness.resolveLogoImage("pi-tui", undefined, "tray").image.source, TUI_TRAY);
 		for (const style of ["pideck", undefined, "unknown"]) {
-			assert.equal(harness.resolveLogoImage(style, undefined, "tray").image.source, "pd-tray");
+			assert.equal(harness.resolveLogoImage(style, undefined, "tray").image.source, platform === "win32" ? "pd-tray.ico" : "pd-tray");
 		}
 	}
 });
@@ -114,7 +116,7 @@ test("托盘自定义图片保持原样，图片无效时回落到透明底默�
 	const harness = createHarness("win32");
 	assert.equal(harness.resolveLogoImage("custom", "data:image/png;base64,custom", "tray").image, harness.customImage);
 	const invalid = createHarness("win32", { customEmpty: true });
-	assert.equal(invalid.resolveLogoImage("custom", "data:image/png;base64,broken", "tray").image.source, "pd-tray");
+	assert.equal(invalid.resolveLogoImage("custom", "data:image/png;base64,broken", "tray").image.source, "pd-tray.ico");
 });
 
 test("切换 Logo 只给托盘设置透明底 16px 图，不改变窗口资源", () => {
@@ -132,7 +134,7 @@ test("切换 Logo 只给托盘设置透明底 16px 图，不改变窗口资源",
 test("首次创建托盘也使用透明底资源", () => {
 	const harness = createHarness("win32");
 	const created = [];
-	const settings = { logoStyle: "pi-tui" };
+	const settings = { logoStyle: "pideck" };
 	let onThemeUpdated;
 	let cleanup;
 	let themeListenerRemoved = false;
@@ -178,16 +180,16 @@ test("首次创建托盘也使用透明底资源", () => {
 		quitCleanup: () => ({ register: (name, handler) => (cleanup = handler) }),
 	});
 	assert.equal(created.length, 1);
-	assert.equal(created[0].image.source, TUI_TRAY);
-	assert.equal(created[0].image.size.width, 16);
-	assert.equal(created[0].image.size.height, 16);
+	assert.equal(created[0].image.source, "pd-tray.ico");
+	assert.equal(created[0].image.size, undefined, "首建不得把多尺寸 ICO 压成 16px");
 	settings.logoStyle = "classic";
 	harness.nativeTheme.shouldUseDarkColorsForSystemIntegratedUI = true;
 	onThemeUpdated();
 	assert.equal(created[0].image.source, CLASSIC_TRAY_DARK, "theme changes must use current settings, not the startup logo");
 	settings.logoStyle = "pideck";
 	onThemeUpdated();
-	assert.equal(created[0].image.source, "pd-tray-dark");
+	assert.equal(created[0].image.source, "pd-tray-dark.ico");
+	assert.equal(created[0].image.size, undefined, "切换主题后也应保留原始 ICO");
 	cleanup();
 	assert.equal(themeListenerRemoved, true);
 });

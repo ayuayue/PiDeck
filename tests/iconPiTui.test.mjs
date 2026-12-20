@@ -299,6 +299,25 @@ test("PD 托盘图标透明且根据系统明暗切换前景", async () => {
 	}
 });
 
+test("Windows PD 托盘的明暗 ICO 在各档 DPI 保留实心直边和透明间隙", async () => {
+	for (const suffix of ["", "-dark"]) {
+		const frames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", `icon-pideck-tray${suffix}.ico`)));
+		for (const size of [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64]) {
+			const { data } = frames.find(({ info }) => info.width === size && info.height === size);
+			const x = Math.floor(size * 0.4);
+			const column = Array.from({ length: size }, (_, y) => data[(y * size + x) * 4 + 3]);
+			assert.ok(
+				column.every((alpha) => alpha === 0 || alpha === 255),
+				"直边不能出现半透明像素",
+			);
+			assert.match(column.map((alpha) => (alpha ? "#" : ".")).join(""), /^[.]+#+[.]+#+[.]+#+[.]+$/);
+			const pixel = (y) => data.subarray((y * size + x) * 4, (y * size + x) * 4 + 3).toString("hex");
+			assert.equal(pixel(Math.floor(size / 5)), suffix ? "faf8f2" : "16222d");
+			assert.equal(pixel(size / 2), suffix ? "ff7445" : "ed5528");
+		}
+	}
+});
+
 test("深色托盘的经典标只改变主体颜色，保持透明轮廓", async () => {
 	const normal = await sharp(path.join(root, "build", "icon-classic-tray.png"))
 		.ensureAlpha()
@@ -339,7 +358,6 @@ test("tray icon follows logoStyle at creation and on settings change (source sca
 	// 窗口与托盘共用风格/自定义图片解析，托盘再选择透明底专用资源
 	assert.match(appWindowLogo, /export function resolveLogoImage\(/, "shared icon resolver must exist");
 	assert.match(appWindowLogo, /export function applyTrayLogoStyle\(/, "tray switcher must exist");
-	assert.match(appWindowLogo, /tray\.setImage\(image\.resize\(/, "tray must resize before setImage");
 
 	// setupTray 首建读设置值（风格 + 自定义图），资源缺失时降级回 iconPath（托盘必须建得出来）
 	const setupTray = assembly.slice(assembly.indexOf("function setupTray("));
