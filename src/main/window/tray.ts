@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { AppSettings } from "../../shared/types";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
 import { isLocalProject } from "../../shared/projectLocation";
-import iconPath from "../../../build/icon-classic-tray.png?asset";
+import iconPath from "../../../build/icon-pideck-tray.png?asset";
 import { openSystemPath } from "../fs/openPath";
 import { buildToastXml, notificationLaunchUrl } from "../notifications/notificationToast";
 import { deliverSystemToast } from "../notifications/windowsToastHost";
@@ -136,7 +136,7 @@ export function notifyFromTray(deps: TrayDeps, title: string, body: string): voi
 
 export function setupTray(deps: TrayDeps): void {
 	// 托盘按风格使用透明底专用素材；custom 风格保留用户原图，不带入窗口图标的白底和阴影。
-	// 资源缺失时降级回透明底 classic iconPath：closeToTray 开启时托盘是唯一的唤回入口。
+	// 资源缺失时降级回透明底 PD iconPath：closeToTray 开启时托盘是唯一的唤回入口。
 	const trayLogoSettings = deps.settings();
 	const icon = resolveLogoImage(trayLogoSettings.logoStyle, trayLogoSettings.logoCustomImage, "tray")?.image ?? nativeImage.createFromPath(iconPath);
 

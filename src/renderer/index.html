@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self' 'unsafe-eval' blob: 'sha256-EbLwiuEBbEHHIA+mlnhAMqukcvFaDlAWi5fwqL2iF0k='; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: pideck-bg: pideck-we: pideck-pet: pideck-img: pideck-file: https://cloudcache.tencent-cloud.com https://skillhub-1388575217.cos.accelerate.myqcloud.com; font-src 'self' data:; frame-src 'self' file: blob: pideck-html:; media-src 'self' blob: pideck-sound: pideck-video: pideck-we:; connect-src 'self' pideck-video: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:* https://api.skillhub.cn"
+      content="default-src 'self'; script-src 'self' 'unsafe-eval' blob: 'sha256-ADRFezO5O77kbkgwziE2m/n5mCFkXpdXF80/Z+hzt+c='; style-src 'self' 'unsafe-inline'; img-src 'self' file: data: blob: pideck-bg: pideck-we: pideck-pet: pideck-img: pideck-file: https://cloudcache.tencent-cloud.com https://skillhub-1388575217.cos.accelerate.myqcloud.com; font-src 'self' data:; frame-src 'self' file: blob: pideck-html:; media-src 'self' blob: pideck-sound: pideck-video: pideck-we:; connect-src 'self' pideck-video: ws://127.0.0.1:* ws://localhost:* http://127.0.0.1:* http://localhost:* https://api.skillhub.cn"
     />
     <title></title>
     <style>
@@ -184,7 +184,13 @@
         }
       }
 
+      @media (prefers-color-scheme: light) {
+        .boot-logo { background: #fff; }
+        .boot-logo-pideck path:first-child { fill: #16222d; }
+        .boot-logo-pideck path:last-child { fill: #ed5528; }
+      }
       @media (prefers-color-scheme: dark) {
+        .boot-logo::after { border-color: rgba(255, 255, 255, 0.16); }
         html, body {
           background: #111315;
         }
@@ -223,14 +229,18 @@
          脚本按内容哈希授权，不是 'unsafe-inline'；改动脚本文本后必须重算 sha256 并同步 CSP ——
          否则会被默默拦截、开屏永远回落 PD 标（tests/piTuiLogo.test.mjs 会重算哈希兜底）。 -->
     <!-- 同步读品牌缓存（App.tsx 写入：piTuiLogoData.ts 的 LOGO_STYLE_STORAGE_KEY + bootBrandCache.ts 的两个键）：
-         默认 PD；显式选择旧标或有缓存图的 custom 时才切换。v3 让上个版本的默认标缓存失效。
+         默认 PD；显式选择旧标或有缓存图的 custom 时才切换。v4 忽略旧版自动保存的三色标。
          自定义图与显示名称要写进 DOM，必须等覆盖层标记解析完 —— DOMContentLoaded 在首帧前触发。 -->
     <script>
       var bootStyle = null;
       var bootCustomLogo = null;
       var bootAppName = null;
       try {
-        bootStyle = localStorage.getItem("pideck:logo-style:v3");
+        bootStyle = localStorage.getItem("pideck:logo-style:v4");
+        if (bootStyle === null) {
+          var previousStyle = localStorage.getItem("pideck:logo-style:v3");
+          if (previousStyle === "classic" || previousStyle === "custom") bootStyle = previousStyle;
+        }
         bootCustomLogo = localStorage.getItem("pideck:custom-logo:v1");
         bootAppName = localStorage.getItem("pideck:app-name:v1");
       } catch (e) {}

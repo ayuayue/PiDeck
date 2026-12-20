@@ -79,7 +79,8 @@ test("Logo 选项预览不受草稿或当前已保存风格影响，三色标保
 		for (const savedStyle of ["pideck", "classic", "pi-tui"]) {
 			const options = renderOptions(draftStyle, savedStyle);
 			assert.equal(options("pideck"), expected("pideck"));
-			assert.match(options("pideck"), /fill="#FF7445"/u);
+			assert.match(options("pideck"), /fill="#ED5528"/u);
+			assert.ok(options("pideck").includes("dark:fill-[#FF7445]"));
 			assert.equal(options("classic"), expected("classic"));
 			assert.equal(options("pi-tui"), expected("pi-tui"));
 			assert.equal((options("pi-tui").match(/<rect\b/gu) ?? []).length, 10);

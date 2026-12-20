@@ -12,7 +12,7 @@ import { resolveAppColorScheme } from "../../shared/themeSchedule";
 import type { AppLogLevel, AppSettings, StartupWindowMode } from "../../shared/types";
 import type { UpdateChannel } from "../../shared/types/app";
 import type { DataEnvMode } from "../../shared/types/dataEnv";
-import iconPath from "../../../build/icon.png?asset";
+import iconPath from "../../../build/icons/512x512.png?asset";
 import { isShortcutInput } from "../appShortcuts";
 import { resolveLogoImage } from "../appWindowLogo";
 import { readDataEnvDecision, validateStartupDataEnv, writeDataEnvDecision } from "../dataEnv/dataEnvMarker";
@@ -84,7 +84,7 @@ export async function createMainWindow(deps: MainWindowDeps): Promise<BrowserWin
 	applyNativeThemeSource(deps.getSettings());
 	const windowOptions = deps.createWindowOptions();
 	// 窗口首帧图标必须在这里定：启动阶段的 applyWindowLogoStyle 早于建窗执行（那时 mainWindow 还是 null），
-	// 只靠那一处会永远落回 build/icon.png —— 冷启动时任务栏/Alt-Tab 图标跟不住 logoStyle。
+	// 只靠那一处会永远落回默认 PD —— 冷启动时任务栏/Alt-Tab 图标跟不住 logoStyle。
 	const initialWindowLogo = resolveLogoImage(deps.getSettings().logoStyle, deps.getSettings().logoCustomImage);
 	const showMainWindowImmediately = shouldShowMainWindowImmediately();
 	const sourcePreloadPath = join(__dirname, "../preload/index.js");

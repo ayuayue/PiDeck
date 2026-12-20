@@ -202,6 +202,8 @@ export type AppSettings = WebRemoteSettings & {
 	themeSkin?: AppSkinId;
 	/** Logo 风格：可选以兼容旧 settings.json，缺省使用 PiDeck 标识；启动画面经 localStorage 提前生效 */
 	logoStyle?: LogoStyle;
+	/** 旧版曾自动保存 pi-tui；标记后再次选择三色标视为用户偏好。 */
+	logoStylePdMigrated?: boolean;
 	/**
 	 * 自定义 logo 图片（data URL，仅 data:image/*）：logoStyle="custom" 时窗口/托盘图标与界面落点都用它。
 	 * 可选以兼容旧 settings.json；空串 = 未设置（各落点回落默认标）。内嵌进设置文件是刻意的——

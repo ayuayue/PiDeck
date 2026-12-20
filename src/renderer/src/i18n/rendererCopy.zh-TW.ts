@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: d14eb08fa5b75e067398a43076a1af801fb301dbb8a0e9a19f2df57b3cd081ba（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 289ec197a1f2a7f6dcab56d44e3d71be7c21d8d96bba80c34215941f3e553dd4（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5458,10 +5458,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.navigationSimple": "簡潔模式",
 	"settings.navigationModeDesc": "簡潔模式將會話放在左側單列表，檔案與差異放在右側；儲存後生效。",
 	"settings.logoStyle": "Logo 風格",
-	"settings.logoStyleDesc": "預設使用 PiDeck 的 PD 標識。也可以選擇經典標、Pi 終端圖示或自定義圖片，儲存後生效。",
+	"settings.logoStyleDesc": "預設使用 PiDeck 的 PD 標識。也可以選擇 Pi 經典、Pi 終端三色或自定義圖片，儲存後生效。",
 	"settings.logoStylePiDeck": "PiDeck · PD（預設）",
-	"settings.logoStyleClassic": "PiDeck 經典",
-	"settings.logoStylePiTui": "Pi 終端同款",
+	"settings.logoStyleClassic": "Pi 經典",
+	"settings.logoStylePiTui": "Pi 終端三色",
 	"settings.logoStyleCustom": "自定義圖片",
 	"settings.logoCustomImage": "自定義 Logo 圖片",
 	"settings.logoCustomImageDesc": "建議正方形、透明底的 PNG 或 SVG，尺寸 512×512 或更大；點陣圖會自動縮到 512×512 以內，過大的檔案會被拒絕。",

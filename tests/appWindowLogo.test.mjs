@@ -164,7 +164,7 @@ test("首次创建托盘也使用透明底资源", () => {
 	const { setupTray } = loadTsCommonJs("src/main/window/tray.ts", {
 		stubs: {
 			electron: { app: { getVersion: () => "test" }, nativeTheme: harness.nativeTheme, Tray: FakeTray, Menu: { buildFromTemplate: (template) => template } },
-			"../../../build/icon-classic-tray.png?asset": CLASSIC_TRAY,
+			"../../../build/icon-pideck-tray.png?asset": "pd-tray",
 			"../appWindowLogo": harness,
 			"../fs/openPath": { openSystemPath: () => {} },
 			"../tray/trayRegistrationVerify": {},

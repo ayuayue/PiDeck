@@ -3,7 +3,8 @@ import { readFileSync, statSync } from "node:fs";
 import { mkdir, readFile, writeFile, copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ipcChannels } from "../../shared/ipc";
-import { APP_DISPLAY_NAME_MAX_LENGTH, CUSTOM_LOGO_DATA_URL_MAX_LENGTH, DEFAULT_LOGO_STYLE, isLogoStyle } from "../../shared/types/settings";
+import { DEFAULT_LOGO_STYLE } from "../../shared/types/settings";
+import { migrateBrandLogo, sanitizeBrandingPatch } from "./brandingSettings";
 import { DEFAULT_IMAGE_GEN_OUTPUT_FORMAT, DEFAULT_IMAGE_GEN_SIZE, DEFAULT_IMAGE_GEN_WATERMARK, parseImageGenOutputFormat, parseImageGenSize, parseImageGenWatermark } from "../../shared/imageGenParams";
 import { DEFAULT_RECENT_PAGE_SIZE, DEFAULT_SESSION_PAGE_SIZE, normalizeSidebarPageSize } from "../../shared/sidebarPaging";
 import { createDefaultExternalEditorSettings, createDefaultSoundAlertSettings, DEFAULT_PET_SCALE, DEFAULT_TOAST_DURATION_MS, TOAST_DURATION_STICKY_MS, normalizeSoundAlertSettings, type AppSettings, type TerminalConfirmCloseMode, type TerminalCursorStyle, type TerminalThemeId } from "../../shared/types";
@@ -150,6 +151,7 @@ const defaultSettings: AppSettings = {
 	themeStyle: "classic",
 	themePalette: "classic-green",
 	logoStyle: DEFAULT_LOGO_STYLE,
+	logoStylePdMigrated: true,
 	// 自定义 logo 图（data URL）与显示名称：默认空 = 未启用，旧 settings.json 缺这两个键也走这里
 	logoCustomImage: "",
 	appDisplayName: "",
@@ -747,6 +749,7 @@ export class SettingsStore {
 			// 内存里新增的默认键也不进基准，于是首个写盘仍会把它们补进文件。后面的迁移
 			// （composerModes 等）在基准之后执行，差异照常落盘。
 			this.lastPersistedMemoryJson = JSON.stringify(buildMergeBaseline(this.settings, parsed), null, 2);
+			if (migrateBrandLogo(this.settings, parsed)) void this.save().catch(() => undefined);
 			// 兼容迁移：模式选择器开关原在「功能模块」（hiddenModules）里，现归「输入框功能显示」。
 			this.migrateRemovedComposerModesToggle();
 			// 远端 trust 决策表来自旧 JSON 时可能是脏值（非数组 / 字段畸形 / key 与零件不自洽）：
@@ -981,25 +984,7 @@ export class SettingsStore {
 		if ("sessionStatusPlacement" in safePatch && parseSessionStatusPlacement(safePatch.sessionStatusPlacement) !== safePatch.sessionStatusPlacement) {
 			delete safePatch.sessionStatusPlacement;
 		}
-		// Logo 风格只接受已知枚举，非法值保持原设置（缺省 pi-tui 由默认值完成）。
-		if ("logoStyle" in safePatch && !isLogoStyle(safePatch.logoStyle)) {
-			delete safePatch.logoStyle;
-		}
-		// 自定义 logo 图：只收内联 data:image/*（挡住本地路径/远程 URL），并封顶长度——base64 图会直接进设置文件。
-		if ("logoCustomImage" in safePatch) {
-			const logoImage = safePatch.logoCustomImage;
-			const usable = typeof logoImage === "string" && (logoImage === "" || (logoImage.startsWith("data:image/") && logoImage.length <= CUSTOM_LOGO_DATA_URL_MAX_LENGTH));
-			if (!usable) delete safePatch.logoCustomImage;
-		}
-		// 显示名称：非字符串/超长丢弃（保持原设置），两端空白裁掉；裁完为空 = 回落默认 PiDeck。
-		if ("appDisplayName" in safePatch) {
-			const displayName = safePatch.appDisplayName;
-			if (typeof displayName !== "string" || displayName.trim().length > APP_DISPLAY_NAME_MAX_LENGTH) {
-				delete safePatch.appDisplayName;
-			} else {
-				safePatch.appDisplayName = displayName.trim();
-			}
-		}
+		sanitizeBrandingPatch(safePatch);
 		// 会话 Tab 最大宽度：非有限数值直接丢弃（保持原设置），合法值钳到 80–400。
 		if ("sessionTabMaxWidth" in safePatch) {
 			if (typeof safePatch.sessionTabMaxWidth === "number" && Number.isFinite(safePatch.sessionTabMaxWidth)) {

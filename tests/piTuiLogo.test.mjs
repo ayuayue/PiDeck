@@ -139,6 +139,35 @@ const seedSettings = (userData, extra) => {
 	writeFileSync(join(userData, "settings.json"), JSON.stringify({ installationType: "installed", chatContentWidthPct: 80, ...extra }));
 };
 
+test("SettingsStore: 旧版三色默认标只迁移一次，选回两种 Pi 标后冷启动均保留", async () => {
+	const { SettingsStore, userData } = makeSettingsStore();
+	seedSettings(userData, { logoStyle: "pi-tui", appDisplayName: "My Desk" });
+	const store = new SettingsStore();
+	assert.equal((await store.load()).logoStyle, "pideck");
+	await store.flushPendingSave();
+	const saved = JSON.parse(readFileSync(join(userData, "settings.json"), "utf8"));
+	assert.equal(saved.logoStyle, "pideck");
+	assert.equal(saved.appDisplayName, "My Desk");
+	for (const logoStyle of ["classic", "pi-tui"]) {
+		await store.update({ logoStyle });
+		assert.equal((await new SettingsStore().load()).logoStyle, logoStyle);
+	}
+});
+
+test("SettingsStore: 旧配置手选经典标和自定义图片不迁移，新用户首次选择三色也能保留", async () => {
+	for (const logoStyle of ["classic", "custom", undefined]) {
+		const { SettingsStore, userData } = makeSettingsStore();
+		const logoCustomImage = "data:image/png;base64,AAA";
+		seedSettings(userData, { logoStyle, logoCustomImage });
+		const store = new SettingsStore();
+		const settings = await store.load();
+		assert.equal(settings.logoStyle, logoStyle ?? "pideck");
+		assert.equal(settings.logoCustomImage, logoCustomImage);
+		await store.update({ logoStyle: "pi-tui" });
+		assert.equal((await new SettingsStore().load()).logoStyle, "pi-tui");
+	}
+});
+
 test("SettingsStore: logoStyle 默认 PD、旧配置缺字段回落新默认、非法值被清洗", async () => {
 	const { SettingsStore, userData } = makeSettingsStore();
 	seedSettings(userData, {});

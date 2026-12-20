@@ -23,10 +23,10 @@ function renderMark(style = "pideck", size = 40, customImage = "", props = {}) {
 	return renderToStaticMarkup(createElement(Provider, { store }, createElement(LogoMark, { size, ...props })));
 }
 
-test("默认 PD 使用完整深色图标，标题栏只展示字母", () => {
+test("默认 PD 适配明暗配色，标题栏只展示字母", () => {
 	const icon = renderMark();
 	assert.match(icon, /viewBox="0 0 16 16" width="40" height="40"/u);
-	for (const hex of ["#16222D", "#FAF8F2", "#FF7445"]) assert.ok(icon.includes(hex));
+	for (const hex of ['fill="#FFFFFF"', 'fill="#16222D"', 'fill="#ED5528"', "dark:fill-[#16222D]", "dark:fill-[#FAF8F2]", "dark:fill-[#FF7445]"]) assert.ok(icon.includes(hex));
 	const inline = renderMark("pideck", 18, "", { variant: "inline", playOnClick: true });
 	assert.match(inline, /viewBox="2.5 2.5 11 11" width="18" height="18"/u);
 	assert.match(inline, /fill="currentColor"/u);
