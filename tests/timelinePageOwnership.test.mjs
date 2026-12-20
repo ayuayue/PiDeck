@@ -98,13 +98,20 @@ test("滚动读页立即去重，快速返回不闪加载条，慢请求仍有�
 	assert.equal(updates.at(-1), false);
 });
 
+test("更新方向失败保留原方向，不能把重试变成向前请求", async () => {
+	const { view, updates, reads } = setup(false, { reject: true });
+	view.loadNewerMessages();
+	await flush();
+	assert.equal(reads[0][3].afterEntryId, "newer");
+	assert.ok(updates.some((value) => value?.direction === "newer"));
+});
 for (const runtime of [false, true]) {
 	test((runtime ? "运行时" : "磁盘") + "翻页拒绝按当前版本提示，空页仍能扩窗", async () => {
 		for (const revision of [4, 5]) {
 			const { view, updates } = setup(runtime, { reject: true, revision });
 			view.loadMoreMessages("button");
 			await flush();
-			assert.ok(updates.includes(revision === 4 ? "timeline.loadMoreFailed" : "timeline.loadMoreRetryable"));
+			assert.ok(updates.some((error) => error?.direction === "older" && error.reason === (revision === 4 ? "timeline.loadMoreFailed" : "timeline.loadMoreRetryable")));
 		}
 		const { view, expansions } = setup(runtime, { empty: true });
 		view.loadMoreMessages("button");

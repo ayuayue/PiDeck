@@ -20,8 +20,8 @@ export function messagePayloadBytes(message: ChatMessage): number {
 	}
 	return value;
 }
-/** 取页锚点必须能在会话文件中定位。压缩摘要是插入正文之间的展示卡片。 */
-export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18): { messages: ChatMessage[]; page: Cursor } {
+/** 载荷预算与续页身份是两个约束：先算半开区间，再由对应的数据源选择可恢复的边界。 */
+export function historyRange(messages: ChatMessage[], direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18, nextBefore?: number | null) {
 	// 大图不参与折叠历史的驻留；只给本地、能按文件条目重读的工具结果留下定位信息。
 	if (turnLimit !== Infinity && messages.some((m) => m.role === "tool" && m.images?.length) && messages.reduce((n, m) => n + messagePayloadBytes(m), 0) > HISTORY_WINDOW_BYTE_BUDGET / 2) {
 		messages = messages.map((message) => {
@@ -62,17 +62,26 @@ export function boundHistoryWindow(messages: ChatMessage[], page: Cursor, direct
 		else bytes -= messagePayloadBytes(messages[start++]);
 	}
 	// 定位窗口从完整提问开始，避免前一轮的半段回答在上翻合并时更换行编号。
-	if (direction === "newer" && target >= start && (start > 0 || page.nextBefore != null)) {
+	if (direction === "newer" && target >= start && (start > 0 || nextBefore != null)) {
 		for (let i = start; i <= target; i++) {
 			if (messages[i].role !== "user") continue;
 			start = i;
 			break;
 		}
 	}
+	return { messages, start, end };
+}
+
+/** 文件分页不能伪造条目 ID。连续摘要卡没有文件身份，使用靠窗口内部的第一条正文。 */
+export function boundHistoryWindow(input: ChatMessage[], page: Cursor, direction: "older" | "newer", targetEntryId?: string, reserveOverlap = false, turnLimit = 18): { messages: ChatMessage[]; page: Cursor } {
+	const { messages, start, end } = historyRange(input, direction, targetEntryId, reserveOverlap, turnLimit, page.nextBefore);
 	if (start === 0 && end === messages.length) return { messages, page };
 	const retained = messages.slice(start, end);
-	const first = entryIdOf(retained[0]?.meta?.type === "compaction" ? retained[1] : retained[0]);
-	const last = entryIdOf(retained.at(-1)?.meta?.type === "compaction" ? retained.at(-2) : retained.at(-1));
+	// 工具结果可能并入上一条回复而没有独立 entryId；保留展示行，以相邻文件条目
+	// 续读。重叠部分由调用方按消息身份去重。普通正文缺身份仍拒绝，不能静默跳页。
+	const boundary = (m: ChatMessage) => m.meta?.type !== "compaction" && (m.role !== "tool" || !!entryIdOf(m));
+	const first = entryIdOf(retained.find(boundary));
+	const last = entryIdOf(retained.findLast(boundary));
 	if (!first || !last) throw new Error("SESSION_HISTORY_WINDOW_IDENTITY_MISSING");
 	return { messages: retained, page: { ...page, ...(start > 0 ? { nextBefore: Math.max(1, page.nextBefore ?? 1), nextBeforeEntryId: first } : {}), ...(end < messages.length ? { nextAfterEntryId: last } : {}) } };
 }
