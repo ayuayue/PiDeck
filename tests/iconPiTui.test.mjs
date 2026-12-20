@@ -70,6 +70,29 @@ test("官网与应用使用同一份 PD 几何", () => {
 	for (const [d] of paths) assert.ok(glyph.includes(d));
 });
 
+test("官网导航和标签页与相同尺寸的托盘标逐像素一致", async () => {
+	for (const [file, size, suffix] of [
+		["pd-light.svg", 24, ""],
+		["pd-dark.svg", 24, "-dark"],
+		["favicon.svg", 16, ""],
+	]) {
+		const frames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", `icon-pideck-tray${suffix}.ico`)));
+		const frame = frames.find(({ info }) => info.width === size);
+		const pixels = await sharp(path.join(root, "docs-site/public", file))
+			.ensureAlpha()
+			.raw()
+			.toBuffer();
+		assert.ok(pixels.equals(frame.data), file);
+	}
+});
+
+test("官网分享卡保留 1200×630 画幅并使用 PD 橙色笔画", async () => {
+	const { data, info } = await sharp(path.join(root, "docs-site/public/og-image.png")).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+	assert.deepEqual([info.width, info.height], [1200, 630]);
+	const offset = (205 * info.width + 550) * 3;
+	assert.equal(data.subarray(offset, offset + 3).toString("hex"), "ff7445");
+});
+
 function assertPD({ data, info }, inset) {
 	const size = info.width - inset * 2;
 	for (const [x, y, rgb] of [

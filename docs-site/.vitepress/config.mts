@@ -177,7 +177,7 @@ export default defineConfig({
 
   // ===== 共享主题配置 =====
   themeConfig: {
-    logo: "/icon.svg",
+    logo: { light: "/pd-light.svg", dark: "/pd-dark.svg" },
     siteTitle: "PiDeck",
     // 只保留内置图标（github）；AtomGit 无内置图标，作为「源码」下拉项出现在导航中，
     // 避免 socialLinks 里出现 no-icon 空白图标位。
@@ -215,7 +215,7 @@ export default defineConfig({
 
   // ===== 全局 head =====
   head: [
-    ["link", { rel: "icon", href: `${base}icon.svg` }],
+    ["link", { rel: "icon", type: "image/svg+xml", sizes: "any", href: `${base}favicon.svg` }],
     ["link", { rel: "canonical", href: `${siteOrigin}/` }],
     ["meta", { name: "keywords", content: "PiDeck, pi, pi-agent, ai-coding-agent, desktop, electron, rpc, local-ai, developer-tools, coding-assistant, workspace, session-management, git, terminal, windows, macos, linux, open-source" }],
     ["meta", { name: "author", content: "ayuayue" }],

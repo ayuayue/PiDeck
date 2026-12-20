@@ -85,25 +85,48 @@ async function renderTrayPng(sourceSvg, target) {
 	return renderPng(256, target, traySvg, 1);
 }
 
-// 托盘只画字标。每一档都在原生像素网格上排笔画，直线落在整像素，圆弧保留抗锯齿。
-async function writeTrayIco(target, sourceSvg) {
+// 托盘与官网共用小尺寸字标。直边对齐整像素，圆弧保留抗锯齿。
+function markColors(sourceSvg) {
 	const [outer, accent] = Array.from(sourceSvg.matchAll(/<path fill="(#[a-f0-9]+)"/gi), (match) => match[1]);
-	if (!outer || !accent) throw new Error("Missing PD tray colors");
-	const frames = [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64].map((size) => {
-		const center = size / 2;
-		const inset = Math.round(size * 0.09);
-		const radius = center - inset;
-		const stroke = Math.round(radius * 0.46);
-		const inner = radius - stroke;
-		const tip = Math.round(radius * 0.31);
-		const bottom = size - inset;
-		const mark = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
-			<path fill="${outer}" d="M${inset} ${inset}H${center}a${radius} ${radius} 0 0 1 0 ${2 * radius}h-${tip}v-${stroke}h${tip}a${inner} ${inner} 0 0 0 0 -${2 * inner}H${inset}Z"/>
-			<path fill="${accent}" d="M${inset} ${center - tip}H${center}a${tip} ${tip} 0 0 1 0 ${2 * tip}H${inset + stroke}V${bottom}H${inset}Z"/>
-		</svg>`;
-		return sharp(Buffer.from(mark)).png().toBuffer();
-	});
+	if (!outer || !accent) throw new Error("Missing PD mark colors");
+	return { outer, accent };
+}
+
+function smallMarkSvg(size, { outer, accent }, style = "") {
+	const center = size / 2;
+	const inset = Math.round(size * 0.09);
+	const radius = center - inset;
+	const stroke = Math.round(radius * 0.46);
+	const inner = radius - stroke;
+	const tip = Math.round(radius * 0.31);
+	const bottom = size - inset;
+	return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${style}
+  <path fill="${outer}" d="M${inset} ${inset}H${center}a${radius} ${radius} 0 0 1 0 ${2 * radius}h-${tip}v-${stroke}h${tip}a${inner} ${inner} 0 0 0 0 -${2 * inner}H${inset}Z"/>
+  <path fill="${accent}" d="M${inset} ${center - tip}H${center}a${tip} ${tip} 0 0 1 0 ${2 * tip}H${inset + stroke}V${bottom}H${inset}Z"/>
+</svg>`;
+}
+
+async function writeTrayIco(target, sourceSvg) {
+	const colors = markColors(sourceSvg);
+	const frames = [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64].map((size) =>
+		sharp(Buffer.from(smallMarkSvg(size, colors)))
+			.png()
+			.toBuffer(),
+	);
 	await fs.promises.writeFile(target, await pngToIco(await Promise.all(frames)));
+}
+
+function writeSiteMarks() {
+	const site = path.join(root, "docs-site/public");
+	const light = markColors(pdLightSvg);
+	const dark = markColors(pdSvg);
+	fs.writeFileSync(path.join(site, "icon.svg"), pdSvg);
+	fs.writeFileSync(path.join(site, "pd-light.svg"), smallMarkSvg(24, light));
+	fs.writeFileSync(path.join(site, "pd-dark.svg"), smallMarkSvg(24, dark));
+	// 标签页跟随浏览器配色，与站内手动切换的导航主题无关。
+	const style = `
+  <style>@media (prefers-color-scheme: dark) { path:first-of-type { fill: ${dark.outer}; } path:last-of-type { fill: ${dark.accent}; } }</style>`;
+	fs.writeFileSync(path.join(site, "favicon.svg"), smallMarkSvg(16, light, style));
 }
 
 async function writeIcns(target) {
@@ -155,7 +178,7 @@ async function main() {
 	await renderTrayPng(svg.replaceAll("#18181b", "#ffffff"), path.join(out, "icon-classic-tray-dark.png"));
 	await renderTrayPng(piTuiSvg, path.join(out, "icon-pi-tui-tray.png"));
 
-	fs.writeFileSync(path.join(root, "docs-site/public/icon.svg"), pdSvg);
+	writeSiteMarks();
 	const webIcons = path.join(root, "src/renderer/public/icons");
 	for (const size of [192, 512]) await renderPng(size, path.join(webIcons, `icon-${size}.png`), pdSvg, 1);
 	// 系统自行裁圆角。maskable 内容收进中心直径 80% 的安全圆。
