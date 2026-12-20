@@ -37,7 +37,17 @@ async function openOutput(page: Page) {
 }
 
 const groupBody = (page: Page) => page.locator("[data-process-group-scroller]").first();
-
+async function finishGroupMotion(page: Page) {
+	await groupBody(page).evaluate(async (body) => {
+		const group = body.closest(".execution-summary") ?? body;
+		// 入场过渡可能在首次布局之后才创建。等内外层有限动画结束，不等待转圈等循环动画。
+		await new Promise(requestAnimationFrame);
+		await new Promise(requestAnimationFrame);
+		const animations = group.getAnimations({ subtree: true }).filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime));
+		await Promise.allSettled(animations.map((a) => a.finished));
+		await new Promise(requestAnimationFrame);
+	});
+}
 test("短组增长为虚拟列表时保留已经展开的工具和阅读位置", async ({ page }) => {
 	await page.setViewportSize({ width: 1000, height: 760 });
 	await page.goto(baseUrl + "?live&count=20&height=500");
@@ -141,6 +151,8 @@ test("隐藏滚动条时用左侧竖线的上下提示表示还有内容", async
 	await page.goto(`${baseUrl}?height=360`);
 	const body = groupBody(page);
 	await openOutput(page);
+	// 输出挂载不等于高度已稳定。停在过渡中的旧底部仍应提示下方有内容。
+	await finishGroupMotion(page);
 	const up = page.locator('[data-process-group-overflow="up"]');
 	const down = page.locator('[data-process-group-overflow="down"]');
 	await expect.poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeGreaterThan(50);
@@ -276,11 +288,13 @@ test("手动重开过程组从组体开头读，保留组头位置", async ({ pa
 	const head = page.locator("[data-process-group-head]");
 	const body = groupBody(page);
 	await head.click();
+	await expect(body).toHaveCount(0); // aria-expanded 在退场开始时即为 false，组体此时还在收缩。
 	await expect(head).toHaveAttribute("aria-expanded", "false");
 	await page.getByTestId("bottom").click();
 	const before = await head.evaluate((element) => element.getBoundingClientRect().top);
 	await head.click();
 	await expect(head).toHaveAttribute("aria-expanded", "true");
+	await finishGroupMotion(page);
 	// 手动通道 = 从头读（点开组体想看的是一开始执行了什么，不是末尾）。
 	await expect.poll(() => body.evaluate((element) => element.scrollTop)).toBe(0);
 	await expect(head).toBeInViewport();
@@ -330,6 +344,8 @@ test("展开工具输出时组体不被增长拽到末尾，从标题开始读",
 	const body = groupBody(page);
 	const card = page.locator(".tool-card").last();
 	await expect(card).toBeInViewport();
+	// 自动展开可能仍在从 -4px 入场。比较两个稳定落点，而非过渡中的变换坐标。
+	await finishGroupMotion(page);
 	const innerBefore = await body.evaluate((element) => element.scrollTop);
 	const before = await card.evaluate((element) => element.getBoundingClientRect().top);
 	await card.locator("button[aria-expanded]").first().click();

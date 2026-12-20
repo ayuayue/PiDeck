@@ -977,7 +977,7 @@ export function App() {
 		(sessionId: string, message: string) => {
 			setSessionDraft({ sessionId, value: message });
 			requestAnimationFrame(() => {
-				document.querySelector<HTMLElement>(".composer-box .rich-input")?.focus();
+				document.querySelector<HTMLElement>(".composer-box:not([inert] *) .rich-input")?.focus();
 			});
 		},
 		[setSessionDraft],
