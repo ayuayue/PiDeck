@@ -62,6 +62,16 @@ export function historyContainsReply(messages: UIMessage[], live: UIMessage, pri
 
 export function withExternalReply(messages: UIMessage[], live: UIMessage | null, priorId?: string) {
 	if (!live || !live.parts.length) return messages;
+	// 切回时本地残帧可能就是订阅边界本身。它和重放流共用一个消息身份，不能生成两个同名的行。
+	if (live.id && live.id === priorId) {
+		const index = messages.findIndex((message) => message.role === "assistant" && message.id === live.id);
+		if (index >= 0) {
+			const previous = replyText(messages[index]);
+			const incoming = replyText(live);
+			if (previous.length > incoming.length && previous.startsWith(incoming)) return messages;
+			return messages.map((message, i) => (i === index ? live : message));
+		}
+	}
 	const matchIndex = externalReplyMatchIndex(messages, live, priorId);
 	if (matchIndex < 0) return [...messages, live];
 

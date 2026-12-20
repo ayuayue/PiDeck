@@ -192,6 +192,7 @@ test("web history: switching away and back mid-turn keeps the reply", async ({ a
 	await page.locator(".session-row", { hasText: "S2" }).first().click();
 	await page.waitForTimeout(400);
 	await page.locator(".session-row", { hasText: "S1" }).first().click();
+	await expect(page.locator(".assistant-text", { hasText: "Mock 回复：「second」流式渲染验证完成。" })).toHaveCount(1, { timeout: 40000 });
 	await expect(page.locator(".assistant-text", { hasText: "second" })).toHaveCount(1, { timeout: 40_000 });
 	await expect(page.locator(".user-bubble", { hasText: "second" })).toHaveCount(1);
 });
