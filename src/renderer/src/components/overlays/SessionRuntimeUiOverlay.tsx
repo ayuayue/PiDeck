@@ -4,7 +4,9 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useAtom } from "jotai";
 import { EASE_OUT, SPRING_LAYOUT } from "../../lib/ease";
 import { DrawCheck } from "../motion/draw-check";
-import type { AgentUiBatchQuestion, AgentUiRequest, AgentUiResponse, SessionUiResponseInput } from "../../../../shared/types";
+import type { AgentUiBatchQuestion, AgentUiRequest, AgentUiResponse } from "../../../../shared/types";
+import { askDraftAnswerContentChanged, createAskTimeoutToucher } from "../../utils/askTimeoutTouch";
+import { createSessionRuntimeUiResponder, type SessionRuntimeUiResponder } from "../../utils/askRuntimeUiResponder";
 import type { SessionRuntimeUiState, SessionRuntimeViewState } from "../../atoms/session-atoms";
 import { askDraftBySessionRequestAtomFamily, type AskInteractionDraft, type AskSingleDraft } from "../../atoms/ask-draft-atoms";
 import { t } from "../../i18n";
@@ -37,6 +39,9 @@ import { Textarea } from "../ui-shadcn/textarea";
 import { ApprovalCard } from "../ui-shadcn/approval-card";
 import { PromptTooltip } from "../ui-shadcn/prompt-tooltip";
 
+export { createSessionRuntimeUiResponder };
+export type { RuntimeUiBinding, SessionRuntimeUiResponder } from "../../utils/askRuntimeUiResponder";
+
 /**
  * 选中态必须用 utility 表达：outline 的 bg-background / dark:bg-input/30 会覆盖 legacy CSS。
  * 亮色只变边框、暗色完全同色的问题（用户反馈）由 twMerge 的冲突类移除修复，暗色 accent 比例更高。
@@ -57,58 +62,6 @@ const ASK_TAB_ANSWERED_CLASS = "answered border-[var(--color-success)]";
 
 /** 主动跳过的题目 tab：虚线边框 + 跳过图标，与「已答」「未答」都区分开。 */
 const ASK_TAB_SKIPPED_CLASS = "skipped border-dashed border-border-strong";
-
-export type RuntimeUiBinding = {
-	sessionId: string;
-	agentId: string;
-	runtimeGeneration: number;
-};
-
-type ResponseClaim = (input: SessionUiResponseInput & { request: AgentUiRequest }) => boolean;
-type ResponseRollback = (input: SessionUiResponseInput & { request: AgentUiRequest }) => boolean;
-
-export type SessionRuntimeUiResponder = {
-	respond: (request: AgentUiRequest, response: AgentUiResponse) => Promise<boolean>;
-};
-
-export function createSessionRuntimeUiResponder(input: {
-	binding: RuntimeUiBinding;
-	readBinding: () => RuntimeUiBinding | undefined;
-	claim: ResponseClaim;
-	rollback: ResponseRollback;
-	send: (input: SessionUiResponseInput) => Promise<void>;
-	onError?: (error: unknown) => void;
-	/** 应答成功（host 已收到）后的旁路回调：DSH 回显等，不参与应答流程 */
-	onAccepted?: (request: AgentUiRequest, response: AgentUiResponse) => void;
-}): SessionRuntimeUiResponder {
-	return {
-		respond: async (request, response) => {
-			const start = input.readBinding();
-			if (!start || !sameBinding(start, input.binding) || request.agentId !== start.agentId) return false;
-			const envelope = { ...input.binding, requestId: request.requestId, response };
-			if (!input.claim({ ...envelope, request })) return false;
-			// Re-read immediately before IPC: a detach/rebind between render and click must win.
-			const latest = input.readBinding();
-			if (!latest || !sameBinding(latest, input.binding)) {
-				input.rollback({ ...envelope, request });
-				return false;
-			}
-			try {
-				await input.send(envelope);
-				input.onAccepted?.(request, response);
-				return true;
-			} catch (error) {
-				input.rollback({ ...envelope, request });
-				input.onError?.(error);
-				return false;
-			}
-		},
-	};
-}
-
-function sameBinding(left: RuntimeUiBinding, right: RuntimeUiBinding) {
-	return left.sessionId === right.sessionId && left.agentId === right.agentId && left.runtimeGeneration === right.runtimeGeneration;
-}
 
 export type SessionRuntimeUiOverlayProps = {
 	sessionId: string;
@@ -730,9 +683,22 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 		setBusy(false);
 	}, [requestKey]);
 
+	// requestKey 改变时重置节流水位；同一请求的草稿更新会重渲染，但不能重置时间戳。
+	const touchStateRef = useRef({ requestKey, lastTouchAt: 0 });
+	if (touchStateRef.current.requestKey !== requestKey) touchStateRef.current = { requestKey, lastTouchAt: 0 };
+	const touchAskTimeout = createAskTimeoutToucher((target) => responder.touch?.(target), touchStateRef.current);
+
 	/** 单问题卡草稿写盘：合并 single 侧字段，batch 侧原样保留。 */
 	function commitSingleDraft(patch: Partial<AskSingleDraft>) {
-		setDraft((current) => ({ ...(current ?? { key: requestKey }), key: requestKey, single: { ...(current?.single ?? initialAskSingleDraft(request?.prefill)), ...patch } }));
+		setDraft((current) => {
+			const previousSingle = current?.single ?? initialAskSingleDraft(request?.prefill);
+			const nextSingle = { ...previousSingle, ...patch };
+			// 只有答案值真的改变才算用户仍在作答；展开/折叠、重复同值更新不续期。
+			if ((patch.value !== undefined && patch.value !== previousSingle.value) || (patch.selectedOption !== undefined && patch.selectedOption !== previousSingle.selectedOption)) {
+				touchAskTimeout(request);
+			}
+			return { ...(current ?? { key: requestKey }), key: requestKey, single: nextSingle };
+		});
 	}
 
 	if (!request || !requestState) return null;
@@ -753,7 +719,27 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 	};
 
 	if (request.method === "batch_ask") {
-		return <BatchAskInlineBar request={request} responding={responding} onCancel={cancel} onSubmit={(answers) => submitValue(answers)} onExpandedChange={onExpandedChange} draft={draft} onDraftChange={setDraft} requestKey={requestKey} />;
+		return (
+			<BatchAskInlineBar
+				request={request}
+				responding={responding}
+				onCancel={cancel}
+				onSubmit={(answers) => submitValue(answers)}
+				onExpandedChange={onExpandedChange}
+				draft={draft}
+				// 逐题选择/输入都算在作答：批量卡多步流程，中途超期最亏。
+				onDraftChange={(updater) => {
+					setDraft((current) => {
+						const next = typeof updater === "function" ? updater(current) : updater;
+						// batch 的初始化/切题/展开都调用此 setter；只比较实际答案内容，
+						// inputValues/答案/跳过状态变化才续期，tab/expanded 变化不续。
+						if (askDraftAnswerContentChanged(current, next)) touchAskTimeout(request);
+						return next;
+					});
+				}}
+				requestKey={requestKey}
+			/>
+		);
 	}
 
 	// 安全确认（pi-deck-security-gate 的「ask」动作）：用专用卡片展开工具/等级/详情，

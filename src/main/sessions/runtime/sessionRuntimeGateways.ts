@@ -187,6 +187,8 @@ export interface SessionAgentGateway {
 	getForkMessages(agentId: string): Promise<Array<{ entryId: string; text: string }>>;
 	forkSession(agentId: string, entryId: string): Promise<unknown>;
 	sendUIResponse(agentId: string, requestId: string, response: SessionUiResponseInput["response"]): Promise<unknown> | unknown;
+	/** 用户仍在作答：重置该提问的兜底超时（不结算请求）。返回是否命中未回答的请求。 */
+	touchUIRequest?(agentId: string, requestId: string): boolean;
 	/** 会话收到 Ask 类 UI 请求时触发桌面通知（由 AgentManager 实现，不再区分会话是否聚焦）
 	 * 参数：agentId（去重/日志）、sessionId（点击跳转目标）、sessionTitle、question（提问内容，可空） */
 	notifyAskPending(agentId: string, sessionId: string, sessionTitle: string, question: string): void;

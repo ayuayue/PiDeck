@@ -115,6 +115,8 @@ export type SessionPaneServices = {
 	api: {
 		sessions: {
 			sendUiResponse: (input: { sessionId: string; requestId: string; agentId: string; runtimeGeneration: number; response: AgentUiResponse }) => Promise<void>;
+			/** 提问卡续期：重置主进程兜底超时（只续期，不结算请求）。 */
+			touchUiRequest: (input: { sessionId: string; requestId: string; agentId: string; runtimeGeneration: number }) => Promise<boolean>;
 		};
 	};
 	jumpToMessageRef: MutableRefObject<((messageId: string) => void) | null>;

@@ -82,7 +82,9 @@ const NS_LIST_SHA256 = "6932e90a8051354deb1e881b5acea04ff47ed41ebe75747e29328b79
 // Merge refresh: dev's acp.fetchToolUsage plus mobile settings.mobilePairing and sessions.countDiscoveredAcp.
 // 2026-12-16 #737：acp 新增 scanProjectSessions / importSessions（原生 ACP 外部会话按需扫描与接入），其余命名空间不变。
 // 2026-12-18：config 新增 piResourcesSetPackageResource。剔除后摘要回到上一快照。
-const FULL_METHODS_SHA256 = "830ccf68c728a641bd24bdd12b9e1ebc4d692c29bf5f675e1a030a08f4280304";
+// 2026-12-19：sessions.touchUiRequest（提问卡输入时续期兜底超时）入场，sessions 123→124。
+// 2026-12-19 dev 对齐：合入 countDiscoveredAcp（归 catalog），此处回溯摘要同时刷新，方法数锚点维持 124。
+const FULL_METHODS_SHA256 = "b5413cd37897c6a0d4ab022c56c91cd9ad370441434566f39c0251f6c36caccf";
 const NAMESPACE_COUNT = 86;
 
 /** 捕获 preload 暴露的 piDesktop；null/undefined/形态不符时显式红并给诊断（F8-6 共用）。 */
@@ -131,8 +133,15 @@ test("F8-1 preload 顶层命名空间数 === 86 且排序清单摘要零漂移",
 	assert.equal(sha256(namespaces.join(",")), NS_LIST_SHA256, "命名空间清单摘要漂移：preload 暴露面发生变化（A10 红线）");
 });
 
-test("F8-2 每命名空间排序方法清单摘要零漂移", () => {
+test("F8-2 每命名空间排序方法清单零漂移；除新增 touch 外回到既有基线", () => {
 	assert.equal(sha256(methodLines.join(";")), FULL_METHODS_SHA256, "方法清单摘要漂移：任一命名空间的方法暴露面发生变化（A10 红线）");
+	const withoutTouch = namespaces.map(
+		(ns) =>
+			`${ns}=${sortedKeys(api[ns])
+				.filter((method) => !(ns === "sessions" && method === "touchUiRequest"))
+				.join(",")}`,
+	);
+	assert.equal(sha256(withoutTouch.join(";")), "830ccf68c728a641bd24bdd12b9e1ebc4d692c29bf5f675e1a030a08f4280304", "剔除本次 touch 后必须回到既有 preload 暴露面");
 	assert.equal(typeof api.acp.fetchToolUsage, "function");
 	assert.equal(typeof api.acp.scanProjectSessions, "function");
 	assert.equal(typeof api.acp.importSessions, "function");
@@ -151,14 +160,14 @@ test("F8-2 每命名空间排序方法清单摘要零漂移", () => {
 	const added = ["config.piResourcesSetPackageResource", "settings.mobileApk", "settings.pendingMobilePairingApproval", "settings.answerMobilePairingApproval", "settings.onMobilePairingApproval", "settings.onMobilePairingApprovalDismiss"];
 	assert.equal(typeof api.config.piResourcesSetPackageResource, "function");
 	assert.equal(typeof api.settings.mobileApk, "function");
-	assert.equal(previousDigest(added), "2b300fce71c257e878a4b3fd94a2a8104d8cf1807d410327cd6f9a3f25c82512");
-	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", ...added]), "06a3c604a49570da13dc01eb5a1ceee11226f07e915cbf762932fe098660ae59");
-	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", "settings.mobilePairing", ...added]), "9e1905242dcaf409c33bc76a55fc4a298b6e5d2416cf1b81a37f8c0c11f4f67f");
-	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", "settings.mobilePairing", "acp.fetchToolUsage", ...added]), "f7e3f67023d4b640dfef2e572b1310940fa0634615f44cda1c664de0f6e175bf");
+	assert.equal(previousDigest(added), "5093b88ea70c2c4c4be920a7c9f8112fe0fcffe8e751ff6bd54818a52ababf42");
+	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", ...added]), "985b3fa71ceb1a26943be747a9b769f4498135f2db19055e78995399ad23c747");
+	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", "settings.mobilePairing", ...added]), "c8a629d183ae5e98fbed96d1014c9c6aabc64cfe6287b462c095edc0646fbfab");
+	assert.equal(previousDigest(["acp.scanProjectSessions", "acp.importSessions", "settings.mobilePairing", "acp.fetchToolUsage", ...added]), "919a40a6e389c3881073153758523d8e89a6762156e9863141c5fe3795fa4ba8");
 });
 
-test("F8-3 数量锚点：sessions 123 / config 56 / git 71 / app 34", () => {
-	assert.equal(Object.keys(api.sessions).length, 123, "sessions 方法数漂移");
+test("F8-3 数量锚点：sessions 124 / config 56 / git 71 / app 34", () => {
+	assert.equal(Object.keys(api.sessions).length, 124, "sessions 方法数漂移");
 	assert.equal(Object.keys(api.config).length, 56, "config 方法数漂移");
 	assert.equal(Object.keys(api.git).length, 71, "git 方法数漂移");
 	assert.equal(Object.keys(api.app).length, 34, "app 方法数漂移");

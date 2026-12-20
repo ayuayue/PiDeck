@@ -166,6 +166,7 @@ export function createSessionsPreview(): Pick<PiDesktopApi, "sessions" | "usageS
 				runtimeGeneration: 1,
 			}),
 			sendUiResponse: async () => undefined,
+			touchUiRequest: async () => false,
 			onRuntimeEvent: noop,
 			listRuntimes: async () => [],
 			activateRuntime: async () => ({
