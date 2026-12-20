@@ -98,11 +98,31 @@ export const prependSessionMessagePageAtom = atom(
 		return true;
 	},
 );
+// 末尾写入并不改变读者正在翻的页。只让同一运行实例、同一文件、同一接缝的版本连续，
+// 翻页、定位、清理、切换来源等任何其他写入都结束这段区间。不要保存整份旧快照。
+export function runtimeHistoryBoundary(current: SessionMessageCacheEntry | undefined, event: { agentId: string; runtimeGeneration: number }, segment: ChatMessage[], start: number, filePos: number | undefined, history: SessionMessageCacheEntry["history"], fileVersion?: string) {
+	const previous = current?.historyBoundary;
+	const sameRun = previous && previous.generation === event.runtimeGeneration && previous.agentId === event.agentId;
+	const sameHead = current?.messages[0] && segment[0] && messageEntryKey(current.messages[0]) === messageEntryKey(segment[0]);
+	const continuous = sameRun && current?.source === "runtime" && current.history === history && (current.windowStart ?? 0) === start && current.windowStartFilePos === filePos && sameHead && isSameSessionFileGeneration(previous.fileVersion, fileVersion);
+	return { since: continuous ? previous.since : (current?.revision ?? 0) + 1, generation: event.runtimeGeneration, agentId: event.agentId, fileVersion: fileVersion ?? (sameRun ? previous.fileVersion : undefined) };
+}
+
+function acceptsHistoryPage(current: SessionMessageCacheEntry, expected: number) {
+	const oldest = current.source === "runtime" ? current.historyBoundary?.since : undefined;
+	return expected <= current.revision && expected >= (oldest ?? current.revision);
+}
+
+function advancePage(current: SessionMessageCacheEntry) {
+	const revision = current.revision + 1;
+	return current.historyBoundary ? { revision, historyBoundary: { ...current.historyBoundary, since: revision } } : { revision };
+}
+
 export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessionId: string; afterEntryId: string; scrolling?: boolean; expectedRevision: number; page: SessionMessagePage; traceCapture?: { commit?: HistoryPageCommitTrace } }) => {
 	const current = get(sessionMessagesCacheAtom)[input.sessionId];
 	const history = current?.source === "runtime" ? current.history : undefined;
 	const cursor = history ? history.nextAfterEntryId : current?.page?.nextAfterEntryId;
-	if (!current || current.revision !== input.expectedRevision || cursor !== input.afterEntryId) return false;
+	if (!current || !acceptsHistoryPage(current, input.expectedRevision) || cursor !== input.afterEntryId) return false;
 	const version = history?.version ?? current.page?.indexVersion;
 	if (version && input.page.indexVersion && !isSameSessionFileGeneration(version, input.page.indexVersion)) return false;
 	if (input.page.nextAfterEntryId === input.afterEntryId) return false;
@@ -132,7 +152,7 @@ export const appendSessionMessagePageAtom = atom(null, (get, set, input: { sessi
 	const messages = history ? current.messages : bounded.messages;
 	set(sessionMessagesCacheAtom, {
 		...get(sessionMessagesCacheAtom),
-		[input.sessionId]: { ...current, revision: current.revision + 1, bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
+		[input.sessionId]: { ...current, ...advancePage(current), bytes: undefined, messages, ...(history ? { history: updatedHistory } : { page: bounded.page }), updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(messages) },
 	});
 	if (input.traceCapture) input.traceCapture.commit = describeHistoryPageCommit(current, base, updatedHistory?.messages ?? messages, updatedHistory ?? bounded.page);
 	return true;
@@ -327,7 +347,7 @@ export const prependSessionHistoryPageAtom = atom(
 			set(sessionMessagesCacheAtom, { ...get(sessionMessagesCacheAtom), [input.sessionId]: { ...current, ...bounded, revision: current.revision + 1, updatedAt: Date.now(), outlineRevision: allocateSessionMessageOutlineRevision(), outlineLastUserIndex: findLastUserMessageIndex(bounded.messages) } });
 			return true;
 		}
-		if (!current || current.source !== "runtime" || current.revision !== input.expectedRevision) {
+		if (!current || current.source !== "runtime" || !acceptsHistoryPage(current, input.expectedRevision)) {
 			return false;
 		}
 		if (!input.replace && current.history && current.history.nextBefore !== input.before) return false;
@@ -361,7 +381,7 @@ export const prependSessionHistoryPageAtom = atom(
 			...get(sessionMessagesCacheAtom),
 			[input.sessionId]: {
 				...current,
-				revision: current.revision + 1,
+				...advancePage(current),
 				bytes: undefined,
 				// 即使第一页只有隐藏的 system 条目（投影后为空），也要保存 nextBefore:null，
 				// 否则窗口首条 entryId 在下一次渲染时仍会误报「还有更早历史」。
@@ -390,7 +410,7 @@ export const clearSessionHistoryAtom = atom(null, (get, set, sessionId: string) 
 		...get(sessionMessagesCacheAtom),
 		[sessionId]: {
 			...current,
-			revision: current.revision + 1,
+			...advancePage(current),
 			bytes: undefined,
 			history: undefined,
 			updatedAt: Date.now(),

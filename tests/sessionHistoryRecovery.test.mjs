@@ -79,3 +79,48 @@ test("前缀全是未落盘投影时仍接收实时消息，用窗口原来的�
 	assert.equal(current.messages[0].id, "message-710");
 	assert.equal(resolveEarlierHistoryCursor({ ...current, runtimeHistory: current.history, windowMessages: current.messages }).beforeEntryId, "entry-710");
 });
+
+function streamingHistory() {
+	const store = createStore();
+	const get = () => store.get(atoms.sessionMessagesCacheAtom)[sessionId];
+	const send = (payload = {}, runtimeGeneration = 1) =>
+		store.set(atoms.applySessionRuntimeEventAtom, { sessionId, agentId: "agent", runtimeGeneration, sourceChannel: "agents:message", payload: { agentId: "agent", windowStart: 10, windowStartFilePos: 10, totalLength: 12, messages: [row(10), row(11)], fileVersion: "1:500", ...payload } });
+	send();
+	const page = { messages: [row(8), row(9)], total: 12, nextBefore: 8, indexVersion: "1:500" };
+	const prepend = (expectedRevision, extra = {}) => store.set(atoms.prependSessionHistoryPageAtom, { sessionId, expectedRevision, page, ...extra });
+	return { store, get, send, prepend };
+}
+
+test("连续输出只改末尾，不能让在途的历史页、定位和向后翻页一直失效", () => {
+	const { store, get, send, prepend } = streamingHistory();
+	const first = get().revision;
+	for (let i = 0; i < 12; i++) send({ upsertFrom: 11, messages: [{ ...row(11), text: String(i) }] });
+	assert.ok(get().revision > first);
+	assert.equal(prepend(first), true);
+	assert.equal(get().messages.at(-1).text, "11");
+	assert.equal(prepend(first, { replace: true }), false);
+	const next = get().revision;
+	send({ messages: [row(10), row(11), row(12)], totalLength: 13, fileVersion: "2:600" });
+	assert.equal(prepend(next, { replace: true, targetEntryId: "entry-2", page: { messages: [row(2), row(3)], nextBefore: 2, nextAfterEntryId: "entry-3", total: 12, indexVersion: "1:500" } }), true);
+	const jump = get().revision;
+	send({ upsertFrom: 12, totalLength: 13, messages: [{ ...row(12), text: "late" }], fileVersion: "2:600" });
+	const append = () => store.set(atoms.appendSessionMessagePageAtom, { sessionId, expectedRevision: jump, afterEntryId: "entry-3", page: { messages: [row(4)], total: 13, nextBefore: 4, nextAfterEntryId: "entry-4", indexVersion: "2:600" } });
+	assert.equal(append(), true);
+	assert.equal(append(), false);
+	assert.deepEqual(
+		Array.from(get().history.messages, (m) => m.id),
+		["message-2", "message-3", "message-4"],
+	);
+	assert.equal(get().messages.at(-1).text, "late");
+	assert.equal(store.set(atoms.clearSessionHistoryAtom, sessionId), true);
+	assert.equal(prepend(jump, { replace: true }), false);
+});
+
+test("更换运行实例、改写文件、窗口边界变化不能放行旧请求", () => {
+	for (const [patch, generation] of [[{}, 2], [{ fileVersion: "2:100" }], [{ fileVersion: "2:500" }], [{ messages: [row(7), row(11)] }], [{ windowStartFilePos: 9 }], [{ windowStart: 9 }]]) {
+		const { get, send, prepend } = streamingHistory();
+		const old = get().revision;
+		send(patch, generation);
+		assert.equal(prepend(old, { replace: true }), false, JSON.stringify(patch));
+	}
+});

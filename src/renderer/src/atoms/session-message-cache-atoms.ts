@@ -50,6 +50,7 @@ export const cacheSessionMessagesAtom = atom(
 			/** 窗口首条消息的文件消息下标（2026-11）：窗口缺 entryId 时作为首次补历史的数值游标 */
 			windowStartFilePos?: number;
 			history?: SessionMessageCacheEntry["history"];
+			historyBoundary?: SessionMessageCacheEntry["historyBoundary"];
 			/** Runtime tail updates can opt out only after verifying no user checkpoint changed. */
 			outlineChanged?: boolean;
 			/**
@@ -122,6 +123,7 @@ export const cacheSessionMessagesAtom = atom(
 					? {
 							windowStart: input.windowStart && input.windowStart > 0 ? input.windowStart : undefined,
 							history: storedHistory,
+							...(input.historyBoundary ? { historyBoundary: input.historyBoundary } : {}),
 							// 卡片数只在全量 flush 推导（增量 flush 不携带 → 保留旧值，合并偏移依赖它）
 							...(typeof input.cardCount === "number" ? { cardCount: input.cardCount } : {}),
 							// 未显式提供时保留旧值（增量 flush 不携带该字段，不应清掉有效游标）
