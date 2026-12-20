@@ -176,7 +176,22 @@
   line-height: var(--line-height-chat-fixed);
 }
 
+/* 用真实块高隔离绘制，不在滚动中反复进出估高态。菜单展开时解除裁剪，仍保留排版隔离。 */
+.markdown-body [data-reading-block] {
+  contain: layout paint;
+  overflow-clip-margin: 1em;
+}
+.markdown-body [data-reading-block]:focus-within {
+  contain: layout;
+  position: relative;
+  z-index: 1;
+}
+
 [data-streamdown="code-block"] {
+  /* Streamdown 2.5 的内联 auto 200px 会让短代码块在滚入时突然缩短，
+     继而触发时间线位置补偿。使用真实块高，屏外跳过由正文分组统一负责。 */
+  content-visibility: visible !important;
+  contain: layout paint;
   position: relative;
   display: flex;
   width: 100%;

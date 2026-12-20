@@ -16,6 +16,8 @@ export type BrowsePin = {
 	messageId: string;
 	/** 钉住的行顶边相对视口顶的偏移（可负：行顶在视口上方）。 */
 	expectedViewportTop: number;
+	/** 非冻结阅读行的内容坐标，不包含滚动位移。 */
+	contentTop?: number;
 };
 
 /**
@@ -28,6 +30,10 @@ export function pickVisibleRootRow(rows: readonly VisibleTimelineRow[]): Visible
 	return rows.find((row) => row.bottom >= 1 && row.isRootRow) ?? null;
 }
 
+/** 阅读时只补内容坐标的变化；冻结、翻页、跳转仍保持显式的视口落点。 */
+export function browsePinTarget(pin: BrowsePin, scrollTop: number, frozen: boolean): number {
+	return !frozen && pin.contentTop !== undefined ? pin.contentTop - scrollTop : pin.expectedViewportTop;
+}
 /** 行相对视口多走了多少：正值 = 行在屏幕上被推下去（上方长高）。 */
 export function browsePinDrift(currentViewportTop: number, expectedViewportTop: number): number {
 	return currentViewportTop - expectedViewportTop;

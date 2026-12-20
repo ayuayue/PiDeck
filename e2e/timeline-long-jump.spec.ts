@@ -80,7 +80,9 @@ for (const turns of [150, 700])
 			const result = search.getByRole("button", { name: /late-only 912771/ });
 			await expect(result).toHaveCount(1);
 			await result.click();
-			await expect.poll(async () => (await geometry(window, 20)).offset).toBe(0);
+			// CSS 像素是小数，滚动位置按设备像素取整。125% 缩放下半个物理像素是 0.4 CSS px。
+			const rounding = await window.evaluate(() => 0.5 / devicePixelRatio + 1 / 64);
+			await expect.poll(async () => Math.abs((await geometry(window, 20)).offset ?? Infinity)).toBeLessThanOrEqual(rounding);
 			const head = window.locator(".message-timeline thead").filter({ hasText: "Column name" });
 			await expect(head).toBeVisible();
 			// 使用真实滚轮解除跳转锚定，直接写 scrollTop 可能被仍在补页的控制器补偿。

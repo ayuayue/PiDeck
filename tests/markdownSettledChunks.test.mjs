@@ -17,9 +17,17 @@ test("short multi-heading answers avoid a plain-text placeholder and a second la
 	assert.equal(sections.map((section) => section.text).join(""), long);
 });
 
-test("answer sections preserve source and avoid splitting math, fences or references", () => {
+test("含代码围栏或表格的回答不按标题反复挂载交互组件", () => {
+	const text = ("## Details\n\n" + "text".repeat(140) + "\n\n").repeat(4);
+	for (const block of ["~~~js\n# code\n~~~", "| a | b |\n|---|---|\n| 1 | 2 |"]) {
+		assert.equal(splitAnswerSections(text + block), undefined);
+	}
+	assert.ok(splitAnswerSections(text + "a | b"));
+});
+
+test("answer sections preserve source and avoid splitting math or references", () => {
 	const prefix = "正文".repeat(640);
-	const text = [prefix, "", "$$", "# math", "$$", "", "~~~md", "# code", "~~~", "", "## next", prefix].join("\n");
+	const text = [prefix, "", "$$", "# math", "$$", "", "## next", prefix].join("\n");
 	const sections = splitAnswerSections(text);
 	assert.equal(sections.length, 2);
 	assert.equal(sections.map((section) => section.text).join(""), text);
@@ -83,6 +91,6 @@ test("MarkdownStream 已接线渐进分块（防死代码回归）", () => {
 	assert.match(settledCall[0], /isStreamingNow/, "分块判定必须排除流式态");
 });
 
-test("分块阈值沿用既有档位（32K，与 30K≈2.3ms 实测同源）", () => {
+test("渐进挂载保持现有单块字符预算", () => {
 	assert.equal(SETTLED_CHUNK_CHARS, 32_000);
 });

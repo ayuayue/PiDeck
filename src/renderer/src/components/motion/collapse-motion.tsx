@@ -211,7 +211,9 @@ export function useClampedHeightTransition(options: { expanded: boolean; lines: 
 				return;
 			}
 			const currentHeight = Math.round(el.getBoundingClientRect().height);
-			if (currentHeight <= 0) {
+			// 超过一屏的高度插值会在整个过渡期反复排版，读者也无法追踪屏外终点。
+			const viewport = el.ownerDocument?.documentElement.clientHeight;
+			if (currentHeight <= 0 || (viewport && el.scrollHeight > viewport)) {
 				setAnim(CLAMP_IDLE);
 				return;
 			}

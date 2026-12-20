@@ -5,6 +5,7 @@ import { copyElementAsPng as copyElementAsPngImpl } from "../../utils/exportImag
 import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
+import { plainReadingBlocks } from "./markdown/readingBlocks";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
 import { CollapseMotion, useClampedHeightTransition } from "../motion/collapse-motion";
 import { TurnScrollbar } from "./timeline/TurnScrollbar";
@@ -574,8 +575,7 @@ export const AssistantText = memo(
 	}) {
 		// 清理 ANSI 转义码与 <thinking> 标签，thinking 由调用方通过 ThinkingBlock 渲染
 		const cleanText = stripThinkingTags(stripAnsi(props.text));
-		// 统一 Streamdown 引擎（迁移后唯一 markdown 管线）：流式由引擎按 block memo、
-		// 半截 markdown 由 remend 容错补全，不再需要旧管线的流式/静态双路径切换。
+		// 渲染和流式冻结交给 MarkdownStream，只有已完成的超长正文提供折叠预览。
 		return (
 			<div className="assistant-text markdown-body" data-settle={props.settle ? "1" : undefined}>
 				{props.images && props.images.length > 0 && (
@@ -758,7 +758,7 @@ export const UserBubble = memo(function UserBubble(props: {
 	// 视觉桥块：pi-deck-vision 扩展把用户消息里的图片换成描述文本时，会在消息里
 	// 留下「[图片 #N（视觉桥已查看...）]」/失败标记。先剥出块，渲染成可视化卡片，
 	// 用户才能直观看到「走了视觉桥」以及转换结果/失败原因，而不是一段方括号文本。
-	const vision = extractVisionBridgeBlocks(stripAnsi(message.text));
+	const vision = useMemo(() => extractVisionBridgeBlocks(stripAnsi(message.text)), [message.text]);
 	const visionBlocks = vision.blocks;
 	// 先读取开关再轮询事件文件：视觉桥关闭、DSH、或当前模型已勾选图片能力时，
 	// 不能把普通图片消息误显示为“转换中”。配置/模型目录都是异步的，
@@ -826,12 +826,12 @@ export const UserBubble = memo(function UserBubble(props: {
 			if (timer !== undefined) window.clearTimeout(timer);
 		};
 	}, [imageHashes, message.images, message.timestamp, visionBlocks.length, visionBridgeEnabled]);
-	// quoted_context / referenced_session / skill / prompt_template 都在 renderUserBubbleChipText 中
-	// 就地解析为 chip；这里保留完整文本，以便重载后的自包含块不会丢失展示元数据。
 	const cleanText = vision.text;
-	// 气泡片段（正文 + 引用/会话/skill chip）严格按原文顺序渲染：
-	// 多个引用各有自己的描述时，顺序就是「引用1 描述1 引用2 描述2」，不能全部提到顶部。
-	const bubbleSegments = buildBubbleRefSegments(cleanText);
+	// 开合和悬停不改变正文，也无需再次解析文件、引用和命令 chip。
+	const bubbleContent = useMemo(
+		() => renderBubbleSegments(buildBubbleRefSegments(cleanText), { onOpenFile: props.onOpenFile, validCommandNames: props.validCommandNames, validFilePaths: props.validFilePaths, onFileContextMenu: openFileChipMenu }),
+		[cleanText, props.onOpenFile, props.validCommandNames, props.validFilePaths, openFileChipMenu],
+	);
 	// 复制用的两个文本都要处理完整正文（`replaceExpandedRefBlocksWithLabels` + `stripMarkdown`），
 	// 原来在 render 期要算三次。只有点「复制」那一刻才需要，走 useLazyValue 推迟；
 	// 返回的函数引用稳定，`CopyMenu` 的 memo 不受影响。
@@ -999,7 +999,7 @@ export const UserBubble = memo(function UserBubble(props: {
 						// 且 lucide 图标会被 preflight 的 svg{display:block} 撑成单独一行）。
 						className={cn("user-turn-text text-chat text-text-primary whitespace-pre-wrap break-words", messageClampMotion.clamped && "line-clamp-8", messageClampMotion.className)}
 					>
-						{renderBubbleSegments(bubbleSegments, { ...props, onFileContextMenu: openFileChipMenu })}
+						{messageExpanded && bubbleContent.length === 1 && typeof bubbleContent[0] === "string" ? plainReadingBlocks(bubbleContent[0]) : bubbleContent}
 					</div>
 					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度；收起过渡期间跟底收缩，结束无缝回右下角。 */}
 					{messageOverflowing && (
