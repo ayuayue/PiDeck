@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 44110397b64aec2929968bad049e62c5605cb7a96de6bcb65307e7983d531cb6（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 0d0e78d25cabbfd4c7358be7d99b061589c61a637d3b4e01e94ecf0f10fb4406（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -4983,14 +4983,26 @@ export const zhTW: Record<TranslationKey, string> = {
 	"project.remote.uploadPartial": "{count} 個檔案上傳失敗：{message}；其餘已上傳",
 	"project.remote.searchFailed": "無法搜尋：{code}",
 	"project.remote.searchUnwired": "搜尋通道尚未接線：請更新應用後再試。",
-	"settings.connections.overview": "管理已連線的手機與電腦。電腦連線使用 SSH，手機可以掃碼配對。",
-	"settings.connections.phone.title": "手機",
-	"settings.connections.phone.description": "把手機連線到這臺電腦，用手機檢視和管理 PiDeck。",
-	"settings.connections.computer.title": "電腦",
-	"settings.connections.computer.unavailable": "當前版本未啟用遠端電腦連線。手機連線仍可正常使用。",
+	"settings.connections.title": "連線",
+	"settings.connections.intro": "分別管理手機訪問、SSH 伺服器和電腦之間的專案與會話切換。",
+	"settings.connections.tabs.phone": "手機",
+	"settings.connections.tabs.ssh": "SSH 伺服器",
+	"settings.connections.tabs.computer": "遠端電腦",
+	"settings.connections.phone.title": "手機訪問",
+	"settings.connections.phone.description": "通過 Android 客戶端或手機瀏覽器訪問這臺電腦上的 PiDeck。Cloudflare、Tailscale 等連線方式都在這裡配置。",
+	"settings.connections.ssh.title": "SSH 伺服器",
+	"settings.connections.ssh.description": "新增並管理 SSH 伺服器連線。這裡負責連線配置、狀態和診斷。",
+	"settings.connections.ssh.unavailable": "遠端連線功能未啟用，暫時無法管理 SSH 伺服器。",
+	"settings.connections.computer.title": "遠端電腦",
+	"settings.connections.computer.description": "新增另一臺電腦後，在本機與遠端電腦之間選擇要工作的專案或會話。遠端內容只用於瀏覽和明確切換，不會直接載入到本機。",
+	"settings.connections.computer.add": "新增電腦",
+	"settings.connections.computer.openWorkbench": "開啟電腦工作臺",
+	"settings.connections.computer.workbenchHint": "電腦工作臺會顯示本機和已驗證的遠端電腦。只有選定具體專案或會話後才會切換，遠端瀏覽保持只讀。",
+	"settings.connections.computer.unavailable": "遠端連線功能未啟用，暫時無法新增或切換遠端電腦。",
+	"settings.connections.overview": "管理 SSH 伺服器連線。主機狀態與 Agent 執行狀態是兩回事。",
+
 	"settings.connections.new": "新建連線",
 	"settings.connections.devices": "連線 {count}",
-	"settings.connections.title": "遠端主機",
 	"settings.connections.hint": "通過 SSH 連線遠端主機。主機狀態與 Agent 執行狀態是兩回事：主機連通不代表每個會話都能執行。",
 	"settings.connections.empty": "還沒有已登記的主機。",
 	"settings.connections.emptyTitle": "還沒有連線",

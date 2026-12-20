@@ -1,5 +1,6 @@
+import { useSetAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
-import { LoaderCircle, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { LoaderCircle, Monitor, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
 import { cn } from "../../../lib/utils";
@@ -16,7 +17,9 @@ import { RemoteProjectTrustPanel } from "./RemoteProjectTrustPanel";
 import type { RemoteHostConnectionState, RemoteHostDiagnosticEntry, RemoteHostListItem } from "../../../../../shared/types/remoteHost";
 import { isLiveHostState } from "../../../../../shared/projectCapabilities";
 import { MobilePairingSection } from "./MobilePairingSection";
+import { connectedWorkbenchOpenAtom } from "../../../atoms/connected-workbench-atoms";
 import type { WebTabProps } from "./WebTab";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui-shadcn/tabs";
 
 /**
  * 设置 → 连接：远端主机列表 + 连接开关 + 状态/诊断。
@@ -39,7 +42,7 @@ export type ConnectionsTabProps = {
 	remoteAvailable: boolean | undefined;
 };
 
-export function ConnectionsTab(props: ConnectionsTabProps) {
+function SshServersPane(props: ConnectionsTabProps) {
 	const [hosts, setHosts] = useState<RemoteHostListItem[]>([]);
 	const [states, setStates] = useState<Record<string, RemoteHostConnectionState>>({});
 	const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -210,17 +213,10 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 
 	return (
 		<div className="flex min-w-0 flex-col gap-4">
-			<section className="flex min-w-0 flex-col gap-2 rounded-xl border border-border-subtle bg-bg-panel p-3">
-				<div className="flex flex-col gap-1">
-					<h3 className="text-body font-medium text-foreground">{t("settings.connections.phone.title")}</h3>
-					<p className="text-label text-muted-foreground">{t("settings.connections.phone.description")}</p>
-				</div>
-				<MobilePairingSection {...props.phone} />
-			</section>
 			{props.remoteAvailable === false ? (
 				<section className="rounded-xl border border-dashed border-border-subtle px-3 py-4">
-					<h3 className="text-body font-medium text-foreground">{t("settings.connections.computer.title")}</h3>
-					<p className="mt-1 text-label text-muted-foreground">{t("settings.connections.computer.unavailable")}</p>
+					<h3 className="text-body font-medium text-foreground">{t("settings.connections.ssh.title")}</h3>
+					<p className="mt-1 text-label text-muted-foreground">{t("settings.connections.ssh.unavailable")}</p>
 				</section>
 			) : null}
 			{props.remoteAvailable !== false ? (
@@ -463,6 +459,68 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+		</div>
+	);
+}
+
+export function ConnectionsTab(props: ConnectionsTabProps) {
+	const setConnectedWorkbenchOpen = useSetAtom(connectedWorkbenchOpenAtom);
+	const [addingComputer, setAddingComputer] = useState(false);
+	const remoteComputerAvailable = props.remoteAvailable !== false;
+
+	return (
+		<div className="flex min-w-0 flex-col gap-3">
+			<div className="flex min-w-0 flex-col gap-1">
+				<h2 className="text-body font-medium text-foreground">{t("settings.connections.title")}</h2>
+				<p className="text-label text-muted-foreground">{t("settings.connections.intro")}</p>
+			</div>
+			<Tabs defaultValue="phone" className="min-w-0">
+				<TabsList variant="line" aria-label={t("settings.connections.title")}>
+					<TabsTrigger value="phone">{t("settings.connections.tabs.phone")}</TabsTrigger>
+					<TabsTrigger value="ssh">{t("settings.connections.tabs.ssh")}</TabsTrigger>
+					<TabsTrigger value="computer">{t("settings.connections.tabs.computer")}</TabsTrigger>
+				</TabsList>
+				<TabsContent value="phone" className="min-w-0 pt-3">
+					<div className="mb-3 flex min-w-0 flex-col gap-1">
+						<h3 className="text-body font-medium text-foreground">{t("settings.connections.phone.title")}</h3>
+						<p className="text-label text-muted-foreground">{t("settings.connections.phone.description")}</p>
+					</div>
+					<MobilePairingSection {...props.phone} />
+				</TabsContent>
+				<TabsContent value="ssh" className="min-w-0 pt-3">
+					<div className="mb-3 flex min-w-0 flex-col gap-1">
+						<h3 className="text-body font-medium text-foreground">{t("settings.connections.ssh.title")}</h3>
+						<p className="text-label text-muted-foreground">{t("settings.connections.ssh.description")}</p>
+					</div>
+					<SshServersPane {...props} />
+				</TabsContent>
+				<TabsContent value="computer" className="min-w-0 pt-3">
+					<section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border-subtle bg-bg-panel p-4">
+						<div className="flex min-w-0 items-start gap-3">
+							<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+								<Monitor className="size-4" />
+							</span>
+							<div className="min-w-0">
+								<h3 className="text-body font-medium text-foreground">{t("settings.connections.computer.title")}</h3>
+								<p className="mt-1 text-label text-muted-foreground">{t("settings.connections.computer.description")}</p>
+							</div>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							<Button size="sm" disabled={!remoteComputerAvailable} onClick={() => setAddingComputer(true)}>
+								<Plus className="size-4" aria-hidden="true" />
+								{t("settings.connections.computer.add")}
+							</Button>
+							<Button variant="secondary" size="sm" disabled={!remoteComputerAvailable} onClick={() => setConnectedWorkbenchOpen(true)}>
+								<Monitor className="size-4" aria-hidden="true" />
+								{t("settings.connections.computer.openWorkbench")}
+							</Button>
+						</div>
+						<p className="text-label text-muted-foreground">{t("settings.connections.computer.workbenchHint")}</p>
+						{!remoteComputerAvailable ? <p className="text-label text-muted-foreground">{t("settings.connections.computer.unavailable")}</p> : null}
+					</section>
+				</TabsContent>
+			</Tabs>
+			{addingComputer ? <AddHostDialog onClose={() => setAddingComputer(false)} onChanged={() => undefined} /> : null}
 		</div>
 	);
 }
