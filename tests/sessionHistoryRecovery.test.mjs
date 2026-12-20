@@ -91,6 +91,21 @@ function streamingHistory() {
 	return { store, get, send, prepend };
 }
 
+test("停止后尾部快照向前多覆盖一轮，只消除接缝重复，不裁掉已经读到的开头", () => {
+	const { reconcileHistoryPrefix } = load("src/renderer/src/atoms/session-history-atoms.ts");
+	const messages = Array.from({ length: 72 }, (_, i) => ({ ...row(i), role: i % 2 ? "assistant" : "user" }));
+	const history = { messages, nextBefore: null, version: "1:500" };
+	const segment = [...messages.slice(-2), row(72)];
+	const result = reconcileHistoryPrefix(history, segment, "1:500");
+	assert.deepEqual(
+		Array.from([...result.messages, ...segment], (m) => m.id),
+		[...messages, row(72)].map((m) => m.id),
+	);
+	assert.equal(result.nextBefore, null);
+	assert.equal(result.recoveryBeforeEntryId, undefined);
+	assert.equal(reconcileHistoryPrefix(history, segment, "2:400"), undefined);
+});
+
 test("连续输出只改末尾，不能让在途的历史页、定位和向后翻页一直失效", () => {
 	const { store, get, send, prepend } = streamingHistory();
 	const first = get().revision;

@@ -97,5 +97,13 @@ for (const mode of ["滚轮", "刻度跳转"])
 		await expect(first).toBeInViewport({ timeout: 10_000 });
 		await expect(timeline).toContainText("answer-1");
 		await expect(window.locator(".composer-send-primary")).toHaveAttribute("aria-label", "停止");
+		// 停止时宿主重发的尾部窗口会向前多覆盖一轮，不能把正在看的首条裁掉。
+		const y = () => first.evaluate((el) => el.getBoundingClientRect().top);
+		const top = await y();
+		const send = window.locator(".composer-send-primary");
+		await send.click();
+		await expect(send).toHaveAttribute("aria-label", "发送", { timeout: 15000 });
+		await expect(first).toBeInViewport();
+		expect(Math.abs((await y()) - top)).toBeLessThan(2);
 		await expect(window.locator(".message-timeline-host").getByRole("alert")).toHaveCount(0);
 	});

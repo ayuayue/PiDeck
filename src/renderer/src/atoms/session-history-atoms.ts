@@ -240,10 +240,8 @@ export function reconcileHistoryPrefix(history: SessionMessageCacheEntry["histor
 		}
 		return undefined;
 	}
-	// 无滑出轮且前缀未被触碰：保留原对象引用，避免无谓的 atom 更新
-	if (slideMessages.length === 0 && messages.length === (history?.messages.length ?? 0)) {
-		return history;
-	}
+	// 快照与前缀重叠只会减少驻留量，不应再按自动滑出轮的预算裁掉用户翻到的开头。
+	if (history && !slideMessages.length) return messages.length === history.messages.length ? history : { ...history, messages };
 	// 仅 slideOut 重建前缀时，用滑出轮最旧条目作为可恢复边界。
 	const nextBeforeEntryId = history ? history.nextBeforeEntryId : entryIdOf(slideMessages.find(entryIdOf));
 	return boundHistoryPrefix({
