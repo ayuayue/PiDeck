@@ -3,88 +3,83 @@ import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { quickMessageHookHost } from "./helpers/quickMessageHookHost.mjs";
 
-/**
- * 「安静收起」按时刻判定的行为回归。
- *
- * 用户反馈（2026-11）：最后一轮的执行过程「有时候不折叠」，不稳定触发；并且最后一轮
- * 收起时，上面几轮手动展开的过程应该一起收掉。两条漏收路径：
- * ① timeline 的收起信号原本是自增计数器，终态 flush 让 run 换 id 重挂载时会被当成
- *    旧信号吞掉，同时初始态又按记忆把展开恢复了；
- * ② 信号到达那一刻 `hasFinalAnswer` 还没落位（终态 messages 晚于 idle 边沿），旧实现
- *    先把标记消费掉再门控，之后即使最终回答补齐也不会再收。
- * 现在信号是时刻戳（autoCollapseAt），与记忆里的写入时刻比较，重挂载与迟到都能判定。
- */
-
-function setup() {
+function setup(initial = {}) {
 	const host = quickMessageHookHost();
-	const { useTurnExecution } = loadTsCommonJs("src/renderer/src/components/session/turn/useTurnExecution.ts", {
-		stubs: { react: host.react },
-	});
-	const writes = [];
-	let options = {
-		runId: "run-a",
-		agentRunning: true,
-		isComplete: true,
-		hasFinalAnswer: true,
-		isLatestRun: true,
-		expandInterimDuringStream: true,
-		newTurnCollapseTick: 0,
-		sendPinAnimating: false,
-		autoCollapseAt: 0,
-		onStepsVisibleMemoryChange: (visible, atTick, atMs) => writes.push({ visible, atTick, atMs }),
-	};
+	const { useTurnExecution } = loadTsCommonJs("src/renderer/src/components/session/turn/useTurnExecution.ts", { stubs: { react: host.react } });
+	let memory = initial.stepsVisibleMemory;
+	const opts = { runId: "one", isLatestRun: true, agentRunning: true, hasFinalAnswer: false, expandInterimDuringStream: true, newTurnCollapseTick: 1, ...initial };
 	const render = (patch = {}) => {
-		options = { ...options, ...patch };
-		host.render(() => useTurnExecution(options));
-		return options;
+		Object.assign(opts, patch);
+		return host.render(() =>
+			useTurnExecution({
+				...opts,
+				stepsVisibleMemory: memory,
+				onStepsVisibleMemoryChange: (entry) => {
+					memory = entry;
+				},
+			}),
+		);
 	};
-	const state = () => host.render(() => useTurnExecution(options));
-	return { render, state, unmount: () => host.unmount(), writes };
+	return {
+		render,
+		get memory() {
+			return memory;
+		},
+		unmount: host.unmount,
+	};
 }
-
-test("①流式中展开、run 换 id 重挂载后仍会被安静收起", () => {
+const finished = { agentRunning: false, hasFinalAnswer: true };
+test("正文和结束信号先后到达时，两者都具备才收起", () => {
+	for (const first of [{ agentRunning: false }, { hasFinalAnswer: true }]) {
+		const h = setup();
+		assert.equal(h.render().stepsVisible, true);
+		assert.equal(h.render(first).stepsVisible, true);
+		assert.equal(h.render(finished).stepsVisible, false);
+	}
+});
+test("运行时手动收起不反弹，重新打开也只保持到这一轮完成", () => {
 	const h = setup();
-	// 流式期间：设置① 展开，记忆写在 t=1000
-	h.render();
-	assert.equal(h.state().stepsVisible, true);
-	const memory = { visible: true, atTick: 0, atMs: 1000 };
-
-	// 终态 flush 让 run 换 id：卸载重挂（tick 级信号在这一刻已经没有区分度）
+	h.render().toggleSteps();
+	assert.equal(h.render().stepsVisible, false);
+	h.render().toggleSteps();
+	assert.equal(h.render().stepsVisible, true);
+	const old = h.memory;
+	assert.equal(h.render(finished).stepsVisible, false);
+	assert.equal(h.memory, undefined);
+	assert.equal(setup({ ...finished, stepsVisibleMemory: old }).render().stepsVisible, false);
+});
+test("读完后手动展开，重挂载与别的回复完成都不改变意愿；新一轮之后允许再次打开", () => {
+	const h = setup(finished);
+	h.render().toggleSteps();
+	const saved = h.memory;
 	h.unmount();
-	h.render({
-		runId: "run-a2",
-		agentRunning: false,
-		autoCollapseAt: 2000,
-		stepsVisibleMemory: memory,
-	});
-	assert.equal(h.state().stepsVisible, false, "收起时刻晚于记忆写入，重挂载后必须保持收起");
+	const other = setup();
+	other.render();
+	assert.equal(other.render(finished).stepsVisible, false);
+	const back = setup({ ...finished, stepsVisibleMemory: saved, isLatestRun: false });
+	assert.equal(back.render().stepsVisible, true);
+	assert.equal(back.render({ newTurnCollapseTick: 2, sendPinAnimating: true }).stepsVisible, true);
+	assert.equal(back.render({ sendPinAnimating: false }).stepsVisible, false);
+	back.render().toggleSteps();
+	assert.equal(back.render().stepsVisible, true);
+	back.render().toggleSteps();
+	assert.equal(back.render().stepsVisible, false);
 });
-
-test("②收起时刻先到、最终回答后到：补齐后仍然收起", () => {
+test("失败、中断、断开或没有最终正文：保留当前过程；只看旧历史不自动打开", () => {
 	const h = setup();
 	h.render();
-	assert.equal(h.state().stepsVisible, true);
-	h.render({ agentRunning: false, hasFinalAnswer: false, autoCollapseAt: 2000 });
-	assert.equal(h.state().stepsVisible, true, "没有最终回答时不能收（会只剩空壳）");
-	h.render({ hasFinalAnswer: true });
-	assert.equal(h.state().stepsVisible, false, "最终回答落位后同一时刻要补收，标记不能被提前消费");
-	// 收起同时清记忆（下次挂载回到折叠）
-	assert.equal(h.writes.at(-1)?.visible, undefined);
+	assert.equal(h.render({ agentRunning: false }).stepsVisible, true);
+	assert.equal(h.render({ isLatestRun: false }).stepsVisible, true, "错误卡排在后面不等于开启新一轮");
+	assert.equal(h.render({ agentRunning: true }).stepsVisible, true);
+	assert.equal(h.render(finished).stepsVisible, false);
+	assert.equal(setup({ agentRunning: false }).render().stepsVisible, false);
+	assert.equal(setup({ expandInterimDuringStream: false }).render().stepsVisible, false);
 });
-
-test("③更早的轮次也被同一次收起带走（用户诉求）", () => {
-	const h = setup();
-	h.render({ runId: "run-old", isLatestRun: false });
-	assert.equal(h.state().stepsVisible, true, "旧轮次挂载时按记忆/设置展开");
-	h.render({ autoCollapseAt: 2000 });
-	assert.equal(h.state().stepsVisible, false, "最后一轮收起时，上面开着的轮次一并收起");
-});
-
-test("④用户在收起之后亲手展开：重挂载仍恢复展开状态", () => {
-	const h = setup();
-	h.render({ agentRunning: false, autoCollapseAt: 2000, stepsVisibleMemory: { visible: true, atTick: 0, atMs: 3000 } });
-	assert.equal(h.state().stepsVisible, true, "比收起时刻更晚的展开意愿是用户最新意图");
-	// 手动点开写入新时刻，再次重挂载仍然展开
-	h.render({ stepsVisibleMemory: { visible: true, atTick: 0, atMs: 4000 } });
-	assert.equal(h.state().stepsVisible, true);
+test("无会话预览只记本行，复用行后不继承", () => {
+	const host = quickMessageHookHost();
+	const { useTurnExecution } = loadTsCommonJs("src/renderer/src/components/session/turn/useTurnExecution.ts", { stubs: { react: host.react } });
+	const view = (runId) => host.render(() => useTurnExecution({ ...finished, runId }));
+	view("a").toggleSteps();
+	assert.equal(view("a").stepsVisible, true);
+	assert.equal(view("b").stepsVisible, false);
 });

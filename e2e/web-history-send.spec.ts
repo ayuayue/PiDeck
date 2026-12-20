@@ -216,3 +216,34 @@ test("web history: reloading mid-turn converges to the persisted reply", async (
 	await expect(page.locator(".assistant-text", { hasText: "second" })).toHaveCount(1, { timeout: 40_000 });
 	await expect(page.locator(".user-bubble", { hasText: "second" })).toHaveCount(1);
 });
+
+test("网页版手动查看正在输出的过程，回答完成后自动收起，断线重连后仍可复查", async ({ app }) => {
+	test.setTimeout(105_000);
+	expect(await waitForHealthy()).toBe(true);
+	const page = await app.firstWindow();
+	await page.goto(BASE);
+	await expect(page.locator("textarea#prompt")).toBeVisible({ timeout: 20000 });
+	await seedTwoTitledSessions(page);
+	const prompt = "PROCESS 2 SLOW check";
+	await page.locator("textarea#prompt").fill(prompt);
+	await page.keyboard.press("Enter");
+	const toggle = page.locator(".execution-fold > button").last();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await toggle.press("Enter");
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await toggle.press("Enter");
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	const answer = page.locator(".assistant-text", { hasText: "Mock 回复：「" + prompt + "」流式渲染验证完成" });
+	await expect(answer).toHaveCount(1, { timeout: 30000 });
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await page.context().setOffline(true);
+	await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(false);
+	await page.context().setOffline(false);
+	await expect.poll(() => page.evaluate(() => navigator.onLine)).toBe(true);
+	await page.reload();
+	await expect(answer).toHaveCount(1, { timeout: 30000 });
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await toggle.click();
+	await expect(page.locator(".execution-fold-details")).toContainText("phase-0");
+	await expect(answer).toHaveCount(1);
+});

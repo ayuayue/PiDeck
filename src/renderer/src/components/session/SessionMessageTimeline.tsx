@@ -32,7 +32,6 @@ import { t } from "../../i18n";
 import { cn } from "../../lib/utils";
 import { Loader2, LoaderCircle, Power } from "lucide-react";
 import { showNotice } from "../../utils/notice";
-import { isLiveRuntimeStatus } from "../../utils/sessionCommands";
 import { composeFailureNotice, isRetryStatusMessage, reduceFailureNoticePass, type FailureNoticePassState } from "./timelineFailureNotice";
 import { SessionStartSurface } from "./SessionStartSurface";
 import { SessionTimelineOpeningState } from "./SessionTimelineOpeningState";
@@ -52,9 +51,6 @@ import { REVEAL_TIMELINE_ENTRY_EVENT, REVEAL_TIMELINE_ENTRY_TIMEOUT_MS } from ".
 
 type TurnRowProps = ComponentProps<typeof TurnRow>;
 type UserBubbleProps = ComponentProps<typeof UserBubble>;
-
-/** 一轮结束后、用户无操作的自动收起等待时间。 */
-const TURN_SETTLE_IDLE_COLLAPSE_MS = 1500;
 
 // 失败/重试 toast 去重必须放模块级：分屏多栏、切走再切回都会重挂 effect。
 // 重试签名尤其不能放组件 ref——旧实现 lastRetryToastRef 在 sessionId 变化时被清空，
@@ -131,7 +127,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const sessionId = props.sessionId;
 	const session = useAtomValue(sessionRecordByIdAtomFamily(sessionId));
 	const runtime = useAtomValue(sessionRuntimeBySessionIdAtomFamily(sessionId));
-	const hasLiveRuntime = Boolean(runtime?.agentId) && isLiveRuntimeStatus(runtime?.status);
 	const messageLoadStateSelector = useMemo(() => selectAtom(sessionMessageLoadStateAtom, (states) => states[sessionId], Object.is), [sessionId]);
 	const sendStateSelector = useMemo(() => selectAtom(sessionSendStateByIdAtom, (states) => states[sessionId], Object.is), [sessionId]);
 	const messageLoadState = useAtomValue(messageLoadStateSelector);
@@ -223,11 +218,17 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const sessionRuntimeBusy = modernSurfaceState.isBusy;
 	// Pi can compact immediately after agent_end. Keep the session busy during that
 	// file rewrite, but finalize the just-completed model turn in the timeline.
-	const { isCompacting, isRuntimeBusy, isTurnRunning } = deriveTimelineRunActivity({
+	const {
+		isCompacting,
+		isRuntimeBusy,
+		isTurnRunning: activeTurn,
+	} = deriveTimelineRunActivity({
 		isRuntimeBusy: sessionRuntimeBusy,
 		isCompacting: activeRuntimeState?.isCompacting,
 		isTurnActive: activeRuntimeState?.isTurnActive,
 	});
+	// 独立历史页的末轮不是正在输出的那一轮。
+	const isTurnRunning = activeTurn && !controller.hasNewerMessages;
 	const cancellingUi = false;
 	// ── 滚动接近顶部自动加载历史（2026-11 轮次模型）──
 	// 监听器已迁移到 useSessionTimelineController（程序化滚动抑制在同一 owner）：
@@ -256,18 +257,7 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 	const [freshMessageIds, setFreshMessageIds] = useState<ReadonlySet<string>>(() => new Set());
 	const seenTailMessageIdRef = useRef<string | undefined>(undefined);
 	const freshTimersRef = useRef<Map<string, number>>(new Map());
-	// 「安静收起」时刻（epoch ms）：1.5s idle 计时后写入，传给时间线上所有 agent 轮。
-	// 用时刻而不是计数器：run 会因终态 flush 换 id 重挂载，计数器在重挂载时会被当成
-	// 旧信号吞掉（2026 用户反馈「最后一轮有时候不折叠」），时刻可以和记忆写入时刻比较。
-	const [latestTurnSettledAt, setLatestTurnSettledAt] = useState(0);
 	const lastSessionIdRef = useRef(sessionId);
-	// 最新轮结束后的「阅读停顿 → 布局稳定 → 最终回答定位」流水线：
-	// 定时器只由状态边界取消（会话切换/新一轮/离开跟随），不监听任何输入事件。
-	const turnSettleIdleTimerRef = useRef<number | undefined>(undefined);
-	const turnSettleScrollTimerRef = useRef<number | undefined>(undefined);
-	/** 已排定流水线的 run id：同 run 重复 arm 直接复用，避免双调度。 */
-	const turnSettleIdleLastRunRef = useRef<string | undefined>(undefined);
-	const latestRunIdRef = useRef<string | undefined>(undefined);
 	// 会话内容就绪淡入：isConversationLoading true→false（切会话历史加载完成）时，
 	// 给 MessageScroller 挂一次 160ms 淡入动画类，与骨架屏消失衔接，避免整块瞬间出现。
 	// 触发必须用 useLayoutEffect（paint 前同步）：若用 useEffect，内容会先以正常透明度
@@ -291,7 +281,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		// 会话切换时重置：新会话的首帧（历史加载）不播动画。
 		if (lastSessionIdRef.current === sessionId) return;
 		lastSessionIdRef.current = sessionId;
-		wasRuntimeBusyRef.current = isRuntimeBusy;
 		seenTailMessageIdRef.current = undefined;
 		setFreshMessageIds(new Set());
 		// retain 是「关闭多选后不缩窗」的会话内状态：切会话必须复位，否则新会话的窗口裁剪
@@ -303,17 +292,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		setMultiSelectExporting(false);
 		for (const timer of freshTimersRef.current.values()) window.clearTimeout(timer);
 		freshTimersRef.current.clear();
-		if (turnSettleIdleTimerRef.current !== undefined) {
-			window.clearTimeout(turnSettleIdleTimerRef.current);
-			turnSettleIdleTimerRef.current = undefined;
-		}
-		if (turnSettleScrollTimerRef.current !== undefined) {
-			window.clearTimeout(turnSettleScrollTimerRef.current);
-			turnSettleScrollTimerRef.current = undefined;
-		}
-		turnSettleIdleLastRunRef.current = undefined;
-		latestRunIdRef.current = undefined;
-		setLatestTurnSettledAt(0);
 	}, [sessionId]);
 
 	// ── 失败/重试 toast：只对「当前会话加载完成后新出现」的诊断弹 ──
@@ -475,89 +453,15 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 		return item.kind === "message" ? item.message.id : item.id;
 	};
 	const lastDisplayedItemId = renderMessageId(displayRuns[displayRuns.length - 1]);
+	// 排队时最后一条可能是用户消息。只有真实末页的最后一个助手轮能接收实时正文。
 	const latestAgentRunId = useMemo(() => {
+		if (controller.hasNewerMessages) return undefined;
 		for (let index = displayRuns.length - 1; index >= 0; index -= 1) {
 			const item = displayRuns[index];
 			if (item?.kind === "agent-run") return item.id;
 		}
 		return undefined;
-	}, [displayRuns]);
-	// 「最后一个 agent-run」：live 挂载门的判定基准。不能按最后一条显示条目判定：
-	// steer 排队期显示数组以用户消息结尾（新轮尚未产生首条消息），最后一条 agent-run
-	// 才是真正的流式轮；反过来若门控放宽到任意轮，被 steer 打断的旧轮（尾部是空文本
-	// interim）会挂上会话级流式槽，把新一轮正文在旧轮底部再打印一遍（同一中间回复
-	// 前后双份，2026-08 回归）。
-	// 注意：这个判定只用于 live 挂载门——isLatestRun/busy 仍按「最后一条显示条目」
-	// 判定，否则普通发送的激活等待期（用户消息在末尾）会把上一轮已完成、已提升的
-	// 最终回答重新降级，导致最终回答暂时消失。
-	const lastAgentRunIndex = useMemo(() => {
-		for (let index = displayRuns.length - 1; index >= 0; index -= 1) {
-			if (displayRuns[index].kind === "agent-run") return index;
-		}
-		return -1;
-	}, [displayRuns]);
-
-	// ── 最新轮结束后的 1.5s idle 自动收起 ──
-	// 仅存活 Agent 实例在跟底时安排；纯历史浏览不自动改变阅读位置。
-	// 鼠标移动、输入草稿不取消，真实上滚读历史会退出跟随。
-	const wasRuntimeBusyRef = useRef(isRuntimeBusy);
-	// 1.5s 后再复核，而不是沿用安排时刻的快照（见下方定时器注释）。
-	// 这两个值只给定时器读，不进 effect 依赖：autoScroll 若进依赖，终态 flush 期间
-	// 一次短暂离开底部的翻转就会触发 effect 清理，把刚安排的收起定时器清掉。
-	const isRuntimeBusyRef = useRef(isRuntimeBusy);
-	isRuntimeBusyRef.current = isRuntimeBusy;
-	const autoScrollRef = useRef(controller.autoScroll);
-	autoScrollRef.current = controller.autoScroll;
-
-	useEffect(() => {
-		const latestRun = lastAgentRunIndex >= 0 ? displayRuns[lastAgentRunIndex] : undefined;
-		latestRunIdRef.current = latestRun?.kind === "agent-run" ? latestRun.id : undefined;
-	}, [displayRuns, lastAgentRunIndex]);
-
-	// 回复完结后不再「自动滚回答案开头」（旧"安静收起"/完结定位已删除）。
-	// 自动滚动只发生在「发送那一刻」：由 controller 对新 user 行做一次性置顶动画。
-	// 完结后视口应保持用户在离开时的位置不变；会话切换由 controller 的恢复逻辑负责。
-	useEffect(() => {
-		const wasBusy = wasRuntimeBusyRef.current;
-		wasRuntimeBusyRef.current = isRuntimeBusy;
-		const clearIdle = () => {
-			if (turnSettleIdleTimerRef.current !== undefined) {
-				window.clearTimeout(turnSettleIdleTimerRef.current);
-				turnSettleIdleTimerRef.current = undefined;
-			}
-			if (turnSettleScrollTimerRef.current !== undefined) {
-				window.clearTimeout(turnSettleScrollTimerRef.current);
-				turnSettleScrollTimerRef.current = undefined;
-			}
-			turnSettleIdleLastRunRef.current = undefined;
-		};
-		if (isRuntimeBusy || !hasLiveRuntime) {
-			clearIdle();
-			return;
-		}
-		if (!wasBusy) return;
-		// 「运行中 → 停转」边沿仅用于让旧的 settled 流水线失效；不再调度任何定位。
-		// 仍保留「1.5s 阅读停顿 → 自动收起最新轮」的让读不托苏。
-		const latestRunId = latestRunIdRef.current;
-		if (!latestRunId) return clearIdle;
-		if (turnSettleIdleTimerRef.current !== undefined) {
-			window.clearTimeout(turnSettleIdleTimerRef.current);
-		}
-		turnSettleIdleLastRunRef.current = latestRunId;
-		turnSettleIdleTimerRef.current = window.setTimeout(() => {
-			turnSettleIdleTimerRef.current = undefined;
-			// 触发条件在 1.5s 后复核，而不是沿用安排时刻的快照：
-			// - DSH 的 idle 边沿先于终态 messages flush 到达，末轮会在窗口内重新分组
-			//   （run id 变化）；按安排时 id 相等判断会永久跳过收起（用户反馈
-			//   「DSH 会话结束后执行过程不自动折叠」）；
-			// - 终态 flush 也可能让视口短暂离开底部，1.5s 后已回到底部仍应收起。
-			// 用户真实上滚阅读时 autoScroll 保持 false，这里跳过（不打扰阅读）。
-			if (isRuntimeBusyRef.current || !autoScrollRef.current || !latestRunIdRef.current) return;
-			turnSettleIdleLastRunRef.current = undefined;
-			setLatestTurnSettledAt(Date.now());
-		}, TURN_SETTLE_IDLE_COLLAPSE_MS);
-		return clearIdle;
-	}, [hasLiveRuntime, isRuntimeBusy, runtime?.agentId, runtime?.runtimeGeneration, sessionId]);
+	}, [displayRuns, controller.hasNewerMessages]);
 
 	// 虚拟化负责完整已加载区间，滚动不再扩大轮次窗口。
 	controller.windowExpandableRef.current = false;
@@ -764,9 +668,6 @@ export function SessionMessageTimeline(props: SessionMessageTimelineProps) {
 					agentRunning={isRunStreaming}
 					isLatestRun={item.id === lastDisplayedItemId}
 					isLastAgentRun={item.id === latestAgentRunId}
-					// 所有轮次都收：最后一轮收起时，上面几轮还开着的过程一并收掉
-					// （最新轮自己在 hook 里还有「必须有最终回答」的门控）。
-					autoCollapseAt={latestTurnSettledAt}
 					onOpenExternal={props.onOpenExternal}
 					onOpenFile={props.onOpenFile}
 					onDiffFile={props.onDiffFile}
