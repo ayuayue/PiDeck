@@ -1,7 +1,8 @@
 import { memo, useCallback, useState, type ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import { usePauseProcessFollow } from "./turn/useProcessEntryStickyHeader";
-import { Brain, Check, ChevronDown, ChevronRight, CircleX, FileText, Folder, Globe2, Loader2, MessageCircle, Network, Scissors, Search, Square, SquarePen, Terminal, Wrench } from "lucide-react";
+import { Brain, Check, ChevronRight, CircleX, FileText, Folder, Globe2, Loader2, MessageCircle, Network, Scissors, Search, Square, SquarePen, Terminal, Wrench } from "lucide-react";
+import { CollapseMotion } from "../motion/collapse-motion";
 import { countTextLines, getToolEditDiff, getToolFilePath, parseToolArgs, type ToolGroupItem } from "../app/AppUtils";
 import { t } from "../../i18n";
 import { formatAskTitle } from "../../utils/askUi";
@@ -367,7 +368,7 @@ export const ToolCard = memo(function ToolCard(props: {
 										</span>
 									)}
 									{subagentActivity != null && <SubagentProgress activity={subagentActivity} />}
-									{expanded ? <ChevronDown size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" /> : <ChevronRight size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" />}
+									<ChevronRight size={14} className={cn("shrink-0 self-center text-text-faint transition-transform duration-base ease-out-quint", expanded && "rotate-90")} aria-hidden="true" />
 									{!isSkillRead && kindLabel && <span className="tool-card-kind self-center">{kindLabel}</span>}
 									{statusBadge && <span className="inline-flex self-center">{statusBadge}</span>}
 									{isAskCard && askCard?.question ? (
@@ -401,9 +402,9 @@ export const ToolCard = memo(function ToolCard(props: {
 							)}
 						</div>
 						{props.message.images && props.message.images.length > 0 && <ToolResultImages images={props.message.images} />}
-						{expanded && props.sessionId && typeof props.message.meta?.deferredImageCount === "number" && typeof props.message.meta.entryId === "string" && <DeferredToolImages key={props.message.meta.entryId} sessionId={props.sessionId} entryId={props.message.meta.entryId} />}
-						{expanded && (
-							<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
+						<CollapseMotion open={expanded} overflowVisibleWhenOpen>
+							{props.sessionId && typeof props.message.meta?.deferredImageCount === "number" && typeof props.message.meta.entryId === "string" && <DeferredToolImages key={props.message.meta.entryId} sessionId={props.sessionId} entryId={props.message.meta.entryId} />}
+							<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default">
 								{isAskCard && askCard ? (
 									<div className="ask-question-card-tool-inner">
 										<div className="ask-question-card-title">
@@ -506,7 +507,7 @@ export const ToolCard = memo(function ToolCard(props: {
 									</div>
 								)}
 							</div>
-						)}
+						</CollapseMotion>
 					</section>
 				</ContextMenuTrigger>
 				{/* 右键菜单：复制完整输出 / 打开目标文件（与行尾悬浮按钮同一入口）。 */}

@@ -33,8 +33,8 @@ test("scroll context exists and defaults to false outside a group body", () => {
 
 test("group body provides the context only while open", () => {
 	const group = groupStepSource();
-	// Provider 必须包住整个组体，且只在 props.open 分支内（收起时不该有组内语境）。
-	assert.ok(/\{props\.open\s*&&\s*\([\s\S]*?<ProcessGroupBodyScrollContext\.Provider\s+value=\{true\}>/.test(group), "group body must open the provider inside the props.open branch");
+	// Provider 必须包住整个组体，且位于 CollapseMotion(open={props.open}) 内（折叠稳态不挂载，收起过渡播完即卸载）。
+	assert.ok(/<CollapseMotion\s+open=\{props\.open\}\s+presence=\{bodyPresence\}[\s\S]*?<ProcessGroupBodyScrollContext\.Provider\s+value=\{true\}>/.test(group), "group body must open the provider inside CollapseMotion(open={props.open})");
 	assert.ok(group.indexOf("<ProcessGroupBodyScrollContext.Provider") < group.indexOf("data-process-group-content"), "provider must wrap the group content");
 	assert.ok(group.indexOf("data-process-group-content") < group.indexOf("</ProcessGroupBodyScrollContext.Provider>"), "provider must close after the group content");
 });

@@ -74,7 +74,7 @@ import { migrateDevUserData } from "./projects/devUserDataMigration";
 import { isMainWindowFocused } from "./notifications/alertFocusGate";
 import { resolveNotificationLogoUri } from "./notifications/notificationToast";
 import { notifyAutomationRunFinished } from "./notifications/automationToast";
-import { notifyAskPending as notifyAgentAskPending, notifySessionFinished, type AgentToastDeps } from "./notifications/agentToast";
+import { createNotificationActivation, type AgentToastDeps } from "./notifications/agentToast";
 import { configureWindowsToastHost, consumeToastHostReveal, stopWindowsToastHost } from "./notifications/windowsToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
@@ -203,8 +203,9 @@ app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 if (process.platform === "win32") {
 	const appUserModelId = resolveAppUserModelId({ isDevBuild, devUserDataDirName, devGitBranch });
 	app.setAppUserModelId(appUserModelId);
-	// 开发版的 AUMID 没有正式应用入口，foreground toast 会让 Windows 裸启动 electron.exe；开发版保留 Electron 自带 click 唤回。
-	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null), app.isPackaged);
+	// dev 通道（未打包与 dev 安装包）与未打包 Electron 共用 AUMID，foreground toast 可能被开始菜单里
+	// 目标为裸 electron.exe 的 Electron.lnk 接走；dev 通道保留 Electron 自带 protocol 深链唤回。
+	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null), isDevBuild);
 	// 任务栏按钮的身份（图标）靠更新「开始菜单里目标为本程序」的快捷方式，登记 AUMID 供其匹配，
 	// 见 appTaskbarIdentity.ts（注册表 DisplayName/IconUri 只作用于通知，别往那条路上走）。
 	registerTaskbarIdentityAumid(appUserModelId);
@@ -2272,8 +2273,8 @@ function trackMainWindowVisualIntent(window: BrowserWindow): void {
  */
 function revealMainWindow(window: BrowserWindow): void {
 	if (window.isDestroyed()) return;
-	// 宿主已在点击当帧做了还原动画。再置顶抢前台会把动画掐掉。
-	if (process.platform === "win32" && consumeToastHostReveal()) {
+	// 宿主已前置时不打断系统动画；窗口重建或仍隐藏时不能吞掉唤回请求。
+	if (process.platform === "win32" && consumeToastHostReveal() && !window.isMinimized() && window.isVisible()) {
 		if (typeof window.setSkipTaskbar === "function") window.setSkipTaskbar(false);
 		return;
 	}
@@ -2286,7 +2287,7 @@ function revealMainWindow(window: BrowserWindow): void {
 	window.show();
 	if (plan.fullscreenAfterShow) window.setFullScreen(true);
 	window.focus();
-	if (process.platform === "win32") {
+	if (process.platform === "win32" && !window.isFocused()) {
 		// Windows 前置窗口用「临时置顶再取消」hack 抢前台（直接 focus 可能被前台锁拦截）。
 		// 必须原样还原用户置顶状态，否则会把用户手动置顶的窗口取消置顶；
 		// 已置顶的窗口本身就在最前，无需重复 hack。
@@ -2753,6 +2754,8 @@ function mainCopy(key: MainProcessTranslationKey, params?: Record<string, string
 	return mainProcessT(currentMainProcessLocale(), key, params);
 }
 
+const activateNotification = createNotificationActivation(queueFocusTarget, focusMainWindow, (error) => void appLogger?.warn("agent", "Notification focus failed", { error }));
+
 /**
  * 桌面通知的统一依赖（门控/toast/点击跳转在 notifications/agentToast.ts）。
  * pi 在 AgentManager 内部用同一份 showAgentToast；ACP/DSH 与「非 pi 完成」订阅走这里。
@@ -2764,10 +2767,7 @@ function agentToastDeps(): AgentToastDeps {
 		getWindow: () => mainWindow,
 		logoUri: () => resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
 		translate: (key, params) => mainCopy(key, params),
-		activate: (sessionId) => {
-			focusMainWindow();
-			if (sessionId) queueFocusTarget({ sessionId });
-		},
+		activate: activateNotification,
 		logger: appLogger,
 	};
 }
@@ -3816,6 +3816,7 @@ app
 					return [];
 				}
 			},
+			agentToastDeps,
 		);
 		// 桌面端专用技能只经 spawn 时的 --skill 注入；TUI 不扫内置目录，自然不会加载。
 		agentManager.setBundledSkillResolver(() => skillManager.getBundledSkillLoadPaths());
@@ -4298,10 +4299,7 @@ app
 					windowFocused: isMainWindowFocused(mainWindow),
 					logoUri: resolveNotificationLogoUri({ isPackaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() }),
 					bodyFor: (success) => (success ? mainCopy("mainNotification.automationDone", { name: task.name }) : mainCopy("mainNotification.automationFailed", { name: task.name, error: run.error || run.status })),
-					onClick: () => {
-						focusMainWindow();
-						if (run.sessionId) queueFocusTarget({ sessionId: run.sessionId });
-					},
+					onClick: () => activateNotification(run.sessionId),
 				});
 			},
 			// catalog 变更广播：automation createDraft / dispatch 接受后让侧栏静默重拉，

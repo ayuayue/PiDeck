@@ -103,6 +103,9 @@ export type SessionViewProps = {
 	/** 当前是否有待回答的阻塞式 Ask（与 SessionRuntimeUiOverlay 同代判据）。 */
 	askPanelVisible?: boolean;
 	runtimeUi?: ReactNode;
+	compact?: boolean;
+	pinBottomComposer?: boolean;
+	emptyStateOverride?: ReactNode;
 
 	// ── Terminal dock ──
 	terminalDockVisible: boolean;
@@ -196,6 +199,9 @@ export function SessionView({
 	environmentDialog,
 	runCreateSessionDraft,
 	abortAgent: _abortAgent,
+	compact = false,
+	pinBottomComposer = false,
+	emptyStateOverride,
 }: SessionViewProps) {
 	// 轮次徽章要统计整个会话，不是当前已加载窗口：加载窗口只有尾部若干轮，
 	// 单看 sessionTimeline.messages 会把 62 轮的会话显示成 9 轮（真机反馈 2026-10-31）。
@@ -246,12 +252,14 @@ export function SessionView({
 	// 空会话磁盘就绪后卸底部栏，改由 timeline 内 SessionStartSurface 居中输入。
 	// ACP 激活重放窗口期：输入框必须一开始就钉在底部，否则历史落地时换宿主会丢焦点
 	const acpRestorePending = useAcpHistoryRestorePending(sessionId);
-	const bottomComposerVisible = shouldMountBottomComposer({
-		hasActiveConversation,
-		messageCount: sessionTimeline.visibleMessages.length,
-		isConversationLoading: sessionTimeline.isSurfaceLoading,
-		isHistoryRestorePending: acpRestorePending,
-	});
+	const bottomComposerVisible =
+		pinBottomComposer ||
+		shouldMountBottomComposer({
+			hasActiveConversation,
+			messageCount: sessionTimeline.visibleMessages.length,
+			isConversationLoading: sessionTimeline.isSurfaceLoading,
+			isHistoryRestorePending: acpRestorePending,
+		});
 	// 右侧边栏「会话状态」面板正可见地展示本会话时，输入框上方的待办/子代理折叠条让位给面板
 	//（文件修改已改由每轮末尾的 chip 行走轮次上下文，不再经过面板与 latestAgentRun）。
 	const statusInSidebar = useAtomValue(sessionStatusInSidebarAtom);
@@ -293,6 +301,7 @@ export function SessionView({
 			pendingHistoryMutation,
 			onToast,
 			onQuickPrompt,
+			emptyStateOverride,
 			replyActionsRef: setReplyActionsTarget,
 		}),
 		[
@@ -315,6 +324,7 @@ export function SessionView({
 			pendingHistoryMutation,
 			onToast,
 			onQuickPrompt,
+			emptyStateOverride,
 		],
 	);
 
@@ -345,7 +355,7 @@ export function SessionView({
 	return (
 		<div data-close-scope="session" data-close-id={sessionId} className={splitPane ? `session-split-pane flex h-full min-h-0 flex-col${focused ? " session-split-pane-focused" : ""}` : "contents"} onMouseDown={splitPane ? () => onFocusPane?.() : undefined}>
 			{/* Tab 栏已统一外置；本栏头部显示会话状态徽章、分屏身份标题与运行控制工具条。 */}
-			{(!paneServices.simpleNavigation || splitPane) && (
+			{!compact && (!paneServices.simpleNavigation || splitPane) && (
 				<SessionHeader
 					headerRef={chatHeaderRef}
 					statusSessionId={sessionId}
@@ -410,6 +420,7 @@ export function SessionView({
 								enqueue={enqueueSessionPrompt}
 								ensureSessionId={ensureSessionId}
 								queuePanel={queuePanel}
+								compact={compact}
 								widgets={
 									<>
 										{/* ACP 激活重放期间输入框已经在底部：恢复提示条跟着搬到这一侧，位置不变 */}

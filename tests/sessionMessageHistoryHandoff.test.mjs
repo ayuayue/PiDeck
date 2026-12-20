@@ -57,44 +57,53 @@ function entry(store) {
 	return store.get(atoms.sessionMessagesCacheAtom)[SESSION_ID];
 }
 
+/** 磁盘页入库会按 18 轮上限裁切。交接契约是不丢用户已经看到的那一页，不是把裁掉的旧轮补回来。 */
+function shownDisk(store) {
+	return entry(store).messages;
+}
+
 test("激活后窗口化全量 flush 保留已展示的磁盘历史与分页游标", () => {
 	const store = setup();
+	const shown = shownDisk(store);
+	const cursor = entry(store).page?.nextBefore;
 	// 激活分页：runtime 只持有尾部 6 条（windowStart=34），fileVersion 与磁盘页同版本。
 	store.set(atoms.applySessionRuntimeEventAtom, runtimeMessagesEvent({ messages: DISK_MESSAGES.slice(34), windowStart: 34, totalLength: 40, fileVersion: DISK_PAGE.indexVersion }));
 	const current = entry(store);
 	assert.equal(current.source, "runtime");
 	assert.equal(current.messages.length, 6, "尾部窗口段照常以 runtime 为权威");
 	assert.ok(current.history, "窗口前的磁盘历史必须转成 history 前缀，否则用户眼前的历史会整段消失");
-	assert.equal(current.history.messages.length, 34, "前缀应包含窗口之前已读出的磁盘消息");
-	assert.equal(current.history.nextBefore, 12, "磁盘页游标必须保留，否则上滑无法继续翻历史");
+	assert.equal(current.history.messages.length, shown.length - 6, "前缀应包含窗口之前已经展示的磁盘消息");
+	assert.equal(current.history.nextBefore, cursor, "磁盘页游标必须保留，否则上滑无法继续翻历史");
 	const displayed = [...(current.history?.messages ?? []), ...current.messages];
 	assert.deepEqual(
 		displayed.map((item) => item.id),
-		DISK_MESSAGES.map((item) => item.id),
-		"显示数组必须连续覆盖磁盘历史 + 窗口段，不重复不缺口",
+		shown.map((item) => item.id),
+		"显示数组必须连续覆盖已展示的磁盘历史 + 窗口段，不重复不缺口",
 	);
 });
 
 test("激活时先到的空窗口不得清空用户正在看的历史", () => {
 	const store = setup();
+	const shown = shownDisk(store);
 	// 后台历史尚未读取（或读取失败）：主进程先下发 0 条空窗口。
 	store.set(atoms.applySessionRuntimeEventAtom, runtimeMessagesEvent({ messages: [], totalLength: 0 }));
 	const current = entry(store);
 	assert.equal(current.source, "runtime");
 	assert.equal(current.messages.length, 0);
 	assert.ok(current.history, "空窗口 flush 后磁盘历史必须继续作为前缀展示");
-	assert.equal(current.history.messages.length, DISK_MESSAGES.length, "历史条数不得减少");
+	assert.equal(current.history.messages.length, shown.length, "历史条数不得减少");
 	const displayed = [...(current.history?.messages ?? []), ...current.messages];
-	assert.equal(displayed.length, DISK_MESSAGES.length, "空窗口期间时间线仍显示完整历史");
+	assert.equal(displayed.length, shown.length, "空窗口期间时间线仍显示已展示的历史");
 });
 
 test("预热空窗口期间的回底回收不得删除唯一可见历史，窗口就绪后才允许回收", () => {
 	const store = setup();
+	const shown = shownDisk(store);
 	store.set(atoms.applySessionRuntimeEventAtom, runtimeMessagesEvent({ messages: [], totalLength: 0 }));
 	const pending = entry(store);
 	assert.equal(store.set(atoms.clearSessionHistoryAtom, SESSION_ID), false);
 	assert.equal(entry(store), pending, "拒绝回收必须保留缓存引用和全部历史");
-	assert.equal(entry(store).history.messages.length, DISK_MESSAGES.length);
+	assert.equal(entry(store).history.messages.length, shown.length);
 	store.set(atoms.applySessionRuntimeEventAtom, runtimeMessagesEvent({ messages: DISK_MESSAGES.slice(34), windowStart: 34, totalLength: 40, fileVersion: DISK_PAGE.indexVersion }));
 	assert.equal(store.set(atoms.clearSessionHistoryAtom, SESSION_ID), true);
 	assert.equal(entry(store).history, undefined);
@@ -106,12 +115,13 @@ test("预热空窗口期间的回底回收不得删除唯一可见历史，窗�
 
 test("普通追加（用户发消息落盘）不丢前缀，历史继续可见", () => {
 	const store = setup();
+	const shown = shownDisk(store);
 	// 发消息 → pi 把 prompt 追加进 JSONL → size 变大、mtime 变化：版本字符串必然不同。
 	// 这种「长大」是同一条会话的延续，若按异代丢弃，用户一发送历史就又没了。
 	store.set(atoms.applySessionRuntimeEventAtom, runtimeMessagesEvent({ messages: [...DISK_MESSAGES.slice(34), message(40)], windowStart: 34, totalLength: 41, fileVersion: "222:9999" }));
 	const current = entry(store);
 	assert.ok(current.history, "追加写入不得让历史前缀整段消失");
-	assert.equal(current.history.messages.length, 34);
+	assert.equal(current.history.messages.length, shown.length - 6);
 	assert.equal(current.messages.length, 7, "窗口段包含刚发出的消息");
 });
 

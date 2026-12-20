@@ -3,7 +3,7 @@ import { t } from "../../../i18n";
 import { Button } from "../../ui-shadcn/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../ui-shadcn/tooltip";
 
-/** 吸顶标题唯一的附加操作：只显示图标，悬停/聚焦时说明用途。 */
+/** 思考正文末尾的回到开头入口。 */
 export function ProcessEntryReturnToStart(props: { onClick: () => void }) {
 	// 复用现有多语言的通用滚动文案，保持图标与 Tooltip 的可访问名称一致。
 	const label = t("app.modelScrollToTop");

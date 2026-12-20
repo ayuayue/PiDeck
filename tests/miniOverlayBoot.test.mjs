@@ -55,7 +55,7 @@ test("启动内联脚本保持 CSP 内容哈希授权", () => {
 test("自定义品牌名与 Logo 在 React 之前写入开屏元素", () => {
 	// 开屏节点是 HTML 静态节点，脚本执行时先拿到引用、等 DOMContentLoaded 再赋值
 	const { classes, nodes, dispatch } = runBootstrap("", {
-		"pideck:logo-style:v2": "custom",
+		"pideck:logo-style:v3": "custom",
 		"pideck:custom-logo:v1": "data:image/png;base64,AAA",
 		"pideck:app-name:v1": "我的 PiDeck",
 	});
@@ -70,7 +70,17 @@ test("自定义品牌名与 Logo 在 React 之前写入开屏元素", () => {
 test("未自定义品牌时不改开屏默认值", () => {
 	const { classes, nodes, dispatch } = runBootstrap("");
 	assert.equal(classes.has("logo-custom"), false);
-	assert.ok(classes.has("logo-pi-tui"), "默认应走内置 Logo 样式");
+	assert.equal(classes.size, 0, "默认 PD 无需额外 class");
+	for (const style of ["classic", "pi-tui"]) {
+		assert.ok(runBootstrap("", { "pideck:logo-style:v4": style }).classes.has("logo-" + style));
+	}
+	for (const style of ["custom", "unknown", "pideck"]) {
+		assert.equal(runBootstrap("", { "pideck:logo-style:v4": style }).classes.size, 0);
+	}
+	assert.equal(runBootstrap("", { "pideck:logo-style:v2": "pi-tui" }).classes.size, 0);
+	assert.equal(runBootstrap("", { "pideck:logo-style:v3": "pi-tui" }).classes.size, 0);
+	assert.ok(runBootstrap("", { "pideck:logo-style:v3": "classic" }).classes.has("logo-classic"));
+	assert.equal(runBootstrap("", { "pideck:logo-style:v3": "classic", "pideck:logo-style:v4": "pideck" }).classes.size, 0);
 	nodes.set(".boot-title", { textContent: "PiDeck" });
 	nodes.set(".boot-logo-custom", { src: "keep" });
 	dispatch("DOMContentLoaded");

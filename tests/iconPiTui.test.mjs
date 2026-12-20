@@ -11,16 +11,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, "..");
 const { PI_TUI_COLORS, PI_TUI_LOGO_CELLS } = loadTsCommonJs("src/renderer/src/components/app/piTuiLogoData.ts");
 
-/**
- * 应用图标 pi-tui 风格资源契约：
- * 1) build/icon-pi-tui.svg 与 renderer 的 piTuiLogoData 位图逐格一致（三色像素标），
- *    且容器沿用 classic 的 rx 228 圆角，系统图标固定白底，三色主体占底板宽高的 65%；
- * 2) scripts/make-icon.js 生成带 Dock 留白的 icon-pi-tui.png，以及不加外层留白的 Windows 运行时图标；
- * 3) 打包静态图标（icon.ico / icon.icns / icons/*.png）底图是 pi-tui，而运行时 classic 选项用的
- *    build/icon.png 仍是 pi 字标——两者混淆会让「Logo 风格」切到 classic 时显示成 pi-tui 标。
- * 4) 官网顶栏 logo / favicon（docs-site/public/icon.svg）已换成同一枚 pi-tui 位图，
- *    它是一份手写的 120 视口版本，位图逐格必须与上面同源，否则会出现「站点 logo 与安装包不是同一枚」。
- */
+// 旧版运行时图标保持独立，安装包、开屏和官网默认使用 PD。
 
 /** pi-tui 品牌三色；按容差匹配像素，避免抗锯齿边缘导致的精确比较失败。 */
 const TUI_RGB = [
@@ -70,25 +61,55 @@ test("icon-pi-tui.svg keeps the classic container spec and stays vector-only", (
 	assert.ok(!svg.includes("data:image/png"), "must not embed raster data");
 });
 
-test("官网顶栏 logo 与打包标是同一枚 pi-tui 位图", () => {
-	// 站点 logo 是 120 视口的手写版（容器几何不同，不能直接 `cp` 打包标），
-	// 所以用与 icon-pi-tui.svg 同一套断言锁住 10 格位图，防止「改了一边」的漂移。
-	const svg = fs.readFileSync(path.join(root, "docs-site", "public", "icon.svg"), "utf8");
-
-	const rects = [...svg.matchAll(/<rect x="(\d)" y="(\d)" width="1" height="1" fill="(#(?:[0-9A-Fa-f]{6}))"\/>/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), fill: m[3].toUpperCase() }));
-	assert.equal(rects.length, 10, "site logo must be exactly the 10-cell pi-tui bitmap");
-	for (const [key, colorName] of Object.entries(PI_TUI_LOGO_CELLS)) {
-		const [y, x] = key.split(":").map(Number);
-		const rect = rects.find((r) => r.x === x && r.y === y);
-		assert.ok(rect, `site logo must contain cell ${key}`);
-		assert.equal(rect.fill, PI_TUI_COLORS[colorName].toUpperCase(), `site logo cell ${key} color must match piTuiLogoData`);
-	}
-
-	assert.match(svg, /viewBox="0 0 4 4"/, "bitmap viewport must be 4x4");
-	assert.match(svg, /shape-rendering="crispEdges"/, "pixel mark must not be smoothed");
-	// 经典 π 字标几何：留在站点里说明换标没真正生效（打包标已改 pi-tui 时漏改官网）
-	assert.ok(!svg.includes("165.29 165.29"), "site logo must not keep the classic lettermark geometry");
+test("官网与应用使用同一份 PD 几何", () => {
+	const pd = fs.readFileSync(path.join(root, "assets/brand/pideck.svg"), "utf8");
+	assert.equal(fs.readFileSync(path.join(root, "docs-site/public/icon.svg"), "utf8"), pd);
+	const glyph = fs.readFileSync(path.join(root, "src/renderer/src/components/app/PiDeckGlyph.tsx"), "utf8");
+	const paths = [...pd.matchAll(/ d="[^"]+"/gu)];
+	assert.equal(paths.length, 2);
+	for (const [d] of paths) assert.ok(glyph.includes(d));
 });
+
+test("官网导航和标签页与相同尺寸的托盘标逐像素一致", async () => {
+	for (const [file, size, suffix] of [
+		["pd-light.svg", 24, ""],
+		["pd-dark.svg", 24, "-dark"],
+		["favicon.svg", 16, ""],
+	]) {
+		const frames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", `icon-pideck-tray${suffix}.ico`)));
+		const frame = frames.find(({ info }) => info.width === size);
+		const pixels = await sharp(path.join(root, "docs-site/public", file))
+			.ensureAlpha()
+			.raw()
+			.toBuffer();
+		assert.ok(pixels.equals(frame.data), file);
+	}
+});
+
+test("官网分享卡保留 1200×630 画幅并使用 PD 橙色笔画", async () => {
+	const { data, info } = await sharp(path.join(root, "docs-site/public/og-image.png")).removeAlpha().raw().toBuffer({ resolveWithObject: true });
+	assert.deepEqual([info.width, info.height], [1200, 630]);
+	const offset = (205 * info.width + 550) * 3;
+	assert.equal(data.subarray(offset, offset + 3).toString("hex"), "ff7445");
+});
+
+function assertPD({ data, info }, inset) {
+	const size = info.width - inset * 2;
+	for (const [x, y, rgb] of [
+		[8, 0, [22, 34, 45]],
+		[6, 3.5, [250, 248, 242]],
+		[6, 8, [255, 116, 69]],
+	]) {
+		const i = ((inset + Math.floor((y * size) / 16)) * info.width + inset + Math.floor((x * size) / 16)) * info.channels;
+		assert.ok(
+			rgb.every((v, c) => Math.abs(v - data[i + c]) < 15),
+			"PD color at " + x + "," + y + " for " + info.width + "px",
+		);
+		assert.ok(data[i + 3] > 240);
+	}
+	assert.equal(data[3], 0);
+	if (inset) assert.equal(data[info.width * 2 + 3], 0);
+}
 
 test("make-icon.js emitted build/icon-pi-tui.png as a 256x256 transparent PNG", async () => {
 	const pngPath = path.join(root, "build", "icon-pi-tui.png");
@@ -99,13 +120,18 @@ test("make-icon.js emitted build/icon-pi-tui.png as a 256x256 transparent PNG", 
 	assert.equal(meta.channels, 4, "must keep alpha channel for icon padding");
 });
 
-test("packaging icons (ico/icns/icons dir) are rendered from the pi-tui mark", async () => {
-	// 安装包/exe/Dock/Linux 的静态图标在构建期烘进二进制，运行时改不了 → 固定取 pi-tui 底图。
-	for (const rel of ["icons/256x256.png", "icons/512x512.png", "icons/1024x1024.png"]) {
-		const file = path.join(root, "build", rel);
-		assert.ok(fs.existsSync(file), `${rel} must be generated (npm run make-icon)`);
-		const ratio = await tuiColorRatio(file);
-		assert.ok(ratio > 0.05, `${rel} must use the pi-tui tri-color mark (got ${(ratio * 100).toFixed(1)}% brand pixels)`);
+test("packaging and runtime icons use the PD mark with platform insets", async () => {
+	for (const [file, inset] of [
+		["build/icons/256x256.png", 16],
+		["build/icons/512x512.png", 32],
+		["build/icons/1024x1024.png", 64],
+		["build/icon-pideck-windows.png", 0],
+		["build/icon-pideck-mac.png", 50],
+		["src/renderer/src/assets/brand-mark.png", 0],
+		["src/renderer/public/icons/icon-192.png", 0],
+		["src/renderer/public/icons/icon-512.png", 0],
+	]) {
+		assertPD(await sharp(path.join(root, file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true }), inset);
 	}
 
 	// ico/icns 的容器头完整性：损坏的产物会让 electron-builder 静默回退到默认 Electron 图标。
@@ -161,8 +187,8 @@ function assertWhitePlate({ data, info }, inset) {
 	assert.equal(data[3], 0, "rounded corners must stay transparent");
 }
 
-test("系统图标采用白底，macOS 和 Linux 继续保留外层留白", async () => {
-	for (const file of ["icon-pi-tui.png", "icons/256x256.png"]) {
+test("可选三色标保留白底和 Linux 外层留白", async () => {
+	for (const file of ["icon-pi-tui.png"]) {
 		const decoded = await sharp(path.join(root, "build", file))
 			.ensureAlpha()
 			.raw()
@@ -217,16 +243,13 @@ test("三色主体在 SVG 与运行时 PNG 中均居中占底板宽高的 65%", 
 	}
 });
 
-test("Windows ICO 全尺寸帧使用白底且不再带 Dock 外层留白", () => {
+test("Windows ICO 全尺寸帧使用 PD 且不带 Dock 外层留白", () => {
 	const frames = decodeIcoFrames(fs.readFileSync(path.join(root, "build", "icon.ico")));
 	assert.deepEqual(
 		frames.map(({ info }) => info.width),
 		[16, 24, 32, 48, 64, 128, 256],
 	);
-	for (const frame of frames) {
-		assertWhitePlate(frame, 0);
-		assertCenteredGlyph(frame, frame.info.width);
-	}
+	for (const frame of frames) assertPD(frame, 0);
 });
 
 test("Windows 运行时图标采用同样的无额外留白白底", async () => {
@@ -244,7 +267,6 @@ test("经典资源同样使用白底、深灰 65% 主体及各平台对应留白
 		["build/icon.svg", 1024, 0],
 		["build/icon.png", 448, 32],
 		["build/icon-classic-windows.png", 256, 0],
-		["src/renderer/src/assets/brand-mark.png", 256, 0],
 	]) {
 		const decoded = await sharp(path.join(root, file)).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
 		assertWhitePlate(decoded, inset);
@@ -280,6 +302,41 @@ test("托盘专用位图只保留主体，四角与边缘没有白底或阴影",
 					assert.ok(Math.max(...rgb) - Math.min(...rgb) > 45, `${file} must contain only the colored glyph, not a shadow`);
 				}
 			}
+		}
+	}
+});
+
+test("PD 托盘图标透明且根据系统明暗切换前景", async () => {
+	for (const [file, red] of [
+		["icon-pideck-tray.png", 22],
+		["icon-pideck-tray-dark.png", 250],
+	]) {
+		const pixels = await sharp(path.join(root, "build", file))
+			.ensureAlpha()
+			.raw()
+			.toBuffer();
+		const i = (x, y) => (y * 256 + x) * 4;
+		assert.equal(pixels[i(128, 6) + 3], 0);
+		assert.equal(pixels[i(96, 56)], red);
+		assert.ok(pixels[i(96, 128)] > 230);
+	}
+});
+
+test("Windows PD 托盘的明暗 ICO 在各档 DPI 保留实心直边和透明间隙", async () => {
+	for (const suffix of ["", "-dark"]) {
+		const frames = decodeIcoFrames(await fs.promises.readFile(path.join(root, "build", `icon-pideck-tray${suffix}.ico`)));
+		for (const size of [16, 20, 24, 28, 32, 36, 40, 44, 48, 56, 64]) {
+			const { data } = frames.find(({ info }) => info.width === size && info.height === size);
+			const x = Math.floor(size * 0.4);
+			const column = Array.from({ length: size }, (_, y) => data[(y * size + x) * 4 + 3]);
+			assert.ok(
+				column.every((alpha) => alpha === 0 || alpha === 255),
+				"直边不能出现半透明像素",
+			);
+			assert.match(column.map((alpha) => (alpha ? "#" : ".")).join(""), /^[.]+#+[.]+#+[.]+#+[.]+$/);
+			const pixel = (y) => data.subarray((y * size + x) * 4, (y * size + x) * 4 + 3).toString("hex");
+			assert.equal(pixel(Math.floor(size / 5)), suffix ? "faf8f2" : "16222d");
+			assert.equal(pixel(size / 2), suffix ? "ff7445" : "ed5528");
 		}
 	}
 });
@@ -324,7 +381,6 @@ test("tray icon follows logoStyle at creation and on settings change (source sca
 	// 窗口与托盘共用风格/自定义图片解析，托盘再选择透明底专用资源
 	assert.match(appWindowLogo, /export function resolveLogoImage\(/, "shared icon resolver must exist");
 	assert.match(appWindowLogo, /export function applyTrayLogoStyle\(/, "tray switcher must exist");
-	assert.match(appWindowLogo, /tray\.setImage\(image\.resize\(/, "tray must resize before setImage");
 
 	// setupTray 首建读设置值（风格 + 自定义图），资源缺失时降级回 iconPath（托盘必须建得出来）
 	const setupTray = assembly.slice(assembly.indexOf("function setupTray("));
@@ -333,7 +389,7 @@ test("tray icon follows logoStyle at creation and on settings change (source sca
 	// custom 风格：只收内联 data:image/*（挡路径/远程 URL），解不开时回落默认位图，不出现「无图标」
 	assert.match(appWindowLogo, /createFromDataURL\(/, "custom logo must decode the inline data URL");
 	assert.match(appWindowLogo, /startsWith\("data:image\/"\)/, "custom logo must only accept inline image data URLs");
-	assert.match(appWindowLogo, /if \(!image\) resolved = "pi-tui"/, "custom without a usable image must fall back to a built-in mark");
+	assert.match(appWindowLogo, /if \(!image\) resolved = DEFAULT_LOGO_STYLE/, "custom without a usable image must fall back to a built-in mark");
 
 	// 设置变更分支：窗口与托盘成对刷新；切风格、换图/移除自定义图都要刷，且只在真变化时刷
 	const logoAnchor = '"logoStyle" in patch && prevSettings.logoStyle !== settings.logoStyle';

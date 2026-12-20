@@ -98,8 +98,8 @@ test("process fold and session groups keep inner gap below the enclosing gap", (
 	assert.match(turn, /className="flex min-w-0 flex-col gap-3"/);
 	assert.match(turn, /turn-row group\/turn mb-6/);
 	assert.match(groups, /aria-label=\{t\("sidebar\.sessionGroups"\)\} className="mb-4"/);
-	assert.match(groups, /className="space-y-1 animate-pideck-tree-in"/);
-	assert.match(groups, /className="ml-3 space-y-0 border-l/);
+	assert.match(groups, /contentClassName="space-y-1"/);
+	assert.match(groups, /contentClassName="ml-3 space-y-0 border-l/);
 	assert.doesNotMatch(groups, /ml-3 space-y-1/);
 	assert.match(events, /relative ml-5 mt-1 rounded-b-sm/);
 	assert.doesNotMatch(events, /ml-5 mt-1 mb-2/);
@@ -113,6 +113,7 @@ test("web, phone, and slash menu keep inner gap below the enclosing gap", () => 
 	const timeline = read("src/renderer/src/web/WebTimeline.tsx");
 	const sidebar = read("src/renderer/src/web/WebSidebar.tsx");
 	const drawer = read("src/renderer/src/web/WebMobileDrawer.tsx");
+	const composer = read("src/renderer/src/web/WebComposer.tsx");
 	const foundation = read("src/renderer/src/styles/foundation.css");
 	const slash = read("src/renderer/src/components/session/ComposerOverlayComponents.tsx");
 	const history = read("src/renderer/src/components/session/SessionHistoryPanel.tsx");
@@ -133,6 +134,22 @@ test("web, phone, and slash menu keep inner gap below the enclosing gap", () => 
 	assert.match(slash, /border-t border-border-subtle px-3 py-2/);
 	assert.match(thinking, /relative ml-5 mt-1 rounded-b-sm/);
 	assert.doesNotMatch(thinking, /ml-5 mt-1 mb-2/);
+	// 正文与轮末操作/元信息收成一组（组内 8px），小于轮内块距 12px；元信息换行距落 4px 网格。
+	assert.match(assistantTurn, /flex min-w-0 flex-col gap-2/);
+	assert.match(assistantTurn, /flex min-h-6 flex-wrap items-center gap-y-1/);
+	assert.doesNotMatch(assistantTurn, /gap-y-0\.5/);
+	// 工具结果并列块距 8px，块内标签到内容 4px：内紧外松。
+	assert.match(timeline, /mx-1 mb-1 space-y-2 rounded-md border border-border-subtle/);
+	assert.match(timeline, /mb-1 font-mono text-micro uppercase/);
+	assert.doesNotMatch(timeline, /space-y-1 rounded-md border border-border-subtle/);
+	// 手机抽屉会话行：行内 gap/内边距回到 4px 网格；子代理钮用 36px 命中区，不再用半步。
+	assert.match(drawer, /"flex min-h-11 items-center gap-1 rounded-full pr-1"/);
+	assert.match(drawer, /items-center gap-3 py-1 pr-1 pl-2 text-left/);
+	assert.match(drawer, /mt-1 block truncate text-caption/);
+	assert.match(drawer, /flex h-9 shrink-0 items-center gap-1 rounded-full/);
+	assert.doesNotMatch(drawer, /gap-0\.5|py-1\.5|pl-1\.5|mt-0\.5/);
+	assert.match(composer, /absolute top-1 right-1 flex size-6/);
+	assert.doesNotMatch(composer, /top-0\.5/);
 	assert.doesNotMatch(history, /px-\[18px\]|py-\[10px\]/);
 	assert.match(history, /px-4 py-2 text-caption text-text-secondary/);
 });

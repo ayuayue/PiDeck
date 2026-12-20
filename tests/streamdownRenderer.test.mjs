@@ -195,11 +195,8 @@ test("streaming overlong guard: plain-text fallback above STREAM_LIGHT_MAX_CHARS
 	assert.match(policy, /export const SETTLE_FULL_MAX_CHARS = 150_000/);
 	assert.match(stream, /export \{ STREAM_LIGHT_MAX_CHARS \} from "\.\/markdownStreamPolicy"/);
 	// 回退节点：纯文本 + pre-wrap（排版由容器 markdown-body 接管）
-	// formatter 会给逻辑表达式补外层括号：用 \(? \)? 容忍。
-	assert.match(stream, /streamPlain = \(?isStreamingNow && displayText\.length > STREAM_LIGHT_MAX_CHARS/);
-	// 不可冻结（prefixEnd=0，未闭合围栏等）且超过小阈值：流式期间同样回退纯文本，
-	// 避免每帧全量重渲染（大代码块流式输出时 GC 追不上、原生内存爬升）
-	assert.match(stream, /frozenSplit !== undefined && frozenSplit\.prefixEnd === 0 && displayText\.length > STREAM_UNFREEZABLE_MIN_CHARS/);
+	// 阈值与空前缀的正反例由 markdownStreamPolicy.test.mjs 执行，组件复用该策略。
+	assert.match(stream, /streamPlain\s*=\s*shouldRenderStreamPlain\(\{\s*isStreaming:\s*isStreamingNow,\s*textLength:\s*displayText\.length,\s*prefixEnd:\s*frozenSplit\?\.prefixEnd/);
 	// settle 全量渲染上限：超大内容保持轻量插件（防逐 token 高亮留下 GB 级 DOM）
 	assert.match(stream, /shouldKeepLightOnSettle\(props\.text\.length\)/);
 	// 回退必须发生在 Streamdown 之外（不建解析树），且依赖链含 streamPlain

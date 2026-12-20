@@ -1,6 +1,6 @@
 import type { ProjectFileAccessScope, ProjectFileTarget } from "../../../../shared/types";
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { useSetAtom } from "jotai";
+import { useSetAtom, useStore } from "jotai";
 import { t } from "../../i18n";
 import { ArrowLeft, Maximize, Minimize2, RefreshCw, Rows2, SquareSplitHorizontal, X, Eye, FileCode, Loader2, TriangleAlert, WrapText, ExternalLink } from "lucide-react";
 import { Button } from "../ui-shadcn/button";
@@ -35,6 +35,7 @@ import { showNotice } from "../../utils/notice";
 
 import { isBinaryExtension, isImageFile, isPdfFile } from "../../utils/isTextFile";
 import { updateInstallPreflightTasksAtom } from "../../atoms/update-install-preflight";
+import { currentSessionIdAtom, openSideChatAtom } from "../../atoms";
 import { HtmlPreview, openPreviewExternal } from "./preview/HtmlPreview";
 import { OpenHtmlInBrowserButton } from "./preview/OpenHtmlInBrowserButton";
 import { fileLoadErrorMessage } from "./fileLoadErrorMessage";
@@ -524,6 +525,21 @@ export function FileDiffViewer(props: {
 		[props.filePath],
 	);
 
+	const store = useStore();
+	const openSideChat = useSetAtom(openSideChatAtom);
+	const handleAskSelectionInSideChat = useCallback(
+		(startLine: number, endLine: number) => {
+			const range = startLine === endLine ? String(startLine) : `${startLine}-${endLine}`;
+			const ref = `${formatFilePathRef(props.filePath)}:${range}`;
+			openSideChat({
+				originSessionId: store.get(currentSessionIdAtom) ?? null,
+				projectId: props.fileTarget?.projectId ?? null,
+				fileRef: ref,
+			});
+		},
+		[openSideChat, props.filePath, props.fileTarget?.projectId, store],
+	);
+
 	const language = ext;
 
 	const displayMode = props.displayMode ?? "drawer";
@@ -755,7 +771,7 @@ export function FileDiffViewer(props: {
 							<div style={{ height: "100%", flexDirection: "column" }}>
 								{/* lazy 边界：首次打开编辑器才拉取 CodeMirror chunk，期间轻量占位 */}
 								<Suspense fallback={editorLoading}>
-									<CodeMirrorEditor value={content} lineSeparator={lineSeparatorRef.current} language={language} readOnly={readOnlyView} initialLine={props.initialLine} wordWrap={wordWrap} onChange={handleEditorChange} onAttachSelection={handleAttachSelection} />
+									<CodeMirrorEditor value={content} lineSeparator={lineSeparatorRef.current} language={language} readOnly={readOnlyView} initialLine={props.initialLine} wordWrap={wordWrap} onChange={handleEditorChange} onAttachSelection={handleAttachSelection} onAskSelectionInSideChat={handleAskSelectionInSideChat} />
 								</Suspense>
 							</div>
 						)}

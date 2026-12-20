@@ -47,9 +47,8 @@ test("ask is pinned below the session timeline instead of inside its scroll cont
 	// 不再作为时间线滚动内容的一块（不再传给 SessionSurfaceStage）。
 	assert.doesNotMatch(sessionView, /<SessionSurfaceStage[\s\S]*runtimeUi,/);
 	assert.match(sessionView, /<FloatingAskLayer>\{runtimeUi\}<\/FloatingAskLayer>/);
-	// 时间线仍保留 runtimeUi 通道：并行问询浮层（AskPanelOverlay）走 OwnedSessionMessageTimeline。
-	assert.match(sessionTimeline, /className="session-runtime-ui mx-auto w-full/);
-	assert.doesNotMatch(sessionTimeline, /session-runtime-ui sticky bottom-0/);
+	// 时间线不再保留旧并行问询浮层的 runtimeUi 通道
+	assert.doesNotMatch(sessionTimeline, /session-runtime-ui/);
 	// 卡片自身仍不自建滚动：超出浮层高度的部分由 FloatingAskLayer 那一层滚，且只有这一层。
 	assert.doesNotMatch(overlay, /overflow-y-auto/);
 	const floating = readFileSync("src/renderer/src/components/session/FloatingAskLayer.tsx", "utf8");

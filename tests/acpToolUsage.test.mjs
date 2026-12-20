@@ -156,7 +156,7 @@ test("fetchAcpToolUsage 拒绝非 Antigravity 工具且不 spawn 子进程", asy
 test("fetchAcpToolUsage 用固定参数数组、注入 env、挂 error 监听并按 close 结算", async () => {
 	const calls = [];
 	const result = await acpUsage.fetchAcpToolUsage(AGY_TOOL, {
-		createInvocation: (command, args) => ({ command, args, shell: false }),
+		createInvocation: (command, args) => ({ command, args, shell: false, windowsVerbatimArguments: true }),
 		createEnv: (tool) => ({ CUSTOM: tool.env?.HTTPS_PROXY }),
 		spawn: (command, args, options) => {
 			const proc = fakeProc();
@@ -176,7 +176,33 @@ test("fetchAcpToolUsage 用固定参数数组、注入 env、挂 error 监听并
 	assert.deepEqual([...calls[0].args], ["usage", "--json"]);
 	assert.deepEqual([...calls[0].options.stdio], ["ignore", "pipe", "pipe"]);
 	assert.equal(calls[0].options.windowsHide, true);
+	assert.equal(calls[0].options.windowsVerbatimArguments, true);
 	assert.equal(calls[0].options.env.CUSTOM, "http://127.0.0.1:7890");
+	assert.equal(calls[0].options.env.AGY_CLI_DISABLE_AUTO_UPDATE, "true");
+});
+
+test("fetchAcpToolUsage 保留调用方显式设置的 AGY_CLI_DISABLE_AUTO_UPDATE（含大小写变体）", async () => {
+	const calls = [];
+	const runWithEnv = (env) =>
+		acpUsage.fetchAcpToolUsage(AGY_TOOL, {
+			createInvocation: (command, args) => ({ command, args, shell: false }),
+			createEnv: () => env,
+			spawn: (command, args, options) => {
+				const proc = fakeProc();
+				calls.push({ command, args, options });
+				queueMicrotask(() => {
+					proc.stdout.emit("data", Buffer.from(SAMPLE_AGY_JSON));
+					proc.emit("close", 0);
+				});
+				return proc;
+			},
+		});
+
+	await runWithEnv({ AGY_CLI_DISABLE_AUTO_UPDATE: "false" });
+	await runWithEnv({ agy_cli_disable_auto_update: "false" });
+	assert.equal(calls[0].options.env.AGY_CLI_DISABLE_AUTO_UPDATE, "false");
+	assert.equal(calls[1].options.env.agy_cli_disable_auto_update, "false");
+	assert.equal(calls[1].options.env.AGY_CLI_DISABLE_AUTO_UPDATE, undefined);
 });
 
 test("fetchAcpToolUsage 处理 ENOENT error、超时强杀与同工具并发去重", async () => {
@@ -233,8 +259,64 @@ test("fetchAcpToolUsage 处理 ENOENT error、超时强杀与同工具并发去�
 	assert.equal(r2.success, true);
 });
 
-test("registerAcpIpc acp:tool-usage 边界校验并只对登记工具路由", async () => {
+test("fetchAcpToolUsage Windows 直启 PATH 中的 agy.exe、回退时透传 windowsVerbatimArguments 并按进程树强杀", async () => {
+	// 1) Windows 且 PATH 中找到 agy.exe：绕开 cmd.exe 壳层直接 spawn .exe
+	let fallbackCalled = 0;
+	const directCalls = [];
+	const directRes = await acpUsage.fetchAcpToolUsage(AGY_TOOL, {
+		platform: "win32",
+		fileExists: (candidate) => candidate.toLowerCase() === "c:\\tools\\agy\\agy.exe",
+		createInvocation: (command, args) => {
+			fallbackCalled += 1;
+			return { command: "cmd.exe", args: ["/d", "/s", "/c", `${command} ${args.join(" ")}`], shell: false, windowsVerbatimArguments: true };
+		},
+		createEnv: () => ({ PATH: "C:\\Windows\\System32;C:\\tools\\agy" }),
+		spawn: (command, args, options) => {
+			const proc = fakeProc();
+			directCalls.push({ command, args, options });
+			queueMicrotask(() => {
+				proc.stdout.emit("data", Buffer.from(SAMPLE_AGY_JSON));
+				proc.emit("close", 0);
+			});
+			return proc;
+		},
+	});
+	assert.equal(directRes.success, true);
+	assert.equal(fallbackCalled, 0, "命中原生 agy.exe 时不应走 cmd.exe 壳层");
+	assert.equal(directCalls[0].command, "C:\\tools\\agy\\agy.exe");
+	assert.deepEqual([...directCalls[0].args], ["usage", "--json"]);
+	assert.equal(directCalls[0].options.shell, false);
+	assert.equal(directCalls[0].options.windowsHide, true);
+	assert.equal(directCalls[0].options.windowsVerbatimArguments, undefined);
+
+	// 2) 未命中 .exe 回退 createInvocation 时透传 windowsVerbatimArguments，且超时经 killProcess 清理进程树
+	const fallbackCalls = [];
+	let killedByTree = false;
+	const fallbackRes = await acpUsage.fetchAcpToolUsage(AGY_TOOL, {
+		platform: "win32",
+		fileExists: () => false,
+		timeoutMs: 25,
+		createInvocation: () => ({ command: "C:\\WINDOWS\\system32\\cmd.exe", args: ["/d", "/s", "/c", '"C:\\Program Files\\agy\\agy.cmd" usage --json'], shell: false, windowsVerbatimArguments: true }),
+		createEnv: () => ({ PATH: "C:\\Windows\\System32" }),
+		killProcess: (proc) => {
+			killedByTree = true;
+			proc.kill();
+		},
+		spawn: (command, args, options) => {
+			const proc = fakeProc();
+			fallbackCalls.push({ command, args, options });
+			return proc;
+		},
+	});
+	assert.equal(fallbackRes.success, false);
+	assert.equal(fallbackCalls[0].options.windowsVerbatimArguments, true);
+	assert.equal(killedByTree, true);
+});
+
+test("registerAcpIpc acp:tool-usage 边界校验、正常轮询不刷 PowerShell PATH、缺命令时按需刷新并重试", async () => {
 	const handlers = new Map();
+	let pathRefreshCalls = 0;
+	let pathRefreshReturn = [];
 	const { registerAcpIpc } = loadTsCommonJs("src/main/ipc/acpIpc.ts", {
 		stubs: {
 			electron: {
@@ -243,7 +325,10 @@ test("registerAcpIpc acp:tool-usage 边界校验并只对登记工具路由", as
 				},
 			},
 			"../process/windowsPathRefresh": {
-				ensureWindowsPathFresh: async () => undefined,
+				ensureWindowsPathFresh: async () => {
+					pathRefreshCalls += 1;
+					return pathRefreshReturn;
+				},
 			},
 			"../logging/sharedLogger": {
 				getAppLogger: () => ({ info: () => undefined, warn: () => undefined }),
@@ -251,6 +336,8 @@ test("registerAcpIpc acp:tool-usage 边界校验并只对登记工具路由", as
 		},
 	});
 
+	let mode = "ok";
+	let spawnCount = 0;
 	registerAcpIpc({
 		settingsStore: {
 			get: () => ({ acpTools: [AGY_TOOL, GEMINI_TOOL] }),
@@ -260,8 +347,14 @@ test("registerAcpIpc acp:tool-usage 边界校验并只对登记工具路由", as
 			createInvocation: (command, args) => ({ command, args }),
 			createEnv: () => ({}),
 			spawn: () => {
+				spawnCount += 1;
 				const proc = fakeProc();
 				queueMicrotask(() => {
+					if (mode === "missing-then-ok" && spawnCount === 1) {
+						proc.stderr.emit("data", Buffer.from("'agy' 不是内部或外部命令，也不是可运行的程序"));
+						proc.emit("close", 1);
+						return;
+					}
 					proc.stdout.emit("data", Buffer.from(SAMPLE_AGY_JSON));
 					proc.emit("close", 0);
 				});
@@ -282,4 +375,14 @@ test("registerAcpIpc acp:tool-usage 边界校验并只对登记工具路由", as
 	assert.equal(ok.success, true);
 	assert.equal(ok.provider, AGY_TOOL.id);
 	assert.equal(ok.credits.windows.length, 4);
+	assert.equal(pathRefreshCalls, 0, "正常查询成功时不得无条件触发 PowerShell PATH 刷新");
+
+	// 命令缺失且注册表确实补回了新目录：按需刷新一次并重试成功
+	mode = "missing-then-ok";
+	spawnCount = 0;
+	pathRefreshReturn = ["C:\\Users\\demo\\AppData\\Local\\agy\\bin"];
+	const recovered = await handler({}, AGY_TOOL.id);
+	assert.equal(recovered.success, true);
+	assert.equal(pathRefreshCalls, 1);
+	assert.equal(spawnCount, 2);
 });

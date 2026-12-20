@@ -40,6 +40,9 @@ export type SessionRuntimeInjectorProps = {
 	terminalRowHeight: number;
 	activeQueuedPrompts: QueuedPrompt[];
 	queuedTrackRef: React.MutableRefObject<HTMLElement | null>;
+	compact?: boolean;
+	pinBottomComposer?: boolean;
+	emptyStateOverride?: React.ReactNode;
 };
 
 /**
@@ -47,7 +50,7 @@ export type SessionRuntimeInjectorProps = {
  * 共享服务从 SessionPaneServices 读取，避免 App 大 props 袋。
  */
 export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector(props: SessionRuntimeInjectorProps) {
-	const { currentSessionId, sessionTitle, sessionTimeline, splitPane = false, focused = true, onFocusPane, chatHeaderRef, composerRef, composerOffsetHeight, terminalRowHeight, activeQueuedPrompts, queuedTrackRef } = props;
+	const { currentSessionId, sessionTitle, sessionTimeline, splitPane = false, focused = true, onFocusPane, chatHeaderRef, composerRef, composerOffsetHeight, terminalRowHeight, activeQueuedPrompts, queuedTrackRef, compact = false, pinBottomComposer = false, emptyStateOverride } = props;
 
 	const services = useSessionPaneServices();
 	const settingsOpen = useAtomValue(settingsOpenAtom);
@@ -343,6 +346,9 @@ export const SessionRuntimeInjector = React.memo(function SessionRuntimeInjector
 					environmentDialog={services.environmentDialog}
 					runCreateSessionDraft={services.runCreateSessionDraft}
 					abortAgent={services.abortAgent}
+					compact={compact}
+					pinBottomComposer={pinBottomComposer}
+					emptyStateOverride={emptyStateOverride}
 				/>
 				{rewindConfirm && (
 					<ConfirmDialog

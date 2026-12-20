@@ -143,8 +143,6 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 	const scrollAnchorFrameRef = useRef<number | undefined>(undefined);
 	const bottomRestoreVerificationRef = useRef<number | undefined>(undefined);
 	const bottomRestoreRequestRef = useRef(0);
-	/** 最近一次 scroll 事件的可见行快照：rAF 里的锚点重算复用它，不再读第二遍布局。 */
-	const scrollVisibleRowsRef = useRef<readonly VisibleTimelineRow[]>([]);
 	const scrollSaveTimerRef = useRef<number | undefined>(undefined);
 	/** 本次恢复已发起的历史补页次数。按锚点对象区分：会话再切一次就是新恢复。 */
 	const restoreAnchorPagingRef = useRef<{ anchor: SessionScrollAnchor | undefined; attempts: number }>({ anchor: undefined, attempts: 0 });
@@ -234,21 +232,17 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 	const handleTimelineScroll = useCallback(() => {
 		const sessionId = ownerKeyRef.current;
 		if (!sessionId || sessionId === legacyOwnerKey) return;
-		// A tab/sidebar selection can synchronously replace this timeline before the
-		// next animation frame. Capture the old DOM while the scroll event still
-		// owns it; the layout-effect cleanup must never inspect post-switch nodes.
-		// The rAF below still coalesces the settled position and atom persistence.
-		// 同一 scroll 事件只读一次可见行：锚点与浏览钉共用这份快照，rAF 里的
-		// 第二次锚点计算也复用它，不再重复读布局。
+		// 事件内共用一份几何快照；同帧切走时也能保存旧会话位置。
 		// 贴底跟流时 computeCurrentAnchor 直接返回 null，此时不读缓存——流式输出的
 		// 每个 scroll 都不能为一份用不上的快照付 O(视口) 的布局读取。
 		const timeline = timelineRef.current;
 		const visibleRows = timeline && !isTimelineAtBottom(timeline.scrollTop, timeline.scrollHeight, timeline.clientHeight) ? readVisibleRowsRef.current() : [];
-		scrollVisibleRowsRef.current = visibleRows;
 		currentAnchorRef.current = computeCurrentAnchor(visibleRows);
 		// 加载期间的布局补偿同样会发 scroll。只有真实输入解除冻结，才能改写阅读位置。
 		if (canCaptureBrowsePin(browsePinFrozenRef.current, autoScrollRef.current, isProgrammaticScrollActive(programmaticScrollGuardRef.current, performance.now()))) {
-			browsePinRef.current = findBrowsePin(timeline, visibleRows);
+			const pin = findBrowsePin(timeline, visibleRows);
+			if (pin && timeline) pin.contentTop = timeline.scrollTop + pin.expectedViewportTop;
+			browsePinRef.current = pin;
 		}
 		if (scrollAnchorFrameRef.current != null) return;
 		scrollAnchorFrameRef.current = requestAnimationFrame(() => {
@@ -258,8 +252,7 @@ export function useTimelineScrollAnchor(options: TimelineScrollAnchorOptions): T
 			// 快照是 scroll 事件那一刻的几何；rAF 在本帧提交 / 流式增量之后才跑，行高与
 			// 插入位置可能已经变了 —— 直接复用会把过期坐标写成锚点（切回会话时位置偏）。
 			// 这里重读当前可见行；事件内「锚点 + 浏览钉共用一份快照」的优化仍然保留。
-			scrollVisibleRowsRef.current = readVisibleRowsRef.current();
-			currentAnchorRef.current = computeCurrentAnchor(scrollVisibleRowsRef.current);
+			currentAnchorRef.current = computeCurrentAnchor();
 			// 节流写 atom：只排一个 timer，期间连续滚动不重复写；
 			// 内容未变时 atom 侧跳过（引用稳定，订阅者零重渲染）。
 			if (scrollSaveTimerRef.current != null) return;

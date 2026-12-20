@@ -8,7 +8,7 @@ import { compareVersions } from "../utils/versionCompare";
 import { WSL_PI_NEGATIVE_CACHE_TTL_MS, WSL_PI_PROBE_TIMEOUT_MS, buildWslCommandMarker, buildWslPiExecArgs, buildWslPiProbeScript, parseWslCommandMarker, parseWslPiProbeOutput, type WslPiProbeResult } from "../wsl/wslPiProbe";
 import { decodeWslOutput } from "../wsl/wslExe";
 import { stripBom } from "../config/piConfigFileStore";
-import { describeCmdShimFallback, needsCmdQuote, quoteCmdArgument, resolveCmdExe, resolveWindowsCmdShim, resolveWindowsCmdShimDetailed } from "./piLocator/piWindowsShim";
+import { describeCmdShimFallback, isExistingWindowsExe, needsCmdQuote, quoteCmdArgument, resolveCmdExe, resolveWindowsCmdShim, resolveWindowsCmdShimDetailed } from "./piLocator/piWindowsShim";
 import { isDrivelessLinuxPathOnWindows, isUnsupportedPowerShellShim, normalizeCustomPath, toWslCustomPath } from "./piLocator/piCustomPath";
 import { createPiProcessEnv, getCommandBinDir, sanitizePiChildEnv, type PiProxySettings } from "./piLocator/piLaunchEnv";
 import { getCandidates, getSearchDirs, searchDirEntries, warmLoginShellPath } from "./piLocator/piSearchDirs";
@@ -300,6 +300,8 @@ export class PiLocator {
 			return { command, args, shell: false, pathPrefix: getCommandBinDir(command) };
 		}
 
+		if (isExistingWindowsExe(command)) return { command, args, shell: false, pathPrefix: getCommandBinDir(command) };
+
 		// Windows：npm/pnpm 的 pi 是 .cmd 垫片，内容只是把参数转发给
 		// "<垫片目录>\node_modules\...\<entry>.js"。经 cmd.exe /c 启动有三个硬伤：
 		//   1) cmd 命令行上限 8191 字符（CreateProcess 是 32767）——技能白名单逐条 --skill
@@ -353,8 +355,8 @@ export class PiLocator {
 	 * 调用方（PiProcess 的技能/提示词白名单注入）据此判断 O(N) 参数是否会撑爆命令行——
 	 * 各通道上限差 4 倍，必须按实际启动方式取，不能用统一的最坏值：
 	 * - 非 Windows：execve 启动，上限是系统 ARG_MAX（Linux ≥2MB / macOS ≥1MB），实际不限制。
-	 * - Windows 且不走 cmd.exe（wsl.exe / node 直启 / 直接跑 .js）：CreateProcess，上限 32767。
-	 * - Windows 且走 cmd.exe（原生 exe / 裸命令名 / 垫片形态不符预期）：命令行被塞进
+	 * - Windows 且不走 cmd.exe（wsl.exe / node 直启 / 直接跑 .js / 原生 .exe）：CreateProcess，上限 32767。
+	 * - Windows 且走 cmd.exe（裸命令名 / 垫片形态不符预期）：命令行被塞进
 	 *   `cmd.exe /d /s /c "<整条命令行>"`，上限坍缩到 8191。
 	 *
 	 * 判定分支与 createInvocation 严格对齐；不一致会让预算与实际通道脱节，
@@ -364,9 +366,7 @@ export class PiLocator {
 		if (process.platform !== "win32") return UNLIMITED_ARG_CHAR_BUDGET;
 		// wsl.exe 与 node.exe 同样由 CreateProcess 拉起，受同一 32767 约束。
 		if (command.startsWith("wsl://")) return CREATE_PROCESS_ARG_CHAR_BUDGET;
-		if (/\.(?:m?js|cjs)$/i.test(command) && existsSync(command)) {
-			return CREATE_PROCESS_ARG_CHAR_BUDGET;
-		}
+		if (isExistingWindowsExe(command) || (/\.(?:m?js|cjs)$/i.test(command) && existsSync(command))) return CREATE_PROCESS_ARG_CHAR_BUDGET;
 		return resolveWindowsCmdShim(command) ? CREATE_PROCESS_ARG_CHAR_BUDGET : CMD_EXE_ARG_CHAR_BUDGET;
 	}
 

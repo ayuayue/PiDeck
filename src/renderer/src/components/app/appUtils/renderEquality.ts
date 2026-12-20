@@ -42,6 +42,8 @@ export function sameChatMessageForRender(previous: ChatMessage, next: ChatMessag
 		previous.role !== next.role ||
 		previous.text !== next.text ||
 		previous.thinking !== next.thinking ||
+		previous.thinkingStartedAt !== next.thinkingStartedAt ||
+		previous.thinkingEndedAt !== next.thinkingEndedAt ||
 		previous.timestamp !== next.timestamp ||
 		// 空文本消息（纯工具回合骨架）的 stopReason 可能是唯一变化（pending→stop/toolUse），
 		// 漏比较会导致 reconcileRuns 复用旧引用、最终/中间分类不更新。
@@ -103,7 +105,7 @@ export function sameAgentRunForRender(previous: AgentRunItem, next: AgentRunItem
 			return item.id === other.id && sameChatMessageForRender(item.message, other.message);
 		}
 		if (item.kind === "thinking-group" && other.kind === "thinking-group") {
-			return item.id === other.id && item.text === other.text && item.startedAt === other.startedAt && item.endedAt === other.endedAt;
+			return item.id === other.id && item.text === other.text && item.startedAt === other.startedAt && item.endedAt === other.endedAt && item.messages.length === other.messages.length && item.messages.every((message, messageIndex) => sameChatMessageForRender(message, other.messages[messageIndex]));
 		}
 		if (item.kind === "tool-group" && other.kind === "tool-group") {
 			return item.id === other.id && item.messages.length === other.messages.length && item.messages.every((message, messageIndex) => sameChatMessageForRender(message, other.messages[messageIndex]));

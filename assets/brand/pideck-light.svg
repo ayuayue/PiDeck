@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 16 16">
+  <title>PiDeck</title>
+  <rect width="16" height="16" rx="3.5625" fill="#FFFFFF"/>
+  <path fill="#16222D" d="M2.5 2.5H8A5.5 5.5 0 0 1 8 13.5H6.25V11H8A3 3 0 0 0 8 5H2.5Z"/>
+  <path fill="#ED5528" d="M2.5 6.25H8A1.75 1.75 0 0 1 8 9.75H5V13.5H2.5Z"/>
+</svg>

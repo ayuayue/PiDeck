@@ -137,7 +137,7 @@ test("Ask options render as full-width horizontal bars, one per row", () => {
 	assert.doesNotMatch(overlay, /min-h-\[72px\]/);
 	// 横条密度：整行横条 + 32px 下限 + 6px 纵向内边距。
 	// 2026-12 用户反馈「很密集不舒服」：曾压到 26px/3px/1.35，观感过挤。
-	assert.match(overlay, /ask-inline-bar-option h-auto min-h-\[32px\] w-full min-w-0 max-w-none items-center justify-start gap-1\.5 px-2\.5 py-1\.5 text-left break-words whitespace-normal/);
+	assert.match(overlay, /ask-inline-bar-option h-auto min-h-\[32px\] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal(?!\.)/);
 	// 说明与标签同一行、同字号（text-caption）、空格分隔，只靠颜色淡（tertiary）区分——
 	// 用户反馈：说明别用小字、也别压成第二行（大屏上又小又局限）；禁止再引入破折号/小字。
 	assert.match(overlay, /<span className="text-text-primary">\{label\}<\/span>/);
@@ -155,7 +155,7 @@ test("Plan/simple select options render as single-row optically aligned buttons"
 	// live 卡选项改为单行：固定高度 + 标签不缩 + 说明 truncate，等宽等高光学对齐。
 	// TimelineEventCards 的 AskQuestionCard 死代码与其专属 CSS 已删除（2026-08 清理），
 	// 该视觉语言现只由 SessionRuntimeUiOverlay 的 ask-inline-bar-option 承载。
-	assert.match(overlay, /ask-inline-bar-option h-\[32px\] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2\.5 py-0 text-left/);
+	assert.match(overlay, /ask-inline-bar-option h-\[32px\] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2 py-0 text-left(?!\.)/);
 	assert.match(overlay, /max-w-\[45%\] shrink-0 truncate text-caption font-medium leading-none text-text-primary/);
 	assert.match(overlay, /min-w-0 flex-1 truncate text-micro leading-none text-text-tertiary/);
 });
@@ -269,8 +269,8 @@ test("ask floats over the timeline instead of taking the column bottom", () => {
 	const injector = readFileSync("src/renderer/src/components/session/SessionRuntimeInjector.tsx", "utf8");
 	assert.match(injector, /const askPanelVisible = React\.useMemo\(\(\) => Boolean\(resolveActiveAskRequest\(currentSessionRuntime, currentSessionRuntimeUi\)\)/);
 	assert.match(injector, /askPanelVisible=\{askPanelVisible\}/);
-	assert.match(timeline, /className="session-runtime-ui mx-auto w-full/);
-	assert.doesNotMatch(timeline, /session-runtime-ui sticky bottom-0/);
+	// 并行问询入口已移除，阻塞式 Ask 只挂在上面验证的 FloatingAskLayer，不能再随消息滚动。
+	assert.doesNotMatch(timeline, /session-runtime-ui|props\.runtimeUi/);
 	// 内容宽度：消息区/输入框 inline width；浮动 Ask 量同一列的实际矩形（见 FloatingAskLayer），
 	// 默认与消息列/输入卡同宽居中，不再自带上限与右下角锚点。
 	// 时间线侧挂在 MessageScroller 的 contentProps（内层 [role=log]）上，

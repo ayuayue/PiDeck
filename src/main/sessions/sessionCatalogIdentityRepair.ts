@@ -45,6 +45,9 @@ function normalizeTitle(value: string | undefined): string {
  */
 export function hasTitleConflict(group: readonly SessionCatalogEntry[]): boolean {
 	const top = Math.max(...group.map(titlePriority));
+	// 没有任何条目拥有标题（例如新建未命名草稿 vs 后台扫描先建的未认领占位/脏名条目）不算标题冲突，
+	// 必须允许同源归并吸收扫描孤儿，否则运行时附着会拒绝合并而在侧栏漏出重复行。
+	if (top === 0) return false;
 	const titles = new Set(group.filter((entry) => titlePriority(entry) === top).map((entry) => normalizeTitle(entry.title)));
 	return titles.size > 1;
 }
@@ -178,6 +181,7 @@ export function mergeSourceGroupInto(survivorId: string, group: readonly Session
 			piSessionId: merged.piSessionId ?? duplicate.piSessionId,
 			dshSessionId: merged.dshSessionId ?? duplicate.dshSessionId,
 			acpSessionId: merged.acpSessionId ?? duplicate.acpSessionId,
+			acpMode: merged.acpMode ?? duplicate.acpMode,
 			channel: merged.channel ?? duplicate.channel,
 			parentSessionPath: merged.parentSessionPath ?? duplicate.parentSessionPath,
 			importedSourceId: merged.importedSourceId ?? duplicate.importedSourceId,

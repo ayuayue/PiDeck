@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, dev]
     paths:
+      - assets/brand/pideck*.svg
       - .github/workflows/mac-icon.yml
       - scripts/make-icon.js
       - build/icon.icns
@@ -16,6 +17,7 @@ on:
   pull_request:
     branches: [main, dev]
     paths:
+      - assets/brand/pideck*.svg
       - .github/workflows/mac-icon.yml
       - scripts/make-icon.js
       - build/icon.icns

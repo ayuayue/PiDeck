@@ -16,7 +16,7 @@ import { dropSessionRuntimesAtom } from "./vanished-session-runtimes";
 import { perfSpan } from "../utils/perfProbe";
 import { historyHasCurrentAssistantText, resolveStreamingTextUpdate, shouldHoldLiveText, shouldReleaseHeldLiveText } from "../utils/liveTextHandoff";
 import type { SessionRuntimeViewState, StreamingThinkingEntry } from "./session-atoms-types";
-import { historyPrefixFromDiskPage, reconcileHistoryPrefix, stabilizeRuntimeMessageIds } from "./session-history-atoms";
+import { runtimeHistoryBoundary, historyPrefixFromDiskPage, reconcileHistoryPrefix, stabilizeRuntimeMessageIds } from "./session-history-atoms";
 import { cacheSessionMessagesAtom, sessionMessageCacheBySessionIdAtomFamily, trimSessionMessageCacheAtom } from "./session-message-cache-atoms";
 import { applySessionRuntimeUiEvent, sessionRuntimeUiByIdAtom } from "./session-runtime-ui-atoms";
 import { currentSessionIdAtom, discardedTransientSessionIdsAtom, sessionIdsByProjectAtom, sessionMessageLoadStateAtom, sessionMessageLruAtom, sessionMessagesCacheAtom, sessionRecordsAtom, sessionTabIdsAtom, stoppedSessionIdsAtom } from "./session-state-atoms";
@@ -596,6 +596,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 							windowStart: W,
 							windowStartFilePos: payloadWindowStartFilePos ?? current.windowStartFilePos,
 							outlineChanged,
+							historyBoundary: runtimeHistoryBoundary(current, event, merged, W, payloadWindowStartFilePos ?? current.windowStartFilePos, current.history, fileVersion),
 							history: current.history,
 							cardCount,
 						});
@@ -615,6 +616,7 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 				const slideOut = Array.isArray(payload.slideOut) ? stabilizeRuntimeMessageIds(current, payload.slideOut as ChatMessage[]) : undefined;
 				// disk → runtime 交接：窗口段替换 messages 之前，先把磁盘页转成历史前缀
 				// （见 historyPrefixFromDiskPage 注释）。已是 runtime 前缀的照旧走 reconcile。
+				const history = reconcileHistoryPrefix(current?.history ?? historyPrefixFromDiskPage(current), segment, fileVersion, slideOut);
 				set(cacheSessionMessagesAtom, {
 					sessionId: event.sessionId,
 					// 全量替换同样可能丢掉尚未被宿主记录的乐观用户消息（DSH 模型解析失败
@@ -623,7 +625,8 @@ export const applySessionRuntimeEventAtom = atom(null, (get, set, event: Session
 					source: "runtime",
 					windowStart: payloadWindowStart,
 					cardCount,
-					history: reconcileHistoryPrefix(current?.history ?? historyPrefixFromDiskPage(current), segment, fileVersion, slideOut),
+					history,
+					historyBoundary: runtimeHistoryBoundary(current, event, segment, W, payloadWindowStartFilePos, history, fileVersion),
 					...(typeof payloadWindowStartFilePos === "number" ? { windowStartFilePos: payloadWindowStartFilePos } : {}),
 				});
 			}

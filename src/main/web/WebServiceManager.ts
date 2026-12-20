@@ -230,6 +230,13 @@ export class WebServiceManager {
 		return this.getStatus().port;
 	}
 
+	async startMobileRelayListener(port: number) {
+		this.mobileOnly = true;
+		// A named tunnel forwards to loopback. Binding every interface would miss a busy loopback port and expose the fixed origin.
+		await this.start("127.0.0.1", port, true);
+		return this.getStatus().port;
+	}
+
 	async stop() {
 		this.deps.mobilePairing?.stop();
 		// 解绑 pi 事件源与 DSH 等非 pi 后端的通道事件源，避免服务关闭后仍在转发事件到已失效的 SSE 连接。

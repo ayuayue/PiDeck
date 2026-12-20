@@ -6,6 +6,7 @@ import { acquireStoreFileLock, currentBootId, defaultIsProcessAlive } from "../.
 import { renameWithRetry } from "../../utils/fsRetry";
 import type { ArchivedRemoteSessionEntry, DismissedAcpSessionEntry, DismissedRemoteSessionEntry, SessionCatalogEntry, SessionCatalogFile } from "../SessionCatalog";
 import { cloneEntry, isRecord, isSessionLocator, normalizeEntryLocator } from "./catalogEntryProjection";
+import { sanitizeAcpMode } from "./catalogEntryUpdate";
 import { SESSION_CATALOG_BUSY, SESSION_CATALOG_LOCK_UNWRITABLE, SESSION_CATALOG_REVISION_CONFLICT } from "./catalogStoreCodes";
 
 /** 落盘时要写进去的非会话状态（墓碑 / 归档索引 / 备份轮换位）：宿主持有，写盘时按值取一份。 */
@@ -225,6 +226,11 @@ export async function readCatalogFile(filePath: string): Promise<{
 	// 处理，不把未知字符串传给 UI（与 titleOrigin 等字段的读盘清洗同一口径）。
 	for (const entry of entries) {
 		if (entry.channel !== "wechat" && entry.channel !== "feishu") delete entry.channel;
+		if (entry.acpMode !== undefined) {
+			const cleanMode = sanitizeAcpMode(entry.acpMode);
+			if (cleanMode) entry.acpMode = cleanMode;
+			else delete entry.acpMode;
+		}
 	}
 	const locatorNormalizationNeeded = entries.some((entry) => {
 		if (entry.locator?.kind === "ssh") {

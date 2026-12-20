@@ -10,7 +10,7 @@ const manager = agentManagerSource;
 test("spawn settings override carries the session WSL identity", () => {
 	assert.match(manager, /settingsOverride\?: Partial<Pick<AppSettings, [^>]*"wslEnabled" \| "wslDistro" \| "wslUser"/);
 	assert.match(manager, /const wslSpawnOverride = sessionEnvironment === "wsl" && tab\.wslDistro !== undefined && tab\.wslUser !== undefined \? \{ wslEnabled: true, wslDistro: tab\.wslDistro, wslUser: tab\.wslUser \} : undefined;/);
-	assert.match(manager, /createPiProcess\(project\.path, input\.sessionPath, input\.deckSessionId, wslSpawnOverride, id\)/);
+	assert.match(manager, /this\.createPiProcess\(sessionCwd, input\.sessionPath, input\.deckSessionId, wslSpawnOverride, id\)/);
 });
 
 test("session path conversion uses the input distro, not only the global one", () => {

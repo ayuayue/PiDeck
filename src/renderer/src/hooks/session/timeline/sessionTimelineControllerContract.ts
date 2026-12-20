@@ -3,10 +3,11 @@ import type { ChatMessage } from "../../../../../shared/types";
 import type { MessageScrollerScrollApi } from "../../../components/agents/message-scroller";
 import type { ScrollIntentSource, ScrollUserIntent } from "../../../lib/stick-to-bottom";
 
+export type PageFailure = { direction: "older" | "newer" | "latest"; reason: string };
 /**
  * 时间线控制器对外契约（2026-12 从 useSessionTimelineController 提出）。
  *
- * 只有类型、没有实现：会话面板（SessionMessageTimeline / SessionView / OwnedSessionMessageTimeline
+ * 只有类型、没有实现：会话面板（SessionMessageTimeline / SessionView
  * 等）按这份形状接线，宿主 hook 与按域拆出的子 hook 共同填满它。搬出来是为了让
  * 「面板能用什么」与「hook 怎么实现」分开读，实现文件不再被 100 行类型挡在前面。
  */
@@ -19,8 +20,8 @@ export type SessionTimelineController = {
 	/** 下一次「加载更多」触发 disk 轮次分页（渲染窗口已耗尽且窗口前还有历史） */
 	nextLoadIsHistory: boolean;
 	isLoadingMoreMessages: boolean;
-	/** 上一次「加载更多」失败原因（原始 IPC 文案）；null = 无错误。时间线在按钮下方出失败行并允许直接重试。 */
-	loadMoreError: string | null;
+	/** 记录失败方向，重试必须读取当前窗口同一端，而不是刷新整个会话。 */
+	loadMoreError: PageFailure | null;
 	/** 补页后保持当前视口（新历史只出现在上方）。所有入口统一，不再有「新页直接出现」的跳动。 */
 	loadMoreMessages: (source?: "scroll" | "button" | "backfill") => void;
 	/** 有界窗口的更新方向续页状态；仅在文件仍有更新行时为真。 */

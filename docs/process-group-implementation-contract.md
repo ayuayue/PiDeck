@@ -1,10 +1,12 @@
-# 过程组实现契约（冻结版）
+# 过程组实现契约
 
-> **Status: Current（2026-10-31 核对；以代码与测试为准）**
+## 每轮执行过程何时收起
 
-
-- **状态**：**已实现并通过验证**（T1–T5 全部完成；`typecheck` 0 错误、针对性测试全绿、全仓 biome 格式干净）。接口在实现期间冻结；后续要改先改本文件再改代码。
-- **分支**：`research/dsh-process-display`
+- 一轮只有一个外层开关。思考、工具、重试和中间说明属于这轮的过程，最终回答在开关外。内层的“自动展开最新组”只管打开过程后看哪一组。
+- 本轮停止生成且最终回答就绪时，流中展开的过程收起。读者是否跟随底部、是否切过标签、最后一页何时到达，都不是完成条件。独立历史页的最后一行不接收当前实时输出。
+- 完成后手动打开或搜索揭示不被迟到的完成通知覆盖。关闭后仍可再打开，切换标签保留本次选择。发出下一轮后沿用原有的旧轮收起规则；重启后按历史默认收起。
+- 中断、错误或断连若无最终回答，不触发完成收起。已打开的过程保留供检查，重载旧历史时仍能从摘要打开。禁止通过滚回底部来实现收起。
+- 复验：tests/turnExecutionSettle.test.mjs、e2e/completed-process.spec.ts。
 - **关联文档**：[timeline-process-display-research.md](./archive/plans/timeline-process-display-research.md) §9（设计稿）、[process-group-scroll.html](./mockups/process-group-scroll.html)（视觉效果稿）
 - **已定产品决策**：组头不带步数；大折叠栏文案不动；中间回复不加视觉标记（保持正文样式）；重试/错误 = 与中间回复同级的一级行 + 截断组；**组体限高 `min(640px,60vh)` + 组内一条滚轮（滚动条隐藏）**，大折叠栏保持自然高度；行内容复用现状。
 
@@ -12,17 +14,16 @@
 
 ## 0. 全局硬性规则（违反即返工）
 
-1. **复用现有行组件**：`ThinkingBlock` / `ToolCard` 保留现有内容、状态与开合语义；允许通过共享 hook/图标入口接入 §4b 的组内标题吸顶。`TimelineMarker` / `InterimAnswer` / `FinalAnswer` / `RetryStep` / `ErrorStep` 不改。
+1. **复用现有行组件**：`ThinkingBlock` / `ToolCard` 保留现有内容、状态与开合语义；组内标题与正文一起滚动（§4b）。`TimelineMarker` / `InterimAnswer` / `FinalAnswer` / `RetryStep` / `ErrorStep` 不改。
 2. **样式只用 Tailwind utility**（AGENTS.md 硬性）：禁止新增手写 CSS class。语义 token 用现有变量（`--color-*` / `--radius-md` / `--font-size-caption` 等），不写死色值。
 3. **i18n 必须 zh-CN / en-US 同步**：JSX 里禁止硬编码中英文。
 4. **用户可见文案一律走 `t()`**；新键必须两个 locale 都加。
 5. **测试**：单测用 `tests/helpers/loadTsCommonJs.mjs`（**不要手写 vm 加载器**）。跨 realm 断言必须先 `JSON.parse(JSON.stringify(x))` 归一化，再做 `assert.deepEqual`（仓库既有惯例，否则 `deepStrictEqual` 会因原型不同判不等）。
-6. **不碰他人写作用域**。写作用域清单见各自任务描述。
-7. 任何改动后必须自跑：`node --test tests/<你的测试>.test.mjs`（node 在 `D:\nodejs\node.exe`，bash 里用 `/mnt/d/nodejs/node.exe`，路径要传 **Windows 形式** 如 `F:\PiDeck\tests\x.test.mjs`）。
+6. 跑对应单元测试及实际桌面操作测试。
 
 ---
 
-## 1. 已冻结的纯函数（**已完成，勿改**）
+## 1. 过程分组纯函数
 
 ### `src/renderer/src/components/session/timeline/toolCategory.ts`
 
@@ -216,13 +217,15 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 - **组内挂载预算（必须做，否则会 OOM 回归）**：一个组可能有几百个成员，全挂进 DOM 就是当年 `turnMountBudget` 要治的事故（2026-08 渲染进程 OOM）。所以组体必须对 `group.members` 套 `boundMountedSteps(group.members, PROCESS_GROUP_MEMBER_LIMIT)`（`timeline/turnMountBudget.ts`，limit=32，从尾部保留）。**不要复用 `TIMELINE_MOUNTED_STEP_LIMIT`（单轮档 120）**：组体默认不挂载（`{props.open && (...)}`），点开才付，风险面是「一个被展开的组」，与「一轮的全部步骤」是两种风险面；两档并成一个常量的写法已在 2026-10 审查中判定为缺陷，`tests/processGroupRendering.test.mjs` 有反向守卫钉住（运行时比较两者大小，不从源码抠字面量）。`hiddenCount > 0` 时在**组体顶部**渲染与 TurnRow 同款的 ghost 入口按钮，文案用现有键 `t("timeline.showEarlierSteps", { count })`；点击后按「下界锚点 + 批次」追加挂载，不是一把梭的 `showAll` 全量挂载。**三档预算别搞混**：`group.members` 这一档的展开态在 `ProcessGroupStep.tsx`（`useState<{ groupId, anchor, batches }>`，取用时按 `expandedMembers?.groupId === props.group.id` 判定，组 id 变化自动回到未展开）；大折叠栏一级节点那一档是 `PROCESS_FOLD_NODE_LIMIT`（16），自然布局、不设内部虚拟滚动，展开态在 `ProcessFold.tsx` 且**只存 `{ anchor, batches }`**——那里整块挂在按 run id 的 key 上，留存 id 是冗余的。
 - `aria-expanded` / `aria-controls` 必须有；组体 `id` 用 `useId()`。
 
-### 4b. 组内展开项标题吸顶
+### 4b. 组内标题与阅读位置
 
-- 仅对过程组内已展开、且总高度超过**组体视口**（`data-process-group-scroller`，而非会话视口）的工具/思考项生效；标题在本项范围内相对组体使用原生 `position: sticky`，离开本项后退场，不复制标题、不叠层、不固定到应用窗口。
-- 吸顶时只增加一个「回到本项开头」图标；无图钉/「吸顶」提示、无右侧收起按钮、无常驻文字。悬停或键盘聚焦时显示 Tooltip，图标保留可访问名称；标题行仍负责开合，思考正文已有的底部收起入口保留。
-- 回到开头与从吸顶标题收起都经组体跟底引擎的 `restoreAt` 定位，不直接写 `scrollTop`，以同时解除锁底并取消在途跟随动画；组体收起时退回会话几何（`ProcessGroupScrollControlsContext` 为 null）。
+- 工具和思考标题随本项内容滚出，不得吸顶遮挡正文。长思考的「回到本项开头」图标与收起入口同在正文末尾，保留 Tooltip 和可访问名称。
+- 回到开头与从正文末尾收起都经组体跟底引擎的 `restoreAt` 定位，不直接写 `scrollTop`，以同时解除锁底并取消在途跟随动画。
+- 展开组按拆分后的命令与思考行计数：不超过 20 行时按自然高度排版，超过后虚拟化，初始可见范围按 640px 上限预留。两种形态保留相同的行节点与稳定 key，切换不应重置展开状态。
+- 切回会话时，长组首屏按打开方式预渲染：自动展开从末屏开始，手动展开从首行开始。首次跟底在 `ResizeObserver` 中写入滚动位置，不能等下一次 `scroll` 事件才挂载末屏。后续测量、跟底和手动上滚仍由原来的滚动控制器处理。
+- 已保留的单栏标签切换只改变可见性，最近访问顺序只用于淘汰，不移动已挂载的会话节点。没有布局盒时，不用读到的零覆盖组体视口、行高和滚动位置；重新可见后继续接受真实测量（包括有布局盒的零高度）。切回首帧既要有内容，又要保持跟底或原阅读位置。
 - 组体统一拥有滚动/尺寸通知（`useProcessGroupScrollGeometry`），组内所有行共享订阅；listener、ResizeObserver、requestAnimationFrame 必须在组体收起/卸载时配对清理。不新增持久化设置。
-- 工具组与思考项的祖先仅在组内让出 `overflow:hidden`，否则原生 sticky 会绑定到错误的滚动容器；组外保留原布局。扫光裁切下放标题行，不让动画外溢。
+- 组体保持单个纵向滚动窗；切回会话时核对第一条实际内容相对组体的位置，不能只验证折叠栏外框。
 
 ### `src/renderer/src/components/session/turn/ProcessFold.tsx`（Lead 负责）
 
@@ -320,7 +323,7 @@ i18n 键见 §2b（zh-CN + en-US 手改，zh-TW 由 `node scripts/genZhTwCopy.mj
 | 双层滚动条（2026-08） | 组体一层 + 组内工具卡/差分各一层，内层到边后像卡死 | 组内内层让位（`ProcessGroupBodyScrollContext` → `maxHeight=null`），整组只留组体一条滚轮 | `tests/processGroupNestedScroll.test.mjs`、`e2e/process-fold-scroll.spec.ts` |
 | 到边死区（2026-11） | 组体写 `overscroll-contain`，到底后谁都不滚 | 去掉 `contain`，到边交还会话；外层按 `resolveGestureOwner` 判定归属 | `tests/processGroupNestedScroll.test.mjs`（禁 contain）、`e2e/process-fold-scroll.spec.ts` |
 | 组体跟底（2026-11 回归） | 限高后外层收不到增高通知，新成员不再自动可见 | 组体复用同一跟底引擎（instant）；点击成员先 `restoreAt(当前)` | `e2e/process-fold-scroll.spec.ts` 的运行中贴底、展开不拽底用例 |
-| 吸顶几何（2026-11 回归） | 组体有视口后，标题还按会话视口算就会错位 | 组内几何（`ProcessGroupScrollControlsContext`）优先于会话几何 | `tests/processGroupNestedScroll.test.mjs`、`e2e/process-fold-scroll.spec.ts` |
+| 标题与切换会话 | 展开项标题遮挡正文或组内第一行前出现大段空白 | 标题随正文滚动，短组自然排版 | `e2e/process-layout.spec.ts`、`e2e/process-live-switch.spec.ts`、`e2e/process-fold-scroll.spec.ts` |
 | 滚轮归属（D1） | 组内滚轮被误当成会话手势 | 组体只认领有余量的手势，到边后续由会话处理；宽 diff 仅保留横向滚动 | `e2e/process-fold-scroll.spec.ts` 的长输出、长 diff 用例 |
 | 键入手势被截胡（D2） | 焦点在组体时 PageUp 把跟随态改掉而画面没动 | `handleKeyDown` 同样走 `resolveGestureOwner` 判定归属 | `tests/stickToBottomUserIntent.test.mjs` |
 | running 判定过宽（D1'） | 尾部已追加中间回复，旧组仍转 shimmer 报「正在…」 | `running` 改为「最后一个节点就是这个组」 | `tests/groupTurnProcess.test.mjs` |

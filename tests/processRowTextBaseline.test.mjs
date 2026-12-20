@@ -58,7 +58,7 @@ test("盒子类元素不参与基线对齐：徽章 / chevron / kind pill 显式
 
 	const thinking = readFileSync(ROWS.thinking, "utf8");
 	assert.match(thinking, /<Brain size=\{16\} className="thinking-row-icon shrink-0"/);
-	assert.match(thinking, /ChevronDown size=\{14\} className="shrink-0 self-center text-text-faint"/);
+	assert.match(thinking, /<ChevronRight size=\{14\} className=\{cn\("shrink-0 self-center text-text-faint /);
 });
 
 test("详情档行高保持自身 1.5 倍：等高行盒修不了跨字体基线（已实测无效）", () => {

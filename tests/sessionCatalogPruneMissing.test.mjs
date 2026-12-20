@@ -280,3 +280,37 @@ test("keeps entries when no ancestor exists within the climb limit (disk/offline
 		await rm(dir, { recursive: true, force: true });
 	}
 });
+
+test("keeps a live streaming entry when its freshly created jsonl is temporarily empty and valid:false", async () => {
+	const { SessionCatalog } = loadCatalog();
+	const dir = await mkdtemp(join(tmpdir(), "pideck-catalog-prune-invalid-live-"));
+	const catalogFile = join(dir, "sessions.json");
+	const sessionFile = join(dir, "mock-live-empty.jsonl");
+	try {
+		await writeFile(sessionFile, "", "utf8");
+		const catalog = new SessionCatalog(catalogFile, {}, undefined, async () => ({ valid: false }));
+		await catalog.load();
+		const draft = await catalog.createDraft({
+			projectId: "project-1",
+			title: "新建侧边提问",
+			environment: "native",
+		});
+		await catalog.attachRuntime({
+			sessionId: draft.id,
+			filePath: sessionFile,
+			piSessionId: "pi-streaming",
+			promoteToActive: true,
+		});
+
+		catalog.setSessionLivenessProbe((sessionId) => sessionId === draft.id);
+		await catalog.mergeScanned("project-1", [summary(sessionFile, { name: undefined, preview: "", messageCount: 0 })]);
+		assert.equal(catalog.listEntries().length, 1, "live runtime must survive valid:false while 0-byte header is not flushed yet");
+		assert.equal(catalog.listEntries()[0].id, draft.id);
+
+		catalog.setSessionLivenessProbe(() => false);
+		await catalog.mergeScanned("project-1", [summary(sessionFile, { name: undefined, preview: "", messageCount: 0 })]);
+		assert.equal(catalog.listEntries().length, 0, "once runtime is gone, invalid-header entry is pruned as before");
+	} finally {
+		await rm(dir, { recursive: true, force: true });
+	}
+});

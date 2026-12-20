@@ -1,4 +1,4 @@
-import { createMobileService, type MobileService } from "@renderer/mobile";
+import { createMobileService, type MobileConnectionRoute, type MobileService } from "@renderer/mobile";
 import { parseConnections, serializeConnections, upsertConnection, type SavedConnection } from "@renderer/mobile/connectionRecords";
 import { isPublicRelayBase, normalizeMobileServer, parseMobileInvitation } from "@renderer/mobile/mobileConnection";
 import { androidRelayFetch, nativeLanFetch, secureCredentials } from "./native";
@@ -21,7 +21,7 @@ export function desktopOrigin(input: string): string {
 }
 
 /** Use the WebView's unpatched fetch so both GET SSE and POST chat stream bytes. */
-export function connectService(origin: string, onUnauthorized?: () => void) {
+export function connectService(origin: string, onUnauthorized?: () => void, onConnectionRoute?: (route: MobileConnectionRoute) => void) {
   const target = desktopOrigin(origin);
   return createMobileService({
     origin: target,
@@ -30,6 +30,7 @@ export function connectService(origin: string, onUnauthorized?: () => void) {
     storage: secureCredentials,
     nativeFetch: (input, init) => globalThis.fetch(input, init),
     onUnauthorized,
+    onConnectionRoute,
   });
 }
 

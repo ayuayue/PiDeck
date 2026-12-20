@@ -38,7 +38,8 @@ async function setup(t) {
 		sessionCatalog: catalog,
 		sessionScanner: { list: forbid("scan"), readRecordMessagePage: forbid("body") },
 		scheduleAcpCatalogRefresh: forbid("local ACP discovery"),
-		settingsStore: { get: forbid("local settings") },
+		// 桌面「是否显示发现的 ACP」是本机偏好，不是远端扫描。读它不等于扫本机文件。
+		settingsStore: { get: () => ({ acpShowDiscoveredSessions: false }) },
 		sessionRuntimeCoordinator: { attachCatalogRuntimes: forbid("runtime attachment") },
 		mainCopy: (key) => key,
 		getMainWindow: () => ({ isDestroyed: () => false, webContents: { send: (channel, payload) => pushes.push({ channel, payload }) } }),

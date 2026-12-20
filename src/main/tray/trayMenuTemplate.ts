@@ -37,11 +37,9 @@ export function trayProjectLabel(project: TrayMenuProject): string {
 }
 
 /**
- * 构建托盘右键菜单模板（纯函数）。结构（对齐成熟软件惯例：版本/更新 → 窗口 → 最近项目 → 工具 → 退出）：
- * - 版本行 disabled，只读展示 app.getVersion()；
- * - 「检查更新」走 UpdateService.checkNow + 系统通知（副作用在 index.ts）；
- * - 最近项目最多 5 个，点击 = 聚焦主窗口并跳转项目；空列表显示占位 disabled 项；
- * - 数据/日志目录直开 userData 与 userData/logs（诊断高频入口，pideck 技能的诊断参考同款路径）。
+ * 构建托盘右键菜单模板（纯函数）。原生菜单的像素间距由 OS 控制、无法注入 CSS token，
+ * 这里用「分隔线」表达间距层级（格式塔邻近性）：同组项紧邻，组间插一条分隔线。
+ * 分组：版本/更新 → 窗口/悬浮球 → 最近项目 → 数据/日志目录 → 重启/退出。
  */
 export function buildTrayMenuTemplate(copy: (key: MainProcessTranslationKey, params?: Record<string, string | number>) => string, version: string, projects: TrayMenuProject[], callbacks: TrayMenuCallbacks): MenuItemConstructorOptions[] {
 	const recent = projects.slice(0, TRAY_RECENT_PROJECTS_LIMIT);
@@ -52,50 +50,42 @@ export function buildTrayMenuTemplate(copy: (key: MainProcessTranslationKey, par
 					click: () => callbacks.openProject(project.id),
 				}))
 			: [{ label: copy("tray.noProjects"), enabled: false }];
-
-	return [
-		// 版本行：只读展示（用户可核对版本 / 反馈时引用），点击无动作
-		{ label: copy("tray.version", { version }), enabled: false },
-		{ label: copy("tray.checkUpdate"), click: () => callbacks.checkUpdate() },
-		{ type: "separator" },
-		{
-			label: copy("tray.showWindow"),
-			click: () => callbacks.showWindow(),
-		},
-		// 悬浮球控制：显示/隐藏/退出（label 静态，点击时动态切换）
-		...(callbacks.toggleFloatingBall
-			? [
-					{ type: "separator" as const },
-					{
-						label: copy("tray.floatingBall"),
-						submenu: [
-							{
-								label: copy("tray.floatingBallToggle"),
-								click: () => callbacks.toggleFloatingBall?.(!callbacks.isFloatingBallActive?.()),
-							},
-							{
-								label: copy("tray.floatingBallExit"),
-								click: () => callbacks.exitFloatingBall?.(),
-								enabled: callbacks.isFloatingBallActive?.() ?? false,
-							},
-						],
-					},
-				]
-			: []),
-		{ type: "separator" },
-		...projectItems,
-		{ type: "separator" },
-		{ label: copy("tray.openDataDir"), click: () => callbacks.openDataDir() },
-		{ label: copy("tray.openLogsDir"), click: () => callbacks.openLogsDir() },
-		{ type: "separator" },
-		{
+	const floatingBallItem: MenuItemConstructorOptions[] = callbacks.toggleFloatingBall
+		? [
+				{
+					label: copy("tray.floatingBall"),
+					submenu: [
+						{
+							label: copy("tray.floatingBallToggle"),
+							click: () => callbacks.toggleFloatingBall?.(!callbacks.isFloatingBallActive?.()),
+						},
+						{
+							label: copy("tray.floatingBallExit"),
+							click: () => callbacks.exitFloatingBall?.(),
+							enabled: callbacks.isFloatingBallActive?.() ?? false,
+						},
+					],
+				},
+			]
+		: [];
+	const groups: MenuItemConstructorOptions[][] = [
+		[
+			// 版本行只读展示（用户可核对版本 / 反馈时引用），与检查更新同属应用信息组。
+			{ label: copy("tray.version", { version }), enabled: false },
+			{ label: copy("tray.checkUpdate"), click: () => callbacks.checkUpdate() },
+		],
+		// 窗口可见性入口同组：显示主窗口与悬浮球不再互相隔开。
+		[{ label: copy("tray.showWindow"), click: () => callbacks.showWindow() }, ...floatingBallItem],
+		projectItems,
+		[
+			{ label: copy("tray.openDataDir"), click: () => callbacks.openDataDir() },
+			{ label: copy("tray.openLogsDir"), click: () => callbacks.openLogsDir() },
+		],
+		[
 			// 托盘重启与系统设置 IPC 的 appRestart 保持同一套清理语义
-			label: copy("tray.restart"),
-			click: () => callbacks.restart(),
-		},
-		{
-			label: copy("tray.quit"),
-			click: () => callbacks.quit(),
-		},
+			{ label: copy("tray.restart"), click: () => callbacks.restart() },
+			{ label: copy("tray.quit"), click: () => callbacks.quit() },
+		],
 	];
+	return groups.flatMap((items, index) => (index === 0 ? items : [{ type: "separator" as const }, ...items]));
 }

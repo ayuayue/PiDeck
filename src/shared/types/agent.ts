@@ -423,6 +423,8 @@ export type CreateAgentInput = {
 	 * 只有该工具在 initialize 里声明了 `sessionCapabilities.additionalDirectories` 时才携带。
 	 */
 	additionalDirectories?: string[];
+	/** 会话级记住的 ACP 安全策略/模式：session/load 恢复或重启时优先按本会话原档还原。 */
+	acpMode?: string;
 	/**
 	 * PiDeck 会话身份（SessionRecord.id，可能为 UUID 或会话文件路径）。
 	 * 会话级安全覆盖（SecurityStore.sessionOverrides）与 PIDECK_SESSION_ID 注入都使用这个 key；

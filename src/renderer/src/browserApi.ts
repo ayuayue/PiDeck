@@ -14,9 +14,10 @@ const base = createPreviewApi();
 // Web 服务令牌：从二维码/分享链接的 ?token= 读取一次并持久化到 localStorage，
 // 之后所有 /api 请求统一带 Authorization: Bearer。环回绑定服务端不校验，无令牌时照常工作。
 const WEB_TOKEN_STORAGE_KEY = "pideck-web-token";
-const tokenFromUrl = new URLSearchParams(window.location.search).get("token");
+const hasWindow = typeof window !== "undefined";
+const tokenFromUrl = hasWindow ? new URLSearchParams(window.location.search).get("token") : null;
 if (tokenFromUrl) window.localStorage.setItem(WEB_TOKEN_STORAGE_KEY, tokenFromUrl);
-const webToken = window.localStorage.getItem(WEB_TOKEN_STORAGE_KEY);
+const webToken = hasWindow ? window.localStorage.getItem(WEB_TOKEN_STORAGE_KEY) : null;
 
 let state: WebState = {
 	projects: [],

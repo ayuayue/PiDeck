@@ -5,7 +5,7 @@ import { useAtomValue } from "jotai";
 import type { AgentTab, Project, SessionRecord, SessionSummary } from "../../../../shared/types";
 import { collectDisplayedSessionIds, filterAgentsForSidebarDisplay, filterLinkedChildAgents, getProjectAgentSessionDisplay, type ProjectChildItem } from "../../agentListDisplay";
 import { compareSessionsForSortMode } from "../../sessionSortModes";
-import { sessionRecordToSummary } from "../../atoms";
+import { sessionRecordToSummary, sideChatHiddenIdSetAtom } from "../../atoms";
 import { sessionRuntimeUiByIdAtom } from "../../atoms/session-atoms";
 import { linkedSessionLinkByChildIdAtom } from "../../atoms/linked-session-atoms";
 import { t } from "../../i18n";
@@ -82,11 +82,13 @@ export function SessionTree(props: {
 	const sessionRuntimeUiById = useAtomValue(sessionRuntimeUiByIdAtom);
 	// 相对时间的基准：live 计时点（本轮开始/上一轮结束）优先，历史会话回落会话更新时间。
 	const activityAt = useSessionActivityAt();
+	const sideChatIdSet = useAtomValue(sideChatHiddenIdSetAtom);
 	const linkByChildId = useAtomValue(linkedSessionLinkByChildIdAtom);
 	// 关联子会话（子对话）：父会话在本项目里时从主列表拿掉、挂到父会话行下面；父会话不在（被删 / 跨项目）就按普通会话显示。
 	// 可多层（A > B > C）：孙会话挂在子会话行下面，由 renderLinkedChild 递归。
-	const { childrenByParent: linkedChildrenByParent, childIds: linkedChildIds } = linkByChildId.size > 0 ? groupLinkedChildren(props.sessions, (id) => linkByChildId.get(id)) : { childrenByParent: new Map<string, SessionRecord[]>(), childIds: new Set<string>() };
-	const allSummaries = props.sessions.flatMap((session) => {
+	const visibleProjectSessions = sideChatIdSet.size > 0 ? props.sessions.filter((session) => !sideChatIdSet.has(session.id)) : props.sessions;
+	const { childrenByParent: linkedChildrenByParent, childIds: linkedChildIds } = linkByChildId.size > 0 ? groupLinkedChildren(visibleProjectSessions, (id) => linkByChildId.get(id)) : { childrenByParent: new Map<string, SessionRecord[]>(), childIds: new Set<string>() };
+	const allSummaries = visibleProjectSessions.flatMap((session) => {
 		const summary = sessionRecordToSummary(session);
 		return summary ? [summary] : [];
 	});
@@ -99,6 +101,7 @@ export function SessionTree(props: {
 	const visibleSummaries = summaries.filter((session) => !shouldHideGroupedSession(session.id, props.groupedSessionIds, search));
 	const projectAgents = props.agents
 		.filter((agent) => agent.projectId === props.project.id)
+		.filter((agent) => !(agent.deckSessionId && sideChatIdSet.has(agent.deckSessionId)))
 		// 已入组的会话连运行时 agent 行一起隐藏：历史行已被 shouldHideGroupedSession 收走，
 		// agent 行若不跟着收，任务跑起来后项目列表会再冒出一条同名行，看起来像分组没生效。
 		// 运行状态改由分组行展示（SessionGroupsSection 的 SessionRuntimeStatusDot）。
@@ -118,10 +121,10 @@ export function SessionTree(props: {
 		sortMode: props.controller.sessionSortMode,
 	});
 	const displayedSessionIds = collectDisplayedSessionIds(display.visibleChildren, (agent) => {
-		const linked = resolveBoundSession(agent, props.sessions, props.controller.catalog.runtimeBySessionId) ?? (agent.sessionPath ? visibleSummaries.find((session) => session.filePath === agent.sessionPath) : undefined);
+		const linked = resolveBoundSession(agent, visibleProjectSessions, props.controller.catalog.runtimeBySessionId) ?? (agent.sessionPath ? visibleSummaries.find((session) => session.filePath === agent.sessionPath) : undefined);
 		return linked?.id;
 	});
-	const draftSessions = props.sessions
+	const draftSessions = visibleProjectSessions
 		.filter((session) => session.status === "draft")
 		.filter((session) => !displayedSessionIds.has(session.id))
 		.filter((session) => !linkedChildIds.has(session.id))

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const { shouldActivateAcpHistory, shouldApplyHistorySnapshot, isStaleAgainstLiveStream, decideHistorySnapshotApplication, catchUpRetryDelay } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
+const { shouldActivateAcpHistory, shouldApplyHistorySnapshot, isStaleAgainstLiveStream, decideHistorySnapshotApplication, catchUpRetryDelay, historyContainsReply, withExternalReply } = loadTsCommonJs("src/renderer/src/web/webHistoryLoad.ts");
 
 test("ACP 冷会话需要后台激活以恢复 agent 侧历史", () => {
 	assert.equal(shouldActivateAcpHistory({ backend: "acp", hasRuntime: false, attempted: false }), true);
@@ -43,7 +43,10 @@ test("本端流还活着时，比本地短的磁盘快照不可用来覆盖", ()
 
 /* ── 历史快照落地护栏：异步快照不得回退本地更新的时间线 ── */
 
-const msg = (id) => ({ id });
+const msg = (id, role = "assistant", text = "") => ({ id, role, parts: text ? [{ type: "text", text }] : [] });
+
+const assistant = (id, text) => msg(id, "assistant", text);
+const user = (id, text) => msg(id, "user", text);
 
 test("发送前取回的旧窗口（比本地短、且本地有快照外的消息）不得覆盖时间线", () => {
 	// 本地：历史两条 + 本轮乐观用户消息 + 流式回复
@@ -99,4 +102,40 @@ test("手机补拉在磁盘落后时会等一会儿再试，不会无限等", ()
 	assert.equal(catchUpRetryDelay(0), 800);
 	assert.equal(catchUpRetryDelay(3), 3200);
 	assert.equal(catchUpRetryDelay(4), null);
+});
+
+test("切回时缓存的半条回复就是重放流本身，不能再追加同一个 id", () => {
+	const question = user("u", "问题");
+	const cached = assistant("same", "前半");
+	const live = assistant("same", "前半和后半");
+	const history = [question, cached];
+	const merged = withExternalReply(history, live, cached.id);
+	assert.deepEqual([...merged], [question, live]);
+	assert.equal(history[1], cached);
+	const replay = assistant("same", "前");
+	assert.equal(withExternalReply(history, replay, cached.id), history);
+	const next = assistant("next", "前半");
+	assert.deepEqual([...withExternalReply(history, next, cached.id)], [question, cached, next]);
+});
+
+test("外部流与历史重叠时，工具卡之后的中间回答不会重复显示", () => {
+	const live = assistant("stream-1", "最终答案");
+	const history = [user("u1", "问题"), assistant("disk-1", "最终答案"), msg("tool-1", "assistant")];
+	assert.equal(historyContainsReply(history, live, "u1"), true);
+	const merged = withExternalReply(history, live, "u1");
+	assert.equal(merged.length, 2);
+	assert.equal(merged[0].id, "u1");
+	assert.equal(merged[1], live);
+});
+
+test("外部流只替换 priorId 之后的当前回合，保留之前的历史", () => {
+	const before = assistant("old", "上一轮");
+	const live = assistant("stream-1", "当前答案");
+	const history = [before, user("u1", "问题"), assistant("disk-1", "当前答案"), msg("tool-1")];
+	const merged = withExternalReply(history, live, "old");
+	assert.deepEqual(
+		[...merged].map((message) => message.id),
+		["old", "u1", "stream-1"],
+	);
+	assert.equal(merged[2], live);
 });

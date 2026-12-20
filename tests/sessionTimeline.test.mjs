@@ -123,9 +123,9 @@ test("scroll events synchronously retain an anchor before a same-task session sw
 	// rAF remains the coalesced persistence path, but the last DOM snapshot must
 	// exist before React can commit a tab change and cancel the pending frame.
 	assert.match(source, /currentAnchorRef\.current = computeCurrentAnchor\(visibleRows\);[\s\S]*?if \(scrollAnchorFrameRef\.current != null\) return;\s*scrollAnchorFrameRef\.current = requestAnimationFrame/);
-	// 同一 scroll 事件只读一次可见行：锚点与浏览钉共用快照，rAF 重算复用最近一份。
-	assert.match(source, /scrollVisibleRowsRef\.current = visibleRows;/);
-	assert.match(source, /currentAnchorRef\.current = computeCurrentAnchor\(scrollVisibleRowsRef\.current\);/);
+	// 事件用同一快照，下一帧按新几何重算，不能把旧坐标写回。
+	assert.match(source, /findBrowsePin\(timeline,\s*visibleRows\)/);
+	assert.match(source, /scrollAnchorFrameRef\.current\s*=\s*requestAnimationFrame[\s\S]+?currentAnchorRef\.current\s*=\s*computeCurrentAnchor\(\)/);
 });
 
 test("scroll anchors stay restorable across pi reprojection (entryId normalization)", () => {
@@ -206,7 +206,7 @@ test("prepend pin uses restoreAt so ResizeObserver cannot re-lock to the bottom"
 
 test("history expand pins the visible turn row instead of container height delta", () => {
 	// 上滑跳到更早 1~2 轮的根因：整页 scrollHeight 差把后排版也算进去，且只补一次。
-	assert.match(source, /browsePinScrollTop\(timeline\.scrollTop, currentTop, pin\.expectedViewportTop\)/);
+	assert.match(source, /browsePinScrollTop\(timeline\.scrollTop, currentTop, expectedViewportTop\)/);
 	assert.match(scrollOwnershipSource, /const pinBrowseRow = useCallback\(\s*\(direction\?: "newer"\) =>/);
 	assert.match(source, /new ResizeObserver\(\(\) => \{/);
 	assert.match(source, /browsePinFrozenRef/);

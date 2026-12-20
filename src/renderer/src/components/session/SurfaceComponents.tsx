@@ -5,7 +5,9 @@ import { copyElementAsPng as copyElementAsPngImpl } from "../../utils/exportImag
 import { MarkdownStream } from "./MarkdownStream";
 import { SettledLongAnswer } from "./SettledLongAnswer";
 import { shouldCollapseSettledText } from "./markdownStreamPolicy";
+import { plainReadingBlocks } from "./markdown/readingBlocks";
 import { PreviewRail, type PreviewRailItem } from "../motion/preview-rail";
+import { CollapseMotion, useClampedHeightTransition } from "../motion/collapse-motion";
 import { TurnScrollbar } from "./timeline/TurnScrollbar";
 import { OUTLINE_WINDOW_HEAD_ID, RAIL_RECENT_TICK_ITEMS, planRailItemSize, planRailTicks, railBuckets, railCapacity } from "./timeline/outlineRailTicks";
 import { SessionOutlinePanel } from "./SessionOutlinePanel";
@@ -67,7 +69,6 @@ import {
 	CircleDot,
 	ChevronLeft,
 	ChevronDown,
-	ChevronUp,
 	ChevronsUpDown,
 	MoveDown,
 	MoveUp,
@@ -114,7 +115,7 @@ import { desktopApi } from "../../desktopApi";
 import { ImageActionButtons } from "./imageActions";
 import { ImageLightbox } from "./ImageLightbox";
 import { Button } from "../ui-shadcn/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuPointTrigger, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 import type {
 	AgentRuntimeState,
 	AgentTab,
@@ -574,8 +575,7 @@ export const AssistantText = memo(
 	}) {
 		// 清理 ANSI 转义码与 <thinking> 标签，thinking 由调用方通过 ThinkingBlock 渲染
 		const cleanText = stripThinkingTags(stripAnsi(props.text));
-		// 统一 Streamdown 引擎（迁移后唯一 markdown 管线）：流式由引擎按 block memo、
-		// 半截 markdown 由 remend 容错补全，不再需要旧管线的流式/静态双路径切换。
+		// 渲染和流式冻结交给 MarkdownStream，只有已完成的超长正文提供折叠预览。
 		return (
 			<div className="assistant-text markdown-body" data-settle={props.settle ? "1" : undefined}>
 				{props.images && props.images.length > 0 && (
@@ -694,6 +694,8 @@ export const UserBubble = memo(function UserBubble(props: {
 		setFileChipMenu({ path, x, y });
 	}, []);
 	const userTextRef = useRef<HTMLDivElement | null>(null);
+	// 长消息折叠高度过渡：在 line-clamp-8 与自然全文高度间平滑伸缩，收起结束再无缝恢复截断。
+	const messageClampMotion = useClampedHeightTransition({ expanded: messageExpanded, lines: 8, elementRef: userTextRef });
 	// 视觉桥「请求详情」展开态：事件数据懒加载（用户点击才拉取，避免每条消息都读事件文件）
 	const [visionDetailOpen, setVisionDetailOpen] = useState(false);
 	const [visionEvents, setVisionEvents] = useState<VisionEventsInfo | null>(null);
@@ -744,7 +746,7 @@ export const UserBubble = memo(function UserBubble(props: {
 		const el = userTextRef.current;
 		if (!el) return;
 		const check = () => {
-			if (messageExpanded) return; // 展开态无需测量，保持按钮可见
+			if (messageExpanded || !messageClampMotion.clamped) return; // 展开或过渡中无需重测，保持按钮可见
 			setMessageOverflowing(el.scrollHeight > el.clientHeight + 1);
 		};
 		// ResizeObserver 挂载后会先回调一次；直接check会在逐条挂载历史消息时
@@ -752,11 +754,11 @@ export const UserBubble = memo(function UserBubble(props: {
 		const observer = new ResizeObserver(check);
 		observer.observe(el);
 		return () => observer.disconnect();
-	}, [messageExpanded, editing, message.text]);
+	}, [messageExpanded, messageClampMotion.clamped, editing, message.text]);
 	// 视觉桥块：pi-deck-vision 扩展把用户消息里的图片换成描述文本时，会在消息里
 	// 留下「[图片 #N（视觉桥已查看...）]」/失败标记。先剥出块，渲染成可视化卡片，
 	// 用户才能直观看到「走了视觉桥」以及转换结果/失败原因，而不是一段方括号文本。
-	const vision = extractVisionBridgeBlocks(stripAnsi(message.text));
+	const vision = useMemo(() => extractVisionBridgeBlocks(stripAnsi(message.text)), [message.text]);
 	const visionBlocks = vision.blocks;
 	// 先读取开关再轮询事件文件：视觉桥关闭、DSH、或当前模型已勾选图片能力时，
 	// 不能把普通图片消息误显示为“转换中”。配置/模型目录都是异步的，
@@ -824,12 +826,12 @@ export const UserBubble = memo(function UserBubble(props: {
 			if (timer !== undefined) window.clearTimeout(timer);
 		};
 	}, [imageHashes, message.images, message.timestamp, visionBlocks.length, visionBridgeEnabled]);
-	// quoted_context / referenced_session / skill / prompt_template 都在 renderUserBubbleChipText 中
-	// 就地解析为 chip；这里保留完整文本，以便重载后的自包含块不会丢失展示元数据。
 	const cleanText = vision.text;
-	// 气泡片段（正文 + 引用/会话/skill chip）严格按原文顺序渲染：
-	// 多个引用各有自己的描述时，顺序就是「引用1 描述1 引用2 描述2」，不能全部提到顶部。
-	const bubbleSegments = buildBubbleRefSegments(cleanText);
+	// 开合和悬停不改变正文，也无需再次解析文件、引用和命令 chip。
+	const bubbleContent = useMemo(
+		() => renderBubbleSegments(buildBubbleRefSegments(cleanText), { onOpenFile: props.onOpenFile, validCommandNames: props.validCommandNames, validFilePaths: props.validFilePaths, onFileContextMenu: openFileChipMenu }),
+		[cleanText, props.onOpenFile, props.validCommandNames, props.validFilePaths, openFileChipMenu],
+	);
 	// 复制用的两个文本都要处理完整正文（`replaceExpandedRefBlocksWithLabels` + `stripMarkdown`），
 	// 原来在 render 期要算三次。只有点「复制」那一刻才需要，走 useLazyValue 推迟；
 	// 返回的函数引用稳定，`CopyMenu` 的 memo 不受影响。
@@ -851,7 +853,7 @@ export const UserBubble = memo(function UserBubble(props: {
 	};
 	/** 编辑后重发：放回 composer 输入框，由用户自行修改后发送。 */
 	const handleEditAndResend = () => {
-		document.querySelector<HTMLElement>(".composer-box .rich-input, .composer-box textarea")?.focus();
+		document.querySelector<HTMLElement>(".composer-box:not([inert] *) .rich-input, .composer-box:not([inert] *) textarea")?.focus();
 		window.dispatchEvent(new CustomEvent("user-message-edit", { detail: { text: message.text, images: message.images } }));
 	};
 	return (
@@ -895,12 +897,14 @@ export const UserBubble = memo(function UserBubble(props: {
 											if (!visionDetailOpen) void loadVisionEvents();
 										}}
 									>
-										{visionDetailOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+										<ChevronDown size={11} className={cn("transition-transform duration-base ease-out-quint", visionDetailOpen && "rotate-180")} aria-hidden="true" />
 										{t("app.visionDetail")}
 									</button>
 								</div>
 								{block.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{block.description}</p>}
-								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
+								<CollapseMotion open={visionDetailOpen}>
+									<VisionBridgeDetail events={visionEvents} loading={visionLoading} />
+								</CollapseMotion>
 							</div>
 						) : block.kind === "skipped" ? (
 							// 未发送：中性提示卡（视觉桥没开/没选模型，图片压根没进转换流程，不是故障）。
@@ -960,12 +964,14 @@ export const UserBubble = memo(function UserBubble(props: {
 											if (!visionDetailOpen) void loadVisionEvents();
 										}}
 									>
-										{visionDetailOpen ? <ChevronUp size={11} /> : <ChevronDown size={11} />}
+										<ChevronDown size={11} className={cn("transition-transform duration-base ease-out-quint", visionDetailOpen && "rotate-180")} aria-hidden="true" />
 										{t("app.visionDetail")}
 									</button>
 								</div>
 								{item.description && <p className="mt-1 text-control leading-[1.6] break-words whitespace-pre-wrap text-text-primary">{item.description}</p>}
-								{visionDetailOpen && <VisionBridgeDetail events={visionEvents} loading={visionLoading} />}
+								<CollapseMotion open={visionDetailOpen}>
+									<VisionBridgeDetail events={visionEvents} loading={visionLoading} />
+								</CollapseMotion>
 							</div>
 						) : (
 							// 失败：红色卡片，原因直出（与历史标记卡片同款）
@@ -986,25 +992,31 @@ export const UserBubble = memo(function UserBubble(props: {
 				<div className="user-turn-bubble relative w-fit min-w-0 max-w-[min(82%,64ch)] rounded-[14px] border px-3 py-2 text-sm text-foreground [overflow-wrap:anywhere] break-words">
 					<div
 						ref={userTextRef}
+						style={messageClampMotion.style}
+						onTransitionEnd={messageClampMotion.onTransitionEnd}
 						// user-turn-text 是气泡 chip 样式的唯一作用域锚点：timeline.css 的
 						// `.user-turn-text .input-chip*` 全靠它生效（漏写时 chip 会退化成裸文本，
 						// 且 lucide 图标会被 preflight 的 svg{display:block} 撑成单独一行）。
-						className={`user-turn-text text-chat text-text-primary whitespace-pre-wrap break-words ${messageExpanded ? "" : "line-clamp-8"}`}
+						className={cn("user-turn-text text-chat text-text-primary whitespace-pre-wrap break-words", messageClampMotion.clamped && "line-clamp-8", messageClampMotion.className)}
 					>
-						{renderBubbleSegments(bubbleSegments, { ...props, onFileContextMenu: openFileChipMenu })}
+						{messageExpanded && bubbleContent.length === 1 && typeof bubbleContent[0] === "string" ? plainReadingBlocks(bubbleContent[0]) : bubbleContent}
 					</div>
-					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度。 */}
+					{/* 折叠时悬浮展开按钮，异步测量结果不能改变气泡高度；收起过渡期间跟底收缩，结束无缝回右下角。 */}
 					{messageOverflowing && (
-						<div className={messageExpanded ? "relative mt-1 flex justify-end" : "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1"}>
+						<div className={messageClampMotion.clamped ? "absolute right-2 bottom-1 flex justify-end rounded bg-muted pl-1" : "relative mt-1 flex justify-end"}>
 							{/* 折叠态底部渐变提示还有内容；展开态不需要 */}
-							{!messageExpanded && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
+							{messageClampMotion.clamped && <div className="pointer-events-none absolute inset-x-0 -top-6 h-6 bg-gradient-to-t from-muted/70 to-transparent" aria-hidden="true" />}
 							<button
 								type="button"
 								className="inline-flex items-center gap-1 rounded px-1 py-1 text-micro text-text-tertiary transition-colors duration-fast hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
-								onClick={() => setMessageExpanded((v) => !v)}
+								onClick={() => {
+									const next = !messageExpanded;
+									messageClampMotion.prepareToggle(next);
+									setMessageExpanded(next);
+								}}
 								aria-expanded={messageExpanded}
 							>
-								{messageExpanded ? <ChevronUp size={11} aria-hidden="true" /> : <ChevronDown size={11} aria-hidden="true" />}
+								<ChevronDown size={11} className={cn("transition-transform duration-base ease-out-quint", messageExpanded && "rotate-180")} aria-hidden="true" />
 								{messageExpanded ? t("app.messageCollapse") : t("app.messageExpand")}
 							</button>
 						</div>
@@ -1125,13 +1137,14 @@ export const UserBubble = memo(function UserBubble(props: {
 			    文件抽屉右键菜单（ComposerOverlayContextMenu）保持一致。 */}
 			{fileChipMenu && (
 				<DropdownMenu
+					key={`${fileChipMenu.x}:${fileChipMenu.y}`}
+					modal={false}
 					open
 					onOpenChange={(open) => {
 						if (!open) setFileChipMenu(null);
 					}}
 				>
-					{/* 不可见 Trigger 钉在右键坐标上：Radix 受控 open 仍按 Trigger 矩形定位（见 ComposerOverlayContextMenu） */}
-					<DropdownMenuTrigger aria-hidden tabIndex={-1} style={{ position: "fixed", left: fileChipMenu.x, top: fileChipMenu.y, width: 0, height: 0, padding: 0, border: 0, background: "transparent", pointerEvents: "none" }} />
+					<DropdownMenuPointTrigger x={fileChipMenu.x} y={fileChipMenu.y} />
 					<DropdownMenuContent align="start" side="bottom" className="min-w-40">
 						<DropdownMenuItem
 							onSelect={() => {

@@ -196,12 +196,10 @@ export class AcpRuntimeLifecycle {
 			},
 			onConfigOptionsChanged: this.host.onConfigOptionsChanged,
 		});
-		// 新建会话(含 load 失败回退 session/new)重放工具级记忆:思考档/模式/权限等跨会话继承,
-		// 模型不在记忆范围(见 acpToolConfig.isRememberedAcpConfigOption)。单条失败只跳过,
-		// 不影响开会话。session/load 成功的恢复会话交给 agent 自己恢复状态。
-		await this.host.replayToolConfigDefaults(runtime);
-		// 放记忆重放之后：工具级权限档是「明确配置」，优先级高于学来的上次选择
+		// 工具级权限档是「明确配置」，优先级高于记忆：先下发权限档定住 mode（pinnedModeOptionId），
+		// 再重放会话级/工具级记忆（思考档、未锁定的安全策略等）。单条失败只跳过，不影响开会话。
 		await this.host.applyToolPermissionDefault(runtime);
+		await this.host.replayToolConfigDefaults(runtime);
 
 		this.host.wireConnection(runtime);
 		if (runtime.title && runtime.tab.deckSessionId) this.host.onTitleChanged?.(runtime.tab.deckSessionId, runtime.title);

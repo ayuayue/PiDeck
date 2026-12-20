@@ -11,7 +11,7 @@ import { resolveMarkdownImageSrc } from "./markdownImageSrc";
 import { MarkdownImageGroupProvider, imageCountInChildren } from "./MarkdownImageGroup";
 import { localImageUrl } from "../../../../shared/localImage";
 import { markdownUrlTransform } from "./MarkdownLinkCore";
-import { remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkRecoverLocalImages } from "../../utils/markdownPlugins";
+import { remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkRecoverCjkBold, remarkRecoverLocalImages } from "../../utils/markdownPlugins";
 import { remarkRecoverInlineLinks } from "../../utils/markdownRecoverInlineLinks";
 import { remarkInlineMathGuard } from "../../utils/markdownInlineMath";
 import { normalizeMathDelimiters } from "../../utils/normalizeMathDelimiters";
@@ -19,12 +19,14 @@ import { UNTRUSTED_MARKDOWN_REHYPE_PLUGINS } from "./markdownSanitize";
 import { FormulaCopyLayer } from "./FormulaCopyLayer";
 import { useSmoothStream } from "../../utils/useSmoothStream";
 import { useDocumentPalette, useDocumentTheme } from "../../hooks/useDocumentTheme";
-import { STREAM_LIGHT_MAX_CHARS, STREAM_UNFREEZABLE_MIN_CHARS, SETTLE_FULL_MAX_CHARS, SETTLED_CHUNK_CHARS, shouldRenderStreamPlain, shouldKeepLightOnSettle } from "./markdownStreamPolicy";
+import { STREAM_LIGHT_MAX_CHARS, SETTLE_FULL_MAX_CHARS, SETTLED_CHUNK_CHARS, shouldRenderStreamPlain, shouldKeepLightOnSettle } from "./markdownStreamPolicy";
+import { plainReadingBlocks, rehypeReadingBlocks } from "./markdown/readingBlocks";
 // 兼容导出：既有引用与源码契约测试从 MarkdownStream 读阈值常量
 export { STREAM_LIGHT_MAX_CHARS } from "./markdownStreamPolicy";
 import { PI_TUI_SHIKI_THEMES } from "./markdown/piTuiShikiThemes";
-import { IncrementalMarkdownFrontier, splitAnswerSections, splitMarkdownChunks, UNSTABLE_TAIL_BLOCKS } from "./markdown/incrementalMarkdown";
+import { IncrementalMarkdownFrontier, splitAnswerSections, splitMarkdownChunks } from "./markdown/incrementalMarkdown";
 import { createStreamFadeTracker, type StreamFadeTracker } from "./markdown/streamFadePlugin";
+import { stabilizeStreamingMarkdownTail } from "./markdown/streamingMarkdownTail";
 
 /**
  * 数学公式插件（KaTeX）。@streamdown/math 默认 singleDollarTextMath: false，
@@ -54,8 +56,10 @@ const piTuiCodePlugin = createCodePlugin({ themes: PI_TUI_SHIKI_THEMES });
 // 就是一行原始 `![..](..)` 文本，settle 后才变图的话等于「图晚一拍出现」。
 // remarkRecoverInlineLinks 同理：带空格本地路径的 `[text](path)` 链接在流式中同样是
 // 一行原始语法，晚一拍出现会让链接文字「先散架后合拢」，用户感知是文字在抖。
-const NO_STREAM_REMARK_PLUGINS: Parameters<typeof Streamdown>[0]["remarkPlugins"] = [remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks];
+const NO_STREAM_REMARK_PLUGINS: Parameters<typeof Streamdown>[0]["remarkPlugins"] = [remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks, remarkRecoverCjkBold];
 const NO_STREAM_REHYPE_PLUGINS: Parameters<typeof Streamdown>[0]["rehypePlugins"] = [];
+const SETTLED_REMARK_PLUGINS: Parameters<typeof Streamdown>[0]["remarkPlugins"] = [remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks, remarkRecoverCjkBold, defaultRemarkPlugins.codeMeta, remarkLinkifyPaths];
+const READING_PLUGINS = [...UNTRUSTED_MARKDOWN_REHYPE_PLUGINS, rehypeReadingBlocks];
 
 /**
  * 纯文本兜底路径的拆分渲染（2026-08 内存/CPU 治理）。
@@ -113,8 +117,7 @@ const PlainStreamSplit = memo(function PlainStreamSplit(props: { text: string })
  *   点击放大、失败降级为「失败文案 + alt/原路径」，不在正文里裸渲染 <img>
  *
  * 流式冻结（学 dsh IncrementalMarkdownParser）：
- * - 追加文本只重塑解析前沿，prefix 用 generation+offset 钉 key，只重解析尾部
- *   UNSTABLE_TAIL_BLOCKS 个内容块；settle 后整篇一次渲染自愈跨边界链接/脚注。
+ * - 流式时复用稳定前缀；完成后恢复完整 Markdown 插件或按超长策略渐进挂载。
  * - 不替换 Streamdown，不引入 marked。
  *
  * 注：plugins 传参处对第三方边界类型做了收窄（streamdown 官方组合用法）。
@@ -342,23 +345,13 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 	const usingFrozen = isStreamingNow || !settleFull || Boolean(props.paused) || Boolean(props.background);
 	const frozenSplit = usingFrozen && !props.light && displayText.length <= STREAM_LIGHT_MAX_CHARS ? frontierRef.current.update(displayText) : undefined;
 	if (!usingFrozen) frontierRef.current.reset();
-	// 流式纯文本兜底（长度单调递增，一旦触发保持到 settle，不会反复横跳）：
-	// 1. 整体超长（>40K）：marked 解析成本线性增长，流式期间回退纯文本；
-	// 2. 不可冻结（未闭合代码围栏等，prefixEnd=0）且超过小阈值：每帧都是全量
-	//    重渲染（大代码块流式输出时 GC 追不上，原生内存实测 200-450MB/min 爬升），
-	//    同样回退纯文本，settle 后一次全量渲染。
-	const streamPlain = (isStreamingNow && displayText.length > STREAM_LIGHT_MAX_CHARS) || (frozenSplit !== undefined && frozenSplit.prefixEnd === 0 && displayText.length > STREAM_UNFREEZABLE_MIN_CHARS);
-	// ── settled 长文渐进分块（2026-10-27「展开全文」秒级冻结事故）──
-	// >40K 的 settled 文本本来走「单次全量 Streamdown」（frozenSplit 因超长为 undefined），
-	// 205KB 一次 commit 是秒级冻结。改为按顶层块切成 ≈32K 的组：首组同步出（秒开开头），
-	// 其余组 rIC 每次挂一组（每次 commit 几毫秒），总 DOM 与不分块时完全一致。
-	// 已挂块经 FrozenMarkdownChunk memo（key 钉 index+start），后续挂载零重解析。
-	// light（更新日志等轻插件场景）同样适用：light 只省重插件，marked 解析 + sanitize
-	// + commit 的成本照旧，125KB 的 changelog 全文单次 commit 一样卡（2026-10-27 更新日志）。
+	// 长流或尚无冻结点的长尾用纯文本；已完成的消息不能因前缀为空而失去 Markdown。
+	const streamPlain = shouldRenderStreamPlain({ isStreaming: isStreamingNow, textLength: displayText.length, prefixEnd: frozenSplit?.prefixEnd });
+	// settled 超长文按顶层块渐进挂载；解析成本取决于内容，不按字数承诺固定帧耗时。
 	const settledChunks = useMemo(() => {
-		if (isStreamingNow || streamPlain || displayText.length <= STREAM_LIGHT_MAX_CHARS) return undefined;
+		if (isStreamingNow || displayText.length <= STREAM_LIGHT_MAX_CHARS) return undefined;
 		return splitMarkdownChunks(displayText, SETTLED_CHUNK_CHARS);
-	}, [isStreamingNow, streamPlain, displayText]);
+	}, [isStreamingNow, displayText]);
 	const [mountedChunkCount, setMountedChunkCount] = useState(1);
 	useEffect(() => {
 		setMountedChunkCount(1);
@@ -378,10 +371,9 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 			cancel(handle);
 		};
 	}, [settledChunks, mountedChunkCount, props.paused, props.background]);
-	// 流式中精简插件：gfm/codeMeta/linkifyPaths 与 math 等插件都留到静态渲染；
-	// 外部显式传入的插件（FileDiffViewer 等场景）不受流式精简影响。
-	const resolvedRemarkPlugins = isStreamingNow ? NO_STREAM_REMARK_PLUGINS : (props.remarkPlugins ?? [remarkGfmNoSingleTilde, remarkRecoverBoldAutolinks, remarkInlineMathGuard, remarkRecoverLocalImages, remarkRecoverInlineLinks, defaultRemarkPlugins.codeMeta, remarkLinkifyPaths]);
-	const resolvedRehypePlugins = isStreamingNow ? NO_STREAM_REHYPE_PLUGINS : (props.rehypePlugins ?? UNTRUSTED_MARKDOWN_REHYPE_PLUGINS);
+	// 流式用稳定的轻量插件，静态正文保留调用方指定的插件。
+	const resolvedRemarkPlugins = isStreamingNow ? NO_STREAM_REMARK_PLUGINS : (props.remarkPlugins ?? SETTLED_REMARK_PLUGINS);
+	const resolvedRehypePlugins = isStreamingNow ? NO_STREAM_REHYPE_PLUGINS : (props.rehypePlugins ?? READING_PLUGINS);
 	// 显式 Components 标注：让 a 的 props 走上下文类型推断（streamdown 的
 	// Components 是「具名槽位 | 索引签名」联合，直接内联会触发索引签名分支的类型不兼容）
 	// useMemo 依赖回调 props：回调引用变化时 components 重建，streamElement 随之重建，
@@ -397,7 +389,7 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 				// 同段多图：属性会被 rehype-sanitize 剥掉，只能在 p 这一层数出子级图片数、经 context 传下去
 				p: (paragraphProps) => (
 					<MarkdownImageGroupProvider count={imageCountInChildren(paragraphProps.node)}>
-						<p>{paragraphProps.children}</p>
+						<p>{typeof paragraphProps.children === "string" ? plainReadingBlocks(paragraphProps.children) : paragraphProps.children}</p>
 					</MarkdownImageGroupProvider>
 				),
 			},
@@ -461,9 +453,7 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 	const streamElement = useMemo(() => {
 		if (sections) return sections.map((section) => <AnswerSection key={section.start} text={section.text} pipe={pipe} />);
 		if (streamPlain) {
-			// 超长兜底：流式期间纯文本节点（主线程只做字符串切片），
-			// 排版交给容器 markdown-body（pre-wrap 语义由此处补上）。
-			// 冻结/活动两段拆分：每帧 layout 成本 ≤4K 字符，不随全文增长。
+			// 限制活动文本节点的长度，不对浏览器整段断行耗时做假设。
 			return <PlainStreamSplit text={displayText} />;
 		}
 		// settled 长文：渐进分块挂载（frozen=0——data-md-frozen 归零是 e2e 判定
@@ -479,20 +469,18 @@ export const MarkdownStream = memo(function MarkdownStream(props: {
 		}
 		// settle 后整篇一次渲染：自愈跨冻结边界的链接/脚注/表格，并恢复高亮插件。
 		if (!frozenSplit || frozenSplit.prefixEnd === 0) {
-			return (
-				<Streamdown mode="static" isAnimating={tailPipe.isAnimating} remarkPlugins={tailPipe.remarkPlugins} rehypePlugins={tailPipe.rehypePlugins} urlTransform={tailPipe.urlTransform} plugins={tailPipe.plugins} mermaid={tailPipe.mermaid} components={tailPipe.components}>
-					{displayText}
-				</Streamdown>
-			);
+			const tailText = streamFadeActive ? stabilizeStreamingMarkdownTail(displayText) : displayText;
+			return <FrozenMarkdownChunk text={tailText} pipe={tailPipe} />;
 		}
 		// 流式冻结：prefix 用 generation+offset 钉 key，tail 每帧重解析（UNSTABLE_TAIL_BLOCKS）。
+		const tailText = streamFadeActive ? stabilizeStreamingMarkdownTail(frozenSplit.tail) : frozenSplit.tail;
 		return (
 			<Fragment>
 				<FrozenMarkdownChunk key={`${frozenSplit.generation}:0`} text={frozenSplit.prefix} frozen pipe={pipe} />
-				<FrozenMarkdownChunk key={`${frozenSplit.generation}:${frozenSplit.prefixEnd}`} text={frozenSplit.tail} pipe={tailPipe} />
+				<FrozenMarkdownChunk key={`${frozenSplit.generation}:${frozenSplit.prefixEnd}`} text={tailText} pipe={tailPipe} />
 			</Fragment>
 		);
-	}, [displayText, frozenSplit, pipe, streamPlain, tailPipe, settledChunks, mountedChunkCount, sections]);
+	}, [displayText, frozenSplit, pipe, streamPlain, streamFadeActive, tailPipe, settledChunks, mountedChunkCount, sections]);
 	return (
 		<Fragment>
 			{streamElement}

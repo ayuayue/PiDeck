@@ -21,6 +21,7 @@ export * from "./favorites-atoms";
 export * from "./workspace-page-atoms";
 export * from "./right-sidebar-atoms";
 export * from "./side-task-atoms";
+export * from "./side-chat-atoms";
 export * from "./session-find-atoms";
 export * from "./session-commands-atoms";
 export * from "./session-idle-reclaim";

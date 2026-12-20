@@ -3,11 +3,11 @@ import { join } from "node:path";
 import type { AppSettings } from "../../shared/types";
 import type { MainProcessTranslationKey } from "../../shared/i18n/mainProcessCopy";
 import { isLocalProject } from "../../shared/projectLocation";
-import iconPath from "../../../build/icon-classic-tray.png?asset";
+import iconPath from "../../../build/icon-pideck-tray.png?asset";
 import { openSystemPath } from "../fs/openPath";
 import { buildToastXml, notificationLaunchUrl } from "../notifications/notificationToast";
 import { deliverSystemToast } from "../notifications/windowsToastHost";
-import { applyTrayLogoStyle, resolveLogoImage } from "../appWindowLogo";
+import { applyTrayLogoStyle, prepareTrayImage, resolveLogoImage } from "../appWindowLogo";
 import { startTrayRegistrationVerify, type TrayRegistrationVerify } from "../tray/trayRegistrationVerify";
 import { buildTrayMenuTemplate, TRAY_RECENT_PROJECTS_LIMIT } from "../tray/trayMenuTemplate";
 import type { FloatingController } from "../floating/FloatingController";
@@ -136,13 +136,14 @@ export function notifyFromTray(deps: TrayDeps, title: string, body: string): voi
 
 export function setupTray(deps: TrayDeps): void {
 	// 托盘按风格使用透明底专用素材；custom 风格保留用户原图，不带入窗口图标的白底和阴影。
-	// 资源缺失时降级回透明底 classic iconPath：closeToTray 开启时托盘是唯一的唤回入口。
+	// 资源缺失时降级回透明底 PD iconPath：closeToTray 开启时托盘是唯一的唤回入口。
 	const trayLogoSettings = deps.settings();
-	const icon = resolveLogoImage(trayLogoSettings.logoStyle, trayLogoSettings.logoCustomImage, "tray")?.image ?? nativeImage.createFromPath(iconPath);
+	const entry = resolveLogoImage(trayLogoSettings.logoStyle, trayLogoSettings.logoCustomImage, "tray");
+	const icon = prepareTrayImage(entry?.image ?? nativeImage.createFromPath(iconPath), entry?.resolved);
 
 	/** 创建托盘实例；首次创建与自愈重建共用同一条路径，避免两处行为漂移。 */
 	const createTrayInstance = (): Tray => {
-		const instance = new Tray(icon.resize({ width: 16, height: 16 }));
+		const instance = new Tray(icon);
 		instance.setToolTip("PiDeck");
 		// 双击托盘图标恢复窗口（Windows 常见交互）；走统一唤起口，最小化时也会回到原呈现态
 		instance.on("double-click", () => {
@@ -158,7 +159,7 @@ export function setupTray(deps: TrayDeps): void {
 	const stopTrayProjectListener = deps.projectStore().onChanged(() => refreshTrayContextMenu(deps));
 	const refreshTrayContrast = () => {
 		const settings = deps.settings();
-		if (settings.logoStyle === "classic") applyTrayLogoStyle(settings.logoStyle, getTray, settings.logoCustomImage);
+		if (settings.logoStyle !== "pi-tui") applyTrayLogoStyle(settings.logoStyle, getTray, settings.logoCustomImage);
 	};
 	nativeTheme.on("updated", refreshTrayContrast);
 

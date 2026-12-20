@@ -50,8 +50,7 @@ const NO_REVEAL_REQUEST_ATOM = atom<TimelineRevealRequest | undefined>(undefined
  * - 唯一「执行过程」折叠汇总按钮（run 开头，纯数字）；
  * - 思考/工具/中间回答原位穿插，共用一个 run 级折叠开关；
  * - 最终回答常驻、永不折叠；
- * - 流式中自动展开（实时滚出），run 结束后展开执行过程（2026-12：会话结束展开工具调用，
- *   取代旧的 1.5s 自动收起；历史已完成轮保持折叠）。
+ * - 生成时按设置展开。正常结束且最终回答就绪后收起；完成后用户可以自行重开。
  *
  * Live 正文由 InterimAnswer(mode=live) → AnswerOutput 订阅 atom，本组件不订 streaming store。
  */
@@ -80,14 +79,10 @@ export type TurnRowProps = {
 	agentRunning?: boolean;
 	/** 会话 runtime 仍被占用（如压缩）；仅阻止会改写历史的操作，不把已结束回答重置为 live。 */
 	isRuntimeBusy?: boolean;
-	/** 是否时间线最新一轮（非最新不自动收起） */
+	/** 用于新一轮开始时收起之前的过程，不能把“最新”当作“已完成”。 */
 	isLatestRun?: boolean;
 	/** 是否为时间线上最后一个 agent-run（live 正文挂载门：仅它可挂会话级流式槽） */
 	isLastAgentRun?: boolean;
-	/** 「安静收起」时刻（epoch ms，timeline 侧 1.5s idle 后写入；0 = 未触发）。 */
-	autoCollapseAt?: number;
-	/** 自动收起真实发生后回调（仅最新轮；timeline 可据此做定位，当前未挂） */
-	onAutoCollapsed?: () => void;
 	/** 打开多选分享弹框 */
 	onEnterMultiSelect?: () => void;
 	/** 收藏/取消收藏本轮回复（正文为 Markdown 源码快照 + 该轮最终消息 id）；不传则不渲染星标按钮。 */
@@ -198,7 +193,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	}, [liveInterimId]);
 
 	// run 级折叠状态（一个开关控制全部思考/工具/中间回答步骤）
-	// hasFinalAnswer：无最终回答的 run 不自动展开（中间回答是唯一输出，不能被折叠隐藏）
+	// 最终回答在过程之外；只有它到达才结束本轮自动展开。
 	const hasFinalAnswer = displayItems.some((item) => item.kind === "final-answer");
 	// 流式对话行为设置（App 同步写入）+ 新一轮信号（composer 发送成功后 bump）。
 	// 设置变化低频；tick 经 atomFamily selectAtom 隔离，跨会话 bump 不触发本行重渲染。
@@ -206,19 +201,19 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	const newTurnCollapseTick = useAtomValue(props.sessionId ? newTurnCollapseTickBySessionIdAtomFamily(props.sessionId) : NO_TURN_TICK_ATOM);
 	// 发送置顶动画进行中：此时收起上一轮会让上方内容骤缩，视口先向上再向下（见 useTurnExecution）。
 	const sendPinAnimating = useAtomValue(props.sessionId ? sendPinAnimatingBySessionIdAtomFamily(props.sessionId) : NO_SEND_PIN_ANIMATING_ATOM);
-	// 执行过程展开状态跨挂载记忆（run 级）：切会话再切回时恢复手动/流式展开的
-	// 轮次；selectAtom 按 run.id 取值，同会话其它 run 变化不重渲染本行。
+	// 只记录用户操作，按会话与回复隔离。
 	const stepsVisibleMemoryAtom = useMemo(() => (props.sessionId ? selectAtom(runStepsVisibleMemoryBySessionIdAtomFamily(props.sessionId), (map) => map[run.id] ?? undefined, Object.is) : NO_STEPS_MEMORY_ATOM), [props.sessionId, run.id]);
 	const stepsVisibleMemory = useAtomValue(stepsVisibleMemoryAtom);
 	const setRunStepsMemoryAtom = useSetAtom(runStepsVisibleMemoryBySessionIdAtomFamily(props.sessionId ?? ""));
 	const onStepsVisibleMemoryChange = useCallback(
-		(visible: boolean | undefined, atTick: number, atMs: number) => {
+		(entry: RunStepsVisibleMemoryEntry | undefined) => {
 			const runId = run.id;
 			if (!props.sessionId || !runId) return;
 			setRunStepsMemoryAtom((prev) => {
+				if (!entry && !prev[runId]) return prev;
 				const next = { ...prev };
-				if (visible === undefined) delete next[runId];
-				else next[runId] = { visible, atTick, atMs };
+				if (!entry) delete next[runId];
+				else next[runId] = entry;
 				return next;
 			});
 		},
@@ -230,30 +225,27 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 	const { stepsVisible, setStepsVisibleFromUser, toggleSteps } = useTurnExecution({
 		runId: run.id,
 		agentRunning: props.agentRunning,
-		isComplete,
 		hasFinalAnswer,
 		isLatestRun: props.isLatestRun,
 		expandInterimDuringStream: flowSettings.expandInterimDuringStream,
 		newTurnCollapseTick,
 		sendPinAnimating,
-		autoCollapseAt: props.autoCollapseAt,
-		onAutoCollapsed: props.onAutoCollapsed,
 		stepsVisibleMemory,
-		onStepsVisibleMemoryChange,
+		onStepsVisibleMemoryChange: props.sessionId ? onStepsVisibleMemoryChange : undefined,
 	});
 
 	// 跳转揭示请求：目标消息（会话内查找/跨会话搜索的命中）属于本轮时展开执行过程折叠栏，
 	// 让折叠区里的中间回答/工具节点挂载出来——已完成轮默认折叠，Radix 收起会整块卸载，
 	// controller 只扩轮次窗口永远挂不出这些节点，旧行为最后只能弹「未能跳转」。
-	// nonce 只认变化：同一目标重复点击也生效；请求表按会话分格，别的会话的变化不重渲染本行。
+	// 每个请求对象只处理一次。清除后重新跳同一目标也能再次打开。
 	const revealSessionId = props.sessionId;
 	const revealRequestAtom = useMemo(() => (revealSessionId ? selectAtom(timelineRevealRequestsAtom, (requests) => requests[revealSessionId], Object.is) : NO_REVEAL_REQUEST_ATOM), [revealSessionId]);
 	const revealRequest = useAtomValue(revealRequestAtom);
-	const lastRevealNonceRef = useRef<number | undefined>(undefined);
+	const lastReveal = useRef<TimelineRevealRequest | undefined>(undefined);
 	useEffect(() => {
-		if (!revealRequest || revealRequest.nonce === lastRevealNonceRef.current) return;
+		if (!revealRequest || lastReveal.current === revealRequest) return;
 		if (!runContainsMessage(run, revealRequest.messageId)) return;
-		lastRevealNonceRef.current = revealRequest.nonce;
+		lastReveal.current = revealRequest;
 		setStepsVisibleFromUser(true);
 	}, [revealRequest, run, setStepsVisibleFromUser]);
 
@@ -400,7 +392,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 							}}
 						/>
 						{(stepsVisible || processMounted) && (
-							<CollapsibleContent className="execution-summary-details data-[state=open]:overflow-visible">
+							<CollapsibleContent inert={!stepsVisible} className="execution-summary-details data-[state=open]:overflow-visible">
 								{/* 过程组是唯一展示方式：扁平渲染已下线，这里只保留一条路径 */}
 								<ProcessFold
 									nodes={processNodes}
@@ -499,7 +491,6 @@ function turnRowPropsEqual(prev: TurnRowProps, next: TurnRowProps): boolean {
 		prev.isRuntimeBusy === next.isRuntimeBusy &&
 		prev.isLatestRun === next.isLatestRun &&
 		prev.isLastAgentRun === next.isLastAgentRun &&
-		prev.autoCollapseAt === next.autoCollapseAt &&
 		// 收藏表变化才换引用（时间线 useMemo）：已收藏态变了星标要重绘，未变时保持记忆化。
 		prev.favoritedMessageKeys === next.favoritedMessageKeys &&
 		// pending 翻转必须重渲染：否则 spinner 永不出现（pending 是唯一会变的对象引用）。

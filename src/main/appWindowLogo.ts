@@ -1,7 +1,15 @@
 import { app, nativeImage, nativeTheme, type BrowserWindow, type NativeImage, type Tray } from "electron";
 import { getAppLogger } from "./logging/sharedLogger";
-import { resolveLogoStyle, type LogoStyle } from "../shared/types/settings";
+import { DEFAULT_LOGO_STYLE, resolveLogoStyle, type LogoStyle } from "../shared/types/settings";
 // electron-vite ?asset：构建时复制到输出目录并返回运行时路径（与 index.ts 的 iconPath 同模式）
+import pdIconPath from "../../build/icons/512x512.png?asset";
+import pdWindowsIconPath from "../../build/icon-pideck-windows.png?asset";
+import pdMacIconPath from "../../build/icon-pideck-mac.png?asset";
+import pdTrayIconPath from "../../build/icon-pideck-tray.png?asset";
+import pdTrayDarkIconPath from "../../build/icon-pideck-tray-dark.png?asset";
+// Windows 从真实文件路径按系统小图标尺寸读取 ICO，不能放在 asar 虚拟路径里。
+import pdTrayWindowsPath from "../../build/icon-pideck-tray.ico?asset&asarUnpack";
+import pdTrayWindowsDarkPath from "../../build/icon-pideck-tray-dark.ico?asset&asarUnpack";
 import classicIconPath from "../../build/icon.png?asset";
 import classicMacIconPath from "../../build/icon-classic-mac.png?asset";
 import classicWindowsIconPath from "../../build/icon-classic-windows.png?asset";
@@ -13,17 +21,20 @@ import classicTrayDarkIconPath from "../../build/icon-classic-tray-dark.png?asse
 import piTuiTrayIconPath from "../../build/icon-pi-tui-tray.png?asset";
 
 // 各平台留白不同：macOS 与 icns 同占比，Windows 与 exe 同占比，其余用 Linux 图标；自定义图片始终保持用户提供的比例。
-const windowLogoPaths: Partial<Record<NodeJS.Platform, Record<"classic" | "pi-tui", string>>> = {
-	darwin: { classic: classicMacIconPath, "pi-tui": piTuiMacIconPath },
-	win32: { classic: classicWindowsIconPath, "pi-tui": piTuiWindowsIconPath },
+const windowLogoPaths: Partial<Record<NodeJS.Platform, Record<Exclude<LogoStyle, "custom">, string>>> = {
+	darwin: { pideck: pdMacIconPath, classic: classicMacIconPath, "pi-tui": piTuiMacIconPath },
+	win32: { pideck: pdWindowsIconPath, classic: classicWindowsIconPath, "pi-tui": piTuiWindowsIconPath },
 };
 const logoPaths = {
-	window: windowLogoPaths[process.platform] ?? { classic: classicIconPath, "pi-tui": piTuiIconPath },
-	tray: { classic: classicTrayIconPath, "pi-tui": piTuiTrayIconPath },
+	window: windowLogoPaths[process.platform] ?? { pideck: pdIconPath, classic: classicIconPath, "pi-tui": piTuiIconPath },
+	tray: { pideck: process.platform === "win32" ? pdTrayWindowsPath : pdTrayIconPath, classic: classicTrayIconPath, "pi-tui": piTuiTrayIconPath },
 };
 
-/** 托盘图标渲染尺寸：源图是 256/512，直接塞给 Tray 在 Windows 上糊、在 Linux 上撑爆面板行高。 */
-const TRAY_ICON_SIZE = 16;
+/** resize 会丢失 ICO 的原生多尺寸信息；其余位图仍需约束尺寸，避免撑高 Linux 面板。 */
+export function prepareTrayImage(image: NativeImage, resolved?: LogoStyle): NativeImage {
+	if (process.platform === "win32" && resolved === "pideck") return image;
+	return image.resize({ width: 16, height: 16 });
+}
 
 /**
  * 解析 logo 风格对应的图标位图；资源缺失（打包漏带/清理工具误删）返回 null，由调用方保持当前图标。
@@ -37,17 +48,18 @@ export function resolveLogoImage(style: LogoStyle | string | null | undefined, c
 	if (resolved === "custom") {
 		image = createCustomLogoImage(customLogoDataUrl);
 		// 回落档与渲染层 LogoMark 保持一致（都走默认标），否则同一设置下窗口图标与界面会各显一个标
-		if (!image) resolved = "pi-tui";
+		if (!image) resolved = DEFAULT_LOGO_STYLE;
 	}
-	if (!image) {
-		let iconPath = logoPaths[target][resolved === "classic" ? "classic" : "pi-tui"];
-		// Windows 的任务栏明暗可以与应用主题不同；透明经典标必须跟随系统托盘以保持对比。
-		if (target === "tray" && resolved === "classic" && (process.platform === "linux" ? nativeTheme.shouldUseDarkColors : nativeTheme.shouldUseDarkColorsForSystemIntegratedUI)) {
-			iconPath = classicTrayDarkIconPath;
+	if (resolved !== "custom") {
+		let iconPath = logoPaths[target][resolved];
+		// Windows 的任务栏明暗可以与应用主题不同。
+		if (target === "tray" && (process.platform === "linux" ? nativeTheme.shouldUseDarkColors : nativeTheme.shouldUseDarkColorsForSystemIntegratedUI)) {
+			if (resolved === "classic") iconPath = classicTrayDarkIconPath;
+			if (resolved === "pideck") iconPath = process.platform === "win32" ? pdTrayWindowsDarkPath : pdTrayDarkIconPath;
 		}
 		image = nativeImage.createFromPath(iconPath);
 	}
-	if (image.isEmpty()) {
+	if (!image || image.isEmpty()) {
 		// 图标资源缺失只影响本风格图标不生效，降级日志不抛
 		void getAppLogger()?.warn("app-logo", "Logo style icon image is empty, keeping current icon", { resolved });
 		return null;
@@ -109,7 +121,7 @@ export function applyTrayLogoStyle(style: LogoStyle | string | null | undefined,
 	const tray = getTray();
 	if (!tray || tray.isDestroyed()) return;
 	try {
-		tray.setImage(image.resize({ width: TRAY_ICON_SIZE, height: TRAY_ICON_SIZE }));
+		tray.setImage(prepareTrayImage(image, resolved));
 	} catch (error) {
 		void getAppLogger()?.warn("app-logo", "Failed to set tray icon", { resolved, error: error instanceof Error ? error.message : String(error) });
 	}

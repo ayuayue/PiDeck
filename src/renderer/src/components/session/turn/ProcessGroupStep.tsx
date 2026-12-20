@@ -1,7 +1,9 @@
-import { ChevronDown, ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
+import { ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getToolName } from "../../../../../shared/fileChanges";
 import { t } from "../../../i18n";
+import { cn } from "../../../lib/utils";
+import { CollapseMotion, useCollapsePresence } from "../../motion/collapse-motion";
 import { ShimmerText } from "../ShimmerText";
 import { RowText } from "../RowText";
 import type { TurnProcessNode } from "../timeline/groupTurnProcess";
@@ -20,6 +22,7 @@ import { registerNestedScrollerRestore } from "../timeline/nestedScrollerReveal"
 import { ProcessGroupBodyScrollContext, ProcessGroupScrollControlsContext } from "./processGroupScrollContext";
 import { useProcessGroupBodyOverflow } from "./useProcessGroupBodyOverflow";
 import { useProcessGroupScrollGeometry } from "./useProcessGroupScrollGeometry";
+import { useFreshEntryIds } from "./useFreshEntryIds";
 
 /**
  * 过程组（组头 + 可折叠组体）。
@@ -41,7 +44,7 @@ import { useProcessGroupScrollGeometry } from "./useProcessGroupScrollGeometry";
  *    事故（见 `timeline/turnMountBudget.ts` 注释），故对 `group.members` 套
  *    `boundMountedSteps`，超出部分给「显示更早的 N 条步骤」入口。
  *
- * 行内容仍复用既有组件（`ThinkingStep` / `ToolStep`）；仅共享组内标题吸顶与阅读定位入口。
+ * 行标题随内容一起滚动，阅读定位相对于组体视口。
  */
 
 export type ProcessGroupStepProps = {
@@ -153,6 +156,10 @@ function lastToolDetail(members: readonly TurnProcessEntry[]): string | undefine
 	return name ? getToolPhraseFromArgs(name, message.meta?.args, message.meta?.kind).object || undefined : undefined;
 }
 
+// 与组体 max-h-[min(640px,60vh)] 和成员标题 min-h-7（28px）对应，按最矮的行预留一屏。
+const GROUP_MAX_HEIGHT = 640;
+const TAIL_SCREEN_ROWS = Math.ceil(GROUP_MAX_HEIGHT / 28);
+
 export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGroupStepProps) {
 	// 组体 id 走 useId：同页多组共存时 aria-controls 不会串。
 	const bodyId = useId();
@@ -175,9 +182,11 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// 离散增高/弹簧滞后/clamp 误判等修复重新踩一遍就是“跟底偶发跳动”的回归）。
 	// 刻意**不传** `reportUserIntent`：组内滚动不改变外层时间线的跟随态；
 	// 外层自己做手势归属判定（见 followState.resolveGestureOwner）。
+	// 收起过渡期间（240ms）需继续保留行数据，动画播完卸载后再清空，避免收缩前内容瞬间塌空。
+	const bodyPresence = useCollapsePresence(props.open);
 	// 一条 tool-entry 可能有上百个调用；按命令而非按外层分组计算可见范围。
 	const rows = useMemo(() => {
-		if (!props.open) return [];
+		if (!bodyPresence.mounted) return [];
 		const out: TurnProcessEntry[] = [];
 		for (const item of mounted.items) {
 			if (item.kind !== "tool-entry") {
@@ -190,19 +199,29 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 			}
 		}
 		return out;
-	}, [props.open, mounted.items]);
+	}, [bodyPresence.mounted, mounted.items]);
 	const [expandedRows, setExpandedRows] = useState<ReadonlySet<string>>(() => new Set());
-	// 查找命中屏外工具时也先挂载，交给原来的嵌套定位逻辑露出。
-	const target = props.revealMessageId;
-	const pinned = useMemo(() => rows.flatMap((entry, index) => (entry.id === target || expandedRows.has(entry.id) ? [index] : [])), [expandedRows, rows, target]);
+	// 运行中展开状态下新到达的思考/工具/扩展动作卡片从底部轻滑入，已展开旧条目不重播。
+	const freshRowIds = useFreshEntryIds(
+		rows.map((entry) => entry.id),
+		Boolean(props.running && props.open),
+	);
 	const stick = useStickToBottom({ initial: "instant", resize: "instant" });
+	// 跟底引擎在 ResizeObserver 里同步滚到末尾，虚拟列表要到下一次 scroll 才会换窗。
+	// 自动跟底时提前保留一屏末行；手动打开或上滚阅读时只保留搜索命中和展开的行。
+	const target = props.revealMessageId;
+	const followTail = props.autoOpen && stick.isAtBottom;
+	const pinned = useMemo(() => {
+		const tailStart = followTail ? rows.length - TAIL_SCREEN_ROWS : rows.length;
+		return rows.flatMap((entry, index) => (index >= tailStart || entry.id === target || expandedRows.has(entry.id) ? [index] : []));
+	}, [expandedRows, followTail, rows, target]);
 	// 解构出稳定引用：stick 每次渲染是新对象，effect 依赖与 ref 都得用具体字段。
 	const stickScrollRef = stick.scrollRef;
 	const stickContentRef = stick.contentRef;
 	const stickScrollToBottom = stick.scrollToBottom;
 	const stickRestoreAt = stick.restoreAt;
 	const stickNoteWheel = stick.noteWheel;
-	// 组内行的吸顶/回到开头要相对**组体视口**，不能再用会话视口（见 useProcessEntryStickyHeader）。
+	// 回到开头和展开后的阅读位置相对组体视口，不使用外层会话的滚动位置。
 	const scrollControls = useProcessGroupScrollGeometry(props.open, stickScrollRef, stickContentRef, stickRestoreAt);
 	// 会话跳转落位前要先把目标从组体里露出来，且必须走引擎的 restoreAt（裸写 scrollTop 不解锁锁底，
 	// 下一帧增长又会把视口拽回底部）。注册到「嵌套窗口露出」表里，由跳转侧按需调用。
@@ -257,7 +276,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const renderMember = (entry: TurnProcessEntry): ReactNode => {
 		// 组员有思考/工具/扩展输出三类（重试/错误是组边界，由分组层挡在外面）；其余分支兜底跳过。
 		if (entry.kind === "thinking-entry") {
-			return <ThinkingStep group={entry.group} hidden={false} showThinking={props.showThinking} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
+			return <ThinkingStep group={entry.group} hidden={false} stopped={!props.running} showThinking={props.showThinking} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
 		}
 		if (entry.kind === "tool-entry") {
 			return <ToolStep group={entry.group} hidden={false} stopped={!props.running} sessionId={props.sessionId} onOpenFile={props.onOpenFile} />;
@@ -330,18 +349,18 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 					<span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{doneLabel}</span>
 				)}
 				<span aria-hidden="true" className="inline-flex shrink-0 text-text-faint">
-					{props.open ? <ChevronDown size={14} strokeWidth={2.4} aria-hidden="true" /> : <ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" />}
+					<ChevronRight size={14} strokeWidth={2.4} aria-hidden="true" className={cn("transition-transform duration-base ease-out-quint", props.open && "rotate-90")} />
 				</span>
 			</button>
 
-			{props.open && (
-				// 组体：缩进 + 竖线沿用现有展开区语言；限高交给内层 scroller。
-				// 滚轮交给引擎才能产生“上滚逃逸 / 回底重锁”：引擎的 wheel 意图从外部路由进来
-				// （noteWheel），它不自己注册 wheel 监听。同一事件会冒泡到外层时间线，外层
-				// 会先判定滚动链归属：组内有余量时由组体认领，到边后继续滚会话。
+			<CollapseMotion open={props.open} presence={bodyPresence} overflowVisibleWhenOpen>
+				{/* 组体：缩进 + 竖线沿用现有展开区语言；限高交给内层 scroller。
+				    滚轮交给引擎才能产生“上滚逃逸 / 回底重锁”：引擎的 wheel 意图从外部路由进来
+				    （noteWheel），它不自己注册 wheel 监听。同一事件会冒泡到外层时间线，外层
+				    会先判定滚动链归属：组内有余量时由组体认领，到边后继续滚会话。 */}
 				<ProcessGroupBodyScrollContext.Provider value={true}>
 					<ProcessGroupScrollControlsContext.Provider value={scrollControls}>
-						<div id={bodyId} data-process-group-body="" className="relative ml-5 mt-1 border-l-2 border-border-subtle pl-3 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-fast">
+						<div id={bodyId} data-process-group-body="" className="relative ml-5 mt-1 border-l-2 border-border-subtle pl-3">
 							{/* 不加 `overscroll-contain`：到边后让浏览器把滚轮继续交给会话。
 							   加了就是旧版的死区——组体到底、会话一像素不动。
 							   组内按命令虚拟化，超出成员预算时保留原有“显示更早”入口。 */}
@@ -357,7 +376,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 							>
 								{/* 内容包装盒：引擎的 ResizeObserver 观察这一层才能感知“内容变高”——
 								    限高后的 scroller 尺寸不随成员增长，观察它收不到通知。 */}
-								<div ref={stickContentRef} data-process-group-content="" className="flex min-w-0 flex-col">
+								<div ref={stickContentRef} data-process-group-content="" className="flex min-w-0 shrink-0 flex-col">
 									{mounted.hiddenCount > 0 && (
 										// 超出挂载预算的早期成员入口：与 TurnRow 的「显示更早的 N 条步骤」同款观感。
 										<button
@@ -379,13 +398,15 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 										scrollRef={stickScrollRef}
 										estimateHeight={34}
 										overscan={3}
-										minRows={0}
+										// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
+										minRows={20}
+										initialViewportHeight={GROUP_MAX_HEIGHT}
 										anchorTo={stick.isAtBottom ? "start" : "end"}
 										getKey={(entry) => entry.id}
 										pinnedIndexes={pinned}
 										renderItem={(entry) => (
 											<div
-												className="shrink-0"
+												className={freshRowIds.has(entry.id) ? "shrink-0 motion-safe:animate-pideck-step-in" : "shrink-0"}
 												onClickCapture={(event) => {
 													const control = (event.target as Element).closest("button[aria-expanded]");
 													if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
@@ -411,7 +432,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 						</div>
 					</ProcessGroupScrollControlsContext.Provider>
 				</ProcessGroupBodyScrollContext.Provider>
-			)}
+			</CollapseMotion>
 		</div>
 	);
 });

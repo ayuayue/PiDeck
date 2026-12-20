@@ -3,9 +3,9 @@ import { t } from "./i18n";
 import { createBrowserApi } from "./browserApi";
 import { createPreviewApi } from "./previewApi";
 
-export const isLanWeb = !window.piDesktop && window.location.protocol.startsWith("http");
-export const isElectronRuntime = navigator.userAgent.includes("Electron/");
-export const missingElectronPreload = isElectronRuntime && !window.piDesktop;
+export const isLanWeb = typeof window !== "undefined" && !window.piDesktop && window.location.protocol.startsWith("http");
+export const isElectronRuntime = typeof navigator !== "undefined" && navigator.userAgent.includes("Electron/");
+export const missingElectronPreload = isElectronRuntime && typeof window !== "undefined" && !window.piDesktop;
 
 function createUnavailableDesktopApi(): PiDesktopApi {
 	const fail = () => {
@@ -20,4 +20,5 @@ function createUnavailableDesktopApi(): PiDesktopApi {
 	) as PiDesktopApi;
 }
 
-export const desktopApi: PiDesktopApi = window.piDesktop ?? (missingElectronPreload ? createUnavailableDesktopApi() : isLanWeb ? createBrowserApi() : createPreviewApi());
+const hostDesktopApi = typeof window === "undefined" ? undefined : window.piDesktop;
+export const desktopApi: PiDesktopApi = hostDesktopApi ?? (missingElectronPreload ? createUnavailableDesktopApi() : isLanWeb ? createBrowserApi() : createPreviewApi());

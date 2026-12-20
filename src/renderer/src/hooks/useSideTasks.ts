@@ -3,7 +3,6 @@ import { useAtomValue, useSetAtom } from "jotai";
 import type { AgentBackend, SessionRecord } from "../../../shared/types";
 import { sideTaskActiveIdAtom, sideTaskIdsAtom, upsertSessionAtom } from "../atoms";
 import { desktopApi as api } from "../desktopApi";
-import { t } from "../i18n";
 
 export type SideTaskController = {
 	/** 面板任务条的数据源：catalog 里带 sideTask 标记的会话 id（最近活跃在前）。 */

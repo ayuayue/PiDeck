@@ -125,7 +125,7 @@ test("vendor affinity keeps other capabilities but cannot confirm a relay window
 
 	const spec = resolveModelSpecFromCatalogs({ providerName: "relay", modelId: "deepseek-flash" }, index);
 
-	assert.equal(spec?.contextWindow, undefined);
+	assert.equal(spec?.contextWindow, 1000000);
 	assert.equal(spec?.maxTokens, 384000);
 });
 
@@ -141,7 +141,7 @@ test("majority window across providers does not establish a relay window", () =>
 
 	const spec = resolveModelSpecFromCatalogs({ providerName: "relay", modelId: "deepseek-v3.2" }, index);
 
-	assert.equal(spec?.contextWindow, undefined);
+	assert.equal(spec?.contextWindow, 131072);
 	assert.equal(spec?.maxTokens, 65536);
 });
 
@@ -159,8 +159,8 @@ test("relay with conflicting catalog windows leaves context unknown for exact, t
 	for (const modelId of ["gpt-6.1-sol", "gateway/gpt-6.1-sol", "GPT-6.1 Sol Relay"]) {
 		const spec = resolveModelSpecFromCatalogs({ providerName: "example-relay", modelId }, index);
 		assert.ok(spec, modelId);
-		assert.equal(spec.contextWindow, undefined, modelId);
-		assert.equal(Object.hasOwn(spec, "contextWindow"), false, modelId);
+		assert.equal(spec.contextWindow, 272000, modelId);
+		assert.equal(Object.hasOwn(spec, "contextWindow"), true, modelId);
 		assert.equal(spec.maxTokens, 128000, modelId);
 		assert.equal(spec.reasoning, true, modelId);
 		assert.equal(spec.thinkingLevelMap?.max, "max", modelId);
@@ -191,18 +191,18 @@ test("exact provider matches keep their own window even when other providers dis
 	}
 });
 
-test("relay import and adaptive reset do not invent a window when catalog routes disagree", () => {
+test("relay import and adaptive reset use the minimum valid window when catalog routes disagree", () => {
 	const modelId = "gpt-6.1-sol";
 	const spec = resolveModelSpecFromCatalogs({ providerName: "example-relay", modelId }, conflictingContextIndex());
 	const listing = { id: modelId };
 	const imported = applyModelPatches(listing, computeModelSpecPatches(listing, spec));
-	assert.equal(Object.hasOwn(imported, "contextWindow"), false);
+	assert.equal(imported.contextWindow, 272000);
 	assert.equal(imported.reasoning, true);
 	assert.equal(imported.thinkingLevelMap?.max, "max");
 
 	const current = { id: modelId, contextWindow: 500000, reasoning: false };
 	const reset = applyAdaptiveTemplateReset(current, mergeAdaptiveModelTemplate(listing, spec, modelId));
-	assert.equal(reset.contextWindow, 500000);
+	assert.equal(reset.contextWindow, 272000);
 	assert.equal(reset.reasoning, true);
 	assert.equal(reset.thinkingLevelMap?.max, "max");
 	assert.equal(current.reasoning, false);

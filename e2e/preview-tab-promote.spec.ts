@@ -45,10 +45,8 @@ test("preview tab becomes permanent after send", async ({ window }) => {
 	await window.locator('.session-tabs-bar [role="tab"]').first().locator('[role="tab-close"]').click();
 	await expect(window.locator('.session-tabs-bar [role="tab"]')).toHaveCount(0, { timeout: 10_000 });
 
-	// 关闭 Tab 后 agent 仍在运行：侧栏显示为 agent 行（状态点 + 标题），点击同样走 preview 模式。
-	// 标题仍是 draft 的「项目名 agent」：mock 的 get_state 固定返回 sessionName "Mock Agent"，
-	// 首条消息自动命名会因「标题已非占位名」而跳过；真实 pi 的自动命名由单测覆盖，这里只断言本功能的 Tab 行为。
-	const row = window.locator(".agent-row", { hasText: "PreviewE2E agent" }).first();
+	// 关闭后从侧栏按实际首条消息标题重开；Tab 是否晋升仍由发送前后的斜体状态判定。
+	const row = window.getByRole("button", { name: "预览会话一号" }).first();
 	await row.click();
 	const previewTab = window.locator('.session-tabs-bar [role="tab"]').first();
 	await expect(previewTab).toBeVisible({ timeout: 10_000 });

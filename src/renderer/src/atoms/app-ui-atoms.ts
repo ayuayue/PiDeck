@@ -2,7 +2,7 @@ import { atom } from "jotai";
 import { atomWithStorage } from "jotai/utils";
 import type { BusySendDelivery } from "../../../shared/busySendDelivery";
 import type { AgentBackend } from "../../../shared/types";
-import { APP_DISPLAY_NAME_DEFAULT, type LogoStyle } from "../../../shared/types/settings";
+import { APP_DISPLAY_NAME_DEFAULT, DEFAULT_LOGO_STYLE, type LogoStyle } from "../../../shared/types/settings";
 import type { QuickMessagesSnapshot } from "../../../shared/types/quickMessages";
 import type { ReplyActionsSnapshot } from "../../../shared/types/replyActions";
 import { resolveEffectiveAgentBackend } from "../../../shared/types/dshRuntime";
@@ -32,8 +32,8 @@ export const settingsPageOpenAtom = atom((get) => get(workspacePageTabStateAtom)
 
 /** Logo 风格的渲染层镜像（App.tsx 在 settings 变化时同步写入，照 announcement-atoms 模式）。
  *  LogoMark / PiTuiLogo / AppParts 侧栏 / AboutPopover 订阅，避免 settings props 透传链；
- *  Web 独立环境无人写入，保持默认 pi-tui（与 settings 默认同源），不引入额外通道。 */
-export const logoStyleAtom = atom<LogoStyle>("pi-tui");
+ *  Web 独立环境无人写入，保持默认 PiDeck 标识（与 settings 默认同源），不引入额外通道。 */
+export const logoStyleAtom = atom<LogoStyle>(DEFAULT_LOGO_STYLE);
 
 /** 自定义 logo 图片（data URL）的渲染层镜像；空串 = 未设置。
  *  只服务 logoStyle="custom" 的落点（LogoMark / 品牌区 / 关于弹层 / 来源标），
@@ -49,7 +49,7 @@ export const appDisplayNameAtom = atom<string>(APP_DISPLAY_NAME_DEFAULT);
 export const activeEditorFileAtom = atom<string | null>(null);
 
 /** 与 SettingsModal 侧栏 tab 对齐；深链/焦点目标用同一套 id，避免 Git 去设置落到上次记住的非「常用」页。 */
-export type SettingsTabId = "common" | "phone" | "shortcuts" | "notification" | "appearance" | "terminal" | "memory" | "proxy" | "connections" | "im" | "pet" | "vision" | "imagegen" | "cloudsync" | "videogen" | "acp" | "hostplugins" | "web" | "editors" | "git" | "dev" | "usage" | "process" | "storage" | "backup";
+export type SettingsTabId = "common" | "phone" | "shortcuts" | "notification" | "appearance" | "terminal" | "memory" | "proxy" | "connections" | "im" | "pet" | "vision" | "imagegen" | "cloudsync" | "videogen" | "acp" | "hostplugins" | "editors" | "git" | "dev" | "usage" | "process" | "storage" | "backup";
 
 /**
  * 设置页内可直达的锚点 slug（对应 DOM 上的 `id="settings-section-<slug>"`）。

@@ -11,12 +11,7 @@
  * 两个阈值分别把这两条路径拉回轻量渲染。
  */
 
-/** 流式超长兜底阈值：marked 解析成本随累积文本线性增长（实测 30K≈2.3ms/帧），
- * 超过后流式期间整体回退纯文本，settle 后再全量渲染。
- * 2026-08 内存治理后恢复 40K：冻结前缀走 memo（边界不动零重解析）、增量重扫
- * O(delta)、尾部只留最后一块，>40K 的冻结路径每帧成本已与文本长度无关；
- * 40K 上限只兜底「回退纯文本」路径的 layout 成本（该路径由 split-plain 把
- * 每帧变更限制在 ≤4K 文本节点）。 */
+/** 超过 40K 的流式内容不再扫描冻结边界，直接显示纯文本。完成后恢复静态策略。 */
 export const STREAM_LIGHT_MAX_CHARS = 40_000;
 
 /** 流式不可冻结兜底阈值：prefixEnd=0（未闭合围栏等）时每帧都是全量重渲染，
@@ -54,9 +49,7 @@ export function shouldKeepLightOnSettle(textLength: number): boolean {
  * SETTLE_FULL_MAX_CHARS 轻量插件上限约束）。正常回复远小于该值，不受影响。 */
 export const SETTLED_COLLAPSE_MIN_CHARS = 30_000;
 
-/** 展开全文的渐进分块目标大小：每块一次 Streamdown 解析 + commit。
- * 取 32K 与既有实测档同源（30K ≈ 2.3ms/帧量级解析，见 STREAM_LIGHT_MAX_CHARS 注），
- * 一块一次 commit 只有几毫秒；205KB ≈ 7 块，rIC 渐进挂载全程不掉帧。 */
+/** 每次解析的字符预算，不代表固定耗时；围栏、表格和高亮成本与字数并不成正比。 */
 export const SETTLED_CHUNK_CHARS = 32_000;
 
 /** 折叠态预览前缀长度：预览足够读清结论，又保证渲染/布局成本可忽略。 */

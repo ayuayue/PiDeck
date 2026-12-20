@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import ReactDOM from "react-dom/client";
-import { PiTuiLogoMark } from "../components/app/PiTuiLogo";
+import { PiDeckGlyph } from "../components/app/PiDeckGlyph";
 import { ensureI18nLocale, setI18nLocale, t } from "../i18n";
 import type { MiniOverlayLocale } from "../../../shared/types/miniOverlay";
 import "./floater.css";
@@ -131,7 +131,7 @@ function FloaterApp() {
 				aria-label={text}
 				title={text}
 			>
-				<PiTuiLogoMark size={32} />
+				<PiDeckGlyph size={32} />
 				{state.runningCount > 0 && state.showRunningBadge !== false ? <span className="absolute -right-0.5 -top-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-primary px-1 text-micro font-semibold text-primary-foreground shadow-sm">{state.runningCount > 99 ? "99+" : state.runningCount}</span> : null}
 			</button>
 		</div>

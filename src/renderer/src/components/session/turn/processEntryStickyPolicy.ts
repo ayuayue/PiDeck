@@ -1,4 +1,4 @@
-/** 过程项吸顶的几何规则，与 React、DOM 和滚动引擎解耦。 */
+/** 过程项的阅读位置几何规则，与 React、DOM 和滚动引擎解耦。 */
 export type ProcessEntryStickyMetrics = {
 	expanded: boolean;
 	viewportTop: number;
@@ -11,7 +11,7 @@ export type ProcessEntryStickyMetrics = {
 
 export type ProcessEntryStickyState = { sticky: boolean; pinned: boolean };
 
-/** 仅长展开项启用原生 sticky；标题还在原位或正离开本项时，不显示附加入口。 */
+/** sticky 表示长项，pinned 表示其标题已经滚出，供末尾的返回按钮使用；不再固定标题。 */
 export function resolveProcessEntryStickyState(metrics: ProcessEntryStickyMetrics): ProcessEntryStickyState {
 	const { expanded, viewportTop, viewportHeight, entryTop, entryBottom, entryHeight, headerHeight } = metrics;
 	const valid = [viewportTop, viewportHeight, entryTop, entryBottom, entryHeight, headerHeight].every(Number.isFinite);
@@ -20,7 +20,7 @@ export function resolveProcessEntryStickyState(metrics: ProcessEntryStickyMetric
 	return { sticky, pinned: sticky && entryTop < viewportTop - 1 && entryBottom > viewportTop + headerHeight };
 }
 
-/** 原始 section 在会话视口中的偏移；已吸顶 header 的坐标不再代表本项开头。 */
+/** 原始 section 相对于所属滚动视口的偏移。 */
 export function processEntryStartOffset(metrics: { entryTop: number; viewportTop: number; scrollTop: number }): number | null {
 	const { entryTop, viewportTop, scrollTop } = metrics;
 	return [entryTop, viewportTop, scrollTop].every(Number.isFinite) ? Math.max(0, entryTop - viewportTop + scrollTop) : null;

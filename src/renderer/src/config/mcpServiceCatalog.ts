@@ -82,6 +82,8 @@ export type McpCatalogTextKey =
 	| "config.mcp.catalog.tavily"
 	| "config.mcp.catalog.tavilyHint"
 	| "config.mcp.catalog.tavilyKey"
+	| "config.mcp.catalog.healthvietnam"
+	| "config.mcp.catalog.healthvietnamHint"
 	| "config.mcp.catalog.exa"
 	| "config.mcp.catalog.exaHint"
 	| "config.mcp.catalog.exaKey"
@@ -413,6 +415,17 @@ export const MCP_SERVICE_CATALOG: readonly McpServiceCatalogEntry[] = [
 		auth: "url-key",
 		credentials: [{ labelKey: "config.mcp.catalog.tavilyKey", credential: { kind: "url-query", param: "tavilyApiKey" } }],
 		base: { url: "https://mcp.tavily.com/mcp/" },
+	},
+	{
+		id: "healthvietnam",
+		defaultName: "healthvietnam",
+		titleKey: "config.mcp.catalog.healthvietnam",
+		hintKey: "config.mcp.catalog.healthvietnamHint",
+		category: "search",
+		endpointDisplay: "https://healthvietnam.com/mcp",
+		docsUrl: "https://github.com/healthvietnam/healthvietnam.com/tree/main/mcp",
+		auth: "none",
+		base: { url: "https://healthvietnam.com/mcp" },
 	},
 	{
 		id: "figma",

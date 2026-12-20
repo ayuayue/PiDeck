@@ -73,6 +73,16 @@ export function startAcpAgents(ctx: AcpAgentsContext): void {
 				})
 				.catch(() => undefined);
 		},
+		// 会话级安全策略记忆：写入 SessionCatalogEntry.acpMode，重开/重启/断线重连优先还原本会话策略；
+		// 保留原 updatedAt，避免仅仅切换权限档就把历史会话顶到侧栏最上方。
+		rememberSessionMode: (deckSessionId, mode) => {
+			const catalog = getSessionCatalog();
+			const entry = catalog?.get(deckSessionId);
+			if (!entry || entry.backend !== "acp" || entry.acpMode === mode) return;
+			void catalog.update(deckSessionId, { acpMode: mode, updatedAt: entry.updatedAt }).catch((error: unknown) => {
+				void appLogger.warn("session", "ACP mode sync to catalog failed", { deckSessionId, mode, error: error instanceof Error ? error.message : String(error) });
+			});
+		},
 		// ACP 超时口径运行时读口：每次布防/派发实时读 settings（变更后新回合生效，
 		// 不需要重启）；undefined 回落代码内默认（stall 180s / turn 15min）。
 		readAcpTimeoutSettings: () => {

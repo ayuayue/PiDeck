@@ -320,7 +320,10 @@ export function splitAnswerSections(text: string): MarkdownChunkSpan[] | undefin
 			sections.push({ start, end: block.start, text: text.slice(start, block.start) });
 			start = block.start;
 		}
-		if (block.kind !== "fence" && (text.slice(block.start, block.end).match(/^ *\$\$ *$/gm)?.length ?? 0) % 2) math = !math;
+		// 交互块不能像纯文字、公式一样回收。避免滚入时才把原文替换成表格、代码并改变高度。
+		const source = text.slice(block.start, block.end);
+		if (block.kind === "fence" || (block.kind === "paragraph" && source.includes("|") && /^ {0,3}\|? *:?-+:? *(?:\| *:?-+:? *)+\|? *$/m.test(source))) return;
+		if ((source.match(/^ *\$\$ *$/gm)?.length ?? 0) % 2) math = !math;
 	}
 	if (!start || math) return;
 	sections.push({ start, end: text.length, text: text.slice(start) });
@@ -332,7 +335,7 @@ export function splitAnswerSections(text: string): MarkdownChunkSpan[] | undefin
  *
  * 为什么存在（2026-10-27 事故）：「展开全文」把预览一次性换成 205KB 全文时，
  * 单次 <Streamdown mode="static"> 全量解析（数千块级元素一次 commit）是秒级冻结；
- * 分块后每次 commit 只解析一组（32K ≈ 2-3ms 量级），渐进挂载把长任务摊平。
+ * 分块后每次只提交一组；代码高亮、表格等仍需单独测量。
  *
  * 保证：
  * - 各块 span 依序恰好吃满 [0, text.length)，拼接结果与原文逐字节相同（测试钉住）；

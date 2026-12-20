@@ -9,12 +9,12 @@ import { retainMountedSessionIds } from "./soloPaneKeepAlive";
 export function SoloSessionPane(props: { activeSessionId: string; retainIds: readonly string[]; onFocusPane: (sessionId: string) => void }) {
 	const [mountedIds, setMountedIds] = useState<string[]>(() => (props.activeSessionId ? [props.activeSessionId] : []));
 	const ids = retainMountedSessionIds(mountedIds, props.activeSessionId, props.retainIds);
-	const same = ids.length === mountedIds.length && ids.every((id) => mountedIds.includes(id));
-	if (!same) setMountedIds(ids);
+	if (ids.length !== mountedIds.length || ids.some((id, index) => id !== mountedIds[index])) setMountedIds(ids);
 
 	return (
 		<div className="flex h-full min-h-0 flex-1 flex-col">
-			{ids.map((sessionId) => {
+			{/* 最近使用顺序只决定淘汰谁。切换时移动已挂载的 DOM 会清掉嵌套滚动位置。 */}
+			{ids.toSorted().map((sessionId) => {
 				const active = sessionId === props.activeSessionId;
 				return (
 					<div key={sessionId} className={active ? "flex h-full min-h-0 flex-1 flex-col" : "hidden"} hidden={!active} inert={!active}>

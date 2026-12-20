@@ -5,7 +5,7 @@ import { t } from "../../i18n";
 import { useMenuFocusReturn } from "../../hooks/useMenuFocusReturn";
 import type { SuggestionItem } from "../app/AppUtils";
 import { Button } from "../ui-shadcn/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuPointTrigger } from "../ui-shadcn/dropdown-menu";
 export function PromptSuggestions(props: {
 	prompt: string;
 	items: SuggestionItem[];
@@ -108,28 +108,13 @@ export function FileContextMenu(props: {
 	// 视口碰撞翻转/焦点圈定/ESC 关闭全由 Radix 负责，删掉手写的测高翻转与遮罩。
 	return (
 		<DropdownMenu
+			key={`${props.menu.x}:${props.menu.y}`}
 			open
 			onOpenChange={(open) => {
 				if (!open) props.onClose();
 			}}
 		>
-			{/* 不可见 Trigger 钉在右键坐标上：Radix dropdown-menu 没有 Anchor 部件，
-			    受控 open 下仍按 Trigger 矩形定位，这是官方推荐的坐标菜单模式。 */}
-			<DropdownMenuTrigger
-				aria-hidden
-				tabIndex={-1}
-				style={{
-					position: "fixed",
-					left: props.menu.x,
-					top: props.menu.y,
-					width: 0,
-					height: 0,
-					padding: 0,
-					border: 0,
-					background: "transparent",
-					pointerEvents: "none",
-				}}
-			/>
+			<DropdownMenuPointTrigger x={props.menu.x} y={props.menu.y} />
 			<DropdownMenuContent align="start" side="bottom" className="min-w-40" onCloseAutoFocus={handleCloseAutoFocus}>
 				{/* 新建放在最前：文件树里最高频的写操作。目标目录与「粘贴」同源，
 				    节点没有可写目标（preview / 无 path 的旧节点）时整组不出现。 */}

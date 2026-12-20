@@ -1,4 +1,4 @@
-import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
+import { defaultRangeExtractor, observeElementOffset, observeElementRect, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { Fragment, useCallback, useEffect, useMemo, useReducer, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
 
 /**
@@ -68,6 +68,8 @@ export type VirtualStackProps<T> = {
 	/** 行数不超过它就全量渲染（默认 VIRTUAL_STACK_MIN_ROWS）。 */
 	minRows?: number;
 	overscan?: number;
+	/** 限高视口的首帧高度上界。能一次铺满的小列表走自然排版，保留同行节点以平滑切换虚拟化。 */
+	initialViewportHeight?: number;
 	/** 展开的交互行离开视口时保留状态。 */
 	pinnedIndexes?: readonly number[];
 	/** 窗口前端会移除行时，以稳定 key 保住正在阅读的行。 */
@@ -96,6 +98,7 @@ export type VirtualStackProps<T> = {
 
 export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	const { items, getKey, renderItem, scrollRef, estimateHeight = 46, minRows = VIRTUAL_STACK_MIN_ROWS, overscan = DEFAULT_OVERSCAN, rowProps, rowClassName, virtualizerRef, containerProps } = props;
+	const { initialViewportHeight } = props;
 	const virtualize = items.length > minRows;
 	// containerProps 可能带 className（例如分支树的 min-w-full，基线那层 div 就有）。
 	// 本组件自己也管 className，所以必须先拆出来再合并，否则会被后写的 className 覆盖掉。
@@ -113,7 +116,7 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	const estimateRef = useRef(estimateHeight);
 	estimateRef.current = estimateHeight;
 
-	// hooks 不能条件调用：未虚拟化时 count=0，虚拟器空转（不观察、不算行），成本可忽略。
+	// 普通短列表 count=0；限高组体继续测量，以便从自然排版切换到虚拟排版。
 	const rangeExtractor = useMemo(() => {
 		const pins = props.pinnedIndexes;
 		if (!pins?.length) return defaultRangeExtractor;
@@ -122,9 +125,34 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	const virtualizer = useVirtualizer({
 		rangeExtractor,
 		anchorTo: props.anchorTo ?? "start",
+		// 先覆盖限高视口，保留亚像素高度，避免行高逐行取整后在切换排版时累积偏移。
+		...(initialViewportHeight
+			? {
+					initialRect: { width: 0, height: initialViewportHeight },
+					// 保留标签切走时祖先 display:none，没有布局盒不等于视口和已测行高变成 0。
+					// 同时保留窗口与行高，否则空窗口卸载全部行后，限高容器可能再也撑不开。
+					observeElementRect: (instance, report) =>
+						observeElementRect(instance, (rect) => {
+							if (rect.height || instance.scrollElement?.getClientRects().length) report(rect);
+						}),
+					// 滚动结束回调也会重读 scrollTop。隐藏时它读到 0，但浏览器保留的阅读位置并没变。
+					observeElementOffset: (instance, report) =>
+						observeElementOffset(instance, (offset, scrolling) => {
+							if (offset || instance.scrollElement?.getClientRects().length) report(offset, scrolling);
+							else report(instance.scrollOffset ?? 0, false);
+						}),
+					measureElement: (node, entry, instance) => {
+						const height = entry?.borderBoxSize?.[0]?.blockSize ?? node.getBoundingClientRect().height;
+						if (height || node.getClientRects().length) return height;
+						const index = instance.indexFromElement(node);
+						return instance.itemSizeCache.get(instance.options.getItemKey(index)) ?? instance.options.estimateSize(index);
+					},
+				}
+			: {}),
 		// 仅按 key 补偿前端换行；尺寸变化的跟底归 stick-to-bottom，展开末行不能被二次吸底。
 		...(props.anchorTo ? { scrollEndThreshold: -1 } : {}),
-		count: virtualize ? items.length : 0,
+		// 短组也保留实测缓存。增长跨过门槛时，屏外前缀不能重新按估高定位。
+		count: virtualize || initialViewportHeight ? items.length : 0,
 		getScrollElement: () => scrollRef.current,
 		estimateSize: useCallback(() => estimateRef.current, []),
 		getItemKey: useCallback((index: number) => {
@@ -156,7 +184,7 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 		const element = scrollRef.current;
 		if (element === attachedScrollElement.current) return;
 		attachedScrollElement.current = element;
-		if (element && virtualize) forceRender();
+		if (element && (virtualize || initialViewportHeight)) forceRender();
 	});
 
 	const measureRefs = useMemo(() => new Map<string, (node: HTMLDivElement | null) => void>(), [virtualizer]);
@@ -187,7 +215,7 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 		[measureRefs, virtualizer],
 	);
 
-	if (!virtualize) {
+	if (!virtualize && !initialViewportHeight) {
 		// 行必须带 key：renderItem 的返回值是各接入点自己的 JSX（多数不产 key，接入虚拟化前
 		// key 在它们自己的 map 回调上）。这里包一层 Fragment 提供稳定 key，否则 React 每帧
 		// 报 "Each child in a list should have a unique key"，且行按位置协调而非按 id —— 删中间
@@ -210,6 +238,21 @@ export function VirtualStack<T>(props: VirtualStackProps<T>) {
 	// 属性，谁生效取决于 Tailwind 生成的样式表顺序，不是代码里的书写顺序（file-diff 的
 	// w-max 撞过这个：行高亮底色铺不满超长行）。
 	const rowClass = ["absolute left-0 top-0", rowClassName !== undefined && /(?:^|\s)w-/.test(rowClassName) ? undefined : "w-full", rowClassName].filter(Boolean).join(" ");
+	// 限高组体切回前台时，小组不应先按估高撑出空盒再等待滚动窗测量。
+	if (!virtualize) {
+		return (
+			<div {...containerRest} className={containerClassName}>
+				{items.map((item, index) => {
+					const key = getKey(item, index);
+					return (
+						<div key={key} data-index={index} ref={measure(key)} {...(rowProps?.(item, index) ?? {})} className={rowClassName}>
+							{renderItem(item, index)}
+						</div>
+					);
+				})}
+			</div>
+		);
+	}
 	const rows = virtualizer.getVirtualItems().map((virtualItem) => {
 		const item = items[virtualItem.index];
 		if (item === undefined) return null;

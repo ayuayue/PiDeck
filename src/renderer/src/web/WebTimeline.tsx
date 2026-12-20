@@ -22,6 +22,7 @@ import { VirtualStack } from "@/components/ui-shadcn/virtual-stack";
 import type { AgentUiResponse } from "../../../shared/types";
 import { MarkdownStream } from "@/components/session/MarkdownStream";
 import { SingleLinePreview } from "@/components/session/SingleLinePreview";
+import { useTurnExecution } from "@/components/session/turn/useTurnExecution";
 import { TimelineMarker } from "../components/session/TimelineMarker";
 import { LogoMark } from "../components/app/LogoMark";
 import { copyTextToClipboard } from "./webClipboard";
@@ -257,7 +258,7 @@ export const WebThinkingBlock = memo(function WebThinkingBlock(props: {
 						<div className="flex pb-1">
 							<button
 								type="button"
-								className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors duration-150 pointer-coarse:py-2 hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+								className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors duration-150 pointer-coarse:min-h-9 pointer-coarse:px-2 hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 								onClick={() => setExpanded(false)}
 							>
 								<ChevronUp size={12} aria-hidden="true" />
@@ -307,8 +308,10 @@ export const WebToolCard = memo(function WebToolCard(props: { part: WebToolPart 
 						{hasBody ? expanded ? <ChevronDown size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : <ChevronRight size={14} className="ml-auto shrink-0 text-text-tertiary" aria-hidden="true" /> : null}
 					</span>
 				</button>
+				{/* 输入/输出/错误是同一工具卡内的并列块：块距 8px（--space-2），
+				    块内标签到内容 4px（mb-1），保证嵌套层级内紧外松。 */}
 				{expanded ? (
-					<div className="mx-1 mb-1 space-y-1 rounded-md border border-border-subtle bg-[color:color-mix(in_srgb,var(--color-bg-app)_60%,transparent)] p-2">
+					<div className="mx-1 mb-1 space-y-2 rounded-md border border-border-subtle bg-[color:color-mix(in_srgb,var(--color-bg-app)_60%,transparent)] p-2">
 						{errorText ? <ToolValueBlock label={t("web.toolError")} text={errorText} tone="error" /> : null}
 						{inputText ? <ToolValueBlock label={t("web.toolInput")} text={inputText} /> : null}
 						{outputText ? <ToolValueBlock label={t("web.toolOutput")} text={outputText} /> : null}
@@ -330,19 +333,10 @@ function ToolValueBlock(props: { label: string; text: string; tone?: "error" }) 
 	);
 }
 
-/** 助手回合：连续 assistant 消息聚合成一轮（对齐桌面 TurnRow 语义）。
- *
- * - 过程内容（合并后的思考块/工具卡/中间回复）收进「执行过程」折叠容器，
- *   摘要条对齐桌面 ProcessSummaryToggle（ListTree + 计数）；
- * - 最后一段非空正文常驻容器外，流式中即正在生成的文本（不被折叠卸载）；
- * - 操作行（复制/分享）只挂回合尾，中间回复不再各自携带；
- * - 行头显示回复时间、轮尾显示「耗时 | 模型」，与桌面 TurnAuthorHeader / TurnRowActions 同源同门控；
- * - 流式中过程组自动展开（实时看过程），结束回落折叠（历史紧凑），手动开合优先。
- */
+/** 桌面和网页共用同一轮的开合规则；流式末段与最终正文都放在过程之外。 */
 export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: AssistantTurn; isStreaming: boolean; onOpenFile?: (path: string, line?: number) => void }) {
 	const { turn } = props;
-	const [manualOpen, setManualOpen] = useState<boolean | null>(null);
-	const processOpen = manualOpen ?? props.isStreaming;
+	const { stepsVisible: processOpen, toggleSteps, setStepsVisibleFromUser } = useTurnExecution({ runId: turn.id, agentRunning: props.isStreaming, hasFinalAnswer: Boolean(turn.finalText), expandInterimDuringStream: true });
 	const hasProcess = turn.segments.length > 0;
 	// 流式中的末段正文挂折叠容器外常显（打字机，桌面 liveInterimId 同款）：它仍在 segments
 	// 里参与计数，但容器内不再重复渲染；收尾后重分组提升为 finalText，此处自然消失。
@@ -370,7 +364,7 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					<button
 						type="button"
 						className="inline-flex h-7 min-w-0 cursor-pointer items-center gap-1 rounded-md px-1 text-control text-text-secondary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:h-9"
-						onClick={() => setManualOpen(!processOpen)}
+						onClick={toggleSteps}
 						aria-expanded={processOpen}
 						title={processOpen ? t("common.collapse") : t("common.expand")}
 					>
@@ -417,8 +411,8 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 							})}
 							<button
 								type="button"
-								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:py-2"
-								onClick={() => setManualOpen(false)}
+								className="mt-1 inline-flex items-center gap-1 self-start rounded-md px-1 py-1 text-micro text-text-tertiary transition-colors hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] pointer-coarse:min-h-9 pointer-coarse:px-2"
+								onClick={() => setStepsVisibleFromUser(false)}
 							>
 								<ChevronUp size={12} aria-hidden="true" />
 								{t("common.collapse")}
@@ -427,43 +421,48 @@ export const WebAssistantTurn = memo(function WebAssistantTurn(props: { turn: As
 					) : null}
 				</div>
 			) : null}
-			{turn.finalText ? (
-				<div className="timeline-inline-text">
-					<WebAssistantText text={turn.finalText} isStreaming={props.isStreaming} onOpenFile={props.onOpenFile} />
-				</div>
-			) : liveTextString !== undefined ? (
-				// 流式打字机：回合未结束不提升 final，末段正文常驻容器外（见 groupTimelineEntries 注释）
-				<div className="timeline-inline-text">
-					<WebAssistantText text={liveTextString} isStreaming onOpenFile={props.onOpenFile} />
-				</div>
-			) : null}
-			{showActionsRow || showDuration || turnModel ? (
-				<div className="flex min-h-6 flex-wrap items-center gap-y-0.5">
-					{showActionsRow ? (
-						<div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/assistant:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
-							<ActionButton label={t("web.msgCopy")} onClick={() => void copyTextToClipboard(turn.finalText)}>
-								<Copy className="size-3.5" aria-hidden="true" />
-							</ActionButton>
-							<ActionButton label={t("web.shareReply")} onClick={() => void shareWebText(t("web.shareReply"), turn.finalText)}>
-								<Share2 className="size-3.5" aria-hidden="true" />
-							</ActionButton>
+			{/* 正文与轮末操作/元信息属于同一组：组内 8px（--space-2）小于轮内块距 12px（gap-3）。 */}
+			{turn.finalText || liveTextString !== undefined || showActionsRow || showDuration || turnModel ? (
+				<div className="flex min-w-0 flex-col gap-2">
+					{turn.finalText ? (
+						<div className="timeline-inline-text">
+							<WebAssistantText text={turn.finalText} isStreaming={props.isStreaming} onOpenFile={props.onOpenFile} />
+						</div>
+					) : liveTextString !== undefined ? (
+						// 流式打字机：回合未结束不提升 final，末段正文常驻容器外（见 groupTimelineEntries 注释）
+						<div className="timeline-inline-text">
+							<WebAssistantText text={liveTextString} isStreaming onOpenFile={props.onOpenFile} />
 						</div>
 					) : null}
-					{showActionsRow && (showDuration || turnModel) ? <TurnMetaDivider /> : null}
-					{showDuration ? (
-						<span className="flex items-center gap-1 text-text-tertiary">
-							<Clock size={13} className="shrink-0" aria-hidden="true" />
-							{/* 固定耗时（实时读数在输入框状态条）；tabular-nums 与行头时间对齐 */}
-							<span className="text-caption leading-none tabular-nums">{formatDuration(duration)}</span>
-						</span>
-					) : null}
-					{showDuration && turnModel ? <TurnMetaDivider /> : null}
-					{turnModel ? (
-						/* 本轮实际使用的模型：同一会话常换模型，输入框只显示当前档，回看历史轮靠这里。
-						   title 带全量 provider/modelId；等宽字体与耗时读数区分，字符上限与桌面一致。 */
-						<span className="min-w-0 max-w-[16rem] truncate font-mono text-caption leading-none text-text-tertiary" title={`${turnModel.provider}/${turnModel.modelId}`} data-turn-model={turnModel.modelId}>
-							<span className="block max-w-[28ch] truncate">{turnModel.modelId}</span>
-						</span>
+					{showActionsRow || showDuration || turnModel ? (
+						<div className="flex min-h-6 flex-wrap items-center gap-y-1">
+							{showActionsRow ? (
+								<div className="flex items-center gap-1 opacity-0 transition-opacity duration-150 group-hover/assistant:opacity-100 focus-within:opacity-100 [@media(pointer:coarse)]:opacity-100">
+									<ActionButton label={t("web.msgCopy")} onClick={() => void copyTextToClipboard(turn.finalText)}>
+										<Copy className="size-3.5" aria-hidden="true" />
+									</ActionButton>
+									<ActionButton label={t("web.shareReply")} onClick={() => void shareWebText(t("web.shareReply"), turn.finalText)}>
+										<Share2 className="size-3.5" aria-hidden="true" />
+									</ActionButton>
+								</div>
+							) : null}
+							{showActionsRow && (showDuration || turnModel) ? <TurnMetaDivider /> : null}
+							{showDuration ? (
+								<span className="flex items-center gap-1 text-text-tertiary">
+									<Clock size={13} className="shrink-0" aria-hidden="true" />
+									{/* 固定耗时（实时读数在输入框状态条）；tabular-nums 与行头时间对齐 */}
+									<span className="text-caption leading-none tabular-nums">{formatDuration(duration)}</span>
+								</span>
+							) : null}
+							{showDuration && turnModel ? <TurnMetaDivider /> : null}
+							{turnModel ? (
+								/* 本轮实际使用的模型：同一会话常换模型，输入框只显示当前档，回看历史轮靠这里。
+								   title 带全量 provider/modelId；等宽字体与耗时读数区分，字符上限与桌面一致。 */
+								<span className="min-w-0 max-w-[16rem] truncate font-mono text-caption leading-none text-text-tertiary" title={`${turnModel.provider}/${turnModel.modelId}`} data-turn-model={turnModel.modelId}>
+									<span className="block max-w-[28ch] truncate">{turnModel.modelId}</span>
+								</span>
+							) : null}
+						</div>
 					) : null}
 				</div>
 			) : null}
@@ -548,7 +547,7 @@ function WebAskCard(props: { request: WebPendingUiRequest; busy: boolean; onResp
 							const desc = typeof opt === "string" ? undefined : opt.description;
 							const val = typeof opt === "string" ? opt : (opt.value ?? opt.label);
 							return (
-								<Button key={label} type="button" variant={currentAns === val ? "default" : "secondary"} size="sm" className="h-auto min-h-9 w-full flex-col items-start justify-center whitespace-normal break-words py-2 text-left" disabled={props.busy} onClick={() => handleAnswerOne(val)}>
+								<Button key={label} type="button" variant={currentAns === val ? "default" : "secondary"} size="sm" className="h-auto min-h-9 w-full flex-col items-start justify-center whitespace-normal break-words gap-1 py-2 text-left" disabled={props.busy} onClick={() => handleAnswerOne(val)}>
 									<span className="whitespace-pre-wrap break-words">{label}</span>
 									{desc ? <span className="text-xs font-normal leading-relaxed text-muted-foreground">{desc}</span> : null}
 								</Button>
@@ -574,7 +573,7 @@ function WebAskCard(props: { request: WebPendingUiRequest; busy: boolean; onResp
 							const val = typeof opt === "string" ? opt : (opt.value ?? opt.label);
 							const selected = Array.isArray(currentAns) && currentAns.includes(val);
 							return (
-								<Button key={label} type="button" variant={selected ? "default" : "secondary"} size="sm" className="h-auto min-h-9 w-full flex-col items-start justify-center whitespace-normal break-words py-2 text-left" disabled={props.busy} onClick={() => handleToggleMulti(val)}>
+								<Button key={label} type="button" variant={selected ? "default" : "secondary"} size="sm" className="h-auto min-h-9 w-full flex-col items-start justify-center whitespace-normal break-words gap-1 py-2 text-left" disabled={props.busy} onClick={() => handleToggleMulti(val)}>
 									<span className="whitespace-pre-wrap break-words">
 										{selected ? "✓ " : "○ "}
 										{label}
@@ -623,7 +622,7 @@ function WebAskCard(props: { request: WebPendingUiRequest; busy: boolean; onResp
 					{options.map((option) => {
 						const parsed = splitAskOption(option);
 						return (
-							<Button key={option} type="button" variant="secondary" size="sm" className="h-auto min-h-9 w-full flex-col items-start justify-center whitespace-normal break-words py-2 text-left" disabled={props.busy} onClick={() => props.onRespond({ value: option })}>
+							<Button key={option} type="button" variant="secondary" size="sm" className="h-auto min-h-9 w-full flex-col items-start justify-center whitespace-normal break-words gap-1 py-2 text-left" disabled={props.busy} onClick={() => props.onRespond({ value: option })}>
 								<span className="whitespace-pre-wrap break-words">{parsed.label}</span>
 								{parsed.description ? <span className="text-xs font-normal leading-relaxed text-muted-foreground">{parsed.description}</span> : null}
 							</Button>

@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { atom, createStore, Provider, useAtomValue } from "jotai";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
-const logoStyleAtom = atom("pi-tui");
+const logoStyleAtom = atom("pideck");
 const customLogoAtom = atom("");
 const { LogoMark, BuiltinLogoMark } = loadTsCommonJs("src/renderer/src/components/app/LogoMark.tsx", {
 	stubs: {
@@ -16,14 +16,24 @@ const { LogoMark, BuiltinLogoMark } = loadTsCommonJs("src/renderer/src/component
 });
 
 /** 以真实设置镜像渲染品牌标，不触碰用户配置。 */
-function renderMark(style = "pi-tui", size = 40, customImage = "", props = {}) {
+function renderMark(style = "pideck", size = 40, customImage = "", props = {}) {
 	const store = createStore();
 	store.set(logoStyleAtom, style);
 	store.set(customLogoAtom, customImage);
 	return renderToStaticMarkup(createElement(Provider, { store }, createElement(LogoMark, { size, ...props })));
 }
 
-test("新建页等静态品牌位：两种内置风格共用白底与 65% 正方形主体", () => {
+test("默认 PD 适配明暗配色，标题栏只展示字母", () => {
+	const icon = renderMark();
+	assert.match(icon, /viewBox="0 0 16 16" width="40" height="40"/u);
+	for (const hex of ['fill="#FFFFFF"', 'fill="#16222D"', 'fill="#ED5528"', "dark:fill-[#16222D]", "dark:fill-[#FAF8F2]", "dark:fill-[#FF7445]"]) assert.ok(icon.includes(hex));
+	const inline = renderMark("pideck", 18, "", { variant: "inline", playOnClick: true });
+	assert.match(inline, /viewBox="2.5 2.5 11 11" width="18" height="18"/u);
+	assert.match(inline, /fill="currentColor"/u);
+	assert.doesNotMatch(inline, /<rect|shadow-sm|bg-white/u);
+});
+
+test("新建页等静态品牌位：两种旧版风格共用白底与 65% 正方形主体", () => {
 	for (const size of [16, 28, 40, 64, 88]) {
 		for (const style of ["classic", "pi-tui"]) {
 			const html = renderMark(style, size);
@@ -55,17 +65,17 @@ test("经典品牌位使用深灰完整几何，三色标保持品牌原色", ()
 	assert.equal((classic.match(/<path\b/gu) ?? []).length, 2);
 	assert.match(classic, /fill-rule="evenodd"/u);
 	assert.match(classic, /fill="#18181b"/u);
-	const triColor = renderMark();
+	const triColor = renderMark("pi-tui");
 	assert.equal((triColor.match(/<rect\b/gu) ?? []).length, 10);
 	for (const color of ["#E48A7A", "#4F8EB3", "#EAB65D"]) assert.ok(triColor.includes(color));
 });
 
-test("自定义品牌图铺满外框，不叠白底或缩为 65%；缺图回落三色标", () => {
+test("自定义品牌图铺满外框，不叠白底或缩为 65%；缺图回落 PD", () => {
 	const html = renderMark("custom", 64, "data:image/png;base64,AAAA");
 	assert.match(html, /^<img\b/u);
 	assert.doesNotMatch(html, /\bbg-white\b|<svg/u);
 	assert.match(html, /width="64" height="64"/u);
-	assert.equal(renderMark("custom"), renderMark("pi-tui"));
+	assert.equal(renderMark("custom"), renderMark("pideck"));
 });
 
 test("设置预览显式风格不受全局选择和自定义图影响", () => {

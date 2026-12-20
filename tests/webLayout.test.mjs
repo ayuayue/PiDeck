@@ -118,8 +118,10 @@ test("Web timeline groups assistant messages into collapsible execution folds", 
 	const turnCopyUses = turnSource.match(/web\.msgCopy/g) ?? [];
 	assert.equal(turnCopyUses.length, 1, "copy/share actions belong to the final reply of a turn only");
 	assert.match(turnSource, /const showActionsRow = !props\.isStreaming && Boolean\(turn\.finalText\)/, "actions render only after the final reply settles");
-	// 流式时过程组默认展开、结束回落折叠；手动开合优先。
-	assert.match(webTimeline, /manualOpen \?\? props\.isStreaming/);
+	// 网页把相同的回复阶段交给桌面端同一个开关。
+	assert.match(turnSource, /useTurnExecution[{(]/);
+	assert.match(turnSource, /agentRunning: props[.]isStreaming/);
+	assert.match(turnSource, /hasFinalAnswer: Boolean[(]turn[.]finalText[)]/);
 	// 过程组样式：左导轨缩进明细存在（css）。
 	assert.match(webCss, /\.web-app \.execution-fold-details\s*\{[\s\S]*?border-left:/);
 });

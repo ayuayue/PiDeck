@@ -176,6 +176,17 @@ test("opening phone settings does not fetch or download a package", async () => 
 	assert.doesNotMatch(mount, /action: "prepare"/);
 	assert.doesNotMatch(mount, /action: "catalog"/);
 	assert.match(source, /action: "catalog"/);
+	// 选浏览器直接内嵌 Web 服务设置（含外网渠道），不再单指去「设置 → Web 服务」
+	assert.match(source, /<WebTab \{\.\.\.webSettings\} \/>/);
+	const pairing = await readFile(new URL("../src/renderer/src/components/app/settings/MobilePairingSection.tsx", import.meta.url), "utf8");
+	assert.match(pairing, /<MobileApkInstall remoteBaseUrl=\{status\?\.baseURL\} webSettings=\{webSettings\} \/>/);
+	const modal = await readFile(new URL("../src/renderer/src/components/app/SettingsModal.tsx", import.meta.url), "utf8");
+	assert.match(modal, /activeTab\s*===\s*"connections"\s*&&\s*\([\s\S]*?<ConnectionsTab\s+[^>]*phone=\{\{\s*draft:\s*draftSettings,\s*updateDraft,/);
+	const connections = await readFile(new URL("../src/renderer/src/components/app/settings/ConnectionsTab.tsx", import.meta.url), "utf8");
+	assert.match(connections, /<Tabs\s+defaultValue="phone"/);
+	const phone = connections.match(/<TabsContent\s+value="phone"[^>]*>([\s\S]*?)<\/TabsContent>/);
+	assert.ok(phone);
+	assert.match(phone[1], /<MobilePairingSection\s+\{\.\.\.props\.phone\}\s*\/>/);
 	const ipc = await readFile(new URL("../src/main/ipc/mobileHostIpc.ts", import.meta.url), "utf8");
 	assert.match(ipc, /input\.action === "catalog"/);
 });

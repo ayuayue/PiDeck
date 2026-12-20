@@ -132,7 +132,7 @@ test("DshConfigTab PluginCard 展开区不再瞬时挂载", () => {
 test("DshProviderCards CustomSettings 折叠区不再瞬时挂载", () => {
 	const source = read("config/DshProviderCards.tsx");
 	assert.doesNotMatch(source, /\{open\s*&&\s*<div/, "「自定义设置」折叠区必须走 CollapsibleContent 高度动画");
-	assert.match(source, /<CollapsibleContent\s+className="grid gap-2\.5 border-t border-border\/40 px-3 py-2\.5"/, "网格布局与分隔线必须留在折叠体本身");
+	assert.match(source, /<CollapsibleContent\s+className="grid gap-2 border-t border-border\/40 px-3 py-2"(?!\.)/, "网格布局与分隔线必须留在折叠体本身");
 });
 
 test("DshPluginSection 安装表单开合不再瞬时挂载", () => {

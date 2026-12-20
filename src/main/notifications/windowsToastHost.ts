@@ -6,9 +6,12 @@
  * 那一次 COM 调用会堵住主进程，窗口输入和绘制一起停。
  *
  * 这里把同一份 toast XML 交给常驻的 PowerShell STA 进程去 Show。子进程用同一份
- * AppUserModelID，通知仍归属 PiDeck。点击经宿主的 Activated 回调送回（dev 不注册
- * 协议，不能只靠深链）。宿主起不来或单条失败时，调用方退回 Electron `show()`，
- * 通知不能静默丢失。
+ * AppUserModelID，通知仍归属 PiDeck。点击经宿主的 Activated 回调送回。
+ *
+ * 只用于 stable 打包通道：dev 通道（未打包 / dev 安装包）与未打包 Electron 共用 AUMID，
+ * 开始菜单里可能残留目标为裸 electron.exe 的 Electron.lnk；foreground toast 点击被它接走
+ * 就会弹出 Electron 欢迎页，所以 dev 通道退回 Electron `show()` 的 protocol 深链激活。
+ * 宿主起不来或单条失败时，调用方退回 Electron `show()`，通知不能静默丢失。
  *
  * node 单测没有 `process.versions.electron`，不会启动宿主，假 Notification 契约不变。
  */
@@ -57,8 +60,8 @@ export function nativeWindowHandleToken(handle: Buffer | null | undefined): stri
 	return value === 0n ? undefined : value.toString();
 }
 
-export function shouldUseWindowsToastHost(env: { platform: string; electron?: string; isPackaged?: boolean } = { platform: process.platform, electron: process.versions.electron, isPackaged: packagedApp }): boolean {
-	return env.platform === "win32" && Boolean(env.electron) && env.isPackaged === true;
+export function shouldUseWindowsToastHost(env: { platform: string; electron?: string; isDevBuild?: boolean } = { platform: process.platform, electron: process.versions.electron, isDevBuild: devBuild }): boolean {
+	return env.platform === "win32" && Boolean(env.electron) && env.isDevBuild === false;
 }
 
 type PendingToast = {
@@ -75,7 +78,8 @@ type PendingToast = {
 
 let configuredAumid: string | null = null;
 let targetHwnd: (() => Buffer | null) | null = null;
-let packagedApp = false;
+/** 未登记前按 dev 通道处理后端：宁可不走宿主，也不能点通知弹出 Electron 欢迎页。 */
+let devBuild = true;
 let hostRevealedAt = 0;
 let child: ChildProcessWithoutNullStreams | null = null;
 let ready = false;
@@ -87,11 +91,11 @@ let nextId = 1;
 let readyTimer: ReturnType<typeof setTimeout> | null = null;
 const pending = new Map<string, PendingToast>();
 
-/** 与 `app.setAppUserModelId` 同一份字符串。未登记时退回 Electron，避免通知归属错位。 */
-export function configureWindowsToastHost(aumid: string, hwnd?: () => Buffer | null, isPackaged = false): void {
+/** 与 `app.setAppUserModelId` 同一份字符串。未登记时退回 Electron，避免通知归属错位。isDevBuild 为 true（含 dev 安装包）时只走 Electron 深链。 */
+export function configureWindowsToastHost(aumid: string, hwnd?: () => Buffer | null, isDevBuild = true): void {
 	configuredAumid = aumid;
 	targetHwnd = hwnd ?? null;
-	packagedApp = isPackaged;
+	devBuild = isDevBuild;
 }
 
 /** 宿主刚把窗口前置过。`revealMainWindow` 消费后不再走置顶抢前台，避免把还原动画掐掉。 */

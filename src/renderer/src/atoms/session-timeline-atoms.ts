@@ -208,26 +208,11 @@ export type RunStepsVisibleMemoryEntry = {
 	visible: boolean;
 	/** 写入时的新一轮 tick（session 级单调递增）。 */
 	atTick: number;
-	/** 写入时刻（epoch ms）。与 timeline 的「安静收起」时刻比较：收起发生在写入之后
-	 * 说明这条意愿已被兑现（记忆只是没来得及清），挂载时不再恢复展开。 */
-	atMs: number;
+	/** 完成前的展开只适用于执行阶段，完成后手动复查则跨挂载保留。 */
+	afterAnswer: boolean;
 };
 
-/**
- * run 级「执行过程展开状态」的跨挂载记忆（内存级，重启清零）。
- *
- * 背景（2026 用户反馈）：stepsVisible 原本是 TurnRow 组件局部 state，
- * 切会话再切回时 TurnRow 以 run.id 重挂载、状态归零——「正在看 / 手动打开的
- * 中间过程」被初始态折叠规则收掉。此 family 按 runId 记住最近一次明确的
- * 展开意愿：手动开合 / 流式展开写 { visible, atTick }，
- * 新一轮强制折叠 / 1.5s 自动收起后清除（delete）。
- *
- * 语义边界：
- * - 只看历史的会话从未展开过任何轮 → 无记忆 → 走初始态折叠（规则①不变）；
- * - 新一轮已发生且本轮非最新 → 挂载时直接折叠，早于此轮的记忆作废（规则④优先）；
- *   新一轮之后用户再次手动展开写下的记忆（atTick >= 当前 tick）必须恢复；
- * - 重启后 atom 清零 → 全部回到折叠（内存级，不持久化）。
- */
+/** 每轮只记最近一次手动开合。切换标签或虚拟列表卸载后恢复，重启后按历史状态显示。 */
 export const runStepsVisibleMemoryBySessionIdAtomFamily = atomFamily((sessionId: string) => atom<Record<string, RunStepsVisibleMemoryEntry>>({}));
 
 /**

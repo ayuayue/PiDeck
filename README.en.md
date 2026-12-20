@@ -168,7 +168,7 @@
 | **Notifications** | Global notifications as card toasts; a dedicated Ask system-notification toggle keeps background queries silent, and "notify only when unfocused" stays quiet while the window is in front. |
 | **Application Updates** | App-update checks always run in the background and `autoDownloadUpdates` defaults to enabled; after download, the user confirms **Restart and install** in Settings. Windows installers / Developer ID-signed macOS builds / Linux x64 AppImage use the bundled updater; unsigned macOS builds, Linux arm64, and deb/tar.gz installs recommend a matching installer for one-click download instead of sending users to pick one from the Release list; Pi CLI checks run independently. |
 | **Feishu Bot** | Bind a session to a Feishu bot to sync messages and status into a Feishu group. |
-| **LAN Web Service** | Start a local web service from Settings and open the web edition from any device on the LAN, with pi / DSH / ACP session browsing and the DSH tool panel. |
+| **LAN Web Service** | Start a local web service from Settings → Connect a phone → Browser and open the web edition from any device on the LAN, with pi / DSH / ACP session browsing and the DSH tool panel. |
 | **Process Monitor / Log Management** | Built-in process monitoring and cache/log management in Settings — no more digging through directories. |
 
 ---
@@ -228,7 +228,7 @@ PiDeck
 │  ├─ Config management / skill store / prompt library
 │  ├─ Agent-scoped Terminal Dock
 │  ├─ Model & context status bar
-│  └─ Settings UI (General / Appearance / Proxy / Web Service / Desktop Pet / Vision Bridge / Image Gen, etc.)
+│  └─ Settings UI (General / Appearance / Proxy / Connect a phone / Desktop Pet / Vision Bridge / Image Gen, etc.)
 │
 └─ Pi Runtime
    ├─ One independent pi RPC process per agent session
@@ -283,7 +283,7 @@ Artifacts carry the `PiDeck-Dev-` prefix and can be installed alongside stable p
 
 ## 📱 Mobile Clients
 
-Community-maintained PiDeck mobile clients, used with the desktop app's "Settings → Web Service → LAN web service":
+Community-maintained PiDeck mobile clients, used with the desktop app's "Settings → Connect a phone":
 
 | Project | Description |
 |---|---|

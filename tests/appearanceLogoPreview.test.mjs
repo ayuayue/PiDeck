@@ -6,7 +6,7 @@ import { atom, createStore, Provider, useAtomValue } from "jotai";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 
 const { createDefaultAppSettings } = loadTsCommonJs("src/shared/types/settings.ts");
-const logoStyleAtom = atom("pi-tui");
+const logoStyleAtom = atom("pideck");
 const passthrough = ({ children }) => children;
 const hidden = () => null;
 const { AppearanceTab } = loadTsCommonJs("src/renderer/src/components/app/settings/AppearanceTab.tsx", {
@@ -32,7 +32,7 @@ const { AppearanceTab } = loadTsCommonJs("src/renderer/src/components/app/settin
 });
 
 /** 真实外观页渲染：草稿与全局 Logo 风格独立，选项预览不能跟着当前选择变成另一种标。 */
-function renderOptions(draftStyle = "pi-tui", savedStyle = "pi-tui") {
+function renderOptions(draftStyle = "pideck", savedStyle = "pideck") {
 	const store = createStore();
 	store.set(logoStyleAtom, savedStyle);
 	const html = renderToStaticMarkup(
@@ -75,9 +75,12 @@ test("经典 Logo 预览保留完整 π 轮廓和镂空，不再用两个矩形�
 
 test("Logo 选项预览不受草稿或当前已保存风格影响，三色标保持原位图", () => {
 	const expected = renderOptions();
-	for (const draftStyle of ["classic", "pi-tui"]) {
-		for (const savedStyle of ["classic", "pi-tui"]) {
+	for (const draftStyle of ["pideck", "classic", "pi-tui"]) {
+		for (const savedStyle of ["pideck", "classic", "pi-tui"]) {
 			const options = renderOptions(draftStyle, savedStyle);
+			assert.equal(options("pideck"), expected("pideck"));
+			assert.match(options("pideck"), /fill="#ED5528"/u);
+			assert.ok(options("pideck").includes("dark:fill-[#FF7445]"));
 			assert.equal(options("classic"), expected("classic"));
 			assert.equal(options("pi-tui"), expected("pi-tui"));
 			assert.equal((options("pi-tui").match(/<rect\b/gu) ?? []).length, 10);

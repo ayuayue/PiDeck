@@ -17,8 +17,8 @@ export type { AcpToolStatus } from "../../shared/types/acp";
 /** 依赖注入槽:测试用 fake child process 打桩,不碰真实进程。 */
 export interface AcpToolLifecycleDeps {
 	/** 还原平台垫片(Windows npm.cmd 等);与 AcpAgentManager.create 同一入口。 */
-	createInvocation: (command: string, args: string[]) => { command: string; args: string[]; shell?: boolean };
-	spawn: (command: string, args: string[], options: { timeout?: number }) => ChildProcess;
+	createInvocation: (command: string, args: string[]) => { command: string; args: string[]; shell?: boolean; windowsVerbatimArguments?: boolean };
+	spawn: (command: string, args: string[], options: { timeout?: number; windowsVerbatimArguments?: boolean }) => ChildProcess;
 }
 
 const DETECT_TIMEOUT_MS = 8000;
@@ -40,7 +40,7 @@ export function findPresetById(id: string): AcpToolPreset | undefined {
  */
 async function runShortCommand(deps: AcpToolLifecycleDeps, command: string, args: string[], timeoutMs: number): Promise<{ output: string; code: number | null } | null> {
 	const invocation = deps.createInvocation(command, args);
-	const proc = deps.spawn(invocation.command, invocation.args, { timeout: timeoutMs });
+	const proc = deps.spawn(invocation.command, invocation.args, { timeout: timeoutMs, windowsVerbatimArguments: invocation.windowsVerbatimArguments });
 	return await new Promise((resolve) => {
 		let output = "";
 		let settled = false;
@@ -93,7 +93,7 @@ export type AcpInstallListener = (line: string) => void;
 export async function runNpmGlobalAction(deps: AcpToolLifecycleDeps, preset: AcpToolPreset, action: "install" | "uninstall", onLine?: AcpInstallListener): Promise<{ ok: boolean; output: string }> {
 	if (preset.install?.kind !== "npm") throw new Error(`preset ${preset.id} is not npm-installable`);
 	const invocation = deps.createInvocation("npm", [action === "install" ? "install" : "uninstall", "-g", preset.install.package]);
-	const proc = deps.spawn(invocation.command, invocation.args, { timeout: INSTALL_TIMEOUT_MS });
+	const proc = deps.spawn(invocation.command, invocation.args, { timeout: INSTALL_TIMEOUT_MS, windowsVerbatimArguments: invocation.windowsVerbatimArguments });
 	return await new Promise((resolve) => {
 		let output = "";
 		let settled = false;

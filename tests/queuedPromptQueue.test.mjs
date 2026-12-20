@@ -73,7 +73,7 @@ test("compact queue panel exposes retract, discard, and delivery actions", () =>
 	assert.match(composerPanelsSource, /canChangeQueuedPromptBehavior\(status\)/);
 	assert.match(composerPanelsSource, /app\.sendSteerTitle/);
 	assert.match(composerPanelsSource, /app\.sendFollowUpTitle/);
-	assert.match(composerPanelsSource, /app\.sendAskTitle/);
+	assert.doesNotMatch(composerPanelsSource, /app\.sendAskTitle/);
 	assert.match(appSource, /const activeQueuedPrompts = currentSessionId/);
 	assert.match(appSource, /queueChangeBehavior: queue\.setQueuedPromptBehavior/);
 	assert.match(composerPanelsSource, /queued-behavior-\$\{props\.prompt\.behavior\}/);
@@ -97,12 +97,10 @@ test("busy composer keeps send circle; stop only when input is empty", () => {
 	// 忙碌时有无内容决定停止/发送：hasContent 由控制器传入，不再只看 isAgentBusy
 	assert.match(sendControls, /hasContent=\{composer\.hasContent\}/);
 	// 发送钮拆分为「主按钮 + caret 下拉」：主按钮仍是 发送/停止（onSend/onStop）；
-	// 并行发送（sendParallel）、插队（sendSteer）、排队（sendFollowUp）前置到 caret 菜单，
-	// 让用户发送前就能发现投递方式（此前只能发出后在队列行切换，感知差）。
+	// 支持 steer+followUp 的后端常驻展示 caret 菜单（插队 steer / 排队 followUp）。
 	assert.match(sendControls, /onSendSteer=\{composer\.delivery\.sendSteer\}/);
 	assert.match(sendControls, /onSendFollowUp=\{composer\.delivery\.sendFollowUp\}/);
-	assert.match(sendControls, /onSendParallel=\{composer\.delivery\.sendParallel\}/);
-	assert.match(sendControls, /canSendParallel=\{composer\.delivery\.canSendParallel\}/);
+	assert.doesNotMatch(sendControls, /onSendParallel|canSendParallel/);
 	assert.match(composerPanelsSource, /composer-send-primary/);
 	assert.match(composerPanelsSource, /primaryStops \? t\("app\.stop"\) : t\("app\.send"\)/);
 	assert.match(composerPanelsSource, /onClick=\{primaryStops \? props\.onStop : props\.onSend\}/);
@@ -110,11 +108,12 @@ test("busy composer keeps send circle; stop only when input is empty", () => {
 	assert.match(composerPanelsSource, /hasContent: props\.hasContent/);
 	assert.doesNotMatch(composerPanelsSource, /send-behavior-toggle/);
 	assert.doesNotMatch(composerPanelsSource, /send-behavior-chevron/);
-	// caret 下拉菜单（Radix DropdownMenu）：承载 steer/followUp/parallel 三个投递动作
+	// caret 下拉菜单（Radix DropdownMenu）：pi/DSH 常驻承载 steer/followUp，无并行发送
+	assert.match(composerPanelsSource, /const hasSplitMenu = Boolean\(props\.onSendSteer && props\.onSendFollowUp\)/);
 	assert.match(composerPanelsSource, /<DropdownMenu>/);
 	assert.match(composerPanelsSource, /app\.sendBehaviorTitle/);
 	assert.doesNotMatch(composerPanelsSource, /composer-bar-btn stop/);
-	assert.match(composerPanelsSource, /composer-send-primary size-7 rounded-l-md/);
+	assert.match(composerPanelsSource, /composer-send-primary size-7 \$\{hasSplitMenu \? "rounded-l-md" : "rounded-md"\}/);
 	// 主钮与 caret 用 shadcn ButtonGroup 官方 split-button 形态拼成一颗圆角矩形：
 	// DropdownMenu 直接作为组内子项（不加 ButtonGroupSeparator / fragment），相邻内侧角由组收平；
 	// 不再允许回到「大黑圆 + 小灰圆」两颗 rounded-full 的割裂形态。
@@ -123,20 +122,14 @@ test("busy composer keeps send circle; stop only when input is empty", () => {
 	assert.doesNotMatch(composerPanelsSource, /rounded-full bg-\[var\(--color-accent\)\]/);
 });
 
-test("composer send split menu exposes steer/followUp/parallel items", () => {
-	// caret 菜单三项：插队（steer，仅忙碌时可用）、排队（followUp）、并行（sendParallel）。
-	// 图标/键名与队列行一致，保持用户认知一致。
+test("composer send split menu exposes steer/followUp items without parallel ask", () => {
 	assert.match(composerPanelsSource, /onSendSteer\?\./);
 	assert.match(composerPanelsSource, /onSendFollowUp\?\./);
-	assert.match(composerPanelsSource, /onSendParallel\?\./);
+	assert.doesNotMatch(composerPanelsSource, /onSendParallel|canSendParallel|onSendAsk/);
 	assert.match(composerPanelsSource, /app\.sendSteerTitle/);
 	assert.match(composerPanelsSource, /app\.sendFollowUpTitle/);
-	assert.match(composerPanelsSource, /app\.sendAskTitle/);
 	assert.match(composerPanelsSource, /<ChevronDown/);
-	// 并行发送不支持图片附件：控制器按 canSendParallel=false 置灰
-	assert.match(composerPanelsSource, /disabled=\{props\.canSendParallel === false\}/);
-	assert.match(composerControllerSource, /sendToAsk\(effectiveProjectId, text/);
-	assert.match(composerControllerSource, /originSessionId: sessionId/);
+	assert.doesNotMatch(composerControllerSource, /sendToAsk|sendParallel|canSendParallel/);
 });
 
 test("composer keeps native typing inside the Session feature root", () => {

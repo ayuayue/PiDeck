@@ -28,9 +28,16 @@ test("tab switch does not refresh the project file tree or git branches", () => 
 
 test("solo ChatSessionPane is reused across tab switches", () => {
 	// 分屏栏仍按 sessionId 挂独立实例；单栏禁止 key=currentSessionId 整栏销毁。
+	// 复用下沉到 SoloSessionPane：打开的 Tab 都留下，切换只做显隐，不按 currentSessionId 卸载。
 	const soloBlock = appSource.slice(appSource.indexOf("solo={"), appSource.indexOf("soloSessionId="));
-	assert.match(soloBlock, /<ChatSessionPane/);
+	assert.match(soloBlock, /<SoloSessionPane/);
 	assert.doesNotMatch(soloBlock, /key=\{currentSessionId\}/);
+	const soloPane = readFileSync("src/renderer/src/components/session/SoloSessionPane.tsx", "utf8");
+	assert.match(soloPane, /retainMountedSessionIds/);
+	assert.match(soloPane, /<div key=\{sessionId\}[^>]*>[\s\S]*<ChatSessionPane sessionId=\{sessionId\}/);
+	assert.match(soloPane, /hidden=\{!active\}/);
+	assert.match(soloPane, /parked=\{!active\}/);
+	assert.doesNotMatch(soloPane, /key=\{(?:currentSessionId|props\.activeSessionId|activeSessionId)\}/);
 	assert.match(appSource, /renderSession=\{\(sessionId\) => \(?\s*<ChatSessionPane\s+key=\{sessionId\}/);
 });
 

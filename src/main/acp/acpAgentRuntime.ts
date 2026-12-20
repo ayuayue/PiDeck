@@ -29,6 +29,7 @@ export function buildAcpRestartInput(runtime: AcpAgentRuntime): CreateAgentInput
 		acpSessionId: runtime.acpSessionId || undefined,
 		acpResumeRequired: runtime.resumeRequired,
 		acpResumeCwd: runtime.resumeRequired ? runtime.tab.cwd : undefined,
+		acpMode: runtime.sessionMode,
 		noSession: runtime.tab.noSession,
 	};
 }
@@ -45,6 +46,8 @@ export type AcpAgentRuntime = {
 	tool: AcpToolConfig;
 	/** 会话级附加根目录（#560）：握手时按工具能力下发给 session/new 与 session/load。 */
 	additionalDirectories?: string[];
+	/** 会话级记住的 ACP 安全策略/模式：用户在本会话显式切换（或新会话继承）后保持，恢复/重启/断线重连优先按本会话原档还原。 */
+	sessionMode?: string;
 	proc: ChildProcess | null;
 	conn: AcpSessionConnection | null;
 	projection: AcpProjectionState;
@@ -172,6 +175,7 @@ export function buildAcpAgentRuntime(args: { agentId: string; input: CreateAgent
 		resumeRequired: input.acpResumeRequired,
 		tool,
 		additionalDirectories: input.additionalDirectories,
+		sessionMode: input.acpMode,
 		proc,
 		conn,
 		projection: initialAcpProjection(),

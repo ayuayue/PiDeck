@@ -101,7 +101,15 @@ test("routes production catalog callers through the canonical command", () => {
 	const requesters = rendererSourceFiles("src/renderer/src")
 		.filter((path) => /\.sessions\.listCatalog\(/.test(readFileSync(path, "utf8")))
 		.sort();
-	assert.deepEqual(requesters, ["src/renderer/src/hooks/useProjectSync.ts"]);
+	// 工作台对话框是只读列表：结果进本地 sessionsState，不走侧栏 refreshProjectSessions
+	// （那会 applyCatalogSessions 并改侧栏 loading）。纯读与 catalog owner 并列，不是绕过 canonical command。
+	const readOnlyCatalogReaders = ["src/renderer/src/components/workbench/ConnectedWorkbenchDialog.tsx"];
+	assert.deepEqual(requesters, ["src/renderer/src/hooks/useProjectSync.ts", ...readOnlyCatalogReaders].sort());
+	for (const path of readOnlyCatalogReaders) {
+		const source = readFileSync(path, "utf8");
+		assert.match(source, /desktopApi\.sessions\.listCatalog\(projectId\)/);
+		assert.doesNotMatch(source, /refreshProjectSessions|applyCatalogSessions|replaceProjectSessions/, `${path} must stay a read-only catalog list`);
+	}
 });
 
 test("shares one deferred completion across initial, collision, and retry cycles", () => {

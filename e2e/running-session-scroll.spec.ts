@@ -44,17 +44,17 @@ async function openSeeded(window: Page, title: string) {
 		.getByRole("button", { name: new RegExp(title) })
 		.first()
 		.click();
-	await expect(window.locator(".message-timeline")).toContainText(`${title}-answer-5`, { timeout: 20_000 });
-	await expect(window.locator(".composer .rich-input")).toHaveAttribute("contenteditable", "true");
+	await expect(window.locator(".message-timeline:not([inert] *)")).toContainText(`${title}-answer-5`, { timeout: 20_000 });
+	await expect(window.locator(".composer:not([inert] *) .rich-input")).toHaveAttribute("contenteditable", "true");
 }
 
 async function startTools(window: Page, prompt: string, count: number) {
-	await window.locator(".composer .rich-input").fill(prompt);
+	await window.locator(".composer:not([inert] *) .rich-input").fill(prompt);
 	await window.getByRole("button", { name: "发送", exact: true }).click();
 	// 虚拟列表只挂可见行；按工具序号而非 DOM 总数等待流式进度。
 	await expect(
 		window
-			.locator(".message-timeline .tool-card")
+			.locator(".message-timeline:not([inert] *) .tool-card")
 			.filter({ hasText: "echo step-" + (count - 1) })
 			.first(),
 	).toBeAttached({ timeout: 20000 });
@@ -62,10 +62,10 @@ async function startTools(window: Page, prompt: string, count: number) {
 
 async function scrollMetrics(window: Page) {
 	return window.evaluate(() => {
-		const timeline = document.querySelector<HTMLElement>(".message-timeline");
+		const timeline = document.querySelector<HTMLElement>(".message-timeline:not([inert] *)");
 		return {
 			distance: timeline ? timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight : null,
-			button: Boolean(document.querySelector("[data-scroll-to-bottom]")),
+			button: Boolean(document.querySelector("[data-scroll-to-bottom]:not([inert] *)")),
 			selected: document.querySelector('[role="tab"][data-session-id][aria-selected="true"]')?.textContent,
 		};
 	});
@@ -91,7 +91,7 @@ test("运行中的组体限高且滚动条隐藏，整条会话只有组体这�
 	expect(styles.overscrollY).toBe("auto");
 	// 组内工具输出让位（不自转纵向滚轮）：会话里溢出的滚动容器只能是组体这一个。
 	const nested = await window
-		.locator(".message-timeline")
+		.locator(".message-timeline:not([inert] *)")
 		.first()
 		.evaluate((element) =>
 			Array.from(element.querySelectorAll<HTMLElement>("*"))
@@ -112,7 +112,7 @@ test("两个运行中工具会话切回时持续跟随，且不误显回底按�
 	const sourceTab = window.locator('[role="tab"][data-session-id][aria-selected="true"]');
 	const sourceId = await sourceTab.getAttribute("data-session-id");
 	expect(sourceId).toBeTruthy();
-	const moveToLatest = window.locator("[data-scroll-to-bottom]");
+	const moveToLatest = window.locator("[data-scroll-to-bottom]:not([inert] *)");
 	if (await moveToLatest.isVisible().catch(() => false)) await moveToLatest.click();
 	await window.waitForTimeout(300);
 
@@ -133,31 +133,31 @@ test("运行中工具尾部在历史阅读切回后保持锚点与回底入口",
 	await openRunningProject(app, window);
 	await openSeeded(window, "Running A");
 	for (const prompt of ["running-anchor-one", "running-anchor-two", "running-anchor-three", "running-anchor-four", "running-anchor-five", "running-anchor-six", "running-anchor-seven"]) {
-		const composer = window.locator(".composer .rich-input");
+		const composer = window.locator(".composer:not([inert] *) .rich-input");
 		await composer.fill(prompt);
 		await window.waitForTimeout(250);
 		const trust = window.getByRole("button", { name: "本次信任", exact: true });
 		if (await trust.isVisible().catch(() => false)) await trust.click();
 		await window.getByRole("button", { name: "发送", exact: true }).click();
-		await expect(window.locator(".message-timeline")).toContainText(`Mock 回复：「${prompt}」流式渲染验证完成`, { timeout: 20_000 });
+		await expect(window.locator(".message-timeline:not([inert] *)")).toContainText(`Mock 回复：「${prompt}」流式渲染验证完成`, { timeout: 20_000 });
 	}
 	await startTools(window, "SLOW TOOLMANY 40 running-anchor-tools", 20);
 	const sourceId = await window.locator('[role="tab"][data-session-id][aria-selected="true"]').getAttribute("data-session-id");
 	// 先用真实上滚退出跟随，再精确安排阅读锚点；直接改 scrollTop 不代表用户意图，
 	// 自然高度的工具组继续增长时，引擎会按仍在跟随的状态把程序定位带回尾部。
-	const timeline = window.locator(".message-timeline");
+	const timeline = window.locator(".message-timeline:not([inert] *)");
 	await timeline.hover({ position: { x: 100, y: 100 } });
 	await window.mouse.wheel(0, -200);
-	await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
+	await expect(window.locator("[data-scroll-to-bottom]:not([inert] *)")).toBeVisible();
 	const readOffset = () =>
 		window.evaluate(() => {
-			const timeline = document.querySelector<HTMLElement>(".message-timeline");
-			const anchor = Array.from(document.querySelectorAll<HTMLElement>("article.user-turn")).find((element) => element.textContent?.includes("running-anchor-seven"));
+			const timeline = document.querySelector<HTMLElement>(".message-timeline:not([inert] *)");
+			const anchor = Array.from(document.querySelectorAll<HTMLElement>("article.user-turn:not([inert] *)")).find((element) => element.textContent?.includes("running-anchor-seven"));
 			return timeline && anchor ? anchor.getBoundingClientRect().top - timeline.getBoundingClientRect().top : null;
 		});
 	await window.evaluate(() => {
-		const timeline = document.querySelector<HTMLElement>(".message-timeline");
-		const anchor = Array.from(document.querySelectorAll<HTMLElement>("article.user-turn")).find((element) => element.textContent?.includes("running-anchor-seven"));
+		const timeline = document.querySelector<HTMLElement>(".message-timeline:not([inert] *)");
+		const anchor = Array.from(document.querySelectorAll<HTMLElement>("article.user-turn:not([inert] *)")).find((element) => element.textContent?.includes("running-anchor-seven"));
 		if (!timeline || !anchor) throw new Error("anchor is not mounted");
 		const current = anchor.getBoundingClientRect().top - timeline.getBoundingClientRect().top;
 		timeline.scrollTop += current - 96;
@@ -171,9 +171,9 @@ test("运行中工具尾部在历史阅读切回后保持锚点与回底入口",
 
 	await openSeeded(window, "Running B");
 	await window.locator(`[role="tab"][data-session-id="${sourceId}"]`).click();
-	await expect(window.locator("article.user-turn", { hasText: "running-anchor-seven" })).toBeVisible({ timeout: 15_000 });
+	await expect(window.locator("article.user-turn:not([inert] *)", { hasText: "running-anchor-seven" })).toBeVisible({ timeout: 15_000 });
 	await expect.poll(async () => Math.abs(((await readOffset()) ?? 10_000) - (before ?? 0)), { timeout: 8_000 }).toBeLessThanOrEqual(28);
-	await expect(window.locator("[data-scroll-to-bottom]")).toBeVisible();
+	await expect(window.locator("[data-scroll-to-bottom]:not([inert] *)")).toBeVisible();
 });
 
 test("正文流式跟底时切走再切回：继续跟随且不冒回底按钮", async ({ app, window }) => {
@@ -182,13 +182,13 @@ test("正文流式跟底时切走再切回：继续跟随且不冒回底按钮",
 	await openSeeded(window, "Running A");
 	const sourceId = await window.locator('[role="tab"][data-session-id][aria-selected="true"]').getAttribute("data-session-id");
 	expect(sourceId).toBeTruthy();
-	const moveToLatest = window.locator("[data-scroll-to-bottom]");
+	const moveToLatest = window.locator("[data-scroll-to-bottom]:not([inert] *)");
 	if (await moveToLatest.isVisible().catch(() => false)) await moveToLatest.click();
 	await window.waitForTimeout(300);
 
 	// SLOW LONG：18 chunk × 220ms 的长正文，在流式中途切走（此时的跟随动画滞后几十 px，
 	// 曾被当成用户上滚写成阅读锚点，切回就变 autoScroll=false —— 正文还在输出却不再跟随）。
-	await window.locator(".composer .rich-input").fill("SLOW LONG running-text-follow");
+	await window.locator(".composer:not([inert] *) .rich-input").fill("SLOW LONG running-text-follow");
 	await window.getByRole("button", { name: "发送", exact: true }).click();
 	await expect.poll(async () => (await scrollMetrics(window)).distance ?? 10_000, { timeout: 20_000 }).toBeLessThanOrEqual(28);
 
@@ -200,6 +200,6 @@ test("正文流式跟底时切走再切回：继续跟随且不冒回底按钮",
 		expect(sample.button).toBe(false);
 		expect(sample.distance ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(160);
 	}
-	await expect(window.locator(".message-timeline")).toContainText("第 120 行", { timeout: 30_000 });
+	await expect(window.locator(".message-timeline:not([inert] *)")).toContainText("第 120 行", { timeout: 30_000 });
 	await expect.poll(async () => (await scrollMetrics(window)).distance ?? 10_000, { timeout: 10_000 }).toBeLessThanOrEqual(8);
 });

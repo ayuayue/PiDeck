@@ -1,5 +1,6 @@
 import { memo, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronRight, CircleX } from "lucide-react";
+import { AlertTriangle, ChevronRight, CircleX } from "lucide-react";
+import { cn } from "../../../lib/utils";
 import type { ErrorGroupItem } from "../timeline/types";
 import { TimelineMarker } from "../TimelineMarker";
 import { Badge } from "../../ui-shadcn/badge";
@@ -33,7 +34,7 @@ export const ErrorStep = memo(function ErrorStep(props: { group: ErrorGroupItem;
 				<CircleX size={9} aria-hidden="true" />
 				{t("tool.statusError")}
 			</Badge>
-			{hasDetail && (expanded ? <ChevronDown size={14} className="shrink-0 text-text-faint" aria-hidden="true" /> : <ChevronRight size={14} className="shrink-0 text-text-faint" aria-hidden="true" />)}
+			{hasDetail && <ChevronRight size={14} className={cn("shrink-0 text-text-faint transition-transform duration-base ease-out-quint", expanded && "rotate-90")} aria-hidden="true" />}
 			{/* 主进程下发的诊断文案（请求失败 / 已自动重试 N/M 次 …），点开看未截断原文 */}
 			<span className="min-w-0 flex-[1_1_auto] truncate font-mono text-chat-detail text-danger" title={label}>
 				{label}

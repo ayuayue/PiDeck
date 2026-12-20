@@ -64,6 +64,8 @@ export type SessionLoadState = {
 export type SessionMessageCacheEntry = {
 	messages: ChatMessage[];
 	revision: number;
+	/** 当前历史接缝从哪个消息版本起有效。仅末尾实时更新可以沿用它。 */
+	historyBoundary?: { since: number; generation: number; agentId: string; fileVersion?: string };
 	// "remote" = 这条历史来自远端会话文件（ssh locator）经主进程有界窗口读回：
 	// 游标语义与本地**不同**（远端是字节偏移，本地是活动分支消息下标），因此不能走本地那套数值算术。
 	source: "disk" | "runtime" | "remote";

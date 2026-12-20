@@ -92,10 +92,10 @@ test("compact variant is optional, defaults to official classes, and uses PiDeck
 
 	// 官方默认分支保留官方原始类（h-11 / text-sm / text-xs / min-h-9 等）
 	const official = pairs.map(([, , o]) => o).join(" ");
-	assert.match(official, /h-11 gap-2\.5 px-3\.5/);
+	assert.match(official, /h-11 gap-2 px-3(?!\.)/);
 	assert.match(official, /text-sm/);
 	assert.match(official, /text-xs/);
-	assert.match(official, /min-h-9 gap-2\.5/);
+	assert.match(official, /min-h-9 gap-2(?!\.)/);
 	assert.match(official, /size-3\.5/);
 
 	// compact 分支禁止使用 raw text-sm/text-xs，必须走 PiDeck 语义字号 token

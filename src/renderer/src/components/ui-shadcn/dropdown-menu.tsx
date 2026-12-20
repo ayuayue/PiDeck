@@ -1,4 +1,5 @@
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react";
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui";
 
@@ -16,6 +17,11 @@ function DropdownMenuPortal({ ...props }: React.ComponentProps<typeof DropdownMe
 
 function DropdownMenuTrigger({ ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Trigger>) {
 	return <DropdownMenuPrimitive.Trigger data-slot="dropdown-menu-trigger" {...props} />;
+}
+
+/** clientX/Y 属于视口。菜单内容和坐标锚点都要离开 transform / contain: layout 的祖先。 */
+export function DropdownMenuPointTrigger({ x, y, body = document.body }: { x: number; y: number; body?: HTMLElement }) {
+	return createPortal(<DropdownMenuTrigger aria-hidden tabIndex={-1} style={{ position: "fixed", left: x, top: y, width: 0, height: 0, padding: 0, border: 0, background: "transparent", pointerEvents: "none" }} />, body);
 }
 
 function DropdownMenuContent({ className, sideOffset = 4, collisionPadding, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Content>) {

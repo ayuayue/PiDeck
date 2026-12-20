@@ -17,7 +17,7 @@ import { ModelPicker } from "../session/ComposerComponents";
 import { THINKING_LEVELS } from "../session/sessionPickerOptions";
 import { useBackendModelCatalog } from "../../hooks/useBackendModelCatalog";
 import { CronScheduleBuilder } from "./CronScheduleBuilder";
-import type { AutomationTask, AutomationTaskMode, CreateAutomationTaskInput, UpdateAutomationTaskInput } from "../../../../shared/types";
+import type { AutomationSchedule, AutomationTask, AutomationTaskMode, CreateAutomationTaskInput, UpdateAutomationTaskInput } from "../../../../shared/types";
 
 interface AutomationTaskEditorProps {
 	task?: AutomationTask | null;
@@ -63,7 +63,10 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 
 	const [name, setName] = useState(task?.name ?? "");
 	const [projectId, setProjectId] = useState(task?.projectId ?? defaultProjectId ?? (projects[0]?.id || ""));
+	// 手动任务只有显式切换后才使用 Cron 草稿，编辑名称或提示词不能开启定时执行。
+	const [manualOnly, setManualOnly] = useState(task?.schedule.type === "manual");
 	const [cronExpression, setCronExpression] = useState(task?.schedule.type === "cron" ? task.schedule.expression : "0 9 * * 1-5");
+	const activeCron = manualOnly ? "" : cronExpression.trim();
 	const [prompt, setPrompt] = useState(task?.prompt ?? "");
 	const [selectedModel, setSelectedModel] = useState<{ provider: string; modelId: string } | undefined>(task?.model);
 	// 执行后端：旧任务无 backend 字段时缺省 pi。切换 dsh 后 mode/thinking 会被
@@ -88,8 +91,11 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 	const [maxCostUsd, setMaxCostUsd] = useState<string>(task?.budget?.maxCostUsd ? String(task.budget.maxCostUsd) : "");
 	const [maxSteps, setMaxSteps] = useState<string>(task?.budget?.maxSteps ? String(task.budget.maxSteps) : "");
 
-	const [cronPreviews, setCronPreviews] = useState<number[]>([]);
-	const [cronError, setCronError] = useState<string | null>(null);
+	// 切换触发方式或修改表达式后，旧的预览不能参与当前表单的校验。
+	const [preview, setPreview] = useState<{ expression: string; runs: number[]; error: string | null } | null>(null);
+	const currentPreview = preview?.expression === activeCron ? preview : null;
+	const cronPreviews = currentPreview?.runs ?? [];
+	const cronError = currentPreview?.error ?? null;
 	const [isSubmitting, setIsSubmitting] = useState(false);
 	const submittingRef = useRef(false);
 
@@ -143,36 +149,27 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 	});
 
 	useEffect(() => {
-		let isCancelled = false;
-		const trimmed = cronExpression.trim();
-		if (!trimmed) {
-			setCronPreviews([]);
-			setCronError(null);
+		if (!activeCron) {
+			setPreview(null);
 			return;
 		}
+		let isCancelled = false;
 
 		desktopApi.automation
-			.previewCron(trimmed, 3)
+			.previewCron(activeCron, 3)
 			.then((res) => {
 				if (isCancelled) return;
-				if (res.valid) {
-					setCronPreviews(res.nextRuns);
-					setCronError(null);
-				} else {
-					setCronPreviews([]);
-					setCronError(res.error || t("automation.cronInvalid"));
-				}
+				setPreview({ expression: activeCron, runs: res.valid ? res.nextRuns : [], error: res.valid ? null : res.error || t("automation.cronInvalid") });
 			})
 			.catch(() => {
 				if (isCancelled) return;
-				setCronPreviews([]);
-				setCronError(t("automation.cronInvalid"));
+				setPreview({ expression: activeCron, runs: [], error: t("automation.cronInvalid") });
 			});
 
 		return () => {
 			isCancelled = true;
 		};
-	}, [cronExpression]);
+	}, [activeCron]);
 
 	const currentModel = models.find((model) => model.provider === selectedModel?.provider && model.id === selectedModel?.modelId);
 	const modelLabel = selectedModel ? (currentModel?.name ?? `${selectedModel.provider}/${selectedModel.modelId}`) : t("automation.modelUnset");
@@ -204,7 +201,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 			showNotice(t("automation.promptPlaceholder"), 2000);
 			return;
 		}
-		if (cronError || cronPreviews.length === 0) {
+		if (!manualOnly && (cronError || cronPreviews.length === 0)) {
 			showNotice(t("automation.cronInvalid"), 2000);
 			return;
 		}
@@ -212,6 +209,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 		submittingRef.current = true;
 		setIsSubmitting(true);
 		try {
+			const schedule: AutomationSchedule = manualOnly ? { type: "manual" } : { type: "cron", expression: activeCron };
 			const timeoutMinNum = timeoutMinutes.trim() ? Number(timeoutMinutes) : undefined;
 			// 留空 = 不限：显式传 null 而非 undefined——Electron IPC structured-clone
 			// 会丢弃对象里的 undefined 键，主进程把「键缺失」归一化为默认值（外部 API
@@ -229,10 +227,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 				const patch: UpdateAutomationTaskInput = {
 					name: name.trim(),
 					projectId,
-					schedule: {
-						type: "cron",
-						expression: cronExpression.trim(),
-					},
+					schedule,
 					prompt: prompt.trim(),
 					model: selectedModel ?? { provider: "", modelId: "" },
 					// DSH 无独立档位：thinking/mode 强制回缺省（清空即「跟随/普通」）。
@@ -250,10 +245,7 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 				const input: CreateAutomationTaskInput = {
 					name: name.trim(),
 					projectId,
-					schedule: {
-						type: "cron",
-						expression: cronExpression.trim(),
-					},
+					schedule,
 					prompt: prompt.trim(),
 					enabled,
 					budget,
@@ -310,7 +302,13 @@ export function AutomationTaskEditor({ task, defaultProjectId, lockProject = fal
 				</div>
 			</div>
 
-			<CronScheduleBuilder value={cronExpression} onChange={setCronExpression} previews={cronPreviews} error={cronError} />
+			<div className="flex items-center gap-2">
+				<Switch id="task-manual" checked={manualOnly} onCheckedChange={setManualOnly} />
+				<Label htmlFor="task-manual" className="cursor-pointer text-xs">
+					{t("automation.manualTrigger")}
+				</Label>
+			</div>
+			{!manualOnly && <CronScheduleBuilder value={cronExpression} onChange={setCronExpression} previews={cronPreviews} error={cronError} />}
 
 			<div className="grid grid-cols-1 gap-4 md:grid-cols-2">
 				<div className="flex flex-col gap-1">

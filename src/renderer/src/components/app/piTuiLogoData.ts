@@ -90,6 +90,6 @@ export { resolveLogoStyle, type LogoStyle } from "../../../../shared/types/setti
  *
  * 带版本后缀是刻意的：缓存值就是「上次启动时的 logoStyle」，一旦默认值翻转，
  * 旧缓存既可能是旧默认遗留、也可能是用户显式选择，脚本无从区分——
- * 必须升版本让整批旧缓存失效，否则开屏会沿用上一版默认（v2：classic 默认翻为 pi-tui）。
+ * v4 与主进程迁移同步：忽略 v3 残留的三色默认标，保留经典标和自定义图片。
  */
-export const LOGO_STYLE_STORAGE_KEY = "pideck:logo-style:v2";
+export const LOGO_STYLE_STORAGE_KEY = "pideck:logo-style:v4";

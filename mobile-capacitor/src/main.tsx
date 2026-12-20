@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, LoaderCircle, LogOut, Monitor, QrCode, ScanLine, WifiOff } from "lucide-react";
+import { ChevronLeft, LoaderCircle, LogOut, Monitor, QrCode, ScanLine, Wifi, WifiOff } from "lucide-react";
 import { mobileManagement } from "@renderer/mobile/mobileManagement";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
-import { bindMobileWeb, type MobileService } from "@renderer/mobile";
+import { bindMobileWeb, type MobileConnectionRoute, type MobileService } from "@renderer/mobile";
 import { BuiltinLogoMark } from "@renderer/components/app/LogoMark";
 import { WebChatApp } from "@renderer/web/WebChatApp";
 import { clearWebViewCache, hasWebViewCache } from "@renderer/web/webViewCache";
@@ -32,9 +32,12 @@ function ConnectionList({ records, active, busy, onReconnect, onForget }: {
     {records.map((row) => {
       const current = row.origin === active;
       return <div className="connection-row" key={row.origin}>
-        <button type="button" disabled={busy || current} aria-label={`${t("mobile.connections.reconnect")} ${row.label}`} onClick={() => onReconnect(row.origin)}>
+        <button type="button" disabled={busy || current} aria-label={`${t("mobile.connections.reconnect")} ${row.label} ${row.origin}`} onClick={() => onReconnect(row.origin)}>
           <Monitor size={18} aria-hidden="true" />
-          <span>{row.label}{current ? ` \u00b7 ${t("mobile.connections.current")}` : ""}</span>
+          <span className="connection-text">
+            <span className="connection-label">{row.label}{current ? ` \u00b7 ${t("mobile.connections.current")}` : ""}</span>
+            <span className="connection-origin" dir="ltr">{row.origin}</span>
+          </span>
         </button>
         <button type="button" className="forget" disabled={busy} onClick={() => onForget(row.origin)}>{t("mobile.connections.forget")}</button>
       </div>;
@@ -58,6 +61,11 @@ function afterPaint(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 }
 
+function visibleFailure(summary: string, reason: unknown): string {
+  const detail = reason instanceof Error ? reason.message.trim() : "";
+  return detail && !summary.includes(detail) ? `${summary} — ${detail}` : summary;
+}
+
 function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => void }) {
   const [candidate, setCandidate] = useState<ReturnType<typeof scannedInvitation>>();
   const [records, setRecords] = useState<SavedConnection[]>([]);
@@ -79,6 +87,16 @@ function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => 
     return () => document.documentElement.classList.remove("qr-scanning");
   }, [scanning]);
   useEffect(() => () => scanAbort.current?.abort(), []);
+  useEffect(() => {
+    const onNative = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail.trim()) setError(detail);
+      scanAbort.current?.abort();
+      setScanning(false);
+    };
+    window.addEventListener("pideck:native-error", onNative);
+    return () => window.removeEventListener("pideck:native-error", onNative);
+  }, []);
 
   function reset() {
     setCandidate(undefined);
@@ -128,7 +146,7 @@ function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => 
       }
     } catch (reason) {
       if (reason instanceof PairingScanError) setCameraBlocked(reason.failure === "permission-blocked");
-      setError(t(reason instanceof PairingScanError ? `mobile.pairing.${reason.failure}` : "mobile.pairing.failed"));
+      setError(visibleFailure(t(reason instanceof PairingScanError ? `mobile.pairing.${reason.failure}` : "mobile.pairing.failed"), reason));
     } finally {
       scanAbort.current = null;
       setScanning(false);
@@ -186,7 +204,7 @@ function PairingPage({ expired, onPaired }: { expired: boolean; onPaired: () => 
               <output id="server-origin" dir="ltr">{candidate.origin}</output></div>
           </aside>}
         </article>
-        {error && <p role="alert">{error}</p>}
+        {error && <p role="alert" className="whitespace-pre-wrap">{error}</p>}
         <footer>
           {busy ? <p className="text-center"><LoaderCircle aria-hidden="true" className="mx-auto animate-spin" /></p> : <>
             {cameraBlocked && <button type="button" data-primary onClick={() => void openCameraSettings().catch(() => setError(t("mobile.pairing.failed")))}>{t("mobile.pairing.settings")}</button>}
@@ -219,6 +237,7 @@ function MobileShell() {
   const [expired, setExpired] = useState(false);
   const [records, setRecords] = useState<SavedConnection[]>([]);
   const [activeOrigin, setActiveOrigin] = useState<string | null>(null);
+  const [connectionRoute, setConnectionRoute] = useState<MobileConnectionRoute>("remote");
 
   function reload() {
     setError(undefined);
@@ -252,6 +271,7 @@ function MobileShell() {
       if (!active) return;
       history.replaceState({ mobileRoot: true }, "", "/");
       if (!origin) return setLoading(false);
+      setConnectionRoute("remote");
       current = connectService(origin, () => {
         if (!active || unauthorized) return;
         unauthorized = true;
@@ -260,6 +280,8 @@ function MobileShell() {
         setService(undefined);
         setLoading(true);
         void removeConnection(origin).then(() => { if (active) reload(); }, report);
+      }, (route) => {
+        if (active) setConnectionRoute(route);
       });
       const restored = await current.restore();
       if (!active) return;
@@ -384,7 +406,7 @@ function MobileShell() {
       <p className="mt-4">{t("mobile.pairing.restoring")}</p>
     </article>}
   </section></main>;
-  return management ? <WebChatApp mobileAccessory={<><ConnectionList records={records} active={activeOrigin} busy={revoking} onReconnect={(origin) => void reconnectSaved(origin)} onForget={(origin) => void forgetSaved(origin)} /><p className="mobile-connections-hint">{t("mobile.connections.kept")}</p><button type="button" data-testid="mobile-disconnect" disabled={revoking} onClick={() => void disconnectDesktop()}><LogOut size={19} aria-hidden="true" />{t("web.mobileChangeDesktop")}</button><UpdatesButton /></>} management={management} onChangeDesktop={() => void disconnectDesktop()} revoking={revoking} /> : <PairingPage expired={expired} onPaired={reload} />;
+  return management ? <WebChatApp mobileAccessory={<><ConnectionList records={records} active={activeOrigin} busy={revoking} onReconnect={(origin) => void reconnectSaved(origin)} onForget={(origin) => void forgetSaved(origin)} /><p className="mobile-connections-hint" role="status">{connectionRoute === "lan" ? <><Wifi size={15} aria-hidden="true" />{t("mobile.connection.lan")}</> : <>{t("mobile.connection.remote")}</>}</p><p className="mobile-connections-hint">{t("mobile.connections.kept")}</p><button type="button" data-testid="mobile-disconnect" disabled={revoking} onClick={() => void disconnectDesktop()}><LogOut size={19} aria-hidden="true" />{t("web.mobileChangeDesktop")}</button><UpdatesButton /></>} management={management} onChangeDesktop={() => void disconnectDesktop()} revoking={revoking} /> : <PairingPage expired={expired} onPaired={reload} />;
 }
 
 async function start(): Promise<void> {

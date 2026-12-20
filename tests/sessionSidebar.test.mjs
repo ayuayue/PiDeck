@@ -379,7 +379,7 @@ test("Chat section keeps an independent collapse control after the parent projec
 	// 新建 DSH 会话入口已收敛到会话内的后端选择器，Chat 标题栏不再提供独立机器人按钮
 	assert.doesNotMatch(chatSection, /createDraftDsh\(project\.id\)/);
 	assert.doesNotMatch(chatSection, /t\("app\.projectNewDshAgent"\)/);
-	assert.match(chatSection, /!collapsed && \([\s\S]*?<SessionTree/);
+	assert.match(chatSection, /<CollapseMotion\s+open=\{!collapsed\}[\s\S]*?<SessionTree/);
 });
 
 test("Projects section header provides batch collapse and refresh-all actions", () => {
@@ -465,7 +465,7 @@ test("sidebar uses one persisted project accordion without duplicating current p
 	assert.doesNotMatch(projectTree, /setProjectExpanded\(project\.id, true\)/);
 	assert.match(projectTree, /project\.worktreeEnabled[\s\S]*<WorktreeTree/);
 	assert.match(projectTree, /<SessionTree/);
-	assert.match(projectTree, /!collapsed && \(/);
+	assert.match(projectTree, /<CollapseMotion\s+open=\{!collapsed\}/);
 	assert.doesNotMatch(projectTree, /grouped=|grouped\n/);
 
 	// main 简单语义：项目下统一列表，不再拆“运行中/历史会话”分组标题；
@@ -556,7 +556,7 @@ test("sidebar nav rail stretches its tabs across the full width", () => {
 	assert.match(content, /<TabsList[\s\S]{0,200}\[&>div\]:flex-1/);
 	assert.match(content, /<TabsList[\s\S]{0,200}\[&>div\]:min-w-0/);
 	// 三档 trigger 都要可收缩（min-w-0 + overflow-hidden），否则窄侧栏会被 nowrap 文案顶开。
-	assert.equal((content.match(/className=\{cn\("w-full min-w-0 gap-1\.5 overflow-hidden px-2 py-1\.5 text-xs"/g) ?? []).length, 3);
+	assert.equal((content.match(/className=\{cn\("w-full min-w-0 gap-1 overflow-hidden px-2 py-1 text-xs"/g) ?? []).length, 3);
 	// 文案截断兜底（窄侧栏 / 英文长标签）：标签必须在 truncate span 内，裸文本会溢出胶囊。
 	assert.equal((content.match(/<span className="truncate">\{t\("app\.sidebar(?:Active|Chats|Projects)"\)\}<\/span>/g) ?? []).length, 3);
 });

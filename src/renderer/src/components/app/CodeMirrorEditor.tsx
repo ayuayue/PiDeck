@@ -1,4 +1,6 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { MessageSquarePlus, Quote } from "lucide-react";
 import { EditorView, keymap, lineNumbers, highlightActiveLine, highlightActiveLineGutter, drawSelection, dropCursor, rectangularSelection, crosshairCursor } from "@codemirror/view";
 import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
 import { foldGutter, foldKeymap, indentOnInput, bracketMatching, indentUnit } from "@codemirror/language";
@@ -9,6 +11,7 @@ import { linter, lintGutter } from "@codemirror/lint";
 import { jsonParseLinter } from "@codemirror/lang-json";
 import { baseEditorExtensions, foldMarkerDOM, resolveEditorLanguage } from "../../utils/codemirrorSetup";
 import { registerEditorFind } from "../../utils/editorFindBridge";
+import { computeToolbarPosition } from "../session/timeline/selectionToolbarPolicy";
 import { t } from "../../i18n";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
 
@@ -23,6 +26,8 @@ export type CodeMirrorEditorProps = {
 	readOnly?: boolean;
 	/** 鼠标选中文本后右键菜单「引用选中内容」：携带选区起止行号（1 起），由调用方插入输入框。 */
 	onAttachSelection?: (startLine: number, endLine: number) => void;
+	/** 鼠标选中文本后右键菜单「在侧边提问」：携带选区起止行号（1 起），在侧边对话带入引用。 */
+	onAskSelectionInSideChat?: (startLine: number, endLine: number) => void;
 	/** 挂载/变化时滚动定位到该行（1 起），并把光标移动到行首。
 	 * 用于 `path:line` 链接（对齐 VS Code/Claude Code 的行内跳转）；
 	 * 行号超界时钳制到最近行。 */
@@ -40,6 +45,16 @@ type SelectionMenu = {
 	endLine: number;
 };
 
+type SelectionPill = {
+	top: number;
+	left: number;
+	startLine: number;
+	endLine: number;
+};
+
+const EDITOR_PILL_WIDTH = 280;
+const EDITOR_PILL_HEIGHT = 28;
+
 const EXTERNAL_VALUE_SYNC = Annotation.define<boolean>();
 
 /** 首次打开查找面板时 CM 只建 DOM 不聚焦输入框，不手动聚焦会让下一次击键打进正文。 */
@@ -53,19 +68,42 @@ function focusSearchField(view: EditorView) {
 /** 统一封装：与旧 MonacoEditor 的 props 完全兼容（value/onChange/language/height/readOnly），
  * 外部切换时零成本替换。EditorView 生命周期由本组件托管：卸载 dispose、外部 value 变化
  * 以「与当前文档不同才替换」的方式同步，避免覆盖用户正在输入的内容。 */
-export const CodeMirrorEditor = memo(function CodeMirrorEditor({ value, onChange, language, height = "100%", readOnly = false, lineSeparator, onAttachSelection, initialLine, wordWrap = true }: CodeMirrorEditorProps) {
+export const CodeMirrorEditor = memo(function CodeMirrorEditor({ value, onChange, language, height = "100%", readOnly = false, lineSeparator, onAttachSelection, onAskSelectionInSideChat, initialLine, wordWrap = true }: CodeMirrorEditorProps) {
 	const hostRef = useRef<HTMLDivElement | null>(null);
 	const viewRef = useRef<EditorView | null>(null);
 	const onChangeRef = useRef(onChange);
 	onChangeRef.current = onChange;
 	const onAttachSelectionRef = useRef(onAttachSelection);
 	onAttachSelectionRef.current = onAttachSelection;
+	const onAskSelectionInSideChatRef = useRef(onAskSelectionInSideChat);
+	onAskSelectionInSideChatRef.current = onAskSelectionInSideChat;
 	// 目标行最新值：挂载 effect 与变化 effect 都读 ref，memo 组件不因 props 重建函数
 	const initialLineRef = useRef(initialLine);
 	initialLineRef.current = initialLine;
 	const [selectionMenu, setSelectionMenu] = useState<SelectionMenu | null>(null);
+	const [selectionPill, setSelectionPill] = useState<SelectionPill | null>(null);
+	const draggingRef = useRef(false);
 	// 换行开关走 Compartment 热切换：重建 EditorView 会清掉撤销栈与滚动位置。
 	const wrapCompartment = useMemo(() => new Compartment(), []);
+
+	const computeSelectionPill = useCallback((view: EditorView): SelectionPill | null => {
+		if (!onAttachSelectionRef.current && !onAskSelectionInSideChatRef.current) return null;
+		const main = view.state.selection.main;
+		if (main.from === main.to) return null;
+		const startLine = view.state.doc.lineAt(main.from).number;
+		const endLine = view.state.doc.lineAt(main.to).number;
+		const fromCoord = view.coordsAtPos(main.from);
+		const toCoord = view.coordsAtPos(main.to);
+		if (!fromCoord || !toCoord) return null;
+		const rect = {
+			left: Math.min(fromCoord.left, toCoord.left),
+			top: Math.min(fromCoord.top, toCoord.top),
+			width: Math.max(1, Math.abs(toCoord.right - fromCoord.left)),
+			height: Math.max(16, Math.max(fromCoord.bottom, toCoord.bottom) - Math.min(fromCoord.top, toCoord.top)),
+		};
+		const pos = computeToolbarPosition(rect, { width: window.innerWidth, height: window.innerHeight }, { width: EDITOR_PILL_WIDTH, height: EDITOR_PILL_HEIGHT });
+		return { ...pos, startLine, endLine };
+	}, []);
 
 	// 右键：存在文本选区时接管默认菜单，弹出「引用选中内容」；无选区不拦截（保留浏览器菜单）。
 	// 行号取 selection.main 的起止位置所在行（CM6 行号从 1 起，与编辑器 gutter 一致）。
@@ -74,6 +112,7 @@ export const CodeMirrorEditor = memo(function CodeMirrorEditor({ value, onChange
 		const main = view?.state.selection.main;
 		if (!view || !main || main.from === main.to) return;
 		event.preventDefault();
+		setSelectionPill(null);
 		const startLine = view.state.doc.lineAt(main.from).number;
 		const endLine = view.state.doc.lineAt(main.to).number;
 		setSelectionMenu({ x: event.clientX, y: event.clientY, startLine, endLine });
@@ -126,6 +165,9 @@ export const CodeMirrorEditor = memo(function CodeMirrorEditor({ value, onChange
 						if (update.transactions.some((transaction) => transaction.docChanged && !transaction.annotation(EXTERNAL_VALUE_SYNC))) {
 							onChangeRef.current?.(update.state.sliceDoc());
 						}
+						if (update.selectionSet && update.state.selection.main.from === update.state.selection.main.to) {
+							setSelectionPill(null);
+						}
 					}),
 				],
 			}),
@@ -149,9 +191,56 @@ export const CodeMirrorEditor = memo(function CodeMirrorEditor({ value, onChange
 			unregisterFind();
 			view.destroy();
 			viewRef.current = null;
+			setSelectionPill(null);
 		};
 		// 语言/只读变化需重建实例（CM6 无热切换语言的标准路径，重建成本低且简单可靠）
 	}, [language, readOnly, lineSeparator]);
+
+	// 划选/Shift+方向键选中代码后弹出紧凑浮条，供直接「引用」或「侧边提问」。
+	useEffect(() => {
+		const syncPillSoon = () => {
+			requestAnimationFrame(() => {
+				const view = viewRef.current;
+				if (!view) return;
+				setSelectionPill(computeSelectionPill(view));
+			});
+		};
+		const onPointerDown = (event: PointerEvent) => {
+			const target = event.target instanceof Element ? event.target : null;
+			if (target?.closest("[data-editor-selection-toolbar='true']")) return;
+			const host = hostRef.current;
+			if (event.button === 0 && host && target && host.contains(target)) {
+				draggingRef.current = true;
+			}
+			setSelectionPill(null);
+		};
+		const onPointerUp = () => {
+			if (!draggingRef.current) return;
+			draggingRef.current = false;
+			syncPillSoon();
+		};
+		const onKeyUp = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				setSelectionPill(null);
+				return;
+			}
+			if (event.shiftKey || event.key === "a" || event.key === "A") {
+				const view = viewRef.current;
+				if (view?.hasFocus) syncPillSoon();
+			}
+		};
+		const onScroll = () => setSelectionPill(null);
+		document.addEventListener("pointerdown", onPointerDown, true);
+		window.addEventListener("pointerup", onPointerUp, true);
+		window.addEventListener("keyup", onKeyUp, true);
+		window.addEventListener("scroll", onScroll, true);
+		return () => {
+			document.removeEventListener("pointerdown", onPointerDown, true);
+			window.removeEventListener("pointerup", onPointerUp, true);
+			window.removeEventListener("keyup", onKeyUp, true);
+			window.removeEventListener("scroll", onScroll, true);
+		};
+	}, [computeSelectionPill]);
 
 	useEffect(() => {
 		const view = viewRef.current;
@@ -227,6 +316,59 @@ export const CodeMirrorEditor = memo(function CodeMirrorEditor({ value, onChange
 					</DropdownMenuContent>
 				</DropdownMenu>
 			)}
+			{selectionPill &&
+				createPortal(
+					<div
+						data-editor-selection-toolbar="true"
+						className="fixed z-[80] inline-flex h-7 items-center gap-1 rounded-lg border border-border-subtle bg-bg-panel/90 p-1 text-caption font-medium text-text-primary shadow-[var(--shadow-popover)] backdrop-blur-md animate-pideck-pop-in"
+						style={{ top: selectionPill.top, left: selectionPill.left }}
+					>
+						{onAttachSelection ? (
+							<button
+								type="button"
+								data-editor-action="attach"
+								onClick={() => {
+									const pill = selectionPill;
+									setSelectionPill(null);
+									const view = viewRef.current;
+									if (view) view.dispatch({ selection: { anchor: view.state.selection.main.to } });
+									onAttachSelectionRef.current?.(pill.startLine, pill.endLine);
+								}}
+								className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95"
+							>
+								<Quote size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
+								<span className="whitespace-nowrap">
+									{t("editor.attachSelectionRange", {
+										range: selectionPill.startLine === selectionPill.endLine ? String(selectionPill.startLine) : `${selectionPill.startLine}-${selectionPill.endLine}`,
+									})}
+								</span>
+							</button>
+						) : null}
+						{onAttachSelection && onAskSelectionInSideChat ? <span className="h-3.5 w-px shrink-0 bg-border-subtle" aria-hidden="true" /> : null}
+						{onAskSelectionInSideChat ? (
+							<button
+								type="button"
+								data-editor-action="side-chat"
+								onClick={() => {
+									const pill = selectionPill;
+									setSelectionPill(null);
+									const view = viewRef.current;
+									if (view) view.dispatch({ selection: { anchor: view.state.selection.main.to } });
+									onAskSelectionInSideChatRef.current?.(pill.startLine, pill.endLine);
+								}}
+								className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1 transition-[background-color,color,transform] duration-fast ease-out-quint hover:bg-bg-hover active:scale-95"
+							>
+								<MessageSquarePlus size={13} className="shrink-0 text-text-secondary" aria-hidden="true" />
+								<span className="whitespace-nowrap">
+									{t("sideChat.askCodeSelection", {
+										range: selectionPill.startLine === selectionPill.endLine ? String(selectionPill.startLine) : `${selectionPill.startLine}-${selectionPill.endLine}`,
+									})}
+								</span>
+							</button>
+						) : null}
+					</div>,
+					document.body,
+				)}
 		</div>
 	);
 });

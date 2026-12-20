@@ -12,7 +12,7 @@ import type { AppSettings } from "../../../../shared/types";
  * 设置 → 渲染层镜像 atom / 开屏缓存的三条同步 effect：
  *
  * - logo 风格：LogoMark / 侧栏 / 关于弹层订阅 atom 即时切换；localStorage 让下次启动的
- *   启动画面（React 挂载前）就用同一风格，避免开屏闪回默认 pi-tui；
+ *   启动画面（React 挂载前）就用同一风格，避免开屏闪回默认 PD；
  * - 自定义品牌（显示名称 / 自定义 logo 图）：品牌区、关于弹层、空态 LogoMark 订阅即时切换。
  *   自定义图只在 custom 风格下进开屏缓存，切回内置风格时要清掉，否则开屏会残留旧图；
  * - 公告通知开关：通知调度与侧栏入口显隐共用同一数据源；关闭时顺带收起公告弹窗，
@@ -25,7 +25,7 @@ export interface AppSettingsMirrorsDeps {
 
 export function useAppSettingsMirrors({ settings, store }: AppSettingsMirrorsDeps): void {
 	// logo 风格 → 渲染层镜像 atom + localStorage 缓存：LogoMark/侧栏/关于弹层订阅 atom 即时切换；
-	// localStorage 让下次启动的启动画面（React 挂载前）就能用同一风格，避免开屏闪回默认 pi-tui。
+	// localStorage 让下次启动的启动画面（React 挂载前）就能用同一风格，避免开屏闪回默认 PD。
 	const setLogoStyle = useSetAtom(logoStyleAtom);
 	useEffect(() => {
 		const logoStyle = resolveLogoStyle(settings.logoStyle);
@@ -33,7 +33,7 @@ export function useAppSettingsMirrors({ settings, store }: AppSettingsMirrorsDep
 		try {
 			window.localStorage.setItem(LOGO_STYLE_STORAGE_KEY, logoStyle);
 		} catch {
-			// localStorage 不可用（隐私模式等）只影响启动画面回退 classic，不致命
+			// localStorage 不可用（隐私模式等）只影响启动画面回退 PD，不致命
 		}
 	}, [settings.logoStyle, setLogoStyle]);
 

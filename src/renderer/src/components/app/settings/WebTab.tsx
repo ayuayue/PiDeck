@@ -16,7 +16,7 @@ import { buildWebAccessUrl, previewHostFromBinding, webAddressesForBinding } fro
 import { useQrDataUrl } from "./useQrDataUrl";
 import { WebRemoteAccessSection } from "./WebRemoteAccessSection";
 
-type WebTabProps = {
+export type WebTabProps = {
 	draft: AppSettings;
 	updateDraft: (patch: Partial<AppSettings>) => void;
 	webServiceChanging: boolean;

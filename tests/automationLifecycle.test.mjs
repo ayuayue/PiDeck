@@ -38,12 +38,14 @@ function harness(component, automation = {}) {
 			return (slots[index] ??= { current: initial });
 		},
 		useMemo: (read) => read(),
-		useEffect(effect) {
+		useEffect(effect, deps) {
 			const index = cursor++;
-			if (!(index in slots)) {
-				slots[index] = true;
-				effects.push(effect);
-			}
+			const prev = slots[index];
+			if (prev?.deps && deps && deps.length === prev.deps.length && deps.every((value, i) => Object.is(value, prev.deps[i]))) return;
+			effects.push(() => {
+				prev?.cleanup?.();
+				slots[index] = { deps, cleanup: effect() };
+			});
 		},
 	};
 	const tasks = ["a", "b"].map((id) => ({ id, name: `Task ${id}`, projectId: "project", prompt: "Keep this prompt", enabled: true, schedule: { type: "cron", expression: "0 9 * * *" } }));
@@ -102,6 +104,75 @@ function harness(component, automation = {}) {
 function button(h, label, index = 0) {
 	return elements(h.render(), (node) => node.type === "Button" && node.props["aria-label"] === label)[index];
 }
+
+test("renaming a manual task keeps it manual without requesting a cron preview", async (t) => {
+	const previewCron = t.mock.fn(async () => ({ valid: true, nextRuns: [1] }));
+	const updateTask = t.mock.fn(async () => {});
+	const h = harness("AutomationTaskEditor", { previewCron, updateTask });
+	h.props.task.schedule = { type: "manual" };
+	const editor = h.render();
+	elements(editor, (node) => node.props?.id === "task-name")[0].props.onChange({ target: { value: "Renamed" } });
+	await Promise.resolve();
+	await h.render().props.onSubmit({ preventDefault() {} });
+	assert.equal(updateTask.mock.callCount(), 1);
+	const [id, patch] = updateTask.mock.calls[0].arguments;
+	assert.equal(id, h.props.task.id);
+	assert.equal(patch.name, "Renamed");
+	assert.equal(patch.enabled, true);
+	assert.deepEqual(structuredClone(patch.schedule), { type: "manual" });
+	assert.equal(previewCron.mock.callCount(), 0);
+	assert.equal(elements(editor, (node) => node.type === "CronScheduleBuilder").length, 0);
+});
+
+test("a new manual task can be saved even after an invalid cron draft", async (t) => {
+	const createTask = t.mock.fn(async () => {});
+	const h = harness("AutomationTaskEditor", { createTask, previewCron: async () => ({ valid: false, error: "invalid" }) });
+	h.props.task = null;
+	const editor = h.render();
+	for (const id of ["task-name", "task-prompt"]) elements(editor, (node) => node.props?.id === id)[0].props.onChange({ target: { value: id } });
+	await Promise.resolve();
+	assert.equal(elements(h.render(), (node) => node.props?.type === "submit")[0].props.disabled, true);
+	elements(editor, (node) => node.props?.id === "task-manual")[0].props.onCheckedChange(true);
+	const form = h.render();
+	assert.equal(elements(form, (node) => node.props?.type === "submit")[0].props.disabled, false);
+	await form.props.onSubmit({ preventDefault() {} });
+	assert.deepEqual(structuredClone(createTask.mock.calls[0].arguments[0].schedule), { type: "manual" });
+});
+
+test("explicitly switching a manual task to cron submits the previewed expression", async (t) => {
+	const updateTask = t.mock.fn(async () => {});
+	const h = harness("AutomationTaskEditor", { updateTask });
+	h.props.task.schedule = { type: "manual" };
+	elements(h.render(), (node) => node.props?.id === "task-manual")[0].props.onCheckedChange(false);
+	const builder = elements(h.render(), (node) => node.type === "CronScheduleBuilder")[0];
+	await Promise.resolve();
+	builder.props.onChange("15 8 * * 1");
+	await h.render().props.onSubmit({ preventDefault() {} });
+	assert.equal(updateTask.mock.callCount(), 0, "the previous preview cannot validate an edited expression");
+	await Promise.resolve();
+	await h.render().props.onSubmit({ preventDefault() {} });
+	assert.deepEqual(structuredClone(updateTask.mock.calls[0].arguments[1].schedule), { type: "cron", expression: "15 8 * * 1" });
+});
+
+test("opting into cron requires a valid preview, switching back to manual ignores a late preview", async (t) => {
+	const preview = deferred();
+	const updateTask = t.mock.fn(async () => {});
+	const h = harness("AutomationTaskEditor", { previewCron: () => preview.promise, updateTask });
+	h.props.task.schedule = { type: "manual" };
+	const toggle = () => elements(h.render(), (node) => node.props?.id === "task-manual")[0];
+	assert.equal(toggle().props.checked, true);
+	toggle().props.onCheckedChange(false);
+	await h.render().props.onSubmit({ preventDefault() {} });
+	assert.equal(updateTask.mock.callCount(), 0);
+	toggle().props.onCheckedChange(true);
+	h.render();
+	preview.resolve({ valid: false, error: "expired" });
+	await Promise.resolve();
+	const form = h.render();
+	assert.equal(elements(form, (node) => node.props?.type === "submit")[0].props.disabled, false);
+	await form.props.onSubmit({ preventDefault() {} });
+	assert.deepEqual(structuredClone(updateTask.mock.calls[0].arguments[1].schedule), { type: "manual" });
+});
 
 for (const fails of [false, true]) {
 	test(`run pending, duplicate guard and ${fails ? "failure retry" : "success feedback"}`, async () => {
@@ -205,7 +276,8 @@ for (const fails of [false, true]) {
 		test(`editor ${create ? "create" : "update"} loading and ${fails ? "error retention" : "success-only onSave"}`, async () => {
 			const request = deferred();
 			let calls = 0;
-			const save = () => {
+			const save = (...args) => {
+				assert.deepEqual(structuredClone(args.at(-1).schedule), create ? { type: "cron", expression: "0 9 * * 1-5" } : h.props.task.schedule);
 				calls++;
 				return request.promise;
 			};

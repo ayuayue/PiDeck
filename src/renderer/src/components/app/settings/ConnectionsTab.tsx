@@ -1,5 +1,6 @@
+import { useSetAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
-import { LoaderCircle, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { LoaderCircle, Monitor, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
 import { cn } from "../../../lib/utils";
@@ -15,6 +16,10 @@ import { RebindPanel } from "./RebindPanel";
 import { RemoteProjectTrustPanel } from "./RemoteProjectTrustPanel";
 import type { RemoteHostConnectionState, RemoteHostDiagnosticEntry, RemoteHostListItem } from "../../../../../shared/types/remoteHost";
 import { isLiveHostState } from "../../../../../shared/projectCapabilities";
+import { MobilePairingSection } from "./MobilePairingSection";
+import { connectedWorkbenchOpenAtom } from "../../../atoms/connected-workbench-atoms";
+import type { WebTabProps } from "./WebTab";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui-shadcn/tabs";
 
 /**
  * 设置 → 连接：远端主机列表 + 连接开关 + 状态/诊断。
@@ -32,7 +37,12 @@ import { isLiveHostState } from "../../../../../shared/projectCapabilities";
  * 只列 SSH 主机：WSL 不是「连接」，而是本机 pi 来源（开发设置里的 enabled/distro/user）。
  * WSL 项目仍按那份全局身份添加与运行，本页不提供 WSL 档案的增删入口。
  */
-export function ConnectionsTab() {
+export type ConnectionsTabProps = {
+	phone: WebTabProps;
+	remoteAvailable: boolean | undefined;
+};
+
+function SshServersPane(props: ConnectionsTabProps) {
 	const [hosts, setHosts] = useState<RemoteHostListItem[]>([]);
 	const [states, setStates] = useState<Record<string, RemoteHostConnectionState>>({});
 	const [busy, setBusy] = useState<Record<string, boolean>>({});
@@ -202,159 +212,169 @@ export function ConnectionsTab() {
 	}, [refresh, removeErrorText, removing]);
 
 	return (
-		<div className="flex min-w-0 flex-col gap-3">
-			{/* 放在列表之前：store 进入 needs-repair 时列表读不出来，恢复入口必须先可见。 */}
-			<RepairPanel onRepaired={() => void refresh()} />
-			<RebindPanel hosts={hosts} onChanged={() => void refresh()} />
-			{/* 工具条：说明 + 页面级操作。「新建连接」是唯一入口（只建 SSH 主机）。 */}
-			<div className="flex flex-wrap items-start justify-between gap-3">
-				<div className="flex min-w-0 flex-col gap-1">
-					<h3 className="text-body font-medium">{t("settings.connections.devices", { count: String(hosts.length) })}</h3>
-					<p className="text-label text-muted-foreground">{t("settings.connections.overview")}</p>
-				</div>
-				<div className="flex shrink-0 items-center gap-1">
-					<Button
-						variant="ghost"
-						size="sm"
-						onClick={() => {
-							void refresh();
-						}}
-					>
-						{t("settings.connections.refresh")}
-					</Button>
-					<Button size="sm" onClick={() => setAdding(true)}>
-						<Plus className="size-4" aria-hidden="true" />
-						{t("settings.connections.new")}
-					</Button>
-				</div>
-			</div>
-			{/* 一张表只列 SSH 主机：WSL 不是连接，它的身份在开发设置里。 */}
-			<section aria-label={t("settings.connections.title")} className="flex flex-col gap-2">
-				{hosts.length === 0 ? (
-					<div className="flex items-start gap-2 rounded-lg border border-dashed border-border-subtle px-4 py-5">
-						<Server className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+		<div className="flex min-w-0 flex-col gap-4">
+			{props.remoteAvailable === false ? (
+				<section className="rounded-xl border border-dashed border-border-subtle px-3 py-4">
+					<h3 className="text-body font-medium text-foreground">{t("settings.connections.ssh.title")}</h3>
+					<p className="mt-1 text-label text-muted-foreground">{t("settings.connections.ssh.unavailable")}</p>
+				</section>
+			) : null}
+			{props.remoteAvailable !== false ? (
+				<>
+					{/* 放在列表之前：store 进入 needs-repair 时列表读不出来，恢复入口必须先可见。 */}
+					<RepairPanel onRepaired={() => void refresh()} />
+					<RebindPanel hosts={hosts} onChanged={() => void refresh()} />
+					{/* 工具条：说明 + 页面级操作。「新建连接」是唯一入口（只建 SSH 主机）。 */}
+					<div className="flex flex-wrap items-start justify-between gap-3">
 						<div className="flex min-w-0 flex-col gap-1">
-							<span className="text-body text-foreground">{t("settings.connections.emptyTitle")}</span>
-							<span className="text-label text-muted-foreground">{t("settings.connections.emptyHint")}</span>
+							<h3 className="text-body font-medium">{t("settings.connections.devices", { count: String(hosts.length) })}</h3>
+							<p className="text-label text-muted-foreground">{t("settings.connections.overview")}</p>
+						</div>
+						<div className="flex shrink-0 items-center gap-1">
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() => {
+									void refresh();
+								}}
+							>
+								{t("settings.connections.refresh")}
+							</Button>
+							<Button size="sm" onClick={() => setAdding(true)}>
+								<Plus className="size-4" aria-hidden="true" />
+								{t("settings.connections.new")}
+							</Button>
 						</div>
 					</div>
-				) : (
-					<div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle">
-						{hosts.map((host) => {
-							const state = states[host.id] ?? (host.disabled ? "offline" : "disconnected");
-							const tone = resolveRemoteHostConnectionTone(state);
-							// 「已连接」只有一个判据（shared/projectCapabilities）：与远端面板共用同一份，避免两个答案。
-							const connected = isLiveHostState(state);
-							const pending = busy[host.id] === true;
-							// 未验证的主机没有信任锚，直连必然在路由校验处失败（SSH_HOST_NOT_READY）：按钮不禁用，
-							// 点它走「编辑」重新验证（草稿保留，不会丢已填内容）。禁用只留给已禁用的档案。
-							const connectable = !host.disabled;
-							const handleConnectClick = () => {
-								if (!host.verified) void openEditor(host.id);
-								else void toggle(host.id, !connected, host.label);
-							};
-							const dotClass = tone === "connecting" ? undefined : REMOTE_HOST_TONE_DOT_CLASS[tone];
-							return (
-								<div key={host.id} className="flex flex-col gap-2 bg-bg-panel px-3 py-2">
-									<div className="flex items-center gap-3">
-										<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
-											<Server className="size-4" />
-										</span>
-										<div className="flex min-w-0 flex-1 flex-col gap-1">
-											<div className="flex min-w-0 items-center gap-2">
-												<strong className="truncate text-body font-semibold text-foreground">{host.label}</strong>
-												{/* 类型标记：与 WSL 行的 WSL 徽标对称，连在一张表里也能一眼看出一行是哪种连接。 */}
-												<span className="shrink-0 rounded border border-border-subtle px-1 text-micro text-muted-foreground">{t("settings.connections.ssh.badge")}</span>
-												{host.disabled ? <span className="shrink-0 text-micro text-muted-foreground">{t("settings.connections.disabledTag")}</span> : null}
-												{host.verified ? null : <span className="shrink-0 text-micro text-muted-foreground">{t("settings.connections.unverifiedTag")}</span>}
-											</div>
-											<span className="truncate font-mono text-label text-muted-foreground">{host.sshHost}</span>
-										</div>
-										<span
-											role="status"
-											aria-atomic="true"
-											className={cn(
-												"inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-micro font-semibold",
-												tone === "online" ? "border-success/25 bg-success/10 text-success" : null,
-												tone === "connecting" ? "border-warning/25 bg-warning/10 text-warning" : null,
-												tone === "error" ? "border-destructive/25 bg-destructive/10 text-destructive" : null,
-												tone === "offline" ? "border-border-subtle bg-muted text-muted-foreground" : null,
-											)}
-										>
-											{tone === "connecting" ? <LoaderCircle className="size-2.5 shrink-0 animate-pideck-spin motion-reduce:animate-none" aria-hidden="true" /> : <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />}
-											{t(`settings.connections.state.${state}`)}
-										</span>
-										<Button
-											variant={connected ? "ghost" : "secondary"}
-											size="sm"
-											className="shrink-0"
-											disabled={pending || !connectable}
-											onClick={handleConnectClick}
-											title={host.verified ? undefined : t("settings.connections.unverifiedTag")}
-											aria-label={connected ? t("settings.connections.disconnect") : t("settings.connections.connect")}
-										>
-											{pending || tone === "connecting" ? <LoaderCircle className="size-3 animate-pideck-spin" aria-hidden="true" /> : null}
-											{connected ? t("settings.connections.disconnect") : t("settings.connections.connect")}
-										</Button>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90"
-											title={t("settings.connections.edit.title")}
-											aria-label={t("settings.connections.edit.title")}
-											disabled={pending || editLoading === host.id}
-											onClick={() => void openEditor(host.id)}
-										>
-											<Pencil className="size-3.5" aria-hidden="true" />
-										</Button>
-										<Button
-											type="button"
-											variant="ghost"
-											size="icon-sm"
-											className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-destructive active:scale-90"
-											title={t("settings.connections.remove")}
-											aria-label={t("settings.connections.remove")}
-											onClick={() => {
-												setRemoveError(null);
-												setRemoving(host);
-											}}
-										>
-											<Trash2 className="size-3.5" aria-hidden="true" />
-										</Button>
-									</div>
-									{/* 行内失败 + 重试：关闭进度框后仍能直接知道上次卡在哪，不用再开一次对话框。 */}
-									{failures[host.id] !== undefined ? (
-										<div className="flex items-center gap-2 pl-12 text-label text-warning">
-											<span className="min-w-0 truncate">{t("settings.connections.lastFailure", { code: failures[host.id] })}</span>
-											<Button variant="ghost" size="sm" className="shrink-0" disabled={pending || !connectable} onClick={() => (host.verified ? void toggle(host.id, true, host.label) : void openEditor(host.id))}>
-												{pending ? <LoaderCircle className="size-3 animate-pideck-spin" aria-hidden="true" /> : null}
-												{t("common.retry")}
-											</Button>
-										</div>
-									) : null}
-									{/* 诊断只在有内容且非空时展示：连上时它通常只有几行阶段记录。 */}
-									{(diagnostics[host.id] ?? []).length > 0 ? (
-										<details className="pl-12 text-label text-muted-foreground">
-											<summary className="cursor-pointer select-none">{t("settings.connections.diagnostics")}</summary>
-											<ul className="mt-1 flex flex-col gap-1 font-mono">
-												{(diagnostics[host.id] ?? []).slice(-8).map((entry) => (
-													<li key={`${entry.at}-${entry.code}`}>
-														{entry.phase} · {entry.state} · {entry.code}
-													</li>
-												))}
-											</ul>
-										</details>
-									) : null}
+					{/* 一张表只列 SSH 主机：WSL 不是连接，它的身份在开发设置里。 */}
+					<section aria-label={t("settings.connections.title")} className="flex flex-col gap-2">
+						{hosts.length === 0 ? (
+							<div className="flex items-start gap-2 rounded-lg border border-dashed border-border-subtle px-4 py-5">
+								<Server className="mt-1 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+								<div className="flex min-w-0 flex-col gap-1">
+									<span className="text-body text-foreground">{t("settings.connections.emptyTitle")}</span>
+									<span className="text-label text-muted-foreground">{t("settings.connections.emptyHint")}</span>
 								</div>
-							);
-						})}
-					</div>
-				)}
-				{message !== null ? <p className="text-label text-muted-foreground">{message}</p> : null}
-			</section>
-			{/* 远端信任清单：与主机列表同一页（都是「远端开发」这一域的设置），但状态权威是决策存储而非连接状态。 */}
-			<RemoteProjectTrustPanel />
+							</div>
+						) : (
+							<div className="divide-y divide-border-subtle overflow-hidden rounded-xl border border-border-subtle">
+								{hosts.map((host) => {
+									const state = states[host.id] ?? (host.disabled ? "offline" : "disconnected");
+									const tone = resolveRemoteHostConnectionTone(state);
+									// 「已连接」只有一个判据（shared/projectCapabilities）：与远端面板共用同一份，避免两个答案。
+									const connected = isLiveHostState(state);
+									const pending = busy[host.id] === true;
+									// 未验证的主机没有信任锚，直连必然在路由校验处失败（SSH_HOST_NOT_READY）：按钮不禁用，
+									// 点它走「编辑」重新验证（草稿保留，不会丢已填内容）。禁用只留给已禁用的档案。
+									const connectable = !host.disabled;
+									const handleConnectClick = () => {
+										if (!host.verified) void openEditor(host.id);
+										else void toggle(host.id, !connected, host.label);
+									};
+									const dotClass = tone === "connecting" ? undefined : REMOTE_HOST_TONE_DOT_CLASS[tone];
+									return (
+										<div key={host.id} className="flex flex-col gap-2 bg-bg-panel px-3 py-2">
+											<div className="flex items-center gap-3">
+												<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+													<Server className="size-4" />
+												</span>
+												<div className="flex min-w-0 flex-1 flex-col gap-1">
+													<div className="flex min-w-0 items-center gap-2">
+														<strong className="truncate text-body font-semibold text-foreground">{host.label}</strong>
+														{/* 类型标记：与 WSL 行的 WSL 徽标对称，连在一张表里也能一眼看出一行是哪种连接。 */}
+														<span className="shrink-0 rounded border border-border-subtle px-1 text-micro text-muted-foreground">{t("settings.connections.ssh.badge")}</span>
+														{host.disabled ? <span className="shrink-0 text-micro text-muted-foreground">{t("settings.connections.disabledTag")}</span> : null}
+														{host.verified ? null : <span className="shrink-0 text-micro text-muted-foreground">{t("settings.connections.unverifiedTag")}</span>}
+													</div>
+													<span className="truncate font-mono text-label text-muted-foreground">{host.sshHost}</span>
+												</div>
+												<span
+													role="status"
+													aria-atomic="true"
+													className={cn(
+														"inline-flex h-6 shrink-0 items-center gap-1 rounded-md border px-2 text-micro font-semibold",
+														tone === "online" ? "border-success/25 bg-success/10 text-success" : null,
+														tone === "connecting" ? "border-warning/25 bg-warning/10 text-warning" : null,
+														tone === "error" ? "border-destructive/25 bg-destructive/10 text-destructive" : null,
+														tone === "offline" ? "border-border-subtle bg-muted text-muted-foreground" : null,
+													)}
+												>
+													{tone === "connecting" ? <LoaderCircle className="size-2.5 shrink-0 animate-pideck-spin motion-reduce:animate-none" aria-hidden="true" /> : <span className={cn("size-1.5 shrink-0 rounded-full", dotClass)} aria-hidden="true" />}
+													{t(`settings.connections.state.${state}`)}
+												</span>
+												<Button
+													variant={connected ? "ghost" : "secondary"}
+													size="sm"
+													className="shrink-0"
+													disabled={pending || !connectable}
+													onClick={handleConnectClick}
+													title={host.verified ? undefined : t("settings.connections.unverifiedTag")}
+													aria-label={connected ? t("settings.connections.disconnect") : t("settings.connections.connect")}
+												>
+													{pending || tone === "connecting" ? <LoaderCircle className="size-3 animate-pideck-spin" aria-hidden="true" /> : null}
+													{connected ? t("settings.connections.disconnect") : t("settings.connections.connect")}
+												</Button>
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon-sm"
+													className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-foreground active:scale-90"
+													title={t("settings.connections.edit.title")}
+													aria-label={t("settings.connections.edit.title")}
+													disabled={pending || editLoading === host.id}
+													onClick={() => void openEditor(host.id)}
+												>
+													<Pencil className="size-3.5" aria-hidden="true" />
+												</Button>
+												<Button
+													type="button"
+													variant="ghost"
+													size="icon-sm"
+													className="shrink-0 text-muted-foreground transition-[color,background-color,transform] duration-fast ease-out-quint hover:text-destructive active:scale-90"
+													title={t("settings.connections.remove")}
+													aria-label={t("settings.connections.remove")}
+													onClick={() => {
+														setRemoveError(null);
+														setRemoving(host);
+													}}
+												>
+													<Trash2 className="size-3.5" aria-hidden="true" />
+												</Button>
+											</div>
+											{/* 行内失败 + 重试：关闭进度框后仍能直接知道上次卡在哪，不用再开一次对话框。 */}
+											{failures[host.id] !== undefined ? (
+												<div className="flex items-center gap-2 pl-12 text-label text-warning">
+													<span className="min-w-0 truncate">{t("settings.connections.lastFailure", { code: failures[host.id] })}</span>
+													<Button variant="ghost" size="sm" className="shrink-0" disabled={pending || !connectable} onClick={() => (host.verified ? void toggle(host.id, true, host.label) : void openEditor(host.id))}>
+														{pending ? <LoaderCircle className="size-3 animate-pideck-spin" aria-hidden="true" /> : null}
+														{t("common.retry")}
+													</Button>
+												</div>
+											) : null}
+											{/* 诊断只在有内容且非空时展示：连上时它通常只有几行阶段记录。 */}
+											{(diagnostics[host.id] ?? []).length > 0 ? (
+												<details className="pl-12 text-label text-muted-foreground">
+													<summary className="cursor-pointer select-none">{t("settings.connections.diagnostics")}</summary>
+													<ul className="mt-1 flex flex-col gap-1 font-mono">
+														{(diagnostics[host.id] ?? []).slice(-8).map((entry) => (
+															<li key={`${entry.at}-${entry.code}`}>
+																{entry.phase} · {entry.state} · {entry.code}
+															</li>
+														))}
+													</ul>
+												</details>
+											) : null}
+										</div>
+									);
+								})}
+							</div>
+						)}
+						{message !== null ? <p className="text-label text-muted-foreground">{message}</p> : null}
+					</section>
+					{/* 远端信任清单：与主机列表同一页（都是「远端开发」这一域的设置），但状态权威是决策存储而非连接状态。 */}
+					<RemoteProjectTrustPanel />
+				</>
+			) : null}
 			{passwordRequest !== null ? (
 				<Dialog
 					open
@@ -439,6 +459,68 @@ export function ConnectionsTab() {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+		</div>
+	);
+}
+
+export function ConnectionsTab(props: ConnectionsTabProps) {
+	const setConnectedWorkbenchOpen = useSetAtom(connectedWorkbenchOpenAtom);
+	const [addingComputer, setAddingComputer] = useState(false);
+	const remoteComputerAvailable = props.remoteAvailable !== false;
+
+	return (
+		<div className="flex min-w-0 flex-col gap-3">
+			<div className="flex min-w-0 flex-col gap-1">
+				<h2 className="text-body font-medium text-foreground">{t("settings.connections.title")}</h2>
+				<p className="text-label text-muted-foreground">{t("settings.connections.intro")}</p>
+			</div>
+			<Tabs defaultValue="phone" className="min-w-0">
+				<TabsList variant="line" aria-label={t("settings.connections.title")}>
+					<TabsTrigger value="phone">{t("settings.connections.tabs.phone")}</TabsTrigger>
+					<TabsTrigger value="ssh">{t("settings.connections.tabs.ssh")}</TabsTrigger>
+					<TabsTrigger value="computer">{t("settings.connections.tabs.computer")}</TabsTrigger>
+				</TabsList>
+				<TabsContent value="phone" className="min-w-0 pt-3">
+					<div className="mb-3 flex min-w-0 flex-col gap-1">
+						<h3 className="text-body font-medium text-foreground">{t("settings.connections.phone.title")}</h3>
+						<p className="text-label text-muted-foreground">{t("settings.connections.phone.description")}</p>
+					</div>
+					<MobilePairingSection {...props.phone} />
+				</TabsContent>
+				<TabsContent value="ssh" className="min-w-0 pt-3">
+					<div className="mb-3 flex min-w-0 flex-col gap-1">
+						<h3 className="text-body font-medium text-foreground">{t("settings.connections.ssh.title")}</h3>
+						<p className="text-label text-muted-foreground">{t("settings.connections.ssh.description")}</p>
+					</div>
+					<SshServersPane {...props} />
+				</TabsContent>
+				<TabsContent value="computer" className="min-w-0 pt-3">
+					<section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border-subtle bg-bg-panel p-4">
+						<div className="flex min-w-0 items-start gap-3">
+							<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+								<Monitor className="size-4" />
+							</span>
+							<div className="min-w-0">
+								<h3 className="text-body font-medium text-foreground">{t("settings.connections.computer.title")}</h3>
+								<p className="mt-1 text-label text-muted-foreground">{t("settings.connections.computer.description")}</p>
+							</div>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							<Button size="sm" disabled={!remoteComputerAvailable} onClick={() => setAddingComputer(true)}>
+								<Plus className="size-4" aria-hidden="true" />
+								{t("settings.connections.computer.add")}
+							</Button>
+							<Button variant="secondary" size="sm" disabled={!remoteComputerAvailable} onClick={() => setConnectedWorkbenchOpen(true)}>
+								<Monitor className="size-4" aria-hidden="true" />
+								{t("settings.connections.computer.openWorkbench")}
+							</Button>
+						</div>
+						<p className="text-label text-muted-foreground">{t("settings.connections.computer.workbenchHint")}</p>
+						{!remoteComputerAvailable ? <p className="text-label text-muted-foreground">{t("settings.connections.computer.unavailable")}</p> : null}
+					</section>
+				</TabsContent>
+			</Tabs>
+			{addingComputer ? <AddHostDialog onClose={() => setAddingComputer(false)} onChanged={() => undefined} /> : null}
 		</div>
 	);
 }

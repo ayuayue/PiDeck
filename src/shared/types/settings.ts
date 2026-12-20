@@ -45,13 +45,16 @@ export type AppPaletteId = "classic-green" | "fresh-green" | "graphite" | "sea-b
  * 仅供旧 settings.json 迁移使用，见 shared/themeSkinMigration.ts；新代码不要再读写 themeSkin。
  */
 export type AppSkinId = "classic-green" | "fresh-green" | "graphite" | "sea-blue" | "warm-beige" | "terminal" | "glass" | "liquid-glass" | "custom";
-/** Logo 风格：pi-tui = pi 官方 TUI 三色像素标（coral/blue/yellow，默认）；classic = PiDeck 四块拼图 π；custom = 用户自备图片（logoCustomImage）。 */
-export type LogoStyle = "classic" | "pi-tui" | "custom";
+/** PiDeck 应用标与可选的 Pi 后端风格分开，保留原有设置值。 */
+export const DEFAULT_LOGO_STYLE = "pideck";
+export type LogoStyle = typeof DEFAULT_LOGO_STYLE | "classic" | "pi-tui" | "custom";
 
-/** 解析 logo 风格：仅已知枚举视为显式选择；其余（null/undefined/未知旧值）一律回落默认 pi-tui。主进程窗口图标与渲染层 UI 共用。 */
+export function isLogoStyle(value: unknown): value is LogoStyle {
+	return value === DEFAULT_LOGO_STYLE || value === "classic" || value === "pi-tui" || value === "custom";
+}
+
 export function resolveLogoStyle(value: string | null | undefined): LogoStyle {
-	if (value === "classic" || value === "custom") return value;
-	return "pi-tui";
+	return isLogoStyle(value) ? value : DEFAULT_LOGO_STYLE;
 }
 
 /** 应用显示名称的出厂值（品牌区、关于弹层同源）。 */
@@ -197,8 +200,10 @@ export type AppSettings = WebRemoteSettings & {
 	 * themeStyle/themePalette，新写入不再产生该字段。
 	 */
 	themeSkin?: AppSkinId;
-	/** Logo 风格：可选以兼容旧 settings.json，缺省按默认 pi-tui 处理；启动画面经 localStorage 提前生效 */
+	/** Logo 风格：可选以兼容旧 settings.json，缺省使用 PiDeck 标识；启动画面经 localStorage 提前生效 */
 	logoStyle?: LogoStyle;
+	/** 旧版曾自动保存 pi-tui；标记后再次选择三色标视为用户偏好。 */
+	logoStylePdMigrated?: boolean;
 	/**
 	 * 自定义 logo 图片（data URL，仅 data:image/*）：logoStyle="custom" 时窗口/托盘图标与界面落点都用它。
 	 * 可选以兼容旧 settings.json；空串 = 未设置（各落点回落默认标）。内嵌进设置文件是刻意的——
@@ -1163,7 +1168,7 @@ export function createDefaultAppSettings(): AppSettings {
 		accent: "default",
 		themeStyle: "classic",
 		themePalette: "classic-green",
-		logoStyle: "pi-tui",
+		logoStyle: DEFAULT_LOGO_STYLE,
 		logoCustomImage: "",
 		appDisplayName: "",
 		customThemeOverrides: {},

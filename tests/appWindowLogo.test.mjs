@@ -32,6 +32,13 @@ function createHarness(platform, { customEmpty = false, builtinEmpty = false, da
 				},
 			},
 			"../../build/icon.png?asset": CLASSIC,
+			"../../build/icons/512x512.png?asset": "pd-linux",
+			"../../build/icon-pideck-mac.png?asset": "pd-mac",
+			"../../build/icon-pideck-windows.png?asset": "pd-windows",
+			"../../build/icon-pideck-tray.png?asset": "pd-tray",
+			"../../build/icon-pideck-tray.ico?asset&asarUnpack": "pd-tray.ico",
+			"../../build/icon-pideck-tray-dark.ico?asset&asarUnpack": "pd-tray-dark.ico",
+			"../../build/icon-pideck-tray-dark.png?asset": "pd-tray-dark",
 			"../../build/icon-classic-mac.png?asset": CLASSIC_MAC,
 			"../../build/icon-classic-windows.png?asset": CLASSIC_WINDOWS,
 			"../../build/icon-pi-tui.png?asset": PADDED,
@@ -47,21 +54,24 @@ function createHarness(platform, { customEmpty = false, builtinEmpty = false, da
 	return { ...module, paths, customImage, nativeTheme };
 }
 
-test("Windows 默认与旧设置回落使用无 Dock 留白的白底图标", () => {
+test("Windows 默认与旧设置回落使用无 Dock 留白的PD图标", () => {
 	const harness = createHarness("win32");
-	for (const style of ["pi-tui", undefined, null, "unknown"]) {
+	for (const style of ["pideck", undefined, null, "unknown"]) {
 		const entry = harness.resolveLogoImage(style);
-		assert.equal(entry.resolved, "pi-tui");
-		assert.equal(entry.image.source, WINDOWS);
+		assert.equal(entry.resolved, "pideck");
+		assert.equal(entry.image.source, "pd-windows");
 	}
 });
 
 test("macOS 使用 Dock 专用图标，Linux 继续使用原有留白的图标", () => {
+	assert.equal(createHarness("darwin").resolveLogoImage(undefined).image.source, "pd-mac");
+	assert.equal(createHarness("linux").resolveLogoImage(undefined).image.source, "pd-linux");
+	assert.equal(createHarness("win32").resolveLogoImage("pi-tui").image.source, WINDOWS);
 	assert.equal(createHarness("darwin").resolveLogoImage("pi-tui").image.source, MAC);
 	assert.equal(createHarness("linux").resolveLogoImage("pi-tui").image.source, PADDED);
 });
 
-test("两种内置风格均使用对应平台资源，自定义图片保持原样", () => {
+test("经典标使用对应平台资源，自定义图片保持原样", () => {
 	for (const platform of ["win32", "darwin", "linux"]) {
 		const harness = createHarness(platform);
 		const expectedClassic = { win32: CLASSIC_WINDOWS, darwin: CLASSIC_MAC, linux: CLASSIC }[platform];
@@ -77,8 +87,8 @@ test("Windows 自定义图片缺失或解码失败时回落到无额外留白的
 	for (const source of [undefined, "", "https://example.com/logo.png", "data:image/png;base64,broken"]) {
 		const harness = createHarness("win32", { customEmpty: true });
 		const entry = harness.resolveLogoImage("custom", source);
-		assert.equal(entry.resolved, "pi-tui");
-		assert.equal(entry.image.source, WINDOWS);
+		assert.equal(entry.resolved, "pideck");
+		assert.equal(entry.image.source, "pd-windows");
 	}
 });
 
@@ -86,8 +96,9 @@ test("所有平台的托盘使用透明底专用资源，不再复用窗口底�
 	for (const platform of ["win32", "darwin", "linux"]) {
 		const harness = createHarness(platform);
 		assert.equal(harness.resolveLogoImage("classic", undefined, "tray").image.source, CLASSIC_TRAY);
-		for (const style of ["pi-tui", undefined, "unknown"]) {
-			assert.equal(harness.resolveLogoImage(style, undefined, "tray").image.source, TUI_TRAY);
+		assert.equal(harness.resolveLogoImage("pi-tui", undefined, "tray").image.source, TUI_TRAY);
+		for (const style of ["pideck", undefined, "unknown"]) {
+			assert.equal(harness.resolveLogoImage(style, undefined, "tray").image.source, platform === "win32" ? "pd-tray.ico" : "pd-tray");
 		}
 	}
 });
@@ -105,7 +116,7 @@ test("托盘自定义图片保持原样，图片无效时回落到透明底默�
 	const harness = createHarness("win32");
 	assert.equal(harness.resolveLogoImage("custom", "data:image/png;base64,custom", "tray").image, harness.customImage);
 	const invalid = createHarness("win32", { customEmpty: true });
-	assert.equal(invalid.resolveLogoImage("custom", "data:image/png;base64,broken", "tray").image.source, TUI_TRAY);
+	assert.equal(invalid.resolveLogoImage("custom", "data:image/png;base64,broken", "tray").image.source, "pd-tray.ico");
 });
 
 test("切换 Logo 只给托盘设置透明底 16px 图，不改变窗口资源", () => {
@@ -123,7 +134,7 @@ test("切换 Logo 只给托盘设置透明底 16px 图，不改变窗口资源",
 test("首次创建托盘也使用透明底资源", () => {
 	const harness = createHarness("win32");
 	const created = [];
-	const settings = { logoStyle: "pi-tui" };
+	const settings = { logoStyle: "pideck" };
 	let onThemeUpdated;
 	let cleanup;
 	let themeListenerRemoved = false;
@@ -155,7 +166,7 @@ test("首次创建托盘也使用透明底资源", () => {
 	const { setupTray } = loadTsCommonJs("src/main/window/tray.ts", {
 		stubs: {
 			electron: { app: { getVersion: () => "test" }, nativeTheme: harness.nativeTheme, Tray: FakeTray, Menu: { buildFromTemplate: (template) => template } },
-			"../../../build/icon-classic-tray.png?asset": CLASSIC_TRAY,
+			"../../../build/icon-pideck-tray.png?asset": "pd-tray",
 			"../appWindowLogo": harness,
 			"../fs/openPath": { openSystemPath: () => {} },
 			"../tray/trayRegistrationVerify": {},
@@ -169,13 +180,16 @@ test("首次创建托盘也使用透明底资源", () => {
 		quitCleanup: () => ({ register: (name, handler) => (cleanup = handler) }),
 	});
 	assert.equal(created.length, 1);
-	assert.equal(created[0].image.source, TUI_TRAY);
-	assert.equal(created[0].image.size.width, 16);
-	assert.equal(created[0].image.size.height, 16);
+	assert.equal(created[0].image.source, "pd-tray.ico");
+	assert.equal(created[0].image.size, undefined, "首建不得把多尺寸 ICO 压成 16px");
 	settings.logoStyle = "classic";
 	harness.nativeTheme.shouldUseDarkColorsForSystemIntegratedUI = true;
 	onThemeUpdated();
 	assert.equal(created[0].image.source, CLASSIC_TRAY_DARK, "theme changes must use current settings, not the startup logo");
+	settings.logoStyle = "pideck";
+	onThemeUpdated();
+	assert.equal(created[0].image.source, "pd-tray-dark.ico");
+	assert.equal(created[0].image.size, undefined, "切换主题后也应保留原始 ICO");
 	cleanup();
 	assert.equal(themeListenerRemoved, true);
 });

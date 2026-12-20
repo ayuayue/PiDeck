@@ -95,3 +95,19 @@ test("双语插值：version 占位符按语言模板替换", () => {
 	assert.equal(buildTrayMenuTemplate(zh, "1.2.3", [], makeCallbacks())[0].label, "PiDeck v1.2.3");
 	assert.equal(buildTrayMenuTemplate(en, "1.2.3", [], makeCallbacks())[0].label, "PiDeck v1.2.3");
 });
+
+test("分组间距：显示窗口与悬浮球同组，只有组间插分隔符", () => {
+	const template = buildTrayMenuTemplate(copyStub, "0.7.9", [], {
+		...makeCallbacks(),
+		toggleFloatingBall: () => undefined,
+		exitFloatingBall: () => undefined,
+		isFloatingBallActive: () => true,
+	});
+	const shape = template.map((item) => (item.type === "separator" ? "---" : item.label));
+	assert.equal(shape.slice(0, 7).join(","), ["tray.version(0.7.9)", "tray.checkUpdate", "---", "tray.showWindow", "tray.floatingBall", "---", "tray.noProjects"].join(","));
+	for (let index = 1; index < template.length; index += 1) {
+		assert.ok(!(template[index].type === "separator" && template[index - 1].type === "separator"), "不得出现连续分隔符");
+	}
+	assert.notEqual(template[0].type, "separator");
+	assert.notEqual(template.at(-1).type, "separator");
+});

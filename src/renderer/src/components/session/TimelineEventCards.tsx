@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { cn } from "../../lib/utils";
 import { ProcessEntryReturnToStart } from "./turn/ProcessEntryReturnToStart";
 import { useProcessEntryStickyHeader } from "./turn/useProcessEntryStickyHeader";
-import { AlertTriangle, Brain, ChevronDown, ChevronRight, ChevronUp, RefreshCw } from "lucide-react";
+import { AlertTriangle, Brain, ChevronRight, ChevronUp, RefreshCw } from "lucide-react";
+import { CollapseMotion } from "../motion/collapse-motion";
 import type { AgentActivity, ChatMessage } from "../../../../shared/types";
 import { AGENT_ACTIVITY_STALL_WARNING_MS, isAgentActivityStalled } from "../../../../shared/agentActivity";
 import { t, translateI18nDescriptor } from "../../i18n";
@@ -114,6 +115,8 @@ export const ThinkingBlock = memo(
 			// 折叠/非激活：暂停逐字推进；恢复时一次对齐到最新思考文本。
 			paused: Boolean(props.paused),
 			background: Boolean(props.background),
+			// 总结式思维链首块常一次性到达一整段：流式首次挂载也走缓冲吐字，配合单行增量淡入。
+			animateInitial: true,
 		});
 
 		if (!props.showThinking || !props.text.trim()) return null;
@@ -128,8 +131,8 @@ export const ThinkingBlock = memo(
 				contentClassName="pb-1"
 			>
 				<section ref={sticky.entryRef} data-thinking-step="true" className={cn("w-full min-w-0 rounded-md border-0", sticky.insideProcessGroup ? "overflow-visible" : "overflow-hidden")}>
-					{/* 原始标题在本项内吸顶，不复制标题或把正文另套一条滚轮。 */}
-					<div ref={sticky.headerRef} data-process-entry-header="" data-process-entry-pinned={sticky.pinned} className={cn("relative flex min-h-7 items-center", sticky.sticky && "sticky top-0 z-10", sticky.pinned && "rounded-none bg-bg-app shadow-[0_1px_0_var(--color-border-subtle)]")}>
+					{/* 标题和正文一起滚出；回到开头入口留在正文末尾，不盖住正在阅读的行。 */}
+					<div ref={sticky.headerRef} data-process-entry-header="" className="relative flex min-h-7 items-center">
 						<button
 							type="button"
 							className="group relative flex min-h-7 w-full min-w-0 cursor-pointer overflow-hidden items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row transition-[background-color,transform] duration-fast motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
@@ -158,22 +161,22 @@ export const ThinkingBlock = memo(
 										)}
 									</small>
 								) : null}
-								{/* chevron 语言对齐工具行：折叠 ChevronRight，展开 ChevronDown */}
-								{expanded ? <ChevronDown size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" /> : <ChevronRight size={14} className="shrink-0 self-center text-text-faint" aria-hidden="true" />}
+								{/* chevron 语言对齐工具行：折叠朝右，展开顺滑旋 90° 朝下 */}
+								<ChevronRight size={14} className={cn("shrink-0 self-center text-text-faint transition-transform duration-base ease-out-quint", expanded && "rotate-90")} aria-hidden="true" />
 								{/* 折叠才挂预览：与工具 displayLabel 一样 truncate 在同一行；
 							    展开后正文在下方，行内预览会抢宽度、和打字机重复。 */}
 								{!expanded && <SingleLinePreview text={displayedContent} running={props.isStreaming} showSweep={false} className="min-w-0 flex-[1_1_auto] font-mono text-chat-detail text-text-faint" />}
 							</RowText>
 						</button>
-						{sticky.pinned && <ProcessEntryReturnToStart onClick={sticky.returnToStart} />}
 					</div>
-					{expanded && (
-						<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default animate-in fade-in-0 slide-in-from-top-1 duration-base ease-out-quint motion-reduce:animate-none">
+					<CollapseMotion open={expanded} overflowVisibleWhenOpen>
+						<div className="relative ml-5 mt-1 rounded-b-sm border-l-2 border-border-subtle bg-transparent pl-3 transition-colors duration-fast hover:border-border-default">
 							<div className="markdown-body px-0 pt-1 pb-1 text-text-tertiary">
 								<MarkdownStream text={props.text} isStreaming={props.isStreaming} paused={props.paused} background={props.background} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />
 							</div>
 							{/* 收起入口：长思考展开后滚到底即可收起（不用滚回顶部思考栏）。 */}
-							<div className="flex pb-1">
+							<div className="flex items-center gap-2 pb-1">
+								{sticky.pinned && <ProcessEntryReturnToStart onClick={sticky.returnToStart} />}
 								<button
 									type="button"
 									className="inline-flex items-center gap-1 rounded-md px-1 py-1 text-chat-detail text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_45%,transparent)] hover:text-text-secondary focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
@@ -184,7 +187,7 @@ export const ThinkingBlock = memo(
 								</button>
 							</div>
 						</div>
-					)}
+					</CollapseMotion>
 				</section>
 			</TimelineMarker>
 		);
@@ -342,7 +345,7 @@ function StatusSuffix(props: {
 	// 每段自带竖线分隔（CSS .responding-fact），与右侧功能提示的分隔线同规格：
 	// 行内是「正在执行命令… | 已运行 12s | 3 秒后 | 上下文 82% | 提示」一串事实。
 	return (
-		<span className="responding-suffix" aria-hidden="true">
+		<span className="responding-suffix motion-safe:animate-pideck-step-in" aria-hidden="true">
 			{facts.map((fact, index) => (
 				<span key={index} className="responding-fact" title={fact.hint}>
 					{fact.text}
@@ -417,7 +420,7 @@ export function RespondingIndicator(props: {
 	}, [activityPhase, kind, executingToolName, retryAttempt, retryMaxAttempts]);
 
 	return (
-		<div className="responding-indicator" data-kind={kind}>
+		<div className="responding-indicator motion-safe:animate-pideck-work-in transition-colors duration-base" data-kind={kind}>
 			{/* key=kind：状态切换时从该组短语第一条重新轮播，避免旧组下标错位；
 			   指示器用 Loader dots（三点跳动，bg-current 跟随状态色），
 			   不用官方默认的 ascii 终端字符；文字放大到 text-base */}

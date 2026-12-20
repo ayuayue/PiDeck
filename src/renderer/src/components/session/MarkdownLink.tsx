@@ -1,6 +1,5 @@
 import { useContext, useState } from "react";
 import type React from "react";
-import { createPortal } from "react-dom";
 import { isLocalPathRef, remarkLinkifyPaths } from "./MarkdownLinkCore";
 import { anchorIdFromHref } from "./markdownHeadingAnchors";
 import { scrollToMarkdownAnchor } from "../../utils/markdownAnchorScroll";
@@ -21,7 +20,7 @@ import { showNotice } from "../../utils/notice";
 // 从它那里取导出会形成循环 import
 import { writeClipboard } from "../../utils/clipboard";
 import { desktopApi } from "../../desktopApi";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuTrigger } from "../ui-shadcn/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuShortcut, DropdownMenuPointTrigger } from "../ui-shadcn/dropdown-menu";
 import { detectRendererPlatform } from "../../lib/detectRendererPlatform";
 export {
 	isLocalPathRef,
@@ -247,8 +246,7 @@ export function MarkdownLink(
 						if (!open) setMenu(undefined);
 					}}
 				>
-					{/* 虚拟行有 transform。把锚点放到窗口坐标系，避免重复叠加行偏移。 */}
-					{createPortal(<DropdownMenuTrigger aria-hidden tabIndex={-1} style={{ position: "fixed", left: menu.x, top: menu.y, width: 0, height: 0, padding: 0, border: 0, background: "transparent", pointerEvents: "none" }} />, menu.body)}
+					<DropdownMenuPointTrigger x={menu.x} y={menu.y} body={menu.body} />
 					<DropdownMenuContent align="start" side="bottom" className="min-w-40" onCloseAutoFocus={(e) => e.preventDefault()}>
 						{(webLink || canOpenHtmlInBrowser) && <DropdownMenuItem onSelect={webLink ? () => openInBrowser?.(webLink) : openHtmlLink}>{t("browser.openLinkInBrowser")}</DropdownMenuItem>}
 						{menuPath && (

@@ -221,7 +221,13 @@ test("a prompt failure after agent output reports unknown delivery instead of pr
 	const result = await manager.sendPrompt({ agentId: tab.id, message: "Question" });
 	assert.equal(result.accepted, false);
 	assert.equal(result.delivery, "unknown");
-	assert.equal(manager.readMessages(tab.id).at(-1).text, "Partial answer");
+	const messages = manager.readMessages(tab.id);
+	assert.equal(
+		messages.some((message) => message.role === "assistant" && message.text === "Partial answer"),
+		true,
+	);
+	assert.equal(messages.at(-1)?.role, "system");
+	assert.equal(messages.at(-1)?.meta?.i18nKey, "acp.turnFailed");
 });
 
 test("standard permission requests return nested outcomes with the original optionId", async (t) => {

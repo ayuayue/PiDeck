@@ -123,7 +123,7 @@ export class MobileHost {
 
 	private async startRelayPort(port: number) {
 		try {
-			return await this.listener.startMobileListener(port);
+			return await this.listener.startMobileRelayListener(port);
 		} catch (error) {
 			throw new MobileServeError((error as NodeJS.ErrnoException)?.code === "EADDRINUSE" ? "relayPortBusy" : "relayFailed");
 		}

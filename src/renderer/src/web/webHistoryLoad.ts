@@ -35,26 +35,54 @@ function replyText(message: UIMessage) {
 		.trim();
 }
 
-function timestamp(message: UIMessage) {
-	const meta = message.metadata;
-	return meta && typeof meta === "object" && "timestamp" in meta && typeof meta.timestamp === "number" ? meta.timestamp : 0;
+/** 判断一条历史 assistant 是否已经包含外部流的同一轮内容。 */
+function matchesExternalReply(candidate: UIMessage, live: UIMessage) {
+	if (candidate.role !== "assistant") return false;
+	if (candidate.id === live.id) return true;
+	const candidateText = replyText(candidate);
+	const liveText = replyText(live);
+	if (candidateText && liveText && (candidateText.startsWith(liveText) || liveText.startsWith(candidateText))) return true;
+	const liveToolCallIds = new Set(live.parts.flatMap((part) => ("toolCallId" in part && typeof part.toolCallId === "string" ? [part.toolCallId] : [])));
+	return liveToolCallIds.size > 0 && candidate.parts.some((part) => "toolCallId" in part && typeof part.toolCallId === "string" && liveToolCallIds.has(part.toolCallId));
 }
 
-/** SSE id 常与落盘 id 不同；仅核对本轮末段，避免把前一轮相同的回答算作已落盘。 */
+/** 找本轮历史中与外部流重叠的 assistant，允许它后面还有工具卡或另一条 assistant。 */
+function externalReplyMatchIndex(messages: UIMessage[], live: UIMessage, priorId?: string) {
+	const priorIndex = priorId ? messages.findIndex((message) => message.id === priorId) : -1;
+	for (let index = messages.length - 1; index > priorIndex; index -= 1) {
+		if (matchesExternalReply(messages[index], live)) return index;
+	}
+	return -1;
+}
+
+/** SSE id 常与落盘 id 不同；只在 priorId 之后核对本轮，避免把前一轮相同的回答算作已落盘。 */
 export function historyContainsReply(messages: UIMessage[], live: UIMessage, priorId?: string) {
-	const tail = messages.at(-1);
-	if (!tail || tail.role !== "assistant") return false;
-	if (tail.id !== live.id && tail.id === priorId && timestamp(tail) < timestamp(live)) return false;
-	const lastText = live.parts.findLast((part) => part.type === "text")?.text.trim();
-	if (!lastText) return tail.id === live.id || (tail.id !== priorId && tail.parts.length > 0);
-	return replyText(tail).startsWith(lastText);
+	return externalReplyMatchIndex(messages, live, priorId) >= 0;
 }
 
 export function withExternalReply(messages: UIMessage[], live: UIMessage | null, priorId?: string) {
-	if (!live || !live.parts.length || historyContainsReply(messages, live, priorId)) return messages;
-	const tail = messages.at(-1);
-	if (tail?.role === "assistant" && (tail.id === live.id || (tail.id !== priorId && replyText(tail) && replyText(live).startsWith(replyText(tail))))) return messages.with(-1, live);
-	return [...messages, live];
+	if (!live || !live.parts.length) return messages;
+	// 切回时本地残帧可能就是订阅边界本身。它和重放流共用一个消息身份，不能生成两个同名的行。
+	if (live.id && live.id === priorId) {
+		const index = messages.findIndex((message) => message.role === "assistant" && message.id === live.id);
+		if (index >= 0) {
+			const previous = replyText(messages[index]);
+			const incoming = replyText(live);
+			if (previous.length > incoming.length && previous.startsWith(incoming)) return messages;
+			return messages.map((message, i) => (i === index ? live : message));
+		}
+	}
+	const matchIndex = externalReplyMatchIndex(messages, live, priorId);
+	if (matchIndex < 0) return [...messages, live];
+
+	// priorId 是订阅开始时历史尾部的边界。它之后的内容都属于当前外部回合，
+	// 即使历史快照已经落了工具卡或另一条中间 assistant，也要整体交给 live 聚合，避免过程内容双显。
+	const priorIndex = priorId ? messages.findIndex((message) => message.id === priorId) : -1;
+	// 从匹配消息向前保留当前回合的用户消息，assistant 形态的工具/中间消息全部由
+	// live 聚合替代。priorId 只作为安全边界，防止回溯进上一轮 assistant。
+	let baseIndex = matchIndex - 1;
+	while (baseIndex > priorIndex && messages[baseIndex].role === "assistant") baseIndex -= 1;
+	return [...messages.slice(0, baseIndex + 1), live];
 }
 
 /** 时间线首屏阶段：loading 显示骨架，error 显示重试入口。 */

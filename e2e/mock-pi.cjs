@@ -341,7 +341,7 @@ if (sessionFile && fs.existsSync(sessionFile)) {
  * startedAt/finishedAt 让文件时间戳与真实 pi 一致：user 条目在提问时落盘，assistant
  * 条目在回复写完时落盘，内容里带 timestamp(请求开始)+durationMs(实测耗时)。
  * 不传时退化为「现在写盘」，供子代理重放等即时场景使用。 */
-function appendSessionMessages(userText, assistantText, startedAt, finishedAt) {
+function appendSessionMessages(userText, assistantText, startedAt, finishedAt, processMessages = []) {
 	ensureSessionFile();
 	if (!sessionFile) return;
 	const now = Date.now();
@@ -378,12 +378,18 @@ function appendSessionMessages(userText, assistantText, startedAt, finishedAt) {
 			message: { role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt },
 		}),
 	);
+	let parentId = userId;
+	for (const message of processMessages) {
+		const id = `e${nextEntrySeq++}`;
+		lines.push(JSON.stringify({ type: "message", id, parentId, timestamp: new Date(turnStartedAt).toISOString(), message }));
+		parentId = id;
+	}
 	const assistantId = `e${nextEntrySeq++}`;
 	lines.push(
 		JSON.stringify({
 			type: "message",
 			id: assistantId,
-			parentId: userId,
+			parentId,
 			timestamp: new Date(turnFinishedAt).toISOString(),
 			message: { role: "assistant", content: [{ type: "text", text: assistantText }], timestamp: turnStartedAt, durationMs: Math.max(0, turnFinishedAt - turnStartedAt) },
 		}),
@@ -665,6 +671,19 @@ function startStream(userText, options = {}) {
 	streamStep = 0;
 
 	emit({ type: "agent_start" });
+	// 折叠回归：真实后端会把交替的中间回复和工具结果一起写进历史，不能只发临时通知。
+	const processMessages = [];
+	const groups = Number(/^PROCESS (\d+)/.exec(userText)?.[1] ?? 0);
+	for (let i = 0; i < groups; i++) {
+		const call = { type: "toolCall", id: "fold-" + turnStartedAt + "-" + i, name: "bash", arguments: { command: "echo phase-" + i } };
+		const message = { role: "assistant", content: [{ type: "thinking", thinking: "plan-" + i }, { type: "text", text: "phase-" + i }, call], timestamp: turnStartedAt, stopReason: "toolUse" };
+		const result = { role: "toolResult", toolCallId: call.id, toolName: call.name, content: [{ type: "text", text: "result-" + i }], timestamp: turnStartedAt, isError: false };
+		processMessages.push(message, result);
+		emit({ type: "message_start", message });
+		emit({ type: "message_end", message });
+		emit({ type: "tool_execution_start", toolName: call.name, toolCallId: call.id, args: call.arguments });
+		emit({ type: "tool_execution_end", toolCallId: call.id, result });
+	}
 	emit({
 		type: "message_start",
 		message: { role: "assistant", content: [{ type: "text", text: "" }], timestamp: turnStartedAt },
@@ -735,8 +754,8 @@ function startStream(userText, options = {}) {
 				timestamp: turnStartedAt,
 				durationMs: turnFinishedAt - turnStartedAt,
 			};
-			appendSessionMessages(userText, reply, turnStartedAt, turnFinishedAt);
-			conversationMessages.push({ role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt }, { role: "assistant", content: [{ type: "text", text: reply }], timestamp: turnStartedAt, durationMs: turnFinishedAt - turnStartedAt, stopReason: "stop" });
+			appendSessionMessages(userText, reply, turnStartedAt, turnFinishedAt, processMessages);
+			conversationMessages.push({ role: "user", content: [{ type: "text", text: userText }], timestamp: turnStartedAt }, ...processMessages, { role: "assistant", content: [{ type: "text", text: reply }], timestamp: turnStartedAt, durationMs: turnFinishedAt - turnStartedAt, stopReason: "stop" });
 			emit({ type: "message_end", message: full });
 			// steer 队列非空：同 run 继续（无 agent_end/agent_settled 间隔）
 			if (drainSteerMessagesIntoRun()) return;
