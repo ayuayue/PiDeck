@@ -6442,6 +6442,8 @@ export const zhCN = {
 	"mobile.connections.forget": "忘记",
 	"mobile.connections.current": "当前",
 	"mobile.connections.kept": "断开后授权仍保留，可从连接记录重新连接。",
+	"mobile.connection.lan": "已检测到局域网连接，当前优先使用局域网以优化网络。",
+	"mobile.connection.remote": "当前使用远程连接，局域网可用时会自动优先切换。",
 	"settings.mobile.advanced": "高级选项",
 	"settings.mobile.tailscale": "改用 Tailscale 私有网络",
 	"settings.mobile.private": "两端需加入同一 Tailscale 网络。关闭后保留已配对设备。",

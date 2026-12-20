@@ -6474,6 +6474,8 @@ export const enUS: Record<TranslationKey, string> = {
 	"mobile.connections.forget": "Forget",
 	"mobile.connections.current": "Current",
 	"mobile.connections.kept": "Disconnect keeps the authorization. Reconnect from saved connections.",
+	"mobile.connection.lan": "LAN detected. PiDeck is prioritizing the local connection for better network performance.",
+	"mobile.connection.remote": "Using the remote connection. PiDeck will switch to LAN automatically when available.",
 	"settings.mobile.advanced": "Advanced options",
 	"settings.mobile.tailscale": "Use a private Tailscale network instead",
 	"settings.mobile.private": "Both devices must be on the same Tailscale network. Paired devices are remembered when turned off.",

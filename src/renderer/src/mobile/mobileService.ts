@@ -3,6 +3,8 @@ import { MobileDelivery } from "./mobileDelivery";
 import { isInvitationCode, isPublicRelayBase, joinMobileApi, normalizeMobileServer, parseMobileInvitation, validateMobileCredential, type MobileDeviceCredential, type MobileTransport } from "./mobileConnection";
 import { MobileEventSource, mobileSignal, pollStream } from "./mobileStreams";
 
+export type MobileConnectionRoute = "lan" | "remote";
+
 export type MobileServiceOptions = {
 	origin: string;
 	storage: {
@@ -16,6 +18,7 @@ export type MobileServiceOptions = {
 	/** Native cleartext client for a same-LAN short ticket. Absent on the web shell. */
 	lanFetch?: typeof fetch;
 	onUnauthorized?: () => void;
+	onConnectionRoute?: (route: MobileConnectionRoute) => void;
 	/** Cloudflare channels (Quick Tunnel or an own fixed hostname) must use "poll"; "auto" detects Quick Tunnel hosts. */
 	transport?: "auto" | MobileTransport;
 };
@@ -119,6 +122,7 @@ export function createMobileService(options: MobileServiceOptions) {
 	const streams = new Set<MobileEventSource>();
 	let credential: MobileDeviceCredential | undefined;
 	let lane: { base: string; ticket: string; expiresAt: number } | undefined;
+	let connectionRoute: MobileConnectionRoute = "remote";
 	let probing: Promise<void> | undefined;
 	let probedAt = 0;
 	let transport = resolveTransport();
@@ -127,9 +131,17 @@ export function createMobileService(options: MobileServiceOptions) {
 	let disposed = false;
 	let resuming: { promise: Promise<void>; controller: AbortController } | undefined;
 
+	function setLane(next: typeof lane) {
+		lane = next;
+		const nextRoute: MobileConnectionRoute = next ? "lan" : "remote";
+		if (connectionRoute === nextRoute) return;
+		connectionRoute = nextRoute;
+		options.onConnectionRoute?.(nextRoute);
+	}
+
 	function reset() {
 		credential = undefined;
-		lane = undefined;
+		setLane(undefined);
 		generation.abort();
 		delivery.clear();
 		generation = new AbortController();
@@ -165,7 +177,7 @@ export function createMobileService(options: MobileServiceOptions) {
 	function laneFor(path: string, token?: string) {
 		if (!lane || !options.lanFetch || !token || path.startsWith("/api/pair/") || path === "/api/mobile/direct") return;
 		if (!isLanDirectBase(lane.base) || lane.expiresAt <= Date.now()) {
-			lane = undefined;
+			setLane(undefined);
 			return;
 		}
 		return lane;
@@ -179,12 +191,12 @@ export function createMobileService(options: MobileServiceOptions) {
 			const response = await dispatch(active?.base ?? origin, path, init, active?.ticket ?? token, Boolean(active));
 			if (!active || response.status !== 401) return response;
 			await response.body?.cancel().catch(() => undefined);
-			lane = undefined;
+			setLane(undefined);
 			if (init.signal?.aborted || !replayable) throw new Error("LAN ticket rejected");
 			return dispatch(origin, path, init, token, false);
 		} catch (error) {
 			if (!active || init.signal?.aborted) throw error;
-			lane = undefined;
+			setLane(undefined);
 			if (!replayable) throw error;
 			return dispatch(origin, path, init, token, false);
 		}
@@ -229,7 +241,7 @@ export function createMobileService(options: MobileServiceOptions) {
 				}),
 			).catch(() => undefined);
 			if (!winner || disposed || credential?.deviceToken !== token) return;
-			lane = { base: winner, ticket, expiresAt };
+			setLane({ base: winner, ticket, expiresAt });
 		})().finally(() => {
 			probing = undefined;
 		});
@@ -244,7 +256,8 @@ export function createMobileService(options: MobileServiceOptions) {
 	const request: typeof fetch = async (input, init = {}) => {
 		if (typeof input !== "string" || !credential || changing || disposed) throw new Error("Mobile connection unavailable");
 		const token = checkedCredential(credential, origin).deviceToken;
-		if (options.lanFetch && (!lane || lane.expiresAt < Date.now() + 60_000) && Date.now() - probedAt > 60_000) void preferLan();
+		if (options.lanFetch && probedAt === 0) await preferLan();
+		else if (options.lanFetch && (!lane || lane.expiresAt < Date.now() + 60_000) && Date.now() - probedAt > 60_000) void preferLan();
 		if (input.startsWith("/api/pair/")) throw new Error("Use the mobile pairing service");
 		const isChat = input === "/api/chat";
 		const signals = [generation.signal];
@@ -284,6 +297,9 @@ export function createMobileService(options: MobileServiceOptions) {
 		quickTunnel,
 		get transport(): MobileTransport {
 			return transport;
+		},
+		get connectionRoute(): MobileConnectionRoute {
+			return connectionRoute;
 		},
 		fetch: request,
 		pair(invitation: string, deviceName: string) {
@@ -327,7 +343,7 @@ export function createMobileService(options: MobileServiceOptions) {
 					const restored = checkedCredential(JSON.parse(saved), origin);
 					credential = restored;
 					transport = resolveTransport(restored.transport);
-					void preferLan();
+					await preferLan();
 					return true;
 				} catch {
 					// An unreadable or expired entry must not wedge startup: drop it and pair again.
