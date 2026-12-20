@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useAtom } from "jotai";
 import { settingsFocusAtom, type SettingsTabId } from "../../../atoms";
+import { RETIRED_SETTINGS_TAB_ALIASES } from "./settingsTabLayout";
 
 /** 高亮 class（样式见 styles/surfaces.css）：跳转后短暂描边，指明落点。 */
 const ANCHOR_FLASH_CLASS = "settings-anchor-flash";
@@ -33,9 +34,10 @@ export function useSettingsFocus(activeTab: SettingsTabId, setActiveTab: (tab: S
 
 	useEffect(() => {
 		if (!focusTarget) return;
-		if (activeTab !== focusTarget.tab) {
-			setActiveTab(focusTarget.tab);
-			persistTab(focusTarget.tab);
+		const tab = RETIRED_SETTINGS_TAB_ALIASES[focusTarget.tab] ?? focusTarget.tab;
+		if (activeTab !== tab) {
+			setActiveTab(tab);
+			persistTab(tab);
 			return;
 		}
 		const section = focusTarget.section;

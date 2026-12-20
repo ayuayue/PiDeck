@@ -214,7 +214,7 @@ Settings → Dev → Update source: switch gateway (ghfast / ghproxy.net / CN mi
 | Usage/balance queries | Usage-query button (generic / New API templates), or Settings → Usage stats |
 | DSH backend | Settings dialog → Config → DSH (install/version/models/permissions) |
 | External editors | Settings → External editors (detect/path/enable) |
-| LAN access (phone preview) | Settings → Web service (port/QR code) |
+| LAN access (phone preview) | Settings → Connect a phone → Browser (port/QR code) |
 
 ---
 

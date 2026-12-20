@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { useAtomValue } from "jotai";
+import { settingsFocusAtom } from "../../../atoms";
 import type { WebNetworkAddress, WebServiceStatusInfo } from "../../../../../shared/types";
 import type { MobileApkInfo, MobileInstallCatalog } from "../../../../../shared/types/mobilePairing";
 import { desktopApi } from "../../../desktopApi";
@@ -7,6 +9,7 @@ import { cn } from "../../../lib/utils";
 import { Button } from "../../ui-shadcn/button";
 import { mobileApkDownloadUrl } from "./mobileApkUrl";
 import { useQrDataUrl } from "./useQrDataUrl";
+import { RETIRED_SETTINGS_TAB_ALIASES } from "./settingsTabLayout";
 import { WebTab, type WebTabProps } from "./WebTab";
 
 type InstallPlatform = "android" | "browser";
@@ -14,10 +17,18 @@ type InstallPlatform = "android" | "browser";
 /**
  * 安装手机端 / 用手机浏览器访问。iOS 商店入口暂不开放（上架流程处理中）。
  * 打开本页只读本机缓存，不联网、不下载；Android 安装包要用户点了才去读。
- * 浏览器入口直接复用「Web 服务」同一套配置与外网渠道，选浏览器就能在这里配置。
+ * 浏览器入口直接复用原来的 Web 服务配置与外网渠道，选浏览器就能在这里配置。
  */
 export function MobileApkInstall({ remoteBaseUrl, webSettings }: { remoteBaseUrl?: string; webSettings: WebTabProps }) {
+	const focus = useAtomValue(settingsFocusAtom);
 	const [platform, setPlatform] = useState<InstallPlatform>("android");
+
+	// Web 配置锚点只在浏览器页挂载。搜索或旧「Web 服务」深链落到这些 slug 时先切过去，否则 2 秒内滚不到。
+	useEffect(() => {
+		const section = focus?.section;
+		const tab = focus ? (RETIRED_SETTINGS_TAB_ALIASES[focus.tab] ?? focus.tab) : undefined;
+		if (tab === "phone" && section?.startsWith("web-")) setPlatform("browser");
+	}, [focus]);
 	const [info, setInfo] = useState<MobileApkInfo>();
 	const [catalog, setCatalog] = useState<MobileInstallCatalog>();
 	const [catalogChecked, setCatalogChecked] = useState(false);

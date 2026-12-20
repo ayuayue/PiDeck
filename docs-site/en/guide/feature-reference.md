@@ -329,7 +329,7 @@ Shows the current session's run trace (message/tool events in per-round lanes). 
 
 ## 7. Settings Entry Points
 
-- **System settings** (bottom-left gear): appearance, proxy, web service, editors, Git commit, dev/updates, Feishu, desktop pet, storage & logs, usage stats, process monitor, vision bridge, imagegen — see [Settings & Skills](/en/guide/settings).
+- **System settings** (bottom-left gear): appearance, proxy, connect a phone, editors, Git commit, dev/updates, Feishu, desktop pet, storage & logs, usage stats, process monitor, vision bridge, imagegen — see [Settings & Skills](/en/guide/settings).
 - **Config management** (switchable inside the settings dialog): pi / DSH backend models, auth, settings.json, trust, MCP, raw JSON files, security (tool confirmation), extensions, skills, prompts.
 
 For problems, see the [Troubleshooting guide](/en/guide/troubleshooting).

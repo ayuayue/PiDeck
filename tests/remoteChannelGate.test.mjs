@@ -84,7 +84,7 @@ test("添加项目的远端入口：能力可用且真有一台可用主机时�
 	assert.equal(isRemoteAddProjectVisible(false, true), false, "能力关闭时即使配了主机也不提供远端入口");
 });
 
-test("设置页布局：能力关闭时剔除「连接」，可用与未知状态原样返回", () => {
+test("设置页布局：手机与电脑合并后始终保留「连接」", () => {
 	const { applyRemoteGateToSettingsLayout } = loadTsCommonJs(VISIBILITY_MODULE);
 	const { SETTINGS_TAB_LAYOUT } = loadTsCommonJs("src/renderer/src/components/app/settings/settingsTabLayout.ts");
 	const ids = (layout) => layout.map((entry) => entry.id);
@@ -92,14 +92,10 @@ test("设置页布局：能力关闭时剔除「连接」，可用与未知状�
 	// 真布局里必须还有「连接」这项，否则下面的剔除断言会空转通过（tab 改名后这里先红）。
 	assert.ok(ids(SETTINGS_TAB_LAYOUT).includes("connections"), "SETTINGS_TAB_LAYOUT 应含 connections tab");
 
-	assert.deepEqual(
-		ids(applyRemoteGateToSettingsLayout(SETTINGS_TAB_LAYOUT, false)),
-		ids(SETTINGS_TAB_LAYOUT).filter((id) => id !== "connections"),
-		"能力关闭：只少「连接」，其余顺序不变",
-	);
-	assert.equal(applyRemoteGateToSettingsLayout(SETTINGS_TAB_LAYOUT, true), SETTINGS_TAB_LAYOUT, "能力可用时原样返回（不重建数组，避免每次渲染都换引用）");
+	assert.equal(applyRemoteGateToSettingsLayout(SETTINGS_TAB_LAYOUT, false), SETTINGS_TAB_LAYOUT, "能力关闭：仍保留连接页供手机配对使用");
+	assert.equal(applyRemoteGateToSettingsLayout(SETTINGS_TAB_LAYOUT, true), SETTINGS_TAB_LAYOUT, "能力可用时原样返回");
 	assert.equal(applyRemoteGateToSettingsLayout(SETTINGS_TAB_LAYOUT, undefined), SETTINGS_TAB_LAYOUT, "能力信息未到时不改布局");
 
-	// 分组分割线是布局的一部分：剔除中间项后，后续项自带的分割线标记必须保留。
-	assert.deepEqual(applyRemoteGateToSettingsLayout([{ id: "common" }, { id: "connections", dividerBefore: true }, { id: "git", dividerBefore: true }], false), [{ id: "common" }, { id: "git", dividerBefore: true }], "剔除后保留其余条目的 dividerBefore");
+	// 电脑区的能力门禁由连接页内部处理，布局过滤器不再重建或删除连接项。
+	assert.equal(applyRemoteGateToSettingsLayout([{ id: "common" }, { id: "connections", dividerBefore: true }, { id: "git", dividerBefore: true }], false)[1]?.id, "connections", "连接项保留且顺序不变");
 });

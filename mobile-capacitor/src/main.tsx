@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, LoaderCircle, LogOut, Monitor, QrCode, ScanLine, WifiOff } from "lucide-react";
+import { ChevronLeft, LoaderCircle, LogOut, Monitor, QrCode, ScanLine, Wifi, WifiOff } from "lucide-react";
 import { mobileManagement } from "@renderer/mobile/mobileManagement";
 import { createRoot } from "react-dom/client";
 import { Capacitor } from "@capacitor/core";
-import { bindMobileWeb, type MobileService } from "@renderer/mobile";
+import { bindMobileWeb, type MobileConnectionRoute, type MobileService } from "@renderer/mobile";
 import { BuiltinLogoMark } from "@renderer/components/app/LogoMark";
 import { WebChatApp } from "@renderer/web/WebChatApp";
 import { clearWebViewCache, hasWebViewCache } from "@renderer/web/webViewCache";
@@ -234,6 +234,7 @@ function MobileShell() {
   const [expired, setExpired] = useState(false);
   const [records, setRecords] = useState<SavedConnection[]>([]);
   const [activeOrigin, setActiveOrigin] = useState<string | null>(null);
+  const [connectionRoute, setConnectionRoute] = useState<MobileConnectionRoute>("remote");
 
   function reload() {
     setError(undefined);
@@ -267,6 +268,7 @@ function MobileShell() {
       if (!active) return;
       history.replaceState({ mobileRoot: true }, "", "/");
       if (!origin) return setLoading(false);
+      setConnectionRoute("remote");
       current = connectService(origin, () => {
         if (!active || unauthorized) return;
         unauthorized = true;
@@ -275,6 +277,8 @@ function MobileShell() {
         setService(undefined);
         setLoading(true);
         void removeConnection(origin).then(() => { if (active) reload(); }, report);
+      }, (route) => {
+        if (active) setConnectionRoute(route);
       });
       const restored = await current.restore();
       if (!active) return;
@@ -399,7 +403,7 @@ function MobileShell() {
       <p className="mt-4">{t("mobile.pairing.restoring")}</p>
     </article>}
   </section></main>;
-  return management ? <WebChatApp mobileAccessory={<><ConnectionList records={records} active={activeOrigin} busy={revoking} onReconnect={(origin) => void reconnectSaved(origin)} onForget={(origin) => void forgetSaved(origin)} /><p className="mobile-connections-hint">{t("mobile.connections.kept")}</p><button type="button" data-testid="mobile-disconnect" disabled={revoking} onClick={() => void disconnectDesktop()}><LogOut size={19} aria-hidden="true" />{t("web.mobileChangeDesktop")}</button><UpdatesButton /></>} management={management} onChangeDesktop={() => void disconnectDesktop()} revoking={revoking} /> : <PairingPage expired={expired} onPaired={reload} />;
+  return management ? <WebChatApp mobileAccessory={<><ConnectionList records={records} active={activeOrigin} busy={revoking} onReconnect={(origin) => void reconnectSaved(origin)} onForget={(origin) => void forgetSaved(origin)} /><p className="mobile-connections-hint" role="status">{connectionRoute === "lan" ? <><Wifi size={15} aria-hidden="true" />{t("mobile.connection.lan")}</> : <>{t("mobile.connection.remote")}</>}</p><p className="mobile-connections-hint">{t("mobile.connections.kept")}</p><button type="button" data-testid="mobile-disconnect" disabled={revoking} onClick={() => void disconnectDesktop()}><LogOut size={19} aria-hidden="true" />{t("web.mobileChangeDesktop")}</button><UpdatesButton /></>} management={management} onChangeDesktop={() => void disconnectDesktop()} revoking={revoking} /> : <PairingPage expired={expired} onPaired={reload} />;
 }
 
 async function start(): Promise<void> {

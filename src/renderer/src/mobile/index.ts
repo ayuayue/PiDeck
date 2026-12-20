@@ -1,4 +1,4 @@
-export { createMobileService, type MobileService, type MobileServiceOptions } from "./mobileService";
+export { createMobileService, type MobileConnectionRoute, type MobileService, type MobileServiceOptions } from "./mobileService";
 export { bindMobileWeb } from "./mobileWeb";
 export {
 	forgetMobileDevice,

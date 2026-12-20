@@ -57,13 +57,14 @@ test("LAN ticket is accepted only from a private address and never replaces the 
 	assert.equal(pairing.authorizeLane({ ...lane, headers: { authorization: `Bearer ${next.ticket}` } }, response), undefined);
 });
 
-function pairedService({ calls, nativeFetch, lanFetch }) {
+function pairedService({ calls, nativeFetch, lanFetch, onConnectionRoute }) {
 	const storage = new Map([[`pideck.mobile.v1.${encodeURIComponent(ORIGIN)}`, JSON.stringify({ serverOrigin: ORIGIN, deviceId: "phone", deviceToken: TOKEN, expiresAt: null })]]);
 	return createMobileService({
 		origin: ORIGIN,
 		storage: { get: async (name) => storage.get(name) ?? null, set: async (name, value) => storage.set(name, value), remove: async (name) => storage.delete(name) },
 		nativeFetch,
 		lanFetch,
+		onConnectionRoute,
 	});
 }
 
@@ -76,6 +77,43 @@ function directFetch(calls) {
 		return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
 	};
 }
+
+test("restoring waits for LAN discovery before the first state request", async () => {
+	const calls = [];
+	const routes = [];
+	let releasePing;
+	const pingGate = new Promise((resolve) => {
+		releasePing = resolve;
+	});
+	const nativeFetch = directFetch(calls);
+	const lanFetch = async (input, init) => {
+		calls.push({ input: String(input), authorization: new Headers(init?.headers).get("authorization") });
+		if (String(input).endsWith("/api/mobile/ping")) {
+			await pingGate;
+			return new Response(JSON.stringify({ ok: true }), { status: 200 });
+		}
+		return new Response("{}", { status: 200 });
+	};
+	const service = pairedService({ calls, nativeFetch, lanFetch, onConnectionRoute: (route) => routes.push(route) });
+	const restoring = service.restore();
+	await sleep(5);
+	assert.equal(
+		calls.some((call) => call.input.endsWith("/api/mobile/ping")),
+		true,
+	);
+	assert.equal(
+		calls.some((call) => call.input === `${ORIGIN}/api/state`),
+		false,
+	);
+	releasePing();
+	assert.equal(await restoring, true);
+	await service.fetch("/api/state");
+	assert.equal(
+		calls.some((call) => call.input === `${BASE}/api/state`),
+		true,
+	);
+	assert.deepEqual(routes, ["lan"]);
+});
 
 test("a failed LAN read falls back to the paired origin and a failed write is not replayed", async () => {
 	const reads = [];

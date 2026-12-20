@@ -28,7 +28,6 @@ const MODULE_LABEL_KEYS: Record<HideableModuleId, TranslationKey> = {
 	videogen: SETTINGS_TAB_LABEL_KEYS.videogen,
 	acp: SETTINGS_TAB_LABEL_KEYS.acp,
 	hostplugins: SETTINGS_TAB_LABEL_KEYS.hostplugins,
-	web: SETTINGS_TAB_LABEL_KEYS.web,
 	git: SETTINGS_TAB_LABEL_KEYS.git,
 	usage: SETTINGS_TAB_LABEL_KEYS.usage,
 	process: SETTINGS_TAB_LABEL_KEYS.process,
@@ -49,7 +48,6 @@ const MODULE_DESC_KEYS: Record<HideableModuleId, TranslationKey> = {
 	videogen: "settings.modules.videogenDesc",
 	acp: "settings.modules.acpDesc",
 	hostplugins: "settings.modules.hostpluginsDesc",
-	web: "settings.modules.webDesc",
 	git: "settings.modules.gitDesc",
 	usage: "settings.modules.usageDesc",
 	process: "settings.modules.processDesc",
@@ -72,7 +70,7 @@ const MODULE_DESC_KEYS: Record<HideableModuleId, TranslationKey> = {
  * 活动状态取自各模块现成的数据源，不新增 IPC：
  * - 飞书：Bridge 连接态（useFeishuBridge 内部订阅 IPC 推送）
  * - DSH：有 backend=dsh 且 runtime 未关闭的会话
- * - 桌宠 / Web 服务 / Git：AppSettings 里对应的启用开关（读草稿，与本页其它项一致）
+ * - 桌宠 / Git：AppSettings 里对应的启用开关（读草稿，与本页其它项一致）
  * - 视觉桥：pi-deck-vision.json 的 enabled
  * - 生图：已配置至少一个供应商（生图按需请求，无「运行中」概念）
  * 用量统计 / 进程监控只是展示页，没有活动状态。
@@ -98,8 +96,6 @@ export const ModuleVisibilitySection = memo(function ModuleVisibilitySection(pro
 				return dshActive ? "settings.modules.statusRunning" : null;
 			case "pet":
 				return draft.petEnabled ? "settings.modules.statusEnabled" : null;
-			case "web":
-				return draft.webServiceEnabled ? "settings.modules.statusEnabled" : null;
 			case "git":
 				return draft.enableGitManagement ? "settings.modules.statusEnabled" : null;
 			case "vision":

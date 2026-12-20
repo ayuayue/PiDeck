@@ -129,7 +129,7 @@ function HistoryPanel(props: { state: HistoryState; hasSession: boolean; onLoadO
 	);
 }
 
-function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
+function ConnectedWorkbenchDialogInner(props: { onClose: () => void; onSwitchProject: (projectId: string) => void; onSwitchSession: (projectId: string, sessionId: string, scrollToEnd?: boolean) => void }) {
 	const openSettings = useSetAtom(openSettingsAtom);
 	const { ensureConnected } = useRemoteHostConnection();
 	const [mode, setMode] = useState<ConnectedWorkbenchMode>("local");
@@ -403,6 +403,16 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 	}, []);
 
 	const selectedHost = hostsState.status === "ready" ? (hostsState.hosts.find((host) => host.id === selectedHostId) ?? null) : null;
+	const selectedProject = projectsState.status === "ready" ? (projectsState.projects.find((project) => project.id === selectedProjectId) ?? null) : null;
+	const selectedSession = sessionsState.status === "ready" ? (sessionsState.sessions.find((session) => session.id === selectedSessionId) ?? null) : null;
+	const canSwitch =
+		selectedProject !== null && (mode === "local" ? selectedProject.hostId === null : selectedProject.hostId === selectedHostId) && (selectedSession === null || (selectedSession.projectId === selectedProject.id && (mode === "local" ? selectedSession.hostId === null : selectedSession.hostId === selectedHostId)));
+	const switchToSelection = () => {
+		if (!canSwitch || selectedProject === null) return;
+		if (selectedSession !== null) props.onSwitchSession(selectedProject.id, selectedSession.id, true);
+		else props.onSwitchProject(selectedProject.id);
+		props.onClose();
+	};
 
 	return (
 		<Dialog
@@ -560,6 +570,9 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
 				</div>
 
 				<DialogFooter>
+					<Button type="button" variant="secondary" disabled={!canSwitch} onClick={switchToSelection}>
+						{t("connectedWorkbench.switch")}
+					</Button>
 					<Button type="button" variant="ghost" onClick={props.onClose}>
 						{t("common.close")}
 					</Button>
@@ -573,8 +586,8 @@ function ConnectedWorkbenchDialogInner(props: { onClose: () => void }) {
  * Mount only while open: closed dialogs must not subscribe to host state or start any remote
  * probe, keeping the normal local workspace startup completely unaffected.
  */
-export function ConnectedWorkbenchDialog() {
+export function ConnectedWorkbenchDialog(props: { onSwitchProject: (projectId: string) => void; onSwitchSession: (projectId: string, sessionId: string, scrollToEnd?: boolean) => void }) {
 	const [open, setOpen] = useAtom(connectedWorkbenchOpenAtom);
 	if (!open) return null;
-	return <ConnectedWorkbenchDialogInner onClose={() => setOpen(false)} />;
+	return <ConnectedWorkbenchDialogInner onClose={() => setOpen(false)} onSwitchProject={props.onSwitchProject} onSwitchSession={props.onSwitchSession} />;
 }

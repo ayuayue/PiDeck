@@ -515,37 +515,37 @@ const SETTINGS_ROW_ANCHORS = [
 
 	// ── 局域网 Web 服务 ───────────────────────────────────────────────
 	{
-		tab: "web",
+		tab: "phone",
 		slug: "web-enable-service",
 		labelKey: "settings.enableWebService",
 		keywords: ["局域网访问", "web 服务", "手机访问", "lan", "远程访问", "web"],
 	},
 	{
-		tab: "web",
+		tab: "phone",
 		slug: "web-use-token-auth",
 		labelKey: "settings.webUseTokenAuth",
 		keywords: ["访问令牌", "token 鉴权", "密码保护", "web 鉴权", "access token"],
 	},
 	{
-		tab: "web",
+		tab: "phone",
 		slug: "web-fixed-token",
 		labelKey: "settings.webFixedTokenLabel",
 		keywords: ["固定令牌", "自定义令牌", "token 内容", "fixed token"],
 	},
 	{
-		tab: "web",
+		tab: "phone",
 		slug: "web-token-expires",
 		labelKey: "settings.webTokenExpiresInLabel",
 		keywords: ["令牌有效期", "token 过期", "多久过期", "token expires"],
 	},
 	{
-		tab: "web",
+		tab: "phone",
 		slug: "web-remote-access-guide",
 		labelKey: "settings.remote.guideRowTitle",
 		keywords: ["外网访问", "远程访问指南", "cloudflared", "tailscale", "easytier", "穿透", "隧道", "虚拟IP", "组网"],
 	},
 	// PiDeck Lite 移动端兼容：同一端口/令牌，只对 Go 默认 UA 返回 Lite 形状（默认关闭）。
-	{ tab: "web", slug: "web-lite-compat", labelKey: "settings.remote.lite.title", keywords: ["PiDeck Lite", "lite 兼容", "手机 App", "移动端兼容", "go 客户端"] },
+	{ tab: "phone", slug: "web-lite-compat", labelKey: "settings.remote.lite.title", keywords: ["PiDeck Lite", "lite 兼容", "手机 App", "移动端兼容", "go 客户端"] },
 
 	// ── 代理 ─────────────────────────────────────────────────────────
 	{

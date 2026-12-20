@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: abc3ad21682817ef2373d437792c051b0c6d0faf19fd4721ea6a705a1356274a（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 44110397b64aec2929968bad049e62c5605cb7a96de6bcb65307e7983d531cb6（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -4983,7 +4983,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"project.remote.uploadPartial": "{count} 個檔案上傳失敗：{message}；其餘已上傳",
 	"project.remote.searchFailed": "無法搜尋：{code}",
 	"project.remote.searchUnwired": "搜尋通道尚未接線：請更新應用後再試。",
-	"settings.connections.overview": "管理 SSH 遠端主機。",
+	"settings.connections.overview": "管理已連線的手機與電腦。電腦連線使用 SSH，手機可以掃碼配對。",
+	"settings.connections.phone.title": "手機",
+	"settings.connections.phone.description": "把手機連線到這臺電腦，用手機檢視和管理 PiDeck。",
+	"settings.connections.computer.title": "電腦",
+	"settings.connections.computer.unavailable": "當前版本未啟用遠端電腦連線。手機連線仍可正常使用。",
 	"settings.connections.new": "新建連線",
 	"settings.connections.devices": "連線 {count}",
 	"settings.connections.title": "遠端主機",
@@ -6445,6 +6449,8 @@ export const zhTW: Record<TranslationKey, string> = {
 	"mobile.connections.forget": "忘記",
 	"mobile.connections.current": "當前",
 	"mobile.connections.kept": "斷開後授權仍保留，可從連線記錄重新連線。",
+	"mobile.connection.lan": "已檢測到區域網連線，當前優先使用區域網以最佳化網路。",
+	"mobile.connection.remote": "當前使用遠端連線，區域網可用時會自動優先切換。",
 	"settings.mobile.advanced": "進階選項",
 	"settings.mobile.tailscale": "改用 Tailscale 私有網路",
 	"settings.mobile.private": "兩端需加入同一 Tailscale 網路。關閉後保留已配對裝置。",
@@ -6505,7 +6511,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.apkReady": "已準備好 {version}。",
 	"settings.mobile.apkSaved": "已儲存到 {path}",
 	"settings.mobile.apkScan": "用手機瀏覽器掃碼下載並安裝",
-	"settings.mobile.apkNeedWeb": "請先開啟 Web 服務，或開啟上方的手機連線。手機需要能訪問這個地址。",
+	"settings.mobile.apkNeedWeb": "請先在本頁「瀏覽器」開啟區域網訪問，或開啟下方的手機連線。手機需要能訪問這個地址。",
 	"settings.mobile.apkFailed": "官方安裝包下載失敗，請檢查網路後重試。",
 	"settings.mobile.apkAndroid": "Android",
 	"settings.mobile.apkCheck": "檢查可用版本",
@@ -6521,7 +6527,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.mobile.approvalAllow": "允許連線",
 	"settings.webLocalServiceDesc": "開啟後會在本機啟動 HTTP 服務，區域網內其他裝置可通過你的電腦 IP 和埠訪問",
 	"settings.webQrTitle": "掃碼訪問",
-	"settings.webQrDesc": "僅用於瀏覽器訪問。手機 App 配對請前往「設定 → 連線手機」。",
+	"settings.webQrDesc": "僅用於瀏覽器訪問。手機 App 請用本頁的配對二維碼。",
 	"settings.webQrAddress": "訪問地址",
 	"settings.webLanAddress": "區域網",
 	"settings.webNetworkLoading": "檢測網絡卡中…",
@@ -6843,7 +6849,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"agent.tips.favoriteSession": "右鍵會話可收藏整條會話，收藏頁能只看會話",
 	"agent.tips.composerModes": "「+」選單裡可切換計劃/目標模式，點底欄標籤上的 × 回到普通模式",
 	"agent.tips.multiSelect": "懸停自己的訊息可多選分享為文本 / Markdown / 圖片",
-	"agent.tips.settingsExtras": "設定裡有用量統計、桌面寵物、Web 服務與外部連線（飛書 / 微信）",
+	"agent.tips.settingsExtras": "設定裡有用量統計、桌面寵物、連線手機與外部連線（飛書 / 微信）",
 	"agent.tips.memory": "設定 →「記憶」能看 Agent 記下的偏好與教訓，也能匯入匯出、逐條刪除",
 	"agent.tips.sessionStatusPlacement": "設定 →「外觀設定」的會話狀態位置能把待辦、修改檔案、子代理挪到右側邊欄",
 	"agent.tips.moduleVisibility": "設定 →「外觀設定」裡能關掉不用的模組與輸入框入口，只隱藏介面、不動配置和快捷鍵",
@@ -8025,6 +8031,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"connectedWorkbench.mode.label": "工作位置",
 	"connectedWorkbench.mode.local": "本機",
 	"connectedWorkbench.mode.remote": "遠端電腦",
+	"connectedWorkbench.switch": "切換到這裡",
 	"connectedWorkbench.mode.localHint": "本機模式沿用當前 PiDeck 工作區；這裡只讀瀏覽本機專案、會話與歷史。",
 	"connectedWorkbench.mode.remoteHint": "遠端模式只列出已在「設定 → 連線」核驗並啟用的 SSH 主機。",
 	"connectedWorkbench.capabilities.title": "當前權限",
