@@ -24,6 +24,7 @@ function listHarness(isScrolling = true) {
 		scrollHeight: 20_000,
 		scrollTop: 500,
 		getBoundingClientRect: () => ({ top: 0 }),
+		getClientRects: () => [viewport.getBoundingClientRect()],
 		querySelector: () => run,
 		querySelectorAll: (selector) => (selector === "[data-index]" ? [run, nested] : selector.includes("data-virtual-run-id") ? [run] : []),
 	};
@@ -227,6 +228,21 @@ test("changing only a pinned run invalidates the virtualizer range memo", () => 
 		const extractor = h.options.rangeExtractor;
 		h.render({ pinnedRunKeys: ["run-10"] });
 		assert.equal(h.options.rangeExtractor, extractor, "unchanged pin values must not invalidate every streamed render");
+	} finally {
+		h.unmount();
+	}
+});
+
+test("hidden viewport does not invalidate measured rows before the next visible resize", () => {
+	const h = listHarness();
+	try {
+		h.render();
+		h.viewport.getClientRects = () => [];
+		h.resize(0);
+		assert.equal(h.measured.length, 0);
+		h.viewport.getClientRects = () => [h.viewport.getBoundingClientRect()];
+		h.resize(400);
+		assert.ok(h.measured.includes(h.run));
 	} finally {
 		h.unmount();
 	}
