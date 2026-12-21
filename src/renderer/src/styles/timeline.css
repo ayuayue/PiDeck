@@ -625,7 +625,7 @@
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border-subtle));
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--color-warning);
   background: color-mix(in srgb, var(--color-warning) 8%, var(--color-bg-muted));
   font-size: var(--font-size-body);
