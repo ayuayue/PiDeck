@@ -161,7 +161,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .prompt-store-card-title {
   font-size: var(--font-size-control);
@@ -180,7 +180,7 @@
 }
 .prompt-store-card-meta {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: var(--font-size-caption);
   color: var(--color-text-tertiary);
 }
@@ -197,7 +197,7 @@
 .prompt-store-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .prompt-store-preview {
@@ -212,7 +212,7 @@
 .prompt-store-preview-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-3);
   font-size: var(--font-size-caption);
   color: var(--color-text-secondary);
 }
@@ -240,7 +240,7 @@
 .prompt-store-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
   margin-top: 8px;
 }
 .prompt-store-tag {
@@ -316,7 +316,7 @@
 .yao-card-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: var(--space-1);
   margin-top: 4px;
 }
 /* ---------- Scratch Pad（草稿本）：布局与动画复用右侧抽屉 ---------- */
@@ -843,7 +843,7 @@ body.is-git-pane-resizing, body.is-git-pane-resizing * { cursor: row-resize !imp
 .git-history-file-row.status-deleted .git-decoration { color: var(--git-deleted); }
 .git-history-file-row.status-renamed .git-decoration { color: var(--git-renamed); }
 
-.git-commit-hover-author { display: flex; min-width: 0; align-items: flex-start; gap: 8px; }
+.git-commit-hover-author { display: flex; min-width: 0; align-items: flex-start; gap: var(--space-2); }
 .git-commit-hover-avatar { display: inline-flex; width: 24px; height: 24px; flex: 0 0 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); background: var(--color-bg-muted); color: var(--git-panel-fg); font-family: var(--git-ui-font); font-size: var(--font-size-caption); font-weight: 600; }
 
 .git-compare-controls { display: flex; flex: 0 0 auto; align-items: end; gap: var(--space-1); padding: var(--space-2) var(--space-3); }

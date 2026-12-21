@@ -150,7 +150,7 @@
 .feishu-link-popover-heading {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .feishu-link-popover-heading-text {
@@ -208,7 +208,7 @@
 .feishu-link-popover-list {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   max-height: 240px;
   overflow-y: auto;
   padding-right: var(--space-1);
@@ -317,13 +317,13 @@
 .config-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .config-im-tab {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: var(--space-5);
   padding: 8px 0;
 }
 
@@ -331,7 +331,7 @@
 .config-im-status-bar {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   padding: 12px 16px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
@@ -429,7 +429,7 @@
 .config-im-form {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   padding: 16px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
@@ -518,7 +518,7 @@
 
 .config-im-form-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .config-im-form-hint {
@@ -783,7 +783,7 @@
 .config-im-bot-detail-section {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .config-im-section-title {
@@ -795,13 +795,13 @@
 .config-im-credential-grid {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 
 .config-im-credential-card {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-sm);
@@ -832,7 +832,7 @@
 .config-im-openid-line {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
 }
 
@@ -850,7 +850,7 @@
 .config-im-binding-row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 8px;
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);

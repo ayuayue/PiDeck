@@ -621,7 +621,7 @@
 .session-delivery-notice {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid color-mix(in srgb, var(--color-warning) 35%, var(--color-border-subtle));
@@ -799,7 +799,7 @@
   display: flex;
   min-width: 0;
   align-items: flex-start;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
@@ -837,7 +837,7 @@
 .ask-question-card-result-answer {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-chat-detail);
   line-height: var(--line-height-chat-detail);
@@ -1710,7 +1710,7 @@
 .extension-widget-card-trigger {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   max-width: min(100%, 56ch);
   min-height: 28px;
@@ -2161,7 +2161,7 @@
 .session-card-display {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
   padding: var(--space-2) var(--space-3);
 }
@@ -2181,7 +2181,7 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 8px;
+  gap: var(--space-1) var(--space-2);
   min-width: 0;
 }
 .session-card-title > small {
@@ -2191,7 +2191,7 @@
   display: flex;
   flex-wrap: nowrap;
   justify-content: flex-end;
-  gap: 4px;
+  gap: var(--space-1);
   white-space: nowrap;
 }
 .session-rename-button {
@@ -2289,7 +2289,7 @@
 .session-rename-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-2);
 }
 .session-rename-row input {

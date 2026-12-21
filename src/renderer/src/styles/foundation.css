@@ -1300,7 +1300,7 @@ select:focus-visible {
   display: grid;
   place-content: center;
   justify-items: center;
-  gap: 16px;
+  gap: var(--space-4);
   color: var(--color-text-primary);
   background: var(--color-bg-app);
 }
@@ -1726,7 +1726,7 @@ select:focus-visible {
 }
 .toolbar-actions {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   align-items: center;
 }
 
@@ -1941,7 +1941,7 @@ select:focus-visible {
 }
 .conversation-title {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   justify-content: space-between;
   align-items: center;
   min-width: 0;
@@ -3137,7 +3137,7 @@ select:focus-visible {
 .history-loading-placeholder {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--space-3);
   animation: skeletonPulse 1.5s ease-in-out infinite;
 }
 .history-loading-placeholder:nth-child(2) {

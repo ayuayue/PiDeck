@@ -65,7 +65,7 @@
 .codex-import-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   flex: 0 0 auto;
 }
 .codex-import-actions button {
@@ -108,7 +108,7 @@
 }
 .codex-session-list {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .codex-session-group {
   display: grid;
@@ -139,12 +139,12 @@
 .codex-session-main {
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .codex-session-title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
 }
 .codex-session-title strong {
@@ -231,7 +231,7 @@
 }
 .codex-import-report {
   display: grid;
-  gap: 8px;
+  gap: var(--space-2);
   padding: var(--space-2) var(--space-4) var(--space-3);
   border-top: 1px solid var(--color-border-subtle);
   background: var(--color-bg-muted);
@@ -533,7 +533,7 @@
 }
 .session-status {
   display: flex;
-  gap: 4px;
+  gap: var(--space-1);
   flex-wrap: nowrap;
   margin: 0;
   color: var(--color-text-secondary);
@@ -690,7 +690,7 @@
   padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: var(--space-2);
 }
 .picker-preview-content {
   margin: 0;
@@ -775,7 +775,7 @@
 .setting-proxy-unsaved-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 8px 12px;
   margin-bottom: 12px;
   border-radius: var(--radius-md);
@@ -842,14 +842,14 @@
 .setting-wsl-fields {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   margin-top: 8px;
 }
 /* WSL 用户验证行：输入框 + 验证按钮 */
 .setting-wsl-user-row {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: var(--space-2);
 }
 /* WSL 验证结果反馈 */
 .setting-wsl-validation {
@@ -858,7 +858,7 @@
   border-radius: var(--radius-sm);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .setting-wsl-validation.success {
   background: color-mix(in srgb, var(--color-success) 15%, transparent);
@@ -875,7 +875,7 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   min-height: 52px;
   margin: var(--space-1) 0;
 }
@@ -929,7 +929,7 @@
 .setting-pi-source-row {
   display: grid;
   grid-template-columns: auto minmax(160px, 240px);
-  gap: 12px;
+  gap: var(--space-3);
   align-items: center;
   min-height: 40px;
 }
@@ -1082,7 +1082,7 @@
 
 /* Pi 管理导航与设置页保持同一垂直节奏：组间有明确分隔，组内按钮不互相粘连。 */
 .config-sidebar-group {
-  gap: 4px;
+  gap: var(--space-1);
 }
 .config-sidebar-group + .config-sidebar-group {
   margin-top: var(--space-1);
@@ -1181,7 +1181,7 @@
 .skillhub-card {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: var(--space-3);
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -1209,7 +1209,7 @@
 .skillhub-card-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: var(--font-size-caption);
   color: var(--color-text-tertiary);
 }
@@ -1221,7 +1221,7 @@
 .skillhub-card-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   flex-shrink: 0;
 }
 .skillhub-card-action-btn {
@@ -1419,7 +1419,7 @@
 }
 .config-diagnostic-card > div:first-child {
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .config-diagnostic-card strong {
   font-size: var(--font-size-body);
@@ -1442,14 +1442,14 @@
 }
 .config-diagnostic-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
 .config-base-url-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: var(--space-1);
   min-width: 0;
   width: 100%;
 }
@@ -1481,7 +1481,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
   background: var(--color-bg-panel);
@@ -1543,7 +1543,7 @@
 .config-input-option {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: var(--space-1);
   cursor: pointer;
   line-height: 1.2;
 }
@@ -1583,7 +1583,7 @@
 /* 兼容性配置组：横向排列多个 checkbox */
 .config-compat-group {
   display: flex;
-  gap: 16px;
+  gap: var(--space-4);
   flex-wrap: wrap;
 }
 
@@ -1825,7 +1825,7 @@
 .image-preview-area {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   min-width: 0;
   min-height: 0;
   padding: var(--space-2) var(--space-3);
@@ -1939,7 +1939,7 @@
 .message-images {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: var(--space-2);
   margin-bottom: 8px;
 }
 
@@ -2043,7 +2043,7 @@
 .rpc-log-entry {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 4px 16px;
   line-height: 1.6;
   cursor: pointer;
@@ -2113,7 +2113,7 @@
 }
 .setting-inline-actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   align-items: center;
 }
 
@@ -2192,7 +2192,7 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
   padding: 1px 0;
   border: 0;
   background: transparent;
@@ -2797,7 +2797,7 @@ div.fixed.inset-0.z-50 {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: var(--space-2);
   margin-top: var(--space-3);
   font-size: 12px;
   line-height: 1.6;
