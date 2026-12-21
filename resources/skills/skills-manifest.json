@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "version": "1.0.0",
-  "bundleSha256": "11ec949f12059f0878103dfcebbfaea1d4a37affa7242fefd590caf07c166fb9",
+  "bundleSha256": "b654a5f1b1afff4f2980c31a1810a2beb96e4a7669da1cae9f87e4f9bfdc1443",
   "fileCount": 15,
   "files": [
     {
@@ -51,8 +51,8 @@
     },
     {
       "name": "pideck/references/web-api/endpoints.md",
-      "sha256": "4498899c24eb353d23649c211903d373b37e19e5d9d3dee9753ed52bc5eece68",
-      "bytes": 13615
+      "sha256": "769abe78dcc42521c961ba882951a7b8172ef701f004d35f51d065f305afce3a",
+      "bytes": 13831
     },
     {
       "name": "pideck/references/web-api/maintenance.md",
