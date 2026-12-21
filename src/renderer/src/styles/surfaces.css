@@ -292,7 +292,7 @@
   top: calc(var(--outline-top, 180px) + var(--window-drag-height, 0px));
   /* top/bottom 双向夹持出刻度轴的可用高度（终端打开时由 --outline-bottom 让位），
      ConversationOutline 用 ResizeObserver 测量它并按条数收缩刻度间距 */
-  bottom: var(--outline-bottom, 24px);
+  bottom: var(--outline-bottom, var(--space-6));
   z-index: 15;
   display: flex;
   flex-direction: column;
