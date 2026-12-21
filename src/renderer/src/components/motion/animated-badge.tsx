@@ -127,7 +127,7 @@ export function AnimatedBadge({ status = "neutral", size = "md", children, icon,
 			transition={{ type: "spring", stiffness: 420, damping: 30, mass: 0.7 }}
 			className={cn(
 				"relative inline-flex shrink-0 items-center overflow-hidden whitespace-nowrap rounded-full border font-medium tabular-nums",
-				"transition-colors duration-300",
+				"transition-colors duration-slow",
 				STATUS_CLASS[status],
 				SIZE_CLASS[size],
 				// bare：无胶囊外观，仅图标（tailwind-merge 消解与 STATUS_CLASS/SIZE_CLASS 的冲突）
