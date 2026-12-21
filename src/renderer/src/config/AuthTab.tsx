@@ -251,7 +251,7 @@ export function AuthTab(props: {
 			{/* 选择供应商：开合走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
 			    display:contents 根不生成盒子，卡片样式移到折叠体本身。 */}
 			<Collapsible open={selectingProvider} className="contents">
-				<CollapsibleContent className="mb-4 rounded-lg border border-border-default bg-bg-panel p-4 shadow-[0_4px_12px_color-mix(in_srgb,var(--color-text-primary)_8%,transparent)]">
+				<CollapsibleContent className="mb-4 rounded-lg border border-border-default bg-bg-panel p-4 shadow-md">
 					<div className="mb-3 flex items-center justify-between border-b border-border-subtle pb-2">
 						<strong className="text-sm text-text-primary">{t("config.authSelectProvider")}</strong>
 						<Button variant="ghost" size="icon-sm" className="size-7" onClick={() => setSelectingProvider(false)}>
