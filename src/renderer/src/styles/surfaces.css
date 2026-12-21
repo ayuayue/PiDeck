@@ -931,7 +931,7 @@
   grid-template-columns: auto minmax(160px, 240px);
   gap: var(--space-3);
   align-items: center;
-  min-height: 40px;
+  min-height: var(--space-10);
 }
 .setting-pi-source-row > span {
   color: var(--color-text-secondary);

@@ -2954,8 +2954,8 @@ select:focus-visible {
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
-  width: 40px;
-  height: 40px;
+  width: var(--space-10);
+  height: var(--space-10);
   display: flex;
   align-items: center;
   justify-content: center;
