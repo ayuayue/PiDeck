@@ -6564,6 +6564,7 @@ export const zhCN = {
 	"settings.remote.cf.desc": "生成临时公网地址，手机无需安装任何客户端即可访问；地址每次启动会变化",
 	"settings.remote.cf.starting": "正在等待 Cloudflare 分配地址…",
 	"settings.remote.cf.urlHint": "任何设备浏览器直接打开即可；每次重启地址会变，重启后请复制新地址",
+	"settings.remote.cf.authRequired": "Cloudflare 隧道会生成公网地址，必须先开启 Token 鉴权才能启动；关闭鉴权时已开启的隧道也会自动停止",
 	"settings.remote.pub.title": "自定义公网地址（固定链接）",
 	"settings.remote.pub.desc": "已用 Cloudflare 命名隧道、反向代理或自有域名把本机端口映射到公网时填写，生成的访问链接重启后不变",
 	"settings.remote.pub.statusUnset": "未设置",

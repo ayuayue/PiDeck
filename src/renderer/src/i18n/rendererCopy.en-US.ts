@@ -6596,6 +6596,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"settings.remote.cf.desc": "Generates a temporary public address — nothing to install on the phone; the address changes on each restart",
 	"settings.remote.cf.starting": "Waiting for Cloudflare to assign an address…",
 	"settings.remote.cf.urlHint": "Open it in any browser on any device; the address changes after each restart, so copy the new one afterwards",
+	"settings.remote.cf.authRequired": "A Cloudflare tunnel creates a public address, so token auth must be on before it can start. Turning auth off also stops a running tunnel.",
 	"settings.remote.pub.title": "Custom Public Address (Stable Link)",
 	"settings.remote.pub.desc": "Enter the address when you already forward this machine's port to the internet with a named Cloudflare tunnel, a reverse proxy, or your own domain; the access link stays the same after a restart",
 	"settings.remote.pub.statusUnset": "Not set",

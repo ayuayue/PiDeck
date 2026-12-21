@@ -53,6 +53,7 @@ import { toPublicSessions } from "./WebSessionProjection";
 import { toWebSecurityState } from "./WebSecurityProjection";
 import { openSessionStream, writeSessionStreamError } from "./WebSessionStream";
 import { WebTokenAuth, type WebTokenPolicy } from "./WebTokenAuth";
+import { isTrustedUnauthenticatedRequest } from "./WebUnauthenticatedAccess";
 import { WebEventStreamRouter, type AgentChannelEventSource, type PiEvent } from "./WebEventStream";
 import type { WebServiceDependencies } from "./webServiceContract";
 // 装配契约独立成文件（manager 只留路由与生命周期）；沿用原导出路径，装配层无需改动。
@@ -410,6 +411,11 @@ export class WebServiceManager {
 		}
 		let deviceId = url.pathname.startsWith("/api/") ? await mobile?.authorize(request, response, this.current) : undefined;
 		if (!deviceId && mobile && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/pair/")) deviceId = mobile.authorizeLane(request, response);
+		// 鉴权关闭时只放行同源浏览器请求与非浏览器客户端，并拒绝可被 DNS rebinding 操控的 Host（见 WebUnauthenticatedAccess）。
+		if (!deviceId && !this.requiresAuth && url.pathname.startsWith("/api/") && !isTrustedUnauthenticatedRequest(request)) {
+			this.sendError(response, 403, "webError.untrustedRequest", "Cross-site requests and domain-name hosts are refused while web token auth is off");
+			return;
+		}
 		if (!deviceId && url.pathname.startsWith("/api/") && (this.mobileOnly || (this.requiresAuth && !this.tokenAuth.isAuthorized(request, url)) || (!this.requiresAuth && request.headers.authorization?.startsWith("Bearer pdm_")))) {
 			this.sendError(response, 401, "webError.unauthorized", "A valid web service token is required");
 			return;
