@@ -43,7 +43,7 @@ export function AsyncEmptyBlock(props: {
 	return (
 		<div className={cn("flex flex-col items-center justify-center gap-2 px-4 py-16 text-center", props.className)}>
 			{Icon ? (
-				<span className={cn("flex size-12 items-center justify-center rounded-xl bg-bg-muted text-muted-foreground", props.iconClassName)}>
+				<span className={cn("flex size-[var(--list-item-rich)] items-center justify-center rounded-xl bg-bg-muted text-muted-foreground", props.iconClassName)}>
 					<Icon className="size-6" aria-hidden="true" />
 				</span>
 			) : null}
