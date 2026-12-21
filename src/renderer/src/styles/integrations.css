@@ -285,8 +285,8 @@
 }
 .feishu-link-bot-check {
   flex: 0 0 auto;
-  width: 18px;
-  height: 18px;
+  width: var(--line-height-caption);
+  height: var(--line-height-caption);
   display: grid;
   place-items: center;
   border-radius: 50%;

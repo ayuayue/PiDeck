@@ -2824,8 +2824,8 @@ select:focus-visible {
   overflow: hidden;
 }
 .editor-logo img {
-  width: 18px;
-  height: 18px;
+  width: var(--line-height-caption);
+  height: var(--line-height-caption);
   object-fit: contain;
   display: block;
 }

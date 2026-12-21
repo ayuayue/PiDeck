@@ -1761,8 +1761,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: var(--line-height-caption);
+  height: var(--line-height-caption);
   padding: 0;
   border: 0;
   background: transparent;
@@ -1956,7 +1956,7 @@
   background: color-mix(in srgb, var(--color-bg-panel) 94%, transparent);
   color: var(--color-text-secondary);
   border-radius: var(--radius-sm) 0 0 var(--radius-sm);
-  width: 18px;
+  width: var(--line-height-caption);
   height: 46px;
   padding: 0;
   box-shadow: var(--shadow-popover);
