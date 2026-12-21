@@ -71,8 +71,8 @@
   cursor: pointer;
   white-space: nowrap;
   transition:
-    color 0.12s,
-    background 0.12s;
+    color var(--duration-fast),
+    background var(--duration-fast);
 }
 .composer-bottom-left .feishu-link-trigger:hover,
 .composer-bottom-left .feishu-link-trigger.open {
@@ -230,9 +230,9 @@
   text-align: left;
   width: 100%;
   transition:
-    background 0.12s ease,
-    border-color 0.12s ease,
-    transform 0.12s ease;
+    background var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    transform var(--duration-fast) ease;
 }
 .feishu-link-popover .feishu-link-bot-item:hover {
   background: var(--color-bg-active);

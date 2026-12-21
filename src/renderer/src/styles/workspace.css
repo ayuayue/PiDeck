@@ -605,7 +605,7 @@ html[data-theme="dark"] .scratch-pad-md mark {
   color: var(--color-text-tertiary);
   opacity: 0;
   pointer-events: none;
-  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+  transition: background var(--duration-fast) ease, color var(--duration-fast) ease, opacity var(--duration-fast) ease;
 }
 
 .chat-list-pane.v3-braun .sidebar-body .draft-session-row:hover .draft-session-delete,

@@ -2015,7 +2015,7 @@ select:focus-visible {
   border-radius: var(--radius-lg);
   color: var(--color-text-secondary);
   /* 点击即时反馈：按下时背景闪一下、微缩、弹回 */
-  transition: background 0.12s ease, transform 0.1s ease;
+  transition: background var(--duration-fast) ease, transform 0.1s ease;
   animation: none;
 }
 @keyframes project-loading-pulse {
@@ -2207,7 +2207,7 @@ select:focus-visible {
   background: transparent;
   opacity: 1;
   pointer-events: auto;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--duration-fast) ease;
 }
 .project-group > .conversation:first-child:hover .project-row-actions,
 .project-group > .conversation:first-child:focus-within .project-row-actions {
@@ -2224,9 +2224,9 @@ select:focus-visible {
   cursor: help;
   opacity: 0.8;
   transition:
-    background 0.12s ease,
-    color 0.12s ease,
-    opacity 0.12s ease;
+    background var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
 }
 .project-action {
   cursor: pointer;
@@ -2968,11 +2968,11 @@ select:focus-visible {
   cursor: pointer;
   transition:
     bottom var(--duration-fast) var(--ease-out-quint),
-    background 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    transform 0.2s ease;
+    background var(--duration-base) ease,
+    color var(--duration-base) ease,
+    border-color var(--duration-base) ease,
+    box-shadow var(--duration-base) ease,
+    transform var(--duration-base) ease;
 }
 .scroll-to-bottom-btn:hover {
   background: var(--color-bg-hover);

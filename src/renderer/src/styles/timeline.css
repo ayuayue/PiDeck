@@ -876,7 +876,7 @@
   font-weight: 500;
   line-height: var(--line-height-body);
   cursor: pointer;
-  transition: all 0.12s ease;
+  transition: all var(--duration-fast) ease;
   font-family: var(--font-family-base);
   white-space: normal;
   text-align: left;
@@ -1123,8 +1123,8 @@
   opacity: 0.55;
   transition:
     opacity 0.15s ease,
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }.code-copy:hover, .code-copy:focus-visible{
   opacity: 1;
 }
@@ -1531,8 +1531,8 @@
   white-space: nowrap;
   vertical-align: baseline;
   transition:
-    background-color 0.12s cubic-bezier(0.16, 1, 0.3, 1),
-    color 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+    background-color var(--duration-fast) cubic-bezier(0.16, 1, 0.3, 1),
+    color var(--duration-fast) cubic-bezier(0.16, 1, 0.3, 1);
 }
 /* 图标 12px + currentColor：不再单独染色，与文字同色 */
 .composer .input-chip__icon,
@@ -1598,7 +1598,7 @@
   }
 }
 .composer .input-chip {
-  animation: input-chip-pop 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: input-chip-pop var(--duration-base) cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 @media (prefers-reduced-motion: reduce) {
   .composer .input-chip {
@@ -1723,7 +1723,7 @@
   line-height: var(--line-height-control);
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s ease;
+  transition: background-color var(--duration-fast) ease;
 }
 .extension-widget-card-header {
   /* 操作按钮贴近标题，避免 widget 较宽时关闭入口被推到视线外。 */
@@ -1770,7 +1770,7 @@
   color: var(--color-text-tertiary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: all 0.12s ease;
+  transition: all var(--duration-fast) ease;
   opacity: 0.65;
 }
 .extension-widget-card-close:hover {

@@ -301,8 +301,8 @@
   box-shadow: none;
   cursor: pointer;
   transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 [data-streamdown="code-block-actions"] button:hover,
@@ -409,8 +409,8 @@
   border-radius: var(--radius-xs);
   color: var(--color-text-tertiary);
   transition:
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 [data-streamdown="mermaid-block-actions"] > button:hover,
@@ -492,8 +492,8 @@
   opacity: 0;
   transition:
     opacity 0.15s ease,
-    color 0.12s ease,
-    background-color 0.12s ease;
+    color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
 [data-streamdown="table-wrapper"]:hover > div:first-child > button,
