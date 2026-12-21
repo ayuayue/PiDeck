@@ -217,8 +217,8 @@
 .codex-subagent-list {
   display: grid;
   gap: var(--space-1);
-  margin-left: 28px;
-  padding-left: 12px;
+  margin-left: var(--space-6);
+  padding-left: var(--space-3);
   border-left: 1px solid var(--color-border-subtle);
 }
 .codex-subagent-row {
@@ -1978,8 +1978,8 @@
 
 .image-preview-close {
   position: absolute;
-  top: 22px;
-  right: 28px;
+  top: var(--space-6);
+  right: var(--space-6);
   width: 38px;
   height: 38px;
   border-radius: var(--radius-pill);
