@@ -533,7 +533,7 @@
   --line-height-control: var(--space-6);
   --line-height-body: 27px;
   --line-height-title: 31px;
-  --line-height-heading: 36px;
+  --line-height-heading: var(--control-height-lg);
 }
 
 :root[data-tab-font-size="compact"] {
