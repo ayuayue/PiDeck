@@ -52,11 +52,24 @@
   --text-2xl: 32px;
   --text-3xl: 52px;
 
-  --radius-xs: 6px;
+  --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
   --radius-pill: 9999px;
+
+  /* 4px 网格。嵌套时组内必须小于组间，至少差一档。
+     1 紧邻 / 2 组内 / 3 组内松 / 4 组间 / 6 节内 / 8 节间 / 12 段落 / 16 页面 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-18: 72px;
 
   --elev-raised: rgba(0, 0, 0, 0.05) 0px 4px 24px;
   --focus-ring: 0 0 0 3px rgba(56, 152, 236, 0.3);
@@ -220,7 +233,7 @@ a:hover {
 .VPNavBarTitle .logo {
   height: 24px;
   width: 24px;
-  margin-right: 10px;
+  margin-right: var(--space-2);
 }
 
 .VPNavBarMenuLink,
@@ -264,8 +277,8 @@ a:hover {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--meta-strong);
-  padding: 0 12px;
-  height: 34px;
+  padding: 0 var(--space-3);
+  height: 32px;
   transition: border-color 160ms ease, color 160ms ease;
 }
 
@@ -278,7 +291,25 @@ a:hover {
 .VPSidebar {
   background: var(--bg);
   border-right: 1px solid var(--border-soft);
-  padding-top: 8px;
+  padding: var(--vp-nav-height) var(--space-6) var(--space-16);
+}
+
+.VPSidebarItem.level-0 {
+  padding-bottom: var(--space-6);
+}
+
+.VPSidebarItem.collapsed.level-0 {
+  padding-bottom: var(--space-3);
+}
+
+.VPSidebarItem .text {
+  padding: var(--space-1) 0;
+}
+
+.VPSidebarItem.level-1 .items,
+.VPSidebarItem.level-2 .items,
+.VPSidebarItem.level-3 .items {
+  padding-left: var(--space-4);
 }
 
 .VPSidebarItem.level-0 > .item > .text {
@@ -312,7 +343,33 @@ a:hover {
 
 /* ---------- 5. 正文区 ---------- */
 .VPDoc {
-  padding-bottom: 64px;
+  padding: var(--space-8) var(--space-6) var(--space-16);
+}
+
+@media (min-width: 768px) {
+  .VPDoc {
+    padding: var(--space-12) var(--space-8) var(--space-16);
+  }
+}
+
+@media (min-width: 960px) {
+  .VPDoc {
+    padding-bottom: 0;
+  }
+
+  .VPDoc .content {
+    padding: 0 var(--space-8) var(--space-16);
+  }
+}
+
+.VPNavBar .wrapper {
+  padding: 0 var(--space-2) 0 var(--space-6);
+}
+
+@media (min-width: 768px) {
+  .VPNavBar .wrapper {
+    padding: 0 var(--space-8);
+  }
 }
 
 .vp-doc {
@@ -321,6 +378,7 @@ a:hover {
   line-height: 1.75;
 }
 
+/* 组内 < 组间：段内 16 < 小节 24 < 章节 48。标题底距再小于它所统领的块距。 */
 .vp-doc > :first-child:not(h1) {
   margin-top: 0;
 }
@@ -332,7 +390,7 @@ a:hover {
   line-height: 1.2;
   letter-spacing: -0.01em;
   color: var(--fg);
-  margin-bottom: 12px;
+  margin: var(--space-8) 0 var(--space-4);
 }
 
 .vp-doc h2 {
@@ -341,8 +399,8 @@ a:hover {
   font-size: var(--text-xl);
   line-height: 1.3;
   color: var(--fg);
-  margin: 48px 0 16px;
-  padding-top: 24px;
+  margin: var(--space-12) 0 var(--space-4);
+  padding-top: var(--space-6);
   border-top: 1px solid var(--border);
 }
 
@@ -352,7 +410,7 @@ a:hover {
   font-size: var(--text-lg);
   line-height: 1.4;
   color: var(--fg);
-  margin: 32px 0 12px;
+  margin: var(--space-8) 0 var(--space-3);
 }
 
 .vp-doc h4 {
@@ -360,7 +418,16 @@ a:hover {
   font-weight: 600;
   font-size: var(--text-base);
   color: var(--fg);
-  margin: 24px 0 8px;
+  margin: var(--space-6) 0 var(--space-2);
+}
+
+.vp-doc p,
+.vp-doc ul,
+.vp-doc ol,
+.vp-doc blockquote,
+.vp-doc table,
+.vp-doc .custom-block {
+  margin: var(--space-4) 0;
 }
 
 .vp-doc p,
@@ -375,11 +442,16 @@ a:hover {
 
 .vp-doc ul,
 .vp-doc ol {
-  padding-left: 1.25em;
+  padding-left: var(--space-5);
 }
 
 .vp-doc li + li {
-  margin-top: 6px;
+  margin-top: var(--space-2);
+}
+
+.vp-doc li > ul,
+.vp-doc li > ol {
+  margin: var(--space-2) 0 0;
 }
 
 .vp-doc a {
@@ -400,7 +472,7 @@ a:hover {
   color: var(--fg);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
-  padding: 1px 6px;
+  padding: 0 var(--space-1);
 }
 
 /* 代码块：固定深底，不随主题反转 */
@@ -418,6 +490,14 @@ a:hover {
   font-family: var(--font-mono);
   font-size: 13.5px;
   line-height: 1.7;
+}
+
+.vp-doc div[class*="language-"] pre {
+  padding: var(--space-4) 0;
+}
+
+.vp-doc div[class*="language-"] code {
+  padding: 0 var(--space-4);
 }
 
 .vp-doc div[class*="language-"] .lang {
@@ -463,7 +543,7 @@ a:hover {
 .vp-doc td {
   border: none;
   border-bottom: 1px solid var(--border);
-  padding: 10px 14px;
+  padding: var(--space-3) var(--space-4);
   text-align: left;
 }
 
@@ -478,7 +558,7 @@ a:hover {
 .vp-doc blockquote {
   border-left: 2px solid var(--accent);
   background: var(--surface);
-  padding: 12px 18px;
+  padding: var(--space-3) var(--space-4);
   border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
   color: var(--muted);
 }
@@ -498,7 +578,7 @@ a:hover {
   border-left: 2px solid var(--meta-strong);
   background: var(--surface);
   border-radius: var(--radius-sm);
-  padding: 14px 18px;
+  padding: var(--space-4);
   font-size: var(--text-sm);
 }
 
@@ -531,8 +611,13 @@ a:hover {
 .VPDocAsideOutline .outline-link {
   font-size: var(--text-sm);
   color: var(--muted);
-  line-height: 1.5;
-  padding: 2px 0;
+  line-height: 24px;
+  padding: var(--space-1) 0;
+}
+
+.VPDocAsideOutline .nested {
+  padding-left: var(--space-4);
+  padding-right: var(--space-4);
 }
 
 .VPDocAsideOutline .outline-link:hover,
@@ -542,21 +627,27 @@ a:hover {
 
 .VPDocAside .content {
   border-left: 1px solid var(--border);
-  padding-left: 16px;
+  padding-left: var(--space-4);
 }
 
 /* 上一页 / 下一页 */
 .VPDocFooter {
   border-top: 1px solid var(--border);
-  margin-top: 48px;
-  padding-top: 20px;
+  margin-top: var(--space-12);
+  padding-top: var(--space-5);
+}
+
+.VPDocFooter .prev-next {
+  padding-top: var(--space-6);
+  grid-row-gap: var(--space-2);
+  grid-column-gap: var(--space-4);
 }
 
 .VPDocFooter .pager-link {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   background: var(--surface);
-  padding: 12px 16px;
+  padding: var(--space-3) var(--space-4);
 }
 
 .VPDocFooter .pager-link:hover {
@@ -576,8 +667,31 @@ a:hover {
 
 /* ---------- 7. 首页 ---------- */
 .VPHero {
-  padding-top: 72px !important;
-  padding-bottom: 40px !important;
+  padding: calc(var(--vp-nav-height) + var(--space-12)) var(--space-6) var(--space-8) !important;
+}
+
+@media (min-width: 640px) {
+  .VPHero {
+    padding: calc(var(--vp-nav-height) + var(--space-16)) var(--space-12) var(--space-12) !important;
+  }
+}
+
+.VPHero .heading {
+  gap: var(--space-2);
+}
+
+.VPHero .tagline {
+  padding-top: var(--space-2) !important;
+}
+
+.VPHero .actions {
+  gap: var(--space-3);
+  margin: 0;
+  padding-top: var(--space-6) !important;
+}
+
+.VPHero .action {
+  padding: 0;
 }
 
 .VPHero .name {
@@ -611,7 +725,7 @@ a:hover {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 500;
-  padding: 10px 18px;
+  padding: var(--space-3) var(--space-4);
   transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
@@ -637,7 +751,21 @@ a:hover {
 }
 
 .VPFeatures {
-  padding-bottom: 24px;
+  padding: 0 var(--space-6) var(--space-6) !important;
+}
+
+@media (min-width: 640px) {
+  .VPFeatures {
+    padding-inline: var(--space-12) !important;
+  }
+}
+
+.VPFeatures .items {
+  margin: calc(var(--space-2) * -1);
+}
+
+.VPFeatures .item {
+  padding: var(--space-2);
 }
 
 .VPFeatures .VPFeature {
@@ -645,8 +773,24 @@ a:hover {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   box-shadow: none;
-  padding: 20px;
   transition: border-color 160ms ease;
+}
+
+.VPFeatures .VPFeature .box {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-5) !important;
+  height: 100%;
+}
+
+.VPFeatures .VPFeature .icon {
+  margin-bottom: var(--space-1) !important;
+}
+
+.VPFeatures .VPFeature .details {
+  padding-top: 0;
+  margin: 0;
 }
 
 .VPFeatures .VPFeature:hover {
@@ -683,9 +827,9 @@ a:hover {
 .version-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-inline: auto;
-  padding: 3px 12px;
+  gap: var(--space-2);
+  margin: var(--space-6) auto var(--space-2);
+  padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-pill);
   border: 1px solid color-mix(in oklab, var(--accent), transparent 60%);
   background: color-mix(in oklab, var(--accent), transparent 90%);
@@ -695,7 +839,7 @@ a:hover {
 }
 
 .home-showcase {
-  margin: 32px auto 8px;
+  margin: var(--space-8) auto var(--space-2);
   max-width: 1080px;
 }
 
@@ -708,8 +852,7 @@ a:hover {
 }
 
 .home-showcase figcaption {
-  margin-top: 10px;
-  font-size: var(--text-overline, var(--text-overline));
+  margin-top: var(--space-2);
   font-size: var(--text-overline);
   color: var(--meta-strong);
   text-align: center;
@@ -720,7 +863,7 @@ a:hover {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 1px;
   max-width: 1080px;
-  margin: 40px auto;
+  margin: var(--space-8) auto;
   background: var(--border);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -729,7 +872,7 @@ a:hover {
 
 .info-strip > * {
   background: var(--surface);
-  padding: 20px 22px;
+  padding: var(--space-5) var(--space-6);
   margin: 0 !important;
   font-size: var(--text-sm);
   line-height: 1.6;
@@ -738,7 +881,7 @@ a:hover {
 
 .info-strip > * > strong {
   display: block;
-  margin-bottom: 4px;
+  margin-bottom: var(--space-1);
   font-family: var(--font-display);
   font-size: var(--text-lg);
   font-weight: 500;
@@ -748,9 +891,9 @@ a:hover {
 .screenshot-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 20px;
+  gap: var(--space-5);
   max-width: 1080px;
-  margin: 32px auto;
+  margin: var(--space-6) auto var(--space-8);
 }
 
 .screenshot-card {
@@ -768,10 +911,18 @@ a:hover {
   border-bottom: 1px solid var(--border);
 }
 
-.screenshot-card figcaption {
-  padding: 12px 16px;
+.screenshot-card .caption {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4) var(--space-4);
   font-size: var(--text-sm);
   color: var(--muted);
+}
+
+.screenshot-card .caption strong {
+  color: var(--fg);
+  font-weight: 600;
 }
 
 a.doc-screenshot {
@@ -790,10 +941,10 @@ a.doc-screenshot:hover {
 .sponsor-block {
   display: inline-block;
   vertical-align: top;
-  width: calc((100% - 40px) / 3);
+  width: calc((100% - 32px) / 3);
   min-width: 220px;
-  margin: 0 16px 16px 0;
-  padding: 20px;
+  margin: 0 var(--space-4) var(--space-4) 0;
+  padding: var(--space-5);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -813,7 +964,7 @@ a.doc-screenshot:hover {
   display: block;
   width: 132px;
   height: 132px;
-  margin-top: 10px;
+  margin-top: var(--space-3);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   object-fit: contain;
@@ -822,7 +973,7 @@ a.doc-screenshot:hover {
 
 .shop-price {
   display: inline-block;
-  padding: 2px 8px;
+  padding: 0 var(--space-2);
   border-radius: var(--radius-pill);
   border: 1px solid color-mix(in oklab, var(--accent), transparent 60%);
   color: var(--accent-strong);
@@ -832,15 +983,15 @@ a.doc-screenshot:hover {
 /* ---------- 8. 贡献者 ---------- */
 .contributors-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 16px;
-  margin: 24px 0 40px;
+  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+  gap: var(--space-4);
+  margin: var(--space-6) 0 var(--space-8);
 }
 
 .contributor-card {
   display: flex;
-  gap: 14px;
-  padding: 18px;
+  gap: var(--space-3);
+  padding: var(--space-4);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -866,7 +1017,7 @@ a.doc-screenshot:hover {
 }
 
 .contributor-card p {
-  margin: 4px 0 0;
+  margin: var(--space-1) 0 0;
   font-size: var(--text-sm);
   line-height: 1.6;
   color: var(--muted);
@@ -876,7 +1027,35 @@ a.doc-screenshot:hover {
 .VPFooter {
   border-top: 1px solid var(--border);
   background: transparent;
-  padding: 28px 24px;
+  padding: var(--space-8) var(--space-6);
+}
+
+.copy-text-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin-left: var(--space-1);
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-xs);
+  background: var(--surface);
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+  line-height: 1;
+  cursor: pointer;
+}
+
+.copy-text-btn:hover,
+.copy-text-btn.copied {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.copy-text-btn.failed {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 .VPFooter .message,
@@ -910,7 +1089,7 @@ a.doc-screenshot:hover {
 .VPLocalSearchBox .result {
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  padding: 10px 14px;
+  padding: var(--space-3) var(--space-4);
 }
 
 .VPLocalSearchBox .result.selected {
@@ -934,7 +1113,7 @@ a.doc-screenshot:hover {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   color: inherit;
   border-radius: 3px;
-  padding: 0 1px;
+  padding: 0 var(--space-1);
 }
 
 .VPLocalSearchBox .footer {
@@ -977,7 +1156,7 @@ a.doc-screenshot:hover {
 
   .vp-doc h2 {
     font-size: var(--text-lg);
-    margin-top: 32px;
+    margin-top: var(--space-8);
   }
 }
 
