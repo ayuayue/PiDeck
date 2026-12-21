@@ -2136,7 +2136,7 @@ select:focus-visible {
 
 .worktree-create-dialog {
   position: relative;
-  width: min(380px, calc(100vw - 48px));
+  width: min(380px, calc(100vw - var(--space-12)));
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);

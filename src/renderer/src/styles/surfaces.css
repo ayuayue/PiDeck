@@ -21,8 +21,8 @@
 }
 /* Sidebar source filters use viewport coordinates from the triggering row. */
 .codex-import-modal {
-  width: min(1300px, calc(100vw - 48px));
-  height: min(850px, calc(100vh - 48px));
+  width: min(1300px, calc(100vw - var(--space-12)));
+  height: min(850px, calc(100vh - var(--space-12)));
   display: flex;
   flex-direction: column;
   /* 外壳属性(border-radius/background/box-shadow/overflow)已删：这些由 DialogContent 的
@@ -386,8 +386,8 @@
 
 /* 浏览器弹框（全屏模式）：复用统一弹框尺寸 1300×850 */
 .browser-modal {
-  width: min(1300px, calc(100vw - 48px));
-  height: min(850px, calc(100vh - 48px));
+  width: min(1300px, calc(100vw - var(--space-12)));
+  height: min(850px, calc(100vh - var(--space-12)));
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xl);
   display: flex;
@@ -429,8 +429,8 @@
 }
 /* 全屏态里的面板恢复成弹框尺寸（.browser-modal 的既有外观），只是容器换成了固定层。 */
 .browser-surface-stage--fullscreen .browser-panel {
-  width: min(1300px, calc(100vw - 48px));
-  height: min(850px, calc(100vh - 48px));
+  width: min(1300px, calc(100vw - var(--space-12)));
+  height: min(850px, calc(100vh - var(--space-12)));
   flex: none;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xl);
@@ -2371,9 +2371,9 @@ div.fixed.inset-0.z-50 {
 /* ── 文件差异查看器（CodeMirror 6） ──────────────── */
 
 .file-diff-modal {
-  width: min(1400px, calc(100vw - 48px));
+  width: min(1400px, calc(100vw - var(--space-12)));
   height: 85vh;
-  max-height: min(850px, calc(100vh - 48px));
+  max-height: min(850px, calc(100vh - var(--space-12)));
   min-width: 0;
   display: flex;
   flex-direction: column;
