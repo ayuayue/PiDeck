@@ -2950,7 +2950,7 @@ select:focus-visible {
 }
 .scroll-to-bottom-btn {
   position: absolute;
-  bottom: 12px;
+  bottom: var(--space-3);
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
