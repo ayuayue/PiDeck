@@ -1142,7 +1142,7 @@
   overflow-y: auto;
   padding: var(--space-5);
   position: relative;
-  min-height: 320px;
+  min-height: var(--drawer-width);
   /* 内容区与顶栏/侧栏同底，卡片自身再靠 border 分层 */
   background: var(--color-bg-panel);
 }
