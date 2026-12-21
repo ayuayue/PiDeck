@@ -300,7 +300,7 @@
   --list-item-default: var(--control-height-lg);
   --list-item-rich: var(--space-12);
   --shadow-border: 0 0 0 1px rgba(9, 9, 11, 0.06);
-  --shadow-popover: 0 4px 6px -1px rgba(9, 9, 11, 0.1), 0 2px 4px -2px rgba(9, 9, 11, 0.1);
+  --shadow-popover: 0 var(--space-1) 6px -1px rgba(9, 9, 11, 0.1), 0 2px var(--space-1) -2px rgba(9, 9, 11, 0.1);
   --shadow-modal: 0 10px 15px -3px rgba(9, 9, 11, 0.1), 0 4px 6px -4px rgba(9, 9, 11, 0.1);
   --shadow-composer: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
   /* 输入框默认浮起阴影（参考 dsh-web composer 的 shadow-lv2）：比 shadow-composer 更柔和的
@@ -317,7 +317,7 @@
      含 beui 安装组件（主题层统一，不改组件文件）。场景语义阴影（popover/modal/
      composer/drawer）优先于尺寸档使用。 */
   --shadow-sm: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(9, 9, 11, 0.07), 0 2px 4px -2px rgba(9, 9, 11, 0.06);
+  --shadow-md: 0 var(--space-1) 6px -1px rgba(9, 9, 11, 0.07), 0 2px var(--space-1) -2px rgba(9, 9, 11, 0.06);
   --shadow-lg: 0 10px 15px -3px rgba(9, 9, 11, 0.08), 0 4px 6px -4px rgba(9, 9, 11, 0.07);
   --shadow-xl: 0 20px 25px -5px rgba(9, 9, 11, 0.09), 0 8px 10px -6px rgba(9, 9, 11, 0.07);
   --shadow-2xl: 0 25px 50px -12px rgba(9, 9, 11, 0.12);
@@ -699,10 +699,10 @@
   --color-logo-green-mid: #6b7280;
   --color-logo-green-deep: #4b5563;
   --shadow-border: 0 0 0 1px rgba(255, 255, 255, 0.08);
-  --shadow-popover: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+  --shadow-popover: 0 var(--space-1) 6px -1px rgba(0, 0, 0, 0.4), 0 2px var(--space-1) -2px rgba(0, 0, 0, 0.3);
   --shadow-modal: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.35);
   --shadow-composer: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
-  --shadow-composer-lifted: 0 2px 16px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-composer-lifted: 0 2px var(--space-4) rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-composer-focused:
     inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 28%, transparent),
     0 6px 22px rgba(0, 0, 0, 0.46),
@@ -711,7 +711,7 @@
   /* 尺寸档阴影暗色侧：与 --shadow-popover/modal 的暗色深度（0.4/0.45/0.35）同家族，
      按档位递增，避免暗色下浮层「发飘」 */
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 var(--space-1) 6px -1px rgba(0, 0, 0, 0.4), 0 2px var(--space-1) -2px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.35);
   --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
   --shadow-2xl: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
