@@ -2624,7 +2624,7 @@ select:focus-visible {
    入场 200ms 内，避免框内内容二次闪烁；关闭时动画不重播（类不变），
    子元素保持结束态随 content 一起淡出。 */
 .dialog-stagger > * {
-  animation: dialog-stagger-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dialog-stagger-in 220ms var(--ease-out-quint) both;
 }
 .dialog-stagger > *:nth-child(1) { animation-delay: 40ms; }
 .dialog-stagger > *:nth-child(2) { animation-delay: 70ms; }
@@ -2661,7 +2661,7 @@ select:focus-visible {
    样式，会被顶成 left:0/top:0 —— 表现为二级菜单先在父菜单左上角闪一下再瞬移
    到位（父菜单包裹层本身带 transform，正好是它的包含块原点）。 */
 .dropdown-stagger > *:not([data-radix-popper-content-wrapper]) {
-  animation: dropdown-stagger-in 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: dropdown-stagger-in 180ms var(--ease-out-quint) backwards;
 }
 .dropdown-stagger > *:nth-child(1) { animation-delay: 30ms; }
 .dropdown-stagger > *:nth-child(2) { animation-delay: 60ms; }
@@ -2702,7 +2702,7 @@ select:focus-visible {
    （react-resizable-panels 用内联 flexGrow 控尺寸，程序化 setLayout 因而可过渡）；
    拖拽时属性不存在，直接操作不带阻尼。窗口由 SessionView 的 terminalCollapseAnimating 驱动。 */
 .session-v-group[data-terminal-collapse-anim="true"] > [data-panel] {
-  transition: flex-grow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: flex-grow 160ms var(--ease-out-quint);
 }
 .session-v-timeline,
 .session-v-terminal {
@@ -2967,7 +2967,7 @@ select:focus-visible {
     color-mix(in srgb, var(--color-text-primary) 12%, transparent);
   cursor: pointer;
   transition:
-    bottom 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    bottom 120ms var(--ease-out-quint),
     background 0.2s ease,
     color 0.2s ease,
     border-color 0.2s ease,
@@ -3043,7 +3043,7 @@ select:focus-visible {
   box-shadow: var(--terminal-shadow, 0 -2px 8px -4px var(--terminal-border));
   z-index: 60;
   will-change: transform;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 180ms var(--ease-out-quint);
 }
 .terminal-dock[data-motion-state="hidden"] {
   transform: translate3d(0, 100%, 0);

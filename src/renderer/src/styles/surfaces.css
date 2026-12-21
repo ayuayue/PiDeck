@@ -760,7 +760,7 @@
   background: var(--color-bg-panel);
   /* tab 切换入场：内层 TabsContent 按 tab 条件挂载，挂载即播一次淡入；
      全局 reduced-motion 规则会把它压成单帧。 */
-  animation: fadeIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: fadeIn 160ms var(--ease-out-quint);
 }
 
 /* 设置分区与设置行已迁移 UI 2.0（Tailwind + shadcn，见 settings/SettingRows.tsx）：

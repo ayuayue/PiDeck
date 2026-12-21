@@ -85,7 +85,7 @@
   box-shadow: var(--shadow-xl);
   overflow: hidden;
   /* 进场对齐全局 Dialog 的 scale+fade 节奏（180ms cubic-bezier(0.22,1,0.36,1)），此前零动画硬切 */
-  animation: prompts-editor-modal-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: prompts-editor-modal-in 180ms var(--ease-out-quint);
 }
 @keyframes prompts-editor-modal-in {
   from {
@@ -734,7 +734,7 @@ html[data-theme="dark"] .scratch-pad-md mark {
    的 class 切换，过渡只挂在 togglePane 后的 180ms 窗口（data-pane-animating）内——
    sash 拖拽经 --git-pane-height 改高时窗口不在，避免拖拽橡皮筋。 */
 .git-panel[data-pane-animating="true"] section[id^="git-pane-"] {
-  transition: height 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height 160ms var(--ease-out-quint);
 }
 .git-drawer-stack {
   position: relative;
