@@ -462,6 +462,12 @@ const SETTINGS_ROW_ANCHORS = [
 	},
 	{
 		tab: "appearance",
+		slug: "appearance-lite-mode",
+		labelKey: "settings.liteMode.title",
+		keywords: ["极简模式", "低内存", "省内存", "精简模式", "lite mode", "low memory"],
+	},
+	{
+		tab: "appearance",
 		slug: "appearance-modules",
 		labelKey: "settings.modules.title",
 		keywords: ["隐藏模块", "功能模块", "隐藏", "显示模块", "hide", "modules", "收起", "dsh", "飞书", "桌宠", "生图", "功能提示", "响应提示", "tips", "定时任务", "智能体", "automation", "agents"],

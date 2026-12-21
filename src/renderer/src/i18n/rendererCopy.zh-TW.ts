@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 7cc47fb48406f69d179db7e07343aec02a5c0d1cf3f3ba7e579a0c5333ba45ce（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 36115878a9cf5e714fc55c6d7ccb48af651e4b38450ae3feca1c025dcbb6449c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -5460,6 +5460,11 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.sectionFonts": "字型",
 	"settings.sectionChatLayout": "聊天排版",
 	"settings.sectionWindowStyle": "視窗樣式",
+	"settings.liteMode.section": "極簡模式",
+	"settings.liteMode.sectionDesc": "給記憶體緊張或只要聊天的使用者：一個開關壓住常駐開銷，不刪配置、不打斷正在跑的會話。",
+	"settings.liteMode.title": "開啟極簡模式",
+	"settings.liteMode.desc": "關閉預熱程序、輸入預測、自動標題和公告彈窗，閒置會話 1 分鐘後釋放且不保留後臺程序，並收起飛書、桌寵、生圖等入口。關掉後這些設定回到你原來的值；已隱藏的入口裡，你自己藏過的仍然藏著。新建或重啟會話後，標題和預熱才完全按新狀態生效。",
+	"settings.liteMode.locked": "極簡模式已接管這項。關掉極簡模式後可以單獨調整。",
 	"settings.navigationMode": "導航模式",
 	"settings.navigationTabs": "標籤模式",
 	"settings.navigationSimple": "簡潔模式",
