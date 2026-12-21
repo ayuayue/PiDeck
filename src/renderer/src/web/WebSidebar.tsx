@@ -183,7 +183,7 @@ function SessionRows(props: { sessions: WebSession[]; runtimeFor: (sessionId: st
 			)}
 			{/* 会话操作面板：跨端 BottomSheet，大触控行，不被侧栏右缘裁剪 */}
 			<WebBottomSheet open={Boolean(menuSession)} onOpenChange={(open) => !open && setMenuSessionId(null)} title={menuSession?.title || t("web.sessionMenu")}>
-				<ul className="pb-[max(env(safe-area-inset-bottom),0.5rem)]">
+				<ul className="pb-[max(env(safe-area-inset-bottom),var(--space-2))]">
 					<li>
 						<button type="button" className="flex h-12 w-full items-center gap-3 px-4 text-left text-sm text-foreground transition-colors hover:bg-muted/60 active:bg-muted" onClick={() => runAction("rename")}>
 							<Pencil className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />

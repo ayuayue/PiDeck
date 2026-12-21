@@ -22,7 +22,7 @@ export function WebDraftProjectPicker(props: { projects: WebProject[]; projectId
 				<ChevronDown className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
 			</button>
 			<WebBottomSheet open={open} onOpenChange={setOpen} title={t("web.draftProjectPick")}>
-				<div className="flex flex-col gap-1 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+				<div className="flex flex-col gap-1 p-2 pb-[max(var(--space-2),env(safe-area-inset-bottom))]">
 					{projects.map((project) => {
 						const selected = project.id === current.id;
 						return (

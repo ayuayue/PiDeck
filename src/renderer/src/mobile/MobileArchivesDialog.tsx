@@ -105,7 +105,7 @@ export function MobileArchivesDialog({ management, state, session, queued, strea
 			}}
 		>
 			{/* scroll-ok: nested 外层只容纳固定标题、当前会话与筛选；无限归档列表在下面独立接入 VirtualStack。 */}
-			<DialogContent data-archive-sheet className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-[calc(100%-1.5rem)] flex-col gap-3 overflow-y-auto p-5" onOpenAutoFocus={(event) => event.preventDefault()}>
+			<DialogContent data-archive-sheet className="flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-var(--space-8))] w-[calc(100%-var(--space-6))] flex-col gap-3 overflow-y-auto p-5" onOpenAutoFocus={(event) => event.preventDefault()}>
 				<DialogHeader className="shrink-0 px-8 text-center">
 					<DialogTitle>{t("web.mobileArchives")}</DialogTitle>
 				</DialogHeader>
