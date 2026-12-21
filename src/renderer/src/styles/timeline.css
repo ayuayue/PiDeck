@@ -810,8 +810,8 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  min-width: 17px;
-  height: 17px;
+  min-width: var(--line-height-caption);
+  height: var(--line-height-caption);
   border-radius: 50%;
   background: var(--color-bg-muted);
   color: var(--color-text-tertiary);
