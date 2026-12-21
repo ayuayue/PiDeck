@@ -273,7 +273,7 @@
      这条列原来 right: 0，连同 pointer-events-auto 一起盖住了右缘整列 —— 滚动条就在这 12px 里，
      用户在边缘拖动会命中刻度而不是滚动条，观感就是「滑不上去 / 拖不动」（2026-11 真机）。
      取平台槽宽与时间线滑块 16px 热区中的较大值，避免刻度抢走拖动。 */
-  right: max(16px, var(--rail-inset, 12px));
+  right: max(var(--space-4), var(--rail-inset, var(--space-3)));
   top: 150px;
 }
 
