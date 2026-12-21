@@ -2024,7 +2024,7 @@
   cursor: pointer;
 }
 .file-node-icon {
-  width: 24px;
+  width: var(--control-height-xs);
   /* 目录用 lucide 描边 Folder：颜色取 Seti 灰（--file-icon-folder → grey），
      避免整树目录被染成同一实心色块（文件行 Seti 图标由 inline style 覆盖此色）。 */
   color: var(--file-icon-folder);
