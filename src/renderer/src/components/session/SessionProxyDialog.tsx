@@ -120,7 +120,7 @@ export function SessionProxyDialog(props: { sessionId: string; onClose: () => vo
 				if (!next) props.onClose();
 			}}
 		>
-			<DialogContent showCloseButton={false} className="flex max-h-[min(560px,calc(100vh-48px))] w-[min(420px,calc(100vw-48px))] flex-col gap-0 p-0">
+			<DialogContent showCloseButton={false} className="flex max-h-[min(560px,calc(100vh-var(--space-12)))] w-[min(420px,calc(100vw-var(--space-12)))] flex-col gap-0 p-0">
 				{/* 头部 */}
 				<div className="flex flex-col gap-1 border-b border-border/60 px-4 py-3">
 					<DialogTitle asChild>

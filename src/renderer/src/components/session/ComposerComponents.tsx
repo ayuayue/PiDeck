@@ -778,7 +778,7 @@ export function ComposerBottomBar(props: {
 export function PickerDialog(props: { title: string; hint?: string; onClose: () => void; className?: string; children: ReactNode }) {
 	return (
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex max-h-[min(680px,calc(100vh-48px))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-48px))]", props.className)}>
+			<DialogContent showCloseButton={false} className={cn("flex max-h-[min(680px,calc(100vh-var(--space-12)))] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-var(--space-12)))]", props.className)}>
 				<DialogHeader className="flex-row items-center justify-between px-4 py-3">
 					<div className="grid gap-1">
 						<DialogTitle>{props.title}</DialogTitle>
@@ -816,7 +816,7 @@ export function CommandPickerDialog(props: {
 }) {
 	return (
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex max-h-[min(680px,calc(100vh-48px))] flex-col overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-48px))]", props.className)}>
+			<DialogContent showCloseButton={false} className={cn("flex max-h-[min(680px,calc(100vh-var(--space-12)))] flex-col overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-var(--space-12)))]", props.className)}>
 				<CommandPickerPanel
 					title={props.title}
 					hint={props.hint}
