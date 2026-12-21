@@ -673,7 +673,7 @@ function EnabledModelsInput(props: {
 					{[...selected].map((fullKey) => (
 						<span
 							key={fullKey}
-							className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2 pr-1 font-mono text-xs leading-[18px] whitespace-nowrap text-text-primary"
+							className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2 pr-1 font-mono text-xs leading-[var(--line-height-caption)] whitespace-nowrap text-text-primary"
 						>
 							<span>{fullKey}</span>
 							<Button
@@ -690,7 +690,7 @@ function EnabledModelsInput(props: {
 							</Button>
 						</span>
 					))}
-					<span className="text-xs leading-[18px] text-text-tertiary">{selected.size === 0 ? t("config.settings.enabledModelsPlaceholder") : `${selected.size} ${t("config.settings.enabledModelsSelected")}`}</span>
+					<span className="text-xs leading-[var(--line-height-caption)] text-text-tertiary">{selected.size === 0 ? t("config.settings.enabledModelsPlaceholder") : `${selected.size} ${t("config.settings.enabledModelsSelected")}`}</span>
 				</div>
 			</PopoverTrigger>
 			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-var(--space-12)))] p-0">

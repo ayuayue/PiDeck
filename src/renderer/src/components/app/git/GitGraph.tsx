@@ -740,7 +740,7 @@ export function SourceControlGraph(props: GitGraphProps) {
 													</span>
 													<span className="min-w-[48px] flex-[0_1_78px] truncate text-xs text-[var(--git-desc-fg)]">{commit.authorName}</span>
 												</span>
-												{ref && <span className={`max-w-[108px] truncate rounded-full border border-current px-2 text-xs font-medium leading-[18px]${ref.kind === "branch" ? " text-[var(--git-modified)]" : " text-[var(--git-conflict)]"}`}>{ref.label}</span>}
+												{ref && <span className={`max-w-[108px] truncate rounded-full border border-current px-2 text-xs font-medium leading-[var(--line-height-caption)]${ref.kind === "branch" ? " text-[var(--git-modified)]" : " text-[var(--git-conflict)]"}`}>{ref.label}</span>}
 											</button>
 											{/* 不再挂 animate-in/fade-in：twMerge 会把 animate-* 判同组，保留会盖掉高度动画。 */}
 											<CollapsibleContent className="min-w-0">

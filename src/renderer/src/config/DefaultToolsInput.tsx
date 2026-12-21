@@ -45,14 +45,14 @@ export function DefaultToolsInput(props: {
 			<PopoverTrigger asChild>
 				<div className="flex min-h-[38px] w-full min-w-0 cursor-pointer flex-wrap items-center gap-1 rounded-sm border border-border-subtle bg-popover px-2 py-1 transition-colors duration-fast hover:border-border-strong">
 					{effective.length === 0 ? (
-						<span className="text-xs leading-[18px] text-danger">{t("config.tools.allDisabled")}</span>
+						<span className="text-xs leading-[var(--line-height-caption)] text-danger">{t("config.tools.allDisabled")}</span>
 					) : (
 						effective.map((name) => {
 							const incremental = incrementalNames.has(name);
 							return (
 								<span
 									key={name}
-									className={`inline-flex h-6 items-center rounded-full border pl-2 pr-1 font-mono text-xs leading-[18px] whitespace-nowrap text-text-primary ${incremental ? "border-[color-mix(in_srgb,var(--color-accent)_40%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_10%,var(--color-bg-panel))]" : "border-border-subtle bg-bg-hover"}`}
+									className={`inline-flex h-6 items-center rounded-full border pl-2 pr-1 font-mono text-xs leading-[var(--line-height-caption)] whitespace-nowrap text-text-primary ${incremental ? "border-[color-mix(in_srgb,var(--color-accent)_40%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_10%,var(--color-bg-panel))]" : "border-border-subtle bg-bg-hover"}`}
 								>
 									<span>{name}</span>
 									{isCustom ? (
@@ -73,7 +73,7 @@ export function DefaultToolsInput(props: {
 							);
 						})
 					)}
-					<span className="text-xs leading-[18px] text-text-tertiary">{isCustom ? `${effective.length} ${t("config.tools.enabledCount")}` : t("config.tools.usingDefault")}</span>
+					<span className="text-xs leading-[var(--line-height-caption)] text-text-tertiary">{isCustom ? `${effective.length} ${t("config.tools.enabledCount")}` : t("config.tools.usingDefault")}</span>
 				</div>
 			</PopoverTrigger>
 			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(520px,calc(100vw-var(--space-12)))] p-0">

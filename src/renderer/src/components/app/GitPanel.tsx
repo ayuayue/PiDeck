@@ -845,11 +845,11 @@ export function GitPanel(props: GitPanelProps) {
 										{/* 未装 git 的空状态用统一的 lucide 矢量图标（三角警示 + 弱化色），弃用 emoji ⚡（跨平台字形不稳、显糙） */}
 										<TriangleAlert aria-hidden size={32} strokeWidth={1.5} className="text-text-tertiary" />
 										<div className="text-sm font-semibold text-text-primary">{t("git.gitNotInstalled")}</div>
-										<div className="max-w-[360px] text-xs leading-[22px] text-text-tertiary">{t("git.gitNotInstalledDesc")}</div>
+										<div className="max-w-[360px] text-xs leading-[var(--line-height-body)] text-text-tertiary">{t("git.gitNotInstalledDesc")}</div>
 									</div>
 								) : notAGitRepo ? (
 									<div className="flex flex-col items-center gap-4 px-4 py-8 text-center">
-										<div className="text-control leading-[22px] text-[var(--git-desc-fg)]">{t("git.notAGitRepo")}</div>
+										<div className="text-control leading-[var(--line-height-body)] text-[var(--git-desc-fg)]">{t("git.notAGitRepo")}</div>
 										<Button type="button" variant="ghost" size="sm" className=" h-auto px-2 text-control" disabled={initializing} onClick={() => void doInitRepo()}>
 											{initializing ? <Loader2 size={14} className="animate-pideck-spin" /> : t("git.initRepo")}
 										</Button>
@@ -860,7 +860,7 @@ export function GitPanel(props: GitPanelProps) {
 											<ContextMenuTrigger asChild>
 												<Textarea
 													ref={commitInputRef}
-													className="git-scm-input min-h-14 max-h-[100px] w-full resize-y rounded-sm border border-[var(--git-input-border)] bg-[var(--git-input-bg)] px-2 py-1 text-control leading-[20px] text-[var(--git-panel-fg)] outline-none placeholder:text-[var(--git-desc-fg)]"
+													className="git-scm-input min-h-14 max-h-[100px] w-full resize-y rounded-sm border border-[var(--git-input-border)] bg-[var(--git-input-bg)] px-2 py-1 text-control leading-[var(--line-height-control)] text-[var(--git-panel-fg)] outline-none placeholder:text-[var(--git-desc-fg)]"
 													placeholder={t("git.commitPlaceholder", {
 														branch: props.currentBranch ?? "HEAD",
 													})}
