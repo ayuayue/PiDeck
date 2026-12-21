@@ -368,7 +368,7 @@
   width: 100%;
   max-width: 100%;
   border: none;
-  background: #fff;
+  background: var(--color-bg-panel);
 }
 
 /* UA 切换同时约束 webview 视口宽度，让响应式站点真正进入移动/平板布局。 */
