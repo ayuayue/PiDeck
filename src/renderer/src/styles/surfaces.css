@@ -9,8 +9,8 @@
   height: auto;
   min-height: 68px;
   align-items: flex-start;
-  padding-top: 16px;
-  padding-bottom: 16px;
+  padding-top: var(--space-4);
+  padding-bottom: var(--space-4);
 }
 .feedback-header small {
   display: block;
@@ -41,7 +41,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: 12px 16px;
+  padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--color-border-subtle);
   background: var(--color-bg-muted);
 }
@@ -93,7 +93,7 @@
 .codex-import-body {
   min-height: 260px;
   overflow: auto;
-  padding: 12px;
+  padding: var(--space-3);
 }
 .codex-import-empty {
   min-height: 240px;
@@ -134,7 +134,7 @@
   background: var(--color-bg-active);
 }
 .codex-session-row input {
-  margin-top: 4px;
+  margin-top: var(--space-1);
 }
 .codex-session-main {
   min-width: 0;
@@ -201,7 +201,7 @@
 }
 .codex-subagent-toggle {
   justify-self: start;
-  margin-left: 40px;
+  margin-left: var(--space-10);
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -225,7 +225,7 @@
   background: var(--color-bg-muted);
 }
 .codex-orphan-subagents-title {
-  margin-left: 4px;
+  margin-left: var(--space-1);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
 }
@@ -509,7 +509,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 20px;
+  padding: var(--space-3) var(--space-5);
   border-bottom: 1px solid var(--color-border-subtle);
   background: var(--color-bg-panel);
 }
@@ -551,7 +551,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   font-family: var(--font-family-business);
@@ -687,7 +687,7 @@
 .picker-preview-inline {
   flex: 1;
   min-height: 0;
-  padding: 12px;
+  padding: var(--space-3);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
@@ -697,7 +697,7 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 12px;
+  padding: var(--space-3);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-caption);
   line-height: 1.6;
@@ -776,8 +776,8 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 8px 12px;
-  margin-bottom: 12px;
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-3);
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--color-warning) 15%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-warning) 30%, transparent);
@@ -843,7 +843,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-top: 8px;
+  margin-top: var(--space-2);
 }
 /* WSL 用户验证行：输入框 + 验证按钮 */
 .setting-wsl-user-row {
@@ -853,7 +853,7 @@
 }
 /* WSL 验证结果反馈 */
 .setting-wsl-validation {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   display: flex;
@@ -892,7 +892,7 @@
   height: 10px;
   border-radius: 50%;
   flex-shrink: 0;
-  margin-top: 4px;
+  margin-top: var(--space-1);
   transition: background-color var(--transition-base) ease, box-shadow var(--transition-base) ease;
 }
 .pi-status-dot.online {
@@ -938,7 +938,7 @@
   font-size: var(--font-size-control);
 }
 .setting-pi-wsl-config {
-  margin: 8px 0 4px 0;
+  margin: var(--space-2) 0 var(--space-1) 0;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -1265,7 +1265,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  margin-left: 8px;
+  margin-left: var(--space-2);
   padding: 1px var(--space-1);
   border-radius: var(--radius-pill);
   background: var(--color-success-soft);
@@ -1507,7 +1507,7 @@
 
 .config-models-section {
   /* 模型列表是展开区的第二个业务分组，独立成面板以避免裸表格观感。 */
-  margin: 0 16px 16px;
+  margin: 0 var(--space-4) var(--space-4);
   padding: var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
@@ -1520,7 +1520,7 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin: 0 0 12px;
+  margin: 0 0 var(--space-3);
   font-size: var(--font-size-control);
   font-weight: 600;
   color: var(--color-text-primary);
@@ -1619,7 +1619,7 @@
 
 /* 测试连接结果面板 */
 .config-test-result {
-  margin: 8px 0 0 0;
+  margin: var(--space-2) 0 0 0;
   border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid;
@@ -1672,7 +1672,7 @@
 }
 
 .config-test-hint {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   padding: var(--space-2) var(--space-3);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-warning) 8%, transparent);
@@ -1687,7 +1687,7 @@
   height: var(--control-height-md);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-sm);
-  padding: 0 12px;
+  padding: 0 var(--space-3);
   font-size: var(--font-size-control);
   background: var(--color-bg-panel);
   color: var(--color-text-primary);
@@ -1940,7 +1940,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
 }
 
 .message-image {
@@ -1965,7 +1965,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 40px;
+  padding: var(--space-10);
 }
 
 .image-preview-modal img {
@@ -2022,7 +2022,7 @@
   background: var(--rpc-log-input-bg);
   color: var(--rpc-log-text);
   border-radius: var(--radius-md);
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   font-size: var(--font-size-caption);
   cursor: pointer;
 }
@@ -2033,7 +2033,7 @@
 .rpc-log-list {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 0;
+  padding: var(--space-1) 0;
   font-family: var(--font-family-mono);
   font-size: var(--font-size-caption);
 }
@@ -2044,7 +2044,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 4px 16px;
+  padding: var(--space-1) var(--space-4);
   line-height: 1.6;
   cursor: pointer;
 }
@@ -2092,7 +2092,7 @@
 }
 .rpc-log-detail {
   margin: 0;
-  padding: 8px 16px 8px 40px;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-10);
   background: var(--rpc-log-detail-bg);
   color: var(--rpc-log-detail-text);
   font-size: var(--font-size-micro);
@@ -2102,12 +2102,12 @@
 }
 /* 模型请求行展开时的加载/缺失提示（与 pre 同缩进，但不用等宽块底色） */
 .rpc-log-detail-note {
-  padding: 8px 16px 8px 40px;
+  padding: var(--space-2) var(--space-4) var(--space-2) var(--space-10);
   color: var(--rpc-log-muted);
   font-size: var(--font-size-micro);
 }
 .rpc-log-empty {
-  padding: 40px;
+  padding: var(--space-10);
   text-align: center;
   color: var(--rpc-log-muted);
 }
@@ -2134,7 +2134,7 @@
   align-items: center;
   gap: var(--space-1);
   width: 100%;
-  padding: 4px 8px;
+  padding: var(--space-1) var(--space-2);
   border: 0;
   background: transparent;
   color: var(--color-text-secondary);
@@ -2548,14 +2548,14 @@ div.fixed.inset-0.z-50 {
 }
 
 .file-diff-hint {
-  margin-left: 12px;
+  margin-left: var(--space-3);
   font-weight: 400;
   font-size: var(--font-size-control);
   color: var(--color-text-tertiary);
   animation: file-diff-hint-fade 3s ease-in-out forwards;
 }
 .file-diff-hint.saved {
-  margin-left: 8px;
+  margin-left: var(--space-2);
   color: var(--color-success);
 }
 
@@ -2607,7 +2607,7 @@ div.fixed.inset-0.z-50 {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: var(--space-4);
   background: repeating-conic-gradient(var(--color-bg-muted) 0% 25%, var(--color-bg-panel) 0% 50%) 50% / 24px 24px;
   overflow: auto;
 }
@@ -2661,7 +2661,7 @@ div.fixed.inset-0.z-50 {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: var(--space-6);
   background-color: var(--color-bg-app);
   background-image: radial-gradient(
     900px 480px at 50% 0%,
@@ -2693,7 +2693,7 @@ div.fixed.inset-0.z-50 {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  padding: 4px 12px;
+  padding: var(--space-1) var(--space-3);
   margin-bottom: var(--space-3);
   border-radius: 999px;
   font-size: 12px;
@@ -2711,7 +2711,7 @@ div.fixed.inset-0.z-50 {
 }
 
 .app-error-boundary-title {
-  margin: 0 0 8px;
+  margin: 0 0 var(--space-2);
   font-size: 20px;
   font-weight: 600;
   line-height: 1.4;
@@ -2730,7 +2730,7 @@ div.fixed.inset-0.z-50 {
 }
 
 .app-error-boundary-stack {
-  margin: 20px auto 0;
+  margin: var(--space-5) auto 0;
   max-width: 440px;
   text-align: left;
   border-radius: var(--radius-sm, 6px);

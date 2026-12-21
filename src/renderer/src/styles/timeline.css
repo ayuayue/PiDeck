@@ -333,7 +333,7 @@
   gap: var(--space-2);
   overflow: hidden;
   min-height: 44px;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   /* 运行占位卡走白卡语言（2026-10 去阴影/渐变）：运行身份只留在边框的一缕 accent
      与图标 pulse 上，卡片本体与折叠条/代码块同档，过程层整体退后。 */
   border: 1px solid color-mix(in srgb, var(--color-accent) 22%, var(--color-border-subtle));
@@ -585,7 +585,7 @@
   /* 数字是重点，不参与收缩：窄面板下让右侧功能提示先截断（它有 truncate） */
   flex: 0 0 auto;
   white-space: nowrap;
-  margin-left: 4px;
+  margin-left: var(--space-1);
   padding-left: var(--space-2);
   border-left: 1px solid var(--color-border-subtle);
 }
@@ -778,7 +778,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  margin-bottom: 8px;
+  margin-bottom: var(--space-2);
   font-size: var(--font-size-sm);
   font-weight: 600;
   line-height: var(--line-height-sm);
@@ -1033,7 +1033,7 @@
 .ask-inline-bar input {
   height: 32px;
   min-height: 32px;
-  padding: 0 8px;
+  padding: 0 var(--space-2);
   font-size: var(--font-size-chat-detail);
 }
 .ask-inline-bar textarea {
@@ -1520,7 +1520,7 @@
   gap: 2px;
   max-width: min(100%, 280px);
   overflow: hidden;
-  padding: 1px 4px 1px 2px;
+  padding: 1px var(--space-1) 1px 2px;
   margin: 0 1px;
   border: none;
   border-radius: var(--radius-xs);

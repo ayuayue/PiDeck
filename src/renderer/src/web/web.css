@@ -550,9 +550,9 @@
     opacity: 1;
   }
   .app.wechat-shell .composer {
-    padding-right: 8px;
-    padding-left: 8px;
-    padding-bottom: 8px;
+    padding-right: var(--space-2);
+    padding-left: var(--space-2);
+    padding-bottom: var(--space-2);
   }
   .app.wechat-shell .composer-box {
     min-height: 0;

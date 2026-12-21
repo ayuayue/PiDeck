@@ -1639,7 +1639,7 @@ select:focus-visible {
   min-height: var(--window-drag-height);
   min-width: 0;
   max-width: 100%;
-  padding-right: 8px;
+  padding-right: var(--space-2);
   overflow: hidden;
   -webkit-app-region: drag;
 }
@@ -1995,7 +1995,7 @@ select:focus-visible {
   flex: 0 0 auto;
   width: 16px;
   height: 16px;
-  margin-left: 4px;
+  margin-left: var(--space-1);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
   color: var(--color-text-tertiary);
@@ -2181,7 +2181,7 @@ select:focus-visible {
 }
 /* 分支名预览：提示用户输入经 slugify 后的实际分支名 */
 .worktree-create-preview {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-md);
   background: color-mix(
@@ -2420,7 +2420,7 @@ select:focus-visible {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin: var(--space-2) var(--space-3) var(--space-1) 40px;
+  margin: var(--space-2) var(--space-3) var(--space-1) var(--space-10);
   color: var(--color-text-tertiary);
   font-size: var(--font-size-caption);
   line-height: var(--line-height-caption);
@@ -3086,7 +3086,7 @@ select:focus-visible {
   position: relative;
   min-height: 0;
   overflow: auto;
-  padding: 8px 12px;
+  padding: var(--space-2) var(--space-3);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-control);
   line-height: 1.6;
@@ -3116,7 +3116,7 @@ select:focus-visible {
   align-items: flex-start;
   justify-content: center;
   gap: var(--space-2);
-  padding: 20px 40px;
+  padding: var(--space-5) var(--space-10);
   color: var(--color-text-tertiary);
   background: var(--color-bg-panel);
   font-size: var(--font-size-body);
