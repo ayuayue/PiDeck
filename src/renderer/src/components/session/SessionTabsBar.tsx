@@ -484,7 +484,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 				// 左内距只在侧栏展开时固定 16px：侧栏收起后本栏顶到窗口左缘，mac 上必须
 				// 让位系统红绿灯——留给 foundation.css 的 .list-collapsed 规则算
 				// calc(红绿灯宽 + 8px)，这里写死会把它盖掉（utilities 层高于 legacy）。
-				props.simple && cn("simple-session-header border-0 bg-transparent", !props.listCollapsed && "[--session-tabs-left-inset:16px]"),
+				props.simple && cn("simple-session-header border-0 bg-transparent", !props.listCollapsed && "[--session-tabs-left-inset:var(--space-4)]"),
 			)}
 			style={
 				{
