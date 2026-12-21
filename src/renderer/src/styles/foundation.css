@@ -1313,7 +1313,7 @@ select:focus-visible {
   border-radius: 26px;
   background: transparent;
   color: var(--color-text-inverse);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 18px var(--space-10) rgba(0, 0, 0, 0.3);
 }
 .boot-logo svg,
 .boot-logo img {
