@@ -245,6 +245,22 @@ test("listShortcutFiles: 递归收集 .lnk，读不动的目录跳过", () => {
 	}
 });
 
+test("仅扫描到本程序显式 AUMID 且无冲突时才允许 Dev 直接激活通知", (t) => {
+	const h = createHarness();
+	t.after(h.cleanup);
+	h.module.registerTaskbarIdentityAumid(AUMID);
+	assert.equal(h.module.ownsTaskbarShortcutIdentity(), false);
+	const file = h.addShortcut("PiDeck.lnk", {});
+	h.module.syncTaskbarShortcutIcon({ style: "custom" });
+	assert.equal(h.module.ownsTaskbarShortcutIdentity(), false);
+	h.shortcuts.get(file).appUserModelId = AUMID;
+	h.module.registerTaskbarIdentityAumid(AUMID);
+	h.module.syncTaskbarShortcutIcon({ style: "custom" });
+	assert.equal(h.module.ownsTaskbarShortcutIdentity(), true, "图标无需重写时也识别已有快捷方式");
+	h.module.registerTaskbarIdentityAumid(AUMID);
+	assert.equal(h.module.ownsTaskbarShortcutIdentity(), false);
+});
+
 test("syncTaskbarShortcutIcon: 目标为本程序的快捷方式换成当前 logo 的 ICO", () => {
 	const harness = createHarness();
 	try {
@@ -262,6 +278,7 @@ test("syncTaskbarShortcutIcon: 目标为本程序的快捷方式换成当前 log
 		harness.module.registerTaskbarIdentityAumid(AUMID);
 		harness.module.syncTaskbarShortcutIcon({ style: "custom", customLogoDataUrl: "data:image/png;base64,AAA" });
 
+		assert.equal(harness.module.ownsTaskbarShortcutIdentity(), false, "Electron.lnk 冲突时保留深链激活");
 		assert.equal(harness.warnings.length, 1, "同 AUMID 却指向别的程序：要指认得出来（正是任务栏图标被接管的现场）");
 		assert.match(String(harness.warnings[0][2].file), /Stale Electron\.lnk$/);
 		assert.equal(

@@ -75,13 +75,13 @@ import { isMainWindowFocused } from "./notifications/alertFocusGate";
 import { resolveNotificationLogoUri } from "./notifications/notificationToast";
 import { notifyAutomationRunFinished } from "./notifications/automationToast";
 import { createNotificationActivation, type AgentToastDeps } from "./notifications/agentToast";
-import { configureWindowsToastHost, consumeToastHostReveal, stopWindowsToastHost } from "./notifications/windowsToastHost";
+import { configureWindowsToastHost, stopWindowsToastHost } from "./notifications/windowsToastHost";
 import { extractFocusTargetFromArgv } from "./utils/focusTarget";
 import type { Project, StartupWindowMode } from "../shared/types";
 import { isLocalProject, isRemoteProject } from "../shared/projectLocation";
 import type { DataEnvMode } from "../shared/types/dataEnv";
 import { applyTrayLogoStyle, applyWindowLogoStyle } from "./appWindowLogo";
-import { registerTaskbarIdentityAumid, resolveAppUserModelId, syncTaskbarShortcutIcon } from "./appTaskbarIdentity";
+import { ownsTaskbarShortcutIdentity, registerTaskbarIdentityAumid, resolveAppUserModelId, syncTaskbarShortcutIcon } from "./appTaskbarIdentity";
 
 // 构建标记：npm run dist:*:dev 打包时由 vite define 注入 true（构建期替换，非运行时环境变量）。
 declare const __PIDECK_DEV_BUILD__: boolean;
@@ -203,9 +203,8 @@ app.commandLine.appendSwitch("js-flags", mainProcessJsFlags());
 if (process.platform === "win32") {
 	const appUserModelId = resolveAppUserModelId({ isDevBuild, devUserDataDirName, devGitBranch });
 	app.setAppUserModelId(appUserModelId);
-	// dev 通道（未打包与 dev 安装包）与未打包 Electron 共用 AUMID，foreground toast 可能被开始菜单里
-	// 目标为裸 electron.exe 的 Electron.lnk 接走；dev 通道保留 Electron 自带 protocol 深链唤回。
-	configureWindowsToastHost(appUserModelId, () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.getNativeWindowHandle() : null), isDevBuild);
+	// 所有通道都在进程外弹通知。Dev 与裸 Electron 共用身份，快捷方式未确认归属时保留协议点击。
+	configureWindowsToastHost(appUserModelId, () => app.isPackaged && (!isDevBuild || ownsTaskbarShortcutIdentity()));
 	// 任务栏按钮的身份（图标）靠更新「开始菜单里目标为本程序」的快捷方式，登记 AUMID 供其匹配，
 	// 见 appTaskbarIdentity.ts（注册表 DisplayName/IconUri 只作用于通知，别往那条路上走）。
 	registerTaskbarIdentityAumid(appUserModelId);
@@ -2273,11 +2272,6 @@ function trackMainWindowVisualIntent(window: BrowserWindow): void {
  */
 function revealMainWindow(window: BrowserWindow): void {
 	if (window.isDestroyed()) return;
-	// 宿主已前置时不打断系统动画；窗口重建或仍隐藏时不能吞掉唤回请求。
-	if (process.platform === "win32" && consumeToastHostReveal() && !window.isMinimized() && window.isVisible()) {
-		if (typeof window.setSkipTaskbar === "function") window.setSkipTaskbar(false);
-		return;
-	}
 	const plan = planMainWindowReveal(mainWindowVisualIntent, { minimized: window.isMinimized(), maximized: window.isMaximized(), fullscreen: window.isFullScreen() }, { e2e: isE2E });
 	if (plan.restore) window.restore();
 	if (typeof window.setSkipTaskbar === "function") {
