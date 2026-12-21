@@ -768,7 +768,7 @@
 }
 
 .config-im-expand-caret {
-  width: 14px;
+  width: var(--font-size-body);
   color: var(--color-text-tertiary);
   font-family: var(--font-family-business);
 }

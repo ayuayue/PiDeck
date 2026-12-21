@@ -301,8 +301,8 @@
 }
 /* 任务清单勾选框：跟随主题 accent 色（不用浏览器默认蓝），尺寸对齐 13px 正文行高，焦点环与全局一致 */
 .scratch-pad-checkbox {
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   margin: 0;
   accent-color: var(--color-accent);
   cursor: pointer;
@@ -1276,8 +1276,8 @@
 }
 .skillhub-installing-dot {
   display: inline-block;
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   border: 2px solid var(--color-accent);
   border-top-color: transparent;
   border-radius: 50%;
@@ -1549,8 +1549,8 @@
 }
 
 .config-input-option input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   accent-color: var(--color-accent);
   margin: 0;
   cursor: pointer;
