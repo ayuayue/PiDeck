@@ -3,7 +3,7 @@
  * Phase 3.7: extracted from src/main/index.ts registerIpc().
  */
 
-import { app, dialog, ipcMain, net, shell } from "electron";
+import { app, dialog, ipcMain, shell } from "electron";
 import { execFile } from "node:child_process";
 
 import { ipcChannels } from "../../shared/ipc";
@@ -22,9 +22,7 @@ import { registerPiResourcePackageIpc } from "./piResourcePackageIpc";
 
 import { isValidWebTokenShape, WEB_TOKEN_EXPIRES_IN_CHOICES, type WebServiceStatusInfo } from "../../shared/types";
 import { registerMobileHostIpc } from "./mobileHostIpc";
-import { RemoteComputerStore } from "../remote/RemoteComputerStore";
-import { openRemoteComputerStream } from "../remote/RemoteComputerStream";
-import { randomUUID } from "node:crypto";
+import { registerRemoteComputerIpc } from "./remoteComputerIpc";
 import type { AppSettings, CreatePiSkillInput, ModelListReport, SessionCommandResult, SessionRuntimeTarget } from "../../shared/types";
 import { invalidatePiInstallationCache, type PiLocator } from "../pi/PiLocator";
 
@@ -1003,73 +1001,7 @@ export function registerSystemIpc(deps: SystemIpcDeps): void {
 
 	ipcMain.handle(ipcChannels.webServiceStatus, () => webServiceManager?.getStatus() ?? { running: false, host: "", port: 0, token: "", requiresAuth: false, tokenExpiresAt: null });
 	registerMobileHostIpc(getMainWindow, webServiceManager);
-	const remoteComputers = new RemoteComputerStore(app.getPath("userData"));
-	ipcMain.handle(ipcChannels.remoteComputersList, () => remoteComputers.list());
-	ipcMain.handle(ipcChannels.remoteComputersPair, (_event, input: { invitation?: unknown; code?: unknown }) => {
-		if (typeof input?.invitation !== "string" || typeof input.code !== "string") throw new Error("invalid pairing input");
-		return remoteComputers.pair({ invitation: input.invitation, code: input.code.trim() }, (url, init) => net.fetch(String(url), init), AbortSignal.timeout(75_000));
-	});
-	ipcMain.handle(ipcChannels.remoteComputersState, (_event, id: unknown) => {
-		if (typeof id !== "string") throw new Error("invalid remote computer");
-		return remoteComputers.state(id, (url, init) => net.fetch(String(url), init), AbortSignal.timeout(15_000));
-	});
-	ipcMain.handle(ipcChannels.remoteComputersMessages, (_event, id: unknown, sessionId: unknown) => {
-		if (typeof id !== "string" || typeof sessionId !== "string") throw new Error("invalid remote session");
-		return remoteComputers.messages(id, sessionId, (url, init) => net.fetch(String(url), init), AbortSignal.timeout(20_000));
-	});
-	ipcMain.handle(ipcChannels.remoteComputersPrompt, (_event, id: unknown, sessionId: unknown, message: unknown) => {
-		if (typeof id !== "string" || typeof sessionId !== "string" || typeof message !== "string") throw new Error("invalid remote prompt");
-		return remoteComputers.prompt(id, sessionId, message, (url, init) => net.fetch(String(url), init), AbortSignal.timeout(60_000));
-	});
-	const remoteStreams = new Map<string, AbortController>();
-	ipcMain.handle(ipcChannels.remoteComputersStreamOpen, async (event, id: unknown, sessionId: unknown) => {
-		if (typeof id !== "string" || typeof sessionId !== "string") throw new Error("invalid remote session");
-		const credentials = await remoteComputers.streamCredentials(id, sessionId);
-		const subscriptionId = randomUUID();
-		const controller = new AbortController();
-		remoteStreams.set(subscriptionId, controller);
-		const sender = event.sender;
-		const timeout = setTimeout(() => controller.abort(), 30 * 60_000);
-		void openRemoteComputerStream({
-			computerId: id,
-			sessionId,
-			origin: credentials.origin,
-			token: credentials.token,
-			signal: controller.signal,
-			fetchImpl: (url, init) => net.fetch(String(url), init),
-			onEvent: (streamEvent) => {
-				if (sender.isDestroyed()) return;
-				sender.send(ipcChannels.remoteComputersStreamEvent, { ...streamEvent, subscriptionId });
-			},
-		})
-			.catch((cause: unknown) => {
-				if (controller.signal.aborted || sender.isDestroyed()) return;
-				sender.send(ipcChannels.remoteComputersStreamEvent, {
-					subscriptionId,
-					computerId: id,
-					sessionId,
-					kind: "error",
-					message: cause instanceof Error ? cause.message : "remote stream failed",
-				});
-			})
-			.finally(() => {
-				clearTimeout(timeout);
-				remoteStreams.delete(subscriptionId);
-			});
-		return { subscriptionId };
-	});
-	ipcMain.handle(ipcChannels.remoteComputersStreamClose, (_event, subscriptionId: unknown) => {
-		if (typeof subscriptionId !== "string") return false;
-		const controller = remoteStreams.get(subscriptionId);
-		if (!controller) return false;
-		controller.abort();
-		remoteStreams.delete(subscriptionId);
-		return true;
-	});
-	ipcMain.handle(ipcChannels.remoteComputersRemove, (_event, id: unknown) => {
-		if (typeof id !== "string") return false;
-		return remoteComputers.remove(id);
-	});
+	registerRemoteComputerIpc();
 
 	ipcMain.handle(ipcChannels.webServiceRotateToken, () => {
 		if (!webServiceManager) throw new Error("web service not available");

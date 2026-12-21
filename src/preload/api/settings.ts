@@ -5,6 +5,7 @@
  */
 import { ipcRenderer } from "electron";
 import { ipcChannels } from "../../shared/ipc";
+import { remoteComputerIpc } from "../../shared/remoteComputerIpc";
 import { mobilePairingIpc } from "../../shared/mobilePairingIpc";
 import { subscribe } from "./ipcHelpers";
 import type { AppSettings, ExternalEditor, ExternalEditorId, ExternalEditorSetting, PiProxyTestResult, SecurityConfig, WebServiceStatusInfo } from "../../shared/types";
@@ -23,15 +24,15 @@ export const settingsApi = {
 		restartWebService: () => ipcRenderer.invoke(ipcChannels.settingsRestartWebService) as Promise<void>,
 		webServiceStatus: () => ipcRenderer.invoke(ipcChannels.webServiceStatus) as Promise<WebServiceStatusInfo>,
 		mobilePairing: (input: import("../../shared/types/mobilePairing").MobileAction) => ipcRenderer.invoke(ipcChannels.webMobilePairing, input) as Promise<import("../../shared/types/mobilePairing").MobileStatus>,
-		remoteComputers: () => ipcRenderer.invoke(ipcChannels.remoteComputersList) as Promise<import("../../shared/types/remoteComputer").RemoteComputerRecord[]>,
-		pairRemoteComputer: (input: { invitation: string; code: string }) => ipcRenderer.invoke(ipcChannels.remoteComputersPair, input) as Promise<import("../../shared/types/remoteComputer").RemoteComputerRecord>,
-		removeRemoteComputer: (id: string) => ipcRenderer.invoke(ipcChannels.remoteComputersRemove, id) as Promise<boolean>,
-		remoteComputerState: (id: string) => ipcRenderer.invoke(ipcChannels.remoteComputersState, id) as Promise<import("../../renderer/src/web/webTypes").WebState>,
-		remoteComputerMessages: (id: string, sessionId: string) => ipcRenderer.invoke(ipcChannels.remoteComputersMessages, id, sessionId) as Promise<import("../../shared/types").SessionMessagePage>,
-		remoteComputerPrompt: (id: string, sessionId: string, message: string) => ipcRenderer.invoke(ipcChannels.remoteComputersPrompt, id, sessionId, message) as Promise<{ requestId: string; agentId?: string }>,
-		openRemoteComputerStream: (id: string, sessionId: string) => ipcRenderer.invoke(ipcChannels.remoteComputersStreamOpen, id, sessionId) as Promise<{ subscriptionId: string }>,
-		closeRemoteComputerStream: (subscriptionId: string) => ipcRenderer.invoke(ipcChannels.remoteComputersStreamClose, subscriptionId) as Promise<boolean>,
-		onRemoteComputerStream: (listener: (event: import("../../shared/types/remoteComputerStream").RemoteStreamEvent) => void) => subscribe(ipcChannels.remoteComputersStreamEvent, listener),
+		remoteComputers: () => ipcRenderer.invoke(remoteComputerIpc.list) as Promise<import("../../shared/types/remoteComputer").RemoteComputerRecord[]>,
+		pairRemoteComputer: (input: { invitation: string; code: string }) => ipcRenderer.invoke(remoteComputerIpc.pair, input) as Promise<import("../../shared/types/remoteComputer").RemoteComputerRecord>,
+		removeRemoteComputer: (id: string) => ipcRenderer.invoke(remoteComputerIpc.remove, id) as Promise<boolean>,
+		remoteComputerState: (id: string) => ipcRenderer.invoke(remoteComputerIpc.state, id) as Promise<import("../../renderer/src/web/webTypes").WebState>,
+		remoteComputerMessages: (id: string, sessionId: string) => ipcRenderer.invoke(remoteComputerIpc.messages, id, sessionId) as Promise<import("../../shared/types").SessionMessagePage>,
+		remoteComputerPrompt: (id: string, sessionId: string, message: string) => ipcRenderer.invoke(remoteComputerIpc.prompt, id, sessionId, message) as Promise<{ requestId: string; agentId?: string }>,
+		openRemoteComputerStream: (id: string, sessionId: string) => ipcRenderer.invoke(remoteComputerIpc.streamOpen, id, sessionId) as Promise<{ subscriptionId: string }>,
+		closeRemoteComputerStream: (subscriptionId: string) => ipcRenderer.invoke(remoteComputerIpc.streamClose, subscriptionId) as Promise<boolean>,
+		onRemoteComputerStream: (listener: (event: import("../../shared/types/remoteComputerStream").RemoteStreamEvent) => void) => subscribe(remoteComputerIpc.streamEvent, listener),
 		mobileApk: (input: import("../../shared/types/mobilePairing").MobileApkAction) => ipcRenderer.invoke(ipcChannels.webMobileApk, input) as Promise<import("../../shared/types/mobilePairing").MobileApkInfo>,
 		pendingMobilePairingApproval: () => ipcRenderer.invoke(mobilePairingIpc.pending) as Promise<import("../../shared/types/mobilePairing").MobilePairingApprovalRequest | null>,
 		answerMobilePairingApproval: (requestId: string, choice: "allow" | "deny") => ipcRenderer.invoke(mobilePairingIpc.answer, requestId, choice) as Promise<boolean>,
