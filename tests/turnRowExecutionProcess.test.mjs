@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createTsSandbox } from "./helpers/createTsSandbox.mjs";
 import { readFileSync } from "node:fs";
 import { appUtilsSource } from "./helpers/appUtilsSources.mjs";
 
@@ -59,26 +62,35 @@ test("stale running tools stay stopped when a newer run starts", () => {
 	assert.doesNotMatch(processGroupSource, /stopped=\{Boolean\(props\.isLatestRun/);
 });
 
-test("execution summary toggle is a full-width hairline with centered execution stats", () => {
+test("execution summary aligns with the answer and wraps whole stats before a single trailing hairline", () => {
 	const css = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
-	const summaryToggle = readFileSync("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx", "utf8");
-	assert.match(summaryToggle, /className="execution-summary-toggle[\s\S]*?\bw-full\b/);
-	// 无卡片底、无边框、无圆角：只有贯穿左右的发丝线 + 居中摘要文字。
-	assert.match(summaryToggle, /\bborder-0\b/);
-	assert.match(summaryToggle, /\bbg-transparent\b/);
-	assert.doesNotMatch(summaryToggle, /rounded-/);
-	const hairlines = summaryToggle.match(/h-px min-w-4 flex-1 bg-border-subtle/g) ?? [];
-	assert.equal(hairlines.length, 2, "左右各一条 flex-1 横线，中间夹摘要");
-	assert.match(summaryToggle, /execution-summary-title/);
-	assert.match(summaryToggle, /execution-summary-stats/);
-	assert.match(summaryToggle, /ChevronRight/);
-	assert.match(summaryToggle, /text-warning/);
-	assert.match(summaryToggle, /text-danger/);
-	// CSS 旧轨已删：不残留 toggle 胶囊规则，避免与新 utility 抢属性。
+	const load = createTsSandbox({
+		stubs: {
+			react: React,
+			"../../agents/message-scroller-context": { MessageScrollerGeometryContext: React.createContext(null) },
+			"../../../i18n": { t: (key, args) => args?.summary ?? (args?.count ? key + ":" + args.count : key) },
+		},
+	});
+	const { buildProcessSummary } = load("src/renderer/src/components/session/timeline/segmentSummary.ts");
+	const { ProcessSummaryToggle } = load("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx");
+	const messages = ["running", "error", "done"].map((status) => ({ role: "tool", meta: { status, toolName: "read" } }));
+	const summary = buildProcessSummary([{ kind: "process-entry", entry: { kind: "tool-entry", group: { messages } } }], true);
+	const render = (data) => renderToStaticMarkup(React.createElement(ProcessSummaryToggle, { summary: data, expanded: false, onToggle() {} }));
+	const html = render(summary);
+	assert.match(html, /class="execution-summary-toggle[^"]*w-full[^"]*border-0[^"]*bg-transparent/);
+	assert.doesNotMatch(html, /rounded-/);
+	assert.equal(html.match(/h-px flex-1 bg-border-subtle/g)?.length, 1);
+	assert.match(html, /execution-summary-stats[^"]*flex-wrap/);
+	assert.ok(html.indexOf("execution-summary-title") < html.indexOf("h-px flex-1"));
+	assert.match(html, /animate-pideck-spin/);
+	assert.match(html, /timeline.processGroup.running.read/);
+	assert.match(html, /activity.executionToolCount:3/);
+	assert.match(html, /text-danger[^>]*>1tool.failedSuffix/);
+	const settled = render({ ...summary, activity: undefined, retryCount: 1, interimCount: 2 });
+	assert.doesNotMatch(settled, /animate-pideck-spin/);
+	assert.match(settled, /text-warning/);
+	assert.match(settled, /activity.executionInterimCount:2/);
 	assert.doesNotMatch(css, /\.execution-summary-toggle\s*\{/);
-	// 统计文案以文字形式展示数量（工具调用优先），不再退回图标 + 裸数字。
-	assert.match(summaryToggle, /toolCount[\s\S]{0,80}?activity\.executionToolCount/);
-	assert.match(summaryToggle, /interimCount[\s\S]{0,80}?activity\.executionInterimCount/);
 });
 
 // Chain of Thought 步骤化：执行过程折叠详情里，思考与工具同为「步骤」——

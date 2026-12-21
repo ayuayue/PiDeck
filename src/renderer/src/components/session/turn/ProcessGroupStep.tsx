@@ -1,5 +1,6 @@
 import { ChevronRight, ChevronUp, FilePlus, FileText, Globe, Image, ListChecks, MessageCircleQuestion, Network, Puzzle, Search, Sparkles, SquareCode, SquarePen, Terminal, Wrench, type LucideIcon } from "lucide-react";
 import { memo, useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { ChatMessage } from "../../../../../shared/types";
 import { getToolName } from "../../../../../shared/fileChanges";
 import { t } from "../../../i18n";
 import { cn } from "../../../lib/utils";
@@ -7,8 +8,8 @@ import { CollapseMotion, useCollapsePresence } from "../../motion/collapse-motio
 import { ShimmerText } from "../ShimmerText";
 import { RowText } from "../RowText";
 import type { TurnProcessNode } from "../timeline/groupTurnProcess";
-import { lastToolCategory } from "../timeline/groupTurnProcess";
-import { activityCategoryLabelKey, topActivityKinds, type ToolActivityCategory } from "../timeline/toolCategory";
+import { lastRunningTool } from "../timeline/groupTurnProcess";
+import { activityCategoryLabelKey, toolActivityCategory, topActivityKinds, type ToolActivityCategory } from "../timeline/toolCategory";
 import { getToolPhraseFromArgs } from "../timeline/toolPhrase";
 import { boundMountedSteps, PROCESS_GROUP_MEMBER_LIMIT } from "../timeline/turnMountBudget";
 import type { TurnProcessEntry } from "../timeline/types";
@@ -146,10 +147,7 @@ function extensionLabel(count: number): string {
  *
  * 若最新成员已切回思考，旧工具详情必须一起消失。
  */
-function lastToolDetail(members: readonly TurnProcessEntry[]): string | undefined {
-	const current = members[members.length - 1];
-	if (current?.kind !== "tool-entry") return undefined;
-	const message = current.group.messages[current.group.messages.length - 1];
+function lastToolDetail(message: ChatMessage | undefined): string | undefined {
 	if (!message) return undefined;
 	const name = getToolName(message);
 	// 带 meta.kind：ACP 的 toolName 是 agent 标题，靠类别取动词/对象，不把标题拼两遍。
@@ -260,7 +258,8 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// 运行中的「正在…」必须用**当前**工具类别，不能用 topKind（整组摘要）：
 	// 组内从搜索切到读取后，摘要仍是搜索 → 组头写「正在搜索代码」，右侧实时详情却是
 	// 「正在读取 main.ts」，同一行自相矛盾（2026-08 审计）。已结束的组头仍用摘要。
-	const runningKind = props.running ? lastToolCategory(props.group.members) : undefined;
+	const runningTool = props.running ? lastRunningTool(props.group.members) : undefined;
+	const runningKind = runningTool ? toolActivityCategory(getToolName(runningTool)) : undefined;
 	const headKind = props.running ? runningKind : topKind;
 	// 纯扩展组（无工具类别）：已结束用 Puzzle 标识来源；运行中退回 Sparkles（无工具活动可报）。
 	const Icon = headKind ? CATEGORY_ICONS[headKind] : !props.running && props.group.extensionCount > 0 ? Puzzle : Sparkles;
@@ -269,7 +268,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	// - 展开后组体里就有那条运行中的工具行（命令 + 状态 + 活秒表），组头再报一遍同一命令，
 	//   等于同一行「执行 …」在一屏里出现两次，长命令还会铺满整行挤压右侧 chevron
 	//   （2026-11 用户截图反馈）。收起时组体不可见，组头才是唯一的实时线索。
-	const detail = props.running && !props.open ? lastToolDetail(props.group.members) : undefined;
+	const detail = props.running && !props.open ? lastToolDetail(runningTool) : undefined;
 	const runningLabel = props.running ? runningGroupLabel(runningKind) : "";
 	const doneLabel = props.running ? "" : doneGroupLabel(props.group);
 

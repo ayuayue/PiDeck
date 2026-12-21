@@ -135,7 +135,7 @@
   display: flex;
   flex-direction: column;
 }
-/* 执行过程摘要按钮已迁移到 Tailwind utility（一条贯穿横线 + 居中文字摘要），
+/* 执行过程摘要按钮已迁移到 Tailwind utility（左对齐摘要 + 末尾细线），
    此处只保留折叠容器本身；勿再为 .execution-summary-toggle 恢复卡片/胶囊样式。 */
 .execution-summary-details {
   position: relative;

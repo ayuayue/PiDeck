@@ -187,7 +187,10 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	assert.equal(mod.COLLAPSE_OPEN_MS, 280);
 	assert.equal(mod.COLLAPSE_CLOSE_MS, 240);
 
-	const css = readFileSync(TAILWIND_CSS_PATH, "utf8");
+	const source = readFileSync(TAILWIND_CSS_PATH, "utf8");
+	const easing = source.match(/--ease-out-quint:\s*([^;]+);/)?.[1];
+	assert.ok(easing);
+	const css = source.replaceAll("var(--ease-out-quint)", easing);
 	assert.match(css, /--animate-pideck-collapsible-down:\s*pideck-collapsible-down 280ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
 	assert.match(css, /--animate-pideck-collapsible-up:\s*pideck-collapsible-up 240ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
 	assert.match(css, /@keyframes pideck-collapsible-down[\s\S]*?overflow:\s*hidden/);
@@ -224,7 +227,12 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	})("src/renderer/src/components/session/turn/ProcessSummaryToggle.tsx");
 
 	const walk = (node) => (!node || typeof node !== "object" ? [] : [node, ...[node.props?.children].flat(Infinity).flatMap(walk)]);
-	const summary = { toolCount: 2, thinkingCount: 1, interimCount: 0, retryCount: 0, errorCount: 0 };
+	const summary = { toolCount: 2, failedToolCount: 0, thinkingCount: 1, interimCount: 0, extensionCount: 0, retryCount: 0, errorCount: 0 };
+	const renderSummary = (activity) => walk(toggleHost.render(() => toggleMod.ProcessSummaryToggle({ summary: { ...summary, activity }, expanded: false, onToggle: () => {} })));
+	const live = renderSummary({ kind: "tool", count: 2, category: "read" });
+	assert.ok(live.some((n) => n.type === "LoaderCircle"));
+	assert.ok(live.some((n) => n.props?.children === "sessionStatus.subagentsRunning"));
+	assert.ok(!renderSummary(undefined).some((n) => n.type === "LoaderCircle"));
 
 	const collapsedChevron = walk(toggleHost.render(() => toggleMod.ProcessSummaryToggle({ summary, expanded: false, onToggle: () => {} }))).find((n) => n.type === "ChevronRight");
 	assert.ok(collapsedChevron, "收起态应渲染 ChevronRight");

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
 import { buildTurnDisplay, hasFoldableContent } from "../src/renderer/src/components/session/timeline/buildTurnDisplay.ts";
-import { buildProcessSummary } from "../src/renderer/src/components/session/timeline/segmentSummary.ts";
+import { buildProcessSummary, isEmptySummary } from "../src/renderer/src/components/session/timeline/segmentSummary.ts";
 // 沙箱里的 AppUtils 依赖 shared/ansiText 的真实现（不在这里复制正则）。
 import { stripAnsiCsi } from "../src/shared/ansiText.ts";
 
@@ -59,6 +59,41 @@ function toolGroup() {
 	const message = toolMessage();
 	return { kind: "tool-group", id: `tg-${message.id}`, messages: [message] };
 }
+
+test("执行摘要按组内调用计数，扩展输出不冒充思考，失败和诊断分开", () => {
+	const group = toolGroup();
+	group.messages.push({ ...toolMessage(), meta: { status: "error" } }, { ...toolMessage(), meta: { isError: true } });
+	const extension = { kind: "extension-entries", id: "ext", messages: [assistantMessage("a"), assistantMessage("b")] };
+	const summary = buildProcessSummary(buildTurnDisplay(runOf([group, extension]), { showThinking: true }));
+	assert.equal(summary.toolCount, 3);
+	assert.equal(summary.failedToolCount, 2);
+	assert.equal(summary.errorCount, 0);
+	assert.equal(summary.thinkingCount, 0);
+	assert.equal(summary.extensionCount, 2);
+	assert.equal(isEmptySummary(buildProcessSummary(buildTurnDisplay(runOf([extension]), { showThinking: true }))), false);
+});
+
+test("实时摘要跟踪并行调用的乱序完成、空骨架和实际输出，停止后清除活动态", () => {
+	const group = toolGroup();
+	const read = group.messages[0];
+	read.meta.status = "running";
+	const command = { ...toolMessage(), meta: { toolName: "bash", status: "running" } };
+	group.messages.push(command, toolMessage());
+	const skeleton = { kind: "message", message: assistantMessage("", undefined, "pending") };
+	const items = buildTurnDisplay(runOf([group, skeleton]), { showThinking: true, isComplete: false });
+	const live = () => buildProcessSummary(items, true).activity;
+	assert.deepEqual(live(), { kind: "tool", category: "commands", count: 2 });
+	assert.equal(buildProcessSummary(items, false).activity, undefined);
+	command.meta.status = "done";
+	assert.deepEqual(live(), { kind: "tool", category: "read", count: 1 });
+	read.meta.status = "done";
+	assert.equal(live(), undefined, "等待下一个事件不能继续报正在读取");
+	assert.equal(buildProcessSummary(items, true, skeleton.message.id).activity.kind, "responding");
+	assert.equal(buildProcessSummary(items, true).interimCount, 0);
+	const thinking = { ...thinkingGroup(""), endedAt: 0 };
+	const next = buildTurnDisplay(runOf([group, thinking, skeleton]), { showThinking: true, isComplete: false });
+	assert.equal(buildProcessSummary(next, true).activity.kind, "thinking");
+});
 
 function runOf(items) {
 	return {
@@ -619,7 +654,7 @@ test("buildTurnDisplay：retry-group 映射为 retry-entry 过程行，时序原
 	// 重试行是可折叠内容（参与 run 级折叠开关与汇总按钮）
 	assert.equal(hasFoldableContent(items), true);
 	// 汇总统计：工具 1 + 重试 2（思考 0、中间回复 0、错误 0）
-	assert.deepEqual(buildProcessSummary(items), { toolCount: 1, thinkingCount: 0, interimCount: 0, retryCount: 2, errorCount: 0 });
+	assert.deepEqual(buildProcessSummary(items), { failedToolCount: 0, extensionCount: 0, toolCount: 1, thinkingCount: 0, interimCount: 0, retryCount: 2, errorCount: 0 });
 });
 
 test("buildTurnDisplay：error-group 映射为 error-entry 过程行，时序原位保持，计入 errorCount", () => {
@@ -632,7 +667,7 @@ test("buildTurnDisplay：error-group 映射为 error-entry 过程行，时序原
 	// 错误行是可折叠内容（参与 run 级折叠开关与汇总按钮）
 	assert.equal(hasFoldableContent(items), true);
 	// 汇总统计：工具 1 + 错误 1，其余为 0
-	assert.deepEqual(buildProcessSummary(items), { toolCount: 1, thinkingCount: 0, interimCount: 0, retryCount: 0, errorCount: 1 });
+	assert.deepEqual(buildProcessSummary(items), { failedToolCount: 0, extensionCount: 0, toolCount: 1, thinkingCount: 0, interimCount: 0, retryCount: 0, errorCount: 1 });
 });
 
 test("buildTurnDisplay：成功重试不产生过程行或汇总，也不把最终回复降为中间回复", () => {

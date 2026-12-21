@@ -141,7 +141,6 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 		sameTurnDisplayItem,
 	);
 
-	const processSummary = useMemo(() => buildProcessSummary(displayItems), [displayItems]);
 	const showProcessToggle = hasFoldableContent(displayItems);
 
 	// 流式中最后一条中间回答 id（Live 挂载锚点）。
@@ -175,6 +174,8 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 			isLastAgentRun: props.isLastAgentRun,
 		});
 	}, [props.sessionId, props.agentRunning, props.isStreaming, props.isLastAgentRun, lastInterimId, displayItems, liveTextActive]);
+
+	const processSummary = useMemo(() => buildProcessSummary(displayItems, isRunLive, liveInterimId), [displayItems, isRunLive, liveInterimId]);
 
 	// live plain 卸下 → settled Markdown 挂上：只给刚卸下的那条 id 打一次 settle 淡入。
 	const prevLiveIdRef = useRef<string | undefined>(undefined);
@@ -437,7 +438,7 @@ export const TurnRow = memo(function TurnRow(props: TurnRowProps) {
 					</div>
 				))}
 
-				{/* 本轮产物：修改的文件 chip 行（左缩进对齐正文列，虚线分隔）。
+				{/* 本轮产物：修改的文件 chip 行（与正文左对齐，细线分隔）。
 				    位置：正文之后、操作栏之前——「改了哪些文件」属于本轮结论，
 				    而非下一轮的输入（旧实现在 composer 上方的常驻卡片里，与轮次脱节）。
 				    流式中不渲染：文件列表还在长，逐条冒出来会让正文区持续抖动。 */}

@@ -16,8 +16,8 @@
  * 纯函数、无 React 依赖（node 单测直接加载）。
  */
 import type { ChatMessage } from "../../../../../shared/types";
-import { getToolName } from "../../../../../shared/fileChanges";
-import { activityCountsFromToolNames, toolActivityCategory, type ActivityCount, type ToolActivityCategory } from "./toolCategory";
+import { getToolName, getToolStatus } from "../TimelineFormat.ts";
+import { activityCountsFromToolNames, type ActivityCount } from "./toolCategory";
 import type { TurnDisplayItem, TurnProcessEntry } from "./types";
 import { cleanAnswerText } from "./answerText.ts";
 
@@ -46,16 +46,16 @@ export function toolNamesOfEntry(entry: TurnProcessEntry): string[] {
 	return names;
 }
 
-/**
- * 组内**当前**活动类别只看最后一个成员；结束工具后若又进入思考，
- * 不能沿用上一工具报「正在读取」——此时应显示「正在分析请求」。
- * 工具类别也不能用整组摘要的最高频类别：搜索切到读取时应立即更新。
- */
-export function lastToolCategory(members: readonly TurnProcessEntry[]): ToolActivityCategory | undefined {
-	const current = members[members.length - 1];
-	if (current?.kind !== "tool-entry") return undefined;
-	const message = current.group.messages[current.group.messages.length - 1];
-	return message ? toolActivityCategory(getToolName(message)) : undefined;
+/** 并行工具可乱序结束。扩展输出不切断当前活动，切回思考后则不能沿用先前工具。 */
+export function lastRunningTool(members: readonly TurnProcessEntry[]): ChatMessage | undefined {
+	for (let i = members.length - 1; i >= 0; i--) {
+		const entry = members[i];
+		if (entry.kind === "extension-entry") continue;
+		if (entry.kind !== "tool-entry") break;
+		const current = entry.group.messages.findLast((message) => getToolStatus(message) === "running");
+		if (current) return current;
+	}
+	return undefined;
 }
 
 /** 重试 / 错误诊断：一级行 + 组边界。类型谓词，让调用处的 `entry` 收窄成 `TurnStandaloneEntry`。 */
