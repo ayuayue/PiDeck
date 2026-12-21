@@ -71,7 +71,7 @@
   --space-16: 64px;
   --space-18: 72px;
 
-  --elev-raised: rgba(0, 0, 0, 0.05) 0px 4px 24px;
+  --elev-raised: rgba(0, 0, 0, 0.05) 0px var(--space-1) var(--space-6);
   --focus-ring: 0 0 0 3px rgba(56, 152, 236, 0.3);
 
   --code-bg: #141413;
@@ -156,7 +156,7 @@
   --warn: #fbbf24;
   --danger: #f87171;
 
-  --elev-raised: rgba(0, 0, 0, 0.35) 0px 4px 24px;
+  --elev-raised: rgba(0, 0, 0, 0.35) 0px var(--space-1) var(--space-6);
 
   --vp-c-bg: var(--bg);
   --vp-c-bg-alt: var(--surface);
@@ -231,8 +231,8 @@ a:hover {
 }
 
 .VPNavBarTitle .logo {
-  height: 24px;
-  width: 24px;
+  height: var(--space-6);
+  width: var(--space-6);
   margin-right: var(--space-2);
 }
 
@@ -278,7 +278,7 @@ a:hover {
   background: var(--surface);
   color: var(--meta-strong);
   padding: 0 var(--space-3);
-  height: 32px;
+  height: var(--control-h-md);
   transition: border-color 160ms ease, color 160ms ease;
 }
 
@@ -488,7 +488,7 @@ a:hover {
   background: transparent;
   color: var(--code-fg);
   font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.7;
 }
 
@@ -611,7 +611,7 @@ a:hover {
 .VPDocAsideOutline .outline-link {
   font-size: var(--text-sm);
   color: var(--muted);
-  line-height: 24px;
+  line-height: var(--control-h-xs);
   padding: var(--space-1) 0;
 }
 
@@ -697,7 +697,7 @@ a:hover {
 .VPHero .name {
   font-family: var(--font-display);
   font-weight: 500;
-  font-size: clamp(48px, 7vw, 64px) !important;
+  font-size: clamp(var(--space-12), 7vw, var(--space-16)) !important;
   line-height: 1.02;
   letter-spacing: -0.02em;
   color: var(--fg);
@@ -814,9 +814,9 @@ a:hover {
 .VPFeature .icon {
   background: var(--surface-warm);
   border-radius: var(--radius-sm);
-  width: 36px;
-  height: 36px;
-  font-size: 18px;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
+  font-size: var(--text-lg);
 }
 
 /* 首页里的自定义区块 */
@@ -941,7 +941,7 @@ a.doc-screenshot:hover {
 .sponsor-block {
   display: inline-block;
   vertical-align: top;
-  width: calc((100% - 32px) / 3);
+  width: calc((100% - var(--space-8)) / 3);
   min-width: 220px;
   margin: 0 var(--space-4) var(--space-4) 0;
   padding: var(--space-5);
@@ -983,7 +983,7 @@ a.doc-screenshot:hover {
 /* ---------- 8. 贡献者 ---------- */
 .contributors-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(288px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--drawer-width), 1fr));
   gap: var(--space-4);
   margin: var(--space-6) 0 var(--space-8);
 }
@@ -998,9 +998,9 @@ a.doc-screenshot:hover {
 }
 
 .contributor-avatar {
-  flex: 0 0 40px;
-  width: 40px;
-  height: 40px;
+  flex: 0 0 var(--space-10);
+  width: var(--space-10);
+  height: var(--space-10);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-soft);
   object-fit: cover;
@@ -1034,8 +1034,8 @@ a.doc-screenshot:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: var(--control-h-xs);
+  height: var(--control-h-xs);
   margin-left: var(--space-1);
   padding: 0;
   border: 1px solid var(--border-soft);
@@ -1112,7 +1112,7 @@ a.doc-screenshot:hover {
 .VPLocalSearchBox mark {
   background: color-mix(in oklab, var(--accent), transparent 78%);
   color: inherit;
-  border-radius: 3px;
+  border-radius: var(--radius-xs);
   padding: 0 var(--space-1);
 }
 

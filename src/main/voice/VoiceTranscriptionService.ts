@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { normalizeVoiceTranscriptionUrl, resolveVolcProtocol, VOICE_STREAM_FRAME_BYTES, VOICE_STREAM_FRAME_MS, VOLC_STREAM_ENDPOINT, VOICE_STREAM_SAMPLE_RATE, VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES, VOICE_TRANSCRIPTION_TIMEOUT_MS } from "../../shared/voiceTranscriptionConfig";
+import { normalizeVoiceTranscriptionUrl, resolveVolcProtocol, resolveVolcStreamEndpoint, VOICE_STREAM_FRAME_BYTES, VOICE_STREAM_FRAME_MS, VOICE_STREAM_SAMPLE_RATE, VOICE_TRANSCRIPTION_MAX_AUDIO_BYTES, VOICE_TRANSCRIPTION_TIMEOUT_MS } from "../../shared/voiceTranscriptionConfig";
 import { toSimplifiedChinese } from "./simplifiedChinese";
 import { createSilentPcm, createSilentWav } from "./silentWav";
 import { extractWavPcm } from "./wavPcm";
@@ -231,7 +231,7 @@ export class VoiceTranscriptionService {
 				onPartial: (text, final) => this.deps.emitStreamPartial?.({ requestId: input.requestId, text, final }),
 			},
 			{ appId: credentials.appId, accessToken: credentials.accessToken, resourceId: credentials.resourceId, language: credentials.language },
-			VOLC_STREAM_ENDPOINT,
+			resolveVolcStreamEndpoint(credentials.resourceId),
 		);
 		this.streams.set(input.requestId, session);
 		const opened = await session.open();

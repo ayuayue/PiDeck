@@ -114,16 +114,19 @@ export type SessionSourceDirectoryGroup = Omit<DirectorySessionSourceDir, "proje
  * 所以列表里带上解码后的原工作目录、会话数、最后使用时间，让用户按项目认领。
  * 按最后使用时间倒序（最近用过的排最前），超上限截断。
  */
-export function groupSessionSourceDirectories(sessions: readonly SessionSummary[]): SessionSourceDirectoryGroup[] {
+export function groupSessionSourceDirectories(sessions: readonly SessionSummary[], ompRoot?: string): SessionSourceDirectoryGroup[] {
+	const ompKey = ompRoot ? normalizeSessionPathKey(ompRoot) : "";
 	const groups = new Map<string, SessionSourceDirectoryGroup>();
 	for (const summary of sessions) {
 		if (!summary.filePath) continue;
 		const dir = dirname(summary.filePath);
 		const key = normalizeSessionPathKey(dir);
+		const origin = ompKey && (key === ompKey || key.startsWith(`${ompKey}/`)) ? ("omp" as const) : undefined;
 		const current = groups.get(key);
 		if (!current) {
 			groups.set(key, {
 				dir,
+				...(origin ? { origin } : {}),
 				...(summary.projectPath ? { projectPath: summary.projectPath } : {}),
 				sessionCount: 1,
 				lastUsedAt: summary.updatedAt,

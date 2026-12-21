@@ -37,6 +37,7 @@ import { parseSidebarNavTab } from "../../utils/sidebarNavTab";
 import { ensurePinyinTable, pinyinKeys } from "../../utils/pinyinSearch";
 import { displayProjectDirectoryName, isChatProject } from "../../rendererUtils";
 import { planSidebarProjectReveal } from "./projectRevealModel";
+import { projectImportHandlers } from "./projectMenuActions";
 import { isLocalProject } from "../../../../shared/projectLocation";
 import { formatAccelerator } from "../../../../shared/shortcuts";
 import { desktopApi } from "../../desktopApi";
@@ -66,6 +67,8 @@ export type SidebarActions = {
 		importSessions: (project: Project, source: "codex" | "claude" | "qoder" | "opencode" | "zcode" | "workbuddy" | "codebuddy" | "cursor" | "kimi" | "kimiwork" | "minimax") => void;
 		/** 导入其他目录的会话：源目录现选，用于目录移动/改名后找回历史。 */
 		importDirectorySessions: (project: Project) => void;
+		/** 导入 ~/.omp/agent/sessions。本机没有这棵树时入口仍可点，点了提示没有找到。 */
+		importOmpSessions: (project: Project) => void;
 		manageResources: (project: Project) => void;
 		/** 打开该项目的自动化任务表；任务归属与运行历史均按项目隔离。 */
 		manageAutomations: (projectId: string) => void;
@@ -410,7 +413,7 @@ export function SidebarContent(props: SidebarContentProps) {
 				{/* MorphingSearch 命令面板：锚点固定定位到视口水平居中、垂直约 1/5 处，
             （VSCode/Raycast 式 command 弹窗），而不是贴在搜索按钮旁。锚点不可见但保留
             真实尺寸供 getBoundingClientRect 测量，面板从锚点位置展开即居中。 */}
-				<div className="pointer-events-none fixed left-1/2 top-[16vh] z-50 w-[min(640px,calc(100vw-2rem))] -translate-x-1/2">
+				<div className="pointer-events-none fixed left-1/2 top-[16vh] z-50 w-[min(640px,calc(100vw-var(--space-8)))] -translate-x-1/2">
 					<MorphingSearch
 						items={searchItems}
 						placeholder={t("app.searchSessions")}
@@ -616,54 +619,7 @@ export function SidebarContent(props: SidebarContentProps) {
 						actions.projects.openWithEditor(menuProject);
 						controller.closeMenu();
 					}}
-					onImportCodexSessions={() => {
-						actions.projects.importSessions(menuProject, "codex");
-						controller.closeMenu();
-					}}
-					onImportClaudeSessions={() => {
-						actions.projects.importSessions(menuProject, "claude");
-						controller.closeMenu();
-					}}
-					onImportQoderSessions={() => {
-						actions.projects.importSessions(menuProject, "qoder");
-						controller.closeMenu();
-					}}
-					onImportOpenCodeSessions={() => {
-						actions.projects.importSessions(menuProject, "opencode");
-						controller.closeMenu();
-					}}
-					onImportZCodeSessions={() => {
-						actions.projects.importSessions(menuProject, "zcode");
-						controller.closeMenu();
-					}}
-					onImportWorkBuddySessions={() => {
-						actions.projects.importSessions(menuProject, "workbuddy");
-						controller.closeMenu();
-					}}
-					onImportCodeBuddySessions={() => {
-						actions.projects.importSessions(menuProject, "codebuddy");
-						controller.closeMenu();
-					}}
-					onImportCursorSessions={() => {
-						actions.projects.importSessions(menuProject, "cursor");
-						controller.closeMenu();
-					}}
-					onImportKimiSessions={() => {
-						actions.projects.importSessions(menuProject, "kimi");
-						controller.closeMenu();
-					}}
-					onImportKimiWorkSessions={() => {
-						actions.projects.importSessions(menuProject, "kimiwork");
-						controller.closeMenu();
-					}}
-					onImportMinimaxSessions={() => {
-						actions.projects.importSessions(menuProject, "minimax");
-						controller.closeMenu();
-					}}
-					onImportDirectorySessions={() => {
-						actions.projects.importDirectorySessions(menuProject);
-						controller.closeMenu();
-					}}
+					{...projectImportHandlers(menuProject, { ...actions, closeMenu: controller.closeMenu })}
 					onManageProjectResources={() => {
 						actions.projects.manageResources(menuProject);
 						controller.closeMenu();

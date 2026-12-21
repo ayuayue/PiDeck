@@ -314,7 +314,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 			<button
 				type="button"
 				data-process-group-head=""
-				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md pl-1 pr-2 text-left text-chat-row font-medium text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-text-primary)_4%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md pl-1 pr-2 text-left text-chat-row font-medium text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-text-primary)_4%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 				aria-expanded={props.open}
 				aria-controls={bodyId}
 				onClick={() => {
@@ -369,7 +369,7 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 								data-process-group-scroller=""
 								// 锁底时禁用浏览器锚定：预算替换顶部旧成员而总高度不变时，锚定会把视口挪离底部。
 								// 上滚阅读后恢复锚定，旧成员移出窗口时继续保留正在看的行。
-								className={`flex max-h-[min(640px,60vh)] flex-col overflow-y-auto [scrollbar-width:none] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${stick.isAtBottom ? "[overflow-anchor:none]" : ""}`}
+								className={`flex max-h-[min(640px,60vh)] flex-col overflow-y-auto [scrollbar-width:none] focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)] ${stick.isAtBottom ? "[overflow-anchor:none]" : ""}`}
 								onWheel={(event) => stickNoteWheel(event.deltaY, event.target)}
 								// 隐藏滚动条后键盘是另一条入口：仅当真有可滚内容时才能 Tab 进来（不占无谓标签位）。
 								tabIndex={overflow.up || overflow.down ? 0 : undefined}

@@ -14,6 +14,8 @@ export type PiInstallStatus = {
 	version?: string;
 	searchedDirs: string[];
 	error?: string;
+	/** --version 的 stderr。omp 会在这里报 unknown flag，pi 通常为空。 */
+	stderr?: string;
 	/**
 	 * WSL 模式下解析出的 Linux 绝对路径（如 /home/dev/.nvm/versions/node/v22/bin/pi）。
 	 * `command` 是给人看的 `wsl -d … -u … <path>` 形式，本字段留给设置页做可复制的诊断信息。

@@ -333,7 +333,7 @@ export const ToolCard = memo(function ToolCard(props: {
 							{status === "running" && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-[300px] animate-tool-sweep motion-reduce:animate-none bg-[linear-gradient(90deg,transparent,color-mix(in_srgb,var(--color-bg-app)_55%,transparent),transparent)]" />}
 							<button
 								type="button"
-								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-1 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
+								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-1 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2"
 								onClick={toggleExpanded}
 								aria-expanded={expanded}
 								title={rowTitle}

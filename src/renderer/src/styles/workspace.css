@@ -85,12 +85,12 @@
   box-shadow: var(--shadow-xl);
   overflow: hidden;
   /* 进场对齐全局 Dialog 的 scale+fade 节奏（180ms cubic-bezier(0.22,1,0.36,1)），此前零动画硬切 */
-  animation: prompts-editor-modal-in 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: prompts-editor-modal-in 180ms var(--ease-out-quint);
 }
 @keyframes prompts-editor-modal-in {
   from {
     opacity: 0;
-    transform: scale(0.98) translateY(6px);
+    transform: scale(0.98) translateY(var(--space-1));
   }
   to {
     /* transform: none 收尾避免 fill-mode 保留非 none transform 创建 stacking context */
@@ -324,7 +324,7 @@
 .scratch-pad-md {
   color: var(--color-text-primary);
   font-family: var(--font-family-base);
-  font-size: var(--font-size-sm, 14px);
+  font-size: var(--font-size-sm);
   line-height: var(--line-height-relaxed, 1.7);
   letter-spacing: 0.01em;
   word-break: break-word;
@@ -482,7 +482,7 @@
 
 .scratch-pad-md li[role="button"]:focus-visible {
   outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 
 .scratch-pad-md mark {
@@ -586,16 +586,16 @@ html[data-theme="dark"] .scratch-pad-md mark {
 }
 
 .chat-list-pane.v3-braun .sidebar-body .project-avatar {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border-radius: var(--radius-md);
   font-size: var(--font-size-caption);
 }
 
 /* Draft：打开与删除并列，避免嵌套可交互元素 */
 .chat-list-pane.v3-braun .sidebar-body .draft-session-delete {
-  width: 2rem;
-  height: 2rem;
+  width: var(--control-height-md);
+  height: var(--control-height-md);
   display: grid;
   place-items: center;
   padding: 0;
@@ -605,7 +605,7 @@ html[data-theme="dark"] .scratch-pad-md mark {
   color: var(--color-text-tertiary);
   opacity: 0;
   pointer-events: none;
-  transition: background 0.12s ease, color 0.12s ease, opacity 0.12s ease;
+  transition: background var(--duration-fast) ease, color var(--duration-fast) ease, opacity var(--duration-fast) ease;
 }
 
 .chat-list-pane.v3-braun .sidebar-body .draft-session-row:hover .draft-session-delete,
@@ -734,7 +734,7 @@ html[data-theme="dark"] .scratch-pad-md mark {
    的 class 切换，过渡只挂在 togglePane 后的 180ms 窗口（data-pane-animating）内——
    sash 拖拽经 --git-pane-height 改高时窗口不在，避免拖拽橡皮筋。 */
 .git-panel[data-pane-animating="true"] section[id^="git-pane-"] {
-  transition: height 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: height 160ms var(--ease-out-quint);
 }
 .git-drawer-stack {
   position: relative;
@@ -797,7 +797,7 @@ html[data-theme="dark"] .scratch-pad-md mark {
   height: 1px;
   content: "";
   background: var(--git-panel-border);
-  transition: background-color 120ms ease, height 120ms ease;
+  transition: background-color var(--duration-fast) ease, height var(--duration-fast) ease;
 }
 .git-pane-sash:hover::before,
 .git-pane-sash:focus-visible::before,
@@ -833,7 +833,7 @@ body.is-git-pane-resizing, body.is-git-pane-resizing * { cursor: row-resize !imp
 .git-resource-row.status-conflicting .git-decoration { color: var(--git-conflict); }
 .git-history-row:hover, .git-history-row.expanded { background: var(--git-panel-hover); }
 .git-history-row:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
-.git-ref { max-width: 108px; overflow: hidden; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: var(--radius-pill); font-family: var(--git-ui-font); font-size: var(--font-size-caption); font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.git-ref { max-width: 108px; overflow: hidden; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: var(--radius-pill); font-family: var(--git-ui-font); font-size: var(--font-size-caption); font-weight: 500; line-height: var(--line-height-caption); text-overflow: ellipsis; white-space: nowrap; }
 .git-history-file-row:disabled { cursor: progress; opacity: 0.72; }
 .git-history-file-row:hover:not(:disabled) { background: var(--git-panel-hover); }
 .git-history-file-row:active:not(:disabled) { background: var(--git-panel-selection); }

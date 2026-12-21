@@ -68,7 +68,7 @@ export function RemoteGitChangesSection(props: RemoteGitChangesSectionProps) {
 					{/* 提交区与本机同一个位置：分区标题之下、变更列表之上。 */}
 					<div className="flex shrink-0 flex-col gap-2 border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] px-3 pt-2 pb-3">
 						<Textarea
-							className="git-scm-input min-h-14 max-h-[100px] w-full resize-y rounded-sm border border-[var(--git-input-border)] bg-[var(--git-input-bg)] px-2 py-1 text-control leading-[20px] text-[var(--git-panel-fg)] outline-none placeholder:text-[var(--git-desc-fg)]"
+							className="git-scm-input min-h-14 max-h-[100px] w-full resize-y rounded-sm border border-[var(--git-input-border)] bg-[var(--git-input-bg)] px-2 py-1 text-control leading-[var(--line-height-control)] text-[var(--git-panel-fg)] outline-none placeholder:text-[var(--git-desc-fg)]"
 							data-testid="remote-git-commit-message"
 							aria-label={t("remoteGit.commitMessage")}
 							placeholder={t("git.commitPlaceholder", { branch: snapshot.branch ?? "HEAD" })}
@@ -124,7 +124,7 @@ export function RemoteGitChangesSection(props: RemoteGitChangesSectionProps) {
 										</span>
 										<span className="min-w-0 flex-1 truncate text-control font-semibold tracking-normal text-[var(--git-panel-fg)]">{t(GROUP_LABELS[group])}</span>
 									</button>
-									<span className="ml-1 min-w-[14px] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{snapshot.groups[group].length}</span>
+									<span className="ml-1 min-w-[var(--font-size-body)] text-right text-micro tabular-nums text-[var(--git-desc-fg)]">{snapshot.groups[group].length}</span>
 								</div>
 								{(props.openGroups[group] ?? EMPTY_GROUP_FLAGS[group]) ? (
 									<FileTree

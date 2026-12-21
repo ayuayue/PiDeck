@@ -53,7 +53,7 @@ export function createSessionSourcesPreview(): Pick<PiDesktopApi, "codexSessions
 		},
 		directorySessions: {
 			scan: async () => ({ sessions: [], kind: "none" }),
-			listSources: async () => [],
+			listSources: async () => ({ sources: [], ompRoot: null }),
 			import: async () => ({ results: [], imported: 0, failed: 0 }),
 		},
 	};

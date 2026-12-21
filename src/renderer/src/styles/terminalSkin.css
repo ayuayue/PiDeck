@@ -14,7 +14,7 @@
 /* 助手轮：标记挂在左侧留白里，不挤压正文。\FE0E 强制文本呈现，避免系统渲染成彩色 emoji。 */
 :root[data-appearance="terminal"] .turn-row {
   position: relative;
-  padding-inline-start: 1.15rem;
+  padding-inline-start: var(--space-5);
 }
 :root[data-appearance="terminal"] .turn-row::before {
   content: "⏺\FE0E";
@@ -34,11 +34,11 @@
 :root[data-appearance="terminal"] .user-turn-bubble::before {
   content: "❯";
   position: absolute;
-  inset-inline-start: -1.05rem;
-  top: 0.45rem;
+  inset-inline-start: calc(var(--space-4) * -1);
+  top: var(--space-2);
   color: var(--color-md-heading);
   font-family: var(--font-family-mono);
-  font-size: 0.8rem;
+  font-size: var(--font-size-caption);
   line-height: 1.2;
 }
 
@@ -46,7 +46,7 @@
 :root[data-appearance="terminal"] [data-streamdown="table-wrapper"] th {
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  font-size: 0.75rem;
+  font-size: var(--font-size-caption);
 }
 
 /* 代码块头部（语言名）：终端里就是等宽小标签，不用无衬线。 */

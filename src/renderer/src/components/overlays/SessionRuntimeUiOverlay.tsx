@@ -329,11 +329,11 @@ function BatchAskInlineBar(props: {
 								variant="ghost"
 								role="tab"
 								aria-selected={active}
-								className={`ask-batch-tab inline-flex h-[24px] flex-none items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1 font-sans text-micro whitespace-nowrap text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-55${answered ? ` ${ASK_TAB_ANSWERED_CLASS}` : ""}${skipped ? ` ${ASK_TAB_SKIPPED_CLASS}` : ""}${active ? ` ${ASK_TAB_ACTIVE_CLASS}` : ""}`}
+								className={`ask-batch-tab inline-flex h-[var(--control-h-xs)] flex-none items-center gap-1 rounded-md border border-border-subtle bg-transparent px-1 font-sans text-micro whitespace-nowrap text-text-secondary transition-colors hover:border-border-strong hover:text-text-primary focus-visible:outline-[var(--focus-ring)] focus-visible:outline-offset-[var(--space-1)] disabled:cursor-not-allowed disabled:opacity-55${answered ? ` ${ASK_TAB_ANSWERED_CLASS}` : ""}${skipped ? ` ${ASK_TAB_SKIPPED_CLASS}` : ""}${active ? ` ${ASK_TAB_ACTIVE_CLASS}` : ""}`}
 								disabled={props.responding}
 								onClick={() => changeBatch((current) => ({ ...current, currentTab: index }))}
 							>
-								<span className="min-w-[14px] text-center font-mono font-semibold">{index + 1}</span>
+								<span className="min-w-[var(--font-size-body)] text-center font-mono font-semibold">{index + 1}</span>
 								{/* 标签仍只占一行；整颗按钮悬停/聚焦都能看全文，不只文字区域生效。 */}
 								<span className="max-w-[14ch] min-w-0 truncate text-left">{question.question}</span>
 								{answered ? <Check size={11} className="shrink-0 text-[var(--color-success)]" aria-hidden="true" /> : skipped ? <SkipForward size={11} className="shrink-0 text-text-tertiary" aria-label={t("ask.batchSkipped")} /> : null}
@@ -346,7 +346,7 @@ function BatchAskInlineBar(props: {
 						variant="ghost"
 						role="tab"
 						aria-selected={reviewTab}
-						className={`ask-batch-tab ask-batch-tab--review border-[var(--color-warning)] text-[var(--color-warning)] inline-flex h-[24px] flex-none items-center gap-1 rounded-md px-1 font-sans text-micro whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55${reviewTab ? " active" : ""}`}
+						className={`ask-batch-tab ask-batch-tab--review border-[var(--color-warning)] text-[var(--color-warning)] inline-flex h-[var(--control-h-xs)] flex-none items-center gap-1 rounded-md px-1 font-sans text-micro whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-55${reviewTab ? " active" : ""}`}
 						disabled={props.responding}
 						onClick={() => changeBatch((current) => ({ ...current, currentTab: total }))}
 					>
@@ -382,7 +382,7 @@ function BatchAskInlineBar(props: {
 								const answered = isBatchAnswered(value);
 								const skipped = skippedIds.includes(question.id);
 								return (
-									<div key={question.id} className="grid grid-cols-[20px_minmax(0,1fr)_minmax(0,30ch)] items-start gap-2 text-caption leading-[1.6] text-text-primary">
+									<div key={question.id} className="grid grid-cols-[var(--space-5)_minmax(0,1fr)_minmax(0,30ch)] items-start gap-2 text-caption leading-[1.6] text-text-primary">
 										<span className="font-mono font-semibold">{index + 1}</span>
 										<span className="min-w-0 [overflow-wrap:anywhere]">{question.question}</span>
 										<span className={`min-w-0 text-right font-mono font-medium [overflow-wrap:anywhere]${answered ? " answered" : skipped ? " skipped text-text-tertiary" : " unanswered"}`}>
@@ -553,7 +553,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[var(--control-h-md)] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${props.answer === value ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {
@@ -610,7 +610,7 @@ function BatchQuestion(props: {
 								return (
 									<Button
 										key={`${question.id}:${index}`}
-										className={`ask-inline-bar-option h-auto min-h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+										className={`ask-inline-bar-option h-auto min-h-[var(--control-h-md)] w-full min-w-0 max-w-none items-center justify-start gap-1 px-2 py-1 text-left break-words whitespace-normal ${ASK_OPTION_HOVER_CLASS}${selected ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 										variant="outline"
 										disabled={props.responding}
 										onClick={() => {
@@ -824,7 +824,7 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 									key={`${request.requestId}:${option}`}
 									// 单行选项（2026-12 用户反馈：上下两行文本对不齐）：标签+说明同行，
 									// 固定高度 + 说明 truncate（title 兔底全文），等宽等高实现光学对齐。
-									className={`ask-inline-bar-option h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2 py-0 text-left ${ASK_OPTION_HOVER_CLASS}${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+									className={`ask-inline-bar-option h-[var(--control-height-md)] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2 py-0 text-left ${ASK_OPTION_HOVER_CLASS}${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 									variant="outline"
 									disabled={responding}
 									onClick={() => {

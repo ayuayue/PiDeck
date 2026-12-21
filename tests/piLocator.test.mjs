@@ -797,6 +797,41 @@ test("Windows npm .cmd shim is launched via node + entry instead of cmd.exe", ()
 	}
 });
 
+test("Windows omp.cmd is launched via bun, not node", () => {
+	const shim = [
+		"@ECHO off",
+		"GOTO start",
+		":find_dp0",
+		"SET dp0=%~dp0",
+		"EXIT /b",
+		":start",
+		"SETLOCAL",
+		"CALL :find_dp0",
+		"",
+		'IF EXIST "%dp0%\\bun.exe" (',
+		'  SET "_prog=%dp0%\\bun.exe"',
+		") ELSE (",
+		'  SET "_prog=bun"',
+		")",
+		"",
+		'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  "%dp0%\\node_modules\\@oh-my-pi\\pi-coding-agent\\dist\\cli.js" %*',
+		"",
+	].join("\r\n");
+	const { root, binDir, piCmd, entry } = makeNpmShimInstall(shim, "node_modules/@oh-my-pi/pi-coding-agent/dist/cli.js");
+	const bunExe = join(binDir, "bun.exe");
+	writeFileSync(bunExe, "", "utf8");
+	try {
+		const { PiLocator } = loadPiLocatorModule("win32", { APPDATA: join(root, "Roaming") }, root);
+		const invocation = new PiLocator().createInvocation(piCmd, ["--mode", "rpc", "--offline"]);
+		assert.equal(invocation.command, bunExe);
+		eqDeep(invocation.args, [entry, "--mode", "rpc", "--offline"]);
+		assert.equal(invocation.windowsLaunch?.channel, "bun-direct");
+		assert.equal(invocation.pathPrefix, binDir);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("Windows shim falls back to bare node.exe when no sibling node exists", () => {
 	const { root, binDir, piCmd, entry } = makeNpmShimInstall();
 	rmSync(join(binDir, "node.exe"), { force: true });

@@ -13,7 +13,7 @@ import { loadTsCommonJs } from "./helpers/loadTsCommonJs.mjs";
  * 3. 身份字段与别处同源：hostId 走 shared 的权威取值域，nonce 走与引导握手同一个形态。
  */
 
-const { basePiRpcArgs, buildRemotePiArgs } = loadTsCommonJs("src/main/pi/piRpcArgs.ts");
+const { basePiRpcArgs, buildRemotePiArgs, detectPiCliFlavor } = loadTsCommonJs("src/main/pi/piRpcArgs.ts");
 const { buildRemotePiRuntimePlan } = loadTsCommonJs("src/main/pi/piRemoteRuntimePlan.ts");
 /** 远端路径形状门对外抛的稳定码（消息即码本身）。 */
 const REMOTE_RUNTIME_PATH_INVALID = "REMOTE_RUNTIME_PATH_INVALID";
@@ -36,6 +36,11 @@ test("基础参数只有一份：本地与远端都从 basePiRpcArgs 取", () =>
 	assert.deepEqual([...basePiRpcArgs({ piRpcOffline: false })], ["--mode", "rpc", "--no-themes"]);
 	// 远端参数 = 基础参数（无会话文件时不追加任何东西）。
 	assert.deepEqual([...buildRemotePiArgs()], [...basePiRpcArgs()]);
+	// omp 不认 --no-themes；缺省 flavor 必须仍是 pi，远端路径不受影响。
+	assert.deepEqual([...basePiRpcArgs(undefined, "omp")], ["--mode", "rpc", "--offline"]);
+	assert.equal(detectPiCliFlavor({ command: "C:/Users/u/AppData/Roaming/npm/omp.cmd" }), "omp");
+	assert.equal(detectPiCliFlavor({ versionStderr: "Error: unknown flag: --no-themes" }), "omp");
+	assert.equal(detectPiCliFlavor({ command: "pi", versionStderr: "" }), "pi");
 });
 
 test("重开会话时把远端会话文件作为 --session 附上；形状非法一律拒绝", () => {

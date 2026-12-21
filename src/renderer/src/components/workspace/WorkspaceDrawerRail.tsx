@@ -43,7 +43,7 @@ export function WorkspaceDrawerRail(props: { actions: WorkspaceDrawerRailAction[
 	const visibleActions = props.actions.filter((action) => (action.pinned ?? false) || !action.canRemove || action.active);
 	const tabStopId = visibleActions.find((action) => action.id === focusedId)?.id ?? visibleActions.find((action) => action.active)?.id ?? visibleActions[0]?.id;
 	return (
-		<div className="drawer-activity-rail flex h-10 shrink-0 items-center gap-1 border-b border-border/40 bg-bg-page-raised px-2">
+		<div className="drawer-activity-rail flex h-[var(--window-drag-height)] shrink-0 items-center gap-1 border-b border-border/40 bg-bg-page-raised px-2">
 			{/* 兜底：原生标题栏下抽屉顶栏让位条高度为 0，关闭按钮落在活动栏最左端；
 			    自定义标题栏时由 .drawer-titlebar-close 接管，本组连同分隔线一起隐藏。
 			    -ml-2 抵掉 rail 的 px-2：按钮左缘落在抽屉左边界，与上方会话 Tab 栏的分栏线同一条竖线 */}

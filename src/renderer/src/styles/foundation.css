@@ -47,10 +47,10 @@
   /* 会话 Tab 栏标题字号：独立一轨（外观设置「会话 Tab 栏字号」），
      出厂基线与 --font-size-micro 同值，保证未单独设置时视觉不变。 */
   --font-size-tab: 11px;
-  --font-size-caption: 12px;
+  --font-size-caption: var(--space-3);
   --font-size-control: 13px;
   --font-size-body: 14px;
-  --font-size-chat: 16px;
+  --font-size-chat: var(--space-4);
   /*
    * 会话正文行高：无单位倍率，随 --font-size-chat 各档缩放。
    * 旧值散落写成 1.68（15px → 25.2px），段落偏疏、扫描密度低于 Codex/Cursor
@@ -74,22 +74,22 @@
    * 行高用无单位倍率，随字号一起缩放（固定 px 行高会在大档位下压扁文字、裁切固定高度的行）。
    */
   --font-size-chat-row: max(13px, calc(var(--font-size-chat) - 2px));
-  --font-size-chat-detail: max(12px, calc(var(--font-size-chat) - 4px));
+  --font-size-chat-detail: max(var(--space-3), calc(var(--font-size-chat) - var(--space-1)));
   --line-height-chat-row: 1.54;
   --line-height-chat-detail: 1.5;
   --font-size-input: 14px;
-  --font-size-title: 16px;
+  --font-size-title: var(--space-4);
   --font-size-brand: 18px;
-  --font-size-heading: 20px;
-  --font-size-logo: 36px;
-  --line-height-micro: 16px;
-  --line-height-tab: 16px;
+  --font-size-heading: var(--space-5);
+  --font-size-logo: var(--control-height-lg);
+  --line-height-micro: var(--space-4);
+  --line-height-tab: var(--space-4);
   --line-height-caption: 18px;
-  --line-height-control: 20px;
+  --line-height-control: var(--space-5);
   --line-height-body: 22px;
   --line-height-input: 22px;
-  --line-height-title: 24px;
-  --line-height-heading: 28px;
+  --line-height-title: var(--space-6);
+  --line-height-heading: var(--control-height-sm);
   /*
    * 主题色板：纯白基底（浅色下大面积背景为中性白/灰，不带色相），accent 为可切换主题色。
    * 默认 accent=neutral（黑白灰）；绿色等主题由 :root[data-accent="…"] 覆盖，
@@ -286,31 +286,31 @@
    * 但低于 1000 旧式浮层，避免反被旧浮层盖住。 */
   --z-drawer: 980;
   /* shadcn new-york 默认 radius 约 0.5rem，整体略圆一点更接近官方 */
-  --radius-xs: 4px;
+  --radius-xs: var(--space-1);
   --radius-sm: 6px;
-  --radius-md: 8px;
+  --radius-md: var(--space-2);
   --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-xl: var(--space-3);
   --radius-pill: 999px;
   --control-height-xs: 24px;
   --control-height-sm: 28px;
   --control-height-md: 32px;
   --control-height-lg: 36px;
-  --list-item-compact: 32px;
-  --list-item-default: 36px;
-  --list-item-rich: 48px;
+  --list-item-compact: var(--control-height-md);
+  --list-item-default: var(--control-height-lg);
+  --list-item-rich: var(--space-12);
   --shadow-border: 0 0 0 1px rgba(9, 9, 11, 0.06);
   --shadow-popover: 0 4px 6px -1px rgba(9, 9, 11, 0.1), 0 2px 4px -2px rgba(9, 9, 11, 0.1);
   --shadow-modal: 0 10px 15px -3px rgba(9, 9, 11, 0.1), 0 4px 6px -4px rgba(9, 9, 11, 0.1);
   --shadow-composer: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
   /* 输入框默认浮起阴影（参考 dsh-web composer 的 shadow-lv2）：比 shadow-composer 更柔和的
      双层扩散，让输入卡片与消息区拉开层级；聚焦态用内嵌微光 + 适度加深柔影，零水平外溢不触发父层裁切。 */
-  --shadow-composer-lifted: 0 2px 12px rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
+  --shadow-composer-lifted: 0 2px var(--space-3) rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
   --shadow-composer-focused:
     inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 22%, transparent),
-    0 4px 18px rgba(9, 9, 11, 0.08),
-    0 1px 4px rgba(9, 9, 11, 0.05);
-  --shadow-drawer: -4px 0 12px rgba(9, 9, 11, 0.06);
+    0 var(--space-1) 18px rgba(9, 9, 11, 0.08),
+    0 1px var(--space-1) rgba(9, 9, 11, 0.05);
+  --shadow-drawer: calc(var(--space-1) * -1) 0 var(--space-3) rgba(9, 9, 11, 0.06);
   /* 尺寸档阴影（sm/md/lg/xl/2xl）：浅色值对齐 Tailwind 默认刻度（迁移时视觉零变化），
      暗色侧在下方深色块同档加深——修复 Tailwind 默认阴影不响应暗色模式的问题
      （暗色下浮层发飘）。经 tailwind.css @theme 桥接后 shadow-* utility 全量生效，
@@ -474,7 +474,7 @@
 :root[data-ui-font-size="compact"] {
   --font-size-micro: 10px;
   --font-size-caption: 11px;
-  --font-size-control: 12px;
+  --font-size-control: var(--space-3);
   --font-size-body: 13px;
   --font-size-title: 15px;
   --font-size-brand: 17px;
@@ -483,12 +483,12 @@
   --line-height-micro: 15px;
   --line-height-caption: 17px;
   --line-height-control: 18px;
-  --line-height-body: 20px;
+  --line-height-body: var(--space-5);
   --line-height-title: 22px;
   --line-height-heading: 26px;
 }
 :root[data-ui-font-size="medium"] {
-  --font-size-micro: 12px;
+  --font-size-micro: var(--space-3);
   --font-size-caption: 13px;
   --font-size-control: 14px;
   --font-size-body: 15px;
@@ -497,7 +497,7 @@
   --font-size-heading: 21px;
   --font-size-logo: 38px;
   --line-height-micro: 18px;
-  --line-height-caption: 20px;
+  --line-height-caption: var(--space-5);
   --line-height-control: 22px;
   --line-height-body: 23px;
   --line-height-title: 26px;
@@ -507,30 +507,30 @@
   --font-size-micro: 13px;
   --font-size-caption: 14px;
   --font-size-control: 15px;
-  --font-size-body: 16px;
+  --font-size-body: var(--space-4);
   --font-size-title: 18px;
-  --font-size-brand: 20px;
+  --font-size-brand: var(--space-5);
   --font-size-heading: 22px;
-  --font-size-logo: 40px;
+  --font-size-logo: var(--space-10);
   --line-height-micro: 19px;
   --line-height-caption: 21px;
   --line-height-control: 23px;
-  --line-height-body: 24px;
-  --line-height-title: 28px;
-  --line-height-heading: 32px;
+  --line-height-body: var(--space-6);
+  --line-height-title: var(--control-height-sm);
+  --line-height-heading: var(--control-height-md);
 }
 :root[data-ui-font-size="xlarge"] {
   --font-size-micro: 14px;
   --font-size-caption: 15px;
-  --font-size-control: 16px;
+  --font-size-control: var(--space-4);
   --font-size-body: 18px;
-  --font-size-title: 20px;
+  --font-size-title: var(--space-5);
   --font-size-brand: 22px;
   --font-size-heading: 25px;
   --font-size-logo: 45px;
-  --line-height-micro: 20px;
+  --line-height-micro: var(--space-5);
   --line-height-caption: 22px;
-  --line-height-control: 24px;
+  --line-height-control: var(--space-6);
   --line-height-body: 27px;
   --line-height-title: 31px;
   --line-height-heading: 36px;
@@ -541,7 +541,7 @@
   --line-height-tab: 15px;
 }
 :root[data-tab-font-size="medium"] {
-  --font-size-tab: 12px;
+  --font-size-tab: var(--space-3);
   --line-height-tab: 18px;
 }
 :root[data-tab-font-size="large"] {
@@ -550,20 +550,20 @@
 }
 :root[data-tab-font-size="xlarge"] {
   --font-size-tab: 14px;
-  --line-height-tab: 20px;
+  --line-height-tab: var(--space-5);
 }
 
 :root[data-chat-font-size="compact"] {
   --font-size-chat: 14px;
 }
 :root[data-chat-font-size="medium"] {
-  --font-size-chat: 16px;
+  --font-size-chat: var(--space-4);
 }
 :root[data-chat-font-size="large"] {
   --font-size-chat: 18px;
 }
 :root[data-chat-font-size="xlarge"] {
-  --font-size-chat: 20px;
+  --font-size-chat: var(--space-5);
 }
 
 /* 会话正文行距（#547，全局一份）：只调正文倍率；代码块/表格用 --line-height-chat-fixed。
@@ -577,15 +577,15 @@
 
 :root[data-input-font-size="compact"] {
   --font-size-input: 13px;
-  --line-height-input: 20px;
+  --line-height-input: var(--space-5);
 }
 :root[data-input-font-size="medium"] {
   --font-size-input: 15px;
   --line-height-input: 23px;
 }
 :root[data-input-font-size="large"] {
-  --font-size-input: 16px;
-  --line-height-input: 24px;
+  --font-size-input: var(--space-4);
+  --line-height-input: var(--space-6);
 }
 :root[data-input-font-size="xlarge"] {
   --font-size-input: 18px;
@@ -707,7 +707,7 @@
     inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 28%, transparent),
     0 6px 22px rgba(0, 0, 0, 0.46),
     0 2px 5px rgba(0, 0, 0, 0.32);
-  --shadow-drawer: -4px 0 12px rgba(0, 0, 0, 0.35);
+  --shadow-drawer: calc(var(--space-1) * -1) 0 var(--space-3) rgba(0, 0, 0, 0.35);
   /* 尺寸档阴影暗色侧：与 --shadow-popover/modal 的暗色深度（0.4/0.45/0.35）同家族，
      按档位递增，避免暗色下浮层「发飘」 */
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
@@ -1246,29 +1246,29 @@ input[type="range"] {
   appearance: none;
   margin: 0;
   padding: 0;
-  height: 16px;
+  height: var(--space-4);
   background: transparent;
   cursor: pointer;
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px;
+  height: var(--space-1);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--color-text-tertiary) 28%, transparent);
 }
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   margin-top: -5px;
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   border: 2px solid var(--color-bg-panel);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--shadow-sm);
 }
 input[type="range"]:focus-visible {
   outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 button:disabled {
   cursor: not-allowed;
@@ -1280,7 +1280,7 @@ a:focus-visible,
 select:focus-visible {
   /* pure official：中性 focus ring，不再用品牌绿 */
   outline: 2px solid var(--color-text-primary);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 @media (prefers-reduced-motion: reduce) {
   /* Spinner 是进行中操作的功能反馈，不是装饰性动效；标题滚动是用户主动
@@ -1313,7 +1313,7 @@ select:focus-visible {
   border-radius: 26px;
   background: transparent;
   color: var(--color-text-inverse);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 18px var(--space-10) rgba(0, 0, 0, 0.3);
 }
 .boot-logo svg,
 .boot-logo img {
@@ -1375,8 +1375,8 @@ select:focus-visible {
 }
 .env-success-icon {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   color: var(--color-text-inverse);
@@ -1483,10 +1483,10 @@ select:focus-visible {
    恢复默认样式（fill 默认 none），不留 transform——Windows 静止态 transform
    会触发长期合成层 + ClearType 子像素抗锯齿降级。抽屉在右滑入、侧栏在左滑入。 */
 .drawer-content-enter {
-  animation: drawer-content-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: drawer-content-enter var(--duration-base) var(--ease-out-quint);
 }
 .list-content-enter {
-  animation: list-content-enter 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: list-content-enter var(--duration-base) var(--ease-out-quint);
 }
 @keyframes drawer-content-enter {
   from {
@@ -1521,14 +1521,14 @@ select:focus-visible {
   --window-drag-height: 0px;
 }
 :root:has(.custom-titlebar-enabled) {
-  --window-drag-height: 40px;
+  --window-drag-height: var(--space-10);
   /* 4 × 36px；拖拽层 / Tab 栏让位 / 控件条共用，避免各写 144 漂移 */
-  --window-controls-width: 144px;
+  --window-controls-width: calc(var(--control-height-md) * 4);
 }
 .wechat-shell.custom-titlebar-enabled,
 .quick-task-shell.custom-titlebar-enabled {
-  --window-drag-height: 40px;
-  --window-controls-width: 144px;
+  --window-drag-height: var(--space-10);
+  --window-controls-width: calc(var(--control-height-md) * 4);
   /* 内容顶到窗口上沿：不再留空白标题条。拖拽/窗口按钮用 fixed 叠层。 */
   padding-top: 0;
 }
@@ -1567,7 +1567,7 @@ select:focus-visible {
   z-index: 940;
   display: grid;
   /* 紧凑靠右上角：每键 36px（原 50px） */
-  grid-template-columns: repeat(4, 36px);
+  grid-template-columns: repeat(4, var(--control-h-md));
   height: var(--window-drag-height);
   -webkit-app-region: no-drag;
 }
@@ -1587,8 +1587,8 @@ select:focus-visible {
   place-items: center;
   line-height: 1;
   transition:
-    background-color 0.12s ease,
-    color 0.12s ease;
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 .window-control svg {
   display: block;
@@ -1775,7 +1775,7 @@ select:focus-visible {
 
 .pi-logo-canvas-stage:focus-visible {
   outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 
 .pi-logo-canvas {
@@ -1869,8 +1869,8 @@ select:focus-visible {
   display: none;
 }
 .conversation-avatar {
-  width: 24px;
-  height: 24px;
+  width: var(--control-h-xs);
+  height: var(--control-h-xs);
   border-radius: var(--radius-sm);
   display: grid;
   place-items: center;
@@ -1880,8 +1880,8 @@ select:focus-visible {
 }
 .project-avatar {
   /* 项目节点是树根卡片的视觉锚点，比历史会话略大一档，避免图标与文字挤在一起。 */
-  width: 28px;
-  height: 28px;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
   border-radius: var(--radius-md);
   background: color-mix(
     in srgb,
@@ -1898,8 +1898,8 @@ select:focus-visible {
   right: -2px;
   bottom: -2px;
   display: grid;
-  width: 11px;
-  height: 11px;
+  width: var(--font-size-micro);
+  height: var(--font-size-micro);
   place-items: center;
   border: 2px solid var(--color-bg-panel);
   border-radius: var(--radius-pill);
@@ -1981,8 +1981,8 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: var(--space-5);
+  height: var(--space-5);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-accent);
@@ -1993,8 +1993,8 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: var(--space-4);
+  height: var(--space-4);
   margin-left: var(--space-1);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-text-primary) 8%, transparent);
@@ -2009,13 +2009,13 @@ select:focus-visible {
   margin-bottom: var(--space-3);
 }
 .project-group > .conversation:first-child {
-  grid-template-columns: 24px minmax(0, 1fr) max-content;
+  grid-template-columns: var(--space-6) minmax(0, 1fr) max-content;
   /* 行高由 ProjectTree 的 Tailwind 类控制，保证 24px 操作按钮与项目行保持一致。 */
   font-weight: 500;
   border-radius: var(--radius-lg);
   color: var(--color-text-secondary);
   /* 点击即时反馈：按下时背景闪一下、微缩、弹回 */
-  transition: background 0.12s ease, transform 0.1s ease;
+  transition: background var(--duration-fast) ease, transform 0.1s ease;
   animation: none;
 }
 @keyframes project-loading-pulse {
@@ -2070,7 +2070,7 @@ select:focus-visible {
 }
 /* worktree 主工作区直接复用 .conversation 行模型，只覆盖缩进层级所需的列宽。 */
 .worktree-workspace-header {
-  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-columns: var(--space-4) minmax(0, 1fr);
   min-height: var(--control-height-sm);
   padding: var(--space-1) var(--space-2);
   color: var(--color-text-secondary);
@@ -2136,7 +2136,7 @@ select:focus-visible {
 
 .worktree-create-dialog {
   position: relative;
-  width: min(380px, calc(100vw - 48px));
+  width: min(380px, calc(100vw - var(--space-12)));
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
@@ -2207,7 +2207,7 @@ select:focus-visible {
   background: transparent;
   opacity: 1;
   pointer-events: auto;
-  transition: opacity 0.12s ease;
+  transition: opacity var(--duration-fast) ease;
 }
 .project-group > .conversation:first-child:hover .project-row-actions,
 .project-group > .conversation:first-child:focus-within .project-row-actions {
@@ -2224,9 +2224,9 @@ select:focus-visible {
   cursor: help;
   opacity: 0.8;
   transition:
-    background 0.12s ease,
-    color 0.12s ease,
-    opacity 0.12s ease;
+    background var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    opacity var(--duration-fast) ease;
 }
 .project-action {
   cursor: pointer;
@@ -2354,10 +2354,10 @@ select:focus-visible {
   text-overflow: clip;
   -webkit-mask-image: linear-gradient(
     90deg,
-    #000 calc(100% - 28px),
+    #000 calc(100% - var(--control-height-sm)),
     transparent
   );
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - var(--control-height-sm)), transparent);
 }
 .session-row:hover .conversation-title strong,
 .session-row.active .conversation-title strong {
@@ -2426,8 +2426,8 @@ select:focus-visible {
   line-height: var(--line-height-caption);
 }
 .project-session-loading .loader {
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   border-width: 2px;
   flex-shrink: 0;
 }
@@ -2624,7 +2624,7 @@ select:focus-visible {
    入场 200ms 内，避免框内内容二次闪烁；关闭时动画不重播（类不变），
    子元素保持结束态随 content 一起淡出。 */
 .dialog-stagger > * {
-  animation: dialog-stagger-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: dialog-stagger-in 220ms var(--ease-out-quint) both;
 }
 .dialog-stagger > *:nth-child(1) { animation-delay: 40ms; }
 .dialog-stagger > *:nth-child(2) { animation-delay: 70ms; }
@@ -2661,7 +2661,7 @@ select:focus-visible {
    样式，会被顶成 left:0/top:0 —— 表现为二级菜单先在父菜单左上角闪一下再瞬移
    到位（父菜单包裹层本身带 transform，正好是它的包含块原点）。 */
 .dropdown-stagger > *:not([data-radix-popper-content-wrapper]) {
-  animation: dropdown-stagger-in 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: dropdown-stagger-in 180ms var(--ease-out-quint) backwards;
 }
 .dropdown-stagger > *:nth-child(1) { animation-delay: 30ms; }
 .dropdown-stagger > *:nth-child(2) { animation-delay: 60ms; }
@@ -2702,7 +2702,7 @@ select:focus-visible {
    （react-resizable-panels 用内联 flexGrow 控尺寸，程序化 setLayout 因而可过渡）；
    拖拽时属性不存在，直接操作不带阻尼。窗口由 SessionView 的 terminalCollapseAnimating 驱动。 */
 .session-v-group[data-terminal-collapse-anim="true"] > [data-panel] {
-  transition: flex-grow 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: flex-grow 160ms var(--ease-out-quint);
 }
 .session-v-timeline,
 .session-v-terminal {
@@ -2751,8 +2751,8 @@ select:focus-visible {
   position: absolute;
   left: 0;
   right: 0;
-  top: -8px;
-  bottom: -16px;
+  top: calc(var(--space-2) * -1);
+  bottom: calc(var(--space-4) * -1);
   cursor: row-resize;
 }
 /* queued-track 与 composer 同列同宽独立卡（todo/goal/queue 一家） */
@@ -2775,7 +2775,7 @@ select:focus-visible {
   min-width: 0;
   max-width: 100%;
   /* 与 SessionHeader Tailwind h-7 对齐，避免 CSS 再把行高撑回 30px */
-  height: 28px;
+  height: var(--control-height-sm);
 }
 .chat-title-row > strong {
   min-width: 0;
@@ -2813,8 +2813,8 @@ select:focus-visible {
 .editor-logo {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--line-height-input);
+  height: var(--line-height-input);
   border-radius: var(--radius-xs);
   background: var(--color-bg-muted);
   color: var(--color-text-secondary);
@@ -2824,8 +2824,8 @@ select:focus-visible {
   overflow: hidden;
 }
 .editor-logo img {
-  width: 18px;
-  height: 18px;
+  width: var(--line-height-caption);
+  height: var(--line-height-caption);
   object-fit: contain;
   display: block;
 }
@@ -2912,13 +2912,13 @@ select:focus-visible {
   background: transparent;
   border-color: var(--color-accent);
   color: var(--color-accent);
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--color-accent) 22%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 .chat-header-actions.loading {
   /* 不要写 min-height：顶栏已是 h-7（28px），36px 会把整栏顶高一截造成抖动。 */
   opacity: 0.5;
   pointer-events: none;
-  transition: opacity 0.2s;
+  transition: opacity var(--duration-base);
 }
 
 .message-timeline {
@@ -2950,12 +2950,12 @@ select:focus-visible {
 }
 .scroll-to-bottom-btn {
   position: absolute;
-  bottom: 12px;
+  bottom: var(--space-3);
   left: 50%;
   transform: translateX(-50%);
   z-index: 30;
-  width: 40px;
-  height: 40px;
+  width: var(--space-10);
+  height: var(--space-10);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2963,28 +2963,26 @@ select:focus-visible {
   border-radius: 50%;
   background: var(--color-bg-panel);
   color: var(--color-text-secondary);
-  box-shadow: 0 2px 8px
-    color-mix(in srgb, var(--color-text-primary) 12%, transparent);
+  box-shadow: var(--shadow-md);
   cursor: pointer;
   transition:
-    bottom 120ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease,
-    transform 0.2s ease;
+    bottom var(--duration-fast) var(--ease-out-quint),
+    background var(--duration-base) ease,
+    color var(--duration-base) ease,
+    border-color var(--duration-base) ease,
+    box-shadow var(--duration-base) ease,
+    transform var(--duration-base) ease;
 }
 .scroll-to-bottom-btn:hover {
   background: var(--color-bg-hover);
   color: var(--color-accent);
   border-color: var(--color-accent);
-  box-shadow: 0 4px 12px
-    color-mix(in srgb, var(--color-accent) 20%, transparent);
+  box-shadow: var(--shadow-lg);
   transform: translate(-50%, -2px);
 }
 .scroll-to-bottom-btn:active {
   transform: translate(-50%, 0);
-  box-shadow: 0 2px 6px color-mix(in srgb, var(--color-accent) 16%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 
 .multi-select-image-export {
@@ -3043,7 +3041,7 @@ select:focus-visible {
   box-shadow: var(--terminal-shadow, 0 -2px 8px -4px var(--terminal-border));
   z-index: 60;
   will-change: transform;
-  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 180ms var(--ease-out-quint);
 }
 .terminal-dock[data-motion-state="hidden"] {
   transform: translate3d(0, 100%, 0);
@@ -3120,13 +3118,13 @@ select:focus-visible {
   color: var(--color-text-tertiary);
   background: var(--color-bg-panel);
   font-size: var(--font-size-body);
-  animation: historyLoadingIn 0.2s ease;
+  animation: historyLoadingIn var(--duration-base) ease;
 }
 .history-loading .loader {
   display: none;
 }
 @keyframes historyLoadingIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(var(--space-2)); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes historyLoadingOut {
@@ -3155,7 +3153,7 @@ select:focus-visible {
   background: var(--color-bg-hover);
 }
 .skeleton-line {
-  height: 14px;
+  height: var(--font-size-body);
   border-radius: var(--radius-sm);
   background: var(--color-bg-hover);
 }
@@ -3181,8 +3179,8 @@ select:focus-visible {
   }
 }
 .loader {
-  width: 28px;
-  height: 28px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border: 3px solid var(--color-border-subtle);
   border-top-color: var(--color-accent);
   border-radius: var(--radius-pill);

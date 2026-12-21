@@ -609,7 +609,7 @@ export function PiAiProvidersCard(props: {
 							{/* 折叠体走共享折叠原语；display:contents 不生成盒子，折叠态零空档。 */}
 							<Collapsible open={isOpen} className="contents">
 								{/* 拖拽插入指示线：贴卡片内缘；加粗 + 发光，落点一眼可见 */}
-								{providerReorder.dropTarget?.name === entry.key && <span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_8px_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />}
+								{providerReorder.dropTarget?.name === entry.key && <span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_var(--space-2)_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />}
 								<ProviderRowHead
 									leading={
 										<>

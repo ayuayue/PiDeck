@@ -143,7 +143,7 @@ export function NoticeHistoryDialog() {
 
 	return (
 		<Dialog open={open} onOpenChange={setOpen}>
-			<DialogContent className="sm:max-w-[min(880px,calc(100vw-48px))]" data-notice-history-dialog>
+			<DialogContent className="sm:max-w-[min(880px,calc(100vw-var(--space-12)))]" data-notice-history-dialog>
 				<DialogHeader>
 					<DialogTitle>{t("notice.historyTitle")}</DialogTitle>
 					<DialogDescription>{t("notice.historyDesc")}</DialogDescription>

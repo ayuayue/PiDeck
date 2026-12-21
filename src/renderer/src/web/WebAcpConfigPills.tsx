@@ -124,7 +124,7 @@ export function WebAcpConfigPills() {
 				</Button>
 			) : null}
 			<WebBottomSheet open={moreOpen} onOpenChange={setMoreOpen} title={t("web.acpConfigMore")}>
-				<ul className="pb-[max(env(safe-area-inset-bottom),0.5rem)]">
+				<ul className="pb-[max(env(safe-area-inset-bottom),var(--space-2))]">
 					{picked.overflow.map((entry) => {
 						const model = resolveAcpConfigSelect(entry.option, entry.values);
 						const label = entry.option.type === "boolean" ? entry.option.name : `${entry.option.name}: ${model.label}`;
@@ -139,7 +139,7 @@ export function WebAcpConfigPills() {
 				</ul>
 			</WebBottomSheet>
 			<WebBottomSheet open={sheet != null} onOpenChange={(open) => !open && setOpenId(null)} title={openEntry?.option.name ?? t("web.acpConfigMore")}>
-				<ul className="pb-[max(env(safe-area-inset-bottom),0.5rem)]">
+				<ul className="pb-[max(env(safe-area-inset-bottom),var(--space-2))]">
 					{sheet?.values.map((value) => (
 						<li key={value.value}>
 							<button type="button" className={cn("flex h-12 w-full items-center gap-2 px-4 text-left text-sm", value.value === sheet.value && "text-primary")} disabled={busy} onClick={() => openEntry && void apply(openEntry.option.id, value.value)}>

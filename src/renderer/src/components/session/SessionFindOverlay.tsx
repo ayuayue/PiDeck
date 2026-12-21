@@ -161,7 +161,7 @@ export function SessionFindOverlay(props: SessionFindOverlayProps) {
 			// （40 连 --z-sticky:100 都不如，sticky 头部/抽屉里会被压在下面）；② 非 Radix 的
 			// createPortal 浮层不在 `[data-radix-popper-content-wrapper] *` 的 no-drag 规则内，
 			// 而本浮层贴的是消息区右上角＝窗口顶部 40px 拖拽热区，不显式退出热区就点不动。
-			className="fixed z-(--z-popover) flex max-w-[calc(100vw-24px)] shrink-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-popover shadow-[var(--shadow-popover)] animate-pideck-pop-in [-webkit-app-region:no-drag]"
+			className="fixed z-(--z-popover) flex max-w-[calc(100vw-var(--space-6))] shrink-0 flex-col overflow-hidden rounded-lg border border-border/60 bg-popover shadow-[var(--shadow-popover)] animate-pideck-pop-in [-webkit-app-region:no-drag]"
 			style={positionStyle}
 			role="dialog"
 			aria-label={t("sessionFind.open")}

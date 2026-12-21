@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from "react";
 import { Loader2, Play, Upload, Trash2 } from "lucide-react";
 import { createDefaultSoundAlertSettings, DEFAULT_SOUND_BY_KIND, SOUND_ALERT_PRESETS, TOAST_DURATION_STICKY_MS, parseSoundAlertRef, type AppSettings, type CustomSoundInfo, type SoundAlertKind, type SoundAlertSettings } from "../../../../../shared/types";
+import { isLiteModeOverridden } from "../../../../../shared/liteMode";
 import { t } from "../../../i18n";
 import { desktopApi } from "../../../desktopApi";
 import { resolveSoundUrl } from "../../../utils/soundUrls";
@@ -168,7 +169,7 @@ export const NotificationTab = memo(function NotificationTab(props: Notification
 				<SettingSwitchRow anchor="notification-unfocused-only" title={t("settings.alertOnlyWhenUnfocused")} description={t("settings.alertOnlyWhenUnfocusedDesc")} checked={draft.alertOnlyWhenUnfocused} onChange={(checked) => updateDraft({ alertOnlyWhenUnfocused: checked })} />
 				<SettingSwitchRow anchor="notification-ask" title={t("settings.askNotification")} description={t("settings.askNotificationDesc")} checked={draft.askNotificationEnabled} onChange={(checked) => updateDraft({ askNotificationEnabled: checked })} />
 				<SettingSwitchRow anchor="notification-agent-count" title={t("settings.agentCountReminder")} description={t("settings.agentCountReminderDesc")} checked={draft.agentCountReminderEnabled} onChange={(checked) => updateDraft({ agentCountReminderEnabled: checked })} />
-				<SettingSwitchRow anchor="notification-announcement" title={t("settings.announcementNotification")} description={t("settings.announcementNotificationDesc")} checked={draft.announcementNotificationEnabled} onChange={(checked) => updateDraft({ announcementNotificationEnabled: checked })} />
+				<SettingSwitchRow anchor="notification-announcement" title={t("settings.announcementNotification")} description={isLiteModeOverridden(draft, "announcementNotificationEnabled") ? t("settings.liteMode.locked") : t("settings.announcementNotificationDesc")} checked={draft.announcementNotificationEnabled} disabled={isLiteModeOverridden(draft, "announcementNotificationEnabled")} onChange={(checked) => updateDraft({ announcementNotificationEnabled: checked })} />
 			</SettingsSection>
 
 			{/* 应用内通知（toast）：展示时长全局可配 + 历史回看 */}

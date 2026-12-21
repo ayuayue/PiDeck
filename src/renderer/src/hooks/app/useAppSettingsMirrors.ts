@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useSetAtom } from "jotai";
 import type { createStore } from "jotai";
 import { announcementCenterOpenAtom, announcementNotificationEnabledAtom } from "../../atoms/announcement-atoms";
+import { promptSuggestionEnabledAtom } from "../../atoms/composer-atoms";
 import { appDisplayNameAtom, customLogoAtom, logoStyleAtom } from "../../atoms/app-ui-atoms";
 import { writeBootBrandCache } from "../../components/app/bootBrandCache";
 import { LOGO_STYLE_STORAGE_KEY, resolveLogoStyle } from "../../components/app/piTuiLogoData";
@@ -53,12 +54,16 @@ export function useAppSettingsMirrors({ settings, store }: AppSettingsMirrorsDep
 	// 公告通知开关 → 渲染层镜像 atom：通知调度与侧栏入口显隐共用同一数据源，
 	// 设置保存后即时生效（settings.get 首拉与 onSettingsApplied 都经此处同步）
 	const setAnnouncementNotifyEnabled = useSetAtom(announcementNotificationEnabledAtom);
+	const setPromptSuggestionEnabled = useSetAtom(promptSuggestionEnabledAtom);
 	useEffect(() => {
 		setAnnouncementNotifyEnabled(settings.announcementNotificationEnabled);
+		// 输入预测开关也走同一份已覆盖的设置：极简模式打开后下一轮不再发预测请求，
+		// 不必等设置页那个自持状态的区块重新挂载。
+		setPromptSuggestionEnabled(settings.promptSuggestionEnabled !== false);
 		// 关闭通知时若公告弹窗恰好开着（弹窗与设置弹窗互斥，理论少见），一并收起，
 		// 避免重新开启后残留的 open=true 让弹窗自动弹开
 		if (!settings.announcementNotificationEnabled) {
 			store.set(announcementCenterOpenAtom, false);
 		}
-	}, [settings.announcementNotificationEnabled, setAnnouncementNotifyEnabled, store]);
+	}, [settings.announcementNotificationEnabled, settings.promptSuggestionEnabled, setAnnouncementNotifyEnabled, setPromptSuggestionEnabled, store]);
 }

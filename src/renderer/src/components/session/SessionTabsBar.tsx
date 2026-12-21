@@ -46,7 +46,7 @@ const SPLIT_GROUP_COLOR_NAMES = ["blue", "green", "yellow", "orange", "red", "pu
  * 匹配不到自己，两者必须都写。`focus-visible:outline-none` 由关闭钮自己抵消
  * foundation.css legacy 层的 button 黑色外环，避免双环。
  */
-const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring";
+const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[var(--space-1)] has-[:focus-visible]:outline-ring";
 /** Tab 关闭钮的键盘可见性：焦点到它就直接显形，不用先 hover。 */
 const TAB_CLOSE_KEYBOARD_CLASS = "focus-visible:opacity-100 focus-visible:outline-none";
 
@@ -479,12 +479,12 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 	return (
 		<div
 			className={cn(
-				"session-tabs-bar flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-[max(0.5rem,var(--session-tabs-left-inset,0.5rem))]",
+				"session-tabs-bar flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-[max(var(--space-2),var(--session-tabs-left-inset,var(--space-2)))]",
 				// 简洁模式与会话栏同高（40px），去掉底边线靠底色差分区。
 				// 左内距只在侧栏展开时固定 16px：侧栏收起后本栏顶到窗口左缘，mac 上必须
 				// 让位系统红绿灯——留给 foundation.css 的 .list-collapsed 规则算
 				// calc(红绿灯宽 + 8px)，这里写死会把它盖掉（utilities 层高于 legacy）。
-				props.simple && cn("simple-session-header border-0 bg-transparent", !props.listCollapsed && "[--session-tabs-left-inset:16px]"),
+				props.simple && cn("simple-session-header border-0 bg-transparent", !props.listCollapsed && "[--session-tabs-left-inset:var(--space-4)]"),
 			)}
 			style={
 				{
@@ -698,7 +698,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 															});
 														}}
 														onClick={() => props.onSplitGroupColorChange?.(c.value)}
-														className={cn("size-5 rounded-full transition-transform hover:scale-110", groupColor === c.value && "ring-2 ring-offset-2 ring-offset-popover")}
+														className={cn("size-5 rounded-full transition-transform hover:scale-110", groupColor === c.value && "ring-2 ring-offset-[var(--space-1)] ring-offset-popover")}
 														style={{
 															backgroundColor: c.value,
 															...(groupColor === c.value ? { boxShadow: `0 0 0 1px ${c.value}` } : {}),

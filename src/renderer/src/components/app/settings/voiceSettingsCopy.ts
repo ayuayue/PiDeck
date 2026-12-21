@@ -1,4 +1,4 @@
-import { VOLC_FLASH_RESOURCE_ID, VOLC_STREAM_RESOURCE_ID, VOLC_SUPPORTED_RESOURCE_IDS } from "../../../../../shared/voiceTranscriptionConfig";
+import { VOLC_FLASH_RESOURCE_ID, VOLC_STREAM_RESOURCE_ID, VOLC_STREAM_RESOURCE_ID_LEGACY, VOLC_SUPPORTED_RESOURCE_IDS } from "../../../../../shared/voiceTranscriptionConfig";
 import type { VoiceTranscriptionTestResult } from "../../../../../shared/types/voiceTranscription";
 import { t } from "../../../i18n";
 
@@ -6,8 +6,9 @@ import { t } from "../../../i18n";
  * 资源 ID → 展示名。清单来自 shared（只有客户端真正实现了的协议才出现在这里），
  * 设置页因此不再给自由文本：填错一个字符就是服务端 45000001「参数无效」，用户完全无从下手。
  */
-export const VOLC_RESOURCE_ID_LABELS: Record<(typeof VOLC_SUPPORTED_RESOURCE_IDS)[number], "voice.settings.cloudResourceIdStream" | "voice.settings.cloudResourceIdTurbo"> = {
+export const VOLC_RESOURCE_ID_LABELS: Record<(typeof VOLC_SUPPORTED_RESOURCE_IDS)[number], "voice.settings.cloudResourceIdStream" | "voice.settings.cloudResourceIdStreamLegacy" | "voice.settings.cloudResourceIdTurbo"> = {
 	[VOLC_STREAM_RESOURCE_ID]: "voice.settings.cloudResourceIdStream",
+	[VOLC_STREAM_RESOURCE_ID_LEGACY]: "voice.settings.cloudResourceIdStreamLegacy",
 	[VOLC_FLASH_RESOURCE_ID]: "voice.settings.cloudResourceIdTurbo",
 };
 

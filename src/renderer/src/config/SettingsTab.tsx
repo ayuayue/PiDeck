@@ -673,7 +673,7 @@ function EnabledModelsInput(props: {
 					{[...selected].map((fullKey) => (
 						<span
 							key={fullKey}
-							className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2 pr-1 font-mono text-xs leading-[18px] whitespace-nowrap text-text-primary"
+							className="inline-flex h-6 items-center gap-1 rounded-full border border-[color-mix(in_srgb,var(--color-accent)_24%,var(--color-border-subtle))] bg-[color:color-mix(in_srgb,var(--color-accent)_8%,var(--color-bg-panel))] pl-2 pr-1 font-mono text-xs leading-[var(--line-height-caption)] whitespace-nowrap text-text-primary"
 						>
 							<span>{fullKey}</span>
 							<Button
@@ -690,13 +690,13 @@ function EnabledModelsInput(props: {
 							</Button>
 						</span>
 					))}
-					<span className="text-xs leading-[18px] text-text-tertiary">{selected.size === 0 ? t("config.settings.enabledModelsPlaceholder") : `${selected.size} ${t("config.settings.enabledModelsSelected")}`}</span>
+					<span className="text-xs leading-[var(--line-height-caption)] text-text-tertiary">{selected.size === 0 ? t("config.settings.enabledModelsPlaceholder") : `${selected.size} ${t("config.settings.enabledModelsSelected")}`}</span>
 				</div>
 			</PopoverTrigger>
-			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-48px))] p-0">
+			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-var(--space-12)))] p-0">
 				<Command shouldFilter={false}>
 					<CommandInput value={filter} onValueChange={setFilter} placeholder={t("config.settings.enabledModelsSearchPlaceholder")} autoFocus />
-					<CommandList className="max-h-[min(320px,45vh)]">
+					<CommandList className="max-h-[min(var(--drawer-width),45vh)]">
 						{/* glob 模式行：输入含 * 或 ? 时显示，可勾选为自定义模式 */}
 						{filter && isGlob && (
 							<CommandItem
@@ -705,7 +705,7 @@ function EnabledModelsInput(props: {
 								onSelect={() => toggleModel(filter)}
 								className={`border border-dashed border-[var(--color-accent)] bg-[color:color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-popover))] text-control text-text-primary hover:bg-[color:color-mix(in_srgb,var(--color-accent)_12%,transparent)]${selected.has(filter) ? " border-[var(--color-danger)] bg-[color:color-mix(in_srgb,var(--color-danger)_6%,var(--color-bg-popover))]" : ""}`}
 							>
-								<span className="flex size-[18px] shrink-0 items-center justify-center rounded-xs border-[1.5px] border-border-strong text-[color:var(--color-accent)]">{selected.has(filter) && <Check size={12} />}</span>
+								<span className="flex size-[var(--line-height-caption)] shrink-0 items-center justify-center rounded-xs border-[1.5px] border-border-strong text-[color:var(--color-accent)]">{selected.has(filter) && <Check size={12} />}</span>
 								<span className="font-mono text-xs">{filter}</span>
 								<span className="ml-auto font-mono text-micro text-text-tertiary">{t("config.settings.enabledModelsGlobHint")}</span>
 							</CommandItem>
@@ -736,7 +736,7 @@ function EnabledModelsInput(props: {
 										grouped[provider].map((m) => (
 											<CommandItem key={m.fullKey} value={m.fullKey} onSelect={() => toggleModel(m.fullKey)} className={`cursor-pointer gap-2 py-2 pr-3 pl-7 text-control text-text-primary ${selected.has(m.fullKey) ? "bg-[color:color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-panel))]" : ""}`}>
 												<span
-													className={`flex size-[18px] shrink-0 items-center justify-center rounded-xs border-[1.5px] border-border-strong text-[color:var(--color-accent)] transition-[border-color,background-color] duration-fast${selected.has(m.fullKey) ? " border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-text-inverse)]" : ""}`}
+													className={`flex size-[var(--line-height-caption)] shrink-0 items-center justify-center rounded-xs border-[1.5px] border-border-strong text-[color:var(--color-accent)] transition-[border-color,background-color] duration-fast${selected.has(m.fullKey) ? " border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-text-inverse)]" : ""}`}
 												>
 													{selected.has(m.fullKey) && <Check size={12} />}
 												</span>

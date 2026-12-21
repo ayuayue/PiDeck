@@ -61,6 +61,7 @@ test("maps settings and counts into heartbeat snapshot properties", () => {
 	assert.equal(snapshot.feature_web_service, true);
 	assert.equal(snapshot.feature_cua, false);
 	assert.equal(snapshot.feature_standby, false);
+	assert.equal(snapshot.feature_lite_mode, false);
 	assert.equal(snapshot.feature_wsl, false);
 	assert.equal(snapshot.feature_desktop_proxy, true);
 	assert.equal(snapshot.feature_pi_proxy, false);

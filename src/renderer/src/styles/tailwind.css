@@ -129,6 +129,10 @@
      禁止散落裸时长/裸缓动；布局动画只动 transform/opacity。 */
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-standard: cubic-bezier(0.25, 0.1, 0.25, 1);
+  /* CSS 里引用时长用这三档；utility 只给 class，不生成变量。 */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
 
   /* 字号 token → Tailwind text-* 工具类：默认值与旧版一致，
      但随 data-ui-font-size / data-chat-font-size 设置缩放（全局统一字号规范） */
@@ -217,13 +221,13 @@
    不用 --duration-* 主题 token：v4 的 duration utility 只接受数字 bare value，
    命名值不会生成类；@utility 显式注册让类名稳定且值集中一处。 */
 @utility duration-fast {
-  transition-duration: 120ms;
+  transition-duration: var(--duration-fast);
 }
 @utility duration-base {
-  transition-duration: 200ms;
+  transition-duration: var(--duration-base);
 }
 @utility duration-slow {
-  transition-duration: 320ms;
+  transition-duration: var(--duration-slow);
 }
 
 /* Spinner 统一走此 animation token：显式拥有 keyframe，避免依赖 Tailwind
@@ -245,19 +249,19 @@
   --animate-pideck-pulse: pideck-pulse 1.6s cubic-bezier(0.77, 0, 0.175, 1) infinite;
   /* 页面 / 起始页 / 面板切入：纯合成层微位移淡入，终态 transform:none 不留合成层，
      避免降级 Windows ClearType 或干扰子级 fixed/sticky 定位。 */
-  --animate-pideck-surface-in: pideck-surface-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-drawer-switch: pideck-drawer-switch 160ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-tree-in: pideck-tree-in 160ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-icon-pop: pideck-icon-pop 150ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-pop-in: pideck-pop-in 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pideck-surface-in: pideck-surface-in 200ms var(--ease-out-quint);
+  --animate-pideck-drawer-switch: pideck-drawer-switch 160ms var(--ease-out-quint);
+  --animate-pideck-tree-in: pideck-tree-in 160ms var(--ease-out-quint);
+  --animate-pideck-icon-pop: pideck-icon-pop 150ms var(--ease-out-quint);
+  --animate-pideck-pop-in: pideck-pop-in 150ms var(--ease-out-quint);
   /* 折叠展开过渡（Radix CollapsibleContent）：280ms 舒展进场 / 240ms 利落收起，
      同步驱动 height 与 opacity，与下方 CollapseMotion 保持同一曲线与节奏。 */
-  --animate-pideck-collapsible-down: pideck-collapsible-down 280ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-collapsible-up: pideck-collapsible-up 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pideck-collapsible-down: pideck-collapsible-down 280ms var(--ease-out-quint);
+  --animate-pideck-collapsible-up: pideck-collapsible-up 240ms var(--ease-out-quint);
   /* 工作中状态条 / 新增过程与工具卡片 / 折叠思维链换段入场：纯合成层底部轻滑入 + 淡入，
      终态 transform: none 不留合成层，不干扰 ClearType 或子级 sticky 定位。 */
-  --animate-pideck-work-in: pideck-work-in 260ms cubic-bezier(0.22, 1, 0.36, 1);
-  --animate-pideck-step-in: pideck-step-in 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-pideck-work-in: pideck-work-in 260ms var(--ease-out-quint);
+  --animate-pideck-step-in: pideck-step-in 240ms var(--ease-out-quint);
 
   @keyframes pideck-spin {
     to {
@@ -314,7 +318,7 @@
   @keyframes pideck-tree-in {
     from {
       opacity: 0;
-      transform: translateY(-4px);
+      transform: translateY(calc(var(--space-1) * -1));
     }
     to {
       opacity: 1;
@@ -374,7 +378,7 @@
   @keyframes pideck-work-in {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(var(--space-2));
     }
     to {
       opacity: 1;
@@ -410,15 +414,15 @@
     grid-template-rows: 1fr;
     opacity: 1;
     transition:
-      grid-template-rows 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+      grid-template-rows 280ms var(--ease-out-quint),
+      opacity 220ms var(--ease-out-quint);
   }
   .collapse-motion[data-state="closed"] {
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows 240ms cubic-bezier(0.22, 1, 0.36, 1),
-      opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
+      grid-template-rows 240ms var(--ease-out-quint),
+      opacity 180ms var(--ease-out-quint);
   }
   .collapse-motion[data-animate="true"][data-state="open"] {
     @starting-style {
@@ -431,23 +435,23 @@
     min-height: 0;
     min-width: 0;
     transform: none;
-    transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 280ms var(--ease-out-quint);
   }
   .collapse-motion-inner[data-state="closed"] {
-    transform: translateY(-4px);
-    transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transform: translateY(calc(var(--space-1) * -1));
+    transition: transform 240ms var(--ease-out-quint);
   }
   .collapse-motion-inner[data-animate="true"][data-state="open"] {
     @starting-style {
-      transform: translateY(-4px);
+      transform: translateY(calc(var(--space-1) * -1));
     }
   }
   /* 超长消息 line-clamp 展开/收起高度过渡：与 CollapseMotion 共用同一拍时长与缓动。 */
   .clamp-height-motion-open {
-    transition: max-height 280ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: max-height 280ms var(--ease-out-quint);
   }
   .clamp-height-motion-close {
-    transition: max-height 240ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: max-height 240ms var(--ease-out-quint);
   }
 }
 
@@ -606,7 +610,7 @@
        描边用 accent，浅色（#18181b）与暗色（#fafafa）都读得出来。 */
     border: 2px solid var(--color-accent);
     background-color: var(--color-bg-panel);
-    box-shadow: 0 1px 4px rgba(9, 9, 11, 0.28);
+    box-shadow: var(--shadow-sm);
   }
 }
 

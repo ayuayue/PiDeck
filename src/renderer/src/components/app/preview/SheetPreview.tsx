@@ -84,7 +84,7 @@ export default function SheetPreview(props: { bytes: Uint8Array }) {
 								<tr key={rowIndex} className="hover:bg-muted/40">
 									<th className="sticky left-0 z-10 border border-border bg-muted px-2 py-1 text-right font-normal text-muted-foreground">{rowIndex + 1}</th>
 									{Array.from({ length: colCount }, (_, colIndex) => (
-										<td key={colIndex} className="max-w-[320px] truncate border border-border px-2 py-1 align-top whitespace-pre" title={row[colIndex] || undefined}>
+										<td key={colIndex} className="max-w-[var(--drawer-width)] truncate border border-border px-2 py-1 align-top whitespace-pre" title={row[colIndex] || undefined}>
 											{row[colIndex] ?? ""}
 										</td>
 									))}

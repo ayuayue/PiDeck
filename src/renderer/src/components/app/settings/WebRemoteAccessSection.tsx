@@ -261,11 +261,13 @@ export const WebRemoteAccessSection = memo(function WebRemoteAccessSection(props
 				) : (
 					<div className="grid gap-2">
 						<div>
-							<Button size="sm" disabled={!webReady || busyChannel !== null} onClick={() => void runChannelAction("cloudflare", "start")}>
+							{/* 公网 quick tunnel 不允许无令牌暴露（主进程同样拒绝），这里置灰并说明原因 */}
+							<Button size="sm" disabled={!webReady || !requiresAuth || busyChannel !== null} onClick={() => void runChannelAction("cloudflare", "start")}>
 								<Globe className="mr-1 size-3.5" aria-hidden="true" />
 								{t("settings.remote.start")}
 							</Button>
 						</div>
+						{webReady && !requiresAuth ? <p className="text-caption text-warning">{t("settings.remote.cf.authRequired")}</p> : null}
 					</div>
 				)}
 				{cf?.error ? <p className="text-caption text-warning">{cf.error}</p> : null}

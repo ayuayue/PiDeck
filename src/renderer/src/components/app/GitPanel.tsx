@@ -744,7 +744,7 @@ export function GitPanel(props: GitPanelProps) {
 							createPortal(
 								// scroll-ok: transient —— 分支选择下拉：portal 里的一次性弹窗，点选即关、下次打开重建，
 								// 行的生命周期等于一次选择；虚拟器要的测量缓存与 ResizeObserver 在这类窗里没有收益。
-								<div ref={branchDropdownRef} className="z-50 max-h-[calc(100vh-16px)] max-w-[calc(100vw-16px)] overflow-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md" style={branchDropdownStyle}>
+								<div ref={branchDropdownRef} className="z-50 max-h-[calc(100vh-var(--space-4))] max-w-[calc(100vw-var(--space-4))] overflow-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md" style={branchDropdownStyle}>
 									{props.branches.map((branch) => (
 										<Button
 											type="button"
@@ -830,7 +830,7 @@ export function GitPanel(props: GitPanelProps) {
 					</div>
 					<section
 						id={`git-pane-${paneIdPrefix}-changes`}
-						className={`flex min-h-0 flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${layout === "changesOnly" ? " flex-[0_0_auto]" : paneState.open.changes ? " h-[calc(var(--git-pane-height)+32px)] flex-[0_0_auto]" : " h-[32px] flex-[0_0_auto]"}`}
+						className={`flex min-h-0 flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${layout === "changesOnly" ? " flex-[0_0_auto]" : paneState.open.changes ? " h-[calc(var(--git-pane-height)+var(--control-height-md))] flex-[0_0_auto]" : " h-[var(--control-height-md)] flex-[0_0_auto]"}`}
 						style={layout === "changesOnly" ? undefined : paneStyle("changes")}
 					>
 						{layout !== "changesOnly" && (
@@ -845,11 +845,11 @@ export function GitPanel(props: GitPanelProps) {
 										{/* 未装 git 的空状态用统一的 lucide 矢量图标（三角警示 + 弱化色），弃用 emoji ⚡（跨平台字形不稳、显糙） */}
 										<TriangleAlert aria-hidden size={32} strokeWidth={1.5} className="text-text-tertiary" />
 										<div className="text-sm font-semibold text-text-primary">{t("git.gitNotInstalled")}</div>
-										<div className="max-w-[360px] text-xs leading-[22px] text-text-tertiary">{t("git.gitNotInstalledDesc")}</div>
+										<div className="max-w-[var(--drawer-width)] text-xs leading-[var(--line-height-body)] text-text-tertiary">{t("git.gitNotInstalledDesc")}</div>
 									</div>
 								) : notAGitRepo ? (
 									<div className="flex flex-col items-center gap-4 px-4 py-8 text-center">
-										<div className="text-control leading-[22px] text-[var(--git-desc-fg)]">{t("git.notAGitRepo")}</div>
+										<div className="text-control leading-[var(--line-height-body)] text-[var(--git-desc-fg)]">{t("git.notAGitRepo")}</div>
 										<Button type="button" variant="ghost" size="sm" className=" h-auto px-2 text-control" disabled={initializing} onClick={() => void doInitRepo()}>
 											{initializing ? <Loader2 size={14} className="animate-pideck-spin" /> : t("git.initRepo")}
 										</Button>
@@ -860,7 +860,7 @@ export function GitPanel(props: GitPanelProps) {
 											<ContextMenuTrigger asChild>
 												<Textarea
 													ref={commitInputRef}
-													className="git-scm-input min-h-14 max-h-[100px] w-full resize-y rounded-sm border border-[var(--git-input-border)] bg-[var(--git-input-bg)] px-2 py-1 text-control leading-[20px] text-[var(--git-panel-fg)] outline-none placeholder:text-[var(--git-desc-fg)]"
+													className="git-scm-input min-h-14 max-h-[100px] w-full resize-y rounded-sm border border-[var(--git-input-border)] bg-[var(--git-input-bg)] px-2 py-1 text-control leading-[var(--line-height-control)] text-[var(--git-panel-fg)] outline-none placeholder:text-[var(--git-desc-fg)]"
 													placeholder={t("git.commitPlaceholder", {
 														branch: props.currentBranch ?? "HEAD",
 													})}
@@ -905,10 +905,10 @@ export function GitPanel(props: GitPanelProps) {
 									</div>
 								)}
 
-								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
+								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
 								{!loading && total === 0 && !error && (
 									/* 工作区干净的完成态：勾图标 + 文案，替代裸一行灰字（用户需要一眼确认「没有待处理」而不是「加载失败」） */
-									<div className="git-status-msg flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
+									<div className="git-status-msg flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
 										<CheckCircle2 size={13} aria-hidden="true" className="shrink-0" />
 										{t("git.noPendingChanges")}
 									</div>

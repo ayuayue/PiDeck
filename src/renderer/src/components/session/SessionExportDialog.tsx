@@ -78,7 +78,7 @@ function SessionExportDialog({ sessionId, onClose }: { sessionId: string; onClos
 								{state.busy ? t("sessionShare.processing") : t("sessionShare.preview")}
 							</Button>
 						</div>
-						<div className="flex min-h-[320px] min-w-0 flex-col gap-2">
+						<div className="flex min-h-[var(--drawer-width)] min-w-0 flex-col gap-2">
 							<h3 className="text-control font-semibold">{t("sessionShare.previewTitle")}</h3>
 							{state.preview ? (
 								<>
@@ -86,11 +86,11 @@ function SessionExportDialog({ sessionId, onClose }: { sessionId: string; onClos
 										{t("sessionShare.summary", { backend: state.preview.backend, messages: state.preview.inventory.messages, fields: state.preview.redactedFields })}
 									</p>
 									{/* 脚本/外部加载均不允许；预览只拿 main 生成的已处理静态 HTML。 */}
-									<iframe title={t("sessionShare.previewTitle")} sandbox="" srcDoc={state.preview.html} className="min-h-[320px] w-full flex-1 rounded-md border border-border bg-background" />
+									<iframe title={t("sessionShare.previewTitle")} sandbox="" srcDoc={state.preview.html} className="min-h-[var(--drawer-width)] w-full flex-1 rounded-md border border-border bg-background" />
 									{state.preview.truncated && <p className="text-caption text-muted-foreground">{t("sessionShare.partialNotice")}</p>}
 								</>
 							) : (
-								<p className="flex min-h-[320px] items-center justify-center rounded-md border border-border p-6 text-control text-muted-foreground">{t("sessionShare.previewEmpty")}</p>
+								<p className="flex min-h-[var(--drawer-width)] items-center justify-center rounded-md border border-border p-6 text-control text-muted-foreground">{t("sessionShare.previewEmpty")}</p>
 							)}
 						</div>
 					</div>

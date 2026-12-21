@@ -49,7 +49,7 @@ export function Combobox({ value, options, onValueChange, placeholder, searchPla
 					disabled={disabled}
 					className={cn(
 						"border-input bg-background ring-offset-background focus-visible:ring-ring flex h-9 w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-sm whitespace-nowrap shadow-xs transition-colors",
-						"focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:outline-none",
+						"focus-visible:ring-2 focus-visible:ring-offset-[var(--space-1)] focus-visible:outline-none",
 						"disabled:cursor-not-allowed disabled:opacity-50",
 						"[&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate",
 						className,

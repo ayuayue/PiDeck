@@ -122,6 +122,8 @@ export function createSettingsPreview(): Pick<PiDesktopApi, "editors" | "setting
 		idleAgentAutoRelease: true,
 		idleAgentKeepCount: 1,
 		idleAgentTimeoutMin: 5,
+		// 极简模式默认关：与 SettingsStore 默认一致，预览壳不叠加覆盖
+		liteMode: false,
 		// CUA 默认关闭：预览壳与主进程 SettingsStore 默认保持一致
 		cuaEnabled: false,
 		cuaAutoApprove: true,

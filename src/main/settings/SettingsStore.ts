@@ -31,6 +31,7 @@ import { sanitizeAcpToolConfigDefaults, sanitizeAcpTools } from "../acp/acpToolC
 import { normalizeFontSizeMode, normalizeOptionalFontSizeMode } from "../../shared/fontSize";
 import { normalizeChatLineHeightMode } from "../../shared/chatLineHeight";
 import { clampSessionTabMaxWidth, SESSION_TAB_MAX_WIDTH_DEFAULT } from "../../shared/sessionTabWidth";
+import { applyLiteMode, normalizeLiteMode } from "../../shared/liteMode";
 import { getAppLogger } from "../logging/sharedLogger";
 import { normalizeRemoteProjectTrustRecords } from "../remote/RemoteProjectTrust";
 import { setConfiguredGitPath } from "../git/gitExecutable";
@@ -301,6 +302,8 @@ Gitmoji 对应关系：
 	idleAgentAutoRelease: true,
 	idleAgentKeepCount: 1,
 	idleAgentTimeoutMin: 5,
+	// 极简模式默认关。开启后的覆盖不写回这些字段，关掉开关即恢复用户原值。
+	liteMode: false,
 
 	// 默认按需启动，避免静置时常驻备用进程；可在设置开启预热
 	standbyRuntimeEnabled: false,
@@ -607,6 +610,10 @@ export class SettingsStore {
 			if (typeof this.settings.announcementNotificationEnabled !== "boolean") {
 				this.settings.announcementNotificationEnabled = defaultSettings.announcementNotificationEnabled;
 			}
+			// 极简模式同理：旧配置缺字段/脏值回落 false，避免字符串被当成已开启。
+			if (typeof this.settings.liteMode !== "boolean") {
+				this.settings.liteMode = defaultSettings.liteMode;
+			}
 			// 仅失焦提醒开关同理：旧配置缺字段回落 false（默认照常提醒），脏数据也回落，避免真值误静音全程。
 			if (typeof this.settings.alertOnlyWhenUnfocused !== "boolean") {
 				this.settings.alertOnlyWhenUnfocused = defaultSettings.alertOnlyWhenUnfocused;
@@ -852,12 +859,11 @@ export class SettingsStore {
 	}
 
 	get() {
-		// showThinking 由 pi agent 的 hideThinkingBlock 动态决定，每次 get() 都重新读取
+		// showThinking 由 pi agent 的 hideThinkingBlock 动态决定，每次 get() 都重新读取。
+		// 极简模式同在读取边界叠加：磁盘仍是用户原值，关掉开关后下一轮 get() 不再覆盖。
 		const computed = readPiAgentShowThinking();
-		if (computed !== undefined) {
-			return { ...this.settings, showThinking: computed };
-		}
-		return { ...this.settings };
+		const base = computed !== undefined ? { ...this.settings, showThinking: computed } : { ...this.settings };
+		return applyLiteMode(base);
 	}
 
 	async update(patch: SettingsPatch | SettingsChange) {
@@ -1172,10 +1178,15 @@ export class SettingsStore {
 		if ("terminalCopyOnSelect" in safePatch && typeof safePatch.terminalCopyOnSelect !== "boolean") {
 			delete safePatch.terminalCopyOnSelect;
 		}
+		// 极简模式只接受布尔；脏值不落盘，避免字符串把开关误开。
+		if ("liteMode" in safePatch) {
+			if (typeof safePatch.liteMode !== "boolean") delete safePatch.liteMode;
+		}
 		// 闲置 agent 释放参数来自渲染层，钳制到合理范围避免非法值（0/负数/超大）写入磁盘
 		if ("idleAgentKeepCount" in safePatch) {
 			const n = Math.floor(Number(safePatch.idleAgentKeepCount));
-			safePatch.idleAgentKeepCount = Number.isFinite(n) ? Math.min(20, Math.max(1, n)) : 1;
+			// 下限 0：极简模式要求一个不留。正在看的会话仍由释放器豁免，0 不会杀正在用的那个。
+			safePatch.idleAgentKeepCount = Number.isFinite(n) ? Math.min(20, Math.max(0, n)) : 1;
 		}
 		if ("idleAgentTimeoutMin" in safePatch) {
 			const n = Math.floor(Number(safePatch.idleAgentTimeoutMin));

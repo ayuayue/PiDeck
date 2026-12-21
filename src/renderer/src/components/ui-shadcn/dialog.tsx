@@ -88,9 +88,9 @@ function DialogContent({
 				}}
 				className={cn(
 					// 阴影走语义 token（暗色主题自动加深）；Tailwind 默认 shadow-lg 暗色偏浅、层级感塌陷
-					"fixed top-[50%] left-[50%] z-(--z-dialog) grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-[var(--shadow-modal)] outline-none duration-base ease-out-quint data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-bottom-2 data-[state=closed]:ease-in data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-2 sm:max-w-lg",
+					"fixed top-[50%] left-[50%] z-(--z-dialog) grid w-full max-w-[calc(100%-var(--space-8))] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-6 shadow-[var(--shadow-modal)] outline-none duration-base ease-out-quint data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=closed]:slide-out-to-bottom-2 data-[state=closed]:ease-in data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 data-[state=open]:slide-in-from-bottom-2 sm:max-w-lg",
 					stagger && "dialog-stagger",
-					size === "xl" && "sm:max-w-[min(1300px,calc(100vw-48px))] h-[min(850px,calc(100vh-48px))]",
+					size === "xl" && "sm:max-w-[min(1300px,calc(100vw-var(--space-12)))] h-[min(850px,calc(100vh-var(--space-12)))]",
 					className,
 				)}
 				{...props}

@@ -478,7 +478,7 @@ export function ModelsTab(props: {
 									{...providerReorder.cardProps(name)}
 								>
 									{/* 拖拽插入指示线：贴卡片内缘（卡片是 overflow-hidden，放到卡片外会被剪掉）；加粗 + 发光，落点一眼可见 */}
-									{providerReorder.dropTarget?.name === name && <span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_8px_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />}
+									{providerReorder.dropTarget?.name === name && <span className={`absolute ${providerReorder.dropTarget.position === "before" ? "top-0" : "bottom-0"} right-0 left-0 z-10 h-[3px] rounded-full bg-[color:var(--color-accent)] shadow-[0_0_var(--space-2)_color-mix(in_srgb,var(--color-accent)_55%,transparent)]`} />}
 									{/* 折叠体走共享折叠原语（真高度渐变 + exit 后卸载 + reduced-motion 回退）；
 									    display:contents 让根不生成盒子，折叠态零空档、展开态布局与原来一致。 */}
 									<Collapsible open={isExpanded} className="contents">

@@ -2,7 +2,6 @@ import { gitPanelChannels } from "./ipcGitPanelChannels";
 import { windowChannels } from "./ipcWindowChannels";
 import { piResourceChannels } from "./ipcPiResourceChannels";
 import { remoteComputerIpc } from "./remoteComputerIpc";
-
 export const ipcChannels = {
 	// Git 面板的通道（远端 Git 全部 + 本机可还原丢弃）集中在 ipcGitPanelChannels.ts。
 	...gitPanelChannels,

@@ -21,8 +21,8 @@
 }
 /* Sidebar source filters use viewport coordinates from the triggering row. */
 .codex-import-modal {
-  width: min(1300px, calc(100vw - 48px));
-  height: min(850px, calc(100vh - 48px));
+  width: min(1300px, calc(100vw - var(--space-12)));
+  height: min(850px, calc(100vh - var(--space-12)));
   display: flex;
   flex-direction: column;
   /* 外壳属性(border-radius/background/box-shadow/overflow)已删：这些由 DialogContent 的
@@ -301,15 +301,15 @@
 }
 /* 任务清单勾选框：跟随主题 accent 色（不用浏览器默认蓝），尺寸对齐 13px 正文行高，焦点环与全局一致 */
 .scratch-pad-checkbox {
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   margin: 0;
   accent-color: var(--color-accent);
   cursor: pointer;
 }
 .scratch-pad-checkbox:focus-visible {
   outline: var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 
 /* 内置浏览器入口按钮，样式与 editors-entry 一致，保持视觉统一 */
@@ -344,8 +344,8 @@
 
 /* 标签栏：tab 自身外观走 Tailwind（对齐中间栏文件 tab），此处只保留原生关闭钮 */
 .browser-tab-close {
-  width: 16px;
-  height: 16px;
+  width: var(--space-4);
+  height: var(--space-4);
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
@@ -386,8 +386,8 @@
 
 /* 浏览器弹框（全屏模式）：复用统一弹框尺寸 1300×850 */
 .browser-modal {
-  width: min(1300px, calc(100vw - 48px));
-  height: min(850px, calc(100vh - 48px));
+  width: min(1300px, calc(100vw - var(--space-12)));
+  height: min(850px, calc(100vh - var(--space-12)));
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xl);
   display: flex;
@@ -429,8 +429,8 @@
 }
 /* 全屏态里的面板恢复成弹框尺寸（.browser-modal 的既有外观），只是容器换成了固定层。 */
 .browser-surface-stage--fullscreen .browser-panel {
-  width: min(1300px, calc(100vw - 48px));
-  height: min(850px, calc(100vh - 48px));
+  width: min(1300px, calc(100vw - var(--space-12)));
+  height: min(850px, calc(100vh - var(--space-12)));
   flex: none;
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-xl);
@@ -491,7 +491,7 @@
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-text-tertiary);
-  transition: all 0.12s ease;
+  transition: all var(--duration-fast) ease;
 }
 .settings-tabs button:hover .settings-tab-icon {
   color: var(--color-text-secondary);
@@ -547,7 +547,7 @@
   min-width: 0;
   max-width: 180px;
   /* 与矮顶栏 h-7 控件同高，减少顶栏整体占用 */
-  height: 22px;
+  height: var(--line-height-input);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -716,7 +716,7 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: scale(0.97) translateY(8px);
+    transform: scale(0.97) translateY(var(--space-2));
   }
   to {
     opacity: 1;
@@ -760,7 +760,7 @@
   background: var(--color-bg-panel);
   /* tab 切换入场：内层 TabsContent 按 tab 条件挂载，挂载即播一次淡入；
      全局 reduced-motion 规则会把它压成单帧。 */
-  animation: fadeIn 160ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: fadeIn 160ms var(--ease-out-quint);
 }
 
 /* 设置分区与设置行已迁移 UI 2.0（Tailwind + shadcn，见 settings/SettingRows.tsx）：
@@ -791,8 +791,8 @@
 }
 /* 未保存圆点指示器 */
 .setting-proxy-unsaved-dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--color-warning);
   flex-shrink: 0;
@@ -888,12 +888,12 @@
 }
 .pi-status-dot {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: var(--font-size-micro);
+  height: var(--font-size-micro);
   border-radius: 50%;
   flex-shrink: 0;
   margin-top: var(--space-1);
-  transition: background-color var(--transition-base) ease, box-shadow var(--transition-base) ease;
+  transition: background-color var(--duration-base) ease, box-shadow var(--duration-base) ease;
 }
 .pi-status-dot.online {
   background: var(--color-success);
@@ -931,7 +931,7 @@
   grid-template-columns: auto minmax(160px, 240px);
   gap: var(--space-3);
   align-items: center;
-  min-height: 40px;
+  min-height: var(--space-10);
 }
 .setting-pi-source-row > span {
   color: var(--color-text-secondary);
@@ -948,8 +948,8 @@
 /* 保存前的草稿字段需要保留低调但可辨识的标记。 */
 .setting-dirty-marker {
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--color-warning);
   margin-left: var(--space-1);
@@ -1095,11 +1095,11 @@
 .config-nav-icon {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: var(--space-5);
+  height: var(--space-5);
   flex-shrink: 0;
   color: var(--color-text-tertiary);
-  transition: color 120ms ease;
+  transition: color var(--duration-fast) ease;
 }
 .config-sidebar [data-state="active"] .config-nav-icon {
   color: var(--color-accent);
@@ -1112,10 +1112,10 @@
 /* Pi 管理导航是高频小字号中文：14px 比 13px 更容易落在清晰的像素栅格上。
    !important 用于压过按钮上的通用 text-control utility，避免组件改 class 后又退回 13px。 */
 .config-nav-btn {
-  min-height: 2rem; /* 32px = h-8 */
-  height: 2rem;
+  min-height: var(--control-height-md);
+  height: var(--control-height-md);
   font-family: var(--font-family-sans, ui-sans-serif, system-ui, sans-serif) !important;
-  font-size: 14px !important;
+  font-size: var(--font-size-body) !important;
   line-height: var(--line-height-control);
   letter-spacing: 0;
   font-weight: 500;
@@ -1142,7 +1142,7 @@
   overflow-y: auto;
   padding: var(--space-5);
   position: relative;
-  min-height: 320px;
+  min-height: var(--drawer-width);
   /* 内容区与顶栏/侧栏同底，卡片自身再靠 border 分层 */
   background: var(--color-bg-panel);
 }
@@ -1276,8 +1276,8 @@
 }
 .skillhub-installing-dot {
   display: inline-block;
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   border: 2px solid var(--color-accent);
   border-top-color: transparent;
   border-radius: 50%;
@@ -1549,8 +1549,8 @@
 }
 
 .config-input-option input[type="checkbox"] {
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   accent-color: var(--color-accent);
   margin: 0;
   cursor: pointer;
@@ -1575,8 +1575,8 @@
 }
 
 .config-checkbox-label input[type="checkbox"] {
-  width: 16px;
-  height: 16px;
+  width: var(--space-4);
+  height: var(--space-4);
   accent-color: var(--color-accent);
 }
 
@@ -1769,8 +1769,8 @@
 }
 
 .config-trust-toggle input {
-  width: 16px;
-  height: 16px;
+  width: var(--space-4);
+  height: var(--space-4);
   margin: 0;
   accent-color: var(--color-accent);
 }
@@ -1878,7 +1878,7 @@
 
 .image-clear-btn {
   align-self: flex-end;
-  height: 28px;
+  height: var(--control-height-sm);
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -1901,7 +1901,7 @@
   align-items: center;
   gap: var(--space-1);
   max-width: 260px;
-  height: 36px;
+  height: var(--control-height-lg);
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
@@ -2353,8 +2353,8 @@ div.fixed.inset-0.z-50 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
@@ -2371,9 +2371,9 @@ div.fixed.inset-0.z-50 {
 /* ── 文件差异查看器（CodeMirror 6） ──────────────── */
 
 .file-diff-modal {
-  width: min(1400px, calc(100vw - 48px));
+  width: min(1400px, calc(100vw - var(--space-12)));
   height: 85vh;
-  max-height: min(850px, calc(100vh - 48px));
+  max-height: min(850px, calc(100vh - var(--space-12)));
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2482,7 +2482,7 @@ div.fixed.inset-0.z-50 {
   border: 1px dashed color-mix(in srgb, var(--color-accent) 70%, transparent);
   border-radius: var(--radius-md);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-accent) 35%, transparent);
-  animation: split-drop-preview-in 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: split-drop-preview-in var(--duration-fast) var(--ease-out-quint);
   /* 预览定位由 Stage 按命中面板 rect 内联计算（left/top/width/height）,
      旧方向类（inset 定位）已随两层树模型移除。
      刻意不给 left/top/width/height 加 transition：这些是 layout 属性，逐帧触发重排，
@@ -2608,7 +2608,7 @@ div.fixed.inset-0.z-50 {
   align-items: center;
   justify-content: center;
   padding: var(--space-4);
-  background: repeating-conic-gradient(var(--color-bg-muted) 0% 25%, var(--color-bg-panel) 0% 50%) 50% / 24px 24px;
+  background: repeating-conic-gradient(var(--color-bg-muted) 0% 25%, var(--color-bg-panel) 0% 50%) 50% / var(--space-6) var(--space-6);
   overflow: auto;
 }
 .file-diff-media-preview img {
@@ -2675,10 +2675,10 @@ div.fixed.inset-0.z-50 {
   max-width: 520px;
   padding: var(--space-12) var(--space-10) var(--space-8);
   text-align: center;
-  border-radius: var(--radius-lg, 10px);
+  border-radius: var(--radius-lg);
   background: var(--color-bg-panel);
-  border: 1px solid var(--color-border-default, rgba(13, 13, 13, 0.13));
-  box-shadow: var(--shadow-modal, 0 10px 15px -3px rgba(9, 9, 11, 0.1));
+  border: 1px solid var(--color-border-default);
+  box-shadow: var(--shadow-modal);
   animation: error-boundary-rise 0.25s ease-out both;
 }
 
@@ -2735,7 +2735,7 @@ div.fixed.inset-0.z-50 {
   text-align: left;
   border-radius: var(--radius-sm, 6px);
   background: var(--color-bg-muted);
-  border: 1px solid var(--color-border-subtle, rgba(13, 13, 13, 0.1));
+  border: 1px solid var(--color-border-subtle);
 }
 .app-error-boundary-stack summary {
   padding: var(--space-2) var(--space-3);
@@ -2767,7 +2767,7 @@ div.fixed.inset-0.z-50 {
   margin: 0;
   padding: var(--space-3) var(--space-4);
   overflow: auto;
-  border-top: 1px solid var(--color-border-subtle, rgba(13, 13, 13, 0.1));
+  border-top: 1px solid var(--color-border-subtle);
   font-size: var(--font-size-micro);
   line-height: 1.6;
   color: var(--color-danger);
@@ -2810,7 +2810,7 @@ div.fixed.inset-0.z-50 {
 
 /* ── keyframes ── */
 @keyframes error-boundary-rise {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(var(--space-2)); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes error-boundary-pulse {

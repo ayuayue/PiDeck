@@ -54,7 +54,7 @@ export const ToolResultImages = memo(function ToolResultImages(props: { images: 
 					if (!src) return null;
 					const label = t("app.imageAlt", { index: index + 1 });
 					return (
-						<button key={`${image.mimeType}:${index}`} type="button" className="group/img relative size-24 shrink-0 overflow-hidden rounded-md border border-border-subtle bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2" onClick={() => setPreview({ image, index })} aria-label={label}>
+						<button key={`${image.mimeType}:${index}`} type="button" className="group/img relative size-24 shrink-0 overflow-hidden rounded-md border border-border-subtle bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)]" onClick={() => setPreview({ image, index })} aria-label={label}>
 							<img src={src} alt={label} loading="lazy" decoding="async" className="size-full object-cover" />
 							<span className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity duration-fast group-hover/img:opacity-100">
 								<ImageIcon size={18} className="text-white" aria-hidden="true" />

@@ -274,18 +274,14 @@
   border-radius: 24px;
   background: var(--color-bg-panel);
   border-color: var(--color-border-default);
-  box-shadow:
-    0 4px 10px rgb(0 0 0 / 2%),
-    0 2px 4px rgb(0 0 0 / 4%);
+  box-shadow: var(--shadow-md);
   transition:
     border-color 160ms ease,
     box-shadow 160ms ease;
 }
 .web-app .composer-box:focus-within {
   border-color: color-mix(in srgb, var(--color-accent) 38%, transparent);
-  box-shadow:
-    0 4px 10px rgb(0 0 0 / 2%),
-    0 2px 6px rgb(0 0 0 / 5%);
+  box-shadow: var(--shadow-lg);
 }
 
 /* 发送按钮：DeepSeek 式品牌蓝圆形箭头钮（.web-send 挂在 WebComposer 提交钮上） */
@@ -322,15 +318,15 @@
    （移动走查 #5；类来自 timeline.css 的 .code-copy，只在 Web 作用域放大）。 */
 @media (pointer: coarse) {
   .web-app .code-copy {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: var(--control-h-lg);
+    min-height: var(--control-h-lg);
   }
   /* markdown 正文内渲染器自带的图标钮（streamdown 表格复制/下载/全屏、mermaid 工具条）：
      库内按钮 26px 无触屏变体，统一在此放大。sanitize 保证正文里不会出现用户注入的
      原生 button，命中面只有渲染器 chrome。 */
   .web-app .markdown-body button {
-    min-width: 36px;
-    min-height: 36px;
+    min-width: var(--control-h-lg);
+    min-height: var(--control-h-lg);
   }
   /* 横滚条在触屏上渲染成代码块底部的「假分割线」且吃行高：直接隐藏，
      手势横滑仍在（2026-10 评审 P3）。 */
@@ -345,7 +341,7 @@
 /* 代码块正文字号：streamdownChrome 的 0.8125rem（13px）在手机上偏小，
    Web 页提到 0.875rem（14px）——只在 .web-app 作用域，桌面端不动。 */
 .web-app [data-streamdown="code-block-body"] {
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
 }
 
 /* 空语言代码块：streamdown 的语言胶囊渲染空文本，白卡头条上只剩一粒
@@ -449,13 +445,13 @@
 .web-reconnect {
   position: absolute;
   z-index: 30;
-  top: max(0.75rem, env(safe-area-inset-top));
+  top: max(var(--space-3), env(safe-area-inset-top));
   left: 50%;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  max-width: calc(100% - 2rem);
-  padding: 0.45rem 0.8rem;
+  gap: var(--space-2);
+  max-width: calc(100% - var(--space-8));
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
   background: var(--color-bg-panel);
@@ -543,7 +539,7 @@
      媒体探测（桌面窄窗口同样适用）。项目行与会话行同高 36px。 */
   .web-app .project-row > button,
   .web-app .session-row {
-    height: 36px;
+    height: var(--control-h-lg);
   }
   .web-app .project-row-actions,
   .web-app .session-more-button {

@@ -28,6 +28,7 @@ import { useGitModels } from "./settings/gitModels.ts";
 import { formatSettingsUnsavedMessage, summarizeSettingsUnsavedChanges } from "./settings/unsavedChangesSummary.ts";
 import { UpdateInstallUnsavedDialog } from "./settings/UpdateInstallUnsavedDialog.tsx";
 import type { AppSettings, AppInfo, AvailableModel, PiInstallation, PiInstallStatus, PiUpdateCheckResult, PiCliUpdateResult, Project } from "../../../../shared/types";
+import { applyLiteMode } from "../../../../shared/liteMode";
 
 // ── 各 tab 内容 lazy 加载：首开只下载壳 + 当前 tab 的 chunk（qrcode/表格/日志查看器等
 //    重依赖随各自 tab 拆包），切换到某 tab 时才加载其 chunk（本地文件，秒级以内）。──
@@ -372,7 +373,13 @@ function SettingsModalContent(props: SettingsModalProps) {
 
 	/** 更新草稿；脏字段由 useMemo 按真实差异推导，无需手动登记（改回原值自动变干净）。 */
 	const updateDraft = useCallback((patch: Partial<AppSettings>) => {
-		setDraftSettings((prev) => ({ ...prev, ...patch }));
+		setDraftSettings((prev) => {
+			const next = { ...prev, ...patch };
+			// 极简开关一拨，草案立刻叠上覆盖值，被接管的行显示生效值而不是磁盘原值。
+			// 关掉开关只清 liteMode；被覆盖字段的磁盘原值要等保存后主进程 get() 不再叠加才回来。
+			if ("liteMode" in patch) return applyLiteMode(next);
+			return next;
+		});
 	}, []);
 
 	/**

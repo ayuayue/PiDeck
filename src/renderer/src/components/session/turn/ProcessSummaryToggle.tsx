@@ -31,7 +31,7 @@ export const ProcessSummaryToggle = memo(function ProcessSummaryToggle(props: { 
 	return (
 		<button
 			type="button"
-			className="execution-summary-toggle group flex min-h-7 w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-0 py-1 text-chat-detail font-medium text-text-secondary transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+			className="execution-summary-toggle group flex min-h-7 w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-0 py-1 text-chat-detail font-medium text-text-secondary transition-colors focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-[var(--focus-ring)]"
 			onClick={() => {
 				const scroll = geometry?.scrollRef.current;
 				if (scroll) geometry?.restoreAt(scroll.scrollTop);
