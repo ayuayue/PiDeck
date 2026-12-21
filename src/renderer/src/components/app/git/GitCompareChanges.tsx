@@ -87,7 +87,7 @@ export function CompareChanges(props: CompareChangesProps) {
 	return (
 		<section
 			id={`git-pane-${props.paneIdPrefix}-compare`}
-			className={`flex min-h-0 flex-[0_0_auto] flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${props.open ? " h-[calc(var(--git-pane-height)+32px)]" : " h-[32px]"}`}
+			className={`flex min-h-0 flex-[0_0_auto] flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${props.open ? " h-[calc(var(--git-pane-height)+var(--control-height-md))]" : " h-[var(--control-height-md)]"}`}
 			style={{ "--git-pane-height": `${props.height}px` } as CSSProperties}
 		>
 			<PaneHeader id={`${props.paneIdPrefix}-compare`} title={t("git.compareChanges")} count={result?.files.length} open={props.open} onToggle={props.onToggle}>

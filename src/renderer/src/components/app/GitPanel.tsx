@@ -830,7 +830,7 @@ export function GitPanel(props: GitPanelProps) {
 					</div>
 					<section
 						id={`git-pane-${paneIdPrefix}-changes`}
-						className={`flex min-h-0 flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${layout === "changesOnly" ? " flex-[0_0_auto]" : paneState.open.changes ? " h-[calc(var(--git-pane-height)+32px)] flex-[0_0_auto]" : " h-[32px] flex-[0_0_auto]"}`}
+						className={`flex min-h-0 flex-col overflow-hidden border-b border-[var(--git-panel-border)] bg-[var(--git-panel-bg)] last:border-b-0${layout === "changesOnly" ? " flex-[0_0_auto]" : paneState.open.changes ? " h-[calc(var(--git-pane-height)+var(--control-height-md))] flex-[0_0_auto]" : " h-[var(--control-height-md)] flex-[0_0_auto]"}`}
 						style={layout === "changesOnly" ? undefined : paneStyle("changes")}
 					>
 						{layout !== "changesOnly" && (

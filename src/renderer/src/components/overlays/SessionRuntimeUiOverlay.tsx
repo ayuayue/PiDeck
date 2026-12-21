@@ -824,7 +824,7 @@ export function SessionRuntimeUiOverlay({ sessionId, runtime, ui, responder, onE
 									key={`${request.requestId}:${option}`}
 									// 单行选项（2026-12 用户反馈：上下两行文本对不齐）：标签+说明同行，
 									// 固定高度 + 说明 truncate（title 兔底全文），等宽等高实现光学对齐。
-									className={`ask-inline-bar-option h-[32px] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2 py-0 text-left ${ASK_OPTION_HOVER_CLASS}${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
+									className={`ask-inline-bar-option h-[var(--control-height-md)] w-full min-w-0 max-w-none items-center justify-start gap-2 px-2 py-0 text-left ${ASK_OPTION_HOVER_CLASS}${selectedOption === option ? ` ${ASK_OPTION_SELECTED_CLASS}` : ""}`}
 									variant="outline"
 									disabled={responding}
 									onClick={() => {
