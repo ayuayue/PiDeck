@@ -78,7 +78,7 @@ export function WebPromptPicker(props: { disabled?: boolean; onPick: (content: s
 				</Button>
 			</PopoverTrigger>
 			{/* 宽度自适应视口：w-96(384px) 在 390px 手机上贴边溢出，min() 收进视口内（移动走查 #6） */}
-			<PopoverContent align="start" className="w-[min(24rem,calc(100vw-1.5rem))] p-0">
+			<PopoverContent align="start" className="w-[min(24rem,calc(100vw-var(--space-6)))] p-0">
 				<div className="flex items-center gap-2 border-b border-border px-2 py-2">
 					<Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
 					<Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={t("web.promptSearchPlaceholder")} className="h-7 border-0 shadow-none focus-visible:ring-0" />

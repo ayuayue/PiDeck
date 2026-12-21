@@ -63,7 +63,7 @@ export function QuickMessageMenu(props: {
 			 * 宽度按内容给足（长条目截断而不是撑破），并留出兜底：窄窗口下最多占到视口宽减两指。
 			 * 打开后焦点落在搜索框里（Radix 聚焦首个可聚焦元素），插入完再由 controller 交回输入框。
 			 */}
-			<PopoverContent side="top" align="start" sideOffset={6} className="w-[26rem] max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0">
+			<PopoverContent side="top" align="start" sideOffset={6} className="w-[26rem] max-w-[calc(100vw-var(--space-8))] gap-0 overflow-hidden p-0">
 				<QuickMessagePicker
 					items={items}
 					loading={loading}
