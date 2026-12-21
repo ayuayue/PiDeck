@@ -165,7 +165,7 @@ export function FileDiff({ file, lines, status = "streaming", open, defaultOpen 
 				aria-expanded={currentOpen}
 				aria-controls={contentId}
 				onClick={() => setOpen(!currentOpen)}
-				className="group flex min-h-9 w-full items-center gap-2 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+				className="group flex min-h-9 w-full items-center gap-2 rounded-md py-1 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-[var(--space-1)] focus-visible:ring-offset-background"
 			>
 				<FileCode2 aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
 				<span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/80">{file}</span>

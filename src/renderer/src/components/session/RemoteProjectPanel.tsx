@@ -204,7 +204,7 @@ function RemoteProjectPanelBody(props: RemoteProjectPanelProps & { project: Remo
 	return (
 		<div
 			ref={scrollRef}
-			className={`files-panel flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 py-3 ${transfer.dragActive ? "outline outline-2 -outline-offset-2 outline-primary/60" : ""}`}
+			className={`files-panel flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-2 py-3 ${transfer.dragActive ? "outline outline-2 -outline-offset-[var(--space-1)] outline-primary/60" : ""}`}
 			data-testid="remote-project-drop"
 			onDragOver={(event) => {
 				// 内部拖动的空白 drop = 当前目录，属 no-op：既不显示禁止光标，也不会被当成上传。

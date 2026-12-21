@@ -15,7 +15,7 @@ import { sessionStatusBadge } from "../../utils/sessionStatusBadge";
 import { handleTabActivationKeys, isTabCloseActivationKey } from "../../utils/tabActivationKeys";
 import { TAB_CLOSE_BUTTON_CLASS } from "../../utils/tabCloseButton";
 
-const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring";
+const TAB_KEYBOARD_FOCUS_CLASS = "focus-visible:outline-2 focus-visible:outline-offset-[var(--space-1)] focus-visible:outline-ring has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-[var(--space-1)] has-[:focus-visible]:outline-ring";
 const TAB_CLOSE_KEYBOARD_CLASS = "focus-visible:opacity-100 focus-visible:outline-none";
 
 function SideChatTab(props: { sessionId: string; active: boolean; onSelect: (sessionId: string) => void; onClose: (sessionId: string) => void }) {

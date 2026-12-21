@@ -135,7 +135,7 @@ export const ThinkingBlock = memo(
 					<div ref={sticky.headerRef} data-process-entry-header="" className="relative flex min-h-7 items-center">
 						<button
 							type="button"
-							className="group relative flex min-h-7 w-full min-w-0 cursor-pointer overflow-hidden items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row transition-[background-color,transform] duration-fast motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+							className="group relative flex min-h-7 w-full min-w-0 cursor-pointer overflow-hidden items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row transition-[background-color,transform] duration-fast motion-reduce:transition-none hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] active:scale-[0.99] focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 							onClick={toggleExpanded}
 							aria-expanded={expanded}
 							title={expanded ? t("thinking.collapse") : t("thinking.expand")}

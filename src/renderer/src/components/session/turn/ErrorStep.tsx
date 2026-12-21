@@ -51,7 +51,7 @@ export const ErrorStep = memo(function ErrorStep(props: { group: ErrorGroupItem;
 						{hasDetail ? (
 							<button
 								type="button"
-								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-1 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-2 focus-visible:outline-2"
+								className="flex min-h-7 min-w-0 flex-[1_1_auto] cursor-pointer items-center gap-2 border-0 bg-transparent py-1 pr-1 pl-1 text-left text-chat-row text-text-faint focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2"
 								onClick={() => setExpanded((value) => !value)}
 								aria-expanded={expanded}
 							>

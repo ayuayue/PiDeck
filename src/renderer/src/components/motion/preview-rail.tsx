@@ -121,7 +121,7 @@ const PreviewRailTick = memo(function PreviewRailTick({ item, itemSize, selected
 	);
 
 	const sharedClassName = cn(
-		"relative flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+		"relative flex focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-[var(--space-1)] focus-visible:ring-offset-background",
 		isHorizontal ? "h-12 w-6 items-end justify-center" : "h-6 w-12 items-center",
 		item.role === "user" ? "text-foreground/80" : "text-muted-foreground",
 		item.muted && "opacity-60",

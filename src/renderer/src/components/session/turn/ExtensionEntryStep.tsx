@@ -40,7 +40,7 @@ function ExtensionEntryRow(props: { message: ChatMessage }) {
 		<div className="flex min-w-0 shrink-0 flex-col" data-custom-type={customType || undefined}>
 			<button
 				type="button"
-				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
+				className="flex min-h-7 w-full min-w-0 cursor-pointer items-center gap-2 rounded-md px-1 py-1 text-left text-chat-row text-text-tertiary transition-colors duration-fast hover:bg-[color:color-mix(in_srgb,var(--color-bg-hover)_50%,transparent)] hover:text-text-secondary focus-visible:-outline-offset-[var(--space-1)] focus-visible:outline-2 focus-visible:outline-[var(--focus-ring)]"
 				onClick={() => {
 					sticky.prepareToggle(!expanded);
 					setExpanded((value) => !value);
