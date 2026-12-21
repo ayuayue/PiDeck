@@ -4,6 +4,8 @@ import { GitBranch, Loader2, RefreshCw, RotateCcw } from "lucide-react";
 import { ConfirmDialog } from "../AppParts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../ui-shadcn/dropdown-menu";
 import { showNotice } from "../../../utils/notice";
+// 去掉 IPC / execFile 包装并把本机改写的闭集码本地化；远端桥抛出的已是本地化文案，原样通过。
+import { localGitOperationErrorText as errorMessage } from "../../../utils/gitErrorPresentation";
 import type { CommitDetail, CommitEntry, GitChangedFile } from "../../../../../shared/types";
 import { t, type TranslationKey } from "../../../i18n";
 import { compareStatusLetter, FileIcon, fileNameOnly, statusTone, Twistie } from "./GitResourceTree";
@@ -37,10 +39,6 @@ export type GitGraphProps = {
 	historyRepoOptions?: { value: string; label: string }[];
 	onSelectHistoryRepo?: (path: string) => void;
 };
-
-function errorMessage(error: unknown): string {
-	return error instanceof Error ? error.message : String(error);
-}
 
 function relativeTime(ms: number): string {
 	const seconds = Math.max(0, Math.floor((Date.now() - ms) / 1000));

@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { trashPath } from "../fs/trash";
 import { REF_BASE } from "../rewind/checkpointConstants";
 import { commitProjectChanges } from "./localGitCommit";
+import { dropCommitOnCurrentBranch, runHistoryRewrite } from "./localGitHistoryRewrite";
 import type { RunGitOptions } from "./gitProcess";
 import { execGit, GitOutputOverflowError, runGitCommand } from "./gitRun";
 import { resolveWslGitTarget, toHostGitOutputPath } from "./gitWsl";
@@ -800,16 +801,16 @@ export class GitService {
 		await commitProjectChanges(message, { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
 	}
 
-	/** Cherry-pick：将指定提交应用到当前分支 */
+	/** Cherry-pick：将指定提交应用到当前分支（冲突时自动 --abort，见 localGitHistoryRewrite） */
 	async cherryPick(cwd: string, hash: string): Promise<void> {
 		assertFullCommitHash(hash);
-		await this.git(["cherry-pick", hash], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+		await runHistoryRewrite((args, options) => this.git(args, options), cwd, ["cherry-pick", hash], "cherry-pick", GIT_MUTATION_TIMEOUT_MS);
 	}
 
-	/** Revert：创建一个反向提交撤销指定提交的变更 */
+	/** Revert：创建一个反向提交撤销指定提交的变更（冲突时自动 --abort） */
 	async revertCommit(cwd: string, hash: string): Promise<void> {
 		assertFullCommitHash(hash);
-		await this.git(["revert", "--no-edit", hash], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+		await runHistoryRewrite((args, options) => this.git(args, options), cwd, ["revert", "--no-edit", hash], "revert", GIT_MUTATION_TIMEOUT_MS);
 	}
 
 	/**
@@ -826,14 +827,12 @@ export class GitService {
 	}
 
 	/**
-	 * Drop：从当前分支删除指定提交（使用 rebase --onto）
-	 * 注意：只能删除非 HEAD 的提交
+	 * Drop：从当前分支删除指定提交（rebase --onto）。只接受当前分支上、其后无合并的非合并提交，
+	 * 冲突时自动 --abort；规则与原因见 localGitHistoryRewrite。
 	 */
 	async dropCommit(cwd: string, hash: string): Promise<void> {
 		assertFullCommitHash(hash);
-		// 先获取 parent hash
-		const { stdout: parentHash } = await this.git(["rev-parse", `${hash}^`], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
-		await this.git(["rebase", "--onto", parentHash.trim(), hash], { cwd, timeoutMs: GIT_MUTATION_TIMEOUT_MS });
+		await dropCommitOnCurrentBranch((args, options) => this.git(args, options), cwd, hash, GIT_MUTATION_TIMEOUT_MS);
 	}
 
 	/** Push：将当前分支推送到远程 */
