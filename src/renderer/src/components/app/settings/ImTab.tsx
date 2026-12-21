@@ -724,7 +724,7 @@ function FeishuPane(_props: Props) {
 					);
 				})}
 				{bots.length > visibleBots && (
-					<Button variant="outline" size="sm" style={{ marginTop: 4 }} onClick={() => setVisibleBots((v) => Math.min(v + 5, bots.length))}>
+					<Button variant="outline" size="sm" className="mt-1" onClick={() => setVisibleBots((v) => Math.min(v + 5, bots.length))}>
 						{t("common.showMore")} ({bots.length - visibleBots})
 					</Button>
 				)}
@@ -786,7 +786,7 @@ function FeishuPane(_props: Props) {
 							</ol>
 
 							{/* 方式二：开放平台（手动） */}
-							<p style={{ marginTop: 16 }}>
+							<p className="mt-4">
 								<strong>{t("config.im.guideMethodB")}</strong>
 							</p>
 							<p style={{ fontSize: "var(--font-size-micro)", color: "var(--color-text-tertiary)" }}>{t("config.im.guideMethodBDesc")}</p>
