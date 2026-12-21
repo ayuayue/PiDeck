@@ -294,7 +294,7 @@
   --radius-pill: 999px;
   --control-height-xs: 24px;
   --control-height-sm: 28px;
-  --control-height-md: 32px;
+  --control-height-md: var(--space-8);
   --control-height-lg: 36px;
   --list-item-compact: var(--control-height-md);
   --list-item-default: var(--control-height-lg);
