@@ -240,9 +240,9 @@ title: 贡献者
   background: var(--vp-c-bg-soft);
 }
 .contributor-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
+  width: var(--space-12);
+  height: var(--space-12);
+  border-radius: var(--radius-pill);
   background: var(--vp-c-brand-1);
   color: white;
   display: flex;
