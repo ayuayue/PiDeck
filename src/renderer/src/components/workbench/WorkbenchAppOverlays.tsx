@@ -21,7 +21,6 @@ import { HostPluginPanelHost } from "../plugins/HostPluginPanelHost";
 import { SelectionToolHost } from "../selectionTool/SelectionToolHost";
 import { SessionProxyDialog } from "../session/SessionProxyDialog";
 import { RemoteProjectEnrollDialog } from "../sidebar/RemoteProjectEnrollDialog";
-import { ConnectedWorkbenchDialog } from "./ConnectedWorkbenchDialog";
 import { WslProjectPickerDialog } from "../sidebar/WslProjectPickerDialog";
 import { NoticeHistoryDialog } from "../ui-shadcn/notice-history-dialog";
 import { ExternalEditorOverlay } from "../workspace/ExternalEditorOverlay";
@@ -277,9 +276,6 @@ export function WorkbenchAppOverlays({ environment, enrollment, session, events 
 			{minimaxImportProject && <ImportOverlayHost kind="minimax" project={minimaxImportProject} controller={minimaxImportController} onClose={() => setMinimaxImportProject(null)} />}
 			{directoryImportProject && <ImportOverlayHost kind="directory" project={directoryImportProject} controller={directoryImportController} onClose={() => setDirectoryImportProject(null)} />}
 			<AcpImportModal showToast={events.showToast} />
-
-			{/* 连接工作台：本机/远程只读浏览选择器；全应用唯一挂载点，不写入本地选中态。 */}
-			<ConnectedWorkbenchDialog onSwitchProject={selectProjectCommand} onSwitchSession={selectSessionCommand} />
 
 			{/* 划词工具：全局唯一挂载点（划选浮出按钮 + 原地工具栏） */}
 			<SelectionToolHost onSendToSession={handleAgentSendToSession} />

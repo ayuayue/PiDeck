@@ -1,6 +1,5 @@
-import { useSetAtom } from "jotai";
 import { useCallback, useEffect, useState } from "react";
-import { LoaderCircle, Monitor, Pencil, Plus, Server, Trash2 } from "lucide-react";
+import { LoaderCircle, Pencil, Plus, Server, Trash2 } from "lucide-react";
 import { desktopApi } from "../../../desktopApi";
 import { t } from "../../../i18n";
 import { cn } from "../../../lib/utils";
@@ -17,7 +16,6 @@ import { RemoteProjectTrustPanel } from "./RemoteProjectTrustPanel";
 import type { RemoteHostConnectionState, RemoteHostDiagnosticEntry, RemoteHostListItem } from "../../../../../shared/types/remoteHost";
 import { isLiveHostState } from "../../../../../shared/projectCapabilities";
 import { MobilePairingSection } from "./MobilePairingSection";
-import { connectedWorkbenchOpenAtom } from "../../../atoms/connected-workbench-atoms";
 import type { WebTabProps } from "./WebTab";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui-shadcn/tabs";
 
@@ -464,10 +462,6 @@ function SshServersPane(props: ConnectionsTabProps) {
 }
 
 export function ConnectionsTab(props: ConnectionsTabProps) {
-	const setConnectedWorkbenchOpen = useSetAtom(connectedWorkbenchOpenAtom);
-	const [addingComputer, setAddingComputer] = useState(false);
-	const remoteComputerAvailable = props.remoteAvailable !== false;
-
 	return (
 		<div className="flex min-w-0 flex-col gap-3">
 			<div className="flex min-w-0 flex-col gap-1">
@@ -478,7 +472,6 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 				<TabsList variant="line" aria-label={t("settings.connections.title")}>
 					<TabsTrigger value="phone">{t("settings.connections.tabs.phone")}</TabsTrigger>
 					<TabsTrigger value="ssh">{t("settings.connections.tabs.ssh")}</TabsTrigger>
-					<TabsTrigger value="computer">{t("settings.connections.tabs.computer")}</TabsTrigger>
 				</TabsList>
 				<TabsContent value="phone" className="min-w-0 pt-3">
 					<div className="mb-3 flex min-w-0 flex-col gap-1">
@@ -494,33 +487,7 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 					</div>
 					<SshServersPane {...props} />
 				</TabsContent>
-				<TabsContent value="computer" className="min-w-0 pt-3">
-					<section className="flex min-w-0 flex-col gap-4 rounded-xl border border-border-subtle bg-bg-panel p-4">
-						<div className="flex min-w-0 items-start gap-3">
-							<span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
-								<Monitor className="size-4" />
-							</span>
-							<div className="min-w-0">
-								<h3 className="text-body font-medium text-foreground">{t("settings.connections.computer.title")}</h3>
-								<p className="mt-1 text-label text-muted-foreground">{t("settings.connections.computer.description")}</p>
-							</div>
-						</div>
-						<div className="flex flex-wrap items-center gap-2">
-							<Button size="sm" disabled={!remoteComputerAvailable} onClick={() => setAddingComputer(true)}>
-								<Plus className="size-4" aria-hidden="true" />
-								{t("settings.connections.computer.add")}
-							</Button>
-							<Button variant="secondary" size="sm" disabled={!remoteComputerAvailable} onClick={() => setConnectedWorkbenchOpen(true)}>
-								<Monitor className="size-4" aria-hidden="true" />
-								{t("settings.connections.computer.openWorkbench")}
-							</Button>
-						</div>
-						<p className="text-label text-muted-foreground">{t("settings.connections.computer.workbenchHint")}</p>
-						{!remoteComputerAvailable ? <p className="text-label text-muted-foreground">{t("settings.connections.computer.unavailable")}</p> : null}
-					</section>
-				</TabsContent>
 			</Tabs>
-			{addingComputer ? <AddHostDialog onClose={() => setAddingComputer(false)} onChanged={() => undefined} /> : null}
 		</div>
 	);
 }
