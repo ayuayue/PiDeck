@@ -305,12 +305,12 @@
   --shadow-composer: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
   /* 输入框默认浮起阴影（参考 dsh-web composer 的 shadow-lv2）：比 shadow-composer 更柔和的
      双层扩散，让输入卡片与消息区拉开层级；聚焦态用内嵌微光 + 适度加深柔影，零水平外溢不触发父层裁切。 */
-  --shadow-composer-lifted: 0 2px 12px rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
+  --shadow-composer-lifted: 0 2px var(--space-3) rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
   --shadow-composer-focused:
     inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 22%, transparent),
-    0 4px 18px rgba(9, 9, 11, 0.08),
-    0 1px 4px rgba(9, 9, 11, 0.05);
-  --shadow-drawer: -4px 0 12px rgba(9, 9, 11, 0.06);
+    0 var(--space-1) 18px rgba(9, 9, 11, 0.08),
+    0 1px var(--space-1) rgba(9, 9, 11, 0.05);
+  --shadow-drawer: calc(var(--space-1) * -1) 0 var(--space-3) rgba(9, 9, 11, 0.06);
   /* 尺寸档阴影（sm/md/lg/xl/2xl）：浅色值对齐 Tailwind 默认刻度（迁移时视觉零变化），
      暗色侧在下方深色块同档加深——修复 Tailwind 默认阴影不响应暗色模式的问题
      （暗色下浮层发飘）。经 tailwind.css @theme 桥接后 shadow-* utility 全量生效，
@@ -707,7 +707,7 @@
     inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 28%, transparent),
     0 6px 22px rgba(0, 0, 0, 0.46),
     0 2px 5px rgba(0, 0, 0, 0.32);
-  --shadow-drawer: -4px 0 12px rgba(0, 0, 0, 0.35);
+  --shadow-drawer: calc(var(--space-1) * -1) 0 var(--space-3) rgba(0, 0, 0, 0.35);
   /* 尺寸档阴影暗色侧：与 --shadow-popover/modal 的暗色深度（0.4/0.45/0.35）同家族，
      按档位递增，避免暗色下浮层「发飘」 */
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
