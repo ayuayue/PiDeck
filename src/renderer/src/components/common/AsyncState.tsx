@@ -48,7 +48,7 @@ export function AsyncEmptyBlock(props: {
 				</span>
 			) : null}
 			<div className="text-sm font-semibold text-foreground">{props.title}</div>
-			{props.description ? <p className="max-w-[360px] text-xs leading-6 text-muted-foreground">{props.description}</p> : null}
+			{props.description ? <p className="max-w-[var(--drawer-width)] text-xs leading-6 text-muted-foreground">{props.description}</p> : null}
 			{props.action ? <div className="mt-2">{props.action}</div> : null}
 		</div>
 	);
