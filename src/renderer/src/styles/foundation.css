@@ -1567,7 +1567,7 @@ select:focus-visible {
   z-index: 940;
   display: grid;
   /* 紧凑靠右上角：每键 36px（原 50px） */
-  grid-template-columns: repeat(4, 36px);
+  grid-template-columns: repeat(4, var(--control-h-md));
   height: var(--window-drag-height);
   -webkit-app-region: no-drag;
 }
@@ -2009,7 +2009,7 @@ select:focus-visible {
   margin-bottom: var(--space-3);
 }
 .project-group > .conversation:first-child {
-  grid-template-columns: 24px minmax(0, 1fr) max-content;
+  grid-template-columns: var(--space-6) minmax(0, 1fr) max-content;
   /* 行高由 ProjectTree 的 Tailwind 类控制，保证 24px 操作按钮与项目行保持一致。 */
   font-weight: 500;
   border-radius: var(--radius-lg);
@@ -2070,7 +2070,7 @@ select:focus-visible {
 }
 /* worktree 主工作区直接复用 .conversation 行模型，只覆盖缩进层级所需的列宽。 */
 .worktree-workspace-header {
-  grid-template-columns: 16px minmax(0, 1fr);
+  grid-template-columns: var(--space-4) minmax(0, 1fr);
   min-height: var(--control-height-sm);
   padding: var(--space-1) var(--space-2);
   color: var(--color-text-secondary);
