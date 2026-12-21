@@ -292,7 +292,7 @@
   border-radius: 50%;
   color: var(--color-accent);
   font-weight: 700;
-  font-size: 13px;
+  font-size: var(--font-size-control);
   opacity: 0;
 }
 .feishu-link-bot-check.visible {
