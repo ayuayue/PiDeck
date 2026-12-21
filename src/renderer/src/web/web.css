@@ -274,18 +274,14 @@
   border-radius: 24px;
   background: var(--color-bg-panel);
   border-color: var(--color-border-default);
-  box-shadow:
-    0 4px 10px rgb(0 0 0 / 2%),
-    0 2px 4px rgb(0 0 0 / 4%);
+  box-shadow: var(--shadow-md);
   transition:
     border-color 160ms ease,
     box-shadow 160ms ease;
 }
 .web-app .composer-box:focus-within {
   border-color: color-mix(in srgb, var(--color-accent) 38%, transparent);
-  box-shadow:
-    0 4px 10px rgb(0 0 0 / 2%),
-    0 2px 6px rgb(0 0 0 / 5%);
+  box-shadow: var(--shadow-lg);
 }
 
 /* 发送按钮：DeepSeek 式品牌蓝圆形箭头钮（.web-send 挂在 WebComposer 提交钮上） */
