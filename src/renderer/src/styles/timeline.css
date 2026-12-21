@@ -356,8 +356,8 @@
 }
 .tool-activity-icon {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   place-items: center;
   color: var(--color-accent);
   animation: tool-activity-icon 1.8s ease-in-out infinite;
@@ -1713,7 +1713,7 @@
   gap: var(--space-1);
   min-width: 0;
   max-width: min(100%, 56ch);
-  min-height: 28px;
+  min-height: var(--control-height-sm);
   padding: var(--space-2) var(--space-1) var(--space-2) var(--space-3);
   border: 0;
   background: transparent;
@@ -1889,7 +1889,7 @@
     display: none;
   }
   .composer-bottom-left .composer-bar-btn {
-    width: 28px;
+    width: var(--control-height-sm);
     padding: 0;
     justify-content: center;
   }

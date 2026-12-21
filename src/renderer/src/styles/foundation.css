@@ -3179,8 +3179,8 @@ select:focus-visible {
   }
 }
 .loader {
-  width: 28px;
-  height: 28px;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border: 3px solid var(--color-border-subtle);
   border-top-color: var(--color-accent);
   border-radius: var(--radius-pill);
