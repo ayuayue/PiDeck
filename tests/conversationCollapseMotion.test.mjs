@@ -107,9 +107,48 @@ test("CollapseMotion 支持收起中途可中断折返，不从 0fr 重头跳回
 	host.unmount();
 });
 
+test("CollapseMotion 将 contentClassName 隔离开 grid item，保证 0fr 严格缩至 0px 无卸载跳动", () => {
+	const { host, mod } = collapseHarness();
+	const tree = host.render(() => mod.CollapseMotion({ open: true, contentClassName: "mt-1 pb-1 border-t", children: "rows" }));
+	assert.ok(tree);
+	const gridItem = tree.props.children;
+	assert.match(gridItem.props.className, /\bcollapse-motion-inner\b/);
+	assert.doesNotMatch(gridItem.props.className, /\bmt-1\b|\bpb-1\b|\bborder-t\b/, "grid item 本身不得携带垂直 margin/padding/border，否则 0fr 无法归零");
+	const innerWrapper = gridItem.props.children;
+	assert.equal(innerWrapper.type, "div");
+	assert.equal(innerWrapper.props.className, "mt-1 pb-1 border-t");
+	assert.equal(innerWrapper.props.children, "rows");
+	host.unmount();
+});
+
+test("CollapseMotion 复用外部 presence 时禁用内部 presence 定时器", () => {
+	let timerCount = 0;
+	const { host, mod } = collapseHarness({
+		setTimeout: () => {
+			timerCount += 1;
+			return timerCount;
+		},
+		clearTimeout: () => {},
+	});
+	const external = {
+		mounted: true,
+		state: "closed",
+		animateEntry: false,
+		settledOpen: false,
+		handleTransitionEnd: () => {},
+	};
+	let open = true;
+	host.render(() => mod.CollapseMotion({ open, presence: external, children: "body" }));
+	open = false;
+	host.render(() => mod.CollapseMotion({ open, presence: external, children: "body" }));
+	assert.equal(timerCount, 0, "外部传入 presence 时内部 useCollapsePresence 不得重复启动超时定时器");
+	host.unmount();
+});
+
 test("useClampedHeightTransition 在展开与收起过渡期暂卸 line-clamp 并在 transitionend 后无缝归位", () => {
 	let queuedRaf = null;
-	let currentHeight = 160;
+	// 实测折叠高度含 padding/chip 偏差（172px ≠ 20px * 8 = 160px），收起应优先回到实测值 172px 避免末帧跳变
+	let currentHeight = 172;
 	const { host, mod } = collapseHarness({
 		requestAnimationFrame: (fn) => {
 			queuedRaf = fn;
@@ -119,12 +158,12 @@ test("useClampedHeightTransition 在展开与收起过渡期暂卸 line-clamp �
 			queuedRaf = null;
 		},
 		window: {
-			getComputedStyle: () => ({ lineHeight: "20px", fontSize: "14px" }),
+			getComputedStyle: () => ({ lineHeight: "20px", fontSize: "14px", paddingTop: "0px", paddingBottom: "0px" }),
 		},
 	});
 	const fakeEl = {
 		scrollHeight: 480,
-		offsetHeight: 160,
+		offsetHeight: 172,
 		getBoundingClientRect: () => ({ height: currentHeight }),
 	};
 	let expanded = false;
@@ -136,12 +175,12 @@ test("useClampedHeightTransition 在展开与收起过渡期暂卸 line-clamp �
 	assert.equal(state.clamped, true);
 	assert.equal(state.style, undefined);
 
-	// 2) 点击展开：先锁定 160px 并摘掉 line-clamp-8
+	// 2) 点击展开：先锁定 172px 并摘掉 line-clamp-8
 	state.prepareToggle(true);
 	expanded = true;
 	state = render();
 	assert.equal(state.clamped, false);
-	assert.equal(state.style?.maxHeight, "160px");
+	assert.equal(state.style?.maxHeight, "172px");
 
 	// rAF 推进到完整 scrollHeight (480px) 并激活 open 过渡类
 	assert.ok(queuedRaf, "应调度下一帧切换到目标高度");
@@ -166,12 +205,12 @@ test("useClampedHeightTransition 在展开与收起过渡期暂卸 line-clamp �
 	assert.equal(state.clamped, false, "收起过渡期间不得提前加回 line-clamp-8");
 	assert.equal(state.style?.maxHeight, "480px");
 
-	assert.ok(queuedRaf, "收起应调度下一帧过渡到 8 行目标高度");
+	assert.ok(queuedRaf, "收起应调度下一帧过渡到实测折叠高度");
 	const runCollapse = queuedRaf;
 	queuedRaf = null;
 	runCollapse();
 	state = render();
-	assert.equal(state.style?.maxHeight, "160px");
+	assert.equal(state.style?.maxHeight, "172px", "应优先回到展开前实测的折叠高度，避免恢复 line-clamp 时跳变");
 	assert.equal(state.className, "clamp-height-motion-close");
 
 	// 收起 transitionend 结束后无缝恢复 line-clamp-8
@@ -185,14 +224,22 @@ test("useClampedHeightTransition 在展开与收起过渡期暂卸 line-clamp �
 test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和展开/收起过渡与箭头旋转", () => {
 	const { mod } = collapseHarness();
 	assert.equal(mod.COLLAPSE_OPEN_MS, 280);
-	assert.equal(mod.COLLAPSE_CLOSE_MS, 240);
+	assert.equal(mod.COLLAPSE_CLOSE_MS, 200);
 
 	const css = readFileSync(TAILWIND_CSS_PATH, "utf8");
-	assert.match(css, /--animate-pideck-collapsible-down:\s*pideck-collapsible-down 280ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
-	assert.match(css, /--animate-pideck-collapsible-up:\s*pideck-collapsible-up 240ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
-	assert.match(css, /@keyframes pideck-collapsible-down[\s\S]*?overflow:\s*hidden/);
-	assert.match(css, /\.collapse-motion[\s\S]*?grid-template-rows 280ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
-	assert.match(css, /\.collapse-motion\[data-state="closed"\][\s\S]*?grid-template-rows 240ms cubic-bezier\(0\.22, 1, 0\.36, 1\)/);
+	assert.match(css, /--animate-pideck-collapsible-down:\s*pideck-collapsible-down 280ms var\(--ease-out-quint\)/);
+	assert.match(css, /--animate-pideck-collapsible-up:\s*pideck-collapsible-up var\(--duration-base\) cubic-bezier\(0\.4, 0, 0\.2, 1\) forwards/);
+	assert.match(css, /@keyframes pideck-collapsible-down[\s\S]*?padding-top:\s*0;[\s\S]*?margin-top:\s*0;[\s\S]*?overflow:\s*hidden/);
+	assert.match(css, /@keyframes pideck-collapsible-up[\s\S]*?height:\s*0;[\s\S]*?padding-top:\s*0;[\s\S]*?margin-top:\s*0;[\s\S]*?border-top-width:\s*0;/);
+	assert.match(css, /\.collapse-motion[\s\S]*?grid-template-rows 280ms var\(--ease-out-quint\)/);
+	assert.match(css, /\.collapse-motion\[data-state="closed"\][\s\S]*?grid-template-rows var\(--duration-base\) cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
+	assert.match(css, /\.clamp-height-motion-close[\s\S]*?max-height var\(--duration-base\) cubic-bezier\(0\.4, 0, 0\.2, 1\)/);
+	assert.match(css, /--animate-pideck-step-enter:\s*pideck-step-enter 280ms var\(--ease-out-quint\) backwards/);
+	assert.match(css, /--animate-pideck-step-enter-inner:\s*pideck-step-enter-inner 280ms var\(--ease-out-quint\) backwards/);
+	assert.match(css, /--animate-pideck-step-clip-in:\s*pideck-step-clip-in 260ms var\(--ease-out-quint\) backwards/);
+	assert.match(css, /@keyframes pideck-step-enter[\s\S]*?grid-template-rows:\s*0fr;[\s\S]*?grid-template-rows:\s*1fr;/);
+	assert.match(css, /@keyframes pideck-step-enter-inner[\s\S]*?overflow:\s*hidden;[\s\S]*?translateY\(var\(--space-3\)\)[\s\S]*?overflow:\s*visible;/);
+	assert.match(css, /@keyframes pideck-step-clip-in[\s\S]*?clip-path:\s*inset\(0 0 100% 0\)/);
 	assert.match(css, /@starting-style/);
 
 	// 1) 运行时渲染 CollapsibleContent，校验动画类切换为柔和舒展的 pideck-collapsible-down/up
@@ -236,8 +283,8 @@ test("CollapsibleContent 与 ProcessSummaryToggle 运行时输出统一的柔和
 	assert.match(expandedChevron.props.className, /\brotate-90\b/);
 	toggleHost.unmount();
 
-	// 3) 虚拟行内必须压制折叠高度动画/过渡，避免逐帧改高进入 VirtualRunList measure 回路
+	// 3) 虚拟行内必须压制折叠高度与新动作入场高度动画/过渡，避免逐帧改高进入 VirtualRunList measure 回路
 	const timelineCss = readFileSync("src/renderer/src/styles/timeline.css", "utf8");
-	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \[data-slot="collapsible-content"\]\s*\{[\s\S]*?animation:\s*none\s*!important;/);
+	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \[data-slot="collapsible-content"\],[\s\S]*?\.message-list \[data-virtual-run-id\] \.step-enter,[\s\S]*?\.message-list \[data-virtual-run-id\] \.step-enter-inner\s*\{[\s\S]*?animation:\s*none\s*!important;/);
 	assert.match(timelineCss, /\.message-list \[data-virtual-run-id\] \.collapse-motion,[\s\S]*?\.clamp-height-motion-close\s*\{[\s\S]*?transition-duration:\s*0\.001ms\s*!important;/);
 });

@@ -159,6 +159,8 @@ function lastToolDetail(members: readonly TurnProcessEntry[]): string | undefine
 // 与组体 max-h-[min(640px,60vh)] 和成员标题 min-h-7（28px）对应，按最矮的行预留一屏。
 const GROUP_MAX_HEIGHT = 640;
 const TAIL_SCREEN_ROWS = Math.ceil(GROUP_MAX_HEIGHT / 28);
+// 单屏约 19 行；≤20 行走自然流（允许 0fr→1fr 平滑撑开高度），>20 行切虚拟化（改纯合成层剪裁滑入）。
+const GROUP_VIRTUAL_MIN_ROWS = 20;
 
 export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGroupStepProps) {
 	// 组体 id 走 useId：同页多组共存时 aria-controls 不会串。
@@ -246,7 +248,6 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const wasOpenRef = useRef(false);
 	useLayoutEffect(() => {
 		if (!props.open) {
-			if (wasOpenRef.current) setExpandedRows(new Set());
 			wasOpenRef.current = false;
 			return;
 		}
@@ -255,6 +256,12 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 		if (props.autoOpen) stickScrollToBottom({ animation: "instant" });
 		else stickRestoreAt(0);
 	}, [props.open, props.autoOpen, stickScrollToBottom, stickRestoreAt]);
+	// 收起动画彻底播完卸载后再清空展开行集合，避免收起第 0 帧触发 VirtualStack 重算跳变。
+	useLayoutEffect(() => {
+		if (!bodyPresence.mounted) {
+			setExpandedRows((prev) => (prev.size === 0 ? prev : new Set()));
+		}
+	}, [bodyPresence.mounted]);
 
 	const topKind = topActivityKinds(props.group.counts, 1)[0];
 	// 运行中的「正在…」必须用**当前**工具类别，不能用 topKind（整组摘要）：
@@ -273,10 +280,11 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 	const runningLabel = props.running ? runningGroupLabel(runningKind) : "";
 	const doneLabel = props.running ? "" : doneGroupLabel(props.group);
 
-	const renderMember = (entry: TurnProcessEntry): ReactNode => {
+	const virtualizedRows = rows.length > GROUP_VIRTUAL_MIN_ROWS;
+	const renderMember = (entry: TurnProcessEntry, fresh: boolean): ReactNode => {
 		// 组员有思考/工具/扩展输出三类（重试/错误是组边界，由分组层挡在外面）；其余分支兜底跳过。
 		if (entry.kind === "thinking-entry") {
-			return <ThinkingStep group={entry.group} hidden={false} stopped={!props.running} showThinking={props.showThinking} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
+			return <ThinkingStep group={entry.group} hidden={false} stopped={!props.running} showThinking={props.showThinking} fresh={fresh} clipOnly={virtualizedRows} onOpenExternal={props.onOpenExternal} onOpenFile={props.onOpenFile} />;
 		}
 		if (entry.kind === "tool-entry") {
 			return <ToolStep group={entry.group} hidden={false} stopped={!props.running} sessionId={props.sessionId} onOpenFile={props.onOpenFile} />;
@@ -399,29 +407,39 @@ export const ProcessGroupStep = memo(function ProcessGroupStep(props: ProcessGro
 										estimateHeight={34}
 										overscan={3}
 										// 单屏约 19 行；短组直接自然排版，长组保留虚拟化和相同的行节点。
-										minRows={20}
+										minRows={GROUP_VIRTUAL_MIN_ROWS}
 										initialViewportHeight={GROUP_MAX_HEIGHT}
 										anchorTo={stick.isAtBottom ? "start" : "end"}
 										getKey={(entry) => entry.id}
 										pinnedIndexes={pinned}
-										renderItem={(entry) => (
-											<div
-												className={freshRowIds.has(entry.id) ? "shrink-0 motion-safe:animate-pideck-step-in" : "shrink-0"}
-												onClickCapture={(event) => {
-													const control = (event.target as Element).closest("button[aria-expanded]");
-													if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
-													const opening = control.getAttribute("aria-expanded") === "false";
-													setExpandedRows((prev) => {
-														const next = new Set(prev);
-														if (opening) next.add(entry.id);
-														else next.delete(entry.id);
-														return next;
-													});
-												}}
-											>
-												{renderMember(entry)}
-											</div>
-										)}
+										renderItem={(entry) => {
+											const isFresh = freshRowIds.has(entry.id);
+											// 思考行可能先以空文本入列，把入场动画交给 ThinkingStep 在首次有文本时挂载；
+											// 工具/扩展行直接由外层驱动：自然流走 0fr→1fr 高度平滑推开 + 底部剪裁滑入，
+											// 虚拟化长组走纯合成层底部剪裁滑入（不扰动 VirtualStack 高度测量）。
+											const animateOuter = isFresh && entry.kind !== "thinking-entry";
+											const useGridEnter = animateOuter && !virtualizedRows;
+											const useClipEnter = animateOuter && virtualizedRows;
+											const memberNode = renderMember(entry, isFresh);
+											return (
+												<div
+													className={useGridEnter ? "shrink-0 step-enter motion-safe:animate-pideck-step-enter" : useClipEnter ? "shrink-0 motion-safe:animate-pideck-step-clip-in" : "shrink-0"}
+													onClickCapture={(event) => {
+														const control = (event.target as Element).closest("button[aria-expanded]");
+														if (!control || control !== event.currentTarget.querySelector("button[aria-expanded]")) return;
+														const opening = control.getAttribute("aria-expanded") === "false";
+														setExpandedRows((prev) => {
+															const next = new Set(prev);
+															if (opening) next.add(entry.id);
+															else next.delete(entry.id);
+															return next;
+														});
+													}}
+												>
+													{useGridEnter ? <div className="step-enter-inner motion-safe:animate-pideck-step-enter-inner">{memberNode}</div> : memberNode}
+												</div>
+											);
+										}}
 									/>
 								</div>
 							</div>

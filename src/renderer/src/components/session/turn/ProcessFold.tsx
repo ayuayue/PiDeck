@@ -1,5 +1,5 @@
 import { ChevronUp } from "lucide-react";
-import { memo, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { MessageScrollerGeometryContext } from "../../agents/message-scroller-context";
 import { t } from "../../../i18n";
 import type { TurnProcessNode } from "../timeline/groupTurnProcess";
@@ -43,6 +43,8 @@ export type ProcessFoldProps = {
 	onOpenFile?: (path: string) => void;
 	onOpenExternal: (url: string) => void;
 	onCollapse: () => void;
+	/** Radix CollapsibleContent 退场动画播完真正卸载本子树时触发，用于延后清空组开合态。 */
+	onUnmount?: () => void;
 };
 
 export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
@@ -65,12 +67,16 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 	// 行为侧读 ref，所以回调始终调用最新的 onToggleGroup，引用却保持不变。
 	const onToggleGroupRef = useRef(props.onToggleGroup);
 	onToggleGroupRef.current = props.onToggleGroup;
+	const onUnmountRef = useRef(props.onUnmount);
+	onUnmountRef.current = props.onUnmount;
+	useEffect(() => () => onUnmountRef.current?.(), []);
 	const getToggle = useStableKeyedHandlers((nodeId: string) => (open: boolean) => onToggleGroupRef.current(nodeId, open));
 
 	const lastNode = props.nodes[props.nodes.length - 1];
 	const runningGroupId = props.agentRunning && lastNode?.kind === "group" ? lastNode.id : undefined;
+	const visibleNodes = useMemo(() => mounted.items.filter((node) => !(node.kind === "interim" && node.id === props.liveInterimId)), [mounted.items, props.liveInterimId]);
 	const freshNodeIds = useFreshEntryIds(
-		mounted.items.map((node) => node.id),
+		visibleNodes.map((node) => node.id),
 		Boolean(props.agentRunning && props.stepsVisible),
 	);
 	// ACP 等不走 agents:text-stream 独立通道的后端会把流式正文直接投影到末条 pending
@@ -115,10 +121,12 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 		// 不在根节点挂 `onClickCapture`（2026-11 修正）：整块捕获等于「点一下就永久停掉会话跟随」，
 		// 点外链/划选/复制都被误伤；真正需要停的只有「显示更早」这类当场长高的动作。
 		<div className="min-w-0">
-			{props.stepsVisible && mounted.hiddenCount > 0 && (
-				// 超出挂载预算的早期条目入口：与既有「显示更早的 N 条步骤」同款观感
+			{mounted.hiddenCount > 0 && (
+				// 超出挂载预算的早期条目入口：与既有「显示更早的 N 条步骤」同款观感；
+				// 收起动画期间保留占位（仅禁用点击）避免第 0 帧骤缩，随 Radix 退场一并卸载。
 				<button
 					type="button"
+					disabled={!props.stepsVisible}
 					className="mt-1 inline-flex h-[26px] items-center gap-2 self-start rounded-[var(--radius-md)] border border-border-subtle bg-[var(--color-chat-card-bg)] px-3 text-chat-detail font-medium text-text-secondary transition-colors hover:border-border-strong hover:bg-bg-hover hover:text-text-primary"
 					onClick={() => {
 						// 多挂一批一级节点就是把「上方内容」变高：先停会话跟底，否则阅读位置会被抽走。
@@ -133,18 +141,21 @@ export const ProcessFold = memo(function ProcessFold(props: ProcessFoldProps) {
 				</button>
 			)}
 			<div data-process-fold-content="" className="flow-root min-w-0">
-				{mounted.items.map((node) => (
-					<div key={node.id} className={freshNodeIds.has(node.id) ? "min-w-0 [contain:layout] motion-safe:animate-pideck-step-in" : "min-w-0 [contain:layout]"}>
-						{renderNode(node)}
-					</div>
-				))}
+				{mounted.items.map((node) => {
+					const rendered = renderNode(node);
+					if (rendered === null) return null;
+					const isFresh = freshNodeIds.has(node.id);
+					return (
+						<div key={node.id} className={isFresh ? "min-w-0 [contain:layout] step-enter motion-safe:animate-pideck-step-enter" : "min-w-0 [contain:layout]"}>
+							{isFresh ? <div className="step-enter-inner motion-safe:animate-pideck-step-enter-inner">{rendered}</div> : rendered}
+						</div>
+					);
+				})}
 			</div>
-			{props.stepsVisible && (
-				<button type="button" className="execution-summary-collapse" onClick={props.onCollapse} title={t("common.collapse")}>
-					<ChevronUp size={12} aria-hidden="true" />
-					<span>{t("common.collapse")}</span>
-				</button>
-			)}
+			<button type="button" disabled={!props.stepsVisible} className="execution-summary-collapse" onClick={props.onCollapse} title={t("common.collapse")}>
+				<ChevronUp size={12} aria-hidden="true" />
+				<span>{t("common.collapse")}</span>
+			</button>
 		</div>
 	);
 });

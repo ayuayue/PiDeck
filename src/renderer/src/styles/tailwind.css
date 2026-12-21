@@ -254,14 +254,22 @@
   --animate-pideck-tree-in: pideck-tree-in 160ms var(--ease-out-quint);
   --animate-pideck-icon-pop: pideck-icon-pop 150ms var(--ease-out-quint);
   --animate-pideck-pop-in: pideck-pop-in 150ms var(--ease-out-quint);
-  /* 折叠展开过渡（Radix CollapsibleContent）：280ms 舒展进场 / 240ms 利落收起，
-     同步驱动 height 与 opacity，与下方 CollapseMotion 保持同一曲线与节奏。 */
+  /* 折叠展开过渡（Radix CollapsibleContent）：280ms 舒展进场（--ease-out-quint）/
+     200ms 干脆收起（标准 ease-in-out，不留亚像素拖尾，且 forwards 锁住终态直到 Radix 卸载，
+     防止 animationend → React hidden 之间 1 帧回弹闪烁）。 */
   --animate-pideck-collapsible-down: pideck-collapsible-down 280ms var(--ease-out-quint);
-  --animate-pideck-collapsible-up: pideck-collapsible-up 240ms var(--ease-out-quint);
-  /* 工作中状态条 / 新增过程与工具卡片 / 折叠思维链换段入场：纯合成层底部轻滑入 + 淡入，
-     终态 transform: none 不留合成层，不干扰 ClearType 或子级 sticky 定位。 */
+  --animate-pideck-collapsible-up: pideck-collapsible-up var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  /* 工作中状态条 / 新增过程与工具卡片 / 折叠思维链换段入场：
+     - step-enter / step-enter-inner：块级新动作行从底部渐入平滑滑入（外层 0fr→1fr 平滑撑开高度
+       推开下方「收起」与状态条，内层在 overflow:hidden 剪裁窗内自底向上滑入并淡入，末帧释放
+       overflow:visible 与 transform:none 不留合成层）；
+     - step-clip-in：虚拟化超长组（>20 行）专用纯合成层底部剪裁滑入渐入，不扰动行高测量；
+     - work-in / step-in：工作中状态条与内联换段文本的纯合成层轻滑入 + 淡入。 */
   --animate-pideck-work-in: pideck-work-in 260ms var(--ease-out-quint);
   --animate-pideck-step-in: pideck-step-in 240ms var(--ease-out-quint);
+  --animate-pideck-step-enter: pideck-step-enter 280ms var(--ease-out-quint) backwards;
+  --animate-pideck-step-enter-inner: pideck-step-enter-inner 280ms var(--ease-out-quint) backwards;
+  --animate-pideck-step-clip-in: pideck-step-clip-in 260ms var(--ease-out-quint) backwards;
 
   @keyframes pideck-spin {
     to {
@@ -351,6 +359,12 @@
   @keyframes pideck-collapsible-down {
     0% {
       height: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+      margin-top: 0;
+      margin-bottom: 0;
+      border-top-width: 0;
+      border-bottom-width: 0;
       opacity: 0;
       overflow: hidden;
     }
@@ -371,6 +385,12 @@
     }
     to {
       height: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+      margin-top: 0;
+      margin-bottom: 0;
+      border-top-width: 0;
+      border-bottom-width: 0;
       opacity: 0;
     }
   }
@@ -396,15 +416,54 @@
       transform: none;
     }
   }
+
+  @keyframes pideck-step-enter {
+    from {
+      grid-template-rows: 0fr;
+      opacity: 0;
+    }
+    to {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+  }
+
+  @keyframes pideck-step-enter-inner {
+    0% {
+      overflow: hidden;
+      transform: translateY(var(--space-3));
+    }
+    99% {
+      overflow: hidden;
+    }
+    100% {
+      overflow: visible;
+      transform: none;
+    }
+  }
+
+  @keyframes pideck-step-clip-in {
+    from {
+      opacity: 0;
+      clip-path: inset(0 0 100% 0);
+      transform: translateY(var(--space-2));
+    }
+    to {
+      opacity: 1;
+      clip-path: inset(0 0 0% 0);
+      transform: none;
+    }
+  }
 }
 
 /* ── 共享平滑折叠展开原语（CollapseMotion & 长消息高度过渡）─────────────────
  * 基于 CSS Grid 0fr ↔ 1fr 真高度过渡：
  * - 原生追踪流式增长内容（无需 ResizeObserver 写死 px，流式思考/工具/过程组不抖动）；
  * - 配合 @starting-style 在首次挂载时即从 0fr 舒展到 1fr，且支持收起中途可中断反向展开；
- * - 展开 280ms / 收起 240ms，缓动取与 --ease-out-quint 相同的字面量（避免 @theme inline
- *   未输出变量到 :root 导致 transition 静默失效）；
- * - 内层 display: flow-root 把子元素的 margin-top/bottom 锁进 0fr↔1fr 轨道，消除卸载末帧跳动；
+ * - 展开 280ms（ease-out-quint 字面量）/ 收起 200ms（cubic-bezier(0.4, 0, 0.2, 1)，
+ *   避免 ease-out-quint 末段 80ms 亚像素停滞死尾，平滑落至 0px 后立即卸载）；
+ * - 内层 .collapse-motion-inner 永不挂载调用方 padding/margin/border，保持纯 flow-root
+ *   零间距裁剪壳，把子元素所有垂直间距锁进 0fr↔1fr 轨道，消除卸载末帧跳动；
  * - 终态 transform: none 不留合成层，不降级 ClearType 也不破坏子级 sticky/fixed；
  * - 减弱动效统一由文件末尾全局 0.001ms 规则接管，保证 transitionend 正常触发以完成卸载。 */
 @layer utilities {
@@ -421,8 +480,8 @@
     grid-template-rows: 0fr;
     opacity: 0;
     transition:
-      grid-template-rows 240ms var(--ease-out-quint),
-      opacity 180ms var(--ease-out-quint);
+      grid-template-rows var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1),
+      opacity 180ms cubic-bezier(0.4, 0, 0.2, 1);
   }
   .collapse-motion[data-animate="true"][data-state="open"] {
     @starting-style {
@@ -439,7 +498,7 @@
   }
   .collapse-motion-inner[data-state="closed"] {
     transform: translateY(calc(var(--space-1) * -1));
-    transition: transform 240ms var(--ease-out-quint);
+    transition: transform var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1);
   }
   .collapse-motion-inner[data-animate="true"][data-state="open"] {
     @starting-style {
@@ -451,7 +510,18 @@
     transition: max-height 280ms var(--ease-out-quint);
   }
   .clamp-height-motion-close {
-    transition: max-height 240ms var(--ease-out-quint);
+    transition: max-height var(--duration-base) cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  /* 新增过程/工具动作行入场容器：CSS Grid 0fr→1fr 承载 pideck-step-enter 高度展开 + 底部剪裁滑入。 */
+  .step-enter {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr;
+  }
+  .step-enter-inner {
+    display: flow-root;
+    min-height: 0;
+    min-width: 0;
   }
 }
 
