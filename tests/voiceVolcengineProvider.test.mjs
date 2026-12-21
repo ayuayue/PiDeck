@@ -47,7 +47,13 @@ test("服务商为豆包时不要求 baseUrl/model，资源 ID 只认客户端�
 	}
 	assert.equal(shared.sanitizeVoiceTranscriptionConfig({ engine: "cloud", cloudProvider: "volcengine", cloudResourceId: shared.VOLC_FLASH_RESOURCE_ID }).cloudResourceId, shared.VOLC_FLASH_RESOURCE_ID, "极速版仍在清单内，留在下拉备选");
 	assert.equal(shared.resolveVolcProtocol(shared.VOLC_FLASH_RESOURCE_ID), "flash");
-	assert.deepEqual([...shared.VOLC_SUPPORTED_RESOURCE_IDS], [shared.VOLC_STREAM_RESOURCE_ID, shared.VOLC_FLASH_RESOURCE_ID]);
+	// 旧流式 ID 不能被洗成新 ID：已开通旧资源的用户读盘后还要走旧端点。
+	assert.equal(shared.sanitizeVoiceTranscriptionConfig({ engine: "cloud", cloudProvider: "volcengine", cloudResourceId: shared.VOLC_STREAM_RESOURCE_ID_LEGACY }).cloudResourceId, shared.VOLC_STREAM_RESOURCE_ID_LEGACY);
+	assert.equal(shared.resolveVolcProtocol(shared.VOLC_STREAM_RESOURCE_ID_LEGACY), "stream");
+	assert.equal(shared.resolveVolcStreamEndpoint(shared.VOLC_STREAM_RESOURCE_ID), shared.VOLC_STREAM_ENDPOINT);
+	assert.equal(shared.resolveVolcStreamEndpoint(shared.VOLC_STREAM_RESOURCE_ID_LEGACY), shared.VOLC_STREAM_ENDPOINT_LEGACY);
+	assert.notEqual(shared.VOLC_STREAM_ENDPOINT, shared.VOLC_STREAM_ENDPOINT_LEGACY, "新旧端点不能混用：交叉会分别回 400 / 403");
+	assert.deepEqual([...shared.VOLC_SUPPORTED_RESOURCE_IDS], [shared.VOLC_STREAM_RESOURCE_ID, shared.VOLC_STREAM_RESOURCE_ID_LEGACY, shared.VOLC_FLASH_RESOURCE_ID]);
 	// OpenAI 兼容那侧的必填项不受影响。
 	assert.equal(shared.sanitizeVoiceTranscriptionConfig({ engine: "cloud", cloudProvider: "openai", baseUrl: "", model: "" }), null);
 });
@@ -93,7 +99,9 @@ test("三家密钥各占一槽：切换服务商不覆盖另一家，清除只�
 		assert.equal(volcCredentials.provider, "volcengine");
 		assert.equal(volcCredentials.appId, "app-1");
 		assert.equal(volcCredentials.accessToken, "tok-1");
-		assert.equal(volcCredentials.resourceId, DEFAULT_RESOURCE_ID, "未写资源 ID 的配置应回落到清单首位（流式）");
+		assert.equal(volcCredentials.resourceId, DEFAULT_RESOURCE_ID, "未写资源 ID 的配置应回落到清单首位（当前流式）");
+		const keptLegacy = await store.saveConfig({ ...base, cloudProvider: "volcengine", cloudResourceId: shared.VOLC_STREAM_RESOURCE_ID_LEGACY });
+		assert.equal(keptLegacy.config.cloudResourceId, shared.VOLC_STREAM_RESOURCE_ID_LEGACY, "已保存的旧流式 ID 不能在保存时被洗掉");
 
 		// 摘要 + 按需明文：设置页要靠这两件事回答「我到底存了什么」，否则看不见就只能靠检测猜。
 		const long = await store.saveConfig({ ...base, cloudProvider: "volcengine", volcAppId: "app-9122285961", volcAccessToken: "token-abcdefghij" });

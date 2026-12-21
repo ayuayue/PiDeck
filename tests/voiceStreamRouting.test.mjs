@@ -38,7 +38,8 @@ function resultFrame(text, sequence, last) {
  * 应答排在微任务里，模拟真实服务端的异步回帧，也确保会话层注册完监听之后才触发。
  */
 function createAutoSocketFactory(state) {
-	return (_url, headers) => {
+	return (url, headers) => {
+		state.urls.push(url);
 		const socket = {
 			handlers: { open: [], message: [], error: [], close: [] },
 			on: (type, listener) => socket.handlers[type].push(listener),
@@ -63,7 +64,7 @@ function createAutoSocketFactory(state) {
 }
 
 function createService(config, options = {}) {
-	const state = { sent: [], sockets: [], closed: 0, text: options.text ?? "開發完成了。", partials: [], fetchCalls: 0 };
+	const state = { sent: [], sockets: [], urls: [], closed: 0, text: options.text ?? "開發完成了。", partials: [], fetchCalls: 0 };
 	const service = new VoiceTranscriptionService({
 		getPublicConfig: async () => ({ ...config }),
 		getCredentials: async () => options.credentials ?? null,
@@ -141,6 +142,17 @@ test("整段转写在流式资源下改走流式会话，绝不把流式资源 I
 	assert.equal(state.sockets.length, 1);
 	// 帧数 = init + 两个整帧（12800 / 6400）+ 收尾包；RIFF 头必须被剥掉，否则首帧是噪声。
 	assert.equal(state.sent.length, 4);
+});
+
+test("流式端点跟资源 ID 走，新旧 ID 不能打到对方的端点", async () => {
+	const current = createService(STREAM_CONFIG, { credentials: STREAM_CREDENTIALS });
+	assert.equal((await current.service.startStream({ requestId: "req-endpoint", sampleRate: 16000 })).ok, true);
+	assert.equal(current.state.urls[0], shared.VOLC_STREAM_ENDPOINT);
+
+	const legacyCredentials = { ...STREAM_CREDENTIALS, resourceId: shared.VOLC_STREAM_RESOURCE_ID_LEGACY };
+	const legacy = createService({ ...STREAM_CONFIG, cloudResourceId: shared.VOLC_STREAM_RESOURCE_ID_LEGACY }, { credentials: legacyCredentials });
+	assert.equal((await legacy.service.startStream({ requestId: "req-legacy", sampleRate: 16000 })).ok, true);
+	assert.equal(legacy.state.urls[0], shared.VOLC_STREAM_ENDPOINT_LEGACY);
 });
 
 test("极速版资源仍走原来的 HTTP 通路，流式改动没有劫持它", async () => {

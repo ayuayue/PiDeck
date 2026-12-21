@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 36115878a9cf5e714fc55c6d7ccb48af651e4b38450ae3feca1c025dcbb6449c（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 3b57d713c1100c1f84026d98d55fea5ce5bb4599ef8030453dd9e7a669a63195（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -7505,9 +7505,10 @@ export const zhTW: Record<TranslationKey, string> = {
 	"voice.settings.volcAccessToken": "Access Token",
 	"voice.settings.volcAccessTokenDescription": "從同一憑據頁複製，與 App ID 一起填寫。",
 	"voice.settings.cloudResourceId": "資源 ID",
-	"voice.settings.cloudResourceIdDescription": "決定服務端按哪套協議解析請求，因此只列出客戶端已實現的能力；兩個資源在控制台「開通管理」裡分別計費、分別開通，換服務商協議請等應用支援。",
+	"voice.settings.cloudResourceIdDescription": "決定服務端按哪套協議解析請求，因此只列出客戶端已實現的能力；各資源在控制台「開通管理」裡分別計費、分別開通，換服務商協議請等應用支援。",
 	"voice.settings.cloudResourceIdStream": "流式語音識別 2.0（預設 · 邊說邊出字）",
-	"voice.settings.cloudResourceIdTurbo": "大模型錄音檔案識別 · 極速版（停錄後才出字）",
+	"voice.settings.cloudResourceIdStreamLegacy": "流式語音識別 2.0 · 舊版資源（已開通可繼續用）",
+	"voice.settings.cloudResourceIdTurbo": "大模型錄音檔案識別 · 極速版（停錄後才出字，新應用通常未開通）",
 	"voice.settings.test": "檢測連通性",
 	"voice.settings.test.ok": "鏈路正常：服務已受理探測音訊，可以開始錄音",
 	"voice.settings.test.unexpected": "檢測請求未能完成，請重試",
