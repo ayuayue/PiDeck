@@ -320,7 +320,7 @@
   --shadow-md: 0 var(--space-1) 6px -1px rgba(9, 9, 11, 0.07), 0 2px var(--space-1) -2px rgba(9, 9, 11, 0.06);
   --shadow-lg: 0 10px 15px -3px rgba(9, 9, 11, 0.08), 0 var(--space-1) 6px calc(var(--space-1) * -1) rgba(9, 9, 11, 0.07);
   --shadow-xl: 0 var(--space-5) 25px -5px rgba(9, 9, 11, 0.09), 0 var(--space-2) 10px -6px rgba(9, 9, 11, 0.07);
-  --shadow-2xl: 0 25px 50px -12px rgba(9, 9, 11, 0.12);
+  --shadow-2xl: 0 25px 50px calc(var(--space-3) * -1) rgba(9, 9, 11, 0.12);
   --focus-ring: 0 0 0 3px rgba(24, 24, 27, 0.16);
   /* outline 版焦点环颜色：供需要负 offset / 不能占用 box-shadow 的场景；
      注意 --focus-ring 是完整 box-shadow 值，不能直接塞进 outline 的颜色位（历史上有 16 处这么写导致整条声明作废） */
@@ -714,7 +714,7 @@
   --shadow-md: 0 var(--space-1) 6px -1px rgba(0, 0, 0, 0.4), 0 2px var(--space-1) -2px rgba(0, 0, 0, 0.3);
   --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 var(--space-1) 6px calc(var(--space-1) * -1) rgba(0, 0, 0, 0.35);
   --shadow-xl: 0 var(--space-5) 25px -5px rgba(0, 0, 0, 0.5), 0 var(--space-2) 10px -6px rgba(0, 0, 0, 0.4);
-  --shadow-2xl: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
+  --shadow-2xl: 0 25px 50px calc(var(--space-3) * -1) rgba(0, 0, 0, 0.55);
   --focus-ring: 0 0 0 3px rgba(250, 250, 250, 0.2);
   --focus-ring-color: rgba(250, 250, 250, 0.26);
   --overlay-backdrop: rgba(0, 0, 0, 0.65);
