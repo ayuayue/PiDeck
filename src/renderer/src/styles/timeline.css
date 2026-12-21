@@ -1208,7 +1208,7 @@
 
 /* 完整回答分节后按正文的块间距衔接，工具、列表行与公式不使用整行估高。 */
 .answer-section + .answer-section {
-  margin-top: 1rem;
+  margin-top: var(--space-4);
 }
 
 /* 消息以标题开头时去掉顶部留白，避免气泡顶部出现多余空隙 */
@@ -1861,7 +1861,7 @@
   }
   /* 模式按钮文字先截断，极窄档再隐藏（见 440px 断点） */
   .composer-bottom-left .composer-bar-btn span {
-    max-width: 6rem;
+    max-width: var(--space-12);
     overflow: hidden;
     text-overflow: ellipsis;
   }

@@ -1112,8 +1112,8 @@
 /* Pi 管理导航是高频小字号中文：14px 比 13px 更容易落在清晰的像素栅格上。
    !important 用于压过按钮上的通用 text-control utility，避免组件改 class 后又退回 13px。 */
 .config-nav-btn {
-  min-height: 2rem; /* 32px = h-8 */
-  height: 2rem;
+  min-height: var(--control-height-md);
+  height: var(--control-height-md);
   font-family: var(--font-family-sans, ui-sans-serif, system-ui, sans-serif) !important;
   font-size: var(--font-size-body) !important;
   line-height: var(--line-height-control);

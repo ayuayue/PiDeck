@@ -448,8 +448,8 @@
   /* 工具钮浮在右上角（压在表头行里），不再单独占一条 34px 的空白工具带。
      absolute + z-index 同时保证打开的下拉菜单（内部 z-20）盖住表格内容（否则字重叠）。 */
   position: absolute;
-  top: 0.35rem;
-  right: 0.35rem;
+  top: var(--space-1);
+  right: var(--space-1);
   z-index: 1;
   box-sizing: border-box;
   height: auto;

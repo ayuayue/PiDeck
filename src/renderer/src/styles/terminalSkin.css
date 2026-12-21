@@ -14,7 +14,7 @@
 /* 助手轮：标记挂在左侧留白里，不挤压正文。\FE0E 强制文本呈现，避免系统渲染成彩色 emoji。 */
 :root[data-appearance="terminal"] .turn-row {
   position: relative;
-  padding-inline-start: 1.15rem;
+  padding-inline-start: var(--space-5);
 }
 :root[data-appearance="terminal"] .turn-row::before {
   content: "⏺\FE0E";
@@ -35,7 +35,7 @@
   content: "❯";
   position: absolute;
   inset-inline-start: calc(var(--space-4) * -1);
-  top: 0.45rem;
+  top: var(--space-2);
   color: var(--color-md-heading);
   font-family: var(--font-family-mono);
   font-size: var(--font-size-caption);
