@@ -50,7 +50,7 @@
   --font-size-caption: 12px;
   --font-size-control: 13px;
   --font-size-body: 14px;
-  --font-size-chat: 16px;
+  --font-size-chat: var(--space-4);
   /*
    * 会话正文行高：无单位倍率，随 --font-size-chat 各档缩放。
    * 旧值散落写成 1.68（15px → 25.2px），段落偏疏、扫描密度低于 Codex/Cursor
@@ -78,14 +78,14 @@
   --line-height-chat-row: 1.54;
   --line-height-chat-detail: 1.5;
   --font-size-input: 14px;
-  --font-size-title: 16px;
+  --font-size-title: var(--space-4);
   --font-size-brand: 18px;
-  --font-size-heading: 20px;
+  --font-size-heading: var(--space-5);
   --font-size-logo: var(--control-height-lg);
-  --line-height-micro: 16px;
-  --line-height-tab: 16px;
+  --line-height-micro: var(--space-4);
+  --line-height-tab: var(--space-4);
   --line-height-caption: 18px;
-  --line-height-control: 20px;
+  --line-height-control: var(--space-5);
   --line-height-body: 22px;
   --line-height-input: 22px;
   --line-height-title: var(--space-6);
@@ -483,7 +483,7 @@
   --line-height-micro: 15px;
   --line-height-caption: 17px;
   --line-height-control: 18px;
-  --line-height-body: 20px;
+  --line-height-body: var(--space-5);
   --line-height-title: 22px;
   --line-height-heading: 26px;
 }
@@ -497,7 +497,7 @@
   --font-size-heading: 21px;
   --font-size-logo: 38px;
   --line-height-micro: 18px;
-  --line-height-caption: 20px;
+  --line-height-caption: var(--space-5);
   --line-height-control: 22px;
   --line-height-body: 23px;
   --line-height-title: 26px;
@@ -507,9 +507,9 @@
   --font-size-micro: 13px;
   --font-size-caption: 14px;
   --font-size-control: 15px;
-  --font-size-body: 16px;
+  --font-size-body: var(--space-4);
   --font-size-title: 18px;
-  --font-size-brand: 20px;
+  --font-size-brand: var(--space-5);
   --font-size-heading: 22px;
   --font-size-logo: 40px;
   --line-height-micro: 19px;
@@ -522,13 +522,13 @@
 :root[data-ui-font-size="xlarge"] {
   --font-size-micro: 14px;
   --font-size-caption: 15px;
-  --font-size-control: 16px;
+  --font-size-control: var(--space-4);
   --font-size-body: 18px;
-  --font-size-title: 20px;
+  --font-size-title: var(--space-5);
   --font-size-brand: 22px;
   --font-size-heading: 25px;
   --font-size-logo: 45px;
-  --line-height-micro: 20px;
+  --line-height-micro: var(--space-5);
   --line-height-caption: 22px;
   --line-height-control: var(--space-6);
   --line-height-body: 27px;
@@ -550,20 +550,20 @@
 }
 :root[data-tab-font-size="xlarge"] {
   --font-size-tab: 14px;
-  --line-height-tab: 20px;
+  --line-height-tab: var(--space-5);
 }
 
 :root[data-chat-font-size="compact"] {
   --font-size-chat: 14px;
 }
 :root[data-chat-font-size="medium"] {
-  --font-size-chat: 16px;
+  --font-size-chat: var(--space-4);
 }
 :root[data-chat-font-size="large"] {
   --font-size-chat: 18px;
 }
 :root[data-chat-font-size="xlarge"] {
-  --font-size-chat: 20px;
+  --font-size-chat: var(--space-5);
 }
 
 /* 会话正文行距（#547，全局一份）：只调正文倍率；代码块/表格用 --line-height-chat-fixed。
@@ -577,14 +577,14 @@
 
 :root[data-input-font-size="compact"] {
   --font-size-input: 13px;
-  --line-height-input: 20px;
+  --line-height-input: var(--space-5);
 }
 :root[data-input-font-size="medium"] {
   --font-size-input: 15px;
   --line-height-input: 23px;
 }
 :root[data-input-font-size="large"] {
-  --font-size-input: 16px;
+  --font-size-input: var(--space-4);
   --line-height-input: var(--space-6);
 }
 :root[data-input-font-size="xlarge"] {
