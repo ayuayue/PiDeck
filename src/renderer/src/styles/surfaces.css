@@ -309,7 +309,7 @@
 }
 .scratch-pad-checkbox:focus-visible {
   outline: var(--focus-ring);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 
 /* 内置浏览器入口按钮，样式与 editors-entry 一致，保持视觉统一 */

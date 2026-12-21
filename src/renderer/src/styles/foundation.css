@@ -1268,7 +1268,7 @@ input[type="range"]::-webkit-slider-thumb {
 }
 input[type="range"]:focus-visible {
   outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 button:disabled {
   cursor: not-allowed;
@@ -1280,7 +1280,7 @@ a:focus-visible,
 select:focus-visible {
   /* pure official：中性 focus ring，不再用品牌绿 */
   outline: 2px solid var(--color-text-primary);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 @media (prefers-reduced-motion: reduce) {
   /* Spinner 是进行中操作的功能反馈，不是装饰性动效；标题滚动是用户主动
@@ -1775,7 +1775,7 @@ select:focus-visible {
 
 .pi-logo-canvas-stage:focus-visible {
   outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 
 .pi-logo-canvas {

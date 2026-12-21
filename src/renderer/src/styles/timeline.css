@@ -238,7 +238,7 @@
 }
 .execution-summary-collapse:focus-visible {
   outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 /* 操作栏锚点：默认皮由 TurnRow/CopyMenu 的 ghost Button utility 承担；
    此处只保留 copied 动效与 focus 兜底，避免与 hover:bg-muted 双源抢属性。 */
@@ -894,7 +894,7 @@
 }
 .ask-inline-bar-option:focus-visible {
   outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
+  outline-offset: var(--space-1);
 }
 .ask-inline-bar-option-yes {
   border-color: var(--color-accent);
