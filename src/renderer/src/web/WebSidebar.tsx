@@ -499,7 +499,7 @@ export function WebSidebar(props: {
 				    pb 取 safe-area 与 12px 的较大值，iPhone 主屏幕指示条不会压在入口上。
 				    浏览器 Web 不传 mobileAccessory，这个节点根本不渲染。 */}
 				{props.mobileAccessory ? (
-					<div className="sidebar-accessory shrink-0 border-t border-border/60 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),0.75rem)]" data-testid="web-sidebar-accessory">
+					<div className="sidebar-accessory shrink-0 border-t border-border/60 px-3 pt-2 pb-[max(env(safe-area-inset-bottom),var(--space-3))]" data-testid="web-sidebar-accessory">
 						{props.mobileAccessory}
 					</div>
 				) : null}
