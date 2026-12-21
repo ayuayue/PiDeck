@@ -552,6 +552,16 @@ export const ipcChannels = {
 	/** 查询 Web 服务运行状态（端口 / 本次启动的访问令牌 / 是否要求鉴权） */
 	webServiceStatus: "web:status",
 	webMobilePairing: "web:mobile-pairing",
+	/** 远程电脑：粘贴另一台 PiDeck 的地址和配对码，换取设备令牌。 */
+	remoteComputersList: "remote-computers:list",
+	remoteComputersPair: "remote-computers:pair",
+	remoteComputersRemove: "remote-computers:remove",
+	remoteComputersState: "remote-computers:state",
+	remoteComputersMessages: "remote-computers:messages",
+	remoteComputersPrompt: "remote-computers:prompt",
+	remoteComputersStreamOpen: "remote-computers:stream-open",
+	remoteComputersStreamClose: "remote-computers:stream-close",
+	remoteComputersStreamEvent: "remote-computers:stream-event",
 	webMobileApk: "web:mobile-apk", // 查询官方手机安装清单，或按用户操作下载 Android 包
 	/** 轮换 Web 服务访问令牌：旧令牌立即失效（泄露自救），返回新状态 */
 	webServiceRotateToken: "web:rotate-token",

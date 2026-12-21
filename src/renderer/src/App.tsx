@@ -157,6 +157,8 @@ import { useDshRuntimeMigrationNotice } from "./hooks/useDshRuntimeMigrationNoti
 import { useDshRuntimeInstallProgressSync } from "./hooks/useDshRuntimeInstallProgressSync";
 import { useWorktreeActions } from "./hooks/useWorktreeActions";
 import { ChatSessionPane } from "./components/session/ChatSessionPane";
+import { RemoteSessionPane } from "./components/session/RemoteSessionPane";
+import { remoteSessionViewAtom } from "./components/sidebar/remoteSessionView";
 import { SoloSessionPane } from "./components/session/SoloSessionPane";
 import { shouldAnimateSessionPaneSwitch } from "./components/session/sessionPaneSwitchMotion";
 import { SessionSplitStage } from "./components/session/SessionSplitStage";
@@ -1810,9 +1812,12 @@ export function App() {
 		setPreviewImage,
 	});
 
+	const remoteSessionView = useAtomValue(remoteSessionViewAtom);
 	const chatPaneSessionNode = (
 		<SessionPaneServicesProvider value={sessionPaneServices}>
-			{currentSessionId ? (
+			{remoteSessionView ? (
+				<RemoteSessionPane view={remoteSessionView} />
+			) : currentSessionId ? (
 				<div ref={chatPaneContentRef} className="flex h-full min-h-0 min-w-0 flex-col">
 					<SessionSplitStage
 						layout={

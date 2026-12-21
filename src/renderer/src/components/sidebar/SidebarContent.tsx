@@ -19,6 +19,11 @@ import { SessionContentSearchResults } from "./SessionContentSearchResults";
 import { useSessionContentSearch } from "../../hooks/useSessionContentSearch";
 import { buildSessionContentSearchHits } from "../../utils/sessionContentSearchHits";
 import { ProjectTree } from "./ProjectTree";
+import { ComputerSwitcher } from "./ComputerSwitcher";
+import { RemoteComputerTree } from "./RemoteComputerTree";
+import { remoteSessionViewAtom } from "./remoteSessionView";
+import { computerScopeAtom } from "../../atoms/computer-scope-atom";
+import { isRemoteComputerScope, remoteComputerIdFromScope } from "./computerScope";
 import type { BatchProjectRemovalOutcome } from "./BatchRemoveProjectsDialog";
 import { Button } from "../ui-shadcn/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
@@ -183,6 +188,10 @@ export type SidebarContentProps = {
 
 export function SidebarContent(props: SidebarContentProps) {
 	const { controller, actions } = props;
+	const computerScope = useAtomValue(computerScopeAtom);
+	const setRemoteSessionView = useSetAtom(remoteSessionViewAtom);
+	const remoteComputer = isRemoteComputerScope(computerScope);
+	const remoteComputerId = remoteComputerIdFromScope(computerScope);
 	// 会话收藏：右键菜单的「已收藏态 + 切换」与收藏页共用同一份 atom/写入链路。
 	const favorites = useFavorites();
 	// 侧栏相对时间刷新节拍：会话静置时没有别的渲染源，「n分钟」也得自己往前走。
@@ -371,6 +380,7 @@ export function SidebarContent(props: SidebarContentProps) {
 			{/* 品牌区提到 body 外：贴侧栏顶边，不被 sidebar-body 的 px/py 顶开（logo 怼左上）。 */}
 			{props.chrome}
 			<div className="sidebar-body flex min-h-0 flex-1 flex-col gap-2 px-2 pt-2 pb-1">
+				<ComputerSwitcher />
 				{/* 顶部两个平铺操作：「新建会话」+「搜索」（无下拉、无外边框）。
             新建会话 → 打开初始引导页（居中输入框 + 项目下拉切换后可直接对话）；
             搜索 → 打开 MorphingSearch 命令面板。把搜索从整行输入框收敛成单个动作项，
@@ -491,6 +501,15 @@ export function SidebarContent(props: SidebarContentProps) {
             scrollbar-gutter: stable：滚动条出现/消失时列表宽度不跳变（与抽屉一致）。 */}
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
 				<section ref={conversationListRef} className="conversation-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
+					{remoteComputer ? (
+						<RemoteComputerTree
+							scope={computerScope}
+							onOpenSession={(projectId, sessionId) => {
+								if (!remoteComputerId) return;
+								setRemoteSessionView({ computerId: remoteComputerId, projectId, sessionId });
+							}}
+						/>
+					) : (
 					<ProjectTree
 						simple={props.simple}
 						controller={controller}
@@ -502,6 +521,7 @@ export function SidebarContent(props: SidebarContentProps) {
 						removingWorktreeProjectIds={props.removingWorktreeProjectIds}
 						stickyGroupHeaders={props.stickyGroupHeaders}
 					/>
+					)}
 				</section>
 			</div>
 			{/* 底栏 dock（beUI Dock）：设置/公告/反馈/主题切换收进浮动卡片，铺满底栏宽度

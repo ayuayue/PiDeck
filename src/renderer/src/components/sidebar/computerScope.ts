@@ -1,29 +1,26 @@
 /**
  * 侧栏「当前电脑」是视图过滤，不是第二份项目树。
  *
- * `local` 看本机（含 WSL 和内置 Chat）；`host:<hostId>` 只看登记在这台 SSH 主机上的项目。
- * 会话挂在项目上，所以过滤项目就过滤了它的会话。范围只记在本机会话里，不进 settings.json。
+ * `local` 看本机（含 WSL、SSH 项目和内置 Chat）。`computer:<id>` 看另一台已配对 PiDeck，
+ * 项目来自那台机器的 Web 状态，不混进本机项目树。范围只记在本机会话里，不进 settings.json。
  */
-import { isRemoteProject } from "../../../../shared/projectLocation";
 import type { Project } from "../../../../shared/types/project";
 
 export const COMPUTER_SCOPE_LOCAL = "local";
 
-export type ComputerScope = typeof COMPUTER_SCOPE_LOCAL | `host:${string}`;
+export type ComputerScope = typeof COMPUTER_SCOPE_LOCAL | `computer:${string}`;
 
-export function computerScopeForHost(hostId: string): ComputerScope {
-	return `host:${hostId}`;
+export function computerScopeForRemote(computerId: string): ComputerScope {
+	return `computer:${computerId}`;
 }
 
-export function hostIdFromComputerScope(scope: ComputerScope): string | null {
-	return scope === COMPUTER_SCOPE_LOCAL ? null : scope.slice("host:".length);
+export function remoteComputerIdFromScope(scope: ComputerScope): string | null {
+	return scope === COMPUTER_SCOPE_LOCAL ? null : scope.slice("computer:".length);
 }
 
-/** 当前范围是否包含这个项目。Chat 跟本机走，不跟某一台远程电脑走。 */
+/** 本机范围包含本机和 SSH 项目。远程电脑范围不使用本机项目树。 */
 export function projectMatchesComputerScope(project: Project, scope: ComputerScope): boolean {
-	if (scope === COMPUTER_SCOPE_LOCAL) return !isRemoteProject(project);
-	const hostId = hostIdFromComputerScope(scope);
-	return isRemoteProject(project) && project.locator.hostId === hostId;
+	return scope === COMPUTER_SCOPE_LOCAL;
 }
 
 export function projectsInComputerScope(projects: readonly Project[], scope: ComputerScope): Project[] {
@@ -40,4 +37,8 @@ export function projectIdsInComputerScope(projectIds: readonly string[], project
 
 export function emptyProjectsCopyKey(scope: ComputerScope): "sidebar.emptyProjectsDesc" | "sidebar.computer.emptyRemote" {
 	return scope === COMPUTER_SCOPE_LOCAL ? "sidebar.emptyProjectsDesc" : "sidebar.computer.emptyRemote";
+}
+
+export function isRemoteComputerScope(scope: ComputerScope): boolean {
+	return remoteComputerIdFromScope(scope) !== null;
 }
