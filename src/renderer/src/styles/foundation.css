@@ -1258,8 +1258,8 @@ input[type="range"]::-webkit-slider-runnable-track {
 input[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: var(--font-size-body);
+  height: var(--font-size-body);
   margin-top: -5px;
   border-radius: var(--radius-pill);
   background: var(--color-accent);
@@ -1898,8 +1898,8 @@ select:focus-visible {
   right: -2px;
   bottom: -2px;
   display: grid;
-  width: 11px;
-  height: 11px;
+  width: var(--font-size-micro);
+  height: var(--font-size-micro);
   place-items: center;
   border: 2px solid var(--color-bg-panel);
   border-radius: var(--radius-pill);
