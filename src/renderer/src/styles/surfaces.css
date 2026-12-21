@@ -2810,7 +2810,7 @@ div.fixed.inset-0.z-50 {
 
 /* ── keyframes ── */
 @keyframes error-boundary-rise {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(var(--space-2)); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes error-boundary-pulse {

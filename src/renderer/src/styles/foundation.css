@@ -3126,7 +3126,7 @@ select:focus-visible {
   display: none;
 }
 @keyframes historyLoadingIn {
-  from { opacity: 0; transform: translateY(8px); }
+  from { opacity: 0; transform: translateY(var(--space-2)); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes historyLoadingOut {

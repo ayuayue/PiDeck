@@ -564,7 +564,7 @@
 @keyframes pideck-md-block-in {
   from {
     opacity: 0.45;
-    transform: translateY(4px);
+    transform: translateY(var(--space-1));
   }
   to {
     opacity: 1;

@@ -1005,7 +1005,7 @@
 @keyframes ask-step-enter {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.99);
+    transform: translateY(var(--space-2)) scale(0.99);
   }
   to {
     opacity: 1;
@@ -1590,7 +1590,7 @@
 @keyframes input-chip-pop {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.94);
+    transform: translateY(var(--space-1)) scale(0.94);
   }
   to {
     opacity: 1;
