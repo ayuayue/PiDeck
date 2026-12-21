@@ -10,7 +10,7 @@
 .usage-stats-card {
   background: var(--color-bg-panel);
   border: 1px solid var(--color-border-default);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: var(--space-3);
 }
 .usage-stats-card-label {
@@ -48,7 +48,7 @@
   font-family: var(--font-family-business);
   background: var(--color-bg-muted);
   border: 1px solid var(--color-border-default);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: var(--space-1) var(--space-2);
   margin: var(--space-1) 0;
 }

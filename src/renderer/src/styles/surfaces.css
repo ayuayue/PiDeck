@@ -740,7 +740,7 @@
 }
 .settings-anchor-flash {
   animation: settings-anchor-flash 1.6s ease-out 1;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 @media (prefers-reduced-motion: reduce) {
   /* 减少动效：不做渐隐，静止描边 1.6s（同样由 JS 摘掉 class） */
