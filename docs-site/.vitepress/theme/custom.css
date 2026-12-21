@@ -488,7 +488,7 @@ a:hover {
   background: transparent;
   color: var(--code-fg);
   font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-size: var(--text-sm);
   line-height: 1.7;
 }
 
