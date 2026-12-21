@@ -6772,7 +6772,7 @@ export const enUS: Record<TranslationKey, string> = {
 	"activity.warningCount": "{count} warnings",
 	"activity.executionTitle": "Execution",
 	"activity.executionSummary": "Execution: {summary}",
-	"activity.executionToolCount": "{count} tools",
+	"activity.executionToolCount": "{count} tool calls",
 	"activity.executionThinkingCount": "{count} thinking steps",
 	"activity.executionInterimCount": "{count} interim replies",
 	"activity.executionRetryCount": "{count} retries",

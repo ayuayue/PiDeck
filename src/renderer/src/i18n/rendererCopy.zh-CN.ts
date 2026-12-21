@@ -6745,7 +6745,7 @@ export const zhCN = {
 	"activity.warningCount": "{count} 个需留意",
 	"activity.executionTitle": "执行过程",
 	"activity.executionSummary": "执行过程: {summary}",
-	"activity.executionToolCount": "{count}个工具",
+	"activity.executionToolCount": "{count}个工具调用",
 	"activity.executionThinkingCount": "{count}次思考",
 	"activity.executionInterimCount": "{count}段中间回复",
 	"activity.executionRetryCount": "{count}次重试",

@@ -166,7 +166,7 @@ export { stripMarkdown };
 // - 已换装 shadcn Button：turn-row-action-btn / user-turn-action-btn / copy-menu-trigger
 //   （ghost + size-7 + hover:bg-muted，对齐旧透明小钮；避免 hover:bg-accent 绿底）。
 // - 保留原生 button（样式完全由自定义 CSS 驱动，直接换装会被 Tailwind utilities 覆盖默认尺寸
-//   导致回归，需先做 CSS→utility 迁移）：code-copy、execution-summary-toggle/collapse、
+//   导致回归，需先做 CSS→utility 迁移）：code-copy、execution-summary-collapse、
 //   image-preview-close、outline-* 系列、scratch/terminal/files/git/editors/browser-entry、
 //   空状态创建按钮。迁移路径见 P2 CSS 收口。
 //   （copy-menu-popover 菜单项已于 2026-08 迁移到 shadcn DropdownMenu，保留锚点类仅用于
