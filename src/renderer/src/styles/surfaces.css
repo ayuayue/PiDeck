@@ -1298,7 +1298,7 @@
 @keyframes fadeInUp {
   from {
     opacity: 0;
-    transform: translate(-50%, 8px);
+    transform: translate(-50%, var(--space-2));
   }
   to {
     opacity: 1;
