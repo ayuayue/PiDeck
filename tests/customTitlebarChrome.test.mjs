@@ -42,9 +42,11 @@ test("custom titlebar content is flush to window top (no shell padding strip)", 
 });
 
 test("window controls are compact and match drag-layer inset", () => {
-	assert.match(foundation, /--window-drag-height:\s*40px/);
-	assert.match(foundation, /--window-controls-width:\s*144px/);
-	assert.match(foundation, /grid-template-columns:\s*repeat\(4,\s*36px\)/);
+	assert.match(header, /"window-controls grid grid-cols-4"/);
+	assert.match(foundation, /--space-10:\s*40px;/);
+	assert.match(foundation, /--window-drag-height:\s*var\(--space-10\);/);
+	assert.match(foundation, /--control-height-lg:\s*36px;/);
+	assert.match(foundation, /:root:has\(\.custom-titlebar-enabled\) \{[^}]*--window-controls-width:\s*calc\(var\(--control-height-lg\) \* 4\);/);
 	assert.match(foundation, /\.window-drag-layer \{[\s\S]*?right:\s*var\(--window-controls-width\)/);
 	assert.match(foundation, /\.window-controls \{[\s\S]*?width:\s*var\(--window-controls-width\)/);
 });
