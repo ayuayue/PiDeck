@@ -2775,7 +2775,7 @@ select:focus-visible {
   min-width: 0;
   max-width: 100%;
   /* 与 SessionHeader Tailwind h-7 对齐，避免 CSS 再把行高撑回 30px */
-  height: 28px;
+  height: var(--control-height-sm);
 }
 .chat-title-row > strong {
   min-width: 0;

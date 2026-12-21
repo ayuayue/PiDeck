@@ -1878,7 +1878,7 @@
 
 .image-clear-btn {
   align-self: flex-end;
-  height: 28px;
+  height: var(--control-height-sm);
   padding: 0 var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
