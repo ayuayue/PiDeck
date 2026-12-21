@@ -127,9 +127,9 @@
    不再依赖局部 absolute 定位；z-index 需达全局浮层级（--z-popover 与 Radix portal 同层）。 */
 .feishu-link-popover {
   z-index: var(--z-popover);
-  width: min(420px, calc(100vw - 24px));
+  width: min(420px, calc(100vw - var(--space-6)));
   min-width: 0;
-  max-width: min(520px, calc(100vw - 24px));
+  max-width: min(520px, calc(100vw - var(--space-6)));
   padding: var(--space-2);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-lg);
