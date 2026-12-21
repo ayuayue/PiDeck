@@ -1785,7 +1785,7 @@
 .extension-widget-card-content {
   /* 扩展内容按“可见行数”限高：Todo 项一多时只展示前 N 行，剩余内容在卡片内部滚动，避免遮挡输入区。 */
   --extension-widget-visible-lines: 8;
-  --extension-widget-line-height: 20px;
+  --extension-widget-line-height: var(--line-height-control);
   padding: 0 var(--space-2) var(--space-1);
   display: flex;
   flex-direction: column;
