@@ -17,7 +17,10 @@ export function ComputerSwitcher() {
 	const [records, setRecords] = useState<RemoteComputerRecord[]>([]);
 
 	useEffect(() => {
-		void desktopApi.settings.remoteComputers().then(setRecords).catch(() => setRecords([]));
+		void desktopApi.settings
+			.remoteComputers()
+			.then(setRecords)
+			.catch(() => setRecords([]));
 	}, [scope]);
 
 	const current = records.find((record) => computerScopeForRemote(record.id) === scope);

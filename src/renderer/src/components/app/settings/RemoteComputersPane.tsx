@@ -15,7 +15,10 @@ export function RemoteComputersPane() {
 	const [error, setError] = useState("");
 
 	const reload = useCallback(() => {
-		void desktopApi.settings.remoteComputers().then(setRecords).catch(() => setRecords([]));
+		void desktopApi.settings
+			.remoteComputers()
+			.then(setRecords)
+			.catch(() => setRecords([]));
 	}, []);
 
 	useEffect(reload, [reload]);
