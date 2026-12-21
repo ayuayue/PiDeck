@@ -47,7 +47,7 @@
   /* 会话 Tab 栏标题字号：独立一轨（外观设置「会话 Tab 栏字号」），
      出厂基线与 --font-size-micro 同值，保证未单独设置时视觉不变。 */
   --font-size-tab: 11px;
-  --font-size-caption: 12px;
+  --font-size-caption: var(--space-3);
   --font-size-control: 13px;
   --font-size-body: 14px;
   --font-size-chat: var(--space-4);
@@ -74,7 +74,7 @@
    * 行高用无单位倍率，随字号一起缩放（固定 px 行高会在大档位下压扁文字、裁切固定高度的行）。
    */
   --font-size-chat-row: max(13px, calc(var(--font-size-chat) - 2px));
-  --font-size-chat-detail: max(12px, calc(var(--font-size-chat) - 4px));
+  --font-size-chat-detail: max(var(--space-3), calc(var(--font-size-chat) - var(--space-1)));
   --line-height-chat-row: 1.54;
   --line-height-chat-detail: 1.5;
   --font-size-input: 14px;
@@ -474,7 +474,7 @@
 :root[data-ui-font-size="compact"] {
   --font-size-micro: 10px;
   --font-size-caption: 11px;
-  --font-size-control: 12px;
+  --font-size-control: var(--space-3);
   --font-size-body: 13px;
   --font-size-title: 15px;
   --font-size-brand: 17px;
@@ -488,7 +488,7 @@
   --line-height-heading: 26px;
 }
 :root[data-ui-font-size="medium"] {
-  --font-size-micro: 12px;
+  --font-size-micro: var(--space-3);
   --font-size-caption: 13px;
   --font-size-control: 14px;
   --font-size-body: 15px;
@@ -541,7 +541,7 @@
   --line-height-tab: 15px;
 }
 :root[data-tab-font-size="medium"] {
-  --font-size-tab: 12px;
+  --font-size-tab: var(--space-3);
   --line-height-tab: 18px;
 }
 :root[data-tab-font-size="large"] {
