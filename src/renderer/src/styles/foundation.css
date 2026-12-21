@@ -1251,7 +1251,7 @@ input[type="range"] {
   cursor: pointer;
 }
 input[type="range"]::-webkit-slider-runnable-track {
-  height: 4px;
+  height: var(--space-1);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--color-text-tertiary) 28%, transparent);
 }

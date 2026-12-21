@@ -389,8 +389,8 @@
 }
 .tool-activity-pulse i {
   display: block;
-  width: 4px;
-  height: 4px;
+  width: var(--space-1);
+  height: var(--space-1);
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   animation: tool-activity-dot 1.1s ease-in-out infinite;
