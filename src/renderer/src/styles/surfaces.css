@@ -791,8 +791,8 @@
 }
 /* 未保存圆点指示器 */
 .setting-proxy-unsaved-dot {
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--color-warning);
   flex-shrink: 0;
@@ -888,8 +888,8 @@
 }
 .pi-status-dot {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: var(--font-size-micro);
+  height: var(--font-size-micro);
   border-radius: 50%;
   flex-shrink: 0;
   margin-top: var(--space-1);
@@ -948,8 +948,8 @@
 /* 保存前的草稿字段需要保留低调但可辨识的标记。 */
 .setting-dirty-marker {
   display: inline-block;
-  width: 8px;
-  height: 8px;
+  width: var(--space-2);
+  height: var(--space-2);
   border-radius: 50%;
   background: var(--color-warning);
   margin-left: var(--space-1);

@@ -339,8 +339,8 @@
 }
 
 .config-im-status-dot {
-  width: 10px;
-  height: 10px;
+  width: var(--font-size-micro);
+  height: var(--font-size-micro);
   border-radius: 50%;
   flex-shrink: 0;
   transition: background-color var(--transition-base) ease, box-shadow var(--transition-base) ease;
