@@ -511,7 +511,7 @@
   --font-size-title: 18px;
   --font-size-brand: var(--space-5);
   --font-size-heading: 22px;
-  --font-size-logo: 40px;
+  --font-size-logo: var(--space-10);
   --line-height-micro: 19px;
   --line-height-caption: 21px;
   --line-height-control: 23px;
