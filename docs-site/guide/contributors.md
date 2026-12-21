@@ -223,59 +223,6 @@ title: 贡献者
 
 </div>
 
-<style scoped>
-.contributors-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  margin: var(--space-5) 0;
-}
-.contributor-card {
-  display: flex;
-  gap: var(--space-4);
-  align-items: flex-start;
-  padding: var(--space-4);
-  border: 1px solid var(--vp-c-divider);
-  border-radius: var(--radius-sm);
-  background: var(--vp-c-bg-soft);
-}
-.contributor-avatar {
-  width: var(--space-12);
-  height: var(--space-12);
-  border-radius: var(--radius-pill);
-  background: var(--vp-c-brand-1);
-  color: white;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-  font-size: 16px;
-  flex-shrink: 0;
-}
-.contributor-info {
-  flex: 1;
-  min-width: 0;
-}
-.contributor-info strong {
-  display: block;
-  font-size: 16px;
-  color: var(--vp-c-text-1);
-}
-.contributor-handle {
-  color: var(--vp-c-text-3);
-  font-size: 14px;
-}
-.contributor-info p {
-  margin: var(--space-1) 0;
-  color: var(--vp-c-text-2);
-  font-size: 14px;
-  line-height: 1.5;
-}
-.contributor-info a {
-  font-size: 13px;
-}
-</style>
-
 ## 其他贡献
 
 - 所有提交 Issue、反馈建议和帮助推广的用户

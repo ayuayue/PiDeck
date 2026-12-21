@@ -278,7 +278,7 @@ a:hover {
   background: var(--surface);
   color: var(--meta-strong);
   padding: 0 var(--space-3);
-  height: var(--control-h-md);
+  height: var(--space-8);
   transition: border-color 160ms ease, color 160ms ease;
 }
 
@@ -611,7 +611,7 @@ a:hover {
 .VPDocAsideOutline .outline-link {
   font-size: var(--text-sm);
   color: var(--muted);
-  line-height: var(--control-h-xs);
+  line-height: var(--space-6);
   padding: var(--space-1) 0;
 }
 
@@ -681,7 +681,7 @@ a:hover {
 }
 
 .VPHero .tagline {
-  padding-top: var(--space-2) !important;
+  padding-top: var(--space-3) !important;
 }
 
 .VPHero .actions {
@@ -814,8 +814,8 @@ a:hover {
 .VPFeature .icon {
   background: var(--surface-warm);
   border-radius: var(--radius-sm);
-  width: var(--control-h-md);
-  height: var(--control-h-md);
+  width: calc(var(--space-8) + var(--space-1));
+  height: calc(var(--space-8) + var(--space-1));
   font-size: var(--text-lg);
 }
 
@@ -982,45 +982,63 @@ a.doc-screenshot:hover {
 
 /* ---------- 8. 贡献者 ---------- */
 .contributors-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--drawer-width), 1fr));
+  display: flex;
+  flex-direction: column;
   gap: var(--space-4);
-  margin: var(--space-6) 0 var(--space-8);
+  margin: var(--space-5) 0;
 }
 
 .contributor-card {
   display: flex;
   gap: var(--space-3);
+  align-items: flex-start;
   padding: var(--space-4);
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--vp-c-divider);
+  border-radius: var(--radius-sm);
+  background: var(--vp-c-bg-soft);
 }
 
 .contributor-avatar {
-  flex: 0 0 var(--space-10);
-  width: var(--space-10);
-  height: var(--space-10);
+  width: var(--space-12);
+  height: var(--space-12);
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-soft);
-  object-fit: cover;
+  background: var(--vp-c-brand-1);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: var(--text-base);
+  flex-shrink: 0;
 }
 
 .contributor-info {
+  flex: 1;
   min-width: 0;
+}
+
+.vp-doc .contributor-info strong {
+  display: block;
+  font-size: var(--text-base);
+  color: var(--vp-c-text-1);
 }
 
 .contributor-handle {
   font-family: var(--font-mono);
+  color: var(--vp-c-text-3);
   font-size: var(--text-sm);
-  color: var(--meta-strong);
 }
 
-.contributor-card p {
-  margin: var(--space-1) 0 0;
+.vp-doc .contributor-info p {
+  margin: var(--space-1) 0;
+  color: var(--vp-c-text-2);
   font-size: var(--text-sm);
-  line-height: 1.6;
-  color: var(--muted);
+  line-height: 1.5;
+}
+
+.contributor-info a {
+  font-size: 13px;
 }
 
 /* ---------- 9. 页脚 ---------- */
@@ -1034,8 +1052,8 @@ a.doc-screenshot:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: var(--control-h-xs);
-  height: var(--control-h-xs);
+  width: var(--space-6);
+  height: var(--space-6);
   margin-left: var(--space-1);
   padding: 0;
   border: 1px solid var(--border-soft);
