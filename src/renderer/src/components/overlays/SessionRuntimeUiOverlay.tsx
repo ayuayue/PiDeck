@@ -382,7 +382,7 @@ function BatchAskInlineBar(props: {
 								const answered = isBatchAnswered(value);
 								const skipped = skippedIds.includes(question.id);
 								return (
-									<div key={question.id} className="grid grid-cols-[20px_minmax(0,1fr)_minmax(0,30ch)] items-start gap-2 text-caption leading-[1.6] text-text-primary">
+									<div key={question.id} className="grid grid-cols-[var(--space-5)_minmax(0,1fr)_minmax(0,30ch)] items-start gap-2 text-caption leading-[1.6] text-text-primary">
 										<span className="font-mono font-semibold">{index + 1}</span>
 										<span className="min-w-0 [overflow-wrap:anywhere]">{question.question}</span>
 										<span className={`min-w-0 text-right font-mono font-medium [overflow-wrap:anywhere]${answered ? " answered" : skipped ? " skipped text-text-tertiary" : " unanswered"}`}>
