@@ -24,7 +24,9 @@ import {
 	isCopiedParentSessionInfo,
 	isLegacySessionNameEntry,
 	isLegacySessionNameLine,
+	isOmpTitleLine,
 	isSessionScanLine,
+	moveLeadingOmpTitleAfterSession,
 	readForkHistoryBoundary,
 	stripLegacySessionNameLine,
 	tryRestorePathGluedHeader,
@@ -87,8 +89,20 @@ function hasLegacySessionNameLine(text: string): boolean {
 	return false;
 }
 
+/** 文件头是否以 omp 的 title 行开头（后面紧跟 session）。只看头 4KB，避免启动前读整文件。 */
+function headLooksLikeLeadingOmpTitle(text: string): boolean {
+	for (const line of text.split(/\r?\n/)) {
+		const trimmed = line.trim();
+		if (!trimmed) continue;
+		return isOmpTitleLine(trimmed);
+	}
+	return false;
+}
+
 export class SessionScanner {
 	private readonly root = join(app.getPath("home"), ".pi", "agent", "sessions");
+	/** oh-my-pi 把会话写在 ~/.omp/agent/sessions，编码规则与 pi 相同。只在目录存在时并入扫描根。 */
+	private readonly ompRoot = join(app.getPath("home"), ".omp", "agent", "sessions");
 	private readonly codexRoot = join(app.getPath("home"), ".codex", "sessions");
 	/** WSL 配置由主进程统一解析；内部保留 home 字段以维持扫描代码的单一 Linux 路径语义。 */
 	private wslConfig: { distro: string; user: string; home: string } | null = null;
@@ -215,6 +229,20 @@ export class SessionScanner {
 		return this.wslConfig ? this.wslSessionsDir : this.root;
 	}
 
+	/** omp 会话根只在本机存在时并入。WSL 的 ~/.omp 不在本轮范围。 */
+	private nativeSessionRoots(): string[] {
+		return existsSync(this.ompRoot) ? [this.root, this.ompRoot] : [this.root];
+	}
+
+	private appendOmpRoot(roots: string[]): void {
+		if (this.wslConfig) return;
+		for (const root of this.nativeSessionRoots()) {
+			const normalized = this.normalize(root);
+			if (roots.some((existing) => this.normalize(existing) === normalized)) continue;
+			roots.push(root);
+		}
+	}
+
 	/**
 	 * 跨会话全文搜索（session-index sidecar）的**全局**扫描根：全局默认根 + 全局
 	 * settings 的 sessionDir（若存在）。项目级 .pi/settings.json 的 sessionDir 不在这里，
@@ -225,6 +253,7 @@ export class SessionScanner {
 	async resolveGlobalSearchRoots(): Promise<string[]> {
 		if (this.wslConfig) return [];
 		const roots = [this.defaultSessionsRoot];
+		this.appendOmpRoot(roots);
 		// 全局 settings：~/.pi/agent/settings.json（与 resolveConfiguredSessionDir 的全局分支同源）
 		const globalSettingsPath = join(dirname(this.root), "settings.json");
 		const globalRaw = await this.readSessionDirSettingLocal(globalSettingsPath);
@@ -623,6 +652,7 @@ export class SessionScanner {
 	 */
 	private async resolveScanRoots(hostProjectPath?: string, runtimeProjectPath?: string): Promise<string[]> {
 		const roots: string[] = [this.defaultSessionsRoot];
+		this.appendOmpRoot(roots);
 		if (!hostProjectPath || !runtimeProjectPath) return roots;
 
 		const configured = await this.resolveConfiguredSessionDir(hostProjectPath, runtimeProjectPath);
@@ -789,7 +819,8 @@ export class SessionScanner {
 		const head = await this.readFileHeadNative(hostPath, 4096);
 
 		const restoredFirstLine = tryRestorePathGluedHeader(head);
-		if (restoredFirstLine === null && !hasLegacySessionNameLine(head)) return false;
+		const leadingOmpTitle = restoredFirstLine === null && headLooksLikeLeadingOmpTitle(head);
+		if (restoredFirstLine === null && !leadingOmpTitle && !hasLegacySessionNameLine(head)) return false;
 
 		const target = await realpath(hostPath);
 		await this.assertInMemoryReadSafe(target);
@@ -797,7 +828,7 @@ export class SessionScanner {
 		const original = await readFile(target, { flag: "r+" });
 		if (original.subarray(0, 4096).toString("utf8") !== head) throw new Error("Session header changed during repair");
 		const raw = original.toString("utf8");
-		const output = restoredFirstLine === null ? stripLegacySessionNameLine(raw) : raw.replace(/^[^\n]*/, () => restoredFirstLine);
+		const output = restoredFirstLine !== null ? raw.replace(/^[^\n]*/, () => restoredFirstLine) : leadingOmpTitle ? (moveLeadingOmpTitleAfterSession(raw) ?? raw) : stripLegacySessionNameLine(raw);
 		if (output === raw) return false;
 
 		// 私有临时目录与会话同卷；完整写入后才替换，提交前复查原文件以保留并发追加。
@@ -957,11 +988,16 @@ export class SessionScanner {
 		return [this.defaultSessionsRoot];
 	}
 
+	/** oh-my-pi 会话根。目录不存在时返回 undefined，导入菜单据此隐藏入口。 */
+	ompSessionsRoot(): string | undefined {
+		return existsSync(this.ompRoot) ? this.ompRoot : undefined;
+	}
+
 	/** 列出当前环境全部已归档会话（摘要从 JSONL 的 cwd 取 projectPath；原路径供恢复索引） */
 	async listArchived(): Promise<ArchivedPiSession[]> {
 		// 归档目录可能分布在任意扫描根下（默认全局根 + 项目 sessionDir），
 		// 用最近一次 list() 记录的扫描根集合遍历；未扫描过时退回默认根。
-		const roots = this.activeScanRoots.length > 0 ? this.activeScanRoots : this.wslConfig ? [this.wslSessionsDir] : [this.root];
+		const roots = this.activeScanRoots.length > 0 ? this.activeScanRoots : this.wslConfig ? [this.wslSessionsDir] : this.nativeSessionRoots();
 		// 归档索引一次读齐（archivedPath → originalPath），避免逐文件反查重复读盘。
 		const index = await this.readArchiveIndex(Boolean(this.wslConfig)).catch(() => ({}) as Record<string, string>);
 		const results: ArchivedPiSession[] = [];
@@ -1035,7 +1071,7 @@ export class SessionScanner {
 
 	/** 读归档索引（JSON：{ archivedPath: originalPath }） */
 	private async readArchiveIndex(wsl: boolean): Promise<Record<string, string>> {
-		const roots = wsl ? [this.wslSessionsDir] : [this.root];
+		const roots = wsl ? [this.wslSessionsDir] : this.nativeSessionRoots();
 		const merged: Record<string, string> = {};
 		for (const root of roots) {
 			const indexPath = this.joinRuntimePath(root, SessionScanner.ARCHIVE_DIR_NAME, SessionScanner.ARCHIVE_INDEX_NAME);

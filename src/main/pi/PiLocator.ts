@@ -8,7 +8,7 @@ import { compareVersions } from "../utils/versionCompare";
 import { WSL_PI_NEGATIVE_CACHE_TTL_MS, WSL_PI_PROBE_TIMEOUT_MS, buildWslCommandMarker, buildWslPiExecArgs, buildWslPiProbeScript, parseWslCommandMarker, parseWslPiProbeOutput, type WslPiProbeResult } from "../wsl/wslPiProbe";
 import { decodeWslOutput } from "../wsl/wslExe";
 import { stripBom } from "../config/piConfigFileStore";
-import { describeCmdShimFallback, isExistingWindowsExe, needsCmdQuote, quoteCmdArgument, resolveCmdExe, resolveWindowsCmdShim, resolveWindowsCmdShimDetailed } from "./piLocator/piWindowsShim";
+import { describeCmdShimFallback, isExistingWindowsExe, needsCmdQuote, quoteCmdArgument, resolveCmdExe, resolveWindowsCmdShimDetailed } from "./piLocator/piWindowsShim";
 import { isDrivelessLinuxPathOnWindows, isUnsupportedPowerShellShim, normalizeCustomPath, toWslCustomPath } from "./piLocator/piCustomPath";
 import { createPiProcessEnv, getCommandBinDir, sanitizePiChildEnv, type PiProxySettings } from "./piLocator/piLaunchEnv";
 import { getCandidates, getSearchDirs, searchDirEntries, warmLoginShellPath } from "./piLocator/piSearchDirs";
@@ -159,10 +159,10 @@ export type PiCommandInvocation = {
 	 * 现场正是拿这一点误判成「PiDeck 根本没改成 node 启动」。
 	 */
 	windowsLaunch?: {
-		channel: "node-direct" | "cmd-shim";
-		/** cmd-shim 通道的原因；node-direct 时为 undefined。 */
+		channel: "node-direct" | "bun-direct" | "cmd-shim";
+		/** cmd-shim 通道的原因；直启时为 undefined。 */
 		reason?: string;
-		/** node-direct 时实际执行的 JS 入口。 */
+		/** 直启时实际执行的 JS 入口。 */
 		entry?: string;
 	};
 };
@@ -324,6 +324,17 @@ export class PiLocator {
 				windowsLaunch: { channel: "node-direct", entry: shimEntry.entry },
 			};
 		}
+		// oh-my-pi 的 omp.cmd 把入口交给 bun（CLI 用了 bun: 协议，node 跑不起来）。
+		// 同目录没有 bun.exe 时用 PATH 上的 bun；pathPrefix 指向 bun 所在目录，否则子进程 PATH 被收成 pi 搜索目录后找不到它。
+		if (shimEntry.kind === "bun-entry") {
+			return {
+				command: shimEntry.bun,
+				args: [shimEntry.entry, ...args],
+				shell: false,
+				pathPrefix: getCommandBinDir(shimEntry.bun) ?? getCommandBinDir(command),
+				windowsLaunch: { channel: "bun-direct", entry: shimEntry.entry },
+			};
+		}
 
 		// Windows 仅支持 .cmd/.exe/裸命令，不再走 PowerShell .ps1。
 		// npm/yarn/pnpm 生成的 pi.ps1 与 pi.cmd 指向同一个包入口，但 PowerShell 的执行策略、编码和引号规则更复杂；
@@ -367,7 +378,9 @@ export class PiLocator {
 		// wsl.exe 与 node.exe 同样由 CreateProcess 拉起，受同一 32767 约束。
 		if (command.startsWith("wsl://")) return CREATE_PROCESS_ARG_CHAR_BUDGET;
 		if (isExistingWindowsExe(command) || (/\.(?:m?js|cjs)$/i.test(command) && existsSync(command))) return CREATE_PROCESS_ARG_CHAR_BUDGET;
-		return resolveWindowsCmdShim(command) ? CREATE_PROCESS_ARG_CHAR_BUDGET : CMD_EXE_ARG_CHAR_BUDGET;
+		// bun 直启（oh-my-pi）同样走 CreateProcess，不是 cmd.exe。
+		const shim = resolveWindowsCmdShimDetailed(command);
+		return shim.kind === "entry" || shim.kind === "bun-entry" ? CREATE_PROCESS_ARG_CHAR_BUDGET : CMD_EXE_ARG_CHAR_BUDGET;
 	}
 
 	/**

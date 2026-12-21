@@ -4,7 +4,7 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { PiRpcClient } from "./PiRpcClient";
-import { basePiRpcArgs } from "./piRpcArgs";
+import { basePiRpcArgs, detectPiCliFlavor, type PiCliFlavor } from "./piRpcArgs";
 import { LocalPiRuntimeLauncher } from "./LocalPiRuntimeLauncher";
 import type { PiRuntimeLauncher, PiRuntimeLaunchPlan, PiSpawnHandle, RemoteSshPiRuntimeLaunchPlan } from "./PiSpawnHandle";
 import { PiLocator } from "./PiLocator";
@@ -135,7 +135,7 @@ function errorMessage(error: unknown): string {
 	return String(error);
 }
 
-type VersionCacheEntry = { status: "pending"; promise: Promise<boolean> } | { status: "done"; ok: boolean; version: string | null };
+type VersionCacheEntry = { status: "pending"; promise: Promise<boolean> } | { status: "done"; ok: boolean; version: string | null; flavor: PiCliFlavor };
 
 /**
  * 白名单注入因超出命令行预算被整体跳过时，留给启动诊断的信息。
@@ -198,6 +198,19 @@ export class PiProcess extends EventEmitter {
 		return probe.ensureVersionCheck(command);
 	}
 
+	/** 启动用的命令：WSL which 必须先预热，否则 resolveCommand 只能回退 Windows "pi"。 */
+	private async resolveStartCommand(): Promise<string> {
+		if (this.settings?.wslEnabled && this.settings.wslDistro && this.settings.wslUser) {
+			await this.locator.warmWslCommand?.(this.settings.wslDistro, this.settings.wslUser);
+		}
+		return this.locator.resolveCommand(this.settings?.customPiPath, this.settings?.wslEnabled, this.settings?.wslDistro, this.settings?.wslUser);
+	}
+
+	private cliFlavor(command: string): PiCliFlavor {
+		const cached = PiProcess.versionCache.get(command);
+		return cached?.status === "done" ? cached.flavor : detectPiCliFlavor({ command });
+	}
+
 	/** 启动失败 / 异常退出时的诊断信息 */
 	private diagnostics: {
 		command: string;
@@ -220,13 +233,15 @@ export class PiProcess extends EventEmitter {
 		 * Windows 启动通道：node 直启（.cmd 垫片已还原成 node + JS 入口）或 cmd.exe 回退 + 原因。
 		 * 这条以前是静默的，用户看到命令行里有 cmd.exe 会以为「改 node 启动没生效」。
 		 */
-		launch?: { channel: "node-direct" | "cmd-shim"; reason?: string; entry?: string };
+		launch?: { channel: "node-direct" | "bun-direct" | "cmd-shim"; reason?: string; entry?: string };
 		/** 被桌面端 RPC 启动路径自动隔离的扩展名（如 codeisland） */
 		blockedExtensions?: string[];
 		/** 白名单因超预算被跳过（dev 的原始过滤规则下恒为空，保留给 AgentManager 的诊断形状）。 */
 		whitelistSkipped?: WhitelistSkip[];
 		/** 从 pi --version 归一化的完整版本串（如 "0.99.1" / "1.0.0"）；探测失败/未探时 null。 */
 		piVersion: string | null;
+		/** pi 与 omp 旗标集合不同；omp 的 19.x 不能按 pi 版本门槛处理。 */
+		cliFlavor?: PiCliFlavor;
 	} | null = null;
 
 	constructor(
@@ -267,12 +282,14 @@ export class PiProcess extends EventEmitter {
 		versionCheckProbed?: boolean;
 		spawnFailed?: boolean;
 		cwdMissing?: boolean;
-		launch?: { channel: "node-direct" | "cmd-shim"; reason?: string; entry?: string };
+		launch?: { channel: "node-direct" | "bun-direct" | "cmd-shim"; reason?: string; entry?: string };
 		blockedExtensions?: string[];
 		/** 白名单因超预算被跳过（dev 的原始过滤规则下恒为空，保留给 AgentManager 的诊断形状）。 */
 		whitelistSkipped?: WhitelistSkip[];
 		/** 从 pi --version 归一化的完整版本串（如 "0.99.1" / "1.0.0"）；探测失败/未探时 null。 */
 		piVersion: string | null;
+		/** pi 与 omp 旗标集合不同；omp 的 19.x 不能按 pi 版本门槛处理。 */
+		cliFlavor?: PiCliFlavor;
 	}> | null {
 		return this.diagnostics;
 	}
@@ -333,7 +350,11 @@ export class PiProcess extends EventEmitter {
 		// 信任确认由桌面端 AgentManager.ensureProjectTrust 在启动 pi 前完成，不再静默 --approve。
 		// pi 在 RPC 模式下 project_trust 事件 hasUI 恒为 false，故信任弹窗由桌面端自行处理。
 		// 基础参数与远端运行时共用一份（`piRpcArgs.basePiRpcArgs`）：同一个 pi 不能有两套基础参数。
-		const args = basePiRpcArgs(this.settings);
+		// flavor 要在拼参数前知道：omp 不认 --no-themes，先拼再删会把旗标漏进已启动的进程。
+		const command = await this.resolveStartCommand();
+		await this.ensureVersionCheck(command);
+		const flavor = this.cliFlavor(command);
+		const args = basePiRpcArgs(this.settings, flavor);
 
 		// 诊断开关：坏扩展/技能有时会拖垮 RPC 初始化；用户可在开发设置临时关闭后重试。
 		// piRpcNoExtensions（总开关）优先：关闭后连白名单注入也不做，保证诊断路径干净。
@@ -384,17 +405,12 @@ export class PiProcess extends EventEmitter {
 
 			// 用户手动指定的 pi 路径优先于自动检测，解决 npm global、nvm 等路径未在 PATH 中的问题。
 			// spawn 前再预热一次 WSL which：启动窗口已显示时异步等待可接受，不能同步 which。
-			if (this.settings?.wslEnabled && this.settings.wslDistro && this.settings.wslUser) {
-				await this.locator.warmWslCommand?.(this.settings.wslDistro, this.settings.wslUser);
-			}
-			const command = this.locator.resolveCommand(this.settings?.customPiPath, this.settings?.wslEnabled, this.settings?.wslDistro, this.settings?.wslUser);
-
 			// A denied trust decision must fail closed. Without a verified --no-approve flag, starting pi
 			// would allow its normal project discovery to load code the user explicitly rejected.
+			// omp 没有这两个旗标：拒绝决策无法强制执行，必须停；批准决策不传旗标，由 omp 自己的默认信任决定。
 			if (trustOverride) {
-				await this.ensureVersionCheck(command);
 				const cached = PiProcess.versionCache.get(command);
-				const supportsTrustFlags = cached?.status === "done" && cached.ok && PiProcess.versionSupportsTrustFlags(cached.version);
+				const supportsTrustFlags = flavor === "pi" && cached?.status === "done" && cached.ok && PiProcess.versionSupportsTrustFlags(cached.version);
 				if (trustOverride === "no-approve" && !supportsTrustFlags) {
 					this.restoreParkedExtensions();
 					void getAppLogger()?.error("pi-process", "Cannot enforce denied project trust", {
@@ -453,6 +469,7 @@ export class PiProcess extends EventEmitter {
 				launch: invocation.windowsLaunch,
 				blockedExtensions: blockedNames.length > 0 ? blockedNames : undefined,
 				piVersion: this.piVersion,
+				cliFlavor: cachedVersion?.status === "done" ? cachedVersion.flavor : detectPiCliFlavor({ command }),
 			};
 			if (invocation.windowsLaunch?.channel === "cmd-shim" && invocation.windowsLaunch.reason) {
 				// 显式记录回退原因：命令行里出现 cmd.exe 时，用户与支持人员都要能立刻知道为什么没走 node 直启。
@@ -773,10 +790,11 @@ export class PiProcess extends EventEmitter {
 					env: this.locator.createProcessEnv(this.settings, invocation.pathPrefix),
 					windowsVerbatimArguments: invocation.windowsVerbatimArguments,
 				},
-				(error, stdout) => {
+				(error, stdout, stderr) => {
 					const ok = !error;
 					const version = ok ? parsePiVersion(stdout.trim()) : null;
-					PiProcess.versionCache.set(command, { status: "done", ok, version });
+					const flavor = detectPiCliFlavor({ command, versionStderr: ok ? String(stderr ?? "") : "" });
+					PiProcess.versionCache.set(command, { status: "done", ok, version, flavor });
 					this.piVersion = version;
 					if (this.diagnostics?.command === command) {
 						this.diagnostics.versionCheck = ok;

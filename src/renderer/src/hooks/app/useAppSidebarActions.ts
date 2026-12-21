@@ -4,6 +4,7 @@ import { t } from "../../i18n";
 import { isLocalProject } from "../../../../shared/projectLocation";
 import type { AppSettings, Project, SessionRecord } from "../../../../shared/types";
 import type { PiDesktopApi } from "../../../../preload";
+import { desktopApi } from "../../desktopApi";
 import type { SidebarActions } from "../../components/sidebar/SidebarContent";
 import type { useWorkspacePanels } from "../useWorkspacePanels";
 import type { useSessionWorkspaceChrome } from "../useSessionWorkspaceChrome";
@@ -37,7 +38,7 @@ export interface AppSidebarActionsDeps {
 	upsertSession: (session: SessionRecord) => void;
 	setProxyDialogSessionId: (sessionId: string | null) => void;
 	patchRpcLoggingAgentIds: (agentId: string, enabled: boolean) => void;
-	openDirectoryImport: (project: Project) => void;
+	openDirectoryImport: (project: Project, presetDirectory?: string) => void;
 	openProjectResources: (project: Project) => void;
 	openAutomations: (projectId: string) => void;
 	projectActions: Pick<ReturnType<typeof useAppProjectActions>, "addProject" | "ensureProjectCatalogLoaded" | "reorderProjects" | "setProjectPinned" | "removeSidebarProject" | "removeSidebarProjects" | "deleteDraftSession" | "changeChatPath">;
@@ -138,6 +139,14 @@ export function useAppSidebarActions(deps: AppSidebarActionsDeps): SidebarAction
 				return importFlow.openOpenCodeImport(project);
 			},
 			importDirectorySessions: (project) => openDirectoryImport(project),
+			importOmpSessions: async (project) => {
+				const { ompRoot } = await desktopApi.directorySessions.listSources();
+				if (!ompRoot) {
+					showToast(t("directoryImport.ompMissing"));
+					return;
+				}
+				openDirectoryImport(project, ompRoot);
+			},
 			manageResources: (project) => openProjectResources(project),
 			manageAutomations: (projectId) => openAutomations(projectId),
 			toggleWorktree: toggleProjectWorktree,

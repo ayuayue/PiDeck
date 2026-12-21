@@ -14,13 +14,29 @@
 export type PiRpcBaseArgsSettings = { readonly piRpcOffline?: boolean };
 
 /**
+ * oh-my-pi（omp）的 CLI 与 pi 同协议，但旗标集合更小：没有 `--no-themes`，也没有
+ * `--approve` / `--no-approve`。传了直接 exit 2，RPC 根本起不来。
+ * 判定只认 `--version` 的 stderr（omp 会报 unknown flag，pi 为空），不靠版本号——omp 的 19.x
+ * 会被当成「比 0.79 新」，正好把信任旗标误判成支持。
+ */
+export type PiCliFlavor = "pi" | "omp";
+
+export function detectPiCliFlavor(input: { readonly command?: string; readonly versionStderr?: string }): PiCliFlavor {
+	const command = input.command?.replace(/\\/g, "/").split("/").pop()?.toLowerCase();
+	if (command === "omp" || command === "omp.cmd" || command === "omp.exe") return "omp";
+	if (/unknown flag:\s*--no-themes/i.test(input.versionStderr ?? "")) return "omp";
+	return "pi";
+}
+
+/**
  * 本地与远端共用的基础 RPC 参数。
  *
  * `--no-themes`：RPC 无 TUI，不需要主题发现/加载（少扫用户/项目/package themes，冷启动更快）。
+ * omp 不认这个旗标，flavor 为 omp 时去掉。
  * `--offline`：桌面端模型列表来自本地 models.json，默认跳过 pi 启动期的模型目录网络刷新。
  */
-export function basePiRpcArgs(settings?: PiRpcBaseArgsSettings): string[] {
-	const args = ["--mode", "rpc", "--no-themes"];
+export function basePiRpcArgs(settings?: PiRpcBaseArgsSettings, flavor: PiCliFlavor = "pi"): string[] {
+	const args = flavor === "omp" ? ["--mode", "rpc"] : ["--mode", "rpc", "--no-themes"];
 	if (settings?.piRpcOffline !== false) args.push("--offline");
 	return args;
 }

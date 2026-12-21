@@ -94,7 +94,8 @@ export async function runPiVersionCheck(host: PiVersionCheckHost, translate: Tra
 				}
 
 				const version = decodeBuffer(stdout).trim();
-				resolve({ installed: true, command, searchedDirs, version });
+				// --version 的 stderr 是唯一能区分 pi 与 omp 的地方：omp 把不认识的旗标打到 stderr 后仍 exit 0。
+				resolve({ installed: true, command, searchedDirs, version, stderr: decodeBuffer(stderr).trim() || undefined });
 			},
 		);
 		// 一次性非交互探测：立刻给 stdin 发 EOF。execFile 默认开着不会关闭的输入管道，

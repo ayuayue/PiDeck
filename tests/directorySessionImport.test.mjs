@@ -38,6 +38,9 @@ function createImporter() {
 		names: new Map(),
 		existing: new Set(),
 		roots: [CONTAINER_DIR],
+		ompRoot: undefined,
+		repaired: [],
+		repairError: null,
 		existsCalls: [],
 		merged: [],
 		mergeCalls: [],
@@ -60,6 +63,12 @@ function createImporter() {
 		},
 		// 「选了祖先目录」的判定依赖当前会话扫描根（生产：~/.pi/agent/sessions + 配置的 sessionDir）。
 		readSessionRoots: () => state.roots,
+		ompSessionsRoot: () => state.ompRoot,
+		repairSessionHeader: async (filePath) => {
+			state.repaired.push(filePath);
+			if (state.repairError) throw state.repairError;
+			return true;
+		},
 		onError: (sourcePath, error) => state.errors.push({ sourcePath, error }),
 	});
 	return { importer, state };
@@ -313,6 +322,28 @@ test("import 把候选摘要并入目标项目（一次 mergeScanned，幂等）
 	);
 	// 手动导入必须钉住归属，否则旧目录对应的项目刷新时会把会话抢回去。
 	assert.equal(state.mergeCalls[0].options?.manualAssignment, true);
+});
+
+test("import 只修复 omp 根下的会话头，并在修复失败时继续入册", async () => {
+	const { importer, state } = createImporter();
+	const ompRoot = "C:/Users/me/.omp/agent/sessions";
+	const ompFile = `${ompRoot}/--d--work-old--/omp.jsonl`;
+	state.ompRoot = ompRoot;
+	state.shape = { hasJsonl: false, hasEncodedGroups: true };
+	state.sessions = [scanSummary(ompFile)];
+	state.repairError = new Error("busy");
+
+	const report = await importer.import("project-1", ompRoot, [ompFile]);
+	assert.deepEqual(state.repaired, [ompFile]);
+	assert.equal(state.errors.length, 1);
+	assert.equal(report.imported, 1);
+});
+
+test("listSources 带上 omp 根；目录不存在时为 null", async () => {
+	const { importer, state } = createImporter();
+	assert.equal((await importer.listSources()).ompRoot, null);
+	state.ompRoot = "C:/Users/me/.omp/agent/sessions";
+	assert.equal((await importer.listSources()).ompRoot, state.ompRoot);
 });
 
 test("import 拒绝伪造/越界路径（不在候选清单里）", async () => {

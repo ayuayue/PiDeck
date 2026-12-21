@@ -459,8 +459,10 @@ export type DirectorySessionScanResult = {
  * 列表只包含真的有会话的分组目录，选中即必有结果。
  */
 export type DirectorySessionSourceDir = {
-	/** pi 会话分组目录（`~/.pi/agent/sessions/<encoded-cwd>`，或 settings 里配置的 sessionDir） */
+	/** 会话分组目录（`~/.pi/agent/sessions/<encoded-cwd>`、`~/.omp/agent/sessions/<encoded-cwd>`，或 settings 里配置的 sessionDir） */
 	dir: string;
+	/** omp 会话根下的分组。缺省表示 pi 或用户配置的 sessionDir。 */
+	origin?: "omp";
 	/** 分组目录名还原出的原工作目录（扫描器给出；拿不到时缺省） */
 	projectPath?: string;
 	/** 该目录下的会话数 */
@@ -469,4 +471,10 @@ export type DirectorySessionSourceDir = {
 	lastUsedAt: number;
 	/** 原工作目录当前是否仍在磁盘上（false = 目录已移动/删除，正是要找回的历史） */
 	projectPathExists: boolean;
+};
+
+/** listSources 一次返回分组列表和 omp 根。omp 根不存在时为 null。 */
+export type DirectorySessionSourceList = {
+	sources: DirectorySessionSourceDir[];
+	ompRoot: string | null;
 };

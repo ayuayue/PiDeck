@@ -695,6 +695,8 @@ export function ProjectContextMenu(props: {
 	onImportMinimaxSessions: () => void;
 	/** 导入其他目录的会话（项目目录被移动/改名后找回历史） */
 	onImportDirectorySessions: () => void;
+	/** 导入 ~/.omp/agent/sessions。本机没有 omp 会话根时不传，菜单项随之消失。 */
+	onImportOmpSessions?: () => void;
 	onManageProjectResources: () => void;
 	/** 定时任务模块被隐藏时传 undefined：入口随之消失（只是隐藏 UI，任务照常调度）。 */
 	onManageAutomations?: () => void;
@@ -847,6 +849,7 @@ export function ProjectContextMenu(props: {
 							{/* 目录移动/改名后找回历史（源目录现选，不复制文件）。 */}
 							<DropdownMenuSeparator />
 							<DropdownMenuItem onSelect={props.onImportDirectorySessions}>{t("menu.importDirectorySessions")}</DropdownMenuItem>
+							{props.onImportOmpSessions && <DropdownMenuItem onSelect={props.onImportOmpSessions}>{t("menu.importOmp")}</DropdownMenuItem>}
 						</DropdownMenuSubContent>
 					</DropdownMenuSub>
 					<DropdownMenuSeparator />

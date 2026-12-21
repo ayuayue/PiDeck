@@ -17,6 +17,7 @@ import type {
 	DirectoryImportReport,
 	DirectorySessionScanResult,
 	DirectorySessionSourceDir,
+	DirectorySessionSourceList,
 	KimiImportReport,
 	KimiSessionSummary,
 	KimiWorkImportReport,
@@ -88,7 +89,7 @@ export const sessionSourcesApi = {
 	 */
 	directorySessions: {
 		scan: (projectId: string, dir: string) => ipcRenderer.invoke(ipcChannels.directorySessionsScan, projectId, dir) as Promise<DirectorySessionScanResult>,
-		listSources: () => ipcRenderer.invoke(ipcChannels.directorySessionsListSources) as Promise<DirectorySessionSourceDir[]>,
+		listSources: () => ipcRenderer.invoke(ipcChannels.directorySessionsListSources) as Promise<DirectorySessionSourceList>,
 		import: (projectId: string, dir: string, sourcePaths: string[]) => ipcRenderer.invoke(ipcChannels.directorySessionsImport, projectId, dir, sourcePaths) as Promise<DirectoryImportReport>,
 	},
 };
