@@ -1246,7 +1246,7 @@ input[type="range"] {
   appearance: none;
   margin: 0;
   padding: 0;
-  height: 16px;
+  height: var(--space-4);
   background: transparent;
   cursor: pointer;
 }
@@ -2751,8 +2751,8 @@ select:focus-visible {
   position: absolute;
   left: 0;
   right: 0;
-  top: -8px;
-  bottom: -16px;
+  top: calc(var(--space-2) * -1);
+  bottom: calc(var(--space-4) * -1);
   cursor: row-resize;
 }
 /* queued-track 与 composer 同列同宽独立卡（todo/goal/queue 一家） */
