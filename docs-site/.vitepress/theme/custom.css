@@ -814,8 +814,8 @@ a:hover {
 .VPFeature .icon {
   background: var(--surface-warm);
   border-radius: var(--radius-sm);
-  width: 36px;
-  height: 36px;
+  width: var(--control-h-md);
+  height: var(--control-h-md);
   font-size: 18px;
 }
 
