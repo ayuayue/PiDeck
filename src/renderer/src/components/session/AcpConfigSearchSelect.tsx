@@ -53,7 +53,7 @@ export function AcpConfigSearchSelect(props: { option: { id: string; name: strin
 					{locked === undefined ? null : <Lock size={12} strokeWidth={1.8} className="shrink-0 text-muted-foreground" aria-hidden="true" />}
 				</button>
 			</PopoverTrigger>
-			<PopoverContent align="start" side="top" className="w-[min(360px,calc(100vw-24px))] p-0">
+			<PopoverContent align="start" side="top" className="w-[min(360px,calc(100vw-var(--space-6)))] p-0">
 				<Command
 					defaultValue={props.select.value || undefined}
 					filter={(itemValue, search) => {

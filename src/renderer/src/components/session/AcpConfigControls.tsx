@@ -125,7 +125,7 @@ function AcpConfigOverflowMenu(props: { entries: AcpConfigEntry[]; disabled?: bo
 					<span className="rounded-sm bg-muted px-1 text-micro tabular-nums leading-4 text-muted-foreground">{props.entries.length}</span>
 				</button>
 			</DropdownMenuTrigger>
-			<DropdownMenuContent align="start" side="top" sideOffset={6} className="min-w-56 max-w-[min(var(--drawer-width),calc(100vw-24px))]">
+			<DropdownMenuContent align="start" side="top" sideOffset={6} className="min-w-56 max-w-[min(var(--drawer-width),calc(100vw-var(--space-6)))]">
 				<DropdownMenuLabel>{title}</DropdownMenuLabel>
 				{props.entries.map((entry) => {
 					const locked = entry.option.lockedReason;
