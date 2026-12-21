@@ -986,7 +986,7 @@
   width: 100%;
   max-width: 100%;
   border-radius: var(--radius-md);
-  box-shadow: 0 1px 2px color-mix(in srgb, #000 5%, transparent);
+  box-shadow: var(--shadow-sm);
   animation: ask-step-enter 240ms var(--ease-out-quint) both;
 }
 .ask-inline-bar--active {
@@ -1022,7 +1022,7 @@
   gap: 0;
   border-bottom: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
-  box-shadow: 0 1px 2px color-mix(in srgb, #000 5%, transparent);
+  box-shadow: var(--shadow-sm);
 }
 .ask-inline-bar .ask-inline-bar-option {
   min-height: 26px;

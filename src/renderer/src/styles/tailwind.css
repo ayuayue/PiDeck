@@ -610,7 +610,7 @@
        描边用 accent，浅色（#18181b）与暗色（#fafafa）都读得出来。 */
     border: 2px solid var(--color-accent);
     background-color: var(--color-bg-panel);
-    box-shadow: 0 1px 4px rgba(9, 9, 11, 0.28);
+    box-shadow: var(--shadow-sm);
   }
 }
 
