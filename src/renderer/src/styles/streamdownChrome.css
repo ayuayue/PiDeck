@@ -291,8 +291,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
   padding: 0;
   border: 0;
   border-radius: var(--radius-xs);
@@ -403,8 +403,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
   padding: 0;
   border-radius: var(--radius-xs);
   color: var(--color-text-tertiary);
@@ -478,8 +478,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.6rem;
-  height: 1.6rem;
+  width: var(--control-height-xs);
+  height: var(--control-height-xs);
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;

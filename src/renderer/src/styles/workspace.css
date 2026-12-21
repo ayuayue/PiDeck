@@ -586,16 +586,16 @@ html[data-theme="dark"] .scratch-pad-md mark {
 }
 
 .chat-list-pane.v3-braun .sidebar-body .project-avatar {
-  width: 1.75rem;
-  height: 1.75rem;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
   border-radius: var(--radius-md);
   font-size: var(--font-size-caption);
 }
 
 /* Draft：打开与删除并列，避免嵌套可交互元素 */
 .chat-list-pane.v3-braun .sidebar-body .draft-session-delete {
-  width: 2rem;
-  height: 2rem;
+  width: var(--control-height-md);
+  height: var(--control-height-md);
   display: grid;
   place-items: center;
   padding: 0;
