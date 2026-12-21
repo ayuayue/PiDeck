@@ -479,7 +479,7 @@ export function SessionTabsBar(props: SessionTabsBarProps) {
 	return (
 		<div
 			className={cn(
-				"session-tabs-bar flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-[max(0.5rem,var(--session-tabs-left-inset,0.5rem))]",
+				"session-tabs-bar flex h-10 shrink-0 items-center gap-1 overflow-x-clip border-b border-border/40 bg-bg-page pl-[max(var(--space-2),var(--session-tabs-left-inset,var(--space-2)))]",
 				// 简洁模式与会话栏同高（40px），去掉底边线靠底色差分区。
 				// 左内距只在侧栏展开时固定 16px：侧栏收起后本栏顶到窗口左缘，mac 上必须
 				// 让位系统红绿灯——留给 foundation.css 的 .list-collapsed 规则算

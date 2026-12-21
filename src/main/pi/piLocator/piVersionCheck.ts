@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecFileOptions } from "node:child_process";
+import { detectPiCliFlavor, type PiCliFlavor } from "../piRpcArgs";
 import type { PiInstallStatus } from "../../../shared/types";
 import type { MainProcessTranslationKey } from "../../../shared/i18n/mainProcessCopy";
 
@@ -33,6 +34,29 @@ export type PiVersionCheckHost = {
  * pi 的 POSIX 垫片靠 `#!/usr/bin/env node` 找解释器：命中过旧 node 时 stderr 首行是
  * `file:///.../chunk-XXXX.js:47` 这类栈帧地址，真正的原因（缺哪个 API）在后面的异常行里（#484）。
  */
+export type PiVersionProbe = { ok: boolean; version: string | null; flavor: PiCliFlavor };
+
+/** `--version` 的结果：失败也要带 flavor，后面拼 RPC 参数不能等第二次探测。 */
+export function finishPiVersionProbe(input: { command: string; error: unknown; stdout: string; stderr: string; parseVersion: (stdout: string) => string | null }): PiVersionProbe {
+	const ok = !input.error;
+	return {
+		ok,
+		version: ok ? input.parseVersion(input.stdout.trim()) : null,
+		flavor: detectPiCliFlavor({ command: input.command, versionStderr: ok ? input.stderr : "" }),
+	};
+}
+
+export function piVersionExecOptions(invocation: VersionCheckInvocation, env: NodeJS.ProcessEnv): ExecFileOptions {
+	return {
+		encoding: "utf8",
+		timeout: 5_000,
+		shell: false,
+		windowsHide: true,
+		env,
+		windowsVerbatimArguments: invocation.windowsVerbatimArguments,
+	};
+}
+
 const NODE_EXCEPTION_LINE = /^(?:[A-Za-z_$][\w$]*)?Error\b/;
 
 /**

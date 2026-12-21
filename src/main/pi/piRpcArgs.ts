@@ -10,6 +10,8 @@
  * 那时也只在这里扩，不在两个调用点各写一份。
  */
 
+import { piVersionAtLeast } from "../extensions/extensionVersionGate";
+
 /** 基础参数只依赖这一个开关（与 `PiProcess` 的用法一致：缺省视为开启）。 */
 export type PiRpcBaseArgsSettings = { readonly piRpcOffline?: boolean };
 
@@ -35,6 +37,16 @@ export function detectPiCliFlavor(input: { readonly command?: string; readonly v
  * omp 不认这个旗标，flavor 为 omp 时去掉。
  * `--offline`：桌面端模型列表来自本地 models.json，默认跳过 pi 启动期的模型目录网络刷新。
  */
+export function cachedCliFlavor(cache: ReadonlyMap<string, { readonly status: string; readonly flavor?: PiCliFlavor }>, command: string): PiCliFlavor {
+	const cached = cache.get(command);
+	return cached?.status === "done" && cached.flavor ? cached.flavor : detectPiCliFlavor({ command });
+}
+
+/** omp 没有 --approve/--no-approve。拒绝决策在 omp 或旧 pi 上无法强制，必须停。 */
+export function supportsProjectTrustFlags(flavor: PiCliFlavor, versionOk: boolean, version: string | null): boolean {
+	return flavor === "pi" && versionOk && piVersionAtLeast(version, "0.79.0");
+}
+
 export function basePiRpcArgs(settings?: PiRpcBaseArgsSettings, flavor: PiCliFlavor = "pi"): string[] {
 	const args = flavor === "omp" ? ["--mode", "rpc"] : ["--mode", "rpc", "--no-themes"];
 	if (settings?.piRpcOffline !== false) args.push("--offline");

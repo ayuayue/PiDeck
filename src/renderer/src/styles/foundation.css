@@ -47,10 +47,10 @@
   /* 会话 Tab 栏标题字号：独立一轨（外观设置「会话 Tab 栏字号」），
      出厂基线与 --font-size-micro 同值，保证未单独设置时视觉不变。 */
   --font-size-tab: 11px;
-  --font-size-caption: 12px;
+  --font-size-caption: var(--space-3);
   --font-size-control: 13px;
   --font-size-body: 14px;
-  --font-size-chat: 16px;
+  --font-size-chat: var(--space-4);
   /*
    * 会话正文行高：无单位倍率，随 --font-size-chat 各档缩放。
    * 旧值散落写成 1.68（15px → 25.2px），段落偏疏、扫描密度低于 Codex/Cursor
@@ -74,22 +74,22 @@
    * 行高用无单位倍率，随字号一起缩放（固定 px 行高会在大档位下压扁文字、裁切固定高度的行）。
    */
   --font-size-chat-row: max(13px, calc(var(--font-size-chat) - 2px));
-  --font-size-chat-detail: max(12px, calc(var(--font-size-chat) - 4px));
+  --font-size-chat-detail: max(var(--space-3), calc(var(--font-size-chat) - var(--space-1)));
   --line-height-chat-row: 1.54;
   --line-height-chat-detail: 1.5;
   --font-size-input: 14px;
-  --font-size-title: 16px;
+  --font-size-title: var(--space-4);
   --font-size-brand: 18px;
-  --font-size-heading: 20px;
-  --font-size-logo: 36px;
-  --line-height-micro: 16px;
-  --line-height-tab: 16px;
+  --font-size-heading: var(--space-5);
+  --font-size-logo: var(--control-height-lg);
+  --line-height-micro: var(--space-4);
+  --line-height-tab: var(--space-4);
   --line-height-caption: 18px;
-  --line-height-control: 20px;
+  --line-height-control: var(--space-5);
   --line-height-body: 22px;
   --line-height-input: 22px;
-  --line-height-title: 24px;
-  --line-height-heading: 28px;
+  --line-height-title: var(--space-6);
+  --line-height-heading: var(--control-height-sm);
   /*
    * 主题色板：纯白基底（浅色下大面积背景为中性白/灰，不带色相），accent 为可切换主题色。
    * 默认 accent=neutral（黑白灰）；绿色等主题由 :root[data-accent="…"] 覆盖，
@@ -286,41 +286,41 @@
    * 但低于 1000 旧式浮层，避免反被旧浮层盖住。 */
   --z-drawer: 980;
   /* shadcn new-york 默认 radius 约 0.5rem，整体略圆一点更接近官方 */
-  --radius-xs: 4px;
+  --radius-xs: var(--space-1);
   --radius-sm: 6px;
-  --radius-md: 8px;
+  --radius-md: var(--space-2);
   --radius-lg: 10px;
-  --radius-xl: 12px;
+  --radius-xl: var(--space-3);
   --radius-pill: 999px;
-  --control-height-xs: 24px;
+  --control-height-xs: var(--space-6);
   --control-height-sm: 28px;
-  --control-height-md: 32px;
+  --control-height-md: var(--space-8);
   --control-height-lg: 36px;
-  --list-item-compact: 32px;
-  --list-item-default: 36px;
-  --list-item-rich: 48px;
+  --list-item-compact: var(--control-height-md);
+  --list-item-default: var(--control-height-lg);
+  --list-item-rich: var(--space-12);
   --shadow-border: 0 0 0 1px rgba(9, 9, 11, 0.06);
-  --shadow-popover: 0 4px 6px -1px rgba(9, 9, 11, 0.1), 0 2px 4px -2px rgba(9, 9, 11, 0.1);
-  --shadow-modal: 0 10px 15px -3px rgba(9, 9, 11, 0.1), 0 4px 6px -4px rgba(9, 9, 11, 0.1);
+  --shadow-popover: 0 var(--space-1) 6px -1px rgba(9, 9, 11, 0.1), 0 2px var(--space-1) -2px rgba(9, 9, 11, 0.1);
+  --shadow-modal: 0 10px 15px -3px rgba(9, 9, 11, 0.1), 0 var(--space-1) 6px calc(var(--space-1) * -1) rgba(9, 9, 11, 0.1);
   --shadow-composer: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
   /* 输入框默认浮起阴影（参考 dsh-web composer 的 shadow-lv2）：比 shadow-composer 更柔和的
      双层扩散，让输入卡片与消息区拉开层级；聚焦态用内嵌微光 + 适度加深柔影，零水平外溢不触发父层裁切。 */
-  --shadow-composer-lifted: 0 2px 12px rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
+  --shadow-composer-lifted: 0 2px var(--space-3) rgba(9, 9, 11, 0.06), 0 1px 3px rgba(9, 9, 11, 0.04);
   --shadow-composer-focused:
     inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 22%, transparent),
-    0 4px 18px rgba(9, 9, 11, 0.08),
-    0 1px 4px rgba(9, 9, 11, 0.05);
-  --shadow-drawer: -4px 0 12px rgba(9, 9, 11, 0.06);
+    0 var(--space-1) 18px rgba(9, 9, 11, 0.08),
+    0 1px var(--space-1) rgba(9, 9, 11, 0.05);
+  --shadow-drawer: calc(var(--space-1) * -1) 0 var(--space-3) rgba(9, 9, 11, 0.06);
   /* 尺寸档阴影（sm/md/lg/xl/2xl）：浅色值对齐 Tailwind 默认刻度（迁移时视觉零变化），
      暗色侧在下方深色块同档加深——修复 Tailwind 默认阴影不响应暗色模式的问题
      （暗色下浮层发飘）。经 tailwind.css @theme 桥接后 shadow-* utility 全量生效，
      含 beui 安装组件（主题层统一，不改组件文件）。场景语义阴影（popover/modal/
      composer/drawer）优先于尺寸档使用。 */
   --shadow-sm: 0 1px 2px 0 rgba(9, 9, 11, 0.05);
-  --shadow-md: 0 4px 6px -1px rgba(9, 9, 11, 0.07), 0 2px 4px -2px rgba(9, 9, 11, 0.06);
-  --shadow-lg: 0 10px 15px -3px rgba(9, 9, 11, 0.08), 0 4px 6px -4px rgba(9, 9, 11, 0.07);
-  --shadow-xl: 0 20px 25px -5px rgba(9, 9, 11, 0.09), 0 8px 10px -6px rgba(9, 9, 11, 0.07);
-  --shadow-2xl: 0 25px 50px -12px rgba(9, 9, 11, 0.12);
+  --shadow-md: 0 var(--space-1) 6px -1px rgba(9, 9, 11, 0.07), 0 2px var(--space-1) -2px rgba(9, 9, 11, 0.06);
+  --shadow-lg: 0 10px 15px -3px rgba(9, 9, 11, 0.08), 0 var(--space-1) 6px calc(var(--space-1) * -1) rgba(9, 9, 11, 0.07);
+  --shadow-xl: 0 var(--space-5) 25px -5px rgba(9, 9, 11, 0.09), 0 var(--space-2) 10px -6px rgba(9, 9, 11, 0.07);
+  --shadow-2xl: 0 25px 50px calc(var(--space-3) * -1) rgba(9, 9, 11, 0.12);
   --focus-ring: 0 0 0 3px rgba(24, 24, 27, 0.16);
   /* outline 版焦点环颜色：供需要负 offset / 不能占用 box-shadow 的场景；
      注意 --focus-ring 是完整 box-shadow 值，不能直接塞进 outline 的颜色位（历史上有 16 处这么写导致整条声明作废） */
@@ -474,7 +474,7 @@
 :root[data-ui-font-size="compact"] {
   --font-size-micro: 10px;
   --font-size-caption: 11px;
-  --font-size-control: 12px;
+  --font-size-control: var(--space-3);
   --font-size-body: 13px;
   --font-size-title: 15px;
   --font-size-brand: 17px;
@@ -483,12 +483,12 @@
   --line-height-micro: 15px;
   --line-height-caption: 17px;
   --line-height-control: 18px;
-  --line-height-body: 20px;
+  --line-height-body: var(--space-5);
   --line-height-title: 22px;
   --line-height-heading: 26px;
 }
 :root[data-ui-font-size="medium"] {
-  --font-size-micro: 12px;
+  --font-size-micro: var(--space-3);
   --font-size-caption: 13px;
   --font-size-control: 14px;
   --font-size-body: 15px;
@@ -497,7 +497,7 @@
   --font-size-heading: 21px;
   --font-size-logo: 38px;
   --line-height-micro: 18px;
-  --line-height-caption: 20px;
+  --line-height-caption: var(--space-5);
   --line-height-control: 22px;
   --line-height-body: 23px;
   --line-height-title: 26px;
@@ -507,33 +507,33 @@
   --font-size-micro: 13px;
   --font-size-caption: 14px;
   --font-size-control: 15px;
-  --font-size-body: 16px;
+  --font-size-body: var(--space-4);
   --font-size-title: 18px;
-  --font-size-brand: 20px;
+  --font-size-brand: var(--space-5);
   --font-size-heading: 22px;
-  --font-size-logo: 40px;
+  --font-size-logo: var(--space-10);
   --line-height-micro: 19px;
   --line-height-caption: 21px;
   --line-height-control: 23px;
-  --line-height-body: 24px;
-  --line-height-title: 28px;
-  --line-height-heading: 32px;
+  --line-height-body: var(--space-6);
+  --line-height-title: var(--control-height-sm);
+  --line-height-heading: var(--control-height-md);
 }
 :root[data-ui-font-size="xlarge"] {
   --font-size-micro: 14px;
   --font-size-caption: 15px;
-  --font-size-control: 16px;
+  --font-size-control: var(--space-4);
   --font-size-body: 18px;
-  --font-size-title: 20px;
+  --font-size-title: var(--space-5);
   --font-size-brand: 22px;
   --font-size-heading: 25px;
   --font-size-logo: 45px;
-  --line-height-micro: 20px;
+  --line-height-micro: var(--space-5);
   --line-height-caption: 22px;
-  --line-height-control: 24px;
+  --line-height-control: var(--space-6);
   --line-height-body: 27px;
   --line-height-title: 31px;
-  --line-height-heading: 36px;
+  --line-height-heading: var(--control-height-lg);
 }
 
 :root[data-tab-font-size="compact"] {
@@ -541,7 +541,7 @@
   --line-height-tab: 15px;
 }
 :root[data-tab-font-size="medium"] {
-  --font-size-tab: 12px;
+  --font-size-tab: var(--space-3);
   --line-height-tab: 18px;
 }
 :root[data-tab-font-size="large"] {
@@ -550,20 +550,20 @@
 }
 :root[data-tab-font-size="xlarge"] {
   --font-size-tab: 14px;
-  --line-height-tab: 20px;
+  --line-height-tab: var(--space-5);
 }
 
 :root[data-chat-font-size="compact"] {
   --font-size-chat: 14px;
 }
 :root[data-chat-font-size="medium"] {
-  --font-size-chat: 16px;
+  --font-size-chat: var(--space-4);
 }
 :root[data-chat-font-size="large"] {
   --font-size-chat: 18px;
 }
 :root[data-chat-font-size="xlarge"] {
-  --font-size-chat: 20px;
+  --font-size-chat: var(--space-5);
 }
 
 /* 会话正文行距（#547，全局一份）：只调正文倍率；代码块/表格用 --line-height-chat-fixed。
@@ -577,15 +577,15 @@
 
 :root[data-input-font-size="compact"] {
   --font-size-input: 13px;
-  --line-height-input: 20px;
+  --line-height-input: var(--space-5);
 }
 :root[data-input-font-size="medium"] {
   --font-size-input: 15px;
   --line-height-input: 23px;
 }
 :root[data-input-font-size="large"] {
-  --font-size-input: 16px;
-  --line-height-input: 24px;
+  --font-size-input: var(--space-4);
+  --line-height-input: var(--space-6);
 }
 :root[data-input-font-size="xlarge"] {
   --font-size-input: 18px;
@@ -699,22 +699,22 @@
   --color-logo-green-mid: #6b7280;
   --color-logo-green-deep: #4b5563;
   --shadow-border: 0 0 0 1px rgba(255, 255, 255, 0.08);
-  --shadow-popover: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
-  --shadow-modal: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.35);
+  --shadow-popover: 0 var(--space-1) 6px -1px rgba(0, 0, 0, 0.4), 0 2px var(--space-1) -2px rgba(0, 0, 0, 0.3);
+  --shadow-modal: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 var(--space-1) 6px calc(var(--space-1) * -1) rgba(0, 0, 0, 0.35);
   --shadow-composer: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
-  --shadow-composer-lifted: 0 2px 16px rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-composer-lifted: 0 2px var(--space-4) rgba(0, 0, 0, 0.38), 0 1px 3px rgba(0, 0, 0, 0.3);
   --shadow-composer-focused:
     inset 0 0 0 0.5px color-mix(in srgb, var(--color-accent) 28%, transparent),
     0 6px 22px rgba(0, 0, 0, 0.46),
     0 2px 5px rgba(0, 0, 0, 0.32);
-  --shadow-drawer: -4px 0 12px rgba(0, 0, 0, 0.35);
+  --shadow-drawer: calc(var(--space-1) * -1) 0 var(--space-3) rgba(0, 0, 0, 0.35);
   /* 尺寸档阴影暗色侧：与 --shadow-popover/modal 的暗色深度（0.4/0.45/0.35）同家族，
      按档位递增，避免暗色下浮层「发飘」 */
   --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.4), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.35);
-  --shadow-xl: 0 20px 25px -5px rgba(0, 0, 0, 0.5), 0 8px 10px -6px rgba(0, 0, 0, 0.4);
-  --shadow-2xl: 0 25px 50px -12px rgba(0, 0, 0, 0.55);
+  --shadow-md: 0 var(--space-1) 6px -1px rgba(0, 0, 0, 0.4), 0 2px var(--space-1) -2px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 var(--space-1) 6px calc(var(--space-1) * -1) rgba(0, 0, 0, 0.35);
+  --shadow-xl: 0 var(--space-5) 25px -5px rgba(0, 0, 0, 0.5), 0 var(--space-2) 10px -6px rgba(0, 0, 0, 0.4);
+  --shadow-2xl: 0 25px 50px calc(var(--space-3) * -1) rgba(0, 0, 0, 0.55);
   --focus-ring: 0 0 0 3px rgba(250, 250, 250, 0.2);
   --focus-ring-color: rgba(250, 250, 250, 0.26);
   --overlay-backdrop: rgba(0, 0, 0, 0.65);
@@ -1246,7 +1246,7 @@ input[type="range"] {
   appearance: none;
   margin: 0;
   padding: 0;
-  height: 16px;
+  height: var(--space-4);
   background: transparent;
   cursor: pointer;
 }
@@ -1313,7 +1313,7 @@ select:focus-visible {
   border-radius: 26px;
   background: transparent;
   color: var(--color-text-inverse);
-  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.3);
+  box-shadow: 0 18px var(--space-10) rgba(0, 0, 0, 0.3);
 }
 .boot-logo svg,
 .boot-logo img {
@@ -2104,7 +2104,7 @@ select:focus-visible {
    指针失效防止动画期间误点；由 removingWorktreePaths 状态驱动（WorktreeTree 接线）。 */
 .workspace-tree-row.worktree-removing {
   opacity: 0;
-  transform: translateX(-12px);
+  transform: translateX(calc(var(--space-3) * -1));
   transition:
     opacity 0.25s ease,
     transform 0.25s ease;
@@ -2354,10 +2354,10 @@ select:focus-visible {
   text-overflow: clip;
   -webkit-mask-image: linear-gradient(
     90deg,
-    #000 calc(100% - 28px),
+    #000 calc(100% - var(--control-height-sm)),
     transparent
   );
-  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - var(--control-height-sm)), transparent);
 }
 .session-row:hover .conversation-title strong,
 .session-row.active .conversation-title strong {
@@ -2751,8 +2751,8 @@ select:focus-visible {
   position: absolute;
   left: 0;
   right: 0;
-  top: -8px;
-  bottom: -16px;
+  top: calc(var(--space-2) * -1);
+  bottom: calc(var(--space-4) * -1);
   cursor: row-resize;
 }
 /* queued-track 与 composer 同列同宽独立卡（todo/goal/queue 一家） */
@@ -2803,7 +2803,7 @@ select:focus-visible {
 @keyframes session-combo-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-4px);
+    transform: translateX(-50%) translateY(calc(var(--space-1) * -1));
   }
   to {
     opacity: 1;
@@ -2895,7 +2895,7 @@ select:focus-visible {
 @keyframes branch-dropdown-in {
   from {
     opacity: 0;
-    transform: translateX(-50%) translateY(-4px);
+    transform: translateX(-50%) translateY(calc(var(--space-1) * -1));
   }
   to {
     opacity: 1;

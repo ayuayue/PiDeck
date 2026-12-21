@@ -4,7 +4,7 @@ import { existsSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { PiRpcClient } from "./PiRpcClient";
-import { basePiRpcArgs, detectPiCliFlavor, type PiCliFlavor } from "./piRpcArgs";
+import { basePiRpcArgs, cachedCliFlavor, supportsProjectTrustFlags, type PiCliFlavor } from "./piRpcArgs";
 import { LocalPiRuntimeLauncher } from "./LocalPiRuntimeLauncher";
 import type { PiRuntimeLauncher, PiRuntimeLaunchPlan, PiSpawnHandle, RemoteSshPiRuntimeLaunchPlan } from "./PiSpawnHandle";
 import { PiLocator } from "./PiLocator";
@@ -16,7 +16,8 @@ import { toWindowsHostPath, toWslLinuxPath } from "../wsl/WslPaths";
 import { appendBuiltInExtensionArgs } from "../extensions/builtInExtensions";
 import { getAppLogger } from "../logging/sharedLogger";
 import { applyPiProxyMode } from "../sessions/sessionProxyPolicy";
-import { parsePiVersion, piVersionAtLeast } from "../extensions/extensionVersionGate";
+import { parsePiVersion } from "../extensions/extensionVersionGate";
+import { finishPiVersionProbe, piVersionExecOptions } from "./piLocator/piVersionCheck";
 
 type PiProcessSettings = Pick<
 	AppSettings,
@@ -179,10 +180,6 @@ export class PiProcess extends EventEmitter {
 	 * --approve/--no-approve 信任标志在 pi 0.79.0 引入。
 	 * 完整 semver 比较：0.79+ 与 1.x+ 均支持；版本未知/探测失败时保守判不支持。
 	 */
-	private static versionSupportsTrustFlags(piVersion: string | null): boolean {
-		return piVersionAtLeast(piVersion, "0.79.0");
-	}
-
 	/**
 	 * 应用启动时预热 pi --version 缓存，避免首次创建 Agent（尤其 trust 路径）同步等待版本检测。
 	 * 失败不抛错：仅影响缓存命中与诊断字段，不阻塞主流程。
@@ -204,11 +201,6 @@ export class PiProcess extends EventEmitter {
 			await this.locator.warmWslCommand?.(this.settings.wslDistro, this.settings.wslUser);
 		}
 		return this.locator.resolveCommand(this.settings?.customPiPath, this.settings?.wslEnabled, this.settings?.wslDistro, this.settings?.wslUser);
-	}
-
-	private cliFlavor(command: string): PiCliFlavor {
-		const cached = PiProcess.versionCache.get(command);
-		return cached?.status === "done" ? cached.flavor : detectPiCliFlavor({ command });
 	}
 
 	/** 启动失败 / 异常退出时的诊断信息 */
@@ -353,7 +345,7 @@ export class PiProcess extends EventEmitter {
 		// flavor 要在拼参数前知道：omp 不认 --no-themes，先拼再删会把旗标漏进已启动的进程。
 		const command = await this.resolveStartCommand();
 		await this.ensureVersionCheck(command);
-		const flavor = this.cliFlavor(command);
+		const flavor = cachedCliFlavor(PiProcess.versionCache, command);
 		const args = basePiRpcArgs(this.settings, flavor);
 
 		// 诊断开关：坏扩展/技能有时会拖垮 RPC 初始化；用户可在开发设置临时关闭后重试。
@@ -410,7 +402,7 @@ export class PiProcess extends EventEmitter {
 			// omp 没有这两个旗标：拒绝决策无法强制执行，必须停；批准决策不传旗标，由 omp 自己的默认信任决定。
 			if (trustOverride) {
 				const cached = PiProcess.versionCache.get(command);
-				const supportsTrustFlags = flavor === "pi" && cached?.status === "done" && cached.ok && PiProcess.versionSupportsTrustFlags(cached.version);
+				const supportsTrustFlags = supportsProjectTrustFlags(flavor, cached?.status === "done" && cached.ok, cached?.status === "done" ? cached.version : null);
 				if (trustOverride === "no-approve" && !supportsTrustFlags) {
 					this.restoreParkedExtensions();
 					void getAppLogger()?.error("pi-process", "Cannot enforce denied project trust", {
@@ -469,7 +461,7 @@ export class PiProcess extends EventEmitter {
 				launch: invocation.windowsLaunch,
 				blockedExtensions: blockedNames.length > 0 ? blockedNames : undefined,
 				piVersion: this.piVersion,
-				cliFlavor: cachedVersion?.status === "done" ? cachedVersion.flavor : detectPiCliFlavor({ command }),
+				cliFlavor: cachedCliFlavor(PiProcess.versionCache, command),
 			};
 			if (invocation.windowsLaunch?.channel === "cmd-shim" && invocation.windowsLaunch.reason) {
 				// 显式记录回退原因：命令行里出现 cmd.exe 时，用户与支持人员都要能立刻知道为什么没走 node 直启。
@@ -778,32 +770,18 @@ export class PiProcess extends EventEmitter {
 
 		const promise = new Promise<boolean>((resolve) => {
 			const invocation = this.locator.createInvocation(command, ["--version"]);
-			execFile(
-				invocation.command,
-				invocation.args,
-				{
-					encoding: "utf8" as const,
-					timeout: 5_000,
-					shell: false,
-					// Windows：--version 检查同样经 cmd.exe 拉起，缺 windowsHide 会闪现控制台窗口。
-					windowsHide: true,
-					env: this.locator.createProcessEnv(this.settings, invocation.pathPrefix),
-					windowsVerbatimArguments: invocation.windowsVerbatimArguments,
-				},
-				(error, stdout, stderr) => {
-					const ok = !error;
-					const version = ok ? parsePiVersion(stdout.trim()) : null;
-					const flavor = detectPiCliFlavor({ command, versionStderr: ok ? String(stderr ?? "") : "" });
-					PiProcess.versionCache.set(command, { status: "done", ok, version, flavor });
-					this.piVersion = version;
-					if (this.diagnostics?.command === command) {
-						this.diagnostics.versionCheck = ok;
-						this.diagnostics.versionCheckProbed = true;
-					}
-					this.emit("version-check", { ok, version });
-					resolve(ok);
-				},
-			);
+			execFile(invocation.command, invocation.args, piVersionExecOptions(invocation, this.locator.createProcessEnv(this.settings, invocation.pathPrefix)), (error, stdout, stderr) => {
+				const probe = finishPiVersionProbe({ command, error, stdout: String(stdout ?? ""), stderr: String(stderr ?? ""), parseVersion: parsePiVersion });
+				const { ok, version, flavor } = probe;
+				PiProcess.versionCache.set(command, { status: "done", ok, version, flavor });
+				this.piVersion = version;
+				if (this.diagnostics?.command === command) {
+					this.diagnostics.versionCheck = ok;
+					this.diagnostics.versionCheckProbed = true;
+				}
+				this.emit("version-check", { ok, version });
+				resolve(ok);
+			});
 		});
 		PiProcess.versionCache.set(command, { status: "pending", promise });
 		return promise;

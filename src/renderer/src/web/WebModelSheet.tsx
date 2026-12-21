@@ -158,7 +158,7 @@ export function WebModelSelector(props: { model?: SessionModelPreference; models
 							{t("web.moreSessions", { count: hiddenCount })}
 						</button>
 					) : null}
-					<div className="h-[max(env(safe-area-inset-bottom),0.5rem)]" />
+					<div className="h-[max(env(safe-area-inset-bottom),var(--space-2))]" />
 				</div>
 			</WebBottomSheet>
 		</>

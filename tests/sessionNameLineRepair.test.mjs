@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -298,10 +298,19 @@ test("AgentManager 与 index.ts 完成修复回调装配", () => {
 	assert.match(indexSource, /repairCorruptSessionHeader/);
 });
 
-test("rename 与修复共用同一剔除判定（无重复私有行判定实现）", () => {
+test("rename 与修复共用同一剔除判定（无重复私有行判定实现）", async () => {
 	const scannerSource = readSessionScannerSources();
 	assert.match(scannerSource, /isLegacySessionNameEntry\(parsed\)/);
-	assert.match(scannerSource, /stripLegacySessionNameLine\(raw\)/);
-	// appendSessionInfoLine 中不再残留内联的旧判定
+	assert.match(scannerSource, /repairedSessionHeader/);
 	assert.doesNotMatch(scannerSource, /typeof parsed\.sessionName === "string" && typeof parsed\.type !== "string"/);
+	const dir = mkdtempSync(join(tmpdir(), "pideck-name-repair-"));
+	try {
+		const file = join(dir, "session.jsonl");
+		await fs.writeFile(file, `${JSON.stringify({ sessionName: "旧标题" })}\n${SESSION_HEADER}\n`, "utf8");
+		assert.equal(await new SessionScanner({}).repairCorruptSessionHeader(file), true);
+		const [first] = (await fs.readFile(file, "utf8")).split("\n").filter(Boolean);
+		assert.equal(JSON.parse(first).type, "session");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

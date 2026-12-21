@@ -9,7 +9,6 @@ import {
 	Clock,
 	Code2,
 	Copy,
-	Download,
 	FileDown,
 	FileText,
 	Filter,
@@ -81,7 +80,7 @@ import { ManagerArchivedLoadErrorRow } from "./ManagerArchivedLoadErrorRow";
 import { shouldShowWorktreeMenuEntry } from "../../utils/worktreeEntryGate";
 import { useRemoteArchivedSessionDelete } from "../../hooks/useRemoteArchivedSessionDelete";
 import { DiscoveredAcpCount } from "./DiscoveredAcpCount";
-import { AcpImportMenuEntry } from "./AcpImportMenuEntry";
+import { ProjectImportMenu } from "./ProjectImportMenu";
 /**
  * 工作区标签（会话管理弹窗内复用）：worktree 家族聚合后，非主工作区会话
  * 用它标注所属工作区目录名，让用户在列表里一眼区分。
@@ -695,7 +694,6 @@ export function ProjectContextMenu(props: {
 	onImportMinimaxSessions: () => void;
 	/** 导入其他目录的会话（项目目录被移动/改名后找回历史） */
 	onImportDirectorySessions: () => void;
-	/** 导入 ~/.omp/agent/sessions。本机没有 omp 会话根时不传，菜单项随之消失。 */
 	onImportOmpSessions?: () => void;
 	onManageProjectResources: () => void;
 	/** 定时任务模块被隐藏时传 undefined：入口随之消失（只是隐藏 UI，任务照常调度）。 */
@@ -828,30 +826,7 @@ export function ProjectContextMenu(props: {
 			{props.menu.project.kind !== "chat" && (
 				<>
 					<DropdownMenuSeparator />
-					<DropdownMenuSub>
-						<DropdownMenuSubTrigger>
-							<Download className="size-3.5" aria-hidden="true" />
-							{t("menu.importSessions")}
-						</DropdownMenuSubTrigger>
-						<DropdownMenuSubContent>
-							<AcpImportMenuEntry project={props.menu.project} />
-							<DropdownMenuItem onSelect={props.onImportCodexSessions}>{t("menu.importCodex")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportClaudeSessions}>{t("menu.importClaude")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportQoderSessions}>{t("menu.importQoder")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportOpenCodeSessions}>{t("menu.importOpenCode")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportZCodeSessions}>{t("menu.importZCode")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportWorkBuddySessions}>{t("menu.importWorkBuddy")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportCodeBuddySessions}>{t("menu.importCodeBuddy")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportCursorSessions}>{t("menu.importCursor")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportKimiSessions}>{t("menu.importKimi")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportKimiWorkSessions}>{t("menu.importKimiWork")}</DropdownMenuItem>
-							<DropdownMenuItem onSelect={props.onImportMinimaxSessions}>{t("menu.importMinimax")}</DropdownMenuItem>
-							{/* 目录移动/改名后找回历史（源目录现选，不复制文件）。 */}
-							<DropdownMenuSeparator />
-							<DropdownMenuItem onSelect={props.onImportDirectorySessions}>{t("menu.importDirectorySessions")}</DropdownMenuItem>
-							{props.onImportOmpSessions && <DropdownMenuItem onSelect={props.onImportOmpSessions}>{t("menu.importOmp")}</DropdownMenuItem>}
-						</DropdownMenuSubContent>
-					</DropdownMenuSub>
+					<ProjectImportMenu {...props} project={props.menu.project} />
 					<DropdownMenuSeparator />
 					{/* 危险区：worktree 子项目经 Git worktree 清理流程。 */}
 					<DropdownMenuItem variant="destructive" onSelect={props.onRemoveWorktree ?? props.onRemoveProject}>

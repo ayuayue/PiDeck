@@ -12,6 +12,40 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 /** .cmd 垫片解析结果：命中 node 直启入口，或说明为何不能直启。 */
 export type CmdShimResolution = { kind: "entry"; entry: string; matchedBy: "prefix-relative" | "shim-relative" } | { kind: "bun-entry"; entry: string; bun: string } | { kind: "not-cmd" } | { kind: "missing" } | { kind: "unreadable" } | { kind: "unrecognized" } | { kind: "entry-missing"; candidate: string };
 
+export type WindowsLaunchChannel = "node-direct" | "bun-direct" | "cmd-shim";
+
+export type WindowsDirectInvocation = {
+	command: string;
+	args: string[];
+	pathPrefix: string | undefined;
+	windowsLaunch: { channel: WindowsLaunchChannel; entry: string };
+};
+
+/** .cmd 垫片能直启时返回 node/bun 形态；不能直启时返回 null，由调用方回退 cmd.exe。 */
+export function windowsDirectInvocation(command: string, args: string[], shim: CmdShimResolution, pathPrefix: (command: string) => string | undefined): WindowsDirectInvocation | null {
+	if (shim.kind === "entry") {
+		const siblingNode = join(dirname(command), "node.exe");
+		return {
+			command: existsSync(siblingNode) ? siblingNode : "node.exe",
+			args: [shim.entry, ...args],
+			pathPrefix: pathPrefix(command),
+			windowsLaunch: { channel: "node-direct", entry: shim.entry },
+		};
+	}
+	if (shim.kind !== "bun-entry") return null;
+	return {
+		command: shim.bun,
+		args: [shim.entry, ...args],
+		pathPrefix: pathPrefix(shim.bun) ?? pathPrefix(command),
+		windowsLaunch: { channel: "bun-direct", entry: shim.entry },
+	};
+}
+
+/** bun 直启与 node 直启都走 CreateProcess，命令行预算不是 cmd.exe 的 8191。 */
+export function usesCreateProcessArgBudget(shim: CmdShimResolution): boolean {
+	return shim.kind === "entry" || shim.kind === "bun-entry";
+}
+
 /** 把「没能走 node 直启」的解析结果翻成人话（命中时返回 null）。 */
 export function describeCmdShimFallback(resolution: CmdShimResolution, shimPath: string): string | null {
 	switch (resolution.kind) {

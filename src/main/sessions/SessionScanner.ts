@@ -23,13 +23,8 @@ import {
 	inferSessionTitleFromLines,
 	isCopiedParentSessionInfo,
 	isLegacySessionNameEntry,
-	isLegacySessionNameLine,
-	isOmpTitleLine,
 	isSessionScanLine,
-	moveLeadingOmpTitleAfterSession,
 	readForkHistoryBoundary,
-	stripLegacySessionNameLine,
-	tryRestorePathGluedHeader,
 	type ForkHistoryBoundary,
 	type SessionScanLine,
 	type SessionScanMessage,
@@ -47,6 +42,7 @@ import { WslFileVersionBatch } from "./scanner/wslFileStatBatch";
 import { hasSessionHeader, isSessionFile, listPathSummary, optionalString, readLocalFileHead, readLocalFilePrefix, readLocalFileSuffix, readSessionSummary, type SessionSummaryReadHost } from "./scanner/sessionSummaryRead";
 import { FIRST_MESSAGE_TITLE_MAX_BYTES, inferFirstMessageTitle, inferSessionNameAndValidity, inferSessionNameFromFile, probeTintinwebSubagentParent, readArchivedSubagentReference, type SessionTitleProbeHost } from "./scanner/sessionTitleProbe";
 import { findSessionsRootForFile, forkParentCandidates, inferProjectPathFromFile, isSameProject, isUnderProjectSessionDir, looksLikeNestedSessionPath, normalizeSessionPath, sessionPathToken, type SessionScanRootsHost } from "./scanner/sessionPathDerivation";
+import { appendNativeOmpRoot, existingOmpSessionRoot, repairedSessionHeader } from "./scanner/ompSessionRoots";
 
 type SessionScannerCopyKey = Extract<MainProcessTranslationKey, "session.untitled" | "session.emptyPreview" | "session.copyTitle" | "session.fileTooLargeForWholeRead" | "session.deleteFileBusy">;
 
@@ -71,32 +67,6 @@ function errorCodeOf(error: unknown): string | undefined {
 	if (typeof error !== "object" || error === null || !("code" in error)) return undefined;
 	const code = (error as { code?: unknown }).code;
 	return typeof code === "string" ? code : undefined;
-}
-
-/**
- * 在文本片段（通常是文件头 4KB）中探测旧版私有 sessionName 行。
- * 只对可解析的行判定；片段末尾可能截断行，解析失败时保守跳过（不影响判定）。
- */
-function hasLegacySessionNameLine(text: string): boolean {
-	for (const line of text.split(/\r?\n/)) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-		if (isLegacySessionNameLine(trimmed)) return true;
-		// 遇到首条非私有行即可停止：私有行只可能出现在头部（旧版前置插入），
-		// 首条正常记录之后的区域无需继续探测。
-		return false;
-	}
-	return false;
-}
-
-/** 文件头是否以 omp 的 title 行开头（后面紧跟 session）。只看头 4KB，避免启动前读整文件。 */
-function headLooksLikeLeadingOmpTitle(text: string): boolean {
-	for (const line of text.split(/\r?\n/)) {
-		const trimmed = line.trim();
-		if (!trimmed) continue;
-		return isOmpTitleLine(trimmed);
-	}
-	return false;
 }
 
 export class SessionScanner {
@@ -229,18 +199,12 @@ export class SessionScanner {
 		return this.wslConfig ? this.wslSessionsDir : this.root;
 	}
 
-	/** omp 会话根只在本机存在时并入。WSL 的 ~/.omp 不在本轮范围。 */
 	private nativeSessionRoots(): string[] {
-		return existsSync(this.ompRoot) ? [this.root, this.ompRoot] : [this.root];
+		return [this.root, existingOmpSessionRoot(this.ompRoot)].filter((root): root is string => Boolean(root));
 	}
 
 	private appendOmpRoot(roots: string[]): void {
-		if (this.wslConfig) return;
-		for (const root of this.nativeSessionRoots()) {
-			const normalized = this.normalize(root);
-			if (roots.some((existing) => this.normalize(existing) === normalized)) continue;
-			roots.push(root);
-		}
+		appendNativeOmpRoot(roots, { wsl: Boolean(this.wslConfig), piRoot: this.root, ompRoot: this.ompRoot, normalize: (path) => this.normalize(path) });
 	}
 
 	/**
@@ -818,18 +782,13 @@ export class SessionScanner {
 		const hostPath = this.hostPathFor(filePath);
 		const head = await this.readFileHeadNative(hostPath, 4096);
 
-		const restoredFirstLine = tryRestorePathGluedHeader(head);
-		const leadingOmpTitle = restoredFirstLine === null && headLooksLikeLeadingOmpTitle(head);
-		if (restoredFirstLine === null && !leadingOmpTitle && !hasLegacySessionNameLine(head)) return false;
-
 		const target = await realpath(hostPath);
 		await this.assertInMemoryReadSafe(target);
 		// 与原先的就地修复一样要求目标可写，但在替换前只读取原始字节。
 		const original = await readFile(target, { flag: "r+" });
 		if (original.subarray(0, 4096).toString("utf8") !== head) throw new Error("Session header changed during repair");
-		const raw = original.toString("utf8");
-		const output = restoredFirstLine !== null ? raw.replace(/^[^\n]*/, () => restoredFirstLine) : leadingOmpTitle ? (moveLeadingOmpTitleAfterSession(raw) ?? raw) : stripLegacySessionNameLine(raw);
-		if (output === raw) return false;
+		const output = repairedSessionHeader(original.toString("utf8"), head);
+		if (!output) return false;
 
 		// 私有临时目录与会话同卷；完整写入后才替换，提交前复查原文件以保留并发追加。
 		const staging = await mkdtemp(join(dirname(target), ".pideck-repair-"));
@@ -990,7 +949,7 @@ export class SessionScanner {
 
 	/** oh-my-pi 会话根。目录不存在时返回 undefined，导入菜单据此隐藏入口。 */
 	ompSessionsRoot(): string | undefined {
-		return existsSync(this.ompRoot) ? this.ompRoot : undefined;
+		return existingOmpSessionRoot(this.ompRoot);
 	}
 
 	/** 列出当前环境全部已归档会话（摘要从 JSONL 的 cwd 取 projectPath；原路径供恢复索引） */
