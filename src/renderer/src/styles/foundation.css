@@ -2967,7 +2967,7 @@ select:focus-visible {
     color-mix(in srgb, var(--color-text-primary) 12%, transparent);
   cursor: pointer;
   transition:
-    bottom 120ms var(--ease-out-quint),
+    bottom var(--duration-fast) var(--ease-out-quint),
     background 0.2s ease,
     color 0.2s ease,
     border-color 0.2s ease,
