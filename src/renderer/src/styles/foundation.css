@@ -1523,12 +1523,12 @@ select:focus-visible {
 :root:has(.custom-titlebar-enabled) {
   --window-drag-height: var(--space-10);
   /* 4 × 36px；拖拽层 / Tab 栏让位 / 控件条共用，避免各写 144 漂移 */
-  --window-controls-width: 144px;
+  --window-controls-width: calc(var(--control-height-md) * 4);
 }
 .wechat-shell.custom-titlebar-enabled,
 .quick-task-shell.custom-titlebar-enabled {
   --window-drag-height: var(--space-10);
-  --window-controls-width: 144px;
+  --window-controls-width: calc(var(--control-height-md) * 4);
   /* 内容顶到窗口上沿：不再留空白标题条。拖拽/窗口按钮用 fixed 叠层。 */
   padding-top: 0;
 }
