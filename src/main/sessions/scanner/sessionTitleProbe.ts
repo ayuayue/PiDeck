@@ -50,7 +50,14 @@ async function inferLatestSessionInfoFromSmallFile(host: SessionTitleProbeHost, 
 			} catch {
 				return;
 			}
-			if (!isSessionScanLine(parsed) || parsed.type !== "session_info") return;
+			if (!isSessionScanLine(parsed)) return;
+			// omp 的标题是独立的 type:title 行，后写的覆盖先写的。
+			if (parsed.type === "title") {
+				const title = cleanSessionTitleCandidate(parsed.title);
+				if (title) latestName = title;
+				return;
+			}
+			if (parsed.type !== "session_info") return;
 			// 复制来的父会话名同样只能当弱候选（见 isCopiedParentSessionInfo）。
 			if (isCopiedParentSessionInfo(parsed, boundary)) return;
 			const candidate = typeof parsed.name === "string" ? parsed.name : parsed.data?.name;

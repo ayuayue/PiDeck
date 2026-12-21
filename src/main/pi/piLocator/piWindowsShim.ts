@@ -10,7 +10,41 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
  */
 
 /** .cmd 垫片解析结果：命中 node 直启入口，或说明为何不能直启。 */
-export type CmdShimResolution = { kind: "entry"; entry: string; matchedBy: "prefix-relative" | "shim-relative" } | { kind: "not-cmd" } | { kind: "missing" } | { kind: "unreadable" } | { kind: "unrecognized" } | { kind: "entry-missing"; candidate: string };
+export type CmdShimResolution = { kind: "entry"; entry: string; matchedBy: "prefix-relative" | "shim-relative" } | { kind: "bun-entry"; entry: string; bun: string } | { kind: "not-cmd" } | { kind: "missing" } | { kind: "unreadable" } | { kind: "unrecognized" } | { kind: "entry-missing"; candidate: string };
+
+export type WindowsLaunchChannel = "node-direct" | "bun-direct" | "cmd-shim";
+
+export type WindowsDirectInvocation = {
+	command: string;
+	args: string[];
+	pathPrefix: string | undefined;
+	windowsLaunch: { channel: WindowsLaunchChannel; entry: string };
+};
+
+/** .cmd 垫片能直启时返回 node/bun 形态；不能直启时返回 null，由调用方回退 cmd.exe。 */
+export function windowsDirectInvocation(command: string, args: string[], shim: CmdShimResolution, pathPrefix: (command: string) => string | undefined): WindowsDirectInvocation | null {
+	if (shim.kind === "entry") {
+		const siblingNode = join(dirname(command), "node.exe");
+		return {
+			command: existsSync(siblingNode) ? siblingNode : "node.exe",
+			args: [shim.entry, ...args],
+			pathPrefix: pathPrefix(command),
+			windowsLaunch: { channel: "node-direct", entry: shim.entry },
+		};
+	}
+	if (shim.kind !== "bun-entry") return null;
+	return {
+		command: shim.bun,
+		args: [shim.entry, ...args],
+		pathPrefix: pathPrefix(shim.bun) ?? pathPrefix(command),
+		windowsLaunch: { channel: "bun-direct", entry: shim.entry },
+	};
+}
+
+/** bun 直启与 node 直启都走 CreateProcess，命令行预算不是 cmd.exe 的 8191。 */
+export function usesCreateProcessArgBudget(shim: CmdShimResolution): boolean {
+	return shim.kind === "entry" || shim.kind === "bun-entry";
+}
 
 /** 把「没能走 node 直启」的解析结果翻成人话（命中时返回 null）。 */
 export function describeCmdShimFallback(resolution: CmdShimResolution, shimPath: string): string | null {
@@ -25,6 +59,8 @@ export function describeCmdShimFallback(resolution: CmdShimResolution, shimPath:
 			return "垫片入口无法静态解析（npm 12+ 等变量式 shim：入口由 SET 变量间接引用），已回退 cmd.exe；功能不受影响";
 		case "entry-missing":
 			return `垫片引用的 JS 入口不存在：${resolution.candidate}（常见于 nvm/pnpm 切换版本后残留的旧垫片）`;
+		case "bun-entry":
+			return null;
 		case "not-cmd":
 			return null;
 	}
@@ -126,8 +162,14 @@ export function resolveWindowsCmdShimDetailed(shimPath: string): CmdShimResoluti
 		const entry = resolve(baseDir, match[1].replace(/\\/g, "/"));
 		// 逃逸检查：解析结果必须仍在垫片目录内，挡住 `..\..\` 形态的路径改写。
 		const rel = relative(baseDir, entry);
-		if (!rel || rel.startsWith("..") || isAbsolute(rel)) return { kind: "entry-missing", candidate: entry };
-		return existsSync(entry) ? { kind: "entry", entry, matchedBy: "prefix-relative" } : { kind: "entry-missing", candidate: entry };
+		if (!rel || rel.startsWith("..") || isAbsolute(rel) || !existsSync(entry)) return { kind: "entry-missing", candidate: entry };
+		// 执行行把入口交给 "%_prog%"，而垫片把 _prog 设成 bun（同目录 bun.exe 或 PATH 上的 bun）。
+		// bun 只出现在 SET 分支，不在执行行上；omp CLI 依赖 bun: 协议，用 node 跑会直接起不来。
+		if (line.toLowerCase().includes('"%_prog%"') && shimAssignsBun(content)) {
+			const siblingBun = join(baseDir, "bun.exe");
+			return { kind: "bun-entry", entry, bun: existsSync(siblingBun) ? siblingBun : "bun.exe" };
+		}
+		return { kind: "entry", entry, matchedBy: "prefix-relative" };
 	}
 
 	// ② 本地安装垫片：`"%dp0%\..\<包>\bin\<脚本>"`（可继续带 `..`，但必须留在 node_modules 内）
@@ -141,7 +183,29 @@ export function resolveWindowsCmdShimDetailed(shimPath: string): CmdShimResoluti
 		return { kind: "entry-missing", candidate };
 	}
 
+	// ③ bun 垫片（oh-my-pi 的 omp.cmd）：执行行把入口交给 `"%_prog%"`，而 `_prog` 只可能是同目录 bun.exe 或 PATH 上的 bun。
+	// node 跑不了这个入口（CLI 用了 `bun:` 协议），所以不能回退到 node 直启；找不到 bun 时交给 cmd.exe，由垫片自己的 PATH 查找决定成败。
+	for (const line of execLines) {
+		if (!/"%_prog%"/i.test(line)) continue;
+		const entryMatch = /"%~?dp0%?\\(node_modules[^"%\r\n]+\.(?:m?js|cjs))"/i.exec(line);
+		if (!entryMatch) continue;
+		const entry = resolve(baseDir, entryMatch[1].replace(/\\/g, "/"));
+		const rel = relative(baseDir, entry);
+		if (!rel || rel.startsWith("..") || isAbsolute(rel) || !existsSync(entry)) continue;
+		const siblingBun = join(baseDir, "bun.exe");
+		const bun = existsSync(siblingBun) ? siblingBun : "bun.exe";
+		return { kind: "bun-entry", entry, bun };
+	}
+
 	return { kind: "unrecognized" };
+}
+
+/** 垫片把 _prog 设成 bun（`SET "_prog=bun"` 或 `SET "_prog=%dp0%\bun.exe"`）。node 垫片不会这样写。 */
+function shimAssignsBun(content: string): boolean {
+	return content
+		.toLowerCase()
+		.split(/\r?\n/)
+		.some((line) => line.includes("_prog") && (line.includes("bun.exe") || line.includes("=bun")));
 }
 
 /**

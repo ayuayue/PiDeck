@@ -37,6 +37,7 @@ import { parseSidebarNavTab } from "../../utils/sidebarNavTab";
 import { ensurePinyinTable, pinyinKeys } from "../../utils/pinyinSearch";
 import { displayProjectDirectoryName, isChatProject } from "../../rendererUtils";
 import { planSidebarProjectReveal } from "./projectRevealModel";
+import { projectImportHandlers } from "./projectMenuActions";
 import { isLocalProject } from "../../../../shared/projectLocation";
 import { formatAccelerator } from "../../../../shared/shortcuts";
 import { desktopApi } from "../../desktopApi";
@@ -618,58 +619,7 @@ export function SidebarContent(props: SidebarContentProps) {
 						actions.projects.openWithEditor(menuProject);
 						controller.closeMenu();
 					}}
-					onImportCodexSessions={() => {
-						actions.projects.importSessions(menuProject, "codex");
-						controller.closeMenu();
-					}}
-					onImportClaudeSessions={() => {
-						actions.projects.importSessions(menuProject, "claude");
-						controller.closeMenu();
-					}}
-					onImportQoderSessions={() => {
-						actions.projects.importSessions(menuProject, "qoder");
-						controller.closeMenu();
-					}}
-					onImportOpenCodeSessions={() => {
-						actions.projects.importSessions(menuProject, "opencode");
-						controller.closeMenu();
-					}}
-					onImportZCodeSessions={() => {
-						actions.projects.importSessions(menuProject, "zcode");
-						controller.closeMenu();
-					}}
-					onImportWorkBuddySessions={() => {
-						actions.projects.importSessions(menuProject, "workbuddy");
-						controller.closeMenu();
-					}}
-					onImportCodeBuddySessions={() => {
-						actions.projects.importSessions(menuProject, "codebuddy");
-						controller.closeMenu();
-					}}
-					onImportCursorSessions={() => {
-						actions.projects.importSessions(menuProject, "cursor");
-						controller.closeMenu();
-					}}
-					onImportKimiSessions={() => {
-						actions.projects.importSessions(menuProject, "kimi");
-						controller.closeMenu();
-					}}
-					onImportKimiWorkSessions={() => {
-						actions.projects.importSessions(menuProject, "kimiwork");
-						controller.closeMenu();
-					}}
-					onImportMinimaxSessions={() => {
-						actions.projects.importSessions(menuProject, "minimax");
-						controller.closeMenu();
-					}}
-					onImportDirectorySessions={() => {
-						actions.projects.importDirectorySessions(menuProject);
-						controller.closeMenu();
-					}}
-					onImportOmpSessions={() => {
-						actions.projects.importOmpSessions(menuProject);
-						controller.closeMenu();
-					}}
+					{...projectImportHandlers(menuProject, { ...actions, closeMenu: controller.closeMenu })}
 					onManageProjectResources={() => {
 						actions.projects.manageResources(menuProject);
 						controller.closeMenu();

@@ -83,7 +83,7 @@ export interface AgentFactoryHost {
 	readRecentMessagesFromSessionFile(sessionPath: string, maxTurns: number): Promise<RpcResponse>;
 	buildStartupFailureMessage(rawMessage: string, diag: ReturnType<PiProcess["getDiagnostics"]>): string;
 	notifyWhitelistSkipped(agentId: string, entries: readonly WhitelistSkip[]): void;
-	notifyMcpThirdPartyTakeover(agentId: string, piVersion: string | null): Promise<void>;
+	notifyMcpThirdPartyTakeover(agentId: string, piVersion: string | null, cliFlavor?: "pi" | "omp"): Promise<void>;
 	recordTiming(name: string, startedAt: number, detail?: Record<string, string | number | boolean | null>): void;
 	loadMessages(agentId: string, skipEntries?: boolean, earlyMessagesPromise?: Promise<RpcResponse>, options?: { preserveMessagesAfter?: number }): Promise<unknown>;
 	addLocalizedMessage(agentId: string, role: ChatMessage["role"], i18nKey: string, fallbackText: string, options?: { params?: I18nParams; debugDetails?: string; meta?: Record<string, unknown> }): void;

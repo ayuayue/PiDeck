@@ -8,7 +8,7 @@ import { compareVersions } from "../utils/versionCompare";
 import { WSL_PI_NEGATIVE_CACHE_TTL_MS, WSL_PI_PROBE_TIMEOUT_MS, buildWslCommandMarker, buildWslPiExecArgs, buildWslPiProbeScript, parseWslCommandMarker, parseWslPiProbeOutput, type WslPiProbeResult } from "../wsl/wslPiProbe";
 import { decodeWslOutput } from "../wsl/wslExe";
 import { stripBom } from "../config/piConfigFileStore";
-import { describeCmdShimFallback, isExistingWindowsExe, needsCmdQuote, quoteCmdArgument, resolveCmdExe, resolveWindowsCmdShim, resolveWindowsCmdShimDetailed } from "./piLocator/piWindowsShim";
+import { describeCmdShimFallback, isExistingWindowsExe, needsCmdQuote, quoteCmdArgument, resolveCmdExe, resolveWindowsCmdShimDetailed, type WindowsLaunchChannel, usesCreateProcessArgBudget, windowsDirectInvocation } from "./piLocator/piWindowsShim";
 import { isDrivelessLinuxPathOnWindows, isUnsupportedPowerShellShim, normalizeCustomPath, toWslCustomPath } from "./piLocator/piCustomPath";
 import { createPiProcessEnv, getCommandBinDir, sanitizePiChildEnv, type PiProxySettings } from "./piLocator/piLaunchEnv";
 import { getCandidates, getSearchDirs, searchDirEntries, warmLoginShellPath } from "./piLocator/piSearchDirs";
@@ -159,10 +159,10 @@ export type PiCommandInvocation = {
 	 * 现场正是拿这一点误判成「PiDeck 根本没改成 node 启动」。
 	 */
 	windowsLaunch?: {
-		channel: "node-direct" | "cmd-shim";
-		/** cmd-shim 通道的原因；node-direct 时为 undefined。 */
+		channel: WindowsLaunchChannel;
+		/** cmd-shim 通道的原因；直启时为 undefined。 */
 		reason?: string;
-		/** node-direct 时实际执行的 JS 入口。 */
+		/** 直启时实际执行的 JS 入口。 */
 		entry?: string;
 	};
 };
@@ -312,18 +312,8 @@ export class PiLocator {
 		// 还原出 node + JS 入口即可同时消除这三点：参数由 spawn 按 CreateProcess 规则转义，
 		// 不再需要手工维护 cmd 引号。垫片形态不符预期时返回 null，回退下面的 cmd 路径。
 		const shimEntry = resolveWindowsCmdShimDetailed(command);
-		if (shimEntry.kind === "entry") {
-			const siblingNode = join(dirname(command), "node.exe");
-			return {
-				// 与垫片自身的 `IF EXIST "%dp0%\node.exe"` 分支等价：优先用与 pi 同目录的 node，
-				// 避免 PATH 里另一个 node 版本被误用。
-				command: existsSync(siblingNode) ? siblingNode : "node.exe",
-				args: [shimEntry.entry, ...args],
-				shell: false,
-				pathPrefix: getCommandBinDir(command),
-				windowsLaunch: { channel: "node-direct", entry: shimEntry.entry },
-			};
-		}
+		const direct = windowsDirectInvocation(command, args, shimEntry, getCommandBinDir);
+		if (direct) return { ...direct, shell: false };
 
 		// Windows 仅支持 .cmd/.exe/裸命令，不再走 PowerShell .ps1。
 		// npm/yarn/pnpm 生成的 pi.ps1 与 pi.cmd 指向同一个包入口，但 PowerShell 的执行策略、编码和引号规则更复杂；
@@ -367,7 +357,9 @@ export class PiLocator {
 		// wsl.exe 与 node.exe 同样由 CreateProcess 拉起，受同一 32767 约束。
 		if (command.startsWith("wsl://")) return CREATE_PROCESS_ARG_CHAR_BUDGET;
 		if (isExistingWindowsExe(command) || (/\.(?:m?js|cjs)$/i.test(command) && existsSync(command))) return CREATE_PROCESS_ARG_CHAR_BUDGET;
-		return resolveWindowsCmdShim(command) ? CREATE_PROCESS_ARG_CHAR_BUDGET : CMD_EXE_ARG_CHAR_BUDGET;
+		// bun 直启（oh-my-pi）同样走 CreateProcess，不是 cmd.exe。
+		const shim = resolveWindowsCmdShimDetailed(command);
+		return usesCreateProcessArgBudget(shim) ? CREATE_PROCESS_ARG_CHAR_BUDGET : CMD_EXE_ARG_CHAR_BUDGET;
 	}
 
 	/**

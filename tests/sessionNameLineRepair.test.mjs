@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmodSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,7 +9,7 @@ import { mainIpcSource } from "./helpers/mainIpcSources.mjs";
 import { agentManagerSource } from "./helpers/agentManagerSources.mjs";
 import { readSessionScannerSources } from "./helpers/sessionScannerSources.mjs";
 // 纯函数模块（零依赖）直接编译加载
-const { extractBodyTextFromContent, inferSessionTitleFromLines, isLegacySessionNameEntry, isLegacySessionNameLine, stripLegacySessionNameLine, tryRestorePathGluedHeader } = loadTsCommonJs("src/main/sessions/sessionNameLine.ts");
+const { extractBodyTextFromContent, inferSessionTitleFromLines, isLegacySessionNameEntry, isLegacySessionNameLine, moveLeadingOmpTitleAfterSession, stripLegacySessionNameLine, tryRestorePathGluedHeader } = loadTsCommonJs("src/main/sessions/sessionNameLine.ts");
 
 // SessionScanner 依赖 electron（仅 app.getPath / shell），构造期需要桩
 function loadScanner(stubs = {}) {
@@ -265,6 +265,23 @@ test("准备好修复内容后若会话又有追加，保留原文件和新消�
 
 // ── 装配链路（源码契约）─────────────────────────────────────────
 
+test("omp 的 title 头行是权威标题，且不被当成旧版私有行删掉", () => {
+	const title = JSON.stringify({ type: "title", v: 1, title: "极简模式", updatedAt: "2026-12-21T08:30:38.135Z", pad: "" });
+	assert.equal(isLegacySessionNameLine(title), false);
+	assert.equal(stripLegacySessionNameLine(`${title}\n${SESSION_HEADER}\n`), `${title}\n${SESSION_HEADER}\n`);
+	const inferred = inferSessionTitleFromLines([title, SESSION_HEADER, MESSAGE_LINE]);
+	assert.equal(inferred.name, "极简模式");
+	assert.equal(inferred.fromSessionInfo, true);
+});
+
+test("omp 的 title 头行挪到 session 之后，普通 session 文件不动", () => {
+	const title = JSON.stringify({ type: "title", title: "omp 会话" });
+	const moved = moveLeadingOmpTitleAfterSession(`${title}\n${SESSION_HEADER}\n${MESSAGE_LINE}\n`);
+	assert.equal(moved, `${SESSION_HEADER}\n${title}\n${MESSAGE_LINE}\n`);
+	assert.equal(moveLeadingOmpTitleAfterSession(`${SESSION_HEADER}\n${title}\n`), null);
+	assert.equal(moveLeadingOmpTitleAfterSession(`${title}\n${MESSAGE_LINE}\n`), null);
+});
+
 test("PiProcess 在 spawn 前调用修复回调，失败不阻塞启动", () => {
 	const source = readFileSync("src/main/pi/PiProcess.ts", "utf8");
 	assert.match(source, /repairSessionFileBeforeStart\?: \(sessionPath: string\) => Promise<boolean>/);
@@ -281,10 +298,19 @@ test("AgentManager 与 index.ts 完成修复回调装配", () => {
 	assert.match(indexSource, /repairCorruptSessionHeader/);
 });
 
-test("rename 与修复共用同一剔除判定（无重复私有行判定实现）", () => {
+test("rename 与修复共用同一剔除判定（无重复私有行判定实现）", async () => {
 	const scannerSource = readSessionScannerSources();
 	assert.match(scannerSource, /isLegacySessionNameEntry\(parsed\)/);
-	assert.match(scannerSource, /stripLegacySessionNameLine\(raw\)/);
-	// appendSessionInfoLine 中不再残留内联的旧判定
+	assert.match(scannerSource, /repairedSessionHeader/);
 	assert.doesNotMatch(scannerSource, /typeof parsed\.sessionName === "string" && typeof parsed\.type !== "string"/);
+	const dir = mkdtempSync(join(tmpdir(), "pideck-name-repair-"));
+	try {
+		const file = join(dir, "session.jsonl");
+		await fs.writeFile(file, `${JSON.stringify({ sessionName: "旧标题" })}\n${SESSION_HEADER}\n`, "utf8");
+		assert.equal(await new SessionScanner({}).repairCorruptSessionHeader(file), true);
+		const [first] = (await fs.readFile(file, "utf8")).split("\n").filter(Boolean);
+		assert.equal(JSON.parse(first).type, "session");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });

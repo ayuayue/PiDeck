@@ -43,6 +43,7 @@ import { collectSessionFileChanges } from "../../shared/fileChanges";
 import { COMPACT_CANCELLED_BY_OWNER, COMPACT_CANCELLED_BY_USER_ABORT, COMPACT_HOOK_REJECT_MAX_MS, COMPACT_OBSERVATION_MAX_AGE_MS, COMPACT_USER_ABORT_WINDOW_MS } from "../../shared/compactFeedback";
 import { SessionLocatorRouter } from "../sessions/SessionLocatorRouter";
 import { PiProcess, type WhitelistSkip } from "./PiProcess";
+import type { PiCliFlavor } from "./piRpcArgs";
 import { resolveWhitelistSkipCopy } from "./whitelistSkipNotice";
 import { APP_DISPLAY_NAME } from "../utils/appBrand";
 import { isMainWindowFocused, shouldAlertNow } from "../notifications/alertFocusGate";
@@ -786,7 +787,7 @@ export class AgentManager {
 			readRecentMessagesFromSessionFile: (sessionPath, maxTurns) => this.readRecentMessagesFromSessionFile(sessionPath, maxTurns),
 			buildStartupFailureMessage: (rawMessage, diag) => this.buildStartupFailureMessage(rawMessage, diag),
 			notifyWhitelistSkipped: (agentId, entries) => this.notifyWhitelistSkipped(agentId, entries),
-			notifyMcpThirdPartyTakeover: (agentId, piVersion) => this.notifyMcpThirdPartyTakeover(agentId, piVersion),
+			notifyMcpThirdPartyTakeover: (agentId, piVersion, cliFlavor) => this.notifyMcpThirdPartyTakeover(agentId, piVersion, cliFlavor),
 			recordTiming: (name, startedAt, detail) => this.recordTiming(name, startedAt, detail),
 			loadMessages: (agentId, skipEntries, earlyMessagesPromise, options) => this.loadMessages(agentId, skipEntries, earlyMessagesPromise, options),
 			addLocalizedMessage: (agentId, role, i18nKey, fallbackText, options) => this.addLocalizedMessage(agentId, role, i18nKey, fallbackText, options),
@@ -1154,9 +1155,10 @@ export class AgentManager {
 	 * 缺失」。双通道：① 首个 run 落时间线系统诊断；② sticky 全局 toast（带 MCP 页导航）。
 	 * 仅 pi >= 0.99 提醒（旧版内置 MCP 不存在，adapter 反而是必需品）；DSH 无 pi 扩展不涉及。
 	 */
-	private async notifyMcpThirdPartyTakeover(agentId: string, piVersion: string | null): Promise<void> {
+	private async notifyMcpThirdPartyTakeover(agentId: string, piVersion: string | null, cliFlavor?: PiCliFlavor): Promise<void> {
 		if (!this.listThirdPartyMcpExtensions) return;
-		if (!piVersionAtLeast(piVersion, "0.99.0")) return;
+		// omp 没有 pi 0.99 的内置 MCP，版本号 19.x 会误过门槛；pi-mcp-adapter 是它的正常通道。
+		if (cliFlavor === "omp" || !piVersionAtLeast(piVersion, "0.99.0")) return;
 		const runtime = this.agents.get(agentId);
 		let hits: import("../../shared/mcpThirdParty").ThirdPartyMcpExtension[];
 		try {
