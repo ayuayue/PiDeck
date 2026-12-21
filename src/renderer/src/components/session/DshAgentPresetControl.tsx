@@ -190,7 +190,7 @@ export function DshAgentPresetControl(props: { sessionId: string; disabled?: boo
 					if (!next) setOpen(false);
 				}}
 			>
-				<DialogContent showCloseButton={false} className="dsh-preset-picker flex max-h-[min(680px,calc(100vh-48px))] flex-col overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-48px))]">
+				<DialogContent showCloseButton={false} className="dsh-preset-picker flex max-h-[min(680px,calc(100vh-var(--space-12)))] flex-col overflow-hidden p-0 sm:max-w-[min(560px,calc(100vw-var(--space-12)))]">
 					<CommandPickerPanel title={t("dshPreset.menuTitle")} hint={t("dshPreset.menuHint")} searchPlaceholder={t("app.commandPickerSearch")} emptyLabel={t("app.commandPickerEmpty")} value={presetId ?? ""} onClose={() => setOpen(false)}>
 						{selectable.map((preset) => {
 							const itemSelected = presetId === preset.id;

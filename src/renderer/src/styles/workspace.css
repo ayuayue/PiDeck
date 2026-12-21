@@ -29,7 +29,7 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 8px var(--space-3);
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-md);
   background: var(--color-bg-panel);
@@ -161,7 +161,7 @@
   flex: 1;
   min-width: 0;
   display: grid;
-  gap: 4px;
+  gap: var(--space-1);
 }
 .prompt-store-card-title {
   font-size: var(--font-size-control);
@@ -180,7 +180,7 @@
 }
 .prompt-store-card-meta {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
   font-size: var(--font-size-caption);
   color: var(--color-text-tertiary);
 }
@@ -197,7 +197,7 @@
 .prompt-store-toolbar {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .prompt-store-preview {
@@ -212,7 +212,7 @@
 .prompt-store-preview-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: var(--space-3);
   font-size: var(--font-size-caption);
   color: var(--color-text-secondary);
 }
@@ -223,25 +223,25 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  margin-left: 8px;
+  margin-left: var(--space-2);
   padding: 1px var(--space-1);
   border-radius: var(--radius-pill);
   background: var(--color-success-soft);
   color: var(--color-success);
-  font-size: 11px;
+  font-size: var(--font-size-micro);
   font-weight: 500;
   vertical-align: middle;
 }
 .prompt-store-preview-install-name {
-  margin-top: 8px;
+  margin-top: var(--space-2);
   font-size: var(--font-size-caption);
   color: var(--color-text-tertiary);
 }
 .prompt-store-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 8px;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
 }
 .prompt-store-tag {
   padding: var(--space-1) var(--space-2);
@@ -251,7 +251,7 @@
   font-size: var(--font-size-caption);
 }
 .prompt-store-description {
-  margin: 8px 0 0;
+  margin: var(--space-2) 0 0;
   font-size: var(--font-size-control);
   color: var(--color-text-secondary);
   line-height: 1.5;
@@ -308,7 +308,7 @@
 }
 .yao-category-chip small {
   color: var(--color-text-tertiary);
-  font-size: 11px;
+  font-size: var(--font-size-micro);
 }
 .yao-category-chip.active small {
   color: var(--color-accent);
@@ -316,8 +316,8 @@
 .yao-card-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 4px;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
 }
 /* ---------- Scratch Pad（草稿本）：布局与动画复用右侧抽屉 ---------- */
 /* ---------- Markdown 渲染 ---------- */
@@ -833,7 +833,7 @@ body.is-git-pane-resizing, body.is-git-pane-resizing * { cursor: row-resize !imp
 .git-resource-row.status-conflicting .git-decoration { color: var(--git-conflict); }
 .git-history-row:hover, .git-history-row.expanded { background: var(--git-panel-hover); }
 .git-history-row:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
-.git-ref { max-width: 108px; overflow: hidden; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: var(--radius-pill); font-family: var(--git-ui-font); font-size: var(--font-size-caption); font-weight: 500; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+.git-ref { max-width: 108px; overflow: hidden; padding: 0 var(--space-2); border: 1px solid currentColor; border-radius: var(--radius-pill); font-family: var(--git-ui-font); font-size: var(--font-size-caption); font-weight: 500; line-height: var(--line-height-caption); text-overflow: ellipsis; white-space: nowrap; }
 .git-history-file-row:disabled { cursor: progress; opacity: 0.72; }
 .git-history-file-row:hover:not(:disabled) { background: var(--git-panel-hover); }
 .git-history-file-row:active:not(:disabled) { background: var(--git-panel-selection); }
@@ -843,11 +843,11 @@ body.is-git-pane-resizing, body.is-git-pane-resizing * { cursor: row-resize !imp
 .git-history-file-row.status-deleted .git-decoration { color: var(--git-deleted); }
 .git-history-file-row.status-renamed .git-decoration { color: var(--git-renamed); }
 
-.git-commit-hover-author { display: flex; min-width: 0; align-items: flex-start; gap: 8px; }
+.git-commit-hover-author { display: flex; min-width: 0; align-items: flex-start; gap: var(--space-2); }
 .git-commit-hover-avatar { display: inline-flex; width: 24px; height: 24px; flex: 0 0 24px; align-items: center; justify-content: center; border-radius: var(--radius-sm); background: var(--color-bg-muted); color: var(--git-panel-fg); font-family: var(--git-ui-font); font-size: var(--font-size-caption); font-weight: 600; }
 
 .git-compare-controls { display: flex; flex: 0 0 auto; align-items: end; gap: var(--space-1); padding: var(--space-2) var(--space-3); }
-.git-compare-controls label { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: var(--space-1); color: var(--git-desc-fg); font-family: var(--git-ui-font); font-size: 11px; }
+.git-compare-controls label { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: var(--space-1); color: var(--git-desc-fg); font-family: var(--git-ui-font); font-size: var(--font-size-micro); }
 
 /* Git 未安装时的提示 */
 
@@ -863,7 +863,7 @@ body.is-git-pane-resizing, body.is-git-pane-resizing * { cursor: row-resize !imp
   gap: var(--space-3);
   align-items: center;
   /* 保留基础右移，侧栏场景不再清零 */
-  margin: 0 0 0 8px;
+  margin: 0 0 0 var(--space-2);
   padding: 0;
 }
 

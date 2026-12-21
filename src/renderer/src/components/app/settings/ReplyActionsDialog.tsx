@@ -108,7 +108,7 @@ export function ReplyActionsDialog(props: { open: boolean; onOpenChange: (open: 
 				props.onOpenChange(open);
 			}}
 		>
-			<DialogContent onOpenAutoFocus={(event) => event.preventDefault()} className="w-[min(960px,calc(100vw-48px))] max-w-none gap-3 sm:max-w-none">
+			<DialogContent onOpenAutoFocus={(event) => event.preventDefault()} className="w-[min(960px,calc(100vw-var(--space-12)))] max-w-none gap-3 sm:max-w-none">
 				<DialogHeader>
 					<DialogTitle>{t("settings.replyActions")}</DialogTitle>
 					<DialogDescription>{t("settings.replyActionsDesc", { max: MAX_REPLY_ACTION_RULES })}</DialogDescription>

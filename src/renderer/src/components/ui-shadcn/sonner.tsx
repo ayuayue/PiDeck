@@ -123,14 +123,14 @@ export function Toaster() {
 				// min-w-0 + break-words 负责换行，超过可读高度再显示详情入口。
 				// 420px 为桌面端右上角通知的可读上限，小窗口由 viewport 自动收缩。
 				style={{ "--width": "min(420px, calc(100vw - 32px))" } as React.CSSProperties}
-				gap={10}
+				gap={8}
 				visibleToasts={VISIBLE_TOAST_COUNT}
 				offset={{
 					// 让开自定义标题栏拖拽区（--window-drag-height：frameless 下 32px，否则 0px）。
 					// 首个 toast 若贴顶，左上角关闭按钮会落在 -webkit-app-region: drag 层里，
 					// 点击被拖拽命中测试吞掉，表现为“点叉没反应”。
 					top: "calc(var(--window-drag-height, 0px) + 12px + var(--notice-top-shift, 0px))",
-					right: "16px",
+					right: "var(--space-4)",
 				}}
 			/>
 			<NoticeOverflowPill />

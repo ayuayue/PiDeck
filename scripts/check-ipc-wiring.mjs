@@ -74,6 +74,7 @@ const CHANNEL_MODULES = [
 	{ file: "src/shared/ipcGitPanelChannels.ts", exportName: "gitPanelChannels" },
 	{ file: "src/shared/ipcWindowChannels.ts", exportName: "windowChannels" },
 	{ file: "src/shared/ipcPiResourceChannels.ts", exportName: "piResourceChannels" },
+	{ file: "src/shared/remoteComputerIpc.ts", exportName: "remoteComputerIpc" },
 ];
 
 const source = readFileSync(IPC_FILE, "utf8");

@@ -19,6 +19,7 @@ import { SessionContentSearchResults } from "./SessionContentSearchResults";
 import { useSessionContentSearch } from "../../hooks/useSessionContentSearch";
 import { buildSessionContentSearchHits } from "../../utils/sessionContentSearchHits";
 import { ProjectTree } from "./ProjectTree";
+import { ComputerScopeSlot } from "./ComputerScopeSlot";
 import type { BatchProjectRemovalOutcome } from "./BatchRemoveProjectsDialog";
 import { Button } from "../ui-shadcn/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui-shadcn/tooltip";
@@ -371,6 +372,7 @@ export function SidebarContent(props: SidebarContentProps) {
 			{/* 品牌区提到 body 外：贴侧栏顶边，不被 sidebar-body 的 px/py 顶开（logo 怼左上）。 */}
 			{props.chrome}
 			<div className="sidebar-body flex min-h-0 flex-1 flex-col gap-2 px-2 pt-2 pb-1">
+				<ComputerScopeSlot mode="switcher" />
 				{/* 顶部两个平铺操作：「新建会话」+「搜索」（无下拉、无外边框）。
             新建会话 → 打开初始引导页（居中输入框 + 项目下拉切换后可直接对话）；
             搜索 → 打开 MorphingSearch 命令面板。把搜索从整行输入框收敛成单个动作项，
@@ -491,16 +493,21 @@ export function SidebarContent(props: SidebarContentProps) {
             scrollbar-gutter: stable：滚动条出现/消失时列表宽度不跳变（与抽屉一致）。 */}
 				{/* scroll-ok: bounded —— 行数有硬上限（受控分页 / 上限常量 / 固定枚举），不随数据无限增长。 */}
 				<section ref={conversationListRef} className="conversation-list min-h-0 flex-1 overflow-x-hidden overflow-y-auto [scrollbar-gutter:stable]">
-					<ProjectTree
-						simple={props.simple}
-						controller={controller}
-						actions={actions}
-						currentProjectId={currentRootProject?.id}
-						currentSessionId={props.currentSessionId}
-						worktreesByProject={props.worktreesByProject}
-						branchByProject={props.branchByProject}
-						removingWorktreeProjectIds={props.removingWorktreeProjectIds}
-						stickyGroupHeaders={props.stickyGroupHeaders}
+					<ComputerScopeSlot
+						mode="tree"
+						local={
+							<ProjectTree
+								simple={props.simple}
+								controller={controller}
+								actions={actions}
+								currentProjectId={currentRootProject?.id}
+								currentSessionId={props.currentSessionId}
+								worktreesByProject={props.worktreesByProject}
+								branchByProject={props.branchByProject}
+								removingWorktreeProjectIds={props.removingWorktreeProjectIds}
+								stickyGroupHeaders={props.stickyGroupHeaders}
+							/>
+						}
 					/>
 				</section>
 			</div>

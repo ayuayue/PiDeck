@@ -76,7 +76,7 @@ export function DefaultToolsInput(props: {
 					<span className="text-xs leading-[18px] text-text-tertiary">{isCustom ? `${effective.length} ${t("config.tools.enabledCount")}` : t("config.tools.usingDefault")}</span>
 				</div>
 			</PopoverTrigger>
-			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(520px,calc(100vw-48px))] p-0">
+			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(520px,calc(100vw-var(--space-12)))] p-0">
 				<Command shouldFilter={false}>
 					<CommandList className="max-h-[min(360px,50vh)]">
 						<div className="flex items-center gap-1 border-b border-border-subtle px-2 py-1">

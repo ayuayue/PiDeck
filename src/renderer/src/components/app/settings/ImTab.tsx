@@ -724,7 +724,7 @@ function FeishuPane(_props: Props) {
 					);
 				})}
 				{bots.length > visibleBots && (
-					<Button variant="outline" size="sm" style={{ marginTop: 4 }} onClick={() => setVisibleBots((v) => Math.min(v + 5, bots.length))}>
+					<Button variant="outline" size="sm" className="mt-1" onClick={() => setVisibleBots((v) => Math.min(v + 5, bots.length))}>
 						{t("common.showMore")} ({bots.length - visibleBots})
 					</Button>
 				)}
@@ -786,7 +786,7 @@ function FeishuPane(_props: Props) {
 							</ol>
 
 							{/* 方式二：开放平台（手动） */}
-							<p style={{ marginTop: 16 }}>
+							<p className="mt-4">
 								<strong>{t("config.im.guideMethodB")}</strong>
 							</p>
 							<p style={{ fontSize: "var(--font-size-micro)", color: "var(--color-text-tertiary)" }}>{t("config.im.guideMethodBDesc")}</p>
@@ -836,7 +836,7 @@ function FeishuPane(_props: Props) {
 							<p className="config-im-guide-note">{t("config.im.guideGroupChat")}</p>
 
 							{/* 可复制的权限和作用域 */}
-							<p style={{ marginTop: 20, fontWeight: 600 }}>{t("config.im.guideScopeTitle")}</p>
+							<p className="mt-5 font-semibold">{t("config.im.guideScopeTitle")}</p>
 							<p style={{ fontSize: "var(--font-size-micro)", color: "var(--color-text-tertiary)" }}>{t("config.im.guideScopeDesc")}</p>
 							<pre className="config-im-code-block">{SCOPES_JSON}</pre>
 							<Button
@@ -851,7 +851,7 @@ function FeishuPane(_props: Props) {
 								{copiedScope ? t("common.copied") : t("common.copy")}
 							</Button>
 
-							<p style={{ marginTop: 20, fontWeight: 600 }}>{t("config.im.guideEventsTitle")}</p>
+							<p className="mt-5 font-semibold">{t("config.im.guideEventsTitle")}</p>
 							<p style={{ fontSize: "var(--font-size-micro)", color: "var(--color-text-tertiary)" }}>{t("config.im.guideEventsDesc")}</p>
 							<pre className="config-im-code-block">{EVENTS_JSON}</pre>
 							<Button
@@ -866,7 +866,7 @@ function FeishuPane(_props: Props) {
 								{copiedEvents ? t("common.copied") : t("common.copy")}
 							</Button>
 
-							<p style={{ marginTop: 20, fontWeight: 600 }}>{t("config.im.guideCallbacksTitle")}</p>
+							<p className="mt-5 font-semibold">{t("config.im.guideCallbacksTitle")}</p>
 							<p style={{ fontSize: "var(--font-size-micro)", color: "var(--color-text-tertiary)" }}>{t("config.im.guideCallbacksDesc")}</p>
 							<pre className="config-im-code-block">{CALLBACKS_JSON}</pre>
 							<Button

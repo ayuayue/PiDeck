@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 8e8e660eb6b1470b834d63ce1417227777c671cd65c75ad9ec1450e9ccb8684e（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: 7cc47fb48406f69d179db7e07343aec02a5c0d1cf3f3ba7e579a0c5333ba45ce（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -4989,11 +4989,20 @@ export const zhTW: Record<TranslationKey, string> = {
 	"project.remote.searchFailed": "無法搜尋：{code}",
 	"project.remote.searchUnwired": "搜尋通道尚未接線：請更新應用後再試。",
 	"settings.connections.title": "連線",
-	"settings.connections.intro": "分別管理手機訪問和 SSH 主機連線。這裡只儲存連線記錄，不切換工作電腦。",
+	"settings.connections.intro": "分別管理手機訪問、另一臺 PiDeck，以及 SSH 主機。這裡只儲存連線記錄。",
 	"settings.connections.tabs.phone": "手機",
-	"settings.connections.tabs.ssh": "電腦",
+	"settings.connections.tabs.computers": "遠端電腦",
+	"settings.connections.tabs.ssh": "SSH",
 	"settings.connections.phone.title": "手機訪問",
 	"settings.connections.phone.description": "通過 Android 客戶端或手機瀏覽器訪問這臺電腦上的 PiDeck。Cloudflare、Tailscale 等連線方式都在這裡配置。",
+	"settings.connections.computers.title": "遠端電腦",
+	"settings.connections.computers.description": "貼上另一臺 PiDeck 的訪問地址和配對碼。連上後可以檢視和繼續那邊的會話，不能操作檔案、Git 或終端。",
+	"settings.connections.computers.url": "訪問地址",
+	"settings.connections.computers.code": "配對碼",
+	"settings.connections.computers.pair": "連線",
+	"settings.connections.computers.empty": "還沒有連線過遠端電腦。",
+	"settings.connections.computers.remove": "移除",
+	"settings.connections.computers.failed": "連線失敗",
 	"settings.connections.ssh.title": "SSH 主機",
 	"settings.connections.ssh.description": "儲存已核驗的 SSH 主機。這是連線記錄，不是另一臺工作電腦。",
 	"settings.connections.ssh.unavailable": "遠端連線功能未啟用，暫時無法管理已連線的電腦。",
@@ -6576,6 +6585,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.remote.cf.desc": "生成臨時公網地址，手機無需安裝任何客戶端即可訪問；地址每次啟動會變化",
 	"settings.remote.cf.starting": "正在等待 Cloudflare 分配地址…",
 	"settings.remote.cf.urlHint": "任何裝置瀏覽器直接開啟即可；每次重啟地址會變，重啟後請複製新地址",
+	"settings.remote.cf.authRequired": "Cloudflare 隧道會生成公網地址，必須先開啟 Token 鑑權才能啟動；關閉鑑權時已開啟的隧道也會自動停止",
 	"settings.remote.pub.title": "自定義公網地址（固定連結）",
 	"settings.remote.pub.desc": "已用 Cloudflare 命名隧道、反向代理或自有域名把本機埠對映到公網時填寫，生成的訪問連結重啟後不變",
 	"settings.remote.pub.statusUnset": "未設定",
@@ -8039,7 +8049,16 @@ export const zhTW: Record<TranslationKey, string> = {
 	"sidebar.computer.label": "電腦",
 	"sidebar.computer.local": "本機",
 	"sidebar.computer.manage": "管理連線",
-	"sidebar.computer.emptyRemote": "這臺電腦還沒有專案。用上方的 + 把遠端目錄加進來。",
+	"sidebar.computer.emptyRemote": "這臺電腦還沒有專案，或者暫時讀不到。",
+	"sidebar.computer.loading": "正在讀取遠端電腦…",
+	"sidebar.computer.unreachable": "讀不到這臺電腦。檢查地址是否還開著，或到連線裡重新配對。",
+	"sidebar.computer.runningHere": "訊息會在這臺電腦上執行",
+	"sidebar.computer.promptPlaceholder": "發給這臺電腦上的會話",
+	"sidebar.computer.send": "傳送",
+	"sidebar.computer.sending": "正在傳送…",
+	"sidebar.computer.thinking": "思考中",
+	"sidebar.computer.toolRunning": "正在呼叫 {name}",
+	"sidebar.computer.toolDone": "已呼叫 {name}",
 	"sidebar.remoteSessions.title": "遠端會話",
 	"sidebar.remoteSessions.scan": "掃描遠端會話",
 	"sidebar.remoteSessions.rescan": "重新掃描",

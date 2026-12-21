@@ -546,6 +546,27 @@ test("cloudflare start 在 Web 服务未运行时拒绝并保留错误信息", a
 	assert.ok(state.cloudflare.error.length > 0);
 });
 
+test("cloudflare start 在 Web 鉴权关闭时拒绝，不起公网隧道", async () => {
+	const { manager, log } = makeManager({ webStatus: { ...WEB_RUNNING, requiresAuth: false }, tunnel: true });
+	const state = await manager.start("cloudflare");
+	assert.equal(state.cloudflare.running, false);
+	assert.equal(state.cloudflare.starting, false);
+	assert.deepEqual(log, []);
+});
+
+test("syncWebService 在鉴权被关闭后停掉已运行的 cloudflare 隧道，且不自动恢复", async () => {
+	const webStatus = { ...WEB_RUNNING };
+	const { manager, log } = makeManager({ webStatus, tunnel: true });
+	assert.equal((await manager.start("cloudflare")).cloudflare.running, true);
+	webStatus.requiresAuth = false;
+	await manager.syncWebService();
+	assert.equal(manager.getState().cloudflare.running, false);
+	assert.ok(log.includes("tunnel-stop"));
+	webStatus.requiresAuth = true;
+	await manager.syncWebService();
+	assert.equal(manager.getState().cloudflare.running, false, "重新开启鉴权后由用户手动再启动隧道");
+});
+
 test("cloudflare start 在未安装 cloudflared 时给出可读指引", async () => {
 	const { manager } = makeManager({ tunnel: false });
 	const state = await manager.start("cloudflare");

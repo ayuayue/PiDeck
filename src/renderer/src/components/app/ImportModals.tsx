@@ -190,7 +190,7 @@ export function CodexImportModal(props: {
 	);
 	return (
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-48px))]", "codex-import-modal")}>
+			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-var(--space-12)))]", "codex-import-modal")}>
 				<DialogHeader className="flex-row items-center justify-between px-4 py-3">
 					<DialogTitle>{t("codex.title")}</DialogTitle>
 					<DialogClose asChild>
@@ -437,7 +437,7 @@ function SessionImportModal<T extends ImportSessionLike>(props: {
 	const copy = (key: string, params?: Record<string, string | number>) => t(`${props.copyPrefix}.${key}` as TranslationKey, params);
 	return (
 		<Dialog open onOpenChange={(next) => !next && props.onClose()}>
-			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-48px))]", "codex-import-modal")}>
+			<DialogContent showCloseButton={false} className={cn("flex flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(800px,calc(100vw-var(--space-12)))]", "codex-import-modal")}>
 				<DialogHeader className="flex-row items-center justify-between px-4 py-3">
 					<DialogTitle>{copy("title")}</DialogTitle>
 					<DialogClose asChild>

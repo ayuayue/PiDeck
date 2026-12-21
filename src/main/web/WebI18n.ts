@@ -84,6 +84,7 @@ export const webZhCN = {
 	"webError.unauthorized": "缺少或错误的 Web 服务访问令牌",
 	"webError.bodyTooLarge": "请求体超过大小限制",
 	"webError.invalidJson": "请求体不是合法的 JSON",
+	"webError.untrustedRequest": "未开启访问令牌时，只允许通过 IP 地址或 localhost 直接访问；通过域名、隧道或其他网站访问请先在 PiDeck 设置里开启 Token 鉴权",
 	"web.toolRunning": " 执行中…",
 	"web.toolComplete": " 完成",
 } as const;
@@ -172,6 +173,7 @@ export const webEnUS: Record<WebTranslationKey, string> = {
 	"webError.unauthorized": "Missing or invalid web service token",
 	"webError.bodyTooLarge": "Request body exceeds the size limit",
 	"webError.invalidJson": "Request body is not valid JSON",
+	"webError.untrustedRequest": "With token auth off, only direct access by IP address or localhost is allowed. Enable token auth in PiDeck settings to access through a domain name, a tunnel or another website",
 	"web.toolRunning": " running",
 	"web.toolComplete": " done",
 };

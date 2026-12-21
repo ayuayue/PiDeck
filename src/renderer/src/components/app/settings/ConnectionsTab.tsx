@@ -16,6 +16,7 @@ import { RemoteProjectTrustPanel } from "./RemoteProjectTrustPanel";
 import type { RemoteHostConnectionState, RemoteHostDiagnosticEntry, RemoteHostListItem } from "../../../../../shared/types/remoteHost";
 import { isLiveHostState } from "../../../../../shared/projectCapabilities";
 import { MobilePairingSection } from "./MobilePairingSection";
+import { RemoteComputersPane } from "./RemoteComputersPane";
 import type { WebTabProps } from "./WebTab";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../../ui-shadcn/tabs";
 
@@ -472,6 +473,7 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 				<TabsList variant="line" aria-label={t("settings.connections.title")}>
 					<TabsTrigger value="phone">{t("settings.connections.tabs.phone")}</TabsTrigger>
 					<TabsTrigger value="ssh">{t("settings.connections.tabs.ssh")}</TabsTrigger>
+					<TabsTrigger value="computers">{t("settings.connections.tabs.computers")}</TabsTrigger>
 				</TabsList>
 				<TabsContent value="phone" className="min-w-0 pt-3">
 					<div className="mb-3 flex min-w-0 flex-col gap-1">
@@ -479,6 +481,13 @@ export function ConnectionsTab(props: ConnectionsTabProps) {
 						<p className="text-label text-muted-foreground">{t("settings.connections.phone.description")}</p>
 					</div>
 					<MobilePairingSection {...props.phone} />
+				</TabsContent>
+				<TabsContent value="computers" className="min-w-0 pt-3">
+					<div className="mb-3 flex min-w-0 flex-col gap-1">
+						<h3 className="text-body font-medium text-foreground">{t("settings.connections.computers.title")}</h3>
+						<p className="text-label text-muted-foreground">{t("settings.connections.computers.description")}</p>
+					</div>
+					<RemoteComputersPane />
 				</TabsContent>
 				<TabsContent value="ssh" className="min-w-0 pt-3">
 					<div className="mb-3 flex min-w-0 flex-col gap-1">

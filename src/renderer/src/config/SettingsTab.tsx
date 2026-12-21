@@ -693,7 +693,7 @@ function EnabledModelsInput(props: {
 					<span className="text-xs leading-[18px] text-text-tertiary">{selected.size === 0 ? t("config.settings.enabledModelsPlaceholder") : `${selected.size} ${t("config.settings.enabledModelsSelected")}`}</span>
 				</div>
 			</PopoverTrigger>
-			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-48px))] p-0">
+			<PopoverContent align="start" sideOffset={4} className="w-[var(--radix-popover-trigger-width)] max-w-[min(680px,calc(100vw-var(--space-12)))] p-0">
 				<Command shouldFilter={false}>
 					<CommandInput value={filter} onValueChange={setFilter} placeholder={t("config.settings.enabledModelsSearchPlaceholder")} autoFocus />
 					<CommandList className="max-h-[min(320px,45vh)]">
