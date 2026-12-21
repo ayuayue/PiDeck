@@ -17,8 +17,8 @@
 .message-timeline .math-display:not(:has(> [data-math-copy-btn]))::after {
   content: "";
   flex: none;
-  width: 22px;
-  height: 22px;
+  width: var(--line-height-input);
+  height: var(--line-height-input);
 }
 /*
  * 会话正文密度：Streamdown 根节点默认 space-y-4，标题 mt-6 + text-3xl，

@@ -905,10 +905,10 @@ export function GitPanel(props: GitPanelProps) {
 									</div>
 								)}
 
-								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
+								{error && <GitInlineErrorNotice variant="changes" message={error} className="flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-conflict)]" icon={<TriangleAlert size={13} aria-hidden="true" className="shrink-0" />} />}
 								{!loading && total === 0 && !error && (
 									/* 工作区干净的完成态：勾图标 + 文案，替代裸一行灰字（用户需要一眼确认「没有待处理」而不是「加载失败」） */
-									<div className="git-status-msg flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
+									<div className="git-status-msg flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">
 										<CheckCircle2 size={13} aria-hidden="true" className="shrink-0" />
 										{t("git.noPendingChanges")}
 									</div>

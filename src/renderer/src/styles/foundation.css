@@ -2813,8 +2813,8 @@ select:focus-visible {
 .editor-logo {
   display: inline-grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--line-height-input);
+  height: var(--line-height-input);
   border-radius: var(--radius-xs);
   background: var(--color-bg-muted);
   color: var(--color-text-secondary);

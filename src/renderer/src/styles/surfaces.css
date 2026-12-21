@@ -547,7 +547,7 @@
   min-width: 0;
   max-width: 180px;
   /* 与矮顶栏 h-7 控件同高，减少顶栏整体占用 */
-  height: 22px;
+  height: var(--line-height-input);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

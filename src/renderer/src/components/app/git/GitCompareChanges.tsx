@@ -149,7 +149,7 @@ export function CompareChanges(props: CompareChangesProps) {
 							</div>
 						</>
 					)}
-					{!result && <div className="flex min-h-[22px] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">{t("git.compareHint")}</div>}
+					{!result && <div className="flex min-h-[var(--line-height-input)] shrink-0 items-center gap-1 px-2 text-control text-[var(--git-desc-fg)]">{t("git.compareHint")}</div>}
 				</div>
 			)}
 		</section>
