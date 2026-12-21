@@ -341,7 +341,7 @@
 /* 代码块正文字号：streamdownChrome 的 0.8125rem（13px）在手机上偏小，
    Web 页提到 0.875rem（14px）——只在 .web-app 作用域，桌面端不动。 */
 .web-app [data-streamdown="code-block-body"] {
-  font-size: 0.875rem;
+  font-size: var(--font-size-body);
 }
 
 /* 空语言代码块：streamdown 的语言胶囊渲染空文本，白卡头条上只剩一粒
@@ -445,13 +445,13 @@
 .web-reconnect {
   position: absolute;
   z-index: 30;
-  top: max(0.75rem, env(safe-area-inset-top));
+  top: max(var(--space-3), env(safe-area-inset-top));
   left: 50%;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  max-width: calc(100% - 2rem);
-  padding: 0.45rem 0.8rem;
+  gap: var(--space-2);
+  max-width: calc(100% - var(--space-8));
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-pill);
   background: var(--color-bg-panel);
