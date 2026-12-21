@@ -2673,7 +2673,7 @@ div.fixed.inset-0.z-50 {
 .app-error-boundary-card {
   width: 100%;
   max-width: 520px;
-  padding: 44px 40px 32px;
+  padding: var(--space-12) var(--space-10) var(--space-8);
   text-align: center;
   border-radius: var(--radius-lg, 10px);
   background: var(--color-bg-panel);

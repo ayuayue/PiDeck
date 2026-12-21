@@ -271,6 +271,8 @@
   --space-5: 20px;
   --space-6: 24px;
   --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
   /*
    * 浮层层级语义 token（z-index）。自定义标题栏体系占 900–940：
    * 拖拽条 900 / 窗口控件与折叠恢复钮 920 / 侧栏品牌区 930 / 旧 modal-backdrop 940。
@@ -2932,14 +2934,14 @@ select:focus-visible {
   padding-block: var(--space-4) var(--space-6);
   padding-inline: 0;
   min-height: 0;
-  scroll-padding-top: 28px;
+  scroll-padding-top: var(--space-6);
   /* Ask/工具完成卡片在时间线末端仍需留出可视缓冲，避免紧贴 composer。 */
-  scroll-padding-bottom: 20px;
+  scroll-padding-bottom: var(--space-5);
 }
 /* Ask 卡片是时间线的一部分，但要始终停在 composer 上方；底部留白同时给滚动按钮预留安全区。 */
 .message-timeline [data-message-id] {
   /* 所有可跳转消息共享顶部安全区，避免定位时文字贴到视口上沿。 */
-  scroll-margin-top: 28px;
+  scroll-margin-top: var(--space-6);
 }
 /* RespondingIndicator（消息流末尾的 Agent 运行动画）与 ask 卡片（runtimeUi）相邻：
    消息占满滚动区时两者只剩 8px 底部留白，视觉上贴死；给动画块单独留出呼吸间距 */
