@@ -1981,8 +1981,8 @@ select:focus-visible {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  width: 20px;
-  height: 20px;
+  width: var(--space-5);
+  height: var(--space-5);
   border-radius: var(--radius-sm);
   background: color-mix(in srgb, var(--color-accent) 12%, transparent);
   color: var(--color-accent);

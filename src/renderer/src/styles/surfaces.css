@@ -1095,8 +1095,8 @@
 .config-nav-icon {
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: var(--space-5);
+  height: var(--space-5);
   flex-shrink: 0;
   color: var(--color-text-tertiary);
   transition: color var(--duration-fast) ease;
