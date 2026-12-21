@@ -278,7 +278,7 @@ a:hover {
   background: var(--surface);
   color: var(--meta-strong);
   padding: 0 var(--space-3);
-  height: 32px;
+  height: var(--control-h-md);
   transition: border-color 160ms ease, color 160ms ease;
 }
 
@@ -941,7 +941,7 @@ a.doc-screenshot:hover {
 .sponsor-block {
   display: inline-block;
   vertical-align: top;
-  width: calc((100% - 32px) / 3);
+  width: calc((100% - var(--space-8)) / 3);
   min-width: 220px;
   margin: 0 var(--space-4) var(--space-4) 0;
   padding: var(--space-5);
