@@ -1539,8 +1539,8 @@
 .user-turn-text .input-chip__icon {
   display: inline-block;
   flex: 0 0 auto;
-  width: 12px;
-  height: 12px;
+  width: var(--font-size-caption);
+  height: var(--font-size-caption);
 }
 .composer .input-chip__label,
 .user-turn-text .input-chip__label {
@@ -2253,8 +2253,8 @@
   font-size: var(--font-size-micro);
 }
 .mini-loader {
-  width: 11px;
-  height: 11px;
+  width: var(--font-size-micro);
+  height: var(--font-size-micro);
   border: 2px solid
     color-mix(in srgb, var(--color-accent) 18%, var(--color-border-subtle));
   border-top-color: var(--color-accent);

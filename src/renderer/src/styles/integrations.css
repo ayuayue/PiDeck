@@ -300,8 +300,8 @@
   opacity: 1;
 }
 .feishu-link-spinner {
-  width: 12px;
-  height: 12px;
+  width: var(--font-size-caption);
+  height: var(--font-size-caption);
   border: 2px solid color-mix(in srgb, var(--color-accent) 28%, transparent);
   border-top-color: var(--color-accent);
   border-radius: 50%;
