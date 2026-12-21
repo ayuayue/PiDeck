@@ -209,7 +209,7 @@ a:hover {
   background: color-mix(in oklab, var(--bg), transparent 8%);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid transparent;
-  transition: border-color 200ms ease;
+  transition: border-color var(--dur-base) ease;
 }
 
 .VPNavBar.has-sidebar .content,
