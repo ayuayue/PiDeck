@@ -1847,7 +1847,7 @@ select:focus-visible {
      避免内容贴住侧栏边缘，也为展开后的层级关系保留呼吸感。 */
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 12px 12px 56px;
+  padding: var(--space-3) var(--space-3) var(--space-12);
 }
 /* 侧栏滚动条开关（settings.sidebarShowScrollbar）：默认跟随全局 thin 滚动条，
    长列表能直接拖动；关掉后回到旧观感（无拖动条，只能滚轮）。
