@@ -1,7 +1,4 @@
-export type RemoteLivePart =
-	| { type: "text"; text: string }
-	| { type: "reasoning"; text: string; state: "streaming" | "done" }
-	| { type: "tool"; toolCallId: string; toolName: string; state: string; detail?: string };
+export type RemoteLivePart = { type: "text"; text: string } | { type: "reasoning"; text: string; state: "streaming" | "done" } | { type: "tool"; toolCallId: string; toolName: string; state: string; detail?: string };
 
 type Frame = Record<string, unknown>;
 

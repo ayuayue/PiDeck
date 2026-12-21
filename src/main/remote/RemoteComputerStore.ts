@@ -174,7 +174,10 @@ export class RemoteComputerStore {
 				return false;
 			}
 		});
-		this.writing = run.then(() => undefined, () => undefined);
+		this.writing = run.then(
+			() => undefined,
+			() => undefined,
+		);
 		return run;
 	}
 }

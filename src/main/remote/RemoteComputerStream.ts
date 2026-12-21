@@ -6,15 +6,7 @@ export type { RemoteStreamEvent };
 const SESSION_ID = /^[^/\\]{1,200}$/;
 
 /** 订阅另一台 PiDeck 的会话 SSE。主进程代订，不把设备令牌交给渲染层。 */
-export async function openRemoteComputerStream(input: {
-	computerId: string;
-	sessionId: string;
-	origin: string;
-	token: string;
-	signal: AbortSignal;
-	fetchImpl: typeof fetch;
-	onEvent: (event: RemoteStreamEvent) => void;
-}): Promise<void> {
+export async function openRemoteComputerStream(input: { computerId: string; sessionId: string; origin: string; token: string; signal: AbortSignal; fetchImpl: typeof fetch; onEvent: (event: RemoteStreamEvent) => void }): Promise<void> {
 	if (!SESSION_ID.test(input.sessionId)) throw new Error("invalid remote session");
 	const response = await input.fetchImpl(joinMobileApi(input.origin, `/api/sessions/${encodeURIComponent(input.sessionId)}/stream`), {
 		headers: { authorization: `Bearer ${input.token}`, accept: "text/event-stream" },
