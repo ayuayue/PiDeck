@@ -134,7 +134,7 @@ export function NoticeToastCard({ toastId, kind, title, description, actions }: 
 				) : null}
 				{truncated ? (
 					// 截断兜底入口：完整内容进详情弹窗（复制按钮始终复制全文，不受截断影响）
-					<button type="button" onClick={openDetails} className="mt-1 text-xs text-info underline-offset-2 transition-colors hover:underline">
+					<button type="button" onClick={openDetails} className="mt-1 text-xs text-info underline-offset-[var(--space-1)] transition-colors hover:underline">
 						{t("notice.viewDetails")}
 					</button>
 				) : null}

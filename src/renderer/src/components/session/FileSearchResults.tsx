@@ -244,7 +244,7 @@ function MatchedName(props: { name: string; query: string }) {
 	return (
 		<>
 			{props.name.slice(0, index)}
-			<mark className="bg-transparent font-semibold text-foreground underline decoration-2 underline-offset-2">{props.name.slice(index, index + props.query.length)}</mark>
+			<mark className="bg-transparent font-semibold text-foreground underline decoration-2 underline-offset-[var(--space-1)]">{props.name.slice(index, index + props.query.length)}</mark>
 			{props.name.slice(index + props.query.length)}
 		</>
 	);

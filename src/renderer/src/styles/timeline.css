@@ -1223,7 +1223,7 @@
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
   text-decoration-thickness: 1px;
-  text-underline-offset: 2px;
+  text-underline-offset: var(--space-1);
 }
 .markdown-body a:hover {
   text-decoration-color: currentColor;

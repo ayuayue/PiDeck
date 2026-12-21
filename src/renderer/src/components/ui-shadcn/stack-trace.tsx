@@ -82,7 +82,7 @@ export function StackTrace(props: { trace: string; defaultOpen?: boolean; onOpen
 									<div className={cn("flex min-w-0 gap-2 px-2 py-1", frame.internal && "text-text-tertiary/55")}>
 										<span className="select-none text-text-tertiary/55">{index + 1}</span>
 										{frame.path && props.onOpenFile ? (
-											<button type="button" className="min-w-0 truncate text-left text-text-secondary underline decoration-border-subtle underline-offset-2 hover:text-foreground" onClick={() => props.onOpenFile?.(frame.path ?? "")}>
+											<button type="button" className="min-w-0 truncate text-left text-text-secondary underline decoration-border-subtle underline-offset-[var(--space-1)] hover:text-foreground" onClick={() => props.onOpenFile?.(frame.path ?? "")}>
 												{frame.raw}
 											</button>
 										) : (
