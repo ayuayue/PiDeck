@@ -100,7 +100,7 @@ export function DefaultToolsInput(props: {
 											className={`cursor-pointer gap-2 py-2 pr-3 pl-7 text-control text-text-primary ${enabled ? "bg-[color:color-mix(in_srgb,var(--color-accent)_6%,var(--color-bg-panel))]" : ""}`}
 										>
 											<span
-												className={`flex size-[18px] shrink-0 items-center justify-center rounded-[4px] border-[1.5px] transition-[border-color,background-color] duration-fast${enabled ? " border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-text-inverse)]" : " border-border-strong text-[color:var(--color-accent)]"}`}
+												className={`flex size-[18px] shrink-0 items-center justify-center rounded-[var(--radius-xs)] border-[1.5px] transition-[border-color,background-color] duration-fast${enabled ? " border-[var(--color-accent)] bg-[var(--color-accent)] text-[var(--color-text-inverse)]" : " border-border-strong text-[color:var(--color-accent)]"}`}
 											>
 												{enabled && <Check size={12} />}
 											</span>
