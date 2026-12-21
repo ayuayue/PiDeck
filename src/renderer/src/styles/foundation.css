@@ -292,7 +292,7 @@
   --radius-lg: 10px;
   --radius-xl: var(--space-3);
   --radius-pill: 999px;
-  --control-height-xs: 24px;
+  --control-height-xs: var(--space-6);
   --control-height-sm: 28px;
   --control-height-md: var(--space-8);
   --control-height-lg: 36px;
