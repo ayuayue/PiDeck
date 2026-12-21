@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 5bf1c2b5fecee5a184cf6b53467bf9b6198e1fe301c71420037d0e3515cf2b4c（来自 src/main/web/WebI18n.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: ad4a837f3e3c5b796c426a2ccd431dd67e43eb4f8a11d6e5d7cc18fd36cd6e76（来自 src/main/web/WebI18n.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../shared/i18n/mainProcessCopy.zh-TW";
 import type { WebTranslationKey } from "./WebI18n";
@@ -90,6 +90,7 @@ export const webZhTW: Record<WebTranslationKey, string> = {
 	"webError.unauthorized": "缺少或錯誤的 Web 服務訪問令牌",
 	"webError.bodyTooLarge": "請求體超過大小限制",
 	"webError.invalidJson": "請求體不是合法的 JSON",
+	"webError.untrustedRequest": "未開啟訪問令牌時，只允許通過 IP 地址或 localhost 直接訪問；通過域名、隧道或其他網站訪問請先在 PiDeck 設定裡開啟 Token 鑑權",
 	"web.toolRunning": " 執行中…",
 	"web.toolComplete": " 完成",
 };

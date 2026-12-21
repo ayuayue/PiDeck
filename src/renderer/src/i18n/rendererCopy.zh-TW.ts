@@ -2,7 +2,7 @@
  * 本文件由 `node scripts/genZhTwCopy.mjs` 生成，请勿手改。
  * 文案改动请修改对应的 zh-CN 源文件后重新生成；转换规则见该脚本的 OVERRIDES。
  * 注释刻意保留简体：属于开发者视角文本，不面向用户。
- * source-sha256: 252728103a2989900fe9a5a3834bd733ffe4bd9a6ffc91a5bca7952cd4e052d0（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
+ * source-sha256: c168b08239413fec49f68d280293fdadac6d28ea2e342999fbb2940306dce946（来自 src/renderer/src/i18n/rendererCopy.zh-CN.ts 的词典区块指纹，由 tests/zhTwCopy.test.mjs 校验新鲜度）
  */
 import { mainProcessZhTW } from "../../../shared/i18n/mainProcessCopy.zh-TW";
 import type { TranslationKey } from "./rendererCopy.zh-CN";
@@ -6580,6 +6580,7 @@ export const zhTW: Record<TranslationKey, string> = {
 	"settings.remote.cf.desc": "生成臨時公網地址，手機無需安裝任何客戶端即可訪問；地址每次啟動會變化",
 	"settings.remote.cf.starting": "正在等待 Cloudflare 分配地址…",
 	"settings.remote.cf.urlHint": "任何裝置瀏覽器直接開啟即可；每次重啟地址會變，重啟後請複製新地址",
+	"settings.remote.cf.authRequired": "Cloudflare 隧道會生成公網地址，必須先開啟 Token 鑑權才能啟動；關閉鑑權時已開啟的隧道也會自動停止",
 	"settings.remote.pub.title": "自定義公網地址（固定連結）",
 	"settings.remote.pub.desc": "已用 Cloudflare 命名隧道、反向代理或自有域名把本機埠對映到公網時填寫，生成的訪問連結重啟後不變",
 	"settings.remote.pub.statusUnset": "未設定",
