@@ -457,12 +457,12 @@
   max-width: calc(100% - 2rem);
   padding: 0.45rem 0.8rem;
   border: 1px solid var(--color-border);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--color-bg-panel);
   color: var(--color-text-secondary);
-  font-size: 13px;
+  font-size: var(--font-size-control);
   line-height: 1;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 12%);
+  box-shadow: var(--shadow-lg);
   transform: translateX(-50%);
 }
 
