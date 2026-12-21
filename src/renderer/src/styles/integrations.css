@@ -343,7 +343,7 @@
   height: var(--font-size-micro);
   border-radius: 50%;
   flex-shrink: 0;
-  transition: background-color var(--transition-base) ease, box-shadow var(--transition-base) ease;
+  transition: background-color var(--duration-base) ease, box-shadow var(--duration-base) ease;
 }
 .config-im-status-dot.connected {
   background: var(--color-accent);
