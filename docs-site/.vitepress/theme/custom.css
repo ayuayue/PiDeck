@@ -231,8 +231,8 @@ a:hover {
 }
 
 .VPNavBarTitle .logo {
-  height: 24px;
-  width: 24px;
+  height: var(--space-6);
+  width: var(--space-6);
   margin-right: var(--space-2);
 }
 
